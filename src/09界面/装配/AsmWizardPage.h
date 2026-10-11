@@ -132,7 +132,9 @@ private:
     void onGenerate();                       // 第 1 步「下一步」：没建就建、建了就去第 2 步
     void onCalibStart();                     // 第 3 步「全部开始」
     void onTrialStart();                     // 第 4 步「试跑」
-    void onAutoTune();                       // 20261012 ZJH Q5-T7 第 4 步「一键调优」：调钩子、汇总写在按钮下面
+    void onAutoTune();                       // 20261012 ZJH Q5-T7 第 4 步「一键调优」：调钩子、汇总写在按钮下面（Q5 评审：异步，跑完经 onAutoTuneDone 回来）
+    void onAutoTuneDone(const QString& strStation, const assembly::AsmAutoTuneReport& r);   // 20261012 ZJH Q5 评审：一键调优交回汇总
+    void refreshTuneGate();                  // 20261012 ZJH Q5 评审 B-8：「一键调优」的可用与原因（试跑 / 标定 / 装配工位动作进行中不调）
     void onTrialTick();                      // 试跑轮询：等完成、记一次、发下一次
     void onCalibTick();                      // 标定轮询：等完成、刷表
     void onFinish();                         // 完成
@@ -232,7 +234,7 @@ private:
     assembly::AssemblyDef m_defApplied;               // 20261011 ZJH Q2e 评审 B-I5：方案里现行那份（第 2–4 步按它摆：草稿没生效前不动阶段板与标定表）
 
     // ---- 标定 / 试跑的进行状态 ----
-    enum class Busy { None, Calib, Trial };
+    enum class Busy { None, Calib, Trial, Tune };   // 20261012 ZJH Q5 评审 B-8：Tune = 一键调优在跑（试跑、标定、完成都灰着）
     Busy m_eBusy = Busy::None;               // 此刻在等哪种完成
     quint64 m_nWaitReq = 0;                  // 20261011 ZJH Q2e 评审 B-M5：在等的那一发的请求号（最近一次完成的请求号 == 它 = 完成了）
     qint64 m_nSentMs = 0;                    // 这一发发出的时刻（墙钟毫秒）

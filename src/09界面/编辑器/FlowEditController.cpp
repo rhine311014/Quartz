@@ -3948,21 +3948,9 @@ QString FlowEditController::touchHint() const {
 }
 
 bool FlowEditController::baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const {
-    // 20261012 ZJH 沿首前驱链往上找（同引擎的基准接力）：有节点声明了 base 输出（形状匹配、位置修正……），这一帧的基准就可能不是单位阵
-    QSet<QString> setSeen;   // 20261012 ZJH 环保护（草稿理论上无环，宁可返回假也不在界面线程里转死）
-    QString strCur = strNode;
-    for (;;) {
-        const QStringList lstPred = flow.predecessors(strCur);
-        if (lstPred.isEmpty()) return false;   // 20261012 ZJH 到根了：一路没有发基准的
-        strCur = lstPred.first();
-        if (setSeen.contains(strCur)) return false;
-        setSeen.insert(strCur);
-        const vision::FlowNode* p = flow.node(strCur);
-        if (!p) return false;
-        for (const abi::FieldDesc& fd : m_registry.outputFields(p->strType)) {
-            if (fd.strName == QLatin1String(abi::kFieldBase)) return true;   // 20261012 ZJH 它发基准
-        }
-    }
+    // 20261012 ZJH 沿首前驱链往上找（同引擎的基准接力）：有启用的节点声明了 base 输出（形状匹配、位置修正……），这一帧的基准就可能不是单位阵。
+    // 判定与装配向导一键调优共用（vision::baseProducerOf：停用的定位只接力、不发）
+    return !vision::baseProducerOf(flow, m_registry, strNode).isEmpty();
 }
 
 QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QString& strNode) const {
@@ -3978,7 +3966,8 @@ QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QS
         if (!pPred || setSeen.contains(pPred->strName)) return QVariantList();
         setSeen.insert(pPred->strName);
         for (const abi::FieldDesc& fd : m_registry.outputFields(pPred->strType)) {
-            if (fd.strName == QLatin1String(abi::kFieldBase)) return QVariantList();   // 20261012 ZJH 前驱自己发基准：它的输出基准没记，借不到
+            // 20261012 ZJH 前驱自己发基准（启用的才发；停用的只接力）：它的输出基准没记，借不到
+            if (pPred->bEnabled && fd.strName == QLatin1String(abi::kFieldBase)) return QVariantList();
         }
         strCur = pPred->strName;
     }

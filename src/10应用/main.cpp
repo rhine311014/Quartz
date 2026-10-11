@@ -80,6 +80,7 @@
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
 #include "AsmVars.h"           // 20261011 ZJH Q2e-T7 asmSafeDirName：工位名做目录名（与装配器同一个口径）
+#include "AsmTuneJob.h"   // 20261012 ZJH Q5 评审 A-4 / A-5：一键调优的作业（专用执行器）
 #include "AsmWizardPage.h"     // 20261011 ZJH Q2e-T7 调机态第三页「新建装配工位」
 #include "AlignBridge.h"     // 20261006 ZJH BV 对位 P1-6b：引擎状态投递主线程的桥（监听在引擎线程上调）
 #include "AlignWiring.h"     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现
@@ -1915,16 +1916,22 @@ int main(int argc, char* argv[]) {
             for (const quartz::assembly::AsmTuneTarget& t : quartz::assembly::asmTuneTargets(solution, strSt)) lst << t.strStation + QStringLiteral(" · ") + t.strNode;   // i18n: skip（拼名字）
             return lst;
         };
-        wizHooks.fnAutoTune = [&solution, &registry, &window, &editor](const QString& strSt) {
-            const quartz::assembly::AsmAutoTuneReport r = quartz::assembly::asmAutoTune(&solution, registry, strSt, [&window](const QString& strPart) {
-                const quartz::abi::FramePtr pFrame = window.latestFrame(strPart);   // 20261012 ZJH 这个工位最近一帧
-                return pFrame ? pFrame->hoImage : HalconCpp::HImage();
-            });
-            if (r.nTuned > 0) {   // 20261012 ZJH 写了参数：编辑器与运行画面的参数页跟上（setParams 已热更新、记审计）
-                editor.refreshParams();
-                window.refreshParams();
-            }
-            return r;
+        // 20261012 ZJH Q5 评审 A-4 / A-5：一键调优的作业（专用执行器）——各工位按运行画面记录缓存里的最近一帧试跑一轮，取工具真读的图
+        // （图像源转灰度 / 帧组取第几帧、预处理之后）与这一帧的基准再调；跑在执行器的工作线程上，界面不卡。随运行画面销毁
+        auto* pTuneJob = new quartz::ui::AsmTuneJob(solution, registry, [&window](const QString& strPart) { return window.latestFrame(strPart); }, &window);
+        wizHooks.fnAutoTune = [pTuneJob, &editor, &window, &setup](const QString& strSt,
+                                                                   std::function<void(const quartz::assembly::AsmAutoTuneReport&)> fnDone, QString* pErr) {
+            return pTuneJob->start(strSt, [fnDone, &editor, &window, &setup](const quartz::assembly::AsmAutoTuneReport& r) {
+                // 20261012 ZJH Q5 评审 B-7：写了参数的工具逐个告诉编辑器（工作区页签、角标跟上——不刷的话步进按旧值加减，会把调好的值盖掉）；
+                // 运行画面参数页与节点设置窗口重读（setParams 已热更新、记审计）
+                for (const quartz::assembly::AsmTuneTarget& t : r.vecWritten) editor.onExternalParamCommitted(t.strStation, t.strNode, QString());
+                if (!r.vecWritten.isEmpty()) {
+                    editor.refreshParams();
+                    window.refreshParams();
+                    setup.refreshParams();
+                }
+                if (fnDone) fnDone(r);   // 20261012 ZJH 交回向导
+            }, pErr);
         };
         wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）

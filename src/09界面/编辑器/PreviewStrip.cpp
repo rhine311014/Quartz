@@ -189,6 +189,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pToolsLayout->addWidget(m_pBtnRoiAccept, 0, Qt::AlignVCenter);
     pToolsLayout->addWidget(m_pBtnRoiCancel, 0, Qt::AlignVCenter);
     m_pRoiTools->setVisible(false);
+    compactTitleButtons();   // 20261012 ZJH Q5 评审 B-11：标题行的按钮按字宽给最小宽度
     pTopLayout->insertWidget(pTopLayout->indexOf(m_pBtnAccept), m_pRoiTools, 0, Qt::AlignVCenter);
     refreshRoiButton();
 
@@ -326,10 +327,12 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     if (m_bRoiBarEnabled) {
         m_pBtnAccept->setVisible(false);
         m_pBtnCancel->setVisible(false);
+        if (bVisible) yieldTitleRow();   // 20261012 ZJH Q5 评审 B-11：先藏让位，再露完成 / 取消
         m_pBtnRoiAccept->setVisible(bVisible);
         m_pBtnRoiCancel->setVisible(bVisible);
         // 收尾（bVisible 假）时一并清掉「正在框谁」：宿主可能是被取消 / 换工位这些路径收掉的，不一定会再调 setRoiToolEditing
         if (!bVisible) setRoiToolEditing(QString());
+        fitTitleRow();   // 20261012 ZJH Q5 评审 B-11：收尾按数值框还露不露摆回
         return;
     }
     m_pBtnAccept->setVisible(bVisible);
@@ -359,6 +362,11 @@ void PreviewStrip::setRoiBarEnabled(bool bEnabled) {
 }
 
 namespace {
+// 20261012 ZJH Q5 评审 B-11：按钮按字宽给最小宽度（Fusion 下按钮最小 80 px：标题行一排按钮会把检测工位调机态的中央撑过 1600；
+// 布局有空间时照旧按 sizeHint 摆，挤的时候才收到这么窄）
+void compactButton(QAbstractButton* pBtn) {
+    pBtn->setMinimumWidth(pBtn->fontMetrics().horizontalAdvance(pBtn->text()) + 20);   // 20261012 ZJH 字宽 + 两侧留白
+}
 // 20260930 ZJH 形状 → 符号与名字。符号都是 CJK 字体里常备的几何符号，缺字时也只是少个符号，名字照样在
 QString roiShapeGlyph(const QString& strShape) {
     if (strShape == QStringLiteral("rect2"))   return QStringLiteral("◇");   // 旋转矩形
@@ -477,13 +485,51 @@ void PreviewStrip::setRoiFields(const QString& strShape, const QVariantMap& roi)
         pSpin->setDecimals(vecFields[i].nDecimals);
         pSpin->setValue(vecFields[i].dValue);
     }
-    m_pRoiNums->setVisible(true);
+    yieldTitleRow();   // 20261012 ZJH Q5 评审 B-11：先藏让位，再露数值框
     m_pReadout->setVisible(false);   // 标题行挤：框的时候数值框顶替像素读数那一格
+    m_pRoiNums->setVisible(true);
 }
 
 void PreviewStrip::clearRoiFields() {
     m_pRoiNums->setVisible(false);
     m_pReadout->setVisible(true);   // 像素读数回来
+    fitTitleRow();                  // 20261012 ZJH Q5 评审 B-11：不挤了（完成 / 取消也收了的话）就摆回切换器与取样 / 调优
+}
+
+void PreviewStrip::fitTitleRow() {
+    // 20261012 ZJH 框选中（数值框或完成 / 取消露着）：挤——三样都让位
+    const bool bCrowded = m_pRoiNums->isVisibleTo(this) || m_pBtnRoiAccept->isVisibleTo(this);
+    if (bCrowded) {
+        yieldTitleRow();
+    } else {
+        m_pBtnTouch->setVisible(true);             // 20261012 ZJH 取样 / 调优回来（可不可用由宿主 setTouchState 定）
+        m_pBtnTune->setVisible(true);
+        m_pViewBar->setVisible(m_bViewBarWanted);  // 20261012 ZJH 有可切的图才露
+    }
+    refreshTitle();   // 20261012 ZJH 标题后缀按切换器露不露写
+    invalidateTitleRow();   // 20261012 ZJH 内层两组的尺寸缓存当场作废
+}
+
+void PreviewStrip::yieldTitleRow() {
+    m_pViewBar->setVisible(false);   // 20261012 ZJH 框选期间本来灰着、画面固定底图
+    m_pBtnTouch->setVisible(false);  // 20261012 ZJH 框选期间用不了（与取样互斥）
+    m_pBtnTune->setVisible(false);
+    invalidateTitleRow();
+}
+
+void PreviewStrip::invalidateTitleRow() {
+    // 20261012 ZJH 内层两组（框选工具、切换器）里的部件露 / 藏只作废内层自己的布局，外层标题行手里那份「这一组要多宽」的缓存要等内层
+    // 处理完自己的布局请求才更新——外层先算就会拿「框选时的宽内层 + 刚露的切换器」撑一下窗口（实测框选收尾把 1600 的主窗口撑到 1670、不缩回）。
+    // 当场 updateGeometry：外层缓存作废，下一次算就是此刻的真实宽度
+    m_pRoiTools->updateGeometry();
+    m_pViewBar->updateGeometry();
+}
+
+void PreviewStrip::compactTitleButtons() {
+    for (QAbstractButton* pBtn : std::initializer_list<QAbstractButton*>{m_pBtnViewBase, m_pBtnViewInput, m_pBtnViewOutput, m_pBtnZoomOut, m_pBtnZoomIn,
+                                                                         m_pBtnRoiFit, m_pBtnRoiAccept, m_pBtnRoiCancel}) {
+        compactButton(pBtn);   // 20261012 ZJH 按字宽给最小宽度
+    }
 }
 
 void PreviewStrip::setFrozen(bool bFrozen) {
@@ -522,8 +568,9 @@ void PreviewStrip::setImageViews(const QString& strInputName, const QStringList&
     }
     m_pOutputBox->setVisible(lstOutputs.size() > 1);
     // 只有「底图」一颗可点的时候没有东西可切，整组收起，不占标题行
-    m_pViewBar->setVisible(!strInputName.isEmpty() || !lstOutputs.isEmpty());
-    refreshTitle();
+    // 20261012 ZJH Q5 评审 B-11：框选期间先记着不露（fitTitleRow 按挤不挤摆；里面刷标题）
+    m_bViewBarWanted = !strInputName.isEmpty() || !lstOutputs.isEmpty();
+    fitTitleRow();
 }
 
 void PreviewStrip::setImageView(ImageView view, int nOutput) {

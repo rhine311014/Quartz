@@ -27,6 +27,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QTableWidget>
+#include <QPointer>   // 20261012 ZJH Q5 评审：一键调优交回时页面可能已经没了
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -646,6 +647,8 @@ void AsmWizardPage::startNew() {
     m_defApplied = assembly::AssemblyDef();   // 20261011 ZJH 还没建：方案里没有它
     m_vecTableRows.clear();                   // 20261011 ZJH 表格必须按新草稿重摆
     m_lstTableCameras.clear();
+    m_pAutoTuneResult->clear();   // 20261012 ZJH Q5 评审 B-9：上一个工位的一键调优汇总不留（新建、删了、工位没了都走这里）
+    m_pAutoTuneResult->hide();
     setDeleteArmed(false);
     syncAll();
     emit progressChanged();   // 20261011 ZJH 工位下拉旁的入口回「新建」
@@ -980,13 +983,8 @@ void AsmWizardPage::syncStep3() {
 }
 
 void AsmWizardPage::syncStep4() {
-    // 20261011 ZJH 一键调优（Q5）；20261012 ZJH Q5-T7：能调的工具由组合根按方案数（没建时不问）
-    const bool bTuneHooked = static_cast<bool>(m_hooks.fnTunable) && static_cast<bool>(m_hooks.fnAutoTune);
-    const QStringList lstTunable = (bTuneHooked && m_model.created()) ? m_hooks.fnTunable(stationName()) : QStringList();
-    const assembly::AsmChoice tune = m_model.autoTuneChoice(lstTunable, bTuneHooked);
-    m_pAutoTune->setEnabled(tune.bAvailable);
-    m_pAutoTune->setToolTip(tune.strWhyNot);
-    m_pAutoTuneWhy->setText(tune.strWhyNot);
+    // 20261011 ZJH 一键调优（Q5）；20261012 ZJH Q5-T7：能调的工具由组合根按方案数（没建时不问）；Q5 评审 B-8：连同忙态一起在 refreshTuneGate 里摆
+    refreshTuneGate();
     // 20261011 ZJH 去训练 Mark：每个位置一颗（位置变了才重摆；旧按钮 deleteLater，不在它们自己的信号里删）
     const assembly::AssemblyDef& defShown = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：按方案里那份（位置工位名是真的）
     QStringList lstPos;
@@ -1122,6 +1120,7 @@ void AsmWizardPage::refreshCalibGate() {
                                         [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Object; });
     if (strWhy.isEmpty() && !bHasObject) strWhy = tr("没有管对象的相机：动作 6 走位看的是对象 Mark——先在第 1 步给相机配一个对象位置");
     if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
+    else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再标定");   // 20261012 ZJH Q5 评审 B-8
     m_pCalibStart->setEnabled(strWhy.isEmpty());
     m_pCalibStart->setToolTip(strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy);
     setChip(m_pCalibWhy, strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy, strWhy.isEmpty() ? 0 : 2);
@@ -1131,6 +1130,7 @@ void AsmWizardPage::refreshTrialGate() {
     QString strWhy = lineBlockedWhy();   // 20261011 ZJH 产线发不了的原因
     if (m_eBusy == Busy::Trial) strWhy = tr("试跑中：还剩 %1 次").arg(m_nTrialLeft);
     else if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
+    else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再试跑");   // 20261012 ZJH Q5 评审 B-8
     m_pTrial->setEnabled(strWhy.isEmpty());
     m_pTrial->setToolTip(strWhy.isEmpty() ? tr("每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC") : strWhy);
     setChip(m_pTrialWhy, strWhy, strWhy.isEmpty() ? 0 : 2);
@@ -1138,6 +1138,28 @@ void AsmWizardPage::refreshTrialGate() {
     const bool bFinish = m_model.canFinish(&strFinish) && m_eBusy == Busy::None;
     m_pFinish->setEnabled(bFinish);
     m_pFinish->setToolTip(bFinish ? tr("回工作台并选中这个工位") : strFinish);
+    refreshTuneGate();   // 20261012 ZJH Q5 评审 B-8：忙态一变这里都会被调——一键调优的门跟着摆
+}
+
+void AsmWizardPage::refreshTuneGate() {
+    const bool bTuneHooked = static_cast<bool>(m_hooks.fnTunable) && static_cast<bool>(m_hooks.fnAutoTune);   // 20261012 ZJH 两个钩子都接上了
+    const QStringList lstTunable = (bTuneHooked && m_model.created()) ? m_hooks.fnTunable(stationName()) : QStringList();   // 20261012 ZJH 没建时不问
+    assembly::AsmChoice tune = m_model.autoTuneChoice(lstTunable, bTuneHooked);
+    // 20261012 ZJH Q5 评审 B-8：试跑 / 标定 / 别的装配工位动作进行中不调——写参当场热更新，试跑汇总会混着两套参数、标定走位中途换参
+    if (tune.bAvailable) {
+        QString strBusy;   // 20261012 ZJH 忙的原因（空 = 不忙）
+        if (m_eBusy == Busy::Tune) strBusy = tr("一键调优在跑：各工位按最近一帧试跑一轮…");
+        else if (m_eBusy == Busy::Trial) strBusy = tr("试跑中：跑完再调");
+        else if (m_eBusy == Busy::Calib) strBusy = tr("标定进行中：完成后再调");
+        else if (m_hooks.fnBusy && m_hooks.fnBusy()) strBusy = tr("装配工位有动作在跑：跑完再调");
+        if (!strBusy.isEmpty()) {
+            tune.bAvailable = false;
+            tune.strWhyNot = strBusy;
+        }
+    }
+    m_pAutoTune->setEnabled(tune.bAvailable);
+    m_pAutoTune->setToolTip(tune.strWhyNot);
+    m_pAutoTuneWhy->setText(tune.strWhyNot);
 }
 
 void AsmWizardPage::onCalibStart() {
@@ -1265,6 +1287,7 @@ void AsmWizardPage::onPoll() {
     switch (m_eBusy) {
     case Busy::Calib: onCalibTick(); break;
     case Busy::Trial: onTrialTick(); break;
+    case Busy::Tune: break;   // 20261012 ZJH Q5 评审：一键调优在跑——交回时自己刷门，轮询不碰
     case Busy::None:
         if (m_model.step() == 3) refreshCalibGate();
         if (m_model.step() == 4) refreshTrialGate();
@@ -1444,8 +1467,35 @@ bool AsmWizardPage::pressAutoTune() {
 QString AsmWizardPage::autoTuneResultText() const { return m_pAutoTuneResult->text(); }
 
 void AsmWizardPage::onAutoTune() {
-    if (!m_hooks.fnAutoTune || !m_model.created()) return;   // 20261012 ZJH 没接上 / 没建（按钮本来就灰着，兜底）
-    const assembly::AsmAutoTuneReport r = m_hooks.fnAutoTune(stationName());   // 20261012 ZJH 组合根：各工位最近一帧 → 调 → 写方案
+    refreshTuneGate();   // 20261012 ZJH Q5 评审 B-8：发之前再核一次（此刻忙了就不发）
+    if (!m_pAutoTune->isEnabled() || !m_hooks.fnAutoTune || !m_model.created()) return;   // 20261012 ZJH 没接上 / 没建 / 忙（按钮本来就灰着，兜底）
+    const QString strAsm = stationName();   // 20261012 ZJH 调哪个装配工位（交回时核对还是不是它）
+    QPointer<AsmWizardPage> pSelf(this);    // 20261012 ZJH 交回时页面可能已经没了
+    QString strErr;
+    // 20261012 ZJH Q5 评审 A-4 / A-5：组合根在专用执行器上把各工位按最近一帧试跑一轮，跑完回来调、写方案，再交回汇总
+    const bool bStarted = m_hooks.fnAutoTune(strAsm, [pSelf, strAsm](const assembly::AsmAutoTuneReport& rDone) {
+        if (pSelf) pSelf->onAutoTuneDone(strAsm, rDone);
+    }, &strErr);
+    if (!bStarted) {
+        showMessage(tr("一键调优没开始：%1").arg(strErr), 3);
+        return;
+    }
+    m_eBusy = Busy::Tune;          // 20261012 ZJH 跑完之前：一键调优、试跑、标定、完成都灰着
+    m_pAutoTuneResult->clear();    // 20261012 ZJH 上一次的汇总先撤掉
+    m_pAutoTuneResult->hide();
+    showMessage(tr("一键调优：各工位按最近一帧试跑一轮，再逐个调…"), 0);
+    refreshCalibGate();
+    refreshTrialGate();            // 20261012 ZJH 末尾顺带摆一键调优的门
+}
+
+void AsmWizardPage::onAutoTuneDone(const QString& strStation, const assembly::AsmAutoTuneReport& r) {
+    if (m_eBusy == Busy::Tune) m_eBusy = Busy::None;   // 20261012 ZJH 不再等（新建 / 删除已把忙态清掉时不动）
+    // 20261012 ZJH 跑的期间换成了别的工位（新建、删了）：汇总不属于眼前这个，不写到按钮下面
+    if (!m_model.created() || stationName() != strStation) {
+        refreshCalibGate();
+        refreshTrialGate();
+        return;
+    }
     QStringList lst;   // 20261012 ZJH 汇总一句 + 逐个工具一行
     lst << assembly::asmAutoTuneSummary(r);
     lst << r.lstLines;
@@ -1454,6 +1504,7 @@ void AsmWizardPage::onAutoTune() {
     // 20261012 ZJH 页面提示行同步一句：有没调成的黄、调了的绿、什么都没动的普通
     showMessage(tr("一键调优：%1").arg(assembly::asmAutoTuneSummary(r)), r.nFailed > 0 ? 2 : (r.nTuned > 0 ? 1 : 0));
     syncStep4();   // 20261012 ZJH 能调的工具数可能变了（重算一遍按钮）
+    refreshCalibGate();   // 20261012 ZJH Q5 评审：忙态清了，标定门放开
 }
 QString AsmWizardPage::autoTuneTip() const { return m_pAutoTune->toolTip(); }
 bool AsmWizardPage::trialEnabled() const { return m_pTrial->isEnabled(); }

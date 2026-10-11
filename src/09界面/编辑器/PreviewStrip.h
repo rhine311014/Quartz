@@ -139,6 +139,12 @@ private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
     void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
+    // 20261012 ZJH Q5 评审 B-11：标题行让位。框选期间（数值框或完成 / 取消露着）切换器（框选期间本来灰着、画面固定底图）与取样 / 调优
+    // （框选期间用不了）藏起来，收尾按「有没有可切的图」摆回——两样同时露，检测工位调机态的中央会被撑过 1600、无边框全屏的主窗口不缩回
+    void fitTitleRow();     // 按此刻挤不挤摆这三样
+    void compactTitleButtons();   // 20261012 ZJH Q5 评审 B-11：切换键、缩放键、完成 / 取消按字宽给最小宽度（构造时一次）
+    void yieldTitleRow();   // 只藏：露数值框 / 完成取消之前先调（先藏后露，先露后藏那一下就会把窗口撑宽）
+    void invalidateTitleRow();   // 20261012 ZJH Q5 评审 B-11：内层两组（框选工具、切换器）露藏之后当场作废外层的尺寸缓存
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
     ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
@@ -155,6 +161,7 @@ private:
 
     // 20260925 ZJH B5：「底图 | 输入 | 输出」切换器（标题行，缺省隐藏）
     QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏
+    bool          m_bViewBarWanted = false;   // 20261012 ZJH Q5 评审 B-11：有可切的图（框选期间藏着时记着，收尾按它摆回）
     QButtonGroup* m_pViewGroup   = nullptr;   // 三颗按钮互斥
     QPushButton*  m_pBtnViewBase   = nullptr;
     QPushButton*  m_pBtnViewInput  = nullptr;

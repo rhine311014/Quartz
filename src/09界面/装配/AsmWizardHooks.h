@@ -52,8 +52,10 @@ struct AsmWizardHooks {
     std::function<bool()> fnBusy;
     // 20261012 ZJH Q5-T7 一键调优（裁定 Q5-R8）：这个装配工位名下能调的工具，「工位 · 工具」（空 = 没有；第 4 步按它亮 / 灰）
     std::function<QStringList(const QString& strStation)> fnTunable;
-    // 20261012 ZJH Q5-T7 一键调优：各位置 / 记录工位最近一帧 → 逐个调 → 有变化的写进方案；交回汇总
-    std::function<assembly::AsmAutoTuneReport(const QString& strStation)> fnAutoTune;
+    // 20261012 ZJH Q5-T7 一键调优：各位置 / 记录工位最近一帧 → 逐个调 → 有变化的写进方案；交回汇总。
+    // 20261012 ZJH Q5 评审 A-4 / A-5：改异步——组合根在专用执行器的工作线程上把各工位按最近一帧试跑一轮（取工具真读的图与这一帧的基准），
+    // 跑完回界面线程调、写方案，经 fnDone 交回汇总（一定在之后的事件循环里调）。交回假 = 没发起（*pErr 说原因）
+    std::function<bool(const QString& strStation, std::function<void(const assembly::AsmAutoTuneReport& report)> fnDone, QString* pErr)> fnAutoTune;
     // 20261011 ZJH 当前登录的人有没有「编辑流程」能力（没有：入口不露、页面只读）
     std::function<bool()> fnPermit;
 };

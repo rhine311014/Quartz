@@ -1517,15 +1517,17 @@ int scenarioWizard() {
     };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
-    // 20261012 ZJH Q5-T7：一键调优的两个钩子（假的：每个装配工位一把卡尺；调一次记一次数、交回一行）
+    // 20261012 ZJH Q5-T7：一键调优的两个钩子（假的：每个装配工位一把卡尺；调一次记一次数、交回一行）。
+    // 20261012 ZJH Q5 评审：一键调优是异步的（组合根在专用执行器的工作线程上试跑）——假钩子 300 ms 后交回
     auto* pTuneCalls = new int(0);   // 20261012 ZJH 故意不释放（_Exit 收尾）
     wh.fnTunable = [](const QString& strSt) { return QStringList{strSt + QStringLiteral("·目标1 · 卡尺1")}; };
-    wh.fnAutoTune = [pTuneCalls](const QString& strSt) {
+    wh.fnAutoTune = [pTuneCalls](const QString& strSt, std::function<void(const qa::AsmAutoTuneReport&)> fnDone, QString*) {
         ++*pTuneCalls;
         qa::AsmAutoTuneReport r;
         r.nTuned = 1;
         r.lstLines << strSt + QStringLiteral("·目标1 · 卡尺1：阈值 250 → 40");
-        return r;
+        QTimer::singleShot(300, [fnDone, r] { if (fnDone) fnDone(r); });   // 20261012 ZJH 之后的事件循环里交回
+        return true;
     };
     auto* pWiz = new AsmWizardPage();   // 20261011 ZJH 运行画面认它作父
     pWiz->setHooks(wh);
@@ -1649,7 +1651,12 @@ int scenarioWizard() {
     expect(pWiz->step() == 4, "at step 4");
     expect(pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("卡尺1")), "auto tune available and names the tools", pWiz->autoTuneTip());
     expect(pWiz->pressAutoTune(), "press auto tune");
-    pump(100);
+    // 20261012 ZJH Q5 评审 B-8：跑的期间一键调优、试跑都灰着（按钮旁写原因），汇总还没出来
+    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("一键调优在跑")) && !pWiz->trialEnabled(),
+           "auto tune and trial greyed while tuning", pWiz->autoTuneTip() + QStringLiteral(" / ") + pWiz->trialTip());
+    expect(pWiz->autoTuneResultText().isEmpty(), "no summary before the job comes back", pWiz->autoTuneResultText());
+    pump(600);
+    expect(pWiz->autoTuneEnabled(), "auto tune available again once it comes back", pWiz->autoTuneTip());
     expect(*pTuneCalls == 1 && pWiz->autoTuneResultText().contains(QStringLiteral("调了 1 个"))
                && pWiz->autoTuneResultText().contains(QStringLiteral("阈值 250 → 40")),
            "auto tune hook called once and the summary shown", pWiz->autoTuneResultText());
@@ -1670,6 +1677,8 @@ int scenarioWizard() {
     // 20261011 ZJH ⑧ 试跑 3 次：每次依次发「拍目标」「拍对象」「计算」并等各自完成；汇总 3 次通过；「完成」亮
     pLine->vecFired.clear();
     expect(pWiz->setTrialCountUi(3) && pWiz->pressTrial(), "start a 3-run trial");
+    // 20261012 ZJH Q5 评审 B-8：试跑期间一键调优灰着（写参当场热更新，试跑汇总会混着两套参数）
+    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("试跑")), "auto tune greyed while the trial runs", pWiz->autoTuneTip());
     expect(pumpUntil([&] { return pWiz->trialSummaryText().contains(QStringLiteral("通过 3 次")); }, 6000), "trial summary 3 of 3", pWiz->trialSummaryText());
     const QVector<qa::AsmAction> vecWant = {qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute,
                                             qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute,
@@ -1686,6 +1695,8 @@ int scenarioWizard() {
     for (const qv::StationDef& st : pRig->sol.stations) bLeft = bLeft || st.strName.startsWith(QStringLiteral("装配2·"));
     expect(!bLeft, "position stations deleted");
     expect(pWiz->step() == 1 && !pWiz->inProgress() && pWiz->nameText() == QStringLiteral("装配2"), "wizard back to a blank step 1");
+    // 20261012 ZJH Q5 评审 B-9：删掉的工位的一键调优汇总不留
+    expect(pWiz->autoTuneResultText().isEmpty(), "the auto tune summary goes with the deleted station", pWiz->autoTuneResultText());
     expect(pEntry->text().contains(QStringLiteral("新建装配工位")), "entry says new again", pEntry->text());
     // 20261011 ZJH ⑩ 长工位名（40 字）：入口字省略、悬停看全名；回工作台后窗口实宽没被撑出屏幕（无边框全屏的老坑）
     const QString strLong = QString(40, QChar(0x88C5));   // 20261011 ZJH 40 个「装」
@@ -2179,6 +2190,55 @@ int scenarioDash4() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q5 评审 B-11（待核）场景 previewwidth：检测工位调机态（MERLIC 两栏：工作区占 12 列网格的 6 列，预览条住在工作区里），
+// 预览条摆出两种最宽的标题行，量运行画面中央的最小宽度——超过台架 1600，无边框全屏的主窗口就会被撑宽、不缩回（memory）：
+// ① 本地结果态的切换器（底图 / 输入 / 输出 + 输出下拉）+ 像素读数 + 缩放 + ROI + 取样 / 调优；
+// ② 同时在框 rect2（五个数值框 + 完成 / 取消；本地结果态下框选只把切换器置灰）
+int scenarioPreviewWidth() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);
+    pump(200);
+    expect(!strCal.isEmpty(), "caliper inserted", strWhy);
+    auto* pStrip = qobject_cast<PreviewStrip*>(pRig->pEditor->previewWidget());
+    expect(pStrip != nullptr && pStrip->isVisible(), "the editor's preview strip is on screen");
+    if (!pStrip) return 1;
+    // 20261012 ZJH 中央最小宽度（等布局请求处理完再量）
+    auto fnCentral = [pRig] {
+        pump(150);
+        QWidget* pC = pRig->pWin->centralWidget();
+        return pC ? pC->minimumSizeHint().width() : -1;
+    };
+    const int nBase = fnCentral();   // 20261012 ZJH 摆之前
+    // 20261012 ZJH ① 本地结果态：切换器（输入 + 两张输出）、取样 / 调优可用
+    pStrip->setImageViews(QStringLiteral("预处理.image"), {QStringLiteral("输出图"), QStringLiteral("区域图")});
+    pStrip->setTouchState(true, false, QString());
+    const int nSwitcher = fnCentral();
+    // 20261012 ZJH ② 同时在框 rect2：完成 / 取消、五个数值框，切换器置灰
+    pStrip->setImageViewsEnabled(false);
+    pStrip->setRoiButtonsVisible(true);
+    pStrip->setRoiToolEditing(QStringLiteral("measureRoi"));
+    pStrip->setRoiFields(QStringLiteral("rect2"), QVariantMap{{QStringLiteral("row"), 1234.5}, {QStringLiteral("col"), 2345.5}, {QStringLiteral("phi"), 0.5},
+                                                              {QStringLiteral("len1"), 345.5}, {QStringLiteral("len2"), 45.5}});
+    const int nEditing = fnCentral();
+    // 20261012 ZJH 框选收尾：回到 ①
+    pStrip->setRoiButtonsVisible(false);
+    pStrip->clearRoiFields();
+    pStrip->setImageViewsEnabled(true);
+    const int nAfter = fnCentral();
+    std::printf("info central base=%d switcher=%d editing=%d after=%d win=%d\n", nBase, nSwitcher, nEditing, nAfter, pRig->pWin->width());
+    expect(nSwitcher <= 1600, "the switcher title row keeps the central minimum within 1600", QString::number(nSwitcher));
+    expect(nEditing <= 1600, "box editing keeps the central minimum within 1600", QString::number(nEditing));
+    expect(nAfter <= 1600, "after box editing the central minimum is back within 1600", QString::number(nAfter));
+    expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -2254,6 +2314,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
+    else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2398,4 +2459,12 @@ TEST_CASE("Q4R-B1 看板控件按实轴根数摆运动输出：四轴 UVW 四行
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS dash4")));
+}
+
+TEST_CASE("Q5R-B11 检测工位调机态预览条最宽的两种标题行（本地结果态切换器 + 取样 / 调优；同时框 rect2 的数值框与完成 / 取消）不把运行画面中央撑过 1600") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("previewwidth"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS previewwidth")));
 }

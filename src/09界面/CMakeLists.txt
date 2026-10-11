@@ -161,6 +161,9 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/BacktestJudge.cpp
     ${QZ_ADAPTER_DIR}/TemplateEval.h
     ${QZ_ADAPTER_DIR}/TemplateEval.cpp
+    # 20261012 ZJH Q5 评审 A-4 / A-5：装配向导一键调优的作业（专用执行器：各工位按最近一帧试跑一轮，取工具真读的图与这一帧的基准再调，见 TestAsmAutoTune.cpp）
+    ${QZ_ADAPTER_DIR}/AsmTuneJob.h
+    ${QZ_ADAPTER_DIR}/AsmTuneJob.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
     ${QZ_ADAPTER_DIR}/I18n.h
