@@ -15,6 +15,23 @@ QVariant scalarOf(const QHash<QString, QVariantList>& map, const QString& strNod
     return lst.isEmpty() ? QVariant() : lst.first();
 }
 
+// 20261011 ZJH Q4-T4 节点的实轴目标（stageAxisCount + stageAxis1..n）：齐了才算有
+bool stageAxesOf(const QHash<QString, QVariantList>& map, const QString& strNode, align::AxisVec* pOut) {
+    const QVariant vCount = scalarOf(map, strNode, "stageAxisCount");   // 20261011 ZJH 实轴根数
+    if (!vCount.isValid()) return false;
+    const int nCount = vCount.toInt();
+    if (nCount < 1 || nCount > align::kStageAxisMax) return false;     // 20261011 ZJH 根数不对：不算有
+    align::AxisVec v;
+    v.nCount = nCount;
+    for (int i = 0; i < nCount; ++i) {
+        const QVariantList lst = map.value(strNode + QStringLiteral(".stageAxis%1").arg(i + 1));   // 20261011 ZJH 「节点.stageAxisN」
+        if (lst.isEmpty()) return false;                                // 20261011 ZJH 缺一根都不算
+        v.arrV[static_cast<std::size_t>(i)] = lst.first().toDouble();
+    }
+    *pOut = v;
+    return true;
+}
+
 // 20261010 ZJH 节点的三个数（axisX/Y/D 或 dX/dY/dD）都在才算有
 bool tripleOf(const QHash<QString, QVariantList>& map, const QString& strNode, const char* szX, const char* szY, const char* szD,
               double* pX, double* pY, double* pD) {
@@ -204,10 +221,12 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         if (eAct == AsmAction::Compute) {
             // 20261011 ZJH Q2a-T3：目标轴位 A 取运动输出，产品偏差 P 取判定（与 Q1 回复给 PLC 的口径相同：P 是换算过轴向的输出版）
             if (tripleOf(reply.scalars, trunk::kMotionOut, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kMotionOut, &c.stageAxes);   // 20261011 ZJH Q4-T4 实轴目标
             if (tripleOf(reply.scalars, trunk::kJudge, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
         }
         if (eAct == AsmAction::Full) {
             if (tripleOf(reply.scalars, trunk::kLoop, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kLoop, &c.stageAxes);   // 20261011 ZJH Q4-T4 闭环最后一次的实轴目标
             c.nLoops = scalarOf(reply.scalars, trunk::kLoop, "loops").toInt();
         }
         if (eAct == AsmAction::Recheck || eAct == AsmAction::Full) {
@@ -234,6 +253,16 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
                            .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
+        }
+        // 20261011 ZJH Q4-T4 UVW / θXY：PLC 要的是实轴——回复里没有实轴（或根数与平台不符）就不回 OK，绝不拿虚拟位姿当实轴给 PLC 去走
+        if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && def.stage.eKind != align::StageKind::Xyd
+            && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
+            c.bOk = false;
+            c.eErr = AsmErr::Config;
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（%2 平台要 %3 根）：不回 OK（PLC 不能拿虚拟位姿当实轴去走）")
+                           .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop)
+                           .arg(def.stage.eKind == align::StageKind::Uvw ? QStringLiteral("UVW") : QStringLiteral("θXY"))
+                           .arg(align::stageAxisCount(def.stage));
         }
         // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），
         // 闭环给了轴位就算数、PLC 结果块的残差字写零；原来一律要残差，「有闭环、没复检」的工位每次全流程都回配置错（平台已经走过）

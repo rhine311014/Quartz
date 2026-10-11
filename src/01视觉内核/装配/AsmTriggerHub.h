@@ -31,7 +31,9 @@ struct AsmCompletion {
     AsmErr              eErr = AsmErr::None;                           // 错误码（bOk 时为 None）
     QString             strErr;                                        // 原因
     bool                bHasAxis = false;                              // 有目标轴位
-    align::Axis3        axisOut;                                       // 目标轴位（计算 = 对位计算的；全流程 = 闭环最后一次的）
+    align::Axis3        axisOut;                                       // 目标轴位（计算 = 对位计算的；全流程 = 闭环最后一次的）——虚拟 XYD
+    bool                bHasStageAxes = false;                         // 20261011 ZJH Q4-T4 有实轴目标
+    align::AxisVec      stageAxes;                                     // 20261011 ZJH Q4-T4 实轴目标（UVW 的 X1 / X2 / Y …；XYθ 时 = X / Y / D）——PLC 回复写它
     bool                bHasDev = false;                               // 有偏差 / 残差
     align::Pose         poseDev;                                       // 计算 = 产品偏差；复检 / 全流程 = 残差
     int                 nLoops = 0;                                    // 闭环次数

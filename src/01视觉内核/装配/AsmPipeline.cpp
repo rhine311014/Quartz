@@ -2,6 +2,7 @@
 // 逻辑从 Q1 的 computeAssembly 原样切开（顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫）；computeAssembly 改成这五步的组合
 #include "AsmPipeline.h"
 #include "AsmCalibCore.h"          // 20261011 ZJH Q2a-T5 asmCalibMirrored：镜像标定的角度
+#include "AsmStageMotion.h"        // 20261011 ZJH Q4-T4 asmStageInverseError：转不到的说法
 #include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一
 #include "AlignOffset.h"           // align::applyOffsetCompensation
 #include "AlignOutput.h"           // align::computeAlignOutputs、isAxisMoveOverRun
@@ -110,9 +111,9 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     if (nN > kAsmMaxPoints) {
         return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "点数 %1 超过 %2").arg(nN).arg(kAsmMaxPoints));
     }
-    // 20261011 ZJH ② 平台：XYD（其它构型的正逆解在 Q4）
+    // 20261011 ZJH ② 逻辑平台：XYD。20261011 ZJH Q4：UVW / θXY 是物理平台（工位定义的 stage），只在运动输出层换算，逻辑平台照样是 XYD
     if (in.plat.eType != align::PlatformType::XYD) {
-        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "平台类型不是 XYD（其它构型在 Q4）"));
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "逻辑平台类型不是 XYD（UVW / θXY 在工位定义的物理平台里，运动输出层换算）"));
     }
     // 20261011 ZJH ③ 逐点：点号配对、标定有效、定位成功（按点号顺序报第一处）
     for (int i = 0; i < nN; ++i) {
@@ -308,6 +309,27 @@ AsmErr asmMotionOut(const AsmWorldPoints& world, const AsmSolved& solved, align:
     }
     if (pOut) *pOut = o;   // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, const align::Axis3& a0, AsmStageOut* pOut, QString* pDetail) {
+    // 20261011 ZJH 虚拟轴位就是平台坐标里的位姿（逻辑轴向：XYθ 照 platform.sign，UVW / θXY 固定 +1，裁定 Q4-R2）
+    auto statusErr = [](align::AlignStatus e) { return e == align::AlignStatus::OutOfRange ? AsmErr::OverRun : AsmErr::ComputeFailed; };   // 20261011 ZJH 转不到 = 判 NG
+    const align::Pose poseEnd{axisA.dX, axisA.dY, axisA.dD};   // 20261011 ZJH 终点 = 绝对目标
+    const align::Pose poseStart{a0.dX, a0.dY, a0.dD};          // 20261011 ZJH 起点 = 拍对象时的位姿（= P_end − Δ，直接取免舍入）
+    AsmStageOut out;    // 20261011 ZJH 结果
+    out.stage = stage;
+    align::AlignStatus e = align::stageInverse(stage, poseEnd, &out.target);   // 20261011 ZJH 实轴目标 IK(A)
+    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseEnd, e));
+    align::AxisVec start;   // 20261011 ZJH IK(a0)
+    e = align::stageInverse(stage, poseStart, &start);
+    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseStart, e));
+    out.inc.nCount = out.target.nCount;   // 20261011 ZJH 两次逆解相减（UVW 非线性，不能对偏差直接逆解）
+    for (int i = 0; i < out.inc.nCount; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        out.inc.arrV[k] = out.target.arrV[k] - start.arrV[k];
+    }
+    if (pOut) *pOut = out;   // 20261011 ZJH 写出
+    return AsmErr::None;     // 20261011 ZJH 成功
 }
 
 }   // namespace quartz::assembly

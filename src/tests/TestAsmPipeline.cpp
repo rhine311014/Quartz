@@ -8,6 +8,7 @@
 // 「与 AlignEngine FACO 逐位相同」在 TestAsmVsAlignEngine 里用真引擎经主干比（T3 起）。
 #include <doctest/doctest.h>
 #include "AsmPipeline.h"     // 被测
+#include "AsmReplay.h"       // 20261011 ZJH Q4-T4 被测：asmMotionFields（实轴字段）
 #include "AsmTestSupport.h"  // 虚拟场景
 #include "AlignOutput.h"     // align::computeAlignOutputs、isAxisMoveOverRun（直接调对位库作对照）
 #include "AlignPixelToPlatform.h"
@@ -233,7 +234,7 @@ TEST_CASE("Q2a-T1 点名的失败与 computeAssembly 同码：点数 / 点号对
     }
     {
         AsmComputeIn in = base;
-        in.plat.eType = quartz::align::PlatformType::X1X2Y;   // 20261011 ZJH UVW 构型（Q4 才做）
+        in.plat.eType = quartz::align::PlatformType::X1X2Y;   // 20261011 ZJH 逻辑平台只收 XYD（Q4：UVW 是物理平台，在运动输出层换算）
         vec.push_back(Case{"平台不是 XYD", in, AsmErr::Config, QString()});
     }
     for (const Case& c : vec) {
@@ -483,4 +484,49 @@ TEST_CASE("Q2a-T2 对角补偿（类型 3 / 4）只收 N = 2：N = 1 / 6 报配�
         AsmCompensated c;
         CHECK(asmCompensate(w, cs, &c, &strWhy) == AsmErr::Config);
     }
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T4 实轴输出（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.3）
+// ============================================================================
+
+TEST_CASE("Q4-T4 实轴输出：XYθ 实轴 = A、增量 = A − a0；UVW 实轴 = IK(A)、增量 = IK(A) − IK(a0)（BV 增量例）；转不到判 NG（超限）并点名") {
+    // 20261011 ZJH XYθ：实轴就是虚拟轴
+    AsmStageOut x;
+    QString strWhy;
+    REQUIRE(asmStageOut(quartz::align::StageParam{}, Axis3{1.0, 2.0, 0.5}, Axis3{0.5, 1.0, 0.2}, &x, &strWhy) == AsmErr::None);
+    REQUIRE(x.target.nCount == 3);
+    CHECK(x.target.arrV[0] == 1.0);
+    CHECK(x.target.arrV[2] == 0.5);
+    CHECK(x.inc.arrV[1] == doctest::Approx(1.0));
+    CHECK(x.inc.arrV[2] == doctest::Approx(0.3));
+    // 20261011 ZJH UVW X1X2Y 固定滑块：A = (1.2, −0.7, 0.3)、a0 = A − (0.1, 0.05, 0.2) → BV 的测试向量与增量例
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStageOut u;
+    REQUIRE(asmStageOut(uvw, Axis3{1.2, -0.7, 0.3}, Axis3{1.1, -0.75, 0.1}, &u, &strWhy) == AsmErr::None);
+    REQUIRE(u.target.nCount == 3);
+    CHECK(u.target.arrV[0] == doctest::Approx(0.898806).epsilon(1e-6));
+    CHECK(u.target.arrV[1] == doctest::Approx(1.495714).epsilon(1e-6));
+    CHECK(u.target.arrV[2] == doctest::Approx(1.005663).epsilon(1e-6));
+    CHECK(u.inc.arrV[0] == doctest::Approx(-0.100504).epsilon(1e-5));
+    CHECK(u.inc.arrV[1] == doctest::Approx(0.297436).epsilon(1e-5));
+    CHECK(u.inc.arrV[2] == doctest::Approx(0.154156).epsilon(1e-5));
+    // 20261011 ZJH 字段：轴数、轴名、实轴目标与增量（在线、胶囊、重放同一套）
+    AsmWorldPoints w;   // 20261011 ZJH 只用到 a0 与平台（D 轴单位）
+    w.a0 = Axis3{1.1, -0.75, 0.1};
+    quartz::align::AlignOutputs o;
+    o.axisAbsolute = Axis3{1.2, -0.7, 0.3};
+    const AsmFields f = asmMotionFields(w, o, u);
+    CHECK(f.value(QStringLiteral("stageAxisCount")).value(0).toInt() == 3);
+    CHECK(f.value(QStringLiteral("stageAxes")).value(0).toString() == QStringLiteral("X1,X2,Y"));
+    CHECK(f.value(QStringLiteral("stageAxis2")).value(0).toDouble() == doctest::Approx(1.495714).epsilon(1e-6));
+    CHECK(f.value(QStringLiteral("stageInc3")).value(0).toDouble() == doctest::Approx(0.154156).epsilon(1e-5));
+    CHECK_FALSE(f.contains(QStringLiteral("stageAxis4")));   // 20261011 ZJH 三轴不写第 4 根
+    CHECK(f.value(QStringLiteral("axisX")).value(0).toDouble() == 1.2);   // 20261011 ZJH 虚拟 A 照旧
+    // 20261011 ZJH 转角超出允许（缺省 ±10°）：判 NG（超限，裁定 Q4-R5）、点名
+    AsmStageOut bad;
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 12.0}, Axis3{0.0, 0.0, 0.0}, &bad, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("允许")));
 }

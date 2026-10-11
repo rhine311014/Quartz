@@ -167,6 +167,10 @@ QVector<abi::FieldDesc> AsmClosedLoopTool::outputFields() const {
             field("dX", QStringLiteral("最后偏差 X"), QMetaType::Double, QStringLiteral("mm")), field("dY", QStringLiteral("最后偏差 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("dD", QStringLiteral("最后偏差 D"), QMetaType::Double, QStringLiteral("°")), field("axisX", QStringLiteral("目标轴位 X"), QMetaType::Double, QStringLiteral("mm")),
             field("axisY", QStringLiteral("目标轴位 Y"), QMetaType::Double, QStringLiteral("mm")), field("axisD", QStringLiteral("目标轴位 D"), QMetaType::Double, QStringLiteral("°")),
+            // 20261011 ZJH Q4-T4 最后一次的实轴目标（UVW 的 X1 / X2 / Y …；XYθ 时就是 X / Y / D）——PLC「全流程」回复写它
+            field("stageAxisCount", QStringLiteral("实轴根数"), QMetaType::Int), field("stageAxes", QStringLiteral("实轴名"), QMetaType::QString),
+            field("stageAxis1", QStringLiteral("实轴 1 目标"), QMetaType::Double), field("stageAxis2", QStringLiteral("实轴 2 目标"), QMetaType::Double),
+            field("stageAxis3", QStringLiteral("实轴 3 目标"), QMetaType::Double), field("stageAxis4", QStringLiteral("实轴 4 目标"), QMetaType::Double),
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -190,6 +194,7 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     const int nMoveMs = m_params.value(QStringLiteral("moveTimeoutMs")).toInt();            // 20261010 ZJH 到位超时
     const std::atomic_bool& bStop = stopFlag(ctx);                                          // 20261010 ZJH 停止旗
     const quint64 nSeq = ctx.pRun->nRunSeq;                                                 // 20261010 ZJH 轮次号（子步挂到这一轮的追踪上）
+    const AssemblyDef def = pRt->def();                                                     // 20261011 ZJH Q4-T4 物理平台（实轴换算）
     AsmComputeOut last;           // 20261010 ZJH 最后一次计算
     bool bHaveLast = false;       // 20261010 ZJH 算过
     int nMoves = 0;               // 20261010 ZJH 下发次数
@@ -253,6 +258,16 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
             strWhy = QCoreApplication::translate("AsmToolsSteps", "平台偏差 %1 超出限位，不下发").arg(poseText(out.out.posePlatformDisplay));
             break;
         }
+        // 20261011 ZJH Q4-T4 ⑤b 平台转不到（UVW 目标转角超出允许）：不下发，判 NG（同超限，裁定 Q4-R5）
+        {
+            AsmStageOut st;   // 20261011 ZJH 只为核逆解
+            QString strStage;
+            if (asmStageOut(def.stage, out.out.axisAbsolute, out.out.axisAbsolute, &st, &strStage) != AsmErr::None) {
+                eResult = AsmErr::OverRun;
+                strWhy = strStage;
+                break;
+            }
+        }
         // 20261010 ZJH ⑥ 下发并等到位
         nT0 = foundation::nowUs();
         bool bTimeout = false;
@@ -274,6 +289,9 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         const align::AlignOutputs& o = last.out;
         putTriple(ctx, "dX", "dY", "dD", o.poseProduct.dX, o.poseProduct.dY, o.poseProduct.dDeg);
         putTriple(ctx, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
+        AsmStageOut st;   // 20261011 ZJH Q4-T4 最后一次的实轴目标（转不到时不写：没有可下发的实轴）
+        QString strStage;
+        if (asmStageOut(def.stage, o.axisAbsolute, o.axisAbsolute, &st, &strStage) == AsmErr::None) asmPutFields(ctx, asmStageFields(st, false));
     }
     if (bFailed) return fail(ctx, eResult, strWhy);
     return done(ctx, eResult, strWhy);

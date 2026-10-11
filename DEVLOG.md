@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 23:20 - Q4-T4 计算输出与 PLC 回复带实轴
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCompute.cpp`, `AsmToolsSteps.cpp`, `AsmTriggerHub.h/.cpp`, `AsmPlcPoller.h/.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 新增 asmStageOut：实轴目标 = IK(A)、实轴增量 = IK(A) − IK(a0)（两次逆解相减，不对偏差直接逆解），转不到判 NG（超限）；运动输出节点加实轴字段（stageAxis1..4、stageInc1..4、stageAxes、stageAxisCount），在线 / 胶囊 / 重放同一套；闭环对位下发前核实轴、输出最后一次的实轴目标；中枢回复取实轴，UVW / θXY 工位回复里没实轴不回 OK；PLC 回复按实轴写 B+20..25，四轴第 4 根写 B+50..51（没结果写零、在状态字之前）。变异发现 MSVC 增量链接的 .ilk 在 build/src/tests/quartz_tests.dir/Debug/，变异脚本改删这个
+- **关联功能**: Q4 平台运动学（T4）
+
 ### 23:05 - Q4-T3 运动输出两层与平台换算
 - **修改文件**: `src/01视觉内核/装配/AsmMotion.h`, `AsmSimStage.h/.cpp`, `AsmPlcMotion.h/.cpp`, `AsmPlcCodec.h`, `AsmStageMotion.h/.cpp`（新增）, `AssemblyDef.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmMotion.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`
 - **修改类型**: 新增 / 修改

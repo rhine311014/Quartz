@@ -12,8 +12,8 @@ namespace quartz::assembly {
 
 class AsmPlcPoller {
 public:
-    // 20261010 ZJH pHub / pIo 借用（组合根保证活得比轮询器久）
-    AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs);
+    // 20261010 ZJH pHub / pIo 借用（组合根保证活得比轮询器久）；20261011 ZJH Q4-T4 nStageAxes 实轴根数（4 = 四轴 UVW，回复多写第 4 根 B+50..51）
+    AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes = 3);
     ~AsmPlcPoller();
     AsmPlcPoller(const AsmPlcPoller&) = delete;
     AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;
@@ -35,6 +35,7 @@ private:
     align::IBvWordIo*   m_pIo;               // 字读写（借用）
     int                 m_nBase;             // 基址
     int                 m_nPollMs;           // 轮询周期
+    int                 m_nStageAxes;        // 20261011 ZJH Q4-T4 实轴根数（3 / 4）
     int                 m_nListener = -1;    // 中枢监听登记号
     Phase               m_phase = Phase::Init;   // 状态机（只在轮询线程上改；线程停了以后 stop 独占）
     quint64             m_nReqId = 0;        // 在等的请求号

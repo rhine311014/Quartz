@@ -16,8 +16,8 @@ bool isNgError(AsmErr e) {
 }
 }   // namespace
 
-AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs)
-    : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs) {
+AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes)
+    : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_nStageAxes(nStageAxes == 4 ? 4 : 3) {
     // 20261010 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写 PLC），写在轮询线程上做
     if (m_pHub) {
         m_nListener = m_pHub->addListener([this](const AsmCompletion& c) {
@@ -93,7 +93,12 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
         QVector<quint16> w;   // 20261010 ZJH 临时
         QString strEnc;       // 20261010 ZJH 编码失败原因
         bool bEncOk = true;   // 20261010 ZJH 编码成没成
-        if (pResult->bHasAxis) {
+        // 20261011 ZJH Q4-T4 有实轴就写实轴（UVW 的 X1 / X2 / Y …；XYθ 时实轴 = 虚拟轴，数值不变）；没有才写虚拟 A
+        if (pResult->bHasStageAxes && pResult->stageAxes.nCount >= 3) {
+            const align::AxisVec& a = pResult->stageAxes;   // 20261011 ZJH 前三根占 X / Y / D 的字
+            bEncOk = encodeAxis(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &w, &strEnc) && bEncOk;
+            if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);
+        } else if (pResult->bHasAxis) {
             bEncOk = encodeAxis(pResult->axisOut, &w, &strEnc) && bEncOk;
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);
         }
@@ -113,6 +118,15 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
     align::BvIoError e = align::BvIoError::None;   // 20261010 ZJH 失败分类
     QString strMsg;                                 // 20261010 ZJH 原文
     if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut, vecRes, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写结果失败：%1").arg(strMsg));   // i18n: skip（日志）
+    // 20261011 ZJH Q4-T4 四轴 UVW：第 4 根实轴写 B+50..51（在状态字之前；没结果、编不进时写零——上一单的不能留着被当成这一单的）
+    if (m_nStageAxes == 4) {
+        QVector<quint16> vec4(2, 0);   // 20261011 ZJH 两个字
+        if (pResult && nStatus != plcmap::kStatusError && pResult->bHasStageAxes && pResult->stageAxes.nCount == 4) {
+            qint32 n4 = 0;   // 20261011 ZJH × 1000 的整数
+            if (scaleToInt(pResult->stageAxes.arrV[3], &n4)) putI32(&vec4, 0, n4);
+        }
+        if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut4, vec4, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写第 4 根实轴失败：%1").arg(strMsg));   // i18n: skip（日志）
+    }
     // 20261010 ZJH ② 错误码与回显 B+11..12
     if (!m_pIo->writeWords(m_nBase + plcmap::kErr, {static_cast<quint16>(eErr), static_cast<quint16>(nEcho)}, &e, &strMsg)) {
         QZ_LOGW("Assembly", QStringLiteral("写错误码失败：%1").arg(strMsg));   // i18n: skip（日志）

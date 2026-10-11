@@ -94,11 +94,13 @@ struct HubRig {
     std::shared_ptr<AsmRuntime> pRt;
     FakeRunPort port;
     std::unique_ptr<AsmTriggerHub> pHub;
-    // 20261011 ZJH Q2e-T2：可带可选工段（缺省两段都生成）
-    explicit HubRig(AsmSections sections = AsmSections()) {
+    // 20261011 ZJH Q2e-T2：可带可选工段（缺省两段都生成）；Q4-T4：可带物理平台（UVW / θXY 时逻辑轴向 +1）
+    explicit HubRig(AsmSections sections = AsmSections(), const quartz::align::StageParam& stage = quartz::align::StageParam{}) {
         AssemblyDef def;
         def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
         def.sections = sections;
+        def.stage = stage;
+        if (stage.eKind != quartz::align::StageKind::Xyd) def.platform.sign = quartz::align::AxisSign{1, 1, 1};
         pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
@@ -756,4 +758,85 @@ TEST_CASE("Q3-T1 中枢残差环：成功的复检 / 全流程带残差才追加
     REQUIRE(vec.size() == AsmTriggerHub::kResidualHistory);
     CHECK(vec.first().dX == doctest::Approx(105.0));   // 20261011 ZJH 最旧在前：丢掉前 7 个
     CHECK(vec.last().dX == doctest::Approx(154.0));
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T4 计算 / 全流程的回复按实轴写（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.3）
+// ============================================================================
+
+TEST_CASE("Q4-T4 PLC 握手：计算回复按实轴写——UVW 四轴前三根写 B+20..25、第 4 根写 B+50..51（在状态字之前）；UVW 回复没给实轴不回 OK") {
+    quartz::align::StageParam st;   // 20261011 ZJH 四轴 UVW
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    HubRig rig(AsmSections(), st);
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5, 4);   // 20261011 ZJH 四根实轴
+    poller.pollOnce();                                     // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {3});                       // 20261011 ZJH 计算
+    poller.pollOnce();
+    REQUIRE(rig.port.requests() == 1);
+    REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+    io.clearWriteLog();
+    QHash<QString, QVariantList> sc = okScalarsQ3(rig.pRt->def(), AsmAction::Compute, 0.0);   // 20261011 ZJH 虚拟 A = (1, 2, 0.5)
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxisCount"), v(4));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis1"), v(0.9));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis2"), v(1.49));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis3"), v(0.41));
+    sc.insert(trunk::kMotionOut + QStringLiteral(".stageAxis4"), v(1.0));
+    rig.port.reply(RunOutcome::Done, sc);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    Axis3 out;   // 20261011 ZJH B+20..25：前三根实轴（不是虚拟 A）
+    REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+    CHECK(out.dX == doctest::Approx(0.9));
+    CHECK(out.dY == doctest::Approx(1.49));
+    CHECK(out.dD == doctest::Approx(0.41));
+    CHECK(intToScale(getI32(io.peek(kB + plcmap::kAxisOut4, 2), 0)) == doctest::Approx(1.0));   // 20261011 ZJH 第 4 根
+    const auto log = io.writeLog();
+    int nAxis4At = -1, nStatusAt = -1;   // 20261011 ZJH 第 4 根要在状态字之前写
+    for (int i = 0; i < log.size(); ++i) {
+        if (log.at(i).first == kB + plcmap::kAxisOut4 && nAxis4At < 0) nAxis4At = i;
+        if (log.at(i).first == kB + plcmap::kStatus && nStatusAt < 0) nStatusAt = i;
+    }
+    CHECK(nAxis4At >= 0);
+    CHECK(nStatusAt > nAxis4At);
+    // 20261011 ZJH 第二单：UVW 的回复没给实轴（只有虚拟 A）——不回 OK（PLC 不能拿虚拟位姿当实轴去走）
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {3});
+    poller.pollOnce();
+    REQUIRE(rig.port.requests() == 2);
+    REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+    rig.port.reply(RunOutcome::Done, okScalarsQ3(rig.pRt->def(), AsmAction::Compute, 0.0));
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<quint16>(AsmErr::Config));
+    CHECK(rig.pHub->last().strErr.contains(QStringLiteral("实轴")));
+    CHECK(getI32(io.peek(kB + plcmap::kAxisOut4, 2), 0) == 0);   // 20261011 ZJH 没结果：第 4 根也写零，不留上一单的
+}
+
+TEST_CASE("Q4-T4 中枢：XYθ 回复照旧取虚拟 A；全流程取闭环的实轴") {
+    HubRig rig;   // 20261011 ZJH XYθ
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, okScalarsQ3(rig.pRt->def(), AsmAction::Compute, 0.0));
+    REQUIRE(rig.pHub->last().bOk);
+    CHECK(rig.pHub->last().axisOut.dY == 2.0);
+    quartz::align::StageParam st;   // 20261011 ZJH 三轴 UVW 的全流程
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    HubRig ru(AsmSections(), st);
+    REQUIRE(ru.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    QHash<QString, QVariantList> sc = okScalarsQ3(ru.pRt->def(), AsmAction::Full, 0.001);
+    sc.insert(trunk::kLoop + QStringLiteral(".stageAxisCount"), v(3));
+    sc.insert(trunk::kLoop + QStringLiteral(".stageAxis1"), v(0.7));
+    sc.insert(trunk::kLoop + QStringLiteral(".stageAxis2"), v(0.8));
+    sc.insert(trunk::kLoop + QStringLiteral(".stageAxis3"), v(0.9));
+    ru.port.reply(RunOutcome::Done, sc);
+    REQUIRE(ru.pHub->last().bOk);
+    REQUIRE(ru.pHub->last().bHasStageAxes);
+    CHECK(ru.pHub->last().stageAxes.nCount == 3);
+    CHECK(ru.pHub->last().stageAxes.arrV[2] == 0.9);
 }

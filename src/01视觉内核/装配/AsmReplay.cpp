@@ -157,8 +157,22 @@ AsmFields asmJudgeFields(const AsmJudged& j) {
     return f;
 }
 
-AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o) {
+AsmFields asmStageFields(const AsmStageOut& st, bool bWithInc) {
     AsmFields f;   // 20261011 ZJH 结果
+    QStringList lstNames;   // 20261011 ZJH 轴名（数据，不译）
+    for (int i = 0; i < st.target.nCount && i < align::kStageAxisMax; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        lstNames << QString::fromStdString(align::stageAxisName(st.stage, i));
+        f.insert(QStringLiteral("stageAxis%1").arg(i + 1), QVariantList{st.target.arrV[k]});               // 20261011 ZJH 实轴目标
+        if (bWithInc) f.insert(QStringLiteral("stageInc%1").arg(i + 1), QVariantList{st.inc.arrV[k]});   // 20261011 ZJH 实轴增量
+    }
+    f.insert(QStringLiteral("stageAxisCount"), QVariantList{st.target.nCount});            // 20261011 ZJH 实轴根数
+    f.insert(QStringLiteral("stageAxes"), QVariantList{lstNames.join(QLatin1Char(','))});   // 20261011 ZJH 「X1,X2,Y」
+    return f;
+}
+
+AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o, const AsmStageOut& st) {
+    AsmFields f = asmStageFields(st, true);   // 20261011 ZJH Q4-T4 先放实轴目标与增量，下面再放虚拟 A、O、增量
     putTriple(&f, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
     putTriple(&f, "moveX", "moveY", "moveD", o.posePlatformMotion.dX, o.posePlatformMotion.dY, o.posePlatformMotion.dDeg);
     putTriple(&f, "incX", "incY", "incD", o.axisAbsolute.dX - w.a0.dX, o.axisAbsolute.dY - w.a0.dY, o.axisAbsolute.dD - w.a0.dD);
@@ -302,7 +316,9 @@ AsmReplayResult asmReplay(AsmRuntime& rt, const QString& strNode) {
     } else if (t == QLatin1String(kTypeMotionOut)) {
         align::AlignOutputs o;
         e = asmMotionOut(in.world, in.solved, &o, &strWhy);
-        if (e == AsmErr::None) r.fields = asmMotionFields(in.world, o);
+        AsmStageOut st;   // 20261011 ZJH Q4-T4 实轴（与在线同一口径：工位定义的物理平台）
+        if (e == AsmErr::None) e = asmStageOut(rt.def().stage, o.axisAbsolute, in.world.a0, &st, &strWhy);
+        if (e == AsmErr::None) r.fields = asmMotionFields(in.world, o, st);
     } else if (t == QLatin1String(kTypeCalibSolve)) {
         // 20261011 ZJH 标定求解：H 自由度取参数镜像（同走位节点求精时的口径）
         const auto eDof = static_cast<align::HomographyDof>(rt.nodeParams(strNode).value(QStringLiteral("dof"), cap.params.value(QStringLiteral("dof"), 0)).toInt());

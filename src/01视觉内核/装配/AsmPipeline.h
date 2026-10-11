@@ -99,7 +99,17 @@ AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, As
 AsmErr asmSolve(const AsmWorldPoints& world, const AsmCompensated& comp, const AsmSolveSettings& set, AsmSolved* pOut, QString* pDetail);
 // 20261011 ZJH ④ 超限与精度判定：computeAlignOutputs 得 C → 超限；|P|、|C| ≤ 精度 → 已到位
 AsmErr asmJudge(const AsmWorldPoints& world, const AsmSolved& solved, const AsmJudgeSettings& set, AsmJudged* pOut, QString* pDetail);
-// 20261011 ZJH ⑤ 运动输出：computeAlignOutputs → A（绝对目标轴位）、O、增量 A − a0（XYD；UVW 在 Q4、机械手在 Q9）
+// 20261011 ZJH ⑤ 运动输出：computeAlignOutputs → A（绝对目标轴位）、O、增量 A − a0（虚拟 XYD；实轴见 asmStageOut，机械手在 Q9）
 AsmErr asmMotionOut(const AsmWorldPoints& world, const AsmSolved& solved, align::AlignOutputs* pOut, QString* pDetail);
+
+// 20261011 ZJH Q4-T4 运控平台的实轴输出（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.3）
+struct AsmStageOut {
+    align::StageParam stage;    // 物理平台（轴数、轴名）
+    align::AxisVec    target;   // 实轴目标 = IK(A)
+    align::AxisVec    inc;      // 实轴增量 = IK(A) − IK(a0)（两次逆解相减；XYθ 时就是 A − a0）
+};
+// 20261011 ZJH 由虚拟 A 与 a0 算实轴目标与增量。逆解失败（UVW 转角超出允许）→ AsmErr::OverRun（判 NG，裁定 Q4-R5），pDetail 点名；
+// 其它失败 → ComputeFailed
+AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, const align::Axis3& a0, AsmStageOut* pOut, QString* pDetail);
 
 }   // namespace quartz::assembly

@@ -276,7 +276,18 @@ QVector<abi::FieldDesc> AsmMotionOutTool::outputFields() const {
                       field("incX", QStringLiteral("增量 X"), QMetaType::Double, QStringLiteral("mm")),
                       field("incY", QStringLiteral("增量 Y"), QMetaType::Double, QStringLiteral("mm")),
                       field("incD", QStringLiteral("增量 D"), QMetaType::Double, QStringLiteral("°")),
-                      field("unitD", QStringLiteral("D 轴单位"), QMetaType::QString)});
+                      field("unitD", QStringLiteral("D 轴单位"), QMetaType::QString),
+                      // 20261011 ZJH Q4-T4 实轴（UVW 的 X1 / X2 / Y …；XYθ 时就是 X / Y / D）：目标 = IK(A)、增量 = IK(A) − IK(a0)
+                      field("stageAxisCount", QStringLiteral("实轴根数"), QMetaType::Int),
+                      field("stageAxes", QStringLiteral("实轴名"), QMetaType::QString),
+                      field("stageAxis1", QStringLiteral("实轴 1 目标"), QMetaType::Double),
+                      field("stageAxis2", QStringLiteral("实轴 2 目标"), QMetaType::Double),
+                      field("stageAxis3", QStringLiteral("实轴 3 目标"), QMetaType::Double),
+                      field("stageAxis4", QStringLiteral("实轴 4 目标"), QMetaType::Double),
+                      field("stageInc1", QStringLiteral("实轴 1 增量"), QMetaType::Double),
+                      field("stageInc2", QStringLiteral("实轴 2 增量"), QMetaType::Double),
+                      field("stageInc3", QStringLiteral("实轴 3 增量"), QMetaType::Double),
+                      field("stageInc4", QStringLiteral("实轴 4 增量"), QMetaType::Double)});
 }
 
 bool AsmMotionOutTool::applyParams(const abi::ParamSet& params, QString* pErr) { return applyChecked(paramSpecs(), params, &m_params, pErr); }
@@ -296,7 +307,21 @@ abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     QString strWhy;
     const AsmErr e = asmMotionOut(r.world, r.solved, &o, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    asmPutFields(ctx, asmMotionFields(r.world, o));   // 20261011 ZJH 输出（D 轴单位按驱动方式）
+    // 20261011 ZJH Q4-T4 实轴：IK(A) 与 IK(A) − IK(a0)。转不到（UVW 转角超出允许）判 NG（同超限，裁定 Q4-R5）：虚拟 A 照样写出（看得见要走到哪），
+    // 实轴字段不写——PLC 看状态 3 就不走；也不写回引擎变量的「最近一次输出」
+    AsmStageOut st;
+    const AsmErr eStage = asmStageOut(pRt->def().stage, o.axisAbsolute, r.world.a0, &st, &strWhy);
+    if (eStage != AsmErr::None) {
+        AsmFields fVirtual = asmMotionFields(r.world, o, AsmStageOut{});   // 20261011 ZJH 只要虚拟那几个字段
+        const QStringList lstKeys = fVirtual.keys();
+        for (const QString& strKey : lstKeys) {
+            if (strKey.startsWith(QStringLiteral("stage"))) fVirtual.remove(strKey);   // 20261011 ZJH 实轴字段一个都不留
+        }
+        asmPutFields(ctx, fVirtual);
+        capScope.setReplay(r);
+        return eStage == AsmErr::OverRun ? done(ctx, eStage, strWhy) : fail(ctx, eStage, strWhy);
+    }
+    asmPutFields(ctx, asmMotionFields(r.world, o, st));   // 20261011 ZJH 输出（D 轴单位按驱动方式；实轴目标与增量）
     capScope.setReplay(r);                                  // 20261011 ZJH 重放从求解结果起算
     noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（PLC 计算回复、界面都取它）
     return done(ctx, AsmErr::None, QString());
