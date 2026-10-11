@@ -1702,6 +1702,53 @@
         </message>
     </context>
     <context>
+        <name>AsmAutoTune</name>
+        <message>
+            <source>%1：工具不在了</source>
+            <translation>%1: the tool is gone</translation>
+        </message>
+        <message>
+            <source>%1：没调（%2）</source>
+            <translation>%1: not tuned (%2)</translation>
+        </message>
+        <message>
+            <source>%1：已是合适的值（%2）</source>
+            <translation>%1: already fine (%2)</translation>
+        </message>
+        <message>
+            <source>%1：没写进（%2）</source>
+            <translation>%1: not written (%2)</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>%1：没有图，先拍一次（跳过 %2 个）</source>
+            <translation>%1: no image, capture once first (%2 skipped)</translation>
+        </message>
+        <message>
+            <source>调了 %1 个</source>
+            <translation>tuned %1</translation>
+        </message>
+        <message>
+            <source>已合适 %1 个</source>
+            <translation>%1 already fine</translation>
+        </message>
+        <message>
+            <source>没图跳过 %1 个（先拍一次）</source>
+            <translation>%1 skipped without an image (capture once first)</translation>
+        </message>
+        <message>
+            <source>没调成 %1 个</source>
+            <translation>%1 not tuned</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
         <name>AsmBoardRows</name>
         <message>
             <source>来料预检</source>
@@ -3193,8 +3240,24 @@
             <translation>Auto tune</translation>
         </message>
         <message>
-            <source>一键调优在 Q5 提供：自动阈值、对比度估计</source>
-            <translation>Auto tune comes in Q5: automatic thresholds and contrast estimation</translation>
+            <source>一键调优没接上：这种启动方式不带运行画面（拿不到各工位最近一帧）</source>
+            <translation>Auto tune is not connected: this launch mode has no run view (no latest frame per station)</translation>
+        </message>
+        <message>
+            <source>先在第 1 步生成主干</source>
+            <translation>Generate the trunk in step 1 first</translation>
+        </message>
+        <message>
+            <source>位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）</source>
+            <translation>No caliper, find circle or fit line in the position and record stations, nothing to tune (train the Marks below)</translation>
+        </message>
+        <message>
+            <source>调 %1 个工具（%2%3）：按各工位最近一帧估阈值、极性、最小分数，ROI 不动；没拍过的工位跳过</source>
+            <translation>Tune %1 tools (%2%3): threshold, polarity and min score from each station's latest frame, ROI unchanged; stations never captured are skipped</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>方案里还没有相机：先在顶栏「设备」里加相机</source>
@@ -9853,6 +9916,193 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>TouchSample</name>
+        <message>
+            <source>光标贴着图边，取不出一块局部窗口</source>
+            <translation>The cursor is at the image border, no local window fits</translation>
+        </message>
+        <message>
+            <source>光标在图外</source>
+            <translation>The cursor is outside the image</translation>
+        </message>
+        <message>
+            <source>光标附近没有边（把鼠标移到明暗交界上）</source>
+            <translation>No edge near the cursor (move onto a light/dark boundary)</translation>
+        </message>
+        <message>
+            <source>光标附近的边量不出来（太模糊或太短）</source>
+            <translation>The edge near the cursor cannot be measured (too blurred or too short)</translation>
+        </message>
+        <message>
+            <source>单边 · 暗→亮 · 对比度 %1</source>
+            <translation>Single edge · dark→light · contrast %1</translation>
+        </message>
+        <message>
+            <source>光标那一侧没有成对的边（要量另一侧，把光标挪到边的另一侧；只量一条边请把卡尺切成单边找位）</source>
+            <translation>No paired edge on the cursor side (move the cursor to the other side of the edge to measure that side; for a single edge switch the caliper to single-edge mode)</translation>
+        </message>
+        <message>
+            <source>边对 · 宽 %1 px · 中间亮 · 对比度 %2</source>
+            <translation>Edge pair · width %1 px · light between · contrast %2</translation>
+        </message>
+        <message>
+            <source>边对 · 宽 %1 px · 中间暗 · 对比度 %2</source>
+            <translation>Edge pair · width %1 px · dark between · contrast %2</translation>
+        </message>
+        <message>
+            <source>光标处没有连成线的边</source>
+            <translation>No connected edge at the cursor</translation>
+        </message>
+        <message>
+            <source>光标处的边不像圆弧（直线边请用拟合直线）</source>
+            <translation>The edge at the cursor is not an arc (use fit line for straight edges)</translation>
+        </message>
+        <message>
+            <source>光标处的圆弧太短，定不出圆</source>
+            <translation>The arc at the cursor is too short to define a circle</translation>
+        </message>
+        <message>
+            <source>光标处的圆弧拟合不出合理的圆</source>
+            <translation>The arc at the cursor does not fit a reasonable circle</translation>
+        </message>
+        <message>
+            <source>圆不在图里</source>
+            <translation>The circle is outside the image</translation>
+        </message>
+        <message>
+            <source>沿这个圆量不到边</source>
+            <translation>No edge measured along this circle</translation>
+        </message>
+        <message>
+            <source>圆 R = %1 px · %2 · 对比度 %3 · 完整性 %4%</source>
+            <translation>Circle R = %1 px · %2 · contrast %3 · completeness %4%</translation>
+        </message>
+        <message>
+            <source>暗盘</source>
+            <translation>dark disc</translation>
+        </message>
+        <message>
+            <source>亮盘</source>
+            <translation>light disc</translation>
+        </message>
+        <message>
+            <source>光标处的边是弧，不像直线（圆请用找圆）</source>
+            <translation>The edge at the cursor is an arc, not a line (use find circle for circles)</translation>
+        </message>
+        <message>
+            <source>光标处的线段太短（不到 10 px）</source>
+            <translation>The segment at the cursor is too short (under 10 px)</translation>
+        </message>
+        <message>
+            <source>沿这条线量不到边</source>
+            <translation>No edge measured along this line</translation>
+        </message>
+        <message>
+            <source>直线 长 %1 px · 角度 %2° · 对比度 %3</source>
+            <translation>Line length %1 px · angle %2° · contrast %3</translation>
+        </message>
+        <message>
+            <source>暗→亮</source>
+            <translation>dark→light</translation>
+        </message>
+        <message>
+            <source>亮→暗</source>
+            <translation>light→dark</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>阈值 %1 → %2</source>
+            <translation>threshold %1 → %2</translation>
+        </message>
+        <message>
+            <source>极性 %1 → %2</source>
+            <translation>polarity %1 → %2</translation>
+        </message>
+        <message>
+            <source>最小分数 %1 → %2</source>
+            <translation>min score %1 → %2</translation>
+        </message>
+        <message>
+            <source>已是合适的值（对比度 %1）</source>
+            <translation>Already fine (contrast %1)</translation>
+        </message>
+        <message>
+            <source>量测矩形的半长 / 半宽要是正数</source>
+            <translation>The measure rectangle half length / half width must be positive</translation>
+        </message>
+        <message>
+            <source>框里量不到边</source>
+            <translation>No edge measured in the box</translation>
+        </message>
+        <message>
+            <source>边太弱：对比度 %1，噪声 %2（阈值不改）</source>
+            <translation>Edge too weak: contrast %1, noise %2 (threshold unchanged)</translation>
+        </message>
+        <message>
+            <source>框里量不到成对的边</source>
+            <translation>No edge pair measured in the box</translation>
+        </message>
+        <message>
+            <source>圆的半径要是正数</source>
+            <translation>The circle radius must be positive</translation>
+        </message>
+        <message>
+            <source>直线框的半长 / 半宽要是正数</source>
+            <translation>The line box half length / half width must be positive</translation>
+        </message>
+        <message>
+            <source>这个工具不支持取样（只有卡尺、找圆、拟合直线）</source>
+            <translation>This tool does not support sampling (only caliper, find circle and fit line)</translation>
+        </message>
+        <message>
+            <source>没有图</source>
+            <translation>No image</translation>
+        </message>
+        <message>
+            <source>取样算不成：%1</source>
+            <translation>Sampling failed: %1</translation>
+        </message>
+        <message>
+            <source>这个工具不支持一键调优（只有卡尺、找圆、拟合直线）</source>
+            <translation>This tool does not support auto tune (only caliper, find circle and fit line)</translation>
+        </message>
+        <message>
+            <source>一键调优算不成：%1</source>
+            <translation>Auto tune failed: %1</translation>
+        </message>
+        <message>
+            <source>阈值 %1 不在 1–255 之间</source>
+            <translation>Threshold %1 is not within 1–255</translation>
+        </message>
+        <message>
+            <source>平滑 σ %1 超过量测半长 %2 的一半，量不到边</source>
+            <translation>Smoothing σ %1 exceeds half the measure half length %2, no edge can be measured</translation>
+        </message>
+        <message>
+            <source>边极性「%1」不认识</source>
+            <translation>Unknown edge polarity "%1"</translation>
+        </message>
+        <message>
+            <source>单边找位不认「最强」档的边极性</source>
+            <translation>Single-edge mode does not accept the "strongest" polarities</translation>
+        </message>
+        <message>
+            <source>平滑 σ %1 超过径向搜索半长 %2 的一半，量不到边</source>
+            <translation>Smoothing σ %1 exceeds half the radial search half length %2, no edge can be measured</translation>
+        </message>
+        <message>
+            <source>平滑 σ %1 超过垂直搜索半宽 %2 的一半，量不到边</source>
+            <translation>Smoothing σ %1 exceeds half the perpendicular search half width %2, no edge can be measured</translation>
+        </message>
+        <message>
+            <source>最小分数 %1 不在 0–1 之间</source>
+            <translation>Min score %1 is not within 0–1</translation>
+        </message>
+    </context>
+    <context>
         <name>TowerLight</name>
         <message>
             <source>塔灯要指明 IO 设备（io.tower.device）</source>
@@ -14487,6 +14737,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>"%1": %2</translation>
         </message>
         <message>
+            <source>一键调优：%1</source>
+            <translation>Auto tune: %1</translation>
+        </message>
+        <message>
             <source>完成，出现在工作台</source>
             <translation>Finish and show on the workbench</translation>
         </message>
@@ -17860,6 +18114,10 @@ Rename anyway?</translation>
             <translation>Image Source</translation>
         </message>
         <message>
+            <source>已退出取样</source>
+            <translation>Sampling ended</translation>
+        </message>
+        <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
             <translation>Training image and parameters unchanged; not retrained (if this slot failed to train last time, the node retries once with the same input); </translation>
         </message>
@@ -18582,6 +18840,78 @@ Turn it on?</translation>
         <message>
             <source>已改精定位 %1（点「预览卡尺」看卡尺落在哪）</source>
             <translation>Fine-locate %1 changed (click "Preview calipers" to see where the calipers land)</translation>
+        </message>
+        <message>
+            <source>只有卡尺、找圆、拟合直线能取样、一键调优：先选中一个</source>
+            <translation>Only caliper, find circle and fit line support sampling and auto tune: select one first</translation>
+        </message>
+        <message>
+            <source>把鼠标停在边上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on an edge to see the suggestion (light blue), click to write it into "%1"; Ctrl+click adds another tool of the same kind; Esc or click "Sample" again to exit</translation>
+        </message>
+        <message>
+            <source>取样已退出：%1</source>
+            <translation>Sampling ended: %1</translation>
+        </message>
+        <message>
+            <source>画面上没有图：等相机来一帧或试跑一次再取样</source>
+            <translation>No image on screen: wait for a camera frame or run a trial before sampling</translation>
+        </message>
+        <message>
+            <source>图上正在编辑：先完成或取消再取样</source>
+            <translation>The image is being edited: finish or cancel before sampling</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再取样</source>
+            <translation>The canvas change could not be written into the solution (see the previous hint): resolve it before sampling</translation>
+        </message>
+        <message>
+            <source>%1——明暗与上一次相反（照样能加）</source>
+            <translation>%1 — polarity opposite to the last one (can still be added)</translation>
+        </message>
+        <message>
+            <source>%1——单击写进「%2」，Ctrl 单击再加一个</source>
+            <translation>%1 — click to write into "%2", Ctrl+click to add another</translation>
+        </message>
+        <message>
+            <source>没写进「%1」：%2</source>
+            <translation>Not written into "%1": %2</translation>
+        </message>
+        <message>
+            <source>取样「%1」</source>
+            <translation>Sample "%1"</translation>
+        </message>
+        <message>
+            <source>已加「%1」并写进：%2</source>
+            <translation>Added "%1" and wrote: %2</translation>
+        </message>
+        <message>
+            <source>已写进「%1」：%2</source>
+            <translation>Wrote into "%1": %2</translation>
+        </message>
+        <message>
+            <source>（明暗与上一次相反）</source>
+            <translation> (polarity opposite to the last one)</translation>
+        </message>
+        <message>
+            <source>画面上没有图：等相机来一帧或试跑一次再调优</source>
+            <translation>No image on screen: wait for a camera frame or run a trial before tuning</translation>
+        </message>
+        <message>
+            <source>没调「%1」：%2</source>
+            <translation>Did not tune "%1": %2</translation>
+        </message>
+        <message>
+            <source>「%1」已是合适的值（%2）</source>
+            <translation>"%1" is already fine (%2)</translation>
+        </message>
+        <message>
+            <source>一键调优「%1」</source>
+            <translation>Auto tune "%1"</translation>
+        </message>
+        <message>
+            <source>已调优「%1」：%2</source>
+            <translation>Tuned "%1": %2</translation>
         </message>
     </context>
     <context>
@@ -21370,6 +21700,14 @@ Reference warning: %1</translation>
             <translation>Put the whole image back in the middle of the view (same as double-clicking the image)</translation>
         </message>
         <message>
+            <source>取样</source>
+            <translation>Sample</translation>
+        </message>
+        <message>
+            <source>调优</source>
+            <translation>Tune</translation>
+        </message>
+        <message>
             <source>收起手柄——改动在每次松手时已经生效</source>
             <translation>Put the handles away — changes already took effect each time you released</translation>
         </message>
@@ -21444,6 +21782,14 @@ Reference warning: %1</translation>
         <message>
             <source>清成空白——连盘上原有的那份一起清掉</source>
             <translation>Clear to blank — including the copy on disk</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on an edge to see the suggestion (light blue), click to write it into this tool; Ctrl+click adds another tool of the same kind; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>一键调优：按当前框估阈值、边极性与最小分数（不动框）</source>
+            <translation>Auto tune: estimate threshold, edge polarity and min score from the current box (box unchanged)</translation>
         </message>
         <message>
             <source>%1 %2（%3）</source>

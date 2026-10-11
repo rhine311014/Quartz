@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 03:06 - Q5 收尾：译文、术语与 ADR 0012
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0012-touch-sample-writes-tool-keys.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q5 新增 82 条界面 / 报错文字的英文译文（i18n 已译 6610 / 未译 0 / 漏包 0）；术语表「调机」一节加取样、一键调优、边缘极性、边缘完整性；ADR 0012 记取样把建议照工具参数键直接写进工具（不给插件加取样接口）、ROI 与框选同口径、Ctrl 追加的是另一个同类工具
+- **关联功能**: Q5 easyTouch 取样与一键调优（T8）
+
 ### 03:20 - Q5-T7 装配向导第 4 步一键调优
 - **修改文件**: `src/01视觉内核/装配/AsmAutoTune.h/.cpp`（新增）, `src/01视觉内核/装配/CMakeLists.txt`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmAutoTune.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改
