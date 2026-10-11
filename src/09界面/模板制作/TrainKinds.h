@@ -16,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <optional>
 
 namespace quartz::ui {
 
@@ -38,6 +39,7 @@ struct TrainKeys {
     QString     strRoiKey;      // 模型框参数键（模板页「模型框」画的就是它；BV 几何方式另见 strRoiKeyAlt）
     QString     strRoiKeyAlt;   // BV 几何方式的训练框键（区域方式用 strRoiKey）
     QString     strMaskKey;     // 掩模参数键（空 = 这个工具没有掩模，模板页的「掩模」灰掉）
+    QString     strClutterKey;  // 20261011 ZJH Q2c-T10 负区域参数键（空 = 没有负区域，模板页的「负区域」灰掉；只有形状匹配有）
     QString     strRefKey;      // 参考图参数键
     QString     strModelFileKey;   // 模型文件参数键（空 = 没有）
     bool        bOrigin = false;       // 有原点可设（模板页的「原点」可用）
@@ -46,10 +48,22 @@ struct TrainKeys {
     QString     strFolderKey;   // 训练集类的训练文件夹键 / 交付包类的交付包目录键
 };
 
+// 20261011 ZJH 模板制作页的图上工具（Q2c-T10 从页面控制器挪来：训练统一入口的路由判定也要用）。
+// 数值是页面按钮组的编号，前三个不动；负区域排最后
+enum class TplTool { Box, Mask, Origin, Clutter };
+
 // 20261011 ZJH 工具类型 → 训练方式。已知类型查表；没登记的按规格推
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
 // 20261011 ZJH 工具类型 → 键集（只含规格里真有的键；None 交回空）
 TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
+// 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）的三处路由判定，宿主接了模板制作页时才用：
+// 属性面板按钮（strKey：train / editMask / editClutter）→ 模板页的哪个工具（不转 = 空）
+std::optional<TplTool> templateToolForButton(const QString& strKey, TrainKind eKind, bool bTransferLocked);
+// 卡片双击（bTrained：节点训练过没有）→ 模板页的哪个工具（不转 = 空）
+std::optional<TplTool> templateToolForCard(TrainKind eKind, bool bTrained, bool bTransferLocked);
+// 工作台框选条不再列的区域键（模型框只在模板页画；搜索区照旧）
+QStringList templatePageRoiKeys(TrainKind eKind, const TrainKeys& keys, bool bTransferLocked);
+
 // 20261011 ZJH 训练方式的显示名（「模板」「BV 模板」「训练集」「交付包」；None 空串）
 QString trainKindText(TrainKind eKind);
 

@@ -23,6 +23,9 @@
 //   tplpage  （20261011 ZJH Q2c-T9）调机态第二页「模板制作」：顶栏两段取代「模板设置」；整块占满、工作台部件藏起；清单按工位分组；
 //            选条目有图有评估；换「当前帧」图的来历跟着变；拖框进草稿「已改未训练」；训练（假评估器必过）→ v1 原有 + v2 线上、一颗撤回键；
 //            回「工作台」两栏回原位、预览条没离开工作区；生产 ⇄ 调机子页保持；窗口最小尺寸不超过 1600×900
+//   tplentry （20261011 ZJH Q2c-T10）训练统一入口：属性面板「训练 / 编辑掩模 / 编辑负区域」→ 模板制作页那一条、按下模型框 / 掩模 / 负区域；
+//            多模板节点选平键那份；工作台框选条不再列「模型区域」、「搜索区域」照旧；没训练的卡片双击（工具流程）→ 模板页；训练过的不转；
+//            差分比对没训练双击也转过来
 #include <doctest/doctest.h>
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
@@ -63,6 +66,7 @@
 #include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
 #include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
+#include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
@@ -1081,6 +1085,122 @@ int scenarioTplPage() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261011 ZJH Q2c-T10：训练统一入口（设计 §8）——工作台三颗按钮与没训练卡片双击都转到模板制作页那一条、按下对应工具
+int scenarioTplEntry() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    // 20261011 ZJH 检测工位：图像源 → 形状匹配 A（训过）/ B（没训）/ C（两份模板，平键是第 2 份）、差分比对 D（没训）
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strA = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    const QString strB = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    const QString strC = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    const QString strD = pRig->pEditor->insertTool(QStringLiteral("VariationCompare"), QStringLiteral("差分比对"), strSrc, &strWhy);
+    pump(300);
+    expect(!strA.isEmpty() && !strB.isEmpty() && !strC.isEmpty() && !strD.isEmpty(), "four nodes inserted", strWhy);
+    if (strA.isEmpty() || strB.isEmpty() || strC.isEmpty() || strD.isEmpty()) return 1;
+    std::printf("info nodes A=%s B=%s C=%s D=%s\n", qPrintable(strA), qPrintable(strB), qPrintable(strC), qPrintable(strD));
+    // 20261011 ZJH 参考图：A 一张、C 两张
+    auto fnRef = [](const QString& strRel) {
+        const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+        QDir().mkpath(QFileInfo(strAbs).absolutePath());
+        tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+    };
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    const QString strRefA = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strA);
+    fnRef(strRefA);
+    expect(pRig->sol.setParam(kPlain, strA, QStringLiteral("refImage"), strRefA, pRig->registry, &strWhy), "A refImage", strWhy);
+    expect(pRig->sol.setParam(kPlain, strA, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "A modelRoi", strWhy);
+    QVector<TemplateItem> vecItems(2);
+    for (int i = 0; i < 2; ++i) {
+        vecItems[i].strName = QStringLiteral("模板%1").arg(i + 1);
+        vecItems[i].bOn = true;
+        vecItems[i].strRefImage = QStringLiteral("assets/%1/%2.t%3.ref.png").arg(kPlain, strC).arg(i + 1);
+        vecItems[i].roiModel = roi;
+        fnRef(vecItems[i].strRefImage);
+    }
+    expect(pRig->sol.setParam(kPlain, strC, keyTemplates(), serializeTemplates(vecItems), pRig->registry, &strWhy), "C templates", strWhy);
+    expect(pRig->sol.setParam(kPlain, strC, QStringLiteral("refImage"), vecItems[1].strRefImage, pRig->registry, &strWhy), "C flat = item 2", strWhy);
+    expect(pRig->sol.setParam(kPlain, strC, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "C modelRoi", strWhy);
+    // 20261011 ZJH 模板制作页（同 tplpage 的钩子，评估器换假的）
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return QStringList(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261011 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pPage);
+    pump(150);
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));
+    auto* pProps = pRig->pEditor->propsWidget()->findChild<PropertyPanel*>();
+    auto* pPreview = qobject_cast<PreviewStrip*>(pRig->pEditor->previewWidget());
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();
+    expect(pBtnWork && pProps && pPreview && pFlow, "workbench parts found");
+    if (!pBtnWork || !pProps || !pPreview || !pFlow) return 1;
+    // 20261011 ZJH 回工作台并选中一个节点（与鼠标点工具流程同一条路）
+    auto fnSelect = [&](const QString& strNode) {
+        if (pPage->isVisible()) pBtnWork->click();
+        pump(200);
+        pFlow->clickNode(strNode);
+        pump(250);
+        return pProps->node() == strNode;
+    };
+    // 20261011 ZJH 此刻模板页是否露面、选中的条目、按下的工具
+    auto fnOnPage = [&](const QString& strNode, TplTool eTool, const char* szWhat) {
+        pump(300);
+        const TemplateEntry* pE = pCtl->current();
+        const QString strDetail = QStringLiteral("visible=%1 node=%2 tool=%3").arg(pPage->isVisible()).arg(pE ? pE->strNode : QString()).arg(static_cast<int>(pCtl->tool()));
+        expect(pPage->isVisible() && pE && pE->strNode == strNode && pCtl->tool() == eTool, szWhat, strDetail);
+    };
+    // 20261011 ZJH ① 框选条：形状匹配不再列「模型区域」，「搜索区域」照旧
+    expect(fnSelect(strA), "A selected on the workbench");
+    std::printf("info roi tools A=%s\n", qPrintable(pPreview->roiToolKeys().join(QLatin1Char(','))));
+    expect(!pPreview->roiToolKeys().contains(QStringLiteral("modelRoi")) && pPreview->roiToolKeys().contains(QStringLiteral("searchRoi")),
+           "roi strip drops modelRoi, keeps searchRoi", pPreview->roiToolKeys().join(QLatin1Char(',')));
+    // 20261011 ZJH ② 三颗按钮
+    emit pProps->buttonPressed(QStringLiteral("train"));
+    fnOnPage(strA, TplTool::Box, "train opens the template page on A with the box tool");
+    expect(fnSelect(strA), "back on the workbench with A");
+    emit pProps->buttonPressed(QStringLiteral("editMask"));
+    fnOnPage(strA, TplTool::Mask, "editMask opens the mask tool");
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask session running on the template page");
+    expect(fnSelect(strA), "back on the workbench with A (2)");
+    emit pProps->buttonPressed(QStringLiteral("editClutter"));
+    fnOnPage(strA, TplTool::Clutter, "editClutter opens the clutter tool");
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Clutter, "clutter session running on the template page");
+    // 20261011 ZJH ③ 多模板节点：选平键那一份（第 2 份）
+    expect(fnSelect(strC), "C selected on the workbench");
+    emit pProps->buttonPressed(QStringLiteral("train"));
+    fnOnPage(strC, TplTool::Box, "train on a multi-template node");
+    expect(pCtl->current() && pCtl->current()->nTemplate == 1, "the flat-key template (item 2) is selected",
+           pCtl->current() ? QString::number(pCtl->current()->nTemplate) : QString());
+    // 20261011 ZJH ④ 卡片双击：没训练的 B → 模板页模型框；训练过的 A 不转
+    expect(fnSelect(strB), "B selected on the workbench");
+    pFlow->doubleClickNode(strB);
+    fnOnPage(strB, TplTool::Box, "double-click on untrained B opens the template page");
+    expect(fnSelect(strA), "A selected again");
+    pFlow->doubleClickNode(strA);
+    pump(300);
+    expect(!pPage->isVisible(), "double-click on trained A stays on the workbench");
+    // 20261011 ZJH ⑤ 差分比对没训练：双击也转过来（训练集条目）
+    expect(fnSelect(strD), "D selected on the workbench");
+    pFlow->doubleClickNode(strD);
+    pump(300);
+    expect(pPage->isVisible() && pCtl->current() && pCtl->current()->strNode == strD && pCtl->current()->eKind == TrainKind::Counter,
+           "double-click on untrained variation compare opens its training-set entry");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -1147,6 +1267,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
+    else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1222,4 +1343,12 @@ TEST_CASE("Q2c-T9 调机态第二页「模板制作」：顶栏两段取代「�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplpage")));
+}
+
+TEST_CASE("Q2c-T10 训练统一入口：工作台的训练 / 编辑掩模 / 编辑负区域与没训练卡片双击都转到模板制作页那一条、按下对应工具；多模板选平键那份；框选条不再列模型区域；差分比对也转") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplentry"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplentry")));
 }

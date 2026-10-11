@@ -50,6 +50,7 @@ public:
     QPushButton* discardButton() const { return m_pBtnDiscard; }
     QComboBox* sourceCombo() const { return m_pSource; }
     QString sideTitle() const;                       // 右栏标题
+    RegionEditSession::Kind regionSessionKind() const { return m_session.kind(); }   // 20261011 ZJH Q2c-T10 此刻的区域会话（掩模 / 负区域 / 没有）
 
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）
@@ -62,9 +63,9 @@ private:
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
     void applyTool();            // 按当前工具进 / 出图上编辑（模型框手柄、掩模会话）
     void endRoiUi();             // 收起模型框手柄
-    void beginMaskSession();     // 进掩模会话
-    void endMaskSession();       // 出掩模会话（不提交）
-    void refreshMaskOverlay();   // 会话里的累计区域
+    void beginRegionSession(RegionEditSession::Kind eKind);   // 进区域会话（掩模 / 负区域；20261011 ZJH Q2c-T10 泛化）
+    void endRegionSession();     // 出区域会话（不提交）
+    void refreshRegionOverlay(); // 会话里的累计区域
     QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
     // 掩模会话的几颗按钮
     void onRegionNewShape();
@@ -79,9 +80,10 @@ private:
     QPushButton*  m_pBtnAdd = nullptr;     // 新增模板
     QPushButton*  m_pBtnRemove = nullptr;  // 删除模板
     // 中栏
-    QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 原点
+    QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
     QPushButton*  m_pBtnBox = nullptr;
     QPushButton*  m_pBtnMask = nullptr;
+    QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
     QPushButton*  m_pBtnOrigin = nullptr;
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
     QComboBox*    m_pSource = nullptr;     // 图像来源

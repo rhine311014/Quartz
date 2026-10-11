@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 10:12 - Q2c-T10 训练统一入口
+- **修改文件**: `src/09界面/模板制作/TrainKinds.h/.cpp`, `src/09界面/模板制作/TemplateCandidate.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestTrainKinds.cpp`, `src/tests/TestTemplateCandidate.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 工作台属性面板「训练 / 编辑掩模 / 编辑负区域」与没训练卡片的双击（画布与工具流程）一律转到模板制作页那一条、按下对应工具；多模板节点选平键那份；工作台框选条不再列模型框类区域（搜索区照旧）；差分比对没训练双击也转过来。模板制作页加「负区域」工具（草稿、候选带标签新名、清空置空、右栏一行）；路由判定做成能力表里的纯函数（TplTool 挪进能力表）；开了取图变换的 BV 模板照旧在工作台做，模板页对它只读并说明原因
+- **关联功能**: Q2c 模板制作页 / 训练统一入口
+
 ### 09:50 - Q2c-T9 模板制作页接入调机态
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`（新增）, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/tests/TestAsmProductMark.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/screenshots/2026-10-11-q2c-template-page.png`
 - **修改类型**: 新增 / 修改

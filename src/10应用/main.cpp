@@ -767,6 +767,10 @@ int main(int argc, char* argv[]) {
     };
     tplHooks.strRecipesDir = quartz::foundation::Paths::recipes();
     tplHooks.pBv = &tplBvEditor;
+    // 20261011 ZJH Q2c-T10：开了取图变换的 BV 模板在模板页只读（训练图要存变换后的图，工作台「BV 模板」条会）——与编辑器 beginBvWorkImage 同一个判据
+    tplHooks.fnBvTransferActive = [&tplBvEditor](const QString& strStation, const QString& strNode) {
+        return tplBvEditor.isBvNode(strStation, strNode) && quartz::app::bvTransferActive(tplBvEditor.workImageParams(strStation, strNode));
+    };
     quartz::ui::TemplatePageController tplCtl(solution, registry, tplHooks);
     window.setTemplatePage(new quartz::ui::TemplatePage(&tplCtl));
     // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================

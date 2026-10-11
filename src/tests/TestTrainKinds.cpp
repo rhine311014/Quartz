@@ -61,7 +61,7 @@ TEST_CASE("Q2c-T2 训练能力表：已知类型逐键对着插件规格核") {
         const TrainKeys k = trainKeysOf(strType, specs);
         // 20261011 ZJH 表里写的每个键规格里都在
         QStringList lstAll = k.lstLive + k.lstModel + k.lstThreshold + k.lstCounters;
-        for (const QString& s : {k.strRoiKey, k.strRoiKeyAlt, k.strMaskKey, k.strRefKey, k.strModelFileKey, k.strFolderKey}) {
+        for (const QString& s : {k.strRoiKey, k.strRoiKeyAlt, k.strMaskKey, k.strClutterKey, k.strRefKey, k.strModelFileKey, k.strFolderKey}) {
             if (!s.isEmpty()) lstAll << s;
         }
         for (const QString& strKey : lstAll) {
@@ -78,6 +78,8 @@ TEST_CASE("Q2c-T2 训练能力表：已知类型逐键对着插件规格核") {
         if (!k.strRoiKey.isEmpty()) CHECK(specOf(specs, k.strRoiKey)->type == abi::ParamType::Roi);
         if (!k.strRoiKeyAlt.isEmpty()) CHECK(specOf(specs, k.strRoiKeyAlt)->type == abi::ParamType::Roi);
         if (!k.strMaskKey.isEmpty()) CHECK(specOf(specs, k.strMaskKey)->type == abi::ParamType::File);
+        if (!k.strClutterKey.isEmpty()) CHECK(specOf(specs, k.strClutterKey)->type == abi::ParamType::File);   // 20261011 ZJH Q2c-T10 负区域
+        if (!k.strClutterKey.isEmpty()) CHECK(k.lstModel.contains(k.strClutterKey));                           // 20261011 ZJH 负区域进建模（改了要训练）
         if (!k.strRefKey.isEmpty()) CHECK(specOf(specs, k.strRefKey)->type == abi::ParamType::File);
         if (!k.strModelFileKey.isEmpty()) CHECK(specOf(specs, k.strModelFileKey)->type == abi::ParamType::File);
         if (!k.strFolderKey.isEmpty()) CHECK(specOf(specs, k.strFolderKey)->type == abi::ParamType::Folder);
@@ -106,6 +108,7 @@ TEST_CASE("Q2c-T2 训练能力表：几处口径钉死（与插件注释逐条�
     CHECK(kSm.bOrigin);
     CHECK_FALSE(kSm.bOriginLive);
     CHECK(kSm.strMaskKey == QStringLiteral("maskFile"));
+    CHECK(kSm.strClutterKey == QStringLiteral("clutterFile"));   // 20261011 ZJH Q2c-T10：模板页「负区域」画的就是它
     CHECK_FALSE(kSm.lstModel.contains(QStringLiteral("trainRequest")));   // 20261011 ZJH 计数器不进快照（撤回不能退计数）
     // 20261011 ZJH 灰度匹配：角度窗是**建模**输入（NccMatchParams::modelBuildInputsDiffer），没有掩模、没有原点
     const QVector<abi::ParamSpec> ncc = kindsReg().paramSpecs(QStringLiteral("NccMatch"));
@@ -113,6 +116,7 @@ TEST_CASE("Q2c-T2 训练能力表：几处口径钉死（与插件注释逐条�
     CHECK(kNcc.lstModel.contains(QStringLiteral("angleStart")));
     CHECK_FALSE(kNcc.lstLive.contains(QStringLiteral("angleStart")));
     CHECK(kNcc.strMaskKey.isEmpty());
+    CHECK(kNcc.strClutterKey.isEmpty());   // 20261011 ZJH Q2c-T10：只有形状匹配有负区域
     CHECK_FALSE(kNcc.bOrigin);
     // 20261011 ZJH 形变匹配：角度窗是查找期，只有角度步长进建模
     const TrainKeys kDef = trainKeysOf(QStringLiteral("DeformableMatch"), kindsReg().paramSpecs(QStringLiteral("DeformableMatch")));
@@ -125,6 +129,7 @@ TEST_CASE("Q2c-T2 训练能力表：几处口径钉死（与插件注释逐条�
     CHECK(kBv.bOriginLive);
     CHECK(kBv.strRoiKey == QStringLiteral("modelRoi"));
     CHECK(kBv.strRoiKeyAlt == QStringLiteral("geoRoi"));
+    CHECK(kBv.strClutterKey.isEmpty());
     // 20261011 ZJH 显示名
     CHECK(trainKindText(TrainKind::Template) == QStringLiteral("模板"));
     CHECK(trainKindText(TrainKind::None).isEmpty());
@@ -146,4 +151,34 @@ TEST_CASE("Q2c-T2 训练能力表：没登记的类型按规格推，键集取�
     CHECK(trainKindOf(QStringLiteral("NewDl"), {fakeSpec("modelDir", P::Folder)}) == TrainKind::Package);
     CHECK(trainKindOf(QStringLiteral("Blob"), kindsReg().paramSpecs(QStringLiteral("Blob"))) == TrainKind::None);
     CHECK(trainKeysOf(QStringLiteral("Blob"), kindsReg().paramSpecs(QStringLiteral("Blob"))).lstModel.isEmpty());
+}
+
+TEST_CASE("Q2c-T10 训练统一入口：属性面板按钮、卡片双击、框选条三处的路由判定") {
+    // 20261011 ZJH 按钮：模板类 / BV 的训练、编辑掩模、编辑负区域转到模板页对应工具；别的键、别的方式不转；
+    // BV 开了取图变换不转（训练图要在变换后的图上做，工作台「BV 模板」条已经会，模板页暂不支持）
+    CHECK(templateToolForButton(QStringLiteral("train"), TrainKind::Template, false) == TplTool::Box);
+    CHECK(templateToolForButton(QStringLiteral("editMask"), TrainKind::Template, false) == TplTool::Mask);
+    CHECK(templateToolForButton(QStringLiteral("editClutter"), TrainKind::Template, false) == TplTool::Clutter);
+    CHECK(templateToolForButton(QStringLiteral("train"), TrainKind::BvSlot, false) == TplTool::Box);
+    CHECK(templateToolForButton(QStringLiteral("editMask"), TrainKind::BvSlot, false) == TplTool::Mask);
+    CHECK_FALSE(templateToolForButton(QStringLiteral("train"), TrainKind::BvSlot, true).has_value());
+    CHECK_FALSE(templateToolForButton(QStringLiteral("pickImage"), TrainKind::Template, false).has_value());
+    CHECK_FALSE(templateToolForButton(QStringLiteral("train"), TrainKind::None, false).has_value());
+    CHECK_FALSE(templateToolForButton(QStringLiteral("train"), TrainKind::Counter, false).has_value());
+    // 20261011 ZJH 卡片双击：没训练的模板类 / BV → 模型框；训练集类没训练 → 转；训练过的不转（工作台照旧说一句）；BV 开了变换不转
+    CHECK(templateToolForCard(TrainKind::Template, false, false) == TplTool::Box);
+    CHECK_FALSE(templateToolForCard(TrainKind::Template, true, false).has_value());
+    CHECK(templateToolForCard(TrainKind::BvSlot, false, false) == TplTool::Box);
+    CHECK_FALSE(templateToolForCard(TrainKind::BvSlot, false, true).has_value());
+    CHECK(templateToolForCard(TrainKind::Counter, false, false).has_value());
+    CHECK_FALSE(templateToolForCard(TrainKind::Counter, true, false).has_value());
+    CHECK_FALSE(templateToolForCard(TrainKind::None, false, false).has_value());
+    CHECK_FALSE(templateToolForCard(TrainKind::Package, false, false).has_value());
+    // 20261011 ZJH 框选条：模板类 / BV 的模型框类键不列（模型框只在模板页画），搜索区照旧；BV 开了变换照旧列（工作台做）
+    const TrainKeys kSm = trainKeysOf(QStringLiteral("ShapeMatch"), kindsReg().paramSpecs(QStringLiteral("ShapeMatch")));
+    CHECK(templatePageRoiKeys(TrainKind::Template, kSm, false) == QStringList{QStringLiteral("modelRoi")});
+    const TrainKeys kBv = trainKeysOf(QStringLiteral("BvRoughLocate"), kindsReg().paramSpecs(QStringLiteral("BvRoughLocate")));
+    CHECK(templatePageRoiKeys(TrainKind::BvSlot, kBv, false) == (QStringList{QStringLiteral("modelRoi"), QStringLiteral("geoRoi")}));
+    CHECK(templatePageRoiKeys(TrainKind::BvSlot, kBv, true).isEmpty());
+    CHECK(templatePageRoiKeys(TrainKind::None, TrainKeys(), false).isEmpty());
 }

@@ -405,3 +405,88 @@ TEST_CASE("Q2c-T8 控制器：装配 Mark 按品种分开（每个品种一份�
     REQUIRE(rows.size() == 1);
     CHECK(rows[0].strNote.contains(QStringLiteral("拷贝")));
 }
+
+TEST_CASE("Q2c-T10 控制器：负区域进草稿「已改未训练」；训练通过写带标签的负区域；清空再训置空") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    auto fnClutter = [&rig]() { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("clutterFile")).toString(); };
+    CHECK_FALSE(rig.pCtl->currentClutterRegion(nullptr));   // 20261011 ZJH 线上没有负区域
+    HRegion hoClutter;
+    hoClutter.GenRectangle1(5.0, 5.0, 9.0, 9.0);
+    rig.pCtl->onClutterFinished(hoClutter);
+    CHECK(rig.pCtl->draft().bClutter);
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    HRegion hoNow;
+    CHECK(rig.pCtl->currentClutterRegion(&hoNow));   // 20261011 ZJH 草稿里那份
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    const QString strC = fnClutter();
+    CHECK(strC.contains(QStringLiteral(".v2-")));
+    CHECK(strC.endsWith(QStringLiteral(".clutter.hobj")));
+    CHECK(QFile::exists(rig.strRecipes + QLatin1Char('/') + strC));
+    CHECK(rig.pCtl->currentClutterRegion(nullptr));   // 20261011 ZJH 线上那份读得回来
+    // 20261011 ZJH 空区域 = 清空；再训练 → 置空
+    rig.pCtl->onClutterFinished(HRegion());
+    CHECK(rig.pCtl->draft().bClutterCleared);
+    CHECK_FALSE(rig.pCtl->currentClutterRegion(nullptr));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(fnClutter().isEmpty());
+    CHECK(rig.pCtl->onlineVersion() == 3);
+}
+
+TEST_CASE("Q2c-T10 控制器：开了取图变换的 BV Mark 只读——训练、撤回都拒，说明去工作台「BV 模板」条") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    Solution sol = Solution::makeEmpty(QStringLiteral("对位变换"));
+    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+    StationDef st;
+    st.strName = QStringLiteral("装配1");
+    AssemblyDef d;
+    storeAssemblyDef(&st, d);
+    sol.stations.push_back(st);
+    for (bool bTarget : {true, false}) {   // 20261011 ZJH 一个点：目标、对象各一个位置
+        AsmPosition pos;
+        pos.strName = bTarget ? QStringLiteral("左目标") : QStringLiteral("左对象");
+        pos.strCamera = QStringLiteral("相机1");
+        pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
+        pos.nPoint = 1;
+        d.vecPositions.push_back(pos);
+    }
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    BvTemplateEditor ed(sol, ctlReg());
+    ed.setHooks(app::makeBvTemplateHooks(nullptr));
+    TemplatePageHooks h;
+    h.fnPermitEdit = []() { return true; };
+    const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
+    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+    h.strRecipesDir = tmp.path();
+    h.pBv = &ed;
+    h.fnBvTransferActive = [](const QString&, const QString&) { return true; };   // 20261011 ZJH 装作节点开了旋转
+    TemplatePageController ctl(sol, ctlReg(), h);
+    QStringList lstMsg;   // 20261011 ZJH 控制器说的话
+    QObject::connect(&ctl, &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    ctl.refresh();
+    REQUIRE_FALSE(ctl.entries().vecEntries.isEmpty());
+    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
+    CHECK(ctl.transferLocked());
+    CHECK(ctl.statusText().contains(QStringLiteral("取图变换")));
+    ctl.onRoiDrawn(ctlRoi(10, 10, 40, 40));
+    CHECK_FALSE(ctl.train());
+    CHECK_FALSE(ctl.busy());
+    REQUIRE_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.last().contains(QStringLiteral("BV 模板")));
+    lstMsg.clear();
+    CHECK_FALSE(ctl.revertTo(1));
+    REQUIRE_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.last().contains(QStringLiteral("BV 模板")));   // 20261011 ZJH 拒绝的原因是变换锁（不是「没有这一版」）
+    // 20261011 ZJH 没开变换：不锁
+    h.fnBvTransferActive = [](const QString&, const QString&) { return false; };
+    TemplatePageController ctl2(sol, ctlReg(), h);
+    ctl2.refresh();
+    REQUIRE(ctl2.select(ctl2.entries().vecEntries[0].key()));
+    CHECK_FALSE(ctl2.transferLocked());
+}

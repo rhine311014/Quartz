@@ -214,6 +214,19 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
     } else if (!strMaskKey.isEmpty()) {
         bHasMaskNow = readMask(strRecipesDir, model.value(strMaskKey).toString(), &hoMaskNow);   // 20261011 ZJH 沿用的那份
     }
+    // 20261011 ZJH Q2c-T10 负区域：同掩模——清空置空；画了新的写带标签的新名（算新写，训练不过时随候选删）；没改沿用
+    const QString strClutterKey = bMulti ? QStringLiteral("clutterFile") : keys.strClutterKey;
+    if (draft.bClutterCleared && !strClutterKey.isEmpty()) {
+        model.insert(strClutterKey, QString());
+    } else if (draft.bClutter && !strClutterKey.isEmpty()) {
+        const QString strClutterRel = strDirRel + QLatin1Char('/') + strStem + QStringLiteral(".clutter.hobj");
+        if (QFile::exists(absIn(strRecipesDir, strClutterRel))) {
+            return fail(QCoreApplication::translate("quartz::ui::TemplateCandidate", "候选文件已在（不覆盖）：%1").arg(strClutterRel));
+        }
+        if (!writeRegionFile(draft.hoClutter, absIn(strRecipesDir, strClutterRel), pErr)) return fail(pErr ? *pErr : QString());
+        b.lstWritten << strClutterRel;
+        model.insert(strClutterKey, strClutterRel);
+    }
     if (draft.bRoi && !strRoiKey.isEmpty()) model.insert(strRoiKey, draft.roi);
     // 20261011 ZJH 原点：多模板写那一份的 origin；单模板形状匹配换算成相对训练域重心的偏移（进建模）
     if (draft.bOrigin) {

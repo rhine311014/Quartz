@@ -51,6 +51,7 @@
 #include "NodeSetupController.h"
 #include "PreviewStripSetupView.h"
 #include "ModelSetup.h"         // 20260930 ZJH 双击卡片：needsModeling / keyRefImage / keyModelRoi（没建过模就直接拖模型框）
+#include "TrainKinds.h"         // 20261011 ZJH Q2c-T10：训练统一入口的路由判定（训练方式、模板页工具、框选条过滤）
 #include "BvTemplateBar.h"      // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
 #include "EditorStationList.h"  // 20261007 ZJH P1-收尾 B7：工位下拉随方案刷新的纯逻辑
 #include "TemplateList.h"       // 20260930 ZJH 主界面改模板：多模板认目标 + 镜像回清单
@@ -321,6 +322,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pToolFlow->setRegistry(&m_registry);
     m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
     connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
+    connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, &FlowEditController::onNodeCardActivated);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
@@ -802,8 +804,19 @@ void FlowEditController::refreshRoiTools() {
         PropertyModel model;
         model.setNode(m_solution, m_registry, m_pProps->station(), strNode);
         const QVector<PropertyRow> vecRows = model.rows();
+        // 20261011 ZJH Q2c-T10：接了模板制作页时，模板类 / BV 节点的模型框类区域不在这里列（模型框只在模板页画，改了要训练、回测）
+        QStringList lstHide;
+        if (m_bTplRouting) {
+            const vision::StationDef* pDef = m_solution.station(m_pProps->station());
+            const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+            if (pNode) {
+                const QVector<abi::ParamSpec> vecSpecs = m_registry.paramSpecs(pNode->strType);
+                lstHide = templatePageRoiKeys(trainKindOf(pNode->strType, vecSpecs), trainKeysOf(pNode->strType, vecSpecs), bvTransferOn(m_pProps->station(), strNode));
+            }
+        }
         for (const PropertyRow& row : vecRows) {
             if (row.type != abi::ParamType::Roi) continue;   // 只列区域参数
+            if (lstHide.contains(row.strKey)) continue;      // 20261011 ZJH Q2c-T10 模型框归模板制作页
             const bool bVisible = model.isVisible(row);
             if (!bVisible) {
                 // 此刻不显示的区域参数：只有「同组换形状」那一种才列出来（它依赖的是一个枚举，比如斑点的「区域形状」），
@@ -1210,6 +1223,24 @@ void FlowEditController::onNodeCardActivated(const QString& strNode) {
     const vision::FlowNode* pNode = pDef->flow.node(strTarget);   // 方案里的这个节点
     const bool bTemplate = pNode && needsModeling(m_registry.paramSpecs(pNode->strType));   // 模板类（有参考图要建模）
     const bool bModeled = !effectiveParam(m_solution, m_registry, m_strStation, strTarget, keyRefImage()).toString().isEmpty();
+    // 20261011 ZJH Q2c-T10 训练统一入口：接了模板制作页时，没训练的模板类 / BV / 训练集节点双击 → 模板页那一条；训练过的说一句去哪改
+    if (m_bTplRouting && pNode) {
+        const TrainKind eKind = trainKindOf(pNode->strType, m_registry.paramSpecs(pNode->strType));
+        bool bTrained = bModeled;   // 20261011 ZJH 模板类 / BV：有参考图 = 训练过
+        if (eKind == TrainKind::Counter) {   // 20261011 ZJH 训练集：完成过训练（计数 > 0）或有模型文件 = 训练过
+            bTrained = effectiveParam(m_solution, m_registry, m_strStation, strTarget, QStringLiteral("finishRequest")).toInt() > 0
+                       || !effectiveParam(m_solution, m_registry, m_strStation, strTarget, QStringLiteral("modelFile")).toString().isEmpty();
+        }
+        const bool bLocked = bvTransferOn(m_strStation, strTarget);   // 20261011 ZJH 开了取图变换的 BV：照旧就地做
+        if (const std::optional<TplTool> optTool = templateToolForCard(eKind, bTrained, bLocked)) {
+            emit templatePageRequested(m_strStation, strTarget, static_cast<int>(*optTool));
+            return;
+        }
+        if (!bLocked && (eKind == TrainKind::Template || eKind == TrainKind::BvSlot || eKind == TrainKind::Counter)) {
+            m_pToolBar->setHint(tr("「%1」：参数在右侧；重训、改模型框 / 掩模在顶栏「模板制作」页（右侧点「训练」直接过去）").arg(strTarget), false);
+            return;
+        }
+    }
     if (bTemplate && !bModeled && !m_pProps->readOnly()) {
         // 没建过模：直接开始在大图上拖模型框（与框选条上选「模型区」同一条路）
         onRoiToolClicked(keyModelRoi());
@@ -2545,7 +2576,35 @@ void FlowEditController::onSaveClicked() {
 // nodeSetupRequested 信号，以及不属于图上交互的 pickImage（系统文件框，就地处理）
 // ============================================================================
 
+bool FlowEditController::bvTransferOn(const QString& strStation, const QString& strNode) const {
+    // 20261011 ZJH Q2c-T10：BV 节点、取图变换会改动图像（钩子没接按没开）——与 beginBvWorkImage 同一个判据
+    return m_fnBvActive && m_pBvEdit->isBvNode(strStation, strNode) && m_fnBvActive(m_pBvEdit->workImageParams(strStation, strNode));
+}
+
+void FlowEditController::setTemplatePageRouting(bool bOn) {
+    m_bTplRouting = bOn;   // 20261011 ZJH Q2c-T10
+    refreshRoiTools();     // 20261011 ZJH 框选条按新口径重列（模型框类区域归模板页）
+}
+
 void FlowEditController::onPropButton(const QString& strKey) {
+    // 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）：接了模板制作页时，模板类 / BV 节点的训练、编辑掩模、编辑负区域交给它——
+    // 选中这个节点的条目、按下对应工具；候选、回测、版本都在那边。别的键、别的节点、开了取图变换的 BV 照旧走下面就地做
+    if (m_bTplRouting) {
+        const QString strStation = m_pProps->station();
+        const QString strNode = m_pProps->node();
+        const vision::StationDef* pDef = m_solution.station(strStation);
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+        const TrainKind eKind = pNode ? trainKindOf(pNode->strType, m_registry.paramSpecs(pNode->strType)) : TrainKind::None;
+        if (const std::optional<TplTool> optTool = templateToolForButton(strKey, eKind, bvTransferOn(strStation, strNode))) {
+            if (m_pSetup->regionSessionActive()) {   // 20261011 ZJH 工作台还挂着掩模 / 负区域会话：先收掉再换页（不然它藏在工作台里一直占着）
+                m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"), true);
+                return;
+            }
+            wrapUpActiveRoi();   // 20261011 ZJH 正在框 ROI：先按「完成」收掉（已随手写进去）
+            emit templatePageRequested(strStation, strNode, static_cast<int>(*optTool));
+            return;
+        }
+    }
     // 20260904 ZJH PropertyPanel::buttonPressed：目前唯一的 Button 类型参数是形状匹配的「训练」（key=="train"）。
     // 按键名分发，不认识的键什么都不做——不猜测语义，以后哪个算子加了别的 Button 参数再在这里补一支
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；

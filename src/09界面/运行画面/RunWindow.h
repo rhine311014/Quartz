@@ -118,7 +118,7 @@ public:
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作）。切页只换摆法，不换父
     void setSetupPage(int nPage);
     int setupPage() const { return m_nSetupPage; }
-    // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点）
+    // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void showTemplatePage(const QString& strStation, const QString& strNode, int nTool);
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
@@ -491,6 +491,7 @@ private:
     QWidget*                       m_pFlowWorkspace = nullptr;   // 20261011 ZJH Q2b：工具工作区（检测工位调机态中间；预览条住在它里面）
     bool                           m_bInspectionLayout = false;  // 20261011 ZJH Q2b：此刻调机态摆的是检测工位的 MERLIC 两栏
     void placeSetupLayout();       // 20261011 ZJH Q2b：调机态（接管了编辑器）整套按工位类型摆——检测工位 MERLIC 两栏，装配工位原样
+    void wireTemplateRouting();    // 20261011 ZJH Q2c-T10：编辑器与模板制作页都在时接上训练统一入口（谁后到谁调；重复调不重复接）
     // 20260922 ZJH 上一次**自动适配画布**时用的工位。与 m_strFlowStation 分开记，
     // 是为了"只在真换过工位时适配"——否则每次登录 / 换态都会把用户自己缩放平移过的视角重置掉
     QString                        m_strFittedStation;

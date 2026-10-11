@@ -135,6 +135,7 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
         k.lstModel = keep(specs, shapeModelKeys());
         k.strScores = QStringLiteral("scores");
         k.strMaskKey = keepOne(specs, QStringLiteral("maskFile"));
+        k.strClutterKey = keepOne(specs, QStringLiteral("clutterFile"));   // 20261011 ZJH Q2c-T10 负区域（进建模：改了要训练）
         k.bOrigin = true;          // 20261011 ZJH 单模板 = 节点级原点偏移，多模板 = 每份的原点十字
         k.bOriginLive = false;     // 20261011 ZJH 原点进摘要：改了要训练
         return k;
@@ -154,7 +155,39 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
     k.lstModel = keep(specs, {QStringLiteral("refImage"), QStringLiteral("modelFile"), QStringLiteral("modelRoi"), QStringLiteral("maskFile"),
                               QStringLiteral("clutterFile")});
     k.strMaskKey = keepOne(specs, QStringLiteral("maskFile"));
+    k.strClutterKey = keepOne(specs, QStringLiteral("clutterFile"));   // 20261011 ZJH Q2c-T10 规格里有就认（同在建模键里）
     return k;
+}
+
+std::optional<TplTool> templateToolForButton(const QString& strKey, TrainKind eKind, bool bTransferLocked) {
+    // 20261011 ZJH 只有模板类与 BV 的三颗按钮转；BV 开了取图变换留在工作台（R-119：训练图存变换后的图，那边会）
+    if ((eKind != TrainKind::Template && eKind != TrainKind::BvSlot) || bTransferLocked) return std::nullopt;
+    if (strKey == QLatin1String("train")) return TplTool::Box;            // 20261011 ZJH 训练 → 模型框（改框、换图、训练都在那页）
+    if (strKey == QLatin1String("editMask")) return TplTool::Mask;        // 20261011 ZJH 编辑掩模 → 掩模
+    if (strKey == QLatin1String("editClutter")) return TplTool::Clutter;  // 20261011 ZJH 编辑负区域 → 负区域
+    return std::nullopt;                                                  // 20261011 ZJH 别的键：不转
+}
+
+std::optional<TplTool> templateToolForCard(TrainKind eKind, bool bTrained, bool bTransferLocked) {
+    if (bTrained || bTransferLocked) return std::nullopt;   // 20261011 ZJH 训练过 / 开了变换：工作台照旧（说一句去哪改）
+    switch (eKind) {
+    case TrainKind::Template:   // 20261011 ZJH 没训练的模板：去模板页拖模型框
+    case TrainKind::BvSlot:
+    case TrainKind::Counter:    // 20261011 ZJH 没训练的训练集：去模板页加图 / 训练（工具不论）
+        return TplTool::Box;
+    case TrainKind::None:
+    case TrainKind::Package:    // 20261011 ZJH 交付包外部训练，模板页也只是看
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+QStringList templatePageRoiKeys(TrainKind eKind, const TrainKeys& keys, bool bTransferLocked) {
+    QStringList lst;   // 20261011 ZJH 不再列的键
+    if ((eKind != TrainKind::Template && eKind != TrainKind::BvSlot) || bTransferLocked) return lst;   // 20261011 ZJH 不转的节点：照旧全列
+    if (!keys.strRoiKey.isEmpty()) lst << keys.strRoiKey;         // 20261011 ZJH 模型框（区域方式）
+    if (!keys.strRoiKeyAlt.isEmpty()) lst << keys.strRoiKeyAlt;   // 20261011 ZJH BV 几何方式的训练框
+    return lst;
 }
 
 QString trainKindText(TrainKind eKind) {

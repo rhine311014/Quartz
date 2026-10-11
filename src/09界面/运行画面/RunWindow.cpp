@@ -1074,6 +1074,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     });
     // 20260930 ZJH P1b：编辑区顶栏换了工位 → 左栏（判定块 / 五步 / 步骤面板认的那个工位）跟过来，见头文件
     connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
+    wireTemplateRouting();   // 20261011 ZJH Q2c-T10：模板制作页先到的话，这里接上训练统一入口
 }
 
 // 20261011 ZJH Q2c-T9：模板制作页。与编辑器部件同一条纪律——启动时认 m_pPanelHost 作父、藏起来，只换这一次父
@@ -1088,6 +1089,13 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
         m_pTopBar->setSetupPage(m_nSetupPage);
         connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage);
     }
+    wireTemplateRouting();   // 20261011 ZJH Q2c-T10：编辑器先到的话，这里接上训练统一入口
+}
+
+void RunWindow::wireTemplateRouting() {
+    if (!m_pFlowEditor || !m_pTemplatePage) return;   // 20261011 ZJH 两边都在才接
+    m_pFlowEditor->setTemplatePageRouting(true);       // 20261011 ZJH 编辑器的三颗按钮与卡片双击改为转过来
+    connect(m_pFlowEditor, &FlowEditController::templatePageRequested, this, &RunWindow::showTemplatePage, Qt::UniqueConnection);
 }
 
 void RunWindow::setSetupPage(int nPage) {
@@ -1101,7 +1109,9 @@ void RunWindow::setSetupPage(int nPage) {
 void RunWindow::showTemplatePage(const QString& strStation, const QString& strNode, int nTool) {
     if (!m_pTemplatePage) return;
     setSetupPage(1);
-    m_pTemplatePage->focusEntry(strStation, strNode, static_cast<TplTool>(std::max(0, std::min(2, nTool))));
+    // 20261011 ZJH 工具编号越界按模型框（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
+    const TplTool eTool = (nTool >= 0 && nTool <= static_cast<int>(TplTool::Clutter)) ? static_cast<TplTool>(nTool) : TplTool::Box;
+    m_pTemplatePage->focusEntry(strStation, strNode, eTool);
 }
 
 // 20260930 ZJH 调机界面改版 P1b：见头文件。编辑区此刻已经装好了 strStation，这里只让本窗口其余部分跟上

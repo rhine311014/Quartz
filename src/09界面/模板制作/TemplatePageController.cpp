@@ -45,6 +45,35 @@ HalconCpp::HImage readImageFile(const QString& strAbs) {
 }
 // 20261011 ZJH 版本表里的时刻
 QString fmtTime(qint64 nMs) { return QDateTime::fromMSecsSinceEpoch(nMs).toString(QStringLiteral("MM-dd HH:mm")); }
+// 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板为什么只读、去哪做（状态行与拒绝提示同一句）
+QString transferLockText() {
+    return QCoreApplication::translate("quartz::ui::TemplatePageController",
+                                       "这个 BV 模板开了取图变换（旋转 / 镜像 / Bayer / 形态学 / Gamma）：训练图要在变换后的图上做，"
+                                       "请在工作台「BV 模板」条上训练、画掩模、设参考点；这里只看，查找期参数照常可改");
+}
+// 20261011 ZJH Q2c-T10 区域面积（未初始化 / 算不出当 0 = 空区域）——掩模与负区域会话完成时用它判「清空」
+Hlong regionAreaOf(const HalconCpp::HRegion& ho) {
+    double dR = 0.0, dC = 0.0;
+    try {
+        return ho.IsInitialized() ? ho.AreaCenter(&dR, &dC) : 0;
+    } catch (HalconCpp::HException&) {
+        return 0;
+    }
+}
+// 20261011 ZJH Q2c-T10 读 recipes 下的区域文件（路径空 / 文件不在 / 读坏都交回假）
+bool readRegionRel(const QString& strRecipesDir, const QString& strRel, HalconCpp::HRegion* pOut) {
+    if (strRel.isEmpty()) return false;
+    const QString strAbs = absUnder(strRecipesDir, strRel);
+    if (!QFile::exists(strAbs)) return false;
+    try {
+        HalconCpp::HRegion r;
+        r.ReadRegion(strAbs.toStdString().c_str());
+        if (pOut) *pOut = r;
+        return true;
+    } catch (HalconCpp::HException&) {
+        return false;   // 20261011 ZJH 读坏了：当没有
+    }
+}
 
 }   // namespace
 
@@ -324,14 +353,7 @@ void TemplatePageController::onRoiDrawn(const QVariantMap& roi) {
 void TemplatePageController::onMaskFinished(const HalconCpp::HRegion& hoMask) {
     if (!current()) return;
     TemplateDraft& d = m_mapDraft[m_strSelected];
-    double dR = 0.0, dC = 0.0;
-    Hlong nArea = 0;
-    try {
-        nArea = hoMask.IsInitialized() ? hoMask.AreaCenter(&dR, &dC) : 0;
-    } catch (HalconCpp::HException&) {
-        nArea = 0;
-    }
-    if (nArea <= 0) {   // 20261011 ZJH 空区域 = 清空掩模
+    if (regionAreaOf(hoMask) <= 0) {   // 20261011 ZJH 空区域 = 清空掩模
         d.bMask = false;
         d.bMaskCleared = true;
         d.hoMask = HalconCpp::HRegion();
@@ -343,9 +365,28 @@ void TemplatePageController::onMaskFinished(const HalconCpp::HRegion& hoMask) {
     emit changed();
 }
 
+void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutter) {
+    if (!current()) return;
+    TemplateDraft& d = m_mapDraft[m_strSelected];
+    if (regionAreaOf(hoClutter) <= 0) {   // 20261011 ZJH Q2c-T10 空区域 = 清空负区域
+        d.bClutter = false;
+        d.bClutterCleared = true;
+        d.hoClutter = HalconCpp::HRegion();
+    } else {
+        d.bClutter = true;
+        d.bClutterCleared = false;
+        d.hoClutter = hoClutter;
+    }
+    emit changed();
+}
+
 void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     const TemplateEntry* pE = current();
     if (!pE) return;
+    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 参考点在变换后的坐标里，模板页这张图未必是变换后的
+        emit message(transferLockText(), 2);
+        return;
+    }
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));
     if (!keys.bOrigin) return;
     if (keys.bOriginLive) {
@@ -408,6 +449,10 @@ bool TemplatePageController::train() {
     }
     if (pE->bMissing) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板：先「按品种分开」，或从别的品种拷过来"), 2);
+        return false;
+    }
+    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：训练图要变换后的，模板页暂不支持
+        emit message(transferLockText(), 2);
         return false;
     }
     if (!m_pJob) {
@@ -582,6 +627,10 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
 bool TemplatePageController::revertTo(int nVersion) {
     const TemplateEntry* pE = current();
     if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return false;
+    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 撤回要先离线评估那一版：训练图会被再变换一遍，评不准
+        emit message(transferLockText(), 2);
+        return false;
+    }
     if (!m_pJob) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有接上评估器，做不了撤回"), 3);
         return false;
@@ -901,6 +950,7 @@ QString TemplatePageController::statusText() const {
     if (!pE) return QCoreApplication::translate("quartz::ui::TemplatePageController", "左边选一个模板");
     if (pE->eKind == TrainKind::Counter) return QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集：在下面加图、开始训练、完成训练");
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "深度学习交付包：外部训练，在属性里换交付包目录");
+    if (transferLocked()) return transferLockText();   // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：只读
     if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板");
     const QString strOnline = m_nOnline > 0 ? QStringLiteral("v%1").arg(m_nOnline) : (isTrained(m_onlineModel) ? QCoreApplication::translate("quartz::ui::TemplatePageController", "未登记的那份") : QCoreApplication::translate("quartz::ui::TemplatePageController", "（未训练）"));
     if (draft().dirty()) {
@@ -998,6 +1048,26 @@ bool TemplatePageController::selectNode(const QString& strStation, const QString
     return select(vecHits.first()->key());   // 20261011 ZJH 单份 / 认不出 / 按品种：第一条（按品种时就是当前品种的模板 0）
 }
 
+bool TemplatePageController::transferLocked() const {
+    const TemplateEntry* pE = current();
+    // 20261011 ZJH 只有 BV 模板会开取图变换；钩子没接按没开
+    return pE && pE->eKind == TrainKind::BvSlot && m_hooks.fnBvTransferActive && m_hooks.fnBvTransferActive(pE->strStation, pE->strNode);
+}
+
+bool TemplatePageController::currentClutterRegion(HalconCpp::HRegion* pOut) const {
+    const TemplateDraft& d = draft();
+    if (d.bClutterCleared) return false;   // 20261011 ZJH Q2c-T10 草稿清空了负区域
+    if (d.bClutter) {
+        if (pOut) *pOut = d.hoClutter;
+        return true;
+    }
+    const TemplateEntry* pE = current();
+    if (!pE) return false;
+    const QString strKey = pE->nTemplate >= 0 ? QStringLiteral("clutterFile") : currentKeys().strClutterKey;   // 20261011 ZJH 多模板认那一份的键
+    if (strKey.isEmpty()) return false;
+    return readRegionRel(m_hooks.strRecipesDir, m_onlineModel.value(strKey).toString(), pOut);   // 20261011 ZJH 线上那份
+}
+
 bool TemplatePageController::currentMaskRegion(HalconCpp::HRegion* pOut) const {
     const TemplateDraft& d = draft();
     if (d.bMaskCleared) return false;   // 20261011 ZJH 草稿清空了掩模
@@ -1010,18 +1080,7 @@ bool TemplatePageController::currentMaskRegion(HalconCpp::HRegion* pOut) const {
     const TrainKeys keys = currentKeys();
     const QString strKey = pE->nTemplate >= 0 ? QStringLiteral("maskFile") : keys.strMaskKey;
     if (strKey.isEmpty()) return false;
-    const QString strRel = m_onlineModel.value(strKey).toString();
-    if (strRel.isEmpty()) return false;
-    const QString strAbs = absUnder(m_hooks.strRecipesDir, strRel);
-    if (!QFile::exists(strAbs)) return false;
-    try {
-        HalconCpp::HRegion r;
-        r.ReadRegion(strAbs.toStdString().c_str());
-        if (pOut) *pOut = r;
-        return true;
-    } catch (HalconCpp::HException&) {
-        return false;   // 20261011 ZJH 读坏了：当没有
-    }
+    return readRegionRel(m_hooks.strRecipesDir, m_onlineModel.value(strKey).toString(), pOut);   // 20261011 ZJH 线上那份
 }
 
 QString TemplatePageController::currentRoiShape() const {

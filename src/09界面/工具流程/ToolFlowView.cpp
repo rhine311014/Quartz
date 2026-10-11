@@ -84,6 +84,12 @@ protected:
         update();
         emit m_pView->nodeClicked(strNode);
     }
+    // 20261011 ZJH Q2c-T10：双击工具 = 画布上双击卡片体（第一下按下已经选中它）；空白处不发
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override {
+        if (pEvent->button() != Qt::LeftButton) return;
+        const QString strNode = m_pView->nodeAt(pEvent->position());
+        if (!strNode.isEmpty()) emit m_pView->nodeDoubleClicked(strNode);
+    }
     void contextMenuEvent(QContextMenuEvent* pEvent) override {
         const QString strNode = m_pView->nodeAt(pEvent->pos());
         if (!strNode.isEmpty() && strNode != m_pView->m_strSelected) {
@@ -424,6 +430,12 @@ bool ToolFlowView::clickNode(const QString& strNode) {
     m_strSelected = strNode;
     m_pCanvas->update();
     emit nodeClicked(strNode);   // 20261011 ZJH 与鼠标点同一个信号
+    return true;
+}
+
+bool ToolFlowView::doubleClickNode(const QString& strNode) {
+    if (!clickNode(strNode)) return false;   // 20261011 ZJH 同鼠标：第一下按下先选中
+    emit nodeDoubleClicked(strNode);         // 20261011 ZJH 再双击
     return true;
 }
 

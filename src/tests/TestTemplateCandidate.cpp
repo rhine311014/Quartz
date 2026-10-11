@@ -231,3 +231,67 @@ TEST_CASE("Q2c-T5 候选：丢弃删掉这次写的文件与候选主干下派�
     CHECK(QFile::exists(strLine));
     CHECK(QFile::exists(strOther));
 }
+
+TEST_CASE("Q2c-T10 候选：负区域没改沿用、画了新的写带标签新名（算新写）、清空置空；多模板写那一份的 clutterFile") {
+    CandDir d;
+    (void)candImage();   // 20261011 ZJH 先过一张图（clip_region 按见过的最大图幅裁区域）
+    const TemplateEntry e = candEntry(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), TrainKind::Template);
+    const QVariantMap online{{QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配.ref.png")},
+                             {QStringLiteral("modelRoi"), candRoi(1, 2, 30, 40)},
+                             {QStringLiteral("clutterFile"), QStringLiteral("assets/工位1/形状匹配.clutter.hobj")}};
+    const CandidateImage img{candImage(), QString(), QStringLiteral("训练图")};
+    QString strErr;
+    // 20261011 ZJH 没改：沿用线上那份
+    {
+        TemplateDraft draft;
+        draft.bRoi = true;
+        draft.roi = candRoi(5, 6, 50, 60);
+        CandidateBuild b;
+        REQUIRE_MESSAGE(buildCandidate(e, keysOf(QStringLiteral("ShapeMatch")), online, draft, img, d.strDir, QStringLiteral("assets"), 2, kNow, &b, &strErr),
+                        strErr.toStdString());
+        CHECK(b.model.value(QStringLiteral("clutterFile")).toString() == QStringLiteral("assets/工位1/形状匹配.clutter.hobj"));
+    }
+    // 20261011 ZJH 画了新的：带标签新名、内容原样、记在新写清单里（训练不过时丢弃会删它）
+    {
+        TemplateDraft draft;
+        draft.bClutter = true;
+        draft.hoClutter.GenRectangle1(30.0, 30.0, 40.0, 40.0);
+        CHECK(draft.dirty());
+        CandidateBuild b;
+        REQUIRE_MESSAGE(buildCandidate(e, keysOf(QStringLiteral("ShapeMatch")), online, draft, img, d.strDir, QStringLiteral("assets"), 3, kNow, &b, &strErr),
+                        strErr.toStdString());
+        const QString strC = b.model.value(QStringLiteral("clutterFile")).toString();
+        CHECK(strC == QStringLiteral("assets/工位1/形状匹配.v3-20261011T081500.clutter.hobj"));
+        CHECK(b.lstWritten.contains(strC));
+        REQUIRE(QFile::exists(d.abs(strC)));
+        HRegion back;
+        back.ReadRegion(d.abs(strC).toStdString().c_str());
+        double dR = 0, dC = 0;
+        CHECK(back.AreaCenter(&dR, &dC) == 121);   // 20261011 ZJH 11×11 原样落盘
+    }
+    // 20261011 ZJH 清空：置空
+    {
+        TemplateDraft draft;
+        draft.bClutterCleared = true;
+        CHECK(draft.dirty());
+        CandidateBuild b;
+        REQUIRE(buildCandidate(e, keysOf(QStringLiteral("ShapeMatch")), online, draft, img, d.strDir, QStringLiteral("assets"), 4, kNow, &b, &strErr));
+        CHECK(b.model.contains(QStringLiteral("clutterFile")));
+        CHECK(b.model.value(QStringLiteral("clutterFile")).toString().isEmpty());
+    }
+    // 20261011 ZJH 多模板那一份：写它自己的 clutterFile（文件名带模板名）
+    {
+        TemplateEntry em = e;
+        em.nTemplate = 1;
+        em.strTemplate = QStringLiteral("模板2");
+        const QVariantMap onlineItem{{QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配.模板2.ref.png")},
+                                     {QStringLiteral("modelRoi"), candRoi(1, 2, 30, 40)},
+                                     {QStringLiteral("clutterFile"), QString()}};
+        TemplateDraft draft;
+        draft.bClutter = true;
+        draft.hoClutter.GenRectangle1(30.0, 30.0, 40.0, 40.0);
+        CandidateBuild b;
+        REQUIRE(buildCandidate(em, keysOf(QStringLiteral("ShapeMatch")), onlineItem, draft, img, d.strDir, QStringLiteral("assets"), 5, kNow, &b, &strErr));
+        CHECK(b.model.value(QStringLiteral("clutterFile")).toString() == QStringLiteral("assets/工位1/形状匹配.模板2.v5-20261011T081500.clutter.hobj"));
+    }
+}

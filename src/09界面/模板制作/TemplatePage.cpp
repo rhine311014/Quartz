@@ -25,6 +25,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>   // std::min
+#include <utility>     // std::pair（工具按钮与编号）
 
 namespace quartz::ui {
 
@@ -125,12 +126,15 @@ void TemplatePage::buildUi() {
     m_pBtnBox = new QPushButton(tr("模型框"), pCenter);
     m_pBtnMask = new QPushButton(tr("掩模"), pCenter);
     m_pBtnOrigin = new QPushButton(tr("原点"), pCenter);
-    int nId = 0;
-    for (QPushButton* p : {m_pBtnBox, m_pBtnMask, m_pBtnOrigin}) {
+    m_pBtnClutter = new QPushButton(tr("负区域"), pCenter);   // 20261011 ZJH Q2c-T10
+    const std::pair<QPushButton*, TplTool> arrTools[] = {{m_pBtnBox, TplTool::Box}, {m_pBtnMask, TplTool::Mask},
+                                                         {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}};
+    for (const auto& [p, eTool] : arrTools) {
         p->setCheckable(true);
-        m_pToolGroup->addButton(p, nId++);   // 20261011 ZJH 编号 = TplTool 的值
+        m_pToolGroup->addButton(p, static_cast<int>(eTool));   // 20261011 ZJH 编号 = TplTool 的值（摆放顺序与编号无关）
         pBar->addWidget(p);
     }
+    m_pBtnClutter->setToolTip(tr("画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
     m_pBtnBox->setToolTip(tr("拖手柄改模型框；改了要训练，回测通过才生效"));
     m_pBtnMask->setToolTip(tr("画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
     m_pBtnOrigin->setToolTip(tr("单击设原点：形状匹配要训练；BV 参考点直接生效"));
@@ -184,14 +188,14 @@ void TemplatePage::buildUi() {
         const QString strKey = pItem->data(0, Qt::UserRole).toString();
         if (strKey.isEmpty()) return;   // 20261011 ZJH 组标题行：不选
         endRoiUi();
-        endMaskSession();
+        endRegionSession();
         m_pCtl->select(strKey);
         applyTool();
     });
     connect(m_pProduct, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int nIndex) {
         if (m_bSyncing || !m_pCtl) return;
         endRoiUi();
-        endMaskSession();
+        endRegionSession();
         m_pCtl->setProduct(nIndex);
         applyTool();
     });
@@ -202,7 +206,7 @@ void TemplatePage::buildUi() {
     });
     connect(m_pBtnRedraw, &QPushButton::clicked, this, [this] {
         if (!m_pCtl || !m_pCtl->current()) return;
-        endMaskSession();
+        endRegionSession();
         endRoiUi();
         m_pCtl->setTool(TplTool::Box);
         m_pStrip->view()->beginRoiDraw(roiShapeOf());   // 20261011 ZJH 松手发 roiDrawn
@@ -210,7 +214,7 @@ void TemplatePage::buildUi() {
     });
     connect(m_pSource, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int nIndex) {
         if (m_bSyncing || !m_pCtl) return;
-        endMaskSession();
+        endRegionSession();
         m_pCtl->setImageSource(static_cast<TplImageSource>(nIndex));
         m_strRoiKey.clear();
         applyTool();
@@ -220,7 +224,7 @@ void TemplatePage::buildUi() {
     });
     connect(m_pBtnDiscard, &QPushButton::clicked, this, [this] {
         if (!m_pCtl) return;
-        endMaskSession();
+        endRegionSession();
         m_pCtl->discardDraft();
         m_strRoiKey.clear();   // 20261011 ZJH 手柄回到线上那个框
         applyTool();
@@ -232,14 +236,14 @@ void TemplatePage::buildUi() {
     connect(m_pBtnAdd, &QPushButton::clicked, this, [this] {
         if (!m_pCtl) return;
         endRoiUi();
-        endMaskSession();
+        endRegionSession();
         m_pCtl->addTemplate();
         applyTool();
     });
     connect(m_pBtnRemove, &QPushButton::clicked, this, [this] {
         if (!m_pCtl) return;
         endRoiUi();
-        endMaskSession();
+        endRegionSession();
         m_pCtl->removeTemplate();
         applyTool();
     });
@@ -265,21 +269,21 @@ void TemplatePage::buildUi() {
     connect(m_pStrip, &PreviewStrip::regionUndo, this, [this] {
         if (!m_session.active()) return;
         m_session.undo();
-        refreshMaskOverlay();
+        refreshRegionOverlay();
     });
     connect(m_pStrip, &PreviewStrip::regionRestore, this, [this] {
         if (!m_session.active()) return;
         if (m_pStrip->view()->roiEditing()) m_pStrip->view()->endRoiEdit(false);
         m_session.restore();
-        refreshMaskOverlay();
+        refreshRegionOverlay();
     });
     connect(m_pStrip, &PreviewStrip::regionClear, this, [this] {
         if (!m_session.active()) return;
         m_session.clear();
-        refreshMaskOverlay();
+        refreshRegionOverlay();
     });
     connect(m_pStrip, &PreviewStrip::regionFinish, this, &TemplatePage::onRegionFinish);
-    connect(m_pStrip, &PreviewStrip::regionCancel, this, [this] { endMaskSession(); });
+    connect(m_pStrip, &PreviewStrip::regionCancel, this, [this] { endRegionSession(); });
     rebuildSide();
 }
 
@@ -297,7 +301,7 @@ void TemplatePage::activate() {
 bool TemplatePage::focusEntry(const QString& strStation, const QString& strNode, TplTool eTool) {
     if (!m_pCtl) return false;
     endRoiUi();
-    endMaskSession();
+    endRegionSession();
     if (!m_pCtl->selectNode(strStation, strNode)) return false;
     m_pCtl->setTool(eTool);
     m_strRoiKey.clear();
@@ -361,7 +365,8 @@ void TemplatePage::rebuildList() {
 void TemplatePage::syncCenter() {
     if (!m_pCtl) return;
     const TemplateEntry* pE = m_pCtl->current();
-    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot);
+    // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：图上工具与训练全灰（工作台「BV 模板」条做，状态行说原因）
+    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();
     const bool bBusy = m_pCtl->busy();
     const TrainKeys keys = m_pCtl->currentKeys();
     m_bSyncing = true;
@@ -369,6 +374,8 @@ void TemplatePage::syncCenter() {
     m_pBtnBox->setEnabled(bModel && !bBusy);
     m_pBtnRedraw->setEnabled(bModel && !bBusy);
     m_pBtnMask->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strMaskKey.isEmpty()));
+    // 20261011 ZJH Q2c-T10 负区域：单份看能力表有没有这个键；多模板那一份（形状匹配）每份都有
+    m_pBtnClutter->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strClutterKey.isEmpty()));
     m_pBtnOrigin->setEnabled(bModel && !bBusy && keys.bOrigin);
     {
         const QSignalBlocker block(m_pSource);
@@ -396,7 +403,10 @@ void TemplatePage::rebuildSide() {
         lstSig << pE->key() << m_pCtl->pillOf(pE->key()) << QString::number(m_pCtl->onlineVersion()) << QString::number(m_pCtl->versionRows().size())
                << QString::fromUtf8(QJsonDocument(m_pCtl->lastBacktest()).toJson(QJsonDocument::Compact))
                << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->liveParams()).toJson(QJsonDocument::Compact)) << QString::number(m_pCtl->busy())
-               << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin);
+               << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
+               // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
+               << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
+               << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked());
     }
     const QString strSig = lstSig.join(QLatin1Char('\n'));
     if (strSig == m_strSideSig && m_pSide) return;
@@ -425,6 +435,13 @@ void TemplatePage::rebuildSide() {
                                                                                                                  : tr("无")),
                                              m_pSide));
         const TemplateDraft& d = m_pCtl->draft();
+        // 20261011 ZJH Q2c-T10 负区域（有这个键的才列）
+        if (pE->nTemplate >= 0 || !m_pCtl->currentKeys().strClutterKey.isEmpty()) {
+            HalconCpp::HRegion hoClutter;
+            pForm->addRow(tr("负区域"), valueLabel(d.bClutterCleared ? tr("已清空（未训练）")
+                                                                     : (m_pCtl->currentClutterRegion(&hoClutter) ? (d.bClutter ? tr("已改（未训练）") : tr("有")) : tr("无")),
+                                                   m_pSide));
+        }
         pForm->addRow(tr("原点"), valueLabel(d.bOrigin ? tr("(%1, %2) px（未训练）").arg(d.dOriginCol, 0, 'f', 1).arg(d.dOriginRow, 0, 'f', 1) : tr("—"), m_pSide));
     }
     pLay->addLayout(pForm);
@@ -566,9 +583,11 @@ void TemplatePage::showImage() {
         v.pFrame = pFrame;
     }
     m_pStrip->showRecord(v, pE->strNode);
-    HalconCpp::HRegion hoMask;   // 20261011 ZJH 掩模（草稿的，否则线上的）半透明
-    if (m_pCtl->currentMaskRegion(&hoMask)) {
-        pView->setEditRegion(hoMask, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
+    // 20261011 ZJH 掩模（草稿的，否则线上的）半透明；Q2c-T10 负区域工具按着时换成负区域（两种颜色不同）
+    const bool bClutterTool = m_pCtl->tool() == TplTool::Clutter;
+    HalconCpp::HRegion hoOverlay;
+    if (bClutterTool ? m_pCtl->currentClutterRegion(&hoOverlay) : m_pCtl->currentMaskRegion(&hoOverlay)) {
+        pView->setEditRegion(hoOverlay, RegionEditSession::fillColor(bClutterTool ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask));
     } else {
         pView->clearEditRegion();
     }
@@ -581,16 +600,16 @@ QString TemplatePage::roiShapeOf() const { return m_pCtl ? m_pCtl->currentRoiSha
 void TemplatePage::applyTool() {
     if (!m_pCtl) return;
     const TemplateEntry* pE = m_pCtl->current();
-    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot);
+    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();   // 20261011 ZJH Q2c-T10 变换锁：不编辑
     if (!bModel || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();
-        endMaskSession();
+        endRegionSession();
         syncCenter();
         return;
     }
     switch (m_pCtl->tool()) {
     case TplTool::Box: {
-        endMaskSession();
+        endRegionSession();
         HalconView* pView = m_pStrip->view();
         if (m_strRoiKey == pE->key() && pView->roiEditing()) break;   // 20261011 ZJH 手柄已挂在这一条上：不重挂（会丢掉正在拖的状态）
         endRoiUi();
@@ -606,12 +625,16 @@ void TemplatePage::applyTool() {
         break;
     }
     case TplTool::Mask:
+    case TplTool::Clutter: {   // 20261011 ZJH Q2c-T10 两种区域会话：种类不同先收掉旧的
         endRoiUi();
-        if (!m_session.active()) beginMaskSession();
+        const RegionEditSession::Kind eKind = m_pCtl->tool() == TplTool::Clutter ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask;
+        if (m_session.active() && m_session.kind() != eKind) endRegionSession();
+        if (!m_session.active()) beginRegionSession(eKind);
         break;
+    }
     case TplTool::Origin:
         endRoiUi();   // 20261011 ZJH 编辑手柄挂着时视图不发 pixelClicked
-        endMaskSession();
+        endRegionSession();
         break;
     }
     syncCenter();
@@ -625,22 +648,24 @@ void TemplatePage::endRoiUi() {
     m_strRoiKey.clear();
 }
 
-void TemplatePage::beginMaskSession() {
+void TemplatePage::beginRegionSession(RegionEditSession::Kind eKind) {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;
     if (!pE || !m_pCtl->image().IsInitialized()) return;
     HalconCpp::HRegion hoInit;
-    const bool bHasInit = m_pCtl->currentMaskRegion(&hoInit);
-    m_session.begin(RegionEditSession::Kind::Mask, pE->strStation, pE->strNode, hoInit, bHasInit);
+    const bool bClutter = eKind == RegionEditSession::Kind::Clutter;   // 20261011 ZJH Q2c-T10 负区域
+    const bool bHasInit = bClutter ? m_pCtl->currentClutterRegion(&hoInit) : m_pCtl->currentMaskRegion(&hoInit);
+    m_session.begin(eKind, pE->strStation, pE->strNode, hoInit, bHasInit);
     m_eNextStroke = RegionEditSession::StrokeMode::Add;
     HalconView* pView = m_pStrip->view();
     pView->pushStaticImage(m_pCtl->image());   // 20261011 ZJH 会话期间底图固定成这一张
     m_bStaticPushed = true;
-    m_pStrip->setRegionBarMode(PreviewStrip::RegionBarMode::Edit, tr("掩模编辑"));
-    m_pStrip->setRegionInfo(bHasInit ? tr("已载入现在的掩模，可继续加 / 擦；画完点「完成」") : tr("选形状 → 新图形 → 拖好 → 加入；画完点「完成」"));
-    refreshMaskOverlay();
+    m_pStrip->setRegionBarMode(PreviewStrip::RegionBarMode::Edit, bClutter ? tr("负区域编辑") : tr("掩模编辑"));
+    m_pStrip->setRegionInfo(bHasInit ? (bClutter ? tr("已载入现在的负区域，可继续加 / 擦；画完点「完成」") : tr("已载入现在的掩模，可继续加 / 擦；画完点「完成」"))
+                                     : tr("选形状 → 新图形 → 拖好 → 加入；画完点「完成」"));
+    refreshRegionOverlay();
 }
 
-void TemplatePage::endMaskSession() {
+void TemplatePage::endRegionSession() {
     if (!m_session.active()) return;
     HalconView* pView = m_pStrip->view();
     if (pView->roiEditing()) pView->endRoiEdit(false);
@@ -654,14 +679,14 @@ void TemplatePage::endMaskSession() {
     showImage();   // 20261011 ZJH 回到页面的显示（草稿掩模、原点）
 }
 
-void TemplatePage::refreshMaskOverlay() {
+void TemplatePage::refreshRegionOverlay() {
     HalconCpp::HRegion hoAcc;
     QString strErr;
     if (!m_session.tryAccumulated(&hoAcc, &strErr)) {
         m_pHint->setText(tr("区域运算失败，画面没有更新：%1").arg(strErr));
         return;
     }
-    m_pStrip->view()->setEditRegion(hoAcc, RegionEditSession::fillColor(RegionEditSession::Kind::Mask));
+    m_pStrip->view()->setEditRegion(hoAcc, RegionEditSession::fillColor(m_session.kind()));   // 20261011 ZJH 掩模黄、负区域红
 }
 
 void TemplatePage::onRegionNewShape() {
@@ -709,7 +734,7 @@ void TemplatePage::onRegionStroke(RegionEditSession::StrokeMode eMode) {
 }
 
 void TemplatePage::onRoiEdited(const QVariantMap& roi) {
-    if (!m_session.active()) return;   // 20261011 ZJH 模型框走 roiLiveChanged / roiDrawn，这里只收掩模的笔
+    if (!m_session.active()) return;   // 20261011 ZJH 模型框走 roiLiveChanged / roiDrawn，这里只收掩模 / 负区域的笔
     HalconCpp::HRegion hoShape;
     QString strErr;
     if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &hoShape, &strErr)) {
@@ -719,7 +744,7 @@ void TemplatePage::onRoiEdited(const QVariantMap& roi) {
     const RegionEditSession::StrokeMode eMode = m_eNextStroke;
     if (m_strSessionShape != QStringLiteral("freehand")) m_eNextStroke = RegionEditSession::StrokeMode::Add;   // 20261011 ZJH 一笔一用（画笔除外）
     m_session.addStroke(hoShape, eMode);
-    refreshMaskOverlay();
+    refreshRegionOverlay();
     if (m_strSessionShape == QStringLiteral("freehand")) {
         m_pStrip->view()->beginRoiEdit(m_strSessionShape, {{QStringLiteral("brush"), m_pStrip->regionBrushSize()}});   // 20261011 ZJH 接着刷下一笔
     }
@@ -736,9 +761,14 @@ void TemplatePage::onRegionFinish() {
         m_pHint->setText(tr("区域运算失败：%1").arg(strErr));
         return;
     }
-    m_pCtl->onMaskFinished(hoAcc);   // 20261011 ZJH 进草稿（空区域 = 清空）
+    // 20261011 ZJH 进草稿（空区域 = 清空）；Q2c-T10 负区域进负区域的草稿
+    if (m_session.kind() == RegionEditSession::Kind::Clutter) {
+        m_pCtl->onClutterFinished(hoAcc);
+    } else {
+        m_pCtl->onMaskFinished(hoAcc);
+    }
     m_pCtl->setTool(TplTool::Box);
-    endMaskSession();
+    endRegionSession();
     applyTool();
 }
 

@@ -51,6 +51,7 @@ public:
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
     bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
     bool clickNode(const QString& strNode);      // 点一个工具（不在 = 假）
+    bool doubleClickNode(const QString& strNode);   // 20261011 ZJH Q2c-T10 双击一个工具（同鼠标：先选中再发双击；不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
     bool searchStep(int nDelta);                 // ↑ / ↓：上一个 / 下一个命中（循环）
@@ -61,6 +62,7 @@ public:
 
 signals:
     void nodeClicked(const QString& strNode);                                                        // 用户点了一个工具（空 = 点了空白）
+    void nodeDoubleClicked(const QString& strNode);                                                  // 20261011 ZJH Q2c-T10 用户双击了一个工具（编辑器按卡片双击处理）
     void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）
     void renameRequested(const QString& strNode);                                                    // F2 / 右键「重命名」
     void deleteRequested(const QString& strNode);                                                    // Del / 右键「删除」

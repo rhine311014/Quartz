@@ -42,8 +42,7 @@ struct EvalTarget;
 
 // 20261011 ZJH 图像来源
 enum class TplImageSource { Train, Current, LatestNg };
-// 20261011 ZJH 图上工具
-enum class TplTool { Box, Mask, Origin };
+// 20261011 ZJH 图上工具 TplTool 在 TrainKinds.h（Q2c-T10 挪过去：训练统一入口的路由判定也要用）
 
 // 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
 struct TemplatePageHooks {
@@ -54,6 +53,9 @@ struct TemplatePageHooks {
     std::function<std::unique_ptr<ITemplateEvaluator>()>                          fnMakeEvaluator;  // 评估器工厂（作业线程上用）
     QString                                                                       strRecipesDir;    // recipes 目录（资产相对它）
     BvTemplateEditor*                                                             pBv = nullptr;    // BV 按品种模板编辑器
+    // 20261011 ZJH Q2c-T10：这个 BV 节点开了取图变换没有（旋转 / 镜像 / Bayer / 形态学 / Gamma 会改动图像）。开了的节点模板页只读——
+    // 训练图要存变换后的图、评估训练图时又不能再变换一遍，工作台「BV 模板」条已经会（R-119），模板页暂不支持。可空 = 按没开
+    std::function<bool(const QString& strStation, const QString& strNode)>        fnBvTransferActive;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -92,6 +94,7 @@ public:
     // ---- 草稿（图上编辑）----
     void onRoiDrawn(const QVariantMap& roi);         // 模型框画好 / 改好
     void onMaskFinished(const HalconCpp::HRegion& hoMask);   // 掩模会话完成（空区域 = 清空）
+    void onClutterFinished(const HalconCpp::HRegion& hoClutter);   // 20261011 ZJH Q2c-T10 负区域会话完成（空区域 = 清空）
     void onOriginClicked(double dRow, double dCol);  // 单击设原点（BV 直接改；其余进草稿）
     void setDraftModelParam(const QString& strKey, const QVariant& value);   // 草稿里的建模键（灰度匹配角度窗等）
     void discardDraft();                             // 放弃改动
@@ -126,8 +129,10 @@ public:
     // ---- 20261011 ZJH Q2c-T9：页面要的只读口 ----
     bool selectNode(const QString& strStation, const QString& strNode);   // 按节点选中（多模板选平键那份；按品种选当前品种模板 0）
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
+    bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
     TrainKeys currentKeys() const;                   // 选中条目的键集
+    bool transferLocked() const;                     // 20261011 ZJH Q2c-T10 选中的是开了取图变换的 BV 模板（只读）
     QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
     abi::ParamSpec specOf(const QString& strKey) const;   // 参数规格（没有给空规格）
     QStringList productNames() const;                // 选中条目所在装配的品种表（不在装配里：清单的品种名）

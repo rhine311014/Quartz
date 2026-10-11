@@ -28,11 +28,15 @@ struct TemplateDraft {
     bool               bMask = false;         // 画了新掩模
     bool               bMaskCleared = false;  // 清空了掩模
     HalconCpp::HRegion hoMask;                // 新掩模区域（bMask 时有效）
+    bool               bClutter = false;         // 20261011 ZJH Q2c-T10 画了新负区域
+    bool               bClutterCleared = false;  // 20261011 ZJH Q2c-T10 清空了负区域
+    HalconCpp::HRegion hoClutter;                // 20261011 ZJH Q2c-T10 新负区域（bClutter 时有效）
     bool               bOrigin = false;       // 设了新原点
     double             dOriginRow = 0.0;      // 新原点行（参考图坐标）
     double             dOriginCol = 0.0;      // 新原点列
     QVariantMap        modelParams;           // 草稿里改了的其它建模键（灰度匹配的角度窗等）
-    bool dirty() const { return bRoi || bMask || bMaskCleared || bOrigin || !modelParams.isEmpty(); }   // 20261011 ZJH 有没有没训练的改动
+    // 20261011 ZJH 有没有没训练的改动（Q2c-T10 加负区域）
+    bool dirty() const { return bRoi || bMask || bMaskCleared || bClutter || bClutterCleared || bOrigin || !modelParams.isEmpty(); }
 };
 
 // 20261011 ZJH 训练图：当前显示的那张（训练图 / 当前帧 / 最近一张 NG 图）
