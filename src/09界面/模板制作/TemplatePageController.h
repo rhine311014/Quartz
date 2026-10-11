@@ -1,0 +1,201 @@
+#pragma once
+// ============================================================================
+// 20261011 ZJH Q2c-T8：模板制作页的控制器（设计 §7）。不是部件：页面三栏只摆与转发，全部决策在这里，用例离屏全驱动。
+//
+// 一条条目的生命周期：
+//   选中 → 读线上建模键 / 查找期键 / 版本清单 → 按图像来源（训练图 / 当前帧 / 最近一张 NG 图）取图 → 用线上版本在这张图上评估一遍（作业线程）；
+//   改模型框 / 掩模 / 原点 → 进草稿（「已改未训练」）；BV 的原点（模型点）是查找期键，单击直接改；
+//   训练 → 造候选（新文件）→ 回测作业（训练图 + 最近 ≤20 张生产图，线上 vs 候选）→ 判据 →
+//     通过：（第一次时先把原有那份登记成 v1）→ 一批写参数（审计一条）→ 追加版本 → 清草稿；
+//     不过 / 停止：删候选文件 → 记最近一次回测 → 审计「重训未生效」→ 草稿留着；
+//   撤回到 vK：核文件在且指纹对 → 作业线程上按 vK 跑一遍它的训练图（模型不在就在离线实例里先建好）→ 一批写回 → 审计，不新增版本。
+// 外部服务一律注入（TemplatePageHooks）；评估器由工厂给（产线 = LocalTemplateEvaluator，用例 = 假的）。
+// ============================================================================
+#include "BacktestJudge.h"      // BacktestResult / EvalOutcome
+#include "Frame.h"              // abi::FramePtr
+#include "TemplateCandidate.h"  // TemplateDraft / CandidateBuild / CandidateImage
+#include "TemplateEntries.h"    // TemplateEntry / TemplateEntryList
+#include "TemplateVersions.h"   // vision::TemplateVersion
+
+#include <HalconCpp.h>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QStringList>
+#include <QVariantMap>
+#include <functional>
+#include <memory>
+
+namespace quartz::vision {
+class Solution;
+class ToolRegistry;
+}
+
+namespace quartz::ui {
+
+class BvTemplateEditor;
+class ITemplateEvaluator;
+class TemplateBacktestJob;
+struct BacktestInputs;
+struct BacktestRequest;
+struct EvalTarget;
+
+// 20261011 ZJH 图像来源
+enum class TplImageSource { Train, Current, LatestNg };
+// 20261011 ZJH 图上工具
+enum class TplTool { Box, Mask, Origin };
+
+// 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
+struct TemplatePageHooks {
+    std::function<QStringList(const QString& strStation, int nMax, bool bNgOnly)> fnRecentImages;   // 最近的生产图（绝对路径，新到旧）
+    std::function<abi::FramePtr(const QString& strStation)>                       fnCurrentFrame;   // 工位当前帧（没有给空）
+    std::function<bool()>                                                         fnPermitEdit;     // 改参数权限（EditParams，可能弹登录提权）
+    std::function<QString()>                                                      fnUser;           // 当前用户名（版本里记谁）
+    std::function<std::unique_ptr<ITemplateEvaluator>()>                          fnMakeEvaluator;  // 评估器工厂（作业线程上用）
+    QString                                                                       strRecipesDir;    // recipes 目录（资产相对它）
+    BvTemplateEditor*                                                             pBv = nullptr;    // BV 按品种模板编辑器
+};
+
+// 20261011 ZJH 右栏「版本」一行
+struct TplVersionRow {
+    int     nVersion = 0;      // 版本号
+    QString strTime;           // 生效时刻（MM-dd HH:mm）
+    QString strNote;           // 说明
+    QString strUser;           // 谁
+    bool    bOnline = false;   // 是不是线上那一版
+};
+
+class TemplatePageController : public QObject {
+    Q_OBJECT
+public:
+    TemplatePageController(vision::Solution& solution, const vision::ToolRegistry& registry, TemplatePageHooks hooks, QObject* pParent = nullptr);
+    ~TemplatePageController() override;
+
+    // ---- 清单与选中 ----
+    void refresh();                                  // 重列清单（方案变了 / 换型后调）；选中按键保留
+    void reset();                                    // 换方案：草稿清空、重列
+    const TemplateEntryList& entries() const { return m_list; }
+    void setProduct(int nProduct);                   // 品种下拉（−1 = 跟产线当前品种）
+    bool select(const QString& strKey);              // 选中一条（键不在返回假）
+    const TemplateEntry* current() const;            // 选中的那条（没有空）
+    QString pillOf(const QString& strKey) const;     // 清单行右侧的状态字（训练中 / 已改未训练 / 未训练 / vN / 未登记）
+
+    // ---- 图像 ----
+    void setImageSource(TplImageSource eSource);     // 换图：取图并用线上版本评估一遍
+    TplImageSource imageSource() const { return m_eSource; }
+    const HalconCpp::HImage& image() const { return m_hoImage; }   // 当前显示的图（可能未初始化）
+    QString imageLabel() const { return m_strImageLabel; }         // 「训练图 v3」「当前帧」「最近一张 NG 图 NG_…」
+    const EvalOutcome& lastEval() const { return m_lastEval; }      // 线上版本在这张图上的结果
+    void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }
+    TplTool tool() const { return m_eTool; }
+
+    // ---- 草稿（图上编辑）----
+    void onRoiDrawn(const QVariantMap& roi);         // 模型框画好 / 改好
+    void onMaskFinished(const HalconCpp::HRegion& hoMask);   // 掩模会话完成（空区域 = 清空）
+    void onOriginClicked(double dRow, double dCol);  // 单击设原点（BV 直接改；其余进草稿）
+    void setDraftModelParam(const QString& strKey, const QVariant& value);   // 草稿里的建模键（灰度匹配角度窗等）
+    void discardDraft();                             // 放弃改动
+    const TemplateDraft& draft() const;              // 选中条目的草稿（没有给空草稿）
+    QVariantMap displayRoi() const;                  // 图上该画的模型框（草稿里的，否则线上的）
+
+    // ---- 训练 / 回测 / 版本 ----
+    bool train();                                    // 训练：造候选、开回测（拒绝时 message 说原因）
+    void stop();                                     // 停止回测
+    bool busy() const;                               // 作业在跑
+    bool revertTo(int nVersion);                     // 撤回到某一版
+    QVector<TplVersionRow> versionRows() const;      // 右栏版本表（新到旧）
+    QJsonObject lastBacktest() const;                // 最近一次回测摘要
+    int onlineVersion() const { return m_nOnline; }  // 线上版本号（0 = 未登记 / 未训练）
+
+    // ---- 参数 ----
+    QVariantMap liveParams() const;                  // 查找期键当前值
+    bool setLive(const QString& strKey, const QVariant& value);   // 改了就生效
+    QVariantMap onlineModel() const { return m_onlineModel; }      // 线上建模键
+
+    // ---- 对位模板 / 多模板 / 训练集 ----
+    bool copyToProducts();                           // 拷给其他品种（按品种的 BV：整套模板复制，同 FPCP）
+    bool splitByProduct();                           // 按品种分开（不分品种的 BV → 每个品种一份当前模板）
+    bool addTemplate();                              // 形状匹配新增一份停用的空模板（产线不训它），选中它；训练通过时一并启用
+    bool removeTemplate();                           // 删掉选中的那份（至少留一份）
+    bool counterAction(const QString& strCounterKey);   // 训练集类：计数器 +1
+    bool saveImageToTrainFolder();                   // 训练集类：当前图存进训练文件夹
+
+    QString statusText() const;                      // 中栏状态行
+    TemplateBacktestJob* job() const { return m_pJob.get(); }   // 用例等结果用
+
+signals:
+    void changed();                                  // 任何显示要刷新
+    void imageReady();                               // 图或评估结果变了
+    void progress(int nDone, int nTotal);            // 回测进度
+    void message(const QString& strText, int nLevel);   // 提示（0 普通、1 成功、2 警告、3 错误）
+    void trainFinished(bool bPass);                  // 一次训练结束（用例等它）
+    void revertFinished(bool bOk);                   // 一次撤回结束
+
+private:
+    // 20261011 ZJH 一次在途的训练
+    struct Pending {
+        bool           bActive = false;
+        TemplateEntry  entry;            // 训练的是哪条（选中可能已换）
+        CandidateBuild build;            // 候选
+        QString        strTrainLabel;    // 训练图来源
+        int            nVersion = 0;     // 生效后的版本号
+        bool           bLegacy = false;  // 生效前先登记原有那份
+        QVariantMap    onlineModel;      // 训练前的线上建模键（登记原有用）
+    };
+    // 20261011 ZJH 一次在途的撤回
+    struct PendingRevert {
+        bool                   bActive = false;
+        TemplateEntry          entry;
+        vision::TemplateVersion version;
+    };
+    void loadSelection();                             // 读选中条目的线上参数、版本、草稿
+    void loadImage();                                 // 按来源取图并评估
+    void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
+    bool permit();                                    // 权限（没有就提示）
+    bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空）
+    QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
+    QString assetPrefix() const;                      // 资产前缀
+    vision::TemplateVersionStore store() const;       // 版本库
+    void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
+    void onEvalFinished(int nToken, const EvalOutcome& o);
+    void finishRevert(const EvalOutcome& o);
+    void startQueued();                               // 作业空了：先开排着的回测 / 撤回，再补欠着的评估
+    QStringList modelFiles(const TemplateEntry& e, const QVariantMap& model) const;   // 建模键里的文件
+    QString whatOf(const TemplateEntry& e) const;     // 找的是什么（Mark / 工件）
+    QString ownerAssemblyOf(const QString& strStation) const;    // 工位属于哪个装配工位（本身就是 / 位置工位 / 记录工位；都不是空串）
+    QStringList productNamesOf(const QString& strStation) const; // 这个工位所在装配工位的品种表（不在装配里：清单的品种名）
+    int currentProductOf(const QString& strStation) const;      // 产线当前品种
+
+    vision::Solution&                    m_solution;
+    const vision::ToolRegistry&          m_registry;
+    TemplatePageHooks                    m_hooks;
+    std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
+    TemplateEntryList                    m_list;          // 清单
+    int                                  m_nProduct = -1; // 品种下拉（−1 = 跟产线）
+    QString                              m_strSelected;   // 选中条目的键
+    QHash<QString, TemplateDraft>        m_mapDraft;      // 草稿（按条目键）
+    QHash<QString, int>                  m_mapOnline;     // 各条目线上版本号（清单状态字用）
+    QVariantMap                          m_onlineModel;   // 选中条目的线上建模键
+    QVector<vision::TemplateVersion>     m_vecVersions;   // 选中条目的版本
+    QJsonObject                          m_lastBacktest;  // 选中条目的最近一次回测
+    int                                  m_nOnline = 0;   // 选中条目的线上版本号
+    TplImageSource                       m_eSource = TplImageSource::Train;
+    TplTool                              m_eTool = TplTool::Box;
+    HalconCpp::HImage                    m_hoImage;       // 当前显示的图
+    QString                              m_strImageLabel; // 图的来源说明
+    QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
+    EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    int                                  m_nEvalToken = 0;   // 评估请求号（回来的不是最新那次就丢）
+    int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号
+    bool                                 m_bEvalPending = false;   // 作业忙时欠着一次评估
+    Pending                              m_pending;       // 在途训练
+    PendingRevert                        m_revert;        // 在途撤回
+    // 20261011 ZJH 作业正在评估当前图时，训练 / 撤回先排着（评估一回来就开跑），不拿「作业忙」拒用户
+    std::unique_ptr<BacktestRequest>     m_pQueuedBacktest;   // 排着的回测
+    std::unique_ptr<EvalTarget>          m_pQueuedRevert;     // 排着的撤回评估
+    HalconCpp::HImage                    m_hoRevertImage;     // 撤回评估用的训练图
+    int                                  m_nProgressDone = 0;    // 回测进度：已做
+    int                                  m_nProgressTotal = 0;   // 回测进度：总数
+};
+
+}   // namespace quartz::ui

@@ -85,6 +85,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T5 候选（带标签的新名 / BV 按内容命名、从不覆盖、丢弃删干净，见 TestTemplateCandidate.cpp）
     模板制作/TemplateCandidate.h
     模板制作/TemplateCandidate.cpp
+    # 20261011 ZJH Q2c-T8 模板制作页控制器（选中、草稿、换图评估、训练 → 回测 → 生效 / 丢弃、撤回、拷贝、多模板增删；见 TestTemplatePageController.cpp）
+    模板制作/TemplatePageController.h
+    模板制作/TemplatePageController.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp

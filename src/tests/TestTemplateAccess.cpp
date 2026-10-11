@@ -282,3 +282,84 @@ TEST_CASE("Q2c-T3 条目读写：节点不在——读空表、写拒绝") {
     CHECK_FALSE(strErr.isEmpty());
     CHECK(templateItemModelKeys().contains(QStringLiteral("origin")));
 }
+
+TEST_CASE("Q2c-T8 评估覆盖：单份放建模键并压门限；多模板只启用这一份；BV 不分品种 / 按品种限定品种与槽") {
+    Solution sol = accessSolution();
+    // 20261011 ZJH 单份：建模键原样放、minScore 压到地板
+    const QVariantMap one = evalOverrides(sol, accessReg(), accessEntry(QStringLiteral("单份")),
+                                          QVariantMap{{QStringLiteral("refImage"), QStringLiteral("c.png")}}, 0.3);
+    CHECK(one.value(QStringLiteral("refImage")).toString() == QStringLiteral("c.png"));
+    CHECK(one.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.3));
+    // 20261011 ZJH 多模板：第 2 份换上 model 并启用，第 1 份停用；平键不在覆盖里
+    const QVariantMap multi = evalOverrides(sol, accessReg(), accessEntry(QStringLiteral("多模板"), 1, QStringLiteral("模板2")),
+                                            QVariantMap{{QStringLiteral("refImage"), QStringLiteral("cand.png")}, {QStringLiteral("modelRoi"), accessRoi(1, 1, 50, 50)}},
+                                            0.25);
+    const QVector<TemplateItem> vec = parseTemplates(multi.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 2);
+    CHECK_FALSE(vec[0].bOn);
+    CHECK(vec[1].bOn);
+    CHECK(vec[1].strRefImage == QStringLiteral("cand.png"));
+    CHECK_FALSE(multi.contains(QStringLiteral("refImage")));
+    CHECK(multi.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.25));
+    // 20261011 ZJH BV 不分品种：顶层键 + acceptScore 地板 + 品种 −1、只试模板 0
+    Solution asmSol = accessAsmSolution();
+    const TemplateEntryList lst = templateEntries(asmSol, accessReg(), -1);
+    REQUIRE(lst.vecEntries.size() == 2);
+    const QVariantMap flat = evalOverrides(asmSol, accessReg(), lst.vecEntries[1], QVariantMap{{QStringLiteral("refImage"), QStringLiteral("o.png")}}, 0.4);
+    CHECK(flat.value(QStringLiteral("refImage")).toString() == QStringLiteral("o.png"));
+    CHECK(flat.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.4));
+    CHECK(flat.value(QStringLiteral("product")).toInt() == -1);
+    // 20261011 ZJH BV 按品种：products 里那一槽换上 model（门限压在槽里），限定品种与槽
+    BvTemplateEditor ed(asmSol, accessReg());
+    ed.setHooks(app::makeBvTemplateHooks(nullptr));
+    const QString strTarget = lst.vecEntries[0].strStation;
+    const QJsonObject tpl = QJsonObject::fromVariantMap(ed.flatTemplate(strTarget, QStringLiteral("Mark")));
+    BvProductSets sets;
+    QString strErr;
+    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{0, 0}, tpl, &strErr));
+    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{1, 0}, tpl, &strErr));
+    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{1, 1}, tpl, &strErr));
+    REQUIRE(asmSol.setParam(strTarget, QStringLiteral("Mark"), bvKeyProducts(), bvProductsText(sets), accessReg(), &strErr));
+    TemplateEntry eSlot = lst.vecEntries[0];
+    eSlot.nProduct = 1;
+    eSlot.nSlot = 1;
+    const QVariantMap per = evalOverrides(asmSol, accessReg(), eSlot, QVariantMap{{QStringLiteral("refImage"), QStringLiteral("p1c1.png")}}, 0.35);
+    CHECK(per.value(QStringLiteral("product")).toInt() == 1);
+    CHECK(per.value(QStringLiteral("candStart")).toInt() == 1);
+    CHECK(per.value(QStringLiteral("candEnd")).toInt() == 1);
+    BvProductSets got;
+    REQUIRE(bvParseProducts(per.value(bvKeyProducts()).toString(), &got, &strErr));
+    CHECK(bvSlotTemplate(got, BvSlotRef{1, 1}).value(QStringLiteral("refImage")).toString() == QStringLiteral("p1c1.png"));
+    CHECK(bvSlotTemplate(got, BvSlotRef{1, 1}).value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.35));
+    CHECK(bvSlotTemplate(got, BvSlotRef{1, 0}).value(QStringLiteral("refImage")).toString() != QStringLiteral("p1c1.png"));   // 20261011 ZJH 别的槽不动
+}
+
+TEST_CASE("Q2c-T8 多模板增删：新增一份停用的空模板（单份先收编现有那份）；训练通过连启用一起写；删到只剩一份拒绝；删掉平键那份改认第一份") {
+    Solution sol = accessSolution();
+    QString strErr;
+    // 20261011 ZJH 单份节点新增：清单 = [现有那份（启用）, 新的（停用、没参考图）]，交回下标 1
+    const int nNew = addTemplateItem(&sol, accessReg(), QStringLiteral("工位1"), QStringLiteral("单份"), &strErr);
+    REQUIRE_MESSAGE(nNew == 1, strErr.toStdString());
+    const auto node = [&sol](const char* sz) { return sol.station(QStringLiteral("工位1"))->flow.node(QString::fromUtf8(sz)); };
+    QVector<TemplateItem> vec = parseTemplates(node("单份")->params.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].bOn);
+    CHECK(vec[0].strRefImage == QStringLiteral("assets/工位1/单份.ref.png"));
+    CHECK_FALSE(vec[1].bOn);   // 20261011 ZJH 停用：产线不训它
+    CHECK(vec[1].strRefImage.isEmpty());
+    // 20261011 ZJH 训练通过时连「启用」一起写（writeEntryModel 的多模板分支认 on）
+    REQUIRE(writeEntryModel(&sol, accessReg(), nullptr, accessEntry(QStringLiteral("单份"), 1, vec[1].strName),
+                            QVariantMap{{QStringLiteral("refImage"), QStringLiteral("assets/工位1/单份.模板2.v1-x.ref.png")}, {QStringLiteral("on"), true}},
+                            QString(), &strErr));
+    vec = parseTemplates(node("单份")->params.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[1].bOn);
+    // 20261011 ZJH 删平键那份（多模板节点的第 2 份）：平键改认第一份
+    REQUIRE(removeTemplateItem(&sol, accessReg(), accessEntry(QStringLiteral("多模板"), 1, QStringLiteral("模板2")), &strErr));
+    vec = parseTemplates(node("多模板")->params.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 1);
+    CHECK(node("多模板")->params.value(QStringLiteral("refImage")).toString() == vec[0].strRefImage);
+    // 20261011 ZJH 只剩一份：拒绝
+    CHECK_FALSE(removeTemplateItem(&sol, accessReg(), accessEntry(QStringLiteral("多模板"), 0, QStringLiteral("模板")), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+}

@@ -106,7 +106,9 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
         return k;
     case TrainKind::BvSlot:
         // 20261011 ZJH BV：门限 acceptScore；查找期 = 门限 + 搜索角；模型点（原点）查找期；区域 / 几何两种训练框
-        k.lstLive = keep(specs, {QStringLiteral("acceptScore"), QStringLiteral("searchAngleLow"), QStringLiteral("searchAngleHigh")});
+        // 20261011 ZJH Q2c-T8：参考点（模型点 modelPointMode / X 列 / Y 行）也是查找期——模板页「原点」单击直接改它
+        k.lstLive = keep(specs, {QStringLiteral("acceptScore"), QStringLiteral("searchAngleLow"), QStringLiteral("searchAngleHigh"),
+                                 QStringLiteral("modelPointMode"), QStringLiteral("modelPointX"), QStringLiteral("modelPointY")});
         k.lstModel = keep(specs, bvModelKeys());
         k.lstThreshold = keep(specs, {QStringLiteral("acceptScore")});
         k.strScore = QStringLiteral("score");

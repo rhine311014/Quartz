@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 09:35 - Q2c-T8 模板制作页控制器
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TrainKinds.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestTemplateAccess.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 模板制作页控制器：清单与状态字、选中、三种图像来源与线上版本评估、草稿（模型框 / 掩模 / 原点，BV 参考点直接改）、训练（候选 → 回测作业 → 判据 → 通过则登记原有 v1、一批写参数、追加版本，不过则删候选、记最近一次回测、审计）、撤回（核指纹、离线先评、写回、不新增版本）、查找期参数、拷给其他品种、按品种分开、多模板增删、训练集计数器；作业忙于评估时训练 / 撤回排队；条目读写层补评估覆盖与多模板增删
+- **关联功能**: Q2c 模板制作页
+
 ### 09:14 - Q2c-T7 离线评估与回测
 - **修改文件**: `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestBacktestJudge.cpp`, `src/tests/TestTemplateEval.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

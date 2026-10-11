@@ -1,0 +1,407 @@
+// 20261011 ZJH Q2c-T8：模板制作页控制器的用例（设计 §5–§7）。真方案 + 真注册表 + 临时 recipes 目录 + 假评估器（作业线程上按
+// 「是不是候选（参考图带版本标签）× 是不是样本（灰度 100）」给分，能切成「候选在样本上找不到」）。
+// 钉：缺省图像来源、换图评估、草稿与状态字、训练通过（一批写、v1 原有 + v2、审计一条、候选文件留着）、训练不过（参数不动、候选删光、
+// 记最近一次回测、审计、草稿留着）、撤回（回到那一版、不新增版本；文件被改拒绝）、查找期参数、权限、忙时拒、多模板增删、BV 分品种与拷贝。
+#include <doctest/doctest.h>
+#include "AsmTrunk.h"
+#include "AssemblyDef.h"
+#include "BvTemplateEdit.h"
+#include "BvTemplateWiring.h"
+#include "Logger.h"
+#include "PluginHost.h"
+#include "Solution.h"
+#include "TemplateEval.h"
+#include "TemplateList.h"
+#include "TemplatePageController.h"
+#include "ToolRegistry.h"
+
+#include <HalconCpp.h>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QEventLoop>
+#include <QFile>
+#include <QJsonObject>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
+#include <atomic>
+#include <memory>
+
+using namespace quartz;
+using namespace quartz::vision;
+using namespace quartz::ui;
+using namespace quartz::assembly;
+using namespace HalconCpp;
+
+namespace {
+ToolRegistry& ctlReg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        bLoaded = true;
+    }
+    return s;
+}
+QVariantMap ctlRoi(double r1, double c1, double r2, double c2) { return {{"r1", r1}, {"c1", c1}, {"r2", r2}, {"c2", c2}}; }
+// 20261011 ZJH 一张灰度为 nGray 的图（训练图 / 当前帧 50，样本 100）
+HImage grayImage(int nGray) {
+    HImage img;
+    img.GenImageConst("byte", 64, 64);
+    return img.ScaleImage(0.0, static_cast<double>(nGray));
+}
+// 20261011 ZJH 假评估器的剧本（作业线程上读，原子量）
+struct FakeScript {
+    std::atomic_int  nCalls{0};                    // 被叫了几次
+    std::atomic_bool bCandFailOnSamples{false};    // 候选在样本上找不到（退步）
+    std::atomic_int  nSleepMs{0};                  // 每次评估睡多久（拉长作业，测忙时拒）
+};
+// 20261011 ZJH 目标里候选的参考图：单份看 refImage；多模板看启用的那一份
+QString candidateRefOf(const EvalTarget& t) {
+    if (t.overrides.contains(keyTemplates())) {
+        for (const TemplateItem& it : parseTemplates(t.overrides.value(keyTemplates()).toString())) {
+            if (it.bOn) return it.strRefImage;
+        }
+    }
+    return t.overrides.value(QStringLiteral("refImage")).toString();
+}
+class FakeEvaluator : public ITemplateEvaluator {
+public:
+    explicit FakeEvaluator(std::shared_ptr<FakeScript> p) : m_p(std::move(p)) {}
+    EvalOutcome evaluate(const EvalTarget& t, const HImage& img) override {
+        ++m_p->nCalls;
+        if (m_p->nSleepMs.load() > 0) QThread::msleep(static_cast<unsigned long>(m_p->nSleepMs.load()));
+        EvalOutcome o;
+        o.bRan = true;
+        const bool bCand = candidateRefOf(t).contains(QStringLiteral(".v"));   // 20261011 ZJH 候选的参考图带版本标签
+        double dMean = 0.0;
+        HTuple htDev;
+        dMean = img.Intensity(img, &htDev).D();   // 20261011 ZJH 整幅平均灰度：样本 100、训练图 / 当前帧 50
+        const bool bSample = dMean > 90.0;
+        o.dScore = (bCand && bSample && m_p->bCandFailOnSamples.load()) ? 0.3 : 0.92;
+        o.bFound = o.dScore >= t.dThreshold;
+        return o;
+    }
+
+private:
+    std::shared_ptr<FakeScript> m_p;
+};
+// 20261011 ZJH 审计收集（同 TestTemplateAccess）
+struct CtlAuditCapture {
+    struct MemorySink : foundation::ILogSink {
+        void write(const foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }
+        mutable QMutex mutex;
+        QStringList lines;
+    };
+    explicit CtlAuditCapture(const QString& strDir) : strLogDir(strDir) {
+        QDir().mkpath(strLogDir);
+        foundation::Logger::instance().resetForTests();
+        pMem = std::make_shared<MemorySink>();
+        foundation::Logger::instance().addSink(pMem);
+        foundation::LoggerConfig c;
+        c.strDir = strLogDir;
+        REQUIRE(foundation::Logger::instance().start(c));
+    }
+    ~CtlAuditCapture() { foundation::Logger::instance().resetForTests(); }
+    QStringList auditLines(const QString& strKey) {
+        REQUIRE(foundation::Logger::instance().flush());
+        QStringList lst;
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) lst << s;
+        }
+        return lst;
+    }
+    QString strLogDir;
+    std::shared_ptr<MemorySink> pMem;
+};
+// 20261011 ZJH 等一个信号（最多 nMs）
+template <typename Signal>
+bool waitSignal(TemplatePageController* p, Signal sig, int nMs = 30000) {
+    QEventLoop loop;
+    bool bGot = false;
+    QObject::connect(p, sig, &loop, [&]() {
+        bGot = true;
+        loop.quit();
+    });
+    QTimer::singleShot(nMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return bGot;
+}
+// 20261011 ZJH 检测工位一套：图像源 → 形状匹配（参考图 assets/工位1/形状匹配.ref.png，灰度 50）；两张样本（灰度 100）
+struct CtlRig {
+    QTemporaryDir tmp;
+    QString strRecipes;
+    Solution sol;
+    std::shared_ptr<FakeScript> pScript = std::make_shared<FakeScript>();
+    bool bPermit = true;
+    QStringList lstSamples;
+    std::unique_ptr<CtlAuditCapture> pAudit;
+    std::unique_ptr<TemplatePageController> pCtl;
+    const QString strKey = QStringLiteral("工位1/形状匹配");
+    CtlRig() {
+        REQUIRE(tmp.isValid());
+        strRecipes = tmp.path() + QStringLiteral("/recipes");
+        pAudit = std::make_unique<CtlAuditCapture>(tmp.path() + QStringLiteral("/logs"));
+        sol = Solution::makeEmpty(QStringLiteral("控制器"));
+        StationDef st;
+        st.strName = QStringLiteral("工位1");
+        FlowNode src;
+        src.strName = QStringLiteral("图像源");
+        src.strType = QStringLiteral("ImageSource");
+        FlowNode sm;
+        sm.strName = QStringLiteral("形状匹配");
+        sm.strType = QStringLiteral("ShapeMatch");
+        sm.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配.ref.png"));
+        sm.params.set(QStringLiteral("modelRoi"), ctlRoi(10, 10, 40, 40));
+        st.flow.nodes << src << sm;
+        st.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配")};
+        sol.stations.push_back(st);
+        QDir().mkpath(strRecipes + QStringLiteral("/assets/工位1"));
+        grayImage(50).WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.png")).toStdString().c_str());
+        QDir().mkpath(tmp.path() + QStringLiteral("/data"));
+        for (int i = 0; i < 2; ++i) {
+            const QString s = tmp.path() + QStringLiteral("/data/NG_%1.png").arg(i);
+            grayImage(100).WriteImage("png", 0, s.toStdString().c_str());
+            lstSamples << s;
+        }
+        TemplatePageHooks h;
+        h.fnRecentImages = [this](const QString&, int, bool bNgOnly) { return bNgOnly ? QStringList{lstSamples.first()} : lstSamples; };
+        h.fnCurrentFrame = [](const QString&) {
+            auto p = std::make_shared<abi::Frame>();
+            p->hoImage = grayImage(50);
+            return p;
+        };
+        h.fnPermitEdit = [this]() { return bPermit; };
+        h.fnUser = []() { return QStringLiteral("工程师甲"); };
+        const std::shared_ptr<FakeScript> pS = pScript;
+        h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+        h.strRecipesDir = strRecipes;
+        pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
+        pCtl->refresh();
+    }
+    QString refImage() const { return sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("refImage")).toString(); }
+    // 20261011 ZJH 资产目录里带版本标签的文件
+    QStringList taggedFiles() const {
+        QStringList lst;
+        QDirIterator it(strRecipes + QStringLiteral("/assets/工位1"), QDir::Files);
+        while (it.hasNext()) {
+            const QString f = QFileInfo(it.next()).fileName();
+            if (f.contains(QStringLiteral(".v1-")) || f.contains(QStringLiteral(".v2-")) || f.contains(QStringLiteral(".v3-"))) lst << f;
+        }
+        return lst;
+    }
+};
+}   // namespace
+
+TEST_CASE("Q2c-T8 控制器：缺省训练图、换图评估回来、状态字「未登记」；当前帧与最近一张 NG 图") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->entries().vecEntries.size() == 1);
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Train);   // 20261011 ZJH 有训练图就看训练图
+    CHECK(rig.pCtl->image().IsInitialized());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    CHECK(rig.pCtl->lastEval().bRan);
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("未登记"));   // 20261011 ZJH 训过、没有版本记录
+    CHECK(rig.pCtl->onlineVersion() == 0);
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("当前帧")));
+    rig.pCtl->setImageSource(TplImageSource::LatestNg);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("NG_0")));
+}
+
+TEST_CASE("Q2c-T8 控制器：改框进草稿「已改未训练」；放弃回到线上") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 44.0);
+    rig.pCtl->discardDraft();
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 40.0);
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("未登记"));
+}
+
+TEST_CASE("Q2c-T8 控制器：训练通过——一批写参数、v1 原有 + v2、审计一条、候选文件留着、草稿清掉") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.refImage().contains(QStringLiteral(".v2-")));   // 20261011 ZJH 第一次经本页生效：原有那份是 v1，新的是 v2
+    CHECK(QFile::exists(rig.strRecipes + QLatin1Char('/') + rig.refImage()));
+    const QVector<TplVersionRow> rows = rig.pCtl->versionRows();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].nVersion == 2);   // 20261011 ZJH 新到旧
+    CHECK(rows[0].bOnline);
+    CHECK(rows[1].nVersion == 1);
+    CHECK(rows[1].strNote.contains(QStringLiteral("原有")));
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("v2"));
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+    CHECK(rig.pAudit->auditLines(QStringLiteral("生效 v2")).size() == 1);
+}
+
+TEST_CASE("Q2c-T8 控制器：训练不过——参数不动、候选删光、记最近一次回测、审计、草稿留着") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    rig.pScript->bCandFailOnSamples = true;   // 20261011 ZJH 线上版本在样本上找得到、候选找不到 = 退步
+    const QString strBefore = rig.refImage();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.refImage() == strBefore);
+    CHECK(rig.taggedFiles().isEmpty());   // 20261011 ZJH 候选文件删光
+    const QJsonObject last = rig.pCtl->lastBacktest();
+    CHECK_FALSE(last.value(QStringLiteral("pass")).toBool());
+    CHECK(last.value(QStringLiteral("reason")).toString().contains(QStringLiteral("旧版本找得到")));
+    CHECK(rig.pCtl->versionRows().isEmpty());   // 20261011 ZJH 没生效：不登记任何版本
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    CHECK(rig.pAudit->auditLines(QStringLiteral("重训未生效")).size() == 1);
+}
+
+TEST_CASE("Q2c-T8 控制器：撤回回到那一版、不新增版本；文件被改拒绝撤回") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QString strOrig = rig.refImage();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(rig.pCtl->onlineVersion() == 2);
+    REQUIRE(rig.pCtl->revertTo(1));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::revertFinished));
+    CHECK(rig.refImage() == strOrig);
+    CHECK(rig.pCtl->onlineVersion() == 1);
+    CHECK(rig.pCtl->versionRows().size() == 2);   // 20261011 ZJH 撤回不新增版本
+    CHECK(rig.pAudit->auditLines(QStringLiteral("撤回到 v1")).size() == 1);
+    // 20261011 ZJH v2 的参考图被人改过：拒绝撤回到 v2，方案不动
+    QString strV2Ref;   // 20261011 ZJH v2 的参考图（带 .v2- 标签的那张）
+    {
+        QDirIterator it(rig.strRecipes + QStringLiteral("/assets/工位1"), QDir::Files);
+        while (it.hasNext()) {
+            const QString f = it.next();
+            if (f.contains(QStringLiteral(".v2-")) && f.endsWith(QStringLiteral(".ref.png"))) strV2Ref = f;
+        }
+    }
+    REQUIRE_FALSE(strV2Ref.isEmpty());
+    {
+        QFile f(strV2Ref);
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("被改过");
+    }
+    CHECK_FALSE(rig.pCtl->revertTo(2));
+    CHECK(rig.refImage() == strOrig);
+}
+
+TEST_CASE("Q2c-T8 控制器：查找期参数改了就生效、不出版本；没权限什么都不动；忙时拒第二次训练") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.66));
+    CHECK(rig.pCtl->versionRows().isEmpty());
+    rig.bPermit = false;   // 20261011 ZJH 没权限
+    CHECK_FALSE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.5));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    CHECK_FALSE(rig.pCtl->train());
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.66));
+    rig.bPermit = true;
+    rig.pScript->nSleepMs = 30;   // 20261011 ZJH 拉长作业
+    REQUIRE(rig.pCtl->train());
+    CHECK(rig.pCtl->busy());
+    CHECK_FALSE(rig.pCtl->train());   // 20261011 ZJH 忙：拒
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+}
+
+TEST_CASE("Q2c-T8 控制器：多模板新增停用的空模板并选中，训练通过启用；删掉回到一份") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    REQUIRE(rig.pCtl->addTemplate());
+    const TemplateEntry* pCur = rig.pCtl->current();
+    REQUIRE(pCur);
+    CHECK(pCur->nTemplate == 1);
+    CHECK(rig.pCtl->pillOf(pCur->key()) == QStringLiteral("未训练"));
+    const QString strNewKey = pCur->key();
+    rig.pCtl->onRoiDrawn(ctlRoi(5, 5, 30, 30));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    const QVector<TemplateItem> vec =
+        parseTemplates(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[1].bOn);   // 20261011 ZJH 训练通过：启用
+    CHECK(vec[1].strRefImage.contains(QStringLiteral(".v1-")));   // 20261011 ZJH 新模板没有原有那份：第一版就是 v1
+    REQUIRE(rig.pCtl->select(strNewKey));
+    REQUIRE(rig.pCtl->removeTemplate());
+    CHECK(parseTemplates(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(keyTemplates()).toString()).size()
+          == 1);
+    CHECK_FALSE(rig.pCtl->removeTemplate());   // 20261011 ZJH 只剩一份：拒绝
+}
+
+TEST_CASE("Q2c-T8 控制器：装配 Mark 按品种分开（每个品种一份），拷给其他品种（每个品种记一版）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    Solution sol = Solution::makeEmpty(QStringLiteral("对位控制器"));
+    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+    StationDef st;
+    st.strName = QStringLiteral("装配1");
+    AssemblyDef d;
+    d.lstProducts = QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")};
+    d.nProduct = 1;
+    storeAssemblyDef(&st, d);
+    sol.stations.push_back(st);
+    for (bool bTarget : {true, false}) {   // 20261011 ZJH 每个点要一个目标、一个对象位置
+        AsmPosition pos;
+        pos.strName = bTarget ? QStringLiteral("左目标") : QStringLiteral("左对象");
+        pos.strCamera = QStringLiteral("相机1");
+        pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
+        pos.nPoint = 1;
+        d.vecPositions.push_back(pos);
+    }
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    BvTemplateEditor ed(sol, ctlReg());
+    ed.setHooks(app::makeBvTemplateHooks(nullptr));
+    TemplatePageHooks h;
+    h.fnPermitEdit = []() { return true; };
+    h.fnUser = []() { return QStringLiteral("工程师甲"); };
+    const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
+    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+    h.strRecipesDir = tmp.path();
+    h.pBv = &ed;
+    TemplatePageController ctl(sol, ctlReg(), h);
+    ctl.refresh();
+    REQUIRE(ctl.entries().vecEntries.size() == 2);   // 20261011 ZJH 左目标、左对象两个 Mark（都不分品种）
+    const TemplateEntry eFlat = ctl.entries().vecEntries[0];
+    REQUIRE(ctl.select(eFlat.key()));
+    // 20261011 ZJH 按品种分开：A / B / C 各一份（当前那套）
+    REQUIRE(ctl.splitByProduct());
+    const BvProductSets sets = ed.productSets(eFlat.strStation, QStringLiteral("Mark"));
+    CHECK(sets.size() == 3);
+    CHECK(ctl.entries().bHasProductDim);
+    CHECK(ctl.entries().nProduct == 1);   // 20261011 ZJH 跟产线当前品种 B
+    // 20261011 ZJH 选中的是品种 B 的模板 0；拷给其他品种
+    REQUIRE(ctl.current());
+    CHECK(ctl.current()->nProduct == 1);
+    REQUIRE(ctl.copyToProducts());
+    // 20261011 ZJH 品种 A 的模板 0 有了一版「从品种 B 拷贝」
+    ctl.setProduct(0);
+    REQUIRE(ctl.entries().vecEntries.size() == 2);
+    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
+    CHECK(ctl.current()->nProduct == 0);
+    const QVector<TplVersionRow> rows = ctl.versionRows();
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strNote.contains(QStringLiteral("拷贝")));
+}

@@ -43,5 +43,12 @@ bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry
                     const QString& strKey, const QVariant& value, QString* pErr);
 // 20261011 ZJH 多模板那一份在建模快照里用的键（与 TemplateItem 字段一一对应）
 QStringList templateItemModelKeys();
+// 20261011 ZJH Q2c-T8：评估用的节点参数覆盖——把 model（线上或候选的建模键）放到节点该放的位置，查找门限压到 dFloor（拿得到低分），
+// 并让节点只用这一份：多模板 = 这一份启用、其余停用；BV = 限定品种与槽（product / candStart / candEnd）。交给 prepareEvalFlow 的 overrides
+QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QVariantMap& model, double dFloor);
+// 20261011 ZJH Q2c-T8：多模板删掉第 i 份（至少留一份；平键属于它时改认第一份）
+bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, QString* pErr);
+// 20261011 ZJH Q2c-T8：形状匹配新增一份停用的空模板（单份节点先把现有那份收成第一份），交回新那一份的下标；停用 = 产线不训它、不受影响
+int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr);
 
 }   // namespace quartz::ui

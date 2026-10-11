@@ -137,7 +137,8 @@ bool writeEntryModel(vision::Solution* pSol, const vision::ToolRegistry& registr
             return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "节点 %1 没有第 %2 份模板（清单只有 %3 份）")
                                         .arg(e.strNode).arg(e.nTemplate + 1).arg(vec.size()));
         }
-        const QStringList lstAllowed = templateItemModelKeys();
+        // 20261011 ZJH Q2c-T8：除建模键外还认「on」——新增的那份是停用的空模板，训练通过时连启用一起写
+        const QStringList lstAllowed = templateItemModelKeys() + QStringList{QStringLiteral("on")};
         for (auto it = model.cbegin(); it != model.cend(); ++it) {
             if (!lstAllowed.contains(it.key())) {
                 return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "「%1」不是多模板里单份模板的键").arg(it.key()));
@@ -155,6 +156,7 @@ bool writeEntryModel(vision::Solution* pSol, const vision::ToolRegistry& registr
             item.dOriginRow = g.value(QStringLiteral("row")).toDouble();
             item.dOriginCol = g.value(QStringLiteral("col")).toDouble();
         }
+        if (model.contains(QStringLiteral("on"))) item.bOn = model.value(QStringLiteral("on")).toBool();   // 20261011 ZJH 启用 / 停用
         QString strBad;
         if (!validateList(vec, &strBad)) return failAccess(pErr, strBad);   // 20261011 ZJH 与算子同一套规则：参考图主干撞名之类当场拒
         QVariantMap batch{{keyTemplates(), serializeTemplates(vec)}};       // 20261011 ZJH 一批：清单 +（平键属于它时）平键
@@ -206,6 +208,118 @@ bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry
         return pBv->mirror(e.strStation, e.strNode, &bWrote, pErr);
     }
     return pSol->setParam(e.strStation, e.strNode, strKey, value, registry, pErr);   // 20261011 ZJH 节点键：逐键审计、热更新
+}
+
+QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QVariantMap& model, double dFloor) {
+    QVariantMap out;   // 20261011 ZJH 交给 prepareEvalFlow 的覆盖
+    const vision::FlowNode* pNode = entryNodeOf(sol, e);
+    if (!pNode) return out;
+    const QVector<abi::ParamSpec> specs = registry.paramSpecs(pNode->strType);
+    const TrainKeys keys = trainKeysOf(pNode->strType, specs);
+    // 20261011 ZJH 查找门限键（HALCON 的查找阈值；判定下限不影响分数，不动它）：BV = acceptScore，其余 = minScore
+    const QString strFindKey = e.eKind == TrainKind::BvSlot ? QStringLiteral("acceptScore") : QStringLiteral("minScore");
+    if (e.nTemplate >= 0) {
+        // 20261011 ZJH 多模板：这一份换上 model 并启用，其余停用——节点只用这一份找，分数才是这一份的
+        QVector<TemplateItem> vec = parseTemplates(pNode->params.value(keyTemplates()).toString());
+        for (int i = 0; i < vec.size(); ++i) vec[i].bOn = (i == e.nTemplate);
+        if (e.nTemplate < vec.size()) {
+            TemplateItem& item = vec[e.nTemplate];
+            if (model.contains(QStringLiteral("refImage"))) item.strRefImage = model.value(QStringLiteral("refImage")).toString();
+            if (model.contains(QStringLiteral("modelRoi"))) item.roiModel = model.value(QStringLiteral("modelRoi")).toMap();
+            if (model.contains(QStringLiteral("maskFile"))) item.strMaskFile = model.value(QStringLiteral("maskFile")).toString();
+            if (model.contains(QStringLiteral("clutterFile"))) item.strClutterFile = model.value(QStringLiteral("clutterFile")).toString();
+            if (model.contains(QStringLiteral("origin"))) {
+                const QVariantMap g = model.value(QStringLiteral("origin")).toMap();
+                item.bHasOrigin = !g.isEmpty();
+                item.dOriginRow = g.value(QStringLiteral("row")).toDouble();
+                item.dOriginCol = g.value(QStringLiteral("col")).toDouble();
+            }
+        }
+        out.insert(keyTemplates(), serializeTemplates(vec));
+        out.insert(strFindKey, dFloor);
+        return out;
+    }
+    if (isBvSlotEntry(e)) {
+        // 20261011 ZJH BV 按品种：products 里那一槽换上 model、门限压在槽里；限定这一品种、只试这一槽
+        BvProductSets sets;
+        QString strErr;
+        bvParseProducts(pNode->params.value(bvKeyProducts()).toString(), &sets, &strErr);
+        QJsonObject tpl = bvSlotTemplate(sets, BvSlotRef{e.nProduct, e.nSlot});
+        for (auto it = model.cbegin(); it != model.cend(); ++it) tpl.insert(it.key(), QJsonValue::fromVariant(it.value()));
+        tpl.insert(strFindKey, dFloor);
+        bvSetSlotTemplate(&sets, BvSlotRef{e.nProduct, e.nSlot}, tpl, &strErr);
+        out.insert(bvKeyProducts(), bvProductsText(sets));
+        out.insert(QStringLiteral("product"), e.nProduct);
+        out.insert(QStringLiteral("candStart"), e.nSlot);
+        out.insert(QStringLiteral("candEnd"), e.nSlot);
+        out.insert(QStringLiteral("candMask"), 31);   // 20261011 ZJH 五槽全启用（只试区间里的这一槽）
+        return out;
+    }
+    for (auto it = model.cbegin(); it != model.cend(); ++it) out.insert(it.key(), it.value());   // 20261011 ZJH 单份 / BV 不分品种：节点键
+    if (keys.lstThreshold.contains(strFindKey)) out.insert(strFindKey, dFloor);
+    if (e.eKind == TrainKind::BvSlot) {   // 20261011 ZJH BV 不分品种：顶层模板、只试模板 0
+        out.insert(QStringLiteral("product"), -1);
+        out.insert(QStringLiteral("candStart"), 0);
+        out.insert(QStringLiteral("candEnd"), 0);
+    }
+    return out;
+}
+
+bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(e.strStation) : nullptr;
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;
+    if (!pNode) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(e.strStation, e.strNode));
+    QString strParse;
+    QVector<TemplateItem> vec = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);
+    if (!strParse.isEmpty()) return failAccess(pErr, strParse);
+    if (vec.size() <= 1) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "至少留一份模板"));
+    if (e.nTemplate < 0 || e.nTemplate >= vec.size()) {
+        return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "节点 %1 没有第 %2 份模板").arg(e.strNode).arg(e.nTemplate + 1));
+    }
+    const QVector<abi::ParamSpec> specs = registry.paramSpecs(pNode->strType);
+    const int nOwner = flatOwnerIndex(vec, flatItemOf(*pNode, specs));   // 20261011 ZJH 平键此刻属于哪一份
+    vec.removeAt(e.nTemplate);
+    QVariantMap batch{{keyTemplates(), serializeTemplates(vec)}};
+    if (nOwner == e.nTemplate) {   // 20261011 ZJH 删掉的正是平键那份：平键改认第一份（缓冲不能指着一份已经不在的模板）
+        batch.insert(QStringLiteral("refImage"), vec.first().strRefImage);
+        batch.insert(QStringLiteral("modelRoi"), vec.first().roiModel);
+        batch.insert(QStringLiteral("maskFile"), vec.first().strMaskFile);
+        batch.insert(QStringLiteral("clutterFile"), vec.first().strClutterFile);
+    }
+    return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(),
+                           QCoreApplication::translate("quartz::ui::TemplateAccess", "删掉模板「%1」").arg(e.strTemplate));
+}
+
+int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;
+    if (!pNode) {
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(strStation, strNode));
+        return -1;
+    }
+    if (pNode->strType != QLatin1String("ShapeMatch")) {
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "只有形状匹配能挂多份模板"));
+        return -1;
+    }
+    const QVector<abi::ParamSpec> specs = registry.paramSpecs(pNode->strType);
+    QString strParse;
+    const QVector<TemplateItem> vecOld = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);
+    if (!strParse.isEmpty()) {
+        failAccess(pErr, strParse);
+        return -1;
+    }
+    // 20261011 ZJH 用 TemplateList::addTemplate：单份时先把平键收成第一份；新的一份不带参考图。再把新的那份停用——产线不训它、不受影响
+    const TemplateItem flat = flatItemOf(*pNode, specs);
+    QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap());
+    vec.last().bOn = false;
+    // 20261011 ZJH 单份节点本来就没训练（没有参考图）：收进来的第一份也停用——启用一份没有参考图的模板会让产线整个节点训练失败，
+    // 停用则与「未训练」同一个结局（run 报未训练），不比原来更坏
+    if (vecOld.isEmpty() && flat.strRefImage.isEmpty()) vec.first().bOn = false;
+    if (!pSol->setParams(strStation, strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
+                         QCoreApplication::translate("quartz::ui::TemplateAccess", "新增模板「%1」（停用，训练通过时启用）").arg(vec.last().strName))) {
+        return -1;
+    }
+    return static_cast<int>(vec.size()) - 1;   // 20261011 ZJH 新那一份的下标
 }
 
 }   // namespace quartz::ui
