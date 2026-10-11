@@ -530,8 +530,15 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     m_pState->setText(asmStateText(v, static_cast<bool>(m_hooks.fnStatus), &eStateTone));
     m_pState->setStyleSheet(colorCss(toneColor(eStateTone)));
     // 20261010 ZJH 动作按钮：装配上了、产线在跑、不忙、有触发入口才能按
+    // 20261011 ZJH Q2e-T2 可选工段：这个工位没生成那一段的动作（没有闭环的「全流程」、没有复检段的「复检」）一直灰，悬停说原因
     const bool bCanFire = asmCanFire(v) && static_cast<bool>(m_hooks.fnFire);
-    for (QPushButton* pBtn : std::as_const(m_mapAction)) pBtn->setEnabled(bCanFire);
+    for (auto it = m_mapAction.cbegin(); it != m_mapAction.cend(); ++it) {
+        const auto eA = static_cast<assembly::AsmAction>(it.key());   // 20261011 ZJH 这个按钮的动作
+        QString strWhy;                                                // 20261011 ZJH 发不了的原因
+        const bool bAvail = assembly::actionAvailable(m_def, eA, &strWhy);
+        it.value()->setEnabled(bCanFire && bAvail);
+        it.value()->setToolTip(bAvail ? tr("手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）").arg(assembly::actionText(eA)) : strWhy);
+    }
     // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
     QStringList lstNow;   // 20261010 ZJH 下拉里现在的表
     for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);
@@ -641,6 +648,11 @@ bool AsmStageBoard::clickAction(assembly::AsmAction eAction) {
     if (!pBtn || !pBtn->isEnabled()) return false;                     // 20261010 ZJH 没有 / 灰着
     pBtn->click();                                                     // 20261010 ZJH 与用户点同一条路
     return true;
+}
+
+QString AsmStageBoard::actionTip(assembly::AsmAction eAction) const {
+    const QPushButton* pBtn = m_mapAction.value(static_cast<int>(eAction), nullptr);   // 20261011 ZJH 这个动作的按钮
+    return pBtn ? pBtn->toolTip() : QString();
 }
 
 bool AsmStageBoard::actionEnabled(assembly::AsmAction eAction) const {

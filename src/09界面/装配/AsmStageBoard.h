@@ -59,6 +59,7 @@ public:
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
     bool clickAction(assembly::AsmAction eAction);              // 按一个动作按钮；按钮灰着 / 没有返回假
     bool actionEnabled(assembly::AsmAction eAction) const;      // 动作按钮此刻能不能按
+    QString actionTip(assembly::AsmAction eAction) const;       // 20261011 ZJH Q2e-T2 动作按钮的悬停提示（灰着时说原因）
     QStringList cardNodes() const;                               // 卡片的节点名（头节点在前，之后按列、按执行顺序）
     QStringList gateTitles() const;                              // 门段标题的全文
     QString cardStatus(const QString& strNode) const;            // 卡片上的状态词

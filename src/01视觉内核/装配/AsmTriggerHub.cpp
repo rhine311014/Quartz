@@ -52,6 +52,12 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         return fail(AsmErr::UnknownCommand, QCoreApplication::translate("AsmTriggerHub", "未知动作 %1").arg(static_cast<int>(req.eAction)));
     }
     if (!m_pRuntime || !m_pPort) return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "触发中枢没有接上装配工位"));
+    // 20261011 ZJH Q2e-T2 可选工段：这个工位没生成这个动作要跑的段（没有闭环的「全流程」、没有复检段的「复检」）——当场拒，
+    // 不占忙、不下发（下发了也只会在门上空转、回一个莫名其妙的配置错）；手动回原因、PLC 回 4 / 16
+    {
+        QString strWhy;   // 20261011 ZJH 为什么发不了
+        if (!actionAvailable(m_pRuntime->def(), eAction, &strWhy)) return fail(AsmErr::SectionAbsent, strWhy);
+    }
     // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {

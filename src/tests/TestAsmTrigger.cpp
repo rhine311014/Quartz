@@ -94,9 +94,11 @@ struct HubRig {
     std::shared_ptr<AsmRuntime> pRt;
     FakeRunPort port;
     std::unique_ptr<AsmTriggerHub> pHub;
-    HubRig() {
+    // 20261011 ZJH Q2e-T2：可带可选工段（缺省两段都生成）
+    explicit HubRig(AsmSections sections = AsmSections()) {
         AssemblyDef def;
         def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+        def.sections = sections;
         pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
@@ -594,4 +596,51 @@ TEST_CASE("Q1 评审 I2 换品种统一走中枢：忙时拒（错误码忙）�
     REQUIRE(vecCalls.size() == 2);
     CHECK(vecCalls[1].nProduct == 0);
     CHECK(vecCalls[1].eSource == AsmSource::Plc);
+}
+
+TEST_CASE("Q2e-T2 中枢：没生成闭环段——全流程回「没生成这一段」、不下发、不忙，原因指路「计算」；计算照常下发") {
+    AsmSections sec;
+    sec.bLoop = false;
+    HubRig rig(sec);
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::SectionAbsent);
+    CHECK_MESSAGE(strMsg.contains(QStringLiteral("计算")), strMsg.toStdString());
+    CHECK(rig.port.requests() == 0);
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(rig.port.requests() == 1);
+    CHECK_FALSE(rig.port.lastRequest().lstCaptureNodes.contains(trunk::kLoop));   // 20261011 ZJH 回传节点也只列生成了的
+}
+
+TEST_CASE("Q2e-T2 中枢：没生成复检段——复检回「没生成这一段」，全流程照常") {
+    AsmSections sec;
+    sec.bRecheck = false;
+    HubRig rig(sec);
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Recheck, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::SectionAbsent);
+    CHECK(rig.port.requests() == 0);
+    CHECK(rig.pHub->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+}
+
+TEST_CASE("Q2e-T2 PLC 握手：没生成闭环段时命令 5 回 4 / 16（工位没生成这一段），清命令字后回 0") {
+    AsmSections sec;
+    sec.bLoop = false;
+    HubRig rig(sec);
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();   // 20261011 ZJH 第一拍看见命令字 0 才进空闲
+    io.poke(kB + plcmap::kCmd, {5});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::SectionAbsent));
+    CHECK(rig.port.requests() == 0);
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
 }

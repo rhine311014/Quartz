@@ -369,6 +369,41 @@ struct AsmUiRig {
     }
 };
 
+// 20261011 ZJH 场景 sections（Q2e-T2）：方案里的装配工位关掉闭环段（定义与主干一起换，同向导第 2 步）→ 重铺：
+// 阶段板「全流程」灰、悬停说原因（指路「计算」）、没有闭环卡片；计算照样能按；再关复检段：「复检」灰
+int scenarioSections() {
+    auto* pRig = new AsmUiRig();   // 20261011 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    expect(pBoard != nullptr, "board exists");
+    if (!pBoard) return 1;
+    expect(pBoard->actionEnabled(qa::AsmAction::Full), "full enabled with both sections");
+    auto fnApply = [pRig](const qa::AsmSections& sec) {
+        qa::AssemblyDef d = pRig->def;
+        d.sections = sec;
+        qv::StationDef* pSt = pRig->sol.station(kAsm);
+        qa::storeAssemblyDef(pSt, d);
+        pSt->flow = qa::generateTrunk(d, &pSt->flow);
+        pRig->pWin->reloadStations(QStringLiteral("可选工段改了"), kAsm);
+        pump(400);
+    };
+    qa::AsmSections sec;
+    sec.bLoop = false;
+    fnApply(sec);
+    expect(!pBoard->actionEnabled(qa::AsmAction::Full), "full greyed without the loop section");
+    expect(pBoard->actionTip(qa::AsmAction::Full).contains(QStringLiteral("计算")), "the tip says why", pBoard->actionTip(qa::AsmAction::Full));
+    expect(pBoard->actionEnabled(qa::AsmAction::Compute), "compute still enabled");
+    expect(!pBoard->cardNodes().contains(qa::trunk::kLoop), "no loop card", pBoard->cardNodes().join(QLatin1Char(',')));
+    sec.bRecheck = false;
+    fnApply(sec);
+    expect(!pBoard->actionEnabled(qa::AsmAction::Recheck), "recheck greyed without the recheck section");
+    expect(!pBoard->cardNodes().contains(qa::trunk::kRecheck), "no recheck card");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioBoard() {
     auto* pRig = new AsmUiRig();   // 20261010 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -1440,6 +1475,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
+    else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1531,4 +1567,12 @@ TEST_CASE("Q2c-T11 方案保护：受保护方案点「调机」问口令——�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS protect")));
+}
+
+TEST_CASE("Q2e-T2 阶段板：关掉闭环段后「全流程」灰并说原因（指路「计算」）、没有闭环卡片、计算照样能按；关掉复检段后「复检」灰") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("sections"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS sections")));
 }

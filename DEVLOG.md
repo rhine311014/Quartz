@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 15:58 - Q2e-T2 可选工段：中枢与阶段板
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`, `src/01视觉内核/装配/AsmTriggerHub.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 错误码末尾加「工位没生成这一段」（16）；触发中枢收到这个工位没生成那一段的动作（没有闭环的「全流程」、没有复检段的「复检」）当场拒——不占忙、不下发，手动回原因、PLC 回 4 / 16；阶段板对应的动作按钮一直灰、悬停说原因（指路「计算」）；关掉的段不出卡片
+- **关联功能**: Q2e 新建装配工位向导
+
 ### 15:50 - Q2e-T1 可选工段：数据与主干
 - **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.h/.cpp`, `src/tests/TestAsmTrunk.cpp`, `src/tests/TestAsmDef.cpp`
 - **修改类型**: 新增 / 修改
