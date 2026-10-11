@@ -412,6 +412,7 @@ private:
     QStringList groupMembers(const QString& strGroup) const;                // 这个名字是群组就给成员（流程顺序），不是 = 空
     bool groupCheck(const QStringList& lstNodes, QString* pWhy) const;      // 能不能组（不写提示：右键菜单预查与 groupNodes 共用）
     void promptRenameGroup(const QString& strGroup);                        // F2 / 右键「重命名」点在群组上：弹框问新名
+    QString groupFocusMember(const QString& strGroup) const;                // 20261011 ZJH Q2d-T11：点群组时画布选哪个成员（拓扑序最后一个有图的；没有 = 第一个）
     QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /

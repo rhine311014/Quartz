@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2b-T5 工具工作区显示模型的用例（设计 §4.1）：参数页签（图像 / 引用 / 常用数值、「+」加的）、结果页签、前序与后续卡片（数据、基准）、触发卡片
 #include <doctest/doctest.h>
+#include "CheckItem.h"   // 20261011 ZJH Q2d-T11：abi::kFieldOk
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "ToolWorkspaceRows.h"
@@ -205,4 +206,71 @@ TEST_CASE("Q2d-T5 工作区：条件工具的两支分列（条件 / 默认）�
     }
     CHECK(bElse);
     CHECK(buildWorkspace(f, reg(), QStringLiteral("存图"), {}, {}, lastValue).vecElseOut.isEmpty());   // 20261011 ZJH 不是条件：没有默认支
+}
+
+TEST_CASE("Q2d-T11 群组的工作区：只露跨边界的（读组外的图 / 引用、成员露着的常用数值、组外在读或「+」加过的结果），名字带成员；卡片只连组外且去重；不能加参数") {
+    const Flow f = demo();
+    const QStringList lstMembers{QStringLiteral("卡尺"), QStringLiteral("斑点")};
+    const WsModel m = buildGroupWorkspace(f, reg(), QStringLiteral("组合"), lstMembers, {}, {}, lastValue);
+    REQUIRE(m.bValid);
+    CHECK(m.bGroup);
+    CHECK(m.strNode == QStringLiteral("组合"));
+    CHECK(m.lstMembers == lstMembers);
+    QStringList lstIds;   // 20261011 ZJH 参数页签的标识（成员.键）
+    for (const WsParamTab& t : m.vecParams) {
+        lstIds << t.tabId();
+        CHECK(lstMembers.contains(t.strOwner));   // 20261011 ZJH 每个页签都记着是哪个成员的
+    }
+    CHECK(lstIds.contains(QStringLiteral("卡尺.imageFrom")));   // 20261011 ZJH 读组外的图像源（缺省值）
+    CHECK(lstIds.contains(QStringLiteral("斑点.imageFrom")));
+    REQUIRE_FALSE(m.vecParams.isEmpty());
+    CHECK(m.vecParams.first().eKind == WsTabKind::Image);   // 20261011 ZJH 图标参数排最前（MERLIC 图像在左）
+    // 20261011 ZJH 常用数值：成员自己工作区露着的那几个，一个不少、不多
+    const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    const WsModel mBlob = buildWorkspace(f, reg(), QStringLiteral("斑点"), {}, {}, lastValue);
+    int nNumExpected = 0;
+    for (const WsModel* pm : {&mCal, &mBlob}) {
+        for (const WsParamTab& t : pm->vecParams) {
+            if (t.eKind != WsTabKind::Number) continue;
+            ++nNumExpected;
+            CHECK(lstIds.contains(pm->strNode + QLatin1Char('.') + t.strKey));
+        }
+    }
+    int nNum = 0;
+    for (const WsParamTab& t : m.vecParams) nNum += t.eKind == WsTabKind::Number ? 1 : 0;
+    CHECK(nNum == nNumExpected);
+    // 20261011 ZJH 结果：判定读卡尺.value → 露；卡尺别的、没人读的结果不露
+    QStringList lstRes;
+    for (const WsResultTab& r : m.vecResults) lstRes << r.tabId();
+    CHECK(lstRes.contains(QStringLiteral("卡尺.value")));
+    for (const WsResultTab& r : mCal.vecResults) {
+        if (r.strField == QStringLiteral("value") || r.strField == QLatin1String(abi::kFieldOk)) continue;
+        CHECK_FALSE(lstRes.contains(QStringLiteral("卡尺.") + r.strField));
+    }
+    // 20261011 ZJH 卡片：只连组外；两个成员都跟位置修正的基准——只留一张
+    int nBase = 0;
+    for (const WsCard& c : m.vecPred) {
+        CHECK_FALSE(lstMembers.contains(c.strNode));
+        if (c.strNode == QStringLiteral("位置修正") && c.strTabKey.isEmpty()) ++nBase;
+    }
+    CHECK(nBase == 1);
+    CHECK(hasCard(m.vecPred, QStringLiteral("图像源"), QStringLiteral("卡尺.imageFrom")));
+    CHECK(hasCard(m.vecSucc, QStringLiteral("判定"), QStringLiteral("卡尺.value")));
+    for (const WsCard& c : m.vecSucc) CHECK_FALSE(lstMembers.contains(c.strNode));
+    CHECK(m.lstMoreParams.isEmpty());   // 20261011 ZJH 群组不能加参数
+    CHECK(m.lstMoreResults.isEmpty());
+    // 20261011 ZJH 判定也进组：它点名 / 规则读的都在组内——不露
+    const WsModel m3 = buildGroupWorkspace(f, reg(), QStringLiteral("组合"), {QStringLiteral("卡尺"), QStringLiteral("斑点"), QStringLiteral("判定")}, {}, {}, lastValue);
+    REQUIRE(m3.bValid);
+    for (const WsParamTab& t : m3.vecParams) {
+        CHECK(t.tabId() != QStringLiteral("判定.useNodes"));
+        CHECK(t.tabId() != QStringLiteral("判定.rule1Left"));
+    }
+    // 20261011 ZJH 「+」加过的结果也露（组合前加的——MERLIC「组合前加成 MVApp 结果的」）
+    REQUIRE_FALSE(mCal.lstMoreResults.isEmpty());
+    const QString strExtra = mCal.lstMoreResults.first();
+    const WsModel m4 = buildGroupWorkspace(f, reg(), QStringLiteral("组合"), lstMembers, {}, {{QStringLiteral("卡尺"), {strExtra}}}, lastValue);
+    bool bExtra = false;
+    for (const WsResultTab& r : m4.vecResults) bExtra = bExtra || r.tabId() == QStringLiteral("卡尺.") + strExtra;
+    CHECK(bExtra);
 }

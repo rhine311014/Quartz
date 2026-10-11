@@ -53,6 +53,13 @@ struct ResultTarget {
 // 20261011 ZJH 结果侧「连接至…」的候选：除自己和自己的全部上游以外的工具里，能接这个结果的参数（整节点引用不列：它们不吃某个字段）。按拓扑序、槽的登记顺序
 QVector<ResultTarget> resultTargets(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode, const QString& strField);
 
+// 20261011 ZJH Q2d-T11：群组里某个成员的参数「连接自…」候选——只列组外的，且不在群组下游（接了它就夹在成员中间，群组收不起来；MERLIC：只能连组外的前序）
+QVector<FieldCand> groupParamSources(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                     const QString& strMember, const QString& strKey);
+// 20261011 ZJH Q2d-T11：群组里某个成员的结果「连接至…」候选——只列组外的，且不在群组上游
+QVector<ResultTarget> groupResultTargets(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                         const QString& strMember, const QString& strField);
+
 // 20261011 ZJH 触发器「+」的候选：除自己、自己的下游、已经直接连到它的以外的工具。按拓扑序
 QStringList triggerSources(const vision::Flow& flow, const QString& strNode);
 

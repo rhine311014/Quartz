@@ -2,6 +2,12 @@
 
 ## [2026-10-11]
 
+### 14:30 - Q2d-T11 群组在工作区里
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/工具流程/ToolConnect.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolConnect.cpp`, `src/tests/TestToolFlowUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group-ws.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 选中群组时工作区照 MERLIC 按群组出：只露跨边界的——成员的输入图 / 引用里读组外工具的（或标黄的）、各成员工作区本来露着的常用数值、组外在读或「+」加过的结果，名字写「工具名.参数名」；前序 / 后续 / 触发卡片只连组外、同一处只留一张；能改值（写到成员）、能断开 / 改接组外连接（候选只给组外、且不会让组外工具夹到成员中间），不能加触发与参数，状态栏不写耗时；点群组时画布选拓扑序最后一个有图的成员；工作区上的 × 删群组。顺带修掉 Q2b 两个隐患（群组截图照出来的）：重建后同名旧页签还没删，弧线落到面板左角、行内输入框开在藏着的页签上；工作区露着时重建，新页签是排队显示的，各排高度量矮、页签被裁掉
+- **关联功能**: Q2d 群组
+
 ### 14:08 - Q2d-T10 群组在工具流程里
 - **修改文件**: `src/09界面/工具流程/ToolFlowGeometry.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/EditorKeys.h`, `src/01视觉内核/FlowGroups.cpp`, `src/tests/TestToolFlowGeometry.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestFlowGroups.cpp`, `docs/superpowers/screenshots/2026-10-11-q2d-group.png`（新）
 - **修改类型**: 新增 / 修改

@@ -285,3 +285,40 @@ TEST_CASE("Q2d-T5 条件的分支候选：去掉自己与上游（连上成环�
     CHECK(lstElse.contains(QStringLiteral("丙")));
     CHECK(gateTargets(f, QStringLiteral("甲"), true).isEmpty());   // 20261011 ZJH 甲不是条件
 }
+
+TEST_CASE("Q2d-T11 群组成员的连接候选：只列组外的，且连上不会让组外工具夹在成员中间（参数侧不列群组下游、结果侧不列群组上游）") {
+    Flow f = demo();
+    // 20261011 ZJH Z 在卡尺下游、不在斑点下游：单看斑点它接得上，可它在群组下游——接上就夹在两个成员中间
+    f.nodes << mk(QStringLiteral("Z"), QStringLiteral("ImageSource"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("Z"));
+    // 20261011 ZJH Y 在卡尺上游、不在斑点上游：单看斑点的结果它接得住，可它在群组上游
+    f.nodes << mk(QStringLiteral("Y"), QStringLiteral("Judge"));
+    link(f, QStringLiteral("Y"), QStringLiteral("卡尺"));
+    const QStringList lstMembers{QStringLiteral("卡尺"), QStringLiteral("斑点")};
+    // 20261011 ZJH 参数侧：斑点的输入图
+    bool bZRaw = false;
+    for (const FieldCand& c : paramSources(f, reg(), QStringLiteral("斑点"), QStringLiteral("imageFrom"))) bZRaw = bZRaw || c.strNode == QStringLiteral("Z");
+    REQUIRE(bZRaw);   // 20261011 ZJH 前提：不按群组时 Z 是候选
+    bool bSrc = false;
+    for (const FieldCand& c : groupParamSources(f, reg(), lstMembers, QStringLiteral("斑点"), QStringLiteral("imageFrom"))) {
+        CHECK_FALSE(lstMembers.contains(c.strNode));
+        CHECK(c.strNode != QStringLiteral("Z"));
+        bSrc = bSrc || c.strNode == QStringLiteral("图像源");
+    }
+    CHECK(bSrc);   // 20261011 ZJH 组外上游照样列
+    // 20261011 ZJH 结果侧：斑点的某个结果，Y 在不按群组时接得住
+    QString strField;   // 20261011 ZJH 那个结果
+    for (const abi::FieldDesc& fd : reg().outputFields(QStringLiteral("Blob"))) {
+        for (const ResultTarget& t : resultTargets(f, reg(), QStringLiteral("斑点"), fd.strName)) {
+            if (t.strNode == QStringLiteral("Y") && strField.isEmpty()) strField = fd.strName;
+        }
+    }
+    REQUIRE_FALSE(strField.isEmpty());   // 20261011 ZJH 前提
+    bool bJudge = false;
+    for (const ResultTarget& t : groupResultTargets(f, reg(), lstMembers, QStringLiteral("斑点"), strField)) {
+        CHECK_FALSE(lstMembers.contains(t.strNode));
+        CHECK(t.strNode != QStringLiteral("Y"));
+        bJudge = bJudge || t.strNode == QStringLiteral("判定");
+    }
+    CHECK(bJudge);   // 20261011 ZJH 组外下游照样列
+}

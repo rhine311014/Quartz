@@ -251,4 +251,30 @@ bool edgeDropsAfterDisconnect(const vision::Flow& flowBefore, const vision::Flow
         && toolEdgeKind(flowAfter, pRegistry, strSrc, strNode) == ToolEdgeKind::Trigger;
 }
 
+QVector<FieldCand> groupParamSources(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                     const QString& strMember, const QString& strKey) {
+    const QSet<QString> setMembers(lstMembers.cbegin(), lstMembers.cend());
+    QSet<QString> setDown;   // 20261011 ZJH 群组的下游：接了它就夹在成员中间（群组收不起来）
+    for (const QString& m : lstMembers) setDown.unite(reachOf(flow, m, true));
+    QVector<FieldCand> vec;   // 20261011 ZJH 结果（顺序同 paramSources）
+    for (const FieldCand& c : paramSources(flow, registry, strMember, strKey)) {
+        if (setMembers.contains(c.strNode) || setDown.contains(c.strNode)) continue;   // 20261011 ZJH 组内的、群组下游的不列
+        vec.push_back(c);
+    }
+    return vec;
+}
+
+QVector<ResultTarget> groupResultTargets(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstMembers,
+                                         const QString& strMember, const QString& strField) {
+    const QSet<QString> setMembers(lstMembers.cbegin(), lstMembers.cend());
+    QSet<QString> setUp;   // 20261011 ZJH 群组的上游：让它读成员的结果就夹在成员中间
+    for (const QString& m : lstMembers) setUp.unite(reachOf(flow, m, false));
+    QVector<ResultTarget> vec;   // 20261011 ZJH 结果（顺序同 resultTargets）
+    for (const ResultTarget& t : resultTargets(flow, registry, strMember, strField)) {
+        if (setMembers.contains(t.strNode) || setUp.contains(t.strNode)) continue;   // 20261011 ZJH 组内的、群组上游的不列
+        vec.push_back(t);
+    }
+    return vec;
+}
+
 }  // namespace quartz::ui

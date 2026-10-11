@@ -324,9 +324,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pToolFlow->setRegistry(&m_registry);
     m_pToolFlow->setNodeLockFn([this](const QString& strNode) { return m_pCanvas->nodeLockReasonOf(strNode); });
     connect(m_pToolFlow, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) {
-        // 20261011 ZJH Q2d-T10：点了群组框——画布选它的第一个成员（属性面板有东西可看；工具流程按成员认回群组框）
-        const QStringList lstMembers = groupMembers(strNode);
-        m_pCanvas->selectNode(lstMembers.isEmpty() ? strNode : lstMembers.first());
+        // 20261011 ZJH Q2d-T10：点了群组框——画布选它的一个成员（属性面板有东西可看；工具流程按成员认回群组框）。
+        // Q2d-T11：选拓扑序最后一个有图的成员（MERLIC：群组的图形窗口缺省显示最后加的工具的图；预览跟着画布选中走）
+        const QString strFocus = groupFocusMember(strNode);
+        m_pCanvas->selectNode(strFocus.isEmpty() ? strNode : strFocus);
     });
     connect(m_pToolFlow, &ToolFlowView::nodeDoubleClicked, this, &FlowEditController::onNodeCardActivated);   // 20261011 ZJH Q2c-T10 双击工具 = 双击卡片
     // 20261011 ZJH Q2d-T8：点顶上「由…触发」的来源——走用户换工位那条路（草稿三选一、发 stationSwitched 让宿主跟上），换过去了再选中那个节点
@@ -399,7 +400,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             [this](const QString& strGate, const QString& strTarget, bool bElse) { addBranch(strGate, strTarget, bElse, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::branchRemoveRequested, this, [this](const QString& strGate, const QString& strTarget) { removeBranch(strGate, strTarget, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::nodeActivated, this, [this](const QString& strNode) { m_pCanvas->selectNode(strNode); });
-    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) { if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode); });
+    connect(m_pWorkspace, &ToolWorkspace::deleteRequested, this, [this](const QString& strNode) {
+        if (!groupMembers(strNode).isEmpty()) {
+            deleteGroup(strNode, nullptr);   // 20261011 ZJH Q2d-T11：工作区上的群组：× = 删群组（它自己过锁）
+            return;
+        }
+        if (!refuseIfStructLocked()) m_pCanvas->deleteNode(strNode);
+    });
     connect(m_pWorkspace, &ToolWorkspace::extraParamAdded, this, [this](const QString& strNode, const QString& strKey) {
         if (!m_mapWsExtraParams[strNode].contains(strKey)) m_mapWsExtraParams[strNode] << strKey;
         refreshWorkspace();
@@ -1710,6 +1717,7 @@ bool FlowEditController::groupNodes(const QStringList& lstNodes, QString* pWhy) 
     vecAfter.push_back(g);
     m_model.pushCommand(new SetGroupsCommand(m_model, vecAfter, tr("组合「%1」").arg(g.strName)));
     refreshFlowList();   // 20261011 ZJH 工具流程当场收成一个框（视图凭它判组合成没成）
+    m_pCanvas->selectNode(groupFocusMember(g.strName));   // 20261011 ZJH Q2d-T11：选中新群组（画布选它有图的成员；工具流程认回群组框、工作区按群组出）
     scheduleSync();      // 20261011 ZJH 进方案：只改群组走版面那条路（不停线重建）
     m_pToolBar->setHint(tr("已把 %1 个工具组合成「%2」：F2 改名，Ctrl+U 取消组合").arg(g.lstMembers.size()).arg(g.strName), false);
     return true;
@@ -1797,6 +1805,24 @@ void FlowEditController::promptRenameGroup(const QString& strGroup) {
     const QString strNew = QInputDialog::getText(m_pToolFlow, tr("重命名群组"), tr("群组名："), QLineEdit::Normal, strGroup, &bOk);
     if (!bOk) return;                        // 20261011 ZJH 取消
     renameGroup(strGroup, strNew, nullptr);  // 20261011 ZJH 不成：顶栏说原因
+}
+
+QString FlowEditController::groupFocusMember(const QString& strGroup) const {
+    const QStringList lstMembers = groupMembers(strGroup);   // 20261011 ZJH 成员
+    if (lstMembers.isEmpty()) return QString();              // 20261011 ZJH 不是群组
+    const vision::Flow flowEff = m_model.effectiveFlow();
+    QString strErr;   // 20261011 ZJH 成环说明（不用）
+    const QStringList lstTopo = vision::Flow::topoOrder(flowEff, &strErr);
+    for (auto it = lstTopo.crbegin(); it != lstTopo.crend(); ++it) {   // 20261011 ZJH 从下游往上找第一个有图的成员
+        if (!lstMembers.contains(*it)) continue;
+        const vision::FlowNode* pNode = flowEff.node(*it);
+        if (!pNode) continue;
+        bool bImage = false;   // 20261011 ZJH 吃图或出图
+        for (const ParamConnector& c : paramConnectors(flowEff, m_registry, *it)) bImage = bImage || c.bImage;
+        for (const abi::FieldDesc& fd : m_registry.outputFields(pNode->strType)) bImage = bImage || vision::fieldKindOf(fd) == vision::FieldKind::Image;
+        if (bImage) return *it;
+    }
+    return lstMembers.first();   // 20261011 ZJH 都没有图：第一个成员
 }
 
 bool FlowEditController::draftChanged() const {
@@ -2329,6 +2355,22 @@ void FlowEditController::refreshWorkspace() {
     if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
     // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
     auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
+    // 20261011 ZJH Q2d-T11：工具流程里选中的是群组 → 工作区按群组出（只露跨边界的连接器；MERLIC：群组不显示耗时）。
+    // 先把视图的选中对齐画布（画布的选中信号先到这里、后到视图）：画布选中组外的工具时不能还按旧的群组出
+    if (m_pToolFlow) m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
+    const QString strShown = m_pToolFlow ? m_pToolFlow->selectedNode() : QString();
+    if (m_pToolFlow && m_pToolFlow->isGroup(strShown)) {
+        const QStringList lstMembers = groupMembers(strShown);
+        QHash<QString, QStringList> mapExtraP;   // 20261011 ZJH 成员 → 「+」加过的参数
+        QHash<QString, QStringList> mapExtraR;   // 20261011 ZJH 成员 → 「+」加过的结果
+        for (const QString& strM : lstMembers) {
+            mapExtraP.insert(strM, m_mapWsExtraParams.value(strM));
+            mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));
+        }
+        m_pWorkspace->setModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue), flowEff, &m_registry);
+        m_pWorkspace->setLastRun(nullptr);
+        return;
+    }
     const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);
     m_pWorkspace->setModel(model, flowEff, &m_registry);
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
