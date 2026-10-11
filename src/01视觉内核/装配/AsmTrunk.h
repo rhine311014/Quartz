@@ -68,6 +68,11 @@ enum class AsmSection : int {
 bool sectionRuns(AsmSection eSection, AsmAction eAction);
 // 20261010 ZJH 动作节点为这一段输出的布尔字段名（doTarget / doObject / doCompute / doLoop / doRecheck）
 QString sectionField(AsmSection eSection);
+// 20261011 ZJH Q2e 可选工段：这一段在这个定义里生成了没有（拍目标 / 拍对象 / 计算 / 标定段总在；闭环、复检按 def.sections）
+bool sectionPresent(const AssemblyDef& def, AsmSection eSection);
+// 20261011 ZJH Q2e：这个动作在这个定义里能不能发——全流程要有闭环段（复检段有就跑、没有也能发）；复检要有复检段；其余总能发。
+// 不能时 *pWhy 说原因（阶段板灰按钮的悬停提示、中枢拒绝的回复都用它）
+bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy);
 
 // 20261010 ZJH 主干清单的一项（阶段板据此排卡片）
 struct AsmTrunkStep {

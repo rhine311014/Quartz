@@ -416,3 +416,29 @@ TEST_CASE("Q1 评审 I2 setAssemblyProduct：当前品种写回方案并置脏�
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
     CHECK(got.nProduct == 1);
 }
+
+TEST_CASE("Q2e-T1 装配定义：可选工段缺省不写 sections（老方案往返逐字节）；关掉时只写关掉的键、读回一致；写法不对点名") {
+    AssemblyDef d;
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("sections")));   // 20261011 ZJH 缺省：不写
+    d.sections.bLoop = false;
+    const QJsonObject o = d.toJson();
+    REQUIRE(o.value(QStringLiteral("sections")).isObject());
+    const QJsonObject oSec = o.value(QStringLiteral("sections")).toObject();
+    CHECK(oSec.keys() == QStringList{QStringLiteral("loop")});      // 20261011 ZJH 只写关掉的
+    CHECK(oSec.value(QStringLiteral("loop")).toBool(true) == false);
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &back, &strErr), strErr.toStdString());
+    CHECK_FALSE(back.sections.bLoop);
+    CHECK(back.sections.bRecheck);
+    CHECK(back.toJson() == o);                                      // 20261011 ZJH 往返一致
+    CHECK_FALSE(back.extra.contains(QStringLiteral("sections")));   // 20261011 ZJH 认识的键不进 extra
+    QJsonObject bad = o;
+    bad.insert(QStringLiteral("sections"), 5);
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("sections")));
+    QJsonObject bad2 = o;
+    bad2.insert(QStringLiteral("sections"), QJsonObject{{QStringLiteral("recheck"), QStringLiteral("否")}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad2, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("sections.recheck")));
+}
