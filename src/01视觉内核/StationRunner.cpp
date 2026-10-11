@@ -411,6 +411,23 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // 20261005 ZJH BV 对位 P1-4A：这一轮属于某个请求时（claimFrame 挪进来的），先把它的临时参数应用上——在工位线程上、
     // 紧挨着跑流程，所以与触发「原子」：不会出现 setParam 式的「参数还没生效帧先到了」。应用不上就这一轮不跑、回 Rejected
     PendingRun* pReq = m_optRunning ? &*m_optRunning : nullptr;   // 20261005 ZJH 这一轮所属的请求（没有 = 普通一轮）
+    // 20261012 ZJH Q6 只取帧：认领到帧就带帧回复——不跑流程、不发布、不进统计、不调钩子（临时参数也不应用：不跑流程）
+    if (pReq && pReq->req.bGrabOnly) {
+        RunRecord recGrab;                                   // 20261012 ZJH 只有帧的身份与帧本身
+        recGrab.strStation = m_def.strName;                  // 20261012 ZJH 工位名
+        recGrab.nFrameId = pFrame->nFrameId;                 // 20261012 ZJH 帧号
+        recGrab.nFrameTsUs = pFrame->nTsUs;                  // 20261012 ZJH 帧时刻
+        recGrab.source = pFrame->source;                     // 20261012 ZJH 触发源
+        recGrab.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : pReq->req.nPartNo;   // 20261012 ZJH 帧上有号以帧为准（同 runOne）
+        recGrab.bHasFrame = true;
+        recGrab.bOk = true;                                  // 20261012 ZJH 取到了（没有判定可言）
+        recGrab.pFrame = pFrame;                             // 20261012 ZJH 帧随回复交出去（deliverReply 不放）
+        recGrab.nDoneTsUs = foundation::nowUs();
+        recGrab.nWallMs = QDateTime::currentMSecsSinceEpoch();
+        deliverReply(*pReq, RunOutcome::Done, QString(), recGrab, nullptr);   // 20261012 ZJH 回 Done（无结果表）
+        return;
+    }
+    const bool bQuiet = pReq && pReq->req.bDiagnostic;   // 20261012 ZJH Q6 诊断运行：不发布、不注入通信、不计数、不调钩子
     QStringList lstOverridden;                                    // 20261005 ZJH 已应用临时参数的节点（跑完按镜像恢复）
     if (pReq && !pReq->req.vecOverrides.isEmpty()) {   // 20261005 ZJH 请求带了临时参数：先应用
         QString strOvErr;   // 20261005 ZJH 应用失败的原因
@@ -443,7 +460,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // 锁内取一次：setCommAccess 可能在任意线程调（装配层重建通道池时）。
     // 没有 comm 段时是 nullptr，通信算子那边报 Failed 并说明「本方案未配置通信」——
     // 与标定同一条原则：**不给一个假的空实现**，那会让「明明配了却没发出去」变得无从察觉
-    { QMutexLocker commLock(&m_mutex); rc.pComm = m_pComm; }
+    { QMutexLocker commLock(&m_mutex); rc.pComm = bQuiet ? nullptr : m_pComm; }   // 20261012 ZJH Q6：诊断运行不注入通信（一个字都不发出去）
     // 20260903 ZJH S1：节拍预算进截止时间（S0-b3 终审 M2 的生产写入方）。0 = 不限，引擎与算子都按 nDeadlineUs > 0 判断
     rc.nDeadlineUs = m_def.nBudgetMs > 0 ? foundation::nowUs() + static_cast<qint64>(m_def.nBudgetMs) * 1000 : 0;
     RunRecord rec;
@@ -458,13 +475,14 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     // m_nPendingPartNo（softTrigger 的既有写法），不能让它的号挂到请求的结果上。上面照样 exchange 一次，把那个号清掉
     const quint64 nTriggerPartNo = pReq ? pReq->req.nPartNo : nPending;   // 20261005 ZJH 这一轮挂的件号
     rec.nPartNo = pFrame->nPartNo != 0 ? pFrame->nPartNo : nTriggerPartNo;   // 20261005 ZJH 帧上有号以帧为准
-    m_nCurrentPartNo.store(rec.nPartNo);   // 20261011 ZJH Q2d：本轮件号（触发工位带给目标工位）
+    if (!bQuiet) m_nCurrentPartNo.store(rec.nPartNo);   // 20261011 ZJH Q2d：本轮件号（触发工位带给目标工位）；20261012 ZJH Q6：诊断运行不动它
     rec.nFrameTsUs = pFrame->nTsUs;
     rec.source = pFrame->source;
     rec.bHasFrame = true;
     // 20261010 ZJH Q1 装配：节点开始钩子（工步追踪要每个节点的开始时刻）。锁内拷一次，没装就传空函数——FlowEngine 对空函数不调，零开销
     NodeStartFn fnNodeStart;   // 20261010 ZJH 本轮用的钩子
     { QMutexLocker hookLock(&m_mutex); fnNodeStart = m_nodeStartFn; }
+    if (bQuiet) fnNodeStart = NodeStartFn();   // 20261012 ZJH Q6：诊断运行不进工步追踪
     std::function<void(const QString&)> fnEngineStart;   // 20261010 ZJH 交给引擎的那一层：补上本轮轮次号
     if (fnNodeStart) {
         const quint64 nSeq = rc.nRunSeq;   // 20261010 ZJH 本轮轮次号（与 RunRecord::nRunSeq 同一个数）
@@ -498,7 +516,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     rec.nDoneTsUs = foundation::nowUs();
     rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20260927 ZJH ① 结果落库：墙钟盖一次，存图文件名与库行共用（RunRecord.h）
     rec.queueStats = m_pQueue->stats();
-    {
+    if (!bQuiet) {   // 20261012 ZJH Q6：诊断运行不进工位统计（产线的通过率、节拍不被体检冲淡）
         QMutexLocker locker(&m_mutex);
         ++m_stats.nRuns;
         if (rec.report.bAborted) ++m_stats.nAborted;
@@ -522,7 +540,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         QZ_LOGI("Station", QStringLiteral("工位 %1 软触发超时已恢复（期间抑制 %2 条）").arg(m_def.strName).arg(nRecoverSuppressed));
     }
     // 20261010 ZJH Q1 装配：一轮结束钩子排在回复之前——触发中枢收到回复时，工步追踪那一条已经成条（界面按回复去取追踪不会扑空）
-    notifyRunDone(rec);
+    if (!bQuiet) notifyRunDone(rec);   // 20261012 ZJH Q6：诊断运行不报一轮结束
     // 20261005 ZJH BV 对位 P1-4A：**先回复、再发布**。结果表只活在本函数栈上，回复要趁它还在把指定节点的标量与基准拷出去；
     // 先回复让对位引擎不必排在落盘、界面桥、IO 脉冲后面等。被中止的一轮（abortRequest / stop）回 Aborted，记录照常发布
     if (pReq) {   // 20261005 ZJH 这一轮属于某个请求：回复
@@ -531,10 +549,12 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
                      bAborted ? QCoreApplication::translate("StationRunner", "工位 %1 这一轮被中止").arg(m_def.strName) : QString(),
                      rec, &table);   // 20261005 ZJH 跑完回 Done、被中止回 Aborted（带回传节点的标量与基准）
     }
-    publish(rec);
+    if (!bQuiet) publish(rec);   // 20261012 ZJH Q6：诊断运行不发布（不落库、不出 IO 脉冲、不进 SPC）
 }
 
 void StationRunner::publishTimeout() {
+    // 20261012 ZJH Q6：诊断 / 只取帧请求的等帧超时只回 Timeout——不计超时、不报一轮结束、不发布那条无帧记录（不给 PLC 打 NG 脉冲）
+    const bool bQuiet = m_optRunning && (m_optRunning->req.bDiagnostic || m_optRunning->req.bGrabOnly);
     RunRecord rec;
     rec.strStation = m_def.strName;
     rec.nRunSeq = m_nRunSeq.fetch_add(1) + 1;
@@ -555,7 +575,7 @@ void StationRunner::publishTimeout() {
     // 的增量均值（见 runOne）；超时那轮没跑流程、没有耗时可算，计进 nRuns 却不更新 nAvgUs，就会让均值的分母被污染，
     // 超时越多均值被拉得越低。两个数各管各的：nRuns/nAvgUs 说「跑起来有多快」，nTimeouts 说「有多少次压根没跑成」
     quint64 nTimeoutsNow = 0;   // 20260905 ZJH 锁内自增顺带取走当前累计值，日志文案里要报「累计第几次」
-    { QMutexLocker locker(&m_mutex); nTimeoutsNow = ++m_stats.nTimeouts; }
+    if (!bQuiet) { QMutexLocker locker(&m_mutex); nTimeoutsNow = ++m_stats.nTimeouts; }   // 20261012 ZJH Q6：诊断的不计
     // 20260905 ZJH S2-b Task 3：软触发工位一旦长期掉线/取不到帧，每一轮 loopOnce() 都会走到这里——不节流的话，
     // 一个卡住的工位能在几分钟内刷出成百上千条一模一样的 Warn，把 Logger 队列挤爆（droppedCount 涨，
     // 真正有用的日志反而被顶掉）。键="timeout:"+工位名（同一工位的连续超时算一种状态，与另一工位互不影响），
@@ -563,11 +583,11 @@ void StationRunner::publishTimeout() {
     // 窗口 1 s：与 CameraSupervisor::m_logThrottle 的节流思路一致，见其成员注释。nowUs 直接复用上面已经取过的
     // rec.nDoneTsUs，不必再问一次时钟——两者本来就该是同一个"现在"
     int nSuppressed = 0;
-    if (m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {
+    if (!bQuiet && m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {   // 20261012 ZJH Q6：诊断的不记产线告警
         QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
                     .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
     }
-    notifyRunDone(rec);   // 20261010 ZJH Q1 装配：超时的无帧记录同样报一轮结束（追踪里要看得见「这一下没拍到」）
+    if (!bQuiet) notifyRunDone(rec);   // 20261010 ZJH Q1 装配：超时的无帧记录同样报一轮结束（追踪里要看得见「这一下没拍到」）
     // 20261005 ZJH BV 对位 P1-4A：请求的等帧超时——先回 Timeout、再照常发布这条无帧记录（运行画面 / 统计 / NG 脉冲照旧）
     if (m_optRunning) {   // 20261005 ZJH 这次超时属于某个请求
         const qint64 nWaitedMs = (rec.nDoneTsUs - m_optRunning->nArmTsUs) / 1000;   // 20261005 ZJH 实际等了多久（日志与界面报文用）
@@ -575,7 +595,7 @@ void StationRunner::publishTimeout() {
                      QCoreApplication::translate("StationRunner", "工位 %1 等帧超时（等了 %2 ms 没有新帧）").arg(m_def.strName).arg(nWaitedMs),
                      rec, nullptr);   // 20261005 ZJH 回 Timeout（无帧、无结果表）
     }
-    publish(rec);
+    if (!bQuiet) publish(rec);   // 20261012 ZJH Q6：诊断的不发布
 }
 
 // 20261010 ZJH Q1 装配：一轮结束钩子（工位线程上调；锁内拷、锁外调；抛了只记日志）
@@ -837,7 +857,7 @@ void StationRunner::deliverReply(PendingRun& run, RunOutcome outcome, const QStr
     reply.outcome = outcome;                  // 20261005 ZJH 结局
     reply.strErr = strErr;                    // 20261005 ZJH 原因（Done 时为空）
     reply.rec = rec;                          // 20261005 ZJH 与 publish 的是同一条
-    if (!run.req.bKeepFrame) reply.rec.pFrame.reset();   // 20261005 ZJH 缺省不持帧：引擎囤着回复也不会吃相机池
+    if (!run.req.bKeepFrame && !run.req.bGrabOnly) reply.rec.pFrame.reset();   // 20261005 ZJH 缺省不持帧：引擎囤着回复也不会吃相机池；20261012 ZJH Q6：只取帧一律带帧
     reply.nArmTsUs = run.nArmTsUs;            // 20261005 ZJH 上膛时刻
     // 20261005 ZJH 跑完了且要回传节点：按节点拷标量与基准
     if (pTable && !run.req.lstCaptureNodes.isEmpty()) {

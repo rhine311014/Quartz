@@ -527,6 +527,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         for (const QString& strV : rq.lstVerdictNodes) {
             if (!grp.req.lstCaptureNodes.contains(strV)) grp.req.lstCaptureNodes << strV;
         }
+        grp.req.bDiagnostic = grp.req.bDiagnostic || rq.bDiagnostic;   // 20261012 ZJH Q6：组里有一个位置要诊断，整组按诊断跑
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
     }
     // 20261006 ZJH P1-5b 待命：组里登记过、这一拍没请求的定位节点下发候补起点 = 待命（节点类型声明了这个键才发；BV 只跑请求的那一侧工具）
@@ -633,6 +634,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     // 不等回复、不进在途表（拆工位时工位自己的 stop 会把等帧中的请求回成中止）。回复回调只记没跑成的日志，不捕获端口的任何状态
     for (Group& grp : vecGroups) {
         if (!grp.bArmed) continue;   // 20261011 ZJH 主工位没上膛
+        if (grp.req.bDiagnostic) continue;   // 20261012 ZJH Q6：诊断拍照不带顺带上膛的记录工位（它们这一拍会照常发布）
         QSet<QString> setDone;       // 20261011 ZJH 同组几个位置给了同一个工位：只上一次
         for (int i : grp.vecIdx) {
             for (const align::PosSideRun& side : vecReq[i].vecSideRuns) {

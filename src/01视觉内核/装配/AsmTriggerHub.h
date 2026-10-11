@@ -56,6 +56,12 @@ public:
     // 20261010 ZJH 发一个动作：动作非法 → 未知命令；忙 → 忙；品种越界 → 品种号越界；运行器拒绝上膛 → 配置错。成功时 *pReqId 是请求号
     bool fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, QString* pMsg);
     bool busy() const;                      // 有动作在跑
+    // 20261012 ZJH Q6 精度体检（设计 docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md §3、裁定 Q6-R2）：借用中枢——
+    // 借出期间 fire 一律回忙并点名借用者（PLC 命令同样被拒），借用者在这期间直接用运行时的运动输出与位置端口走位、拍照；
+    // 还了才恢复。动作在跑或已被别人借走时借不到（*pWhy 说原因）。不新增动作：新动作要改主干生成、PLC 命令字会被自动接受
+    bool borrow(const QString& strWho, QString* pWhy);
+    void giveBack();                        // 借用者还回（没借出时什么都不做：不放掉别人动作的忙）
+    QString borrower() const;               // 借用者（空 = 没借出）
     // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
     // 换成了运行时会通知品种出口（组合根写回方案、记审计）
     bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
@@ -78,6 +84,7 @@ private:
     std::atomic<bool>             m_bBusy{false};      // 忙
     std::atomic<quint64>          m_nNextReq{0};       // 请求号计数
     mutable QMutex                m_mutex;             // 保护下面全部
+    QString                       m_strBorrower;       // 20261012 ZJH Q6：借用者（空 = 没借出；借出时 m_bBusy 一直为真）
     AsmRequest                    m_reqRunning;        // 在跑的请求
     quint64                       m_nReqRunning = 0;   // 在跑的请求号（0 = 没有）
     AsmCompletion                 m_last;              // 最近一次完成

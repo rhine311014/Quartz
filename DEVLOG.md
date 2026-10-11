@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 07:00 - Q6-T3/T4 诊断运行与借用
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAlignAssembler.cpp`, `src/tests/TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 精度体检要在不惊动产线数据的前提下拍照、跑流程。单次请求加两种模式：诊断运行（照常跑流程并回复，但不发布——不落库、不出 IO 脉冲、不进 SPC——不进工位统计、不调一轮结束钩子、算子拿不到通信）；只取帧（认领到帧就带帧回复，流程不跑）。两者等帧超时都只回 Timeout，不发布无帧记录、不计超时。位置端口的请求带上诊断标记，转给位置工位且不跑旁路工位。装配触发中枢加借用：体检借走期间 fire 回忙并点名借用者（「装配工位「X」正被「精度体检」占用」），第二个借用者被拒，动作在跑时借不到，没借出时还回去不动别人的忙标志。用例 5 条（Q6-T3 4 条、Q6-T4 1 条）；12 处变异全部报红且红在该红的用例上；相关测试文件 882 条回归全过
+- **关联功能**: Q6 精度体检（诊断拍照、独占装配工位）
+
 ### 06:50 - Q6-T1/T2 精度体检核心
 - **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestPrecisionCheck.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`, `docs/superpowers/research/2026-10-12-q6-code-survey.md`（新增）
 - **修改类型**: 新增

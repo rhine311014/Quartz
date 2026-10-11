@@ -87,6 +87,12 @@ struct RunRequest {
     bool                 bFire = true;        // 20261005 ZJH 真 = 上膛后立刻调本工位的触发函数；假 = 只上膛，由调用方统一戳相机
                                               //（共用相机一帧多站：SolutionAssembler::triggerCamera）或之后调 fireTrigger()
     bool                 bKeepFrame = false;  // 20261005 ZJH 回复里的记录留不留帧：留着就占一块相机池（池块公式没把引擎算作持帧方），缺省放掉
+    // 20261012 ZJH Q6 精度体检（设计 docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md §3、裁定 Q6-R1）：诊断运行——照常跑流程、
+    // 照常回复（回传节点的标量与基准、可留帧），但不发布（不落库、不出 IO 结果脉冲、不进 SPC / 报警 / 历史）、不注入通信（流程里的通信节点
+    // 一个字都发不出去）、不进工位统计、不调节点开始与一轮结束钩子；等帧超时只回 Timeout、不发布那条无帧记录
+    bool                 bDiagnostic = false;
+    // 20261012 ZJH Q6：只取帧——上膛、触发、认领帧后不跑流程，回复里带这一帧（不看 bKeepFrame），其余同诊断运行（临时参数不应用）
+    bool                 bGrabOnly = false;
 };
 
 // 20261005 ZJH 一次按请求运行的结局。switch 不写 default（/w44062 兜底漏项）

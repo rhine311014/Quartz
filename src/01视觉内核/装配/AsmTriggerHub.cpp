@@ -78,6 +78,14 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        QString strBorrower;   // 20261012 ZJH Q6：被借走了就点名借用者
+        {
+            QMutexLocker lock(&m_mutex);
+            strBorrower = m_strBorrower;
+        }
+        if (!strBorrower.isEmpty()) {
+            return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用，这期间不接动作").arg(m_pRuntime->station(), strBorrower));
+        }
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行上一个动作").arg(m_pRuntime->station()));
     }
     // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
@@ -112,6 +120,41 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     if (pReqId) *pReqId = rr.nReqId;   // 20261010 ZJH 交回请求号
     if (pErr) *pErr = AsmErr::None;
     return true;   // 20261010 ZJH 已下发
+}
+
+bool AsmTriggerHub::borrow(const QString& strWho, QString* pWhy) {
+    const QString strName = strWho.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "精度体检") : strWho;   // 20261012 ZJH 借用者（点名用）
+    bool bExpected = false;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {   // 20261012 ZJH 与 fire 抢同一个忙标志：动作在跑 / 已借出都借不到
+        QString strOther;   // 20261012 ZJH 已经借走的人
+        {
+            QMutexLocker lock(&m_mutex);
+            strOther = m_strBorrower;
+        }
+        const QString strStation = m_pRuntime ? m_pRuntime->station() : QString();
+        if (pWhy) {
+            *pWhy = strOther.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」有动作在跑：等它跑完").arg(strStation)
+                                       : QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用").arg(strStation, strOther);
+        }
+        return false;
+    }
+    QMutexLocker lock(&m_mutex);
+    m_strBorrower = strName;   // 20261012 ZJH 记下借用者（fire 回忙时点名）
+    return true;
+}
+
+void AsmTriggerHub::giveBack() {
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_strBorrower.isEmpty()) return;   // 20261012 ZJH 没借出：不放忙（那是别人动作的忙）
+        m_strBorrower.clear();
+    }
+    m_bBusy.store(false);   // 20261012 ZJH 放开
+}
+
+QString AsmTriggerHub::borrower() const {
+    QMutexLocker lock(&m_mutex);
+    return m_strBorrower;
 }
 
 bool AsmTriggerHub::busy() const {

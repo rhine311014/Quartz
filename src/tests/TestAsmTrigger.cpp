@@ -892,3 +892,30 @@ TEST_CASE("Q4R-B10 PLC 握手：四轴第 4 根编不进 32 位——同前三�
     for (quint16 x : io.peek(kB + plcmap::kAxisOut, 6)) CHECK(x == 0);
     CHECK(getI32(io.peek(kB + plcmap::kAxisOut4, 2), 0) == 0);
 }
+
+TEST_CASE("Q6-T4 中枢借用：借出时 fire 回忙并点名借用者、不下发；第二个借用者被拒；还了 fire 恢复；动作在跑时借不到、没借的人还不放别人的忙") {
+    HubRig rig;
+    QString strWhy;
+    REQUIRE(rig.pHub->borrow(QStringLiteral("精度体检"), &strWhy));
+    CHECK(rig.pHub->busy());
+    CHECK(rig.pHub->borrower() == QStringLiteral("精度体检"));
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::Busy);
+    CHECK(strMsg.contains(QStringLiteral("精度体检")));   // 20261012 ZJH 点名借用者
+    CHECK(rig.port.requests() == 0);                      // 20261012 ZJH 不下发
+    CHECK_FALSE(rig.pHub->borrow(QStringLiteral("别人"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("精度体检")));
+    rig.pHub->giveBack();
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK(rig.pHub->borrower().isEmpty());
+    rig.pHub->giveBack();   // 20261012 ZJH 重复还：无害
+    CHECK_FALSE(rig.pHub->busy());
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK_FALSE(rig.pHub->borrow(QStringLiteral("精度体检"), &strWhy));   // 20261012 ZJH 动作在跑：借不到
+    CHECK_FALSE(strWhy.isEmpty());
+    rig.pHub->giveBack();   // 20261012 ZJH 没借到的人还一次：不能把正在跑的动作的忙放掉
+    CHECK(rig.pHub->busy());
+}
