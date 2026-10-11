@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 06:50 - Q6-T1/T2 精度体检核心
+- **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestPrecisionCheck.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`, `docs/superpowers/research/2026-10-12-q6-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q6 精度体检开工。核心纯逻辑：九步目录（层、名字、测法、超差原因、走位 / 标定板 / 手工 / 纯视觉标记）、按工位情况（装配有无运动、有无标定、是否板标定、收不收单次请求）判适用并说原因、阈值（缺省照《机器视觉探索》§3，JSON 存取）、结果与报告（Markdown 表格竖线转义 + 原始数据附录；CSV 带 BOM、逗号引号换行转义）；金样指标（灰度均值、σ=1 梯度幅值 99.9 分位、边缘梯度宽度、对比度、削顶压黑）、与金样比（峰值变化双向判、灰度只判衰减、图幅不同直接不过，超差点名常见原因）、金样存取（golden.json + golden.png）；计算：3σ（样本 σ）、拟合圆、已知转角求旋转中心（第 7 步用：比三点自由拟合稳上百倍）、步进线性度与反向死区。用例 9 条（Q6-T1 / Q6-T2），十九处变异全部报红（首轮「装配也认第 5 步」存活，补「装配被标成板标定」用例后报红）
+- **关联功能**: Q6 精度体检（九步精度排查）与金标巡检
+
 ### 06:13 - Q5 收尾：译文、取舍记录与交接
 - **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q5-rulings.md`（新增）, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 新增 / 修改

@@ -142,6 +142,13 @@ add_library(quartz_vision STATIC
     # 20261012 ZJH Q5 easyTouch 式取样与一键调优（卡尺、找圆、拟合直线；纯 HALCON，不碰界面；见 TestTouchSample / TestTouchContract）
     取样/TouchSample.h
     取样/TouchSample.cpp
+    # 20261012 ZJH Q6 精度体检核心（九步目录、适用性、阈值、结果与报告；金样指标与比对；3σ、拟合圆、步进线性度；纯逻辑，见 TestPrecisionCheck）
+    体检/PrecisionCheck.h
+    体检/PrecisionCheck.cpp
+    体检/GoldenSample.h
+    体检/GoldenSample.cpp
+    体检/PrecisionMath.h
+    体检/PrecisionMath.cpp
     # 20260913 ZJH M5：标定与物理单位（A-19）。CalibTable 是 abi::ICalibView 的唯一实现，
     # 也是 <工位>.calib.json 的唯一读写方，运行期每个工位注入一个；求解在 CalibSolver 里，只在向导与单测跑
     CalibTable.h
@@ -198,7 +205,8 @@ add_library(quartz_vision STATIC
 # 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
 # 用例与将来的主机主循环都要 include 它）
 target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从 ${CMAKE_CURRENT_SOURCE_DIR}/模板版本
-                           ${CMAKE_CURRENT_SOURCE_DIR}/取样)   # 20261012 ZJH Q5：取样模块的头文件
+                           ${CMAKE_CURRENT_SOURCE_DIR}/取样   # 20261012 ZJH Q5：取样模块的头文件
+                           ${CMAKE_CURRENT_SOURCE_DIR}/体检)   # 20261012 ZJH Q6：精度体检核心的头文件
 # 20260930 ZJH 合 main：表达式引擎与计算规则搬进 abi（quartz_abi.dll），内核经 PUBLIC 链接的 quartz_abi 拿到，不再私自包含检测工具的公共目录
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
 # 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库 quartz_align_math（纯 C++20 标准库，不链 Qt / HALCON）
