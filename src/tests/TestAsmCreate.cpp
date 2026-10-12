@@ -603,3 +603,35 @@ TEST_CASE("Q9a-T1 settings with a robot stage: signs, base and range come from t
     CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMin = 100.0; }));
     CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMax = 600.0; }));
 }
+
+TEST_CASE("Q9a-T2 settings with robot motion: the protocol comes from the wizard and any protocol change counts as changed; settings audit names the robot channel") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 改成机械手平台 + 机械手运动输出
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Robot;
+    r.motion.strChannel = QStringLiteral("arm1");
+    r.motion.robot.strMove = QStringLiteral("P {x} {y} {rz}");
+    r.motion.robot.bWaitDone = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.eKind == AsmMotionKind::Robot);
+    CHECK(got.motion.robot.strMove == QStringLiteral("P {x} {y} {rz}"));
+    CHECK_FALSE(got.motion.robot.bWaitDone);
+    CHECK(audit.count(QStringLiteral("机械手(arm1)")) == 1);
+    CHECK(sameAssemblySettings(got, r));
+    AssemblyDef c = got;   // 20261012 ZJH 只改协议里的一项也算变
+    c.motion.robot.dZ = 12.0;
+    CHECK_FALSE(sameAssemblySettings(got, c));
+    // 20261012 ZJH 不走机械手时协议不算（老方案里残留的协议字段不让「没变」判成变了）
+    AssemblyDef p = got;
+    p.motion.eKind = AsmMotionKind::Sim;
+    AssemblyDef q = p;
+    q.motion.robot.dZ = 99.0;
+    CHECK(sameAssemblySettings(p, q));
+}

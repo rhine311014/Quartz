@@ -41,7 +41,7 @@ struct AsmMotionRow {
     QString strTarget;   // 绝对目标 A
     QString strDelta;    // 本次增量 A − 当前（带正负号）；没有当前轴位 / 没算过为「—」
 };
-// 20261011 ZJH XYθ 平台三行；20261011 ZJH Q4-T7 UVW / θXY 按实轴列（轴名 · IK(A) · IK(A) − IK(当前)），转不到一行写原因；机械手在 Q9。
+// 20261011 ZJH XYθ 平台三行；20261011 ZJH Q4-T7 UVW / θXY 按实轴列（轴名 · IK(A) · IK(A) − IK(当前)），转不到一行写原因；20261012 ZJH Q9a 机械手按控制器 X / Y / Rz 列（同实轴那一支）。
 // *pNote（可空）= 脚注：运动输出种类
 QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, QString* pNote);
 

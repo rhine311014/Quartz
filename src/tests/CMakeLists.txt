@@ -731,6 +731,11 @@ add_executable(quartz_tests
     # 20261012 ZJH Q8 机台示意（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md）：
     # 视野四角真值、跨轴位同点、镜像角度、基线、旋转中心、目标沿用对象、说明点名、图幅入标定
     TestAsmMachine.cpp
+    # 20261012 ZJH Q9a 机械手文本协议（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.4）：
+    # 编解码（模板、关键字、POS 解析、设置校验）；驱动（等 DONE / 轮询、各种失败都不重发、停止旗只停等、步进夹具全链）；内存版一行一问一答
+    AsmMemoryLineIo.h
+    TestAsmRobotProtocol.cpp
+    TestAsmRobotDrive.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

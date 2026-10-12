@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 18:38 - Q9a-T2 机械手文本协议核心
+- **修改文件**: `src/01视觉内核/装配/AsmLineIo.h`（新增）、`AsmRobotProtocol.h/.cpp`（新增）、`AsmRobotDrive.h/.cpp`（新增）、`AsmTypes.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmMemoryLineIo.h`（新增）、`TestAsmRobotProtocol.cpp`（新增）、`TestAsmRobotDrive.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmDashboardRows.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 运动输出加第三种「机械手（通用 TCP 文本协议）」。01 只认「一行一问一答」接口 `IAsmLineIo`（不依赖 04）；协议设置 `AsmRobotMotionDef`（MOVE 模板占位 {x}{y}{rz}{z}{rx}{ry}、OK / ERR / DONE / GETPOS / POS 关键字、POS 字段顺序、恒定 Z / Rx / Ry、小数位、到位门限、应答时限 50–2000 ms、轮询周期）与校验点名；关键字按词首、不分大小写匹配，POS 按字段名取数（_ 跳过），−0 写成 0。驱动 `AsmRobotDrive`：MOVE → 等「接了」→ 等 DONE（或轮询 GETPOS 到位），ERR / 看不懂 / 超时各自点名，**从不重发**，停止旗只停等待（文案说明视觉停不了机械手）。方案 `motion.kind = "robot"` 与 `motion.robot` 子段（只在走机械手时写）、校验（要通道、平台要是机械手、协议合法）；建工位比较只在走机械手时看协议；看板运动说明点名文本通道与等到位方式；装配器 robot 分支先占位报「文本通道还没接上」（T3 接）。用例 13 条（协议 4、驱动 5 含步进台全链、定义 2、建工位 1、看板 1）；变异 25 处全红（「位姿按位置取」补了字段换序的用例后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 18:21 - Q9a-T1 机械手作为运控平台构型
 - **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `src/01视觉内核/装配/AsmTriggerHub.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineRows.cpp`, `src/tests/TestAlignStageRobot.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmMotion.cpp`、`TestAsmCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmMachine.cpp`、`TestAsmMachineRows.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md`、`docs/superpowers/plans/2026-10-12-q9a-robot-stage.md`、`docs/superpowers/research/2026-10-12-q9-code-survey.md`（新增）
 - **修改类型**: 新增

@@ -414,3 +414,24 @@ TEST_CASE("Q7R-B scatter range ignores the marker and pins an outside marker to 
     r = asmScatterRange({align::Pose{0.05, 0.0, 0.0}}, 0.020, false, align::Pose{});
     CHECK(r.dRangeMm == doctest::Approx(0.055));   // 20261012 ZJH 点更远：最远点 × 1.1
 }
+
+// 20261012 ZJH Q9a-T2 看板：机械手文本协议的运动输出——脚注说通道与等到位 / 轮询；运动输出行按控制器 X / Y / Rz
+TEST_CASE("Q9a-T2 dashboard motion: robot text protocol footnote names the channel and the in-position mode; rows use the controller axes X / Y / Rz") {
+    assembly::AssemblyDef def;
+    def.stage.eKind = align::StageKind::Robot;
+    def.platform.sign = align::AxisSign{1, 1, 1};
+    def.motion.eKind = assembly::AsmMotionKind::Robot;
+    def.motion.strChannel = QStringLiteral("arm1");
+    AsmStatusView v;
+    QString strNote;
+    const QVector<AsmMotionRow> rows = asmMotionRows(def, v, &strNote);
+    INFO(strNote.toStdString());
+    CHECK(strNote.contains(QStringLiteral("机械手")));
+    CHECK(strNote.contains(QStringLiteral("arm1")));
+    CHECK(strNote.contains(QStringLiteral("等到位行")));
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[2].strAxis.contains(QStringLiteral("Rz")));
+    def.motion.robot.bWaitDone = false;
+    asmMotionRows(def, v, &strNote);
+    CHECK(strNote.contains(QStringLiteral("轮询到位")));
+}

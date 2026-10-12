@@ -1,0 +1,177 @@
+// 20261012 ZJH Q9a 机械手通用 TCP 文本协议：设置与编解码（见 AsmRobotProtocol.h）
+#include "AsmRobotProtocol.h"
+
+#include <QCoreApplication>     // QCoreApplication::translate：原因文字
+#include <QRegularExpression>   // 模板占位、数的分隔
+#include <QStringList>
+#include <algorithm>            // std::clamp / std::count
+#include <cmath>                // std::isfinite
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261012 ZJH 报错：写进 pErr
+bool fail(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;   // 20261012 ZJH 写出原因
+    return false;               // 20261012 ZJH 统一返回失败
+}
+
+// 20261012 ZJH 关键字之后要剥掉的分隔（空白、逗号、分号、冒号）
+bool isSep(QChar ch) {
+    return ch.isSpace() || ch == QLatin1Char(',') || ch == QLatin1Char(';') || ch == QLatin1Char(':');
+}
+
+// 20261012 ZJH POS 字段表：逗号分开、去空白、小写
+QStringList fieldsOf(const QString& strFields) {
+    QStringList lst;   // 20261012 ZJH 结果
+    for (const QString& s : strFields.split(QLatin1Char(','), Qt::SkipEmptyParts)) lst << s.trimmed().toLower();
+    return lst;        // 20261012 ZJH 交回
+}
+
+// 20261012 ZJH 认得的占位 / 字段名（z / rx / ry 是恒定值；_ 只在 POS 字段里表示「这个数不要」）
+const QStringList& knownNames() {
+    static const QStringList s_lst = {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z"), QStringLiteral("rx"), QStringLiteral("ry"), QStringLiteral("rz")};
+    return s_lst;
+}
+
+}   // namespace
+
+bool AsmRobotMotionDef::validate(QString* pErr) const {
+    // 20261012 ZJH ① MOVE 模板：占位都认得，x / y / rz 一个不能少
+    static const QRegularExpression s_reTok(QStringLiteral("\\{([^{}]*)\\}"));
+    QStringList lstFound;   // 20261012 ZJH 模板里出现的占位
+    for (auto it = s_reTok.globalMatch(strMove); it.hasNext();) {
+        const QString strTok = it.next().captured(1);   // 20261012 ZJH 花括号里的名字
+        if (!knownNames().contains(strTok)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}）").arg(strTok));
+        }
+        lstFound << strTok;
+    }
+    for (const char* sz : {"x", "y", "rz"}) {
+        if (!lstFound.contains(QLatin1String(sz))) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板少了占位「{%1}」").arg(QLatin1String(sz)));
+        }
+    }
+    // 20261012 ZJH ② 关键字不能空（不等 DONE 时到位关键字用不着）
+    const struct { const QString* pKey; const char* szWhat; bool bNeed; } arrKey[] = {
+        {&strAck, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「接了」应答"), true},
+        {&strError, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「拒了 / 出错」应答"), true},
+        {&strDone, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「到位」行"), bWaitDone},
+        {&strGetPos, QT_TRANSLATE_NOOP("AsmRobotProtocol", "读位姿命令"), true},
+        {&strPos, QT_TRANSLATE_NOOP("AsmRobotProtocol", "位姿应答"), true},
+    };
+    for (const auto& k : arrKey) {
+        if (k.bNeed && k.pKey->trimmed().isEmpty()) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手协议的%1关键字不能空").arg(QCoreApplication::translate("AsmRobotProtocol", k.szWhat)));
+        }
+    }
+    // 20261012 ZJH ③ POS 字段：认得、x / y / rz 各一个、别的最多一个（_ 不限）
+    const QStringList lstFields = fieldsOf(strPosFields);
+    for (const QString& f : lstFields) {
+        if (f != QStringLiteral("_") && !knownNames().contains(f)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手位姿应答的字段「%1」不认识（认得 x y z rx ry rz，_ 表示不要）").arg(f));
+        }
+        if (f != QStringLiteral("_") && lstFields.count(f) > 1) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手位姿应答的字段「%1」出现了不止一次").arg(f));
+        }
+    }
+    for (const char* sz : {"x", "y", "rz"}) {
+        if (!lstFields.contains(QLatin1String(sz))) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手位姿应答的字段里少了「%1」").arg(QLatin1String(sz)));
+        }
+    }
+    // 20261012 ZJH ④ 数的范围（NaN 也拒）
+    if (!(std::isfinite(dZ) && std::isfinite(dRx) && std::isfinite(dRy))) {
+        return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手的恒定 Z / Rx / Ry 要是有限数"));
+    }
+    if (nDecimals < 0 || nDecimals > 6) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手协议的小数位 %1 不合法（要 0–6）").arg(nDecimals));
+    if (!(dInPosMm > 0.0 && dInPosMm <= 10.0) || !(dInPosDeg > 0.0 && dInPosDeg <= 10.0)) {
+        return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手的到位门限要在 (0, 10] 里（现在 %1 mm、%2°）").arg(dInPosMm).arg(dInPosDeg));
+    }
+    if (nAckTimeoutMs < 50 || nAckTimeoutMs > 2000) {
+        return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手等应答的时限 %1 ms 不合法（要 50–2000：通道单次请求最长 2 秒）").arg(nAckTimeoutMs));
+    }
+    if (nPollMs < 10 || nPollMs > 1000) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手轮询到位的周期 %1 ms 不合法（要 10–1000）").arg(nPollMs));
+    return true;   // 20261012 ZJH 合法
+}
+
+bool asmRobotLineIs(const QString& strKeyword, const QByteArray& line, QString* pRest) {
+    const QString strKey = strKeyword.trimmed();               // 20261012 ZJH 关键字
+    if (strKey.isEmpty()) return false;                        // 20261012 ZJH 空关键字什么都不认
+    const QString strLine = QString::fromUtf8(line).trimmed();  // 20261012 ZJH 这一行
+    if (!strLine.startsWith(strKey, Qt::CaseInsensitive)) return false;
+    // 20261012 ZJH 关键字后面紧跟字母数字就不是这个词（OK 不认成 OKAY、POS 不认成 POSE）
+    if (strLine.size() > strKey.size() && strLine.at(strKey.size()).isLetterOrNumber()) return false;
+    if (pRest) {
+        QString strRest = strLine.mid(strKey.size());   // 20261012 ZJH 关键字之后
+        while (!strRest.isEmpty() && isSep(strRest.front())) strRest.remove(0, 1);
+        while (!strRest.isEmpty() && isSep(strRest.back())) strRest.chop(1);
+        *pRest = strRest;
+    }
+    return true;
+}
+
+QString asmRobotNumber(double dValue, int nDecimals) {
+    QString str = QString::number(dValue, 'f', std::clamp(nDecimals, 0, 6));   // 20261012 ZJH 定点（C 口径小数点）
+    // 20261012 ZJH −0（含 −0.000）写成 0：机器人程序拿到「-0.000」有的会解析出错
+    if (str.startsWith(QLatin1Char('-'))) {
+        bool bAllZero = true;   // 20261012 ZJH 负号后面全是 0 与小数点
+        for (int i = 1; i < str.size(); ++i) {
+            if (str.at(i) != QLatin1Char('0') && str.at(i) != QLatin1Char('.')) {
+                bAllZero = false;
+                break;
+            }
+        }
+        if (bAllZero) str.remove(0, 1);
+    }
+    return str;   // 20261012 ZJH 交回
+}
+
+QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes) {
+    QString str = def.strMove;          // 20261012 ZJH 模板
+    const int nDec = def.nDecimals;     // 20261012 ZJH 小数位
+    // 20261012 ZJH 占位一个个换（{rx} 里没有「{x}」这个子串，先后无所谓）
+    str.replace(QStringLiteral("{x}"), asmRobotNumber(axes.arrV[0], nDec));
+    str.replace(QStringLiteral("{y}"), asmRobotNumber(axes.arrV[1], nDec));
+    str.replace(QStringLiteral("{rz}"), asmRobotNumber(axes.arrV[2], nDec));
+    str.replace(QStringLiteral("{z}"), asmRobotNumber(def.dZ, nDec));
+    str.replace(QStringLiteral("{rx}"), asmRobotNumber(def.dRx, nDec));
+    str.replace(QStringLiteral("{ry}"), asmRobotNumber(def.dRy, nDec));
+    return str.toUtf8();   // 20261012 ZJH 交回（不带结束符）
+}
+
+bool asmRobotParsePos(const AsmRobotMotionDef& def, const QByteArray& line, align::AxisVec* pAxes, QString* pErr) {
+    QString strRest;   // 20261012 ZJH 关键字之后的数
+    if (!asmRobotLineIs(def.strPos, line, &strRest)) {
+        return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手的位姿应答看不懂（要「%1」开头）：%2").arg(def.strPos, QString::fromUtf8(line)));
+    }
+    const QStringList lstFields = fieldsOf(def.strPosFields);                    // 20261012 ZJH 各数的含义
+    static const QRegularExpression s_reSep(QStringLiteral("[,;\\s]+"));          // 20261012 ZJH 数之间的分隔
+    const QStringList lstNums = strRest.split(s_reSep, Qt::SkipEmptyParts);      // 20261012 ZJH 各数
+    if (lstNums.size() != lstFields.size()) {
+        return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手的位姿应答有 %1 个数，要 %2 个（%3）：%4")
+                              .arg(lstNums.size()).arg(lstFields.size()).arg(def.strPosFields, QString::fromUtf8(line)));
+    }
+    double dX = 0.0, dY = 0.0, dRz = 0.0;   // 20261012 ZJH 要的三个
+    for (int i = 0; i < lstNums.size(); ++i) {
+        bool bOk = false;                                        // 20261012 ZJH 解析成没成
+        const double dV = lstNums.at(i).toDouble(&bOk);          // 20261012 ZJH 这一个数（C 口径）
+        if (!bOk || !std::isfinite(dV)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手的位姿应答第 %1 个数「%2」不是数：%3").arg(i + 1).arg(lstNums.at(i), QString::fromUtf8(line)));
+        }
+        const QString& f = lstFields.at(i);   // 20261012 ZJH 它的含义
+        if (f == QStringLiteral("x")) dX = dV;
+        else if (f == QStringLiteral("y")) dY = dV;
+        else if (f == QStringLiteral("rz")) dRz = dV;
+    }
+    if (pAxes) {
+        align::AxisVec out;   // 20261012 ZJH 实轴 X / Y / Rz
+        out.nCount = 3;
+        out.arrV = {dX, dY, dRz, 0.0};
+        *pAxes = out;
+    }
+    return true;   // 20261012 ZJH 成功
+}
+
+}   // namespace quartz::assembly

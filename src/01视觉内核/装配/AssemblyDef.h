@@ -6,6 +6,7 @@
 #include "AlignOutput.h"  // align::AxisMoveLimit（超限上下限）
 #include "AlignStage.h"   // 20261011 ZJH Q4 align::StageParam（运控平台构型：XYθ / UVW / θXY）
 #include "AlignTypes.h"   // align::PlatformParam、Axis3（对位数学库的类型，装配直接复用）
+#include "AsmRobotProtocol.h"   // 20261012 ZJH Q9a AsmRobotMotionDef：机械手文本协议（运动输出段）
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -40,10 +41,11 @@ struct AsmSimDef {
 // 20261010 ZJH 运动输出适配器的设置（设计 §5.7）
 struct AsmMotionDef {
     AsmMotionKind eKind = AsmMotionKind::None;   // 种类
-    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）
+    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）；20261012 ZJH Q9a 种类为 robot 时是文本通道名
     int           nBase = 100;                   // PLC 通用映射基址 B
     int           nTimeoutMs = 10000;            // 等到位的超时
     AsmSimDef     sim;                           // 仿真平台设置
+    AsmRobotMotionDef robot;                     // 20261012 ZJH Q9a 机械手文本协议（种类为 robot 时用；只在那时写进 JSON）
 };
 
 // 20261011 ZJH Q2a-T9 卡槽的挂法（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）

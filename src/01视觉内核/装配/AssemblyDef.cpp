@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
 #include "AssemblyDef.h"
 #include "AsmPlcCodec.h"      // 20261011 ZJH Q2a-T6 plcmap::kSpan：基址上界
+#include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：点名平台构型
 #include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
 #include "Station.h"          // vision::StationDef、kAssemblyKey
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
@@ -83,6 +84,7 @@ QString motionKey(AsmMotionKind e) {
     case AsmMotionKind::None: return QStringLiteral("none");   // 20261010 ZJH 没有
     case AsmMotionKind::Sim: return QStringLiteral("sim");     // 20261010 ZJH 仿真平台
     case AsmMotionKind::Plc: return QStringLiteral("plc");     // 20261010 ZJH PLC 寄存器
+    case AsmMotionKind::Robot: return QStringLiteral("robot"); // 20261012 ZJH Q9a 机械手文本协议
     }
     return QStringLiteral("none");   // 20261010 ZJH 越界值（不会出现）：按没有写
 }
@@ -372,11 +374,12 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     AsmMotionDef m;   // 20261010 ZJH 缺省值起
     QString strKind = motionKey(m.eKind);   // 20261010 ZJH 种类写法（缺省 none）
     if (!readString(o, QStringLiteral("kind"), QStringLiteral("motion.kind"), &strKind, pErr)) return false;
-    // 20261010 ZJH 种类只认 none / sim / plc
+    // 20261010 ZJH 种类只认 none / sim / plc；20261012 ZJH Q9a 加 robot
     if (strKind == QStringLiteral("none")) m.eKind = AsmMotionKind::None;
     else if (strKind == QStringLiteral("sim")) m.eKind = AsmMotionKind::Sim;
     else if (strKind == QStringLiteral("plc")) m.eKind = AsmMotionKind::Plc;
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc）").arg(strKind));
+    else if (strKind == QStringLiteral("robot")) m.eKind = AsmMotionKind::Robot;
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc / robot）").arg(strKind));
     if (!readString(o, QStringLiteral("channel"), QStringLiteral("motion.channel"), &m.strChannel, pErr)) return false;
     if (!readInt(o, QStringLiteral("base"), QStringLiteral("motion.base"), &m.nBase, pErr)) return false;
     if (!readInt(o, QStringLiteral("timeoutMs"), QStringLiteral("motion.timeoutMs"), &m.nTimeoutMs, pErr)) return false;
@@ -390,6 +393,26 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     if (!readDouble(oStart, QStringLiteral("y"), QStringLiteral("motion.sim.start.y"), &m.sim.axisStart.dY, pErr)) return false;
     if (!readDouble(oStart, QStringLiteral("d"), QStringLiteral("motion.sim.start.d"), &m.sim.axisStart.dD, pErr)) return false;
     if (!readObject(oSim, QStringLiteral("scene"), &m.sim.scene, pErr)) return false;   // 20261010 ZJH 虚拟场景原样存（由渲染器解析）
+    // 20261012 ZJH Q9a 机械手文本协议子段（有就读；缺键取缺省口径）
+    QJsonObject oRobot;   // 20261012 ZJH robot 子段
+    if (!readObject(o, QStringLiteral("robot"), &oRobot, pErr)) return false;
+    AsmRobotMotionDef& r = m.robot;   // 20261012 ZJH 协议
+    if (!readString(oRobot, QStringLiteral("move"), QStringLiteral("motion.robot.move"), &r.strMove, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("ack"), QStringLiteral("motion.robot.ack"), &r.strAck, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("error"), QStringLiteral("motion.robot.error"), &r.strError, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("done"), QStringLiteral("motion.robot.done"), &r.strDone, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("getPos"), QStringLiteral("motion.robot.getPos"), &r.strGetPos, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("pos"), QStringLiteral("motion.robot.pos"), &r.strPos, pErr)) return false;
+    if (!readString(oRobot, QStringLiteral("posFields"), QStringLiteral("motion.robot.posFields"), &r.strPosFields, pErr)) return false;
+    if (!readBool(oRobot, QStringLiteral("waitDone"), QStringLiteral("motion.robot.waitDone"), &r.bWaitDone, pErr)) return false;
+    if (!readDouble(oRobot, QStringLiteral("z"), QStringLiteral("motion.robot.z"), &r.dZ, pErr)) return false;
+    if (!readDouble(oRobot, QStringLiteral("rx"), QStringLiteral("motion.robot.rx"), &r.dRx, pErr)) return false;
+    if (!readDouble(oRobot, QStringLiteral("ry"), QStringLiteral("motion.robot.ry"), &r.dRy, pErr)) return false;
+    if (!readInt(oRobot, QStringLiteral("decimals"), QStringLiteral("motion.robot.decimals"), &r.nDecimals, pErr)) return false;
+    if (!readDouble(oRobot, QStringLiteral("inPosMm"), QStringLiteral("motion.robot.inPosMm"), &r.dInPosMm, pErr)) return false;
+    if (!readDouble(oRobot, QStringLiteral("inPosDeg"), QStringLiteral("motion.robot.inPosDeg"), &r.dInPosDeg, pErr)) return false;
+    if (!readInt(oRobot, QStringLiteral("ackTimeoutMs"), QStringLiteral("motion.robot.ackTimeoutMs"), &r.nAckTimeoutMs, pErr)) return false;
+    if (!readInt(oRobot, QStringLiteral("pollMs"), QStringLiteral("motion.robot.pollMs"), &r.nPollMs, pErr)) return false;
     *pOut = m;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
 }
@@ -578,6 +601,28 @@ QJsonObject AssemblyDef::toJson() const {
     oMotion.insert(QStringLiteral("channel"), motion.strChannel);
     oMotion.insert(QStringLiteral("base"), motion.nBase);
     oMotion.insert(QStringLiteral("timeoutMs"), motion.nTimeoutMs);
+    // 20261012 ZJH Q9a 机械手文本协议：只在种类是 robot 时写（别的种类的老方案存一次逐字节不变）
+    if (motion.eKind == AsmMotionKind::Robot) {
+        const AsmRobotMotionDef& r = motion.robot;   // 20261012 ZJH 协议
+        QJsonObject oRobot;                          // 20261012 ZJH robot 子段（全写，现场照着改）
+        oRobot.insert(QStringLiteral("move"), r.strMove);
+        oRobot.insert(QStringLiteral("ack"), r.strAck);
+        oRobot.insert(QStringLiteral("error"), r.strError);
+        oRobot.insert(QStringLiteral("done"), r.strDone);
+        oRobot.insert(QStringLiteral("getPos"), r.strGetPos);
+        oRobot.insert(QStringLiteral("pos"), r.strPos);
+        oRobot.insert(QStringLiteral("posFields"), r.strPosFields);
+        oRobot.insert(QStringLiteral("waitDone"), r.bWaitDone);
+        oRobot.insert(QStringLiteral("z"), r.dZ);
+        oRobot.insert(QStringLiteral("rx"), r.dRx);
+        oRobot.insert(QStringLiteral("ry"), r.dRy);
+        oRobot.insert(QStringLiteral("decimals"), r.nDecimals);
+        oRobot.insert(QStringLiteral("inPosMm"), r.dInPosMm);
+        oRobot.insert(QStringLiteral("inPosDeg"), r.dInPosDeg);
+        oRobot.insert(QStringLiteral("ackTimeoutMs"), r.nAckTimeoutMs);
+        oRobot.insert(QStringLiteral("pollMs"), r.nPollMs);
+        oMotion.insert(QStringLiteral("robot"), oRobot);
+    }
     oMotion.insert(QStringLiteral("sim"), oSim);
     o.insert(QStringLiteral("motion"), oMotion);
     QJsonObject oPlc;   // 20261010 ZJH PLC 命令字触发
@@ -695,7 +740,7 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261012 ZJH Q4 评审 A-10：要有运动输出（仿真或 PLC）——没有运动输出时拍照轴位按 0 算，非线性平台的实轴目标 IK(A) 只在虚拟零位拍照时才对，
         // PLC 若照 XYθ 的习惯拿回复当增量用就成了「对偏差直接逆解」
         if (motion.eKind == AsmMotionKind::None) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台要有运动输出（仿真或 PLC）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
         }
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
@@ -714,6 +759,15 @@ bool AssemblyDef::validate(QString* pErr) const {
     // 20261010 ZJH ⑧ 运动输出
     if (motion.eKind == AsmMotionKind::Plc && motion.strChannel.trimmed().isEmpty()) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走 PLC 时要填通道名"));
+    }
+    // 20261012 ZJH Q9a 机械手文本协议：要文本通道名、协议合法、平台是机械手（别的平台没有「控制器 X / Y / Rz」可发）
+    if (motion.eKind == AsmMotionKind::Robot) {
+        if (motion.strChannel.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走机械手时要填文本通道名"));
+        if (stage.eKind != align::StageKind::Robot) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走机械手（文本协议）时运控平台要是机械手（现在是 %1）").arg(asmStageKindName(stage)));
+        }
+        QString strRobotErr;   // 20261012 ZJH 协议哪里不对
+        if (!motion.robot.validate(&strRobotErr)) return fail(pErr, strRobotErr);
     }
     if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
     // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」。

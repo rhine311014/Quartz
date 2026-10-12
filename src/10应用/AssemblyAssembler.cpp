@@ -256,6 +256,9 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             else pSlot->pRt->setMotion(pSlot->pSim);
             break;
         }
+        case assembly::AsmMotionKind::Robot:
+            // 20261012 ZJH Q9a-T2：机械手文本协议的驱动已有，接 04 文本通道在 T3（这之前装配不起来，说清楚）
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走机械手：文本通道还没接上").arg(st.strName));
         case assembly::AsmMotionKind::Plc: {
             comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.motion.strChannel);
             if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));

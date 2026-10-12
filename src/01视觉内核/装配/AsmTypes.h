@@ -42,6 +42,7 @@ enum class AsmMotionKind : int {
     None = 0,   // 20261010 ZJH 没有：当前轴位恒 0，闭环对位报配置错
     Sim = 1,    // 20261010 ZJH 仿真平台（内存里的 XYD 轴位）
     Plc = 2,    // 20261010 ZJH PLC 寄存器（通用映射 B+40..47）
+    Robot = 3,  // 20261012 ZJH Q9a 机械手控制器（通用 TCP 文本协议，motion.robot 段；只配机械手平台）
 };
 
 // 20261010 ZJH 装配错误码（设计 §5.6）；整数值 = PLC 通用映射 B+11 的错误码

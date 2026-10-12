@@ -43,6 +43,12 @@ add_library(quartz_assembly STATIC
     # 20261011 ZJH Q4-T3 平台换算：UVW / θXY 的实轴驱动外面包一层，下发前逆解、读轴后正解（引擎只看虚拟 XYD）
     AsmStageMotion.h
     AsmStageMotion.cpp
+    # 20261012 ZJH Q9a 机械手：一行一问一答的接口（01 不含 04，实现在组合根）、通用 TCP 文本协议的设置与编解码、实轴驱动（MOVE → 应答 → 等 DONE / 轮询到位，不重发）
+    AsmLineIo.h
+    AsmRobotProtocol.h
+    AsmRobotProtocol.cpp
+    AsmRobotDrive.h
+    AsmRobotDrive.cpp
     # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、临时参数下发、完成整理）与 PLC 命令字轮询（握手状态机）
     AsmTriggerHub.h
     AsmTriggerHub.cpp

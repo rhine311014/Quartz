@@ -156,7 +156,9 @@ TEST_CASE("Q1-1 装配定义: 读入时类型不对点名报错——位置不�
     CHECK(strErr.contains(QStringLiteral("side")));
     CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "P", "camera": "C", "role": "target", "mount": "flying"}]})"), &d, &strErr));
     CHECK(strErr.contains(QStringLiteral("flying")));
-    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "robot"}})"), &d, &strErr));
+    // 20261012 ZJH Q9a-T2：robot 收下了（机械手文本协议）；认不出的照旧拒，并点名认得的（含 robot）
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "fieldbus"}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("fieldbus")));
     CHECK(strErr.contains(QStringLiteral("robot")));
     // 20261011 ZJH Q4-T2：UVW / θXY 收下了；缺轴平台（XY 等）照旧拒，并点名认得的三种
     CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "XY"}})"), &d, &strErr));
@@ -682,4 +684,70 @@ TEST_CASE("Q9a-T1 assembly def: robot platform validation — needs a motion out
     e = d;
     e.stage.robot.vBase.dX = 1e6;   // 20261012 ZJH 基座超出
     CHECK(why(e).contains(QStringLiteral("基座")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a-T2 机械手运动输出（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.2、§1.4）
+// ============================================================================
+
+TEST_CASE("Q9a-T2 assembly def: robot motion round trip — kind robot, text channel, every protocol key; other kinds write no robot key; wrong types named with the full path") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "ROBOT"},
+        "motion": {"kind": "robot", "channel": "arm", "timeoutMs": 15000,
+                   "robot": {"move": "P {x} {y} {z} {rz}", "ack": "ACK", "error": "NG", "done": "FIN", "getPos": "WHERE", "pos": "AT",
+                             "posFields": "x,y,z,rz", "waitDone": false, "z": 35, "rx": 0, "ry": 0, "decimals": 2,
+                             "inPosMm": 0.02, "inPosDeg": 0.05, "ackTimeoutMs": 800, "pollMs": 40}}})"), &d, &strErr));
+    CHECK(d.motion.eKind == AsmMotionKind::Robot);
+    CHECK(d.motion.strChannel == QStringLiteral("arm"));
+    CHECK(d.motion.robot.strMove == QStringLiteral("P {x} {y} {z} {rz}"));
+    CHECK(d.motion.robot.strDone == QStringLiteral("FIN"));
+    CHECK(d.motion.robot.strPosFields == QStringLiteral("x,y,z,rz"));
+    CHECK_FALSE(d.motion.robot.bWaitDone);
+    CHECK(d.motion.robot.dZ == 35.0);
+    CHECK(d.motion.robot.nDecimals == 2);
+    CHECK(d.motion.robot.nAckTimeoutMs == 800);
+    CHECK(d.motion.robot.nPollMs == 40);
+    const QJsonObject oMotion = d.toJson().value(QStringLiteral("motion")).toObject();
+    CHECK(oMotion.value(QStringLiteral("kind")).toString() == QStringLiteral("robot"));
+    const QJsonObject oRobot = oMotion.value(QStringLiteral("robot")).toObject();
+    CHECK(oRobot.size() == 16);   // 20261012 ZJH 全写，现场照着改
+    CHECK(oRobot.value(QStringLiteral("getPos")).toString() == QStringLiteral("WHERE"));
+    CHECK(oRobot.value(QStringLiteral("inPosDeg")).toDouble() == 0.05);
+    AssemblyDef back;   // 20261012 ZJH 读回来逐字段一样
+    REQUIRE(AssemblyDef::fromJson(d.toJson(), &back, &strErr));
+    CHECK(back.motion.robot == d.motion.robot);
+    // 20261012 ZJH 别的种类不写 robot 键（老方案存一次逐字节不变）
+    AssemblyDef s;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "sim"}})"), &s, &strErr));
+    CHECK_FALSE(s.toJson().value(QStringLiteral("motion")).toObject().contains(QStringLiteral("robot")));
+    // 20261012 ZJH 写法不对点名完整路径；种类认不出时列出认得的
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "robot", "robot": {"waitDone": "yes"}}})"), &s, &strErr));
+    CHECK(strErr.contains(QStringLiteral("motion.robot.waitDone")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "arm"}})"), &s, &strErr));
+    CHECK(strErr.contains(QStringLiteral("robot")));
+}
+
+TEST_CASE("Q9a-T2 assembly def: robot motion validation — needs a text channel, a robot stage and a valid protocol; the protocol problem is named") {
+    AssemblyDef d = twoPointDef();   // 20261012 ZJH 合法位置表
+    d.stage.eKind = quartz::align::StageKind::Robot;
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    d.motion.eKind = AsmMotionKind::Robot;
+    d.motion.strChannel = QStringLiteral("arm");
+    REQUIRE(why(d).isEmpty());
+    AssemblyDef e = d;
+    e.motion.strChannel = QStringLiteral(" ");   // 20261012 ZJH 没填通道
+    CHECK(why(e).contains(QStringLiteral("文本通道")));
+    e = d;
+    e.stage.eKind = quartz::align::StageKind::Xyd;   // 20261012 ZJH XYθ 平台配机械手运动输出
+    e.platform.sign = quartz::align::AxisSign{};
+    CHECK(why(e).contains(QStringLiteral("运控平台要是机械手")));
+    CHECK(why(e).contains(QStringLiteral("XYθ")));
+    e = d;
+    e.motion.robot.strMove = QStringLiteral("MOVE {x},{y}");   // 20261012 ZJH 协议坏了
+    CHECK(why(e).contains(QStringLiteral("{rz}")));
+    // 20261012 ZJH 机械手平台没有运动输出：说法里列出三种
+    e = d;
+    e.motion.eKind = AsmMotionKind::None;
+    CHECK(why(e).contains(QStringLiteral("仿真、PLC 或机械手")));
 }

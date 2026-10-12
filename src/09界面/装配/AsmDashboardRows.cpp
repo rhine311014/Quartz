@@ -53,6 +53,9 @@ QString motionNote(const assembly::AssemblyDef& def) {
         }
         return str;
     }
+    case assembly::AsmMotionKind::Robot:  // 20261012 ZJH Q9a 机械手文本协议
+        return QCoreApplication::translate("AsmDashboardRows", "机械手：文本通道 %1，目标换成控制器 X / Y / Rz 下发（%2）")
+            .arg(motion.strChannel, motion.robot.bWaitDone ? QCoreApplication::translate("AsmDashboardRows", "等到位行") : QCoreApplication::translate("AsmDashboardRows", "轮询到位"));
     }
     return QString();   // 20261011 ZJH 越界值：不说
 }

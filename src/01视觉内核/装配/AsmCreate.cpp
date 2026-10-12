@@ -87,6 +87,7 @@ QString settingsText(const AssemblyDef& def) {
     case AsmMotionKind::None: strMotion = QStringLiteral("无"); break;                                       // i18n: skip（审计照旧中文）
     case AsmMotionKind::Sim: strMotion = QStringLiteral("仿真"); break;                                      // i18n: skip（审计照旧中文）
     case AsmMotionKind::Plc: strMotion = QStringLiteral("PLC(%1)").arg(def.motion.strChannel); break;       // 20261011 ZJH 带通道名
+    case AsmMotionKind::Robot: strMotion = QStringLiteral("机械手(%1)").arg(def.motion.strChannel); break;   // 20261012 ZJH Q9a 文本通道名   // i18n: skip（审计照旧中文）
     }
     const QString strTrigger = def.plc.bEnabled ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel) : QStringLiteral("手动");   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
@@ -240,6 +241,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.stage = def.stage;                                  // 20261011 ZJH Q4-T6 物理平台（构型、UVW 参数、θXY 轴向）
     merged.motion.eKind = def.motion.eKind;                    // 20261011 ZJH 运动输出种类
     merged.motion.strChannel = def.motion.strChannel;          // 20261011 ZJH 运动输出通道
+    merged.motion.robot = def.motion.robot;                    // 20261012 ZJH Q9a 机械手文本协议（向导管）
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段
@@ -268,6 +270,7 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
     // 20261011 ZJH 其余向导管的字段（与 applyAssemblySettings 的合并清单一一对应）
     return a.platform.sign.nX == b.platform.sign.nX && a.platform.sign.nY == b.platform.sign.nY && a.platform.sign.nD == b.platform.sign.nD
            && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
+           && (a.motion.eKind != AsmMotionKind::Robot || a.motion.robot == b.motion.robot)   // 20261012 ZJH Q9a 机械手协议只在走机械手时算
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
 }
