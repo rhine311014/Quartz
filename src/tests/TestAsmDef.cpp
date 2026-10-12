@@ -612,3 +612,74 @@ TEST_CASE("Q4R-A10 装配定义：UVW / θXY 工位要有运动输出（仿真�
     d.stage.eKind = quartz::align::StageKind::Xyd;
     CHECK(why(d).isEmpty());
 }
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 机械手平台（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.2）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 assembly def: ROBOT platform round trip; signs, base and range go into stage.robot, the logical sign is +1; missing keys take defaults; wrong types and unknown types are named") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "ROBOT", "signX": -1, "signY": 1, "signD": -1, "baseX": 12.5, "baseY": -40, "rMin": 150, "rMax": 750}})"), &d, &strErr));
+    CHECK(d.stage.eKind == quartz::align::StageKind::Robot);
+    CHECK(d.stage.robot.sign.nX == -1);
+    CHECK(d.stage.robot.sign.nY == 1);
+    CHECK(d.stage.robot.sign.nD == -1);
+    CHECK(d.stage.robot.vBase.dX == 12.5);
+    CHECK(d.stage.robot.vBase.dY == -40.0);
+    CHECK(d.stage.robot.dRMin == 150.0);
+    CHECK(d.stage.robot.dRMax == 750.0);
+    CHECK(d.platform.sign.nX == 1);   // 20261012 ZJH 逻辑轴向 +1（物理方向在机械手参数里）
+    CHECK(d.platform.sign.nY == 1);
+    CHECK(d.platform.sign.nD == 1);
+    const QJsonObject oPlat = d.toJson().value(QStringLiteral("platform")).toObject();
+    CHECK(bytesOf(oPlat) == bytesOf(obj(R"({"type": "ROBOT", "signX": -1, "signY": 1, "signD": -1, "baseX": 12.5, "baseY": -40, "rMin": 150, "rMax": 750})")));
+    // 20261012 ZJH 缺键取缺省：轴向 (+1, −1, −1)、基座在控制器原点、工作范围 0–600 mm
+    AssemblyDef e;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "ROBOT"}})"), &e, &strErr));
+    CHECK(e.stage.robot.sign.nX == 1);
+    CHECK(e.stage.robot.sign.nY == -1);
+    CHECK(e.stage.robot.sign.nD == -1);
+    CHECK(e.stage.robot.vBase.dX == 0.0);
+    CHECK(e.stage.robot.dRMin == 0.0);
+    CHECK(e.stage.robot.dRMax == 600.0);
+    CHECK(e.platform.sign.nY == 1);
+    // 20261012 ZJH 写法不对点名完整路径；平台类型认不出时列出认得的
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "ROBOT", "rMax": "big"}})"), &e, &strErr));
+    CHECK(strErr.contains(QStringLiteral("platform.rMax")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "ROBOT", "signY": 0.5}})"), &e, &strErr));
+    CHECK(strErr.contains(QStringLiteral("platform.signY")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "SCARA"}})"), &e, &strErr));
+    CHECK(strErr.contains(QStringLiteral("ROBOT")));
+}
+
+TEST_CASE("Q9a-T1 assembly def: robot platform validation — needs a motion output, logical sign must be +1, direct drive only; signs, base and range named") {
+    AssemblyDef d = twoPointDef();   // 20261012 ZJH 合法位置表
+    d.stage.eKind = quartz::align::StageKind::Robot;
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    d.motion.eKind = AsmMotionKind::Sim;
+    REQUIRE(why(d).isEmpty());
+    AssemblyDef e = d;
+    e.motion.eKind = AsmMotionKind::None;   // 20261012 ZJH 没有运动输出
+    CHECK(why(e).contains(QStringLiteral("运动输出")));
+    CHECK(why(e).contains(QStringLiteral("机械手")));
+    e = d;
+    e.platform.sign = quartz::align::AxisSign{};   // 20261012 ZJH 逻辑轴向 (1,−1,−1)：两层符号会叠错
+    CHECK(why(e).contains(QStringLiteral("+1")));
+    e = d;
+    e.platform.eDDrive = quartz::align::DDriveType::Line;   // 20261012 ZJH 直线驱动只对 XYθ 有意义
+    CHECK(why(e).contains(QStringLiteral("直线驱动")));
+    e = d;
+    e.stage.robot.sign.nY = 0;   // 20261012 ZJH 控制器 Y 的方向
+    CHECK(why(e).contains(QStringLiteral("机械手 Y 轴")));
+    e = d;
+    e.stage.robot.sign.nD = 3;   // 20261012 ZJH 控制器 Rz 的方向
+    CHECK(why(e).contains(QStringLiteral("Rz")));
+    e = d;
+    e.stage.robot.dRMin = 700.0;   // 20261012 ZJH 内半径大于外半径
+    CHECK(why(e).contains(QStringLiteral("工作范围")));
+    CHECK(why(e).contains(QStringLiteral("700")));
+    e = d;
+    e.stage.robot.vBase.dX = 1e6;   // 20261012 ZJH 基座超出
+    CHECK(why(e).contains(QStringLiteral("基座")));
+}

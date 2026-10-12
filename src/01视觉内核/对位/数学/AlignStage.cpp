@@ -295,6 +295,10 @@ std::string stageAxisName(const StageParam& param, int nIndex) {
         static const char* const s_arr[] = {"X", "Y", "θ"};   // 20261011 ZJH θXY
         return s_arr[nIndex];
     }
+    case StageKind::Robot: {
+        static const char* const s_arr[] = {"X", "Y", "Rz"};   // 20261012 ZJH Q9a 机械手（控制器的轴名）
+        return s_arr[nIndex];
+    }
     case StageKind::Uvw:
         break;
     }
@@ -355,6 +359,18 @@ AlignStatus validateStageParam(const StageParam& param, int* pnBadAxis, StagePar
         }
         return AlignStatus::Ok;
     }
+    case StageKind::Robot: {
+        const RobotParam& r = param.robot;   // 20261012 ZJH Q9a 机械手参数
+        const int arrSign[3] = {r.sign.nX, r.sign.nY, r.sign.nD};   // 20261012 ZJH 控制器 X / Y / Rz 的方向
+        for (int i = 0; i < 3; ++i) {
+            if (arrSign[i] != 1 && arrSign[i] != -1) return bad(i, StageParamIssue::Sigma);   // 20261012 ZJH 只收 ±1
+        }
+        // 20261012 ZJH 基座：有限且在 ±100000 mm 里（NaN 也拒）
+        if (!(std::fabs(r.vBase.dX) <= kRobotBaseMaxMm) || !(std::fabs(r.vBase.dY) <= kRobotBaseMaxMm)) return bad(-1, StageParamIssue::RobotBase);
+        // 20261012 ZJH 工作范围：0 ≤ 内半径 < 外半径 ≤ 5000（NaN 也拒）
+        if (!(r.dRMin >= 0.0 && r.dRMin < r.dRMax && r.dRMax <= kRobotRangeMaxMm)) return bad(-1, StageParamIssue::RobotRange);
+        return AlignStatus::Ok;
+    }
     case StageKind::Uvw:
         break;
     }
@@ -408,6 +424,19 @@ AlignStatus stageInverse(const StageParam& param, const Pose& pose, AxisVec* pOu
         *pOut = out;
         return AlignStatus::Ok;
     }
+    case StageKind::Robot: {                       // 20261012 ZJH Q9a 机械手：控制器 = sign ⊙ 平台
+        const AxisSign& s = param.robot.sign;      // 20261012 ZJH 控制器轴向
+        AxisVec out;
+        out.nCount = 3;
+        out.arrV = {pose.dX * s.nX, pose.dY * s.nY, pose.dDeg * s.nD, 0.0};
+        // 20261012 ZJH 下发目标（余量 0）核工作范围：TCP 到基座的平面距离在 [内半径, 外半径] 才够得着（边界算够得着）
+        if (dSlackDeg == 0.0) {
+            const double dReach = robotReachMm(param.robot, pose);   // 20261012 ZJH 到基座的距离
+            if (!(dReach >= param.robot.dRMin && dReach <= param.robot.dRMax)) return AlignStatus::OutOfRange;
+        }
+        *pOut = out;
+        return AlignStatus::Ok;
+    }
     case StageKind::Uvw:
         return uvwInverse(param.uvw, pose, pOut, dSlackDeg);   // 20261011 ZJH UVW（20261012 ZJH 带余量；θXY / XYθ 没有允许转角，余量不起作用）
     }
@@ -436,10 +465,21 @@ AlignStatus stageForward(const StageParam& param, const AxisVec& axes, Pose* pOu
         *pOut = out;
         return AlignStatus::Ok;
     }
+    case StageKind::Robot: {                       // 20261012 ZJH Q9a 机械手：平台 = sign ⊙ 控制器（±1 自己就是逆）
+        const AxisSign& s = param.robot.sign;      // 20261012 ZJH 控制器轴向
+        *pOut = Pose{axes.arrV[0] * s.nX, axes.arrV[1] * s.nY, axes.arrV[2] * s.nD};
+        return AlignStatus::Ok;                    // 20261012 ZJH 读数不核工作范围（机械手自己就在那里）
+    }
     case StageKind::Uvw:
         return uvwForward(param.uvw, axes, pOut, pDiag);   // 20261011 ZJH UVW（20261012 ZJH 矛盾时写诊断）
     }
     return AlignStatus::InvalidArgument;   // 20261011 ZJH 不认得的构型（防御）
+}
+
+double robotReachMm(const RobotParam& robot, const Pose& pose) {
+    const double dX = pose.dX * robot.sign.nX - robot.vBase.dX;   // 20261012 ZJH 控制器 X 相对基座
+    const double dY = pose.dY * robot.sign.nY - robot.vBase.dY;   // 20261012 ZJH 控制器 Y 相对基座
+    return std::hypot(dX, dY);                                   // 20261012 ZJH 平面距离
 }
 
 AlignStatus stageIncrement(const StageParam& param, const Pose& poseEnd, const Pose& poseDelta, AxisVec* pOut) {

@@ -583,3 +583,92 @@ TEST_CASE("Q4R-A2 标定走位先把全部走位点逆解核一遍：转不到�
     rig2.run(AsmAction::Calibrate, &t2);
     CHECK(t2.scalar(trunk::kCalibWalk + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::CaptureFailed));
 }
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 机械手平台的标定与全流程（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.1、裁定 Q9a-R1 / R2）：
+// 平面机械手在虚拟 XYθ 里就是一台 XYθ——标定走位逐点经「平台 → 控制器」换算下发、仿真平台存控制器 X / Y / Rz，场景按换回来的虚拟位姿出 Mark。
+// 基座放在控制器 (−300, 0)（工作区离基座 300 mm，像现场的 SCARA），工作范围 150–500 mm
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 机械手平台：基座 (−300, 0)、工作范围 [dRMin, dRMax]，其余缺省（轴向 (+1, −1, −1)）
+quartz::align::StageParam robotStageOf(double dRMin = 150.0, double dRMax = 500.0) {
+    quartz::align::StageParam p;                            // 20261012 ZJH 物理平台参数
+    p.eKind = quartz::align::StageKind::Robot;              // 20261012 ZJH 机械手
+    p.robot.vBase = quartz::align::Vec2{-300.0, 0.0};       // 20261012 ZJH 基座在控制器坐标
+    p.robot.dRMin = dRMin;                                  // 20261012 ZJH 内半径
+    p.robot.dRMax = dRMax;                                  // 20261012 ZJH 外半径
+    return p;                                               // 20261012 ZJH 交回
+}
+
+}   // namespace
+
+TEST_CASE("Q9a-T1 robot stage calibration and full flow (step rig, N = 2): calibration walk through the controller conversion reproduces the true H and returns to the bench; full flow converges with true residual < 0.005 mm / 0.005 deg; controller axes in the loop output") {
+    const quartz::align::StageParam stage = robotStageOf();
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stage);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261012 ZJH 用例不等平台稳定
+    voidAllCalibs(rig);                                                      // 20261012 ZJH 从没标定起
+    const Axis3 a0 = rig.virtualPose();                                      // 20261012 ZJH 基准位姿（虚拟）
+    const quartz::align::AxisVec ax0 = rig.pStage->axes();                   // 20261012 ZJH 基准时的控制器 X / Y / Rz
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+    }
+    // 20261012 ZJH 标定的 H 与真标定吻合、Q = 虚拟基准位姿
+    for (int p = 1; p <= 2; ++p) {
+        CalibInfo obj;
+        REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机%1").arg(p), AsmRole::Object, &obj));
+        CHECK(obj.bValid);
+        CHECK(hDiff(obj, rig.scene.trueCalib(p, a0)) <= 1e-9);
+        CHECK(obj.axisBench.dX == doctest::Approx(a0.dX).scale(1.0));
+        CHECK(obj.axisBench.dD == doctest::Approx(a0.dD).scale(1.0));
+    }
+    // 20261012 ZJH 走完回到基准：控制器三根轴逐根回到起点
+    const quartz::align::AxisVec axEnd = rig.pStage->axes();
+    REQUIRE(axEnd.nCount == 3);
+    for (int i = 0; i < 3; ++i) CHECK(axEnd.arrV[static_cast<std::size_t>(i)] == doctest::Approx(ax0.arrV[static_cast<std::size_t>(i)]).scale(1.0));
+    // 20261012 ZJH 全流程：收敛、复检通过、真实残差 < 0.005 mm / 0.005°
+    quartz::abi::ResultTable tf;
+    rig.run(AsmAction::Full, &tf);
+    INFO("闭环：", tf.scalar(QStringLiteral("闭环对位.err")).value(0).toInt());
+    CHECK(tf.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    CHECK(tf.scalar(QStringLiteral("复检.ok")).value(0).toBool());
+    double dMm = 0.0, dDeg = 0.0;
+    rig.scene.residual(rig.virtualPose(), &dMm, &dDeg);
+    CHECK(dMm < 0.005);
+    CHECK(dDeg < 0.005);
+    // 20261012 ZJH 闭环节点的实轴目标 = 控制器 X / Y / Rz（走到率 1：就是平台最后的读数）；= sign ⊙ 虚拟位姿
+    CHECK(tf.scalar(QStringLiteral("闭环对位.stageAxisCount")).value(0).toInt() == 3);
+    const quartz::align::AxisVec axNow = rig.pStage->axes();
+    const Axis3 vNow = rig.virtualPose();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(tf.scalar(QStringLiteral("闭环对位.stageAxis%1").arg(i + 1)).value(0).toDouble() == doctest::Approx(axNow.arrV[static_cast<std::size_t>(i)]).scale(1.0));
+    }
+    CHECK(axNow.arrV[1] == doctest::Approx(-vNow.dY).scale(1.0));   // 20261012 ZJH 控制器 Y = −平台 y
+    CHECK(axNow.arrV[2] == doctest::Approx(-vNow.dD).scale(1.0));   // 20261012 ZJH 控制器 Rz = −平台 d
+}
+
+TEST_CASE("Q9a-T1 robot stage: a closed-loop target outside the working range is refused before anything moves, naming the distance and the range") {
+    // 20261012 ZJH 工作范围收成 299.95–300.05 mm：基准位置（离基座 300 mm）够得着，闭环要走的 0.3 mm 级位移够不着
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, robotStageOf(299.95, 300.05));
+    const quartz::align::AxisVec ax0 = rig.pStage->axes();   // 20261012 ZJH 起点
+    const int nMoves = rig.pStage->moveCount();               // 20261012 ZJH 下发次数
+    quartz::abi::ResultTable tf;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Full, &tf);
+    const auto* pLoop = quartz::test::asmNodeOf(rep, trunk::kLoop);
+    REQUIRE(pLoop != nullptr);
+    INFO(pLoop->strErr.toStdString());
+    // 20261012 ZJH 够不着 = 超限判 NG（同 UVW 转不到：工件 / 设定的事，不是干不成），没收敛
+    CHECK(tf.scalar(QStringLiteral("闭环对位.err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    CHECK_FALSE(tf.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    CHECK(pLoop->strErr.contains(QStringLiteral("够不着")));
+    CHECK(pLoop->strErr.contains(QStringLiteral("299.95–300.05")));
+    CHECK(rig.pStage->moveCount() == nMoves);   // 20261012 ZJH 一步都没走
+    const quartz::align::AxisVec axEnd = rig.pStage->axes();
+    for (int i = 0; i < 3; ++i) CHECK(axEnd.arrV[static_cast<std::size_t>(i)] == ax0.arrV[static_cast<std::size_t>(i)]);
+}

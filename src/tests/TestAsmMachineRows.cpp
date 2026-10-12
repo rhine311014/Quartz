@@ -184,3 +184,11 @@ TEST_CASE("Q8R-B rows unfollow anchor: target centroid rounded to the 3 shown de
     CHECK(vNone.dX == 0.0);
     CHECK(vNone.dY == 0.0);
 }
+
+// 20261012 ZJH Q9a-T1 图例：机械手平台那一行
+TEST_CASE("Q9a-T1 rows legend: a robot stage has its own stage text naming X / Y / Rz") {
+    qa::AsmMachineScene s;
+    s.vecAxes.push_back(qa::AsmMachineAxis());
+    s.eStage = qal::StageKind::Robot;
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("运控平台 机械手 X / Y / Rz（零位）"));
+}

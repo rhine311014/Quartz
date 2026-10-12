@@ -95,6 +95,10 @@ public:
     bool uvwBoxVisible() const;                            // UVW 参数区露着没有
     bool uvwSpinsTrackKeys() const;                        // 20261012 ZJH Q4 评审 B-7：UVW 数值框有没有哪个每敲一个键就算一次改动
     QString signButtonText(int nAxis) const;               // 轴向按钮的字（藏着时返回空）
+    // 20261012 ZJH Q9a-T1 机械手参数区的用例口子（与在框里改数同一条路）
+    bool robotBoxVisible() const;                          // 机械手参数区露着没有
+    bool setRobotBaseUi(double dX, double dY);             // 基座 X / Y 框里改数
+    bool setRobotRangeUi(double dRMin, double dRMax);      // 内 / 外半径框里改数
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -181,6 +185,13 @@ private:
     QDoubleSpinBox* m_pUvwAxisX[4] = {nullptr, nullptr, nullptr, nullptr};          // 连接点 x
     QDoubleSpinBox* m_pUvwAxisY[4] = {nullptr, nullptr, nullptr, nullptr};          // 连接点 y
     QPushButton* m_pUvwAxisSign[4] = {nullptr, nullptr, nullptr, nullptr};          // 方向 σ
+    // ---- 20261012 ZJH Q9a-T1 机械手参数区（只在机械手时露）：基座（控制器坐标）、工作范围（TCP 到基座的平面距离）----
+    QLabel* m_pRobotLbl = nullptr;           // 行标签「机械手参数」
+    QWidget* m_pRobotBox = nullptr;          // 参数区
+    QDoubleSpinBox* m_pRobotBaseX = nullptr; // 基座 X（mm）
+    QDoubleSpinBox* m_pRobotBaseY = nullptr; // 基座 Y（mm）
+    QDoubleSpinBox* m_pRobotRMin = nullptr;  // 内半径（mm）
+    QDoubleSpinBox* m_pRobotRMax = nullptr;  // 外半径（mm）
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表

@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 18:21 - Q9a-T1 机械手作为运控平台构型
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `src/01视觉内核/装配/AsmTriggerHub.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineRows.cpp`, `src/tests/TestAlignStageRobot.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmMotion.cpp`、`TestAsmCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmMachine.cpp`、`TestAsmMachineRows.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md`、`docs/superpowers/plans/2026-10-12-q9a-robot-stage.md`、`docs/superpowers/research/2026-10-12-q9-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q9 拆成 Q9a / Q9b，本段先做 Q9a。运控平台加「机械手」构型（平面机械手在虚拟 XYθ 里就是一台 XYθ）：控制器 X / Y / Rz = 轴向 ⊙ 平台位姿，下发目标核工作范围（TCP 到基座的平面距离，边界算够得着，读数来的位姿不核）；方案 `platform.type = "ROBOT"`（轴向、基座、内外半径），逻辑轴向 +1、要有运动输出；报错点名轴向 / 基座 / 范围、「够不着」写距离与范围；新建工位的平台选项放开「机械手」，向导第 1 步加机械手参数区（基座、内外半径；轴向按钮第三根叫 Rz；换平台记得住）；机台示意按控制器方向画 X / Y / Rz、工作范围按平台参数画（Q8 的机台设置圆环在机械手平台不画、机台页那一栏灰掉）；构型名统一一处。用例：对位库 4 条、定义 2 条、平台换算 1 条、标定与全流程 2 条（收敛、够不着判 NG 不动）、建工位比较 1 条、向导模型 2 条、机台示意 2 条、界面场景 wizardrobot；变异 35 处全红（「选机械手不取记忆」补了读回非机械手定义的用例后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 17:37 - Q8 收尾：译文、文档与闸门
 - **修改文件**: `resources/i18n/quartz_en.ts`, `src/01视觉内核/装配/AsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q8-machine.png`, `HANDOFF.md`, `DEVLOG.md`
 - **修改类型**: 修改

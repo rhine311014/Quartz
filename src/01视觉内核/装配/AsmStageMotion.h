@@ -30,6 +30,8 @@ private:
 
 // 20261011 ZJH 实轴读数的一句话：「X1=0.899 X2=1.496 Y=1.006」（轴名不译，3 位小数）
 QString asmAxesText(const align::StageParam& stage, const align::AxisVec& axes);
+// 20261012 ZJH Q9a 构型名（UVW / θXY / XYθ 不译，机械手要译）：报错与回复里点名平台用（原是本文件的私有函数，中枢也要用）
+QString asmStageKindName(const align::StageParam& stage);
 // 20261011 ZJH 逆解失败的一句话（运动输出节点、看板共用）：「UVW 逆解：目标转角 12.0000° 超出允许的 ±10°（平台转不到）」。
 // 20261012 ZJH Q4 评审 A-5：bStartPose 真 = 这是拍照时的位姿（算增量的起点），说「拍照时」不说「目标」；转角 4 位小数（边上不会出现 10.000 超出 ±10.000）
 QString asmStageInverseError(const align::StageParam& stage, const align::Pose& pose, align::AlignStatus eStatus, bool bStartPose = false);

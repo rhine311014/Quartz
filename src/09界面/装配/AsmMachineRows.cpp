@@ -97,6 +97,7 @@ QVector<AsmMachineLegendRow> asmMachineLegend(const assembly::AsmMachineScene& s
         case align::StageKind::Uvw: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 UVW（连接点，零位）"); break;
         case align::StageKind::Dxy: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 θXY（零位）"); break;
         case align::StageKind::Xyd: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 XYθ（零位）"); break;
+        case align::StageKind::Robot: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 机械手 X / Y / Rz（零位）"); break;   // 20261012 ZJH Q9a
         }
         vecRows.push_back({AsmMachineItem::StageAxis, strStage});
     }

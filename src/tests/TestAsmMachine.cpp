@@ -1725,3 +1725,57 @@ TEST_CASE("Q8R-B scene equality: any single field changed makes two scenes diffe
     CHECK(vKeep.dX == -9.0);
     CHECK(vKeep.dY == -9.0);
 }
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 机台示意：机械手平台（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3、裁定 Q9a-R7）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 machine scene robot stage: X / Y / Rz arrows at the origin along the controller directions; the working range ring comes from the stage (base converted into the machine frame); the machine-settings ring is not drawn and a note says so") {
+    AssemblyDef d;   // 20261012 ZJH 机械手：控制器方向 (−1, +1, −1)、基座 (−300, 20)、工作范围 150–500
+    d.stage.eKind = qal::StageKind::Robot;
+    d.stage.robot.sign = qal::AxisSign{-1, 1, -1};
+    d.stage.robot.vBase = qal::Vec2{-300.0, 20.0};
+    d.stage.robot.dRMin = 150.0;
+    d.stage.robot.dRMax = 500.0;
+    d.platform.sign = qal::AxisSign{1, 1, 1};
+    AsmMachineInput in;
+    in.pDef = &d;
+    AsmMachineScene s = asmMachineScene(in);
+    CHECK(s.eStage == qal::StageKind::Robot);
+    REQUIRE(s.vecAxes.size() == 3);
+    const AsmMachineAxis* pX = findAxis(s, QStringLiteral("X"));
+    const AsmMachineAxis* pY = findAxis(s, QStringLiteral("Y"));
+    const AsmMachineAxis* pRz = findAxis(s, QStringLiteral("Rz"));
+    REQUIRE(pX != nullptr);
+    REQUIRE(pY != nullptr);
+    REQUIRE(pRz != nullptr);
+    CHECK(sameVec(pX->vAt, qal::Vec2{}));
+    CHECK(sameVec(pX->vDir, qal::Vec2{-1.0, 0.0}));   // 20261012 ZJH 控制器 +X = 平台 −x
+    CHECK(sameVec(pY->vDir, qal::Vec2{0.0, 1.0}));    // 20261012 ZJH 控制器 +Y = 平台 +y
+    CHECK(pRz->bAngle);
+    CHECK(pRz->nSign == -1);                           // 20261012 ZJH Rz 正向 = 平台逆时针
+    CHECK(s.vecTable.isEmpty());
+    // 20261012 ZJH 工作范围：基座换到机台系 = sign ⊙ 基座 = (300, 20)
+    CHECK(s.bRobot);
+    CHECK(sameVec(s.vRobot, qal::Vec2{300.0, 20.0}));
+    CHECK(s.dRobotRMin == 150.0);
+    CHECK(s.dRobotRMax == 500.0);
+    CHECK_FALSE(s.lstNotes.join(QLatin1Char('|')).contains(QStringLiteral("平台参数")));   // 20261012 ZJH 机台设置没开机械手范围：不说
+    // 20261012 ZJH 机台设置里另开了一个机械手范围：机械手平台不画它、说明点一句
+    d.machine.bRobot = true;
+    d.machine.dRobotX = 1.0;
+    d.machine.dRobotRMax = 50.0;
+    s = asmMachineScene(in);
+    CHECK(sameVec(s.vRobot, qal::Vec2{300.0, 20.0}));
+    CHECK(s.dRobotRMax == 500.0);
+    CHECK(s.lstNotes.join(QLatin1Char('|')).contains(QStringLiteral("平台参数")));
+    // 20261012 ZJH 不是机械手平台：照旧画机台设置里的那一个
+    AssemblyDef x = d;
+    x.stage.eKind = qal::StageKind::Xyd;
+    x.platform.sign = qal::AxisSign{};
+    in.pDef = &x;
+    s = asmMachineScene(in);
+    CHECK(s.bRobot);
+    CHECK(sameVec(s.vRobot, qal::Vec2{1.0, 0.0}));
+    CHECK(s.dRobotRMax == 50.0);
+}

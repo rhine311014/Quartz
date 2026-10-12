@@ -142,7 +142,7 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     pSetV->addSpacing(6);
     pSetV->addWidget(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "机械手工作范围")));
     m_pRobot = new QCheckBox(QCoreApplication::translate("AsmMachinePanel", "显示"), pSet);
-    m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（机械手的正式定义在 Q9 接入）"));
+    m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；机械手平台的工作范围在平台参数里）"));
     pSetV->addWidget(m_pRobot);
     auto* pRobotForm = new QFormLayout();   // 20261012 ZJH 基座与半径
     pRobotForm->setContentsMargins(0, 0, 0, 0);
@@ -196,6 +196,7 @@ void AsmMachinePanel::setStation(const QString& strStation, const assembly::Asse
     const bool bNew = strStation != m_strStation;   // 20261012 ZJH 换了工位
     m_strStation = strStation;
     m_machine = def.machine;     // 20261012 ZJH 设置栏先按定义回填
+    m_bRobotStage = def.stage.eKind == align::StageKind::Robot;   // 20261012 ZJH Q9a 机械手平台：机械手范围那一栏灰掉
     // 20261012 ZJH 换了工位：上一个工位的东西都作废
     if (bNew) {
         setStatus(QString(), false);                      // 20261012 ZJH 状态
@@ -257,7 +258,11 @@ void AsmMachinePanel::fillSettings(bool bForce) {
     m_pDxfDeg->setEnabled(bHasDxf);
     m_pDxfX->setEnabled(bHasDxf && !m_machine.bDxfFollow);
     m_pDxfY->setEnabled(bHasDxf && !m_machine.bDxfFollow);
-    for (QDoubleSpinBox* pSpin : {m_pRobotX, m_pRobotY, m_pRobotRMin, m_pRobotRMax}) pSpin->setEnabled(m_machine.bRobot);
+    // 20261012 ZJH Q9a 机械手平台：工作范围按平台参数画（裁定 Q9a-R7），这一栏整栏灰掉并说明在哪改
+    m_pRobot->setEnabled(!m_bRobotStage);
+    m_pRobot->setToolTip(m_bRobotStage ? QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在新建装配工位的向导里改）")
+                                       : QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；机械手平台的工作范围在平台参数里）"));
+    for (QDoubleSpinBox* pSpin : {m_pRobotX, m_pRobotY, m_pRobotRMin, m_pRobotRMax}) pSpin->setEnabled(m_machine.bRobot && !m_bRobotStage);
     m_bFilling = false;   // 20261012 ZJH 回填完
 }
 

@@ -237,7 +237,7 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK(choiceOf(plat, QStringLiteral("xyd")).bAvailable);
     CHECK(choiceOf(plat, QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组、θXY 模组能选了
     CHECK(choiceOf(plat, QStringLiteral("dxy")).bAvailable);
-    CHECK(choiceOf(plat, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceOf(plat, QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手（平面）能选了
     const QVector<AsmChoice> mount = asmMountChoices();
     CHECK(choiceOf(mount, QStringLiteral("fixed")).bAvailable);
     CHECK(choiceOf(mount, QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
@@ -560,4 +560,46 @@ TEST_CASE("Q4R-B4 向导改设置：UVW 只改一根轴的方向 σ、只改一�
     dn.platform.sign = quartz::align::AxisSign{1, 1, 1};
     REQUIRE_MESSAGE(createAssemblyStation(&sol2, QStringLiteral("装配9"), dn, &chg, &strErr), strErr.toStdString());
     CHECK(audit.last(QStringLiteral("新建装配工位/装配9")).contains(QStringLiteral("UVW(")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 向导改设置带机械手平台（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 settings with a robot stage: signs, base and range come from the wizard; any change counts as changed; the audit line names the robot and its range") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 改成机械手
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.stage.robot.sign = quartz::align::AxisSign{1, 1, -1};
+    r.stage.robot.vBase = quartz::align::Vec2{-300.0, 12.5};
+    r.stage.robot.dRMin = 150.0;
+    r.stage.robot.dRMax = 520.0;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Sim;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.stage.eKind == quartz::align::StageKind::Robot);
+    CHECK(got.stage.robot.sign.nY == 1);
+    CHECK(got.stage.robot.vBase.dY == 12.5);
+    CHECK(got.stage.robot.dRMax == 520.0);
+    CHECK(audit.count(QStringLiteral("机械手 X+ Y+ Rz−")) == 1);   // 20261012 ZJH 审计写控制器方向
+    CHECK(audit.count(QStringLiteral("范围 150–520 mm")) == 1);     // 20261012 ZJH 与工作范围
+    CHECK(sameAssemblySettings(got, r));
+    // 20261012 ZJH 比较：机械手任一字段变了都算变
+    auto changed = [&got](const std::function<void(AssemblyDef&)>& fn) {
+        AssemblyDef c = got;
+        fn(c);
+        return !sameAssemblySettings(got, c);
+    };
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.sign.nX = -1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.sign.nD = 1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.vBase.dX = -299.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.vBase.dY = 0.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMin = 100.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMax = 600.0; }));
 }

@@ -79,14 +79,18 @@ public:
     void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略）
     void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
     void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
-    void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理）
+    void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理；20261012 ZJH Q9a 机械手改控制器 X / Y / Rz 的方向）
+    align::AxisSign shownSign() const;                                // 20261012 ZJH Q9a 轴向按钮显示的那份：XYθ 逻辑轴向、θXY / 机械手物理轴向（UVW 没有，返回逻辑轴向）
     // ---- 20261011 ZJH Q4-T6 运控平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）----
-    QString platformId() const;                                       // xyd / uvw / dxy
+    QString platformId() const;                                       // xyd / uvw / dxy / 20261012 ZJH Q9a robot
     bool setPlatform(const QString& strId, QString* pWhy);            // 换构型：UVW / θXY 逻辑轴向 +1；换回 XYθ 恢复记下的轴向；不可用的拒并说出处
     void setUvwLayout(align::UvwLayout eLayout);                      // UVW 构型：连接点回那个构型的 BV 缺省（滑块、允许转角、四轴门限保留）
     void setUvwSlider(align::UvwSlider eSlider);                      // UVW 滑块
     void setUvwAxis(int nAxis, double dX, double dY, int nSigma);     // UVW 第 nAxis 根轴的连接点（mm，Y 向上）与方向 σ（越界忽略）
     void setUvwMaxDeg(double dMaxDeg);                                // UVW 允许转角（度）
+    // ---- 20261012 ZJH Q9a 机械手（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3）：不是机械手时不理 ----
+    void setRobotBase(double dX, double dY);                          // 基座在控制器坐标里的位置（mm）
+    void setRobotRange(double dRMin, double dRMax);                   // 工作范围：TCP 到基座的平面距离（mm；合法与否交给第 1 步的校验）
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);   // manual / plc（要方案里有的通道）；其余拒并说出处
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（同上）
     QString triggerId() const;   // manual / plc
@@ -144,6 +148,7 @@ private:
     // 20261012 ZJH Q4 评审 B-6：UVW 参数与 θXY 物理轴向也各留一份记忆（连接点是现场量的、最费工；误点别的平台再点回来不能回 BV 缺省）
     align::UvwParam m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
     align::AxisSign m_dxyMemo;             // 20261012 ZJH 缺省 XYθ 出厂口径
+    align::RobotParam m_robotMemo;         // 20261012 ZJH Q9a 机械手参数的记忆（轴向、基座、工作范围：现场量的，误点别的平台再点回来不能回缺省）
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

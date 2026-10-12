@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
 #include "AsmTriggerHub.h"
+#include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：回复里点名平台构型
 #include "AsmTrunk.h"         // 主干节点名
 #include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -310,7 +311,7 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（%2 平台要 %3 根）：不回 OK（PLC 不能拿虚拟位姿当实轴去走）")
                            .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop)
-                           .arg(def.stage.eKind == align::StageKind::Uvw ? QStringLiteral("UVW") : QStringLiteral("θXY"))
+                           .arg(asmStageKindName(def.stage))   // 20261012 ZJH Q9a 构型名统一一处（机械手也点名）
                            .arg(align::stageAxisCount(def.stage));
         }
         // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），

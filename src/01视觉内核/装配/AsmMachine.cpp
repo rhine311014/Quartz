@@ -190,8 +190,10 @@ void buildBaselines(AsmMachineScene* pScene) {
 void buildStage(const AssemblyDef& def, AsmMachineScene* pScene) {
     const align::StageParam& st = def.stage;    // 20261012 ZJH 物理平台
     const int nAxes = align::stageAxisCount(st);   // 20261012 ZJH 实轴根数
-    // 20261012 ZJH 轴向：XYθ 的实轴就是逻辑轴（在 platform.sign）；θXY 的物理轴向在 dxySign
-    const align::AxisSign sign = st.eKind == align::StageKind::Dxy ? st.dxySign : def.platform.sign;
+    // 20261012 ZJH 轴向：XYθ 的实轴就是逻辑轴（在 platform.sign）；θXY 的物理轴向在 dxySign；Q9a 机械手是控制器 X / Y / Rz 的方向
+    const align::AxisSign sign = st.eKind == align::StageKind::Dxy     ? st.dxySign
+                                 : st.eKind == align::StageKind::Robot ? st.robot.sign
+                                                                       : def.platform.sign;
     for (int i = 0; i < nAxes; ++i) {
         AsmMachineAxis a;   // 20261012 ZJH 这根轴
         a.strName = QString::fromStdString(align::stageAxisName(st, i));   // 20261012 ZJH 轴名（数据，不译）
@@ -250,8 +252,20 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
     const bool bMachineOk = m.validate(&strMachineErr);
     if (!bMachineOk) {
         s.lstNotes << QCoreApplication::translate("AsmMachine", "机台设置有误（%1）：机械手范围与工件外形不画").arg(strMachineErr);
-    } else if (m.bRobot) {
-        s.bRobot = true;                                   // 20261012 ZJH 机械手工作范围（圆环）
+    }
+    // 20261012 ZJH Q9a 机械手平台：工作范围按平台参数画（裁定 Q9a-R7）——基座从控制器坐标换到机台系（= sign ⊙ 基座）；
+    // 机台设置里另开的机械手范围不画（两样东西语义不同，说明里点一句）
+    if (in.pDef->stage.eKind == align::StageKind::Robot) {
+        const align::RobotParam& r = in.pDef->stage.robot;   // 20261012 ZJH 机械手参数
+        s.bRobot = true;
+        s.vRobot = align::Vec2{r.vBase.dX * r.sign.nX, r.vBase.dY * r.sign.nY};
+        s.dRobotRMin = r.dRMin;
+        s.dRobotRMax = r.dRMax;
+        if (bMachineOk && m.bRobot) {
+            s.lstNotes << QCoreApplication::translate("AsmMachine", "机械手平台按平台参数画工作范围：机台设置里的机械手范围不画");
+        }
+    } else if (bMachineOk && m.bRobot) {
+        s.bRobot = true;                                   // 20261012 ZJH 机械手工作范围（圆环，机台设置里另开的：旁边另有一台机械手）
         s.vRobot = align::Vec2{m.dRobotX, m.dRobotY};
         s.dRobotRMin = m.dRobotRMin;
         s.dRobotRMax = m.dRobotRMax;

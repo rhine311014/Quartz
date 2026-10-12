@@ -81,6 +81,7 @@ private:
     bool m_bFilling = false;                  // 20261012 ZJH 程序化回填中（不当成用户改）
     bool m_bStatusError = false;              // 20261012 ZJH 状态标红
     bool m_bDue = true;                       // 20261012 ZJH Q8 评审 B 次要 2：下一次轮询不等 1 秒就取（换了工位）
+    bool m_bRobotStage = false;               // 20261012 ZJH Q9a 这个工位的运控平台是机械手（工作范围按平台参数画，这一栏灰掉）
     QElapsedTimer m_timer;                    // 20261012 ZJH 上次取示意到现在
     AsmMachineView* m_pView = nullptr;        // 20261012 ZJH 示意视图
     ElidedChip* m_pSummary = nullptr;         // 20261012 ZJH 摘要（会让路）

@@ -270,7 +270,7 @@ TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差�
 
 TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动不可用且带出处（一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
     AsmWizardModel m = freshModel();
-    CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手能选了
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组能选了
     CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
     // 20261012 ZJH Q5-T7 翻锚点：一键调优不再写「Q5 提供」——还没建时灰、说先生成主干
@@ -394,10 +394,9 @@ TEST_CASE("Q4-T6 向导选平台：UVW 写进草稿（逻辑轴向 +1、BV 缺�
     CHECK(m.def().stage.eKind == quartz::align::StageKind::Xyd);
     CHECK(m.def().platform.sign.nY == 1);
     CHECK(m.def().platform.sign.nD == -1);
-    // 20261011 ZJH 机械手：Q9
-    CHECK_FALSE(m.setPlatform(QStringLiteral("robot"), &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("Q9")));
-    CHECK(m.platformId() == QStringLiteral("xyd"));
+    // 20261011 ZJH 机械手：Q9 → 20261012 ZJH Q9a 起能选（细节见 Q9a-T1 用例）
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.platformId() == QStringLiteral("robot"));
     // 20261011 ZJH 宿主读回一份 UVW 定义（建过之后回第 1 步）：平台 id 跟着变
     AsmWizardModel n = freshModel();
     AssemblyDef d = n.def();
@@ -471,4 +470,69 @@ TEST_CASE("Q5-T7 一键调优选项：没接钩子 / 没建 / 没有可调的工
     CHECK(some.strWhyNot.contains(QStringLiteral("卡尺1")));
     CHECK_FALSE(some.strWhyNot.contains(QStringLiteral("拟合直线1")));   // 20261012 ZJH 只点名前三个
     CHECK(some.strWhyNot.contains(QStringLiteral("…")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 向导选机械手（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 wizard: robot platform — logical sign +1, motion none becomes sim; sign buttons change the controller directions; base and range in the draft, a bad range blocks step 1; remembered across platform switches, reset on a new station") {
+    AsmWizardModel m = freshModel();
+    QString strWhy;
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.platformId() == QStringLiteral("robot"));
+    CHECK(m.def().stage.eKind == quartz::align::StageKind::Robot);
+    CHECK(m.def().platform.sign.nX == 1);   // 20261012 ZJH 逻辑轴向 +1（物理方向在机械手参数里）
+    CHECK(m.def().platform.sign.nY == 1);
+    CHECK(m.def().platform.sign.nD == 1);
+    CHECK(m.def().motion.eKind == AsmMotionKind::Sim);   // 20261012 ZJH 机械手平台要有运动输出
+    CHECK(m.shownSign().nY == -1);          // 20261012 ZJH 轴向按钮显示控制器方向：缺省 (+1, −1, −1)
+    m.setSign(1, 1);                        // 20261012 ZJH 现场控制器 Y 与平台 y 同向
+    CHECK(m.def().stage.robot.sign.nY == 1);
+    CHECK(m.def().platform.sign.nY == 1);   // 20261012 ZJH 逻辑轴向不动
+    CHECK(m.shownSign().nY == 1);
+    m.setRobotBase(-300.0, 12.5);
+    m.setRobotRange(150.0, 520.0);
+    CHECK(m.def().stage.robot.vBase.dX == -300.0);
+    CHECK(m.def().stage.robot.vBase.dY == 12.5);
+    CHECK(m.def().stage.robot.dRMin == 150.0);
+    CHECK(m.def().stage.robot.dRMax == 520.0);
+    CHECK(m.canAdvance(1, &strWhy));
+    m.setRobotRange(600.0, 520.0);          // 20261012 ZJH 内半径比外半径大：第 1 步走不下去并说原因
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("工作范围")));
+    m.setRobotRange(150.0, 520.0);
+    // 20261012 ZJH 换到 XYθ 再换回来：机械手参数还在；XYθ 的轴向按钮显示逻辑轴向（出厂）
+    REQUIRE(m.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(m.shownSign().nY == -1);
+    m.setRobotBase(1.0, 2.0);               // 20261012 ZJH 不是机械手：不理
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.def().stage.robot.sign.nY == 1);
+    CHECK(m.def().stage.robot.vBase.dX == -300.0);
+    CHECK(m.def().stage.robot.dRMax == 520.0);
+    // 20261012 ZJH 开新工位：回缺省
+    m.reset({QStringLiteral("检测A")}, {QStringLiteral("相机1")}, {});
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.def().stage.robot.vBase.dX == 0.0);
+    CHECK(m.def().stage.robot.sign.nY == -1);
+    CHECK(m.def().stage.robot.dRMax == 600.0);
+}
+
+TEST_CASE("Q9a-T1 wizard: robot params survive a read-back of a non-robot definition (other platforms keep no robot params in JSON) — switching back restores them from memory") {
+    AsmWizardModel m = freshModel();
+    m.markCreated(QStringLiteral("装配2"));   // 20261012 ZJH 已建（读回的是同一工位）
+    QString strWhy;
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    m.setRobotBase(-300.0, 12.5);             // 20261012 ZJH 现场量的基座与范围
+    m.setRobotRange(150.0, 520.0);
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    // 20261012 ZJH 停手生效后宿主读回：方案里现在是 UVW，JSON 不存机械手参数，读回来是缺省
+    AssemblyDef dBack;
+    REQUIRE(AssemblyDef::fromJson(m.def().toJson(), &dBack, &strWhy));
+    CHECK(dBack.stage.robot.vBase.dX == 0.0);
+    m.setDef(dBack);
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.def().stage.robot.vBase.dX == -300.0);   // 20261012 ZJH 从记忆里找回
+    CHECK(m.def().stage.robot.dRMin == 150.0);
+    CHECK(m.def().stage.robot.dRMax == 520.0);
 }

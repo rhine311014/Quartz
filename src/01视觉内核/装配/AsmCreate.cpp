@@ -52,6 +52,13 @@ QString platformText(const AssemblyDef& def) {
         return QStringLiteral("X%1 Y%2 D%3").arg(sign(def.platform.sign.nX), sign(def.platform.sign.nY), sign(def.platform.sign.nD));   // i18n: skip（审计照旧中文）
     case align::StageKind::Dxy:
         return QStringLiteral("θXY X%1 Y%2 θ%3").arg(sign(def.stage.dxySign.nX), sign(def.stage.dxySign.nY), sign(def.stage.dxySign.nD));   // i18n: skip（审计照旧中文）
+    case align::StageKind::Robot: {
+        // 20261012 ZJH Q9a 机械手：「机械手 X+ Y− Rz− 基座(x, y) 范围 a–b mm」（数按 10 位有效数字写，改一点也看得出）
+        const align::RobotParam& r = def.stage.robot;                                   // 20261012 ZJH 机械手参数
+        auto num10 = [](double d) { return QString::number(d, 'g', 10); };             // 20261012 ZJH 数的写法
+        return QStringLiteral("机械手 X%1 Y%2 Rz%3 基座(%4, %5) 范围 %6–%7 mm")   // i18n: skip（审计照旧中文）
+            .arg(sign(r.sign.nX), sign(r.sign.nY), sign(r.sign.nD), num10(r.vBase.dX), num10(r.vBase.dY), num10(r.dRMin), num10(r.dRMax));
+    }
     case align::StageKind::Uvw:
         break;
     }
@@ -97,6 +104,11 @@ bool sameStage(const align::StageParam& a, const align::StageParam& b) {
         return true;   // 20261011 ZJH XYθ 的轴向在逻辑平台里（另比）
     case align::StageKind::Dxy:
         return a.dxySign.nX == b.dxySign.nX && a.dxySign.nY == b.dxySign.nY && a.dxySign.nD == b.dxySign.nD;
+    case align::StageKind::Robot: {
+        const align::RobotParam& r = a.robot;   // 20261012 ZJH Q9a 机械手：轴向、基座、工作范围逐个比
+        const align::RobotParam& s = b.robot;
+        return r.sign.nX == s.sign.nX && r.sign.nY == s.sign.nY && r.sign.nD == s.sign.nD && r.vBase == s.vBase && r.dRMin == s.dRMin && r.dRMax == s.dRMax;
+    }
     case align::StageKind::Uvw:
         break;
     }
@@ -266,20 +278,19 @@ QVector<AsmChoice> asmTemplateChoices() {
         choice(QStringLiteral("guide"), QCoreApplication::translate("AsmCreate", "引导对位"), true, QString()),
         choice(QStringLiteral("recheck"), QCoreApplication::translate("AsmCreate", "复检"), true, QString()),
         choice(QStringLiteral("pick"), QCoreApplication::translate("AsmCreate", "拾取"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "拾取模板（机械手引导）"), QStringLiteral("Q9"))),
+               laterText(QCoreApplication::translate("AsmCreate", "拾取模板（机械手引导）"), QStringLiteral("Q9b"))),   // 20261012 ZJH Q9 拆段：拾取在 Q9b
         choice(QStringLiteral("place"), QCoreApplication::translate("AsmCreate", "贴装"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "贴装模板（机械手引导）"), QStringLiteral("Q9"))),
+               laterText(QCoreApplication::translate("AsmCreate", "贴装模板（机械手引导）"), QStringLiteral("Q9b"))),   // 20261012 ZJH Q9 拆段：贴装在 Q9b
     };
 }
 
 QVector<AsmChoice> asmPlatformChoices() {
-    // 20261011 ZJH XYθ 模组；20261011 ZJH Q4-T6 UVW 模组、θXY 模组（θ 在下）能用了；机械手 Q9
+    // 20261011 ZJH XYθ 模组；20261011 ZJH Q4-T6 UVW 模组、θXY 模组（θ 在下）能用了；20261012 ZJH Q9a 机械手（平面）能用了
     return {
         choice(QStringLiteral("xyd"), QCoreApplication::translate("AsmCreate", "XYθ 模组"), true, QString()),
         choice(QStringLiteral("uvw"), QCoreApplication::translate("AsmCreate", "UVW 模组"), true, QString()),
         choice(QStringLiteral("dxy"), QCoreApplication::translate("AsmCreate", "θXY 模组"), true, QString()),
-        choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "机械手平台"), QStringLiteral("Q9"))),
+        choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手"), true, QString()),
     };
 }
 

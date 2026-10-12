@@ -440,3 +440,39 @@ TEST_CASE("Q4R-A11 四轴 PLC 读当前轴一次读完 B+4..49（同一帧），
     CHECK(cur.arrV[1] == doctest::Approx(-2.25));
     CHECK(cur.arrV[3] == doctest::Approx(7.5));
 }
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 平台换算：机械手（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.1、裁定 Q9a-R2）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 stage motion: robot — the drive gets sign times pose (controller X / Y / Rz) and reads come back as the pose; an unreachable target is refused before anything moves, naming the distance and the range") {
+    quartz::align::StageParam robot;
+    robot.eKind = quartz::align::StageKind::Robot;   // 20261012 ZJH 缺省轴向 (+1, −1, −1)、基座在控制器原点
+    robot.robot.dRMin = 100.0;
+    robot.robot.dRMax = 400.0;
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({200.0, 0.0, 0.0}));   // 20261012 ZJH 仿真平台存控制器 X / Y / Rz
+    AsmStageMotion motion(pSim, robot);
+    Axis3 cur;
+    QString strErr;
+    REQUIRE_MESSAGE(motion.currentAxis(&cur, &strErr), strErr.toStdString());
+    CHECK(cur.dX == 200.0);
+    bool bTimeout = false;
+    REQUIRE_MESSAGE(motion.moveAbsolute(Axis3{250.0, 30.0, 1.5}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    quartz::align::AxisVec now;
+    REQUIRE(pSim->readAxes(&now, &strErr));
+    CHECK(now.arrV[0] == 250.0);
+    CHECK(now.arrV[1] == -30.0);   // 20261012 ZJH 控制器 Y = −平台 y
+    CHECK(now.arrV[2] == -1.5);    // 20261012 ZJH 控制器 Rz = −平台 d
+    REQUIRE(motion.currentAxis(&cur, &strErr));
+    CHECK(cur.dX == 250.0);
+    CHECK(cur.dY == 30.0);
+    CHECK(cur.dD == 1.5);
+    // 20261012 ZJH 够不着（离基座 500 mm，范围 100–400）：拒、点名距离与范围、平台不动
+    const int nMoves = pSim->moveCount();
+    CHECK_FALSE(motion.moveAbsolute(Axis3{500.0, 0.0, 0.0}, 1000, nullptr, &bTimeout, &strErr));
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("够不着")));
+    CHECK(strErr.contains(QStringLiteral("500.000")));
+    CHECK(strErr.contains(QStringLiteral("100–400")));
+    CHECK(pSim->moveCount() == nMoves);
+}

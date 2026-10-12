@@ -241,8 +241,8 @@ QWidget* AsmWizardPage::buildStep1() {
         m_pSignBtn[a] = new QPushButton(pPlat);
         m_pSignBtn[a]->setToolTip(tr("平台这根轴的方向：点一下换 + / −（标定走位与运动输出按它换算）"));
         connect(m_pSignBtn[a], &QPushButton::clicked, this, [this, a] {
-            const bool bDxy = m_model.platformId() == QStringLiteral("dxy");   // 20261011 ZJH Q4-T6 θXY：物理轴向
-            const auto& s = bDxy ? m_model.def().stage.dxySign : m_model.def().platform.sign;   // 20261011 ZJH 此刻的轴向
+            // 20261011 ZJH Q4-T6 θXY：物理轴向；20261012 ZJH Q9a 机械手：控制器方向——按平台取显示的那一份
+            const align::AxisSign s = m_model.shownSign();                     // 20261011 ZJH 此刻的轴向
             const int nCur = a == 0 ? s.nX : (a == 1 ? s.nY : s.nD);      // 20261011 ZJH 这根轴
             m_model.setSign(a, -nCur);                                    // 20261011 ZJH 反过来
             syncSignButtons();                                            // 20261011 ZJH 只改三颗按钮的字（按钮自己不删）
@@ -345,6 +345,65 @@ QWidget* AsmWizardPage::buildStep1() {
     }
     pGrid->addWidget(m_pUvwLbl, nRow, 0);
     pGrid->addWidget(m_pUvwBox, nRow, 1);
+    ++nRow;
+    // ---- 20261012 ZJH Q9a-T1 机械手参数（只在机械手时露）：基座（控制器坐标）、工作范围（TCP 到基座的平面距离）----
+    m_pRobotLbl = new QLabel(tr("机械手参数"), pPage);
+    m_pRobotLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pRobotBox = new QWidget(pPage);
+    {
+        auto* pV = new QVBoxLayout(m_pRobotBox);   // 20261012 ZJH 一行数 + 一行说明
+        pV->setContentsMargins(0, 0, 0, 0);
+        auto* pRow = new QHBoxLayout();
+        // 20261012 ZJH 一个毫米数值框（回车 / 离焦才算一次改动：边打字边生效会按半截数整份重装）
+        auto mkSpin = [this](const QString& strPrefix, double dMin, double dMax, const QString& strTip) {
+            auto* p = new QDoubleSpinBox(m_pRobotBox);
+            p->setRange(dMin, dMax);
+            p->setDecimals(3);
+            p->setPrefix(strPrefix);
+            p->setSuffix(QStringLiteral(" mm"));   // i18n: skip（单位）
+            p->setKeyboardTracking(false);
+            p->setToolTip(strTip);
+            return p;
+        };
+        m_pRobotBaseX = mkSpin(tr("基座 X "), -align::kRobotBaseMaxMm, align::kRobotBaseMaxMm, tr("机械手基座在控制器坐标里的 X（用基座坐标系时是 0）"));
+        m_pRobotBaseY = mkSpin(tr("基座 Y "), -align::kRobotBaseMaxMm, align::kRobotBaseMaxMm, tr("机械手基座在控制器坐标里的 Y（用基座坐标系时是 0）"));
+        m_pRobotRMin = mkSpin(tr("内半径 "), 0.0, align::kRobotRangeMaxMm, tr("TCP 离基座至少这么远（mm；SCARA 内侧够不着的那一圈）"));
+        m_pRobotRMax = mkSpin(tr("外半径 "), 0.0, align::kRobotRangeMaxMm, tr("TCP 离基座最多这么远（mm；样本上的工作半径）"));
+        // 20261012 ZJH 只写改的那一格（同 UVW 连接点，Q4 评审 B-7：另一格框里是显示值，一并写回会把方案里更精的值改掉）
+        connect(m_pRobotBaseX, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            m_model.setRobotBase(d, m_model.def().stage.robot.vBase.dY);
+            onDraftChanged();
+        });
+        connect(m_pRobotBaseY, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            m_model.setRobotBase(m_model.def().stage.robot.vBase.dX, d);
+            onDraftChanged();
+        });
+        connect(m_pRobotRMin, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            m_model.setRobotRange(d, m_model.def().stage.robot.dRMax);
+            onDraftChanged();
+        });
+        connect(m_pRobotRMax, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            m_model.setRobotRange(m_model.def().stage.robot.dRMin, d);
+            onDraftChanged();
+        });
+        pRow->addWidget(m_pRobotBaseX);
+        pRow->addWidget(m_pRobotBaseY);
+        pRow->addWidget(m_pRobotRMin);
+        pRow->addWidget(m_pRobotRMax);
+        pRow->addStretch(1);
+        pV->addLayout(pRow);
+        auto* pNote = new QLabel(tr("平面机械手（SCARA，或锁住 Z、Rx、Ry 的六轴）当一台 XYθ 用：轴向按钮是控制器 X / Y / Rz 相对平台的方向；"
+                                    "下发的目标离基座不在内、外半径之间就不下发（够不着）"),
+                                 m_pRobotBox);
+        pNote->setWordWrap(true);
+        pV->addWidget(pNote);
+    }
+    pGrid->addWidget(m_pRobotLbl, nRow, 0);
+    pGrid->addWidget(m_pRobotBox, nRow, 1);
     ++nRow;
     // ---- 拍照位置：滑块 + 表 ----
     auto* pPos = new QWidget(pPage);
@@ -821,11 +880,12 @@ void AsmWizardPage::syncStep1() {
 }
 
 void AsmWizardPage::syncSignButtons() {
-    // 20261011 ZJH Q4-T6 θXY：物理轴向、第三根叫 θ；XYθ：逻辑轴向 X / Y / D
-    const bool bDxy = m_model.platformId() == QStringLiteral("dxy");
-    const align::AxisSign& s = bDxy ? m_model.def().stage.dxySign : m_model.def().platform.sign;
+    // 20261011 ZJH Q4-T6 θXY：物理轴向、第三根叫 θ；XYθ：逻辑轴向 X / Y / D；20261012 ZJH Q9a 机械手：控制器方向、第三根叫 Rz
+    const QString strId = m_model.platformId();                                                    // 20261012 ZJH 此刻的平台
+    const align::AxisSign s = m_model.shownSign();                                                 // 20261012 ZJH 按平台显示的那一份
     const int arrSign[3] = {s.nX, s.nY, s.nD};                                                     // 20261011 ZJH 三根轴的方向
-    const QString arrAxis[3] = {QStringLiteral("X"), QStringLiteral("Y"), bDxy ? QStringLiteral("θ") : QStringLiteral("D")};   // i18n: skip（轴名）
+    const QString strThird = strId == QStringLiteral("dxy") ? QStringLiteral("θ") : (strId == QStringLiteral("robot") ? QStringLiteral("Rz") : QStringLiteral("D"));   // i18n: skip（轴名）
+    const QString arrAxis[3] = {QStringLiteral("X"), QStringLiteral("Y"), strThird};               // i18n: skip（轴名）
     for (int a = 0; a < 3; ++a) {
         m_pSignBtn[a]->setText(QStringLiteral("%1 %2").arg(arrAxis[a], arrSign[a] > 0 ? QStringLiteral("+") : QStringLiteral("−")));   // i18n: skip（轴名与符号）
     }
@@ -845,6 +905,17 @@ void AsmWizardPage::syncPlatform() {
     syncSignButtons();
     m_pUvwLbl->setVisible(bUvw);
     m_pUvwBox->setVisible(bUvw);
+    // 20261012 ZJH Q9a-T1 机械手参数区
+    const bool bRobot = strId == QStringLiteral("robot");
+    m_pRobotLbl->setVisible(bRobot);
+    m_pRobotBox->setVisible(bRobot);
+    if (bRobot) {
+        const align::RobotParam& r = m_model.def().stage.robot;   // 20261012 ZJH 草稿里的机械手参数
+        m_pRobotBaseX->setValue(r.vBase.dX);
+        m_pRobotBaseY->setValue(r.vBase.dY);
+        m_pRobotRMin->setValue(r.dRMin);
+        m_pRobotRMax->setValue(r.dRMax);
+    }
     if (bUvw) {
         const align::StageParam& st = m_model.def().stage;
         m_pUvwLayout->setCurrentIndex(std::max(0, m_pUvwLayout->findData(static_cast<int>(st.uvw.eLayout))));
@@ -1420,6 +1491,24 @@ bool AsmWizardPage::uvwSpinsTrackKeys() const {
 }
 
 bool AsmWizardPage::uvwBoxVisible() const { return m_pUvwBox->isVisible(); }
+
+bool AsmWizardPage::robotBoxVisible() const { return m_pRobotBox->isVisible(); }   // 20261012 ZJH Q9a-T1
+
+bool AsmWizardPage::setRobotBaseUi(double dX, double dY) {
+    if (!m_pRobotBox->isVisible()) return false;   // 20261012 ZJH 不是机械手：没有这一区
+    m_pRobotBaseX->setValue(dX);                   // 20261012 ZJH 与在框里改数同一条路
+    m_pRobotBaseY->setValue(dY);
+    const align::Vec2 v = m_model.def().stage.robot.vBase;   // 20261012 ZJH 写进草稿的
+    return v.dX == m_pRobotBaseX->value() && v.dY == m_pRobotBaseY->value();
+}
+
+bool AsmWizardPage::setRobotRangeUi(double dRMin, double dRMax) {
+    if (!m_pRobotBox->isVisible()) return false;   // 20261012 ZJH 不是机械手：没有这一区
+    m_pRobotRMax->setValue(dRMax);                 // 20261012 ZJH 先外后内（与用户先放大外圈同一顺序）
+    m_pRobotRMin->setValue(dRMin);
+    const align::RobotParam& r = m_model.def().stage.robot;   // 20261012 ZJH 写进草稿的
+    return r.dRMin == m_pRobotRMin->value() && r.dRMax == m_pRobotRMax->value();
+}
 
 QString AsmWizardPage::signButtonText(int nAxis) const {
     if (nAxis < 0 || nAxis >= 3 || !m_pSignBtn[nAxis]->isVisible()) return QString();

@@ -191,6 +191,11 @@ QString stageIssueText(const align::StageParam& stage, int nBad, align::StagePar
     case align::StageParamIssue::LinkNotFinite:
         return QCoreApplication::translate("AssemblyDef", "UVW %1 轴的连接点必须是有限数").arg(axisName(nBad));
     case align::StageParamIssue::Sigma:
+        if (stage.eKind == align::StageKind::Robot) {   // 20261012 ZJH Q9a 机械手控制器 X / Y / Rz 的方向
+            const int arrSign[3] = {stage.robot.sign.nX, stage.robot.sign.nY, stage.robot.sign.nD};
+            const int nValue = (nBad >= 0 && nBad < 3) ? arrSign[nBad] : 0;   // 20261012 ZJH 问题轴的现值
+            return QCoreApplication::translate("AssemblyDef", "机械手 %1 轴的方向只能是 1 或 −1（现在 %2）").arg(axisName(nBad)).arg(nValue);
+        }
         if (stage.eKind == align::StageKind::Dxy) {   // 20261011 ZJH θXY 的物理轴向
             const int arrSign[3] = {stage.dxySign.nX, stage.dxySign.nY, stage.dxySign.nD};
             const int nValue = (nBad >= 0 && nBad < 3) ? arrSign[nBad] : 0;
@@ -212,6 +217,12 @@ QString stageIssueText(const align::StageParam& stage, int nBad, align::StagePar
             .arg(stage.uvw.dMaxDeg)
             .arg(dNeed);
     }
+    case align::StageParamIssue::RobotRange:   // 20261012 ZJH Q9a 机械手工作范围
+        return QCoreApplication::translate("AssemblyDef", "机械手工作范围要满足 0 ≤ 内半径 < 外半径 ≤ %1 mm（现在内半径 %2、外半径 %3）")
+            .arg(align::kRobotRangeMaxMm).arg(stage.robot.dRMin).arg(stage.robot.dRMax);
+    case align::StageParamIssue::RobotBase:    // 20261012 ZJH Q9a 机械手基座
+        return QCoreApplication::translate("AssemblyDef", "机械手基座要是 ±%1 mm 以内的有限数（现在 X %2、Y %3）")
+            .arg(align::kRobotBaseMaxMm).arg(stage.robot.vBase.dX).arg(stage.robot.vBase.dY);
     }
     return QCoreApplication::translate("AssemblyDef", "运控平台的参数不合法");   // 20261011 ZJH 笼统说法
 }
@@ -443,8 +454,20 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
         if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &d.stage.dxySign.nY, pErr)) return false;
         if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &d.stage.dxySign.nD, pErr)) return false;
         d.platform.sign = align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1
+    } else if (strType == QStringLiteral("ROBOT")) {
+        // 20261012 ZJH Q9a 机械手：signX/Y/D 是控制器 X / Y / Rz 的方向（物理方向），基座在控制器坐标里，工作范围是 TCP 到基座的平面距离
+        d.stage.eKind = align::StageKind::Robot;
+        align::RobotParam& r = d.stage.robot;   // 20261012 ZJH 机械手参数（缺省见 RobotParam）
+        if (!readInt(oPlat, QStringLiteral("signX"), QStringLiteral("platform.signX"), &r.sign.nX, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signY"), QStringLiteral("platform.signY"), &r.sign.nY, pErr)) return false;
+        if (!readInt(oPlat, QStringLiteral("signD"), QStringLiteral("platform.signD"), &r.sign.nD, pErr)) return false;
+        if (!readDouble(oPlat, QStringLiteral("baseX"), QStringLiteral("platform.baseX"), &r.vBase.dX, pErr)) return false;
+        if (!readDouble(oPlat, QStringLiteral("baseY"), QStringLiteral("platform.baseY"), &r.vBase.dY, pErr)) return false;
+        if (!readDouble(oPlat, QStringLiteral("rMin"), QStringLiteral("platform.rMin"), &r.dRMin, pErr)) return false;
+        if (!readDouble(oPlat, QStringLiteral("rMax"), QStringLiteral("platform.rMax"), &r.dRMax, pErr)) return false;
+        d.platform.sign = align::AxisSign{1, 1, 1};   // 20261012 ZJH 逻辑轴向 +1（物理方向在机械手参数里，裁定 Q4-R2 / Q9a-R1）
     } else {
-        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台类型「%1」不认识（认得 XYD、UVW、DXY）").arg(strType));
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）").arg(strType));
     }
     // 20261010 ZJH 超限
     QJsonObject oLim;   // 20261010 ZJH 超限段
@@ -520,6 +543,16 @@ QJsonObject AssemblyDef::toJson() const {
         oPlat.insert(QStringLiteral("signX"), stage.dxySign.nX);               // 20261011 ZJH 物理轴向
         oPlat.insert(QStringLiteral("signY"), stage.dxySign.nY);
         oPlat.insert(QStringLiteral("signD"), stage.dxySign.nD);
+        break;
+    case align::StageKind::Robot:
+        oPlat.insert(QStringLiteral("type"), QStringLiteral("ROBOT"));         // 20261012 ZJH Q9a 机械手
+        oPlat.insert(QStringLiteral("signX"), stage.robot.sign.nX);            // 20261012 ZJH 控制器 X / Y / Rz 的方向
+        oPlat.insert(QStringLiteral("signY"), stage.robot.sign.nY);
+        oPlat.insert(QStringLiteral("signD"), stage.robot.sign.nD);
+        oPlat.insert(QStringLiteral("baseX"), stage.robot.vBase.dX);           // 20261012 ZJH 基座（控制器坐标）
+        oPlat.insert(QStringLiteral("baseY"), stage.robot.vBase.dY);
+        oPlat.insert(QStringLiteral("rMin"), stage.robot.dRMin);               // 20261012 ZJH 工作范围
+        oPlat.insert(QStringLiteral("rMax"), stage.robot.dRMax);
         break;
     }
     o.insert(QStringLiteral("platform"), oPlat);
@@ -645,7 +678,10 @@ bool AssemblyDef::validate(QString* pErr) const {
     // 20261011 ZJH Q4 ⑥b 物理平台（UVW / θXY）：逻辑轴向全 +1、直接驱动（物理方向在 stage 里，两层符号叠错是最难查的错，裁定 Q4-R2）；
     // 物理参数按数学库校验并点名到轴
     if (stage.eKind != align::StageKind::Xyd) {
-        const QString strKind = stage.eKind == align::StageKind::Uvw ? QStringLiteral("UVW") : QStringLiteral("θXY");   // 20261011 ZJH 构型名（不译）
+        // 20261011 ZJH 构型名（UVW / θXY 不译）；20261012 ZJH Q9a 机械手要译
+        const QString strKind = stage.eKind == align::StageKind::Uvw    ? QStringLiteral("UVW")
+                                : stage.eKind == align::StageKind::Robot ? QCoreApplication::translate("AssemblyDef", "机械手")
+                                                                         : QStringLiteral("θXY");
         if (platform.sign.nX != 1 || platform.sign.nY != 1 || platform.sign.nD != 1) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）")
                                   .arg(strKind).arg(platform.sign.nX).arg(platform.sign.nY).arg(platform.sign.nD));

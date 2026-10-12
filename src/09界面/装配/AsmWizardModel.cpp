@@ -84,6 +84,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_signXyd = m_def.platform.sign;                                        // 20261011 ZJH Q4-T6 记下 XYθ 轴向
     m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);            // 20261012 ZJH Q4 评审 B-6：开新工位，UVW 记忆回 BV 缺省
     m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
+    m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -113,6 +114,7 @@ void AsmWizardModel::rememberPlatform() {
     case align::StageKind::Xyd: m_signXyd = m_def.platform.sign; break;   // 20261012 ZJH XYθ 的逻辑轴向
     case align::StageKind::Uvw: m_uvwMemo = m_def.stage.uvw; break;       // 20261012 ZJH UVW 构型、滑块、连接点、σ、允许转角、门限
     case align::StageKind::Dxy: m_dxyMemo = m_def.stage.dxySign; break;   // 20261012 ZJH θXY 的物理轴向
+    case align::StageKind::Robot: m_robotMemo = m_def.stage.robot; break; // 20261012 ZJH Q9a 机械手轴向、基座、工作范围
     }
 }
 
@@ -139,6 +141,7 @@ void AsmWizardModel::setSign(int nAxis, int nSign) {
     switch (m_def.stage.eKind) {
     case align::StageKind::Xyd: pSign = &m_def.platform.sign; break;
     case align::StageKind::Dxy: pSign = &m_def.stage.dxySign; break;
+    case align::StageKind::Robot: pSign = &m_def.stage.robot.sign; break;   // 20261012 ZJH Q9a 控制器 X / Y / Rz 的方向（逻辑轴向固定 +1）
     case align::StageKind::Uvw: return;
     }
     if (!pSign) return;
@@ -152,10 +155,22 @@ void AsmWizardModel::setSign(int nAxis, int nSign) {
     if (m_def.stage.eKind == align::StageKind::Xyd) m_signXyd = m_def.platform.sign;   // 20261011 ZJH 记下 XYθ 轴向
 }
 
+align::AxisSign AsmWizardModel::shownSign() const {
+    // 20261012 ZJH Q9a 轴向按钮显示哪一份：θXY / 机械手是物理轴向，其余（XYθ、UVW）是逻辑轴向
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Dxy: return m_def.stage.dxySign;
+    case align::StageKind::Robot: return m_def.stage.robot.sign;
+    case align::StageKind::Xyd:
+    case align::StageKind::Uvw: break;
+    }
+    return m_def.platform.sign;   // 20261012 ZJH 逻辑轴向
+}
+
 QString AsmWizardModel::platformId() const {
     switch (m_def.stage.eKind) {
     case align::StageKind::Uvw: return QStringLiteral("uvw");
     case align::StageKind::Dxy: return QStringLiteral("dxy");
+    case align::StageKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a
     case align::StageKind::Xyd: break;
     }
     return QStringLiteral("xyd");
@@ -167,8 +182,8 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     if (it == vec.cend()) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
     if (!it->bAvailable) return fail(pWhy, it->strWhyNot);   // 20261011 ZJH 不可用：说出处（机械手 Q9）
     if (strId == platformId()) return true;                   // 20261011 ZJH 没变
-    // 20261012 ZJH Q4 评审 B-8：只认三种（目录里以后放开的新平台——机械手 Q9——不能落进 θXY 那一支）
-    if (strId != QStringLiteral("xyd") && strId != QStringLiteral("uvw") && strId != QStringLiteral("dxy")) {
+    // 20261012 ZJH Q4 评审 B-8：只认认得的几种（目录里以后放开的新平台不能落进 θXY 那一支）；20261012 ZJH Q9a 加机械手
+    if (strId != QStringLiteral("xyd") && strId != QStringLiteral("uvw") && strId != QStringLiteral("dxy") && strId != QStringLiteral("robot")) {
         return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
     }
     rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 三种都记，评审 B-6）
@@ -180,6 +195,9 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     if (strId == QStringLiteral("uvw")) {
         m_def.stage.eKind = align::StageKind::Uvw;
         m_def.stage.uvw = m_uvwMemo;                           // 20261012 ZJH 记下的 UVW 参数（没设过 = BV 缺省几何 X1X2Y 固定滑块）
+    } else if (strId == QStringLiteral("robot")) {
+        m_def.stage.eKind = align::StageKind::Robot;           // 20261012 ZJH Q9a 机械手
+        m_def.stage.robot = m_robotMemo;                       // 20261012 ZJH 记下的机械手参数（没设过 = 缺省：轴向 (+1, −1, −1)、基座原点、0–600 mm）
     } else {
         m_def.stage.eKind = align::StageKind::Dxy;
         m_def.stage.dxySign = m_dxyMemo;                       // 20261012 ZJH 记下的 θXY 物理轴向（没设过 = XYθ 出厂口径）
@@ -215,6 +233,16 @@ void AsmWizardModel::setUvwAxis(int nAxis, double dX, double dY, int nSigma) {
 
 void AsmWizardModel::setUvwMaxDeg(double dMaxDeg) {
     if (m_def.stage.eKind == align::StageKind::Uvw) m_def.stage.uvw.dMaxDeg = dMaxDeg;   // 20261011 ZJH 合法与否交给第 1 步的校验
+}
+
+void AsmWizardModel::setRobotBase(double dX, double dY) {
+    if (m_def.stage.eKind == align::StageKind::Robot) m_def.stage.robot.vBase = align::Vec2{dX, dY};   // 20261012 ZJH Q9a 只机械手有
+}
+
+void AsmWizardModel::setRobotRange(double dRMin, double dRMax) {
+    if (m_def.stage.eKind != align::StageKind::Robot) return;   // 20261012 ZJH Q9a 只机械手有
+    m_def.stage.robot.dRMin = dRMin;                           // 20261012 ZJH 合法与否交给第 1 步的校验（内 < 外、≤ 5000）
+    m_def.stage.robot.dRMax = dRMax;
 }
 
 bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel, QString* pWhy) {

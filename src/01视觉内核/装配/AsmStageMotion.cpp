@@ -7,14 +7,9 @@ namespace quartz::assembly {
 
 namespace {
 
-// 20261011 ZJH 构型名（不译）：UVW / θXY / XYθ
+// 20261011 ZJH 构型名（20261012 ZJH Q9a 挪成公共函数 asmStageKindName，这里留一个短名转调）
 QString kindName(const align::StageParam& stage) {
-    switch (stage.eKind) {
-    case align::StageKind::Uvw: return QStringLiteral("UVW");
-    case align::StageKind::Dxy: return QStringLiteral("θXY");
-    case align::StageKind::Xyd: return QStringLiteral("XYθ");
-    }
-    return QStringLiteral("?");   // 20261011 ZJH 越界值（validate 已拦）
+    return asmStageKindName(stage);
 }
 
 // 20261011 ZJH 一个数的显示（3 位小数，负号用数学减号）
@@ -33,6 +28,17 @@ QString limitDeg(double d) {
 }
 
 }   // namespace
+
+QString asmStageKindName(const align::StageParam& stage) {
+    // 20261011 ZJH 构型名：UVW / θXY / XYθ 不译；20261012 ZJH Q9a 机械手要译
+    switch (stage.eKind) {
+    case align::StageKind::Uvw: return QStringLiteral("UVW");
+    case align::StageKind::Dxy: return QStringLiteral("θXY");
+    case align::StageKind::Xyd: return QStringLiteral("XYθ");
+    case align::StageKind::Robot: return QCoreApplication::translate("AsmStageMotion", "机械手");
+    }
+    return QStringLiteral("?");   // 20261011 ZJH 越界值（validate 已拦）
+}
 
 AsmStageMotion::AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage) : m_pDrive(std::move(pDrive)), m_stage(stage) {}
 
@@ -84,6 +90,12 @@ QString asmStageInverseError(const align::StageParam& stage, const align::Pose& 
     const QString strKind = kindName(stage);   // 20261011 ZJH 构型名
     switch (eStatus) {
     case align::AlignStatus::OutOfRange:
+        // 20261012 ZJH Q9a 机械手：够不着（TCP 到基座的平面距离不在工作范围里）——点名距离与范围
+        if (stage.eKind == align::StageKind::Robot) {
+            return QCoreApplication::translate("AsmStageMotion", "机械手逆解：%1离基座 %2 mm，不在工作范围 %3–%4 mm 里（够不着）")
+                .arg(bStartPose ? QCoreApplication::translate("AsmStageMotion", "拍照时的 TCP ") : QCoreApplication::translate("AsmStageMotion", "目标 TCP "),
+                     num3(align::robotReachMm(stage.robot, pose)), limitDeg(stage.robot.dRMin), limitDeg(stage.robot.dRMax));
+        }
         if (bStartPose) {   // 20261012 ZJH Q4 评审 A-5：起点（拍照时的位姿）转不到——算不出本次实轴增量，不是目标的事
             return QCoreApplication::translate("AsmStageMotion", "%1 逆解：拍照时的平台转角 %2° 超出允许的 ±%3°（算不出本次实轴增量）")
                 .arg(strKind, deg4(pose.dDeg), limitDeg(stage.uvw.dMaxDeg));

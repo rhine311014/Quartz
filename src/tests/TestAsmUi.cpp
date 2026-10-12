@@ -2979,6 +2979,103 @@ int scenarioAFace2() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q9a-T1 场景 wizardrobot：向导第 1 步点「机械手」——机械手参数区露、UVW 区藏、轴向按钮第三根叫 Rz；填基座与工作范围、
+// 改一根控制器方向 → 生成：方案里是 ROBOT（物理方向、基座、范围逐个带回，逻辑轴向 +1）；新工位的机台页画机械手工作范围、
+// 「机械手工作范围」那一栏灰掉（按平台参数画，裁定 Q9a-R7）
+int scenarioWizardRobot() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261012 ZJH 只接第 1 步建工位要用的钩子（同 scenarioWizardUvw 的口径）
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261012 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    expect(!pWiz->robotBoxVisible(), "robot box hidden for XYθ");
+    // 20261012 ZJH ① 点「机械手」：参数区露、UVW 区藏、轴向按钮 X / Y / Rz（缺省 + / − / −）
+    expect(pWiz->pressPlatformUi(QStringLiteral("robot")), "press robot");
+    pump(200);
+    expect(pWiz->robotBoxVisible() && !pWiz->uvwBoxVisible(), "robot box shown, UVW box hidden");
+    expect(pWiz->signButtonText(2) == QStringLiteral("Rz −"), "third sign button is Rz", pWiz->signButtonText(2));
+    // 20261012 ZJH ② 填基座、工作范围；把控制器 Y 方向点成 +
+    expect(pWiz->setRobotBaseUi(-300.0, 12.5), "base typed");
+    expect(pWiz->setRobotRangeUi(150.0, 500.0), "range typed");
+    pump(100);
+    expect(pWiz->model().def().stage.robot.vBase.dX == -300.0 && pWiz->model().def().stage.robot.dRMax == 500.0, "draft has base and range");
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261012 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9a-wizard-robot.png"));
+    }
+    // 20261012 ZJH ③ 生成：方案里是 ROBOT，基座、范围带回，逻辑轴向 +1
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.stage.eKind == quartz::align::StageKind::Robot, "solution has a robot stage");
+    expect(dNew.stage.robot.vBase.dX == -300.0 && dNew.stage.robot.vBase.dY == 12.5 && dNew.stage.robot.dRMin == 150.0 && dNew.stage.robot.dRMax == 500.0,
+           "base and range saved");
+    expect(dNew.platform.sign.nX == 1 && dNew.platform.sign.nY == 1 && dNew.platform.sign.nD == 1, "logical signs +1");
+    expect(dNew.motion.eKind == qa::AsmMotionKind::Sim, "motion output sim");
+    // 20261012 ZJH ④ 新工位的机台页（同一组钩子）：画机械手 X / Y / Rz 与工作范围圆环（基座换到机台系 = sign ⊙ 基座 = (−300, −12.5)）；
+    // 「机械手工作范围」那一栏灰掉
+    auto* pBoard = new AsmStageBoard();   // 20261012 ZJH 故意不释放
+    pBoard->setHooks(pRig->asmHooks);
+    pBoard->setStation(QStringLiteral("装配2"), dNew);
+    pBoard->resize(1200, 700);
+    pBoard->show();
+    pump(200);
+    pBoard->machineTabButton()->click();
+    pump(200);
+    AsmMachinePanel* pPanel = pBoard->machinePanel();
+    const qa::AsmMachineScene sc = pPanel->view()->scene();
+    expect(sc.eStage == quartz::align::StageKind::Robot && sc.vecAxes.size() == 3, "schematic shows the robot axes", QString::number(sc.vecAxes.size()));
+    expect(sc.bRobot && sc.dRobotRMin == 150.0 && sc.dRobotRMax == 500.0 && sc.vRobot.dX == -300.0 && sc.vRobot.dY == -12.5,
+           "schematic draws the robot range from the stage", QString::number(sc.vRobot.dY));
+    expect(!pPanel->robotCheck()->isEnabled() && pPanel->robotCheck()->toolTip().contains(QStringLiteral("平台参数")), "machine page robot section greyed with a note");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+
 // 20261011 ZJH Q4-T6 向导第 1 步选运控平台：UVW 参数区露出、轴向按钮藏起；换构型连接点回缺省；改一根轴的连接点；建出来方案里是 UVW；
 // θXY 的轴向按钮第三根叫 θ；窗口不撑宽
 int scenarioWizardUvw() {
@@ -3067,7 +3164,8 @@ int scenarioWizardUvw() {
     pNew = pRig->sol.station(QStringLiteral("装配2"));
     expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.stage.eKind == quartz::align::StageKind::Dxy, "solution switched to θXY");
     expect(pWiz->messageText().contains(QStringLiteral("重标")), "platform changed after creation: hint to redo calibration", pWiz->messageText());   // 20261012 ZJH Q4 评审 B-12
-    expect(!pWiz->pressPlatformUi(QStringLiteral("robot")), "robot greyed (Q9)");
+    expect(pWiz->pressPlatformUi(QStringLiteral("robot")) && pWiz->robotBoxVisible(), "robot selectable since Q9a, its box shown");   // 20261012 ZJH Q9a-T1：原来灰着（Q9）
+    pump(200);
     expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
     return g_nFails == 0 ? 0 : 1;
 }
@@ -3231,6 +3329,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
+    else if (strScenario == QStringLiteral("wizardrobot")) nRc = scenarioWizardRobot();   // 20261012 ZJH Q9a-T1
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -3397,6 +3496,15 @@ TEST_CASE("Q5R-B11 检测工位调机态预览条最宽的两种标题行（本�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS previewwidth")));
+}
+
+// 20261012 ZJH Q9a-T1 向导选机械手建工位；机台页按平台参数画工作范围、那一栏灰掉
+TEST_CASE("Q9a-T1 wizard robot: robot platform box and Rz sign button; base and range typed go into the created station (ROBOT, logical signs +1); its machine page draws the stage range and greys the robot section") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardrobot"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardrobot")));
 }
 
 TEST_CASE("Q8-T5 machine page: board switches to the machine schematic (2 fields of view, 4 marks, 2 baselines); wheel zoom keeps the point under the cursor, drag pans, double click fits; DXF import draws the outline and is audited; robot range on / bad range refused; window width unchanged") {
