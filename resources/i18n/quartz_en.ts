@@ -1958,12 +1958,24 @@
             <translation>The four axis readings contradict each other</translation>
         </message>
         <message>
-            <source>拍照位置表是空的，没有相机可标</source>
-            <translation>The capture position table is empty; there is no camera to calibrate</translation>
+            <source>相机「%1」第 %2 次求精没有读回轴位（读回口径要每一步的轴位）</source>
+            <translation>Refinement %2 of camera "%1" has no read-back axes (the read-back fit needs the axes of every step)</translation>
         </message>
         <message>
-            <source>相机「%1」没有对象用途的位置，平台走位标不了它</source>
-            <translation>Camera "%1" has no position with the object role, so it cannot be calibrated by stage moves</translation>
+            <source>自动</source>
+            <translation>Auto</translation>
+        </message>
+        <message>
+            <source>命令步长</source>
+            <translation>Command steps</translation>
+        </message>
+        <message>
+            <source>读回轴位</source>
+            <translation>Read-back axes</translation>
+        </message>
+        <message>
+            <source>拍照位置表是空的，没有相机可标</source>
+            <translation>The capture position table is empty; there is no camera to calibrate</translation>
         </message>
         <message>
             <source>标定步长要大于 0（X %1 mm、Y %2 mm、D %3°）</source>
@@ -1986,6 +1998,14 @@
             <translation>Camera "%1" has only %2 image points from the moves (%3 needed)</translation>
         </message>
         <message>
+            <source>相机「%1」：读回轴位拟合只支持 D 轴直接驱动（直线驱动的 D 读数是行程、不是角度）——「标定求解」的拟合口径改成命令步长</source>
+            <translation>Camera "%1": the read-back axis fit only supports a directly driven D axis (a linear-drive D reads stroke, not angle); set the fit of "Calibration solve" to command steps</translation>
+        </message>
+        <message>
+            <source>相机「%1」的走位读回轴位只有 %2 个（要 %3 个）</source>
+            <translation>Camera "%1" has only %2 read-back axis positions from the walk (%3 needed)</translation>
+        </message>
+        <message>
             <source>相机「%1」九点标定失败（%2）</source>
             <translation>Nine-point calibration of camera "%1" failed (%2)</translation>
         </message>
@@ -1996,6 +2016,10 @@
         <message>
             <source>相机「%1」第 %2 次求精失败（%3）</source>
             <translation>Refinement %2 of camera "%1" failed (%3)</translation>
+        </message>
+        <message>
+            <source>相机「%1」没有对象位置、也没有标定点，平台走位标不了它（加一个标定点：平台 / 机械手带一个 Mark 进这台相机的视野）</source>
+            <translation>Camera "%1" has neither an object position nor a calibration point, so the platform walk cannot calibrate it (add a calibration point: the platform / robot carries a Mark into this camera's view)</translation>
         </message>
         <message>
             <source>相机「%1」的标定评价算不出（%2）</source>
@@ -3037,6 +3061,10 @@
             <translation>Motion aborted</translation>
         </message>
         <message>
+            <source>读不到机械手当前位姿，增量运动没发：%1</source>
+            <translation>Cannot read the robot's current pose, the incremental move was not sent: %1</translation>
+        </message>
+        <message>
             <source>机械手没应答「%1」：%2（运动命令不重发）</source>
             <translation>The robot did not answer "%1": %2 (motion commands are not resent)</translation>
         </message>
@@ -3131,14 +3159,6 @@
     <context>
         <name>AsmRobotProtocol</name>
         <message>
-            <source>机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}）</source>
-            <translation>Unknown placeholder "{%1}" in the robot MOVE template (known: {x} {y} {z} {rx} {ry} {rz})</translation>
-        </message>
-        <message>
-            <source>机械手 MOVE 模板少了占位「{%1}」</source>
-            <translation>The robot MOVE template is missing the placeholder "{%1}"</translation>
-        </message>
-        <message>
             <source>「接了」应答</source>
             <translation>"accepted" reply</translation>
         </message>
@@ -3169,6 +3189,14 @@
         <message>
             <source>机械手协议的%1里有回车、换行等控制字符（要一行字）</source>
             <translation>The robot protocol %1 contains carriage returns, line feeds or other control characters (it must be one line)</translation>
+        </message>
+        <message>
+            <source>机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}，增量 {dx} {dy} {drz}）</source>
+            <translation>Unknown placeholder "{%1}" in the robot MOVE template (known: {x} {y} {z} {rx} {ry} {rz}, increments {dx} {dy} {drz})</translation>
+        </message>
+        <message>
+            <source>机械手 MOVE 模板少了占位「{%1}」（或增量「{%2}」）</source>
+            <translation>The robot MOVE template is missing placeholder "{%1}" (or the increment "{%2}")</translation>
         </message>
         <message>
             <source>机械手协议的%1关键字不能空</source>
@@ -3532,6 +3560,10 @@
             <translation>, </translation>
         </message>
         <message>
+            <source>标定点只在标定走位时拍（生产拍照按目标 / 对象）</source>
+            <translation>A calibration point is only shot during the calibration walk (production shots use target / object positions)</translation>
+        </message>
+        <message>
             <source>；</source>
             <translation>; </translation>
         </message>
@@ -3570,6 +3602,10 @@
             <translation> · H mirrored</translation>
         </message>
         <message>
+            <source> · 读回轴位拟合</source>
+            <translation> · read-back axis fit</translation>
+        </message>
+        <message>
             <source>要动平台、拍照</source>
             <translation>it moves the stage and captures images</translation>
         </message>
@@ -3590,8 +3626,28 @@
             <translation>Calibration %1 point %2 is unreachable for the stage: %3 (the stage did not move; reduce the rotation step or increase the allowed rotation)</translation>
         </message>
         <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>走位（第 %1 组：%2）</source>
+            <translation>walk (group %1: %2)</translation>
+        </message>
+        <message>
+            <source>求精（第 %1 组）</source>
+            <translation>refinement (group %1)</translation>
+        </message>
+        <message>
             <source>求精</source>
             <translation>refinement</translation>
+        </message>
+        <message>
+            <source>标定走位在回起始位姿时被中止（平台停在最后一组的走位附近，没回到起始位姿）</source>
+            <translation>The calibration walk was aborted on the way back to the start pose (the platform stays near the last group's walk, not at the start pose)</translation>
+        </message>
+        <message>
+            <source>标定走位在第 %1 组（%2）第 %3 步被中止</source>
+            <translation>The calibration walk was aborted at step %3 of group %1 (%2)</translation>
         </message>
         <message>
             <source>标定走位被中止（平台停在第 %1 步）</source>
@@ -3602,12 +3658,28 @@
             <translation>Move</translation>
         </message>
         <message>
+            <source>标定走位在回起始位姿时被中止：%1</source>
+            <translation>The calibration walk was aborted on the way back to the start pose: %1</translation>
+        </message>
+        <message>
+            <source>标定走位在第 %1 组（%2）第 %3 步被中止：%4</source>
+            <translation>The calibration walk was aborted at step %3 of group %1 (%2): %4</translation>
+        </message>
+        <message>
             <source>标定走位在第 %1 步被中止：%2</source>
             <translation>The calibration walk was aborted at step %1: %2</translation>
         </message>
         <message>
+            <source>走位 · %1</source>
+            <translation>Walk · %1</translation>
+        </message>
+        <message>
             <source>求精 %1</source>
             <translation>Refine %1</translation>
+        </message>
+        <message>
+            <source>回起始位姿</source>
+            <translation>Back to the start pose</translation>
         </message>
         <message>
             <source>会改标定库</source>
@@ -4003,6 +4075,10 @@
             <source>对象</source>
             <translation>object</translation>
         </message>
+        <message>
+            <source>标定点</source>
+            <translation>Calibration point</translation>
+        </message>
     </context>
     <context>
         <name>AsmVars</name>
@@ -4230,12 +4306,12 @@
             <translation>%1 · %2</translation>
         </message>
         <message>
-            <source>不能这样标：这台相机只拍目标，要用标定板标定（Q9b / Q10 提供）</source>
-            <translation>Cannot calibrate this way: this camera only shoots targets; calibrate it with a calibration plate (provided in Q9b / Q10)</translation>
+            <source>未做（用标定点标：平台 / 机械手带 Mark 进这台相机的视野）</source>
+            <translation>Not done (calibrate with the calibration point: the platform / robot carries a Mark into this camera's view)</translation>
         </message>
         <message>
-            <source>Q9b 提供（工具坐标、眼在手上）；平面机械手眼在手外时，上面的平台标定已经够用</source>
-            <translation>Provided in Q9b (tool frame, eye-in-hand); for a planar robot with fixed cameras, the stage calibration above is already enough</translation>
+            <source>不能这样标：这台相机只拍目标——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
+            <translation>Cannot calibrate this way: this camera only shoots targets. Add a calibration point in step 1 (the platform / robot carries a Mark into this camera's view)</translation>
         </message>
         <message>
             <source>未做（随对象一起标）</source>
@@ -4260,6 +4336,10 @@
         <message>
             <source>手眼标定</source>
             <translation>Hand-eye calibration</translation>
+        </message>
+        <message>
+            <source>眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上在 Q10 提供</source>
+            <translation>Eye-to-hand: the calibration above is the hand-eye calibration (robot stages fit the read-back axes); eye-in-hand comes in Q10</translation>
         </message>
         <message>
             <source>先试跑一次（只拍照与计算，不下发运动）</source>
@@ -4476,10 +4556,6 @@
             <translation>Invalid motion stage parameters</translation>
         </message>
         <message>
-            <source>%1 的用途「%2」不认识（target / object）</source>
-            <translation>%1: unknown role "%2" (target / object)</translation>
-        </message>
-        <message>
             <source>%1 的安装方式「%2」不认识（fixed / follow）</source>
             <translation>%1: unknown mount "%2" (fixed / follow)</translation>
         </message>
@@ -4600,8 +4676,28 @@
             <translation>Unknown motion output kind "%1" (none / sim / plc / robot)</translation>
         </message>
         <message>
+            <source>%1 的用途「%2」不认识（target / object / calib）</source>
+            <translation>%1 has an unknown role "%2" (target / object / calib)</translation>
+        </message>
+        <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是标定点：点号要填 0（标定点不配对，现在是 %2）</source>
+            <translation>Shot position "%1" is a calibration point: its point number must be 0 (calibration points are not paired; now %2)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」的标定基准位不是有限数</source>
+            <translation>The calibration base pose of shot position "%1" is not a finite number</translation>
+        </message>
+        <message>
+            <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
+            <translation>Camera "%1" has %2 calibration points (at most one per camera)</translation>
+        </message>
+        <message>
+            <source>相机「%1」只有标定点、没有目标 / 对象位置：标定了也没人用（删掉这个标定点，或给这台相机加目标 / 对象位置）</source>
+            <translation>Camera "%1" has only a calibration point and no target / object position: its calibration would never be used (delete the calibration point, or give this camera a target / object position)</translation>
         </message>
         <message>
             <source>机械手</source>
@@ -4690,6 +4786,10 @@
         <message>
             <source>卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它</source>
             <translation>Slot "%1" is in post-placement inspection (stage 4), but this station has no recheck section, so it would never run. Tick "Recheck" again in wizard step 1, or remove the slot first</translation>
+        </message>
+        <message>
+            <source>卡槽「%1」挂在标定点「%2」上：标定点只在标定走位时拍，卡槽永远跑不了（挂到目标 / 对象位置上）</source>
+            <translation>Slot "%1" is on calibration point "%2": a calibration point is only shot during the calibration walk, so the slot would never run (put it on a target / object position)</translation>
         </message>
         <message>
             <source>卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）</source>
@@ -10077,20 +10177,20 @@
             <translation>Hand-eye mapping residual</translation>
         </message>
         <message>
-            <source>读上次标定记录的残差</source>
-            <translation>Read the residuals recorded by the last calibration</translation>
-        </message>
-        <message>
-            <source>标定板没贴平作业面、机械轴不正交</source>
-            <translation>Calibration plate not flat on the working plane, axes not orthogonal</translation>
-        </message>
-        <message>
             <source>旋转中心偏心</source>
             <translation>Rotation center eccentricity</translation>
         </message>
         <message>
             <source>跑一轮，看拟合直线 / 找圆的拟合残差 RMS（内点到拟合线 / 圆的距离）</source>
             <translation>Run once and read the fit residual RMS of fit-line / find-circle tools (distance of the inliers to the fitted line / circle)</translation>
+        </message>
+        <message>
+            <source>装配：九宫格走位反向验证——平台走 8 点，跟着平台走的 Mark 在平台坐标里应不动，看最大偏差；检测工位：读上次标定记录的残差</source>
+            <translation>Assembly: reverse check by a 3 × 3 grid walk — the platform walks 8 points and a Mark riding the platform should stay put in platform coordinates; the largest deviation is read. Inspection stations: read the residual recorded by the last calibration</translation>
+        </message>
+        <message>
+            <source>标定板没贴平作业面、机械轴不正交、H 的比例 / 斜切标错、平台重复性差</source>
+            <translation>The calibration plate is not flat on the work plane, the mechanical axes are not orthogonal, the scale / shear of H is wrong, the platform repeatability is poor</translation>
         </message>
         <message>
             <source>绕旋转轴转 −θ / 0 / +θ（每个角度拍几张取平均），按已知转角求旋转中心，与标定的旋转中心比</source>
@@ -10446,6 +10546,66 @@
         <message>
             <source>换不成平台坐标：%1</source>
             <translation>Cannot convert to stage coordinates: %1</translation>
+        </message>
+        <message>
+            <source>参数给的</source>
+            <translation>from the parameters</translation>
+        </message>
+        <message>
+            <source>Mark 离图像边太近，九宫格走不开（余量 %1 mm）：把 Mark 挪到视野中间，或在参数里填走位步长</source>
+            <translation>The Mark is too close to the image border for the grid walk (margin %1 mm): move the Mark to the middle of the view, or enter a walk step in the parameters</translation>
+        </message>
+        <message>
+            <source>按视野 %1 × %2 mm 自动取，再按标定走位步长 × 3 封顶</source>
+            <translation>auto from the %1 × %2 mm field of view, capped at 3 × the calibration walk step</translation>
+        </message>
+        <message>
+            <source>按视野 %1 × %2 mm 与 Mark 离图边的余量自动取</source>
+            <translation>auto from the %1 × %2 mm field of view and the Mark's margin to the image border</translation>
+        </message>
+        <message>
+            <source>视野取不到（%1），按标定走位步长 × 3</source>
+            <translation>field of view unavailable (%1), 3 × the calibration walk step</translation>
+        </message>
+        <message>
+            <source>没有图幅</source>
+            <translation>no image size</translation>
+        </message>
+        <message>
+            <source>取不到视野与标定走位步长：在参数里填走位步长</source>
+            <translation>Neither the field of view nor the calibration walk step is available: enter a walk step in the parameters</translation>
+        </message>
+        <message>
+            <source>九宫格 ±%1 mm 走不了：%2。把走位步长调小</source>
+            <translation>The ±%1 mm grid cannot be walked: %2. Reduce the walk step</translation>
+        </message>
+        <message>
+            <source>走到 (%1, %2) mm 失败：%3</source>
+            <translation>Moving to (%1, %2) mm failed: %3</translation>
+        </message>
+        <message>
+            <source>走到 (%1, %2) mm 后%3——可能走出了 Mark 找得到的范围（撞上视野里别的图形、出了搜索框）：把走位步长调小</source>
+            <translation>After moving to (%1, %2) mm: %3 — the Mark may have left the range where it can be found (it ran into other shapes in the view, or left the search box): reduce the walk step</translation>
+        </message>
+        <message>
+            <source>(%1, %2) mm：偏 (%3, %4) µm</source>
+            <translation>(%1, %2) mm: off by (%3, %4) µm</translation>
+        </message>
+        <message>
+            <source>测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大。多拍几张（每点张数），或先查第 2 步重复性</source>
+            <translation>Cannot measure: the estimated uncertainty is about %1 µm, larger than the %2 µm threshold. Take more shots per point, or check the repeatability of step 2 first</translation>
+        </message>
+        <message>
+            <source>九宫格 ±%1 mm（%2）走 8 点：跟着平台走的 Mark 在平台坐标里最大偏 %3 µm、均方根 %4 µm；估计不确定度约 %5 µm</source>
+            <translation>±%1 mm grid (%2), 8 points walked: a Mark riding the platform moved at most %3 µm in platform coordinates, RMS %4 µm; estimated uncertainty about %5 µm</translation>
+        </message>
+        <message>
+            <source>。超差时先看第 2 步重复性（机械手重复性 ±10–20 µm 时这一步多半超差），再查 H 的比例 / 斜切（重标）</source>
+            <translation>. When out of tolerance, first check the repeatability of step 2 (with a robot repeatability of ±10–20 µm this step will usually fail), then the scale / shear of H (recalibrate)</translation>
+        </message>
+        <message>
+            <source>上次标定的拟合残差（参考）：最大 %1 µm（%2）</source>
+            <translation>Fit residual of the last calibration (reference): max %1 µm (%2)</translation>
         </message>
         <message>
             <source>走开 %1 mm 走不了：%2。把「先走开」调小</source>
@@ -10870,6 +11030,18 @@
         <message>
             <source>这份标定没存残差</source>
             <translation>This calibration stores no residuals</translation>
+        </message>
+        <message>
+            <source>只有装配位置有标定附带的图幅</source>
+            <translation>Only assembly positions have the image size recorded with the calibration</translation>
+        </message>
+        <message>
+            <source>这份标定没记图幅（重标一次才有）</source>
+            <translation>This calibration did not record the image size (recalibrate once to get it)</translation>
+        </message>
+        <message>
+            <source>这份标定的 H 退化</source>
+            <translation>The H of this calibration is degenerate</translation>
         </message>
         <message>
             <source>工位「%1」不是标定板标定（%2）</source>
@@ -13714,6 +13886,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
+            <source>装配工位「%1」没在运行：先按顶栏「启动」</source>
+            <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没有运动输出</source>
+            <translation>Assembly station "%1" has no motion output</translation>
+        </message>
+        <message>
+            <source>向导读位姿</source>
+            <translation>Wizard reading the pose</translation>
+        </message>
+        <message>
+            <source>装配工位在忙：%1</source>
+            <translation>The assembly station is busy: %1</translation>
+        </message>
+        <message>
             <source>复制品种 %1 → %2</source>
             <translation>Copy product %1 → %2</translation>
         </message>
@@ -16505,6 +16693,14 @@ Not available now: %1</translation>
             <translation>object</translation>
         </message>
         <message>
+            <source>标定点</source>
+            <translation>Calibration point</translation>
+        </message>
+        <message>
+            <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）</source>
+            <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0)</translation>
+        </message>
+        <message>
             <source>固定</source>
             <translation>Fixed</translation>
         </message>
@@ -16966,10 +17162,6 @@ Not available now: %1</translation>
             <translation>Motion output</translation>
         </message>
         <message>
-            <source>下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值</source>
-            <translation>The command line for one move (without terminator): {x} {y} {rz} become controller X / Y / Rz, {z} {rx} {ry} become the constants below</translation>
-        </message>
-        <message>
             <source>等到位行</source>
             <translation>Wait for in-position line</translation>
         </message>
@@ -17012,10 +17204,6 @@ Not available now: %1</translation>
         <message>
             <source>下一步：标定</source>
             <translation>Next: calibration</translation>
-        </message>
-        <message>
-            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 Mark 走一遍，管对象的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机要标定板（Q9 / Q10）。标定没做完也能往下走。</source>
-            <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object Mark, calibrating every object camera at once (targets on the same camera are calibrated with it); cameras that only see targets need a calibration plate (Q9 / Q10). You can continue before calibration is done.</translation>
         </message>
         <message>
             <source>标定</source>
@@ -17068,6 +17256,10 @@ Not available now: %1</translation>
         <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
+        </message>
+        <message>
+            <source>一次走完全部能标的相机（对象位置或标定点）</source>
+            <translation>Walk every camera that can be calibrated in one go (object positions or calibration points)</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -17126,12 +17318,44 @@ Not available now: %1</translation>
             <translation>Robot text protocol</translation>
         </message>
         <message>
+            <source>下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值；按偏置走的机器人程序用 {dx} {dy} {drz}（相对下发前读回的当前位姿的增量，每次下发前先读一次位姿）</source>
+            <translation>The command line for one move (without terminator): {x} {y} {rz} become controller X / Y / Rz, {z} {rx} {ry} become the constants below; robot programs that move by offset use {dx} {dy} {drz} (increments from the current pose read just before sending; the pose is read before every move)</translation>
+        </message>
+        <message>
             <source>轮询到位</source>
             <translation>poll for in-position</translation>
         </message>
         <message>
             <source>等到位行：控制器走到位后主动发一行到位关键字（之后再读一次位姿核对）；轮询到位：发读位姿命令，读回的位姿与目标差在门限内算到位</source>
             <translation>Wait for in-position line: the controller sends a line with the in-position keyword after arriving (then the pose is read once to confirm); Poll for in-position: send the read-pose command, and the move counts as arrived when the pose read back is within the thresholds of the target</translation>
+        </message>
+        <message>
+            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 Mark 走一遍，管对象的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能往下走。</source>
+            <translation>"Start all" sends action 6 (calibrate): the platform carries the object Mark through the calibration walk and every camera that sees objects is calibrated in one go (targets of the same camera are calibrated along with its objects); cameras that only shoot targets are calibrated with a calibration point (the platform / robot carries a Mark into their view; add it in step 1). When two cameras are far apart and one base pose cannot see both, give one its own calibration base pose. You can go on without finishing calibration.</translation>
+        </message>
+        <message>
+            <source>基准位</source>
+            <translation>Base pose</translation>
+        </message>
+        <message>
+            <source>标定基准位</source>
+            <translation>Calibration base pose</translation>
+        </message>
+        <message>
+            <source>单独基准位</source>
+            <translation>Own base pose</translation>
+        </message>
+        <message>
+            <source>勾上：标定走位先走到这个位姿再走 12 步（两台相机离得远、一个基准位拍不全时用）；不勾：与别的相机共用走位前的当前位姿</source>
+            <translation>Checked: the calibration walk first moves to this pose, then walks its 12 steps (for two cameras far apart, when one base pose cannot see both); unchecked: share the current pose before the walk with the other cameras</translation>
+        </message>
+        <message>
+            <source>读当前</source>
+            <translation>Read current</translation>
+        </message>
+        <message>
+            <source>读运动输出此刻的位姿当这台相机的基准位（装配工位要在跑；动作进行中读不了）</source>
+            <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
         </message>
         <message>
             <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
@@ -17186,6 +17410,18 @@ Not available now: %1</translation>
             <translation>object</translation>
         </message>
         <message>
+            <source>标定点</source>
+            <translation>Calibration point</translation>
+        </message>
+        <message>
+            <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）</source>
+            <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0)</translation>
+        </message>
+        <message>
+            <source>标定点不配对：点号固定 0</source>
+            <translation>A calibration point is not paired: its point number is fixed at 0</translation>
+        </message>
+        <message>
             <source>改了停手 0.8 秒就生效</source>
             <translation>Changes take effect 0.8 s after you stop editing</translation>
         </message>
@@ -17196,6 +17432,38 @@ Not available now: %1</translation>
         <message>
             <source>下一步：主干与卡槽</source>
             <translation>Next: trunk and slots</translation>
+        </message>
+        <message>
+            <source>(%1, %2, %3°)</source>
+            <translation>(%1, %2, %3°)</translation>
+        </message>
+        <message>
+            <source>当前位姿</source>
+            <translation>Current pose</translation>
+        </message>
+        <message>
+            <source>挂在位置「%1」上</source>
+            <translation>On position "%1"</translation>
+        </message>
+        <message>
+            <source>没有能标的相机</source>
+            <translation>No camera can be calibrated</translation>
+        </message>
+        <message>
+            <source>「%1」与别的相机共用走位前的当前位姿</source>
+            <translation>"%1" shares the current pose before the walk with the other cameras</translation>
+        </message>
+        <message>
+            <source>标定走位先走到 (%1, %2, %3°) 再走 12 步；动之前核够得着，不受单次超限约束</source>
+            <translation>The calibration walk first moves to (%1, %2, %3°), then walks its 12 steps; reachability is checked before moving, the single-move limit does not apply</translation>
+        </message>
+        <message>
+            <source>读不到当前位姿：%1</source>
+            <translation>Cannot read the current pose: %1</translation>
+        </message>
+        <message>
+            <source>已读当前位姿 (%1, %2, %3°)</source>
+            <translation>Current pose read (%1, %2, %3°)</translation>
         </message>
         <message>
             <source>去训练「%1」的 Mark（%2）</source>
@@ -17272,10 +17540,6 @@ Not available now: %1</translation>
         <message>
             <source>标定进行中…</source>
             <translation>Calibrating…</translation>
-        </message>
-        <message>
-            <source>一次走完全部管对象的相机</source>
-            <translation>Calibrates every object camera in one go</translation>
         </message>
         <message>
             <source>试跑中：还剩 %1 次</source>
@@ -24225,6 +24489,14 @@ Reference warning: %1</translation>
             <translation>Steps out (and the same back)</translation>
         </message>
         <message>
+            <source>走位步长（mm，0 = 自动）</source>
+            <translation>Walk step (mm, 0 = auto)</translation>
+        </message>
+        <message>
+            <source>每点拍几张</source>
+            <translation>Shots per point</translation>
+        </message>
+        <message>
             <source>阈值：峰值变化（%）</source>
             <translation>Limit: peak change (%)</translation>
         </message>
@@ -27236,8 +27508,16 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>object</translation>
         </message>
         <message>
+            <source>标定点</source>
+            <translation>Calibration point</translation>
+        </message>
+        <message>
             <source>%1 · 装配</source>
             <translation>%1 · assembly</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
         </message>
         <message>
             <source>%1 · %2 · 点%3</source>

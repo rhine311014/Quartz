@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 02:17 - Q9b-T7 译文、术语、ADR 与截图
+- **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0017-calib-point-role-and-measured-fit.md`, `docs/superpowers/screenshots/2026-10-13-q9b-wizard-calib-point.png`、`-calib-base.png`, `src/09界面/装配/AsmWizardPage.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q9b 新增的界面串 77 条与插件显示串 8 条（拟合口径、相机基准 X / Y / D 等）译成英文（界面已译 7337 / 未译 0 / 漏包 0，插件显示串 1813 / 0）；术语表加「标定点」「标定基准位」「读回轴位拟合」「手眼反向验证」「增量占位」，「标定」「标定走位」两条补上标定点与分组；ADR 0017（标定点是位置表的第三种用途、标定按相机的生产用途存、基准位分组、机械手平台读回轴位拟合）；两张向导截图（第 1 步第 5 行改成标定点——名字沿用新行缺省的「目标3」；第 3 步相机2 的单独基准位）。截图看出第 3 步标定表的「状态」列被「基准位」列挤窄、说明截断：改成状态列吃剩下的宽、基准位列定宽 220
+- **关联功能**: Q9b 收尾（路线 Q9）
+
 ### 02:13 - Q9b-T6 机械手 MOVE 增量占位
 - **修改文件**: `src/01视觉内核/装配/AsmRobotProtocol.h/.cpp`、`AsmRobotDrive.cpp`, `src/09界面/装配/AsmWizardPage.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmRobotDrive.cpp`
 - **修改类型**: 新增 / 修改

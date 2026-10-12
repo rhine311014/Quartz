@@ -705,8 +705,11 @@ QWidget* AsmWizardPage::buildStep3() {
     m_pCalib->setHorizontalHeaderLabels({tr("标定"), tr("状态"), tr("基准位")});
     m_pCalib->verticalHeader()->setVisible(false);
     m_pCalib->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_pCalib->horizontalHeader()->setStretchLastSection(true);
+    // 20261013 ZJH Q9b-T7 状态列吃剩下的宽（说明长）；基准位列按「(x, y, θ°)」定宽——原来基准位列撑满、状态被挤成两行截断（截图看出）
+    m_pCalib->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_pCalib->horizontalHeader()->setStretchLastSection(false);
     m_pCalib->setColumnWidth(0, 200);
+    m_pCalib->setColumnWidth(2, 220);
     m_pCalib->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_pCalib->setSelectionMode(QAbstractItemView::NoSelection);
     m_pCalib->setMinimumHeight(180);

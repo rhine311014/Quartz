@@ -2344,6 +2344,10 @@
             <translation>Same meaning as "Absolute threshold" (the noise floor), but only for the direction darker than the golden sample.</translation>
         </message>
         <message>
+            <source>命令步长</source>
+            <translation>Command steps</translation>
+        </message>
+        <message>
             <source>品种</source>
             <translation>Product</translation>
         </message>
@@ -3604,12 +3608,20 @@
             <translation>Min fit score</translation>
         </message>
         <message>
+            <source>拟合口径</source>
+            <translation>Fit</translation>
+        </message>
+        <message>
             <source>拟合残差</source>
             <translation>Fit residual</translation>
         </message>
         <message>
             <source>拟合残差 RMS</source>
             <translation>Fit residual RMS</translation>
+        </message>
+        <message>
+            <source>拟合用的轴位</source>
+            <translation>Axes used for the fit</translation>
         </message>
         <message>
             <source>拟合直线</source>
@@ -5304,6 +5316,18 @@
             <translation>Camera</translation>
         </message>
         <message>
+            <source>相机基准 D</source>
+            <translation>Camera base D</translation>
+        </message>
+        <message>
+            <source>相机基准 X</source>
+            <translation>Camera base X</translation>
+        </message>
+        <message>
+            <source>相机基准 Y</source>
+            <translation>Camera base Y</translation>
+        </message>
+        <message>
             <source>相机装在反射镜后面、或从工件背面拍时，图是左右颠倒的，选「左右翻转」</source>
             <translation>When the camera sits behind a mirror or shoots the part from the back, the image is reversed left to right; choose "Flip left-right"</translation>
         </message>
@@ -5896,6 +5920,10 @@
             <translation>Auto</translation>
         </message>
         <message>
+            <source>自动 = 机械手平台用每步拍照前读回的轴位（重复性 ±10–20 µm 不混进 H），别的用命令步长；D 轴直线驱动不能用读回</source>
+            <translation>Auto = robot stages use the axes read back before each shot (so the ±10–20 µm repeatability does not enter H), others use the command steps; a linear-drive D axis cannot use read-back</translation>
+        </message>
+        <message>
             <source>自动分割里**最要紧的一个数**：比它矮的东西一律不当字符。调大能一次滤掉大部分噪点与纹理；调小则会把污点也当字读</source>
             <translation>**The single most important number** in auto segmentation: anything shorter than this is never treated as a character. Raising it filters out most noise and texture in one go; lowering it makes stains get read as characters too</translation>
         </message>
@@ -6242,6 +6270,10 @@
         <message>
             <source>读取个数</source>
             <translation>Values to read</translation>
+        </message>
+        <message>
+            <source>读回轴位</source>
+            <translation>Read-back axes</translation>
         </message>
         <message>
             <source>读多少个**值**；32 位格式一个值占两个寄存器</source>
