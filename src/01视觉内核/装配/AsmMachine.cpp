@@ -262,7 +262,7 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
     } else if (in.pDxf && bMachineOk) {
         // 20261012 ZJH Q8 评审 A-M1：HALCON 跳过了不支持的实体（TEXT、HATCH…）：画读进来的那部分，说明里点名
         if (!in.pDxf->lstWarnings.isEmpty()) {
-            s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形有部分没读进来（HALCON：%1）").arg(in.pDxf->lstWarnings.join(QStringLiteral("；")));
+            s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形有部分没读进来（HALCON：%1）").arg(in.pDxf->lstWarnings.join(QCoreApplication::translate("AsmMachine", "；")));   // 20261012 ZJH 分隔符也译（同 AsmStepCore）
         }
         align::Vec2 vAnchor{m.dDxfX, m.dDxfY};   // 20261012 ZJH 手动摆放的位置
         // 20261012 ZJH 跟随：锚点 = 目标 Mark 质心（与机台页取消跟随时预填的是同一个函数）

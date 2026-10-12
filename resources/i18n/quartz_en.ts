@@ -2373,6 +2373,10 @@
             <translation>Workpiece outline file "%1" does not exist</translation>
         </message>
         <message>
+            <source>工件外形「%1」太大（%2 MB，上限 20 MB）</source>
+            <translation>Workpiece outline "%1" is too large (%2 MB, limit 20 MB)</translation>
+        </message>
+        <message>
             <source>工件外形「%1」的点太多（超过 %2 个）：先在 CAD 里简化再导入</source>
             <translation>Workpiece outline "%1" has too many points (more than %2): simplify it in CAD first</translation>
         </message>
@@ -2577,12 +2581,24 @@
             <translation>No assembly definition: the schematic cannot be drawn</translation>
         </message>
         <message>
+            <source>机台设置读不进来（%1）：按缺省画；在机台页改一次设置会用新值覆盖</source>
+            <translation>Machine settings could not be read (%1): drawn with the defaults; changing any setting on the Machine page overwrites them with the new values</translation>
+        </message>
+        <message>
             <source>机台设置有误（%1）：机械手范围与工件外形不画</source>
             <translation>Machine settings are invalid (%1): robot range and workpiece outline are not drawn</translation>
         </message>
         <message>
             <source>工件外形读不出：%1</source>
             <translation>Workpiece outline cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>工件外形有部分没读进来（HALCON：%1）</source>
+            <translation>Part of the workpiece outline was not read (HALCON: %1)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>还没有目标 Mark：工件外形先放在原点（拍目标之后跟到目标质心）</source>
@@ -2624,8 +2640,52 @@
             <translation>Follow target mark centroid</translation>
         </message>
         <message>
-            <source>勾上：DXF 原点放在目标 Mark 的质心（每次拍目标后跟着走）；不勾：用下面的 X / Y</source>
-            <translation>Checked: the DXF origin sits on the target mark centroid (follows it after each target shot); unchecked: use X / Y below</translation>
+            <source>勾上：DXF 原点放在目标 Mark 的质心（每次拍目标后跟着走）；不勾：用下面的 X / Y（取消时先填上此刻的质心，外形不跳）</source>
+            <translation>Checked: the DXF origin sits on the target mark centroid (follows every target shot); unchecked: uses X / Y below (pre-filled with the current centroid when you uncheck, so the outline does not jump)</translation>
+        </message>
+        <message>
+            <source>DXF 原点放在机台系的 X（mm）；跟随目标 Mark 质心时不用</source>
+            <translation>X of the DXF origin in the machine frame (mm); not used while following the target mark centroid</translation>
+        </message>
+        <message>
+            <source>DXF 原点放在机台系的 Y（mm，向下为正）；跟随目标 Mark 质心时不用</source>
+            <translation>Y of the DXF origin in the machine frame (mm, positive downward); not used while following the target mark centroid</translation>
+        </message>
+        <message>
+            <source>绕 DXF 原点转（度，顺时针为正）</source>
+            <translation>Rotation about the DXF origin (degrees, clockwise positive)</translation>
+        </message>
+        <message>
+            <source>按基座与内、外半径画圆环（机械手的正式定义在 Q9 接入）</source>
+            <translation>Draws a ring from the base and the inner / outer radius (the robot itself is defined in Q9)</translation>
+        </message>
+        <message>
+            <source>机械手基座在机台系的 X（mm）</source>
+            <translation>X of the robot base in the machine frame (mm)</translation>
+        </message>
+        <message>
+            <source>机械手基座在机台系的 Y（mm，向下为正）</source>
+            <translation>Y of the robot base in the machine frame (mm, positive downward)</translation>
+        </message>
+        <message>
+            <source>工作范围的内半径（mm；0 = 实心圆）</source>
+            <translation>Inner radius of the working range (mm; 0 = solid disc)</translation>
+        </message>
+        <message>
+            <source>工作范围的外半径（mm；样本上的 Φ 要除以 2）</source>
+            <translation>Outer radius of the working range (mm; halve the Φ given in the datasheet)</translation>
+        </message>
+        <message>
+            <source>内半径</source>
+            <translation>Inner radius</translation>
+        </message>
+        <message>
+            <source>外半径</source>
+            <translation>Outer radius</translation>
+        </message>
+        <message>
+            <source>已生效（记了审计；保存方案后落盘）</source>
+            <translation>Applied (audited; written to disk when the solution is saved)</translation>
         </message>
         <message>
             <source>X</source>
@@ -2645,11 +2705,7 @@
         </message>
         <message>
             <source>显示</source>
-            <translation>Display</translation>
-        </message>
-        <message>
-            <source>按基座与内外径画圆环（机械手的正式定义在 Q9 接入）</source>
-            <translation>Draw a ring from the base and the inner / outer radius (the robot itself arrives in Q9)</translation>
+            <translation>Show</translation>
         </message>
         <message>
             <source>基座 X</source>
@@ -2660,16 +2716,8 @@
             <translation>Base Y</translation>
         </message>
         <message>
-            <source>内径</source>
-            <translation>Inner radius</translation>
-        </message>
-        <message>
-            <source>外径</source>
-            <translation>Outer radius</translation>
-        </message>
-        <message>
             <source>说明</source>
-            <translation>Note</translation>
+            <translation>Notes</translation>
         </message>
         <message>
             <source>没有选中装配工位</source>
@@ -2688,16 +2736,16 @@
             <translation>Not imported</translation>
         </message>
         <message>
+            <source>工位数据目录里的「%1」</source>
+            <translation>"%1" in the station data directory</translation>
+        </message>
+        <message>
             <source>没接上：组合根没给改机台设置的入口</source>
             <translation>Not connected: the composition root provides no entry for changing machine settings</translation>
         </message>
         <message>
             <source>没改成：%1</source>
             <translation>Not changed: %1</translation>
-        </message>
-        <message>
-            <source>已改（写进方案，记了审计）</source>
-            <translation>Changed (written to the solution and audited)</translation>
         </message>
         <message>
             <source>没接上：组合根没给导入 DXF 的入口</source>
@@ -2812,10 +2860,6 @@
         <message>
             <source>要导入的文件「%1」不存在</source>
             <translation>File to import "%1" does not exist</translation>
-        </message>
-        <message>
-            <source>文件「%1」太大（%2 MB，上限 20 MB）</source>
-            <translation>File "%1" is too large (%2 MB, limit 20 MB)</translation>
         </message>
         <message>
             <source>建不了工位数据目录「%1」</source>
@@ -4259,8 +4303,8 @@
             <translation>Robot base (%1, %2) exceeds ±100000 mm</translation>
         </message>
         <message>
-            <source>机械手范围要满足 0 ≤ 内径 &lt; 外径 ≤ 5000 mm（现在内径 %1、外径 %2）</source>
-            <translation>Robot range must satisfy 0 ≤ inner radius &lt; outer radius ≤ 5000 mm (now inner %1, outer %2)</translation>
+            <source>机械手范围要满足 0 ≤ 内半径 &lt; 外半径 ≤ 5000 mm（现在内半径 %1、外半径 %2）</source>
+            <translation>The robot range must satisfy 0 ≤ inner radius &lt; outer radius ≤ 5000 mm (now inner radius %1, outer radius %2)</translation>
         </message>
         <message>
             <source>工件外形文件名「%1」只能是文件名（不能带路径）</source>

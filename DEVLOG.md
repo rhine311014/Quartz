@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 17:37 - Q8 收尾：译文、文档与闸门
+- **修改文件**: `resources/i18n/quartz_en.ts`, `src/01视觉内核/装配/AsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q8-machine.png`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正新增的界面与报错文字补英文（15 条；另改 4 条：「内半径 / 外半径」Inner / Outer radius、「显示」Show、「说明」Notes）；说明里列 DXF 警告用的分隔符改成可译（同 AsmStepCore），漏包清零；机台页截图按新版式重拍（状态在设置栏顶上、内半径 / 外半径）；Q8 取舍记录入库（任务记录与闸门、开工前 / 执行中 / 评审后的裁定、两路评审逐条处理）；交接叠一节 Q8。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3170/3170 ×2；i18n 已译 7113 / 未译 0 / 漏包 0（插件显示串 1805 / 0）；节点健康 nodes=8 PASS（图源用 Q3 工作树解好的 .tmp_test/q3/nh）。台账与评审原文（git 忽略的 .superpowers/sdd/2026-10-12-q8-machine-schematic/）与 .tmp_test/ 收尾删除。分支 worktree-q8-machine-schematic 叠在 Q7 分支尖上、未合 main、未推送
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 17:10 - Q8 评审修正第 2 批（界面）
 - **修改文件**: `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineView.h/.cpp`, `src/09界面/装配/AsmMachineRows.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/运行画面/WheelGuard.h`（新增）, `src/09界面/运行画面/PropertyPanel.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmMachineRows.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`
 - **修改类型**: 修改
