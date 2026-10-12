@@ -39,6 +39,9 @@ add_executable(quartz
     # 20261012 ZJH Q6-T7 精度体检的组合根接线（取帧 / 诊断运行 / 拍 Mark / 借还中枢 / 走平台 / 标定残差；拆工位前先停体检）
     PrecisionWiring.h
     PrecisionWiring.cpp
+    # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
+    AsmMachineWiring.h
+    AsmMachineWiring.cpp
     # 20261006 ZJH BetterVision 对位复刻 P1-5b：BV 配置导入的组合根——导入器（01）+ BV 模板 → 节点参数（06/00公共）+ 重训校验（注册表）+
     # 停引擎 / 重新加载运行数据（对位接线），三样只有组合根同时看得见；P1-6b 的界面钩子 fnImport 调它
     AlignImport.h

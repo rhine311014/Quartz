@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 15:03 - Q8-T4 机台示意组合根接线
+- **修改文件**: `src/10应用/AsmMachineWiring.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`
+- **修改类型**: 新增
+- **修改内容**: 组合根取示意两条路（装配上了取运行时手里的标定与引擎变量快照，没装配上读盘），工件外形按缓存读、设置坏了不去读；改机台设置写方案并记审计（没变不记）；导入 DXF 先核工位、现有设置、大小（≤ 20 MB）与读得出才原子拷进工位数据目录（workpiece.dxf），摆放保持原样（设计随之改），记审计；工位数据目录与装配器同口径（非法字符换全角）。用例 4 条、变异 10 条全红在该红处；「不核工位」一条是等价变异（assemblyDefOf 已拦），删掉了那行重复判断
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 14:55 - Q8-T3 工件外形 DXF 读入与摆放
 - **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`（新增）, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`
 - **修改类型**: 新增

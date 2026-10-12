@@ -6,6 +6,9 @@
 #include "AsmCalibStore.h"    // 被测：图幅入标定
 #include "AsmDxf.h"           // 20261012 ZJH T3 被测：DXF 读入、缓存、摆放
 #include "AsmMachine.h"       // 被测：机台示意
+#include "AsmMachineWiring.h" // 20261012 ZJH T4 被测：组合根接线
+#include "AsmRuntime.h"       // 20261012 ZJH T4 装配上了的那条取数路
+#include "Logger.h"           // 20261012 ZJH T4 收审计行
 #include "AsmTestSupport.h"   // 虚拟场景、工步夹具
 #include "AsmTrunk.h"         // trunk::kCalibWalk：标定走位节点名
 #include "AsmVars.h"          // AsmVarsData：引擎变量
@@ -21,6 +24,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QUuid>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <cmath>
@@ -1022,4 +1028,248 @@ TEST_CASE("Q8-T3 scene outline: follows the target mark centroid; manual placeme
         const AsmMachineScene s = asmMachineScene(in);
         CHECK(s.vecOutline.isEmpty());
     }
+}
+
+// ============================================================================
+// 20261012 ZJH T4 组合根接线（取示意的两条路、导入 DXF、改机台设置）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 把日志接到内存里收审计行（同 TestAlignImport 的 AuditCapture；结束时复位日志单例并删目录）
+struct MachineAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261012 ZJH 写线程送来的行收进列表
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override {
+            QMutexLocker l(&mutex);
+            lines.append(strLine);
+        }
+        QStringList snapshot() const {
+            QMutexLocker l(&mutex);
+            return lines;
+        }
+        mutable QMutex mutex;   // 20261012 ZJH 护 lines
+        QStringList lines;      // 20261012 ZJH 收到的行
+    };
+    MachineAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_asmmachine_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);
+        quartz::foundation::Logger::instance().resetForTests();   // 20261012 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();
+        quartz::foundation::Logger::instance().addSink(pMem);
+        quartz::foundation::LoggerConfig c;
+        c.strDir = strDir;   // 20261012 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));
+    }
+    ~MachineAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();
+        QDir(strDir).removeRecursively();
+    }
+    // 20261012 ZJH 审计行里提到 strWhat 的条数
+    int auditLinesAbout(const QString& strWhat) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());   // 20261012 ZJH 等写线程排空
+        int n = 0;
+        for (const QString& s : pMem->snapshot()) n += (s.contains(QStringLiteral("audit")) && s.contains(strWhat)) ? 1 : 0;
+        return n;
+    }
+    QString strDir;                       // 20261012 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261012 ZJH 收集器
+};
+
+// 20261012 ZJH 方案：装配工位「装配1」（给定定义）+ 普通工位「检测A」，清了脏
+quartz::vision::Solution machineSolution(const AssemblyDef& def) {
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("机台示意"));
+    quartz::vision::StationDef st;
+    st.strName = QStringLiteral("装配1");
+    storeAssemblyDef(&st, def);
+    sol.stations.push_back(st);
+    quartz::vision::StationDef plain;
+    plain.strName = QStringLiteral("检测A");
+    sol.stations.push_back(plain);
+    sol.clearDirty();
+    return sol;
+}
+
+// 20261012 ZJH 文件全部字节
+QByteArray fileBytes(const QString& strPath) {
+    QFile f(strPath);
+    if (!f.open(QIODevice::ReadOnly)) return QByteArray();
+    return f.readAll();
+}
+
+}   // namespace
+
+TEST_CASE("Q8-T4 wiring scene: assembled (runtime) and not assembled (disk) give the same schematic; plain or missing station gives one note") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");
+    AsmVirtualScene scene;
+    scene.vRc0 = qal::Vec2{5.5, -3.25};
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(2);
+    const quartz::vision::Solution sol = machineSolution(def);
+    const QString strDataDir = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1"));
+    CHECK(strDataDir == strRoot + QStringLiteral("/assembly/装配1"));
+    CHECK(quartz::app::assemblyDataDir(strRoot, QStringLiteral("A:B")) == strRoot + QStringLiteral("/assembly/A：B"));   // 20261012 ZJH 非法字符换全角
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, strDataDir);
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    fillCalib(scene, def, &pRt->calib(), qal::Axis3{0.4, -0.2, 0.1}, true);
+    QString strErr;
+    REQUIRE_MESSAGE(pRt->calib().save(&strErr), strErr.toStdString());
+    const qal::Axis3 a{1.5, -0.5, 0.3};   // 20261012 ZJH 拍照轴位
+    pRt->vars().update([&](AsmVarsData& d) {
+        for (int p = 1; p <= 2; ++p) {
+            d.mapTargets.insert(p, markAt(scene, p, true, a));
+            d.mapObjects.insert(p, markAt(scene, p, false, a));
+        }
+        d.axisCurrent = a;
+    });
+    REQUIRE_MESSAGE(pRt->vars().save(&strErr), strErr.toStdString());
+    const AsmMachineScene sA = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, pRt);
+    const AsmMachineScene sB = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+    REQUIRE(sA.vecFov.size() == 2);
+    REQUIRE(sB.vecFov.size() == 2);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(sA.vecFov[i].bHasSize);
+        CHECK(sB.vecFov[i].bHasSize);
+        for (std::size_t k = 0; k < 4; ++k) CHECK(dist(sA.vecFov[i].arrCorner[k], sB.vecFov[i].arrCorner[k]) < 1e-12);
+    }
+    REQUIRE(sA.vecMarks.size() == 4);
+    REQUIRE(sB.vecMarks.size() == 4);
+    for (int i = 0; i < 4; ++i) CHECK(dist(sA.vecMarks[i].vPos, sB.vecMarks[i].vPos) < 1e-12);
+    CHECK(dist(findMark(sA, AsmRole::Object, 2)->vPos, scene.objectWorld(2, a) - scene.vRc0) < 1e-9);   // 20261012 ZJH 真位置
+    CHECK(sA.bHasRotNow);
+    CHECK(sB.bHasRotNow);
+    // 20261012 ZJH 运行时手里还没落盘的新 Mark：装配上那条路看得到，读盘那条路还是旧的
+    pRt->vars().update([&](AsmVarsData& d) { d.mapTargets[1].dX += 100.0; });
+    const AsmMachineScene sA2 = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, pRt);
+    const AsmMachineScene sB2 = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+    CHECK(dist(findMark(sA2, AsmRole::Target, 1)->vPos, findMark(sA, AsmRole::Target, 1)->vPos) > 0.5);   // 20261012 ZJH 100 px × 0.01 mm
+    CHECK(dist(findMark(sB2, AsmRole::Target, 1)->vPos, findMark(sB, AsmRole::Target, 1)->vPos) == 0.0);
+    // 20261012 ZJH 机台设置坏了（文件名带上级目录）：不去读 DXF，只说设置有误
+    {
+        AssemblyDef defBad = def;
+        defBad.machine.strDxfFile = QStringLiteral("../evil.dxf");
+        const quartz::vision::Solution solBad = machineSolution(defBad);
+        const AsmMachineScene sBad = quartz::app::assemblyMachineScene(solBad, QStringLiteral("装配1"), strRoot, nullptr);
+        CHECK(hasNote(sBad, {QStringLiteral("机台设置有误")}));
+        CHECK_FALSE(hasNote(sBad, {QStringLiteral("工件外形读不出")}));
+    }
+    const AsmMachineScene sPlain = quartz::app::assemblyMachineScene(sol, QStringLiteral("检测A"), strRoot, nullptr);
+    CHECK(sPlain.vecFov.isEmpty());
+    REQUIRE(sPlain.lstNotes.size() == 1);
+    CHECK(sPlain.lstNotes[0].contains(QStringLiteral("检测A")));
+    const AsmMachineScene sMissing = quartz::app::assemblyMachineScene(sol, QStringLiteral("没有这个"), strRoot, nullptr);
+    REQUIRE(sMissing.lstNotes.size() == 1);
+    CHECK(sMissing.lstNotes[0].contains(QStringLiteral("没有这个")));
+}
+
+TEST_CASE("Q8-T4 wiring import: readable DXF copied as workpiece.dxf into the station data dir; solution keeps the placement and records the source name; one audit line; the scene draws it") {
+    MachineAuditCapture audit;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");
+    AssemblyDef def = machineDef(2);
+    def.machine.bDxfFollow = false;   // 20261012 ZJH 已调好的手动摆放：导入不该丢
+    def.machine.dDxfX = 7.0;
+    quartz::vision::Solution sol = machineSolution(def);
+    const QString strSrc = dir.path() + QStringLiteral("/图纸/中框.dxf");
+    writeTestDxf(strSrc, true, true);
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&sol, QStringLiteral("装配1"), strRoot, strSrc, &strErr), strErr.toStdString());
+    const QString strDst = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QStringLiteral("/workpiece.dxf");
+    REQUIRE(QFileInfo::exists(strDst));
+    CHECK(fileBytes(strDst) == fileBytes(strSrc));   // 20261012 ZJH 原样拷进来
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.machine.strDxfFile == QStringLiteral("workpiece.dxf"));
+    CHECK(got.machine.strDxfSource == QStringLiteral("中框.dxf"));
+    CHECK_FALSE(got.machine.bDxfFollow);   // 20261012 ZJH 摆放保持
+    CHECK(got.machine.dDxfX == 7.0);
+    CHECK(sol.isDirty());
+    CHECK(audit.auditLinesAbout(QStringLiteral("中框.dxf")) == 1);
+    const AsmMachineScene s = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+    CHECK(s.vecOutline.size() == 2);   // 20261012 ZJH 矩形 + 圆
+    // 20261012 ZJH 从数据目录里再导一次自己：照样成、文件不变
+    const QByteArray baBefore = fileBytes(strDst);
+    REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&sol, QStringLiteral("装配1"), strRoot, strDst, &strErr), strErr.toStdString());
+    CHECK(fileBytes(strDst) == baBefore);
+}
+
+TEST_CASE("Q8-T4 wiring import refused: unreadable, missing, too large file or plain station; nothing copied and the solution untouched") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");
+    quartz::vision::Solution sol = machineSolution(machineDef(2));
+    const QString strDst = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QStringLiteral("/workpiece.dxf");
+    const QString strGarbage = dir.path() + QStringLiteral("/乱码.dxf");
+    writeText(strGarbage, QByteArray("not a dxf\n"));
+    const QString strBig = dir.path() + QStringLiteral("/太大.dxf");   // 20261012 ZJH 21 MB（稀疏文件，不真写满）
+    {
+        QFile f(strBig);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        REQUIRE(f.resize(21LL * 1024 * 1024));
+    }
+    const QString strGood = dir.path() + QStringLiteral("/好的.dxf");
+    writeTestDxf(strGood, true, false);
+    struct Case {
+        const char* pName;
+        QString strStation;
+        QString strSrc;
+        QString strWord;   // 20261012 ZJH 原因里应有的词
+    };
+    const Case arrCase[] = {
+        {"garbage", QStringLiteral("装配1"), strGarbage, QStringLiteral("乱码.dxf")},
+        {"missing", QStringLiteral("装配1"), dir.path() + QStringLiteral("/没有.dxf"), QStringLiteral("没有.dxf")},
+        {"too large", QStringLiteral("装配1"), strBig, QStringLiteral("20 MB")},
+        {"plain station", QStringLiteral("检测A"), strGood, QStringLiteral("检测A")},
+        {"missing station", QStringLiteral("没有这个"), strGood, QStringLiteral("没有这个")},
+    };
+    for (const Case& c : arrCase) {
+        INFO(c.pName);
+        QString strErr;
+        CHECK_FALSE(quartz::app::importAssemblyDxf(&sol, c.strStation, strRoot, c.strSrc, &strErr));
+        CHECK(strErr.contains(c.strWord));
+        CHECK_FALSE(QFileInfo::exists(strDst));   // 20261012 ZJH 没拷
+        CHECK_FALSE(sol.isDirty());                // 20261012 ZJH 方案不动
+    }
+    QString strErr;
+    CHECK_FALSE(quartz::app::importAssemblyDxf(nullptr, QStringLiteral("装配1"), strRoot, strGood, &strErr));
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.machine.isDefault());
+    // 20261012 ZJH 现有机台设置是坏的（手改方案）：拒导、不拷
+    {
+        AssemblyDef defBad = machineDef(2);
+        defBad.machine.dRobotRMin = 900.0;   // 20261012 ZJH 内径 > 外径
+        quartz::vision::Solution solBad = machineSolution(defBad);
+        strErr.clear();
+        CHECK_FALSE(quartz::app::importAssemblyDxf(&solBad, QStringLiteral("装配1"), strRoot, strGood, &strErr));
+        CHECK(strErr.contains(QStringLiteral("机械手")));
+        CHECK_FALSE(QFileInfo::exists(strDst));
+        CHECK_FALSE(solBad.isDirty());
+    }
+}
+
+TEST_CASE("Q8-T4 wiring settings: a change is written to the solution with one audit line; unchanged writes no audit; invalid refused without audit") {
+    MachineAuditCapture audit;
+    quartz::vision::Solution sol = machineSolution(machineDef(2));
+    AsmMachineDef m;
+    m.bRobot = true;
+    m.dRobotX = 300.0;
+    m.dRobotRMax = 800.0;
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::setAssemblyMachineSettings(&sol, QStringLiteral("装配1"), m, &strErr), strErr.toStdString());
+    CHECK(sol.isDirty());
+    CHECK(audit.auditLinesAbout(QStringLiteral("机台设置/装配1")) == 1);
+    REQUIRE(quartz::app::setAssemblyMachineSettings(&sol, QStringLiteral("装配1"), m, &strErr));   // 20261012 ZJH 没变：不记
+    CHECK(audit.auditLinesAbout(QStringLiteral("机台设置/装配1")) == 1);
+    AsmMachineDef bad = m;
+    bad.dRobotRMin = 900.0;
+    CHECK_FALSE(quartz::app::setAssemblyMachineSettings(&sol, QStringLiteral("装配1"), bad, &strErr));
+    CHECK_FALSE(quartz::app::setAssemblyMachineSettings(&sol, QStringLiteral("检测A"), m, &strErr));
+    CHECK_FALSE(quartz::app::setAssemblyMachineSettings(nullptr, QStringLiteral("装配1"), m, &strErr));
+    CHECK(audit.auditLinesAbout(QStringLiteral("机台设置/装配1")) == 1);
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.machine == m);
 }
