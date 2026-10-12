@@ -65,6 +65,13 @@ struct PrecisionCalibResidual {
     QString strSource;                                               // 20261012 ZJH 出处一句话（「九点标定 · 相机1/对象 · 2026-10-11 15:20」……）
 };
 
+// 20261012 ZJH Q9b-T5 一个位置的视野（第 6 步按视野取走位步长）
+struct PrecisionFov {
+    int nImageW = 0;          // 20261012 ZJH 图宽（px）
+    int nImageH = 0;          // 20261012 ZJH 图高（px）
+    double dMmPerPx = 0.0;    // 20261012 ZJH 分辨率（mm / px，按标定 H 的面积比开方）
+};
+
 // 20261012 ZJH 钩子（组合根注入；作业线程上调）
 struct PrecisionHooks {
     // 20261012 ZJH 适用性用的工位情况（空 = 不判适用性，照跑）
@@ -95,6 +102,10 @@ struct PrecisionHooks {
         fnCheckMove;
     // 20261012 ZJH 第 6 步：上次标定的残差
     std::function<bool(const PrecisionTarget& t, PrecisionCalibResidual* pOut, QString* pErr)> fnCalibResidual;
+    // 20261012 ZJH Q9b-T5 第 6 步走位步长自动时用：这个位置的视野（图幅 × 分辨率）；取不到返回假
+    std::function<bool(const PrecisionTarget& t, PrecisionFov* pOut, QString* pErr)> fnFieldOfView;
+    // 20261012 ZJH Q9b-T5 「标定走位」节点的 X / Y 步长（mm）：第 6 步自动步长的封顶值与视野取不到时的退路（× 3，Q9b-R13）；取不到返回假
+    std::function<bool(const QString& strAsm, double* pdStepX, double* pdStepY)> fnCalibStep;
     // 20261012 ZJH 第 5 步：检测工位的板标定
     std::function<bool(const QString& strStation, vision::CalibPlateData* pPlate, QString* pErr)> fnPlateCalib;
     // 20261012 ZJH 第 1 步：金样目录（空串 = 不知道放哪）
@@ -116,6 +127,8 @@ struct PrecisionParams {
     int nShotsPerAngle = 3;                        // 20261012 ZJH 7：每个角度拍几次取平均
     double dStepUm = 20.0;                         // 20261012 ZJH 8：步长（µm）
     int nSteps = 5;                                // 20261012 ZJH 8：去几步（回同样几步）
+    double dHandEyeStepMm = 0.0;                   // 20261012 ZJH Q9b-T5 6：九宫格步长（mm；0 = 自动：视野短边 1/4，按 Mark 离图边的余量收小，再按标定走位步长 × 3 封顶）
+    int nHandEyeShots = 3;                         // 20261012 ZJH Q9b-T5 6：每点拍几次取平均（钳到 1–20）
 };
 
 // 20261012 ZJH 板描述文件的缺省猜法：标定只记了文件名，按 ${HALCONROOT}/calib/<文件名> 找。
@@ -145,13 +158,19 @@ private:
     bool stepSettle(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     bool stepRotation(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     bool stepLinearity(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
+    // 20261012 ZJH Q9b-T5 第 6 步走位反向验证（runMotion 里调）
+    bool stepHandEyeVerify(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
+    // 20261012 ZJH Q9b-T5 第 6 步的走位步长（mm）：参数给了用参数；否则按视野与 Mark 起点像素自动取、再按标定走位步长 × 3 封顶（Q9b-R13）；
+    // 视野取不到退回标定走位步长 × 3。*pstrHow 说怎么取的
+    bool handEyeStep(const PrecisionTarget& t, const PrecisionParams& p, double dPxX, double dPxY, double* pdStep, QString* pstrHow, QString* pErr);
     bool runMotion(vision::precision::PrecisionStep eStep, const PrecisionTarget& t, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     // 20261012 ZJH 评审 B-S2 / A-M13：走位前预检（vecMoves 是相对起始轴位的平台增量）。一处走不了返回假、*pErr 是钩子的原因；没注入 fnCheckMove 照过
     bool checkMoves(const PrecisionTarget& t, const align::Axis3& axisStart, const QVector<align::Pose>& vecMoves, QString* pErr);
     // 20261012 ZJH 走一下（数着：这一步一下都没发出去——比如预检就拒了——收尾时不用回起点）
     bool movePlatform(const PrecisionTarget& t, const align::Axis3& axisStart, double dDxMm, double dDyMm, double dDDeg, QString* pErr);
     // 20261012 ZJH 拍 n 次取平均的平台坐标（要平台坐标；任一张失败 / 中止返回假）
-    bool snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY, double* pdSpread, QString* pErr);
+    bool snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY, double* pdSpread, QString* pErr,
+                         double* pdPxX = nullptr, double* pdPxY = nullptr);   // 20261012 ZJH Q9b-T5 顺带交回平均像素
     void sleepMs(int nMs, const std::atomic_bool& bAbort);
 
     PrecisionHooks m_hooks;                                   // 20261012 ZJH 钩子

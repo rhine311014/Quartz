@@ -3,10 +3,12 @@
 #include "AlignOutput.h"           // 20261012 ZJH align::absoluteTargetAxis（平台增量 → 绝对轴位：轴向、直线驱动 D、XDPY）
 #include "AlignPixelToPlatform.h"  // 20261012 ZJH align::imageToPlatform（运行同一换算）
 #include "AlignStage.h"            // 20261012 ZJH align::stageInverse（物理平台转不转得到：走位预检）
+#include "AsmCalibCore.h"          // 20261012 ZJH Q9b-T5 asmCalibRoleOf：标定点按相机的生产用途取标定
 #include "AsmCalibStore.h"         // 20261012 ZJH 装配标定（逐点残差）
 #include "AsmMotion.h"             // 20261012 ZJH IAsmMotion
 #include "AsmRuntime.h"            // 20261012 ZJH 运行时：位置端口、运动、标定
 #include "AsmSlots.h"              // 20261012 ZJH recordStationName（记录工位不单列）、slotsAt（位置上有没有影响回复卡槽）
+#include "AsmTrunk.h"              // 20261012 ZJH Q9b-T5 trunk::kCalibWalk：标定走位步长（第 6 步步长的退路）
 #include "AsmStageMotion.h"        // 20261012 ZJH asmStageInverseError（转不到的一句话，同运动输出）
 #include "AsmTriggerHub.h"         // 20261012 ZJH 中枢借用
 #include "AssemblyAssembler.h"     // 20261012 ZJH 装配组合根
@@ -215,14 +217,15 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
             if (pos.strStation == t.strPosStation) pPos = &pos;
         }
         align::CalibInfo calib;   // 20261012 ZJH 这个位置在运行时标定库里有没有有效标定
-        c.bHasCalib = pRt && pPos && pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) && calib.bValid;
+        c.bHasCalib = pRt && pPos && pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) && calib.bValid;
         // 20261012 ZJH 评审 B-S1：走位三步测的是「平台走、Mark 跟着走」——只有对象位置、相机固定时 Mark 才随平台动
         //（目标 Mark 不随平台；相机随动时对象相对相机不动）
-        c.bMarkMoves = pPos && pPos->eRole == assembly::AsmRole::Object && pPos->eMount == assembly::AsmMount::Fixed;
+        // 20261012 ZJH Q9b-T5 标定点也跟着平台走（平台 / 机械手带进视野的 Mark）：只拍目标的相机靠它测走位几步
+        c.bMarkMoves = pPos && (pPos->eRole == assembly::AsmRole::Object || pPos->eRole == assembly::AsmRole::Calib) && pPos->eMount == assembly::AsmMount::Fixed;
         // 20261012 ZJH 评审 A-M7：第 6 步读标定存下的逐点残差；旧版装配标定没存（同 fnCalibResidual 的判据）
         if (c.bHasCalib) {
             assembly::AsmCalibExtra ex;
-            pRt->calib().extraFor(pPos->strCamera, pPos->eRole, &ex);
+            pRt->calib().extraFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &ex);
             c.bCalibResidual = !ex.vecResidual.isEmpty() || ex.dMaxResidual > 0.0;
         }
         c.bRequestable = pRt != nullptr;
@@ -422,7 +425,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         // 20261012 ZJH 拍照时的轴位（像素 → 平台要用；没有运动 = 0）。只在有标定时读；读失败不让这一拍失败（第 2 步只要像素），
         // 记下原因、平台坐标不给（要平台坐标的走位步据此报出原因）
         align::CalibInfo calib;
-        const bool bCalib = pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) && calib.bValid;
+        const bool bCalib = pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) && calib.bValid;
         align::Axis3 axis;
         QString strAxisWhy;   // 20261012 ZJH 读轴位失败的原因（空 = 读到了 / 不用读）
         if (bCalib) {
@@ -544,6 +547,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             for (auto it = r.mapScalars.cbegin(); it != r.mapScalars.cend(); ++it) pScalars->insert(it.key(), it.value());
             return true;   // 20261012 ZJH 返回：这一拍回来了
         };
+        // 20261012 ZJH Q9b-T5：标定点不许挂卡槽（定义校验拒），没有拍照阶段节点、阶段不下发——这里按目标 / 其余二分即可
         const assembly::AsmShot eRoleShot = pPos->eRole == assembly::AsmRole::Target ? assembly::AsmShot::Target : assembly::AsmShot::Object;
         if (!lstRole.isEmpty() && !fnShot(lstRole, eRoleShot)) return false;
         if (!lstRecheck.isEmpty() && !fnShot(lstRecheck, assembly::AsmShot::Recheck)) return false;
@@ -655,12 +659,12 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
                 if (pos.strStation == t.strPosStation) pPos = &pos;
             }
             align::CalibInfo calib;
-            if (!pRt || !pPos || !pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) || !calib.bValid) {
+            if (!pRt || !pPos || !pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) || !calib.bValid) {
                 *pErr = QCoreApplication::translate("PrecisionWiring", "这个位置还没标定");
                 return false;
             }
             assembly::AsmCalibExtra ex;
-            pRt->calib().extraFor(pPos->strCamera, pPos->eRole, &ex);
+            pRt->calib().extraFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &ex);
             if (ex.vecResidual.isEmpty() && ex.dMaxResidual <= 0.0) {
                 *pErr = QCoreApplication::translate("PrecisionWiring", "这份标定没存残差（旧版标定）：重标一次才有");
                 return false;
@@ -675,7 +679,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             if (!ex.vecResidual.isEmpty()) pOut->dRmsUm = std::sqrt(dSq / ex.vecResidual.size()) * 1000.0;
             pOut->nPoints = static_cast<int>(ex.vecResidual.size());
             pOut->strSource = QCoreApplication::translate("PrecisionWiring", "九点标定 · %1 · %2")
-                                  .arg(assembly::AsmCalibStore::keyOf(pPos->strCamera, pPos->eRole),
+                                  .arg(assembly::AsmCalibStore::keyOf(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos)),
                                        ex.nTsMs > 0 ? QDateTime::fromMSecsSinceEpoch(ex.nTsMs).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
                                                     : QCoreApplication::translate("PrecisionWiring", "没记时间"));
             return true;
@@ -697,6 +701,55 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         pOut->nPoints = r.nCount;
         pOut->strSource = QStringLiteral("%1 · %2").arg(vision::calibModeToString(tab.mode()), QFileInfo(strFile).fileName());   // i18n: skip（拼接）
         return true;
+    };
+    // 20261012 ZJH Q9b-T5 第 6 步自动步长：这个位置的视野 = 标定附带的图幅 × 分辨率（标定 H 左上 2×2 行列式绝对值开方，mm / px）
+    h.fnFieldOfView = [this](const ui::PrecisionTarget& t, ui::PrecisionFov* pOut, QString* pErr) {
+        const std::shared_ptr<const Snapshot> pSnap = snapshot();
+        if (!pSnap || !t.isAssembly()) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "只有装配位置有标定附带的图幅");
+            return false;
+        }
+        const std::shared_ptr<assembly::AsmRuntime> pRt = pSnap->hashRuntimes.value(t.strStation);
+        const assembly::AssemblyDef def = pSnap->hashDefs.value(t.strStation);
+        const assembly::AsmPosition* pPos = nullptr;   // 20261012 ZJH 按位置工位名找
+        for (const assembly::AsmPosition& pos : def.vecPositions) {
+            if (pos.strStation == t.strPosStation) pPos = &pos;
+        }
+        if (!pRt || !pPos) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位「%1」没在运行").arg(t.strStation);
+            return false;
+        }
+        const assembly::AsmRole eRole = assembly::asmCalibRoleOf(def, *pPos);   // 20261012 ZJH 标定点按相机的生产用途
+        align::CalibInfo info;
+        assembly::AsmCalibExtra ex;
+        if (!pRt->calib().calibFor(pPos->strCamera, eRole, &info) || !info.bValid) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "这个位置还没标定");
+            return false;
+        }
+        pRt->calib().extraFor(pPos->strCamera, eRole, &ex);
+        if (ex.nImageW <= 0 || ex.nImageH <= 0) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "这份标定没记图幅（重标一次才有）");
+            return false;
+        }
+        const double dDet = std::fabs(info.h.arrH[0] * info.h.arrH[4] - info.h.arrH[1] * info.h.arrH[3]);   // 20261012 ZJH 每像素的面积（mm²）
+        if (!(dDet > 0.0) || !std::isfinite(dDet)) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "这份标定的 H 退化");
+            return false;
+        }
+        pOut->nImageW = ex.nImageW;
+        pOut->nImageH = ex.nImageH;
+        pOut->dMmPerPx = std::sqrt(dDet);
+        return true;
+    };
+    // 20261012 ZJH Q9b-T5 视野取不到时的退路：「标定走位」节点的 X / Y 步长（运行时的参数镜像）
+    h.fnCalibStep = [this](const QString& strAsm, double* pdX, double* pdY) {
+        const std::shared_ptr<const Snapshot> pSnap = snapshot();
+        const std::shared_ptr<assembly::AsmRuntime> pRt = pSnap ? pSnap->hashRuntimes.value(strAsm) : nullptr;
+        if (!pRt) return false;
+        const abi::ParamSet ps = pRt->nodeParams(assembly::trunk::kCalibWalk);   // 20261012 ZJH 参数镜像
+        *pdX = ps.value(QStringLiteral("stepX"), 0.2).toDouble();
+        *pdY = ps.value(QStringLiteral("stepY"), 0.2).toDouble();
+        return *pdX > 0.0 && *pdY > 0.0;
     };
     h.fnPlateCalib = [this](const QString& strStation, vision::CalibPlateData* pPlate, QString* pErr) {
         const std::shared_ptr<const Snapshot> pSnap = snapshot();

@@ -148,7 +148,10 @@ PrecisionResult PrecisionRunner::run(PrecisionStep eStep, const PrecisionTarget&
         case PrecisionStep::RotationCenter:
         case PrecisionStep::StepLinearity: bOk = runMotion(eStep, t, p, bAbort, &r); break;
         case PrecisionStep::Intrinsics: bOk = stepIntrinsics(t, p, &r); break;
-        case PrecisionStep::HandEye: bOk = stepHandEye(t, &r); break;
+        // 20261012 ZJH Q9b-T5 装配位置能走位：九宫格反向验证（借中枢、走、回起点、还中枢）；否则照旧读上次标定的残差
+        case PrecisionStep::HandEye:
+            bOk = (m_hooks.fnContext && vision::precision::precisionHandEyeWalks(m_hooks.fnContext(t))) ? runMotion(eStep, t, p, bAbort, &r) : stepHandEye(t, &r);
+            break;
         case PrecisionStep::Placement: break;   // 20261012 ZJH 上面已返回
         }
     } catch (...) {
@@ -419,6 +422,7 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
             bHaveStart = true;
             if (eStep == PrecisionStep::MotionSettle) bOk = stepSettle(t, axisStart, p, bAbort, pR);
             else if (eStep == PrecisionStep::RotationCenter) bOk = stepRotation(t, axisStart, p, bAbort, pR);
+            else if (eStep == PrecisionStep::HandEye) bOk = stepHandEyeVerify(t, axisStart, p, bAbort, pR);   // 20261012 ZJH Q9b-T5
             else bOk = stepLinearity(t, axisStart, p, bAbort, pR);
         }
     } catch (...) {
@@ -469,8 +473,9 @@ bool PrecisionRunner::movePlatform(const PrecisionTarget& t, const align::Axis3&
 }
 
 bool PrecisionRunner::snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY,
-                                      double* pdSpread, QString* pErr) {
+                                      double* pdSpread, QString* pErr, double* pdPxX, double* pdPxY) {
     QVector<double> vecX, vecY;   // 20261012 ZJH 每一张的平台坐标
+    double dSumPxX = 0.0, dSumPxY = 0.0;   // 20261012 ZJH Q9b-T5 像素之和（交回平均像素）
     for (int k = 0; k < nShots; ++k) {   // 20261012 ZJH 拍 n 张，两张之间看中止
         if (bAbort.load()) { *pErr = abortedText(); return false; }
         PrecisionMarkShot shot;
@@ -486,7 +491,11 @@ bool PrecisionRunner::snapPlatAverage(const PrecisionTarget& t, int nShots, cons
             return false;   // 20261012 ZJH 返回失败：没有平台坐标
         }
         vecX.push_back(shot.dPlatX); vecY.push_back(shot.dPlatY);
+        dSumPxX += shot.dPxX;   // 20261012 ZJH Q9b-T5
+        dSumPxY += shot.dPxY;
     }
+    if (pdPxX) *pdPxX = dSumPxX / vecX.size();   // 20261012 ZJH Q9b-T5 平均像素
+    if (pdPxY) *pdPxY = dSumPxY / vecY.size();
     double dMx = 0.0, dMy = 0.0;
     for (int k = 0; k < vecX.size(); ++k) { dMx += vecX[k]; dMy += vecY[k]; }
     dMx /= vecX.size(); dMy /= vecY.size();
@@ -495,6 +504,124 @@ bool PrecisionRunner::snapPlatAverage(const PrecisionTarget& t, int nShots, cons
     *pdX = dMx; *pdY = dMy;
     *pdSpread = vecX.size() > 1 ? std::sqrt(dSq / (vecX.size() - 1)) : 0.0;
     return true;   // 20261012 ZJH 返回平均好的平台坐标
+}
+
+// ---------------------------------------------------------------- 第 6 步（装配位置能走位）：九宫格反向验证
+bool PrecisionRunner::handEyeStep(const PrecisionTarget& t, const PrecisionParams& p, double dPxX, double dPxY, double* pdStep, QString* pstrHow,
+                                  QString* pErr) {
+    // 20261012 ZJH 参数给了：照参数（钳到 0.01–50 mm）
+    if (p.dHandEyeStepMm > 0.0) {
+        *pdStep = std::clamp(p.dHandEyeStepMm, 0.01, 50.0);
+        *pstrHow = QCoreApplication::translate("PrecisionCheckJob", "参数给的");
+        return true;
+    }
+    // 20261013 ZJH Q9b-R13 「标定走位」步长 × 3：给按视野取的步长封顶，视野取不到时也按它——视野里还有别的图形（套环式 Mark 的目标方框）时，
+    // 按视野 1/4 走会让 Mark 撞上它、找不到；标定走位走得开的范围是现场验证过的，放大 3 倍
+    double dSx = 0.0, dSy = 0.0;   // 20261012 ZJH 标定走位步长
+    const bool bCalibStep = m_hooks.fnCalibStep && m_hooks.fnCalibStep(t.strStation, &dSx, &dSy) && dSx > 0.0 && dSy > 0.0;   // 20261013 ZJH 取到了
+    const double dCalibCap = bCalibStep ? std::clamp(3.0 * std::min(dSx, dSy), 0.01, 50.0) : 0.0;                              // 20261013 ZJH 封顶值
+    // 20261012 ZJH 自动：视野短边的 1/4；Mark 离四边的余量（留视野 10%）放得下斜对角那一点（× √2）才行
+    PrecisionFov fov;
+    QString strFovWhy;
+    if (m_hooks.fnFieldOfView && m_hooks.fnFieldOfView(t, &fov, &strFovWhy) && fov.nImageW > 0 && fov.nImageH > 0 && fov.dMmPerPx > 0.0) {
+        const double dW = fov.nImageW * fov.dMmPerPx, dH = fov.nImageH * fov.dMmPerPx;   // 20261012 ZJH 视野（mm）
+        const double dShort = std::min(dW, dH);                                          // 20261012 ZJH 短边
+        const double dRoom = std::min({dPxX, fov.nImageW - dPxX, dPxY, fov.nImageH - dPxY}) * fov.dMmPerPx - 0.1 * dShort;   // 20261012 ZJH 离图边的余量
+        const double dStep = std::min(0.25 * dShort, dRoom / std::sqrt(2.0));   // 20261012 ZJH 斜对角那一点也在视野里
+        if (!(dStep >= 0.01)) {
+            *pErr = QCoreApplication::translate("PrecisionCheckJob", "Mark 离图像边太近，九宫格走不开（余量 %1 mm）：把 Mark 挪到视野中间，或在参数里填走位步长").arg(dRoom, 0, 'f', 3);
+            return false;   // 20261012 ZJH 返回：走不开
+        }
+        if (bCalibStep && dCalibCap < dStep) {   // 20261013 ZJH Q9b-R13 封顶
+            *pdStep = dCalibCap;
+            *pstrHow = QCoreApplication::translate("PrecisionCheckJob", "按视野 %1 × %2 mm 自动取，再按标定走位步长 × 3 封顶").arg(dW, 0, 'f', 2).arg(dH, 0, 'f', 2);
+            return true;   // 20261013 ZJH 返回：封顶后的步长
+        }
+        *pdStep = dStep;
+        *pstrHow = QCoreApplication::translate("PrecisionCheckJob", "按视野 %1 × %2 mm 与 Mark 离图边的余量自动取").arg(dW, 0, 'f', 2).arg(dH, 0, 'f', 2);
+        return true;
+    }
+    // 20261012 ZJH 视野取不到：退回「标定走位」步长 × 3（20261013 ZJH Q9b-R13 同封顶值）
+    if (bCalibStep) {
+        *pdStep = dCalibCap;
+        *pstrHow = QCoreApplication::translate("PrecisionCheckJob", "视野取不到（%1），按标定走位步长 × 3").arg(strFovWhy.isEmpty() ? QCoreApplication::translate("PrecisionCheckJob", "没有图幅") : strFovWhy);
+        return true;
+    }
+    *pErr = QCoreApplication::translate("PrecisionCheckJob", "取不到视野与标定走位步长：在参数里填走位步长");
+    return false;   // 20261012 ZJH 返回：不知道走多远
+}
+
+bool PrecisionRunner::stepHandEyeVerify(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort,
+                                        Result* pR) {
+    const int nShots = std::clamp(p.nHandEyeShots, 1, 20);   // 20261012 ZJH 每点拍几张
+    QString strErr;
+    // 20261012 ZJH ① 起点拍 P0（顺带平均像素，自动步长要它）
+    double dP0x = 0.0, dP0y = 0.0, dSpread0 = 0.0, dPxX = 0.0, dPxY = 0.0;
+    if (!snapPlatAverage(t, nShots, bAbort, &dP0x, &dP0y, &dSpread0, &strErr, &dPxX, &dPxY)) { pR->strDetail = strErr; return false; }
+    // 20261012 ZJH ② 步长
+    double dStep = 0.0;   // 20261012 ZJH 九宫格步长（mm）
+    QString strHow;       // 20261012 ZJH 怎么取的
+    if (!handEyeStep(t, p, dPxX, dPxY, &dStep, &strHow, &strErr)) { pR->strDetail = strErr; return false; }
+    // 20261012 ZJH ③ 另外 8 点（同标定走位九宫格的顺序）：先全部预检，一处走不了一步都不走
+    static const int s_arrGrid[8][2] = {{1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+    QVector<align::Pose> vecMoves;   // 20261012 ZJH 相对起始轴位的平台增量
+    for (const auto& g : s_arrGrid) vecMoves << align::Pose{g[0] * dStep, g[1] * dStep, 0.0};
+    if (!checkMoves(t, axisStart, vecMoves, &strErr)) {
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "九宫格 ±%1 mm 走不了：%2。把走位步长调小").arg(dStep, 0, 'g', 4).arg(strErr);
+        return false;   // 20261012 ZJH 返回没测成：一步没走
+    }
+    // 20261012 ZJH ④ 逐点走、拍：跟着平台走的 Mark 在平台坐标里应不动，e_k = |P_k − P0|
+    double dMaxUm = 0.0, dSumSq = 0.0, dSpreadMax = dSpread0;   // 20261012 ZJH 最大偏差、平方和、最大散布
+    QStringList lstPoints;                                      // 20261012 ZJH 每点一行
+    for (const align::Pose& m : vecMoves) {
+        if (bAbort.load()) { pR->strDetail = abortedText(); return false; }
+        if (!movePlatform(t, axisStart, m.dX, m.dY, 0.0, &strErr)) {
+            pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "走到 (%1, %2) mm 失败：%3").arg(m.dX, 0, 'g', 4).arg(m.dY, 0, 'g', 4).arg(strErr);
+            return false;
+        }
+        double dPx = 0.0, dPy = 0.0, dSpread = 0.0;
+        if (!snapPlatAverage(t, nShots, bAbort, &dPx, &dPy, &dSpread, &strErr)) {
+            // 20261013 ZJH 走开之后拍不到 Mark：多半是走出了 Mark 找得到的范围（撞上视野里别的图形、出了搜索框）——说清楚、让人把步长调小
+            pR->strDetail = bAbort.load() ? strErr
+                                          : QCoreApplication::translate("PrecisionCheckJob", "走到 (%1, %2) mm 后%3——可能走出了 Mark 找得到的范围（撞上视野里别的图形、出了搜索框）：把走位步长调小")
+                                                .arg(m.dX, 0, 'g', 4).arg(m.dY, 0, 'g', 4).arg(strErr);
+            return false;   // 20261013 ZJH 返回没测成（收尾回起点）
+        }
+        dSpreadMax = std::max(dSpreadMax, dSpread);
+        const double dEx = (dPx - dP0x) * kUmPerMm, dEy = (dPy - dP0y) * kUmPerMm;   // 20261012 ZJH 偏差（µm）
+        const double dE = std::hypot(dEx, dEy);
+        dMaxUm = std::max(dMaxUm, dE);
+        dSumSq += dE * dE;
+        lstPoints << QCoreApplication::translate("PrecisionCheckJob", "(%1, %2) mm：偏 (%3, %4) µm")
+                         .arg(m.dX, 0, 'g', 4).arg(m.dY, 0, 'g', 4).arg(umText(dEx), umText(dEy));
+    }
+    const double dRmsUm = std::sqrt(dSumSq / vecMoves.size());                          // 20261012 ZJH 均方根
+    const double dUncUm = dSpreadMax / std::sqrt(static_cast<double>(nShots)) * kUmPerMm;   // 20261012 ZJH 不确定度：拍照散布 / √张数
+    // 20261012 ZJH 测不准：不确定度比阈值还大时通过 / 超差都不可信（同第 7 步口径）
+    if (dUncUm > m_thr.dHandEyeUm) {
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大。多拍几张（每点张数），或先查第 2 步重复性")
+                            .arg(umText(dUncUm), umText(m_thr.dHandEyeUm));
+        return false;   // 20261012 ZJH 返回没测成：测不准
+    }
+    pR->dValue = dMaxUm;
+    pR->dLimit = m_thr.dHandEyeUm;
+    pR->strUnit = QStringLiteral("µm");
+    pR->eStatus = judge(pR->dValue, pR->dLimit);
+    pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "九宫格 ±%1 mm（%2）走 8 点：跟着平台走的 Mark 在平台坐标里最大偏 %3 µm、均方根 %4 µm；估计不确定度约 %5 µm")
+                        .arg(dStep, 0, 'g', 4).arg(strHow).arg(umText(dMaxUm), umText(dRmsUm), umText(dUncUm));
+    if (pR->eStatus == PrecisionStatus::Fail) {
+        pR->strDetail += QCoreApplication::translate("PrecisionCheckJob", "。超差时先看第 2 步重复性（机械手重复性 ±10–20 µm 时这一步多半超差），再查 H 的比例 / 斜切（重标）");
+    }
+    pR->lstData << lstPoints;
+    // 20261012 ZJH 上次标定的拟合残差：留作参考（有就报，没有不算错）
+    if (m_hooks.fnCalibResidual) {
+        PrecisionCalibResidual res;
+        QString strResWhy;
+        if (m_hooks.fnCalibResidual(t, &res, &strResWhy)) {
+            pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "上次标定的拟合残差（参考）：最大 %1 µm（%2）").arg(umText(res.dMaxUm), res.strSource);
+        }
+    }
+    return true;   // 20261012 ZJH 返回测成
 }
 
 // ---------------------------------------------------------------- 第 4 步：动静态差

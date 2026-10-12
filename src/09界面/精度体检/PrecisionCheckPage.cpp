@@ -360,6 +360,7 @@ void PrecisionCheckPage::rebuildSide() {
             fnSaveParams([&](PrecisionParams& q) { fnSet(q, n); });
         });
         pForm->addRow(strLabel, pBox);
+        return pBox;   // 20261012 ZJH Q9b-T5 交回框（要起对象名的自己起）
     };
     auto fnDblBox = [&](const QString& strLabel, double dMin, double dMax, int nDecimals, double dValue, std::function<void(PrecisionParams&, double)> fnSet) {
         auto* pBox = new QDoubleSpinBox(pSide);
@@ -371,6 +372,7 @@ void PrecisionCheckPage::rebuildSide() {
             fnSaveParams([&](PrecisionParams& q) { fnSet(q, d); });
         });
         pForm->addRow(strLabel, pBox);
+        return pBox;   // 20261012 ZJH Q9b-T5 交回框
     };
     auto fnTextBox = [&](const QString& strLabel, const QString& strValue, const QString& strHint, std::function<void(PrecisionParams&, const QString&)> fnSet) {
         auto* pEdit = new QLineEdit(strValue, pSide);
@@ -406,9 +408,18 @@ void PrecisionCheckPage::rebuildSide() {
         fnDblBox(tr("步长（µm）"), 1.0, 1000.0, 1, p.dStepUm, [](PrecisionParams& q, double d) { q.dStepUm = d; });
         fnIntBox(tr("去几步（回同样几步）"), 2, 50, p.nSteps, [](PrecisionParams& q, int n) { q.nSteps = n; });
         break;
+    case PrecisionStep::HandEye:
+        // 20261012 ZJH Q9b-T5 装配位置能走位时九宫格反向验证：步长 0 = 自动（视野短边 1/4，按 Mark 离图边的余量收小，再按标定走位步长 × 3 封顶）；
+        // 检测工位读残差，没有参数
+        if (bAssembly) {
+            fnDblBox(tr("走位步长（mm，0 = 自动）"), 0.0, 50.0, 3, p.dHandEyeStepMm, [](PrecisionParams& q, double d) { q.dHandEyeStepMm = d; })
+                ->setObjectName(QStringLiteral("handEyeStep"));
+            fnIntBox(tr("每点拍几张"), 1, 20, p.nHandEyeShots, [](PrecisionParams& q, int n) { q.nHandEyeShots = n; })
+                ->setObjectName(QStringLiteral("handEyeShots"));
+        }
+        break;
     case PrecisionStep::Ods:
     case PrecisionStep::FeatureFit:
-    case PrecisionStep::HandEye:
     case PrecisionStep::Placement: break;   // 20261012 ZJH 没有参数
     }
     // ---- 阈值（改了就存）----

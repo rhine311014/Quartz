@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 01:57 - Q9b-T5 体检第 6 步走位反向验证
+- **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/精度体检/PrecisionCheckPage.cpp`、`PrecisionPageController.cpp`, `src/tests/TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`、`TestPrecisionWiring.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 体检第 6 步「手眼映射残差」在装配位置能走位时（装配、有运动输出、有标定、Mark 跟着平台走、收单次请求：precisionHandEyeWalks）改成九宫格反向验证：借中枢、起点拍 P0、8 点动之前全部预检、逐点走拍——跟着平台走的 Mark 在平台坐标里应不动，读最大偏差（阈值 10 µm）、均方根、估计不确定度（拍照散布 / √张数，比阈值大报测不准）；超差提示先查第 2 步重复性、再查 H 的比例 / 斜切；上次标定的拟合残差附在后面作参考；走完回起点、还中枢。步长：参数给了照参数（钳 0.01–50 mm）；0 = 自动按视野短边 1/4、Mark 离图边留 10% 且斜对角那一点放得下（走不开就说）；视野取不到退回标定走位步长 × 5。检测工位、Mark 不随平台的位置照旧读残差（走位时不要求标定存了残差）。组合根：新钩子 fnFieldOfView（标定附带的图幅 × H 的分辨率）、fnCalibStep（「标定走位」步长）；标定点位置算「Mark 跟着平台走」，取标定、残差、平台坐标都按这台相机的生产用途（asmCalibRoleOf）。体检页第 6 步两个参数（走位步长、每点张数）随工位存取。用例 5（另改 3 条：目录、组合根端到端、页面控制器存取；界面场景 precision 加判据） 条，变异 40 处全红
+- **关联功能**: Q9b 体检手眼反向验证（路线 Q9）
+
 ### 01:22 - Q9b-T4 按标定基准位分组走位
 - **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmReplay.cpp`、`AsmCalibStore.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmCalib.cpp`
 - **修改类型**: 新增 / 修改

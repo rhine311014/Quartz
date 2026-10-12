@@ -37,7 +37,7 @@ struct PrecisionStepInfo {
     QString strName;            // 20261012 ZJH 名字（界面清单与报告）
     QString strMethod;          // 20261012 ZJH 测法一句话
     QString strCauses;          // 20261012 ZJH 超差常见原因
-    bool bNeedsMotion = false;  // 20261012 ZJH 要平台走位（4、7、8）
+    bool bNeedsMotion = false;  // 20261012 ZJH 要平台走位（4、7、8；20261012 ZJH Q9b-T5 加 6：装配位置能走位时）
     bool bNeedsPlate = false;   // 20261012 ZJH 要标定板（5）
     bool bManual = false;       // 20261012 ZJH 手工录入（9）
     bool bPureVision = false;   // 20261012 ZJH 「一键测纯视觉项」包含它（1、2、3、5，§9.6）
@@ -64,6 +64,8 @@ struct PrecisionContext {
 };
 // 20261012 ZJH 这一步对这个工位适不适用；不适用时 *pWhy = 原因（界面灰着时写在旁边、报告里写进说明）
 bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QString* pWhy);
+// 20261012 ZJH Q9b-T5 第 6 步走不走位：装配位置、有运动输出、有标定、Mark 跟着平台走、收单次请求——九宫格反向验证；否则读上次标定的残差
+bool precisionHandEyeWalks(const PrecisionContext& ctx);
 
 // 20261012 ZJH 阈值（缺省照《机器视觉探索》§3；现场可改，按工位存 recipes/assets/<工位>/precision.json）
 struct PrecisionThresholds {

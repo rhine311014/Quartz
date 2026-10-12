@@ -663,6 +663,8 @@ TEST_CASE("Q6-T7 page controller: per-station thresholds and params persist, man
     PrecisionParams p = ctl.params();
     p.nRepeat = 20;
     p.strFeatureNode = QStringLiteral("Mark");
+    p.dHandEyeStepMm = 1.5;   // 20261012 ZJH Q9b-T5 第 6 步的两个参数
+    p.nHandEyeShots = 4;
     REQUIRE_MESSAGE(ctl.setParams(p, &strErr), strErr.toStdString());
     CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/A/precision.json")));
     // 切到 B：B 没存过 → 缺省；切回 A → 读回
@@ -679,6 +681,8 @@ TEST_CASE("Q6-T7 page controller: per-station thresholds and params persist, man
     ctl2.refreshStations();
     CHECK(ctl2.thresholds().dFitRmsPx == doctest::Approx(0.2));
     CHECK(ctl2.params().nRepeat == 20);
+    CHECK(ctl2.params().dHandEyeStepMm == doctest::Approx(1.5));   // 20261012 ZJH Q9b-T5
+    CHECK(ctl2.params().nHandEyeShots == 4);
     // 手工录入 → 结果；导出两份；审计
     ctl.enterManual(6.0, QStringLiteral("dial gauge"));
     const PrecisionResult* pR = ctl.resultOf(PrecisionStep::Placement);
@@ -1325,4 +1329,228 @@ TEST_CASE("Q6R-B results follow the position station name; dropped when it leave
     strAssets = dir.path() + QStringLiteral("/assetsB");
     ctl.refreshStations();
     CHECK(ctl.resultOf(PrecisionStep::Placement) == nullptr);
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T5 第 6 步手眼反向验证（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.4、裁定 Q9b-R7 / R11）
+// ============================================================================
+
+TEST_CASE("Q9b-T5 step 6 hand-eye walk: 8 grid points, Mark should stay put in platform coordinates; 0.5% axis scale error over a 2 mm grid reads 14.1 um and fails (with the repeatability hint); exact stage passes; pre-checks all 8, ends at start, hub borrowed once") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    rig.stage.dScaleErr = 0.005;   // 20261012 ZJH 当量误差 0.5%：H 的比例错同一种读数
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    PrecisionParams p;
+    p.dHandEyeStepMm = 2.0;
+    p.nHandEyeShots = 1;
+    PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.dValue == doctest::Approx(0.005 * 2.0 * std::sqrt(2.0) * 1000.0).epsilon(1e-6));   // 20261012 ZJH 斜对角那一点：14.14 µm
+    CHECK(r.dLimit == 10.0);
+    CHECK(r.strUnit == QStringLiteral("µm"));
+    CHECK(r.strDetail.contains(QStringLiteral("重复性")));   // 20261012 ZJH 超差说先查重复性
+    CHECK(r.lstData.size() >= 8);                             // 20261012 ZJH 每点一行
+    REQUIRE(rig.vecChecked.size() == 8u);                     // 20261012 ZJH 动之前 8 点全核
+    double dMaxAbs = 0.0;
+    for (const auto& c : rig.vecChecked) dMaxAbs = std::max({dMaxAbs, std::fabs(c[0]), std::fabs(c[1])});
+    CHECK(dMaxAbs == 2.0);
+    CHECK(rig.stage.vecMoves.size() == 9);                    // 20261012 ZJH 8 点 + 回起点
+    CHECK(endsAtStart(rig.stage));
+    CHECK(rig.nBorrow == 1);
+    CHECK(rig.nGiveBack == 1);
+    // 20261012 ZJH 平台准：通过、读数 0；上次标定的拟合残差附在后面作参考（不参与判定）
+    AsmRig rig2;
+    PrecisionHooks h2 = rig2.hooks();
+    h2.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* pRes, QString*) {
+        pRes->dMaxUm = 30.0;   // 20261012 ZJH 比阈值大：参考值不该让这一步超差
+        pRes->strSource = QStringLiteral("nine-point");
+        return true;
+    };
+    PrecisionRunner runner2(h2, PrecisionThresholds());
+    r = runner2.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+    CHECK(r.eStatus == PrecisionStatus::Pass);
+    CHECK(r.dValue < 1e-9);
+    CHECK(r.lstData.join(QLatin1Char('\n')).contains(QStringLiteral("上次标定的拟合残差")));
+    // 20261012 ZJH 参数步长钳到 50 mm（方案里存的值可能越过界面上限）
+    AsmRig rig3;
+    PrecisionRunner runner3(rig3.hooks(), PrecisionThresholds());
+    PrecisionParams pBig = p;
+    pBig.dHandEyeStepMm = 80.0;
+    runner3.run(PrecisionStep::HandEye, asmTarget(), pBig, bAbort);
+    REQUIRE(rig3.vecChecked.size() == 8u);
+    CHECK(rig3.vecChecked[0][0] == 50.0);
+}
+
+TEST_CASE("Q9b-T5 step 6 auto step: a quarter of the field's short side, shrunk so the diagonal point stays inside with a 10% margin; no field of view falls back to the calib walk step x 5; neither names the parameter; a Mark at the image edge refuses before moving") {
+    std::atomic_bool bAbort{false};
+    PrecisionParams p;   // 20261012 ZJH 步长 0 = 自动
+    p.nHandEyeShots = 1;
+    // 20261012 ZJH ① 视野 6 × 6 mm（600 px × 0.01）、Mark 在像素 (300, 300) 正中：取短边 1/4 = 1.5 mm
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnFieldOfView = [](const PrecisionTarget&, PrecisionFov* pFov, QString*) {
+            pFov->nImageW = 600; pFov->nImageH = 600; pFov->dMmPerPx = 0.01; return true;
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Pass);
+        REQUIRE(rig.vecChecked.size() == 8u);
+        CHECK(std::fabs(rig.vecChecked[0][0] - 1.5) < 1e-9);
+        CHECK(r.strDetail.contains(QStringLiteral("自动")));
+    }
+    // 20261012 ZJH ② 视野 20 × 16 mm、Mark 在 (300, 300)：离左 / 上边 3 mm、留 1.6 mm → 余量 1.4 mm，斜对角放得下要 ÷√2
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnFieldOfView = [](const PrecisionTarget&, PrecisionFov* pFov, QString*) {
+            pFov->nImageW = 2000; pFov->nImageH = 1600; pFov->dMmPerPx = 0.01; return true;
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        REQUIRE(rig.vecChecked.size() == 8u);
+        CHECK(std::fabs(rig.vecChecked[0][0] - 1.4 / std::sqrt(2.0)) < 1e-9);
+        CHECK(r.eStatus == PrecisionStatus::Pass);
+    }
+    // 20261012 ZJH ③ 视野取不到：标定走位步长 × 3（取 X / Y 小的那个；20261013 ZJH Q9b-R13）
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnFieldOfView = [](const PrecisionTarget&, PrecisionFov*, QString* pErr) { *pErr = QStringLiteral("no size"); return false; };
+        h.fnCalibStep = [](const QString&, double* pX, double* pY) { *pX = 0.3; *pY = 0.2; return true; };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        REQUIRE(rig.vecChecked.size() == 8u);
+        CHECK(std::fabs(rig.vecChecked[0][0] - 0.6) < 1e-9);
+        CHECK(r.strDetail.contains(QStringLiteral("标定走位步长")));
+    }
+    // 20261013 ZJH ⑥ Q9b-R13 封顶：视野 6 × 6 mm 按视野取 1.5 mm；标定走位步长 0.25 / 0.4 → × 3 = 0.75 封顶；步长 0.6 / 0.8 → 1.8 没到顶，照 1.5
+    for (const auto& c : {std::array<double, 3>{0.25, 0.4, 0.75}, std::array<double, 3>{0.6, 0.8, 1.5}}) {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnFieldOfView = [](const PrecisionTarget&, PrecisionFov* pFov, QString*) {
+            pFov->nImageW = 600; pFov->nImageH = 600; pFov->dMmPerPx = 0.01; return true;
+        };
+        const double dSx = c[0], dSy = c[1];
+        h.fnCalibStep = [dSx, dSy](const QString&, double* pX, double* pY) { *pX = dSx; *pY = dSy; return true; };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        REQUIRE(rig.vecChecked.size() == 8u);
+        CHECK(std::fabs(rig.vecChecked[0][0] - c[2]) < 1e-9);
+        CHECK(r.strDetail.contains(QStringLiteral("封顶")) == (c[2] < 1.5));
+    }
+    // 20261012 ZJH ④ 两样都没有：没测成，说在参数里填步长，一步没走
+    {
+        AsmRig rig;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("走位步长")));
+        CHECK(rig.stage.vecMoves.isEmpty());
+    }
+    // 20261012 ZJH ⑤ Mark 离图边太近（视野 3.2 mm、离右 / 下边 0.2 mm）：没测成、一步没走
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnFieldOfView = [](const PrecisionTarget&, PrecisionFov* pFov, QString*) {
+            pFov->nImageW = 320; pFov->nImageH = 320; pFov->dMmPerPx = 0.01; return true;
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("太近")));
+        CHECK(rig.stage.vecMoves.isEmpty());
+    }
+}
+
+TEST_CASE("Q9b-T5 step 6 hand-eye walk: noisy shots are reported as unmeasurable; a pre-check refusal moves nothing; abort mid-walk returns to start; a Mark that does not ride the platform falls back to the calib residual") {
+    std::atomic_bool bAbort{false};
+    PrecisionParams p;
+    p.dHandEyeStepMm = 2.0;
+    // 20261012 ZJH ① 拍照噪声 50 µm、每点 3 张：不确定度比阈值大 → 测不准（没测成），照样回起点
+    {
+        AsmRig rig;
+        rig.stage.dNoiseMm = 0.05;
+        p.nHandEyeShots = 3;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("测不准")));
+        CHECK(endsAtStart(rig.stage));
+    }
+    p.nHandEyeShots = 1;
+    // 20261012 ZJH ② 预检拒（假限位 1 mm）：一步没走
+    {
+        AsmRig rig;
+        rig.dLimitMm = 1.0;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("走不了")));
+        CHECK(rig.stage.vecMoves.isEmpty());
+        CHECK(rig.nGiveBack == 1);
+    }
+    // 20261012 ZJH ③ 走了 3 下置中止：没测成、回起点、还中枢
+    {
+        AsmRig rig;
+        std::atomic_bool bStop{false};
+        rig.stage.nAbortAfterMoves = 3;
+        rig.stage.pAbort = &bStop;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bStop);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(endsAtStart(rig.stage));
+        CHECK(rig.nGiveBack == 1);
+    }
+    // 20261013 ZJH ⑤ 走开之后拍不到 Mark（第 2 点起）：没测成，说可能走出了找得到的范围、把步长调小，带上原话；回起点
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        const auto fnSnap = h.fnSnapMark;
+        FakeStage* pStage = &rig.stage;
+        h.fnSnapMark = [pStage, fnSnap](const PrecisionTarget& t, PrecisionMarkShot* pShot, QString* pErr) {
+            if (pStage->nMoves >= 2) {   // 20261013 ZJH 走了两下之后找不到
+                *pErr = QStringLiteral("Mark not found");
+                return false;
+            }
+            return fnSnap(t, pShot, pErr);
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("走出了")));
+        CHECK(r.strDetail.contains(QStringLiteral("Mark not found")));
+        CHECK(endsAtStart(rig.stage));
+    }
+    // 20261012 ZJH ④ Mark 不随平台走（目标位置）：退回读上次标定的残差，不动平台
+    {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        h.fnContext = [](const PrecisionTarget&) {
+            PrecisionContext c;
+            c.eKind = PrecisionStationKind::Assembly;
+            c.bHasMotion = true;
+            c.bHasCalib = true;
+            c.bMarkMoves = false;
+            return c;
+        };
+        h.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* pRes, QString*) {
+            pRes->dMaxUm = 6.0;
+            pRes->strSource = QStringLiteral("nine-point");
+            return true;
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::HandEye, asmTarget(), p, bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Pass);
+        CHECK(r.dValue == doctest::Approx(6.0));
+        CHECK(rig.stage.vecMoves.isEmpty());
+        CHECK(rig.nBorrow == 0);
+    }
 }

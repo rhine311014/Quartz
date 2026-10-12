@@ -58,7 +58,7 @@ TEST_CASE("Q6-T1 九步目录：编号 1–9、层自底向上、名字测法原
         if (info.bManual) vecManual << i + 1;
         if (info.bPureVision) vecPure << i + 1;
     }
-    CHECK(vecMotion == QVector<int>{4, 7, 8});
+    CHECK(vecMotion == QVector<int>{4, 6, 7, 8});   // 20261012 ZJH Q9b-T5 第 6 步：装配位置能走位时九宫格反向验证
     CHECK(vecPlate == QVector<int>{5});
     CHECK(vecManual == QVector<int>{9});
     CHECK(vecPure == QVector<int>{1, 2, 3, 5});
@@ -473,4 +473,45 @@ TEST_CASE("Q6R-B report rows carry time and measurer; header gives the time rang
     const QString strCsv = precisionReportCsv(s);
     CHECK(strCsv.contains(QStringLiteral(",测量人\r\n")));
     CHECK(strCsv.contains(QStringLiteral(",2026-10-12 06:20:00,张工\r\n")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T5 第 6 步手眼反向验证（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.4、裁定 Q9b-R7 / R11）
+// ============================================================================
+
+TEST_CASE("Q9b-T5 第 6 步走不走位：装配、有运动输出、有标定、Mark 跟着平台走、收单次请求五样都要；走位时不要求标定存了残差，不走位照旧要") {
+    PrecisionContext c;
+    c.eKind = PrecisionStationKind::Assembly;
+    c.bHasMotion = true;
+    c.bHasCalib = true;
+    c.bMarkMoves = true;
+    c.bRequestable = true;
+    CHECK(precisionHandEyeWalks(c));
+    PrecisionContext d = c;   // 20261012 ZJH 逐条去掉一样
+    d.eKind = PrecisionStationKind::Inspection;
+    CHECK_FALSE(precisionHandEyeWalks(d));
+    d = c;
+    d.bHasMotion = false;
+    CHECK_FALSE(precisionHandEyeWalks(d));
+    d = c;
+    d.bHasCalib = false;
+    CHECK_FALSE(precisionHandEyeWalks(d));
+    d = c;
+    d.bMarkMoves = false;
+    CHECK_FALSE(precisionHandEyeWalks(d));
+    d = c;
+    d.bRequestable = false;
+    CHECK_FALSE(precisionHandEyeWalks(d));
+    // 20261012 ZJH 标定没存残差（Q1 旧装配标定）：能走位就照样适用；不能走位（Mark 不随平台）照旧说残差
+    QString strWhy;
+    c.bCalibResidual = false;
+    CHECK(precisionApplicable(PrecisionStep::HandEye, c, &strWhy));
+    d = c;
+    d.bMarkMoves = false;
+    CHECK_FALSE(precisionApplicable(PrecisionStep::HandEye, d, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("残差")));
+    // 20261012 ZJH 测法写两种：装配走位、检测读残差
+    const PrecisionStepInfo info = precisionStepInfo(PrecisionStep::HandEye);
+    CHECK(info.strMethod.contains(QStringLiteral("九宫格")));
+    CHECK(info.strMethod.contains(QStringLiteral("残差")));
 }

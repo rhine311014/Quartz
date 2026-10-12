@@ -70,6 +70,8 @@ QJsonObject precisionParamsToJson(const PrecisionParams& p) {
     o.insert(QStringLiteral("shotsPerAngle"), p.nShotsPerAngle);
     o.insert(QStringLiteral("stepUm"), p.dStepUm);
     o.insert(QStringLiteral("steps"), p.nSteps);
+    o.insert(QStringLiteral("handEyeStepMm"), p.dHandEyeStepMm);   // 20261012 ZJH Q9b-T5 第 6 步九宫格步长（0 = 自动）
+    o.insert(QStringLiteral("handEyeShots"), p.nHandEyeShots);     // 20261012 ZJH Q9b-T5 第 6 步每点张数
     return o;   // 20261012 ZJH 返回参数对象
 }
 
@@ -90,6 +92,8 @@ PrecisionParams precisionParamsFromJson(const QJsonObject& o) {
     fnInt("shotsPerAngle", &p.nShotsPerAngle);
     fnDbl("stepUm", &p.dStepUm);
     fnInt("steps", &p.nSteps);
+    fnDbl("handEyeStepMm", &p.dHandEyeStepMm);   // 20261012 ZJH Q9b-T5
+    fnInt("handEyeShots", &p.nHandEyeShots);     // 20261012 ZJH Q9b-T5
     return p;   // 20261012 ZJH 返回参数
 }
 

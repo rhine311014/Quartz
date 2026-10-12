@@ -123,8 +123,11 @@ PrecisionStepInfo precisionStepInfo(PrecisionStep eStep) {
     case PrecisionStep::HandEye:
         info.eLayer = PrecisionLayer::Calibration;
         info.strName = QCoreApplication::translate("PrecisionCheck", "手眼映射残差");
-        info.strMethod = QCoreApplication::translate("PrecisionCheck", "读上次标定记录的残差");
-        info.strCauses = QCoreApplication::translate("PrecisionCheck", "标定板没贴平作业面、机械轴不正交");
+        // 20261012 ZJH Q9b-T5 装配位置能走位：九宫格反向验证（设计 §1.4、裁定 Q9b-R7）；检测工位照旧读残差
+        info.strMethod = QCoreApplication::translate("PrecisionCheck", "装配：九宫格走位反向验证——平台走 8 点，跟着平台走的 Mark 在平台坐标里应不动，看最大偏差；"
+                                                                       "检测工位：读上次标定记录的残差");
+        info.strCauses = QCoreApplication::translate("PrecisionCheck", "标定板没贴平作业面、机械轴不正交、H 的比例 / 斜切标错、平台重复性差");
+        info.bNeedsMotion = true;   // 20261012 ZJH Q9b-T5 装配位置要走平台
         break;
     case PrecisionStep::RotationCenter:
         info.eLayer = PrecisionLayer::Alignment;
@@ -149,6 +152,11 @@ PrecisionStepInfo precisionStepInfo(PrecisionStep eStep) {
         break;
     }
     return info;
+}
+
+bool precisionHandEyeWalks(const PrecisionContext& ctx) {
+    // 20261012 ZJH Q9b-T5 同走位三步的门槛：装配、有运动输出、有标定、Mark 跟着平台走、收单次请求
+    return ctx.eKind == PrecisionStationKind::Assembly && ctx.bHasMotion && ctx.bHasCalib && ctx.bMarkMoves && ctx.bRequestable;
 }
 
 bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QString* pWhy) {
@@ -183,6 +191,7 @@ bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QStri
         if (!ctx.bRequestable) return fnNo(strNoRequest);
         return true;
     case PrecisionStep::HandEye:
+        if (precisionHandEyeWalks(ctx)) return true;   // 20261012 ZJH Q9b-T5 走位反向验证：不要求标定存了残差
         if (!ctx.bHasCalib) return fnNo(QCoreApplication::translate("PrecisionCheck", "还没有标定记录：先完成标定"));   // 20261012 ZJH Q6-R4：读上次标定的残差
         // 20261012 ZJH 评审 A-M7：比例标定只有一个比例、Q1 旧装配标定没存残差——没有可读的
         if (!ctx.bCalibResidual) return fnNo(QCoreApplication::translate("PrecisionCheck", "这份标定没有存残差（比例标定只有一个比例；旧版装配标定重标一次才有）"));

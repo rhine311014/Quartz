@@ -124,7 +124,7 @@ quartz::align::Axis3 axisNow(quartz::test::AsmImageRig& rig) {
 
 }   // namespace
 
-TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borrow, steps 2/4/7/8 end to end") {
+TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borrow, steps 2/4/6/7/8 end to end") {
     quartz::test::AsmImageRig rig(2);
     rig.start();
     QTemporaryDir dirReports;
@@ -217,10 +217,21 @@ TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borr
     CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
     CHECK(axis1.dD == doctest::Approx(axis0.dD).epsilon(1e-9));
     CHECK_FALSE(pHub->busy());
-    // ---- 第 6 步：自动标定没存逐点残差 → 不适用并说清楚（20261012 ZJH 评审 A-M7：开跑前就判，不是跑了才报没测成）----
+    // ---- 第 6 步（20261012 ZJH Q9b-T5）：对象位置能走位——九宫格反向验证，步长按标定附带的图幅自动取；
+    // 场景的标定按真几何，跟着平台走的 Mark 在平台坐标里几乎不动 ----
     const PrecisionResult r6 = runner.run(PrecisionStep::HandEye, *pT, p, bAbort);
-    CHECK(r6.eStatus == PrecisionStatus::NotApplicable);
-    CHECK(r6.strDetail.contains(QStringLiteral("残差")));
+    INFO("step6 " << r6.dValue << " " << r6.strDetail.toStdString());
+    REQUIRE(r6.eStatus != PrecisionStatus::Error);
+    CHECK(r6.dValue < 10.0);
+    CHECK(r6.strDetail.contains(QStringLiteral("视野")));
+    const quartz::align::Axis3 axis2 = axisNow(rig);   // 20261012 ZJH 走完回起点
+    CHECK(axis2.dX == doctest::Approx(axis0.dX).epsilon(1e-9));
+    CHECK(axis2.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
+    CHECK_FALSE(pHub->busy());
+    // 20261012 ZJH 目标位置 Mark 不随平台：照旧读残差——自动标定没存逐点残差 → 不适用并说清楚（评审 A-M7：开跑前就判）
+    const PrecisionResult r6t = runner.run(PrecisionStep::HandEye, *pTgt, p, bAbort);
+    CHECK(r6t.eStatus == PrecisionStatus::NotApplicable);
+    CHECK(r6t.strDetail.contains(QStringLiteral("残差")));
 }
 
 TEST_CASE("Q6-T7 wiring: a rebuild stops a running check first (back to start, hub returned, no 3 s wait)") {
@@ -605,4 +616,105 @@ TEST_CASE("Q6R-B wiring stations: broken assembly and engine-owned stations not 
     CHECK(mapNote.value(QStringLiteral("Soft1")).contains(QStringLiteral("软触发")));
     CHECK(mapNote.value(QStringLiteral("Soft1")).contains(QStringLiteral("Soft2")));   // 共用相机 CamA
     CHECK(mapNote.value(QStringLiteral("Soft2")).contains(QStringLiteral("Soft1")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T5 标定点位置（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.1、§1.4）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 往图像级场景里加一个标定点（相机 strCamera；Mark 节点抄位置 strLike 的粗定位模板——拍的是同一颗跟着平台走的 Mark）；start 之前调
+void addCalibPoint(quartz::test::AsmImageRig& rig, const QString& strName, const QString& strCamera, const QString& strLike) {
+    using namespace quartz::assembly;
+    AssemblyDef d = rig.def;   // 20261012 ZJH 改一份再整表套用
+    AsmPosition c;
+    c.strName = strName;
+    c.strCamera = strCamera;
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    d.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&rig.sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &rig.def, &strErr));
+    const AsmPosition* pLike = nullptr;   // 20261012 ZJH 抄谁的模板
+    const AsmPosition* pNew = nullptr;    // 20261012 ZJH 新加的标定点
+    for (const AsmPosition& p : rig.def.vecPositions) {
+        if (p.strName == strLike) pLike = &p;
+        if (p.strName == strName) pNew = &p;
+    }
+    REQUIRE(pLike != nullptr);
+    REQUIRE(pNew != nullptr);
+    quartz::vision::FlowNode* pLikeMark = rig.sol.station(pLike->strStation)->flow.node(pLike->strMarkNode);
+    quartz::vision::FlowNode* pNewMark = rig.sol.station(pNew->strStation)->flow.node(pNew->strMarkNode);
+    REQUIRE(pLikeMark != nullptr);
+    REQUIRE(pNewMark != nullptr);
+    pNewMark->params = pLikeMark->params;
+}
+
+}   // namespace
+
+TEST_CASE("Q9b-T5 wiring: a calib point position rides the platform and uses its camera's production calibration (object) for context, residual, field of view and platform coordinates; step 6 walks on it") {
+    quartz::test::AsmImageRig rig(2);
+    addCalibPoint(rig, QStringLiteral("标定1"), QStringLiteral("相机1"), QStringLiteral("对象1"));
+    rig.start();
+    // 20261012 ZJH 相机1 的对象那份带上残差；目标那份作废——按用途取错了（标定点当成目标）就看得出来
+    std::shared_ptr<quartz::assembly::AsmRuntime> pRt = rig.pAsm->runtime(QStringLiteral("装配1"));
+    REQUIRE(pRt);
+    quartz::align::CalibInfo obj;
+    REQUIRE(pRt->calib().calibFor(QStringLiteral("相机1"), quartz::assembly::AsmRole::Object, &obj));
+    quartz::assembly::AsmCalibExtra ex;
+    pRt->calib().extraFor(QStringLiteral("相机1"), quartz::assembly::AsmRole::Object, &ex);
+    ex.vecResidual = {0.001, 0.002, 0.003};
+    ex.dMaxResidual = 0.003;
+    pRt->calib().setCalibFor(QStringLiteral("相机1"), quartz::assembly::AsmRole::Object, obj, ex);
+    pRt->calib().setCalibFor(QStringLiteral("相机1"), quartz::assembly::AsmRole::Target, quartz::align::CalibInfo());
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();
+    const PrecisionTarget* pCal = findTarget(vecSt, QStringLiteral("标定1"));
+    REQUIRE(pCal != nullptr);
+    // ---- 适用性：Mark 跟着平台走、有标定（对象那份）、有残差 ----
+    const PrecisionContext ctx = wiring.contextOf(*pCal);
+    CHECK(ctx.bMarkMoves);
+    CHECK(ctx.bHasCalib);
+    CHECK(ctx.bCalibResidual);
+    CHECK(precisionApplicable(PrecisionStep::StepLinearity, ctx, nullptr));
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    h.fnContext = [&wiring](const PrecisionTarget& tt) { return wiring.contextOf(tt); };   // 本用例同步跑在界面线程上
+    // ---- 残差：对象那份（来源点名「相机1/object」）----
+    PrecisionCalibResidual res;
+    QString strWhy;
+    REQUIRE_MESSAGE(h.fnCalibResidual(*pCal, &res, &strWhy), strWhy.toStdString());
+    CHECK(res.dMaxUm == doctest::Approx(3.0));
+    CHECK(res.strSource.contains(QStringLiteral("相机1/object")));
+    // ---- 视野：标定附带的图幅 × 分辨率（640 × 480、0.02 mm/px）----
+    PrecisionFov fov;
+    REQUIRE_MESSAGE(h.fnFieldOfView(*pCal, &fov, &strWhy), strWhy.toStdString());
+    CHECK(fov.nImageW == 640);
+    CHECK(fov.nImageH == 480);
+    CHECK(fov.dMmPerPx == doctest::Approx(0.02).epsilon(1e-6));
+    double dSx = 0.0, dSy = 0.0;   // 20261012 ZJH 视野取不到时的退路：标定走位步长（缺省 0.2 mm）
+    REQUIRE(h.fnCalibStep(QStringLiteral("装配1"), &dSx, &dSy));
+    CHECK(dSx == doctest::Approx(0.2));
+    CHECK(dSy == doctest::Approx(0.2));
+    // ---- 拍一张：给得出平台坐标（按对象那份换算）----
+    PrecisionMarkShot shot;
+    REQUIRE_MESSAGE(h.fnSnapMark(*pCal, &shot, &strWhy), strWhy.toStdString());
+    CHECK(shot.bPlat);
+    // ---- 第 6 步在标定点上走位 ----
+    const quartz::align::Axis3 axis0 = axisNow(rig);
+    PrecisionRunner runner(h, PrecisionThresholds());
+    std::atomic_bool bAbort{false};
+    PrecisionParams p;
+    p.nHandEyeShots = 1;
+    const PrecisionResult r6 = runner.run(PrecisionStep::HandEye, *pCal, p, bAbort);
+    INFO("step6 " << r6.dValue << " " << r6.strDetail.toStdString());
+    REQUIRE(r6.eStatus != PrecisionStatus::Error);
+    CHECK(r6.dValue < 10.0);
+    const quartz::align::Axis3 axis1 = axisNow(rig);
+    CHECK(axis1.dX == doctest::Approx(axis0.dX).epsilon(1e-9));
+    CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
 }

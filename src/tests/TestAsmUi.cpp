@@ -2666,6 +2666,24 @@ int scenarioPrecision() {
         expect(pThr2 && pThr2->decimals() == 2 && pThr2->minimum() > 0.0, "a two-decimal threshold box cannot reach 0",
                pThr2 ? QString::number(pThr2->minimum()) : QString());
     }
+    // ---- 20261012 ZJH Q9b-T5：装配位置上第 6 步有两个参数（走位步长 0 = 自动、每点张数），改了就存 ----
+    pPage->selectStep(PrecisionStep::HandEye);
+    pump(300);
+    {
+        auto* pStepBox = pPage->findChild<QDoubleSpinBox*>(QStringLiteral("handEyeStep"));
+        auto* pShotsBox = pPage->findChild<QSpinBox*>(QStringLiteral("handEyeShots"));
+        expect(pStepBox != nullptr && pShotsBox != nullptr, "step 6 has the walk step and shots boxes on an assembly position");
+        if (pStepBox && pShotsBox) {
+            expect(pStepBox->value() == 0.0, "walk step defaults to auto (0)", QString::number(pStepBox->value()));
+            pStepBox->setValue(1.5);
+            emit pStepBox->editingFinished();
+            pShotsBox->setValue(5);
+            emit pShotsBox->editingFinished();
+            pump(300);
+            expect(std::fabs(pCtl->params().dHandEyeStepMm - 1.5) < 1e-9 && pCtl->params().nHandEyeShots == 5, "step 6 params saved",
+                   QStringLiteral("%1 / %2").arg(pCtl->params().dHandEyeStepMm).arg(pCtl->params().nHandEyeShots));
+        }
+    }
     // ---- B-I3：页面发起的体检在跑时离开调机态——停下、底栏说原因 ----
     pSlow->store(true);
     {
