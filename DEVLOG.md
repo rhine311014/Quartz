@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 08:40 - Q6-T8 精度体检译文
+- **修改文件**: `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: Q6 新增界面与报告文字的英文译文 259 条（九步目录、阈值与报告表头、金样比对说明、体检作业各步的说明与原始数据行、接线的出错原因、体检页与看板 / 顶栏的按钮和提示）；占位符逐条核对一致；中文标点分隔符（、；，（））包进翻译调用，英文界面换英文标点。合计已译 6928 / 未译 0 / 漏包 0
+- **关联功能**: Q6 精度体检（国际化）
+
 ### 08:36 - Q6-T7 精度体检页与接线
 - **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`、`src/09界面/精度体检/PrecisionCheckPage.h/.cpp`、`src/10应用/PrecisionWiring.h/.cpp`（新增）, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPrecisionWiring.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestAsmUi.cpp`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`（新增）, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`
 - **修改类型**: 新增 / 修改

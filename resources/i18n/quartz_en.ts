@@ -2908,12 +2908,28 @@
             <translation>The trigger hub is not connected to an assembly station</translation>
         </message>
         <message>
+            <source>装配工位「%1」正被「%2」占用，这期间不接动作</source>
+            <translation>Assembly station "%1" is in use by "%2"; actions are not accepted meanwhile</translation>
+        </message>
+        <message>
             <source>装配工位「%1」正在执行上一个动作</source>
             <translation>Assembly station "%1" is still running the previous action</translation>
         </message>
         <message>
             <source>装配工位没接这一下：%1</source>
             <translation>The assembly station did not accept the trigger: %1</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」有动作在跑：等它跑完</source>
+            <translation>Assembly station "%1" is running an action: wait for it to finish</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」正被「%2」占用</source>
+            <translation>Assembly station "%1" is in use by "%2"</translation>
         </message>
         <message>
             <source>装配工位「%1」正在执行动作：跑完再换品种</source>
@@ -5723,6 +5739,34 @@
             <translation>Hold-out verification failed: %1</translation>
         </message>
         <message>
+            <source>这个工位没有标定板标定的内参，算不了重投影</source>
+            <translation>This station has no intrinsics from a calibration-plate calibration; reprojection cannot be computed</translation>
+        </message>
+        <message>
+            <source>没选板描述文件（.descr / .cpd）</source>
+            <translation>No plate description file chosen (.descr / .cpd)</translation>
+        </message>
+        <message>
+            <source>没有板图</source>
+            <translation>No plate image</translation>
+        </message>
+        <message>
+            <source>图幅变了：标定时 %1×%2，这张 %3×%4——换过相机或改过 ROI / 分箱就要重标</source>
+            <translation>Image size changed: %1×%2 at calibration, %3×%4 now — recalibrate after changing the camera, ROI or binning</translation>
+        </message>
+        <message>
+            <source>这张图里没找到标定板：%1</source>
+            <translation>No calibration plate found in this image: %1</translation>
+        </message>
+        <message>
+            <source>板上一个点也没能换算，给不出重投影</source>
+            <translation>Not a single plate mark could be mapped; no reprojection available</translation>
+        </message>
+        <message>
+            <source>单图重投影失败：%1</source>
+            <translation>Single-image reprojection failed: %1</translation>
+        </message>
+        <message>
             <source>编码棋盘格标定至少要 %1 张**不同姿态**的图，收到 %2 张。一张图解不出内参——焦距与工作距离在数学上分不开</source>
             <translation>Coded chessboard calibration needs at least %1 images in **different poses**; got %2. A single image cannot solve the intrinsics — focal length and working distance cannot be separated mathematically</translation>
         </message>
@@ -7242,6 +7286,65 @@
         <message>
             <source>两条线反向重合，平分线没有定义</source>
             <translation>The two lines point in exactly opposite directions, so the bisector is undefined</translation>
+        </message>
+    </context>
+    <context>
+        <name>GoldenSample</name>
+        <message>
+            <source>没有图</source>
+            <translation>No image</translation>
+        </message>
+        <message>
+            <source>量指标的区域在图外或太小</source>
+            <translation>The measuring region is outside the image or too small</translation>
+        </message>
+        <message>
+            <source>量指标出错：%1</source>
+            <translation>Measuring the metrics failed: %1</translation>
+        </message>
+        <message>
+            <source>图幅变了：金样 %1×%2，现在 %3×%4（换了相机或分辨率？重新设金样）</source>
+            <translation>Image size changed: golden %1×%2, now %3×%4 (camera or resolution changed? Set the golden sample again)</translation>
+        </message>
+        <message>
+            <source>梯度峰值 %1%（限 ±%2%）· 灰度衰减 %3 DN（限 %4）· 边缘宽度 %5%</source>
+            <translation>Gradient peak %1% (limit ±%2%) · gray drop %3 DN (limit %4) · edge width %5%</translation>
+        </message>
+        <message>
+            <source>；边变软了：镜头散焦或保护镜脏污？</source>
+            <translation>; edges got softer: lens defocused or protective window dirty?</translation>
+        </message>
+        <message>
+            <source>；边变硬了：曝光或增益被改过？</source>
+            <translation>; edges got harder: exposure or gain changed?</translation>
+        </message>
+        <message>
+            <source>；整体变暗：光源衰减？</source>
+            <translation>; image got darker overall: light source aging?</translation>
+        </message>
+        <message>
+            <source>建不了金样目录 %1</source>
+            <translation>Cannot create the golden sample folder %1</translation>
+        </message>
+        <message>
+            <source>写不了金样文件：%1</source>
+            <translation>Cannot write the golden sample file: %1</translation>
+        </message>
+        <message>
+            <source>金样文件没存上：%1</source>
+            <translation>The golden sample file was not saved: %1</translation>
+        </message>
+        <message>
+            <source>还没有金样：先在精度体检第 1 步「设为金样」</source>
+            <translation>No golden sample yet: use "Set as golden" in step 1 of the precision check first</translation>
+        </message>
+        <message>
+            <source>读不了金样文件：%1</source>
+            <translation>Cannot read the golden sample file: %1</translation>
+        </message>
+        <message>
+            <source>金样文件坏了：%1</source>
+            <translation>The golden sample file is corrupt: %1</translation>
         </message>
     </context>
     <context>
@@ -8878,6 +8981,804 @@
         <message>
             <source>读参数 %1 的描述失败（返回码 %2）</source>
             <translation>Failed to read the description of parameter %1 (return code %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionCheck</name>
+        <message>
+            <source>成像层</source>
+            <translation>Imaging</translation>
+        </message>
+        <message>
+            <source>特征层</source>
+            <translation>Feature</translation>
+        </message>
+        <message>
+            <source>标定层</source>
+            <translation>Calibration</translation>
+        </message>
+        <message>
+            <source>对位层</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>贴合层</source>
+            <translation>Placement</translation>
+        </message>
+        <message>
+            <source>光学成像一致性（对金样）</source>
+            <translation>Optical imaging consistency (vs. golden sample)</translation>
+        </message>
+        <message>
+            <source>拍一张，与金样比梯度峰值、边缘梯度宽度与灰度</source>
+            <translation>Grab one image and compare gradient peak, edge gradient width and gray level with the golden sample</translation>
+        </message>
+        <message>
+            <source>光源衰减、镜头散焦、保护镜脏污</source>
+            <translation>Light source aging, lens defocus, dirty protective window</translation>
+        </message>
+        <message>
+            <source>机构静止成像重复性</source>
+            <translation>Static imaging repeatability</translation>
+        </message>
+        <message>
+            <source>机构不动，连拍若干张（缺省 50），统计特征坐标的 3σ</source>
+            <translation>Keep the mechanics still, grab a series of images (default 50) and compute the 3σ of the feature coordinates</translation>
+        </message>
+        <message>
+            <source>地面振动、没有隔振、网线 / 接地噪声</source>
+            <translation>Floor vibration, no vibration isolation, network cable / grounding noise</translation>
+        </message>
+        <message>
+            <source>亚像素特征提取鲁棒性</source>
+            <translation>Sub-pixel feature extraction robustness</translation>
+        </message>
+        <message>
+            <source>跑一轮，看拟合直线 / 找圆的拟合 RMS 与卡尺阵列的离散</source>
+            <translation>Run once and check the fit RMS of Fit Line / Find Circle and the spread of Caliper Array</translation>
+        </message>
+        <message>
+            <source>卡尺核偏小、光打在倒角斜面上、来料表面干扰</source>
+            <translation>Caliper kernel too small, light hitting chamfer slopes, incoming surface disturbance</translation>
+        </message>
+        <message>
+            <source>动 / 静态触发同步与残影</source>
+            <translation>Moving / static trigger sync and motion blur</translation>
+        </message>
+        <message>
+            <source>走到同一处，到位即拍与停稳 500 ms 再拍，比两次的物理坐标</source>
+            <translation>Move to the same spot, grab on arrival and again after settling 500 ms, compare the two physical coordinates</translation>
+        </message>
+        <message>
+            <source>曝光过长、到位稳定延时不足</source>
+            <translation>Exposure too long, settling delay too short</translation>
+        </message>
+        <message>
+            <source>镜头畸变与单相机内参</source>
+            <translation>Lens distortion and single-camera intrinsics</translation>
+        </message>
+        <message>
+            <source>放满视野的标定板拍一张，按已有内参算网格节点的重投影 RMS</source>
+            <translation>Grab one image of a plate filling the view and compute the reprojection RMS of the grid marks with the existing intrinsics</translation>
+        </message>
+        <message>
+            <source>边缘切向畸变大、镜头装歪</source>
+            <translation>Strong tangential distortion at the edges, lens mounted crooked</translation>
+        </message>
+        <message>
+            <source>手眼映射残差</source>
+            <translation>Hand-eye mapping residual</translation>
+        </message>
+        <message>
+            <source>读上次标定记录的残差</source>
+            <translation>Read the residuals recorded by the last calibration</translation>
+        </message>
+        <message>
+            <source>标定板没贴平作业面、机械轴不正交</source>
+            <translation>Calibration plate not flat on the working plane, axes not orthogonal</translation>
+        </message>
+        <message>
+            <source>旋转中心偏心</source>
+            <translation>Rotation center eccentricity</translation>
+        </message>
+        <message>
+            <source>绕旋转轴转 −θ / 0 / +θ 各拍一次，拟合圆心与标定的旋转中心比</source>
+            <translation>Rotate by −θ / 0 / +θ and grab once each, compare the solved center with the calibrated rotation center</translation>
+        </message>
+        <message>
+            <source>换吸嘴后没重标、平台偏心</source>
+            <translation>Not recalibrated after changing the nozzle, eccentric stage</translation>
+        </message>
+        <message>
+            <source>运动当量与小行程响应</source>
+            <translation>Motion resolution and small-stroke response</translation>
+        </message>
+        <message>
+            <source>X、Y 各按小步长（缺省 20 µm）往返走，测线性误差与反向死区</source>
+            <translation>Step X and Y back and forth in small steps (default 20 µm) and measure linearity error and backlash dead zone</translation>
+        </message>
+        <message>
+            <source>丝杠反向间隙、非正交、编码器</source>
+            <translation>Lead screw backlash, non-orthogonality, encoder</translation>
+        </message>
+        <message>
+            <source>贴合接触与吸嘴释放扰动</source>
+            <translation>Contact and nozzle release disturbance</translation>
+        </message>
+        <message>
+            <source>高帧率看贴合与破真空瞬间的位姿跳动（先手工录入）</source>
+            <translation>High frame rate view of the pose jump at contact and vacuum release (manual entry for now)</translation>
+        </message>
+        <message>
+            <source>吹气压力大、治具导柱侧倾、压合形变</source>
+            <translation>Blow-off pressure too high, fixture guide pin tilt, press deformation</translation>
+        </message>
+        <message>
+            <source>要现拍：%1</source>
+            <translation>Needs a live grab: %1</translation>
+        </message>
+        <message>
+            <source>这个工位不收单次请求</source>
+            <translation>This station does not accept single requests</translation>
+        </message>
+        <message>
+            <source>要平台走位：纯检测工位没有运动机构</source>
+            <translation>Needs stage motion: inspection-only stations have no motion</translation>
+        </message>
+        <message>
+            <source>要平台走位：这个装配工位的运动输出是「无」</source>
+            <translation>Needs stage motion: this assembly station's motion output is "None"</translation>
+        </message>
+        <message>
+            <source>要把像素换成物理坐标：先完成标定</source>
+            <translation>Needs pixels converted to physical coordinates: calibrate first</translation>
+        </message>
+        <message>
+            <source>要标定板：装配用九点标定，不用板</source>
+            <translation>Needs a calibration plate: assembly uses nine-point calibration, no plate</translation>
+        </message>
+        <message>
+            <source>要标定板：这个工位不是用标定板标定的（先在标定页用标定板标一次）</source>
+            <translation>Needs a calibration plate: this station was not calibrated with a plate (calibrate with a plate on the calibration page first)</translation>
+        </message>
+        <message>
+            <source>还没有标定记录：先完成标定</source>
+            <translation>No calibration record yet: calibrate first</translation>
+        </message>
+        <message>
+            <source>纯检测没有贴合动作</source>
+            <translation>Inspection-only stations have no placement</translation>
+        </message>
+        <message>
+            <source>不认识的步</source>
+            <translation>Unknown step</translation>
+        </message>
+        <message>
+            <source>读不了阈值文件 %1：%2</source>
+            <translation>Cannot read the threshold file %1: %2</translation>
+        </message>
+        <message>
+            <source>阈值文件 %1 坏了：%2</source>
+            <translation>The threshold file %1 is corrupt: %2</translation>
+        </message>
+        <message>
+            <source>写不了阈值文件 %1：%2</source>
+            <translation>Cannot write the threshold file %1: %2</translation>
+        </message>
+        <message>
+            <source>阈值文件 %1 没存上：%2</source>
+            <translation>The threshold file %1 was not saved: %2</translation>
+        </message>
+        <message>
+            <source>没测</source>
+            <translation>Not run</translation>
+        </message>
+        <message>
+            <source>通过</source>
+            <translation>Pass</translation>
+        </message>
+        <message>
+            <source>超差</source>
+            <translation>Out of tolerance</translation>
+        </message>
+        <message>
+            <source>不适用</source>
+            <translation>N/A</translation>
+        </message>
+        <message>
+            <source>没测成</source>
+            <translation>Not measured</translation>
+        </message>
+        <message>
+            <source>手工录入</source>
+            <translation>Manual entry</translation>
+        </message>
+        <message>
+            <source># 精度体检报告：%1</source>
+            <translation># Precision check report: %1</translation>
+        </message>
+        <message>
+            <source>- 时间：%1</source>
+            <translation>- Time: %1</translation>
+        </message>
+        <message>
+            <source>- 操作人：%1</source>
+            <translation>- Operator: %1</translation>
+        </message>
+        <message>
+            <source>- 汇总：通过 %1 项、超差 %2 项、其余 %3 项</source>
+            <translation>- Summary: %1 passed, %2 out of tolerance, %3 other</translation>
+        </message>
+        <message>
+            <source>| 步 | 项目 | 对象 | 结果 | 测值 | 阈值 | 说明 |</source>
+            <translation>| Step | Item | Target | Result | Value | Limit | Detail |</translation>
+        </message>
+        <message>
+            <source>## 原始数据</source>
+            <translation>## Raw data</translation>
+        </message>
+        <message>
+            <source>步,项目,对象,结果,测值,单位,阈值,说明,时刻</source>
+            <translation>Step,Item,Target,Result,Value,Unit,Limit,Detail,Time</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionCheckJob</name>
+        <message>
+            <source>缺钩子 %1（组合根没接上）</source>
+            <translation>Missing hook %1 (not wired by the composition root)</translation>
+        </message>
+        <message>
+            <source>中途中止</source>
+            <translation>Aborted midway</translation>
+        </message>
+        <message>
+            <source>手工录入</source>
+            <translation>Manual entry</translation>
+        </message>
+        <message>
+            <source>手工录入：%1</source>
+            <translation>Manual entry: %1</translation>
+        </message>
+        <message>
+            <source>手工录入的跳变 %1 µm</source>
+            <translation>Manually entered jump %1 µm</translation>
+        </message>
+        <message>
+            <source>这一步手工录入：在体检页填测值</source>
+            <translation>This step is entered manually: fill in the value on the precision check page</translation>
+        </message>
+        <message>
+            <source>已中止</source>
+            <translation>Aborted</translation>
+        </message>
+        <message>
+            <source>借不到装配工位：%1</source>
+            <translation>Cannot borrow the assembly station: %1</translation>
+        </message>
+        <message>
+            <source>不知道「%1」的金样放哪（方案还没保存过？）</source>
+            <translation>Do not know where the golden sample of "%1" is stored (solution not saved yet?)</translation>
+        </message>
+        <message>
+            <source>取帧失败：%1</source>
+            <translation>Grab failed: %1</translation>
+        </message>
+        <message>
+            <source>梯度峰值 %1（金样 %2），变化 %3%</source>
+            <translation>Gradient peak %1 (golden %2), change %3%</translation>
+        </message>
+        <message>
+            <source>灰度均值 %1（金样 %2），衰减 %3 DN（阈值 %4 DN）</source>
+            <translation>Mean gray %1 (golden %2), drop %3 DN (limit %4 DN)</translation>
+        </message>
+        <message>
+            <source>边缘宽度 %1 px（金样 %2 px）</source>
+            <translation>Edge width %1 px (golden %2 px)</translation>
+        </message>
+        <message>
+            <source>削顶 %1% / 压黑 %2%</source>
+            <translation>Clipped high %1% / clipped low %2%</translation>
+        </message>
+        <message>
+            <source>没选特征节点（第 2 步按它的坐标算 3σ）</source>
+            <translation>No feature node selected (step 2 computes the 3σ of its coordinates)</translation>
+        </message>
+        <message>
+            <source>%1（已测 %2 次）</source>
+            <translation>%1 (%2 runs done)</translation>
+        </message>
+        <message>
+            <source>第 %1 次没拍成：%2</source>
+            <translation>Grab %1 failed: %2</translation>
+        </message>
+        <message>
+            <source>第 %1 次没跑成：%2</source>
+            <translation>Run %1 failed: %2</translation>
+        </message>
+        <message>
+            <source>第 %1 次特征节点没出坐标（%2 / %3）</source>
+            <translation>Run %1: the feature node gave no coordinates (%2 / %3)</translation>
+        </message>
+        <message>
+            <source>3σ x %1 px、y %2 px（%3 次）</source>
+            <translation>3σ x %1 px, y %2 px (%3 runs)</translation>
+        </message>
+        <message>
+            <source>均值 (%1, %2) px</source>
+            <translation>Mean (%1, %2) px</translation>
+        </message>
+        <message>
+            <source>3σ x %1 px、y %2 px</source>
+            <translation>3σ x %1 px, y %2 px</translation>
+        </message>
+        <message>
+            <source>流程里没有拟合直线 / 找圆 / 卡尺阵列（第 3 步读它们的残差）</source>
+            <translation>The flow has no Fit Line / Find Circle / Caliper Array (step 3 reads their residuals)</translation>
+        </message>
+        <message>
+            <source>诊断运行失败：%1</source>
+            <translation>Diagnostic run failed: %1</translation>
+        </message>
+        <message>
+            <source>%1：这一帧没出数</source>
+            <translation>%1: no value in this frame</translation>
+        </message>
+        <message>
+            <source>这一帧上它们都没拟合出来</source>
+            <translation>None of them fitted in this frame</translation>
+        </message>
+        <message>
+            <source>最大的是 %1</source>
+            <translation>Largest: %1</translation>
+        </message>
+        <message>
+            <source>没选板描述文件（标定里记的是「%1」，不是 .descr / .cpd 文件）</source>
+            <translation>No plate description file selected (the calibration recorded "%1", not a .descr / .cpd file)</translation>
+        </message>
+        <message>
+            <source>板描述文件不存在：%1</source>
+            <translation>Plate description file not found: %1</translation>
+        </message>
+        <message>
+            <source>按已有内参回算 %1 个标记点</source>
+            <translation>%1 marks reprojected with the existing intrinsics</translation>
+        </message>
+        <message>
+            <source>重投影 RMS %1 px，最大 %2 px</source>
+            <translation>Reprojection RMS %1 px, max %2 px</translation>
+        </message>
+        <message>
+            <source>换到世界坐标 RMS %1 µm，最大 %2 µm</source>
+            <translation>In world coordinates RMS %1 µm, max %2 µm</translation>
+        </message>
+        <message>
+            <source>板描述文件 %1</source>
+            <translation>Plate description file %1</translation>
+        </message>
+        <message>
+            <source>最大残差 %1 µm</source>
+            <translation>max residual %1 µm</translation>
+        </message>
+        <message>
+            <source>均方根 %1 µm</source>
+            <translation>RMS %1 µm</translation>
+        </message>
+        <message>
+            <source>均方根：这份标定没存（旧标定只存了最大值）</source>
+            <translation>RMS: not stored in this calibration (old calibrations only store the maximum)</translation>
+        </message>
+        <message>
+            <source>%1 个点</source>
+            <translation>%1 points</translation>
+        </message>
+        <message>
+            <source>只有装配工位的位置能走位</source>
+            <translation>Only positions of assembly stations can move</translation>
+        </message>
+        <message>
+            <source>读不到起始轴位：%1</source>
+            <translation>Cannot read the start axis position: %1</translation>
+        </message>
+        <message>
+            <source>回起始轴位 (%1, %2, %3) 失败：%4——平台停在半路，先手动回原位再生产</source>
+            <translation>Returning to the start axis position (%1, %2, %3) failed: %4 — the stage stopped midway; move it back manually before production</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>拍 Mark 失败：%1</source>
+            <translation>Grabbing the Mark failed: %1</translation>
+        </message>
+        <message>
+            <source>这个位置没有标定，换不成平台坐标（先做九点标定）</source>
+            <translation>This position is not calibrated; cannot convert to stage coordinates (run nine-point calibration first)</translation>
+        </message>
+        <message>
+            <source>走开失败：%1</source>
+            <translation>Moving away failed: %1</translation>
+        </message>
+        <message>
+            <source>走回失败：%1</source>
+            <translation>Moving back failed: %1</translation>
+        </message>
+        <message>
+            <source>到位即拍与停稳 %1 ms 后再拍，Mark 差 (%2, %3) µm</source>
+            <translation>Grab on arrival vs. after settling %1 ms: Mark differs by (%2, %3) µm</translation>
+        </message>
+        <message>
+            <source>到位即拍 (%1, %2) mm</source>
+            <translation>On arrival (%1, %2) mm</translation>
+        </message>
+        <message>
+            <source>停稳后 (%1, %2) mm</source>
+            <translation>After settling (%1, %2) mm</translation>
+        </message>
+        <message>
+            <source>先沿 X 走开 %1 mm 再回来</source>
+            <translation>Moved %1 mm away along X first, then back</translation>
+        </message>
+        <message>
+            <source>转到 %1° 失败：%2</source>
+            <translation>Rotating to %1° failed: %2</translation>
+        </message>
+        <message>
+            <source>真旋转中心偏离标定的旋转中心 (%1, %2) µm；正反 ±%3° 两次相差 %4 µm，估计不确定度约 %5 µm</source>
+            <translation>True rotation center is off the calibrated one by (%1, %2) µm; the ±%3° runs differ by %4 µm, estimated uncertainty about %5 µm</translation>
+        </message>
+        <message>
+            <source>偏心 %1 µm，估计不确定度约 %2 µm（散布 %3 µm、正反差的一半 %4 µm 取大）</source>
+            <translation>Eccentricity %1 µm, estimated uncertainty about %2 µm (larger of spread %3 µm and half the ± difference %4 µm)</translation>
+        </message>
+        <message>
+            <source>起点 Mark (%1, %2) mm</source>
+            <translation>Start Mark (%1, %2) mm</translation>
+        </message>
+        <message>
+            <source>+%1° 后 (%2, %3) mm，解出中心 (%4, %5) µm</source>
+            <translation>After +%1° (%2, %3) mm, solved center (%4, %5) µm</translation>
+        </message>
+        <message>
+            <source>−%1° 后 (%2, %3) mm，解出中心 (%4, %5) µm</source>
+            <translation>After −%1° (%2, %3) mm, solved center (%4, %5) µm</translation>
+        </message>
+        <message>
+            <source>每个角度拍 %1 张取平均</source>
+            <translation>%1 grabs averaged per angle</translation>
+        </message>
+        <message>
+            <source>测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大（正反 ±%3° 两次解出的中心差 %4 µm）。加大转角（最大 10°）、多拍几张，或给 Mark 模板开角度搜索再测；这一次算出的偏心 %5 µm 只作参考</source>
+            <translation>Cannot measure reliably: the estimated uncertainty of about %1 µm exceeds the limit %2 µm (the centers solved at ±%3° differ by %4 µm). Increase the angle (max 10°), grab more images, or enable angle search in the Mark template and retry; the eccentricity of %5 µm computed this time is for reference only</translation>
+        </message>
+        <message>
+            <source>%1 轴：%2</source>
+            <translation>%1 axis: %2</translation>
+        </message>
+        <message>
+            <source>%1 轴（命令→实测 µm）：%2</source>
+            <translation>%1 axis (command→measured µm): %2</translation>
+        </message>
+        <message>
+            <source>，</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 轴：去程斜率 %2、回程斜率 %3、线性误差 %4%、死区 %5 µm</source>
+            <translation>%1 axis: forward slope %2, backward slope %3, linearity error %4%, dead zone %5 µm</translation>
+        </message>
+        <message>
+            <source>线性误差 X %1% / Y %2%（阈值 %3%）；死区 X %4 / Y %5 µm（阈值 %6 µm）；步长 %7 µm × %8 步</source>
+            <translation>Linearity error X %1% / Y %2% (limit %3%); dead zone X %4 / Y %5 µm (limit %6 µm); step %7 µm × %8 steps</translation>
+        </message>
+        <message>
+            <source>说明：九点标定由同一组轴标出，标定时就有的当量比例误差已被标定吸收；这一步照的是标定之后当量的变化、非线性与反向间隙</source>
+            <translation>Note: nine-point calibration is taken with the same axes, so a scale error present at calibration time is absorbed by it; this step shows scale changes since calibration, nonlinearity and backlash</translation>
+        </message>
+        <message>
+            <source>上一次体检还在跑</source>
+            <translation>The previous precision check is still running</translation>
+        </message>
+        <message>
+            <source>没有要测的项</source>
+            <translation>Nothing to measure</translation>
+        </message>
+        <message>
+            <source>没有要做的事</source>
+            <translation>Nothing to do</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionCheckPage</name>
+        <message>
+            <source>峰值变化 ≤ %1%，灰度衰减 ≤ %2 DN</source>
+            <translation>Peak change ≤ %1%, gray drop ≤ %2 DN</translation>
+        </message>
+        <message>
+            <source>线性 ≤ %1%，死区 ≤ %2 µm</source>
+            <translation>Linearity ≤ %1%, dead zone ≤ %2 µm</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionMath</name>
+        <message>
+            <source>拟合圆至少要 3 个点（现在 %1 个）</source>
+            <translation>Circle fitting needs at least 3 points (now %1)</translation>
+        </message>
+        <message>
+            <source>拟合圆的点全重合</source>
+            <translation>All circle points coincide</translation>
+        </message>
+        <message>
+            <source>拟合圆的点在一条直线上</source>
+            <translation>The circle points lie on a straight line</translation>
+        </message>
+        <message>
+            <source>拟合圆失败（半径不是正数）</source>
+            <translation>Circle fitting failed (radius not positive)</translation>
+        </message>
+        <message>
+            <source>转角太小，求不出旋转中心</source>
+            <translation>Rotation angle too small to solve the rotation center</translation>
+        </message>
+        <message>
+            <source>命令与实测的点数不一样</source>
+            <translation>Command and measured point counts differ</translation>
+        </message>
+        <message>
+            <source>去程、回程各至少要走两步</source>
+            <translation>Forward and backward runs need at least two steps each</translation>
+        </message>
+        <message>
+            <source>第一步没有动</source>
+            <translation>The first step did not move</translation>
+        </message>
+        <message>
+            <source>走法不对：要先单调去、再单调回</source>
+            <translation>Wrong stepping: must go out monotonically, then come back monotonically</translation>
+        </message>
+        <message>
+            <source>去程至少要走两步</source>
+            <translation>The forward run needs at least two steps</translation>
+        </message>
+        <message>
+            <source>回程至少要走两步</source>
+            <translation>The backward run needs at least two steps</translation>
+        </message>
+        <message>
+            <source>拟合不出去程或回程</source>
+            <translation>Cannot fit the forward or backward run</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionPageController</name>
+        <message>
+            <source>没有工位</source>
+            <translation>No station</translation>
+        </message>
+        <message>
+            <source>方案还没保存过，阈值与参数没地方存</source>
+            <translation>The solution has not been saved yet; thresholds and parameters have nowhere to go</translation>
+        </message>
+        <message>
+            <source>建不了目录：%1</source>
+            <translation>Cannot create folder: %1</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>%1 没存上：%2</source>
+            <translation>%1 was not saved: %2</translation>
+        </message>
+        <message>
+            <source>体检在跑，先等它完或中止</source>
+            <translation>A precision check is running; wait for it or abort it first</translation>
+        </message>
+        <message>
+            <source>正在测：%1 · 第 %2 步「%3」</source>
+            <translation>Measuring: %1 · step %2 "%3"</translation>
+        </message>
+        <message>
+            <source>体检已中止</source>
+            <translation>Precision check aborted</translation>
+        </message>
+        <message>
+            <source>体检测完</source>
+            <translation>Precision check finished</translation>
+        </message>
+        <message>
+            <source>先选工位</source>
+            <translation>Select a station first</translation>
+        </message>
+        <message>
+            <source>这个工位没有能测的纯视觉项</source>
+            <translation>This station has no applicable pure-vision items</translation>
+        </message>
+        <message>
+            <source>没有工位「%1」</source>
+            <translation>No station "%1"</translation>
+        </message>
+        <message>
+            <source>%1 超差（%2）</source>
+            <translation>%1 out of tolerance (%2)</translation>
+        </message>
+        <message>
+            <source>%1 不适用（%2）</source>
+            <translation>%1 not applicable (%2)</translation>
+        </message>
+        <message>
+            <source>%1 没测成（%2）</source>
+            <translation>%1 not measured (%2)</translation>
+        </message>
+        <message>
+            <source>金标巡检已中止</source>
+            <translation>Golden patrol aborted</translation>
+        </message>
+        <message>
+            <source>金标巡检通过：%1 个位置都与金样一致</source>
+            <translation>Golden patrol passed: all %1 positions match their golden samples</translation>
+        </message>
+        <message>
+            <source>金标巡检：%1</source>
+            <translation>Golden patrol: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>缺取帧或金样目录的钩子（组合根没接上）</source>
+            <translation>Missing the grab or golden-folder hook (not wired by the composition root)</translation>
+        </message>
+        <message>
+            <source>方案还没保存过，金样没地方存</source>
+            <translation>The solution has not been saved yet; the golden sample has nowhere to go</translation>
+        </message>
+        <message>
+            <source>取帧失败：%1</source>
+            <translation>Grab failed: %1</translation>
+        </message>
+        <message>
+            <source>「%1」的金样已更新：梯度峰值 %2，灰度均值 %3</source>
+            <translation>Golden sample of "%1" updated: gradient peak %2, mean gray %3</translation>
+        </message>
+        <message>
+            <source>这个工位还没测过任何一步</source>
+            <translation>No step has been measured on this station yet</translation>
+        </message>
+        <message>
+            <source>建不了报告目录：%1</source>
+            <translation>Cannot create the report folder: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>PrecisionWiring</name>
+        <message>
+            <source>IO 触发的工位：体检会认领下一帧，产线在跑时会把一件生产帧当诊断吞掉——先停线再测</source>
+            <translation>IO-triggered station: the check claims the next frame, so while the line runs a production frame would be swallowed as a diagnostic — stop the line first</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位没在运行（先启动）</source>
+            <translation>The assembly station is not running (start it first)</translation>
+        </message>
+        <message>
+            <source>%1的工位不收单次请求（体检要拍新帧的几步测不了）</source>
+            <translation>Stations with %1 do not accept single requests (the steps that need a new frame cannot run)</translation>
+        </message>
+        <message>
+            <source>配了多帧采集的工位不收单次请求</source>
+            <translation>Stations with multi-frame capture do not accept single requests</translation>
+        </message>
+        <message>
+            <source>工位没在运行（先启动）</source>
+            <translation>The station is not running (start it first)</translation>
+        </message>
+        <message>
+            <source>正在重装或停机，体检停了</source>
+            <translation>Rebuilding or stopping; the precision check stopped</translation>
+        </message>
+        <message>
+            <source>工位「%1」没装起来（方案改过还没应用？）</source>
+            <translation>Station "%1" is not built (solution changed but not applied?)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的图像来源没有出帧</source>
+            <translation>The image source of station "%1" produced no frame</translation>
+        </message>
+        <message>
+            <source>没触发相机 %1：%2</source>
+            <translation>Camera %1 not triggered: %2</translation>
+        </message>
+        <message>
+            <source>控制锁一直被占（正在重连？）</source>
+            <translation>The control lock stays busy (reconnecting?)</translation>
+        </message>
+        <message>
+            <source>工位「%1」%2 ms 内没回复</source>
+            <translation>Station "%1" did not reply within %2 ms</translation>
+        </message>
+        <message>
+            <source>等帧超时：%1</source>
+            <translation>Timed out waiting for a frame: %1</translation>
+        </message>
+        <message>
+            <source>请求被中止：%1</source>
+            <translation>Request aborted: %1</translation>
+        </message>
+        <message>
+            <source>工位「%1」的回复里没有图</source>
+            <translation>The reply of station "%1" has no image</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没在运行</source>
+            <translation>Assembly station "%1" is not running</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」里没有位置工位「%2」</source>
+            <translation>Assembly station "%1" has no position station "%2"</translation>
+        </message>
+        <message>
+            <source>装配工位没有接位置端口</source>
+            <translation>The assembly station has no position port</translation>
+        </message>
+        <message>
+            <source>拍照没成：%1</source>
+            <translation>Grab failed: %1</translation>
+        </message>
+        <message>
+            <source>没找到 Mark：%1</source>
+            <translation>Mark not found: %1</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没有运动输出</source>
+            <translation>Assembly station "%1" has no motion output</translation>
+        </message>
+        <message>
+            <source>换算目标轴位失败（%1）</source>
+            <translation>Converting the target axis position failed (%1)</translation>
+        </message>
+        <message>
+            <source>走位超时（%1 ms）：%2</source>
+            <translation>Motion timed out (%1 ms): %2</translation>
+        </message>
+        <message>
+            <source>这个位置还没标定</source>
+            <translation>This position is not calibrated yet</translation>
+        </message>
+        <message>
+            <source>这份标定没存残差（旧版标定）：重标一次才有</source>
+            <translation>This calibration stores no residuals (old format): recalibrate to get them</translation>
+        </message>
+        <message>
+            <source>九点标定 · %1 · %2</source>
+            <translation>Nine-point calibration · %1 · %2</translation>
+        </message>
+        <message>
+            <source>没记时间</source>
+            <translation>no time recorded</translation>
+        </message>
+        <message>
+            <source>工位「%1」没有标定</source>
+            <translation>Station "%1" is not calibrated</translation>
+        </message>
+        <message>
+            <source>这份标定没存残差</source>
+            <translation>This calibration stores no residuals</translation>
+        </message>
+        <message>
+            <source>工位「%1」不是标定板标定（%2）</source>
+            <translation>Station "%1" is not calibrated with a plate (%2)</translation>
         </message>
     </context>
     <context>
@@ -14101,20 +15002,24 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Golden sample check</translation>
         </message>
         <message>
-            <source>Q6 提供：拍金样与标准比对，看系统有没有漂（比对逻辑与精度体检第 1 步「对金样」共用，随 Q6 做）</source>
-            <translation>Comes in Q6: snap the golden sample and compare it with the standard to see whether the system drifted (the comparison is shared with step 1 of the precision check, "golden sample", and ships with Q6)</translation>
-        </message>
-        <message>
             <source>精度体检</source>
             <translation>Precision check</translation>
         </message>
         <message>
-            <source>Q6 提供：精度体检（对金样 → 重复性 → 标定复核），随 Q6 做</source>
-            <translation>Comes in Q6: precision check (golden sample → repeatability → calibration review)</translation>
+            <source>各拍照位置拍一帧与金样比（梯度峰值、灰度）：看成像有没有漂。会借装配工位几秒，这期间 PLC 动作回忙</source>
+            <translation>Grab one frame at each position and compare with its golden sample (gradient peak, gray): has the imaging drifted? Borrows the assembly station for a few seconds; PLC actions get "busy" meanwhile</translation>
+        </message>
+        <message>
+            <source>进调机态的精度体检页：九步精度排查（对金样 → 重复性 → … → 当量与间隙），结果导出报告</source>
+            <translation>Open the precision check page in setup mode: nine-step precision troubleshooting (golden sample → repeatability → … → resolution and backlash), exportable report</translation>
         </message>
         <message>
             <source>品种</source>
             <translation>Product</translation>
+        </message>
+        <message>
+            <source>金标巡检中…</source>
+            <translation>Golden patrol running…</translation>
         </message>
         <message>
             <source>本节拍判定</source>
@@ -17413,6 +18318,14 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台</source>
             <translation>New assembly station: template and platform → generate trunk → calibration → auto tune and trial run; it shows on the workbench after the four steps</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>九步精度排查：对金样、重复性、拟合残差、动静态差、内参、手眼残差、旋转中心、当量与间隙、贴合释放；结果导出报告</source>
+            <translation>Nine-step precision troubleshooting: golden sample, repeatability, fit residual, moving vs. static, intrinsics, hand-eye residual, rotation center, resolution and backlash, placement release; exportable report</translation>
         </message>
         <message>
             <source>添加工具…</source>
@@ -21801,6 +22714,225 @@ Reference warning: %1</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::PrecisionCheckPage</name>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>对象</source>
+            <translation>object</translation>
+        </message>
+        <message>
+            <source>一键测纯视觉项</source>
+            <translation>Run pure-vision items</translation>
+        </message>
+        <message>
+            <source>当前工位全部对象的第 1、2、3、5 步（适用的）：不走位；装配工位每个位置拍照时借它几秒（这期间 PLC 动作回忙）</source>
+            <translation>Steps 1, 2, 3 and 5 (where applicable) for every target of this station: no motion; an assembly station is borrowed for a few seconds per position while grabbing (PLC actions get "busy" meanwhile)</translation>
+        </message>
+        <message>
+            <source>中止</source>
+            <translation>Abort</translation>
+        </message>
+        <message>
+            <source>当前这一拍做完就停；走位步照样回起始轴位、还装配工位</source>
+            <translation>Stops after the current shot; motion steps still return to the start axis position and give the assembly station back</translation>
+        </message>
+        <message>
+            <source>导出报告</source>
+            <translation>Export report</translation>
+        </message>
+        <message>
+            <source>写 Markdown 与 CSV 两份到报告目录（缺省 &lt;根目录&gt;/reports/precision/）</source>
+            <translation>Writes a Markdown and a CSV file to the report folder (default &lt;root&gt;/reports/precision/)</translation>
+        </message>
+        <message>
+            <source>步</source>
+            <translation>Step</translation>
+        </message>
+        <message>
+            <source>层</source>
+            <translation>Layer</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>测值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>阈值</source>
+            <translation>threshold</translation>
+        </message>
+        <message>
+            <source>装配</source>
+            <translation>Assembly</translation>
+        </message>
+        <message>
+            <source>检测</source>
+            <translation>detection</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>层：%1</source>
+            <translation>Layer: %1</translation>
+        </message>
+        <message>
+            <source>测法：%1</source>
+            <translation>Method: %1</translation>
+        </message>
+        <message>
+            <source>超差常见原因：%1</source>
+            <translation>Common causes when out of tolerance: %1</translation>
+        </message>
+        <message>
+            <source>不适用：%1</source>
+            <translation>Not applicable: %1</translation>
+        </message>
+        <message>
+            <source>次数</source>
+            <translation>Runs</translation>
+        </message>
+        <message>
+            <source>特征节点</source>
+            <translation>Feature node</translation>
+        </message>
+        <message>
+            <source>出 x / y 的节点名</source>
+            <translation>Name of the node that outputs x / y</translation>
+        </message>
+        <message>
+            <source>x 字段</source>
+            <translation>x field</translation>
+        </message>
+        <message>
+            <source>y 字段</source>
+            <translation>y field</translation>
+        </message>
+        <message>
+            <source>先走开（mm）</source>
+            <translation>Move away first (mm)</translation>
+        </message>
+        <message>
+            <source>停稳等待（ms）</source>
+            <translation>Settle wait (ms)</translation>
+        </message>
+        <message>
+            <source>板描述文件</source>
+            <translation>Plate description file</translation>
+        </message>
+        <message>
+            <source>空 = 按标定记下的文件名去 HALCON 自带目录找</source>
+            <translation>Empty = look up the recorded file name in the HALCON calibration folder</translation>
+        </message>
+        <message>
+            <source>转角（度）</source>
+            <translation>Angle (deg)</translation>
+        </message>
+        <message>
+            <source>每个角度拍几张</source>
+            <translation>Grabs per angle</translation>
+        </message>
+        <message>
+            <source>步长（µm）</source>
+            <translation>Step (µm)</translation>
+        </message>
+        <message>
+            <source>去几步（回同样几步）</source>
+            <translation>Steps out (and the same back)</translation>
+        </message>
+        <message>
+            <source>阈值：峰值变化（%）</source>
+            <translation>Limit: peak change (%)</translation>
+        </message>
+        <message>
+            <source>阈值：灰度衰减（DN）</source>
+            <translation>Limit: gray drop (DN)</translation>
+        </message>
+        <message>
+            <source>阈值：3σ（px）</source>
+            <translation>Limit: 3σ (px)</translation>
+        </message>
+        <message>
+            <source>阈值：RMS（px）</source>
+            <translation>Limit: RMS (px)</translation>
+        </message>
+        <message>
+            <source>阈值：跳变（µm）</source>
+            <translation>Limit: jump (µm)</translation>
+        </message>
+        <message>
+            <source>阈值：重投影 RMS（px）</source>
+            <translation>Limit: reprojection RMS (px)</translation>
+        </message>
+        <message>
+            <source>阈值：残差（µm）</source>
+            <translation>Limit: residual (µm)</translation>
+        </message>
+        <message>
+            <source>阈值：偏心（µm）</source>
+            <translation>Limit: eccentricity (µm)</translation>
+        </message>
+        <message>
+            <source>阈值：线性误差（%）</source>
+            <translation>Limit: linearity error (%)</translation>
+        </message>
+        <message>
+            <source>阈值：死区（µm）</source>
+            <translation>Limit: dead zone (µm)</translation>
+        </message>
+        <message>
+            <source>测这一步</source>
+            <translation>Measure this step</translation>
+        </message>
+        <message>
+            <source>设为金样（取当前一帧）</source>
+            <translation>Set as golden (grab the current frame)</translation>
+        </message>
+        <message>
+            <source>这个对象有金样。</source>
+            <translation>This target has a golden sample.</translation>
+        </message>
+        <message>
+            <source>这个对象还没有金样：先在状态正常时「设为金样」。</source>
+            <translation>This target has no golden sample yet: use "Set as golden" while everything is in good shape.</translation>
+        </message>
+        <message>
+            <source>备注（怎么测的：高速相机 / 千分表……）</source>
+            <translation>Note (how it was measured: high-speed camera / dial gauge …)</translation>
+        </message>
+        <message>
+            <source>录入</source>
+            <translation>Enter</translation>
+        </message>
+        <message>
+            <source>跳变</source>
+            <translation>Jump</translation>
+        </message>
+        <message>
+            <source>结果：%1　测值 %2（阈值 %3）</source>
+            <translation>Result: %1  value %2 (limit %3)</translation>
+        </message>
+        <message>
+            <source>测于 %1</source>
+            <translation>Measured at %1</translation>
+        </message>
+        <message>
+            <source>报告已导出：%1</source>
+            <translation>Report exported: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::PreviewStrip</name>
         <message>
             <source>底图</source>
@@ -23147,6 +24279,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>报警：%1 — %2</source>
             <translation>Alarm: %1 — %2</translation>
+        </message>
+        <message>
+            <source>精度体检要进调机态：需要工程师或管理员登录</source>
+            <translation>The precision check needs setup mode: log in as engineer or administrator</translation>
+        </message>
+        <message>
+            <source>精度体检要「做标定」权限</source>
+            <translation>The precision check needs the "Calibrate" permission</translation>
+        </message>
+        <message>
+            <source>做精度体检</source>
+            <translation>run the precision check</translation>
+        </message>
+        <message>
+            <source>没接上精度体检</source>
+            <translation>The precision check is not wired up</translation>
         </message>
         <message>
             <source>%1（已保护）</source>
