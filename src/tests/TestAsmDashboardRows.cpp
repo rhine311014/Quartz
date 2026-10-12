@@ -335,26 +335,82 @@ TEST_CASE("Q7-T5 EWMA line: off, on but not learned, on and learned (marker at B
     assembly::AssemblyDef def;
     def.platform.sign = align::AxisSign{-1, 1, 1};   // 20261012 ZJH X 轴反向：十字要乘轴向
     assembly::AsmEwmaState st;
-    AsmEwmaLine l = asmEwmaLine(def, st, false);
+    abi::ParamSet psOff;   // 20261012 ZJH 补偿节点参数：关着
+    abi::ParamSet psOn;    // 20261012 ZJH 开着
+    psOn.set(QStringLiteral("ewmaOn"), true);
+    AsmEwmaLine l = asmEwmaLine(def, st, psOff, true);
     CHECK_FALSE(l.bMarker);
     CHECK(l.strText.contains(QStringLiteral("没开")));
-    l = asmEwmaLine(def, st, true);
+    l = asmEwmaLine(def, st, psOn, true);
     CHECK_FALSE(l.bMarker);
     CHECK(l.strText.contains(QStringLiteral("还没学")));
     st.poseBias = align::Pose{0.02, -0.01, 0.03};
     st.nUpdates = 12;
-    l = asmEwmaLine(def, st, true);
+    l = asmEwmaLine(def, st, psOn, true);
     REQUIRE(l.bMarker);
     const align::Pose want = assembly::asmEwmaBiasAsResidual(st.poseBias, def.platform);
     CHECK(l.poseMarker.dX == want.dX);
     CHECK(l.poseMarker.dY == want.dY);
     const align::Pose wantDefault = assembly::asmEwmaBiasAsResidual(st.poseBias, align::PlatformParam{});
     CHECK(want.dX != wantDefault.dX);   // 20261012 ZJH 轴向确实起作用（拿缺省平台会画到另一边）
-    CHECK(l.strText.contains(QStringLiteral("0.0200")));
+    CHECK(l.strText.contains(QStringLiteral("20.0")));   // 20261012 ZJH Q7 评审 B-M4：µm
+    CHECK(l.strText.contains(QStringLiteral("µm")));
     CHECK(l.strText.contains(QStringLiteral("12 件")));
+    CHECK_FALSE(l.bWarn);   // 20261012 ZJH 没到总量限幅
     // 20261012 ZJH 学过但关了：不画十字，说一声还存着
-    l = asmEwmaLine(def, st, false);
+    l = asmEwmaLine(def, st, psOff, true);
     CHECK_FALSE(l.bMarker);
     CHECK(l.strText.contains(QStringLiteral("没开")));
     CHECK(l.strText.contains(QStringLiteral("12 件")));
+}
+
+// 20261012 ZJH Q7 评审 B-M1–M3 / B-M7 / A-M7：EWMA 一行的其余说法——没装配上、没生成复检段、只记了最近一次 E、到了总量限幅（警示）、上次归零
+TEST_CASE("Q7R-B EWMA line: no runtime, no recheck section, only a last E, at the total limit, last reset") {
+    assembly::AssemblyDef def;
+    abi::ParamSet psOn;
+    psOn.set(QStringLiteral("ewmaOn"), true);
+    assembly::AsmEwmaState st;
+    CHECK(asmEwmaLine(def, st, psOn, false).strText.contains(QStringLiteral("没装配上")));
+    assembly::AssemblyDef defNoRecheck = def;
+    defNoRecheck.sections.bRecheck = false;
+    CHECK(asmEwmaLine(defNoRecheck, st, psOn, true).strText.contains(QStringLiteral("没生成复检段")));
+    // 20261012 ZJH 只记了最近一次 E：说那一次的 E 与原因去哪看，不画十字
+    st.bHasLast = true;
+    st.poseLastE = align::Pose{0.4, 0.0, 0.0};
+    AsmEwmaLine l = asmEwmaLine(def, st, psOn, true);
+    CHECK_FALSE(l.bMarker);
+    CHECK(l.strText.contains(QStringLiteral("400.0")));
+    CHECK(l.strText.contains(QStringLiteral("子步")));
+    // 20261012 ZJH 上次归零（没学过时说）
+    st.nResetKind = static_cast<int>(assembly::AsmEwmaReset::Recalibrated);
+    st.nResetMs = QDateTime(QDate(2026, 10, 12), QTime(9, 30)).toMSecsSinceEpoch();
+    CHECK(asmEwmaLine(def, st, psOn, true).strText.contains(QStringLiteral("重新标定")));
+    st.nResetKind = static_cast<int>(assembly::AsmEwmaReset::CalibChanged);
+    CHECK(asmEwmaLine(def, st, psOn, true).strText.contains(QStringLiteral("标定或拍照位置换了")));
+    // 20261012 ZJH 到了总量限幅：警示
+    assembly::AsmEwmaState full;
+    full.poseBias = align::Pose{0.1, 0.0, 0.0};   // 20261012 ZJH 缺省总量限幅 0.1 mm
+    full.nUpdates = 40;
+    l = asmEwmaLine(def, full, psOn, true);
+    CHECK(l.bWarn);
+    CHECK(l.strText.contains(QStringLiteral("总量限幅")));
+    abi::ParamSet psBig = psOn;
+    psBig.set(QStringLiteral("ewmaMaxMm"), 0.5);   // 20261012 ZJH 限幅放大：不再警示
+    CHECK_FALSE(asmEwmaLine(def, full, psBig, true).bWarn);
+}
+
+// 20261012 ZJH Q7 评审 B-I1：散点量程只看门限与残差点（十字不撑量程）；十字出了量程钉在边上
+TEST_CASE("Q7R-B scatter range ignores the marker and pins an outside marker to the edge") {
+    const QVector<align::Pose> vecPts = {align::Pose{0.002, -0.001, 0.0}, align::Pose{-0.003, 0.004, 0.0}};
+    AsmScatterRange r = asmScatterRange(vecPts, 0.020, true, align::Pose{-0.1, 0.05, 0.0});
+    CHECK(r.dRangeMm == doctest::Approx(0.030));   // 20261012 ZJH 门限 × 1.5（点都在门限里）
+    CHECK(r.bMarkerPinned);
+    CHECK(std::fabs(r.poseMarkerShown.dX) <= r.dRangeMm);
+    CHECK(r.poseMarkerShown.dX < 0.0);             // 20261012 ZJH 钉在同一侧
+    CHECK(std::fabs(r.poseMarkerShown.dY) <= r.dRangeMm);
+    r = asmScatterRange(vecPts, 0.020, true, align::Pose{-0.012, 0.008, 0.0});
+    CHECK_FALSE(r.bMarkerPinned);                  // 20261012 ZJH 量程里：原样
+    CHECK(r.poseMarkerShown.dX == -0.012);
+    r = asmScatterRange({align::Pose{0.05, 0.0, 0.0}}, 0.020, false, align::Pose{});
+    CHECK(r.dRangeMm == doctest::Approx(0.055));   // 20261012 ZJH 点更远：最远点 × 1.1
 }

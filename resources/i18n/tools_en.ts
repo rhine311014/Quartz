@@ -356,18 +356,6 @@
             <translation>EWMA bias</translation>
         </message>
         <message>
-            <source>EWMA 偏置 D</source>
-            <translation>EWMA bias D</translation>
-        </message>
-        <message>
-            <source>EWMA 偏置 X</source>
-            <translation>EWMA bias X</translation>
-        </message>
-        <message>
-            <source>EWMA 偏置 Y</source>
-            <translation>EWMA bias Y</translation>
-        </message>
-        <message>
             <source>FFT 循环（快）</source>
             <translation>FFT cyclic (fast)</translation>
         </message>
@@ -1434,6 +1422,10 @@
         <message>
             <source>全流程</source>
             <translation>Full cycle</translation>
+        </message>
+        <message>
+            <source>全流程的复检也学</source>
+            <translation>Learn from the full-flow recheck too</translation>
         </message>
         <message>
             <source>全部</source>
@@ -3492,6 +3484,18 @@
             <translation>When on: candidates whose sharpness ratio (candidate box / training box) is below the threshold are dropped. Sharpness is Quartz's own measure (mean Sobel), different in value from BV; recalibrate the threshold on field images</translation>
         </message>
         <message>
+            <source>扣掉的 EWMA 偏置 D</source>
+            <translation>Subtracted EWMA bias D</translation>
+        </message>
+        <message>
+            <source>扣掉的 EWMA 偏置 X</source>
+            <translation>Subtracted EWMA bias X</translation>
+        </message>
+        <message>
+            <source>扣掉的 EWMA 偏置 Y</source>
+            <translation>Subtracted EWMA bias Y</translation>
+        </message>
+        <message>
             <source>批量训练用：目录里的图会被一次读完训练。**点「从文件夹训练」会先清空当前累加的训练态**——不允许两种来源混进同一个模型，否则模型里到底有什么就说不清了</source>
             <translation>For batch training: all images in the folder are read and trained in one go. **Clicking "Train from Folder" first clears the currently accumulated training state** — two sources are not allowed to mix in one model, otherwise nobody could tell what the model actually contains</translation>
         </message>
@@ -3982,6 +3986,18 @@
         <message>
             <source>曲面补偿</source>
             <translation>Curved-surface compensation</translation>
+        </message>
+        <message>
+            <source>更新后的 EWMA 偏置 D</source>
+            <translation>Updated EWMA bias D</translation>
+        </message>
+        <message>
+            <source>更新后的 EWMA 偏置 X</source>
+            <translation>Updated EWMA bias X</translation>
+        </message>
+        <message>
+            <source>更新后的 EWMA 偏置 Y</source>
+            <translation>Updated EWMA bias Y</translation>
         </message>
         <message>
             <source>替成空串</source>
@@ -5782,6 +5798,10 @@
         <message>
             <source>缺省不勾：同一个条件源的几个条件这一件**都没放行**（例如 PLC 读到型号 3，却只有 1、2 两支），说明这一件一项都没检，判不合格。只有「可选加测」这种不放行也无妨的支才勾上</source>
             <translation>Unchecked by default: if **none** of the conditions on the same condition source pass this part (e.g. the PLC reads model 3 but there are only branches 1 and 2), nothing was inspected on this part, so it is judged NG. Check it only for branches where blocking does no harm, such as "optional extra tests"</translation>
+        </message>
+        <message>
+            <source>缺省关：全流程里的复检紧跟着闭环、在贴合之前，量的是闭环停点，不进滤波；贴合之后单独发「复检」才学。只有全流程里已经贴合的机型才开</source>
+            <translation>Off by default: the recheck inside a full cycle follows the closed loop right away, before placement, so it measures where the loop stopped and is not fed to the filter; the bias is learned from a separate Recheck after placement. Turn this on only for machines that already place within the full cycle</translation>
         </message>
         <message>
             <source>缺陷个数</source>

@@ -74,7 +74,9 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "用各拍照位置的标定（按相机 × 用途取）把目标 / 对象 Mark 的像素换成平台坐标；目标做轴修正（目标不随平台），基准轴位取对象拍照轴位");
     }
     if (strNode == trunk::kCompensate) {
-        return QCoreApplication::translate("AsmInspectorRows", "按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调");
+        // 20261012 ZJH Q7 评审 B-I2：补上第⑥步（开着 EWMA 时目标整体扣 B）
+        return QCoreApplication::translate("AsmInspectorRows", "按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调。"
+                                                               "开着「EWMA 偏置」时最后把目标整体扣掉 B（绕目标质心转 −B_θ、再平移 −B_xy），对象落在「理想 − B」");
     }
     if (strNode == trunk::kAlignSolve) {
         return QCoreApplication::translate("AsmInspectorRows", "按点数求产品偏差与平台偏差：1 点用单点 + 角度，2–5 点照 BV，6–8 点用刚体最小二乘（也可以强制刚体）");
@@ -89,7 +91,9 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "复合节点：拍对象 → 计算 → 下发 → 等到位，循环到精度内或次数用完；每轮的子步进工步追踪");
     }
     if (strNode == trunk::kRecheck) {
-        return QCoreApplication::translate("AsmInspectorRows", "拍对象、算一次：产品偏差即残差，与容差比判 OK / NG");
+        // 20261012 ZJH Q7 评审 B-I2：说清复检在不扣 B 的理想位置上算、贴合之后的这一次进滤波
+        return QCoreApplication::translate("AsmInspectorRows", "拍对象、算一次：在不扣 EWMA 偏置的理想位置上算（人工补偿照加，只剔 B），产品偏差即残差，与容差比判 OK / NG；"
+                                                               "开着 EWMA 时，贴合之后、对应着一次成功对位的复检进滤波、更新 B（进没进、为什么见本工步的「EWMA 偏置」子步）");
     }
     if (strNode == trunk::kCalibWalk) {
         return QCoreApplication::translate("AsmInspectorRows", "复合节点：每台相机取点号最小的对象位置，平台走九点 + 正反转 + 回基准共 12 步，每步一次并行拍；开求精时逐台相机再走");
@@ -106,6 +110,10 @@ QString asmNodeDescription(const QString& strNode) {
 QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation, const QString& strNode, int nMax) {
     const QString strWhole = QStringLiteral("参数 %1/%2").arg(strStation, strNode);   // i18n: skip（审计里的写法）：整批
     const QString strKeyed = strWhole + QLatin1Char('.');                              // 20261011 ZJH 单键：「参数 工位/节点.键」
+    // 20261012 ZJH Q7 评审 B-M6：补偿节点页同时管补偿量与 EWMA 偏置——这两类审计也收（「EWMA 偏置 工位/品种」「补偿量 工位/品种/行.轴」）
+    const bool bComp = strNode == assembly::trunk::kCompensate;                                 // 20261012 ZJH 补偿节点
+    const QString strEwma = QStringLiteral("EWMA 偏置 %1/").arg(strStation);                   // i18n: skip（审计里的写法）
+    const QString strOffset = QStringLiteral("补偿量 %1/").arg(strStation);                     // i18n: skip（审计里的写法）
     QStringList lst;   // 20261011 ZJH 结果（最新在前）
     for (auto it = lstLines.crbegin(); it != lstLines.crend() && lst.size() < nMax; ++it) {
         const QString& s = *it;   // 20261011 ZJH 一行
@@ -119,6 +127,10 @@ QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation,
             strKey = QCoreApplication::translate("AsmInspectorRows", "（整批）");
         } else if (strWhat.startsWith(strKeyed)) {
             strKey = strWhat.mid(strKeyed.size());
+        } else if (bComp && strWhat.startsWith(strEwma)) {
+            strKey = QCoreApplication::translate("AsmInspectorRows", "EWMA 偏置（%1）").arg(strWhat.mid(strEwma.size()));   // 20261012 ZJH 括号里是品种
+        } else if (bComp && strWhat.startsWith(strOffset)) {
+            strKey = QCoreApplication::translate("AsmInspectorRows", "补偿量（%1）").arg(strWhat.mid(strOffset.size()));   // 20261012 ZJH 品种/行.轴
         } else {
             continue;   // 20261011 ZJH 别的工位 / 节点（「补偿组」不会被「补偿」吃进来：要求紧跟「.」或整个相等）
         }

@@ -2306,20 +2306,56 @@
             <translation>Last %1 parts · %3 outside ±%2 µm · max |Δ| %4 µm</translation>
         </message>
         <message>
+            <source>装配工位没装配上：看不到 EWMA 偏置</source>
+            <translation>The assembly station is not assembled: the EWMA bias cannot be shown</translation>
+        </message>
+        <message>
+            <source>这个工位没生成复检段：EWMA 偏置学不了</source>
+            <translation>This station has no recheck section: the EWMA bias cannot be learned</translation>
+        </message>
+        <message>
+            <source>上次归零：%1 手动清零</source>
+            <translation>Last reset: %1, cleared manually</translation>
+        </message>
+        <message>
+            <source>上次归零：%1 重新标定</source>
+            <translation>Last reset: %1, recalibrated</translation>
+        </message>
+        <message>
+            <source>上次归零：%1 标定或拍照位置换了</source>
+            <translation>Last reset: %1, calibration or capture positions changed</translation>
+        </message>
+        <message>
             <source>EWMA 偏置没开：存着 B = %1（%2 件），开了才扣</source>
             <translation>EWMA bias off: B = %1 is stored (%2 parts) and applied only when on</translation>
         </message>
         <message>
             <source>EWMA 偏置没开（补偿节点「EWMA 偏置」一组里开）</source>
-            <translation>EWMA bias off (turn it on in the "EWMA bias" group of the Compensate node)</translation>
+            <translation>EWMA bias off (turn it on in the "EWMA bias" group of the Compensation node)</translation>
         </message>
         <message>
-            <source>EWMA 偏置开着，还没学（复检逐件学）</source>
-            <translation>EWMA bias on, nothing learned yet (learned part by part at recheck)</translation>
+            <source>EWMA 偏置开着，还没学：最近一次 E = %1 没进（原因见复检工步的「EWMA 偏置」子步）</source>
+            <translation>EWMA bias on, nothing learned yet: the last E = %1 was not fed (see the "EWMA bias" sub-step of the Recheck step for why)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置开着，还没学（贴合之后的复检逐件学）</source>
+            <translation>EWMA bias on, nothing learned yet (learned part by part from rechecks after placement)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>EWMA 偏置 B = %1 · %2 件</source>
             <translation>EWMA bias B = %1 · %2 parts</translation>
+        </message>
+        <message>
+            <source>，最近更新 %1</source>
+            <translation>, last updated %1</translation>
+        </message>
+        <message>
+            <source>（已到总量限幅，扣不全）</source>
+            <translation> (at the total limit, not fully subtracted)</translation>
         </message>
         <message>
             <source>单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）</source>
@@ -2354,11 +2390,11 @@
         </message>
         <message>
             <source>单次更新与总量都截了（单次 ±%1 mm / ±%2°、总量 ±%3 mm / ±%4°）</source>
-            <translation>Both the per-part update and the total were clipped (per part ±%1 mm / ±%2°, total ±%3 mm / ±%4°)</translation>
+            <translation>Both the step limit and the total limit were applied (step ±%1 mm / ±%2°, total ±%3 mm / ±%4°)</translation>
         </message>
         <message>
             <source>单次更新截到 ±%1 mm / ±%2°</source>
-            <translation>Per-part update clipped to ±%1 mm / ±%2°</translation>
+            <translation>Update clipped to the step limit ±%1 mm / ±%2°</translation>
         </message>
         <message>
             <source>偏置截到总量限幅 ±%1 mm / ±%2°</source>
@@ -2407,10 +2443,6 @@
             <translation>Converts the target / object Mark pixels into platform coordinates with each capture position's calibration (looked up by camera × role); the target gets axis correction (the target does not move with the platform); the base axis position is the object's capture axis position</translation>
         </message>
         <message>
-            <source>按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调</source>
-            <translation>Adds offsets to the object points (and optionally the target points) from the offset group + base offset: 2–5 points as in BV, 1 point and 6–8 points by the same rules; direction switches invert first, then swap</translation>
-        </message>
-        <message>
             <source>按点数求产品偏差与平台偏差：1 点用单点 + 角度，2–5 点照 BV，6–8 点用刚体最小二乘（也可以强制刚体）</source>
             <translation>Solves the product deviation and platform deviation by point count: 1 point uses the single point + angle, 2–5 points as in BV, 6–8 points use rigid least squares (rigid can also be forced)</translation>
         </message>
@@ -2427,8 +2459,12 @@
             <translation>Composite node: snap object → calculate → move → wait in position, looping until within precision or out of moves; each round's sub-steps go into the step trace</translation>
         </message>
         <message>
-            <source>拍对象、算一次：产品偏差即残差，与容差比判 OK / NG</source>
-            <translation>Snaps the object and computes once: the product deviation is the residual, compared with the tolerance for OK / NG</translation>
+            <source>按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调。开着「EWMA 偏置」时最后把目标整体扣掉 B（绕目标质心转 −B_θ、再平移 −B_xy），对象落在「理想 − B」</source>
+            <translation>Adds the offsets of the offset group plus the base offset to the object points (and optionally the target points): 2–5 points as in BV, 1 point and 6–8 points the same way; direction switches negate first, then swap. With "EWMA bias" on, the targets are finally moved by −B as a whole (rotated by −B_θ about the target centroid, then shifted by −B_xy), so the object lands at "ideal − B"</translation>
+        </message>
+        <message>
+            <source>拍对象、算一次：在不扣 EWMA 偏置的理想位置上算（人工补偿照加，只剔 B），产品偏差即残差，与容差比判 OK / NG；开着 EWMA 时，贴合之后、对应着一次成功对位的复检进滤波、更新 B（进没进、为什么见本工步的「EWMA 偏置」子步）</source>
+            <translation>Captures the objects and calculates once against the ideal position without the EWMA bias (manual offsets still apply, only B is left out); the product offset is the residual and is judged OK / NG against the tolerance. With EWMA on, a recheck after placement that matches a successful alignment is fed to the filter and updates B (whether it was fed and why: see this step's "EWMA bias" sub-step)</translation>
         </message>
         <message>
             <source>复合节点：每台相机取点号最小的对象位置，平台走九点 + 正反转 + 回基准共 12 步，每步一次并行拍；开求精时逐台相机再走</source>
@@ -2449,6 +2485,14 @@
         <message>
             <source>（整批）</source>
             <translation>(all parameters)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置（%1）</source>
+            <translation>EWMA bias (%1)</translation>
+        </message>
+        <message>
+            <source>补偿量（%1）</source>
+            <translation>Offset (%1)</translation>
         </message>
         <message>
             <source>超限（平台偏差 C，带符号）：X %1 ~ %2 mm，Y %3 ~ %4 mm，D %5 ~ %6°</source>
@@ -2572,6 +2616,10 @@
         <message>
             <source>等帧超时，这一轮没有跑</source>
             <translation>Timed out waiting for a frame; this cycle did not run</translation>
+        </message>
+        <message>
+            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清</source>
+            <translation>The product just changed (the screen shows "%1", it is now "%2"); nothing was cleared: check and clear again</translation>
         </message>
         <message>
             <source>EWMA 偏置已清零，但落盘失败（%1）：下一轮收尾再落</source>
@@ -2968,8 +3016,16 @@
             <translation>Move and wait in position</translation>
         </message>
         <message>
+            <source>全流程里的复检紧跟着闭环（贴合之前），量的是闭环停点，不进 EWMA 滤波；贴合之后单独发「复检」才学</source>
+            <translation>The recheck inside a full cycle follows the closed loop (before placement) and measures where the loop stopped, so it is not fed to the EWMA filter; send a separate Recheck after placement to learn</translation>
+        </message>
+        <message>
             <source>这一轮闭环没成，这一件不进 EWMA 滤波</source>
             <translation>The closed loop did not succeed in this cycle; this part is not fed to the EWMA filter</translation>
+        </message>
+        <message>
+            <source>没有对应的对位（最近一次计算 / 全流程没成、这一件已经复检过，或清零、重新标定之后），这一件不进 EWMA 滤波</source>
+            <translation>No matching alignment (the last Calculate / full cycle failed, this part was already rechecked, or the bias was cleared or recalibrated since); this part is not fed to the EWMA filter</translation>
         </message>
         <message>
             <source>E = %1，B %2 → %3</source>
@@ -3295,6 +3351,18 @@
             <translation>Engine variable "%1" must be an object</translation>
         </message>
         <message>
+            <source>引擎变量「%1」应当是非负整数毫秒</source>
+            <translation>Engine variable "%1" must be a non-negative integer number of milliseconds</translation>
+        </message>
+        <message>
+            <source>引擎变量「ewma.calibKey」应当是字符串</source>
+            <translation>Engine variable "ewma.calibKey" must be a string</translation>
+        </message>
+        <message>
+            <source>引擎变量「ewma.reset.kind」应当是 0–3 的整数</source>
+            <translation>Engine variable "ewma.reset.kind" must be an integer from 0 to 3</translation>
+        </message>
+        <message>
             <source>引擎变量「%1」应当是文字</source>
             <translation>Engine variable "%1" must be text</translation>
         </message>
@@ -3313,6 +3381,14 @@
         <message>
             <source>引擎变量「ewma.n」应当是非负整数</source>
             <translation>Engine variable "ewma.n" must be a non-negative integer</translation>
+        </message>
+        <message>
+            <source>引擎变量「ewma」应当是对象</source>
+            <translation>Engine variable "ewma" must be an object</translation>
+        </message>
+        <message>
+            <source>引擎变量的 EWMA 偏置段读不进来（%1），这一段按空起（B 重新学），其余照常</source>
+            <translation>The EWMA bias section of the engine variables could not be read (%1); that section starts empty (B is learned again), the rest is kept</translation>
         </message>
         <message>
             <source>写不了「%1」：%2</source>
@@ -15201,6 +15277,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Grab one frame at each position and compare with its golden sample (gradient peak, gray): has the imaging drifted? Borrows the assembly station for a few seconds; PLC actions get "busy" meanwhile</translation>
         </message>
         <message>
+            <source>不扣 B（框外）</source>
+            <translation>without B (off range)</translation>
+        </message>
+        <message>
+            <source>不扣 B</source>
+            <translation>without B</translation>
+        </message>
+        <message>
             <source>进调机态的精度体检页：九步精度排查（对金样 → 重复性 → … → 当量与间隙），结果导出报告</source>
             <translation>Open the precision check page in setup mode: nine-step precision troubleshooting (golden sample → repeatability → … → resolution and backlash), exportable report</translation>
         </message>
@@ -15277,8 +15361,8 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Assembly board · %1</translation>
         </message>
         <message>
-            <source>（散点上的十字 = 不扣 B 时复检会落的位置）</source>
-            <translation> (the cross on the scatter = where the recheck would land without subtracting B)</translation>
+            <source>（散点上「不扣 B」的十字在 %1：不扣 B 时复检会落的位置）</source>
+            <translation> (the "without B" cross on the scatter is at %1: where the recheck would land without subtracting B)</translation>
         </message>
         <message>
             <source>没接上：模板状态的来源还没给</source>
@@ -15324,16 +15408,16 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Offsets (current product; changes take effect immediately)</translation>
         </message>
         <message>
-            <source>EWMA 偏置（当前品种；复检学、计算扣）</source>
-            <translation>EWMA bias (current product; learned at recheck, subtracted at compute)</translation>
-        </message>
-        <message>
             <source>清零</source>
             <translation>Clear</translation>
         </message>
         <message>
-            <source>把当前品种学到的 B 与件数清掉（记审计、立即存盘）；重新标定会自动清</source>
-            <translation>Clear the B and part count learned for the current product (audited and saved at once); recalibration clears it automatically</translation>
+            <source>EWMA 偏置（当前品种）</source>
+            <translation>EWMA bias (current product)</translation>
+        </message>
+        <message>
+            <source>贴合之后的复检逐件学系统偏差 B，「计算」与闭环对位时目标整体扣掉 B；复检自己在不扣 B 的理想位置上算残差</source>
+            <translation>Rechecks after placement learn the systematic offset B part by part; Calculate and the closed loop subtract B from the targets as a whole; the recheck itself measures against the ideal position without B</translation>
         </message>
         <message>
             <source>上次用的参数（在「参数」页改，改了就生效）</source>
@@ -15392,6 +15476,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Compared with the last online run: %1 item(s) changed (highlighted rows)</translation>
         </message>
         <message>
+            <source>（含 EWMA 偏置：在线那一轮之后复检又更新了 B，重放用的是此刻的 B）</source>
+            <translation> (includes the EWMA bias: a recheck updated B after the online cycle, and the replay uses the current B)</translation>
+        </message>
+        <message>
             <source>基础补偿</source>
             <translation>Base offset</translation>
         </message>
@@ -15416,12 +15504,48 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Clear is not connected (headless or test host)</translation>
         </message>
         <message>
-            <source>EWMA 偏置已清零（已存盘、记审计）</source>
-            <translation>EWMA bias cleared (saved and audited)</translation>
+            <source>装配工位没装配上</source>
+            <translation>The assembly station is not assembled</translation>
         </message>
         <message>
-            <source>EWMA 偏置没清成：%1</source>
-            <translation>EWMA bias not cleared: %1</translation>
+            <source>动作进行中，跑完再清</source>
+            <translation>An action is running; clear after it finishes</translation>
+        </message>
+        <message>
+            <source>还没学到 B，没什么可清</source>
+            <translation>No B learned yet; nothing to clear</translation>
+        </message>
+        <message>
+            <source>把当前品种学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。
+要把 B 固化进目标补偿：填 −B（只有 X / Y），再关掉 EWMA、清零</source>
+            <translation>Clears the B and part count learned for the current product (audited and saved at once): the first click turns into "Click again to clear", and only a second click within 3 s clears; recalibration clears it automatically.
+To bake B into the target offset: enter −B (X / Y only), then turn EWMA off and clear</translation>
+        </message>
+        <message>
+            <source>
+现在点不了：%1</source>
+            <translation>
+Not available now: %1</translation>
+        </message>
+        <message>
+            <source>再点一次清零</source>
+            <translation>Click again to clear</translation>
+        </message>
+        <message>
+            <source>再点一次确认：清掉品种「%1」的 B = %2（%3 件）；清掉之后要重新学十来件</source>
+            <translation>Click again to confirm: clear B = %2 (%3 parts) of product "%1"; after clearing it takes about ten parts to learn again</translation>
+        </message>
+        <message>
+            <source>%1 EWMA 偏置已清零（已存盘、记审计）</source>
+            <translation>%1 EWMA bias cleared (saved and audited)</translation>
+        </message>
+        <message>
+            <source>%1 %2</source>
+            <translation>%1 %2</translation>
+        </message>
+        <message>
+            <source>%1 EWMA 偏置没清成：%2</source>
+            <translation>%1 EWMA bias not cleared: %2</translation>
         </message>
         <message>
             <source>「%1」不是数</source>

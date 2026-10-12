@@ -395,8 +395,10 @@ QVector<abi::FieldDesc> AsmRecheckTool::outputFields() const {
             field("dD", QStringLiteral("残差 D"), QMetaType::Double, QStringLiteral("°")), field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool),
             field("err", QStringLiteral("错误码"), QMetaType::Int),
             // 20261012 ZJH Q7：EWMA 偏置（更新后的 B，实际 − 理想的口径）与这一件进没进滤波
-            field("biasX", QStringLiteral("EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")), field("biasY", QStringLiteral("EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
-            field("biasD", QStringLiteral("EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")), field("ewma", QStringLiteral("进了 EWMA"), QMetaType::Bool)};
+            // 20261012 ZJH Q7 评审 B-M10：与补偿工步的「扣掉的 B」分开叫；关着时是零
+            field("biasX", QStringLiteral("更新后的 EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),
+            field("biasY", QStringLiteral("更新后的 EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+            field("biasD", QStringLiteral("更新后的 EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")), field("ewma", QStringLiteral("进了 EWMA"), QMetaType::Bool)};
 }
 
 bool AsmRecheckTool::applyParams(const abi::ParamSet& params, QString* pErr) {

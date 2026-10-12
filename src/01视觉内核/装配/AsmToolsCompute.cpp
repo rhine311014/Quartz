@@ -152,9 +152,10 @@ QVector<abi::FieldDesc> AsmCompensateTool::outputFields() const {
                       field("offX", QStringLiteral("补偿量 X"), QMetaType::Double, QStringLiteral("mm")),
                       field("offY", QStringLiteral("补偿量 Y"), QMetaType::Double, QStringLiteral("mm")),
                       field("offD", QStringLiteral("补偿量 D"), QMetaType::Double, QStringLiteral("°")),
-                      field("biasX", QStringLiteral("EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),   // 20261012 ZJH Q7：这一次加上的 B
-                      field("biasY", QStringLiteral("EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
-                      field("biasD", QStringLiteral("EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")),
+                      // 20261012 ZJH Q7：这一次扣掉的 B（Q7 评审 B-M10：与复检输出的「更新后的 B」分开叫）
+                      field("biasX", QStringLiteral("扣掉的 EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),
+                      field("biasY", QStringLiteral("扣掉的 EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+                      field("biasD", QStringLiteral("扣掉的 EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")),
                       field("group", QStringLiteral("补偿组"), QMetaType::Int)});
 }
 

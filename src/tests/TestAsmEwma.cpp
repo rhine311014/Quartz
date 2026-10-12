@@ -1027,3 +1027,17 @@ TEST_CASE("Q7R-T4 recalibration zeroes the bias even when the calibration file c
     (void)rep;
 }
 
+
+// 20261012 ZJH Q7 评审 B-T3：「不扣 B」的十字的定义——还没学（B = 0）时复检对外的残差，就是把这一件的 E 当 B 换成残差口径（asmEwmaBiasAsResidual）
+TEST_CASE("Q7R-B the residual-scale bias equals what the recheck reports without any bias") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    rig.run(AsmAction::Target);
+    const quartz::abi::ResultTable t = onePart(rig, quartz::align::Axis3{0.02, -0.015, 0.008});
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    REQUIRE(st.bHasLast);
+    const Pose asRes = asmEwmaBiasAsResidual(st.poseLastE, rig.pRt->def().platform);
+    CHECK(t.scalar(QStringLiteral("复检.dX")).value(0).toDouble() == asRes.dX);
+    CHECK(t.scalar(QStringLiteral("复检.dY")).value(0).toDouble() == asRes.dY);
+    CHECK(t.scalar(QStringLiteral("复检.dD")).value(0).toDouble() == asRes.dDeg);
+}

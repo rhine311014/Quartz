@@ -31,7 +31,7 @@ constexpr int kPollMs = 200;            // 20261011 ZJH 上屏时取状态的间
 constexpr int kTplPollMs = 5000;        // 20261011 ZJH 模板行重算的间隔（读版本库，不宜太勤）
 constexpr int kHintMs = 5000;           // 20261011 ZJH 运行段提示多久后清
 constexpr int kRecentRows = 8;          // 20261011 ZJH 最近触发取几条（设计 §1.3）
-constexpr double kResidualLimitMm = 0.020;   // 20261011 ZJH 贴合残差门限框 ±20 µm（设计 §2.1；EWMA 与可配门限在 Q7）
+constexpr double kResidualLimitMm = 0.020;   // 20261011 ZJH 贴合残差门限框 ±20 µm（设计 §2.1）。20261012 ZJH Q7 做了 EWMA；门限可配还没做
 
 // 20261011 ZJH 语气 → 主题文字色（与阶段板同口径）
 QColor toneColor(ResultTone eTone) {
@@ -91,6 +91,9 @@ public:
         update();
     }
     bool biasShown() const { return m_bBias; }
+    align::Pose biasPose() const { return m_poseBias; }   // 20261012 ZJH Q7 评审 B-T3：交来的十字位置（钉边前）
+    // 20261012 ZJH Q7 评审 B-I1：十字出了量程、钉在边上（与画的时候同一个纯函数）
+    bool biasPinned() const { return m_bBias && asmScatterRange(m_vec, m_dLimitMm, m_bBias, m_poseBias).bMarkerPinned; }
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override {
@@ -103,10 +106,10 @@ protected:
         p.fillRect(rcPlot, t.colorPanel);
         p.setPen(QPen(t.colorBorder, 1.0));
         p.drawRect(rcPlot);
-        // 20261011 ZJH 量程：门限的 1.5 倍，点更远就放到最远点的 1.1 倍（框外的点也画得进来）
-        double dRangeMm = m_dLimitMm * 1.5;
-        for (const align::Pose& d : m_vec) dRangeMm = std::max(dRangeMm, std::max(std::abs(d.dX), std::abs(d.dY)) * 1.1);
-        if (m_bBias) dRangeMm = std::max(dRangeMm, std::max(std::abs(m_poseBias.dX), std::abs(m_poseBias.dY)) * 1.1);   // 20261012 ZJH Q7-T5 十字也画得进来
+        // 20261011 ZJH 量程：门限的 1.5 倍，点更远就放到最远点的 1.1 倍（框外的点也画得进来）。
+        // 20261012 ZJH Q7 评审 B-I1：十字不撑量程（收敛后的残差点不被压成一团），出了量程钉在边上——同 asmScatterRange 纯函数
+        const AsmScatterRange sr = asmScatterRange(m_vec, m_dLimitMm, m_bBias, m_poseBias);
+        const double dRangeMm = sr.dRangeMm;
         const double dScale = (nSide / 2.0) / std::max(1e-9, dRangeMm);   // 20261011 ZJH 每毫米多少像素
         const QPointF ptC = rcPlot.center();
         // 20261011 ZJH 十字轴
@@ -139,12 +142,18 @@ protected:
             }
         }
         if (m_bBias) {
-            // 20261012 ZJH Q7-T5 B 的十字：不扣 B 时复检会落的位置（强调色、旁注「B」）
-            const QPointF ptB(ptC.x() + m_poseBias.dX * dScale, ptC.y() - m_poseBias.dY * dScale);
-            p.setPen(QPen(t.colorAccent, 2.0));
+            // 20261012 ZJH Q7-T5 十字：不扣 B 时复检会落的位置（强调色）。20261012 ZJH Q7 评审 B-M4：旁注「不扣 B」——
+            // 它画在 −s⊙B，直接标「B」会让人以为画反了；出了量程钉在边上、虚线画、旁注加「框外」
+            const QPointF ptB(ptC.x() + sr.poseMarkerShown.dX * dScale, ptC.y() - sr.poseMarkerShown.dY * dScale);
+            p.setPen(QPen(t.colorAccent, 2.0, sr.bMarkerPinned ? Qt::DashLine : Qt::SolidLine));
             p.drawLine(ptB - QPointF(7.0, 0.0), ptB + QPointF(7.0, 0.0));
             p.drawLine(ptB - QPointF(0.0, 7.0), ptB + QPointF(0.0, 7.0));
-            p.drawText(ptB + QPointF(9.0, -4.0), QStringLiteral("B"));   // i18n: skip（符号）
+            const QString strTag = sr.bMarkerPinned ? QCoreApplication::translate("quartz::ui::AsmDashboard", "不扣 B（框外）")
+                                                    : QCoreApplication::translate("quartz::ui::AsmDashboard", "不扣 B");
+            const QFontMetricsF fm(p.font());   // 20261012 ZJH 旁注靠边时往里放（不画出画区）
+            const double dTagW = fm.horizontalAdvance(strTag);
+            const double dTagX = ptB.x() + 9.0 + dTagW > rcPlot.right() ? ptB.x() - 9.0 - dTagW : ptB.x() + 9.0;
+            p.drawText(QPointF(dTagX, ptB.y() - 4.0), strTag);
         }
         if (m_vec.isEmpty()) {   // 20261011 ZJH 没有点：说一句
             p.setPen(t.colorTextDim);
@@ -490,11 +499,13 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     // 20261011 ZJH 贴合残差
     m_pScatter->setData(v.vecResiduals, kResidualLimitMm);
     m_pResidualText->setText(asmResidualSummary(v.vecResiduals, kResidualLimitMm).strText);
-    // 20261012 ZJH Q7-T5 EWMA 偏置：散点上画 B 的十字（开着且学过），下面一行说 B 与件数
-    const bool bEwmaOn = m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate).value(QStringLiteral("ewmaOn")).toBool();
-    const AsmEwmaLine el = asmEwmaLine(m_def, v.vars.ewma, bEwmaOn);
+    // 20261012 ZJH Q7-T5 EWMA 偏置：散点上画「不扣 B」的十字（开着且学过），下面一行说 B 与件数（到了总量限幅用警示色）
+    const abi::ParamSet psComp = m_hooks.fnNodeParams ? m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate) : abi::ParamSet();
+    const AsmEwmaLine el = asmEwmaLine(m_def, v.vars.ewma, psComp, v.bHasRuntime);
     m_pScatter->setBias(el.bMarker, el.poseMarker);
-    m_pEwma->setText(el.bMarker ? el.strText + tr("（散点上的十字 = 不扣 B 时复检会落的位置）") : el.strText);
+    m_pEwma->setText(el.bMarker ? el.strText + tr("（散点上「不扣 B」的十字在 %1：不扣 B 时复检会落的位置）").arg(asmEwmaUmText(el.poseMarker))
+                                : el.strText);
+    setLabelColor(m_pEwma, el.bWarn ? toneColor(ResultTone::Warn) : Theme::instance().tokens().colorTextDim);
 }
 
 void AsmDashboard::applyTrace(const QVector<assembly::AsmTraceEntry>& vecTrace) {
@@ -651,6 +662,8 @@ int AsmDashboard::residualPointCount() const { return m_pScatter->pointCount(); 
 QString AsmDashboard::residualText() const { return m_pResidualText->text(); }
 QString AsmDashboard::ewmaText() const { return m_pEwma->text(); }                 // 20261012 ZJH Q7-T5 EWMA 偏置一行
 bool AsmDashboard::biasMarkerShown() const { return m_pScatter->biasShown(); }     // 20261012 ZJH Q7-T5 散点上画着十字
+align::Pose AsmDashboard::biasMarkerPose() const { return m_pScatter->biasPose(); } // 20261012 ZJH Q7 评审 B-T3：十字位置
+bool AsmDashboard::biasMarkerPinned() const { return m_pScatter->biasPinned(); }   // 20261012 ZJH Q7 评审 B-I1：钉在边上
 
 QStringList AsmDashboard::recentTexts() const {
     QStringList lst;

@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 13:42 - Q7 评审修正第 2、3 批（界面与文档）
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/09界面/装配/AsmInspectorRows.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmBoardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `CONTEXT.md`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`, `docs/reference/bettervision/差异登记表.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q7-aface-ewma.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 线全修。界面：散点量程只看门限与残差点，十字出量程钉在画区边上、虚线、旁注「框外」（B-I1，纯函数 asmScatterRange）；检查器补偿 / 复检两处说明写清第⑥步与「复检不扣 B、贴合之后对应一次成功对位的才进」（B-I2）；清零改两步确认（点一下变「再点一次清零」，3 秒内再点才清，不弹框）、忙时灰、灰着悬停说原因（B-I4 / B-M1）；EWMA 一行分没装配上 / 没生成复检段 / 只记了最近一次 E / 到了总量限幅（警示色）/ 上次归零 / 最近更新各有说法（B-M1–M3 / B-M7 / A-M7 / A-Q2），B 与十字坐标一律 µm、十字旁注「不扣 B」（B-M4）；清零结论带时刻、换品种清掉、没存上盘用琥珀色（B-M5）；补偿页最近改动收 EWMA 与补偿量审计（B-M6）；重放差异含 B 时说明（B-M8）；固化提示（B-M9）；两个输出字段名分开为「扣掉的 / 更新后的 EWMA 偏置」（B-M10）；段标题缩短（B-M13）。用例：纯函数 3 条、界面子进程补 9 处缺口（编辑格子时照刷、两步清零、只记了 E、没装配 / 清零失败 / 没存上盘 / 忙、换工步与换品种清结论、重放说明、十字位置口径、还原后消失、窗口实宽）、组合根接线源码扫描、「不扣 B 的十字 = 不扣 B 时复检的输出」端到端；15 处界面变异全红。译文：新增 45 条、改正 3 条（Compensation node / step limit）。文档（第 3 批）：术语表「残差」改成输出版 P_out 并加「复检偏差 E」（B-I3）、ADR 0014 跟上令牌与指纹、D-217 补 PLC 也看到 P、设计 §8 补 XDPY；取舍记录入库
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 13:24 - Q7 评审修正第 1 批（内核）
 - **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`, `src/01视觉内核/装配/AsmCompute.h/.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmInspector.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmEwma.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

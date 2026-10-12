@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QTableWidget>
+#include <QTime>     // 20261012 ZJH Q7 评审 B-M5：清零结论带时刻
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -107,13 +108,20 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     m_pOffsetNote = makeWrapLabel(pInner);   // 20261011 ZJH 最近一次改格子的结论 / 改不了的原因
     pV->addWidget(m_pOffsetNote);
     // 20261012 ZJH Q7-T5（设计 §6、§8）：补偿节点页的 EWMA 偏置——只读一行（开没开、B 与件数）+「清零」（经 fnClearBias：归零、落盘、记审计）
-    m_pBiasHead = makeSection(tr("EWMA 偏置（当前品种；复检学、计算扣）"), pInner);
+    m_pBiasHead = makeSection(tr("EWMA 偏置（当前品种）"), pInner);   // 20261012 ZJH Q7 评审 B-M13：标题短（窄栏不出横向滚动条），说明放悬停
+    m_pBiasHead->setToolTip(tr("贴合之后的复检逐件学系统偏差 B，「计算」与闭环对位时目标整体扣掉 B；复检自己在不扣 B 的理想位置上算残差"));
     pV->addWidget(m_pBiasHead);
     m_pBiasText = makeWrapLabel(pInner);
     pV->addWidget(m_pBiasText);
     m_pBtnClearBias = new QPushButton(tr("清零"), pInner);
-    m_pBtnClearBias->setToolTip(tr("把当前品种学到的 B 与件数清掉（记审计、立即存盘）；重新标定会自动清"));
     connect(m_pBtnClearBias, &QPushButton::clicked, this, &AsmInspector::onClearBias);
+    m_pClearArm = new QTimer(this);          // 20261012 ZJH Q7 评审 B-I4：「再点一次清零」只等 3 秒
+    m_pClearArm->setSingleShot(true);
+    m_pClearArm->setInterval(3000);
+    connect(m_pClearArm, &QTimer::timeout, this, [this] {
+        disarmClearBias();      // 20261012 ZJH 没等到第二下：复原
+        m_pBiasNote->clear();   // 20261012 ZJH 「再点一次」的提示作废
+    });
     pV->addWidget(m_pBtnClearBias, 0, Qt::AlignLeft);
     m_pBiasNote = makeWrapLabel(pInner);     // 20261012 ZJH 最近一次清零的结论
     pV->addWidget(m_pBiasNote);
@@ -158,6 +166,7 @@ void AsmInspector::setStation(const QString& strStation, const assembly::Assembl
         m_strNode.clear();          // 20261011 ZJH 换工位：上一个工位的工步作废
         m_pOffsetNote->clear();     // 20261011 ZJH 上一个工位的补偿量改动结论也作废
         m_pBiasNote->clear();       // 20261012 ZJH Q7-T5 清零结论同样作废
+        disarmClearBias();          // 20261012 ZJH Q7 评审 B-I4：「再点一次」也作废
     }
     m_strStation = strStation;
     m_def = def;
@@ -169,6 +178,7 @@ void AsmInspector::setNode(const QString& strNode) {
     m_strNode = strNode;
     m_pOffsetNote->clear();             // 20261011 ZJH 换工步：补偿量改动结论作废
     m_pBiasNote->clear();               // 20261012 ZJH Q7-T5 清零结论同样作废
+    disarmClearBias();                  // 20261012 ZJH Q7 评审 B-I4：「再点一次」也作废
     refresh();
 }
 
@@ -249,8 +259,13 @@ void AsmInspector::onReplay() {
         m_pReplay->hide();
         return;
     }
-    m_pReplayNote->setText(r.lstChanged.isEmpty() ? tr("与上次在线相比：没有差异")
-                                                  : tr("与上次在线相比：变了 %1 项（标色的行）").arg(r.lstChanged.size()));
+    QString strReplay = r.lstChanged.isEmpty() ? tr("与上次在线相比：没有差异")
+                                               : tr("与上次在线相比：变了 %1 项（标色的行）").arg(r.lstChanged.size());
+    // 20261012 ZJH Q7 评审 B-M8：差异里有 EWMA 偏置——重放用的是此刻的 B（Q7-R5），在线那一轮之后复检又更新过它
+    if (r.lstChanged.contains(QStringLiteral("biasX")) || r.lstChanged.contains(QStringLiteral("biasY")) || r.lstChanged.contains(QStringLiteral("biasD"))) {
+        strReplay += tr("（含 EWMA 偏置：在线那一轮之后复检又更新了 B，重放用的是此刻的 B）");
+    }
+    m_pReplayNote->setText(strReplay);
     m_pReplayNote->setStyleSheet(colorCss(r.lstChanged.isEmpty() ? t.colorOkText : t.colorWarnText));
     fillTable(m_pReplay, asmFieldRows(r.fields, r.lstChanged));
     m_pReplay->show();
@@ -402,6 +417,29 @@ QString AsmInspector::biasText() const {
     return m_pBiasText->isHidden() ? QString() : m_pBiasText->text();   // 20261012 ZJH 不是补偿节点（藏着）= 空
 }
 
+QString AsmInspector::biasNoteText() const {
+    return m_pBiasNote->isHidden() ? QString() : m_pBiasNote->text();   // 20261012 ZJH 不是补偿节点（藏着）= 空
+}
+
+QString AsmInspector::clearBiasTip() const { return m_pBtnClearBias->toolTip(); }   // 20261012 ZJH 悬停说明
+QString AsmInspector::replayNoteText() const { return m_pReplayNote->text(); }      // 20261012 ZJH 重放结论
+
+bool AsmInspector::openOffsetEditor(int nRow, int nCol) {
+    if (m_pOffsets->isHidden()) return false;                         // 20261012 ZJH 不是补偿节点
+    QTableWidgetItem* pItem = m_pOffsets->item(nRow, nCol + 1);       // 20261012 ZJH 列 0 是名称
+    if (!pItem || !(pItem->flags() & Qt::ItemIsEditable)) return false;
+    m_pOffsets->setCurrentItem(pItem);
+    m_pOffsets->editItem(pItem);                                      // 20261012 ZJH 与用户双击同一条路：编辑器拿到焦点
+    return true;
+}
+
+void AsmInspector::disarmClearBias() {
+    if (!m_bClearArmed) return;                 // 20261012 ZJH 本来就没上膛
+    m_bClearArmed = false;                      // 20261012 ZJH 复原
+    m_pClearArm->stop();
+    m_pBtnClearBias->setText(tr("清零"));
+}
+
 bool AsmInspector::clickClearBias() {
     if (m_pBtnClearBias->isHidden() || !m_pBtnClearBias->isEnabled()) return false;   // 20261012 ZJH 不是补偿节点 / 灰着
     m_pBtnClearBias->click();   // 20261012 ZJH 与用户点按钮同一条路
@@ -415,32 +453,69 @@ void AsmInspector::refreshBias() {
     m_pBtnClearBias->setVisible(bShow);
     m_pBiasNote->setVisible(bShow);
     if (!bShow) return;
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261012 ZJH 主题
     const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 引擎变量快照（没装配 = 全零）
-    // 20261012 ZJH 开关：补偿节点此刻的 ewmaOn 参数（读不出 = 没开）
-    const bool bOn = m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate).value(QStringLiteral("ewmaOn")).toBool();
-    m_pBiasText->setText(asmEwmaLine(m_def, st.vars.ewma, bOn).strText);   // 20261012 ZJH 与看板同一句（同值不重画）
-    // 20261012 ZJH 清零按钮：装配上了、接上了、有可清的才亮
-    // 20261012 ZJH Q7 评审 B-M2：按「学过没有」亮（只记了最近一次 E、只留着归零说明的没什么可清）
-    m_pBtnClearBias->setEnabled(st.bHasRuntime && static_cast<bool>(m_hooks.fnClearBias) && assembly::asmEwmaLearned(st.vars.ewma));
+    // 20261012 ZJH 补偿节点此刻的参数（开关、总量限幅；读不出 = 没开）
+    const abi::ParamSet psComp = m_hooks.fnNodeParams ? m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate) : abi::ParamSet();
+    const AsmEwmaLine el = asmEwmaLine(m_def, st.vars.ewma, psComp, st.bHasRuntime);   // 20261012 ZJH 与看板同一句（同值不重画）
+    m_pBiasText->setText(el.strText);
+    m_pBiasText->setStyleSheet(el.bWarn ? colorCss(t.colorWarnText) : QString());   // 20261012 ZJH Q7 评审 B-M7：到了总量限幅用警示色
+    // 20261012 ZJH Q7 评审 B-M5：结论只属于当时那个品种——换了品种清掉
+    if (!m_strBiasNoteProduct.isEmpty() && st.strProduct != m_strBiasNoteProduct) {
+        m_pBiasNote->clear();
+        m_strBiasNoteProduct.clear();
+        disarmClearBias();
+    }
+    // 20261012 ZJH 清零按钮：接上了、装配上了、不忙、学过（B-M2）才亮；灰着时悬停说原因（Q7 评审 B-M1 / B-I4）
+    QString strWhyNot;   // 20261012 ZJH 点不了的原因（空 = 点得了）
+    if (!m_hooks.fnClearBias) strWhyNot = tr("清零没接上（无头或测试宿主）");
+    else if (!st.bHasRuntime) strWhyNot = tr("装配工位没装配上");
+    else if (st.bBusy) strWhyNot = tr("动作进行中，跑完再清");
+    else if (!assembly::asmEwmaLearned(st.vars.ewma)) strWhyNot = tr("还没学到 B，没什么可清");
+    const bool bCan = strWhyNot.isEmpty();   // 20261012 ZJH 点得了
+    m_pBtnClearBias->setEnabled(bCan);
+    if (!bCan) disarmClearBias();            // 20261012 ZJH 上膛之后变得点不了：复原
+    // 20261012 ZJH Q7 评审 B-M9：固化的做法写在悬停里（目标补偿与 B 方向相反）
+    const QString strTip = tr("把当前品种学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。\n"
+                              "要把 B 固化进目标补偿：填 −B（只有 X / Y），再关掉 EWMA、清零");
+    m_pBtnClearBias->setToolTip(bCan ? strTip : strTip + tr("\n现在点不了：%1").arg(strWhyNot));
 }
 
 void AsmInspector::onClearBias() {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261012 ZJH 主题
-    QString strErr;                                       // 20261012 ZJH 没清成的原因
     m_bLastClearOk = false;
-    if (!m_hooks.fnClearBias) strErr = tr("清零没接上（无头或测试宿主）");
-    else {
-        // 20261012 ZJH Q7 评审 A-M4：带上界面上看到的品种（运行时核对：PLC 刚换了品种就拒）
-        const QString strProduct = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation).strProduct : QString();
-        m_bLastClearOk = m_hooks.fnClearBias(m_strStation, strProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+    if (!m_hooks.fnClearBias) return;                     // 20261012 ZJH 没接上（按钮本来就灰）
+    const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 界面上看到的品种与 B
+    if (!m_bClearArmed) {
+        // 20261012 ZJH Q7 评审 B-I4：第一下只上膛——清掉要重新学十来件，3 秒内再点一次才清（不弹框）
+        m_bClearArmed = true;
+        m_pBtnClearBias->setText(tr("再点一次清零"));
+        m_pClearArm->start();
+        m_pBiasNote->setText(tr("再点一次确认：清掉品种「%1」的 B = %2（%3 件）；清掉之后要重新学十来件")
+                                 .arg(st.strProduct, asmEwmaUmText(st.vars.ewma.poseBias))
+                                 .arg(st.vars.ewma.nUpdates));
+        m_pBiasNote->setStyleSheet(colorCss(t.colorWarnText));
+        m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 提示属于这个品种
+        return;
     }
+    disarmClearBias();   // 20261012 ZJH 第二下：复原按钮，真清
+    QString strErr;      // 20261012 ZJH 没清成的原因
+    // 20261012 ZJH Q7 评审 A-M4：带上界面上看到的品种（运行时核对：PLC 刚换了品种就拒）
+    m_bLastClearOk = m_hooks.fnClearBias(m_strStation, st.strProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+    const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
+    const AsmStatusView after = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 清过之后
     if (m_bLastClearOk) {
-        m_pBiasNote->setText(tr("EWMA 偏置已清零（已存盘、记审计）"));
+        m_pBiasNote->setText(tr("%1 EWMA 偏置已清零（已存盘、记审计）").arg(strTime));
         m_pBiasNote->setStyleSheet(colorCss(t.colorOkText));
+    } else if (!assembly::asmEwmaLearned(after.vars.ewma)) {
+        // 20261012 ZJH Q7 评审 B-M5：内存里已清、只是没存上盘——不说「没清成」，琥珀色写运行时给的原因
+        m_pBiasNote->setText(tr("%1 %2").arg(strTime, strErr));
+        m_pBiasNote->setStyleSheet(colorCss(t.colorWarnText));
     } else {
-        m_pBiasNote->setText(tr("EWMA 偏置没清成：%1").arg(strErr));
+        m_pBiasNote->setText(tr("%1 EWMA 偏置没清成：%2").arg(strTime, strErr));
         m_pBiasNote->setStyleSheet(colorCss(t.colorNgText));
     }
+    m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 结论属于这个品种
     refreshBias();   // 20261012 ZJH 按引擎现值重写那一行（清成了按钮随之变灰）
 }
 

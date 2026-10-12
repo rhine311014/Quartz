@@ -54,14 +54,27 @@ struct AsmResidualSummary {
 };
 AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, double dLimitMm);
 
-// 20261012 ZJH Q7-T5 EWMA 偏置一行（看板残差散点下、检查器补偿节点页共用）与散点上的 B 十字（设计 §8）
+// 20261012 ZJH Q7-T5 EWMA 偏置一行（看板残差散点下、检查器补偿节点页共用）与散点上「不扣 B」的十字（设计 §8）
 struct AsmEwmaLine {
-    bool bMarker = false;     // 散点上画 B 的十字（开着且学过）
+    bool bMarker = false;     // 散点上画十字（开着且学过）
     align::Pose poseMarker;   // 十字的位置：不扣 B 时复检会读到的残差（与散点同口径，asmEwmaBiasAsResidual）
+    bool bWarn = false;       // 20261012 ZJH Q7 评审 B-M7：B 顶到了总量限幅（扣不全了，警示色）
     QString strText;          // 一句话
 };
-// 20261012 ZJH bOn = 补偿节点「EWMA 偏置」开关此刻的值；def 给平台轴向（十字换成残差口径用）
-AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, bool bOn);
+// 20261012 ZJH psComp = 补偿节点此刻的参数（开关、总量限幅）；bHasRuntime = 装配工位装配上了；def 给平台轴向与有没有复检段。
+// 20261012 ZJH Q7 评审 B-M1–M3 / B-M7 / A-M7 / A-Q2：没装配上、没生成复检段、只记了最近一次 E、到了总量限幅、上次归零、B 学了多久各有说法
+AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, const abi::ParamSet& psComp, bool bHasRuntime);
+// 20261012 ZJH Q7 评审 B-M4：B（或 E）的界面写法「(X, Y) µm、D°」——与残差摘要、门限框同用 µm
+QString asmEwmaUmText(const align::Pose& pose);
+
+// 20261012 ZJH Q7 评审 B-I1：残差散点的量程只按门限与残差点算（不让十字撑大量程、把收敛后的点压成一团）；
+// 十字落在量程外时钉在画区边上（poseMarkerShown），bMarkerPinned 置真
+struct AsmScatterRange {
+    double dRangeMm = 0.0;        // 半边量程（mm）：门限 × 1.5 与最远残差点 × 1.1 的大者
+    bool bMarkerPinned = false;   // 十字在量程外（钉边画）
+    align::Pose poseMarkerShown;  // 十字画的位置（钉过边的；量程内就是原样）
+};
+AsmScatterRange asmScatterRange(const QVector<align::Pose>& vecPoints, double dLimitMm, bool bMarker, const align::Pose& poseMarker);
 
 // 20261011 ZJH 最近触发一行：轮次号（双击跳 B 面工步追踪）+ 与 B 面追踪列表同一份的文字
 struct AsmRecentTriggerRow {

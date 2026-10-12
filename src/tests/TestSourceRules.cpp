@@ -333,3 +333,27 @@ TEST_CASE("源码规则 规范审查 P1-4: 注释里不写本项目文件的「�
     INFO("注释里的本项目文件行号引用（改成引用符号名）：\n", lstHits.join(QLatin1Char('\n')).toStdString());
     CHECK(lstHits.isEmpty());
 }
+
+// 20261012 ZJH Q7 评审 B-T8：组合根给装配钩子（AssemblyHooks）的每一个成员都接上了——漏接一个，真机上那颗按钮永远灰着，
+// 界面子进程用例自带钩子照不出
+TEST_CASE("源码规则 Q7 评审 B-T8: 组合根接上了装配钩子的每一个成员") {
+    QFile fH(srcRoot() + QStringLiteral("/09界面/装配/AssemblyHooks.h"));
+    REQUIRE(fH.open(QIODevice::ReadOnly));
+    const QString strH = QString::fromUtf8(fH.readAll());
+    QFile fM(srcRoot() + QStringLiteral("/10应用/main.cpp"));
+    REQUIRE(fM.open(QIODevice::ReadOnly));
+    const QString strM = QString::fromUtf8(fM.readAll());
+    const qsizetype nBeg = strH.indexOf(QStringLiteral("struct AssemblyHooks"));   // 20261012 ZJH 钩子结构体
+    REQUIRE(nBeg >= 0);
+    const qsizetype nEnd = strH.indexOf(QStringLiteral("};"), nBeg);               // 20261012 ZJH 它的结尾（里面没有嵌套的大括号）
+    REQUIRE(nEnd > nBeg);
+    const QString strBody = strH.mid(nBeg, nEnd - nBeg);
+    const QRegularExpression re(QStringLiteral(R"re(\b(fn[A-Za-z0-9_]+)\s*;)re"));   // 20261012 ZJH 成员：「fnXxx;」
+    QStringList lstMembers;
+    for (QRegularExpressionMatchIterator it = re.globalMatch(strBody); it.hasNext();) lstMembers << it.next().captured(1);
+    REQUIRE(lstMembers.size() >= 12);
+    for (const QString& strMember : lstMembers) {
+        INFO(strMember.toStdString());
+        CHECK(strM.contains(QStringLiteral("asmHooks.") + strMember + QStringLiteral(" =")));
+    }
+}

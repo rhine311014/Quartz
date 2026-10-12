@@ -9,6 +9,7 @@
 #include "Station.h"    // 20261011 ZJH Q3-T5 vision::isAssemblyStation
 
 #include <QCoreApplication>   // 界面文字翻译（lupdate 只认直接写在 translate 里的字面量）
+#include <QDateTime>          // 20261012 ZJH Q7 评审：EWMA 的上次归零 / 最近更新时刻
 #include <QStringList>
 #include <algorithm>   // std::max
 #include <cmath>       // std::abs / std::pow
@@ -196,10 +197,39 @@ AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, 
     return s;   // 20261011 ZJH 交回
 }
 
-AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, bool bOn) {
-    AsmEwmaLine l;                                                     // 20261012 ZJH 结果
-    const bool bLearned = assembly::asmEwmaLearned(ewma);              // 20261012 ZJH 学过
-    const QString strB = assembly::asmEwmaBiasText(ewma.poseBias);     // 20261012 ZJH B 的数字
+QString asmEwmaUmText(const align::Pose& pose) {
+    // 20261012 ZJH X / Y 换成 µm（1 位小数、带正负号），角度照旧度（4 位小数）
+    return QStringLiteral("(%1, %2) µm、%3°")   // i18n: skip（数值格式）
+        .arg(pose.dX * 1000.0, 0, 'f', 1)
+        .arg(pose.dY * 1000.0, 0, 'f', 1)
+        .arg(pose.dDeg, 0, 'f', 4);   // 20261012 ZJH 返回 µm 写法
+}
+
+AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, const abi::ParamSet& psComp, bool bHasRuntime) {
+    AsmEwmaLine l;   // 20261012 ZJH 结果
+    if (!bHasRuntime) {   // 20261012 ZJH Q7 评审 B-M1：没装配上——不冒充「没开」
+        l.strText = QCoreApplication::translate("AsmDashboardRows", "装配工位没装配上：看不到 EWMA 偏置");
+        return l;   // 20261012 ZJH 返回：没装配
+    }
+    if (!def.sections.bRecheck) {   // 20261012 ZJH Q7 评审 B-M3：没生成复检段，开着也学不到
+        l.strText = QCoreApplication::translate("AsmDashboardRows", "这个工位没生成复检段：EWMA 偏置学不了");
+        return l;   // 20261012 ZJH 返回：没有复检段
+    }
+    const bool bOn = psComp.value(QStringLiteral("ewmaOn"), false).toBool();   // 20261012 ZJH 开关
+    const bool bLearned = assembly::asmEwmaLearned(ewma);                         // 20261012 ZJH 学过
+    const QString strB = asmEwmaUmText(ewma.poseBias);                            // 20261012 ZJH B 的 µm 写法
+    // 20261012 ZJH Q7 评审 A-M7：上次归零（没学过时说一声：手动清零 / 重新标定 / 标定或拍照位置换了）
+    QString strReset;
+    if (!bLearned && ewma.nResetKind != 0) {
+        const QString strWhen = QDateTime::fromMSecsSinceEpoch(ewma.nResetMs).toString(QStringLiteral("MM-dd HH:mm"));   // i18n: skip（时刻格式）
+        if (ewma.nResetKind == static_cast<int>(assembly::AsmEwmaReset::Manual)) {
+            strReset = QCoreApplication::translate("AsmDashboardRows", "上次归零：%1 手动清零").arg(strWhen);
+        } else if (ewma.nResetKind == static_cast<int>(assembly::AsmEwmaReset::Recalibrated)) {
+            strReset = QCoreApplication::translate("AsmDashboardRows", "上次归零：%1 重新标定").arg(strWhen);
+        } else {
+            strReset = QCoreApplication::translate("AsmDashboardRows", "上次归零：%1 标定或拍照位置换了").arg(strWhen);
+        }
+    }
     if (!bOn) {
         // 20261012 ZJH 没开：存着的 B 不扣（关着复检也不学）；学过的说一声还存着
         l.strText = bLearned ? QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置没开：存着 B = %1（%2 件），开了才扣").arg(strB).arg(ewma.nUpdates)
@@ -207,13 +237,46 @@ AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwm
         return l;   // 20261012 ZJH 没开：不画十字
     }
     if (!bLearned) {
-        l.strText = QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置开着，还没学（复检逐件学）");
+        // 20261012 ZJH Q7 评审 B-M2：只记了最近一次 E（一件都没进）——说那一次的 E、原因去哪看
+        l.strText = ewma.bHasLast ? QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置开着，还没学：最近一次 E = %1 没进（原因见复检工步的「EWMA 偏置」子步）")
+                                        .arg(asmEwmaUmText(ewma.poseLastE))
+                                  : QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置开着，还没学（贴合之后的复检逐件学）");
+        if (!strReset.isEmpty()) l.strText += QCoreApplication::translate("AsmDashboardRows", "；") + strReset;
         return l;   // 20261012 ZJH 还没学：不画十字
     }
     l.bMarker = true;                                                                    // 20261012 ZJH 开着且学过：画十字
     l.poseMarker = assembly::asmEwmaBiasAsResidual(ewma.poseBias, def.platform);         // 20261012 ZJH 换成残差口径（×轴向、XDPY 翻 Y）
     l.strText = QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置 B = %1 · %2 件").arg(strB).arg(ewma.nUpdates);
+    // 20261012 ZJH Q7 评审 A-Q2：B 学了多久（关掉再开时沿用的是旧 B，看时刻就知道）
+    if (ewma.nUpdatedMs > 0) {
+        l.strText += QCoreApplication::translate("AsmDashboardRows", "，最近更新 %1")
+                         .arg(QDateTime::fromMSecsSinceEpoch(ewma.nUpdatedMs).toString(QStringLiteral("MM-dd HH:mm")));   // i18n: skip（时刻格式）
+    }
+    // 20261012 ZJH Q7 评审 B-M7：B 顶到了总量限幅——扣不全了，残差会一直偏着
+    const double dMaxMm = std::fabs(psComp.value(QStringLiteral("ewmaMaxMm"), 0.1).toDouble());     // 20261012 ZJH 总量限幅 XY
+    const double dMaxDeg = std::fabs(psComp.value(QStringLiteral("ewmaMaxDeg"), 0.1).toDouble());   // 20261012 ZJH 总量限幅 D
+    const double dTol = 1e-9;   // 20261012 ZJH 截到限幅时逐位等于限幅；留一点余量
+    if (std::fabs(ewma.poseBias.dX) >= dMaxMm - dTol || std::fabs(ewma.poseBias.dY) >= dMaxMm - dTol || std::fabs(ewma.poseBias.dDeg) >= dMaxDeg - dTol) {
+        l.bWarn = true;
+        l.strText += QCoreApplication::translate("AsmDashboardRows", "（已到总量限幅，扣不全）");
+    }
     return l;   // 20261012 ZJH 交回
+}
+
+AsmScatterRange asmScatterRange(const QVector<align::Pose>& vecPoints, double dLimitMm, bool bMarker, const align::Pose& poseMarker) {
+    AsmScatterRange r;   // 20261012 ZJH 结果
+    // 20261012 ZJH 量程：门限的 1.5 倍，点更远就放到最远点的 1.1 倍（框外的点也画得进来）——不含十字
+    r.dRangeMm = dLimitMm * 1.5;
+    for (const align::Pose& d : vecPoints) r.dRangeMm = std::max(r.dRangeMm, std::max(std::abs(d.dX), std::abs(d.dY)) * 1.1);
+    r.poseMarkerShown = poseMarker;   // 20261012 ZJH 缺省原样画
+    if (!bMarker) return r;           // 20261012 ZJH 没有十字
+    const double dEdge = r.dRangeMm * 0.92;   // 20261012 ZJH 钉边的位置（留一点边距，十字整个画得出来）
+    if (std::abs(poseMarker.dX) > dEdge || std::abs(poseMarker.dY) > dEdge) {
+        r.bMarkerPinned = true;   // 20261012 ZJH 出了量程：钉在边上
+        r.poseMarkerShown.dX = std::clamp(poseMarker.dX, -dEdge, dEdge);
+        r.poseMarkerShown.dY = std::clamp(poseMarker.dY, -dEdge, dEdge);
+    }
+    return r;   // 20261012 ZJH 交回
 }
 
 QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTraceEntry>& vecTrace, int nMax) {

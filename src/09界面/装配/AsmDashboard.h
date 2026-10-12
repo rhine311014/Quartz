@@ -55,7 +55,9 @@ public:
     int residualPointCount() const;      // 散点上的点数
     QString residualText() const;        // 残差摘要
     QString ewmaText() const;            // 20261012 ZJH Q7-T5 EWMA 偏置一行
-    bool biasMarkerShown() const;        // 20261012 ZJH Q7-T5 散点上画着 B 的十字
+    bool biasMarkerShown() const;        // 20261012 ZJH Q7-T5 散点上画着「不扣 B」的十字
+    align::Pose biasMarkerPose() const;  // 20261012 ZJH Q7 评审 B-T3：交给散点的十字位置（残差口径，钉边前）
+    bool biasMarkerPinned() const;       // 20261012 ZJH Q7 评审 B-I1：十字出了量程、钉在边上
     QStringList recentTexts() const;     // 最近触发的行
     quint64 recentRunSeq(int nRow) const;   // 第 nRow 行（0 = 最新）的轮次号；越界 0
     bool activateRecent(int nRow);       // 与双击同一条路；越界返回假

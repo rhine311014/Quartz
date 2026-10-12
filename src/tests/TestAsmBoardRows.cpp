@@ -558,3 +558,17 @@ TEST_CASE("Q2a-T11 新卡槽的缺省：名字 = 工具显示名（撞了卡槽�
     CHECK(strHint.contains(QStringLiteral("Mark")));
     CHECK(asmSlotMountedHint(d, r).contains(QStringLiteral("记录工位")));
 }
+
+// 20261012 ZJH Q7 评审 B-M6：补偿节点页的「最近改动」再收这个工位的 EWMA 偏置与补偿量两类审计（别的节点不收、别的工位不收）
+TEST_CASE("Q7R-B the compensate page's recent changes also collect EWMA bias and offset audits") {
+    const QStringList lst = {
+        QStringLiteral("2026-10-12 12:00:01.000 [INFO] [audit] [main] 张三 | EWMA 偏置 装配1/甲 | B = (0.0100, 0.0000, 0.0000°)，3 件 -> 清零"),
+        QStringLiteral("2026-10-12 12:00:02.000 [INFO] [audit] [main] 张三 | 补偿量 装配1/甲/组4.X | 0 -> 0.125"),
+        QStringLiteral("2026-10-12 12:00:03.000 [INFO] [audit] [main] 李四 | EWMA 偏置 装配2/甲 | B = (0.0200, 0.0000, 0.0000°)，2 件 -> 清零")};   // 20261012 ZJH 别的工位
+    const QStringList rows = asmAuditRows(lst, QStringLiteral("装配1"), qa::trunk::kCompensate, 10);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].contains(QStringLiteral("补偿量（甲/组4.X）")));     // 20261012 ZJH 最新在前
+    CHECK(rows[1].contains(QStringLiteral("EWMA 偏置（甲）")));
+    CHECK(rows[1].contains(QStringLiteral("清零")));
+    CHECK(asmAuditRows(lst, QStringLiteral("装配1"), qa::trunk::kJudge, 10).isEmpty());   // 20261012 ZJH 别的节点不收
+}
