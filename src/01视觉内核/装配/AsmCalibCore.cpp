@@ -226,8 +226,9 @@ void asmCalibBaseFollowSource(AssemblyDef* pDef) {
 }
 
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
-    if (pos.eRole != AsmRole::Calib) return pos.eRole;   // 20261012 ZJH 目标 / 对象：原样
-    // 20261012 ZJH 标定点：这台相机有对象位置用对象那份，否则（只拍目标）目标那份
+    // 20261012 ZJH 目标 / 对象：原样；20261013 ZJH Q9c-T2 料与标定点同一规则（料在世界里固定，换算式与目标同一个，裁定 Q9c-R19）
+    if (pos.eRole != AsmRole::Calib && pos.eRole != AsmRole::Part) return pos.eRole;
+    // 20261012 ZJH 标定点 / 料：这台相机有对象位置用对象那份，否则（只拍目标 / 料）目标那份
     for (const AsmPosition& p : def.vecPositions) {
         if (p.strCamera == pos.strCamera && p.eRole == AsmRole::Object) return AsmRole::Object;
     }
@@ -237,14 +238,18 @@ AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
 QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCamera, bool bTargetFollowsObject) {
     bool bObj = false;   // 20261012 ZJH 这台相机管对象位置
     bool bTar = false;   // 20261012 ZJH 这台相机管目标位置
+    bool bPart = false;  // 20261013 ZJH Q9c-T2 这台相机管料位置
     for (const AsmPosition& p : def.vecPositions) {
         if (p.strCamera != strCamera) continue;   // 20261012 ZJH 别的相机
         if (p.eRole == AsmRole::Object) bObj = true;
         else if (p.eRole == AsmRole::Target) bTar = true;
+        else if (p.eRole == AsmRole::Part) bPart = true;
     }
     QVector<AsmRole> vec;                              // 20261012 ZJH 先对象后目标
     if (bObj) vec << AsmRole::Object;                  // 20261012 ZJH 对象：标的就是它
-    if (bTar && (!bObj || bTargetFollowsObject)) vec << AsmRole::Target;   // 20261012 ZJH 只拍目标的直接写；同管两种时按「目标沿用对象」
+    // 20261013 ZJH Q9c-T2 料算目标侧只在这台相机没有对象位置时（有对象时料经 asmCalibRoleOf 读对象那份，不用多存一份目标）
+    const bool bTarSide = bTar || (bPart && !bObj);
+    if (bTarSide && (!bObj || bTargetFollowsObject)) vec << AsmRole::Target;   // 20261012 ZJH 只拍目标的直接写；同管两种时按「目标沿用对象」
     return vec;                                        // 20261012 ZJH 交回
 }
 

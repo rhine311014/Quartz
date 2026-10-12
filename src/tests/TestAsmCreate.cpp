@@ -913,3 +913,45 @@ TEST_CASE("Q9b 评审 B-M4 换回目标 / 对象补缺伴的点号：缺伴的�
     }
     CHECK(asmPairPoint(f, -1, AsmRole::Target) == kAsmMaxPoints);
 }
+
+// ============================================================================
+// 20261013 ZJH Q9c-T2 料的点号伴与审计文字（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §2）
+// ============================================================================
+
+TEST_CASE("Q9c-T2 asmPairPoint for parts gives the first unused Mark number; part rows never count as target / object points") {
+    auto pos = [](const QString& strName, AsmRole eRole, int nPoint) {
+        AsmPosition p;
+        p.strName = strName;
+        p.strCamera = QStringLiteral("相机1");
+        p.eRole = eRole;
+        p.nPoint = nPoint;
+        return p;
+    };
+    AssemblyDef d;   // 20261013 ZJH 点 1 配齐 + 料 2（序号 2）
+    d.vecPositions = {pos(QStringLiteral("目标1"), AsmRole::Target, 1), pos(QStringLiteral("对象1"), AsmRole::Object, 1), pos(QStringLiteral("料2"), AsmRole::Part, 2)};
+    CHECK(asmPairPoint(d, -1, AsmRole::Part) == 1);     // 20261013 ZJH 序号 1 没用
+    CHECK(asmPairPoint(d, -1, AsmRole::Target) == 2);   // 20261013 ZJH 料的序号 2 不算点号：新的一点是 2（原来按最大点号算成 3）
+    d.vecPositions << pos(QStringLiteral("料1"), AsmRole::Part, 1);
+    CHECK(asmPairPoint(d, -1, AsmRole::Part) == 2);     // 20261013 ZJH 两个都用了：给 2（校验点名重了）
+    CHECK(asmPairPoint(d, 2, AsmRole::Part) == 2);      // 20261013 ZJH 正在换的就是料 2 那一行：它不算
+    AssemblyDef e;
+    e.vecPositions = {pos(QStringLiteral("料1"), AsmRole::Part, 1)};
+    CHECK(asmPairPoint(e, -1, AsmRole::Object) == 1);   // 20261013 ZJH 表里只有料：还没有点
+}
+
+TEST_CASE("Q9c-T2 the position-table audit writes a part row as name(camera,料,MarkN)") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    wiz.sections.bPick = true;   // 20261013 ZJH 加拾取段与一个料
+    AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = wiz.vecPositions.first().strCamera;
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    wiz.vecPositions << part;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("料1(") + part.strCamera + QStringLiteral(",料,Mark1)")) >= 1);
+}

@@ -1588,3 +1588,34 @@ TEST_CASE("Q9b 评审 A-M5 读回口径补转角不收敛：标定求解说「�
     INFO(strWhy.toStdString());
     CHECK(strWhy.contains(QStringLiteral("转角相对走位步长太大")));
 }
+
+// ============================================================================
+// 20261013 ZJH Q9c-T2 料相机的标定（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §2、裁定 Q9c-R19）
+// ============================================================================
+
+TEST_CASE("Q9c-T2 part cameras: calibrated through a calib point, the result is the target copy; a part on a camera that also shoots objects uses the object copy") {
+    AssemblyDef def;   // 20261013 ZJH 料盘相机只拍料 + 标定点；上看拍对象也拍一个料（少见，但口径要对）
+    def.vecPositions = {posOf(QStringLiteral("目标1"), QStringLiteral("下看"), AsmRole::Target, 1), posOf(QStringLiteral("对象1"), QStringLiteral("上看"), AsmRole::Object, 1),
+                        posOf(QStringLiteral("料1"), QStringLiteral("料盘"), AsmRole::Part, 1), posOf(QStringLiteral("标定1"), QStringLiteral("料盘"), AsmRole::Calib, 0),
+                        posOf(QStringLiteral("料2"), QStringLiteral("上看"), AsmRole::Part, 2), posOf(QStringLiteral("标定2"), QStringLiteral("下看"), AsmRole::Calib, 0)};
+    CHECK(asmCalibRoleOf(def, def.vecPositions[2]) == AsmRole::Target);   // 20261013 ZJH 料盘只拍料 → 目标那份
+    CHECK(asmCalibRoleOf(def, def.vecPositions[4]) == AsmRole::Object);   // 20261013 ZJH 上看有对象 → 对象那份
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("料盘"), true) == QVector<AsmRole>{AsmRole::Target});   // 20261013 ZJH 原来得空表、一份都不存
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("料盘"), false) == QVector<AsmRole>{AsmRole::Target});
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("上看"), true) == QVector<AsmRole>{AsmRole::Object});
+    QVector<AsmCalibTarget> vec;   // 20261013 ZJH 标定来源：料盘用标定点
+    QString strWhy;
+    REQUIRE_MESSAGE(asmCalibTargets(def, &vec, &strWhy) == AsmErr::None, strWhy.toStdString());
+    bool bTray = false;
+    for (const AsmCalibTarget& t : vec) {
+        if (t.strCamera != QStringLiteral("料盘")) continue;
+        bTray = true;
+        CHECK(t.pos.strName == QStringLiteral("标定1"));
+    }
+    CHECK(bTray);
+    AssemblyDef noCal = def;   // 20261013 ZJH 料盘没有标定点：标不了，点名相机、说加标定点
+    noCal.vecPositions.removeAt(3);
+    CHECK(asmCalibTargets(noCal, &vec, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(QStringLiteral("料盘")));
+    CHECK(strWhy.contains(QStringLiteral("标定点")));
+}

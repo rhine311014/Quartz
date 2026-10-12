@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 05:27 - Q9c-T2 用途「料」与三种模板
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.cpp`、`AsmCalibStore.cpp`、`AsmTrunk.cpp`、`AsmTriggerHub.cpp`、`AsmCreate.cpp`, `src/09界面/装配/AsmDashboardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmTrunk.cpp`、`TestAsmCreate.cpp`、`TestTemplateEntries.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 定义层。用途「料」（AsmRole::Part = 3：料盘里待抓零件的 Mark，世界里固定；点号 = 料 Mark 序号 1–2，不配对，points() 与配对校验都不数它）；工艺模板三种（guidePlace 引导对位 / place 贴装（不生成闭环，「全流程」原因照实说放下后拍不到）/ pick 只拾取（只有标定段与拾取段，动作 1–5 不可发并点名））与拾取段开关 sections.pick（只在开着时写），hasCore / hasLoop / hasRecheck / hasPick 四问统一各段在不在（主干、动作、卡槽阶段 4、中枢要残差、看板 EWMA 都改问它）；校验：只拾取不许有目标 / 对象、引导 / 贴装要有、有拾取段才许有料、料至多 2 个且序号 1 起不重、料挂贴后质检拒；标定：料与标定点同一规则读那份标定，只拍料（无对象）的相机存目标那份（原来得空表、「存标定」一份不写也不报错），有对象的相机料读对象那份、不多存；点号伴：料给第一个没用的 Mark 序号，目标 / 对象的点号不再把料的序号算进最大点号；审计写「名(相机,料,MarkN)」；模板制作清单料写「料 · MarkN」。用例 11 条，变异 32 处全红；全量 3330 / 3330
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 05:01 - Q9c-T1 拾取数学
 - **修改文件**: `src/01视觉内核/装配/AsmPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPick.cpp`（新增）、`src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`docs/superpowers/plans/2026-10-13-q9c-pick-place.md`、`docs/superpowers/research/2026-10-13-q9c-code-survey.md`（新增）, `HANDOFF.md`
 - **修改类型**: 新增

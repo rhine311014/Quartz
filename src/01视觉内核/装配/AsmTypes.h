@@ -32,6 +32,9 @@ enum class AsmRole : int {
     // 20261012 ZJH Q9b-T2 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍；不配对（点号 0）、生产各段不拍；
     // 标定结果按这台相机的生产用途存（asmCalibRoleOf），不单独存一份
     Calib = 2,
+    // 20261013 ZJH Q9c-T2 料：料盘 / 供料器里待抓零件上的 Mark，固定在世界里（不随平台），只在拾取段拍；点号 = 料 Mark 的序号 1–2，
+    // 与目标 / 对象的点号互不相干、不配对（裁定 Q9c-R2 / R13）；标定按目标侧存（世界里固定，换算式与目标同一个，Q9c-R19）
+    Part = 3,
 };
 
 // 20261010 ZJH 相机安装方式（Q1 只支持固定；随动的换算在 Q10）
@@ -82,6 +85,8 @@ enum class AsmShot : int {
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
 inline constexpr int kAsmMaxPositions = 16;
 inline constexpr int kAsmMaxPoints = 8;
+// 20261013 ZJH Q9c-T2 料的 Mark 至多 2 个（一个带角度，或两个连线定朝向）
+inline constexpr int kAsmMaxPartMarks = 2;
 
 // 20261010 ZJH 界面文字（已过翻译）
 QString actionText(AsmAction eAction);

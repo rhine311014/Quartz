@@ -103,6 +103,7 @@ QString entryRoleText(assembly::AsmRole eRole) {
     case assembly::AsmRole::Target: return QCoreApplication::translate("quartz::ui::TemplateEntries", "目标");
     case assembly::AsmRole::Object: return QCoreApplication::translate("quartz::ui::TemplateEntries", "对象");
     case assembly::AsmRole::Calib: return QCoreApplication::translate("quartz::ui::TemplateEntries", "标定点");
+    case assembly::AsmRole::Part: return QCoreApplication::translate("quartz::ui::TemplateEntries", "料");   // 20261013 ZJH Q9c-T2
     }
     return QString::number(static_cast<int>(eRole));   // 20261012 ZJH 越界整数
 }
@@ -160,8 +161,11 @@ TemplateEntryList templateEntries(const vision::Solution& sol, const vision::Too
                 const vision::FlowNode* pNode = pPos ? pPos->flow.node(pos.strMarkNode) : nullptr;
                 if (!pNode) continue;   // 20261011 ZJH 位置工位或 Mark 缺了（方案坏了）：不列
                 // 20261012 ZJH Q9b-T3 标定点不配对、不写点号（仍列出来：它的 Mark 要训练）
+                // 20261013 ZJH Q9c-T2 料的点号是料 Mark 的序号：写「Mark1 / Mark2」，不写「点」（与目标 / 对象的点号不相干）
                 const QString strBase = pos.eRole == assembly::AsmRole::Calib
                                             ? QCoreApplication::translate("quartz::ui::TemplateEntries", "%1 · %2").arg(pos.strName, entryRoleText(pos.eRole))
+                                        : pos.eRole == assembly::AsmRole::Part
+                                            ? QCoreApplication::translate("quartz::ui::TemplateEntries", "%1 · %2 · Mark%3").arg(pos.strName, entryRoleText(pos.eRole)).arg(pos.nPoint)
                                             : QCoreApplication::translate("quartz::ui::TemplateEntries", "%1 · %2 · 点%3")
                                                   .arg(pos.strName, entryRoleText(pos.eRole))
                                                   .arg(pos.nPoint);

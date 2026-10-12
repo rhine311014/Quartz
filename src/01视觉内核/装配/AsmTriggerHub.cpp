@@ -316,7 +316,7 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         }
         // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），
         // 闭环给了轴位就算数、PLC 结果块的残差字写零；原来一律要残差，「有闭环、没复检」的工位每次全流程都回配置错（平台已经走过）
-        const bool bNeedDev = eAct == AsmAction::Recheck || (eAct == AsmAction::Full && def.sections.bRecheck);
+        const bool bNeedDev = eAct == AsmAction::Recheck || (eAct == AsmAction::Full && def.hasRecheck());   // 20261013 ZJH Q9c-T2 按模板问
         if (c.bOk && bNeedDev && !c.bHasDev) {
             c.bOk = false;
             c.eErr = AsmErr::Config;

@@ -91,7 +91,17 @@ struct AsmPlcDef {
 struct AsmSections {
     bool bLoop = true;      // 闭环段（门·闭环 + 闭环对位）：不生成 = 「全流程」不可用（PLC 用「计算」自己走位）
     bool bRecheck = true;   // 复检段（门·复检 + 复检）：不生成 = 「复检」不可用
+    // 20261013 ZJH Q9c-T2 拾取段（门·拾取 + 拍照定位·料 + 拾取求解）：叠加在引导对位 / 贴装上，只拾取模板恒在（不看它）。
+    // 缺省不生成；JSON 只在开着时写 pick（老方案存一次不多一个键）
+    bool bPick = false;
 };
+
+// 20261013 ZJH Q9c-T2 工艺模板（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、裁定 Q9c-R1）：核心三选一——
+// 引导对位（平台带着对象对到目标，可闭环；Q1 起的 guidePlace）/ 贴装（机械手或吸嘴拿着零件放到目标上，开环一次放，不生成闭环段）/
+// 只拾取（只有拾取段与标定段）。写法是方案格式，改名 = 改格式
+inline const QString kAsmTemplateGuide = QStringLiteral("guidePlace");   // i18n: skip（方案里的写法）
+inline const QString kAsmTemplatePlace = QStringLiteral("place");        // i18n: skip
+inline const QString kAsmTemplatePick = QStringLiteral("pick");          // i18n: skip
 
 // 20261012 ZJH Q8 机台示意的设置（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.3）：
 // 工件外形（DXF）的摆放、机械手工作范围（占位，Q9 接管）。JSON 键 machine，只写不是缺省的那一段（没设过的老方案存一次不多一个键）。
@@ -121,7 +131,7 @@ struct AsmMachineDef {
 // 20261010 ZJH 装配工位定义
 struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
-    QString                strTemplate = QStringLiteral("guidePlace");   // 工艺模板（Q1 只有「引导贴装」）
+    QString                strTemplate = kAsmTemplateGuide;            // 工艺模板（20261013 ZJH Q9c-T2 三种：guidePlace / place / pick）
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表
@@ -153,6 +163,11 @@ struct AssemblyDef {
     QString productName() const;
     // 20261011 ZJH Q2a-T9 按位置名取位置（没有返回 nullptr）
     const AsmPosition* positionNamed(const QString& strName) const;
+    // 20261013 ZJH Q9c-T2 各段生成没有（主干生成、动作能不能发、校验都从这四个问，裁定 Q9c-R1）
+    bool hasCore() const;      // 拍目标 / 拍对象 / 计算段：只拾取模板没有
+    bool hasLoop() const;      // 闭环段：只有引导对位、且没关
+    bool hasRecheck() const;   // 复检段：有核心段、且没关
+    bool hasPick() const;      // 拾取段：只拾取模板恒在；引导对位 / 贴装按 sections.bPick
 };
 
 // 20261010 ZJH 从工位取装配定义：工位不是装配工位或段读不进来时返回 false

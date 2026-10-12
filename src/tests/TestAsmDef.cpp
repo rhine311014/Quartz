@@ -951,3 +951,162 @@ TEST_CASE("Q9b-T2 assembly def: calib role validation — point must be 0 (other
     d.vecPositions[2].bCalibBase = false;   // 20261012 ZJH 没设基准位时数值不看
     CHECK(why(d).isEmpty());
 }
+
+// ============================================================================
+// 20261013 ZJH Q9c-T2 用途「料」、三种模板、拾取段开关（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1–§2、裁定 Q9c-R1 / R2 / R13）
+// ============================================================================
+
+namespace {
+
+// 20261013 ZJH 引导对位 + 拾取段：两点四位置 + 两个料 Mark（料的 Mark 序号 1 / 2 与目标 / 对象的点号 1 / 2 撞号也不相干）
+AssemblyDef pickDef() {
+    AssemblyDef d = twoPointDef();
+    d.sections.bPick = true;
+    d.vecPositions << pos(QStringLiteral("料1"), QStringLiteral("相机3"), AsmRole::Part, 1) << pos(QStringLiteral("料2"), QStringLiteral("相机3"), AsmRole::Part, 2);
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("Q9c-T2 part role: reads and writes \"part\", the point defaults to 1, an unknown role lists part among the four") {
+    AssemblyDef d;
+    QString strErr;
+    const QJsonObject o = obj(R"({"positions": [{"name": "L", "camera": "c", "role": "part"}]})");
+    REQUIRE(AssemblyDef::fromJson(o, &d, &strErr));
+    REQUIRE(d.vecPositions.size() == 1);
+    CHECK(d.vecPositions.at(0).eRole == AsmRole::Part);
+    CHECK(d.vecPositions.at(0).nPoint == 1);
+    const QJsonArray arr = d.toJson().value(QStringLiteral("positions")).toArray();
+    REQUIRE(arr.size() == 1);
+    CHECK(arr.at(0).toObject().value(QStringLiteral("role")).toString() == QStringLiteral("part"));
+    AssemblyDef bad;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "P", "camera": "C", "role": "tray"}]})"), &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("part")));
+    CHECK(roleText(AsmRole::Part) == QStringLiteral("料"));
+}
+
+TEST_CASE("Q9c-T2 templates: guidePlace / place / pick validate, anything else is refused naming the three; which sections each one has") {
+    AssemblyDef g = twoPointDef();   // 20261013 ZJH 引导对位
+    CHECK(why(g).isEmpty());
+    CHECK(g.hasCore());
+    CHECK(g.hasLoop());
+    CHECK(g.hasRecheck());
+    CHECK_FALSE(g.hasPick());
+    g.sections.bLoop = false;
+    g.sections.bRecheck = false;
+    CHECK_FALSE(g.hasLoop());
+    CHECK_FALSE(g.hasRecheck());
+    AssemblyDef pl = twoPointDef();   // 20261013 ZJH 贴装：闭环开着也不生成
+    pl.strTemplate = kAsmTemplatePlace;
+    CHECK(why(pl).isEmpty());
+    CHECK(pl.hasCore());
+    CHECK_FALSE(pl.hasLoop());
+    CHECK(pl.hasRecheck());
+    CHECK_FALSE(pl.hasPick());
+    pl.sections.bPick = true;   // 20261013 ZJH 贴装 + 拾取
+    CHECK(pl.hasPick());
+    AssemblyDef pk;   // 20261013 ZJH 只拾取：拾取段恒在，没有核心 / 闭环 / 复检（sections 的开关不看）
+    pk.strTemplate = kAsmTemplatePick;
+    pk.vecPositions = {pos(QStringLiteral("料1"), QStringLiteral("相机1"), AsmRole::Part, 1)};
+    CHECK(why(pk).isEmpty());
+    CHECK_FALSE(pk.hasCore());
+    CHECK_FALSE(pk.hasLoop());
+    CHECK_FALSE(pk.hasRecheck());
+    CHECK(pk.hasPick());
+    AssemblyDef x = twoPointDef();
+    x.strTemplate = QStringLiteral("glue");
+    const QString strWhy = why(x);
+    CHECK(strWhy.contains(QStringLiteral("glue")));
+    CHECK(strWhy.contains(QStringLiteral("guidePlace")));
+    CHECK(strWhy.contains(QStringLiteral("place")));
+    CHECK(strWhy.contains(QStringLiteral("pick")));
+}
+
+TEST_CASE("Q9c-T2 sections.pick: written only when on, read back; an old plan without it stays byte-identical") {
+    AssemblyDef d = pickDef();
+    const QJsonObject o = d.toJson();
+    CHECK(o.value(QStringLiteral("sections")).toObject().value(QStringLiteral("pick")).toBool());
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &back, &strErr));
+    CHECK(back.sections.bPick);
+    CHECK(bytesOf(back.toJson()) == bytesOf(o));
+    const QJsonObject oOld = twoPointDef().toJson();   // 20261013 ZJH 没开拾取：不写 sections
+    CHECK_FALSE(oOld.contains(QStringLiteral("sections")));
+    AssemblyDef badType;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"sections": {"pick": 1}})"), &badType, &strErr));
+    CHECK(strErr.contains(QStringLiteral("sections.pick")));
+}
+
+TEST_CASE("Q9c-T2 part rules: parts need a pick section and the other way round; at most two; Mark numbers 1 then 2; pick-only has no target / object; guide / place need them") {
+    CHECK(why(pickDef()).isEmpty());   // 20261013 ZJH 料的序号 1 / 2 与目标 / 对象的点 1 / 2 不相干
+    AssemblyDef noSec = pickDef();     // 20261013 ZJH 有料没拾取段
+    noSec.sections.bPick = false;
+    QString strWhy = why(noSec);
+    CHECK(strWhy.contains(QStringLiteral("料1")));
+    CHECK(strWhy.contains(QStringLiteral("拾取")));
+    AssemblyDef noPart = twoPointDef();   // 20261013 ZJH 有拾取段没料
+    noPart.sections.bPick = true;
+    CHECK(why(noPart).contains(QStringLiteral("料位置")));
+    AssemblyDef three = pickDef();   // 20261013 ZJH 三个料
+    three.vecPositions << pos(QStringLiteral("料3"), QStringLiteral("相机3"), AsmRole::Part, 2);
+    CHECK(why(three).contains(QStringLiteral("至多 2 个")));
+    AssemblyDef dup = pickDef();   // 20261013 ZJH 两个都是 1
+    dup.vecPositions.last().nPoint = 1;
+    strWhy = why(dup);
+    CHECK(strWhy.contains(QStringLiteral("料1")));
+    CHECK(strWhy.contains(QStringLiteral("料2")));
+    AssemblyDef one2 = pickDef();   // 20261013 ZJH 只一个料、序号是 2
+    one2.vecPositions.removeAt(4);
+    strWhy = why(one2);
+    CHECK(strWhy.contains(QStringLiteral("料2")));
+    CHECK(strWhy.contains(QStringLiteral("序号要是 1")));
+    AssemblyDef big = pickDef();   // 20261013 ZJH 序号越界
+    big.vecPositions.last().nPoint = 3;
+    CHECK(why(big).contains(QStringLiteral("只能 1 或 2")));
+    AssemblyDef zero = pickDef();
+    zero.vecPositions.last().nPoint = 0;
+    CHECK(why(zero).contains(QStringLiteral("只能 1 或 2")));
+    AssemblyDef pk;   // 20261013 ZJH 只拾取却有目标
+    pk.strTemplate = kAsmTemplatePick;
+    pk.vecPositions = {pos(QStringLiteral("料1"), QStringLiteral("相机1"), AsmRole::Part, 1), pos(QStringLiteral("目标1"), QStringLiteral("相机2"), AsmRole::Target, 1)};
+    strWhy = why(pk);
+    CHECK(strWhy.contains(QStringLiteral("目标1")));
+    CHECK(strWhy.contains(QStringLiteral("只拾取")));
+    AssemblyDef pkNo;   // 20261013 ZJH 只拾取却没料、只有一个标定点：照样拒（先撞上「只有标定点的相机」那条）
+    pkNo.strTemplate = kAsmTemplatePick;
+    pkNo.vecPositions = {pos(QStringLiteral("标定1"), QStringLiteral("相机1"), AsmRole::Calib, 0)};
+    CHECK_FALSE(why(pkNo).isEmpty());
+    AssemblyDef gNoCore;   // 20261013 ZJH 引导对位 + 拾取，却只有料
+    gNoCore.sections.bPick = true;
+    gNoCore.vecPositions = {pos(QStringLiteral("料1"), QStringLiteral("相机1"), AsmRole::Part, 1)};
+    CHECK(why(gNoCore).contains(QStringLiteral("目标与对象")));
+    AssemblyDef calibPart;   // 20261013 ZJH 只拍料的相机加标定点：料算生产用途，合法
+    calibPart.strTemplate = kAsmTemplatePick;
+    calibPart.vecPositions = {pos(QStringLiteral("料1"), QStringLiteral("相机1"), AsmRole::Part, 1), pos(QStringLiteral("标定1"), QStringLiteral("相机1"), AsmRole::Calib, 0)};
+    CHECK(why(calibPart).isEmpty());
+}
+
+TEST_CASE("Q9c-T2 points() and pairing ignore parts; a part slot is fine at stage 1, refused at stage 4; pick-only refuses any stage-4 slot") {
+    const AssemblyDef d = pickDef();
+    CHECK(d.points() == QVector<int>{1, 2});   // 20261013 ZJH 不含料的序号（这里撞号，去重之后看不出——下面换一个只有点 1 的）
+    AssemblyDef one = d;
+    one.vecPositions.removeAt(3);   // 20261013 ZJH 去掉点 2 的对象与目标
+    one.vecPositions.removeAt(1);
+    CHECK(one.points() == QVector<int>{1});   // 20261013 ZJH 料 2 不算点 2
+    CHECK(why(one).isEmpty());                // 20261013 ZJH 点 2 不会被当成缺目标 / 对象
+    AssemblyDef s1 = pickDef();
+    s1.vecSlots = {slot(QStringLiteral("来料读码"), 1, QStringLiteral("料1"), QStringLiteral("DataCode"), AsmSlotMode::Affect)};
+    CHECK(why(s1).isEmpty());
+    AssemblyDef s4 = pickDef();
+    s4.vecSlots = {slot(QStringLiteral("质检"), 4, QStringLiteral("料1"), QStringLiteral("Blob"), AsmSlotMode::Record)};
+    const QString strWhy = why(s4);
+    CHECK(strWhy.contains(QStringLiteral("料1")));
+    CHECK(strWhy.contains(QStringLiteral("来料预检")));
+    AssemblyDef pk;   // 20261013 ZJH 只拾取没有复检段：阶段 4 一律拒（复检开关是 true 也一样）
+    pk.strTemplate = kAsmTemplatePick;
+    pk.vecPositions = {pos(QStringLiteral("料1"), QStringLiteral("相机1"), AsmRole::Part, 1)};
+    pk.vecSlots = {slot(QStringLiteral("质检"), 4, QStringLiteral("料1"), QStringLiteral("Blob"), AsmSlotMode::Record)};
+    CHECK(pk.sections.bRecheck);
+    CHECK(why(pk).contains(QStringLiteral("复检段")));
+}

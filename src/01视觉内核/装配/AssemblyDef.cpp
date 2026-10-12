@@ -81,8 +81,9 @@ QString roleKey(AsmRole e) {
     case AsmRole::Target: return QStringLiteral("target");
     case AsmRole::Object: return QStringLiteral("object");
     case AsmRole::Calib: return QStringLiteral("calib");
+    case AsmRole::Part: return QStringLiteral("part");   // 20261013 ZJH Q9c-T2 料
     }
-    return QStringLiteral("target");   // 20261012 ZJH 越界整数（读入只认三种，到不了这里）
+    return QStringLiteral("target");   // 20261012 ZJH 越界整数（读入只认四种，到不了这里）
 }
 QString mountKey(AsmMount e) { return e == AsmMount::Follow ? QStringLiteral("follow") : QStringLiteral("fixed"); }
 
@@ -251,7 +252,8 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
     if (strRole == QStringLiteral("target")) p.eRole = AsmRole::Target;
     else if (strRole == QStringLiteral("object")) p.eRole = AsmRole::Object;
     else if (strRole == QStringLiteral("calib")) p.eRole = AsmRole::Calib;
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object / calib）").arg(strPath, strRole));
+    else if (strRole == QStringLiteral("part")) p.eRole = AsmRole::Part;   // 20261013 ZJH Q9c-T2 料（点号缺省 1 = 第一个料 Mark）
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object / calib / part）").arg(strPath, strRole));
     if (p.eRole == AsmRole::Calib) p.nPoint = 0;   // 20261012 ZJH Q9b-T2 标定点不配对：没写点号按 0
     if (!readInt(o, QStringLiteral("point"), strPath + QStringLiteral(".point"), &p.nPoint, pErr)) return false;
     QString strMount = mountKey(p.eMount);   // 20261010 ZJH 安装写法（缺省 fixed）
@@ -567,6 +569,7 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readObject(o, QStringLiteral("sections"), &oSec, pErr)) return false;
     if (!readBool(oSec, QStringLiteral("loop"), QStringLiteral("sections.loop"), &d.sections.bLoop, pErr)) return false;
     if (!readBool(oSec, QStringLiteral("recheck"), QStringLiteral("sections.recheck"), &d.sections.bRecheck, pErr)) return false;
+    if (!readBool(oSec, QStringLiteral("pick"), QStringLiteral("sections.pick"), &d.sections.bPick, pErr)) return false;   // 20261013 ZJH Q9c-T2 拾取段（缺键 = 不生成）
     // 20261012 ZJH Q8 机台设置（缺 = 缺省；类型不对点名完整路径）
     // 20261012 ZJH Q8 评审 A-I3：machine 段读坏只丢这一段（只管显示，不能让工位装不上，ADR 0015）——取缺省、原值留进 extra 原样往返、
     // 原因记在 strMachineErr 交给示意说明；用户在机台页改一次设置时 setAssemblyMachine 用新值覆盖
@@ -691,6 +694,7 @@ QJsonObject AssemblyDef::toJson() const {
     QJsonObject oSec;
     if (!sections.bLoop) oSec.insert(QStringLiteral("loop"), false);
     if (!sections.bRecheck) oSec.insert(QStringLiteral("recheck"), false);
+    if (sections.bPick) oSec.insert(QStringLiteral("pick"), true);   // 20261013 ZJH Q9c-T2 拾取段缺省不生成：只在开着时写
     if (!oSec.isEmpty()) o.insert(QStringLiteral("sections"), oSec);
     // 20261012 ZJH Q8 机台设置：只写不是缺省的段（没设过的老方案存一次不多一个键）
     const QJsonObject oMachine = writeMachine(machine);
@@ -699,9 +703,9 @@ QJsonObject AssemblyDef::toJson() const {
 }
 
 bool AssemblyDef::validate(QString* pErr) const {
-    // 20261010 ZJH ① 工艺模板：Q1 只有引导贴装
-    if (strTemplate != QStringLiteral("guidePlace")) {
-        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）").arg(strTemplate));
+    // 20261010 ZJH ① 工艺模板：20261013 ZJH Q9c-T2 三种（引导对位 / 贴装 / 只拾取）
+    if (strTemplate != kAsmTemplateGuide && strTemplate != kAsmTemplatePlace && strTemplate != kAsmTemplatePick) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工艺模板「%1」不认识（guidePlace 引导对位 / place 贴装 / pick 只拾取）").arg(strTemplate));
     }
     // 20261010 ZJH ② 品种表：非空、名字非空且唯一、当前下标在范围内
     if (lstProducts.isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "品种表不能为空"));
@@ -732,6 +736,11 @@ bool AssemblyDef::validate(QString* pErr) const {
         if (p.eRole == AsmRole::Calib) {
             if (p.nPoint != 0) {
                 return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是标定点：点号要填 0（标定点不配对，现在是 %2）").arg(p.strName).arg(p.nPoint));
+            }
+        } else if (p.eRole == AsmRole::Part) {
+            // 20261013 ZJH Q9c-T2 料：点号是料 Mark 的序号（与目标 / 对象的点号互不相干，裁定 Q9c-R13）
+            if (p.nPoint < 1 || p.nPoint > kAsmMaxPartMarks) {
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是料：点号是料 Mark 的序号，只能 1 或 2（现在 %2）").arg(p.strName).arg(p.nPoint));
             }
         } else if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」的点号 %2 越界（1–8）").arg(p.strName).arg(p.nPoint));
@@ -773,12 +782,45 @@ bool AssemblyDef::validate(QString* pErr) const {
             }
         }
     }
+    // 20261013 ZJH Q9c-T2 ④c 料与模板（裁定 Q9c-R1 / R2 / R13）：只拾取不拍目标 / 对象；引导对位 / 贴装要有目标与对象；
+    // 有拾取段就要有料、没有就不许有料；料至多 2 个、Mark 序号从 1 起不重
+    {
+        QVector<const AsmPosition*> vecParts;          // 20261013 ZJH 料位置（位置表顺序）
+        const AsmPosition* pCore = nullptr;            // 20261013 ZJH 第一个目标 / 对象位置
+        for (const AsmPosition& p : vecPositions) {
+            if (p.eRole == AsmRole::Part) vecParts << &p;
+            else if ((p.eRole == AsmRole::Target || p.eRole == AsmRole::Object) && !pCore) pCore = &p;
+        }
+        if (!hasCore() && pCore) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "只拾取的工位不拍目标 / 对象：拍照位置「%1」改成料，或在向导第 1 步选引导对位 / 贴装").arg(pCore->strName));
+        }
+        if (hasCore() && !pCore) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "引导对位 / 贴装要有目标与对象位置（至少一个点）；只做拾取请在向导第 1 步只按「拾取」"));
+        }
+        if (hasPick() && vecParts.isEmpty()) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拾取段要有料位置（料盘里待抓零件的 Mark）：在位置表里把一行的用途选成「料」"));
+        }
+        if (!hasPick() && !vecParts.isEmpty()) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是料，但这个工位没有拾取段：在向导第 1 步按下「拾取」，或把它改成别的用途").arg(vecParts.first()->strName));
+        }
+        if (vecParts.size() > kAsmMaxPartMarks) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "料位置有 %1 个：料至多 2 个 Mark（一个带角度，或两个连线定朝向）").arg(vecParts.size()));
+        }
+        if (vecParts.size() == 2 && vecParts.at(0)->nPoint == vecParts.at(1)->nPoint) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "料位置「%1」与「%2」的 Mark 序号都是 %3（两个料 Mark 要分别是 1 与 2）")
+                                  .arg(vecParts.at(0)->strName, vecParts.at(1)->strName).arg(vecParts.at(0)->nPoint));
+        }
+        if (vecParts.size() == 1 && vecParts.at(0)->nPoint != 1) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "料只有一个位置「%1」时 Mark 序号要是 1（现在 %2）").arg(vecParts.at(0)->strName).arg(vecParts.at(0)->nPoint));
+        }
+    }
     // 20261010 ZJH ⑤ 点号配对：每个用到的点恰好一个目标位置、一个对象位置（按点号升序报，报出来的点号可复现）
     for (int nPoint : points()) {
         int nTargets = 0;   // 20261010 ZJH 这一点的目标位置数
         int nObjects = 0;   // 20261010 ZJH 这一点的对象位置数
         for (const AsmPosition& p : vecPositions) {
             if (p.nPoint != nPoint) continue;   // 20261010 ZJH 别的点
+            if (p.eRole != AsmRole::Target && p.eRole != AsmRole::Object) continue;   // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号、不配对（标定点点号 0 本来就到不了）
             if (p.eRole == AsmRole::Target) ++nTargets;   // 20261010 ZJH 目标
             else ++nObjects;                              // 20261010 ZJH 对象（20261012 ZJH Q9b-T2 标定点点号恒 0，points() 不含 0，到不了这里）
         }
@@ -918,13 +960,18 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261011 ZJH Q2a 评审 I5：贴后质检（阶段 4）只在复检时跑，复检只拍对象位置——挂在目标位置上永远不跑，直接拒并说清
         // 20261011 ZJH Q2e 评审 I1：贴后质检卡槽只在复检时跑——没生成复检段它就永远不跑、也不报错（以为在做质检，其实没做）。
         // 向导关复检、阶段板往阶段 4 挂卡槽都过这里：当场拒、点名卡槽、说怎么办
-        if (s.nStage == 4 && !sections.bRecheck) {
+        if (s.nStage == 4 && !hasRecheck()) {   // 20261013 ZJH Q9c-T2 按模板问（只拾取没有复检段）
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在贴后质检（阶段 4）：这个工位没生成复检段，它永远跑不了——在向导第 1 步勾回「复检」，或先摘掉它")
                                   .arg(s.strName));
         }
         // 20261012 ZJH Q9b-T2 标定点只在标定走位时拍（阶段门关着），挂在它上面的卡槽永远跑不了
         if (pPos->eRole == AsmRole::Calib) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在标定点「%2」上：标定点只在标定走位时拍，卡槽永远跑不了（挂到目标 / 对象位置上）")
+                                  .arg(s.strName, s.strPosition));
+        }
+        // 20261013 ZJH Q9c-T2 料只在拾取时拍（拍照阶段 Pick 只开来料预检门），贴后质检跑不到
+        if (s.nStage == 4 && pPos->eRole == AsmRole::Part) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」挂在料位置「%2」的贴后质检上：料只在拾取时拍，贴后质检跑不到（挂到阶段 1 来料预检）")
                                   .arg(s.strName, s.strPosition));
         }
         if (s.nStage == 4 && pPos->eRole == AsmRole::Target) {
@@ -942,10 +989,16 @@ bool AssemblyDef::validate(QString* pErr) const {
     return true;   // 20261010 ZJH 全部规则通过
 }
 
+bool AssemblyDef::hasCore() const { return strTemplate != kAsmTemplatePick; }   // 20261013 ZJH Q9c-T2 只拾取没有核心段
+bool AssemblyDef::hasLoop() const { return strTemplate == kAsmTemplateGuide && sections.bLoop; }   // 20261013 ZJH Q9c-T2 贴装开环、只拾取没有
+bool AssemblyDef::hasRecheck() const { return hasCore() && sections.bRecheck; }                    // 20261013 ZJH Q9c-T2 复检跟着核心段
+bool AssemblyDef::hasPick() const { return strTemplate == kAsmTemplatePick || sections.bPick; }     // 20261013 ZJH Q9c-T2 只拾取恒有
+
 QVector<int> AssemblyDef::points() const {
     QVector<int> vec;   // 20261010 ZJH 点号
     for (const AsmPosition& p : vecPositions) {
         if (p.eRole == AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T2 标定点不配对（点号 0）
+        if (p.eRole == AsmRole::Part) continue;    // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号、不配对（裁定 Q9c-R13）
         vec.push_back(p.nPoint);                   // 20261010 ZJH 收集
     }
     std::sort(vec.begin(), vec.end());                                   // 20261010 ZJH 升序

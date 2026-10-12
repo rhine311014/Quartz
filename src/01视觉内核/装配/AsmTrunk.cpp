@@ -29,6 +29,11 @@ QString tableText(const AssemblyDef& def) {
             lst << QStringLiteral("%1(%2,标定点%3)").arg(p.strName, p.strCamera, strBase);   // i18n: skip（审计照旧中文）
             continue;
         }
+        // 20261013 ZJH Q9c-T2 料：点号是料 Mark 的序号
+        if (p.eRole == AsmRole::Part) {
+            lst << QStringLiteral("%1(%2,料,Mark%3%4)").arg(p.strName, p.strCamera).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
+            continue;
+        }
         const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
         lst << QStringLiteral("%1(%2,%3,点%4%5)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
     }
@@ -167,25 +172,35 @@ QString sectionField(AsmSection eSection) {
 
 bool sectionPresent(const AssemblyDef& def, AsmSection eSection) {
     switch (eSection) {
-    case AsmSection::Loop: return def.sections.bLoop;         // 20261011 ZJH 闭环段：可选
-    case AsmSection::Recheck: return def.sections.bRecheck;   // 20261011 ZJH 复检段：可选
+    case AsmSection::Loop: return def.hasLoop();         // 20261011 ZJH 闭环段：可选；20261013 ZJH Q9c-T2 按模板问（贴装、只拾取没有）
+    case AsmSection::Recheck: return def.hasRecheck();   // 20261011 ZJH 复检段：可选；20261013 ZJH Q9c-T2 按模板问（只拾取没有）
     case AsmSection::Target:
     case AsmSection::Object:
-    case AsmSection::Compute:
-    case AsmSection::Calib: return true;                      // 20261011 ZJH 其余段总在
+    case AsmSection::Compute: return def.hasCore();           // 20261013 ZJH Q9c-T2 只拾取没有核心段
+    case AsmSection::Calib: return true;                      // 20261011 ZJH 标定段总在
     }
     return true;   // 20261011 ZJH 越界值：按在算（不凭空拿掉）
 }
 
 bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy) {
     // 20261011 ZJH 全流程 = 拍目标 + 闭环 + 复检：没有闭环就没有「全流程」可言；复检段有就跑、没有照样能发
-    if (eAction == AsmAction::Full && !def.sections.bLoop) {
+    // 20261013 ZJH Q9c-T2 只拾取：拍目标 / 拍对象 / 计算 / 复检 / 全流程都没有（主干里没有这几段）
+    const bool bCoreAction = eAction == AsmAction::Target || eAction == AsmAction::Object || eAction == AsmAction::Compute || eAction == AsmAction::Recheck
+                             || eAction == AsmAction::Full;
+    if (bCoreAction && !def.hasCore()) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位只拾取：「%1」发不了（要对位 / 贴装请在向导第 1 步选引导对位或贴装）").arg(actionText(eAction));
+        return false;
+    }
+    if (eAction == AsmAction::Full && !def.hasLoop()) {   // 20261013 ZJH Q9c-T2 按模板问
         if (pWhy) {
-            *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
+            // 20261013 ZJH Q9c-T2 贴装不生成闭环段：加不回来，原因照实说
+            *pWhy = def.strTemplate == kAsmTemplatePlace
+                        ? QCoreApplication::translate("AsmTrunk", "贴装不生成闭环段（零件放下后，上看相机拍不到它）：「全流程」发不了——用「计算」给出放置位姿")
+                        : QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
         }
         return false;
     }
-    if (eAction == AsmAction::Recheck && !def.sections.bRecheck) {
+    if (eAction == AsmAction::Recheck && !def.hasRecheck()) {   // 20261013 ZJH Q9c-T2 按模板问
         if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成复检段：「复检」发不了——在向导第 1 步勾上「复检」");
         return false;
     }

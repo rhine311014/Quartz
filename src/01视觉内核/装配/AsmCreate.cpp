@@ -345,6 +345,19 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
 }
 
 int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
+    // 20261013 ZJH Q9c-T2 料：点号是料 Mark 的序号——给还没用的那个（1 优先；两个都用了给 2，校验会点名重了）
+    if (eRole == AsmRole::Part) {
+        bool arrUsed[kAsmMaxPartMarks + 1] = {};   // 20261013 ZJH 序号 1 / 2 用了没有
+        for (int i = 0; i < def.vecPositions.size(); ++i) {
+            const AsmPosition& p = def.vecPositions.at(i);
+            if (i == nSkipRow || p.eRole != AsmRole::Part) continue;   // 20261013 ZJH 正在换的这一行 / 别的用途
+            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPartMarks) arrUsed[p.nPoint] = true;
+        }
+        for (int n = 1; n <= kAsmMaxPartMarks; ++n) {
+            if (!arrUsed[n]) return n;   // 20261013 ZJH 第一个没用的
+        }
+        return kAsmMaxPartMarks;
+    }
     if (eRole != AsmRole::Target && eRole != AsmRole::Object) return 0;   // 20261013 ZJH 标定点不配对
     const AsmRole eOther = eRole == AsmRole::Target ? AsmRole::Object : AsmRole::Target;   // 20261013 ZJH 伴的用途
     int arrThis[kAsmMaxPoints + 1] = {};    // 20261013 ZJH 每个点上这个用途有几行
@@ -353,7 +366,8 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
     for (int i = 0; i < def.vecPositions.size(); ++i) {
         if (i == nSkipRow) continue;   // 20261013 ZJH 正在换的这一行不算
         const AsmPosition& p = def.vecPositions.at(i);
-        if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) continue;   // 20261013 ZJH 标定点 / 越界
+        if (p.eRole != AsmRole::Target && p.eRole != AsmRole::Object) continue;   // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号（不算点号）、标定点不配对
+        if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) continue;   // 20261013 ZJH 越界
         if (p.eRole == eRole) ++arrThis[p.nPoint];
         else if (p.eRole == eOther) ++arrOther[p.nPoint];
         nMax = std::max(nMax, p.nPoint);

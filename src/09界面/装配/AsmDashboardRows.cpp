@@ -215,7 +215,7 @@ AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwm
         l.strText = QCoreApplication::translate("AsmDashboardRows", "装配工位没装配上：看不到 EWMA 偏置");
         return l;   // 20261012 ZJH 返回：没装配
     }
-    if (!def.sections.bRecheck) {   // 20261012 ZJH Q7 评审 B-M3：没生成复检段，开着也学不到
+    if (!def.hasRecheck()) {   // 20261012 ZJH Q7 评审 B-M3：没生成复检段，开着也学不到（20261013 ZJH Q9c-T2 按模板问）
         l.strText = QCoreApplication::translate("AsmDashboardRows", "这个工位没生成复检段：EWMA 偏置学不了");
         return l;   // 20261012 ZJH 返回：没有复检段
     }
