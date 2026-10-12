@@ -291,6 +291,72 @@ QJsonObject writeSlot(const AsmSlot& s) {
 }
 
 // 20261010 ZJH 读运动输出段（含仿真平台）
+// 20261012 ZJH Q8 读机台设置（键 machine：{dxf: {file, source, follow, x, y, deg}, robot: {on, x, y, rMin, rMax}}）。
+// 缺键取缺省；类型不对点名完整路径（machine.dxf.x 这样）；范围不在这里核（validate 管，见 AsmMachineDef 头注）
+bool readMachine(const QJsonObject& o, AsmMachineDef* pOut, QString* pErr) {
+    if (!o.contains(QStringLiteral("machine"))) return true;   // 20261012 ZJH 缺：缺省
+    const QJsonValue v = o.value(QStringLiteral("machine"));   // 20261012 ZJH 原值
+    const QString strObj = QCoreApplication::translate("AssemblyDef", "对象");   // 20261012 ZJH 期望类型的说法
+    if (!v.isObject()) return fail(pErr, wrongType(QStringLiteral("machine"), strObj));
+    const QJsonObject oM = v.toObject();   // 20261012 ZJH 机台段
+    AsmMachineDef m;                       // 20261012 ZJH 缺省起
+    // 20261012 ZJH 工件外形段
+    if (oM.contains(QStringLiteral("dxf"))) {
+        const QJsonValue vD = oM.value(QStringLiteral("dxf"));
+        if (!vD.isObject()) return fail(pErr, wrongType(QStringLiteral("machine.dxf"), strObj));
+        const QJsonObject oD = vD.toObject();
+        if (!readString(oD, QStringLiteral("file"), QStringLiteral("machine.dxf.file"), &m.strDxfFile, pErr)) return false;
+        if (!readString(oD, QStringLiteral("source"), QStringLiteral("machine.dxf.source"), &m.strDxfSource, pErr)) return false;
+        if (!readBool(oD, QStringLiteral("follow"), QStringLiteral("machine.dxf.follow"), &m.bDxfFollow, pErr)) return false;
+        if (!readDouble(oD, QStringLiteral("x"), QStringLiteral("machine.dxf.x"), &m.dDxfX, pErr)) return false;
+        if (!readDouble(oD, QStringLiteral("y"), QStringLiteral("machine.dxf.y"), &m.dDxfY, pErr)) return false;
+        if (!readDouble(oD, QStringLiteral("deg"), QStringLiteral("machine.dxf.deg"), &m.dDxfDeg, pErr)) return false;
+    }
+    // 20261012 ZJH 机械手范围段
+    if (oM.contains(QStringLiteral("robot"))) {
+        const QJsonValue vR = oM.value(QStringLiteral("robot"));
+        if (!vR.isObject()) return fail(pErr, wrongType(QStringLiteral("machine.robot"), strObj));
+        const QJsonObject oR = vR.toObject();
+        if (!readBool(oR, QStringLiteral("on"), QStringLiteral("machine.robot.on"), &m.bRobot, pErr)) return false;
+        if (!readDouble(oR, QStringLiteral("x"), QStringLiteral("machine.robot.x"), &m.dRobotX, pErr)) return false;
+        if (!readDouble(oR, QStringLiteral("y"), QStringLiteral("machine.robot.y"), &m.dRobotY, pErr)) return false;
+        if (!readDouble(oR, QStringLiteral("rMin"), QStringLiteral("machine.robot.rMin"), &m.dRobotRMin, pErr)) return false;
+        if (!readDouble(oR, QStringLiteral("rMax"), QStringLiteral("machine.robot.rMax"), &m.dRobotRMax, pErr)) return false;
+    }
+    *pOut = m;     // 20261012 ZJH 全部读成才写出
+    return true;   // 20261012 ZJH 成功
+}
+
+// 20261012 ZJH Q8 写机台设置：只写不是缺省的那一段；两段都是缺省给空对象（调用方据此不写 machine 键）
+QJsonObject writeMachine(const AsmMachineDef& m) {
+    const AsmMachineDef d0;   // 20261012 ZJH 缺省
+    QJsonObject o;            // 20261012 ZJH 结果
+    const bool bDxfDefault = m.strDxfFile == d0.strDxfFile && m.strDxfSource == d0.strDxfSource && m.bDxfFollow == d0.bDxfFollow
+                             && m.dDxfX == d0.dDxfX && m.dDxfY == d0.dDxfY && m.dDxfDeg == d0.dDxfDeg;   // 20261012 ZJH 工件外形段是缺省
+    if (!bDxfDefault) {
+        QJsonObject oD;
+        oD.insert(QStringLiteral("file"), m.strDxfFile);
+        oD.insert(QStringLiteral("source"), m.strDxfSource);
+        oD.insert(QStringLiteral("follow"), m.bDxfFollow);
+        oD.insert(QStringLiteral("x"), m.dDxfX);
+        oD.insert(QStringLiteral("y"), m.dDxfY);
+        oD.insert(QStringLiteral("deg"), m.dDxfDeg);
+        o.insert(QStringLiteral("dxf"), oD);
+    }
+    const bool bRobotDefault = m.bRobot == d0.bRobot && m.dRobotX == d0.dRobotX && m.dRobotY == d0.dRobotY
+                               && m.dRobotRMin == d0.dRobotRMin && m.dRobotRMax == d0.dRobotRMax;   // 20261012 ZJH 机械手段是缺省
+    if (!bRobotDefault) {
+        QJsonObject oR;
+        oR.insert(QStringLiteral("on"), m.bRobot);
+        oR.insert(QStringLiteral("x"), m.dRobotX);
+        oR.insert(QStringLiteral("y"), m.dRobotY);
+        oR.insert(QStringLiteral("rMin"), m.dRobotRMin);
+        oR.insert(QStringLiteral("rMax"), m.dRobotRMax);
+        o.insert(QStringLiteral("robot"), oR);
+    }
+    return o;   // 20261012 ZJH 交回
+}
+
 bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     AsmMotionDef m;   // 20261010 ZJH 缺省值起
     QString strKind = motionKey(m.eKind);   // 20261010 ZJH 种类写法（缺省 none）
@@ -326,7 +392,7 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("template"), QStringLiteral("products"),
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
-                                           QStringLiteral("slots"), QStringLiteral("sections")};
+                                           QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine")};
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -416,6 +482,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readObject(o, QStringLiteral("sections"), &oSec, pErr)) return false;
     if (!readBool(oSec, QStringLiteral("loop"), QStringLiteral("sections.loop"), &d.sections.bLoop, pErr)) return false;
     if (!readBool(oSec, QStringLiteral("recheck"), QStringLiteral("sections.recheck"), &d.sections.bRecheck, pErr)) return false;
+    // 20261012 ZJH Q8 机台设置（缺 = 缺省；类型不对点名完整路径）
+    if (!readMachine(o, &d.machine, pErr)) return false;
     *pOut = d;     // 20261010 ZJH 全部读成才写出（失败不改输出）
     return true;   // 20261010 ZJH 成功
 }
@@ -489,6 +557,9 @@ QJsonObject AssemblyDef::toJson() const {
     if (!sections.bLoop) oSec.insert(QStringLiteral("loop"), false);
     if (!sections.bRecheck) oSec.insert(QStringLiteral("recheck"), false);
     if (!oSec.isEmpty()) o.insert(QStringLiteral("sections"), oSec);
+    // 20261012 ZJH Q8 机台设置：只写不是缺省的段（没设过的老方案存一次不多一个键）
+    const QJsonObject oMachine = writeMachine(machine);
+    if (!oMachine.isEmpty()) o.insert(QStringLiteral("machine"), oMachine);
     return o;   // 20261010 ZJH 返回
 }
 
@@ -706,6 +777,68 @@ bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pE
 void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def) {
     if (!pDef) return;   // 20261010 ZJH 防御：空指针什么都不做
     pDef->extra.insert(QLatin1String(vision::kAssemblyKey), def.toJson());   // 20261010 ZJH 写进 extra（工位因此成为装配工位）
+}
+
+bool AsmMachineDef::isDefault() const {
+    return *this == AsmMachineDef();   // 20261012 ZJH 逐字段等于缺省
+}
+
+bool AsmMachineDef::validate(QString* pErr) const {
+    constexpr double kFarMm = 100000.0;       // 20261012 ZJH 摆放与基座离原点的上限（mm）
+    constexpr double kRobotMaxMm = 5000.0;    // 20261012 ZJH 机械手外径上限（mm）
+    constexpr double kDegMax = 360.0;         // 20261012 ZJH 转角上限（度）
+    // 20261012 ZJH ① 有限数（逐项点名）
+    const std::pair<const char*, double> arrNum[] = {{"machine.dxf.x", dDxfX},          {"machine.dxf.y", dDxfY},
+                                                     {"machine.dxf.deg", dDxfDeg},      {"machine.robot.x", dRobotX},
+                                                     {"machine.robot.y", dRobotY},      {"machine.robot.rMin", dRobotRMin},
+                                                     {"machine.robot.rMax", dRobotRMax}};
+    for (const auto& kv : arrNum) {
+        if (!std::isfinite(kv.second)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "机台设置「%1」不是有限数").arg(QString::fromLatin1(kv.first)));
+        }
+    }
+    // 20261012 ZJH ② 工件外形的摆放
+    if (std::fabs(dDxfX) > kFarMm || std::fabs(dDxfY) > kFarMm) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工件外形的摆放 (%1, %2) 超出 ±100000 mm").arg(dDxfX).arg(dDxfY));
+    }
+    if (std::fabs(dDxfDeg) > kDegMax) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "工件外形的转角 %1° 超出 ±360°").arg(dDxfDeg));
+    }
+    // 20261012 ZJH ③ 机械手范围（关着也核：数存在方案里，打开时就要能用）
+    if (std::fabs(dRobotX) > kFarMm || std::fabs(dRobotY) > kFarMm) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "机械手基座 (%1, %2) 超出 ±100000 mm").arg(dRobotX).arg(dRobotY));
+    }
+    if (!(dRobotRMin >= 0.0 && dRobotRMin < dRobotRMax && dRobotRMax <= kRobotMaxMm)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "机械手范围要满足 0 ≤ 内径 < 外径 ≤ 5000 mm（现在内径 %1、外径 %2）")
+                              .arg(dRobotRMin).arg(dRobotRMax));
+    }
+    // 20261012 ZJH ④ 文件名：只许裸文件名（文件拷在工位数据目录里，带路径就可能指到别处）
+    if (!strDxfFile.isEmpty()) {
+        const bool bBad = strDxfFile.contains(QLatin1Char('/')) || strDxfFile.contains(QLatin1Char('\\')) || strDxfFile.contains(QLatin1Char(':'))
+                          || strDxfFile == QStringLiteral(".") || strDxfFile == QStringLiteral("..");   // 20261012 ZJH 路径分隔、盘符、上级目录
+        if (bBad) return fail(pErr, QCoreApplication::translate("AssemblyDef", "工件外形文件名「%1」只能是文件名（不能带路径）").arg(strDxfFile));
+    }
+    return true;   // 20261012 ZJH 合法
+}
+
+bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const AsmMachineDef& machine, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;   // 20261012 ZJH 工位
+    if (!pSt) {
+        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不在方案里").arg(strStation);
+        return false;   // 20261012 ZJH 不在：方案不动
+    }
+    if (!vision::isAssemblyStation(*pSt)) {
+        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不是装配工位").arg(strStation);
+        return false;   // 20261012 ZJH 普通工位：方案不动
+    }
+    if (!machine.validate(pErr)) return false;   // 20261012 ZJH 设置不合法：方案不动（不钳位，裁定 Q8-R7）
+    AssemblyDef def;   // 20261012 ZJH 现行定义
+    if (!assemblyDefOf(*pSt, &def, pErr)) return false;   // 20261012 ZJH 读不出：方案不动
+    if (def.machine == machine) return true;             // 20261012 ZJH 本来就是：不置脏
+    def.machine = machine;                               // 20261012 ZJH 换上
+    storeAssemblyDef(pSt, def);                          // 20261012 ZJH 写回工位 extra
+    pSol->markDirty();                                   // 20261012 ZJH 置脏（关程序时提示保存）
+    return true;   // 20261012 ZJH 成功
 }
 
 bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr) {

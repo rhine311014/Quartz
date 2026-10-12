@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 14:48 - Q8-T2 运控平台、机械手与机台设置
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmMachine.cpp`
+- **修改类型**: 新增
+- **修改内容**: 装配定义加机台设置 `machine`（工件外形文件与摆放、机械手工作范围；只写不是缺省的那一段，类型不对点名完整路径；校验不钳位，不进装配定义校验）与 `setAssemblyMachine`（不动方案的各条路、没变不置脏）；对位库导出 `stageAxisAlongX`；示意画运控平台（XYθ / θXY 原点的轴向箭头与转向、UVW 连接点 y 取反 / 轴名 / 正向按 σ / 台面框）与机械手圆环，设置坏了说明而不画，包围盒收它们。用例 6 条、变异 19 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 14:37 - Q8-T1 机台系几何与图幅入标定
 - **修改文件**: `src/01视觉内核/装配/AsmMachine.h/.cpp`（新增）, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`、`docs/superpowers/plans/2026-10-12-q8-machine-schematic.md`、`docs/superpowers/research/2026-10-12-q8-code-survey.md`（新增）
 - **修改类型**: 新增

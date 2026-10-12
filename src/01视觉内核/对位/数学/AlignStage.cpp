@@ -278,6 +278,12 @@ int stageAxisCount(const StageParam& param) {
     return 3;                                                                     // 20261011 ZJH XYθ、θXY：3 根
 }
 
+bool stageAxisAlongX(const StageParam& param, int nIndex) {
+    if (nIndex < 0 || nIndex >= stageAxisCount(param)) return false;                                  // 20261012 ZJH 越界
+    if (param.eKind == StageKind::Uvw) return uvwAxisDir(param.uvw.eLayout, nIndex) == AxisDir::X;   // 20261012 ZJH UVW：按构型
+    return nIndex == 0;                                                                               // 20261012 ZJH XYθ / θXY：只有第 0 根沿 X
+}
+
 std::string stageAxisName(const StageParam& param, int nIndex) {
     if (nIndex < 0 || nIndex >= stageAxisCount(param)) return std::string();   // 20261011 ZJH 越界：空串
     switch (param.eKind) {

@@ -108,6 +108,10 @@ std::string stageAxisName(const StageParam& param, int nIndex);
 // 20261011 ZJH 第 nIndex 根实轴是不是角度轴（单位度：XYθ 的 D、θXY 的 θ）；UVW 全是直线轴
 bool stageAxisIsAngle(const StageParam& param, int nIndex);
 
+// 20261012 ZJH Q8 第 nIndex 根直线轴沿平台哪个方向（机台示意画正向用）：真 = 沿 X，假 = 沿 Y。
+// XYθ / θXY：第 0 根 X、第 1 根 Y；UVW 按构型（X1X2Y = [X, X, Y]、XY1Y2 = [X, Y, Y]、X1X2Y1Y2 = [X, X, Y, Y]）。角度轴与越界返回假
+bool stageAxisAlongX(const StageParam& param, int nIndex);
+
 // 20261011 ZJH 参数不合法的种类（调用方据此写点名的文字；本库不写中文）
 enum class StageParamIssue : int {
     None = 0,            // 20261011 ZJH 合法

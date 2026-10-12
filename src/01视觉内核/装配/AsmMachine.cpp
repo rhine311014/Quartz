@@ -183,6 +183,44 @@ void buildBaselines(AsmMachineScene* pScene) {
     }
 }
 
+// 20261012 ZJH 运控平台（零位）：XYθ / θXY 在原点画 X、Y 正向与角度轴转向；UVW 画各连接点、轴名、正向与台面框
+void buildStage(const AssemblyDef& def, AsmMachineScene* pScene) {
+    const align::StageParam& st = def.stage;    // 20261012 ZJH 物理平台
+    const int nAxes = align::stageAxisCount(st);   // 20261012 ZJH 实轴根数
+    // 20261012 ZJH 轴向：XYθ 的实轴就是逻辑轴（在 platform.sign）；θXY 的物理轴向在 dxySign
+    const align::AxisSign sign = st.eKind == align::StageKind::Dxy ? st.dxySign : def.platform.sign;
+    for (int i = 0; i < nAxes; ++i) {
+        AsmMachineAxis a;   // 20261012 ZJH 这根轴
+        a.strName = QString::fromStdString(align::stageAxisName(st, i));   // 20261012 ZJH 轴名（数据，不译）
+        if (st.eKind == align::StageKind::Uvw) {
+            const align::UvwAxis& ax = st.uvw.arrAxis[static_cast<std::size_t>(i)];   // 20261012 ZJH 连接点与 σ
+            a.vAt = align::Vec2{ax.vLink.dX, -ax.vLink.dY};                              // 20261012 ZJH 算法方向 Y 向上 → 平台坐标 Y 向下
+            const double dSigma = ax.nSigma < 0 ? -1.0 : 1.0;                            // 20261012 ZJH σ
+            // 20261012 ZJH X 类实轴正向 = 平台 +X·σ；Y 类 = 算法 +Y·σ = 平台 −Y·σ
+            a.vDir = align::stageAxisAlongX(st, i) ? align::Vec2{dSigma, 0.0} : align::Vec2{0.0, -dSigma};
+        } else if (align::stageAxisIsAngle(st, i)) {
+            a.bAngle = true;                       // 20261012 ZJH 角度轴：画转向弧
+            a.nSign = sign.nD < 0 ? -1 : 1;        // 20261012 ZJH +1 = 正向顺时针
+        } else {
+            // 20261012 ZJH 直线轴：平台量 = s ⊙ 轴量
+            a.vDir = align::stageAxisAlongX(st, i) ? align::Vec2{sign.nX < 0 ? -1.0 : 1.0, 0.0} : align::Vec2{0.0, sign.nY < 0 ? -1.0 : 1.0};
+        }
+        pScene->vecAxes.push_back(a);
+    }
+    // 20261012 ZJH UVW 台面框：连接点的包围盒（左上 → 右上 → 右下 → 左下）
+    if (st.eKind == align::StageKind::Uvw && !pScene->vecAxes.isEmpty()) {
+        align::Vec2 vMin = pScene->vecAxes.front().vAt;   // 20261012 ZJH 包围盒
+        align::Vec2 vMax = vMin;
+        for (const AsmMachineAxis& a : pScene->vecAxes) {
+            vMin.dX = std::min(vMin.dX, a.vAt.dX);
+            vMin.dY = std::min(vMin.dY, a.vAt.dY);
+            vMax.dX = std::max(vMax.dX, a.vAt.dX);
+            vMax.dY = std::max(vMax.dY, a.vAt.dY);
+        }
+        pScene->vecTable = {vMin, align::Vec2{vMax.dX, vMin.dY}, vMax, align::Vec2{vMin.dX, vMax.dY}};
+    }
+}
+
 }   // namespace
 
 AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
@@ -196,6 +234,19 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
     buildFovs(in, &s);                 // 20261012 ZJH ① 相机视野
     buildMarks(in, &s);                // 20261012 ZJH ② Mark
     buildBaselines(&s);                // 20261012 ZJH ③ 基线
+    buildStage(*in.pDef, &s);          // 20261012 ZJH ⑤ 运控平台
+    // 20261012 ZJH ⑥ 机台设置：坏的说明而不画（裁定 Q8-R7）；好的才画机械手范围
+    const AsmMachineDef& m = in.pDef->machine;
+    QString strMachineErr;   // 20261012 ZJH 设置哪里不对
+    const bool bMachineOk = m.validate(&strMachineErr);
+    if (!bMachineOk) {
+        s.lstNotes << QCoreApplication::translate("AsmMachine", "机台设置有误（%1）：机械手范围与工件外形不画").arg(strMachineErr);
+    } else if (m.bRobot) {
+        s.bRobot = true;                                   // 20261012 ZJH 机械手工作范围（圆环）
+        s.vRobot = align::Vec2{m.dRobotX, m.dRobotY};
+        s.dRobotRMin = m.dRobotRMin;
+        s.dRobotRMax = m.dRobotRMax;
+    }
     // 20261012 ZJH ④ 最近一次拍照时的旋转中心：s⊙a（只 XY；D 不移动旋转中心），不在零位才另画
     if (in.pVars) {
         const align::Axis3& a = in.pVars->axisCurrent;
@@ -229,6 +280,16 @@ bool asmMachineBounds(const AsmMachineScene& scene, align::Vec2* pMin, align::Ve
     }
     for (const AsmMachineMark& m : scene.vecMarks) add(m.vPos);   // 20261012 ZJH Mark
     if (scene.bHasRotNow) add(scene.vRotNow);                      // 20261012 ZJH 最近拍照时的旋转中心
+    for (const AsmMachineAxis& a : scene.vecAxes) add(a.vAt);      // 20261012 ZJH 运控平台的轴（XYθ 在原点、UVW 在连接点）
+    for (const align::Vec2& v : scene.vecTable) add(v);            // 20261012 ZJH UVW 台面框
+    // 20261012 ZJH 机械手外圆的外接正方形
+    if (scene.bRobot) {
+        add(align::Vec2{scene.vRobot.dX - scene.dRobotRMax, scene.vRobot.dY - scene.dRobotRMax});
+        add(align::Vec2{scene.vRobot.dX + scene.dRobotRMax, scene.vRobot.dY + scene.dRobotRMax});
+    }
+    for (const QVector<align::Vec2>& line : scene.vecOutline) {
+        for (const align::Vec2& v : line) add(v);                  // 20261012 ZJH 工件外形
+    }
     if (!bAny) return false;   // 20261012 ZJH 只有原点：交给调用方用缺省范围
     if (pMin) *pMin = vMin;    // 20261012 ZJH 写出
     if (pMax) *pMax = vMax;

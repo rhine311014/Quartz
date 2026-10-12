@@ -8,7 +8,9 @@
 #include "AsmTestSupport.h"   // 虚拟场景、工步夹具
 #include "AsmTrunk.h"         // trunk::kCalibWalk：标定走位节点名
 #include "AsmVars.h"          // AsmVarsData：引擎变量
-#include "AssemblyDef.h"      // 装配定义
+#include "AssemblyDef.h"      // 装配定义、机台设置
+#include "Solution.h"         // 20261012 ZJH T2 setAssemblyMachine 写回方案
+#include "Station.h"          // 20261012 ZJH T2 isAssemblyStation
 
 #include <QDir>
 #include <QFile>
@@ -16,8 +18,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <initializer_list>
+#include <limits>
+#include <vector>
 
 using namespace quartz::assembly;
 namespace qal = quartz::align;
@@ -530,4 +536,273 @@ TEST_CASE("Q8-T1 bounds: field of view corners, marks and the origin are inside;
     CHECK(vMin.dY == 0.0);
     CHECK(vMax.dX == 3.0);
     CHECK(vMax.dY == 4.0);
+}
+
+// ============================================================================
+// 20261012 ZJH T2 运控平台、机械手与机台设置
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 找某名字的轴（没有返回 nullptr）
+const AsmMachineAxis* findAxis(const AsmMachineScene& s, const QString& strName) {
+    for (const AsmMachineAxis& a : s.vecAxes) {
+        if (a.strName == strName) return &a;
+    }
+    return nullptr;
+}
+
+// 20261012 ZJH 两个向量逐分量相等
+bool sameVec(const qal::Vec2& a, const qal::Vec2& b) { return a.dX == b.dX && a.dY == b.dY; }
+
+}   // namespace
+
+TEST_CASE("Q8-T2 machine def json: default writes no machine key; dxf-only / robot-only write only their part; round-trip equal; wrong types named with full path") {
+    AssemblyDef d;
+    CHECK(d.machine.isDefault());
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("machine")));   // 20261012 ZJH 缺省不写：老方案存一次不多一个键
+    AssemblyDef d1;   // 20261012 ZJH 只有工件外形
+    d1.machine.strDxfFile = QStringLiteral("workpiece.dxf");
+    d1.machine.strDxfSource = QStringLiteral("中框.dxf");
+    d1.machine.bDxfFollow = false;
+    d1.machine.dDxfX = 12.5;
+    d1.machine.dDxfY = -3.25;
+    d1.machine.dDxfDeg = 90.0;
+    CHECK_FALSE(d1.machine.isDefault());
+    const QJsonObject o1 = d1.toJson().value(QStringLiteral("machine")).toObject();
+    CHECK(o1.contains(QStringLiteral("dxf")));
+    CHECK_FALSE(o1.contains(QStringLiteral("robot")));
+    AssemblyDef r1;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(d1.toJson(), &r1, &strErr), strErr.toStdString());
+    CHECK(r1.machine == d1.machine);
+    CHECK_FALSE(r1.extra.contains(QStringLiteral("machine")));   // 20261012 ZJH 认识的键不进 extra
+    AssemblyDef d2;   // 20261012 ZJH 只有机械手范围
+    d2.machine.bRobot = true;
+    d2.machine.dRobotX = 400.0;
+    d2.machine.dRobotY = -50.0;
+    d2.machine.dRobotRMin = 120.0;
+    d2.machine.dRobotRMax = 650.0;
+    const QJsonObject o2 = d2.toJson().value(QStringLiteral("machine")).toObject();
+    CHECK(o2.contains(QStringLiteral("robot")));
+    CHECK_FALSE(o2.contains(QStringLiteral("dxf")));
+    AssemblyDef r2;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(d2.toJson(), &r2, &strErr), strErr.toStdString());
+    CHECK(r2.machine == d2.machine);
+    // 20261012 ZJH 写法不对：点名到完整路径
+    struct Bad {
+        const char* pJson;
+        const char* pKey;
+    };
+    const Bad arrBad[] = {
+        {R"js({"machine": 5})js", "machine"},
+        {R"js({"machine": {"dxf": 1}})js", "machine.dxf"},
+        {R"js({"machine": {"dxf": {"x": "a"}}})js", "machine.dxf.x"},
+        {R"js({"machine": {"dxf": {"follow": 1}}})js", "machine.dxf.follow"},
+        {R"js({"machine": {"dxf": {"file": 3}}})js", "machine.dxf.file"},
+        {R"js({"machine": {"robot": []}})js", "machine.robot"},
+        {R"js({"machine": {"robot": {"on": 1}}})js", "machine.robot.on"},
+        {R"js({"machine": {"robot": {"rMax": true}}})js", "machine.robot.rMax"},
+    };
+    for (const Bad& b : arrBad) {
+        INFO(b.pJson);
+        AssemblyDef got;
+        QString strBadErr;
+        CHECK_FALSE(AssemblyDef::fromJson(QJsonDocument::fromJson(QByteArray(b.pJson)).object(), &got, &strBadErr));
+        CHECK(strBadErr.contains(QString::fromLatin1(b.pKey)));
+    }
+}
+
+TEST_CASE("Q8-T2 machine def validate: finite numbers, 0 <= rMin < rMax <= 5000, |x| |y| <= 100000, |deg| <= 360, bare file name") {
+    AsmMachineDef ok;   // 20261012 ZJH 合法的一份（含边界值）
+    ok.strDxfFile = QStringLiteral("workpiece.dxf");
+    ok.bRobot = true;
+    ok.dRobotRMin = 0.0;
+    ok.dRobotRMax = 5000.0;
+    ok.dRobotX = -100000.0;
+    ok.dDxfX = 100000.0;
+    ok.dDxfDeg = -360.0;
+    QString strErr;
+    CHECK_MESSAGE(ok.validate(&strErr), strErr.toStdString());
+    CHECK(AsmMachineDef().validate(&strErr));
+    struct Case {
+        const char* pName;
+        std::function<void(AsmMachineDef&)> fn;
+    };
+    const Case arrCase[] = {
+        {"rMax NaN", [](AsmMachineDef& m) { m.dRobotRMax = std::nan(""); }},
+        {"rMin < 0", [](AsmMachineDef& m) { m.dRobotRMin = -0.5; }},
+        {"rMin = rMax", [](AsmMachineDef& m) { m.dRobotRMin = 5000.0; }},
+        {"rMax > 5000", [](AsmMachineDef& m) { m.dRobotRMax = 5000.5; }},
+        {"robot x inf", [](AsmMachineDef& m) { m.dRobotX = std::numeric_limits<double>::infinity(); }},
+        {"robot y too far", [](AsmMachineDef& m) { m.dRobotY = 100000.5; }},
+        {"dxf x too far", [](AsmMachineDef& m) { m.dDxfX = 100000.5; }},
+        {"dxf y NaN", [](AsmMachineDef& m) { m.dDxfY = std::nan(""); }},
+        {"dxf deg > 360", [](AsmMachineDef& m) { m.dDxfDeg = 360.5; }},
+        {"file with slash", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("a/b.dxf"); }},
+        {"file with backslash", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("a\\b.dxf"); }},
+        {"file dotdot", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral(".."); }},
+        {"file colon", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("C:x.dxf"); }},
+    };
+    for (const Case& c : arrCase) {
+        INFO(c.pName);
+        AsmMachineDef m = ok;
+        c.fn(m);
+        strErr.clear();
+        CHECK_FALSE(m.validate(&strErr));
+        CHECK_FALSE(strErr.isEmpty());
+    }
+}
+
+TEST_CASE("Q8-T2 setAssemblyMachine: stored and dirty; same settings not dirty; missing / plain station or invalid settings rejected and solution untouched") {
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("机台设置"));
+    quartz::vision::StationDef st;   // 20261012 ZJH 装配工位
+    st.strName = QStringLiteral("装配1");
+    storeAssemblyDef(&st, AssemblyDef());
+    sol.stations.push_back(st);
+    quartz::vision::StationDef plain;   // 20261012 ZJH 普通工位
+    plain.strName = QStringLiteral("检测A");
+    sol.stations.push_back(plain);
+    sol.clearDirty();
+    AsmMachineDef m;
+    m.bRobot = true;
+    m.dRobotRMax = 700.0;
+    QString strErr;
+    REQUIRE_MESSAGE(setAssemblyMachine(&sol, QStringLiteral("装配1"), m, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.machine == m);
+    CHECK(sol.isDirty());
+    sol.clearDirty();
+    CHECK(setAssemblyMachine(&sol, QStringLiteral("装配1"), m, &strErr));   // 20261012 ZJH 没变：成功但不置脏
+    CHECK_FALSE(sol.isDirty());
+    AsmMachineDef bad = m;   // 20261012 ZJH 内径比外径大
+    bad.dRobotRMin = 800.0;
+    strErr.clear();
+    CHECK_FALSE(setAssemblyMachine(&sol, QStringLiteral("装配1"), bad, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(setAssemblyMachine(&sol, QStringLiteral("检测A"), m, &strErr));     // 20261012 ZJH 不是装配工位
+    CHECK_FALSE(setAssemblyMachine(&sol, QStringLiteral("没有这个"), m, &strErr));   // 20261012 ZJH 工位不在
+    CHECK_FALSE(setAssemblyMachine(nullptr, QStringLiteral("装配1"), m, &strErr));  // 20261012 ZJH 没给方案
+    CHECK_FALSE(sol.isDirty());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.machine == m);
+    CHECK_FALSE(quartz::vision::isAssemblyStation(*sol.station(QStringLiteral("检测A"))));   // 20261012 ZJH 普通工位没被写成装配工位
+}
+
+TEST_CASE("Q8-T2 stage XYtheta / thetaXY: X and Y arrows at the origin along the axis signs; the angle axis carries its turn sign; no table") {
+    AssemblyDef d;   // 20261012 ZJH XYθ，逻辑轴向缺省 (+1, −1, −1)
+    AsmMachineInput in;
+    in.pDef = &d;
+    AsmMachineScene s = asmMachineScene(in);
+    CHECK(s.eStage == qal::StageKind::Xyd);
+    REQUIRE(s.vecAxes.size() == 3);
+    const AsmMachineAxis* pX = findAxis(s, QStringLiteral("X"));
+    const AsmMachineAxis* pY = findAxis(s, QStringLiteral("Y"));
+    const AsmMachineAxis* pD = findAxis(s, QStringLiteral("D"));
+    REQUIRE(pX != nullptr);
+    REQUIRE(pY != nullptr);
+    REQUIRE(pD != nullptr);
+    CHECK(sameVec(pX->vAt, qal::Vec2{}));
+    CHECK(sameVec(pX->vDir, qal::Vec2{1.0, 0.0}));
+    CHECK_FALSE(pX->bAngle);
+    CHECK(sameVec(pY->vDir, qal::Vec2{0.0, -1.0}));   // 20261012 ZJH Y 轴向 −1
+    CHECK(pD->bAngle);
+    CHECK(pD->nSign == -1);                            // 20261012 ZJH D 轴向 −1：正向逆时针
+    CHECK(sameVec(pD->vDir, qal::Vec2{}));
+    CHECK(s.vecTable.isEmpty());
+    AssemblyDef dd;   // 20261012 ZJH θXY：物理轴向在 dxySign
+    dd.stage.eKind = qal::StageKind::Dxy;
+    dd.stage.dxySign = qal::AxisSign{-1, 1, 1};
+    dd.platform.sign = qal::AxisSign{1, 1, 1};
+    in.pDef = &dd;
+    s = asmMachineScene(in);
+    CHECK(s.eStage == qal::StageKind::Dxy);
+    REQUIRE(s.vecAxes.size() == 3);
+    REQUIRE(findAxis(s, QStringLiteral("X")) != nullptr);
+    REQUIRE(findAxis(s, QStringLiteral("Y")) != nullptr);
+    REQUIRE(findAxis(s, QStringLiteral("θ")) != nullptr);
+    CHECK(sameVec(findAxis(s, QStringLiteral("X"))->vDir, qal::Vec2{-1.0, 0.0}));
+    CHECK(sameVec(findAxis(s, QStringLiteral("Y"))->vDir, qal::Vec2{0.0, 1.0}));
+    CHECK(findAxis(s, QStringLiteral("θ"))->bAngle);
+    CHECK(findAxis(s, QStringLiteral("θ"))->nSign == 1);
+}
+
+TEST_CASE("Q8-T2 stage UVW: link points y flipped into platform terms, names in axis order, X-class (sigma, 0) and Y-class (0, -sigma), table = link bounding box; three layouts") {
+    struct Layout {
+        qal::UvwLayout eLayout;
+        std::vector<bool> vecAlongX;   // 20261012 ZJH 各轴是不是 X 类（轴序）
+    };
+    const Layout arrLayout[] = {
+        {qal::UvwLayout::X1X2Y, {true, true, false}},
+        {qal::UvwLayout::XY1Y2, {true, false, false}},
+        {qal::UvwLayout::X1X2Y1Y2, {true, true, false, false}},
+    };
+    for (const Layout& L : arrLayout) {
+        INFO("构型 ", static_cast<int>(L.eLayout));
+        AssemblyDef d;
+        d.stage.eKind = qal::StageKind::Uvw;
+        d.stage.uvw = qal::uvwDefaultParam(L.eLayout);
+        d.stage.uvw.arrAxis[1].nSigma = -1;   // 20261012 ZJH 第二根轴反向
+        d.platform.sign = qal::AxisSign{1, 1, 1};
+        AsmMachineInput in;
+        in.pDef = &d;
+        const AsmMachineScene s = asmMachineScene(in);
+        CHECK(s.eStage == qal::StageKind::Uvw);
+        REQUIRE(s.vecAxes.size() == static_cast<int>(L.vecAlongX.size()));
+        double dMinX = 1e300, dMinY = 1e300, dMaxX = -1e300, dMaxY = -1e300;   // 20261012 ZJH 连接点包围盒（平台坐标）
+        for (int i = 0; i < s.vecAxes.size(); ++i) {
+            INFO("轴", i);
+            const AsmMachineAxis& a = s.vecAxes[i];
+            const qal::UvwAxis& ax = d.stage.uvw.arrAxis[static_cast<std::size_t>(i)];
+            CHECK(a.strName == QString::fromStdString(qal::stageAxisName(d.stage, i)));
+            CHECK(sameVec(a.vAt, qal::Vec2{ax.vLink.dX, -ax.vLink.dY}));   // 20261012 ZJH 算法方向 Y 向上 → 平台坐标 Y 向下
+            CHECK_FALSE(a.bAngle);
+            const double dSigma = static_cast<double>(ax.nSigma);
+            CHECK(sameVec(a.vDir, L.vecAlongX[static_cast<std::size_t>(i)] ? qal::Vec2{dSigma, 0.0} : qal::Vec2{0.0, -dSigma}));
+            dMinX = std::min(dMinX, a.vAt.dX);
+            dMinY = std::min(dMinY, a.vAt.dY);
+            dMaxX = std::max(dMaxX, a.vAt.dX);
+            dMaxY = std::max(dMaxY, a.vAt.dY);
+        }
+        REQUIRE(s.vecTable.size() == 4);
+        CHECK(sameVec(s.vecTable[0], qal::Vec2{dMinX, dMinY}));
+        CHECK(sameVec(s.vecTable[1], qal::Vec2{dMaxX, dMinY}));
+        CHECK(sameVec(s.vecTable[2], qal::Vec2{dMaxX, dMaxY}));
+        CHECK(sameVec(s.vecTable[3], qal::Vec2{dMinX, dMaxY}));
+        qal::Vec2 vMin, vMax;   // 20261012 ZJH 包围盒收台面框
+        REQUIRE(asmMachineBounds(s, &vMin, &vMax));
+        CHECK(vMin.dX == std::min(0.0, dMinX));
+        CHECK(vMax.dY == std::max(0.0, dMaxY));
+    }
+}
+
+TEST_CASE("Q8-T2 robot range: annulus from the settings when on; off draws none; invalid settings named and not drawn; bounds cover the outer circle") {
+    AssemblyDef d;
+    d.machine.bRobot = true;
+    d.machine.dRobotX = 400.0;
+    d.machine.dRobotY = -50.0;
+    d.machine.dRobotRMin = 120.0;
+    d.machine.dRobotRMax = 650.0;
+    AsmMachineInput in;
+    in.pDef = &d;
+    AsmMachineScene s = asmMachineScene(in);
+    CHECK(s.bRobot);
+    CHECK(sameVec(s.vRobot, qal::Vec2{400.0, -50.0}));
+    CHECK(s.dRobotRMin == 120.0);
+    CHECK(s.dRobotRMax == 650.0);
+    qal::Vec2 vMin, vMax;
+    REQUIRE(asmMachineBounds(s, &vMin, &vMax));
+    CHECK(vMin.dX == -250.0);   // 20261012 ZJH 400 − 650
+    CHECK(vMax.dX == 1050.0);
+    CHECK(vMin.dY == -700.0);
+    CHECK(vMax.dY == 600.0);
+    d.machine.bRobot = false;   // 20261012 ZJH 关着不画
+    s = asmMachineScene(in);
+    CHECK_FALSE(s.bRobot);
+    d.machine.bRobot = true;    // 20261012 ZJH 内径比外径大：说明、不画
+    d.machine.dRobotRMin = 700.0;
+    s = asmMachineScene(in);
+    CHECK_FALSE(s.bRobot);
+    CHECK(hasNote(s, {QStringLiteral("机台设置")}));
 }
