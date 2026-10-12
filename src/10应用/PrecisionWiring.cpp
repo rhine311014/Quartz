@@ -2,10 +2,12 @@
 
 #include "AlignOutput.h"           // align::absoluteTargetAxis（平台增量 → 绝对轴位：轴向、直线驱动 D、XDPY）
 #include "AlignPixelToPlatform.h"  // align::imageToPlatform（运行同一换算）
+#include "AlignStage.h"            // 20261012 ZJH align::stageInverse（物理平台转不转得到：走位预检）
 #include "AsmCalibStore.h"         // 装配标定（逐点残差）
 #include "AsmMotion.h"             // IAsmMotion
 #include "AsmRuntime.h"            // 运行时：位置端口、运动、标定
 #include "AsmSlots.h"              // recordStationName（记录工位不单列）、slotsAt（位置上有没有影响回复卡槽）
+#include "AsmStageMotion.h"        // 20261012 ZJH asmStageInverseError（转不到的一句话，同运动输出）
 #include "AsmTriggerHub.h"         // 中枢借用
 #include "AssemblyAssembler.h"     // 装配组合根
 #include "AssemblyDef.h"           // 装配定义
@@ -37,7 +39,7 @@ constexpr int kCaptureTimeoutMs = 3000;   // 等帧上限（同装配标定走�
 constexpr int kRunGraceMs = 5000;         // 拿到帧之后流程跑完的余量
 constexpr int kSliceMs = 50;              // 等待切片（每片看一次「正在拆」）
 constexpr int kLockWaitMs = 1000;         // 相机控制锁最多等多久（同对位端口）
-constexpr int kMoveTimeoutMs = 10000;     // 走一次平台的上限（同标定走位的缺省）
+constexpr int kMoveTimeoutMs = 10000;     // 走一次平台的上限：装配定义没给（≤ 0）时的缺省（20261012 ZJH 评审 B-M5：先用定义里的 motion.nTimeoutMs）
 const QString kHookKey = QStringLiteral("0-precision");   // 拆工位钩子的键：按键排序排在装配组合根「assembly」之前（先停体检、还中枢）
 
 }   // namespace
@@ -120,9 +122,14 @@ std::shared_ptr<const PrecisionWiring::Snapshot> PrecisionWiring::snapshot() con
 QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
     // 20261012 ZJH 引擎独占触发的工位不单列：装配的位置工位与记录工位（体检按装配工位的位置测）、对位引擎的位置工位
     QSet<QString> setOwned;
+    QStringList lstAsmPrefixes;   // 20261012 ZJH 评审 B-M1：装配段读不出来的装配工位——名下的位置 / 记录工位按「装配工位名·」认
     for (const vision::StationDef& st : m_sol.stations) {
+        if (!vision::isAssemblyStation(st)) continue;
         assembly::AssemblyDef def;
-        if (!assembly::assemblyDefOf(st, &def, nullptr)) continue;
+        if (!assembly::assemblyDefOf(st, &def, nullptr)) {
+            lstAsmPrefixes << st.strName + QStringLiteral("·");   // i18n: skip（工位名分隔符，同 positionStationName）
+            continue;
+        }
         for (const assembly::AsmPosition& pos : def.vecPositions) {
             setOwned.insert(pos.strStation);
             setOwned.insert(assembly::recordStationName(st.strName, pos.strName));
@@ -134,7 +141,8 @@ QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
     QVector<ui::PrecisionStationEntry> vec;
     for (const vision::StationDef& st : m_sol.stations) {
         assembly::AssemblyDef def;
-        if (assembly::assemblyDefOf(st, &def, nullptr)) {   // 装配工位：每个拍照位置一个对象
+        if (vision::isAssemblyStation(st)) {   // 装配工位：每个拍照位置一个对象（20261012 ZJH 评审 B-M1：装配段坏了的不当检测工位列）
+            if (!assembly::assemblyDefOf(st, &def, nullptr)) continue;
             ui::PrecisionStationEntry e;
             e.strName = st.strName;
             e.eKind = vision::precision::PrecisionStationKind::Assembly;
@@ -151,6 +159,11 @@ QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
             continue;
         }
         if (setOwned.contains(st.strName)) continue;   // 引擎独占的
+        bool bUnderBrokenAsm = false;   // 20261012 ZJH 装配段读不出来的装配工位名下的
+        for (const QString& strPrefix : lstAsmPrefixes) {
+            if (st.strName.startsWith(strPrefix)) bUnderBrokenAsm = true;
+        }
+        if (bUnderBrokenAsm) continue;
         ui::PrecisionStationEntry e;   // 检测工位：一个对象
         e.strName = st.strName;
         e.eKind = vision::precision::PrecisionStationKind::Inspection;
@@ -159,9 +172,25 @@ QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
         t.strLabel = st.strName;
         e.vecTargets << t;
         // 20261012 ZJH IO 触发的工位：体检的请求会认领下一帧——产线在跑时可能把一件生产帧当诊断吞掉（不发布），要停线做
+        QStringList lstNote;
         if (st.trigger == vision::TriggerMode::Io) {
-            e.strNote = QCoreApplication::translate("PrecisionWiring", "IO 触发的工位：体检会认领下一帧，产线在跑时会把一件生产帧当诊断吞掉——先停线再测");
+            lstNote << QCoreApplication::translate("PrecisionWiring", "IO 触发的工位：体检会认领下一帧，产线在跑时会把一件生产帧当诊断吞掉——先停线再测");
+        } else if (st.trigger == vision::TriggerMode::Software) {
+            // 20261012 ZJH 评审 B-M11：软触发的工位也一样——产线（PLC / 通信 / 上游工位）在发触发时，体检上膛期间生产触发会被拒、丢一件
+            lstNote << QCoreApplication::translate("PrecisionWiring", "软触发的工位：产线（PLC / 通信 / 上游工位）在发触发时，体检占着这个工位的那一下生产触发会被拒、丢一件——先停线再测");
         }
+        // 20261012 ZJH 评审 B-M11：共用相机的别的工位在等帧时，也会收下体检戳出来的那一帧
+        if (!st.lstCameras.isEmpty()) {
+            QStringList lstShare;   // 共用第一台相机的别的工位
+            for (const vision::StationDef& other : m_sol.stations) {
+                if (other.strName != st.strName && other.lstCameras.contains(st.lstCameras.first())) lstShare << other.strName;
+            }
+            if (!lstShare.isEmpty()) {
+                lstNote << QCoreApplication::translate("PrecisionWiring", "相机「%1」还接着别的工位（%2）：它们在等帧时也会收下体检戳出来的那一帧")
+                               .arg(st.lstCameras.first(), lstShare.join(QCoreApplication::translate("PrecisionWiring", "、")));
+            }
+        }
+        e.strNote = lstNote.join(QCoreApplication::translate("PrecisionWiring", "；"));
         vec << e;
     }
     return vec;   // 返回工位表
@@ -265,7 +294,7 @@ bool PrecisionWiring::request(const QString& strStation, bool bGrabOnly, const Q
     // 20261012 ZJH 文件来源的「只取帧」拿不到像素（节拍器的帧是空的）：改诊断运行留帧，带的是图像源读到的那张
     req.bGrabOnly = bGrabOnly && !strCam.isEmpty();
     req.bDiagnostic = !req.bGrabOnly;            // 不发布、不注入通信、不进统计
-    req.bKeepFrame = true;                       // 回复里带帧
+    req.bKeepFrame = bGrabOnly;                  // 20261012 ZJH 评审 B-M4：要图才留帧（文件来源的取帧走诊断运行、靠它带图）；诊断运行只要标量，不占相机池块
     req.lstCaptureNodes = lstNodes;              // 回传这些节点的标量
     req.nTimeoutMs = kCaptureTimeoutMs;
     struct Waiter {
@@ -347,11 +376,8 @@ bool PrecisionWiring::request(const QString& strStation, bool bGrabOnly, const Q
 
 ui::PrecisionHooks PrecisionWiring::jobHooks() {
     ui::PrecisionHooks h;
-    // ---- 界面线程（页面控制器在开跑前算好再交给作业线程）----
-    h.fnContext = [this](const ui::PrecisionTarget& t) { return contextOf(t); };
-    h.fnResidualKeys = [this](const QString& s) { return residualKeysOf(s); };
-    h.fnGoldenDir = [this](const QString& s) { return assetsDirOf(s); };
-    // ---- 作业线程 ----
+    // 20261012 ZJH 评审 B-M13：这里只给动设备的（作业线程上调）；读方案的三个（工位情况、残差键、金样目录）只在界面线程调，
+    // 由 pageHooks() 交给页面控制器，控制器开跑前算好、换成查表再填进作业钩子
     h.fnGrab = [this](const QString& strStation, HalconCpp::HImage* pImage, QString* pErr) {
         RequestOut out;
         if (!request(strStation, true, {}, &out, pErr)) return false;
@@ -393,9 +419,19 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位没有接位置端口");
             return false;
         }
-        align::Axis3 axis;   // 拍照时的轴位（像素 → 平台要用；没有运动 = 0）
-        if (assembly::IAsmMotion* pMotion = pRt->motion()) {
-            if (!pMotion->currentAxis(&axis, pErr)) return false;
+        // 20261012 ZJH 拍照时的轴位（像素 → 平台要用；没有运动 = 0）。只在有标定时读；读失败不让这一拍失败（第 2 步只要像素），
+        // 记下原因、平台坐标不给（要平台坐标的走位步据此报出原因）
+        align::CalibInfo calib;
+        const bool bCalib = pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) && calib.bValid;
+        align::Axis3 axis;
+        QString strAxisWhy;   // 读轴位失败的原因（空 = 读到了 / 不用读）
+        if (bCalib) {
+            if (assembly::IAsmMotion* pMotion = pRt->motion()) {
+                QString strAxisErr;
+                if (!pMotion->currentAxis(&axis, &strAxisErr)) {
+                    strAxisWhy = QCoreApplication::translate("PrecisionWiring", "读当前轴位失败：%1").arg(strAxisErr);
+                }
+            }
         }
         align::PosRequest q;
         q.nPosition = 0;
@@ -423,15 +459,21 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         pShot->dPxX = r.dX;
         pShot->dPxY = r.dY;
         // 20261012 ZJH 平台坐标：运行同一换算（AsmPipeline 的 imageToPlatform，传统标定方式）
-        align::CalibInfo calib;
-        if (pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) && calib.bValid) {
+        if (!bCalib) {
+            pShot->strPlatWhy = QCoreApplication::translate("PrecisionWiring", "这个位置没有标定（先做九点标定）");
+        } else if (!strAxisWhy.isEmpty()) {
+            pShot->strPlatWhy = strAxisWhy;
+        } else {
             align::CoordPos img;
             img.vPos = align::Vec2{r.dX, r.dY};
             align::CoordPos pos;
-            if (align::imageToPlatform(calib, def.platform, align::CalibMarkPatternMode::Traditional, img, axis, &pos) == align::AlignStatus::Ok) {
+            const align::AlignStatus eConv = align::imageToPlatform(calib, def.platform, align::CalibMarkPatternMode::Traditional, img, axis, &pos);
+            if (eConv == align::AlignStatus::Ok) {
                 pShot->bPlat = true;
                 pShot->dPlatX = pos.vPos.dX;
                 pShot->dPlatY = pos.vPos.dY;
+            } else {
+                pShot->strPlatWhy = QCoreApplication::translate("PrecisionWiring", "像素换平台坐标失败（%1）").arg(static_cast<int>(eConv));
             }
         }
         return true;
@@ -532,7 +574,44 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         }
         return pMotion->currentAxis(pAxis, pErr);
     };
-    h.fnMovePlatform = [this](const QString& strAsm, const align::Axis3& axisStart, double dDx, double dDy, double dDDeg, QString* pErr) {
+    // 20261012 ZJH 评审 B-S2 / A-M13：这一下能不能走，不动平台——
+    //   · 单次移动防撞限位：同生产下发前的 isAxisMoveOverRun(C, def.limits)，C 是显示口径的平台增量（×轴向、XDPY 翻 Y），
+    //     按起始轴位算（这一下离起点多远）。生产缺省 ±5 mm / ±5°；体检第 7 步的 XY 跟随量约 |P0|·θ 是隐含的，操作者看不到；
+    //   · 物理平台（UVW / θXY）：逆解转得到才走（同运动输出 AsmStageMotion 的判据）
+    const auto fnCheck = [this](const QString& strAsm, const align::Axis3& axisStart, double dDx, double dDy, double dDDeg, QString* pErr) -> bool {
+        const std::shared_ptr<const Snapshot> pSnap = snapshot();
+        if (!pSnap || !pSnap->defs.contains(strAsm)) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位「%1」没在运行").arg(strAsm);
+            return false;   // 返回：没有定义可核
+        }
+        const assembly::AssemblyDef def = pSnap->defs.value(strAsm);
+        const align::Pose poseC = align::platformOffsetDisplay(align::Pose{dDx, dDy, dDDeg}, def.platform, align::Vec2{0.0, 0.0});   // 显示口径的增量
+        if (align::isAxisMoveOverRun(poseC, def.limits)) {
+            const auto fnN = [](double d) { return QString::number(d, 'f', 3); };
+            *pErr = QCoreApplication::translate("PrecisionWiring", "要走 X %1 mm、Y %2 mm、转 %3°，超出这个装配工位的单次移动限位（X %4～%5 mm、Y %6～%7 mm、转 %8～%9°）")
+                        .arg(fnN(poseC.dX), fnN(poseC.dY), fnN(poseC.dDeg), fnN(def.limits.dMinX), fnN(def.limits.dMaxX), fnN(def.limits.dMinY),
+                             fnN(def.limits.dMaxY), fnN(def.limits.dMinD), fnN(def.limits.dMaxD));
+            return false;   // 返回：超限
+        }
+        align::Axis3 target;   // 目标轴位（与走位同一条换算）
+        const align::AlignStatus st = align::absoluteTargetAxis(align::Pose{dDx, dDy, dDDeg}, axisStart, def.platform, align::OutputReverseFlags{}, &target);
+        if (st != align::AlignStatus::Ok) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "换算目标轴位失败（%1）").arg(static_cast<int>(st));
+            return false;   // 返回：换算不出
+        }
+        if (def.stage.eKind != align::StageKind::Xyd) {   // 物理平台：逆解转得到才走
+            const align::Pose pose{target.dX, target.dY, target.dD};
+            align::AxisVec axes;
+            const align::AlignStatus eInv = align::stageInverse(def.stage, pose, &axes);
+            if (eInv != align::AlignStatus::Ok) {
+                *pErr = assembly::asmStageInverseError(def.stage, pose, eInv);
+                return false;   // 返回：转不到
+            }
+        }
+        return true;   // 返回：能走
+    };
+    h.fnCheckMove = fnCheck;
+    h.fnMovePlatform = [this, fnCheck](const QString& strAsm, const align::Axis3& axisStart, double dDx, double dDy, double dDDeg, QString* pErr) {
         const std::shared_ptr<const Snapshot> pSnap = snapshot();
         const std::shared_ptr<assembly::AsmRuntime> pRt = pSnap ? pSnap->runtimes.value(strAsm) : nullptr;
         assembly::IAsmMotion* pMotion = pRt ? pRt->motion() : nullptr;
@@ -550,10 +629,14 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         }
         // 20261012 ZJH 回起点（增量全 0）用恒假的停止旗：拆工位时也要走完，平台不能停在半路
         const bool bReturn = dDx == 0.0 && dDy == 0.0 && dDDeg == 0.0;
+        // 20261012 ZJH 评审 B-S2：除回起点外先核限位与平台转得到（作业已预检；这里兜底，走位钩子自己也不放超限的那一下）
+        if (!bReturn && !fnCheck(strAsm, axisStart, dDx, dDy, dDDeg, pErr)) return false;
+        // 20261012 ZJH 评审 B-M5：等到位的上限用装配定义里的（同生产运动输出）；没给按缺省
+        const int nTimeoutMs = def.motion.nTimeoutMs > 0 ? def.motion.nTimeoutMs : kMoveTimeoutMs;
         bool bTimeout = false;
         QString strMove;
-        if (!pMotion->moveAbsolute(target, kMoveTimeoutMs, bReturn ? &m_bNeverStop : &m_bClosing, &bTimeout, &strMove)) {
-            *pErr = bTimeout ? QCoreApplication::translate("PrecisionWiring", "走位超时（%1 ms）：%2").arg(kMoveTimeoutMs).arg(strMove) : strMove;
+        if (!pMotion->moveAbsolute(target, nTimeoutMs, bReturn ? &m_bNeverStop : &m_bClosing, &bTimeout, &strMove)) {
+            *pErr = bTimeout ? QCoreApplication::translate("PrecisionWiring", "走位超时（%1 ms）：%2").arg(nTimeoutMs).arg(strMove) : strMove;
             return false;
         }
         return true;
@@ -642,6 +725,10 @@ ui::PrecisionPageHooks PrecisionWiring::pageHooks(std::function<QString()> fnOpe
     h.fnOperator = std::move(fnOperator);
     h.fnAudit = std::move(fnAudit);
     h.fnBeforeRun = [this] { prepare(); };   // 开跑前拍快照（界面线程）
+    // 20261012 ZJH 评审 B-M13：读方案的三个只在界面线程调（控制器开跑前算好、换成查表交给作业）
+    h.fnContext = [this](const ui::PrecisionTarget& t) { return contextOf(t); };
+    h.fnResidualKeys = [this](const QString& s) { return residualKeysOf(s); };
+    h.fnGoldenDir = [this](const QString& s) { return assetsDirOf(s); };
     h.job = jobHooks();
     return h;   // 返回页面钩子
 }

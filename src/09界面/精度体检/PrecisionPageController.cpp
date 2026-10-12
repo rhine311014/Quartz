@@ -142,8 +142,8 @@ bool PrecisionPageController::applicable(PrecisionStep eStep, QString* pWhy) con
         if (pWhy) *pWhy = QCoreApplication::translate("PrecisionPageController", "没有工位");
         return false;   // 返回不适用：没对象
     }
-    if (!m_hooks.job.fnContext) return true;   // 不知道工位情况：不拦
-    return vision::precision::precisionApplicable(eStep, m_hooks.job.fnContext(*pT), pWhy);   // 返回按工位情况判
+    if (!m_hooks.fnContext) return true;   // 不知道工位情况：不拦
+    return vision::precision::precisionApplicable(eStep, m_hooks.fnContext(*pT), pWhy);   // 返回按工位情况判
 }
 
 QString PrecisionPageController::keyOf(const PrecisionTarget& t, PrecisionStep eStep) const {
@@ -242,19 +242,23 @@ bool PrecisionPageController::startTasks(const QVector<PrecisionTask>& vecTasks,
     // 20261012 ZJH 读方案的三个钩子（工位情况、残差键、金样目录）只在界面线程调：开跑前逐个算好，作业线程只拿算好的表。
     // 方案归界面线程所有，作业线程直接读会和编辑撞
     PrecisionHooks h = m_hooks.job;
+    // 20261012 ZJH 评审 B-M13：作业钩子里读方案的三个一律换成查表（页面钩子没给 = 空：不判适用性 / 那一步报缺钩子），作业线程不碰方案
+    h.fnContext = nullptr;
+    h.fnResidualKeys = nullptr;
+    h.fnGoldenDir = nullptr;
     QHash<QString, PrecisionContext> mapCtx;          // 对象 → 工位情况
     QHash<QString, QStringList> mapKeys;              // 拍图工位 → 残差键
     QHash<QString, QString> mapGolden;                // 拍图工位 → 金样目录
     for (const PrecisionTask& task : vecTasks) {
         const QString strId = targetId(task.target);
-        if (m_hooks.job.fnContext && !mapCtx.contains(strId)) mapCtx.insert(strId, m_hooks.job.fnContext(task.target));
+        if (m_hooks.fnContext && !mapCtx.contains(strId)) mapCtx.insert(strId, m_hooks.fnContext(task.target));
         const QString strImg = task.target.imageStation();
-        if (m_hooks.job.fnResidualKeys && !mapKeys.contains(strImg)) mapKeys.insert(strImg, m_hooks.job.fnResidualKeys(strImg));
-        if (m_hooks.job.fnGoldenDir && !mapGolden.contains(strImg)) mapGolden.insert(strImg, m_hooks.job.fnGoldenDir(strImg));
+        if (m_hooks.fnResidualKeys && !mapKeys.contains(strImg)) mapKeys.insert(strImg, m_hooks.fnResidualKeys(strImg));
+        if (m_hooks.fnGoldenDir && !mapGolden.contains(strImg)) mapGolden.insert(strImg, m_hooks.fnGoldenDir(strImg));
     }
-    if (m_hooks.job.fnContext) h.fnContext = [mapCtx](const PrecisionTarget& t) { return mapCtx.value(targetId(t)); };
-    if (m_hooks.job.fnResidualKeys) h.fnResidualKeys = [mapKeys](const QString& s) { return mapKeys.value(s); };
-    if (m_hooks.job.fnGoldenDir) h.fnGoldenDir = [mapGolden](const QString& s) { return mapGolden.value(s); };
+    if (m_hooks.fnContext) h.fnContext = [mapCtx](const PrecisionTarget& t) { return mapCtx.value(targetId(t)); };
+    if (m_hooks.fnResidualKeys) h.fnResidualKeys = [mapKeys](const QString& s) { return mapKeys.value(s); };
+    if (m_hooks.fnGoldenDir) h.fnGoldenDir = [mapGolden](const QString& s) { return mapGolden.value(s); };
     if (m_hooks.fnBeforeRun) m_hooks.fnBeforeRun();   // 组合根拍快照（运行器、中枢只许在界面线程查）
     m_vecRunTargets.clear();
     for (const PrecisionTask& task : vecTasks) m_vecRunTargets << task.target;   // 与任务同序
@@ -312,9 +316,9 @@ bool PrecisionPageController::runPureVision(QString* pErr) {
     }
     QVector<PrecisionTask> vecTasks;   // 全部对象 × 纯视觉的几步（适用的）
     for (const PrecisionTarget& t : pEntry->vecTargets) {
-        const PrecisionContext ctx = m_hooks.job.fnContext ? m_hooks.job.fnContext(t) : PrecisionContext();
+        const PrecisionContext ctx = m_hooks.fnContext ? m_hooks.fnContext(t) : PrecisionContext();
         for (PrecisionStep e : pureVisionSteps()) {
-            if (m_hooks.job.fnContext && !vision::precision::precisionApplicable(e, ctx, nullptr)) continue;   // 不适用的不排
+            if (m_hooks.fnContext && !vision::precision::precisionApplicable(e, ctx, nullptr)) continue;   // 不适用的不排
             PrecisionTask task;
             task.eStep = e;
             task.target = t;
@@ -390,8 +394,8 @@ void PrecisionPageController::abortAndWait() {
 
 bool PrecisionPageController::hasGolden() const {
     const PrecisionTarget* pT = currentTarget();
-    if (!pT || !m_hooks.job.fnGoldenDir) return false;
-    const QString strDir = m_hooks.job.fnGoldenDir(pT->imageStation());
+    if (!pT || !m_hooks.fnGoldenDir) return false;
+    const QString strDir = m_hooks.fnGoldenDir(pT->imageStation());
     return !strDir.isEmpty() && vision::precision::hasGolden(strDir);   // 返回有没有金样
 }
 
@@ -405,12 +409,12 @@ bool PrecisionPageController::setGolden(const vision::precision::GoldenRoi& roi,
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "体检在跑，先等它完或中止");
         return false;
     }
-    if (!m_hooks.job.fnGrab || !m_hooks.job.fnGoldenDir) {
+    if (!m_hooks.job.fnGrab || !m_hooks.fnGoldenDir) {
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "缺取帧或金样目录的钩子（组合根没接上）");
         return false;
     }
     const QString strSt = pT->imageStation();                               // 拍图的工位
-    const QString strDir = m_hooks.job.fnGoldenDir(strSt);                  // 界面线程上取好
+    const QString strDir = m_hooks.fnGoldenDir(strSt);                      // 界面线程上取好
     if (strDir.isEmpty()) {
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "方案还没保存过，金样没地方存");
         return false;

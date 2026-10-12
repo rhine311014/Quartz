@@ -8,6 +8,8 @@
 #include <doctest/doctest.h>
 #include "AsmImageRig.h"
 #include "AsmRuntime.h"
+#include "AsmSimStage.h"
+#include "AlignStage.h"
 #include "AsmSlots.h"
 #include "CalibTable.h"
 #include "CheckItem.h"
@@ -20,6 +22,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QMutex>
 #include <QTemporaryDir>
 #include <cmath>
@@ -158,6 +161,10 @@ TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borr
     CHECK(precisionApplicable(PrecisionStep::StaticRepeat, ctxTgt, nullptr));   // 不走位的照样能测
     wiring.prepare();
     PrecisionHooks h = wiring.jobHooks();
+    CHECK_FALSE(h.fnContext);   // 20261012 ZJH 评审 B-M13：作业钩子不带读方案的钩子（只在界面线程调）
+    CHECK_FALSE(h.fnResidualKeys);
+    CHECK_FALSE(h.fnGoldenDir);
+    h.fnContext = [&wiring](const PrecisionTarget& tt) { return wiring.contextOf(tt); };   // 本用例同步跑在界面线程上
     // ---- 借中枢：动作回忙并点名 ----
     QString strWhy;
     REQUIRE_MESSAGE(h.fnBorrow(QStringLiteral("装配1"), &strWhy), strWhy.toStdString());
@@ -262,6 +269,20 @@ TEST_CASE("Q6-T7 wiring: a rebuild stops a running check first (back to start, h
     REQUIRE(pRt->motion()->currentAxis(&axis1, &strErr));
     CHECK(axis1.dX == doctest::Approx(axis0.dX).epsilon(1e-9));
     CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
+    // 20261012 ZJH 评审 B-T4：重装之后再跑一次——prepare 复位「正在拆」、重拍快照（同界面上换方案后再进体检页）
+    REQUIRE_MESSAGE(rig.pAsm->prepare(rig.sol, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pSa->build(rig.sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->build(rig.sol, *rig.pSa, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pSa->startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->start(&strErr), strErr.toStdString());
+    wiring.prepare();
+    PrecisionRunner runnerAgain(wiring.jobHooks(), PrecisionThresholds());
+    std::atomic_bool bAbortAgain{false};
+    PrecisionParams pAgain;
+    pAgain.nRepeat = 3;
+    const PrecisionResult rAgain = runnerAgain.run(PrecisionStep::StaticRepeat, *pT, pAgain, bAbortAgain);
+    INFO("after rebuild: " << rAgain.strDetail.toStdString());
+    CHECK(rAgain.eStatus == PrecisionStatus::Pass);
 }
 
 // 20261012 ZJH Q6-T7 工位清单只读方案：IO 触发的检测工位带「要停线」提醒、软触发的不带；连续触发的照列但不收单次请求（说原因）
@@ -288,7 +309,8 @@ TEST_CASE("Q6-T7 wiring stations: IO-triggered inspection station carries the st
         mapNote.insert(e.strName, e.strNote);
     }
     CHECK(mapNote.value(QStringLiteral("IoSt")).contains(QStringLiteral("停线")));
-    CHECK(mapNote.value(QStringLiteral("SoftSt")).isEmpty());
+    CHECK(mapNote.value(QStringLiteral("SoftSt")).contains(QStringLiteral("软触发")));   // 20261012 ZJH 评审 B-M11：软触发也会和生产触发抢
+    CHECK(mapNote.value(QStringLiteral("ContSt")).isEmpty());                          // 连续触发不收单次请求：不提醒
     // 连续触发：照列，但不收单次请求（说原因）；软触发工位没装起来：说没在运行
     PrecisionTarget tCont;
     tCont.strStation = QStringLiteral("ContSt");
@@ -454,4 +476,133 @@ TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {
     CHECK(cMissing.bHasCalib);
     CHECK_FALSE(cMissing.bPlateCalib);
     CHECK(cMissing.bCalibResidual);       // 读不出来：不冒充「没存残差」
+}
+
+// 20261012 ZJH Q6 评审 B-S2：走位前核装配工位的单次移动防撞限位（缺省 ±5 mm / ±5°）——超了一下都不走、平台不动、中枢还了；
+// 走位钩子自己也拒超限的那一下（回起点那一下照走）
+TEST_CASE("Q6R-B wiring: moves beyond the anti-collision limits are refused before anything moves") {
+    quartz::test::AsmImageRig rig(2);
+    rig.start();
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();   // 存住：对象指针指进这张表
+    const PrecisionTarget* pT = findTarget(vecSt, QStringLiteral("对象1"));
+    REQUIRE(pT != nullptr);
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    const quartz::align::Axis3 axis0 = axisNow(rig);
+    PrecisionRunner runner(h, PrecisionThresholds());
+    std::atomic_bool bAbort{false};
+    PrecisionParams p;
+    p.dStepUm = 1000.0;   // 1 mm × 10 步 = 10 mm，超 ±5 mm
+    p.nSteps = 10;
+    const PrecisionResult r8 = runner.run(PrecisionStep::StepLinearity, *pT, p, bAbort);
+    INFO(r8.strDetail.toStdString());
+    CHECK(r8.eStatus == PrecisionStatus::Error);
+    CHECK(r8.strDetail.contains(QStringLiteral("限位")));
+    CHECK(r8.strDetail.contains(QStringLiteral("步长或步数")));
+    const quartz::align::Axis3 axis1 = axisNow(rig);
+    CHECK(axis1.dX == doctest::Approx(axis0.dX).epsilon(1e-12));
+    CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-12));
+    CHECK_FALSE(rig.pAsm->hub(QStringLiteral("装配1"))->busy());
+    // 走位钩子自己也拒；回起点那一下照走
+    QString strErr;
+    CHECK_FALSE(h.fnMovePlatform(QStringLiteral("装配1"), axis0, 6.0, 0.0, 0.0, &strErr));
+    CHECK(strErr.contains(QStringLiteral("限位")));
+    CHECK(h.fnMovePlatform(QStringLiteral("装配1"), axis0, 0.0, 0.0, 0.0, &strErr));
+}
+
+// 20261012 ZJH Q6 评审 B-T4：物理平台（UVW 四轴）——第 7 / 8 步经平台换算照样读出近 0（约定对得上）；
+// 转角超出平台允许的（这里限 2°、要转 3°）在动之前就拒、点名平台转不到
+TEST_CASE("Q6R-B wiring on a UVW stage: steps 7 and 8 read small; a turn beyond the stage's reach is refused before moving") {
+    quartz::align::StageParam stage;
+    stage.eKind = quartz::align::StageKind::Uvw;
+    stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    stage.uvw.dMaxDeg = 2.0;
+    quartz::test::AsmImageRig rig(2, false, 0, 0, stage);
+    rig.start();
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();   // 存住：对象指针指进这张表
+    const PrecisionTarget* pT = findTarget(vecSt, QStringLiteral("对象1"));
+    REQUIRE(pT != nullptr);
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    std::atomic_bool bAbort{false};
+    PrecisionParams p;
+    p.dTurnDeg = 1.0;
+    p.nShotsPerAngle = 1;
+    p.dStepUm = 100.0;
+    p.nSteps = 3;
+    PrecisionThresholds thrLoose;   // 同 XYD 端到端：只核约定（符号反了是毫米级）
+    thrLoose.dEccentricityUm = 200.0;
+    PrecisionRunner runner(h, thrLoose);
+    const PrecisionResult r8 = runner.run(PrecisionStep::StepLinearity, *pT, p, bAbort);
+    INFO("step8 " << r8.dValue << " " << r8.strDetail.toStdString());
+    REQUIRE(r8.eStatus != PrecisionStatus::Error);
+    CHECK(r8.dValue < 10.0);
+    const PrecisionResult r7 = runner.run(PrecisionStep::RotationCenter, *pT, p, bAbort);
+    INFO("step7 " << r7.dValue << " " << r7.strDetail.toStdString());
+    REQUIRE(r7.eStatus != PrecisionStatus::Error);
+    CHECK(r7.dValue < 100.0);
+    // 转 3°：平台只许 ±2°——动之前就拒
+    const quartz::align::Axis3 axis0 = axisNow(rig);
+    p.dTurnDeg = 3.0;
+    const PrecisionResult rFar = runner.run(PrecisionStep::RotationCenter, *pT, p, bAbort);
+    INFO("far " << rFar.strDetail.toStdString());
+    CHECK(rFar.eStatus == PrecisionStatus::Error);
+    CHECK(rFar.strDetail.contains(QStringLiteral("转角调小")));
+    const quartz::align::Axis3 axis1 = axisNow(rig);
+    CHECK(axis1.dD == doctest::Approx(axis0.dD).epsilon(1e-12));
+    // ---- 20261012 ZJH 读轴位失败（四轴读数矛盾）：拍 Mark 照样给像素，平台坐标不给、说原因（第 2 步只要像素）----
+    std::shared_ptr<quartz::assembly::AsmSimStage> pSim = rig.pAsm->simStage(QStringLiteral("装配1"));
+    REQUIRE(pSim != nullptr);
+    const quartz::align::AxisVec axesOk = pSim->axes();
+    REQUIRE(axesOk.nCount == 4);
+    quartz::align::AxisVec axesBad = axesOk;
+    axesBad.arrV[3] += 1.0;   // 第 4 根比其余三根推出的多 1 mm：四轴矛盾（门限 0.05 mm）；直接摆、不重画场景
+    pSim->setAxes(axesBad);
+    PrecisionMarkShot shot;
+    QString strShotErr;
+    const bool bShot = h.fnSnapMark(*pT, &shot, &strShotErr);
+    pSim->setAxes(axesOk);   // 先摆回来再判（判失败也不留下坏读数）
+    REQUIRE_MESSAGE(bShot, strShotErr.toStdString());
+    CHECK_FALSE(shot.bPlat);
+    CHECK(shot.strPlatWhy.contains(QStringLiteral("读当前轴位失败")));
+}
+
+// 20261012 ZJH Q6 评审 B-M1 / B-M11 / B-T4：装配段读不出来的装配工位及其名下工位、对位引擎独占的工位都不列成检测工位；
+// 软触发工位与共用相机的工位带停线提醒
+TEST_CASE("Q6R-B wiring stations: broken assembly and engine-owned stations not listed; soft-trigger and shared-camera notes") {
+    quartz::vision::ToolRegistry registry;
+    quartz::app::SolutionAssembler sa(registry);
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("precision-stations"));
+    const auto fnSt = [](const QString& strName, quartz::vision::TriggerMode eTrig, const QString& strCam) {
+        quartz::vision::StationDef st;
+        st.strName = strName;
+        st.strExecutor = QStringLiteral("local");
+        st.trigger = eTrig;
+        if (!strCam.isEmpty()) st.lstCameras << strCam;
+        return st;
+    };
+    quartz::vision::StationDef stBroken = fnSt(QStringLiteral("AsmBroken"), quartz::vision::TriggerMode::Software, QString());
+    stBroken.extra.insert(QStringLiteral("assembly"), QJsonObject{{QStringLiteral("limits"), QJsonObject{{QStringLiteral("maxX"), QStringLiteral("bad")}}}});
+    sol.stations.push_back(stBroken);
+    sol.stations.push_back(fnSt(QStringLiteral("AsmBroken·P1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamB")));
+    sol.stations.push_back(fnSt(QStringLiteral("Eng1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamE")));
+    sol.stations.push_back(fnSt(QStringLiteral("Soft1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamA")));
+    sol.stations.push_back(fnSt(QStringLiteral("Soft2"), quartz::vision::TriggerMode::Software, QStringLiteral("CamA")));
+    QTemporaryDir dir;
+    quartz::app::PrecisionWiring wiring(sa, nullptr, sol, dir.path(), dir.path());
+    wiring.setEngineOwnedStations([] { return QStringList{QStringLiteral("Eng1")}; });
+    QStringList lstNames;
+    QHash<QString, QString> mapNote;
+    for (const PrecisionStationEntry& e : wiring.stations()) {
+        lstNames << e.strName;
+        mapNote.insert(e.strName, e.strNote);
+    }
+    CHECK(lstNames == QStringList{QStringLiteral("Soft1"), QStringLiteral("Soft2")});
+    CHECK(mapNote.value(QStringLiteral("Soft1")).contains(QStringLiteral("软触发")));
+    CHECK(mapNote.value(QStringLiteral("Soft1")).contains(QStringLiteral("Soft2")));   // 共用相机 CamA
+    CHECK(mapNote.value(QStringLiteral("Soft2")).contains(QStringLiteral("Soft1")));
 }

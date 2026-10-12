@@ -411,6 +411,7 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
     bool bOk = false;
     align::Axis3 axisStart;      // 起始轴位（结束必回）
     bool bHaveStart = false;     // 20261012 ZJH 读到了起始轴位（走过位才需要回）
+    m_nMovesIssued = 0;          // 20261012 ZJH 这一步还没发过走位
     try {   // 20261012 ZJH 评审 A-I1：步内抛异常也要走到下面的回起点与还中枢
         if (!m_hooks.fnCurrentAxis(t.strStation, &axisStart, &strErr)) {
             pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "读不到起始轴位：%1").arg(strErr);   // 一步没走，不用回
@@ -424,7 +425,7 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
         bOk = false;
         pR->strDetail = currentExceptionText();
     }
-    if (bHaveStart) {
+    if (bHaveStart && m_nMovesIssued > 0) {   // 20261012 ZJH 预检就拒了（一下都没走）：不用回
         // 20261012 ZJH 无论成败（含中止、异常）都走回起始轴位；回不去要大声说——平台停在半路，下一件会对歪
         QString strBack;
         bool bBack = false;   // 20261012 ZJH 回到了
@@ -450,6 +451,23 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
     return bOk;   // 返回这一步测成没有
 }
 
+bool PrecisionRunner::checkMoves(const PrecisionTarget& t, const align::Axis3& axisStart, const QVector<align::Pose>& vecMoves, QString* pErr) {
+    if (!m_hooks.fnCheckMove) return true;   // 20261012 ZJH 没注入：不预检（走位钩子自己仍会拒超限的那一下）
+    for (const align::Pose& m : vecMoves) {   // 20261012 ZJH 逐处核
+        QString strWhy;   // 20261012 ZJH 走不了的原因
+        if (!m_hooks.fnCheckMove(t.strStation, axisStart, m.dX, m.dY, m.dDeg, &strWhy)) {
+            *pErr = strWhy;
+            return false;   // 返回：这一处走不了
+        }
+    }
+    return true;   // 返回：都能走
+}
+
+bool PrecisionRunner::movePlatform(const PrecisionTarget& t, const align::Axis3& axisStart, double dDxMm, double dDyMm, double dDDeg, QString* pErr) {
+    ++m_nMovesIssued;   // 20261012 ZJH 发出去就算（失败的那一下平台也可能已经动了，收尾要回）
+    return m_hooks.fnMovePlatform(t.strStation, axisStart, dDxMm, dDyMm, dDDeg, pErr);   // 返回这一下到位没有
+}
+
 bool PrecisionRunner::snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY,
                                       double* pdSpread, QString* pErr) {
     QVector<double> vecX, vecY;   // 每一张的平台坐标
@@ -461,9 +479,11 @@ bool PrecisionRunner::snapPlatAverage(const PrecisionTarget& t, int nShots, cons
             *pErr = QCoreApplication::translate("PrecisionCheckJob", "拍 Mark 失败：%1").arg(strErr);
             return false;   // 返回失败：没拍成
         }
-        if (!shot.bPlat) {
-            *pErr = QCoreApplication::translate("PrecisionCheckJob", "这个位置没有标定，换不成平台坐标（先做九点标定）");
-            return false;   // 返回失败：没标定
+        if (!shot.bPlat) {   // 20261012 ZJH 评审（A 线范围外）：钩子说了原因（读轴位失败……）就照说
+            *pErr = shot.strPlatWhy.isEmpty()
+                        ? QCoreApplication::translate("PrecisionCheckJob", "这个位置没有标定，换不成平台坐标（先做九点标定）")
+                        : QCoreApplication::translate("PrecisionCheckJob", "换不成平台坐标：%1").arg(shot.strPlatWhy);
+            return false;   // 返回失败：没有平台坐标
         }
         vecX.push_back(shot.dPlatX); vecY.push_back(shot.dPlatY);
     }
@@ -482,13 +502,18 @@ bool PrecisionRunner::stepSettle(const PrecisionTarget& t, const align::Axis3& a
                                  Result* pR) {
     const double dAway = std::clamp(p.dSettleAwayMm, 0.05, 10.0);   // 走开多远
     QString strErr;
+    // 20261012 ZJH 评审 B-S2：先核再走（单次移动防撞限位、平台转得到）
+    if (!checkMoves(t, axisStart, {align::Pose{dAway, 0.0, 0.0}}, &strErr)) {
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "走开 %1 mm 走不了：%2。把「先走开」调小").arg(dAway, 0, 'g', 4).arg(strErr);
+        return false;   // 返回没测成：一步没走
+    }
     // 20261012 ZJH 先沿 X 走开，再回起点——回来那一下到位就拍（「到位即拍」），再等 nSettleMs 拍第二张（「停稳」）
-    if (!m_hooks.fnMovePlatform(t.strStation, axisStart, dAway, 0.0, 0.0, &strErr)) {
+    if (!movePlatform(t, axisStart, dAway, 0.0, 0.0, &strErr)) {
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "走开失败：%1").arg(strErr);
         return false;
     }
     if (bAbort.load()) { pR->strDetail = abortedText(); return false; }
-    if (!m_hooks.fnMovePlatform(t.strStation, axisStart, 0.0, 0.0, 0.0, &strErr)) {
+    if (!movePlatform(t, axisStart, 0.0, 0.0, 0.0, &strErr)) {
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "走回失败：%1").arg(strErr);
         return false;
     }
@@ -520,16 +545,30 @@ bool PrecisionRunner::stepRotation(const PrecisionTarget& t, const align::Axis3&
     QPointF arrCenter[2];       // +θ、−θ 各解出的中心（相对标定的旋转中心，mm）
     QPointF arrTurned[2];       // 转后的 Mark 平台坐标
     double dSpreadMax = dSpread0;   // 各角度里最大的散布（报不确定度）
-    for (int i = 0; i < 2; ++i) {   // 先 +θ 再 −θ
-        if (bAbort.load()) { pR->strDetail = abortedText(); return false; }
+    QVector<align::Pose> vecTurn;   // 20261012 ZJH +θ、−θ 两下（相对起始轴位的平台增量，含 XY 跟随）
+    for (int i = 0; i < 2; ++i) {
         const double dDeg = (i == 0 ? 1.0 : -1.0) * dTurn;
         const double dRad = dDeg * kPi / 180.0;
         const double c = std::cos(dRad), s = std::sin(dRad);
         // 20261012 ZJH XY 跟随 Δ = (I − R)·P0：按标定认为的中心，绕 Mark 自己转——Mark 留在视野里（不跟随时转 3°、
         // 离中心 50 mm 的 Mark 要跑出 2.6 mm）。平台坐标随命令平移一起扣掉，所以跟随不改下面的算法
-        const double dDx = (1.0 - c) * dP0x + s * dP0y;
-        const double dDy = -s * dP0x + (1.0 - c) * dP0y;
-        if (!m_hooks.fnMovePlatform(t.strStation, axisStart, dDx, dDy, dDeg, &strErr)) {
+        vecTurn << align::Pose{(1.0 - c) * dP0x + s * dP0y, -s * dP0x + (1.0 - c) * dP0y, dDeg};
+    }
+    // 20261012 ZJH 评审 B-S2 / A-M13：两下都先核——跟随量约 |P0|·θ 是隐含的（Mark 离旋转中心 100 mm、转 3° 就要走 5.2 mm），
+    // 物理平台 +θ 转得到、−θ 转不到时也不白走一趟
+    if (!checkMoves(t, axisStart, vecTurn, &strErr)) {
+        const double dRadTurn = dTurn * kPi / 180.0;   // 转角（弧度）
+        const double dArmMm = std::hypot(dP0x, dP0y);    // Mark 到标定旋转中心的距离
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "转 ±%1° 走不了：%2。XY 跟随约「Mark 到旋转中心的距离 × 转角」"
+                                                                          "（这里 %3 mm × %4 rad ≈ %5 mm）：把转角调小")
+                            .arg(dTurn, 0, 'g', 4).arg(strErr).arg(dArmMm, 0, 'f', 2).arg(dRadTurn, 0, 'f', 4).arg(dArmMm * dRadTurn, 0, 'f', 3);
+        return false;   // 返回没测成：一步没走
+    }
+    for (int i = 0; i < 2; ++i) {   // 先 +θ 再 −θ
+        if (bAbort.load()) { pR->strDetail = abortedText(); return false; }
+        const double dDeg = vecTurn[i].dDeg;
+        const double dRad = dDeg * kPi / 180.0;
+        if (!movePlatform(t, axisStart, vecTurn[i].dX, vecTurn[i].dY, dDeg, &strErr)) {
             pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "转到 %1° 失败：%2").arg(dDeg, 0, 'g', 4).arg(strErr);
             return false;
         }
@@ -589,10 +628,17 @@ bool PrecisionRunner::stepLinearity(const PrecisionTarget& t, const align::Axis3
     double arrDead[2] = {0.0, 0.0};   // X、Y 的死区（µm）
     const char* arrAxis[2] = {"X", "Y"};
     QString strErr;
+    // 20261012 ZJH 评审 B-S2：两根轴要去的最远两处（预紧退的一步、去程最远那一步）先核，一处走不了一步都不走
+    const double dFarMm = nSteps * dStepMm;
+    if (!checkMoves(t, axisStart, {align::Pose{-dStepMm, 0.0, 0.0}, align::Pose{dFarMm, 0.0, 0.0}, align::Pose{0.0, -dStepMm, 0.0}, align::Pose{0.0, dFarMm, 0.0}},
+                    &strErr)) {
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "最远要走到 %1 µm（%2 µm × %3 步），走不了：%4。把步长或步数调小")
+                            .arg(dFarMm * kUmPerMm, 0, 'g', 5).arg(dStepMm * kUmPerMm, 0, 'g', 4).arg(nSteps).arg(strErr);
+        return false;   // 返回没测成：一步没走
+    }
     for (int nAxis = 0; nAxis < 2; ++nAxis) {   // 先 X 后 Y
         auto fnMove = [&](double dCmdMm) {     // 沿这根轴走到起点 + dCmdMm
-            return nAxis == 0 ? m_hooks.fnMovePlatform(t.strStation, axisStart, dCmdMm, 0.0, 0.0, &strErr)
-                              : m_hooks.fnMovePlatform(t.strStation, axisStart, 0.0, dCmdMm, 0.0, &strErr);
+            return nAxis == 0 ? movePlatform(t, axisStart, dCmdMm, 0.0, 0.0, &strErr) : movePlatform(t, axisStart, 0.0, dCmdMm, 0.0, &strErr);
         };
         auto fnFail = [&](const QString& strWhat) {
             pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "%1 轴：%2").arg(QString::fromLatin1(arrAxis[nAxis]), strWhat);

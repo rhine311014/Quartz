@@ -52,6 +52,9 @@ struct PrecisionMarkShot {
     bool bPlat = false;       // 平台坐标算出来了（这个位置有标定）
     double dPlatX = 0.0;      // 平台坐标 X（mm；运行同一换算，见文件头）
     double dPlatY = 0.0;      // 平台坐标 Y（mm）
+    // 20261012 ZJH Q6 评审（A 线范围外第 2 条）：平台坐标为什么没算出来（没标定 / 读轴位失败）；bPlat 真时空。
+    // 读轴位失败不再让这一拍失败——第 2 步只要像素，偶发读轴失败不该让整步白跑
+    QString strPlatWhy;
 };
 
 // 20261012 ZJH 上次标定的残差（第 6 步）
@@ -86,6 +89,10 @@ struct PrecisionHooks {
     // 装配：走到「起始轴位 + 平台坐标系里的增量」并阻塞到位（mm、mm、度；角度 x→y 为正，同 align::Pose）；增量全 0 = 回起点
     std::function<bool(const QString& strAsm, const align::Axis3& axisStart, double dDxMm, double dDyMm, double dDDeg, QString* pErr)>
         fnMovePlatform;
+    // 20261012 ZJH Q6 评审 B-S2 / A-M13：装配：这一下能不能走（单次移动防撞限位、物理平台转得到），不动平台；走不了返回假并说明。
+    // 走位三步在动第一下之前把要去的几处都核一遍，一处走不了一步都不走（空 = 不预检；走位钩子自己仍会拒超限的那一下）
+    std::function<bool(const QString& strAsm, const align::Axis3& axisStart, double dDxMm, double dDyMm, double dDDeg, QString* pErr)>
+        fnCheckMove;
     // 第 6 步：上次标定的残差
     std::function<bool(const PrecisionTarget& t, PrecisionCalibResidual* pOut, QString* pErr)> fnCalibResidual;
     // 第 5 步：检测工位的板标定
@@ -139,11 +146,16 @@ private:
     bool stepRotation(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     bool stepLinearity(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     bool runMotion(vision::precision::PrecisionStep eStep, const PrecisionTarget& t, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
+    // 20261012 ZJH 评审 B-S2 / A-M13：走位前预检（vecMoves 是相对起始轴位的平台增量）。一处走不了返回假、*pErr 是钩子的原因；没注入 fnCheckMove 照过
+    bool checkMoves(const PrecisionTarget& t, const align::Axis3& axisStart, const QVector<align::Pose>& vecMoves, QString* pErr);
+    // 20261012 ZJH 走一下（数着：这一步一下都没发出去——比如预检就拒了——收尾时不用回起点）
+    bool movePlatform(const PrecisionTarget& t, const align::Axis3& axisStart, double dDxMm, double dDyMm, double dDDeg, QString* pErr);
     // 拍 n 次取平均的平台坐标（要平台坐标；任一张失败 / 中止返回假）
     bool snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY, double* pdSpread, QString* pErr);
     void sleepMs(int nMs, const std::atomic_bool& bAbort);
 
     PrecisionHooks m_hooks;                                   // 钩子
+    int m_nMovesIssued = 0;                                   // 20261012 ZJH 这一步发出去的走位次数（runMotion 开头清零；0 = 不用回起点）
     vision::precision::PrecisionThresholds m_thr;             // 阈值
 };
 

@@ -40,7 +40,11 @@ struct PrecisionPageHooks {
     std::function<QString()> fnOperator;                                              // 当前操作人
     std::function<void(const QString& strWhat, const QString& strDetail)> fnAudit;    // 记审计
     std::function<void()> fnBeforeRun;                                                // 开跑前（界面线程）：组合根拍运行器 / 中枢的快照
-    PrecisionHooks job;                                                               // 作业钩子（取帧、诊断运行、走位……）
+    // 20261012 ZJH 评审 B-M13：读方案的三个——只在界面线程调。控制器开跑前逐个算好、换成查表填进作业钩子（作业线程不碰方案）
+    std::function<vision::precision::PrecisionContext(const PrecisionTarget& t)> fnContext;   // 工位情况（适用性）；空 = 不判
+    std::function<QStringList(const QString& strStation)> fnResidualKeys;                      // 第 3 步要读的残差键
+    std::function<QString(const QString& strStation)> fnGoldenDir;                             // 金样目录（空串 = 不知道放哪）
+    PrecisionHooks job;                                                               // 作业钩子（取帧、诊断运行、走位……；作业线程上调）
 };
 
 // 20261012 ZJH 参数 ↔ JSON（precision.json 的 "params"；缺键取缺省）

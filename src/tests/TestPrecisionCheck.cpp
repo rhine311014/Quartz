@@ -326,41 +326,10 @@ TEST_CASE("Q6-T2 金样存取：没有时读不到并说原因；存了能读回
     CHECK(back.strOperator == QStringLiteral("张工"));
 }
 
-TEST_CASE("Q6-T2 计算：3σ 用样本 σ；拟合圆三点精确、多点带噪近似、共线 / 少于三点 / 重合报原因；步进线性度与死区（2.5% 当量误差、1.5 µm 反向间隙）与走法检查") {
+TEST_CASE("Q6-T2 计算：3σ 用样本 σ；步进线性度与死区（2.5% 当量误差、1.5 µm 反向间隙）与走法检查") {
     CHECK(sigma3({1.0, 2.0, 3.0, 4.0, 5.0}) == doctest::Approx(3.0 * std::sqrt(2.5)));
     CHECK(std::isnan(sigma3({1.0})));
-    CircleFit c;
     QString strWhy;
-    // 20261012 ZJH 三点：圆心 (10, −5)、半径 2
-    REQUIRE(fitCircle({QPointF(12.0, -5.0), QPointF(10.0, -3.0), QPointF(8.0, -5.0)}, &c, &strWhy));
-    CHECK(c.dCx == doctest::Approx(10.0));
-    CHECK(c.dCy == doctest::Approx(-5.0));
-    CHECK(c.dR == doctest::Approx(2.0));
-    CHECK(c.dRmsResidual == doctest::Approx(0.0).epsilon(1e-9));
-    // 20261012 ZJH 小弧（±1° 的三点，同第 7 步的走法）：半径 50 mm，圆心 (3, 4)
-    QVector<QPointF> vecArc;
-    for (double dDeg : {-1.0, 0.0, 1.0}) {
-        const double dRad = dDeg * M_PI / 180.0;
-        vecArc << QPointF(3.0 + 50.0 * std::cos(dRad), 4.0 + 50.0 * std::sin(dRad));
-    }
-    REQUIRE(fitCircle(vecArc, &c, &strWhy));
-    CHECK(c.dCx == doctest::Approx(3.0).epsilon(1e-6));
-    CHECK(c.dCy == doctest::Approx(4.0).epsilon(1e-6));
-    // 20261012 ZJH 十二点带 ±0.01 的扰动：圆心偏不出 0.01
-    QVector<QPointF> vecNoisy;
-    for (int i = 0; i < 12; ++i) {
-        const double dA = i * 2.0 * M_PI / 12.0;
-        const double dN = (i % 2 == 0 ? 0.01 : -0.01);
-        vecNoisy << QPointF(1.0 + (5.0 + dN) * std::cos(dA), 2.0 + (5.0 + dN) * std::sin(dA));
-    }
-    REQUIRE(fitCircle(vecNoisy, &c, &strWhy));
-    CHECK(std::fabs(c.dCx - 1.0) < 0.01);
-    CHECK(std::fabs(c.dCy - 2.0) < 0.01);
-    CHECK(c.dRmsResidual == doctest::Approx(0.01).epsilon(0.1));
-    CHECK_FALSE(fitCircle({QPointF(0.0, 0.0), QPointF(1.0, 1.0), QPointF(2.0, 2.0)}, &c, &strWhy));   // 20261012 ZJH 共线
-    CHECK(strWhy.contains(QStringLiteral("直线")));
-    CHECK_FALSE(fitCircle({QPointF(0.0, 0.0), QPointF(1.0, 1.0)}, &c, &strWhy));   // 20261012 ZJH 两点
-    CHECK_FALSE(fitCircle({QPointF(1.0, 1.0), QPointF(1.0, 1.0), QPointF(1.0, 1.0)}, &c, &strWhy));   // 20261012 ZJH 重合
     // 20261012 ZJH 步进：去 5 步、回 5 步，20 µm 一步；实测当量 1.025、回程落后 1.5 µm
     const QVector<double> vecCmd{0.0, 20.0, 40.0, 60.0, 80.0, 100.0, 80.0, 60.0, 40.0, 20.0, 0.0};
     QVector<double> vecMeas;
@@ -390,7 +359,9 @@ TEST_CASE("Q6-T2 计算：3σ 用样本 σ；拟合圆三点精确、多点带�
     CHECK_FALSE(stepLinearity(vecCmd, vecCmd.mid(0, 5), &s, &strWhy));                                      // 20261012 ZJH 点数不一样
 }
 
-TEST_CASE("Q6-T2 已知转角求旋转中心：正反两个转角都解回真中心；转角太小报原因；转角符号用反了解出来离真中心很远（作业靠正反两次互核发现）") {
+// 20261012 ZJH 评审 A-M10：符号一致地用反时，±θ 解出的是同一个错中心（约 2P0 − C），正反互核差为 0、照不出——
+// 兜住它的是 Mark 转出视野报错、或读数到毫米级（这里核的就是「离真中心很远」）
+TEST_CASE("Q6-T2 已知转角求旋转中心：正反两个转角都解回真中心；转角太小报原因；转角符号用反了解出来离真中心很远（毫米级读数兜住）") {
     const QPointF ptCenter(12.5, -3.25);   // 20261012 ZJH 真旋转中心（mm）
     const QPointF p0(40.0, 7.0);           // 20261012 ZJH 转之前的 Mark
     auto fnTurn = [&](double dTheta) {     // 20261012 ZJH 绕真中心转 dTheta

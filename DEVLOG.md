@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 10:33 - Q6 评审修正第 2 批 a 段
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审第 2 批 a 段（作业 / 接线）。① 走位前预检（B-S2 严重 / A-M13）：新钩子 fnCheckMove 按装配工位的单次移动防撞限位（def.limits，同生产下发前的 isAxisMoveOverRun，按离起始轴位的增量算）与物理平台转不转得到（UVW / θXY 逆解）核；第 4 步走开那一下、第 7 步 ±θ 带 XY 跟随、第 8 步两根轴最远两处在动第一下之前都核，一处走不了一步都不走、说清要走多少超了哪条该调哪个参数；走位钩子自己也拒超限的那一下（回起点除外）；一下都没发出去不回起点。② 走位等到位的上限取装配定义的 motion.nTimeoutMs（B-M5）；诊断运行只要标量时不留帧（B-M4）；拍 Mark 只在有标定时读轴位、读失败不让这一拍失败，平台坐标为什么没算出来交回给走位步说（A 范围外）。③ 读方案的三个钩子（工位情况、残差键、金样目录）挪到页面钩子，控制器在界面线程算好换成查表，作业钩子里塞了也换掉（B-M13）。④ 装配工位按 isAssemblyStation 认，装配段坏了的不当检测工位列、名下工位一并不列（B-M1）；停线提醒覆盖软触发与共用相机（B-M11）；拆工位键序依赖写在装配组合根键旁（B-M12）。⑤ 删掉没有调用方的三点拟合圆（A-M9）、改正「正反互核能发现符号错」的用例名（A-M10）。用例：作业预检三步各拒一处一下不走、核的就是那几处；没平台坐标第 2 步照测、走位步报原因；控制器只在界面线程调读方案的钩子（作业钩子里塞的不调）；接线超限一下不走、UVW 平台第 7 / 8 步读数近 0 且转角超平台允许动之前就拒、重装之后再跑一次、坏装配工位 / 对位引擎工位不列与软触发 / 共用相机提醒。首跑抓出新用例里一处悬空指针（从临时工位表取对象指针，调试版 QString 断言弹框挂住），已改；改了预期的两处旧用例（异常抛在起点三张之后、软触发工位也带提醒）。16 处变异全红（「拍 Mark 读轴失败照旧失败」首轮存活，补 UVW 四轴读数矛盾的接线用例后红）；Q6 用例 51/51、界面与相关用例 112/112
+- **关联功能**: Q6 精度体检（评审修正）
+
 ### 09:58 - Q6 评审修正第 1 批
 - **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/01视觉内核/StationRunner.h`, `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

@@ -14,8 +14,10 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QPointF>
 #include <QTemporaryDir>
+#include <QThread>
 #include <array>
 #include <cmath>
 
@@ -37,6 +39,7 @@ struct FakeStage {
     double dBacklashMm = 0.0;          // 反向间隙（mm，两根轴一样）
     double dBacklashYMm = 0.0;         // 只加在 Y 轴上的间隙（mm；核 Y 轴真测了）
     bool bNoCalib = false;             // 这个位置没标定（拍照给不出平台坐标）
+    QString strPlatWhy;                // 20261012 ZJH 给不出平台坐标时钩子说的原因（空 = 不说）
     double dRotBiasMm = 0.0;           // 转过之后每张多出来的定位偏差（x 方向，mm；与转向无关——正反两次解出的中心因此分开）
     double dSettleDriftMm = 0.0;       // 走位后第一张多出来的抖动（x 方向，mm）
     double dNoiseMm = 0.0;             // 每张的噪声幅度（确定性伪随机，mm）
@@ -84,6 +87,7 @@ struct FakeStage {
         dPy += dNoiseMm * std::cos(k * 2.3 + 0.1);
         PrecisionMarkShot out;
         out.bPlat = !bNoCalib; out.dPlatX = dPx; out.dPlatY = dPy;
+        if (bNoCalib) out.strPlatWhy = strPlatWhy;
         out.dPxX = 100.0 + dPx * 100.0; out.dPxY = 200.0 + dPy * 100.0;   // 0.01 mm/px
         return out;
     }
@@ -94,6 +98,8 @@ struct AsmRig {
     FakeStage stage;
     int nBorrow = 0, nGiveBack = 0, nSleepMs = 0;
     bool bBorrowFails = false;
+    double dLimitMm = 1e9, dLimitDeg = 1e9;   // 20261012 ZJH 评审 B-S2：假限位（预检按它拒）
+    QVector<std::array<double, 3>> vecChecked;   // 20261012 ZJH 预检过的每一处
     PrecisionHooks hooks() {
         PrecisionHooks h;
         h.fnContext = [](const PrecisionTarget&) {
@@ -111,6 +117,14 @@ struct AsmRig {
             return stage.move(dx, dy, dd, pErr);
         };
         h.fnSleep = [this](int nMs, const std::atomic_bool&) { nSleepMs += nMs; };
+        h.fnCheckMove = [this](const QString&, const Axis3&, double dx, double dy, double dd, QString* pErr) {
+            vecChecked.push_back({dx, dy, dd});
+            if (std::fabs(dx) > dLimitMm || std::fabs(dy) > dLimitMm || std::fabs(dd) > dLimitDeg) {
+                *pErr = QStringLiteral("fake limit");
+                return false;
+            }
+            return true;
+        };
         return h;
     }
 };
@@ -700,7 +714,7 @@ TEST_CASE("Q6R-A exceptions: hook throws -> error, stage back at start, hub retu
     int nShot = 0;
     auto fnSnap = h.fnSnapMark;
     h.fnSnapMark = [&nShot, fnSnap](const PrecisionTarget& t, PrecisionMarkShot* p, QString* pErr) {
-        if (++nShot == 3) throw std::runtime_error("simulated HALCON out of memory");   // 第 3 张（转过之后）抛
+        if (++nShot == 4) throw std::runtime_error("simulated HALCON out of memory");   // 第 4 张（起点拍 3 张取平均，转过 +θ 之后第一张）抛
         return fnSnap(t, p, pErr);
     };
     PrecisionRunner runner(h, PrecisionThresholds());
@@ -846,4 +860,149 @@ TEST_CASE("Q6R-A exceptions in camera steps: run() itself catches and gives the 
     const PrecisionResult r2 = runner2.run(PrecisionStep::HandEye, inspTarget(), PrecisionParams(), bAbort);
     CHECK(r2.eStatus == PrecisionStatus::Error);
     CHECK(r2.strDetail.contains(QStringLiteral("calib exploded")));
+}
+
+// 20261012 ZJH Q6 评审 B-S2 / A-M13：走位三步动第一下之前把要去的几处都核一遍——一处走不了一下都不走、也不用回起点，中枢照还；
+// 原因点到该调哪个参数。能走时核的正是那几处（第 4 步走开那一下、第 7 步 ±θ 带跟随、第 8 步两根轴最远两处）
+TEST_CASE("Q6R-B motion pre-check: one planned move refused -> nothing moves, no return trip, hub given back") {
+    std::atomic_bool bAbort{false};
+    {   // 第 4 步：走开 1 mm，限位 0.5 mm
+        AsmRig rig;
+        rig.dLimitMm = 0.5;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("先走开")));
+        CHECK(r.strDetail.contains(QStringLiteral("fake limit")));
+        CHECK(rig.stage.nMoves == 0);   // 一下都没走，也没有回起点那一下
+        CHECK(rig.nBorrow == 1);
+        CHECK(rig.nGiveBack == 1);
+    }
+    {   // 第 7 步：转 3°，限 2°
+        AsmRig rig;
+        rig.dLimitDeg = 2.0;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("转角调小")));
+        CHECK(rig.stage.nMoves == 0);
+        CHECK(rig.nGiveBack == 1);
+    }
+    {   // 第 8 步：5 × 20 µm = 0.1 mm，限位 0.05 mm
+        AsmRig rig;
+        rig.dLimitMm = 0.05;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        const PrecisionResult r = runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+        INFO(r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("步长或步数")));
+        CHECK(rig.stage.nMoves == 0);
+        CHECK(rig.nGiveBack == 1);
+    }
+    {   // 能走：核的是那几处
+        AsmRig rig;
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        CHECK(runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort).eStatus == PrecisionStatus::Pass);
+        REQUIRE(rig.vecChecked.size() == 1);
+        CHECK(rig.vecChecked[0][0] == doctest::Approx(1.0));
+        rig.vecChecked.clear();
+        runner.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+        REQUIRE(rig.vecChecked.size() == 2);
+        CHECK(rig.vecChecked[0][2] == doctest::Approx(3.0));
+        CHECK(rig.vecChecked[1][2] == doctest::Approx(-3.0));
+        CHECK(rig.vecChecked[0][0] == doctest::Approx(0.0552).epsilon(0.02));   // 跟随量也在预检里
+        rig.vecChecked.clear();
+        runner.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
+        REQUIRE(rig.vecChecked.size() == 4);
+        CHECK(rig.vecChecked[0][0] == doctest::Approx(-0.02));
+        CHECK(rig.vecChecked[1][0] == doctest::Approx(0.1));
+        CHECK(rig.vecChecked[2][1] == doctest::Approx(-0.02));
+        CHECK(rig.vecChecked[3][1] == doctest::Approx(0.1));
+    }
+}
+
+// 20261012 ZJH Q6 评审（A 线范围外）：拍 Mark 时给不出平台坐标（读轴位失败……）——第 2 步只要像素照样测成；走位步报出钩子说的原因
+TEST_CASE("Q6R-A no platform coordinates: step 2 still measures pixels, motion steps name the hook's reason") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    rig.stage.bNoCalib = true;
+    rig.stage.strPlatWhy = QStringLiteral("read axis failed: PLC timeout");
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    PrecisionParams p;
+    p.nRepeat = 5;
+    const PrecisionResult r2 = runner.run(PrecisionStep::StaticRepeat, asmTarget(), p, bAbort);
+    INFO(r2.strDetail.toStdString());
+    CHECK(r2.eStatus == PrecisionStatus::Pass);
+    const PrecisionResult r4 = runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r4.strDetail.toStdString());
+    CHECK(r4.eStatus == PrecisionStatus::Error);
+    CHECK(r4.strDetail.contains(QStringLiteral("PLC timeout")));
+    CHECK(endsAtStart(rig.stage));
+}
+
+// 20261012 ZJH Q6 评审 B-M13 / B-T3：读方案的三个钩子只在界面线程调——控制器开跑前算好、换成查表交给作业；
+// 作业钩子里就算塞了它们也被换掉（作业线程不碰方案）
+TEST_CASE("Q6R-B controller calls the solution-reading hooks on the UI thread only") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QMutex mutex;
+    QVector<QThread*> vecThreads;   // 读方案的钩子在哪条线程上被调
+    const auto fnNote = [&mutex, &vecThreads] { QMutexLocker l(&mutex); vecThreads << QThread::currentThread(); };
+    PrecisionPageHooks h;
+    h.fnStations = [] {
+        PrecisionStationEntry e;
+        e.strName = QStringLiteral("Insp1");
+        e.vecTargets << inspTarget();
+        return QVector<PrecisionStationEntry>{e};
+    };
+    h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QLatin1Char('/') + s; };
+    h.fnContext = [fnNote](const PrecisionTarget&) {
+        fnNote();
+        PrecisionContext c; c.eKind = PrecisionStationKind::Inspection; c.bHasCalib = true; c.bRequestable = true; return c;
+    };
+    h.fnResidualKeys = [fnNote](const QString&) { fnNote(); return QStringList{QStringLiteral("Line.rms")}; };
+    h.fnGoldenDir = [fnNote, &dir](const QString&) { fnNote(); return dir.path(); };
+    int nJobThreadCalls = 0;   // 作业钩子里塞的读方案钩子被调的次数（应为 0）
+    h.job.fnContext = [&nJobThreadCalls](const PrecisionTarget&) { ++nJobThreadCalls; return PrecisionContext(); };
+    h.job.fnResidualKeys = [&nJobThreadCalls](const QString&) { ++nJobThreadCalls; return QStringList(); };
+    h.job.fnDiagRun = [](const QString&, const QStringList& lstNodes, QVariantMap* p, QString*) {
+        if (lstNodes.contains(QStringLiteral("Line"))) p->insert(QStringLiteral("Line.rms"), 0.03);
+        return true;
+    };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    QString strErr;
+    REQUIRE_MESSAGE(ctl.runStep(PrecisionStep::FeatureFit, &strErr), strErr.toStdString());
+    QElapsedTimer tw;
+    tw.start();
+    while (ctl.busy() && tw.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    REQUIRE_FALSE(ctl.busy());
+    const PrecisionResult* pR = ctl.resultOf(PrecisionStep::FeatureFit);
+    REQUIRE(pR != nullptr);
+    INFO(pR->strDetail.toStdString());
+    CHECK(pR->eStatus == PrecisionStatus::Pass);   // 查表交到了作业手里
+    CHECK(nJobThreadCalls == 0);
+    {
+        QMutexLocker l(&mutex);
+        REQUIRE_FALSE(vecThreads.isEmpty());
+        for (QThread* p : vecThreads) CHECK(p == QThread::currentThread());
+    }
+    // 20261012 ZJH 页面钩子没给残差键、作业钩子里却塞了一个：作业也不许调它（这一步报缺钩子），作业线程不碰方案
+    PrecisionPageHooks h2 = h;
+    h2.fnResidualKeys = nullptr;
+    PrecisionPageController ctl2;
+    ctl2.setHooks(h2);
+    ctl2.refreshStations();
+    REQUIRE_MESSAGE(ctl2.runStep(PrecisionStep::FeatureFit, &strErr), strErr.toStdString());
+    tw.restart();
+    while (ctl2.busy() && tw.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    REQUIRE_FALSE(ctl2.busy());
+    const PrecisionResult* pR2 = ctl2.resultOf(PrecisionStep::FeatureFit);
+    REQUIRE(pR2 != nullptr);
+    CHECK(pR2->eStatus == PrecisionStatus::Error);
+    CHECK(pR2->strDetail.contains(QStringLiteral("fnResidualKeys")));
+    CHECK(nJobThreadCalls == 0);
 }

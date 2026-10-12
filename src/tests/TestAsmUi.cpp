@@ -1858,7 +1858,7 @@ int scenarioPrecision() {
     h.fnReportsDir = [] { return quartz::foundation::Paths::root() + QStringLiteral("/reports/precision"); };
     h.fnOperator = [] { return QStringLiteral("uichild"); };
     h.fnAudit = [](const QString& strWhat, const QString& strDetail) { quartz::foundation::Audit::record(strWhat, QString(), strDetail); };
-    h.job.fnContext = [](const PrecisionTarget& t) {
+    h.fnContext = [](const PrecisionTarget& t) {
         PrecisionContext c;
         c.eKind = t.isAssembly() ? PrecisionStationKind::Assembly : PrecisionStationKind::Inspection;
         c.bHasMotion = t.isAssembly();
@@ -1866,10 +1866,10 @@ int scenarioPrecision() {
         return c;
     };
     h.job.fnGrab = [hoScene](const QString&, HalconCpp::HImage* p, QString*) { *p = hoScene; return true; };
-    h.job.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("Mark.rms")}; };
+    h.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("Mark.rms")}; };
     h.job.fnDiagRun = [](const QString&, const QStringList&, QVariantMap* p, QString*) { p->insert(QStringLiteral("Mark.rms"), 0.02); return true; };
     h.job.fnSnapDiagRun = [](const PrecisionTarget&, const QStringList&, QVariantMap* p, QString*) { p->insert(QStringLiteral("Mark.rms"), 0.02); return true; };
-    h.job.fnGoldenDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
+    h.fnGoldenDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
     auto pShot = std::make_shared<int>(0);
     h.job.fnSnapMark = [pShot](const PrecisionTarget&, PrecisionMarkShot* p, QString*) {
         const int k = (*pShot)++;

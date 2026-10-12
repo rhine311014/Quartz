@@ -24,6 +24,8 @@ namespace quartz::app {
 
 namespace {
 const QString kHookKey = QStringLiteral("assembly");   // 20261010 ZJH 在装配器上挂拆工位钩子的键（与对位引擎那个钩子并存）
+// 20261012 ZJH Q6 评审 B-M12：拆工位钩子按键的字典序调。精度体检的键「0-precision」必须排在本键之前（先停体检、等它走回起点、
+// 还中枢，装配工位才拆）——改本键或体检的键时核一遍这条顺序（TestPrecisionWiring「a rebuild stops a running check first」钉着）
 constexpr int kAbortWaitMs = 3000;                     // 20261010 ZJH 拆之前等在跑的动作协作退出的上限
 
 // 20261010 ZJH 报错

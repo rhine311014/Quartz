@@ -47,57 +47,6 @@ double sigma3(const QVector<double>& vecValues) {
     return 3.0 * std::sqrt(dSum / (nCount - 1));   // 20261012 ZJH 样本 σ（n − 1）
 }
 
-bool fitCircle(const QVector<QPointF>& vecPts, CircleFit* pOut, QString* pWhy) {
-    auto fnFail = [pWhy](const QString& strWhy) {
-        if (pWhy) *pWhy = strWhy;
-        return false;   // 20261012 ZJH 返回失败
-    };
-    const int nCount = static_cast<int>(vecPts.size());   // 20261012 ZJH 点数
-    if (!pOut) return fnFail(QString());
-    if (nCount < 3) return fnFail(QCoreApplication::translate("PrecisionMath", "拟合圆至少要 3 个点（现在 %1 个）").arg(nCount));
-    // 20261012 ZJH 先减均值（数值稳），在中心化坐标里解 x² + y² + D·x + E·y + F = 0 的最小二乘
-    double dMx = 0.0, dMy = 0.0;   // 20261012 ZJH 均值
-    for (const QPointF& pt : vecPts) {
-        dMx += pt.x();
-        dMy += pt.y();
-    }
-    dMx /= nCount;
-    dMy /= nCount;
-    double dSxx = 0.0, dSyy = 0.0, dSxy = 0.0, dSxz = 0.0, dSyz = 0.0, dSz = 0.0;   // 20261012 ZJH 各阶和（z = x² + y²）
-    for (const QPointF& pt : vecPts) {
-        const double dX = pt.x() - dMx;   // 20261012 ZJH 中心化 x
-        const double dY = pt.y() - dMy;   // 20261012 ZJH 中心化 y
-        const double dZ = dX * dX + dY * dY;
-        dSxx += dX * dX;
-        dSyy += dY * dY;
-        dSxy += dX * dY;
-        dSxz += dX * dZ;
-        dSyz += dY * dZ;
-        dSz += dZ;
-    }
-    const double dScale = dSxx + dSyy;   // 20261012 ZJH 点的散布（判重合 / 共线用的尺度）
-    if (dScale <= 1e-18) return fnFail(QCoreApplication::translate("PrecisionMath", "拟合圆的点全重合"));
-    const double dDet = dSxx * dSyy - dSxy * dSxy;   // 20261012 ZJH 中心化后 Σx = Σy = 0：只剩 2×2
-    if (dDet <= 1e-12 * dScale * dScale) return fnFail(QCoreApplication::translate("PrecisionMath", "拟合圆的点在一条直线上"));
-    const double dD = (-dSxz * dSyy + dSyz * dSxy) / dDet;   // 20261012 ZJH 克莱姆法则
-    const double dE = (-dSyz * dSxx + dSxz * dSxy) / dDet;
-    const double dF = -dSz / nCount;
-    const double dR2 = dD * dD / 4.0 + dE * dE / 4.0 - dF;   // 20261012 ZJH 半径平方
-    if (!(dR2 > 0.0)) return fnFail(QCoreApplication::translate("PrecisionMath", "拟合圆失败（半径不是正数）"));
-    CircleFit cfOut;   // 20261012 ZJH 交回
-    cfOut.dCx = -dD / 2.0 + dMx;
-    cfOut.dCy = -dE / 2.0 + dMy;
-    cfOut.dR = std::sqrt(dR2);
-    double dSum = 0.0;   // 20261012 ZJH 点到圆的距离平方和
-    for (const QPointF& pt : vecPts) {
-        const double dDist = std::hypot(pt.x() - cfOut.dCx, pt.y() - cfOut.dCy) - cfOut.dR;
-        dSum += dDist * dDist;
-    }
-    cfOut.dRmsResidual = std::sqrt(dSum / nCount);
-    *pOut = cfOut;
-    return true;   // 20261012 ZJH 返回拟合成功
-}
-
 bool rotationCenterFromTurn(const QPointF& p0, const QPointF& pTurned, double dThetaRad, QPointF* pCenter, QString* pWhy) {
     const double dHalf = std::sin(dThetaRad / 2.0);   // 20261012 ZJH det(I − R) = 4·sin²(θ/2)
     if (!pCenter || std::fabs(dHalf) < 1e-6) {
