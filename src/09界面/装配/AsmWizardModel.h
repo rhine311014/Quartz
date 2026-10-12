@@ -97,9 +97,10 @@ public:
     void setRobotMove(const QString& strTemplate);                    // MOVE 模板（去首尾空白）
     void setRobotWaitDone(bool bWaitDone);                            // 真 = 等到位行；假 = 轮询位姿
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
-    bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);   // manual / plc（要方案里有的通道）；其余拒并说出处
+    // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）；一个来源（向导里单选）；其余拒并说出处
+    bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
-    QString triggerId() const;   // manual / plc
+    QString triggerId() const;   // manual / plc / robot
     QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
 
     // ---- 选项目录（带能不能选与出处）----
@@ -159,6 +160,8 @@ private:
     // 20261012 ZJH Q9a-T3 机械手协议的记忆（MOVE 模板、关键字、恒定值：照机器人程序改过的；JSON 只在走机械手时存协议，
     // 切到仿真 / PLC 停手生效读回之后再切回来，不能回缺省）
     assembly::AsmRobotMotionDef m_robotMotionMemo;
+    // 20261012 ZJH Q9a-T4 机器人请求设置的记忆（关键字、回复模板：JSON 只在开着时存，换成手动 / PLC 读回之后再换回来不能回缺省）
+    assembly::AsmRobotReqDef m_robotReqMemo;
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

@@ -105,6 +105,12 @@ public:
     bool robotProtoVisible() const;                        // 机械手协议区露着没有
     bool setRobotMoveUi(const QString& strTemplate);       // MOVE 模板框里改字（回车生效）
     bool setRobotWaitUi(bool bWaitDone);                   // 到位方式下拉（等到位行 / 轮询位姿）
+    bool pickMotionChannelUi(const QString& strName);      // 20261012 ZJH Q9a-T4 选运动通道下拉的一项
+    // 20261012 ZJH Q9a-T4 触发「机器人请求」的用例口子（与点控件同一条路）
+    bool pickTriggerUi(const QString& strId);              // 选触发来源下拉（manual / plc / robot；灰着或没有 = 假）
+    QStringList triggerChannelItems() const;               // 触发通道下拉的项（藏着时返回空）
+    bool pickTriggerChannelUi(const QString& strName);     // 选触发通道下拉的一项
+    bool robotReqNoteVisible() const;                      // 机器人请求的口径说明露着没有
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -135,6 +141,8 @@ private:
     void syncStep1Problem();                 // 第 1 步原因行与「下一步」
     void syncMotionRow();                    // 20261012 ZJH Q9a-T3 运动输出下拉、运动通道（候选按输出种类）、机械手协议区（不在它们自己的信号里重填）
     QString motionChannelFor(const QString& strId) const;   // 20261012 ZJH Q9a-T3 换到这种运动输出时用哪条通道（草稿里的是候选就留着，否则第一条）
+    void syncTriggerRow();                   // 20261012 ZJH Q9a-T4 触发来源下拉、触发通道（候选按来源种类）、机器人请求说明
+    QString triggerChannelFor(const QString& strId) const;  // 20261012 ZJH Q9a-T4 换到这种来源时用哪条通道（机器人请求避开机械手运动输出那条）
     // 20261012 ZJH Q9a-T3 选项下拉：目录（键、显示名、能不能选）变了才重填，没变只对当前项（重填会收起展开着的下拉）
     static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
@@ -219,6 +227,8 @@ private:
     QDoubleSpinBox* m_pRobotRx = nullptr;    // 恒定 Rx（度）
     QDoubleSpinBox* m_pRobotRy = nullptr;    // 恒定 Ry（度）
     QLabel* m_pRobotProtoNote = nullptr;     // 应答口径说明（按方案里的关键字）
+    QLabel* m_pReqLbl = nullptr;             // 20261012 ZJH Q9a-T4 行标签「机器人请求」
+    QLabel* m_pReqNote = nullptr;            // 20261012 ZJH Q9a-T4 请求与回复的口径说明（只在触发来源是机器人请求时露）
     ElidedChip* m_pProblem = nullptr;        // 原因行
     QPushButton* m_pNext1 = nullptr;         // 下一步：生成主干
 

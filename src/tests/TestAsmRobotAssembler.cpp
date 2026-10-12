@@ -44,6 +44,14 @@ public:
         QMutexLocker lk(&m_mutex);
         m_eMode = e;
     }
+    void setDoneDelayMs(int n) {   // 20261012 ZJH Q9a-T4 走得慢一点（造「动作在跑」）
+        QMutexLocker lk(&m_mutex);
+        m_nDoneDelayMs = n;
+    }
+    std::array<double, 3> axes() const {   // 20261012 ZJH Q9a-T4 控制器 X / Y / Rz 现在在哪
+        QMutexLocker lk(&m_mutex);
+        return m_arrAxis;
+    }
     int moves() const {   // 20261012 ZJH 收到几个 MOVE
         QMutexLocker lk(&m_mutex);
         return m_nMoves;
@@ -69,7 +77,7 @@ public:
             m_arrAxis = {lst[0].toDouble(), lst[1].toDouble(), lst[5].toDouble()};
             QString strErr;   // 20261012 ZJH 走到了：先重画（到位之后相机才拍），再回 OK、DONE
             if (!m_pScene->renderAt(poseOf(m_arrAxis), &strErr)) m_lstRenderErr << strErr;
-            return {{0, QByteArrayLiteral("OK")}, {20, QByteArrayLiteral("DONE")}};
+            return {{0, QByteArrayLiteral("OK")}, {m_nDoneDelayMs, QByteArrayLiteral("DONE")}};
         }
         if (line == "GETPOS") {
             return {{0, QStringLiteral("POS %1,%2,0,180,0,%3").arg(m_arrAxis[0], 0, 'f', 4).arg(m_arrAxis[1], 0, 'f', 4).arg(m_arrAxis[2], 0, 'f', 4).toUtf8()}};
@@ -92,6 +100,7 @@ private:
     const AsmSceneRenderer* m_pScene;
     Mode m_eMode = Mode::Ok;
     int m_nMoves = 0;
+    int m_nDoneDelayMs = 20;   // 20261012 ZJH Q9a-T4 OK 之后多久回 DONE
     std::array<double, 3> m_arrAxis{0.0, 0.0, 0.0};   // 20261012 ZJH 控制器 X / Y / Rz（起始 = 原点）
     QStringList m_lstRenderErr;
 };
@@ -99,13 +108,16 @@ private:
 // 20261012 ZJH 一套：假机械手 + 图像级场景（运动输出走机械手文本协议）。成员顺序要紧：组合根最先拆（不再发 MOVE），假机械手最后
 struct RobotRig {
     FakeRobot robot;
+    FakeRobot reqRobot;   // 20261012 ZJH Q9a-T4 机械手发请求的那一条（机器人程序开的第二个 socket，裁定 Q9a-R5）
+    bool bRequests = false;
     AsmSceneRenderer scene;
     std::unique_ptr<RobotProgram> pProg;
     std::unique_ptr<AsmImageRig> pRig;
 
-    explicit RobotRig(bool bWriteCalib = true) {
+    explicit RobotRig(bool bWriteCalib = true, bool bWithRequests = false) : bRequests(bWithRequests) {
         QString strErr;
         REQUIRE_MESSAGE(robot.listen(&strErr), strErr.toStdString());
+        if (bRequests) REQUIRE_MESSAGE(reqRobot.listen(&strErr), strErr.toStdString());
         pRig = std::make_unique<AsmImageRig>(2, false, 0, 0, robotStage());
         AsmImageRig& rig = *pRig;
         // 20261012 ZJH ① 场景（参考图、起始帧）：用例自己画
@@ -128,6 +140,10 @@ struct RobotRig {
         AssemblyDef d = rig.def;
         d.motion.eKind = AsmMotionKind::Robot;
         d.motion.strChannel = QStringLiteral("arm1");
+        if (bRequests) {   // 20261012 ZJH Q9a-T4 机器人请求走第二条文本通道
+            d.robotReq.bEnabled = true;
+            d.robotReq.strChannel = QStringLiteral("arm2");
+        }
         quartz::vision::StationDef* pSt = rig.sol.station(QStringLiteral("装配1"));
         REQUIRE(pSt != nullptr);
         storeAssemblyDef(pSt, d);
@@ -138,6 +154,15 @@ struct RobotRig {
                                                       {QStringLiteral("port"), static_cast<int>(robot.port())}, {QStringLiteral("connectTimeoutMs"), 1000}}},
             {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}}},
             {QStringLiteral("reconnectIntervalMs"), 200}}}}};
+        if (bRequests) {   // 20261012 ZJH Q9a-T4 第二条文本通道连发请求的那个 socket
+            QJsonArray arr = rig.sol.comm.value(QStringLiteral("channels")).toArray();
+            arr.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("arm2")},
+                                   {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), QStringLiteral("127.0.0.1")},
+                                                                             {QStringLiteral("port"), static_cast<int>(reqRobot.port())}, {QStringLiteral("connectTimeoutMs"), 1000}}},
+                                   {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}}},
+                                   {QStringLiteral("reconnectIntervalMs"), 200}});
+            rig.sol.comm.insert(QStringLiteral("channels"), arr);
+        }
         pProg = std::make_unique<RobotProgram>(d.stage, &scene);
         RobotProgram* pP = pProg.get();
         robot.setResponder([pP](const QByteArray& line) { return pP->respond(line); });
@@ -147,6 +172,7 @@ struct RobotRig {
     void start() {
         pRig->start();
         REQUIRE(quartz::test::asmWaitFor([this] { return robot.connected(); }, 5000));
+        if (bRequests) REQUIRE(quartz::test::asmWaitFor([this] { return reqRobot.connected(); }, 5000));
     }
 
     ~RobotRig() { pRig.reset(); }   // 20261012 ZJH 组合根先拆（不再发 MOVE），再放机器人程序与场景
@@ -248,4 +274,72 @@ TEST_CASE("Q9a-T3 robot assembler: a robot motion output whose channel is missin
         CHECK_FALSE(asmAsm.isActive());
         sa.stopAll();
     }
+}
+
+// 20261012 ZJH Q9a-T4 假机械手收到的最后一行以 prefix 开头的（没有为空）
+QByteArray lastReceived(const FakeRobot& robot, const QByteArray& prefix) {
+    const QList<QByteArray> lst = robot.received();
+    for (qsizetype i = lst.size() - 1; i >= 0; --i) {
+        if (lst.at(i).startsWith(prefix)) return lst.at(i);
+    }
+    return QByteArray();
+}
+
+TEST_CASE("Q9a-T4 robot assembler: the robot asks for a full flow on its own text channel and gets OK with its controller target, residual and loops; a request while busy gets NG busy; the board text names both links and the last request") {
+    RobotRig r(true, true);
+    r.start();
+    r.reqRobot.push(0, "REQ 5 0 7");
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK 5") + r.reqRobot.countReceived("NG 5") >= 1; }, 60000));
+    const QByteArray ok = lastReceived(r.reqRobot, "OK 5");
+    INFO("回复：", lastReceived(r.reqRobot, "NG").toStdString(), " / ", ok.toStdString());
+    REQUIRE(ok.startsWith("OK 5 "));
+    const QList<QByteArray> lst = ok.mid(5).split(',');   // 20261012 ZJH x,y,rz,dx,dy,dd,loops
+    REQUIRE(lst.size() == 7);
+    const std::array<double, 3> a = r.pProg->axes();     // 20261012 ZJH 机械手最后走到的控制器坐标
+    CHECK(std::fabs(lst[0].toDouble() - a[0]) < 0.0011);
+    CHECK(std::fabs(lst[1].toDouble() - a[1]) < 0.0011);
+    CHECK(std::fabs(lst[2].toDouble() - a[2]) < 0.0011);
+    CHECK(std::fabs(lst[3].toDouble()) < 0.005);         // 20261012 ZJH 残差
+    CHECK(std::fabs(lst[4].toDouble()) < 0.005);
+    CHECK(lst[6].toInt() >= 1);                          // 20261012 ZJH 闭环次数
+    bool bHas = false;
+    const QString strBoard = r.pRig->pAsm->robotStatusText(QStringLiteral("装配1"), &bHas);
+    INFO("阶段板：", strBoard.toStdString());
+    CHECK(bHas);
+    CHECK(strBoard.contains(QStringLiteral("arm1")));
+    CHECK(strBoard.contains(QStringLiteral("arm2")));
+    CHECK(strBoard.contains(QStringLiteral("REQ 5 0 7")));
+    // 20261012 ZJH 忙：标定走位 12 步、机械手每步慢一点；在走的时候再来一个请求当场回 NG 忙
+    r.pRig->pSa->runner(QStringLiteral("装配1"))->setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}}, nullptr);
+    r.pProg->setDoneDelayMs(300);
+    const int nMoves = r.pProg->moves();
+    r.reqRobot.push(0, "REQ 6");
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.pProg->moves() > nMoves; }, 30000));
+    r.reqRobot.push(0, "REQ 3");
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("NG 3 1") == 1; }, 5000));
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK 6") + r.reqRobot.countReceived("NG 6") >= 1; }, 60000));
+    CHECK(r.reqRobot.countReceived("OK 6") == 1);
+}
+
+TEST_CASE("Q9a-T4 robot assembler: a robot request on a channel that is not a text channel fails assembly, naming the request and the channel") {
+    RobotRig r(true, true);
+    AsmImageRig& rig = *r.pRig;
+    quartz::vision::Solution sol = rig.sol;
+    QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
+    QJsonObject ch = arr.at(1).toObject();   // 20261012 ZJH arm2（请求那条）换成 Modbus 主站
+    ch.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}});
+    arr.replace(1, ch);
+    sol.comm.insert(QStringLiteral("channels"), arr);
+    quartz::app::SolutionAssembler sa(rig.registry);
+    quartz::app::AssemblyAssembler asmAsm(rig.pDir);
+    asmAsm.setDataRoot(rig.strRoot);
+    QString strErr;
+    REQUIRE_MESSAGE(asmAsm.prepare(sol, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(sa.build(sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+    CHECK_FALSE(asmAsm.build(sol, sa, &strErr));
+    INFO("原因：", strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("机器人请求")));
+    CHECK(strErr.contains(QStringLiteral("arm2")));
+    CHECK(strErr.contains(QStringLiteral("不是文本通道")));
+    sa.stopAll();
 }

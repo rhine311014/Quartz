@@ -3176,6 +3176,140 @@ int scenarioWizardRobotMotion() {
 }
 
 
+// 20261012 ZJH Q9a-T4 场景 wizardrobotreq：触发「机器人请求」——通道下拉只列文本通道、口径说明露出；再选机械手运动输出时自动避开请求那条；
+// 硬选同一条第 1 步走不下去并说「同一条」；切 PLC 通道换成字读写、说明藏；窗口不撑宽；生成：方案里两条各管各的
+int scenarioWizardRobotReq() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261012 ZJH 同 scenarioWizardRobotMotion 的口径：一条字读写通道、两条文本通道
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
+    wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1"), QStringLiteral("arm2")}; };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261012 ZJH 窗口实宽（说明露出前）
+    // 20261012 ZJH ① 触发选机器人请求：通道只列文本通道、取第一条、说明露出
+    expect(pWiz->pickTriggerUi(QStringLiteral("robot")), "robot request picked", pWiz->messageText());
+    pump(100);
+    expect(pWiz->triggerChannelItems() == QStringList{QStringLiteral("arm1"), QStringLiteral("arm2")}, "trigger channels are the text channels",
+           pWiz->triggerChannelItems().join(QLatin1Char(',')));
+    expect(pWiz->model().def().robotReq.bEnabled && pWiz->model().def().robotReq.strChannel == QStringLiteral("arm1"), "draft robot request on arm1");
+    expect(pWiz->robotReqNoteVisible(), "request note shown");
+    // 20261012 ZJH ② 机械手平台 + 机械手运动输出：通道自动避开请求那条（arm2）
+    expect(pWiz->pressPlatformUi(QStringLiteral("robot")), "press robot platform");
+    pump(100);
+    expect(pWiz->pickMotionUi(QStringLiteral("robot")), "robot motion picked", pWiz->messageText());
+    pump(100);
+    expect(pWiz->model().def().motion.strChannel == QStringLiteral("arm2"), "motion avoided the request channel", pWiz->model().def().motion.strChannel);
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    // 20261012 ZJH ③ 硬选同一条：第 1 步走不下去、原因说同一条；换回来就好
+    expect(pWiz->pickMotionChannelUi(QStringLiteral("arm1")), "motion channel arm1 picked");
+    pump(150);
+    expect(!pWiz->nextEnabled() && pWiz->problemText().contains(QStringLiteral("同一条")), "same channel blocks step 1", pWiz->problemText());
+    expect(pWiz->pickMotionChannelUi(QStringLiteral("arm2")), "motion channel arm2 picked");
+    pump(150);
+    expect(pWiz->nextEnabled(), "next enabled again", pWiz->problemText());
+    expect(pRig->pWin->width() <= nW0, "window not widened", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261012 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9a-wizard-robot-request.png"));
+    }
+    // 20261012 ZJH ④ 切 PLC：通道换成字读写、说明藏；趁请求关着把运动换到 arm1；再切回机器人请求：自动避开运动那条，落在 arm2
+    expect(pWiz->pickTriggerUi(QStringLiteral("plc")), "plc picked");
+    pump(100);
+    expect(pWiz->triggerChannelItems() == QStringList{QStringLiteral("PLC1")}, "trigger channels are the word channels", pWiz->triggerChannelItems().join(QLatin1Char(',')));
+    expect(!pWiz->robotReqNoteVisible(), "request note hidden on plc");
+    expect(pWiz->pickMotionChannelUi(QStringLiteral("arm1")), "motion moved to arm1 while the request is off");
+    pump(100);
+    expect(pWiz->pickTriggerUi(QStringLiteral("robot")), "robot request picked again");
+    pump(100);
+    expect(pWiz->model().def().robotReq.strChannel == QStringLiteral("arm2"), "request avoided the motion channel", pWiz->model().def().robotReq.strChannel);
+    // 20261012 ZJH ⑤ 生成：方案里请求 arm2、运动 arm1
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.robotReq.bEnabled && dNew.robotReq.strChannel == QStringLiteral("arm2") && dNew.motion.strChannel == QStringLiteral("arm1"),
+           "solution has the request on arm2 and the motion on arm1");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q9a-T4 场景 boardrobot：阶段板「机器人」按钮——没有机械手链路时灰、悬停说原因；有链路时亮、悬停是链路一句话、点一下写进提示行
+int scenarioBoardRobot() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    qa::AssemblyDef def;
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &def, nullptr), "def readable");
+    auto* pBoard = new AsmStageBoard();   // 20261012 ZJH 故意不释放
+    pBoard->setHooks(pRig->asmHooks);
+    pBoard->setStation(kAsm, def);
+    pBoard->resize(1200, 700);
+    pBoard->show();
+    pump(500);
+    expect(!pBoard->robotButton()->isEnabled(), "robot button greyed without a robot link");
+    expect(pBoard->robotButton()->toolTip().contains(QStringLiteral("没有机械手链路")), "tooltip says why", pBoard->robotButton()->toolTip());
+    AssemblyHooks h = pRig->asmHooks;   // 20261012 ZJH 状态里带上机械手链路
+    const auto fnOrig = h.fnStatus;
+    const QString strLink = QStringLiteral("机械手运动：文本通道 arm1 已连\n机器人请求：文本通道 arm2 已连；最近一次 10:00:00 REQ 5 → OK 5");
+    h.fnStatus = [fnOrig, strLink](const QString& strSt) {
+        AsmStatusView v = fnOrig ? fnOrig(strSt) : AsmStatusView();
+        v.bRobotLink = true;
+        v.strRobotLink = strLink;
+        return v;
+    };
+    pBoard->setHooks(h);
+    pump(500);
+    expect(pBoard->robotButton()->isEnabled(), "robot button lit with a robot link");
+    expect(pBoard->robotButton()->toolTip() == strLink, "tooltip is the link text", pBoard->robotButton()->toolTip());
+    pBoard->robotButton()->click();
+    pump(50);
+    expect(pBoard->hintText().contains(QStringLiteral("arm1")) && pBoard->hintText().contains(QStringLiteral("arm2")) && !pBoard->hintText().contains(QLatin1Char('\n')),
+           "click writes the link into the hint line", pBoard->hintText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+
 // 20261011 ZJH Q4-T6 向导第 1 步选运控平台：UVW 参数区露出、轴向按钮藏起；换构型连接点回缺省；改一根轴的连接点；建出来方案里是 UVW；
 // θXY 的轴向按钮第三根叫 θ；窗口不撑宽
 int scenarioWizardUvw() {
@@ -3431,6 +3565,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else if (strScenario == QStringLiteral("wizardrobot")) nRc = scenarioWizardRobot();   // 20261012 ZJH Q9a-T1
     else if (strScenario == QStringLiteral("wizardrobotmotion")) nRc = scenarioWizardRobotMotion();   // 20261012 ZJH Q9a-T3
+    else if (strScenario == QStringLiteral("wizardrobotreq")) nRc = scenarioWizardRobotReq();   // 20261012 ZJH Q9a-T4
+    else if (strScenario == QStringLiteral("boardrobot")) nRc = scenarioBoardRobot();   // 20261012 ZJH Q9a-T4
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -3615,6 +3751,23 @@ TEST_CASE("Q9a-T3 wizard robot motion: greyed on XYθ; on the robot platform the
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardrobotmotion")));
+}
+
+// 20261012 ZJH Q9a-T4 向导的触发「机器人请求」；阶段板「机器人」按钮
+TEST_CASE("Q9a-T4 wizard robot request: trigger channels are the text channels with a note; the robot motion avoids the request channel and sharing it blocks step 1; switching to PLC hides the note; the created station keeps both channels") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardrobotreq"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardrobotreq")));
+}
+
+TEST_CASE("Q9a-T4 board robot button: greyed with a reason without a robot link; lit with the link text as tooltip, and a click writes it into the hint line") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("boardrobot"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS boardrobot")));
 }
 
 TEST_CASE("Q8-T5 machine page: board switches to the machine schematic (2 fields of view, 4 marks, 2 baselines); wheel zoom keeps the point under the cursor, drag pans, double click fits; DXF import draws the outline and is audited; robot range on / bad range refused; window width unchanged") {

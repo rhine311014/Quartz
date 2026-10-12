@@ -133,3 +133,34 @@ TEST_CASE("Q9a-T2 robot protocol: settings validation names the problem (placeho
     e.dRx = std::numeric_limits<double>::quiet_NaN();
     CHECK(why(e).contains(QStringLiteral("有限数")));
 }
+
+// 20261012 ZJH Q9a-T4 机器人请求的设置校验
+TEST_CASE("Q9a-T4 robot request settings: defaults are valid; empty keyword or templates, unknown placeholders (pose ones in the NG template) and bad decimals are named") {
+    AsmRobotReqDef d;
+    QString strErr;
+    CHECK(d.validate(&strErr));
+    AsmRobotReqDef e = d;
+    e.strRequest = QStringLiteral(" ");
+    CHECK_FALSE(e.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("关键字")));
+    e = d;
+    e.strOk.clear();
+    CHECK_FALSE(e.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("成功回复")));
+    e = d;
+    e.strOk = QStringLiteral("OK {cmd} {foo}");
+    CHECK_FALSE(e.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("{foo}")));
+    e = d;
+    e.strNg = QStringLiteral("NG {cmd} {x}");   // 20261012 ZJH NG 回复里没有位姿
+    CHECK_FALSE(e.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("NG 回复")));
+    CHECK(strErr.contains(QStringLiteral("{x}")));
+    e = d;
+    e.strOk = QStringLiteral("OK {cmd} {part} {x} {y} {rz} {dx} {dy} {dd} {loops}");   // 20261012 ZJH 全部占位都认得
+    e.strNg = QStringLiteral("NG {cmd} {err} {part}");
+    CHECK(e.validate(&strErr));
+    e.nDecimals = 7;
+    CHECK_FALSE(e.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("7")));
+}

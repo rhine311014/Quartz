@@ -96,6 +96,34 @@ bool AsmRobotMotionDef::validate(QString* pErr) const {
     return true;   // 20261012 ZJH 合法
 }
 
+bool AsmRobotReqDef::validate(QString* pErr) const {
+    // 20261012 ZJH ① 请求关键字
+    if (strRequest.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的关键字不能空"));
+    // 20261012 ZJH ② 两个回复模板：不空、占位认得
+    static const QRegularExpression s_reTok(QStringLiteral("\\{([^{}]*)\\}"));
+    static const QStringList s_lstOk = {QStringLiteral("cmd"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("rz"), QStringLiteral("dx"),
+                                        QStringLiteral("dy"), QStringLiteral("dd"), QStringLiteral("loops"), QStringLiteral("part")};
+    static const QStringList s_lstNg = {QStringLiteral("cmd"), QStringLiteral("err"), QStringLiteral("part")};
+    const struct { const QString* pTpl; const QStringList* pKnown; const char* szWhat; } arrTpl[] = {
+        {&strOk, &s_lstOk, QT_TRANSLATE_NOOP("AsmRobotProtocol", "成功回复")},
+        {&strNg, &s_lstNg, QT_TRANSLATE_NOOP("AsmRobotProtocol", "NG 回复")},
+    };
+    for (const auto& t : arrTpl) {
+        const QString strWhat = QCoreApplication::translate("AsmRobotProtocol", t.szWhat);   // 20261012 ZJH 哪一个模板
+        if (t.pTpl->trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的%1模板不能空").arg(strWhat));
+        for (auto it = s_reTok.globalMatch(*t.pTpl); it.hasNext();) {
+            const QString strTok = it.next().captured(1);   // 20261012 ZJH 花括号里的名字
+            if (!t.pKnown->contains(strTok)) {
+                return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的%1模板里的占位「{%2}」不认识（认得 %3）")
+                                      .arg(strWhat, strTok, QStringLiteral("{") + t.pKnown->join(QStringLiteral("} {")) + QStringLiteral("}")));
+            }
+        }
+    }
+    // 20261012 ZJH ③ 小数位
+    if (nDecimals < 0 || nDecimals > 6) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求回复的小数位 %1 不合法（要 0–6）").arg(nDecimals));
+    return true;   // 20261012 ZJH 合法
+}
+
 bool asmRobotLineIs(const QString& strKeyword, const QByteArray& line, QString* pRest) {
     const QString strKey = strKeyword.trimmed();               // 20261012 ZJH 关键字
     if (strKey.isEmpty()) return false;                        // 20261012 ZJH 空关键字什么都不认

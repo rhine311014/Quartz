@@ -330,8 +330,11 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     }
     setButtonTone(m_mapAction.value(static_cast<int>(assembly::AsmAction::Full)), ButtonTone::Primary);   // 20261010 ZJH 全流程是主动作
     m_pBtnRobot = new QPushButton(tr("机器人"), this);                    // 20261010 ZJH 机器人请求入口
-    m_pBtnRobot->setEnabled(false);                                        // 20261010 ZJH Q9 才接
-    m_pBtnRobot->setToolTip(tr("机器人请求在 Q9 接入"));
+    m_pBtnRobot->setEnabled(false);                                        // 20261012 ZJH Q9a-T4 有机械手链路才亮（applyStatus 按状态摆）
+    // 20261012 ZJH Q9a-T4 点一下：链路状态与最近一次请求写进提示行（只读状态快照，不阻塞界面线程）
+    connect(m_pBtnRobot, &QPushButton::clicked, this, [this] {
+        setHint(m_view.strRobotLink.isEmpty() ? tr("没有机械手链路") : QString(m_view.strRobotLink).replace(QLatin1Char('\n'), tr("；")), false);
+    });
     pBar->addWidget(m_pBtnRobot);
     pBar->addSpacing(12);
     pBar->addWidget(new QLabel(tr("品种"), this));
@@ -593,6 +596,9 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
         it.value()->setEnabled(bCanFire && bAvail);
         it.value()->setToolTip(bAvail ? tr("手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）").arg(assembly::actionText(eA)) : strWhy);
     }
+    // 20261012 ZJH Q9a-T4 「机器人」按钮：有机械手运动输出或机器人请求时可点；悬停说链路状态与最近一次请求
+    m_pBtnRobot->setEnabled(v.bRobotLink);
+    m_pBtnRobot->setToolTip(v.bRobotLink ? v.strRobotLink : tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）"));
     // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
     QStringList lstNow;   // 20261010 ZJH 下拉里现在的表
     for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);

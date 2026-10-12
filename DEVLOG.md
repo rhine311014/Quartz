@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 20:05 - Q9a-T4 机器人请求
+- **修改文件**: `src/01视觉内核/装配/AsmRobotListener.h/.cpp`（新增）、`AsmRobotProtocol.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AssemblyHooks.h`、`AsmStageBoard.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmTrigger.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 触发来源加「机器人请求」：机械手经它自己的文本通道发「REQ <动作> [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB），监听器（照 PLC 轮询器的状态机与起停顺序）交中枢（来源机器人）、做完在自己线程上回「OK <动作> x,y,rz,dx,dy,dd,loops」或「NG <动作> <错误码>」（模板可改，占位 {cmd} {x} {y} {rz} {dx} {dy} {dd} {loops} {err} {part}）；忙时新请求当场回 NG 忙、认不出回未知命令、不是请求的行不回；起监听之前队列里上次留下的请求同步回被中止，拆工位先 quiesce 再停、动作在跑时回完成或被中止。方案 `robotReq` 段（只在开着时写）与校验：要文本通道、不许与机械手运动输出同一条（裁定 Q9a-R5）、关键字与模板占位合法；建工位设置合并 / 比较 / 审计带上它。组合根按 `robotReq` 建监听器、起停与拆工位同 PLC 轮询器，阶段板「机器人」按钮：有机械手链路时亮，悬停 / 点按说运动与请求两条文本通道连没连、最近一次请求与回复。向导触发加「机器人请求」：通道下拉按来源种类列候选（机器人请求列文本通道）、自动避开机械手运动输出那条（运动输出也避开请求那条），硬选同一条第 1 步原因行点名；请求与回复口径说明；设置读回有记忆。用例 11 条（请求设置校验、解析与回复格式、监听器握手、起停与清旧请求、方案段、建工位设置、向导模型、装配器端到端（第二个 socket 发 REQ 收 OK、忙时 NG 忙、阶段板文字）、请求通道不是文本通道点名）+ 界面场景 wizardrobotreq、boardrobot；变异 56 处全红（「不认 robotReq 键」补了「读回开着的 → 关掉 → 存」、「目录不看文本通道」补了直接核目录后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 19:32 - Q9a-T3 文本通道接进装配器
 - **修改文件**: `src/04通信/TextTerminator.h`（新增）、`TextChannel.h/.cpp`（新增）、`CommConfig.h/.cpp`、`CommPool.h/.cpp`、`CommDryRun.h/.cpp`、`CMakeLists.txt`, `src/10应用/TextLineIo.h/.cpp`（新增）、`AssemblyAssembler.h/.cpp`、`TrialCommAdapter.cpp`、`main.cpp`、`CMakeLists.txt`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`, `src/tests/FakeRobot.h/.cpp`（新增）、`TestTextChannel.cpp`（新增）、`TestAsmRobotAssembler.cpp`（新增）、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`
 - **修改类型**: 新增

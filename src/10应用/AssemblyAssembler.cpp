@@ -292,6 +292,16 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
             pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);
         }
+        // 20261012 ZJH Q9a-T4 机器人请求：文本通道 → 一行一问一答 → 监听器（照 PLC 轮询器：start 起、拆工位先 quiesce 再 stop）。
+        // 与机械手运动输出同一条通道由定义校验拒（裁定 Q9a-R5）
+        if (pSlot->def.robotReq.bEnabled) {
+            QString strChErr;   // 20261012 ZJH 查不到 / 不是文本通道的原因
+            comm::TextChannel* pText = sa.commPool().textChannel(pSlot->def.robotReq.strChannel, &strChErr);
+            if (!pText) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的机器人请求：%2").arg(st.strName, strChErr));
+            pSlot->pReqIo = std::make_unique<TextLineIo>(pSlot->def.robotReq.strChannel);
+            pSlot->pReqIo->bind(pText);
+            pSlot->pListener = std::make_unique<assembly::AsmRobotListener>(pSlot->pHub.get(), pSlot->pReqIo.get(), pSlot->def.robotReq);
+        }
         // 20261010 ZJH ⑥ 追踪钩子：节点开始时刻、一轮结束成条
         std::shared_ptr<assembly::AsmRuntime> pRt = pSlot->pRt;
         pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
@@ -308,6 +318,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
 bool AssemblyAssembler::start(QString* pErr) {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller && !p->pPoller->start(pErr)) return false;   // 20261010 ZJH 起 PLC 命令字轮询
+        if (p->pListener && !p->pListener->start(pErr)) return false;   // 20261012 ZJH Q9a-T4 起机器人请求监听
     }
     return true;
 }
@@ -315,6 +326,7 @@ bool AssemblyAssembler::start(QString* pErr) {
 void AssemblyAssembler::stop() {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller) p->pPoller->stop();   // 20261010 ZJH 停轮询（不再接 PLC 命令）
+        if (p->pListener) p->pListener->stop();   // 20261012 ZJH Q9a-T4 停机器人请求监听（动作在跑：回完成或被中止）
     }
 }
 
@@ -324,6 +336,7 @@ void AssemblyAssembler::beforeTeardown() {
     // PLC 一直看着状态 1 等下去。现在轮询线程在等收尾期间照常把「被中止」写回；没赶上的由 stop 当场补写 4 / 中止
     for (const auto& p : m_vecSlots) {
         if (p->pPoller) p->pPoller->quiesce();   // 20261010 ZJH ① 不再接新命令（新来的当场回 4 / 中止）
+        if (p->pListener) p->pListener->quiesce();   // 20261012 ZJH Q9a-T4 机器人请求同理（新来的当场回被中止）
     }
     for (const auto& p : m_vecSlots) {
         if (p->pHub) p->pHub->abort();   // 20261010 ZJH ② 中止在跑的动作（工步协作退出）
@@ -341,6 +354,7 @@ void AssemblyAssembler::beforeTeardown() {
     // 20261012 ZJH Q9a-T3 解绑文本通道：通道随通道池拆掉，没收尾的工步再发一律报「没接上」，不碰已拆的通道
     for (const auto& p : m_vecSlots) {
         if (p->pRobotIo) p->pRobotIo->bind(nullptr);
+        if (p->pReqIo) p->pReqIo->bind(nullptr);   // 20261012 ZJH Q9a-T4 机器人请求同理
     }
     for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑦ 接线留到下一代
     m_vecSlots.clear();
@@ -479,6 +493,28 @@ QStringList asmTextChannels(const QJsonObject& comm) {
         lst << strName;
     }
     return lst;
+}
+
+QString AssemblyAssembler::robotStatusText(const QString& strStation, bool* pbHas) const {
+    if (pbHas) *pbHas = false;
+    const Slot* pSlot = slotOf(strStation);   // 20261012 ZJH 这个装配工位的接线
+    if (!pSlot || (!pSlot->pRobotIo && !pSlot->pListener)) return QString();   // 20261012 ZJH 没有机械手链路
+    if (pbHas) *pbHas = true;
+    QStringList lst;   // 20261012 ZJH 逐段
+    auto linkText = [](const TextLineIo* pIo) {
+        return pIo->linkUp() ? QCoreApplication::translate("AssemblyAssembler", "已连") : QCoreApplication::translate("AssemblyAssembler", "没连上");
+    };
+    if (pSlot->pRobotIo) {
+        lst << QCoreApplication::translate("AssemblyAssembler", "机械手运动：文本通道 %1 %2").arg(pSlot->pRobotIo->channelName(), linkText(pSlot->pRobotIo.get()));
+    }
+    if (pSlot->pListener && pSlot->pReqIo) {
+        const QString strLast = pSlot->pListener->lastRequestText();   // 20261012 ZJH 最近一次请求与回复
+        lst << QCoreApplication::translate("AssemblyAssembler", "机器人请求：文本通道 %1 %2；%3")
+                   .arg(pSlot->pReqIo->channelName(), linkText(pSlot->pReqIo.get()),
+                        strLast.isEmpty() ? QCoreApplication::translate("AssemblyAssembler", "还没有请求")
+                                          : QCoreApplication::translate("AssemblyAssembler", "最近一次 %1").arg(strLast));
+    }
+    return lst.join(QLatin1Char('\n'));   // 20261012 ZJH 一段一行
 }
 
 AssemblyAssembler::Slot* AssemblyAssembler::slotOf(const QString& strStation) const {

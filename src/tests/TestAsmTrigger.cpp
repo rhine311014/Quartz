@@ -8,7 +8,9 @@
 //   ④ 轮询线程起停干净，读失败不乱写。
 #include <doctest/doctest.h>
 #include "AsmPlcCodec.h"      // 地址表
+#include "AsmMemoryLineIo.h"  // 20261012 ZJH Q9a-T4 内存里的一行一问一答（机器人请求）
 #include "AsmPlcPoller.h"     // 被测：PLC 命令字轮询
+#include "AsmRobotListener.h" // 20261012 ZJH Q9a-T4 被测：机器人请求
 #include "AsmTestSupport.h"   // 内存寄存器
 #include "AsmTriggerHub.h"    // 被测：触发中枢
 #include "AsmTrunk.h"         // 主干节点名
@@ -923,4 +925,188 @@ TEST_CASE("Q6-T4 中枢借用：借出时 fire 回忙并点名借用者、不下
     CHECK_FALSE(strWhy.isEmpty());
     rig.pHub->giveBack(QStringLiteral("精度体检"));   // 20261012 ZJH 没借到的人还一次：不能把正在跑的动作的忙放掉
     CHECK(rig.pHub->busy());
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a-T4 机器人请求（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.6）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 计算段五个工步都成：A 在运动输出、P 在判定（同 Q1-7 PLC 握手的回复）
+QHash<QString, QVariantList> computeOk(double dX, double dY, double dD) {
+    return {{QStringLiteral("像素转世界.ok"), v(true)}, {QStringLiteral("补偿.ok"), v(true)}, {QStringLiteral("对位求解.ok"), v(true)},
+            {QStringLiteral("超限与精度判定.ok"), v(true)}, {QStringLiteral("运动输出.ok"), v(true)},
+            {QStringLiteral("运动输出.axisX"), v(dX)}, {QStringLiteral("运动输出.axisY"), v(dY)}, {QStringLiteral("运动输出.axisD"), v(dD)},
+            {QStringLiteral("超限与精度判定.dX"), v(0.0)}, {QStringLiteral("超限与精度判定.dY"), v(0.0)}, {QStringLiteral("超限与精度判定.dD"), v(0.0)}};
+}
+
+}   // namespace
+
+TEST_CASE("Q9a-T4 robot request: REQ <action> [product] [part] parses numbers and names case-insensitively; not-a-request and bad requests are told apart and echo the action; OK / NG replies fill the templates") {
+    const AsmRobotReqDef def;
+    AsmRequest r;
+    QString strCmd, strErr;
+    REQUIRE(asmRobotParseRequest(def, "REQ 5 2 123", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::Full);
+    CHECK(r.nProduct == 1);   // 20261012 ZJH 品种 1 起
+    CHECK(r.nPartNo == 123);
+    CHECK(strCmd == QStringLiteral("5"));
+    REQUIRE(asmRobotParseRequest(def, "req,full", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::Full);
+    CHECK(r.nProduct == -1);
+    CHECK(r.nPartNo == 0);
+    CHECK(strCmd == QStringLiteral("full"));
+    REQUIRE(asmRobotParseRequest(def, "REQ calib 0", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::Calibrate);
+    CHECK(r.nProduct == -1);   // 20261012 ZJH 0 = 不换
+    CHECK(asmRobotParseRequest(def, "REQUEST 5", &r, &strCmd, &strErr) == AsmRobotReqParse::NotRequest);   // 20261012 ZJH 词边界
+    CHECK(asmRobotParseRequest(def, "HELLO", &r, &strCmd, &strErr) == AsmRobotReqParse::NotRequest);
+    CHECK(asmRobotParseRequest(def, "REQ 9", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(strCmd == QStringLiteral("9"));
+    CHECK(strErr.contains(QStringLiteral("9")));
+    CHECK(asmRobotParseRequest(def, "REQ", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(strCmd.isEmpty());
+    CHECK(asmRobotParseRequest(def, "REQ 5 x", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(strErr.contains(QStringLiteral("x")));
+    CHECK(asmRobotParseRequest(def, "REQ 5 -1", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(asmRobotParseRequest(def, "REQ 5 1 abc", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(strErr.contains(QStringLiteral("abc")));
+    CHECK(asmRobotParseRequest(def, "REQ 5 1 2 3", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    // 20261012 ZJH 回复：实轴优先，没实轴取虚拟轴位，都没有写 0
+    AsmCompletion c;
+    c.bOk = true;
+    c.bHasStageAxes = true;
+    c.stageAxes.nCount = 3;
+    c.stageAxes.arrV = {12.5, -3.125, 0.5, 0.0};
+    c.bHasAxis = true;
+    c.axisOut = Axis3{99.0, 99.0, 99.0};
+    c.bHasDev = true;
+    c.poseDev = quartz::align::Pose{0.001, -0.002, 0.0};
+    c.nLoops = 2;
+    c.req.nPartNo = 123;
+    CHECK(asmRobotFormatOk(def, QStringLiteral("5"), c) == QByteArrayLiteral("OK 5 12.500,-3.125,0.500,0.001,-0.002,0.000,2"));
+    AsmCompletion vNo = c;
+    vNo.bHasStageAxes = false;
+    CHECK(asmRobotFormatOk(def, QStringLiteral("5"), vNo).startsWith("OK 5 99.000,99.000,99.000,"));
+    AsmCompletion n;
+    n.bOk = true;
+    CHECK(asmRobotFormatOk(def, QStringLiteral("1"), n) == QByteArrayLiteral("OK 1 0.000,0.000,0.000,0.000,0.000,0.000,0"));
+    AsmRobotReqDef t = def;
+    t.strOk = QStringLiteral("FIN {cmd} {part} {x}");
+    t.nDecimals = 1;
+    CHECK(asmRobotFormatOk(t, QStringLiteral("FULL"), c) == QByteArrayLiteral("FIN FULL 123 12.5"));
+    CHECK(asmRobotFormatNg(def, QStringLiteral("5"), AsmErr::Busy, 0) == QByteArrayLiteral("NG 5 1"));
+    CHECK(asmRobotFormatNg(def, QString(), AsmErr::UnknownCommand, 0) == QByteArrayLiteral("NG ? 2"));
+    AsmRobotReqDef g = def;
+    g.strNg = QStringLiteral("NG {cmd} {err} {part}");
+    CHECK(asmRobotFormatNg(g, QStringLiteral("3"), AsmErr::OverRun, 77) == QByteArrayLiteral("NG 3 8 77"));
+}
+
+TEST_CASE("Q9a-T4 robot request listener: a request fires the hub with source robot, product and part; the reply goes out on completion; while busy another request gets NG busy; NG and errors carry the code; other lines are ignored") {
+    HubRig rig;
+    quartz::test::AsmMemoryLineIo io;
+    AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+    lis.pollOnce();   // 20261012 ZJH 第一拍：队列是空的 → 空闲
+    io.push(0, "REQ 3 2 77");
+    lis.pollOnce();
+    REQUIRE(rig.port.requests() == 1);
+    const RunRequest req = rig.port.lastRequest();
+    CHECK(req.nPartNo == 77);
+    CHECK(overrideOf(req, trunk::kAction, QStringLiteral("action")).toInt() == 3);
+    CHECK(overrideOf(req, trunk::kAction, QStringLiteral("source")).toInt() == static_cast<int>(AsmSource::Robot));
+    CHECK(rig.pRt->def().nProduct == 1);
+    CHECK(lis.busy());
+    CHECK(io.sent().isEmpty());   // 20261012 ZJH 没做完不回
+    io.push(0, "REQ 5");          // 20261012 ZJH 忙：当场回 NG 忙，手上那一单照等
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 1);
+    CHECK(io.sent().at(0) == QByteArrayLiteral("NG 5 1"));
+    CHECK(rig.port.requests() == 1);
+    io.push(0, "HELLO");          // 20261012 ZJH 不是请求：不回
+    lis.pollOnce();
+    CHECK(io.sent().size() == 1);
+    rig.port.reply(RunOutcome::Done, computeOk(1.234, 0.0, -0.5));
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 2);
+    INFO(io.sent().at(1).toStdString());
+    CHECK(io.sent().at(1).startsWith("OK 3 1.234,0.000,-0.500,"));
+    CHECK_FALSE(lis.busy());
+    CHECK(lis.lastRequestText().contains(QStringLiteral("REQ 3 2 77")));
+    CHECK(lis.lastRequestText().contains(QStringLiteral("OK 3")));
+    // 20261012 ZJH 判 NG：超限 → NG 3 8
+    io.push(0, "REQ 3");
+    lis.pollOnce();
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
+    lis.pollOnce();
+    CHECK(io.sent().last() == QByteArrayLiteral("NG 3 8"));
+    // 20261012 ZJH 认不出 → NG 9 2；品种越界 → NG 5 3（中枢拒，不下发）
+    io.push(0, "REQ 9");
+    lis.pollOnce();
+    CHECK(io.sent().last() == QByteArrayLiteral("NG 9 2"));
+    io.push(0, "REQ 5 9");
+    lis.pollOnce();
+    CHECK(io.sent().last() == QByteArrayLiteral("NG 5 3"));
+    CHECK(rig.port.requests() == 2);
+}
+
+TEST_CASE("Q9a-T4 robot request listener: requests queued before it started are answered aborted and not run; after quiesce new requests are answered aborted; stopping while busy answers aborted, or the completion if it already came; the thread runs a whole exchange") {
+    {
+        HubRig rig;
+        quartz::test::AsmMemoryLineIo io;
+        AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+        io.push(0, "REQ 5 1 9");   // 20261012 ZJH 上次留下的
+        lis.pollOnce();
+        CHECK(io.sent() == QList<QByteArray>{QByteArrayLiteral("NG 5 12")});
+        CHECK(rig.port.requests() == 0);
+        lis.quiesce();             // 20261012 ZJH 拆工位中
+        io.push(0, "REQ 5");
+        lis.pollOnce();
+        CHECK(io.sent().last() == QByteArrayLiteral("NG 5 12"));
+        CHECK(rig.port.requests() == 0);
+    }
+    {
+        HubRig rig;
+        quartz::test::AsmMemoryLineIo io;
+        AsmRobotReqDef def;
+        def.strNg = QStringLiteral("NG {cmd} {err} {part}");
+        AsmRobotListener lis(rig.pHub.get(), &io, def);
+        lis.pollOnce();
+        io.push(0, "REQ 5 0 42");
+        lis.pollOnce();
+        REQUIRE(lis.busy());
+        lis.stop();   // 20261012 ZJH 中枢还没回：回被中止（带件号）
+        CHECK(io.sent() == QList<QByteArray>{QByteArrayLiteral("NG 5 12 42")});
+        CHECK_FALSE(lis.busy());
+        lis.stop();   // 20261012 ZJH 幂等：不再回
+        CHECK(io.sent().size() == 1);
+    }
+    {
+        HubRig rig;
+        quartz::test::AsmMemoryLineIo io;
+        AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+        lis.pollOnce();
+        io.push(0, "REQ 3");
+        lis.pollOnce();
+        rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));   // 20261012 ZJH 完成到了、还没轮到回
+        lis.stop();
+        REQUIRE(io.sent().size() == 1);
+        CHECK(io.sent().at(0).startsWith("OK 3 1.000,2.000,"));
+    }
+    {
+        HubRig rig;
+        quartz::test::AsmMemoryLineIo io;
+        AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+        io.push(0, "REQ 6");   // 20261012 ZJH 起之前就在队列里的：start 当场回被中止
+        QString strErr;
+        REQUIRE(lis.start(&strErr));
+        CHECK(io.sent() == QList<QByteArray>{QByteArrayLiteral("NG 6 12")});
+        CHECK_FALSE(lis.start(&strErr));   // 20261012 ZJH 已在跑
+        io.push(0, "REQ 3");                // 20261012 ZJH 起之后马上到的：照常接
+        REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+        rig.port.reply(RunOutcome::Done, computeOk(0.5, 0.0, 0.0));
+        REQUIRE(waitUntil([&] { return io.sent().size() == 2; }));
+        CHECK(io.sent().last().startsWith("OK 3 0.500,"));
+        lis.stop();
+    }
 }

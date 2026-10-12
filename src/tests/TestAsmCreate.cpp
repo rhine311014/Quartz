@@ -246,7 +246,7 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(trigNo, QStringLiteral("plc")).strWhyNot.contains(QStringLiteral("通道")));
     CHECK(choiceOf(trigNo, QStringLiteral("io")).strWhyNot.contains(QStringLiteral("Q13")));
-    CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));   // 20261012 ZJH Q9a-T4 接上了：没文本通道时说文本通道
     CHECK(choiceOf(trigNo, QStringLiteral("opcua")).strWhyNot.contains(QStringLiteral("Q15")));
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("bv")).bAvailable);
     CHECK(choiceOf(asmTriggerChoices(true), QStringLiteral("plc")).bAvailable);
@@ -650,4 +650,37 @@ TEST_CASE("Q9a-T3 motion choices: robot (text protocol) needs the robot platform
     CHECK(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("robot")).bAvailable);
     CHECK_FALSE(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(asmMotionChoices(true, true, true), QStringLiteral("plc")).bAvailable);
+}
+
+// 20261012 ZJH Q9a-T4 触发目录与建工位设置：机器人请求要文本通道；设置带上通道与模板、改了算变、审计点名
+TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text channel; settings carry its channel and templates, any change counts while it is on, and the audit names it") {
+    CHECK_FALSE(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).bAvailable);
+    CHECK(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));
+    CHECK(choiceOf(asmTriggerChoices(false, true), QStringLiteral("robot")).bAvailable);
+    CHECK_FALSE(choiceOf(asmTriggerChoices(false, true), QStringLiteral("plc")).bAvailable);
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;
+    r.robotReq.bEnabled = true;
+    r.robotReq.strChannel = QStringLiteral("arm2");
+    r.robotReq.strOk = QStringLiteral("OK {cmd} {part}");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.robotReq == r.robotReq);
+    CHECK(audit.count(QStringLiteral("机器人请求(arm2)")) == 1);
+    CHECK(sameAssemblySettings(got, r));
+    AssemblyDef c = got;   // 20261012 ZJH 开着时改模板算变
+    c.robotReq.strNg = QStringLiteral("NG {cmd}");
+    CHECK_FALSE(sameAssemblySettings(got, c));
+    AssemblyDef p = got;   // 20261012 ZJH 关着时其余字段不算（JSON 不存）
+    p.robotReq.bEnabled = false;
+    AssemblyDef q = p;
+    q.robotReq.strOk = QStringLiteral("X {cmd}");
+    CHECK(sameAssemblySettings(p, q));
+    CHECK_FALSE(sameAssemblySettings(got, p));   // 20261012 ZJH 开关本身算变
+    CHECK_FALSE(sameAssemblySettings(p, got));   // 20261012 ZJH 反过来也算变（关着的一方不能放过开着的一方）
 }

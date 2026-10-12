@@ -86,6 +86,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
     m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
     m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
+    m_robotReqMemo = assembly::AsmRobotReqDef{};                            // 20261012 ZJH Q9a-T4 机器人请求记忆回缺省
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -106,6 +107,7 @@ void AsmWizardModel::setName(const QString& strName) {
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
     if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
+    if (m_def.robotReq.bEnabled) m_robotReqMemo = m_def.robotReq;   // 20261012 ZJH Q9a-T4 读回的机器人请求设置记下（关着时不存，不动记忆）
     // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
     // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
     rememberPlatform();
@@ -280,10 +282,21 @@ bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel,
         if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
         m_def.plc.bEnabled = true;          // 20261011 ZJH 开
         m_def.plc.strChannel = strChannel;  // 20261011 ZJH 通道
+        m_def.robotReq.bEnabled = false;    // 20261012 ZJH Q9a-T4 向导里一个来源
         return true;
     }
-    m_def.plc.bEnabled = false;   // 20261011 ZJH 手动：PLC 命令字关（通道名留着，换回来还在）
-    return true;                  // 20261011 ZJH 成功
+    // 20261012 ZJH Q9a-T4 机器人请求：要方案里的文本通道（与机械手运动输出同一条由定义校验拒，第 1 步原因行点名）
+    if (strId == QStringLiteral("robot")) {
+        if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
+        m_def.robotReq = m_robotReqMemo;           // 20261012 ZJH 关键字、回复模板从记忆里取（没设过 = 缺省口径）
+        m_def.robotReq.bEnabled = true;            // 20261012 ZJH 开
+        m_def.robotReq.strChannel = strChannel;    // 20261012 ZJH 文本通道
+        m_def.plc.bEnabled = false;                // 20261012 ZJH 向导里一个来源
+        return true;
+    }
+    m_def.plc.bEnabled = false;        // 20261011 ZJH 手动：PLC 命令字关（通道名留着，换回来还在）
+    m_def.robotReq.bEnabled = false;   // 20261012 ZJH Q9a-T4 机器人请求也关
+    return true;                       // 20261011 ZJH 成功
 }
 
 bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, QString* pWhy) {
@@ -311,7 +324,11 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
     return true;                                          // 20261011 ZJH 成功
 }
 
-QString AsmWizardModel::triggerId() const { return m_def.plc.bEnabled ? QStringLiteral("plc") : QStringLiteral("manual"); }
+QString AsmWizardModel::triggerId() const {
+    if (m_def.plc.bEnabled) return QStringLiteral("plc");          // 20261011 ZJH PLC 命令字
+    if (m_def.robotReq.bEnabled) return QStringLiteral("robot");   // 20261012 ZJH Q9a-T4 机器人请求
+    return QStringLiteral("manual");                                // 20261011 ZJH 手动
+}
 QString AsmWizardModel::motionId() const {
     switch (m_def.motion.eKind) {
     case assembly::AsmMotionKind::Plc: return QStringLiteral("plc");
@@ -325,7 +342,9 @@ QString AsmWizardModel::motionId() const {
 QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const { return assembly::asmTemplateChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::platformChoices() const { return assembly::asmPlatformChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assembly::asmMountChoices(); }
-QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const { return assembly::asmTriggerChoices(!m_lstChannels.isEmpty()); }
+QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
+    return assembly::asmTriggerChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty());   // 20261012 ZJH Q9a-T4 机器人请求要文本通道
+}
 QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
     // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
     return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot);

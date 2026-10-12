@@ -1703,6 +1703,7 @@ int main(int argc, char* argv[]) {
             v.lstWarnings = s_pAsmAsm->warningsOf(strSt);   // 20261011 ZJH Q2a-T8 装配告警（Q1 M2：动作条下显示）
             v.lstLive = pRt->liveNodes();                    // 20261011 ZJH Q2a-T8 本轮已开跑的节点（Q1 M5：卡片逐段亮起）
             v.vecResiduals = pHub->residualHistory();        // 20261011 ZJH Q3-T1 残差环（看板散点）
+            v.strRobotLink = s_pAsmAsm->robotStatusText(strSt, &v.bRobotLink);   // 20261012 ZJH Q9a-T4 阶段板「机器人」按钮
             return v;
         };
         // 20261010 ZJH 工步追踪快照（最旧在前）

@@ -94,7 +94,10 @@ QString settingsText(const AssemblyDef& def) {
     case AsmMotionKind::Plc: strMotion = QStringLiteral("PLC(%1)").arg(def.motion.strChannel); break;       // 20261011 ZJH 带通道名
     case AsmMotionKind::Robot: strMotion = QStringLiteral("机械手(%1)").arg(def.motion.strChannel); break;   // 20261012 ZJH Q9a 文本通道名   // i18n: skip（审计照旧中文）
     }
-    const QString strTrigger = def.plc.bEnabled ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel) : QStringLiteral("手动");   // i18n: skip（审计照旧中文）
+    // 20261012 ZJH Q9a-T4 加机器人请求（文本通道名）
+    const QString strTrigger = def.plc.bEnabled        ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel)              // i18n: skip（审计照旧中文）
+                               : def.robotReq.bEnabled ? QStringLiteral("机器人请求(%1)").arg(def.robotReq.strChannel)   // i18n: skip（审计照旧中文）
+                                                       : QStringLiteral("手动");                                       // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
     return QStringLiteral("平台 %1；运动 %2；触发 %3；闭环段 %4、复检段 %5")   // i18n: skip（审计照旧中文）
         .arg(platformText(def), strMotion, strTrigger, gen(def.sections.bLoop), gen(def.sections.bRecheck));
@@ -249,6 +252,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.motion.robot = def.motion.robot;                    // 20261012 ZJH Q9a 机械手文本协议（向导管）
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
+    merged.robotReq = def.robotReq;                            // 20261012 ZJH Q9a-T4 机器人请求（向导管）
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段
     // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
     if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
@@ -277,6 +281,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
            && (a.motion.eKind != AsmMotionKind::Robot || a.motion.robot == b.motion.robot)   // 20261012 ZJH Q9a 机械手协议只在走机械手时算
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
+           && a.robotReq.bEnabled == b.robotReq.bEnabled
+           && (!a.robotReq.bEnabled || a.robotReq == b.robotReq)   // 20261012 ZJH Q9a-T4 关着时其余字段不算（JSON 不存）
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
 }
 
@@ -311,7 +317,7 @@ QVector<AsmChoice> asmMountChoices() {
     };
 }
 
-QVector<AsmChoice> asmTriggerChoices(bool bHasChannels) {
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels) {
     // 20261011 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；BV 兼容是并行的另一条线；其余按路线表
     return {
         choice(QStringLiteral("manual"), QCoreApplication::translate("AsmCreate", "手动（阶段板按钮）"), true, QString()),
@@ -320,8 +326,8 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels) {
                QCoreApplication::translate("AsmCreate", "BV 兼容是并行的另一条线（顶栏「对位」），装配工位不走它")),
         choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "数字 I/O"), false,
                laterText(QCoreApplication::translate("AsmCreate", "数字 I/O 触发"), QStringLiteral("Q13"))),
-        choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机器人请求"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "机器人请求"), QStringLiteral("Q9"))),
+        // 20261012 ZJH Q9a-T4 机器人请求：机械手经文本通道发「REQ <动作> …」，要方案里有文本通道
+        choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机器人请求"), bHasTextChannels, noTextChannelText()),
         choice(QStringLiteral("opcua"), QCoreApplication::translate("AsmCreate", "OPC UA"), false,
                laterText(QCoreApplication::translate("AsmCreate", "OPC UA 触发"), QStringLiteral("Q15"))),
     };

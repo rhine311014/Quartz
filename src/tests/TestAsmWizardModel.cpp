@@ -601,3 +601,52 @@ TEST_CASE("Q9a-T3 wizard: robot motion needs the robot platform and a text chann
     REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
     CHECK(m.def().motion.robot.strMove == AsmRobotMotionDef().strMove);
 }
+
+// 20261012 ZJH Q9a-T4 向导的触发「机器人请求」
+TEST_CASE("Q9a-T4 wizard: the robot request trigger needs a text channel; PLC and robot request exclude each other; its settings are remembered across switches and read-backs; sharing the robot motion channel blocks step 1") {
+    AsmWizardModel m = freshModel();
+    QString strWhy;
+    CHECK_FALSE(choiceIn(m.triggerChoices(), QStringLiteral("robot")).bAvailable);   // 20261012 ZJH 没有文本通道：目录里灰着
+    CHECK_FALSE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("文本通道")));
+    m.setTextChannels({QStringLiteral("arm1"), QStringLiteral("arm2")});
+    CHECK(choiceIn(m.triggerChoices(), QStringLiteral("robot")).bAvailable);         // 20261012 ZJH 有了就能选
+    CHECK_FALSE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("PLC1"), &strWhy));
+    REQUIRE_MESSAGE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy), strWhy.toStdString());
+    CHECK(m.triggerId() == QStringLiteral("robot"));
+    CHECK(m.def().robotReq.bEnabled);
+    CHECK(m.def().robotReq.strChannel == QStringLiteral("arm2"));
+    CHECK_FALSE(m.def().plc.bEnabled);
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    // 20261012 ZJH 读回改过模板的方案 → 记下；换手动、读回（JSON 不存）、再换回来：模板还在
+    AssemblyDef d = m.def();
+    d.robotReq.strOk = QStringLiteral("OK {cmd} {part}");
+    m.setDef(d);
+    REQUIRE(m.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK(m.triggerId() == QStringLiteral("manual"));
+    CHECK_FALSE(m.def().robotReq.bEnabled);
+    AssemblyDef back;
+    REQUIRE(AssemblyDef::fromJson(m.def().toJson(), &back, &strWhy));
+    m.setDef(back);
+    REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    CHECK(m.def().robotReq.strOk == QStringLiteral("OK {cmd} {part}"));
+    // 20261012 ZJH PLC 与机器人请求互斥（向导里单选）；经 PLC 绕一圈模板也还在
+    m.setContext({QStringLiteral("检测A"), QStringLiteral("装配1")}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1")});
+    REQUIRE(m.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    CHECK(m.triggerId() == QStringLiteral("plc"));
+    CHECK_FALSE(m.def().robotReq.bEnabled);
+    REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    CHECK_FALSE(m.def().plc.bEnabled);
+    CHECK(m.def().robotReq.strOk == QStringLiteral("OK {cmd} {part}"));
+    // 20261012 ZJH 与机械手运动输出同一条：第 1 步走不下去并点名；换一条就过
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("arm2")));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    // 20261012 ZJH 开新工位：记忆回缺省
+    m.reset({QStringLiteral("装配1")}, {QStringLiteral("相机1")}, {});
+    REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    CHECK(m.def().robotReq.strOk == AsmRobotReqDef().strOk);
+}

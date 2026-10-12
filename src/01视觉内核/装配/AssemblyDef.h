@@ -125,6 +125,7 @@ struct AssemblyDef {
     align::AxisMoveLimit   limits;                                     // 超限（mm / 度）
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
+    AsmRobotReqDef         robotReq;                                   // 20261012 ZJH Q9a-T4 机器人请求（只在开着时写 robotReq 键）
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）

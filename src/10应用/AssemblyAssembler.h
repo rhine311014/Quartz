@@ -6,6 +6,7 @@
 // build（取运行器与通信通道）→ SolutionAssembler::startAll → start（起 PLC 轮询）。拆工位之前（装配器的钩子）先停轮询、中止在跑的动作、等它收尾
 #include "AlignAssembler.h"         // BvChannelWordIo（通信通道 → 字读写）
 #include "AsmPlcPoller.h"
+#include "AsmRobotListener.h"      // 20261012 ZJH Q9a-T4 机器人请求
 #include "AsmRuntime.h"
 #include "AsmSceneRenderer.h"
 #include "AsmSimStage.h"
@@ -58,6 +59,9 @@ public:
     QStringList warnings() const { return m_lstWarn; }
     // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
     QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
+    // 20261012 ZJH Q9a-T4 阶段板「机器人」按钮：这个装配工位的机械手链路一句话（运动输出 / 机器人请求的文本通道连没连、最近一次请求）。
+    // 没有机械手运动输出也没开机器人请求时 *pbHas = 假、返回空。只读通道状态与监听器记下的最近一次（不阻塞界面线程）
+    QString robotStatusText(const QString& strStation, bool* pbHas) const;
     // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
     // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
     using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
@@ -77,6 +81,8 @@ private:
         std::unique_ptr<BvChannelWordIo>            pPlcIo;       // PLC 命令字的字读写
         std::unique_ptr<assembly::AsmPlcPoller>     pPoller;      // PLC 命令字轮询
         std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写
+        std::unique_ptr<TextLineIo>                 pReqIo;       // 20261012 ZJH Q9a-T4 机器人请求的文本行读写
+        std::unique_ptr<assembly::AsmRobotListener> pListener;    // 20261012 ZJH Q9a-T4 机器人请求监听（声明在中枢、读写之后：先于它们析构）
     };
     Slot* slotOf(const QString& strStation) const;
     QString dataDirOf(const QString& strStation) const;   // recipes/assembly/<工位>

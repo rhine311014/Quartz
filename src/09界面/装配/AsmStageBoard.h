@@ -69,6 +69,7 @@ public:
     // 20261012 ZJH Q8 评审 B-I4：用例点真按钮（对按钮的连接与藏起有判别力）
     QToolButton* cardsTabButton() const { return m_pTabCards; }     // 20261012 ZJH 「工步」
     QToolButton* machineTabButton() const { return m_pTabMachine; } // 20261012 ZJH 「机台」
+    QPushButton* robotButton() const { return m_pBtnRobot; }        // 20261012 ZJH Q9a-T4 「机器人」
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
@@ -136,7 +137,7 @@ private:
     quint64 m_nTraceRev = ~0ULL;                   // 20261010 ZJH 已取的追踪改动计数（初值不可能等于真值：第一次必取）
 
     QHash<int, QPushButton*> m_mapAction;          // 20261010 ZJH 动作（1–5）→ 按钮
-    QPushButton* m_pBtnRobot = nullptr;            // 20261010 ZJH 机器人请求（Q9，灰）
+    QPushButton* m_pBtnRobot = nullptr;            // 20261010 ZJH 机器人：20261012 ZJH Q9a-T4 有机械手链路时可点（悬停 / 点按说链路与最近一次请求）
     QComboBox* m_pProduct = nullptr;               // 20261010 ZJH 品种下拉
     QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
     ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果

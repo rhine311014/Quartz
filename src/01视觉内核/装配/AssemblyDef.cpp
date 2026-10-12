@@ -426,7 +426,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("template"), QStringLiteral("products"),
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
-                                           QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine")};
+                                           QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine"),
+                                           QStringLiteral("robotReq")};   // 20261012 ZJH Q9a-T4 机器人请求
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -512,6 +513,15 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readString(oPlc, QStringLiteral("channel"), QStringLiteral("plc.channel"), &d.plc.strChannel, pErr)) return false;
     if (!readInt(oPlc, QStringLiteral("base"), QStringLiteral("plc.base"), &d.plc.nBase, pErr)) return false;
     if (!readInt(oPlc, QStringLiteral("pollMs"), QStringLiteral("plc.pollMs"), &d.plc.nPollMs, pErr)) return false;
+    // 20261012 ZJH Q9a-T4 机器人请求：有就必须是对象（缺键 = 关、其余取缺省口径）
+    QJsonObject oReq;   // 20261012 ZJH robotReq 段
+    if (!readObject(o, QStringLiteral("robotReq"), &oReq, pErr)) return false;
+    if (!readBool(oReq, QStringLiteral("enabled"), QStringLiteral("robotReq.enabled"), &d.robotReq.bEnabled, pErr)) return false;
+    if (!readString(oReq, QStringLiteral("channel"), QStringLiteral("robotReq.channel"), &d.robotReq.strChannel, pErr)) return false;
+    if (!readString(oReq, QStringLiteral("request"), QStringLiteral("robotReq.request"), &d.robotReq.strRequest, pErr)) return false;
+    if (!readString(oReq, QStringLiteral("ok"), QStringLiteral("robotReq.ok"), &d.robotReq.strOk, pErr)) return false;
+    if (!readString(oReq, QStringLiteral("ng"), QStringLiteral("robotReq.ng"), &d.robotReq.strNg, pErr)) return false;
+    if (!readInt(oReq, QStringLiteral("decimals"), QStringLiteral("robotReq.decimals"), &d.robotReq.nDecimals, pErr)) return false;
     // 20261011 ZJH Q2a-T9 卡槽表：有就必须是对象数组
     if (o.contains(QStringLiteral("slots"))) {
         const QJsonValue v = o.value(QStringLiteral("slots"));   // 20261011 ZJH 原值
@@ -631,6 +641,17 @@ QJsonObject AssemblyDef::toJson() const {
     oPlc.insert(QStringLiteral("base"), plc.nBase);
     oPlc.insert(QStringLiteral("pollMs"), plc.nPollMs);
     o.insert(QStringLiteral("plc"), oPlc);
+    // 20261012 ZJH Q9a-T4 机器人请求：只在开着时写（没开的老方案存一次不多一个键）；开着就全写（现场照着改机器人程序）
+    if (robotReq.bEnabled) {
+        QJsonObject oReq;
+        oReq.insert(QStringLiteral("enabled"), true);
+        oReq.insert(QStringLiteral("channel"), robotReq.strChannel);
+        oReq.insert(QStringLiteral("request"), robotReq.strRequest);
+        oReq.insert(QStringLiteral("ok"), robotReq.strOk);
+        oReq.insert(QStringLiteral("ng"), robotReq.strNg);
+        oReq.insert(QStringLiteral("decimals"), robotReq.nDecimals);
+        o.insert(QStringLiteral("robotReq"), oReq);
+    }
     // 20261011 ZJH Q2a-T9 卡槽表：有才写（没挂卡槽的老方案存一次不多一个键）；extra 里不会有 slots（认识的键不进 extra）
     if (!vecSlots.isEmpty()) {
         QJsonArray arrSlots;   // 20261011 ZJH 各项
@@ -795,6 +816,17 @@ bool AssemblyDef::validate(QString* pErr) const {
     }
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
+    }
+    // 20261012 ZJH ⑨b Q9a-T4 机器人请求：要文本通道、不与机械手运动输出同一条（裁定 Q9a-R5）、关键字与回复模板合法
+    if (robotReq.bEnabled) {
+        if (robotReq.strChannel.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "机器人请求开着却没选文本通道"));
+        if (motion.eKind == AsmMotionKind::Robot && robotReq.strChannel.trimmed() == motion.strChannel.trimmed()) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "机器人请求与机械手运动输出不能用同一条文本通道「%1」"
+                                                         "（迟到的到位行会被当成请求、请求会被运动的应答吞掉；机器人程序开两个 socket）")
+                                  .arg(robotReq.strChannel));
+        }
+        QString strReqErr;   // 20261012 ZJH 关键字或模板哪里不对
+        if (!robotReq.validate(&strReqErr)) return fail(pErr, strReqErr);
     }
     // 20261011 ZJH ⑩ Q2a-T9 卡槽：名字非空且唯一、不与挂载处的固定节点重名、阶段 1 / 4、位置在表里、选了工具
     QSet<QString> setSlots;   // 20261011 ZJH 已见过的卡槽名

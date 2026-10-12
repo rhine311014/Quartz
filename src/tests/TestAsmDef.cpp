@@ -751,3 +751,52 @@ TEST_CASE("Q9a-T2 assembly def: robot motion validation — needs a text channel
     e.motion.eKind = AsmMotionKind::None;
     CHECK(why(e).contains(QStringLiteral("仿真、PLC 或机械手")));
 }
+
+// 20261012 ZJH Q9a-T4 机器人请求（方案 robotReq 段）
+TEST_CASE("Q9a-T4 assembly def: robotReq is written only when enabled and round-trips; it needs a text channel, may not share the robot motion channel, and its templates are checked; wrong types are named") {
+    AssemblyDef d = twoPointDef();   // 20261012 ZJH 合法位置表
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("robotReq")));   // 20261012 ZJH 关着不写
+    d.robotReq.bEnabled = true;
+    d.robotReq.strChannel = QStringLiteral("arm2");
+    d.robotReq.strRequest = QStringLiteral("ASK");
+    d.robotReq.strOk = QStringLiteral("OK {cmd} {part}");
+    d.robotReq.nDecimals = 2;
+    REQUIRE(why(d).isEmpty());
+    const QJsonObject o = d.toJson();
+    REQUIRE(o.contains(QStringLiteral("robotReq")));
+    CHECK(o.value(QStringLiteral("robotReq")).toObject().size() == 6);   // 20261012 ZJH 开着就全写
+    {
+        AssemblyDef r;   // 20261012 ZJH 读回开着的 → 关掉 → 存：robotReq 键不能从别处（extra）原样写回，否则下次读又开了
+        QString strReadErr;
+        REQUIRE(AssemblyDef::fromJson(o, &r, &strReadErr));
+        CHECK_FALSE(r.extra.contains(QStringLiteral("robotReq")));
+        r.robotReq.bEnabled = false;
+        CHECK_FALSE(r.toJson().contains(QStringLiteral("robotReq")));
+    }
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &back, &strErr));
+    CHECK(back.robotReq == d.robotReq);
+    AssemblyDef e = d;   // 20261012 ZJH 没选通道
+    e.robotReq.strChannel = QStringLiteral(" ");
+    CHECK(why(e).contains(QStringLiteral("文本通道")));
+    AssemblyDef s = d;   // 20261012 ZJH 与机械手运动输出同一条（裁定 Q9a-R5）
+    s.stage.eKind = quartz::align::StageKind::Robot;
+    s.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    s.motion.eKind = AsmMotionKind::Robot;
+    s.motion.strChannel = QStringLiteral("arm2");
+    CHECK(why(s).contains(QStringLiteral("arm2")));
+    CHECK(why(s).contains(QStringLiteral("同一条")));
+    s.motion.strChannel = QStringLiteral("arm1");
+    CHECK(why(s).isEmpty());
+    AssemblyDef t = d;   // 20261012 ZJH 模板占位
+    t.robotReq.strNg = QStringLiteral("NG {x}");
+    CHECK(why(t).contains(QStringLiteral("{x}")));
+    QJsonObject bad = o;   // 20261012 ZJH 类型不对点名完整路径
+    bad.insert(QStringLiteral("robotReq"), QJsonObject{{QStringLiteral("enabled"), QStringLiteral("yes")}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("robotReq.enabled")));
+    bad.insert(QStringLiteral("robotReq"), 5);
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("robotReq")));
+}

@@ -38,6 +38,24 @@ struct AsmRobotMotionDef {
     bool validate(QString* pErr) const;
 };
 
+// 20261012 ZJH Q9a-T4 机器人请求的设置（方案 robotReq 段，只在开着时写；设计 §1.6）：
+//   机械手 → 视觉：REQ <动作> [品种] [件号]        动作 = 命令号 1–6（同 PLC 命令字）或名字 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB；
+//                                                   品种 1 起（0 = 不换），件号无符号整数
+//   视觉 → 机械手：OK <动作> x,y,rz,dx,dy,dd,loops（成功：实轴目标 = 控制器坐标、偏差 / 残差、闭环次数）
+//                 NG <动作> <错误码>（判 NG / 出错 / 忙 / 被中止；错误码同 PLC 的错误码表）
+struct AsmRobotReqDef {
+    bool    bEnabled = false;                         // 20261012 ZJH 开着没有
+    QString strChannel;                               // 20261012 ZJH 文本通道（不许与机械手运动输出同一条，裁定 Q9a-R5）
+    QString strRequest = QStringLiteral("REQ");       // 20261012 ZJH 请求关键字（行首，不分大小写）
+    QString strOk = QStringLiteral("OK {cmd} {x},{y},{rz},{dx},{dy},{dd},{loops}");   // 20261012 ZJH 成功回复：占位 {cmd} {x} {y} {rz} {dx} {dy} {dd} {loops} {part}
+    QString strNg = QStringLiteral("NG {cmd} {err}"); // 20261012 ZJH 判 NG / 出错回复：占位 {cmd} {err} {part}
+    int     nDecimals = 3;                            // 20261012 ZJH 回复里数的小数位（0–6）
+
+    bool operator==(const AsmRobotReqDef&) const = default;   // 20261012 ZJH 逐字段相等（向导「没变不重装」）
+    // 20261012 ZJH 校验：关键字不空、两个模板不空且占位认得、小数位 0–6（通道要不要有由定义校验管）。不过返回 false 并点名
+    bool validate(QString* pErr) const;
+};
+
 // 20261012 ZJH 一行是不是以关键字开头（不分大小写；关键字后面要么结束、要么不是字母数字）。是的话 *pRest = 关键字之后去掉首尾空白与分隔符的部分
 bool asmRobotLineIs(const QString& strKeyword, const QByteArray& line, QString* pRest = nullptr);
 // 20261012 ZJH 按模板格式化 MOVE：实轴 X / Y / Rz 与恒定 Z / Rx / Ry 填进占位（实轴要 3 根）

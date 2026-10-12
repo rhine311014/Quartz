@@ -47,7 +47,8 @@ bool sameStage(const align::StageParam& a, const align::StageParam& b);
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板
 QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
-QVector<AsmChoice> asmTriggerChoices(bool bHasChannels);       // 触发来源（PLC 要有通道）
+// 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = false);
 // 运动输出（PLC 要有字读写通道）；20261012 ZJH Q9a-T3 机械手（文本协议）要运控平台是机械手、方案里有文本通道
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false);
 
