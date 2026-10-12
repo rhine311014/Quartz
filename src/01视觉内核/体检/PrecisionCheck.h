@@ -64,6 +64,9 @@ struct PrecisionContext {
 };
 // 20261012 ZJH 这一步对这个工位适不适用；不适用时 *pWhy = 原因（界面灰着时写在旁边、报告里写进说明）
 bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QString* pWhy);
+// 20261013 ZJH Q9b 评审 A-M4：第 6 步的估计不确定度（µm）——偏差是两次平均之差，噪声约 √2·σ / √n（σ = 每点几张的散布，mm）；
+// 每点只拍 1 张估不出散布，返回 −1
+double precisionWalkUncertaintyUm(double dSpreadMm, int nShots);
 // 20261012 ZJH Q9b-T5 第 6 步走不走位：装配位置、有运动输出、有标定、Mark 跟着平台走、收单次请求——九宫格反向验证；否则读上次标定的残差
 bool precisionHandEyeWalks(const PrecisionContext& ctx);
 

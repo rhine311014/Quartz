@@ -12,6 +12,7 @@
 #include "AsmCalibCore.h"    // 被测：标定纯函数
 #include "AsmCapsule.h"      // 20261012 ZJH Q9b-T4 胶囊里的每台相机基准
 #include "AsmPipeline.h"     // 被测：像素 → 世界的镜像角度
+#include "AsmStageMotion.h"  // 20261013 ZJH Q9b 评审 A-M6：机械手经平台换算的运动输出（包一层被停）
 #include "AsmStepCore.h"     // 20261012 ZJH Q9b-T2 被测：captureRole 拒标定点
 #include "AsmTestSupport.h"  // 虚拟场景
 #include <algorithm>         // std::max
@@ -1319,4 +1320,271 @@ TEST_CASE("Q9b-T4 两组走位：回起始位姿那一步失败——标定走�
     CHECK(pWalk->strErr.contains(QStringLiteral("fake: move failed")));
     CalibInfo down;
     CHECK_FALSE((rig.pRt->calib().calibFor(QStringLiteral("下看"), AsmRole::Target, &down) && down.bValid));   // 20261012 ZJH 标定库不动（作废着）
+}
+
+// ============================================================================
+// 20261013 ZJH Q9b 整分支评审修正第 1 批（docs/superpowers/specs/2026-10-12-quartz-q9b-rulings.md §3）
+// ============================================================================
+
+namespace {
+
+// 20261013 ZJH 第 N 次下发时置停止旗、这一下当被停（模拟走到一半按了停止）；其余照转给真正的运动输出
+class StopAtMotion final : public IAsmMotion {
+public:
+    StopAtMotion(std::shared_ptr<IAsmMotion> p, std::atomic_bool* pStopFlag, int nStopAt) : m_p(std::move(p)), m_pStopFlag(pStopFlag), m_nStopAt(nStopAt) {}
+    bool moveAbsolute(const Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override {
+        if (++m_nMoves == m_nStopAt) {   // 20261013 ZJH 这一下被停
+            m_pStopFlag->store(true);
+            if (pErr) *pErr = QStringLiteral("fake: stopped while moving");
+            return false;
+        }
+        return m_p->moveAbsolute(target, nTimeoutMs, pStop, pbTimeout, pErr);
+    }
+    bool currentAxis(Axis3* pOut, QString* pErr) override { return m_p->currentAxis(pOut, pErr); }
+
+private:
+    std::shared_ptr<IAsmMotion> m_p;        // 20261013 ZJH 真正的运动输出
+    std::atomic_bool* m_pStopFlag = nullptr;   // 20261013 ZJH 夹具的停止旗
+    int m_nStopAt = 0;                      // 20261013 ZJH 第几次被停（1 起）
+    int m_nMoves = 0;                       // 20261013 ZJH 下发了几次
+};
+
+// 20261013 ZJH 两组走位的三个节点都通过
+void checkCalibOk(const quartz::vision::RunReport& rep) {
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+    }
+}
+
+}   // namespace
+
+TEST_CASE("Q9b 评审 A-I1 两台相机都设了单独基准位（没有共用组）、机械手起点在工作范围外：动之前就拒，说回不到起始位姿，机械手一步没动") {
+    QVector<quartz::test::AsmRigPos> lay = layoutUpDown(Axis3{-50.0, 0.4, 0.0});   // 20261013 ZJH 下看标定点的基准位（机械手轴向 +1）
+    lay[1].bBase = true;                                                            // 20261013 ZJH 上看的对象位置也设单独基准位 → 没有共用组
+    lay[1].base = Axis3{10.0, 0.0, 0.0};
+    quartz::test::AsmStepRig rig(sceneUpDown, lay, true, robotStageOf());
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    // 20261013 ZJH 机械手停在基座边：虚拟位姿 x = −200（离基座 100 mm，工作范围 150–500 外）；读数正解不核范围，读得出
+    quartz::align::AxisVec ax = rig.pStage->axes();
+    ax.arrV[0] = -200.0;   // 20261013 ZJH 控制器 X = +1 × 平台 x
+    ax.arrV[1] = 0.0;
+    ax.arrV[2] = 0.0;
+    rig.pStage->setAxes(ax);
+    const int nMoves = rig.pStage->moveCount();   // 20261013 ZJH 下发次数
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    INFO(pWalk->strErr.toStdString());
+    CHECK(pWalk->status != quartz::abi::ToolStatus::Ok);
+    CHECK(pWalk->strErr.contains(QStringLiteral("回不到起始位姿")));
+    CHECK(pWalk->strErr.contains(QStringLiteral("够不着")));
+    CHECK(rig.pStage->moveCount() == nMoves);   // 20261013 ZJH 一步都没走
+}
+
+TEST_CASE("Q9b 评审 A-M1 命令口径、走到率 0.98：单独基准位那一组的 Q 取第 0 步拍照时读回的轴位（实际到位处），不是下发的基准位；输出的相机基准同") {
+    const Axis3 base2{-50.0, -0.4, 0.0};
+    quartz::test::AsmStepRig rig(sceneUpDown, layoutUpDown(base2));
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.pStage->setGain(0.98);   // 20261013 ZJH 每步只走九成八：读回与下发差得出
+    voidAllCalibs(rig);
+    std::vector<Axis3> vecMoved;   // 20261013 ZJH 每一下到位后的轴位
+    rig.pStage->setMovedFn([&vecMoved, &rig](const quartz::align::AxisVec&) { vecMoved.push_back(rig.pStage->axis()); });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    rig.pStage->setMovedFn(nullptr);
+    checkCalibOk(rep);
+    REQUIRE(vecMoved.size() == 25u);
+    const Axis3 aGot = vecMoved[12];   // 20261013 ZJH 下看那一组第 1 步实际到的轴位
+    CHECK(std::hypot(aGot.dX - base2.dX, aGot.dY - base2.dY) > 0.1);   // 20261013 ZJH 造得出差别
+    CalibInfo down;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("下看"), AsmRole::Target, &down));
+    CHECK(down.axisBench.dX == aGot.dX);
+    CHECK(down.axisBench.dY == aGot.dY);
+    CHECK(down.axisBench.dD == aGot.dD);
+    const QVariantList lstBaseX = t.scalar(QStringLiteral("标定走位.camBaseX"));
+    REQUIRE(lstBaseX.size() == 2);
+    CHECK(lstBaseX.at(1).toDouble() == aGot.dX);
+}
+
+TEST_CASE("Q9b 评审 A-M6 两台相机都设了单独基准位（没有共用组）：按位置表顺序两组各走 12 步、走完回起点（25 下）；各自的 Q 是各自的基准位、H 与真值吻合") {
+    const Axis3 base2{-50.0, -0.4, 0.0};   // 20261013 ZJH 下看（位置表里先出现）
+    const Axis3 base1{5.0, -3.0, 0.0};     // 20261013 ZJH 上看
+    QVector<quartz::test::AsmRigPos> lay = layoutUpDown(base2);
+    lay[1].bBase = true;
+    lay[1].base = base1;
+    quartz::test::AsmStepRig rig(sceneUpDown, lay);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    voidAllCalibs(rig);
+    const Axis3 a0 = rig.virtualPose();   // 20261013 ZJH 起点
+    std::vector<Axis3> vecMoved;
+    rig.pStage->setMovedFn([&vecMoved, &rig](const quartz::align::AxisVec&) { vecMoved.push_back(rig.pStage->axis()); });
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+    rig.pStage->setMovedFn(nullptr);
+    checkCalibOk(rep);
+    REQUIRE(vecMoved.size() == 25u);
+    CHECK(std::hypot(vecMoved[0].dX - base2.dX, vecMoved[0].dY - base2.dY) < 1e-9);    // 20261013 ZJH 第 1 组（下看）先走到它的基准位
+    CHECK(std::hypot(vecMoved[12].dX - base1.dX, vecMoved[12].dY - base1.dY) < 1e-9);  // 20261013 ZJH 第 2 组（上看）
+    CHECK(std::hypot(vecMoved.back().dX - a0.dX, vecMoved.back().dY - a0.dY) < 1e-9);  // 20261013 ZJH 回起点
+    CalibInfo up, down;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("上看"), AsmRole::Object, &up));
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("下看"), AsmRole::Target, &down));
+    CHECK(up.axisBench.dX == doctest::Approx(base1.dX).epsilon(1e-12).scale(1.0));
+    CHECK(down.axisBench.dX == doctest::Approx(base2.dX).epsilon(1e-12).scale(1.0));
+    CHECK(hDiff(up, rig.scene.trueCalib(1, base1)) <= 1e-9);
+    CHECK(hDiff(down, rig.scene.trueCalib(2, base2)) <= 1e-9);
+}
+
+TEST_CASE("Q9b 评审 A-I2 机械手、走到率 0.98、读回口径（自动）两组走位：下看那一组的 Q 是第 0 步读回；两台相机的 H 与真值吻合；拍目标、拍对象、计算出的位姿照走即对准（< 5 µm）") {
+    const Axis3 base2{-50.0, 0.4, 0.0};   // 20261013 ZJH 机械手轴向 +1：零件走到目标上方
+    quartz::test::AsmStepRig rig(sceneUpDown, layoutUpDown(base2), true, robotStageOf());
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.pStage->setGain(0.98);
+    voidAllCalibs(rig);
+    const Axis3 a0 = rig.virtualPose();   // 20261013 ZJH 起点（虚拟位姿）
+    std::vector<Axis3> vecMoved;          // 20261013 ZJH 每一下到位后的虚拟位姿
+    rig.pStage->setMovedFn([&vecMoved, &rig](const quartz::align::AxisVec&) { vecMoved.push_back(rig.virtualPose()); });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    rig.pStage->setMovedFn(nullptr);
+    checkCalibOk(rep);
+    CHECK(t.scalar(QStringLiteral("标定求解.fit")).value(1).toString() == QStringLiteral("读回轴位"));
+    REQUIRE(vecMoved.size() == 25u);
+    CalibInfo up, down;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("上看"), AsmRole::Object, &up));
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("下看"), AsmRole::Target, &down));
+    CHECK(hDiff(up, rig.scene.trueCalib(1, a0)) <= 1e-9);
+    CHECK(hDiff(down, rig.scene.trueCalib(2, base2)) <= 1e-9);
+    CHECK(down.axisBench.dX == doctest::Approx(vecMoved[12].dX).epsilon(1e-12).scale(1.0));   // 20261013 ZJH 第 0 步读回
+    CHECK(down.axisBench.dY == doctest::Approx(vecMoved[12].dY).epsilon(1e-12).scale(1.0));
+    CHECK(std::hypot(down.axisBench.dX - base2.dX, down.axisBench.dY - base2.dY) > 0.1);   // 20261013 ZJH 不是下发的基准位
+    // 20261013 ZJH 生产：拍目标、拍对象、计算 → 计算出的虚拟位姿逆解成控制器轴位直接摆上 → 零件对准目标
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    quartz::abi::ResultTable tc;
+    REQUIRE(rig.run(AsmAction::Compute, &tc).bOk);
+    const quartz::align::Pose target{tc.scalar(trunk::kMotionOut + QStringLiteral(".axisX")).value(0).toDouble(),
+                                     tc.scalar(trunk::kMotionOut + QStringLiteral(".axisY")).value(0).toDouble(),
+                                     tc.scalar(trunk::kMotionOut + QStringLiteral(".axisD")).value(0).toDouble()};
+    quartz::align::AxisVec axTarget;
+    REQUIRE(quartz::align::stageInverse(rig.stage, target, &axTarget) == quartz::align::AlignStatus::Ok);
+    rig.pStage->setAxes(axTarget);
+    double dMm = 0.0, dDeg = 0.0;
+    rig.scene.residual(rig.virtualPose(), &dMm, &dDeg);
+    MESSAGE("机械手两组标定后真实残差 ", dMm, " mm / ", dDeg, "°");
+    CHECK(dMm < 0.005);
+    CHECK(dDeg < 0.005);
+}
+
+TEST_CASE("Q9b 评审 A-M2 读回口径配直线驱动的 D 轴：标定走位动平台之前就拒（原来走完 12 步才报），平台一步没动") {
+    quartz::test::AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.setParams(trunk::kCalibSolve, {{QStringLiteral("fitAxes"), 2}});   // 20261013 ZJH 读回轴位
+    AssemblyDef d = rig.pRt->def();
+    d.platform.eDDrive = quartz::align::DDriveType::Line;   // 20261013 ZJH D 轴直线驱动
+    rig.pRt->setDef(d);
+    const int nMoves = rig.pStage->moveCount();
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+    const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pWalk != nullptr);
+    INFO(pWalk->strErr.toStdString());
+    CHECK(pWalk->status != quartz::abi::ToolStatus::Ok);
+    CHECK(pWalk->strErr.contains(QStringLiteral("直接驱动")));
+    CHECK(rig.pStage->moveCount() == nMoves);
+}
+
+TEST_CASE("Q9b 评审 A-M6 回起始位姿那一下被停：说「在回起始位姿时被中止」；机械手两组走位第 2 组第 2 步被停：点名组与组内步号、带运动输出的原话") {
+    {
+        const Axis3 base2{-50.0, -0.4, 0.0};
+        quartz::test::AsmStepRig rig(sceneUpDown, layoutUpDown(base2));
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+        voidAllCalibs(rig);
+        rig.pRt->setMotion(std::make_shared<StopAtMotion>(rig.pStage, &rig.bStop, 25));   // 20261013 ZJH 12 + 12 之后回起点那一下
+        const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+        rig.bStop = false;
+        const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+        REQUIRE(pWalk != nullptr);
+        INFO(pWalk->strErr.toStdString());
+        CHECK(pWalk->strErr.contains(QStringLiteral("回起始位姿时被中止")));
+    }
+    {
+        const Axis3 base2{-50.0, 0.4, 0.0};
+        quartz::test::AsmStepRig rig(sceneUpDown, layoutUpDown(base2), true, robotStageOf());
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+        voidAllCalibs(rig);
+        auto pMotion = std::make_shared<quartz::assembly::AsmStageMotion>(rig.pStage, rig.stage);   // 20261013 ZJH 同夹具：机械手经平台换算
+        rig.pRt->setMotion(std::make_shared<StopAtMotion>(pMotion, &rig.bStop, 14));               // 20261013 ZJH 第 2 组第 2 步
+        const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+        rig.bStop = false;
+        const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+        REQUIRE(pWalk != nullptr);
+        INFO(pWalk->strErr.toStdString());
+        CHECK(pWalk->strErr.contains(QStringLiteral("第 2 组（下看）第 2 步被中止")));
+        CHECK(pWalk->strErr.contains(QStringLiteral("fake: stopped while moving")));
+    }
+}
+
+TEST_CASE("Q9b 评审 B-M2 基准位跟着标定来源走：加了标定点，对象位置上的基准位搬到标定点上；来源本来就有的不动、别处清掉；标不了的相机不动") {
+    AssemblyDef def;
+    def.vecPositions = {posOf(QStringLiteral("目标1"), QStringLiteral("相机1"), AsmRole::Target, 1),
+                        posOf(QStringLiteral("对象1"), QStringLiteral("相机1"), AsmRole::Object, 1),
+                        posOf(QStringLiteral("标定1"), QStringLiteral("相机1"), AsmRole::Calib, 0),
+                        posOf(QStringLiteral("目标2"), QStringLiteral("相机2"), AsmRole::Target, 2),
+                        posOf(QStringLiteral("对象2"), QStringLiteral("相机3"), AsmRole::Object, 2)};
+    def.vecPositions[1].bCalibBase = true;   // 20261013 ZJH 相机1 的对象位置上挂着（标定来源已换成标定1）
+    def.vecPositions[1].axisCalibBase = Axis3{5.0, 6.0, 0.5};
+    def.vecPositions[3].bCalibBase = true;   // 20261013 ZJH 相机2 只拍目标、没有标定点：标不了，不动
+    def.vecPositions[3].axisCalibBase = Axis3{7.0, 8.0, 0.0};
+    asmCalibBaseFollowSource(&def);
+    CHECK(def.vecPositions[2].bCalibBase);
+    CHECK(def.vecPositions[2].axisCalibBase.dX == 5.0);
+    CHECK(def.vecPositions[2].axisCalibBase.dD == 0.5);
+    CHECK_FALSE(def.vecPositions[1].bCalibBase);
+    CHECK(def.vecPositions[3].bCalibBase);
+    // 20261013 ZJH 来源已有：别处挂的清掉，来源的不动
+    def.vecPositions[1].bCalibBase = true;
+    def.vecPositions[1].axisCalibBase = Axis3{1.0, 1.0, 1.0};
+    asmCalibBaseFollowSource(&def);
+    CHECK(def.vecPositions[2].axisCalibBase.dX == 5.0);
+    CHECK_FALSE(def.vecPositions[1].bCalibBase);
+}
+
+TEST_CASE("Q9b 评审 A-M5 读回口径补转角不收敛：标定求解说「九宫格各点读回的转角相对走位步长太大」，不说像点重合") {
+    quartz::align::Homography hTrue;   // 20261013 ZJH 真值 H（仿射）
+    hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 0.0, 0.0, 1.0};
+    const Vec2 vM0{530.0, 474.0};      // 20261013 ZJH 基准像
+    const Vec2 vBTrue{-12.0, 3.5};     // 20261013 ZJH 真值 B
+    static const int s_arrGrid[9][2] = {{0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+    AsmCalibCamWalk w;                 // 20261013 ZJH 一台相机的走位（读回轴位 = 平台位移，轴向 +1）
+    w.strCamera = QStringLiteral("相机1");
+    for (const auto& g : s_arrGrid) {
+        const Vec2 vT{g[0] * 0.2, g[1] * 0.2};   // 20261013 ZJH 平移
+        const double dDeg = 3.0 * g[1];           // 20261013 ZJH 转角随 Y 走（每遍放大约 3 倍：发散）
+        Vec2 vOff;
+        REQUIRE(quartz::align::inverseProjectH(hTrue, vT + (quartz::align::rotateDeg(vBTrue, dDeg) - vBTrue), &vOff));
+        w.vecImg.push_back(vM0 + vOff);
+        w.vecAxes.push_back(Axis3{vT.dX, vT.dY, dDeg});
+    }
+    for (const double dDeg : {8.0, -8.0}) {
+        Vec2 vOff;
+        REQUIRE(quartz::align::inverseProjectH(hTrue, quartz::align::rotateDeg(vBTrue, dDeg) - vBTrue, &vOff));
+        w.vecImg.push_back(vM0 + vOff);
+        w.vecAxes.push_back(Axis3{0.0, 0.0, dDeg});
+    }
+    w.vecImg.push_back(vM0);
+    w.vecAxes.push_back(Axis3{});
+    AsmCalibWalkSettings s;
+    s.dStepX = 0.2;
+    s.dStepY = 0.2;
+    s.dStepD = 8.0;
+    AsmCalibFitOpt fit;
+    fit.eFit = AsmCalibFit::Measured;
+    fit.plat.sign = quartz::align::AxisSign{1, 1, 1};
+    AsmCalibCamResult res;
+    QString strWhy;
+    CHECK(asmSolveCalibCam(w, s, quartz::align::HomographyDof::ScaleXYRotateXY, 0, &res, &strWhy, -1, fit) == AsmErr::CalibFailed);
+    INFO(strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("转角相对走位步长太大")));
 }

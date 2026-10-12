@@ -351,7 +351,8 @@ AlignStatus calibrateNinePoint(const std::vector<Vec2>& vecImage, const CalibPar
 }
 
 AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
-                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst) {
+                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst, bool* pbNotConverged) {
+    if (pbNotConverged) *pbNotConverged = false;   // 20261013 ZJH Q9b 评审 A-M5：先当收敛
     // 20261012 ZJH 输出指针校验
     if (pInfo == nullptr) {
         return AlignStatus::InvalidArgument;  // 20261012 ZJH 参数非法
@@ -397,7 +398,8 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
     Homography h;     // 20261012 ZJH 拟合结果
     Vec2 vBench;      // 20261012 ZJH B（正反两解的平均）
     Vec2 vBenchPrev;  // 20261012 ZJH 上一遍的 B（判收敛）
-    constexpr int kMaxPass = 30;   // 20261012 ZJH 补转角最多迭代几遍
+    constexpr int kMaxPass = 200;              // 20261012 ZJH 补转角最多迭代几遍（20261013 ZJH Q9b 评审 A-M5：30 → 200，收缩率 0.9 也收得到）
+    constexpr double kConvergeMm = 1e-7;       // 20261013 ZJH Q9b 评审 A-M5：B 这一遍只变这么多（绝对，mm）就算收敛——原来相对 1e-12，收缩慢时早收到 nm 以下也判失败
     // 20261012 ZJH 第 1 遍按纯平移；九宫格有转角时迭代：d_k = 平移 + (R(θ_k) − I)·B，B 取上一遍的解，直到 B 不再变
     for (int nP = 0;; ++nP) {
         // 20261012 ZJH 第 2 遍起补绕中心的那一截（第 0 点转角 0，补量 0）
@@ -409,6 +411,7 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
         const AlignStatus eFit = fitHomography(vecSrc, vecDst, eUse, &h);  // 20261012 ZJH 线性最小二乘
         // 20261012 ZJH 拟合失败（读回位移重合、像点重合等）
         if (eFit != AlignStatus::Ok) {
+            if (nP > 0 && pbNotConverged) *pbNotConverged = true;   // 20261013 ZJH Q9b 评审 A-M5：第 1 遍拟得出、补转角之后拟不出 = 补量发散
             return eFit;  // 20261012 ZJH 透传原因，不改 *pInfo
         }
         Vec2 vBenchPos;  // 20261012 ZJH D+ 一步（m9）算出的 B
@@ -428,11 +431,11 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
         vBench = (vBenchPos + vBenchNeg) * 0.5;   // 20261012 ZJH 这一遍的 B
         // 20261012 ZJH 纯平移：一遍就是解
         if (!bGridTurn) break;
-        // 20261012 ZJH 收敛：B 这一遍只变了数值噪声（相对 1e-12）
-        const double dScale = std::max(1.0, std::hypot(vBench.dX, vBench.dY));   // 20261012 ZJH 相对尺度
-        if (nP > 0 && std::hypot(vBench.dX - vBenchPrev.dX, vBench.dY - vBenchPrev.dY) <= 1e-12 * dScale) break;
+        // 20261013 ZJH Q9b 评审 A-M5：收敛 = B 这一遍只变了 1e-7 mm（绝对）
+        if (nP > 0 && std::hypot(vBench.dX - vBenchPrev.dX, vBench.dY - vBenchPrev.dY) <= kConvergeMm) break;
         // 20261012 ZJH 不收敛（九宫格转角相对步长太大）：求不出，不改输出
         if (nP + 1 >= kMaxPass) {
+            if (pbNotConverged) *pbNotConverged = true;   // 20261013 ZJH Q9b 评审 A-M5：调用方说清是转角相对步长太大
             return AlignStatus::Singular;  // 20261012 ZJH 透传
         }
         vBenchPrev = vBench;   // 20261012 ZJH 记下这一遍，下一遍按它补

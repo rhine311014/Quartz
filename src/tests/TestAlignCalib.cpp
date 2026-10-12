@@ -929,8 +929,8 @@ TEST_CASE("Q9b-T1 读回九点的拒绝：输出空、像点不足 12、九宫�
 }
 
 TEST_CASE("Q9b-T1 读回九点补转角不收敛：九宫格转角相对步长太大（随 Y 走 ±3°、步长 0.2 mm、B = (−12, 3.5) mm）→ 报 Singular、不改输出（不死循环）") {
-    // 20261012 ZJH 转角随 Y 走时每遍误差放大约 θ·B_x / 步长 ≈ 0.052 × 12 / 0.2 ≈ 3 倍（随 X 走只有 θ·B_y / 步长 ≈ 0.9，照样收敛）：
-    // 补转角的迭代发散，30 遍后报求不出。用仿射 H 拟合：射影 H 发散到一定程度会先在投影那一步报 Singular，盖住「30 遍」这道防线；
+    // 20261012 ZJH 转角随 Y 走时每遍误差放大（20261013 ZJH 评审 A-M5 复算更正：倍数 = θ·B_x / (步长 + θ·B_x) ≈ −0.628 / −0.428 ≈ 1.5，不是 θ·B_x / 步长）：
+    // 补转角的迭代发散，报求不出（20261013 ZJH 评审 A-M5：到 200 遍、交回不收敛标记）。用仿射 H 拟合：射影 H 发散到一定程度会先在投影那一步报 Singular，盖住这道防线；
     // 仿射不会投影失败，没有这道防线时要一直算到数值溢出、由拟合报 NonFinite
     Homography hTrue;   // 20261012 ZJH 真值 H（仿射）
     hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 0.0, 0.0, 1.0};
@@ -958,11 +958,82 @@ TEST_CASE("Q9b-T1 读回九点补转角不收敛：九宫格转角相对步长�
     CalibInfo keep;                       // 20261012 ZJH 失败时不应被改
     keep.vBenchPlatform = Vec2{7.0, 7.0};
     std::vector<Vec2> vecDstKeep{Vec2{1.0, 1.0}};   // 20261012 ZJH 拟合位移也不应被改
-    const AlignStatus e = calibrateNinePointMeasured(vecImg, walk, Axis3{}, HomographyDof::ScaleXYRotateXY, &keep, &vecDstKeep);
+    bool bNotConverged = false;   // 20261013 ZJH Q9b 评审 A-M5：发散要交回标记（调用方据此说「转角相对步长太大」）
+    const AlignStatus e = calibrateNinePointMeasured(vecImg, walk, Axis3{}, HomographyDof::ScaleXYRotateXY, &keep, &vecDstKeep, &bNotConverged);
     MESSAGE("发散时的状态 ", static_cast<int>(e));
     CHECK(e == AlignStatus::Singular);
+    CHECK(bNotConverged);
     CHECK(keep.vBenchPlatform.dX == 7.0);
     CHECK_FALSE(keep.bValid);
     REQUIRE(vecDstKeep.size() == 1u);
     CHECK(vecDstKeep[0].dX == 1.0);
+}
+
+// 20261013 ZJH Q9b 评审 A-M5：收敛判据原来是「B 这一遍相对变 1e-12」、最多 30 遍——收缩率 0.89 时早收到 nm 以下也判失败
+//（复算：0.45° 时按绝对 1e-7 mm 约 160 遍收住，按相对 1e-12 要约 236 遍——200 遍的上限内收不住）
+TEST_CASE("Q9b 评审 A-M5 读回九点补转角收缩慢（每遍约 −0.89、要约 160 遍）也收得到：B 准到 1e-5 mm、不交回不收敛标记") {
+    Homography hTrue;   // 20261013 ZJH 真值 H（仿射）
+    hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 0.0, 0.0, 1.0};
+    const Vec2 vM0{530.0, 474.0};    // 20261013 ZJH 基准像
+    const Vec2 vBTrue{-12.0, 3.5};   // 20261013 ZJH 真值 B
+    MeasuredNinePoint walk;          // 20261013 ZJH 读回
+    std::vector<Vec2> vecImg;        // 20261013 ZJH 12 个像点
+    for (int k = 0; k < 9; ++k) {
+        const Vec2 vT{kQ9bGridSign[k][0] * 0.2, kQ9bGridSign[k][1] * 0.2};   // 20261013 ZJH 读回平移
+        // 20261013 ZJH 转角随 Y 走：绕中心那一截抵掉一部分 Y 平移，每遍收缩率 = θ·B_x / (步长 + θ·B_x)；0.45° 时 ≈ −0.0942 / 0.106 ≈ −0.89
+        const double dDeg = 0.45 * kQ9bGridSign[k][1];
+        walk.vecGrid.push_back(vT);
+        walk.vecGridDeg.push_back(dDeg);
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, vT + (rotateDeg(vBTrue, dDeg) - vBTrue), &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    walk.dDegPlus = 8.0;
+    walk.dDegMinus = -8.0;
+    for (const double dDeg : {8.0, -8.0}) {
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, rotateDeg(vBTrue, dDeg) - vBTrue, &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    vecImg.push_back(vM0);
+    CalibInfo info;
+    bool bNotConverged = true;   // 20261013 ZJH 收敛时要清成假
+    REQUIRE(calibrateNinePointMeasured(vecImg, walk, Axis3{}, HomographyDof::ScaleXYRotateXY, &info, nullptr, &bNotConverged) == AlignStatus::Ok);
+    CHECK_FALSE(bNotConverged);
+    CHECK(std::fabs(info.vBenchPlatform.dX - vBTrue.dX) < 1e-5);
+    CHECK(std::fabs(info.vBenchPlatform.dY - vBTrue.dY) < 1e-5);
+}
+
+TEST_CASE("Q9b 评审 A-M5 射影 H 补转角发散：补转角之后拟合先失败——照样交回不收敛标记，不改输出") {
+    Homography hTrue;   // 20261013 ZJH 真值 H（仿射数据，按射影拟合）
+    hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 0.0, 0.0, 1.0};
+    const Vec2 vM0{530.0, 474.0};
+    const Vec2 vBTrue{-12.0, 3.5};
+    MeasuredNinePoint walk;
+    std::vector<Vec2> vecImg;
+    for (int k = 0; k < 9; ++k) {
+        const Vec2 vT{kQ9bGridSign[k][0] * 0.2, kQ9bGridSign[k][1] * 0.2};
+        const double dDeg = 3.0 * kQ9bGridSign[k][1];   // 20261013 ZJH 同发散那条：转角随 Y 走 ±3°
+        walk.vecGrid.push_back(vT);
+        walk.vecGridDeg.push_back(dDeg);
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, vT + (rotateDeg(vBTrue, dDeg) - vBTrue), &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    walk.dDegPlus = 8.0;
+    walk.dDegMinus = -8.0;
+    for (const double dDeg : {8.0, -8.0}) {
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, rotateDeg(vBTrue, dDeg) - vBTrue, &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    vecImg.push_back(vM0);
+    CalibInfo keep;
+    keep.vBenchPlatform = Vec2{7.0, 7.0};
+    bool bNotConverged = false;
+    const AlignStatus e = calibrateNinePointMeasured(vecImg, walk, Axis3{}, HomographyDof::Project, &keep, nullptr, &bNotConverged);
+    MESSAGE("射影发散时的状态 ", static_cast<int>(e));
+    CHECK(e != AlignStatus::Ok);
+    CHECK(bNotConverged);
+    CHECK(keep.vBenchPlatform.dX == 7.0);
 }

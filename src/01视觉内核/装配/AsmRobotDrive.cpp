@@ -61,9 +61,24 @@ bool AsmRobotDrive::moveAxes(const align::AxisVec& target, int nTimeoutMs, const
     align::AxisVec cur;                                              // 20261012 ZJH 下发前的当前位姿
     const bool bNeedCur = asmRobotMoveNeedsCurrent(m_def);           // 20261012 ZJH 要不要读
     if (bNeedCur) {
-        QString strReadErr;   // 20261012 ZJH 读不到的原因
-        if (!readAxes(&cur, &strReadErr)) {
+        QString strReadErr;          // 20261012 ZJH 读不到的原因
+        bool bReadTimeout = false;   // 20261013 ZJH Q9b 评审 A-M3：读位姿超时（报成运动超时，不报配置错）
+        // 20261013 ZJH 这一问的时限不超过剩下的；拿到迟到的应答 / 到位行再问一次（读位姿可以重问，运动命令才不重发）
+        auto readMs = [&]() { return static_cast<int>(std::min<qint64>(m_def.nAckTimeoutMs, std::max<qint64>(1, nDeadlineMs - nowMs()))); };
+        PosRead eRead = readPos(&cur, readMs(), &strReadErr, &bReadTimeout);
+        if (eRead == PosRead::Stale) eRead = readPos(&cur, readMs(), &strReadErr, &bReadTimeout);
+        if (eRead != PosRead::Ok) {
+            if (pbTimeout) *pbTimeout = bReadTimeout;
             return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "读不到机械手当前位姿，增量运动没发：%1").arg(strReadErr));
+        }
+        // 20261013 ZJH Q9b 评审 A-M3：读的时候被停了——不发（机械手还没动；发了又不等就是「它在走、没人等」）
+        if (pStop && pStop->load()) return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "运动被中止"));
+        // 20261013 ZJH Q9b 评审 A-M3：读位姿用掉了大半时限——剩下的不到「应答时限与总时限小的那个」的一半就不发、按超时报
+        //（发了只剩一点点等应答，十有八九报「没应答（不重发）」而机械手照走）
+        const qint64 nNeedMs = std::max<qint64>(1, std::min<qint64>(m_def.nAckTimeoutMs, std::max(0, nTimeoutMs)) / 2);   // 20261013 ZJH 至少要剩这么多
+        if (nDeadlineMs - nowMs() < nNeedMs) {
+            if (pbTimeout) *pbTimeout = true;
+            return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "读当前位姿用掉了大半时限，剩下的不够等一次应答：增量运动没发（把运动时限调大）"));
         }
     }
     // 20261012 ZJH ① 发 MOVE，等应答（单独限时；不重发）
@@ -169,7 +184,8 @@ bool AsmRobotDrive::readAxes(align::AxisVec* pOut, QString* pErr) {
     return eRead == PosRead::Ok;   // 20261012 ZJH 读到了
 }
 
-AsmRobotDrive::PosRead AsmRobotDrive::readPos(align::AxisVec* pOut, int nTimeoutMs, QString* pErr) {
+AsmRobotDrive::PosRead AsmRobotDrive::readPos(align::AxisVec* pOut, int nTimeoutMs, QString* pErr, bool* pbTimeout) {
+    if (pbTimeout) *pbTimeout = false;   // 20261013 ZJH 先当没超时
     if (!m_pIo) {
         fail(pErr, QCoreApplication::translate("AsmRobotDrive", "机械手运动输出没有接文本通道"));
         return PosRead::Bad;   // 20261012 ZJH 没接：配置问题
@@ -179,6 +195,7 @@ AsmRobotDrive::PosRead AsmRobotDrive::readPos(align::AxisVec* pOut, int nTimeout
     QString strIoErr;            // 20261012 ZJH 通道的原因
     const QByteArray cmd = m_def.strGetPos.trimmed().toUtf8();   // 20261012 ZJH 读位姿命令
     if (!m_pIo->request(cmd, &reply, nTimeoutMs, &bTimeout, &strIoErr)) {
+        if (pbTimeout) *pbTimeout = bTimeout;   // 20261013 ZJH Q9b 评审 A-M3：交回超时
         // 20261012 ZJH Q9a 评审 B-M6：超时说「没应答」，没发成说「没发成」；两种都是这一问没回音（轮询到位接着问，Q9a 评审 B-A4）
         if (bTimeout) fail(pErr, QCoreApplication::translate("AsmRobotDrive", "机械手没应答「%1」：%2").arg(QString::fromUtf8(cmd), strIoErr));
         else fail(pErr, QCoreApplication::translate("AsmRobotDrive", "读位姿命令「%1」没发成：%2").arg(QString::fromUtf8(cmd), strIoErr));

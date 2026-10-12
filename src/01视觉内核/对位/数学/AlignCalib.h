@@ -107,13 +107,16 @@ AlignStatus calcBenchMarkPlatformPosShifted(const Vec2& vStartImg, const Vec2& v
 
 // 20261012 ZJH 读回九点：Δu_k = m_k − m_0 ↔ d_k（k = 0..8）拟合 H；B = ½[P_b(m9, θ+, t+) + P_b(m10, θ−, t−)]（起点 = 基准 = m0）；
 //   九宫格读回转角不全为 0 时，Mark 绕旋转中心多走 (R(θ_k) − I)·B：d_k = walk.vecGrid[k] + (R(θ_k) − I)·B，B 取上一遍的解，
-//   先按纯平移拟合一遍、再迭代到 B 收敛（每遍误差缩小几十倍以上，一般 3–6 遍到数值噪声；30 遍还不收敛报 Singular）；
+//   先按纯平移拟合一遍、再迭代到 B 收敛（转角随 Y 走时每遍误差乘 θ·B_x / (步长 + θ·B_x)，转角小时缩小几十倍、几遍收住；
+//   20261013 ZJH 评审 A-M5：收敛 = B 这一遍只变 1e-7 mm，最多 200 遍，发散或到顶报 Singular 并交回不收敛标记）；
 //   m = m0、Q = axisBench（调用方给第 0 步读回的轴位）、φ = 0、12 个像点存档、Valid——出口与 calibrateNinePoint 相同，其余字段保持调用方的值
 // 参数: pvecFitDst - 可空；最后一遍拟合用的 9 个平台位移 d_k（调用方算逐点残差用）
 // 返回: Ok；InvalidArgument（输出空、九宫格不是 9 个、转角给了却不是 9 个）；NotEnoughPoints（少于 12 个像点）；
 //       NonFinite（像点或读回有 NaN / Inf）；Singular / NonFinite（拟合或求中心失败，含转角≈0）——失败时不改 *pInfo、*pvecFitDst
+// 20261013 ZJH Q9b 评审 A-M5：补转角迭代到 B 这一遍只变 1e-7 mm（绝对）为止、最多 200 遍；到顶报 Singular，第 2 遍起拟合失败（补量发散，
+// 射影 H 先在这里失败）透传原因——这两种 *pbNotConverged 都置真（调用方据此说「九宫格读回转角相对步长太大」，不说「像点重合」）
 AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
-                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst = nullptr);
+                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst = nullptr, bool* pbNotConverged = nullptr);
 
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 旋转中心求精（S-CAL-08；BAT:16725-17133、AB:239-283）

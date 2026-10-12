@@ -832,3 +832,58 @@ TEST_CASE("Q9b-T3 向导设置比较：只改了标定基准位（设没设、�
     b.vecPositions[1].bCalibBase = false;
     CHECK(sameAssemblySettings(a, b));
 }
+
+TEST_CASE("Q9b 评审 B-I5 只改了标定基准位：「拍照位置表」审计记一条（改后那份写着基准）") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    const int nTable = audit.count(QStringLiteral("拍照位置表/装配1"));   // 20261013 ZJH 新建时那一条
+    bool bSet = false;   // 20261013 ZJH 给第一个对象位置设基准位
+    for (AsmPosition& p : wiz.vecPositions) {
+        if (p.eRole != AsmRole::Object) continue;
+        p.bCalibBase = true;
+        p.axisCalibBase = quartz::align::Axis3{1.5, -2.0, 0.5};
+        bSet = true;
+        break;
+    }
+    REQUIRE(bSet);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("拍照位置表/装配1")) == nTable + 1);
+    CHECK(audit.count(QStringLiteral("基准(1.500,-2.000,0.500)")) >= 1);
+}
+
+TEST_CASE("Q9b 评审 B-M2 改表时基准位跟着标定来源走：对象位置上设过基准位、同一台相机加了标定点——方案里基准位在标定点上") {
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AsmPosition* pObj = nullptr;   // 20261013 ZJH 第一个对象位置
+    for (AsmPosition& p : wiz.vecPositions) {
+        if (p.eRole == AsmRole::Object) {
+            pObj = &p;
+            break;
+        }
+    }
+    REQUIRE(pObj != nullptr);
+    pObj->bCalibBase = true;
+    pObj->axisCalibBase = quartz::align::Axis3{3.0, 4.0, 0.25};
+    AsmPosition c;   // 20261013 ZJH 同一台相机的标定点
+    c.strName = QStringLiteral("标定1");
+    c.strCamera = pObj->strCamera;
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    const QString strObj = pObj->strName;   // 20261013 ZJH 对象位置名（下面 push_back 会让指针失效）
+    wiz.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    const AsmPosition* pCal = got.positionNamed(QStringLiteral("标定1"));
+    const AsmPosition* pObjGot = got.positionNamed(strObj);
+    REQUIRE(pCal != nullptr);
+    REQUIRE(pObjGot != nullptr);
+    CHECK(pCal->bCalibBase);
+    CHECK(pCal->axisCalibBase.dX == 3.0);
+    CHECK_FALSE(pObjGot->bCalibBase);
+}

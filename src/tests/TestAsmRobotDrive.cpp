@@ -583,3 +583,79 @@ TEST_CASE("Q9b-T6 robot drive with an increment template: reads the current pose
     CHECK(io3.sent().value(1) == QByteArray("MOVE 2,0,0,180,0,0"));
     CHECK(arm3.dX == doctest::Approx(12.4));
 }
+
+TEST_CASE("Q9b 评审 A-M3 / A-M6 增量模板下发前读位姿：读的时候被停不发；读用掉大半时限不发并按超时报；读超时报超时；拿到迟到的到位行再问一次照发") {
+    AsmRobotMotionDef def;
+    def.strMove = QStringLiteral("MOVE {dx},{dy},0,180,0,{drz}");
+    def.nAckTimeoutMs = 1000;
+    bool bTimeout = false;
+    QString strErr;
+    // 20261013 ZJH ① 读的时候被停：一行 MOVE 都不发
+    {
+        AsmMemoryLineIo io;
+        FakeArm arm;
+        arm.bDelta = true;
+        std::atomic_bool bStop{false};
+        io.fnRespond = [&arm, &bStop](const QByteArray& s) {
+            if (s == "GETPOS") bStop.store(true);   // 20261013 ZJH 操作员在读位姿时按了停止
+            return arm.respond(s);
+        };
+        AsmRobotDrive drive(&io, def);
+        CHECK_FALSE(drive.moveAxes(axes3(1.0, 0.0, 0.0), 2000, &bStop, &bTimeout, &strErr));
+        CHECK(strErr.contains(QStringLiteral("中止")));
+        CHECK(io.countSent("MOVE") == 0);
+    }
+    // 20261013 ZJH ② 读位姿 900 ms 才回、总时限 1200 ms：剩下的不到一半应答时限——不发、按超时报
+    {
+        AsmMemoryLineIo io;
+        FakeArm arm;
+        arm.bDelta = true;
+        io.fnRespond = [&arm](const QByteArray& s) -> QVector<AsmScriptLine> {
+            if (s == "GETPOS") {
+                QVector<AsmScriptLine> v = arm.respond(s);
+                for (AsmScriptLine& l : v) l.nDelayMs = 900;
+                return v;
+            }
+            return arm.respond(s);
+        };
+        AsmRobotDrive drive(&io, def);
+        bTimeout = false;
+        CHECK_FALSE(drive.moveAxes(axes3(1.0, 0.0, 0.0), 1200, nullptr, &bTimeout, &strErr));
+        CHECK(bTimeout);
+        CHECK(strErr.contains(QStringLiteral("时限")));
+        CHECK(io.countSent("MOVE") == 0);
+    }
+    // 20261013 ZJH ③ 读位姿没回音：按超时报（不是配置错），不发
+    {
+        AsmMemoryLineIo io;
+        FakeArm arm;
+        io.fnRespond = [&arm](const QByteArray& s) -> QVector<AsmScriptLine> {
+            if (s == "GETPOS") return {};
+            return arm.respond(s);
+        };
+        AsmRobotDrive drive(&io, def);
+        bTimeout = false;
+        CHECK_FALSE(drive.moveAxes(axes3(1.0, 0.0, 0.0), 1500, nullptr, &bTimeout, &strErr));
+        CHECK(bTimeout);
+        CHECK(io.countSent("MOVE") == 0);
+    }
+    // 20261013 ZJH ④ 第一问拿到上一笔迟到的到位行：再问一次，按第二问的当前位姿发增量
+    {
+        AsmMemoryLineIo io;
+        FakeArm arm;
+        arm.bDelta = true;
+        arm.dX = 2.0;
+        int nGet = 0;
+        io.fnRespond = [&arm, &nGet](const QByteArray& s) -> QVector<AsmScriptLine> {
+            if (s == "GETPOS" && ++nGet == 1) return {{0, "DONE"}};
+            return arm.respond(s);
+        };
+        AsmRobotDrive drive(&io, def);
+        REQUIRE_MESSAGE(drive.moveAxes(axes3(3.0, 0.0, 0.0), 2000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+        REQUIRE(io.sent().size() >= 3);
+        CHECK(io.sent().value(0) == QByteArray("GETPOS"));
+        CHECK(io.sent().value(1) == QByteArray("GETPOS"));
+        CHECK(io.sent().value(2) == QByteArray("MOVE 1.000,0.000,0,180,0,0.000"));
+        CHECK(arm.dX == 3.0);
+    }
+}

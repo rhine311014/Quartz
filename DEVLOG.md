@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 03:23 - Q9b 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmToolsCalib.cpp`、`AsmCalibCore.h/.cpp`、`AsmTrunk.cpp`、`AsmRobotDrive.h/.cpp`, `src/01视觉内核/对位/数学/AlignCalib.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`, `src/tests/TestAsmCalib.cpp`、`TestAlignCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotDrive.cpp`、`TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审（评审员 A：无严重、2 重要、6 次要；外加评审员 B 的 B-I5 / B-M2 两条内核项）。A-I1 只设单独基准位（没有共用组）时走完要回的起始位姿也在动之前核（机械手停在工作范围外是常态，原来走完各组才被拒、整次作废）；A-M1 单独基准位那一组的 Q 取第 0 步拍照时读回的轴位（原来取下发的基准位，读回与命令有差时像素换平台整体偏一截），输出的相机基准按实际 Q 再写；A-M2 读回口径配直线驱动的 D 轴在动平台之前就拒；A-M3 增量模板下发前读位姿之后再看停止旗与剩余时限（剩不到「应答与总时限小的那个」的一半不发、按超时报），读位姿超时报超时；A-M4 第 6 步不确定度按两次平均之差 √2·σ/√n，每点 1 张写「估不出」；A-M5 补转角迭代的收敛判据改成 B 这一遍只变 1e-7 mm（绝对）、最多 200 遍，不收敛时标定求解说「九宫格各点读回的转角相对走位步长太大」（复算更正：收缩率 = θ·B_x / (步长 + θ·B_x)）；B-I5「拍照位置表」审计写上标定基准位；B-M2 改表时基准位跟着标定来源走（加 / 删标定点不留看不见的值）。用例新增 14 条（含机械手两组读回口径端到端、走到率 0.98 的命令口径 Q、没有共用组的两组、回起点被停与机械手组内被停的说法），变异 24 处：23 红，「求中心失败交回标记」走不到（射影发散先在拟合那步失败）删掉，「收敛门限」补了 0.45° 用例（旧判据 200 遍内收不住）后转红
+- **关联功能**: Q9b 收尾（路线 Q9）
+
 ### 02:17 - Q9b-T7 译文、术语、ADR 与截图
 - **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0017-calib-point-role-and-measured-fit.md`, `docs/superpowers/screenshots/2026-10-13-q9b-wizard-calib-point.png`、`-calib-base.png`, `src/09界面/装配/AsmWizardPage.cpp`
 - **修改类型**: 新增 / 修改

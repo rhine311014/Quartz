@@ -154,6 +154,11 @@ PrecisionStepInfo precisionStepInfo(PrecisionStep eStep) {
     return info;
 }
 
+double precisionWalkUncertaintyUm(double dSpreadMm, int nShots) {
+    if (nShots < 2) return -1.0;   // 20261013 ZJH 每点 1 张：估不出
+    return std::sqrt(2.0) * dSpreadMm / std::sqrt(static_cast<double>(nShots)) * 1000.0;   // 20261013 ZJH √2·σ/√n，mm → µm
+}
+
 bool precisionHandEyeWalks(const PrecisionContext& ctx) {
     // 20261012 ZJH Q9b-T5 同走位三步的门槛：装配、有运动输出、有标定、Mark 跟着平台走、收单次请求
     return ctx.eKind == PrecisionStationKind::Assembly && ctx.bHasMotion && ctx.bHasCalib && ctx.bMarkMoves && ctx.bRequestable;

@@ -76,6 +76,9 @@ struct AsmCalibGroup {
 // 20261012 ZJH Q9b-T4 按标定基准位分组：标定来源同 asmCalibTargets；共用组在前，设了基准位的按位置表顺序，
 // 基准位相同（XY 差 < 1 µm、θ 差 < 0.001°）的并成一组。asmCalibTargets 报错时原样报
 AsmErr asmCalibGroups(const AssemblyDef& def, QVector<AsmCalibGroup>* pOut, QString* pWhy);
+// 20261013 ZJH Q9b 评审 B-M2：标定基准位跟着标定来源走——同一台相机别的位置上挂着的基准位搬到它标定用的那个位置上（标定点优先，其次点号最小的对象位置），
+// 别处清掉；标不了的相机不动。改表（applyPositionTable）时调：加了 / 删了标定点之后不留看不见、不起作用的基准位
+void asmCalibBaseFollowSource(AssemblyDef* pDef);
 // 20261012 ZJH Q9b-T2 这个位置换平台坐标用哪份标定：标定点不单独存——这台相机有对象位置用对象那份，否则目标那份；目标 / 对象原样
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos);
 // 20261012 ZJH Q9b-T2 存标定时这台相机写哪几份（按生产用途，先对象后目标）：有对象位置写对象；有目标位置时——没有对象位置（只拍目标）

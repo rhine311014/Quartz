@@ -36,7 +36,7 @@ private:
     // 20261012 ZJH 读位姿一问的结局：读到 / 没回音（超时或没发成）/ 拿到迟到的上一笔应答或到位行 / 拒了或看不懂（协议配错）
     enum class PosRead { Ok, NoReply, Stale, Bad };
     // 20261012 ZJH 读位姿（GETPOS → POS），nTimeoutMs 是这一问的时限；不是 Ok 时 *pErr 说原因
-    PosRead readPos(align::AxisVec* pOut, int nTimeoutMs, QString* pErr);
+    PosRead readPos(align::AxisVec* pOut, int nTimeoutMs, QString* pErr, bool* pbTimeout = nullptr);   // 20261013 ZJH Q9b 评审 A-M3：*pbTimeout = 这一问超时
 
     IAsmLineIo*       m_pIo;   // 20261012 ZJH 文本通道（借用）
     AsmRobotMotionDef m_def;   // 20261012 ZJH 协议

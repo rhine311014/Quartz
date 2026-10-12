@@ -596,7 +596,8 @@ bool PrecisionRunner::stepHandEyeVerify(const PrecisionTarget& t, const align::A
                          .arg(m.dX, 0, 'g', 4).arg(m.dY, 0, 'g', 4).arg(umText(dEx), umText(dEy));
     }
     const double dRmsUm = std::sqrt(dSumSq / vecMoves.size());                          // 20261012 ZJH 均方根
-    const double dUncUm = dSpreadMax / std::sqrt(static_cast<double>(nShots)) * kUmPerMm;   // 20261012 ZJH 不确定度：拍照散布 / √张数
+    // 20261013 ZJH Q9b 评审 A-M4：不确定度 = √2·散布 / √张数（偏差是两次平均之差）；每点 1 张估不出（−1），不报测不准
+    const double dUncUm = vision::precision::precisionWalkUncertaintyUm(dSpreadMax, nShots);
     // 20261012 ZJH 测不准：不确定度比阈值还大时通过 / 超差都不可信（同第 7 步口径）
     if (dUncUm > m_thr.dHandEyeUm) {
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大。多拍几张（每点张数），或先查第 2 步重复性")
@@ -607,8 +608,11 @@ bool PrecisionRunner::stepHandEyeVerify(const PrecisionTarget& t, const align::A
     pR->dLimit = m_thr.dHandEyeUm;
     pR->strUnit = QStringLiteral("µm");
     pR->eStatus = judge(pR->dValue, pR->dLimit);
-    pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "九宫格 ±%1 mm（%2）走 8 点：跟着平台走的 Mark 在平台坐标里最大偏 %3 µm、均方根 %4 µm；估计不确定度约 %5 µm")
-                        .arg(dStep, 0, 'g', 4).arg(strHow).arg(umText(dMaxUm), umText(dRmsUm), umText(dUncUm));
+    pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "九宫格 ±%1 mm（%2）走 8 点：跟着平台走的 Mark 在平台坐标里最大偏 %3 µm、均方根 %4 µm")
+                        .arg(dStep, 0, 'g', 4).arg(strHow).arg(umText(dMaxUm), umText(dRmsUm));
+    // 20261013 ZJH Q9b 评审 A-M4：每点 1 张时不写「约 0.00 µm」
+    pR->strDetail += dUncUm < 0.0 ? QCoreApplication::translate("PrecisionCheckJob", "；每点只拍 1 张，估不出不确定度（每点张数调到 2 以上）")
+                                  : QCoreApplication::translate("PrecisionCheckJob", "；估计不确定度约 %1 µm").arg(umText(dUncUm));
     if (pR->eStatus == PrecisionStatus::Fail) {
         pR->strDetail += QCoreApplication::translate("PrecisionCheckJob", "。超差时先看第 2 步重复性（机械手重复性 ±10–20 µm 时这一步多半超差），再查 H 的比例 / 斜切（重标）");
     }

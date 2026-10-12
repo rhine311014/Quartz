@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
@@ -20,13 +21,16 @@ const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
 QString tableText(const AssemblyDef& def) {
     QStringList lst;   // 20261010 ZJH 每行一段
     for (const AsmPosition& p : def.vecPositions) {
+        // 20261013 ZJH Q9b 评审 B-I5：设了标定基准位的行带上它（只改基准位也整份重装、真机按新位姿走位——审计要记得下）
+        const QString strBase = p.bCalibBase ? QStringLiteral(",基准(%1,%2,%3)").arg(p.axisCalibBase.dX, 0, 'f', 3).arg(p.axisCalibBase.dY, 0, 'f', 3).arg(p.axisCalibBase.dD, 0, 'f', 3)   // i18n: skip（审计照旧中文）
+                                             : QString();
         // 20261012 ZJH Q9b-T2 标定点不配对、不写点号
         if (p.eRole == AsmRole::Calib) {
-            lst << QStringLiteral("%1(%2,标定点)").arg(p.strName, p.strCamera);   // i18n: skip（审计照旧中文）
+            lst << QStringLiteral("%1(%2,标定点%3)").arg(p.strName, p.strCamera, strBase);   // i18n: skip（审计照旧中文）
             continue;
         }
         const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
-        lst << QStringLiteral("%1(%2,%3,点%4)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint);          // i18n: skip（审计照旧中文）
+        lst << QStringLiteral("%1(%2,%3,点%4%5)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
     }
     return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
 }
@@ -365,6 +369,7 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (AsmPosition& p : d.vecPositions) {
         if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
     }
+    asmCalibBaseFollowSource(&d);   // 20261013 ZJH Q9b 评审 B-M2：基准位跟着标定来源走（加 / 删标定点后不留看不见的值）
     // 20261011 ZJH Q2a-T9 ①b 卡槽跟着位置工位走（评审 C1 修正：原来按位置名认，改名 / 互换名字会把卡槽丢掉或串到别的位置）：
     // 改表前的「位置名 → 位置工位」与新表的「位置工位 → 位置名」对上——位置改名、互换名字时卡槽改挂新名字（卡槽节点与参数在位置工位里，原样不动）；
     // 位置工位没了（真删了位置）才去掉，记进改动并作为告警交回界面（不因此拒绝改表）

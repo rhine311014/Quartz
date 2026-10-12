@@ -515,3 +515,10 @@ TEST_CASE("Q9b-T5 第 6 步走不走位：装配、有运动输出、有标定�
     CHECK(info.strMethod.contains(QStringLiteral("九宫格")));
     CHECK(info.strMethod.contains(QStringLiteral("残差")));
 }
+
+TEST_CASE("Q9b 评审 A-M4 第 6 步的估计不确定度：两次平均之差 √2·σ/√n（σ = 0.01 mm、2 张 → 10 µm；8 张 → 5 µm）；每点 1 张估不出（−1）") {
+    CHECK(precisionWalkUncertaintyUm(0.01, 2) == doctest::Approx(10.0).epsilon(1e-12));
+    CHECK(precisionWalkUncertaintyUm(0.01, 8) == doctest::Approx(5.0).epsilon(1e-12));
+    CHECK(precisionWalkUncertaintyUm(0.01, 1) < 0.0);
+    CHECK(precisionWalkUncertaintyUm(0.0, 3) == 0.0);
+}

@@ -1350,6 +1350,7 @@ TEST_CASE("Q9b-T5 step 6 hand-eye walk: 8 grid points, Mark should stay put in p
     CHECK(r.dLimit == 10.0);
     CHECK(r.strUnit == QStringLiteral("µm"));
     CHECK(r.strDetail.contains(QStringLiteral("重复性")));   // 20261012 ZJH 超差说先查重复性
+    CHECK(r.strDetail.contains(QStringLiteral("估不出")));   // 20261013 ZJH Q9b 评审 A-M4：每点 1 张不写「约 0.00 µm」
     CHECK(r.lstData.size() >= 8);                             // 20261012 ZJH 每点一行
     REQUIRE(rig.vecChecked.size() == 8u);                     // 20261012 ZJH 动之前 8 点全核
     double dMaxAbs = 0.0;
@@ -1382,7 +1383,7 @@ TEST_CASE("Q9b-T5 step 6 hand-eye walk: 8 grid points, Mark should stay put in p
     CHECK(rig3.vecChecked[0][0] == 50.0);
 }
 
-TEST_CASE("Q9b-T5 step 6 auto step: a quarter of the field's short side, shrunk so the diagonal point stays inside with a 10% margin; no field of view falls back to the calib walk step x 5; neither names the parameter; a Mark at the image edge refuses before moving") {
+TEST_CASE("Q9b-T5 step 6 auto step: a quarter of the field's short side, shrunk so the diagonal point stays inside with a 10% margin, capped at 3 x the calib walk step; no field of view falls back to the calib walk step x 3; neither names the parameter; a Mark at the image edge refuses before moving") {
     std::atomic_bool bAbort{false};
     PrecisionParams p;   // 20261012 ZJH 步长 0 = 自动
     p.nHandEyeShots = 1;

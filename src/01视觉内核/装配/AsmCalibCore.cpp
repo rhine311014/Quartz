@@ -193,6 +193,38 @@ AsmErr asmCalibGroups(const AssemblyDef& def, QVector<AsmCalibGroup>* pOut, QStr
     return AsmErr::None;     // 20261012 ZJH 成功
 }
 
+void asmCalibBaseFollowSource(AssemblyDef* pDef) {
+    if (!pDef) return;
+    QStringList lstCams;   // 20261013 ZJH 相机（位置表顺序、去重）
+    for (const AsmPosition& p : pDef->vecPositions) {
+        if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
+    }
+    for (const QString& strCam : lstCams) {
+        int nSrc = -1;   // 20261013 ZJH 标定来源的下标（标定点优先，其次点号最小的对象位置）
+        for (int i = 0; i < pDef->vecPositions.size(); ++i) {
+            const AsmPosition& p = pDef->vecPositions.at(i);
+            if (p.strCamera != strCam) continue;   // 20261013 ZJH 别的相机
+            if (p.eRole == AsmRole::Calib) {
+                nSrc = i;   // 20261013 ZJH 标定点：就是它
+                break;
+            }
+            if (p.eRole == AsmRole::Object && (nSrc < 0 || p.nPoint < pDef->vecPositions.at(nSrc).nPoint)) nSrc = i;
+        }
+        if (nSrc < 0) continue;   // 20261013 ZJH 标不了：不动
+        for (int i = 0; i < pDef->vecPositions.size(); ++i) {
+            AsmPosition& q = pDef->vecPositions[i];
+            if (i == nSrc || q.strCamera != strCam || !q.bCalibBase) continue;   // 20261013 ZJH 来源自己 / 别的相机 / 没挂
+            AsmPosition& src = pDef->vecPositions[nSrc];
+            if (!src.bCalibBase) {   // 20261013 ZJH 来源没挂：搬过去（第一个找到的）
+                src.bCalibBase = true;
+                src.axisCalibBase = q.axisCalibBase;
+            }
+            q.bCalibBase = false;   // 20261013 ZJH 别处清掉
+            q.axisCalibBase = align::Axis3{};
+        }
+    }
+}
+
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     if (pos.eRole != AsmRole::Calib) return pos.eRole;   // 20261012 ZJH 目标 / 对象：原样
     // 20261012 ZJH 标定点：这台相机有对象位置用对象那份，否则（只拍目标）目标那份
@@ -283,7 +315,11 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
         mw.dDegPlus = platDeg(fit.plat.sign, aPlus, a0);
         mw.vShiftMinus = platDelta(fit.plat.sign, aMinus, a0);
         mw.dDegMinus = platDeg(fit.plat.sign, aMinus, a0);
-        e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst);
+        bool bNotConverged = false;   // 20261013 ZJH Q9b 评审 A-M5：补转角不收敛
+        e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst, &bNotConverged);
+        if (e != align::AlignStatus::Ok && bNotConverged) {
+            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」：九宫格各点读回的转角相对走位步长太大，补转角求不出（把 X / Y 步长调大，或让平台 / 机械手走平移时 Rz 稳住）").arg(strCam));
+        }
     } else {
         e = align::calibrateNinePoint(walk.vecImg, param, walk.axisBase, eDof, &info);
         for (int k = 0; k < align::kCalibFitPointCount; ++k) vecDst.push_back(align::Vec2{kGrid[k][0] * s.dStepX, kGrid[k][1] * s.dStepY});   // 20261011 ZJH 步长

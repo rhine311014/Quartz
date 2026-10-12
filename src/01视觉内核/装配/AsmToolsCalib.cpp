@@ -202,12 +202,29 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         vecGroupBase.push_back(axisG);
         vecGroupPlan.push_back(vecPlan);
     }
+    // 20261013 ZJH Q9b 评审 A-I1：只设了单独基准位（没有共用组）时，走完要回的起始位姿也在动之前核——机械手停在基座边、工作范围外是常态
+    //（读数正解不核范围），原来走完各组才在回起点被拒、整次标定作废；有共用组时起点就是它的第 1 / 12 步，上面已核过
+    const bool bOwnAny = std::any_of(vecGroups.cbegin(), vecGroups.cend(), [](const AsmCalibGroup& g) { return g.bOwnBase; });   // 20261012 ZJH 走过单独基准位
+    const bool bSharedAny = std::any_of(vecGroups.cbegin(), vecGroups.cend(), [](const AsmCalibGroup& g) { return !g.bOwnBase; });   // 20261013 ZJH 有共用组
+    if (bOwnAny && !bSharedAny) {
+        const align::Pose poseBack{base.dX, base.dY, base.dD};   // 20261013 ZJH 起始位姿
+        align::AxisVec axBack;                                   // 20261013 ZJH 只为核逆解
+        const align::AlignStatus eBack = align::stageInverse(def.stage, poseBack, &axBack);
+        if (eBack != align::AlignStatus::Ok) {
+            return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsCalib", "走完回不到起始位姿：%1（还没动；先把平台 / 机械手挪进工作范围再标定）")
+                                                 .arg(asmStageInverseError(def.stage, poseBack, eBack)));
+        }
+    }
     // 20261011 ZJH 求精的 B 估计用「标定求解」节点的 H 自由度（经参数镜像），与求解那一步同一个模型
     const auto eDof = static_cast<align::HomographyDof>(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("dof"), 0).toInt());
     // 20261012 ZJH Q9b-T1 求精的 B 估计也用「标定求解」节点的拟合口径（经参数镜像），与求解那一步同一个口径
     AsmCalibFitOpt fitOpt;
     fitOpt.eFit = asmCalibFitResolve(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("fitAxes"), 0).toInt(), def.stage);
     fitOpt.plat = def.platform;
+    // 20261013 ZJH Q9b 评审 A-M2：读回口径要 D 轴直接驱动——动平台之前就拒（原来走完 12 步才在求精 / 求解里报）
+    if (fitOpt.eFit == AsmCalibFit::Measured && def.platform.eDDrive != align::DDriveType::Direct) {
+        return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsCalib", "读回轴位拟合只支持 D 轴直接驱动（直线驱动的 D 读数是行程、不是角度）——「标定求解」的拟合口径改成命令步长（平台没动）"));
+    }
     const std::atomic_bool& bStop = stopFlag(ctx);   // 20261011 ZJH 停止旗
     AsmCalibWalk walk;                               // 20261011 ZJH 走位记录
     walk.axisBase = base;
@@ -344,6 +361,14 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
                 cw.vecAxes.push_back(cap.axis);
             }
         }
+        // 20261013 ZJH Q9b 评审 A-M1：单独基准位的组，Q 取第 0 步拍照时读回的轴位——m0 / B 是在实际到位处拍的（伺服到位带几 µm、机械手到位门限），
+        // 拿下发的基准位当 Q，这台相机的像素换平台整体偏这一截；共用组的 Q 本来就是走位前读回的当前位姿（老方案逐位不变）
+        if (vecGroups.at(g).bOwnBase) {
+            for (int c : vecIdx) {
+                AsmCalibCamWalk& cw = walk.vecCams[c];   // 20261013 ZJH 这台相机
+                if (!cw.vecAxes.empty()) cw.axisBase = cw.vecAxes.front();
+            }
+        }
         // 20261012 ZJH Q8 评审 A-M3：走位前没取到图幅的（端口还没缓存帧、相机报不出宽高），走完 12 步再取一次——这时端口已缓存了帧尺寸、不阻塞
         if (align::IPositionPort* pPort = pRt->positionPort()) {
             for (int c : vecIdx) {
@@ -382,8 +407,19 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             }
         }
     }
+    // 20261013 ZJH Q9b 评审 A-M1：每台相机的基准按实际用的 Q 再写一遍（单独基准位的组换成了第 0 步读回）
+    {
+        QVariantList lstBx, lstBy, lstBd;   // 20261013 ZJH 与 camera 同序
+        for (const AsmCalibCamWalk& cw : walk.vecCams) {
+            lstBx << cw.axisBase.dX;
+            lstBy << cw.axisBase.dY;
+            lstBd << cw.axisBase.dD;
+        }
+        ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseX"), lstBx);
+        ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseY"), lstBy);
+        ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseD"), lstBd);
+    }
     // 20261012 ZJH Q9b-T4 走过单独基准位的组：回起始位姿（共用组的 12 步本来就回基准；失败照常报，平台停在最后那一组附近）
-    const bool bOwnAny = std::any_of(vecGroups.cbegin(), vecGroups.cend(), [](const AsmCalibGroup& g) { return g.bOwnBase; });
     if (bOwnAny) {
         const qint64 nT0 = foundation::nowUs();   // 20261012 ZJH 子步开始
         const int nThis = ++nRound;               // 20261012 ZJH 本步序号
