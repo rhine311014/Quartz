@@ -789,3 +789,23 @@ TEST_CASE("Q9a review B-I3 / B-M3 settings with robot motion: a protocol-only ch
     CHECK(got.motion.robot.strAck == QStringLiteral("ACK"));
     CHECK(got.robotReq.strOk == QStringLiteral("DONE {cmd} {x}"));
 }
+
+TEST_CASE("Q9b-T2 拍照位置表审计：标定点写「名(相机,标定点)」、不写点号；用途文字「标定点」") {
+    CHECK(roleText(AsmRole::Calib) == QStringLiteral("标定点"));
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef def = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AsmPosition c = def.vecPositions.at(1);   // 20261012 ZJH 相机1 的标定点
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation.clear();                     // 20261012 ZJH 位置工位按名字起
+    def.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配1"), def, &chg, &strErr), strErr.toStdString());
+    const QString strLine = audit.last(QStringLiteral("拍照位置表/装配1"));   // 20261012 ZJH 新建时那一条
+    INFO(strLine.toStdString());
+    CHECK(strLine.contains(QStringLiteral("标定1(相机1,标定点)")));
+    CHECK_FALSE(strLine.contains(QStringLiteral("点0")));
+}

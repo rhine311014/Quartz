@@ -340,6 +340,7 @@ int AsmCalibStore::migrateLegacy(const AssemblyDef& def, QStringList* pWarnings)
         QSet<QString> setKnown;           // 20261011 ZJH 定义里有的位置名
         // 20261011 ZJH 按位置表顺序走：同一键有几份时「第一份」就是表里靠前的位置，结果不随文件里键的顺序变
         for (const AsmPosition& p : def.vecPositions) {
+            if (p.eRole == AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T2 标定点不单独存标定（v1 里不会有它；同名旧条目照「不在表里」告警）
             setKnown.insert(p.strName);
             const auto it = m_mapLegacy.constFind(p.strName);   // 20261011 ZJH 这个位置的旧条目
             if (it == m_mapLegacy.cend()) continue;             // 20261011 ZJH 旧文件里没有它

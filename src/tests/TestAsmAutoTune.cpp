@@ -320,3 +320,27 @@ TEST_CASE("Q5R-A4 一键调优作业：各工位按最近一帧在执行器的�
     CHECK(repNone.nTuned == 0);
     CHECK(repNone.nSkipped == 2);
 }
+
+TEST_CASE("Q9b-T2 一键调优不列标定点的位置工位：标定点只在标定走位时拍（最近一帧是走位时的图）") {
+    Solution sol = Solution::makeEmpty(QStringLiteral("调优用例"));
+    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+    AssemblyDef def = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AsmPosition c = def.vecPositions.at(1);   // 20261012 ZJH 相机1 的标定点
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation.clear();                     // 20261012 ZJH 位置工位按名字起
+    def.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配1"), def, &chg, &strErr), strErr.toStdString());
+    const QString strC = positionStationName(QStringLiteral("装配1"), QStringLiteral("标定1"));
+    const QString strT = positionStationName(QStringLiteral("装配1"), QStringLiteral("目标1"));
+    REQUIRE(sol.station(strC) != nullptr);
+    REQUIRE(sol.station(strT) != nullptr);
+    sol.station(strC)->flow.nodes << caliper(QStringLiteral("卡尺9"), 250.0, true);
+    sol.station(strT)->flow.nodes << caliper(QStringLiteral("卡尺1"), 250.0, true);
+    const QVector<AsmTuneTarget> vecT = asmTuneTargets(sol, QStringLiteral("装配1"));
+    REQUIRE(vecT.size() == 1);
+    CHECK(vecT[0].strNode == QStringLiteral("卡尺1"));
+}

@@ -11,8 +11,10 @@
 #include "AlignHomography.h" // align::projectH：用标定把像素换世界
 #include "AsmCalibCore.h"    // 被测：标定纯函数
 #include "AsmPipeline.h"     // 被测：像素 → 世界的镜像角度
+#include "AsmStepCore.h"     // 20261012 ZJH Q9b-T2 被测：captureRole 拒标定点
 #include "AsmTestSupport.h"  // 虚拟场景
 #include <algorithm>         // std::max
+#include <atomic>            // 20261012 ZJH Q9b-T2 停止旗
 #include <cmath>
 #include <limits>
 
@@ -1005,4 +1007,79 @@ TEST_CASE("Q9b-T1 标定走位求精时的旋转中心估计也按「标定求�
     MESSAGE("第一步求精：读回口径差 ", dGapMeasured, "，命令口径差 ", dGapCommand);
     CHECK(dGapMeasured <= 1e-9);
     CHECK(dGapCommand > 1e-6);
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T2 标定点：标定来源、按生产用途存（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.1，计划 T2）
+// ============================================================================
+
+TEST_CASE("Q9b-T2 标定来源：有标定点用标定点（优先于对象位置）、其次点号最小的对象位置、都没有报配置错并说加标定点；asmCalibRoleOf / asmCalibSaveRoles 按相机的生产用途") {
+    AssemblyDef def;   // 20261012 ZJH 下看只拍目标 + 标定点；上看拍对象
+    def.vecPositions = {posOf(QStringLiteral("目标1"), QStringLiteral("下看"), AsmRole::Target, 1),
+                        posOf(QStringLiteral("对象2"), QStringLiteral("上看"), AsmRole::Object, 2),
+                        posOf(QStringLiteral("标定1"), QStringLiteral("下看"), AsmRole::Calib, 0),
+                        posOf(QStringLiteral("对象1"), QStringLiteral("上看"), AsmRole::Object, 1),
+                        posOf(QStringLiteral("目标2"), QStringLiteral("下看"), AsmRole::Target, 2)};
+    QVector<AsmCalibTarget> vec;
+    QString strWhy;
+    REQUIRE_MESSAGE(asmCalibTargets(def, &vec, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].strCamera == QStringLiteral("下看"));
+    CHECK(vec[0].pos.strName == QStringLiteral("标定1"));   // 20261012 ZJH 只拍目标的相机：用标定点
+    CHECK(vec[1].strCamera == QStringLiteral("上看"));
+    CHECK(vec[1].pos.strName == QStringLiteral("对象1"));   // 20261012 ZJH 点号最小的对象位置
+    // 20261012 ZJH 上看也加一个标定点：优先用它（用户专门加的）
+    AssemblyDef defUp = def;
+    defUp.vecPositions.push_back(posOf(QStringLiteral("标定2"), QStringLiteral("上看"), AsmRole::Calib, 0));
+    REQUIRE_MESSAGE(asmCalibTargets(defUp, &vec, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[1].pos.strName == QStringLiteral("标定2"));
+    // 20261012 ZJH 下看去掉标定点：只拍目标的相机标不了，点名相机、说加标定点
+    AssemblyDef defNo = def;
+    defNo.vecPositions.removeAt(2);
+    CHECK(asmCalibTargets(defNo, &vec, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(QStringLiteral("下看")));
+    CHECK(strWhy.contains(QStringLiteral("标定点")));
+    // 20261012 ZJH 换平台坐标用哪份标定：标定点跟着相机的生产用途走
+    CHECK(asmCalibRoleOf(def, def.vecPositions[2]) == AsmRole::Target);   // 20261012 ZJH 下看没有对象位置 → 目标那份
+    CHECK(asmCalibRoleOf(def, def.vecPositions[0]) == AsmRole::Target);   // 20261012 ZJH 目标、对象原样
+    CHECK(asmCalibRoleOf(def, def.vecPositions[1]) == AsmRole::Object);
+    CHECK(asmCalibRoleOf(defUp, defUp.vecPositions[5]) == AsmRole::Object);   // 20261012 ZJH 上看有对象位置 → 对象那份
+    // 20261012 ZJH 存哪几份：按生产用途
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("下看"), true) == QVector<AsmRole>{AsmRole::Target});
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("下看"), false) == QVector<AsmRole>{AsmRole::Target});   // 20261012 ZJH 只拍目标：不看开关
+    CHECK(asmCalibSaveRoles(def, QStringLiteral("上看"), true) == QVector<AsmRole>{AsmRole::Object});    // 20261012 ZJH 上看不管目标
+    AssemblyDef both;   // 20261012 ZJH 一台相机同管目标与对象
+    both.vecPositions = {posOf(QStringLiteral("目标1"), QStringLiteral("相机A"), AsmRole::Target, 1),
+                         posOf(QStringLiteral("对象1"), QStringLiteral("相机A"), AsmRole::Object, 1)};
+    CHECK(asmCalibSaveRoles(both, QStringLiteral("相机A"), true) == QVector<AsmRole>{AsmRole::Object, AsmRole::Target});
+    CHECK(asmCalibSaveRoles(both, QStringLiteral("相机A"), false) == QVector<AsmRole>{AsmRole::Object});
+    CHECK(asmCalibSaveRoles(both, QStringLiteral("没这台"), true).isEmpty());
+}
+
+TEST_CASE("Q9b-T2 按标定点拍（captureRole）直接拒：标定点只在标定走位时拍——报配置错、说清楚，平台不动、引擎变量不动") {
+    quartz::test::AsmStepRig rig(1);
+    const int nMoves = rig.pStage->moveCount();   // 20261012 ZJH 下发次数
+    std::atomic_bool bStop{false};
+    AsmCaptureResult r;
+    CHECK_FALSE(captureRole(*rig.pRt, AsmRole::Calib, AsmShot::Calib, 1000, bStop, &r));
+    CHECK(r.eErr == AsmErr::Config);
+    CHECK(r.strErr.contains(QStringLiteral("只在标定走位")));
+    CHECK(rig.pStage->moveCount() == nMoves);
+    CHECK(rig.pRt->vars().snapshot().mapObjects.isEmpty());
+}
+
+TEST_CASE("Q9b-T2 标定指纹不看标定点：同一台相机加一个标定点，指纹不变（EWMA 不会因此当成「标定换了」作废）") {
+    quartz::test::AsmStepRig rig(2);
+    const QString strBefore = rig.pRt->calibFingerprint();   // 20261012 ZJH 加之前
+    REQUIRE_FALSE(strBefore.isEmpty());
+    AssemblyDef def = rig.pRt->def();
+    AsmPosition c = def.vecPositions.at(0);   // 20261012 ZJH 抄第一个位置的相机
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation = QStringLiteral("装配1·标定1");
+    def.vecPositions.push_back(c);
+    rig.pRt->setDef(def);
+    CHECK(rig.pRt->calibFingerprint() == strBefore);
 }

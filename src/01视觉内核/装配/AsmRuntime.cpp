@@ -262,6 +262,7 @@ QString AsmRuntime::calibFingerprint() const {
     // 20261012 ZJH 数值按 17 位有效数字写（同一份标定逐位相同，换了一份必不同）
     auto num = [](double dValue) { return QString::number(dValue, 'g', 17); };
     for (const AsmPosition& pos : d.vecPositions) {   // 20261012 ZJH 逐个拍照位置看它那台相机、那个用途的标定
+        if (pos.eRole == AsmRole::Calib) continue;     // 20261012 ZJH Q9b-T2 标定点不单独存标定：增删它不算标定换了（EWMA 不作废）
         align::CalibInfo info;                         // 20261012 ZJH 这一份标定
         AsmCalibExtra ex;                              // 20261012 ZJH 附带（标定时刻）
         const bool bHave = m_calib.calibFor(pos.strCamera, pos.eRole, &info);

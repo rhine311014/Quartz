@@ -6,6 +6,7 @@
 //     像素 → 世界那一步把图里的角度取反再加 φ（AsmPipeline::asmPixelToWorld）；
 //   · 逐点残差 = 九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖（mm）——H 拟合得好不好；最大残差是它的最大值；
 //   · 只标「对象」用途（平台带着走的 Mark）：每台有对象位置的相机取它点号最小的对象位置拍；没有对象位置的相机标不了（Q9 / Q10 另有办法）
+//     20261012 ZJH Q9b-T2：有标定点（平台 / 机械手带进视野的 Mark）先用标定点，其次对象位置；结果按相机的生产用途存（asmCalibSaveRoles）
 #include "AlignCalib.h"      // align::CalibParam / CalibEvaluation / generateCalibMovePositions …
 #include "AlignTypes.h"      // align::Homography / CalibInfo / Axis3 / Vec2 / PlatformParam
 #include "AsmCalibStore.h"   // AsmCalibExtra
@@ -64,7 +65,13 @@ struct AsmCalibTarget {
     AsmPosition pos;         // 用来拍的对象位置
 };
 // 20261011 ZJH 按拍照位置表分组：每台相机一项（按相机在表里第一次出现的顺序）。有相机没有对象位置时报配置错并点名；表空也报
+// 20261012 ZJH Q9b-T2：有标定点用标定点（优先），其次点号最小的对象位置；都没有报配置错并说加标定点
 AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QString* pWhy);
+// 20261012 ZJH Q9b-T2 这个位置换平台坐标用哪份标定：标定点不单独存——这台相机有对象位置用对象那份，否则目标那份；目标 / 对象原样
+AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos);
+// 20261012 ZJH Q9b-T2 存标定时这台相机写哪几份（按生产用途，先对象后目标）：有对象位置写对象；有目标位置时——没有对象位置（只拍目标）
+// 或「目标沿用对象」开着——再写目标。两种位置都没有给空
+QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCamera, bool bTargetFollowsObject);
 
 // 20261011 ZJH 一台相机的走位记录（「标定走位」写、「标定求解」读）
 struct AsmCalibCamWalk {

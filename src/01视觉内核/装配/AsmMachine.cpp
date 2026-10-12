@@ -99,7 +99,7 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
         for (const AsmPosition& p : def.vecPositions) {
             if (p.strCamera != strCam) continue;
             if (p.eRole == AsmRole::Object) bHasObjPos = true;
-            else bHasTarPos = true;
+            else if (p.eRole == AsmRole::Target) bHasTarPos = true;   // 20261012 ZJH Q9b-T2 标定点不算目标位置
         }
         // 20261012 ZJH 两份都没有：整台相机说一条
         if (!bObj && !bTar) {

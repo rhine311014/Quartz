@@ -136,19 +136,47 @@ AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QS
     }
     QVector<AsmCalibTarget> vec;   // 20261011 ZJH 结果
     for (const QString& strCam : lstCams) {
+        const AsmPosition* pCalib = nullptr;  // 20261012 ZJH Q9b-T2 这台相机的标定点（至多一个，validate 保证；多了取表里第一个）
         const AsmPosition* pBest = nullptr;   // 20261011 ZJH 这台相机点号最小的对象位置
         for (const AsmPosition& p : def.vecPositions) {
-            if (p.strCamera != strCam || p.eRole != AsmRole::Object) continue;   // 20261011 ZJH 别的相机、目标位置
+            if (p.strCamera != strCam) continue;   // 20261011 ZJH 别的相机
+            if (p.eRole == AsmRole::Calib && !pCalib) pCalib = &p;
+            if (p.eRole != AsmRole::Object) continue;   // 20261011 ZJH 目标位置、标定点
             if (!pBest || p.nPoint < pBest->nPoint) pBest = &p;
         }
-        // 20261011 ZJH 只看目标的相机：平台带着走的是对象 Mark，它的视野里没有会动的东西（裁定 Q2a-4）
-        if (!pBest) {
-            return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」没有对象用途的位置，平台走位标不了它").arg(strCam));
+        // 20261012 ZJH Q9b-T2 有标定点用标定点（用户专门加的，意图明确），其次对象位置
+        const AsmPosition* pUse = pCalib ? pCalib : pBest;
+        // 20261011 ZJH 只看目标的相机：平台带着走的是对象 Mark，它的视野里没有会动的东西（裁定 Q2a-4）；20261012 ZJH Q9b-T2 说加标定点
+        if (!pUse) {
+            return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」没有对象位置、也没有标定点，平台走位标不了它（加一个标定点：平台 / 机械手带一个 Mark 进这台相机的视野）").arg(strCam));
         }
-        vec.push_back(AsmCalibTarget{strCam, *pBest});
+        vec.push_back(AsmCalibTarget{strCam, *pUse});
     }
     if (pOut) *pOut = vec;   // 20261011 ZJH 写出
     return AsmErr::None;     // 20261011 ZJH 成功
+}
+
+AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
+    if (pos.eRole != AsmRole::Calib) return pos.eRole;   // 20261012 ZJH 目标 / 对象：原样
+    // 20261012 ZJH 标定点：这台相机有对象位置用对象那份，否则（只拍目标）目标那份
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.strCamera == pos.strCamera && p.eRole == AsmRole::Object) return AsmRole::Object;
+    }
+    return AsmRole::Target;   // 20261012 ZJH 只拍目标的相机
+}
+
+QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCamera, bool bTargetFollowsObject) {
+    bool bObj = false;   // 20261012 ZJH 这台相机管对象位置
+    bool bTar = false;   // 20261012 ZJH 这台相机管目标位置
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.strCamera != strCamera) continue;   // 20261012 ZJH 别的相机
+        if (p.eRole == AsmRole::Object) bObj = true;
+        else if (p.eRole == AsmRole::Target) bTar = true;
+    }
+    QVector<AsmRole> vec;                              // 20261012 ZJH 先对象后目标
+    if (bObj) vec << AsmRole::Object;                  // 20261012 ZJH 对象：标的就是它
+    if (bTar && (!bObj || bTargetFollowsObject)) vec << AsmRole::Target;   // 20261012 ZJH 只拍目标的直接写；同管两种时按「目标沿用对象」
+    return vec;                                        // 20261012 ZJH 交回
 }
 
 AsmErr asmCalibWalkPlan(const align::Axis3& axisBase, const AsmCalibWalkSettings& s, const align::PlatformParam& plat,

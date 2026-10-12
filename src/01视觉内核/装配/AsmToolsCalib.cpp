@@ -446,13 +446,11 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
         pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{++nRound, strKey, nT0, foundation::nowUs() - nT0, true, QCoreApplication::translate("AsmToolsCalib", "已存")});
     };
     for (const AsmCalibCamResult& c : r.vecCalib) {
-        put(c, AsmRole::Object);   // 20261011 ZJH 对象：标的就是它
-        // 20261011 ZJH 目标沿用对象：只给管着目标位置的相机写（BV FCCI 的做法）
-        const bool bHasTarget = std::any_of(def.vecPositions.cbegin(), def.vecPositions.cend(),
-                                            [&c](const AsmPosition& p) { return p.strCamera == c.strCamera && p.eRole == AsmRole::Target; });
-        if (bFollow && bHasTarget) {
-            put(c, AsmRole::Target);
-            setTargetCams.insert(c.strCamera);
+        // 20261011 ZJH 对象：标的就是它；目标沿用对象：只给管着目标位置的相机写（BV FCCI 的做法）。
+        // 20261012 ZJH Q9b-T2 按这台相机的生产用途写（标定点不单独存）：只拍目标的相机（用标定点标的）直接写目标那份，不看开关
+        for (const AsmRole eRole : asmCalibSaveRoles(def, c.strCamera, bFollow)) {
+            put(c, eRole);
+            if (eRole == AsmRole::Target) setTargetCams.insert(c.strCamera);
         }
     }
     // 20261011 ZJH 作废这些相机上目标位置的已存 Mark（标定换了，旧像点换出来的世界坐标不再可信——同 BV FCLB）

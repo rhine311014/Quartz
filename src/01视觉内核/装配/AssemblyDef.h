@@ -28,6 +28,10 @@ struct AsmPosition {
     AsmMount eMount = AsmMount::Fixed;               // 安装方式（Q1 只收固定）
     QString  strStation;                             // 这个位置的位置工位名（替它取图定位）
     QString  strMarkNode = QStringLiteral("Mark");   // 位置工位里定位 Mark 的节点名（端口读它的 x / y / angle）
+    // 20261012 ZJH Q9b-T2 标定基准位（虚拟 XYθ 位姿，平台坐标）：这个位置被选作某台相机的标定来源时，标定走位先走到这里再走 12 步；
+    // 没设 = 与别的没设的相机共用「走位前的当前位姿」那一组（设计 §1.2）
+    bool         bCalibBase = false;
+    align::Axis3 axisCalibBase;
 };
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）

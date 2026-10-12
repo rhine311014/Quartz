@@ -20,6 +20,11 @@ const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
 QString tableText(const AssemblyDef& def) {
     QStringList lst;   // 20261010 ZJH 每行一段
     for (const AsmPosition& p : def.vecPositions) {
+        // 20261012 ZJH Q9b-T2 标定点不配对、不写点号
+        if (p.eRole == AsmRole::Calib) {
+            lst << QStringLiteral("%1(%2,标定点)").arg(p.strName, p.strCamera);   // i18n: skip（审计照旧中文）
+            continue;
+        }
         const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
         lst << QStringLiteral("%1(%2,%3,点%4)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint);          // i18n: skip（审计照旧中文）
     }

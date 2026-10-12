@@ -1779,3 +1779,32 @@ TEST_CASE("Q9a-T1 machine scene robot stage: X / Y / Rz arrows at the origin alo
     CHECK(sameVec(s.vRobot, qal::Vec2{1.0, 0.0}));
     CHECK(s.dRobotRMax == 50.0);
 }
+
+TEST_CASE("Q9b-T2 机台示意：标定点不算目标位置——相机1 管对象 + 标定点、只有对象那份标定时，不报「没有目标那份标定」") {
+    AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    AssemblyDef def = machineDef(1);
+    def.vecPositions[0].strCamera = QStringLiteral("相机9");   // 20261012 ZJH 目标1 挪到别的相机：相机1 只管对象
+    AsmPosition c = def.vecPositions[1];                       // 20261012 ZJH 相机1 的标定点
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation = QStringLiteral("装配1·标定1");
+    def.vecPositions.push_back(c);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    AsmCalibExtra ex;   // 20261012 ZJH 附带图幅
+    ex.nImageW = scene.vecCam.at(0).nWidth;
+    ex.nImageH = scene.vecCam.at(0).nHeight;
+    store.setCalibFor(cam(1), AsmRole::Object, scene.trueCalib(1, qal::Axis3{}), ex);
+    AsmVarsData v;
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    in.pVars = &v;
+    const AsmMachineScene s = asmMachineScene(in);
+    for (const QString& strNote : s.lstNotes) {
+        INFO(strNote.toStdString());
+        CHECK_FALSE((strNote.contains(cam(1)) && strNote.contains(QStringLiteral("目标那份"))));
+    }
+}

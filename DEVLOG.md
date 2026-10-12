@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 00:37 - Q9b-T2 标定点用途与标定基准位
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTrunk.cpp`、`AsmStepCore.cpp`、`AsmCalibStore.cpp`、`AsmRuntime.cpp`、`AsmMachine.cpp`、`AsmAutoTune.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmVars.cpp`、`TestAsmMachine.cpp`、`TestAsmAutoTune.cpp`、`TestAsmCreate.cpp`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 位置表加第三种用途「标定点」（AsmRole::Calib = 2：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对、点号 0），方案读写 role "calib"、没写点号按 0；每个位置可设标定基准位（calibBase 的 x / y / d，只在设了时写）；校验：标定点点号必须 0、一台相机至多一个、只有标定点的相机拒、卡槽不许挂在标定点上、基准位要有限数，点号收集与配对不算标定点。标定来源改成「有标定点用标定点、其次点号最小的对象位置」，结果按相机的生产用途存（只拍目标的相机存目标那份、不看「目标沿用对象」），不引入 calib 键（老版本会把整份标定判坏）；各处「不是对象就当目标」的二分写法改成三分（审计文字、按标定点拍直接拒、迁旧标定与标定指纹跳过标定点、机台示意不误报、一键调优不列标定点）。用例 9 条，变异 24 处全红
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
 ### 00:08 - Q9b-T1 读回轴位拟合
 - **修改文件**: `src/01视觉内核/对位/数学/AlignCalib.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmReplay.cpp`, `src/tests/TestAlignCalib.cpp`、`TestAsmCalib.cpp`、`TestAsmReplay.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`, `docs/superpowers/plans/2026-10-12-q9b-handeye.md`, `docs/superpowers/research/2026-10-12-q9b-code-survey.md`
 - **修改类型**: 新增 / 修改

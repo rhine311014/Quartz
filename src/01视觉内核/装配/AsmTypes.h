@@ -29,6 +29,9 @@ enum class AsmSource : int {
 enum class AsmRole : int {
     Target = 0,   // 20261010 ZJH 目标：装配要对准的基准
     Object = 1,   // 20261010 ZJH 对象：要被搬去对准目标的工件
+    // 20261012 ZJH Q9b-T2 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍；不配对（点号 0）、生产各段不拍；
+    // 标定结果按这台相机的生产用途存（asmCalibRoleOf），不单独存一份
+    Calib = 2,
 };
 
 // 20261010 ZJH 相机安装方式（Q1 只支持固定；随动的换算在 Q10）

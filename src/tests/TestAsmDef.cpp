@@ -13,6 +13,7 @@
 #include "Solution.h"      // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
 #include <QJsonArray>      // 构造用例 JSON
 #include <QJsonDocument>   // 字面量 JSON 解析、字节级比对
+#include <limits>          // 20261012 ZJH Q9b-T2 NaN（基准位非有限）
 #include <string>          // INFO 里打印 QString（doctest 把 const char* 打成地址）
 
 using namespace quartz::assembly;
@@ -841,4 +842,112 @@ TEST_CASE("Q9a review assembly def: a robot motion's arrival timeout must exceed
     AssemblyDef w = d;
     w.platform.sign = quartz::align::AxisSign{-1, 1, 1};
     CHECK(why(w).contains(QStringLiteral("运控平台（机械手）")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T2 标定点用途与标定基准位（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.1、§1.2，计划 T2）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 机械手装配常见的两台相机：上看拍夹爪上的零件（对象）、下看拍治具上的目标（只拍目标）+ 标定点（机械手带 Mark 进下看视野）
+AssemblyDef upDownDef() {
+    AssemblyDef d;   // 20261012 ZJH 缺省其余字段
+    d.vecPositions = {pos(QStringLiteral("目标1"), QStringLiteral("下看"), AsmRole::Target, 1),
+                      pos(QStringLiteral("对象1"), QStringLiteral("上看"), AsmRole::Object, 1),
+                      pos(QStringLiteral("标定1"), QStringLiteral("下看"), AsmRole::Calib, 0)};
+    return d;        // 20261012 ZJH 返回
+}
+
+}   // namespace
+
+TEST_CASE("Q9b-T2 assembly def: calib role round trip — role calib, point defaults to 0, calibBase (x / y / d) written only when set and read back; unknown role names all three") {
+    AssemblyDef d = upDownDef();
+    d.vecPositions[2].bCalibBase = true;                                   // 20261012 ZJH 标定点设了基准位
+    d.vecPositions[2].axisCalibBase = quartz::align::Axis3{12.5, -3.25, 1.5};
+    CHECK(why(d).isEmpty());
+    const QJsonObject o = d.toJson();
+    const QJsonArray arr = o.value(QStringLiteral("positions")).toArray();
+    REQUIRE(arr.size() == 3);
+    const QJsonObject oCalib = arr.at(2).toObject();
+    CHECK(oCalib.value(QStringLiteral("role")).toString() == QStringLiteral("calib"));
+    CHECK(oCalib.value(QStringLiteral("point")).toInt() == 0);
+    const QJsonObject oBase = oCalib.value(QStringLiteral("calibBase")).toObject();
+    CHECK(oBase.value(QStringLiteral("x")).toDouble() == 12.5);
+    CHECK(oBase.value(QStringLiteral("y")).toDouble() == -3.25);
+    CHECK(oBase.value(QStringLiteral("d")).toDouble() == 1.5);
+    CHECK_FALSE(arr.at(0).toObject().contains(QStringLiteral("calibBase")));   // 20261012 ZJH 没设不写（老方案往返逐字节）
+    CHECK_FALSE(arr.at(1).toObject().contains(QStringLiteral("calibBase")));
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &back, &strErr));
+    REQUIRE(back.vecPositions.size() == 3);
+    const AsmPosition& b = back.vecPositions.at(2);
+    CHECK(b.eRole == AsmRole::Calib);
+    CHECK(b.nPoint == 0);
+    CHECK(b.bCalibBase);
+    CHECK(b.axisCalibBase.dX == 12.5);
+    CHECK(b.axisCalibBase.dY == -3.25);
+    CHECK(b.axisCalibBase.dD == 1.5);
+    CHECK_FALSE(back.vecPositions.at(0).bCalibBase);
+    CHECK(bytesOf(back.toJson()) == bytesOf(o));   // 20261012 ZJH 存一次逐字不变
+    // 20261012 ZJH 点号缺省：标定点没写 point 读成 0；目标 / 对象照旧 1
+    AssemblyDef noPoint;
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "C", "camera": "c", "role": "calib"}, {"name": "T", "camera": "c", "role": "target"}]})"), &noPoint, &strErr));
+    CHECK(noPoint.vecPositions.at(0).nPoint == 0);
+    CHECK(noPoint.vecPositions.at(1).nPoint == 1);
+    // 20261012 ZJH 认不出的用途：报错里列出认得的三种
+    AssemblyDef bad;
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "P", "camera": "C", "role": "side"}]})"), &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("side")));
+    CHECK(strErr.contains(QStringLiteral("calib")));
+    // 20261012 ZJH 基准位写法不对：点名键
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "C", "camera": "c", "role": "calib", "calibBase": [1, 2, 3]}]})"), &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("calibBase")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"positions": [{"name": "C", "camera": "c", "role": "calib", "calibBase": {"x": "a"}}]})"), &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("calibBase.x")));
+}
+
+TEST_CASE("Q9b-T2 assembly def: calib role validation — point must be 0 (others 1-8), pairing skips it, at most one per camera, a calib-only camera is refused, slots may not hang on it, base must be finite") {
+    CHECK(why(upDownDef()).isEmpty());   // 20261012 ZJH 上看对象、下看目标 + 标定点：合法
+    CHECK(upDownDef().points() == QVector<int>{1});   // 20261012 ZJH 点号只收目标 / 对象
+    // 20261012 ZJH 标定点点号不是 0：点名位置、说要填 0
+    AssemblyDef d = upDownDef();
+    d.vecPositions[2].nPoint = 1;
+    QString strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("标定1")));
+    CHECK(strWhy.contains(QStringLiteral("0")));
+    // 20261012 ZJH 目标 / 对象点号 0 照旧拒
+    d = upDownDef();
+    d.vecPositions[0].nPoint = 0;
+    CHECK(why(d).contains(QStringLiteral("目标1")));
+    // 20261012 ZJH 一台相机两个标定点：点名相机
+    d = upDownDef();
+    d.vecPositions.push_back(pos(QStringLiteral("标定2"), QStringLiteral("下看"), AsmRole::Calib, 0));
+    strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("下看")));
+    CHECK(strWhy.contains(QStringLiteral("2")));
+    // 20261012 ZJH 两台相机各一个标定点：可以
+    d = upDownDef();
+    d.vecPositions.push_back(pos(QStringLiteral("标定2"), QStringLiteral("上看"), AsmRole::Calib, 0));
+    CHECK(why(d).isEmpty());
+    // 20261012 ZJH 只有标定点的相机：点名相机
+    d = upDownDef();
+    d.vecPositions.push_back(pos(QStringLiteral("标定3"), QStringLiteral("侧看"), AsmRole::Calib, 0));
+    strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("侧看")));
+    CHECK(strWhy.contains(QStringLiteral("标定点")));
+    // 20261012 ZJH 卡槽挂在标定点上：点名卡槽与位置
+    d = upDownDef();
+    d.vecSlots = {slot(QStringLiteral("读码"), 1, QStringLiteral("标定1"), QStringLiteral("DataCode"), AsmSlotMode::Affect)};
+    strWhy = why(d);
+    CHECK(strWhy.contains(QStringLiteral("读码")));
+    CHECK(strWhy.contains(QStringLiteral("标定1")));
+    // 20261012 ZJH 基准位不是有限数：点名位置
+    d = upDownDef();
+    d.vecPositions[2].bCalibBase = true;
+    d.vecPositions[2].axisCalibBase.dY = std::numeric_limits<double>::quiet_NaN();
+    CHECK(why(d).contains(QStringLiteral("标定1")));
+    d.vecPositions[2].bCalibBase = false;   // 20261012 ZJH 没设基准位时数值不看
+    CHECK(why(d).isEmpty());
 }

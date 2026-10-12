@@ -20,6 +20,7 @@ QVector<AsmTuneTarget> asmTuneTargets(const vision::Solution& sol, const QString
     if (!pAsm || !vision::isAssemblyStation(*pAsm) || !assemblyDefOf(*pAsm, &def, nullptr)) return vec;   // 20261012 ZJH 不是装配工位
     QStringList lstSeen;   // 20261012 ZJH 列过的工位（几个位置共用一个位置工位时只列一次）
     for (const AsmPosition& p : def.vecPositions) {
+        if (p.eRole == AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T2 标定点只在标定走位时拍：最近一帧是走位时的图，不拿它调
         // 20261012 ZJH 这个位置的位置工位（定义里没写名字时按工位名起）与它的记录工位（不一定有）
         const QString strPos = p.strStation.isEmpty() ? positionStationName(strAsm, p.strName) : p.strStation;
         for (const QString& strSt : {strPos, recordStationName(strAsm, p.strName)}) {

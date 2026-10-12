@@ -11,6 +11,14 @@
 namespace quartz::assembly {
 
 bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut) {
+    // 20261012 ZJH Q9b-T2 标定点只在标定走位时拍；按它拍会把点 0 写进引擎变量（读盘时点号 < 1 整份拒）——防御：直接拒
+    if (eRole == AsmRole::Calib) {
+        AsmCaptureResult r;   // 20261012 ZJH 配置错
+        r.eErr = AsmErr::Config;
+        r.strErr = QCoreApplication::translate("AsmStepCore", "标定点只在标定走位时拍（生产拍照按目标 / 对象）");
+        if (pOut) *pOut = r;
+        return false;
+    }
     const AssemblyDef def = rt.def();     // 20261010 ZJH 定义（拷贝：拍的过程中界面改表也不影响这一轮）
     // 20261010 ZJH 这个用途的位置，按点号升序（与计算的点序一致）
     QVector<AsmPosition> vecPos;
