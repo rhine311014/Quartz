@@ -187,6 +187,11 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBas
     r.extra.dMaxResidual = dMax;
     r.extra.nTsMs = nTsMs;
     r.extra.strPosition = walk.strPosition;
+    // 20261012 ZJH Q8 图幅随结果存进附带信息（机台示意画视野四角用）：宽高都知道才记，缺一个当不知道
+    if (walk.nImageW > 0 && walk.nImageH > 0) {
+        r.extra.nImageW = walk.nImageW;
+        r.extra.nImageH = walk.nImageH;
+    }
     if (pOut) *pOut = r;   // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功
 }

@@ -1,0 +1,238 @@
+// 20261012 ZJH Q8 机台示意的几何（见 AsmMachine.h；设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.1）
+#include "AsmMachine.h"
+#include "AlignPixelToPlatform.h"   // align::imageToPlatform / axisDeltaToPlatformXY：像点 → 平台、轴位 → 旋转中心位移
+#include "AsmCalibCore.h"           // asmCalibMirrored：镜像标定的角度取反
+#include "AsmCalibStore.h"          // 标定库与附带信息（图幅）
+#include "AsmVars.h"                // AsmVarsData：引擎变量里的 Mark 与最近拍照轴位
+#include "AssemblyDef.h"            // 装配定义：位置表、逻辑平台
+
+#include <QCoreApplication>   // QCoreApplication::translate：说明文字
+#include <cmath>              // std::hypot / std::isfinite
+
+namespace quartz::assembly {
+
+namespace {
+
+// 20261012 ZJH 两份标定逐数相同（像素 → 平台用到的几项 + 图幅）：「目标沿用对象」时就是这样
+bool sameCalib(const align::CalibInfo& a, const AsmCalibExtra& ea, const align::CalibInfo& b, const AsmCalibExtra& eb) {
+    return a.h.arrH == b.h.arrH                                                                    // 20261012 ZJH 单应矩阵
+           && a.vBenchPlatform.dX == b.vBenchPlatform.dX && a.vBenchPlatform.dY == b.vBenchPlatform.dY   // 20261012 ZJH B
+           && a.vBenchImage.dX == b.vBenchImage.dX && a.vBenchImage.dY == b.vBenchImage.dY               // 20261012 ZJH m
+           && a.axisBench.dX == b.axisBench.dX && a.axisBench.dY == b.axisBench.dY && a.axisBench.dD == b.axisBench.dD   // 20261012 ZJH Q
+           && a.dImageToPlatformDeg == b.dImageToPlatformDeg                                       // 20261012 ZJH φ
+           && ea.nImageW == eb.nImageW && ea.nImageH == eb.nImageH;                                // 20261012 ZJH 图幅
+}
+
+// 20261012 ZJH 像点 → 机台系：按 axisCur = 0 调 imageToPlatform（与拍照轴位无关，推导见 AsmMachine.h 文件头）。
+// 镜像标定（H 行列式 < 0）图里的角度先取反（与流水线同口径）。换算失败（H 奇异）返回 false、不写输出
+bool pixelToMachine(const align::CalibInfo& info, const align::PlatformParam& plat, double dU, double dV, double dImgDeg,
+                    align::Vec2* pPos, double* pDeg) {
+    align::CoordPos img;                                              // 20261012 ZJH 像点
+    img.vPos = align::Vec2{dU, dV};
+    img.dAngle = asmCalibMirrored(info) ? -dImgDeg : dImgDeg;         // 20261012 ZJH 镜像：图里转向与平台相反
+    align::CoordPos out;                                              // 20261012 ZJH 平台坐标
+    if (align::imageToPlatform(info, plat, align::CalibMarkPatternMode::Traditional, img, align::Axis3{}, &out) != align::AlignStatus::Ok) {
+        return false;   // 20261012 ZJH 换算失败
+    }
+    if (!std::isfinite(out.vPos.dX) || !std::isfinite(out.vPos.dY)) return false;   // 20261012 ZJH 透视发散到无穷远：不画
+    *pPos = out.vPos;                // 20261012 ZJH 写出位置
+    if (pDeg) *pDeg = out.dAngle;    // 20261012 ZJH 写出角度
+    return true;                     // 20261012 ZJH 成功
+}
+
+// 20261012 ZJH 算一份视野：基准点必算；有图幅再算四角（像素外沿，HALCON 口径整数落在像素中心）。算不出写说明、不收
+void addFov(const AssemblyDef& def, const QString& strCam, AsmRole eRole, const align::CalibInfo& info, const AsmCalibExtra& ex,
+            const QStringList& lstPositions, AsmMachineScene* pScene) {
+    AsmMachineFov f;   // 20261012 ZJH 这一份视野
+    f.strCamera = strCam;
+    f.eRole = eRole;
+    f.lstPositions = lstPositions;
+    const QString strRole = roleText(eRole);   // 20261012 ZJH 「目标」/「对象」
+    // 20261012 ZJH 基准点：标定的 m 点
+    if (!pixelToMachine(info, def.platform, info.vBenchImage.dX, info.vBenchImage.dY, 0.0, &f.vBench, nullptr)) {
+        pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」的%2标定换算不出（单应矩阵奇异）：视野没画").arg(strCam, strRole);
+        return;   // 20261012 ZJH 这份不画
+    }
+    f.vCenter = f.vBench;   // 20261012 ZJH 没图幅时中心取基准点
+    // 20261012 ZJH 图幅不知道：只画基准点，说明怎么补
+    if (ex.nImageW <= 0 || ex.nImageH <= 0) {
+        pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」的%2标定里没有图幅（重标一次后显示视野框）").arg(strCam, strRole);
+        pScene->vecFov.push_back(f);
+        return;
+    }
+    const double dW = static_cast<double>(ex.nImageW);   // 20261012 ZJH 图宽
+    const double dH = static_cast<double>(ex.nImageH);   // 20261012 ZJH 图高
+    const double arrPx[4][2] = {{-0.5, -0.5}, {dW - 0.5, -0.5}, {dW - 0.5, dH - 0.5}, {-0.5, dH - 0.5}};   // 20261012 ZJH 左上 → 右上 → 右下 → 左下
+    align::Vec2 vSum;   // 20261012 ZJH 四角之和
+    for (std::size_t i = 0; i < 4; ++i) {
+        if (!pixelToMachine(info, def.platform, arrPx[i][0], arrPx[i][1], 0.0, &f.arrCorner[i], nullptr)) {
+            pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」的%2标定换算不出视野四角：只画基准点").arg(strCam, strRole);
+            pScene->vecFov.push_back(f);   // 20261012 ZJH 基准点还在
+            return;
+        }
+        vSum = vSum + f.arrCorner[i];
+    }
+    f.bHasSize = true;                                       // 20261012 ZJH 四角齐了
+    f.vCenter = align::Vec2{vSum.dX / 4.0, vSum.dY / 4.0};   // 20261012 ZJH 中心 = 四角平均
+    pScene->vecFov.push_back(f);
+}
+
+// 20261012 ZJH 相机视野：按位置表里相机第一次出现的顺序；每台相机对象那份（只有目标那份就用目标的），目标那份不同时另画
+void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
+    const AssemblyDef& def = *in.pDef;
+    QStringList lstCams;   // 20261012 ZJH 相机（位置表顺序、去重）
+    for (const AsmPosition& p : def.vecPositions) {
+        if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
+    }
+    for (const QString& strCam : lstCams) {
+        align::CalibInfo infoObj, infoTar;   // 20261012 ZJH 两份标定
+        AsmCalibExtra exObj, exTar;          // 20261012 ZJH 两份附带
+        const bool bObj = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Object, &infoObj) && infoObj.bValid;   // 20261012 ZJH 有效的对象那份
+        const bool bTar = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Target, &infoTar) && infoTar.bValid;   // 20261012 ZJH 有效的目标那份
+        if (bObj) in.pCalib->extraFor(strCam, AsmRole::Object, &exObj);
+        if (bTar) in.pCalib->extraFor(strCam, AsmRole::Target, &exTar);
+        bool bHasObjPos = false;   // 20261012 ZJH 这台相机管对象位置
+        bool bHasTarPos = false;   // 20261012 ZJH 这台相机管目标位置
+        for (const AsmPosition& p : def.vecPositions) {
+            if (p.strCamera != strCam) continue;
+            if (p.eRole == AsmRole::Object) bHasObjPos = true;
+            else bHasTarPos = true;
+        }
+        // 20261012 ZJH 两份都没有：整台相机说一条
+        if (!bObj && !bTar) {
+            pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」没有标定：视野画不出").arg(strCam);
+            continue;
+        }
+        const bool bShared = bObj && bTar && sameCalib(infoObj, exObj, infoTar, exTar);   // 20261012 ZJH 目标沿用对象
+        // 20261012 ZJH 用某一份标定的位置名（位置表顺序）：对象那份管对象位置（共用时也管目标位置）
+        auto positionsOf = [&def, &strCam](bool bObjects, bool bTargets) {
+            QStringList lst;
+            for (const AsmPosition& p : def.vecPositions) {
+                if (p.strCamera != strCam) continue;
+                if ((p.eRole == AsmRole::Object && bObjects) || (p.eRole == AsmRole::Target && bTargets)) lst << p.strName;
+            }
+            return lst;
+        };
+        if (bObj) addFov(def, strCam, AsmRole::Object, infoObj, exObj, positionsOf(true, bShared), pScene);
+        if (bTar && !bShared) addFov(def, strCam, AsmRole::Target, infoTar, exTar, positionsOf(false, true), pScene);
+        // 20261012 ZJH 缺的那一份点名（这台相机管那种位置时才说）
+        if (!bObj && bHasObjPos) pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」没有对象那份标定：对象 Mark 画不出").arg(strCam);
+        if (!bTar && bHasTarPos) pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」没有目标那份标定：目标 Mark 画不出").arg(strCam);
+    }
+}
+
+// 20261012 ZJH Mark：引擎变量里每个有效的目标 / 对象 Mark，用它那个位置的那份标定换到机台系（目标在前，各按点号升序）
+void buildMarks(const AsmMachineInput& in, AsmMachineScene* pScene) {
+    const AssemblyDef& def = *in.pDef;
+    int nValid = 0;   // 20261012 ZJH 有效的 Mark 数（含画不出的）
+    if (in.pVars) {
+        for (AsmRole eRole : {AsmRole::Target, AsmRole::Object}) {
+            const QMap<int, AsmMark>& map = eRole == AsmRole::Target ? in.pVars->mapTargets : in.pVars->mapObjects;   // 20261012 ZJH 点号升序
+            for (auto it = map.cbegin(); it != map.cend(); ++it) {
+                const AsmMark& m = it.value();
+                if (!m.bValid) continue;   // 20261012 ZJH 没拍到 / 已作废
+                ++nValid;
+                const int nPoint = it.key();
+                const AsmPosition* pPos = def.position(eRole, nPoint);   // 20261012 ZJH 这个点这个用途的位置
+                if (!pPos) {
+                    pScene->lstNotes << QCoreApplication::translate("AsmMachine", "点 %1 的%2 Mark 没画：位置表里没有这个点").arg(nPoint).arg(roleText(eRole));
+                    continue;
+                }
+                align::CalibInfo info;   // 20261012 ZJH 它那份标定
+                if (!(in.pCalib && in.pCalib->calibFor(pPos->strCamera, eRole, &info) && info.bValid)) {
+                    pScene->lstNotes << QCoreApplication::translate("AsmMachine", "点 %1 的%2 Mark 没画：相机「%3」没有%2那份标定").arg(nPoint).arg(roleText(eRole), pPos->strCamera);
+                    continue;
+                }
+                AsmMachineMark mk;   // 20261012 ZJH 这个 Mark
+                mk.eRole = eRole;
+                mk.nPoint = nPoint;
+                mk.strPosition = m.strPosition.isEmpty() ? pPos->strName : m.strPosition;   // 20261012 ZJH 老变量没记位置名：取位置表的
+                if (!pixelToMachine(info, def.platform, m.dX, m.dY, m.dAngle, &mk.vPos, &mk.dDeg)) {
+                    pScene->lstNotes << QCoreApplication::translate("AsmMachine", "点 %1 的%2 Mark 没画：换算不出（单应矩阵奇异）").arg(nPoint).arg(roleText(eRole));
+                    continue;
+                }
+                pScene->vecMarks.push_back(mk);
+            }
+        }
+    }
+    if (nValid == 0) pScene->lstNotes << QCoreApplication::translate("AsmMachine", "还没有拍到 Mark（拍目标 / 拍对象之后显示）");
+}
+
+// 20261012 ZJH 基线：同用途的 Mark 按点号升序相邻相连；两点一条，三点及以上首尾再连一条
+void buildBaselines(AsmMachineScene* pScene) {
+    for (AsmRole eRole : {AsmRole::Target, AsmRole::Object}) {
+        QVector<const AsmMachineMark*> vec;   // 20261012 ZJH 这一用途的 Mark（已按点号升序）
+        for (const AsmMachineMark& m : pScene->vecMarks) {
+            if (m.eRole == eRole) vec.push_back(&m);
+        }
+        const int n = static_cast<int>(vec.size());   // 20261012 ZJH 个数
+        if (n < 2) continue;                          // 20261012 ZJH 一个点连不成线
+        const int nEdges = n == 2 ? 1 : n;            // 20261012 ZJH 两点一条；多点首尾相连
+        for (int i = 0; i < nEdges; ++i) {
+            const AsmMachineMark* pA = vec[i];
+            const AsmMachineMark* pB = vec[(i + 1) % n];
+            AsmMachineBaseline b;   // 20261012 ZJH 这一条
+            b.eRole = eRole;
+            b.nFrom = pA->nPoint;
+            b.nTo = pB->nPoint;
+            b.vA = pA->vPos;
+            b.vB = pB->vPos;
+            b.dLengthMm = std::hypot(b.vB.dX - b.vA.dX, b.vB.dY - b.vA.dY);
+            pScene->vecBaselines.push_back(b);
+        }
+    }
+}
+
+}   // namespace
+
+AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
+    AsmMachineScene s;   // 20261012 ZJH 结果
+    // 20261012 ZJH 没给定义：只出一条说明
+    if (!in.pDef) {
+        s.lstNotes << QCoreApplication::translate("AsmMachine", "没有装配定义：示意画不出");
+        return s;
+    }
+    s.eStage = in.pDef->stage.eKind;   // 20261012 ZJH 运控平台构型
+    buildFovs(in, &s);                 // 20261012 ZJH ① 相机视野
+    buildMarks(in, &s);                // 20261012 ZJH ② Mark
+    buildBaselines(&s);                // 20261012 ZJH ③ 基线
+    // 20261012 ZJH ④ 最近一次拍照时的旋转中心：s⊙a（只 XY；D 不移动旋转中心），不在零位才另画
+    if (in.pVars) {
+        const align::Axis3& a = in.pVars->axisCurrent;
+        const align::Vec2 v = align::axisDeltaToPlatformXY(align::Vec2{a.dX, a.dY}, in.pDef->platform.sign);
+        if (v.dX != 0.0 || v.dY != 0.0) {
+            s.bHasRotNow = true;
+            s.vRotNow = v;
+        }
+    }
+    return s;   // 20261012 ZJH 交回
+}
+
+bool asmMachineBounds(const AsmMachineScene& scene, align::Vec2* pMin, align::Vec2* pMax) {
+    bool bAny = false;   // 20261012 ZJH 收到过零位旋转中心以外的东西
+    align::Vec2 vMin;    // 20261012 ZJH 零位旋转中心（原点）恒在里面
+    align::Vec2 vMax;
+    // 20261012 ZJH 收一个点（非有限数不收）
+    auto add = [&](const align::Vec2& v) {
+        if (!std::isfinite(v.dX) || !std::isfinite(v.dY)) return;
+        vMin.dX = std::min(vMin.dX, v.dX);
+        vMin.dY = std::min(vMin.dY, v.dY);
+        vMax.dX = std::max(vMax.dX, v.dX);
+        vMax.dY = std::max(vMax.dY, v.dY);
+        bAny = true;
+    };
+    for (const AsmMachineFov& f : scene.vecFov) {
+        add(f.vBench);   // 20261012 ZJH 基准点总画
+        if (f.bHasSize) {
+            for (const align::Vec2& v : f.arrCorner) add(v);   // 20261012 ZJH 视野四角
+        }
+    }
+    for (const AsmMachineMark& m : scene.vecMarks) add(m.vPos);   // 20261012 ZJH Mark
+    if (scene.bHasRotNow) add(scene.vRotNow);                      // 20261012 ZJH 最近拍照时的旋转中心
+    if (!bAny) return false;   // 20261012 ZJH 只有原点：交给调用方用缺省范围
+    if (pMin) *pMin = vMin;    // 20261012 ZJH 写出
+    if (pMax) *pMax = vMax;
+    return true;   // 20261012 ZJH 成功
+}
+
+}   // namespace quartz::assembly

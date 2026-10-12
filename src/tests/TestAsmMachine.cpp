@@ -1,0 +1,533 @@
+// 20261012 ZJH Q8 机台示意（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md）：
+// 机台系几何（视野、Mark、基线、旋转中心）、图幅入标定；后续任务追加运控平台、机械手、机台设置、DXF、组合根接线。
+// 真值来自 AsmVirtualScene：机台系 = 世界 − 零位旋转中心 vRc0（用例取非零 vRc0 核原点）。
+// 用例名一律 ASCII 前缀 Q8-Tn（Windows 上 -tc=中文 一例不跑；过滤用 -sf=*TestAsmMachine*）
+#include <doctest/doctest.h>
+#include "AsmCalibStore.h"    // 被测：图幅入标定
+#include "AsmMachine.h"       // 被测：机台示意
+#include "AsmTestSupport.h"   // 虚拟场景、工步夹具
+#include "AsmTrunk.h"         // trunk::kCalibWalk：标定走位节点名
+#include "AsmVars.h"          // AsmVarsData：引擎变量
+#include "AssemblyDef.h"      // 装配定义
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <cmath>
+#include <initializer_list>
+
+using namespace quartz::assembly;
+namespace qal = quartz::align;
+using quartz::test::AsmVirtualScene;
+
+namespace {
+
+// 20261012 ZJH 相机 k 的名字（与 AsmStepRig 同）
+QString cam(int k) { return QStringLiteral("相机%1").arg(k); }
+
+// 20261012 ZJH N 个点的装配定义：每点目标 / 对象各一个位置（目标在前），点 p 用相机 p（同 AsmStepRig）
+AssemblyDef machineDef(int nPoints) {
+    AssemblyDef def;   // 20261012 ZJH 缺省平台（XYθ，轴向 (+1, −1, −1)）
+    for (int p = 1; p <= nPoints; ++p) {
+        for (bool bTarget : {true, false}) {
+            AsmPosition pos;
+            pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+            pos.strCamera = cam(p);
+            pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
+            pos.nPoint = p;
+            pos.strStation = QStringLiteral("装配1·") + pos.strName;
+            def.vecPositions.push_back(pos);
+        }
+    }
+    return def;   // 20261012 ZJH 交回
+}
+
+// 20261012 ZJH 场景的真标定写进标定库：目标、对象同一份（目标沿用对象），在轴位 q 标；bSize = 附带图幅
+void fillCalib(const AsmVirtualScene& scene, const AssemblyDef& def, AsmCalibStore* pStore, const qal::Axis3& q, bool bSize) {
+    for (const AsmPosition& pos : def.vecPositions) {
+        AsmCalibExtra ex;   // 20261012 ZJH 附带信息
+        if (bSize) {
+            ex.nImageW = scene.vecCam.at(static_cast<std::size_t>(pos.nPoint - 1)).nWidth;    // 20261012 ZJH 图宽
+            ex.nImageH = scene.vecCam.at(static_cast<std::size_t>(pos.nPoint - 1)).nHeight;   // 20261012 ZJH 图高
+        }
+        pStore->setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, q), ex);
+    }
+}
+
+// 20261012 ZJH 在轴位 a 拍点 p 的目标 / 对象 Mark（像素与角度由场景给，相机 = 点号）
+AsmMark markAt(AsmVirtualScene& scene, int nPoint, bool bTarget, const qal::Axis3& a) {
+    AsmMark m;   // 20261012 ZJH 结果
+    scene.markPixel(nPoint, nPoint, bTarget, a, &m.dX, &m.dY, &m.dAngle);
+    m.bValid = true;
+    m.axis = a;   // 20261012 ZJH 拍照轴位
+    m.strPosition = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(nPoint);
+    return m;   // 20261012 ZJH 交回
+}
+
+// 20261012 ZJH 两点距离（mm）
+double dist(const qal::Vec2& a, const qal::Vec2& b) { return std::hypot(a.dX - b.dX, a.dY - b.dY); }
+
+// 20261012 ZJH 相机 k 上像素 (px, py) 的真机台位置 = 世界 − vRc0（worldToPixel 的逆）
+qal::Vec2 trueMachineOfPixel(const AsmVirtualScene& scene, int nCam, double dPx, double dPy) {
+    const quartz::test::AsmSimCamera& c = scene.vecCam.at(static_cast<std::size_t>(nCam - 1));
+    const qal::Vec2 d{(dPx - c.nWidth / 2.0) * c.dScale, (dPy - c.nHeight / 2.0) * c.dScale};   // 20261012 ZJH 相机系偏移（mm）
+    return c.vCenterWorld + qal::rotateDeg(d, c.dRotDeg) - scene.vRc0;                          // 20261012 ZJH 转到世界、减零位旋转中心
+}
+
+// 20261012 ZJH 找某用途某点号的 Mark（没有返回 nullptr）
+const AsmMachineMark* findMark(const AsmMachineScene& s, AsmRole eRole, int nPoint) {
+    for (const AsmMachineMark& m : s.vecMarks) {
+        if (m.eRole == eRole && m.nPoint == nPoint) return &m;
+    }
+    return nullptr;
+}
+
+// 20261012 ZJH 找某相机某一份的视野（没有返回 nullptr）
+const AsmMachineFov* findFov(const AsmMachineScene& s, const QString& strCam, AsmRole eRole) {
+    for (const AsmMachineFov& f : s.vecFov) {
+        if (f.strCamera == strCam && f.eRole == eRole) return &f;
+    }
+    return nullptr;
+}
+
+// 20261012 ZJH 说明里有没有一条同时含这几个词
+bool hasNote(const AsmMachineScene& s, std::initializer_list<QString> lstWords) {
+    for (const QString& strNote : s.lstNotes) {
+        bool bAll = true;   // 20261012 ZJH 这一条全含
+        for (const QString& w : lstWords) bAll = bAll && strNote.contains(w);
+        if (bAll) return true;
+    }
+    return false;
+}
+
+// 20261012 ZJH 一份手写标定：H = diag(dSx, dSy)、m、B、Q = 0、φ
+qal::CalibInfo handCalib(double dSx, double dSy, const qal::Vec2& vM, const qal::Vec2& vB, double dPhi) {
+    qal::CalibInfo info;   // 20261012 ZJH 结果
+    info.h.arrH = {dSx, 0.0, 0.0, 0.0, dSy, 0.0, 0.0, 0.0, 1.0};
+    info.vBenchImage = vM;
+    info.vBenchPlatform = vB;
+    info.dImageToPlatformDeg = dPhi;
+    info.bValid = true;
+    return info;   // 20261012 ZJH 交回
+}
+
+// 20261012 ZJH 读 JSON 文件（用例里改盘上内容用）
+QJsonObject readJson(const QString& strPath) {
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+// 20261012 ZJH 写 JSON 文件
+void writeJson(const QString& strPath, const QJsonObject& o) {
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(o).toJson());
+}
+
+}   // namespace
+
+// ============================================================================
+// 20261012 ZJH T1 机台系几何核心 + 图幅入标定
+// ============================================================================
+
+TEST_CASE("Q8-T1 fov: corners equal true field of view (world - zero rotation center) for N = 1 / 2 / 4; order TL TR BR BL; bench = true position of m") {
+    for (int nPoints : {1, 2, 4}) {
+        INFO("N = ", nPoints);
+        AsmVirtualScene scene;
+        scene.vRc0 = qal::Vec2{5.5, -3.25};   // 20261012 ZJH 零位旋转中心不在世界原点：机台系原点要落在它上面
+        scene.setupPoints(nPoints, 0.3, -0.2, 0.8);
+        const AssemblyDef def = machineDef(nPoints);
+        QTemporaryDir dir;
+        AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+        fillCalib(scene, def, &store, qal::Axis3{1.2, -0.7, 0.4}, true);   // 20261012 ZJH 在非零轴位标（B 与 Q 都参与）
+        AsmMachineInput in;
+        in.pDef = &def;
+        in.pCalib = &store;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecFov.size() == nPoints);   // 20261012 ZJH 目标沿用对象：每台相机一个视野
+        for (int k = 1; k <= nPoints; ++k) {
+            INFO("相机", k);
+            const AsmMachineFov* pF = findFov(s, cam(k), AsmRole::Object);
+            REQUIRE(pF != nullptr);
+            CHECK(pF->bHasSize);
+            const quartz::test::AsmSimCamera& c = scene.vecCam.at(static_cast<std::size_t>(k - 1));
+            const double arrPx[4][2] = {{-0.5, -0.5}, {c.nWidth - 0.5, -0.5}, {c.nWidth - 0.5, c.nHeight - 0.5}, {-0.5, c.nHeight - 0.5}};
+            qal::Vec2 vSum;   // 20261012 ZJH 四角之和（核中心）
+            for (int i = 0; i < 4; ++i) {
+                INFO("角", i);
+                CHECK(dist(pF->arrCorner[static_cast<std::size_t>(i)], trueMachineOfPixel(scene, k, arrPx[i][0], arrPx[i][1])) < 1e-9);
+                vSum = vSum + pF->arrCorner[static_cast<std::size_t>(i)];
+            }
+            CHECK(dist(pF->vCenter, qal::Vec2{vSum.dX / 4.0, vSum.dY / 4.0}) < 1e-12);
+            CHECK(dist(pF->vBench, c.vCenterWorld - scene.vRc0) < 1e-9);   // 20261012 ZJH m = 图心 → 视野中心那个世界点
+            CHECK(pF->lstPositions == QStringList{QStringLiteral("目标%1").arg(k), QStringLiteral("对象%1").arg(k)});
+        }
+    }
+}
+
+TEST_CASE("Q8-T1 mark: same target mark shot at two different axes lands on the same machine point; object mark lands where it was at shot time; angle in platform terms") {
+    AsmVirtualScene scene;
+    scene.vRc0 = qal::Vec2{5.5, -3.25};
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(2);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    fillCalib(scene, def, &store, qal::Axis3{1.2, -0.7, 0.4}, true);
+    for (const qal::Axis3& a : {qal::Axis3{0.0, 0.0, 0.0}, qal::Axis3{2.5, -1.5, 0.7}}) {
+        INFO("轴位 ", a.dX, " ", a.dY, " ", a.dD);
+        AsmVarsData v;
+        for (int p = 1; p <= 2; ++p) {
+            v.mapTargets.insert(p, markAt(scene, p, true, a));
+            v.mapObjects.insert(p, markAt(scene, p, false, a));
+        }
+        AsmMachineInput in;
+        in.pDef = &def;
+        in.pCalib = &store;
+        in.pVars = &v;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecMarks.size() == 4);
+        // 20261012 ZJH 顺序：目标在前、对象在后，各按点号升序
+        CHECK(s.vecMarks[0].eRole == AsmRole::Target);
+        CHECK(s.vecMarks[0].nPoint == 1);
+        CHECK(s.vecMarks[1].nPoint == 2);
+        CHECK(s.vecMarks[2].eRole == AsmRole::Object);
+        CHECK(s.vecMarks[2].nPoint == 1);
+        for (int p = 1; p <= 2; ++p) {
+            INFO("点", p);
+            const AsmMachineMark* pT = findMark(s, AsmRole::Target, p);
+            const AsmMachineMark* pO = findMark(s, AsmRole::Object, p);
+            REQUIRE(pT != nullptr);
+            REQUIRE(pO != nullptr);
+            CHECK(dist(pT->vPos, scene.vecTarget.at(static_cast<std::size_t>(p - 1)) - scene.vRc0) < 1e-9);
+            CHECK(std::fabs(pT->dDeg - scene.vecTargetDeg.at(static_cast<std::size_t>(p - 1))) < 1e-9);
+            CHECK(dist(pO->vPos, scene.objectWorld(p, a) - scene.vRc0) < 1e-9);
+            CHECK(std::fabs(pO->dDeg - scene.objectDeg(p, a)) < 1e-9);
+            CHECK(pT->strPosition == QStringLiteral("目标%1").arg(p));
+            CHECK(pO->strPosition == QStringLiteral("对象%1").arg(p));
+        }
+    }
+}
+
+TEST_CASE("Q8-T1 mark: mirrored calibration (det H < 0) negates the image angle first, same as the pipeline; plain one keeps it") {
+    const AssemblyDef def = machineDef(1);
+    for (bool bMirror : {false, true}) {
+        INFO("镜像 ", bMirror);
+        QTemporaryDir dir;
+        AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+        const qal::CalibInfo info = handCalib(0.01, bMirror ? -0.01 : 0.01, qal::Vec2{100.0, 100.0}, qal::Vec2{1.0, 2.0}, 10.0);
+        store.setCalibFor(cam(1), AsmRole::Target, info);
+        store.setCalibFor(cam(1), AsmRole::Object, info);
+        AsmVarsData v;
+        AsmMark m;
+        m.bValid = true;
+        m.dX = 100.0;
+        m.dY = 100.0;
+        m.dAngle = 30.0;
+        v.mapTargets.insert(1, m);
+        AsmMachineInput in;
+        in.pDef = &def;
+        in.pCalib = &store;
+        in.pVars = &v;
+        const AsmMachineScene s = asmMachineScene(in);
+        const AsmMachineMark* pT = findMark(s, AsmRole::Target, 1);
+        REQUIRE(pT != nullptr);
+        CHECK(dist(pT->vPos, qal::Vec2{1.0, 2.0}) < 1e-12);   // 20261012 ZJH u = m：落在 B（Q = 0）
+        CHECK(pT->dDeg == (bMirror ? -20.0 : 40.0));          // 20261012 ZJH 镜像 φ − θ_img；不镜像 θ_img + φ
+    }
+}
+
+TEST_CASE("Q8-T1 baseline: same-role marks joined by ascending point number; 2 points one line, 3 or more closed; missing point skipped; length in mm") {
+    AsmVirtualScene scene;
+    scene.setupPoints(4, 0.3, -0.2, 0.8);   // 20261012 ZJH 目标在 60 × 40 矩形四角：(−30,−20) (30,−20) (30,20) (−30,20)
+    const AssemblyDef def4 = machineDef(4);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    fillCalib(scene, def4, &store, qal::Axis3{}, true);
+    AsmVarsData v;
+    for (int p = 1; p <= 4; ++p) {
+        v.mapTargets.insert(p, markAt(scene, p, true, qal::Axis3{}));
+        v.mapObjects.insert(p, markAt(scene, p, false, qal::Axis3{}));
+    }
+    AsmMachineInput in;
+    in.pDef = &def4;
+    in.pCalib = &store;
+    in.pVars = &v;
+    {
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecBaselines.size() == 8);   // 20261012 ZJH 目标四条 + 对象四条（首尾相连）
+        const int arrPair[4][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 1}};
+        const double arrLen[4] = {60.0, 40.0, 60.0, 40.0};
+        for (int i = 0; i < 8; ++i) {
+            INFO("基线", i);
+            const AsmMachineBaseline& b = s.vecBaselines[i];
+            CHECK(b.eRole == (i < 4 ? AsmRole::Target : AsmRole::Object));   // 20261012 ZJH 目标在前
+            CHECK(b.nFrom == arrPair[i % 4][0]);
+            CHECK(b.nTo == arrPair[i % 4][1]);
+            CHECK(std::fabs(b.dLengthMm - arrLen[i % 4]) < 1e-9);            // 20261012 ZJH 对象是刚体位移：长度不变
+            CHECK(std::fabs(b.dLengthMm - dist(b.vA, b.vB)) < 1e-12);
+            CHECK(dist(b.vA, findMark(s, b.eRole, b.nFrom)->vPos) == 0.0);
+            CHECK(dist(b.vB, findMark(s, b.eRole, b.nTo)->vPos) == 0.0);
+        }
+    }
+    {
+        AsmVarsData v3 = v;   // 20261012 ZJH 目标 3 没拍到：1–2、2–4、4–1
+        v3.mapTargets[3].bValid = false;
+        v3.mapObjects.clear();
+        in.pVars = &v3;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecBaselines.size() == 3);
+        CHECK(s.vecBaselines[1].nFrom == 2);
+        CHECK(s.vecBaselines[1].nTo == 4);
+        CHECK(std::fabs(s.vecBaselines[1].dLengthMm - std::hypot(60.0, 40.0)) < 1e-9);
+        CHECK(s.vecBaselines[2].nFrom == 4);
+        CHECK(s.vecBaselines[2].nTo == 1);
+    }
+    {
+        AsmVarsData v2;   // 20261012 ZJH 两点：只一条（不首尾重复）
+        v2.mapTargets.insert(1, v.mapTargets.value(1));
+        v2.mapTargets.insert(2, v.mapTargets.value(2));
+        in.pVars = &v2;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecBaselines.size() == 1);
+        CHECK(std::fabs(s.vecBaselines[0].dLengthMm - 60.0) < 1e-9);
+    }
+}
+
+TEST_CASE("Q8-T1 rotation center: zero position is the origin; last shot axis a (XY not zero) gives s*a; only D moved or a = 0 gives none") {
+    const AssemblyDef def = machineDef(1);   // 20261012 ZJH 缺省轴向 (+1, −1, −1)
+    AsmVarsData v;
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pVars = &v;
+    v.axisCurrent = qal::Axis3{2.0, 3.0, 0.5};
+    AsmMachineScene s = asmMachineScene(in);
+    CHECK(s.bHasRotNow);
+    CHECK(dist(s.vRotNow, qal::Vec2{2.0, -3.0}) == 0.0);   // 20261012 ZJH s⊙a：Y 轴向 −1
+    AssemblyDef defUvw = def;                              // 20261012 ZJH UVW / θXY 的逻辑轴向恒 +1
+    defUvw.platform.sign = qal::AxisSign{1, 1, 1};
+    in.pDef = &defUvw;
+    s = asmMachineScene(in);
+    CHECK(dist(s.vRotNow, qal::Vec2{2.0, 3.0}) == 0.0);
+    in.pDef = &def;
+    v.axisCurrent = qal::Axis3{0.0, 0.0, 0.5};   // 20261012 ZJH 只转了 D：旋转中心没动
+    s = asmMachineScene(in);
+    CHECK_FALSE(s.bHasRotNow);
+    v.axisCurrent = qal::Axis3{};
+    s = asmMachineScene(in);
+    CHECK_FALSE(s.bHasRotNow);
+}
+
+TEST_CASE("Q8-T1 fov: target sharing the object calibration draws one box; a different target calibration draws a second; target-only camera draws the target one") {
+    AsmVirtualScene scene;
+    scene.setupPoints(3, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(3);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    AsmCalibExtra ex;
+    ex.nImageW = 2448;
+    ex.nImageH = 2048;
+    // 20261012 ZJH 相机1：目标沿用对象（逐数相同）
+    store.setCalibFor(cam(1), AsmRole::Object, scene.trueCalib(1, qal::Axis3{}), ex);
+    store.setCalibFor(cam(1), AsmRole::Target, scene.trueCalib(1, qal::Axis3{}), ex);
+    // 20261012 ZJH 相机2：目标另标（B 差 0.1 mm）
+    qal::CalibInfo tar2 = scene.trueCalib(2, qal::Axis3{});
+    tar2.vBenchPlatform.dX += 0.1;
+    store.setCalibFor(cam(2), AsmRole::Object, scene.trueCalib(2, qal::Axis3{}), ex);
+    store.setCalibFor(cam(2), AsmRole::Target, tar2, ex);
+    // 20261012 ZJH 相机3：只有目标那份
+    store.setCalibFor(cam(3), AsmRole::Target, scene.trueCalib(3, qal::Axis3{}), ex);
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    const AsmMachineScene s = asmMachineScene(in);
+    REQUIRE(s.vecFov.size() == 4);
+    CHECK(s.vecFov[0].strCamera == cam(1));
+    CHECK(s.vecFov[0].eRole == AsmRole::Object);
+    CHECK(s.vecFov[0].lstPositions == QStringList{QStringLiteral("目标1"), QStringLiteral("对象1")});
+    CHECK(s.vecFov[1].strCamera == cam(2));
+    CHECK(s.vecFov[1].eRole == AsmRole::Object);
+    CHECK(s.vecFov[1].lstPositions == QStringList{QStringLiteral("对象2")});
+    CHECK(s.vecFov[2].strCamera == cam(2));
+    CHECK(s.vecFov[2].eRole == AsmRole::Target);
+    CHECK(s.vecFov[2].lstPositions == QStringList{QStringLiteral("目标2")});
+    CHECK(std::fabs(s.vecFov[2].vBench.dX - s.vecFov[1].vBench.dX - 0.1) < 1e-9);   // 20261012 ZJH 目标框是按目标那份算的
+    CHECK(s.vecFov[3].strCamera == cam(3));
+    CHECK(s.vecFov[3].eRole == AsmRole::Target);
+    CHECK(s.vecFov[3].lstPositions == QStringList{QStringLiteral("目标3")});
+    CHECK(hasNote(s, {cam(3), QStringLiteral("对象")}));   // 20261012 ZJH 相机3 缺对象那份：点名
+}
+
+TEST_CASE("Q8-T1 notes: camera without calibration named; calibration without image size gives bench point only; mark whose calibration is missing not drawn and named; no marks yet said") {
+    AsmVirtualScene scene;
+    scene.vRc0 = qal::Vec2{5.5, -3.25};
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(2);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    store.setCalibFor(cam(1), AsmRole::Object, scene.trueCalib(1, qal::Axis3{}));   // 20261012 ZJH 相机1：老标定没有图幅
+    store.setCalibFor(cam(1), AsmRole::Target, scene.trueCalib(1, qal::Axis3{}));
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    {
+        const AsmMachineScene s = asmMachineScene(in);   // 20261012 ZJH 没给引擎变量
+        REQUIRE(s.vecFov.size() == 1);
+        const AsmMachineFov& f = s.vecFov[0];
+        CHECK_FALSE(f.bHasSize);
+        CHECK(dist(f.vBench, scene.vecCam[0].vCenterWorld - scene.vRc0) < 1e-9);
+        CHECK(dist(f.vCenter, f.vBench) == 0.0);   // 20261012 ZJH 没图幅：中心取基准点
+        CHECK(hasNote(s, {cam(1), QStringLiteral("图幅")}));
+        CHECK(hasNote(s, {cam(2), QStringLiteral("没有标定")}));
+        CHECK(hasNote(s, {QStringLiteral("还没有拍到 Mark")}));
+    }
+    {
+        AsmVarsData v;
+        v.mapTargets.insert(1, markAt(scene, 1, true, qal::Axis3{}));
+        v.mapTargets.insert(2, markAt(scene, 2, true, qal::Axis3{}));
+        in.pVars = &v;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecMarks.size() == 1);   // 20261012 ZJH 目标 2 的相机没标定：不画
+        CHECK(s.vecMarks[0].nPoint == 1);
+        CHECK(hasNote(s, {QStringLiteral("点 2"), QStringLiteral("目标"), QStringLiteral("Mark")}));
+        CHECK_FALSE(hasNote(s, {QStringLiteral("还没有拍到 Mark")}));
+    }
+    {
+        AsmMachineInput none;   // 20261012 ZJH 没给定义：只出一条说明
+        const AsmMachineScene s = asmMachineScene(none);
+        CHECK(s.vecFov.isEmpty());
+        CHECK(s.lstNotes.size() == 1);
+    }
+}
+
+TEST_CASE("Q8-T1 calib image size: optional key size round-trips; unknown size writes no key and reads 0; bad values make the file bad") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFile = dir.path() + QStringLiteral("/装配1/calib.json");
+    const qal::CalibInfo info = handCalib(0.01, 0.01, qal::Vec2{1224.0, 1024.0}, qal::Vec2{3.0, -4.0}, 0.5);
+    {
+        AsmCalibStore store(strFile);
+        QString strWarn, strErr;
+        REQUIRE(store.load(&strWarn));
+        AsmCalibExtra ex;
+        ex.nImageW = 2448;
+        ex.nImageH = 2048;
+        store.setCalibFor(cam(1), AsmRole::Object, info, ex);
+        store.setCalibFor(cam(2), AsmRole::Object, info);   // 20261012 ZJH 没有图幅
+        REQUIRE_MESSAGE(store.save(&strErr), strErr.toStdString());
+    }
+    const QJsonObject oFile = readJson(strFile);
+    const QJsonObject oCalibs = oFile.value(QStringLiteral("calibs")).toObject();
+    const QJsonArray arrSize = oCalibs.value(cam(1) + QStringLiteral("/object")).toObject().value(QStringLiteral("size")).toArray();
+    REQUIRE(arrSize.size() == 2);
+    CHECK(arrSize.at(0).toDouble() == 2448.0);
+    CHECK(arrSize.at(1).toDouble() == 2048.0);
+    CHECK_FALSE(oCalibs.value(cam(2) + QStringLiteral("/object")).toObject().contains(QStringLiteral("size")));
+    {
+        AsmCalibStore again(strFile);
+        QString strWarn;
+        REQUIRE(again.load(&strWarn));
+        CHECK(strWarn.isEmpty());
+        AsmCalibExtra got;
+        REQUIRE(again.extraFor(cam(1), AsmRole::Object, &got));
+        CHECK(got.nImageW == 2448);
+        CHECK(got.nImageH == 2048);
+        REQUIRE(again.extraFor(cam(2), AsmRole::Object, &got));
+        CHECK(got.nImageW == 0);
+        CHECK(got.nImageH == 0);
+    }
+    // 20261012 ZJH 坏值：0、负、非整数、过大、长度不对、不是数组 → 整个文件按坏文件（v2 只由本程序写，写错了就是坏了）
+    const QJsonValue arrBad[] = {QJsonArray{0, 2048}, QJsonArray{2448, -1}, QJsonArray{2448.5, 2048}, QJsonArray{2448, 2000000},
+                                 QJsonArray{2448}, QJsonValue(QStringLiteral("2448x2048"))};
+    for (const QJsonValue& vBad : arrBad) {
+        INFO(QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("v"), vBad}}).toJson(QJsonDocument::Compact)).toStdString());
+        QJsonObject oBadCalibs = oCalibs;
+        QJsonObject oEntry = oBadCalibs.value(cam(1) + QStringLiteral("/object")).toObject();
+        oEntry.insert(QStringLiteral("size"), vBad);
+        oBadCalibs.insert(cam(1) + QStringLiteral("/object"), oEntry);
+        QJsonObject oBadFile = oFile;
+        oBadFile.insert(QStringLiteral("calibs"), oBadCalibs);
+        const QString strBad = dir.path() + QStringLiteral("/bad/calib.json");
+        QDir().mkpath(dir.path() + QStringLiteral("/bad"));
+        writeJson(strBad, oBadFile);
+        AsmCalibStore bad(strBad);
+        QString strWarn;
+        REQUIRE(bad.load(&strWarn));
+        CHECK_FALSE(strWarn.isEmpty());
+        CHECK(bad.keys().isEmpty());
+        QFile::remove(strBad);
+        QFile::remove(strBad + QStringLiteral(".bad"));
+    }
+}
+
+TEST_CASE("Q8-T1 calibrate action: image size taken during the walk is kept in the extra of both roles and survives save / reload") {
+    quartz::test::AsmStepRig rig(2);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261012 ZJH 用例不等平台稳定
+    for (const AsmPosition& p : rig.def.vecPositions) rig.pRt->calib().setCalibFor(p.strCamera, p.eRole, qal::CalibInfo());   // 20261012 ZJH 从没标定起
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+    REQUIRE(rep.bOk);
+    AsmCalibStore again(rig.pRt->calib().filePath());
+    QString strWarn;
+    REQUIRE(again.load(&strWarn));
+    for (int p = 1; p <= 2; ++p) {
+        for (AsmRole eRole : {AsmRole::Object, AsmRole::Target}) {
+            INFO("相机", p, " 用途 ", static_cast<int>(eRole));
+            AsmCalibExtra ex;
+            REQUIRE(rig.pRt->calib().extraFor(cam(p), eRole, &ex));
+            CHECK(ex.nImageW == 2448);
+            CHECK(ex.nImageH == 2048);
+            REQUIRE(again.extraFor(cam(p), eRole, &ex));
+            CHECK(ex.nImageW == 2448);
+            CHECK(ex.nImageH == 2048);
+        }
+    }
+}
+
+TEST_CASE("Q8-T1 live: marks the trunk wrote into the engine variables (shoot target, shoot object) land on their true machine positions") {
+    quartz::test::AsmStepRig rig(2);
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    const AsmVarsData v = rig.pRt->vars().snapshot();
+    AsmMachineInput in;
+    in.pDef = &rig.def;
+    in.pCalib = &rig.pRt->calib();
+    in.pVars = &v;
+    const AsmMachineScene s = asmMachineScene(in);
+    REQUIRE(s.vecMarks.size() == 4);
+    for (int p = 1; p <= 2; ++p) {
+        INFO("点", p);
+        CHECK(dist(findMark(s, AsmRole::Target, p)->vPos, rig.scene.vecTarget.at(static_cast<std::size_t>(p - 1)) - rig.scene.vRc0) < 1e-6);
+        CHECK(dist(findMark(s, AsmRole::Object, p)->vPos, rig.scene.objectWorld(p, v.mapObjects.value(p).axis) - rig.scene.vRc0) < 1e-6);
+    }
+}
+
+TEST_CASE("Q8-T1 bounds: field of view corners, marks and the origin are inside; a scene with nothing but the origin returns false") {
+    AsmMachineScene s;
+    qal::Vec2 vMin, vMax;
+    CHECK_FALSE(asmMachineBounds(s, &vMin, &vMax));
+    AsmMachineFov f;   // 20261012 ZJH 一个 10 × 8 的视野
+    f.bHasSize = true;
+    f.arrCorner = {qal::Vec2{0.0, 0.0}, qal::Vec2{10.0, 0.0}, qal::Vec2{10.0, 8.0}, qal::Vec2{0.0, 8.0}};
+    s.vecFov.push_back(f);
+    AsmMachineMark m;   // 20261012 ZJH 视野外的一个 Mark
+    m.vPos = qal::Vec2{-5.0, 12.0};
+    s.vecMarks.push_back(m);
+    REQUIRE(asmMachineBounds(s, &vMin, &vMax));
+    CHECK(vMin.dX == -5.0);
+    CHECK(vMin.dY == 0.0);
+    CHECK(vMax.dX == 10.0);
+    CHECK(vMax.dY == 12.0);
+    AsmMachineScene s2;   // 20261012 ZJH 没图幅的视野只算基准点
+    AsmMachineFov f2;
+    f2.vBench = qal::Vec2{3.0, 4.0};
+    f2.vCenter = f2.vBench;
+    s2.vecFov.push_back(f2);
+    REQUIRE(asmMachineBounds(s2, &vMin, &vMax));
+    CHECK(vMin.dX == 0.0);   // 20261012 ZJH 原点（零位旋转中心）恒画、恒在包围盒里
+    CHECK(vMin.dY == 0.0);
+    CHECK(vMax.dX == 3.0);
+    CHECK(vMax.dY == 4.0);
+}

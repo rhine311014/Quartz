@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 14:37 - Q8-T1 机台系几何与图幅入标定
+- **修改文件**: `src/01视觉内核/装配/AsmMachine.h/.cpp`（新增）, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`、`docs/superpowers/plans/2026-10-12-q8-machine-schematic.md`、`docs/superpowers/research/2026-10-12-q8-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 机台系 = 零位旋转中心为原点的平台坐标（像点按 axisCur = 0 换算，与拍照轴位无关）；示意几何算相机视野四角（像素外沿）、Mark（镜像标定角度取反）、基线（同用途按点号相连，多点首尾相连）、最近拍照时的旋转中心、目标沿用对象只画一个框、缺标定 / 缺图幅逐条点名、包围盒。标定附带信息加图幅（标定走位取到就记），calib.json 可选键 size，坏值整份按坏文件。用例 11 条、变异 14 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 14:07 - Q7 收尾：闸门与交接
 - **修改文件**: `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

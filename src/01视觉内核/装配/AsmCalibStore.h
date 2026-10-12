@@ -24,6 +24,10 @@ struct AsmCalibExtra {
     double                dMaxResidual = 0.0;   // 最大残差（mm）
     qint64                nTsMs = 0;        // 标定时刻（墙钟毫秒）
     QString               strPosition;      // 用哪个拍照位置标的
+    // 20261012 ZJH Q8 图幅（标定走位时取到的图像宽高，像素；0 = 不知道——老标定、取尺寸失败）。机台示意据此画视野四角；
+    // calib.json 可选键 size: [w, h]（h 键已被单应矩阵占了），不知道时不写
+    int                   nImageW = 0;      // 图宽
+    int                   nImageH = 0;      // 图高
 };
 
 class AsmCalibStore {
