@@ -52,6 +52,7 @@ AsmCalibCamWalk walkInScene(quartz::test::AsmVirtualScene& scene, int nPoint, co
     w.strPosition = QStringLiteral("对象%1").arg(nPoint);
     w.nImageW = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nWidth;
     w.nImageH = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nHeight;
+    w.axisBase = base;   // 20261012 ZJH Q9b-T1 基准轴位随走位记录走
     std::vector<Axis3> vecPlan;   // 20261011 ZJH 12 个走位
     QString strWhy;
     REQUIRE_MESSAGE(asmCalibWalkPlan(base, s, plat, &vecPlan, &strWhy) == AsmErr::None, strWhy.toStdString());
@@ -65,7 +66,7 @@ AsmCalibCamWalk walkInScene(quartz::test::AsmVirtualScene& scene, int nPoint, co
     // 20261011 ZJH 求精：第 k 次用前 k 次求精之后的 B 估计出 3 个轴位
     for (int k = 0; k < s.nRefineTimes; ++k) {
         AsmCalibCamResult cur;   // 20261011 ZJH 到目前为止的解
-        REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &cur, &strWhy, k) == AsmErr::None, strWhy.toStdString());
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &cur, &strWhy, k) == AsmErr::None, strWhy.toStdString());
         std::vector<Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
         REQUIRE_MESSAGE(asmCalibRefinePlan(base, cur.info.vBenchPlatform, s, plat, &vecRef, &strWhy) == AsmErr::None, strWhy.toStdString());
         REQUIRE(vecRef.size() == 3u);
@@ -152,7 +153,7 @@ TEST_CASE("Q2a-T5 标定求解: 虚拟场景按走位拍出的 12 个像点（�
         const AsmCalibCamWalk w = walkInScene(scene, p, base, s);
         AsmCalibCamResult r;
         QString strWhy;
-        REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 1760000000789, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 1760000000789, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
         const CalibInfo truth = scene.trueCalib(p, base);   // 20261011 ZJH 真标定（m = 图心）
         // 20261011 ZJH 逐元素绝对差 ≤ 1e-12（主元 0.01 量级 → 相对 1e-10；平移与射影项真值为 0，拟合出 1e-15 量级的数值噪声）
         for (std::size_t i = 0; i < 9; ++i) CHECK(std::fabs(r.info.h.arrH[i] - truth.h.arrH[i]) <= 1e-12);
@@ -190,8 +191,8 @@ TEST_CASE("Q2a-T5 标定求解: 求精两次（无噪声）——B 不变、求�
     REQUIRE(w.vecRefine.size() == 2u);
     AsmCalibCamResult r0, r2;   // 20261011 ZJH 不求精 / 求精两次
     QString strWhy;
-    REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r0, &strWhy, 0) == AsmErr::None, strWhy.toStdString());
-    REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r2, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r0, &strWhy, 0) == AsmErr::None, strWhy.toStdString());
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r2, &strWhy) == AsmErr::None, strWhy.toStdString());
     CHECK(r2.info.vBenchPlatform.dX == doctest::Approx(r0.info.vBenchPlatform.dX).epsilon(1e-9).scale(1.0));
     CHECK(r2.info.vBenchPlatform.dY == doctest::Approx(r0.info.vBenchPlatform.dY).epsilon(1e-9).scale(1.0));
     CHECK(std::hypot(r2.info.vRefineOffset.dX, r2.info.vRefineOffset.dY) < 1e-9);
@@ -221,7 +222,7 @@ TEST_CASE("Q2a-T5 标定求解: 定位噪声 σ = 0.05 px（XY 步长 0.5 mm、D
             const AsmCalibCamWalk w = walkInScene(scene, p, base, s);
             AsmCalibCamResult r;
             QString strWhy;
-            REQUIRE_MESSAGE(asmSolveCalibCam(w, base, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
+            REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy) == AsmErr::None, strWhy.toStdString());
             // 20261011 ZJH 基准 Mark（对象 Mark 在基准轴位）的真像素 → 用求出的标定换世界，与真位置比
             const Vec2 truthWorld = scene.objectWorld(p, base);
             const Vec2 truthPx = scene.worldToPixel(p, truthWorld);
@@ -671,4 +672,337 @@ TEST_CASE("Q9a-T1 robot stage: a closed-loop target outside the working range is
     CHECK(rig.pStage->moveCount() == nMoves);   // 20261012 ZJH 一步都没走
     const quartz::align::AxisVec axEnd = rig.pStage->axes();
     for (int i = 0; i < 3; ++i) CHECK(axEnd.arrV[static_cast<std::size_t>(i)] == ax0.arrV[static_cast<std::size_t>(i)]);
+}
+
+// ============================================================================
+// 20261012 ZJH Q9b-T1 读回轴位拟合（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.3、裁定 Q9b-R6 / R9）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 机械手式走位：每步实走 = 命令 + 偏差（偏差表按步循环取：XY ±15 µm、Rz ±0.015°），像点按实走拍、读回轴位记实走；
+// 求精按 fit 口径一次次滚出来（B 估计也用 fit 口径）
+AsmCalibCamWalk walkInSceneJitter(quartz::test::AsmVirtualScene& scene, int nPoint, const Axis3& base, const AsmCalibWalkSettings& s,
+                                  const AsmCalibFitOpt& fit) {
+    static const double s_arrErr[][3] = {{0.007, -0.005, 0.002},  {0.012, -0.009, 0.004},   {-0.015, 0.004, -0.006}, {0.008, 0.013, 0.003},
+                                         {-0.011, -0.014, 0.005}, {0.014, 0.007, -0.004},   {-0.006, 0.013, 0.006},  {0.013, -0.012, -0.003},
+                                         {-0.013, 0.010, 0.002},  {0.009, -0.011, 0.012},   {-0.010, 0.012, -0.015}, {0.005, 0.006, 0.001},
+                                         {0.011, 0.004, 0.009},   {-0.008, -0.012, -0.007}, {0.003, 0.009, 0.004}};
+    constexpr int kErrCount = static_cast<int>(sizeof(s_arrErr) / sizeof(s_arrErr[0]));   // 20261012 ZJH 偏差表长度
+    int nStep = 0;   // 20261012 ZJH 走到第几步（取偏差用）
+    auto actualOf = [&nStep](const Axis3& a) {
+        const double* pErr = s_arrErr[nStep++ % kErrCount];   // 20261012 ZJH 这一步的偏差
+        return Axis3{a.dX + pErr[0], a.dY + pErr[1], a.dD + pErr[2]};
+    };
+    const quartz::align::PlatformParam plat;   // 20261012 ZJH XYD、轴向与场景同（+1, −1, −1）
+    AsmCalibCamWalk w;                          // 20261012 ZJH 结果
+    w.strCamera = QStringLiteral("相机%1").arg(nPoint);
+    w.strPosition = QStringLiteral("对象%1").arg(nPoint);
+    w.nImageW = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nWidth;
+    w.nImageH = scene.vecCam.at(static_cast<std::size_t>(nPoint - 1)).nHeight;
+    w.axisBase = base;
+    std::vector<Axis3> vecPlan;   // 20261012 ZJH 12 个命令走位
+    QString strWhy;
+    REQUIRE_MESSAGE(asmCalibWalkPlan(base, s, plat, &vecPlan, &strWhy) == AsmErr::None, strWhy.toStdString());
+    REQUIRE(vecPlan.size() == 12u);
+    for (const Axis3& a : vecPlan) {
+        const Axis3 act = actualOf(a);           // 20261012 ZJH 实走
+        double dX = 0.0, dY = 0.0, dDeg = 0.0;   // 20261012 ZJH 像素与角度
+        scene.markPixel(nPoint, nPoint, false, act, &dX, &dY, &dDeg);
+        w.vecImg.push_back(Vec2{dX, dY});
+        w.vecAxes.push_back(act);                // 20261012 ZJH 读回 = 实走
+    }
+    // 20261012 ZJH 求精：第 k 次用前 k 次求精之后的 B 估计出 3 个命令轴位，实走同样带偏差
+    for (int k = 0; k < s.nRefineTimes; ++k) {
+        AsmCalibCamResult cur;   // 20261012 ZJH 到目前为止的解
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &cur, &strWhy, k, fit) == AsmErr::None, strWhy.toStdString());
+        std::vector<Axis3> vecRef;   // 20261012 ZJH 3 个求精轴位
+        REQUIRE_MESSAGE(asmCalibRefinePlan(base, cur.info.vBenchPlatform, s, plat, &vecRef, &strWhy) == AsmErr::None, strWhy.toStdString());
+        REQUIRE(vecRef.size() == 3u);
+        std::vector<Vec2> vecImg;    // 20261012 ZJH 3 个像点
+        std::vector<Axis3> vecAx;    // 20261012 ZJH 3 个读回轴位
+        for (const Axis3& a : vecRef) {
+            const Axis3 act = actualOf(a);
+            double dX = 0.0, dY = 0.0, dDeg = 0.0;
+            scene.markPixel(nPoint, nPoint, false, act, &dX, &dY, &dDeg);
+            vecImg.push_back(Vec2{dX, dY});
+            vecAx.push_back(act);
+        }
+        w.vecRefine.push_back(vecImg);
+        w.vecRefineAxes.push_back(vecAx);
+    }
+    return w;   // 20261012 ZJH 返回
+}
+
+// 20261012 ZJH 两份标定把同一组像素换到世界的最大差（mm）
+double worldGap(const quartz::test::AsmVirtualScene& scene, const CalibInfo& a, const CalibInfo& b) {
+    double dMax = 0.0;   // 20261012 ZJH 最大差
+    for (const Vec2& px : {Vec2{100.0, 200.0}, Vec2{1224.0, 1024.0}, Vec2{2300.0, 1900.0}}) {
+        const Vec2 ga = worldOf(scene, a, px), gb = worldOf(scene, b, px);
+        dMax = std::max(dMax, std::hypot(ga.dX - gb.dX, ga.dY - gb.dY));
+    }
+    return dMax;   // 20261012 ZJH 返回
+}
+
+// 20261012 ZJH 拟合口径（逻辑平台缺省：XYD、轴向 (+1, −1, −1)、D 直接驱动，与虚拟场景同）
+AsmCalibFitOpt fitOf(AsmCalibFit eFit) {
+    AsmCalibFitOpt f;   // 20261012 ZJH 结果
+    f.eFit = eFit;
+    return f;           // 20261012 ZJH 返回
+}
+
+}   // namespace
+
+TEST_CASE("Q9b-T1 拟合口径：0 自动 → 机械手读回、XYθ / UVW / θXY 命令；1 / 2 照选；越界按自动；显示文字") {
+    const quartz::align::StageParam robot = robotStageOf();   // 20261012 ZJH 机械手
+    quartz::align::StageParam xyd;                             // 20261012 ZJH 缺省 XYθ
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    quartz::align::StageParam dxy;
+    dxy.eKind = quartz::align::StageKind::Dxy;
+    CHECK(asmCalibFitResolve(0, robot) == AsmCalibFit::Measured);
+    CHECK(asmCalibFitResolve(0, xyd) == AsmCalibFit::Command);
+    CHECK(asmCalibFitResolve(0, uvw) == AsmCalibFit::Command);
+    CHECK(asmCalibFitResolve(0, dxy) == AsmCalibFit::Command);
+    CHECK(asmCalibFitResolve(1, robot) == AsmCalibFit::Command);   // 20261012 ZJH 照选
+    CHECK(asmCalibFitResolve(2, xyd) == AsmCalibFit::Measured);
+    CHECK(asmCalibFitResolve(7, robot) == AsmCalibFit::Measured);  // 20261012 ZJH 越界按自动
+    CHECK(asmCalibFitResolve(-1, xyd) == AsmCalibFit::Command);
+    CHECK(asmCalibFitText(AsmCalibFit::Auto) == QStringLiteral("自动"));
+    CHECK(asmCalibFitText(AsmCalibFit::Command) == QStringLiteral("命令步长"));
+    CHECK(asmCalibFitText(AsmCalibFit::Measured) == QStringLiteral("读回轴位"));
+}
+
+TEST_CASE("Q9b-T1 读回拟合（虚拟场景，每步实走带 ±15 µm / ±0.015° 偏差、轴向 +1 −1 −1）：读回口径与真标定吻合、Q = 第 0 步读回、残差为零；同一组走位按命令口径偏出 1 µm 以上") {
+    quartz::test::AsmVirtualScene scene;
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    const Axis3 base{0.4, -0.3, 0.2};   // 20261012 ZJH 基准轴位（命令）
+    AsmCalibWalkSettings s;             // 20261012 ZJH 缺省步长 0.2 / 0.2 / 0.5
+    for (int p = 1; p <= 2; ++p) {
+        INFO("点 ", p);
+        const AsmCalibCamWalk w = walkInSceneJitter(scene, p, base, s, fitOf(AsmCalibFit::Measured));
+        AsmCalibCamResult r;
+        QString strWhy;
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 1760000000789, &r, &strWhy, -1, fitOf(AsmCalibFit::Measured)) == AsmErr::None,
+                        strWhy.toStdString());
+        CHECK(r.eFit == AsmCalibFit::Measured);
+        const Axis3 a0 = w.vecAxes.at(0);      // 20261012 ZJH 第 0 步读回（实走，带偏差）
+        CHECK(r.info.axisBench.dX == a0.dX);   // 20261012 ZJH Q = 第 0 步读回，不是命令的基准
+        CHECK(r.info.axisBench.dY == a0.dY);
+        CHECK(r.info.axisBench.dD == a0.dD);
+        const CalibInfo truth = scene.trueCalib(p, a0);   // 20261012 ZJH 真标定
+        CHECK(hDiff(r.info, truth) <= 1e-12);
+        CHECK(worldGap(scene, r.info, truth) <= 1e-9);
+        REQUIRE(r.extra.vecResidual.size() == 9);
+        CHECK(r.extra.dMaxResidual < 1e-9);   // 20261012 ZJH 残差按读回位移算：零
+        CHECK(r.info.dImageToPlatformDeg == doctest::Approx(scene.vecCam[static_cast<std::size_t>(p - 1)].dRotDeg).epsilon(1e-9));
+        // 20261012 ZJH 对照：同一组走位按命令口径——H 把实走的偏差当成步长、B 按命令转角，世界坐标偏出 1 µm 以上
+        AsmCalibCamResult rc;
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &rc, &strWhy, -1, fitOf(AsmCalibFit::Command)) == AsmErr::None,
+                        strWhy.toStdString());
+        CHECK(rc.eFit == AsmCalibFit::Command);
+        const CalibInfo truthCmd = scene.trueCalib(p, base);   // 20261012 ZJH 命令口径的 Q 是命令基准
+        MESSAGE("命令口径：世界坐标偏 ", worldGap(scene, rc.info, truthCmd), " mm，最大拟合残差 ", rc.extra.dMaxResidual, " mm");
+        CHECK(worldGap(scene, rc.info, truthCmd) > 0.001);
+        CHECK(rc.extra.dMaxResidual > 0.001);
+    }
+}
+
+TEST_CASE("Q9b-T1 读回口径的求精：一步一解——求精两次（求精角 2°，实走带偏差）B 仍与真标定吻合、求精增量 = 新旧 B 之差；求精缺读回轴位报标定失败并点名") {
+    quartz::test::AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    const Axis3 base{0.0, 0.0, 0.0};
+    AsmCalibWalkSettings s;
+    s.nRefineTimes = 2;      // 20261012 ZJH 求精两次
+    s.dRefineDeg = 2.0;      // 20261012 ZJH 求精角 2°
+    const AsmCalibFitOpt fit = fitOf(AsmCalibFit::Measured);
+    const AsmCalibCamWalk w = walkInSceneJitter(scene, 1, base, s, fit);
+    REQUIRE(w.vecRefine.size() == 2u);
+    REQUIRE(w.vecRefineAxes.size() == 2u);
+    AsmCalibCamResult r1, r2;   // 20261012 ZJH 求精一次 / 两次
+    QString strWhy;
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r1, &strWhy, 1, fit) == AsmErr::None, strWhy.toStdString());
+    REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r2, &strWhy, -1, fit) == AsmErr::None, strWhy.toStdString());
+    const CalibInfo truth = scene.trueCalib(1, w.vecAxes.at(0));   // 20261012 ZJH 真标定（Q = 第 0 步读回）
+    CHECK(worldGap(scene, r2.info, truth) <= 1e-9);   // 20261012 ZJH 最后一次求精的 B 仍准（读回的转角与平移都扣了）
+    // 20261012 ZJH 求精增量 = 这一次的 B − 上一次的 B
+    CHECK(r2.info.vRefineOffset.dX == doctest::Approx(r2.info.vBenchPlatform.dX - r1.info.vBenchPlatform.dX).epsilon(1e-12).scale(1.0));
+    CHECK(r2.info.vRefineOffset.dY == doctest::Approx(r2.info.vBenchPlatform.dY - r1.info.vBenchPlatform.dY).epsilon(1e-12).scale(1.0));
+    // 20261012 ZJH 求精的像点有、读回轴位没有：报标定失败，点名相机与第几次
+    AsmCalibCamWalk wNoAxes = w;
+    wNoAxes.vecRefineAxes.clear();
+    AsmCalibCamResult rBad;
+    CHECK(asmSolveCalibCam(wNoAxes, s, quartz::align::HomographyDof::Auto, 0, &rBad, &strWhy, -1, fit) == AsmErr::CalibFailed);
+    CHECK(strWhy.contains(QStringLiteral("相机1")));
+    CHECK(strWhy.contains(QStringLiteral("第 1 次求精")));
+    // 20261012 ZJH 命令口径不看读回轴位：照样求得出
+    CHECK(asmSolveCalibCam(wNoAxes, s, quartz::align::HomographyDof::Auto, 0, &rBad, &strWhy, -1, fitOf(AsmCalibFit::Command)) == AsmErr::None);
+    // 20261012 ZJH 带定位噪声（0.05 px）：每次求精解出的 B 都不同——求精增量逐位等于这一次与上一次 B 之差、且不为零
+    quartz::test::AsmVirtualScene sceneNoisy;
+    sceneNoisy.setupPoints(1, 0.3, -0.2, 0.8);
+    sceneNoisy.dNoisePx = 0.05;
+    const AsmCalibCamWalk wNoisy = walkInSceneJitter(sceneNoisy, 1, base, s, fit);
+    AsmCalibCamResult n1, n2;   // 20261012 ZJH 求精一次 / 两次
+    REQUIRE_MESSAGE(asmSolveCalibCam(wNoisy, s, quartz::align::HomographyDof::Auto, 0, &n1, &strWhy, 1, fit) == AsmErr::None, strWhy.toStdString());
+    REQUIRE_MESSAGE(asmSolveCalibCam(wNoisy, s, quartz::align::HomographyDof::Auto, 0, &n2, &strWhy, -1, fit) == AsmErr::None, strWhy.toStdString());
+    CHECK(n2.info.vRefineOffset.dX == n2.info.vBenchPlatform.dX - n1.info.vBenchPlatform.dX);
+    CHECK(n2.info.vRefineOffset.dY == n2.info.vBenchPlatform.dY - n1.info.vBenchPlatform.dY);
+    CHECK(std::hypot(n2.info.vRefineOffset.dX, n2.info.vRefineOffset.dY) > 1e-9);
+}
+
+TEST_CASE("Q9b-T1 读回口径的拒绝：D 轴直线驱动报配置错（读数是行程不是角度）；读回轴位不足 12 个报标定失败——都点名相机") {
+    quartz::test::AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    const Axis3 base{0.0, 0.0, 0.0};
+    AsmCalibWalkSettings s;
+    const AsmCalibCamWalk w = walkInSceneJitter(scene, 1, base, s, fitOf(AsmCalibFit::Measured));
+    AsmCalibFitOpt fitLine = fitOf(AsmCalibFit::Measured);
+    fitLine.plat.eDDrive = quartz::align::DDriveType::Line;   // 20261012 ZJH D 轴直线驱动
+    AsmCalibCamResult r;
+    QString strWhy;
+    CHECK(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy, -1, fitLine) == AsmErr::Config);
+    CHECK(strWhy.contains(QStringLiteral("相机1")));
+    CHECK(strWhy.contains(QStringLiteral("直线驱动")));
+    AsmCalibCamWalk wShort = w;   // 20261012 ZJH 读回轴位只剩 11 个
+    wShort.vecAxes.pop_back();
+    CHECK(asmSolveCalibCam(wShort, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy, -1, fitOf(AsmCalibFit::Measured)) == AsmErr::CalibFailed);
+    CHECK(strWhy.contains(QStringLiteral("相机1")));
+    CHECK(strWhy.contains(QStringLiteral("11")));
+    // 20261012 ZJH 命令口径不看读回：照样求得出
+    CHECK(asmSolveCalibCam(wShort, s, quartz::align::HomographyDof::Auto, 0, &r, &strWhy, -1, fitOf(AsmCalibFit::Command)) == AsmErr::None);
+}
+
+TEST_CASE("Q9b-T1 标定求解的拟合口径（步进夹具 N = 2，平台走到率 0.98——每步只走九成八）：机械手自动走读回（求精一次）存下的 H 与真标定吻合；改成命令步长偏出；XYθ 自动走命令偏出、改成读回吻合") {
+    struct Case {
+        bool bRobot;   // 20261012 ZJH 机械手平台
+        int  nFit;     // 20261012 ZJH 「标定求解」的 fitAxes
+        bool bExact;   // 20261012 ZJH 应与真标定吻合
+    };
+    for (const Case c : {Case{true, 0, true}, Case{true, 1, false}, Case{false, 0, false}, Case{false, 2, true}}) {
+        INFO("机械手 ", c.bRobot, "，fitAxes ", c.nFit);
+        quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, c.bRobot ? robotStageOf() : quartz::align::StageParam{});
+        // 20261012 ZJH 用例不等平台稳定；读回口径顺带走一次求精（求精也按读回解）
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}, {QStringLiteral("refineTimes"), c.bExact ? 1 : 0}});
+        rig.setParams(trunk::kCalibSolve, {{QStringLiteral("fitAxes"), c.nFit}});
+        rig.pStage->setGain(0.98);   // 20261012 ZJH 走不到位：命令步长与实走差 2%
+        // 20261012 ZJH 起点不取 0（基准轴位要真起作用：命令口径 Q = 走位前读的当前位姿）
+        const Axis3 poseStart{0.4, -0.3, 0.2};
+        if (c.bRobot) {
+            quartz::align::AxisVec axStart;   // 20261012 ZJH 起点的控制器轴
+            REQUIRE(quartz::align::stageInverse(rig.stage, quartz::align::Pose{poseStart.dX, poseStart.dY, poseStart.dD}, &axStart) == quartz::align::AlignStatus::Ok);
+            rig.pStage->setAxes(axStart);
+        } else {
+            rig.pStage->setAxis(poseStart);
+        }
+        voidAllCalibs(rig);
+        const Axis3 a0 = rig.virtualPose();   // 20261012 ZJH 起始位姿（第 0 步就是它：原地不动，读回 = 起始）
+        quartz::abi::ResultTable t;
+        const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+        for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+            const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+            REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+            INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+            CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+        }
+        // 20261012 ZJH 输出里点名口径
+        const QVariantList lstFit = t.scalar(QStringLiteral("标定求解.fit"));
+        REQUIRE(lstFit.size() == 2);
+        CHECK(lstFit.at(0).toString() == (c.bExact ? QStringLiteral("读回轴位") : QStringLiteral("命令步长")));
+        // 20261012 ZJH 子步备注（阶段板卡片逐行显示它）读回口径时点名
+        const QVector<AsmTraceEntry> vecTrace = rig.pRt->trace().snapshot();
+        REQUIRE_FALSE(vecTrace.isEmpty());
+        const AsmTraceNode* pTraceSolve = nullptr;   // 20261012 ZJH 这一轮「标定求解」的追踪
+        for (const AsmTraceNode& n : vecTrace.back().vecNodes) {
+            if (n.strNode == trunk::kCalibSolve) pTraceSolve = &n;
+        }
+        REQUIRE(pTraceSolve != nullptr);
+        REQUIRE_FALSE(pTraceSolve->vecSub.isEmpty());
+        CHECK(pTraceSolve->vecSub.first().strNote.contains(QStringLiteral("读回轴位拟合")) == c.bExact);
+        for (int p = 1; p <= 2; ++p) {
+            CalibInfo obj;
+            REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机%1").arg(p), AsmRole::Object, &obj));
+            const double dGap = hDiff(obj, rig.scene.trueCalib(p, a0));   // 20261012 ZJH H 与真标定之差
+            MESSAGE("相机", p, " H 差 ", dGap);
+            // 20261012 ZJH Q = 起始位姿（两种口径都是：命令口径是走位前读的当前位姿，读回口径是第 0 步读回）
+            CHECK(obj.axisBench.dX == doctest::Approx(a0.dX).epsilon(1e-12).scale(1.0));
+            CHECK(obj.axisBench.dY == doctest::Approx(a0.dY).epsilon(1e-12).scale(1.0));
+            CHECK(obj.axisBench.dD == doctest::Approx(a0.dD).epsilon(1e-12).scale(1.0));
+            CHECK(std::fabs(a0.dX - 0.4) < 1e-9);
+            if (c.bExact) {
+                CHECK(dGap <= 1e-9);
+            } else {
+                CHECK(dGap > 1e-6);
+            }
+        }
+    }
+}
+
+TEST_CASE("Q9b-T1 标定走位求精时的旋转中心估计也按「标定求解」的拟合口径（机械手、走到率 0.98）：第一步求精的下发目标 = 按读回口径的 B 估计算出的走位；按命令口径估计会差出去") {
+    const quartz::align::StageParam stage = robotStageOf();
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stage);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}, {QStringLiteral("refineTimes"), 1}});   // 20261012 ZJH 求精一次
+    constexpr double kGain = 0.98;   // 20261012 ZJH 走到率：下发目标 = 上一位置 + (到位 − 上一位置) / 走到率
+    rig.pStage->setGain(kGain);
+    // 20261012 ZJH 起点不取 0（求精走位要按这一组的基准算）
+    quartz::align::AxisVec axStart;
+    REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{0.4, -0.3, 0.2}, &axStart) == quartz::align::AlignStatus::Ok);
+    rig.pStage->setAxes(axStart);
+    voidAllCalibs(rig);
+    const Axis3 poseStart = rig.virtualPose();                    // 20261012 ZJH 起点位姿（走位基准）
+    REQUIRE(std::fabs(poseStart.dX - 0.4) < 1e-9);
+    std::vector<quartz::align::AxisVec> vecMoved;                 // 20261012 ZJH 每一步到位后的控制器轴
+    rig.pStage->setMovedFn([&vecMoved](const quartz::align::AxisVec& a) { vecMoved.push_back(a); });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    rig.pStage->setMovedFn(nullptr);
+    const auto* pSolve = quartz::test::asmNodeOf(rep, trunk::kCalibSolve);
+    REQUIRE(pSolve != nullptr);
+    CHECK(pSolve->status == quartz::abi::ToolStatus::Ok);
+    REQUIRE(vecMoved.size() >= 15u);   // 20261012 ZJH 12 步走位 + 相机1 的 3 步求精（之后是相机2 的）
+    // 20261012 ZJH 用记下的实走重建相机1 的走位记录（像点按场景在那一位姿算，与端口同一口径）
+    AsmCalibCamWalk w;
+    w.strCamera = QStringLiteral("相机1");
+    w.axisBase = poseStart;
+    for (std::size_t i = 0; i < 12; ++i) {
+        const Axis3 pose = quartz::test::virtualPoseOf(stage, vecMoved[i]);   // 20261012 ZJH 第 i 步实走的位姿
+        double dX = 0.0, dY = 0.0, dDeg = 0.0;
+        rig.scene.markPixel(1, 1, false, pose, &dX, &dY, &dDeg);
+        w.vecImg.push_back(Vec2{dX, dY});
+        w.vecAxes.push_back(pose);
+    }
+    // 20261012 ZJH 第一步求精真正下发的目标（控制器轴）：由第 11、12 步到位反推
+    quartz::align::AxisVec axSent = vecMoved[12];
+    for (int k = 0; k < 3; ++k) {
+        const std::size_t n = static_cast<std::size_t>(k);
+        axSent.arrV[n] = vecMoved[11].arrV[n] + (vecMoved[12].arrV[n] - vecMoved[11].arrV[n]) / kGain;
+    }
+    AsmCalibWalkSettings s;   // 20261012 ZJH 节点缺省（步长 0.2 / 0.2 / 0.5、求精角 0.5°）
+    s.nRefineTimes = 1;
+    quartz::align::PlatformParam plat;   // 20261012 ZJH 物理平台的逻辑轴向 +1
+    plat.sign = quartz::align::AxisSign{1, 1, 1};
+    // 20261012 ZJH 按某个口径估计 B → 第一步求精的下发目标（控制器轴）
+    auto sentBy = [&](AsmCalibFit eFit) {
+        AsmCalibFitOpt fit;
+        fit.eFit = eFit;
+        fit.plat = plat;
+        AsmCalibCamResult cur;
+        QString strWhy;
+        REQUIRE_MESSAGE(asmSolveCalibCam(w, s, quartz::align::HomographyDof::Auto, 0, &cur, &strWhy, 0, fit) == AsmErr::None, strWhy.toStdString());
+        std::vector<Axis3> vecRef;
+        REQUIRE_MESSAGE(asmCalibRefinePlan(poseStart, cur.info.vBenchPlatform, s, plat, &vecRef, &strWhy) == AsmErr::None, strWhy.toStdString());
+        quartz::align::AxisVec ax;
+        REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{vecRef[0].dX, vecRef[0].dY, vecRef[0].dD}, &ax) == quartz::align::AlignStatus::Ok);
+        return ax;
+    };
+    const quartz::align::AxisVec axMeasured = sentBy(AsmCalibFit::Measured);
+    const quartz::align::AxisVec axCommand = sentBy(AsmCalibFit::Command);
+    double dGapMeasured = 0.0, dGapCommand = 0.0;   // 20261012 ZJH 与真正下发的目标之差（最大分量）
+    for (int k = 0; k < 3; ++k) {
+        const std::size_t n = static_cast<std::size_t>(k);
+        dGapMeasured = std::max(dGapMeasured, std::fabs(axMeasured.arrV[n] - axSent.arrV[n]));
+        dGapCommand = std::max(dGapCommand, std::fabs(axCommand.arrV[n] - axSent.arrV[n]));
+    }
+    MESSAGE("第一步求精：读回口径差 ", dGapMeasured, "，命令口径差 ", dGapCommand);
+    CHECK(dGapMeasured <= 1e-9);
+    CHECK(dGapCommand > 1e-6);
 }

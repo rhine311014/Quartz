@@ -740,3 +740,229 @@ TEST_CASE("S-CAL-13 畸变参数：未标定缺省 [1,0,0,0,1,0,0,0,1,0,1,1,0,0,
     param.eMarkPattern = CalibMarkPatternMode::ManualBoard;
     CHECK(checkCalibParamP1Support(param) == AlignStatus::NotSupported);
 }
+
+// ============================================================================
+// 20261012 ZJH Q9b-T1 读回轴位的九点标定（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.3、裁定 Q9b-R6 / R9）：
+// 机械手重复性 ±10–20 µm，命令步长与实走差得多——拟合用读回的平台位移，D± 两步用读回的转角并扣掉平移残量
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 九宫格未带符号步长的符号表（与 S-CAL-06 同序）
+constexpr int kQ9bGridSign[9][2] = {{0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+
+// 20261012 ZJH 一次「实走 ≠ 命令」的合成走位：H_true、B_true 已知；九宫格实走 = 命令 (5, 4) + 偏差、且各点 Rz 抖 0.00x°；D± 用真实转角并带平移残量
+struct Q9bMeasuredScene {
+    Homography hTrue;              // 20261012 ZJH 真值 H（含透视项、H(0)=0）
+    Vec2 vM0{530.0, 474.0};        // 20261012 ZJH 基准像
+    Vec2 vBTrue{-12.0, 3.5};       // 20261012 ZJH 真值 B
+    MeasuredNinePoint walk;        // 20261012 ZJH 读回的走位
+    std::vector<Vec2> vecImg;      // 20261012 ZJH 12 个像点
+};
+
+Q9bMeasuredScene q9bMeasuredScene() {
+    Q9bMeasuredScene s;   // 20261012 ZJH 结果
+    s.hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 5e-5, -1e-5, 1.0};
+    // 20261012 ZJH 实走偏差：机械手重复性量级 ±10–20 µm（第 0 点是基准自己，偏差 0）
+    const double arrErr[9][2] = {{0.0, 0.0},     {0.012, -0.009}, {-0.015, 0.004}, {0.008, 0.018},  {-0.011, -0.014},
+                                 {0.016, 0.007}, {-0.006, 0.013}, {0.019, -0.017}, {-0.013, 0.010}};
+    // 20261012 ZJH 各点 Rz 抖动（度；第 0 点是基准自己）：|B|≈12.5 mm 时 0.005° 让 Mark 多走约 1.1 µm
+    const double arrDeg[9] = {0.0, 0.004, -0.003, 0.005, -0.002, 0.003, -0.005, 0.002, -0.004};
+    // 20261012 ZJH 0..8：读回平移 t_k = 命令 + 偏差，Mark 的平台位移 = t_k + (R(θ_k) − I)·B，像点 u_k = m0 + H⁻¹(位移)
+    for (int k = 0; k < 9; ++k) {
+        const Vec2 vT{kQ9bGridSign[k][0] * 5.0 + arrErr[k][0], kQ9bGridSign[k][1] * 4.0 + arrErr[k][1]};   // 20261012 ZJH 读回平移
+        s.walk.vecGrid.push_back(vT);
+        s.walk.vecGridDeg.push_back(arrDeg[k]);
+        Vec2 vOff;   // 20261012 ZJH 像素偏移
+        REQUIRE(inverseProjectH(s.hTrue, vT + (rotateDeg(s.vBTrue, arrDeg[k]) - s.vBTrue), &vOff));
+        s.vecImg.push_back(s.vM0 + vOff);
+    }
+    // 20261012 ZJH 9 / 10：真实转角 +8.02° / −7.97°，各带平移残量（XY 本该不动）
+    s.walk.dDegPlus = 8.02;
+    s.walk.vShiftPlus = Vec2{0.014, -0.011};
+    s.walk.dDegMinus = -7.97;
+    s.walk.vShiftMinus = Vec2{-0.009, 0.016};
+    for (int i = 0; i < 2; ++i) {
+        const double dDeg = i == 0 ? s.walk.dDegPlus : s.walk.dDegMinus;          // 20261012 ZJH 真实转角
+        const Vec2 vShift = i == 0 ? s.walk.vShiftPlus : s.walk.vShiftMinus;     // 20261012 ZJH 平移残量
+        Vec2 vOff;   // 20261012 ZJH 像素偏移：Mark 的平台位移 (R(θ) − I)·B + t
+        REQUIRE(inverseProjectH(s.hTrue, rotateDeg(s.vBTrue, dDeg) - s.vBTrue + vShift, &vOff));
+        s.vecImg.push_back(s.vM0 + vOff);
+    }
+    s.vecImg.push_back(s.vM0);   // 20261012 ZJH 11：回基
+    return s;                    // 20261012 ZJH 交回
+}
+
+}  // namespace
+
+TEST_CASE("Q9b-T1 读回九点：实走 = 命令 + 偏差（±20 µm）且各点 Rz 抖动、D± 带真实转角与平移残量 → 读回拟合原样解回真 H 与 B；不补 Rz 抖动偏出 0.1 µm 以上；按命令步长拟合映射偏出 5 µm、B 偏出 20 µm 以上") {
+    const Q9bMeasuredScene s = q9bMeasuredScene();   // 20261012 ZJH 合成走位
+    REQUIRE(s.vecImg.size() == 12u);
+    CalibInfo info;                                  // 20261012 ZJH 工作副本
+    info.vRefineOffset = Vec2{0.25, -0.5};           // 20261012 ZJH 预置旧求精增量：读回九点同样不应改它
+    const Axis3 axisBench{1.0, 2.0, 3.0};            // 20261012 ZJH Q = 调用方给的基准（读回的第 0 步轴位）
+    std::vector<Vec2> vecFitDst;   // 20261012 ZJH 拟合用的位移（交回给调用方算残差）
+    REQUIRE(calibrateNinePointMeasured(s.vecImg, s.walk, axisBench, HomographyDof::Auto, &info, &vecFitDst) == AlignStatus::Ok);
+    // 20261012 ZJH 拟合用的位移 = 读回平移 + 绕中心的那一截（按解出的 B）
+    REQUIRE(vecFitDst.size() == 9u);
+    for (std::size_t k = 0; k < 9; ++k) {
+        const Vec2 vWant = s.walk.vecGrid[k] + (rotateDeg(s.vBTrue, s.walk.vecGridDeg[k]) - s.vBTrue);   // 20261012 ZJH 真位移
+        ALIGN_CHECK_NEAR(vecFitDst[k].dX, vWant.dX, 1e-9);
+        ALIGN_CHECK_NEAR(vecFitDst[k].dY, vWant.dY, 1e-9);
+    }
+    // 20261012 ZJH H 原样解回（射影，eAuto 9 点 → 射影）
+    for (std::size_t i = 0; i < 9; ++i) {
+        INFO("h", i);
+        ALIGN_CHECK_NEAR(info.h.arrH[i], s.hTrue.arrH[i], 1e-9);
+    }
+    // 20261012 ZJH B 原样解回：转角按读回、平移残量扣掉
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dX, s.vBTrue.dX, 1e-8);
+    ALIGN_CHECK_NEAR(info.vBenchPlatform.dY, s.vBTrue.dY, 1e-8);
+    CHECK(info.vBenchImage.dX == s.vM0.dX);   // 20261012 ZJH m = m0
+    CHECK(info.vBenchImage.dY == s.vM0.dY);
+    checkAxis(info.axisBench, axisBench, 0.0);   // 20261012 ZJH Q = 调用方给的基准
+    CHECK(info.dImageToPlatformDeg == 0.0);      // 20261012 ZJH φ = 0（同九点口径，装配侧另求）
+    CHECK(info.bValid);
+    CHECK(info.vRefineOffset.dX == 0.25);        // 20261012 ZJH 其它字段保留调用方的值
+    CHECK(info.vRefineOffset.dY == -0.5);
+    for (std::size_t k = 0; k < 12; ++k) {       // 20261012 ZJH 12 点存档
+        CHECK(info.arrObjectImg[k].dX == s.vecImg[k].dX);
+        CHECK(info.arrObjectImg[k].dY == s.vecImg[k].dY);
+    }
+    // 20261012 ZJH 对照一：不补 Rz 抖动（转角清空）——H 把每点绕中心多走的那 1 µm 当成平移，映射偏出 0.1 µm 以上
+    MeasuredNinePoint walkNoTurn = s.walk;
+    walkNoTurn.vecGridDeg.clear();
+    CalibInfo infoNoTurn;
+    REQUIRE(calibrateNinePointMeasured(s.vecImg, walkNoTurn, axisBench, HomographyDof::Auto, &infoNoTurn) == AlignStatus::Ok);
+    double dWorstNoTurnMm = 0.0;   // 20261012 ZJH 不补时九宫格映射与真位移之差的最大值
+    for (std::size_t k = 0; k < 9; ++k) {
+        Vec2 vP;   // 20261012 ZJH 映出的位移
+        REQUIRE(projectH(infoNoTurn.h, s.vecImg[k] - s.vM0, &vP));
+        const Vec2 vWant = s.walk.vecGrid[k] + (rotateDeg(s.vBTrue, s.walk.vecGridDeg[k]) - s.vBTrue);
+        dWorstNoTurnMm = std::max(dWorstNoTurnMm, std::hypot(vP.dX - vWant.dX, vP.dY - vWant.dY));
+    }
+    MESSAGE("不补 Rz 抖动：九宫格映射最大偏差 ", dWorstNoTurnMm, " mm");
+    CHECK(dWorstNoTurnMm > 1e-4);
+    // 20261012 ZJH 对照二：同一组像点按命令步长 (5, 4, 8°) 拟合——H 把实走位移映错、B 也偏（转角按 ±8°、不扣平移残量）
+    CalibParam param;
+    param.poseStep = Pose{5.0, 4.0, 8.0};
+    CalibInfo infoCmd;
+    REQUIRE(calibrateNinePoint(s.vecImg, param, axisBench, HomographyDof::Auto, &infoCmd) == AlignStatus::Ok);
+    double dWorstMm = 0.0;   // 20261012 ZJH 命令口径的 H 在九宫格上映出的位移与实走之差的最大值
+    for (std::size_t k = 0; k < 9; ++k) {
+        Vec2 vP;   // 20261012 ZJH 命令口径映出的位移
+        REQUIRE(projectH(infoCmd.h, s.vecImg[k] - s.vM0, &vP));
+        dWorstMm = std::max(dWorstMm, std::hypot(vP.dX - s.walk.vecGrid[k].dX, vP.dY - s.walk.vecGrid[k].dY));
+    }
+    MESSAGE("命令口径：九宫格映射最大偏差 ", dWorstMm, " mm，B 偏差 ",
+            std::hypot(infoCmd.vBenchPlatform.dX - s.vBTrue.dX, infoCmd.vBenchPlatform.dY - s.vBTrue.dY), " mm");
+    CHECK(dWorstMm > 0.005);
+    CHECK(std::hypot(infoCmd.vBenchPlatform.dX - s.vBTrue.dX, infoCmd.vBenchPlatform.dY - s.vBTrue.dY) > 0.02);
+}
+
+TEST_CASE("Q9b-T1 扣平移的求中心：零平移与原函数逐位相同；平移残量 t 让 B 少 (R − I)⁻¹·t；转角 0 报 Singular 且不改输出") {
+    const std::vector<Vec2> vecImg = sampleImages();   // 20261012 ZJH 出厂样例 12 点
+    REQUIRE(vecImg.size() == 12u);
+    const Homography h = sampleH();                    // 20261012 ZJH 存档 H
+    Vec2 vOld;    // 20261012 ZJH 原函数
+    Vec2 vZero;   // 20261012 ZJH 扣平移版、平移 0
+    REQUIRE(calcBenchMarkPlatformPos(vecImg[0], vecImg[9], 8.0, h, vecImg[0], &vOld) == AlignStatus::Ok);
+    REQUIRE(calcBenchMarkPlatformPosShifted(vecImg[0], vecImg[9], 8.0, Vec2{}, h, vecImg[0], &vZero) == AlignStatus::Ok);
+    CHECK(vZero.dX == vOld.dX);   // 20261012 ZJH 逐位相同
+    CHECK(vZero.dY == vOld.dY);
+    // 20261012 ZJH 平移残量 t：P_b = (R − I)⁻¹(Δ − t) + … = 原值 − (R − I)⁻¹·t
+    const Vec2 vShift{0.1, -0.2};
+    Vec2 vShifted;
+    REQUIRE(calcBenchMarkPlatformPosShifted(vecImg[0], vecImg[9], 8.0, vShift, h, vecImg[0], &vShifted) == AlignStatus::Ok);
+    const double dRad = 8.0 * 3.14159265358979323846 / 180.0;                        // 20261012 ZJH 转角（弧度）
+    const double dCm1 = std::cos(dRad) - 1.0;                                         // 20261012 ZJH cosθ − 1
+    const double dSin = std::sin(dRad);                                               // 20261012 ZJH sinθ
+    const double dDet = dCm1 * dCm1 + dSin * dSin;                                    // 20261012 ZJH det(R − I)
+    const Vec2 vInvT{(dCm1 * vShift.dX + dSin * vShift.dY) / dDet, (-dSin * vShift.dX + dCm1 * vShift.dY) / dDet};   // 20261012 ZJH (R − I)⁻¹·t
+    ALIGN_CHECK_NEAR(vShifted.dX, vOld.dX - vInvT.dX, 1e-9);
+    ALIGN_CHECK_NEAR(vShifted.dY, vOld.dY - vInvT.dY, 1e-9);
+    Vec2 vKeep{7.0, 7.0};   // 20261012 ZJH 失败时不动
+    CHECK(calcBenchMarkPlatformPosShifted(vecImg[0], vecImg[9], 0.0, vShift, h, vecImg[0], &vKeep) == AlignStatus::Singular);
+    CHECK(vKeep.dX == 7.0);
+    CHECK(vKeep.dY == 7.0);
+    CHECK(calcBenchMarkPlatformPosShifted(vecImg[0], vecImg[9], 8.0, vShift, h, vecImg[0], nullptr) == AlignStatus::InvalidArgument);
+}
+
+TEST_CASE("Q9b-T1 读回九点的拒绝：输出空、像点不足 12、九宫格不是 9 个、像点或读回里有 NaN、正 / 反转角为 0——都不改输出") {
+    const Q9bMeasuredScene s = q9bMeasuredScene();   // 20261012 ZJH 合成走位
+    const Axis3 axisBench{1.0, 2.0, 3.0};            // 20261012 ZJH 基准
+    CHECK(calibrateNinePointMeasured(s.vecImg, s.walk, axisBench, HomographyDof::Auto, nullptr) == AlignStatus::InvalidArgument);
+    CalibInfo keep;                       // 20261012 ZJH 失败时不应被改
+    keep.vBenchPlatform = Vec2{7.0, 7.0};
+    const std::vector<Vec2> vec11(s.vecImg.begin(), s.vecImg.begin() + 11);   // 20261012 ZJH 少一个像点
+    CHECK(calibrateNinePointMeasured(vec11, s.walk, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NotEnoughPoints);
+    MeasuredNinePoint w8 = s.walk;        // 20261012 ZJH 九宫格只有 8 个
+    w8.vecGrid.pop_back();
+    CHECK(calibrateNinePointMeasured(s.vecImg, w8, axisBench, HomographyDof::Auto, &keep) == AlignStatus::InvalidArgument);
+    MeasuredNinePoint wDeg8 = s.walk;     // 20261012 ZJH 转角给了却只有 8 个
+    wDeg8.vecGridDeg.pop_back();
+    CHECK(calibrateNinePointMeasured(s.vecImg, wDeg8, axisBench, HomographyDof::Auto, &keep) == AlignStatus::InvalidArgument);
+    MeasuredNinePoint wNanGridDeg = s.walk;   // 20261012 ZJH 九宫格读回转角里有 NaN
+    wNanGridDeg.vecGridDeg[5] = std::nan("");
+    CHECK(calibrateNinePointMeasured(s.vecImg, wNanGridDeg, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NonFinite);
+    std::vector<Vec2> vecNanImg = s.vecImg;   // 20261012 ZJH 第 11 个像点（D−）是 NaN
+    vecNanImg[10].dX = std::nan("");
+    CHECK(calibrateNinePointMeasured(vecNanImg, s.walk, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NonFinite);
+    MeasuredNinePoint wNanGrid = s.walk;      // 20261012 ZJH 九宫格读回里有 NaN
+    wNanGrid.vecGrid[3].dY = std::nan("");
+    CHECK(calibrateNinePointMeasured(s.vecImg, wNanGrid, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NonFinite);
+    MeasuredNinePoint wNanShift = s.walk;     // 20261012 ZJH D− 平移残量是 NaN
+    wNanShift.vShiftMinus.dX = std::nan("");
+    CHECK(calibrateNinePointMeasured(s.vecImg, wNanShift, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NonFinite);
+    MeasuredNinePoint wNanDeg = s.walk;       // 20261012 ZJH D+ 转角是 NaN
+    wNanDeg.dDegPlus = std::nan("");
+    CHECK(calibrateNinePointMeasured(s.vecImg, wNanDeg, axisBench, HomographyDof::Auto, &keep) == AlignStatus::NonFinite);
+    MeasuredNinePoint wZeroPlus = s.walk;     // 20261012 ZJH D+ 没转（读回转角 0）
+    wZeroPlus.dDegPlus = 0.0;
+    CHECK(calibrateNinePointMeasured(s.vecImg, wZeroPlus, axisBench, HomographyDof::Auto, &keep) == AlignStatus::Singular);
+    MeasuredNinePoint wZeroMinus = s.walk;    // 20261012 ZJH D− 没转
+    wZeroMinus.dDegMinus = 0.0;
+    CHECK(calibrateNinePointMeasured(s.vecImg, wZeroMinus, axisBench, HomographyDof::Auto, &keep) == AlignStatus::Singular);
+    CHECK(keep.vBenchPlatform.dX == 7.0);     // 20261012 ZJH 都没改输出
+    CHECK(keep.vBenchPlatform.dY == 7.0);
+    CHECK_FALSE(keep.bValid);
+}
+
+TEST_CASE("Q9b-T1 读回九点补转角不收敛：九宫格转角相对步长太大（随 Y 走 ±3°、步长 0.2 mm、B = (−12, 3.5) mm）→ 报 Singular、不改输出（不死循环）") {
+    // 20261012 ZJH 转角随 Y 走时每遍误差放大约 θ·B_x / 步长 ≈ 0.052 × 12 / 0.2 ≈ 3 倍（随 X 走只有 θ·B_y / 步长 ≈ 0.9，照样收敛）：
+    // 补转角的迭代发散，30 遍后报求不出。用仿射 H 拟合：射影 H 发散到一定程度会先在投影那一步报 Singular，盖住「30 遍」这道防线；
+    // 仿射不会投影失败，没有这道防线时要一直算到数值溢出、由拟合报 NonFinite
+    Homography hTrue;   // 20261012 ZJH 真值 H（仿射）
+    hTrue.arrH = {0.09, -0.002, 0.0, 0.0015, 0.088, 0.0, 0.0, 0.0, 1.0};
+    const Vec2 vM0{530.0, 474.0};    // 20261012 ZJH 基准像
+    const Vec2 vBTrue{-12.0, 3.5};   // 20261012 ZJH 真值 B
+    MeasuredNinePoint walk;          // 20261012 ZJH 读回
+    std::vector<Vec2> vecImg;        // 20261012 ZJH 12 个像点
+    for (int k = 0; k < 9; ++k) {
+        const Vec2 vT{kQ9bGridSign[k][0] * 0.2, kQ9bGridSign[k][1] * 0.2};   // 20261012 ZJH 读回平移
+        const double dDeg = 3.0 * kQ9bGridSign[k][1];                         // 20261012 ZJH 转角随 Y 走（与平移同相，H 全吃进去）
+        walk.vecGrid.push_back(vT);
+        walk.vecGridDeg.push_back(dDeg);
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, vT + (rotateDeg(vBTrue, dDeg) - vBTrue), &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    walk.dDegPlus = 8.0;
+    walk.dDegMinus = -8.0;
+    for (const double dDeg : {8.0, -8.0}) {
+        Vec2 vOff;
+        REQUIRE(inverseProjectH(hTrue, rotateDeg(vBTrue, dDeg) - vBTrue, &vOff));
+        vecImg.push_back(vM0 + vOff);
+    }
+    vecImg.push_back(vM0);
+    CalibInfo keep;                       // 20261012 ZJH 失败时不应被改
+    keep.vBenchPlatform = Vec2{7.0, 7.0};
+    std::vector<Vec2> vecDstKeep{Vec2{1.0, 1.0}};   // 20261012 ZJH 拟合位移也不应被改
+    const AlignStatus e = calibrateNinePointMeasured(vecImg, walk, Axis3{}, HomographyDof::ScaleXYRotateXY, &keep, &vecDstKeep);
+    MESSAGE("发散时的状态 ", static_cast<int>(e));
+    CHECK(e == AlignStatus::Singular);
+    CHECK(keep.vBenchPlatform.dX == 7.0);
+    CHECK_FALSE(keep.bValid);
+    REQUIRE(vecDstKeep.size() == 1u);
+    CHECK(vecDstKeep[0].dX == 1.0);
+}

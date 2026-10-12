@@ -212,7 +212,9 @@ AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
 AsmFields asmCalibSolveFields(const QVector<AsmCalibCamResult>& vec) {
     AsmFields f;   // 20261011 ZJH 结果
     QVariantList lstCam, lstRes, lstPhi, lstMax, lstBx, lstBy, lstEval, lstMirror;   // 20261011 ZJH 逐相机
+    QVariantList lstFit;   // 20261012 ZJH Q9b-T1 逐相机的拟合口径
     for (const AsmCalibCamResult& r : vec) {
+        lstFit << asmCalibFitText(r.eFit);
         lstCam << r.strCamera;
         lstRes << r.eval.dResolution;
         lstPhi << r.info.dImageToPlatformDeg;
@@ -230,6 +232,7 @@ AsmFields asmCalibSolveFields(const QVector<AsmCalibCamResult>& vec) {
     f.insert(QStringLiteral("benchY"), lstBy);
     f.insert(QStringLiteral("evalOk"), lstEval);
     f.insert(QStringLiteral("mirror"), lstMirror);
+    f.insert(QStringLiteral("fit"), lstFit);   // 20261012 ZJH Q9b-T1
     return f;
 }
 
@@ -336,10 +339,15 @@ AsmReplayResult asmReplay(AsmRuntime& rt, const QString& strNode) {
     } else if (t == QLatin1String(kTypeCalibSolve)) {
         // 20261011 ZJH 标定求解：H 自由度取参数镜像（同走位节点求精时的口径）
         const auto eDof = static_cast<align::HomographyDof>(rt.nodeParams(strNode).value(QStringLiteral("dof"), cap.params.value(QStringLiteral("dof"), 0)).toInt());
+        // 20261012 ZJH Q9b-T1 拟合口径同在线：参数镜像（没有取胶囊里的）+ 工位定义此刻的平台构型
+        const AssemblyDef defNow = rt.def();   // 20261012 ZJH 定义（拷贝）
+        AsmCalibFitOpt fitOpt;
+        fitOpt.eFit = asmCalibFitResolve(rt.nodeParams(strNode).value(QStringLiteral("fitAxes"), cap.params.value(QStringLiteral("fitAxes"), 0)).toInt(), defNow.stage);
+        fitOpt.plat = defNow.platform;
         QVector<AsmCalibCamResult> vec;   // 20261011 ZJH 各相机
         for (const AsmCalibCamWalk& cw : in.calibWalk.vecCams) {
             AsmCalibCamResult res;
-            e = asmSolveCalibCam(cw, in.calibWalk.axisBase, in.calibWalk.settings, eDof, cap.nTsMs, &res, &strWhy);
+            e = asmSolveCalibCam(cw, in.calibWalk.settings, eDof, cap.nTsMs, &res, &strWhy, -1, fitOpt);
             if (e != AsmErr::None) break;
             vec.push_back(res);
         }

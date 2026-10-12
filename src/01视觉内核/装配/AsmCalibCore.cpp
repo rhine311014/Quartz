@@ -43,6 +43,41 @@ double det2(const align::Homography& h) {
     return h.arrH[0] * h.arrH[4] - h.arrH[1] * h.arrH[3];   // 20261011 ZJH a·d − b·c
 }
 
+// 20261012 ZJH Q9b-T1 读回的平台平移 s⊙(a − a0)（XY，mm）
+align::Vec2 platDelta(const align::AxisSign& sign, const align::Axis3& a, const align::Axis3& a0) {
+    return align::Vec2{sign.nX * (a.dX - a0.dX), sign.nY * (a.dY - a0.dY)};   // 20261012 ZJH 乘轴向
+}
+
+// 20261012 ZJH Q9b-T1 读回的平台转角 s_D·(a.D − a0.D)（度；只对 D 轴直接驱动成立）
+double platDeg(const align::AxisSign& sign, const align::Axis3& a, const align::Axis3& a0) {
+    return sign.nD * (a.dD - a0.dD);   // 20261012 ZJH 乘轴向
+}
+
+// 20261012 ZJH Q9b-T1 读回口径的一次求精（裁定 Q9b-R9）：±θr 两步各用读回的转角与平移残量直接解 B（相对第 0 步的基准轴位、基准像 m0），
+// 取平均；求精增量记新旧 B 之差。命令口径的增量公式假设平台走到了，读回已知真实转角与平移，一步就是解
+AsmErr refineMeasured(const AsmCalibCamWalk& walk, int k, const align::AxisSign& sign, align::CalibInfo* pInfo, QString* pWhy) {
+    const QString& strCam = walk.strCamera;          // 20261012 ZJH 相机名（报错点名）
+    const std::size_t nK = static_cast<std::size_t>(k);   // 20261012 ZJH 第几次求精（0 起）
+    // 20261012 ZJH 这一次要有 ±θr 两步的像点与读回轴位
+    if (nK >= walk.vecRefine.size() || nK >= walk.vecRefineAxes.size() || walk.vecRefine.at(nK).size() < 2 || walk.vecRefineAxes.at(nK).size() < 2) {
+        return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」第 %2 次求精没有读回轴位（读回口径要每一步的轴位）").arg(strCam).arg(k + 1));
+    }
+    const align::Axis3& a0 = walk.vecAxes.at(0);   // 20261012 ZJH 第 0 步读回（基准）
+    align::Vec2 arrB[2];                            // 20261012 ZJH +θr、−θr 各解出的 B
+    for (int i = 0; i < 2; ++i) {                   // 20261012 ZJH 第 3 步回基准不用
+        const align::Axis3& a = walk.vecRefineAxes.at(nK).at(static_cast<std::size_t>(i));   // 20261012 ZJH 这一步读回的轴位
+        const align::AlignStatus e = align::calcBenchMarkPlatformPosShifted(pInfo->vBenchImage, walk.vecRefine.at(nK).at(static_cast<std::size_t>(i)),
+                                                                           platDeg(sign, a, a0), platDelta(sign, a, a0), pInfo->h, pInfo->vBenchImage, &arrB[i]);
+        if (e != align::AlignStatus::Ok) {
+            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」第 %2 次求精失败（%3）").arg(strCam).arg(k + 1).arg(statusWord(e)));
+        }
+    }
+    const align::Vec2 vNew = (arrB[0] + arrB[1]) * 0.5;   // 20261012 ZJH 两解的平均
+    pInfo->vRefineOffset = vNew - pInfo->vBenchPlatform;  // 20261012 ZJH 求精增量 = 新旧 B 之差
+    pInfo->vBenchPlatform = vNew;                         // 20261012 ZJH 换上新 B
+    return AsmErr::None;                                  // 20261012 ZJH 成功
+}
+
 }   // namespace
 
 bool asmPhiFromH(const align::Homography& h, AsmPhi* pOut) {
@@ -73,6 +108,24 @@ align::CalibParam asmCalibParamOf(const AsmCalibWalkSettings& s) {
     p.nRefineTimes = s.nRefineTimes;                             // 20261011 ZJH 求精次数
     p.nSearchDelayMs = s.nSettleMs;                              // 20261011 ZJH 到位后等多久
     return p;                                                    // 20261011 ZJH 返回
+}
+
+AsmCalibFit asmCalibFitResolve(int nParam, const align::StageParam& stage) {
+    // 20261012 ZJH 明确选了命令 / 读回：照选的
+    if (nParam == static_cast<int>(AsmCalibFit::Command)) return AsmCalibFit::Command;
+    if (nParam == static_cast<int>(AsmCalibFit::Measured)) return AsmCalibFit::Measured;
+    // 20261012 ZJH 自动（含越界值）：机械手平台用读回（重复性混进命令步长，裁定 Q9b-R6）；模组读回就是命令，换口径只会带进读数量化误差
+    return stage.eKind == align::StageKind::Robot ? AsmCalibFit::Measured : AsmCalibFit::Command;
+}
+
+QString asmCalibFitText(AsmCalibFit eFit) {
+    // 20261012 ZJH 枚举 switch 不写 default（漏枚举值由 /w44062 报出来）
+    switch (eFit) {
+    case AsmCalibFit::Auto: return QCoreApplication::translate("AsmCalibCore", "自动");
+    case AsmCalibFit::Command: return QCoreApplication::translate("AsmCalibCore", "命令步长");
+    case AsmCalibFit::Measured: return QCoreApplication::translate("AsmCalibCore", "读回轴位");
+    }
+    return QString::number(static_cast<int>(eFit));   // 20261012 ZJH 越界整数：原样给数字
 }
 
 AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QString* pWhy) {
@@ -128,17 +181,48 @@ AsmErr asmCalibRefinePlan(const align::Axis3& axisBase, const align::Vec2& vBenc
     return AsmErr::None;     // 20261011 ZJH 成功
 }
 
-AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBase, const AsmCalibWalkSettings& s, align::HomographyDof eDof,
-                        qint64 nTsMs, AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed) {
+AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings& s, align::HomographyDof eDof, qint64 nTsMs,
+                        AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed, const AsmCalibFitOpt& fit) {
     const QString& strCam = walk.strCamera;   // 20261011 ZJH 相机名（报错点名）
     if (walk.vecImg.size() < static_cast<std::size_t>(align::kCalibMovePointCount)) {
         return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」的走位像点只有 %2 个（要 %3 个）")
                                                    .arg(strCam).arg(walk.vecImg.size()).arg(align::kCalibMovePointCount));
     }
+    // 20261012 ZJH Q9b-T1 读回口径：D 轴要直接驱动（直线驱动的 D 读数是行程，不是角度）、要 12 个读回轴位
+    const bool bMeasured = fit.eFit == AsmCalibFit::Measured;   // 20261012 ZJH 读回口径
+    if (bMeasured) {
+        if (fit.plat.eDDrive != align::DDriveType::Direct) {
+            return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」：读回轴位拟合只支持 D 轴直接驱动（直线驱动的 D 读数是行程、不是角度）——「标定求解」的拟合口径改成命令步长").arg(strCam));
+        }
+        if (walk.vecAxes.size() < static_cast<std::size_t>(align::kCalibMovePointCount)) {
+            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」的走位读回轴位只有 %2 个（要 %3 个）")
+                                                       .arg(strCam).arg(walk.vecAxes.size()).arg(align::kCalibMovePointCount));
+        }
+    }
     const align::CalibParam param = asmCalibParamOf(s);   // 20261011 ZJH 步长与求精角
-    // 20261011 ZJH ① 九点：H、B、m、Q（对位库，BV 口径）
+    // 20261011 ZJH ① 九点：H、B、m、Q（对位库，BV 口径）；20261012 ZJH Q9b-T1 读回口径用读回的位移、转角与平移残量，Q = 第 0 步读回
     align::CalibInfo info;
-    align::AlignStatus e = align::calibrateNinePoint(walk.vecImg, param, axisBase, eDof, &info);
+    std::vector<align::Vec2> vecDst;   // 20261012 ZJH 九宫格上 H 该映到的平台位移（命令：步长；读回：读回位移含绕中心那一截）——逐点残差按它算
+    align::AlignStatus e = align::AlignStatus::Ok;
+    if (bMeasured) {
+        const align::Axis3& a0 = walk.vecAxes.at(0);   // 20261012 ZJH 第 0 步读回（基准）
+        align::MeasuredNinePoint mw;                    // 20261012 ZJH 读回的走位
+        for (int k = 0; k < align::kCalibFitPointCount; ++k) {
+            const align::Axis3& a = walk.vecAxes.at(static_cast<std::size_t>(k));   // 20261012 ZJH 九宫格第 k 点读回
+            mw.vecGrid.push_back(platDelta(fit.plat.sign, a, a0));
+            mw.vecGridDeg.push_back(platDeg(fit.plat.sign, a, a0));
+        }
+        const align::Axis3& aPlus = walk.vecAxes.at(9);     // 20261012 ZJH D+ 一步读回
+        const align::Axis3& aMinus = walk.vecAxes.at(10);   // 20261012 ZJH D− 一步读回
+        mw.vShiftPlus = platDelta(fit.plat.sign, aPlus, a0);
+        mw.dDegPlus = platDeg(fit.plat.sign, aPlus, a0);
+        mw.vShiftMinus = platDelta(fit.plat.sign, aMinus, a0);
+        mw.dDegMinus = platDeg(fit.plat.sign, aMinus, a0);
+        e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst);
+    } else {
+        e = align::calibrateNinePoint(walk.vecImg, param, walk.axisBase, eDof, &info);
+        for (int k = 0; k < align::kCalibFitPointCount; ++k) vecDst.push_back(align::Vec2{kGrid[k][0] * s.dStepX, kGrid[k][1] * s.dStepY});   // 20261011 ZJH 步长
+    }
     if (e != align::AlignStatus::Ok) {
         return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」九点标定失败（%2）").arg(strCam, statusWord(e)));
     }
@@ -152,6 +236,12 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBas
     const int nAll = static_cast<int>(walk.vecRefine.size());                      // 20261011 ZJH 走了几次求精
     const int nUse = nRefineUsed < 0 ? nAll : std::min(nRefineUsed, nAll);         // 20261011 ZJH 用几次
     for (int k = 0; k < nUse; ++k) {
+        // 20261012 ZJH Q9b-T1 读回口径：一步一解（裁定 Q9b-R9）
+        if (bMeasured) {
+            const AsmErr eRefine = refineMeasured(walk, k, fit.plat.sign, &info, pWhy);
+            if (eRefine != AsmErr::None) return eRefine;
+            continue;
+        }
         e = align::executeRefine(walk.vecRefine.at(static_cast<std::size_t>(k)), s.dRefineDeg, &info);
         if (e != align::AlignStatus::Ok) {
             return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」第 %2 次求精失败（%3）").arg(strCam).arg(k + 1).arg(statusWord(e)));
@@ -164,11 +254,10 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBas
     if (e != align::AlignStatus::Ok) {
         return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」的标定评价算不出（%2）").arg(strCam, statusWord(e)));
     }
-    // 20261011 ZJH ⑤ 逐点残差：九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖
-    std::vector<align::Vec2> vecSrc, vecDst;   // 20261011 ZJH 像素偏移 / 平台步长
+    // 20261011 ZJH ⑤ 逐点残差：九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖；20261012 ZJH Q9b-T1 读回口径按读回位移（vecDst 在 ① 里定）
+    std::vector<align::Vec2> vecSrc;   // 20261011 ZJH 像素偏移
     for (int k = 0; k < align::kCalibFitPointCount; ++k) {
         vecSrc.push_back(walk.vecImg.at(static_cast<std::size_t>(k)) - walk.vecImg.at(0));
-        vecDst.push_back(align::Vec2{kGrid[k][0] * s.dStepX, kGrid[k][1] * s.dStepY});
     }
     double dMax = 0.0;                     // 20261011 ZJH 最大残差
     std::vector<align::Vec2> vecOffset;    // 20261011 ZJH 逐点偏差
@@ -182,6 +271,7 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBas
     r.eval = eval;
     r.bEvalOk = align::calibEvaluationAllOk(eval);
     r.bMirror = phi.bMirror;
+    r.eFit = bMeasured ? AsmCalibFit::Measured : AsmCalibFit::Command;   // 20261012 ZJH Q9b-T1 实际用的口径
     r.extra.vecAxes = QVector<align::Axis3>(walk.vecAxes.begin(), walk.vecAxes.end());   // 20261011 ZJH 走位轴位
     for (const align::Vec2& v : vecOffset) r.extra.vecResidual.push_back(std::hypot(v.dX, v.dY));   // 20261011 ZJH 逐点残差
     r.extra.dMaxResidual = dMax;

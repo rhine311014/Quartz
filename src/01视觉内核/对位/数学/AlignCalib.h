@@ -84,6 +84,38 @@ AlignStatus calibrateNinePoint(const std::vector<Vec2>& vecImage, const CalibPar
                                HomographyDof eDof, CalibInfo* pInfo);
 
 // ---------------------------------------------------------------------------
+// 20261012 ZJH Q9b-T1 读回轴位的九点标定（设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.3、裁定 Q9b-R6 / R9）。
+// 机械手重复性 ±10–20 µm，命令步长与实走差得多：拟合改用每步拍照前读回的平台位移，D± 两步用读回的转角并扣掉平移残量。
+// 不是 BV 行为（BV 只有命令口径），装配侧按「标定求解」的拟合口径选用
+// ---------------------------------------------------------------------------
+
+// 20261012 ZJH 读回的一次九点走位：平台位移都相对第 0 步读回的轴位、已乘轴向 s（直接驱动的 D：转角 = s_D·ΔD）
+struct MeasuredNinePoint {
+    std::vector<Vec2> vecGrid;   // 20261012 ZJH 九宫格 9 点各自的平台位移（第 0 个是基准自己，(0,0)）
+    std::vector<double> vecGridDeg;   // 20261012 ZJH 九宫格 9 点各自的读回转角（度；空 = 全 0）——机械手走平移时 Rz 也会抖 0.00x°
+    Vec2 vShiftPlus;             // 20261012 ZJH D+ 那一步的平移残量（XY 本该不动，机械手实走会带一点）
+    double dDegPlus = 0.0;       // 20261012 ZJH D+ 那一步的转角（度）
+    Vec2 vShiftMinus;            // 20261012 ZJH D− 那一步的平移残量
+    double dDegMinus = 0.0;      // 20261012 ZJH D− 那一步的转角（度，应为负）
+};
+
+// 20261012 ZJH 扣平移的求中心：同 calcBenchMarkPlatformPos，只是旋转前后的平台位移先扣掉平移残量 t：
+//   P_b = (R(θ) − I)⁻¹(d_r − d_s − t) + d_0 − d_s。t = 0 时与原函数逐位相同（原函数就是零平移转调它）
+// 返回: Ok；InvalidArgument（输出空）；Singular（θ≈0 使 R−I 不可逆、或 H 投影失败；失败时不改 *pvBench）
+AlignStatus calcBenchMarkPlatformPosShifted(const Vec2& vStartImg, const Vec2& vRotatedImg, double dRotateDeg, const Vec2& vShift,
+                                            const Homography& h, const Vec2& vBenchImg, Vec2* pvBench);
+
+// 20261012 ZJH 读回九点：Δu_k = m_k − m_0 ↔ d_k（k = 0..8）拟合 H；B = ½[P_b(m9, θ+, t+) + P_b(m10, θ−, t−)]（起点 = 基准 = m0）；
+//   九宫格读回转角不全为 0 时，Mark 绕旋转中心多走 (R(θ_k) − I)·B：d_k = walk.vecGrid[k] + (R(θ_k) − I)·B，B 取上一遍的解，
+//   先按纯平移拟合一遍、再迭代到 B 收敛（每遍误差缩小几十倍以上，一般 3–6 遍到数值噪声；30 遍还不收敛报 Singular）；
+//   m = m0、Q = axisBench（调用方给第 0 步读回的轴位）、φ = 0、12 个像点存档、Valid——出口与 calibrateNinePoint 相同，其余字段保持调用方的值
+// 参数: pvecFitDst - 可空；最后一遍拟合用的 9 个平台位移 d_k（调用方算逐点残差用）
+// 返回: Ok；InvalidArgument（输出空、九宫格不是 9 个、转角给了却不是 9 个）；NotEnoughPoints（少于 12 个像点）；
+//       NonFinite（像点或读回有 NaN / Inf）；Singular / NonFinite（拟合或求中心失败，含转角≈0）——失败时不改 *pInfo、*pvecFitDst
+AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
+                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst = nullptr);
+
+// ---------------------------------------------------------------------------
 // 20261005 ZJH 旋转中心求精（S-CAL-08；BAT:16725-17133、AB:239-283）
 // ---------------------------------------------------------------------------
 

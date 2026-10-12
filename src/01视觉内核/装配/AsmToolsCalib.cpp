@@ -55,6 +55,7 @@ QString calibSummary(const AsmCalibCamResult& r) {
                       .arg(r.extra.dMaxResidual, 0, 'f', 4)
                       .arg(r.bEvalOk ? QStringLiteral("OK") : QStringLiteral("NG"));
     if (r.bMirror) str += QCoreApplication::translate("AsmToolsCalib", " · H 带镜像");   // 20261011 ZJH 镜像要人留意
+    if (r.eFit == AsmCalibFit::Measured) str += QCoreApplication::translate("AsmToolsCalib", " · 读回轴位拟合");   // 20261012 ZJH Q9b-T1 口径
     return str;
 }
 
@@ -178,6 +179,10 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     }
     // 20261011 ZJH 求精的 B 估计用「标定求解」节点的 H 自由度（经参数镜像），与求解那一步同一个模型
     const auto eDof = static_cast<align::HomographyDof>(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("dof"), 0).toInt());
+    // 20261012 ZJH Q9b-T1 求精的 B 估计也用「标定求解」节点的拟合口径（经参数镜像），与求解那一步同一个口径
+    AsmCalibFitOpt fitOpt;
+    fitOpt.eFit = asmCalibFitResolve(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("fitAxes"), 0).toInt(), def.stage);
+    fitOpt.plat = def.platform;
     const std::atomic_bool& bStop = stopFlag(ctx);   // 20261011 ZJH 停止旗
     AsmCalibWalk walk;                               // 20261011 ZJH 走位记录
     walk.axisBase = base;
@@ -188,6 +193,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         AsmCalibCamWalk cw;                          // 20261011 ZJH 这台相机
         cw.strCamera = t.strCamera;
         cw.strPosition = t.pos.strName;
+        cw.axisBase = base;   // 20261012 ZJH Q9b-T1 这台相机那一组的基准（走位前读的当前位姿）
         // 20261011 ZJH 图幅（评价第 16 行算视野用；取不到就不算）
         if (align::IPositionPort* pPort = pRt->positionPort()) {
             int nW = 0, nH = 0;
@@ -279,21 +285,24 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     for (int c = 0; c < walk.vecCams.size(); ++c) {
         for (int r = 0; r < s.nRefineTimes; ++r) {
             AsmCalibCamResult cur;   // 20261011 ZJH 用前 r 次求精的解
-            e = asmSolveCalibCam(walk.vecCams.at(c), base, s, eDof, 0, &cur, &strWhy, r);
+            e = asmSolveCalibCam(walk.vecCams.at(c), s, eDof, 0, &cur, &strWhy, r, fitOpt);
             if (e != AsmErr::None) return fail(ctx, e, strWhy);
             std::vector<align::Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
-            e = asmCalibRefinePlan(base, cur.info.vBenchPlatform, s, def.platform, &vecRef, &strWhy);
+            e = asmCalibRefinePlan(walk.vecCams.at(c).axisBase, cur.info.vBenchPlatform, s, def.platform, &vecRef, &strWhy);
             if (e != AsmErr::None) return fail(ctx, e, strWhy);
             // 20261012 ZJH A-2：这一轮的求精点动平台之前再核一遍（防御：转角同上面那组）
             if (!checkReach(vecRef, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
             std::vector<align::Vec2> vecImg;    // 20261011 ZJH 3 个像点
+            std::vector<align::Axis3> vecAx;    // 20261012 ZJH Q9b-T1 3 步拍照时读回的轴位（读回口径的求精用）
             const QString strRefine = QCoreApplication::translate("AsmToolsCalib", "求精 %1").arg(walk.vecCams.at(c).strCamera);
             for (const align::Axis3& a : vecRef) {
                 AsmCaptureResult cap;
                 if (!step(a, QVector<AsmPosition>{vecTargets.at(c).pos}, strRefine, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
                 vecImg.push_back(align::Vec2{cap.vecMarks.at(0).dX, cap.vecMarks.at(0).dY});
+                vecAx.push_back(cap.axis);
             }
             walk.vecCams[c].vecRefine.push_back(vecImg);
+            walk.vecCams[c].vecRefineAxes.push_back(vecAx);
         }
     }
     // 20261011 ZJH ⑤ 交给「标定求解」（本轮上下文）
@@ -314,6 +323,11 @@ const QVector<abi::ParamSpec>& AsmCalibSolveTool::paramSpecs() const {
         enumSpec("dof", QStringLiteral("H 自由度"), QStringLiteral("标定求解"), 0,
                  {QStringLiteral("自动"), QStringLiteral("相似（4）"), QStringLiteral("仿射（6）"), QStringLiteral("射影（8）")},
                  QStringLiteral("九点拟合 H 用的模型；自动 = 点数够就用射影（与 BV 同）"), abi::ParamTier::Expert),
+        // 20261012 ZJH Q9b-T1 拟合口径（裁定 Q9b-R6）
+        enumSpec("fitAxes", QStringLiteral("拟合用的轴位"), QStringLiteral("标定求解"), 0,
+                 {QStringLiteral("自动"), QStringLiteral("命令步长"), QStringLiteral("读回轴位")},
+                 QStringLiteral("自动 = 机械手平台用每步拍照前读回的轴位（重复性 ±10–20 µm 不混进 H），别的用命令步长；D 轴直线驱动不能用读回"),
+                 abi::ParamTier::Expert),
     };
     return s_vec;
 }
@@ -327,6 +341,7 @@ QVector<abi::FieldDesc> AsmCalibSolveTool::outputFields() const {
             listField("benchY", QStringLiteral("B Y"), QMetaType::Double, QStringLiteral("mm"), QStringLiteral("camera")),
             listField("evalOk", QStringLiteral("评价"), QMetaType::Bool, QString(), QStringLiteral("camera")),
             listField("mirror", QStringLiteral("镜像"), QMetaType::Bool, QString(), QStringLiteral("camera")),
+            listField("fit", QStringLiteral("拟合口径"), QMetaType::QString, QString(), QStringLiteral("camera")),   // 20261012 ZJH Q9b-T1
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -346,6 +361,11 @@ abi::ToolStatus AsmCalibSolveTool::run(abi::ToolContext& ctx) {
     if (!r.bCalibWalked) return fail(ctx, AsmErr::CalibFailed, upstreamMissing(trunk::kCalibWalk));
     capScope.setInputs(asmCalibWalkFields(r.calibWalk));           // 20261011 ZJH 输入：各相机走了几点、求精几次、基准轴位
     const auto eDof = static_cast<align::HomographyDof>(m_params.value(QStringLiteral("dof")).toInt());   // 20261011 ZJH H 自由度
+    // 20261012 ZJH Q9b-T1 拟合口径：自动按工位定义的平台构型定（机械手读回）
+    const AssemblyDef defNow = pRt->def();   // 20261012 ZJH 定义（拷贝：平台构型与逻辑平台）
+    AsmCalibFitOpt fitOpt;
+    fitOpt.eFit = asmCalibFitResolve(m_params.value(QStringLiteral("fitAxes"), 0).toInt(), defNow.stage);
+    fitOpt.plat = defNow.platform;
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261011 ZJH 标定时刻（同一次标定各相机同一刻）
     QVector<AsmCalibCamResult> vec;                              // 20261011 ZJH 各相机的解
     int nRound = 0;   // 20261011 ZJH 子步序号（一台相机一个）
@@ -353,7 +373,7 @@ abi::ToolStatus AsmCalibSolveTool::run(abi::ToolContext& ctx) {
         const qint64 nT0 = foundation::nowUs();   // 20261011 ZJH 子步开始
         AsmCalibCamResult res;                    // 20261011 ZJH 这台相机的解
         QString strWhy;
-        const AsmErr e = asmSolveCalibCam(cw, r.calibWalk.axisBase, r.calibWalk.settings, eDof, nNowMs, &res, &strWhy);
+        const AsmErr e = asmSolveCalibCam(cw, r.calibWalk.settings, eDof, nNowMs, &res, &strWhy, -1, fitOpt);
         // 20261011 ZJH 子步：相机名 + 一句话（阶段板卡片逐行显示它）
         pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{++nRound, cw.strCamera, nT0, foundation::nowUs() - nT0, e == AsmErr::None, e == AsmErr::None ? calibSummary(res) : strWhy});
         if (e != AsmErr::None) {

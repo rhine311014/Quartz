@@ -42,6 +42,22 @@ struct AsmCalibWalkSettings {
 // 20261011 ZJH 设置 → 对位库的标定参数（步长、求精角、求精次数）
 align::CalibParam asmCalibParamOf(const AsmCalibWalkSettings& s);
 
+// 20261012 ZJH Q9b-T1 拟合用的轴位（「标定求解」参数 fitAxes；设计 docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md §1.3、裁定 Q9b-R6）
+enum class AsmCalibFit : int {
+    Auto = 0,       // 自动：机械手平台用读回，别的用命令
+    Command = 1,    // 命令步长（BV 口径：拟合用未带符号的走位步长）
+    Measured = 2,   // 读回轴位（每步拍照前读回的轴位；机械手重复性 ±10–20 µm 不混进 H）
+};
+// 20261012 ZJH 参数值 + 平台构型 → 实际口径：1 / 2 照选；0 与越界值按自动（机械手读回，别的命令）
+AsmCalibFit asmCalibFitResolve(int nParam, const align::StageParam& stage);
+// 20261012 ZJH 口径的显示（「自动」「命令步长」「读回轴位」）
+QString asmCalibFitText(AsmCalibFit eFit);
+// 20261012 ZJH 求解用的拟合口径与逻辑平台（读回位移 = s⊙(a_k − a_0) 要轴向；D 轴直线驱动的读数是行程，不能用读回）
+struct AsmCalibFitOpt {
+    AsmCalibFit          eFit = AsmCalibFit::Command;   // 只取命令 / 读回（自动先经 asmCalibFitResolve 定下；传了自动按命令）
+    align::PlatformParam plat;                          // 逻辑平台（轴向、D 驱动方式）
+};
+
 // 20261011 ZJH 一台相机要用哪个对象位置标（点号最小的那个）
 struct AsmCalibTarget {
     QString     strCamera;   // 相机
@@ -54,9 +70,11 @@ AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QS
 struct AsmCalibCamWalk {
     QString                               strCamera;     // 相机
     QString                               strPosition;   // 用哪个对象位置拍的
+    align::Axis3                          axisBase;      // 20261012 ZJH Q9b-T1 这台相机那一组的基准轴位 Q（命令口径的 Q；走位前读的当前位姿）
     std::vector<align::Vec2>              vecImg;        // 12 个走位像点
     std::vector<align::Axis3>             vecAxes;       // 12 个走位轴位（拍照时读回的）
     std::vector<std::vector<align::Vec2>> vecRefine;     // 每次求精 3 个像点（+θ、−θ、基准）
+    std::vector<std::vector<align::Axis3>> vecRefineAxes;   // 20261012 ZJH Q9b-T1 每次求精 3 步拍照时读回的轴位（读回口径的求精用）
     int                                   nImageW = 0;   // 图宽（评价算视野用；0 = 不知道）
     int                                   nImageH = 0;   // 图高
 };
@@ -82,10 +100,13 @@ struct AsmCalibCamResult {
     align::CalibEvaluation eval;               // 评价表（只提示，不拦）
     bool                   bEvalOk = false;    // 评价全 OK
     bool                   bMirror = false;    // H 带镜像
+    AsmCalibFit            eFit = AsmCalibFit::Command;   // 20261012 ZJH Q9b-T1 实际用的拟合口径（命令 / 读回）
 };
 // 20261011 ZJH 一台相机的九点求解：calibrateNinePoint → φ → 逐次求精 → 评价 → 逐点残差。
 // 只用到前 nRefineUsed 次求精（走位节点的 B 估计也是这样一次次滚出来的；-1 = 全部）。eDof = H 自由度；nTsMs = 标定时刻
-AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const align::Axis3& axisBase, const AsmCalibWalkSettings& s, align::HomographyDof eDof,
-                        qint64 nTsMs, AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed = -1);
+// 20261012 ZJH Q9b-T1：基准轴位取 walk.axisBase（每台相机自己的）；fit = 拟合口径——读回口径用 walk.vecAxes 的读回位移、转角与平移残量
+// （calibrateNinePointMeasured，Q = 第 0 步读回），求精一步一解（裁定 Q9b-R9），逐点残差按读回位移算
+AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings& s, align::HomographyDof eDof, qint64 nTsMs,
+                        AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed = -1, const AsmCalibFitOpt& fit = AsmCalibFitOpt());
 
 }   // namespace quartz::assembly
