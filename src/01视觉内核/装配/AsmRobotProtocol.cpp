@@ -35,6 +35,12 @@ const QStringList& knownNames() {
     return s_lst;
 }
 
+// 20261012 ZJH Q9b-T6 MOVE 模板认得的占位：位姿字段 + 增量 dx / dy / drz（POS 字段不认增量：读回的是绝对位姿）
+const QStringList& knownMoveNames() {
+    static const QStringList s_lst = knownNames() + QStringList{QStringLiteral("dx"), QStringLiteral("dy"), QStringLiteral("drz")};
+    return s_lst;
+}
+
 }   // namespace
 
 bool AsmRobotMotionDef::validate(QString* pErr) const {
@@ -54,19 +60,21 @@ bool AsmRobotMotionDef::validate(QString* pErr) const {
                                   .arg(QCoreApplication::translate("AsmRobotProtocol", l.szWhat)));
         }
     }
-    // 20261012 ZJH ① MOVE 模板：占位都认得，x / y / rz 一个不能少
+    // 20261012 ZJH ① MOVE 模板：占位都认得，x / y / rz 一个不能少（20261012 ZJH Q9b-T6 每根轴绝对或增量二选一：x 或 dx、y 或 dy、rz 或 drz）
     static const QRegularExpression s_reTok(QStringLiteral("\\{([^{}]*)\\}"));
     QStringList lstFound;   // 20261012 ZJH 模板里出现的占位
     for (auto it = s_reTok.globalMatch(strMove); it.hasNext();) {
         const QString strTok = it.next().captured(1);   // 20261012 ZJH 花括号里的名字
-        if (!knownNames().contains(strTok)) {
-            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}）").arg(strTok));
+        if (!knownMoveNames().contains(strTok)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}，增量 {dx} {dy} {drz}）").arg(strTok));
         }
         lstFound << strTok;
     }
-    for (const char* sz : {"x", "y", "rz"}) {
-        if (!lstFound.contains(QLatin1String(sz))) {
-            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板少了占位「{%1}」").arg(QLatin1String(sz)));
+    const struct { const char* szAbs; const char* szDelta; } arrAxis[] = {{"x", "dx"}, {"y", "dy"}, {"rz", "drz"}};   // 20261012 ZJH Q9b-T6 绝对 / 增量
+    for (const auto& a : arrAxis) {
+        if (!lstFound.contains(QLatin1String(a.szAbs)) && !lstFound.contains(QLatin1String(a.szDelta))) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手 MOVE 模板少了占位「{%1}」（或增量「{%2}」）")
+                                  .arg(QLatin1String(a.szAbs), QLatin1String(a.szDelta)));
         }
     }
     // 20261012 ZJH ② 关键字不能空（不等 DONE 时到位关键字用不着）
@@ -189,9 +197,41 @@ bool asmRobotTextIsOneLine(const QString& str) {
     return !str.contains(QLatin1Char('\r')) && !str.contains(QLatin1Char('\n')) && !str.contains(QChar(0));   // 20261012 ZJH 一行字
 }
 
-QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes) {
+bool asmRobotMoveNeedsCurrent(const AsmRobotMotionDef& def) {
+    return def.strMove.contains(QStringLiteral("{dx}")) || def.strMove.contains(QStringLiteral("{dy}")) || def.strMove.contains(QStringLiteral("{drz}"));
+}
+
+double asmRobotWrapDeg(double dDeg) {
+    double dWrapped = std::remainder(dDeg, 360.0);   // 20261012 ZJH [−180, 180]
+    if (dWrapped <= -180.0) dWrapped += 360.0;       // 20261012 ZJH −180 归到 +180
+    return dWrapped;                                 // 20261012 ZJH 交回
+}
+
+align::AxisVec asmRobotSentAxes(const AsmRobotMotionDef& def, const align::AxisVec& target, const align::AxisVec* pCurrent) {
+    align::AxisVec out = asmRobotRoundedAxes(def, target);   // 20261012 ZJH 绝对占位：取整后的目标
+    if (!pCurrent) return out;
+    const char* arrDelta[3] = {"{dx}", "{dy}", "{drz}"};    // 20261012 ZJH 三根轴的增量占位
+    for (int i = 0; i < std::min(target.nCount, 3); ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        if (!def.strMove.contains(QLatin1String(arrDelta[i]))) continue;   // 20261012 ZJH 这根轴走绝对
+        double dDelta = target.arrV[k] - pCurrent->arrV[k];                // 20261012 ZJH 增量
+        if (i == 2) dDelta = asmRobotWrapDeg(dDelta);                      // 20261012 ZJH Rz 走近的那一边
+        out.arrV[k] = pCurrent->arrV[k] + asmRobotNumber(dDelta, def.nDecimals).toDouble();   // 20261012 ZJH 当前 + 机械手收到的增量
+    }
+    return out;   // 20261012 ZJH 交回
+}
+
+QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes, const align::AxisVec* pCurrent) {
+    // 20261012 ZJH Q9b-T6 有增量占位却没给当前位姿：交回空行（调用方据此不发）
+    if (!pCurrent && asmRobotMoveNeedsCurrent(def)) return QByteArray();
     QString str = def.strMove;          // 20261012 ZJH 模板
     const int nDec = def.nDecimals;     // 20261012 ZJH 小数位
+    // 20261012 ZJH Q9b-T6 增量占位（「{dx}」里没有「{x}」这个子串，先后无所谓）
+    if (pCurrent) {
+        str.replace(QStringLiteral("{dx}"), asmRobotNumber(axes.arrV[0] - pCurrent->arrV[0], nDec));
+        str.replace(QStringLiteral("{dy}"), asmRobotNumber(axes.arrV[1] - pCurrent->arrV[1], nDec));
+        str.replace(QStringLiteral("{drz}"), asmRobotNumber(asmRobotWrapDeg(axes.arrV[2] - pCurrent->arrV[2]), nDec));
+    }
     // 20261012 ZJH 占位一个个换（{rx} 里没有「{x}」这个子串，先后无所谓）
     str.replace(QStringLiteral("{x}"), asmRobotNumber(axes.arrV[0], nDec));
     str.replace(QStringLiteral("{y}"), asmRobotNumber(axes.arrV[1], nDec));

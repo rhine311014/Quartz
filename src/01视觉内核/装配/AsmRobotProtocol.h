@@ -17,6 +17,7 @@ namespace quartz::assembly {
 // 20261012 ZJH 机械手运动输出的协议（全部可改；方案 motion.robot 段）
 struct AsmRobotMotionDef {
     QString strMove = QStringLiteral("MOVE {x},{y},{z},{rx},{ry},{rz}");   // 20261012 ZJH 下发模板：占位 {x} {y} {z} {rx} {ry} {rz}，{x} {y} {rz} 必须有
+    // 20261012 ZJH Q9b-T6 也认增量 {dx} {dy} {drz}（相对下发前读回的当前位姿；每根轴绝对或增量二选一）
     QString strAck = QStringLiteral("OK");          // 20261012 ZJH 应答：接了（行首）
     QString strError = QStringLiteral("ERR");       // 20261012 ZJH 应答 / 主动来的行：拒了或出错（行首，后面是原因）
     QString strDone = QStringLiteral("DONE");       // 20261012 ZJH 到位：对端主动来的一行（行首；等 DONE 时用）
@@ -59,7 +60,15 @@ struct AsmRobotReqDef {
 // 20261012 ZJH 一行是不是以关键字开头（不分大小写；关键字后面要么结束、要么不是字母数字）。是的话 *pRest = 关键字之后去掉首尾空白与分隔符的部分
 bool asmRobotLineIs(const QString& strKeyword, const QByteArray& line, QString* pRest = nullptr);
 // 20261012 ZJH 按模板格式化 MOVE：实轴 X / Y / Rz 与恒定 Z / Rx / Ry 填进占位（实轴要 3 根）
-QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes);
+// 20261012 ZJH Q9b-T6 pCurrent = 下发前读回的当前位姿（增量占位要它）；模板有增量占位却没给时交回空行（调用方据此不发）
+QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes, const align::AxisVec* pCurrent = nullptr);
+// 20261012 ZJH Q9b-T6 MOVE 模板里有没有增量占位 {dx} {dy} {drz}（有就要下发前读一次当前位姿）
+bool asmRobotMoveNeedsCurrent(const AsmRobotMotionDef& def);
+// 20261012 ZJH Q9b-T6 角度差归到 (−180°, 180°]（增量 drz 用）
+double asmRobotWrapDeg(double dDeg);
+// 20261012 ZJH Q9b-T6 机械手真正收到的目标（核到位用）：绝对占位的轴 = 按小数位取整的目标；增量占位的轴 = 当前 + 按小数位取整的增量。
+// pCurrent 空 = 同 asmRobotRoundedAxes
+align::AxisVec asmRobotSentAxes(const AsmRobotMotionDef& def, const align::AxisVec& target, const align::AxisVec* pCurrent);
 // 20261012 ZJH 解析 POS 行 → 实轴 X / Y / Rz（按 strPosFields 取；开头不对、个数不对、不是有限数都报错并带原文）
 bool asmRobotParsePos(const AsmRobotMotionDef& def, const QByteArray& line, align::AxisVec* pAxes, QString* pErr);
 // 20261012 ZJH 一个数的写法（按小数位定点，−0 写成 0）

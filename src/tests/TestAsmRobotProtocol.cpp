@@ -206,3 +206,54 @@ TEST_CASE("Q9a review A-I5 robot protocol: the rounded target is exactly what MO
     CHECK(asmRobotRoundedAxes(d, axes3(0.4, -0.4, 2.6)).arrV[2] == 3.0);
     CHECK(asmRobotRoundedAxes(d, axes3(0.4, -0.4, 2.6)).arrV[1] == 0.0);   // 20261012 ZJH −0 写成 0
 }
+
+TEST_CASE("Q9b-T6 robot protocol: MOVE template may use increments {dx} {dy} {drz}; each axis needs absolute or increment; increments come from the current pose (drz takes the near side); no current pose formats nothing; sent axes add the rounded increment to the current pose") {
+    AsmRobotMotionDef def;
+    QString strErr;
+    def.strMove = QStringLiteral("MOVEL {dx},{dy},{drz}");
+    CHECK_MESSAGE(def.validate(&strErr), strErr.toStdString());
+    CHECK(asmRobotMoveNeedsCurrent(def));
+    def.strMove = QStringLiteral("MOVE {x} {dy} {rz}");   // 20261012 ZJH 混用：X 绝对、Y 增量、Rz 绝对
+    CHECK_MESSAGE(def.validate(&strErr), strErr.toStdString());
+    CHECK(asmRobotMoveNeedsCurrent(def));
+    def.strMove = QStringLiteral("MOVE {x} {rz}");        // 20261012 ZJH Y 两种都没有：点名两种写法
+    CHECK_FALSE(def.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("{y}")));
+    CHECK(strErr.contains(QStringLiteral("{dy}")));
+    def.strMove = QStringLiteral("MOVE {x} {y} {rz} {dz}");   // 20261012 ZJH 不认识的占位：说认得哪些（含增量）
+    CHECK_FALSE(def.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("{dz}")));
+    CHECK(strErr.contains(QStringLiteral("{drz}")));
+    def.strMove = QStringLiteral("MOVE {x} {y} {rz}");    // 20261012 ZJH 位姿应答的字段不认增量
+    def.strPosFields = QStringLiteral("x,y,z,rx,ry,rz,dx");
+    CHECK_FALSE(def.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("dx")));
+    // 20261012 ZJH 格式化：增量 = 目标 − 当前；Rz 179° − (−179°) = 358° 走近的那一边是 −2°
+    AsmRobotMotionDef d2;
+    d2.strMove = QStringLiteral("MOVEL {dx},{dy},{drz}");
+    d2.nDecimals = 3;
+    const qal::AxisVec target = axes3(10.5, -2.25, 179.0);
+    const qal::AxisVec cur = axes3(10.0, -2.0, -179.0);
+    CHECK(asmRobotFormatMove(d2, target, &cur) == QByteArray("MOVEL 0.500,-0.250,-2.000"));
+    CHECK(asmRobotFormatMove(d2, target).isEmpty());   // 20261012 ZJH 没给当前位姿：不出行
+    // 20261012 ZJH 机械手真正收到的目标：增量轴 = 当前 + 取整后的增量（−179 + (−2) = −181，与 179 同一个朝向）
+    const qal::AxisVec sent = asmRobotSentAxes(d2, target, &cur);
+    CHECK(sent.arrV[0] == 10.5);
+    CHECK(sent.arrV[1] == -2.25);
+    CHECK(sent.arrV[2] == -181.0);
+    const qal::AxisVec sentRound = asmRobotSentAxes(d2, axes3(10.00049, -2.0, -179.0), &cur);   // 20261012 ZJH 增量 0.00049 取整成 0.000
+    CHECK(sentRound.arrV[0] == 10.0);
+    // 20261012 ZJH 绝对模板：不要当前位姿，收到的就是取整后的目标
+    AsmRobotMotionDef d3;
+    d3.strMove = QStringLiteral("MOVE {x},{y},{rz}");
+    CHECK_FALSE(asmRobotMoveNeedsCurrent(d3));
+    CHECK(asmRobotSentAxes(d3, axes3(1.23456, 0.0, 0.0), nullptr).arrV[0] == 1.235);
+    CHECK(asmRobotSentAxes(d3, axes3(1.23456, 0.0, 0.0), &cur).arrV[0] == 1.235);   // 20261012 ZJH 给了当前也按绝对
+    // 20261012 ZJH 角度差归到 (−180°, 180°]
+    CHECK(asmRobotWrapDeg(180.0) == 180.0);
+    CHECK(asmRobotWrapDeg(-180.0) == 180.0);
+    CHECK(asmRobotWrapDeg(190.0) == -170.0);
+    CHECK(asmRobotWrapDeg(-190.0) == 170.0);
+    CHECK(asmRobotWrapDeg(0.0) == 0.0);
+    CHECK(asmRobotWrapDeg(358.0) == -2.0);
+}

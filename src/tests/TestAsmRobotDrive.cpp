@@ -49,14 +49,15 @@ struct FakeArm {
     double dX = 0.0, dY = 0.0, dRz = 0.0;   // 20261012 ZJH 此刻位姿（控制器 X / Y / Rz）
     int    nDoneMs = 5;                      // 20261012 ZJH 到位行的延迟
     bool   bMoveInstantly = true;            // 20261012 ZJH 真 = 收到 MOVE 立刻到目标；假 = 每被 GETPOS 一次走一半
+    bool   bDelta = false;                   // 20261012 ZJH Q9b-T6 真 = MOVE 的 x / y / rz 是增量（按偏置走的机器人程序）
     double dTX = 0.0, dTY = 0.0, dTRz = 0.0; // 20261012 ZJH 目标
     QVector<AsmScriptLine> respond(const QByteArray& sent) {
         if (sent.startsWith("MOVE")) {
             const QVector<double> v = numbersOf(sent);   // 20261012 ZJH x y z rx ry rz
             if (v.size() == 6) {
-                dTX = v[0];
-                dTY = v[1];
-                dTRz = v[5];
+                dTX = bDelta ? dX + v[0] : v[0];   // 20261012 ZJH Q9b-T6 增量时从此刻位姿起算
+                dTY = bDelta ? dY + v[1] : v[1];
+                dTRz = bDelta ? dRz + v[5] : v[5];
                 if (bMoveInstantly) {
                     dX = dTX;
                     dY = dTY;
@@ -530,4 +531,55 @@ TEST_CASE("Q9a review A-I6 robot drive in the step rig: a calibration walk stopp
     CHECK(pNode->strErr.contains(QStringLiteral("机械手可能还在走")));
     CHECK_FALSE(pNode->strErr.contains(QStringLiteral("平台停在")));
     CHECK(pIo->countSent("MOVE") == 1);
+}
+
+TEST_CASE("Q9b-T6 robot drive with an increment template: reads the current pose before each MOVE (GETPOS then MOVE), sends the increment, checks arrival on current + increment; an unreadable current pose sends no MOVE; an absolute template does not ask first") {
+    AsmMemoryLineIo io;
+    FakeArm arm;
+    arm.bDelta = true;   // 20261012 ZJH 这台假机械手把 MOVE 的数当增量
+    arm.dX = 10.0;
+    arm.dY = -2.0;
+    arm.dRz = 1.0;
+    io.fnRespond = [&arm](const QByteArray& s) { return arm.respond(s); };
+    AsmRobotMotionDef def;
+    def.strMove = QStringLiteral("MOVE {dx},{dy},0,180,0,{drz}");
+    AsmRobotDrive drive(&io, def);
+    bool bTimeout = true;
+    QString strErr;
+    REQUIRE_MESSAGE(drive.moveAxes(axes3(10.5, -2.25, 3.0), 2000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    REQUIRE(io.sent().size() >= 2);
+    CHECK(io.sent().value(0) == QByteArray("GETPOS"));                          // 20261012 ZJH 先读当前
+    CHECK(io.sent().value(1) == QByteArray("MOVE 0.500,-0.250,0,180,0,2.000"));  // 20261012 ZJH 再发增量
+    CHECK(io.countSent("MOVE") == 1);
+    CHECK(arm.dX == 10.5);   // 20261012 ZJH 走到了目标（到位核对按当前 + 增量）
+    CHECK(arm.dRz == 3.0);
+    // 20261012 ZJH 读不到当前位姿：一行 MOVE 都不发，说清楚
+    const int nMovesBefore = io.countSent("MOVE");   // 20261012 ZJH 之前发过的 MOVE
+    io.fnRespond = [&arm](const QByteArray& s) -> QVector<AsmScriptLine> {
+        if (s == "GETPOS") return {{0, "BLAH"}};
+        return arm.respond(s);
+    };
+    CHECK_FALSE(drive.moveAxes(axes3(11.0, -2.0, 3.0), 2000, nullptr, &bTimeout, &strErr));
+    CHECK(strErr.contains(QStringLiteral("读不到机械手当前位姿")));
+    CHECK(io.countSent("MOVE") == nMovesBefore);
+    // 20261012 ZJH 绝对模板：第一行就是 MOVE，不先问
+    AsmMemoryLineIo io2;
+    FakeArm arm2;
+    io2.fnRespond = [&arm2](const QByteArray& s) { return arm2.respond(s); };
+    AsmRobotDrive drive2(&io2, AsmRobotMotionDef{});
+    REQUIRE_MESSAGE(drive2.moveAxes(axes3(1.0, 2.0, 3.0), 2000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    CHECK(io2.sent().value(0).startsWith("MOVE"));
+    // 20261012 ZJH 核到位拿机械手真正收到的目标：小数位 0、当前 X 10.4 → 目标 12 发增量「2」，机械手走到 12.4 就算到位（拿 12 比永远差 0.4）
+    AsmMemoryLineIo io3;
+    FakeArm arm3;
+    arm3.bDelta = true;
+    arm3.dX = 10.4;
+    io3.fnRespond = [&arm3](const QByteArray& s) { return arm3.respond(s); };
+    AsmRobotMotionDef def3;
+    def3.strMove = QStringLiteral("MOVE {dx},{dy},0,180,0,{drz}");
+    def3.nDecimals = 0;
+    AsmRobotDrive drive3(&io3, def3);
+    REQUIRE_MESSAGE(drive3.moveAxes(axes3(12.0, 0.0, 0.0), 2000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    CHECK(io3.sent().value(1) == QByteArray("MOVE 2,0,0,180,0,0"));
+    CHECK(arm3.dX == doctest::Approx(12.4));
 }

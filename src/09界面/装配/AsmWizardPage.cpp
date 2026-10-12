@@ -564,7 +564,9 @@ QWidget* AsmWizardPage::buildStep1() {
         pV->setContentsMargins(0, 0, 0, 0);
         auto* pRow1 = new QHBoxLayout();
         m_pRobotMove = new QLineEdit(m_pRobotProtoBox);
-        m_pRobotMove->setToolTip(tr("下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值"));
+        // 20261012 ZJH Q9b-T6 增量占位 {dx} {dy} {drz}（相对下发前读回的当前位姿）
+        m_pRobotMove->setToolTip(tr("下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值；"
+                                    "按偏置走的机器人程序用 {dx} {dy} {drz}（相对下发前读回的当前位姿的增量，每次下发前先读一次位姿）"));
         // 20261012 ZJH 回车 / 离焦才算一次改动（边打字边生效会按半截模板整份重装）；没改不算
         connect(m_pRobotMove, &QLineEdit::editingFinished, this, [this] {
             if (m_bSyncing) return;

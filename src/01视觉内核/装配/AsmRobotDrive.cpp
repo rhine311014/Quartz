@@ -57,8 +57,17 @@ bool AsmRobotDrive::moveAxes(const align::AxisVec& target, int nTimeoutMs, const
     // 20261012 ZJH 已经在停：不发（不给机械手发一个马上又不等的运动）
     if (pStop && pStop->load()) return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "运动被中止"));
     const qint64 nDeadlineMs = nowMs() + std::max(0, nTimeoutMs);   // 20261012 ZJH 整个动作共用一个截止
+    // 20261012 ZJH Q9b-T6 模板有增量占位：下发前先读一次当前位姿（增量要相对此刻的位置算；读不到就不发，裁定 Q9b-R8）
+    align::AxisVec cur;                                              // 20261012 ZJH 下发前的当前位姿
+    const bool bNeedCur = asmRobotMoveNeedsCurrent(m_def);           // 20261012 ZJH 要不要读
+    if (bNeedCur) {
+        QString strReadErr;   // 20261012 ZJH 读不到的原因
+        if (!readAxes(&cur, &strReadErr)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "读不到机械手当前位姿，增量运动没发：%1").arg(strReadErr));
+        }
+    }
     // 20261012 ZJH ① 发 MOVE，等应答（单独限时；不重发）
-    const QByteArray line = asmRobotFormatMove(m_def, target);       // 20261012 ZJH 这一行
+    const QByteArray line = asmRobotFormatMove(m_def, target, bNeedCur ? &cur : nullptr);   // 20261012 ZJH 这一行
     QByteArray reply;            // 20261012 ZJH 应答
     bool bAckTimeout = false;    // 20261012 ZJH 应答超时
     QString strIoErr;            // 20261012 ZJH 通道的原因
@@ -79,7 +88,7 @@ bool AsmRobotDrive::moveAxes(const align::AxisVec& target, int nTimeoutMs, const
         return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "机械手的应答看不懂（要「%1」开头）：%2").arg(m_def.strAck, QString::fromUtf8(reply)));
     }
     // 20261012 ZJH ② 等到位：DONE 或轮询。核到位拿机械手真正收到的目标（按小数位取整过，Q9a 评审 A-I5）
-    const align::AxisVec sent = asmRobotRoundedAxes(m_def, target);
+    const align::AxisVec sent = asmRobotSentAxes(m_def, target, bNeedCur ? &cur : nullptr);   // 20261012 ZJH Q9b-T6 增量轴 = 当前 + 收到的增量
     return m_def.bWaitDone ? waitDone(sent, nDeadlineMs, nTimeoutMs, pStop, pbTimeout, pErr) : pollInPos(sent, nDeadlineMs, nTimeoutMs, pStop, pbTimeout, pErr);
 }
 

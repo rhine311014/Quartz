@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 02:13 - Q9b-T6 机械手 MOVE 增量占位
+- **修改文件**: `src/01视觉内核/装配/AsmRobotProtocol.h/.cpp`、`AsmRobotDrive.cpp`, `src/09界面/装配/AsmWizardPage.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmRobotDrive.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: MOVE 模板认增量占位 {dx} {dy} {drz}（相对下发前读回的当前位姿，drz 走近的那一边、归到 (−180°, 180°]），给按偏置走的机器人程序用；校验改成每根轴绝对或增量二选一（都没有点名两种写法），位姿应答字段不认增量。驱动：模板有增量占位时下发前先读一次当前位姿（读不到一行 MOVE 都不发，裁定 Q9b-R8）；核到位拿机械手真正收到的目标——增量轴 = 当前 + 按小数位取整后的增量（asmRobotSentAxes）。格式化没给当前位姿时交回空行。向导 MOVE 模板的悬停说明提到增量占位。用例 2（协议 1、驱动 1） 条，变异 12 处全红
+- **关联功能**: Q9b MOVE 增量占位（路线 Q9）
+
 ### 01:57 - Q9b-T5 体检第 6 步走位反向验证
 - **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/精度体检/PrecisionCheckPage.cpp`、`PrecisionPageController.cpp`, `src/tests/TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`、`TestPrecisionWiring.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改
