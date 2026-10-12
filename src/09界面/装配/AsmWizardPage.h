@@ -95,6 +95,8 @@ public:
     bool setNameUi(const QString& strName);                // 在工位名框里打字
     bool setTrialCountUi(int n);                           // 改试跑次数
     bool pressTrial();                                     // 按「试跑」
+    QString trialText() const;                             // 20261013 ZJH Q9c-T6 「试跑」按钮上的字（按模板换）
+    QString teachWhyText() const;                          // 20261013 ZJH Q9c-T6 拾取示教一行的说明 / 结果
     bool pressCalibStart();                                // 按「全部开始」
     QString trialSummaryText() const;                      // 试跑汇总全文
     // 20261011 ZJH Q4-T6 运控平台的用例口子
@@ -164,6 +166,12 @@ private:
     void syncStep2();                        // 可选工段勾选与阶段板
     void syncStep3();                        // 标定表与「全部开始」
     void syncPointSpin(int nRow);            // 20261012 ZJH Q9b-T3 某一行的点号框跟用途（标定点固定 0、灰掉；不发改动）
+    void onTemplateChip(const QString& strId, bool bChecked);   // 20261013 ZJH Q9c-T6 点了一个模板芯片（引导 / 贴装互斥、拾取 / 复检叠加）
+    void syncTemplateChips();                // 20261013 ZJH Q9c-T6 芯片按草稿摆（按下、能不能点、悬停说明）
+    QVector<assembly::AsmAction> trialPhases() const;   // 20261013 ZJH Q9c-T6 一次试跑发哪几发：有核心段 = 拍目标 → 拍对象 → 计算；只拾取 = 拾取
+    void onRecordGrip();                     // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」
+    void onPickTeach();                      // 20261013 ZJH Q9c-T6 第 4 步「拾取示教」（发动作 7、等完成）
+    void onTeachTick();                      // 20261013 ZJH Q9c-T6 示教轮询
     void syncBaseEditor();                   // 20261012 ZJH Q9b-T3 基准位编辑区跟当前选的相机（不发改动）
     void onBaseEdited();                     // 20261012 ZJH Q9b-T3 勾选 / 数框改了：写进草稿
     void onReadPose();                       // 20261012 ZJH Q9b-T3 「读当前」
@@ -285,6 +293,10 @@ private:
     QPushButton* m_pTrial = nullptr;         // 试跑
     ElidedChip* m_pTrialWhy = nullptr;       // 试跑不能按的原因 / 进度
     QLabel* m_pTrialSummary = nullptr;       // 汇总
+    QWidget* m_pTeachRow = nullptr;          // 20261013 ZJH Q9c-T6 拾取示教一行（有拾取段才露）
+    QPushButton* m_pGripBtn = nullptr;       // 20261013 ZJH Q9c-T6 记抓取位
+    QPushButton* m_pTeachBtn = nullptr;      // 20261013 ZJH Q9c-T6 拾取示教
+    ElidedChip* m_pTeachWhy = nullptr;       // 20261013 ZJH Q9c-T6 示教的说明 / 结果
     QPushButton* m_pFinish = nullptr;        // 完成，出现在工作台
 
     // ---- 底 ----
@@ -304,7 +316,7 @@ private:
     assembly::AssemblyDef m_defApplied;               // 20261011 ZJH Q2e 评审 B-I5：方案里现行那份（第 2–4 步按它摆：草稿没生效前不动阶段板与标定表）
 
     // ---- 标定 / 试跑的进行状态 ----
-    enum class Busy { None, Calib, Trial, Tune };   // 20261012 ZJH Q5 评审 B-8：Tune = 一键调优在跑（试跑、标定、完成都灰着）
+    enum class Busy { None, Calib, Trial, Tune, Teach };   // 20261012 ZJH Q5 评审 B-8：Tune = 一键调优在跑（试跑、标定、完成都灰着）；20261013 ZJH Q9c-T6 Teach = 拾取示教在等完成
     Busy m_eBusy = Busy::None;               // 此刻在等哪种完成
     quint64 m_nWaitReq = 0;                  // 20261011 ZJH Q2e 评审 B-M5：在等的那一发的请求号（最近一次完成的请求号 == 它 = 完成了）
     qint64 m_nSentMs = 0;                    // 这一发发出的时刻（墙钟毫秒）

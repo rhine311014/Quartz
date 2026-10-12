@@ -49,6 +49,8 @@ QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板
 // 20261013 ZJH Q9b 评审 B-M4：第 nSkipRow 行换成目标 / 对象时该给的点号——别的行里缺这个用途的伴的最小点号（有目标没对象的点给对象…）；
 // 没有缺伴的给「最大点号 + 1」（不超过 8；表里还没有点给 1）；标定点给 0
 int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole);
+// 20261013 ZJH Q9c-T6 工艺模板的一句话（阶段板、看板、审计共用）：「引导对位」「贴装」「拾取」，叠加的段跟在后面——「贴装 + 拾取 + 复检」
+QString asmTemplateText(const AssemblyDef& def);
 QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
 // 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道

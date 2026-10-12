@@ -228,10 +228,11 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     const QVector<AsmChoice> tpl = asmTemplateChoices();
     CHECK(choiceOf(tpl, QStringLiteral("guide")).bAvailable);
     CHECK(choiceOf(tpl, QStringLiteral("recheck")).bAvailable);
+    // 20261013 ZJH Q9c-T6 贴装、拾取能选了（组合规则由向导模型按草稿判，见 TestAsmWizardModel 的 Q9c-T6 用例）
     for (const char* sz : {"pick", "place"}) {
         const AsmChoice c = choiceOf(tpl, QString::fromLatin1(sz));
-        CHECK_FALSE(c.bAvailable);
-        CHECK(c.strWhyNot.contains(QStringLiteral("Q9")));
+        CHECK(c.bAvailable);
+        CHECK(c.strWhyNot.isEmpty());
     }
     const QVector<AsmChoice> plat = asmPlatformChoices();
     CHECK(choiceOf(plat, QStringLiteral("xyd")).bAvailable);
@@ -954,4 +955,62 @@ TEST_CASE("Q9c-T2 the position-table audit writes a part row as name(camera,料,
     QString strErr;
     REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
     CHECK(audit.count(QStringLiteral("料1(") + part.strCamera + QStringLiteral(",料,Mark1)")) >= 1);
+}
+
+// ============================================================================
+// 20261013 ZJH Q9c-T6 模板芯片与改设置（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、§7）
+// ============================================================================
+
+TEST_CASE("Q9c-T6 template choices are all selectable; the template text names the core and what is stacked on it") {
+    const QVector<AsmChoice> vec = asmTemplateChoices();
+    REQUIRE(vec.size() == 4);
+    for (const QString& strId : {QStringLiteral("guide"), QStringLiteral("place"), QStringLiteral("pick"), QStringLiteral("recheck")}) {
+        INFO(strId.toStdString());
+        CHECK(choiceOf(vec, strId).bAvailable);
+    }
+    AssemblyDef d;   // 20261013 ZJH 缺省：引导对位 + 复检
+    CHECK(asmTemplateText(d) == QStringLiteral("引导对位 + 复检"));
+    d.sections.bRecheck = false;
+    CHECK(asmTemplateText(d) == QStringLiteral("引导对位"));
+    d.strTemplate = kAsmTemplatePlace;
+    d.sections.bPick = true;
+    d.sections.bRecheck = true;
+    CHECK(asmTemplateText(d) == QStringLiteral("贴装 + 拾取 + 复检"));
+    d.strTemplate = kAsmTemplatePick;   // 20261013 ZJH 只拾取：复检开关不作数
+    CHECK(asmTemplateText(d) == QStringLiteral("拾取"));
+}
+
+TEST_CASE("Q9c-T6 settings from the wizard: the template and the pick section are merged (place drops the loop, pick adds the pick section); sameAssemblySettings sees both; the audit names the template") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    CHECK(sameAssemblySettings(wiz, wiz));
+    AssemblyDef place = wiz;   // 20261013 ZJH 只换模板
+    place.strTemplate = kAsmTemplatePlace;
+    CHECK_FALSE(sameAssemblySettings(wiz, place));
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), place, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.strTemplate == kAsmTemplatePlace);
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kLoop) == nullptr);   // 20261013 ZJH 贴装不生成闭环段
+    const QStringList lstAudit = {audit.last(QStringLiteral("装配工位设置/装配1"))};
+    CHECK(lstAudit.at(0).contains(QStringLiteral("模板 place")));
+    CHECK(lstAudit.at(0).contains(QStringLiteral("闭环段 不生成")));
+    AssemblyDef pick = got;   // 20261013 ZJH 只开拾取段（加一个料）
+    pick.sections.bPick = true;
+    AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = QStringLiteral("相机2");
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    pick.vecPositions << part;
+    CHECK_FALSE(sameAssemblySettings(got, pick));
+    AssemblyDef pickOnlySwitch = pick;   // 20261013 ZJH 拾取段开关单独一项也比得出
+    pickOnlySwitch.vecPositions = got.vecPositions;
+    CHECK_FALSE(sameAssemblySettings(got, pickOnlySwitch));
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), pick, &chg, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kPickSolve) != nullptr);
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("拾取段 生成")));
 }

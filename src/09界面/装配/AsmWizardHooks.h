@@ -63,6 +63,8 @@ struct AsmWizardHooks {
     // 20261012 ZJH Q9b-T3 读这个装配工位运动输出的当前位姿（虚拟 XYθ；第 3 步「读当前」写进标定基准位）。
     // 组合根借中枢（动作进行中回忙）、读完还；装配工位没在跑 / 没有运动输出 / 读失败交回假并说原因
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnCurrentPose;
+    // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」：借中枢 → 读运动输出此刻的位姿 → 写进引擎变量当示教用的抓取位（落盘、审计）→ 还；*pOut 交回读到的位姿
+    std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
 };
 
 }  // namespace quartz::ui

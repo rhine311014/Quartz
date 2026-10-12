@@ -3983,6 +3983,165 @@ int scenarioTableCalib() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261013 ZJH Q9c-T6 场景 wizardpick：第 1 步模板芯片——引导 / 贴装互斥、最后一个核心弹不起、拾取叠加并加料行（用途下拉有「料」、点号框 1–2）、
+// 两个核心都弹起 = 只拾取（目标 / 对象行收起、复检灰、拾取关不掉）、换回引导还原；建工位后第 4 步：记抓取位、拾取示教（发 7、等完成）、
+// 改成只拾取后试跑发「拾取」
+int scenarioWizardPick() {
+    auto* pRig = new AsmUiRig();   // 20261013 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    static quint64 s_nFired = 0;                          // 20261013 ZJH 发出去的请求号
+    static qa::AsmAction s_eLast = qa::AsmAction::None;   // 20261013 ZJH 最近发的动作
+    static int s_nGrip = 0;                               // 20261013 ZJH 记抓取位被调了几次
+    AsmWizardHooks wh;
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) {   // 20261013 ZJH 产线在跑；发出去的下一拍就算完成、成了
+        AsmStatusView v;
+        v.bHasRuntime = true;
+        v.bLineRunning = true;
+        v.last.nReqId = s_nFired;
+        v.last.bOk = true;
+        return v;
+    };
+    wh.fnFire = [](const QString&, qa::AsmAction eAction, quint64* pReq, QString*) {
+        s_eLast = eAction;
+        s_nFired += 1;
+        if (pReq) *pReq = s_nFired;
+        return true;
+    };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnRecordGrip = [](const QString&, quartz::align::Axis3* pOut, QString*) {
+        ++s_nGrip;
+        *pOut = quartz::align::Axis3{7.0, 8.0, 9.0};
+        return true;
+    };
+    auto* pWiz = new AsmWizardPage();
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    auto chip = [pWiz](const char* sz) { return pWiz->findChild<QPushButton*>(QStringLiteral("tplChip_") + QLatin1String(sz)); };
+    QPushButton* pGuide = chip("guide");
+    QPushButton* pPlace = chip("place");
+    QPushButton* pPick = chip("pick");
+    QPushButton* pRecheck = chip("recheck");
+    expect(pGuide && pPlace && pPick && pRecheck, "four template chips");
+    if (!pGuide || !pPlace || !pPick || !pRecheck) return 1;
+    expect(pGuide->isChecked() && !pPlace->isChecked() && !pPick->isChecked() && pRecheck->isChecked(), "default: guide + recheck");
+    expect(pPlace->isEnabled() && pPick->isEnabled(), "place and pick selectable");
+    // 20261013 ZJH ① 贴装：引导弹起；再点贴装（没按拾取）弹不起
+    pPlace->click();
+    pump(50);
+    expect(pWiz->model().templateId() == QStringLiteral("place") && pPlace->isChecked() && !pGuide->isChecked(), "place replaces guide");
+    pPlace->click();
+    pump(50);
+    expect(pWiz->model().templateId() == QStringLiteral("place") && pPlace->isChecked(), "the last core cannot be released without pick");
+    // 20261013 ZJH ② 拾取：加一行料；它的用途下拉有「料」、点号框 1–2
+    const int nRowsBefore = pWiz->model().positionCount();
+    pPick->click();
+    pump(100);
+    expect(pPick->isChecked() && pWiz->model().def().hasPick(), "pick on");
+    expect(pWiz->model().positionCount() == nRowsBefore + 1, "a part row was added", QString::number(pWiz->model().positionCount()));
+    const int nPartRow = pWiz->model().positionCount() - 1;
+    expect(pWiz->model().def().vecPositions.at(nPartRow).eRole == qa::AsmRole::Part && pWiz->model().def().vecPositions.at(nPartRow).strName == QStringLiteral("料1"),
+           "the new row is 料1");
+    auto* pRoleP = qobject_cast<QComboBox*>(pWiz->positionCellWidget(nPartRow, 2));
+    auto* pSpinP = qobject_cast<QSpinBox*>(pWiz->positionCellWidget(nPartRow, 3));
+    expect(pRoleP && pRoleP->findData(static_cast<int>(qa::AsmRole::Part)) >= 0 && pRoleP->currentData().toInt() == static_cast<int>(qa::AsmRole::Part),
+           "part row: role combo shows 料");
+    expect(pSpinP && pSpinP->isEnabled() && pSpinP->maximum() == qa::kAsmMaxPartMarks, "part row: point box 1–2");
+    expect(pWiz->nextEnabled(), "place + pick is valid", pWiz->problemText());
+    // 20261013 ZJH ③ 两个核心都弹起 = 只拾取：目标 / 对象行收起、复检灰、拾取关不掉
+    pPlace->click();
+    pump(100);
+    expect(pWiz->model().templateId() == QStringLiteral("pick") && !pPlace->isChecked() && !pGuide->isChecked() && pPick->isChecked(), "pick only");
+    expect(!pRecheck->isEnabled(), "recheck greyed for pick only", pRecheck->toolTip());
+    bool bCoreLeft = false;
+    for (const qa::AsmPosition& p : pWiz->model().def().vecPositions) bCoreLeft = bCoreLeft || p.eRole == qa::AsmRole::Target || p.eRole == qa::AsmRole::Object;
+    expect(!bCoreLeft, "target / object rows parked");
+    pPick->click();
+    pump(50);
+    expect(pPick->isChecked() && pWiz->model().templateId() == QStringLiteral("pick"), "pick cannot be released in pick only");
+    // 20261013 ZJH ④ 换回引导：目标 / 对象行回来，复检能点
+    pGuide->click();
+    pump(100);
+    expect(pWiz->model().templateId() == QStringLiteral("guide") && pGuide->isChecked() && pPick->isChecked(), "back to guide + pick");
+    expect(pWiz->model().def().positionNamed(QStringLiteral("目标1")) != nullptr, "target row back");
+    expect(pRecheck->isEnabled(), "recheck selectable again");
+    expect(pWiz->nextEnabled(), "guide + pick is valid", pWiz->problemText());
+    // 20261013 ZJH ⑤ 建工位，去第 4 步：拾取示教一行露出来；记抓取位、示教
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    expect(pRig->sol.station(QStringLiteral("装配2")) != nullptr, "station created");
+    expect(pWiz->pressNext(), "to step 3");   // 20261013 ZJH 第 4 步没到过：一步步往下走
+    pump(200);
+    expect(pWiz->pressNext(), "to step 4");
+    pump(300);
+    expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
+    auto* pGrip = pWiz->findChild<QPushButton*>(QStringLiteral("wizRecordGrip"));
+    auto* pTeach = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));
+    expect(pGrip && pTeach && pGrip->isVisible() && pTeach->isVisible(), "teach row visible");
+    if (!pGrip || !pTeach) return 1;
+    expect(pGrip->isEnabled() && pTeach->isEnabled(), "teach buttons enabled", pGrip->toolTip());
+    pGrip->click();
+    pump(50);
+    expect(s_nGrip == 1, "record-grip hook called");
+    expect(pWiz->teachWhyText().contains(QStringLiteral("已记抓取位")), "says the grip was recorded", pWiz->teachWhyText());
+    pTeach->click();
+    pump(50);
+    expect(s_eLast == qa::AsmAction::PickTeach, "teach fires action 7");
+    pump(500);   // 20261013 ZJH 轮询 200 ms 一拍：等到完成
+    expect(pWiz->teachWhyText().contains(QStringLiteral("示教好了")), "says teach is done", pWiz->teachWhyText());
+    expect(pWiz->trialText().contains(QStringLiteral("拍目标")), "guide trial shoots target / object / compute", pWiz->trialText());
+    // 20261013 ZJH ⑥ 改成只拾取（建好之后改模板也生效）：试跑发「拾取」
+    expect(pWiz->pressStep(1), "back to step 1");
+    pump(100);
+    pGuide->click();   // 20261013 ZJH 弹起引导（拾取按着）= 只拾取
+    pump(1300);        // 20261013 ZJH 停手生效
+    qa::AssemblyDef dNow;
+    expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dNow, nullptr) && dNow.strTemplate == qa::kAsmTemplatePick, "solution switched to pick only",
+           dNow.strTemplate);
+    expect(pWiz->pressStep(4), "step 4 again");
+    pump(300);
+    expect(pWiz->trialText().contains(QStringLiteral("拾取")), "pick-only trial picks", pWiz->trialText());
+    expect(pWiz->setTrialCountUi(1), "one trial");
+    expect(pWiz->pressTrial(), "press trial");
+    pump(50);
+    expect(s_eLast == qa::AsmAction::Pick, "trial fires action 8");
+    pump(500);
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -4064,6 +4223,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardrobotchan")) nRc = scenarioWizardRobotChan();   // 20261012 ZJH Q9a 评审 B-M1
     else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
+    else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -4318,4 +4478,13 @@ TEST_CASE("Q9b-T3 position table calib point: point box greyed at 0, applied as 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tablecalib")));
+}
+
+// 20261013 ZJH Q9c-T6 向导：模板芯片的组合规则、拾取叠加的料行、第 4 步记抓取位与拾取示教、只拾取试跑发「拾取」
+TEST_CASE("Q9c-T6 wizard pick: template chips (guide / place exclusive, last core sticks, pick stacks with a part row, pick-only parks target / object and greys recheck), step 4 record-grip and teach, pick-only trial fires pick") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardpick"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardpick")));
 }

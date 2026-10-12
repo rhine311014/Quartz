@@ -852,3 +852,177 @@ TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：�
     const AsmWizardCalibRow obj2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象"));
     CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("标定点")));   // 20261013 ZJH 没有标定点的相机照旧
 }
+
+// ============================================================================
+// 20261013 ZJH Q9c-T6 向导模型的模板与拾取（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、§7）
+// ============================================================================
+
+namespace qa = quartz::assembly;
+using quartz::ui::AsmWizardSection;
+
+namespace {
+
+// 20261013 ZJH 位置表里某个用途的行名（表的顺序）
+QStringList namesOf(const AsmWizardModel& m, qa::AsmRole eRole) {
+    QStringList lst;
+    for (const qa::AsmPosition& p : m.def().vecPositions) {
+        if (p.eRole == eRole) lst << p.strName;
+    }
+    return lst;
+}
+
+}   // namespace
+
+TEST_CASE("Q9c-T6 wizard template: guide / place / pick switch the core; pick-only parks the target / object rows and gives them back; the pick chip adds 料1 and parks part rows when switched off") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    CHECK(m.templateId() == QStringLiteral("guide"));
+    QString strWhy;
+    CHECK_FALSE(m.setTemplate(QStringLiteral("glue"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("glue")));
+    REQUIRE(m.setTemplate(QStringLiteral("place"), &strWhy));
+    CHECK(m.templateId() == QStringLiteral("place"));
+    CHECK(m.def().strTemplate == qa::kAsmTemplatePlace);
+    // 20261013 ZJH 拾取：加一行料（相机挑一台没被用的：相机2）
+    m.setPick(true);
+    CHECK(m.def().sections.bPick);
+    REQUIRE(namesOf(m, qa::AsmRole::Part) == QStringList{QStringLiteral("料1")});
+    const qa::AsmPosition* pPart = m.def().positionNamed(QStringLiteral("料1"));
+    REQUIRE(pPart != nullptr);
+    CHECK(pPart->strCamera == QStringLiteral("相机2"));
+    CHECK(pPart->nPoint == 1);
+    // 20261013 ZJH 改一下目标1 的名字（看记忆还回来的是不是用户那份）
+    qa::AsmPosition t = m.def().vecPositions.at(0);
+    t.strName = QStringLiteral("治具");
+    m.setPosition(0, t);
+    // 20261013 ZJH 只拾取：目标 / 对象行收起来
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));
+    CHECK(namesOf(m, qa::AsmRole::Target).isEmpty());
+    CHECK(namesOf(m, qa::AsmRole::Object).isEmpty());
+    CHECK(namesOf(m, qa::AsmRole::Part) == QStringList{QStringLiteral("料1")});
+    m.setPick(false);   // 20261013 ZJH 只拾取时关不掉
+    CHECK(m.def().hasPick());
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());   // 20261013 ZJH 向导自己的口径（草稿还没起位置工位名）
+    // 20261013 ZJH 换回引导：收起来的那两行原样还回来（含改过的名字）
+    REQUIRE(m.setTemplate(QStringLiteral("guide"), &strWhy));
+    CHECK(namesOf(m, qa::AsmRole::Target) == QStringList{QStringLiteral("治具")});
+    CHECK(namesOf(m, qa::AsmRole::Object) == QStringList{QStringLiteral("对象1")});
+    CHECK(m.def().hasPick());   // 20261013 ZJH 拾取还按着
+    // 20261013 ZJH 关掉拾取：料行收起来；再开：还回来（不再加新的料1）——先改个名，看还回来的是不是用户那份
+    const int nPartRow = static_cast<int>(m.def().vecPositions.size()) - 1;   // 20261013 ZJH 料行在表尾
+    qa::AsmPosition pt = m.def().vecPositions.at(nPartRow);
+    REQUIRE(pt.eRole == qa::AsmRole::Part);
+    pt.strName = QStringLiteral("料盘A");
+    m.setPosition(nPartRow, pt);
+    m.setPick(false);
+    CHECK(namesOf(m, qa::AsmRole::Part).isEmpty());
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());   // 20261013 ZJH 向导自己的口径（草稿还没起位置工位名）
+    m.setPick(true);
+    CHECK(namesOf(m, qa::AsmRole::Part) == QStringList{QStringLiteral("料盘A")});
+    // 20261013 ZJH 新建一张：记忆清空
+    m.reset({}, {QStringLiteral("相机1")}, {});
+    CHECK_FALSE(m.def().sections.bPick);
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));   // 20261013 ZJH 直接进只拾取（没按过拾取）：开关也记成开
+    REQUIRE(m.setTemplate(QStringLiteral("guide"), &strWhy));
+    CHECK(namesOf(m, qa::AsmRole::Target) == QStringList{QStringLiteral("目标1")});   // 20261013 ZJH 缺省那一对
+    CHECK(m.def().hasPick());                                                          // 20261013 ZJH 换回引导：拾取还按着、料行还在
+    CHECK(namesOf(m, qa::AsmRole::Part) == QStringList{QStringLiteral("料1")});
+}
+
+TEST_CASE("Q9c-T6 wizard choices and step-2 sections follow the template: recheck is not selectable for pick-only; the loop is editable only for guide and says why otherwise") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    auto choice = [&m](const QString& strId) {
+        for (const qa::AsmChoice& c : m.templateChoices()) {
+            if (c.strId == strId) return c;
+        }
+        return qa::AsmChoice{};
+    };
+    CHECK(choice(QStringLiteral("recheck")).bAvailable);
+    QVector<AsmWizardSection> sec = m.sections();
+    REQUIRE(sec.size() == 2);
+    CHECK(sec.at(0).bEditable);
+    CHECK(sec.at(0).bOn);
+    QString strWhy;
+    REQUIRE(m.setTemplate(QStringLiteral("place"), &strWhy));
+    sec = m.sections();
+    CHECK_FALSE(sec.at(0).bEditable);
+    CHECK_FALSE(sec.at(0).bOn);   // 20261013 ZJH 开关开着也不生成
+    CHECK(sec.at(0).strNote.contains(QStringLiteral("贴装")));
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));
+    CHECK_FALSE(choice(QStringLiteral("recheck")).bAvailable);
+    CHECK(choice(QStringLiteral("recheck")).strWhyNot.contains(QStringLiteral("只拾取")));
+    sec = m.sections();
+    CHECK_FALSE(sec.at(0).bOn);
+    CHECK_FALSE(sec.at(1).bOn);
+    CHECK(sec.at(1).strNote.contains(QStringLiteral("只拾取")));
+}
+
+TEST_CASE("Q9c-T6 wizard calib rows: a camera that only shoots parts gets a 料 row calibrated through its calib point; without one it cannot be calibrated and says to add one") {
+    qa::AssemblyDef d;
+    d.strTemplate = qa::kAsmTemplatePick;
+    qa::AsmPosition p;
+    p.strName = QStringLiteral("料1");
+    p.strCamera = QStringLiteral("料盘");
+    p.eRole = qa::AsmRole::Part;
+    p.nPoint = 1;
+    d.vecPositions << p;
+    QVector<AsmWizardCalibRow> rows = AsmWizardModel::calibRowsOf(d, {});
+    auto rowOf = [&rows](const QString& strTitle) -> const AsmWizardCalibRow* {
+        for (const AsmWizardCalibRow& r : rows) {
+            if (r.strTitle == strTitle) return &r;
+        }
+        return nullptr;
+    };
+    const AsmWizardCalibRow* pRow = rowOf(QStringLiteral("料盘 · 料"));
+    REQUIRE(pRow != nullptr);
+    CHECK_FALSE(pRow->bCanCalib);
+    CHECK(pRow->strStatus.contains(QStringLiteral("标定点")));
+    qa::AsmPosition c = p;   // 20261013 ZJH 加标定点
+    c.strName = QStringLiteral("标定点1");
+    c.eRole = qa::AsmRole::Calib;
+    c.nPoint = 0;
+    d.vecPositions << c;
+    rows = AsmWizardModel::calibRowsOf(d, {});
+    pRow = rowOf(QStringLiteral("料盘 · 料"));
+    REQUIRE(pRow != nullptr);
+    CHECK(pRow->bCanCalib);
+    CHECK_FALSE(pRow->bDone);
+    CHECK(pRow->strBasePosition == QStringLiteral("标定点1"));
+    AsmWizardCalibKey k;   // 20261013 ZJH 标过了：料读目标那份
+    k.strCamera = QStringLiteral("料盘");
+    k.eRole = qa::AsmRole::Target;
+    rows = AsmWizardModel::calibRowsOf(d, {k});
+    pRow = rowOf(QStringLiteral("料盘 · 料"));
+    REQUIRE(pRow != nullptr);
+    CHECK(pRow->bDone);
+    const AsmWizardCalibRow* pRot = rowOf(QStringLiteral("旋转中心"));
+    REQUIRE(pRot != nullptr);
+    CHECK(pRot->bDone);   // 20261013 ZJH 能标的都标了
+}
+
+TEST_CASE("Q9c-T6 wizard names and new rows: a role change to part names it 料k; pick-only adds parts then a calib point on the tray camera; part rows never count as paired points") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    m.setPositionCount(3);   // 20261013 ZJH 目标1 对象1 目标2
+    CHECK(m.defaultNameAfterRole(2, qa::AsmRole::Part, 1) == QStringLiteral("料1"));
+    m.setPick(true);         // 20261013 ZJH 加了料1（第 4 行）
+    REQUIRE(m.positionCount() == 4);
+    m.setPositionCount(5);   // 20261013 ZJH 新行：点 2 的对象（料不算点号：原来会算成第三点的目标）
+    const qa::AsmPosition& p5 = m.def().vecPositions.at(4);
+    CHECK(p5.eRole == qa::AsmRole::Object);
+    CHECK(p5.nPoint == 2);
+    QString strWhy;
+    AsmWizardModel k;   // 20261013 ZJH 只拾取：加的是料 2，再加是料盘相机上的标定点
+    k.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    REQUIRE(k.setTemplate(QStringLiteral("pick"), &strWhy));
+    REQUIRE(k.positionCount() == 1);
+    k.setPositionCount(2);
+    CHECK(k.def().vecPositions.at(1).eRole == qa::AsmRole::Part);
+    CHECK(k.def().vecPositions.at(1).nPoint == 2);
+    CHECK(k.def().vecPositions.at(1).strName == QStringLiteral("料2"));
+    k.setPositionCount(3);
+    CHECK(k.def().vecPositions.at(2).eRole == qa::AsmRole::Calib);
+    CHECK(k.def().vecPositions.at(2).strCamera == k.def().vecPositions.at(0).strCamera);
+    CHECK_MESSAGE(k.canAdvance(1, &strWhy), strWhy.toStdString());
+}

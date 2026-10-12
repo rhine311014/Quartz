@@ -18,7 +18,10 @@ bool fail(QString* pWhy, const QString& strWhy) {
 }
 
 // 20261011 ZJH 用途的显示词
-QString roleWord(assembly::AsmRole eRole) { return eRole == assembly::AsmRole::Target ? QCoreApplication::translate("AsmWizardModel", "目标") : QCoreApplication::translate("AsmWizardModel", "对象"); }
+QString roleWord(assembly::AsmRole eRole) {
+    if (eRole == assembly::AsmRole::Part) return QCoreApplication::translate("AsmWizardModel", "料");   // 20261013 ZJH Q9c-T6
+    return eRole == assembly::AsmRole::Target ? QCoreApplication::translate("AsmWizardModel", "目标") : QCoreApplication::translate("AsmWizardModel", "对象");
+}
 
 // 20261012 ZJH Q9b-T3 这台相机标定用哪个位置：标定点优先，其次点号最小的对象位置（同 assembly::asmCalibTargets；没有返回 nullptr）
 const assembly::AsmPosition* calibSourceOf(const assembly::AssemblyDef& def, const QString& strCam) {
@@ -103,6 +106,8 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_strName = assembly::nextAssemblyName(lstStations);                    // 20261011 ZJH 缺省名「装配N」
     m_strCreated.clear();                                                   // 20261011 ZJH 还没建
     m_def = assembly::defaultAssemblyDef(lstCameras, lstChannels);          // 20261011 ZJH 缺省定义
+    m_vecCoreMemo.clear();                                                  // 20261013 ZJH Q9c-T6 行记忆随新建清空
+    m_vecPartMemo.clear();
     m_signXyd = m_def.platform.sign;                                        // 20261011 ZJH Q4-T6 记下 XYθ 轴向
     m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);            // 20261012 ZJH Q4 评审 B-6：开新工位，UVW 记忆回 BV 缺省
     m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
@@ -172,6 +177,95 @@ void AsmWizardModel::setPosition(int nRow, const assembly::AsmPosition& pos) {
 }
 
 void AsmWizardModel::setRecheck(bool bOn) { m_def.sections.bRecheck = bOn; }   // 20261011 ZJH 复检段
+
+QString AsmWizardModel::templateId() const {
+    if (m_def.strTemplate == assembly::kAsmTemplatePlace) return QStringLiteral("place");   // 20261013 ZJH 贴装
+    if (m_def.strTemplate == assembly::kAsmTemplatePick) return QStringLiteral("pick");     // 20261013 ZJH 只拾取
+    return QStringLiteral("guide");                                                         // 20261013 ZJH 引导对位（含读进来的老方案）
+}
+
+bool AsmWizardModel::setTemplate(const QString& strId, QString* pWhy) {
+    QString strTpl;   // 20261013 ZJH 方案里的写法
+    if (strId == QStringLiteral("guide")) strTpl = assembly::kAsmTemplateGuide;
+    else if (strId == QStringLiteral("place")) strTpl = assembly::kAsmTemplatePlace;
+    else if (strId == QStringLiteral("pick")) strTpl = assembly::kAsmTemplatePick;
+    else return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "工艺模板「%1」不认识").arg(strId));
+    m_def.strTemplate = strTpl;
+    if (strTpl == assembly::kAsmTemplatePick) m_def.sections.bPick = true;   // 20261013 ZJH 只拾取：开关也记成开（换回引导 / 贴装时拾取还按着）
+    adaptRows();
+    return true;
+}
+
+void AsmWizardModel::setPick(bool bOn) {
+    if (!bOn && m_def.strTemplate == assembly::kAsmTemplatePick) return;   // 20261013 ZJH 只拾取时拾取段关不掉
+    m_def.sections.bPick = bOn;
+    adaptRows();
+}
+
+void AsmWizardModel::adaptRows() {
+    auto isCore = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object; };
+    auto isPart = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Part; };
+    QVector<assembly::AsmPosition>& vec = m_def.vecPositions;   // 20261013 ZJH 草稿的位置表
+    if (!m_def.hasCore()) {
+        // 20261013 ZJH 只拾取：目标 / 对象行收进记忆（只拾取不许有它们）
+        QVector<assembly::AsmPosition> keep;
+        for (const assembly::AsmPosition& p : vec) {
+            if (isCore(p)) m_vecCoreMemo.push_back(p);
+            else keep.push_back(p);
+        }
+        vec = keep;
+    } else if (std::none_of(vec.cbegin(), vec.cend(), isCore)) {
+        // 20261013 ZJH 有核心段却一行目标 / 对象都没有：先还记忆里的，没有记忆按缺省加「目标1 / 对象1」（放在最前）
+        QVector<assembly::AsmPosition> core = m_vecCoreMemo;
+        m_vecCoreMemo.clear();
+        if (core.isEmpty()) {
+            const assembly::AssemblyDef d = assembly::defaultAssemblyDef(m_lstCameras, {});   // 20261013 ZJH 缺省那一对（名字、相机、点号）
+            core = d.vecPositions;
+        }
+        vec = core + vec;
+    }
+    if (m_def.hasPick()) {
+        // 20261013 ZJH 拾取段：没有料先还记忆里的，没有记忆加「料1」
+        if (std::none_of(vec.cbegin(), vec.cend(), isPart)) {
+            if (!m_vecPartMemo.isEmpty()) {
+                vec += m_vecPartMemo;
+                m_vecPartMemo.clear();
+            } else {
+                vec.push_back(partRow(1));
+            }
+        }
+    } else {
+        // 20261013 ZJH 没有拾取段：料行收进记忆（料只在拾取段拍）
+        QVector<assembly::AsmPosition> keep;
+        for (const assembly::AsmPosition& p : vec) {
+            if (isPart(p)) m_vecPartMemo.push_back(p);
+            else keep.push_back(p);
+        }
+        vec = keep;
+    }
+    while (vec.size() > assembly::kAsmMaxPositions) vec.removeLast();   // 20261013 ZJH 位置数上限（还回来的行太多时极少见）
+}
+
+assembly::AsmPosition AsmWizardModel::partRow(int nMark) const {
+    assembly::AsmPosition p;   // 20261013 ZJH 一行料
+    p.eRole = assembly::AsmRole::Part;
+    p.nPoint = std::clamp(nMark, 1, assembly::kAsmMaxPartMarks);
+    auto taken = [this](const QString& str) {
+        return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&str](const assembly::AsmPosition& q) { return q.strName == str; });
+    };
+    QString strName = QStringLiteral("料%1").arg(p.nPoint);   // i18n: skip（位置名是数据）
+    for (int k = 1; taken(strName); ++k) strName = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
+    p.strName = strName;
+    // 20261013 ZJH 相机：先挑一台表里还没用的（料盘相机多半单独一台），都用了取第一台
+    for (const QString& strCam : m_lstCameras) {
+        if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&strCam](const assembly::AsmPosition& q) { return q.strCamera == strCam; })) {
+            p.strCamera = strCam;
+            break;
+        }
+    }
+    if (p.strCamera.isEmpty() && !m_lstCameras.isEmpty()) p.strCamera = m_lstCameras.first();
+    return p;
+}
 void AsmWizardModel::setLoop(bool bOn) { m_def.sections.bLoop = bOn; }         // 20261011 ZJH 闭环段
 
 void AsmWizardModel::setSign(int nAxis, int nSign) {
@@ -376,7 +470,17 @@ QString AsmWizardModel::motionId() const {
     return QStringLiteral("sim");   // 20261011 ZJH 仿真（读进来的「无」也按仿真显示）
 }
 
-QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const { return assembly::asmTemplateChoices(); }
+QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const {
+    QVector<assembly::AsmChoice> vec = assembly::asmTemplateChoices();   // 20261013 ZJH 四个都能选
+    for (assembly::AsmChoice& c : vec) {
+        // 20261013 ZJH Q9c-T6 只拾取时复检不可选（复检是贴完再拍对象）
+        if (c.strId == QStringLiteral("recheck") && !m_def.hasCore()) {
+            c.bAvailable = false;
+            c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "只拾取没有复检段（复检是贴完再拍对象：先按引导对位或贴装）");
+        }
+    }
+    return vec;
+}
 QVector<assembly::AsmChoice> AsmWizardModel::platformChoices() const { return assembly::asmPlatformChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assembly::asmMountChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
@@ -495,18 +599,21 @@ bool AsmWizardModel::goTo(int nStep) {
 QVector<AsmBoardColumn> AsmWizardModel::previewColumns() const { return asmBoardColumns(m_def); }   // 20261011 ZJH 与阶段板同一套列
 
 QVector<AsmWizardSection> AsmWizardModel::sections() const {
-    AsmWizardSection loop;                                     // 20261011 ZJH 闭环段：这里能开关
+    AsmWizardSection loop;                                     // 20261011 ZJH 闭环段：这里能开关（20261013 ZJH Q9c-T6 只有引导对位能开关）
     loop.eSection = assembly::AsmSection::Loop;
     loop.strLabel = QCoreApplication::translate("AsmWizardModel", "闭环对位");
-    loop.bOn = m_def.sections.bLoop;
-    loop.bEditable = true;
-    loop.strNote = QCoreApplication::translate("AsmWizardModel", "关掉：「全流程」发不了，PLC 用「计算」自己走位");
+    loop.bOn = m_def.hasLoop();
+    loop.bEditable = m_def.strTemplate == assembly::kAsmTemplateGuide;
+    loop.strNote = m_def.strTemplate == assembly::kAsmTemplatePlace ? QCoreApplication::translate("AsmWizardModel", "贴装不生成闭环段：零件放下后上看相机拍不到它")
+                   : m_def.strTemplate == assembly::kAsmTemplatePick ? QCoreApplication::translate("AsmWizardModel", "只拾取没有闭环段")
+                                                                     : QCoreApplication::translate("AsmWizardModel", "关掉：「全流程」发不了，PLC 用「计算」自己走位");
     AsmWizardSection recheck;                                  // 20261011 ZJH 复检段：随第 1 步的勾选
     recheck.eSection = assembly::AsmSection::Recheck;
     recheck.strLabel = QCoreApplication::translate("AsmWizardModel", "复检");
-    recheck.bOn = m_def.sections.bRecheck;
+    recheck.bOn = m_def.hasRecheck();
     recheck.bEditable = false;
-    recheck.strNote = QCoreApplication::translate("AsmWizardModel", "在第 1 步勾「复检」");
+    recheck.strNote = m_def.hasCore() ? QCoreApplication::translate("AsmWizardModel", "在第 1 步勾「复检」")
+                                      : QCoreApplication::translate("AsmWizardModel", "只拾取没有复检段");
     return {loop, recheck};   // 20261011 ZJH 交回
 }
 
@@ -557,6 +664,24 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
                 r.strStatus = doneText(*pK);
             } else {
                 r.strStatus = QCoreApplication::translate("AsmWizardModel", "未做（随对象一起标）");
+            }
+            rows.push_back(r);
+        }
+        // 20261013 ZJH Q9c-T6 只拍料（没有目标 / 对象位置）的相机：一行「料」——标定点标（存目标那份，料读它）；没有标定点标不了
+        if (hasRole(strCam, assembly::AsmRole::Part) && !bHasObject && !hasRole(strCam, assembly::AsmRole::Target)) {
+            AsmWizardCalibRow r;   // 20261013 ZJH 料行
+            r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(assembly::AsmRole::Part));
+            const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Target);   // 20261013 ZJH 料读目标那份
+            r.bDone = pK != nullptr;
+            if (bHasCalibPos) {
+                bAnyObject = true;
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做（用标定点标：平台 / 机械手带 Mark 进这台相机的视野）");
+                bAllObjectDone = bAllObjectDone && r.bDone;
+                fillBase(def, strCam, &r);   // 20261013 ZJH 基准位挂在标定点上
+            } else {
+                r.bCanCalib = false;
+                r.strStatus = pK ? doneText(*pK)
+                                 : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍料——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）");
             }
             rows.push_back(r);
         }
@@ -622,8 +747,8 @@ bool AsmWizardModel::clearCalibBase(const QString& strPosition) {
 QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const {
     if (nRow < 0 || nRow >= m_def.vecPositions.size()) return QString();   // 20261013 ZJH 越界
     const QString strNow = m_def.vecPositions.at(nRow).strName;           // 20261013 ZJH 现在的名字
-    // 20261013 ZJH 缺省名字的样子（数据，不译）：目标N / 对象N / 标定点k / 位置k
-    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|位置)\\d+$"));   // i18n: skip（位置名是数据）
+    // 20261013 ZJH 缺省名字的样子（数据，不译）：目标N / 对象N / 标定点k / 位置k；20261013 ZJH Q9c-T6 加料k
+    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|料|位置)\\d+$"));   // i18n: skip（位置名是数据）
     if (!s_reDefault.match(strNow).hasMatch()) return QString();          // 20261013 ZJH 用户起过的名字：不动
     auto taken = [this, nRow](const QString& str) {
         for (int i = 0; i < m_def.vecPositions.size(); ++i) {
@@ -637,6 +762,10 @@ QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, 
             strNew = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
             if (!taken(strNew)) break;
         }
+    } else if (eRole == assembly::AsmRole::Part) {
+        // 20261013 ZJH Q9c-T6 料：「料k」（k = Mark 序号）；占了用「位置k」
+        strNew = QStringLiteral("料%1").arg(nPoint);   // i18n: skip（位置名是数据）
+        for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
     } else {
         strNew = (eRole == assembly::AsmRole::Target ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(nPoint);   // i18n: skip（位置名是数据）
         for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
@@ -646,11 +775,29 @@ QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, 
 
 assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
     // 20261012 ZJH Q9b-T3 按现有的目标 / 对象行推算（标定点不配对，不占「两行一个点」的位子）
-    int nPaired = 0;   // 20261012 ZJH 目标 / 对象行数
-    for (const assembly::AsmPosition& q : m_def.vecPositions) {
-        if (q.eRole != assembly::AsmRole::Calib) ++nPaired;
-    }
     (void)nIndex;      // 20261012 ZJH 加在表尾（下标只用来认「第几行」，推算看现有行）
+    // 20261013 ZJH Q9c-T6 只拾取：加的是料（下一个空着的 Mark 序号）；两个都有了加标定点（料盘相机要靠它标）
+    if (!m_def.hasCore()) {
+        const int nMark = assembly::asmPairPoint(m_def, -1, assembly::AsmRole::Part);   // 20261013 ZJH 第一个没用的序号（都用了给 2）
+        const bool bBoth = std::count_if(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(),
+                                         [](const assembly::AsmPosition& q) { return q.eRole == assembly::AsmRole::Part; }) >= assembly::kAsmMaxPartMarks;
+        if (!bBoth) return partRow(nMark);
+        assembly::AsmPosition c = partRow(1);   // 20261013 ZJH 借料的相机挑法；改成标定点
+        c.eRole = assembly::AsmRole::Calib;
+        c.nPoint = 0;
+        for (const assembly::AsmPosition& q : m_def.vecPositions) {   // 20261013 ZJH 标定点放在料盘相机上
+            if (q.eRole == assembly::AsmRole::Part) { c.strCamera = q.strCamera; break; }
+        }
+        for (int k = 1;; ++k) {   // 20261013 ZJH 「标定点k」第一个空着的
+            c.strName = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
+            if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&c](const assembly::AsmPosition& q) { return q.strName == c.strName; })) break;
+        }
+        return c;
+    }
+    int nPaired = 0;   // 20261012 ZJH 目标 / 对象行数（20261013 ZJH Q9c-T6 料也不算：它的点号是 Mark 序号）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole == assembly::AsmRole::Target || q.eRole == assembly::AsmRole::Object) ++nPaired;
+    }
     assembly::AsmPosition p;                                                           // 20261011 ZJH 新行
     p.nPoint = std::min(nPaired / 2 + 1, assembly::kAsmMaxPoints);                      // 20261011 ZJH 两行一个点
     p.eRole = nPaired % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; // 20261011 ZJH 先目标后对象

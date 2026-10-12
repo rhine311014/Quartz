@@ -142,8 +142,9 @@ QString settingsText(const AssemblyDef& def) {
     if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1：%2)").arg(def.robotReq.strChannel, robotReqText(def.robotReq));   // 20261012 ZJH Q9a 评审 B-I3   // i18n: skip（审计照旧中文）
     const QString strTrigger = lstTrigger.isEmpty() ? QStringLiteral("手动") : lstTrigger.join(QLatin1Char('+'));   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
-    return QStringLiteral("平台 %1；运动 %2；触发 %3；闭环段 %4、复检段 %5")   // i18n: skip（审计照旧中文）
-        .arg(platformText(def), strMotion, strTrigger, gen(def.sections.bLoop), gen(def.sections.bRecheck));
+    // 20261013 ZJH Q9c-T6 带模板；各段按模板问生成没有（贴装 / 只拾取的开关不作数），加拾取段
+    return QStringLiteral("模板 %1；平台 %2；运动 %3；触发 %4；闭环段 %5、复检段 %6、拾取段 %7")   // i18n: skip（审计照旧中文）
+        .arg(def.strTemplate, platformText(def), strMotion, strTrigger, gen(def.hasLoop()), gen(def.hasRecheck()), gen(def.hasPick()));
 }
 
 }   // namespace
@@ -305,7 +306,8 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     } else {
         merged.robotReq = def.robotReq;                        // 20261012 ZJH 整段
     }
-    merged.sections = def.sections;                            // 20261011 ZJH 可选工段
+    merged.sections = def.sections;                            // 20261011 ZJH 可选工段（20261013 ZJH Q9c-T6 含拾取段）
+    merged.strTemplate = def.strTemplate;                      // 20261013 ZJH Q9c-T6 工艺模板（向导第 1 步的芯片；原来取方案现行那份，建好后改模板不生效）
     // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
     if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
     // 20261011 ZJH 设置变了另记一条审计（位置表的改动 applyPositionTable 已记）
@@ -341,7 +343,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
            && a.robotReq.bEnabled == b.robotReq.bEnabled
            && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
-           && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
+           && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck
+           && a.sections.bPick == b.sections.bPick && a.strTemplate == b.strTemplate;   // 20261013 ZJH Q9c-T6 拾取段与模板（只改它们的提交原来会被当成没改）
 }
 
 int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
@@ -379,15 +382,24 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
 }
 
 QVector<AsmChoice> asmTemplateChoices() {
-    // 20261011 ZJH 引导对位固定勾上；复检可关（= 不生成复检段）；拾取 / 贴装是机械手引导的模板（Q9）
+    // 20261011 ZJH 引导对位、复检；20261013 ZJH Q9c-T6 贴装、拾取放开（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、裁定 Q9c-R1）：
+    // 引导对位 / 贴装是核心（互斥），拾取、复检叠加；组合规则（只拾取时复检不可选）由向导模型按草稿判
     return {
         choice(QStringLiteral("guide"), QCoreApplication::translate("AsmCreate", "引导对位"), true, QString()),
+        choice(QStringLiteral("place"), QCoreApplication::translate("AsmCreate", "贴装"), true, QString()),
+        choice(QStringLiteral("pick"), QCoreApplication::translate("AsmCreate", "拾取"), true, QString()),
         choice(QStringLiteral("recheck"), QCoreApplication::translate("AsmCreate", "复检"), true, QString()),
-        choice(QStringLiteral("pick"), QCoreApplication::translate("AsmCreate", "拾取"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "拾取模板（机械手引导）"), QStringLiteral("Q9b"))),   // 20261012 ZJH Q9 拆段：拾取在 Q9b
-        choice(QStringLiteral("place"), QCoreApplication::translate("AsmCreate", "贴装"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "贴装模板（机械手引导）"), QStringLiteral("Q9b"))),   // 20261012 ZJH Q9 拆段：贴装在 Q9b
     };
+}
+
+QString asmTemplateText(const AssemblyDef& def) {
+    // 20261013 ZJH 核心那一项
+    QString str = def.strTemplate == kAsmTemplatePlace  ? QCoreApplication::translate("AsmCreate", "贴装")
+                  : def.strTemplate == kAsmTemplatePick ? QCoreApplication::translate("AsmCreate", "拾取")
+                                                        : QCoreApplication::translate("AsmCreate", "引导对位");
+    if (def.hasCore() && def.hasPick()) str += QCoreApplication::translate("AsmCreate", " + 拾取");   // 20261013 ZJH 叠加的拾取段
+    if (def.hasRecheck()) str += QCoreApplication::translate("AsmCreate", " + 复检");                 // 20261013 ZJH 叠加的复检段
+    return str;
 }
 
 QVector<AsmChoice> asmPlatformChoices() {

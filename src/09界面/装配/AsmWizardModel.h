@@ -90,6 +90,11 @@ public:
     // 用户起过的名字不动（交回空）；新名字同 newRow 的规则（标定点按「标定点k」第一个空着的）
     QString defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const;
     void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
+    // ---- 20261013 ZJH Q9c-T6 工艺模板（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、§7）----
+    QString templateId() const;                                       // guide（引导对位）/ place（贴装）/ pick（只拾取）
+    // 换核心：guide / place / pick（只拾取时拾取段恒在）；行跟着调（见 adaptRows）。认不出返回假并说原因
+    bool setTemplate(const QString& strId, QString* pWhy);
+    void setPick(bool bOn);                                           // 拾取段（只拾取时关不掉：不理）；行跟着调
     void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
     void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理；20261012 ZJH Q9a 机械手改控制器 X / Y / Rz 的方向）
     align::AxisSign shownSign() const;                                // 20261012 ZJH Q9a 轴向按钮显示的那份：XYθ 逻辑轴向、θXY / 机械手物理轴向（UVW 没有，返回逻辑轴向）
@@ -159,6 +164,12 @@ public:
 
 private:
     assembly::AsmPosition newRow(int nIndex) const;   // 第 nIndex 行（0 起）的缺省
+    // 20261013 ZJH Q9c-T6 行随模板与拾取段调整：没有核心段时目标 / 对象行挪进记忆、有核心段却一行没有时还回来（没记忆按缺省加一对）；
+    // 拾取段开着没有料加「料1」、关着料行挪进记忆（再开时还回来）——来回切换不丢用户填的行
+    void adaptRows();
+    assembly::AsmPosition partRow(int nMark) const;   // 20261013 ZJH Q9c-T6 一行料（Mark 序号、缺省名「料k」、相机挑一台没被用的）
+    QVector<assembly::AsmPosition> m_vecCoreMemo;     // 20261013 ZJH Q9c-T6 换成只拾取时收起来的目标 / 对象行
+    QVector<assembly::AsmPosition> m_vecPartMemo;     // 20261013 ZJH Q9c-T6 关掉拾取段时收起来的料行
 
     QStringList m_lstStations;             // 方案里的工位名
     QStringList m_lstCameras;              // 相机名
