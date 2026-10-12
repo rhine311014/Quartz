@@ -290,7 +290,6 @@ QJsonObject writeSlot(const AsmSlot& s) {
     return o;                                                   // 20261011 ZJH 返回
 }
 
-// 20261010 ZJH 读运动输出段（含仿真平台）
 // 20261012 ZJH Q8 读机台设置（键 machine：{dxf: {file, source, follow, x, y, deg}, robot: {on, x, y, rMin, rMax}}）。
 // 缺键取缺省；类型不对点名完整路径（machine.dxf.x 这样）；范围不在这里核（validate 管，见 AsmMachineDef 头注）
 bool readMachine(const QJsonObject& o, AsmMachineDef* pOut, QString* pErr) {
@@ -357,6 +356,7 @@ QJsonObject writeMachine(const AsmMachineDef& m) {
     return o;   // 20261012 ZJH 交回
 }
 
+// 20261010 ZJH 读运动输出段（含仿真平台）
 bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     AsmMotionDef m;   // 20261010 ZJH 缺省值起
     QString strKind = motionKey(m.eKind);   // 20261010 ZJH 种类写法（缺省 none）
@@ -483,7 +483,14 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readBool(oSec, QStringLiteral("loop"), QStringLiteral("sections.loop"), &d.sections.bLoop, pErr)) return false;
     if (!readBool(oSec, QStringLiteral("recheck"), QStringLiteral("sections.recheck"), &d.sections.bRecheck, pErr)) return false;
     // 20261012 ZJH Q8 机台设置（缺 = 缺省；类型不对点名完整路径）
-    if (!readMachine(o, &d.machine, pErr)) return false;
+    // 20261012 ZJH Q8 评审 A-I3：machine 段读坏只丢这一段（只管显示，不能让工位装不上，ADR 0015）——取缺省、原值留进 extra 原样往返、
+    // 原因记在 strMachineErr 交给示意说明；用户在机台页改一次设置时 setAssemblyMachine 用新值覆盖
+    QString strMachineErr;   // 20261012 ZJH 读坏的原因
+    if (!readMachine(o, &d.machine, &strMachineErr)) {
+        d.machine = AsmMachineDef();
+        d.strMachineErr = strMachineErr;
+        d.extra.insert(QStringLiteral("machine"), o.value(QStringLiteral("machine")));
+    }
     *pOut = d;     // 20261010 ZJH 全部读成才写出（失败不改输出）
     return true;   // 20261010 ZJH 成功
 }
@@ -809,7 +816,7 @@ bool AsmMachineDef::validate(QString* pErr) const {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "机械手基座 (%1, %2) 超出 ±100000 mm").arg(dRobotX).arg(dRobotY));
     }
     if (!(dRobotRMin >= 0.0 && dRobotRMin < dRobotRMax && dRobotRMax <= kRobotMaxMm)) {
-        return fail(pErr, QCoreApplication::translate("AssemblyDef", "机械手范围要满足 0 ≤ 内径 < 外径 ≤ 5000 mm（现在内径 %1、外径 %2）")
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "机械手范围要满足 0 ≤ 内半径 < 外半径 ≤ 5000 mm（现在内半径 %1、外半径 %2）")
                               .arg(dRobotRMin).arg(dRobotRMax));
     }
     // 20261012 ZJH ④ 文件名：只许裸文件名（文件拷在工位数据目录里，带路径就可能指到别处）
@@ -834,7 +841,10 @@ bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const
     if (!machine.validate(pErr)) return false;   // 20261012 ZJH 设置不合法：方案不动（不钳位，裁定 Q8-R7）
     AssemblyDef def;   // 20261012 ZJH 现行定义
     if (!assemblyDefOf(*pSt, &def, pErr)) return false;   // 20261012 ZJH 读不出：方案不动
-    if (def.machine == machine) return true;             // 20261012 ZJH 本来就是：不置脏
+    const bool bHadRaw = def.extra.contains(QStringLiteral("machine"));   // 20261012 ZJH Q8 评审 A-I3：读坏时留着的原值
+    if (def.machine == machine && !bHadRaw) return true;  // 20261012 ZJH 本来就是：不置脏
+    def.extra.remove(QStringLiteral("machine"));         // 20261012 ZJH 读坏留着的原值作废（用户给了新设置）
+    def.strMachineErr.clear();
     def.machine = machine;                               // 20261012 ZJH 换上
     storeAssemblyDef(pSt, def);                          // 20261012 ZJH 写回工位 extra
     pSol->markDirty();                                   // 20261012 ZJH 置脏（关程序时提示保存）

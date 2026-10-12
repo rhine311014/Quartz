@@ -251,6 +251,19 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             walk.vecCams[c].vecAxes.push_back(cap.axis);
         }
     }
+    // 20261012 ZJH Q8 评审 A-M3：走位前没取到图幅的（端口还没缓存帧、相机报不出宽高），走完 12 步再取一次——这时端口已缓存了帧尺寸、不阻塞
+    if (align::IPositionPort* pPort = pRt->positionPort()) {
+        for (int c = 0; c < walk.vecCams.size(); ++c) {
+            AsmCalibCamWalk& cw = walk.vecCams[c];   // 20261012 ZJH 这台相机（与 vecTargets 同序）
+            if (cw.nImageW > 0 && cw.nImageH > 0) continue;   // 20261012 ZJH 已有
+            int nW = 0, nH = 0;   // 20261012 ZJH 宽、高
+            QString strSizeErr;   // 20261012 ZJH 取不到的原因（不拦标定）
+            if (pPort->imageSize(vecTargets.at(c).pos.strStation, &nW, &nH, bStop, &strSizeErr)) {
+                cw.nImageW = nW;
+                cw.nImageH = nH;
+            }
+        }
+    }
     // 20261011 ZJH ④ 求精：逐台相机，按到目前为止的 B 估计走 3 步（每台相机的旋转中心估计不同，不能一起走）
     for (int c = 0; c < walk.vecCams.size(); ++c) {
         for (int r = 0; r < s.nRefineTimes; ++r) {

@@ -28,69 +28,69 @@ class AsmCalibStore;
 
 // 20261012 ZJH 一台相机一份标定的视野（机台系 mm）
 struct AsmMachineFov {
-    QString                    strCamera;                   // 相机名
-    AsmRole                    eRole = AsmRole::Object;     // 用的哪一份标定（对象；只有目标那份、或目标那份与对象不同时为目标）
-    bool                       bHasSize = false;            // 标定里有图幅（假 = 四角没算，中心取基准点）
-    std::array<align::Vec2, 4> arrCorner{};                 // 四角：图像左上 → 右上 → 右下 → 左下（像素外沿，HALCON 口径）
-    align::Vec2                vCenter;                     // 视野中心（四角平均；没图幅 = 基准点）
-    align::Vec2                vBench;                      // 基准 Mark（标定的 m 点）
-    QStringList                lstPositions;                // 用这台相机这一份标定的位置名（位置表顺序）
+    QString                    strCamera;                   // 20261012 ZJH 相机名
+    AsmRole                    eRole = AsmRole::Object;     // 20261012 ZJH 用的哪一份标定（对象；只有目标那份、或目标那份与对象不同时为目标）
+    bool                       bHasSize = false;            // 20261012 ZJH 标定里有图幅（假 = 四角没算，中心取基准点）
+    std::array<align::Vec2, 4> arrCorner{};                 // 20261012 ZJH 四角：图像左上 → 右上 → 右下 → 左下（像素外沿，HALCON 口径）
+    align::Vec2                vCenter;                     // 20261012 ZJH 视野中心（四角平均；没图幅 = 基准点）
+    align::Vec2                vBench;                      // 20261012 ZJH 基准 Mark（标定的 m 点）
+    QStringList                lstPositions;                // 20261012 ZJH 用这台相机这一份标定的位置名（位置表顺序）
 };
 
 // 20261012 ZJH 一个 Mark（机台系）
 struct AsmMachineMark {
-    AsmRole     eRole = AsmRole::Target;   // 目标 / 对象
-    int         nPoint = 1;                // 点号
-    align::Vec2 vPos;                      // 位置（mm）
-    double      dDeg = 0.0;                // 角度（度，平台口径：顺时针为正）
-    QString     strPosition;               // 拍照位置名
+    AsmRole     eRole = AsmRole::Target;   // 20261012 ZJH 目标 / 对象
+    int         nPoint = 1;                // 20261012 ZJH 点号
+    align::Vec2 vPos;                      // 20261012 ZJH 位置（mm）
+    double      dDeg = 0.0;                // 20261012 ZJH 角度（度，平台口径：顺时针为正）
+    QString     strPosition;               // 20261012 ZJH 拍照位置名
 };
 
 // 20261012 ZJH 一条基线：同用途的两个 Mark 相连
 struct AsmMachineBaseline {
-    AsmRole     eRole = AsmRole::Target;   // 目标 / 对象
-    int         nFrom = 0;                 // 起点点号
-    int         nTo = 0;                   // 终点点号
-    align::Vec2 vA;                        // 起点位置
-    align::Vec2 vB;                        // 终点位置
-    double      dLengthMm = 0.0;           // 长度（mm）
+    AsmRole     eRole = AsmRole::Target;   // 20261012 ZJH 目标 / 对象
+    int         nFrom = 0;                 // 20261012 ZJH 起点点号
+    int         nTo = 0;                   // 20261012 ZJH 终点点号
+    align::Vec2 vA;                        // 20261012 ZJH 起点位置
+    align::Vec2 vB;                        // 20261012 ZJH 终点位置
+    double      dLengthMm = 0.0;           // 20261012 ZJH 长度（mm）
 };
 
 // 20261012 ZJH 运控平台的一根轴（零位）
 struct AsmMachineAxis {
-    QString     strName;        // 轴名（数据，不译）
-    align::Vec2 vAt;            // 画在哪（XYθ / θXY：原点；UVW：连接点）
-    align::Vec2 vDir;           // 正向（单位向量；角度轴为零向量）
-    bool        bAngle = false; // 角度轴（画转向弧）
-    int         nSign = 1;      // 角度轴的转向：+1 = 正向顺时针，−1 = 逆时针
+    QString     strName;        // 20261012 ZJH 轴名（数据，不译）
+    align::Vec2 vAt;            // 20261012 ZJH 画在哪（XYθ / θXY：原点；UVW：连接点）
+    align::Vec2 vDir;           // 20261012 ZJH 正向（单位向量；角度轴为零向量）
+    bool        bAngle = false; // 20261012 ZJH 角度轴（画转向弧）
+    int         nSign = 1;      // 20261012 ZJH 角度轴的转向：+1 = 正向顺时针，−1 = 逆时针
 };
 
 // 20261012 ZJH 一个装配工位的机台示意
 struct AsmMachineScene {
-    QVector<AsmMachineFov>        vecFov;                          // 相机视野
-    QVector<AsmMachineMark>       vecMarks;                        // Mark（目标在前、对象在后，各按点号升序）
-    QVector<AsmMachineBaseline>   vecBaselines;                    // 基线（目标在前）
-    bool                          bHasRotNow = false;              // 最近一次拍照的轴位不在零位（另画一个旋转中心）
-    align::Vec2                   vRotNow;                         // 那时的旋转中心（零位的恒为原点）
-    align::StageKind              eStage = align::StageKind::Xyd;  // 运控平台构型
-    QVector<AsmMachineAxis>       vecAxes;                         // 运控平台的轴
-    QVector<align::Vec2>          vecTable;                        // UVW 台面框四角（不是 UVW 为空）
-    bool                          bRobot = false;                  // 画机械手工作范围
-    align::Vec2                   vRobot;                          // 机械手基座
-    double                        dRobotRMin = 0.0;                // 内径（mm）
-    double                        dRobotRMax = 0.0;                // 外径（mm）
-    QVector<QVector<align::Vec2>> vecOutline;                      // 工件外形折线（机台系）
-    QStringList                   lstNotes;                        // 说明：缺了什么（逐条点名）
+    QVector<AsmMachineFov>        vecFov;                          // 20261012 ZJH 相机视野
+    QVector<AsmMachineMark>       vecMarks;                        // 20261012 ZJH Mark（目标在前、对象在后，各按点号升序）
+    QVector<AsmMachineBaseline>   vecBaselines;                    // 20261012 ZJH 基线（目标在前）
+    bool                          bHasRotNow = false;              // 20261012 ZJH 最近一次拍照的轴位不在零位（另画一个旋转中心）
+    align::Vec2                   vRotNow;                         // 20261012 ZJH 那时的旋转中心（零位的恒为原点）
+    align::StageKind              eStage = align::StageKind::Xyd;  // 20261012 ZJH 运控平台构型
+    QVector<AsmMachineAxis>       vecAxes;                         // 20261012 ZJH 运控平台的轴
+    QVector<align::Vec2>          vecTable;                        // 20261012 ZJH UVW 台面框四角（不是 UVW 为空）
+    bool                          bRobot = false;                  // 20261012 ZJH 画机械手工作范围
+    align::Vec2                   vRobot;                          // 20261012 ZJH 机械手基座
+    double                        dRobotRMin = 0.0;                // 20261012 ZJH 内径（mm）
+    double                        dRobotRMax = 0.0;                // 20261012 ZJH 外径（mm）
+    QVector<QVector<align::Vec2>> vecOutline;                      // 20261012 ZJH 工件外形折线（机台系）
+    QStringList                   lstNotes;                        // 20261012 ZJH 说明：缺了什么（逐条点名）
     AsmMachineDef                 machine;                         // 20261012 ZJH T5 算这份示意时的机台设置（界面设置栏据此回填）
 };
 
 // 20261012 ZJH 算示意要的输入（指针可空：没有就不画那一类，说明里写清）
 struct AsmMachineInput {
-    const AssemblyDef*   pDef = nullptr;     // 装配定义（必给；空 = 只出一条说明）
-    const AsmCalibStore* pCalib = nullptr;   // 标定库（空 = 没有标定）
-    const AsmVarsData*   pVars = nullptr;    // 引擎变量（空 = 没拍过）
-    const AsmDxfShape*   pDxf = nullptr;     // 工件外形（空 = 没导入或读不出）
-    QString              strDxfErr;          // 工件外形读不出的原因（非空时写进说明）
+    const AssemblyDef*   pDef = nullptr;     // 20261012 ZJH 装配定义（必给；空 = 只出一条说明）
+    const AsmCalibStore* pCalib = nullptr;   // 20261012 ZJH 标定库（空 = 没有标定）
+    const AsmVarsData*   pVars = nullptr;    // 20261012 ZJH 引擎变量（空 = 没拍过）
+    const AsmDxfShape*   pDxf = nullptr;     // 20261012 ZJH 工件外形（空 = 没导入或读不出）
+    QString              strDxfErr;          // 20261012 ZJH 工件外形读不出的原因（非空时写进说明）
 };
 
 // 20261012 ZJH 算一个装配工位的机台示意（纯函数）

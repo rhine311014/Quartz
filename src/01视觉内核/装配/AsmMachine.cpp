@@ -8,6 +8,7 @@
 #include "AssemblyDef.h"            // 装配定义：位置表、逻辑平台
 
 #include <QCoreApplication>   // QCoreApplication::translate：说明文字
+#include <algorithm>          // 20261012 ZJH Q8 评审 A-M10：std::min / std::max
 #include <cmath>              // std::hypot / std::isfinite
 
 namespace quartz::assembly {
@@ -15,13 +16,14 @@ namespace quartz::assembly {
 namespace {
 
 // 20261012 ZJH 两份标定逐数相同（像素 → 平台用到的几项 + 图幅）：「目标沿用对象」时就是这样
-bool sameCalib(const align::CalibInfo& a, const AsmCalibExtra& ea, const align::CalibInfo& b, const AsmCalibExtra& eb) {
-    return a.h.arrH == b.h.arrH                                                                    // 20261012 ZJH 单应矩阵
-           && a.vBenchPlatform.dX == b.vBenchPlatform.dX && a.vBenchPlatform.dY == b.vBenchPlatform.dY   // 20261012 ZJH B
-           && a.vBenchImage.dX == b.vBenchImage.dX && a.vBenchImage.dY == b.vBenchImage.dY               // 20261012 ZJH m
-           && a.axisBench.dX == b.axisBench.dX && a.axisBench.dY == b.axisBench.dY && a.axisBench.dD == b.axisBench.dD   // 20261012 ZJH Q
-           && a.dImageToPlatformDeg == b.dImageToPlatformDeg                                       // 20261012 ZJH φ
-           && ea.nImageW == eb.nImageW && ea.nImageH == eb.nImageH;                                // 20261012 ZJH 图幅
+bool sameCalib(const align::CalibInfo& infoA, const AsmCalibExtra& exA, const align::CalibInfo& infoB, const AsmCalibExtra& exB) {
+    return infoA.h.arrH == infoB.h.arrH                                                                                  // 20261012 ZJH 单应矩阵
+           && infoA.vBenchPlatform.dX == infoB.vBenchPlatform.dX && infoA.vBenchPlatform.dY == infoB.vBenchPlatform.dY   // 20261012 ZJH B
+           && infoA.vBenchImage.dX == infoB.vBenchImage.dX && infoA.vBenchImage.dY == infoB.vBenchImage.dY               // 20261012 ZJH m
+           && infoA.axisBench.dX == infoB.axisBench.dX && infoA.axisBench.dY == infoB.axisBench.dY
+           && infoA.axisBench.dD == infoB.axisBench.dD                                                                   // 20261012 ZJH Q
+           && infoA.dImageToPlatformDeg == infoB.dImageToPlatformDeg                                                     // 20261012 ZJH φ
+           && exA.nImageW == exB.nImageW && exA.nImageH == exB.nImageH;                                                  // 20261012 ZJH 图幅
 }
 
 // 20261012 ZJH 像点 → 机台系：按 axisCur = 0 调 imageToPlatform（与拍照轴位无关，推导见 AsmMachine.h 文件头）。
@@ -233,6 +235,11 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
     }
     s.eStage = in.pDef->stage.eKind;   // 20261012 ZJH 运控平台构型
     s.machine = in.pDef->machine;      // 20261012 ZJH T5 带回机台设置（设置栏回填）
+    // 20261012 ZJH Q8 评审 A-I3：机台设置读不进来（类型写错）：工位照常装配，这里按缺省画并说明
+    if (!in.pDef->strMachineErr.isEmpty()) {
+        s.lstNotes << QCoreApplication::translate("AsmMachine", "机台设置读不进来（%1）：按缺省画；在机台页改一次设置会用新值覆盖")
+                          .arg(in.pDef->strMachineErr);
+    }
     buildFovs(in, &s);                 // 20261012 ZJH ① 相机视野
     buildMarks(in, &s);                // 20261012 ZJH ② Mark
     buildBaselines(&s);                // 20261012 ZJH ③ 基线
@@ -253,6 +260,10 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
     if (!in.strDxfErr.isEmpty()) {
         s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形读不出：%1").arg(in.strDxfErr);
     } else if (in.pDxf && bMachineOk) {
+        // 20261012 ZJH Q8 评审 A-M1：HALCON 跳过了不支持的实体（TEXT、HATCH…）：画读进来的那部分，说明里点名
+        if (!in.pDxf->lstWarnings.isEmpty()) {
+            s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形有部分没读进来（HALCON：%1）").arg(in.pDxf->lstWarnings.join(QStringLiteral("；")));
+        }
         align::Vec2 vAnchor{m.dDxfX, m.dDxfY};   // 20261012 ZJH 手动摆放的位置
         if (m.bDxfFollow) {
             align::Vec2 vSum;   // 20261012 ZJH 目标 Mark 之和
@@ -271,8 +282,9 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
         }
         s.vecOutline = asmPlaceDxf(*in.pDxf, vAnchor, m.dDxfDeg);
     }
-    // 20261012 ZJH ④ 最近一次拍照时的旋转中心：s⊙a（只 XY；D 不移动旋转中心），不在零位才另画
-    if (in.pVars) {
+    // 20261012 ZJH ④ 最近一次拍照时的旋转中心：s⊙a（只 XY；D 不移动旋转中心），不在零位才另画。
+    // 20261012 ZJH Q8 评审 A-M5：θXY 的转台中心固定在机座上（就是原点），虚拟旋转中心随轴走不代表机构，不画
+    if (in.pVars && in.pDef->stage.eKind != align::StageKind::Dxy) {
         const align::Axis3& a = in.pVars->axisCurrent;
         const align::Vec2 v = align::axisDeltaToPlatformXY(align::Vec2{a.dX, a.dY}, in.pDef->platform.sign);
         if (v.dX != 0.0 || v.dY != 0.0) {
@@ -294,7 +306,7 @@ bool asmMachineBounds(const AsmMachineScene& scene, align::Vec2* pMin, align::Ve
         vMin.dY = std::min(vMin.dY, v.dY);
         vMax.dX = std::max(vMax.dX, v.dX);
         vMax.dY = std::max(vMax.dY, v.dY);
-        bAny = true;
+        if (v.dX != 0.0 || v.dY != 0.0) bAny = true;   // 20261012 ZJH Q8 评审 A-M9：落在原点的（XYθ / θXY 的轴）不算「有东西」
     };
     for (const AsmMachineFov& f : scene.vecFov) {
         add(f.vBench);   // 20261012 ZJH 基准点总画

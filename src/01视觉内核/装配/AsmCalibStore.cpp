@@ -131,8 +131,11 @@ bool entryToJson(const align::CalibInfo& c, const AsmCalibExtra& e, QJsonObject*
     o.insert(QStringLiteral("maxResidual"), e.dMaxResidual);
     o.insert(QStringLiteral("ts"), static_cast<double>(e.nTsMs));   // 20261011 ZJH 毫秒时间戳远小于 2^53，double 存得下
     o.insert(QStringLiteral("position"), e.strPosition);            // 20261011 ZJH 来源位置
-    // 20261012 ZJH Q8 图幅：知道才写 size: [w, h]（不知道不写键，老标定文件存一次不多一个键）
-    if (e.nImageW > 0 && e.nImageH > 0) o.insert(QStringLiteral("size"), QJsonArray{e.nImageW, e.nImageH});
+    // 20261012 ZJH Q8 图幅：知道才写 size: [w, h]（不知道不写键，老标定文件存一次不多一个键）。
+    // 20261012 ZJH Q8 评审 A-M2：写、读同一个范围 [1, 1e6]——范围外的不写（读回来当不知道）
+    if (e.nImageW >= 1 && e.nImageH >= 1 && e.nImageW <= kImageSideMax && e.nImageH <= kImageSideMax) {
+        o.insert(QStringLiteral("size"), QJsonArray{e.nImageW, e.nImageH});
+    }
     *pOut = o;     // 20261011 ZJH 写出
     return true;   // 20261011 ZJH 成功
 }
@@ -156,15 +159,18 @@ bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra*
     e.dMaxResidual = o.value(QStringLiteral("maxResidual")).toDouble();
     e.nTsMs = static_cast<qint64>(o.value(QStringLiteral("ts")).toDouble());
     e.strPosition = o.value(QStringLiteral("position")).toString();
-    // 20261012 ZJH Q8 图幅（可选键）：有就必须是两个 [1, 1e6] 里的整数，否则整份按坏的
+    // 20261012 ZJH Q8 图幅（可选键）：两个 [1, 1e6] 里的整数才收。
+    // 20261012 ZJH Q8 评审 A-M2：写坏了只当「不知道」（0）——图幅只管画视野框，不能连坐整份标定（同 EWMA 段读坏只丢那一段）
     if (o.contains(QStringLiteral("size"))) {
         double arrSize[2] = {0.0, 0.0};   // 20261012 ZJH 宽、高
-        if (!readArray(o, QStringLiteral("size"), 2, arrSize)) return false;   // 20261012 ZJH 不是两个数
+        bool bGood = readArray(o, QStringLiteral("size"), 2, arrSize);   // 20261012 ZJH 是两个数
         for (double d : arrSize) {
-            if (!(d >= 1.0 && d <= kImageSideMax) || d != std::floor(d)) return false;   // 20261012 ZJH 越界或不是整数
+            bGood = bGood && d >= 1.0 && d <= kImageSideMax && d == std::floor(d);   // 20261012 ZJH 在范围里且是整数
         }
-        e.nImageW = static_cast<int>(arrSize[0]);
-        e.nImageH = static_cast<int>(arrSize[1]);
+        if (bGood) {
+            e.nImageW = static_cast<int>(arrSize[0]);
+            e.nImageH = static_cast<int>(arrSize[1]);
+        }
     }
     *pInfo = c;     // 20261011 ZJH 写出
     *pExtra = e;

@@ -89,17 +89,17 @@ struct AsmSections {
 // 越界不钳位（裁定 Q8-R7：这是用户填的几何，钳了画出来就是错的）：setAssemblyMachine 拒收，示意遇到坏的说明而不画；
 // 不进 AssemblyDef::validate（只管显示，写错了不能让装配工位装不上）
 struct AsmMachineDef {
-    QString strDxfFile;            // 工件外形文件：工位数据目录里的文件名（空 = 没导入；导入后恒为 workpiece.dxf）
-    QString strDxfSource;          // 导入时的原文件名（只显示）
-    bool    bDxfFollow = true;     // 摆放跟随目标 Mark 质心（假 = 用 dDxfX / dDxfY）
-    double  dDxfX = 0.0;           // DXF 原点放在机台系的 x（mm；跟随时不用）
-    double  dDxfY = 0.0;           // DXF 原点放在机台系的 y（mm；跟随时不用）
-    double  dDxfDeg = 0.0;         // 绕 DXF 原点转（度，顺时针为正）
-    bool    bRobot = false;        // 画机械手工作范围
-    double  dRobotX = 0.0;         // 机械手基座 x（机台系 mm）
-    double  dRobotY = 0.0;         // 机械手基座 y（机台系 mm）
-    double  dRobotRMin = 0.0;      // 工作范围内径（mm）
-    double  dRobotRMax = 500.0;    // 工作范围外径（mm）
+    QString strDxfFile;            // 20261012 ZJH 工件外形文件：工位数据目录里的文件名（空 = 没导入；导入后恒为 workpiece.dxf）
+    QString strDxfSource;          // 20261012 ZJH 导入时的原文件名（只显示）
+    bool    bDxfFollow = true;     // 20261012 ZJH 摆放跟随目标 Mark 质心（假 = 用 dDxfX / dDxfY）
+    double  dDxfX = 0.0;           // 20261012 ZJH DXF 原点放在机台系的 x（mm；跟随时不用）
+    double  dDxfY = 0.0;           // 20261012 ZJH DXF 原点放在机台系的 y（mm；跟随时不用）
+    double  dDxfDeg = 0.0;         // 20261012 ZJH 绕 DXF 原点转（度，顺时针为正）
+    bool    bRobot = false;        // 20261012 ZJH 画机械手工作范围
+    double  dRobotX = 0.0;         // 20261012 ZJH 机械手基座 x（机台系 mm）
+    double  dRobotY = 0.0;         // 20261012 ZJH 机械手基座 y（机台系 mm）
+    double  dRobotRMin = 0.0;      // 20261012 ZJH 工作范围内径（mm）
+    double  dRobotRMax = 500.0;    // 20261012 ZJH 工作范围外径（mm）
 
     bool operator==(const AsmMachineDef&) const = default;   // 20261012 ZJH 逐字段相等（没变不置脏）
     // 20261012 ZJH 全是缺省（JSON 不写 machine 键）
@@ -126,6 +126,7 @@ struct AssemblyDef {
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）
+    QString                strMachineErr;                              // 20261012 ZJH Q8 评审 A-I3：machine 段读坏的原因（不写盘；空 = 读得好）
     QJsonObject            extra;                                      // 顶层不认识的键（原样往返）
 
     // 20261010 ZJH 读：缺键取缺省；类型不对、写法认不出时返回 false 并点名键

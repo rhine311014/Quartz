@@ -1,23 +1,25 @@
 // 20261012 ZJH Q8 工件外形（DXF）的读入、缓存与摆放（见 AsmDxf.h）
 #include "AsmDxf.h"
 
-#include <HalconCpp.h>        // HXLDCont::ReadContourXldDxf / GetContourXld
-#include <QCoreApplication>   // QCoreApplication::translate：原因文字
-#include <QDateTime>          // 修改时刻
-#include <QDir>               // toNativeSeparators
-#include <QFileInfo>          // 大小、修改时刻、存在
-#include <QHash>              // 缓存表
-#include <QMutex>             // 缓存的锁
+#include <HalconCpp.h>              // HXLDCont::ReadContourXldDxf / GetContourXld
+#include <QCoreApplication>         // QCoreApplication::translate：原因文字
+#include <QDateTime>                // 修改时刻
+#include <QDir>                     // toNativeSeparators
+#include <QFileInfo>                // 大小、修改时刻、存在
+#include <QHash>                    // 缓存表
+#include <QMutex>                   // 缓存的锁
 #include <QMutexLocker>
-#include <atomic>             // 读 HALCON 的次数
-#include <cmath>              // std::cos / std::sin
+#include <QRegularExpression>       // 20261012 ZJH Q8 评审 A-M1：认出 DxfStatus 里「N contour(s) read」那一行
+#include <atomic>                   // 读 HALCON 的次数
+#include <cmath>                    // std::cos / std::sin
 
 namespace quartz::assembly {
 
 namespace {
 
-constexpr int kCacheMax = 4;                                  // 20261012 ZJH 缓存最多留几份（一个程序里装配工位不多）
-constexpr double kRadPerDeg = 3.14159265358979323846 / 180.0;   // 20261012 ZJH 度 → 弧度
+constexpr int kCacheMax = 4;                                     // 20261012 ZJH 缓存最多留几份（一个程序里装配工位不多）
+constexpr double kRadPerDeg = 3.14159265358979323846 / 180.0;    // 20261012 ZJH 度 → 弧度
+constexpr double kBytesPerMb = 1024.0 * 1024.0;                  // 20261012 ZJH 字节 → MB（报大小用）
 
 // 20261012 ZJH 报错：写进 pErr
 bool fail(QString* pErr, const QString& strWhy) {
@@ -27,12 +29,12 @@ bool fail(QString* pErr, const QString& strWhy) {
 
 // 20261012 ZJH 缓存里的一份
 struct CacheEntry {
-    qint64      nSize = -1;      // 读时的文件大小
-    qint64      nMtimeMs = 0;    // 读时的修改时刻（毫秒）
-    bool        bOk = false;     // 读成没有
-    AsmDxfShape shape;           // 读成的轮廓
-    QString     strErr;          // 读不出的原因
-    quint64     nUse = 0;        // 最近用到的序号（淘汰最久没用的）
+    qint64      nSize = -1;      // 20261012 ZJH 读时的文件大小
+    qint64      nMtimeMs = 0;    // 20261012 ZJH 读时的修改时刻（毫秒）
+    bool        bOk = false;     // 20261012 ZJH 读成没有
+    AsmDxfShape shape;           // 20261012 ZJH 读成的轮廓
+    QString     strErr;          // 20261012 ZJH 读不出的原因
+    quint64     nUse = 0;        // 20261012 ZJH 最近用到的序号（淘汰最久没用的）
 };
 
 QMutex                      s_mutexCache;      // 20261012 ZJH 保护下面三项
@@ -40,34 +42,57 @@ QHash<QString, CacheEntry>  s_mapCache;        // 20261012 ZJH 绝对路径 → 
 quint64                     s_nUseSeq = 0;     // 20261012 ZJH 用到的序号
 std::atomic<int>            s_nReads{0};       // 20261012 ZJH 真正去读 HALCON 的次数
 
+// 20261012 ZJH 放进缓存（调用方已持锁）：超了淘汰最久没用的
+void insertLocked(const QString& strKey, CacheEntry entry) {
+    entry.nUse = ++s_nUseSeq;           // 20261012 ZJH 记为最近用到
+    s_mapCache.insert(strKey, entry);
+    while (s_mapCache.size() > kCacheMax) {
+        auto itOld = s_mapCache.begin();   // 20261012 ZJH 最久没用的那份
+        for (auto itScan = s_mapCache.begin(); itScan != s_mapCache.end(); ++itScan) {
+            if (itScan->nUse < itOld->nUse) itOld = itScan;
+        }
+        s_mapCache.erase(itOld);
+    }
+}
+
 }   // namespace
 
-bool asmReadDxf(const QString& strPath, AsmDxfShape* pOut, QString* pErr) {
+bool asmReadDxf(const QString& strPath, AsmDxfShape* pOut, QString* pErr, int nMaxPoints) {
     const QFileInfo fi(strPath);   // 20261012 ZJH 文件
     if (!fi.isFile()) {
         return fail(pErr, QCoreApplication::translate("AsmDxf", "工件外形文件「%1」不存在").arg(QDir::toNativeSeparators(strPath)));
     }
+    // 20261012 ZJH Q8 评审 A-M4：大小先核（不论导入还是示意读盘，大了都不交给 HALCON 在界面线程上啃）
+    if (fi.size() > kAsmDxfMaxBytes) {
+        return fail(pErr, QCoreApplication::translate("AsmDxf", "工件外形「%1」太大（%2 MB，上限 20 MB）")
+                              .arg(fi.fileName(), QString::number(static_cast<double>(fi.size()) / kBytesPerMb, 'f', 1)));
+    }
     AsmDxfShape shape;   // 20261012 ZJH 结果（读全了才写出）
     try {
-        HalconCpp::HXLDCont xld;   // 20261012 ZJH 读出来的轮廓（每个实体一条）
+        HalconCpp::HXLDCont hoXld;   // 20261012 ZJH 读出来的轮廓（每个实体一条）
         const QByteArray baPath = QDir::toNativeSeparators(fi.absoluteFilePath()).toUtf8();   // 20261012 ZJH 路径（UTF-8，同全仓 HALCON 文件口径）
-        xld.ReadContourXldDxf(HalconCpp::HString(baPath.constData()), HalconCpp::HTuple(), HalconCpp::HTuple());
-        const Hlong nCount = xld.CountObj();   // 20261012 ZJH 轮廓条数
+        const HalconCpp::HTuple htStatus = hoXld.ReadContourXldDxf(HalconCpp::HString(baPath.constData()), HalconCpp::HTuple(), HalconCpp::HTuple());
+        // 20261012 ZJH Q8 评审 A-M1：DxfStatus 第一行是「N contour(s) read」，其余是「这部分没读进来」的原文
+        static const QRegularExpression s_reCount(QStringLiteral("^\\d+ contours? read$"));
+        for (Hlong i = 0; i < htStatus.Length(); ++i) {
+            const QString strLine = QString::fromUtf8(htStatus[i].S().Text()).trimmed();   // 20261012 ZJH 这一行
+            if (!strLine.isEmpty() && !s_reCount.match(strLine).hasMatch()) shape.lstWarnings << strLine;
+        }
+        const Hlong nCount = hoXld.CountObj();   // 20261012 ZJH 轮廓条数
         for (Hlong i = 1; i <= nCount; ++i) {
             HalconCpp::HTuple htRow;   // 20261012 ZJH 行 = DXF 的 y
             HalconCpp::HTuple htCol;   // 20261012 ZJH 列 = DXF 的 x
-            xld.SelectObj(i).GetContourXld(&htRow, &htCol);
+            hoXld.SelectObj(i).GetContourXld(&htRow, &htCol);
             const Hlong nLen = htRow.Length();   // 20261012 ZJH 点数
             if (nLen < 2) continue;              // 20261012 ZJH 单点（POINT）连不成线：不画
-            if (shape.nPoints + nLen > kAsmDxfMaxPoints) {
+            if (shape.nPoints + nLen > nMaxPoints) {
                 return fail(pErr, QCoreApplication::translate("AsmDxf", "工件外形「%1」的点太多（超过 %2 个）：先在 CAD 里简化再导入")
-                                      .arg(fi.fileName())
-                                      .arg(kAsmDxfMaxPoints));
+                                      .arg(fi.fileName(), QString::number(nMaxPoints)));
             }
-            QVector<align::Vec2> line;   // 20261012 ZJH 这一条（DXF 原坐标）
-            line.reserve(static_cast<int>(nLen));
-            for (Hlong k = 0; k < nLen; ++k) line.push_back(align::Vec2{htCol[k].D(), htRow[k].D()});
-            shape.vecPolylines.push_back(line);
+            QVector<align::Vec2> vecLine;   // 20261012 ZJH 这一条（DXF 原坐标）
+            vecLine.reserve(static_cast<int>(nLen));
+            for (Hlong k = 0; k < nLen; ++k) vecLine.push_back(align::Vec2{htCol[k].D(), htRow[k].D()});
+            shape.vecPolylines.push_back(vecLine);
             shape.nPoints += static_cast<int>(nLen);
         }
     } catch (const HalconCpp::HException& e) {
@@ -108,26 +133,29 @@ bool asmDxfCached(const QString& strPath, AsmDxfShape* pOut, QString* pErr) {
     ++s_nReads;
     {
         QMutexLocker lock(&s_mutexCache);
-        CacheEntry e;   // 20261012 ZJH 记下这一份
-        e.nSize = nSize;
-        e.nMtimeMs = nMtime;
-        e.bOk = bOk;
-        e.shape = shape;
-        e.strErr = strErr;
-        e.nUse = ++s_nUseSeq;
-        s_mapCache.insert(strKey, e);
-        // 20261012 ZJH 超了：淘汰最久没用的
-        while (s_mapCache.size() > kCacheMax) {
-            auto itOld = s_mapCache.begin();
-            for (auto itScan = s_mapCache.begin(); itScan != s_mapCache.end(); ++itScan) {
-                if (itScan->nUse < itOld->nUse) itOld = itScan;
-            }
-            s_mapCache.erase(itOld);
-        }
+        CacheEntry entry;   // 20261012 ZJH 记下这一份（读不出的原因也记：文件不变不重读）
+        entry.nSize = nSize;
+        entry.nMtimeMs = nMtime;
+        entry.bOk = bOk;
+        entry.shape = shape;
+        entry.strErr = strErr;
+        insertLocked(strKey, entry);
     }
     if (!bOk) return fail(pErr, strErr);
     if (pOut) *pOut = shape;   // 20261012 ZJH 写出
     return true;               // 20261012 ZJH 成功
+}
+
+void asmDxfCachePrime(const QString& strPath, const AsmDxfShape& shape) {
+    const QFileInfo fi(strPath);   // 20261012 ZJH 此刻的文件戳
+    if (!fi.isFile()) return;      // 20261012 ZJH 不存在：不放
+    CacheEntry entry;              // 20261012 ZJH 读成的一份
+    entry.nSize = fi.size();
+    entry.nMtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    entry.bOk = true;
+    entry.shape = shape;
+    QMutexLocker lock(&s_mutexCache);
+    insertLocked(fi.absoluteFilePath(), entry);
 }
 
 int asmDxfReadCount() {
@@ -140,16 +168,16 @@ QVector<QVector<align::Vec2>> asmPlaceDxf(const AsmDxfShape& shape, const align:
     const double dSin = std::sin(dRad);
     QVector<QVector<align::Vec2>> vecOut;    // 20261012 ZJH 结果
     vecOut.reserve(shape.vecPolylines.size());
-    for (const QVector<align::Vec2>& line : shape.vecPolylines) {
-        QVector<align::Vec2> out;   // 20261012 ZJH 这一条（机台系）
-        out.reserve(line.size());
-        for (const align::Vec2& p : line) {
+    for (const QVector<align::Vec2>& vecLine : shape.vecPolylines) {
+        QVector<align::Vec2> vecPlaced;   // 20261012 ZJH 这一条（机台系）
+        vecPlaced.reserve(vecLine.size());
+        for (const align::Vec2& p : vecLine) {
             const double dX = p.dX;    // 20261012 ZJH ① y 取反：CAD 的 y 向上 → 机台系 y 向下
             const double dY = -p.dY;
             // 20261012 ZJH ② 绕 DXF 原点转（R(θ)，机台系 y 向下时正角是顺时针）③ 平移到锚点
-            out.push_back(align::Vec2{dCos * dX - dSin * dY + vAnchor.dX, dSin * dX + dCos * dY + vAnchor.dY});
+            vecPlaced.push_back(align::Vec2{dCos * dX - dSin * dY + vAnchor.dX, dSin * dX + dCos * dY + vAnchor.dY});
         }
-        vecOut.push_back(out);
+        vecOut.push_back(vecPlaced);
     }
     return vecOut;   // 20261012 ZJH 交回
 }

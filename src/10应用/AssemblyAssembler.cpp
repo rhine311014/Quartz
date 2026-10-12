@@ -136,9 +136,32 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份。
             // 20261011 ZJH Q2a-T5 只补没有的：有了「标定」动作之后现场可能标过，每次开机都按真几何覆盖会把现场的标定冲掉
             for (const assembly::AsmPosition& p : def.vecPositions) {
-                if (calib.calibFor(p.strCamera, p.eRole, nullptr)) continue;   // 20261011 ZJH 已有：不动
+                // 20261012 ZJH Q8 评审 A-I1：场景相机的图幅一并写进附带信息（机台示意画视野框）。场景按未旋转的像素出图，真标定也是这个口径
+                const assembly::AsmSceneCamera* pCam = nullptr;   // 20261012 ZJH 这台相机
+                for (const assembly::AsmSceneCamera& c : pScene->cameras()) {
+                    if (c.strName == p.strCamera) pCam = &c;
+                }
+                align::CalibInfo infoHave;   // 20261012 ZJH 已有的那份
+                if (calib.calibFor(p.strCamera, p.eRole, &infoHave)) {
+                    // 20261012 ZJH 已有：标定不动（不冲掉现场标定），只给没有图幅的回填图幅（Q2a–Q7 写下的演示 calib.json 也补上）
+                    assembly::AsmCalibExtra exHave;   // 20261012 ZJH 已有的附带信息（没有 = 空）
+                    calib.extraFor(p.strCamera, p.eRole, &exHave);
+                    if (pCam && (exHave.nImageW <= 0 || exHave.nImageH <= 0)) {
+                        exHave.nImageW = pCam->nWidth;
+                        exHave.nImageH = pCam->nHeight;
+                        calib.setCalibFor(p.strCamera, p.eRole, infoHave, exHave);
+                    }
+                    continue;
+                }
                 align::CalibInfo info;
-                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) calib.setCalibFor(p.strCamera, p.eRole, info);
+                if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) {
+                    assembly::AsmCalibExtra ex;   // 20261012 ZJH 附带信息：图幅
+                    if (pCam) {
+                        ex.nImageW = pCam->nWidth;
+                        ex.nImageH = pCam->nHeight;
+                    }
+                    calib.setCalibFor(p.strCamera, p.eRole, info, ex);
+                }
             }
             if (!calib.save(&strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」写标定失败：%2").arg(st.strName, strErr));
         }

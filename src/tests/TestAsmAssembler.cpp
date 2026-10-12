@@ -7,6 +7,7 @@
 // 另：主干被改过的方案装配期点名拒绝；PLC 命令字经 FakePlc（真 TCP 通道）走完一轮。
 #include <doctest/doctest.h>
 #include "AsmImageRig.h"          // 20261011 ZJH Q2a-T9 图像级场景夹具（共享）
+#include "AsmCalibStore.h"        // 20261012 ZJH Q8 评审 A-I1：读回自动标定的附带信息
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 缺省定义（新建装配工位的组合根那一跳）
 #include "AsmPlcCodec.h"          // 地址表
 #include "AsmStageMotion.h"       // 20261011 ZJH Q4-T5 平台换算（运行时的运动输出是不是它）
@@ -20,7 +21,9 @@
 #include "SimCamera.h"            // SimCameraConfig
 #include "SolutionAssembler.h"    // 装配器
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMutex>
@@ -483,4 +486,41 @@ TEST_CASE("Q4-T5 PLC 命令字端到端（FakePlc）：UVW 四轴全流程——
     plc.poke(100 + plcmap::kCmd, {0});
     REQUIRE(waitFor([&] { return plc.peek(100 + plcmap::kStatus, 1).value(0) == plcmap::kStatusIdle; }, 5000));
     plc.stop();
+}
+
+TEST_CASE("Q8R-A1 assembler: auto calibration of a virtual scene carries the scene camera image size; an existing calibration without size gets only the size back-filled") {
+    ImageRig rig(2);
+    const QString strCalib = rig.strRoot + QStringLiteral("/assembly/装配1/calib.json");   // 20261012 ZJH 同组合根 dataDirOf
+    QDir().mkpath(QFileInfo(strCalib).absolutePath());
+    quartz::align::CalibInfo infoOld;   // 20261012 ZJH 现场标过的一份（数字与真值不同、没有图幅）：开机只回填图幅、数字不动
+    infoOld.h.arrH = {0.021, 0.0, 0.0, 0.0, 0.021, 0.0, 0.0, 0.0, 1.0};
+    infoOld.vBenchImage = quartz::align::Vec2{320.0, 240.0};
+    infoOld.vBenchPlatform = quartz::align::Vec2{1.5, -2.5};
+    infoOld.bValid = true;
+    QString strErr;
+    {
+        AsmCalibStore pre(strCalib);
+        pre.load(nullptr);
+        pre.setCalibFor(QStringLiteral("相机1"), AsmRole::Object, infoOld);
+        REQUIRE_MESSAGE(pre.save(&strErr), strErr.toStdString());
+    }
+    AssemblyAssembler asmAsm(rig.pDir);
+    asmAsm.setDataRoot(rig.strRoot);
+    REQUIRE_MESSAGE(asmAsm.prepare(rig.sol, &strErr), strErr.toStdString());
+    AsmCalibStore after(strCalib);
+    QString strWarn;
+    REQUIRE(after.load(&strWarn));
+    for (int p = 1; p <= 2; ++p) {
+        for (AsmRole eRole : {AsmRole::Object, AsmRole::Target}) {
+            INFO("相机", p, " 用途 ", static_cast<int>(eRole));
+            AsmCalibExtra ex;
+            REQUIRE(after.extraFor(QStringLiteral("相机%1").arg(p), eRole, &ex));
+            CHECK(ex.nImageW == 640);   // 20261012 ZJH 场景相机的图幅
+            CHECK(ex.nImageH == 480);
+        }
+    }
+    quartz::align::CalibInfo got;
+    REQUIRE(after.calibFor(QStringLiteral("相机1"), AsmRole::Object, &got));
+    CHECK(got.vBenchPlatform.dX == 1.5);   // 20261012 ZJH 现场标定的数字不动
+    CHECK(got.h.arrH[0] == 0.021);
 }

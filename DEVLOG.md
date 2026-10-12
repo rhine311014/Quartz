@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 16:26 - Q8 评审修正第 1 批（数据与组合根）
+- **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/10应用/AsmMachineWiring.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 的 3 条重要与 10 条次要：仿真自动标定把场景相机图幅写进标定附带信息、已有标定回填图幅（A-I1）；导入的工件外形按内容命名 `workpiece-<SHA-1 前 12 位>.dxf`，两份方案同名工位不再互相覆盖（A-I2）；machine 段类型不对不再让装配工位装不上——按缺省画、说明点名、原文留着，改一次设置才覆盖（A-I3）；DxfStatus 只把计数行之外的当警告进说明（TEXT / HATCH 读不进来不再静默）；大小上限 20 MB 先于 HALCON 核；点数上限含等号、可传参；缓存加 LRU（4 份）且导入后直接预热（不读第二遍）；θXY 不画虚拟旋转中心；只有原点处轴的示意不算有东西；标定 size 键越界只丢图幅不判坏文件；标定走位后补取图幅；读盘那条路把 Q1 v1 标定在内存里迁移。用例新增 12 条，变异 17 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 15:35 - Q8-T6 译文、术语与 ADR 0015
 - **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`（新增）
 - **修改类型**: 新增

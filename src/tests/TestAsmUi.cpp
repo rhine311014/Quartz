@@ -595,7 +595,9 @@ int scenarioMachine() {
     expect(pPanel->importDxfFrom(strDxf), "dxf imported", pPanel->statusText());
     expect(pView->scene().vecOutline.size() == 2, "outline drawn right after import (frame + hole)", QString::number(pView->scene().vecOutline.size()));
     expect(pPanel->settings().strDxfSource == QStringLiteral("外形.dxf") && pPanel->settings().bDxfFollow, "settings refilled from the solution", pPanel->settings().strDxfSource);
-    expect(QFileInfo::exists(quartz::app::assemblyDataDir(pRig->tmp.path(), kAsm) + QStringLiteral("/workpiece.dxf")), "dxf copied into the station data dir");
+    expect(pPanel->settings().strDxfFile.startsWith(QStringLiteral("workpiece-"))   // 20261012 ZJH Q8 评审 A-I2：按内容命名
+               && QFileInfo::exists(quartz::app::assemblyDataDir(pRig->tmp.path(), kAsm) + QLatin1Char('/') + pPanel->settings().strDxfFile),
+           "dxf copied into the station data dir (content-named)", pPanel->settings().strDxfFile);
     expect(auditCount(QStringLiteral("外形.dxf")) == 1, "import audited once");
     expect(pRig->pWin->width() == nWidth0 && pRig->pWin->width() <= 1600, "window width unchanged", QString::number(pRig->pWin->width()));
     // 20261012 ZJH 设了 QUARTZ_SHOT_DIR 就存一张机台页截图（文档 / 人工看效果用，用例本身不依赖）

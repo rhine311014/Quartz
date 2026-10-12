@@ -1829,7 +1829,8 @@ int main(int argc, char* argv[]) {
             return pRt->clearBias(strProduct, pErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
         };
         // 20261012 ZJH Q8 机台示意（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.5）：取示意 / 改机台设置 / 导入 DXF，
-        // 编排在 AsmMachineWiring（与用例台架共用）。装配上了交运行时（标定与引擎变量取它手里的），没装配上读盘；都在界面线程、不阻塞
+        // 编排在 AsmMachineWiring（与用例台架共用）。装配上了交运行时（标定与引擎变量取它手里的），没装配上读盘（按文件戳缓存）；
+        // 都在界面线程：导入时 HALCON 读一次 DXF（≤ 20 MB，大图可能几百毫秒），示意之后用缓存
         asmHooks.fnMachine = [&solution](const QString& strSt) {
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             return quartz::app::assemblyMachineScene(solution, strSt, quartz::foundation::Paths::recipes(), pRt);

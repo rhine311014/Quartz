@@ -17,6 +17,7 @@
 #include "Station.h"          // 20261012 ZJH T2 isAssemblyStation
 
 #include <HalconCpp.h>        // 20261012 ZJH T3 写测试用的 DXF
+#include <QCryptographicHash>   // 20261012 ZJH Q8 评审 A-I2：核按内容命名的文件名
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -329,6 +330,24 @@ TEST_CASE("Q8-T1 rotation center: zero position is the origin; last shot axis a 
     s = asmMachineScene(in);
     CHECK(dist(s.vRotNow, qal::Vec2{2.0, 3.0}) == 0.0);
     in.pDef = &def;
+    v.axisCurrent = qal::Axis3{2.0, 0.0, 0.0};   // 20261012 ZJH 只动了 X（评审 T-3）
+    s = asmMachineScene(in);
+    CHECK(s.bHasRotNow);
+    CHECK(dist(s.vRotNow, qal::Vec2{2.0, 0.0}) == 0.0);
+    v.axisCurrent = qal::Axis3{0.0, 3.0, 0.0};   // 20261012 ZJH 只动了 Y
+    s = asmMachineScene(in);
+    CHECK(s.bHasRotNow);
+    CHECK(dist(s.vRotNow, qal::Vec2{0.0, -3.0}) == 0.0);
+    {
+        AssemblyDef defDxy = def;   // 20261012 ZJH θXY：转台中心固定在机座（原点），不画随轴走的虚拟中心（评审 A-M5）
+        defDxy.stage.eKind = qal::StageKind::Dxy;
+        defDxy.platform.sign = qal::AxisSign{1, 1, 1};
+        in.pDef = &defDxy;
+        v.axisCurrent = qal::Axis3{2.0, 3.0, 0.5};
+        s = asmMachineScene(in);
+        CHECK_FALSE(s.bHasRotNow);
+        in.pDef = &def;
+    }
     v.axisCurrent = qal::Axis3{0.0, 0.0, 0.5};   // 20261012 ZJH 只转了 D：旋转中心没动
     s = asmMachineScene(in);
     CHECK_FALSE(s.bHasRotNow);
@@ -455,7 +474,18 @@ TEST_CASE("Q8-T1 calib image size: optional key size round-trips; unknown size w
         CHECK(got.nImageW == 0);
         CHECK(got.nImageH == 0);
     }
-    // 20261012 ZJH 坏值：0、负、非整数、过大、长度不对、不是数组 → 整个文件按坏文件（v2 只由本程序写，写错了就是坏了）
+    {
+        AsmCalibStore wide(dir.path() + QStringLiteral("/wide/calib.json"));   // 20261012 ZJH 范围外的图幅（线扫拼图）不写：读回来就是不知道
+        AsmCalibExtra exWide;
+        exWide.nImageW = 16384;
+        exWide.nImageH = 1200000;
+        wide.setCalibFor(cam(1), AsmRole::Object, info, exWide);
+        QString strErrWide;
+        REQUIRE_MESSAGE(wide.save(&strErrWide), strErrWide.toStdString());
+        const QJsonObject oWide = readJson(dir.path() + QStringLiteral("/wide/calib.json"));
+        CHECK_FALSE(oWide.value(QStringLiteral("calibs")).toObject().value(cam(1) + QStringLiteral("/object")).toObject().contains(QStringLiteral("size")));
+    }
+    // 20261012 ZJH 坏值：0、负、非整数、过大、长度不对、不是数组 → 只当「不知道」（0），这份标定与别的相机照常读进来（评审 A-M2）
     const QJsonValue arrBad[] = {QJsonArray{0, 2048}, QJsonArray{2448, -1}, QJsonArray{2448.5, 2048}, QJsonArray{2448, 2000000},
                                  QJsonArray{2448}, QJsonValue(QStringLiteral("2448x2048"))};
     for (const QJsonValue& vBad : arrBad) {
@@ -472,8 +502,12 @@ TEST_CASE("Q8-T1 calib image size: optional key size round-trips; unknown size w
         AsmCalibStore bad(strBad);
         QString strWarn;
         REQUIRE(bad.load(&strWarn));
-        CHECK_FALSE(strWarn.isEmpty());
-        CHECK(bad.keys().isEmpty());
+        CHECK(strWarn.isEmpty());
+        CHECK(bad.keys().size() == 2);
+        AsmCalibExtra gotBad;
+        REQUIRE(bad.extraFor(cam(1), AsmRole::Object, &gotBad));
+        CHECK(gotBad.nImageW == 0);
+        CHECK(gotBad.nImageH == 0);
         QFile::remove(strBad);
         QFile::remove(strBad + QStringLiteral(".bad"));
     }
@@ -614,13 +648,20 @@ TEST_CASE("Q8-T2 machine def json: default writes no machine key; dxf-only / rob
         {R"js({"machine": {"robot": {"on": 1}}})js", "machine.robot.on"},
         {R"js({"machine": {"robot": {"rMax": true}}})js", "machine.robot.rMax"},
     };
+    // 20261012 ZJH Q8 评审 A-I3：只管显示的段写错了不能让工位装不上——定义照样读成、machine 取缺省、原因点名、原值原样往返
     for (const Bad& b : arrBad) {
         INFO(b.pJson);
+        const QJsonObject oIn = QJsonDocument::fromJson(QByteArray(b.pJson)).object();
         AssemblyDef got;
         QString strBadErr;
-        CHECK_FALSE(AssemblyDef::fromJson(QJsonDocument::fromJson(QByteArray(b.pJson)).object(), &got, &strBadErr));
-        CHECK(strBadErr.contains(QString::fromLatin1(b.pKey)));
+        REQUIRE_MESSAGE(AssemblyDef::fromJson(oIn, &got, &strBadErr), strBadErr.toStdString());
+        CHECK(got.machine.isDefault());
+        CHECK(got.strMachineErr.contains(QString::fromLatin1(b.pKey)));
+        CHECK(got.toJson().value(QStringLiteral("machine")) == oIn.value(QStringLiteral("machine")));   // 20261012 ZJH 原值原样写回
     }
+    AssemblyDef okDef;   // 20261012 ZJH 读得好的没有原因
+    REQUIRE(AssemblyDef::fromJson(d2.toJson(), &okDef, &strErr));
+    CHECK(okDef.strMachineErr.isEmpty());
 }
 
 TEST_CASE("Q8-T2 machine def validate: finite numbers, 0 <= rMin < rMax <= 5000, |x| |y| <= 100000, |deg| <= 360, bare file name") {
@@ -653,6 +694,7 @@ TEST_CASE("Q8-T2 machine def validate: finite numbers, 0 <= rMin < rMax <= 5000,
         {"file with backslash", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("a\\b.dxf"); }},
         {"file dotdot", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral(".."); }},
         {"file colon", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("C:x.dxf"); }},
+        {"file dot", [](AsmMachineDef& m) { m.strDxfFile = QStringLiteral("."); }},
     };
     for (const Case& c : arrCase) {
         INFO(c.pName);
@@ -721,6 +763,17 @@ TEST_CASE("Q8-T2 stage XYtheta / thetaXY: X and Y arrows at the origin along the
     CHECK(pD->nSign == -1);                            // 20261012 ZJH D 轴向 −1：正向逆时针
     CHECK(sameVec(pD->vDir, qal::Vec2{}));
     CHECK(s.vecTable.isEmpty());
+    {
+        AssemblyDef dRev = d;   // 20261012 ZJH 评审 T-1：XYθ 轴向反过来（与 dxySign 缺省不同），箭头跟着 platform.sign 反
+        dRev.platform.sign = qal::AxisSign{-1, 1, 1};
+        in.pDef = &dRev;
+        const AsmMachineScene sRev = asmMachineScene(in);
+        REQUIRE(findAxis(sRev, QStringLiteral("X")) != nullptr);
+        CHECK(sameVec(findAxis(sRev, QStringLiteral("X"))->vDir, qal::Vec2{-1.0, 0.0}));
+        CHECK(sameVec(findAxis(sRev, QStringLiteral("Y"))->vDir, qal::Vec2{0.0, 1.0}));
+        CHECK(findAxis(sRev, QStringLiteral("D"))->nSign == 1);
+        in.pDef = &d;
+    }
     AssemblyDef dd;   // 20261012 ZJH θXY：物理轴向在 dxySign
     dd.stage.eKind = qal::StageKind::Dxy;
     dd.stage.dxySign = qal::AxisSign{-1, 1, 1};
@@ -1177,7 +1230,7 @@ TEST_CASE("Q8-T4 wiring scene: assembled (runtime) and not assembled (disk) give
     CHECK(sMissing.lstNotes[0].contains(QStringLiteral("没有这个")));
 }
 
-TEST_CASE("Q8-T4 wiring import: readable DXF copied as workpiece.dxf into the station data dir; solution keeps the placement and records the source name; one audit line; the scene draws it") {
+TEST_CASE("Q8-T4 wiring import: readable DXF copied as workpiece-<content hash>.dxf into the station data dir; solution keeps the placement and records the source name; one audit line; the scene draws it") {
     MachineAuditCapture audit;
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
@@ -1190,12 +1243,14 @@ TEST_CASE("Q8-T4 wiring import: readable DXF copied as workpiece.dxf into the st
     writeTestDxf(strSrc, true, true);
     QString strErr;
     REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&sol, QStringLiteral("装配1"), strRoot, strSrc, &strErr), strErr.toStdString());
-    const QString strDst = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QStringLiteral("/workpiece.dxf");
+    const QString strName = QStringLiteral("workpiece-%1.dxf")   // 20261012 ZJH 评审 A-I2：按内容命名
+                                .arg(QString::fromLatin1(QCryptographicHash::hash(fileBytes(strSrc), QCryptographicHash::Sha1).toHex().left(12)));
+    const QString strDst = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QLatin1Char('/') + strName;
     REQUIRE(QFileInfo::exists(strDst));
     CHECK(fileBytes(strDst) == fileBytes(strSrc));   // 20261012 ZJH 原样拷进来
     AssemblyDef got;
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
-    CHECK(got.machine.strDxfFile == QStringLiteral("workpiece.dxf"));
+    CHECK(got.machine.strDxfFile == strName);
     CHECK(got.machine.strDxfSource == QStringLiteral("中框.dxf"));
     CHECK_FALSE(got.machine.bDxfFollow);   // 20261012 ZJH 摆放保持
     CHECK(got.machine.dDxfX == 7.0);
@@ -1214,7 +1269,8 @@ TEST_CASE("Q8-T4 wiring import refused: unreadable, missing, too large file or p
     REQUIRE(dir.isValid());
     const QString strRoot = dir.path() + QStringLiteral("/recipes");
     quartz::vision::Solution sol = machineSolution(machineDef(2));
-    const QString strDst = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QStringLiteral("/workpiece.dxf");
+    const QString strDataDir = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1"));
+    auto noDxf = [&strDataDir] { return QDir(strDataDir).entryList({QStringLiteral("*.dxf")}, QDir::Files).isEmpty(); };   // 20261012 ZJH 一份都没拷
     const QString strGarbage = dir.path() + QStringLiteral("/乱码.dxf");
     writeText(strGarbage, QByteArray("not a dxf\n"));
     const QString strBig = dir.path() + QStringLiteral("/太大.dxf");   // 20261012 ZJH 21 MB（稀疏文件，不真写满）
@@ -1243,7 +1299,7 @@ TEST_CASE("Q8-T4 wiring import refused: unreadable, missing, too large file or p
         QString strErr;
         CHECK_FALSE(quartz::app::importAssemblyDxf(&sol, c.strStation, strRoot, c.strSrc, &strErr));
         CHECK(strErr.contains(c.strWord));
-        CHECK_FALSE(QFileInfo::exists(strDst));   // 20261012 ZJH 没拷
+        CHECK(noDxf());   // 20261012 ZJH 没拷
         CHECK_FALSE(sol.isDirty());                // 20261012 ZJH 方案不动
     }
     QString strErr;
@@ -1259,7 +1315,7 @@ TEST_CASE("Q8-T4 wiring import refused: unreadable, missing, too large file or p
         strErr.clear();
         CHECK_FALSE(quartz::app::importAssemblyDxf(&solBad, QStringLiteral("装配1"), strRoot, strGood, &strErr));
         CHECK(strErr.contains(QStringLiteral("机械手")));
-        CHECK_FALSE(QFileInfo::exists(strDst));
+        CHECK(noDxf());
         CHECK_FALSE(solBad.isDirty());
     }
 }
@@ -1286,4 +1342,277 @@ TEST_CASE("Q8-T4 wiring settings: a change is written to the solution with one a
     AssemblyDef got;
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
     CHECK(got.machine == m);
+}
+
+// ============================================================================
+// 20261012 ZJH 整分支评审修正第 1 批（A 线）：回归用例与评审列的用例缺口
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH R12 骨架：一条 LINE，加上 extra 里的实体（DXF 组码一行一个）
+QByteArray r12With(const QByteArray& baExtra) {
+    return QByteArray("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+                      "0\nLINE\n8\n0\n10\n0.0\n20\n0.0\n30\n0.0\n11\n10.0\n21\n0.0\n31\n0.0\n")
+           + baExtra + QByteArray("0\nENDSEC\n0\nEOF\n");
+}
+
+}   // namespace
+
+TEST_CASE("Q8R-A sameCalib: any one of H, m, Q, phi or image size differing between target and object draws a second box") {
+    AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(1);
+    struct Case {
+        const char* pName;
+        std::function<void(qal::CalibInfo&, AsmCalibExtra&)> fn;
+    };
+    const Case arrCase[] = {
+        {"H", [](qal::CalibInfo& c, AsmCalibExtra&) { c.h.arrH[1] += 1e-6; }},
+        {"m", [](qal::CalibInfo& c, AsmCalibExtra&) { c.vBenchImage.dY += 0.5; }},
+        {"Q", [](qal::CalibInfo& c, AsmCalibExtra&) { c.axisBench.dD += 0.01; }},
+        {"phi", [](qal::CalibInfo& c, AsmCalibExtra&) { c.dImageToPlatformDeg += 0.01; }},
+        {"size", [](qal::CalibInfo&, AsmCalibExtra& e) { e.nImageH -= 2; }},
+    };
+    for (const Case& c : arrCase) {
+        INFO(c.pName);
+        QTemporaryDir dir;
+        AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+        AsmCalibExtra ex;
+        ex.nImageW = 2448;
+        ex.nImageH = 2048;
+        const qal::CalibInfo info = scene.trueCalib(1, qal::Axis3{});
+        store.setCalibFor(cam(1), AsmRole::Object, info, ex);
+        qal::CalibInfo infoT = info;   // 20261012 ZJH 目标那份只差这一项
+        AsmCalibExtra exT = ex;
+        c.fn(infoT, exT);
+        store.setCalibFor(cam(1), AsmRole::Target, infoT, exT);
+        AsmMachineInput in;
+        in.pDef = &def;
+        in.pCalib = &store;
+        CHECK(asmMachineScene(in).vecFov.size() == 2);
+    }
+}
+
+TEST_CASE("Q8R-A singular calibration (valid but H all zero): field of view and marks not drawn, both named in the notes") {
+    const AssemblyDef def = machineDef(1);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    qal::CalibInfo info;   // 20261012 ZJH 有效但 H 全零：投影奇异
+    info.h.arrH = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    info.bValid = true;
+    AsmCalibExtra ex;
+    ex.nImageW = 100;
+    ex.nImageH = 80;
+    store.setCalibFor(cam(1), AsmRole::Object, info, ex);
+    store.setCalibFor(cam(1), AsmRole::Target, info, ex);
+    AsmVarsData v;
+    AsmMark m;
+    m.bValid = true;
+    m.dX = 10.0;
+    m.dY = 10.0;
+    v.mapTargets.insert(1, m);
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    in.pVars = &v;
+    const AsmMachineScene s = asmMachineScene(in);
+    CHECK(s.vecFov.isEmpty());
+    CHECK(s.vecMarks.isEmpty());
+    CHECK(hasNote(s, {cam(1), QStringLiteral("奇异")}));
+    CHECK(hasNote(s, {QStringLiteral("点 1"), QStringLiteral("奇异")}));
+}
+
+TEST_CASE("Q8R-A bounds: an XYtheta scene with only its axes at the origin has nothing to fit") {
+    AssemblyDef def;   // 20261012 ZJH 没有位置、没有标定：只有原点上的三根轴
+    AsmMachineInput in;
+    in.pDef = &def;
+    const AsmMachineScene s = asmMachineScene(in);
+    REQUIRE(s.vecAxes.size() == 3);
+    qal::Vec2 vMin, vMax;
+    CHECK_FALSE(asmMachineBounds(s, &vMin, &vMax));
+}
+
+TEST_CASE("Q8R-A machine section unreadable: the scene draws defaults and names the reason; setAssemblyMachine replaces the kept raw value") {
+    QJsonObject o = machineDef(2).toJson();   // 20261012 ZJH machine 段类型写错
+    o.insert(QStringLiteral("machine"), QJsonObject{{QStringLiteral("dxf"), QJsonObject{{QStringLiteral("x"), QStringLiteral("10")}}}});
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &d, &strErr), strErr.toStdString());
+    AsmMachineInput in;
+    in.pDef = &d;
+    CHECK(hasNote(asmMachineScene(in), {QStringLiteral("机台设置读不进来"), QStringLiteral("machine.dxf.x")}));
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("坏机台设置"));
+    quartz::vision::StationDef st;
+    st.strName = QStringLiteral("装配1");
+    st.extra.insert(QLatin1String(quartz::vision::kAssemblyKey), o);
+    sol.stations.push_back(st);
+    sol.clearDirty();
+    REQUIRE_MESSAGE(setAssemblyMachine(&sol, QStringLiteral("装配1"), AsmMachineDef(), &strErr), strErr.toStdString());   // 20261012 ZJH 缺省值也覆盖坏原值
+    CHECK(sol.isDirty());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.strMachineErr.isEmpty());
+    CHECK_FALSE(got.toJson().contains(QStringLiteral("machine")));
+}
+
+TEST_CASE("Q8R-A dxf: entities HALCON skips (TEXT) import with a warning that reaches the scene notes; point-only DXF has nothing to draw") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strText = dir.path() + QStringLiteral("/带字.dxf");
+    writeText(strText, r12With(QByteArray("0\nTEXT\n8\n0\n10\n1.0\n20\n1.0\n30\n0.0\n40\n2.5\n1\nHELLO\n")));
+    AsmDxfShape shape;
+    QString strErr;
+    REQUIRE_MESSAGE(asmReadDxf(strText, &shape, &strErr), strErr.toStdString());
+    CHECK(shape.vecPolylines.size() == 1);   // 20261012 ZJH LINE 读进来了
+    REQUIRE(shape.lstWarnings.size() == 1);
+    CHECK(shape.lstWarnings[0].contains(QStringLiteral("TEXT")));
+    AssemblyDef def = machineDef(1);
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pDxf = &shape;
+    CHECK(hasNote(asmMachineScene(in), {QStringLiteral("没读进来"), QStringLiteral("TEXT")}));
+    const QString strClean = dir.path() + QStringLiteral("/干净.dxf");   // 20261012 ZJH HALCON 自己写的：没有警告
+    writeTestDxf(strClean, true, false);
+    AsmDxfShape shapeClean;
+    REQUIRE(asmReadDxf(strClean, &shapeClean, &strErr));
+    CHECK(shapeClean.lstWarnings.isEmpty());
+    const QString strPoint = dir.path() + QStringLiteral("/只有点.dxf");   // 20261012 ZJH 评审 T-7：只有 POINT（单点不是线）
+    writeText(strPoint, QByteArray("0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\n0\n10\n5.0\n20\n5.0\n30\n0.0\n0\nENDSEC\n0\nEOF\n"));
+    strErr.clear();
+    CHECK_FALSE(asmReadDxf(strPoint, &shape, &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有可画的轮廓")));
+}
+
+TEST_CASE("Q8R-A dxf limits: the point limit is inclusive (exactly N accepted, N - 1 refused); files over 20 MB refused before HALCON") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRect = dir.path() + QStringLiteral("/rect.dxf");
+    writeTestDxf(strRect, true, false);
+    AsmDxfShape shape;
+    QString strErr;
+    REQUIRE(asmReadDxf(strRect, &shape, &strErr));
+    const int nPoints = shape.nPoints;   // 20261012 ZJH 这份的点数
+    CHECK(asmReadDxf(strRect, &shape, &strErr, nPoints));   // 20261012 ZJH 正好 N：收
+    strErr.clear();
+    CHECK_FALSE(asmReadDxf(strRect, &shape, &strErr, nPoints - 1));   // 20261012 ZJH 超过上限：拒
+    CHECK(strErr.contains(QStringLiteral("点太多")));
+    const QString strBig = dir.path() + QStringLiteral("/big.dxf");   // 20261012 ZJH 21 MB（稀疏）
+    {
+        QFile f(strBig);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        REQUIRE(f.resize(21LL * 1024 * 1024));
+    }
+    strErr.clear();
+    CHECK_FALSE(asmReadDxf(strBig, &shape, &strErr));
+    CHECK(strErr.contains(QStringLiteral("20 MB")));
+}
+
+TEST_CASE("Q8R-A dxf cache: a size change with the old time restored is re-read; the least recently used of five files is evicted") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/a.dxf");
+    writeTestDxf(strPath, true, true);
+    AsmDxfShape shape;
+    QString strErr;
+    REQUIRE(asmDxfCached(strPath, &shape, &strErr));
+    const int n0 = asmDxfReadCount();
+    const QDateTime t0 = QFileInfo(strPath).lastModified();   // 20261012 ZJH 原来的修改时刻
+    writeTestDxf(strPath, true, false);                        // 20261012 ZJH 只剩矩形（大小变了）
+    {
+        QFile f(strPath);   // 20261012 ZJH 时刻改回原值：只有大小能照出变化
+        REQUIRE(f.open(QIODevice::ReadWrite));
+        REQUIRE(f.setFileTime(t0, QFileDevice::FileModificationTime));
+    }
+    REQUIRE(asmDxfCached(strPath, &shape, &strErr));
+    CHECK(asmDxfReadCount() == n0 + 1);
+    CHECK(shape.vecPolylines.size() == 1);
+    QStringList lstFiles;   // 20261012 ZJH 五份不同的文件（缓存只留四份）
+    for (int i = 0; i < 5; ++i) {
+        const QString strFile = dir.path() + QStringLiteral("/f%1.dxf").arg(i);
+        writeTestDxf(strFile, true, i % 2 == 0);
+        lstFiles << strFile;
+    }
+    for (const QString& strFile : lstFiles) REQUIRE(asmDxfCached(strFile, &shape, &strErr));
+    const int n1 = asmDxfReadCount();
+    REQUIRE(asmDxfCached(lstFiles[4], &shape, &strErr));   // 20261012 ZJH 最近用的还在
+    CHECK(asmDxfReadCount() == n1);
+    REQUIRE(asmDxfCached(lstFiles[0], &shape, &strErr));   // 20261012 ZJH 最久没用的被淘汰：重读
+    CHECK(asmDxfReadCount() == n1 + 1);
+}
+
+TEST_CASE("Q8R-A import primes the cache: the scene right after an import does not read the DXF a second time") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");
+    quartz::vision::Solution sol = machineSolution(machineDef(2));
+    const QString strSrc = dir.path() + QStringLiteral("/外形.dxf");
+    writeTestDxf(strSrc, true, true);
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&sol, QStringLiteral("装配1"), strRoot, strSrc, &strErr), strErr.toStdString());
+    const int n0 = asmDxfReadCount();
+    const AsmMachineScene s = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+    CHECK(s.vecOutline.size() == 2);
+    CHECK(asmDxfReadCount() == n0);   // 20261012 ZJH 导入时读过的那份直接用
+}
+
+TEST_CASE("Q8R-A import naming: two recipes with the same station name keep their own outlines (content-named files; the old file is kept)") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");   // 20261012 ZJH 两份方案共用一个配方根（换型）
+    quartz::vision::Solution solA = machineSolution(machineDef(2));
+    quartz::vision::Solution solB = machineSolution(machineDef(2));
+    const QString strSrcA = dir.path() + QStringLiteral("/A中框.dxf");
+    const QString strSrcB = dir.path() + QStringLiteral("/B中框.dxf");
+    writeTestDxf(strSrcA, true, true);    // 20261012 ZJH 矩形 + 圆
+    writeTestDxf(strSrcB, false, true);   // 20261012 ZJH 只有圆
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&solA, QStringLiteral("装配1"), strRoot, strSrcA, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(quartz::app::importAssemblyDxf(&solB, QStringLiteral("装配1"), strRoot, strSrcB, &strErr), strErr.toStdString());
+    CHECK(quartz::app::assemblyMachineScene(solA, QStringLiteral("装配1"), strRoot, nullptr).vecOutline.size() == 2);   // 20261012 ZJH A 还是 A 的
+    CHECK(quartz::app::assemblyMachineScene(solB, QStringLiteral("装配1"), strRoot, nullptr).vecOutline.size() == 1);
+    const QString strDataDir = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1"));
+    CHECK(QDir(strDataDir).entryList({QStringLiteral("workpiece-*.dxf")}, QDir::Files).size() == 2);
+}
+
+TEST_CASE("Q8R-A disk path migrates a Q1 v1 calibration in memory: the not-assembled scene draws the field of view, the file stays v1") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRoot = dir.path() + QStringLiteral("/recipes");
+    AsmVirtualScene scene;
+    scene.setupPoints(1, 0.3, -0.2, 0.8);
+    const AssemblyDef def = machineDef(1);   // 20261012 ZJH 目标1 / 对象1 都在相机1
+    const qal::CalibInfo info = scene.trueCalib(1, qal::Axis3{});
+    QJsonArray arrH;
+    for (double d : info.h.arrH) arrH.append(d);
+    const QJsonObject oEntry{{QStringLiteral("h"), arrH},
+                             {QStringLiteral("B"), QJsonArray{info.vBenchPlatform.dX, info.vBenchPlatform.dY}},
+                             {QStringLiteral("m"), QJsonArray{info.vBenchImage.dX, info.vBenchImage.dY}},
+                             {QStringLiteral("Q"), QJsonArray{info.axisBench.dX, info.axisBench.dY, info.axisBench.dD}},
+                             {QStringLiteral("phi"), info.dImageToPlatformDeg},
+                             {QStringLiteral("valid"), info.bValid}};
+    const QString strCalib = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1")) + QStringLiteral("/calib.json");
+    QDir().mkpath(QFileInfo(strCalib).absolutePath());
+    writeJson(strCalib, QJsonObject{{QStringLiteral("version"), 1},
+                                    {QStringLiteral("positions"), QJsonObject{{QStringLiteral("目标1"), oEntry}, {QStringLiteral("对象1"), oEntry}}}});
+    const quartz::vision::Solution sol = machineSolution(def);
+    const AsmMachineScene s = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+    CHECK(s.vecFov.size() == 1);
+    CHECK_FALSE(hasNote(s, {QStringLiteral("没有标定")}));
+    CHECK(readJson(strCalib).value(QStringLiteral("version")).toInt() == 1);   // 20261012 ZJH 只在内存里迁，不落盘
+}
+
+TEST_CASE("Q8R-A calibrate action: an image size the port cannot give before the walk is taken again after the 12 steps") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pPort->setImageSizeNeedsSnap(true);   // 20261012 ZJH 没拍过就取不到图幅（生产端口没缓存帧、相机又报不出宽高）
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    for (const AsmPosition& p : rig.def.vecPositions) rig.pRt->calib().setCalibFor(p.strCamera, p.eRole, qal::CalibInfo());
+    REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+    for (int p = 1; p <= 2; ++p) {
+        INFO("相机", p);
+        AsmCalibExtra ex;
+        REQUIRE(rig.pRt->calib().extraFor(cam(p), AsmRole::Object, &ex));
+        CHECK(ex.nImageW == 2448);
+        CHECK(ex.nImageH == 2048);
+    }
 }

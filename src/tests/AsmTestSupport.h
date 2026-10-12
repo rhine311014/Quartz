@@ -195,6 +195,8 @@ public:
     // 20261011 ZJH Q4-T5 平台此刻的虚拟位姿从哪来（UVW / θXY：仿真平台存实轴，要先正解）；不设 = 仿真平台的轴位（XYθ）
     void setPoseFn(std::function<quartz::align::Axis3()> fn) { QMutexLocker l(&m_mutex); m_fnPose = std::move(fn); }
     int snaps() { QMutexLocker l(&m_mutex); return m_nSnaps; }
+    // 20261012 ZJH Q8 评审 A-M3：没拍过就取不到图幅（模拟生产端口还没缓存帧、相机又报不出宽高）
+    void setImageSizeNeedsSnap(bool b) { QMutexLocker l(&m_mutex); m_bSizeNeedsSnap = b; }
     // 20261011 ZJH Q2a-T9 某个位置工位里的某个卡槽节点判 NG（请求要核它时，像真端口一样把这个位置按失败报、点名节点）
     void setSlotNg(const QString& strStation, const QString& strNode) { QMutexLocker l(&m_mutex); m_mapSlotNg.insert(strStation, strNode); }
     // 20261011 ZJH Q2a-T9 最近一次拍照收到的请求（看拍照阶段与要核的卡槽）
@@ -202,8 +204,12 @@ public:
 
     bool isReady(const QString&, const std::atomic<bool>&, QString*) override { return true; }
     bool setExposure(const quartz::align::PosExposure&, const std::atomic<bool>&, QString*) override { return true; }
-    bool imageSize(const QString& strStation, int* pnW, int* pnH, const std::atomic<bool>&, QString*) override {
+    bool imageSize(const QString& strStation, int* pnW, int* pnH, const std::atomic<bool>&, QString* pErr) override {
         QMutexLocker l(&m_mutex);
+        if (m_bSizeNeedsSnap && m_nSnaps == 0) {   // 20261012 ZJH Q8 评审 A-M3：还没拍过
+            if (pErr) *pErr = QStringLiteral("场景端口：还没拍过，取不到图幅");
+            return false;
+        }
         const Bind b = m_map.value(strStation);
         if (pnW) *pnW = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
         if (pnH) *pnH = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
@@ -256,6 +262,7 @@ private:
     std::function<quartz::align::Axis3()> m_fnPose;      // 20261011 ZJH Q4-T5 虚拟位姿（空 = 仿真平台的轴位）
     bool m_bFailAll = false;
     int m_nSnaps = 0;
+    bool m_bSizeNeedsSnap = false;                       // 20261012 ZJH Q8 评审 A-M3：没拍过就取不到图幅
 };
 
 // 20261011 ZJH Q4-T5 实轴 → 虚拟位姿（XYθ 原样；正解失败给 NaN，比对时必然不过、不会被当成对位成功）
