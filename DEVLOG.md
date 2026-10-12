@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 09:58 - Q6 评审修正第 1 批
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/01视觉内核/StationRunner.h`, `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q6 整分支两路评审（A 线核心 / 引擎 / 作业，B 线接线 / 界面）的第 1 批修正。① 作业兜异常（A-I1）：钩子里抛的 HALCON / 内存异常在步内、作业线程、设金样的活里三层兜住，记「没测成」并带异常原文；走位步照样回起点、还中枢；三个回调先拷出来再调（A-M1，回调里再发起不销毁正在执行的闭包）；回起点失败照还中枢并记错误日志（A-M3）。② 第 3 步不读卡尺阵列的 stdDev（A-I2：那是沿路径读数的几何离散，不是边点抖动）；拟合直线 / 找圆取不到内点时 rms 不给数（A-M14）。③ 装配位置的第 3 步改经位置端口诊断拍（A-I3 / B-I4）：位置请求加「额外回传节点」、结果带回它们的标量；带当前品种，卡槽里的拟合工具按自己的阶段过门——来料预检按角色拍、贴后质检按复检拍，两种都有拍两次合起来；拍 Mark 的几步按标定走位阶段拍、卡槽一个都不跑。④ 适用性三个新判据（B-S1 / A-M7）：目标位置（Mark 不随平台）走位三步不适用并点名改选对象位置；编码棋盘格标定的第 5 步、没存残差（比例标定 / 旧装配标定）的第 6 步不适用。⑤ 报告口径（A-M4）：第 1 / 8 步主测值取超差的那条判据（只有灰度 / 死区超差时报 DN / µm）；图幅不同记「没测成」不记超差。⑥ 金样提示（A-M5）：按边缘宽度有没有跟着变分「散焦 / 对焦被动」与「光源 / 曝光增益」两类原因。⑦ 其余：板描述文件按配方根解析（A-M6）、第 9 步状态改「待手工录入」（A-M8）、第 7 步测法文字与「相对标定」说明（A-M9 / A-M16）、诊断运行副作用的边界写进注释（A-M12）、中枢还的时候认人且借出期间换品种点名借用者（A-M2）。用例新增 12 条（Q6R-）；19 处变异全红（首轮「run 只兜 bad_alloc」被作业线程外层兜底盖住存活，补直接调 run 的用例后红）；Q6 相关 45/45，全量 3072/3072
+- **关联功能**: Q6 精度体检（评审修正）
+
 ### 08:40 - Q6-T8 精度体检译文
 - **修改文件**: `resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

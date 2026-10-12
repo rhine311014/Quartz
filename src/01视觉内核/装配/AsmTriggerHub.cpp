@@ -143,10 +143,12 @@ bool AsmTriggerHub::borrow(const QString& strWho, QString* pWhy) {
     return true;
 }
 
-void AsmTriggerHub::giveBack() {
+void AsmTriggerHub::giveBack(const QString& strWho) {
+    const QString strName = strWho.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "精度体检") : strWho;   // 20261012 ZJH 与 borrow 同一个缺省名
     {
         QMutexLocker lock(&m_mutex);
         if (m_strBorrower.isEmpty()) return;   // 20261012 ZJH 没借出：不放忙（那是别人动作的忙）
+        if (m_strBorrower != strName) return;   // 20261012 ZJH 评审 A-M2：不是借用者本人：不放
         m_strBorrower.clear();
     }
     m_bBusy.store(false);   // 20261012 ZJH 放开
@@ -172,6 +174,10 @@ bool AsmTriggerHub::selectProduct(int nProduct, AsmErr* pErr, QString* pMsg) {
     // 20261010 ZJH 评审 I2：与 fire 抢同一把忙标志——动作在跑时换品种，这一轮前后两段会用两个品种的模板与引擎变量
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        const QString strWho = borrower();   // 20261012 ZJH 评审 A-M2：借出期间点名借用者
+        if (!strWho.isEmpty()) {
+            return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用：用完再换品种").arg(m_pRuntime->station(), strWho));
+        }
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行动作：跑完再换品种").arg(m_pRuntime->station()));
     }
     bool bOk = true;   // 20261010 ZJH 换成没有

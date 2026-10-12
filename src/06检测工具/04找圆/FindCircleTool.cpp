@@ -129,13 +129,15 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
             // **圆度不改口径**、仍按上面的全部检出点（Q6 裁定 R8）：圆度是能挂上限的检查项，改成内点后
             // 比 distanceThreshold 还深的缺口会被当外点剔掉、圆度反而看不见它，已有方案的判定会跟着变
             HalconCpp::HTuple htFitRow, htFitCol;
+            bool bInliers = true;   // 20261012 ZJH Q6 评审 A-M14：拿到的是内点（退回全部点时 rms 不给数）
             try {
                 htFitRow = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "row");
                 htFitCol = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "column");
             } catch (HalconCpp::HException&) {
-                htFitRow = htMRow; htFitCol = htMCol;   // 取不到内点时退回全部点：读数偏大，不让这一路断掉（同拟合直线）
+                htFitRow = htMRow; htFitCol = htMCol;   // 取不到内点时退回全部点（只为不让这一路断掉；rms 不给数）
+                bInliers = false;
             }
-            if (htFitRow.Length() == 0 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; }
+            if (htFitRow.Length() == 0 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; bInliers = false; }
             Hlong nResid = 0;       // 已累计的内点数
             double dMeanR = 0.0;    // 径向距离的滑动均值
             double dM2 = 0.0;       // 与均值之差的平方和（Welford 二阶量）
@@ -148,7 +150,7 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
                 dM2 += dDelta * (dRad - dMeanR);                          // 数值稳定的平方和
             }
             // 三点恒共圆、残差恒 0（会被读成「零噪声」），至少四个内点才给数。去均值后与弧弦修正无关（那条只给半径加常数）
-            if (nResid >= 4) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
+            if (bInliers && nResid >= 4) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
         }
         const double dDiameter = std::isnan(dRadius) ? dNaN : dRadius * 2.0;
         const bool bDiaOk = abi::CheckItem::inRange(dDiameter, m_params.diameterMin(), m_params.diameterMax());

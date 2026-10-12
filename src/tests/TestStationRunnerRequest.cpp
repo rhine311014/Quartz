@@ -707,14 +707,18 @@ TEST_CASE("Q6-T3 诊断运行：照常跑流程并回复（标量、可留帧）
     runner.setRunDoneFn([&nRunDone](const RunRecord&) { nRunDone.fetch_add(1); });
     SpyComm comm;
     runner.setCommAccess(&comm);
+    std::atomic<int> nNodeStart{0};   // 20261012 ZJH 评审 A-M11：节点开始钩子被调的次数（诊断运行不该调）
+    runner.setNodeStartFn([&nNodeStart](quint64, const QString&) { nNodeStart.fetch_add(1); });
     CamFeed feed;
     runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
     QString strErr;
     REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
     feed.feed(runner);
     const int nSpy0 = g_nSpyStarted.load();
+    const quint64 nPart0 = runner.currentPartNo();   // 20261012 ZJH 诊断运行不改本轮件号
     RunRequest req;
     req.nReqId = 601;
+    req.nPartNo = 4242;
     req.bDiagnostic = true;
     req.bKeepFrame = true;
     req.lstCaptureNodes = QStringList{QStringLiteral("定位")};
@@ -732,6 +736,8 @@ TEST_CASE("Q6-T3 诊断运行：照常跑流程并回复（标量、可留帧）
     CHECK(col.count() == 0);
     CHECK(nRunDone.load() == 0);
     CHECK(runner.stats().nRuns == 0);
+    CHECK(nNodeStart.load() == 0);                    // 20261012 ZJH 评审 A-M11
+    CHECK(runner.currentPartNo() == nPart0);          // 20261012 ZJH 评审 A-M11
     // 20261012 ZJH 普通请求照旧：发布、计数、钩子、通信
     RunRequest req2;
     req2.nReqId = 602;
@@ -741,6 +747,7 @@ TEST_CASE("Q6-T3 诊断运行：照常跑流程并回复（标量、可留帧）
     CHECK(nRunDone.load() == 1);
     CHECK(runner.stats().nRuns == 1);
     CHECK(g_pLastComm.load() == &comm);
+    CHECK(nNodeStart.load() > 0);   // 20261012 ZJH 普通请求照常调节点开始钩子（对照：上面的 0 不是钩子没接上）
     { QMutexLocker l(&box.mutex); box.vec.clear(); }   // 20261012 ZJH 放掉持着的帧，再停相机
     feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);

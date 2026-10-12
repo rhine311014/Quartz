@@ -906,16 +906,21 @@ TEST_CASE("Q6-T4 中枢借用：借出时 fire 回忙并点名借用者、不下
     CHECK(eErr == AsmErr::Busy);
     CHECK(strMsg.contains(QStringLiteral("精度体检")));   // 20261012 ZJH 点名借用者
     CHECK(rig.port.requests() == 0);                      // 20261012 ZJH 不下发
+    CHECK_FALSE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261012 ZJH 评审 A-M2：借出期间切品种也回忙并点名
+    CHECK(strMsg.contains(QStringLiteral("精度体检")));
     CHECK_FALSE(rig.pHub->borrow(QStringLiteral("别人"), &strWhy));
     CHECK(strWhy.contains(QStringLiteral("精度体检")));
-    rig.pHub->giveBack();
+    rig.pHub->giveBack(QStringLiteral("别人"));   // 20261012 ZJH 评审 A-M2：不是借用者本人还：不放
+    CHECK(rig.pHub->busy());
+    CHECK(rig.pHub->borrower() == QStringLiteral("精度体检"));
+    rig.pHub->giveBack(QStringLiteral("精度体检"));
     CHECK_FALSE(rig.pHub->busy());
     CHECK(rig.pHub->borrower().isEmpty());
-    rig.pHub->giveBack();   // 20261012 ZJH 重复还：无害
+    rig.pHub->giveBack(QStringLiteral("精度体检"));   // 20261012 ZJH 重复还：无害
     CHECK_FALSE(rig.pHub->busy());
     REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
     CHECK_FALSE(rig.pHub->borrow(QStringLiteral("精度体检"), &strWhy));   // 20261012 ZJH 动作在跑：借不到
     CHECK_FALSE(strWhy.isEmpty());
-    rig.pHub->giveBack();   // 20261012 ZJH 没借到的人还一次：不能把正在跑的动作的忙放掉
+    rig.pHub->giveBack(QStringLiteral("精度体检"));   // 20261012 ZJH 没借到的人还一次：不能把正在跑的动作的忙放掉
     CHECK(rig.pHub->busy());
 }

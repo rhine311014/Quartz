@@ -73,6 +73,8 @@ struct PosRequest {
     // 20261012 ZJH Q6 精度体检（裁定 Q6-R1）：诊断拍照——位置工位按诊断运行跑（不发布、不注入通信、不进统计，见 RunRequest::bDiagnostic）。
     // 同组（同一工位）里有一个位置要诊断，整组都按诊断跑；顺带上膛的工位（vecSideRuns）这一拍一律不上（它们照常发布）
     bool bDiagnostic = false;
+    // 20261012 ZJH Q6 评审 A-I3：额外回传这些节点的标量（精度体检第 3 步读拟合残差）。端口把它们并进回传节点，结果里带回（PosResult::mapScalars）
+    QStringList lstExtraCapture;
 };
 
 // 20261006 ZJH P1-7 BV 101 的「训练未成功」错误号（−2 几何 / −12 区域 / −22 固定点，06 §1.13）：定位节点报它 = 这个品种在这个位置
@@ -115,6 +117,7 @@ struct PosResult {
     QString strErr;                              // 20261005 ZJH 失败原因（已翻译，只供显示与日志）
     int nToolErr = 0;                            // 20261006 ZJH P1-7 定位节点的 BV 错误号（0 = 没有；未训练码见 posToolUntrained）
     QString strNgNode;                           // 20261011 ZJH Q2a-T9 定位成功、但 lstVerdictNodes 里这个节点判了 NG（空 = 没有；此时 bOk 假、strErr 说明）
+    QVariantMap mapScalars;                      // 20261012 ZJH Q6 评审 A-I3：lstExtraCapture 里节点的标量（键「节点.字段」，取第一个值；没要就空）
 };
 
 // 20261005 ZJH 一次切曝光 / 增益（BV SwitchTo*SearchShutter 或品种级相机参数 SetProductCameraShutter）

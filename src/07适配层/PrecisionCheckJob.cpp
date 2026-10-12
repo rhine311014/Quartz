@@ -2,7 +2,8 @@
 
 #include "CalibSolver.h"     // vision::CalibSolver::plateReprojection（第 5 步）
 #include "GoldenSample.h"    // 金样指标、比对、存取（第 1 步）
-#include "PathExpand.h"      // abi::expandEnv（板描述文件在不在）
+#include "Logger.h"          // 20261012 ZJH 评审 A-M3：回起点失败记错误日志（进报警 / 日志面板）
+#include "PathExpand.h"      // abi::resolveRecipePath（板描述文件在不在；与求解同一个解析）
 #include "PrecisionMath.h"   // sigma3、rotationCenterFromTurn、stepLinearity
 
 #include <QCoreApplication>
@@ -30,6 +31,19 @@ const double kNaN = std::numeric_limits<double>::quiet_NaN();         // 没有�
 // 20261012 ZJH 缺钩子的说法：点名缺哪个（组合根没接上），现场与日志一眼看出是接线问题不是机器问题
 QString missingHook(const char* szName) {
     return QCoreApplication::translate("PrecisionCheckJob", "缺钩子 %1（组合根没接上）").arg(QString::fromLatin1(szName));
+}
+
+// 20261012 ZJH 评审 A-I1：正在处理的异常说成一句话（只在 catch 块里调：里面会重抛一次再分类）
+QString currentExceptionText() {
+    try {
+        throw;   // 20261012 ZJH 重抛当前异常，按类型取原文
+    } catch (const HalconCpp::HException& e) {
+        return QCoreApplication::translate("PrecisionCheckJob", "出了 HALCON 异常：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
+    } catch (const std::exception& e) {
+        return QCoreApplication::translate("PrecisionCheckJob", "出了异常：%1").arg(QString::fromUtf8(e.what()));
+    } catch (...) {
+        return QCoreApplication::translate("PrecisionCheckJob", "出了未知异常");
+    }
 }
 
 // 20261012 ZJH 中途中止的说法
@@ -123,18 +137,31 @@ PrecisionResult PrecisionRunner::run(PrecisionStep eStep, const PrecisionTarget&
         bBorrowed = true;
     }
     bool bOk = false;   // 这一步测成了没有
-    switch (eStep) {
-    case PrecisionStep::Ods: bOk = stepOds(t, &r); break;
-    case PrecisionStep::StaticRepeat: bOk = stepRepeat(t, p, bAbort, &r); break;
-    case PrecisionStep::FeatureFit: bOk = stepFeatureFit(t, &r); break;
-    case PrecisionStep::MotionSettle:
-    case PrecisionStep::RotationCenter:
-    case PrecisionStep::StepLinearity: bOk = runMotion(eStep, t, p, bAbort, &r); break;
-    case PrecisionStep::Intrinsics: bOk = stepIntrinsics(t, p, &r); break;
-    case PrecisionStep::HandEye: bOk = stepHandEye(t, &r); break;
-    case PrecisionStep::Placement: break;   // 上面已返回
+    // 20261012 ZJH 评审 A-I1：钩子里的 HALCON / 内存异常不许漏出作业线程（std::thread 里漏出就是 terminate，整个 HMI 退出）；
+    // 兜住记成「没测成」，借了的中枢照样还
+    try {
+        switch (eStep) {
+        case PrecisionStep::Ods: bOk = stepOds(t, &r); break;
+        case PrecisionStep::StaticRepeat: bOk = stepRepeat(t, p, bAbort, &r); break;
+        case PrecisionStep::FeatureFit: bOk = stepFeatureFit(t, &r); break;
+        case PrecisionStep::MotionSettle:
+        case PrecisionStep::RotationCenter:
+        case PrecisionStep::StepLinearity: bOk = runMotion(eStep, t, p, bAbort, &r); break;
+        case PrecisionStep::Intrinsics: bOk = stepIntrinsics(t, p, &r); break;
+        case PrecisionStep::HandEye: bOk = stepHandEye(t, &r); break;
+        case PrecisionStep::Placement: break;   // 上面已返回
+        }
+    } catch (...) {
+        bOk = false;
+        r.strDetail = currentExceptionText();   // 20261012 ZJH 异常原文进说明
     }
-    if (bBorrowed) m_hooks.fnGiveBack(t.strStation);   // 还中枢（测成没测成都还）
+    if (bBorrowed) {   // 还中枢（测成没测成、抛没抛异常都还）
+        try {
+            m_hooks.fnGiveBack(t.strStation);
+        } catch (...) {
+            QZ_LOGE("Precision", QStringLiteral("还装配工位「%1」时出了异常").arg(t.strStation));   // i18n: skip（日志）
+        }
+    }
     if (!bOk) {   // 没测成：状态记「没测成」，原因在各步写好的说明里
         r.eStatus = PrecisionStatus::Error;
         r.dValue = kNaN;
@@ -174,9 +201,17 @@ bool PrecisionRunner::stepOds(const PrecisionTarget& t, Result* pR) {
     GoldenMetrics cur;   // 现在的指标（用金样那块 ROI 量）
     if (!measureGolden(hoImage, rec.roi, &cur, &strErr)) { pR->strDetail = strErr; return false; }
     const GoldenVerdict v = compareGolden(cur, rec.metrics, m_thr);   // 与金样比
-    pR->dValue = std::fabs(v.dPeakChangePct);                          // 主测值：梯度峰值变化的绝对值
-    pR->dLimit = m_thr.dOdsPeakChangePct;
-    pR->strUnit = QStringLiteral("%");
+    if (!v.bComparable) { pR->strDetail = v.strDetail; return false; }  // 20261012 ZJH 评审 A-M4：图幅不同没法比——没测成，不是超差
+    // 20261012 ZJH 评审 A-M4：主测值取超差的那条判据（只有灰度衰减超差时报灰度，表格的测值 / 阈值 / 结论才对得上）
+    if (v.bPeakOk && !v.bGrayOk) {
+        pR->dValue = v.dGrayDropDn;
+        pR->dLimit = m_thr.dOdsGrayDropDn;
+        pR->strUnit = QStringLiteral("DN");
+    } else {
+        pR->dValue = std::fabs(v.dPeakChangePct);   // 主测值：梯度峰值变化的绝对值
+        pR->dLimit = m_thr.dOdsPeakChangePct;
+        pR->strUnit = QStringLiteral("%");
+    }
     pR->eStatus = v.bPass ? PrecisionStatus::Pass : PrecisionStatus::Fail;   // 两条判据与图幅一起判（compareGolden）
     pR->strDetail = v.strDetail;
     pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "梯度峰值 %1（金样 %2），变化 %3%")
@@ -252,13 +287,15 @@ bool PrecisionRunner::stepRepeat(const PrecisionTarget& t, const PrecisionParams
 // ---------------------------------------------------------------- 第 3 步：特征鲁棒性
 bool PrecisionRunner::stepFeatureFit(const PrecisionTarget& t, Result* pR) {
     if (!m_hooks.fnResidualKeys) { pR->strDetail = missingHook("fnResidualKeys"); return false; }
-    if (!m_hooks.fnDiagRun) { pR->strDetail = missingHook("fnDiagRun"); return false; }
+    // 20261012 ZJH 评审 A-I3 / B-I4：装配对象经位置端口拍（带品种与拍照阶段），检测工位直接诊断运行
+    if (t.isAssembly() && !m_hooks.fnSnapDiagRun) { pR->strDetail = missingHook("fnSnapDiagRun"); return false; }
+    if (!t.isAssembly() && !m_hooks.fnDiagRun) { pR->strDetail = missingHook("fnDiagRun"); return false; }
     const QString strSt = t.imageStation();                          // 跑哪个工位
     const QStringList lstKeys = m_hooks.fnResidualKeys(strSt);       // 要读的残差键
     if (lstKeys.isEmpty()) {
         // 20261012 ZJH 流程里没有出残差的工具：这一步对它不适用（不是没测成）
         pR->eStatus = PrecisionStatus::NotApplicable;
-        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "流程里没有拟合直线 / 找圆 / 卡尺阵列（第 3 步读它们的残差）");
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "流程里没有拟合直线 / 找圆（第 3 步读它们的拟合残差）");
         return true;   // 返回「测成」：结局是不适用
     }
     QStringList lstNodes;   // 回传哪些节点（键「节点.字段」的节点部分，去重保序）
@@ -269,7 +306,9 @@ bool PrecisionRunner::stepFeatureFit(const PrecisionTarget& t, Result* pR) {
     }
     QVariantMap mapScalars;
     QString strErr;
-    if (!m_hooks.fnDiagRun(strSt, lstNodes, &mapScalars, &strErr)) {
+    const bool bRan = t.isAssembly() ? m_hooks.fnSnapDiagRun(t, lstNodes, &mapScalars, &strErr)
+                                     : m_hooks.fnDiagRun(strSt, lstNodes, &mapScalars, &strErr);   // 20261012 ZJH 跑一轮、回传残差节点
+    if (!bRan) {
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "诊断运行失败：%1").arg(strErr);
         return false;   // 返回没测成
     }
@@ -312,7 +351,7 @@ bool PrecisionRunner::stepIntrinsics(const PrecisionTarget& t, const PrecisionPa
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "没选板描述文件（标定里记的是「%1」，不是 .descr / .cpd 文件）").arg(plate.strPlateDescr);
         return false;   // 返回没测成：不知道用哪块板
     }
-    if (!QFileInfo::exists(abi::expandEnv(strDescr))) {
+    if (!QFileInfo::exists(abi::resolveRecipePath(strDescr))) {   // 20261012 ZJH 评审 A-M6：同 plateReprojection 的解析（相对路径按配方根）
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "板描述文件不存在：%1").arg(strDescr);
         return false;   // 返回没测成：文件不在
     }
@@ -370,23 +409,44 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
         return false;   // 返回没测成：中枢在忙 / 被别人借走
     }
     bool bOk = false;
-    align::Axis3 axisStart;   // 起始轴位（结束必回）
-    if (!m_hooks.fnCurrentAxis(t.strStation, &axisStart, &strErr)) {
-        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "读不到起始轴位：%1").arg(strErr);   // 一步没走，不用回
-    } else {
-        if (eStep == PrecisionStep::MotionSettle) bOk = stepSettle(t, axisStart, p, bAbort, pR);
-        else if (eStep == PrecisionStep::RotationCenter) bOk = stepRotation(t, axisStart, p, bAbort, pR);
-        else bOk = stepLinearity(t, axisStart, p, bAbort, pR);
-        // 20261012 ZJH 无论成败（含中止）都走回起始轴位；回不去要大声说——平台停在半路，下一件会对歪
+    align::Axis3 axisStart;      // 起始轴位（结束必回）
+    bool bHaveStart = false;     // 20261012 ZJH 读到了起始轴位（走过位才需要回）
+    try {   // 20261012 ZJH 评审 A-I1：步内抛异常也要走到下面的回起点与还中枢
+        if (!m_hooks.fnCurrentAxis(t.strStation, &axisStart, &strErr)) {
+            pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "读不到起始轴位：%1").arg(strErr);   // 一步没走，不用回
+        } else {
+            bHaveStart = true;
+            if (eStep == PrecisionStep::MotionSettle) bOk = stepSettle(t, axisStart, p, bAbort, pR);
+            else if (eStep == PrecisionStep::RotationCenter) bOk = stepRotation(t, axisStart, p, bAbort, pR);
+            else bOk = stepLinearity(t, axisStart, p, bAbort, pR);
+        }
+    } catch (...) {
+        bOk = false;
+        pR->strDetail = currentExceptionText();
+    }
+    if (bHaveStart) {
+        // 20261012 ZJH 无论成败（含中止、异常）都走回起始轴位；回不去要大声说——平台停在半路，下一件会对歪
         QString strBack;
-        if (!m_hooks.fnMovePlatform(t.strStation, axisStart, 0.0, 0.0, 0.0, &strBack)) {
+        bool bBack = false;   // 20261012 ZJH 回到了
+        try {
+            bBack = m_hooks.fnMovePlatform(t.strStation, axisStart, 0.0, 0.0, 0.0, &strBack);
+        } catch (...) {
+            strBack = currentExceptionText();
+        }
+        if (!bBack) {
             bOk = false;
             const QString strWarn = QCoreApplication::translate("PrecisionCheckJob", "回起始轴位 (%1, %2, %3) 失败：%4——平台停在半路，先手动回原位再生产")
                                         .arg(axisStart.dX, 0, 'f', 4).arg(axisStart.dY, 0, 'f', 4).arg(axisStart.dD, 0, 'f', 4).arg(strBack);
             pR->strDetail = pR->strDetail.isEmpty() ? strWarn : pR->strDetail + QCoreApplication::translate("PrecisionCheckJob", "；") + strWarn;
+            // 20261012 ZJH 评审 A-M3：中枢照样还（一直借着没人能放，产线就停死了）；改记错误日志进报警 / 日志面板，现场一定看得到
+            QZ_LOGE("Precision", QStringLiteral("装配工位「%1」精度体检后回起始轴位失败，平台停在半路：%2").arg(t.strStation, strBack));   // i18n: skip（日志）
         }
     }
-    m_hooks.fnGiveBack(t.strStation);   // 还中枢
+    try {
+        m_hooks.fnGiveBack(t.strStation);   // 还中枢
+    } catch (...) {
+        QZ_LOGE("Precision", QStringLiteral("还装配工位「%1」时出了异常").arg(t.strStation));   // i18n: skip（日志）
+    }
     return bOk;   // 返回这一步测成没有
 }
 
@@ -508,7 +568,8 @@ bool PrecisionRunner::stepRotation(const PrecisionTarget& t, const align::Axis3&
                 << QCoreApplication::translate("PrecisionCheckJob", "−%1° 后 (%2, %3) mm，解出中心 (%4, %5) µm")
                        .arg(dTurn, 0, 'g', 4).arg(mmText(arrTurned[1].x()), mmText(arrTurned[1].y()))
                        .arg(umText(arrCenter[1].x() * kUmPerMm), umText(arrCenter[1].y() * kUmPerMm))
-                << QCoreApplication::translate("PrecisionCheckJob", "每个角度拍 %1 张取平均").arg(nShots);
+                << QCoreApplication::translate("PrecisionCheckJob", "每个角度拍 %1 张取平均").arg(nShots)
+                << QCoreApplication::translate("PrecisionCheckJob", "说明：读数是相对标定的——D 轴转角的比例误差（含直线驱动 D 的臂长误差）会给出约「比例误差 × Mark 到中心距离」的假偏心，正反互核照不出");
     // 20261012 ZJH 测不准：不确定度比阈值还大时，超差 / 通过都不可信——报「没测成」并说怎么办，别让现场按一个噪声读数去重标旋转中心
     if (dUncUm > m_thr.dEccentricityUm) {
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大（正反 ±%3° 两次解出的中心差 %4 µm）。"
@@ -571,9 +632,18 @@ bool PrecisionRunner::stepLinearity(const PrecisionTarget& t, const align::Axis3
     }
     const double dLin = std::max(arrLin[0], arrLin[1]);     // 主测值：较大的线性误差
     const double dDead = std::max(arrDead[0], arrDead[1]);  // 较大的死区（第二条判据）
-    pR->dValue = dLin;
-    pR->dLimit = m_thr.dLinearityPct;
-    pR->strUnit = QStringLiteral("%");
+    // 20261012 ZJH 评审 A-M4：主测值取超差的那条判据——只有死区超差时报死区（µm），表格的测值 / 阈值 / 结论才对得上
+    const bool bLinOk = std::isfinite(dLin) && dLin <= m_thr.dLinearityPct;
+    const bool bDeadOk = std::isfinite(dDead) && dDead <= m_thr.dDeadZoneUm;
+    if (bLinOk && !bDeadOk) {
+        pR->dValue = dDead;
+        pR->dLimit = m_thr.dDeadZoneUm;
+        pR->strUnit = QStringLiteral("µm");
+    } else {
+        pR->dValue = dLin;
+        pR->dLimit = m_thr.dLinearityPct;
+        pR->strUnit = QStringLiteral("%");
+    }
     // 20261012 ZJH 两条判据都要过：线性误差 ≤ 阈值、死区 ≤ 死区阈值
     const bool bPass = std::isfinite(dLin) && dLin <= m_thr.dLinearityPct && std::isfinite(dDead) && dDead <= m_thr.dDeadZoneUm;
     pR->eStatus = bPass ? PrecisionStatus::Pass : PrecisionStatus::Fail;
@@ -634,15 +704,31 @@ bool PrecisionCheckJob::start(const PrecisionHooks& hooks, const PrecisionThresh
                 r.strDetail = QCoreApplication::translate("PrecisionCheckJob", "已中止");
                 r.tsWhen = QDateTime::currentDateTime();
             } else {
-                QMetaObject::invokeMethod(this, [this, i]() { if (m_fnProgress) m_fnProgress(i); }, Qt::QueuedConnection);
-                r = runner.run(task.eStep, task.target, task.params, m_bAbort);
+                QMetaObject::invokeMethod(this, [this, i]() {
+                    const ProgressFn fn = m_fnProgress;   // 20261012 ZJH 评审 A-M1：先拷出来再调
+                    if (fn) fn(i);
+                }, Qt::QueuedConnection);
+                try {   // 20261012 ZJH 评审 A-I1：runner.run 已兜住步内异常，这里再兜一层（借中枢、读轴位这些步外的钩子）
+                    r = runner.run(task.eStep, task.target, task.params, m_bAbort);
+                } catch (...) {
+                    r.eStep = task.eStep;
+                    r.strTarget = task.target.strLabel.isEmpty() ? task.target.strStation : task.target.strLabel;
+                    r.eStatus = PrecisionStatus::Error;
+                    r.dValue = kNaN;
+                    r.strDetail = currentExceptionText();
+                    r.tsWhen = QDateTime::currentDateTime();
+                }
                 if (m_bAbort.load()) bAborted = true;
             }
-            QMetaObject::invokeMethod(this, [this, i, r]() { if (m_fnResult) m_fnResult(i, r); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, i, r]() {
+                const ResultFn fn = m_fnResult;   // 20261012 ZJH 评审 A-M1：先拷出来——回调里再发起一次会给成员重新赋值
+                if (fn) fn(i, r);
+            }, Qt::QueuedConnection);
         }
         QMetaObject::invokeMethod(this, [this, bAborted]() {
-            m_bBusy.store(false);   // 先放闲：回调里可以立刻再发起一次
-            if (m_fnDone) m_fnDone(bAborted);
+            const DoneFn fn = m_fnDone;   // 20261012 ZJH 评审 A-M1：先拷出来——回调里调 start() 会给 m_fnDone 重新赋值，正在执行的闭包不能被销毁
+            m_bBusy.store(false);         // 先放闲：回调里可以立刻再发起一次
+            if (fn) fn(bAborted);
         }, Qt::QueuedConnection);
     });
     return true;   // 返回已开跑
@@ -663,7 +749,13 @@ bool PrecisionCheckJob::startWork(WorkFn fnWork, WorkDoneFn fnDone, QString* pEr
     // 20261012 ZJH 作业线程上做完，把结论投回界面线程（以本对象为上下文；本对象析构时排队的调用一并作废）
     m_thread = std::thread([this, fnWork = std::move(fnWork), fnDone = std::move(fnDone)]() {
         bool bOk = false;
-        const QString strMsg = fnWork(m_bAbort, &bOk);
+        QString strMsg;   // 20261012 ZJH 交回界面的一句话
+        try {   // 20261012 ZJH 评审 A-I1：活里抛的异常不许漏出线程
+            strMsg = fnWork(m_bAbort, &bOk);
+        } catch (...) {
+            bOk = false;
+            strMsg = currentExceptionText();
+        }
         QMetaObject::invokeMethod(this, [this, fnDone, bOk, strMsg]() {
             m_bBusy.store(false);   // 先放闲：回调里可以立刻再发起
             if (fnDone) fnDone(bOk, strMsg);

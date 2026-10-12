@@ -183,7 +183,12 @@ TEST_CASE("Q6-T6 step 7 rotation center: eccentricity = calib center error, foll
     // 转了 +3° 与 −3°，且带 XY 跟随（不跟随 Mark 会转出 2 mm 外）
     bool bPlus = false, bMinus = false;
     for (const std::array<double, 3>& m : rig.stage.vecMoves) {
-        if (m[2] == doctest::Approx(3.0)) { bPlus = true; CHECK(std::hypot(m[0], m[1]) > 0.01); }
+        if (m[2] == doctest::Approx(3.0)) {
+            bPlus = true;
+            // 20261012 ZJH 评审 A-M11：跟随 Δ = (I − R)·P0，P0 ≈ (1.996, 1.002) mm、+3° 时 Δ ≈ (+0.055, −0.103) mm——方向也要对
+            CHECK(m[0] == doctest::Approx(0.0552).epsilon(0.02));
+            CHECK(m[1] == doctest::Approx(-0.1031).epsilon(0.02));
+        }
         if (m[2] == doctest::Approx(-3.0)) bMinus = true;
     }
     CHECK(bPlus);
@@ -230,7 +235,10 @@ TEST_CASE("Q6-T6 step 8 linearity: scale error shows as linearity, backlash as d
     r = runner2.run(PrecisionStep::StepLinearity, asmTarget(), PrecisionParams(), bAbort);
     INFO(r.strDetail.toStdString());
     CHECK(r.eStatus == PrecisionStatus::Fail);
-    CHECK(r.dValue == doctest::Approx(0.0).scale(1.0));   // 当量没错：线性误差 ≈ 0
+    // 20261012 ZJH 评审 A-M4：只有死区超差 → 主测值报死区（µm），表格的测值 / 阈值 / 结论对得上
+    CHECK(r.dValue == doctest::Approx(2.0).epsilon(0.01));
+    CHECK(r.strUnit == QStringLiteral("µm"));
+    CHECK(r.dLimit == doctest::Approx(1.0));
     CHECK(r.strDetail.contains(QStringLiteral("2.0")));     // 说明里写出死区约 2.0 µm
     bool bHasDead = false;
     for (const QString& s : r.lstData) if (s.contains(QStringLiteral("2.0"))) bHasDead = true;
@@ -682,4 +690,160 @@ TEST_CASE("Q6-T7 page controller: per-station thresholds and params persist, man
     REQUIRE(ctl.selectStation(QStringLiteral("B")));
     CHECK_FALSE(ctl.exportReport(ctl.defaultReportDir(), &lstFiles, &strErr));
     CHECK(strErr.contains(QStringLiteral("还没测过")));
+}
+
+// 20261012 ZJH Q6 评审 A-I1：钩子抛异常——记成「没测成」、说明里有异常原文；走位步照样回起点、还中枢；作业线程里抛的也兜住、完成回调照来
+TEST_CASE("Q6R-A exceptions: hook throws -> error, stage back at start, hub returned; job thread survives") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    PrecisionHooks h = rig.hooks();
+    int nShot = 0;
+    auto fnSnap = h.fnSnapMark;
+    h.fnSnapMark = [&nShot, fnSnap](const PrecisionTarget& t, PrecisionMarkShot* p, QString* pErr) {
+        if (++nShot == 3) throw std::runtime_error("simulated HALCON out of memory");   // 第 3 张（转过之后）抛
+        return fnSnap(t, p, pErr);
+    };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    const PrecisionResult r = runner.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("simulated HALCON out of memory")));
+    CHECK(endsAtStart(rig.stage));
+    CHECK(rig.nGiveBack == 1);
+    // 作业线程里抛：结果记没测成，完成回调照来，进程不退
+    PrecisionHooks h2;
+    h2.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual*, QString*) -> bool { throw std::runtime_error("boom"); };
+    PrecisionTask task;
+    task.eStep = PrecisionStep::HandEye;
+    task.target = inspTarget();
+    PrecisionCheckJob job;
+    PrecisionStatus eGot = PrecisionStatus::NotRun;
+    QString strGot;
+    bool bDone = false;
+    QString strErr;
+    REQUIRE(job.start(h2, PrecisionThresholds(), {task}, [&](int, const PrecisionResult& rr) { eGot = rr.eStatus; strGot = rr.strDetail; }, nullptr,
+                      [&](bool) { bDone = true; }, &strErr));
+    QElapsedTimer t;
+    t.start();
+    while (!bDone && t.elapsed() < 5000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    REQUIRE(bDone);
+    CHECK(eGot == PrecisionStatus::Error);
+    CHECK(strGot.contains(QStringLiteral("boom")));
+}
+
+// 20261012 ZJH Q6 评审 A-M11：回起点那一下失败——没测成、说明里点明平台停在半路；中枢照样还
+TEST_CASE("Q6R-A return-to-start failure is reported and the hub is still given back") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    rig.stage.nFailMoveAt = 2;   // 第 4 步：0 走开、1 走回、2 回起点（失败）
+    PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+    const PrecisionResult r = runner.run(PrecisionStep::MotionSettle, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("回起始轴位")));
+    CHECK(rig.nGiveBack == 1);
+}
+
+// 20261012 ZJH Q6 评审 A-M11：装配对象上第 1 / 3 步也借中枢（Q6-R10），借一次还一次；借不到不拍
+TEST_CASE("Q6R-A assembly camera steps 1 and 3 borrow the hub") {
+    std::atomic_bool bAbort{false};
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const HalconCpp::HImage hoGold = edgyImage();
+    GoldenRecord rec;
+    QString strErr;
+    REQUIRE(measureGolden(hoGold, rec.roi, &rec.metrics, &strErr));
+    REQUIRE(saveGolden(dir.path(), rec, hoGold, &strErr));
+    for (PrecisionStep e : {PrecisionStep::Ods, PrecisionStep::FeatureFit}) {
+        AsmRig rig;
+        PrecisionHooks h = rig.hooks();
+        int nGrab = 0;
+        h.fnGoldenDir = [&dir](const QString&) { return dir.path(); };
+        h.fnGrab = [&nGrab, hoGold](const QString&, HalconCpp::HImage* p, QString*) { ++nGrab; *p = hoGold; return true; };
+        h.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("Line.rms")}; };
+        // 20261012 ZJH 评审 A-I3：装配对象的第 3 步必须走位置端口（fnSnapDiagRun）；走直接诊断运行就报错
+        h.fnDiagRun = [](const QString&, const QStringList&, QVariantMap*, QString* pErr) {
+            *pErr = QStringLiteral("assembly targets must snap through the position port");
+            return false;
+        };
+        h.fnSnapDiagRun = [&nGrab](const PrecisionTarget&, const QStringList&, QVariantMap* p, QString*) {
+            ++nGrab;
+            p->insert(QStringLiteral("Line.rms"), 0.02);
+            return true;
+        };
+        PrecisionRunner runner(h, PrecisionThresholds());
+        const PrecisionResult r = runner.run(e, asmTarget(), PrecisionParams(), bAbort);
+        INFO(static_cast<int>(e) << " " << r.strDetail.toStdString());
+        CHECK(r.eStatus == PrecisionStatus::Pass);
+        CHECK(rig.nBorrow == 1);
+        CHECK(rig.nGiveBack == 1);
+        CHECK(nGrab == 1);
+        AsmRig rigBusy;
+        rigBusy.bBorrowFails = true;
+        PrecisionHooks h2 = rigBusy.hooks();
+        h2.fnGoldenDir = h.fnGoldenDir;
+        h2.fnGrab = h.fnGrab;
+        h2.fnResidualKeys = h.fnResidualKeys;
+        h2.fnDiagRun = h.fnDiagRun;
+        h2.fnSnapDiagRun = h.fnSnapDiagRun;
+        nGrab = 0;
+        PrecisionRunner runner2(h2, PrecisionThresholds());
+        const PrecisionResult r2 = runner2.run(e, asmTarget(), PrecisionParams(), bAbort);
+        CHECK(r2.eStatus == PrecisionStatus::Error);
+        CHECK(nGrab == 0);   // 借不到：一张都不拍
+        CHECK(rigBusy.nGiveBack == 0);
+    }
+}
+
+// 20261012 ZJH Q6 评审 A-M4：第 1 步只有灰度衰减超差（整体暗 5 DN、梯度不变）——主测值报灰度（DN），不是梯度峰值
+TEST_CASE("Q6R-A step 1 reports gray drop when only the gray criterion fails") {
+    std::atomic_bool bAbort{false};
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const HalconCpp::HImage hoGold = edgyImage();
+    GoldenRecord rec;
+    QString strErr;
+    REQUIRE(measureGolden(hoGold, rec.roi, &rec.metrics, &strErr));
+    REQUIRE(saveGolden(dir.path(), rec, hoGold, &strErr));
+    const HalconCpp::HImage hoDark = hoGold.ScaleImage(1.0, -5.0);   // 整体暗 5 DN（底 40 → 35，块 200 → 195）
+    PrecisionHooks h;
+    h.fnGoldenDir = [&dir](const QString&) { return dir.path(); };
+    h.fnGrab = [hoDark](const QString&, HalconCpp::HImage* p, QString*) { *p = hoDark; return true; };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    const PrecisionResult r = runner.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Fail);
+    CHECK(r.strUnit == QStringLiteral("DN"));
+    CHECK(r.dValue == doctest::Approx(5.0).epsilon(0.1));
+    CHECK(r.dLimit == doctest::Approx(3.0));
+    // 图幅变了：没测成，不是超差
+    const HalconCpp::HImage hoSmall = hoGold.CropPart(0, 0, 100, 100);
+    h.fnGrab = [hoSmall](const QString&, HalconCpp::HImage* p, QString*) { *p = hoSmall; return true; };
+    PrecisionRunner runner2(h, PrecisionThresholds());
+    const PrecisionResult r2 = runner2.run(PrecisionStep::Ods, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r2.eStatus == PrecisionStatus::Error);
+    CHECK(r2.strDetail.contains(QStringLiteral("图幅")));
+}
+
+// 20261012 ZJH Q6 评审 A-I1：拍照步（装配对象借了中枢）里钩子抛异常——run() 自己兜住记「没测成」、中枢照还；
+// 不靠作业线程外层那一道（变异「run 只兜 bad_alloc」首轮被外层兜底盖住、存活）
+TEST_CASE("Q6R-A exceptions in camera steps: run() itself catches and gives the hub back") {
+    std::atomic_bool bAbort{false};
+    AsmRig rig;
+    PrecisionHooks h = rig.hooks();
+    h.fnSnapMark = [](const PrecisionTarget&, PrecisionMarkShot*, QString*) -> bool { throw std::runtime_error("snap exploded"); };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    const PrecisionResult r = runner.run(PrecisionStep::StaticRepeat, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("snap exploded")));
+    CHECK(rig.nBorrow == 1);
+    CHECK(rig.nGiveBack == 1);
+    // 检测工位、不借中枢的步里抛：同样兜住
+    PrecisionHooks h2;
+    h2.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual*, QString*) -> bool { throw std::runtime_error("calib exploded"); };
+    PrecisionRunner runner2(h2, PrecisionThresholds());
+    const PrecisionResult r2 = runner2.run(PrecisionStep::HandEye, inspTarget(), PrecisionParams(), bAbort);
+    CHECK(r2.eStatus == PrecisionStatus::Error);
+    CHECK(r2.strDetail.contains(QStringLiteral("calib exploded")));
 }

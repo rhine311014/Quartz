@@ -7,7 +7,9 @@
 //   · PrecisionCheckJob：在自己的一条线程上按任务表一条条跑，每条结果回界面线程；可中止（两条之间、每一拍之间看中止标志）。
 //
 // 钩子由组合根注入（main.cpp）：取帧、诊断运行、拍 Mark（装配：经位置端口诊断拍照并换算平台坐标）、借 / 还中枢、读轴位、走平台、
-// 标定残差、板标定、金样目录、适用性。全部在作业线程上调，实现自己保证线程安全；哪个没注入，用到它的那一步就「没测成」并说缺什么。
+// 标定残差、板标定、金样目录、适用性。设备类钩子在作业线程上调，实现自己保证线程安全；读方案的三个（fnContext / fnResidualKeys /
+// fnGoldenDir）由页面控制器在界面线程上先算好、换成查表再交给作业（20261012 ZJH 评审 B-M13）。哪个没注入，用到它的那一步就「没测成」。
+// 20261012 ZJH 评审 A-I1：钩子里抛的异常在作业里兜住、记成「没测成」，走位步照样回起点、还中枢——不许漏出作业线程。
 //
 // 走位三步（4 / 7 / 8）的固定套路：先借中枢（借不到 = 没测成，原因照中枢的话）→ 记起始轴位 → 走、等、拍 → **无论成败**走回起始轴位 → 还中枢。
 // 平台坐标的约定与运行换算同一条（P = B − s⊙(a − Q) + H(u − m)：相对**标定认为的**旋转中心、扣掉当前轴位），由此：
@@ -68,7 +70,10 @@ struct PrecisionHooks {
     std::function<bool(const QString& strStation, HalconCpp::HImage* pImage, QString* pErr)> fnGrab;
     // 诊断运行一次（不发布、不注入通信），回传 lstNodes 这些节点的标量（键「节点.字段」）
     std::function<bool(const QString& strStation, const QStringList& lstNodes, QVariantMap* pScalars, QString* pErr)> fnDiagRun;
-    // 第 3 步要读的残差键（「节点.rms」「节点.stdDev」）：按工位流程里的拟合直线 / 找圆 / 卡尺阵列给
+    // 20261012 ZJH Q6 评审 A-I3 / B-I4：装配：经位置端口诊断拍一次这个位置（带当前品种、按角色的拍照阶段，同生产拍照口径），
+    // 回传 lstNodes 这些节点的标量（键「节点.字段」）。第 3 步对装配对象用它——直接诊断运行位置工位会丢掉品种与阶段，Mark 用错模板、卡槽工具被阶段门挡掉
+    std::function<bool(const PrecisionTarget& t, const QStringList& lstNodes, QVariantMap* pScalars, QString* pErr)> fnSnapDiagRun;
+    // 第 3 步要读的残差键（「节点.rms」）：按工位流程里的拟合直线 / 找圆给（20261012 ZJH 评审 A-I2：卡尺阵列的 stdDev 是几何离散不是边点抖动，不读）
     std::function<QStringList(const QString& strStation)> fnResidualKeys;
     // 装配：诊断拍一次这个位置的 Mark（不发布、不占中枢）
     std::function<bool(const PrecisionTarget& t, PrecisionMarkShot* pShot, QString* pErr)> fnSnapMark;

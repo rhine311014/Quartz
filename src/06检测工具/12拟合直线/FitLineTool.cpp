@@ -239,14 +239,16 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 // **叠加层仍画全部测量点**——现场要看得见哪些点被剔除了，那是调参的依据；
                 // 变的只是直线度这一个读数的口径：它现在量的是零件的边，不是噪声
                 HalconCpp::HTuple htFitRow, htFitCol;
+                bool bInliers = true;   // 20261012 ZJH Q6 评审 A-M14：拿到的是内点（退回全部点时 rms 不给数：含外点的均方根会冒充边点的抖动）
                 try {
                     htFitRow = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "row");
                     htFitCol = m_model.GetMetrologyObjectResult(nIndex, "all", "used_edges", "column");
                 } catch (HalconCpp::HException&) {
                     // 取不到内点（老版本/异常）时退回全部点：宁可给个偏大的读数，也不要让这一路断掉
                     htFitRow = htMRow; htFitCol = htMCol;
+                    bInliers = false;
                 }
-                if (htFitRow.Length() < 2 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; }
+                if (htFitRow.Length() < 2 || htFitRow.Length() != htFitCol.Length()) { htFitRow = htMRow; htFitCol = htMCol; bInliers = false; }
                 // 20260913 ZJH M6b / A-18：顺手把直线度算出来。
                 // 直线度用内点、叠加层用全部点，所以下面是两个各自的循环。
                 // 直线度 = 各点到拟合线的**带符号**法向距离的 max − min（最小包容带宽度，GB/T 1958）。
@@ -279,7 +281,7 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 if (nFitPts >= 2 && !bFirst) dStraightness = dMaxD - dMinD;
                 // 20261012 ZJH Q6-T5：两点恒共线、残差恒 0（报出去会被读成「零噪声」），至少三个内点才给数。
                 // 去掉均值再求均方根：拟合线若因稳健加权没穿过点的重心，那段整体偏移是拟合口径，不是边的抖动
-                if (nResid >= 3) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
+                if (bInliers && nResid >= 3) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
                 if (pts.pts.size() >= 2) ov.push_back(pts);
             } else {
                 ctx.strError = QCoreApplication::translate("FitLineTool", "直线拟合失败（minScore=%1）").arg(m_params.minScore());

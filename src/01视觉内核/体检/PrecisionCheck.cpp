@@ -101,7 +101,7 @@ PrecisionStepInfo precisionStepInfo(PrecisionStep eStep) {
     case PrecisionStep::FeatureFit:
         info.eLayer = PrecisionLayer::Feature;
         info.strName = QCoreApplication::translate("PrecisionCheck", "亚像素特征提取鲁棒性");
-        info.strMethod = QCoreApplication::translate("PrecisionCheck", "跑一轮，看拟合直线 / 找圆的拟合 RMS 与卡尺阵列的离散");
+        info.strMethod = QCoreApplication::translate("PrecisionCheck", "跑一轮，看拟合直线 / 找圆的拟合残差 RMS（内点到拟合线 / 圆的距离）");
         info.strCauses = QCoreApplication::translate("PrecisionCheck", "卡尺核偏小、光打在倒角斜面上、来料表面干扰");
         info.bPureVision = true;
         break;
@@ -129,7 +129,7 @@ PrecisionStepInfo precisionStepInfo(PrecisionStep eStep) {
     case PrecisionStep::RotationCenter:
         info.eLayer = PrecisionLayer::Alignment;
         info.strName = QCoreApplication::translate("PrecisionCheck", "旋转中心偏心");
-        info.strMethod = QCoreApplication::translate("PrecisionCheck", "绕旋转轴转 −θ / 0 / +θ 各拍一次，拟合圆心与标定的旋转中心比");
+        info.strMethod = QCoreApplication::translate("PrecisionCheck", "绕旋转轴转 −θ / 0 / +θ（每个角度拍几张取平均），按已知转角求旋转中心，与标定的旋转中心比");
         info.strCauses = QCoreApplication::translate("PrecisionCheck", "换吸嘴后没重标、平台偏心");
         info.bNeedsMotion = true;
         break;
@@ -171,15 +171,21 @@ bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QStri
         if (!bAsm) return fnNo(QCoreApplication::translate("PrecisionCheck", "要平台走位：纯检测工位没有运动机构"));
         if (!ctx.bHasMotion) return fnNo(QCoreApplication::translate("PrecisionCheck", "要平台走位：这个装配工位的运动输出是「无」"));
         if (!ctx.bHasCalib) return fnNo(QCoreApplication::translate("PrecisionCheck", "要把像素换成物理坐标：先完成标定"));
+        // 20261012 ZJH 评审 B-S1：目标不随平台走——转台时目标像素不动，第 7 步恒读出 0 偏心、第 8 步恒读出 100% 线性误差
+        if (!ctx.bMarkMoves) return fnNo(QCoreApplication::translate("PrecisionCheck", "这个位置的 Mark 不随平台走（目标位置，或相机随动）：走位三步请选对象位置"));
         if (!ctx.bRequestable) return fnNo(strNoRequest);
         return true;
     case PrecisionStep::Intrinsics:
         if (bAsm) return fnNo(QCoreApplication::translate("PrecisionCheck", "要标定板：装配用九点标定，不用板"));   // 20261012 ZJH Q6-R3
         if (!ctx.bHasCalib || !ctx.bPlateCalib) return fnNo(QCoreApplication::translate("PrecisionCheck", "要标定板：这个工位不是用标定板标定的（先在标定页用标定板标一次）"));
+        // 20261012 ZJH 评审 A-M7：编码棋盘格的标定——单图重投影用 find_calib_object，只认 HALCON 自家的板
+        if (!ctx.bPlateHalcon) return fnNo(QCoreApplication::translate("PrecisionCheck", "编码棋盘格标定的工位：单图重投影只认 HALCON 的标定板"));
         if (!ctx.bRequestable) return fnNo(strNoRequest);
         return true;
     case PrecisionStep::HandEye:
         if (!ctx.bHasCalib) return fnNo(QCoreApplication::translate("PrecisionCheck", "还没有标定记录：先完成标定"));   // 20261012 ZJH Q6-R4：读上次标定的残差
+        // 20261012 ZJH 评审 A-M7：比例标定只有一个比例、Q1 旧装配标定没存残差——没有可读的
+        if (!ctx.bCalibResidual) return fnNo(QCoreApplication::translate("PrecisionCheck", "这份标定没有存残差（比例标定只有一个比例；旧版装配标定重标一次才有）"));
         return true;
     case PrecisionStep::Placement:
         if (!bAsm) return fnNo(QCoreApplication::translate("PrecisionCheck", "纯检测没有贴合动作"));
@@ -246,7 +252,7 @@ QString precisionStatusText(PrecisionStatus eStatus) {
     case PrecisionStatus::Fail: return QCoreApplication::translate("PrecisionCheck", "超差");
     case PrecisionStatus::NotApplicable: return QCoreApplication::translate("PrecisionCheck", "不适用");
     case PrecisionStatus::Error: return QCoreApplication::translate("PrecisionCheck", "没测成");
-    case PrecisionStatus::Manual: return QCoreApplication::translate("PrecisionCheck", "手工录入");
+    case PrecisionStatus::Manual: return QCoreApplication::translate("PrecisionCheck", "待手工录入");   // 20261012 ZJH 评审 A-M8：还没录（录过的是通过 / 超差）
     }
     return QString();
 }

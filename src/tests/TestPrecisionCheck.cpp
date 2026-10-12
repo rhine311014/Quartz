@@ -412,3 +412,62 @@ TEST_CASE("Q6-T2 已知转角求旋转中心：正反两个转角都解回真中
     REQUIRE(rotationCenterFromTurn(p0, fnTurn(dTheta), -dTheta, &ptOut, &strWhy));   // 20261012 ZJH 符号用反
     CHECK(std::hypot(ptOut.x() - ptCenter.x(), ptOut.y() - ptCenter.y()) > 10.0);
 }
+
+// 20261012 ZJH Q6 评审 B-S1 / A-M7：目标位置（Mark 不随平台）走位三步不适用；编码棋盘格第 5 步不适用；标定没存残差第 6 步不适用。原因都点到
+TEST_CASE("Q6R-A applicability: Mark not moving with stage, coded board, no calib residual") {
+    PrecisionContext asmTarget;
+    asmTarget.eKind = PrecisionStationKind::Assembly;
+    asmTarget.bHasMotion = true;
+    asmTarget.bHasCalib = true;
+    asmTarget.bMarkMoves = false;   // 目标位置
+    bool bWhy = true;
+    CHECK(applicableSteps(asmTarget, &bWhy) == QVector<int>{1, 2, 3, 6, 9});
+    QString strWhy;
+    CHECK_FALSE(precisionApplicable(PrecisionStep::RotationCenter, asmTarget, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("对象位置")));
+    PrecisionContext inspCoded;
+    inspCoded.eKind = PrecisionStationKind::Inspection;
+    inspCoded.bHasCalib = true;
+    inspCoded.bPlateCalib = true;
+    inspCoded.bPlateHalcon = false;   // 编码棋盘格
+    CHECK(applicableSteps(inspCoded, &bWhy) == QVector<int>{1, 2, 3, 6});
+    CHECK_FALSE(precisionApplicable(PrecisionStep::Intrinsics, inspCoded, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("编码棋盘格")));
+    PrecisionContext inspScale;
+    inspScale.eKind = PrecisionStationKind::Inspection;
+    inspScale.bHasCalib = true;
+    inspScale.bCalibResidual = false;   // 比例标定
+    CHECK(applicableSteps(inspScale, &bWhy) == QVector<int>{1, 2, 3});
+    CHECK_FALSE(precisionApplicable(PrecisionStep::HandEye, inspScale, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("残差")));
+    CHECK(bWhy);
+    CHECK(precisionStatusText(PrecisionStatus::Manual).contains(QStringLiteral("待")));   // 评审 A-M8：还没录
+}
+
+// 20261012 ZJH Q6 评审 A-M4 / A-M5：图幅不同是「不可比」不是超差；两条判据各自的结论；光源变暗（对比度同比例降、边宽不变）点名照明、不点散焦
+TEST_CASE("Q6R-A golden: not comparable on size change, per-criterion verdicts, dimming blamed on lighting not focus") {
+    GoldenMetrics mGold, mDim, mSoft;
+    QString strWhy;
+    REQUIRE(measureGolden(edgeImage(2.0), GoldenRoi(), &mGold, &strWhy));
+    REQUIRE(measureGolden(edgeImage(2.0).ScaleImage(0.96, 0.0), GoldenRoi(), &mDim, &strWhy));   // 整体乘 0.96：对比度降 4%
+    REQUIRE(measureGolden(edgeImage(3.0), GoldenRoi(), &mSoft, &strWhy));
+    const PrecisionThresholds t;
+    const GoldenVerdict vDim = compareGolden(mDim, mGold, t);
+    INFO(vDim.strDetail.toStdString());
+    CHECK_FALSE(vDim.bPeakOk);
+    CHECK(vDim.strDetail.contains(QStringLiteral("对比度下降")));
+    CHECK_FALSE(vDim.strDetail.contains(QStringLiteral("散焦")));
+    const GoldenVerdict vSoft = compareGolden(mSoft, mGold, t);
+    CHECK(vSoft.strDetail.contains(QStringLiteral("散焦")));   // 边真变宽了：还是点散焦
+    CHECK(vSoft.bComparable);
+    GoldenMetrics mDark;
+    REQUIRE(measureGolden(edgeImage(2.0, -10.0), GoldenRoi(), &mDark, &strWhy));
+    const GoldenVerdict vDark = compareGolden(mDark, mGold, t);   // 整体平移 −10 DN：梯度不变、灰度衰减 10
+    CHECK(vDark.bPeakOk);
+    CHECK_FALSE(vDark.bGrayOk);
+    GoldenMetrics mSmall = mGold;
+    mSmall.nWidth = 100;
+    const GoldenVerdict vSize = compareGolden(mSmall, mGold, t);
+    CHECK_FALSE(vSize.bComparable);
+    CHECK_FALSE(vSize.bPass);
+}

@@ -112,6 +112,8 @@ bool measureGolden(const HalconCpp::HImage& hoImage, const GoldenRoi& roi, Golde
 GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold, const PrecisionThresholds& t) {
     GoldenVerdict v;   // 20261012 ZJH 交回
     if (cur.nWidth != gold.nWidth || cur.nHeight != gold.nHeight) {   // 20261012 ZJH 图幅不一样没法比
+        v.bComparable = false;   // 20261012 ZJH 评审 A-M4：不可比（作业记「没测成」，不记超差）
+        v.bPeakOk = v.bGrayOk = false;
         v.strDetail = QCoreApplication::translate("GoldenSample", "图幅变了：金样 %1×%2，现在 %3×%4（换了相机或分辨率？重新设金样）")
                           .arg(gold.nWidth).arg(gold.nHeight).arg(cur.nWidth).arg(cur.nHeight);
         return v;
@@ -121,6 +123,8 @@ GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold,
     v.dEdgeWidthChangePct = gold.dEdgeWidthPx > 1e-9 ? (cur.dEdgeWidthPx - gold.dEdgeWidthPx) / gold.dEdgeWidthPx * 100.0 : 0.0;
     const bool bPeakOk = std::fabs(v.dPeakChangePct) <= t.dOdsPeakChangePct;   // 20261012 ZJH 变强变弱都算变（曝光 / 增益被改也照得出）
     const bool bGrayOk = v.dGrayDropDn <= t.dOdsGrayDropDn;                     // 20261012 ZJH 只判衰减（光源老化）
+    v.bPeakOk = bPeakOk;
+    v.bGrayOk = bGrayOk;
     v.bPass = bPeakOk && bGrayOk;
     v.strDetail = QCoreApplication::translate("GoldenSample", "梯度峰值 %1%（限 ±%2%）· 灰度衰减 %3 DN（限 %4）· 边缘宽度 %5%")
                       .arg(v.dPeakChangePct, 0, 'f', 2)
@@ -129,8 +133,16 @@ GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold,
                       .arg(t.dOdsGrayDropDn, 0, 'f', 1)
                       .arg(v.dEdgeWidthChangePct, 0, 'f', 1);
     if (!bPeakOk) {   // 20261012 ZJH 超差时点个常见原因
-        v.strDetail += v.dPeakChangePct < 0.0 ? QCoreApplication::translate("GoldenSample", "；边变软了：镜头散焦或保护镜脏污？")
-                                               : QCoreApplication::translate("GoldenSample", "；边变硬了：曝光或增益被改过？");
+        // 20261012 ZJH 评审 A-M5：梯度峰值与对比度成正比——光源变暗 / 曝光增益被调，峰值与对比度同比例变、边缘宽度（≈ 对比度 / 峰值）不变；
+        // 散焦 / 脏污是边变宽、峰值掉而对比度不怎么变。所以按边缘宽度有没有跟着变来分两类原因
+        const bool bWidthMoved = std::fabs(v.dEdgeWidthChangePct) >= std::max(1.0, std::fabs(v.dPeakChangePct) * 0.5);   // 20261012 ZJH 边宽跟着变了
+        if (bWidthMoved) {
+            v.strDetail += v.dPeakChangePct < 0.0 ? QCoreApplication::translate("GoldenSample", "；边变软了：镜头散焦或保护镜脏污？")
+                                                   : QCoreApplication::translate("GoldenSample", "；边变硬了：对焦或镜头被动过？");
+        } else {
+            v.strDetail += v.dPeakChangePct < 0.0 ? QCoreApplication::translate("GoldenSample", "；对比度下降、边宽没变：光源变暗或曝光 / 增益被调低？")
+                                                   : QCoreApplication::translate("GoldenSample", "；对比度上升、边宽没变：曝光或增益被调高？");
+        }
     }
     if (!bGrayOk) v.strDetail += QCoreApplication::translate("GoldenSample", "；整体变暗：光源衰减？");
     return v;

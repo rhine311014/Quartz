@@ -55,6 +55,12 @@ struct PrecisionContext {
     bool bPlateCalib = false;     // 检测：标定方式是标定板
     bool bRequestable = true;     // 能收诊断 / 只取帧请求（软触发、IO 触发）；连续、硬触发、多帧采集为假
     QString strTriggerWhy;        // bRequestable 为假时的说法（「连续触发的工位不收单次请求」……）
+    // 20261012 ZJH Q6 评审 B-S1：装配位置的 Mark 随平台走（对象位置、相机固定）。目标不随平台：走位三步在它上面量出来的是假数
+    bool bMarkMoves = true;
+    // 20261012 ZJH Q6 评审 A-M7：板标定用的是 HALCON 自家的板（.descr / .cpd）；编码棋盘格为假——单图重投影只认 HALCON 的板
+    bool bPlateHalcon = true;
+    // 20261012 ZJH Q6 评审 A-M7：标定存了残差（比例标定只有一个比例、Q1 旧装配标定没存残差 = 假）
+    bool bCalibResidual = true;
 };
 // 20261012 ZJH 这一步对这个工位适不适用；不适用时 *pWhy = 原因（界面灰着时写在旁边、报告里写进说明）
 bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QString* pWhy);

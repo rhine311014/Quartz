@@ -5,7 +5,7 @@
 #include "AsmCalibStore.h"         // 装配标定（逐点残差）
 #include "AsmMotion.h"             // IAsmMotion
 #include "AsmRuntime.h"            // 运行时：位置端口、运动、标定
-#include "AsmSlots.h"              // recordStationName（记录工位不单列）
+#include "AsmSlots.h"              // recordStationName（记录工位不单列）、slotsAt（位置上有没有影响回复卡槽）
 #include "AsmTriggerHub.h"         // 中枢借用
 #include "AssemblyAssembler.h"     // 装配组合根
 #include "AssemblyDef.h"           // 装配定义
@@ -187,6 +187,15 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
         }
         align::CalibInfo calib;   // 这个位置在运行时标定库里有没有有效标定
         c.bHasCalib = pRt && pPos && pRt->calib().calibFor(pPos->strCamera, pPos->eRole, &calib) && calib.bValid;
+        // 20261012 ZJH 评审 B-S1：走位三步测的是「平台走、Mark 跟着走」——只有对象位置、相机固定时 Mark 才随平台动
+        //（目标 Mark 不随平台；相机随动时对象相对相机不动）
+        c.bMarkMoves = pPos && pPos->eRole == assembly::AsmRole::Object && pPos->eMount == assembly::AsmMount::Fixed;
+        // 20261012 ZJH 评审 A-M7：第 6 步读标定存下的逐点残差；旧版装配标定没存（同 fnCalibResidual 的判据）
+        if (c.bHasCalib) {
+            assembly::AsmCalibExtra ex;
+            pRt->calib().extraFor(pPos->strCamera, pPos->eRole, &ex);
+            c.bCalibResidual = !ex.vecResidual.isEmpty() || ex.dMaxResidual > 0.0;
+        }
         c.bRequestable = pRt != nullptr;
         if (!pRt) c.strTriggerWhy = QCoreApplication::translate("PrecisionWiring", "装配工位没在运行（先启动）");
         return c;   // 返回装配工位的情况
@@ -195,7 +204,12 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
     c.bHasCalib = !pSt->strCalibration.isEmpty();
     if (c.bHasCalib) {
         vision::CalibTable tab;   // 读标定看是不是板标定（小 JSON，界面线程读无妨）
-        c.bPlateCalib = tab.load(pSt->strCalibration, nullptr) && tab.mode() == vision::CalibMode::Plate;
+        const bool bLoaded = tab.load(pSt->strCalibration, nullptr);
+        c.bPlateCalib = bLoaded && tab.mode() == vision::CalibMode::Plate;
+        // 20261012 ZJH 评审 A-M7：编码棋盘格标的板，单图重投影找不到 HALCON 板（标定里记的是一句描述，不是板描述文件）
+        if (c.bPlateCalib) c.bPlateHalcon = !ui::guessPlateDescr(tab.plate()).isEmpty();
+        // 20261012 ZJH 评审 A-M7：比例标定没有残差；读不出来的留给第 6 步自己报读失败（不冒充「没存残差」）
+        c.bCalibResidual = !bLoaded || tab.residual().valid();
     }
     // 20261012 ZJH 收不收单次请求：同 StationRunner::requestRun 的门（软触发 / IO 触发、不配多帧采集、在跑）
     if (!vision::waitsForTrigger(pSt->trigger)) {
@@ -220,8 +234,9 @@ QStringList PrecisionWiring::residualKeysOf(const QString& strStation) const {
     QStringList lst;
     for (const vision::FlowNode& n : pSt->flow.nodes) {   // 流程里出残差的工具（停用的跳过）
         if (!n.bEnabled) continue;
+        // 20261012 ZJH 评审 A-I2：只读拟合直线 / 找圆的 rms——卡尺阵列的 stdDev 是沿路径读数的离散（零件几何、边与路径的夹角都算进去），
+        // 不是边点的抖动，拿它和 0.1 px 比会把正常零件判超差
         if (n.strType == QLatin1String("FitLine") || n.strType == QLatin1String("FindCircle")) lst << n.strName + QStringLiteral(".rms");
-        else if (n.strType == QLatin1String("CaliperArray")) lst << n.strName + QStringLiteral(".stdDev");
     }
     return lst;   // 返回「节点.字段」
 }
@@ -388,6 +403,11 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         q.strMarkNode = pPos->strMarkNode;
         q.nProduct = def.nProduct;   // 当前品种（同生产拍照）
         q.bDiagnostic = true;        // 诊断拍照：位置工位不发布
+        // 20261012 ZJH 位置上挂了影响回复卡槽：按标定走位的阶段拍——卡槽一个都不跑（体检走位时工件不在正常位置，卡槽判什么都是噪声，
+        // 还拖慢第 2 步的几十次重复）。没有卡槽的位置工位里没有拍照阶段节点，不能下发
+        if (!assembly::slotsAt(def, pPos->strName, assembly::AsmSlotMode::Affect).isEmpty()) {
+            q.vecOverrides.push_back(align::PosOverride{assembly::slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(assembly::AsmShot::Calib)});
+        }
         QVector<align::PosResult> vecRes;
         QString strPortErr;
         const bool bSnapped = pPort->snapAndSearch({q}, &vecRes, m_bClosing, kCaptureTimeoutMs, &strPortErr);
@@ -416,6 +436,77 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         }
         return true;
     };
+    // 20261012 ZJH 评审 A-I3 / B-I4：第 3 步对装配位置经位置端口诊断拍——带当前品种（定位节点用对的模板）、位置上有影响回复卡槽时
+    // 照生产下发拍照阶段，卡槽里的拟合工具才过阶段门：来料预检（阶段 1）的按角色拍（目标位置拍目标、对象位置拍对象），
+    // 贴后质检（阶段 4）的按复检拍；两种都有就拍两次、合起来。额外回传残差节点的标量
+    h.fnSnapDiagRun = [this](const ui::PrecisionTarget& t, const QStringList& lstNodes, QVariantMap* pScalars, QString* pErr) {
+        const std::shared_ptr<const Snapshot> pSnap = snapshot();
+        if (!pSnap || m_bClosing.load()) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "正在重装或停机，体检停了");
+            return false;
+        }
+        const std::shared_ptr<assembly::AsmRuntime> pRt = pSnap->runtimes.value(t.strStation);
+        if (!pRt) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位「%1」没在运行").arg(t.strStation);
+            return false;
+        }
+        const assembly::AssemblyDef def = pSnap->defs.value(t.strStation);
+        const assembly::AsmPosition* pPos = nullptr;   // 按位置工位名找
+        for (const assembly::AsmPosition& pos : def.vecPositions) {
+            if (pos.strStation == t.strPosStation) pPos = &pos;
+        }
+        if (!pPos) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位「%1」里没有位置工位「%2」").arg(t.strStation, t.strPosStation);
+            return false;
+        }
+        align::IPositionPort* pPort = pRt->positionPort();
+        if (!pPort) {
+            *pErr = QCoreApplication::translate("PrecisionWiring", "装配工位没有接位置端口");
+            return false;
+        }
+        const QVector<assembly::AsmSlot> vecAffect = assembly::slotsAt(def, pPos->strName, assembly::AsmSlotMode::Affect);   // 位置上的影响回复卡槽
+        QStringList lstRole;      // 按角色那一拍回传的（来料预检卡槽里的、不在卡槽里的）
+        QStringList lstRecheck;   // 按复检那一拍回传的（贴后质检卡槽里的）
+        for (const QString& strNode : lstNodes) {
+            bool bRecheck = false;   // 这个节点是不是贴后质检卡槽
+            for (const assembly::AsmSlot& s : vecAffect) {
+                if (s.strName == strNode && s.nStage == 4) bRecheck = true;
+            }
+            if (bRecheck) lstRecheck << strNode;
+            else lstRole << strNode;
+        }
+        pScalars->clear();
+        // 一拍：返回假 = 拍照没成，或 Mark 没找到且一个数都没回（*pErr 说明）
+        const auto fnShot = [&](const QStringList& lstCapture, assembly::AsmShot eShot) -> bool {
+            align::PosRequest q;
+            q.nPosition = 0;
+            q.strStation = pPos->strStation;
+            q.strMarkNode = pPos->strMarkNode;
+            q.nProduct = def.nProduct;        // 当前品种（同生产拍照）
+            q.bDiagnostic = true;             // 诊断：位置工位不发布
+            q.lstExtraCapture = lstCapture;   // 额外回传残差节点
+            if (!vecAffect.isEmpty()) {       // 有卡槽才有拍照阶段节点（同 capturePositions 的条件）
+                q.vecOverrides.push_back(align::PosOverride{assembly::slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});
+            }
+            QVector<align::PosResult> vecRes;
+            QString strPortErr;
+            if (!pPort->snapAndSearch({q}, &vecRes, m_bClosing, kCaptureTimeoutMs, &strPortErr) || vecRes.isEmpty()) {
+                *pErr = QCoreApplication::translate("PrecisionWiring", "拍照没成：%1").arg(strPortErr);
+                return false;   // 返回：拍照没成
+            }
+            const align::PosResult& r = vecRes.first();
+            if (r.mapScalars.isEmpty() && !r.bOk) {   // 一个数都没回、Mark 也没找到：说 Mark
+                *pErr = QCoreApplication::translate("PrecisionWiring", "没找到 Mark：%1").arg(r.strErr);
+                return false;   // 返回：Mark 没找到
+            }
+            for (auto it = r.mapScalars.cbegin(); it != r.mapScalars.cend(); ++it) pScalars->insert(it.key(), it.value());
+            return true;   // 返回：这一拍回来了
+        };
+        const assembly::AsmShot eRoleShot = pPos->eRole == assembly::AsmRole::Target ? assembly::AsmShot::Target : assembly::AsmShot::Object;
+        if (!lstRole.isEmpty() && !fnShot(lstRole, eRoleShot)) return false;
+        if (!lstRecheck.isEmpty() && !fnShot(lstRecheck, assembly::AsmShot::Recheck)) return false;
+        return true;   // 返回：拍完了（各节点出没出数由第 3 步逐个看）
+    };
     h.fnBorrow = [this](const QString& strAsm, QString* pErr) {
         const std::shared_ptr<const Snapshot> pSnap = snapshot();
         assembly::AsmTriggerHub* pHub = pSnap ? pSnap->hubs.value(strAsm, nullptr) : nullptr;
@@ -427,7 +518,9 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
     };
     h.fnGiveBack = [this](const QString& strAsm) {
         const std::shared_ptr<const Snapshot> pSnap = snapshot();
-        if (assembly::AsmTriggerHub* pHub = pSnap ? pSnap->hubs.value(strAsm, nullptr) : nullptr) pHub->giveBack();
+        if (assembly::AsmTriggerHub* pHub = pSnap ? pSnap->hubs.value(strAsm, nullptr) : nullptr) {
+            pHub->giveBack(QCoreApplication::translate("PrecisionWiring", "精度体检"));   // 20261012 ZJH 认人还（与借时同名）
+        }
     };
     h.fnCurrentAxis = [this](const QString& strAsm, align::Axis3* pAxis, QString* pErr) {
         const std::shared_ptr<const Snapshot> pSnap = snapshot();

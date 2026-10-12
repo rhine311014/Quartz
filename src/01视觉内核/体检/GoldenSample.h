@@ -39,6 +39,9 @@ bool measureGolden(const HalconCpp::HImage& hoImage, const GoldenRoi& roi, Golde
 // 20261012 ZJH 与金样比的结论
 struct GoldenVerdict {
     bool bPass = false;              // 梯度峰值变化与灰度衰减都在阈值内、图幅一致
+    bool bComparable = true;         // 20261012 ZJH 评审 A-M4：图幅一样才能比（不一样 = 没测成，不是超差）
+    bool bPeakOk = true;             // 20261012 ZJH 梯度峰值变化在阈值内
+    bool bGrayOk = true;             // 20261012 ZJH 灰度衰减在阈值内
     double dPeakChangePct = 0.0;     // 梯度峰值变化：(当前 − 金样) / 金样 × 100（负 = 变弱：散焦、脏污）
     double dGrayDropDn = 0.0;        // 灰度衰减：金样 − 当前（正 = 变暗：光源衰减）
     double dEdgeWidthChangePct = 0.0;   // 边缘梯度宽度变化（%，只报不判）

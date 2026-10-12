@@ -8,13 +8,22 @@
 #include <doctest/doctest.h>
 #include "AsmImageRig.h"
 #include "AsmRuntime.h"
+#include "AsmSlots.h"
+#include "CalibTable.h"
+#include "CheckItem.h"
+#include "ITool.h"
 #include "PrecisionCheckJob.h"
 #include "PrecisionWiring.h"
+#include "ResultTable.h"
+#include "StationRunner.h"
+#include "ToolContext.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMutex>
 #include <QTemporaryDir>
 #include <cmath>
+#include <tuple>
 
 using namespace quartz::ui;
 using namespace quartz::vision::precision;
@@ -30,6 +39,73 @@ const PrecisionTarget* findTarget(const QVector<PrecisionStationEntry>& vec, con
         }
     }
     return nullptr;
+}
+
+// 20261012 ZJH Q6 评审 A-I3 / B-I4：残差探针——顶替拟合工具挂进卡槽，出 rms = 0.03；每跑一次记下（节点、看到的拍照阶段）
+class RmsProbe : public quartz::abi::ITool {
+public:
+    struct Hit {
+        QString strNode;   // 哪个节点
+        int nPhase = -1;   // 看到的拍照阶段（没有 = −1）
+    };
+    static QMutex& mutex() { static QMutex s_m; return s_m; }
+    static QVector<Hit>& hits() { static QVector<Hit> s_vec; return s_vec; }
+    static QVector<Hit> snapshot() { QMutexLocker l(&mutex()); return hits(); }
+    static void clear() { QMutexLocker l(&mutex()); hits().clear(); }
+
+    QString typeName() const override { return QStringLiteral("Q6RmsProbe"); }
+    QString displayName() const override { return QStringLiteral("残差探针"); }
+    QString category() const override { return QStringLiteral("检测"); }
+    const QVector<quartz::abi::ParamSpec>& paramSpecs() const override {
+        static const QVector<quartz::abi::ParamSpec> s_vec = [] {
+            quartz::abi::ParamSpec img;
+            img.strKey = QStringLiteral("imageFrom");
+            img.strLabel = QStringLiteral("输入图");
+            img.type = quartz::abi::ParamType::Text;
+            img.varDefault = QStringLiteral("图像源.image");
+            return QVector<quartz::abi::ParamSpec>{img};
+        }();
+        return s_vec;
+    }
+    QVector<quartz::abi::FieldDesc> outputFields() const override {
+        quartz::abi::FieldDesc fRms;
+        fRms.strName = QStringLiteral("rms");
+        fRms.strDisplay = QStringLiteral("拟合残差 RMS");
+        fRms.nType = QMetaType::Double;
+        quartz::abi::FieldDesc fOk;
+        fOk.strName = QLatin1String(quartz::abi::kFieldOk);
+        fOk.strDisplay = QStringLiteral("通过");
+        fOk.nType = QMetaType::Bool;
+        return {fRms, fOk};
+    }
+    bool applyParams(const quartz::abi::ParamSet& params, QString* pErr) override {
+        quartz::abi::ParamSet checked = params;
+        return quartz::abi::ParamSet::validate(paramSpecs(), checked, pErr);
+    }
+    quartz::abi::ToolStatus run(quartz::abi::ToolContext& ctx) override {
+        quartz::abi::ResultTable& t = ctx.table();
+        const QVariantList lstPhase = t.scalar(quartz::abi::ResultTable::keyOf(quartz::assembly::slotnode::kShotPhase, QStringLiteral("phase")));
+        {
+            QMutexLocker l(&mutex());
+            hits() << Hit{ctx.strNode, lstPhase.isEmpty() ? -1 : lstPhase.first().toInt()};
+        }
+        t.setScalar(ctx.strNode, QStringLiteral("rms"), {0.03});
+        t.setScalar(ctx.strNode, QLatin1String(quartz::abi::kFieldOk), {true});
+        return quartz::abi::ToolStatus::Ok;
+    }
+    void save(QJsonObject&) const override {}
+    void load(const QJsonObject&) override {}
+};
+
+// 20261012 ZJH 对象 1 上的一个影响回复卡槽（探针）
+quartz::assembly::AsmSlot probeSlot(const QString& strName, int nStage) {
+    quartz::assembly::AsmSlot s;
+    s.strName = strName;
+    s.nStage = nStage;
+    s.strPosition = QStringLiteral("对象1");
+    s.strToolType = QStringLiteral("Q6RmsProbe");
+    s.eMode = quartz::assembly::AsmSlotMode::Affect;
+    return s;
 }
 
 // 20261012 ZJH 当前轴位
@@ -70,6 +146,16 @@ TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borr
     CHECK(ctx.bHasCalib);       // 场景按真几何自动标定
     CHECK(ctx.bRequestable);
     CHECK(precisionApplicable(PrecisionStep::RotationCenter, ctx, nullptr));
+    CHECK(ctx.bMarkMoves);             // 20261012 ZJH 评审 B-S1：对象位置、相机固定——Mark 随平台走
+    CHECK_FALSE(ctx.bCalibResidual);   // 20261012 ZJH 评审 A-M7：场景的自动标定没存逐点残差
+    const PrecisionTarget* pTgt = findTarget(vecSt, QStringLiteral("目标1"));
+    REQUIRE(pTgt != nullptr);
+    const PrecisionContext ctxTgt = wiring.contextOf(*pTgt);
+    CHECK_FALSE(ctxTgt.bMarkMoves);    // 20261012 ZJH 目标 Mark 不随平台：走位三步不适用、点名改选对象位置
+    QString strWhyTgt;
+    CHECK_FALSE(precisionApplicable(PrecisionStep::StepLinearity, ctxTgt, &strWhyTgt));
+    CHECK(strWhyTgt.contains(QStringLiteral("对象位置")));
+    CHECK(precisionApplicable(PrecisionStep::StaticRepeat, ctxTgt, nullptr));   // 不走位的照样能测
     wiring.prepare();
     PrecisionHooks h = wiring.jobHooks();
     // ---- 借中枢：动作回忙并点名 ----
@@ -124,9 +210,9 @@ TEST_CASE("Q6-T7 wiring on the image-level assembly rig: stations, context, borr
     CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
     CHECK(axis1.dD == doctest::Approx(axis0.dD).epsilon(1e-9));
     CHECK_FALSE(pHub->busy());
-    // ---- 第 6 步：自动标定没存逐点残差 → 说清楚 ----
+    // ---- 第 6 步：自动标定没存逐点残差 → 不适用并说清楚（20261012 ZJH 评审 A-M7：开跑前就判，不是跑了才报没测成）----
     const PrecisionResult r6 = runner.run(PrecisionStep::HandEye, *pT, p, bAbort);
-    CHECK(r6.eStatus == PrecisionStatus::Error);
+    CHECK(r6.eStatus == PrecisionStatus::NotApplicable);
     CHECK(r6.strDetail.contains(QStringLiteral("残差")));
 }
 
@@ -216,4 +302,156 @@ TEST_CASE("Q6-T7 wiring stations: IO-triggered inspection station carries the st
     CHECK(cSoft.strTriggerWhy.contains(QStringLiteral("没在运行")));
     // 资产目录：<配方根>/<资产前缀>/<工位>
     CHECK(wiring.assetsDirOf(QStringLiteral("IoSt")).endsWith(QStringLiteral("/IoSt")));
+}
+
+// 20261012 ZJH Q6 评审 A-I3 / B-I4：装配位置的第 3 步经位置端口拍——卡槽里的拟合工具按自己的阶段过门（来料预检按拍对象、贴后质检按复检），
+// 残差经端口带回；拍 Mark 的几步按标定走位拍、卡槽一个都不跑；诊断拍照不进位置工位的统计；整步借中枢、还中枢
+TEST_CASE("Q6R-A wiring step 3 on an assembly position: shot phase per slot stage, residuals back through the port") {
+    RmsProbe::clear();
+    quartz::test::AsmImageRig rig(1);
+    QString strErr;
+    REQUIRE(rig.registry.registerTool(QStringLiteral("Q6RmsProbe"), [] { return std::unique_ptr<quartz::abi::ITool>(new RmsProbe); }, &strErr));
+    quartz::assembly::AsmSlotChange chg;
+    REQUIRE_MESSAGE(quartz::assembly::applySlotTable(&rig.sol, QStringLiteral("装配1"),
+                                                     {probeSlot(QStringLiteral("来料拟合"), 1), probeSlot(QStringLiteral("质检拟合"), 4)}, &chg, &strErr),
+                    strErr.toStdString());
+    REQUIRE(quartz::assembly::assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &rig.def, &strErr));
+    rig.start();
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();
+    const PrecisionTarget* pT = findTarget(vecSt, QStringLiteral("对象1"));
+    REQUIRE(pT != nullptr);
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    quartz::vision::StationRunner* pPosRunner = rig.pSa->runner(pT->strPosStation);
+    REQUIRE(pPosRunner != nullptr);
+    const quint64 nRuns0 = pPosRunner->stats().nRuns;
+    // ---- 一次调用：来料预检的那一拍按拍对象、贴后质检的那一拍按复检；两个残差都带回来 ----
+    QVariantMap map;
+    REQUIRE_MESSAGE(h.fnSnapDiagRun(*pT, {QStringLiteral("来料拟合"), QStringLiteral("质检拟合")}, &map, &strErr), strErr.toStdString());
+    CHECK(map.value(QStringLiteral("来料拟合.rms")).toDouble() == doctest::Approx(0.03));
+    CHECK(map.value(QStringLiteral("质检拟合.rms")).toDouble() == doctest::Approx(0.03));
+    const QVector<RmsProbe::Hit> vecHits = RmsProbe::snapshot();
+    REQUIRE(vecHits.size() == 2);   // 各跑一次：门关着的那一拍不跑
+    for (const RmsProbe::Hit& hit : vecHits) {
+        INFO(hit.strNode.toStdString() << " phase " << hit.nPhase);
+        if (hit.strNode == QStringLiteral("来料拟合")) CHECK(hit.nPhase == static_cast<int>(quartz::assembly::AsmShot::Object));
+        else CHECK(hit.nPhase == static_cast<int>(quartz::assembly::AsmShot::Recheck));
+    }
+    CHECK(pPosRunner->stats().nRuns == nRuns0);   // 诊断：位置工位不计数
+    // ---- 拍 Mark（第 2 / 4 / 7 / 8 步）：按标定走位拍，卡槽一个都不跑 ----
+    RmsProbe::clear();
+    PrecisionMarkShot shot;
+    REQUIRE_MESSAGE(h.fnSnapMark(*pT, &shot, &strErr), strErr.toStdString());
+    CHECK(RmsProbe::snapshot().isEmpty());
+    // ---- 第 3 步整步（残差键换成探针的：接线只认拟合直线 / 找圆）----
+    h.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("来料拟合.rms"), QStringLiteral("质检拟合.rms")}; };
+    PrecisionRunner runner(h, PrecisionThresholds());
+    std::atomic_bool bAbort{false};
+    const PrecisionResult r3 = runner.run(PrecisionStep::FeatureFit, *pT, PrecisionParams(), bAbort);
+    INFO(r3.strDetail.toStdString());
+    CHECK(r3.eStatus == PrecisionStatus::Pass);
+    CHECK(r3.dValue == doctest::Approx(0.03));
+    CHECK(r3.lstData.size() == 2);   // 两个残差都出了数（直接诊断运行位置工位时贴后质检那个被门挡掉、只剩「没出数」）
+    for (const QString& strLine : r3.lstData) CHECK_FALSE(strLine.contains(QStringLiteral("没出数")));
+    CHECK_FALSE(rig.pAsm->hub(QStringLiteral("装配1"))->busy());   // 借了又还
+    CHECK(pPosRunner->stats().nRuns == nRuns0);
+}
+
+// 20261012 ZJH Q6 评审 A-I2 / A-M7：残差键只读拟合直线 / 找圆的 rms（卡尺阵列、停用的不读）；检测工位的适用性——
+// 比例标定没有残差、编码棋盘格不是 HALCON 板、HALCON 板照常；标定文件读不出来的不冒充「没存残差」（留给第 6 步报读失败）
+TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {
+    quartz::vision::ToolRegistry registry;
+    quartz::app::SolutionAssembler sa(registry);   // 不装：残差键与适用性只读方案
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("precision-keys"));
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QString strErr;
+    // ---- 四份标定：比例、编码棋盘格、HALCON 板、不存在 ----
+    quartz::vision::CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652;
+    plate.nImageHeight = 494;
+    plate.nPoseCount = 12;
+    quartz::vision::CalibResidual res;
+    res.nCount = 12;
+    res.dRmsMm = 0.002;
+    res.dMaxMm = 0.004;
+    const QString strScale = dir.filePath(QStringLiteral("scale.calib.json"));
+    const QString strCoded = dir.filePath(QStringLiteral("coded.calib.json"));
+    const QString strHalcon = dir.filePath(QStringLiteral("halcon.calib.json"));
+    {
+        quartz::vision::CalibTable tab;
+        REQUIRE(tab.setScale(0.01, &strErr));
+        REQUIRE(tab.save(strScale, &strErr));
+    }
+    {
+        quartz::vision::CalibTable tab;
+        plate.strPlateDescr = QStringLiteral("DataMatrix 编码棋盘格，格距 2 mm");
+        REQUIRE_MESSAGE(tab.setPlate(plate, &strErr), strErr.toStdString());
+        tab.setResidual(res);
+        REQUIRE(tab.save(strCoded, &strErr));
+    }
+    {
+        quartz::vision::CalibTable tab;
+        plate.strPlateDescr = QStringLiteral("caltab_650um.descr");
+        REQUIRE(tab.setPlate(plate, &strErr));
+        tab.setResidual(res);
+        REQUIRE(tab.save(strHalcon, &strErr));
+    }
+    const QStringList lstNames = {QStringLiteral("Scale"), QStringLiteral("Coded"), QStringLiteral("Halcon"), QStringLiteral("Missing")};
+    const QStringList lstFiles = {strScale, strCoded, strHalcon, dir.filePath(QStringLiteral("no_such.calib.json"))};
+    for (int i = 0; i < lstNames.size(); ++i) {
+        quartz::vision::StationDef st;
+        st.strName = lstNames.at(i);
+        st.strExecutor = QStringLiteral("local");
+        st.trigger = quartz::vision::TriggerMode::Software;
+        st.strCalibration = lstFiles.at(i);
+        if (i == 0) {   // 第一个工位的流程：拟合直线、找圆、卡尺阵列、停用的拟合直线
+            for (auto [szName, szType, bOn] : {std::tuple<const char*, const char*, bool>{"L1", "FitLine", true}, {"C1", "FindCircle", true},
+                                               {"K1", "CaliperArray", true}, {"L2", "FitLine", false}}) {
+                quartz::vision::FlowNode n;
+                n.strName = QString::fromLatin1(szName);
+                n.strType = QString::fromLatin1(szType);
+                n.bEnabled = bOn;
+                st.flow.nodes.push_back(n);
+            }
+        }
+        sol.stations.push_back(st);
+    }
+    quartz::app::PrecisionWiring wiring(sa, nullptr, sol, dir.path(), dir.path());
+    CHECK(wiring.residualKeysOf(QStringLiteral("Scale")) == QStringList{QStringLiteral("L1.rms"), QStringLiteral("C1.rms")});
+    const auto ctxOf = [&wiring](const QString& s) {
+        PrecisionTarget t;
+        t.strStation = s;
+        return wiring.contextOf(t);
+    };
+    const PrecisionContext cScale = ctxOf(QStringLiteral("Scale"));
+    CHECK(cScale.bHasCalib);
+    CHECK_FALSE(cScale.bPlateCalib);
+    CHECK_FALSE(cScale.bCalibResidual);   // 比例标定只有一个比例
+    QString strWhy;
+    CHECK_FALSE(precisionApplicable(PrecisionStep::HandEye, cScale, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("残差")));
+    // 20261012 ZJH 这几个工位没装起来（不收单次请求）：第 5 步要拍新帧，判适用性时把「收请求」放开、只看标定那几条
+    PrecisionContext cCoded = ctxOf(QStringLiteral("Coded"));
+    CHECK(cCoded.bPlateCalib);
+    CHECK_FALSE(cCoded.bPlateHalcon);     // 编码棋盘格
+    CHECK(cCoded.bCalibResidual);
+    cCoded.bRequestable = true;
+    CHECK_FALSE(precisionApplicable(PrecisionStep::Intrinsics, cCoded, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("编码棋盘格")));
+    PrecisionContext cHalcon = ctxOf(QStringLiteral("Halcon"));
+    CHECK(cHalcon.bPlateCalib);
+    CHECK(cHalcon.bPlateHalcon);
+    CHECK(cHalcon.bCalibResidual);
+    cHalcon.bRequestable = true;
+    CHECK(precisionApplicable(PrecisionStep::Intrinsics, cHalcon, nullptr));
+    const PrecisionContext cMissing = ctxOf(QStringLiteral("Missing"));
+    CHECK(cMissing.bHasCalib);
+    CHECK_FALSE(cMissing.bPlateCalib);
+    CHECK(cMissing.bCalibResidual);       // 读不出来：不冒充「没存残差」
 }

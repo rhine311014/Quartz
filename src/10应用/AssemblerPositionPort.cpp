@@ -527,6 +527,10 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         for (const QString& strV : rq.lstVerdictNodes) {
             if (!grp.req.lstCaptureNodes.contains(strV)) grp.req.lstCaptureNodes << strV;
         }
+        // 20261012 ZJH Q6 评审 A-I3：额外要回传的节点（精度体检读拟合残差）
+        for (const QString& strX : rq.lstExtraCapture) {
+            if (!grp.req.lstCaptureNodes.contains(strX)) grp.req.lstCaptureNodes << strX;
+        }
         grp.req.bDiagnostic = grp.req.bDiagnostic || rq.bDiagnostic;   // 20261012 ZJH Q6：组里有一个位置要诊断，整组按诊断跑
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
     }
@@ -878,6 +882,13 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             res.nFrameTsUs = rep.nFrameTsUs;           // 20261006 ZJH 帧时刻
             res.nImageWidth = rep.nWidth;              // 20261006 ZJH 图像宽
             res.nImageHeight = rep.nHeight;            // 20261006 ZJH 图像高
+            // 20261012 ZJH Q6 评审 A-I3：额外回传节点的标量原样带回（定位成没成都带：拟合工具不一定跟着 Mark）
+            for (const QString& strX : rq.lstExtraCapture) {
+                const QString strPrefix = strX + QLatin1Char('.');   // 20261012 ZJH 「节点.」开头的键
+                for (auto itS = rep.scalars.cbegin(); itS != rep.scalars.cend(); ++itS) {
+                    if (itS.key().startsWith(strPrefix) && !itS.value().isEmpty()) res.mapScalars.insert(itS.key(), itS.value().first());
+                }
+            }
             // 20261007 ZJH P2-4b 定位节点报了变换后的图幅（BV 粗定位节点做完位置的取图变换后的宽高）：用它——BV 交给对位库的是变换后的图幅
             //（B:35186-35192），90° / 270° 与相机原图宽高互换；没报（别的节点类型、或这一拍没取到图）按帧的宽高
             {
