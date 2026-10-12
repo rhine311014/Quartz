@@ -54,6 +54,15 @@ struct AsmResidualSummary {
 };
 AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, double dLimitMm);
 
+// 20261012 ZJH Q7-T5 EWMA 偏置一行（看板残差散点下、检查器补偿节点页共用）与散点上的 B 十字（设计 §8）
+struct AsmEwmaLine {
+    bool bMarker = false;     // 散点上画 B 的十字（开着且学过）
+    align::Pose poseMarker;   // 十字的位置：不扣 B 时复检会读到的残差（与散点同口径，asmEwmaBiasAsResidual）
+    QString strText;          // 一句话
+};
+// 20261012 ZJH bOn = 补偿节点「EWMA 偏置」开关此刻的值；def 给平台轴向（十字换成残差口径用）
+AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, bool bOn);
+
 // 20261011 ZJH 最近触发一行：轮次号（双击跳 B 面工步追踪）+ 与 B 面追踪列表同一份的文字
 struct AsmRecentTriggerRow {
     quint64 nRunSeq = 0;   // 轮次号

@@ -333,6 +333,11 @@ struct AsmUiRig {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
             return pRtCopy->setOffset(nRow, nAxis, dValue, pErr);
         };
+        // 20261012 ZJH Q7-T5：清零 EWMA 偏置（与组合根同一个运行时函数：归零、落盘、记审计）
+        hooks.fnClearBias = [pRtCopy](const QString& strSt, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
+            return pRtCopy->clearBias(pErr);
+        };
         hooks.fnAudit = [](const QString&, const QString&) {
             quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
             return g_pAudit ? g_pAudit->snapshot() : QStringList();
@@ -538,6 +543,22 @@ int scenarioInspector() {
     expect(pumpUntil([pRig] { return pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125; }, 2000), "group 4 X written to engine variables");
     expect(auditCount(QStringLiteral("补偿量")) >= 1, "offset edit audited");
     expect(!pInsp->setOffsetCell(1, 2, 1.0), "target offset has no angle cell");
+    // 20261012 ZJH Q7-T5（设计 §6、§8）：补偿节点页有「EWMA 偏置」一行与清零——缺省没开；开着学过显示 B 与件数；清零后归零、记审计、按钮灰掉
+    expect(pInsp->biasText().contains(QStringLiteral("没开")), "EWMA off by default", pInsp->biasText());
+    expect(!pInsp->clickClearBias(), "nothing to clear yet: button greyed");
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) {
+        d.ewma.poseBias = quartz::align::Pose{0.0125, -0.0075, 0.0};
+        d.ewma.nUpdates = 9;
+    });
+    expect(pumpUntil([pInsp] { return pInsp->biasText().contains(QStringLiteral("0.0125")); }, 3000), "inspector shows B", pInsp->biasText());
+    expect(pInsp->biasText().contains(QStringLiteral("9 件")), "inspector shows the count", pInsp->biasText());
+    expect(!pInsp->biasText().contains(QStringLiteral("没开")), "EWMA on: the line no longer says off", pInsp->biasText());
+    expect(pInsp->clickClearBias(), "clear clicked");
+    expect(pRig->pRt->vars().snapshot().ewma.isEmpty(), "B cleared in the engine variables");
+    expect(auditCount(QStringLiteral("EWMA 偏置")) >= 1, "clear audited");
+    expect(!pInsp->clickClearBias(), "nothing left to clear: button greyed again");
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), false);   // 20261012 ZJH 后面的步骤照缺省（关）跑
     // 20261011 ZJH Q1 M8：真鼠标点卡片——节点激活排到鼠标事件处理完之后（激活里可能重建卡片，处理函数里不能再碰卡片）
     QSignalSpy spy(pBoard, &AsmStageBoard::nodeActivated);
     expect(pBoard->pressCard(qa::trunk::kJudge), "mouse press delivered to the judge card");
@@ -1793,6 +1814,24 @@ int scenarioAFace() {
     expect(vecTrace2.size() == 2 && pDash->recentTexts().size() == 2 && pDash->recentRunSeq(0) == vecTrace2.last().nRunSeq
                && pDash->recentRunSeq(1) == vecTrace2.first().nRunSeq, "two recent rows, newest first", pDash->recentTexts().join(QLatin1Char('|')));
     expect(pDash->residualPointCount() == 2, "two residual points", QString::number(pDash->residualPointCount()));
+    // 20261012 ZJH Q7-T5（设计 §8）：EWMA 偏置一行替掉「Q7 提供」占位——缺省没开、散点没有十字；开着学过：一行写 B 与件数、散点画十字
+    expect(pDash->ewmaText().contains(QStringLiteral("没开")) && !pDash->biasMarkerShown(), "EWMA off: says so, no marker", pDash->ewmaText());
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) {
+        d.ewma.poseBias = quartz::align::Pose{0.0125, -0.0075, 0.0};
+        d.ewma.nUpdates = 9;
+    });
+    pDash->refreshNow();
+    pump(100);
+    expect(pDash->biasMarkerShown(), "EWMA on and learned: B marker on the scatter");
+    expect(!pDash->ewmaText().contains(QStringLiteral("没开")), "EWMA on: the line no longer says off", pDash->ewmaText());
+    expect(pDash->ewmaText().contains(QStringLiteral("0.0125")) && pDash->ewmaText().contains(QStringLiteral("9 件")), "EWMA line shows B and the count",
+           pDash->ewmaText());
+    const QString strShotDirB = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261012 ZJH 设了就存截图（带 B 十字）
+    if (!strShotDirB.isEmpty()) pRig->pWin->grab().save(strShotDirB + QStringLiteral("/2026-10-12-q7-aface-ewma.png"));
+    // 20261012 ZJH 还原（后面的步骤照缺省跑）
+    pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), false);
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma = qa::AsmEwmaState(); });
     expect(pRig->pWin->width() <= 1600, "window not widened in production", QString::number(pRig->pWin->width()));
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261011 ZJH 设了就存截图（文档 / 人工看效果用）
     if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-11-q3-aface-board.png"));

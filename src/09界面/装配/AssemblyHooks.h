@@ -66,6 +66,9 @@ struct AssemblyHooks {
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：改当前品种的一个补偿量（行 = 组号 0–24 / 基础 / 目标，轴 0 X / 1 Y / 2 D）：改引擎变量、落盘、记审计；
     // 当前值从 fnStatus 的引擎变量快照取
     std::function<bool(const QString& strStation, int nRow, int nAxis, double dValue, QString* pErr)> fnSetOffset;
+    // 20261012 ZJH Q7-T5（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md §6）：清零当前品种的 EWMA 偏置——
+    // 整段归零、落盘、记审计（运行时 clearBias）；当前值从 fnStatus 的引擎变量快照取
+    std::function<bool(const QString& strStation, QString* pErr)> fnClearBias;
 };
 
 }  // namespace quartz::ui

@@ -1818,6 +1818,15 @@ int main(int argc, char* argv[]) {
             }
             return pRt->setOffset(nRow, nAxis, dValue, pErr);   // 20261011 ZJH 行 / 轴 / 有限数 / 落盘由运行时判
         };
+        // 20261012 ZJH Q7-T5：检查器补偿节点页「EWMA 偏置」清零——归零、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
+        asmHooks.fnClearBias = [](const QString& strSt, QString* pErr) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;   // 20261012 ZJH 没装配上：清不了
+            }
+            return pRt->clearBias(pErr);   // 20261012 ZJH 归零、落盘、记审计
+        };
         window.setAssemblyHooks(asmHooks);
         // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →
         // 方案里改 → 全量重装 → 运行画面重铺），三处共用一份全量重装（与改位置表 / 改卡槽同一套：停链路 → 停装配器 → 装配，原来在跑的再起）。

@@ -328,3 +328,33 @@ TEST_CASE("Q4R-B9 看板运动输出脚注：UVW 仿真说「实轴」不说「X
     asmMotionRows(def, v, &strNote);
     CHECK_FALSE(strNote.contains(QStringLiteral("B+48")));
 }
+
+// 20261012 ZJH Q7-T5 EWMA 偏置一行（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md §8）：没开（学没学过两种说法）、
+// 开着没学、开着学过——十字 = B 换成残差口径（按这个工位的轴向；不是缺省平台）
+TEST_CASE("Q7-T5 EWMA line: off, on but not learned, on and learned (marker at B in residual scale with the station's axis signs)") {
+    assembly::AssemblyDef def;
+    def.platform.sign = align::AxisSign{-1, 1, 1};   // 20261012 ZJH X 轴反向：十字要乘轴向
+    assembly::AsmEwmaState st;
+    AsmEwmaLine l = asmEwmaLine(def, st, false);
+    CHECK_FALSE(l.bMarker);
+    CHECK(l.strText.contains(QStringLiteral("没开")));
+    l = asmEwmaLine(def, st, true);
+    CHECK_FALSE(l.bMarker);
+    CHECK(l.strText.contains(QStringLiteral("还没学")));
+    st.poseBias = align::Pose{0.02, -0.01, 0.03};
+    st.nUpdates = 12;
+    l = asmEwmaLine(def, st, true);
+    REQUIRE(l.bMarker);
+    const align::Pose want = assembly::asmEwmaBiasAsResidual(st.poseBias, def.platform);
+    CHECK(l.poseMarker.dX == want.dX);
+    CHECK(l.poseMarker.dY == want.dY);
+    const align::Pose wantDefault = assembly::asmEwmaBiasAsResidual(st.poseBias, align::PlatformParam{});
+    CHECK(want.dX != wantDefault.dX);   // 20261012 ZJH 轴向确实起作用（拿缺省平台会画到另一边）
+    CHECK(l.strText.contains(QStringLiteral("0.0200")));
+    CHECK(l.strText.contains(QStringLiteral("12 件")));
+    // 20261012 ZJH 学过但关了：不画十字，说一声还存着
+    l = asmEwmaLine(def, st, false);
+    CHECK_FALSE(l.bMarker);
+    CHECK(l.strText.contains(QStringLiteral("没开")));
+    CHECK(l.strText.contains(QStringLiteral("12 件")));
+}

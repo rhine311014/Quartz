@@ -1,6 +1,7 @@
 // 20261011 ZJH Q3-T4 装配看板的显示文字（见头文件）
 #include "AsmDashboardRows.h"
 
+#include "AsmEwma.h"    // 20261012 ZJH Q7-T5 asmEwmaLearned / asmEwmaBiasText / asmEwmaBiasAsResidual
 #include "AsmSlots.h"   // 20261011 ZJH Q3-T5 assembly::kRecordOwnerKey（记录工位的归属）
 #include "AsmStageMotion.h"   // 20261011 ZJH Q4-T7 asmStageInverseError：转不到的说法
 #include "AsmTrunk.h"   // assembly::actionAvailable（单次触发发哪个动作）、kPositionOwnerKey（位置工位的归属）
@@ -193,6 +194,26 @@ AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, 
                         .arg(s.dMaxUm, 0, 'f', 1);
     }
     return s;   // 20261011 ZJH 交回
+}
+
+AsmEwmaLine asmEwmaLine(const assembly::AssemblyDef& def, const assembly::AsmEwmaState& ewma, bool bOn) {
+    AsmEwmaLine l;                                                     // 20261012 ZJH 结果
+    const bool bLearned = assembly::asmEwmaLearned(ewma);              // 20261012 ZJH 学过
+    const QString strB = assembly::asmEwmaBiasText(ewma.poseBias);     // 20261012 ZJH B 的数字
+    if (!bOn) {
+        // 20261012 ZJH 没开：存着的 B 不扣（关着复检也不学）；学过的说一声还存着
+        l.strText = bLearned ? QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置没开：存着 B = %1（%2 件），开了才扣").arg(strB).arg(ewma.nUpdates)
+                             : QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置没开（补偿节点「EWMA 偏置」一组里开）");
+        return l;   // 20261012 ZJH 没开：不画十字
+    }
+    if (!bLearned) {
+        l.strText = QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置开着，还没学（复检逐件学）");
+        return l;   // 20261012 ZJH 还没学：不画十字
+    }
+    l.bMarker = true;                                                                    // 20261012 ZJH 开着且学过：画十字
+    l.poseMarker = assembly::asmEwmaBiasAsResidual(ewma.poseBias, def.platform);         // 20261012 ZJH 换成残差口径（×轴向、XDPY 翻 Y）
+    l.strText = QCoreApplication::translate("AsmDashboardRows", "EWMA 偏置 B = %1 · %2 件").arg(strB).arg(ewma.nUpdates);
+    return l;   // 20261012 ZJH 交回
 }
 
 QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTraceEntry>& vecTrace, int nMax) {

@@ -54,6 +54,8 @@ public:
     QStringList templateTexts() const;   // 当前品种的模板行
     int residualPointCount() const;      // 散点上的点数
     QString residualText() const;        // 残差摘要
+    QString ewmaText() const;            // 20261012 ZJH Q7-T5 EWMA 偏置一行
+    bool biasMarkerShown() const;        // 20261012 ZJH Q7-T5 散点上画着 B 的十字
     QStringList recentTexts() const;     // 最近触发的行
     quint64 recentRunSeq(int nRow) const;   // 第 nRow 行（0 = 最新）的轮次号；越界 0
     bool activateRecent(int nRow);       // 与双击同一条路；越界返回假
@@ -137,6 +139,7 @@ private:
     QLabel* m_pTplHint = nullptr;             // 模板段没有行 / 没接上时的说明
     AsmResidualScatter* m_pScatter = nullptr; // 贴合残差散点
     QLabel* m_pResidualText = nullptr;        // 残差摘要（折行）
+    QLabel* m_pEwma = nullptr;                // 20261012 ZJH Q7-T5 EWMA 偏置一行（折行）
     QTreeWidget* m_pRecent = nullptr;         // 最近触发
     QTimer* m_pPoll = nullptr;                // 200 ms 取状态
     QTimer* m_pTplPoll = nullptr;             // 5 s 重算模板行

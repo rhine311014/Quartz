@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 12:15 - Q7-T5 EWMA 偏置上屏与清零
+- **修改文件**: `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根钩子 fnClearBias（现取运行时 → clearBias：归零、落盘、记审计；没装配上说清楚）。检查器补偿节点页加「EWMA 偏置」段：只读一行（没开 / 开着还没学 / B 与件数；关着但学过说「存着、开了才扣」）+「清零」按钮（装配上了、接上了、有可清的才亮），结论写在下面，换工位 / 换工步清掉。A 面看板：残差散点下的「EWMA 偏置跟踪在 Q7 提供」占位换成真的一行；开着且学过时散点上画 B 的十字（强调色、旁注 B；位置 = 不扣 B 时复检会落的地方，按工位轴向换成残差口径），量程把十字算进去。文字在 AsmDashboardRows::asmEwmaLine（纯函数，两处同一句）。用例：纯函数 1 条（没开 / 开着没学 / 学过画十字且按工位轴向 / 学过但关了）+ 界面子进程两处（检查器：缺省没开、清零灰着、开着显示 B 与件数且不再说没开、清零后归零记审计再灰掉；看板：缺省没开无十字、开着学过有十字与 B 与件数）；8 处变异全红
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 12:08 - Q7-T4 EWMA 偏置清零与切份
 - **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/tests/TestAsmEwma.cpp`
 - **修改类型**: 新增

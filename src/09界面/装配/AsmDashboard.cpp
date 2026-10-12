@@ -2,6 +2,7 @@
 #include "AsmDashboard.h"
 
 #include "AsmDashboardRows.h"   // 判定 / 引导量 / 运动输出 / 残差摘要 / 最近触发 / 单次触发（纯函数）
+#include "AsmTrunk.h"           // 20261012 ZJH Q7-T5 trunk::kCompensate：读 EWMA 开关
 #include "DotIcon.h"            // dotIcon：行首语气圆点（选中行不会把它换色）
 #include "ElidedChip.h"         // 会让路的 chip：装运行时文字
 #include "Theme.h"              // 主题令牌：语气色、边框色
@@ -82,6 +83,14 @@ public:
         update();
     }
     int pointCount() const { return static_cast<int>(m_vec.size()); }
+    // 20261012 ZJH Q7-T5 B 的十字（残差口径；bShow 假 = 不画）
+    void setBias(bool bShow, const align::Pose& pose) {
+        if (bShow == m_bBias && pose.dX == m_poseBias.dX && pose.dY == m_poseBias.dY) return;   // 20261012 ZJH 没变不重画（200 ms 一次）
+        m_bBias = bShow;
+        m_poseBias = pose;
+        update();
+    }
+    bool biasShown() const { return m_bBias; }
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override {
@@ -97,6 +106,7 @@ protected:
         // 20261011 ZJH 量程：门限的 1.5 倍，点更远就放到最远点的 1.1 倍（框外的点也画得进来）
         double dRangeMm = m_dLimitMm * 1.5;
         for (const align::Pose& d : m_vec) dRangeMm = std::max(dRangeMm, std::max(std::abs(d.dX), std::abs(d.dY)) * 1.1);
+        if (m_bBias) dRangeMm = std::max(dRangeMm, std::max(std::abs(m_poseBias.dX), std::abs(m_poseBias.dY)) * 1.1);   // 20261012 ZJH Q7-T5 十字也画得进来
         const double dScale = (nSide / 2.0) / std::max(1e-9, dRangeMm);   // 20261011 ZJH 每毫米多少像素
         const QPointF ptC = rcPlot.center();
         // 20261011 ZJH 十字轴
@@ -128,6 +138,14 @@ protected:
                 p.drawEllipse(pt, dR + 2.0, dR + 2.0);
             }
         }
+        if (m_bBias) {
+            // 20261012 ZJH Q7-T5 B 的十字：不扣 B 时复检会落的位置（强调色、旁注「B」）
+            const QPointF ptB(ptC.x() + m_poseBias.dX * dScale, ptC.y() - m_poseBias.dY * dScale);
+            p.setPen(QPen(t.colorAccent, 2.0));
+            p.drawLine(ptB - QPointF(7.0, 0.0), ptB + QPointF(7.0, 0.0));
+            p.drawLine(ptB - QPointF(0.0, 7.0), ptB + QPointF(0.0, 7.0));
+            p.drawText(ptB + QPointF(9.0, -4.0), QStringLiteral("B"));   // i18n: skip（符号）
+        }
         if (m_vec.isEmpty()) {   // 20261011 ZJH 没有点：说一句
             p.setPen(t.colorTextDim);
             p.drawText(rcPlot, Qt::AlignCenter, QCoreApplication::translate("quartz::ui::AsmDashboard", "还没有残差"));
@@ -137,6 +155,8 @@ protected:
 private:
     QVector<align::Pose> m_vec;          // 20261011 ZJH 点（最旧在前）
     double m_dLimitMm = kResidualLimitMm;   // 20261011 ZJH 门限
+    bool m_bBias = false;                   // 20261012 ZJH Q7-T5 画不画 B 的十字
+    align::Pose m_poseBias;                 // 20261012 ZJH Q7-T5 十字位置（残差口径）
 };
 
 AsmDashboard::AsmDashboard(QWidget* pParent) : QWidget(pParent) {
@@ -314,10 +334,9 @@ void AsmDashboard::buildUi() {
     pBody->addWidget(m_pScatter);
     m_pResidualText = wrapLabel(m_pBody);
     pBody->addWidget(m_pResidualText);
-    auto* pEwma = wrapLabel(m_pBody);
-    pEwma->setText(tr("EWMA 偏置跟踪在 Q7 提供"));
-    setLabelColor(pEwma, Theme::instance().tokens().colorTextDim);
-    pBody->addWidget(pEwma);
+    m_pEwma = wrapLabel(m_pBody);   // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
+    setLabelColor(m_pEwma, Theme::instance().tokens().colorTextDim);
+    pBody->addWidget(m_pEwma);
 
     // ---- 20261011 ZJH 最近触发 ----
     pBody->addWidget(sectionTitle(tr("最近触发（双击看工步）"), m_pBody));
@@ -471,6 +490,11 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     // 20261011 ZJH 贴合残差
     m_pScatter->setData(v.vecResiduals, kResidualLimitMm);
     m_pResidualText->setText(asmResidualSummary(v.vecResiduals, kResidualLimitMm).strText);
+    // 20261012 ZJH Q7-T5 EWMA 偏置：散点上画 B 的十字（开着且学过），下面一行说 B 与件数
+    const bool bEwmaOn = m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate).value(QStringLiteral("ewmaOn")).toBool();
+    const AsmEwmaLine el = asmEwmaLine(m_def, v.vars.ewma, bEwmaOn);
+    m_pScatter->setBias(el.bMarker, el.poseMarker);
+    m_pEwma->setText(el.bMarker ? el.strText + tr("（散点上的十字 = 不扣 B 时复检会落的位置）") : el.strText);
 }
 
 void AsmDashboard::applyTrace(const QVector<assembly::AsmTraceEntry>& vecTrace) {
@@ -625,6 +649,8 @@ QStringList AsmDashboard::templateTexts() const {
 
 int AsmDashboard::residualPointCount() const { return m_pScatter->pointCount(); }
 QString AsmDashboard::residualText() const { return m_pResidualText->text(); }
+QString AsmDashboard::ewmaText() const { return m_pEwma->text(); }                 // 20261012 ZJH Q7-T5 EWMA 偏置一行
+bool AsmDashboard::biasMarkerShown() const { return m_pScatter->biasShown(); }     // 20261012 ZJH Q7-T5 散点上画着十字
 
 QStringList AsmDashboard::recentTexts() const {
     QStringList lst;

@@ -44,6 +44,9 @@ public:
     // 20261011 ZJH Q2a 评审 I3：补偿节点页的补偿量表（行 0 基础补偿、1 目标补偿、2 起组 0–24；列 0 X / 1 Y / 2 D）
     int offsetRowCount() const;                          // 补偿量表的行数（不是补偿节点 = 0）
     bool setOffsetCell(int nRow, int nCol, double dValue);   // 改一格（与用户在格子里敲数同一条路）；格子不可改返回假
+    // 20261012 ZJH Q7-T5 补偿节点页的 EWMA 偏置
+    QString biasText() const;                            // 那一行（不是补偿节点 = 空）
+    bool clickClearBias();                               // 按「清零」（与用户点按钮同一条路）；不是补偿节点 / 灰着返回假；返回清没清成
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 上屏：立刻取一次、开始定时
@@ -58,6 +61,9 @@ private:
     void refreshOffsets();                          // 按引擎变量快照重填（只在补偿节点页上屏；格子正在编辑时不填，不冲掉正在敲的数；同值不重画）
     void onOffsetEdited(QTableWidgetItem* pItem);   // 用户改了一格：经钩子写引擎变量；成没成都按引擎现值重填，说明写在表下
     static QString offsetRowName(int nRow);         // 补偿量表第 nRow 行的名称（基础补偿 / 目标补偿 / 组 n）
+    // 20261012 ZJH Q7-T5 EWMA 偏置
+    void refreshBias();                             // 按引擎变量快照与开关重写那一行、清零按钮亮不亮（只在补偿节点页上屏）
+    void onClearBias();                             // 按了清零：经钩子归零、落盘、记审计，结论写在下面
 
     AssemblyHooks m_hooks;                 // 组合根的钩子
     QString m_strStation;                  // 当前装配工位
@@ -90,6 +96,11 @@ private:
     bool m_bLastOffsetOk = false;          // 最近一次改格子成没成（用例读）
     bool m_bOffsetsSized = false;          // 名称列宽量过了（只量一次）
     bool m_bOffsetBlockedNote = false;     // 表下现在写的是「改不了」的原因（改得了之后要清掉）
+    QLabel* m_pBiasHead = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置段的标题（只在补偿节点页上屏）
+    QLabel* m_pBiasText = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
+    QPushButton* m_pBtnClearBias = nullptr;   // 20261012 ZJH Q7-T5 清零
+    QLabel* m_pBiasNote = nullptr;         // 20261012 ZJH Q7-T5 最近一次清零的结论
+    bool m_bLastClearOk = false;           // 20261012 ZJH Q7-T5 最近一次清零成没成（用例读）
 };
 
 }  // namespace quartz::ui
