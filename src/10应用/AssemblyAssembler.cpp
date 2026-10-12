@@ -536,8 +536,14 @@ QString AssemblyAssembler::robotStatusText(const QString& strStation, bool* pbHa
     if (!pSlot || (!pSlot->pRobotIo && !pSlot->pListener)) return QString();   // 20261012 ZJH 没有机械手链路
     if (pbHas) *pbHas = true;
     QStringList lst;   // 20261012 ZJH 逐段
+    // 20261012 ZJH Q9a 评审 B-5：没连上时分清是等机械手连进来（服务端）、在重连（客户端退避中）还是没接上
     auto linkText = [](const TextLineIo* pIo) {
-        return pIo->linkUp() ? QCoreApplication::translate("AssemblyAssembler", "已连") : QCoreApplication::translate("AssemblyAssembler", "没连上");
+        if (pIo->linkUp()) return QCoreApplication::translate("AssemblyAssembler", "已连");
+        const comm::TextChannel* pCh = pIo->channel();   // 20261012 ZJH 绑的通道（没绑 = 没接上）
+        if (!pCh) return QCoreApplication::translate("AssemblyAssembler", "没接上");
+        if (pCh->isServer()) return QCoreApplication::translate("AssemblyAssembler", "等机械手连进来");
+        if (pCh->state() == comm::LinkState::Connecting) return QCoreApplication::translate("AssemblyAssembler", "重连中");
+        return QCoreApplication::translate("AssemblyAssembler", "没连上");
     };
     if (pSlot->pRobotIo) {
         lst << QCoreApplication::translate("AssemblyAssembler", "机械手运动：文本通道 %1 %2").arg(pSlot->pRobotIo->channelName(), linkText(pSlot->pRobotIo.get()));

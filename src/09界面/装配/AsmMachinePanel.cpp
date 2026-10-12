@@ -140,10 +140,16 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     pSetV->addLayout(pDxfForm);
     // 20261012 ZJH 机械手范围
     pSetV->addSpacing(6);
-    pSetV->addWidget(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "机械手工作范围")));
+    // 20261012 ZJH Q9a 评审 B-M4：这一栏是「旁边另有一台机械手」的示意，不拦下发——不叫「机械手工作范围」（术语表里那是下发会被拦的范围）
+    pSetV->addWidget(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "旁边的机械手（示意）")));
     m_pRobot = new QCheckBox(QCoreApplication::translate("AsmMachinePanel", "显示"), pSet);
-    m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；机械手平台的工作范围在平台参数里）"));
+    m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));
     pSetV->addWidget(m_pRobot);
+    // 20261012 ZJH Q9a 评审 B-M4 / B-M10：机械手平台时这一栏不用，栏下直接一行说明（原来只在悬停里）
+    m_pRobotStageNote = new QLabel(QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）"), pSet);
+    m_pRobotStageNote->setWordWrap(true);   // 20261012 ZJH 折行（不撑宽）
+    m_pRobotStageNote->setVisible(false);   // 20261012 ZJH 机械手平台才露
+    pSetV->addWidget(m_pRobotStageNote);
     auto* pRobotForm = new QFormLayout();   // 20261012 ZJH 基座与半径
     pRobotForm->setContentsMargins(0, 0, 0, 0);
     m_pRobotX = makeSpin(pSet, -kPlaceMaxMm, kPlaceMaxMm, QStringLiteral(" mm"),   // i18n: skip（单位）
@@ -246,7 +252,7 @@ void AsmMachinePanel::fillSettings(bool bForce) {
     fillSpin(m_pDxfX, m_machine.dDxfX, bForce);
     fillSpin(m_pDxfY, m_machine.dDxfY, bForce);
     fillSpin(m_pDxfDeg, m_machine.dDxfDeg, bForce);
-    m_pRobot->setChecked(m_machine.bRobot);
+    m_pRobot->setChecked(m_machine.bRobot && !m_bRobotStage);   // 20261012 ZJH Q9a 评审 B-M4：机械手平台时不画它，就不显示成勾着
     fillSpin(m_pRobotX, m_machine.dRobotX, bForce);
     fillSpin(m_pRobotY, m_machine.dRobotY, bForce);
     fillSpin(m_pRobotRMin, m_machine.dRobotRMin, bForce);
@@ -260,8 +266,10 @@ void AsmMachinePanel::fillSettings(bool bForce) {
     m_pDxfY->setEnabled(bHasDxf && !m_machine.bDxfFollow);
     // 20261012 ZJH Q9a 机械手平台：工作范围按平台参数画（裁定 Q9a-R7），这一栏整栏灰掉并说明在哪改
     m_pRobot->setEnabled(!m_bRobotStage);
-    m_pRobot->setToolTip(m_bRobotStage ? QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在新建装配工位的向导里改）")
-                                       : QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；机械手平台的工作范围在平台参数里）"));
+    // 20261012 ZJH Q9a 评审 B-M10：说法对上入口（向导「完成」后回不到这个工位，原来说「在新建装配工位的向导里改」让人去找不存在的入口）
+    m_pRobot->setToolTip(m_bRobotStage ? QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）")
+                                       : QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));
+    m_pRobotStageNote->setVisible(m_bRobotStage);   // 20261012 ZJH 机械手平台：栏下说明
     for (QDoubleSpinBox* pSpin : {m_pRobotX, m_pRobotY, m_pRobotRMin, m_pRobotRMax}) pSpin->setEnabled(m_machine.bRobot && !m_bRobotStage);
     m_bFilling = false;   // 20261012 ZJH 回填完
 }
@@ -272,7 +280,7 @@ assembly::AsmMachineDef AsmMachinePanel::shownSettings() const {
     machineShown.dDxfX = m_pDxfX->value();
     machineShown.dDxfY = m_pDxfY->value();
     machineShown.dDxfDeg = m_pDxfDeg->value();
-    machineShown.bRobot = m_pRobot->isChecked();
+    machineShown.bRobot = m_bRobotStage ? m_machine.bRobot : m_pRobot->isChecked();   // 20261012 ZJH Q9a 评审 B-M4：机械手平台时勾选框不作数（不悄悄改方案）
     machineShown.dRobotX = m_pRobotX->value();
     machineShown.dRobotY = m_pRobotY->value();
     machineShown.dRobotRMin = m_pRobotRMin->value();

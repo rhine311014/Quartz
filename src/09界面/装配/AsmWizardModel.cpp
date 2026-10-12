@@ -87,6 +87,8 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
     m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
     m_robotReqMemo = assembly::AsmRobotReqDef{};                            // 20261012 ZJH Q9a-T4 机器人请求记忆回缺省
+    m_mapMotionChannel.clear();                                             // 20261012 ZJH Q9a 评审 B-M1：运动通道记忆清空
+    rememberMotionChannel();                                                // 20261012 ZJH 缺省定义的运动通道记下（缺省有通道时走 PLC）
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -108,9 +110,21 @@ void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
     if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
     if (m_def.robotReq.bEnabled) m_robotReqMemo = m_def.robotReq;   // 20261012 ZJH Q9a-T4 读回的机器人请求设置记下（关着时不存，不动记忆）
+    rememberMotionChannel();                                        // 20261012 ZJH Q9a 评审 B-M1：读回的运动通道按种类记下（别的种类的记忆不动）
     // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
     // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
     rememberPlatform();
+}
+
+void AsmWizardModel::rememberMotionChannel() {
+    // 20261012 ZJH Q9a 评审 B-M1：PLC 与机械手共用 motion.strChannel 一个字段——按种类各记一份，换回来时用自己那份
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Plc) m_mapMotionChannel.insert(QStringLiteral("plc"), m_def.motion.strChannel);
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_mapMotionChannel.insert(QStringLiteral("robot"), m_def.motion.strChannel);
+}
+
+QString AsmWizardModel::motionChannelMemo(const QString& strId) const {
+    if (motionId() == strId) return m_def.motion.strChannel;   // 20261012 ZJH 就是现在这种：草稿里的
+    return m_mapMotionChannel.value(strId);                    // 20261012 ZJH 别的种类：记下的那条（没记过 = 空）
 }
 
 void AsmWizardModel::rememberPlatform() {
@@ -190,7 +204,7 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     if (strId != QStringLiteral("xyd") && strId != QStringLiteral("uvw") && strId != QStringLiteral("dxy") && strId != QStringLiteral("robot")) {
         return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
     }
-    rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 三种都记，评审 B-6）
+    rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 四种都记：XYθ、UVW、θXY、机械手，评审 B-6）
     // 20261012 ZJH Q9a-T3 离开机械手：机械手文本协议发的是控制器 X / Y / Rz，别的平台用不了（定义校验也拒），运动输出跟着换成仿真——界面上看到的就是生效的
     auto dropRobotMotion = [this] {
         if (m_def.stage.eKind != align::StageKind::Robot && m_def.motion.eKind == assembly::AsmMotionKind::Robot) {
@@ -305,6 +319,7 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
     if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "没有这个运动输出：%1").arg(strId));
     if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);      // 20261011 ZJH 灰着的：说原因
     if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 离开（或重选）前记下协议
+    rememberMotionChannel();   // 20261012 ZJH Q9a 评审 B-M1：离开前记下这种输出的通道
     // 20261011 ZJH PLC：要方案里有的通道
     if (strId == QStringLiteral("plc")) {
         if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
@@ -411,6 +426,22 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         for (const assembly::AsmPosition& p : m_def.vecPositions) {
             if (!m_lstCameras.contains(p.strCamera)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "拍照位置「%1」的相机「%2」不在方案里").arg(p.strName, p.strCamera));
         }
+        // 20261012 ZJH Q9a 评审 B-M14：用到的通道要在方案里（原来通道从通信段删了，下拉照实显示、原因行仍说「改了就生效」，到装配时才报）
+        auto missing = [pWhy](const QString& strWhat, const QString& strChannel) {
+            return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1的通道「%2」不在方案里：在方案通信段配上，或换一条").arg(strWhat, strChannel));
+        };
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Plc && !m_lstChannels.contains(m_def.motion.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "运动输出"), m_def.motion.strChannel);
+        }
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Robot && !m_lstTextChannels.contains(m_def.motion.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "机械手运动输出"), m_def.motion.strChannel);
+        }
+        if (m_def.plc.bEnabled && !m_lstChannels.contains(m_def.plc.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "PLC 命令字"), m_def.plc.strChannel);
+        }
+        if (m_def.robotReq.bEnabled && !m_lstTextChannels.contains(m_def.robotReq.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "机器人请求"), m_def.robotReq.strChannel);
+        }
         return true;   // 20261011 ZJH 可以生成主干
     }
     case 2:
@@ -487,10 +518,10 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
             r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(assembly::AsmRole::Target));
             const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Target);   // 20261011 ZJH 标过没有
             if (!bHasObject) {
-                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到——要标定板（Q9 / Q10）
+                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到——要标定板（20261012 ZJH Q9b / Q10）
                 r.bCanCalib = false;
                 r.bDone = pK != nullptr;   // 20261011 ZJH 以前别的办法标过就照实说
-                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标，要用标定板标定（Q9 / Q10 提供）");
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标，要用标定板标定（Q9b / Q10 提供）");
             } else if (pK) {
                 r.bDone = true;            // 20261011 ZJH 随对象标过
                 r.strStatus = doneText(*pK);
@@ -516,11 +547,11 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     rot.bDone = bAnyObject && bAllObjectDone;
     rot.strStatus = rot.bDone ? QCoreApplication::translate("AsmWizardModel", "已出（随平台标定）") : QCoreApplication::translate("AsmWizardModel", "未做（随平台标定一起出）");
     rows.push_back(rot);
-    // 20261011 ZJH 手眼标定：机械手平台才有（Q9）
+    // 20261011 ZJH 手眼标定。20261012 ZJH Q9a 评审 B-M8：Q9a 之后平台可以就是机械手，原来「机械手平台才有」自相矛盾——改说 Q9b 提供
     AsmWizardCalibRow he;
     he.strTitle = QCoreApplication::translate("AsmWizardModel", "手眼标定");
     he.bCanCalib = false;
-    he.strStatus = QCoreApplication::translate("AsmWizardModel", "机械手平台才有：Q9 提供");
+    he.strStatus = QCoreApplication::translate("AsmWizardModel", "Q9b 提供（工具坐标、眼在手上）；平面机械手眼在手外时，上面的平台标定已经够用");
     rows.push_back(he);
     return rows;   // 20261011 ZJH 交回
 }

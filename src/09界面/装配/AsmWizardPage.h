@@ -95,22 +95,28 @@ public:
     bool uvwBoxVisible() const;                            // UVW 参数区露着没有
     bool uvwSpinsTrackKeys() const;                        // 20261012 ZJH Q4 评审 B-7：UVW 数值框有没有哪个每敲一个键就算一次改动
     QString signButtonText(int nAxis) const;               // 轴向按钮的字（藏着时返回空）
+    bool pressSignUi(int nAxis);                           // 20261012 ZJH Q9a 评审 B-T2：点一颗轴向按钮（0 X / 1 Y / 2 第三根；藏着或灰着 = 假）
     // 20261012 ZJH Q9a-T1 机械手参数区的用例口子（与在框里改数同一条路）
-    bool robotBoxVisible() const;                          // 机械手参数区露着没有
-    bool setRobotBaseUi(double dX, double dY);             // 基座 X / Y 框里改数
-    bool setRobotRangeUi(double dRMin, double dRMax);      // 内 / 外半径框里改数
+    bool robotBoxVisible() const;                          // 20261012 ZJH 机械手参数区露着没有
+    bool setRobotBaseUi(double dX, double dY);             // 20261012 ZJH 基座 X / Y 框里改数
+    bool setRobotRangeUi(double dRMin, double dRMax);      // 20261012 ZJH 内 / 外半径框里改数
     // 20261012 ZJH Q9a-T3 机械手运动输出的用例口子（与点控件同一条路）
-    bool pickMotionUi(const QString& strId);               // 选运动输出下拉（sim / plc / robot；灰着或没有 = 假）
-    QStringList motionChannelItems() const;                // 运动通道下拉的项（藏着时返回空）
-    bool robotProtoVisible() const;                        // 机械手协议区露着没有
-    bool setRobotMoveUi(const QString& strTemplate);       // MOVE 模板框里改字（回车生效）
-    bool setRobotWaitUi(bool bWaitDone);                   // 到位方式下拉（等到位行 / 轮询位姿）
+    bool pickMotionUi(const QString& strId);               // 20261012 ZJH 选运动输出下拉（sim / plc / robot；灰着或没有 = 假）
+    QStringList motionChannelItems() const;                // 20261012 ZJH 运动通道下拉的项（藏着时返回空）
+    bool robotProtoVisible() const;                        // 20261012 ZJH 机械手文本协议区露着没有
+    bool setRobotMoveUi(const QString& strTemplate);       // 20261012 ZJH MOVE 模板框里改字（回车生效）
+    bool setRobotWaitUi(bool bWaitDone);                   // 20261012 ZJH 到位方式下拉（等到位行 / 轮询到位）
     bool pickMotionChannelUi(const QString& strName);      // 20261012 ZJH Q9a-T4 选运动通道下拉的一项
     // 20261012 ZJH Q9a-T4 触发「机器人请求」的用例口子（与点控件同一条路）
-    bool pickTriggerUi(const QString& strId);              // 选触发来源下拉（manual / plc / robot；灰着或没有 = 假）
-    QStringList triggerChannelItems() const;               // 触发通道下拉的项（藏着时返回空）
-    bool pickTriggerChannelUi(const QString& strName);     // 选触发通道下拉的一项
-    bool robotReqNoteVisible() const;                      // 机器人请求的口径说明露着没有
+    bool pickTriggerUi(const QString& strId);              // 20261012 ZJH 选触发来源下拉（manual / plc / robot；灰着或没有 = 假）
+    QStringList triggerChannelItems() const;               // 20261012 ZJH 触发通道下拉的项（藏着时返回空）
+    bool pickTriggerChannelUi(const QString& strName);     // 20261012 ZJH 选触发通道下拉的一项（按当前来源核那一个字段）
+    bool robotReqNoteVisible() const;                      // 20261012 ZJH 机器人请求的口径说明露着没有
+    // 20261012 ZJH Q9a 评审 B-S1 / B-I1：控件本身（滚轮守卫、正在输入不回填的用例要对它发事件、给焦点）
+    QDoubleSpinBox* robotZSpin() const { return m_pRobotZ; }      // 20261012 ZJH 恒定 Z 框
+    QComboBox* motionCombo() const { return m_pMotion; }          // 20261012 ZJH 运动输出下拉
+    QLineEdit* robotMoveEdit() const { return m_pRobotMove; }     // 20261012 ZJH MOVE 模板框
+    QSlider* positionCountSlider() const { return m_pCount; }     // 20261012 ZJH 位置数滑块
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -192,7 +198,7 @@ private:
     QLineEdit* m_pName = nullptr;            // 工位名
     QVector<QPushButton*> m_vecTplBtn;       // 工艺模板芯片（按目录顺序）
     QVector<QPushButton*> m_vecPlatBtn;      // 运控平台
-    QPushButton* m_pSignBtn[3] = {nullptr, nullptr, nullptr};   // 平台轴向 X / Y / D（20261011 ZJH Q4-T6 θXY 时为物理轴向 X / Y / θ；UVW 时藏起来）
+    QPushButton* m_pSignBtn[3] = {nullptr, nullptr, nullptr};   // 平台轴向 X / Y / D（20261011 ZJH Q4-T6 θXY 时为物理轴向 X / Y / θ；UVW 时藏起来；20261012 ZJH Q9a 机械手时为控制器 X / Y / Rz 的方向）
     QLabel* m_pSignLbl = nullptr;            // 20261011 ZJH Q4-T6 「轴向」两个字（UVW 时一起藏）
     // ---- 20261011 ZJH Q4-T6 UVW 参数区（只在 UVW 时露）----
     QLabel* m_pUvwLbl = nullptr;             // 行标签「UVW 参数」
@@ -205,12 +211,12 @@ private:
     QDoubleSpinBox* m_pUvwAxisY[4] = {nullptr, nullptr, nullptr, nullptr};          // 连接点 y
     QPushButton* m_pUvwAxisSign[4] = {nullptr, nullptr, nullptr, nullptr};          // 方向 σ
     // ---- 20261012 ZJH Q9a-T1 机械手参数区（只在机械手时露）：基座（控制器坐标）、工作范围（TCP 到基座的平面距离）----
-    QLabel* m_pRobotLbl = nullptr;           // 行标签「机械手参数」
-    QWidget* m_pRobotBox = nullptr;          // 参数区
-    QDoubleSpinBox* m_pRobotBaseX = nullptr; // 基座 X（mm）
-    QDoubleSpinBox* m_pRobotBaseY = nullptr; // 基座 Y（mm）
-    QDoubleSpinBox* m_pRobotRMin = nullptr;  // 内半径（mm）
-    QDoubleSpinBox* m_pRobotRMax = nullptr;  // 外半径（mm）
+    QLabel* m_pRobotLbl = nullptr;           // 20261012 ZJH 行标签「机械手参数」
+    QWidget* m_pRobotBox = nullptr;          // 20261012 ZJH 参数区
+    QDoubleSpinBox* m_pRobotBaseX = nullptr; // 20261012 ZJH 基座 X（mm）
+    QDoubleSpinBox* m_pRobotBaseY = nullptr; // 20261012 ZJH 基座 Y（mm）
+    QDoubleSpinBox* m_pRobotRMin = nullptr;  // 20261012 ZJH 内半径（mm）
+    QDoubleSpinBox* m_pRobotRMax = nullptr;  // 20261012 ZJH 外半径（mm）
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表
@@ -219,14 +225,14 @@ private:
     QComboBox* m_pTrigChannel = nullptr;     // 触发通道
     QComboBox* m_pMotion = nullptr;          // 运动输出
     QComboBox* m_pMotionChannel = nullptr;   // 运动通道
-    QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手协议」
-    QWidget* m_pRobotProtoBox = nullptr;     // 协议区（只在运动输出走机械手时露）
-    QLineEdit* m_pRobotMove = nullptr;       // MOVE 模板
-    QComboBox* m_pRobotWait = nullptr;       // 到位方式：等到位行 / 轮询位姿
-    QDoubleSpinBox* m_pRobotZ = nullptr;     // 恒定 Z（mm）
-    QDoubleSpinBox* m_pRobotRx = nullptr;    // 恒定 Rx（度）
-    QDoubleSpinBox* m_pRobotRy = nullptr;    // 恒定 Ry（度）
-    QLabel* m_pRobotProtoNote = nullptr;     // 应答口径说明（按方案里的关键字）
+    QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手文本协议」
+    QWidget* m_pRobotProtoBox = nullptr;     // 20261012 ZJH 协议区（只在运动输出走机械手时露）
+    QLineEdit* m_pRobotMove = nullptr;       // 20261012 ZJH MOVE 模板
+    QComboBox* m_pRobotWait = nullptr;       // 到位方式：等到位行 / 轮询到位
+    QDoubleSpinBox* m_pRobotZ = nullptr;     // 20261012 ZJH 恒定 Z（mm）
+    QDoubleSpinBox* m_pRobotRx = nullptr;    // 20261012 ZJH 恒定 Rx（度）
+    QDoubleSpinBox* m_pRobotRy = nullptr;    // 20261012 ZJH 恒定 Ry（度）
+    QLabel* m_pRobotProtoNote = nullptr;     // 20261012 ZJH 应答口径说明（按方案里的关键字）
     QLabel* m_pReqLbl = nullptr;             // 20261012 ZJH Q9a-T4 行标签「机器人请求」
     QLabel* m_pReqNote = nullptr;            // 20261012 ZJH Q9a-T4 请求与回复的口径说明（只在触发来源是机器人请求时露）
     ElidedChip* m_pProblem = nullptr;        // 原因行

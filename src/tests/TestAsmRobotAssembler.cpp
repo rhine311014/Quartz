@@ -253,10 +253,10 @@ TEST_CASE("Q9a-T3 robot assembler: a robot motion output whose channel is missin
         INFO("通道协议：", szProto);
         quartz::vision::Solution sol = rig.sol;
         if (*szProto) {   // 20261012 ZJH 同名通道是 Modbus 主站
-            QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
-            QJsonObject ch = arr.at(0).toObject();
-            ch.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QString::fromLatin1(szProto)}});
-            arr.replace(0, ch);
+            QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();   // 20261012 ZJH 通道表
+            QJsonObject objCh = arr.at(0).toObject();                                 // 20261012 ZJH arm1 那一条
+            objCh.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QString::fromLatin1(szProto)}});
+            arr.replace(0, objCh);
             sol.comm.insert(QStringLiteral("channels"), arr);
         } else {          // 20261012 ZJH 方案里没有这条通道
             sol.comm = QJsonObject();
@@ -294,15 +294,15 @@ TEST_CASE("Q9a-T4 robot assembler: the robot asks for a full flow on its own tex
     const QByteArray ok = lastReceived(r.reqRobot, "OK 5");
     INFO("回复：", lastReceived(r.reqRobot, "NG").toStdString(), " / ", ok.toStdString());
     REQUIRE(ok.startsWith("OK 5 "));
-    const QList<QByteArray> lst = ok.mid(5).split(',');   // 20261012 ZJH x,y,rz,dx,dy,dd,loops
-    REQUIRE(lst.size() == 7);
-    const std::array<double, 3> a = r.pProg->axes();     // 20261012 ZJH 机械手最后走到的控制器坐标
-    CHECK(std::fabs(lst[0].toDouble() - a[0]) < 0.0011);
-    CHECK(std::fabs(lst[1].toDouble() - a[1]) < 0.0011);
-    CHECK(std::fabs(lst[2].toDouble() - a[2]) < 0.0011);
-    CHECK(std::fabs(lst[3].toDouble()) < 0.005);         // 20261012 ZJH 残差
-    CHECK(std::fabs(lst[4].toDouble()) < 0.005);
-    CHECK(lst[6].toInt() >= 1);                          // 20261012 ZJH 闭环次数
+    const QList<QByteArray> lstFields = ok.mid(5).split(',');   // 20261012 ZJH x,y,rz,dx,dy,dd,loops
+    REQUIRE(lstFields.size() == 7);
+    const std::array<double, 3> arrAxes = r.pProg->axes();     // 20261012 ZJH 机械手最后走到的控制器坐标
+    CHECK(std::fabs(lstFields[0].toDouble() - arrAxes[0]) < 0.0011);
+    CHECK(std::fabs(lstFields[1].toDouble() - arrAxes[1]) < 0.0011);
+    CHECK(std::fabs(lstFields[2].toDouble() - arrAxes[2]) < 0.0011);
+    CHECK(std::fabs(lstFields[3].toDouble()) < 0.005);         // 20261012 ZJH 残差
+    CHECK(std::fabs(lstFields[4].toDouble()) < 0.005);
+    CHECK(lstFields[6].toInt() >= 1);                          // 20261012 ZJH 闭环次数
     bool bHas = false;
     const QString strBoard = r.pRig->pAsm->robotStatusText(QStringLiteral("装配1"), &bHas);
     INFO("阶段板：", strBoard.toStdString());
@@ -327,10 +327,10 @@ TEST_CASE("Q9a-T4 robot assembler: a robot request on a channel that is not a te
     RobotRig r(true, true);
     AsmImageRig& rig = *r.pRig;
     quartz::vision::Solution sol = rig.sol;
-    QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();
-    QJsonObject ch = arr.at(1).toObject();   // 20261012 ZJH arm2（请求那条）换成 Modbus 主站
-    ch.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}});
-    arr.replace(1, ch);
+    QJsonArray arr = sol.comm.value(QStringLiteral("channels")).toArray();   // 20261012 ZJH 通道表
+    QJsonObject objCh = arr.at(1).toObject();   // 20261012 ZJH arm2（请求那条）换成 Modbus 主站
+    objCh.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}});
+    arr.replace(1, objCh);
     sol.comm.insert(QStringLiteral("channels"), arr);
     quartz::app::SolutionAssembler sa(rig.registry);
     quartz::app::AssemblyAssembler asmAsm(rig.pDir);
@@ -476,4 +476,15 @@ TEST_CASE("Q9a review A-M12 robot assembler: a robot stage with simulated motion
     rig.start();              // 20261012 ZJH 原来装配失败：「机械手逆解：目标 TCP 离基座 0.000 mm…」
     CHECK(rig.pAsm->isActive());
     CHECK(rig.pAsm->simStage(QStringLiteral("装配1")) != nullptr);
+}
+
+// 20261012 ZJH Q9a 整分支评审修正（第 2 批）B-5：阶段板的链路一句话分清「已连」「重连中」
+TEST_CASE("Q9a review B-5 robot assembler: the board link text says reconnecting while the client text channel backs off, not just 'not connected'") {
+    RobotRig r;
+    r.start();
+    bool bHas = false;   // 20261012 ZJH 有没有机械手链路
+    CHECK(r.pRig->pAsm->robotStatusText(QStringLiteral("装配1"), &bHas).contains(QStringLiteral("已连")));
+    CHECK(bHas);
+    r.robot.stop();      // 20261012 ZJH 机械手控制器关了：客户端文本通道按退避重连
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.pRig->pAsm->robotStatusText(QStringLiteral("装配1"), &bHas).contains(QStringLiteral("重连中")); }, 5000));
 }

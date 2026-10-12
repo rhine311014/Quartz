@@ -108,6 +108,12 @@ TEST_CASE("Q8-T5 rows legend and summary: only the kinds present are listed (rot
                                                AsmMachineItem::Outline});
     CHECK(rows[5].strText.contains(QStringLiteral("最近拍照")));
     CHECK(rows[6].strText.contains(QStringLiteral("UVW")));
+    // 20261012 ZJH Q9a 评审 B-M4：UVW 平台上的机械手圆环是机台设置里旁边那台的示意，不叫「工作范围」（那是下发会被拦的范围）
+    CHECK(rows[7].strText == QStringLiteral("旁边的机械手（示意）"));
+    CHECK(asmMachineSummary(s) == QStringLiteral("视野 3 · Mark 3 · 基线 1 · 外形 1 条 · 旁边的机械手"));
+    s.eStage = qal::StageKind::Robot;   // 20261012 ZJH 机械手平台：圆环就是平台的工作范围
+    rows = asmMachineLegend(s);
+    CHECK(rows[7].strText == QStringLiteral("机械手工作范围"));
     CHECK(asmMachineSummary(s) == QStringLiteral("视野 3 · Mark 3 · 基线 1 · 外形 1 条 · 机械手范围"));
 }
 

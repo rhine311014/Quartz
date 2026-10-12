@@ -27,6 +27,11 @@ QString limitDeg(double d) {
     return QString::number(d, 'g', 6);
 }
 
+// 20261012 ZJH Q9a 评审 B-M12：工作范围（mm）的显示，同上短写（原来借用 limitDeg，名不副实）
+QString limitMm(double d) {
+    return QString::number(d, 'g', 6);
+}
+
 }   // namespace
 
 QString asmStageKindName(const align::StageParam& stage) {
@@ -94,7 +99,7 @@ QString asmStageInverseError(const align::StageParam& stage, const align::Pose& 
         if (stage.eKind == align::StageKind::Robot) {
             return QCoreApplication::translate("AsmStageMotion", "机械手逆解：%1离基座 %2 mm，不在工作范围 %3–%4 mm 里（够不着）")
                 .arg(bStartPose ? QCoreApplication::translate("AsmStageMotion", "拍照时的 TCP ") : QCoreApplication::translate("AsmStageMotion", "目标 TCP "),
-                     num3(align::robotReachMm(stage.robot, pose)), limitDeg(stage.robot.dRMin), limitDeg(stage.robot.dRMax));
+                     num3(align::robotReachMm(stage.robot, pose)), limitMm(stage.robot.dRMin), limitMm(stage.robot.dRMax));
         }
         if (bStartPose) {   // 20261012 ZJH Q4 评审 A-5：起点（拍照时的位姿）转不到——算不出本次实轴增量，不是目标的事
             return QCoreApplication::translate("AsmStageMotion", "%1 逆解：拍照时的平台转角 %2° 超出允许的 ±%3°（算不出本次实轴增量）")

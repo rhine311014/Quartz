@@ -13,19 +13,19 @@ bool TextLineIo::request(const QByteArray& line, QByteArray* pReply, int nTimeou
     if (pbTimeout) *pbTimeout = false;
     comm::TextChannel* pCh = m_pChannel.load();   // 20261012 ZJH 当前绑的通道
     if (!pCh) {
-        if (pErr) *pErr = unboundText();
+        if (pErr) *pErr = unboundText();   // 20261012 ZJH 没绑：说没接上
         return false;   // 20261012 ZJH 没绑：不发
     }
     return pCh->request(line, pReply, nTimeoutMs, pErr, pbTimeout);   // 20261012 ZJH 丢旧 → 发 → 等下一行（不重发）
 }
 
 bool TextLineIo::sendLine(const QByteArray& line, QString* pErr) {
-    comm::TextChannel* pCh = m_pChannel.load();
+    comm::TextChannel* pCh = m_pChannel.load();   // 20261012 ZJH 当前绑的通道
     if (!pCh) {
-        if (pErr) *pErr = unboundText();
-        return false;
+        if (pErr) *pErr = unboundText();   // 20261012 ZJH 没绑：说没接上
+        return false;                      // 20261012 ZJH 不发
     }
-    return pCh->sendLine(line, pErr);
+    return pCh->sendLine(line, pErr);      // 20261012 ZJH 发一行（通道加结束符）
 }
 
 bool TextLineIo::takeLine(QByteArray* pLine, int nWaitMs) {

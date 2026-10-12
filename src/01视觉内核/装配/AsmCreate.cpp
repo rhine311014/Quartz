@@ -86,6 +86,44 @@ QString platformText(const AssemblyDef& def) {
     return str + QLatin1Char(')');
 }
 
+// 20261012 ZJH Q9a 评审 B-I3：机械手文本协议的摘要（审计用，照旧中文）——模板原文、到位方式、恒定 Z / Rx / Ry 与其余协议字段，数按 10 位有效数字写。
+// 原来只写「机械手(arm1)」：只改协议（模板、Z、到位方式）时改前改后一模一样，整份重装了、真机按新姿态走，审计却一条没有
+QString robotMotionText(const AsmRobotMotionDef& r) {
+    auto num10 = [](double d) { return QString::number(d, 'g', 10); };   // 20261012 ZJH 数的写法
+    // 20261012 ZJH 逐段拼（不链式 arg：模板是用户写的，里面带「%1」一类会被后面的 arg 串改，同 Q8 评审 A-M7）
+    QStringList lst;   // 20261012 ZJH 一段一项
+    lst << QStringLiteral("模板「") + r.strMove + QStringLiteral("」")                                               // i18n: skip（审计照旧中文）
+        << (r.bWaitDone ? QStringLiteral("等到位行") : QStringLiteral("轮询到位"))                                    // i18n: skip（审计照旧中文）
+        << QStringLiteral("Z ") + num10(r.dZ) << QStringLiteral("Rx ") + num10(r.dRx) << QStringLiteral("Ry ") + num10(r.dRy)
+        << QStringLiteral("关键字 ") + QStringList{r.strAck, r.strError, r.strDone, r.strGetPos, r.strPos}.join(QLatin1Char('/'))   // i18n: skip（审计照旧中文）
+        << QStringLiteral("字段 ") + r.strPosFields                                                                    // i18n: skip（审计照旧中文）
+        << QStringLiteral("小数 ") + QString::number(r.nDecimals)                                                       // i18n: skip（审计照旧中文）
+        << QStringLiteral("门限 ") + num10(r.dInPosMm) + QStringLiteral(" mm ") + num10(r.dInPosDeg) + QStringLiteral("°")   // i18n: skip（审计照旧中文）
+        << QStringLiteral("应答 ") + QString::number(r.nAckTimeoutMs) + QStringLiteral(" ms 轮询 ") + QString::number(r.nPollMs) + QStringLiteral(" ms");   // i18n: skip（审计照旧中文）
+    return lst.join(QLatin1Char(' '));   // 20261012 ZJH 空格连起来
+}
+
+// 20261012 ZJH Q9a 评审 B-I3：机器人请求的摘要（关键字与两个回复模板；逐段拼，理由同上）
+QString robotReqText(const AsmRobotReqDef& r) {
+    return QStringLiteral("关键字「") + r.strRequest + QStringLiteral("」 成功「") + r.strOk + QStringLiteral("」 NG「") + r.strNg   // i18n: skip（审计照旧中文）
+           + QStringLiteral("」 小数 ") + QString::number(r.nDecimals);                                                          // i18n: skip（审计照旧中文）
+}
+
+// 20261012 ZJH Q9a 评审 B-M3：向导管的机械手协议字段只有这几项（MOVE 模板、到位方式、恒定 Z / Rx / Ry）；
+// 应答 / 拒绝 / 到位 / 读位姿关键字、位姿字段、小数位、门限、时限只在方案里改
+void takeWizardRobotFields(AsmRobotMotionDef* pDst, const AsmRobotMotionDef& src) {
+    pDst->strMove = src.strMove;       // 20261012 ZJH MOVE 模板
+    pDst->bWaitDone = src.bWaitDone;   // 20261012 ZJH 等到位行 / 轮询到位
+    pDst->dZ = src.dZ;                 // 20261012 ZJH 恒定 Z
+    pDst->dRx = src.dRx;               // 20261012 ZJH 恒定 Rx
+    pDst->dRy = src.dRy;               // 20261012 ZJH 恒定 Ry
+}
+
+// 20261012 ZJH Q9a 评审 B-M3：向导管的那几项一样不一样（同上）
+bool sameWizardRobotFields(const AsmRobotMotionDef& a, const AsmRobotMotionDef& b) {
+    return a.strMove == b.strMove && a.bWaitDone == b.bWaitDone && a.dZ == b.dZ && a.dRx == b.dRx && a.dRy == b.dRy;
+}
+
 // 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
 QString settingsText(const AssemblyDef& def) {
     QString strMotion;   // 20261011 ZJH 运动输出
@@ -93,13 +131,15 @@ QString settingsText(const AssemblyDef& def) {
     case AsmMotionKind::None: strMotion = QStringLiteral("无"); break;                                       // i18n: skip（审计照旧中文）
     case AsmMotionKind::Sim: strMotion = QStringLiteral("仿真"); break;                                      // i18n: skip（审计照旧中文）
     case AsmMotionKind::Plc: strMotion = QStringLiteral("PLC(%1)").arg(def.motion.strChannel); break;       // 20261011 ZJH 带通道名
-    case AsmMotionKind::Robot: strMotion = QStringLiteral("机械手(%1)").arg(def.motion.strChannel); break;   // 20261012 ZJH Q9a 文本通道名   // i18n: skip（审计照旧中文）
+    case AsmMotionKind::Robot:   // 20261012 ZJH Q9a 文本通道名；20261012 ZJH Q9a 评审 B-I3 带上协议摘要
+        strMotion = QStringLiteral("机械手(%1：%2)").arg(def.motion.strChannel, robotMotionText(def.motion.robot));   // i18n: skip（审计照旧中文）
+        break;
     }
     // 20261012 ZJH Q9a-T4 加机器人请求（文本通道名）
     // 20261012 ZJH Q9a 评审 B-3：两种都开着就两个都写（向导里单选，手改方案可以两个都开、组合根也会两个都起）
     QStringList lstTrigger;   // 20261012 ZJH 开着的触发来源
     if (def.plc.bEnabled) lstTrigger << QStringLiteral("PLC(%1)").arg(def.plc.strChannel);                         // i18n: skip（审计照旧中文）
-    if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1)").arg(def.robotReq.strChannel);        // i18n: skip（审计照旧中文）
+    if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1：%2)").arg(def.robotReq.strChannel, robotReqText(def.robotReq));   // 20261012 ZJH Q9a 评审 B-I3   // i18n: skip（审计照旧中文）
     const QString strTrigger = lstTrigger.isEmpty() ? QStringLiteral("手动") : lstTrigger.join(QLatin1Char('+'));   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
     return QStringLiteral("平台 %1；运动 %2；触发 %3；闭环段 %4、复检段 %5")   // i18n: skip（审计照旧中文）
@@ -252,10 +292,19 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.stage = def.stage;                                  // 20261011 ZJH Q4-T6 物理平台（构型、UVW 参数、θXY 轴向）
     merged.motion.eKind = def.motion.eKind;                    // 20261011 ZJH 运动输出种类
     merged.motion.strChannel = def.motion.strChannel;          // 20261011 ZJH 运动输出通道
-    merged.motion.robot = def.motion.robot;                    // 20261012 ZJH Q9a 机械手文本协议（向导管）
+    // 20261012 ZJH Q9a 评审 B-M3：机械手文本协议——方案现行就走机械手时只取向导管的那几项（其余以方案为准：向导手上那份可能是旧的）；
+    // 方案现行不走机械手（JSON 里没有这一段）时整段取向导的（向导的记忆里留着上次的关键字等，裁定 Q9a-R13）
+    if (cur.motion.eKind == AsmMotionKind::Robot) takeWizardRobotFields(&merged.motion.robot, def.motion.robot);
+    else merged.motion.robot = def.motion.robot;
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
-    merged.robotReq = def.robotReq;                            // 20261012 ZJH Q9a-T4 机器人请求（向导管）
+    // 20261012 ZJH Q9a 评审 B-M3：机器人请求——向导管开关与通道；关键字、回复模板方案现行开着时以方案为准，关着（JSON 里没有）时取向导记忆里那份
+    if (cur.robotReq.bEnabled) {
+        merged.robotReq.bEnabled = def.robotReq.bEnabled;      // 20261012 ZJH 开关
+        merged.robotReq.strChannel = def.robotReq.strChannel;  // 20261012 ZJH 文本通道
+    } else {
+        merged.robotReq = def.robotReq;                        // 20261012 ZJH 整段
+    }
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段
     // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
     if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
@@ -282,10 +331,11 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
     // 20261011 ZJH 其余向导管的字段（与 applyAssemblySettings 的合并清单一一对应）
     return a.platform.sign.nX == b.platform.sign.nX && a.platform.sign.nY == b.platform.sign.nY && a.platform.sign.nD == b.platform.sign.nD
            && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
-           && (a.motion.eKind != AsmMotionKind::Robot || a.motion.robot == b.motion.robot)   // 20261012 ZJH Q9a 机械手协议只在走机械手时算
+           // 20261012 ZJH Q9a 机械手协议只在走机械手时算；20261012 ZJH Q9a 评审 B-M3 只比向导管的那几项（与合并清单一一对应）
+           && (a.motion.eKind != AsmMotionKind::Robot || sameWizardRobotFields(a.motion.robot, b.motion.robot))
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
            && a.robotReq.bEnabled == b.robotReq.bEnabled
-           && (!a.robotReq.bEnabled || a.robotReq == b.robotReq)   // 20261012 ZJH Q9a-T4 关着时其余字段不算（JSON 不存）
+           && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
 }
 

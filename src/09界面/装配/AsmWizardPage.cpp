@@ -5,7 +5,9 @@
 #include "AsmTrunk.h"        // assembly::positionStationName
 #include "ElidedChip.h"      // 会让路的状态行（原因可能很长：不撑宽窗口）
 #include "Theme.h"           // 主题色令牌
+#include "WheelGuard.h"      // 20261012 ZJH Q9a 评审 B-S1：没焦点的数值框、下拉、滑块不吃滚轮
 
+#include <QApplication>      // 20261012 ZJH Q9a 评审 B-I1：开新工位时收回页内的焦点
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>   // 20261011 ZJH Q4-T6 UVW 连接点、允许转角
@@ -81,6 +83,33 @@ void setChip(ElidedChip* pChip, const QString& strText, int nLevel) {
 // 20261011 ZJH 定义的紧凑字节（阶段板没变不重排的比对口径）
 QByteArray defKey(const QString& strName, const assembly::AssemblyDef& def) {
     return strName.toUtf8() + '|' + QJsonDocument(def.toJson()).toJson(QJsonDocument::Compact);
+}
+
+// 20261012 ZJH Q9a 评审 B-S1：数值框、下拉、滑块没焦点不吃滚轮——第 1 步整页在滚动区里，翻页时指针扫过就会改真机参数（Z、姿态、运动输出种类），
+// 建过之后 0.8 秒自动生效。同 Q8 评审 B-I2 的机台页做法
+void guardWheel(QWidget* pWidget) {
+    pWidget->setFocusPolicy(Qt::StrongFocus);              // 20261012 ZJH 滚轮不给焦点（缺省 WheelFocus 时守卫拦不住）
+    pWidget->installEventFilter(new WheelGuard(pWidget));  // 20261012 ZJH 没焦点的滚轮交给外层滚动区
+}
+
+// 20261012 ZJH Q9a 评审 B-I1：正在输入（字还没提交）——有焦点且框里的字不是值的写法（同 Q8 评审 B-I1 的机台页）
+bool isEditing(const QDoubleSpinBox* pSpin) {
+    return pSpin->hasFocus() && pSpin->cleanText() != pSpin->textFromValue(pSpin->value());
+}
+
+// 20261012 ZJH 回填一个数值框：正在输入的那个跳过（停手生效后的读回、方案重铺不打断输入）
+void fillSpin(QDoubleSpinBox* pSpin, double dValue) {
+    if (isEditing(pSpin)) return;   // 20261012 ZJH 留着用户的字
+    pSpin->setValue(dValue);        // 20261012 ZJH 回填
+}
+
+// 20261012 ZJH Q9a-T4 候选里挑一条：现在的是候选且不是要避开的就留着；否则第一条不是要避开的；都要避开就第一条（模型照收，原因行点名）
+QString pickChannel(const QStringList& lst, const QString& strCur, const QString& strAvoid) {
+    if (lst.contains(strCur) && (strAvoid.isEmpty() || strCur != strAvoid)) return strCur;   // 20261012 ZJH 留着
+    for (const QString& strCand : lst) {
+        if (strAvoid.isEmpty() || strCand != strAvoid) return strCand;   // 20261012 ZJH 第一条能用的
+    }
+    return lst.value(0);   // 20261012 ZJH 只有要避开的那条（或没有 = 空）
 }
 
 }   // namespace
@@ -527,7 +556,7 @@ QWidget* AsmWizardPage::buildStep1() {
     pMotLay->addStretch(1);
     addRow(tr("运动输出"), pMot);
     // ---- 20261012 ZJH Q9a-T3 机械手协议（只在运动输出走机械手时露）：MOVE 模板、到位方式、恒定的 Z / Rx / Ry ----
-    m_pRobotProtoLbl = new QLabel(tr("机械手协议"), pPage);
+    m_pRobotProtoLbl = new QLabel(tr("机械手文本协议"), pPage);   // 20261012 ZJH Q9a 评审 B-M5：同 CONTEXT 的叫法
     m_pRobotProtoLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_pRobotProtoBox = new QWidget(pPage);
     {
@@ -539,14 +568,15 @@ QWidget* AsmWizardPage::buildStep1() {
         // 20261012 ZJH 回车 / 离焦才算一次改动（边打字边生效会按半截模板整份重装）；没改不算
         connect(m_pRobotMove, &QLineEdit::editingFinished, this, [this] {
             if (m_bSyncing) return;
+            m_pRobotMove->setModified(false);   // 20261012 ZJH Q9a 评审 B-I1：提交了（之后的读回照常回填）
             if (m_pRobotMove->text().trimmed() == m_model.def().motion.robot.strMove) return;
             m_model.setRobotMove(m_pRobotMove->text());
             onDraftChanged();
         });
         m_pRobotWait = new QComboBox(m_pRobotProtoBox);
         m_pRobotWait->addItem(tr("等到位行"), true);
-        m_pRobotWait->addItem(tr("轮询位姿"), false);
-        m_pRobotWait->setToolTip(tr("等到位行：控制器走到位后主动发一行到位关键字；轮询位姿：发读位姿命令，读回的位姿与目标差在门限内算到位"));
+        m_pRobotWait->addItem(tr("轮询到位"), false);   // 20261012 ZJH Q9a 评审 B-M5：与看板同一个词
+        m_pRobotWait->setToolTip(tr("等到位行：控制器走到位后主动发一行到位关键字（之后再读一次位姿核对）；轮询到位：发读位姿命令，读回的位姿与目标差在门限内算到位"));
         connect(m_pRobotWait, qOverload<int>(&QComboBox::activated), this, [this] {
             if (m_bSyncing) return;
             m_model.setRobotWaitDone(m_pRobotWait->currentData().toBool());
@@ -614,6 +644,11 @@ QWidget* AsmWizardPage::buildStep1() {
     pBtnLay->addWidget(m_pNext1);
     pGrid->addWidget(pBtns, nRow++, 0, 1, 2);
     pGrid->setRowStretch(nRow, 1);   // 20261011 ZJH 余下的空白在最下面
+    // 20261012 ZJH Q9a 评审 B-S1：第 1 步所有数值框、下拉、位置数滑块装滚轮守卫（拍照位置表单元格里的下拉与点号框在 rebuildPositionTable 里装；
+    // 表格自己的滚动条不装：滚表是有意的）
+    for (QAbstractSpinBox* p : pPage->findChildren<QAbstractSpinBox*>()) guardWheel(p);
+    for (QComboBox* p : pPage->findChildren<QComboBox*>()) guardWheel(p);
+    for (QSlider* p : pPage->findChildren<QSlider*>()) guardWheel(p);
     return pPage;
 }
 
@@ -779,6 +814,8 @@ void AsmWizardPage::enter(bool bNew) {
 }
 
 void AsmWizardPage::startNew() {
+    // 20261012 ZJH Q9a 评审 B-I1：开新工位时收回页内的焦点——「正在输入就不回填」不能把上一个工位敲了一半的字带到新工位
+    if (QWidget* pFocus = QApplication::focusWidget(); pFocus && isAncestorOf(pFocus)) pFocus->clearFocus();
     const QStringList lstSt = m_hooks.fnStations ? m_hooks.fnStations() : QStringList();     // 20261011 ZJH 方案里的工位名
     const QStringList lstCam = m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList();       // 20261011 ZJH 相机名
     const QStringList lstCh = m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList();      // 20261011 ZJH 通道名
@@ -963,21 +1000,13 @@ void AsmWizardPage::fillChannelCombo(QComboBox* pCombo, QStringList lstCand, con
     pCombo->setCurrentIndex(std::max(0, pCombo->findText(strCur)));
 }
 
-// 20261012 ZJH Q9a-T4 候选里挑一条：现在的是候选且不是要避开的就留着；否则第一条不是要避开的；都要避开就第一条（模型照收，原因行点名）
-static QString pickChannel(const QStringList& lst, const QString& strCur, const QString& strAvoid) {
-    if (lst.contains(strCur) && (strAvoid.isEmpty() || strCur != strAvoid)) return strCur;   // 20261012 ZJH 留着
-    for (const QString& s : lst) {
-        if (strAvoid.isEmpty() || s != strAvoid) return s;   // 20261012 ZJH 第一条能用的
-    }
-    return lst.value(0);   // 20261012 ZJH 只有要避开的那条（或没有 = 空）
-}
-
 QString AsmWizardPage::motionChannelFor(const QString& strId) const {
     const QStringList lst = strId == QStringLiteral("robot") ? m_model.textChannels() : m_model.channels();   // 20261012 ZJH Q9a-T3 这种输出的候选
     // 20261012 ZJH Q9a-T4 机械手运动输出避开机器人请求那条（裁定 Q9a-R5）
     const assembly::AssemblyDef& d = m_model.def();
     const QString strAvoid = (strId == QStringLiteral("robot") && d.robotReq.bEnabled) ? d.robotReq.strChannel : QString();
-    return pickChannel(lst, d.motion.strChannel, strAvoid);
+    // 20261012 ZJH Q9a 评审 B-M1：PLC 与机械手各记各的通道（共用一个字段时绕 PLC 一圈回来，选过的那条就丢了）
+    return pickChannel(lst, m_model.motionChannelMemo(strId), strAvoid);
 }
 
 QString AsmWizardPage::triggerChannelFor(const QString& strId) const {
@@ -1006,8 +1035,11 @@ void AsmWizardPage::syncTriggerRow() {
     m_pTrigChannel->setVisible(strId == QStringLiteral("plc") || bRobot);
     if (bRobot) {
         const assembly::AsmRobotReqDef& r = m_model.def().robotReq;   // 20261012 ZJH 草稿里的请求设置
-        m_pReqNote->setText(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB）；"
-                               "做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。模板在方案 robotReq 段里改").arg(r.strRequest, r.strOk, r.strNg));
+        // 20261012 ZJH Q9a 评审 B-M11 / B-1：说清各字段的口径（x / y / rz 只有计算、全流程有意义；偏差与它们同一个坐标系；品种 0 = 不换）
+        m_pReqNote->setText(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB；品种 1 起，0 = 不换）；"
+                               "做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标），只有计算、全流程有意义，"
+                               "别的动作写 0；dx / dy / dd 与它们同一个坐标系。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改")
+                                .arg(r.strRequest, r.strOk, r.strNg));
         m_pReqLbl->setVisible(true);
         m_pReqNote->setVisible(true);
     }
@@ -1030,15 +1062,21 @@ void AsmWizardPage::syncMotionRow() {
     m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot);
     if (bRobot) {
         const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;   // 20261012 ZJH 草稿里的协议
-        if (m_pRobotMove->text() != r.strMove) m_pRobotMove->setText(r.strMove);
+        // 20261012 ZJH Q9a 评审 B-I1：正在输入的框不回填（停手生效后的读回会把改到一半的模板、数冲掉，接着敲的字拼在旧模板后面）
+        const bool bTypingMove = m_pRobotMove->hasFocus() && m_pRobotMove->isModified();   // 20261012 ZJH 模板框敲过、还没提交
+        if (!bTypingMove && m_pRobotMove->text() != r.strMove) m_pRobotMove->setText(r.strMove);
         m_pRobotWait->setCurrentIndex(r.bWaitDone ? 0 : 1);
-        m_pRobotZ->setValue(r.dZ);
-        m_pRobotRx->setValue(r.dRx);
-        m_pRobotRy->setValue(r.dRy);
-        // 20261012 ZJH 应答口径按方案里的关键字说（改过关键字的老方案照实显示）
-        const QString strArrive = r.bWaitDone ? tr("走到位后控制器发「%1」").arg(r.strDone)
-                                              : tr("轮询发「%1」、回「%2 …」，与目标差在 %3 mm / %4° 内算到位").arg(r.strGetPos, r.strPos).arg(r.dInPosMm).arg(r.dInPosDeg);
-        m_pRobotProtoNote->setText(tr("回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）").arg(r.strAck, r.strError, strArrive));
+        fillSpin(m_pRobotZ, r.dZ);
+        fillSpin(m_pRobotRx, r.dRx);
+        fillSpin(m_pRobotRy, r.dRy);
+        // 20261012 ZJH 应答口径按方案里的关键字说（改过关键字的老方案照实显示）。20261012 ZJH Q9a 评审 B-M11：数先写成字，一次多参数替换
+        //（用户写的关键字里带「%3」一类不会被后面的 arg 串改）
+        const QString strArrive = r.bWaitDone ? tr("走到位后控制器发「%1」，之后再读一次位姿核对").arg(r.strDone)
+                                              : tr("轮询发「%1」、回「%2 …」，与目标差在 %3 mm / %4° 内算到位；控制器走动时也要回读位姿")
+                                                    .arg(r.strGetPos, r.strPos, QString::number(r.dInPosMm), QString::number(r.dInPosDeg));
+        m_pRobotProtoNote->setText(tr("回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）。"
+                                      "机器人程序先回应答再走，运动通道上不主动发别的行。应答、到位、读位姿的关键字、位姿字段、门限、时限在方案 motion.robot 段里改")
+                                       .arg(r.strAck, r.strError, strArrive));
         m_pRobotProtoLbl->setVisible(true);
         m_pRobotProtoBox->setVisible(true);
     }
@@ -1077,16 +1115,16 @@ void AsmWizardPage::syncPlatform() {
     m_pRobotBox->setVisible(bRobot);
     if (bRobot) {
         const align::RobotParam& r = m_model.def().stage.robot;   // 20261012 ZJH 草稿里的机械手参数
-        m_pRobotBaseX->setValue(r.vBase.dX);
-        m_pRobotBaseY->setValue(r.vBase.dY);
-        m_pRobotRMin->setValue(r.dRMin);
-        m_pRobotRMax->setValue(r.dRMax);
+        fillSpin(m_pRobotBaseX, r.vBase.dX);   // 20261012 ZJH Q9a 评审 B-I1：正在输入的不回填
+        fillSpin(m_pRobotBaseY, r.vBase.dY);
+        fillSpin(m_pRobotRMin, r.dRMin);
+        fillSpin(m_pRobotRMax, r.dRMax);
     }
     if (bUvw) {
         const align::StageParam& st = m_model.def().stage;
         m_pUvwLayout->setCurrentIndex(std::max(0, m_pUvwLayout->findData(static_cast<int>(st.uvw.eLayout))));
         m_pUvwSlider->setCurrentIndex(std::max(0, m_pUvwSlider->findData(static_cast<int>(st.uvw.eSlider))));
-        m_pUvwMaxDeg->setValue(st.uvw.dMaxDeg);
+        fillSpin(m_pUvwMaxDeg, st.uvw.dMaxDeg);   // 20261012 ZJH Q9a 评审 B-I1：UVW 数值框同病一起修
         const int nAxes = align::stageAxisCount(st);   // 20261011 ZJH 3 或 4
         for (int a = 0; a < align::kStageAxisMax; ++a) {
             const bool bShow = a < nAxes;
@@ -1097,8 +1135,8 @@ void AsmWizardPage::syncPlatform() {
             if (!bShow) continue;
             const align::UvwAxis& ax = st.uvw.arrAxis[static_cast<std::size_t>(a)];
             m_pUvwAxisName[a]->setText(QString::fromStdString(align::stageAxisName(st, a)));   // 20261011 ZJH 轴名（数据，不译）
-            m_pUvwAxisX[a]->setValue(ax.vLink.dX);
-            m_pUvwAxisY[a]->setValue(ax.vLink.dY);
+            fillSpin(m_pUvwAxisX[a], ax.vLink.dX);   // 20261012 ZJH Q9a 评审 B-I1：正在输入的不回填
+            fillSpin(m_pUvwAxisY[a], ax.vLink.dY);
             m_pUvwAxisSign[a]->setText(ax.nSigma > 0 ? QStringLiteral("+") : QStringLiteral("−"));   // i18n: skip（符号）
         }
     }
@@ -1126,6 +1164,7 @@ void AsmWizardPage::rebuildPositionTable() {
         m_pTable->setItem(i, 0, new QTableWidgetItem(p.strName));
         // 20261011 ZJH 相机下拉：方案里的相机（行里的相机已不在方案里也照实显示）
         auto* pCam = new QComboBox(m_pTable);
+        guardWheel(pCam);   // 20261012 ZJH Q9a 评审 B-S1：滚表时指针扫过不换相机
         pCam->addItems(m_model.cameras());
         if (pCam->findText(p.strCamera) < 0) pCam->addItem(p.strCamera);
         pCam->setCurrentIndex(std::max(0, pCam->findText(p.strCamera)));
@@ -1136,6 +1175,7 @@ void AsmWizardPage::rebuildPositionTable() {
         m_pTable->setCellWidget(i, 1, pCam);
         // 20261011 ZJH 用途下拉
         auto* pRole = new QComboBox(m_pTable);
+        guardWheel(pRole);   // 20261012 ZJH Q9a 评审 B-S1：不换用途
         pRole->addItem(tr("目标"), static_cast<int>(assembly::AsmRole::Target));
         pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
         pRole->setCurrentIndex(p.eRole == assembly::AsmRole::Target ? 0 : 1);
@@ -1146,6 +1186,7 @@ void AsmWizardPage::rebuildPositionTable() {
         m_pTable->setCellWidget(i, 2, pRole);
         // 20261011 ZJH 点号
         auto* pPt = new QSpinBox(m_pTable);
+        guardWheel(pPt);   // 20261012 ZJH Q9a 评审 B-S1：不改点号
         pPt->setRange(1, assembly::kAsmMaxPoints);
         pPt->setValue(p.nPoint);
         connect(pPt, qOverload<int>(&QSpinBox::valueChanged), this, [this, i](int nPt) {
@@ -1728,7 +1769,8 @@ bool AsmWizardPage::pickTriggerChannelUi(const QString& strName) {
     if (nIdx < 0 || m_pTrigChannel->isHidden()) return false;
     m_pTrigChannel->setCurrentIndex(nIdx);   // 20261012 ZJH 与用户选下拉同一条路
     emit m_pTrigChannel->activated(nIdx);
-    return m_model.def().robotReq.strChannel == strName || m_model.def().plc.strChannel == strName;
+    // 20261012 ZJH Q9a 评审 B-M12：按当前来源只比那一个字段（原来两个字段任一相等就算，PLC 与机器人请求分不清）
+    return m_model.triggerId() == QStringLiteral("robot") ? m_model.def().robotReq.strChannel == strName : m_model.def().plc.strChannel == strName;
 }
 
 bool AsmWizardPage::robotReqNoteVisible() const { return !m_pReqNote->isHidden(); }   // 20261012 ZJH Q9a-T4
@@ -1747,6 +1789,12 @@ bool AsmWizardPage::setRobotWaitUi(bool bWaitDone) {
     m_pRobotWait->setCurrentIndex(nIdx);   // 20261012 ZJH 与选下拉同一条路
     emit m_pRobotWait->activated(nIdx);
     return m_model.def().motion.robot.bWaitDone == bWaitDone;
+}
+
+bool AsmWizardPage::pressSignUi(int nAxis) {
+    if (nAxis < 0 || nAxis >= 3 || !m_pSignBtn[nAxis]->isVisible() || !m_pSignBtn[nAxis]->isEnabled()) return false;   // 20261012 ZJH 藏着 / 灰着点不了
+    m_pSignBtn[nAxis]->click();   // 20261012 ZJH Q9a 评审 B-T2：与用户点同一条路
+    return true;
 }
 
 QString AsmWizardPage::signButtonText(int nAxis) const {

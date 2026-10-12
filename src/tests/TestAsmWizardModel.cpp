@@ -216,13 +216,14 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     const AsmWizardCalibRow tgt2 = calibRowOf(rows, QStringLiteral("相机2 · 目标"));
     CHECK_FALSE(tgt2.bCanCalib);
     CHECK(tgt2.strStatus.contains(QStringLiteral("标定板")));
-    CHECK(tgt2.strStatus.contains(QStringLiteral("Q9")));
+    CHECK(tgt2.strStatus.contains(QStringLiteral("Q9b")));   // 20261012 ZJH Q9a 评审 B-M8：Q9 拆段之后是 Q9b
     CHECK(tgt2.strStatus.contains(QStringLiteral("Q10")));
     const AsmWizardCalibRow rot = calibRowOf(rows, QStringLiteral("旋转中心"));
     CHECK(rot.bDone);   // 20261011 ZJH 管对象的相机都标过了：随平台标定一起出
     const AsmWizardCalibRow he = calibRowOf(rows, QStringLiteral("手眼标定"));
     CHECK_FALSE(he.bCanCalib);
-    CHECK(he.strStatus.contains(QStringLiteral("Q9")));
+    CHECK(he.strStatus.contains(QStringLiteral("Q9b")));                // 20261012 ZJH Q9a 评审 B-M8
+    CHECK_FALSE(he.strStatus.contains(QStringLiteral("机械手平台才有")));   // 20261012 ZJH 平台可以就是机械手了：不再这么说
     // 20261011 ZJH 什么都没标：对象行未做、旋转中心未做
     const QVector<AsmWizardCalibRow> none = m.calibRows({});
     CHECK_FALSE(calibRowOf(none, QStringLiteral("相机1 · 对象")).bDone);
@@ -649,4 +650,71 @@ TEST_CASE("Q9a-T4 wizard: the robot request trigger needs a text channel; PLC an
     m.reset({QStringLiteral("装配1")}, {QStringLiteral("相机1")}, {});
     REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
     CHECK(m.def().robotReq.strOk == AsmRobotReqDef().strOk);
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a 整分支评审修正（第 2 批）：运动通道按种类记、第 1 步核通道在不在、只有一条文本通道
+// ============================================================================
+
+TEST_CASE("Q9a review B-M1 wizard model: PLC and robot motion each remember their own channel - going robot arm3 -> PLC -> robot comes back to arm3") {
+    AsmWizardModel m;
+    m.setTextChannels({QStringLiteral("arm1"), QStringLiteral("arm2"), QStringLiteral("arm3")});
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1"), QStringLiteral("PLC2")});
+    QString strWhy;   // 20261012 ZJH 拒绝原因
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm3"), &strWhy), strWhy.toStdString());
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("plc"), QStringLiteral("PLC2"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionChannelMemo(QStringLiteral("robot")) == QStringLiteral("arm3"));   // 20261012 ZJH 原来共用一个字段：这里已经是 PLC2
+    CHECK(m.motionChannelMemo(QStringLiteral("plc")) == QStringLiteral("PLC2"));     // 20261012 ZJH 就是现在这种：草稿里的
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("robot"), m.motionChannelMemo(QStringLiteral("robot")), &strWhy), strWhy.toStdString());
+    CHECK(m.def().motion.strChannel == QStringLiteral("arm3"));
+    CHECK(m.motionChannelMemo(QStringLiteral("plc")) == QStringLiteral("PLC2"));     // 20261012 ZJH 反过来也记着
+    m.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});               // 20261012 ZJH 开新工位：记忆清掉
+    CHECK(m.motionChannelMemo(QStringLiteral("robot")).isEmpty());
+}
+
+TEST_CASE("Q9a review B-M14 wizard model: step 1 names a motion / trigger channel that is no longer in the solution") {
+    AsmWizardModel m;
+    m.setTextChannels({QStringLiteral("arm1"), QStringLiteral("arm2")});
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1")});
+    QString strWhy;   // 20261012 ZJH 原因
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy));
+    REQUIRE_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setTextChannels({QStringLiteral("arm1")});   // 20261012 ZJH arm2 从方案通信段删了
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("机器人请求")));
+    CHECK(strWhy.contains(QStringLiteral("arm2")));
+    CHECK(strWhy.contains(QStringLiteral("不在方案里")));
+    m.setTextChannels({QStringLiteral("arm2")});   // 20261012 ZJH 这回是运动那条没了
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("机械手运动输出")));
+    CHECK(strWhy.contains(QStringLiteral("arm1")));
+    AsmWizardModel p;   // 20261012 ZJH PLC 运动输出与 PLC 命令字同理
+    p.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1"), QStringLiteral("PLC2")});
+    REQUIRE(p.setMotion(QStringLiteral("plc"), QStringLiteral("PLC2"), &strWhy));
+    REQUIRE(p.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    REQUIRE_MESSAGE(p.canAdvance(1, &strWhy), strWhy.toStdString());
+    p.setContext({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1")});
+    CHECK_FALSE(p.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("运动输出")));
+    CHECK(strWhy.contains(QStringLiteral("PLC2")));
+    p.setContext({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC2")});
+    CHECK_FALSE(p.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("PLC 命令字")));
+    CHECK(strWhy.contains(QStringLiteral("PLC1")));
+}
+
+TEST_CASE("Q9a review B-T6 wizard model: with one text channel the robot request and the robot motion both land on it - step 1 says it is the same channel and how to fix it") {
+    AsmWizardModel m;
+    m.setTextChannels({QStringLiteral("arm1")});
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    QString strWhy;   // 20261012 ZJH 原因
+    REQUIRE(m.setTrigger(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));   // 20261012 ZJH 模型照收（原因行点名）
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("同一条")));
+    CHECK(strWhy.contains(QStringLiteral("再配一条文本通道")));
 }

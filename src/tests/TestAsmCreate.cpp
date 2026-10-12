@@ -623,9 +623,9 @@ TEST_CASE("Q9a-T2 settings with robot motion: the protocol comes from the wizard
     CHECK(got.motion.eKind == AsmMotionKind::Robot);
     CHECK(got.motion.robot.strMove == QStringLiteral("P {x} {y} {rz}"));
     CHECK_FALSE(got.motion.robot.bWaitDone);
-    CHECK(audit.count(QStringLiteral("机械手(arm1)")) == 1);
+    CHECK(audit.count(QStringLiteral("机械手(arm1：模板「P {x} {y} {rz}」 轮询到位")) == 1);   // 20261012 ZJH Q9a 评审 B-I3：审计带协议摘要
     CHECK(sameAssemblySettings(got, r));
-    AssemblyDef c = got;   // 20261012 ZJH 只改协议里的一项也算变
+    AssemblyDef c = got;   // 20261012 ZJH 只改协议里向导管的一项也算变
     c.motion.robot.dZ = 12.0;
     CHECK_FALSE(sameAssemblySettings(got, c));
     // 20261012 ZJH 不走机械手时协议不算（老方案里残留的协议字段不让「没变」判成变了）
@@ -653,7 +653,7 @@ TEST_CASE("Q9a-T3 motion choices: robot (text protocol) needs the robot platform
 }
 
 // 20261012 ZJH Q9a-T4 触发目录与建工位设置：机器人请求要文本通道；设置带上通道与模板、改了算变、审计点名
-TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text channel; settings carry its channel and templates, any change counts while it is on, and the audit names it") {
+TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text channel; settings carry its channel and templates, the wizard-managed change counts while it is on, and the audit names it") {
     CHECK_FALSE(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).bAvailable);
     CHECK(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));
     CHECK(choiceOf(asmTriggerChoices(false, true), QStringLiteral("robot")).bAvailable);
@@ -671,11 +671,14 @@ TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text chann
     AssemblyDef got;
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
     CHECK(got.robotReq == r.robotReq);
-    CHECK(audit.count(QStringLiteral("机器人请求(arm2)")) == 1);
+    CHECK(audit.count(QStringLiteral("机器人请求(arm2：关键字「REQ」 成功「OK {cmd} {part}」")) == 1);   // 20261012 ZJH Q9a 评审 B-I3：审计带模板
     CHECK(sameAssemblySettings(got, r));
-    AssemblyDef c = got;   // 20261012 ZJH 开着时改模板算变
-    c.robotReq.strNg = QStringLiteral("NG {cmd}");
+    AssemblyDef c = got;   // 20261012 ZJH 开着时换通道算变
+    c.robotReq.strChannel = QStringLiteral("arm3");
     CHECK_FALSE(sameAssemblySettings(got, c));
+    c = got;               // 20261012 ZJH Q9a 评审 B-M3：模板不归向导管（只在方案里改），改了不算向导的改动
+    c.robotReq.strNg = QStringLiteral("NG {cmd}");
+    CHECK(sameAssemblySettings(got, c));
     AssemblyDef p = got;   // 20261012 ZJH 关着时其余字段不算（JSON 不存）
     p.robotReq.bEnabled = false;
     AssemblyDef q = p;
@@ -722,4 +725,67 @@ TEST_CASE("Q9a review A-I2 text channel claims: across assembly stations every t
     blank.motion.eKind = AsmMotionKind::Robot;
     blank.motion.strChannel = QStringLiteral(" ");
     CHECK(asmCheckTextChannelClaims({{QStringLiteral("x"), blank}, {QStringLiteral("y"), blank}}, &strErr));
+}
+
+// 20261012 ZJH Q9a 整分支评审修正（第 2 批）B-I3 / B-M3：只改机械手协议也记审计；合并只取向导管的协议字段
+TEST_CASE("Q9a review B-I3 / B-M3 settings with robot motion: a protocol-only change (Z, template, arrival mode) is audited with the new value; fields the wizard does not manage keep the solution's value") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 机械手平台 + 机械手运动输出 + 机器人请求
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Robot;
+    r.motion.strChannel = QStringLiteral("arm1");
+    r.robotReq.bEnabled = true;
+    r.robotReq.strChannel = QStringLiteral("arm2");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    const QString strKey = QStringLiteral("装配工位设置/装配1");   // 20261012 ZJH 设置审计的键
+    const int nAudit0 = audit.count(strKey);
+    // 20261012 ZJH 只改 Z / 只改模板 / 只改到位方式：各记一条，写出新值
+    AssemblyDef z = r;
+    z.motion.robot.dZ = 12.5;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), z, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 1);
+    CHECK(audit.count(QStringLiteral("Z 12.5")) == 1);
+    AssemblyDef t = z;
+    t.motion.robot.strMove = QStringLiteral("MOVEL {x},{y},{rz}");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), t, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 2);
+    CHECK(audit.count(QStringLiteral("模板「MOVEL {x},{y},{rz}」")) == 1);
+    AssemblyDef w = t;
+    w.motion.robot.bWaitDone = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), w, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 3);
+    CHECK(audit.count(QStringLiteral("」 轮询到位")) == 1);
+    // 20261012 ZJH 方案里别处改了向导不管的字段（应答关键字、请求模板）；向导手上那份是旧的、只改了 Ry：合并后别处改的留着、Ry 用向导的
+    AssemblyDef ext;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &ext, &strErr));
+    ext.motion.robot.strAck = QStringLiteral("ACK");
+    ext.robotReq.strOk = QStringLiteral("DONE {cmd} {x}");
+    storeAssemblyDef(sol.station(QStringLiteral("装配1")), ext);
+    AssemblyDef stale = w;   // 20261012 ZJH 向导手上那份（应答关键字还是 OK、请求模板还是缺省）
+    stale.motion.robot.dRy = 1.5;
+    CHECK_FALSE(sameAssemblySettings(ext, stale));   // 20261012 ZJH Ry 是向导管的：算变
+    AssemblyDef un = ext;                            // 20261012 ZJH 只差向导不管的字段：不算向导的改动（不重装）
+    un.motion.robot.strAck = QStringLiteral("XYZ");
+    CHECK(sameAssemblySettings(ext, un));
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), stale, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.robot.dRy == 1.5);
+    CHECK(got.motion.robot.strAck == QStringLiteral("ACK"));             // 20261012 ZJH 原来整段覆盖回 OK
+    CHECK(got.robotReq.strOk == QStringLiteral("DONE {cmd} {x}"));       // 20261012 ZJH 原来整段覆盖回缺省
+    // 20261012 ZJH 方案现行不走机械手时整段取向导的（向导记忆里留着上次的关键字，裁定 Q9a-R13）
+    AssemblyDef sim = got;
+    sim.motion.eKind = AsmMotionKind::Sim;
+    sim.robotReq.bEnabled = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), sim, &chg, &strErr), strErr.toStdString());
+    AssemblyDef back = got;   // 20261012 ZJH 向导记忆里那份（带 ACK 与请求模板）切回来
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), back, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.robot.strAck == QStringLiteral("ACK"));
+    CHECK(got.robotReq.strOk == QStringLiteral("DONE {cmd} {x}"));
 }

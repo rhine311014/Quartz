@@ -57,6 +57,7 @@ public:
     bool start(QString* pErr);
     void stop();                 // 20261012 ZJH 停并等线程收尾（幂等）；叫醒正在 takeLine / request 里等的人
     bool isRunning() const;
+    bool isServer() const { return m_opts.bServer; }   // 20261012 ZJH Q9a 评审 B-5：对端连进来（界面说「等机械手连进来」）
 
     // ---- ICommChannel ----
     QString   name() const override { return m_strName; }

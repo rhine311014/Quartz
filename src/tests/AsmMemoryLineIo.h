@@ -122,11 +122,11 @@ public:
     }
     int countSent(const QByteArray& prefix) const {   // 20261012 ZJH 发过几行以 prefix 开头的
         QMutexLocker lock(&m_mutex);
-        int n = 0;
-        for (const QByteArray& b : m_lstSent) {
-            if (b.startsWith(prefix)) ++n;
+        int nCount = 0;   // 20261012 ZJH 以 prefix 开头的行数
+        for (const QByteArray& line : m_lstSent) {
+            if (line.startsWith(prefix)) ++nCount;   // 20261012 ZJH 开头对得上：数一行
         }
-        return n;
+        return nCount;    // 20261012 ZJH 交回
     }
 
 private:

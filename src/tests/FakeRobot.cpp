@@ -221,11 +221,11 @@ void FakeRobot::setSilent(bool b) { m_pImpl->setSilent(b); }
 QList<QByteArray> FakeRobot::received() const { return m_pImpl->received(); }
 QByteArray FakeRobot::rawReceived() const { return m_pImpl->rawReceived(); }
 int FakeRobot::countReceived(const QByteArray& prefix) const {
-    int n = 0;   // 20261012 ZJH 以 prefix 开头的行数
-    for (const QByteArray& b : m_pImpl->received()) {
-        if (b.startsWith(prefix)) ++n;
+    int nCount = 0;   // 20261012 ZJH 以 prefix 开头的行数
+    for (const QByteArray& line : m_pImpl->received()) {
+        if (line.startsWith(prefix)) ++nCount;   // 20261012 ZJH 开头对得上：数一行
     }
-    return n;
+    return nCount;    // 20261012 ZJH 交回
 }
 bool FakeRobot::connected() const { return m_pImpl->connected(); }
 int FakeRobot::connections() const { return m_pImpl->connections(); }

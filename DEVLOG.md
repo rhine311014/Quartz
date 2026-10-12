@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 22:17 - Q9a 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmStageBoard.cpp`、`AsmMachinePanel.h/.cpp`、`AsmMachineRows.cpp`、`AsmDashboardRows.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmStageMotion.cpp`, `src/04通信/TextChannel.h`, `src/10应用/AssemblyAssembler.cpp`、`TextLineIo.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmMachineRows.cpp`、`TestAsmRobotAssembler.cpp`、`TestTextChannel.cpp`、`FakeRobot.cpp`、`AsmMemoryLineIo.h`, `CONTEXT.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 路 1 严重、3 重要与次要：① 向导第 1 步所有数值框、下拉、位置数滑块与位置表单元格装滚轮守卫（B-S1：翻页时指针扫过会改发给真机械手的 Z / 姿态 / 运动输出种类，建过之后 0.8 秒自动生效）；② 停手生效后的读回不冲掉正在输入的 MOVE 模板与数值框（B-I1，UVW 数值框同病一起修）；③ 阶段板「机器人」按钮灰着时按定义说「配了机械手链路、还没装配上」并点名通道（B-I2）；④ 只改机械手协议 / 请求模板也记审计、写出新值（B-I3）；建工位设置只合并 / 只比向导管的协议字段，方案里别处改的关键字、模板留着（B-M3）；⑤ 运动通道按种类记（B-M1）；第 1 步核用到的通道在不在方案里（B-M14）；说法统一「机械手文本协议」「轮询到位」（B-M5）；过时的「Q9」改 Q9b（B-M8）；机台页那一栏叫「旁边的机械手（示意）」、机械手平台时不勾并在栏下说明在哪改（B-M4 / B-M10）；向导两段说明补全口径（偏差坐标系、品种 0、{part}、运动通道不发别的行、其余字段在哪改）并去掉链式 arg（B-M11）；阶段板链路说「重连中」「等机械手连进来」（B-5）；命名、注释日期前缀与死判据（B-M12）。用例：界面场景 wizardrobot（真点 Y 方向按钮、滑块与表格单元滚轮）、wizardrobotmotion（Z 框与运动输出下拉滚轮、敲到一半的模板与数不被读回冲掉）、boardrobot（没装配上的原因）、新场景 wizardrobotchan（绕 PLC 一圈回来通道还在）；模型 3 条、建工位 1 条、图例 1 条、装配器 1 条（重连中）；变异 15 处全红（「机械手平台勾选框照显示」补了老方案机台圆环开着的情形后转红）；取舍 R26–R29；CONTEXT「运控平台构型」「工作范围」「文本通道」「机械手文本协议」「机器人请求」「机台示意」跟上
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 21:46 - Q9a 评审修正第 1 批（内核、通信、组合根）
 - **修改文件**: `src/01视觉内核/装配/AsmRobotDrive.h/.cpp`、`AsmRobotProtocol.h/.cpp`、`AsmRobotListener.h/.cpp`、`AsmPlcPoller.cpp`、`AsmLineIo.h`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTriggerHub.cpp`, `src/04通信/ITransport.h`、`TcpClientTransport.h/.cpp`、`TcpServerTransport.h/.cpp`、`TextChannel.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/AsmMemoryLineIo.h`、`FakeRobot.h/.cpp`、`TestAsmRobotDrive.cpp`、`TestAsmTrigger.cpp`、`TestTextChannel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotProtocol.cpp`, `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`（新增）
 - **修改类型**: 修改

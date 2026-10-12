@@ -101,7 +101,11 @@ QVector<AsmMachineLegendRow> asmMachineLegend(const assembly::AsmMachineScene& s
         }
         vecRows.push_back({AsmMachineItem::StageAxis, strStage});
     }
-    if (scene.bRobot) vecRows.push_back({AsmMachineItem::Robot, QCoreApplication::translate("AsmMachineRows", "机械手工作范围")});
+    // 20261012 ZJH Q9a 评审 B-M4：机械手平台的圆环是工作范围（下发会被拦）；别的平台是机台设置里旁边那台机械手的示意
+    if (scene.bRobot) {
+        vecRows.push_back({AsmMachineItem::Robot, scene.eStage == align::StageKind::Robot ? QCoreApplication::translate("AsmMachineRows", "机械手工作范围")
+                                                                                             : QCoreApplication::translate("AsmMachineRows", "旁边的机械手（示意）")});
+    }
     if (!scene.vecOutline.isEmpty()) vecRows.push_back({AsmMachineItem::Outline, QCoreApplication::translate("AsmMachineRows", "工件外形")});
     return vecRows;   // 20261012 ZJH 交回
 }
@@ -112,7 +116,8 @@ QString asmMachineSummary(const assembly::AsmMachineScene& scene) {
         << QCoreApplication::translate("AsmMachineRows", "Mark %1").arg(scene.vecMarks.size())
         << QCoreApplication::translate("AsmMachineRows", "基线 %1").arg(scene.vecBaselines.size());
     if (!scene.vecOutline.isEmpty()) lstParts << QCoreApplication::translate("AsmMachineRows", "外形 %1 条").arg(scene.vecOutline.size());
-    if (scene.bRobot) lstParts << QCoreApplication::translate("AsmMachineRows", "机械手范围");
+    // 20261012 ZJH Q9a 评审 B-M4：同图例的两种叫法
+    if (scene.bRobot) lstParts << (scene.eStage == align::StageKind::Robot ? QCoreApplication::translate("AsmMachineRows", "机械手范围") : QCoreApplication::translate("AsmMachineRows", "旁边的机械手"));
     return lstParts.join(QStringLiteral(" · "));   // 20261012 ZJH 交回
 }
 

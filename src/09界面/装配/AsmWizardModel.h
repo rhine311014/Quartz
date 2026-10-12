@@ -12,6 +12,7 @@
 #include "AsmWizardHooks.h"   // AsmWizardCalibKey
 #include "AlignTypes.h"       // align::Pose：试跑偏差
 
+#include <QHash>         // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆
 #include <QString>       // 文字
 #include <QStringList>   // 工位名、相机名、通道名
 #include <QVector>       // 行
@@ -83,7 +84,9 @@ public:
     align::AxisSign shownSign() const;                                // 20261012 ZJH Q9a 轴向按钮显示的那份：XYθ 逻辑轴向、θXY / 机械手物理轴向（UVW 没有，返回逻辑轴向）
     // ---- 20261011 ZJH Q4-T6 运控平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）----
     QString platformId() const;                                       // xyd / uvw / dxy / 20261012 ZJH Q9a robot
-    bool setPlatform(const QString& strId, QString* pWhy);            // 换构型：UVW / θXY 逻辑轴向 +1；换回 XYθ 恢复记下的轴向；不可用的拒并说出处
+    // 换构型：UVW / θXY / 机械手逻辑轴向 +1；换回 XYθ 恢复记下的轴向；不可用的拒并说出处。
+    // 20261012 ZJH Q9a 离开机械手平台时运动输出若走机械手就回仿真（机械手文本协议只配机械手平台）
+    bool setPlatform(const QString& strId, QString* pWhy);
     void setUvwLayout(align::UvwLayout eLayout);                      // UVW 构型：连接点回那个构型的 BV 缺省（滑块、允许转角、四轴门限保留）
     void setUvwSlider(align::UvwSlider eSlider);                      // UVW 滑块
     void setUvwAxis(int nAxis, double dX, double dY, int nSigma);     // UVW 第 nAxis 根轴的连接点（mm，Y 向上）与方向 σ（越界忽略）
@@ -92,16 +95,18 @@ public:
     void setRobotBase(double dX, double dY);                          // 基座在控制器坐标里的位置（mm）
     void setRobotRange(double dRMin, double dRMax);                   // 工作范围：TCP 到基座的平面距离（mm；合法与否交给第 1 步的校验）
     // ---- 20261012 ZJH Q9a-T3 机械手运动输出（文本协议）：不走机械手时也照写（换回来还在），合法与否交给第 1 步的校验 ----
-    void setTextChannels(const QStringList& lst);                     // 方案里的文本通道（机械手运动输出的候选；reset / setContext 之前给）
+    void setTextChannels(const QStringList& lst);                     // 20261012 ZJH 方案里的文本通道（机械手运动输出与机器人请求的候选；reset / setContext 之前给）
     QStringList textChannels() const { return m_lstTextChannels; }
     void setRobotMove(const QString& strTemplate);                    // MOVE 模板（去首尾空白）
-    void setRobotWaitDone(bool bWaitDone);                            // 真 = 等到位行；假 = 轮询位姿
+    void setRobotWaitDone(bool bWaitDone);                            // 20261012 ZJH 真 = 等到位行；假 = 轮询到位
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
     // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）；一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
     QString triggerId() const;   // manual / plc / robot
     QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
+    // 20261012 ZJH Q9a 评审 B-M1：换到这种运动输出（plc / robot）时优先用的通道——就是现在这种：草稿里的；别的种类：上次用过的（没用过 = 空）
+    QString motionChannelMemo(const QString& strId) const;
 
     // ---- 选项目录（带能不能选与出处）----
     QVector<assembly::AsmChoice> templateChoices() const;
@@ -162,6 +167,9 @@ private:
     assembly::AsmRobotMotionDef m_robotMotionMemo;
     // 20261012 ZJH Q9a-T4 机器人请求设置的记忆（关键字、回复模板：JSON 只在开着时存，换成手动 / PLC 读回之后再换回来不能回缺省）
     assembly::AsmRobotReqDef m_robotReqMemo;
+    // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
+    QHash<QString, QString> m_mapMotionChannel;
+    void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

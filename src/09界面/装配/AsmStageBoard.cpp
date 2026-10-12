@@ -598,7 +598,17 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     }
     // 20261012 ZJH Q9a-T4 「机器人」按钮：有机械手运动输出或机器人请求时可点；悬停说链路状态与最近一次请求
     m_pBtnRobot->setEnabled(v.bRobotLink);
-    m_pBtnRobot->setToolTip(v.bRobotLink ? v.strRobotLink : tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）"));
+    // 20261012 ZJH Q9a 评审 B-I2：灰着时按板子手上这个工位的定义说原因——配了机械手链路、只是还没装配上（产线没启动、装配失败）时不能说「没开」，
+    // 用户会回向导重选一遍、再触发一次整份重装，真正原因反而看不到
+    QString strRobotWhy;   // 20261012 ZJH 灰着的原因
+    if (!v.bRobotLink) {
+        QStringList lstLinks;   // 20261012 ZJH 方案里配了的链路
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) lstLinks << tr("运动输出 %1").arg(m_def.motion.strChannel);
+        if (m_def.robotReq.bEnabled) lstLinks << tr("机器人请求 %1").arg(m_def.robotReq.strChannel);
+        strRobotWhy = lstLinks.isEmpty() ? tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）")
+                                         : tr("配了机械手链路（%1），还没装配上：先按顶栏「启动」；装配报错看提示行").arg(lstLinks.join(tr("、")));
+    }
+    m_pBtnRobot->setToolTip(v.bRobotLink ? v.strRobotLink : strRobotWhy);
     // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
     QStringList lstNow;   // 20261010 ZJH 下拉里现在的表
     for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);

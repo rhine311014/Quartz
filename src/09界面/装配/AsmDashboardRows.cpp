@@ -140,7 +140,8 @@ QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmS
     if (def.platform.eType != align::PlatformType::XYD) {   // 20261011 ZJH 逻辑平台不是 XYD（装配工位读入时恒为 XYD，防御）：不算数
         AsmMotionRow r;
         r.strAxis = QCoreApplication::translate("AsmDashboardRows", "平台");
-        r.strTarget = QCoreApplication::translate("AsmDashboardRows", "逻辑平台不是 XYθ：不算运动输出（机械手在 Q9 提供）");
+        // 20261012 ZJH Q9a 评审 B-M8：机械手是运控平台的构型、不是逻辑平台（原来括号里说「机械手在 Q9 提供」已不成立）
+        r.strTarget = QCoreApplication::translate("AsmDashboardRows", "逻辑平台不是 XYθ：不算运动输出（装配工位的逻辑平台恒为 XYθ，机械手等构型在运控平台里选）");
         return {r};
     }
     const bool bHasOut = v.vars.bHasOutput;   // 20261011 ZJH 算过目标 A

@@ -60,11 +60,11 @@ TextChannelOptions fastOpts(TextTerminator e = TextTerminator::CrLf) {
 
 // 20261012 ZJH 问 OS 要一个此刻空闲的端口（服务端用例：传输在通道线程上现造，拿不到它的 boundPort）
 quint16 freePort() {
-    QTcpServer s;
-    if (!s.listen(QHostAddress::LocalHost, 0)) return 0;
-    const quint16 n = s.serverPort();   // 20261012 ZJH 记下再关掉
-    s.close();
-    return n;
+    QTcpServer server;   // 20261012 ZJH 临时听一下拿端口
+    if (!server.listen(QHostAddress::LocalHost, 0)) return 0;
+    const quint16 nPort = server.serverPort();   // 20261012 ZJH 记下再关掉
+    server.close();
+    return nPort;        // 20261012 ZJH 交回
 }
 
 // 20261012 ZJH 假机械手的缺省应答：PING → PONG，SLOW → 300 ms 后 LATE
@@ -142,13 +142,15 @@ TEST_CASE("Q9a-T3 text channel: half lines are joined across reads and empty lin
     {
         Loop l;   // 20261012 ZJH CRLF：半行分两次到
         l.robot.pushRaw(0, QByteArrayLiteral("PA"));
-        l.robot.pushRaw(150, QByteArrayLiteral("RT 1\r\n\r\n"));
-        REQUIRE(waitUntil([&] { return l.pCh->queuedLines() == 1; }));
+        l.robot.pushRaw(150, QByteArrayLiteral("RT 1\r\n\r\nNEXT\r\n"));
+        // 20261012 ZJH Q9a 评审 B-T7：空行后面再跟一行——等到它，空行一定处理过（原来睡 50 ms 再看，字节没读到也照样过）
+        REQUIRE(waitUntil([&] { return l.pCh->queuedLines() == 2; }));
         QByteArray line;
         REQUIRE(l.pCh->takeLine(&line, 0));
         CHECK(line == QByteArrayLiteral("PART 1"));
-        QThread::msleep(50);
-        CHECK(l.pCh->queuedLines() == 0);   // 20261012 ZJH 空行不进队列
+        REQUIRE(l.pCh->takeLine(&line, 0));
+        CHECK(line == QByteArrayLiteral("NEXT"));   // 20261012 ZJH 空行没进队列
+        CHECK(l.pCh->queuedLines() == 0);
     }
     {
         Loop l(fastOpts(TextTerminator::Cr));
