@@ -1616,3 +1616,112 @@ TEST_CASE("Q8R-A calibrate action: an image size the port cannot give before the
         CHECK(ex.nImageH == 2048);
     }
 }
+
+// 20261012 ZJH Q8 评审 B 次要 3 / 次要 9：示意的逐字段相等（编译器生成：任一字段不同就不相等，「没变不重画」不漏字段）；
+// 目标质心只数目标 Mark，没有目标返回 false 且不写输出
+TEST_CASE("Q8R-B scene equality: any single field changed makes two scenes differ; target centroid counts target marks only") {
+    AsmMachineScene s0;   // 20261012 ZJH 每类各放一个、字段都不是缺省
+    AsmMachineFov f;
+    f.strCamera = QStringLiteral("相机1");
+    f.eRole = AsmRole::Object;
+    f.bHasSize = true;
+    f.arrCorner = {qal::Vec2{0.0, 0.0}, qal::Vec2{10.0, 0.0}, qal::Vec2{10.0, 8.0}, qal::Vec2{0.0, 8.0}};
+    f.vCenter = qal::Vec2{5.0, 4.0};
+    f.vBench = qal::Vec2{5.1, 4.1};
+    f.lstPositions = {QStringLiteral("对象1")};
+    s0.vecFov.push_back(f);
+    AsmMachineMark mkT;
+    mkT.eRole = AsmRole::Target;
+    mkT.nPoint = 1;
+    mkT.vPos = qal::Vec2{2.0, 3.0};
+    mkT.dDeg = 0.5;
+    mkT.strPosition = QStringLiteral("目标1");
+    AsmMachineMark mkT2 = mkT;
+    mkT2.nPoint = 2;
+    mkT2.vPos = qal::Vec2{6.0, 7.0};
+    AsmMachineMark mkO = mkT;
+    mkO.eRole = AsmRole::Object;
+    mkO.vPos = qal::Vec2{100.0, 100.0};
+    s0.vecMarks = {mkT, mkT2, mkO};
+    AsmMachineBaseline b;
+    b.eRole = AsmRole::Target;
+    b.nFrom = 1;
+    b.nTo = 2;
+    b.vA = qal::Vec2{2.0, 3.0};
+    b.vB = qal::Vec2{6.0, 7.0};
+    b.dLengthMm = 5.657;
+    s0.vecBaselines.push_back(b);
+    s0.bHasRotNow = true;
+    s0.vRotNow = qal::Vec2{1.0, -1.0};
+    s0.eStage = qal::StageKind::Uvw;
+    AsmMachineAxis a;
+    a.strName = QStringLiteral("U");
+    a.vAt = qal::Vec2{1.0, 2.0};
+    a.vDir = qal::Vec2{1.0, 0.0};
+    a.bAngle = false;
+    a.nSign = 1;
+    s0.vecAxes.push_back(a);
+    s0.vecTable = {qal::Vec2{-1.0, -1.0}, qal::Vec2{1.0, -1.0}, qal::Vec2{1.0, 1.0}, qal::Vec2{-1.0, 1.0}};
+    s0.bRobot = true;
+    s0.vRobot = qal::Vec2{0.0, 150.0};
+    s0.dRobotRMin = 50.0;
+    s0.dRobotRMax = 200.0;
+    s0.vecOutline = {QVector<qal::Vec2>{qal::Vec2{0.0, 0.0}, qal::Vec2{1.0, 0.0}}};
+    s0.lstNotes = {QStringLiteral("说明一条")};
+    s0.machine.dDxfDeg = 3.0;
+    CHECK(s0 == s0);
+    // 20261012 ZJH 逐个字段扰动：每一项单独改都要不相等
+    const std::vector<std::function<void(AsmMachineScene&)>> vecPerturb = {
+        [](AsmMachineScene& s) { s.vecFov[0].strCamera = QStringLiteral("相机2"); },
+        [](AsmMachineScene& s) { s.vecFov[0].eRole = AsmRole::Target; },
+        [](AsmMachineScene& s) { s.vecFov[0].bHasSize = false; },
+        [](AsmMachineScene& s) { s.vecFov[0].arrCorner[2].dY = 8.5; },
+        [](AsmMachineScene& s) { s.vecFov[0].vCenter.dX = 5.5; },
+        [](AsmMachineScene& s) { s.vecFov[0].vBench.dY = 4.2; },
+        [](AsmMachineScene& s) { s.vecFov[0].lstPositions << QStringLiteral("目标1"); },
+        [](AsmMachineScene& s) { s.vecMarks[0].eRole = AsmRole::Object; },
+        [](AsmMachineScene& s) { s.vecMarks[0].nPoint = 3; },
+        [](AsmMachineScene& s) { s.vecMarks[0].vPos.dX = 2.5; },
+        [](AsmMachineScene& s) { s.vecMarks[0].dDeg = 0.6; },
+        [](AsmMachineScene& s) { s.vecMarks[0].strPosition = QStringLiteral("目标9"); },
+        [](AsmMachineScene& s) { s.vecBaselines[0].eRole = AsmRole::Object; },
+        [](AsmMachineScene& s) { s.vecBaselines[0].nFrom = 2; },
+        [](AsmMachineScene& s) { s.vecBaselines[0].nTo = 3; },
+        [](AsmMachineScene& s) { s.vecBaselines[0].vA.dY = 3.5; },
+        [](AsmMachineScene& s) { s.vecBaselines[0].vB.dX = 6.5; },
+        [](AsmMachineScene& s) { s.vecBaselines[0].dLengthMm = 5.0; },
+        [](AsmMachineScene& s) { s.bHasRotNow = false; },
+        [](AsmMachineScene& s) { s.vRotNow.dY = -2.0; },
+        [](AsmMachineScene& s) { s.eStage = qal::StageKind::Xyd; },
+        [](AsmMachineScene& s) { s.vecAxes[0].strName = QStringLiteral("V"); },
+        [](AsmMachineScene& s) { s.vecAxes[0].vAt.dX = 1.5; },
+        [](AsmMachineScene& s) { s.vecAxes[0].vDir.dY = 1.0; },
+        [](AsmMachineScene& s) { s.vecAxes[0].bAngle = true; },
+        [](AsmMachineScene& s) { s.vecAxes[0].nSign = -1; },
+        [](AsmMachineScene& s) { s.vecTable[1].dX = 2.0; },
+        [](AsmMachineScene& s) { s.bRobot = false; },
+        [](AsmMachineScene& s) { s.vRobot.dY = 151.0; },
+        [](AsmMachineScene& s) { s.dRobotRMin = 51.0; },
+        [](AsmMachineScene& s) { s.dRobotRMax = 201.0; },
+        [](AsmMachineScene& s) { s.vecOutline[0][1].dY = 0.001; },
+        [](AsmMachineScene& s) { s.lstNotes << QStringLiteral("又一条"); },
+        [](AsmMachineScene& s) { s.machine.dDxfDeg = 3.5; },
+    };
+    for (std::size_t i = 0; i < vecPerturb.size(); ++i) {
+        AsmMachineScene s1 = s0;   // 20261012 ZJH 拷一份改一项
+        vecPerturb[i](s1);
+        INFO("perturbation #" << i);
+        CHECK_FALSE(s1 == s0);
+    }
+    // 20261012 ZJH 目标质心：只数两个目标 Mark（对象那个在 (100, 100) 不算）
+    qal::Vec2 vCentroid{-9.0, -9.0};
+    REQUIRE(asmMachineTargetCentroid(s0, &vCentroid));
+    CHECK(vCentroid.dX == 4.0);
+    CHECK(vCentroid.dY == 5.0);
+    AsmMachineScene sNoTarget;   // 20261012 ZJH 只有对象 Mark：返回 false、不写输出
+    sNoTarget.vecMarks = {mkO};
+    qal::Vec2 vKeep{-9.0, -9.0};
+    CHECK_FALSE(asmMachineTargetCentroid(sNoTarget, &vKeep));
+    CHECK(vKeep.dX == -9.0);
+    CHECK(vKeep.dY == -9.0);
+}

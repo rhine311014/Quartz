@@ -40,6 +40,8 @@ inline constexpr int kMaxPosNum = 10;                   // 20261006 ZJH 位置�
 struct Vec2 {
     double dX = 0.0;  // 20261005 ZJH X 分量：图像 u（右）或平台 X（右）
     double dY = 0.0;  // 20261005 ZJH Y 分量：图像 v（下）或平台 Y（下）
+
+    bool operator==(const Vec2&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐分量相等（机台示意整份比较用；仍是聚合）
 };
 
 // 20261005 ZJH 向量加：平台坐标的平移叠加、像素偏移还原等处用

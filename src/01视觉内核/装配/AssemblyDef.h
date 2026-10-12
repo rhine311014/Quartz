@@ -89,7 +89,7 @@ struct AsmSections {
 // 越界不钳位（裁定 Q8-R7：这是用户填的几何，钳了画出来就是错的）：setAssemblyMachine 拒收，示意遇到坏的说明而不画；
 // 不进 AssemblyDef::validate（只管显示，写错了不能让装配工位装不上）
 struct AsmMachineDef {
-    QString strDxfFile;            // 20261012 ZJH 工件外形文件：工位数据目录里的文件名（空 = 没导入；导入后恒为 workpiece.dxf）
+    QString strDxfFile;            // 20261012 ZJH 工件外形文件：工位数据目录里的文件名（空 = 没导入；20261012 ZJH Q8 评审 A-I2：导入后按内容命名 workpiece-<SHA-1 前 12 位>.dxf）
     QString strDxfSource;          // 20261012 ZJH 导入时的原文件名（只显示）
     bool    bDxfFollow = true;     // 20261012 ZJH 摆放跟随目标 Mark 质心（假 = 用 dDxfX / dDxfY）
     double  dDxfX = 0.0;           // 20261012 ZJH DXF 原点放在机台系的 x（mm；跟随时不用）
@@ -98,13 +98,13 @@ struct AsmMachineDef {
     bool    bRobot = false;        // 20261012 ZJH 画机械手工作范围
     double  dRobotX = 0.0;         // 20261012 ZJH 机械手基座 x（机台系 mm）
     double  dRobotY = 0.0;         // 20261012 ZJH 机械手基座 y（机台系 mm）
-    double  dRobotRMin = 0.0;      // 20261012 ZJH 工作范围内径（mm）
-    double  dRobotRMax = 500.0;    // 20261012 ZJH 工作范围外径（mm）
+    double  dRobotRMin = 0.0;      // 20261012 ZJH 工作范围内半径（mm；Q8 评审 B-I3：是半径不是直径，样本上的 Φ 要除以 2）
+    double  dRobotRMax = 500.0;    // 20261012 ZJH 工作范围外半径（mm）
 
     bool operator==(const AsmMachineDef&) const = default;   // 20261012 ZJH 逐字段相等（没变不置脏）
     // 20261012 ZJH 全是缺省（JSON 不写 machine 键）
     bool isDefault() const;
-    // 20261012 ZJH 校验：数都是有限数、0 ≤ 内径 < 外径 ≤ 5000 mm、摆放与基座 |x|、|y| ≤ 100000 mm、|θ| ≤ 360°、文件名是裸文件名。
+    // 20261012 ZJH 校验：数都是有限数、0 ≤ 内半径 < 外半径 ≤ 5000 mm、摆放与基座 |x|、|y| ≤ 100000 mm、|θ| ≤ 360°、文件名是裸文件名。
     // 不过返回 false 并点名
     bool validate(QString* pErr) const;
 };

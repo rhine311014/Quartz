@@ -354,13 +354,13 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pTabCards = new QToolButton(this);                                   // 20261012 ZJH Q8 「工步」
     m_pTabCards->setText(tr("工步"));
     m_pTabCards->setToolTip(tr("工步卡片：头节点与各阶段的工步、卡槽"));
-    m_pTabCards->setCheckable(true);
-    m_pTabCards->setChecked(true);
+    m_pTabCards->setCheckable(true);                                       // 20261012 ZJH 按下 = 当前页
+    m_pTabCards->setChecked(true);                                         // 20261012 ZJH 缺省在工步页
     m_pTabMachine = new QToolButton(this);                                 // 20261012 ZJH Q8 「机台」
     m_pTabMachine->setText(tr("机台"));
     m_pTabMachine->setToolTip(tr("机台示意：相机视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形"));
-    m_pTabMachine->setCheckable(true);
-    pHintRow->addWidget(m_pTabCards);
+    m_pTabMachine->setCheckable(true);                                     // 20261012 ZJH 按下 = 当前页
+    pHintRow->addWidget(m_pTabCards);                                      // 20261012 ZJH 两个按钮挨着放在提示行右端
     pHintRow->addWidget(m_pTabMachine);
     pLayout->addLayout(pHintRow);
     connect(m_pTabCards, &QToolButton::clicked, this, [this] { showMachinePage(false); });   // 20261012 ZJH Q8 切到工步
@@ -374,14 +374,16 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20261010 ZJH 到点清掉
     // 20261010 ZJH 头节点与四列放进滚动区
     // 20261012 ZJH Q8 滚动区与机台页放进同一个叠页（切页不动窗口格子）
-    m_pStack = new QStackedWidget(this);
-    m_pScroll = new QScrollArea(m_pStack);
-    m_pScroll->setWidgetResizable(true);
-    m_pScroll->setFrameShape(QFrame::NoFrame);
-    m_pStack->addWidget(m_pScroll);
+    m_pStack = new QStackedWidget(this);           // 20261012 ZJH Q8 叠页
+    m_pScroll = new QScrollArea(m_pStack);         // 20261010 ZJH 工步页：头节点与四列
+    m_pScroll->setWidgetResizable(true);           // 20261010 ZJH 内容随宽
+    m_pScroll->setFrameShape(QFrame::NoFrame);     // 20261010 ZJH 不要边框
+    m_pStack->addWidget(m_pScroll);                // 20261012 ZJH 第 0 页：工步
     m_pMachine = new AsmMachinePanel(m_pStack);   // 20261012 ZJH Q8 机台页
-    m_pStack->addWidget(m_pMachine);
-    pLayout->addWidget(m_pStack, 1);
+    m_pStack->addWidget(m_pMachine);               // 20261012 ZJH 第 1 页：机台
+    // 20261012 ZJH Q8 评审 B-I1：机台页的状态（改成没改成、导入成没成）也放进提示行——设置栏顶上那行可能被滚走
+    m_pMachine->setHintFn([this](const QString& strText, bool bError) { setHint(strText, bError); });
+    pLayout->addWidget(m_pStack, 1);               // 20261012 ZJH 叠页占剩下的高度
     // 20261010 ZJH Q1-14：拍照位置表（可折叠），改表经组合根的 fnApplyTable 生效
     m_pTable = new AsmPositionTable(this);
     m_pTable->setApplyFn([this](const assembly::AssemblyDef& def, QString* pErr) {
@@ -451,13 +453,13 @@ void AsmStageBoard::setPositionTableVisible(bool bVisible) {
 void AsmStageBoard::setMachinePageAvailable(bool bAvailable) {
     m_bMachineAvailable = bAvailable;          // 20261012 ZJH Q8 记下
     m_pTabCards->setVisible(bAvailable);       // 20261012 ZJH 切换只藏不删
-    m_pTabMachine->setVisible(bAvailable);
+    m_pTabMachine->setVisible(bAvailable);     // 20261012 ZJH 两个一起藏 / 露
     if (!bAvailable) showMachinePage(false);   // 20261012 ZJH 留在工步页
 }
 
 bool AsmStageBoard::showMachinePage(bool bMachine) {
     if (bMachine && !m_bMachineAvailable) return false;   // 20261012 ZJH Q8 这块阶段板没有机台页
-    m_pStack->setCurrentWidget(bMachine ? static_cast<QWidget*>(m_pMachine) : static_cast<QWidget*>(m_pScroll));
+    m_pStack->setCurrentWidget(bMachine ? static_cast<QWidget*>(m_pMachine) : static_cast<QWidget*>(m_pScroll));   // 20261012 ZJH 换页
     m_pTabCards->setChecked(!bMachine);       // 20261012 ZJH 两个按钮互斥（程序化切页也对得上）
     m_pTabMachine->setChecked(bMachine);
     if (bMachine) m_pMachine->refresh();      // 20261012 ZJH 切过来立刻取一次

@@ -4,7 +4,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate：图例与摘要文字
 #include <QStringList>
 #include <algorithm>          // std::min / std::clamp
-#include <cmath>              // std::floor / std::log10 / std::pow / std::isfinite
+#include <cmath>              // std::floor / std::log10 / std::pow / std::isfinite / std::round
 #include <limits>             // 刻度尺挑选的初值
 
 namespace quartz::ui {
@@ -46,18 +46,18 @@ AsmMachineViewport asmMachineFitScene(const assembly::AsmMachineScene& scene, co
 AsmMachineViewport asmMachineZoom(const AsmMachineViewport& vp, const QPointF& ptAnchor, double dFactor, double dMinScale, double dMaxScale) {
     if (!(dFactor > 0.0) || !std::isfinite(dFactor) || !(dMinScale > 0.0) || !(dMaxScale >= dMinScale)) return vp;   // 20261012 ZJH 不合法：不动
     const align::Vec2 vAnchor = asmMachineFromScreen(vp, ptAnchor);                   // 20261012 ZJH 锚点下的机台点
-    AsmMachineViewport out;                                                           // 20261012 ZJH 结果
-    out.dScale = std::clamp(vp.dScale * dFactor, dMinScale, dMaxScale);               // 20261012 ZJH 夹在上下限里
-    out.dOffX = ptAnchor.x() - vAnchor.dX * out.dScale;                               // 20261012 ZJH 锚点不动
-    out.dOffY = ptAnchor.y() - vAnchor.dY * out.dScale;
-    return out;   // 20261012 ZJH 交回
+    AsmMachineViewport vpOut;                                                         // 20261012 ZJH 结果
+    vpOut.dScale = std::clamp(vp.dScale * dFactor, dMinScale, dMaxScale);             // 20261012 ZJH 夹在上下限里
+    vpOut.dOffX = ptAnchor.x() - vAnchor.dX * vpOut.dScale;                           // 20261012 ZJH 锚点不动
+    vpOut.dOffY = ptAnchor.y() - vAnchor.dY * vpOut.dScale;
+    return vpOut;   // 20261012 ZJH 交回
 }
 
 AsmMachineViewport asmMachinePan(const AsmMachineViewport& vp, const QPointF& ptDelta) {
-    AsmMachineViewport out = vp;   // 20261012 ZJH 只动偏移
-    out.dOffX += ptDelta.x();
-    out.dOffY += ptDelta.y();
-    return out;   // 20261012 ZJH 交回
+    AsmMachineViewport vpOut = vp;   // 20261012 ZJH 只动偏移
+    vpOut.dOffX += ptDelta.x();
+    vpOut.dOffY += ptDelta.y();
+    return vpOut;   // 20261012 ZJH 交回
 }
 
 QPointF asmMachineToScreen(const AsmMachineViewport& vp, const align::Vec2& v) {
@@ -70,7 +70,7 @@ align::Vec2 asmMachineFromScreen(const AsmMachineViewport& vp, const QPointF& pt
 }
 
 QVector<AsmMachineLegendRow> asmMachineLegend(const assembly::AsmMachineScene& scene) {
-    QVector<AsmMachineLegendRow> vec;   // 20261012 ZJH 结果
+    QVector<AsmMachineLegendRow> vecRows;   // 20261012 ZJH 结果
     bool bFov = false;                  // 20261012 ZJH 有对象 / 共用那份的视野
     bool bFovTarget = false;            // 20261012 ZJH 有目标那份的视野
     for (const assembly::AsmMachineFov& f : scene.vecFov) {
@@ -79,18 +79,18 @@ QVector<AsmMachineLegendRow> asmMachineLegend(const assembly::AsmMachineScene& s
     }
     bool bTarget = false;   // 20261012 ZJH 有目标 Mark
     bool bObject = false;   // 20261012 ZJH 有对象 Mark
-    for (const assembly::AsmMachineMark& m : scene.vecMarks) {
-        if (m.eRole == assembly::AsmRole::Target) bTarget = true;
+    for (const assembly::AsmMachineMark& mk : scene.vecMarks) {
+        if (mk.eRole == assembly::AsmRole::Target) bTarget = true;
         else bObject = true;
     }
-    if (bFov) vec.push_back({AsmMachineItem::Fov, QCoreApplication::translate("AsmMachineRows", "相机视野")});
-    if (bFovTarget) vec.push_back({AsmMachineItem::FovTarget, QCoreApplication::translate("AsmMachineRows", "相机视野（目标那份标定）")});
-    if (bTarget) vec.push_back({AsmMachineItem::TargetMark, QCoreApplication::translate("AsmMachineRows", "目标 Mark")});
-    if (bObject) vec.push_back({AsmMachineItem::ObjectMark, QCoreApplication::translate("AsmMachineRows", "对象 Mark")});
-    if (!scene.vecBaselines.isEmpty()) vec.push_back({AsmMachineItem::Baseline, QCoreApplication::translate("AsmMachineRows", "基线（mm）")});
+    if (bFov) vecRows.push_back({AsmMachineItem::Fov, QCoreApplication::translate("AsmMachineRows", "相机视野")});
+    if (bFovTarget) vecRows.push_back({AsmMachineItem::FovTarget, QCoreApplication::translate("AsmMachineRows", "相机视野（目标那份标定）")});
+    if (bTarget) vecRows.push_back({AsmMachineItem::TargetMark, QCoreApplication::translate("AsmMachineRows", "目标 Mark")});
+    if (bObject) vecRows.push_back({AsmMachineItem::ObjectMark, QCoreApplication::translate("AsmMachineRows", "对象 Mark")});
+    if (!scene.vecBaselines.isEmpty()) vecRows.push_back({AsmMachineItem::Baseline, QCoreApplication::translate("AsmMachineRows", "基线（mm）")});
     // 20261012 ZJH 旋转中心总画（零位在原点）
-    vec.push_back({AsmMachineItem::RotCenter, scene.bHasRotNow ? QCoreApplication::translate("AsmMachineRows", "旋转中心（零位 / 最近拍照时）")
-                                                               : QCoreApplication::translate("AsmMachineRows", "旋转中心（零位）")});
+    vecRows.push_back({AsmMachineItem::RotCenter, scene.bHasRotNow ? QCoreApplication::translate("AsmMachineRows", "旋转中心（零位 / 最近拍照时）")
+                                                                   : QCoreApplication::translate("AsmMachineRows", "旋转中心（零位）")});
     if (!scene.vecAxes.isEmpty()) {
         QString strStage;   // 20261012 ZJH 运控平台那一行
         switch (scene.eStage) {
@@ -98,21 +98,21 @@ QVector<AsmMachineLegendRow> asmMachineLegend(const assembly::AsmMachineScene& s
         case align::StageKind::Dxy: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 θXY（零位）"); break;
         case align::StageKind::Xyd: strStage = QCoreApplication::translate("AsmMachineRows", "运控平台 XYθ（零位）"); break;
         }
-        vec.push_back({AsmMachineItem::StageAxis, strStage});
+        vecRows.push_back({AsmMachineItem::StageAxis, strStage});
     }
-    if (scene.bRobot) vec.push_back({AsmMachineItem::Robot, QCoreApplication::translate("AsmMachineRows", "机械手工作范围")});
-    if (!scene.vecOutline.isEmpty()) vec.push_back({AsmMachineItem::Outline, QCoreApplication::translate("AsmMachineRows", "工件外形")});
-    return vec;   // 20261012 ZJH 交回
+    if (scene.bRobot) vecRows.push_back({AsmMachineItem::Robot, QCoreApplication::translate("AsmMachineRows", "机械手工作范围")});
+    if (!scene.vecOutline.isEmpty()) vecRows.push_back({AsmMachineItem::Outline, QCoreApplication::translate("AsmMachineRows", "工件外形")});
+    return vecRows;   // 20261012 ZJH 交回
 }
 
 QString asmMachineSummary(const assembly::AsmMachineScene& scene) {
-    QStringList lst;   // 20261012 ZJH 各段
-    lst << QCoreApplication::translate("AsmMachineRows", "视野 %1").arg(scene.vecFov.size())
+    QStringList lstParts;   // 20261012 ZJH 各段
+    lstParts << QCoreApplication::translate("AsmMachineRows", "视野 %1").arg(scene.vecFov.size())
         << QCoreApplication::translate("AsmMachineRows", "Mark %1").arg(scene.vecMarks.size())
         << QCoreApplication::translate("AsmMachineRows", "基线 %1").arg(scene.vecBaselines.size());
-    if (!scene.vecOutline.isEmpty()) lst << QCoreApplication::translate("AsmMachineRows", "外形 %1 条").arg(scene.vecOutline.size());
-    if (scene.bRobot) lst << QCoreApplication::translate("AsmMachineRows", "机械手范围");
-    return lst.join(QStringLiteral(" · "));   // 20261012 ZJH 交回
+    if (!scene.vecOutline.isEmpty()) lstParts << QCoreApplication::translate("AsmMachineRows", "外形 %1 条").arg(scene.vecOutline.size());
+    if (scene.bRobot) lstParts << QCoreApplication::translate("AsmMachineRows", "机械手范围");
+    return lstParts.join(QStringLiteral(" · "));   // 20261012 ZJH 交回
 }
 
 QString asmMachineHoverText(const align::Vec2& v) {
@@ -128,15 +128,22 @@ double asmMachineScaleBarMm(double dScale, double dTargetPx) {
     // 20261012 ZJH 在上下各一个数量级里挑 1 / 2 / 5 × 10ⁿ 中最接近的
     for (int e = nExp - 1; e <= nExp + 1; ++e) {
         for (double dM : {1.0, 2.0, 5.0}) {
-            const double d = dM * std::pow(10.0, e);
-            const double dDiff = std::fabs(d - dTargetMm);
+            const double dLen = dM * std::pow(10.0, e);    // 20261012 ZJH 候选长度
+            const double dDiff = std::fabs(dLen - dTargetMm);   // 20261012 ZJH 与目标之差
             if (dDiff < dBestDiff) {
-                dBest = d;
+                dBest = dLen;
                 dBestDiff = dDiff;
             }
         }
     }
     return dBest;   // 20261012 ZJH 交回
+}
+
+align::Vec2 asmMachineUnfollowAnchor(const assembly::AsmMachineScene& scene) {
+    align::Vec2 vAnchor;   // 20261012 ZJH 跟随时外形放在哪（没有目标 Mark 时留原点）
+    assembly::asmMachineTargetCentroid(scene, &vAnchor);
+    const double dScale = std::pow(10.0, kAsmMachineSpinDecimals);   // 20261012 ZJH 10 的小数位次方
+    return align::Vec2{std::round(vAnchor.dX * dScale) / dScale, std::round(vAnchor.dY * dScale) / dScale};   // 20261012 ZJH 按显示精度取整
 }
 
 QString asmMachineScaleBarText(double dMm) {

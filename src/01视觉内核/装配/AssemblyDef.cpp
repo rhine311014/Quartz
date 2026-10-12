@@ -792,7 +792,7 @@ bool AsmMachineDef::isDefault() const {
 
 bool AsmMachineDef::validate(QString* pErr) const {
     constexpr double kFarMm = 100000.0;       // 20261012 ZJH 摆放与基座离原点的上限（mm）
-    constexpr double kRobotMaxMm = 5000.0;    // 20261012 ZJH 机械手外径上限（mm）
+    constexpr double kRobotMaxMm = 5000.0;    // 20261012 ZJH 机械手外半径上限（mm）
     constexpr double kDegMax = 360.0;         // 20261012 ZJH 转角上限（度）
     // 20261012 ZJH ① 有限数（逐项点名）
     const std::pair<const char*, double> arrNum[] = {{"machine.dxf.x", dDxfX},          {"machine.dxf.y", dDxfY},

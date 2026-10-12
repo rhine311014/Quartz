@@ -265,20 +265,10 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
             s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形有部分没读进来（HALCON：%1）").arg(in.pDxf->lstWarnings.join(QStringLiteral("；")));
         }
         align::Vec2 vAnchor{m.dDxfX, m.dDxfY};   // 20261012 ZJH 手动摆放的位置
-        if (m.bDxfFollow) {
-            align::Vec2 vSum;   // 20261012 ZJH 目标 Mark 之和
-            int nTargets = 0;   // 20261012 ZJH 目标 Mark 个数
-            for (const AsmMachineMark& mk : s.vecMarks) {
-                if (mk.eRole != AsmRole::Target) continue;
-                vSum = vSum + mk.vPos;
-                ++nTargets;
-            }
-            if (nTargets > 0) {
-                vAnchor = align::Vec2{vSum.dX / nTargets, vSum.dY / nTargets};   // 20261012 ZJH 目标质心
-            } else {
-                vAnchor = align::Vec2{};   // 20261012 ZJH 还没拍目标：先放原点
-                s.lstNotes << QCoreApplication::translate("AsmMachine", "还没有目标 Mark：工件外形先放在原点（拍目标之后跟到目标质心）");
-            }
+        // 20261012 ZJH 跟随：锚点 = 目标 Mark 质心（与机台页取消跟随时预填的是同一个函数）
+        if (m.bDxfFollow && !asmMachineTargetCentroid(s, &vAnchor)) {
+            vAnchor = align::Vec2{};   // 20261012 ZJH 还没拍目标：先放原点
+            s.lstNotes << QCoreApplication::translate("AsmMachine", "还没有目标 Mark：工件外形先放在原点（拍目标之后跟到目标质心）");
         }
         s.vecOutline = asmPlaceDxf(*in.pDxf, vAnchor, m.dDxfDeg);
     }
@@ -329,6 +319,20 @@ bool asmMachineBounds(const AsmMachineScene& scene, align::Vec2* pMin, align::Ve
     if (!bAny) return false;   // 20261012 ZJH 只有原点：交给调用方用缺省范围
     if (pMin) *pMin = vMin;    // 20261012 ZJH 写出
     if (pMax) *pMax = vMax;
+    return true;   // 20261012 ZJH 成功
+}
+
+bool asmMachineTargetCentroid(const AsmMachineScene& scene, align::Vec2* pOut) {
+    align::Vec2 vSum;   // 20261012 ZJH 目标 Mark 之和
+    int nTargets = 0;   // 20261012 ZJH 目标 Mark 个数
+    // 20261012 ZJH 只数目标（对象 Mark 不算）
+    for (const AsmMachineMark& mk : scene.vecMarks) {
+        if (mk.eRole != AsmRole::Target) continue;
+        vSum = vSum + mk.vPos;
+        ++nTargets;
+    }
+    if (nTargets == 0) return false;   // 20261012 ZJH 还没有目标 Mark：不写输出
+    if (pOut) *pOut = align::Vec2{vSum.dX / nTargets, vSum.dY / nTargets};   // 20261012 ZJH 质心
     return true;   // 20261012 ZJH 成功
 }
 

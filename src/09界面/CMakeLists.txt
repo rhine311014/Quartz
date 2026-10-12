@@ -579,6 +579,8 @@ add_library(quartz_ui STATIC
     # 20260920 ZJH 会让路的 chip：顶栏中间的动态文案压不窄就会把「退出」挤出界面（用户 09-20）
     运行画面/ElidedChip.h
     运行画面/ElidedChip.cpp
+    # 20261012 ZJH Q8 评审 B-I2：没焦点的输入控件不吃滚轮（属性面板与机台页设置栏共用）
+    运行画面/WheelGuard.h
     运行画面/LogPanel.h
     运行画面/LogPanel.cpp
     运行画面/AlarmPanel.h

@@ -10,6 +10,7 @@
 #include "PathExpand.h"   // 20260918 ZJH P2：起始目录要把 ${VAR} 展开
 #include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
+#include "WheelGuard.h"   // 20261012 ZJH Q8 评审 B-I2：没焦点不吃滚轮（挪成公共头，机台页设置栏也用）
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -36,19 +37,7 @@
 namespace quartz::ui {
 namespace {
 
-// 20260927 ZJH ②：引用类下拉（输入图键）没焦点时不吃滚轮——滚动属性表经过它，选中项会被滚轮换掉并立刻热更新到产线
-//（顶栏配方下拉早就挡过同一个坑）。有焦点时照常：用户点进去再滚是有意的
-class WheelGuard : public QObject {
-public:
-    using QObject::QObject;
-    bool eventFilter(QObject* pObj, QEvent* pEvent) override {
-        if (pEvent->type() == QEvent::Wheel) {
-            auto* pWidget = qobject_cast<QWidget*>(pObj);
-            if (pWidget && !pWidget->hasFocus()) { pEvent->ignore(); return true; }   // 吞掉，交给外层滚动
-        }
-        return QObject::eventFilter(pObj, pEvent);
-    }
-};
+// 20260927 ZJH ②：引用类下拉（输入图键）没焦点时不吃滚轮——WheelGuard 20261012 ZJH Q8 评审 B-I2 挪到公共头 WheelGuard.h
 
 // 20260904 ZJH 按键在当前行集合里找一行：commitFromEditor 回写编辑器、Roi 摘要重绘都要知道这一行的 ParamType/
 // Roi 形状，而 commitFromEditor 本身只收到 key 和 value，没有整行——找不到时返回空指针，调用方各自跳过回写

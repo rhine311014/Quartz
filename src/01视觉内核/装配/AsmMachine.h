@@ -35,6 +35,8 @@ struct AsmMachineFov {
     align::Vec2                vCenter;                     // 20261012 ZJH 视野中心（四角平均；没图幅 = 基准点）
     align::Vec2                vBench;                      // 20261012 ZJH 基准 Mark（标定的 m 点）
     QStringList                lstPositions;                // 20261012 ZJH 用这台相机这一份标定的位置名（位置表顺序）
+
+    bool operator==(const AsmMachineFov&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等（编译器生成，加字段不漏比）
 };
 
 // 20261012 ZJH 一个 Mark（机台系）
@@ -44,6 +46,8 @@ struct AsmMachineMark {
     align::Vec2 vPos;                      // 20261012 ZJH 位置（mm）
     double      dDeg = 0.0;                // 20261012 ZJH 角度（度，平台口径：顺时针为正）
     QString     strPosition;               // 20261012 ZJH 拍照位置名
+
+    bool operator==(const AsmMachineMark&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等
 };
 
 // 20261012 ZJH 一条基线：同用途的两个 Mark 相连
@@ -54,6 +58,8 @@ struct AsmMachineBaseline {
     align::Vec2 vA;                        // 20261012 ZJH 起点位置
     align::Vec2 vB;                        // 20261012 ZJH 终点位置
     double      dLengthMm = 0.0;           // 20261012 ZJH 长度（mm）
+
+    bool operator==(const AsmMachineBaseline&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等
 };
 
 // 20261012 ZJH 运控平台的一根轴（零位）
@@ -63,6 +69,8 @@ struct AsmMachineAxis {
     align::Vec2 vDir;           // 20261012 ZJH 正向（单位向量；角度轴为零向量）
     bool        bAngle = false; // 20261012 ZJH 角度轴（画转向弧）
     int         nSign = 1;      // 20261012 ZJH 角度轴的转向：+1 = 正向顺时针，−1 = 逆时针
+
+    bool operator==(const AsmMachineAxis&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等
 };
 
 // 20261012 ZJH 一个装配工位的机台示意
@@ -77,11 +85,14 @@ struct AsmMachineScene {
     QVector<align::Vec2>          vecTable;                        // 20261012 ZJH UVW 台面框四角（不是 UVW 为空）
     bool                          bRobot = false;                  // 20261012 ZJH 画机械手工作范围
     align::Vec2                   vRobot;                          // 20261012 ZJH 机械手基座
-    double                        dRobotRMin = 0.0;                // 20261012 ZJH 内径（mm）
-    double                        dRobotRMax = 0.0;                // 20261012 ZJH 外径（mm）
+    double                        dRobotRMin = 0.0;                // 20261012 ZJH 内半径（mm；Q8 评审 B-I3：是半径不是直径）
+    double                        dRobotRMax = 0.0;                // 20261012 ZJH 外半径（mm）
     QVector<QVector<align::Vec2>> vecOutline;                      // 20261012 ZJH 工件外形折线（机台系）
     QStringList                   lstNotes;                        // 20261012 ZJH 说明：缺了什么（逐条点名）
     AsmMachineDef                 machine;                         // 20261012 ZJH T5 算这份示意时的机台设置（界面设置栏据此回填）
+
+    // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等（视图「没变不重画」用；原先手写逐项比较，漏比一项就不重画且没有用例护着）
+    bool operator==(const AsmMachineScene&) const = default;
 };
 
 // 20261012 ZJH 算示意要的输入（指针可空：没有就不画那一类，说明里写清）
@@ -98,5 +109,9 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in);
 
 // 20261012 ZJH 示意里全部要画的东西的包围盒（适配视图用）；什么都没有返回 false、不写输出
 bool asmMachineBounds(const AsmMachineScene& scene, align::Vec2* pMin, align::Vec2* pMax);
+
+// 20261012 ZJH 目标 Mark 的质心（「跟随目标 Mark 质心」时工件外形的锚点；Q8 评审 B 次要 9：机台页取消跟随时用它预填 X / Y，外形不跳）。
+// 没有目标 Mark 返回 false、不写输出
+bool asmMachineTargetCentroid(const AsmMachineScene& scene, align::Vec2* pOut);
 
 }   // namespace quartz::assembly

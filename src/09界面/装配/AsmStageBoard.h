@@ -62,10 +62,13 @@ public:
     // 20261012 ZJH Q8「工步 | 机台」切页（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.6；
     // 提示行右端两个按钮，动作条已满）。bAvailable 假 = 藏掉切换、留在工步页（向导里那块阶段板）
     void setMachinePageAvailable(bool bAvailable);
-    bool showMachinePage(bool bMachine);                          // 切页（与点按钮同一条路）；机台页不可用时切不过去返回假
-    bool machinePageShown() const;                                // 现在是不是机台页
-    bool machinePageAvailable() const { return m_bMachineAvailable; }   // 机台页可用（用例）
-    AsmMachinePanel* machinePanel() const { return m_pMachine; }  // 机台页（用例）
+    bool showMachinePage(bool bMachine);                          // 20261012 ZJH 切页（与点按钮同一条路）；机台页不可用时切不过去返回假
+    bool machinePageShown() const;                                // 20261012 ZJH 现在是不是机台页
+    bool machinePageAvailable() const { return m_bMachineAvailable; }   // 20261012 ZJH 机台页可用（用例）
+    AsmMachinePanel* machinePanel() const { return m_pMachine; }  // 20261012 ZJH 机台页（用例）
+    // 20261012 ZJH Q8 评审 B-I4：用例点真按钮（对按钮的连接与藏起有判别力）
+    QToolButton* cardsTabButton() const { return m_pTabCards; }     // 20261012 ZJH 「工步」
+    QToolButton* machineTabButton() const { return m_pTabMachine; } // 20261012 ZJH 「机台」
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假

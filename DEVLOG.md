@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 17:10 - Q8 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineView.h/.cpp`, `src/09界面/装配/AsmMachineRows.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/运行画面/WheelGuard.h`（新增）, `src/09界面/运行画面/PropertyPanel.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmMachineRows.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 的 4 条重要与 10 条次要、A 转 B 一条：机台页设置栏每个控件只改它那一项；被拒时强制回到方案里的值（有焦点的框也回），状态放设置栏顶上并交给阶段板提示行；轮询只跳过「正在输入」的框；数值框强焦点 + 没焦点不吃滚轮（WheelGuard 挪成公共头，属性面板共用）；「内半径 / 外半径」；没导入外形时摆放各项灰、取消跟随时 X / Y 预填目标质心、导入忙光标、换工位清字并立刻取。视图双击不被手抖作废、拖过起拖距离才平移、缩放已在范围外不逼跳、外形按半像素去重、适配视口按示意 / 尺寸 / 字体 / 语言缓存；示意结构与 Vec2 加编译器生成的逐字段相等。阶段板切页按钮访问器。用例：示意逐字段扰动 34 处、纯函数 4 条、新场景 machineedit / machineview、machine 场景改走真控件、向导核切换藏起；变异 38 处（视图 9、设置栏 16、阶段板 3、向导 1、核心 2、纯函数 7）：37 处红在该红处；设置栏「预填不取整」在场景里存活（台架两个目标 Mark 的 X 对称、质心 X 恰为 0）→ 抽成纯函数 asmMachineUnfollowAnchor 用多位小数的质心直接核，对应变异转红
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 16:26 - Q8 评审修正第 1 批（数据与组合根）
 - **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/10应用/AsmMachineWiring.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

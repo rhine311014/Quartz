@@ -123,3 +123,64 @@ TEST_CASE("Q8-T5 rows hover and scale bar: hover shows machine mm with 3 decimal
     CHECK(asmMachineScaleBarText(0.5) == QStringLiteral("0.5 mm"));
     CHECK(asmMachineScaleBarText(2000.0) == QStringLiteral("2000 mm"));
 }
+
+// 20261012 ZJH Q8 评审 B 次要 4：补上能让变异活下来的几处——X 向最小跨度（高窄画区里的窄框，X 扩完是紧的那边）、
+// 图例只列有的那一类（只有对象 Mark / 只有目标那份视野）、旋转中心两句、三种运控平台的字、刻度尺跨到上一个数量级
+TEST_CASE("Q8R-B rows fit: a box narrower than the minimum span in X is widened even when Y is also narrow (tall area)") {
+    // 20261012 ZJH 框 0 × 10 mm、画区 100 × 400：两边都扩到 20 mm，X 紧——min(84 / 20, 336 / 20) = 4.2
+    const AsmMachineViewport vp = asmMachineFit(qal::Vec2{5.0, 0.0}, qal::Vec2{5.0, 10.0}, QRectF(0.0, 0.0, 100.0, 400.0));
+    CHECK(std::fabs(vp.dScale - 4.2) < 1e-12);
+    CHECK(distPx(asmMachineToScreen(vp, qal::Vec2{5.0, 5.0}), QPointF(50.0, 200.0)) < 1e-9);   // 20261012 ZJH 框心落在画区中心
+}
+
+TEST_CASE("Q8R-B rows legend: only the kinds present are listed (object marks only, target field of view only); rotation center text says whether a last-shot center is drawn; each stage kind has its own text") {
+    qa::AsmMachineScene s;
+    qa::AsmMachineMark mO;
+    mO.eRole = qa::AsmRole::Object;
+    s.vecMarks = {mO};
+    qa::AsmMachineFov fTar;
+    fTar.eRole = qa::AsmRole::Target;
+    s.vecFov = {fTar};
+    QVector<AsmMachineItem> vecItems;   // 20261012 ZJH 图例里的类
+    for (const AsmMachineLegendRow& r : asmMachineLegend(s)) vecItems << r.eItem;
+    CHECK(vecItems == QVector<AsmMachineItem>{AsmMachineItem::FovTarget, AsmMachineItem::ObjectMark, AsmMachineItem::RotCenter});
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("旋转中心（零位）"));   // 20261012 ZJH 没有最近拍照的旋转中心
+    s.bHasRotNow = true;
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("旋转中心（零位 / 最近拍照时）"));
+    s.bHasRotNow = false;
+    s.vecAxes.push_back(qa::AsmMachineAxis());
+    // 20261012 ZJH 三种运控平台各是各的字
+    s.eStage = qal::StageKind::Xyd;
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("运控平台 XYθ（零位）"));
+    s.eStage = qal::StageKind::Dxy;
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("运控平台 θXY（零位）"));
+    s.eStage = qal::StageKind::Uvw;
+    CHECK(asmMachineLegend(s).last().strText == QStringLiteral("运控平台 UVW（连接点，零位）"));
+}
+
+TEST_CASE("Q8R-B rows scale bar: the pick may come from the next order of magnitude (9.9 mm -> 10 mm)") {
+    CHECK(asmMachineScaleBarMm(1.0, 9.9) == 10.0);    // 20261012 ZJH 9.9 → 10（上一个数量级的 1 × 10¹，比 5 近）
+    CHECK(asmMachineScaleBarMm(10.0, 9.9) == 1.0);    // 20261012 ZJH 0.99 mm → 1
+}
+
+// 20261012 ZJH Q8 评审 B 次要 9：取消跟随的预填值 = 目标 Mark 质心（对象不算）按 3 位小数取整；没有目标 Mark 时是原点
+//（界面场景里两个目标 Mark 的 X 恰好对称、质心 X 是 0，取不取整看不出来——在这里用多位小数的质心直接核）
+TEST_CASE("Q8R-B rows unfollow anchor: target centroid rounded to the 3 shown decimals; origin without target marks") {
+    qa::AsmMachineScene s;
+    qa::AsmMachineMark mT1;
+    mT1.eRole = qa::AsmRole::Target;
+    mT1.vPos = qal::Vec2{1.23456, 2.34567};
+    qa::AsmMachineMark mT2 = mT1;
+    mT2.vPos = qal::Vec2{3.0, 4.0};
+    qa::AsmMachineMark mO;
+    mO.eRole = qa::AsmRole::Object;
+    mO.vPos = qal::Vec2{100.0, 100.0};
+    s.vecMarks = {mT1, mT2, mO};
+    const qal::Vec2 v = asmMachineUnfollowAnchor(s);   // 20261012 ZJH 质心 (2.11728, 3.172835) → (2.117, 3.173)
+    CHECK(v.dX == 2.117);
+    CHECK(v.dY == 3.173);
+    s.vecMarks = {mO};   // 20261012 ZJH 只有对象 Mark：原点
+    const qal::Vec2 vNone = asmMachineUnfollowAnchor(s);
+    CHECK(vNone.dX == 0.0);
+    CHECK(vNone.dY == 0.0);
+}

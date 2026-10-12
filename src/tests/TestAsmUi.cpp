@@ -107,6 +107,8 @@
 #include <QJsonObject>
 #include <QMutex>
 #include <QPushButton>
+#include <QCheckBox>      // 20261012 ZJH Q8 评审 B-I4：机台页的勾选（点真控件）
+#include <QToolButton>    // 20261012 ZJH Q8 评审 B-I4：阶段板「工步 | 机台」切页按钮
 #include <QSettings>
 #include <QSignalSpy>
 #include <QPointer>   // 20261011 ZJH Q2e 评审修正：核表格部件没被重摆删掉
@@ -119,6 +121,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
+#include <cmath>       // 20261012 ZJH Q8 评审 B：std::fabs / std::hypot / std::round
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -218,6 +221,7 @@ struct AsmUiRig {
     QStringList lstWarnShown;                                            // 20261011 ZJH Q2a-T8：fnStatus 交给阶段板的装配告警
     int nAppliedSlots = 0;                                               // 20261011 ZJH Q2a-T11：改卡槽钩子真改成的次数
     bool bForceBusy = false;                                             // 20261011 ZJH Q2a-T11：装作中枢忙（改表 / 改卡槽被拒、状态报忙）
+    int nMachineCalls = 0;                                               // 20261012 ZJH Q8 评审 B-I4：fnMachine 被调的次数（核机台页轮询节流）
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
     // 20261011 ZJH Q2a-T11 bPositionStations：方案里按位置表建好四个位置工位（挂卡槽要它们）
@@ -348,10 +352,11 @@ struct AsmUiRig {
         // 20261012 ZJH Q8-T5 机台示意：与组合根同一组函数（配方根 = 台架临时根；装配工位交运行时）
         const QString strRecipes = tmp.path();
         hooks.fnMachine = [this, pRtCopy, strRecipes](const QString& strSt) {
+            ++nMachineCalls;   // 20261012 ZJH Q8 评审 B-I4：记一次
             return quartz::app::assemblyMachineScene(sol, strSt, strRecipes, strSt == kAsm ? pRtCopy : nullptr);
         };
-        hooks.fnSetMachine = [this](const QString& strSt, const qa::AsmMachineDef& m, QString* pErr) {
-            return quartz::app::setAssemblyMachineSettings(&sol, strSt, m, pErr);
+        hooks.fnSetMachine = [this](const QString& strSt, const qa::AsmMachineDef& machine, QString* pErr) {
+            return quartz::app::setAssemblyMachineSettings(&sol, strSt, machine, pErr);
         };
         hooks.fnImportDxf = [this, strRecipes](const QString& strSt, const QString& strSrc, QString* pErr) {
             return quartz::app::importAssemblyDxf(&sol, strSt, strRecipes, strSrc, pErr);
@@ -512,13 +517,61 @@ bool fireAndWait(AsmUiRig* pRig, AsmStageBoard* pBoard, qa::AsmAction eAction) {
     return pumpUntil([pRig, nBefore] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() > nBefore; }, 20000);
 }
 
-// 20261012 ZJH Q8-T5 场景 machine：调机态阶段板切到「机台」页——标定带图幅、拍过目标与对象：视野 2、Mark 4、基线 2、摘要对；
-// 滚轮以光标为中心缩放（锚点下的机台点不动）、拖动平移按像素、双击回适配；导入 DXF 后有外形、设置栏回填、文件进数据目录、记审计；
-// 开机械手范围有圆环、记审计，内径大于外径被拒且设置栏回到方案里的值、不记审计；藏掉机台页的阶段板切不过去；窗口实宽不变；截图
-int scenarioMachine() {
-    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
-    expect(pRig->bOk, "rig built");
-    if (!pRig->bOk) return 1;
+// 20261012 ZJH Q8 评审 B-I4：像用户那样往数值框里敲字——全选数字部分（不含单位）、逐字敲、（可选）回车提交
+void typeIntoSpin(QAbstractSpinBox* pSpin, const QString& strText, bool bReturn) {
+    pSpin->selectAll();   // 20261012 ZJH 全选数字部分（敲的字替换掉它）
+    // 20261012 ZJH 逐字敲（只用到数字、小数点、负号）
+    for (const QChar ch : strText) {
+        const int nKey = ch == QLatin1Char('.') ? Qt::Key_Period : (ch == QLatin1Char('-') ? Qt::Key_Minus : Qt::Key_0 + ch.digitValue());   // 20261012 ZJH 键码
+        QKeyEvent evPress(QEvent::KeyPress, nKey, Qt::NoModifier, QString(ch));
+        QCoreApplication::sendEvent(pSpin, &evPress);
+        QKeyEvent evRelease(QEvent::KeyRelease, nKey, Qt::NoModifier, QString(ch));
+        QCoreApplication::sendEvent(pSpin, &evRelease);
+    }
+    // 20261012 ZJH 回车：提交（valueChanged 在按键处理里同步发出，焦点还在框里）
+    if (bReturn) {
+        QKeyEvent evPress(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &evPress);
+        QKeyEvent evRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &evRelease);
+    }
+}
+
+// 20261012 ZJH 给控件真焦点（offscreen 下先激活窗口，不然 hasFocus 恒假）；返回拿到没有
+bool giveFocus(QWidget* pWin, QWidget* pTarget) {
+    pWin->activateWindow();
+    pump(50);
+    pTarget->setFocus(Qt::MouseFocusReason);
+    pump(50);
+    return pTarget->hasFocus();   // 20261012 ZJH 拿到没有
+}
+
+// 20261012 ZJH 对控件发一格滚轮（合成事件：QApplication 不替它给焦点、也不往父控件传——只看控件自己吃不吃）
+void wheelOnce(QWidget* pTarget, int nDeltaY) {
+    const QPointF ptAt(pTarget->width() / 2.0, pTarget->height() / 2.0);   // 20261012 ZJH 控件中心
+    QWheelEvent ev(ptAt, pTarget->mapToGlobal(ptAt), QPoint(), QPoint(0, nDeltaY), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(pTarget, &ev);
+}
+
+// 20261012 ZJH 写一张工件外形 DXF：100 × 60 mm 的框加一个 φ16 的孔（DXF 原坐标，原点在框心）
+void writeFrameDxf(const QString& strPath) {
+    QDir().mkpath(QFileInfo(strPath).absolutePath());
+    HalconCpp::HTuple htRow, htCol;   // 20261012 ZJH 框的五个顶点（闭合）
+    const double arrY[5] = {-30.0, -30.0, 30.0, 30.0, -30.0};
+    const double arrX[5] = {-50.0, 50.0, 50.0, -50.0, -50.0};
+    for (int i = 0; i < 5; ++i) {
+        htRow[i] = arrY[i];
+        htCol[i] = arrX[i];
+    }
+    HalconCpp::HXLDCont hoRect;   // 20261012 ZJH 框
+    hoRect.GenContourPolygonXld(htRow, htCol);
+    HalconCpp::HXLDCont hoHole;   // 20261012 ZJH 孔
+    hoHole.GenCircleContourXld(0.0, 0.0, 8.0, 0.0, 6.283185307179586, "positive", 1.0);
+    hoRect.ConcatObj(hoHole).WriteContourXldDxf(QDir::toNativeSeparators(strPath).toUtf8().constData());
+}
+
+// 20261012 ZJH 机台场景的共同起手：标定带图幅 → 选中装配工位 → 调机态 → 拍目标与对象；返回阶段板（失败返回空）
+AsmStageBoard* machineRigReady(AsmUiRig* pRig) {
     // 20261012 ZJH 标定带图幅（台架按轴位 0 写的真标定没有附带信息）
     for (const qa::AsmPosition& pos : pRig->def.vecPositions) {
         qa::AsmCalibExtra ex;
@@ -530,19 +583,43 @@ int scenarioMachine() {
     pRig->enterSetup();
     AsmStageBoard* pBoard = pRig->pWin->asmBoard();
     expect(pBoard != nullptr && pBoard->isVisible(), "board visible");
-    if (!pBoard) return 1;
+    if (!pBoard) return nullptr;
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Target), "shot targets");
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "shot objects");
     pump(300);
-    const int nWidth0 = pRig->pWin->width();   // 20261012 ZJH 切页前的窗口实宽
+    return pBoard;   // 20261012 ZJH 交回
+}
+
+// 20261012 ZJH 对视图发一个鼠标事件（屏幕点 pt）
+void viewMouse(QWidget* pView, QEvent::Type eType, const QPointF& pt, Qt::MouseButton eButton, Qt::MouseButtons eButtons) {
+    QMouseEvent ev(eType, pt, pView->mapToGlobal(pt), eButton, eButtons, Qt::NoModifier);
+    QCoreApplication::sendEvent(pView, &ev);
+}
+
+// 20261012 ZJH Q8-T5 场景 machine：调机态阶段板切到「机台」页——标定带图幅、拍过目标与对象：视野 2、Mark 4、基线 2、摘要对；
+// 滚轮以光标为中心缩放（锚点下的机台点不动）、拖动平移按像素、双击回适配；导入 DXF 后有外形、设置栏回填、文件进数据目录、记审计；
+// 开机械手范围有圆环、记审计，内径大于外径被拒且设置栏回到方案里的值、不记审计；藏掉机台页的阶段板切不过去；窗口实宽不变；截图
+// 20261012 ZJH Q8 评审 B-I4：切页点真按钮；机械手一栏走真控件（点勾选、给焦点敲字回车）；窗口高度也量（次要 7）；
+// 双击 / 单击手抖不算拖（次要 1）；滚轮缩放夹在适配的 1/20–200 倍（次要 4）
+int scenarioMachine() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmStageBoard* pBoard = machineRigReady(pRig);
+    if (!pBoard) return 1;
+    const int nWidth0 = pRig->pWin->width();     // 20261012 ZJH 切页前的窗口实宽
+    const int nHeight0 = pRig->pWin->height();   // 20261012 ZJH 切页前的窗口实高
     expect(!pBoard->machinePageShown(), "cards page by default");
-    expect(pBoard->showMachinePage(true) && pBoard->machinePageShown(), "switched to machine page");
+    expect(pBoard->machineTabButton()->isVisible() && pBoard->cardsTabButton()->isChecked(), "tab buttons shown, cards pressed");
+    pBoard->machineTabButton()->click();   // 20261012 ZJH 点真按钮
+    expect(pBoard->machinePageShown() && pBoard->machineTabButton()->isChecked() && !pBoard->cardsTabButton()->isChecked(), "machine tab button switches to the machine page");
     AsmMachinePanel* pPanel = pBoard->machinePanel();
     AsmMachineView* pView = pPanel ? pPanel->view() : nullptr;
     expect(pView && pView->scene().vecFov.size() == 2, "scene fetched right on switching (no wait for the poll)");
     pump(300);
     expect(pPanel && pPanel->isVisible() && pView && pView->isVisible(), "machine panel and view visible");
     if (!pPanel || !pView) return 1;
+    expect(pRig->pWin->height() == nHeight0 && pRig->pWin->height() <= 900, "window height unchanged on the machine page", QString::number(pRig->pWin->height()));
     const qa::AsmMachineScene s0 = pView->scene();
     expect(s0.vecFov.size() == 2 && s0.vecFov[0].bHasSize && s0.vecFov[1].bHasSize, "two fields of view with image size", QString::number(s0.vecFov.size()));
     expect(s0.vecMarks.size() == 4, "four marks", QString::number(s0.vecMarks.size()));
@@ -559,40 +636,44 @@ int scenarioMachine() {
     expect(pView->userMoved() && std::fabs(vp1.dScale / vp0.dScale - 1.25) < 1e-9, "wheel zooms by 1.25");
     const QPointF ptBack = asmMachineToScreen(vp1, vUnder);
     expect(std::hypot(ptBack.x() - ptWheel.x(), ptBack.y() - ptWheel.y()) < 1e-6, "point under the cursor stays put");
-    // 20261012 ZJH 左键拖动：平移 (30, −10) 像素
+    // 20261012 ZJH 左键拖动：平移 (30, −10) 像素（拖过起拖距离后从按下那点算起，整段不丢）
     const QPointF ptA(100.0, 100.0);
     const QPointF ptB(130.0, 90.0);
-    QMouseEvent evPress(QEvent::MouseButtonPress, ptA, pView->mapToGlobal(ptA), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(pView, &evPress);
-    QMouseEvent evMove(QEvent::MouseMove, ptB, pView->mapToGlobal(ptB), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(pView, &evMove);
-    QMouseEvent evRelease(QEvent::MouseButtonRelease, ptB, pView->mapToGlobal(ptB), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(pView, &evRelease);
+    viewMouse(pView, QEvent::MouseButtonPress, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseMove, ptB, Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptB, Qt::LeftButton, Qt::NoButton);
     const AsmMachineViewport vp2 = pView->viewport();
     expect(std::fabs(vp2.dOffX - vp1.dOffX - 30.0) < 1e-9 && std::fabs(vp2.dOffY - vp1.dOffY + 10.0) < 1e-9 && vp2.dScale == vp1.dScale, "drag pans by the mouse delta");
     expect(!pView->hoverText().isEmpty() && pPanel->hoverText() == pView->hoverText(), "hover shows machine coordinates next to the summary", pPanel->hoverText());
-    // 20261012 ZJH 双击回适配
-    QMouseEvent evDbl(QEvent::MouseButtonDblClick, ptB, pView->mapToGlobal(ptB), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(pView, &evDbl);
+    // 20261012 ZJH 双击回适配；第二下按着动 1 像素再松开不算拖（Q8 评审 B 次要 1）
+    viewMouse(pView, QEvent::MouseButtonDblClick, ptB, Qt::LeftButton, Qt::LeftButton);
     expect(!pView->userMoved() && std::fabs(pView->viewport().dScale - pView->fitScale()) < 1e-12, "double click fits again");
-    // 20261012 ZJH 导入 DXF：100 × 60 mm 的框加一个 φ16 的孔（DXF 原坐标，原点在框心），缺省跟随目标质心
-    const QString strDxf = pRig->tmp.path() + QStringLiteral("/图纸/外形.dxf");
-    QDir().mkpath(QFileInfo(strDxf).absolutePath());
-    {
-        HalconCpp::HTuple htRow, htCol;
-        const double arrY[5] = {-30.0, -30.0, 30.0, 30.0, -30.0};
-        const double arrX[5] = {-50.0, 50.0, 50.0, -50.0, -50.0};
-        for (int i = 0; i < 5; ++i) {
-            htRow[i] = arrY[i];
-            htCol[i] = arrX[i];
-        }
-        HalconCpp::HXLDCont rect;
-        rect.GenContourPolygonXld(htRow, htCol);
-        HalconCpp::HXLDCont hole;
-        hole.GenCircleContourXld(0.0, 0.0, 8.0, 0.0, 6.283185307179586, "positive", 1.0);
-        rect.ConcatObj(hole).WriteContourXldDxf(QDir::toNativeSeparators(strDxf).toUtf8().constData());
+    viewMouse(pView, QEvent::MouseMove, ptB + QPointF(1.0, 0.0), Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptB + QPointF(1.0, 0.0), Qt::LeftButton, Qt::NoButton);
+    expect(!pView->userMoved(), "a 1 px jitter after the double click does not pan");
+    // 20261012 ZJH 单击时手抖 2 像素：不算拖
+    viewMouse(pView, QEvent::MouseButtonPress, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseMove, ptA + QPointF(1.0, 1.0), Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptA + QPointF(1.0, 1.0), Qt::LeftButton, Qt::NoButton);
+    expect(!pView->userMoved(), "a click with 2 px of jitter does not pan");
+    // 20261012 ZJH 滚轮缩放夹在适配的 1/20–200 倍：连滚 40 格放大、60 格缩小（Q8 评审 B 次要 4）
+    const QPointF ptMid(pView->width() / 2.0, pView->height() / 2.0);
+    for (int i = 0; i < 40; ++i) {
+        QWheelEvent evIn(ptMid, pView->mapToGlobal(ptMid), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(pView, &evIn);
     }
+    expect(std::fabs(pView->viewport().dScale / pView->fitScale() - kAsmMachineZoomInMax) < 1e-9, "zoom in stops at 200x the fit", QString::number(pView->viewport().dScale / pView->fitScale()));
+    for (int i = 0; i < 60; ++i) {
+        QWheelEvent evOut(ptMid, pView->mapToGlobal(ptMid), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(pView, &evOut);
+    }
+    expect(std::fabs(pView->viewport().dScale * kAsmMachineZoomOutMax / pView->fitScale() - 1.0) < 1e-9, "zoom out stops at 1/20 of the fit", QString::number(pView->fitScale() / pView->viewport().dScale));
+    pView->fitAll();
+    // 20261012 ZJH 导入 DXF：100 × 60 mm 的框加一个 φ16 的孔，缺省跟随目标质心
+    const QString strDxf = pRig->tmp.path() + QStringLiteral("/图纸/外形.dxf");
+    writeFrameDxf(strDxf);
     expect(pPanel->importDxfFrom(strDxf), "dxf imported", pPanel->statusText());
+    expect(QApplication::overrideCursor() == nullptr, "busy cursor restored after the import");
     expect(pView->scene().vecOutline.size() == 2, "outline drawn right after import (frame + hole)", QString::number(pView->scene().vecOutline.size()));
     expect(pPanel->settings().strDxfSource == QStringLiteral("外形.dxf") && pPanel->settings().bDxfFollow, "settings refilled from the solution", pPanel->settings().strDxfSource);
     expect(pPanel->settings().strDxfFile.startsWith(QStringLiteral("workpiece-"))   // 20261012 ZJH Q8 评审 A-I2：按内容命名
@@ -603,15 +684,29 @@ int scenarioMachine() {
     // 20261012 ZJH 设了 QUARTZ_SHOT_DIR 就存一张机台页截图（文档 / 人工看效果用，用例本身不依赖）
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
     if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-12-q8-machine.png"));
-    // 20261012 ZJH 机械手范围：开 → 圆环、记审计；内径 > 外径 → 被拒、设置栏回到方案里的值、不记审计
-    pPanel->setRobotFromUi(true, 0.0, 150.0, 50.0, 200.0);
+    // 20261012 ZJH 机械手范围（真控件）：勾「显示」→ 圆环、记审计；内半径敲 50 回车、外半径敲 200 回车 → 各记一条；
+    // 内半径敲 300 回车 → 被拒、有焦点的框回到 50、提示行标红、不记审计
+    const QString strKey = QStringLiteral("机台设置/装配1");   // 20261012 ZJH 机台设置的审计键
+    const int nAudit0 = auditCount(strKey);
+    expect(nAudit0 == 1, "import audited under the machine key", QString::number(nAudit0));
+    pPanel->robotCheck()->click();
     pump(100);
-    expect(!pPanel->statusIsError() && pView->scene().bRobot && pView->scene().dRobotRMax == 200.0, "robot range on", pPanel->statusText());
-    expect(auditCount(QStringLiteral("机台设置/装配1")) == 2, "robot change audited (import + robot)", QString::number(auditCount(QStringLiteral("机台设置/装配1"))));
-    pPanel->setRobotFromUi(true, 0.0, 150.0, 300.0, 200.0);
+    expect(!pPanel->statusIsError() && pView->scene().bRobot && pView->scene().dRobotRMax == 500.0, "robot range on with the defaults", pPanel->statusText());
+    expect(giveFocus(pRig->pWin.get(), pPanel->robotRMinSpin()), "inner radius box has the focus");
+    typeIntoSpin(pPanel->robotRMinSpin(), QStringLiteral("50"), true);
+    pump(100);
+    expect(giveFocus(pRig->pWin.get(), pPanel->robotRMaxSpin()), "outer radius box has the focus");
+    typeIntoSpin(pPanel->robotRMaxSpin(), QStringLiteral("200"), true);
+    pump(100);
+    expect(!pPanel->statusIsError() && pView->scene().dRobotRMin == 50.0 && pView->scene().dRobotRMax == 200.0, "radii typed and committed with Return", pPanel->statusText());
+    expect(auditCount(strKey) == nAudit0 + 3, "each committed field audited once (on, inner, outer)", QString::number(auditCount(strKey) - nAudit0));
+    expect(giveFocus(pRig->pWin.get(), pPanel->robotRMinSpin()), "inner radius box has the focus again");
+    typeIntoSpin(pPanel->robotRMinSpin(), QStringLiteral("300"), true);
     pump(100);
     expect(pPanel->statusIsError() && pPanel->settings().dRobotRMin == 50.0, "bad robot range refused, settings keep the solution value", pPanel->statusText());
-    expect(pPanel->shownSettings().dRobotRMin == 50.0, "the inner radius box shows the solution value again", QString::number(pPanel->shownSettings().dRobotRMin));
+    expect(pPanel->robotRMinSpin()->hasFocus() && pPanel->robotRMinSpin()->value() == 50.0, "the focused inner radius box shows the solution value again",
+           QString::number(pPanel->robotRMinSpin()->value()));
+    expect(pBoard->hintText().contains(QStringLiteral("没改成")), "the refusal also shows in the board hint row", pBoard->hintText());
     // 20261012 ZJH 轮询：运行时手里的标定变了（相机1 没了图幅），机台页在屏上时一秒内跟上
     {
         quartz::align::CalibInfo info1;
@@ -621,17 +716,257 @@ int scenarioMachine() {
         const bool bFollowed = pumpUntil([pView] { return !pView->scene().vecFov.isEmpty() && !pView->scene().vecFov[0].bHasSize; }, 2500);
         expect(bFollowed, "poll refreshes the machine page within a second");
     }
-    expect(auditCount(QStringLiteral("机台设置/装配1")) == 2, "refused change not audited");
+    expect(auditCount(strKey) == nAudit0 + 3, "refused change not audited");
     qa::AssemblyDef defNow;
     QString strErr;
-    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strErr) && defNow.machine.bRobot && defNow.machine.dRobotRMin == 50.0, "solution holds the accepted settings");
-    // 20261012 ZJH 切回工步页
-    expect(pBoard->showMachinePage(false) && !pBoard->machinePageShown(), "back to cards page");
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strErr) && defNow.machine.bRobot && defNow.machine.dRobotRMin == 50.0 && defNow.machine.dRobotRMax == 200.0,
+           "solution holds the accepted settings");
+    // 20261012 ZJH 点「工步」切回工步页
+    pBoard->cardsTabButton()->click();
+    expect(!pBoard->machinePageShown() && pBoard->cardsTabButton()->isChecked() && !pBoard->machineTabButton()->isChecked(), "cards tab button switches back");
     // 20261012 ZJH 藏掉机台页的阶段板（向导里那块）：切换藏起、切不过去
     auto* pOther = new AsmStageBoard();
     pOther->setMachinePageAvailable(false);
     expect(!pOther->machinePageAvailable() && !pOther->showMachinePage(true) && !pOther->machinePageShown(), "board without machine page cannot switch");
-    expect(pRig->pWin->width() == nWidth0, "window width unchanged at the end", QString::number(pRig->pWin->width()));
+    expect(pOther->machineTabButton()->isHidden() && pOther->cardsTabButton()->isHidden(), "its tab buttons are hidden");
+    expect(pRig->pWin->width() == nWidth0 && pRig->pWin->height() == nHeight0, "window size unchanged at the end",
+           QString::number(pRig->pWin->width()) + QLatin1Char('x') + QString::number(pRig->pWin->height()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q8 评审 B 场景 machineedit：机台页设置栏「改了就生效」的细节（全走真控件）——
+// 轮询节流（切过来 0.7 秒内不重取、1.6 秒内取到）；没导入时摆放各项灰、七个数值框都是强焦点；导入后忙光标还原、提示行说导入了；
+// 取消跟随时 X / Y 填目标质心、外形不跳；只写改动过的那一项（别处写的 6 位小数转角不被框的 3 位小数改写）；
+// 提交过的框有焦点也跟着方案变、正在敲的字不被轮询冲掉；被拒时有焦点的框回到方案值、提示行标红；没焦点的数值框不吃滚轮；
+// 换工位清掉上一个工位的字、露出来立刻取
+int scenarioMachineEdit() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmStageBoard* pBoard = machineRigReady(pRig);
+    if (!pBoard) return 1;
+    QWidget* pWin = pRig->pWin.get();                          // 20261012 ZJH 运行画面（给焦点要先激活它）
+    const QString strKey = QStringLiteral("机台设置/装配1");   // 20261012 ZJH 机台设置的审计键
+    pBoard->machineTabButton()->click();
+    AsmMachinePanel* pPanel = pBoard->machinePanel();
+    AsmMachineView* pView = pPanel->view();
+    // 20261012 ZJH ① 轮询节流：切过来那一下取过；0.7 秒内不再取、1.6 秒内取到
+    {
+        const int nCalls0 = pRig->nMachineCalls;   // 20261012 ZJH 切过来之后的次数
+        pump(700);
+        expect(pRig->nMachineCalls == nCalls0, "no refetch within 0.7 s of the switch", QString::number(pRig->nMachineCalls - nCalls0));
+        expect(pumpUntil([pRig, nCalls0] { return pRig->nMachineCalls > nCalls0; }, 900), "refetched within 1.6 s");
+    }
+    // 20261012 ZJH ② 没导入工件外形：摆放各项灰；机械手关着：四个数灰；七个数值框都只认点 / Tab 给焦点（滚轮不给）
+    expect(!pPanel->followCheck()->isEnabled() && !pPanel->dxfDegSpin()->isEnabled() && !pPanel->dxfXSpin()->isEnabled() && !pPanel->dxfYSpin()->isEnabled()
+               && !pPanel->clearButton()->isEnabled(),
+           "placement greyed before a DXF is imported");
+    expect(!pPanel->robotXSpin()->isEnabled() && !pPanel->robotYSpin()->isEnabled() && !pPanel->robotRMinSpin()->isEnabled() && !pPanel->robotRMaxSpin()->isEnabled(),
+           "robot numbers greyed while the range is off");
+    bool bStrong = true;   // 20261012 ZJH 七个框的焦点策略
+    for (QDoubleSpinBox* pSpin : {pPanel->dxfXSpin(), pPanel->dxfYSpin(), pPanel->dxfDegSpin(), pPanel->robotXSpin(), pPanel->robotYSpin(), pPanel->robotRMinSpin(), pPanel->robotRMaxSpin()}) {
+        bStrong = bStrong && pSpin->focusPolicy() == Qt::StrongFocus;
+    }
+    expect(bStrong, "number boxes take the focus by click or tab only");
+    // 20261012 ZJH ③ 导入：忙光标还原；提示行说导入了；摆放可用（跟随时 X / Y 仍灰）
+    const QString strDxf = pRig->tmp.path() + QStringLiteral("/图纸/外形.dxf");
+    writeFrameDxf(strDxf);
+    expect(pPanel->importDxfFrom(strDxf), "dxf imported", pPanel->statusText());
+    expect(QApplication::overrideCursor() == nullptr, "busy cursor restored after the import");
+    expect(pBoard->hintText().contains(QStringLiteral("已导入")), "board hint row says imported", pBoard->hintText());
+    expect(pPanel->followCheck()->isEnabled() && pPanel->followCheck()->isChecked() && pPanel->dxfDegSpin()->isEnabled() && pPanel->clearButton()->isEnabled(),
+           "placement usable after the import");
+    expect(!pPanel->dxfXSpin()->isEnabled() && !pPanel->dxfYSpin()->isEnabled(), "X / Y greyed while following");
+    // 20261012 ZJH ④ 取消跟随：X / Y 先填目标质心（3 位小数），外形不跳
+    quartz::align::Vec2 vCentroid;   // 20261012 ZJH 此刻的目标质心
+    expect(qa::asmMachineTargetCentroid(pView->scene(), &vCentroid), "scene has target marks");
+    if (pView->scene().vecOutline.isEmpty() || pView->scene().vecOutline[0].isEmpty()) {
+        expect(false, "outline drawn");
+        return 1;
+    }
+    const quartz::align::Vec2 vFirst0 = pView->scene().vecOutline[0][0];   // 20261012 ZJH 外形第一点（取消跟随前）
+    const int nAudit0 = auditCount(strKey);
+    pPanel->followCheck()->click();
+    pump(100);
+    const qa::AsmMachineDef machineAfter = pPanel->settings();   // 20261012 ZJH 取消跟随后的设置
+    expect(!machineAfter.bDxfFollow && std::fabs(machineAfter.dDxfX - vCentroid.dX) <= 0.0005 + 1e-9 && std::fabs(machineAfter.dDxfY - vCentroid.dY) <= 0.0005 + 1e-9,
+           "unfollow prefills X / Y with the target centroid", QString::number(machineAfter.dDxfX, 'f', 6) + QLatin1Char(',') + QString::number(vCentroid.dX, 'f', 6));
+    expect(std::fabs(machineAfter.dDxfX * 1000.0 - std::round(machineAfter.dDxfX * 1000.0)) < 1e-6, "the prefill is rounded to the shown 3 decimals");
+    const quartz::align::Vec2 vFirst1 = pView->scene().vecOutline[0][0];   // 20261012 ZJH 外形第一点（取消跟随后）
+    expect(std::hypot(vFirst1.dX - vFirst0.dX, vFirst1.dY - vFirst0.dY) < 1e-3, "the outline does not jump");
+    expect(pPanel->dxfXSpin()->isEnabled() && pPanel->dxfYSpin()->isEnabled(), "X / Y usable after unfollow");
+    expect(auditCount(strKey) == nAudit0 + 1, "unfollow audited once", QString::number(auditCount(strKey) - nAudit0));
+    // 20261012 ZJH ⑤ 别处写了 6 位小数的转角：设置栏跟上（框里 3 位）；之后在 X 框敲数回车——方案里转角仍是 6 位那个数
+    QString strErr;   // 20261012 ZJH 别处改设置被拒的原因
+    {
+        qa::AsmMachineDef machineExt = pPanel->settings();   // 20261012 ZJH 别处改的那份
+        machineExt.dDxfDeg = 1.23456;
+        expect(quartz::app::setAssemblyMachineSettings(&pRig->sol, kAsm, machineExt, &strErr), "external change of the angle", strErr);
+        expect(pumpUntil([pPanel] { return pPanel->settings().dDxfDeg == 1.23456; }, 2500), "the poll picks up the external angle");
+        expect(std::fabs(pPanel->dxfDegSpin()->value() - 1.235) < 1e-9, "the angle box shows 3 decimals", QString::number(pPanel->dxfDegSpin()->value(), 'f', 6));
+    }
+    expect(giveFocus(pWin, pPanel->dxfXSpin()), "X box has the focus");
+    typeIntoSpin(pPanel->dxfXSpin(), QStringLiteral("12.5"), true);
+    pump(100);
+    qa::AssemblyDef defNow;   // 20261012 ZJH 方案里的定义
+    QString strWhy;           // 20261012 ZJH 读不出的原因
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strWhy) && defNow.machine.dDxfX == 12.5 && defNow.machine.dDxfDeg == 1.23456,
+           "only the edited field is written (the 6-decimal angle survives)", QString::number(defNow.machine.dDxfDeg, 'f', 6));
+    // 20261012 ZJH ⑥ 提交过的框有焦点也跟着方案变（别处改 X = 7）
+    {
+        qa::AsmMachineDef machineExt = pPanel->settings();
+        machineExt.dDxfX = 7.0;
+        expect(quartz::app::setAssemblyMachineSettings(&pRig->sol, kAsm, machineExt, &strErr), "external change of X", strErr);
+        expect(pPanel->dxfXSpin()->hasFocus(), "X box still has the focus");
+        expect(pumpUntil([pPanel] { return pPanel->dxfXSpin()->value() == 7.0; }, 2500), "a focused box with committed text follows the solution",
+               QString::number(pPanel->dxfXSpin()->value()));
+    }
+    // 20261012 ZJH ⑦ 正在敲的字不被轮询冲掉：X 框敲 33 不回车；别处改 Y = 8 → Y 框跟上、X 框还是 33；回车后方案 X = 33、Y = 8
+    typeIntoSpin(pPanel->dxfXSpin(), QStringLiteral("33"), false);
+    {
+        qa::AsmMachineDef machineExt = pPanel->settings();
+        machineExt.dDxfY = 8.0;
+        expect(quartz::app::setAssemblyMachineSettings(&pRig->sol, kAsm, machineExt, &strErr), "external change of Y", strErr);
+        expect(pumpUntil([pPanel] { return pPanel->dxfYSpin()->value() == 8.0; }, 2500), "the poll refills the other box");
+        expect(pPanel->dxfXSpin()->cleanText() == QStringLiteral("33"), "the text being typed survives the poll", pPanel->dxfXSpin()->cleanText());
+    }
+    typeIntoSpin(pPanel->dxfXSpin(), QString(), true);   // 20261012 ZJH 只按回车（selectAll 后不敲字：字还是 33）
+    pump(100);
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strWhy) && defNow.machine.dDxfX == 33.0 && defNow.machine.dDxfY == 8.0,
+           "committed after Return", QString::number(defNow.machine.dDxfX) + QLatin1Char(',') + QString::number(defNow.machine.dDxfY));
+    // 20261012 ZJH ⑧ 被拒：外半径框有焦点敲 0 回车 → 状态与提示行标红、框回到 500、方案不变、不记审计
+    pPanel->robotCheck()->click();
+    pump(100);
+    const int nAudit1 = auditCount(strKey);
+    expect(giveFocus(pWin, pPanel->robotRMaxSpin()), "outer radius box has the focus");
+    typeIntoSpin(pPanel->robotRMaxSpin(), QStringLiteral("0"), true);
+    pump(100);
+    expect(pPanel->statusIsError() && pPanel->statusText().contains(QStringLiteral("没改成")), "refused: status in red", pPanel->statusText());
+    expect(pBoard->hintText().contains(QStringLiteral("没改成")), "refused: the board hint row says so", pBoard->hintText());
+    expect(pPanel->robotRMaxSpin()->hasFocus() && pPanel->robotRMaxSpin()->value() == 500.0
+               && pPanel->robotRMaxSpin()->cleanText() == pPanel->robotRMaxSpin()->textFromValue(500.0),
+           "the focused box shows the solution value again", pPanel->robotRMaxSpin()->cleanText());
+    expect(auditCount(strKey) == nAudit1, "refused change not audited");
+    // 20261012 ZJH ⑨ 没焦点的数值框不吃滚轮：滚基座 Y 一格 → 值不变、不记审计；有焦点时滚一格照常改
+    pPanel->followCheck()->setFocus();
+    pump(50);
+    const double dRobotY0 = pPanel->robotYSpin()->value();   // 20261012 ZJH 滚之前
+    wheelOnce(pPanel->robotYSpin(), 120);
+    pump(100);
+    expect(pPanel->robotYSpin()->value() == dRobotY0 && auditCount(strKey) == nAudit1, "the wheel over an unfocused box changes nothing",
+           QString::number(pPanel->robotYSpin()->value()));
+    expect(giveFocus(pWin, pPanel->robotYSpin()), "base Y box has the focus");
+    wheelOnce(pPanel->robotYSpin(), 120);
+    pump(100);
+    expect(pPanel->robotYSpin()->value() == dRobotY0 + 1.0 && auditCount(strKey) == nAudit1 + 1, "with the focus the wheel steps as usual",
+           QString::number(pPanel->robotYSpin()->value()));
+    // 20261012 ZJH ⑩ 换工位：先在屏上取一次、悬停一下；藏起阶段板换到别的工位 → 摘要 / 说明 / 悬停 / 状态清空；露出来立刻取（不等 1 秒）
+    pBoard->machineTabButton()->click();   // 20261012 ZJH 切页那一下立刻取
+    viewMouse(pView, QEvent::MouseMove, QPointF(50.0, 50.0), Qt::NoButton, Qt::NoButton);
+    expect(!pPanel->summaryText().isEmpty() && !pPanel->notesText().isEmpty() && !pPanel->hoverText().isEmpty() && !pPanel->statusText().isEmpty(),
+           "texts present before the switch");
+    pBoard->hide();
+    pBoard->setStation(QStringLiteral("装配9"), qa::AssemblyDef());
+    expect(pPanel->summaryText().isEmpty() && pPanel->notesText().isEmpty() && pPanel->hoverText().isEmpty() && pPanel->statusText().isEmpty(),
+           "switching station clears the old texts", pPanel->summaryText() + QLatin1Char('|') + pPanel->notesText());
+    pBoard->show();
+    pump(60);
+    expect(!pPanel->notesText().isEmpty(), "shown again: fetched at once for the new station", pPanel->notesText());
+    pBoard->hide();
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strWhy), "def of 装配1", strWhy);
+    pBoard->setStation(kAsm, defNow);
+    pBoard->show();
+    pump(200);
+    expect(pView->scene().vecFov.size() == 2 && pPanel->settings().dDxfX == 33.0, "back on 装配1", QString::number(pView->scene().vecFov.size()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q8 评审 B 场景 machineview：示意视图单独测（不要台架）——
+// 换示意 / 改尺寸后适配倍数跟着变（缓存不过期）；缩放夹在适配的 1/20–200 倍、已在范围外时不逼着跳；
+// 外形按半像素去重（每条最后一点总留）；单击 / 双击手抖不算拖、拖过起拖距离从按下点算起
+int scenarioMachineView() {
+    auto* pView = new AsmMachineView();   // 20261012 ZJH 故意不释放（_Exit 退出）
+    pView->resize(400, 300);
+    pView->show();
+    pump(100);
+    qa::AsmMachineScene sceneSmall;   // 20261012 ZJH 一个对象 Mark 在 (100, 50)（包围盒连原点 100 × 50）
+    qa::AsmMachineMark mk;
+    mk.eRole = qa::AsmRole::Object;
+    mk.vPos = quartz::align::Vec2{100.0, 50.0};
+    sceneSmall.vecMarks.push_back(mk);
+    pView->setScene(sceneSmall);
+    const double dFit0 = pView->fitScale();   // 20261012 ZJH 小示意的适配倍数
+    expect(dFit0 > 0.0 && std::isfinite(dFit0), "fit scale is finite", QString::number(dFit0));
+    // 20261012 ZJH ① 换大十倍的示意：适配倍数跟着小十倍（缓存随示意作废）
+    qa::AsmMachineScene sceneBig = sceneSmall;
+    sceneBig.vecMarks[0].vPos = quartz::align::Vec2{1000.0, 500.0};
+    pView->setScene(sceneBig);
+    const double dFit1 = pView->fitScale();   // 20261012 ZJH 大示意的适配倍数
+    expect(std::fabs(dFit0 / dFit1 - 10.0) < 1e-9, "a ten times bigger scene fits ten times smaller", QString::number(dFit0 / dFit1));
+    // 20261012 ZJH ② 改尺寸：适配倍数跟着变（缓存按尺寸判，不靠 resize 事件）
+    pView->resize(800, 600);
+    const double dFit2 = pView->fitScale();   // 20261012 ZJH 大视图的适配倍数
+    expect(dFit2 > dFit1 * 1.5, "a bigger view fits bigger", QString::number(dFit2 / dFit1));
+    pView->resize(400, 300);
+    // 20261012 ZJH ③ 缩放夹住：放大夹到 200 倍、缩小夹到 1/20（锚点在中心）
+    pView->setScene(sceneSmall);
+    const double dFitS = pView->fitScale();   // 20261012 ZJH 小示意的适配倍数
+    const QPointF ptC(200.0, 150.0);          // 20261012 ZJH 视图中心
+    pView->zoomAt(ptC, 1e6);
+    expect(std::fabs(pView->viewport().dScale / dFitS - kAsmMachineZoomInMax) < 1e-9, "zoom in clamps at 200x the fit");
+    pView->zoomAt(ptC, 1e-12);
+    expect(std::fabs(pView->viewport().dScale * kAsmMachineZoomOutMax / dFitS - 1.0) < 1e-9, "zoom out clamps at 1/20 of the fit");
+    // 20261012 ZJH ④ 已在范围外不跳：放大到顶 → 换成大十倍的示意（视口留着）→ 再放大一格不动、缩小一格只缩到 0.8
+    pView->zoomAt(ptC, 1e6);
+    const double dTop = pView->viewport().dScale;   // 20261012 ZJH 小示意的上限
+    pView->setScene(sceneBig);
+    expect(pView->userMoved() && pView->viewport().dScale == dTop, "the viewport stays when the scene changes after a zoom");
+    pView->zoomAt(ptC, 1.25);
+    expect(pView->viewport().dScale == dTop, "zooming in past the new limit does not jump", QString::number(pView->viewport().dScale / dTop));
+    pView->zoomAt(ptC, 0.8);
+    expect(std::fabs(pView->viewport().dScale / dTop - 0.8) < 1e-12, "zooming out from there goes one step", QString::number(pView->viewport().dScale / dTop));
+    pView->fitAll();
+    // 20261012 ZJH ⑤ 外形去重：2000 点铺在 10 mm 上 → 画的点不超过「屏上长度 / 半像素」；100 点挤在 0.001 mm 里 → 只画首尾两点
+    qa::AsmMachineScene sceneLine;
+    QVector<quartz::align::Vec2> vecDense;   // 20261012 ZJH 每 0.005 mm 一点
+    for (int i = 0; i < 2000; ++i) vecDense.push_back(quartz::align::Vec2{i * 0.005, 0.0});
+    sceneLine.vecOutline.push_back(vecDense);
+    pView->setScene(sceneLine);
+    pView->grab();   // 20261012 ZJH 画一帧（建屏幕点缓存）
+    const double dPx = 9.995 * pView->fitScale();          // 20261012 ZJH 屏上长度（像素）
+    const int nDrawn = pView->outlinePointsDrawn();        // 20261012 ZJH 真画的点数
+    expect(nDrawn >= 2 && nDrawn <= static_cast<int>(dPx / 0.5) + 3 && nDrawn < 2000, "a dense outline is deduplicated to about one point per half pixel",
+           QString::number(nDrawn) + QStringLiteral(" / ") + QString::number(dPx, 'f', 1));
+    qa::AsmMachineScene sceneTiny;
+    QVector<quartz::align::Vec2> vecTiny;   // 20261012 ZJH 100 点挤在 0.001 mm 里
+    for (int i = 0; i < 100; ++i) vecTiny.push_back(quartz::align::Vec2{i * 1e-5, 0.0});
+    sceneTiny.vecOutline.push_back(vecTiny);
+    pView->setScene(sceneTiny);
+    pView->grab();
+    expect(pView->outlinePointsDrawn() == 2, "a polyline squeezed into one pixel keeps its first and last points", QString::number(pView->outlinePointsDrawn()));
+    // 20261012 ZJH ⑥ 单击手抖不算拖；双击回适配、第二下按着动 1 像素不算拖；拖过起拖距离从按下点算起整段平移
+    pView->setScene(sceneSmall);
+    pView->fitAll();
+    const QPointF ptA(100.0, 100.0);
+    viewMouse(pView, QEvent::MouseButtonPress, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseMove, ptA + QPointF(1.0, 1.0), Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptA + QPointF(1.0, 1.0), Qt::LeftButton, Qt::NoButton);
+    expect(!pView->userMoved(), "a click with 2 px of jitter does not pan");
+    pView->panBy(QPointF(5.0, 5.0));   // 20261012 ZJH 先动一下（双击要回适配）
+    viewMouse(pView, QEvent::MouseButtonPress, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptA, Qt::LeftButton, Qt::NoButton);
+    viewMouse(pView, QEvent::MouseButtonDblClick, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseMove, ptA + QPointF(1.0, 0.0), Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptA + QPointF(1.0, 0.0), Qt::LeftButton, Qt::NoButton);
+    expect(!pView->userMoved(), "double click fits and a 1 px jitter on the second press does not pan");
+    const AsmMachineViewport vpBefore = pView->viewport();   // 20261012 ZJH 拖之前
+    const QPointF ptB = ptA + QPointF(30.0, -10.0);
+    viewMouse(pView, QEvent::MouseButtonPress, ptA, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseMove, ptB, Qt::NoButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, ptB, Qt::LeftButton, Qt::NoButton);
+    const AsmMachineViewport vpAfter = pView->viewport();    // 20261012 ZJH 拖之后
+    expect(pView->userMoved() && std::fabs(vpAfter.dOffX - vpBefore.dOffX - 30.0) < 1e-9 && std::fabs(vpAfter.dOffY - vpBefore.dOffY + 10.0) < 1e-9,
+           "a drag past the threshold pans by the whole delta from the press");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -1843,6 +2178,9 @@ int scenarioWizard() {
     expect(pBoard && pBoard->cardNodes().contains(qa::trunk::kLoop), "board shows the loop card",
            pBoard ? pBoard->cardNodes().join(QLatin1Char(',')) : QString());
     if (!pBoard) return 1;
+    // 20261012 ZJH Q8 评审 B-I4：向导这块阶段板没有机台页——「工步 | 机台」切换藏起、切不过去
+    expect(!pBoard->machinePageAvailable() && pBoard->machineTabButton()->isHidden() && pBoard->cardsTabButton()->isHidden() && !pBoard->showMachinePage(true),
+           "wizard board hides the machine page switch");
     if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/q2e-wizard-step2.png"));
     // 20261011 ZJH ③ 没变不重装：闭环勾掉又勾回（停手 0.8 s 之内）→ 草稿与方案一样，不调改设置钩子（产线不停）
     const int nApply0 = pLine->nApplyDef;
@@ -2897,6 +3235,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
     else if (strScenario == QStringLiteral("machine")) nRc = scenarioMachine();             // 20261012 ZJH Q8-T5
+    else if (strScenario == QStringLiteral("machineedit")) nRc = scenarioMachineEdit();     // 20261012 ZJH Q8 评审 B
+    else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3065,4 +3405,22 @@ TEST_CASE("Q8-T5 machine page: board switches to the machine schematic (2 fields
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS machine")));
+}
+
+// 20261012 ZJH Q8 评审 B：机台页设置栏走真控件的细节（节流、灰显、忙光标、取消跟随预填、只写改动项、焦点与轮询、被拒回读、滚轮守卫、换工位）
+TEST_CASE("Q8R-B machine settings: poll throttled to once a second; placement greyed until a DXF is imported; busy cursor restored; unfollow prefills the target centroid so the outline stays; only the edited field is written; a focused committed box follows the solution while typed text survives the poll; a refused edit reverts the focused box and shows in the hint row; the wheel does not change unfocused boxes; switching station clears old texts and refetches at once") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("machineedit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS machineedit")));
+}
+
+// 20261012 ZJH Q8 评审 B：示意视图单独测（适配缓存、缩放夹住不跳、外形去重、手抖不算拖）
+TEST_CASE("Q8R-B machine view: fit cache follows scene and size; zoom clamps without jumping when already outside the limits; outline points deduplicated per half pixel keeping each last point; click or double-click jitter does not pan; a drag pans by the whole delta") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("machineview"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS machineview")));
 }
