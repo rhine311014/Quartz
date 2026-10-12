@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 01:22 - Q9b-T4 按标定基准位分组走位
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmReplay.cpp`、`AsmCalibStore.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmCalib.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新增 asmCalibGroups：没设基准位的相机共用一组（基准 = 走位前的当前位姿，原地走、放最前），设了的按位置表顺序分组、基准位相同（XY 差 < 1 µm、θ 差 < 0.001°）的并组。「标定走位」一组一组走：动之前每组的基准与 12 个走位（含求精角）全部核够得着 / 转得到，组间的大跨度移动就是下一组的第 1 步（只核够得着、不受单次限位，裁定 Q9b-R10）；走过单独基准位的组后回起始位姿（失败照常报、标定不存）；每台相机记自己那一组的基准（命令口径的 Q），输出加 camBaseX/Y/D（求解胶囊的输入同）；只有一组时说法与原来一字不差，几组时中止 / 够不着点名第几组（哪几台相机）、组内第几步。步进夹具加自定义位置表的构造（上看拍对象、下看只拍目标 + 标定点 + 单独基准位）。用例 5 条，变异 16 处全红
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
 ### 01:05 - Q9b-T3 标定点与基准位的界面
 - **修改文件**: `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`AsmPositionTable.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestTemplateEntries.cpp`
 - **修改类型**: 新增 / 修改

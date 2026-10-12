@@ -156,6 +156,43 @@ AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QS
     return AsmErr::None;     // 20261011 ZJH 成功
 }
 
+AsmErr asmCalibGroups(const AssemblyDef& def, QVector<AsmCalibGroup>* pOut, QString* pWhy) {
+    QVector<AsmCalibTarget> vecTargets;   // 20261012 ZJH 每台相机一项（标定来源）
+    const AsmErr e = asmCalibTargets(def, &vecTargets, pWhy);
+    if (e != AsmErr::None) return e;      // 20261012 ZJH 标不了：原样报
+    // 20261012 ZJH 两个基准位算不算同一个（XY 差 < 1 µm、θ 差 < 0.001°）
+    auto sameBase = [](const align::Axis3& a, const align::Axis3& b) {
+        return std::fabs(a.dX - b.dX) < 1e-3 && std::fabs(a.dY - b.dY) < 1e-3 && std::fabs(a.dD - b.dD) < 1e-3;
+    };
+    AsmCalibGroup shared;              // 20261012 ZJH 共用走位前的当前位姿
+    QVector<AsmCalibGroup> vecOwn;     // 20261012 ZJH 设了单独基准位的（按位置表顺序）
+    for (const AsmCalibTarget& t : vecTargets) {
+        if (!t.pos.bCalibBase) {
+            shared.vecTargets.push_back(t);
+            continue;
+        }
+        bool bJoined = false;   // 20261012 ZJH 并进了已有的组
+        for (AsmCalibGroup& g : vecOwn) {
+            if (!sameBase(g.axisBase, t.pos.axisCalibBase)) continue;
+            g.vecTargets.push_back(t);
+            bJoined = true;
+            break;
+        }
+        if (!bJoined) {
+            AsmCalibGroup g;   // 20261012 ZJH 新的一组
+            g.bOwnBase = true;
+            g.axisBase = t.pos.axisCalibBase;
+            g.vecTargets.push_back(t);
+            vecOwn.push_back(g);
+        }
+    }
+    QVector<AsmCalibGroup> vec;   // 20261012 ZJH 共用组在前（原地走，不先挪）
+    if (!shared.vecTargets.isEmpty()) vec.push_back(shared);
+    vec << vecOwn;
+    if (pOut) *pOut = vec;   // 20261012 ZJH 写出
+    return AsmErr::None;     // 20261012 ZJH 成功
+}
+
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     if (pos.eRole != AsmRole::Calib) return pos.eRole;   // 20261012 ZJH 目标 / 对象：原样
     // 20261012 ZJH 标定点：这台相机有对象位置用对象那份，否则（只拍目标）目标那份

@@ -286,8 +286,22 @@ inline void AsmVirtualScene::residual(const quartz::align::Axis3& a, double* pMa
     *pMaxDeg = dDeg;
 }
 
+// 20261012 ZJH Q9b-T4 自定义位置表的一行：位置名、相机名与场景相机号、用途、点号；拍到的是场景里哪个点的目标 / 对象 Mark；标定基准位
+struct AsmRigPos {
+    QString strName;                                                       // 位置名
+    QString strCamera;                                                     // 相机名
+    int nCam = 1;                                                          // 场景相机号（1 起）
+    quartz::assembly::AsmRole eRole = quartz::assembly::AsmRole::Target;   // 用途
+    int nPoint = 1;                                                        // 点号（标定点 0）
+    int nScenePoint = 1;                                                   // 拍场景里第几个点的 Mark
+    bool bTargetMark = true;                                               // 拍目标 Mark（false = 对象 Mark：跟平台走）
+    bool bBase = false;                                                    // 设了标定基准位
+    quartz::align::Axis3 base;                                             // 标定基准位
+};
+
 // 20261010 ZJH 工步夹具（Q1-9 起）：N 点、每点一台相机管「目标 + 对象」两个位置；仿真平台 + 场景端口 + 真标定；注册表 = 插件（要条件节点）+ 五个内置工具；
 // 主干由生成器出。run(动作) 走一遍 FlowEngine（节点开始喂运行时、一轮结束交运行时成条），扮演装配工位线程上的一轮
+// 20261012 ZJH Q9b-T4 另一个构造收自定义位置表（场景由调用方先摆好）
 struct AsmStepRig {
     QTemporaryDir tmp;                                                     // 引擎变量与标定的临时根
     AsmVirtualScene scene;                                                 // 世界
@@ -311,6 +325,32 @@ struct AsmStepRig {
     explicit AsmStepRig(int nPoints, double dDx = 0.3, double dDy = -0.2, double dDeg = 0.8, bool bMotion = true,
                         const quartz::align::StageParam& stageIn = quartz::align::StageParam{}) : stage(stageIn) {
         scene.setupPoints(nPoints, dDx, dDy, dDeg);
+        QVector<AsmRigPos> vecLayout;   // 20261012 ZJH Q9b-T4 缺省位置表：点 p 用相机 p，目标在前
+        for (int p = 1; p <= nPoints; ++p) {
+            for (bool bTarget : {true, false}) {
+                AsmRigPos lp;
+                lp.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
+                lp.strCamera = QStringLiteral("相机%1").arg(p);
+                lp.nCam = p;
+                lp.eRole = bTarget ? quartz::assembly::AsmRole::Target : quartz::assembly::AsmRole::Object;
+                lp.nPoint = p;
+                lp.nScenePoint = p;
+                lp.bTargetMark = bTarget;
+                vecLayout.push_back(lp);
+            }
+        }
+        init(vecLayout, bMotion);
+    }
+
+    // 20261012 ZJH Q9b-T4 自定义位置表：fnScene 先摆场景（相机、目标、对象），位置表按 vecLayout；标定点不补标定（按相机的生产用途补）
+    AsmStepRig(const std::function<void(AsmVirtualScene&)>& fnScene, const QVector<AsmRigPos>& vecLayout, bool bMotion = true,
+               const quartz::align::StageParam& stageIn = quartz::align::StageParam{}) : stage(stageIn) {
+        fnScene(scene);
+        init(vecLayout, bMotion);
+    }
+
+    // 20261012 ZJH Q9b-T4 两个构造的共同部分（原构造的后半段）
+    void init(const QVector<AsmRigPos>& vecLayout, bool bMotion) {
         const bool bPhys = stage.eKind != quartz::align::StageKind::Xyd;   // 20261011 ZJH Q4-T5 物理平台
         if (bPhys) {
             scene.sign = quartz::align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1：虚拟位姿就是平台坐标
@@ -328,22 +368,26 @@ struct AsmStepRig {
         }
         def.stage = stage;                                                                   // 20261011 ZJH Q4-T5 物理平台进定义
         if (bPhys) def.platform.sign = quartz::align::AxisSign{1, 1, 1};                     // 20261011 ZJH 逻辑轴向 +1
-        for (int p = 1; p <= nPoints; ++p) {
-            for (bool bTarget : {true, false}) {
-                quartz::assembly::AsmPosition pos;
-                pos.strName = (bTarget ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p);
-                pos.strCamera = QStringLiteral("相机%1").arg(p);
-                pos.eRole = bTarget ? quartz::assembly::AsmRole::Target : quartz::assembly::AsmRole::Object;
-                pos.nPoint = p;
-                pos.strStation = QStringLiteral("装配1·") + pos.strName;
-                def.vecPositions.push_back(pos);
-                pPort->bind(pos.strStation, p, p, bTarget);
-            }
+        for (const AsmRigPos& lp : vecLayout) {   // 20261012 ZJH Q9b-T4 按位置表（缺省：点 p 用相机 p）
+            quartz::assembly::AsmPosition pos;
+            pos.strName = lp.strName;
+            pos.strCamera = lp.strCamera;
+            pos.eRole = lp.eRole;
+            pos.nPoint = lp.nPoint;
+            pos.strStation = QStringLiteral("装配1·") + pos.strName;
+            pos.bCalibBase = lp.bBase;
+            pos.axisCalibBase = lp.base;
+            def.vecPositions.push_back(pos);
+            pPort->bind(pos.strStation, lp.nCam, lp.nScenePoint, lp.bTargetMark);
         }
         pRt = std::make_shared<quartz::assembly::AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
-        for (const quartz::assembly::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        // 20261012 ZJH Q9b-T4 按相机号补真标定；标定点不单独存（它那台相机的生产用途那份由目标 / 对象位置补）
+        for (const AsmRigPos& lp : vecLayout) {
+            if (lp.eRole == quartz::assembly::AsmRole::Calib) continue;
+            pRt->calib().setCalibFor(lp.strCamera, lp.eRole, scene.trueCalib(lp.nCam, quartz::align::Axis3{}));
+        }
         pRt->setPositionPort(pPort.get());
         if (bMotion) {
             if (bPhys) pRt->setMotion(std::make_shared<quartz::assembly::AsmStageMotion>(pStage, stage));   // 20261011 ZJH Q4-T5 平台换算

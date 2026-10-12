@@ -106,6 +106,10 @@ QVector<abi::FieldDesc> AsmCalibWalkTool::outputFields() const {
             field("baseX", QStringLiteral("基准轴位 X"), QMetaType::Double, QStringLiteral("mm")),
             field("baseY", QStringLiteral("基准轴位 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("baseD", QStringLiteral("基准轴位 D"), QMetaType::Double, QStringLiteral("°")),
+            // 20261012 ZJH Q9b-T4 每台相机那一组的基准（共用组 = 走位前的当前位姿；单独基准位的组 = 它的基准位）
+            listField("camBaseX", QStringLiteral("相机基准 X"), QMetaType::Double, QStringLiteral("mm"), QStringLiteral("camera")),
+            listField("camBaseY", QStringLiteral("相机基准 Y"), QMetaType::Double, QStringLiteral("mm"), QStringLiteral("camera")),
+            listField("camBaseD", QStringLiteral("相机基准 D"), QMetaType::Double, QStringLiteral("°"), QStringLiteral("camera")),
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -127,9 +131,10 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     if (!pMotion) return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsCalib", "装配工位没有运动输出，标定走位动不了平台"));
     const AssemblyDef def = pRt->def();                       // 20261011 ZJH 定义（拷贝）
     // 20261011 ZJH ① 分组：每台相机一个对象位置（只看目标的相机标不了，点名）
-    QVector<AsmCalibTarget> vecTargets;
+    // 20261012 ZJH Q9b-T4 按标定基准位分组（设计 §1.2）：共用组在前（原地走，基准 = 走位前的当前位姿），设了单独基准位的一组一组走
+    QVector<AsmCalibGroup> vecGroups;
     QString strWhy;
-    AsmErr e = asmCalibTargets(def, &vecTargets, &strWhy);
+    AsmErr e = asmCalibGroups(def, &vecGroups, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
     // 20261011 ZJH ② 设置与基准轴位（当前轴位）→ 12 个走位；开求精时先验一下求精角（别走完 12 步才发现求精角不能用）
     AsmCalibWalkSettings s;
@@ -141,7 +146,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     s.nSettleMs = m_params.value(QStringLiteral("settleMs")).toInt();
     s.nCaptureMs = m_params.value(QStringLiteral("captureTimeoutMs")).toInt();
     s.nMoveMs = m_params.value(QStringLiteral("moveTimeoutMs")).toInt();
-    align::Axis3 base;   // 20261011 ZJH 基准轴位 Q
+    align::Axis3 base;   // 20261011 ZJH 基准轴位 Q（20261012 ZJH Q9b-T4 = 走位前的当前位姿：共用组的基准，走完回到这里）
     if (!pMotion->currentAxis(&base, &strWhy)) {
         // 20261012 ZJH Q4 评审 A-2：读基准轴位失败报拍照失败（与拍照路径同口径）——UVW 的正解失败（读数与机构对不上）不是运动超时
         return fail(ctx, AsmErr::CaptureFailed, QCoreApplication::translate("AsmToolsCalib", "读当前轴位失败：%1").arg(strWhy));
@@ -166,16 +171,36 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         }
         return true;
     };
-    std::vector<align::Axis3> vecPlan;   // 20261011 ZJH 12 个走位
-    e = asmCalibWalkPlan(base, s, def.platform, &vecPlan, &strWhy);
-    if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    if (!checkReach(vecPlan, QCoreApplication::translate("AsmToolsCalib", "走位"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);   // 20261012 ZJH A-2
-    if (s.nRefineTimes > 0) {
-        std::vector<align::Axis3> vecProbe;   // 20261011 ZJH 只为验求精角
-        e = asmCalibRefinePlan(base, align::Vec2{}, s, def.platform, &vecProbe, &strWhy);
+    // 20261012 ZJH Q9b-T4 一组的相机名（报错与子步点名用）
+    auto camerasOf = [](const AsmCalibGroup& g) {
+        QStringList lst;
+        for (const AsmCalibTarget& t : g.vecTargets) lst << t.strCamera;
+        return lst.join(QCoreApplication::translate("AsmToolsCalib", "、"));
+    };
+    const bool bMulti = vecGroups.size() > 1;   // 20261012 ZJH Q9b-T4 不止一组：说法里点名组（只有一组时与原来一字不差）
+    // 20261012 ZJH Q9b-T4 每组的基准与 12 个走位：动平台之前全部核一遍——基准位够不着、转不到的组在动之前点名。
+    // 组与组之间的移动就是下一组的第 1 步（走到它的基准位），只核够得着、不受单次超限约束（那是对位修正量的限位，裁定 Q9b-R10）
+    QVector<align::Axis3> vecGroupBase;                // 20261012 ZJH 每组的基准（共用组 = 当前位姿）
+    QVector<std::vector<align::Axis3>> vecGroupPlan;   // 20261012 ZJH 每组的 12 个走位
+    for (int g = 0; g < vecGroups.size(); ++g) {
+        const align::Axis3 axisG = vecGroups.at(g).bOwnBase ? vecGroups.at(g).axisBase : base;   // 20261012 ZJH 这一组的基准
+        std::vector<align::Axis3> vecPlan;   // 20261011 ZJH 12 个走位
+        e = asmCalibWalkPlan(axisG, s, def.platform, &vecPlan, &strWhy);
         if (e != AsmErr::None) return fail(ctx, e, strWhy);
-        // 20261012 ZJH A-2：求精的转角与这一组相同（平移随 B 估计变，不影响转得到转不到）——走位之前一并核
-        if (!checkReach(vecProbe, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
+        const QString strWhat = bMulti ? QCoreApplication::translate("AsmToolsCalib", "走位（第 %1 组：%2）").arg(g + 1).arg(camerasOf(vecGroups.at(g)))
+                                       : QCoreApplication::translate("AsmToolsCalib", "走位");
+        if (!checkReach(vecPlan, strWhat, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);   // 20261012 ZJH A-2
+        if (s.nRefineTimes > 0) {
+            std::vector<align::Axis3> vecProbe;   // 20261011 ZJH 只为验求精角
+            e = asmCalibRefinePlan(axisG, align::Vec2{}, s, def.platform, &vecProbe, &strWhy);
+            if (e != AsmErr::None) return fail(ctx, e, strWhy);
+            // 20261012 ZJH A-2：求精的转角与这一组相同（平移随 B 估计变，不影响转得到转不到）——走位之前一并核
+            const QString strRef = bMulti ? QCoreApplication::translate("AsmToolsCalib", "求精（第 %1 组）").arg(g + 1)
+                                          : QCoreApplication::translate("AsmToolsCalib", "求精");
+            if (!checkReach(vecProbe, strRef, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
+        }
+        vecGroupBase.push_back(axisG);
+        vecGroupPlan.push_back(vecPlan);
     }
     // 20261011 ZJH 求精的 B 估计用「标定求解」节点的 H 自由度（经参数镜像），与求解那一步同一个模型
     const auto eDof = static_cast<align::HomographyDof>(pRt->nodeParams(trunk::kCalibSolve).value(QStringLiteral("dof"), 0).toInt());
@@ -187,46 +212,69 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     AsmCalibWalk walk;                               // 20261011 ZJH 走位记录
     walk.axisBase = base;
     walk.settings = s;
-    QVector<AsmPosition> vecShootAll;                // 20261011 ZJH 每步要拍的位置（每台相机一个）
+    QVector<QVector<int>> vecGroupCams;              // 20261012 ZJH Q9b-T4 每组的相机在 walk.vecCams 里的下标
+    QVector<AsmPosition> vecPosOf;                   // 20261012 ZJH 每台相机拍的位置（与 walk.vecCams 同序）
     QVariantList lstCam, lstPos;                     // 20261011 ZJH 输出：相机、用的位置
-    for (const AsmCalibTarget& t : vecTargets) {
-        AsmCalibCamWalk cw;                          // 20261011 ZJH 这台相机
-        cw.strCamera = t.strCamera;
-        cw.strPosition = t.pos.strName;
-        cw.axisBase = base;   // 20261012 ZJH Q9b-T1 这台相机那一组的基准（走位前读的当前位姿）
-        // 20261011 ZJH 图幅（评价第 16 行算视野用；取不到就不算）
-        if (align::IPositionPort* pPort = pRt->positionPort()) {
-            int nW = 0, nH = 0;
-            QString strSizeErr;
-            if (pPort->imageSize(t.pos.strStation, &nW, &nH, bStop, &strSizeErr)) {
-                cw.nImageW = nW;
-                cw.nImageH = nH;
+    QVariantList lstCamBaseX, lstCamBaseY, lstCamBaseD;   // 20261012 ZJH Q9b-T4 输出：每台相机那一组的基准
+    for (int g = 0; g < vecGroups.size(); ++g) {
+        QVector<int> vecIdx;   // 20261012 ZJH 这一组的相机下标
+        for (const AsmCalibTarget& t : vecGroups.at(g).vecTargets) {
+            AsmCalibCamWalk cw;                          // 20261011 ZJH 这台相机
+            cw.strCamera = t.strCamera;
+            cw.strPosition = t.pos.strName;
+            cw.axisBase = vecGroupBase.at(g);            // 20261012 ZJH Q9b-T1 / T4 这台相机那一组的基准
+            // 20261011 ZJH 图幅（评价第 16 行算视野用；取不到就不算）
+            if (align::IPositionPort* pPort = pRt->positionPort()) {
+                int nW = 0, nH = 0;
+                QString strSizeErr;
+                if (pPort->imageSize(t.pos.strStation, &nW, &nH, bStop, &strSizeErr)) {
+                    cw.nImageW = nW;
+                    cw.nImageH = nH;
+                }
             }
+            vecIdx.push_back(static_cast<int>(walk.vecCams.size()));
+            walk.vecCams.push_back(cw);
+            vecPosOf.push_back(t.pos);
+            lstCam << t.strCamera;
+            lstPos << t.pos.strName;
+            lstCamBaseX << vecGroupBase.at(g).dX;
+            lstCamBaseY << vecGroupBase.at(g).dY;
+            lstCamBaseD << vecGroupBase.at(g).dD;
         }
-        walk.vecCams.push_back(cw);
-        vecShootAll.push_back(t.pos);
-        lstCam << t.strCamera;
-        lstPos << t.pos.strName;
+        vecGroupCams.push_back(vecIdx);
     }
+    int nPoints = 0;   // 20261012 ZJH Q9b-T4 走位点数（各组 12 个加起来）
+    for (const std::vector<align::Axis3>& v : vecGroupPlan) nPoints += static_cast<int>(v.size());
     ctx.table().setScalar(ctx.strNode, QStringLiteral("camera"), lstCam);
     ctx.table().setScalar(ctx.strNode, QStringLiteral("position"), lstPos);
-    ctx.table().setScalar(ctx.strNode, QStringLiteral("points"), {static_cast<int>(vecPlan.size())});
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("points"), {nPoints});
     ctx.table().setScalar(ctx.strNode, QStringLiteral("refines"), {s.nRefineTimes});
     putTriple(ctx, "baseX", "baseY", "baseD", base.dX, base.dY, base.dD);
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseX"), lstCamBaseX);
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseY"), lstCamBaseY);
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseD"), lstCamBaseD);
     // 20261011 ZJH 一步：（停了就不走）下发并等到位 → 等平台稳定 → 一次并行拍；每步一个子步（同闭环对位）
-    int nRound = 0;   // 20261011 ZJH 子步序号（从 1 起）
-    auto step = [&](const align::Axis3& target, const QVector<AsmPosition>& vecShoot, const QString& strStep, AsmCaptureResult* pCap, AsmErr* peErr,
-                    QString* pstrErr) -> bool {
-        const qint64 nT0 = foundation::nowUs();   // 20261011 ZJH 子步开始
-        const int nThis = ++nRound;               // 20261011 ZJH 本步序号
-        auto noteStep = [&](bool bOk, const QString& strNote) {
-            pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{nThis, strStep, nT0, foundation::nowUs() - nT0, bOk, strNote});
-        };
-        const QString strAborted = QCoreApplication::translate("AsmToolsCalib", "标定走位被中止（平台停在第 %1 步）").arg(nThis);
+    int nRound = 0;        // 20261011 ZJH 子步序号（从 1 起）
+    int nGroupNo = 0;      // 20261012 ZJH Q9b-T4 正在走第几组（1 起）
+    int nGroupStep = 0;    // 20261012 ZJH Q9b-T4 这一组里第几步（1 起）
+    QString strGroupCams;  // 20261012 ZJH Q9b-T4 这一组的相机
+    // 20261012 ZJH Q9b-T4 被中止的说法：只有一组时与原来一字不差，几组时点名第几组（哪几台相机）第几步
+    auto abortedText = [&](int nThis) {
+        // 20261012 ZJH 回起始位姿那一步（不属于哪一组；只有一组单独基准位时也有这一步）
+        if (nGroupNo == 0) {
+            return QCoreApplication::translate("AsmToolsCalib", "标定走位在回起始位姿时被中止（平台停在最后一组的走位附近，没回到起始位姿）");
+        }
+        if (bMulti) {
+            return QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 组（%2）第 %3 步被中止").arg(nGroupNo).arg(strGroupCams).arg(nGroupStep);
+        }
+        return QCoreApplication::translate("AsmToolsCalib", "标定走位被中止（平台停在第 %1 步）").arg(nThis);
+    };
+    // 20261012 ZJH Q9b-T4 下发并等到位（拍不拍由调用方定）：停了 / 下发失败交回假、填错误码与原因
+    auto moveTo = [&](const align::Axis3& target, int nThis, AsmErr* peErr, QString* pstrErr) -> bool {
+        const QString strAborted = abortedText(nThis);
         if (bStop.load()) {
             *peErr = AsmErr::Aborted;
             *pstrErr = strAborted;
-            noteStep(false, *pstrErr);
             return false;
         }
         bool bTimeout = false;   // 20261011 ZJH 到位超时
@@ -235,16 +283,34 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             *peErr = bStop.load() ? AsmErr::Aborted : (bTimeout ? AsmErr::MotionTimeout : AsmErr::Config);
             // 20261012 ZJH Q9a 评审 A-I6：机械手被停的是「等」，它可能还在走——保留运动输出的原话，不说「平台停在第 N 步」
             if (bStop.load() && def.stage.eKind == align::StageKind::Robot) {
-                *pstrErr = QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 步被中止：%2").arg(nThis).arg(strMove);
+                if (nGroupNo == 0) {   // 20261012 ZJH Q9b-T4 回起始位姿那一步
+                    *pstrErr = QCoreApplication::translate("AsmToolsCalib", "标定走位在回起始位姿时被中止：%1").arg(strMove);
+                } else {
+                    *pstrErr = bMulti ? QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 组（%2）第 %3 步被中止：%4").arg(nGroupNo).arg(strGroupCams).arg(nGroupStep).arg(strMove)
+                                      : QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 步被中止：%2").arg(nThis).arg(strMove);
+                }
             } else {
                 *pstrErr = bStop.load() ? strAborted : strMove;
             }
+            return false;
+        }
+        return true;
+    };
+    auto step = [&](const align::Axis3& target, const QVector<AsmPosition>& vecShoot, const QString& strStep, AsmCaptureResult* pCap, AsmErr* peErr,
+                    QString* pstrErr) -> bool {
+        const qint64 nT0 = foundation::nowUs();   // 20261011 ZJH 子步开始
+        const int nThis = ++nRound;               // 20261011 ZJH 本步序号
+        ++nGroupStep;                             // 20261012 ZJH Q9b-T4 这一组里的步号
+        auto noteStep = [&](bool bOk, const QString& strNote) {
+            pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{nThis, strStep, nT0, foundation::nowUs() - nT0, bOk, strNote});
+        };
+        if (!moveTo(target, nThis, peErr, pstrErr)) {
             noteStep(false, *pstrErr);
             return false;
         }
         if (!waitSettle(s.nSettleMs, bStop)) {   // 20261011 ZJH 等平台稳定时被停
             *peErr = AsmErr::Aborted;
-            *pstrErr = strAborted;
+            *pstrErr = abortedText(nThis);
             noteStep(false, *pstrErr);
             return false;
         }
@@ -259,51 +325,74 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     };
     AsmErr eStep = AsmErr::None;   // 20261011 ZJH 一步失败的错误码
     QString strStep;               // 20261011 ZJH 一步失败的原因
-    // 20261011 ZJH ③ 12 个走位：每步一次并行拍全部相机
-    for (const align::Axis3& a : vecPlan) {
-        AsmCaptureResult cap;   // 20261011 ZJH 这一步的拍照结果（与 vecShootAll 同序）
-        if (!step(a, vecShootAll, QCoreApplication::translate("AsmToolsCalib", "走位"), &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
-        for (int c = 0; c < walk.vecCams.size(); ++c) {
-            walk.vecCams[c].vecImg.push_back(align::Vec2{cap.vecMarks.at(c).dX, cap.vecMarks.at(c).dY});
-            walk.vecCams[c].vecAxes.push_back(cap.axis);
+    for (int g = 0; g < vecGroups.size(); ++g) {
+        nGroupNo = g + 1;                         // 20261012 ZJH Q9b-T4 第几组
+        nGroupStep = 0;
+        strGroupCams = camerasOf(vecGroups.at(g));
+        const QVector<int>& vecIdx = vecGroupCams.at(g);   // 20261012 ZJH 这一组的相机下标
+        QVector<AsmPosition> vecShoot;            // 20261011 ZJH 每步要拍的位置（这一组每台相机一个）
+        for (int c : vecIdx) vecShoot.push_back(vecPosOf.at(c));
+        const QString strWalkStep = bMulti ? QCoreApplication::translate("AsmToolsCalib", "走位 · %1").arg(strGroupCams)
+                                           : QCoreApplication::translate("AsmToolsCalib", "走位");
+        // 20261011 ZJH ③ 12 个走位：每步一次并行拍这一组的相机（第 1 步就是走到这一组的基准位）
+        for (const align::Axis3& a : vecGroupPlan.at(g)) {
+            AsmCaptureResult cap;   // 20261011 ZJH 这一步的拍照结果（与 vecShoot 同序）
+            if (!step(a, vecShoot, strWalkStep, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
+            for (int k = 0; k < vecIdx.size(); ++k) {
+                AsmCalibCamWalk& cw = walk.vecCams[vecIdx.at(k)];
+                cw.vecImg.push_back(align::Vec2{cap.vecMarks.at(k).dX, cap.vecMarks.at(k).dY});
+                cw.vecAxes.push_back(cap.axis);
+            }
         }
-    }
-    // 20261012 ZJH Q8 评审 A-M3：走位前没取到图幅的（端口还没缓存帧、相机报不出宽高），走完 12 步再取一次——这时端口已缓存了帧尺寸、不阻塞
-    if (align::IPositionPort* pPort = pRt->positionPort()) {
-        for (int c = 0; c < walk.vecCams.size(); ++c) {
-            AsmCalibCamWalk& cw = walk.vecCams[c];   // 20261012 ZJH 这台相机（与 vecTargets 同序）
-            if (cw.nImageW > 0 && cw.nImageH > 0) continue;   // 20261012 ZJH 已有
-            int nW = 0, nH = 0;   // 20261012 ZJH 宽、高
-            QString strSizeErr;   // 20261012 ZJH 取不到的原因（不拦标定）
-            if (pPort->imageSize(vecTargets.at(c).pos.strStation, &nW, &nH, bStop, &strSizeErr)) {
-                cw.nImageW = nW;
-                cw.nImageH = nH;
+        // 20261012 ZJH Q8 评审 A-M3：走位前没取到图幅的（端口还没缓存帧、相机报不出宽高），走完 12 步再取一次——这时端口已缓存了帧尺寸、不阻塞
+        if (align::IPositionPort* pPort = pRt->positionPort()) {
+            for (int c : vecIdx) {
+                AsmCalibCamWalk& cw = walk.vecCams[c];   // 20261012 ZJH 这台相机
+                if (cw.nImageW > 0 && cw.nImageH > 0) continue;   // 20261012 ZJH 已有
+                int nW = 0, nH = 0;   // 20261012 ZJH 宽、高
+                QString strSizeErr;   // 20261012 ZJH 取不到的原因（不拦标定）
+                if (pPort->imageSize(vecPosOf.at(c).strStation, &nW, &nH, bStop, &strSizeErr)) {
+                    cw.nImageW = nW;
+                    cw.nImageH = nH;
+                }
+            }
+        }
+        // 20261011 ZJH ④ 求精：逐台相机，按到目前为止的 B 估计走 3 步（每台相机的旋转中心估计不同，不能一起走）
+        for (int c : vecIdx) {
+            for (int r = 0; r < s.nRefineTimes; ++r) {
+                AsmCalibCamResult cur;   // 20261011 ZJH 用前 r 次求精的解
+                e = asmSolveCalibCam(walk.vecCams.at(c), s, eDof, 0, &cur, &strWhy, r, fitOpt);
+                if (e != AsmErr::None) return fail(ctx, e, strWhy);
+                std::vector<align::Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
+                e = asmCalibRefinePlan(walk.vecCams.at(c).axisBase, cur.info.vBenchPlatform, s, def.platform, &vecRef, &strWhy);
+                if (e != AsmErr::None) return fail(ctx, e, strWhy);
+                // 20261012 ZJH A-2：这一轮的求精点动平台之前再核一遍（防御：转角同上面那组）
+                if (!checkReach(vecRef, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
+                std::vector<align::Vec2> vecImg;    // 20261011 ZJH 3 个像点
+                std::vector<align::Axis3> vecAx;    // 20261012 ZJH Q9b-T1 3 步拍照时读回的轴位（读回口径的求精用）
+                const QString strRefine = QCoreApplication::translate("AsmToolsCalib", "求精 %1").arg(walk.vecCams.at(c).strCamera);
+                for (const align::Axis3& a : vecRef) {
+                    AsmCaptureResult cap;
+                    if (!step(a, QVector<AsmPosition>{vecPosOf.at(c)}, strRefine, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
+                    vecImg.push_back(align::Vec2{cap.vecMarks.at(0).dX, cap.vecMarks.at(0).dY});
+                    vecAx.push_back(cap.axis);
+                }
+                walk.vecCams[c].vecRefine.push_back(vecImg);
+                walk.vecCams[c].vecRefineAxes.push_back(vecAx);
             }
         }
     }
-    // 20261011 ZJH ④ 求精：逐台相机，按到目前为止的 B 估计走 3 步（每台相机的旋转中心估计不同，不能一起走）
-    for (int c = 0; c < walk.vecCams.size(); ++c) {
-        for (int r = 0; r < s.nRefineTimes; ++r) {
-            AsmCalibCamResult cur;   // 20261011 ZJH 用前 r 次求精的解
-            e = asmSolveCalibCam(walk.vecCams.at(c), s, eDof, 0, &cur, &strWhy, r, fitOpt);
-            if (e != AsmErr::None) return fail(ctx, e, strWhy);
-            std::vector<align::Axis3> vecRef;   // 20261011 ZJH 3 个求精轴位
-            e = asmCalibRefinePlan(walk.vecCams.at(c).axisBase, cur.info.vBenchPlatform, s, def.platform, &vecRef, &strWhy);
-            if (e != AsmErr::None) return fail(ctx, e, strWhy);
-            // 20261012 ZJH A-2：这一轮的求精点动平台之前再核一遍（防御：转角同上面那组）
-            if (!checkReach(vecRef, QCoreApplication::translate("AsmToolsCalib", "求精"), &strWhy)) return fail(ctx, AsmErr::Config, strWhy);
-            std::vector<align::Vec2> vecImg;    // 20261011 ZJH 3 个像点
-            std::vector<align::Axis3> vecAx;    // 20261012 ZJH Q9b-T1 3 步拍照时读回的轴位（读回口径的求精用）
-            const QString strRefine = QCoreApplication::translate("AsmToolsCalib", "求精 %1").arg(walk.vecCams.at(c).strCamera);
-            for (const align::Axis3& a : vecRef) {
-                AsmCaptureResult cap;
-                if (!step(a, QVector<AsmPosition>{vecTargets.at(c).pos}, strRefine, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
-                vecImg.push_back(align::Vec2{cap.vecMarks.at(0).dX, cap.vecMarks.at(0).dY});
-                vecAx.push_back(cap.axis);
-            }
-            walk.vecCams[c].vecRefine.push_back(vecImg);
-            walk.vecCams[c].vecRefineAxes.push_back(vecAx);
-        }
+    // 20261012 ZJH Q9b-T4 走过单独基准位的组：回起始位姿（共用组的 12 步本来就回基准；失败照常报，平台停在最后那一组附近）
+    const bool bOwnAny = std::any_of(vecGroups.cbegin(), vecGroups.cend(), [](const AsmCalibGroup& g) { return g.bOwnBase; });
+    if (bOwnAny) {
+        const qint64 nT0 = foundation::nowUs();   // 20261012 ZJH 子步开始
+        const int nThis = ++nRound;               // 20261012 ZJH 本步序号
+        nGroupNo = 0;                             // 20261012 ZJH 回起点不算哪一组
+        nGroupStep = 0;
+        const QString strBack = QCoreApplication::translate("AsmToolsCalib", "回起始位姿");
+        const bool bBack = moveTo(base, nThis, &eStep, &strStep);
+        pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{nThis, strBack, nT0, foundation::nowUs() - nT0, bBack, bBack ? axisText(base) : strStep});
+        if (!bBack) return fail(ctx, eStep, strStep);
     }
     // 20261011 ZJH ⑤ 交给「标定求解」（本轮上下文）
     pRt->updateRound(nSeq, [&walk](AsmRound& rr) {

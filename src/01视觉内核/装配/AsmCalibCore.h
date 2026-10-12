@@ -67,6 +67,15 @@ struct AsmCalibTarget {
 // 20261011 ZJH 按拍照位置表分组：每台相机一项（按相机在表里第一次出现的顺序）。有相机没有对象位置时报配置错并点名；表空也报
 // 20261012 ZJH Q9b-T2：有标定点用标定点（优先），其次点号最小的对象位置；都没有报配置错并说加标定点
 AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QString* pWhy);
+// 20261012 ZJH Q9b-T4 标定走位的一组（设计 §1.2）：基准位相同的相机一次并行拍；共用组的基准 = 走位前的当前位姿
+struct AsmCalibGroup {
+    bool                    bOwnBase = false;   // 设了单独基准位（false = 共用走位前的当前位姿）
+    align::Axis3            axisBase;           // 单独基准位（bOwnBase 时有效）
+    QVector<AsmCalibTarget> vecTargets;         // 这一组的相机（位置表顺序）
+};
+// 20261012 ZJH Q9b-T4 按标定基准位分组：标定来源同 asmCalibTargets；共用组在前，设了基准位的按位置表顺序，
+// 基准位相同（XY 差 < 1 µm、θ 差 < 0.001°）的并成一组。asmCalibTargets 报错时原样报
+AsmErr asmCalibGroups(const AssemblyDef& def, QVector<AsmCalibGroup>* pOut, QString* pWhy);
 // 20261012 ZJH Q9b-T2 这个位置换平台坐标用哪份标定：标定点不单独存——这台相机有对象位置用对象那份，否则目标那份；目标 / 对象原样
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos);
 // 20261012 ZJH Q9b-T2 存标定时这台相机写哪几份（按生产用途，先对象后目标）：有对象位置写对象；有目标位置时——没有对象位置（只拍目标）
@@ -76,8 +85,8 @@ QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCam
 // 20261011 ZJH 一台相机的走位记录（「标定走位」写、「标定求解」读）
 struct AsmCalibCamWalk {
     QString                               strCamera;     // 相机
-    QString                               strPosition;   // 用哪个对象位置拍的
-    align::Axis3                          axisBase;      // 20261012 ZJH Q9b-T1 这台相机那一组的基准轴位 Q（命令口径的 Q；走位前读的当前位姿）
+    QString                               strPosition;   // 用哪个位置拍的（20261012 ZJH Q9b-T2 标定点优先，其次对象位置）
+    align::Axis3                          axisBase;      // 20261012 ZJH Q9b-T1 / T4 这台相机那一组的基准轴位 Q（命令口径的 Q：共用组 = 走位前读的当前位姿；单独基准位的组 = 它的基准位）
     std::vector<align::Vec2>              vecImg;        // 12 个走位像点
     std::vector<align::Axis3>             vecAxes;       // 12 个走位轴位（拍照时读回的）
     std::vector<std::vector<align::Vec2>> vecRefine;     // 每次求精 3 个像点（+θ、−θ、基准）
@@ -87,7 +96,7 @@ struct AsmCalibCamWalk {
 };
 // 20261011 ZJH 一次走位（本轮上下文里交给「标定求解」）
 struct AsmCalibWalk {
-    align::Axis3             axisBase;   // 基准轴位 Q（走位前的当前轴位）
+    align::Axis3             axisBase;   // 基准轴位 Q（走位前的当前轴位；20261012 ZJH Q9b-T4 = 共用组的基准，走完回到这里。每台相机的 Q 看 AsmCalibCamWalk::axisBase）
     AsmCalibWalkSettings     settings;   // 用的设置
     QVector<AsmCalibCamWalk> vecCams;    // 各相机
 };

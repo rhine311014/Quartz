@@ -195,7 +195,11 @@ AsmFields asmMotionFieldsVirtual(const AsmWorldPoints& w, const align::AlignOutp
 AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
     AsmFields f;   // 20261011 ZJH 结果
     QVariantList lstCam, lstPos, lstPoints, lstRefines;   // 20261011 ZJH 逐相机
+    QVariantList lstBaseX, lstBaseY, lstBaseD;             // 20261012 ZJH Q9b-T4 每台相机那一组的基准
     for (const AsmCalibCamWalk& cw : walk.vecCams) {
+        lstBaseX << cw.axisBase.dX;
+        lstBaseY << cw.axisBase.dY;
+        lstBaseD << cw.axisBase.dD;
         lstCam << cw.strCamera;
         lstPos << cw.strPosition;
         lstPoints << static_cast<int>(cw.vecImg.size());
@@ -206,6 +210,9 @@ AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
     f.insert(QStringLiteral("points"), lstPoints);
     f.insert(QStringLiteral("refines"), lstRefines);
     putTriple(&f, "baseX", "baseY", "baseD", walk.axisBase.dX, walk.axisBase.dY, walk.axisBase.dD);
+    f.insert(QStringLiteral("camBaseX"), lstBaseX);   // 20261012 ZJH Q9b-T4
+    f.insert(QStringLiteral("camBaseY"), lstBaseY);
+    f.insert(QStringLiteral("camBaseD"), lstBaseD);
     return f;
 }
 
