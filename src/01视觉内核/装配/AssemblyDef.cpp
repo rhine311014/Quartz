@@ -810,6 +810,10 @@ bool AssemblyDef::validate(QString* pErr) const {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "料位置「%1」与「%2」的 Mark 序号都是 %3（两个料 Mark 要分别是 1 与 2）")
                                   .arg(vecParts.at(0)->strName, vecParts.at(1)->strName).arg(vecParts.at(0)->nPoint));
         }
+        // 20261013 ZJH Q9c-T3 拾取的转角换不成直线驱动的 D 行程：拾取段只收 D 轴直接驱动（机械手、XYθ 直驱、UVW / θXY 本来就直驱）
+        if (hasPick() && platform.eDDrive != align::DDriveType::Direct) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拾取段要 D 轴直接驱动：直线驱动的 D 读数是行程，拾取求出的转角换不过去"));
+        }
         if (vecParts.size() == 1 && vecParts.at(0)->nPoint != 1) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "料只有一个位置「%1」时 Mark 序号要是 1（现在 %2）").arg(vecParts.at(0)->strName).arg(vecParts.at(0)->nPoint));
         }

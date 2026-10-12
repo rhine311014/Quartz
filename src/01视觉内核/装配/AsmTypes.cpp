@@ -14,6 +14,8 @@ QString actionText(AsmAction eAction) {
     case AsmAction::Recheck: return QCoreApplication::translate("AsmTypes", "复检");     // 20261010 ZJH 动作 4
     case AsmAction::Full: return QCoreApplication::translate("AsmTypes", "全流程");      // 20261010 ZJH 动作 5
     case AsmAction::Calibrate: return QCoreApplication::translate("AsmTypes", "标定");   // 20261011 ZJH 动作 6
+    case AsmAction::PickTeach: return QCoreApplication::translate("AsmTypes", "拾取示教");   // 20261013 ZJH Q9c-T3 动作 7
+    case AsmAction::Pick: return QCoreApplication::translate("AsmTypes", "拾取");            // 20261013 ZJH Q9c-T3 动作 8
     }
     return QString::number(static_cast<int>(eAction));   // 20261010 ZJH 越界整数（从 PLC 读来的坏值）：原样给数字
 }
@@ -62,6 +64,7 @@ QString shotText(AsmShot eShot) {
     case AsmShot::Object: return QCoreApplication::translate("AsmTypes", "拍对象");    // 20261011 ZJH 1
     case AsmShot::Recheck: return QCoreApplication::translate("AsmTypes", "复检");     // 20261011 ZJH 2
     case AsmShot::Calib: return QCoreApplication::translate("AsmTypes", "标定走位");   // 20261011 ZJH 3
+    case AsmShot::Pick: return QCoreApplication::translate("AsmTypes", "拾取");        // 20261013 ZJH Q9c-T3 4
     }
     return QString::number(static_cast<int>(eShot));   // 20261011 ZJH 越界整数：原样给数字
 }
@@ -79,7 +82,7 @@ QString roleText(AsmRole eRole) {
 
 bool actionFromInt(int nValue, AsmAction* pOut) {
     // 20261010 ZJH 只认 1–5：0 是「无」、不是一个可以下发的动作；越界是 PLC 写错了。20261011 ZJH Q2a-T5 加 6 标定
-    if (nValue < static_cast<int>(AsmAction::Target) || nValue > static_cast<int>(AsmAction::Calibrate)) {
+    if (nValue < static_cast<int>(AsmAction::Target) || nValue > kAsmMaxAction) {   // 20261013 ZJH Q9c-T3 上限一处定
         return false;   // 20261010 ZJH 认不出：不写输出
     }
     if (pOut) *pOut = static_cast<AsmAction>(nValue);   // 20261010 ZJH 写出

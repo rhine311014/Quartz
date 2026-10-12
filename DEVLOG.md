@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 06:05 - Q9c-T3 拾取段打通
+- **修改文件**: `src/01视觉内核/装配/AsmToolsPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`AsmTrunk.h/.cpp`、`AsmToolsAction.cpp`、`AsmToolsSteps.cpp`、`AsmStepCore.h/.cpp`、`AsmToolsSlot.cpp`、`AsmVars.h/.cpp`、`AsmPipeline.h`、`AsmReplay.h/.cpp`、`AsmToolRegistry.cpp`、`AssemblyDef.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPickSection.cpp`（新增）、`AsmTestSupport.h`、`TestAsmDef.cpp`、`TestAsmEngine.cpp`、`TestAsmTrigger.cpp`、`TestAsmTrunk.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 主干拾取段（门·拾取 → 拍照定位·料 → 拾取求解，阶段 2，排在标定段之后：没开拾取的老方案逐节点不变）；动作 7 拾取示教 / 8 拾取（上限 kAsmMaxAction 一处定：actionFromInt、头节点参数枚举、主干清单的动作循环共用——原来循环写死到标定，拾取段的动作清单会是空的、中枢不核它）；拍照阶段「拾取」（算来料、开来料预检门，卡槽阶段枚举 0–4 也走上限常量；只记录卡槽的阶段判断同样认它）；拍照工步认料（原来「不是对象就是目标」，料会被当目标拍、写进目标表），拍料写进新的料表 mapParts（原来「不是目标就是对象」写进对象表、污染下一次计算）。拾取求解工步：料坐标系（按 Mark 序号取料 Mark → 按相机生产用途取标定 → 镜像标定时单 Mark 角度先取反 → 平台坐标 + s⊙a）；示教两种抓取位来源（当前位姿 / 记下的抓取位，用掉就清）写当前朝向那一槽；拾取选槽、没示教报 17 点名槽与朝向（不回落 0 槽）、求解 + 判定（超了判 NG、照样写出位姿与最近一次拾取）、实轴同运动输出（增量从拍料时的轴位起算）；只在动作 7 / 8 里跑；拾取能用上次输入重放（示教那一支不重放），在线与重放同一套输出字段（含料坐标系、槽、判定超了没有）。引擎变量加料表 parts 与拾取段 pick（示教槽、记下的抓取位、最近一次拾取；空不写，读坏只丢这一段并告警）。拾取段要 D 轴直接驱动（直线驱动的 D 是行程）。步进夹具加改定义的钩子。老用例 4 条按新上限改口径（9 才是未知命令、头节点跑在 8 个动作里、段 × 动作表 7 × 9）。用例 13 条，变异 38 处全红（「判定超了算成功」起初存活：补在线超限用例后转红；「重放用 0 槽」先补槽 1 的重放用例）；全量 3343 / 3343（第一遍 7 条无头用例红：quartz.exe 增量链接混进旧布局的库成员、无头启动即段错误——删全部 .ilk 重链后全过，变异脚本改成每次构建前删全部 .ilk）
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 05:27 - Q9c-T2 用途「料」与三种模板
 - **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.cpp`、`AsmCalibStore.cpp`、`AsmTrunk.cpp`、`AsmTriggerHub.cpp`、`AsmCreate.cpp`, `src/09界面/装配/AsmDashboardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmTrunk.cpp`、`TestAsmCreate.cpp`、`TestTemplateEntries.cpp`
 - **修改类型**: 新增 / 修改

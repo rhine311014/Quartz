@@ -2,6 +2,7 @@
 #include "AsmStepCore.h"
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：位置上的影响回复卡槽
 #include "AsmTrunk.h"         // 20261011 ZJH Q2a-T3：计算段节点名（参数镜像的键）
+#include "AlignPixelToPlatform.h"   // 20261013 ZJH Q9c-T3 料 Mark 像素 → 平台
 #include "IPositionPort.h"    // align::IPositionPort / PosRequest / PosResult
 #include "Logger.h"           // QZ_LOGW：落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -39,7 +40,8 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, c
     // 20261010 ZJH 进引擎变量：失败的点记为无效（旧的有效值留着会被下一次计算误用）；当前轴位也记下。端口 / 轴位都没拿到（一个都没拍）时不写
     if (!r.vecMarks.isEmpty()) {
         rt.vars().update([&](AsmVarsData& d) {
-            QMap<int, AsmMark>& map = (eRole == AsmRole::Target) ? d.mapTargets : d.mapObjects;
+            // 20261013 ZJH Q9c-T3 料进 mapParts（原来「不是目标就是对象」：料的 Mark 会写进对象表，污染下一次计算）
+            QMap<int, AsmMark>& map = eRole == AsmRole::Target ? d.mapTargets : eRole == AsmRole::Part ? d.mapParts : d.mapObjects;
             for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
             d.axisCurrent = r.axis;
         });
@@ -91,7 +93,8 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         // 20261011 ZJH 评审 I6：只在这一拍真有卡槽要跑时上膛——阶段 1 跟拍目标 / 拍对象、阶段 4 跟复检；否则记录工位只空跑一遍定位、记一条什么都没检的 OK
         bool bRecordRuns = false;   // 20261011 ZJH 这一拍有没有只记录卡槽要跑
         for (const AsmSlot& s : slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Record)) {
-            const bool bStageRuns = s.nStage == 4 ? eShot == AsmShot::Recheck : (eShot == AsmShot::Target || eShot == AsmShot::Object);
+            // 20261013 ZJH Q9c-T3 拍料也是来料（阶段 1 卡槽照跑，裁定 Q9c-R12）
+            const bool bStageRuns = s.nStage == 4 ? eShot == AsmShot::Recheck : (eShot == AsmShot::Target || eShot == AsmShot::Object || eShot == AsmShot::Pick);
             if (bStageRuns) bRecordRuns = true;
         }
         if (bRecordRuns) {
@@ -269,6 +272,55 @@ void noteEwmaAim(AsmRuntime& rt, const align::Pose& poseBiasUsed) {
         d.ewma.bAimValid = true;              // 20261012 ZJH 记下令牌
         d.ewma.poseAimBias = poseBiasUsed;    // 20261012 ZJH 这一次扣的 B（复检从它起学）
     });
+}
+
+AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData& v, AsmPickFrame* pFrame, QVector<align::CoordPos>* pAbs, align::Axis3* pAxisShot,
+                      QString* pDetail) {
+    // 20261013 ZJH 料位置按 Mark 序号升序（与校验口径一致：1 个用 1，2 个用 1、2）
+    QVector<AsmPosition> vecParts;
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.eRole == AsmRole::Part) vecParts.push_back(p);
+    }
+    std::stable_sort(vecParts.begin(), vecParts.end(), [](const AsmPosition& a, const AsmPosition& b) { return a.nPoint < b.nPoint; });
+    if (vecParts.isEmpty()) {
+        if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "拍照位置表里没有料位置");
+        return AsmErr::Config;
+    }
+    QVector<align::CoordPos> vecAbs;   // 20261013 ZJH 各料 Mark 的绝对坐标
+    align::Axis3 axisShot;             // 20261013 ZJH 拍料时的轴位（一次拍全部料，取最后一个）
+    for (const AsmPosition& p : vecParts) {
+        const auto it = v.mapParts.constFind(p.nPoint);   // 20261013 ZJH 这一拍的料 Mark
+        if (it == v.mapParts.cend() || !it.value().bValid) {
+            if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」（Mark%2）没有定位成功的 Mark").arg(p.strName).arg(p.nPoint);
+            return AsmErr::MissingMarks;
+        }
+        const AsmMark& m = it.value();
+        align::CalibInfo calib;   // 20261013 ZJH 这个位置那份标定（料按相机的生产用途取，裁定 Q9c-R19）
+        if (!rt.calib().calibFor(p.strCamera, asmCalibRoleOf(def, p), &calib) || !calib.bValid) {
+            if (pDetail) {
+                *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」没有有效标定（相机「%2」；只拍料的相机用标定点标）").arg(p.strName, p.strCamera);
+            }
+            return AsmErr::NoCalib;
+        }
+        align::CoordPos img;   // 20261013 ZJH 像点；标定带镜像时图里的角度先取反（同像素转世界的口径）
+        img.vPos = align::Vec2{m.dX, m.dY};
+        img.dAngle = asmCalibMirrored(calib) ? -m.dAngle : m.dAngle;
+        align::CoordPos pos;   // 20261013 ZJH 平台坐标（相对此刻旋转中心）
+        const align::AlignStatus e = align::imageToPlatform(calib, def.platform, align::CalibMarkPatternMode::Traditional, img, m.axis, &pos);
+        if (e != align::AlignStatus::Ok) {
+            if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」像素换平台失败").arg(p.strName);
+            return AsmErr::ComputeFailed;
+        }
+        vecAbs.push_back(asmPartAbs(pos, m.axis, def.platform.sign));   // 20261013 ZJH 绝对坐标（与拍照轴位无关）
+        axisShot = m.axis;
+    }
+    AsmPickFrame f;   // 20261013 ZJH 料坐标系
+    const AsmErr eF = asmPickFrame(vecAbs, &f, pDetail);
+    if (eF != AsmErr::None) return eF;
+    if (pFrame) *pFrame = f;
+    if (pAbs) *pAbs = vecAbs;
+    if (pAxisShot) *pAxisShot = axisShot;
+    return AsmErr::None;   // 20261013 ZJH 成功
 }
 
 AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail) {

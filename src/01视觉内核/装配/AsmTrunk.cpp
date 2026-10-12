@@ -82,6 +82,11 @@ const QVector<StepSpec>& guidePlaceSpecs() {
         {trunk::kCalibWalk, kTypeCalibWalk, 5, false, false, AsmSection::Calib},
         {trunk::kCalibSolve, kTypeCalibSolve, 5, false, false, AsmSection::Calib},
         {trunk::kCalibSave, kTypeCalibSave, 5, false, false, AsmSection::Calib},
+        // 20261013 ZJH Q9c-T3 拾取段（动作 7 / 8）：阶段 2（核心装配引导，裁定 Q9c-R11）；排在标定段之后——一轮只跑一个动作，
+        // 顺序只决定门的连法；放在最后，没开拾取的老方案主干逐节点不变
+        {trunk::kGatePick, kTypeCondition, 2, false, true, AsmSection::Pick},
+        {trunk::kCapPart, kTypeCapture, 2, false, false, AsmSection::Pick},
+        {trunk::kPickSolve, kTypePick, 2, false, false, AsmSection::Pick},
     };
     return s_vec;   // 20261010 ZJH 返回
 }
@@ -95,8 +100,9 @@ abi::ParamSet gateParams(AsmSection eSection) {
     return ps;                                                                                     // 20261010 ZJH 返回
 }
 
-// 20261010 ZJH 拍照工步的用途（结构参数：目标段拍目标、对象段拍对象）
+// 20261010 ZJH 拍照工步的用途（结构参数：目标段拍目标、对象段拍对象；20261013 ZJH Q9c-T3 拾取段拍料）
 int captureRoleOf(AsmSection eSection) {
+    if (eSection == AsmSection::Pick) return static_cast<int>(AsmRole::Part);                       // 20261013 ZJH 拾取段 → 料
     return static_cast<int>(eSection == AsmSection::Object ? AsmRole::Object : AsmRole::Target);   // 20261010 ZJH 对象段 → 对象，其余 → 目标
 }
 
@@ -153,6 +159,7 @@ bool sectionRuns(AsmSection eSection, AsmAction eAction) {
     case AsmSection::Loop: return eAction == AsmAction::Full;                                      // 20261010 ZJH 全流程（闭环里自己拍对象、计算、下发）
     case AsmSection::Recheck: return eAction == AsmAction::Recheck || eAction == AsmAction::Full;  // 20261010 ZJH 复检、全流程
     case AsmSection::Calib: return eAction == AsmAction::Calibrate;                                // 20261011 ZJH Q2a-T5 只跑在标定
+    case AsmSection::Pick: return eAction == AsmAction::PickTeach || eAction == AsmAction::Pick;   // 20261013 ZJH Q9c-T3 拾取示教、拾取
     }
     return false;   // 20261010 ZJH 越界值：不跑
 }
@@ -166,6 +173,7 @@ QString sectionField(AsmSection eSection) {
     case AsmSection::Loop: return QStringLiteral("doLoop");
     case AsmSection::Recheck: return QStringLiteral("doRecheck");
     case AsmSection::Calib: return QStringLiteral("doCalib");   // 20261011 ZJH Q2a-T5 标定段
+    case AsmSection::Pick: return QStringLiteral("doPick");     // 20261013 ZJH Q9c-T3 拾取段
     }
     return QString();   // 20261010 ZJH 越界值：空
 }
@@ -178,6 +186,7 @@ bool sectionPresent(const AssemblyDef& def, AsmSection eSection) {
     case AsmSection::Object:
     case AsmSection::Compute: return def.hasCore();           // 20261013 ZJH Q9c-T2 只拾取没有核心段
     case AsmSection::Calib: return true;                      // 20261011 ZJH 标定段总在
+    case AsmSection::Pick: return def.hasPick();              // 20261013 ZJH Q9c-T3 拾取段：只拾取恒在，另两种按开关
     }
     return true;   // 20261011 ZJH 越界值：按在算（不凭空拿掉）
 }
@@ -198,6 +207,11 @@ bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy) {
                         ? QCoreApplication::translate("AsmTrunk", "贴装不生成闭环段（零件放下后，上看相机拍不到它）：「全流程」发不了——用「计算」给出放置位姿")
                         : QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
         }
+        return false;
+    }
+    // 20261013 ZJH Q9c-T3 拾取示教 / 拾取要有拾取段
+    if ((eAction == AsmAction::PickTeach || eAction == AsmAction::Pick) && !def.hasPick()) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成拾取段：「%1」发不了——在向导第 1 步按下「拾取」").arg(actionText(eAction));
         return false;
     }
     if (eAction == AsmAction::Recheck && !def.hasRecheck()) {   // 20261013 ZJH Q9c-T2 按模板问
@@ -237,7 +251,7 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
         st.nStage = s.nStage;                      // 20261010 ZJH 阶段
         st.bGate = s.bGate;                        // 20261010 ZJH 是不是门
         // 20261010 ZJH 跑在哪些动作里：头节点全部（20261011 ZJH Q2a-T5 六个），其余按段查表
-        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Calibrate); ++a) {
+        for (int a = static_cast<int>(AsmAction::Target); a <= kAsmMaxAction; ++a) {   // 20261013 ZJH Q9c-T3 上限一处定（原来写死到标定：拾取段的动作清单为空、中枢不核它）
             const AsmAction eA = static_cast<AsmAction>(a);   // 20261010 ZJH 第 a 个动作
             if (s.bHead || sectionRuns(s.eSection, eA)) st.vecActions.push_back(eA);
         }

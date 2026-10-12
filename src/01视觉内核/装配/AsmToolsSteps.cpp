@@ -110,8 +110,8 @@ const QVector<abi::ParamSpec>& AsmCaptureTool::paramSpecs() const {
         role.strGroup = QStringLiteral("拍照");
         role.type = abi::ParamType::Enum;
         role.varDefault = 0;
-        role.lstEnumText = {QStringLiteral("目标"), QStringLiteral("对象")};
-        role.lstEnumValue = {0, 1};
+        role.lstEnumText = {QStringLiteral("目标"), QStringLiteral("对象"), QStringLiteral("料")};   // 20261013 ZJH Q9c-T3 拾取段拍料（标定点不经这里拍）
+        role.lstEnumValue = {0, 1, 3};
         return QVector<abi::ParamSpec>{
             role, intSpec("timeoutMs", QStringLiteral("等图超时"), QStringLiteral("拍照"), 3000, 100, 60000, QStringLiteral(" ms"),
                           QStringLiteral("全部位置一起拍，等最慢的那个；超过就判拍照失败"))};
@@ -140,9 +140,12 @@ abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     if (!pRt) return abi::ToolStatus::ConfigError;
     // 20261011 ZJH Q2a-T7 收尾时交胶囊（各位置结果与拍照轴位照结果表抄）；要拍照，不能离线重算
     AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
-    const AsmRole eRole = m_params.value(QStringLiteral("role")).toInt() == 1 ? AsmRole::Object : AsmRole::Target;   // 20261010 ZJH 用途
+    // 20261010 ZJH 用途；20261013 ZJH Q9c-T3 加料（3）——原来「不是 1 就是目标」，料会被当目标拍、写进目标表
+    const int nRole = m_params.value(QStringLiteral("role")).toInt();
+    const AsmRole eRole = nRole == 1 ? AsmRole::Object : nRole == 3 ? AsmRole::Part : AsmRole::Target;
     AsmCaptureResult r;   // 20261010 ZJH 结果
-    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : AsmShot::Target;   // 20261011 ZJH Q2a-T9 拍照阶段跟着用途
+    // 20261011 ZJH Q2a-T9 拍照阶段跟着用途；20261013 ZJH Q9c-T3 料 → 拾取（开来料预检门）
+    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : eRole == AsmRole::Part ? AsmShot::Pick : AsmShot::Target;
     const bool bOk = captureRole(*pRt, eRole, eShot, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
     putCapture(ctx, r);   // 20261010 ZJH 逐位置多行（失败也写：界面看得见是哪一个没找到）
     // 20261011 ZJH Q2a 评审 I4：卡槽判 NG 是「干成了、判不合格」（同超限、复检超差：状态 Ok + ok 假），不是失败

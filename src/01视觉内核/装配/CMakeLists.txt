@@ -55,6 +55,9 @@ add_library(quartz_assembly STATIC
     # 20261013 ZJH Q9c-T1 拾取数学（料坐标系、朝向分槽、示教与拾取求解；口径照 BV S-PK-01，在以旋转中心为原点的平台坐标里就是刚体运动）
     AsmPick.h
     AsmPick.cpp
+    # 20261013 ZJH Q9c-T3 拾取求解工步（示教写槽 / 拾取求抓取位姿、实轴、判定；只算不走）
+    AsmToolsPick.h
+    AsmToolsPick.cpp
     # 20261010 ZJH Q1-7 触发中枢（动作校验、忙、品种、临时参数下发、完成整理）与 PLC 命令字轮询（握手状态机）
     AsmTriggerHub.h
     AsmTriggerHub.cpp

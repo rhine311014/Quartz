@@ -394,15 +394,17 @@ TEST_CASE("Q1-1 装配定义: 工位 extra 里有 assembly 段才是装配工位
     CHECK(quartz::vision::isAssemblyStation(st2));
 }
 
-TEST_CASE("Q1-1 装配定义: 动作整数只认 1–6（20261011 ZJH Q2a-T5 加 6 标定），文字齐全") {
+TEST_CASE("Q1-1 装配定义: 动作整数只认 1–8（20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 拾取示教、8 拾取），文字齐全") {
     AsmAction e = AsmAction::None;
     CHECK(actionFromInt(5, &e));
     CHECK(e == AsmAction::Full);
     CHECK(actionFromInt(6, &e));
     CHECK(e == AsmAction::Calibrate);
+    CHECK(actionFromInt(8, &e));
+    CHECK(e == AsmAction::Pick);
     CHECK_FALSE(actionFromInt(0, &e));
-    CHECK_FALSE(actionFromInt(7, &e));
-    for (int n = 1; n <= 6; ++n) {
+    CHECK_FALSE(actionFromInt(9, &e));   // 20261013 ZJH Q9c-T3 9 才越界
+    for (int n = 1; n <= kAsmMaxAction; ++n) {
         REQUIRE(actionFromInt(n, &e));
         CHECK_FALSE(actionText(e).isEmpty());
     }

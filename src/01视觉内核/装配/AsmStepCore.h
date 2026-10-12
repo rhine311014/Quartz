@@ -53,6 +53,11 @@ void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out);
 // 20261012 ZJH Q7：bApplyBias 假 = 不加 EWMA 偏置（复检在「理想」位置上算残差，裁定 Q7-R1；计算、闭环照加）
 AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr, bool bApplyBias = true);
 
+// 20261013 ZJH Q9c-T3 料坐标系：位置表里的料按 Mark 序号 → 引擎变量里这一拍的料 Mark → 各自那份标定（asmCalibRoleOf）→ 平台坐标 → 绝对坐标（+ s⊙a）→ 料坐标系。
+// 没有料位置报配置错；Mark 没拍到 / 无效报缺 Mark；标定无效报没有标定；换算失败报计算失败（都点名位置）。pAbs / pAxisShot 可空
+AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData& v, AsmPickFrame* pFrame, QVector<align::CoordPos>* pAbs, align::Axis3* pAxisShot,
+                      QString* pDetail);
+
 // 20261012 ZJH Q7 评审 A-I1：这一次瞄准成了（「计算」的运动输出成了 / 闭环对位收敛）——开着 EWMA 时记下瞄准令牌（这一次扣的 B），
 // 留给贴合之后的复检用一次；关着不碰引擎变量（关着的工位文件不动）。工位线程上调
 void noteEwmaAim(AsmRuntime& rt, const align::Pose& poseBiasUsed);

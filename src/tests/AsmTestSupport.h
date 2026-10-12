@@ -343,11 +343,14 @@ struct AsmStepRig {
     }
 
     // 20261012 ZJH Q9b-T4 自定义位置表：fnScene 先摆场景（相机、目标、对象），位置表按 vecLayout；标定点不补标定（按相机的生产用途补）
+    // 20261013 ZJH Q9c-T3 fnDef 可空：位置表进定义之后、建运行时与主干之前改定义（开拾取段、换模板）
     AsmStepRig(const std::function<void(AsmVirtualScene&)>& fnScene, const QVector<AsmRigPos>& vecLayout, bool bMotion = true,
-               const quartz::align::StageParam& stageIn = quartz::align::StageParam{}) : stage(stageIn) {
+               const quartz::align::StageParam& stageIn = quartz::align::StageParam{},
+               const std::function<void(quartz::assembly::AssemblyDef&)>& fnDef = {}) : stage(stageIn), fnDefHook(fnDef) {
         fnScene(scene);
         init(vecLayout, bMotion);
     }
+    std::function<void(quartz::assembly::AssemblyDef&)> fnDefHook;   // 20261013 ZJH Q9c-T3 改定义的钩子（init 里用一次）
 
     // 20261012 ZJH Q9b-T4 两个构造的共同部分（原构造的后半段）
     void init(const QVector<AsmRigPos>& vecLayout, bool bMotion) {
@@ -380,6 +383,7 @@ struct AsmStepRig {
             def.vecPositions.push_back(pos);
             pPort->bind(pos.strStation, lp.nCam, lp.nScenePoint, lp.bTargetMark);
         }
+        if (fnDefHook) fnDefHook(def);   // 20261013 ZJH Q9c-T3 改定义（开拾取段、换模板）
         pRt = std::make_shared<quartz::assembly::AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
         QStringList lstWarn;
         pRt->open(&lstWarn);

@@ -193,7 +193,109 @@ bool getMarks(const QJsonObject& o, const QString& strKey, QMap<int, AsmMark>* p
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261013 ZJH Q9c-T3 拾取段 → JSON（示教槽只写示教过的；记下的抓取位、最近一次拾取只在有时写）
+bool pickToJson(const AsmPickVars& p, QJsonObject* pOut, QString* pErr) {
+    QJsonObject o;            // 20261013 ZJH 拾取段
+    QJsonArray arrSlots;      // 20261013 ZJH 示教过的槽
+    for (int k = 0; k < p.vecSlots.size(); ++k) {
+        const AsmPickTeach& t = p.vecSlots.at(k);
+        if (!t.bValid) continue;   // 20261013 ZJH 没示教的槽不写
+        const QString strPath = QStringLiteral("pick.slots[%1]").arg(k);   // 20261013 ZJH 报错路径
+        QJsonObject s;   // 20261013 ZJH 这一槽
+        s.insert(QStringLiteral("slot"), k);
+        if (!putTriple(&s, QStringLiteral("origin"), t.frame.vOrigin.dX, t.frame.vOrigin.dY, t.frame.dDeg, strPath, pErr)) return false;   // 20261013 ZJH 料坐标系（d = 朝向）
+        if (!putNum(&s, QStringLiteral("span"), t.frame.dSpanMm, strPath, pErr)) return false;
+        s.insert(QStringLiteral("marks"), t.frame.nMarks);
+        if (!putTriple(&s, QStringLiteral("grip"), t.axisGrip.dX, t.axisGrip.dY, t.axisGrip.dD, strPath, pErr)) return false;   // 20261013 ZJH 抓取位
+        s.insert(QStringLiteral("tsMs"), static_cast<double>(t.nTsMs));
+        arrSlots.append(s);
+    }
+    if (!arrSlots.isEmpty()) o.insert(QStringLiteral("slots"), arrSlots);
+    if (p.bHasGrip) {   // 20261013 ZJH 记下的抓取位
+        if (!putTriple(&o, QStringLiteral("grip"), p.axisGrip.dX, p.axisGrip.dY, p.axisGrip.dD, QStringLiteral("pick"), pErr)) return false;
+        o.insert(QStringLiteral("gripTsMs"), static_cast<double>(p.nGripMs));
+    }
+    if (p.bHasLast) {   // 20261013 ZJH 最近一次拾取
+        QJsonObject l;
+        if (!putTriple(&l, QStringLiteral("axis"), p.axisLast.dX, p.axisLast.dY, p.axisLast.dD, QStringLiteral("pick.last"), pErr)) return false;
+        if (!putTriple(&l, QStringLiteral("dev"), p.poseLastDev.dX, p.poseLastDev.dY, p.poseLastDev.dDeg, QStringLiteral("pick.last"), pErr)) return false;
+        l.insert(QStringLiteral("slot"), p.nLastSlot);
+        l.insert(QStringLiteral("tsMs"), static_cast<double>(p.nLastMs));
+        o.insert(QStringLiteral("last"), l);
+    }
+    *pOut = o;     // 20261013 ZJH 全部写成才交出
+    return true;
+}
+
+// 20261013 ZJH Q9c-T3 读一个 0…nMax 的整数（JSON 里是数）
+bool getIntIn(const QJsonObject& o, const QString& strKey, const QString& strPath, int nMin, int nMax, int* pOut, QString* pErr) {
+    double dV = *pOut;   // 20261013 ZJH 缺键保持原值
+    if (!getNum(o, strKey, strPath, &dV, pErr)) return false;
+    if (!(dV >= nMin && dV <= nMax) || dV != std::floor(dV)) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是 %2–%3 的整数").arg(strPath + QLatin1Char('.') + strKey).arg(nMin).arg(nMax));
+    }
+    *pOut = static_cast<int>(dV);   // 20261013 ZJH 范围内：精确
+    return true;
+}
+
+// 20261013 ZJH Q9c-T3 JSON → 拾取段（缺键 = 缺省；读坏返回 false 并点名）
+bool pickFromJson(const QJsonObject& o, AsmPickVars* pOut, QString* pErr) {
+    AsmPickVars p;   // 20261013 ZJH 缺省起
+    if (o.contains(QStringLiteral("slots"))) {
+        const QJsonValue vSlots = o.value(QStringLiteral("slots"));
+        if (!vSlots.isArray()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「pick.slots」应当是数组"));
+        const QJsonArray arr = vSlots.toArray();
+        for (int i = 0; i < arr.size(); ++i) {
+            const QString strPath = QStringLiteral("pick.slots[%1]").arg(i);   // 20261013 ZJH 报错路径
+            if (!arr.at(i).isObject()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是对象").arg(strPath));
+            const QJsonObject s = arr.at(i).toObject();
+            int nSlot = -1;   // 20261013 ZJH 槽号（必填）
+            if (!s.contains(QStringLiteral("slot"))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺槽号").arg(strPath));
+            if (!getIntIn(s, QStringLiteral("slot"), strPath, 0, kAsmPickSlots - 1, &nSlot, pErr)) return false;
+            if (p.vecSlots.at(nSlot).bValid) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「pick.slots」里槽 %1 出现了两次").arg(nSlot));
+            AsmPickTeach t;   // 20261013 ZJH 这一槽
+            t.bValid = true;
+            if (!getTriple(s, QStringLiteral("origin"), strPath, &t.frame.vOrigin.dX, &t.frame.vOrigin.dY, &t.frame.dDeg, pErr)) return false;
+            if (!getNum(s, QStringLiteral("span"), strPath, &t.frame.dSpanMm, pErr)) return false;
+            t.frame.nMarks = 1;
+            if (!getIntIn(s, QStringLiteral("marks"), strPath, 1, kAsmMaxPartMarks, &t.frame.nMarks, pErr)) return false;
+            if (!getTriple(s, QStringLiteral("grip"), strPath, &t.axisGrip.dX, &t.axisGrip.dY, &t.axisGrip.dD, pErr)) return false;
+            double dTs = 0.0;
+            if (!getNum(s, QStringLiteral("tsMs"), strPath, &dTs, pErr)) return false;
+            if (!msOf(dTs, strPath + QStringLiteral(".tsMs"), &t.nTsMs, pErr)) return false;
+            p.vecSlots[nSlot] = t;
+        }
+    }
+    if (o.contains(QStringLiteral("grip"))) {   // 20261013 ZJH 记下的抓取位
+        p.bHasGrip = true;
+        if (!getTriple(o, QStringLiteral("grip"), QStringLiteral("pick"), &p.axisGrip.dX, &p.axisGrip.dY, &p.axisGrip.dD, pErr)) return false;
+        double dTs = 0.0;
+        if (!getNum(o, QStringLiteral("gripTsMs"), QStringLiteral("pick"), &dTs, pErr)) return false;
+        if (!msOf(dTs, QStringLiteral("pick.gripTsMs"), &p.nGripMs, pErr)) return false;
+    }
+    if (o.contains(QStringLiteral("last"))) {   // 20261013 ZJH 最近一次拾取
+        QJsonObject l;
+        if (!getObj(o, QStringLiteral("last"), QStringLiteral("pick"), &l, pErr)) return false;
+        p.bHasLast = true;
+        if (!getTriple(l, QStringLiteral("axis"), QStringLiteral("pick.last"), &p.axisLast.dX, &p.axisLast.dY, &p.axisLast.dD, pErr)) return false;
+        if (!getTriple(l, QStringLiteral("dev"), QStringLiteral("pick.last"), &p.poseLastDev.dX, &p.poseLastDev.dY, &p.poseLastDev.dDeg, pErr)) return false;
+        if (!getIntIn(l, QStringLiteral("slot"), QStringLiteral("pick.last"), 0, kAsmPickSlots - 1, &p.nLastSlot, pErr)) return false;
+        double dTs = 0.0;
+        if (!getNum(l, QStringLiteral("tsMs"), QStringLiteral("pick.last"), &dTs, pErr)) return false;
+        if (!msOf(dTs, QStringLiteral("pick.last.tsMs"), &p.nLastMs, pErr)) return false;
+    }
+    *pOut = p;     // 20261013 ZJH 全部读成才交出
+    return true;
+}
+
 }   // namespace
+
+bool AsmPickVars::isEmpty() const {
+    for (const AsmPickTeach& t : vecSlots) {
+        if (t.bValid) return false;   // 20261013 ZJH 有一槽示教过
+    }
+    return !bHasGrip && !bHasLast;    // 20261013 ZJH 也没记抓取位、没拾取过
+}
 
 align::OffsetEntry AsmVarsData::offsetGroup(int nGroup) const {
     if (nGroup < 0 || nGroup >= vecOffsetGroups.size()) return align::OffsetEntry{};   // 20261011 ZJH 越界：零补偿
@@ -205,6 +307,7 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     o.insert(QStringLiteral("version"), 2);   // 20261010 ZJH 格式版本（20261011 ZJH Q2a-T2 升 2：补偿表 25 组 + 基础 + 目标）
     if (!putMarks(&o, QStringLiteral("targets"), mapTargets, pErr)) return false;
     if (!putMarks(&o, QStringLiteral("objects"), mapObjects, pErr)) return false;
+    if (!mapParts.isEmpty() && !putMarks(&o, QStringLiteral("parts"), mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料：空不写（老文件逐字节不变）
     // 20261011 ZJH Q2a-T2 补偿表：25 组，每组一个 {x, y, d}；旧的单个 offset 键不再写
     QJsonArray arrGroups;   // 20261011 ZJH 补偿表
     for (int i = 0; i < vecOffsetGroups.size(); ++i) {
@@ -249,6 +352,12 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
         }
         o.insert(QStringLiteral("ewma"), oEwma);
     }
+    // 20261013 ZJH Q9c-T3 拾取段：全空不写
+    if (!pick.isEmpty()) {
+        QJsonObject oPick;
+        if (!pickToJson(pick, &oPick, pErr)) return false;
+        o.insert(QStringLiteral("pick"), oPick);
+    }
     *pOut = o;     // 20261010 ZJH 全部写成才交出
     return true;   // 20261010 ZJH 成功
 }
@@ -259,12 +368,14 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("targets"), QStringLiteral("objects"), QStringLiteral("offset"),
                                            QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent"),
                                            QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset"),
-                                           QStringLiteral("ewma")};   // 20261012 ZJH Q7
+                                           QStringLiteral("ewma"),   // 20261012 ZJH Q7
+                                           QStringLiteral("parts"), QStringLiteral("pick")};   // 20261013 ZJH Q9c-T3
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 留着
     }
     if (!getMarks(o, QStringLiteral("targets"), &d.mapTargets, pErr)) return false;
     if (!getMarks(o, QStringLiteral("objects"), &d.mapObjects, pErr)) return false;
+    if (!getMarks(o, QStringLiteral("parts"), &d.mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料（缺键 = 空）
     // 20261011 ZJH Q2a-T2 补偿表：有 offsetGroups 就按它（不足 25 组补零、超过报错）；只有 Q1 的单个 offset 时当第 0 组
     if (o.contains(QStringLiteral("offsetGroups"))) {
         const QJsonValue vGroups = o.value(QStringLiteral("offsetGroups"));   // 20261011 ZJH 原值
@@ -308,6 +419,20 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
         }
         if (!strEwmaErr.isEmpty() && pWarn) {
             *pWarn = QCoreApplication::translate("AsmVars", "引擎变量的 EWMA 偏置段读不进来（%1），这一段按空起（B 重新学），其余照常").arg(strEwmaErr);
+        }
+    }
+    // 20261013 ZJH Q9c-T3 拾取段：读坏只丢这一段、说一声（同 EWMA 段：不能连坐补偿表与 Mark）——示教要重做
+    if (o.contains(QStringLiteral("pick"))) {
+        QString strPickErr;   // 20261013 ZJH 这一段的原因
+        const QJsonValue vPick = o.value(QStringLiteral("pick"));
+        if (!vPick.isObject()) {
+            strPickErr = QCoreApplication::translate("AsmVars", "引擎变量「pick」应当是对象");
+        } else {
+            pickFromJson(vPick.toObject(), &d.pick, &strPickErr);   // 20261013 ZJH 全部读成才写出：读坏时 d.pick 留缺省
+        }
+        if (!strPickErr.isEmpty() && pWarn) {
+            const QString strMsg = QCoreApplication::translate("AsmVars", "引擎变量的拾取段读不进来（%1），这一段按空起（拾取要重新示教），其余照常").arg(strPickErr);
+            *pWarn = pWarn->isEmpty() ? strMsg : *pWarn + QStringLiteral("；") + strMsg;   // i18n: skip（两句原因拼接）
         }
     }
     *pOut = d;     // 20261010 ZJH 全部读成才交出

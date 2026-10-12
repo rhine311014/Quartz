@@ -146,7 +146,7 @@ TEST_CASE("Q1-5 动作门控: 动作 1–6 只跑本动作那几段，其余记�
     }
 }
 
-TEST_CASE("Q1-5 动作门控: 动作 0 六个门全关、工步全不适用；动作值 7 在参数层就被拒") {
+TEST_CASE("Q1-5 动作门控: 动作 0 六个门全关、工步全不适用；动作值 9 在参数层就被拒（20261013 ZJH Q9c-T3 7 / 8 是拾取）") {
     EngineRig rig;
     const RunReport rep = rig.runAction(0, 1);
     for (const QString& strStep : {trunk::kCapTarget, trunk::kCapObject, trunk::kPixelToWorld, trunk::kCompensate, trunk::kAlignSolve, trunk::kJudge, trunk::kMotionOut, trunk::kLoop, trunk::kRecheck,
@@ -157,7 +157,7 @@ TEST_CASE("Q1-5 动作门控: 动作 0 六个门全关、工步全不适用；�
         CHECK_FALSE(pNr->strErr.contains(QStringLiteral("落空")));
     }
     ParamSet ps;
-    ps.set(QStringLiteral("action"), 7);   // 20261011 ZJH Q2a-T5：6 是标定，7 才越界
+    ps.set(QStringLiteral("action"), 9);   // 20261011 ZJH Q2a-T5：6 是标定；20261013 ZJH Q9c-T3 7 / 8 是拾取示教 / 拾取，9 才越界
     QString strErr;
     CHECK_FALSE(FlowEngine::applyParams(rig.inst, trunk::kAction, ps, &strErr));
 }

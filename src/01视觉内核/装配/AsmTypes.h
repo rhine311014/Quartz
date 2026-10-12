@@ -14,7 +14,12 @@ enum class AsmAction : int {
     Recheck = 4,   // 20261010 ZJH 复检
     Full = 5,      // 20261010 ZJH 全流程：拍目标 → 闭环对位 → 复检
     Calibrate = 6, // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
+    // 20261013 ZJH Q9c-T3 拾取段两个动作（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §4、裁定 Q9c-R6）
+    PickTeach = 7, // 20261013 ZJH 拾取示教：拍料 → 料坐标系 + 抓取位 → 写进当前朝向那一槽
+    Pick = 8,      // 20261013 ZJH 拾取：拍料 → 选槽 → 求抓取位姿（只算不走，同「计算」）
 };
+// 20261013 ZJH Q9c-T3 可下发动作的上限（actionFromInt、头节点参数枚举、主干清单的动作循环共用一处，裁定 Q9c-R20）
+inline constexpr int kAsmMaxAction = static_cast<int>(AsmAction::Pick);
 
 // 20261010 ZJH 触发来源（工步追踪里记一笔，界面按它显示）
 enum class AsmSource : int {
@@ -80,7 +85,10 @@ enum class AsmShot : int {
     Object = 1,    // 20261011 ZJH 拍对象（含闭环里每轮的重拍）
     Recheck = 2,   // 20261011 ZJH 复检
     Calib = 3,     // 20261011 ZJH 标定走位（卡槽一个都不跑：标定不是生产，走位时工件不在正常位置）
+    Pick = 4,      // 20261013 ZJH Q9c-T3 拾取（拍料）：算来料，开来料预检门（裁定 Q9c-R12）
 };
+// 20261013 ZJH Q9c-T3 拍照阶段的上限（卡槽阶段节点的参数枚举用它）
+inline constexpr int kAsmMaxShot = static_cast<int>(AsmShot::Pick);
 
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
 inline constexpr int kAsmMaxPositions = 16;
@@ -95,7 +103,7 @@ QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
 
-// 20261010 ZJH 整数 → 动作：只认 1–6（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定）
+// 20261010 ZJH 整数 → 动作：只认 1–kAsmMaxAction（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 / 8）
 bool actionFromInt(int nValue, AsmAction* pOut);
 // 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
 bool sourceFromInt(int nValue, AsmSource* pOut);

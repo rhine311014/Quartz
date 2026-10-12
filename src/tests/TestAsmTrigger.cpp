@@ -179,15 +179,18 @@ TEST_CASE("Q1-7 中枢: 合法动作经临时参数下发（动作、来源、�
     CHECK(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH 放开后能再触发
 }
 
-TEST_CASE("Q1-7 中枢: 动作 0 / 7 回未知命令、不下发") {
+TEST_CASE("Q1-7 中枢: 动作 0 / 9 回未知命令、不下发；没生成拾取段时 7 回「工位没生成这一段」（20261013 ZJH Q9c-T3）") {
     HubRig rig;
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
     CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::None, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
     CHECK(eErr == AsmErr::UnknownCommand);
-    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(7), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261011 ZJH Q2a-T5：6 是标定
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{static_cast<AsmAction>(9), AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261011 ZJH Q2a-T5：6 是标定；20261013 ZJH Q9c-T3 9 才越界
     CHECK(eErr == AsmErr::UnknownCommand);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::PickTeach, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261013 ZJH Q9c-T3 认得、但这个工位没拾取段
+    CHECK(eErr == AsmErr::SectionAbsent);
+    CHECK(strMsg.contains(QStringLiteral("拾取段")));
     CHECK(rig.port.requests() == 0);
     CHECK_FALSE(rig.pHub->busy());
 }

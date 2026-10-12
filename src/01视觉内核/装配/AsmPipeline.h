@@ -5,6 +5,7 @@
 // 数据在步与步之间用结构体传：点号升序、目标对象等长；a0（输出基准轴位）显式放在世界点里（Q1 是隐式取「最后一个对象」）。
 #include "AsmCompute.h"   // AsmPointIn、AsmComputeIn、AsmComputeOut、AsmErr
 #include "AsmCalibCore.h" // 20261011 ZJH Q2a-T5 本轮上下文里的标定走位与求解结果
+#include "AsmPick.h"      // 20261013 ZJH Q9c-T3 本轮上下文里的料坐标系与示教
 #include "AlignIterate.h"  // align::AlignPrecision
 #include "AlignSpecialOffset.h"  // align::EightShapeParam
 #include <QString>
@@ -94,6 +95,12 @@ struct AsmRound {
     AsmCalibWalk               calibWalk;              // 走位记录（各相机的像点与轴位）
     bool                       bCalibSolved = false;   // 标定求解算完
     QVector<AsmCalibCamResult> vecCalib;               // 各相机的求解结果
+    // 20261013 ZJH Q9c-T3 拾取段：拾取求解用的料坐标系与那一槽示教（重放从它们起算）
+    bool          bPicked = false;   // 拾取求解算过（动作 8）
+    AsmPickFrame  pickFrame;         // 此刻的料坐标系
+    AsmPickTeach  pickTeach;         // 用的那一槽示教
+    align::Axis3  pickAxisShot;      // 拍料时的轴位（实轴增量的起点）
+    int           nPickSlot = 0;     // 用的槽
 };
 
 // 20261011 ZJH ① 像素→世界：形状与点号配对、标定有效、定位成功逐点核对（点名第一处），平台只收 XYD

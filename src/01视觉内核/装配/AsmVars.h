@@ -5,6 +5,7 @@
 // 线程：工位线程 update / save，界面线程 snapshot；全部在一把锁里，快照永远是某一次 update 之后的完整状态
 #include "AlignTypes.h"   // align::Axis3、Pose、OffsetEntry
 #include "AsmEwma.h"      // 20261012 ZJH Q7：EWMA 偏置的状态（按工位 × 品种存）
+#include "AsmPick.h"      // 20261013 ZJH Q9c-T3 示教槽（AsmPickTeach、kAsmPickSlots）
 #include <QJsonObject>
 #include <QMap>
 #include <QMutex>
@@ -33,10 +34,27 @@ struct AsmMark {
     QString      strPosition;      // 拍照位置名
 };
 
+// 20261013 ZJH Q9c-T3 拾取段的引擎变量（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.4–§3.5）：
+// 4 槽示教、记下的抓取位、最近一次拾取。JSON 键 pick，全空不写（没开拾取的工位文件逐字节不变）
+struct AsmPickVars {
+    QVector<AsmPickTeach> vecSlots = QVector<AsmPickTeach>(kAsmPickSlots);   // 各槽示教（不分槽时只用 0 槽）
+    bool         bHasGrip = false;   // 记下了抓取位（示教用掉就清，裁定 Q9c-R5）
+    align::Axis3 axisGrip;           // 记下的抓取位（虚拟 XYD 轴位）
+    qint64       nGripMs = 0;        // 记下的时刻（墙钟毫秒）
+    bool         bHasLast = false;   // 拾取过
+    align::Axis3 axisLast;           // 最近一次的抓取位姿（虚拟 XYD）
+    align::Pose  poseLastDev;        // 最近一次料相对示教的偏差（平台坐标）
+    int          nLastSlot = 0;      // 最近一次用的槽
+    qint64       nLastMs = 0;        // 最近一次的时刻
+    // 20261013 ZJH 全空：没示教、没记抓取位、没拾取过（JSON 不写 pick 键）
+    bool isEmpty() const;
+};
+
 // 20261010 ZJH 一个工位 × 品种的引擎变量
 struct AsmVarsData {
     QMap<int, AsmMark> mapTargets;      // 点号 → 目标 Mark
     QMap<int, AsmMark> mapObjects;      // 点号 → 对象 Mark
+    QMap<int, AsmMark> mapParts;        // 20261013 ZJH Q9c-T3 料 Mark 序号 → 料 Mark（JSON 键 parts，空不写）
     // 20261011 ZJH Q2a-T2：补偿表（下标 = 组号，缺省 25 组全零）、基础补偿、目标补偿（原 Q1 的单个 offset 读进来当第 0 组）
     QVector<align::OffsetEntry> vecOffsetGroups = QVector<align::OffsetEntry>(kAsmOffsetGroups);   // 补偿表（mm / 度）
     align::OffsetEntry          baseOffset;     // 基础补偿（与组号无关，叠加）
@@ -49,6 +67,7 @@ struct AsmVarsData {
     align::Axis3       axisCurrent;     // 当前轴位（最近一次读到 / 下发到位的）
     // 20261012 ZJH Q7 贴后复检闭环的 EWMA 偏置（B、件数、最近一次 E、时刻）。JSON 键 ewma，全零时不写（关着的工位文件逐字节不变，裁定 Q7-R4）
     AsmEwmaState       ewma;
+    AsmPickVars        pick;            // 20261013 ZJH Q9c-T3 拾取段（示教槽、记下的抓取位、最近一次拾取）
     QJsonObject        extra;           // 不认识的键（往返不丢）
 
     // 20261011 ZJH Q2a-T2 按组号取补偿：越界（含 −1）给零补偿
