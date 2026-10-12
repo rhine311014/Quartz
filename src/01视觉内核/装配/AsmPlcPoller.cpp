@@ -21,6 +21,9 @@ AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase
     // 20261010 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写 PLC），写在轮询线程上做
     if (m_pHub) {
         m_nListener = m_pHub->addListener([this](const AsmCompletion& c) {
+            // 20261012 ZJH Q9a 评审 A-I7：只收 PLC 命令字的那一单（中枢上只有本轮询器发「PLC」来源）。别的来源的完成会把「最后一次」冲掉，
+            // 本单就再也认不出、轮询器一直卡在「忙」
+            if (c.req.eSource != AsmSource::Plc) return;
             QMutexLocker lock(&m_mutex);
             m_bHaveDone = true;
             m_done = c;

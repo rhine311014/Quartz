@@ -153,6 +153,12 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             align::AxisVec ax;                                         // 20261012 ZJH 只为核逆解
             const align::AlignStatus e = align::stageInverse(def.stage, pose, &ax);
             if (e == align::AlignStatus::Ok) continue;
+            // 20261012 ZJH Q9a 评审 B-2：机械手是「够不着」，建议也换成机械手的说法（UVW 才是转角）
+            if (def.stage.eKind == align::StageKind::Robot) {
+                *pWhy = QCoreApplication::translate("AsmToolsCalib", "标定%1第 %2 点机械手够不着：%3（机械手没动；把走位步长收小、换个基准位置，或把工作范围放宽）")
+                            .arg(strWhat).arg(static_cast<int>(i) + 1).arg(asmStageInverseError(def.stage, pose, e));
+                return false;
+            }
             *pWhy = QCoreApplication::translate("AsmToolsCalib", "标定%1第 %2 点平台转不到：%3（平台没动；把转角步长收小或把允许转角调大）")
                         .arg(strWhat).arg(static_cast<int>(i) + 1).arg(asmStageInverseError(def.stage, pose, e));
             return false;
@@ -221,7 +227,12 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         QString strMove;         // 20261011 ZJH 下发失败的原因
         if (!pMotion->moveAbsolute(target, s.nMoveMs, &bStop, &bTimeout, &strMove)) {
             *peErr = bStop.load() ? AsmErr::Aborted : (bTimeout ? AsmErr::MotionTimeout : AsmErr::Config);
-            *pstrErr = bStop.load() ? strAborted : strMove;
+            // 20261012 ZJH Q9a 评审 A-I6：机械手被停的是「等」，它可能还在走——保留运动输出的原话，不说「平台停在第 N 步」
+            if (bStop.load() && def.stage.eKind == align::StageKind::Robot) {
+                *pstrErr = QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 步被中止：%2").arg(nThis).arg(strMove);
+            } else {
+                *pstrErr = bStop.load() ? strAborted : strMove;
+            }
             noteStep(false, *pstrErr);
             return false;
         }

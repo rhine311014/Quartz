@@ -749,11 +749,11 @@ bool AssemblyDef::validate(QString* pErr) const {
                                 : stage.eKind == align::StageKind::Robot ? QCoreApplication::translate("AssemblyDef", "机械手")
                                                                          : QStringLiteral("θXY");
         if (platform.sign.nX != 1 || platform.sign.nY != 1 || platform.sign.nD != 1) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）")
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）")
                                   .arg(strKind).arg(platform.sign.nX).arg(platform.sign.nY).arg(platform.sign.nD));
         }
         if (platform.eDDrive != align::DDriveType::Direct) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "直线驱动只对 XYθ 平台有意义，%1 平台要用直接驱动").arg(strKind));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "直线驱动只对 XYθ 平台有意义，运控平台（%1）要用直接驱动").arg(strKind));
         }
         int nBad = -1;                                                   // 20261011 ZJH 问题轴
         align::StageParamIssue eIssue = align::StageParamIssue::None;   // 20261011 ZJH 问题种类
@@ -761,7 +761,7 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261012 ZJH Q4 评审 A-10：要有运动输出（仿真或 PLC）——没有运动输出时拍照轴位按 0 算，非线性平台的实轴目标 IK(A) 只在虚拟零位拍照时才对，
         // PLC 若照 XYθ 的习惯拿回复当增量用就成了「对偏差直接逆解」
         if (motion.eKind == AsmMotionKind::None) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 平台要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
         }
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
@@ -800,6 +800,11 @@ bool AssemblyDef::validate(QString* pErr) const {
                               .arg(motion.nBase).arg(nSpan).arg(nMaxBase));
     }
     if (motion.nTimeoutMs <= 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "等到位超时 %1 ms 不合法").arg(motion.nTimeoutMs));
+    // 20261012 ZJH Q9a 评审 A-M8：走机械手时等到位的总时限要比等应答长（应答之后还要走）；短了 MOVE 发出去却几乎必报超时
+    if (motion.eKind == AsmMotionKind::Robot && motion.nTimeoutMs < motion.robot.nAckTimeoutMs + kAsmRobotMinMoveMs) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走机械手时等到位超时 %1 ms 太短：要比等应答的时限 %2 ms 至少多 %3 ms（应答之后机械手还要走）")
+                              .arg(motion.nTimeoutMs).arg(motion.robot.nAckTimeoutMs).arg(kAsmRobotMinMoveMs));
+    }
     // 20261010 ZJH 走到率 (0, 1.5]：0 永远到不了、太大会来回震荡
     if (!(motion.sim.dGain > 0.0 && motion.sim.dGain <= 1.5)) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "仿真平台走到率 %1 不合法（0–1.5）").arg(motion.sim.dGain));
@@ -820,9 +825,15 @@ bool AssemblyDef::validate(QString* pErr) const {
     // 20261012 ZJH ⑨b Q9a-T4 机器人请求：要文本通道、不与机械手运动输出同一条（裁定 Q9a-R5）、关键字与回复模板合法
     if (robotReq.bEnabled) {
         if (robotReq.strChannel.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "机器人请求开着却没选文本通道"));
+        // 20261012 ZJH Q9a 评审 B-M2：外部触发来源一个工位一个（向导里本就单选）——两个都开时向导只显示 PLC，动一下 PLC 通道就把机器人请求静默关掉
+        if (plc.bEnabled) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发与机器人请求不能同时开：一个装配工位只认一个外部触发来源（界面上的按钮不算）"));
+        }
+        // 20261012 ZJH Q9a 评审 B-M7：说清真实的机理与改法
         if (motion.eKind == AsmMotionKind::Robot && robotReq.strChannel.trimmed() == motion.strChannel.trimmed()) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "机器人请求与机械手运动输出不能用同一条文本通道「%1」"
-                                                         "（迟到的到位行会被当成请求、请求会被运动的应答吞掉；机器人程序开两个 socket）")
+                                                         "（到位行会被请求监听取走、机械手的请求会在下发前被丢掉或被当成运动的应答）："
+                                                         "在方案通信段再配一条文本通道，机器人程序开两个 socket")
                                   .arg(robotReq.strChannel));
         }
         QString strReqErr;   // 20261012 ZJH 关键字或模板哪里不对
@@ -994,6 +1005,11 @@ bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int n
     storeAssemblyDef(pSt, def);                  // 20261010 ZJH 写回工位 extra
     pSol->markDirty();                           // 20261010 ZJH 置脏（关程序时提示保存）
     return true;   // 20261010 ZJH 成功
+}
+
+align::AxisSign asmControllerSign(const AssemblyDef& def) {
+    // 20261012 ZJH Q9a 评审 A-I4：机械手平台 = 控制器轴向（控制器 X / Y / Rz = 轴向 ⊙ 平台）；别的平台照平台坐标
+    return def.stage.eKind == align::StageKind::Robot ? def.stage.robot.sign : align::AxisSign{1, 1, 1};
 }
 
 }   // namespace quartz::assembly

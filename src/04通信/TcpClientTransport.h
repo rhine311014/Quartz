@@ -24,6 +24,8 @@ public:
     bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
     // 20261005 ZJH BV 复刻 S-FRM-05：丢掉 Qt 缓冲与内核里已经到了的字节（零等待地问一次内核），返回丢弃的字节数
     qint64    discardInput() override;
+    // 20261012 ZJH Q9a 评审 A-I3：对端发完就关时 socket 已断但缓冲里还有字节——不看连没连，把 Qt 缓冲里已有的读出来
+    qint64    readLeftover(QByteArray* pBuf) override;
 
     QString host() const { return m_strHost; }   // 20260913 ZJH 日志与错误文案要带上「连的是谁」
     quint16 port() const { return m_nPort; }

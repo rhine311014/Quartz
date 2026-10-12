@@ -38,6 +38,9 @@ struct AsmSimDef {
     QJsonObject  scene;         // 虚拟场景（AsmSceneRenderer 读；空 = 不画）
 };
 
+// 20261012 ZJH Q9a 评审 A-M8：运动输出走机械手时，等到位的总时限至少比等应答的时限多这么多（ms；应答之后机械手还要走）
+inline constexpr int kAsmRobotMinMoveMs = 500;
+
 // 20261010 ZJH 运动输出适配器的设置（设计 §5.7）
 struct AsmMotionDef {
     AsmMotionKind eKind = AsmMotionKind::None;   // 种类
@@ -158,5 +161,8 @@ bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int n
 // 20261012 ZJH Q8 把机台设置写回方案（置脏，随方案存盘）。没给方案、工位不在、不是装配工位、读不出、设置校验不过都返回 false 且方案不动；
 // 没变返回 true、不置脏
 bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const AsmMachineDef& machine, QString* pErr);
+// 20261012 ZJH Q9a 评审 A-I4：对外（机器人请求的回复）说偏差 / 残差用的轴向——机械手平台是控制器轴向（与回复里的 x / y / rz 同一个坐标系），
+// 别的平台 (+1, +1, +1)（照平台坐标，同 PLC 结果块）
+align::AxisSign asmControllerSign(const AssemblyDef& def);
 
 }   // namespace quartz::assembly

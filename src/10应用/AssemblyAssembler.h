@@ -43,6 +43,10 @@ public:
     bool build(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr);
     // 20261010 ZJH SolutionAssembler::startAll 之后：起 PLC 命令字轮询
     bool start(QString* pErr);
+    // 20261012 ZJH Q9a 评审 A-I8：顶栏「启动」（不重装）之前调——「停止」走拆工位钩子把接线整批退役了，运行器与通道还是这一代的：
+    // 接线不在、方案里又有装配工位时按方案重接（prepare + build，不重建运行器与通道）；接线还在（刚装配过、没起）什么都不做。
+    // 原来顶栏「停止 → 启动」与「开机不自动运行」之后机器人请求监听、PLC 命令字轮询再也起不来
+    bool rewireForStart(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr);
     // 20261010 ZJH 停 PLC 轮询（运行时保留）
     void stop();
     // 20261010 ZJH 拆工位之前：停轮询、中止在跑的动作并等收尾、运行时出目录、关端口

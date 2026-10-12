@@ -999,7 +999,7 @@ int main(int argc, char* argv[]) {
     // 的是「运行中」，界面从第一眼起就和事实一致；放到 assembleAndStart 之前的话会先显示「已停止」，要等第一条
     // 记录来才纠正过来
     window.setRunControl(
-        [&assembler, &linkAsm, &alignAsm, &editor](QString* pErrStart) {
+        [&assembler, &linkAsm, &alignAsm, &editor, &solution](QString* pErrStart) {
             // 20261004 ZJH 改了就生效：调机时画布改过结构、运行还按旧流程装着（产线停着时编辑器不重装，免得编辑时卡），
             // 启动前先按新流程重装——否则启动起来跑的是旧流程。失败就不启动，原因随启动失败一起报出来
             if (!editor.flushRuntimeBeforeStart(pErrStart)) return false;
@@ -1011,11 +1011,30 @@ int main(int argc, char* argv[]) {
                 if (pErrStart) *pErrStart = QCoreApplication::translate("quartz::app::main", "方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用");
                 return false;
             }
+            // 20261012 ZJH Q9a 评审 A-I8：「停止」的拆工位钩子把装配工位的接线整批退役了——不重装就「启动」时按方案重接
+            //（运行器与通道还是这一代的）。原来顶栏「停止 → 启动」、开机不自动运行之后，机器人请求监听与 PLC 命令字轮询再也起不来
+            if (s_pAsmAsm) {
+                QString strAsmErr;   // 20261012 ZJH 重接失败的原因
+                if (!s_pAsmAsm->rewireForStart(solution, assembler, &strAsmErr)) {
+                    if (pErrStart) *pErrStart = QCoreApplication::translate("quartz::app::main", "装配工位装配失败：%1").arg(strAsmErr);
+                    return false;
+                }
+            }
             // 20260914 ZJH HC7：链路先起、工位后起，与 assembleAndStart 里同一个理由
             if (!linkAsm.start(pErrStart)) return false;
             if (!assembler.startAll(pErrStart)) {
                 linkAsm.stop();   // 20260929 ZJH ③ 修复（P0-2）：启动失败链路跟着停（同 assembleAndStart）
                 return false;
+            }
+            // 20261012 ZJH Q9a 评审 A-I8：工位起来之后起装配工位的 PLC 命令字轮询与机器人请求监听（同 assembleAndStart）；起不来整条回滚
+            if (s_pAsmAsm) {
+                QString strAsmErr;   // 20261012 ZJH 起不来的原因
+                if (!s_pAsmAsm->start(&strAsmErr)) {
+                    assembler.stopAll();
+                    linkAsm.stop();
+                    if (pErrStart) *pErrStart = QCoreApplication::translate("quartz::app::main", "装配工位启动失败：%1").arg(strAsmErr);
+                    return false;
+                }
             }
             // 20261006 ZJH BV 对位 P1-4D：引擎最后起（同 assembleAndStart）；起不来整条回滚
             if (alignAsm.start(pErrStart)) return true;

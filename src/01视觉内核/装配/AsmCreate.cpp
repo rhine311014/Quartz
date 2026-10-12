@@ -6,6 +6,7 @@
 #include "Solution.h"
 #include "Station.h"    // isAssemblyStation
 #include <QCoreApplication>
+#include <QHash>        // 20261012 ZJH Q9a 评审 A-I2：文本通道 → 占用方
 
 namespace quartz::assembly {
 
@@ -95,9 +96,11 @@ QString settingsText(const AssemblyDef& def) {
     case AsmMotionKind::Robot: strMotion = QStringLiteral("机械手(%1)").arg(def.motion.strChannel); break;   // 20261012 ZJH Q9a 文本通道名   // i18n: skip（审计照旧中文）
     }
     // 20261012 ZJH Q9a-T4 加机器人请求（文本通道名）
-    const QString strTrigger = def.plc.bEnabled        ? QStringLiteral("PLC(%1)").arg(def.plc.strChannel)              // i18n: skip（审计照旧中文）
-                               : def.robotReq.bEnabled ? QStringLiteral("机器人请求(%1)").arg(def.robotReq.strChannel)   // i18n: skip（审计照旧中文）
-                                                       : QStringLiteral("手动");                                       // i18n: skip（审计照旧中文）
+    // 20261012 ZJH Q9a 评审 B-3：两种都开着就两个都写（向导里单选，手改方案可以两个都开、组合根也会两个都起）
+    QStringList lstTrigger;   // 20261012 ZJH 开着的触发来源
+    if (def.plc.bEnabled) lstTrigger << QStringLiteral("PLC(%1)").arg(def.plc.strChannel);                         // i18n: skip（审计照旧中文）
+    if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1)").arg(def.robotReq.strChannel);        // i18n: skip（审计照旧中文）
+    const QString strTrigger = lstTrigger.isEmpty() ? QStringLiteral("手动") : lstTrigger.join(QLatin1Char('+'));   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
     return QStringLiteral("平台 %1；运动 %2；触发 %3；闭环段 %4、复检段 %5")   // i18n: skip（审计照旧中文）
         .arg(platformText(def), strMotion, strTrigger, gen(def.sections.bLoop), gen(def.sections.bRecheck));
@@ -331,6 +334,32 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels) {
         choice(QStringLiteral("opcua"), QCoreApplication::translate("AsmCreate", "OPC UA"), false,
                laterText(QCoreApplication::translate("AsmCreate", "OPC UA 触发"), QStringLiteral("Q15"))),
     };
+}
+
+bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    QHash<QString, QString> mapOwner;   // 20261012 ZJH 文本通道名 → 已经占着它的用处
+    // 20261012 ZJH 占一条：空名不算（定义校验另管）；已被占就点名两个用处
+    auto claim = [&mapOwner, pErr](const QString& strChannel, const QString& strUse) -> bool {
+        const QString strCh = strChannel.trimmed();   // 20261012 ZJH 通道名（同 CommConfig 去首尾空白）
+        if (strCh.isEmpty()) return true;
+        const auto it = mapOwner.constFind(strCh);
+        if (it != mapOwner.cend()) {
+            return fail(pErr, QCoreApplication::translate("AsmCreate", "文本通道「%1」被「%2」与「%3」同时用：一条文本通道只给一个用处"
+                                                                       "（一问一答与对端主动来的行会互相抢；机器人程序为每个用处开一个 socket）")
+                                  .arg(strCh, it.value(), strUse));
+        }
+        mapOwner.insert(strCh, strUse);
+        return true;
+    };
+    for (const auto& p : vecDefs) {
+        const AssemblyDef& d = p.second;   // 20261012 ZJH 这个装配工位
+        if (d.motion.eKind == AsmMotionKind::Robot
+            && !claim(d.motion.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机械手运动输出").arg(p.first))) {
+            return false;
+        }
+        if (d.robotReq.bEnabled && !claim(d.robotReq.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机器人请求").arg(p.first))) return false;
+    }
+    return true;   // 20261012 ZJH 两两不同
 }
 
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bool bRobotStage) {

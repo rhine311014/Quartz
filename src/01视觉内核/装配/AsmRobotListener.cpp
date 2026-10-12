@@ -71,7 +71,7 @@ AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArra
     return AsmRobotReqParse::Ok;   // 20261012 ZJH 是请求
 }
 
-QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, const AsmCompletion& c) {
+QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, const AsmCompletion& c, const align::AxisSign& devSign) {
     double dX = 0.0, dY = 0.0, dRz = 0.0;   // 20261012 ZJH 实轴目标（没有写 0）
     if (c.bHasStageAxes && c.stageAxes.nCount >= 3) {
         dX = c.stageAxes.arrV[0];
@@ -82,7 +82,11 @@ QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, co
         dY = c.axisOut.dY;
         dRz = c.axisOut.dD;
     }
-    const align::Pose dev = c.bHasDev ? c.poseDev : align::Pose{};   // 20261012 ZJH 偏差 / 残差（没有写 0）
+    align::Pose dev = c.bHasDev ? c.poseDev : align::Pose{};   // 20261012 ZJH 偏差 / 残差（没有写 0）
+    // 20261012 ZJH Q9a 评审 A-I4：换到与 x / y / rz 同一个坐标系（机械手平台：控制器轴向 ⊙ 平台偏差；缺省 +1 不变）
+    dev.dX *= devSign.nX;
+    dev.dY *= devSign.nY;
+    dev.dDeg *= devSign.nD;
     const int nDec = def.nDecimals;                                  // 20261012 ZJH 小数位
     QString str = def.strOk;                                         // 20261012 ZJH 模板（{x} 不是 {dx} 的子串，替换先后无所谓）
     str.replace(QStringLiteral("{cmd}"), cmdText(strCmd));
@@ -105,11 +109,14 @@ QByteArray asmRobotFormatNg(const AsmRobotReqDef& def, const QString& strCmd, As
     return str.toUtf8();
 }
 
-AsmRobotListener::AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def)
-    : m_pHub(pHub), m_pIo(pIo), m_def(std::move(def)) {
+AsmRobotListener::AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def, align::AxisSign devSign)
+    : m_pHub(pHub), m_pIo(pIo), m_def(std::move(def)), m_devSign(devSign) {
     // 20261012 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写通道），回复在监听线程上做
     if (m_pHub) {
         m_nListener = m_pHub->addListener([this](const AsmCompletion& c) {
+            // 20261012 ZJH Q9a 评审 A-I7：只收机器人请求的那一单（中枢上只有本监听器发「机器人」来源）。别的来源的完成会把「最后一次」冲掉——
+            // 本单完成之后、监听线程取走之前若界面 / PLC 抢发一个动作又很快完成，本单就再也认不出，监听器一直卡在「忙」
+            if (c.req.eSource != AsmSource::Robot) return;
             QMutexLocker lock(&m_mutex);
             m_bHaveDone = true;
             m_done = c;
@@ -129,7 +136,7 @@ bool AsmRobotListener::start(QString* pErr) {
     }
     m_bStop.store(false);      // 20261012 ZJH 复位停止旗
     m_bQuiesce.store(false);   // 20261012 ZJH 重新接请求
-    // 20261012 ZJH 起线程之前同步清掉队列里上次留下的请求（回被中止）：线程还没起，这里独占状态机；
+    // 20261012 ZJH 起线程之前同步清掉队列里启动期间到的请求（回被中止）：线程还没起，这里独占状态机；
     // 放到线程第一拍去清会把 start 之后马上到的新请求也当成旧的
     m_phase = Phase::Init;
     pollOnce(0);
@@ -204,7 +211,7 @@ void AsmRobotListener::replyNg(const QString& strCmd, AsmErr eErr, quint64 nPart
 
 void AsmRobotListener::replyCompletion(const AsmCompletion& c) {
     // 20261012 ZJH 成功回 OK 模板；判 NG / 出错回 NG 模板（错误码数字，同 PLC 的错误码表）
-    if (c.bOk) reply(asmRobotFormatOk(m_def, m_strCmd, c), m_strReqText);
+    if (c.bOk) reply(asmRobotFormatOk(m_def, m_strCmd, c, m_devSign), m_strReqText);
     else replyNg(m_strCmd, c.eErr == AsmErr::None ? AsmErr::ComputeFailed : c.eErr, c.req.nPartNo, m_strReqText);
 }
 
@@ -214,13 +221,17 @@ void AsmRobotListener::handleLine(const QByteArray& line) {
     QString strWhy;    // 20261012 ZJH 解析失败的原因
     const AsmRobotReqParse eParse = asmRobotParseRequest(m_def, line, &req, &strCmd, &strWhy);
     if (eParse == AsmRobotReqParse::NotRequest) {   // 20261012 ZJH 不是请求：记日志、不回
-        QZ_LOGI("Assembly", QStringLiteral("机器人请求通道收到一行不是请求，不理：%1").arg(QString::fromUtf8(line)));   // i18n: skip（日志）
+        // 20261012 ZJH Q9a 评审 B-A6：限频——机器人程序在请求通道上发心跳（常见 100 ms 一行）会刷屏；第 1 行与每满 100 行记一次累计
+        const int nCount = ++m_nNotRequest;   // 20261012 ZJH 累计（只在监听线程上改）
+        if (nCount == 1 || nCount % 100 == 0) {
+            QZ_LOGI("Assembly", QStringLiteral("机器人请求通道收到不是请求的行，不理（累计 %1 行；这一行：%2）").arg(nCount).arg(QString::fromUtf8(line)));   // i18n: skip（日志）
+        }
         return;
     }
     const QString strWhat = QString::fromUtf8(line).trimmed();   // 20261012 ZJH 请求原文（最近一次）
-    // 20261012 ZJH 起监听第一拍：队列里的是上次留下的请求——不执行，回被中止
+    // 20261012 ZJH 起监听第一拍：队列里的是启动期间到的请求（那时视觉还没就绪）——不执行，回被中止，机械手重发即可
     if (m_phase == Phase::Init) {
-        QZ_LOGW("Assembly", QStringLiteral("起机器人请求监听时队列里有上次留下的请求：不执行，回被中止（%1）").arg(strWhat));   // i18n: skip（日志）
+        QZ_LOGW("Assembly", QStringLiteral("起机器人请求监听之前到的请求：不执行，回被中止（%1）").arg(strWhat));   // i18n: skip（日志）
         replyNg(strCmd, AsmErr::Aborted, req.nPartNo, strWhat);
         return;
     }
@@ -279,7 +290,7 @@ void AsmRobotListener::pollOnce(int nWaitMs) {
             m_bBusy.store(false);
         }
     }
-    // 20261012 ZJH ② 起监听第一拍：把队列里已有的行一次处理完（上次留下的请求回被中止），再转空闲
+    // 20261012 ZJH ② 起监听第一拍：把队列里已有的行一次处理完（启动期间到的请求回被中止），再转空闲
     if (m_phase == Phase::Init) {
         QByteArray line;   // 20261012 ZJH 一行
         while (m_pIo->takeLine(&line, 0)) handleLine(line);

@@ -80,6 +80,25 @@ public:
             m_bConnected = false;
         }, Qt::QueuedConnection);
     }
+    // 20261012 ZJH Q9a 评审 A-T1：发一行后马上关连接（机械手回「ERR 急停」后关 socket）——优雅关：数据先走完、再发 FIN
+    void pushAndClose(const QByteArray& line) {
+        QObject* pCtx = m_pCtx.loadRelaxed();
+        if (!pCtx) return;
+        QMetaObject::invokeMethod(pCtx, [this, line] {
+            if (!m_pSock) return;              // 20261012 ZJH 没有连接：什么都不做
+            QTcpSocket* pSock = m_pSock;       // 20261012 ZJH 这一条连接（从此不再是当前连接）
+            m_pSock = nullptr;
+            pSock->write(line + QByteArrayLiteral("\r\n"));
+            pSock->flush();
+            pSock->waitForBytesWritten(1000);  // 20261012 ZJH 等它真写出去
+            QObject::connect(pSock, &QTcpSocket::disconnected, pSock, &QObject::deleteLater);
+            pSock->disconnectFromHost();       // 20261012 ZJH 优雅关
+            if (pSock->state() == QAbstractSocket::UnconnectedState) pSock->deleteLater();   // 20261012 ZJH 当场就关完了
+            m_rx.clear();
+            QMutexLocker lk(&m_mutex);
+            m_bConnected = false;
+        }, Qt::QueuedConnection);
+    }
 
 protected:
     void run() override {
@@ -197,6 +216,7 @@ void FakeRobot::setResponder(std::function<QVector<AsmScriptLine>(const QByteArr
 void FakeRobot::push(int nDelayMs, const QByteArray& line) { m_pImpl->push(nDelayMs, line, false); }
 void FakeRobot::pushRaw(int nDelayMs, const QByteArray& bytes) { m_pImpl->push(nDelayMs, bytes, true); }
 void FakeRobot::dropNow() { m_pImpl->dropNow(); }
+void FakeRobot::pushAndClose(const QByteArray& line) { m_pImpl->pushAndClose(line); }
 void FakeRobot::setSilent(bool b) { m_pImpl->setSilent(b); }
 QList<QByteArray> FakeRobot::received() const { return m_pImpl->received(); }
 QByteArray FakeRobot::rawReceived() const { return m_pImpl->rawReceived(); }

@@ -800,3 +800,45 @@ TEST_CASE("Q9a-T4 assembly def: robotReq is written only when enabled and round-
     CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
     CHECK(strErr.contains(QStringLiteral("robotReq")));
 }
+
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：机械手等到位时限、两种外部触发不能同时开、同一条通道的说法、「运控平台（构型）」句式
+TEST_CASE("Q9a review assembly def: a robot motion's arrival timeout must exceed the ack timeout by 500 ms; PLC command word and robot request may not both be on; the same-channel text says how to fix it") {
+    AssemblyDef d = twoPointDef();   // 20261012 ZJH 合法位置表
+    d.stage.eKind = quartz::align::StageKind::Robot;
+    d.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    d.motion.eKind = AsmMotionKind::Robot;
+    d.motion.strChannel = QStringLiteral("arm1");
+    d.motion.robot.nAckTimeoutMs = 1000;
+    d.motion.nTimeoutMs = 1500;
+    CHECK(why(d).isEmpty());   // 20261012 ZJH 正好多 500 ms：合法（A-M8）
+    d.motion.nTimeoutMs = 1499;
+    CHECK(why(d).contains(QStringLiteral("1499")));
+    CHECK(why(d).contains(QStringLiteral("1000")));
+    CHECK(why(d).contains(QStringLiteral("应答之后")));
+    d.motion.nTimeoutMs = 10000;
+    AssemblyDef p = d;   // 20261012 ZJH 运动输出不走机械手时不核（PLC 照旧只要 > 0）
+    p.motion.eKind = AsmMotionKind::Plc;
+    p.motion.strChannel = QStringLiteral("PLC1");
+    p.motion.nTimeoutMs = 200;
+    CHECK(why(p).isEmpty());
+    // 20261012 ZJH B-M2：两种外部触发不能同时开
+    AssemblyDef t = d;
+    t.robotReq.bEnabled = true;
+    t.robotReq.strChannel = QStringLiteral("arm2");
+    REQUIRE(why(t).isEmpty());
+    t.plc.bEnabled = true;
+    t.plc.strChannel = QStringLiteral("PLC1");
+    CHECK(why(t).contains(QStringLiteral("不能同时开")));
+    t.robotReq.bEnabled = false;   // 20261012 ZJH 只开 PLC：合法
+    CHECK(why(t).isEmpty());
+    // 20261012 ZJH B-M7：同一条通道说清机理与改法
+    AssemblyDef s = d;
+    s.robotReq.bEnabled = true;
+    s.robotReq.strChannel = QStringLiteral("arm1");
+    CHECK(why(s).contains(QStringLiteral("再配一条文本通道")));
+    CHECK(why(s).contains(QStringLiteral("请求监听取走")));
+    // 20261012 ZJH B-M9：「运控平台（机械手）」句式
+    AssemblyDef w = d;
+    w.platform.sign = quartz::align::AxisSign{-1, 1, 1};
+    CHECK(why(w).contains(QStringLiteral("运控平台（机械手）")));
+}

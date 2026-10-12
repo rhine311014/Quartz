@@ -33,6 +33,7 @@ public:
     void push(int nDelayMs, const QByteArray& line);   // 20261012 ZJH 主动推一行（对当前连接；加 \r\n）
     void pushRaw(int nDelayMs, const QByteArray& bytes);   // 20261012 ZJH 原样推字节（不加结束符：拼半行、换结束符）
     void dropNow();                                     // 20261012 ZJH 断开当前连接（拔网线）
+    void pushAndClose(const QByteArray& line);          // 20261012 ZJH Q9a 评审 A-T1：发一行（加 \r\n）后马上优雅关连接
     void setSilent(bool b);                             // 20261012 ZJH 收下不回
     QList<QByteArray> received() const;                 // 20261012 ZJH 收到的每一行
     QByteArray rawReceived() const;                     // 20261012 ZJH 收到的原始字节（核结束符）

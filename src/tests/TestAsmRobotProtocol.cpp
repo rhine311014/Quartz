@@ -164,3 +164,45 @@ TEST_CASE("Q9a-T4 robot request settings: defaults are valid; empty keyword or t
     CHECK_FALSE(e.validate(&strErr));
     CHECK(strErr.contains(QStringLiteral("7")));
 }
+
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：模板与关键字要一行字（A-M4）；按小数位取整的目标（A-I5）
+TEST_CASE("Q9a review A-M4 robot protocol: templates and keywords must be one line - CR, LF or NUL in any of them is refused, naming which") {
+    AsmRobotMotionDef d;
+    d.strMove = QStringLiteral("MOVE {x},{y}\n{rz}");
+    CHECK(why(d).contains(QStringLiteral("MOVE 模板")));
+    CHECK(why(d).contains(QStringLiteral("一行")));
+    d = AsmRobotMotionDef{};
+    d.strAck = QStringLiteral("OK\r");
+    CHECK(why(d).contains(QStringLiteral("接了")));
+    d = AsmRobotMotionDef{};
+    d.strGetPos = QStringLiteral("GET") + QChar(0) + QStringLiteral("POS");
+    CHECK(why(d).contains(QStringLiteral("读位姿命令")));
+    d = AsmRobotMotionDef{};
+    d.strPosFields = QStringLiteral("x,y,\nrz");
+    CHECK(why(d).contains(QStringLiteral("位姿字段")));
+    AsmRobotReqDef r;
+    QString strErr;   // 20261012 ZJH 原因
+    r.strOk = QStringLiteral("OK {cmd}\r\n{x}");
+    CHECK_FALSE(r.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("成功回复")));
+    CHECK(strErr.contains(QStringLiteral("一行")));
+    r = AsmRobotReqDef{};
+    r.strRequest = QStringLiteral("REQ\n");
+    CHECK_FALSE(r.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("关键字")));
+    CHECK(asmRobotTextIsOneLine(QStringLiteral("MOVE {x},{y},{rz}")));
+    CHECK_FALSE(asmRobotTextIsOneLine(QStringLiteral("A\rB")));
+}
+
+TEST_CASE("Q9a review A-I5 robot protocol: the rounded target is exactly what MOVE writes - X / Y / Rz rounded to the decimals, the count kept") {
+    AsmRobotMotionDef d;
+    d.nDecimals = 1;
+    const qal::AxisVec v = asmRobotRoundedAxes(d, axes3(123.4567, -45.6789, 12.345));
+    CHECK(v.nCount == 3);
+    CHECK(v.arrV[0] == 123.5);
+    CHECK(v.arrV[1] == -45.7);
+    CHECK(v.arrV[2] == 12.3);
+    d.nDecimals = 0;
+    CHECK(asmRobotRoundedAxes(d, axes3(0.4, -0.4, 2.6)).arrV[2] == 3.0);
+    CHECK(asmRobotRoundedAxes(d, axes3(0.4, -0.4, 2.6)).arrV[1] == 0.0);   // 20261012 ZJH −0 写成 0
+}

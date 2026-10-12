@@ -1110,3 +1110,117 @@ TEST_CASE("Q9a-T4 robot request listener: requests queued before it started are 
         lis.stop();
     }
 }
+
+// ============================================================================
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：别的来源的完成不冲掉本单、回复里偏差的轴向、回复发不出去
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 计算段五个工步都成、判定给出产品偏差 (devX, devY, devD)
+QHash<QString, QVariantList> computeOkDev(double dX, double dY, double dD, double dDevX, double dDevY, double dDevD) {
+    QHash<QString, QVariantList> sc = computeOk(dX, dY, dD);   // 20261012 ZJH 先拿缺省（偏差 0）
+    sc.insert(QStringLiteral("超限与精度判定.dX"), v(dDevX));
+    sc.insert(QStringLiteral("超限与精度判定.dY"), v(dDevY));
+    sc.insert(QStringLiteral("超限与精度判定.dD"), v(dDevD));
+    return sc;   // 20261012 ZJH 交回
+}
+
+}   // namespace
+
+TEST_CASE("Q9a review A-I7 PLC handshake / robot request: a completion from another source between ours and the next beat does not wipe ours - the PLC still gets status 2, the robot still gets its reply") {
+    {   // 20261012 ZJH PLC 命令字
+        HubRig rig;
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();                    // 20261012 ZJH 第一拍看见命令字 0 才进空闲
+        io.poke(kB + plcmap::kCmd, {3});      // 20261012 ZJH 计算
+        poller.pollOnce();
+        REQUIRE(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
+        REQUIRE(waitUntil([&] { return rig.port.hasPending(); }));
+        rig.port.reply(RunOutcome::Done, computeOk(1.234, 0.0, -0.5));   // 20261012 ZJH PLC 这一单完成（轮询还没轮到写）
+        quint64 nUi = 0;                      // 20261012 ZJH 界面抢着发一个动作、很快完成
+        AsmErr eErr = AsmErr::None;
+        QString strWhy;
+        REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nUi, &eErr, &strWhy));
+        rig.port.reply(RunOutcome::Done, computeOk(9.0, 9.0, 0.0));
+        poller.pollOnce();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);   // 20261012 ZJH 原来：「最后一次」被界面那单冲掉，一直忙
+        Axis3 out;
+        REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+        CHECK(out.dX == doctest::Approx(1.234));   // 20261012 ZJH 写的是 PLC 那一单
+    }
+    {   // 20261012 ZJH 机器人请求
+        HubRig rig;
+        quartz::test::AsmMemoryLineIo io;
+        AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+        lis.pollOnce();
+        io.push(0, "REQ 3");
+        lis.pollOnce();
+        REQUIRE(lis.busy());
+        rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));   // 20261012 ZJH 机器人这一单完成（监听线程还没轮到回）
+        quint64 nUi = 0;
+        AsmErr eErr = AsmErr::None;
+        QString strWhy;
+        REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nUi, &eErr, &strWhy));
+        rig.port.reply(RunOutcome::Done, computeOk(5.0, 6.0, 0.0));
+        lis.pollOnce();
+        REQUIRE(io.sent().size() == 1);
+        CHECK(io.sent().at(0).startsWith("OK 3 1.000,2.000,"));   // 20261012 ZJH 回的是机器人那一单
+        CHECK_FALSE(lis.busy());
+    }
+}
+
+TEST_CASE("Q9a review A-I4 robot request: the OK reply's dx / dy / dd use the same axes as x / y / rz - the robot stage's controller sign (default +1 -1 -1); other stages stay in platform coordinates") {
+    AsmCompletion c;   // 20261012 ZJH 一次成功的计算
+    c.bOk = true;
+    c.bHasStageAxes = true;
+    c.stageAxes.nCount = 3;
+    c.stageAxes.arrV = {10.0, -20.0, 1.5, 0.0};
+    c.bHasDev = true;
+    c.poseDev = quartz::align::Pose{0.2, 0.3, 0.1};
+    CHECK(asmRobotFormatOk(AsmRobotReqDef{}, QStringLiteral("3"), c, quartz::align::AxisSign{1, -1, -1}) == QByteArrayLiteral("OK 3 10.000,-20.000,1.500,0.200,-0.300,-0.100,0"));
+    CHECK(asmRobotFormatOk(AsmRobotReqDef{}, QStringLiteral("3"), c) == QByteArrayLiteral("OK 3 10.000,-20.000,1.500,0.200,0.300,0.100,0"));
+    // 20261012 ZJH 轴向从哪来：机械手平台取控制器轴向，别的平台 +1
+    AssemblyDef d;
+    d.stage.eKind = quartz::align::StageKind::Robot;
+    d.stage.robot.sign = quartz::align::AxisSign{-1, 1, -1};
+    const quartz::align::AxisSign sR = asmControllerSign(d);
+    CHECK((sR.nX == -1 && sR.nY == 1 && sR.nD == -1));
+    d.stage.eKind = quartz::align::StageKind::Uvw;
+    const quartz::align::AxisSign sU = asmControllerSign(d);
+    CHECK((sU.nX == 1 && sU.nY == 1 && sU.nD == 1));
+    // 20261012 ZJH 监听器把轴向带进回复
+    HubRig rig;
+    quartz::test::AsmMemoryLineIo io;
+    AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{}, quartz::align::AxisSign{1, -1, -1});
+    lis.pollOnce();
+    io.push(0, "REQ 3");
+    lis.pollOnce();
+    rig.port.reply(RunOutcome::Done, computeOkDev(1.0, 2.0, 0.0, 0.2, 0.3, 0.1));
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 1);
+    INFO(io.sent().at(0).toStdString());
+    CHECK(io.sent().at(0).endsWith(",0.200,-0.300,-0.100,0"));
+}
+
+TEST_CASE("Q9a review A-T10 robot request listener: a reply that cannot be sent (link down) is noted as not sent, the listener goes idle and takes the next request") {
+    HubRig rig;
+    quartz::test::AsmMemoryLineIo io;
+    AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+    lis.pollOnce();
+    io.push(0, "REQ 3");
+    lis.pollOnce();
+    REQUIRE(lis.busy());
+    io.setLinkUp(false);   // 20261012 ZJH 回复之前链路断了
+    rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+    lis.pollOnce();
+    CHECK_FALSE(lis.busy());
+    CHECK(io.sent().isEmpty());
+    CHECK(lis.lastRequestText().contains(QStringLiteral("没发出去")));
+    io.setLinkUp(true);    // 20261012 ZJH 链路回来：下一单照接
+    io.push(0, "REQ 1");
+    lis.pollOnce();
+    CHECK(rig.port.requests() == 2);
+    CHECK(lis.busy());
+}

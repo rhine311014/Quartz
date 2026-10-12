@@ -3,9 +3,8 @@
 #include "Logger.h"
 
 #include <QCoreApplication>   // QCoreApplication::translate：原因文字
-#include <QDateTime>          // 重连时刻
 #include <QDeadlineTimer>     // 等行的截止
-#include <QElapsedTimer>      // 一问一答的时限
+#include <QElapsedTimer>      // 重连时刻（单调时钟）
 #include <QSemaphore>         // 等通道线程做完
 #include <QTimer>             // 读循环
 #include <algorithm>          // std::clamp / std::min / std::max
@@ -60,6 +59,7 @@ public:
         : foundation::WorkerBase(pOwner->m_strName), m_pOwner(pOwner), m_fnMake(std::move(fnMake)), m_pGate(std::move(pGate)) {}
 
     void onStarted() override {
+        m_clock.start();   // 20261012 ZJH 重连时刻用单调时钟（墙钟往回校时会让下一次重连推后同样多，Q9a 评审 B-A1 同理）
         // 20261012 ZJH 传输在通道线程上现造（socket、监听的线程亲和）
         m_pTransport = m_fnMake ? m_fnMake() : nullptr;
         if (!m_pTransport) {
@@ -121,7 +121,7 @@ public:
             return false;
         }
         if (m_pTransport->writeAll(data, kWriteTimeoutMs, pErr)) return true;
-        if (!m_pOwner->m_opts.bServer && !m_pTransport->isOpen()) onLinkBroken(pErr ? *pErr : QString());
+        if (!m_pOwner->m_opts.bServer && !m_pTransport->isOpen()) linkLost(pErr ? *pErr : QString());
         return false;
     }
 
@@ -130,21 +130,57 @@ private:
     void tick() {
         const TextChannelOptions& o = m_pOwner->m_opts;   // 20261012 ZJH 选项
         if (!o.bServer && !m_pTransport->isOpen()) {
-            if (QDateTime::currentMSecsSinceEpoch() >= m_nNextRetryMs) tryConnect();
+            // 20261012 ZJH Q9a 评审 A-I3：两拍之间对端「发完一行就断」——事件循环已把这一行收进缓冲、链路已断。
+            // 原来直接重连（重连会扔掉旧 socket 连同这一行，也不记「断开」、不走退避）；现在先读干净切行，再按断线处理
+            if (m_bLinked) {
+                linkLost(QCoreApplication::translate("TextChannel", "对端已断开"));
+                return;
+            }
+            if (m_clock.elapsed() >= m_nNextRetryMs) tryConnect();
             return;
         }
         if (o.bServer && !m_bListening) return;   // 20261012 ZJH 监听没起来：什么都不做
+        // 20261012 ZJH Q9a 评审 A-M3：服务端先把活动连接（含刚断开的）缓冲里已有的读出来——下面收新连接时旧连接连缓冲一起被顶掉。
+        // 先跟上连接代号（两拍之间发送时可能已经换了连接），再读：读出来的属于此刻的活动连接
+        if (o.bServer) {
+            followGeneration();
+            m_pTransport->readLeftover(&m_rx);
+        }
         QString strErr;   // 20261012 ZJH 读的原因（零等待：没数据也会说超时，不当回事）
         for (int i = 0; i < kDrainReads; ++i) {
-            if (!m_pTransport->readAvailable(&m_rx, 0, &strErr)) break;
+            QByteArray chunk;   // 20261012 ZJH 这一次读到的（先放一边：读的时候可能换了连接）
+            if (!m_pTransport->readAvailable(&chunk, 0, &strErr)) break;
+            followGeneration();   // 20261012 ZJH 这一块属于读完时的那条连接：换过就先把上一条的整行切走、半行丢掉
+            m_rx += chunk;
         }
         const bool bOpen = m_pTransport->isOpen();   // 20261012 ZJH 读完还连着没有（服务端：有没有活动连接）
         if (!o.bServer && !bOpen) {
-            onLinkBroken(strErr);   // 20261012 ZJH 客户端：对端断了，进重连
+            linkLost(strErr);   // 20261012 ZJH 客户端：对端断了（先把这一拍读到的切成行），进重连
             return;
         }
         m_pOwner->m_eState.store(bOpen ? LinkState::Connected : LinkState::Offline);
         splitLines();
+    }
+
+    // 20261012 ZJH Q9a 评审 A-M3：传输换了连接（服务端新连接顶掉旧连接）——攒着的字节里整行照收，旧连接没收完的半行丢掉，
+    // 免得拼到新连接的第一行前面
+    void followGeneration() {
+        const quint64 nGen = m_pTransport->linkGeneration();   // 20261012 ZJH 传输此刻的连接代号
+        if (nGen == m_nRxGen) return;                           // 20261012 ZJH 没换
+        splitLines();                                           // 20261012 ZJH 旧连接的整行先进队列
+        if (!m_rx.isEmpty()) {
+            QZ_LOGW("Comm", QStringLiteral("文本通道 %1 换了连接：丢掉旧连接没收完的半行（%2 字节）").arg(m_pOwner->m_strName).arg(m_rx.size()));
+        }
+        m_rx.clear();
+        m_nRxGen = nGen;   // 20261012 ZJH 之后攒的是新连接的
+    }
+
+    // 20261012 ZJH Q9a 评审 A-I3：客户端链路断了——先把缓冲里已经到了的读干净、切出整行（对端「ERR 急停」后关 socket 时这一行不丢），
+    // 再关、记日志、排重连（半行丢掉）
+    void linkLost(const QString& strWhy) {
+        m_pTransport->readLeftover(&m_rx);
+        splitLines();
+        onLinkBroken(strWhy);
     }
 
     // 20261012 ZJH 把攒着的字节按结束符切成行，进队列
@@ -174,6 +210,7 @@ private:
         if (m_pTransport->open(&strErr)) {
             m_nRetry = 0;
             m_rx.clear();
+            m_bLinked = true;   // 20261012 ZJH 连着（之后见传输没开就是刚断，走断线处理）
             m_pOwner->m_eState.store(LinkState::Connected);
             QZ_LOGI("Comm", QStringLiteral("文本通道 %1 已连接").arg(m_pOwner->m_strName));
             return;
@@ -181,7 +218,7 @@ private:
         const int nIdx = std::min(m_nRetry, kBackoffCount - 1);   // 20261012 ZJH 退避表的第几档
         ++m_nRetry;
         const int nDelayMs = m_pOwner->m_opts.nReconnectIntervalMs > 0 ? m_pOwner->m_opts.nReconnectIntervalMs : kBackoffMs[nIdx];
-        m_nNextRetryMs = QDateTime::currentMSecsSinceEpoch() + nDelayMs;
+        m_nNextRetryMs = m_clock.elapsed() + nDelayMs;
         m_pOwner->m_eState.store(LinkState::Connecting);
         QZ_LOGW("Comm", QStringLiteral("文本通道 %1 连不上（%2），%3 ms 后再试").arg(m_pOwner->m_strName, strErr).arg(nDelayMs));
     }
@@ -191,8 +228,9 @@ private:
         QZ_LOGW("Comm", QStringLiteral("文本通道 %1 断开：%2").arg(m_pOwner->m_strName, strWhy));
         m_pTransport->close();
         m_rx.clear();
+        m_bLinked = false;   // 20261012 ZJH 断了（之后按退避重连）
         m_nRetry = 0;
-        m_nNextRetryMs = QDateTime::currentMSecsSinceEpoch() + (m_pOwner->m_opts.nReconnectIntervalMs > 0 ? m_pOwner->m_opts.nReconnectIntervalMs : kBackoffMs[0]);
+        m_nNextRetryMs = m_clock.elapsed() + (m_pOwner->m_opts.nReconnectIntervalMs > 0 ? m_pOwner->m_opts.nReconnectIntervalMs : kBackoffMs[0]);
         m_pOwner->m_eState.store(LinkState::Connecting);
     }
 
@@ -202,9 +240,12 @@ private:
     std::unique_ptr<ITransport> m_pTransport;          // 20261012 ZJH 传输（只在通道线程上碰；随本对象在通道线程上销毁）
     QTimer*                     m_pTimer = nullptr;    // 20261012 ZJH 读循环（归 this）
     QByteArray                  m_rx;                  // 20261012 ZJH 攒着的字节（半行）
+    quint64                     m_nRxGen = 0;          // 20261012 ZJH Q9a 评审 A-M3：m_rx 里的字节属于哪一条连接（传输的连接代号）
     bool                        m_bListening = false;  // 20261012 ZJH 服务端在监听
+    bool                        m_bLinked = false;     // 20261012 ZJH Q9a 评审 A-I3：客户端连着（见传输没开时分得清「刚断」与「在等重连」）
     int                         m_nRetry = 0;          // 20261012 ZJH 连续重连失败次数
-    qint64                      m_nNextRetryMs = 0;    // 20261012 ZJH 下一次重连的时刻
+    QElapsedTimer               m_clock;               // 20261012 ZJH 单调时钟（onStarted 起表）
+    qint64                      m_nNextRetryMs = 0;    // 20261012 ZJH 下一次重连的时刻（m_clock 的毫秒）
 };
 
 // ---------------------------------------------------------------------------
@@ -375,23 +416,30 @@ bool TextChannel::sendLine(const QByteArray& line, QString* pErr) {
 bool TextChannel::request(const QByteArray& line, QByteArray* pReply, int nTimeoutMs, QString* pErr, bool* pbTimeout) {
     if (pbTimeout) *pbTimeout = false;
     const int nMs = std::clamp(nTimeoutMs, 50, 2000);   // 20261012 ZJH 单次时限（同主站钳到 2 s 内）
-    QElapsedTimer t;                                     // 20261012 ZJH 从发起算
-    t.start();
     const QByteArray data = line + terminatorBytes(m_opts.eTerminator);   // 20261012 ZJH 加结束符
-    // 20261012 ZJH 在通道线程上一步做完「丢旧 → 写」：读循环插不进来，陈旧行不会被当成这一笔的应答
+    // 20261012 ZJH 在通道线程上一步做完「丢旧 → 写」：读循环插不进来，写之前已经到的陈旧行不会被当成这一笔的应答
     if (!runOnWorker([data](Worker* pW, QString* pE) {
             pW->discardAll();
             return pW->writeRaw(data, pE);
         }, kWriteTimeoutMs, pErr)) {
         return false;   // 20261012 ZJH 没发出去（或发的时候出错）：不是超时
     }
-    const int nLeft = nMs - static_cast<int>(t.elapsed());   // 20261012 ZJH 剩下的时限
-    if (nLeft <= 0 || !takeLine(pReply, nLeft)) {
-        if (pbTimeout) *pbTimeout = true;
-        if (pErr) *pErr = QCoreApplication::translate("TextChannel", "通道 %1 等应答超时（%2 ms；不重发）").arg(m_strName).arg(nMs);
+    // 20261012 ZJH Q9a 评审 A-M1：应答时限从写完算——原来从投递之前算，写得慢（对端接收窗口满）时一行都没等就报超时，而这一行其实已经发出去了
+    if (takeLine(pReply, nMs)) return true;
+    // 20261012 ZJH Q9a 评审 B-A7：分清「等应答时通道停了」与真超时（停了不算超时；这一行已经发出）
+    bool bClosed = false;   // 20261012 ZJH 是不是停了
+    {
+        QMutexLocker lk(&m_mutexQueue);
+        bClosed = m_bClosed;
+    }
+    if (bClosed) {
+        if (pErr) *pErr = QCoreApplication::translate("TextChannel", "通道 %1 在等应答时停了（这一行已经发出）").arg(m_strName);
         return false;
     }
-    return true;
+    if (pbTimeout) *pbTimeout = true;
+    // 20261012 ZJH Q9a 评审 B-M6：「不重发」由上层（机械手驱动）说一次，这里只说超时
+    if (pErr) *pErr = QCoreApplication::translate("TextChannel", "通道 %1 等应答超时（%2 ms）").arg(m_strName).arg(nMs);
+    return false;
 }
 
 bool TextChannel::takeLine(QByteArray* pLine, int nWaitMs) {

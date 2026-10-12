@@ -684,3 +684,42 @@ TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text chann
     CHECK_FALSE(sameAssemblySettings(got, p));   // 20261012 ZJH 开关本身算变
     CHECK_FALSE(sameAssemblySettings(p, got));   // 20261012 ZJH 反过来也算变（关着的一方不能放过开着的一方）
 }
+
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）A-I2：文本通道一条只给一个用处——跨装配工位
+TEST_CASE("Q9a review A-I2 text channel claims: across assembly stations every text channel has one use - motion / motion, motion / request and request / request clashes name both uses; distinct channels, closed requests, PLC motion and blank names do not claim") {
+    AssemblyDef a;   // 20261012 ZJH 装配1：机械手运动输出 arm1
+    a.motion.eKind = AsmMotionKind::Robot;
+    a.motion.strChannel = QStringLiteral("arm1");
+    AssemblyDef b;   // 20261012 ZJH 装配2：机械手运动输出 arm2
+    b.motion.eKind = AsmMotionKind::Robot;
+    b.motion.strChannel = QStringLiteral("arm2");
+    QString strErr;   // 20261012 ZJH 原因
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.motion.strChannel = QStringLiteral(" arm1 ");   // 20261012 ZJH 首尾空白同一条
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("arm1")));
+    CHECK(strErr.contains(QStringLiteral("装配1 的机械手运动输出")));
+    CHECK(strErr.contains(QStringLiteral("装配2 的机械手运动输出")));
+    b.motion.eKind = AsmMotionKind::Sim;   // 20261012 ZJH 装配2 的机器人请求用 arm1
+    b.robotReq.bEnabled = true;
+    b.robotReq.strChannel = QStringLiteral("arm1");
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配2 的机器人请求")));
+    AssemblyDef c;   // 20261012 ZJH 两个工位的机器人请求同一条
+    c.robotReq.bEnabled = true;
+    c.robotReq.strChannel = QStringLiteral("arm3");
+    AssemblyDef e = c;
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配4"), e}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配3 的机器人请求")));
+    CHECK(strErr.contains(QStringLiteral("装配4 的机器人请求")));
+    e.robotReq.bEnabled = false;   // 20261012 ZJH 关着的请求不占
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配4"), e}}, &strErr));
+    AssemblyDef p;   // 20261012 ZJH PLC 运动输出不占文本通道（字读写另由组合根核）
+    p.motion.eKind = AsmMotionKind::Plc;
+    p.motion.strChannel = QStringLiteral("arm3");
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配5"), p}}, &strErr));
+    AssemblyDef blank;   // 20261012 ZJH 空名不算（定义校验另管）
+    blank.motion.eKind = AsmMotionKind::Robot;
+    blank.motion.strChannel = QStringLiteral(" ");
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("x"), blank}, {QStringLiteral("y"), blank}}, &strErr));
+}

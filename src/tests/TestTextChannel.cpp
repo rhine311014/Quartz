@@ -16,6 +16,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>          // 20261012 ZJH Q9a 评审 A-T2：慢传输记下写出去的
+#include <QMutexLocker>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
@@ -108,7 +110,8 @@ TEST_CASE("Q9a-T3 text channel: a timed-out request is not resent, the link stay
     bool bTimeout = false;
     CHECK_FALSE(l.pCh->request(QByteArrayLiteral("SLOW"), &reply, 100, &l.strErr, &bTimeout));
     CHECK(bTimeout);
-    CHECK(l.strErr.contains(QStringLiteral("不重发")));
+    CHECK(l.strErr.contains(QStringLiteral("等应答超时")));
+    CHECK_FALSE(l.strErr.contains(QStringLiteral("不重发")));   // 20261012 ZJH Q9a 评审 B-M6：「不重发」由上层（机械手驱动）说一次
     REQUIRE(waitUntil([&] { return l.pCh->queuedLines() == 1; }));   // 20261012 ZJH 迟到的 LATE 躺在队列里
     CHECK(l.pCh->state() == LinkState::Connected);                   // 20261012 ZJH 超时不断链
     REQUIRE(l.pCh->request(QByteArrayLiteral("PING"), &reply, 1000, &l.strErr, &bTimeout));
@@ -360,4 +363,140 @@ TEST_CASE("Q9a-T3 comm pool: builds, starts, stops and restarts a text channel; 
     REQUIRE_MESSAGE(pTrial != nullptr, strErr.toStdString());
     CHECK(pTrial->channelNames() == QStringList{QStringLiteral("plc1")});
     pTrial->stopAll();
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：发完就断的行、换连接的半行、等应答时停了、弃置的一笔不发
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH Q9a 评审 A-T2：第一次写要 1.5 s 的传输（通道线程卡在写上），记下写出去的每一段；从不来数据
+class SlowTransport final : public ITransport {
+public:
+    SlowTransport(std::shared_ptr<QList<QByteArray>> pLog, std::shared_ptr<QMutex> pMtx) : m_pLog(std::move(pLog)), m_pMtx(std::move(pMtx)) {}
+    bool open(QString*) override {
+        m_bOpen = true;   // 20261012 ZJH 一连就通
+        return true;
+    }
+    void close() override { m_bOpen = false; }
+    bool isOpen() const override { return m_bOpen; }
+    LinkState state() const override { return m_bOpen ? LinkState::Connected : LinkState::Offline; }
+    bool writeAll(const QByteArray& data, int, QString*) override {
+        if (m_nWrites++ == 0) QThread::msleep(1500);   // 20261012 ZJH 第一笔写得很慢
+        QMutexLocker lk(m_pMtx.get());
+        m_pLog->append(data);                          // 20261012 ZJH 记下写出去的
+        return true;
+    }
+    bool readAvailable(QByteArray*, int, QString* pErr) override {
+        if (pErr) *pErr = QStringLiteral("no data");   // 20261012 ZJH 从不来数据
+        return false;
+    }
+
+private:
+    std::shared_ptr<QList<QByteArray>> m_pLog;   // 20261012 ZJH 写出去的（用例读）
+    std::shared_ptr<QMutex>            m_pMtx;   // 20261012 ZJH 护 m_pLog
+    bool                               m_bOpen = false;   // 20261012 ZJH 开着
+    int                                m_nWrites = 0;     // 20261012 ZJH 写了几笔（只在通道线程上碰）
+};
+
+}   // namespace
+
+TEST_CASE("Q9a review A-I3 text channel: a line the robot sends right before closing the socket is still taken (client), and the channel reconnects") {
+    Loop l;
+    for (int i = 1; i <= 3; ++i) {   // 20261012 ZJH 多来几回：断开可能落在同一拍里，也可能落在两拍之间
+        INFO("第 ", i, " 回");
+        const QByteArray what = QByteArrayLiteral("ERR E-STOP ") + QByteArray::number(i);   // 20261012 ZJH 这一回的最后一行
+        l.robot.pushAndClose(what);
+        QByteArray line;
+        REQUIRE(l.pCh->takeLine(&line, 2000));
+        CHECK(line == what);
+        REQUIRE(waitUntil([&] { return l.robot.connections() == i + 1 && l.robot.connected() && l.pCh->state() == LinkState::Connected; }, 5000));
+    }
+}
+
+TEST_CASE("Q9a review A-M3 text channel server: a new connection does not inherit the old one's half line; a line sent right before the old connection closed is still taken") {
+    const quint16 nPort = freePort();
+    REQUIRE(nPort != 0);
+    TextChannelOptions o = fastOpts();
+    o.bServer = true;
+    TextChannel ch(QStringLiteral("arm5"), [nPort] { return std::make_unique<TcpServerTransport>(nPort, QStringLiteral("arm5")); }, o);
+    QString strErr;
+    REQUIRE_MESSAGE(ch.start(&strErr), strErr.toStdString());
+    QTcpSocket c1;   // 20261012 ZJH 旧连接：发了半行就不发了（机器人程序崩在发送中途）
+    c1.connectToHost(QHostAddress::LocalHost, nPort);
+    REQUIRE(c1.waitForConnected(2000));
+    c1.write("RE");
+    c1.flush();
+    REQUIRE(waitUntil([&] { return ch.state() == LinkState::Connected; }));
+    QThread::msleep(150);   // 20261012 ZJH 让通道把半行收进去
+    QTcpSocket c2;          // 20261012 ZJH 机器人重连：新踢旧
+    c2.connectToHost(QHostAddress::LocalHost, nPort);
+    REQUIRE(c2.waitForConnected(2000));
+    CHECK(c1.waitForDisconnected(2000));
+    c2.write("REQ 1\r\n");
+    c2.flush();
+    QByteArray line;
+    REQUIRE(ch.takeLine(&line, 2000));
+    CHECK(line == QByteArrayLiteral("REQ 1"));   // 20261012 ZJH 原来拼成「REREQ 1」
+    // 20261012 ZJH 这一条发完一行马上关、紧接着来新连接：那一行照收（原来旧连接断了就不读，新连接一来连缓冲一起丢）
+    c2.write("REQ 2\r\n");
+    c2.flush();
+    c2.waitForBytesWritten(1000);
+    c2.disconnectFromHost();
+    if (c2.state() != QAbstractSocket::UnconnectedState) c2.waitForDisconnected(2000);
+    QTcpSocket c3;
+    c3.connectToHost(QHostAddress::LocalHost, nPort);
+    REQUIRE(c3.waitForConnected(2000));
+    REQUIRE(ch.takeLine(&line, 2000));
+    CHECK(line == QByteArrayLiteral("REQ 2"));
+    ch.stop();
+}
+
+TEST_CASE("Q9a review B-A7 text channel: stopping the channel while a request waits for its reply is reported as stopped, not as a timeout") {
+    Loop l;
+    l.robot.setSilent(true);   // 20261012 ZJH 收下不回
+    std::thread th([&l] {
+        QThread::msleep(150);
+        l.pCh->stop();          // 20261012 ZJH 等应答时停通道
+    });
+    QByteArray reply;
+    bool bTimeout = true;
+    QString strErr;
+    QElapsedTimer t;
+    t.start();
+    CHECK_FALSE(l.pCh->request(QByteArrayLiteral("PING"), &reply, 2000, &strErr, &bTimeout));
+    th.join();
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("停了")));
+    CHECK(strErr.contains(QStringLiteral("已经发出")));
+    CHECK(t.elapsed() < 1500);   // 20261012 ZJH 被叫醒，不是等满 2 s
+}
+
+TEST_CASE("Q9a review A-T2 text channel: a line the channel thread never got to before the caller gave up is abandoned and never written (CAS)") {
+    auto pLog = std::make_shared<QList<QByteArray>>();   // 20261012 ZJH 慢传输写出去的
+    auto pMtx = std::make_shared<QMutex>();
+    TextChannel ch(QStringLiteral("slow"), [pLog, pMtx] { return std::make_unique<SlowTransport>(pLog, pMtx); }, fastOpts());
+    QString strErr;
+    REQUIRE_MESSAGE(ch.start(&strErr), strErr.toStdString());
+    std::atomic_bool bFirst{false};   // 20261012 ZJH 第一笔的结论
+    std::thread th([&ch, &bFirst] {
+        QString strE;
+        bFirst.store(ch.sendLine(QByteArrayLiteral("FIRST"), &strE));   // 20261012 ZJH 通道线程卡在这一笔的写上 1.5 s
+    });
+    QThread::msleep(100);
+    QByteArray reply;
+    bool bTimeout = true;
+    CHECK_FALSE(ch.request(QByteArrayLiteral("SECOND"), &reply, 500, &strErr, &bTimeout));   // 20261012 ZJH 等 1.25 s 没轮到：弃置
+    th.join();
+    CHECK(bFirst.load());   // 20261012 ZJH 第一笔抢到了「在做」：调用方等到了真结论
+    CHECK_FALSE(bTimeout);
+    INFO("原因：", strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("没发出去")));
+    QThread::msleep(100);   // 20261012 ZJH 通道线程轮到弃置的那一件：不做
+    {
+        QMutexLocker lk(pMtx.get());
+        CHECK(*pLog == QList<QByteArray>{QByteArrayLiteral("FIRST\r\n")});   // 20261012 ZJH SECOND 一个字节都没写
+    }
+    ch.stop();
 }

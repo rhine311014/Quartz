@@ -64,5 +64,10 @@ QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec
 bool asmRobotParsePos(const AsmRobotMotionDef& def, const QByteArray& line, align::AxisVec* pAxes, QString* pErr);
 // 20261012 ZJH 一个数的写法（按小数位定点，−0 写成 0）
 QString asmRobotNumber(double dValue, int nDecimals);
+// 20261012 ZJH Q9a 评审 A-I5：机械手真正收到的目标——X / Y / Rz 按小数位取整（与 MOVE 里写的同一个数）。核到位要拿它比，
+// 拿没取整的目标比，小数位少时机械手早到了也永远差一截
+align::AxisVec asmRobotRoundedAxes(const AsmRobotMotionDef& def, const align::AxisVec& axes);
+// 20261012 ZJH Q9a 评审 A-M4：模板 / 关键字里不许有回车、换行、空字符（线路上会变成两行，一问一答从此错位）。有就返回 false
+bool asmRobotTextIsOneLine(const QString& str);
 
 }   // namespace quartz::assembly

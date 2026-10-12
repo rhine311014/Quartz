@@ -6,6 +6,7 @@
 // 故障注入（拒绝、装哑）点名原因、装哑那一步不重发
 #include <doctest/doctest.h>
 #include "AsmCalibStore.h"        // 写真标定
+#include "AsmCreate.h"            // 20261012 ZJH Q9a 评审 A-I2：建第二个装配工位
 #include "AsmImageRig.h"          // 图像级场景夹具
 #include "AsmSceneRenderer.h"     // 虚拟场景（用例自己画）
 #include "AsmStageMotion.h"       // 运动输出是不是平台换算
@@ -239,7 +240,7 @@ TEST_CASE("Q9a-T3 robot assembler faults: a robot that rejects MOVE fails the fl
     INFO("装哑：", cSil.strErr.toStdString());
     CHECK_FALSE(cSil.bOk);
     CHECK(cSil.strErr.contains(QStringLiteral("没应答")));
-    CHECK(cSil.strErr.contains(QStringLiteral("不重发")));
+    CHECK(cSil.strErr.count(QStringLiteral("不重发")) == 1);   // 20261012 ZJH Q9a 评审 B-M6：通道与驱动不再各说一遍
     CHECK(cSil.eErr == AsmErr::MotionTimeout);   // 20261012 ZJH 应答超时一路交到错误码
     CHECK(r.robot.countReceived(QByteArrayLiteral("MOVE")) == nBefore + 1);   // 20261012 ZJH 那一步只发了一次
     CHECK(r.robot.connections() == 1);                                         // 20261012 ZJH 超时不断链
@@ -316,7 +317,8 @@ TEST_CASE("Q9a-T4 robot assembler: the robot asks for a full flow on its own tex
     r.reqRobot.push(0, "REQ 6");
     REQUIRE(quartz::test::asmWaitFor([&] { return r.pProg->moves() > nMoves; }, 30000));
     r.reqRobot.push(0, "REQ 3");
-    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("NG 3 1") == 1; }, 5000));
+    // 20261012 ZJH Q9a 评审 B-T3：整行相等（前缀匹配会把「NG 3 12」被中止、「NG 3 13」配置错也算成忙）
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.received().count(QByteArrayLiteral("NG 3 1")) == 1; }, 5000));
     REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK 6") + r.reqRobot.countReceived("NG 6") >= 1; }, 60000));
     CHECK(r.reqRobot.countReceived("OK 6") == 1);
 }
@@ -342,4 +344,136 @@ TEST_CASE("Q9a-T4 robot assembler: a robot request on a channel that is not a te
     CHECK(strErr.contains(QStringLiteral("arm2")));
     CHECK(strErr.contains(QStringLiteral("不是文本通道")));
     sa.stopAll();
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：组合根那一跳
+// ============================================================================
+
+TEST_CASE("Q9a review A-I4 robot assembler: a compute request on the robot stage replies the product deviation in controller axes like x / y / rz (default sign +1 -1 -1)") {
+    auto pMtx = std::make_shared<QMutex>();                     // 20261012 ZJH 护下面一项（中枢回调在工位线程上）
+    auto pDone = std::make_shared<QVector<AsmCompletion>>();    // 20261012 ZJH 中枢的每一次完成
+    RobotRig r(true, true);
+    r.start();
+    AsmTriggerHub* pHub = r.pRig->pAsm->hub(QStringLiteral("装配1"));
+    REQUIRE(pHub != nullptr);
+    const int nId = pHub->addListener([pMtx, pDone](const AsmCompletion& c) {
+        QMutexLocker lk(pMtx.get());
+        pDone->append(c);
+    });
+    // 20261012 ZJH 拍目标 → 拍对象 → 计算（计算用前两步的定位）
+    for (const char* sz : {"1", "2", "3"}) {
+        const QByteArray cmd(sz);   // 20261012 ZJH 动作号
+        r.reqRobot.push(0, QByteArrayLiteral("REQ ") + cmd);
+        REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK " + cmd) + r.reqRobot.countReceived("NG " + cmd) >= 1; }, 60000));
+    }
+    pHub->removeListener(nId);
+    const QByteArray ok = lastReceived(r.reqRobot, "OK 3");
+    INFO("回复：", lastReceived(r.reqRobot, "NG").toStdString(), " / ", ok.toStdString());
+    REQUIRE(ok.startsWith("OK 3 "));
+    const QList<QByteArray> lst = ok.mid(5).split(',');   // 20261012 ZJH x,y,rz,dx,dy,dd,loops
+    REQUIRE(lst.size() == 7);
+    AsmCompletion c;   // 20261012 ZJH 计算那一单
+    {
+        QMutexLocker lk(pMtx.get());
+        for (const AsmCompletion& x : *pDone) {
+            if (x.req.eAction == AsmAction::Compute) c = x;
+        }
+    }
+    REQUIRE(c.bHasDev);
+    INFO("平台口径偏差 ", c.poseDev.dX, ", ", c.poseDev.dY, ", ", c.poseDev.dDeg);
+    REQUIRE(std::fabs(c.poseDev.dY) > 0.05);     // 20261012 ZJH 场景里产品偏了（分得出符号）
+    REQUIRE(std::fabs(c.poseDev.dDeg) > 0.05);
+    CHECK(std::fabs(lst[3].toDouble() - c.poseDev.dX) < 0.0011);      // 20261012 ZJH X 轴向 +1
+    CHECK(std::fabs(lst[4].toDouble() + c.poseDev.dY) < 0.0011);      // 20261012 ZJH Y 轴向 −1：与 y 同口径（原来照抄平台口径，反号）
+    CHECK(std::fabs(lst[5].toDouble() + c.poseDev.dDeg) < 0.0011);    // 20261012 ZJH Rz 轴向 −1
+}
+
+TEST_CASE("Q9a review A-I2 robot assembler: two assembly stations using the same text channel fail assembly, naming the channel and both stations") {
+    RobotRig r;
+    AsmImageRig& rig = *r.pRig;
+    quartz::vision::Solution sol = rig.sol;
+    AsmTableChange chg;   // 20261012 ZJH 第二个装配工位的位置工位
+    QString strErr;
+    AssemblyDef d2 = rig.def;   // 20261012 ZJH 同一份定义：运动输出也是 arm1
+    for (AsmPosition& p : d2.vecPositions) p.strStation.clear();   // 20261012 ZJH 位置工位由生成器另起名（不能抢装配1 的）
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配2"), d2, &chg, &strErr), strErr.toStdString());
+    quartz::app::SolutionAssembler sa(rig.registry);
+    quartz::app::AssemblyAssembler asmAsm(rig.pDir);
+    asmAsm.setDataRoot(rig.strRoot);
+    REQUIRE_MESSAGE(asmAsm.prepare(sol, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(sa.build(sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+    CHECK_FALSE(asmAsm.build(sol, sa, &strErr));
+    INFO("原因：", strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("arm1")));
+    CHECK(strErr.contains(QStringLiteral("装配1")));
+    CHECK(strErr.contains(QStringLiteral("装配2")));
+    CHECK_FALSE(asmAsm.isActive());
+    sa.stopAll();
+}
+
+TEST_CASE("Q9a review A-M13 robot assembler: a PLC motion output or PLC command word on a text channel fails assembly, naming the station and the channel") {
+    RobotRig r;
+    AsmImageRig& rig = *r.pRig;
+    for (int nCase = 0; nCase < 2; ++nCase) {
+        INFO("情形 ", nCase);
+        quartz::vision::Solution sol = rig.sol;
+        AssemblyDef d = rig.def;
+        if (nCase == 0) {   // 20261012 ZJH PLC 运动输出配到文本通道上
+            d.motion.eKind = AsmMotionKind::Plc;
+            d.motion.strChannel = QStringLiteral("arm1");
+        } else {            // 20261012 ZJH PLC 命令字配到文本通道上（运动输出仿真）
+            d.motion.eKind = AsmMotionKind::Sim;
+            d.plc.bEnabled = true;
+            d.plc.strChannel = QStringLiteral("arm1");
+        }
+        storeAssemblyDef(sol.station(QStringLiteral("装配1")), d);
+        quartz::app::SolutionAssembler sa(rig.registry);
+        quartz::app::AssemblyAssembler asmAsm(rig.pDir);
+        asmAsm.setDataRoot(rig.strRoot);
+        QString strErr;
+        REQUIRE_MESSAGE(asmAsm.prepare(sol, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(sa.build(sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+        CHECK_FALSE(asmAsm.build(sol, sa, &strErr));
+        INFO("原因：", strErr.toStdString());
+        CHECK(strErr.contains(QStringLiteral("装配1")));
+        CHECK(strErr.contains(QStringLiteral("arm1")));
+        CHECK(strErr.contains(QStringLiteral("不读写字")));
+        CHECK(strErr.contains(nCase == 0 ? QStringLiteral("运动输出") : QStringLiteral("PLC 命令字")));
+        CHECK_FALSE(asmAsm.isActive());
+        sa.stopAll();
+    }
+}
+
+TEST_CASE("Q9a review A-I8 robot assembler: after stop (the teardown hook retires the wiring) rewireForStart rebuilds it on the same runners and channels and the robot's requests are answered again; while wired it changes nothing") {
+    RobotRig r(true, true);
+    r.start();
+    AsmImageRig& rig = *r.pRig;
+    const std::shared_ptr<AsmRuntime> pRt0 = rig.pAsm->runtime(QStringLiteral("装配1"));   // 20261012 ZJH 这一代的运行时
+    REQUIRE(pRt0 != nullptr);
+    QString strErr;
+    REQUIRE_MESSAGE(rig.pAsm->rewireForStart(rig.sol, *rig.pSa, &strErr), strErr.toStdString());   // 20261012 ZJH 接线还在：不动
+    CHECK(rig.pAsm->runtime(QStringLiteral("装配1")) == pRt0);
+    r.reqRobot.push(0, "REQ 1");
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK 1") + r.reqRobot.countReceived("NG 1") >= 1; }, 60000));
+    CHECK(r.reqRobot.countReceived("OK 1") == 1);
+    rig.pSa->stopAll();   // 20261012 ZJH 顶栏「停止」：拆工位钩子把接线退役
+    CHECK_FALSE(rig.pAsm->isActive());
+    REQUIRE_MESSAGE(rig.pAsm->rewireForStart(rig.sol, *rig.pSa, &strErr), strErr.toStdString());   // 20261012 ZJH 顶栏「启动」（不重装）
+    CHECK(rig.pAsm->isActive());
+    REQUIRE_MESSAGE(rig.pSa->startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->start(&strErr), strErr.toStdString());
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.connections() >= 2 && r.reqRobot.connected(); }, 5000));
+    r.reqRobot.push(0, "REQ 1");
+    REQUIRE(quartz::test::asmWaitFor([&] { return r.reqRobot.countReceived("OK 1") + r.reqRobot.countReceived("NG 1") >= 2; }, 60000));
+    CHECK(r.reqRobot.countReceived("OK 1") == 2);   // 20261012 ZJH 原来：监听器没再起来，请求进了队列没人取
+}
+
+TEST_CASE("Q9a review A-M12 robot assembler: a robot stage with simulated motion whose start pose lies inside the inner radius (robot parked at its base) still assembles - the start pose is a reading, not a target") {
+    qal::StageParam st = robotStage();
+    st.robot.dRMin = 100.0;   // 20261012 ZJH 内半径 100 mm、基座在原点：起点 (0, 0) 离基座 0 mm
+    AsmImageRig rig(2, false, 0, 0, st);
+    rig.start();              // 20261012 ZJH 原来装配失败：「机械手逆解：目标 TCP 离基座 0.000 mm…」
+    CHECK(rig.pAsm->isActive());
+    CHECK(rig.pAsm->simStage(QStringLiteral("装配1")) != nullptr);
 }

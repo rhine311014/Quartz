@@ -38,6 +38,22 @@ const QStringList& knownNames() {
 }   // namespace
 
 bool AsmRobotMotionDef::validate(QString* pErr) const {
+    // 20261012 ZJH ⓪ Q9a 评审 A-M4：模板与关键字都得是一行字（回车、换行在线路上会变成两行，一问一答从此错位）
+    const struct { const QString* pStr; const char* szWhat; } arrLine[] = {
+        {&strMove, QT_TRANSLATE_NOOP("AsmRobotProtocol", "MOVE 模板")},
+        {&strAck, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「接了」应答")},
+        {&strError, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「拒了 / 出错」应答")},
+        {&strDone, QT_TRANSLATE_NOOP("AsmRobotProtocol", "「到位」行")},
+        {&strGetPos, QT_TRANSLATE_NOOP("AsmRobotProtocol", "读位姿命令")},
+        {&strPos, QT_TRANSLATE_NOOP("AsmRobotProtocol", "位姿应答")},
+        {&strPosFields, QT_TRANSLATE_NOOP("AsmRobotProtocol", "位姿字段")},
+    };
+    for (const auto& l : arrLine) {
+        if (!asmRobotTextIsOneLine(*l.pStr)) {
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机械手协议的%1里有回车、换行等控制字符（要一行字）")
+                                  .arg(QCoreApplication::translate("AsmRobotProtocol", l.szWhat)));
+        }
+    }
     // 20261012 ZJH ① MOVE 模板：占位都认得，x / y / rz 一个不能少
     static const QRegularExpression s_reTok(QStringLiteral("\\{([^{}]*)\\}"));
     QStringList lstFound;   // 20261012 ZJH 模板里出现的占位
@@ -99,6 +115,8 @@ bool AsmRobotMotionDef::validate(QString* pErr) const {
 bool AsmRobotReqDef::validate(QString* pErr) const {
     // 20261012 ZJH ① 请求关键字
     if (strRequest.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的关键字不能空"));
+    // 20261012 ZJH Q9a 评审 A-M4：一行字（回车、换行会让回复变成两行）
+    if (!asmRobotTextIsOneLine(strRequest)) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的关键字里有回车、换行等控制字符（要一行字）"));
     // 20261012 ZJH ② 两个回复模板：不空、占位认得
     static const QRegularExpression s_reTok(QStringLiteral("\\{([^{}]*)\\}"));
     static const QStringList s_lstOk = {QStringLiteral("cmd"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("rz"), QStringLiteral("dx"),
@@ -111,6 +129,9 @@ bool AsmRobotReqDef::validate(QString* pErr) const {
     for (const auto& t : arrTpl) {
         const QString strWhat = QCoreApplication::translate("AsmRobotProtocol", t.szWhat);   // 20261012 ZJH 哪一个模板
         if (t.pTpl->trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的%1模板不能空").arg(strWhat));
+        if (!asmRobotTextIsOneLine(*t.pTpl)) {   // 20261012 ZJH Q9a 评审 A-M4
+            return fail(pErr, QCoreApplication::translate("AsmRobotProtocol", "机器人请求的%1模板里有回车、换行等控制字符（要一行字）").arg(strWhat));
+        }
         for (auto it = s_reTok.globalMatch(*t.pTpl); it.hasNext();) {
             const QString strTok = it.next().captured(1);   // 20261012 ZJH 花括号里的名字
             if (!t.pKnown->contains(strTok)) {
@@ -154,6 +175,18 @@ QString asmRobotNumber(double dValue, int nDecimals) {
         if (bAllZero) str.remove(0, 1);
     }
     return str;   // 20261012 ZJH 交回
+}
+
+align::AxisVec asmRobotRoundedAxes(const AsmRobotMotionDef& def, const align::AxisVec& axes) {
+    align::AxisVec out = axes;   // 20261012 ZJH 轴数与第 4 根照抄
+    for (int i = 0; i < std::min(axes.nCount, 3); ++i) {
+        out.arrV[static_cast<std::size_t>(i)] = asmRobotNumber(axes.arrV[static_cast<std::size_t>(i)], def.nDecimals).toDouble();   // 20261012 ZJH 与 MOVE 同一个写法再读回
+    }
+    return out;   // 20261012 ZJH 交回
+}
+
+bool asmRobotTextIsOneLine(const QString& str) {
+    return !str.contains(QLatin1Char('\r')) && !str.contains(QLatin1Char('\n')) && !str.contains(QChar(0));   // 20261012 ZJH 一行字
 }
 
 QByteArray asmRobotFormatMove(const AsmRobotMotionDef& def, const align::AxisVec& axes) {

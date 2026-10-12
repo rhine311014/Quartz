@@ -1,9 +1,10 @@
 #pragma once
 // ============================================================================
 // 20261012 ZJH Q9a-T2 内存版「一行一问一答」（assembly::IAsmLineIo 的替身）：机械手驱动 / 机器人请求的用例不起 TCP 也能跑。
-// 守住与真通道同样的约定：request 先丢掉之前到的行再发；对端主动来的行按到点时间排队，takeLine 最多等 nWaitMs。
-// 对端怎么回由 fnRespond 决定：收到一行 → 回一串（第一行是这一问的应答，其余进主动来的队列，各带延迟）；
-// 应答的延迟超过这一问的时限 = 超时（那一行照样晚到、进队列——「迟到的应答」）；回空串 = 不应答（超时）。线程安全（机器人请求的监听线程会并发 takeLine）
+// 守住与真通道同样的约定：request 先丢掉**已经到了**的行再发，应答 = 发出之后到的下一行（20261012 ZJH Q9a 评审 A-I1：
+// 上一笔迟到、在这一笔写出之后才到的行，照样会被这一笔拿到——真通道就是这样）；对端主动来的行按到点时间排队，takeLine 最多等 nWaitMs。
+// 对端怎么回由 fnRespond 决定：收到一行 → 回一串（各带延迟，全部按到点时间进队列；通常第一行是应答）；
+// 应答的延迟超过这一问的时限 = 超时（那一行照样晚到、留在队列里——「迟到的应答」）；回空串 = 不应答（超时）。线程安全（机器人请求的监听线程会并发 takeLine）
 // ============================================================================
 #include "AsmLineIo.h"
 
@@ -27,47 +28,40 @@ struct AsmScriptLine {
 
 class AsmMemoryLineIo : public quartz::assembly::IAsmLineIo {
 public:
-    // 20261012 ZJH 对端：收到一行 → 回一串（第一行是应答）
+    // 20261012 ZJH 对端：收到一行 → 回一串（按到点时间进队列；通常第一行是应答）
     std::function<QVector<AsmScriptLine>(const QByteArray& sent)> fnRespond;
 
     AsmMemoryLineIo() { m_clock.start(); }
 
     bool request(const QByteArray& line, QByteArray* pReply, int nTimeoutMs, bool* pbTimeout, QString* pErr) override {
         if (pbTimeout) *pbTimeout = false;
-        QVector<AsmScriptLine> vecOut;   // 20261012 ZJH 对端这一回
+        qint64 nSent = 0;   // 20261012 ZJH 发出时刻
         {
             QMutexLocker lock(&m_mutex);
             ++m_nRequests;
-            m_lstSent << line;
-            m_lstQueue.clear();   // 20261012 ZJH 约定：发前丢掉之前到的行（迟到的应答不能被这一笔当成自己的）
             if (!m_bLinkUp) {
                 if (pErr) *pErr = QStringLiteral("link down");
-                return false;
+                return false;   // 20261012 ZJH Q9a 评审 B-T4：链路断着就没发出去，不记进「发过的行」
+            }
+            m_lstSent << line;
+            nSent = m_clock.elapsed();
+            // 20261012 ZJH 约定：发前丢掉**已经到了**的行。20261012 ZJH Q9a 评审 A-I1：真通道丢不掉还没到的行——上一笔迟到的应答 / 到位行
+            // 若在这一笔写出之后才到，照样会被这一笔拿到；这里同样只丢到点的（原来连没到的一起清，这类情形永远测不出来）
+            for (qsizetype i = m_lstQueue.size() - 1; i >= 0; --i) {
+                if (m_lstQueue.at(i).nDueMs <= nSent) m_lstQueue.removeAt(i);
             }
         }
-        if (fnRespond) vecOut = fnRespond(line);
-        const qint64 nSent = m_clock.elapsed();   // 20261012 ZJH 发出时刻
-        if (vecOut.isEmpty()) {                    // 20261012 ZJH 不应答：等满时限再报超时
-            QThread::msleep(static_cast<unsigned long>(qMax(0, nTimeoutMs)));
-            if (pbTimeout) *pbTimeout = true;
-            if (pErr) *pErr = QStringLiteral("timeout");
-            return false;
-        }
-        // 20261012 ZJH 第一行是应答：超时的话照样晚到（进队列），这一问报超时
-        const AsmScriptLine first = vecOut.front();
+        const QVector<AsmScriptLine> vecOut = fnRespond ? fnRespond(line) : QVector<AsmScriptLine>();   // 20261012 ZJH 对端这一回
         {
             QMutexLocker lock(&m_mutex);
-            for (int i = 1; i < vecOut.size(); ++i) m_lstQueue << Pending{nSent + vecOut.at(i).nDelayMs, vecOut.at(i).line};
-            if (first.nDelayMs > nTimeoutMs) m_lstQueue << Pending{nSent + first.nDelayMs, first.line};
+            for (const AsmScriptLine& s : vecOut) m_lstQueue << Pending{nSent + s.nDelayMs, s.line};   // 20261012 ZJH 都按各自的延迟到
         }
-        if (first.nDelayMs > nTimeoutMs) {
-            QThread::msleep(static_cast<unsigned long>(qMax(0, nTimeoutMs)));
+        // 20261012 ZJH 应答 = 发出之后到的下一行（同真通道）；时限内没有就报超时（不重发）
+        if (!takeLine(pReply, nTimeoutMs)) {
             if (pbTimeout) *pbTimeout = true;
             if (pErr) *pErr = QStringLiteral("timeout");
             return false;
         }
-        if (first.nDelayMs > 0) QThread::msleep(static_cast<unsigned long>(first.nDelayMs));
-        if (pReply) *pReply = first.line;
         return true;
     }
 

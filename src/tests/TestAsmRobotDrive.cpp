@@ -13,6 +13,8 @@
 #include "AsmTrunk.h"          // trunk 节点名
 
 #include <QElapsedTimer>
+#include <QMutex>               // 20261012 ZJH Q9a 评审：按时间走的假机械手
+#include <QMutexLocker>
 #include <QRegularExpression>
 #include <atomic>
 #include <cmath>
@@ -151,7 +153,7 @@ TEST_CASE("Q9a-T2 robot drive: failures are named and never resent — no answer
         CHECK_FALSE(drive.moveAxes(axes3(1.0, 2.0, 3.0), 2000, nullptr, &bTimeout, &strErr));
         CHECK(bTimeout);
         CHECK(strErr.contains(QStringLiteral("没应答")));
-        CHECK(strErr.contains(QStringLiteral("不重发")));
+        CHECK(strErr.count(QStringLiteral("不重发")) == 1);   // 20261012 ZJH Q9a 评审 B-M6：只说一次
         CHECK(io.countSent("MOVE") == 1);
     }
     {   // 20261012 ZJH ② 拒了
@@ -171,6 +173,7 @@ TEST_CASE("Q9a-T2 robot drive: failures are named and never resent — no answer
         CHECK_FALSE(drive.moveAxes(axes3(1.0, 2.0, 3.0), 2000, nullptr, &bTimeout, &strErr));
         CHECK(strErr.contains(QStringLiteral("看不懂")));
         CHECK(strErr.contains(QStringLiteral("HELLO")));
+        CHECK(io.countSent("MOVE") == 1);   // 20261012 ZJH Q9a 评审 B-T4：看不懂也不重发
     }
     {   // 20261012 ZJH ④ 只回 OK 不回 DONE：等满总时限
         AsmMemoryLineIo io;
@@ -192,6 +195,17 @@ TEST_CASE("Q9a-T2 robot drive: failures are named and never resent — no answer
         CHECK_FALSE(bTimeout);
         CHECK(strErr.contains(QStringLiteral("运动出错")));
         CHECK(strErr.contains(QStringLiteral("collision")));
+        CHECK(io.countSent("MOVE") == 1);   // 20261012 ZJH Q9a 评审 B-T4：运动中途出错也不重发
+    }
+    {   // 20261012 ZJH ⑦ Q9a 评审 B-M6 / B-T4：链路断着——没发成（不是超时）、对端一行都没收到、「不重发」只说一次
+        AsmMemoryLineIo io;
+        io.setLinkUp(false);
+        AsmRobotDrive drive(&io, def);
+        CHECK_FALSE(drive.moveAxes(axes3(1.0, 2.0, 3.0), 2000, nullptr, &bTimeout, &strErr));
+        CHECK_FALSE(bTimeout);
+        CHECK(strErr.contains(QStringLiteral("没发成")));
+        CHECK(strErr.count(QStringLiteral("不重发")) == 1);
+        CHECK(io.sent().isEmpty());
     }
     {   // 20261012 ZJH ⑥ 读位姿：拒了、看不懂
         AsmMemoryLineIo io;
@@ -275,4 +289,245 @@ TEST_CASE("Q9a-T2 robot drive in the step rig: calibration walk and full flow of
     rig.scene.residual(rig.virtualPose(), &dMm, &dDeg);
     CHECK(dMm < 0.005);
     CHECK(dDeg < 0.005);
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）：迟到行、取整、读位姿没回音、取行立刻失败
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 取行立刻返回假的对端（通道停了 / 解绑了）：应答照回「接了」，数取行被叫了几次
+class DeadTakeIo : public IAsmLineIo {
+public:
+    std::atomic<int> nTakes{0};   // 20261012 ZJH 取行次数
+    bool request(const QByteArray&, QByteArray* pReply, int, bool* pbTimeout, QString*) override {
+        if (pbTimeout) *pbTimeout = false;
+        if (pReply) *pReply = "OK";   // 20261012 ZJH 接了
+        return true;
+    }
+    bool sendLine(const QByteArray&, QString*) override { return true; }
+    bool takeLine(QByteArray*, int) override {
+        ++nTakes;       // 20261012 ZJH 记一次
+        return false;   // 20261012 ZJH 立刻返回没有
+    }
+    bool linkUp() const override { return true; }
+};
+
+}   // namespace
+
+TEST_CASE("Q9a review A-I1 robot drive: a late OK / DONE of a timed-out MOVE arriving after the next MOVE was written is not taken as its arrival - DONE is confirmed with GETPOS") {
+    AsmRobotMotionDef def;   // 20261012 ZJH 等 DONE
+    def.nAckTimeoutMs = 100;
+    def.nPollMs = 10;
+    AsmMemoryLineIo io;
+    QElapsedTimer clock;      // 20261012 ZJH 对端的钟
+    clock.start();
+    QMutex mtx;               // 20261012 ZJH 护下面两项
+    qint64 nArriveB = -1;     // 20261012 ZJH 机械手走到第二个目标的时刻（clock 毫秒；-1 = 还没发第二笔）
+    int nMoves = 0;           // 20261012 ZJH 收到几个 MOVE
+    io.fnRespond = [&](const QByteArray& s) -> QVector<AsmScriptLine> {
+        QMutexLocker lk(&mtx);
+        if (s.startsWith("MOVE")) {
+            ++nMoves;
+            if (nMoves == 1) return {{150, "OK"}, {160, "DONE"}};   // 20261012 ZJH 第一笔：应答迟到（超过 100 ms 时限），随后到位行
+            nArriveB = clock.elapsed() + 400;                       // 20261012 ZJH 第二笔：400 ms 后才走到
+            return {{100, "OK"}, {400, "DONE"}};
+        }
+        if (s == "GETPOS") {
+            const bool bAtB = nArriveB >= 0 && clock.elapsed() >= nArriveB;   // 20261012 ZJH 此刻到没到第二个目标
+            return {{0, bAtB ? QByteArrayLiteral("POS 20.000,0,0,180,0,0") : QByteArrayLiteral("POS 10.000,0,0,180,0,0")}};
+        }
+        return {{0, "ERR unknown"}};
+    };
+    AsmRobotDrive drive(&io, def);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(drive.moveAxes(axes3(10.0, 0.0, 0.0), 2000, nullptr, &bTimeout, &strErr));   // 20261012 ZJH 第一笔：应答超时（不重发）
+    CHECK(bTimeout);
+    REQUIRE_MESSAGE(drive.moveAxes(axes3(20.0, 0.0, 0.0), 3000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    {
+        QMutexLocker lk(&mtx);
+        INFO("返回时刻 ", clock.elapsed(), " ms，到第二个目标的时刻 ", nArriveB, " ms");
+        CHECK(clock.elapsed() >= nArriveB);   // 20261012 ZJH 返回时机械手真到了（原来拿迟到的 DONE 当到位，约 160 ms 就返回、机械手还在第一个目标）
+    }
+    CHECK(io.countSent("MOVE") == 2);
+    CHECK(io.countSent("GETPOS") >= 2);
+}
+
+TEST_CASE("Q9a review A-I5 robot drive: in-position is judged against the target as sent (rounded to the protocol decimals) - with 1 decimal a robot on 123.5 is in position for 123.4567, polling and DONE alike") {
+    for (const bool bWaitDone : {false, true}) {
+        INFO("bWaitDone=", bWaitDone);
+        AsmMemoryLineIo io;
+        FakeArm arm;   // 20261012 ZJH 收到 MOVE 立刻到 MOVE 里写的数
+        io.fnRespond = [&arm](const QByteArray& s) { return arm.respond(s); };
+        AsmRobotMotionDef def;
+        def.bWaitDone = bWaitDone;
+        def.nDecimals = 1;
+        def.nPollMs = 10;
+        AsmRobotDrive drive(&io, def);
+        bool bTimeout = true;
+        QString strErr;
+        REQUIRE_MESSAGE(drive.moveAxes(axes3(123.4567, -45.6789, 12.345), 500, nullptr, &bTimeout, &strErr), strErr.toStdString());
+        CHECK(io.sent().value(0) == QByteArray("MOVE 123.5,-45.7,0.0,180.0,0.0,12.3"));
+        CHECK(io.countSent("MOVE") == 1);
+    }
+}
+
+TEST_CASE("Q9a review B-A4 robot drive: polling keeps asking when a GETPOS goes unanswered and still sends one MOVE; never answered = motion timeout naming the last read; ERR to GETPOS fails at once") {
+    AsmRobotMotionDef def;
+    def.bWaitDone = false;
+    def.nAckTimeoutMs = 50;
+    def.nPollMs = 10;
+    {   // 20261012 ZJH 前 3 问不回（走动时不回读位姿的控制器），之后照回：到位
+        AsmMemoryLineIo io;
+        FakeArm arm;
+        int nAsk = 0;   // 20261012 ZJH 问了几次 GETPOS
+        io.fnRespond = [&](const QByteArray& s) -> QVector<AsmScriptLine> {
+            if (s == "GETPOS" && ++nAsk <= 3) return {};
+            return arm.respond(s);
+        };
+        AsmRobotDrive drive(&io, def);
+        bool bTimeout = true;
+        QString strErr;
+        REQUIRE_MESSAGE(drive.moveAxes(axes3(5.0, 6.0, 7.0), 2000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+        CHECK_FALSE(bTimeout);
+        CHECK(io.countSent("MOVE") == 1);
+        CHECK(io.countSent("GETPOS") == 4);
+    }
+    {   // 20261012 ZJH 一直不回：到总时限报运动超时，带上最后一次读位姿的原因
+        AsmMemoryLineIo io;
+        io.fnRespond = [](const QByteArray& s) { return s.startsWith("MOVE") ? QVector<AsmScriptLine>{{0, "OK"}} : QVector<AsmScriptLine>{}; };
+        AsmRobotDrive drive(&io, def);
+        bool bTimeout = false;
+        QString strErr;
+        CHECK_FALSE(drive.moveAxes(axes3(5.0, 6.0, 7.0), 300, nullptr, &bTimeout, &strErr));
+        CHECK(bTimeout);
+        CHECK(strErr.contains(QStringLiteral("最后一次读位姿")));
+        CHECK(strErr.contains(QStringLiteral("没应答")));
+        CHECK(io.countSent("MOVE") == 1);
+        CHECK(io.countSent("GETPOS") >= 2);
+    }
+    {   // 20261012 ZJH GETPOS 回 ERR：机械手明说不回，立刻失败（不是超时）
+        AsmMemoryLineIo io;
+        io.fnRespond = [](const QByteArray& s) { return s.startsWith("MOVE") ? QVector<AsmScriptLine>{{0, "OK"}} : QVector<AsmScriptLine>{{0, "ERR no pos"}}; };
+        AsmRobotDrive drive(&io, def);
+        bool bTimeout = true;
+        QString strErr;
+        QElapsedTimer t;
+        t.start();
+        CHECK_FALSE(drive.moveAxes(axes3(5.0, 6.0, 7.0), 2000, nullptr, &bTimeout, &strErr));
+        CHECK_FALSE(bTimeout);
+        CHECK(t.elapsed() < 1000);
+        CHECK(strErr.contains(QStringLiteral("拒绝读位姿")));
+        CHECK(io.countSent("GETPOS") == 1);
+    }
+}
+
+TEST_CASE("Q9a review A-I1 robot drive: a late OK landing in the GETPOS reply window is not taken as a position - reading asks once more") {
+    AsmRobotMotionDef def;
+    def.nAckTimeoutMs = 100;
+    AsmMemoryLineIo io;
+    io.fnRespond = [](const QByteArray& s) -> QVector<AsmScriptLine> {
+        if (s.startsWith("MOVE")) return {{150, "OK"}};                       // 20261012 ZJH 应答迟到（超时之后才到）
+        if (s == "GETPOS") return {{80, "POS 1.000,2.000,0,180,0,3.000"}};   // 20261012 ZJH 位姿回得慢一点：迟到的 OK 先到
+        return {{0, "ERR unknown"}};
+    };
+    AsmRobotDrive drive(&io, def);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(drive.moveAxes(axes3(1.0, 2.0, 3.0), 2000, nullptr, &bTimeout, &strErr));   // 20261012 ZJH 应答超时
+    CHECK(bTimeout);
+    qal::AxisVec cur;
+    REQUIRE_MESSAGE(drive.readAxes(&cur, &strErr), strErr.toStdString());   // 20261012 ZJH 第一问拿到迟到的 OK → 再问一次
+    CHECK(cur.arrV[0] == 1.0);
+    CHECK(cur.arrV[2] == 3.0);
+    CHECK(io.countSent("GETPOS") == 2);
+    CHECK(io.countSent("MOVE") == 1);
+}
+
+TEST_CASE("Q9a review A-M7 robot drive: waiting for DONE does not spin when taking a line fails at once (channel stopped / unbound) - it sleeps out each slice") {
+    DeadTakeIo io;
+    AsmRobotDrive drive(&io, AsmRobotMotionDef{});
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(drive.moveAxes(axes3(1.0, 2.0, 3.0), 300, nullptr, &bTimeout, &strErr));
+    CHECK(bTimeout);
+    INFO("取行次数 ", io.nTakes.load());
+    CHECK(io.nTakes.load() <= 12);   // 20261012 ZJH 50 ms 一片：300 ms 约 6 片（原来空转上万次）
+}
+
+namespace {
+
+// 20261012 ZJH 步进夹具的运动输出换成「文本协议驱动 → 内存对端」：MOVE 把仿真平台走到目标、回 OK，nDoneMs 后回 DONE；GETPOS 回仿真平台读数
+std::shared_ptr<AsmMemoryLineIo> wireRobotDrive(quartz::test::AsmStepRig& rig, const qal::StageParam& stage, int nDoneMs) {
+    auto pIo = std::make_shared<AsmMemoryLineIo>();   // 20261012 ZJH 内存对端
+    std::shared_ptr<AsmSimStage> pSim = rig.pStage;   // 20261012 ZJH 仿真平台（控制器 X / Y / Rz）
+    pIo->fnRespond = [pSim, nDoneMs](const QByteArray& sent) -> QVector<AsmScriptLine> {
+        if (sent.startsWith("MOVE")) {
+            const QVector<double> v = numbersOf(sent);   // 20261012 ZJH x y z rx ry rz
+            if (v.size() != 6) return {{0, "ERR bad move"}};
+            bool bT = false;
+            QString strE;
+            if (!pSim->moveAxes(axes3(v[0], v[1], v[5]), 1000, nullptr, &bT, &strE)) return {{0, "ERR sim"}};
+            return {{0, "OK"}, {nDoneMs, "DONE"}};
+        }
+        if (sent == "GETPOS") {
+            const qal::AxisVec a = pSim->axes();
+            return {{0, QStringLiteral("POS %1,%2,0,180,0,%3").arg(a.arrV[0], 0, 'f', 6).arg(a.arrV[1], 0, 'f', 6).arg(a.arrV[2], 0, 'f', 6).toUtf8()}};
+        }
+        return {{0, "ERR unknown"}};
+    };
+    rig.pRt->setMotion(std::make_shared<AsmStageMotion>(std::make_shared<AsmRobotDrive>(pIo.get(), AsmRobotMotionDef{}), stage));
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});   // 20261012 ZJH 用例不等平台稳定
+    return pIo;   // 20261012 ZJH 交回（用例数行、对端要活得比运行时的驱动久）
+}
+
+// 20261012 ZJH 机械手：基座 (−300, 0)、工作范围 150–dRMax
+qal::StageParam robotAt300(double dRMax) {
+    qal::StageParam stage;
+    stage.eKind = qal::StageKind::Robot;
+    stage.robot.vBase = qal::Vec2{-300.0, 0.0};
+    stage.robot.dRMin = 150.0;
+    stage.robot.dRMax = dRMax;
+    return stage;   // 20261012 ZJH 交回
+}
+
+}   // namespace
+
+TEST_CASE("Q9a review B-T5 robot drive in the step rig: a calibration walk point the robot cannot reach is refused before any MOVE, in robot words") {
+    const qal::StageParam stage = robotAt300(300.2);   // 20261012 ZJH 基准位姿离基座 300 mm：沿 X 走一步就出了外半径
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stage);
+    std::shared_ptr<AsmMemoryLineIo> pIo = wireRobotDrive(rig, stage, 0);
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    const auto* pNode = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pNode != nullptr);
+    INFO("原因：", pNode->strErr.toStdString());
+    CHECK(pNode->status != quartz::abi::ToolStatus::Ok);
+    CHECK(pNode->strErr.contains(QStringLiteral("机械手够不着")));
+    CHECK(pNode->strErr.contains(QStringLiteral("机械手没动")));
+    CHECK_FALSE(pNode->strErr.contains(QStringLiteral("转角")));   // 20261012 ZJH 不是 UVW 的说法
+    CHECK(pIo->countSent("MOVE") == 0);                           // 20261012 ZJH 一步都没走
+}
+
+TEST_CASE("Q9a review A-I6 robot drive in the step rig: a calibration walk stopped while the robot moves keeps the robot's own reason (it may still be moving), not 'the platform stopped at step N'") {
+    const qal::StageParam stage = robotAt300(500.0);
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stage);
+    std::shared_ptr<AsmMemoryLineIo> pIo = wireRobotDrive(rig, stage, 400);   // 20261012 ZJH 每步 400 ms 才报到位
+    std::thread th([&rig] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        rig.bStop = true;   // 20261012 ZJH 第一步走着的时候叫停
+    });
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    th.join();
+    const auto* pNode = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+    REQUIRE(pNode != nullptr);
+    INFO("原因：", pNode->strErr.toStdString());
+    CHECK(pNode->status != quartz::abi::ToolStatus::Ok);
+    CHECK(pNode->strErr.contains(QStringLiteral("第 1 步")));
+    CHECK(pNode->strErr.contains(QStringLiteral("机械手可能还在走")));
+    CHECK_FALSE(pNode->strErr.contains(QStringLiteral("平台停在")));
+    CHECK(pIo->countSent("MOVE") == 1);
 }

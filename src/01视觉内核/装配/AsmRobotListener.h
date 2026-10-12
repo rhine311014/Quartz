@@ -5,7 +5,7 @@
 //   自己一条线程取对端来的行；请求行「REQ <动作> [品种] [件号]」→ 中枢 fire（来源 Robot）→ 完成后在**自己线程上**回一行
 //   （中枢回调在工位线程上，只记下，不写通道）：成功按 OK 模板、判 NG / 出错按 NG 模板（错误码数字）。
 //   · 动作在跑时新来的请求当场回 NG（错误码「忙」），手上这一单照等；
-//   · 起监听那一刻队列里已有的请求是上次留下的（不知道机械手还等不等）：不执行，逐条回 NG（错误码「被中止」）；
+//   · 起监听之前队列里已有的请求是启动期间到的（那时视觉还没就绪，不知道机械手还等不等）：不执行，逐条回 NG（错误码「被中止」），机械手重发即可；
 //   · 拆工位先 quiesce（新请求回「被中止」）→ 中止中枢、等收尾 → stop（动作在跑：中枢已回完成照常回，没回就回「被中止」）；
 //   · 不是请求关键字开头的行记日志、不回（对端的心跳、杂行）；关键字对、动作认不出回 NG（「未知命令」）。
 // 线程：start / quiesce / stop 在控制线程上调；pollOnce 在监听线程上（用例可在停着时同步调）
@@ -27,20 +27,22 @@ enum class AsmRobotReqParse { Ok, NotRequest, Bad };
 // 20261012 ZJH 解析「REQ <动作> [品种] [件号]」（分隔：空白、逗号、分号）。*pstrCmd 回显动作字段原样（认不出也照样回显，没有为空）；
 // Bad 时 *pErr 说原因。动作：命令号 1–6 或名字（不分大小写）；品种 1 起、0 = 不换；件号无符号整数
 AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArray& line, AsmRequest* pOut, QString* pstrCmd, QString* pErr);
-// 20261012 ZJH 成功回复：{x} {y} {rz} = 实轴目标（机械手平台 = 控制器坐标；没有实轴取虚拟轴位；都没有写 0）、{dx} {dy} {dd} = 偏差 / 残差、{loops}、{part}
-QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, const AsmCompletion& c);
+// 20261012 ZJH 成功回复：{x} {y} {rz} = 实轴目标（机械手平台 = 控制器坐标；没有实轴取虚拟轴位；都没有写 0）、{dx} {dy} {dd} = 偏差 / 残差、{loops}、{part}。
+// 20261012 ZJH Q9a 评审 A-I4：偏差 / 残差按 devSign 换到与 x / y / rz 同一个坐标系（机械手平台 = 控制器轴向，见 asmControllerSign；别的平台 +1 照平台坐标）
+QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, const AsmCompletion& c, const align::AxisSign& devSign = align::AxisSign{1, 1, 1});
 // 20261012 ZJH NG 回复：{err} = 错误码数字（同 PLC）、{part} = 件号
 QByteArray asmRobotFormatNg(const AsmRobotReqDef& def, const QString& strCmd, AsmErr eErr, quint64 nPartNo);
 
 class AsmRobotListener {
 public:
     // 20261012 ZJH pHub / pIo 借用（组合根保证活得比监听器久）
-    AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def);
+    // 20261012 ZJH Q9a 评审 A-I4：devSign = 回复里偏差 / 残差的轴向（机械手平台传控制器轴向，见 asmControllerSign）
+    AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def, align::AxisSign devSign = align::AxisSign{1, 1, 1});
     ~AsmRobotListener();
     AsmRobotListener(const AsmRobotListener&) = delete;
     AsmRobotListener& operator=(const AsmRobotListener&) = delete;
 
-    bool start(QString* pErr);   // 起监听线程（已起返回 false）；起线程之前先把队列里上次留下的请求回「被中止」（同步做完）
+    bool start(QString* pErr);   // 起监听线程（已起返回 false）；起线程之前先把队列里启动期间到的请求回「被中止」（同步做完）
     void stop();                 // 停并等线程退出（幂等）；动作在跑时不一走了之（同 AsmPlcPoller::stop）
     void quiesce();              // 拆工位第一步：不再接新请求（新来的当场回「被中止」）
     void pollOnce(int nWaitMs = 0);   // 走一拍：手上那一单完成了就回；再取一行（最多等 nWaitMs）处理
@@ -58,12 +60,14 @@ private:
     AsmTriggerHub*     m_pHub;                 // 20261012 ZJH 中枢（借用）
     IAsmLineIo*        m_pIo;                  // 20261012 ZJH 文本行读写（借用）
     AsmRobotReqDef     m_def;                  // 20261012 ZJH 请求关键字与回复模板
+    align::AxisSign    m_devSign;              // 20261012 ZJH Q9a 评审 A-I4：回复里偏差 / 残差的轴向
     int                m_nListener = -1;       // 20261012 ZJH 中枢监听登记号
     Phase              m_phase = Phase::Init;  // 20261012 ZJH 状态机（只在监听线程上改；线程停了以后 stop 独占）
     quint64            m_nReqId = 0;           // 20261012 ZJH 在等的请求号
     QString            m_strCmd;               // 20261012 ZJH 在回复的那一单的动作（回显）
     QString            m_strReqText;           // 20261012 ZJH 那一单的请求原文（「最近一次」里写它）
     quint64            m_nPart = 0;            // 20261012 ZJH 那一单的件号（停机时回被中止要带上）
+    int                m_nNotRequest = 0;      // 20261012 ZJH Q9a 评审 B-A6：收到不是请求的行累计几行（日志限频；只在监听线程上改）
     mutable QMutex     m_mutex;                // 20261012 ZJH 护下面四个
     bool               m_bHaveDone = false;    // 20261012 ZJH 中枢已完成、还没回
     AsmCompletion      m_done;                 // 20261012 ZJH 那一次完成

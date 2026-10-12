@@ -301,7 +301,7 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && !c.bHasAxis) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
-            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC / 机械手不能拿空轴位去走）")
                            .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
         }
         // 20261011 ZJH Q4-T4 UVW / θXY：PLC 要的是实轴——回复里没有实轴（或根数与平台不符）就不回 OK，绝不拿虚拟位姿当实轴给 PLC 去走
@@ -309,9 +309,9 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
-            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（%2 平台要 %3 根）：不回 OK（PLC 不能拿虚拟位姿当实轴去走）")
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（运控平台（%2）要 %3 根）：不回 OK（PLC / 机械手不能拿虚拟位姿当实轴去走）")
                            .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop)
-                           .arg(asmStageKindName(def.stage))   // 20261012 ZJH Q9a 构型名统一一处（机械手也点名）
+                           .arg(asmStageKindName(def.stage))   // 20261012 ZJH Q9a 构型名统一一处（机械手也点名）；评审 B-M9 句式「运控平台（构型）」
                            .arg(align::stageAxisCount(def.stage));
         }
         // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），

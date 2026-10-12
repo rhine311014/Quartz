@@ -3,6 +3,18 @@
 
 ## [2026-10-12]
 
+### 21:46 - Q9a 评审修正第 1 批（内核、通信、组合根）
+- **修改文件**: `src/01视觉内核/装配/AsmRobotDrive.h/.cpp`、`AsmRobotProtocol.h/.cpp`、`AsmRobotListener.h/.cpp`、`AsmPlcPoller.cpp`、`AsmLineIo.h`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTriggerHub.cpp`, `src/04通信/ITransport.h`、`TcpClientTransport.h/.cpp`、`TcpServerTransport.h/.cpp`、`TextChannel.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/AsmMemoryLineIo.h`、`FakeRobot.h/.cpp`、`TestAsmRobotDrive.cpp`、`TestAsmTrigger.cpp`、`TestTextChannel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotProtocol.cpp`, `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`（新增）
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 路 8 条重要、14 条次要与 B 路转来的 8 条：① 迟到行（A-I1）——等到位行模式来了到位行就读一次位姿核对这一笔的目标（没到改轮询），读位姿拿到迟到的「接了 / 到位」行再问一次，内存对端改成只丢已到的行（原来连没到的一起清，这类情形永远测不出）；② 轮询到位按小数位取整后的目标比（A-I5）；读位姿没回音不算失败、到截止按运动超时报（B-A4）；取行立刻失败时睡完这一片（A-M7）；驱动与通道一律单调时钟（B-A1）；「不重发」只说一次、没连上说「没发成」（B-M6）；③ 文本通道断线先读干净再判（A-I3 / A-M3）：传输加 readLeftover / linkGeneration，客户端「发完一行就断」的那一行照收、走断线日志与退避，服务端换连接丢旧半行、旧连接发完就断的行照收；应答时限从写完算（A-M1）、等应答时停了不算超时（B-A7）；④ 机器人请求回复的偏差 / 残差换到控制器轴向（A-I4）；监听器、PLC 轮询器只收自己来源的完成（A-I7）；杂行日志限频（B-A6）；⑤ 组合根：文本通道跨装配工位一条一个用处（A-I2）、PLC 运动输出 / 命令字配到不读写字的通道装配时就拒（A-M13）、仿真起点按读数口径（A-M12）、顶栏「启动」先按方案重接装配工位并起轮询与监听（A-I8，Q1 起的既有缺陷）；⑥ 定义校验：走机械手时等到位比应答时限至少多 500 ms（A-M8）、PLC 命令字与机器人请求不能同时开（B-M2）、模板与关键字不许有回车换行（A-M4）、同一条通道说清机理与改法（B-M7）、「运控平台（构型）」句式（B-M9）；标定走位够不着用机械手说法、被停保留「机械手可能还在走」（B-2 / A-I6）。用例新增 23 条（驱动 7、通道 4、监听 / 轮询 3、装配器 5、定义 / 协议 / 建工位 4），另改 6 条旧用例的判据（整行相等、不重发只说一次、数 MOVE 行数等）；变异 36 处全红；取舍记录 R14–R25 写进 `2026-10-12-quartz-q9a-rulings.md`，ADR 0016 第 4、5 条改成实话
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 20:09 - Q9a-T5 译文、术语、ADR 0016
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q9a-wizard-robot-motion.png`、`2026-10-12-q9a-wizard-robot-request.png`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q9a 新增界面串的英文译文（119 条）；术语表加「工作范围」「文本通道」「机械手文本协议」「机器人请求」，改「运控平台构型」「实轴」两条；ADR 0016 记「平面机械手当一台 XYθ 运控平台；文本通道分层、运动拆开且从不重发；机器人请求走另一条通道」；向导两张截图。评审前闸门：全目标干净重建 0 警告 0 错误、全量两遍 3226/3226、i18n 已译 7233 / 未译 0 / 漏包 0、节点健康 PASS
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 20:05 - Q9a-T4 机器人请求
 - **修改文件**: `src/01视觉内核/装配/AsmRobotListener.h/.cpp`（新增）、`AsmRobotProtocol.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AssemblyHooks.h`、`AsmStageBoard.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmTrigger.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 新增
