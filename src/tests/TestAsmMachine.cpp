@@ -4,6 +4,7 @@
 // 用例名一律 ASCII 前缀 Q8-Tn（Windows 上 -tc=中文 一例不跑；过滤用 -sf=*TestAsmMachine*）
 #include <doctest/doctest.h>
 #include "AsmCalibStore.h"    // 被测：图幅入标定
+#include "AsmDxf.h"           // 20261012 ZJH T3 被测：DXF 读入、缓存、摆放
 #include "AsmMachine.h"       // 被测：机台示意
 #include "AsmTestSupport.h"   // 虚拟场景、工步夹具
 #include "AsmTrunk.h"         // trunk::kCalibWalk：标定走位节点名
@@ -12,8 +13,11 @@
 #include "Solution.h"         // 20261012 ZJH T2 setAssemblyMachine 写回方案
 #include "Station.h"          // 20261012 ZJH T2 isAssemblyStation
 
+#include <HalconCpp.h>        // 20261012 ZJH T3 写测试用的 DXF
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -805,4 +809,217 @@ TEST_CASE("Q8-T2 robot range: annulus from the settings when on; off draws none;
     s = asmMachineScene(in);
     CHECK_FALSE(s.bRobot);
     CHECK(hasNote(s, {QStringLiteral("机台设置")}));
+}
+
+// ============================================================================
+// 20261012 ZJH T3 工件外形（DXF）
+// ============================================================================
+
+namespace {
+
+// 20261012 ZJH 用 HALCON 写一份 DXF：矩形（x 0–40、y 10–30，按 DXF 原坐标）和 / 或圆（圆心 (60, 20)、半径 5）
+void writeTestDxf(const QString& strPath, bool bRect, bool bCircle) {
+    QDir().mkpath(QFileInfo(strPath).absolutePath());
+    HalconCpp::HXLDCont rect;   // 20261012 ZJH 矩形：HALCON 的行 = DXF 的 y、列 = DXF 的 x
+    HalconCpp::HTuple htRow, htCol;
+    const double arrY[5] = {10.0, 10.0, 30.0, 30.0, 10.0};
+    const double arrX[5] = {0.0, 40.0, 40.0, 0.0, 0.0};
+    for (int i = 0; i < 5; ++i) {
+        htRow[i] = arrY[i];
+        htCol[i] = arrX[i];
+    }
+    rect.GenContourPolygonXld(htRow, htCol);
+    HalconCpp::HXLDCont circle;   // 20261012 ZJH 圆
+    circle.GenCircleContourXld(20.0, 60.0, 5.0, 0.0, 6.283185307179586, "positive", 1.0);
+    const QByteArray baPath = QDir::toNativeSeparators(strPath).toUtf8();
+    if (bRect && bCircle) rect.ConcatObj(circle).WriteContourXldDxf(baPath.constData());
+    else if (bRect) rect.WriteContourXldDxf(baPath.constData());
+    else circle.WriteContourXldDxf(baPath.constData());
+}
+
+// 20261012 ZJH 写一个文本文件（坏 DXF 用）
+void writeText(const QString& strPath, const QByteArray& ba) {
+    QDir().mkpath(QFileInfo(strPath).absolutePath());
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(ba);
+}
+
+// 20261012 ZJH 一条折线的包围盒
+void lineBox(const QVector<qal::Vec2>& line, qal::Vec2* pMin, qal::Vec2* pMax) {
+    *pMin = line.front();
+    *pMax = line.front();
+    for (const qal::Vec2& v : line) {
+        pMin->dX = std::min(pMin->dX, v.dX);
+        pMin->dY = std::min(pMin->dY, v.dY);
+        pMax->dX = std::max(pMax->dX, v.dX);
+        pMax->dY = std::max(pMax->dY, v.dY);
+    }
+}
+
+}   // namespace
+
+TEST_CASE("Q8-T3 dxf read: rectangle + circle written by HALCON read back in drawing terms (x = column, y as written); works in a Chinese directory") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/装配1/外形.dxf");   // 20261012 ZJH 中文目录与文件名
+    writeTestDxf(strPath, true, true);
+    AsmDxfShape shape;
+    QString strErr;
+    REQUIRE_MESSAGE(asmReadDxf(strPath, &shape, &strErr), strErr.toStdString());
+    REQUIRE(shape.vecPolylines.size() == 2);
+    int nSum = 0;   // 20261012 ZJH 点数之和
+    bool bRect = false, bCircle = false;
+    for (const QVector<qal::Vec2>& line : shape.vecPolylines) {
+        nSum += static_cast<int>(line.size());
+        qal::Vec2 vMin, vMax;
+        lineBox(line, &vMin, &vMax);
+        if (vMax.dX - vMin.dX > 30.0) {   // 20261012 ZJH 矩形那条：四角都在
+            bRect = true;
+            CHECK(std::fabs(vMin.dX - 0.0) < 1e-6);
+            CHECK(std::fabs(vMax.dX - 40.0) < 1e-6);
+            CHECK(std::fabs(vMin.dY - 10.0) < 1e-6);   // 20261012 ZJH y 原样（DXF 原坐标，摆放时才取反）
+            CHECK(std::fabs(vMax.dY - 30.0) < 1e-6);
+        } else {                          // 20261012 ZJH 圆那条：点都在半径 5 上
+            bCircle = true;
+            for (const qal::Vec2& v : line) CHECK(std::fabs(std::hypot(v.dX - 60.0, v.dY - 20.0) - 5.0) < 0.3);
+        }
+    }
+    CHECK(bRect);
+    CHECK(bCircle);
+    CHECK(shape.nPoints == nSum);
+}
+
+TEST_CASE("Q8-T3 dxf read errors: missing file, garbage and a DXF without entities are refused with a reason naming the file") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    AsmDxfShape shape;
+    shape.nPoints = 7;   // 20261012 ZJH 失败不写输出
+    QString strErr;
+    CHECK_FALSE(asmReadDxf(dir.path() + QStringLiteral("/没有.dxf"), &shape, &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有.dxf")));
+    const QString strGarbage = dir.path() + QStringLiteral("/乱码.dxf");
+    writeText(strGarbage, QByteArray("this is not a dxf\n"));
+    strErr.clear();
+    CHECK_FALSE(asmReadDxf(strGarbage, &shape, &strErr));
+    CHECK(strErr.contains(QStringLiteral("乱码.dxf")));
+    const QString strEmpty = dir.path() + QStringLiteral("/空的.dxf");   // 20261012 ZJH 合法的 R12 骨架，没有实体
+    writeText(strEmpty, QByteArray("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"));
+    strErr.clear();
+    CHECK_FALSE(asmReadDxf(strEmpty, &shape, &strErr));
+    CHECK(strErr.contains(QStringLiteral("空的.dxf")));
+    CHECK(shape.nPoints == 7);
+}
+
+TEST_CASE("Q8-T3 dxf cache: unchanged file served without reading HALCON; size or time change re-reads; unreadable file cached with its reason until it changes") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/workpiece.dxf");
+    writeTestDxf(strPath, true, true);
+    const int n0 = asmDxfReadCount();   // 20261012 ZJH 起点（别的用例也读过）
+    AsmDxfShape s1, s2, s3;
+    QString strErr;
+    REQUIRE_MESSAGE(asmDxfCached(strPath, &s1, &strErr), strErr.toStdString());
+    CHECK(asmDxfReadCount() == n0 + 1);
+    REQUIRE(asmDxfCached(strPath, &s2, &strErr));
+    CHECK(asmDxfReadCount() == n0 + 1);   // 20261012 ZJH 没变：不重读
+    CHECK(s2.nPoints == s1.nPoints);
+    writeTestDxf(strPath, false, true);    // 20261012 ZJH 换成只有圆（大小变了）
+    REQUIRE(asmDxfCached(strPath, &s3, &strErr));
+    CHECK(asmDxfReadCount() == n0 + 2);
+    CHECK(s3.vecPolylines.size() == 1);
+    {
+        QFile f(strPath);   // 20261012 ZJH 只改修改时刻
+        REQUIRE(f.open(QIODevice::ReadWrite));
+        REQUIRE(f.setFileTime(QDateTime::currentDateTime().addSecs(120), QFileDevice::FileModificationTime));
+    }
+    REQUIRE(asmDxfCached(strPath, &s3, &strErr));
+    CHECK(asmDxfReadCount() == n0 + 3);
+    const QString strBad = dir.path() + QStringLiteral("/bad.dxf");   // 20261012 ZJH 读不出的也缓存原因
+    writeText(strBad, QByteArray("garbage\n"));
+    QString strErr1, strErr2;
+    CHECK_FALSE(asmDxfCached(strBad, &s3, &strErr1));
+    const int n1 = asmDxfReadCount();
+    CHECK_FALSE(asmDxfCached(strBad, &s3, &strErr2));
+    CHECK(asmDxfReadCount() == n1);
+    CHECK_FALSE(strErr1.isEmpty());
+    CHECK(strErr2 == strErr1);
+}
+
+TEST_CASE("Q8-T3 dxf placement: y flipped, turned about the DXF origin clockwise-positive, then moved to the anchor") {
+    AsmDxfShape shape;
+    shape.vecPolylines = {QVector<qal::Vec2>{qal::Vec2{0.0, 0.0}, qal::Vec2{10.0, 0.0}, qal::Vec2{10.0, 5.0}}};
+    shape.nPoints = 3;
+    const QVector<QVector<qal::Vec2>> vec0 = asmPlaceDxf(shape, qal::Vec2{100.0, 50.0}, 0.0);   // 20261012 ZJH 不转：只取反 y、平移
+    REQUIRE(vec0.size() == 1);
+    REQUIRE(vec0[0].size() == 3);
+    CHECK(dist(vec0[0][2], qal::Vec2{110.0, 45.0}) < 1e-12);
+    const QVector<QVector<qal::Vec2>> vec90 = asmPlaceDxf(shape, qal::Vec2{100.0, 50.0}, 90.0);   // 20261012 ZJH 转 90°（顺时针）
+    REQUIRE(vec90.size() == 1);
+    CHECK(dist(vec90[0][0], qal::Vec2{100.0, 50.0}) < 1e-9);
+    CHECK(dist(vec90[0][1], qal::Vec2{100.0, 60.0}) < 1e-9);   // 20261012 ZJH (10, 0) 向右 → 转到向下
+    CHECK(dist(vec90[0][2], qal::Vec2{105.0, 60.0}) < 1e-9);   // 20261012 ZJH (10, 5)：y 取反 (10, −5) → 转 (5, 10)
+}
+
+TEST_CASE("Q8-T3 scene outline: follows the target mark centroid; manual placement and turn; no target mark falls back to the origin with a note; read error noted; invalid settings not drawn; bounds cover it") {
+    AsmVirtualScene scene;
+    scene.setupPoints(2, 0.3, -0.2, 0.8);   // 20261012 ZJH 目标 (−30, −20)、(30, −20)；vRc0 = 0
+    AssemblyDef def = machineDef(2);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    fillCalib(scene, def, &store, qal::Axis3{}, true);
+    AsmVarsData v;
+    for (int p = 1; p <= 2; ++p) v.mapTargets.insert(p, markAt(scene, p, true, qal::Axis3{}));
+    AsmDxfShape shape;   // 20261012 ZJH 一条 10 mm 的横线
+    shape.vecPolylines = {QVector<qal::Vec2>{qal::Vec2{0.0, 0.0}, qal::Vec2{10.0, 0.0}}};
+    shape.nPoints = 2;
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    in.pVars = &v;
+    in.pDxf = &shape;
+    {
+        const AsmMachineScene s = asmMachineScene(in);   // 20261012 ZJH 缺省跟随目标质心 (0, −20)
+        REQUIRE(s.vecOutline.size() == 1);
+        REQUIRE(s.vecOutline[0].size() == 2);
+        CHECK(dist(s.vecOutline[0][0], qal::Vec2{0.0, -20.0}) < 1e-9);
+        CHECK(dist(s.vecOutline[0][1], qal::Vec2{10.0, -20.0}) < 1e-9);
+    }
+    {
+        def.machine.bDxfFollow = false;   // 20261012 ZJH 手动：放到 (500, 6)、转 90°
+        def.machine.dDxfX = 500.0;
+        def.machine.dDxfY = 6.0;
+        def.machine.dDxfDeg = 90.0;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecOutline.size() == 1);
+        CHECK(dist(s.vecOutline[0][0], qal::Vec2{500.0, 6.0}) < 1e-9);
+        CHECK(dist(s.vecOutline[0][1], qal::Vec2{500.0, 16.0}) < 1e-9);
+        qal::Vec2 vMin, vMax;
+        REQUIRE(asmMachineBounds(s, &vMin, &vMax));
+        CHECK(vMax.dX == 500.0);    // 20261012 ZJH 包围盒收工件外形
+        CHECK(vMax.dY >= 16.0 - 1e-9);
+    }
+    {
+        def.machine = AsmMachineDef();   // 20261012 ZJH 跟随，但还没拍目标：落原点并说明
+        in.pVars = nullptr;
+        const AsmMachineScene s = asmMachineScene(in);
+        REQUIRE(s.vecOutline.size() == 1);
+        CHECK(dist(s.vecOutline[0][0], qal::Vec2{0.0, 0.0}) < 1e-12);
+        CHECK(hasNote(s, {QStringLiteral("目标 Mark"), QStringLiteral("原点")}));
+        in.pVars = &v;
+    }
+    {
+        in.pDxf = nullptr;   // 20261012 ZJH 读不出：说原因、不画
+        in.strDxfErr = QStringLiteral("模拟读不出");
+        const AsmMachineScene s = asmMachineScene(in);
+        CHECK(s.vecOutline.isEmpty());
+        CHECK(hasNote(s, {QStringLiteral("工件外形"), QStringLiteral("模拟读不出")}));
+        in.pDxf = &shape;
+        in.strDxfErr.clear();
+    }
+    {
+        def.machine.dRobotRMin = 900.0;   // 20261012 ZJH 机台设置坏了（内径 > 外径）：工件外形也不画
+        const AsmMachineScene s = asmMachineScene(in);
+        CHECK(s.vecOutline.isEmpty());
+    }
 }

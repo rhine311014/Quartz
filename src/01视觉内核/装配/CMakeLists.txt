@@ -22,6 +22,9 @@ add_library(quartz_assembly STATIC
     # 20261012 ZJH Q8 机台示意的几何（机台系里的视野、Mark、基线、旋转中心、运控平台、机械手、工件外形）
     AsmMachine.h
     AsmMachine.cpp
+    # 20261012 ZJH Q8 工件外形（DXF，HALCON 读 R12）的读入、缓存与摆放
+    AsmDxf.h
+    AsmDxf.cpp
     # 20261010 ZJH Q1-5 工步追踪环、运动输出接口、装配运行时与目录、主干头节点「动作」
     AsmTrace.h
     AsmTrace.cpp

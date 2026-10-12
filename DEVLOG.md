@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 14:55 - Q8-T3 工件外形 DXF 读入与摆放
+- **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`（新增）, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`
+- **修改类型**: 新增
+- **修改内容**: HALCON read_contour_xld_dxf 读 R12 DXF 成折线（x = 列、y = 行原样取，单点不收，点数上限 20 万，读不出 / 没有轮廓点名文件并带 HALCON 原文）；按「路径 + 大小 + 修改时刻」缓存（读不出的原因也缓存）；摆放先 y 取反、绕 DXF 原点顺时针为正转、再平移到锚点；示意接工件外形（跟随目标 Mark 质心，没有目标落原点并说明；手动摆放；读不出说原因；机台设置坏了不画）。中文目录读写验证通过。用例 5 条、变异 15 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 14:48 - Q8-T2 运控平台、机械手与机台设置
 - **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmMachine.cpp`
 - **修改类型**: 新增

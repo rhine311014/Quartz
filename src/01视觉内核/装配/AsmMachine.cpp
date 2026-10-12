@@ -3,6 +3,7 @@
 #include "AlignPixelToPlatform.h"   // align::imageToPlatform / axisDeltaToPlatformXY：像点 → 平台、轴位 → 旋转中心位移
 #include "AsmCalibCore.h"           // asmCalibMirrored：镜像标定的角度取反
 #include "AsmCalibStore.h"          // 标定库与附带信息（图幅）
+#include "AsmDxf.h"                 // 20261012 ZJH T3 asmPlaceDxf：工件外形摆进机台系
 #include "AsmVars.h"                // AsmVarsData：引擎变量里的 Mark 与最近拍照轴位
 #include "AssemblyDef.h"            // 装配定义：位置表、逻辑平台
 
@@ -246,6 +247,28 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
         s.vRobot = align::Vec2{m.dRobotX, m.dRobotY};
         s.dRobotRMin = m.dRobotRMin;
         s.dRobotRMax = m.dRobotRMax;
+    }
+    // 20261012 ZJH ⑦ 工件外形：读不出说原因；设置坏了不画（上面已说明）；跟随时锚点 = 目标 Mark 质心（还没有就放原点并说明）
+    if (!in.strDxfErr.isEmpty()) {
+        s.lstNotes << QCoreApplication::translate("AsmMachine", "工件外形读不出：%1").arg(in.strDxfErr);
+    } else if (in.pDxf && bMachineOk) {
+        align::Vec2 vAnchor{m.dDxfX, m.dDxfY};   // 20261012 ZJH 手动摆放的位置
+        if (m.bDxfFollow) {
+            align::Vec2 vSum;   // 20261012 ZJH 目标 Mark 之和
+            int nTargets = 0;   // 20261012 ZJH 目标 Mark 个数
+            for (const AsmMachineMark& mk : s.vecMarks) {
+                if (mk.eRole != AsmRole::Target) continue;
+                vSum = vSum + mk.vPos;
+                ++nTargets;
+            }
+            if (nTargets > 0) {
+                vAnchor = align::Vec2{vSum.dX / nTargets, vSum.dY / nTargets};   // 20261012 ZJH 目标质心
+            } else {
+                vAnchor = align::Vec2{};   // 20261012 ZJH 还没拍目标：先放原点
+                s.lstNotes << QCoreApplication::translate("AsmMachine", "还没有目标 Mark：工件外形先放在原点（拍目标之后跟到目标质心）");
+            }
+        }
+        s.vecOutline = asmPlaceDxf(*in.pDxf, vAnchor, m.dDxfDeg);
     }
     // 20261012 ZJH ④ 最近一次拍照时的旋转中心：s⊙a（只 XY；D 不移动旋转中心），不在零位才另画
     if (in.pVars) {
