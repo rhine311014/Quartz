@@ -9,8 +9,12 @@
 
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDir>
+#include <QDateTime>          // 读盘缓存：修改时刻
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSaveFile>          // 拷进数据目录：原子换上
 
 namespace quartz::app {
@@ -31,6 +35,53 @@ assembly::AsmMachineScene noteOnly(const QString& strNote) {
     assembly::AsmMachineScene s;   // 20261012 ZJH 空示意
     s.lstNotes << strNote;
     return s;
+}
+
+// 20261012 ZJH 一个文件此刻的「大小 + 修改时刻」（不存在 = −1 / 0）
+struct FileStamp {
+    qint64 nSize = -1;    // 大小（−1 = 不存在）
+    qint64 nMtime = 0;    // 修改时刻（毫秒）
+    bool operator==(const FileStamp&) const = default;
+};
+FileStamp stampOf(const QString& strPath) {
+    const QFileInfo fi(strPath);   // 20261012 ZJH 每次现取
+    if (!fi.isFile()) return FileStamp();
+    return FileStamp{fi.size(), fi.lastModified().toMSecsSinceEpoch()};
+}
+
+// 20261012 ZJH 没装配上时读盘的那两份（按工位数据目录缓存）：文件没变不重读——示意每秒取一次，坏文件也不会每秒另存一次 .bad
+struct DiskInputs {
+    FileStamp stampCalib;                             // 读时 calib.json 的戳
+    QString strVarsFile;                              // 读的是哪个品种的文件
+    FileStamp stampVars;                              // 读时它的戳
+    std::shared_ptr<assembly::AsmCalibStore> pCalib;  // 标定库（读好的）
+    assembly::AsmVarsData vars;                       // 引擎变量（读好的）
+};
+QMutex s_mutexDisk;                          // 20261012 ZJH 保护下面这张表（钩子只在界面线程调，锁是保险）
+QHash<QString, DiskInputs> s_mapDisk;        // 20261012 ZJH 工位数据目录 → 读好的两份
+
+// 20261012 ZJH 取没装配上那条路的标定与引擎变量：戳没变给缓存的，变了重读（load 遇到坏文件照旧另存 .bad，但只在文件变了之后一次）
+DiskInputs diskInputs(const QString& strDir, const QString& strProduct) {
+    const QString strCalibFile = strDir + QStringLiteral("/calib.json");
+    const QString strVarsFile = assembly::AsmVarsStore::fileFor(strDir, strProduct);
+    const FileStamp stampCalib = stampOf(strCalibFile);   // 20261012 ZJH 此刻的戳
+    const FileStamp stampVars = stampOf(strVarsFile);
+    QMutexLocker lock(&s_mutexDisk);
+    auto it = s_mapDisk.find(strDir);
+    if (it != s_mapDisk.end() && it->pCalib && it->stampCalib == stampCalib && it->strVarsFile == strVarsFile && it->stampVars == stampVars) {
+        return *it;   // 20261012 ZJH 都没变：给缓存的
+    }
+    DiskInputs d;   // 20261012 ZJH 重读
+    d.stampCalib = stampCalib;
+    d.strVarsFile = strVarsFile;
+    d.stampVars = stampVars;
+    d.pCalib = std::make_shared<assembly::AsmCalibStore>(strCalibFile);
+    d.pCalib->load(nullptr);   // 20261012 ZJH 不存在 = 空（同向导的取标定）
+    assembly::AsmVarsStore store(strDir);
+    store.load(strProduct, nullptr);   // 20261012 ZJH 当前品种那份（不存在 = 空）
+    d.vars = store.snapshot();
+    s_mapDisk.insert(strDir, d);
+    return d;   // 20261012 ZJH 交回
 }
 
 // 20261012 ZJH 机台设置的一句话（审计用，照旧中文）
@@ -71,18 +122,15 @@ assembly::AsmMachineScene assemblyMachineScene(const vision::Solution& sol, cons
     const QString strDir = assemblyDataDir(strRecipesRoot, strStation);   // 20261012 ZJH 工位数据目录
     assembly::AsmMachineInput in;   // 20261012 ZJH 示意的输入
     in.pDef = &def;
-    std::unique_ptr<assembly::AsmCalibStore> pDiskCalib;   // 20261012 ZJH 没装配上时读盘的标定库
-    assembly::AsmVarsData vars;                            // 20261012 ZJH 引擎变量快照
+    DiskInputs disk;                 // 20261012 ZJH 没装配上时读盘的两份（按文件戳缓存）
+    assembly::AsmVarsData vars;      // 20261012 ZJH 引擎变量快照
     if (pRt) {
         in.pCalib = &pRt->calib();          // 20261012 ZJH 装配上了：运行时手里那份（带锁）
         vars = pRt->vars().snapshot();      // 20261012 ZJH 快照（带锁）
     } else {
-        pDiskCalib = std::make_unique<assembly::AsmCalibStore>(strDir + QStringLiteral("/calib.json"));
-        pDiskCalib->load(nullptr);          // 20261012 ZJH 不存在 = 空（同向导的取标定）
-        in.pCalib = pDiskCalib.get();
-        assembly::AsmVarsStore store(strDir);
-        store.load(def.productName(), nullptr);   // 20261012 ZJH 当前品种那份（不存在 = 空）
-        vars = store.snapshot();
+        disk = diskInputs(strDir, def.productName());   // 20261012 ZJH 文件没变不重读
+        in.pCalib = disk.pCalib.get();
+        vars = disk.vars;
     }
     in.pVars = &vars;
     // 20261012 ZJH 工件外形：设置合法才去读（文件名带路径的不碰），读不出交原因给示意说

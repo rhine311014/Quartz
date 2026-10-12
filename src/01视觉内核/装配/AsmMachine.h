@@ -13,6 +13,7 @@
 #include "AlignStage.h"   // align::StageKind：运控平台构型
 #include "AlignTypes.h"   // align::Vec2 / Axis3 / CalibInfo
 #include "AsmTypes.h"     // AsmRole：目标 / 对象
+#include "AssemblyDef.h"  // 20261012 ZJH T5 AsmMachineDef：示意带回算它时的机台设置
 
 #include <QString>
 #include <QStringList>
@@ -21,7 +22,6 @@
 
 namespace quartz::assembly {
 
-struct AssemblyDef;
 struct AsmVarsData;
 struct AsmDxfShape;
 class AsmCalibStore;
@@ -81,6 +81,7 @@ struct AsmMachineScene {
     double                        dRobotRMax = 0.0;                // 外径（mm）
     QVector<QVector<align::Vec2>> vecOutline;                      // 工件外形折线（机台系）
     QStringList                   lstNotes;                        // 说明：缺了什么（逐条点名）
+    AsmMachineDef                 machine;                         // 20261012 ZJH T5 算这份示意时的机台设置（界面设置栏据此回填）
 };
 
 // 20261012 ZJH 算示意要的输入（指针可空：没有就不画那一类，说明里写清）

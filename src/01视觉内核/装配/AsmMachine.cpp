@@ -232,6 +232,7 @@ AsmMachineScene asmMachineScene(const AsmMachineInput& in) {
         return s;
     }
     s.eStage = in.pDef->stage.eKind;   // 20261012 ZJH 运控平台构型
+    s.machine = in.pDef->machine;      // 20261012 ZJH T5 带回机台设置（设置栏回填）
     buildFovs(in, &s);                 // 20261012 ZJH ① 相机视野
     buildMarks(in, &s);                // 20261012 ZJH ② Mark
     buildBaselines(&s);                // 20261012 ZJH ③ 基线

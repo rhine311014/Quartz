@@ -56,6 +56,7 @@
 #include "Paths.h"
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "PrecisionWiring.h"      // 20261012 ZJH Q6-T7：精度体检的组合根接线
+#include "AsmMachineWiring.h"     // 20261012 ZJH Q8：机台示意的组合根接线（取示意 / 改机台设置 / 导入 DXF）
 #include "PluginHost.h"
 #include "RunWindow.h"
 #include "SignalBridge.h"
@@ -1826,6 +1827,18 @@ int main(int argc, char* argv[]) {
                 return false;   // 20261012 ZJH 没装配上：清不了
             }
             return pRt->clearBias(strProduct, pErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+        };
+        // 20261012 ZJH Q8 机台示意（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.5）：取示意 / 改机台设置 / 导入 DXF，
+        // 编排在 AsmMachineWiring（与用例台架共用）。装配上了交运行时（标定与引擎变量取它手里的），没装配上读盘；都在界面线程、不阻塞
+        asmHooks.fnMachine = [&solution](const QString& strSt) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            return quartz::app::assemblyMachineScene(solution, strSt, quartz::foundation::Paths::recipes(), pRt);
+        };
+        asmHooks.fnSetMachine = [&solution](const QString& strSt, const quartz::assembly::AsmMachineDef& m, QString* pErr) {
+            return quartz::app::setAssemblyMachineSettings(&solution, strSt, m, pErr);   // 20261012 ZJH 写方案、置脏、记审计
+        };
+        asmHooks.fnImportDxf = [&solution](const QString& strSt, const QString& strSrc, QString* pErr) {
+            return quartz::app::importAssemblyDxf(&solution, strSt, quartz::foundation::Paths::recipes(), strSrc, pErr);   // 20261012 ZJH 读得出才拷、写方案、记审计
         };
         window.setAssemblyHooks(asmHooks);
         // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →

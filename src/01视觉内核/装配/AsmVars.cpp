@@ -372,13 +372,17 @@ QString asmSafeDirName(const QString& strName) {
 AsmVarsStore::AsmVarsStore(const QString& strDir) : m_strDir(strDir) {}
 
 QString AsmVarsStore::fileOf(const QString& strProduct) const {
+    return fileFor(m_strDir, strProduct);   // 20261012 ZJH Q8 同一套命名（静态函数也给组合根用）
+}
+
+QString AsmVarsStore::fileFor(const QString& strDir, const QString& strProduct) {
     QString strName = strProduct.trimmed();   // 20261010 ZJH 品种名
     // 20261010 ZJH Windows 文件名非法字符换下划线（品种名是现场填的，可能带 / : 之类）
     for (QChar& c : strName) {
         if (QStringLiteral("\\/:*?\"<>|").contains(c)) c = QLatin1Char('_');
     }
     if (strName.isEmpty()) strName = QStringLiteral("_");   // 20261010 ZJH 空名兜底
-    return m_strDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
+    return strDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
 }
 
 bool AsmVarsStore::load(const QString& strProduct, QString* pWarn) {

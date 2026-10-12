@@ -60,6 +60,13 @@ add_library(quartz_ui STATIC
     # 调机态当前工位是装配工位时换掉编辑器的图像格与画布格（RunWindow::applyPanels）；子进程界面用例见 TestAsmUi.cpp
     装配/AsmStageBoard.h
     装配/AsmStageBoard.cpp
+    # 20261012 ZJH Q8 机台示意：视图的纯函数（视口变换 / 图例 / 摘要 / 刻度尺，见 TestAsmMachineRows.cpp）、自画视图、阶段板的「机台」页
+    装配/AsmMachineRows.h
+    装配/AsmMachineRows.cpp
+    装配/AsmMachineView.h
+    装配/AsmMachineView.cpp
+    装配/AsmMachinePanel.h
+    装配/AsmMachinePanel.cpp
     装配/AsmTracePanel.h
     装配/AsmTracePanel.cpp
     # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）

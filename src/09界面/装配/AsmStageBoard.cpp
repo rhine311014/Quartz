@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-13 阶段板（见头文件）
 #include "AsmStageBoard.h"
 #include "AsmPositionTable.h"   // 20261010 ZJH Q1-14：拍照位置表
+#include "AsmMachinePanel.h"    // 20261012 ZJH Q8 机台页
 #include "AsmTracePanel.h"   // 喂追踪
 #include "AsmTrunk.h"        // trunk::kAction：头节点
 #include "ButtonTone.h"      // 「全流程」用主色实心
@@ -18,6 +19,8 @@
 #include <QMouseEvent>       // 卡片点击
 #include <QPushButton>       // 动作按钮
 #include <QScrollArea>       // 四列的滚动区
+#include <QStackedWidget>    // 20261012 ZJH Q8 工步页 | 机台页
+#include <QToolButton>       // 20261012 ZJH Q8 切页按钮
 #include <QTimer>            // 轮询与提示自清
 #include <QVBoxLayout>       // 竖排
 #include <functional>        // 卡片的点击回调
@@ -343,8 +346,25 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pLast = new ElidedChip(this);                                        // 20261010 ZJH 最近结果（会让路）
     pBar->addWidget(m_pLast, 1);
     pLayout->addLayout(pBar);
+    // 20261012 ZJH Q8 提示行右端放「工步 | 机台」切页（动作条已满）
+    auto* pHintRow = new QHBoxLayout();
+    pHintRow->setSpacing(4);
     m_pHint = new ElidedChip(this);                                        // 20261010 ZJH 提示行（发没发出去、换品种结果）
-    pLayout->addWidget(m_pHint);
+    pHintRow->addWidget(m_pHint, 1);
+    m_pTabCards = new QToolButton(this);                                   // 20261012 ZJH Q8 「工步」
+    m_pTabCards->setText(tr("工步"));
+    m_pTabCards->setToolTip(tr("工步卡片：头节点与各阶段的工步、卡槽"));
+    m_pTabCards->setCheckable(true);
+    m_pTabCards->setChecked(true);
+    m_pTabMachine = new QToolButton(this);                                 // 20261012 ZJH Q8 「机台」
+    m_pTabMachine->setText(tr("机台"));
+    m_pTabMachine->setToolTip(tr("机台示意：相机视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形"));
+    m_pTabMachine->setCheckable(true);
+    pHintRow->addWidget(m_pTabCards);
+    pHintRow->addWidget(m_pTabMachine);
+    pLayout->addLayout(pHintRow);
+    connect(m_pTabCards, &QToolButton::clicked, this, [this] { showMachinePage(false); });   // 20261012 ZJH Q8 切到工步
+    connect(m_pTabMachine, &QToolButton::clicked, this, [this] { showMachinePage(true); });  // 20261012 ZJH Q8 切到机台
     m_pWarn = new ElidedChip(this);                                        // 20261011 ZJH Q2a-T8 装配告警行（Q1 M2）：常驻到告警消失
     pLayout->addWidget(m_pWarn);
     m_pWarn->hide();                                                       // 20261011 ZJH 没有告警不占地方
@@ -353,10 +373,15 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pHintTimer->setInterval(kHintMs);
     connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20261010 ZJH 到点清掉
     // 20261010 ZJH 头节点与四列放进滚动区
-    m_pScroll = new QScrollArea(this);
+    // 20261012 ZJH Q8 滚动区与机台页放进同一个叠页（切页不动窗口格子）
+    m_pStack = new QStackedWidget(this);
+    m_pScroll = new QScrollArea(m_pStack);
     m_pScroll->setWidgetResizable(true);
     m_pScroll->setFrameShape(QFrame::NoFrame);
-    pLayout->addWidget(m_pScroll, 1);
+    m_pStack->addWidget(m_pScroll);
+    m_pMachine = new AsmMachinePanel(m_pStack);   // 20261012 ZJH Q8 机台页
+    m_pStack->addWidget(m_pMachine);
+    pLayout->addWidget(m_pStack, 1);
     // 20261010 ZJH Q1-14：拍照位置表（可折叠），改表经组合根的 fnApplyTable 生效
     m_pTable = new AsmPositionTable(this);
     m_pTable->setApplyFn([this](const assembly::AssemblyDef& def, QString* pErr) {
@@ -391,6 +416,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
 
 void AsmStageBoard::setHooks(AssemblyHooks hooks) {
     m_hooks = std::move(hooks);   // 20261010 ZJH 换上
+    m_pMachine->setHooks(m_hooks);   // 20261012 ZJH Q8 机台页用同一份
     m_nTraceRev = ~0ULL;          // 20261010 ZJH 下一次一定重取追踪
     refreshNow();                 // 20261010 ZJH 立刻取一次
 }
@@ -414,11 +440,32 @@ void AsmStageBoard::setStation(const QString& strStation, const assembly::Assemb
     }
     rebuildColumns();   // 20261010 ZJH 按（新）定义重排卡片
     m_pTable->setDef(strStation, def);   // 20261010 ZJH Q1-14：拍照位置表跟上（同一工位正在改时它自己不覆盖用户的改动）
+    m_pMachine->setStation(strStation, def);   // 20261012 ZJH Q8 机台页跟上（不在屏上不取示意）
     refreshNow();       // 20261010 ZJH 取一次状态
 }
 
 void AsmStageBoard::setPositionTableVisible(bool bVisible) {
     if (m_pTable) m_pTable->setVisible(bVisible);   // 20261011 ZJH Q2e-T6：只藏不删（钩子与定时器照旧）
+}
+
+void AsmStageBoard::setMachinePageAvailable(bool bAvailable) {
+    m_bMachineAvailable = bAvailable;          // 20261012 ZJH Q8 记下
+    m_pTabCards->setVisible(bAvailable);       // 20261012 ZJH 切换只藏不删
+    m_pTabMachine->setVisible(bAvailable);
+    if (!bAvailable) showMachinePage(false);   // 20261012 ZJH 留在工步页
+}
+
+bool AsmStageBoard::showMachinePage(bool bMachine) {
+    if (bMachine && !m_bMachineAvailable) return false;   // 20261012 ZJH Q8 这块阶段板没有机台页
+    m_pStack->setCurrentWidget(bMachine ? static_cast<QWidget*>(m_pMachine) : static_cast<QWidget*>(m_pScroll));
+    m_pTabCards->setChecked(!bMachine);       // 20261012 ZJH 两个按钮互斥（程序化切页也对得上）
+    m_pTabMachine->setChecked(bMachine);
+    if (bMachine) m_pMachine->refresh();      // 20261012 ZJH 切过来立刻取一次
+    return true;
+}
+
+bool AsmStageBoard::machinePageShown() const {
+    return m_pStack->currentWidget() == m_pMachine;   // 20261012 ZJH Q8
 }
 
 void AsmStageBoard::setCameraNames(const QStringList& lstCameras) {
@@ -525,6 +572,7 @@ void AsmStageBoard::refreshNow() {
         if (m_pTrace) m_pTrace->setEntries(m_vecTrace);
     }
     applyStatus(v);   // 20261010 ZJH 摆
+    if (machinePageShown() && m_pMachine->isVisible()) m_pMachine->refreshIfDue();   // 20261012 ZJH Q8 机台页在屏上：至多每秒取一次示意
 }
 
 void AsmStageBoard::applyStatus(const AsmStatusView& v) {

@@ -42,6 +42,11 @@
 #include "AsmRuntime.h"          // 运行时
 #include "AsmSimStage.h"         // 仿真平台
 #include "AsmStageBoard.h"       // 被测：阶段板
+#include "AsmMachinePanel.h"     // 20261012 ZJH Q8-T5 被测：阶段板的机台页
+#include "AsmMachineView.h"      // 20261012 ZJH Q8-T5 被测：机台示意视图
+#include "AsmMachineWiring.h"    // 20261012 ZJH Q8-T5 台架的机台钩子（与组合根同一组函数）
+#include <QMouseEvent>           // 20261012 ZJH Q8-T5 拖动平移、双击回适配
+#include <QWheelEvent>           // 20261012 ZJH Q8-T5 滚轮缩放
 #include "AsmTestSupport.h"      // AsmVirtualScene / AsmScenePort：像素级虚拟平台
 #include "AsmToolRegistry.h"     // 注册五个内置工具
 #include "AsmTracePanel.h"       // 被测：工步追踪面板
@@ -235,7 +240,8 @@ struct AsmUiRig {
             }
         }
         // 20261010 ZJH 运行时：真标定、位置端口、仿真运动
-        pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, tmp.path() + QStringLiteral("/装配1"));
+        // 20261012 ZJH Q8-T5 数据目录与组合根同口径（<配方根>/assembly/<工位>）：机台钩子读盘、导入 DXF 都按它
+        pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, quartz::app::assemblyDataDir(tmp.path(), kAsm));
         QStringList lstWarn;
         pRt->open(&lstWarn);
         for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
@@ -338,6 +344,17 @@ struct AsmUiRig {
         hooks.fnClearBias = [pRtCopy](const QString& strSt, const QString& strProduct, QString* pErr) {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
             return pRtCopy->clearBias(strProduct, pErr);
+        };
+        // 20261012 ZJH Q8-T5 机台示意：与组合根同一组函数（配方根 = 台架临时根；装配工位交运行时）
+        const QString strRecipes = tmp.path();
+        hooks.fnMachine = [this, pRtCopy, strRecipes](const QString& strSt) {
+            return quartz::app::assemblyMachineScene(sol, strSt, strRecipes, strSt == kAsm ? pRtCopy : nullptr);
+        };
+        hooks.fnSetMachine = [this](const QString& strSt, const qa::AsmMachineDef& m, QString* pErr) {
+            return quartz::app::setAssemblyMachineSettings(&sol, strSt, m, pErr);
+        };
+        hooks.fnImportDxf = [this, strRecipes](const QString& strSt, const QString& strSrc, QString* pErr) {
+            return quartz::app::importAssemblyDxf(&sol, strSt, strRecipes, strSrc, pErr);
         };
         hooks.fnAudit = [](const QString&, const QString&) {
             quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
@@ -493,6 +510,127 @@ bool fireAndWait(AsmUiRig* pRig, AsmStageBoard* pBoard, qa::AsmAction eAction) {
     const int nBefore = static_cast<int>(pRig->pRt->trace().snapshot().size());                         // 20261011 ZJH 按之前几条
     if (!pBoard->clickAction(eAction)) return false;
     return pumpUntil([pRig, nBefore] { return !pRig->pHub->busy() && pRig->pRt->trace().snapshot().size() > nBefore; }, 20000);
+}
+
+// 20261012 ZJH Q8-T5 场景 machine：调机态阶段板切到「机台」页——标定带图幅、拍过目标与对象：视野 2、Mark 4、基线 2、摘要对；
+// 滚轮以光标为中心缩放（锚点下的机台点不动）、拖动平移按像素、双击回适配；导入 DXF 后有外形、设置栏回填、文件进数据目录、记审计；
+// 开机械手范围有圆环、记审计，内径大于外径被拒且设置栏回到方案里的值、不记审计；藏掉机台页的阶段板切不过去；窗口实宽不变；截图
+int scenarioMachine() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    // 20261012 ZJH 标定带图幅（台架按轴位 0 写的真标定没有附带信息）
+    for (const qa::AsmPosition& pos : pRig->def.vecPositions) {
+        qa::AsmCalibExtra ex;
+        ex.nImageW = pRig->scene.vecCam.at(static_cast<std::size_t>(pos.nPoint - 1)).nWidth;
+        ex.nImageH = pRig->scene.vecCam.at(static_cast<std::size_t>(pos.nPoint - 1)).nHeight;
+        pRig->pRt->calib().setCalibFor(pos.strCamera, pos.eRole, pRig->scene.trueCalib(pos.nPoint, quartz::align::Axis3{}), ex);
+    }
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    expect(pBoard != nullptr && pBoard->isVisible(), "board visible");
+    if (!pBoard) return 1;
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Target), "shot targets");
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "shot objects");
+    pump(300);
+    const int nWidth0 = pRig->pWin->width();   // 20261012 ZJH 切页前的窗口实宽
+    expect(!pBoard->machinePageShown(), "cards page by default");
+    expect(pBoard->showMachinePage(true) && pBoard->machinePageShown(), "switched to machine page");
+    AsmMachinePanel* pPanel = pBoard->machinePanel();
+    AsmMachineView* pView = pPanel ? pPanel->view() : nullptr;
+    expect(pView && pView->scene().vecFov.size() == 2, "scene fetched right on switching (no wait for the poll)");
+    pump(300);
+    expect(pPanel && pPanel->isVisible() && pView && pView->isVisible(), "machine panel and view visible");
+    if (!pPanel || !pView) return 1;
+    const qa::AsmMachineScene s0 = pView->scene();
+    expect(s0.vecFov.size() == 2 && s0.vecFov[0].bHasSize && s0.vecFov[1].bHasSize, "two fields of view with image size", QString::number(s0.vecFov.size()));
+    expect(s0.vecMarks.size() == 4, "four marks", QString::number(s0.vecMarks.size()));
+    expect(s0.vecBaselines.size() == 2, "two baselines", QString::number(s0.vecBaselines.size()));
+    expect(pPanel->summaryText() == QStringLiteral("视野 2 · Mark 4 · 基线 2"), "summary", pPanel->summaryText());
+    expect(!pView->userMoved(), "view auto-fitted");
+    // 20261012 ZJH 滚轮：以光标为中心放大 1.25 倍，光标下的机台点不动
+    const AsmMachineViewport vp0 = pView->viewport();
+    const QPointF ptWheel(pView->width() * 0.3, pView->height() * 0.6);
+    const quartz::align::Vec2 vUnder = asmMachineFromScreen(vp0, ptWheel);
+    QWheelEvent evWheel(ptWheel, pView->mapToGlobal(ptWheel), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(pView, &evWheel);
+    const AsmMachineViewport vp1 = pView->viewport();
+    expect(pView->userMoved() && std::fabs(vp1.dScale / vp0.dScale - 1.25) < 1e-9, "wheel zooms by 1.25");
+    const QPointF ptBack = asmMachineToScreen(vp1, vUnder);
+    expect(std::hypot(ptBack.x() - ptWheel.x(), ptBack.y() - ptWheel.y()) < 1e-6, "point under the cursor stays put");
+    // 20261012 ZJH 左键拖动：平移 (30, −10) 像素
+    const QPointF ptA(100.0, 100.0);
+    const QPointF ptB(130.0, 90.0);
+    QMouseEvent evPress(QEvent::MouseButtonPress, ptA, pView->mapToGlobal(ptA), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pView, &evPress);
+    QMouseEvent evMove(QEvent::MouseMove, ptB, pView->mapToGlobal(ptB), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pView, &evMove);
+    QMouseEvent evRelease(QEvent::MouseButtonRelease, ptB, pView->mapToGlobal(ptB), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pView, &evRelease);
+    const AsmMachineViewport vp2 = pView->viewport();
+    expect(std::fabs(vp2.dOffX - vp1.dOffX - 30.0) < 1e-9 && std::fabs(vp2.dOffY - vp1.dOffY + 10.0) < 1e-9 && vp2.dScale == vp1.dScale, "drag pans by the mouse delta");
+    expect(!pView->hoverText().isEmpty() && pPanel->hoverText() == pView->hoverText(), "hover shows machine coordinates next to the summary", pPanel->hoverText());
+    // 20261012 ZJH 双击回适配
+    QMouseEvent evDbl(QEvent::MouseButtonDblClick, ptB, pView->mapToGlobal(ptB), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pView, &evDbl);
+    expect(!pView->userMoved() && std::fabs(pView->viewport().dScale - pView->fitScale()) < 1e-12, "double click fits again");
+    // 20261012 ZJH 导入 DXF：100 × 60 mm 的框加一个 φ16 的孔（DXF 原坐标，原点在框心），缺省跟随目标质心
+    const QString strDxf = pRig->tmp.path() + QStringLiteral("/图纸/外形.dxf");
+    QDir().mkpath(QFileInfo(strDxf).absolutePath());
+    {
+        HalconCpp::HTuple htRow, htCol;
+        const double arrY[5] = {-30.0, -30.0, 30.0, 30.0, -30.0};
+        const double arrX[5] = {-50.0, 50.0, 50.0, -50.0, -50.0};
+        for (int i = 0; i < 5; ++i) {
+            htRow[i] = arrY[i];
+            htCol[i] = arrX[i];
+        }
+        HalconCpp::HXLDCont rect;
+        rect.GenContourPolygonXld(htRow, htCol);
+        HalconCpp::HXLDCont hole;
+        hole.GenCircleContourXld(0.0, 0.0, 8.0, 0.0, 6.283185307179586, "positive", 1.0);
+        rect.ConcatObj(hole).WriteContourXldDxf(QDir::toNativeSeparators(strDxf).toUtf8().constData());
+    }
+    expect(pPanel->importDxfFrom(strDxf), "dxf imported", pPanel->statusText());
+    expect(pView->scene().vecOutline.size() == 2, "outline drawn right after import (frame + hole)", QString::number(pView->scene().vecOutline.size()));
+    expect(pPanel->settings().strDxfSource == QStringLiteral("外形.dxf") && pPanel->settings().bDxfFollow, "settings refilled from the solution", pPanel->settings().strDxfSource);
+    expect(QFileInfo::exists(quartz::app::assemblyDataDir(pRig->tmp.path(), kAsm) + QStringLiteral("/workpiece.dxf")), "dxf copied into the station data dir");
+    expect(auditCount(QStringLiteral("外形.dxf")) == 1, "import audited once");
+    expect(pRig->pWin->width() == nWidth0 && pRig->pWin->width() <= 1600, "window width unchanged", QString::number(pRig->pWin->width()));
+    // 20261012 ZJH 设了 QUARTZ_SHOT_DIR 就存一张机台页截图（文档 / 人工看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-12-q8-machine.png"));
+    // 20261012 ZJH 机械手范围：开 → 圆环、记审计；内径 > 外径 → 被拒、设置栏回到方案里的值、不记审计
+    pPanel->setRobotFromUi(true, 0.0, 150.0, 50.0, 200.0);
+    pump(100);
+    expect(!pPanel->statusIsError() && pView->scene().bRobot && pView->scene().dRobotRMax == 200.0, "robot range on", pPanel->statusText());
+    expect(auditCount(QStringLiteral("机台设置/装配1")) == 2, "robot change audited (import + robot)", QString::number(auditCount(QStringLiteral("机台设置/装配1"))));
+    pPanel->setRobotFromUi(true, 0.0, 150.0, 300.0, 200.0);
+    pump(100);
+    expect(pPanel->statusIsError() && pPanel->settings().dRobotRMin == 50.0, "bad robot range refused, settings keep the solution value", pPanel->statusText());
+    expect(pPanel->shownSettings().dRobotRMin == 50.0, "the inner radius box shows the solution value again", QString::number(pPanel->shownSettings().dRobotRMin));
+    // 20261012 ZJH 轮询：运行时手里的标定变了（相机1 没了图幅），机台页在屏上时一秒内跟上
+    {
+        quartz::align::CalibInfo info1;
+        pRig->pRt->calib().calibFor(QStringLiteral("相机1"), qa::AsmRole::Object, &info1);
+        pRig->pRt->calib().setCalibFor(QStringLiteral("相机1"), qa::AsmRole::Object, info1);
+        pRig->pRt->calib().setCalibFor(QStringLiteral("相机1"), qa::AsmRole::Target, info1);
+        const bool bFollowed = pumpUntil([pView] { return !pView->scene().vecFov.isEmpty() && !pView->scene().vecFov[0].bHasSize; }, 2500);
+        expect(bFollowed, "poll refreshes the machine page within a second");
+    }
+    expect(auditCount(QStringLiteral("机台设置/装配1")) == 2, "refused change not audited");
+    qa::AssemblyDef defNow;
+    QString strErr;
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &defNow, &strErr) && defNow.machine.bRobot && defNow.machine.dRobotRMin == 50.0, "solution holds the accepted settings");
+    // 20261012 ZJH 切回工步页
+    expect(pBoard->showMachinePage(false) && !pBoard->machinePageShown(), "back to cards page");
+    // 20261012 ZJH 藏掉机台页的阶段板（向导里那块）：切换藏起、切不过去
+    auto* pOther = new AsmStageBoard();
+    pOther->setMachinePageAvailable(false);
+    expect(!pOther->machinePageAvailable() && !pOther->showMachinePage(true) && !pOther->machinePageShown(), "board without machine page cannot switch");
+    expect(pRig->pWin->width() == nWidth0, "window width unchanged at the end", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
 }
 
 int scenarioInspector() {
@@ -2756,6 +2894,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
+    else if (strScenario == QStringLiteral("machine")) nRc = scenarioMachine();             // 20261012 ZJH Q8-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2916,4 +3055,12 @@ TEST_CASE("Q5R-B11 检测工位调机态预览条最宽的两种标题行（本�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS previewwidth")));
+}
+
+TEST_CASE("Q8-T5 machine page: board switches to the machine schematic (2 fields of view, 4 marks, 2 baselines); wheel zoom keeps the point under the cursor, drag pans, double click fits; DXF import draws the outline and is audited; robot range on / bad range refused; window width unchanged") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("machine"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS machine")));
 }

@@ -83,6 +83,8 @@ public:
     bool save(QString* pErr);
     // 20261010 ZJH 当前品种的文件路径
     QString filePath() const;
+    // 20261012 ZJH Q8 某品种的引擎变量文件（不读盘就知道在哪：机台示意读盘那条路按它的大小与时刻判要不要重读）
+    static QString fileFor(const QString& strDir, const QString& strProduct);
 
 private:
     QString fileOf(const QString& strProduct) const;   // 品种 → 文件（非法字符换下划线）

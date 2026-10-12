@@ -13,6 +13,7 @@
 #include "AsmTrace.h"        // assembly::AsmTraceEntry：工步追踪
 #include "AsmTriggerHub.h"   // assembly::AsmCompletion：最近一次完成
 #include "AsmVars.h"         // assembly::AsmVarsData：引擎变量快照（拍照卡片逐行显示）
+#include "AsmMachine.h"      // 20261012 ZJH Q8 assembly::AsmMachineScene / AsmMachineDef：机台示意
 
 #include <QString>       // 工位名、品种名
 #include <QStringList>   // 品种表
@@ -70,6 +71,13 @@ struct AssemblyHooks {
     // 整段归零、落盘、记审计（运行时 clearBias）；当前值从 fnStatus 的引擎变量快照取。
     // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）
     std::function<bool(const QString& strStation, const QString& strProduct, QString* pErr)> fnClearBias;
+    // 20261012 ZJH Q8（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.6）机台示意：现算这个装配工位的示意
+    //（视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形与说明；带回机台设置）。机台页上屏时至多每秒调一次，只读不阻塞
+    std::function<assembly::AsmMachineScene(const QString& strStation)> fnMachine;
+    // 20261012 ZJH Q8 改机台设置（摆放、机械手范围、清掉工件外形）：写方案、置脏、记审计；越界拒收（不钳位，方案不动）
+    std::function<bool(const QString& strStation, const assembly::AsmMachineDef& machine, QString* pErr)> fnSetMachine;
+    // 20261012 ZJH Q8 导入 DXF：读得出才拷进工位数据目录、写方案、记审计；失败方案不动
+    std::function<bool(const QString& strStation, const QString& strSrcPath, QString* pErr)> fnImportDxf;
 };
 
 }  // namespace quartz::ui

@@ -496,6 +496,7 @@ QWidget* AsmWizardPage::buildStep2() {
     pV->addWidget(pSecRow);
     m_pBoard = new AsmStageBoard(pPage);
     m_pBoard->setPositionTableVisible(false);   // 20261011 ZJH 位置表在第 1 步改（两处改同一张表会打架）
+    m_pBoard->setMachinePageAvailable(false);   // 20261012 ZJH Q8 机台示意在调机态的阶段板里看（向导这块只看工步）
     m_pBoard->setMinimumHeight(360);
     pV->addWidget(m_pBoard, 1);
     auto* pBtnRow = new QWidget(pPage);

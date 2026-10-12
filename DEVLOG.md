@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 15:30 - Q8-T5 阶段板机台页与示意视图
+- **修改文件**: `src/09界面/装配/AsmMachineRows.h/.cpp`、`AsmMachineView.h/.cpp`、`AsmMachinePanel.h/.cpp`（新增）, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/10应用/AsmMachineWiring.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmMachineRows.cpp`（新增）, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 阶段板提示行右端加「工步 | 机台」切页（叠页，不动窗口格子；向导那块藏掉）；机台页 = 摘要行（悬停坐标、适配）+ QPainter 自画示意（适配让出图例、滚轮以光标为中心缩放、拖动平移、双击回适配、刻度尺、示意没变不重画、外形屏幕点按视口缓存）+ 定宽设置栏（导入 DXF、跟随 / 手动摆放、机械手范围，改了就生效、被拒回到方案值、说明）；示意带回机台设置供回填；组合根接三个钩子；读盘那条路按文件戳缓存（坏文件 .bad 只拷一次）。纯函数 6 条、界面场景 machine 35 项检查、截图；变异纯函数 10 条、界面 10 条全红
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 15:03 - Q8-T4 机台示意组合根接线
 - **修改文件**: `src/10应用/AsmMachineWiring.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`
 - **修改类型**: 新增

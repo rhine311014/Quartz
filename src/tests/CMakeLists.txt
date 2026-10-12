@@ -802,6 +802,8 @@ add_executable(quartz_tests
     TestTemplateStatus.cpp
     # 20261011 ZJH Q3-T4 装配看板的显示文字
     TestAsmDashboardRows.cpp
+    # 20261012 ZJH Q8-T5 机台示意视图的纯函数（适配 / 缩放锚点不动 / 平移 / 互逆、图例只列有的类、摘要、悬停、刻度尺）
+    TestAsmMachineRows.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

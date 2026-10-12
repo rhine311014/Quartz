@@ -23,6 +23,8 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class QScrollArea;
+class QStackedWidget;   // 20261012 ZJH Q8 工步页 | 机台页
+class QToolButton;      // 20261012 ZJH Q8 切页按钮
 class QTimer;
 class QVBoxLayout;   // 20261011 ZJH Q2a-T11 卡槽区摆进列的竖排里
 
@@ -33,6 +35,7 @@ class AsmSlotCard;        // 20261011 ZJH Q2a-T11 卡槽卡片（cpp 里定义�
 class AsmSlotEditor;      // 20261011 ZJH Q2a-T11 挂卡槽的就地编辑行（cpp 里定义）
 class AsmPositionTable;   // 拍照位置表（Q1-14，摆在滚动区下面）
 class AsmTracePanel;      // 工步追踪面板
+class AsmMachinePanel;    // 20261012 ZJH Q8 机台页
 class ElidedChip;      // 会让路的 chip
 
 class AsmStageBoard : public QWidget {
@@ -56,6 +59,13 @@ public:
     AsmPositionTable* positionTable() const { return m_pTable; }   // 20261010 ZJH 拍照位置表（用例与截图核对）
     // 20261011 ZJH Q2e-T6：拍照位置表露不露（向导第 2 步那块阶段板藏起它：位置表在第 1 步改，两处改同一张表会打架）
     void setPositionTableVisible(bool bVisible);
+    // 20261012 ZJH Q8「工步 | 机台」切页（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.6；
+    // 提示行右端两个按钮，动作条已满）。bAvailable 假 = 藏掉切换、留在工步页（向导里那块阶段板）
+    void setMachinePageAvailable(bool bAvailable);
+    bool showMachinePage(bool bMachine);                          // 切页（与点按钮同一条路）；机台页不可用时切不过去返回假
+    bool machinePageShown() const;                                // 现在是不是机台页
+    bool machinePageAvailable() const { return m_bMachineAvailable; }   // 机台页可用（用例）
+    AsmMachinePanel* machinePanel() const { return m_pMachine; }  // 机台页（用例）
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
@@ -132,6 +142,11 @@ private:
     QTimer* m_pHintTimer = nullptr;                // 20261010 ZJH 提示 5 秒自清
     QTimer* m_pPoll = nullptr;                     // 20261010 ZJH 上屏时 200 ms 取一次状态
     QScrollArea* m_pScroll = nullptr;              // 20261010 ZJH 头节点 + 四列都放在这个滚动区里（窄了出滚动条，不撑窗口）
+    QStackedWidget* m_pStack = nullptr;            // 20261012 ZJH Q8 叠页：滚动区（工步）| 机台页
+    AsmMachinePanel* m_pMachine = nullptr;         // 20261012 ZJH Q8 机台页
+    QToolButton* m_pTabCards = nullptr;            // 20261012 ZJH Q8 「工步」
+    QToolButton* m_pTabMachine = nullptr;          // 20261012 ZJH Q8 「机台」
+    bool m_bMachineAvailable = true;               // 20261012 ZJH Q8 机台页可用（向导里那块关掉）
     // 20261010 ZJH Q1-14：拍照位置表。摆在滚动区**外面**——滚动区的内容每次换定义整块重建（setWidget 删旧的），
     // 表若在里面，它自己的应用回调还在栈上时就被删了（释放后使用）
     AsmPositionTable* m_pTable = nullptr;

@@ -801,6 +801,7 @@ TEST_CASE("Q8-T2 robot range: annulus from the settings when on; off draws none;
     CHECK(sameVec(s.vRobot, qal::Vec2{400.0, -50.0}));
     CHECK(s.dRobotRMin == 120.0);
     CHECK(s.dRobotRMax == 650.0);
+    CHECK(s.machine == d.machine);   // 20261012 ZJH T5 示意带回机台设置
     qal::Vec2 vMin, vMax;
     REQUIRE(asmMachineBounds(s, &vMin, &vMax));
     CHECK(vMin.dX == -250.0);   // 20261012 ZJH 400 − 650
@@ -1153,6 +1154,19 @@ TEST_CASE("Q8-T4 wiring scene: assembled (runtime) and not assembled (disk) give
         const AsmMachineScene sBad = quartz::app::assemblyMachineScene(solBad, QStringLiteral("装配1"), strRoot, nullptr);
         CHECK(hasNote(sBad, {QStringLiteral("机台设置有误")}));
         CHECK_FALSE(hasNote(sBad, {QStringLiteral("工件外形读不出")}));
+    }
+    // 20261012 ZJH 读盘那条路按文件戳缓存：坏的引擎变量文件只在变了之后另存一次 .bad（示意每秒取一次，不能每秒拷一次）
+    {
+        const QString strVars = AsmVarsStore::fileFor(strDataDir, def.productName());
+        CHECK(strVars == pRt->vars().filePath());   // 20261012 ZJH 与运行时同一个文件
+        writeText(strVars, QByteArray("{ broken"));
+        QFile::remove(strVars + QStringLiteral(".bad"));
+        const AsmMachineScene sBad1 = quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+        CHECK(QFileInfo::exists(strVars + QStringLiteral(".bad")));   // 20261012 ZJH 第一次读：留证据
+        CHECK(sBad1.vecMarks.isEmpty());                              // 20261012 ZJH 坏了按空
+        QFile::remove(strVars + QStringLiteral(".bad"));
+        quartz::app::assemblyMachineScene(sol, QStringLiteral("装配1"), strRoot, nullptr);
+        CHECK_FALSE(QFileInfo::exists(strVars + QStringLiteral(".bad")));   // 20261012 ZJH 文件没变：不重读、不再拷
     }
     const AsmMachineScene sPlain = quartz::app::assemblyMachineScene(sol, QStringLiteral("检测A"), strRoot, nullptr);
     CHECK(sPlain.vecFov.isEmpty());
