@@ -10,6 +10,9 @@
 #include "AsmToolsSlot.h"      // 被测：拍照阶段节点
 #include "AsmTrunk.h"          // 被测：拾取段
 #include "AsmVars.h"           // 被测：引擎变量的料与拾取段
+#include "Logger.h"            // 20261013 ZJH Q9c-T4 示教审计收进内存
+#include <QMutex>
+#include <QTemporaryDir>
 #include "AsmStepCore.h"       // 被测：asmPartFrameOf
 #include "ToolRegistry.h"      // 按类型建工具
 #include "ResultTable.h"     // abi::ResultTable
@@ -530,4 +533,39 @@ TEST_CASE("Q9c-T3 a pick beyond a limit is an over-run NG (error 8) that still s
     CHECK(scalar(t, trunk::kPickSolve, "shiftMm").toDouble() == doctest::Approx(std::hypot(3.0, 2.5)));
     CHECK(scalar(t, trunk::kPickSolve, "axisX").toDouble() == doctest::Approx(23.0));   // 20261013 ZJH s_X = +1：平移 3
     CHECK(rig.pRt->vars().snapshot().pick.bHasLast);   // 20261013 ZJH 判 NG 也记（界面显示差多少）
+}
+
+TEST_CASE("Q9c-T4 teach is audited (station / product / slot, before -> after); a pick is not") {
+    quartz::foundation::Logger::instance().resetForTests();
+    struct Sink : quartz::foundation::ILogSink {
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QMutex mutex;
+        QStringList lines;
+    };
+    auto pSink = std::make_shared<Sink>();
+    quartz::foundation::Logger::instance().addSink(pSink);
+    QTemporaryDir logDir;
+    quartz::foundation::LoggerConfig cfg;
+    cfg.strDir = logDir.path();
+    REQUIRE(quartz::foundation::Logger::instance().start(cfg));
+    {
+        AsmStepRig rig(pickScene, pickLayout(2), true, qal::StageParam{}, enablePick);
+        rig.setParams(trunk::kPickSolve, {{QStringLiteral("gripSource"), 0}});
+        rig.pStage->setAxis(qal::Axis3{20.0, -15.0, 4.0});
+        REQUIRE(rig.run(AsmAction::PickTeach).bOk);
+        REQUIRE(rig.run(AsmAction::Pick).bOk);
+    }
+    REQUIRE(quartz::foundation::Logger::instance().flush());
+    QStringList lst;
+    {
+        QMutexLocker l(&pSink->mutex);
+        for (const QString& s : pSink->lines) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(QStringLiteral("拾取示教/"))) lst << s;
+        }
+    }
+    quartz::foundation::Logger::instance().resetForTests();
+    REQUIRE(lst.size() == 1);   // 20261013 ZJH 只有示教那一次
+    CHECK(lst.at(0).contains(QStringLiteral("拾取示教/装配1/品种1/槽0")));
+    CHECK(lst.at(0).contains(QStringLiteral("抓取位(20.000,-15.000,4.000)")));
+    CHECK(lst.at(0).contains(QStringLiteral("无")));   // 20261013 ZJH 改前没示教过
 }

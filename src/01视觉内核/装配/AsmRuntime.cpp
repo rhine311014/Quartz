@@ -385,6 +385,44 @@ bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
     return true;                                          // 20261011 ZJH 有
 }
 
+bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr) {
+    if (!std::isfinite(axis.dX) || !std::isfinite(axis.dY) || !std::isfinite(axis.dD)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "读到的位姿不是有限数：不记");
+        return false;
+    }
+    QString strBefore;   // 20261013 ZJH 改前（审计用）
+    m_vars.update([&](AsmVarsData& d) {
+        strBefore = d.pick.bHasGrip ? QStringLiteral("(%1,%2,%3)").arg(d.pick.axisGrip.dX, 0, 'f', 3).arg(d.pick.axisGrip.dY, 0, 'f', 3).arg(d.pick.axisGrip.dD, 0, 'f', 3)   // i18n: skip（审计）
+                                    : QStringLiteral("无");   // i18n: skip（审计照旧中文）
+        d.pick.bHasGrip = true;
+        d.pick.axisGrip = axis;
+        d.pick.nGripMs = QDateTime::currentMSecsSinceEpoch();
+    });
+    QString strSaveErr;   // 20261013 ZJH 落盘失败只记日志（内存里已经记下，示教照样能用；同补偿量）
+    if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("记抓取位落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
+    foundation::Audit::record(QStringLiteral("记抓取位/%1/%2").arg(m_strStation, m_vars.product()), strBefore,
+                              QStringLiteral("(%1,%2,%3)").arg(axis.dX, 0, 'f', 3).arg(axis.dY, 0, 'f', 3).arg(axis.dD, 0, 'f', 3));   // i18n: skip（审计照旧中文）
+    return true;
+}
+
+bool AsmRuntime::clearPickSlot(int nSlot, QString* pErr) {
+    if (nSlot < 0 || nSlot >= kAsmPickSlots) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "示教槽 %1 越界（0–%2）").arg(nSlot).arg(kAsmPickSlots - 1);
+        return false;
+    }
+    bool bHad = false;   // 20261013 ZJH 那一槽本来有示教
+    m_vars.update([&](AsmVarsData& d) {
+        bHad = d.pick.vecSlots.value(nSlot).bValid;
+        if (nSlot < d.pick.vecSlots.size()) d.pick.vecSlots[nSlot] = AsmPickTeach{};
+    });
+    if (!bHad) return true;   // 20261013 ZJH 本来就空：不落盘、不记审计
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("清示教槽落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
+    foundation::Audit::record(QStringLiteral("拾取示教/%1/%2").arg(m_strStation, m_vars.product()), QStringLiteral("槽%1").arg(nSlot),
+                              QStringLiteral("清掉"));   // i18n: skip（审计照旧中文）
+    return true;
+}
+
 bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
     // 20261011 ZJH 行：组 0–24 / 基础补偿 / 目标补偿；目标补偿只有 X / Y（平台坐标系平移，角度不用）
     const bool bGroup = nRow >= 0 && nRow < kAsmOffsetGroups;   // 20261011 ZJH 是不是一个补偿组

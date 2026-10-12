@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 06:42 - Q9c-T4 拾取回复与记抓取位
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmRuntime.h/.cpp`、`AsmRobotListener.cpp`、`AsmToolsPick.cpp`, `src/tests/TestAsmTrigger.cpp`、`TestAsmPickSection.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 中枢：动作 8 的抓取位姿与实轴取拾取求解、偏差 = 料相对示教（PLC 结果块、机器人 OK 的 {x}{y}{rz} / {dx}{dy}{dd}、A 面「最近一次」都走现成的三组字）；「必须给出位姿 / 实轴」两道核对加上拾取并点名拾取求解；示教回 OK、结果块写零。机器人请求认 PICK / TEACH / PICKTEACH 与 7 / 8（报错文字列全）。记抓取位：中枢借（动作在跑 / 已借出拒）→ 读运动输出 → 运行时写进引擎变量当场落盘、记审计「记抓取位/工位/品种」→ 一定还（读失败也还）；非有限数不记。清示教槽：越界拒、空槽不落盘不审计、有示教的清掉落盘记审计。示教记审计「拾取示教/工位/品种/槽k」（改前 → 改后：料坐标系 + 抓取位）。用例 7 条，变异 20 处全红；全量 3350 / 3350
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 06:05 - Q9c-T3 拾取段打通
 - **修改文件**: `src/01视觉内核/装配/AsmToolsPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`AsmTrunk.h/.cpp`、`AsmToolsAction.cpp`、`AsmToolsSteps.cpp`、`AsmStepCore.h/.cpp`、`AsmToolsSlot.cpp`、`AsmVars.h/.cpp`、`AsmPipeline.h`、`AsmReplay.h/.cpp`、`AsmToolRegistry.cpp`、`AssemblyDef.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPickSection.cpp`（新增）、`AsmTestSupport.h`、`TestAsmDef.cpp`、`TestAsmEngine.cpp`、`TestAsmTrigger.cpp`、`TestAsmTrunk.cpp`、`CMakeLists.txt`
 - **修改类型**: 新增 / 修改

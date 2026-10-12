@@ -14,6 +14,13 @@
 #include "AsmTestSupport.h"   // 内存寄存器
 #include "AsmTriggerHub.h"    // 被测：触发中枢
 #include "AsmTrunk.h"         // 主干节点名
+#include "Logger.h"           // 20261013 ZJH Q9c-T4 审计收进内存
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUuid>
+#include <limits>
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QTemporaryDir>
@@ -1226,4 +1233,266 @@ TEST_CASE("Q9a review A-T10 robot request listener: a reply that cannot be sent 
     lis.pollOnce();
     CHECK(rig.port.requests() == 2);
     CHECK(lis.busy());
+}
+
+// ============================================================================
+// 20261013 ZJH Q9c-T4 拾取的回复、记抓取位与清槽（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.5、§5、裁定 Q9c-R5 / R14）
+// ============================================================================
+
+namespace {
+
+// 20261013 ZJH 拾取段开着的可选工段
+AsmSections pickSections() {
+    AsmSections s;
+    s.bPick = true;
+    return s;
+}
+
+// 20261013 ZJH 拾取成了的回复：拍料、拾取求解都出 ok，抓取位姿与料偏差在拾取求解
+QHash<QString, QVariantList> pickOk(double dX, double dY, double dD) {
+    return {{QStringLiteral("拍照定位·料.ok"), v(true)}, {QStringLiteral("拾取求解.ok"), v(true)},
+            {QStringLiteral("拾取求解.axisX"), v(dX)}, {QStringLiteral("拾取求解.axisY"), v(dY)}, {QStringLiteral("拾取求解.axisD"), v(dD)},
+            {QStringLiteral("拾取求解.devX"), v(0.25)}, {QStringLiteral("拾取求解.devY"), v(-0.5)}, {QStringLiteral("拾取求解.devD"), v(10.0)}};
+}
+
+// 20261013 ZJH 审计收进内存（同 TestAsmCreate 的做法；结束时复位日志单例并删目录）
+struct PickAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }
+        mutable QMutex mutex;
+        QStringList lines;
+    };
+    PickAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_asmpick_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);
+        quartz::foundation::Logger::instance().resetForTests();
+        pMem = std::make_shared<MemorySink>();
+        quartz::foundation::Logger::instance().addSink(pMem);
+        quartz::foundation::LoggerConfig c;
+        c.strDir = strDir;
+        REQUIRE(quartz::foundation::Logger::instance().start(c));
+    }
+    ~PickAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();
+        QDir(strDir).removeRecursively();
+    }
+    // 20261013 ZJH 含 strKey 的审计行
+    QStringList lines(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QStringList lst;
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) lst << s;
+        }
+        return lst;
+    }
+    QString strDir;
+    std::shared_ptr<MemorySink> pMem;
+};
+
+// 20261013 ZJH 读不到位姿的运动输出
+class BrokenMotion : public IAsmMotion {
+public:
+    bool moveAbsolute(const Axis3&, int, const std::atomic_bool*, bool*, QString* pErr) override {
+        if (pErr) *pErr = QStringLiteral("断线");
+        return false;
+    }
+    bool currentAxis(Axis3*, QString* pErr) override {
+        if (pErr) *pErr = QStringLiteral("断线");
+        return false;
+    }
+};
+
+}   // namespace
+
+TEST_CASE("Q9c-T4 hub: action 8 takes the pick pose, the real axes and the part deviation from the pick solve; a missing pose is not OK; teach (7) replies OK without a pose") {
+    HubRig rig(pickSections());
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Pick, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    QHash<QString, QVariantList> s = pickOk(12.5, -3.0, 7.0);
+    s.insert(QStringLiteral("拾取求解.stageAxisCount"), v(3));
+    s.insert(QStringLiteral("拾取求解.stageAxis1"), v(12.5));
+    s.insert(QStringLiteral("拾取求解.stageAxis2"), v(-3.0));
+    s.insert(QStringLiteral("拾取求解.stageAxis3"), v(7.0));
+    rig.port.reply(RunOutcome::Done, s);
+    AsmCompletion c = rig.pHub->last();
+    CHECK_MESSAGE(c.bOk, c.strErr.toStdString());
+    CHECK(c.bHasAxis);
+    CHECK(c.axisOut.dX == 12.5);
+    CHECK(c.axisOut.dD == 7.0);
+    CHECK(c.bHasStageAxes);
+    CHECK(c.stageAxes.nCount == 3);
+    CHECK(c.bHasDev);
+    CHECK(c.poseDev.dY == -0.5);
+    CHECK(c.poseDev.dDeg == 10.0);
+    // 20261013 ZJH 没给抓取位姿：不回 OK，点名拾取求解
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Pick, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·料.ok"), v(true)}, {QStringLiteral("拾取求解.ok"), v(true)}});
+    c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::Config);
+    CHECK(c.strErr.contains(QStringLiteral("拾取求解")));
+    // 20261013 ZJH 示教：只要两步都跑了，OK、不带位姿
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::PickTeach, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·料.ok"), v(true)}, {QStringLiteral("拾取求解.ok"), v(true)}});
+    c = rig.pHub->last();
+    CHECK_MESSAGE(c.bOk, c.strErr.toStdString());
+    CHECK_FALSE(c.bHasAxis);
+    // 20261013 ZJH 拾取没示教：错误码 17 原样回（第一个判 NG 的工步定错误码）
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Pick, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·料.ok"), v(true)}, {QStringLiteral("拾取求解.ok"), v(false)},
+                                      {QStringLiteral("拾取求解.err"), v(static_cast<int>(AsmErr::PickNotTaught))}}, false);
+    c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.eErr == AsmErr::PickNotTaught);
+}
+
+TEST_CASE("Q9c-T4 hub on a UVW stage: action 8 without the real axes is not OK (the PLC cannot walk a virtual pose)") {
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    HubRig rig(pickSections(), uvw);
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Pick, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done, pickOk(1.0, 2.0, 3.0));
+    const AsmCompletion c = rig.pHub->last();
+    CHECK_FALSE(c.bOk);
+    CHECK(c.strErr.contains(QStringLiteral("拾取求解")));
+    CHECK(c.strErr.contains(QStringLiteral("实轴")));
+}
+
+TEST_CASE("Q9c-T4 PLC: command 8 writes the pick pose and the part deviation into the result block; command 7 writes a zero pose") {
+    HubRig rig(pickSections());
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {8});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kEcho) == 8);
+    REQUIRE(rig.port.requests() == 1);
+    rig.port.reply(RunOutcome::Done, pickOk(21.5, -7.25, 13.0));
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    Axis3 out;
+    REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+    CHECK(out.dX == doctest::Approx(21.5));
+    CHECK(out.dY == doctest::Approx(-7.25));
+    CHECK(out.dD == doctest::Approx(13.0));
+    Axis3 dev;
+    REQUIRE(decodeAxis(io.peek(kB + plcmap::kDev, 6), 0, &dev));
+    CHECK(dev.dX == doctest::Approx(0.25));
+    CHECK(dev.dD == doctest::Approx(10.0));
+    io.poke(kB + plcmap::kCmd, {0});
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {7});   // 20261013 ZJH 示教：结果块写零
+    poller.pollOnce();
+    REQUIRE(rig.port.requests() == 2);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·料.ok"), v(true)}, {QStringLiteral("拾取求解.ok"), v(true)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+    CHECK(out.dX == 0.0);
+    CHECK(out.dD == 0.0);
+}
+
+TEST_CASE("Q9c-T4 robot request: PICK / TEACH / PICKTEACH and 7 / 8 parse; the OK reply carries the pick pose and the deviation in controller axes") {
+    const AsmRobotReqDef def;
+    AsmRequest r;
+    QString strCmd, strErr;
+    REQUIRE(asmRobotParseRequest(def, "REQ pick 1 9", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::Pick);
+    CHECK(r.nPartNo == 9);
+    REQUIRE(asmRobotParseRequest(def, "REQ TEACH", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::PickTeach);
+    REQUIRE(asmRobotParseRequest(def, "REQ PickTeach", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::PickTeach);
+    REQUIRE(asmRobotParseRequest(def, "REQ 8", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::Pick);
+    REQUIRE(asmRobotParseRequest(def, "REQ 7", &r, &strCmd, &strErr) == AsmRobotReqParse::Ok);
+    CHECK(r.eAction == AsmAction::PickTeach);
+    CHECK(asmRobotParseRequest(def, "REQ PICKUP", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
+    CHECK(strErr.contains(QStringLiteral("PICK")));
+    CHECK(strErr.contains(QStringLiteral("1–8")));
+    AsmCompletion c;   // 20261013 ZJH 机械手平台：实轴 = 控制器坐标；偏差按控制器轴向 (+1, −1, −1) 换
+    c.bOk = true;
+    c.bHasStageAxes = true;
+    c.stageAxes.nCount = 3;
+    c.stageAxes.arrV = {150.0, -20.5, 90.0, 0.0};
+    c.bHasDev = true;
+    c.poseDev = quartz::align::Pose{0.25, -0.5, 10.0};
+    CHECK(asmRobotFormatOk(def, QStringLiteral("PICK"), c, quartz::align::AxisSign{1, -1, -1})
+          == QByteArrayLiteral("OK PICK 150.000,-20.500,90.000,0.250,0.500,-10.000,0"));
+}
+
+TEST_CASE("Q9c-T4 record grip: the hub borrows, reads the motion output, writes the grip into the vars (saved, audited) and gives back; refused while busy, without motion, or when the read fails") {
+    PickAuditCapture audit;
+    HubRig rig(pickSections());
+    Axis3 axis;
+    QString strWhy;
+    CHECK_FALSE(rig.pHub->recordGrip(QStringLiteral("记抓取位"), &axis, &strWhy));   // 20261013 ZJH 没有运动输出
+    CHECK(strWhy.contains(QStringLiteral("运动输出")));
+    CHECK_FALSE(rig.pHub->busy());
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef());
+    pSim->setAxis(Axis3{3.0, -4.0, 5.0});
+    rig.pRt->setMotion(pSim);
+    quint64 nReq = 0;   // 20261013 ZJH 动作在跑：借不到
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK_FALSE(rig.pHub->recordGrip(QStringLiteral("记抓取位"), &axis, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("动作在跑")));
+    CHECK_FALSE(rig.pRt->vars().snapshot().pick.bHasGrip);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
+    REQUIRE_MESSAGE(rig.pHub->recordGrip(QStringLiteral("记抓取位"), &axis, &strWhy), strWhy.toStdString());
+    CHECK(axis.dX == 3.0);
+    CHECK(axis.dD == 5.0);
+    CHECK_FALSE(rig.pHub->busy());   // 20261013 ZJH 还了
+    CHECK(rig.pHub->borrower().isEmpty());
+    const AsmVarsData d = rig.pRt->vars().snapshot();
+    CHECK(d.pick.bHasGrip);
+    CHECK(d.pick.axisGrip.dY == -4.0);
+    CHECK(d.pick.nGripMs > 0);
+    QFile f(rig.pRt->vars().filePath());   // 20261013 ZJH 当场落盘
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    CHECK(f.readAll().contains("\"grip\""));
+    const QStringList lst = audit.lines(QStringLiteral("记抓取位/装配1/A"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.at(0).contains(QStringLiteral("(3.000,-4.000,5.000)")));
+    rig.pRt->setMotion(std::make_shared<BrokenMotion>());   // 20261013 ZJH 读不到：拒、照样还
+    CHECK_FALSE(rig.pHub->recordGrip(QStringLiteral("记抓取位"), &axis, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("断线")));
+    CHECK_FALSE(rig.pHub->busy());
+    CHECK_FALSE(rig.pRt->recordGrip(Axis3{std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0}, &strWhy));   // 20261013 ZJH 非有限数不记
+}
+
+TEST_CASE("Q9c-T4 clear a teach slot: out of range is refused; an empty slot is a no-op without audit; a taught slot is cleared, saved and audited") {
+    PickAuditCapture audit;
+    HubRig rig(pickSections());
+    QString strWhy;
+    CHECK_FALSE(rig.pRt->clearPickSlot(-1, &strWhy));
+    CHECK_FALSE(rig.pRt->clearPickSlot(kAsmPickSlots, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("越界")));
+    CHECK(rig.pRt->clearPickSlot(2, &strWhy));   // 20261013 ZJH 本来就空
+    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/A")).isEmpty());
+    rig.pRt->vars().update([](AsmVarsData& d) {
+        d.pick.vecSlots[2].bValid = true;
+        d.pick.vecSlots[2].frame.nMarks = 1;
+        d.pick.vecSlots[3].bValid = true;
+        d.pick.vecSlots[3].frame.nMarks = 1;
+    });
+    REQUIRE(rig.pRt->clearPickSlot(2, &strWhy));
+    const AsmVarsData d = rig.pRt->vars().snapshot();
+    CHECK_FALSE(d.pick.vecSlots.at(2).bValid);
+    CHECK(d.pick.vecSlots.at(3).bValid);   // 20261013 ZJH 别的槽不动
+    const QStringList lst = audit.lines(QStringLiteral("拾取示教/装配1/A"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.at(0).contains(QStringLiteral("槽2")));
+    CHECK(lst.at(0).contains(QStringLiteral("清掉")));
+    QFile f(rig.pRt->vars().filePath());   // 20261013 ZJH 当场落盘：槽 3 还在、槽 2 没了
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QJsonArray arrSlots = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("pick")).toObject().value(QStringLiteral("slots")).toArray();
+    REQUIRE(arrSlots.size() == 1);
+    CHECK(arrSlots.at(0).toObject().value(QStringLiteral("slot")).toInt() == 3);
 }

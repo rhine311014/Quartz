@@ -5,6 +5,7 @@
 #include "AsmStepCore.h"      // asmPartFrameOf：料坐标系
 #include "AsmToolHelpers.h"   // 字段 / 参数的造法
 #include "AsmTrunk.h"         // kTypePick
+#include "Audit.h"            // 20261013 ZJH Q9c-T4 示教记审计（改了生产要用的数据）
 #include "ToolContext.h"      // abi::ToolContext
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDateTime>          // 示教时刻
@@ -177,6 +178,15 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
         });
         ctx.table().setScalar(ctx.strNode, QStringLiteral("taught"), {true});
         putTriple(ctx, "axisX", "axisY", "axisD", axisGrip.dX, axisGrip.dY, axisGrip.dD);   // 20261013 ZJH 示教的抓取位
+        // 20261013 ZJH Q9c-T4 记审计（照旧中文）：哪一槽、改前（有没有示教过）→ 改后（料坐标系 + 抓取位）
+        const AsmPickTeach& old = v.pick.vecSlots.value(nSlot);
+        auto teachText = [](const AsmPickTeach& x) {
+            if (!x.bValid) return QStringLiteral("无");   // i18n: skip（审计）
+            return QStringLiteral("料(%1,%2,%3°) 抓取位(%4,%5,%6)")   // i18n: skip（审计）
+                .arg(x.frame.vOrigin.dX, 0, 'f', 3).arg(x.frame.vOrigin.dY, 0, 'f', 3).arg(x.frame.dDeg, 0, 'f', 3)
+                .arg(x.axisGrip.dX, 0, 'f', 3).arg(x.axisGrip.dY, 0, 'f', 3).arg(x.axisGrip.dD, 0, 'f', 3);
+        };
+        foundation::Audit::record(QStringLiteral("拾取示教/%1/%2/槽%3").arg(pRt->station(), pRt->vars().product()).arg(nSlot), teachText(old), teachText(t));   // i18n: skip（审计照旧中文）
         const QString strSlot = asmPickSlotText(nSlot, bSlots);
         return done(ctx, AsmErr::None,
                     strSlot.isEmpty() ? QCoreApplication::translate("AsmToolsPick", "示教好了")

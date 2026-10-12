@@ -88,6 +88,10 @@ public:
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
+    // 20261013 ZJH Q9c-T4 记抓取位：写进当前品种的引擎变量（示教「记下的抓取位」用它，用掉就清）；当场落盘、记审计。非有限数拒
+    bool recordGrip(const align::Axis3& axis, QString* pErr);
+    // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）
+    bool clearPickSlot(int nSlot, QString* pErr);
     // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
     // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
     // 这个工位的位置一份标定都没有 = 空（先不判）

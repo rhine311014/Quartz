@@ -21,6 +21,7 @@ bool actionFromName(const QString& strName, AsmAction* pOut) {
     static const struct { const char* szName; AsmAction eAction; } s_arr[] = {
         {"TARGET", AsmAction::Target}, {"OBJECT", AsmAction::Object}, {"COMPUTE", AsmAction::Compute}, {"RECHECK", AsmAction::Recheck},
         {"FULL", AsmAction::Full}, {"CALIB", AsmAction::Calibrate}, {"CALIBRATE", AsmAction::Calibrate},
+        {"PICKTEACH", AsmAction::PickTeach}, {"TEACH", AsmAction::PickTeach}, {"PICK", AsmAction::Pick},   // 20261013 ZJH Q9c-T4 拾取示教 / 拾取
     };
     for (const auto& a : s_arr) {
         if (strName.compare(QLatin1String(a.szName), Qt::CaseInsensitive) == 0) {
@@ -53,7 +54,7 @@ AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArra
     bool bNum = false;   // 20261012 ZJH 动作是不是数字
     const int nAct = lst.at(0).toInt(&bNum);
     if (!(bNum ? actionFromInt(nAct, &req.eAction) : actionFromName(lst.at(0), &req.eAction))) {
-        return bad(QCoreApplication::translate("AsmRobotListener", "动作「%1」认不出（要 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB）").arg(lst.at(0)));
+        return bad(QCoreApplication::translate("AsmRobotListener", "动作「%1」认不出（要 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK）").arg(lst.at(0)));
     }
     if (lst.size() >= 2) {
         bool bOk = false;   // 20261012 ZJH 品种（1 起，0 = 不换）

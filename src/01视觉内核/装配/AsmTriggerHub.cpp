@@ -144,6 +144,34 @@ bool AsmTriggerHub::borrow(const QString& strWho, QString* pWhy) {
     return true;
 }
 
+bool AsmTriggerHub::recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy) {
+    if (!m_pRuntime) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "中枢没有运行时");
+        return false;
+    }
+    IAsmMotion* pMotion = m_pRuntime->motion();   // 20261013 ZJH 运动输出
+    if (!pMotion) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」没有运动输出：读不到当前位姿").arg(m_pRuntime->station());
+        return false;
+    }
+    if (!borrow(strWho, pWhy)) return false;   // 20261013 ZJH 不与生产抢运动输出（动作在跑 / 已借出时拒，原因中枢给）
+    // 20261013 ZJH 一定还（读的时候抛了也还；借着不还产线就停死了）
+    struct GiveBack {
+        AsmTriggerHub* pHub;   // 20261013 ZJH 借的中枢
+        QString strWho;        // 20261013 ZJH 借用者
+        ~GiveBack() { pHub->giveBack(strWho); }
+    } giveBackGuard{this, strWho};
+    align::Axis3 axis;   // 20261013 ZJH 读到的位姿
+    QString strErr;
+    if (!pMotion->currentAxis(&axis, &strErr)) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "读当前位姿失败：%1").arg(strErr);
+        return false;
+    }
+    if (!m_pRuntime->recordGrip(axis, pWhy)) return false;   // 20261013 ZJH 写进引擎变量（落盘、审计）
+    if (pAxis) *pAxis = axis;
+    return true;
+}
+
 void AsmTriggerHub::giveBack(const QString& strWho) {
     const QString strName = strWho.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "精度体检") : strWho;   // 20261012 ZJH 与 borrow 同一个缺省名
     {
@@ -274,6 +302,12 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kMotionOut, &c.stageAxes);   // 20261011 ZJH Q4-T4 实轴目标
             if (tripleOf(reply.scalars, trunk::kJudge, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
         }
+        // 20261013 ZJH Q9c-T4 拾取：抓取位姿与实轴取拾取求解（同计算的口径：只算不走，PLC / 机械手拿去自己走），偏差 = 料相对示教（裁定 Q9c-R14）
+        if (eAct == AsmAction::Pick) {
+            if (tripleOf(reply.scalars, trunk::kPickSolve, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kPickSolve, &c.stageAxes);
+            if (tripleOf(reply.scalars, trunk::kPickSolve, "devX", "devY", "devD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+        }
         if (eAct == AsmAction::Full) {
             if (tripleOf(reply.scalars, trunk::kLoop, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
             c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kLoop, &c.stageAxes);   // 20261011 ZJH Q4-T4 闭环最后一次的实轴目标
@@ -298,19 +332,21 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             }
         }
         // 20261010 ZJH 计算、全流程必须给出目标轴位；复检、全流程必须给出残差——缺了同样不可信
-        if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && !c.bHasAxis) {
+        // 20261013 ZJH Q9c-T4 拾取同理：必须给出抓取位姿
+        const bool bNeedAxis = eAct == AsmAction::Compute || eAct == AsmAction::Full || eAct == AsmAction::Pick;
+        const QString strAxisNode = eAct == AsmAction::Compute ? trunk::kMotionOut : eAct == AsmAction::Pick ? trunk::kPickSolve : trunk::kLoop;   // 20261013 ZJH 点名给轴位的那一步
+        if (c.bOk && bNeedAxis && !c.bHasAxis) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
-            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC / 机械手不能拿空轴位去走）")
-                           .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC / 机械手不能拿空轴位去走）").arg(strAxisNode);
         }
         // 20261011 ZJH Q4-T4 UVW / θXY：PLC 要的是实轴——回复里没有实轴（或根数与平台不符）就不回 OK，绝不拿虚拟位姿当实轴给 PLC 去走
-        if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && def.stage.eKind != align::StageKind::Xyd
+        if (c.bOk && bNeedAxis && def.stage.eKind != align::StageKind::Xyd
             && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（运控平台（%2）要 %3 根）：不回 OK（PLC / 机械手不能拿虚拟位姿当实轴去走）")
-                           .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop)
+                           .arg(strAxisNode)
                            .arg(asmStageKindName(def.stage))   // 20261012 ZJH Q9a 构型名统一一处（机械手也点名）；评审 B-M9 句式「运控平台（构型）」
                            .arg(align::stageAxisCount(def.stage));
         }
