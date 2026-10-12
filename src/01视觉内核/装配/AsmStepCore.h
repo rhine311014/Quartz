@@ -39,6 +39,7 @@ struct AsmPipelineSettings {
     AsmCompSettings  comp;         // 补偿
     AsmSolveSettings solve;        // 求解
     AsmJudgeSettings judge;        // 判定
+    AsmEwmaSettings  ewma;         // 20261012 ZJH Q7：EWMA 偏置的设置（补偿节点「EWMA 偏置」一组；复检更新 B 用）
 };
 // 20261011 ZJH 取计算段参数：组号越界报配置错并点名
 AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSettings* pOut, QString* pDetail);
@@ -48,7 +49,8 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
 void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out);
 
 // 20261010 ZJH 用引擎变量里的目标 / 对象 Mark 与标定算一次（五步全链，参数见 pipelineSettingsOf）；成功时把输出写回引擎变量。
-// 20261011 ZJH pJudged 可空：闭环要判定结果（精度内 / 超限）
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr);
+// 20261011 ZJH pJudged 可空：闭环要判定结果（精度内 / 超限）。
+// 20261012 ZJH Q7：bApplyBias 假 = 不加 EWMA 偏置（复检在「理想」位置上算残差，裁定 Q7-R1；计算、闭环照加）
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr, bool bApplyBias = true);
 
 }   // namespace quartz::assembly

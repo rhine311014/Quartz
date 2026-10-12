@@ -583,3 +583,72 @@ TEST_CASE("Q4R-B11 闭环回复的轴位：收敛时最后算出的 A 刚越过�
     CHECK_FALSE(r.bFellBack);
     CHECK(r.stage.target.arrV[2] == last.dD);
 }
+
+// 20261012 ZJH Q7-T2 EWMA 偏置（补偿第⑥步，设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：目标整体做「−B」——
+// 按 A 摆平台后对象落在「绕目标质心转 −B_θ、再平移 −B_xy」的目标上，角度落在「目标角 − B_θ」；开关关着 B 不是零也逐位不变；
+// 补偿工步的输出带这一次加上的 B
+TEST_CASE("Q7-T2 bias step: the object lands at the target moved by -B (turn about the target centroid, then shift); off is bit-identical") {
+    using quartz::align::Vec2;
+    const quartz::align::Pose b{0.05, -0.03, 0.2};   // 20261012 ZJH B（实际 − 理想的估计）
+    for (int nPoints : {1, 2, 4}) {
+        INFO("N = " << nPoints);
+        AsmVirtualScene sc;
+        sc.setupPoints(nPoints, 0.3, -0.2, 0.8);
+        const AsmComputeIn in = inputOf(sc, nPoints, Axis3{}, Axis3{});
+        QString strWhy;
+        quartz::align::AlignOutputs o0;   // 20261012 ZJH 不补偿
+        REQUIRE_MESSAGE(runWith(in, AsmCompSettings{}, &o0, &strWhy) == AsmErr::None, strWhy.toStdString());
+        // ---- 关着：B 不是零也逐位不变 ----
+        AsmCompSettings off;
+        off.bBias = false;
+        off.poseBias = b;
+        quartz::align::AlignOutputs oOff;
+        REQUIRE(runWith(in, off, &oOff, &strWhy) == AsmErr::None);
+        CHECK(oOff.axisAbsolute.dX == o0.axisAbsolute.dX);
+        CHECK(oOff.axisAbsolute.dY == o0.axisAbsolute.dY);
+        CHECK(oOff.axisAbsolute.dD == o0.axisAbsolute.dD);
+        // ---- 开着：落点 = 目标绕质心转 −B_θ、再平移 −B_xy；角度 = 目标角 − B_θ ----
+        AsmCompSettings on;
+        on.bBias = true;
+        on.poseBias = b;
+        quartz::align::AlignOutputs o;
+        REQUIRE_MESSAGE(runWith(in, on, &o, &strWhy) == AsmErr::None, strWhy.toStdString());
+        Vec2 cT{0.0, 0.0};   // 20261012 ZJH 目标点质心
+        for (int p = 0; p < nPoints; ++p) cT = cT + sc.vecTarget[static_cast<std::size_t>(p)];
+        cT = Vec2{cT.dX / nPoints, cT.dY / nPoints};
+        for (int p = 1; p <= nPoints; ++p) {
+            const Vec2 got = sc.objectWorld(p, o.axisAbsolute);
+            const Vec2 want = quartz::align::rotateShiftDeg(sc.vecTarget[static_cast<std::size_t>(p - 1)], -b.dDeg, Vec2{-b.dX, -b.dY}, cT);
+            CHECK(std::fabs(got.dX - want.dX) < 1e-9);
+            CHECK(std::fabs(got.dY - want.dY) < 1e-9);
+            CHECK(std::fabs(sc.objectDeg(p, o.axisAbsolute) - (sc.vecTargetDeg[static_cast<std::size_t>(p - 1)] - b.dDeg)) < 1e-9);
+        }
+        // ---- 补偿工步的输出：这一次加上的 B（关着是零）----
+        AsmWorldPoints w;
+        REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+        AsmCompensated cOn, cOff;
+        REQUIRE(asmCompensate(w, on, &cOn, &strWhy) == AsmErr::None);
+        REQUIRE(asmCompensate(w, off, &cOff, &strWhy) == AsmErr::None);
+        CHECK(cOn.poseBiasUsed.dX == b.dX);
+        CHECK(cOn.poseBiasUsed.dDeg == b.dDeg);
+        CHECK(cOff.poseBiasUsed.dX == 0.0);
+        // 20261012 ZJH 目标的辅助点与它们的角度跟着主点一起做「−B」（绕同一个目标质心）。装配的缺省求解不走辅助点分支，
+        // 落点核不出来，在补偿工步这一层直接核（变异 V5 曾因此存活）
+        REQUIRE(cOn.vecTar.size() == cOff.vecTar.size());
+        Vec2 cOffT{0.0, 0.0};   // 20261012 ZJH 第⑥步之前的目标质心
+        for (const quartz::align::CoordPos& tp : cOff.vecTar) cOffT = cOffT + tp.vPos;
+        cOffT = Vec2{cOffT.dX / static_cast<double>(cOff.vecTar.size()), cOffT.dY / static_cast<double>(cOff.vecTar.size())};
+        for (std::size_t p = 0; p < cOn.vecTar.size(); ++p) {
+            for (std::size_t k = 0; k < cOn.vecTar[p].arrAux.size(); ++k) {
+                const Vec2 want = quartz::align::rotateShiftDeg(cOff.vecTar[p].arrAux[k], -b.dDeg, Vec2{-b.dX, -b.dY}, cOffT);
+                CHECK(std::fabs(cOn.vecTar[p].arrAux[k].dX - want.dX) < 1e-12);
+                CHECK(std::fabs(cOn.vecTar[p].arrAux[k].dY - want.dY) < 1e-12);
+                CHECK(std::fabs(cOn.vecTar[p].arrAuxAngle[k] - (cOff.vecTar[p].arrAuxAngle[k] - b.dDeg)) < 1e-12);
+            }
+        }
+        const AsmFields f = asmCompFields(w, cOn, 0);
+        REQUIRE(f.contains(QStringLiteral("biasX")));
+        CHECK(f.value(QStringLiteral("biasX")).value(0).toDouble() == b.dX);
+        CHECK(f.value(QStringLiteral("biasD")).value(0).toDouble() == b.dDeg);
+    }
+}

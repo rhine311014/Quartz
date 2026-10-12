@@ -3,7 +3,7 @@
 #include "AsmPipeline.h"
 #include "AsmCalibCore.h"          // 20261011 ZJH Q2a-T5 asmCalibMirrored：镜像标定的角度
 #include "AsmStageMotion.h"        // 20261011 ZJH Q4-T4 asmStageInverseError：转不到的说法
-#include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一
+#include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一；rotateShiftDeg：EWMA 偏置绕质心转再平移（Q7）
 #include "AlignOffset.h"           // align::applyOffsetCompensation
 #include "AlignOutput.h"           // align::computeAlignOutputs、isAxisMoveOverRun
 #include "AlignPixelToPlatform.h"  // align::imageToPlatform、targetAxisCorrection
@@ -235,6 +235,25 @@ AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, As
             t.vPos = t.vPos + set.vTarget;                         // 20261011 ZJH 主点
             for (align::Vec2& a : t.arrAux) a = a + set.vTarget;   // 20261011 ZJH 辅助点同步
         }
+    }
+    // 20261012 ZJH Q7 ⑥ EWMA 偏置：目标整体做「−B」——绕目标点质心转 −B_θ、再平移 −B_xy（主点、辅助点、角度一起），
+    // 对象最后落在「理想 − B」。转心取目标质心：对位求解刚体路径以对象质心为转心，对齐后两者一阶一致（裁定 Q7-R2）
+    const bool bBiasNonZero = set.poseBias.dX != 0.0 || set.poseBias.dY != 0.0 || set.poseBias.dDeg != 0.0;   // 20261012 ZJH B 不是零
+    if (set.bBias && bBiasNonZero && !c.vecTar.empty()) {
+        align::Vec2 vCenter{0.0, 0.0};   // 20261012 ZJH 目标点质心（转心）
+        for (const align::CoordPos& t : c.vecTar) vCenter = vCenter + t.vPos;
+        vCenter = vCenter * (1.0 / static_cast<double>(c.vecTar.size()));
+        const align::Vec2 vShift{-set.poseBias.dX, -set.poseBias.dY};   // 20261012 ZJH 平移 −B_xy
+        const double dTurnDeg = -set.poseBias.dDeg;                     // 20261012 ZJH 转 −B_θ
+        for (align::CoordPos& t : c.vecTar) {
+            t.vPos = align::rotateShiftDeg(t.vPos, dTurnDeg, vShift, vCenter);   // 20261012 ZJH 主点
+            t.dAngle += dTurnDeg;                                                // 20261012 ZJH 主点角度跟着转
+            for (std::size_t k = 0; k < t.arrAux.size(); ++k) {                 // 20261012 ZJH 辅助点同步（同⑤）
+                t.arrAux[k] = align::rotateShiftDeg(t.arrAux[k], dTurnDeg, vShift, vCenter);
+                t.arrAuxAngle[k] += dTurnDeg;
+            }
+        }
+        c.poseBiasUsed = set.poseBias;   // 20261012 ZJH 记下这一次加上的 B（补偿工步的输出、胶囊）
     }
     if (pOut) *pOut = c;   // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功

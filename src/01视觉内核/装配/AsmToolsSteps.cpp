@@ -6,6 +6,9 @@
 #include "AsmTrunk.h"         // 类型名
 #include "CheckItem.h"        // abi::kFieldOk
 #include "Clock.h"            // foundation::nowUs：子步时刻
+#include "AsmEwma.h"          // 20261012 ZJH Q7：EWMA 偏置的更新
+#include "ResultTable.h"      // 20261012 ZJH Q7：读这一轮闭环的结论
+#include <QDateTime>          // 20261012 ZJH Q7：更新时刻
 #include "ToolContext.h"      // abi::ToolContext
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMetaType>
@@ -306,6 +309,46 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
 
 // ============================ 复检 ============================
 
+namespace {
+
+// 20261012 ZJH Q7：复检这一件进不进 EWMA 滤波、更新 B、写输出与追踪子步。没开时一个字都不写进引擎变量
+//（关着的工位引擎变量文件逐字节不变，裁定 Q7-R4），只把当前的 B（零）与「没进」写进输出
+void noteEwma(AsmRuntime& rt, abi::ToolContext& ctx, const align::Pose& poseProductRaw) {
+    const qint64 nT0 = foundation::nowUs();          // 20261012 ZJH 子步开始
+    const AsmVarsData v = rt.vars().snapshot();       // 20261012 ZJH 当前品种的引擎变量
+    AsmPipelineSettings set;                          // 20261012 ZJH 计算段设置（含 EWMA 那一组）
+    QString strWhy;
+    const bool bSettings = pipelineSettingsOf(rt, v, &set, &strWhy) == AsmErr::None;   // 20261012 ZJH 读不出设置当没开（计算那一步已经报过）
+    bool bUsed = false;                               // 20261012 ZJH 这一件进了滤波
+    align::Pose poseBias = v.ewma.poseBias;           // 20261012 ZJH 输出的 B（更新后的）
+    if (bSettings && set.ewma.bOn) {
+        const align::Pose poseE = asmEwmaEOfRaw(poseProductRaw);   // 20261012 ZJH E = 实际 − 理想
+        AsmEwmaStep step;                                          // 20261012 ZJH 这一次的结论
+        // 20261012 ZJH 这一轮跑了闭环、闭环没成：放的不是瞄准点，这一件不进（只记最近一次 E）
+        const QVariantList lstLoopOk = ctx.table().scalar(abi::ResultTable::keyOf(trunk::kLoop, QLatin1String(abi::kFieldOk)));
+        if (!lstLoopOk.isEmpty() && !lstLoopOk.first().toBool()) {
+            step = asmEwmaUpdate(v.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E
+            step.strWhy = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
+        } else {
+            step = asmEwmaUpdate(v.ewma, poseE, set.ewma, QDateTime::currentMSecsSinceEpoch());
+        }
+        if (step.bUsed) step.state.nCalibTsMs = rt.latestCalibTsMs();   // 20261012 ZJH B 跟着这份标定（读入别的品种时比它判失效）
+        rt.vars().update([&step](AsmVarsData& d) { d.ewma = step.state; });   // 20261012 ZJH 落盘在一轮结束时
+        bUsed = step.bUsed;
+        poseBias = step.state.poseBias;
+        // 20261012 ZJH 追踪子步：进了写 E 与 B 的前后（截了也说），没进写原因
+        QString strNote = step.bUsed ? QCoreApplication::translate("AsmToolsSteps", "E = %1，B %2 → %3").arg(poseText(poseE), poseText(v.ewma.poseBias), poseText(poseBias))
+                                     : step.strWhy;
+        if (step.bUsed && !step.strWhy.isEmpty()) strNote += QCoreApplication::translate("AsmToolsSteps", "；") + step.strWhy;
+        rt.noteSub(ctx.pRun->nRunSeq, ctx.strNode,
+                   AsmTraceSub{1, QCoreApplication::translate("AsmToolsSteps", "EWMA 偏置"), nT0, foundation::nowUs() - nT0, step.bUsed, strNote});
+    }
+    putTriple(ctx, "biasX", "biasY", "biasD", poseBias.dX, poseBias.dY, poseBias.dDeg);   // 20261012 ZJH 更新后的 B
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("ewma"), {bUsed});                 // 20261012 ZJH 进没进
+}
+
+}   // namespace
+
 QString AsmRecheckTool::typeName() const { return QLatin1String(kTypeRecheck); }
 QString AsmRecheckTool::displayName() const { return QStringLiteral("复检"); }
 
@@ -322,7 +365,10 @@ const QVector<abi::ParamSpec>& AsmRecheckTool::paramSpecs() const {
 QVector<abi::FieldDesc> AsmRecheckTool::outputFields() const {
     return {field("dX", QStringLiteral("残差 X"), QMetaType::Double, QStringLiteral("mm")), field("dY", QStringLiteral("残差 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("dD", QStringLiteral("残差 D"), QMetaType::Double, QStringLiteral("°")), field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool),
-            field("err", QStringLiteral("错误码"), QMetaType::Int)};
+            field("err", QStringLiteral("错误码"), QMetaType::Int),
+            // 20261012 ZJH Q7：EWMA 偏置（更新后的 B，实际 − 理想的口径）与这一件进没进滤波
+            field("biasX", QStringLiteral("EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")), field("biasY", QStringLiteral("EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+            field("biasD", QStringLiteral("EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")), field("ewma", QStringLiteral("进了 EWMA"), QMetaType::Bool)};
 }
 
 bool AsmRecheckTool::applyParams(const abi::ParamSet& params, QString* pErr) {
@@ -343,10 +389,11 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     if (!captureRole(*pRt, AsmRole::Object, AsmShot::Recheck, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) {
         return cap.eErr == AsmErr::SlotNg ? done(ctx, cap.eErr, cap.strErr) : fail(ctx, cap.eErr, cap.strErr);
     }
-    // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）
+    // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）。
+    // 20261012 ZJH Q7：在「理想」位置上算——剔掉 EWMA 偏置（只剔 B，其余补偿照加；裁定 Q7-R1）：E 才是真偏差、B 才收敛到 d
     AsmComputeOut out;
     QString strWhy;
-    const AsmErr e = computeFromVars(*pRt, &out, &strWhy);
+    const AsmErr e = computeFromVars(*pRt, &out, &strWhy, nullptr, false);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
     const align::Pose res = out.out.poseProduct;   // 20261010 ZJH 残差
     putTriple(ctx, "dX", "dY", "dD", res.dX, res.dY, res.dDeg);
@@ -358,6 +405,8 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     const bool bInTol = std::fabs(res.dX) <= m_params.value(QStringLiteral("tolX")).toDouble()
                         && std::fabs(res.dY) <= m_params.value(QStringLiteral("tolY")).toDouble()
                         && std::fabs(res.dDeg) <= m_params.value(QStringLiteral("tolD")).toDouble();
+    // 20261012 ZJH Q7 ④ EWMA：判完容差之后更新偏置（超出容差但在合理范围内的照进，裁定 Q7-R3）
+    noteEwma(*pRt, ctx, out.poseProductRaw);
     if (!bInTol) return done(ctx, AsmErr::RecheckOutOfTol, QCoreApplication::translate("AsmToolsSteps", "残差 %1 超出容差").arg(poseText(res)));
     return done(ctx, AsmErr::None, QString());
 }

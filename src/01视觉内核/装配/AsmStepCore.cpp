@@ -184,6 +184,17 @@ AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSetti
     s.comp.size.dF1 = psComp.value(QStringLiteral("marginX"), 0.0).toDouble();
     s.comp.size.dF2 = psComp.value(QStringLiteral("marginY"), 0.0).toDouble();
     s.comp.size.bOffsetXYEnable = psComp.value(QStringLiteral("sizeXY"), false).toBool();
+    // 20261012 ZJH Q7 ⑥ EWMA 偏置：设置取补偿节点「EWMA 偏置」一组，B 取引擎变量（按工位 × 品种存）；开关开才加
+    s.ewma.bOn = psComp.value(QStringLiteral("ewmaOn"), false).toBool();
+    s.ewma.dLambda = psComp.value(QStringLiteral("ewmaLambda"), 0.2).toDouble();
+    s.ewma.dRangeMm = psComp.value(QStringLiteral("ewmaRangeMm"), 0.5).toDouble();
+    s.ewma.dRangeDeg = psComp.value(QStringLiteral("ewmaRangeDeg"), 0.5).toDouble();
+    s.ewma.dStepMm = psComp.value(QStringLiteral("ewmaStepMm"), 0.02).toDouble();
+    s.ewma.dStepDeg = psComp.value(QStringLiteral("ewmaStepDeg"), 0.02).toDouble();
+    s.ewma.dMaxMm = psComp.value(QStringLiteral("ewmaMaxMm"), 0.1).toDouble();
+    s.ewma.dMaxDeg = psComp.value(QStringLiteral("ewmaMaxDeg"), 0.1).toDouble();
+    s.comp.bBias = s.ewma.bOn;           // 20261012 ZJH 开着就加（复检经 computeFromVars 关掉）
+    s.comp.poseBias = v.ewma.poseBias;   // 20261012 ZJH B
     // 20261011 ZJH ② 求解方法
     s.solve.nMethod = psSolve.value(QStringLiteral("method"), 0).toInt();
     // 20261011 ZJH ③ 判定：精度在判定节点，超限在工位定义
@@ -203,11 +214,12 @@ void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out) {
     });
 }
 
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged) {
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged, bool bApplyBias) {
     const AsmVarsData v = rt.vars().snapshot();   // 20261011 ZJH 引擎变量（Mark、补偿表）
     AsmPipelineSettings set;                      // 20261011 ZJH 计算段参数（镜像）
     AsmErr e = pipelineSettingsOf(rt, v, &set, pDetail);
     if (e != AsmErr::None) return e;
+    if (!bApplyBias) set.comp.bBias = false;      // 20261012 ZJH Q7：复检在「理想」位置上算残差（只剔 B，其余补偿照加）
     AsmComputeIn in;                              // 20261011 ZJH 像素→世界的输入
     e = computeInputOf(rt, v, &in, pDetail);
     if (e != AsmErr::None) return e;
@@ -230,6 +242,7 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, As
     out.bOverrun = judged.bOverrun;
     out.nBranch = solved.nBranch;
     out.nPoints = solved.nPoints;
+    out.poseProductRaw = solved.poseProduct;   // 20261012 ZJH Q7：原始产品偏差（复检的 E = −它）
     if (pOut) *pOut = out;
     if (pJudged) *pJudged = judged;
     return AsmErr::None;   // 20261011 ZJH 成功

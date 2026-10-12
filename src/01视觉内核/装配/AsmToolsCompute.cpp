@@ -96,6 +96,7 @@ QString AsmCompensateTool::displayName() const { return QStringLiteral("补偿")
 const QVector<abi::ParamSpec>& AsmCompensateTool::paramSpecs() const {
     static const QVector<abi::ParamSpec> s_vec = [] {
         const QString strG = QStringLiteral("补偿");   // 20261011 ZJH 分组
+        const QString strE = QStringLiteral("EWMA 偏置");   // 20261012 ZJH Q7 分组
         return QVector<abi::ParamSpec>{
             intSpec("group", QStringLiteral("补偿组"), strG, 0, 0, 24, QString(),
                     QStringLiteral("用引擎变量补偿表里的第几组（0–24）；补偿量本身随品种存，在检查器里改")),
@@ -119,7 +120,21 @@ const QVector<abi::ParamSpec>& AsmCompensateTool::paramSpecs() const {
             dblSpec("tarW", QStringLiteral("目标宽"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿用"), abi::ParamTier::Expert),
             dblSpec("marginX", QStringLiteral("X 边距"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿叠尺寸差时用"), abi::ParamTier::Expert),
             dblSpec("marginY", QStringLiteral("Y 边距"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿叠尺寸差时用"), abi::ParamTier::Expert),
-            boolSpec("sizeXY", QStringLiteral("叠尺寸差"), strG, false, QStringLiteral("对角补偿叠加尺寸差平移"), abi::ParamTier::Expert)};
+            boolSpec("sizeXY", QStringLiteral("叠尺寸差"), strG, false, QStringLiteral("对角补偿叠加尺寸差平移"), abi::ParamTier::Expert),
+            // 20261012 ZJH Q7 EWMA 偏置（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：复检学到的系统偏差 B 在求解前从目标上扣掉；缺省关
+            boolSpec("ewmaOn", QStringLiteral("EWMA 偏置"), strE, false,
+                     QStringLiteral("开着时：每件复检的残差（实际 − 理想）按 B ← B + λ·E 学系统偏差，求解前目标整体扣掉 B；B 随品种存，在检查器里看与清零")),
+            dblSpec("ewmaLambda", QStringLiteral("λ"), strE, 0.2, 0.01, 1.0, 2, QString(), QStringLiteral("每件学多少（推荐 0.15–0.25；越大越快、越抖）")),
+            dblSpec("ewmaRangeMm", QStringLiteral("合理范围 XY"), strE, 0.5, 0.001, 10.0, 3, QStringLiteral(" mm"),
+                    QStringLiteral("复检残差 X / Y 超过它这一件不进滤波（没放好 / 认错了，不是系统偏差）"), abi::ParamTier::Expert),
+            dblSpec("ewmaRangeDeg", QStringLiteral("合理范围 D"), strE, 0.5, 0.001, 10.0, 3, QStringLiteral(" °"), QStringLiteral("复检残差角度超过它这一件不进滤波"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaStepMm", QStringLiteral("单次限幅 XY"), strE, 0.02, 0.0001, 1.0, 4, QStringLiteral(" mm"), QStringLiteral("B 一次最多变多少"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaStepDeg", QStringLiteral("单次限幅 D"), strE, 0.02, 0.0001, 1.0, 4, QStringLiteral(" °"), QStringLiteral("B 的角度一次最多变多少"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaMaxMm", QStringLiteral("总量限幅 XY"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" mm"), QStringLiteral("|B| 的 X / Y 最多多少"), abi::ParamTier::Expert),
+            dblSpec("ewmaMaxDeg", QStringLiteral("总量限幅 D"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" °"), QStringLiteral("|B| 的角度最多多少"), abi::ParamTier::Expert)};
     }();
     return s_vec;
 }
@@ -133,6 +148,9 @@ QVector<abi::FieldDesc> AsmCompensateTool::outputFields() const {
                       field("offX", QStringLiteral("补偿量 X"), QMetaType::Double, QStringLiteral("mm")),
                       field("offY", QStringLiteral("补偿量 Y"), QMetaType::Double, QStringLiteral("mm")),
                       field("offD", QStringLiteral("补偿量 D"), QMetaType::Double, QStringLiteral("°")),
+                      field("biasX", QStringLiteral("EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),   // 20261012 ZJH Q7：这一次加上的 B
+                      field("biasY", QStringLiteral("EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+                      field("biasD", QStringLiteral("EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")),
                       field("group", QStringLiteral("补偿组"), QMetaType::Int)});
 }
 

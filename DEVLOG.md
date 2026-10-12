@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 11:53 - Q7-T2/T3 计算扣 B、复检学 B
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`, `src/01视觉内核/装配/AsmCompute.h`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmReplay.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmEwma.cpp`
+- **修改类型**: 新增
+- **修改内容**: T2 补偿第⑥步：开着 EWMA 时目标整体做「−B」——绕目标质心转 −B_θ、再平移 −B_xy（主点、辅助点、角度一起），对象落在「理想 − B」；关着时 B 不是零也逐位不变；补偿节点加「EWMA 偏置」一组参数（开关、λ、合理范围、单次 / 总量限幅，缺省关），计算段设置从参数镜像读、B 取引擎变量；补偿工步输出 biasX/Y/D。T3 复检：在「理想」位置上算残差（computeFromVars 新增 bApplyBias，复检传假，只剔 B），判完容差后进滤波（超容差但在合理范围内照进；这一轮闭环没成的不进，只记最近一次 E），进了记下装配标定库里最新的标定时刻；复检下记「EWMA 偏置」子步（E、B 前 → 后、截了说；没进写原因）；输出 biasX/Y/D 与 ewma；关着一个字不写进引擎变量。新增 AsmRuntime::latestCalibTsMs。复检写回引擎变量的轴位 A 不含 B——只给看板显示，再纠偏要重走「计算」，计算照加 B。用例 5 条（落点 = 目标做 −B、参数逐个读进设置、30 件 B 收敛到 d 且残差趋零、复检剔 B 计算瞄准「理想 − B」并记最新标定时刻、闭环没成不进与关着不写）；24 处变异全红（首轮 2 处存活：辅助点只在补偿工步可见——改在那一层直接核；doctest::Approx 缺省 scale 1 对 0.0x mm 的量差 1e-5 也认相等——改逐位相等）
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 11:32 - Q7-T1 EWMA 偏置核心
 - **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`（新增）, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmEwma.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q7-recheck-ewma.md`（新增）, `docs/superpowers/research/2026-10-12-q7-code-survey.md`（新增）
 - **修改类型**: 新增

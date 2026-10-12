@@ -229,6 +229,16 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     }
 }
 
+qint64 AsmRuntime::latestCalibTsMs() const {
+    const AssemblyDef d = def();   // 20261012 ZJH 定义（拷贝）
+    qint64 nLatest = 0;            // 20261012 ZJH 最新的标定时刻
+    for (const AsmPosition& pos : d.vecPositions) {   // 20261012 ZJH 逐个拍照位置看它那台相机、那个用途的标定
+        AsmCalibExtra ex;
+        if (m_calib.extraFor(pos.strCamera, pos.eRole, &ex)) nLatest = std::max(nLatest, ex.nTsMs);
+    }
+    return nLatest;   // 20261012 ZJH 返回最新的那次（都没标过 = 0）
+}
+
 void AsmRuntime::setPersist(bool bOn) {
     m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
 }

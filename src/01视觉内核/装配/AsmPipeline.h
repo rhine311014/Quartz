@@ -38,6 +38,10 @@ struct AsmCompSettings {
     bool                        bTargetComp = false;                         // 目标补偿开关
     align::Vec2                 vTarget;                                     // 目标补偿：目标点整体平移量（平台坐标系 mm）
     align::EightShapeParam      eight;                                       // 八字（只 N = 2）
+    // 20261012 ZJH Q7 ⑥ EWMA 偏置（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：开着时目标整体做「−B」——
+    // 绕目标点质心转 −B_θ、再平移 −B_xy（主点、辅助点、角度一起），对象最后落在「理想 − B」。B 是「实际 − 理想」的估计（平台坐标系、BV 标准方向）
+    bool                        bBias = false;                               // 加不加偏置（补偿节点开关开、且调用方要加：复检不加，裁定 Q7-R1）
+    align::Pose                 poseBias;                                    // B（mm / °）
 };
 
 // 20261011 ZJH 补偿的输出
@@ -45,6 +49,7 @@ struct AsmCompensated {
     std::vector<align::CoordPos> vecObj;   // 补偿后的对象点
     std::vector<align::CoordPos> vecTar;   // 补偿后的目标点（目标补偿关时与输入相同）
     align::OffsetEntry           used;     // 实际加上的补偿量（界面与重放显示用）
+    align::Pose                  poseBiasUsed;   // 20261012 ZJH Q7：这一次加上的 EWMA 偏置（没加 = 零）
 };
 
 // 20261011 ZJH 求解设置

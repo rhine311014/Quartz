@@ -85,6 +85,9 @@ public:
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
+    // 20261012 ZJH Q7：这个装配工位全部拍照位置里最新的那次标定时刻（墙钟毫秒；一个都没标过 = 0）。
+    // EWMA 偏置记下它；读入别的品种时比它判 B 是不是标定之前学的（裁定 Q7-R6）
+    qint64 latestCalibTsMs() const;
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪

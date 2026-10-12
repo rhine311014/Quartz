@@ -126,6 +126,7 @@ AsmFields asmCompFields(const AsmWorldPoints& w, const AsmCompensated& c, int nG
     f.insert(QStringLiteral("point"), pointList(w.vecPoints));
     putCoords(&f, c.vecObj, "objX", "objY", "objD");
     putTriple(&f, "offX", "offY", "offD", c.used.dX, c.used.dY, c.used.dD);
+    putTriple(&f, "biasX", "biasY", "biasD", c.poseBiasUsed.dX, c.poseBiasUsed.dY, c.poseBiasUsed.dDeg);   // 20261012 ZJH Q7：这一次加上的 EWMA 偏置
     f.insert(QStringLiteral("group"), QVariantList{nGroup});
     return f;
 }
