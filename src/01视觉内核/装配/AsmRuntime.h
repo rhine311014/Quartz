@@ -56,7 +56,10 @@ public:
     IAsmMotion* motion() const;
 
     // 20261010 ZJH 追踪钩子（工位线程上调）
-    void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);       // 动作节点调：这一轮是哪个动作、谁触发的
+    // 动作节点调：这一轮是哪个动作、谁触发的。20261012 ZJH Q7 评审 A-I1：计算 / 全流程开跑时作废 EWMA 的瞄准令牌（这一轮成了再记新的）
+    void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);
+    // 20261012 ZJH Q7 评审 A-I1：这一轮是哪个动作（noteAction 记的；一轮收尾后 / 没记过 = None）。复检据此认「全流程里的复检」
+    AsmAction actionOf(quint64 nRunSeq) const;
     void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
     // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
     // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
@@ -85,12 +88,14 @@ public:
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
-    // 20261012 ZJH Q7：这个装配工位全部拍照位置里最新的那次标定时刻（墙钟毫秒；一个都没标过 = 0）。
-    // EWMA 偏置记下它；读入品种时比它判 B 是不是在现在这份标定下学的（裁定 Q7-R6）
-    qint64 latestCalibTsMs() const;
-    // 20261012 ZJH Q7-T4 清零当前品种的 EWMA 偏置（检查器「清零」）：整段归零（B、件数、最近一次 E、两个时刻），记审计、立即落盘；
-    // 本来就是零的不记不落、返回 true。落盘失败时已清零、返回 false 并说明（下一轮收尾再落）。界面线程上调
-    bool clearBias(QString* pErr);
+    // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
+    // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
+    // 这个工位的位置一份标定都没有 = 空（先不判）
+    QString calibFingerprint() const;
+    // 20261012 ZJH Q7-T4 清零当前品种的 EWMA 偏置（检查器「清零」）：整段归零、留「手动清零」的归零说明，记审计、立即落盘。
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种，与运行时当前品种在同一把锁里核，不同就拒（品种刚换了）。
+    // 没学过（B 是零）的不记不落、返回 true。落盘失败时已清零、返回 false 并说明（下一轮收尾再落）。界面线程上调
+    bool clearBias(const QString& strProduct, QString* pErr);
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪

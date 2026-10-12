@@ -291,6 +291,8 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
         axisSent = out.out.axisAbsolute;   // 20261012 ZJH Q4 评审 B-11：记下这次下发的目标
         bSent = true;
     }
+    // 20261012 ZJH Q7 评审 A-I1：收敛了 = 一次瞄准（平台停在「理想 − B」）：开着 EWMA 时记下令牌，贴合之后的复检用一次
+    if (bConverged && bHaveLast) noteEwmaAim(*pRt, last.poseBiasUsed);
     // 20261010 ZJH 输出（干不成时也写：界面看得见走了几次、最后偏差多少）
     ctx.table().setScalar(ctx.strNode, QStringLiteral("loops"), {nMoves});
     ctx.table().setScalar(ctx.strNode, QStringLiteral("converged"), {bConverged});
@@ -312,7 +314,9 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
 namespace {
 
 // 20261012 ZJH Q7：复检这一件进不进 EWMA 滤波、更新 B、写输出与追踪子步。没开时一个字都不写进引擎变量
-//（关着的工位引擎变量文件逐字节不变，裁定 Q7-R4），只把当前的 B（零）与「没进」写进输出
+//（关着的工位引擎变量文件逐字节不变，裁定 Q7-R4），输出的 B 是零（关着不扣，Q7 评审 A-M1）、「没进」。
+// 20261012 ZJH Q7 评审 A-I1：只有「贴合之后、对应着一次成功瞄准」的复检进——单独的复检动作（或开了「全流程的复检也学」的全流程），
+// 且瞄准令牌还在；量了（进没进）就用掉令牌，同一件再复检不重复进（否则 λ 翻倍、全流程 + 单独复检收敛到 d / 2）
 void noteEwma(AsmRuntime& rt, abi::ToolContext& ctx, const align::Pose& poseProductRaw) {
     const qint64 nT0 = foundation::nowUs();          // 20261012 ZJH 子步开始
     const AsmVarsData v = rt.vars().snapshot();       // 20261012 ZJH 当前品种的引擎变量
@@ -320,26 +324,42 @@ void noteEwma(AsmRuntime& rt, abi::ToolContext& ctx, const align::Pose& poseProd
     QString strWhy;
     const bool bSettings = pipelineSettingsOf(rt, v, &set, &strWhy) == AsmErr::None;   // 20261012 ZJH 读不出设置当没开（计算那一步已经报过）
     bool bUsed = false;                               // 20261012 ZJH 这一件进了滤波
-    align::Pose poseBias = v.ewma.poseBias;           // 20261012 ZJH 输出的 B（更新后的）
+    align::Pose poseBias;                             // 20261012 ZJH 输出的 B：关着是零（不扣，Q7 评审 A-M1）；开着是更新后的
     if (bSettings && set.ewma.bOn) {
         const align::Pose poseE = asmEwmaEOfRaw(poseProductRaw);   // 20261012 ZJH E = 实际 − 理想
-        // 20261012 ZJH 这一轮跑了闭环、闭环没成：放的不是瞄准点，这一件不进（只记最近一次 E）
+        const bool bFull = rt.actionOf(ctx.pRun->nRunSeq) == AsmAction::Full;   // 20261012 ZJH 全流程里的复检（紧跟着闭环）
+        // 20261012 ZJH 这一轮跑了闭环、闭环没成：放的不是瞄准点
         const QVariantList lstLoopOk = ctx.table().scalar(abi::ResultTable::keyOf(trunk::kLoop, QLatin1String(abi::kFieldOk)));
         const bool bLoopFailed = !lstLoopOk.isEmpty() && !lstLoopOk.first().toBool();   // 20261012 ZJH 闭环跑了且没成
-        const qint64 nCalibTs = rt.latestCalibTsMs();                // 20261012 ZJH B 跟着这份标定（锁外取：不在引擎变量的锁里碰标定库）
+        const QString strKey = rt.calibFingerprint();                // 20261012 ZJH B 跟着这份标定（锁外取：不在引擎变量的锁里碰标定库）
         const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 更新时刻
         AsmEwmaStep step;                                            // 20261012 ZJH 这一次的结论
         align::Pose poseBefore;                                      // 20261012 ZJH 更新前的 B（子步备注）
-        // 20261012 ZJH 读改写在引擎变量的同一把锁里：界面线程这时点了「清零」，不会被这一件写回旧 B（清零在前 = 从零学这一件，在后 = 清掉）
+        // 20261012 ZJH 读改写在引擎变量的同一把锁里：界面线程这时点了「清零」，令牌跟着没了，这一件不会把旧 B 写回来
         rt.vars().update([&](AsmVarsData& d) {
-            poseBefore = d.ewma.poseBias;
-            if (bLoopFailed) {
-                step = asmEwmaUpdate(d.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E
-                step.strWhy = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
-            } else {
-                step = asmEwmaUpdate(d.ewma, poseE, set.ewma, nNowMs);
+            poseBefore = d.ewma.poseBias;   // 20261012 ZJH 缺省：存着的 B
+            QString strSkip;                 // 20261012 ZJH 不进的原因（空 = 进）
+            if (bFull && !set.ewma.bFullRecheck) {
+                strSkip = QCoreApplication::translate(
+                    "AsmToolsSteps", "全流程里的复检紧跟着闭环（贴合之前），量的是闭环停点，不进 EWMA 滤波；贴合之后单独发「复检」才学");
+            } else if (bLoopFailed) {
+                strSkip = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
+            } else if (!d.ewma.bAimValid) {
+                strSkip = QCoreApplication::translate(
+                    "AsmToolsSteps", "没有对应的对位（最近一次计算 / 全流程没成、这一件已经复检过，或清零、重新标定之后），这一件不进 EWMA 滤波");
             }
-            if (step.bUsed) step.state.nCalibTsMs = nCalibTs;   // 20261012 ZJH 读入别的品种时比它判失效
+            if (!strSkip.isEmpty()) {
+                step = asmEwmaUpdate(d.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E（令牌不动）
+                step.strWhy = strSkip;                                       // 20261012 ZJH 原因
+            } else {
+                AsmEwmaState base = d.ewma;                 // 20261012 ZJH 从这一件瞄准时扣的 B 起学（限幅改小后扣的是截过的 B，A-I2）
+                base.poseBias = d.ewma.poseAimBias;
+                poseBefore = base.poseBias;                 // 20261012 ZJH 子步备注的「前」= 这一件扣的 B
+                step = asmEwmaUpdate(base, poseE, set.ewma, nNowMs);
+                step.state.bAimValid = false;               // 20261012 ZJH 用掉令牌（同一件再复检不重复进）
+                step.state.poseAimBias = align::Pose();     // 20261012 ZJH 那一次扣的 B 也清掉
+                if (step.bUsed) step.state.strCalibKey = strKey;   // 20261012 ZJH 读入品种时比它判失效（Q7 评审 A-I3）
+            }
             d.ewma = step.state;                                // 20261012 ZJH 落盘在一轮结束时
         });
         bUsed = step.bUsed;

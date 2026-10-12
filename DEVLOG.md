@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 13:24 - Q7 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`, `src/01视觉内核/装配/AsmCompute.h/.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmInspector.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmEwma.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 线三条重要全修。A-I1：瞄准令牌——「计算」的运动输出成了 / 闭环对位收敛时记令牌（这一次扣的 B），计算 / 全流程开跑先作废旧的；贴合之后的复检用掉它、从这一件扣的 B 起学；全流程里的复检紧跟着闭环（贴合之前），缺省不进（补偿节点加专家参数「全流程的复检也学」）；同一件再复检、没瞄准、清零之后都不进（顺带解 A-Q1）。A-I2：施加时 B 逐轴截到当前总量限幅、设置不合法不加。A-I3：失效判据换成标定指纹（每个拍照位置的点号 / 用途 / 相机 / 标定数值与时刻的哈希），局部换一台、位置增删都作废，标定库一份都没有才不判（顺带解 A-Q4）。次要：关着时复检输出零（A-M1）；存标定只对学过的记审计与子步、没学过的只作废令牌（A-M2）；判失效先取改动计数再落盘（A-M3）；清零带品种在同一把锁里核（A-M4 / B-Q1）；computeAssembly 填原始产品偏差（A-M5）；归零留原因与时刻（A-M7）；EWMA 段读坏只丢这一段、时刻先判范围（A-M8）；注释（A-M9）；自动归零审计记在「系统（…）」头上（B-Q2）；引擎变量落盘互斥（B-Q1）。用例新增 13 条、改 9 条；24 处变异 23 处红，存活的一处查明是死代码已删
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 12:21 - Q7-T6 译文、ADR 与术语
 - **修改文件**: `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`（新增）, `CONTEXT.md`, `docs/reference/bettervision/差异登记表.md`
 - **修改类型**: 新增

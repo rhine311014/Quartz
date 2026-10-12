@@ -193,8 +193,11 @@ AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSetti
     s.ewma.dStepDeg = psComp.value(QStringLiteral("ewmaStepDeg"), 0.02).toDouble();
     s.ewma.dMaxMm = psComp.value(QStringLiteral("ewmaMaxMm"), 0.1).toDouble();
     s.ewma.dMaxDeg = psComp.value(QStringLiteral("ewmaMaxDeg"), 0.1).toDouble();
-    s.comp.bBias = s.ewma.bOn;           // 20261012 ZJH 开着就加（复检经 computeFromVars 关掉）
-    s.comp.poseBias = v.ewma.poseBias;   // 20261012 ZJH B
+    s.ewma.bFullRecheck = psComp.value(QStringLiteral("ewmaFullRecheck"), false).toBool();   // 20261012 ZJH Q7 评审 A-I1：全流程的复检也学
+    // 20261012 ZJH Q7 评审 A-I2：开着且设置合法才加（设置坏了「更新」当没开，施加也当没开，同一口径）；
+    // B 逐轴截到当前的总量限幅——限幅改小当场生效，读盘读来的超大 B 也截住（复检经 computeFromVars 关掉）
+    s.comp.bBias = s.ewma.bOn && asmEwmaSettingsValid(s.ewma, nullptr);
+    s.comp.poseBias = asmEwmaClampBias(v.ewma.poseBias, s.ewma);
     // 20261011 ZJH ② 求解方法
     s.solve.nMethod = psSolve.value(QStringLiteral("method"), 0).toInt();
     // 20261011 ZJH ③ 判定：精度在判定节点，超限在工位定义
@@ -243,9 +246,21 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, As
     out.nBranch = solved.nBranch;
     out.nPoints = solved.nPoints;
     out.poseProductRaw = solved.poseProduct;   // 20261012 ZJH Q7：原始产品偏差（复检的 E = −它）
+    out.poseBiasUsed = comp.poseBiasUsed;      // 20261012 ZJH Q7 评审 A-I1：这一次扣掉的 B（闭环收敛时记进瞄准令牌）
     if (pOut) *pOut = out;
     if (pJudged) *pJudged = judged;
     return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+void noteEwmaAim(AsmRuntime& rt, const align::Pose& poseBiasUsed) {
+    const AsmVarsData v = rt.vars().snapshot();   // 20261012 ZJH 引擎变量（读开关要它）
+    AsmPipelineSettings set;                      // 20261012 ZJH 计算段设置（含 EWMA 那一组）
+    QString strWhy;                               // 20261012 ZJH 读不出设置：当没开（计算那一步已经报过）
+    if (pipelineSettingsOf(rt, v, &set, &strWhy) != AsmErr::None || !set.ewma.bOn) return;   // 20261012 ZJH 没开：不碰引擎变量
+    rt.vars().update([&poseBiasUsed](AsmVarsData& d) {
+        d.ewma.bAimValid = true;              // 20261012 ZJH 记下令牌
+        d.ewma.poseAimBias = poseBiasUsed;    // 20261012 ZJH 这一次扣的 B（复检从它起学）
+    });
 }
 
 AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail) {

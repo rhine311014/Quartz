@@ -334,9 +334,9 @@ struct AsmUiRig {
             return pRtCopy->setOffset(nRow, nAxis, dValue, pErr);
         };
         // 20261012 ZJH Q7-T5：清零 EWMA 偏置（与组合根同一个运行时函数：归零、落盘、记审计）
-        hooks.fnClearBias = [pRtCopy](const QString& strSt, QString* pErr) {
+        hooks.fnClearBias = [pRtCopy](const QString& strSt, const QString& strProduct, QString* pErr) {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
-            return pRtCopy->clearBias(pErr);
+            return pRtCopy->clearBias(strProduct, pErr);
         };
         hooks.fnAudit = [](const QString&, const QString&) {
             quartz::foundation::Logger::instance().flush();   // 20261011 ZJH 等写线程排空
@@ -555,7 +555,7 @@ int scenarioInspector() {
     expect(pInsp->biasText().contains(QStringLiteral("9 件")), "inspector shows the count", pInsp->biasText());
     expect(!pInsp->biasText().contains(QStringLiteral("没开")), "EWMA on: the line no longer says off", pInsp->biasText());
     expect(pInsp->clickClearBias(), "clear clicked");
-    expect(pRig->pRt->vars().snapshot().ewma.isEmpty(), "B cleared in the engine variables");
+    expect(!qa::asmEwmaLearned(pRig->pRt->vars().snapshot().ewma), "B cleared in the engine variables");
     expect(auditCount(QStringLiteral("EWMA 偏置")) >= 1, "clear audited");
     expect(!pInsp->clickClearBias(), "nothing left to clear: button greyed again");
     pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), false);   // 20261012 ZJH 后面的步骤照缺省（关）跑

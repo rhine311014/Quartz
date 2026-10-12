@@ -429,11 +429,25 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
     }
     // 20261012 ZJH Q7-T4（设计 §6）：标定换了，当前品种的 EWMA 偏置是在旧标定下学的——归零、记审计、记子步。
     // 别的品种在读入时按标定时刻判（裁定 Q7-R6）。内存里的标定已经换上，落盘失败也一样归零
-    const AsmEwmaState ewmaOld = pRt->vars().snapshot().ewma;   // 20261012 ZJH 归零前
-    if (!ewmaOld.isEmpty()) {
-        const qint64 nT0 = foundation::nowUs();                                  // 20261012 ZJH 子步开始
-        pRt->vars().update([](AsmVarsData& d) { d.ewma = AsmEwmaState(); });   // 20261012 ZJH 整段归零（落盘在一轮结束时）
-        asmEwmaAuditReset(pRt->station(), pRt->vars().product(), ewmaOld, QStringLiteral("清零（重新标定）"));   // i18n: skip（审计）
+    AsmEwmaState ewmaOld;   // 20261012 ZJH 归零前（锁里取：与界面「清零」并发时只有一边记）
+    const AsmEwmaState ewmaNow = pRt->vars().snapshot().ewma;   // 20261012 ZJH 先看一眼：没学过、也没有令牌的不碰（关着的工位文件不动）
+    if (asmEwmaLearned(ewmaNow) || ewmaNow.bAimValid) {
+        const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();    // 20261012 ZJH 归零时刻
+        pRt->vars().update([&ewmaOld, nNowMs](AsmVarsData& d) {
+            ewmaOld = d.ewma;
+            if (asmEwmaLearned(d.ewma)) {
+                d.ewma = asmEwmaResetState(AsmEwmaReset::Recalibrated, nNowMs);   // 20261012 ZJH 学过的整段归零、留「重新标定」的说明（落盘在一轮结束时）
+            } else {
+                // 20261012 ZJH Q7 评审 A-M2：没学过（B 还是零）——只作废旧标定下的瞄准令牌，最近一次 E 与上次的归零说明留着，不记审计
+                d.ewma.bAimValid = false;
+                d.ewma.poseAimBias = align::Pose();
+            }
+        });
+    }
+    if (asmEwmaLearned(ewmaOld)) {
+        const qint64 nT0 = foundation::nowUs();   // 20261012 ZJH 子步开始
+        // 20261012 ZJH Q7 评审 B-Q2：标定换了引起的归零是系统做的，审计记在「系统（重新标定）」头上
+        asmEwmaAuditReset(pRt->station(), pRt->vars().product(), ewmaOld, QStringLiteral("清零（重新标定）"), QStringLiteral("系统（重新标定）"));   // i18n: skip（审计）
         pRt->noteSub(nSeq, ctx.strNode,
                      AsmTraceSub{++nRound, QCoreApplication::translate("AsmToolsCalib", "EWMA 偏置"), nT0, foundation::nowUs() - nT0, true,
                                  QCoreApplication::translate("AsmToolsCalib", "标定换了，归零（B = %1，%2 件）")

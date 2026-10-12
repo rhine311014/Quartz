@@ -134,7 +134,11 @@ const QVector<abi::ParamSpec>& AsmCompensateTool::paramSpecs() const {
             dblSpec("ewmaStepDeg", QStringLiteral("单次限幅 D"), strE, 0.02, 0.0001, 1.0, 4, QStringLiteral(" °"), QStringLiteral("B 的角度一次最多变多少"),
                     abi::ParamTier::Expert),
             dblSpec("ewmaMaxMm", QStringLiteral("总量限幅 XY"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" mm"), QStringLiteral("|B| 的 X / Y 最多多少"), abi::ParamTier::Expert),
-            dblSpec("ewmaMaxDeg", QStringLiteral("总量限幅 D"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" °"), QStringLiteral("|B| 的角度最多多少"), abi::ParamTier::Expert)};
+            dblSpec("ewmaMaxDeg", QStringLiteral("总量限幅 D"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" °"), QStringLiteral("|B| 的角度最多多少"), abi::ParamTier::Expert),
+            // 20261012 ZJH Q7 评审 A-I1：全流程里的复检紧跟着闭环（贴合之前），量的是闭环停点——缺省不进滤波
+            boolSpec("ewmaFullRecheck", QStringLiteral("全流程的复检也学"), strE, false,
+                     QStringLiteral("缺省关：全流程里的复检紧跟着闭环、在贴合之前，量的是闭环停点，不进滤波；贴合之后单独发「复检」才学。只有全流程里已经贴合的机型才开"),
+                     abi::ParamTier::Expert)};
     }();
     return s_vec;
 }
@@ -340,6 +344,8 @@ abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     asmPutFields(ctx, asmMotionFields(r.world, o, st));   // 20261011 ZJH 输出（D 轴单位按驱动方式；实轴目标与增量）
     capScope.setReplay(r);                                  // 20261011 ZJH 重放从求解结果起算
     noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（界面与落盘取它；PLC 回复取本节点的字段）
+    // 20261012 ZJH Q7 评审 A-I1：「计算」成了（判定没超限、实轴算得出）= 一次瞄准：开着 EWMA 时记下令牌，贴合之后的复检用一次
+    if (r.bJudged && !r.judged.bOverrun) noteEwmaAim(*pRt, r.comp.poseBiasUsed);
     return done(ctx, AsmErr::None, QString());
 }
 

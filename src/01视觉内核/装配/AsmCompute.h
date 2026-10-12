@@ -38,6 +38,7 @@ struct AsmComputeOut {
     int                 nBranch = -1;   // 求解分支（solveAlign 的 SolveBranch 整数值；N = 1 为 4 几何、N ≥ 6 为 0 最优化）
     int                 nPoints = 0;    // 点数 N
     align::Pose         poseProductRaw; // 20261012 ZJH Q7：求解的原始产品偏差（目标 − 对象，未乘轴向）；复检的 E = −它（实际 − 理想）
+    align::Pose         poseBiasUsed;   // 20261012 ZJH Q7 评审 A-I1：这一次补偿扣掉的 EWMA 偏置（没扣 = 零；瞄准令牌记它）
 };
 
 // 20261010 ZJH 算：成功返回 AsmErr::None；失败返回错误码并在 pDetail 写原因（点名点号 / 位置）

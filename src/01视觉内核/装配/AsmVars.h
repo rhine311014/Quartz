@@ -56,8 +56,9 @@ struct AsmVarsData {
 
     // 20261010 ZJH 写：非有限数时返回 false 并点名字段（JSON 存不下 NaN，静默变 0 会让下一轮对错位置）
     bool toJson(QJsonObject* pOut, QString* pErr) const;
-    // 20261010 ZJH 读：字段类型不对返回 false 并点名
-    static bool fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pErr);
+    // 20261010 ZJH 读：字段类型不对返回 false 并点名。
+    // 20261012 ZJH Q7 评审 A-M8：EWMA 段读坏只丢这一段（可再学的软数据，不连坐补偿表与 Mark），原因写进 *pWarn（可空）
+    static bool fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pErr, QString* pWarn = nullptr);
 };
 
 // 20261010 ZJH 引擎变量的存取（一个装配工位一个实例，当前品种一份）
@@ -76,6 +77,8 @@ public:
     quint64 revision() const;
     // 20261010 ZJH 在锁里改
     void update(const std::function<void(AsmVarsData&)>& fn);
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：当前品种还是 strProduct 才在锁里改（换品种与改在同一把锁里核）；不是返回 false、不改
+    bool updateForProduct(const QString& strProduct, const std::function<void(AsmVarsData&)>& fn);
     // 20261010 ZJH 落盘（临时文件 + 改名）；非有限数、写不了盘时返回 false，文件不动
     bool save(QString* pErr);
     // 20261010 ZJH 当前品种的文件路径
@@ -89,6 +92,7 @@ private:
     QString               m_strProduct;   // 当前品种
     AsmVarsData           m_data;         // 当前品种的变量
     std::atomic<quint64>  m_nRevision{0}; // 改动计数
+    QMutex                m_saveMutex;    // 20261012 ZJH Q7 评审 B-Q1：落盘一个一个来（拷贝与写盘在同一段里：后拷的后写，盘上不会被旧的一份盖回去）
 };
 
 // 20261010 ZJH 写临时文件再改名（引擎变量与标定共用）；成功返回 true

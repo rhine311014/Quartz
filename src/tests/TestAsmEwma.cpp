@@ -148,6 +148,7 @@ TEST_CASE("Q7-T1 EWMA conventions: E = -P_raw; B drawn in the residual (output) 
 
 TEST_CASE("Q7-T1 engine variables carry the EWMA state; empty state writes no key; bad values are refused") {
     AsmVarsData d;
+    d.baseOffset = quartz::align::OffsetEntry{0.5, -0.5, 0.05};   // 20261012 ZJH Q7 评审 A-M8：人工补偿（EWMA 段读坏时它要留着）
     QJsonObject o;
     QString strErr;
     REQUIRE(d.toJson(&o, &strErr));
@@ -157,7 +158,11 @@ TEST_CASE("Q7-T1 engine variables carry the EWMA state; empty state writes no ke
     d.ewma.bHasLast = true;
     d.ewma.poseLastE = Pose{0.001, 0.002, -0.0005};
     d.ewma.nUpdatedMs = 1760000000123;
-    d.ewma.nCalibTsMs = 1760000000000;
+    d.ewma.strCalibKey = QStringLiteral("0123456789abcdef");   // 20261012 ZJH Q7 评审 A-I3：标定指纹
+    d.ewma.bAimValid = true;                                   // 20261012 ZJH Q7 评审 A-I1：瞄准令牌
+    d.ewma.poseAimBias = Pose{0.01, 0.0, -0.002};
+    d.ewma.nResetKind = static_cast<int>(AsmEwmaReset::Manual);   // 20261012 ZJH Q7 评审 A-M7：归零说明
+    d.ewma.nResetMs = 1760000000999;
     REQUIRE(d.toJson(&o, &strErr));
     REQUIRE(o.contains(QStringLiteral("ewma")));
     AsmVarsData back;
@@ -169,7 +174,12 @@ TEST_CASE("Q7-T1 engine variables carry the EWMA state; empty state writes no ke
     CHECK(back.ewma.bHasLast);
     CHECK(back.ewma.poseLastE.dDeg == d.ewma.poseLastE.dDeg);
     CHECK(back.ewma.nUpdatedMs == d.ewma.nUpdatedMs);
-    CHECK(back.ewma.nCalibTsMs == d.ewma.nCalibTsMs);
+    CHECK(back.ewma.strCalibKey == d.ewma.strCalibKey);
+    CHECK(back.ewma.bAimValid);
+    CHECK(back.ewma.poseAimBias.dX == d.ewma.poseAimBias.dX);
+    CHECK(back.ewma.poseAimBias.dDeg == d.ewma.poseAimBias.dDeg);
+    CHECK(back.ewma.nResetKind == d.ewma.nResetKind);
+    CHECK(back.ewma.nResetMs == d.ewma.nResetMs);
     CHECK_FALSE(back.extra.contains(QStringLiteral("ewma")));   // 20261012 ZJH 认识的键不进 extra
     // 20261012 ZJH 老文件（没有 ewma 段）：全零
     QJsonObject oOld = o;
@@ -183,12 +193,29 @@ TEST_CASE("Q7-T1 engine variables carry the EWMA state; empty state writes no ke
     QJsonObject oBad;
     CHECK_FALSE(bad.toJson(&oBad, &strErr));
     CHECK(strErr.contains(QStringLiteral("ewma")));
-    QJsonObject oN = o;
-    QJsonObject oE = oN.value(QStringLiteral("ewma")).toObject();
-    oE.insert(QStringLiteral("n"), 2.5);
-    oN.insert(QStringLiteral("ewma"), oE);
-    CHECK_FALSE(AsmVarsData::fromJson(oN, &back, &strErr));
-    CHECK(strErr.contains(QStringLiteral("ewma.n")));
+    // 20261012 ZJH Q7 评审 A-M8：EWMA 段读坏（件数不是整数 / 时刻超出范围 / 段不是对象）只丢这一段、告警，人工补偿照读
+    const QVector<QPair<QString, QJsonValue>> vecBad = {{QStringLiteral("n"), 2.5}, {QStringLiteral("tsMs"), -5.0}, {QStringLiteral("tsMs"), 1e300}};
+    for (const auto& bad2 : vecBad) {
+        INFO(bad2.first.toStdString());
+        QJsonObject oN = o;
+        QJsonObject oE = oN.value(QStringLiteral("ewma")).toObject();
+        oE.insert(bad2.first, bad2.second);
+        oN.insert(QStringLiteral("ewma"), oE);
+        AsmVarsData soft;
+        QString strWarn;
+        REQUIRE_MESSAGE(AsmVarsData::fromJson(oN, &soft, &strErr, &strWarn), strErr.toStdString());
+        CHECK(soft.ewma.isEmpty());
+        CHECK(strWarn.contains(QStringLiteral("EWMA")));
+        CHECK(soft.baseOffset.dX == 0.5);   // 20261012 ZJH 人工补偿没被连坐
+    }
+    QJsonObject oNotObj = o;
+    oNotObj.insert(QStringLiteral("ewma"), 3);
+    AsmVarsData soft2;
+    QString strWarn2;
+    REQUIRE(AsmVarsData::fromJson(oNotObj, &soft2, &strErr, &strWarn2));
+    CHECK(soft2.ewma.isEmpty());
+    CHECK_FALSE(strWarn2.isEmpty());
+    CHECK(soft2.baseOffset.dY == -0.5);
 }
 
 namespace {
@@ -252,17 +279,13 @@ TEST_CASE("Q7-T3 recheck measures against the ideal (B excluded) while compute a
     rig.run(AsmAction::Target);
     const Pose b{0.03, -0.02, 0.0};
     rig.pRt->vars().update([&b](AsmVarsData& d) { d.ewma.poseBias = b; });
-    // 20261012 ZJH 各位置的标定时刻不同：对象1 最新、又不是最后一个位置（取最大、不是取最后；裁定 Q7-R6 读入时比它）
-    for (const AsmPosition& pos : rig.def.vecPositions) {
-        AsmCalibExtra ex;   // 20261012 ZJH 目标1 2000、对象1 5000、目标2 3000、对象2 3500
-        ex.nTsMs = pos.strName == QStringLiteral("对象1") ? 5000 : 1000 + pos.nPoint * 1000 + (pos.eRole == AsmRole::Object ? 500 : 0);
-        rig.pRt->calib().setCalibFor(pos.strCamera, pos.eRole, rig.scene.trueCalib(pos.nPoint, quartz::align::Axis3{}), ex);
-    }
-    CHECK(rig.pRt->latestCalibTsMs() == 5000);
+    const QString strKey = rig.pRt->calibFingerprint();   // 20261012 ZJH Q7 评审 A-I3：现在这份标定的指纹
+    REQUIRE_FALSE(strKey.isEmpty());
     onePart(rig, quartz::align::Axis3{});   // 20261012 ZJH 没有贴后偏移
     const AsmVarsData v = rig.pRt->vars().snapshot();
     REQUIRE(v.ewma.bHasLast);
-    CHECK(v.ewma.nCalibTsMs == 5000);   // 20261012 ZJH 进了滤波就记下这份标定的时刻
+    CHECK(v.ewma.strCalibKey == strKey);   // 20261012 ZJH 进了滤波就记下这份标定的指纹
+    CHECK_FALSE(v.ewma.bAimValid);         // 20261012 ZJH 令牌用掉了
     CHECK(v.ewma.poseLastE.dX == doctest::Approx(-b.dX).epsilon(1e-6));
     CHECK(v.ewma.poseLastE.dY == doctest::Approx(-b.dY).epsilon(1e-6));
     // 20261012 ZJH 更新：B ← B + 0.2·(−B) = 0.8B
@@ -292,15 +315,34 @@ TEST_CASE("Q7-T3 a failed closed loop does not feed the filter; with EWMA off no
                 if (sub.strStep == QStringLiteral("EWMA 偏置")) {
                     bFound = true;
                     CHECK_FALSE(sub.bOk);
-                    CHECK(sub.strNote.contains(QStringLiteral("闭环")));
+                    CHECK(sub.strNote.contains(QStringLiteral("贴合之前")));   // 20261012 ZJH Q7 评审 A-I1：全流程的复检缺省不进
                 }
             }
         }
         CHECK(bFound);
+        // 20261012 ZJH 开了「全流程的复检也学」：闭环没成的这一件照样不进，说闭环没成
+        rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaFullRecheck"), true);
+        rig.run(AsmAction::Full, &t);
+        AsmTraceSub sub2;
+        bool bFound2 = false;
+        const QVector<AsmTraceEntry> vecTrace2 = rig.pRt->trace().snapshot();   // 20261012 ZJH 先存一份（别在临时容器上取元素：range-for 只延长最外层临时量）
+        REQUIRE_FALSE(vecTrace2.isEmpty());
+        for (const AsmTraceNode& n : vecTrace2.last().vecNodes) {
+            if (n.strNode != trunk::kRecheck) continue;
+            for (const AsmTraceSub& s : n.vecSub) {
+                if (s.strStep == QStringLiteral("EWMA 偏置")) { sub2 = s; bFound2 = true; }
+            }
+        }
+        REQUIRE(bFound2);
+        CHECK_FALSE(sub2.bOk);
+        CHECK(sub2.strNote.contains(QStringLiteral("这一轮闭环没成")));
+        CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 0);
     }
     {
         quartz::test::AsmStepRig rig(2);   // 20261012 ZJH 关着（缺省）
         rig.run(AsmAction::Target);
+        rig.run(AsmAction::Object);
+        rig.run(AsmAction::Compute);       // 20261012 ZJH Q7 评审：关着时「计算」也不记令牌
         quartz::abi::ResultTable t;
         rig.run(AsmAction::Recheck, &t);
         CHECK_FALSE(t.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
@@ -387,15 +429,15 @@ struct EwmaAuditCapture {
     std::shared_ptr<MemorySink> pMem;
 };
 
-// 20261012 ZJH Q7-T4 一份学过的 EWMA 状态（件数、最近一次 E、两个时刻都有）
-AsmEwmaState learnedState(const Pose& b, int nUpdates, qint64 nCalibTsMs) {
+// 20261012 ZJH Q7-T4 一份学过的 EWMA 状态（件数、最近一次 E、更新时刻、标定指纹都有）
+AsmEwmaState learnedState(const Pose& b, int nUpdates, const QString& strCalibKey) {
     AsmEwmaState st;
     st.poseBias = b;
     st.nUpdates = nUpdates;
     st.bHasLast = true;
     st.poseLastE = Pose{0.001, -0.001, 0.0};
     st.nUpdatedMs = 1760000000000;
-    st.nCalibTsMs = nCalibTsMs;
+    st.strCalibKey = strCalibKey;
     return st;
 }
 
@@ -462,13 +504,21 @@ TEST_CASE("Q7-T4 manual clear: the whole EWMA state goes to zero, is saved at on
     EwmaAuditCapture audit;
     quartz::test::AsmStepRig rig(1);
     const QString strProduct = rig.pRt->vars().product();   // 20261012 ZJH 缺省品种
-    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma = learnedState(Pose{0.012, -0.034, 0.056}, 7, 0); });
+    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma = learnedState(Pose{0.012, -0.034, 0.056}, 7, QString()); });
     QString strErr;
     REQUIRE(rig.pRt->vars().save(&strErr));
     REQUIRE(asmEwmaLearned(onDisk(rig, strProduct).ewma));   // 20261012 ZJH 盘上有一份学过的
-    REQUIRE_MESSAGE(rig.pRt->clearBias(&strErr), strErr.toStdString());
-    CHECK(rig.pRt->vars().snapshot().ewma.isEmpty());
-    CHECK(onDisk(rig, strProduct).ewma.isEmpty());   // 20261012 ZJH 立即落盘
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：界面上看的不是这个品种（PLC 刚换了）——拒、不改
+    CHECK_FALSE(rig.pRt->clearBias(QStringLiteral("别的品种"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("品种")));
+    CHECK(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    REQUIRE_MESSAGE(rig.pRt->clearBias(strProduct, &strErr), strErr.toStdString());
+    const AsmEwmaState after = rig.pRt->vars().snapshot().ewma;
+    CHECK_FALSE(asmEwmaLearned(after));
+    CHECK(after.nResetKind == static_cast<int>(AsmEwmaReset::Manual));   // 20261012 ZJH Q7 评审 A-M7：留下归零说明
+    CHECK(after.nResetMs > 0);
+    CHECK_FALSE(asmEwmaLearned(onDisk(rig, strProduct).ewma));   // 20261012 ZJH 立即落盘
+    CHECK(onDisk(rig, strProduct).ewma.nResetKind == static_cast<int>(AsmEwmaReset::Manual));
     const QString strKey = QStringLiteral("EWMA 偏置 装配1/") + strProduct;
     CHECK(audit.count(strKey) == 1);
     const QString strLine = audit.last(strKey);
@@ -476,7 +526,7 @@ TEST_CASE("Q7-T4 manual clear: the whole EWMA state goes to zero, is saved at on
     CHECK(strLine.contains(QStringLiteral("0.0120")));
     CHECK(strLine.contains(QStringLiteral("清零")));
     // 20261012 ZJH 再清一次：本来就是零，不记
-    REQUIRE(rig.pRt->clearBias(&strErr));
+    REQUIRE(rig.pRt->clearBias(strProduct, &strErr));
     CHECK(audit.count(strKey) == 1);
 }
 
@@ -485,14 +535,16 @@ TEST_CASE("Q7-T4 manual clear: the whole EWMA state goes to zero, is saved at on
 TEST_CASE("Q7-T4 recalibration zeroes the current product's bias with an audit and a trace sub-step; nothing to zero records nothing") {
     EwmaAuditCapture audit;
     quartz::test::AsmStepRig rig(2);
-    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma = learnedState(Pose{0.02, 0.01, -0.03}, 4, 0); });
+    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma = learnedState(Pose{0.02, 0.01, -0.03}, 4, QString()); });
     quartz::abi::ResultTable t;
     REQUIRE(rig.run(AsmAction::Calibrate, &t).bOk);
-    CHECK(rig.pRt->vars().snapshot().ewma.isEmpty());
-    CHECK(rig.pRt->latestCalibTsMs() > 0);   // 20261012 ZJH 标定节点记下了时刻
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    CHECK(rig.pRt->vars().snapshot().ewma.nResetKind == static_cast<int>(AsmEwmaReset::Recalibrated));
+    CHECK_FALSE(rig.pRt->calibFingerprint().isEmpty());   // 20261012 ZJH 标定库里有标定
     const QString strKey = QStringLiteral("EWMA 偏置 装配1/");
     CHECK(audit.count(strKey) == 1);
     CHECK(audit.last(strKey).contains(QStringLiteral("重新标定")));
+    CHECK(audit.last(strKey).contains(QStringLiteral("系统（重新标定）")));   // 20261012 ZJH Q7 评审 B-Q2：记在系统头上
     CHECK(audit.last(strKey).contains(QStringLiteral("4 件")));
     AsmTraceSub sub;
     REQUIRE(lastSub(rig, trunk::kCalibSave, QStringLiteral("EWMA 偏置"), &sub));
@@ -513,22 +565,24 @@ TEST_CASE("Q7-T4 a product read in with a bias learned under another calibration
     stampCalib(rig, 5000);   // 20261012 ZJH 现在这份标定
     QString strErr;
     // ---- 乙：4000 那份标定下学的 ----
-    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, 4000));
+    const QString strNow = rig.pRt->calibFingerprint();   // 20261012 ZJH Q7 评审 A-I3：现在这份标定的指纹
+    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, QStringLiteral("old-calib")));
     REQUIRE(rig.pRt->selectProduct(1, &strErr));
-    CHECK(rig.pRt->vars().snapshot().ewma.isEmpty());
-    CHECK(onDisk(rig, QStringLiteral("乙")).ewma.isEmpty());   // 20261012 ZJH 立即落盘
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    CHECK(rig.pRt->vars().snapshot().ewma.nResetKind == static_cast<int>(AsmEwmaReset::CalibChanged));
+    CHECK_FALSE(asmEwmaLearned(onDisk(rig, QStringLiteral("乙")).ewma));   // 20261012 ZJH 立即落盘
     CHECK(audit.count(QStringLiteral("EWMA 偏置 装配1/乙")) == 1);
     CHECK(audit.last(QStringLiteral("EWMA 偏置 装配1/乙")).contains(QStringLiteral("标定已换")));
     // ---- 甲：就是 5000 那份标定下学的，留着 ----
-    writeOnDisk(rig, QStringLiteral("甲"), learnedState(Pose{0.01, 0.02, 0.0}, 5, 5000));
+    writeOnDisk(rig, QStringLiteral("甲"), learnedState(Pose{0.01, 0.02, 0.0}, 5, strNow));
     REQUIRE(rig.pRt->selectProduct(0, &strErr));
     CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 5);
     CHECK(rig.pRt->vars().snapshot().ewma.poseBias.dX == 0.01);
     CHECK(audit.count(QStringLiteral("EWMA 偏置 装配1/甲")) == 0);
     // ---- 乙：6000（比现在这份还新）下学的——不是同一份，也归零 ----
-    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, 6000));
+    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, QStringLiteral("newer-calib")));
     REQUIRE(rig.pRt->selectProduct(1, &strErr));
-    CHECK(rig.pRt->vars().snapshot().ewma.isEmpty());
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
     CHECK(audit.count(QStringLiteral("EWMA 偏置 装配1/乙")) == 2);
     // ---- 甲：只记了最近一次 E（B 还是零）——不动、不记 ----
     AsmEwmaState onlyLast;
@@ -547,27 +601,27 @@ TEST_CASE("Q7-T4 opening the station zeroes a stale bias of the current product 
     QString strErr;
     REQUIRE_MESSAGE(rig.pRt->calib().save(&strErr), strErr.toStdString());   // 20261012 ZJH 标定落盘（新开的运行时从盘上读）
     const QString strProduct = rig.pRt->vars().product();
-    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, 4000));
+    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, QStringLiteral("old-calib")));
     AsmRuntime rt(QStringLiteral("装配1"), rig.def, dataDir(rig));
     QStringList lstWarn;
     rt.open(&lstWarn);
-    CHECK(rt.vars().snapshot().ewma.isEmpty());
+    CHECK_FALSE(asmEwmaLearned(rt.vars().snapshot().ewma));
     CHECK(lstWarn.join(QStringLiteral("\n")).contains(QStringLiteral("EWMA")));
-    CHECK(onDisk(rig, strProduct).ewma.isEmpty());   // 20261012 ZJH 立即落盘
-    // 20261012 ZJH 盘上这份就是 5000 下学的：开机不动、不告警
-    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, 5000));
+    CHECK_FALSE(asmEwmaLearned(onDisk(rig, strProduct).ewma));   // 20261012 ZJH 立即落盘
+    // 20261012 ZJH 盘上这份就是现在这份标定下学的：开机不动、不告警
+    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, rig.pRt->calibFingerprint()));
     AsmRuntime rt2(QStringLiteral("装配1"), rig.def, dataDir(rig));
     QStringList lstWarn2;
     rt2.open(&lstWarn2);
     CHECK(rt2.vars().snapshot().ewma.nUpdates == 3);
     CHECK_FALSE(lstWarn2.join(QStringLiteral("\n")).contains(QStringLiteral("EWMA")));
     // 20261012 ZJH 标定文件没了（还没标 / 读坏了）：先不判，B 留着、不告警（修好换回来还能接着用）
-    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, 4000));
+    writeOnDisk(rig, strProduct, learnedState(Pose{0.03, 0.0, 0.0}, 3, QStringLiteral("old-calib")));
     REQUIRE(QFile::remove(dataDir(rig) + QStringLiteral("/calib.json")));
     AsmRuntime rt3(QStringLiteral("装配1"), rig.def, dataDir(rig));
     QStringList lstWarn3;
     rt3.open(&lstWarn3);
-    CHECK(rt3.latestCalibTsMs() == 0);
+    CHECK(rt3.calibFingerprint().isEmpty());
     CHECK(rt3.vars().snapshot().ewma.nUpdates == 3);
     CHECK_FALSE(lstWarn3.join(QStringLiteral("\n")).contains(QStringLiteral("EWMA")));
 }
@@ -579,11 +633,12 @@ TEST_CASE("Q7-T4 each product keeps its own bias: switching swaps B and the comp
     rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
     const Pose b1{0.02, -0.01, 0.05};    // 20261012 ZJH 甲的 B
     const Pose b2{-0.03, 0.04, -0.02};   // 20261012 ZJH 乙的 B
-    rig.pRt->vars().update([&b1](AsmVarsData& d) { d.ewma = learnedState(b1, 6, 0); });
+    const QString strKey = rig.pRt->calibFingerprint();   // 20261012 ZJH 两份 B 都是在现在这份标定下学的（切回来不作废）
+    rig.pRt->vars().update([&b1, &strKey](AsmVarsData& d) { d.ewma = learnedState(b1, 6, strKey); });
     QString strErr;
     REQUIRE(rig.pRt->selectProduct(1, &strErr));
     CHECK(rig.pRt->vars().snapshot().ewma.isEmpty());   // 20261012 ZJH 乙还没学过
-    rig.pRt->vars().update([&b2](AsmVarsData& d) { d.ewma = learnedState(b2, 2, 0); });
+    rig.pRt->vars().update([&b2, &strKey](AsmVarsData& d) { d.ewma = learnedState(b2, 2, strKey); });
     REQUIRE(rig.pRt->selectProduct(0, &strErr));
     CHECK(rig.pRt->vars().snapshot().ewma.poseBias.dX == b1.dX);
     CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 6);
@@ -635,3 +690,340 @@ TEST_CASE("Q7-T3 the recheck sub-step note shows B before -> after") {
     CHECK(sub.bOk);
     CHECK(sub.strNote.contains(QStringLiteral("(0.0300, -0.0200, 0.0100°) → (0.0240, -0.0160, 0.0080°)")));
 }
+
+namespace {
+
+// 20261012 ZJH Q7 评审：一件「全流程」——平台回零位 → 全流程（拍目标、闭环对位到「理想 − B」、全流程里的复检）；交回结果表
+quartz::abi::ResultTable fullPart(quartz::test::AsmStepRig& rig) {
+    rig.pStage->setAxis(quartz::align::Axis3{});
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Full, &t);
+    return t;
+}
+
+// 20261012 ZJH Q7 评审：贴合（平台从停点再多偏 δ）→ 单独的「复检」
+quartz::abi::ResultTable placeAndRecheck(quartz::test::AsmStepRig& rig, const quartz::align::Axis3& delta) {
+    const quartz::align::Axis3 a = rig.pStage->axis();   // 20261012 ZJH 闭环停点 / 计算的目标轴位
+    rig.pStage->setAxis(quartz::align::Axis3{a.dX + delta.dX, a.dY + delta.dY, a.dD + delta.dD});
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Recheck, &t);
+    return t;
+}
+
+// 20261012 ZJH Q7 评审：最近一轮复检下的「EWMA 偏置」子步备注（没有 = 空）
+QString recheckNote(quartz::test::AsmStepRig& rig) {
+    AsmTraceSub sub;
+    return lastSub(rig, trunk::kRecheck, QStringLiteral("EWMA 偏置"), &sub) ? sub.strNote : QString();
+}
+
+}   // namespace
+
+// 20261012 ZJH Q7 评审 A-I1 / A-T1：全流程里闭环瞄准「理想 − B」（复检量到 E ≈ −B）、那一拍在贴合之前不进滤波、令牌留给贴合之后的单独复检
+TEST_CASE("Q7R-A1 the full flow aims at ideal - B; its recheck is before placement and does not feed, the aim waits for the standalone recheck") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    const Pose b{0.03, -0.02, 0.01};
+    rig.pRt->vars().update([&b](AsmVarsData& d) { d.ewma.poseBias = b; d.ewma.nUpdates = 3; });
+    const quartz::abi::ResultTable t = fullPart(rig);
+    REQUIRE(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    CHECK_FALSE(t.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(recheckNote(rig).contains(QStringLiteral("贴合之前")));
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    CHECK(st.nUpdates == 3);                       // 20261012 ZJH 没进
+    REQUIRE(st.bHasLast);
+    CHECK(std::fabs(st.poseLastE.dX + b.dX) < 1e-6);   // 20261012 ZJH 闭环停在「理想 − B」：E ≈ −B（闭环里确实扣了 B）
+    CHECK(std::fabs(st.poseLastE.dY + b.dY) < 1e-6);
+    CHECK(std::fabs(st.poseLastE.dDeg + b.dDeg) < 1e-6);
+    CHECK(st.bAimValid);                           // 20261012 ZJH 令牌留着
+    CHECK(st.poseAimBias.dX == b.dX);
+    // 20261012 ZJH 贴合之后单独复检：进、用掉令牌
+    const quartz::abi::ResultTable t2 = placeAndRecheck(rig, quartz::align::Axis3{});
+    CHECK(t2.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 4);
+    CHECK_FALSE(rig.pRt->vars().snapshot().ewma.bAimValid);
+}
+
+// 20261012 ZJH Q7 评审 A-I1 验收：每件「全流程 → 贴合（多偏 δ）→ 单独复检」30 件——B 收敛到 d（不是全流程的复检也进时的 d / 2）
+TEST_CASE("Q7R-A1 thirty parts of full flow, placement offset and standalone recheck converge to d, not d/2") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    const quartz::align::Axis3 delta{0.02, -0.015, 0.008};   // 20261012 ZJH 贴后偏移
+    Pose e0;     // 20261012 ZJH 第一件（B = 0）单独复检的 E：就是 d
+    Pose eLast;  // 20261012 ZJH 最后一件
+    for (int k = 0; k < 30; ++k) {
+        INFO("part " << k);
+        const quartz::abi::ResultTable tFull = fullPart(rig);
+        REQUIRE(tFull.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+        REQUIRE_FALSE(tFull.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+        const quartz::abi::ResultTable t = placeAndRecheck(rig, delta);
+        REQUIRE(t.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+        if (k == 0) e0 = rig.pRt->vars().snapshot().ewma.poseLastE;
+        eLast = rig.pRt->vars().snapshot().ewma.poseLastE;
+    }
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    const double dE0 = std::hypot(e0.dX, e0.dY);
+    REQUIRE(dE0 > 0.01);
+    CHECK(st.nUpdates == 30);   // 20261012 ZJH 每件只进一次
+    CHECK(std::fabs(st.poseBias.dX - e0.dX) < 0.01 * dE0);
+    CHECK(std::fabs(st.poseBias.dY - e0.dY) < 0.01 * dE0);
+    CHECK(std::fabs(st.poseBias.dDeg - e0.dDeg) < 0.01 * std::fabs(e0.dDeg) + 1e-6);
+    CHECK(std::hypot(eLast.dX, eLast.dY) < 0.01 * dE0);
+}
+
+// 20261012 ZJH Q7 评审 A-I1 / A-Q1：一次瞄准只给一次复检——同一件再复检、没瞄准就复检、瞄准之后清零了，都不进
+TEST_CASE("Q7R-A1 one aim feeds one recheck: a repeated recheck, a recheck without an aim and a recheck after clearing do not feed") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    rig.run(AsmAction::Target);
+    // 20261012 ZJH 没瞄准就复检
+    rig.run(AsmAction::Object);
+    quartz::abi::ResultTable t0;
+    rig.run(AsmAction::Recheck, &t0);
+    CHECK_FALSE(t0.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(recheckNote(rig).contains(QStringLiteral("没有对应的对位")));
+    // 20261012 ZJH 一次瞄准 → 复检进；同一件再复检不进
+    CHECK(onePart(rig, quartz::align::Axis3{0.01, 0.0, 0.0}).scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    quartz::abi::ResultTable t2;
+    rig.run(AsmAction::Recheck, &t2);
+    CHECK_FALSE(t2.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(recheckNote(rig).contains(QStringLiteral("没有对应的对位")));
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 1);
+    // 20261012 ZJH 瞄准之后清零：令牌跟着没了
+    rig.pStage->setAxis(quartz::align::Axis3{});
+    rig.run(AsmAction::Object);
+    rig.run(AsmAction::Compute);
+    REQUIRE(rig.pRt->vars().snapshot().ewma.bAimValid);
+    QString strErr;
+    REQUIRE_MESSAGE(rig.pRt->clearBias(rig.pRt->vars().product(), &strErr), strErr.toStdString());
+    CHECK_FALSE(rig.pRt->vars().snapshot().ewma.bAimValid);
+    quartz::abi::ResultTable t3;
+    rig.run(AsmAction::Recheck, &t3);
+    CHECK_FALSE(t3.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 0);
+}
+
+// 20261012 ZJH Q7 评审 A-I1：「计算」判超限（不下发）不记令牌——之后的复检不进
+TEST_CASE("Q7R-A1 an overrun compute leaves no aim, so the following recheck does not feed") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    // 20261012 ZJH 先成功瞄准一次：有令牌（下一次计算开跑时要把它作废）
+    rig.run(AsmAction::Target);
+    rig.run(AsmAction::Object);
+    rig.run(AsmAction::Compute);
+    REQUIRE(rig.pRt->vars().snapshot().ewma.bAimValid);
+    AssemblyDef d = rig.pRt->def();
+    d.limits.dMaxX = 0.01;    // 20261012 ZJH 超限极小：对象偏 0.3 mm 必超
+    d.limits.dMinX = -0.01;
+    d.limits.dMaxY = 0.01;
+    d.limits.dMinY = -0.01;
+    rig.pRt->setDef(d);
+    rig.run(AsmAction::Target);
+    rig.run(AsmAction::Object);
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Compute, &t);
+    REQUIRE(t.scalar(QStringLiteral("超限与精度判定.overrun")).value(0).toBool());
+    CHECK_FALSE(rig.pRt->vars().snapshot().ewma.bAimValid);
+    quartz::abi::ResultTable t2;
+    rig.run(AsmAction::Recheck, &t2);
+    CHECK_FALSE(t2.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+}
+
+// 20261012 ZJH Q7 评审 A-I1：开了「全流程的复检也学」——全流程里的复检进、用掉令牌，之后的单独复检不再进
+TEST_CASE("Q7R-A1 with full-flow recheck learning on, the full-flow recheck feeds and uses up the aim") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaFullRecheck"), true);
+    const quartz::abi::ResultTable t = fullPart(rig);
+    CHECK(t.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 1);
+    const quartz::abi::ResultTable t2 = placeAndRecheck(rig, quartz::align::Axis3{});
+    CHECK_FALSE(t2.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 1);
+}
+
+// 20261012 ZJH Q7 评审 A-I2：施加时截到当前总量限幅（改小当场生效）；设置不合法不加（与更新「当没开」同口径）
+TEST_CASE("Q7R-A2 the applied bias is clamped to the current total limit and not applied with invalid settings") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaMaxMm"), 0.5);
+    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma.poseBias = Pose{0.3, -0.3, 0.0}; d.ewma.nUpdates = 9; });
+    rig.run(AsmAction::Target);
+    rig.run(AsmAction::Object);
+    const QString strBiasX = quartz::abi::ResultTable::keyOf(trunk::kCompensate, QStringLiteral("biasX"));
+    const QString strBiasY = quartz::abi::ResultTable::keyOf(trunk::kCompensate, QStringLiteral("biasY"));
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Compute, &t);
+    CHECK(t.scalar(strBiasX).value(0).toDouble() == 0.3);   // 20261012 ZJH 限幅 0.5：原样扣
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaMaxMm"), 0.05);   // 20261012 ZJH 改小
+    quartz::abi::ResultTable t2;
+    rig.run(AsmAction::Compute, &t2);
+    CHECK(t2.scalar(strBiasX).value(0).toDouble() == 0.05);    // 20261012 ZJH 当场截到 0.05
+    CHECK(t2.scalar(strBiasY).value(0).toDouble() == -0.05);
+    CHECK(rig.pRt->vars().snapshot().ewma.poseAimBias.dX == 0.05);   // 20261012 ZJH 令牌记的是实际扣的
+    // 20261012 ZJH 按 A 摆好（没有贴后偏移）复检：E ≈ −0.05，B ← 0.05 + 0.2·(−0.05) = 0.04（从存着的 0.3 起学会截回 0.05）
+    rig.pStage->setAxis(rig.pRt->vars().snapshot().axisOutput);
+    quartz::abi::ResultTable tr;
+    rig.run(AsmAction::Recheck, &tr);
+    REQUIRE(tr.scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(rig.pRt->vars().snapshot().ewma.poseBias.dX == doctest::Approx(0.04).epsilon(1e-6));
+    rig.run(AsmAction::Object);   // 20261012 ZJH 下面再算要新拍对象
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaLambda"), 0.0);   // 20261012 ZJH 设置不合法
+    quartz::abi::ResultTable t3;
+    rig.run(AsmAction::Compute, &t3);
+    CHECK(t3.scalar(strBiasX).value(0).toDouble() == 0.0);     // 20261012 ZJH 不加
+}
+
+// 20261012 ZJH Q7 评审 A-T1：UVW 物理平台——B 加在逻辑 XYD 的目标上、运动输出层再换实轴：全流程闭环停在「理想 − B」
+TEST_CASE("Q7R-A2 on a UVW stage the bias is applied on the logical XYD target") {
+    quartz::align::StageParam stage;
+    stage.eKind = quartz::align::StageKind::Uvw;
+    stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    quartz::test::AsmStepRig rig(2, 0.3, -0.2, 0.8, true, stage);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    const Pose b{0.03, -0.02, 0.01};
+    rig.pRt->vars().update([&b](AsmVarsData& d) { d.ewma.poseBias = b; d.ewma.nUpdates = 2; });
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Full, &t);
+    REQUIRE(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    REQUIRE(st.bHasLast);
+    CHECK(std::fabs(st.poseLastE.dX + b.dX) < 1e-4);   // 20261012 ZJH 物理平台正逆解有数值误差：留 0.1 µm
+    CHECK(std::fabs(st.poseLastE.dY + b.dY) < 1e-4);
+    CHECK(std::fabs(st.poseLastE.dDeg + b.dDeg) < 1e-4);
+}
+
+// 20261012 ZJH Q7 评审 A-I3：标定指纹——同一份标定读回来不变；局部换了一台（时刻一样、数值不同）、拍照位置增删都变；读入时 B 跟着作废
+TEST_CASE("Q7R-A3 the calibration fingerprint changes with a partial calibration swap and with the position set, not with a reload") {
+    quartz::test::AsmStepRig rig(2);
+    twoProducts(rig);
+    stampCalib(rig, 5000);
+    const QString strK0 = rig.pRt->calibFingerprint();
+    REQUIRE_FALSE(strK0.isEmpty());
+    // 20261012 ZJH 同一份标定落盘再读：指纹不变
+    QString strErr;
+    REQUIRE(rig.pRt->calib().save(&strErr));
+    REQUIRE(rig.pRt->calib().load(&strErr));
+    CHECK(rig.pRt->calibFingerprint() == strK0);
+    // 20261012 ZJH 局部换一台：相机2 的对象标定数值变了、时刻还是 5000（最新时刻没变）——指纹变
+    {
+        quartz::align::CalibInfo info;
+        REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机2"), AsmRole::Object, &info));
+        info.vBenchPlatform.dX += 0.001;
+        AsmCalibExtra ex;
+        ex.nTsMs = 5000;
+        rig.pRt->calib().setCalibFor(QStringLiteral("相机2"), AsmRole::Object, info, ex);
+    }
+    const QString strK1 = rig.pRt->calibFingerprint();
+    CHECK(strK1 != strK0);
+    // 20261012 ZJH 乙的 B 是在 K0 下学的：切过去作废
+    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, strK0));
+    REQUIRE(rig.pRt->selectProduct(1, &strErr));
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    // 20261012 ZJH 拍照位置删掉第 2 点：指纹变
+    AssemblyDef d = rig.pRt->def();
+    QVector<AsmPosition> vecKeep;
+    for (const AsmPosition& p : d.vecPositions) {
+        if (p.nPoint == 1) vecKeep.push_back(p);
+    }
+    d.vecPositions = vecKeep;
+    rig.pRt->setDef(d);
+    CHECK(rig.pRt->calibFingerprint() != strK1);
+}
+
+// 20261012 ZJH Q7 评审 A-T5：补偿节点的 λ 与合理范围真的进了复检的更新
+TEST_CASE("Q7R-A5 lambda and the plausible range from the node params drive the recheck update") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaOn"), true);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaLambda"), 0.5);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaRangeMm"), 0.01);
+    rig.pRt->setNodeParam(trunk::kCompensate, QStringLiteral("ewmaRangeDeg"), 0.01);
+    rig.run(AsmAction::Target);
+    // 20261012 ZJH 第一件偏得小：进，B = 0.5·E
+    REQUIRE(onePart(rig, quartz::align::Axis3{0.004, 0.0, 0.0}).scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    // 20261012 ZJH 绝对容差（Approx 的 scale(0) 在两边都是 0 时容差也是 0，0 与 −0 判不等）
+    CHECK(std::fabs(st.poseBias.dX - 0.5 * st.poseLastE.dX) < 1e-15);
+    CHECK(std::fabs(st.poseBias.dY - 0.5 * st.poseLastE.dY) < 1e-15);
+    CHECK(std::fabs(st.poseLastE.dX) > 1e-4);   // 20261012 ZJH 偏差确实不是零（λ 读错了照得出）
+    // 20261012 ZJH 第二件偏得大：超合理范围、不进，说原因
+    CHECK_FALSE(onePart(rig, quartz::align::Axis3{0.03, 0.0, 0.0}).scalar(QStringLiteral("复检.ewma")).value(0).toBool());
+    CHECK(recheckNote(rig).contains(QStringLiteral("合理范围")));
+    CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 1);
+}
+
+// 20261012 ZJH Q7 评审 A-M1：关着时复检输出的 B 是零（不扣）——哪怕引擎变量里还存着学过的 B
+TEST_CASE("Q7R-M1 with EWMA off the recheck reports a zero bias even when a learned B is stored") {
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma.poseBias = Pose{0.03, 0.0, 0.0}; d.ewma.nUpdates = 5; });
+    rig.run(AsmAction::Target);
+    const quartz::abi::ResultTable t = onePart(rig, quartz::align::Axis3{});
+    CHECK(t.scalar(QStringLiteral("复检.biasX")).value(0).toDouble() == 0.0);
+    CHECK(t.scalar(quartz::abi::ResultTable::keyOf(trunk::kCompensate, QStringLiteral("biasX"))).isEmpty());   // 20261012 ZJH 计算段没跑在这一轮
+    CHECK(rig.pRt->vars().snapshot().ewma.poseBias.dX == 0.03);   // 20261012 ZJH 存着的 B 不动
+}
+
+// 20261012 ZJH Q7 评审 A-M2：只记了最近一次 E（没学过）时重新标定——不归零、不记审计、没有子步，只作废令牌
+TEST_CASE("Q7R-M2 recalibration with nothing learned writes no audit and no sub-step and only drops the aim") {
+    EwmaAuditCapture audit;
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->vars().update([](AsmVarsData& d) {
+        d.ewma.bHasLast = true;
+        d.ewma.poseLastE = Pose{0.4, 0.0, 0.0};
+        d.ewma.bAimValid = true;
+    });
+    REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+    const AsmEwmaState st = rig.pRt->vars().snapshot().ewma;
+    CHECK(st.bHasLast);                 // 20261012 ZJH 最近一次 E 留着
+    CHECK_FALSE(st.bAimValid);          // 20261012 ZJH 令牌作废
+    CHECK(st.nResetKind == 0);          // 20261012 ZJH 没归零
+    CHECK(audit.count(QStringLiteral("EWMA 偏置 装配1/")) == 0);
+    AsmTraceSub sub;
+    CHECK_FALSE(lastSub(rig, trunk::kCalibSave, QStringLiteral("EWMA 偏置"), &sub));
+}
+
+// 20261012 ZJH Q7 评审 A-T3：读入判失效时落盘失败——内存已归零、日志说落盘失败；能写之后一轮收尾补落
+TEST_CASE("Q7R-T3 a stale bias dropped on product switch is saved at the next cycle end when the immediate save fails") {
+    EwmaAuditCapture audit;
+    quartz::test::AsmStepRig rig(1);
+    twoProducts(rig);
+    stampCalib(rig, 5000);
+    writeOnDisk(rig, QStringLiteral("乙"), learnedState(Pose{0.03, 0.0, 0.0}, 3, QStringLiteral("old-calib")));
+    AsmVarsStore probe(dataDir(rig));
+    QString strWarn;
+    probe.load(QStringLiteral("乙"), &strWarn);
+    const QString strFile = probe.filePath();   // 20261012 ZJH 乙的文件
+    REQUIRE(QFile::exists(strFile));
+    REQUIRE(QFile::setPermissions(strFile, QFileDevice::ReadOwner | QFileDevice::ReadUser));   // 20261012 ZJH 只读：落盘失败
+    QString strErr;
+    REQUIRE(rig.pRt->selectProduct(1, &strErr));
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));    // 20261012 ZJH 内存已归零
+    CHECK(asmEwmaLearned(onDisk(rig, QStringLiteral("乙")).ewma));   // 20261012 ZJH 盘上还是旧的
+    REQUIRE(quartz::foundation::Logger::instance().flush());
+    bool bLogged = false;   // 20261012 ZJH 日志说了落盘失败
+    for (const QString& l : audit.pMem->snapshot()) {
+        if (l.contains(QStringLiteral("EWMA 偏置归零后落盘失败"))) bLogged = true;
+    }
+    CHECK(bLogged);
+    REQUIRE(QFile::setPermissions(strFile, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser));
+    rig.run(AsmAction::Target);   // 20261012 ZJH 跑一轮：收尾时补落
+    CHECK_FALSE(asmEwmaLearned(onDisk(rig, QStringLiteral("乙")).ewma));
+}
+
+// 20261012 ZJH Q7 评审 A-T4：存标定时落盘失败——动作判失败，但内存里标定已换上，B 照样归零、记审计
+TEST_CASE("Q7R-T4 recalibration zeroes the bias even when the calibration file cannot be saved") {
+    EwmaAuditCapture audit;
+    quartz::test::AsmStepRig rig(2);
+    rig.pRt->vars().update([](AsmVarsData& d) { d.ewma.poseBias = Pose{0.02, 0.0, 0.0}; d.ewma.nUpdates = 4; });
+    QString strErr;
+    REQUIRE(rig.pRt->calib().save(&strErr));   // 20261012 ZJH 先有一份标定文件
+    const QString strCalib = dataDir(rig) + QStringLiteral("/calib.json");
+    REQUIRE(QFile::setPermissions(strCalib, QFileDevice::ReadOwner | QFileDevice::ReadUser));
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    REQUIRE(QFile::setPermissions(strCalib, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser));
+    CHECK_FALSE(t.scalar(quartz::abi::ResultTable::keyOf(trunk::kCalibSave, QStringLiteral("ok"))).value(0).toBool());
+    CHECK_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    CHECK(audit.count(QStringLiteral("EWMA 偏置 装配1/")) == 1);
+    (void)rep;
+}
+

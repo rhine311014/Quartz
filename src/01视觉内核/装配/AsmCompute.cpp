@@ -31,6 +31,8 @@ AsmErr computeAssembly(const AsmComputeIn& in, AsmComputeOut* pOut, QString* pDe
     out.bOverrun = judged.bOverrun;    // 20261011 ZJH 超限
     out.nBranch = solved.nBranch;      // 20261011 ZJH 求解分支
     out.nPoints = solved.nPoints;      // 20261011 ZJH 点数
+    out.poseProductRaw = solved.poseProduct;          // 20261012 ZJH Q7 评审 A-M5：原始产品偏差（这条入口也填）
+    out.poseBiasUsed = compensated.poseBiasUsed;      // 20261012 ZJH 这一次扣掉的 EWMA 偏置（这条入口不加，恒为零）
     if (pOut) *pOut = out;             // 20261011 ZJH 写出
     return AsmErr::None;               // 20261011 ZJH 成功
 }

@@ -8,6 +8,8 @@
 //   · B_k = B_{k−1} + λ·E_k（增量写法，裁定 Q7-R1）。瞄准 理想 − B_{k−1}、实际落在瞄准 + d 时 E_k = d − B_{k−1}，B → d；
 //     原稿的 (1−λ)B + λE 配这个 E 只收敛到 d / 2；复检若不剔 B，E 恒等于 d、B 线性发散——两者缺一都不对；
 //   · 施加：目标整体做「−B」（补偿第⑥步），对象最后落在「理想 − B」。
+// 20261012 ZJH Q7 评审 A-I1：一次瞄准（「计算」或闭环对位成了）只给一次复检进滤波——瞄准时记「令牌」（这一次扣的 B），
+// 复检用掉它；全流程里的复检紧跟着闭环（贴合之前），缺省不进。否则同一件进两次，B 收敛到 d / 2
 // ============================================================================
 #include "AlignTypes.h"   // 20261012 ZJH align::Pose、PlatformParam
 
@@ -25,6 +27,15 @@ struct AsmEwmaSettings {
     double dStepDeg = 0.02;      // 20261012 ZJH 单次限幅：角度（°）
     double dMaxMm = 0.1;         // 20261012 ZJH 总量限幅：|B| 的 X / Y 最多多少（mm）
     double dMaxDeg = 0.1;        // 20261012 ZJH 总量限幅：角度（°）
+    bool bFullRecheck = false;   // 20261012 ZJH Q7 评审 A-I1：全流程里的复检也进滤波（缺省关：那一拍在贴合之前）
+};
+
+// 20261012 ZJH Q7 评审 A-M7：最近一次归零的原因（存进状态，检查器 / 看板据此说「上次归零：…」）
+enum class AsmEwmaReset : int {
+    None = 0,           // 20261012 ZJH 没归零过
+    Manual = 1,         // 20261012 ZJH 手动清零（检查器）
+    Recalibrated = 2,   // 20261012 ZJH 重新标定（存标定那一步）
+    CalibChanged = 3,   // 20261012 ZJH 读入时发现标定或拍照位置换了
 };
 
 // 20261012 ZJH 状态（引擎变量里按工位 × 品种存，落盘）
@@ -34,7 +45,14 @@ struct AsmEwmaState {
     bool bHasLast = false;       // 20261012 ZJH 有过一次复检的 E（进没进滤波都记）
     align::Pose poseLastE;       // 20261012 ZJH 最近一次复检的 E
     qint64 nUpdatedMs = 0;       // 20261012 ZJH 最近一次更新 B 的时刻（墙钟毫秒；0 = 没更新过）
-    qint64 nCalibTsMs = 0;       // 20261012 ZJH B 对应的标定时刻（标定库里最新的那次；读入别的品种时比它判失效，裁定 Q7-R6）
+    // 20261012 ZJH Q7 评审 A-I3：B 学的时候那份标定的指纹（各拍照位置的点号 / 用途 / 相机 + 标定数值与时刻的哈希）；
+    // 读入品种时与现在的指纹比，不同就作废（裁定 Q7-R6；只比是不是同一份，不比先后）
+    QString strCalibKey;
+    // 20261012 ZJH Q7 评审 A-I1：瞄准令牌——最近一次「计算 / 闭环对位」成了、还没被复检用过；poseAimBias 是那一次扣的 B（更新从它起算）
+    bool bAimValid = false;
+    align::Pose poseAimBias;
+    int nResetKind = 0;          // 20261012 ZJH Q7 评审 A-M7：最近一次归零的原因（AsmEwmaReset）
+    qint64 nResetMs = 0;         // 20261012 ZJH 最近一次归零的时刻（墙钟毫秒）
     // 20261012 ZJH 全零（文件里不写这一段：关着的工位文件逐字节不变，裁定 Q7-R4）
     bool isEmpty() const;
 };
@@ -49,6 +67,12 @@ struct AsmEwmaStep {
 
 // 20261012 ZJH 设置的校验：λ 在 (0, 1]、合理范围与两种限幅都要是正数。不合法返回假并说原因
 bool asmEwmaSettingsValid(const AsmEwmaSettings& set, QString* pWhy);
+
+// 20261012 ZJH Q7 评审 A-I2：施加前把 B 逐轴截到当前的总量限幅（限幅改小当场生效；读盘读来的超大 B 也截住）
+align::Pose asmEwmaClampBias(const align::Pose& poseBias, const AsmEwmaSettings& set);
+
+// 20261012 ZJH Q7 评审 A-M7：归零后的状态——整段清空，只留「最近一次归零」的原因与时刻
+AsmEwmaState asmEwmaResetState(AsmEwmaReset eKind, qint64 nNowMs);
 
 // 20261012 ZJH 更新一次：B_k = B_{k−1} + λ·E_k。非有限数、任一轴超出合理范围不进（只记「最近一次 E」）；
 // 增量逐轴截到单次限幅、结果逐轴截到总量限幅（截了在 strWhy 里说）。设置不合法当没开（不进、说原因）
@@ -67,7 +91,9 @@ bool asmEwmaLearned(const AsmEwmaState& s);
 // 20261012 ZJH Q7-T4 B 的数字「(x, y, d°)」（4 位小数，不含文字；审计、告警、子步共用）
 QString asmEwmaBiasText(const align::Pose& poseBias);
 
-// 20261012 ZJH Q7-T4 归零记一条审计（照旧中文）：「EWMA 偏置 <工位>/<品种>」从「B = …，n 件」到 strTo（清零 / 清零（重新标定）/ 清零（标定已换））
-void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo);
+// 20261012 ZJH Q7-T4 归零记一条审计（照旧中文）：「EWMA 偏置 <工位>/<品种>」从「B = …，n 件」到 strTo。
+// 20261012 ZJH Q7 评审 B-Q2：strActor 空 = 记在当前登录的人头上（手动清零）；自动归零给「系统（…）」
+void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo,
+                       const QString& strActor = QString());
 
 }   // namespace quartz::assembly

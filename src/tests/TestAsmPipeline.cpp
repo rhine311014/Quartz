@@ -598,6 +598,22 @@ TEST_CASE("Q7-T2 bias step: the object lands at the target moved by -B (turn abo
         QString strWhy;
         quartz::align::AlignOutputs o0;   // 20261012 ZJH 不补偿
         REQUIRE_MESSAGE(runWith(in, AsmCompSettings{}, &o0, &strWhy) == AsmErr::None, strWhy.toStdString());
+        // ---- 20261012 ZJH Q7 评审 A-M5：computeAssembly 这条入口也交出原始产品偏差（与分步求解同一个数）、扣的 B 为零 ----
+        AsmComputeOut co;
+        REQUIRE(computeAssembly(in, &co, &strWhy) == AsmErr::None);
+        AsmWorldPoints w0;
+        AsmCompensated c0;
+        AsmSolved s0;
+        REQUIRE(asmPixelToWorld(in, &w0, &strWhy) == AsmErr::None);
+        AsmCompSettings cs0;
+        cs0.cur = in.offset;
+        REQUIRE(asmCompensate(w0, cs0, &c0, &strWhy) == AsmErr::None);
+        REQUIRE(asmSolve(w0, c0, AsmSolveSettings{}, &s0, &strWhy) == AsmErr::None);
+        CHECK(co.poseProductRaw.dX == s0.poseProduct.dX);
+        CHECK(co.poseProductRaw.dY == s0.poseProduct.dY);
+        CHECK(co.poseProductRaw.dDeg == s0.poseProduct.dDeg);
+        CHECK(std::hypot(co.poseProductRaw.dX, co.poseProductRaw.dY) > 0.1);   // 20261012 ZJH 不是零（场景偏 0.3 / −0.2）
+        CHECK(co.poseBiasUsed.dX == 0.0);
         // ---- 关着：B 不是零也逐位不变 ----
         AsmCompSettings off;
         off.bBias = false;

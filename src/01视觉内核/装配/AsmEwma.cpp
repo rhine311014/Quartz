@@ -2,6 +2,7 @@
 
 #include "AlignOutput.h"   // 20261012 ZJH align::productOffsetOutput（原始产品偏差 → 输出版）
 #include "Audit.h"         // 20261012 ZJH Q7-T4 foundation::Audit：归零记审计
+#include "Logger.h"        // 20261012 ZJH Q7 评审 B-Q2：自动归零的审计写明「系统（…）」
 
 #include <QCoreApplication>
 #include <algorithm>
@@ -14,11 +15,11 @@ namespace {
 // 20261012 ZJH 截到 [−dMax, dMax]；截了置 *pbClamped
 double clampAbs(double dValue, double dMax, bool* pbClamped) {
     if (dValue > dMax) {   // 20261012 ZJH 超上限
-        *pbClamped = true;
+        *pbClamped = true; // 20261012 ZJH 记下截了
         return dMax;       // 20261012 ZJH 返回上限
     }
     if (dValue < -dMax) {  // 20261012 ZJH 超下限
-        *pbClamped = true;
+        *pbClamped = true; // 20261012 ZJH 记下截了
         return -dMax;      // 20261012 ZJH 返回下限
     }
     return dValue;         // 20261012 ZJH 返回原值：没截
@@ -32,12 +33,13 @@ QString poseText(const align::Pose& p) {
 }   // namespace
 
 bool AsmEwmaState::isEmpty() const {
-    // 20261012 ZJH 全零才算空：B、件数、最近一次 E、两个时刻都没有
-    return poseBias.dX == 0.0 && poseBias.dY == 0.0 && poseBias.dDeg == 0.0 && nUpdates == 0 && !bHasLast && nUpdatedMs == 0 && nCalibTsMs == 0;
+    // 20261012 ZJH 全零才算空：B、件数、最近一次 E、更新时刻、标定指纹、瞄准令牌、归零说明都没有
+    return poseBias.dX == 0.0 && poseBias.dY == 0.0 && poseBias.dDeg == 0.0 && nUpdates == 0 && !bHasLast && nUpdatedMs == 0 && strCalibKey.isEmpty()
+           && !bAimValid && poseAimBias.dX == 0.0 && poseAimBias.dY == 0.0 && poseAimBias.dDeg == 0.0 && nResetKind == 0 && nResetMs == 0;
 }
 
 bool asmEwmaSettingsValid(const AsmEwmaSettings& set, QString* pWhy) {
-    // 20261012 ZJH λ 在 (0, 1]：0 不更新、大于 1 过冲发散
+    // 20261012 ZJH λ 在 (0, 1]：0 不更新；1 < λ < 2 过冲（来回摆着收敛）、λ ≥ 2 发散——这里封顶 1
     if (!std::isfinite(set.dLambda) || set.dLambda <= 0.0 || set.dLambda > 1.0) {
         if (pWhy) *pWhy = QCoreApplication::translate("AsmEwma", "EWMA 的 λ 要在 0 到 1 之间（现在 %1）").arg(set.dLambda);
         return false;   // 20261012 ZJH 返回不合法：λ
@@ -55,20 +57,20 @@ bool asmEwmaSettingsValid(const AsmEwmaSettings& set, QString* pWhy) {
 
 AsmEwmaStep asmEwmaUpdate(const AsmEwmaState& s, const align::Pose& poseE, const AsmEwmaSettings& set, qint64 nNowMs) {
     AsmEwmaStep r;   // 20261012 ZJH 结论：缺省「没进」、状态原样
-    r.state = s;
+    r.state = s;     // 20261012 ZJH 从原状态起改
     // 20261012 ZJH 先记下这一件的 E（进没进都记：检查器与追踪看得到最近一次）
     const bool bFinite = std::isfinite(poseE.dX) && std::isfinite(poseE.dY) && std::isfinite(poseE.dDeg);   // 20261012 ZJH 三个都是有限数
     if (bFinite) {
-        r.state.bHasLast = true;
-        r.state.poseLastE = poseE;
+        r.state.bHasLast = true;     // 20261012 ZJH 有过一次 E
+        r.state.poseLastE = poseE;   // 20261012 ZJH 记下（非有限数不记：JSON 也存不下）
     }
     if (!set.bOn) {   // 20261012 ZJH 没开：不更新
-        r.strWhy = QCoreApplication::translate("AsmEwma", "EWMA 偏置没开");
+        r.strWhy = QCoreApplication::translate("AsmEwma", "EWMA 偏置没开");   // 20261012 ZJH 原因
         return r;     // 20261012 ZJH 返回：没开
     }
     QString strBad;   // 20261012 ZJH 设置不合法的原因
     if (!asmEwmaSettingsValid(set, &strBad)) {   // 20261012 ZJH 设置坏了：当没开，说原因
-        r.strWhy = strBad;
+        r.strWhy = strBad;   // 20261012 ZJH 原因
         return r;     // 20261012 ZJH 返回：设置不合法
     }
     if (!bFinite) {   // 20261012 ZJH 残差不是有限数：不进
@@ -91,11 +93,11 @@ AsmEwmaStep asmEwmaUpdate(const AsmEwmaState& s, const align::Pose& poseE, const
     const align::Pose poseNew{clampAbs(s.poseBias.dX + poseDelta.dX, set.dMaxMm, &bMaxClamped),
                               clampAbs(s.poseBias.dY + poseDelta.dY, set.dMaxMm, &bMaxClamped),
                               clampAbs(s.poseBias.dDeg + poseDelta.dDeg, set.dMaxDeg, &bMaxClamped)};
-    r.state.poseBias = poseNew;
+    r.state.poseBias = poseNew;          // 20261012 ZJH 新的 B
     r.state.nUpdates = s.nUpdates + 1;   // 20261012 ZJH 进过滤波的件数
     r.state.nUpdatedMs = nNowMs;         // 20261012 ZJH 更新时刻
-    r.bUsed = true;
-    r.bClamped = bStepClamped || bMaxClamped;
+    r.bUsed = true;                      // 20261012 ZJH 进了
+    r.bClamped = bStepClamped || bMaxClamped;   // 20261012 ZJH 截了（单次或总量）
     if (bStepClamped && bMaxClamped) {
         r.strWhy = QCoreApplication::translate("AsmEwma", "单次更新与总量都截了（单次 ±%1 mm / ±%2°、总量 ±%3 mm / ±%4°）")
                        .arg(set.dStepMm, 0, 'g', 4).arg(set.dStepDeg, 0, 'g', 4).arg(set.dMaxMm, 0, 'g', 4).arg(set.dMaxDeg, 0, 'g', 4);
@@ -117,6 +119,20 @@ align::Pose asmEwmaBiasAsResidual(const align::Pose& poseBias, const align::Plat
     return align::productOffsetOutput(align::Pose{-poseBias.dX, -poseBias.dY, -poseBias.dDeg}, plat);   // 20261012 ZJH 返回与散点同口径的 B
 }
 
+align::Pose asmEwmaClampBias(const align::Pose& poseBias, const AsmEwmaSettings& set) {
+    bool bClamped = false;   // 20261012 ZJH 截没截（这里不报）
+    // 20261012 ZJH 逐轴截到总量限幅（X / Y 用 mm、角度用 °）；限幅不是正数时设置不合法，调用方根本不施加
+    return align::Pose{clampAbs(poseBias.dX, std::fabs(set.dMaxMm), &bClamped), clampAbs(poseBias.dY, std::fabs(set.dMaxMm), &bClamped),
+                       clampAbs(poseBias.dDeg, std::fabs(set.dMaxDeg), &bClamped)};   // 20261012 ZJH 返回截过的 B
+}
+
+AsmEwmaState asmEwmaResetState(AsmEwmaReset eKind, qint64 nNowMs) {
+    AsmEwmaState s;                              // 20261012 ZJH 整段清空
+    s.nResetKind = static_cast<int>(eKind);      // 20261012 ZJH 只留归零原因
+    s.nResetMs = nNowMs;                         // 20261012 ZJH 与时刻
+    return s;                                    // 20261012 ZJH 返回归零后的状态
+}
+
 bool asmEwmaLearned(const AsmEwmaState& s) {
     // 20261012 ZJH 件数大于零或 B 不是零
     return s.nUpdates > 0 || s.poseBias.dX != 0.0 || s.poseBias.dY != 0.0 || s.poseBias.dDeg != 0.0;
@@ -126,9 +142,15 @@ QString asmEwmaBiasText(const align::Pose& poseBias) {
     return poseText(poseBias);   // 20261012 ZJH 同子步备注的写法
 }
 
-void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo) {
-    foundation::Audit::record(QStringLiteral("EWMA 偏置 %1/%2").arg(strStation, strProduct),                                 // i18n: skip（审计）
-                              QStringLiteral("B = %1，%2 件").arg(poseText(old.poseBias)).arg(old.nUpdates), strTo);   // i18n: skip（审计）
+void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo,
+                       const QString& strActor) {
+    const QString strWhat = QStringLiteral("EWMA 偏置 %1/%2").arg(strStation, strProduct);                 // i18n: skip（审计）
+    const QString strFrom = QStringLiteral("B = %1，%2 件").arg(poseText(old.poseBias)).arg(old.nUpdates);   // i18n: skip（审计）
+    if (strActor.isEmpty()) {
+        foundation::Audit::record(strWhat, strFrom, strTo);   // 20261012 ZJH 手动：记在当前登录的人头上
+    } else {
+        foundation::Logger::instance().audit(strActor, strWhat, strFrom, strTo);   // 20261012 ZJH 自动：写明「系统（…）」，不动全局当前用户
+    }
 }
 
 }   // namespace quartz::assembly

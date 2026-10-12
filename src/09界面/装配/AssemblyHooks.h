@@ -67,8 +67,9 @@ struct AssemblyHooks {
     // 当前值从 fnStatus 的引擎变量快照取
     std::function<bool(const QString& strStation, int nRow, int nAxis, double dValue, QString* pErr)> fnSetOffset;
     // 20261012 ZJH Q7-T5（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md §6）：清零当前品种的 EWMA 偏置——
-    // 整段归零、落盘、记审计（运行时 clearBias）；当前值从 fnStatus 的引擎变量快照取
-    std::function<bool(const QString& strStation, QString* pErr)> fnClearBias;
+    // 整段归零、落盘、记审计（运行时 clearBias）；当前值从 fnStatus 的引擎变量快照取。
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）
+    std::function<bool(const QString& strStation, const QString& strProduct, QString* pErr)> fnClearBias;
 };
 
 }  // namespace quartz::ui

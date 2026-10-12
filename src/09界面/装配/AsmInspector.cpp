@@ -420,7 +420,8 @@ void AsmInspector::refreshBias() {
     const bool bOn = m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate).value(QStringLiteral("ewmaOn")).toBool();
     m_pBiasText->setText(asmEwmaLine(m_def, st.vars.ewma, bOn).strText);   // 20261012 ZJH 与看板同一句（同值不重画）
     // 20261012 ZJH 清零按钮：装配上了、接上了、有可清的才亮
-    m_pBtnClearBias->setEnabled(st.bHasRuntime && static_cast<bool>(m_hooks.fnClearBias) && !st.vars.ewma.isEmpty());
+    // 20261012 ZJH Q7 评审 B-M2：按「学过没有」亮（只记了最近一次 E、只留着归零说明的没什么可清）
+    m_pBtnClearBias->setEnabled(st.bHasRuntime && static_cast<bool>(m_hooks.fnClearBias) && assembly::asmEwmaLearned(st.vars.ewma));
 }
 
 void AsmInspector::onClearBias() {
@@ -428,7 +429,11 @@ void AsmInspector::onClearBias() {
     QString strErr;                                       // 20261012 ZJH 没清成的原因
     m_bLastClearOk = false;
     if (!m_hooks.fnClearBias) strErr = tr("清零没接上（无头或测试宿主）");
-    else m_bLastClearOk = m_hooks.fnClearBias(m_strStation, &strErr);   // 20261012 ZJH 归零、落盘、记审计
+    else {
+        // 20261012 ZJH Q7 评审 A-M4：带上界面上看到的品种（运行时核对：PLC 刚换了品种就拒）
+        const QString strProduct = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation).strProduct : QString();
+        m_bLastClearOk = m_hooks.fnClearBias(m_strStation, strProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+    }
     if (m_bLastClearOk) {
         m_pBiasNote->setText(tr("EWMA 偏置已清零（已存盘、记审计）"));
         m_pBiasNote->setStyleSheet(colorCss(t.colorOkText));
