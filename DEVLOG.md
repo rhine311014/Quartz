@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 08:36 - Q6-T7 精度体检页与接线
+- **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`、`src/09界面/精度体检/PrecisionCheckPage.h/.cpp`、`src/10应用/PrecisionWiring.h/.cpp`（新增）, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPrecisionWiring.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestAsmUi.cpp`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`（新增）, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 精度体检接进软件。调机态第四页「精度体检」：左九步清单（状态圆点、测值、阈值，不适用的灰着写原因），右边选中那一步的测法、超差原因、参数与阈值（改了就存 <资产目录>/precision.json）、测这一步 / 设为金样 / 第 9 步手工录入、最近一次结果；顶上工位与对象、一键测纯视觉项、中止、导出报告（写缺省目录、不弹框，Markdown + CSV、记审计）。入口：编辑器顶栏「精度体检」（要「做标定」权限）、A 面装配看板「精度体检」跳过去；看板「金标巡检」就地对全部位置跑第 1 步、结论写在看板上。组合根接线 PrecisionWiring：只取帧 / 诊断运行走装配器的相机控制锁触发并等回复，拍 Mark 走位置端口诊断拍照并按运行同一换算出平台坐标，走平台按闭环输出同一条换算（轴向、直线驱动 D），标定残差读装配标定库 / 检测工位标定文件；运行器与中枢只在界面线程查（开跑前拍快照），拆工位钩子排在装配组合根之前、先停体检并等走回起点还中枢。装配对象上要拍照的第 1/2/3 步也借中枢（裁定 Q6-R10）；第 7 步加「测不准」（Q6-R11：图像级仿真实测粗定位模板按 0° 训练时转 1° 读出 49.7 µm 假偏心）。用例：图像级装配场景端到端走第 2/4/7/8 步（线性误差 0.01%、死区 0.01 µm、偏心远小于符号反了的毫米级）、重装时体检先停（拆工位 123 ms，平台回起点）；界面子进程场景 precision（巡检就地出结论、跳第四页、九步与灰显、一键测纯视觉项、导出、顶栏入口、窗口 ≤ 1600）；A 面场景两颗按钮翻成「接上了」；页面控制器存取与审计。界面用例抓出一处真错：唯一连接接 lambda 槽在调试版断言，改成员函数槽
+- **关联功能**: Q6 精度体检（B 面第四页、A 面金标巡检与跳转、组合根接线）
+
 ### 07:36 - Q6-T6 精度体检作业
 - **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

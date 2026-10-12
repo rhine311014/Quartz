@@ -67,6 +67,7 @@ class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编�
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
@@ -125,6 +126,10 @@ public:
     // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」4 步向导（组合根建、本窗口只摆；顶栏第三段进出）
     void setAsmWizardPage(AsmWizardPage* pPage);
     AsmWizardPage* asmWizardPage() const;
+    // 20261012 ZJH Q6-T7：调机态第四页「精度体检」（组合根建、本窗口只摆；入口在编辑器顶栏与 A 面装配看板）
+    void setPrecisionPage(PrecisionCheckPage* pPage);
+    PrecisionCheckPage* precisionPage() const;
+    void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }
     // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
     // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
@@ -508,7 +513,8 @@ private:
     QPointer<SolutionGate>               m_pSolutionGate;            // 20261011 ZJH Q2c-T11 方案保护的界面闸（组合根持有）
     QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
     QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）
-    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位
+    QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——
@@ -526,6 +532,10 @@ private:
     void refreshWizardEntry();         // 20261011 ZJH Q2e-T6：编辑器顶栏「＋ 新建装配工位」的显隐与字（接了向导页 + 「编辑流程」能力；进行中的工位名）
     void wireWizardEntry();            // 20261011 ZJH Q2e-T6：编辑器顶栏入口 → 第三页（编辑器与向导页谁先到都行，只接一次）
     void onNewAssemblyRequested();     // 20261011 ZJH Q2e-T6：点了入口：去第三页（有进行中的接着做）
+    void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）
+    void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
+    void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
+    void onGoldenPatrolRequested(QString strStation);   // 20261012 ZJH Q6-T7：看板「金标巡检」：交体检页控制器跑第 1 步，结论回看板
     bool asmBriefOf(const QString& strStation, const QString& strNode, quartz::vision::NodeBrief* pOut) const;   // 20261011 ZJH Q2e-T6：卡槽卡片的简报（两块阶段板共用）
     void wireTemplateRouting();    // 20261011 ZJH Q2c-T10：编辑器与模板制作页都在时接上训练统一入口（谁后到谁调；重复调不重复接）
     bool requireSolutionUnlock(const QString& strWhat);   // 20261011 ZJH Q2c-T11：方案锁着就问口令；没过在底栏说原因（取消不说）

@@ -96,6 +96,8 @@ public:
     // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（调机态的工位清单就是这个下拉——设计 §4.1「左栏工位清单底下」在调机态的落点）。
     // bVisible = 接了向导页且有「编辑流程」能力；strResume 非空 = 有进行中的向导（字改成「装配向导：<名>」，点了接着做）
     void setNewAssemblyEntry(bool bVisible, const QString& strResume);
+    // 20261012 ZJH Q6-T7：「精度体检」入口（紧跟「＋ 新建装配工位」；接了体检页且有「做标定」能力才露）。顶栏本身已满，入口放这里
+    void setPrecisionEntry(bool bVisible);
 
 signals:
     void stationChanged(const QString& strStation);
@@ -107,6 +109,7 @@ signals:
     void themeClicked();
     void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
     void newAssemblyRequested();            // 20261011 ZJH Q2e-T6：用户点了「＋ 新建装配工位」/「装配向导：<名>」
+    void precisionCheckRequested();         // 20261012 ZJH Q6-T7：用户点了「精度体检」
 
 private:
     void refreshLiveLook();       // 20260927 ZJH ③ P3：开关与芯片的红色随主题换（令牌取色，不写死）
@@ -126,6 +129,7 @@ private:
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
     bool         m_bStationUserEnabled = true;
     QPushButton* m_pBtnNewAsm    = nullptr;   // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（缺省藏）
+    QPushButton* m_pBtnPrecision = nullptr;   // 20261012 ZJH Q6-T7：「精度体检」入口（缺省藏）
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
     QPushButton* m_pBtnTrial     = nullptr;
     QPushButton* m_pBtnSave      = nullptr;

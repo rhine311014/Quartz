@@ -195,16 +195,17 @@ void AsmDashboard::buildUi() {
     m_pBtnSingle = new QPushButton(tr("单次触发"), m_pBody);
     m_pBtnSingle->setProperty("primary", true);
     m_pBtnGolden = new QPushButton(tr("金标巡检"), m_pBody);
-    m_pBtnGolden->setEnabled(false);   // 20261011 ZJH Q6 提供
-    m_pBtnGolden->setToolTip(tr("Q6 提供：拍金样与标准比对，看系统有没有漂（比对逻辑与精度体检第 1 步「对金样」共用，随 Q6 做）"));
+    // 20261012 ZJH Q6-T7：接上了——就地对各位置当前一帧与金样比（精度体检第 1 步同一个比对函数），结论写在下面那一行
+    m_pBtnGolden->setToolTip(tr("各拍照位置拍一帧与金样比（梯度峰值、灰度）：看成像有没有漂。会借装配工位几秒，这期间 PLC 动作回忙"));
     m_pBtnDiag = new QPushButton(tr("精度体检"), m_pBody);
-    m_pBtnDiag->setEnabled(false);     // 20261011 ZJH Q6 提供
-    m_pBtnDiag->setToolTip(tr("Q6 提供：精度体检（对金样 → 重复性 → 标定复核），随 Q6 做"));
+    m_pBtnDiag->setToolTip(tr("进调机态的精度体检页：九步精度排查（对金样 → 重复性 → … → 当量与间隙），结果导出报告"));
     pRunRow->addWidget(m_pBtnSingle);
     pRunRow->addWidget(m_pBtnGolden);
     pRunRow->addWidget(m_pBtnDiag);
     pRunRow->addStretch(1);
     pBody->addLayout(pRunRow);
+    m_pGoldenResult = wrapLabel(m_pBody);   // 20261012 ZJH Q6-T7：金标巡检的结论（折行，不撑宽；一直留着）
+    pBody->addWidget(m_pGoldenResult);
     auto* pProdRow = new QHBoxLayout();
     pProdRow->addWidget(new QLabel(tr("品种"), m_pBody));
     m_pProduct = new QComboBox(m_pBody);
@@ -215,6 +216,18 @@ void AsmDashboard::buildUi() {
     m_pHint = wrapLabel(m_pBody);
     pBody->addWidget(m_pHint);
     connect(m_pBtnSingle, &QPushButton::clicked, this, &AsmDashboard::onSingleTrigger);
+    // 20261012 ZJH Q6-T7：巡检——按钮先灰、写「巡检中」，结论由宿主交回
+    connect(m_pBtnGolden, &QPushButton::clicked, this, [this]() {
+        if (m_strStation.isEmpty() || m_bPatrolling) return;
+        m_bPatrolling = true;
+        m_pBtnGolden->setEnabled(false);
+        m_pGoldenResult->setText(tr("金标巡检中…"));
+        setLabelColor(m_pGoldenResult, toneColor(ResultTone::Dim));
+        emit goldenPatrolRequested(m_strStation);
+    });
+    connect(m_pBtnDiag, &QPushButton::clicked, this, [this]() {
+        if (!m_strStation.isEmpty()) emit precisionRequested(m_strStation);   // 宿主切调机态第四页
+    });
     connect(m_pProduct, qOverload<int>(&QComboBox::activated), this, &AsmDashboard::onProductActivated);
 
     // ---- 20261011 ZJH 本节拍判定 ----
@@ -390,6 +403,9 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     const bool bCan = bHooked && asmCanFire(v);
     m_pBtnSingle->setEnabled(bCan);
     m_pBtnSingle->setToolTip(bCan ? strWhat : QStringLiteral("%1\n%2").arg(strWhat, asmStateText(v, bHooked, nullptr)));   // i18n: skip（拼接）
+    // 20261012 ZJH Q6-T7：巡检同单次触发一样要「能发」（借中枢要它不忙）；在巡检的时候等结论
+    m_pBtnGolden->setEnabled(bCan && !m_bPatrolling);
+    m_pBtnDiag->setEnabled(!m_strStation.isEmpty());
     // 20261011 ZJH 品种下拉：表变了重填；当前品种跟上；忙时不能换
     {
         m_bSyncing = true;
@@ -625,5 +641,25 @@ QString AsmDashboard::goldenTip() const { return m_pBtnGolden->toolTip(); }
 bool AsmDashboard::diagEnabled() const { return m_pBtnDiag->isEnabled(); }
 QString AsmDashboard::diagTip() const { return m_pBtnDiag->toolTip(); }
 QString AsmDashboard::hintText() const { return m_pHint->text(); }
+
+bool AsmDashboard::clickGolden() {
+    if (!m_pBtnGolden->isEnabled() || m_pBody->isHidden()) return false;   // 20261012 ZJH 灰着 / 没有装配工位
+    m_pBtnGolden->click();
+    return true;
+}
+
+bool AsmDashboard::clickDiag() {
+    if (!m_pBtnDiag->isEnabled() || m_pBody->isHidden()) return false;   // 20261012 ZJH 灰着 / 没有装配工位
+    m_pBtnDiag->click();
+    return true;
+}
+
+void AsmDashboard::showGoldenResult(const QString& strText, bool bPass) {
+    m_bPatrolling = false;   // 20261012 ZJH 巡检完了：按钮等下一次取状态再亮
+    m_pGoldenResult->setText(strText);
+    setLabelColor(m_pGoldenResult, toneColor(bPass ? ResultTone::Ok : ResultTone::Ng));
+}
+
+QString AsmDashboard::goldenResultText() const { return m_pGoldenResult->text(); }
 
 }  // namespace quartz::ui

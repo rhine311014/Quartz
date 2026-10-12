@@ -69,6 +69,9 @@
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
 #include "HalconView.h"           // 20261011 ZJH Q2c-T9：模板制作页图上拖框（发它的 roiDrawn，与鼠标拖出新框同一条路）
+#include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7 被测：调机态第四页「精度体检」
+#include "Audit.h"                // 20261012 ZJH Q6-T7：假审计钩子写真审计（auditCount 读）
+#include <HalconCpp.h>            // 20261012 ZJH Q6-T7：假取帧钩子的合成图
 #include "PreviewStrip.h"         // 20261011 ZJH Q2c-T9：模板制作页自己的预览条
 #include "TemplateEval.h"         // 20261011 ZJH Q2c-T9：评估器接口（台架换假的）
 #include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
@@ -1747,9 +1750,13 @@ int scenarioAFace() {
     pRig->selectStation(kAsm + QStringLiteral("·目标1"));
     expect(pRig->pWin->currentStation() == kAsm + QStringLiteral("·目标1"), "position station selected");
     expect(pDash->station() == kAsm, "position station selected: dashboard shows its assembly station", pDash->station());
-    // 20261011 ZJH 运行段：金标巡检 / 精度体检灰（Q6）；单次触发 = 全流程
-    expect(!pDash->goldenEnabled() && pDash->goldenTip().contains(QStringLiteral("Q6")), "golden check greyed (Q6)", pDash->goldenTip());
-    expect(!pDash->diagEnabled() && pDash->diagTip().contains(QStringLiteral("Q6")), "precision diagnosis greyed (Q6)", pDash->diagTip());
+    // 20261011 ZJH 运行段：单次触发 = 全流程。20261012 ZJH Q6-T7：金标巡检 / 精度体检接上了（不再灰着写「Q6 提供」）；
+    // 这个台架没接体检页：点巡检，看板就地写「没接上」（走的是运行画面那一跳）
+    expect(pumpUntil([pDash] { return pDash->goldenEnabled(); }, 3000) && !pDash->goldenTip().contains(QStringLiteral("Q6")), "golden check enabled", pDash->goldenTip());
+    expect(pDash->diagEnabled() && !pDash->diagTip().contains(QStringLiteral("Q6")), "precision check enabled", pDash->diagTip());
+    expect(pDash->clickGolden(), "golden check clicked");
+    expect(pumpUntil([pDash] { return pDash->goldenResultText().contains(QStringLiteral("没接上")); }, 3000), "no precision page: the board says so in place",
+           pDash->goldenResultText());
     expect(pumpUntil([pDash] { return pDash->singleTriggerEnabled(); }, 3000), "single trigger enabled when idle");
     expect(pDash->singleTriggerTip().contains(QStringLiteral("全流程")), "single trigger = full cycle", pDash->singleTriggerTip());
     expect(pDash->verdictHead().contains(QStringLiteral("还没有触发")), "no trigger yet", pDash->verdictHead());
@@ -1798,6 +1805,171 @@ int scenarioAFace() {
            pTrace ? QString::number(pTrace->selectedRunSeq()) : QStringLiteral("no panel"));
     expect(auditCount(QStringLiteral("调机态（看工步追踪）")) == 1, "the jump is audited");
     expect(pRig->pWin->width() <= 1600, "window not widened in setup", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q6-T7 场景 precision：精度体检页接进运行画面（假作业钩子驱动真控制器与真页面，核的是界面这一层）——
+// A 面：巡检 / 体检两颗按钮亮；还没设金样时巡检逐个点名「没测成」、设了之后「通过」，结论留在看板上（不跳页）、记审计；
+// 体检 → 调机态第四页、选中这个装配工位；编辑器顶栏「精度体检」入口露面；九步清单九行、装配位置上第 5 步灰着写原因；
+// 一键测纯视觉项跑完各行出结果；导出报告两份文件（CSV 带 BOM）、记审计；窗口实宽不超过 1600
+int scenarioPrecision() {
+    using namespace quartz::vision::precision;   // 20261012 ZJH 体检的类型与状态
+    auto* pRig = new AsmUiRig(true);   // 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pump(300);
+    AsmDashboard* pDash = pRig->pWin->asmDashboard();
+    expect(pDash != nullptr, "dashboard exists");
+    if (!pDash) return 1;
+    // ---- 假作业钩子：合成图、按位置给像素与平台坐标、残差 0.02 px、标定残差 6 µm ----
+    const QString strAssets = quartz::foundation::Paths::root() + QStringLiteral("/recipes/assets");
+    HalconCpp::HImage hoScene;
+    hoScene.GenImageConst("byte", 200, 200);
+    hoScene = hoScene.ScaleImage(0.0, 40.0);
+    HalconCpp::HRegion rect;
+    rect.GenRectangle1(60.0, 60.0, 140.0, 140.0);
+    hoScene = hoScene.PaintRegion(rect, 200.0, "fill");
+    const qa::AssemblyDef def = pRig->def;
+    PrecisionPageHooks h;
+    h.fnStations = [def] {
+        QVector<PrecisionStationEntry> vec;
+        PrecisionStationEntry e;
+        e.strName = kAsm;
+        e.eKind = PrecisionStationKind::Assembly;
+        for (int i = 0; i < def.vecPositions.size(); ++i) {
+            PrecisionTarget t;
+            t.strStation = kAsm;
+            t.nPosition = i;
+            t.strPosStation = def.vecPositions.at(i).strStation;
+            t.strLabel = def.vecPositions.at(i).strName;
+            e.vecTargets << t;
+        }
+        vec << e;
+        PrecisionStationEntry p;
+        p.strName = kPlain;
+        PrecisionTarget t;
+        t.strStation = kPlain;
+        t.strLabel = kPlain;
+        p.vecTargets << t;
+        vec << p;
+        return vec;
+    };
+    h.fnAssetsDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
+    h.fnReportsDir = [] { return quartz::foundation::Paths::root() + QStringLiteral("/reports/precision"); };
+    h.fnOperator = [] { return QStringLiteral("uichild"); };
+    h.fnAudit = [](const QString& strWhat, const QString& strDetail) { quartz::foundation::Audit::record(strWhat, QString(), strDetail); };
+    h.job.fnContext = [](const PrecisionTarget& t) {
+        PrecisionContext c;
+        c.eKind = t.isAssembly() ? PrecisionStationKind::Assembly : PrecisionStationKind::Inspection;
+        c.bHasMotion = t.isAssembly();
+        c.bHasCalib = t.isAssembly();
+        return c;
+    };
+    h.job.fnGrab = [hoScene](const QString&, HalconCpp::HImage* p, QString*) { *p = hoScene; return true; };
+    h.job.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("Mark.rms")}; };
+    h.job.fnDiagRun = [](const QString&, const QStringList&, QVariantMap* p, QString*) { p->insert(QStringLiteral("Mark.rms"), 0.02); return true; };
+    h.job.fnGoldenDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
+    auto pShot = std::make_shared<int>(0);
+    h.job.fnSnapMark = [pShot](const PrecisionTarget&, PrecisionMarkShot* p, QString*) {
+        const int k = (*pShot)++;
+        p->dPxX = 320.0 + 0.002 * std::sin(k * 1.7);
+        p->dPxY = 240.0 + 0.002 * std::cos(k * 2.3);
+        p->bPlat = true;
+        p->dPlatX = 1.0;
+        p->dPlatY = 2.0;
+        return true;
+    };
+    h.job.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* p, QString*) { p->dMaxUm = 6.0; p->strSource = QStringLiteral("fake"); return true; };
+    h.job.fnSleep = [](int, const std::atomic_bool&) {};
+    h.job.fnBorrow = [](const QString&, QString*) { return true; };   // 装配对象上拍照的步也借中枢
+    h.job.fnGiveBack = [](const QString&) {};
+    auto* pCtl = new PrecisionPageController();   // 故意不释放
+    pCtl->setHooks(h);
+    auto* pPage = new PrecisionCheckPage(pCtl);
+    pRig->pWin->setPrecisionPage(pPage);
+    expect(pRig->pWin->precisionPage() == pPage, "precision page handed to the run window");
+    // ---- A 面：巡检（还没金样 → 逐个没测成）----
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "starts in production");
+    expect(pumpUntil([pDash] { return pDash->goldenEnabled(); }, 3000), "golden check enabled when idle");
+    expect(pDash->clickGolden(), "golden check clicked");
+    expect(pumpUntil([pDash] { return pDash->goldenResultText().contains(QStringLiteral("金标巡检")) && !pDash->goldenResultText().contains(QStringLiteral("中…")); }, 10000),
+           "patrol concluded on the board", pDash->goldenResultText());
+    expect(pDash->goldenResultText().contains(QStringLiteral("没测成")) && pDash->goldenResultText().contains(QStringLiteral("目标1")),
+           "no golden yet: each position named", pDash->goldenResultText());
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "patrol stays on the A face");
+    // ---- 设金样（四个位置）再巡检 → 通过 ----
+    pCtl->refreshStations();
+    expect(pCtl->selectStation(kAsm), "controller selects the assembly station");
+    for (int i = 0; i < def.vecPositions.size(); ++i) {
+        expect(pCtl->selectTarget(i), "select position");
+        QString strErr;
+        expect(pCtl->setGolden(quartz::vision::precision::GoldenRoi(), &strErr), "set golden started", strErr);
+        expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 10000), "set golden finished");
+        expect(pCtl->hasGolden(), "golden saved for the position");
+    }
+    expect(pumpUntil([pDash] { return pDash->goldenEnabled(); }, 3000), "golden check enabled again");
+    expect(pDash->clickGolden(), "golden check clicked again");
+    expect(pumpUntil([pDash] { return pDash->goldenResultText().contains(QStringLiteral("通过")); }, 10000), "patrol passes with goldens set", pDash->goldenResultText());
+    expect(auditCount(QStringLiteral("精度体检/金标巡检")) == 2, "both patrols audited");
+    expect(auditCount(QStringLiteral("精度体检/设为金样")) == def.vecPositions.size(), "each golden audited");
+    expect(pRig->pWin->width() <= 1600, "window not widened in production", QString::number(pRig->pWin->width()));
+    // ---- 精度体检 → 调机态第四页、选中装配工位 ----
+    expect(pDash->clickDiag(), "precision check clicked");
+    expect(pumpUntil([pRig] { return pRig->pWin->setupPage() == 3; }, 3000), "jumped to setup page 4", QString::number(pRig->pWin->setupPage()));
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "in setup mode");
+    pump(300);
+    expect(pPage->isVisible(), "precision page on screen");
+    expect(pPage->stationCombo()->currentData().toString() == kAsm, "assembly station selected on the page", pPage->stationCombo()->currentText());
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("precisionEntry"));
+    // 20261012 ZJH 第四页上编辑器顶栏整条藏着（子页占满整块），核的是入口自己的显隐状态；点击路径在最后回工作台再走
+    expect(pEntry != nullptr && !pEntry->isHidden(), "editor top bar has the precision entry");
+    // ---- 九步清单：九行；装配位置上第 5 步灰着、提示写原因 ----
+    QTreeWidget* pTree = pPage->stepTree();
+    expect(pTree->topLevelItemCount() == 9, "nine steps listed", QString::number(pTree->topLevelItemCount()));
+    QTreeWidgetItem* pStep5 = pTree->topLevelItemCount() == 9 ? pTree->topLevelItem(4) : nullptr;
+    expect(pStep5 && !pStep5->data(0, Qt::UserRole + 1).toBool() && pStep5->toolTip(0).contains(QStringLiteral("九点标定")),
+           "step 5 greyed on an assembly position with the reason", pStep5 ? pStep5->toolTip(0) : QString());
+    // ---- 一键测纯视觉项 ----
+    expect(pPage->pureVisionButton()->isEnabled(), "pure-vision button enabled");
+    pPage->pureVisionButton()->click();
+    expect(pumpUntil([pCtl] { return pCtl->busy(); }, 3000) || !pCtl->busy(), "pure-vision started");
+    expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 20000), "pure-vision finished");
+    pump(300);
+    const PrecisionResult* pR1 = pCtl->resultOf(PrecisionStep::Ods);
+    const PrecisionResult* pR2 = pCtl->resultOf(PrecisionStep::StaticRepeat);
+    const PrecisionResult* pR3 = pCtl->resultOf(PrecisionStep::FeatureFit);
+    expect(pR1 && pR1->eStatus == PrecisionStatus::Pass, "step 1 passes against the golden", pR1 ? pR1->strDetail : QString());
+    expect(pR2 && pR2->eStatus == PrecisionStatus::Pass, "step 2 passes", pR2 ? pR2->strDetail : QString());
+    expect(pR3 && pR3->eStatus == PrecisionStatus::Pass, "step 3 passes", pR3 ? pR3->strDetail : QString());
+    expect(pTree->topLevelItem(1)->text(2) == precisionStatusText(PrecisionStatus::Pass), "tree row 2 shows pass", pTree->topLevelItem(1)->text(2));
+    expect(pCtl->resultOf(PrecisionStep::Intrinsics) == nullptr, "step 5 not run on an assembly position (not applicable)");
+    expect(!pPage->sideText().isEmpty(), "side panel filled");
+    // ---- 导出报告 ----
+    const QString strReports = quartz::foundation::Paths::root() + QStringLiteral("/reports/precision");
+    expect(pPage->exportTo(strReports), "report exported", pPage->statusShown());
+    const QStringList lstFiles = pPage->lastExportFiles();
+    expect(lstFiles.size() == 2, "two report files", lstFiles.join(QLatin1Char('|')));
+    if (lstFiles.size() == 2) {
+        QFile fMd(lstFiles.at(0));
+        expect(fMd.open(QIODevice::ReadOnly), "markdown readable");
+        const QString strMd = QString::fromUtf8(fMd.readAll());
+        expect(strMd.contains(QStringLiteral("精度体检报告")) && strMd.contains(kAsm), "markdown names the station", strMd.left(200));
+        QFile fCsv(lstFiles.at(1));
+        expect(fCsv.open(QIODevice::ReadOnly), "csv readable");
+        expect(fCsv.read(3) == QByteArray("\xEF\xBB\xBF", 3), "csv starts with a BOM");
+    }
+    expect(auditCount(QStringLiteral("精度体检/导出报告")) == 1, "export audited");
+    expect(pRig->pWin->width() <= 1600, "window not widened on the precision page", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 设了就存截图（文档 / 人工看效果用）
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-12-q6-precision-page.png"));
+    // ---- 回工作台，点编辑器顶栏的「精度体检」→ 第四页 ----
+    pRig->pWin->setSetupPage(0);
+    pump(200);
+    expect(pRig->pWin->setupPage() == 0, "back to the workbench");
+    expect(pEntry != nullptr && pEntry->isVisible(), "the entry is on screen on the workbench");
+    if (pEntry) pEntry->click();
+    expect(pumpUntil([pRig] { return pRig->pWin->setupPage() == 3; }, 3000), "the editor entry opens setup page 4", QString::number(pRig->pWin->setupPage()));
+    expect(pRig->pWin->width() <= 1600, "window not widened after the entry", QString::number(pRig->pWin->width()));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2315,6 +2487,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
+    else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2424,11 +2597,19 @@ TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」（含评审修正�
     CHECK(strOut.contains(QStringLiteral("PASS wizard")));
 }
 
-TEST_CASE("Q3-T5 生产 A 面（一）：方案有装配工位自动换装配出厂、看板上屏；网格只摆有图的格；看板跟随；金标巡检灰（Q6）；单次触发后判定 / 引导量 / 运动输出 / 残差 / 最近触发跟上；双击最近触发跳 B 面那一轮并记审计；窗口不撑宽") {
+TEST_CASE("Q3-T5 生产 A 面（一）：方案有装配工位自动换装配出厂、看板上屏；网格只摆有图的格；看板跟随；金标巡检 / 精度体检接上（Q6）；单次触发后判定 / 引导量 / 运动输出 / 残差 / 最近触发跟上；双击最近触发跳 B 面那一轮并记审计；窗口不撑宽") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("aface"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+TEST_CASE("Q6-T7 precision page in the run window: A-face patrol in place, diag jumps to setup page 4, nine steps, N/A greyed, pure vision, report, width") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("precision"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS precision")));
 }
 
 TEST_CASE("Q3-T5 模板状态面板：纯检测出厂右下是模板状态；连续 3 件没找到整行标红并写明、一件找到清掉；双击发改模板意图") {

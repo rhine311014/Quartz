@@ -236,6 +236,8 @@ add_executable(quartz_tests
     TestPrecisionCheck.cpp
     # 20261012 ZJH Q6-T6 精度体检作业：假钩子 + 假平台（真旋转中心、当量误差、间隙、到位抖动已知）跑各步，含中止与走位失败回起点
     TestPrecisionJob.cpp
+    # 20261012 ZJH Q6-T7 精度体检接线：接图像级装配场景真走第 2 / 4 / 7 / 8 步（符号约定的端到端证据），重装时体检先停
+    TestPrecisionWiring.cpp
     # 20260913 ZJH M6b：找椭圆/找矩形/找顶点（A-11）。三条核心判据各自照住一个设计选择——
     # 椭圆的圆度比（平均直径分不开的两个零件，只有它判得出 5% 椭圆度）、
     # 矩形的整体拟合（缺一个角边长几乎不动）、顶点的有向夹角（120° 与 60° 必须分得开，
@@ -521,6 +523,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
     # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
+    # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/PrecisionWiring.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
     # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标

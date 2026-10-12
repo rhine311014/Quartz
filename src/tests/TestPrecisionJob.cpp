@@ -7,10 +7,12 @@
 #include "GoldenSample.h"
 #include "PathExpand.h"
 #include "PrecisionCheckJob.h"
+#include "PrecisionPageController.h"
 
 #include <HalconCpp.h>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QPointF>
 #include <QTemporaryDir>
@@ -35,6 +37,7 @@ struct FakeStage {
     double dBacklashMm = 0.0;          // 反向间隙（mm，两根轴一样）
     double dBacklashYMm = 0.0;         // 只加在 Y 轴上的间隙（mm；核 Y 轴真测了）
     bool bNoCalib = false;             // 这个位置没标定（拍照给不出平台坐标）
+    double dRotBiasMm = 0.0;           // 转过之后每张多出来的定位偏差（x 方向，mm；与转向无关——正反两次解出的中心因此分开）
     double dSettleDriftMm = 0.0;       // 走位后第一张多出来的抖动（x 方向，mm）
     double dNoiseMm = 0.0;             // 每张的噪声幅度（确定性伪随机，mm）
     int nFailMoveAt = -1;              // 第几次走位失败（0 起；-1 = 不失败）
@@ -74,6 +77,7 @@ struct FakeStage {
         double dPx = dWx - (ptCenterTrue.x() + ptCalibErr.x() + dCmdX);
         double dPy = dWy - (ptCenterTrue.y() + ptCalibErr.y() + dCmdY);
         if (bJustMoved) dPx += dSettleDriftMm;
+        if (dCmdD != 0.0) dPx += dRotBiasMm;
         bJustMoved = false;
         const int k = nShots++;
         dPx += dNoiseMm * std::sin(k * 1.7 + 0.3);
@@ -193,6 +197,17 @@ TEST_CASE("Q6-T6 step 7 rotation center: eccentricity = calib center error, foll
     r = runner2.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
     CHECK(r.eStatus == PrecisionStatus::Fail);
     CHECK(r.dValue == doctest::Approx(std::hypot(6.0, 3.0)).epsilon(0.001));
+    // 转过之后定位偏 0.5 µm：±3° 两次解出的中心差约 19 µm、不确定度约 9.5 µm，比阈值 5 µm 大 → 测不准（没测成），照样回起点
+    AsmRig rig3;
+    rig3.stage.dRotBiasMm = 0.0005;
+    PrecisionRunner runner3(rig3.hooks(), PrecisionThresholds());
+    r = runner3.run(PrecisionStep::RotationCenter, asmTarget(), PrecisionParams(), bAbort);
+    INFO(r.strDetail.toStdString());
+    CHECK(r.eStatus == PrecisionStatus::Error);
+    CHECK(r.strDetail.contains(QStringLiteral("测不准")));
+    CHECK_FALSE(r.lstData.isEmpty());   // 算出来的数照样留在原始数据里
+    CHECK(endsAtStart(rig3.stage));
+    CHECK(rig3.nGiveBack == 1);
 }
 
 TEST_CASE("Q6-T6 step 8 linearity: scale error shows as linearity, backlash as dead zone; pre-load then back to start") {
@@ -314,7 +329,19 @@ TEST_CASE("Q6-T6 step 2 repeatability: assembly via Mark pixels, inspection via 
         CHECK(r.dValue < 0.05);
         CHECK(r.strUnit == QStringLiteral("px"));
         CHECK(rig.stage.nShots == 50);
-        CHECK(rig.nBorrow == 0);   // 静止重复性不走位、不借中枢
+        CHECK(rig.nBorrow == 1);   // 装配对象上要拍照的步也借中枢（裁定 Q6-R10），借一次、还一次
+        CHECK(rig.nGiveBack == 1);
+        CHECK(rig.stage.nMoves == 0);   // 不走位
+    }
+    {
+        AsmRig rig;
+        rig.bBorrowFails = true;   // 借不到：一张都不拍
+        PrecisionRunner runner(rig.hooks(), PrecisionThresholds());
+        PrecisionResult r = runner.run(PrecisionStep::StaticRepeat, asmTarget(), PrecisionParams(), bAbort);
+        CHECK(r.eStatus == PrecisionStatus::Error);
+        CHECK(r.strDetail.contains(QStringLiteral("busy: auto-run")));
+        CHECK(rig.stage.nShots == 0);
+        CHECK(rig.nGiveBack == 0);
     }
     {
         AsmRig rig;
@@ -564,4 +591,95 @@ TEST_CASE("Q6-T6 job thread: results come back on the UI thread in order; abort 
     REQUIRE(vecStatus.size() == 3);
     CHECK(vecStatus[1] == PrecisionStatus::NotRun);
     CHECK(vecStatus[2] == PrecisionStatus::NotRun);
+}
+
+// 20261012 ZJH Q6-T7 页面控制器（不起界面）：阈值与参数按工位存 <资产目录>/precision.json、切工位重读、新控制器读回；
+// 手工录入进结果、导出 Markdown + CSV 两份并记审计；没结果时不导出、说原因
+TEST_CASE("Q6-T7 page controller: per-station thresholds and params persist, manual entry, export and audit") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QStringList lstAudit;
+    PrecisionPageHooks h;
+    h.fnStations = [] {
+        QVector<PrecisionStationEntry> vec;
+        for (const char* sz : {"A", "B"}) {
+            PrecisionStationEntry e;
+            e.strName = QString::fromLatin1(sz);
+            PrecisionTarget t;
+            t.strStation = e.strName;
+            t.strLabel = e.strName;
+            e.vecTargets << t;
+            vec << e;
+        }
+        return vec;
+    };
+    h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/assets/") + s; };
+    h.fnReportsDir = [&dir] { return dir.path() + QStringLiteral("/reports"); };
+    h.fnOperator = [] { return QStringLiteral("tester"); };
+    h.fnAudit = [&lstAudit](const QString& strWhat, const QString&) { lstAudit << strWhat; };
+    int nPrepared = 0;   // 开跑前拍快照的次数（组合根的运行器 / 中枢指针只在界面线程查）
+    h.fnBeforeRun = [&nPrepared] { ++nPrepared; };
+    h.job.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* p, QString*) { p->dMaxUm = 4.0; return true; };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    REQUIRE(ctl.currentStation() == QStringLiteral("A"));
+    QString strErr;
+    PrecisionThresholds t = ctl.thresholds();
+    t.dFitRmsPx = 0.2;
+    REQUIRE_MESSAGE(ctl.setThresholds(t, &strErr), strErr.toStdString());
+    {   // 只改了阈值：新控制器就能从盘上读回（不能靠后面改参数那次顺带存——变异实测会被掩盖）
+        PrecisionPageController ctlProbe;
+        ctlProbe.setHooks(h);
+        ctlProbe.refreshStations();
+        CHECK(ctlProbe.thresholds().dFitRmsPx == doctest::Approx(0.2));
+    }
+    PrecisionParams p = ctl.params();
+    p.nRepeat = 20;
+    p.strFeatureNode = QStringLiteral("Mark");
+    REQUIRE_MESSAGE(ctl.setParams(p, &strErr), strErr.toStdString());
+    CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/A/precision.json")));
+    // 切到 B：B 没存过 → 缺省；切回 A → 读回
+    REQUIRE(ctl.selectStation(QStringLiteral("B")));
+    CHECK(ctl.thresholds().dFitRmsPx == doctest::Approx(0.1));
+    CHECK(ctl.params().nRepeat == 50);
+    REQUIRE(ctl.selectStation(QStringLiteral("A")));
+    CHECK(ctl.thresholds().dFitRmsPx == doctest::Approx(0.2));
+    CHECK(ctl.params().nRepeat == 20);
+    CHECK(ctl.params().strFeatureNode == QStringLiteral("Mark"));
+    // 新的控制器读同一个文件
+    PrecisionPageController ctl2;
+    ctl2.setHooks(h);
+    ctl2.refreshStations();
+    CHECK(ctl2.thresholds().dFitRmsPx == doctest::Approx(0.2));
+    CHECK(ctl2.params().nRepeat == 20);
+    // 手工录入 → 结果；导出两份；审计
+    ctl.enterManual(6.0, QStringLiteral("dial gauge"));
+    const PrecisionResult* pR = ctl.resultOf(PrecisionStep::Placement);
+    REQUIRE(pR != nullptr);
+    CHECK(pR->eStatus == PrecisionStatus::Pass);
+    QStringList lstFiles;
+    REQUIRE_MESSAGE(ctl.exportReport(ctl.defaultReportDir(), &lstFiles, &strErr), strErr.toStdString());
+    REQUIRE(lstFiles.size() == 2);
+    QFile fMd(lstFiles.at(0));
+    REQUIRE(fMd.open(QIODevice::ReadOnly));
+    const QString strMd = QString::fromUtf8(fMd.readAll());
+    CHECK(strMd.contains(QStringLiteral("dial gauge")));
+    CHECK(strMd.contains(QStringLiteral("tester")));
+    CHECK(lstAudit.contains(QStringLiteral("精度体检/改阈值")));
+    CHECK(lstAudit.contains(QStringLiteral("精度体检/手工录入")));
+    CHECK(lstAudit.contains(QStringLiteral("精度体检/导出报告")));
+    // 跑一步：开跑前拍了一次快照，结果回到结果表
+    REQUIRE_MESSAGE(ctl.runStep(PrecisionStep::HandEye, &strErr), strErr.toStdString());
+    QElapsedTimer tw;
+    tw.start();
+    while (ctl.busy() && tw.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    CHECK_FALSE(ctl.busy());
+    CHECK(nPrepared == 1);
+    REQUIRE(ctl.resultOf(PrecisionStep::HandEye) != nullptr);
+    CHECK(ctl.resultOf(PrecisionStep::HandEye)->eStatus == PrecisionStatus::Pass);
+    // B 一步都没测：不导出
+    REQUIRE(ctl.selectStation(QStringLiteral("B")));
+    CHECK_FALSE(ctl.exportReport(ctl.defaultReportDir(), &lstFiles, &strErr));
+    CHECK(strErr.contains(QStringLiteral("还没测过")));
 }

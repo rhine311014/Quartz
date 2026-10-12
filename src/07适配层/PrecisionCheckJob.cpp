@@ -104,6 +104,24 @@ PrecisionResult PrecisionRunner::run(PrecisionStep eStep, const PrecisionTarget&
         r.strDetail = QCoreApplication::translate("PrecisionCheckJob", "已中止");
         return r;   // 返回没测
     }
+    // 20261012 ZJH 装配对象上要拍照的步（1 / 2 / 3）也借中枢（裁定 Q6-R10）：位置工位约定只由引擎触发，诊断请求与生产动作
+    // 抢同一个工位会让生产那一拍被拒；借出期间 PLC / 手动动作回忙并点名「精度体检」，清楚。走位步在 runMotion 里自己借
+    const bool bCameraStep = eStep == PrecisionStep::Ods || eStep == PrecisionStep::StaticRepeat || eStep == PrecisionStep::FeatureFit;
+    bool bBorrowed = false;   // 这一步借了中枢（结束要还）
+    if (t.isAssembly() && bCameraStep) {
+        if (!m_hooks.fnBorrow || !m_hooks.fnGiveBack) {
+            r.eStatus = PrecisionStatus::Error;
+            r.strDetail = missingHook(m_hooks.fnBorrow ? "fnGiveBack" : "fnBorrow");
+            return r;   // 返回没测成：缺钩子
+        }
+        QString strErr;
+        if (!m_hooks.fnBorrow(t.strStation, &strErr)) {
+            r.eStatus = PrecisionStatus::Error;
+            r.strDetail = QCoreApplication::translate("PrecisionCheckJob", "借不到装配工位：%1").arg(strErr);
+            return r;   // 返回没测成：中枢在忙 / 被别人借走
+        }
+        bBorrowed = true;
+    }
     bool bOk = false;   // 这一步测成了没有
     switch (eStep) {
     case PrecisionStep::Ods: bOk = stepOds(t, &r); break;
@@ -116,6 +134,7 @@ PrecisionResult PrecisionRunner::run(PrecisionStep eStep, const PrecisionTarget&
     case PrecisionStep::HandEye: bOk = stepHandEye(t, &r); break;
     case PrecisionStep::Placement: break;   // 上面已返回
     }
+    if (bBorrowed) m_hooks.fnGiveBack(t.strStation);   // 还中枢（测成没测成都还）
     if (!bOk) {   // 没测成：状态记「没测成」，原因在各步写好的说明里
         r.eStatus = PrecisionStatus::Error;
         r.dValue = kNaN;
@@ -364,7 +383,7 @@ bool PrecisionRunner::runMotion(PrecisionStep eStep, const PrecisionTarget& t, c
             bOk = false;
             const QString strWarn = QCoreApplication::translate("PrecisionCheckJob", "回起始轴位 (%1, %2, %3) 失败：%4——平台停在半路，先手动回原位再生产")
                                         .arg(axisStart.dX, 0, 'f', 4).arg(axisStart.dY, 0, 'f', 4).arg(axisStart.dD, 0, 'f', 4).arg(strBack);
-            pR->strDetail = pR->strDetail.isEmpty() ? strWarn : pR->strDetail + QStringLiteral("；") + strWarn;
+            pR->strDetail = pR->strDetail.isEmpty() ? strWarn : pR->strDetail + QCoreApplication::translate("PrecisionCheckJob", "；") + strWarn;
         }
     }
     m_hooks.fnGiveBack(t.strStation);   // 还中枢
@@ -468,15 +487,21 @@ bool PrecisionRunner::stepRotation(const PrecisionTarget& t, const align::Axis3&
     const QPointF ptC = (arrCenter[0] + arrCenter[1]) / 2.0;   // 正反两次取平均
     const double dEccUm = std::hypot(ptC.x(), ptC.y()) * kUmPerMm;                                         // 偏心
     const double dCrossUm = std::hypot(arrCenter[0].x() - arrCenter[1].x(), arrCenter[0].y() - arrCenter[1].y()) * kUmPerMm;   // 正反互核
-    // 20261012 ZJH 不确定度 ≈ 平均后的坐标噪声 / 转角（弧度），见设计 Q6-R6
-    const double dUncUm = dSpreadMax / std::sqrt(static_cast<double>(nShots)) / (dTurn * kPi / 180.0) * kUmPerMm;
+    // 20261012 ZJH 不确定度（设计 Q6-R6）：读数的误差约「Mark 定位误差 / 转角（弧度）」，转角小时会被放大几十倍。两样里取大：
+    //   · 拍照散布 / √张数 / 转角——随机噪声那一份；
+    //   · 正反两次解出的中心之差的一半——定位器在 Mark 转过之后的系统偏差（模板没开角度搜索时常见；图像级仿真里实测
+    //     1° 时正反差 71 µm、4° 时 23 µm，随转角近似 1/θ 收敛）。它与方向成奇对称的那一份照不出来，报告里照实写
+    const double dUncSpreadUm = dSpreadMax / std::sqrt(static_cast<double>(nShots)) / (dTurn * kPi / 180.0) * kUmPerMm;
+    const double dUncUm = std::max(dUncSpreadUm, dCrossUm / 2.0);
     pR->dValue = dEccUm;
     pR->dLimit = m_thr.dEccentricityUm;
     pR->strUnit = QStringLiteral("µm");
     pR->eStatus = judge(pR->dValue, pR->dLimit);
     pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "真旋转中心偏离标定的旋转中心 (%1, %2) µm；正反 ±%3° 两次相差 %4 µm，估计不确定度约 %5 µm")
                         .arg(umText(ptC.x() * kUmPerMm), umText(ptC.y() * kUmPerMm)).arg(dTurn, 0, 'g', 4).arg(umText(dCrossUm), umText(dUncUm));
-    pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "起点 Mark (%1, %2) mm").arg(mmText(dP0x), mmText(dP0y))
+    pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "偏心 %1 µm，估计不确定度约 %2 µm（散布 %3 µm、正反差的一半 %4 µm 取大）")
+                       .arg(umText(dEccUm), umText(dUncUm), umText(dUncSpreadUm), umText(dCrossUm / 2.0))
+                << QCoreApplication::translate("PrecisionCheckJob", "起点 Mark (%1, %2) mm").arg(mmText(dP0x), mmText(dP0y))
                 << QCoreApplication::translate("PrecisionCheckJob", "+%1° 后 (%2, %3) mm，解出中心 (%4, %5) µm")
                        .arg(dTurn, 0, 'g', 4).arg(mmText(arrTurned[0].x()), mmText(arrTurned[0].y()))
                        .arg(umText(arrCenter[0].x() * kUmPerMm), umText(arrCenter[0].y() * kUmPerMm))
@@ -484,6 +509,13 @@ bool PrecisionRunner::stepRotation(const PrecisionTarget& t, const align::Axis3&
                        .arg(dTurn, 0, 'g', 4).arg(mmText(arrTurned[1].x()), mmText(arrTurned[1].y()))
                        .arg(umText(arrCenter[1].x() * kUmPerMm), umText(arrCenter[1].y() * kUmPerMm))
                 << QCoreApplication::translate("PrecisionCheckJob", "每个角度拍 %1 张取平均").arg(nShots);
+    // 20261012 ZJH 测不准：不确定度比阈值还大时，超差 / 通过都不可信——报「没测成」并说怎么办，别让现场按一个噪声读数去重标旋转中心
+    if (dUncUm > m_thr.dEccentricityUm) {
+        pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "测不准：估计不确定度约 %1 µm，比阈值 %2 µm 还大（正反 ±%3° 两次解出的中心差 %4 µm）。"
+                                                                          "加大转角（最大 10°）、多拍几张，或给 Mark 模板开角度搜索再测；这一次算出的偏心 %5 µm 只作参考")
+                            .arg(umText(dUncUm)).arg(m_thr.dEccentricityUm, 0, 'g', 4).arg(dTurn, 0, 'g', 4).arg(umText(dCrossUm), umText(dEccUm));
+        return false;   // 返回没测成：测不准
+    }
     return true;   // 返回测成
 }
 
@@ -532,7 +564,7 @@ bool PrecisionRunner::stepLinearity(const PrecisionTarget& t, const align::Axis3
         if (!vision::precision::stepLinearity(vecCmd, vecMeas, &sl, &strWhy)) return fnFail(strWhy);
         arrLin[nAxis] = sl.dLinearityPct;
         arrDead[nAxis] = sl.dDeadZone;
-        pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "%1 轴（命令→实测 µm）：%2").arg(QString::fromLatin1(arrAxis[nAxis]), lstRow.join(QStringLiteral("，")))
+        pR->lstData << QCoreApplication::translate("PrecisionCheckJob", "%1 轴（命令→实测 µm）：%2").arg(QString::fromLatin1(arrAxis[nAxis]), lstRow.join(QCoreApplication::translate("PrecisionCheckJob", "，")))
                     << QCoreApplication::translate("PrecisionCheckJob", "%1 轴：去程斜率 %2、回程斜率 %3、线性误差 %4%、死区 %5 µm")
                            .arg(QString::fromLatin1(arrAxis[nAxis])).arg(sl.dGainForward, 0, 'f', 4).arg(sl.dGainBackward, 0, 'f', 4)
                            .arg(sl.dLinearityPct, 0, 'f', 2).arg(umText(sl.dDeadZone));
@@ -614,6 +646,30 @@ bool PrecisionCheckJob::start(const PrecisionHooks& hooks, const PrecisionThresh
         }, Qt::QueuedConnection);
     });
     return true;   // 返回已开跑
+}
+
+bool PrecisionCheckJob::startWork(WorkFn fnWork, WorkDoneFn fnDone, QString* pErr) {
+    if (m_bBusy.load()) {
+        if (pErr) *pErr = QCoreApplication::translate("PrecisionCheckJob", "上一次体检还在跑");
+        return false;   // 返回拒绝：在跑
+    }
+    if (!fnWork) {
+        if (pErr) *pErr = QCoreApplication::translate("PrecisionCheckJob", "没有要做的事");
+        return false;   // 返回拒绝：空活
+    }
+    joinThread();   // 上一次的线程收尾
+    m_bAbort.store(false);
+    m_bBusy.store(true);
+    // 20261012 ZJH 作业线程上做完，把结论投回界面线程（以本对象为上下文；本对象析构时排队的调用一并作废）
+    m_thread = std::thread([this, fnWork = std::move(fnWork), fnDone = std::move(fnDone)]() {
+        bool bOk = false;
+        const QString strMsg = fnWork(m_bAbort, &bOk);
+        QMetaObject::invokeMethod(this, [this, fnDone, bOk, strMsg]() {
+            m_bBusy.store(false);   // 先放闲：回调里可以立刻再发起
+            if (fnDone) fnDone(bOk, strMsg);
+        }, Qt::QueuedConnection);
+    });
+    return true;   // 返回已开做
 }
 
 }   // namespace quartz::ui

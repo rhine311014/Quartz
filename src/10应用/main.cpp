@@ -54,6 +54,8 @@
 #include <QDoubleSpinBox>
 #include "RailBar.h"       // 20260930 ZJH 同上：按类型找到左栏工位/节点栏
 #include "Paths.h"
+#include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
+#include "PrecisionWiring.h"      // 20261012 ZJH Q6-T7：精度体检的组合根接线
 #include "PluginHost.h"
 #include "RunWindow.h"
 #include "SignalBridge.h"
@@ -1938,6 +1940,19 @@ int main(int argc, char* argv[]) {
         pWizard->setHooks(wizHooks);
         window.setAsmWizardPage(pWizard);
     }
+    // 20261012 ZJH Q6-T7 精度体检：接线（作业钩子接装配器、装配组合根、标定与资产目录；拆工位前先停体检）→ 页面控制器 → 调机态第四页。
+    // 声明顺序即析构倒序：控制器（含作业线程）先于接线析构，接线先于装配器 / 装配组合根析构（摘掉拆工位钩子）
+    quartz::app::PrecisionWiring precisionWiring(assembler, &asmAsm, solution, quartz::foundation::Paths::recipes(),
+                                                 quartz::foundation::Paths::root() + QStringLiteral("/reports/precision"));
+    precisionWiring.setEngineOwnedStations([&alignAsm] { return alignAsm.positionStations(); });   // 对位引擎独占触发的位置工位不列进体检
+    quartz::ui::PrecisionPageController precisionCtl;
+    precisionCtl.setHooks(precisionWiring.pageHooks(
+        [] { return quartz::ui::PermGuard::instance().user(); },   // 操作人（报告、金样）
+        [](const QString& strWhat, const QString& strDetail) { quartz::foundation::Audit::record(strWhat, QString(), strDetail); }));
+    precisionWiring.setStopper([pCtl = QPointer<quartz::ui::PrecisionPageController>(&precisionCtl)] {
+        if (pCtl) pCtl->abortAndWait();   // 拆工位前：中止并等作业线程收尾（走位步回起点、还中枢）
+    });
+    window.setPrecisionPage(new quartz::ui::PrecisionCheckPage(&precisionCtl));   // 运行画面认它作父（与模板制作页同一种交法）
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处
     window.setAlignTemplateEntriesFn([&solution](const QString& strWs) { return quartz::ui::bvTemplateEntries(solution.align, strWs); });  // 20261007 ZJH 对位面板右键菜单的入口
     QObject::connect(&alignWin, &quartz::ui::AlignWindow::templateEditRequested, &window, &quartz::ui::RunWindow::openBvTemplateEditor);  // 20261007 ZJH 对位窗口位置表的入口

@@ -163,6 +163,13 @@ public:
     bool start(const PrecisionHooks& hooks, const vision::precision::PrecisionThresholds& thr, const QVector<PrecisionTask>& vecTasks,
                ResultFn fnResult, ProgressFn fnProgress, DoneFn fnDone, QString* pErr);
     void abort() { m_bAbort.store(true); }   // 请求中止（当前这一拍做完就停；走位步照样回起点、还中枢）
+    void waitIdle() { joinThread(); }        // 等作业线程退出（先 abort 才不会久等）；之后排队的回调照常在界面线程跑
+
+    // 20261012 ZJH Q6-T7 在作业线程上做一件别的事（设为金样：取帧、量指标、存盘）。fnWork 在作业线程跑，*pbOk 写成没成，
+    // 返回一句话；fnDone 在界面线程拿到这两样。与 start 互斥（busy 时拒）
+    using WorkFn = std::function<QString(const std::atomic_bool& bAbort, bool* pbOk)>;
+    using WorkDoneFn = std::function<void(bool bOk, const QString& strMsg)>;
+    bool startWork(WorkFn fnWork, WorkDoneFn fnDone, QString* pErr);
 
 private:
     void joinThread();   // 等上一次的线程收尾

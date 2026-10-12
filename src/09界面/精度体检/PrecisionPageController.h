@@ -1,0 +1,122 @@
+#pragma once
+// ============================================================================
+// 20261012 ZJH Q6-T7 精度体检页的控制器（设计 docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md §0.6）。
+// 决策全在这里，页面（PrecisionCheckPage）只摆、只转发——照模板制作页（TemplatePageController / TemplatePage）的分法：
+//   · 工位与对象：检测工位一个对象；装配工位每个拍照位置一个对象（走位三步对装配工位、借它的中枢，用选中的位置看 Mark）；
+//   · 阈值与参数按工位存 <资产目录>/precision.json（阈值键在顶层，参数在 "params" 下）；改了就存（不要「应用」按钮）；
+//   · 结果按「对象 + 步」记最新一次；报告取当前工位的全部结果；
+//   · 跑：单步、「一键测纯视觉项」（1 / 2 / 3 / 5 里适用的，当前工位的全部对象）、A 面「金标巡检」（第 1 步 × 全部位置，结论交回看板）；
+//   · 设为金样（第 1 步）：取一帧、量指标、存金样——在作业线程上做，完了回界面线程；
+//   · 第 9 步手工录入、导出报告（Markdown + CSV）都记审计。
+// 线程：全部在界面线程；跑的事交给 PrecisionCheckJob（钩子在作业线程上调）
+// ============================================================================
+#include "GoldenSample.h"        // vision::precision::GoldenRoi
+#include "PrecisionCheckJob.h"   // PrecisionTarget / Hooks / Params / Job
+
+#include <QDateTime>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <functional>
+
+namespace quartz::ui {
+
+// 20261012 ZJH 体检页里的一个工位
+struct PrecisionStationEntry {
+    QString strName;                                                                              // 工位名
+    vision::precision::PrecisionStationKind eKind = vision::precision::PrecisionStationKind::Inspection;   // 装配 / 检测
+    QVector<PrecisionTarget> vecTargets;                                                          // 对象：检测 1 个；装配每个位置 1 个
+    QString strNote;                                                                              // 提醒（IO 触发的工位：体检要停线做）；空 = 没有
+};
+
+// 20261012 ZJH 页面要的外部服务（组合根注入）
+struct PrecisionPageHooks {
+    std::function<QVector<PrecisionStationEntry>()> fnStations;                       // 列工位（页面露面、方案换了时现取）
+    std::function<QString(const QString& strStation)> fnAssetsDir;                    // 工位的资产目录（precision.json 在这；空 = 方案没保存过）
+    std::function<QString()> fnReportsDir;                                            // 报告缺省目录
+    std::function<QString()> fnOperator;                                              // 当前操作人
+    std::function<void(const QString& strWhat, const QString& strDetail)> fnAudit;    // 记审计
+    std::function<void()> fnBeforeRun;                                                // 开跑前（界面线程）：组合根拍运行器 / 中枢的快照
+    PrecisionHooks job;                                                               // 作业钩子（取帧、诊断运行、走位……）
+};
+
+// 20261012 ZJH 参数 ↔ JSON（precision.json 的 "params"；缺键取缺省）
+QJsonObject precisionParamsToJson(const PrecisionParams& p);
+PrecisionParams precisionParamsFromJson(const QJsonObject& o);
+
+class PrecisionPageController : public QObject {
+    Q_OBJECT
+public:
+    explicit PrecisionPageController(QObject* pParent = nullptr);
+    ~PrecisionPageController() override;
+    void setHooks(PrecisionPageHooks hooks);
+    const PrecisionPageHooks& hooks() const { return m_hooks; }
+
+    // ---- 工位与对象 ----
+    void refreshStations();                                                // 重列工位（尽量保持当前选择）
+    const QVector<PrecisionStationEntry>& stations() const { return m_vecStations; }
+    bool selectStation(const QString& strName);                            // 选工位（读它的 precision.json）；不存在返回假
+    QString currentStation() const { return m_strStation; }
+    const PrecisionStationEntry* currentEntry() const;                     // 当前工位（没有 = 空）
+    bool selectTarget(int nIndex);                                         // 选对象（越界返回假）
+    int currentTargetIndex() const { return m_nTarget; }
+    const PrecisionTarget* currentTarget() const;                          // 当前对象（没有 = 空）
+
+    // ---- 适用性与结果（当前对象）----
+    bool applicable(vision::precision::PrecisionStep eStep, QString* pWhy) const;
+    const vision::precision::PrecisionResult* resultOf(vision::precision::PrecisionStep eStep) const;
+    const vision::precision::PrecisionResult* resultFor(const PrecisionTarget& t, vision::precision::PrecisionStep eStep) const;
+
+    // ---- 阈值与参数（当前工位；改了就存）----
+    const vision::precision::PrecisionThresholds& thresholds() const { return m_thr; }
+    bool setThresholds(const vision::precision::PrecisionThresholds& t, QString* pErr);
+    const PrecisionParams& params() const { return m_params; }
+    bool setParams(const PrecisionParams& p, QString* pErr);
+
+    // ---- 跑 ----
+    bool busy() const;
+    bool runStep(vision::precision::PrecisionStep eStep, QString* pErr);   // 当前对象测这一步
+    bool runPureVision(QString* pErr);                                     // 当前工位全部对象的 1 / 2 / 3 / 5（适用的）
+    // 20261012 ZJH A 面金标巡检：这个工位全部对象跑第 1 步，结论一句话交回（界面线程）
+    using PatrolDoneFn = std::function<void(const QString& strSummary, bool bAllPass)>;
+    bool runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr);
+    void abort();                                                          // 中止（走位步照样回起点、还中枢）
+    void abortAndWait();                                                   // 中止并等作业线程收尾（重装 / 停机前的拆工位钩子用）
+    bool setGolden(const vision::precision::GoldenRoi& roi, QString* pErr);   // 当前对象取一帧设为金样（异步，完了发 message / changed）
+    bool hasGolden() const;                                                // 当前对象有没有金样
+    void enterManual(double dJumpUm, const QString& strNote);              // 第 9 步手工录入（当前对象）
+
+    // ---- 报告 ----
+    vision::precision::PrecisionSession session() const;                  // 当前工位的结果（按对象、步号排）
+    QString defaultReportDir() const;
+    bool exportReport(const QString& strDir, QStringList* pFiles, QString* pErr);   // 写 <工位>_<时刻>.md / .csv，记审计
+
+signals:
+    void changed();                                      // 工位 / 对象 / 结果 / 阈值变了（页面重刷）
+    void message(const QString& strText, int nLevel);    // 提示（0 信息、1 警告、2 错误）
+    void busyChanged(bool bBusy);                        // 开跑 / 跑完
+
+private:
+    QString keyOf(const PrecisionTarget& t, vision::precision::PrecisionStep eStep) const;   // 结果表的键
+    QString configFile(const QString& strStation) const;                                      // <资产目录>/precision.json（空 = 没地方存）
+    void loadStationConfig();                                                                  // 读当前工位的阈值与参数
+    bool saveStationConfig(QString* pErr);                                                     // 存
+    bool startTasks(const QVector<PrecisionTask>& vecTasks, std::function<void(bool bAborted)> fnAfter, QString* pErr);
+    void storeResult(const PrecisionTarget& t, const vision::precision::PrecisionResult& r);
+
+    PrecisionPageHooks m_hooks;                         // 外部服务
+    QVector<PrecisionStationEntry> m_vecStations;       // 工位表
+    QString m_strStation;                               // 当前工位
+    int m_nTarget = 0;                                  // 当前对象下标
+    vision::precision::PrecisionThresholds m_thr;       // 当前工位的阈值
+    PrecisionParams m_params;                           // 当前工位的参数
+    QHash<QString, vision::precision::PrecisionResult> m_mapResults;   // 「工位|位置|步号」→ 最新结果
+    PrecisionCheckJob* m_pJob = nullptr;                // 作业（子对象）
+    QVector<PrecisionTarget> m_vecRunTargets;           // 这一次在跑的任务对应的对象（与任务同序）
+    bool m_bBusy = false;                               // 在跑（含设金样）
+};
+
+}   // namespace quartz::ui

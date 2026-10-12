@@ -62,6 +62,7 @@
 #include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+#include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
 #include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
@@ -150,6 +151,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         applyRoleLayout();
         enforceModeForRole();
         refreshWizardEntry();   // 20261011 ZJH Q2e-T6：顶栏第三段按新身份露 / 藏
+        refreshPrecisionEntry();   // 20261012 ZJH Q6-T7：体检入口按新身份露 / 藏
     });
     m_pStats = new StatsPanel(this);
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
@@ -282,6 +284,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pTplStatus->setStreakFn(fnStreak);
     // 20261011 ZJH Q3 评审修正 X-1 / S-1：入口一律排队连接——参数在发信号那一刻拷进事件，打开动作在双击回调返回之后才做（不在发信号的控件自己的信号里重摆它）
     connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun, Qt::QueuedConnection);
+    // 20261012 ZJH Q6-T7：看板的金标巡检（就地出结论）与精度体检（跳第四页），同样排队连接
+    connect(m_pAsmDashboard, &AsmDashboard::goldenPatrolRequested, this, &RunWindow::onGoldenPatrolRequested, Qt::QueuedConnection);
+    connect(m_pAsmDashboard, &AsmDashboard::precisionRequested, this, &RunWindow::openPrecisionPage, Qt::QueuedConnection);
     // 20261011 ZJH Q3-T6 现场改模板的三个入口：格子「改模板」、模板状态双击一行、看板模板行双击
     connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); }, Qt::QueuedConnection);
     connect(m_pTplStatus, &TemplateStatusPanel::editRequested, this, &RunWindow::openInPlaceTemplate, Qt::QueuedConnection);
@@ -1128,6 +1133,8 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowBar     = pEditor->toolBarWidget();
     wireWizardEntry();      // 20261011 ZJH Q2e-T6：向导页先到的话，这里接上入口
     refreshWizardEntry();
+    wirePrecisionEntry();   // 20261012 ZJH Q6-T7：体检页先到的话，这里接上入口
+    refreshPrecisionEntry();
     m_pFlowProps   = pEditor->propsWidget();
     // 20260922 ZJH 先统统认作 m_pPanelHost 的孩子并藏起来，与其余面板同一条纪律
     // （构造函数里对 m_pGrid/m_pRail 那批也是这么做的）。摆放一律交给 applyPanels
@@ -1253,9 +1260,78 @@ bool RunWindow::asmBriefOf(const QString& strStation, const QString& strNode, qu
 QWidget* RunWindow::setupCoverPage() const {
     if (m_nSetupPage == 1 && m_pTemplatePage) return m_pTemplatePage.data();   // 20261011 ZJH 模板制作
     if (m_nSetupPage == 2 && m_pAsmWizard) return m_pAsmWizard.data();          // 20261011 ZJH Q2e-T6：新建装配工位
+    if (m_nSetupPage == 3 && m_pPrecisionPage) return m_pPrecisionPage.data();  // 20261012 ZJH Q6-T7：精度体检
     return nullptr;                                                            // 20261011 ZJH 工作台
 }
 AsmWizardPage* RunWindow::asmWizardPage() const { return m_pAsmWizard.data(); }   // 20261011 ZJH Q2e-T6：向导页（用例与截图核对）
+PrecisionCheckPage* RunWindow::precisionPage() const { return m_pPrecisionPage.data(); }   // 20261012 ZJH Q6-T7：体检页（用例核对）
+
+// 20261012 ZJH Q6-T7：调机态第四页「精度体检」。同模板制作页：启动时认 m_pPanelHost 作父、藏起来，之后切页只做 removeWidget + hide / addWidget + show
+void RunWindow::setPrecisionPage(PrecisionCheckPage* pPage) {
+    m_pPrecisionPage = pPage;
+    if (!pPage) return;
+    pPage->setParent(m_pPanelHost);
+    pPage->hide();
+    connect(pPage, &PrecisionCheckPage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });   // 提示也进底栏
+    if (m_pTopBar) connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage, Qt::UniqueConnection);
+    wirePrecisionEntry();
+    refreshPrecisionEntry();
+}
+
+void RunWindow::wirePrecisionEntry() {
+    auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar);   // 编辑器顶栏（没接管编辑器 = 没有）
+    if (!pBar) return;
+    connect(pBar, &EditorToolBar::precisionCheckRequested, this, &RunWindow::onPrecisionRequested, Qt::UniqueConnection);
+}
+
+void RunWindow::onPrecisionRequested() {
+    if (!m_pPrecisionPage || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 只在调机态（入口也只在调机态露）
+    if (!PermGuard::instance().can(Capability::Calibrate)) return;                       // 第二道闸（入口按权限藏，这里再核一次）
+    setSetupPage(3);
+}
+
+void RunWindow::refreshPrecisionEntry() {
+    const bool bAvail = m_pPrecisionPage && PermGuard::instance().can(Capability::Calibrate);   // 接了体检页且有「做标定」能力（体检会走平台）
+    if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setPrecisionEntry(bAvail);
+    if (!bAvail && m_nSetupPage == 3) setSetupPage(0);   // 换了没有权限的人：别停在体检页
+}
+
+void RunWindow::openPrecisionPage(QString strStation) {
+    if (!m_pPrecisionPage) return;
+    // 20261012 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；体检会走平台，另要「做标定」能力
+    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
+        m_pFooter->showHint(tr("精度体检要进调机态：需要工程师或管理员登录"), 3000);
+        return;
+    }
+    if (!PermGuard::instance().require(Capability::Calibrate)) {
+        m_pFooter->showHint(tr("精度体检要「做标定」权限"), 3000);
+        return;
+    }
+    if (!bInSetup && !requireSolutionUnlock(tr("做精度体检"))) return;
+    if (!bInSetup) {
+        // 20261012 ZJH 进出调机态一律留痕（写明从看板跳过来的）
+        foundation::Audit::record(QStringLiteral("调机态（精度体检）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),   // i18n: skip
+                                  QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));
+        AppMode::instance().setMode(AppMode::Mode::Setup);   // modeChanged → applyAppMode 摆成调机态
+    }
+    setSetupPage(3);
+    m_pPrecisionPage->focusStation(strStation);
+}
+
+void RunWindow::onGoldenPatrolRequested(QString strStation) {
+    QPointer<AsmDashboard> pDash = m_pAsmDashboard;
+    PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr;
+    if (!pCtl) {
+        if (pDash) pDash->showGoldenResult(tr("没接上精度体检"), false);
+        return;
+    }
+    QString strErr;
+    // 20261012 ZJH 结论回看板（不跳页）；控制器在跑别的体检时直接说
+    if (!pCtl->runGoldenPatrol(strStation, [pDash](const QString& strText, bool bPass) { if (pDash) pDash->showGoldenResult(strText, bPass); }, &strErr)) {
+        if (pDash) pDash->showGoldenResult(strErr, false);
+    }
+}
 
 void RunWindow::setSolutionGate(SolutionGate* pGate) {
     m_pSolutionGate = pGate;
@@ -1307,10 +1383,12 @@ void RunWindow::setSetupPage(int nPage) {
     int nNew = 0;                                          // 20261011 ZJH 没有那一页就只有工作台
     if (nPage == 1 && m_pTemplatePage) nNew = 1;           // 20261011 ZJH 模板制作
     else if (nPage == 2 && m_pAsmWizard) nNew = 2;         // 20261011 ZJH Q2e-T6：新建装配工位
+    else if (nPage == 3 && m_pPrecisionPage) nNew = 3;     // 20261012 ZJH Q6-T7：精度体检
     if (m_pTopBar) m_pTopBar->setSetupPage(nNew);
     if (nNew == m_nSetupPage) return;
     m_nSetupPage = nNew;
     if (nNew == 2) m_pAsmWizard->enter(false);   // 20261011 ZJH Q2e-T6：有进行中的接着做，没有开一张空白（摆上屏之前刷好）
+    if (nNew == 3) m_pPrecisionPage->activate();   // 20261012 ZJH Q6-T7：重列工位（方案可能换过）
     if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
 }
 
@@ -1429,6 +1507,7 @@ void RunWindow::applyPanels() {
                                       m_pAsmBoard, m_pAsmTrace,                     // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
                                       m_pTemplatePage,                              // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
                                       m_pAsmWizard,                                 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+                                      m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
                                       m_pAsmDashboard, m_pTplStatus};               // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
     for (QWidget* w : vecAll) {
         if (!w) continue;
@@ -1876,7 +1955,8 @@ void RunWindow::placeSetupLayout() {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261011 ZJH 只管接管了编辑器的调机态
     // 20261011 ZJH Q2c-T9：子页「模板制作」——工作台的部件统统摘下藏起，模板制作页占满整块（12 × kLayoutRows）；
     // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
-    for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data())}) {   // 20261011 ZJH Q2e-T6：两张子页先摘下藏起
+    for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data()),
+                       static_cast<QWidget*>(m_pPrecisionPage.data())}) {   // 20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
         w->hide();

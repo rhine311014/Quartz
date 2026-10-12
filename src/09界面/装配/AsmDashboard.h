@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
 // 20261011 ZJH Q3-T5 装配看板（内建面板 asmBoard「装配看板」；设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2.1）。
-// 生产态右栏，自上而下：运行（单次触发、金标巡检 / 精度体检灰着写「Q6 提供」、品种下拉）、本节拍判定、世界引导量、运动输出、
+// 生产态右栏，自上而下：运行（单次触发、金标巡检 / 精度体检（20261012 ZJH Q6-T7 接上：巡检就地出结论、体检跳 B 面第四页）、品种下拉）、本节拍判定、世界引导量、运动输出、
 // 当前品种的模板、贴合残差散点（最近 50 件、±20 µm 门限框）、最近触发（双击跳 B 面看工步）。文字与算术都在 AsmDashboardRows（纯函数）。
 // 上屏时每 200 ms 取一次 fnStatus（同阶段板），追踪改动计数变了再取 fnTrace；模板行每 5 s 或宿主说「模板改了」时重算；下屏停。
 // 整块装在滚动区里（内容再长也不撑窗口）；运行时文字一律会让路的 chip 或折行。
@@ -62,6 +62,11 @@ public:
     QString goldenTip() const;
     bool diagEnabled() const;
     QString diagTip() const;
+    bool clickGolden();                  // 20261012 ZJH Q6-T7：与点「金标巡检」同一条路；灰着返回假
+    bool clickDiag();                    // 20261012 ZJH Q6-T7：与点「精度体检」同一条路；灰着返回假
+    // 20261012 ZJH Q6-T7：金标巡检的结论（宿主跑完交回；一直留着，直到下一次巡检）
+    void showGoldenResult(const QString& strText, bool bPass);
+    QString goldenResultText() const;
     QString hintText() const;            // 运行段下面那一行提示
 
 signals:
@@ -69,6 +74,10 @@ signals:
     void traceJumpRequested(const QString& strStation, quint64 nRunSeq);
     // 20261011 ZJH 双击模板一行：对这个工位「改模板」并选中这一条（Q3-T6 接）
     void templateEditRequested(const QString& strStation, const QString& strNode);
+    // 20261012 ZJH Q6-T7：点了「金标巡检」：宿主对这个装配工位全部位置跑第 1 步，结论经 showGoldenResult 交回（不跳页）
+    void goldenPatrolRequested(const QString& strStation);
+    // 20261012 ZJH Q6-T7：点了「精度体检」：宿主切调机态第四页并选中这个装配工位
+    void precisionRequested(const QString& strStation);
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：立刻取一次并开始定时
@@ -103,6 +112,8 @@ private:
     QPushButton* m_pBtnSingle = nullptr;      // 单次触发
     QPushButton* m_pBtnGolden = nullptr;      // 金标巡检（Q6）
     QPushButton* m_pBtnDiag = nullptr;        // 精度体检（Q6）
+    QLabel* m_pGoldenResult = nullptr;        // 20261012 ZJH Q6-T7：金标巡检的结论（折行；一直留着）
+    bool m_bPatrolling = false;               // 20261012 ZJH Q6-T7：巡检在跑（按钮灰着，等结论）
     QComboBox* m_pProduct = nullptr;          // 品种
     QLabel* m_pHint = nullptr;                // 运行段提示（折行）
     QLabel* m_pVerdictHead = nullptr;         // 判定大字
