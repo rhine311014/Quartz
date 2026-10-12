@@ -2367,6 +2367,25 @@
         </message>
     </context>
     <context>
+        <name>AsmDxf</name>
+        <message>
+            <source>工件外形文件「%1」不存在</source>
+            <translation>Workpiece outline file "%1" does not exist</translation>
+        </message>
+        <message>
+            <source>工件外形「%1」的点太多（超过 %2 个）：先在 CAD 里简化再导入</source>
+            <translation>Workpiece outline "%1" has too many points (more than %2): simplify it in CAD first</translation>
+        </message>
+        <message>
+            <source>工件外形「%1」读不出（只认 R12 / AC1009 的 DXF）：%2</source>
+            <translation>Workpiece outline "%1" cannot be read (only R12 / AC1009 DXF is supported): %2</translation>
+        </message>
+        <message>
+            <source>工件外形「%1」里没有可画的轮廓（认 LINE / POLYLINE / LWPOLYLINE / CIRCLE / ARC / ELLIPSE / SPLINE）</source>
+            <translation>Workpiece outline "%1" has no drawable contour (LINE / POLYLINE / LWPOLYLINE / CIRCLE / ARC / ELLIPSE / SPLINE are supported)</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmEwma</name>
         <message>
             <source>EWMA 的 λ 要在 0 到 1 之间（现在 %1）</source>
@@ -2509,6 +2528,306 @@
         <message>
             <source>第 %1 轮 · %2 · %3</source>
             <translation>Run %1 · %2 · %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMachine</name>
+        <message>
+            <source>相机「%1」的%2标定换算不出（单应矩阵奇异）：视野没画</source>
+            <translation>Camera "%1": the %2 calibration cannot be converted (singular homography); field of view not drawn</translation>
+        </message>
+        <message>
+            <source>相机「%1」的%2标定里没有图幅（重标一次后显示视野框）</source>
+            <translation>Camera "%1": the %2 calibration has no image size (recalibrate once to show the field-of-view box)</translation>
+        </message>
+        <message>
+            <source>相机「%1」的%2标定换算不出视野四角：只画基准点</source>
+            <translation>Camera "%1": the field-of-view corners of the %2 calibration cannot be converted; only the reference point is drawn</translation>
+        </message>
+        <message>
+            <source>相机「%1」没有标定：视野画不出</source>
+            <translation>Camera "%1" has no calibration: the field of view cannot be drawn</translation>
+        </message>
+        <message>
+            <source>相机「%1」没有对象那份标定：对象 Mark 画不出</source>
+            <translation>Camera "%1" has no object calibration: object marks cannot be drawn</translation>
+        </message>
+        <message>
+            <source>相机「%1」没有目标那份标定：目标 Mark 画不出</source>
+            <translation>Camera "%1" has no target calibration: target marks cannot be drawn</translation>
+        </message>
+        <message>
+            <source>点 %1 的%2 Mark 没画：位置表里没有这个点</source>
+            <translation>Point %1 %2 mark not drawn: the position table has no such point</translation>
+        </message>
+        <message>
+            <source>点 %1 的%2 Mark 没画：相机「%3」没有%2那份标定</source>
+            <translation>Point %1 %2 mark not drawn: camera "%3" has no %2 calibration</translation>
+        </message>
+        <message>
+            <source>点 %1 的%2 Mark 没画：换算不出（单应矩阵奇异）</source>
+            <translation>Point %1 %2 mark not drawn: cannot be converted (singular homography)</translation>
+        </message>
+        <message>
+            <source>还没有拍到 Mark（拍目标 / 拍对象之后显示）</source>
+            <translation>No marks yet (shown after shooting targets / objects)</translation>
+        </message>
+        <message>
+            <source>没有装配定义：示意画不出</source>
+            <translation>No assembly definition: the schematic cannot be drawn</translation>
+        </message>
+        <message>
+            <source>机台设置有误（%1）：机械手范围与工件外形不画</source>
+            <translation>Machine settings are invalid (%1): robot range and workpiece outline are not drawn</translation>
+        </message>
+        <message>
+            <source>工件外形读不出：%1</source>
+            <translation>Workpiece outline cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>还没有目标 Mark：工件外形先放在原点（拍目标之后跟到目标质心）</source>
+            <translation>No target marks yet: the workpiece outline sits at the origin (it follows the target centroid after shooting targets)</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMachinePanel</name>
+        <message>
+            <source>适配</source>
+            <translation>Fit</translation>
+        </message>
+        <message>
+            <source>把示意整个放进视图（同双击视图）</source>
+            <translation>Fit the whole schematic into the view (same as double-clicking it)</translation>
+        </message>
+        <message>
+            <source>工件外形（DXF）</source>
+            <translation>Workpiece outline (DXF)</translation>
+        </message>
+        <message>
+            <source>导入 DXF…</source>
+            <translation>Import DXF…</translation>
+        </message>
+        <message>
+            <source>选一个 R12 格式的 DXF：读得出才拷进工位数据目录，原文件以后删了也不影响</source>
+            <translation>Pick an R12 DXF: it is copied into the station data directory only if it can be read; deleting the original later does no harm</translation>
+        </message>
+        <message>
+            <source>清除</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>不再画工件外形（拷进来的文件留着）</source>
+            <translation>Stop drawing the workpiece outline (the copied file is kept)</translation>
+        </message>
+        <message>
+            <source>跟随目标 Mark 质心</source>
+            <translation>Follow target mark centroid</translation>
+        </message>
+        <message>
+            <source>勾上：DXF 原点放在目标 Mark 的质心（每次拍目标后跟着走）；不勾：用下面的 X / Y</source>
+            <translation>Checked: the DXF origin sits on the target mark centroid (follows it after each target shot); unchecked: use X / Y below</translation>
+        </message>
+        <message>
+            <source>X</source>
+            <translation>X</translation>
+        </message>
+        <message>
+            <source>Y</source>
+            <translation>Y</translation>
+        </message>
+        <message>
+            <source>转角</source>
+            <translation>Rotation</translation>
+        </message>
+        <message>
+            <source>机械手工作范围</source>
+            <translation>Robot working range</translation>
+        </message>
+        <message>
+            <source>显示</source>
+            <translation>Display</translation>
+        </message>
+        <message>
+            <source>按基座与内外径画圆环（机械手的正式定义在 Q9 接入）</source>
+            <translation>Draw a ring from the base and the inner / outer radius (the robot itself arrives in Q9)</translation>
+        </message>
+        <message>
+            <source>基座 X</source>
+            <translation>Base X</translation>
+        </message>
+        <message>
+            <source>基座 Y</source>
+            <translation>Base Y</translation>
+        </message>
+        <message>
+            <source>内径</source>
+            <translation>Inner radius</translation>
+        </message>
+        <message>
+            <source>外径</source>
+            <translation>Outer radius</translation>
+        </message>
+        <message>
+            <source>说明</source>
+            <translation>Note</translation>
+        </message>
+        <message>
+            <source>没有选中装配工位</source>
+            <translation>No assembly station selected</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给机台示意的入口</source>
+            <translation>Not connected: the composition root provides no machine schematic entry</translation>
+        </message>
+        <message>
+            <source>（没有缺的）</source>
+            <translation>(nothing missing)</translation>
+        </message>
+        <message>
+            <source>没导入</source>
+            <translation>Not imported</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给改机台设置的入口</source>
+            <translation>Not connected: the composition root provides no entry for changing machine settings</translation>
+        </message>
+        <message>
+            <source>没改成：%1</source>
+            <translation>Not changed: %1</translation>
+        </message>
+        <message>
+            <source>已改（写进方案，记了审计）</source>
+            <translation>Changed (written to the solution and audited)</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给导入 DXF 的入口</source>
+            <translation>Not connected: the composition root provides no DXF import entry</translation>
+        </message>
+        <message>
+            <source>没导入：%1</source>
+            <translation>Not imported: %1</translation>
+        </message>
+        <message>
+            <source>已导入「%1」</source>
+            <translation>Imported "%1"</translation>
+        </message>
+        <message>
+            <source>导入工件外形</source>
+            <translation>Import workpiece outline</translation>
+        </message>
+        <message>
+            <source>DXF 图纸 (*.dxf)</source>
+            <translation>DXF drawings (*.dxf)</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMachineRows</name>
+        <message>
+            <source>相机视野</source>
+            <translation>Camera field of view</translation>
+        </message>
+        <message>
+            <source>相机视野（目标那份标定）</source>
+            <translation>Camera field of view (target calibration)</translation>
+        </message>
+        <message>
+            <source>目标 Mark</source>
+            <translation>Target mark</translation>
+        </message>
+        <message>
+            <source>对象 Mark</source>
+            <translation>Object mark</translation>
+        </message>
+        <message>
+            <source>基线（mm）</source>
+            <translation>Baseline (mm)</translation>
+        </message>
+        <message>
+            <source>旋转中心（零位 / 最近拍照时）</source>
+            <translation>Rotation center (zero / last shot)</translation>
+        </message>
+        <message>
+            <source>旋转中心（零位）</source>
+            <translation>Rotation center (zero)</translation>
+        </message>
+        <message>
+            <source>运控平台 UVW（连接点，零位）</source>
+            <translation>Motion stage UVW (link points, zero)</translation>
+        </message>
+        <message>
+            <source>运控平台 θXY（零位）</source>
+            <translation>Motion stage θXY (zero)</translation>
+        </message>
+        <message>
+            <source>运控平台 XYθ（零位）</source>
+            <translation>Motion stage XYθ (zero)</translation>
+        </message>
+        <message>
+            <source>机械手工作范围</source>
+            <translation>Robot working range</translation>
+        </message>
+        <message>
+            <source>工件外形</source>
+            <translation>Workpiece outline</translation>
+        </message>
+        <message>
+            <source>视野 %1</source>
+            <translation>FOV %1</translation>
+        </message>
+        <message>
+            <source>Mark %1</source>
+            <translation>Marks %1</translation>
+        </message>
+        <message>
+            <source>基线 %1</source>
+            <translation>Baselines %1</translation>
+        </message>
+        <message>
+            <source>外形 %1 条</source>
+            <translation>Outline %1</translation>
+        </message>
+        <message>
+            <source>机械手范围</source>
+            <translation>Robot range</translation>
+        </message>
+        <message>
+            <source>X %1  Y %2 mm</source>
+            <translation>X %1  Y %2 mm</translation>
+        </message>
+        <message>
+            <source>%1 mm</source>
+            <translation>%1 mm</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMachineWiring</name>
+        <message>
+            <source>工位「%1」不在方案里</source>
+            <translation>Station "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>没有方案</source>
+            <translation>No solution</translation>
+        </message>
+        <message>
+            <source>要导入的文件「%1」不存在</source>
+            <translation>File to import "%1" does not exist</translation>
+        </message>
+        <message>
+            <source>文件「%1」太大（%2 MB，上限 20 MB）</source>
+            <translation>File "%1" is too large (%2 MB, limit 20 MB)</translation>
+        </message>
+        <message>
+            <source>建不了工位数据目录「%1」</source>
+            <translation>Cannot create the station data directory "%1"</translation>
+        </message>
+        <message>
+            <source>打不开「%1」：%2</source>
+            <translation>Cannot open "%1": %2</translation>
+        </message>
+        <message>
+            <source>拷不进工位数据目录（%1）</source>
+            <translation>Cannot copy into the station data directory (%1)</translation>
         </message>
     </context>
     <context>
@@ -3922,6 +4241,30 @@
         <message>
             <source>工位「%1」不是装配工位</source>
             <translation>Station "%1" is not an assembly station</translation>
+        </message>
+        <message>
+            <source>机台设置「%1」不是有限数</source>
+            <translation>Machine setting "%1" is not a finite number</translation>
+        </message>
+        <message>
+            <source>工件外形的摆放 (%1, %2) 超出 ±100000 mm</source>
+            <translation>Workpiece outline placement (%1, %2) exceeds ±100000 mm</translation>
+        </message>
+        <message>
+            <source>工件外形的转角 %1° 超出 ±360°</source>
+            <translation>Workpiece outline rotation %1° exceeds ±360°</translation>
+        </message>
+        <message>
+            <source>机械手基座 (%1, %2) 超出 ±100000 mm</source>
+            <translation>Robot base (%1, %2) exceeds ±100000 mm</translation>
+        </message>
+        <message>
+            <source>机械手范围要满足 0 ≤ 内径 &lt; 外径 ≤ 5000 mm（现在内径 %1、外径 %2）</source>
+            <translation>Robot range must satisfy 0 ≤ inner radius &lt; outer radius ≤ 5000 mm (now inner %1, outer %2)</translation>
+        </message>
+        <message>
+            <source>工件外形文件名「%1」只能是文件名（不能带路径）</source>
+            <translation>Workpiece outline file name "%1" must be a bare file name (no path)</translation>
         </message>
         <message>
             <source>工位「%1」不在方案里</source>
@@ -15688,6 +16031,22 @@ Not available now: %1</translation>
         <message>
             <source>品种</source>
             <translation>Product</translation>
+        </message>
+        <message>
+            <source>工步</source>
+            <translation>Steps</translation>
+        </message>
+        <message>
+            <source>工步卡片：头节点与各阶段的工步、卡槽</source>
+            <translation>Step cards: head node, steps and slots of each stage</translation>
+        </message>
+        <message>
+            <source>机台</source>
+            <translation>Machine</translation>
+        </message>
+        <message>
+            <source>机台示意：相机视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形</source>
+            <translation>Machine schematic: camera fields of view, marks, baselines, rotation center, motion stage, robot range, workpiece outline</translation>
         </message>
         <message>
             <source>没接上：组合根没给改表入口</source>

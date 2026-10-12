@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 15:35 - Q8-T6 译文、术语与 ADR 0015
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 机台示意新增界面文字英文译文 78 条（另有与别处同文的自动带上），i18n 已译 7102 / 未译 0 / 漏包 0；术语表加「机台系」「机台示意」「工件外形」；ADR 0015 记机台系以零位旋转中心为原点、示意只读标定与引擎变量、图幅存进标定、机台设置越界拒收不钳位
+- **关联功能**: Q8 机台示意（路线 Q8）
+
 ### 15:30 - Q8-T5 阶段板机台页与示意视图
 - **修改文件**: `src/09界面/装配/AsmMachineRows.h/.cpp`、`AsmMachineView.h/.cpp`、`AsmMachinePanel.h/.cpp`（新增）, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/10应用/AsmMachineWiring.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmMachineRows.cpp`（新增）, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增
