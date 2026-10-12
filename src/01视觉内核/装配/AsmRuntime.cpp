@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-5 装配运行时与运行时目录（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§5.8）
 #include "AsmRuntime.h"
+#include "AsmEwma.h"          // 20261012 ZJH Q7-T4：EWMA 偏置清零与判失效
 #include "Audit.h"            // 20261011 ZJH Q2a 评审 I3：改补偿量记审计
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
@@ -48,8 +49,11 @@ bool AsmRuntime::open(QStringList* pWarnings) {
             lstWarn << QCoreApplication::translate("AsmRuntime", "旧标定迁成新格式后落盘失败（%1）：这次照常用，下次启动再迁一次").arg(strErr);
         }
     }
-    for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 刚读进来：与盘上一致，不必再写
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）：当前品种的 EWMA 偏置不是在现在这份标定下学的 → 归零（立即落盘）。
+    // 放在记「与盘上一致」之后：落盘失败时归零那次改动要算没落盘，一轮收尾再落
+    dropStaleBias(&lstWarn);
+    for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
     return true;                           // 20261010 ZJH 读坏也照常能用
 }
@@ -101,6 +105,10 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr, AsmSource eSource) {
     m_vars.load(strName, &strWarn);
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 新品种刚读进来：与盘上一致
     if (!strWarn.isEmpty()) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, strWarn));   // i18n: skip（日志）
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）：新品种的 EWMA 偏置不是在现在这份标定下学的 → 归零、记审计、立即落盘，告警进日志
+    QStringList lstBias;   // 20261012 ZJH 归零的告警
+    dropStaleBias(&lstBias);
+    for (const QString& s : lstBias) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     ProductChangedFn fn;   // 20261010 ZJH 评审 I2：品种出口（锁外调）
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
@@ -237,6 +245,49 @@ qint64 AsmRuntime::latestCalibTsMs() const {
         if (m_calib.extraFor(pos.strCamera, pos.eRole, &ex)) nLatest = std::max(nLatest, ex.nTsMs);
     }
     return nLatest;   // 20261012 ZJH 返回最新的那次（都没标过 = 0）
+}
+
+bool AsmRuntime::clearBias(QString* pErr) {
+    if (m_vars.snapshot().ewma.isEmpty()) return true;   // 20261012 ZJH 本来就是零：不记不落（不加改动计数）
+    AsmEwmaState old;   // 20261012 ZJH 清零前（审计用）
+    // 20261012 ZJH 读与清在同一把锁里：工位线程这时正在复检更新，审计记的也就是清掉的那一份
+    m_vars.update([&old](AsmVarsData& d) {
+        old = d.ewma;
+        d.ewma = AsmEwmaState();   // 20261012 ZJH 整段归零
+    });
+    if (old.isEmpty()) return true;   // 20261012 ZJH 两步之间别处已经清了：没什么可记
+    asmEwmaAuditReset(m_strStation, m_vars.product(), old, QStringLiteral("清零"));   // i18n: skip（审计）
+    // 20261012 ZJH 立即落盘（同改补偿量：调机时清了就要留下）；落盘失败改动保留，说明交回
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "EWMA 偏置已清零，但落盘失败（%1）：下一轮收尾再落").arg(strSaveErr);
+        return false;
+    }
+    return true;   // 20261012 ZJH 成功
+}
+
+void AsmRuntime::dropStaleBias(QStringList* pWarnings) {
+    const AsmEwmaState old = m_vars.snapshot().ewma;   // 20261012 ZJH 刚读进来的那份
+    if (!asmEwmaLearned(old)) return;                   // 20261012 ZJH 没学过：没什么可作废
+    // 20261012 ZJH 对得上 = 就是在现在这份标定下学的，留着。对不上（之后又标过；或标定换回了旧的、时钟回拨后标过）一律作废——
+    // 只比「是不是同一份」，不比先后
+    const qint64 nLatest = latestCalibTsMs();           // 20261012 ZJH 现在这份标定的时刻
+    // 20261012 ZJH 标定库是空的（还没标、或标定文件读坏了）：先不判——文件修好换回来时 B 还能接着用；重新标定时存标定那一步会清当前品种
+    if (nLatest == 0) return;
+    if (old.nCalibTsMs == nLatest) return;
+    m_vars.update([](AsmVarsData& d) { d.ewma = AsmEwmaState(); });   // 20261012 ZJH 整段归零
+    asmEwmaAuditReset(m_strStation, m_vars.product(), old, QStringLiteral("清零（标定已换）"));   // i18n: skip（审计）
+    if (pWarnings) {
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」的 EWMA 偏置不是在现在这份标定下学的（B = %2，%3 件），已归零、重新学")
+                          .arg(m_vars.product(), asmEwmaBiasText(old.poseBias))
+                          .arg(old.nUpdates);
+    }
+    QString strErr;   // 20261012 ZJH 落盘失败的原因
+    if (m_vars.save(&strErr)) {
+        m_nSavedRevision.store(m_vars.revision());   // 20261012 ZJH 落了：与盘上一致
+    } else if (pWarnings) {
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "EWMA 偏置归零后落盘失败（%1）：一轮收尾再落").arg(strErr);
+    }
 }
 
 void AsmRuntime::setPersist(bool bOn) {

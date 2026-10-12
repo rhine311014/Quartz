@@ -1,6 +1,7 @@
 #include "AsmEwma.h"
 
 #include "AlignOutput.h"   // 20261012 ZJH align::productOffsetOutput（原始产品偏差 → 输出版）
+#include "Audit.h"         // 20261012 ZJH Q7-T4 foundation::Audit：归零记审计
 
 #include <QCoreApplication>
 #include <algorithm>
@@ -114,6 +115,20 @@ align::Pose asmEwmaEOfRaw(const align::Pose& poseProductRaw) {
 align::Pose asmEwmaBiasAsResidual(const align::Pose& poseBias, const align::PlatformParam& plat) {
     // 20261012 ZJH 不补偿时复检读到的 E ≈ B，即原始产品偏差 ≈ −B；再按输出版口径换（×轴向、XDPY 翻 Y）
     return align::productOffsetOutput(align::Pose{-poseBias.dX, -poseBias.dY, -poseBias.dDeg}, plat);   // 20261012 ZJH 返回与散点同口径的 B
+}
+
+bool asmEwmaLearned(const AsmEwmaState& s) {
+    // 20261012 ZJH 件数大于零或 B 不是零
+    return s.nUpdates > 0 || s.poseBias.dX != 0.0 || s.poseBias.dY != 0.0 || s.poseBias.dDeg != 0.0;
+}
+
+QString asmEwmaBiasText(const align::Pose& poseBias) {
+    return poseText(poseBias);   // 20261012 ZJH 同子步备注的写法
+}
+
+void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo) {
+    foundation::Audit::record(QStringLiteral("EWMA 偏置 %1/%2").arg(strStation, strProduct),                                 // i18n: skip（审计）
+                              QStringLiteral("B = %1，%2 件").arg(poseText(old.poseBias)).arg(old.nUpdates), strTo);   // i18n: skip（审计）
 }
 
 }   // namespace quartz::assembly

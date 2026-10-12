@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2a-T5 主干标定段的三个工步（见头文件；设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §4.2）
 #include "AsmToolsCalib.h"
 #include "AsmCalibCore.h"     // 走位序列、九点求解、按相机分组
+#include "AsmEwma.h"          // 20261012 ZJH Q7-T4：标定换了，当前品种的 EWMA 偏置归零
 #include "AsmReplay.h"        // 20261011 ZJH Q2a-T7 胶囊作用域、标定求解的字段
 #include "AsmStageMotion.h"   // 20261012 ZJH Q4 评审 A-2：走位点转不到的说法（asmStageInverseError）
 #include "AsmStepCore.h"      // capturePositions：一次并行拍指定的位置
@@ -425,6 +426,19 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
                 ++nInvalidated;
             }
         });
+    }
+    // 20261012 ZJH Q7-T4（设计 §6）：标定换了，当前品种的 EWMA 偏置是在旧标定下学的——归零、记审计、记子步。
+    // 别的品种在读入时按标定时刻判（裁定 Q7-R6）。内存里的标定已经换上，落盘失败也一样归零
+    const AsmEwmaState ewmaOld = pRt->vars().snapshot().ewma;   // 20261012 ZJH 归零前
+    if (!ewmaOld.isEmpty()) {
+        const qint64 nT0 = foundation::nowUs();                                  // 20261012 ZJH 子步开始
+        pRt->vars().update([](AsmVarsData& d) { d.ewma = AsmEwmaState(); });   // 20261012 ZJH 整段归零（落盘在一轮结束时）
+        asmEwmaAuditReset(pRt->station(), pRt->vars().product(), ewmaOld, QStringLiteral("清零（重新标定）"));   // i18n: skip（审计）
+        pRt->noteSub(nSeq, ctx.strNode,
+                     AsmTraceSub{++nRound, QCoreApplication::translate("AsmToolsCalib", "EWMA 偏置"), nT0, foundation::nowUs() - nT0, true,
+                                 QCoreApplication::translate("AsmToolsCalib", "标定换了，归零（B = %1，%2 件）")
+                                     .arg(asmEwmaBiasText(ewmaOld.poseBias))
+                                     .arg(ewmaOld.nUpdates)});
     }
     ctx.table().setScalar(ctx.strNode, QStringLiteral("key"), lstKeys);
     ctx.table().setScalar(ctx.strNode, QStringLiteral("invalidated"), {nInvalidated});

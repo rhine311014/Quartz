@@ -61,4 +61,13 @@ align::Pose asmEwmaEOfRaw(const align::Pose& poseProductRaw);
 // A 面散点上与残差点同口径地画 B 用
 align::Pose asmEwmaBiasAsResidual(const align::Pose& poseBias, const align::PlatformParam& plat);
 
+// 20261012 ZJH Q7-T4 B 学过没有：件数大于零或 B 不是零（只记了「最近一次 E」的不算——B 还是零，标定换了也没什么可作废）
+bool asmEwmaLearned(const AsmEwmaState& s);
+
+// 20261012 ZJH Q7-T4 B 的数字「(x, y, d°)」（4 位小数，不含文字；审计、告警、子步共用）
+QString asmEwmaBiasText(const align::Pose& poseBias);
+
+// 20261012 ZJH Q7-T4 归零记一条审计（照旧中文）：「EWMA 偏置 <工位>/<品种>」从「B = …，n 件」到 strTo（清零 / 清零（重新标定）/ 清零（标定已换））
+void asmEwmaAuditReset(const QString& strStation, const QString& strProduct, const AsmEwmaState& old, const QString& strTo);
+
 }   // namespace quartz::assembly

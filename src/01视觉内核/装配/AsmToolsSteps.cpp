@@ -323,21 +323,29 @@ void noteEwma(AsmRuntime& rt, abi::ToolContext& ctx, const align::Pose& poseProd
     align::Pose poseBias = v.ewma.poseBias;           // 20261012 ZJH 输出的 B（更新后的）
     if (bSettings && set.ewma.bOn) {
         const align::Pose poseE = asmEwmaEOfRaw(poseProductRaw);   // 20261012 ZJH E = 实际 − 理想
-        AsmEwmaStep step;                                          // 20261012 ZJH 这一次的结论
         // 20261012 ZJH 这一轮跑了闭环、闭环没成：放的不是瞄准点，这一件不进（只记最近一次 E）
         const QVariantList lstLoopOk = ctx.table().scalar(abi::ResultTable::keyOf(trunk::kLoop, QLatin1String(abi::kFieldOk)));
-        if (!lstLoopOk.isEmpty() && !lstLoopOk.first().toBool()) {
-            step = asmEwmaUpdate(v.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E
-            step.strWhy = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
-        } else {
-            step = asmEwmaUpdate(v.ewma, poseE, set.ewma, QDateTime::currentMSecsSinceEpoch());
-        }
-        if (step.bUsed) step.state.nCalibTsMs = rt.latestCalibTsMs();   // 20261012 ZJH B 跟着这份标定（读入别的品种时比它判失效）
-        rt.vars().update([&step](AsmVarsData& d) { d.ewma = step.state; });   // 20261012 ZJH 落盘在一轮结束时
+        const bool bLoopFailed = !lstLoopOk.isEmpty() && !lstLoopOk.first().toBool();   // 20261012 ZJH 闭环跑了且没成
+        const qint64 nCalibTs = rt.latestCalibTsMs();                // 20261012 ZJH B 跟着这份标定（锁外取：不在引擎变量的锁里碰标定库）
+        const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 更新时刻
+        AsmEwmaStep step;                                            // 20261012 ZJH 这一次的结论
+        align::Pose poseBefore;                                      // 20261012 ZJH 更新前的 B（子步备注）
+        // 20261012 ZJH 读改写在引擎变量的同一把锁里：界面线程这时点了「清零」，不会被这一件写回旧 B（清零在前 = 从零学这一件，在后 = 清掉）
+        rt.vars().update([&](AsmVarsData& d) {
+            poseBefore = d.ewma.poseBias;
+            if (bLoopFailed) {
+                step = asmEwmaUpdate(d.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E
+                step.strWhy = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
+            } else {
+                step = asmEwmaUpdate(d.ewma, poseE, set.ewma, nNowMs);
+            }
+            if (step.bUsed) step.state.nCalibTsMs = nCalibTs;   // 20261012 ZJH 读入别的品种时比它判失效
+            d.ewma = step.state;                                // 20261012 ZJH 落盘在一轮结束时
+        });
         bUsed = step.bUsed;
         poseBias = step.state.poseBias;
         // 20261012 ZJH 追踪子步：进了写 E 与 B 的前后（截了也说），没进写原因
-        QString strNote = step.bUsed ? QCoreApplication::translate("AsmToolsSteps", "E = %1，B %2 → %3").arg(poseText(poseE), poseText(v.ewma.poseBias), poseText(poseBias))
+        QString strNote = step.bUsed ? QCoreApplication::translate("AsmToolsSteps", "E = %1，B %2 → %3").arg(poseText(poseE), poseText(poseBefore), poseText(poseBias))
                                      : step.strWhy;
         if (step.bUsed && !step.strWhy.isEmpty()) strNote += QCoreApplication::translate("AsmToolsSteps", "；") + step.strWhy;
         rt.noteSub(ctx.pRun->nRunSeq, ctx.strNode,

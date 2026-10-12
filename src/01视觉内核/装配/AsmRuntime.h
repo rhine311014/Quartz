@@ -86,8 +86,11 @@ public:
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
     // 20261012 ZJH Q7：这个装配工位全部拍照位置里最新的那次标定时刻（墙钟毫秒；一个都没标过 = 0）。
-    // EWMA 偏置记下它；读入别的品种时比它判 B 是不是标定之前学的（裁定 Q7-R6）
+    // EWMA 偏置记下它；读入品种时比它判 B 是不是在现在这份标定下学的（裁定 Q7-R6）
     qint64 latestCalibTsMs() const;
+    // 20261012 ZJH Q7-T4 清零当前品种的 EWMA 偏置（检查器「清零」）：整段归零（B、件数、最近一次 E、两个时刻），记审计、立即落盘；
+    // 本来就是零的不记不落、返回 true。落盘失败时已清零、返回 false 并说明（下一轮收尾再落）。界面线程上调
+    bool clearBias(QString* pErr);
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
@@ -100,6 +103,9 @@ private:
         qint64                                 nFirstUs = -1;                  // 本轮第一个开跑节点的时刻
     };
     Pending& pendingOf(quint64 nRunSeq);   // 取 / 建（锁内调）
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）刚读进来的品种：EWMA 偏置学过、又不是在现在这份标定下学的 → 整段归零、记审计、立即落盘，
+    // 告警追加进 pWarnings。开机读当前品种、切品种读新品种之后各调一次
+    void dropStaleBias(QStringList* pWarnings);
 
     QString                            m_strStation;   // 工位名
     mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针
