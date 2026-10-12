@@ -721,6 +721,9 @@ add_executable(quartz_tests
     TestAsmTrunk.cpp
     # 20261010 ZJH Q1-3 引擎变量（往返、切品种、坏文件不覆盖、非有限数拒落盘、并发快照完整）与标定存取（往返逐位相同）
     TestAsmVars.cpp
+    # 20261012 ZJH Q7 贴后复检闭环（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：
+    # T1 EWMA 增量写法收敛到 d（经典写法停在 d / 2）、保护（合理范围、单次 / 总量限幅、非有限数）、口径换算、引擎变量往返
+    TestAsmEwma.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

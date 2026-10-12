@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 11:32 - Q7-T1 EWMA 偏置核心
+- **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`（新增）, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmEwma.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q7-recheck-ewma.md`（新增）, `docs/superpowers/research/2026-10-12-q7-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q7 贴后复检闭环开工。设计定口径：E = 实际 − 理想 = −P_raw（平台坐标系、BV 标准方向），B 存 E 的口径；增量写法 B_k = B_{k−1} + λ·E_k，复检在不含 B 的理想位置上算残差（只剔 B）——原稿的 (1−λ)B + λE 只收敛到 d/2、不剔 B 则线性发散（裁定 Q7-R1）；B 施加在目标侧、绕目标质心转（Q7-R2）；超出复检容差但在合理范围内的照进滤波（Q7-R3）；缺省关、关着的工位文件逐字节不变（Q7-R4）。本步：滤波核心 AsmEwma（增量更新、合理范围、单次 / 总量逐轴限幅、非有限数与设置不合法不进并说原因、E 与输出版残差口径换算）；引擎变量挂 EWMA 状态（B、件数、最近一次 E、更新时刻、对应标定时刻），JSON 键 ewma 只在有内容时写。用例 4 条：30 件收敛到 d（经典写法对照停在 d/2）、保护、口径、往返；10 处变异全红
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 11:16 - Q6 评审修正收尾
 - **修改文件**: `src/01视觉内核/体检/*`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/精度体检/*`, `src/10应用/PrecisionWiring.h/.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-rulings.md`（新增）, `HANDOFF.md`
 - **修改类型**: 修改 / 新增

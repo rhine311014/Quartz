@@ -4,6 +4,7 @@
 // 拍目标存下的 Mark 要等拍对象、计算时才用（一次触发只跑一个动作，ADR 0004），所以不能放在只活一轮的结果表里。
 // 线程：工位线程 update / save，界面线程 snapshot；全部在一把锁里，快照永远是某一次 update 之后的完整状态
 #include "AlignTypes.h"   // align::Axis3、Pose、OffsetEntry
+#include "AsmEwma.h"      // 20261012 ZJH Q7：EWMA 偏置的状态（按工位 × 品种存）
 #include <QJsonObject>
 #include <QMap>
 #include <QMutex>
@@ -46,6 +47,8 @@ struct AsmVarsData {
     bool               bHasResidual = false;   // 复检过
     align::Pose        poseResidual;    // 最近一次的复检残差
     align::Axis3       axisCurrent;     // 当前轴位（最近一次读到 / 下发到位的）
+    // 20261012 ZJH Q7 贴后复检闭环的 EWMA 偏置（B、件数、最近一次 E、时刻）。JSON 键 ewma，全零时不写（关着的工位文件逐字节不变，裁定 Q7-R4）
+    AsmEwmaState       ewma;
     QJsonObject        extra;           // 不认识的键（往返不丢）
 
     // 20261011 ZJH Q2a-T2 按组号取补偿：越界（含 −1）给零补偿

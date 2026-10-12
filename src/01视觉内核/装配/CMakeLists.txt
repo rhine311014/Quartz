@@ -14,6 +14,9 @@ add_library(quartz_assembly STATIC
     # 20261010 ZJH Q1-3 引擎变量（工位 × 品种落盘）与标定存取（按工位）
     AsmVars.h
     AsmVars.cpp
+    # 20261012 ZJH Q7 贴后复检闭环：EWMA 偏置的滤波与保护（纯逻辑）
+    AsmEwma.h
+    AsmEwma.cpp
     AsmCalibStore.h
     AsmCalibStore.cpp
     # 20261010 ZJH Q1-5 工步追踪环、运动输出接口、装配运行时与目录、主干头节点「动作」

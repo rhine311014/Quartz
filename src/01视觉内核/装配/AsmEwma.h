@@ -1,0 +1,64 @@
+#pragma once
+// ============================================================================
+// 20261012 ZJH Q7 贴后复检闭环——EWMA 偏置（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md；《机器视觉探索》§2.3）。
+// 20261012 ZJH 纯逻辑：滤波更新、保护（合理范围、单次 / 总量限幅）、口径换算。不碰引擎变量、不碰线程。
+//
+// 20261012 ZJH 口径（全部在平台坐标系、BV 标准方向：X 右、Y 下、D 顺时针为正；mm / °）：
+//   · E = 实际 − 理想 = −P_raw（对位求解的原始产品偏差 P_raw = 目标 − 对象），由复检在**不含 B** 的理想位置上算；
+//   · B_k = B_{k−1} + λ·E_k（增量写法，裁定 Q7-R1）。瞄准 理想 − B_{k−1}、实际落在瞄准 + d 时 E_k = d − B_{k−1}，B → d；
+//     原稿的 (1−λ)B + λE 配这个 E 只收敛到 d / 2；复检若不剔 B，E 恒等于 d、B 线性发散——两者缺一都不对；
+//   · 施加：目标整体做「−B」（补偿第⑥步），对象最后落在「理想 − B」。
+// ============================================================================
+#include "AlignTypes.h"   // 20261012 ZJH align::Pose、PlatformParam
+
+#include <QString>
+
+namespace quartz::assembly {
+
+// 20261012 ZJH 设置（补偿节点参数「EWMA 偏置」一组；改了就生效）
+struct AsmEwmaSettings {
+    bool bOn = false;            // 20261012 ZJH 开关（缺省关，裁定 Q7-R4）
+    double dLambda = 0.2;        // 20261012 ZJH λ（0 < λ ≤ 1；推荐 0.15–0.25）
+    double dRangeMm = 0.5;       // 20261012 ZJH 合理范围：E 的 X / Y 绝对值超过它这一件不进滤波（mm）
+    double dRangeDeg = 0.5;      // 20261012 ZJH 合理范围：E 的角度（°）
+    double dStepMm = 0.02;       // 20261012 ZJH 单次限幅：B 一次最多变多少（X / Y，mm）
+    double dStepDeg = 0.02;      // 20261012 ZJH 单次限幅：角度（°）
+    double dMaxMm = 0.1;         // 20261012 ZJH 总量限幅：|B| 的 X / Y 最多多少（mm）
+    double dMaxDeg = 0.1;        // 20261012 ZJH 总量限幅：角度（°）
+};
+
+// 20261012 ZJH 状态（引擎变量里按工位 × 品种存，落盘）
+struct AsmEwmaState {
+    align::Pose poseBias;        // 20261012 ZJH B：当前估计的系统偏差（E 的口径）
+    int nUpdates = 0;            // 20261012 ZJH 进过滤波的件数（清零时归 0）
+    bool bHasLast = false;       // 20261012 ZJH 有过一次复检的 E（进没进滤波都记）
+    align::Pose poseLastE;       // 20261012 ZJH 最近一次复检的 E
+    qint64 nUpdatedMs = 0;       // 20261012 ZJH 最近一次更新 B 的时刻（墙钟毫秒；0 = 没更新过）
+    qint64 nCalibTsMs = 0;       // 20261012 ZJH B 对应的标定时刻（标定库里最新的那次；读入别的品种时比它判失效，裁定 Q7-R6）
+    // 20261012 ZJH 全零（文件里不写这一段：关着的工位文件逐字节不变，裁定 Q7-R4）
+    bool isEmpty() const;
+};
+
+// 20261012 ZJH 一次更新的结论
+struct AsmEwmaStep {
+    AsmEwmaState state;          // 20261012 ZJH 更新后的状态（没进滤波时只改「最近一次 E」）
+    bool bUsed = false;          // 20261012 ZJH 这一件进了滤波
+    bool bClamped = false;       // 20261012 ZJH 截了（单次或总量）
+    QString strWhy;              // 20261012 ZJH 没进的原因 / 截了哪条（已翻译；进了且没截时空）
+};
+
+// 20261012 ZJH 设置的校验：λ 在 (0, 1]、合理范围与两种限幅都要是正数。不合法返回假并说原因
+bool asmEwmaSettingsValid(const AsmEwmaSettings& set, QString* pWhy);
+
+// 20261012 ZJH 更新一次：B_k = B_{k−1} + λ·E_k。非有限数、任一轴超出合理范围不进（只记「最近一次 E」）；
+// 增量逐轴截到单次限幅、结果逐轴截到总量限幅（截了在 strWhy 里说）。设置不合法当没开（不进、说原因）
+AsmEwmaStep asmEwmaUpdate(const AsmEwmaState& s, const align::Pose& poseE, const AsmEwmaSettings& set, qint64 nNowMs);
+
+// 20261012 ZJH 原始产品偏差（P_raw = 目标 − 对象）→ E（实际 − 理想）
+align::Pose asmEwmaEOfRaw(const align::Pose& poseProductRaw);
+
+// 20261012 ZJH B 换成复检对外残差的口径（输出版 P_out：×轴向、XDPY 翻 Y）——不补偿时复检会读到的残差。
+// A 面散点上与残差点同口径地画 B 用
+align::Pose asmEwmaBiasAsResidual(const align::Pose& poseBias, const align::PlatformParam& plat);
+
+}   // namespace quartz::assembly

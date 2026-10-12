@@ -175,6 +175,17 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     if (!putTriple(&oRes, QStringLiteral("pose"), poseResidual.dX, poseResidual.dY, poseResidual.dDeg, QStringLiteral("residual"), pErr)) return false;
     o.insert(QStringLiteral("residual"), oRes);
     if (!putTriple(&o, QStringLiteral("axisCurrent"), axisCurrent.dX, axisCurrent.dY, axisCurrent.dD, QString(), pErr)) return false;
+    // 20261012 ZJH Q7：EWMA 偏置段——全零不写（关着、从没进过滤波的工位文件逐字节不变）
+    if (!ewma.isEmpty()) {
+        QJsonObject oEwma;   // 20261012 ZJH EWMA 段
+        if (!putTriple(&oEwma, QStringLiteral("bias"), ewma.poseBias.dX, ewma.poseBias.dY, ewma.poseBias.dDeg, QStringLiteral("ewma"), pErr)) return false;
+        oEwma.insert(QStringLiteral("n"), ewma.nUpdates);                // 20261012 ZJH 进过滤波的件数
+        oEwma.insert(QStringLiteral("hasLast"), ewma.bHasLast);          // 20261012 ZJH 有过一次 E
+        if (!putTriple(&oEwma, QStringLiteral("lastE"), ewma.poseLastE.dX, ewma.poseLastE.dY, ewma.poseLastE.dDeg, QStringLiteral("ewma"), pErr)) return false;
+        oEwma.insert(QStringLiteral("tsMs"), static_cast<double>(ewma.nUpdatedMs));        // 20261012 ZJH 最近更新时刻
+        oEwma.insert(QStringLiteral("calibTsMs"), static_cast<double>(ewma.nCalibTsMs));   // 20261012 ZJH 对应的标定时刻
+        o.insert(QStringLiteral("ewma"), oEwma);
+    }
     *pOut = o;     // 20261010 ZJH 全部写成才交出
     return true;   // 20261010 ZJH 成功
 }
@@ -184,7 +195,8 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
     // 20261010 ZJH 认识的键；其余进 extra
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("targets"), QStringLiteral("objects"), QStringLiteral("offset"),
                                            QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent"),
-                                           QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset")};
+                                           QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset"),
+                                           QStringLiteral("ewma")};   // 20261012 ZJH Q7
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 留着
     }
@@ -221,6 +233,23 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
     if (!getBool(oRes, QStringLiteral("has"), QStringLiteral("residual"), &d.bHasResidual, pErr)) return false;
     if (!getTriple(oRes, QStringLiteral("pose"), QStringLiteral("residual"), &d.poseResidual.dX, &d.poseResidual.dY, &d.poseResidual.dDeg, pErr)) return false;
     if (!getTriple(o, QStringLiteral("axisCurrent"), QString(), &d.axisCurrent.dX, &d.axisCurrent.dY, &d.axisCurrent.dD, pErr)) return false;
+    // 20261012 ZJH Q7：EWMA 偏置段（没有 = 全零：老文件、没开过的工位）
+    QJsonObject oEwma;
+    if (!getObj(o, QStringLiteral("ewma"), QString(), &oEwma, pErr)) return false;
+    if (!getTriple(oEwma, QStringLiteral("bias"), QStringLiteral("ewma"), &d.ewma.poseBias.dX, &d.ewma.poseBias.dY, &d.ewma.poseBias.dDeg, pErr)) return false;
+    double dN = 0.0;   // 20261012 ZJH 件数（JSON 里是数）
+    if (!getNum(oEwma, QStringLiteral("n"), QStringLiteral("ewma"), &dN, pErr)) return false;
+    if (dN < 0.0 || dN > 2147483647.0 || dN != std::floor(dN)) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「ewma.n」应当是非负整数"));
+    }
+    d.ewma.nUpdates = static_cast<int>(dN);
+    if (!getBool(oEwma, QStringLiteral("hasLast"), QStringLiteral("ewma"), &d.ewma.bHasLast, pErr)) return false;
+    if (!getTriple(oEwma, QStringLiteral("lastE"), QStringLiteral("ewma"), &d.ewma.poseLastE.dX, &d.ewma.poseLastE.dY, &d.ewma.poseLastE.dDeg, pErr)) return false;
+    double dTs = 0.0, dCalibTs = 0.0;   // 20261012 ZJH 两个时刻（double 能精确存到 2^53 毫秒）
+    if (!getNum(oEwma, QStringLiteral("tsMs"), QStringLiteral("ewma"), &dTs, pErr)) return false;
+    if (!getNum(oEwma, QStringLiteral("calibTsMs"), QStringLiteral("ewma"), &dCalibTs, pErr)) return false;
+    d.ewma.nUpdatedMs = static_cast<qint64>(dTs);
+    d.ewma.nCalibTsMs = static_cast<qint64>(dCalibTs);
     *pOut = d;     // 20261010 ZJH 全部读成才交出
     return true;   // 20261010 ZJH 成功
 }
