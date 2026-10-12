@@ -2127,6 +2127,10 @@
             <translation>The solution has no comm channel yet: add a PLC channel to the solution's comm section first</translation>
         </message>
         <message>
+            <source>方案里还没有文本通道：先在方案的通信段（comm）里配一条 protocol.type = text 的通道（连机械手控制器）</source>
+            <translation>The solution has no text channel yet: first add a channel with protocol.type = text in the solution's communication section (comm), connected to the robot controller</translation>
+        </message>
+        <message>
             <source>没有方案</source>
             <translation>No solution</translation>
         </message>
@@ -2187,8 +2191,8 @@
             <translation>Robot</translation>
         </message>
         <message>
-            <source>机械手平台</source>
-            <translation>The robot platform</translation>
+            <source>机械手（文本协议）</source>
+            <translation>Robot (text protocol)</translation>
         </message>
         <message>
             <source>固定</source>
@@ -2237,6 +2241,10 @@
         <message>
             <source>OPC UA 触发</source>
             <translation>OPC UA triggering</translation>
+        </message>
+        <message>
+            <source>运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz</source>
+            <translation>Choose "Robot" as the motion stage first: the robot text protocol sends controller X / Y / Rz</translation>
         </message>
         <message>
             <source>仿真</source>
@@ -2288,6 +2296,18 @@
         <message>
             <source>平台</source>
             <translation>Stage</translation>
+        </message>
+        <message>
+            <source>机械手：文本通道 %1，目标换成控制器 X / Y / Rz 下发（%2）</source>
+            <translation>Robot: text channel %1; the target is sent as controller X / Y / Rz (%2)</translation>
+        </message>
+        <message>
+            <source>等到位行</source>
+            <translation>wait for the in-position line</translation>
+        </message>
+        <message>
+            <source>轮询到位</source>
+            <translation>poll for in-position</translation>
         </message>
         <message>
             <source>还没拍过照：没有当前轴位，只写目标</source>
@@ -2589,6 +2609,10 @@
             <translation>Machine settings are invalid (%1): robot range and workpiece outline are not drawn</translation>
         </message>
         <message>
+            <source>机械手平台按平台参数画工作范围：机台设置里的机械手范围不画</source>
+            <translation>A robot stage's working range is drawn from the stage parameters: the robot range in the machine settings is not drawn</translation>
+        </message>
+        <message>
             <source>工件外形读不出：%1</source>
             <translation>Workpiece outline cannot be read: %1</translation>
         </message>
@@ -2656,10 +2680,6 @@
             <translation>Rotation about the DXF origin (degrees, clockwise positive)</translation>
         </message>
         <message>
-            <source>按基座与内、外半径画圆环（机械手的正式定义在 Q9 接入）</source>
-            <translation>Draws a ring from the base and the inner / outer radius (the robot itself is defined in Q9)</translation>
-        </message>
-        <message>
             <source>机械手基座在机台系的 X（mm）</source>
             <translation>X of the robot base in the machine frame (mm)</translation>
         </message>
@@ -2708,6 +2728,10 @@
             <translation>Show</translation>
         </message>
         <message>
+            <source>按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；机械手平台的工作范围在平台参数里）</source>
+            <translation>Draws a ring from the base and the inner / outer radius (display only: for another robot nearby; a robot stage's working range is in the stage parameters)</translation>
+        </message>
+        <message>
             <source>基座 X</source>
             <translation>Base X</translation>
         </message>
@@ -2738,6 +2762,10 @@
         <message>
             <source>工位数据目录里的「%1」</source>
             <translation>"%1" in the station data directory</translation>
+        </message>
+        <message>
+            <source>机械手平台：工作范围按平台参数画（在新建装配工位的向导里改）</source>
+            <translation>Robot stage: the working range is drawn from the stage parameters (change it in the new assembly station wizard)</translation>
         </message>
         <message>
             <source>没接上：组合根没给改机台设置的入口</source>
@@ -2809,6 +2837,10 @@
         <message>
             <source>运控平台 XYθ（零位）</source>
             <translation>Motion stage XYθ (zero)</translation>
+        </message>
+        <message>
+            <source>运控平台 机械手 X / Y / Rz（零位）</source>
+            <translation>Motion stage robot X / Y / Rz (zero)</translation>
         </message>
         <message>
             <source>机械手工作范围</source>
@@ -2964,6 +2996,203 @@
         <message>
             <source>重放算不成：%1</source>
             <translation>Replay failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmRobotDrive</name>
+        <message>
+            <source>运动被中止：机械手可能还在走（视觉停不了机械手），等它停稳再操作</source>
+            <translation>Motion aborted: the robot may still be moving (vision cannot stop the robot); wait until it has stopped before operating</translation>
+        </message>
+        <message>
+            <source>机械手运动输出要 3 根实轴（X / Y / Rz），下发的目标有 %1 根</source>
+            <translation>The robot motion output needs 3 physical axes (X / Y / Rz); the target has %1</translation>
+        </message>
+        <message>
+            <source>机械手运动输出没有接文本通道</source>
+            <translation>The robot motion output has no text channel</translation>
+        </message>
+        <message>
+            <source>运动被中止</source>
+            <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>机械手没应答「%1」：%2（不重发）</source>
+            <translation>The robot did not answer "%1": %2 (not resent)</translation>
+        </message>
+        <message>
+            <source>机械手拒绝运动：%1</source>
+            <translation>The robot refused the move: %1</translation>
+        </message>
+        <message>
+            <source>机械手的应答看不懂（要「%1」开头）：%2</source>
+            <translation>Cannot understand the robot's reply (must start with "%1"): %2</translation>
+        </message>
+        <message>
+            <source>机械手运动出错：%1</source>
+            <translation>Robot motion error: %1</translation>
+        </message>
+        <message>
+            <source>机械手 %1 ms 内没报到位（等「%2」）</source>
+            <translation>The robot did not report in-position within %1 ms (waiting for "%2")</translation>
+        </message>
+        <message>
+            <source>没读到</source>
+            <translation>nothing read</translation>
+        </message>
+        <message>
+            <source>机械手 %1 ms 内没走到目标（最后读到 %2）</source>
+            <translation>The robot did not reach the target within %1 ms (last read %2)</translation>
+        </message>
+        <message>
+            <source>机械手没应答「%1」：%2</source>
+            <translation>The robot did not answer "%1": %2</translation>
+        </message>
+        <message>
+            <source>机械手拒绝读位姿：%1</source>
+            <translation>The robot refused to report its pose: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmRobotListener</name>
+        <message>
+            <source>请求里没有动作</source>
+            <translation>The request has no action</translation>
+        </message>
+        <message>
+            <source>请求最多三项（动作、品种、件号），收到 %1 项</source>
+            <translation>A request has at most three items (action, product, part number); got %1</translation>
+        </message>
+        <message>
+            <source>动作「%1」认不出（要 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB）</source>
+            <translation>Unknown action "%1" (expected 1–6 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB)</translation>
+        </message>
+        <message>
+            <source>品种「%1」要是非负整数（1 起，0 = 不换）</source>
+            <translation>Product "%1" must be a non-negative integer (from 1; 0 = no change)</translation>
+        </message>
+        <message>
+            <source>件号「%1」要是非负整数</source>
+            <translation>Part number "%1" must be a non-negative integer</translation>
+        </message>
+        <message>
+            <source>机器人请求监听已经在跑</source>
+            <translation>The robot request listener is already running</translation>
+        </message>
+        <message>
+            <source>%1 %2 → %3%4</source>
+            <translation>%1 %2 → %3%4</translation>
+        </message>
+        <message>
+            <source>（没发出去：%1）</source>
+            <translation> (not sent: %1)</translation>
+        </message>
+        <message>
+            <source>%1 %2 → 在做</source>
+            <translation>%1 %2 → in progress</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmRobotProtocol</name>
+        <message>
+            <source>机械手 MOVE 模板里的占位「{%1}」不认识（认得 {x} {y} {z} {rx} {ry} {rz}）</source>
+            <translation>Unknown placeholder "{%1}" in the robot MOVE template (known: {x} {y} {z} {rx} {ry} {rz})</translation>
+        </message>
+        <message>
+            <source>机械手 MOVE 模板少了占位「{%1}」</source>
+            <translation>The robot MOVE template is missing the placeholder "{%1}"</translation>
+        </message>
+        <message>
+            <source>「接了」应答</source>
+            <translation>"accepted" reply</translation>
+        </message>
+        <message>
+            <source>「拒了 / 出错」应答</source>
+            <translation>"refused / error" reply</translation>
+        </message>
+        <message>
+            <source>「到位」行</source>
+            <translation>"in position" line</translation>
+        </message>
+        <message>
+            <source>读位姿命令</source>
+            <translation>read-pose command</translation>
+        </message>
+        <message>
+            <source>位姿应答</source>
+            <translation>pose reply</translation>
+        </message>
+        <message>
+            <source>机械手协议的%1关键字不能空</source>
+            <translation>The %1 keyword of the robot protocol cannot be empty</translation>
+        </message>
+        <message>
+            <source>机械手位姿应答的字段「%1」不认识（认得 x y z rx ry rz，_ 表示不要）</source>
+            <translation>Unknown field "%1" in the robot pose reply (known: x y z rx ry rz; _ means skip)</translation>
+        </message>
+        <message>
+            <source>机械手位姿应答的字段「%1」出现了不止一次</source>
+            <translation>Field "%1" appears more than once in the robot pose reply</translation>
+        </message>
+        <message>
+            <source>机械手位姿应答的字段里少了「%1」</source>
+            <translation>The robot pose reply fields are missing "%1"</translation>
+        </message>
+        <message>
+            <source>机械手的恒定 Z / Rx / Ry 要是有限数</source>
+            <translation>The robot's constant Z / Rx / Ry must be finite numbers</translation>
+        </message>
+        <message>
+            <source>机械手协议的小数位 %1 不合法（要 0–6）</source>
+            <translation>Invalid decimals %1 in the robot protocol (must be 0–6)</translation>
+        </message>
+        <message>
+            <source>机械手的到位门限要在 (0, 10] 里（现在 %1 mm、%2°）</source>
+            <translation>The robot's in-position thresholds must be in (0, 10] (now %1 mm, %2°)</translation>
+        </message>
+        <message>
+            <source>机械手等应答的时限 %1 ms 不合法（要 50–2000：通道单次请求最长 2 秒）</source>
+            <translation>Invalid robot reply timeout %1 ms (must be 50–2000: a single channel request is at most 2 s)</translation>
+        </message>
+        <message>
+            <source>机械手轮询到位的周期 %1 ms 不合法（要 10–1000）</source>
+            <translation>Invalid robot in-position polling period %1 ms (must be 10–1000)</translation>
+        </message>
+        <message>
+            <source>机器人请求的关键字不能空</source>
+            <translation>The robot request keyword cannot be empty</translation>
+        </message>
+        <message>
+            <source>成功回复</source>
+            <translation>success reply</translation>
+        </message>
+        <message>
+            <source>NG 回复</source>
+            <translation>NG reply</translation>
+        </message>
+        <message>
+            <source>机器人请求的%1模板不能空</source>
+            <translation>The robot request %1 template cannot be empty</translation>
+        </message>
+        <message>
+            <source>机器人请求的%1模板里的占位「{%2}」不认识（认得 %3）</source>
+            <translation>Unknown placeholder "{%2}" in the robot request %1 template (known: %3)</translation>
+        </message>
+        <message>
+            <source>机器人请求回复的小数位 %1 不合法（要 0–6）</source>
+            <translation>Invalid decimals %1 in robot request replies (must be 0–6)</translation>
+        </message>
+        <message>
+            <source>机械手的位姿应答看不懂（要「%1」开头）：%2</source>
+            <translation>Cannot understand the robot's pose reply (must start with "%1"): %2</translation>
+        </message>
+        <message>
+            <source>机械手的位姿应答有 %1 个数，要 %2 个（%3）：%4</source>
+            <translation>The robot's pose reply has %1 numbers, %2 expected (%3): %4</translation>
+        </message>
+        <message>
+            <source>机械手的位姿应答第 %1 个数「%2」不是数：%3</source>
+            <translation>Number %1 "%2" in the robot's pose reply is not a number: %3</translation>
         </message>
     </context>
     <context>
@@ -3152,8 +3381,24 @@
     <context>
         <name>AsmStageMotion</name>
         <message>
+            <source>机械手</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
             <source>平台换算没有接实轴驱动</source>
             <translation>Stage conversion has no physical axis drive connected</translation>
+        </message>
+        <message>
+            <source>机械手逆解：%1离基座 %2 mm，不在工作范围 %3–%4 mm 里（够不着）</source>
+            <translation>Robot inverse kinematics: %1is %2 mm from the base, outside the working range %3–%4 mm (out of reach)</translation>
+        </message>
+        <message>
+            <source>拍照时的 TCP </source>
+            <translation>the TCP at shot time </translation>
+        </message>
+        <message>
+            <source>目标 TCP </source>
+            <translation>the target TCP </translation>
         </message>
         <message>
             <source>%1 逆解：拍照时的平台转角 %2° 超出允许的 ±%3°（算不出本次实轴增量）</source>
@@ -3821,6 +4066,10 @@
             <translation>Channel "%1" is not in the solution</translation>
         </message>
         <message>
+            <source>文本通道「%1」不在方案里</source>
+            <translation>Text channel "%1" is not in the solution</translation>
+        </message>
+        <message>
             <source>没有这个运动输出：%1</source>
             <translation>No such motion output: %1</translation>
         </message>
@@ -3968,12 +4217,20 @@
             <translation>The simulated stage of assembly station "%1" cannot reach its start pose: %2</translation>
         </message>
         <message>
+            <source>装配工位「%1」的运动输出走机械手：%2</source>
+            <translation>Assembly station "%1" sends its motion output to a robot: %2</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的运动输出通道「%2」不在方案里</source>
             <translation>Motion output channel "%2" of assembly station "%1" is not in the solution</translation>
         </message>
         <message>
             <source>装配工位「%1」的 PLC 命令字通道「%2」不在方案里</source>
             <translation>PLC command channel "%2" of assembly station "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的机器人请求：%2</source>
+            <translation>Robot requests of assembly station "%1": %2</translation>
         </message>
         <message>
             <source>动作进行中，跑完再改拍照位置表</source>
@@ -3990,6 +4247,30 @@
         <message>
             <source>装配工位「%1」动作进行中：跑完再改设置</source>
             <translation>Assembly station "%1" is running an action: change the settings after it finishes</translation>
+        </message>
+        <message>
+            <source>已连</source>
+            <translation>connected</translation>
+        </message>
+        <message>
+            <source>没连上</source>
+            <translation>not connected</translation>
+        </message>
+        <message>
+            <source>机械手运动：文本通道 %1 %2</source>
+            <translation>Robot motion: text channel %1 %2</translation>
+        </message>
+        <message>
+            <source>机器人请求：文本通道 %1 %2；%3</source>
+            <translation>Robot requests: text channel %1 %2; %3</translation>
+        </message>
+        <message>
+            <source>还没有请求</source>
+            <translation>no request yet</translation>
+        </message>
+        <message>
+            <source>最近一次 %1</source>
+            <translation>last %1</translation>
         </message>
         <message>
             <source>删掉的位置上挂着的卡槽跟着去掉了：%1</source>
@@ -4067,12 +4348,24 @@
             <translation>The joint point of UVW axis %1 must be finite</translation>
         </message>
         <message>
+            <source>机械手 %1 轴的方向只能是 1 或 −1（现在 %2）</source>
+            <translation>The robot %1 axis direction must be 1 or −1 (now %2)</translation>
+        </message>
+        <message>
             <source>θXY 平台 %1 轴的方向只能是 1 或 −1（现在 %2）</source>
             <translation>The direction of θXY stage axis %1 must be 1 or −1 (now %2)</translation>
         </message>
         <message>
             <source>UVW %1 轴的方向只能是 1 或 −1（现在 %2）</source>
             <translation>The direction of UVW axis %1 must be 1 or −1 (now %2)</translation>
+        </message>
+        <message>
+            <source>机械手工作范围要满足 0 ≤ 内半径 &lt; 外半径 ≤ %1 mm（现在内半径 %2、外半径 %3）</source>
+            <translation>The robot working range must satisfy 0 ≤ inner radius &lt; outer radius ≤ %1 mm (now inner %2, outer %3)</translation>
+        </message>
+        <message>
+            <source>机械手基座要是 ±%1 mm 以内的有限数（现在 X %2、Y %3）</source>
+            <translation>The robot base must be finite and within ±%1 mm (now X %2, Y %3)</translation>
         </message>
         <message>
             <source>运控平台的参数不合法</source>
@@ -4089,10 +4382,6 @@
         <message>
             <source>%1 的挂法「%2」不认识（affect / record）</source>
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
-        </message>
-        <message>
-            <source>运动输出方式「%1」不认识（none / sim / plc）</source>
-            <translation>Unknown motion output kind "%1" (none / sim / plc)</translation>
         </message>
         <message>
             <source>文字数组</source>
@@ -4113,10 +4402,6 @@
         <message>
             <source>UVW %1 轴与 %2 轴的连接点几何在 %3° 处有转折点，离允许转角 ±%4° 太近（要超过 %5°），正解可能不唯一：平台被推过允许转角时会拿镜像根冒充、转折点附近读数误差被放大——调整连接点或把允许转角收小</source>
             <translation>The joint point geometry of UVW axes %1 and %2 has a turning point at %3°, too close to the allowed rotation ±%4° (it must exceed %5°), so forward kinematics may not be unique: when the stage is pushed past the allowed rotation a mirror root is taken instead, and reading errors are amplified near the turning point; adjust the joint points or reduce the allowed rotation</translation>
-        </message>
-        <message>
-            <source>平台类型「%1」不认识（认得 XYD、UVW、DXY）</source>
-            <translation>Unknown stage type "%1" (known: XYD, UVW, DXY)</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）</source>
@@ -4195,8 +4480,20 @@
             <translation>Linear drive only applies to XYθ stages; a %1 stage must use direct drive</translation>
         </message>
         <message>
-            <source>%1 平台要有运动输出（仿真或 PLC）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
-            <translation>A %1 stage needs a motion output (simulated or PLC): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
+            <source>运动输出方式「%1」不认识（none / sim / plc / robot）</source>
+            <translation>Unknown motion output kind "%1" (none / sim / plc / robot)</translation>
+        </message>
+        <message>
+            <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
+            <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
+        </message>
+        <message>
+            <source>机械手</source>
+            <translation>Robot</translation>
+        </message>
+        <message>
+            <source>%1 平台要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
+            <translation>A %1 stage needs a motion output (simulated, PLC or robot): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
         </message>
         <message>
             <source>超限值必须是有限数</source>
@@ -4209,6 +4506,14 @@
         <message>
             <source>运动输出走 PLC 时要填通道名</source>
             <translation>PLC motion output needs a channel name</translation>
+        </message>
+        <message>
+            <source>运动输出走机械手时要填文本通道名</source>
+            <translation>A robot motion output needs a text channel name</translation>
+        </message>
+        <message>
+            <source>运动输出走机械手（文本协议）时运控平台要是机械手（现在是 %1）</source>
+            <translation>A robot (text protocol) motion output needs a robot motion stage (now %1)</translation>
         </message>
         <message>
             <source>运动输出的基址 %1 不合法</source>
@@ -4245,6 +4550,14 @@
         <message>
             <source>PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）</source>
             <translation>Invalid PLC command trigger poll period %1 ms (1–1000)</translation>
+        </message>
+        <message>
+            <source>机器人请求开着却没选文本通道</source>
+            <translation>Robot requests are on but no text channel is selected</translation>
+        </message>
+        <message>
+            <source>机器人请求与机械手运动输出不能用同一条文本通道「%1」（迟到的到位行会被当成请求、请求会被运动的应答吞掉；机器人程序开两个 socket）</source>
+            <translation>Robot requests and the robot motion output cannot share text channel "%1" (a late in-position line would be taken as a request, and a request would be swallowed as a motion reply; open two sockets in the robot program)</translation>
         </message>
         <message>
             <source>第 %1 个卡槽没有名字</source>
@@ -6653,6 +6966,14 @@
             <translation>Channel %1: unknown protocol.terminator "%2"; only CR / CRLF are accepted</translation>
         </message>
         <message>
+            <source>通道 %1：文本协议（text）只走 tcpClient / tcpServer 传输，收到「%2」</source>
+            <translation>Channel %1: the text protocol (text) only runs over tcpClient / tcpServer transports; got "%2"</translation>
+        </message>
+        <message>
+            <source>通道 %1：protocol.terminator 不认识「%2」，文本协议只接受 CRLF / CR / LF</source>
+            <translation>Channel %1: unknown protocol.terminator "%2"; the text protocol only accepts CRLF / CR / LF</translation>
+        </message>
+        <message>
             <source>comm.channels 必须是数组</source>
             <translation>comm.channels must be an array</translation>
         </message>
@@ -6717,8 +7038,8 @@
             <translation>Channel %1: transport.port is %2; it must be within %3–65535</translation>
         </message>
         <message>
-            <source>通道 %1：protocol.type 不认识「%2」，只接受 modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii</source>
-            <translation>Channel %1: unknown protocol.type "%2"; only modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii are accepted</translation>
+            <source>通道 %1：protocol.type 不认识「%2」，只接受 modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii / text</source>
+            <translation>Channel %1: unknown protocol.type "%2"; only modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii / text are accepted</translation>
         </message>
         <message>
             <source>通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」</source>
@@ -6742,6 +7063,10 @@
         <message>
             <source>从站通道：试跑不开监听（PLC 读写的是产线进程里的映像）</source>
             <translation>slave channel: trial runs do not start listening (the PLC reads and writes the register image held by the production process)</translation>
+        </message>
+        <message>
+            <source>文本通道（机械手）：试跑不连、不真发</source>
+            <translation>Text channel (robot): trial runs neither connect nor really send</translation>
         </message>
         <message>
             <source>监听型主站通道：试跑不开监听（会与产线抢端口）</source>
@@ -6769,6 +7094,10 @@
         <message>
             <source>未知通道类型</source>
             <translation>Unknown channel type</translation>
+        </message>
+        <message>
+            <source>通道 %1 不是文本通道（protocol.type 要是 text）</source>
+            <translation>Channel %1 is not a text channel (protocol.type must be text)</translation>
         </message>
     </context>
     <context>
@@ -11487,6 +11816,53 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>TextChannel</name>
+        <message>
+            <source>通道 %1 造不出传输</source>
+            <translation>Channel %1 cannot create its transport</translation>
+        </message>
+        <message>
+            <source>通道 %1 没连上</source>
+            <translation>Channel %1 is not connected</translation>
+        </message>
+        <message>
+            <source>通道 %1 是文本通道（一行一问一答），不读写字</source>
+            <translation>Channel %1 is a text channel (one line per request and reply); it does not read or write words</translation>
+        </message>
+        <message>
+            <source>通道 %1 上次停止时工作线程被强制终止（连接可能还占着），需重启进程</source>
+            <translation>The worker thread of channel %1 was force-terminated when it last stopped (the connection may still be held); restart the process</translation>
+        </message>
+        <message>
+            <source>通道 %1 工作线程启动失败</source>
+            <translation>Channel %1 worker thread failed to start</translation>
+        </message>
+        <message>
+            <source>文本通道 %1 起不来：%2</source>
+            <translation>Text channel %1 cannot start: %2</translation>
+        </message>
+        <message>
+            <source>通道 %1 未运行</source>
+            <translation>Channel %1 is not running</translation>
+        </message>
+        <message>
+            <source>通道 %1 未运行或正在停止</source>
+            <translation>Channel %1 is not running or is stopping</translation>
+        </message>
+        <message>
+            <source>通道 %1 的通道线程 %2 ms 内没轮到这一笔（没发出去）</source>
+            <translation>The thread of channel %1 did not get to this request within %2 ms (not sent)</translation>
+        </message>
+        <message>
+            <source>通道 %1 的通道线程卡住了（这一笔可能已经发出）</source>
+            <translation>The thread of channel %1 is stuck (this request may already have been sent)</translation>
+        </message>
+        <message>
+            <source>通道 %1 等应答超时（%2 ms；不重发）</source>
+            <translation>Channel %1 timed out waiting for a reply (%2 ms; not resent)</translation>
+        </message>
+    </context>
+    <context>
         <name>ToolHelpers</name>
         <message>
             <source>上游缺字段：%1</source>
@@ -12983,6 +13359,13 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>相机 %1 拒绝软触发（没在取流或相机报错）</source>
             <translation>Camera %1 rejected the software trigger (not grabbing or camera error)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::TextLineIo</name>
+        <message>
+            <source>文本通道「%1」没接上（方案里没有这条通道，或装配没成）</source>
+            <translation>Text channel "%1" is not connected (the solution has no such channel, or assembly failed)</translation>
         </message>
     </context>
     <context>
@@ -16069,8 +16452,12 @@ Not available now: %1</translation>
             <translation>Robot</translation>
         </message>
         <message>
-            <source>机器人请求在 Q9 接入</source>
-            <translation>Robot requests arrive in Q9</translation>
+            <source>没有机械手链路</source>
+            <translation>No robot link</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>品种</source>
@@ -16103,6 +16490,10 @@ Not available now: %1</translation>
         <message>
             <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
             <translation>Gate: lets this section run when the current action is one of those listed (a condition node whose parameters are generated with the trunk)</translation>
+        </message>
+        <message>
+            <source>这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）</source>
+            <translation>This assembly station has no robot link: the motion output does not go to a robot and robot requests are off (wizard step 1)</translation>
         </message>
         <message>
             <source>装配界面没接上组合根（无头或测试宿主）</source>
@@ -16347,6 +16738,46 @@ Not available now: %1</translation>
             <translation>Joint points are relative to the rotation center, Y up (BV convention); solving is done in the virtual XYθ and converted to each axis by inverse kinematics before sending</translation>
         </message>
         <message>
+            <source>机械手参数</source>
+            <translation>Robot parameters</translation>
+        </message>
+        <message>
+            <source>基座 X </source>
+            <translation>Base X </translation>
+        </message>
+        <message>
+            <source>机械手基座在控制器坐标里的 X（用基座坐标系时是 0）</source>
+            <translation>X of the robot base in controller coordinates (0 when using the base frame)</translation>
+        </message>
+        <message>
+            <source>基座 Y </source>
+            <translation>Base Y </translation>
+        </message>
+        <message>
+            <source>机械手基座在控制器坐标里的 Y（用基座坐标系时是 0）</source>
+            <translation>Y of the robot base in controller coordinates (0 when using the base frame)</translation>
+        </message>
+        <message>
+            <source>内半径 </source>
+            <translation>Inner radius </translation>
+        </message>
+        <message>
+            <source>TCP 离基座至少这么远（mm；SCARA 内侧够不着的那一圈）</source>
+            <translation>The TCP is at least this far from the base (mm; the unreachable inner ring of a SCARA)</translation>
+        </message>
+        <message>
+            <source>外半径 </source>
+            <translation>Outer radius </translation>
+        </message>
+        <message>
+            <source>TCP 离基座最多这么远（mm；样本上的工作半径）</source>
+            <translation>The TCP is at most this far from the base (mm; the working radius in the datasheet)</translation>
+        </message>
+        <message>
+            <source>平面机械手（SCARA，或锁住 Z、Rx、Ry 的六轴）当一台 XYθ 用：轴向按钮是控制器 X / Y / Rz 相对平台的方向；下发的目标离基座不在内、外半径之间就不下发（够不着）</source>
+            <translation>A planar robot (SCARA, or a six-axis robot with Z, Rx and Ry locked) is used as an XYθ: the sign buttons are the directions of controller X / Y / Rz relative to the platform; a target whose distance from the base is not between the inner and outer radius is not sent (out of reach)</translation>
+        </message>
+        <message>
             <source>拍照位置数 1–16（两行一个点：目标 + 对象；一台相机可以管几个位置）</source>
             <translation>Capture positions 1–16 (two rows per point: target + object; one camera can serve several positions)</translation>
         </message>
@@ -16387,12 +16818,52 @@ Not available now: %1</translation>
             <translation>Trigger source</translation>
         </message>
         <message>
+            <source>机器人请求</source>
+            <translation>Robot request</translation>
+        </message>
+        <message>
             <source>运动输出写目标轴位的通信通道</source>
             <translation>Comm channel the motion output writes the target axis positions to</translation>
         </message>
         <message>
             <source>运动输出</source>
             <translation>Motion output</translation>
+        </message>
+        <message>
+            <source>机械手协议</source>
+            <translation>Robot protocol</translation>
+        </message>
+        <message>
+            <source>下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值</source>
+            <translation>The command line for one move (without terminator): {x} {y} {rz} become controller X / Y / Rz, {z} {rx} {ry} become the constants below</translation>
+        </message>
+        <message>
+            <source>等到位行</source>
+            <translation>Wait for in-position line</translation>
+        </message>
+        <message>
+            <source>轮询位姿</source>
+            <translation>Poll the pose</translation>
+        </message>
+        <message>
+            <source>等到位行：控制器走到位后主动发一行到位关键字；轮询位姿：发读位姿命令，读回的位姿与目标差在门限内算到位</source>
+            <translation>Wait for in-position line: the controller sends a line with the in-position keyword after arriving; Poll the pose: send the read-pose command, and the move counts as arrived when the pose read back is within the thresholds of the target</translation>
+        </message>
+        <message>
+            <source>MOVE 模板</source>
+            <translation>MOVE template</translation>
+        </message>
+        <message>
+            <source>下发时恒定的 Z（mm；平面对位不动它）</source>
+            <translation>Constant Z sent with each move (mm; planar alignment does not change it)</translation>
+        </message>
+        <message>
+            <source>恒定的 Rx（度；六轴锁住姿态用）</source>
+            <translation>Constant Rx (degrees; locks the orientation of a six-axis robot)</translation>
+        </message>
+        <message>
+            <source>恒定的 Ry（度）</source>
+            <translation>Constant Ry (degrees)</translation>
         </message>
         <message>
             <source>下一步：生成主干</source>
@@ -16457,6 +16928,30 @@ Not available now: %1</translation>
         <message>
             <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
             <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
+        </message>
+        <message>
+            <source>机械手发请求的文本通道（不能与机械手运动输出同一条）</source>
+            <translation>The text channel the robot sends requests on (cannot be the robot motion output's channel)</translation>
+        </message>
+        <message>
+            <source>机械手发「%1 &lt;动作&gt; [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。模板在方案 robotReq 段里改</source>
+            <translation>The robot sends "%1 &lt;action&gt; [product] [part]" (action 1–6 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB); when done, vision replies "%2", or "%3" for NG / error / busy. The templates are edited in the solution's robotReq section</translation>
+        </message>
+        <message>
+            <source>连机械手控制器的文本通道</source>
+            <translation>The text channel to the robot controller</translation>
+        </message>
+        <message>
+            <source>走到位后控制器发「%1」</source>
+            <translation>the controller sends "%1" after arriving</translation>
+        </message>
+        <message>
+            <source>轮询发「%1」、回「%2 …」，与目标差在 %3 mm / %4° 内算到位</source>
+            <translation>polls with "%1" and gets "%2 …"; arrived when within %3 mm / %4° of the target</translation>
+        </message>
+        <message>
+            <source>回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）</source>
+            <translation>Reply "%1" = accepted, "%2" = refused; %3. No resend on timeout (a resend would make the robot do the same move twice)</translation>
         </message>
         <message>
             <source>；运控平台改了：已做的标定是按原来的平台标的，到第 3 步重标</source>
