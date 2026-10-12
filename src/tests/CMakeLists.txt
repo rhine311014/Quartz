@@ -748,6 +748,8 @@ add_executable(quartz_tests
     TestAsmPick.cpp
     # 20261013 ZJH Q9c-T3 拾取段（主干、动作 7 / 8、拍料写料表、拾取求解的示教 / 拾取 / 分槽 / 抓取位来源、引擎变量往返、拍照阶段、重放）
     TestAsmPickSection.cpp
+    # 20261013 ZJH Q9c-T5 拾取的仿真（步进场景 grasp 与「示教 → 换料 → 拾取 → 抓 → 放」端到端、渲染器料盘、图像级端到端）
+    TestAsmPickSim.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

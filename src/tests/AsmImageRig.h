@@ -46,8 +46,9 @@ struct AsmImageRig {
 
     // 20261010 ZJH 评审 I1 / I3：nSimDelayMs = 仿真平台每次运动的耗时（造「动作进行中」用）
     // 20261011 ZJH Q4-T5 stage = 物理平台（UVW / θXY）：定义里带上、逻辑轴向 +1（组合根据此包平台换算、仿真平台存实轴、场景按正解画）
+    // 20261013 ZJH Q9c-T5 bPick：加料盘相机（对着 (100, 50)）与一颗两个顶面 Mark 的料、两个料位置、开拾取段（拾取求解的参数在 start 之前改 sol）
     explicit AsmImageRig(int nPoints, bool bPlc = false, quint16 nPlcPort = 0, int nSimDelayMs = 0,
-                         const quartz::align::StageParam& stage = quartz::align::StageParam{}) {
+                         const quartz::align::StageParam& stage = quartz::align::StageParam{}, bool bPick = false) {
         using namespace quartz::assembly;
         REQUIRE(tmp.isValid());
         strRoot = tmp.path() + QStringLiteral("/recipes");
@@ -77,6 +78,31 @@ struct AsmImageRig {
         QJsonObject scene{{QStringLiteral("cameras"), arrCam}, {QStringLiteral("points"), arrPt},
                           {QStringLiteral("partError"), QJsonObject{{QStringLiteral("x"), 0.2}, {QStringLiteral("y"), -0.15}, {QStringLiteral("d"), 0.5}}},
                           {QStringLiteral("refDir"), QStringLiteral("scene/ref")}, {QStringLiteral("autoCalib"), true}};
+        if (bPick) {
+            // 20261013 ZJH Q9c-T5 料盘相机：12.8 × 9.6 mm 视野对着 (100, 50)，装歪 0.4°；料的两个顶面 Mark 在料坐标 (−32.5, −18.5)、(−24.5, −18.5)，
+            // 底面 Mark 就是点 1 的目标点 (−30, −20)（料坐标 = 放好时的世界坐标）；起始位姿：顶面中心落在 (100, 50)、转 3°
+            const QString strTray = QStringLiteral("料盘相机");
+            QJsonArray arrCam2 = scene.value(QStringLiteral("cameras")).toArray();
+            arrCam2.append(QJsonObject{{QStringLiteral("name"), strTray}, {QStringLiteral("folder"), strRoot + QStringLiteral("/scene/") + strTray},
+                                       {QStringLiteral("width"), 640}, {QStringLiteral("height"), 480}, {QStringLiteral("scale"), 0.02},
+                                       {QStringLiteral("rotDeg"), 0.4}, {QStringLiteral("centerX"), 100.0}, {QStringLiteral("centerY"), 50.0}});
+            scene.insert(QStringLiteral("cameras"), arrCam2);
+            scene.insert(QStringLiteral("trayParts"),
+                         QJsonObject{{QStringLiteral("camera"), strTray}, {QStringLiteral("x"), 100.0}, {QStringLiteral("y"), 50.0}, {QStringLiteral("deg"), 3.0},
+                                     {QStringLiteral("markPx"), 60.0},
+                                     {QStringLiteral("marks"), QJsonArray{QJsonObject{{QStringLiteral("x"), -32.5}, {QStringLiteral("y"), -18.5}},
+                                                                          QJsonObject{{QStringLiteral("x"), -24.5}, {QStringLiteral("y"), -18.5}}}}});
+            sol.cameras.insert(strTray, QJsonObject{{QStringLiteral("folder"), strRoot + QStringLiteral("/scene/") + strTray}, {QStringLiteral("loop"), true}});
+            for (int k = 1; k <= 2; ++k) {
+                AsmPosition pos;   // 20261013 ZJH 料 Mark k
+                pos.strName = QStringLiteral("料%1").arg(k);
+                pos.strCamera = strTray;
+                pos.eRole = AsmRole::Part;
+                pos.nPoint = k;
+                def.vecPositions.push_back(pos);
+            }
+            def.sections.bPick = true;
+        }
         def.stage = stage;                                                                                     // 20261011 ZJH Q4-T5 物理平台
         if (stage.eKind != quartz::align::StageKind::Xyd) def.platform.sign = quartz::align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1
         def.motion.eKind = AsmMotionKind::Sim;
@@ -111,11 +137,12 @@ struct AsmImageRig {
         for (const AsmPosition& pos : def.vecPositions) {
             namespace bv = quartz::tools::bv;
             const bool bTarget = pos.eRole == AsmRole::Target;
-            const QRectF r = sc.markRect(pos.nPoint, bTarget);
-            const quartz::align::Vec2 c = sc.markCenterPx(pos.nPoint, bTarget);
+            const bool bPart = pos.eRole == AsmRole::Part;   // 20261013 ZJH Q9c-T5 料按料盘的参考图配模板
+            const QRectF r = bPart ? sc.trayMarkRect(pos.nPoint) : sc.markRect(pos.nPoint, bTarget);
+            const quartz::align::Vec2 c = bPart ? sc.trayMarkCenterPx(pos.nPoint) : sc.markCenterPx(pos.nPoint, bTarget);
             bv::BvRoughTemplate t;
             t.mode = bv::BvRoughMode::Region;
-            t.strRefImage = sc.refImagePath(pos.nPoint, bTarget);
+            t.strRefImage = bPart ? sc.trayRefImagePath(pos.nPoint) : sc.refImagePath(pos.nPoint, bTarget);
             t.patternRect = bv::BvRect{r.x(), r.y(), r.width(), r.height()};
             t.bModelPointCustom = true;
             t.dModelX = c.dX;

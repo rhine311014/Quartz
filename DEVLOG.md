@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 07:01 - Q9c-T5 拾取的仿真
+- **修改文件**: `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`, `src/tests/TestAsmPickSim.cpp`（新增）、`AsmTestSupport.h`、`AsmImageRig.h`、`CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 图像级渲染器加料盘（场景 JSON `trayParts`：料盘相机、料的位姿、顶面 Mark 在料坐标里的位置；料坐标 = 放好时的世界坐标，底面 Mark 就是目标点）——料盘相机的图里画顶面 Mark、参考图 ref_tray_k；`graspTray(a)` 按 H0 = F(a)⁻¹ ∘ 料位姿把抓到手里的放偏量换成 partError、料从料盘上消失；`setTrayPose` 换一颗料；只拾取的场景（没有点、有料盘）也能读。步进场景加 `grasp`（抓走后那一点随平台走）；图像级夹具可开拾取（料盘相机、两个料位置、开拾取段）。用例 5 条：步进端到端两组（XYθ 引导 + 拾取、机械手贴装 + 拾取：示教 → 换料 → 拾取 → 抓 → 上看拍对象 → 拍目标 → 计算 → 放，抓到手里的相对位姿与示教时差 < 1e-6 mm、放好残差 < 5 µm / 0.005°）、渲染器料盘（JSON、graspTray 与步进模型一致、换料、坏场景拒）、图像级端到端（两点：料盘相机找料 → 拾取 → 抓 → 上看 + 下看放好，10 µm / 0.02° 内；料盘空了拾取回 NG）。单点开环放角度只到 0.18°（一颗 60 px 小 Mark 定角，现有图像级用例对单点也只给 0.1° 且是闭环）——改两点。变异 14 处全红；全量 3355 / 3355
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 06:42 - Q9c-T4 拾取回复与记抓取位
 - **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmRuntime.h/.cpp`、`AsmRobotListener.cpp`、`AsmToolsPick.cpp`, `src/tests/TestAsmTrigger.cpp`、`TestAsmPickSection.cpp`
 - **修改类型**: 新增 / 修改

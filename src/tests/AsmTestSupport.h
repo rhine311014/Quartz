@@ -183,6 +183,14 @@ struct AsmVirtualScene {
     }
     // 20261010 ZJH 对象与目标的最大残差（mm）与角差（度）
     void residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const;
+    // 20261013 ZJH Q9c-T5 平台在轴位 a 抓走料：料的世界位姿 (vPart, dPartDeg)，料上 vLocal（局部角 dLocalDeg）那一点从此随平台走——
+    // 写成点 nPoint 的对象 Mark（轴位 0 时 x0 = R(−s_D·a_d)(w − rotCenter(a)) + rc0，角 = 料角 + 局部角 − s_D·a_d）
+    void grasp(const quartz::align::Axis3& a, const quartz::align::Vec2& vPart, double dPartDeg, int nPoint, const quartz::align::Vec2& vLocal, double dLocalDeg) {
+        const quartz::align::Vec2 w = vPart + quartz::align::rotateDeg(vLocal, dPartDeg);   // 20261013 ZJH 那一点此刻的世界位置
+        const std::size_t k = static_cast<std::size_t>(nPoint - 1);
+        vecObject0[k] = quartz::align::rotateDeg(w - rotCenter(a), -sign.nD * a.dD) + vRc0;
+        vecObjectDeg0[k] = dPartDeg + dLocalDeg - sign.nD * a.dD;
+    }
 };
 
 // 20261010 ZJH 场景位置端口：位置工位名 → （相机, 点, 目标 / 对象）；按仿真平台的当前轴位从场景算 Mark 像素（替真的位置工位取图定位）
