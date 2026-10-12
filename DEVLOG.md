@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 12:21 - Q7-T6 译文、ADR 与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`（新增）, `CONTEXT.md`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增
+- **修改内容**: 译文 47 条（界面 28 条：看板 / 检查器 EWMA 一行与清零、滤波没进的原因、读入判失效的告警、复检 / 存标定子步；工具显示串 19 条：补偿节点「EWMA 偏置」一组参数、补偿与复检的 bias 输出字段），占位符逐条核；已译 6986 / 未译 0、插件显示串 1800 / 0、漏包 0。ADR 0014（增量写法 + 复检剔 B + B 扣在目标侧；考虑过的三种与代价）。术语表加「EWMA 偏置」。BV 差异登记 D-217（缺省关 = 与 BV 一致，开了 PLC 收到的目标轴位差 B）
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 12:15 - Q7-T5 EWMA 偏置上屏与清零
 - **修改文件**: `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增

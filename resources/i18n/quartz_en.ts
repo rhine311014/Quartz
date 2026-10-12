@@ -2306,12 +2306,63 @@
             <translation>Last %1 parts · %3 outside ±%2 µm · max |Δ| %4 µm</translation>
         </message>
         <message>
+            <source>EWMA 偏置没开：存着 B = %1（%2 件），开了才扣</source>
+            <translation>EWMA bias off: B = %1 is stored (%2 parts) and applied only when on</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置没开（补偿节点「EWMA 偏置」一组里开）</source>
+            <translation>EWMA bias off (turn it on in the "EWMA bias" group of the Compensate node)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置开着，还没学（复检逐件学）</source>
+            <translation>EWMA bias on, nothing learned yet (learned part by part at recheck)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置 B = %1 · %2 件</source>
+            <translation>EWMA bias B = %1 · %2 parts</translation>
+        </message>
+        <message>
             <source>单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）</source>
             <translation>Single trigger = "Full cycle": snap target → closed-loop alignment → recheck (same path as PLC command 5)</translation>
         </message>
         <message>
             <source>这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）</source>
             <translation>This station has no closed-loop section: a single trigger only sends "Calculate" (recomputes the output from the latest target / object marks, no capture, no motion)</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmEwma</name>
+        <message>
+            <source>EWMA 的 λ 要在 0 到 1 之间（现在 %1）</source>
+            <translation>EWMA λ must be between 0 and 1 (now %1)</translation>
+        </message>
+        <message>
+            <source>EWMA 的合理范围与限幅都要大于 0</source>
+            <translation>EWMA plausible range and limits must all be greater than 0</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置没开</source>
+            <translation>EWMA bias is off</translation>
+        </message>
+        <message>
+            <source>复检残差不是有限数，这一件不进滤波</source>
+            <translation>Recheck residual is not a finite number; this part is not fed to the filter</translation>
+        </message>
+        <message>
+            <source>残差 %1 超出合理范围（±%2 mm / ±%3°），这一件不进滤波</source>
+            <translation>Residual %1 is outside the plausible range (±%2 mm / ±%3°); this part is not fed to the filter</translation>
+        </message>
+        <message>
+            <source>单次更新与总量都截了（单次 ±%1 mm / ±%2°、总量 ±%3 mm / ±%4°）</source>
+            <translation>Both the per-part update and the total were clipped (per part ±%1 mm / ±%2°, total ±%3 mm / ±%4°)</translation>
+        </message>
+        <message>
+            <source>单次更新截到 ±%1 mm / ±%2°</source>
+            <translation>Per-part update clipped to ±%1 mm / ±%2°</translation>
+        </message>
+        <message>
+            <source>偏置截到总量限幅 ±%1 mm / ±%2°</source>
+            <translation>Bias clipped to the total limit ±%1 mm / ±%2°</translation>
         </message>
     </context>
     <context>
@@ -2521,6 +2572,18 @@
         <message>
             <source>等帧超时，这一轮没有跑</source>
             <translation>Timed out waiting for a frame; this cycle did not run</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置已清零，但落盘失败（%1）：下一轮收尾再落</source>
+            <translation>EWMA bias cleared, but saving failed (%1): it will be saved at the end of the next cycle</translation>
+        </message>
+        <message>
+            <source>品种「%1」的 EWMA 偏置不是在现在这份标定下学的（B = %2，%3 件），已归零、重新学</source>
+            <translation>The EWMA bias of product "%1" was not learned under the current calibration (B = %2, %3 parts); it has been reset and will be learned again</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置归零后落盘失败（%1）：一轮收尾再落</source>
+            <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
         </message>
         <message>
             <source>补偿行 %1 越界（组 0–%2、基础、目标）</source>
@@ -2835,6 +2898,14 @@
             <translation>Saved</translation>
         </message>
         <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
+        </message>
+        <message>
+            <source>标定换了，归零（B = %1，%2 件）</source>
+            <translation>Calibration changed; reset (B = %1, %2 parts)</translation>
+        </message>
+        <message>
             <source>标定已换上，但落盘失败（%1）：重启之后会丢，要重标</source>
             <translation>The new calibration is in use, but saving it failed (%1): it will be lost on restart and must be calibrated again</translation>
         </message>
@@ -2895,6 +2966,22 @@
         <message>
             <source>下发并等到位</source>
             <translation>Move and wait in position</translation>
+        </message>
+        <message>
+            <source>这一轮闭环没成，这一件不进 EWMA 滤波</source>
+            <translation>The closed loop did not succeed in this cycle; this part is not fed to the EWMA filter</translation>
+        </message>
+        <message>
+            <source>E = %1，B %2 → %3</source>
+            <translation>E = %1, B %2 → %3</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
         </message>
         <message>
             <source>残差 %1 超出容差</source>
@@ -3222,6 +3309,10 @@
         <message>
             <source>引擎变量「offsetGroups」有 %1 组，超过 %2 组</source>
             <translation>Engine variable "offsetGroups" has %1 groups, more than %2</translation>
+        </message>
+        <message>
+            <source>引擎变量「ewma.n」应当是非负整数</source>
+            <translation>Engine variable "ewma.n" must be a non-negative integer</translation>
         </message>
         <message>
             <source>写不了「%1」：%2</source>
@@ -15158,10 +15249,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Placement residuals (last %1 parts)</translation>
         </message>
         <message>
-            <source>EWMA 偏置跟踪在 Q7 提供</source>
-            <translation>EWMA bias tracking comes in Q7</translation>
-        </message>
-        <message>
             <source>最近触发（双击看工步）</source>
             <translation>Recent triggers (double-click for the steps)</translation>
         </message>
@@ -15188,6 +15275,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>装配看板 · %1</source>
             <translation>Assembly board · %1</translation>
+        </message>
+        <message>
+            <source>（散点上的十字 = 不扣 B 时复检会落的位置）</source>
+            <translation> (the cross on the scatter = where the recheck would land without subtracting B)</translation>
         </message>
         <message>
             <source>没接上：模板状态的来源还没给</source>
@@ -15231,6 +15322,18 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>补偿量（当前品种；改了就生效）</source>
             <translation>Offsets (current product; changes take effect immediately)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置（当前品种；复检学、计算扣）</source>
+            <translation>EWMA bias (current product; learned at recheck, subtracted at compute)</translation>
+        </message>
+        <message>
+            <source>清零</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>把当前品种学到的 B 与件数清掉（记审计、立即存盘）；重新标定会自动清</source>
+            <translation>Clear the B and part count learned for the current product (audited and saved at once); recalibration clears it automatically</translation>
         </message>
         <message>
             <source>上次用的参数（在「参数」页改，改了就生效）</source>
@@ -15307,6 +15410,18 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>装配工位没装配上：补偿量改不了（启动一次或重装之后再试）</source>
             <translation>The assembly station is not assembled: offsets cannot be changed (start once or rebuild, then try again)</translation>
+        </message>
+        <message>
+            <source>清零没接上（无头或测试宿主）</source>
+            <translation>Clear is not connected (headless or test host)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置已清零（已存盘、记审计）</source>
+            <translation>EWMA bias cleared (saved and audited)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置没清成：%1</source>
+            <translation>EWMA bias not cleared: %1</translation>
         </message>
         <message>
             <source>「%1」不是数</source>

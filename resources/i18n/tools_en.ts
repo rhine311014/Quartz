@@ -196,8 +196,16 @@
             <translation>Weight A</translation>
         </message>
         <message>
+            <source>B 一次最多变多少</source>
+            <translation>How much B may change per part</translation>
+        </message>
+        <message>
             <source>B 权重</source>
             <translation>Weight B</translation>
+        </message>
+        <message>
+            <source>B 的角度一次最多变多少</source>
+            <translation>How much the angle of B may change per part</translation>
         </message>
         <message>
             <source>B 节点上取角度的字段名，单位**度**：拟合直线是 phi，形状匹配是 angle</source>
@@ -342,6 +350,22 @@
         <message>
             <source>EAN-8 + 附加 5 位</source>
             <translation>EAN-8 Add-On 5</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置 D</source>
+            <translation>EWMA bias D</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置 X</source>
+            <translation>EWMA bias X</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置 Y</source>
+            <translation>EWMA bias Y</translation>
         </message>
         <message>
             <source>FFT 循环（快）</source>
@@ -758,6 +782,14 @@
         <message>
             <source>var_threshold 的 StdDevScale：阈值 = 当地均值 + 本系数×当地标准差，纹理越强要给得越大</source>
             <translation>StdDevScale of var_threshold: threshold = local mean + this factor × local standard deviation; the stronger the texture, the larger it must be</translation>
+        </message>
+        <message>
+            <source>|B| 的 X / Y 最多多少</source>
+            <translation>Maximum |B| in X / Y</translation>
+        </message>
+        <message>
+            <source>|B| 的角度最多多少</source>
+            <translation>Maximum |B| angle</translation>
         </message>
         <message>
             <source>① 左上 列</source>
@@ -1900,6 +1932,14 @@
             <translation>Min blob area</translation>
         </message>
         <message>
+            <source>单次限幅 D</source>
+            <translation>Step limit D</translation>
+        </message>
+        <message>
+            <source>单次限幅 XY</source>
+            <translation>Step limit XY</translation>
+        </message>
+        <message>
             <source>单点=只跟平移；点+角度=位置取 A、角度取 B 的角度字段；两点=位置取 A、角度由 A→B 连线定（可再校正尺度）。找圆的圆心、几何运算的交点都直接当「点」用——它们输出的就是 row/col</source>
             <translation>Single point = follows translation only; Point + angle = position from A, angle from the angle field of B; Two points = position from A, angle from the A→B line (scale can also be corrected). The circle center from Find Circle and the intersection from Geometry Calc can be used directly as a "point" — they output row/col.</translation>
         </message>
@@ -2280,6 +2320,14 @@
             <translation>Pass classes</translation>
         </message>
         <message>
+            <source>合理范围 D</source>
+            <translation>Plausible range D</translation>
+        </message>
+        <message>
+            <source>合理范围 XY</source>
+            <translation>Plausible range XY</translation>
+        </message>
+        <message>
             <source>同一台相机的目标标定照抄对象标定（目标与对象的 Mark 在同一高度时开着；不在同一高度要另标目标）</source>
             <translation>The target calibration of a camera is copied from its object calibration (keep on when the target and object Marks are at the same height; otherwise calibrate the target separately)</translation>
         </message>
@@ -2610,6 +2658,14 @@
         <message>
             <source>复检拍对象的等图超时</source>
             <translation>Timeout waiting for the object image during recheck</translation>
+        </message>
+        <message>
+            <source>复检残差 X / Y 超过它这一件不进滤波（没放好 / 认错了，不是系统偏差）</source>
+            <translation>A part whose recheck residual X / Y exceeds this is not fed to the filter (misplaced or misdetected, not a systematic offset)</translation>
+        </message>
+        <message>
+            <source>复检残差角度超过它这一件不进滤波</source>
+            <translation>A part whose recheck residual angle exceeds this is not fed to the filter</translation>
         </message>
         <message>
             <source>外</source>
@@ -3208,6 +3264,10 @@
             <translation>When on, the target is shifted as a whole by the target offset from the engine variables before solving (the object ends up at target + offset)</translation>
         </message>
         <message>
+            <source>开着时：每件复检的残差（实际 − 理想）按 B ← B + λ·E 学系统偏差，求解前目标整体扣掉 B；B 随品种存，在检查器里看与清零</source>
+            <translation>When on: each part's recheck residual (actual − ideal) teaches the systematic offset as B ← B + λ·E, and B is subtracted from the targets before solving; B is stored per product and can be viewed and cleared in the inspector</translation>
+        </message>
+        <message>
             <source>开运算</source>
             <translation>Opening</translation>
         </message>
@@ -3334,6 +3394,14 @@
         <message>
             <source>总是执行（还没设条件）</source>
             <translation>Always run (no condition set yet)</translation>
+        </message>
+        <message>
+            <source>总量限幅 D</source>
+            <translation>Total limit D</translation>
+        </message>
+        <message>
+            <source>总量限幅 XY</source>
+            <translation>Total limit XY</translation>
         </message>
         <message>
             <source>总长</source>
@@ -4590,6 +4658,10 @@
         <message>
             <source>每个量测扇区沿**法向**的搜索半长：期望椭圆与真实轮廓可能差多少，这个数就要罩得住</source>
             <translation>Search half-length of each measure sector along the **normal**: it must cover how far the real contour may be from the expected ellipse</translation>
+        </message>
+        <message>
+            <source>每件学多少（推荐 0.15–0.25；越大越快、越抖）</source>
+            <translation>How much to learn per part (0.15–0.25 recommended; larger is faster but noisier)</translation>
         </message>
         <message>
             <source>每条剖面长度</source>
@@ -6594,6 +6666,10 @@
         <message>
             <source>这一段长度沿哪个方向量的（0° = 水平沿列，逆时针为正，与拟合直线的角度同源）。非线性标定下横竖两个方向的比例并不相等，方向填错读数就偏</source>
             <translation>Direction along which this length was measured (0° = horizontal, along the columns; counterclockwise is positive; same convention as the Fit Line angle). Under nonlinear calibration the horizontal and vertical scales are not equal, so a wrong direction biases the reading</translation>
+        </message>
+        <message>
+            <source>进了 EWMA</source>
+            <translation>Fed to EWMA</translation>
         </message>
         <message>
             <source>连在本节点后面的节点都归它管：不放行时那一支整支不跑，记「不适用」，不算 NG。按同一个条件源分几支（正面 / 反面、型号 1 / 2）时，每支放一个条件节点</source>
