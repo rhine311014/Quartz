@@ -2,6 +2,18 @@
 
 ## [2026-10-13]
 
+### 04:19 - Q9b 收尾：译文、取舍记录与闸门
+- **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q9b-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正两批新增 / 改动的界面串英文译文 20 条（内核报错 4、向导与位置表 10、体检 4、组合根 1、体检页 1；整句作键，旧的短前缀不再认错改过的长句）；取舍记录入库（裁定 R1–R15、各 Task 记录、两份评审要点与处置）；交接改成 Q9b 全部完成。闸门：全目标干净重建 0 警告 0 错误；全量两遍 3312 / 3312；i18n 已译 7348 / 未译 0 / 漏包 0（插件显示串 1813 / 0）；节点健康 nodes=8 PASS
+- **关联功能**: Q9b 眼在手外标定完善与手眼反向验证（路线 Q9）
+
+### 03:51 - Q9b 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmPositionTable.cpp`, `src/09界面/精度体检/PrecisionCheckPage.cpp`、`PrecisionPageController.h/.cpp`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审员 B 的界面项。B-S1「全部开始」前先停定时器、生效草稿（刚敲完的基准位、刚读的当前位姿），还没生效就不发；B-I1 基准位数框同一个位置正在输入的不回填，换相机才强制回填（先收回焦点）；B-I2 勾上「单独基准位」先试读当前位姿，读不到时框里是填过的数照它写，都没有只勾界面、不写 (0, 0, 0°)，取消勾选留着框里的数；B-I3 标定点的悬停说明与第 3 步说明写明「要和这台相机生产时拍的 Mark 在同一高度」，同一台相机有对象位置又有标定点时对象行写「用标定点「X」标」；B-I4 还没建工位、名字是缺省的（目标N / 对象N / 标定点k / 位置k）时换用途名字跟着换；B-M1「读当前」按产线门控（发不了时灰着、悬停说原因），读的时候忙光标，组合根用守卫一定还中枢；B-M3 位置表用改写前的用途判点号框；B-M4 换回目标 / 对象补缺伴的点号（内核 asmPairPoint，两个界面共用）；B-M5 体检页第 6 步只有真走位才给步长与张数、0 显示「自动」、走位时阈值叫「最大偏差」；B-M6 几处措辞（不说行话、不用成功色、点名相机、不写路线代号、忙时提示不重复、补上标定点）。用例新增 3 条（补点号、缺省名字、用标定点标）、改 1 条（手眼行不写路线代号），界面场景 wizardcalibpoint / tablecalib / precision 加判据（敲完马上点全部开始、生效不了不发、正在输入的字不被冲掉、不写 (0,0,0)、读当前的门与忙光标、名字跟着换、补缺伴点号、表格灰着时点号不被改成 1、基准位跟着标定点换相机、体检页按走不走位给参数），变异 25 处全红（「位置表用改写前的用途判」起初存活：表格灰着时只换相机，对象行的点号新旧判据都不动、看不出差别——补「灰着时把对象行改成标定点、点号照样清 0」后转红）；全量 3312 条全过
+- **关联功能**: Q9b 收尾（路线 Q9）
+
 ### 03:23 - Q9b 评审修正第 1 批（内核）
 - **修改文件**: `src/01视觉内核/装配/AsmToolsCalib.cpp`、`AsmCalibCore.h/.cpp`、`AsmTrunk.cpp`、`AsmRobotDrive.h/.cpp`, `src/01视觉内核/对位/数学/AlignCalib.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`, `src/tests/TestAsmCalib.cpp`、`TestAlignCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotDrive.cpp`、`TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`
 - **修改类型**: 修改

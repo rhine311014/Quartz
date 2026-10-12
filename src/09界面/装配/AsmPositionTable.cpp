@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-14 拍照位置表（见头文件）
 #include "AsmPositionTable.h"
+#include "AsmCreate.h"     // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
 #include "AsmTrunk.h"      // positionStationName：新行的位置工位名
 #include "ElidedChip.h"    // 会让路的 chip：状态行
 #include "Theme.h"         // 主题令牌：错误色
@@ -148,7 +149,9 @@ void AsmPositionTable::rebuildRows() {
         pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
         // 20261012 ZJH Q9b-T3 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对
         pRole->addItem(tr("标定点"), static_cast<int>(assembly::AsmRole::Calib));
-        pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）"), Qt::ToolTipRole);
+        // 20261013 ZJH Q9b 评审 B-I3：写明同一高度
+        pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度"),
+                           Qt::ToolTipRole);
         pRole->setCurrentIndex(pRole->findData(static_cast<int>(p.eRole)));
         connect(pRole, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColRole, pRole);
@@ -194,14 +197,20 @@ void AsmPositionTable::readBack() {
         const bool bNew = isNewRow(r);             // 20261010 ZJH 先判（判据看位置工位名，下面可能改它）
         if (const QTableWidgetItem* pName = m_pTable->item(r, ColName)) p.strName = pName->text().trimmed();
         if (const auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColCamera))) p.strCamera = pCam->currentData().toString();
+        // 20261013 ZJH Q9b 评审 B-M3：改写之前的用途（原来拿点号框能不能点判「上次是不是标定点」，祖先控件灰掉时它恒为假）
+        const assembly::AsmRole eWas = p.eRole;
         if (const auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColRole))) p.eRole = static_cast<assembly::AsmRole>(pRole->currentData().toInt());
         if (auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(r, ColPoint))) {
             // 20261012 ZJH Q9b-T3 点号框跟用途：标定点固定 0、框灰掉；换回目标 / 对象回 1–8（程序化改，不算一次编辑）
             const bool bCalibRow = p.eRole == assembly::AsmRole::Calib;
-            if (pPoint->isEnabled() == bCalibRow) {
+            if ((eWas == assembly::AsmRole::Calib) != bCalibRow) {
+                // 20261013 ZJH Q9b 评审 B-M4：换回目标 / 对象时补缺伴的那个点号（原来一律给 1，常撞「点 1 有两个对象」）
+                assembly::AssemblyDef d;   // 20261013 ZJH 表上这一份
+                d.vecPositions = m_vecRows;
+                const int nPoint = bCalibRow ? 0 : assembly::asmPairPoint(d, r, p.eRole);
                 const QSignalBlocker blk(pPoint);
                 pPoint->setRange(bCalibRow ? 0 : 1, bCalibRow ? 0 : assembly::kAsmMaxPoints);
-                pPoint->setValue(bCalibRow ? 0 : 1);
+                pPoint->setValue(nPoint);
                 pPoint->setEnabled(!bCalibRow);
             }
             p.nPoint = pPoint->value();

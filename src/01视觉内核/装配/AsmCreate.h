@@ -46,6 +46,9 @@ bool sameStage(const align::StageParam& a, const align::StageParam& b);
 
 // 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板
+// 20261013 ZJH Q9b 评审 B-M4：第 nSkipRow 行换成目标 / 对象时该给的点号——别的行里缺这个用途的伴的最小点号（有目标没对象的点给对象…）；
+// 没有缺伴的给「最大点号 + 1」（不超过 8；表里还没有点给 1）；标定点给 0
+int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole);
 QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
 // 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道

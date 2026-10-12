@@ -86,6 +86,9 @@ public:
     // 20261012 ZJH Q9b-T3 标定基准位（挂在位置上，设计 §1.2）：按位置名设 / 清；没有这个位置返回假、不改
     bool setCalibBase(const QString& strPosition, const align::Axis3& axis);
     bool clearCalibBase(const QString& strPosition);
+    // 20261013 ZJH Q9b 评审 B-I4：第 nRow 行换成 eRole（点号 nPoint）后的缺省名字——现在的名字是缺省的（目标N / 对象N / 标定点k / 位置k）才换，
+    // 用户起过的名字不动（交回空）；新名字同 newRow 的规则（标定点按「标定点k」第一个空着的）
+    QString defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const;
     void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
     void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
     void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理；20261012 ZJH Q9a 机械手改控制器 X / Y / Rz 的方向）

@@ -1945,12 +1945,17 @@ int main(int argc, char* argv[]) {
             const QString strWho = QCoreApplication::translate("quartz::app::main", "向导读位姿");   // 20261012 ZJH 借用者
             QString strBusy;   // 20261012 ZJH 借不到的原因
             if (!pHub->borrow(strWho, &strBusy)) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位在忙：%1").arg(strBusy);
+                // 20261013 ZJH Q9b 评审 B-M6：中枢的原因自带「装配工位「X」…」，不再套一层
+                if (pErr) *pErr = strBusy.isEmpty() ? QCoreApplication::translate("quartz::app::main", "装配工位在忙") : strBusy;
                 return false;
             }
-            const bool bOk = pMotion->currentAxis(pOut, pErr);   // 20261012 ZJH 读
-            pHub->giveBack(strWho);                              // 20261012 ZJH 还
-            return bOk;
+            // 20261013 ZJH Q9b 评审 B-M1：一定还（读的时候抛了也还；借着不还产线就停死了）
+            struct GiveBack {
+                quartz::assembly::AsmTriggerHub* pHub;   // 20261013 ZJH 借的中枢
+                QString strWho;                           // 20261013 ZJH 借用者
+                ~GiveBack() { pHub->giveBack(strWho); }
+            } giveBack{pHub, strWho};
+            return pMotion->currentAxis(pOut, pErr);   // 20261012 ZJH 读
         };
         // 20261011 ZJH 有标定的「相机/用途」：装配上了取运行时手里那份（最新）；没装配上读盘（recipes/assembly/<工位>/calib.json）
         wizHooks.fnCalibKeys = [](const QString& strSt) {

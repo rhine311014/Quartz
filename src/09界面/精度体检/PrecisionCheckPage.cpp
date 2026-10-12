@@ -411,9 +411,12 @@ void PrecisionCheckPage::rebuildSide() {
     case PrecisionStep::HandEye:
         // 20261012 ZJH Q9b-T5 装配位置能走位时九宫格反向验证：步长 0 = 自动（视野短边 1/4，按 Mark 离图边的余量收小，再按标定走位步长 × 3 封顶）；
         // 检测工位读残差，没有参数
-        if (bAssembly) {
-            fnDblBox(tr("走位步长（mm，0 = 自动）"), 0.0, 50.0, 3, p.dHandEyeStepMm, [](PrecisionParams& q, double d) { q.dHandEyeStepMm = d; })
-                ->setObjectName(QStringLiteral("handEyeStep"));
+        // 20261013 ZJH Q9b 评审 B-M5：只有真走位（装配、Mark 随平台……）才给这两个参数；目标位置、检测工位读残差，给了也用不上
+        if (m_pCtl->handEyeWalks()) {
+            QDoubleSpinBox* pStep = fnDblBox(tr("走位步长（mm，0 = 自动）"), 0.0, 50.0, 3, p.dHandEyeStepMm,
+                                             [](PrecisionParams& q, double d) { q.dHandEyeStepMm = d; });
+            pStep->setObjectName(QStringLiteral("handEyeStep"));
+            pStep->setSpecialValueText(tr("自动"));   // 20261013 ZJH 0 显示成「自动」
             fnIntBox(tr("每点拍几张"), 1, 20, p.nHandEyeShots, [](PrecisionParams& q, int n) { q.nHandEyeShots = n; })
                 ->setObjectName(QStringLiteral("handEyeShots"));
         }
@@ -459,7 +462,9 @@ void PrecisionCheckPage::rebuildSide() {
         fnThrBox(tr("阈值：重投影 RMS（px）"), thr.dReprojRmsPx, 3, [](PrecisionThresholds& t, double d) { t.dReprojRmsPx = d; });
         break;
     case PrecisionStep::HandEye:
-        fnThrBox(tr("阈值：残差（µm）"), thr.dHandEyeUm, 2, [](PrecisionThresholds& t, double d) { t.dHandEyeUm = d; });
+        // 20261013 ZJH Q9b 评审 B-M5：走位时比的是最大偏差，不是拟合残差（阈值同一个数）
+        fnThrBox(m_pCtl->handEyeWalks() ? tr("阈值：最大偏差（µm）") : tr("阈值：残差（µm）"), thr.dHandEyeUm, 2,
+                 [](PrecisionThresholds& t, double d) { t.dHandEyeUm = d; });
         break;
     case PrecisionStep::RotationCenter:
         fnThrBox(tr("阈值：偏心（µm）"), thr.dEccentricityUm, 2, [](PrecisionThresholds& t, double d) { t.dEccentricityUm = d; });

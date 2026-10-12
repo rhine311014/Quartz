@@ -177,6 +177,11 @@ const PrecisionTarget* PrecisionPageController::currentTarget() const {
     return &pEntry->vecTargets[m_nTarget];   // 20261012 ZJH 返回当前对象
 }
 
+bool PrecisionPageController::handEyeWalks() const {
+    const PrecisionTarget* pT = currentTarget();   // 20261013 ZJH 当前对象
+    return pT && m_hooks.fnContext && vision::precision::precisionHandEyeWalks(m_hooks.fnContext(*pT));
+}
+
 bool PrecisionPageController::applicable(PrecisionStep eStep, QString* pWhy) const {
     const PrecisionTarget* pT = currentTarget();
     if (!pT) {

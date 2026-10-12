@@ -887,3 +887,29 @@ TEST_CASE("Q9b 评审 B-M2 改表时基准位跟着标定来源走：对象位�
     CHECK(pCal->axisCalibBase.dX == 3.0);
     CHECK_FALSE(pObjGot->bCalibBase);
 }
+
+TEST_CASE("Q9b 评审 B-M4 换回目标 / 对象补缺伴的点号：缺伴的最小点；都配齐给最大点号 + 1（不超过 8）；表里没有点给 1；标定点给 0；正在换的那一行不算") {
+    auto pos = [](const QString& strName, AsmRole eRole, int nPoint) {
+        AsmPosition p;
+        p.strName = strName;
+        p.strCamera = QStringLiteral("相机1");
+        p.eRole = eRole;
+        p.nPoint = nPoint;
+        return p;
+    };
+    AssemblyDef d;
+    d.vecPositions = {pos(QStringLiteral("目标1"), AsmRole::Target, 1), pos(QStringLiteral("对象1"), AsmRole::Object, 1),
+                      pos(QStringLiteral("目标2"), AsmRole::Target, 2), pos(QStringLiteral("标定1"), AsmRole::Calib, 0)};
+    CHECK(asmPairPoint(d, 3, AsmRole::Object) == 2);   // 20261013 ZJH 点 2 有目标没对象
+    CHECK(asmPairPoint(d, 3, AsmRole::Target) == 3);   // 20261013 ZJH 目标都配齐了：新的一点
+    CHECK(asmPairPoint(d, 3, AsmRole::Calib) == 0);    // 20261013 ZJH 标定点不配对
+    CHECK(asmPairPoint(d, 1, AsmRole::Object) == 1);   // 20261013 ZJH 正在换的就是对象1 那一行：它不算，点 1 缺对象
+    AssemblyDef e;
+    e.vecPositions = {pos(QStringLiteral("标定1"), AsmRole::Calib, 0)};
+    CHECK(asmPairPoint(e, 0, AsmRole::Target) == 1);   // 20261013 ZJH 表里还没有点
+    AssemblyDef f;   // 20261013 ZJH 8 点都配齐：不超过上限
+    for (int n = 1; n <= kAsmMaxPoints; ++n) {
+        f.vecPositions << pos(QStringLiteral("目标%1").arg(n), AsmRole::Target, n) << pos(QStringLiteral("对象%1").arg(n), AsmRole::Object, n);
+    }
+    CHECK(asmPairPoint(f, -1, AsmRole::Target) == kAsmMaxPoints);
+}

@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>   // QCoreApplication::translate：文字在产生处翻译
 #include <QDateTime>          // 标定时刻
+#include <QRegularExpression> // 20261013 ZJH Q9b 评审 B-I4：认缺省位置名
 #include <algorithm>          // std::clamp、std::any_of、std::max
 #include <cmath>              // std::abs
 
@@ -566,6 +567,10 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
             const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Object);   // 20261011 ZJH 标过没有
             r.bDone = pK != nullptr;
             r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做");
+            // 20261013 ZJH Q9b 评审 B-I3：这台相机有标定点时，标定来源静默换成了它——写明（对象位置的 Mark 不参与）
+            if (const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam); pSrc && pSrc->eRole == assembly::AsmRole::Calib) {
+                r.strStatus += QCoreApplication::translate("AsmWizardModel", "（用标定点「%1」标）").arg(pSrc->strName);
+            }
             bAllObjectDone = bAllObjectDone && r.bDone;
             fillBase(def, strCam, &r);   // 20261012 ZJH Q9b-T3 基准位挂在标定用的位置上（标定点优先）
             rows.push_back(r);
@@ -581,8 +586,9 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     AsmWizardCalibRow he;
     he.strTitle = QCoreApplication::translate("AsmWizardModel", "手眼标定");
     he.bCanCalib = false;
-    // 20261012 ZJH Q9b-T3 眼在手外的手眼标定就是上面的平台标定（机械手平台用读回轴位拟合）；眼在手上在 Q10（裁定 Q9b-R1）
-    he.strStatus = QCoreApplication::translate("AsmWizardModel", "眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上在 Q10 提供");
+    // 20261012 ZJH Q9b-T3 眼在手外的手眼标定就是上面的平台标定（机械手平台用读回轴位拟合）；眼在手上在 Q10（裁定 Q9b-R1）。
+    // 20261013 ZJH Q9b 评审 B-M6：给现场看的字不写路线代号
+    he.strStatus = QCoreApplication::translate("AsmWizardModel", "眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；相机装在机械手上（眼在手上）以后提供");
     rows.push_back(he);
     return rows;   // 20261011 ZJH 交回
 }
@@ -611,6 +617,31 @@ bool AsmWizardModel::clearCalibBase(const QString& strPosition) {
         return true;                              // 20261012 ZJH 改了
     }
     return false;   // 20261012 ZJH 没有这个位置
+}
+
+QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const {
+    if (nRow < 0 || nRow >= m_def.vecPositions.size()) return QString();   // 20261013 ZJH 越界
+    const QString strNow = m_def.vecPositions.at(nRow).strName;           // 20261013 ZJH 现在的名字
+    // 20261013 ZJH 缺省名字的样子（数据，不译）：目标N / 对象N / 标定点k / 位置k
+    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|位置)\\d+$"));   // i18n: skip（位置名是数据）
+    if (!s_reDefault.match(strNow).hasMatch()) return QString();          // 20261013 ZJH 用户起过的名字：不动
+    auto taken = [this, nRow](const QString& str) {
+        for (int i = 0; i < m_def.vecPositions.size(); ++i) {
+            if (i != nRow && m_def.vecPositions.at(i).strName == str) return true;   // 20261013 ZJH 别的行占着
+        }
+        return false;
+    };
+    QString strNew;   // 20261013 ZJH 新名字
+    if (eRole == assembly::AsmRole::Calib) {
+        for (int k = 1;; ++k) {   // 20261013 ZJH 「标定点k」第一个空着的
+            strNew = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
+            if (!taken(strNew)) break;
+        }
+    } else {
+        strNew = (eRole == assembly::AsmRole::Target ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(nPoint);   // i18n: skip（位置名是数据）
+        for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
+    }
+    return strNew == strNow ? QString() : strNew;   // 20261013 ZJH 没变：交回空
 }
 
 assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {

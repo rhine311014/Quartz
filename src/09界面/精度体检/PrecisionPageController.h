@@ -72,6 +72,7 @@ public:
 
     // ---- 适用性与结果（当前对象）----
     bool applicable(vision::precision::PrecisionStep eStep, QString* pWhy) const;
+    bool handEyeWalks() const;   // 20261013 ZJH Q9b 评审 B-M5：当前对象的第 6 步走不走位（不走 = 读残差；不知道工位情况按不走）
     const vision::precision::PrecisionResult* resultOf(vision::precision::PrecisionStep eStep) const;
     const vision::precision::PrecisionResult* resultFor(const PrecisionTarget& t, vision::precision::PrecisionStep eStep) const;
 

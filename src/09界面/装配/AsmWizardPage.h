@@ -167,6 +167,8 @@ private:
     void syncBaseEditor();                   // 20261012 ZJH Q9b-T3 基准位编辑区跟当前选的相机（不发改动）
     void onBaseEdited();                     // 20261012 ZJH Q9b-T3 勾选 / 数框改了：写进草稿
     void onReadPose();                       // 20261012 ZJH Q9b-T3 「读当前」
+    void onBaseOwnToggled(bool bOn);         // 20261013 ZJH Q9b 评审 B-I2：勾 / 取消「单独基准位」
+    bool readCurrentPose(align::Axis3* pOut, QString* pErr);   // 20261013 ZJH Q9b 评审 B-M1：读当前位姿（产线发不了时不读；读的时候忙光标）
     void syncStep4();                        // 去训练 Mark、试跑、完成
     void onDraftChanged();                   // 草稿改了：原因行跟上；建过就起停手定时器
     void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
@@ -268,6 +270,9 @@ private:
     QDoubleSpinBox* m_arrBaseSpin[3] = {};        // X / Y（mm）、θ（°）
     QPushButton* m_pBaseRead = nullptr;           // 读当前
     ElidedChip* m_pBaseWhy = nullptr;             // 说明 / 原因
+    QString m_strBaseShownPos;                    // 20261013 ZJH Q9b 评审 B-I1：编辑区三个数是哪个位置的（换了才强制回填）
+    bool m_bBaseOwnPending = false;               // 20261013 ZJH Q9b 评审 B-I2：界面上勾着、草稿还没写（读不到当前、也没填过数）
+    bool m_bBaseSpinsFilled = false;              // 20261013 ZJH Q9b 评审 B-I2：三个数是填过 / 读过的（取消勾选留下的，再勾上照它写）
 
     // ---- ④ ----
     QPushButton* m_pAutoTune = nullptr;      // 一键调优（灰）

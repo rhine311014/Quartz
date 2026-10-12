@@ -770,7 +770,8 @@ TEST_CASE("Q9b-T3 标定行：只拍目标的相机有标定点就能标（基�
     const AsmWizardCalibRow he = calibRowOf(rows, QStringLiteral("手眼标定"));
     CHECK_FALSE(he.bCanCalib);
     CHECK(he.strStatus.contains(QStringLiteral("眼在手外")));
-    CHECK(he.strStatus.contains(QStringLiteral("Q10")));
+    CHECK(he.strStatus.contains(QStringLiteral("眼在手上")));
+    CHECK_FALSE(he.strStatus.contains(QStringLiteral("Q10")));   // 20261013 ZJH Q9b 评审 B-M6：给现场看的字不写路线代号
     // 20261012 ZJH 去掉标定点：相机2 不能标，说第 1 步加标定点，不管基准位
     m.setPositionCount(4);
     tgt2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 目标"));
@@ -813,4 +814,41 @@ TEST_CASE("Q9b-T3 标定行：只有一台只拍目标、带标定点的相机�
     k.eRole = AsmRole::Target;
     CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("旋转中心")).bDone);
     CHECK_FALSE(calibRowOf(m.calibRows({}), QStringLiteral("旋转中心")).bDone);
+}
+
+TEST_CASE("Q9b 评审 B-I4 换用途时缺省名字跟着换：目标3 → 标定点1（标定点k 第一个空着的）→ 对象3；用户起过的名字不动；没变交回空") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(5);   // 20261013 ZJH 目标1 对象1 目标2 对象2 目标3
+    REQUIRE(m.def().vecPositions.at(4).strName == QStringLiteral("目标3"));
+    CHECK(m.defaultNameAfterRole(4, AsmRole::Calib, 0) == QStringLiteral("标定点1"));
+    AsmPosition c = m.def().vecPositions.at(4);
+    c.strName = QStringLiteral("标定点1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(4, c);
+    CHECK(m.defaultNameAfterRole(4, AsmRole::Object, 3) == QStringLiteral("对象3"));
+    CHECK(m.defaultNameAfterRole(4, AsmRole::Calib, 0).isEmpty());                     // 20261013 ZJH 没变
+    CHECK(m.defaultNameAfterRole(3, AsmRole::Calib, 0) == QStringLiteral("标定点2"));  // 20261013 ZJH 标定点1 被占：下一个
+    CHECK(m.defaultNameAfterRole(3, AsmRole::Target, 1) == QStringLiteral("位置1"));   // 20261013 ZJH 目标1 被占：位置k
+    AsmPosition q = m.def().vecPositions.at(0);   // 20261013 ZJH 用户起过的名字不动
+    q.strName = QStringLiteral("左边");
+    m.setPosition(0, q);
+    CHECK(m.defaultNameAfterRole(0, AsmRole::Calib, 0).isEmpty());
+    CHECK(m.defaultNameAfterRole(-1, AsmRole::Calib, 0).isEmpty());   // 20261013 ZJH 越界
+}
+
+TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：对象行写明用标定点标，基准位挂在标定点上") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(5);
+    AsmPosition c = m.def().vecPositions.at(4);   // 20261013 ZJH 第 5 行改成相机1 的标定点
+    c.strName = QStringLiteral("标定1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(4, c);
+    const AsmWizardCalibRow obj1 = calibRowOf(m.calibRows({}), QStringLiteral("相机1 · 对象"));
+    CHECK(obj1.strStatus.contains(QStringLiteral("用标定点「标定1」标")));
+    CHECK(obj1.strBasePosition == QStringLiteral("标定1"));
+    const AsmWizardCalibRow obj2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象"));
+    CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("标定点")));   // 20261013 ZJH 没有标定点的相机照旧
 }

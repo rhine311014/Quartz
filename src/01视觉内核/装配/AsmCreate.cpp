@@ -344,6 +344,26 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck;
 }
 
+int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
+    if (eRole != AsmRole::Target && eRole != AsmRole::Object) return 0;   // 20261013 ZJH 标定点不配对
+    const AsmRole eOther = eRole == AsmRole::Target ? AsmRole::Object : AsmRole::Target;   // 20261013 ZJH 伴的用途
+    int arrThis[kAsmMaxPoints + 1] = {};    // 20261013 ZJH 每个点上这个用途有几行
+    int arrOther[kAsmMaxPoints + 1] = {};   // 20261013 ZJH 每个点上伴的用途有几行
+    int nMax = 0;                           // 20261013 ZJH 最大点号
+    for (int i = 0; i < def.vecPositions.size(); ++i) {
+        if (i == nSkipRow) continue;   // 20261013 ZJH 正在换的这一行不算
+        const AsmPosition& p = def.vecPositions.at(i);
+        if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) continue;   // 20261013 ZJH 标定点 / 越界
+        if (p.eRole == eRole) ++arrThis[p.nPoint];
+        else if (p.eRole == eOther) ++arrOther[p.nPoint];
+        nMax = std::max(nMax, p.nPoint);
+    }
+    for (int n = 1; n <= kAsmMaxPoints; ++n) {
+        if (arrOther[n] > arrThis[n]) return n;   // 20261013 ZJH 这个点缺伴：就它
+    }
+    return nMax == 0 ? 1 : std::min(nMax + 1, kAsmMaxPoints);   // 20261013 ZJH 都配齐了：新的一点
+}
+
 QVector<AsmChoice> asmTemplateChoices() {
     // 20261011 ZJH 引导对位固定勾上；复检可关（= 不生成复检段）；拾取 / 贴装是机械手引导的模板（Q9）
     return {
