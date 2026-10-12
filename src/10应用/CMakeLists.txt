@@ -36,6 +36,9 @@ add_executable(quartz
     # 20261010 ZJH Q1 装配工艺引擎底座：装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），照 AlignAssembler 另起一类
     AssemblyAssembler.h
     AssemblyAssembler.cpp
+    # 20261012 ZJH Q9a-T3：01 装配的一行一问一答 → 04 文本通道（机械手运动输出）
+    TextLineIo.h
+    TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线（取帧 / 诊断运行 / 拍 Mark / 借还中枢 / 走平台 / 标定残差；拆工位前先停体检）
     PrecisionWiring.h
     PrecisionWiring.cpp

@@ -502,22 +502,99 @@ QWidget* AsmWizardPage::buildStep1() {
         if (m_bSyncing) return;
         const QString strId = m_pMotion->currentData().toString();   // 20261011 ZJH 选的输出
         QString strWhy;
-        if (!m_model.setMotion(strId, m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
-        const QSignalBlocker blk(m_pMotion);
-        m_pMotion->setCurrentIndex(std::max(0, m_pMotion->findData(m_model.motionId())));
-        m_pMotionChannel->setVisible(m_model.motionId() == QStringLiteral("plc"));
+        // 20261012 ZJH Q9a-T3 通道按这种输出的候选取（PLC 字读写通道 / 机械手文本通道），不拿通道框此刻的字（那是上一种输出的候选）
+        if (!m_model.setMotion(strId, motionChannelFor(strId), &strWhy)) showMessage(strWhy, 3);
+        syncMotionRow();   // 20261012 ZJH 下拉当前项、通道框、机械手协议区按模型复位（目录没变：只对当前项，不重填）
         onDraftChanged();
     });
     connect(m_pMotionChannel, qOverload<int>(&QComboBox::activated), this, [this] {
         if (m_bSyncing) return;
         QString strWhy;
-        if (!m_model.setMotion(QStringLiteral("plc"), m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        // 20261012 ZJH Q9a-T3 跟着当前输出（PLC / 机械手）换通道
+        if (!m_model.setMotion(m_model.motionId(), m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
         onDraftChanged();
     });
     pMotLay->addWidget(m_pMotion);
     pMotLay->addWidget(m_pMotionChannel);
     pMotLay->addStretch(1);
     addRow(tr("运动输出"), pMot);
+    // ---- 20261012 ZJH Q9a-T3 机械手协议（只在运动输出走机械手时露）：MOVE 模板、到位方式、恒定的 Z / Rx / Ry ----
+    m_pRobotProtoLbl = new QLabel(tr("机械手协议"), pPage);
+    m_pRobotProtoLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_pRobotProtoBox = new QWidget(pPage);
+    {
+        auto* pV = new QVBoxLayout(m_pRobotProtoBox);   // 20261012 ZJH 模板一行、恒定值一行、口径说明一行
+        pV->setContentsMargins(0, 0, 0, 0);
+        auto* pRow1 = new QHBoxLayout();
+        m_pRobotMove = new QLineEdit(m_pRobotProtoBox);
+        m_pRobotMove->setToolTip(tr("下发一步的命令行（不带结束符）：{x} {y} {rz} 换成控制器 X / Y / Rz，{z} {rx} {ry} 换成下面的恒定值"));
+        // 20261012 ZJH 回车 / 离焦才算一次改动（边打字边生效会按半截模板整份重装）；没改不算
+        connect(m_pRobotMove, &QLineEdit::editingFinished, this, [this] {
+            if (m_bSyncing) return;
+            if (m_pRobotMove->text().trimmed() == m_model.def().motion.robot.strMove) return;
+            m_model.setRobotMove(m_pRobotMove->text());
+            onDraftChanged();
+        });
+        m_pRobotWait = new QComboBox(m_pRobotProtoBox);
+        m_pRobotWait->addItem(tr("等到位行"), true);
+        m_pRobotWait->addItem(tr("轮询位姿"), false);
+        m_pRobotWait->setToolTip(tr("等到位行：控制器走到位后主动发一行到位关键字；轮询位姿：发读位姿命令，读回的位姿与目标差在门限内算到位"));
+        connect(m_pRobotWait, qOverload<int>(&QComboBox::activated), this, [this] {
+            if (m_bSyncing) return;
+            m_model.setRobotWaitDone(m_pRobotWait->currentData().toBool());
+            syncMotionRow();   // 20261012 ZJH 口径说明跟着换
+            onDraftChanged();
+        });
+        pRow1->addWidget(new QLabel(tr("MOVE 模板"), m_pRobotProtoBox));
+        pRow1->addWidget(m_pRobotMove, 1);
+        pRow1->addWidget(m_pRobotWait);
+        pV->addLayout(pRow1);
+        auto* pRow2 = new QHBoxLayout();
+        // 20261012 ZJH 一个恒定值框（回车 / 离焦才算一次改动）
+        auto mkSpin = [this](const QString& strPrefix, double dLimit, const QString& strSuffix, const QString& strTip) {
+            auto* p = new QDoubleSpinBox(m_pRobotProtoBox);
+            p->setRange(-dLimit, dLimit);
+            p->setDecimals(3);
+            p->setPrefix(strPrefix);
+            p->setSuffix(strSuffix);
+            p->setKeyboardTracking(false);
+            p->setToolTip(strTip);
+            return p;
+        };
+        m_pRobotZ = mkSpin(QStringLiteral("Z "), 5000.0, QStringLiteral(" mm"), tr("下发时恒定的 Z（mm；平面对位不动它）"));   // i18n: skip（轴名与单位）
+        m_pRobotRx = mkSpin(QStringLiteral("Rx "), 360.0, QStringLiteral("°"), tr("恒定的 Rx（度；六轴锁住姿态用）"));      // i18n: skip（轴名与单位）
+        m_pRobotRy = mkSpin(QStringLiteral("Ry "), 360.0, QStringLiteral("°"), tr("恒定的 Ry（度）"));                       // i18n: skip（轴名与单位）
+        // 20261012 ZJH 只写改的那一格（另两格框里是显示值，一并写回会把方案里更精的值改掉；同机械手参数区）
+        connect(m_pRobotZ, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;
+            m_model.setRobotConst(d, r.dRx, r.dRy);
+            onDraftChanged();
+        });
+        connect(m_pRobotRx, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;
+            m_model.setRobotConst(r.dZ, d, r.dRy);
+            onDraftChanged();
+        });
+        connect(m_pRobotRy, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+            if (m_bSyncing) return;
+            const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;
+            m_model.setRobotConst(r.dZ, r.dRx, d);
+            onDraftChanged();
+        });
+        pRow2->addWidget(m_pRobotZ);
+        pRow2->addWidget(m_pRobotRx);
+        pRow2->addWidget(m_pRobotRy);
+        pRow2->addStretch(1);
+        pV->addLayout(pRow2);
+        m_pRobotProtoNote = new QLabel(m_pRobotProtoBox);
+        m_pRobotProtoNote->setWordWrap(true);
+        pV->addWidget(m_pRobotProtoNote);
+    }
+    pGrid->addWidget(m_pRobotProtoLbl, nRow, 0);
+    pGrid->addWidget(m_pRobotProtoBox, nRow, 1);
+    ++nRow;
     // ---- 原因行 + 下一步 ----
     m_pProblem = new ElidedChip(pPage);
     pGrid->addWidget(m_pProblem, nRow++, 0, 1, 2);
@@ -697,6 +774,7 @@ void AsmWizardPage::startNew() {
     const QStringList lstSt = m_hooks.fnStations ? m_hooks.fnStations() : QStringList();     // 20261011 ZJH 方案里的工位名
     const QStringList lstCam = m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList();       // 20261011 ZJH 相机名
     const QStringList lstCh = m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList();      // 20261011 ZJH 通道名
+    m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3 文本通道（机械手运动输出的候选）
     m_model.reset(lstSt, lstCam, lstCh);   // 20261011 ZJH 缺省名、缺省定义、回第 1 步
     m_bFinished = false;
     m_bApplyPending = false;
@@ -725,6 +803,7 @@ void AsmWizardPage::doSolutionChanged() {
     m_bReloadQueued = false;
     if (!m_model.created()) {
         // 20261011 ZJH 还没建：只换上下文（工位名、相机、通道），草稿不动
+        m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3
         m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
                            m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
         const QSignalBlocker blk(m_pTable);
@@ -747,6 +826,7 @@ void AsmWizardPage::reloadFromSolution() {
         showMessage(tr("工位「%1」已不在方案里：开了一张空白新建").arg(strName), 2);
         return;
     }
+    m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3
     m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
                        m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
     m_defApplied = d;                          // 20261011 ZJH Q2e 评审 B-I5：第 2–4 步按方案里这份摆
@@ -836,47 +916,84 @@ void AsmWizardPage::syncStep1() {
         return true;
     };
     if (!sameShown(m_vecTableRows, m_model.def().vecPositions) || m_lstTableCameras != m_model.cameras()) rebuildPositionTable();
-    // 20261011 ZJH 触发来源 / 运动输出下拉：目录（按通道有没有）变了才重填，没变只对当前项（重填会收起展开着的下拉）
-    auto fillCombo = [](QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur) {
-        QStringList lstSig;   // 20261011 ZJH 目录的指纹：键、显示名、能不能选
-        for (const assembly::AsmChoice& c : vec) lstSig << c.strId + QLatin1Char('|') + c.strLabel + QLatin1Char('|') + (c.bAvailable ? QLatin1Char('1') : QLatin1Char('0'));
-        const QString strSig = lstSig.join(QLatin1Char('\n'));
-        const QSignalBlocker blk(pCombo);
-        if (pCombo->property("choiceSig").toString() != strSig) {
-            pCombo->clear();
-            for (const assembly::AsmChoice& c : vec) {
-                pCombo->addItem(c.strLabel, c.strId);
-                const int nIdx = pCombo->count() - 1;
-                if (!c.bAvailable) {
-                    if (auto* pModel = qobject_cast<QStandardItemModel*>(pCombo->model())) {
-                        if (QStandardItem* pItem = pModel->item(nIdx)) pItem->setEnabled(false);   // 20261011 ZJH 灰掉
-                    }
-                    pCombo->setItemData(nIdx, c.strWhyNot, Qt::ToolTipRole);   // 20261011 ZJH 悬停说出处
-                }
-            }
-            pCombo->setProperty("choiceSig", strSig);
-        }
-        pCombo->setCurrentIndex(std::max(0, pCombo->findData(strCur)));
-    };
-    fillCombo(m_pTrigger, m_model.triggerChoices(), m_model.triggerId());
-    fillCombo(m_pMotion, m_model.motionChoices(), m_model.motionId());
-    auto fillChannels = [this](QComboBox* pCombo, const QString& strCur) {
-        QStringList lst = m_model.channels();   // 20261011 ZJH 候选：方案里的通道
-        if (!strCur.isEmpty() && !lst.contains(strCur)) lst << strCur;   // 20261011 ZJH 方案里没有了也照实显示
-        const QSignalBlocker blk(pCombo);
-        QStringList lstNow;   // 20261011 ZJH 下拉此刻的项
-        for (int i = 0; i < pCombo->count(); ++i) lstNow << pCombo->itemText(i);
-        if (lstNow != lst) {
-            pCombo->clear();
-            pCombo->addItems(lst);
-        }
-        pCombo->setCurrentIndex(std::max(0, pCombo->findText(strCur)));
-    };
-    fillChannels(m_pTrigChannel, m_model.def().plc.strChannel);
-    fillChannels(m_pMotionChannel, m_model.def().motion.strChannel);
+    // 20261011 ZJH 触发来源下拉与通道（20261012 ZJH Q9a-T3 抽成成员：运动输出那一行换平台时也要刷）
+    fillChoiceCombo(m_pTrigger, m_model.triggerChoices(), m_model.triggerId());
+    fillChannelCombo(m_pTrigChannel, m_model.channels(), m_model.def().plc.strChannel);
     m_pTrigChannel->setVisible(m_model.triggerId() == QStringLiteral("plc"));
-    m_pMotionChannel->setVisible(m_model.motionId() == QStringLiteral("plc"));
+    syncMotionRow();   // 20261012 ZJH Q9a-T3 运动输出、运动通道（候选按输出种类）、机械手协议区
     syncStep1Problem();
+}
+
+void AsmWizardPage::fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur) {
+    QStringList lstSig;   // 20261011 ZJH 目录的指纹：键、显示名、能不能选
+    for (const assembly::AsmChoice& c : vec) lstSig << c.strId + QLatin1Char('|') + c.strLabel + QLatin1Char('|') + (c.bAvailable ? QLatin1Char('1') : QLatin1Char('0'));
+    const QString strSig = lstSig.join(QLatin1Char('\n'));
+    const QSignalBlocker blk(pCombo);
+    if (pCombo->property("choiceSig").toString() != strSig) {
+        pCombo->clear();
+        for (const assembly::AsmChoice& c : vec) {
+            pCombo->addItem(c.strLabel, c.strId);
+            const int nIdx = pCombo->count() - 1;
+            if (!c.bAvailable) {
+                if (auto* pModel = qobject_cast<QStandardItemModel*>(pCombo->model())) {
+                    if (QStandardItem* pItem = pModel->item(nIdx)) pItem->setEnabled(false);   // 20261011 ZJH 灰掉
+                }
+                pCombo->setItemData(nIdx, c.strWhyNot, Qt::ToolTipRole);   // 20261011 ZJH 悬停说出处
+            }
+        }
+        pCombo->setProperty("choiceSig", strSig);
+    }
+    pCombo->setCurrentIndex(std::max(0, pCombo->findData(strCur)));
+}
+
+void AsmWizardPage::fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur) {
+    if (!strCur.isEmpty() && !lstCand.contains(strCur)) lstCand << strCur;   // 20261011 ZJH 方案里没有了也照实显示
+    const QSignalBlocker blk(pCombo);
+    QStringList lstNow;   // 20261011 ZJH 下拉此刻的项
+    for (int i = 0; i < pCombo->count(); ++i) lstNow << pCombo->itemText(i);
+    if (lstNow != lstCand) {
+        pCombo->clear();
+        pCombo->addItems(lstCand);
+    }
+    pCombo->setCurrentIndex(std::max(0, pCombo->findText(strCur)));
+}
+
+QString AsmWizardPage::motionChannelFor(const QString& strId) const {
+    const QStringList lst = strId == QStringLiteral("robot") ? m_model.textChannels() : m_model.channels();   // 20261012 ZJH Q9a-T3 这种输出的候选
+    const QString strCur = m_model.def().motion.strChannel;   // 20261012 ZJH 草稿里的通道
+    if (lst.contains(strCur)) return strCur;                   // 20261012 ZJH 是候选：留着
+    return lst.value(0);   // 20261012 ZJH 换了种类：第一条候选（没有 = 空，模型拒并说原因）
+}
+
+void AsmWizardPage::syncMotionRow() {
+    const bool bWasSyncing = m_bSyncing;
+    m_bSyncing = true;   // 20261012 ZJH 程序化刷值（不当成用户改动）
+    const QString strId = m_model.motionId();   // 20261012 ZJH sim / plc / robot
+    const bool bRobot = strId == QStringLiteral("robot");
+    fillChoiceCombo(m_pMotion, m_model.motionChoices(), strId);   // 20261012 ZJH 目录跟平台走（机械手要机械手平台）：变了才重填
+    fillChannelCombo(m_pMotionChannel, bRobot ? m_model.textChannels() : m_model.channels(), m_model.def().motion.strChannel);
+    m_pMotionChannel->setToolTip(bRobot ? tr("连机械手控制器的文本通道") : tr("运动输出写目标轴位的通信通道"));
+    // 20261012 ZJH 先藏后露（互相取代的控件先露后藏那一下会把窗口撑开）
+    if (!bRobot) {
+        m_pRobotProtoLbl->setVisible(false);
+        m_pRobotProtoBox->setVisible(false);
+    }
+    m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot);
+    if (bRobot) {
+        const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;   // 20261012 ZJH 草稿里的协议
+        if (m_pRobotMove->text() != r.strMove) m_pRobotMove->setText(r.strMove);
+        m_pRobotWait->setCurrentIndex(r.bWaitDone ? 0 : 1);
+        m_pRobotZ->setValue(r.dZ);
+        m_pRobotRx->setValue(r.dRx);
+        m_pRobotRy->setValue(r.dRy);
+        // 20261012 ZJH 应答口径按方案里的关键字说（改过关键字的老方案照实显示）
+        const QString strArrive = r.bWaitDone ? tr("走到位后控制器发「%1」").arg(r.strDone)
+                                              : tr("轮询发「%1」、回「%2 …」，与目标差在 %3 mm / %4° 内算到位").arg(r.strGetPos, r.strPos).arg(r.dInPosMm).arg(r.dInPosDeg);
+        m_pRobotProtoNote->setText(tr("回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）").arg(r.strAck, r.strError, strArrive));
+        m_pRobotProtoLbl->setVisible(true);
+        m_pRobotProtoBox->setVisible(true);
+    }
+    m_bSyncing = bWasSyncing;
 }
 
 void AsmWizardPage::syncSignButtons() {
@@ -943,6 +1060,7 @@ void AsmWizardPage::onPlatformClicked(const QString& strId) {
     QString strWhy;   // 20261011 ZJH 不能换的原因
     if (!m_model.setPlatform(strId, &strWhy)) showMessage(strWhy, 3);   // 20261011 ZJH 同触发 / 运动拒的级别
     syncPlatform();   // 20261011 ZJH 按模型摆按下态（拒了也要把刚点下的那颗弹回去）
+    syncMotionRow();  // 20261012 ZJH Q9a-T3 运动输出的目录跟平台走（机械手要机械手平台；离开机械手时模型已换回仿真）
     onDraftChanged();
 }
 
@@ -1508,6 +1626,42 @@ bool AsmWizardPage::setRobotRangeUi(double dRMin, double dRMax) {
     m_pRobotRMin->setValue(dRMin);
     const align::RobotParam& r = m_model.def().stage.robot;   // 20261012 ZJH 写进草稿的
     return r.dRMin == m_pRobotRMin->value() && r.dRMax == m_pRobotRMax->value();
+}
+
+bool AsmWizardPage::pickMotionUi(const QString& strId) {
+    const int nIdx = m_pMotion->findData(strId);   // 20261012 ZJH Q9a-T3 这一项
+    if (nIdx < 0) return false;
+    if (auto* pModel = qobject_cast<QStandardItemModel*>(m_pMotion->model())) {
+        if (QStandardItem* pItem = pModel->item(nIdx); pItem && !pItem->isEnabled()) return false;   // 20261012 ZJH 灰着：点不了
+    }
+    m_pMotion->setCurrentIndex(nIdx);   // 20261012 ZJH 与用户选下拉同一条路（选中 + activated）
+    emit m_pMotion->activated(nIdx);
+    return m_model.motionId() == strId;
+}
+
+QStringList AsmWizardPage::motionChannelItems() const {
+    QStringList lst;   // 20261012 ZJH Q9a-T3 运动通道下拉的项
+    if (m_pMotionChannel->isHidden()) return lst;
+    for (int i = 0; i < m_pMotionChannel->count(); ++i) lst << m_pMotionChannel->itemText(i);
+    return lst;
+}
+
+bool AsmWizardPage::robotProtoVisible() const { return !m_pRobotProtoBox->isHidden(); }   // 20261012 ZJH Q9a-T3
+
+bool AsmWizardPage::setRobotMoveUi(const QString& strTemplate) {
+    if (m_pRobotProtoBox->isHidden()) return false;   // 20261012 ZJH Q9a-T3 不走机械手：没有这一区
+    m_pRobotMove->setText(strTemplate);                // 20261012 ZJH 与打字 + 回车同一条路
+    emit m_pRobotMove->editingFinished();
+    return m_model.def().motion.robot.strMove == strTemplate.trimmed();
+}
+
+bool AsmWizardPage::setRobotWaitUi(bool bWaitDone) {
+    if (m_pRobotProtoBox->isHidden()) return false;   // 20261012 ZJH Q9a-T3
+    const int nIdx = m_pRobotWait->findData(bWaitDone);
+    if (nIdx < 0) return false;
+    m_pRobotWait->setCurrentIndex(nIdx);   // 20261012 ZJH 与选下拉同一条路
+    emit m_pRobotWait->activated(nIdx);
+    return m_model.def().motion.robot.bWaitDone == bWaitDone;
 }
 
 QString AsmWizardPage::signButtonText(int nAxis) const {

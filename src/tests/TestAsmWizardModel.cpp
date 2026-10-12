@@ -536,3 +536,68 @@ TEST_CASE("Q9a-T1 wizard: robot params survive a read-back of a non-robot defini
     CHECK(m.def().stage.robot.dRMin == 150.0);
     CHECK(m.def().stage.robot.dRMax == 520.0);
 }
+
+// 20261012 ZJH Q9a-T3 向导的机械手运动输出：要机械手平台与文本通道；协议改动进草稿；切走再切回、读回、换平台都记得住；离开机械手平台回仿真
+TEST_CASE("Q9a-T3 wizard: robot motion needs the robot platform and a text channel; protocol edits go into the draft; they are remembered across output switches, read-backs and platform switches; leaving the robot platform turns the output back to sim") {
+    AsmWizardModel m = freshModel();
+    m.setTextChannels({QStringLiteral("arm1")});
+    QString strWhy;
+    CHECK_FALSE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));   // 20261012 ZJH XYθ 平台：灰着
+    CHECK(strWhy.contains(QStringLiteral("运控平台")));
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK_FALSE(m.setMotion(QStringLiteral("robot"), QStringLiteral("PLC1"), &strWhy));   // 20261012 ZJH 不是文本通道
+    CHECK(strWhy.contains(QStringLiteral("PLC1")));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionId() == QStringLiteral("robot"));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Robot);
+    CHECK(m.def().motion.strChannel == QStringLiteral("arm1"));
+    m.setRobotMove(QStringLiteral("  MOVEL {x};{y};{rz}  "));
+    CHECK(m.def().motion.robot.strMove == QStringLiteral("MOVEL {x};{y};{rz}"));
+    m.setRobotWaitDone(false);
+    m.setRobotConst(12.0, 179.5, 0.5);
+    CHECK_FALSE(m.def().motion.robot.bWaitDone);
+    CHECK(m.def().motion.robot.dZ == 12.0);
+    CHECK(m.def().motion.robot.dRx == 179.5);
+    CHECK(m.def().motion.robot.dRy == 0.5);
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setRobotMove(QStringLiteral("MOVE {x} {y}"));   // 20261012 ZJH 少了 {rz}：第 1 步走不下去并点名
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("{rz}")));
+    m.setRobotMove(QStringLiteral("MOVEL {x};{y};{rz}"));
+    // 20261012 ZJH 切到仿真、停手生效读回（JSON 只在走机械手时存协议）、再选机械手：协议从记忆里找回
+    REQUIRE(m.setMotion(QStringLiteral("sim"), QString(), &strWhy));
+    AssemblyDef dBack;
+    REQUIRE(AssemblyDef::fromJson(m.def().toJson(), &dBack, &strWhy));
+    CHECK(dBack.motion.robot.strMove == AsmRobotMotionDef().strMove);
+    m.setDef(dBack);
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK(m.def().motion.robot.strMove == QStringLiteral("MOVEL {x};{y};{rz}"));
+    CHECK_FALSE(m.def().motion.robot.bWaitDone);
+    // 20261012 ZJH 离开机械手平台：运动输出回仿真；换回机械手平台不自己切回机械手输出，再选上协议还在（离开前刚改的也在）
+    m.setRobotConst(15.0, 179.5, 0.5);
+    REQUIRE(m.setPlatform(QStringLiteral("uvw"), &strWhy));
+    CHECK(m.motionId() == QStringLiteral("sim"));
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));   // 20261012 ZJH 再走机械手输出，XYθ 那条路才走得到
+    REQUIRE(m.setPlatform(QStringLiteral("xyd"), &strWhy));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Sim);
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    CHECK(m.motionId() == QStringLiteral("sim"));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK(m.def().motion.robot.dZ == 15.0);
+    // 20261012 ZJH 读回的机械手协议记下（读回的是走机械手的方案：别的地方改过协议）
+    AssemblyDef dRobot = m.def();
+    dRobot.motion.robot.strMove = QStringLiteral("GO {x} {y} {rz}");
+    m.setDef(dRobot);
+    AssemblyDef dSim = dRobot;   // 20261012 ZJH 再读回一次：别处把运动输出改成了仿真（JSON 不存协议）
+    dSim.motion.eKind = AsmMotionKind::Sim;
+    dSim.motion.robot = AsmRobotMotionDef();
+    m.setDef(dSim);
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK(m.def().motion.robot.strMove == QStringLiteral("GO {x} {y} {rz}"));
+    // 20261012 ZJH 开新工位：记忆回缺省
+    m.reset({QStringLiteral("装配1")}, {QStringLiteral("相机1")}, {});
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK(m.def().motion.robot.strMove == AsmRobotMotionDef().strMove);
+}

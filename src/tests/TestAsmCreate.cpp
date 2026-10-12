@@ -635,3 +635,19 @@ TEST_CASE("Q9a-T2 settings with robot motion: the protocol comes from the wizard
     q.motion.robot.dZ = 99.0;
     CHECK(sameAssemblySettings(p, q));
 }
+
+// 20261012 ZJH Q9a-T3 运动输出目录：机械手（文本协议）要机械手平台 + 文本通道，原因先说平台
+TEST_CASE("Q9a-T3 motion choices: robot (text protocol) needs the robot platform and a text channel; the reason names the platform first, then the channel; PLC still looks only at word channels") {
+    const AsmChoice none = choiceOf(asmMotionChoices(true, false, false), QStringLiteral("robot"));
+    CHECK_FALSE(none.bAvailable);
+    CHECK(none.strWhyNot.contains(QStringLiteral("运控平台")));
+    const AsmChoice noCh = choiceOf(asmMotionChoices(true, false, true), QStringLiteral("robot"));
+    CHECK_FALSE(noCh.bAvailable);
+    CHECK(noCh.strWhyNot.contains(QStringLiteral("文本通道")));
+    const AsmChoice noStage = choiceOf(asmMotionChoices(false, true, false), QStringLiteral("robot"));
+    CHECK_FALSE(noStage.bAvailable);
+    CHECK(noStage.strWhyNot.contains(QStringLiteral("运控平台")));
+    CHECK(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("robot")).bAvailable);
+    CHECK_FALSE(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("plc")).bAvailable);
+    CHECK(choiceOf(asmMotionChoices(true, true, true), QStringLiteral("plc")).bAvailable);
+}

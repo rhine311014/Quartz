@@ -99,6 +99,12 @@ public:
     bool robotBoxVisible() const;                          // 机械手参数区露着没有
     bool setRobotBaseUi(double dX, double dY);             // 基座 X / Y 框里改数
     bool setRobotRangeUi(double dRMin, double dRMax);      // 内 / 外半径框里改数
+    // 20261012 ZJH Q9a-T3 机械手运动输出的用例口子（与点控件同一条路）
+    bool pickMotionUi(const QString& strId);               // 选运动输出下拉（sim / plc / robot；灰着或没有 = 假）
+    QStringList motionChannelItems() const;                // 运动通道下拉的项（藏着时返回空）
+    bool robotProtoVisible() const;                        // 机械手协议区露着没有
+    bool setRobotMoveUi(const QString& strTemplate);       // MOVE 模板框里改字（回车生效）
+    bool setRobotWaitUi(bool bWaitDone);                   // 到位方式下拉（等到位行 / 轮询位姿）
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 20261011 ZJH 上屏：起轮询（标定 / 试跑的门与完成）
@@ -127,6 +133,11 @@ private:
     void syncPlatform();                     // 20261011 ZJH Q4-T6 平台按钮的按下态、轴向按钮的轴名与显隐、UVW 参数区（只改字与值，不重摆）
     void onPlatformClicked(const QString& strId);   // 20261011 ZJH Q4-T6 点了某个平台按钮
     void syncStep1Problem();                 // 第 1 步原因行与「下一步」
+    void syncMotionRow();                    // 20261012 ZJH Q9a-T3 运动输出下拉、运动通道（候选按输出种类）、机械手协议区（不在它们自己的信号里重填）
+    QString motionChannelFor(const QString& strId) const;   // 20261012 ZJH Q9a-T3 换到这种运动输出时用哪条通道（草稿里的是候选就留着，否则第一条）
+    // 20261012 ZJH Q9a-T3 选项下拉：目录（键、显示名、能不能选）变了才重填，没变只对当前项（重填会收起展开着的下拉）
+    static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
+    static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
     void syncStep2();                        // 可选工段勾选与阶段板
     void syncStep3();                        // 标定表与「全部开始」
     void syncStep4();                        // 去训练 Mark、试跑、完成
@@ -200,6 +211,14 @@ private:
     QComboBox* m_pTrigChannel = nullptr;     // 触发通道
     QComboBox* m_pMotion = nullptr;          // 运动输出
     QComboBox* m_pMotionChannel = nullptr;   // 运动通道
+    QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手协议」
+    QWidget* m_pRobotProtoBox = nullptr;     // 协议区（只在运动输出走机械手时露）
+    QLineEdit* m_pRobotMove = nullptr;       // MOVE 模板
+    QComboBox* m_pRobotWait = nullptr;       // 到位方式：等到位行 / 轮询位姿
+    QDoubleSpinBox* m_pRobotZ = nullptr;     // 恒定 Z（mm）
+    QDoubleSpinBox* m_pRobotRx = nullptr;    // 恒定 Rx（度）
+    QDoubleSpinBox* m_pRobotRy = nullptr;    // 恒定 Ry（度）
+    QLabel* m_pRobotProtoNote = nullptr;     // 应答口径说明（按方案里的关键字）
     ElidedChip* m_pProblem = nullptr;        // 原因行
     QPushButton* m_pNext1 = nullptr;         // 下一步：生成主干
 

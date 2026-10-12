@@ -1892,6 +1892,8 @@ int main(int argc, char* argv[]) {
         wizHooks.fnCameras = [&solution] { return solution.cameras.keys(); };   // 20261011 ZJH 方案 cameras 段的相机名
         // 20261011 ZJH 能做字读写的通道名（Q2e 评审 I2：ASCII 模板通道不列——它当不了 PLC 命令字与运动输出的通道）
         wizHooks.fnChannels = [&solution] { return quartz::app::asmWordChannels(solution.comm); };
+        // 20261012 ZJH Q9a-T3 文本通道名（「机械手」运动输出的候选）
+        wizHooks.fnTextChannels = [&solution] { return quartz::app::asmTextChannels(solution.comm); };
         // 20261011 ZJH 标定、试跑的拍目标 / 拍对象 / 计算（来源 = 手动）：同阶段板的发法，另交回请求号（向导按它认完成）
         wizHooks.fnFire = [](const QString& strSt, quartz::assembly::AsmAction eAction, quint64* pReqId, QString* pErr) {
             quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261011 ZJH 这个工位的中枢

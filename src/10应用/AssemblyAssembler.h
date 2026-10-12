@@ -11,6 +11,7 @@
 #include "AsmSimStage.h"
 #include "AsmTriggerHub.h"
 #include "AssemblerPositionPort.h"
+#include "TextLineIo.h"            // 20261012 ZJH Q9a-T3 文本通道 → 一行一问一答（机械手运动输出）
 #include "Solution.h"
 #include <QHash>
 #include <QString>
@@ -75,6 +76,7 @@ private:
         std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写
         std::unique_ptr<BvChannelWordIo>            pPlcIo;       // PLC 命令字的字读写
         std::unique_ptr<assembly::AsmPlcPoller>     pPoller;      // PLC 命令字轮询
+        std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写
     };
     Slot* slotOf(const QString& strStation) const;
     QString dataDirOf(const QString& strStation) const;   // recipes/assembly/<工位>
@@ -113,7 +115,10 @@ bool removeAssembly(vision::Solution* pSol, const QString& strName, const Assemb
 bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
                       const AsmTableApplyHooks& hooks, QString* pErr);
 // 20261011 ZJH Q2e 评审 I2：方案 comm 段里能做字读写的通道名（向导「PLC · 通用映射」触发与「PLC」运动输出的候选）。
-// ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）
+// ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）。
+// 20261012 ZJH Q9a-T3：文本协议（机械手）同样不能读写寄存器，也不列
 QStringList asmWordChannels(const QJsonObject& comm);
+// 20261012 ZJH Q9a-T3：方案 comm 段里的文本通道名（向导「机械手」运动输出的候选）；名字规则同上
+QStringList asmTextChannels(const QJsonObject& comm);
 
 }   // namespace quartz::app

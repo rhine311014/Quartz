@@ -3076,6 +3076,106 @@ int scenarioWizardRobot() {
 }
 
 
+// 20261012 ZJH Q9a-T3 场景 wizardrobotmotion：向导第 1 步的「机械手（文本协议）」运动输出——XYθ 时灰着；点「机械手」平台后能选，
+// 通道下拉只列文本通道、协议区露出；改 MOVE 模板与到位方式进草稿；切到 PLC（通道换成字读写通道、协议区藏）再切回来协议还在；
+// 窗口不撑宽；生成：方案里运动输出是 robot（通道、模板、到位方式带回）；换回 XYθ 平台运动输出回仿真、协议区藏
+int scenarioWizardRobotMotion() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261012 ZJH 同 scenarioWizardRobot 的口径，另给一条字读写通道、一条文本通道
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
+    wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1")}; };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261012 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261012 ZJH 窗口实宽（协议区露出前）
+    // 20261012 ZJH ① XYθ：机械手输出灰着、协议区藏
+    expect(!pWiz->pickMotionUi(QStringLiteral("robot")), "robot output greyed on XYθ");
+    expect(!pWiz->robotProtoVisible(), "protocol box hidden");
+    // 20261012 ZJH ② 点「机械手」平台：能选；通道只列文本通道；协议区露出、缺省模板
+    expect(pWiz->pressPlatformUi(QStringLiteral("robot")), "press robot platform");
+    pump(150);
+    expect(pWiz->pickMotionUi(QStringLiteral("robot")), "robot output picked", pWiz->messageText());
+    pump(150);
+    expect(pWiz->motionChannelItems() == QStringList{QStringLiteral("arm1")}, "channel list is the text channels", pWiz->motionChannelItems().join(QLatin1Char(',')));
+    expect(pWiz->robotProtoVisible(), "protocol box shown");
+    expect(pWiz->model().def().motion.strChannel == QStringLiteral("arm1"), "draft channel arm1");
+    // 20261012 ZJH ③ 改模板与到位方式
+    expect(pWiz->setRobotMoveUi(QStringLiteral("MOVEL {x};{y};{rz}")), "move template typed");
+    expect(pWiz->setRobotWaitUi(false), "polling picked");
+    pump(100);
+    expect(pWiz->model().def().motion.robot.strMove == QStringLiteral("MOVEL {x};{y};{rz}") && !pWiz->model().def().motion.robot.bWaitDone, "draft has the protocol");
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    expect(pRig->pWin->width() <= nW0, "window not widened", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261012 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9a-wizard-robot-motion.png"));
+    }
+    // 20261012 ZJH ④ 切到 PLC：通道换成字读写通道、协议区藏；切回机械手：通道回 arm1、协议还在
+    expect(pWiz->pickMotionUi(QStringLiteral("plc")), "plc picked");
+    pump(100);
+    expect(pWiz->motionChannelItems() == QStringList{QStringLiteral("PLC1")}, "channel list is the word channels", pWiz->motionChannelItems().join(QLatin1Char(',')));
+    expect(!pWiz->robotProtoVisible(), "protocol box hidden on plc");
+    expect(pWiz->pickMotionUi(QStringLiteral("robot")), "robot picked again");
+    pump(100);
+    expect(pWiz->model().def().motion.strChannel == QStringLiteral("arm1") && pWiz->model().def().motion.robot.strMove == QStringLiteral("MOVEL {x};{y};{rz}"),
+           "channel and protocol back", pWiz->model().def().motion.robot.strMove);
+    // 20261012 ZJH ⑤ 生成：方案里是 robot 运动输出（通道、模板、到位方式带回）
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.motion.eKind == qa::AsmMotionKind::Robot && dNew.motion.strChannel == QStringLiteral("arm1"), "solution motion is robot on arm1");
+    expect(dNew.motion.robot.strMove == QStringLiteral("MOVEL {x};{y};{rz}") && !dNew.motion.robot.bWaitDone, "solution has the protocol");
+    // 20261012 ZJH ⑥ 换回 XYθ：运动输出回仿真、协议区藏
+    expect(pWiz->pressPlatformUi(QStringLiteral("xyd")), "press xyd");
+    pump(150);
+    expect(pWiz->model().motionId() == QStringLiteral("sim"), "motion back to sim", pWiz->model().motionId());
+    expect(!pWiz->robotProtoVisible(), "protocol box hidden again");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+
 // 20261011 ZJH Q4-T6 向导第 1 步选运控平台：UVW 参数区露出、轴向按钮藏起；换构型连接点回缺省；改一根轴的连接点；建出来方案里是 UVW；
 // θXY 的轴向按钮第三根叫 θ；窗口不撑宽
 int scenarioWizardUvw() {
@@ -3330,6 +3430,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else if (strScenario == QStringLiteral("wizardrobot")) nRc = scenarioWizardRobot();   // 20261012 ZJH Q9a-T1
+    else if (strScenario == QStringLiteral("wizardrobotmotion")) nRc = scenarioWizardRobotMotion();   // 20261012 ZJH Q9a-T3
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -3505,6 +3606,15 @@ TEST_CASE("Q9a-T1 wizard robot: robot platform box and Rz sign button; base and 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardrobot")));
+}
+
+// 20261012 ZJH Q9a-T3 向导的机械手运动输出
+TEST_CASE("Q9a-T3 wizard robot motion: greyed on XYθ; on the robot platform the channel list is the text channels and the protocol box shows; template and polling go into the draft and survive a switch to PLC; the created station carries them; back to XYθ turns the output to sim") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardrobotmotion"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardrobotmotion")));
 }
 
 TEST_CASE("Q8-T5 machine page: board switches to the machine schematic (2 fields of view, 4 marks, 2 baselines); wheel zoom keeps the point under the cursor, drag pans, double click fits; DXF import draws the outline and is audited; robot range on / bad range refused; window width unchanged") {

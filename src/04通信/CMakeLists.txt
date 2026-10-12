@@ -48,6 +48,10 @@ add_library(quartz_comm STATIC
     协议/KeyencePcLinkBv.cpp
     UdpTransport.h
     UdpTransport.cpp
+    # 20261012 ZJH Q9a：机械手控制器的通用 TCP 文本协议（一行一问一答 + 对端主动来的行）
+    TextTerminator.h
+    TextChannel.h
+    TextChannel.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network Qt6::SerialPort)

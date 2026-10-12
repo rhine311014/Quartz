@@ -523,6 +523,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
     # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
+    # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）
     ${CMAKE_SOURCE_DIR}/src/10应用/PrecisionWiring.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
@@ -582,6 +584,11 @@ add_executable(quartz_tests
     # 并从 PLC 那一侧 peek 核对」而不是回声——回声式假设备会让编码与解码一起错却照样对上
     FakePlc.h
     FakePlc.cpp
+    # 20261012 ZJH Q9a-T3：假机械手（真 TCP、一行一问一答、故障注入）与文本通道回环
+    FakeRobot.h
+    FakeRobot.cpp
+    TestTextChannel.cpp
+    TestAsmRobotAssembler.cpp   # 20261012 ZJH Q9a-T3 装配器 + 文本通道 + 假机械手的端到端
     TestFakePlcLoop.cpp
     # 20260913 ZJH M4-P3：寄存器映像与 Modbus 从站。两条核心判据——一次 write 的 N 个字
     # 对读方是**原子的**（成对的量撕裂会让机械手走到从未存在过的点）、算子侧写映像**不进网络**

@@ -37,6 +37,11 @@ QString noChannelText() {
     return QCoreApplication::translate("AsmCreate", "方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道");
 }
 
+// 20261012 ZJH Q9a-T3 没有文本通道时「机械手」运动输出的原因（同上：通道只能在方案的通信段里配）
+QString noTextChannelText() {
+    return QCoreApplication::translate("AsmCreate", "方案里还没有文本通道：先在方案的通信段（comm）里配一条 protocol.type = text 的通道（连机械手控制器）");
+}
+
 // 20261011 ZJH 拍照位置表的一句话（审计用，照旧中文）：「目标1(相机1)、对象1(相机1)」
 QString positionsText(const AssemblyDef& def) {
     QStringList lst;   // 20261011 ZJH 每行一段
@@ -322,11 +327,14 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels) {
     };
 }
 
-QVector<AsmChoice> asmMotionChoices(bool bHasChannels) {
-    // 20261011 ZJH 仿真总能用；PLC 要方案里有通道
+QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bool bRobotStage) {
+    // 20261011 ZJH 仿真总能用；PLC 要方案里有通道。20261012 ZJH Q9a-T3 机械手文本协议发的是控制器 X / Y / Rz：平台要是机械手、要有文本通道
+    const QString strRobotWhy = !bRobotStage ? QCoreApplication::translate("AsmCreate", "运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz")
+                                             : noTextChannelText();   // 20261012 ZJH 不能选的原因（平台优先说）
     return {
         choice(QStringLiteral("sim"), QCoreApplication::translate("AsmCreate", "仿真"), true, QString()),
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC"), bHasChannels, noChannelText()),
+        choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手（文本协议）"), bRobotStage && bHasTextChannels, strRobotWhy),
     };
 }
 

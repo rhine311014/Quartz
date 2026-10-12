@@ -69,6 +69,33 @@ bool parsePcLinkBv(const QJsonObject& proto, KeyencePcLinkBvOptions* pOut, QStri
     return true;   // 解析成功
 }
 
+// 20261012 ZJH Q9a：文本协议的 protocol 段。键：terminator "CRLF" | "CR" | "LF"（大小写不论），缺省 "CRLF"。
+// 传输只许 tcpClient / tcpServer：UDP 上一包未必一行、串口要另定字符超时，本切片不做——配了就在装配期点名拒，不留到现场一直超时
+bool parseText(const QJsonObject& proto, const QString& strTransport, TextTerminator* pOut, QString* pErr, const QString& strName) {
+    if (strTransport != QLatin1String("tcpClient") && strTransport != QLatin1String("tcpServer")) {
+        if (pErr) {
+            *pErr = QCoreApplication::translate("CommConfig", "通道 %1：文本协议（text）只走 tcpClient / tcpServer 传输，收到「%2」")
+                        .arg(strName, strTransport);
+        }
+        return false;   // 20261012 ZJH 传输不对
+    }
+    const QString strTerm = proto.value(QStringLiteral("terminator")).toString(QStringLiteral("CRLF")).trimmed().toUpper();   // 20261012 ZJH 结束符字面量
+    if (strTerm == QLatin1String("CRLF")) {        // 20261012 ZJH 回车换行（缺省）
+        *pOut = TextTerminator::CrLf;
+    } else if (strTerm == QLatin1String("CR")) {   // 20261012 ZJH 只有回车
+        *pOut = TextTerminator::Cr;
+    } else if (strTerm == QLatin1String("LF")) {   // 20261012 ZJH 只有换行
+        *pOut = TextTerminator::Lf;
+    } else {   // 20261012 ZJH 别的写法在装配期就拒：结束符错的现场表现是一直超时
+        if (pErr) {
+            *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.terminator 不认识「%2」，文本协议只接受 CRLF / CR / LF")
+                        .arg(strName, strTerm);
+        }
+        return false;
+    }
+    return true;   // 20261012 ZJH 解析成功
+}
+
 }   // namespace
 
 bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr) {
@@ -228,10 +255,10 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("modbusRtu")
             && cc.strProtocol != QLatin1String("mc3e")
             && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("pcLinkBv")
-            && cc.strProtocol != QLatin1String("ascii")) {
+            && cc.strProtocol != QLatin1String("ascii") && cc.strProtocol != QLatin1String("text")) {
             if (pErr) {
                 *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.type 不认识「%2」，只接受 "
-                                       "modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii").arg(cc.strName, cc.strProtocol);
+                                       "modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii / text").arg(cc.strName, cc.strProtocol);
             }
             return false;
         }
@@ -255,6 +282,10 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         }
         // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 的三个显式键（结束符、单帧上限、E1 开链路）
         if (cc.strProtocol == QLatin1String("pcLinkBv") && !parsePcLinkBv(pr, &cc.pcLinkBv, pErr, cc.strName)) {
+            return false;
+        }
+        // 20261012 ZJH Q9a：文本协议的传输与结束符（从站形态上面已经拒了：从站只支持 modbusTcp）
+        if (cc.strProtocol == QLatin1String("text") && !parseText(pr, cc.strTransport, &cc.eTextTerminator, pErr, cc.strName)) {
             return false;
         }
 
@@ -324,6 +355,13 @@ QJsonObject CommConfig::toJson() const {
             pr.insert(QStringLiteral("terminator"), c.pcLinkBv.bCrLf ? QStringLiteral("CRLF") : QStringLiteral("CR"));
             pr.insert(QStringLiteral("maxWords"), c.pcLinkBv.nMaxWordsPerRequest);
             pr.insert(QStringLiteral("openLinkOnE1"), c.pcLinkBv.bOpenLinkOnE1);
+        }
+        if (c.strProtocol == QLatin1String("text")) {
+            // 20261012 ZJH Q9a：结束符总写出（读的人一眼看得见实际生效值）
+            const char* szTerm = c.eTextTerminator == TextTerminator::Cr   ? "CR"
+                               : c.eTextTerminator == TextTerminator::Lf   ? "LF"
+                                                                         : "CRLF";
+            pr.insert(QStringLiteral("terminator"), QLatin1String(szTerm));
         }
 
         o.insert(QStringLiteral("name"), c.strName);

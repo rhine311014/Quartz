@@ -6,6 +6,7 @@
 #include "TcpClientTransport.h"
 #include "SerialTransport.h"
 #include "TcpServerTransport.h"
+#include "TextChannel.h"            // 20261012 ZJH Q9a：protocol.type = "text"
 #include "UdpTransport.h"            // 20261005 ZJH BV 复刻 P1-2：transport.type = "udp"
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLink.h"
@@ -27,6 +28,15 @@ std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     if (c.strProtocol == QLatin1String("pcLinkBv"))  return std::make_unique<KeyencePcLinkBv>(c.pcLinkBv);
     if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);
     return nullptr;   // 20260913 ZJH CommConfig 已经校验过协议名，走到这里说明两处表没对齐
+}
+
+TextChannelOptions textOptionsOf(const ChannelConfig& c) {
+    TextChannelOptions o;   // 20261012 ZJH Q9a：与通道配置一一对应
+    o.eTerminator = c.eTextTerminator;                                 // 20261012 ZJH 结束符
+    o.bServer = c.strTransport == QLatin1String("tcpServer");          // 20261012 ZJH 机械手连进来
+    o.nConnectTimeoutMs = c.nConnectTimeoutMs;                         // 20261012 ZJH start 等第一拍多久
+    o.nReconnectIntervalMs = c.nReconnectIntervalMs;                   // 20261012 ZJH 0 = 退避表
+    return o;
 }
 
 SlaveChannelOptions slaveOptionsOf(const ChannelConfig& c) {
@@ -81,6 +91,13 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
             m_channels.push_back(std::move(pCh));
             continue;
         }
+        if (c.strProtocol == QLatin1String("text")) {
+            // 20261012 ZJH Q9a：文本通道不走协议对象。传输按值捕获这一条配置、每次 start 在通道线程上现造（线程亲和；停线再启动也走它）
+            auto pCh = std::make_unique<TextChannel>(c.strName, [c] { return makeTransport(c); }, textOptionsOf(c));
+            m_index.insert(c.strName, pCh.get());
+            m_channels.push_back(std::move(pCh));
+            continue;
+        }
         auto pProto = makeProtocol(c);
         if (!pProto) {
             if (pErr) *pErr = QCoreApplication::translate("CommPool", "通道 %1：协议「%2」无法实例化").arg(c.strName, c.strProtocol);
@@ -115,6 +132,8 @@ bool CommPool::startAll(QString* pErr) {
             bOk = pMaster->start(&strErr);
         } else if (auto* pSlave = dynamic_cast<SlaveChannel*>(p.get())) {
             bOk = pSlave->start(&strErr);
+        } else if (auto* pText = dynamic_cast<TextChannel*>(p.get())) {
+            bOk = pText->start(&strErr);   // 20261012 ZJH Q9a：客户端首连失败仍为真；服务端监听失败为假（同主站 / 从站）
         } else {
             strErr = QCoreApplication::translate("CommPool", "未知通道类型");
         }
@@ -137,6 +156,7 @@ void CommPool::stopAll() {
     for (std::unique_ptr<ICommChannel>& p : m_channels) {
         if (auto* pMaster = dynamic_cast<MasterChannel*>(p.get())) pMaster->stop();
         else if (auto* pSlave = dynamic_cast<SlaveChannel*>(p.get())) pSlave->stop();
+        else if (auto* pText = dynamic_cast<TextChannel*>(p.get())) pText->stop();   // 20261012 ZJH Q9a
     }
     m_bStarted = false;
 }
@@ -160,6 +180,14 @@ QStringList CommPool::channelNames() const {
     out.reserve(static_cast<int>(m_channels.size()));
     for (const std::unique_ptr<ICommChannel>& p : m_channels) out << p->name();
     return out;   // 20260913 ZJH 按**建的顺序**返回，不按哈希顺序——界面列表要稳定
+}
+
+TextChannel* CommPool::textChannel(const QString& strName, QString* pErr) {
+    ICommChannel* p = lookup(strName, pErr);   // 20261012 ZJH 查不到：与算子寻址同一句
+    if (!p) return nullptr;
+    auto* pText = dynamic_cast<TextChannel*>(p);   // 20261012 ZJH 形态对不对
+    if (!pText && pErr) *pErr = QCoreApplication::translate("CommPool", "通道 %1 不是文本通道（protocol.type 要是 text）").arg(strName);
+    return pText;
 }
 
 ICommChannel* CommPool::lookup(const QString& strName, QString* pErr) {

@@ -91,10 +91,16 @@ public:
     // ---- 20261012 ZJH Q9a 机械手（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3）：不是机械手时不理 ----
     void setRobotBase(double dX, double dY);                          // 基座在控制器坐标里的位置（mm）
     void setRobotRange(double dRMin, double dRMax);                   // 工作范围：TCP 到基座的平面距离（mm；合法与否交给第 1 步的校验）
+    // ---- 20261012 ZJH Q9a-T3 机械手运动输出（文本协议）：不走机械手时也照写（换回来还在），合法与否交给第 1 步的校验 ----
+    void setTextChannels(const QStringList& lst);                     // 方案里的文本通道（机械手运动输出的候选；reset / setContext 之前给）
+    QStringList textChannels() const { return m_lstTextChannels; }
+    void setRobotMove(const QString& strTemplate);                    // MOVE 模板（去首尾空白）
+    void setRobotWaitDone(bool bWaitDone);                            // 真 = 等到位行；假 = 轮询位姿
+    void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);   // manual / plc（要方案里有的通道）；其余拒并说出处
-    bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（同上）
+    bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
     QString triggerId() const;   // manual / plc
-    QString motionId() const;    // sim / plc（none 读进来的老定义按 sim 显示）
+    QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
 
     // ---- 选项目录（带能不能选与出处）----
     QVector<assembly::AsmChoice> templateChoices() const;
@@ -139,7 +145,8 @@ private:
 
     QStringList m_lstStations;             // 方案里的工位名
     QStringList m_lstCameras;              // 相机名
-    QStringList m_lstChannels;             // 通道名
+    QStringList m_lstChannels;             // 通道名（能字读写的）
+    QStringList m_lstTextChannels;         // 20261012 ZJH Q9a-T3 文本通道名
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）
     assembly::AssemblyDef m_def;           // 草稿定义
@@ -149,6 +156,9 @@ private:
     align::UvwParam m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
     align::AxisSign m_dxyMemo;             // 20261012 ZJH 缺省 XYθ 出厂口径
     align::RobotParam m_robotMemo;         // 20261012 ZJH Q9a 机械手参数的记忆（轴向、基座、工作范围：现场量的，误点别的平台再点回来不能回缺省）
+    // 20261012 ZJH Q9a-T3 机械手协议的记忆（MOVE 模板、关键字、恒定值：照机器人程序改过的；JSON 只在走机械手时存协议，
+    // 切到仿真 / PLC 停手生效读回之后再切回来，不能回缺省）
+    assembly::AsmRobotMotionDef m_robotMotionMemo;
     int m_nStep = 1;                       // 当前步骤 1–4
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录

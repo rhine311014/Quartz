@@ -3,6 +3,7 @@
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmRobotDrive.h"        // 20261012 ZJH Q9a-T3 机械手文本协议的实轴驱动
 #include "AsmStageMotion.h"       // 20261011 ZJH Q4-T5 平台换算（UVW / θXY）
 #include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
 #include "AsmTrunk.h"             // trunkMatches
@@ -256,9 +257,18 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             else pSlot->pRt->setMotion(pSlot->pSim);
             break;
         }
-        case assembly::AsmMotionKind::Robot:
-            // 20261012 ZJH Q9a-T2：机械手文本协议的驱动已有，接 04 文本通道在 T3（这之前装配不起来，说清楚）
-            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走机械手：文本通道还没接上").arg(st.strName));
+        case assembly::AsmMotionKind::Robot: {
+            // 20261012 ZJH Q9a-T3：机械手文本协议——驱动收发控制器 X / Y / Rz（实轴），外面包平台换算（机械手平台：轴向 ⊙ 位姿，逆解时核工作范围）。
+            // 定义校验已保证平台是机械手（裁定 Q9a-R1），这里总是包一层
+            QString strChErr;   // 20261012 ZJH 查不到 / 不是文本通道的原因
+            comm::TextChannel* pText = sa.commPool().textChannel(pSlot->def.motion.strChannel, &strChErr);
+            if (!pText) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走机械手：%2").arg(st.strName, strChErr));
+            pSlot->pRobotIo = std::make_unique<TextLineIo>(pSlot->def.motion.strChannel);
+            pSlot->pRobotIo->bind(pText);
+            auto pDrive = std::make_shared<assembly::AsmRobotDrive>(pSlot->pRobotIo.get(), pSlot->def.motion.robot);
+            pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pDrive, stage));
+            break;
+        }
         case assembly::AsmMotionKind::Plc: {
             comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.motion.strChannel);
             if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));
@@ -328,6 +338,10 @@ void AssemblyAssembler::beforeTeardown() {
     stop();                                                           // 20261010 ZJH ④ 停轮询（还在等完成的当场回 4 / 中止）
     for (const auto& p : m_vecSlots) m_pDir->remove(p->strStation);   // 20261010 ZJH ⑤ 出目录（之后的工步拿不到服务，报配置错）
     m_port.close();                                                   // 20261010 ZJH ⑥ 关端口（中止端口里在途的拍照请求）
+    // 20261012 ZJH Q9a-T3 解绑文本通道：通道随通道池拆掉，没收尾的工步再发一律报「没接上」，不碰已拆的通道
+    for (const auto& p : m_vecSlots) {
+        if (p->pRobotIo) p->pRobotIo->bind(nullptr);
+    }
     for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑦ 接线留到下一代
     m_vecSlots.clear();
 }
@@ -449,6 +463,19 @@ QStringList asmWordChannels(const QJsonObject& comm) {
         if (strName.isEmpty()) continue;                                        // 20261011 ZJH 空名跳过
         const QString strType = o.value(QStringLiteral("protocol")).toObject().value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));   // 20261011 ZJH 缺省同 CommConfig
         if (strType == QLatin1String("ascii")) continue;                        // 20261011 ZJH ASCII 模板只收发文本，不能读写寄存器
+        if (strType == QLatin1String("text")) continue;                         // 20261012 ZJH Q9a-T3 文本协议（机械手）也不能
+        lst << strName;
+    }
+    return lst;
+}
+
+QStringList asmTextChannels(const QJsonObject& comm) {
+    QStringList lst;   // 20261012 ZJH 交回
+    for (const QJsonValue& v : comm.value(QStringLiteral("channels")).toArray()) {
+        const QJsonObject o = v.toObject();                                     // 20261012 ZJH 一条通道
+        const QString strName = o.value(QStringLiteral("name")).toString().trimmed();   // 20261012 ZJH 通道名（同 CommConfig 去首尾空白）
+        if (strName.isEmpty()) continue;                                        // 20261012 ZJH 空名跳过
+        if (o.value(QStringLiteral("protocol")).toObject().value(QStringLiteral("type")).toString() != QLatin1String("text")) continue;   // 20261012 ZJH 只要文本协议
         lst << strName;
     }
     return lst;

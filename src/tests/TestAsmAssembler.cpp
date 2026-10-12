@@ -524,3 +524,16 @@ TEST_CASE("Q8R-A1 assembler: auto calibration of a virtual scene carries the sce
     CHECK(got.vBenchPlatform.dX == 1.5);   // 20261012 ZJH 现场标定的数字不动
     CHECK(got.h.arrH[0] == 0.021);
 }
+
+// 20261012 ZJH Q9a-T3 向导的通道名单：文本协议（机械手）不进字读写那一份，单独一份文本通道
+TEST_CASE("Q9a-T3 wizard channel lists: text channels are not word channels; asmTextChannels lists only protocol text (names trimmed, empty skipped)") {
+    const QJsonObject comm = QJsonDocument::fromJson(QByteArray(R"({"channels":[
+        {"name":"PLC1","protocol":{"type":"modbusTcp"}},
+        {"name":" arm1 ","protocol":{"type":"text"}},
+        {"name":"tpl","protocol":{"type":"ascii"}},
+        {"name":"","protocol":{"type":"text"}},
+        {"name":"PLC2"}]})")).object();
+    CHECK(quartz::app::asmWordChannels(comm) == QStringList{QStringLiteral("PLC1"), QStringLiteral("PLC2")});
+    CHECK(quartz::app::asmTextChannels(comm) == QStringList{QStringLiteral("arm1")});
+    CHECK(quartz::app::asmTextChannels(QJsonObject()).isEmpty());
+}

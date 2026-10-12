@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 19:32 - Q9a-T3 文本通道接进装配器
+- **修改文件**: `src/04通信/TextTerminator.h`（新增）、`TextChannel.h/.cpp`（新增）、`CommConfig.h/.cpp`、`CommPool.h/.cpp`、`CommDryRun.h/.cpp`、`CMakeLists.txt`, `src/10应用/TextLineIo.h/.cpp`（新增）、`AssemblyAssembler.h/.cpp`、`TrialCommAdapter.cpp`、`main.cpp`、`CMakeLists.txt`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`, `src/tests/FakeRobot.h/.cpp`（新增）、`TestTextChannel.cpp`（新增）、`TestAsmRobotAssembler.cpp`（新增）、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 04 加文本通道 `TextChannel`（实现 ICommChannel：字读写报「文本通道不读写字」、发字节原样发；一问一答在通道线程上一步做完「丢旧 → 写」，超时不重发不断链；对端主动来的行进队列，满 256 行丢最旧；按 CRLF / CR / LF 分行、半行拼接；客户端退避重连、服务端新连接踢旧；传输由工厂在通道线程上现造（线程亲和），停线可再启动、强杀收场置毒；调用方等不及时用 CAS 抢「弃置」，抢到就一定没发出去）。方案 `protocol.type = "text"`（`terminator`，只许 tcpClient / tcpServer 主站）；通道池建 / 起 / 停、`textChannel(name)`；试跑校验件认文本通道（不真发），试跑自有池不收文本通道。10 加 `TextLineIo`（01 的一行一问一答 → 文本通道），装配器的机械手运动输出 = 文本通道 → 机械手驱动 → 平台换算，拆工位时解绑；向导通道名单分字读写 / 文本两份。向导第 1 步运动输出加「机械手（文本协议）」：要机械手平台与文本通道，通道下拉按输出种类列候选，协议区（MOVE 模板、等到位行 / 轮询位姿、恒定 Z / Rx / Ry、按方案关键字的口径说明）；协议有记忆（切走、读回、换平台都不丢）；离开机械手平台运动输出回仿真。用例 17 条：文本通道真 TCP 9 条（问答与丢旧、超时不重发、队列满、半行与三种结束符、断线重连、服务端踢旧与端口被占、停机叫醒与重启、配置、通道池与试跑）；装配器 + 假机械手图像级 4 条（全流程收敛真实残差 0.00085 mm、标定走位、拒绝 / 装哑不重发、通道缺失 / 不是文本通道）；目录、向导模型、通道名单各 1 条；界面场景 wizardrobotmotion；变异 54 处全红（向导「换 XYθ 回仿真」「读回记下协议」两条补了只有它能救的时序后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 18:38 - Q9a-T2 机械手文本协议核心
 - **修改文件**: `src/01视觉内核/装配/AsmLineIo.h`（新增）、`AsmRobotProtocol.h/.cpp`（新增）、`AsmRobotDrive.h/.cpp`（新增）、`AsmTypes.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmMemoryLineIo.h`（新增）、`TestAsmRobotProtocol.cpp`（新增）、`TestAsmRobotDrive.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmDashboardRows.cpp`、`CMakeLists.txt`
 - **修改类型**: 新增

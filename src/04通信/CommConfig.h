@@ -27,12 +27,17 @@
 //       "requestTimeoutMs": 800, "addrPrefix": "DM", "reconnectIntervalMs": 1500, "keepLinkOnTimeout": true },
 //     { "name": "bv_ws1", "kind": "master",
 //       "transport": { "type": "udp", "host": "192.168.0.20", "port": 5000 },
-//       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" }
+//       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" },
+//     // 20261012 ZJH Q9a：机械手控制器的通用 TCP 文本协议（一行一问一答 + 对端主动来的行）；只许主站形态、tcpClient / tcpServer
+//     { "name": "arm1", "kind": "master",
+//       "transport": { "type": "tcpClient", "host": "192.168.0.30", "port": 6000 },
+//       "protocol":  { "type": "text", "terminator": "CRLF" } }
 //   ]
 // }
 #include "SerialTransport.h"   // 20260913 ZJH SerialPortSettings 按值持有
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLinkBv.h"   // 20261005 ZJH BV 复刻 P1-2：KeyencePcLinkBvOptions 按值持有
+#include "TextTerminator.h"        // 20261012 ZJH Q9a：文本协议的结束符按值持有
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
@@ -49,7 +54,8 @@ struct ChannelConfig {
     quint16              nPort = 0;
     int                  nConnectTimeoutMs = 1000;
     // 20261005 ZJH BV 复刻 P1-2：多一种 "pcLinkBv"（基恩士上位链路 BV 口径，协议号 62 / 65）
-    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii
+    // 20261012 ZJH Q9a：多一种 "text"（机械手控制器的通用 TCP 文本协议，走 TextChannel，不走协议对象）
+    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii | text
     int                  nRequestTimeoutMs = 1000;
     QString              strAddrPrefix;
     quint8               nUnitId = 1;
@@ -61,6 +67,8 @@ struct ChannelConfig {
     // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的三项（protocol 段的 terminator / maxWords / openLinkOnE1）。
     // protocol.type 为 "pcLinkBv" 时才有意义。必须是显式字段：protocol 子对象里的未知键 toJson 时会丢
     KeyencePcLinkBvOptions pcLinkBv;
+    // 20261012 ZJH Q9a：文本协议的结束符（protocol 段的 terminator：CRLF / CR / LF）。protocol.type 为 "text" 时才有意义
+    TextTerminator       eTextTerminator = TextTerminator::CrLf;
     // 20261005 ZJH BV 复刻 S-FRM-05：通道级键 reconnectIntervalMs。0 = 退避表 1/2/4/8/10 s；正数钳到 [100, 10000]，
     // 导入 BV 配置时填 1500（BV 心跳周期）
     int                  nReconnectIntervalMs = 0;

@@ -85,6 +85,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);            // 20261012 ZJH Q4 评审 B-6：开新工位，UVW 记忆回 BV 缺省
     m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
     m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
+    m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -104,6 +105,7 @@ void AsmWizardModel::setName(const QString& strName) {
 
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
     // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
     // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
     rememberPlatform();
@@ -187,9 +189,17 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
         return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
     }
     rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 三种都记，评审 B-6）
+    // 20261012 ZJH Q9a-T3 离开机械手：机械手文本协议发的是控制器 X / Y / Rz，别的平台用不了（定义校验也拒），运动输出跟着换成仿真——界面上看到的就是生效的
+    auto dropRobotMotion = [this] {
+        if (m_def.stage.eKind != align::StageKind::Robot && m_def.motion.eKind == assembly::AsmMotionKind::Robot) {
+            m_robotMotionMemo = m_def.motion.robot;              // 20261012 ZJH 协议记下（换回机械手、再选机械手输出时找回）
+            m_def.motion.eKind = assembly::AsmMotionKind::Sim;
+        }
+    };
     if (strId == QStringLiteral("xyd")) {
         m_def.stage.eKind = align::StageKind::Xyd;
         m_def.platform.sign = m_signXyd;                       // 20261011 ZJH 恢复记下的 XYθ 轴向
+        dropRobotMotion();
         return true;
     }
     if (strId == QStringLiteral("uvw")) {
@@ -207,6 +217,7 @@ bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
     // 20261012 ZJH Q4 评审 A-10：UVW / θXY 要有运动输出（定义校验拒「无」）。向导的运动输出下拉里没有「无」（老工位读回的「无」显示成仿真），
     // 这里跟着换成仿真——界面上看到的就是生效的
     if (m_def.motion.eKind == assembly::AsmMotionKind::None) m_def.motion.eKind = assembly::AsmMotionKind::Sim;
+    dropRobotMotion();
     return true;
 }
 
@@ -245,6 +256,20 @@ void AsmWizardModel::setRobotRange(double dRMin, double dRMax) {
     m_def.stage.robot.dRMax = dRMax;
 }
 
+void AsmWizardModel::setTextChannels(const QStringList& lst) { m_lstTextChannels = lst; }   // 20261012 ZJH Q9a-T3 文本通道名
+
+void AsmWizardModel::setRobotMove(const QString& strTemplate) {
+    m_def.motion.robot.strMove = strTemplate.trimmed();   // 20261012 ZJH Q9a-T3 占位认不认得交给第 1 步的校验（原因行点名）
+}
+
+void AsmWizardModel::setRobotWaitDone(bool bWaitDone) { m_def.motion.robot.bWaitDone = bWaitDone; }   // 20261012 ZJH Q9a-T3 等到位行 / 轮询位姿
+
+void AsmWizardModel::setRobotConst(double dZ, double dRx, double dRy) {
+    m_def.motion.robot.dZ = dZ;     // 20261012 ZJH Q9a-T3 恒定 Z（mm）
+    m_def.motion.robot.dRx = dRx;   // 20261012 ZJH 恒定 Rx（度）
+    m_def.motion.robot.dRy = dRy;   // 20261012 ZJH 恒定 Ry（度）
+}
+
 bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel, QString* pWhy) {
     const QVector<assembly::AsmChoice> vec = triggerChoices();   // 20261011 ZJH 目录（带能不能选）
     const assembly::AsmChoice* pC = findChoice(vec, strId);       // 20261011 ZJH 这个选项
@@ -266,6 +291,7 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
     const assembly::AsmChoice* pC = findChoice(vec, strId);      // 20261011 ZJH 这个选项
     if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "没有这个运动输出：%1").arg(strId));
     if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);      // 20261011 ZJH 灰着的：说原因
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 离开（或重选）前记下协议
     // 20261011 ZJH PLC：要方案里有的通道
     if (strId == QStringLiteral("plc")) {
         if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
@@ -273,18 +299,37 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
         m_def.motion.strChannel = strChannel;                // 20261011 ZJH 通道
         return true;
     }
+    // 20261012 ZJH Q9a-T3 机械手：要方案里的文本通道（平台是机械手由选项目录把关）
+    if (strId == QStringLiteral("robot")) {
+        if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Robot;   // 20261012 ZJH 机械手文本协议
+        m_def.motion.strChannel = strChannel;                  // 20261012 ZJH 文本通道
+        m_def.motion.robot = m_robotMotionMemo;                // 20261012 ZJH 协议从记忆里取（没设过 = 缺省口径）
+        return true;
+    }
     m_def.motion.eKind = assembly::AsmMotionKind::Sim;   // 20261011 ZJH 仿真
     return true;                                          // 20261011 ZJH 成功
 }
 
 QString AsmWizardModel::triggerId() const { return m_def.plc.bEnabled ? QStringLiteral("plc") : QStringLiteral("manual"); }
-QString AsmWizardModel::motionId() const { return m_def.motion.eKind == assembly::AsmMotionKind::Plc ? QStringLiteral("plc") : QStringLiteral("sim"); }
+QString AsmWizardModel::motionId() const {
+    switch (m_def.motion.eKind) {
+    case assembly::AsmMotionKind::Plc: return QStringLiteral("plc");
+    case assembly::AsmMotionKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a-T3
+    case assembly::AsmMotionKind::None:
+    case assembly::AsmMotionKind::Sim: break;
+    }
+    return QStringLiteral("sim");   // 20261011 ZJH 仿真（读进来的「无」也按仿真显示）
+}
 
 QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const { return assembly::asmTemplateChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::platformChoices() const { return assembly::asmPlatformChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assembly::asmMountChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const { return assembly::asmTriggerChoices(!m_lstChannels.isEmpty()); }
-QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const { return assembly::asmMotionChoices(!m_lstChannels.isEmpty()); }
+QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
+    // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
+    return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot);
+}
 
 assembly::AsmChoice AsmWizardModel::autoTuneChoice(const QStringList& lstTunable, bool bHooked) const {
     assembly::AsmChoice c;                                                    // 20261011 ZJH 一键调优
