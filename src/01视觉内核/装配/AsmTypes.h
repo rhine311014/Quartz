@@ -67,6 +67,7 @@ enum class AsmErr : int {
     CalibFailed = 14,        // 20261011 ZJH Q2a-T5 标定失败（九点求不出、求精失败、H 退化）
     SlotNg = 15,             // 20261011 ZJH Q2a-T9 卡槽判 NG（影响回复的卡槽在拍照时判 NG：是工件不合格，不是拍照失败——PLC 据此分流剔料与重拍）
     SectionAbsent = 16,      // 20261011 ZJH Q2e 工位没生成这一段（可选工段：闭环 / 复检），这个动作发不了
+    PickNotTaught = 17,      // 20261013 ZJH Q9c-T1 拾取没示教（这一槽还没示教，或示教被清掉）——PLC 据此提示操作员去示教，与配置错分开
 };
 
 // 20261011 ZJH Q2a-T9 拍照阶段（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）：

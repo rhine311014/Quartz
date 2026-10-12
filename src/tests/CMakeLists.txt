@@ -743,6 +743,9 @@ add_executable(quartz_tests
     AsmMemoryLineIo.h
     TestAsmRobotProtocol.cpp
     TestAsmRobotDrive.cpp
+    # 20261013 ZJH Q9c-T1 拾取数学（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3）：
+    # 料坐标系、刚体性质（吸嘴偏心照样落在新料抓取点上）、分槽边界、Δθ 折叠、三项判定、两种轴向
+    TestAsmPick.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

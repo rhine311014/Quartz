@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 05:01 - Q9c-T1 拾取数学
+- **修改文件**: `src/01视觉内核/装配/AsmPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPick.cpp`（新增）、`src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`docs/superpowers/plans/2026-10-13-q9c-pick-place.md`、`docs/superpowers/research/2026-10-13-q9c-code-survey.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: Q9c（拾取 / 贴装）开工：设计（R1–R20）、计划（T1–T7）、摸底两份入库，附录 A 是拾取口径的 numpy 复算（在以旋转中心为原点的平台坐标里，BV S-PK-01 的 Mark 坐标系偏移式就是刚体运动，吸嘴偏心 0 / 5 / 5 mm、料转 10° / −23° / 175° 误差 1e-14 mm；旋转中心不在原点照搬会差到 27.8 mm——设计初稿「BV 有 |t|·Δθ 误差」据此更正）。T1 拾取纯函数：料 Mark 绝对坐标（imageToPlatform 输出 + s⊙a）、料坐标系（一个带角度 / 两个连线，间距 < 1 µm 拒）、朝向分槽（平台坐标 [k·90° − 45°, k·90° + 45°)）、拾取求解（K_t = M' + R(Δθ)(s⊙K_xy − M_b)，Δθ 折叠到 [−180°, 180°)，三项判定：相对示教的平移、转角、两 Mark 间距差，0 = 不查，判 NG 前先写出结果）；错误码 17「拾取没示教」。用例 7 条（真值来自世界模型），变异 26 处全红（「只在成功时写出」起初存活：判 NG 前一次调用已写过同值——清零后转红）；全量 3319 / 3319
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 04:19 - Q9b 收尾：译文、取舍记录与闸门
 - **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q9b-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改
