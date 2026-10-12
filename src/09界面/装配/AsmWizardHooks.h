@@ -60,6 +60,9 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strStation, std::function<void(const assembly::AsmAutoTuneReport& report)> fnDone, QString* pErr)> fnAutoTune;
     // 20261011 ZJH 当前登录的人有没有「编辑流程」能力（没有：入口不露、页面只读）
     std::function<bool()> fnPermit;
+    // 20261012 ZJH Q9b-T3 读这个装配工位运动输出的当前位姿（虚拟 XYθ；第 3 步「读当前」写进标定基准位）。
+    // 组合根借中枢（动作进行中回忙）、读完还；装配工位没在跑 / 没有运动输出 / 读失败交回假并说原因
+    std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnCurrentPose;
 };
 
 }  // namespace quartz::ui

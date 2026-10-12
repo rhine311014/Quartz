@@ -52,6 +52,10 @@ public:
     bool setCamera(int nRow, const QString& strCam);   // 选相机
     bool setRole(int nRow, assembly::AsmRole eRole);   // 选用途
     bool setPoint(int nRow, int nPoint);               // 改点号
+    bool pointEditable(int nRow) const;                // 20261012 ZJH Q9b-T3 点号框能不能改（标定点灰掉）
+    int pointOf(int nRow) const;                       // 20261012 ZJH Q9b-T3 点号框里的数（没有这一行 = -1）
+    QString summaryText() const;                       // 20261012 ZJH Q9b-T3 折叠头的摘要（位置数 · 点数 · 相机数）
+    assembly::AsmRole roleOf(int nRow) const;          // 20261012 ZJH Q9b-T3 用途下拉选的（没有这一行 = 目标）
     bool followSelectable(int nRow) const;             // 安装下拉里「随动」能不能选（恒假）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字

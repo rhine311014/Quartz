@@ -572,3 +572,20 @@ TEST_CASE("Q7R-B the compensate page's recent changes also collect EWMA bias and
     CHECK(rows[1].contains(QStringLiteral("清零")));
     CHECK(asmAuditRows(lst, QStringLiteral("装配1"), qa::trunk::kJudge, 10).isEmpty());   // 20261012 ZJH 别的节点不收
 }
+
+TEST_CASE("Q9b-T3 新卡槽的缺省位置：没有对象位置时取第一个不是标定点的位置（标定点上挂卡槽永远跑不了）") {
+    qa::AssemblyDef d;
+    qa::AsmPosition c;   // 20261012 ZJH 表里第一行是标定点
+    c.strName = QStringLiteral("标定1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = qa::AsmRole::Calib;
+    c.nPoint = 0;
+    qa::AsmPosition t;   // 20261012 ZJH 第二行是目标
+    t.strName = QStringLiteral("目标1");
+    t.strCamera = QStringLiteral("相机1");
+    t.eRole = qa::AsmRole::Target;
+    d.vecPositions = {c, t};
+    CHECK(asmSlotDefaultPosition(d) == QStringLiteral("目标1"));
+    d.vecPositions = {c};   // 20261012 ZJH 只剩标定点：没有能挂的
+    CHECK(asmSlotDefaultPosition(d).isEmpty());
+}

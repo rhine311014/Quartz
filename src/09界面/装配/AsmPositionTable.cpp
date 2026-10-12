@@ -9,6 +9,7 @@
 #include <QHeaderView>          // 表头
 #include <QPushButton>          // 增删按钮
 #include <QSet>                 // 名字去重
+#include <QSignalBlocker>       // 20261012 ZJH Q9b-T3 点号框跟用途换范围（程序化改不算编辑）
 #include <QSpinBox>             // 点号
 #include <QStandardItemModel>   // 安装下拉：「随动」那一项灰掉
 #include <QTableWidget>         // 表
@@ -145,13 +146,18 @@ void AsmPositionTable::rebuildRows() {
         auto* pRole = new QComboBox(m_pTable);
         pRole->addItem(tr("目标"), static_cast<int>(assembly::AsmRole::Target));
         pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
+        // 20261012 ZJH Q9b-T3 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对
+        pRole->addItem(tr("标定点"), static_cast<int>(assembly::AsmRole::Calib));
+        pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）"), Qt::ToolTipRole);
         pRole->setCurrentIndex(pRole->findData(static_cast<int>(p.eRole)));
         connect(pRole, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColRole, pRole);
-        // 20261010 ZJH 点号 1–8：同点号的目标与对象配成一对
+        // 20261010 ZJH 点号 1–8：同点号的目标与对象配成一对（20261012 ZJH Q9b-T3 标定点固定 0、框灰掉）
         auto* pPoint = new QSpinBox(m_pTable);
-        pPoint->setRange(1, assembly::kAsmMaxPoints);
+        const bool bCalibRow = p.eRole == assembly::AsmRole::Calib;   // 20261012 ZJH 标定点这一行
+        pPoint->setRange(bCalibRow ? 0 : 1, bCalibRow ? 0 : assembly::kAsmMaxPoints);
         pPoint->setValue(p.nPoint);
+        pPoint->setEnabled(!bCalibRow);
         connect(pPoint, &QSpinBox::valueChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColPoint, pPoint);
         // 20261010 ZJH 安装：固定可选；随动灰掉（Q10），悬停说明
@@ -189,7 +195,17 @@ void AsmPositionTable::readBack() {
         if (const QTableWidgetItem* pName = m_pTable->item(r, ColName)) p.strName = pName->text().trimmed();
         if (const auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColCamera))) p.strCamera = pCam->currentData().toString();
         if (const auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColRole))) p.eRole = static_cast<assembly::AsmRole>(pRole->currentData().toInt());
-        if (const auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(r, ColPoint))) p.nPoint = pPoint->value();
+        if (auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(r, ColPoint))) {
+            // 20261012 ZJH Q9b-T3 点号框跟用途：标定点固定 0、框灰掉；换回目标 / 对象回 1–8（程序化改，不算一次编辑）
+            const bool bCalibRow = p.eRole == assembly::AsmRole::Calib;
+            if (pPoint->isEnabled() == bCalibRow) {
+                const QSignalBlocker blk(pPoint);
+                pPoint->setRange(bCalibRow ? 0 : 1, bCalibRow ? 0 : assembly::kAsmMaxPoints);
+                pPoint->setValue(bCalibRow ? 0 : 1);
+                pPoint->setEnabled(!bCalibRow);
+            }
+            p.nPoint = pPoint->value();
+        }
         if (const auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColMount))) p.eMount = static_cast<assembly::AsmMount>(pMount->currentData().toInt());
         // 20261010 ZJH 新行：位置工位名 =「装配工位·位置名」，界面上那一格跟着改（只改文字，不删项）
         if (bNew) {
@@ -284,7 +300,7 @@ void AsmPositionTable::refreshButtons() {
     QSet<int> setPoints;          // 20261010 ZJH 点号
     QSet<QString> setCams;        // 20261010 ZJH 相机
     for (const assembly::AsmPosition& p : m_vecRows) {
-        setPoints.insert(p.nPoint);
+        if (p.eRole != assembly::AsmRole::Calib) setPoints.insert(p.nPoint);   // 20261012 ZJH Q9b-T3 标定点不配对，不算一个点
         setCams.insert(p.strCamera);
     }
     QString str = tr("拍照位置表 · %1 个位置 · %2 点 · %3 台相机").arg(m_vecRows.size()).arg(setPoints.size()).arg(setCams.size());
@@ -326,6 +342,7 @@ bool AsmPositionTable::addRow() {
     QHash<int, int> mapRoles;   // 20261010 ZJH 点号 → 已有用途的位掩码（1 目标、2 对象）
     int nMaxPoint = 0;          // 20261010 ZJH 最大点号
     for (const assembly::AsmPosition& q : m_vecRows) {
+        if (q.eRole == assembly::AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T3 标定点不配对：不当成点 0 的对象
         mapRoles[q.nPoint] |= (q.eRole == assembly::AsmRole::Target ? 1 : 2);
         nMaxPoint = std::max(nMaxPoint, q.nPoint);
     }
@@ -423,6 +440,23 @@ bool AsmPositionTable::setRole(int nRow, assembly::AsmRole eRole) {
     if (nIdx < 0) return false;
     pRole->setCurrentIndex(nIdx);
     return true;
+}
+
+bool AsmPositionTable::pointEditable(int nRow) const {
+    const auto* pPoint = qobject_cast<const QSpinBox*>(m_pTable->cellWidget(nRow, ColPoint));   // 20261012 ZJH 点号框
+    return pPoint && pPoint->isEnabled();
+}
+
+QString AsmPositionTable::summaryText() const { return m_pToggle->text(); }
+
+assembly::AsmRole AsmPositionTable::roleOf(int nRow) const {
+    const auto* pRole = qobject_cast<const QComboBox*>(m_pTable->cellWidget(nRow, ColRole));   // 20261012 ZJH 用途下拉
+    return pRole ? static_cast<assembly::AsmRole>(pRole->currentData().toInt()) : assembly::AsmRole::Target;
+}
+
+int AsmPositionTable::pointOf(int nRow) const {
+    const auto* pPoint = qobject_cast<const QSpinBox*>(m_pTable->cellWidget(nRow, ColPoint));   // 20261012 ZJH 点号框
+    return pPoint ? pPoint->value() : -1;
 }
 
 bool AsmPositionTable::setPoint(int nRow, int nPoint) {

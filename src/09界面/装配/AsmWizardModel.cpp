@@ -19,6 +19,27 @@ bool fail(QString* pWhy, const QString& strWhy) {
 // 20261011 ZJH 用途的显示词
 QString roleWord(assembly::AsmRole eRole) { return eRole == assembly::AsmRole::Target ? QCoreApplication::translate("AsmWizardModel", "目标") : QCoreApplication::translate("AsmWizardModel", "对象"); }
 
+// 20261012 ZJH Q9b-T3 这台相机标定用哪个位置：标定点优先，其次点号最小的对象位置（同 assembly::asmCalibTargets；没有返回 nullptr）
+const assembly::AsmPosition* calibSourceOf(const assembly::AssemblyDef& def, const QString& strCam) {
+    const assembly::AsmPosition* pBest = nullptr;   // 20261012 ZJH 点号最小的对象位置
+    for (const assembly::AsmPosition& p : def.vecPositions) {
+        if (p.strCamera != strCam) continue;                          // 20261012 ZJH 别的相机
+        if (p.eRole == assembly::AsmRole::Calib) return &p;           // 20261012 ZJH 标定点优先
+        if (p.eRole == assembly::AsmRole::Object && (!pBest || p.nPoint < pBest->nPoint)) pBest = &p;
+    }
+    return pBest;   // 20261012 ZJH 对象位置（可能没有）
+}
+
+// 20261012 ZJH Q9b-T3 把这台相机标定用的位置及其基准位填进一行
+void fillBase(const assembly::AssemblyDef& def, const QString& strCam, AsmWizardCalibRow* pRow) {
+    pRow->strCamera = strCam;
+    const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam);   // 20261012 ZJH 标定用的位置
+    if (!pSrc) return;                                                 // 20261012 ZJH 标不了：不管基准位
+    pRow->strBasePosition = pSrc->strName;
+    pRow->bBase = pSrc->bCalibBase;
+    pRow->axisBase = pSrc->axisCalibBase;
+}
+
 // 20261011 ZJH 按键找一个选项（没有返回 nullptr）
 const assembly::AsmChoice* findChoice(const QVector<assembly::AsmChoice>& vec, const QString& strId) {
     for (const assembly::AsmChoice& c : vec) {
@@ -508,20 +529,28 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
     QVector<AsmWizardCalibRow> rows;   // 20261011 ZJH 交回的行
-    bool bAnyObject = false;           // 20261011 ZJH 有管对象的相机
-    bool bAllObjectDone = true;        // 20261011 ZJH 管对象的相机都标过了
+    bool bAnyObject = false;           // 20261011 ZJH 有管对象的相机（20261012 ZJH Q9b-T3 含用标定点标的只拍目标的相机）
+    bool bAllObjectDone = true;        // 20261011 ZJH 管对象的相机都标过了（20261012 ZJH 同上：能标的相机都标过了）
     // 20261011 ZJH 每台相机：目标一行、对象一行（有这个用途的位置才有）
     for (const QString& strCam : lstCams) {
         const bool bHasObject = hasRole(strCam, assembly::AsmRole::Object);   // 20261011 ZJH 管对象
+        const bool bHasCalibPos = hasRole(strCam, assembly::AsmRole::Calib);  // 20261012 ZJH Q9b-T3 有标定点
         if (hasRole(strCam, assembly::AsmRole::Target)) {
             AsmWizardCalibRow r;                                                     // 20261011 ZJH 目标行
             r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(assembly::AsmRole::Target));
             const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Target);   // 20261011 ZJH 标过没有
-            if (!bHasObject) {
-                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到——要标定板（20261012 ZJH Q9b / Q10）
+            if (!bHasObject && bHasCalibPos) {
+                // 20261012 ZJH Q9b-T3 只拍目标、有标定点：动作 6 走位让平台 / 机械手带标定点的 Mark 进视野标它（存成目标那份）
+                bAnyObject = true;
+                r.bDone = pK != nullptr;
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做（用标定点标：平台 / 机械手带 Mark 进这台相机的视野）");
+                bAllObjectDone = bAllObjectDone && r.bDone;
+                fillBase(def, strCam, &r);   // 20261012 ZJH 基准位挂在标定点上
+            } else if (!bHasObject) {
+                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到。20261012 ZJH Q9b-T3 改说加标定点
                 r.bCanCalib = false;
                 r.bDone = pK != nullptr;   // 20261011 ZJH 以前别的办法标过就照实说
-                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标，要用标定板标定（Q9b / Q10 提供）");
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）");
             } else if (pK) {
                 r.bDone = true;            // 20261011 ZJH 随对象标过
                 r.strStatus = doneText(*pK);
@@ -538,6 +567,7 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
             r.bDone = pK != nullptr;
             r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做");
             bAllObjectDone = bAllObjectDone && r.bDone;
+            fillBase(def, strCam, &r);   // 20261012 ZJH Q9b-T3 基准位挂在标定用的位置上（标定点优先）
             rows.push_back(r);
         }
     }
@@ -551,7 +581,8 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     AsmWizardCalibRow he;
     he.strTitle = QCoreApplication::translate("AsmWizardModel", "手眼标定");
     he.bCanCalib = false;
-    he.strStatus = QCoreApplication::translate("AsmWizardModel", "Q9b 提供（工具坐标、眼在手上）；平面机械手眼在手外时，上面的平台标定已经够用");
+    // 20261012 ZJH Q9b-T3 眼在手外的手眼标定就是上面的平台标定（机械手平台用读回轴位拟合）；眼在手上在 Q10（裁定 Q9b-R1）
+    he.strStatus = QCoreApplication::translate("AsmWizardModel", "眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上在 Q10 提供");
     rows.push_back(he);
     return rows;   // 20261011 ZJH 交回
 }
@@ -562,10 +593,36 @@ bool AsmWizardModel::canFinish(QString* pWhy) const {
     return true;   // 20261011 ZJH 可以完成
 }
 
+bool AsmWizardModel::setCalibBase(const QString& strPosition, const align::Axis3& axis) {
+    for (assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.strName != strPosition) continue;   // 20261012 ZJH 别的位置
+        p.bCalibBase = true;                      // 20261012 ZJH 设上
+        p.axisCalibBase = axis;
+        return true;                              // 20261012 ZJH 改了
+    }
+    return false;   // 20261012 ZJH 没有这个位置
+}
+
+bool AsmWizardModel::clearCalibBase(const QString& strPosition) {
+    for (assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.strName != strPosition) continue;   // 20261012 ZJH 别的位置
+        p.bCalibBase = false;                     // 20261012 ZJH 回到共用当前位姿
+        p.axisCalibBase = align::Axis3{};
+        return true;                              // 20261012 ZJH 改了
+    }
+    return false;   // 20261012 ZJH 没有这个位置
+}
+
 assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
+    // 20261012 ZJH Q9b-T3 按现有的目标 / 对象行推算（标定点不配对，不占「两行一个点」的位子）
+    int nPaired = 0;   // 20261012 ZJH 目标 / 对象行数
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole != assembly::AsmRole::Calib) ++nPaired;
+    }
+    (void)nIndex;      // 20261012 ZJH 加在表尾（下标只用来认「第几行」，推算看现有行）
     assembly::AsmPosition p;                                                           // 20261011 ZJH 新行
-    p.nPoint = std::min(nIndex / 2 + 1, assembly::kAsmMaxPoints);                       // 20261011 ZJH 两行一个点
-    p.eRole = nIndex % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object;  // 20261011 ZJH 先目标后对象
+    p.nPoint = std::min(nPaired / 2 + 1, assembly::kAsmMaxPoints);                      // 20261011 ZJH 两行一个点
+    p.eRole = nPaired % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; // 20261011 ZJH 先目标后对象
     // 20261011 ZJH 名字：「目标N」/「对象N」；表里已有（用户改过名）就用「位置k」第一个空着的
     auto taken = [this](const QString& str) {
         return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&str](const assembly::AsmPosition& q) { return q.strName == str; });

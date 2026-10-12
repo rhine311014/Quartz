@@ -215,14 +215,14 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     CHECK(tgt1.bCanCalib);   // 20261011 ZJH 同一台相机管对象：目标随对象一起标
     const AsmWizardCalibRow tgt2 = calibRowOf(rows, QStringLiteral("相机2 · 目标"));
     CHECK_FALSE(tgt2.bCanCalib);
-    CHECK(tgt2.strStatus.contains(QStringLiteral("标定板")));
-    CHECK(tgt2.strStatus.contains(QStringLiteral("Q9b")));   // 20261012 ZJH Q9a 评审 B-M8：Q9 拆段之后是 Q9b
-    CHECK(tgt2.strStatus.contains(QStringLiteral("Q10")));
+    CHECK(tgt2.strStatus.contains(QStringLiteral("标定点")));      // 20261012 ZJH Q9b-T3：只拍目标的相机加一个标定点就能标
+    CHECK(tgt2.strStatus.contains(QStringLiteral("第 1 步")));
+    CHECK_FALSE(tgt2.strStatus.contains(QStringLiteral("标定板")));
     const AsmWizardCalibRow rot = calibRowOf(rows, QStringLiteral("旋转中心"));
     CHECK(rot.bDone);   // 20261011 ZJH 管对象的相机都标过了：随平台标定一起出
     const AsmWizardCalibRow he = calibRowOf(rows, QStringLiteral("手眼标定"));
     CHECK_FALSE(he.bCanCalib);
-    CHECK(he.strStatus.contains(QStringLiteral("Q9b")));                // 20261012 ZJH Q9a 评审 B-M8
+    CHECK(he.strStatus.contains(QStringLiteral("眼在手外")));           // 20261012 ZJH Q9b-T3：眼在手外就是上面的标定
     CHECK_FALSE(he.strStatus.contains(QStringLiteral("机械手平台才有")));   // 20261012 ZJH 平台可以就是机械手了：不再这么说
     // 20261011 ZJH 什么都没标：对象行未做、旋转中心未做
     const QVector<AsmWizardCalibRow> none = m.calibRows({});
@@ -717,4 +717,100 @@ TEST_CASE("Q9a review B-T6 wizard model: with one text channel the robot request
     CHECK_FALSE(m.canAdvance(1, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("同一条")));
     CHECK(strWhy.contains(QStringLiteral("再配一条文本通道")));
+}
+
+TEST_CASE("Q9b-T3 标定行：只拍目标的相机有标定点就能标（基准位挂在标定点上）、没有标定点说第 1 步加；旋转中心按能标的相机；设 / 清基准位带进行里；手眼行说眼在手外就是上面的标定") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(4);   // 20261012 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
+    REQUIRE(m.positionCount() == 4);
+    AsmPosition p3 = m.def().vecPositions.at(3);
+    p3.strCamera = QStringLiteral("相机1");   // 20261012 ZJH 对象2 也挂到相机1：相机2 只拍目标
+    m.setPosition(3, p3);
+    m.setPositionCount(5);
+    AsmPosition c = m.def().vecPositions.at(4);   // 20261012 ZJH 第 5 行改成相机2 的标定点
+    c.strName = QStringLiteral("标定2");
+    c.strCamera = QStringLiteral("相机2");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(4, c);
+    AsmWizardCalibKey kObj;   // 20261012 ZJH 相机1 的对象那份标过
+    kObj.strCamera = QStringLiteral("相机1");
+    kObj.eRole = AsmRole::Object;
+    QVector<AsmWizardCalibRow> rows = m.calibRows({kObj});
+    AsmWizardCalibRow tgt2 = calibRowOf(rows, QStringLiteral("相机2 · 目标"));
+    CHECK(tgt2.bCanCalib);
+    CHECK_FALSE(tgt2.bDone);
+    CHECK(tgt2.strStatus.contains(QStringLiteral("标定点")));
+    CHECK(tgt2.strCamera == QStringLiteral("相机2"));
+    CHECK(tgt2.strBasePosition == QStringLiteral("标定2"));   // 20261012 ZJH 基准位挂在标定点上
+    CHECK_FALSE(tgt2.bBase);
+    const AsmWizardCalibRow obj1 = calibRowOf(rows, QStringLiteral("相机1 · 对象"));
+    CHECK(obj1.strBasePosition == QStringLiteral("对象1"));    // 20261012 ZJH 点号最小的对象位置
+    CHECK(calibRowOf(rows, QStringLiteral("相机1 · 目标")).strBasePosition.isEmpty());   // 20261012 ZJH 随对象标的目标行不管基准位
+    CHECK_FALSE(calibRowOf(rows, QStringLiteral("旋转中心")).bDone);   // 20261012 ZJH 相机2 还没标
+    // 20261012 ZJH 相机2 的目标那份也标过了：旋转中心出了
+    AsmWizardCalibKey kTar;
+    kTar.strCamera = QStringLiteral("相机2");
+    kTar.eRole = AsmRole::Target;
+    rows = m.calibRows({kObj, kTar});
+    CHECK(calibRowOf(rows, QStringLiteral("相机2 · 目标")).bDone);
+    CHECK(calibRowOf(rows, QStringLiteral("旋转中心")).bDone);
+    // 20261012 ZJH 设基准位：行里带出来；清掉回到共用当前位姿；没有这个位置不改
+    CHECK(m.setCalibBase(QStringLiteral("标定2"), quartz::align::Axis3{50.0, -3.0, 1.5}));
+    tgt2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 目标"));
+    CHECK(tgt2.bBase);
+    CHECK(tgt2.axisBase.dX == 50.0);
+    CHECK(tgt2.axisBase.dY == -3.0);
+    CHECK(tgt2.axisBase.dD == 1.5);
+    CHECK(m.def().positionNamed(QStringLiteral("标定2"))->bCalibBase);
+    CHECK(m.clearCalibBase(QStringLiteral("标定2")));
+    CHECK_FALSE(calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 目标")).bBase);
+    CHECK_FALSE(m.setCalibBase(QStringLiteral("没这个位置"), quartz::align::Axis3{}));
+    CHECK_FALSE(m.clearCalibBase(QStringLiteral("没这个位置")));
+    const AsmWizardCalibRow he = calibRowOf(rows, QStringLiteral("手眼标定"));
+    CHECK_FALSE(he.bCanCalib);
+    CHECK(he.strStatus.contains(QStringLiteral("眼在手外")));
+    CHECK(he.strStatus.contains(QStringLiteral("Q10")));
+    // 20261012 ZJH 去掉标定点：相机2 不能标，说第 1 步加标定点，不管基准位
+    m.setPositionCount(4);
+    tgt2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 目标"));
+    CHECK_FALSE(tgt2.bCanCalib);
+    CHECK(tgt2.strStatus.contains(QStringLiteral("第 1 步")));
+    CHECK(tgt2.strStatus.contains(QStringLiteral("标定点")));
+    CHECK(tgt2.strBasePosition.isEmpty());
+}
+
+TEST_CASE("Q9b-T3 新行按目标 / 对象行推算：表里有标定点时照样「目标、对象」成对补、点号接着排") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(3);   // 20261012 ZJH 目标1、对象1、（第 3 行先按规则补）
+    AsmPosition c = m.def().vecPositions.at(2);   // 20261012 ZJH 第 3 行改成标定点
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(2, c);
+    m.setPositionCount(5);   // 20261012 ZJH 再加两行：补的是 目标2、对象2（不按行号单双数错成 对象2、目标3）
+    REQUIRE(m.positionCount() == 5);
+    CHECK(m.def().vecPositions.at(3).eRole == AsmRole::Target);
+    CHECK(m.def().vecPositions.at(3).nPoint == 2);
+    CHECK(m.def().vecPositions.at(4).eRole == AsmRole::Object);
+    CHECK(m.def().vecPositions.at(4).nPoint == 2);
+}
+
+TEST_CASE("Q9b-T3 标定行：只有一台只拍目标、带标定点的相机时，它标过了旋转中心就算出了（没标过就没出）") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(2);
+    AsmPosition t = m.def().vecPositions.at(0);   // 20261012 ZJH 目标1 挂相机2
+    t.strCamera = QStringLiteral("相机2");
+    m.setPosition(0, t);
+    AsmPosition c = m.def().vecPositions.at(1);   // 20261012 ZJH 第 2 行改成相机2 的标定点（这一份定义没有对象位置）
+    c.strName = QStringLiteral("标定2");
+    c.strCamera = QStringLiteral("相机2");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(1, c);
+    AsmWizardCalibKey k;   // 20261012 ZJH 相机2 的目标那份标过
+    k.strCamera = QStringLiteral("相机2");
+    k.eRole = AsmRole::Target;
+    CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("旋转中心")).bDone);
+    CHECK_FALSE(calibRowOf(m.calibRows({}), QStringLiteral("旋转中心")).bDone);
 }

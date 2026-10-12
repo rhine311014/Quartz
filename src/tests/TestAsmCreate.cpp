@@ -809,3 +809,26 @@ TEST_CASE("Q9b-T2 拍照位置表审计：标定点写「名(相机,标定点)�
     CHECK(strLine.contains(QStringLiteral("标定1(相机1,标定点)")));
     CHECK_FALSE(strLine.contains(QStringLiteral("点0")));
 }
+
+TEST_CASE("Q9b-T3 向导设置比较：只改了标定基准位（设没设、数）也算改了——停手生效不会被当成「和方案里一样」跳过") {
+    AssemblyDef a = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.vecPositions[1].bCalibBase = true;   // 20261012 ZJH 对象位置设上基准位
+    b.vecPositions[1].axisCalibBase = quartz::align::Axis3{1.0, 2.0, 0.5};
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.vecPositions[1].bCalibBase = true;   // 20261012 ZJH 两边都设、数一样
+    a.vecPositions[1].axisCalibBase = quartz::align::Axis3{1.0, 2.0, 0.5};
+    CHECK(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dD = 0.25;   // 20261012 ZJH 数不一样
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dD = 0.5;
+    b.vecPositions[1].axisCalibBase.dY = 2.5;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dY = 2.0;
+    b.vecPositions[1].axisCalibBase.dX = 1.5;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.vecPositions[1].bCalibBase = false;   // 20261012 ZJH 都没设时数不看
+    b.vecPositions[1].bCalibBase = false;
+    CHECK(sameAssemblySettings(a, b));
+}

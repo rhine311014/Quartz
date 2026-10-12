@@ -325,6 +325,11 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
             || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode) {
             return false;
         }
+        // 20261012 ZJH Q9b-T3 标定基准位也是向导管的（第 3 步编辑区）：设没设、设了的数（逐位比）
+        if (p.bCalibBase != q.bCalibBase) return false;
+        if (p.bCalibBase && (p.axisCalibBase.dX != q.axisCalibBase.dX || p.axisCalibBase.dY != q.axisCalibBase.dY || p.axisCalibBase.dD != q.axisCalibBase.dD)) {
+            return false;
+        }
     }
     // 20261011 ZJH Q4-T6 物理平台：构型、UVW 全部参数（只比构型用到的轴）、θXY 轴向
     if (!sameStage(a.stage, b.stage)) return false;

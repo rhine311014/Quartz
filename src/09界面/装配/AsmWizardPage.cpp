@@ -697,9 +697,10 @@ QWidget* AsmWizardPage::buildStep3() {
     pPage->setMaximumWidth(1080);   // 20261011 ZJH 同第 1 步
     auto* pV = new QVBoxLayout(pPage);
     pV->addWidget(noteLabel(tr("「全部开始」发动作 6（标定）：平台按标定走位带着对象 Mark 走一遍，管对象的相机一次标完（同一台相机管的目标随对象一起标）；"
-                               "只拍目标的相机要标定板（Q9 / Q10）。标定没做完也能往下走。"), pPage));
-    m_pCalib = new QTableWidget(0, 2, pPage);
-    m_pCalib->setHorizontalHeaderLabels({tr("标定"), tr("状态")});
+                               "只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加）。"
+                               "两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能往下走。"), pPage));
+    m_pCalib = new QTableWidget(0, 3, pPage);
+    m_pCalib->setHorizontalHeaderLabels({tr("标定"), tr("状态"), tr("基准位")});
     m_pCalib->verticalHeader()->setVisible(false);
     m_pCalib->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_pCalib->horizontalHeader()->setStretchLastSection(true);
@@ -708,6 +709,39 @@ QWidget* AsmWizardPage::buildStep3() {
     m_pCalib->setSelectionMode(QAbstractItemView::NoSelection);
     m_pCalib->setMinimumHeight(180);
     pV->addWidget(m_pCalib, 1);
+    // 20261012 ZJH Q9b-T3 标定基准位编辑区（设计 §1.2）：选相机 → 勾「单独基准位」→ 三个数手填或「读当前」
+    auto* pBaseRow = new QWidget(pPage);
+    auto* pBase = new QHBoxLayout(pBaseRow);
+    pBase->setContentsMargins(0, 0, 0, 0);
+    pBase->addWidget(new QLabel(tr("标定基准位"), pBaseRow));
+    m_pBaseCam = new QComboBox(pBaseRow);
+    guardWheel(m_pBaseCam);   // 20261012 ZJH 滚页面时指针扫过不换相机
+    connect(m_pBaseCam, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { syncBaseEditor(); });
+    pBase->addWidget(m_pBaseCam);
+    m_pBaseOwn = new QCheckBox(tr("单独基准位"), pBaseRow);
+    m_pBaseOwn->setToolTip(tr("勾上：标定走位先走到这个位姿再走 12 步（两台相机离得远、一个基准位拍不全时用）；不勾：与别的相机共用走位前的当前位姿"));
+    connect(m_pBaseOwn, &QCheckBox::toggled, this, [this](bool) { onBaseEdited(); });
+    pBase->addWidget(m_pBaseOwn);
+    const QString arrBaseLabel[3] = {QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("θ")};   // 20261012 ZJH 轴名不译
+    for (int k = 0; k < 3; ++k) {
+        pBase->addWidget(new QLabel(arrBaseLabel[k], pBaseRow));
+        auto* pSpin = new QDoubleSpinBox(pBaseRow);
+        guardWheel(pSpin);                         // 20261012 ZJH 滚页面不改数
+        pSpin->setDecimals(3);
+        pSpin->setRange(-100000.0, 100000.0);
+        pSpin->setSuffix(k == 2 ? QStringLiteral(" °") : QStringLiteral(" mm"));
+        pSpin->setKeyboardTracking(false);         // 20261012 ZJH 敲完回车 / 离开才算一次改动（同 UVW 数框，Q4 评审 B-7）
+        connect(pSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) { onBaseEdited(); });
+        m_arrBaseSpin[k] = pSpin;
+        pBase->addWidget(pSpin);
+    }
+    m_pBaseRead = new QPushButton(tr("读当前"), pBaseRow);
+    m_pBaseRead->setToolTip(tr("读运动输出此刻的位姿当这台相机的基准位（装配工位要在跑；动作进行中读不了）"));
+    connect(m_pBaseRead, &QPushButton::clicked, this, &AsmWizardPage::onReadPose);
+    pBase->addWidget(m_pBaseRead);
+    m_pBaseWhy = new ElidedChip(pBaseRow);
+    pBase->addWidget(m_pBaseWhy, 1);
+    pV->addWidget(pBaseRow);
     auto* pRunRow = new QWidget(pPage);
     auto* pRun = new QHBoxLayout(pRunRow);
     pRun->setContentsMargins(0, 0, 0, 0);
@@ -1178,26 +1212,47 @@ void AsmWizardPage::rebuildPositionTable() {
         guardWheel(pRole);   // 20261012 ZJH Q9a 评审 B-S1：不换用途
         pRole->addItem(tr("目标"), static_cast<int>(assembly::AsmRole::Target));
         pRole->addItem(tr("对象"), static_cast<int>(assembly::AsmRole::Object));
-        pRole->setCurrentIndex(p.eRole == assembly::AsmRole::Target ? 0 : 1);
-        connect(pRole, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i](int nIdx) {
+        // 20261012 ZJH Q9b-T3 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对
+        pRole->addItem(tr("标定点"), static_cast<int>(assembly::AsmRole::Calib));
+        pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）"), Qt::ToolTipRole);
+        pRole->setCurrentIndex(std::max(0, pRole->findData(static_cast<int>(p.eRole))));
+        connect(pRole, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i, pRole](int) {
             if (m_bSyncing) return;
-            editPosition(i, [nIdx](assembly::AsmPosition& q) { q.eRole = nIdx == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; });
+            const auto eRole = static_cast<assembly::AsmRole>(pRole->currentData().toInt());   // 20261012 ZJH 选的用途
+            // 20261012 ZJH Q9b-T3 换成标定点：点号 0；从标定点换回目标 / 对象：点号回 1（点号框跟着换范围与能不能改）
+            editPosition(i, [eRole](assembly::AsmPosition& q) {
+                q.eRole = eRole;
+                if (eRole == assembly::AsmRole::Calib) q.nPoint = 0;
+                else if (q.nPoint < 1) q.nPoint = 1;
+            });
+            syncPointSpin(i);
         });
         m_pTable->setCellWidget(i, 2, pRole);
-        // 20261011 ZJH 点号
+        // 20261011 ZJH 点号（20261012 ZJH Q9b-T3 范围与能不能改跟用途：syncPointSpin）
         auto* pPt = new QSpinBox(m_pTable);
         guardWheel(pPt);   // 20261012 ZJH Q9a 评审 B-S1：不改点号
-        pPt->setRange(1, assembly::kAsmMaxPoints);
-        pPt->setValue(p.nPoint);
         connect(pPt, qOverload<int>(&QSpinBox::valueChanged), this, [this, i](int nPt) {
             if (m_bSyncing) return;
             editPosition(i, [nPt](assembly::AsmPosition& q) { q.nPoint = nPt; });
         });
         m_pTable->setCellWidget(i, 3, pPt);
+        syncPointSpin(i);
     }
     m_vecTableRows = vec;                      // 20261011 ZJH Q2e 评审 B-I3：表上这一份（没变就不再整张重摆）
     m_lstTableCameras = m_model.cameras();
     m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::syncPointSpin(int nRow) {
+    auto* pSpin = qobject_cast<QSpinBox*>(m_pTable->cellWidget(nRow, 3));   // 20261012 ZJH 这一行的点号框
+    if (!pSpin || nRow < 0 || nRow >= m_model.positionCount()) return;        // 20261012 ZJH 表正在重摆
+    const assembly::AsmPosition& p = m_model.def().vecPositions.at(nRow);     // 20261012 ZJH 这一行
+    const bool bCalib = p.eRole == assembly::AsmRole::Calib;                  // 20261012 ZJH 标定点
+    const QSignalBlocker blk(pSpin);                                          // 20261012 ZJH 程序化改：不算改动
+    pSpin->setRange(bCalib ? 0 : 1, bCalib ? 0 : assembly::kAsmMaxPoints);
+    pSpin->setValue(p.nPoint);
+    pSpin->setEnabled(!bCalib);
+    pSpin->setToolTip(bCalib ? tr("标定点不配对：点号固定 0") : QString());
 }
 
 void AsmWizardPage::editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn) {
@@ -1257,9 +1312,95 @@ void AsmWizardPage::syncStep3() {
         if (!r.bCanCalib) pTitle->setForeground(t.colorTextDim);
         m_pCalib->setItem(i, 0, pTitle);
         m_pCalib->setItem(i, 1, pStatus);
+        // 20261012 ZJH Q9b-T3 基准位列：管基准位的行写「当前位姿」或 (X, Y, θ)；旋转中心 / 手眼 / 随对象标的目标行空着
+        QString strBase;
+        if (!r.strBasePosition.isEmpty()) {
+            strBase = r.bBase ? tr("(%1, %2, %3°)").arg(r.axisBase.dX, 0, 'f', 3).arg(r.axisBase.dY, 0, 'f', 3).arg(r.axisBase.dD, 0, 'f', 3)
+                              : tr("当前位姿");
+        }
+        auto* pBaseItem = new QTableWidgetItem(strBase);
+        pBaseItem->setToolTip(r.strBasePosition.isEmpty() ? QString() : tr("挂在位置「%1」上").arg(r.strBasePosition));
+        m_pCalib->setItem(i, 2, pBaseItem);
     }
+    // 20261012 ZJH Q9b-T3 基准位编辑区的相机下拉：能标的相机（按标定表顺序），保住原来选的那台
+    const QString strKeep = m_pBaseCam->currentText();   // 20261012 ZJH 原来选的相机
+    {
+        const QSignalBlocker blk(m_pBaseCam);
+        m_pBaseCam->clear();
+        for (const AsmWizardCalibRow& r : rows) {
+            if (!r.strBasePosition.isEmpty() && m_pBaseCam->findText(r.strCamera) < 0) m_pBaseCam->addItem(r.strCamera, r.strBasePosition);
+        }
+        m_pBaseCam->setCurrentIndex(std::max(0, m_pBaseCam->findText(strKeep)));
+    }
+    syncBaseEditor();
     m_pNext3->setEnabled(m_model.created());
     refreshCalibGate();
+}
+
+void AsmWizardPage::syncBaseEditor() {
+    const QString strPos = m_pBaseCam->currentData().toString();                            // 20261012 ZJH 标定用的位置名
+    const assembly::AsmPosition* pPos = strPos.isEmpty() ? nullptr : m_model.def().positionNamed(strPos);   // 20261012 ZJH 草稿里的那一行
+    const bool bHave = pPos != nullptr;               // 20261012 ZJH 有能标的相机
+    const bool bOwn = bHave && pPos->bCalibBase;      // 20261012 ZJH 设了单独基准位
+    const bool bWasSyncing = m_bSyncing;
+    m_bSyncing = true;                                // 20261012 ZJH 程序化摆：不算改动
+    {
+        const QSignalBlocker blk(m_pBaseOwn);
+        m_pBaseOwn->setChecked(bOwn);
+    }
+    m_pBaseOwn->setEnabled(bHave);
+    const double arrV[3] = {bOwn ? pPos->axisCalibBase.dX : 0.0, bOwn ? pPos->axisCalibBase.dY : 0.0, bOwn ? pPos->axisCalibBase.dD : 0.0};
+    for (int k = 0; k < 3; ++k) {
+        const QSignalBlocker blk(m_arrBaseSpin[k]);
+        m_arrBaseSpin[k]->setValue(arrV[k]);
+        m_arrBaseSpin[k]->setEnabled(bOwn);
+    }
+    m_pBaseRead->setEnabled(bHave && m_model.created() && static_cast<bool>(m_hooks.fnCurrentPose));
+    if (!bHave) {
+        setChip(m_pBaseWhy, tr("没有能标的相机"), 1);
+    } else if (!bOwn) {
+        setChip(m_pBaseWhy, tr("「%1」与别的相机共用走位前的当前位姿").arg(m_pBaseCam->currentText()), 0);
+    } else {
+        setChip(m_pBaseWhy, tr("标定走位先走到 (%1, %2, %3°) 再走 12 步；动之前核够得着，不受单次超限约束")
+                                .arg(arrV[0], 0, 'f', 3).arg(arrV[1], 0, 'f', 3).arg(arrV[2], 0, 'f', 3), 0);
+    }
+    m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::onBaseEdited() {
+    if (m_bSyncing) return;                                         // 20261012 ZJH 程序化摆
+    const QString strPos = m_pBaseCam->currentData().toString();    // 20261012 ZJH 标定用的位置名
+    if (strPos.isEmpty()) return;
+    bool bChanged = false;   // 20261012 ZJH 草稿改了
+    if (m_pBaseOwn->isChecked()) {
+        bChanged = m_model.setCalibBase(strPos, align::Axis3{m_arrBaseSpin[0]->value(), m_arrBaseSpin[1]->value(), m_arrBaseSpin[2]->value()});
+    } else {
+        bChanged = m_model.clearCalibBase(strPos);
+    }
+    if (bChanged) onDraftChanged();   // 20261012 ZJH 停手 0.8 秒生效（同第 1 步）
+    syncBaseEditor();
+}
+
+void AsmWizardPage::onReadPose() {
+    if (!m_hooks.fnCurrentPose || !m_model.created()) return;
+    align::Axis3 axis;   // 20261012 ZJH 读到的当前位姿
+    QString strErr;      // 20261012 ZJH 读不到的原因
+    if (!m_hooks.fnCurrentPose(m_model.createdName(), &axis, &strErr)) {
+        setChip(m_pBaseWhy, tr("读不到当前位姿：%1").arg(strErr), 2);
+        return;
+    }
+    // 20261012 ZJH 读到了：勾上单独基准位、三个数填上，与手填同一条路写进草稿
+    {
+        const QSignalBlocker blk(m_pBaseOwn);
+        m_pBaseOwn->setChecked(true);
+    }
+    const double arrV[3] = {axis.dX, axis.dY, axis.dD};
+    for (int k = 0; k < 3; ++k) {
+        const QSignalBlocker blk(m_arrBaseSpin[k]);
+        m_arrBaseSpin[k]->setValue(arrV[k]);
+    }
+    onBaseEdited();
+    setChip(m_pBaseWhy, tr("已读当前位姿 (%1, %2, %3°)").arg(axis.dX, 0, 'f', 3).arg(axis.dY, 0, 'f', 3).arg(axis.dD, 0, 'f', 3), 0);
 }
 
 void AsmWizardPage::syncStep4() {
@@ -1402,8 +1543,8 @@ void AsmWizardPage::refreshCalibGate() {
     if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
     else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再标定");   // 20261012 ZJH Q5 评审 B-8
     m_pCalibStart->setEnabled(strWhy.isEmpty());
-    m_pCalibStart->setToolTip(strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy);
-    setChip(m_pCalibWhy, strWhy.isEmpty() ? tr("一次走完全部管对象的相机") : strWhy, strWhy.isEmpty() ? 0 : 2);
+    m_pCalibStart->setToolTip(strWhy.isEmpty() ? tr("一次走完全部能标的相机（对象位置或标定点）") : strWhy);
+    setChip(m_pCalibWhy, strWhy.isEmpty() ? tr("一次走完全部能标的相机（对象位置或标定点）") : strWhy, strWhy.isEmpty() ? 0 : 2);
 }
 
 void AsmWizardPage::refreshTrialGate() {
@@ -1914,6 +2055,57 @@ bool AsmWizardPage::pressStep(int nStep) {
 }
 
 QWidget* AsmWizardPage::positionCellWidget(int nRow, int nCol) const { return m_pTable->cellWidget(nRow, nCol); }
+
+bool AsmWizardPage::setRoleUi(int nRow, assembly::AsmRole eRole) {
+    auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, 2));   // 20261012 ZJH 用途下拉
+    const int nIdx = pRole ? pRole->findData(static_cast<int>(eRole)) : -1;
+    if (nIdx < 0) return false;
+    pRole->setCurrentIndex(nIdx);   // 20261012 ZJH 发 currentIndexChanged（与用户选同一条路）
+    return nRow < m_model.positionCount() && m_model.def().vecPositions.at(nRow).eRole == eRole;
+}
+
+bool AsmWizardPage::pointSpinEnabled(int nRow) const {
+    const auto* pSpin = qobject_cast<const QSpinBox*>(m_pTable->cellWidget(nRow, 3));
+    return pSpin && pSpin->isEnabled();
+}
+
+QStringList AsmWizardPage::calibBaseTexts() const {
+    QStringList lst;   // 20261012 ZJH 逐行「标题 | 基准位」
+    for (int i = 0; i < m_pCalib->rowCount(); ++i) {
+        const QTableWidgetItem* pT = m_pCalib->item(i, 0);
+        const QTableWidgetItem* pB = m_pCalib->item(i, 2);
+        lst << QStringLiteral("%1 | %2").arg(pT ? pT->text() : QString(), pB ? pB->text() : QString());
+    }
+    return lst;
+}
+
+bool AsmWizardPage::selectBaseCameraUi(const QString& strCamera) {
+    const int nIdx = m_pBaseCam->findText(strCamera);   // 20261012 ZJH 这台相机
+    if (nIdx < 0) return false;
+    m_pBaseCam->setCurrentIndex(nIdx);
+    return true;
+}
+
+bool AsmWizardPage::setOwnBaseUi(bool bOn) {
+    if (!m_pBaseOwn->isEnabled()) return false;
+    m_pBaseOwn->setChecked(bOn);   // 20261012 ZJH 发 toggled（与点勾同一条路）
+    return true;
+}
+
+bool AsmWizardPage::setBaseUi(double dX, double dY, double dDeg) {
+    if (!m_arrBaseSpin[0]->isEnabled()) return false;   // 20261012 ZJH 没勾单独基准位
+    const double arrV[3] = {dX, dY, dDeg};
+    for (int k = 0; k < 3; ++k) m_arrBaseSpin[k]->setValue(arrV[k]);   // 20261012 ZJH 发 valueChanged（与敲完回车同一条路）
+    return true;
+}
+
+bool AsmWizardPage::pressReadPoseUi() {
+    if (!m_pBaseRead->isEnabled()) return false;
+    m_pBaseRead->click();
+    return true;
+}
+
+QString AsmWizardPage::baseWhyText() const { return m_pBaseWhy->text(); }
 
 bool AsmWizardPage::setNameUi(const QString& strName) {
     if (m_pName->isReadOnly()) return false;

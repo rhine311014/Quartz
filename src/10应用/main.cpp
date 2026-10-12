@@ -1928,6 +1928,30 @@ int main(int argc, char* argv[]) {
             return bOk;
         };
         wizHooks.fnStatus = asmHooks.fnStatus;   // 20261011 ZJH 状态快照：同上
+        // 20261012 ZJH Q9b-T3 第 3 步「读当前」：借中枢（动作进行中回忙，不与生产抢运动输出）→ 读运动输出的当前位姿 → 还。
+        // 界面线程上一问一答（机械手是 GETPOS，几毫秒；读不到最多等它的应答时限）
+        wizHooks.fnCurrentPose = [](const QString& strSt, quartz::align::Axis3* pOut, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261012 ZJH 这个工位的中枢
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pHub || !pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没在运行：先按顶栏「启动」").arg(strSt);
+                return false;
+            }
+            quartz::assembly::IAsmMotion* pMotion = pRt->motion();   // 20261012 ZJH 运动输出
+            if (!pMotion) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没有运动输出").arg(strSt);
+                return false;
+            }
+            const QString strWho = QCoreApplication::translate("quartz::app::main", "向导读位姿");   // 20261012 ZJH 借用者
+            QString strBusy;   // 20261012 ZJH 借不到的原因
+            if (!pHub->borrow(strWho, &strBusy)) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位在忙：%1").arg(strBusy);
+                return false;
+            }
+            const bool bOk = pMotion->currentAxis(pOut, pErr);   // 20261012 ZJH 读
+            pHub->giveBack(strWho);                              // 20261012 ZJH 还
+            return bOk;
+        };
         // 20261011 ZJH 有标定的「相机/用途」：装配上了取运行时手里那份（最新）；没装配上读盘（recipes/assembly/<工位>/calib.json）
         wizHooks.fnCalibKeys = [](const QString& strSt) {
             QVector<quartz::ui::AsmWizardCalibKey> vec;   // 20261011 ZJH 交回

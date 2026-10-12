@@ -261,6 +261,7 @@ public:
         for (const assembly::AsmPosition& p : def.vecPositions) {
             // 20261011 ZJH Q2a 评审 I5：贴后质检只在复检时跑、复检只拍对象——阶段 4 只列对象位置
             if (nStage == 4 && p.eRole != assembly::AsmRole::Object) continue;
+            if (p.eRole == assembly::AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T3 标定点只在标定走位时拍：卡槽挂上去永远跑不了
             m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
         }
         m_pPos->setCurrentIndex(std::max(0, m_pPos->findData(asmSlotDefaultPosition(def))));   // 20261011 ZJH 缺省：第一个对象位置

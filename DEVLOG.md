@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 01:05 - Q9b-T3 标定点与基准位的界面
+- **修改文件**: `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`AsmPositionTable.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestTemplateEntries.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 向导第 1 步与阶段板下方位置表的用途下拉加「标定点」（点号框灰掉、固定 0；换回目标 / 对象回 1；摘要「N 点」不算它；补行不把它当成点 0 的对象）；向导新行按现有目标 / 对象行推算。第 3 步标定表：只拍目标的相机有标定点就能标（没有就说「第 1 步加一个标定点」）、旋转中心按能标的相机、手眼行说眼在手外就是上面的标定；加「基准位」列与编辑区（选相机 → 勾单独基准位 → 手填或「读当前」，钩子 fnCurrentPose：组合根借中枢读运动输出的当前位姿再还），改了停手生效进方案。建工位的「设置相同」比较补上标定基准位（原来只改基准位不算改、向导提交时丢掉——界面场景撞出）。阶段板挂卡槽的位置下拉、缺省卡槽位置都不给标定点；模板入口里标定点写「标定点」不写点号。用例 8 条（模型 3、建工位 1、阶段板 1、模板入口 1、界面场景 2），变异 30 处全红（「入口用途文字」补了名字里不带「标定点」的位置后转红）
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
 ### 00:37 - Q9b-T2 标定点用途与标定基准位
 - **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTrunk.cpp`、`AsmStepCore.cpp`、`AsmCalibStore.cpp`、`AsmRuntime.cpp`、`AsmMachine.cpp`、`AsmAutoTune.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmVars.cpp`、`TestAsmMachine.cpp`、`TestAsmAutoTune.cpp`、`TestAsmCreate.cpp`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

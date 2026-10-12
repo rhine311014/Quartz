@@ -402,7 +402,11 @@ QString asmSlotDefaultPosition(const assembly::AssemblyDef& def) {
     for (const assembly::AsmPosition& p : def.vecPositions) {
         if (p.eRole == assembly::AsmRole::Object) return p.strName;   // 20261011 ZJH 第一个对象位置
     }
-    return def.vecPositions.isEmpty() ? QString() : def.vecPositions.first().strName;   // 20261011 ZJH 没有对象位置：第一个
+    // 20261011 ZJH 没有对象位置：第一个（20261012 ZJH Q9b-T3 跳过标定点：卡槽不许挂在它上面）
+    for (const assembly::AsmPosition& p : def.vecPositions) {
+        if (p.eRole != assembly::AsmRole::Calib) return p.strName;
+    }
+    return QString();
 }
 
 QString asmSlotMountedHint(const assembly::AssemblyDef& def, const assembly::AsmSlot& slot) {

@@ -69,6 +69,15 @@ public:
     bool calibStartEnabled() const;                        // 第 3 步「全部开始」能不能按
     QString calibStartTip() const;                         // 它的原因 / 说明
     QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
+    // 20261012 ZJH Q9b-T3 标定点与标定基准位的用例口子（与用户点控件同一条路）
+    bool setRoleUi(int nRow, assembly::AsmRole eRole);     // 第 1 步某一行的用途下拉
+    bool pointSpinEnabled(int nRow) const;                 // 第 1 步某一行的点号框能不能改
+    QStringList calibBaseTexts() const;                    // 第 3 步标定表逐行「标题 | 基准位」
+    bool selectBaseCameraUi(const QString& strCamera);     // 基准位编辑区选相机（没有这台 = 假）
+    bool setOwnBaseUi(bool bOn);                           // 「单独基准位」勾选
+    bool setBaseUi(double dX, double dY, double dDeg);     // 在三个数框里改数（勾着才行）
+    bool pressReadPoseUi();                                // 按「读当前」（灰着 = 假）
+    QString baseWhyText() const;                           // 基准位编辑区的说明 / 原因
     bool autoTuneEnabled() const;                          // 第 4 步「一键调优」
     QString autoTuneTip() const;
     bool pressAutoTune();                                  // 20261012 ZJH Q5-T7：按「一键调优」（灰着 = 假）
@@ -154,6 +163,10 @@ private:
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
     void syncStep2();                        // 可选工段勾选与阶段板
     void syncStep3();                        // 标定表与「全部开始」
+    void syncPointSpin(int nRow);            // 20261012 ZJH Q9b-T3 某一行的点号框跟用途（标定点固定 0、灰掉；不发改动）
+    void syncBaseEditor();                   // 20261012 ZJH Q9b-T3 基准位编辑区跟当前选的相机（不发改动）
+    void onBaseEdited();                     // 20261012 ZJH Q9b-T3 勾选 / 数框改了：写进草稿
+    void onReadPose();                       // 20261012 ZJH Q9b-T3 「读当前」
     void syncStep4();                        // 去训练 Mark、试跑、完成
     void onDraftChanged();                   // 草稿改了：原因行跟上；建过就起停手定时器
     void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
@@ -249,6 +262,12 @@ private:
     QPushButton* m_pCalibStart = nullptr;    // 全部开始
     ElidedChip* m_pCalibWhy = nullptr;       // 它的原因 / 进度
     QPushButton* m_pNext3 = nullptr;         // 下一步：一键调优与试跑
+    // 20261012 ZJH Q9b-T3 标定基准位编辑区（设计 §1.2）：选相机 → 勾「单独基准位」→ 三个数手填或「读当前」
+    QComboBox* m_pBaseCam = nullptr;              // 相机（能标的相机；数据 = 标定用的位置名）
+    QCheckBox* m_pBaseOwn = nullptr;              // 单独基准位（不勾 = 共用走位前的当前位姿）
+    QDoubleSpinBox* m_arrBaseSpin[3] = {};        // X / Y（mm）、θ（°）
+    QPushButton* m_pBaseRead = nullptr;           // 读当前
+    ElidedChip* m_pBaseWhy = nullptr;             // 说明 / 原因
 
     // ---- ④ ----
     QPushButton* m_pAutoTune = nullptr;      // 一键调优（灰）

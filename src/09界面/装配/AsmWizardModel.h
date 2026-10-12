@@ -34,6 +34,11 @@ struct AsmWizardCalibRow {
     QString strStatus;       // 状态文字（已标定带残差与时刻 / 未做 / 不能这样标的原因）
     bool bDone = false;      // 已标定
     bool bCanCalib = true;   // 「全部开始」（动作 6）能不能标它
+    // 20261012 ZJH Q9b-T3 标定基准位（设计 §1.2）：这一行代表的相机用哪个位置标定（基准位挂在它上面；空 = 这一行不管基准位）
+    QString strCamera;            // 相机（空 = 旋转中心 / 手眼行）
+    QString strBasePosition;      // 标定用的位置名（标定点优先，其次点号最小的对象位置）
+    bool bBase = false;           // 那个位置设了标定基准位
+    align::Axis3 axisBase;        // 标定基准位（bBase 时有效）
 };
 
 // 20261011 ZJH 第 4 步试跑一次的结果（页面发「计算」、等完成后记）
@@ -78,6 +83,9 @@ public:
     int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }
     void setPositionCount(int n);                                     // 夹到 1–16；加的行按点号起名，减的从尾部减，已填的保留
     void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略）
+    // 20261012 ZJH Q9b-T3 标定基准位（挂在位置上，设计 §1.2）：按位置名设 / 清；没有这个位置返回假、不改
+    bool setCalibBase(const QString& strPosition, const align::Axis3& axis);
+    bool clearCalibBase(const QString& strPosition);
     void setRecheck(bool bOn);                                        // 第 1 步「复检」芯片 = 复检段
     void setLoop(bool bOn);                                           // 第 2 步「闭环对位」开关 = 闭环段
     void setSign(int nAxis, int nSign);                               // 平台轴向：0 X / 1 Y / 2 D；±1（20261011 ZJH Q4-T6 θXY 时改物理轴向，UVW 时不理；20261012 ZJH Q9a 机械手改控制器 X / Y / Rz 的方向）

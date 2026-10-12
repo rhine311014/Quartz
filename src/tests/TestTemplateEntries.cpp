@@ -197,3 +197,26 @@ TEST_CASE("Q2c-T2 清单：键稳定、文件键净化、空方案空表") {
     const Solution empty = Solution::makeEmpty(QStringLiteral("空"));
     CHECK(templateEntries(empty, entriesReg(), -1).vecEntries.isEmpty());
 }
+
+TEST_CASE("Q9b-T3 清单：装配工位的标定点照样列出来训练（它的 Mark 要训练），标签写「标定点」、不写点号") {
+    Solution sol = assemblySolution();
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, nullptr));
+    AsmPosition c = d.vecPositions.at(1);   // 20261012 ZJH 相机1 的标定点
+    c.strName = QStringLiteral("针尖1");   // 20261012 ZJH 名字里不带「标定点」：用途文字才看得出来
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation.clear();
+    d.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    const QVector<TemplateEntry> vecAsm = inGroup(templateEntries(sol, entriesReg(), -1), QStringLiteral("装配1"));
+    REQUIRE(vecAsm.size() == 3);
+    const TemplateEntry& e = vecAsm.at(2);
+    INFO(e.strLabel.toStdString());
+    CHECK(e.strLabel.contains(QStringLiteral("针尖1")));
+    CHECK(e.strLabel.contains(QStringLiteral("标定点")));
+    CHECK_FALSE(e.strLabel.contains(QStringLiteral("对象")));   // 20261012 ZJH 不说成对象
+    CHECK_FALSE(e.strLabel.contains(QStringLiteral("点0")));
+}

@@ -3625,6 +3625,175 @@ int scenarioPreviewWidth() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261012 ZJH Q9b-T3 场景 wizardcalibpoint：第 1 步把第 5 行改成相机2 的标定点（点号框灰掉、点号 0；换回对象又能改、点号回 1）、对象2 挪到相机1（相机2 只拍目标）；
+// 生成之后第 3 步：相机2 有标定点能标、基准位列写「当前位姿」；编辑区选相机2、勾单独基准位、填数 → 草稿里标定点带上基准位；
+// 「读当前」：钩子读到 → 写进三个数；钩子读不到 → 说原因、不改；取消勾选回共用当前位姿；停手生效后方案里有；窗口不撑宽
+int scenarioWizardCalibPoint() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    static bool s_bPoseOk = true;   // 20261012 ZJH 「读当前」成不成（钩子按它答）
+    AsmWizardHooks wh;   // 20261012 ZJH 同 scenarioWizardUvw 的口径，另给读当前位姿
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnCurrentPose = [](const QString&, quartz::align::Axis3* pOut, QString* pErr) {
+        if (!s_bPoseOk) {
+            if (pErr) *pErr = QStringLiteral("机械手没应答");
+            return false;
+        }
+        *pOut = quartz::align::Axis3{3.0, 4.0, 0.25};
+        return true;
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261012 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    // 20261012 ZJH ① 五行：目标1 对象1（相机1）、目标2 对象2（相机2）、第 5 行改成相机2 的标定点；对象2 挪到相机1
+    expect(pWiz->setPositionCountUi(5), "five positions");
+    pump(100);
+    auto* pCam3 = qobject_cast<QComboBox*>(pWiz->positionCellWidget(3, 1));
+    auto* pCam4 = qobject_cast<QComboBox*>(pWiz->positionCellWidget(4, 1));
+    expect(pCam3 && pCam4, "camera combos");
+    if (!pCam3 || !pCam4) return 1;
+    pCam3->setCurrentText(QStringLiteral("相机1"));
+    pCam4->setCurrentText(QStringLiteral("相机2"));
+    expect(pWiz->setRoleUi(4, qa::AsmRole::Calib), "row 5 becomes a calib point");
+    pump(50);
+    expect(!pWiz->pointSpinEnabled(4), "calib point: point box greyed");
+    expect(pWiz->model().def().vecPositions.at(4).nPoint == 0, "calib point number 0", QString::number(pWiz->model().def().vecPositions.at(4).nPoint));
+    expect(pWiz->setRoleUi(4, qa::AsmRole::Object), "row 5 back to object");
+    expect(pWiz->pointSpinEnabled(4), "object: point box editable");
+    expect(pWiz->model().def().vecPositions.at(4).nPoint == 1, "point back to 1");
+    expect(pWiz->setRoleUi(4, qa::AsmRole::Calib), "row 5 calib point again");
+    pump(200);
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261012 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9b-wizard-calib-point.png"));   // 20261012 ZJH 第 1 步：第 5 行是标定点
+    }
+    const QString strCalibPos = pWiz->model().def().vecPositions.at(4).strName;   // 20261012 ZJH 标定点的位置名
+    // 20261012 ZJH ② 生成，去第 3 步：相机2 用标定点能标，基准位列写「当前位姿」
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    expect(pRig->sol.station(QStringLiteral("装配2")) != nullptr, "station created");
+    expect(pWiz->pressStep(3), "go to step 3");
+    pump(200);
+    const QStringList lstRows = pWiz->calibRowTexts();
+    expect(lstRows.filter(QStringLiteral("相机2")).join(QStringLiteral("\n")).contains(QStringLiteral("标定点")), "camera 2 row says calib point",
+           lstRows.join(QStringLiteral("\n")));
+    expect(pWiz->calibBaseTexts().contains(QStringLiteral("相机2 · 目标 | 当前位姿")), "base column shows the shared current pose",
+           pWiz->calibBaseTexts().join(QStringLiteral("\n")));
+    // 20261012 ZJH ③ 编辑区：选相机2、勾单独基准位、填数 → 草稿里标定点带上基准位
+    expect(pWiz->selectBaseCameraUi(QStringLiteral("相机2")), "pick camera 2");
+    expect(pWiz->setOwnBaseUi(true), "own base on");
+    expect(pWiz->setBaseUi(1.5, -2.0, 0.5), "type the base");
+    const qa::AsmPosition* pCalib = pWiz->model().def().positionNamed(strCalibPos);
+    expect(pCalib && pCalib->bCalibBase && pCalib->axisCalibBase.dX == 1.5 && pCalib->axisCalibBase.dY == -2.0 && pCalib->axisCalibBase.dD == 0.5,
+           "draft has the typed base");
+    // 20261012 ZJH ④ 读当前：读到 → 写进；读不到 → 说原因、不改
+    expect(pWiz->pressReadPoseUi(), "read pose");
+    pCalib = pWiz->model().def().positionNamed(strCalibPos);
+    expect(pCalib && pCalib->axisCalibBase.dX == 3.0 && pCalib->axisCalibBase.dY == 4.0 && pCalib->axisCalibBase.dD == 0.25, "draft has the read pose");
+    expect(pWiz->baseWhyText().contains(QStringLiteral("已读当前位姿")), "says it read", pWiz->baseWhyText());
+    s_bPoseOk = false;
+    expect(pWiz->pressReadPoseUi(), "read pose again");
+    expect(pWiz->baseWhyText().contains(QStringLiteral("机械手没应答")), "says why it could not read", pWiz->baseWhyText());
+    pCalib = pWiz->model().def().positionNamed(strCalibPos);
+    expect(pCalib && pCalib->axisCalibBase.dX == 3.0, "draft unchanged after a failed read");
+    // 20261012 ZJH ⑤ 停手生效：方案里的标定点带着基准位
+    pump(1200);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    qa::AssemblyDef dNew;
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, nullptr), "def readable");
+    const qa::AsmPosition* pSol = dNew.positionNamed(strCalibPos);
+    expect(pSol && pSol->eRole == qa::AsmRole::Calib && pSol->bCalibBase && pSol->axisCalibBase.dX == 3.0, "solution has the calib point with its base");
+    if (!strShotDir.isEmpty()) {
+        pump(100);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9b-wizard-calib-base.png"));   // 20261012 ZJH 第 3 步：相机2 的单独基准位
+    }
+    // 20261012 ZJH ⑥ 取消勾选：回到共用当前位姿
+    expect(pWiz->setOwnBaseUi(false), "own base off");
+    pCalib = pWiz->model().def().positionNamed(strCalibPos);
+    expect(pCalib && !pCalib->bCalibBase, "draft back to the shared current pose");
+    expect(pRig->pWin->width() <= 1600, "window not widened by the base editor", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261012 ZJH Q9b-T3 场景 tablecalib：阶段板下方位置表加一行改成标定点——点号框灰掉、固定 0；摘要「N 点」不算它；应用后方案里是 calib、点号 0；
+// 改回对象点号回 1、框能改；改回标定点后再加一行，补的是新点号的目标（不把标定点当成点 0 的对象）
+int scenarioTableCalib() {
+    auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    const int nRows0 = pTable->rowCount();   // 20261012 ZJH 原来几行（两点四个位置）
+    expect(pTable->addRow(), "add a row");
+    const int nRow = pTable->rowCount() - 1;   // 20261012 ZJH 新行
+    expect(pTable->setRole(nRow, qa::AsmRole::Calib), "new row becomes a calib point");
+    expect(!pTable->pointEditable(nRow), "calib point: point box greyed");
+    expect(pTable->pointOf(nRow) == 0, "calib point number 0", QString::number(pTable->pointOf(nRow)));
+    expect(pTable->applyNow(), "table with a calib point applied", pTable->statusText());
+    qa::AssemblyDef dSol;
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == nRows0 + 1, "solution has the extra row");
+    expect(dSol.vecPositions.size() == nRows0 + 1 && dSol.vecPositions.last().eRole == qa::AsmRole::Calib && dSol.vecPositions.last().nPoint == 0,
+           "solution row is a calib point with number 0");
+    expect(pTable->summaryText().contains(QStringLiteral("2 点")), "summary does not count the calib point as a point", pTable->summaryText());
+    // 20261012 ZJH 阶段 1 挂卡槽的位置下拉不给标定点（挂上去永远跑不了）
+    pump(300);
+    pBoard->setAvailableTools(pRig->registry.typeNames());
+    const QString strCalibName = dSol.vecPositions.isEmpty() ? QString() : dSol.vecPositions.last().strName;   // 20261012 ZJH 标定点的位置名
+    expect(!pBoard->addSlot(1, QStringLiteral("Blob"), strCalibName), "stage 1 does not offer the calib point", strCalibName);
+    // 20261012 ZJH 改回对象：点号框能改、回 1
+    expect(pTable->setRole(nRow, qa::AsmRole::Object), "back to object");
+    expect(pTable->pointEditable(nRow) && pTable->pointOf(nRow) == 1, "object: point box editable at 1", QString::number(pTable->pointOf(nRow)));
+    // 20261012 ZJH 改回标定点，再加一行：补的是新点号（3）的目标
+    expect(pTable->setRole(nRow, qa::AsmRole::Calib), "calib point again");
+    expect(pTable->addRow(), "add another row");
+    const qa::AsmRole eNew = pTable->roleOf(pTable->rowCount() - 1);
+    expect(eNew == qa::AsmRole::Target && pTable->pointOf(pTable->rowCount() - 1) == 3, "new row is the target of point 3",
+           QString::number(static_cast<int>(eNew)) + QStringLiteral(" / ") + QString::number(pTable->pointOf(pTable->rowCount() - 1)));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -3704,6 +3873,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardrobotreq")) nRc = scenarioWizardRobotReq();   // 20261012 ZJH Q9a-T4
     else if (strScenario == QStringLiteral("boardrobot")) nRc = scenarioBoardRobot();   // 20261012 ZJH Q9a-T4
     else if (strScenario == QStringLiteral("wizardrobotchan")) nRc = scenarioWizardRobotChan();   // 20261012 ZJH Q9a 评审 B-M1
+    else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
+    else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -3940,4 +4111,22 @@ TEST_CASE("Q8R-B machine view: fit cache follows scene and size; zoom clamps wit
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS machineview")));
+}
+
+// 20261012 ZJH Q9b-T3 向导：第 1 步选标定点（点号框灰、0）；第 3 步只拍目标的相机用标定点能标、基准位编辑区与读当前写进草稿与方案
+TEST_CASE("Q9b-T3 wizard calib point: role combo has the calib point (point box greyed at 0, back to 1 for object); step 3 marks a target-only camera with a calib point as calibratable; the base editor and read-pose write the base into the draft and the solution") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardcalibpoint"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardcalibpoint")));
+}
+
+// 20261012 ZJH Q9b-T3 阶段板下方位置表：标定点一行点号固定 0、摘要不算点、补行不把它当对象
+TEST_CASE("Q9b-T3 position table calib point: point box greyed at 0, applied as calib, summary point count ignores it, adding a row after it gives the next point's target") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tablecalib"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tablecalib")));
 }
