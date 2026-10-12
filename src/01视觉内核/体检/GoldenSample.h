@@ -4,7 +4,7 @@
 // 金样指标（ROI 内灰度均值、梯度峰值、边缘梯度宽度、对比度、削顶 / 压黑占比）、比对（梯度峰值变化、灰度衰减按阈值判，其余只报）、
 // 金样存取（目录下 golden.json + golden.png）。纯 HALCON + Qt Core，不碰界面。
 // ============================================================================
-#include "PrecisionCheck.h"   // PrecisionThresholds
+#include "PrecisionCheck.h"   // 20261012 ZJH PrecisionThresholds
 
 #include <HalconCpp.h>
 #include <QDateTime>
@@ -15,14 +15,14 @@ namespace quartz::vision::precision {
 
 // 20261012 ZJH 金样指标（与金样比的那几样）
 struct GoldenMetrics {
-    double dMeanGray = 0.0;       // ROI 内灰度均值（DN）
-    double dGradPeak = 0.0;       // 梯度峰值：σ = 1 高斯梯度幅值的 99.9 分位（DN/px）
-    double dEdgeWidthPx = 0.0;    // 边缘梯度宽度（10–90%）≈ 0.8 × 对比度 / 梯度峰值（px）
-    double dContrast = 0.0;       // 对比度：99 分位 − 1 分位灰度（DN）
-    double dClipHighPct = 0.0;    // 削顶占比（%；8 位图 ≥ 250，其余位深不算、记 0）
-    double dClipLowPct = 0.0;     // 压黑占比（%；8 位图 ≤ 5）
-    int nWidth = 0;               // 图宽（与金样比要同尺寸）
-    int nHeight = 0;              // 图高
+    double dMeanGray = 0.0;       // 20261012 ZJH ROI 内灰度均值（DN）
+    double dGradPeak = 0.0;       // 20261012 ZJH 梯度峰值：σ = 1 高斯梯度幅值的 99.9 分位（DN/px）
+    double dEdgeWidthPx = 0.0;    // 20261012 ZJH 边缘梯度宽度（10–90%）≈ 0.8 × 对比度 / 梯度峰值（px）
+    double dContrast = 0.0;       // 20261012 ZJH 对比度：99 分位 − 1 分位灰度（DN）
+    double dClipHighPct = 0.0;    // 20261012 ZJH 削顶占比（%；8 位图 ≥ 250，其余位深不算、记 0）
+    double dClipLowPct = 0.0;     // 20261012 ZJH 压黑占比（%；8 位图 ≤ 5）
+    int nWidth = 0;               // 20261012 ZJH 图宽（与金样比要同尺寸）
+    int nHeight = 0;              // 20261012 ZJH 图高
     QJsonObject toJson() const;
     static GoldenMetrics fromJson(const QJsonObject& o);
 };
@@ -38,26 +38,26 @@ bool measureGolden(const HalconCpp::HImage& hoImage, const GoldenRoi& roi, Golde
 
 // 20261012 ZJH 与金样比的结论
 struct GoldenVerdict {
-    bool bPass = false;              // 梯度峰值变化与灰度衰减都在阈值内、图幅一致
+    bool bPass = false;              // 20261012 ZJH 梯度峰值变化与灰度衰减都在阈值内、图幅一致
     bool bComparable = true;         // 20261012 ZJH 评审 A-M4：图幅一样才能比（不一样 = 没测成，不是超差）
     bool bPeakOk = true;             // 20261012 ZJH 梯度峰值变化在阈值内
     bool bGrayOk = true;             // 20261012 ZJH 灰度衰减在阈值内
-    double dPeakChangePct = 0.0;     // 梯度峰值变化：(当前 − 金样) / 金样 × 100（负 = 变弱：散焦、脏污）
-    double dGrayDropDn = 0.0;        // 灰度衰减：金样 − 当前（正 = 变暗：光源衰减）
-    double dEdgeWidthChangePct = 0.0;   // 边缘梯度宽度变化（%，只报不判）
-    QString strDetail;               // 一句话（界面与报告）
+    double dPeakChangePct = 0.0;     // 20261012 ZJH 梯度峰值变化：(当前 − 金样) / 金样 × 100（负 = 变弱：散焦、脏污）
+    double dGrayDropDn = 0.0;        // 20261012 ZJH 灰度衰减：金样 − 当前（正 = 变暗：光源衰减）
+    double dEdgeWidthChangePct = 0.0;   // 20261012 ZJH 边缘梯度宽度变化（%，只报不判）
+    QString strDetail;               // 20261012 ZJH 一句话（界面与报告）
 };
 GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold, const PrecisionThresholds& t);
 
 // 20261012 ZJH 一份金样（目录下 golden.json + golden.png）
 struct GoldenRecord {
-    GoldenMetrics metrics;     // 指标
-    GoldenRoi roi;             // 量指标的区域
-    QDateTime tsWhen;          // 设为金样的时刻
-    QString strOperator;       // 谁设的
+    GoldenMetrics metrics;     // 20261012 ZJH 指标
+    GoldenRoi roi;             // 20261012 ZJH 量指标的区域
+    QDateTime tsWhen;          // 20261012 ZJH 设为金样的时刻
+    QString strOperator;       // 20261012 ZJH 谁设的
 };
 bool hasGolden(const QString& strDir);
 bool saveGolden(const QString& strDir, const GoldenRecord& rec, const HalconCpp::HImage& hoImage, QString* pErr);
-bool loadGolden(const QString& strDir, GoldenRecord* pRec, QString* pErr);   // 没有金样返回假（*pErr 说还没有）
+bool loadGolden(const QString& strDir, GoldenRecord* pRec, QString* pErr);   // 20261012 ZJH 没有金样返回假（*pErr 说还没有）
 
-}   // namespace quartz::vision::precision
+}   // 20261012 ZJH namespace quartz::vision::precision

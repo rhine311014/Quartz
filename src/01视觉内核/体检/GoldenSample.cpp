@@ -1,6 +1,6 @@
 #include "GoldenSample.h"
 
-#include <QCoreApplication>   // 原因与结论的翻译（上下文 GoldenSample）
+#include <QCoreApplication>   // 20261012 ZJH 原因与结论的翻译（上下文 GoldenSample）
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,8 +12,8 @@ namespace quartz::vision::precision {
 
 namespace {
 
-constexpr const char* kJsonName = "golden.json";   // 指标、区域、时刻、操作人
-constexpr const char* kImageName = "golden.png";   // 金样图（人看得到当时的样子）
+constexpr const char* kJsonName = "golden.json";   // 20261012 ZJH 指标、区域、时刻、操作人
+constexpr const char* kImageName = "golden.png";   // 20261012 ZJH 金样图（人看得到当时的样子）
 
 // 20261012 ZJH JSON 里取数（缺键 / 非数给缺省）
 double numberOf(const QJsonObject& o, const char* szKey, double dDefault) {
@@ -21,7 +21,7 @@ double numberOf(const QJsonObject& o, const char* szKey, double dDefault) {
     return v.isDouble() ? v.toDouble() : dDefault;
 }
 
-}   // namespace
+}   // 20261012 ZJH namespace
 
 QJsonObject GoldenMetrics::toJson() const {
     QJsonObject o;   // 20261012 ZJH 键 → 值
@@ -220,4 +220,4 @@ bool loadGolden(const QString& strDir, GoldenRecord* pRec, QString* pErr) {
     return true;
 }
 
-}   // namespace quartz::vision::precision
+}   // 20261012 ZJH namespace quartz::vision::precision

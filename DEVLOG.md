@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 11:16 - Q6 评审修正收尾
+- **修改文件**: `src/01视觉内核/体检/*`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/精度体检/*`, `src/10应用/PrecisionWiring.h/.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-rulings.md`（新增）, `HANDOFF.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: Q6 评审修正第 2 批 c 段与收尾。① 规范（B-M14 / A-M17）：Q6 新文件的整行注释块首行与行尾注释补「20261012 ZJH」前缀（661 处，i18n 标记与分隔线不动）；接线快照与回传结构的成员补类型前缀（hashRunners / hashCameras / hashCalibFiles / hashHubs / hashRuntimes / hashDefs、mapScalars）。② 译文 41 条（评审修正新增的说明、报告表头、预检与中止提示、看板「占用」「中止巡检」等），占位符逐条核。③ 文档：ADR 0013 写明诊断运行「不发布」的边界、设金样也借中枢、走位预检、离开调机态中止与看板占用、第 2 步占中枢十几到几十秒（A-M12 / A-M15）；术语表补「走位预检」、改「金标巡检」「借用中枢」；设计文档在原处标注评审后的改动；新增取舍记录 `2026-10-12-quartz-q6-rulings.md`（任务记录、开工前与评审后的裁定、两路评审逐条处理）。④ 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3083/3083 ×2；i18n 已译 6958 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（图源用 Q3 工作树解好的 .tmp_test/q3/nh）
+- **关联功能**: Q6 精度体检（收尾）
+
 ### 10:50 - Q6 评审修正第 2 批 b 段
 - **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/09界面/精度体检/PrecisionCheckPage.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmBoardRows.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/PrecisionWiring.h/.cpp`, `src/10应用/main.cpp`, `src/01视觉内核/RecipeManager.h`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

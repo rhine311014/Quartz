@@ -1,8 +1,8 @@
 #include "PrecisionCheckPage.h"
 
-#include "DotIcon.h"       // 状态圆点（选中行也不被换色）
-#include "ElidedChip.h"    // 会让路的状态行
-#include "Theme.h"         // 主题色
+#include "DotIcon.h"       // 20261012 ZJH 状态圆点（选中行也不被换色）
+#include "ElidedChip.h"    // 20261012 ZJH 会让路的状态行
+#include "Theme.h"         // 20261012 ZJH 主题色
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -31,14 +31,14 @@ using vision::precision::PrecisionThresholds;
 
 namespace {
 
-constexpr int kRoleStep = Qt::UserRole;            // 清单项：步号
-constexpr int kRoleApplicable = Qt::UserRole + 1;  // 清单项：适不适用（用例读）
-constexpr int kColName = 0, kColLayer = 1, kColStatus = 2, kColValue = 3, kColLimit = 4;   // 清单的列
+constexpr int kRoleStep = Qt::UserRole;            // 20261012 ZJH 清单项：步号
+constexpr int kRoleApplicable = Qt::UserRole + 1;  // 20261012 ZJH 清单项：适不适用（用例读）
+constexpr int kColName = 0, kColLayer = 1, kColStatus = 2, kColValue = 3, kColLimit = 4;   // 20261012 ZJH 清单的列
 
 // 20261012 ZJH 测值的写法：NaN 写「—」
 QString valueText(double dValue, const QString& strUnit) {
     if (!std::isfinite(dValue)) return QStringLiteral("—");   // i18n: skip（占位符）
-    return QStringLiteral("%1 %2").arg(QString::number(dValue, 'g', 4), strUnit).trimmed();   // 返回「值 单位」
+    return QStringLiteral("%1 %2").arg(QString::number(dValue, 'g', 4), strUnit).trimmed();   // 20261012 ZJH 返回「值 单位」
 }
 
 // 20261012 ZJH 这一步的阈值写法（清单「阈值」列与右栏共用）
@@ -70,18 +70,18 @@ QColor statusColor(PrecisionStatus e) {
     case PrecisionStatus::NotRun:
     case PrecisionStatus::NotApplicable: break;
     }
-    return t.colorTextDim;   // 返回灰
+    return t.colorTextDim;   // 20261012 ZJH 返回灰
 }
 
 // 20261012 ZJH 一行说明（自动折行，不撑宽右栏）
 QLabel* wrapLabel(const QString& strText, QWidget* pParent) {
     QLabel* p = new QLabel(strText, pParent);
     p->setWordWrap(true);
-    p->setTextInteractionFlags(Qt::TextSelectableByMouse);   // 现场能复制原因
-    return p;   // 返回标签
+    p->setTextInteractionFlags(Qt::TextSelectableByMouse);   // 20261012 ZJH 现场能复制原因
+    return p;   // 20261012 ZJH 返回标签
 }
 
-}   // namespace
+}   // 20261012 ZJH namespace
 
 PrecisionCheckPage::PrecisionCheckPage(PrecisionPageController* pCtl, QWidget* pParent) : QWidget(pParent), m_pCtl(pCtl) {
     buildUi();
@@ -89,8 +89,8 @@ PrecisionCheckPage::PrecisionCheckPage(PrecisionPageController* pCtl, QWidget* p
         connect(m_pCtl, &PrecisionPageController::changed, this, &PrecisionCheckPage::scheduleRefresh);
         connect(m_pCtl, &PrecisionPageController::busyChanged, this, &PrecisionCheckPage::scheduleRefresh);
         connect(m_pCtl, &PrecisionPageController::message, this, [this](const QString& strText, int nLevel) {
-            m_pStatus->setChipText(strText);       // 状态行
-            emit pageMessage(strText, nLevel);     // 宿主转到底栏
+            m_pStatus->setChipText(strText);       // 20261012 ZJH 状态行
+            emit pageMessage(strText, nLevel);     // 20261012 ZJH 宿主转到底栏
         });
     }
     scheduleRefresh();
@@ -114,7 +114,7 @@ void PrecisionCheckPage::buildUi() {
     m_pTarget->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_pTarget->setMinimumContentsLength(12);
     pTop->addWidget(m_pTarget);
-    m_pStatus = new ElidedChip(this);   // 运行时文字：会让路，不撑宽
+    m_pStatus = new ElidedChip(this);   // 20261012 ZJH 运行时文字：会让路，不撑宽
     pTop->addWidget(m_pStatus, 1);
     m_pBtnPure = new QPushButton(tr("一键测纯视觉项"), this);
     m_pBtnPure->setToolTip(tr("当前工位全部对象的第 1、2、3、5 步（适用的）：不走位；装配工位每个位置拍照时借它几秒（这期间 PLC 动作回忙）"));
@@ -134,9 +134,9 @@ void PrecisionCheckPage::buildUi() {
     m_pTree->setRootIsDecorated(false);
     m_pTree->setUniformRowHeights(true);
     m_pTree->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_pTree->header()->setSectionResizeMode(QHeaderView::Interactive);   // 不用自动列宽（逐项重摆慢）；填完量一次
+    m_pTree->header()->setSectionResizeMode(QHeaderView::Interactive);   // 20261012 ZJH 不用自动列宽（逐项重摆慢）；填完量一次
     m_pTree->setMinimumWidth(420);
-    for (PrecisionStep e : vision::precision::allPrecisionSteps()) {   // 九行建一次，之后原地刷
+    for (PrecisionStep e : vision::precision::allPrecisionSteps()) {   // 20261012 ZJH 九行建一次，之后原地刷
         auto* pItem = new QTreeWidgetItem(m_pTree);
         pItem->setData(kColName, kRoleStep, static_cast<int>(e));
     }
@@ -170,7 +170,7 @@ void PrecisionCheckPage::buildUi() {
 
 void PrecisionCheckPage::activate() {
     if (!m_pCtl) return;
-    m_pCtl->refreshStations();   // 现取工位（方案可能换过）
+    m_pCtl->refreshStations();   // 20261012 ZJH 现取工位（方案可能换过）
     if (!m_pTree->currentItem() && m_pTree->topLevelItemCount() > 0) m_pTree->setCurrentItem(m_pTree->topLevelItem(0));
     scheduleRefresh();
 }
@@ -180,11 +180,11 @@ bool PrecisionCheckPage::focusStation(const QString& strStation) {
     m_pCtl->refreshStations();
     const bool bOk = m_pCtl->selectStation(strStation);
     scheduleRefresh();
-    return bOk;   // 返回选中没有
+    return bOk;   // 20261012 ZJH 返回选中没有
 }
 
 void PrecisionCheckPage::scheduleRefresh() {
-    if (m_bRefreshQueued) return;   // 已排上：合并
+    if (m_bRefreshQueued) return;   // 20261012 ZJH 已排上：合并
     m_bRefreshQueued = true;
     // 20261012 ZJH 推到下一轮：changed 可能从右栏某个控件自己的信号里发出来，当场重建会把它删掉
     QTimer::singleShot(0, this, [this]() {
@@ -211,7 +211,7 @@ void PrecisionCheckPage::syncTop() {
         }
     }
     m_pStation->setCurrentIndex(m_pStation->findData(m_pCtl->currentStation()));
-    // 对象下拉
+    // 20261012 ZJH 对象下拉
     QStringList lstTargets;
     if (const PrecisionStationEntry* pEntry = m_pCtl->currentEntry()) {
         for (const PrecisionTarget& t : pEntry->vecTargets) lstTargets << t.strLabel;
@@ -223,7 +223,7 @@ void PrecisionCheckPage::syncTop() {
         m_pTarget->addItems(lstTargets);
     }
     m_pTarget->setCurrentIndex(m_pCtl->currentTargetIndex());
-    // 按钮：跑的时候只留「中止」
+    // 20261012 ZJH 按钮：跑的时候只留「中止」
     const bool bBusy = m_pCtl->busy();
     const bool bHave = m_pCtl->currentTarget() != nullptr;
     m_pBtnPure->setEnabled(!bBusy && bHave);
@@ -237,7 +237,7 @@ void PrecisionCheckPage::syncTop() {
 void PrecisionCheckPage::syncTree() {
     if (!m_pCtl) return;
     const ThemeTokens& tk = Theme::instance().tokens();
-    for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {   // 九行原地刷
+    for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {   // 20261012 ZJH 九行原地刷
         QTreeWidgetItem* pItem = m_pTree->topLevelItem(i);
         const PrecisionStep e = static_cast<PrecisionStep>(pItem->data(kColName, kRoleStep).toInt());
         const vision::precision::PrecisionStepInfo info = vision::precision::precisionStepInfo(e);
@@ -246,7 +246,7 @@ void PrecisionCheckPage::syncTree() {
         const PrecisionResult* pR = m_pCtl->resultOf(e);
         pItem->setText(kColName, QStringLiteral("%1 %2").arg(static_cast<int>(e)).arg(info.strName));
         pItem->setText(kColLayer, vision::precision::precisionLayerName(info.eLayer));
-        PrecisionStatus eShown = PrecisionStatus::NotRun;   // 显示的状态：有结果按结果，没结果看适用不适用
+        PrecisionStatus eShown = PrecisionStatus::NotRun;   // 20261012 ZJH 显示的状态：有结果按结果，没结果看适用不适用
         if (pR) eShown = pR->eStatus;
         else if (!bApplicable) eShown = PrecisionStatus::NotApplicable;
         else if (info.bManual) eShown = PrecisionStatus::Manual;
@@ -263,12 +263,12 @@ void PrecisionCheckPage::syncTree() {
         }
     }
     if (!m_pTree->currentItem() && m_pTree->topLevelItemCount() > 0) m_pTree->setCurrentItem(m_pTree->topLevelItem(0));
-    for (int c = 0; c < m_pTree->columnCount(); ++c) m_pTree->resizeColumnToContents(c);   // 填完量一次
+    for (int c = 0; c < m_pTree->columnCount(); ++c) m_pTree->resizeColumnToContents(c);   // 20261012 ZJH 填完量一次
 }
 
 PrecisionStep PrecisionCheckPage::selectedStep() const {
     const QTreeWidgetItem* pItem = m_pTree->currentItem();
-    return pItem ? static_cast<PrecisionStep>(pItem->data(kColName, kRoleStep).toInt()) : PrecisionStep::Ods;   // 返回选中步（没选 = 第 1 步）
+    return pItem ? static_cast<PrecisionStep>(pItem->data(kColName, kRoleStep).toInt()) : PrecisionStep::Ods;   // 20261012 ZJH 返回选中步（没选 = 第 1 步）
 }
 
 void PrecisionCheckPage::selectStep(PrecisionStep eStep) {
@@ -303,12 +303,12 @@ void PrecisionCheckPage::rebuildSide() {
                          .arg(bBusy ? 1 : 0)
                          .arg(e == PrecisionStep::Ods && m_pCtl->hasGolden() ? 1 : 0);
     if (pR) strSig += QStringLiteral("|%1|%2|%3").arg(static_cast<int>(pR->eStatus)).arg(pR->dValue).arg(pR->tsWhen.toMSecsSinceEpoch());
-    if (strSig == m_strSideSig && m_pSide) {   // 没变：不重建，只原地刷结果那一行
+    if (strSig == m_strSideSig && m_pSide) {   // 20261012 ZJH 没变：不重建，只原地刷结果那一行
         refreshResultLine();
         return;
     }
     m_strSideSig = strSig;
-    m_pResultLine = nullptr;   // 旧右栏要换掉：先不指着它
+    m_pResultLine = nullptr;   // 20261012 ZJH 旧右栏要换掉：先不指着它
     // 20261012 ZJH 评审 B-M7：第 9 步的草稿只属于当时那个对象——换了对象就清掉
     const QString strOwner = QStringLiteral("%1|%2").arg(m_pCtl->currentStation()).arg(m_pCtl->currentTargetIndex());
     if (strOwner != m_strDraftOwner) {
@@ -331,7 +331,7 @@ void PrecisionCheckPage::rebuildSide() {
     pLay->addWidget(wrapLabel(tr("层：%1").arg(vision::precision::precisionLayerName(info.eLayer)), pSide));
     pLay->addWidget(wrapLabel(tr("测法：%1").arg(info.strMethod), pSide));
     pLay->addWidget(wrapLabel(tr("超差常见原因：%1").arg(info.strCauses), pSide));
-    if (const PrecisionStationEntry* pEntry = m_pCtl->currentEntry(); pEntry && !pEntry->strNote.isEmpty()) {   // 工位级提醒（IO 触发要停线）
+    if (const PrecisionStationEntry* pEntry = m_pCtl->currentEntry(); pEntry && !pEntry->strNote.isEmpty()) {   // 20261012 ZJH 工位级提醒（IO 触发要停线）
         QLabel* pNote = wrapLabel(pEntry->strNote, pSide);
         pNote->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
         pLay->addWidget(pNote);
@@ -384,7 +384,7 @@ void PrecisionCheckPage::rebuildSide() {
     switch (e) {
     case PrecisionStep::StaticRepeat:
         fnIntBox(tr("次数"), 3, 1000, p.nRepeat, [](PrecisionParams& q, int n) { q.nRepeat = n; });
-        if (!bAssembly) {   // 检测工位：选特征节点与字段（装配按位置的 Mark）
+        if (!bAssembly) {   // 20261012 ZJH 检测工位：选特征节点与字段（装配按位置的 Mark）
             fnTextBox(tr("特征节点"), p.strFeatureNode, tr("出 x / y 的节点名"), [](PrecisionParams& q, const QString& s) { q.strFeatureNode = s; });
             fnTextBox(tr("x 字段"), p.strFieldX, QStringLiteral("x"), [](PrecisionParams& q, const QString& s) { q.strFieldX = s.isEmpty() ? QStringLiteral("x") : s; });
             fnTextBox(tr("y 字段"), p.strFieldY, QStringLiteral("y"), [](PrecisionParams& q, const QString& s) { q.strFieldY = s.isEmpty() ? QStringLiteral("y") : s; });
@@ -409,7 +409,7 @@ void PrecisionCheckPage::rebuildSide() {
     case PrecisionStep::Ods:
     case PrecisionStep::FeatureFit:
     case PrecisionStep::HandEye:
-    case PrecisionStep::Placement: break;   // 没有参数
+    case PrecisionStep::Placement: break;   // 20261012 ZJH 没有参数
     }
     // ---- 阈值（改了就存）----
     const PrecisionThresholds thr = m_pCtl->thresholds();
@@ -476,7 +476,7 @@ void PrecisionCheckPage::rebuildSide() {
         });
         pActs->addWidget(m_pBtnRun);
     }
-    if (e == PrecisionStep::Ods) {   // 第 1 步：设为金样（ROI 缺省整幅，裁定 Q6-R5）
+    if (e == PrecisionStep::Ods) {   // 20261012 ZJH 第 1 步：设为金样（ROI 缺省整幅，裁定 Q6-R5）
         m_pBtnGolden = new QPushButton(tr("设为金样（取当前一帧）"), pSide);
         m_pBtnGolden->setEnabled(!bBusy && pT && bApplicable);
         connect(m_pBtnGolden, &QPushButton::clicked, this, [this]() {
@@ -489,7 +489,7 @@ void PrecisionCheckPage::rebuildSide() {
     }
     pActs->addStretch(1);
     pLay->addLayout(pActs);
-    if (info.bManual && bApplicable) {   // 第 9 步：手工录入
+    if (info.bManual && bApplicable) {   // 20261012 ZJH 第 9 步：手工录入
         auto* pManual = new QHBoxLayout;
         auto* pJump = new QDoubleSpinBox(pSide);
         pJump->setRange(-1000.0, 1000.0);
@@ -521,7 +521,7 @@ void PrecisionCheckPage::rebuildSide() {
             if (!m_pCtl || !m_bJumpDraft) return;
             const double dJump = pJump->value();
             const QString strNote = pNote->text();
-            m_bJumpDraft = false;   // 录完草稿清掉（下一次要重新填）
+            m_bJumpDraft = false;   // 20261012 ZJH 录完草稿清掉（下一次要重新填）
             m_dJumpDraft = 0.0;
             m_strNoteDraft.clear();
             m_pCtl->enterManual(dJump, strNote);
@@ -555,21 +555,21 @@ void PrecisionCheckPage::refreshResultLine() {
     if (!m_pCtl || !m_pResultLine) return;
     const PrecisionStep e = selectedStep();
     const PrecisionResult* pR = m_pCtl->resultOf(e);
-    if (!pR) return;   // 没结果：没有这一行
+    if (!pR) return;   // 20261012 ZJH 没结果：没有这一行
     m_pResultLine->setText(tr("结果：%1　测值 %2（阈值 %3）").arg(vision::precision::precisionStatusText(pR->eStatus),
                                                                   valueText(pR->dValue, pR->strUnit), limitTextOf(e, m_pCtl->thresholds())));
 }
 
 QString PrecisionCheckPage::statusShown() const {
-    return m_pStatus ? m_pStatus->chipText() : QString();   // 返回状态行全文
+    return m_pStatus ? m_pStatus->chipText() : QString();   // 20261012 ZJH 返回状态行全文
 }
 
 QString PrecisionCheckPage::sideText() const {
     QStringList lst;
     if (m_pSide) {
-        for (const QLabel* p : m_pSide->findChildren<QLabel*>()) lst << p->text();   // 右栏全部标签
+        for (const QLabel* p : m_pSide->findChildren<QLabel*>()) lst << p->text();   // 20261012 ZJH 右栏全部标签
     }
-    return lst.join(QLatin1Char('\n'));   // 返回拼好的文字
+    return lst.join(QLatin1Char('\n'));   // 20261012 ZJH 返回拼好的文字
 }
 
 bool PrecisionCheckPage::exportTo(const QString& strDir) {
@@ -579,14 +579,14 @@ bool PrecisionCheckPage::exportTo(const QString& strDir) {
     if (!m_pCtl->exportReport(strDir, &lstFiles, &strErr)) {
         m_pStatus->setChipText(strErr);
         emit pageMessage(strErr, 2);
-        return false;   // 返回失败
+        return false;   // 20261012 ZJH 返回失败
     }
     m_strExportDir = strDir;
     m_lstExported = lstFiles;
     const QString strMsg = tr("报告已导出：%1").arg(lstFiles.join(tr("、")));
     m_pStatus->setChipText(strMsg);
     emit pageMessage(strMsg, 0);
-    return true;   // 返回写好
+    return true;   // 20261012 ZJH 返回写好
 }
 
 void PrecisionCheckPage::onExportClicked() {
@@ -594,4 +594,4 @@ void PrecisionCheckPage::onExportClicked() {
     if (m_pCtl) exportTo(m_pCtl->defaultReportDir());
 }
 
-}   // namespace quartz::ui
+}   // 20261012 ZJH namespace quartz::ui

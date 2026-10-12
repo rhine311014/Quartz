@@ -4,14 +4,14 @@
 // 把体检页 / 体检作业的钩子接到：装配器（工位运行器、相机触发）、装配组合根（中枢、运行时、位置端口、运动、标定）、方案（工位清单、
 // 适用性、残差键、资产目录）与标定文件上。
 //
-// 两类钩子、两条线程：
+// 20261012 ZJH 两类钩子、两条线程：
 //   · 读方案的（工位清单、资产目录、适用性、残差键、金样目录）只在界面线程调——方案归界面线程所有；
 //   · 动设备的（取帧、诊断运行、拍 Mark、借 / 还中枢、读轴位、走平台、标定残差、板标定）在作业线程调，只读 prepare() 在界面线程
 //     拍下的快照（工位运行器、触发相机、中枢、运行时、装配定义、标定路径）——运行器与中枢的查找本身不加锁、只许在控制线程做。
 // 重建 / 停机：在装配器上挂拆工位钩子（键「0-precision」，按键排序排在装配组合根「assembly」之前）——先停体检、等作业线程收尾
 //（走位步走回起点、还中枢），装配工位才拆；拆完快照作废，下一次 prepare() 重拍。
 // ============================================================================
-#include "PrecisionPageController.h"   // ui::PrecisionPageHooks / PrecisionStationEntry
+#include "PrecisionPageController.h"   // 20261012 ZJH ui::PrecisionPageHooks / PrecisionStationEntry
 
 #include <QMutex>
 #include <QString>
@@ -30,10 +30,10 @@ class SolutionAssembler;
 
 class PrecisionWiring {
 public:
-    // 参数: sa - 装配器（活得比本对象久）；pAsm - 装配组合根（可空：没有装配工位的程序）；sol - 方案（界面线程读）；
+    // 20261012 ZJH 参数: sa - 装配器（活得比本对象久）；pAsm - 装配组合根（可空：没有装配工位的程序）；sol - 方案（界面线程读）；
     //       strRecipesRoot - 配方根（资产目录在它下面）；strReportsDir - 报告缺省目录
     PrecisionWiring(SolutionAssembler& sa, AssemblyAssembler* pAsm, const vision::Solution& sol, QString strRecipesRoot, QString strReportsDir);
-    ~PrecisionWiring();   // 摘拆工位钩子
+    ~PrecisionWiring();   // 20261012 ZJH 摘拆工位钩子
 
     // 20261012 ZJH 别的引擎独占触发的工位（对位引擎的位置工位）：不列进体检（体检的请求会和引擎抢帧）
     void setEngineOwnedStations(std::function<QStringList()> fn) { m_fnEngineOwned = std::move(fn); }
@@ -47,32 +47,32 @@ public:
     void prepare();
 
     // ---- 以下给钩子与用例用 ----
-    QVector<ui::PrecisionStationEntry> stations() const;                                   // 界面线程
-    vision::precision::PrecisionContext contextOf(const ui::PrecisionTarget& t) const;     // 界面线程
-    QStringList residualKeysOf(const QString& strStation) const;                           // 界面线程
-    QString assetsDirOf(const QString& strStation) const;                                  // 界面线程
-    ui::PrecisionHooks jobHooks();                                                         // 作业钩子（设备类在作业线程调）
+    QVector<ui::PrecisionStationEntry> stations() const;                                   // 20261012 ZJH 界面线程
+    vision::precision::PrecisionContext contextOf(const ui::PrecisionTarget& t) const;     // 20261012 ZJH 界面线程
+    QStringList residualKeysOf(const QString& strStation) const;                           // 20261012 ZJH 界面线程
+    QString assetsDirOf(const QString& strStation) const;                                  // 20261012 ZJH 界面线程
+    ui::PrecisionHooks jobHooks();                                                         // 20261012 ZJH 作业钩子（设备类在作业线程调）
 
 private:
-    struct Snapshot;                                       // 快照（定义在 .cpp）
-    struct RequestOut;                                     // 一次请求的回传（定义在 .cpp）
-    std::shared_ptr<const Snapshot> snapshot() const;      // 取当前快照（作业线程）
-    void beforeTeardown();                                 // 拆工位钩子
+    struct Snapshot;                                       // 20261012 ZJH 快照（定义在 .cpp）
+    struct RequestOut;                                     // 20261012 ZJH 一次请求的回传（定义在 .cpp）
+    std::shared_ptr<const Snapshot> snapshot() const;      // 20261012 ZJH 取当前快照（作业线程）
+    void beforeTeardown();                                 // 20261012 ZJH 拆工位钩子
     // 20261012 ZJH 对一个工位发一次请求（只取帧 / 诊断运行）并等回复（作业线程）
     bool request(const QString& strStation, bool bGrabOnly, const QStringList& lstNodes, RequestOut* pOut, QString* pErr);
 
-    SolutionAssembler& m_sa;                               // 装配器
-    AssemblyAssembler* m_pAsm = nullptr;                   // 装配组合根（可空）
-    const vision::Solution& m_sol;                         // 方案（界面线程读）
-    QString m_strRecipesRoot;                              // 配方根
-    QString m_strReportsDir;                               // 报告缺省目录
-    std::function<QStringList()> m_fnEngineOwned;          // 别的引擎独占的工位
-    std::function<void()> m_fnStopAndWait;                 // 停体检并等收尾
-    mutable QMutex m_mutexSnap;                            // 护快照指针
-    std::shared_ptr<const Snapshot> m_pSnap;               // 快照（prepare 换、拆工位清）
-    std::atomic_bool m_bClosing{false};                    // 正在拆工位：作业线程上的等待每片都看，看到就收场
-    std::atomic_bool m_bNeverStop{false};                  // 回起点那一下用的停止旗：恒假（拆工位时也要走完回起点）
-    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)}; // 请求号（高位起，日志里一眼认出是体检发的）
+    SolutionAssembler& m_sa;                               // 20261012 ZJH 装配器
+    AssemblyAssembler* m_pAsm = nullptr;                   // 20261012 ZJH 装配组合根（可空）
+    const vision::Solution& m_sol;                         // 20261012 ZJH 方案（界面线程读）
+    QString m_strRecipesRoot;                              // 20261012 ZJH 配方根
+    QString m_strReportsDir;                               // 20261012 ZJH 报告缺省目录
+    std::function<QStringList()> m_fnEngineOwned;          // 20261012 ZJH 别的引擎独占的工位
+    std::function<void()> m_fnStopAndWait;                 // 20261012 ZJH 停体检并等收尾
+    mutable QMutex m_mutexSnap;                            // 20261012 ZJH 护快照指针
+    std::shared_ptr<const Snapshot> m_pSnap;               // 20261012 ZJH 快照（prepare 换、拆工位清）
+    std::atomic_bool m_bClosing{false};                    // 20261012 ZJH 正在拆工位：作业线程上的等待每片都看，看到就收场
+    std::atomic_bool m_bNeverStop{false};                  // 20261012 ZJH 回起点那一下用的停止旗：恒假（拆工位时也要走完回起点）
+    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)}; // 20261012 ZJH 请求号（高位起，日志里一眼认出是体检发的）
 };
 
-}   // namespace quartz::app
+}   // 20261012 ZJH namespace quartz::app

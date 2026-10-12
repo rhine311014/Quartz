@@ -1,6 +1,6 @@
 #include "PrecisionCheck.h"
 
-#include <QCoreApplication>   // 界面文字的翻译（上下文 PrecisionCheck）
+#include <QCoreApplication>   // 20261012 ZJH 界面文字的翻译（上下文 PrecisionCheck）
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -14,8 +14,8 @@ namespace {
 
 // 20261012 ZJH 阈值在 JSON 里的键（与 PrecisionThresholds 的成员一一对应）
 struct ThresholdKey {
-    const char* szKey;                        // JSON 键
-    double PrecisionThresholds::*pMember;     // 成员
+    const char* szKey;                        // 20261012 ZJH JSON 键
+    double PrecisionThresholds::*pMember;     // 20261012 ZJH 成员
 };
 const ThresholdKey kThresholdKeys[] = {
     {"odsPeakChangePct", &PrecisionThresholds::dOdsPeakChangePct},
@@ -61,7 +61,7 @@ QString limitText(const PrecisionResult& r) {
     return QStringLiteral("≤ ") + formatValue(r.dLimit, r.strUnit);   // i18n: skip（符号）
 }
 
-}   // namespace
+}   // 20261012 ZJH namespace
 
 QVector<PrecisionStep> allPrecisionSteps() {
     QVector<PrecisionStep> vec;   // 20261012 ZJH 1–9
@@ -261,13 +261,13 @@ QString precisionReportMarkdown(const PrecisionSession& s) {
     QStringList lst;   // 20261012 ZJH 逐行
     lst << QCoreApplication::translate("PrecisionCheck", "# 精度体检报告：%1").arg(s.strStation) << QString();
     // 20261012 ZJH 评审 B-M3：时间写最早到最晚；测量人按结果里记的列出（导出人另写一行）
-    const QString strFmt = QStringLiteral("yyyy-MM-dd HH:mm:ss");   // 时刻格式
+    const QString strFmt = QStringLiteral("yyyy-MM-dd HH:mm:ss");   // 20261012 ZJH 时刻格式
     if (s.tsEnd.isValid() && s.tsEnd != s.tsStart) {
         lst << QCoreApplication::translate("PrecisionCheck", "- 时间：%1 ～ %2").arg(s.tsStart.toString(strFmt), s.tsEnd.toString(strFmt));
     } else {
         lst << QCoreApplication::translate("PrecisionCheck", "- 时间：%1").arg(s.tsStart.toString(strFmt));
     }
-    QStringList lstOps;   // 测量人（去重保序）
+    QStringList lstOps;   // 20261012 ZJH 测量人（去重保序）
     for (const PrecisionResult& r : s.vecResults) {
         if (!r.strOperator.isEmpty() && !lstOps.contains(r.strOperator)) lstOps << r.strOperator;
     }
@@ -328,4 +328,4 @@ QString precisionReportBaseName(const QString& strStation, const QDateTime& ts) 
     return strName + QLatin1Char('_') + ts.toString(QStringLiteral("yyyyMMdd_HHmmss"));
 }
 
-}   // namespace quartz::vision::precision
+}   // 20261012 ZJH namespace quartz::vision::precision

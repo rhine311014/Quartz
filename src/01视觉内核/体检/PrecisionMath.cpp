@@ -1,7 +1,7 @@
 #include "PrecisionMath.h"
 
-#include <QCoreApplication>   // 原因的翻译（上下文 PrecisionMath）
-#include <algorithm>          // std::max
+#include <QCoreApplication>   // 20261012 ZJH 原因的翻译（上下文 PrecisionMath）
+#include <algorithm>          // 20261012 ZJH std::max
 #include <cmath>
 #include <limits>
 
@@ -34,7 +34,7 @@ bool fitLine(const QVector<double>& vecX, const QVector<double>& vecY, double* p
 // 20261012 ZJH 步向：+1 / −1 / 0（没动）
 int signOf(double d) { return d > 0.0 ? 1 : (d < 0.0 ? -1 : 0); }
 
-}   // namespace
+}   // 20261012 ZJH namespace
 
 double sigma3(const QVector<double>& vecValues) {
     const int nCount = static_cast<int>(vecValues.size());   // 20261012 ZJH 个数
@@ -96,4 +96,4 @@ bool stepLinearity(const QVector<double>& vecCommand, const QVector<double>& vec
     return true;   // 20261012 ZJH 返回算出
 }
 
-}   // namespace quartz::vision::precision
+}   // 20261012 ZJH namespace quartz::vision::precision
