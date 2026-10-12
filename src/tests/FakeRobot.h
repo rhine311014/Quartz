@@ -30,6 +30,8 @@ public:
 
     // 20261012 ZJH 收到一行 → 回一串（从收到那一刻算延迟）；在夹具线程上调，里面别调 stop
     void setResponder(std::function<QVector<AsmScriptLine>(const QByteArray& line)> fn);
+    // 20261012 ZJH 收尾闸门：回完立即的行（应答）之后在夹具线程上做的慢活（重画场景）；带延迟的行（到位行）从它做完起算
+    void setAfterReply(std::function<void(const QByteArray& line)> fn);
     void push(int nDelayMs, const QByteArray& line);   // 20261012 ZJH 主动推一行（对当前连接；加 \r\n）
     void pushRaw(int nDelayMs, const QByteArray& bytes);   // 20261012 ZJH 原样推字节（不加结束符：拼半行、换结束符）
     void dropNow();                                     // 20261012 ZJH 断开当前连接（拔网线）

@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 23:00 - Q9a 收尾：译文、截图、闸门与夹具
+- **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/screenshots/2026-10-12-q9a-wizard-robot-motion.png`、`2026-10-12-q9a-wizard-robot-request.png`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`, `src/tests/FakeRobot.h/.cpp`、`TestAsmRobotAssembler.cpp`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正后新增 / 改动的界面串英文译文 48 条；向导两张截图按新文字重拍；取舍记录补全（第 2 批 R26–R29、§3 评审处置）。收尾闸门第一遍撞出两处夹具缺陷并修掉：① 假机械手先重画场景、写图再回 OK，盘或 CPU 一卡应答就过了 1 s 时限（全量偶发「机械手没应答」）——改成先回 OK、重画放到回完之后（`setAfterReply`），到位行从重画完起算，与真控制器「接了就回、走到再报」一致；② 用例夹具析构先放机器人程序与场景、后停假机械手，失败路径上夹具线程还在给超时的那一步重画，访问已释放的场景（SIGSEGV）——析构里拆完组合根先停两个假机械手。闸门：全目标干净重建 0 警告 0 错误（夹具修正后的增量构建 0 警告）；全量两遍 3255 / 3255；i18n 已译 7267 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
 ### 22:17 - Q9a 评审修正第 2 批（界面）
 - **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmStageBoard.cpp`、`AsmMachinePanel.h/.cpp`、`AsmMachineRows.cpp`、`AsmDashboardRows.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmStageMotion.cpp`, `src/04通信/TextChannel.h`, `src/10应用/AssemblyAssembler.cpp`、`TextLineIo.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmMachineRows.cpp`、`TestAsmRobotAssembler.cpp`、`TestTextChannel.cpp`、`FakeRobot.cpp`、`AsmMemoryLineIo.h`, `CONTEXT.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`
 - **修改类型**: 修改

@@ -39,6 +39,11 @@ public:
         QMutexLocker lk(&m_mutex);
         m_fnRespond = std::move(fn);
     }
+    // 20261012 ZJH 收尾闸门：回完立即的行之后再做的慢活（重画场景、写图）；带延迟的行从它做完起算
+    void setAfterReply(std::function<void(const QByteArray&)> fn) {
+        QMutexLocker lk(&m_mutex);
+        m_fnAfter = std::move(fn);
+    }
     void setSilent(bool b) {
         QMutexLocker lk(&m_mutex);
         m_bSilent = b;
@@ -167,16 +172,27 @@ private:
             m_rx.remove(0, nIdx + 1);
             if (line.endsWith('\r')) line.chop(1);
             std::function<QVector<AsmScriptLine>(const QByteArray&)> fn;   // 20261012 ZJH 对端
+            std::function<void(const QByteArray&)> fnAfter;               // 20261012 ZJH 回完立即的行之后的慢活
             bool bSilent = false;
             {
                 QMutexLocker lk(&m_mutex);
                 m_lstReceived << line;
                 fn = m_fnRespond;
+                fnAfter = m_fnAfter;
                 bSilent = m_bSilent;
             }
             if (bSilent || !fn) continue;
             QObject* pCtx = m_pCtx.loadRelaxed();
-            for (const AsmScriptLine& s : fn(line)) sendLater(pCtx, s.nDelayMs, s.line, false);
+            // 20261012 ZJH 收尾闸门：真控制器先回应答再走——立即的行先发，慢活（重画场景、写图）在后，带延迟的行（到位行）从慢活做完起算。
+            // 原来慢活在回应答之前做，盘或 CPU 一卡应答就过了 1 s 时限（全量偶发）
+            const QVector<AsmScriptLine> vecOut = fn(line);   // 20261012 ZJH 这一行的回复
+            for (const AsmScriptLine& s : vecOut) {
+                if (s.nDelayMs <= 0) sendLater(pCtx, 0, s.line, false);   // 20261012 ZJH 立即的先发
+            }
+            if (fnAfter) fnAfter(line);
+            for (const AsmScriptLine& s : vecOut) {
+                if (s.nDelayMs > 0) sendLater(pCtx, s.nDelayMs, s.line, false);   // 20261012 ZJH 带延迟的从现在起算
+            }
         }
     }
     // 20261012 ZJH 隔 nDelayMs 发一行（bRaw 假时加 \r\n）；到点时连接换了就发给新连接
@@ -197,6 +213,7 @@ private:
     bool m_bFailed = false;                    // 20261012 ZJH 监听失败
     QString m_strErr;                          // 20261012 ZJH 原因
     std::function<QVector<AsmScriptLine>(const QByteArray&)> m_fnRespond;   // 20261012 ZJH 对端
+    std::function<void(const QByteArray&)> m_fnAfter;                       // 20261012 ZJH 回完立即的行之后的慢活
     bool m_bSilent = false;                    // 20261012 ZJH 装哑
     QList<QByteArray> m_lstReceived;           // 20261012 ZJH 收到的行
     QByteArray m_raw;                          // 20261012 ZJH 收到的原始字节
@@ -213,6 +230,7 @@ bool FakeRobot::listen(QString* pErr) { return m_pImpl->listenAndWait(pErr); }
 quint16 FakeRobot::port() const { return m_pImpl->port(); }
 void FakeRobot::stop() { m_pImpl->stopAndWait(); }
 void FakeRobot::setResponder(std::function<QVector<AsmScriptLine>(const QByteArray&)> fn) { m_pImpl->setResponder(std::move(fn)); }
+void FakeRobot::setAfterReply(std::function<void(const QByteArray&)> fn) { m_pImpl->setAfterReply(std::move(fn)); }
 void FakeRobot::push(int nDelayMs, const QByteArray& line) { m_pImpl->push(nDelayMs, line, false); }
 void FakeRobot::pushRaw(int nDelayMs, const QByteArray& bytes) { m_pImpl->push(nDelayMs, bytes, true); }
 void FakeRobot::dropNow() { m_pImpl->dropNow(); }

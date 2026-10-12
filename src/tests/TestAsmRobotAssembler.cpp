@@ -67,6 +67,14 @@ public:
         return poseOf(m_arrAxis);
     }
 
+    // 20261012 ZJH 收尾闸门：回完 OK 之后在夹具线程上重画（到位之后相机才拍；DONE 从这里做完起算）
+    void afterReply(const QByteArray& line) {
+        QMutexLocker lk(&m_mutex);
+        if (!line.startsWith("MOVE ") || m_eMode != Mode::Ok) return;   // 20261012 ZJH 只有接了的 MOVE 要重画
+        QString strErr;   // 20261012 ZJH 重画失败的原因
+        if (!m_pScene->renderAt(poseOf(m_arrAxis), &strErr)) m_lstRenderErr << strErr;
+    }
+
     QVector<AsmScriptLine> respond(const QByteArray& line) {
         QMutexLocker lk(&m_mutex);
         if (line.startsWith("MOVE ")) {
@@ -76,8 +84,8 @@ public:
             const QList<QByteArray> lst = line.mid(5).split(',');   // 20261012 ZJH 缺省模板 x,y,z,rx,ry,rz
             if (lst.size() != 6) return {{0, QByteArrayLiteral("ERR 2 bad move")}};
             m_arrAxis = {lst[0].toDouble(), lst[1].toDouble(), lst[5].toDouble()};
-            QString strErr;   // 20261012 ZJH 走到了：先重画（到位之后相机才拍），再回 OK、DONE
-            if (!m_pScene->renderAt(poseOf(m_arrAxis), &strErr)) m_lstRenderErr << strErr;
+            // 20261012 ZJH 收尾闸门：先回 OK（真控制器接了就回），走到的重画在回完之后做（afterReply），DONE 从重画完起算——
+            // 原来先重画再回 OK，盘或 CPU 一卡应答就超时（全量偶发）
             return {{0, QByteArrayLiteral("OK")}, {m_nDoneDelayMs, QByteArrayLiteral("DONE")}};
         }
         if (line == "GETPOS") {
@@ -167,6 +175,7 @@ struct RobotRig {
         pProg = std::make_unique<RobotProgram>(d.stage, &scene);
         RobotProgram* pP = pProg.get();
         robot.setResponder([pP](const QByteArray& line) { return pP->respond(line); });
+        robot.setAfterReply([pP](const QByteArray& line) { pP->afterReply(line); });   // 20261012 ZJH 收尾闸门：先回 OK 再重画
     }
 
     // 20261012 ZJH 装起来、跑起来，等文本通道连上
@@ -176,7 +185,13 @@ struct RobotRig {
         if (bRequests) REQUIRE(quartz::test::asmWaitFor([this] { return reqRobot.connected(); }, 5000));
     }
 
-    ~RobotRig() { pRig.reset(); }   // 20261012 ZJH 组合根先拆（不再发 MOVE），再放机器人程序与场景
+    // 20261012 ZJH 组合根先拆（不再发 MOVE）；20261012 ZJH 收尾闸门：再停假机械手（等夹具线程手上的那一行做完）——
+    // 原来直接放机器人程序与场景，失败路径上夹具线程还在给超时的那一步重画，访问已释放的场景（SIGSEGV）
+    ~RobotRig() {
+        pRig.reset();
+        robot.stop();
+        reqRobot.stop();
+    }
 };
 
 }   // namespace
