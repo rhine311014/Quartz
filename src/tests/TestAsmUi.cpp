@@ -84,6 +84,8 @@
 #include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
 #include "StatusFooter.h"         // 20261011 ZJH Q2c 评审 F18：底栏提示
 #include <QDoubleSpinBox>          // 20261011 ZJH Q2c 评审 F2：右栏数值框
+#include <QLineEdit>               // 20261012 ZJH Q6 评审 B-M7：第 9 步备注框
+#include <QThread>                 // 20261012 ZJH Q6 评审 B-I3：慢钩子
 #include <QKeyEvent>
 #include "Solution.h"            // 内存方案
 #include "StationRunner.h"       // 工位运行器
@@ -297,6 +299,7 @@ struct AsmUiRig {
             v.bHasRuntime = true;
             v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
             v.bBusy = pH->busy() || bForceBusy;   // 20261011 ZJH Q2a-T11 可装作忙
+            v.strBorrower = pH->borrower();      // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（同组合根）
             const qa::AssemblyDef d = pRtCopy->def();
             v.lstProducts = d.lstProducts;
             v.nProduct = d.nProduct;
@@ -1857,7 +1860,8 @@ int scenarioPrecision() {
     h.fnAssetsDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
     h.fnReportsDir = [] { return quartz::foundation::Paths::root() + QStringLiteral("/reports/precision"); };
     h.fnOperator = [] { return QStringLiteral("uichild"); };
-    h.fnAudit = [](const QString& strWhat, const QString& strDetail) { quartz::foundation::Audit::record(strWhat, QString(), strDetail); };
+    h.fnAudit = [](const QString& strWhat, const QString& strBefore, const QString& strAfter) { quartz::foundation::Audit::record(strWhat, strBefore, strAfter); };
+    auto pSlow = std::make_shared<std::atomic_bool>(false);   // 20261012 ZJH Q6 评审 B-I3：取帧 / 拍 Mark 变慢（造「体检在跑」）
     h.fnContext = [](const PrecisionTarget& t) {
         PrecisionContext c;
         c.eKind = t.isAssembly() ? PrecisionStationKind::Assembly : PrecisionStationKind::Inspection;
@@ -1865,13 +1869,18 @@ int scenarioPrecision() {
         c.bHasCalib = t.isAssembly();
         return c;
     };
-    h.job.fnGrab = [hoScene](const QString&, HalconCpp::HImage* p, QString*) { *p = hoScene; return true; };
+    h.job.fnGrab = [hoScene, pSlow](const QString&, HalconCpp::HImage* p, QString*) {
+        if (pSlow->load()) QThread::msleep(300);
+        *p = hoScene;
+        return true;
+    };
     h.fnResidualKeys = [](const QString&) { return QStringList{QStringLiteral("Mark.rms")}; };
     h.job.fnDiagRun = [](const QString&, const QStringList&, QVariantMap* p, QString*) { p->insert(QStringLiteral("Mark.rms"), 0.02); return true; };
     h.job.fnSnapDiagRun = [](const PrecisionTarget&, const QStringList&, QVariantMap* p, QString*) { p->insert(QStringLiteral("Mark.rms"), 0.02); return true; };
     h.fnGoldenDir = [strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
     auto pShot = std::make_shared<int>(0);
-    h.job.fnSnapMark = [pShot](const PrecisionTarget&, PrecisionMarkShot* p, QString*) {
+    h.job.fnSnapMark = [pShot, pSlow](const PrecisionTarget&, PrecisionMarkShot* p, QString*) {
+        if (pSlow->load()) QThread::msleep(30);
         const int k = (*pShot)++;
         p->dPxX = 320.0 + 0.002 * std::sin(k * 1.7);
         p->dPxY = 240.0 + 0.002 * std::cos(k * 2.3);
@@ -1882,8 +1891,10 @@ int scenarioPrecision() {
     };
     h.job.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* p, QString*) { p->dMaxUm = 6.0; p->strSource = QStringLiteral("fake"); return true; };
     h.job.fnSleep = [](int, const std::atomic_bool&) {};
-    h.job.fnBorrow = [](const QString&, QString*) { return true; };   // 装配对象上拍照的步也借中枢
-    h.job.fnGiveBack = [](const QString&) {};
+    // 20261012 ZJH 装配对象上拍照的步也借中枢——借台架的真中枢（看板据此写「精度体检占用」、PLC / 手动动作回忙）
+    qa::AsmTriggerHub* pHubReal = pRig->pHub.get();
+    h.job.fnBorrow = [pHubReal](const QString&, QString* pErr) { return pHubReal->borrow(QStringLiteral("精度体检"), pErr); };
+    h.job.fnGiveBack = [pHubReal](const QString&) { pHubReal->giveBack(QStringLiteral("精度体检")); };
     auto* pCtl = new PrecisionPageController();   // 故意不释放
     pCtl->setHooks(h);
     auto* pPage = new PrecisionCheckPage(pCtl);
@@ -1932,8 +1943,10 @@ int scenarioPrecision() {
            "step 5 greyed on an assembly position with the reason", pStep5 ? pStep5->toolTip(0) : QString());
     // ---- 一键测纯视觉项 ----
     expect(pPage->pureVisionButton()->isEnabled(), "pure-vision button enabled");
+    auto pBusyStarts = std::make_shared<int>(0);   // 20261012 ZJH Q6 评审 B-T5：开跑的次数（busyChanged(true) 在点按钮那一下同步发出）
+    QObject::connect(pCtl, &PrecisionPageController::busyChanged, pCtl, [pBusyStarts](bool b) { if (b) ++*pBusyStarts; });
     pPage->pureVisionButton()->click();
-    expect(pumpUntil([pCtl] { return pCtl->busy(); }, 3000) || !pCtl->busy(), "pure-vision started");
+    expect(*pBusyStarts == 1, "pure-vision started", QString::number(*pBusyStarts));
     expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 20000), "pure-vision finished");
     pump(300);
     const PrecisionResult* pR1 = pCtl->resultOf(PrecisionStep::Ods);
@@ -1971,6 +1984,126 @@ int scenarioPrecision() {
     if (pEntry) pEntry->click();
     expect(pumpUntil([pRig] { return pRig->pWin->setupPage() == 3; }, 3000), "the editor entry opens setup page 4", QString::number(pRig->pWin->setupPage()));
     expect(pRig->pWin->width() <= 1600, "window not widened after the entry", QString::number(pRig->pWin->width()));
+    // ==== 20261012 ZJH Q6 评审修正第 2 批 b 段 ====
+    // ---- B-M7：第 9 步没填跳变「录入」灰着；填了亮；右栏因换步重建，敲了一半的不丢；录入带测量人 ----
+    pCtl->selectTarget(0);
+    pPage->selectStep(PrecisionStep::Placement);
+    pump(300);
+    {
+        auto* pEnter = pPage->findChild<QPushButton*>(QStringLiteral("manualEnter"));
+        auto* pJump = pPage->findChild<QDoubleSpinBox*>(QStringLiteral("manualJump"));
+        auto* pNoteEd = pPage->findChild<QLineEdit*>(QStringLiteral("manualNote"));
+        expect(pEnter && pJump && pNoteEd, "manual entry widgets present");
+        if (pEnter && pJump && pNoteEd) {
+            expect(!pEnter->isEnabled(), "enter disabled before the jump is typed");
+            pJump->setValue(3.5);
+            pNoteEd->setText(QStringLiteral("dial gauge"));
+            expect(pEnter->isEnabled(), "enter enabled after the jump is typed");
+            pPage->selectStep(PrecisionStep::Ods);   // 换步：右栏重建
+            pump(300);
+            pPage->selectStep(PrecisionStep::Placement);
+            pump(300);
+            pEnter = pPage->findChild<QPushButton*>(QStringLiteral("manualEnter"));
+            pJump = pPage->findChild<QDoubleSpinBox*>(QStringLiteral("manualJump"));
+            pNoteEd = pPage->findChild<QLineEdit*>(QStringLiteral("manualNote"));
+            const bool bKept = pEnter && pJump && pNoteEd && std::fabs(pJump->value() - 3.5) < 1e-9 && pNoteEd->text() == QStringLiteral("dial gauge")
+                               && pEnter->isEnabled();
+            expect(bKept, "the half-typed entry survives a rebuild");
+            if (pEnter) pEnter->click();
+            pump(300);
+            const PrecisionResult* pR9 = pCtl->resultOf(PrecisionStep::Placement);
+            expect(pR9 && pR9->eStatus == PrecisionStatus::Pass && pR9->strOperator == QStringLiteral("uichild"), "manual entry recorded with the operator",
+                   pR9 ? pR9->strDetail : QString());
+        }
+    }
+    // ---- B-M8 / B-I5：改阈值不重建右栏（焦点不被换掉）、存了、记一条审计；值没变再触发一次不再记 ----
+    pPage->selectStep(PrecisionStep::StaticRepeat);
+    pump(300);
+    {
+        auto* pThr = pPage->findChild<QDoubleSpinBox*>(QStringLiteral("thresholdBox"));
+        expect(pThr != nullptr, "threshold box present");
+        if (pThr) {
+            const int nAudit0 = auditCount(QStringLiteral("精度体检/改阈值"));
+            pThr->setValue(0.08);
+            emit pThr->editingFinished();
+            pump(300);
+            expect(std::fabs(pCtl->thresholds().dRepeat3SigmaPx - 0.08) < 1e-9, "threshold saved", QString::number(pCtl->thresholds().dRepeat3SigmaPx));
+            expect(pPage->findChild<QDoubleSpinBox*>(QStringLiteral("thresholdBox")) == pThr, "side panel not rebuilt by a threshold edit");
+            expect(auditCount(QStringLiteral("精度体检/改阈值")) == nAudit0 + 1, "threshold change audited once");
+            emit pThr->editingFinished();   // 没变
+            pump(300);
+            expect(auditCount(QStringLiteral("精度体检/改阈值")) == nAudit0 + 1, "an unchanged edit is not audited");
+        }
+    }
+    // ---- B-M6：两位小数的阈值框下限不是 0（先定小数位再定范围）----
+    pPage->selectStep(PrecisionStep::MotionSettle);
+    pump(300);
+    {
+        auto* pThr2 = pPage->findChild<QDoubleSpinBox*>(QStringLiteral("thresholdBox"));
+        expect(pThr2 && pThr2->decimals() == 2 && pThr2->minimum() > 0.0, "a two-decimal threshold box cannot reach 0",
+               pThr2 ? QString::number(pThr2->minimum()) : QString());
+    }
+    // ---- B-I3：页面发起的体检在跑时离开调机态——停下、底栏说原因 ----
+    pSlow->store(true);
+    {
+        PrecisionParams pp = pCtl->params();
+        pp.nRepeat = 300;
+        QString strErr;
+        pCtl->setParams(pp, &strErr);
+        expect(pCtl->runStep(PrecisionStep::StaticRepeat, &strErr), "long page run started", strErr);
+        expect(pumpUntil([pCtl] { return pCtl->runningFromPage(); }, 1000), "running from the page");
+        AppMode::instance().setMode(AppMode::Mode::Run);   // 离开调机态（同点顶栏「生产」）
+        expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 5000), "page run stopped on leaving setup");
+        const PrecisionResult* pRab = pCtl->resultOf(PrecisionStep::StaticRepeat);
+        expect(pRab && pRab->eStatus == PrecisionStatus::Error && pRab->strDetail.contains(QStringLiteral("中止")), "the run is recorded as aborted",
+               pRab ? pRab->strDetail : QString());
+        expect(!pRig->pHub->busy(), "hub returned after the abort");
+    }
+    // ---- B-I3：A 面巡检时看板写「精度体检占用」、按钮变「中止巡检」，点它中止 ----
+    expect(pumpUntil([pDash] { return pDash->goldenEnabled(); }, 3000), "golden check enabled in production");
+    expect(pDash->clickGolden(), "slow patrol started");
+    expect(pumpUntil([pDash] { return pDash->goldenButtonText() == QStringLiteral("中止巡检"); }, 2000), "button turns into abort", pDash->goldenButtonText());
+    expect(pumpUntil([pDash] { pDash->refreshNow(); return pDash->stateText().contains(QStringLiteral("精度体检占用")); }, 3000), "board names the borrower",
+           pDash->stateText());
+    expect(pDash->clickGolden(), "abort clicked");
+    expect(pumpUntil([pDash] { return pDash->goldenResultText().contains(QStringLiteral("已中止")); }, 5000), "patrol aborted from the board", pDash->goldenResultText());
+    expect(pDash->goldenButtonText() == QStringLiteral("金标巡检"), "button back to golden check", pDash->goldenButtonText());
+    expect(pumpUntil([pRig] { return !pRig->pHub->busy(); }, 3000), "hub returned after the patrol abort");
+    pSlow->store(false);
+    // ---- B-M9：巡检结论跟着工位走——别的工位交回的不盖这个；换过去看那个的、换回来这个还在 ----
+    {
+        const QString strNow = pDash->goldenResultText();
+        pDash->showGoldenResult(QStringLiteral("装配X"), QStringLiteral("装配X 的结论"), true);
+        expect(pDash->goldenResultText() == strNow, "another station's verdict does not overwrite this one", pDash->goldenResultText());
+        pDash->setStation(QStringLiteral("装配X"), def);
+        expect(pDash->goldenResultText() == QStringLiteral("装配X 的结论"), "switching shows that station's verdict", pDash->goldenResultText());
+        pDash->setStation(kAsm, def);
+        expect(pDash->goldenResultText() == strNow, "back on the station, its verdict is back", pDash->goldenResultText());
+    }
+    // ---- 权限：操作员——入口藏；点看板「精度体检」提权被拒就不进调机 ----
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    expect(pEntry != nullptr && pEntry->isHidden(), "entry hidden for the operator");
+    PermGuard::instance().setElevateFn([](Capability) { return false; });   // 登录框里取消
+    expect(pDash->clickDiag(), "operator clicks precision check");
+    pump(500);
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "operator stays in production");
+    PermGuard::instance().setElevateFn({});
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(300);
+    // ---- Q1：编辑器顶栏最坏宽度——进行中向导的长名字 + 体检入口，窗口不超过 1600 ----
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    pRig->pWin->setSetupPage(0);
+    pump(200);
+    if (auto* pBar = pRig->pWin->findChild<EditorToolBar*>()) {
+        pBar->setNewAssemblyEntry(true, QString(40, QChar(0x88C5)));   // 40 个字的向导名
+        pBar->setPrecisionEntry(true);
+        pump(300);
+        expect(pRig->pWin->width() <= 1600, "toolbar worst case does not widen the window", QString::number(pRig->pWin->width()));
+    } else {
+        expect(false, "editor toolbar present");
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 

@@ -259,7 +259,9 @@ QString asmStateText(const AsmStatusView& view, bool bHooked, ResultTone* pTone)
     } else if (!view.bLineRunning) {
         str = QCoreApplication::translate("AsmBoardRows", "产线停着（先按顶栏「启动」）");   // 20261010 ZJH 装上了没起：动作发不出去
     } else if (view.bBusy) {
-        str = QCoreApplication::translate("AsmBoardRows", "忙");                             // 20261010 ZJH 有动作在跑
+        // 20261012 ZJH Q6 评审 B-I3：被借走的点名借用者（「精度体检占用」）——操作员要知道 PLC 动作为什么一直回忙、找谁停
+        str = view.strBorrower.isEmpty() ? QCoreApplication::translate("AsmBoardRows", "忙")   // 20261010 ZJH 有动作在跑
+                                         : QCoreApplication::translate("AsmBoardRows", "%1占用").arg(view.strBorrower);
     } else {
         str = QCoreApplication::translate("AsmBoardRows", "空闲");                           // 20261010 ZJH 可以发
         eTone = ResultTone::Ok;

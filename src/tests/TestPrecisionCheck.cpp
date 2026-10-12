@@ -442,3 +442,35 @@ TEST_CASE("Q6R-A golden: not comparable on size change, per-criterion verdicts, 
     CHECK_FALSE(vSize.bComparable);
     CHECK_FALSE(vSize.bPass);
 }
+
+// 20261012 ZJH Q6 评审 B-M3：报告每行带测量时刻与测量人；表头的时间写最早到最晚、测量人按结果列出、导出人另写；CSV 末列测量人
+TEST_CASE("Q6R-B report rows carry time and measurer; header gives the time range, measurers and exporter") {
+    PrecisionSession s;
+    s.strStation = QStringLiteral("装配1");
+    s.strOperator = QStringLiteral("导出者");
+    s.tsStart = QDateTime(QDate(2026, 10, 12), QTime(6, 15, 0));
+    s.tsEnd = QDateTime(QDate(2026, 10, 12), QTime(6, 40, 0));
+    PrecisionResult r1;
+    r1.eStep = PrecisionStep::StaticRepeat;
+    r1.strTarget = QStringLiteral("装配1·目标1");
+    r1.eStatus = PrecisionStatus::Pass;
+    r1.dValue = 0.03;
+    r1.dLimit = 0.05;
+    r1.strUnit = QStringLiteral("px");
+    r1.tsWhen = QDateTime(QDate(2026, 10, 12), QTime(6, 20, 0));
+    r1.strOperator = QStringLiteral("张工");
+    PrecisionResult r2 = r1;
+    r2.eStep = PrecisionStep::FeatureFit;
+    r2.tsWhen = s.tsEnd;
+    r2.strOperator = QStringLiteral("李工");
+    s.vecResults << r1 << r2;
+    const QString strMd = precisionReportMarkdown(s);
+    INFO(strMd.toStdString());
+    CHECK(strMd.contains(QStringLiteral("2026-10-12 06:15:00 ～ 2026-10-12 06:40:00")));
+    CHECK(strMd.contains(QStringLiteral("张工、李工")));
+    CHECK(strMd.contains(QStringLiteral("导出者")));
+    CHECK(strMd.contains(QStringLiteral("| 2026-10-12 06:20:00 | 张工 |")));
+    const QString strCsv = precisionReportCsv(s);
+    CHECK(strCsv.contains(QStringLiteral(",测量人\r\n")));
+    CHECK(strCsv.contains(QStringLiteral(",2026-10-12 06:20:00,张工\r\n")));
+}

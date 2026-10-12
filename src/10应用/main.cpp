@@ -1691,6 +1691,7 @@ int main(int argc, char* argv[]) {
             v.bHasRuntime = true;
             v.bLineRunning = assembler.started();   // 20261010 ZJH Q1-15：产线没起时动作发不出去（工位没在运行），界面提示先按「启动」
             v.bBusy = pHub->busy();
+            v.strBorrower = pHub->borrower();   // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（看板写「精度体检占用」）
             const quartz::assembly::AssemblyDef def = pRt->def();   // 20261010 ZJH 当前定义（品种表与当前品种）
             v.lstProducts = def.lstProducts;
             v.nProduct = def.nProduct;
@@ -1948,7 +1949,9 @@ int main(int argc, char* argv[]) {
     quartz::ui::PrecisionPageController precisionCtl;
     precisionCtl.setHooks(precisionWiring.pageHooks(
         [] { return quartz::ui::PermGuard::instance().user(); },   // 操作人（报告、金样）
-        [](const QString& strWhat, const QString& strDetail) { quartz::foundation::Audit::record(strWhat, QString(), strDetail); }));
+        [](const QString& strWhat, const QString& strBefore, const QString& strAfter) {   // 20261012 ZJH 评审 B-I5：改前 / 改后两栏
+            quartz::foundation::Audit::record(strWhat, strBefore, strAfter);
+        }));
     precisionWiring.setStopper([pCtl = QPointer<quartz::ui::PrecisionPageController>(&precisionCtl)] {
         if (pCtl) pCtl->abortAndWait();   // 拆工位前：中止并等作业线程收尾（走位步回起点、还中枢）
     });

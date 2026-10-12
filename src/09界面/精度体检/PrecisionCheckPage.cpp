@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QSignalBlocker>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -291,19 +292,31 @@ void PrecisionCheckPage::rebuildSide() {
     const bool bBusy = m_pCtl->busy();
     const PrecisionTarget* pT = m_pCtl->currentTarget();
     const bool bAssembly = pT && pT->isAssembly();
-    // 20261012 ZJH 签名：步、工位、对象、适用性、忙闲、阈值、参数、金样有无、结果——都不变就不重建（正在敲的编辑器不被换掉）
-    QString strSig = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
+    // 20261012 ZJH 签名：步、工位、对象、适用性、忙闲、金样有无、结果——都不变就不重建（正在敲的编辑器不被换掉）。
+    // 20261012 ZJH 评审 B-M8：阈值与参数不进签名——它们是右栏自己的编辑器改的，改一下就整栏重建会把 Tab 到下一个框的焦点换掉；
+    // 换工位时它们随工位重读，工位本身在签名里。结果那一行里的阈值原地刷（refreshResultLine）
+    QString strSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
                          .arg(static_cast<int>(e))
                          .arg(m_pCtl->currentStation())
                          .arg(m_pCtl->currentTargetIndex())
                          .arg(bApplicable ? 1 : 0)
                          .arg(bBusy ? 1 : 0)
-                         .arg(QString::fromUtf8(QJsonDocument(m_pCtl->thresholds().toJson()).toJson(QJsonDocument::Compact)))
-                         .arg(QString::fromUtf8(QJsonDocument(precisionParamsToJson(m_pCtl->params())).toJson(QJsonDocument::Compact)))
                          .arg(e == PrecisionStep::Ods && m_pCtl->hasGolden() ? 1 : 0);
     if (pR) strSig += QStringLiteral("|%1|%2|%3").arg(static_cast<int>(pR->eStatus)).arg(pR->dValue).arg(pR->tsWhen.toMSecsSinceEpoch());
-    if (strSig == m_strSideSig && m_pSide) return;   // 没变：不重建
+    if (strSig == m_strSideSig && m_pSide) {   // 没变：不重建，只原地刷结果那一行
+        refreshResultLine();
+        return;
+    }
     m_strSideSig = strSig;
+    m_pResultLine = nullptr;   // 旧右栏要换掉：先不指着它
+    // 20261012 ZJH 评审 B-M7：第 9 步的草稿只属于当时那个对象——换了对象就清掉
+    const QString strOwner = QStringLiteral("%1|%2").arg(m_pCtl->currentStation()).arg(m_pCtl->currentTargetIndex());
+    if (strOwner != m_strDraftOwner) {
+        m_strDraftOwner = strOwner;
+        m_bJumpDraft = false;
+        m_dJumpDraft = 0.0;
+        m_strNoteDraft.clear();
+    }
 
     auto* pSide = new QWidget;
     auto* pLay = new QVBoxLayout(pSide);
@@ -402,9 +415,12 @@ void PrecisionCheckPage::rebuildSide() {
     const PrecisionThresholds thr = m_pCtl->thresholds();
     auto fnThrBox = [&](const QString& strLabel, double dValue, int nDecimals, std::function<void(PrecisionThresholds&, double)> fnSet) {
         auto* pBox = new QDoubleSpinBox(pSide);
-        pBox->setRange(0.001, 1000.0);
+        // 20261012 ZJH 评审 B-M6：先定小数位再定范围——反过来 Qt 会把下限 0.001 舍成 0.00，阈值就能调成 0（本次会话全部判超差）；
+        // 下限取这个小数位上能表示的最小正数
         pBox->setDecimals(nDecimals);
+        pBox->setRange(std::pow(10.0, -nDecimals), 1000.0);
         pBox->setValue(dValue);
+        pBox->setObjectName(QStringLiteral("thresholdBox"));   // 20261012 ZJH 用例按名字找
         connect(pBox, &QDoubleSpinBox::editingFinished, this, [this, pBox, fnSet]() {
             if (!m_pCtl) return;
             PrecisionThresholds tNew = m_pCtl->thresholds();
@@ -479,12 +495,36 @@ void PrecisionCheckPage::rebuildSide() {
         pJump->setRange(-1000.0, 1000.0);
         pJump->setDecimals(2);
         pJump->setSuffix(QStringLiteral(" µm"));   // i18n: skip（单位）
+        pJump->setObjectName(QStringLiteral("manualJump"));   // 20261012 ZJH 用例按名字找
         auto* pNote = new QLineEdit(pSide);
         pNote->setPlaceholderText(tr("备注（怎么测的：高速相机 / 千分表……）"));
+        pNote->setObjectName(QStringLiteral("manualNote"));
         auto* pBtnEnter = new QPushButton(tr("录入"), pSide);
-        pBtnEnter->setEnabled(!bBusy && pT);
+        pBtnEnter->setObjectName(QStringLiteral("manualEnter"));
+        {   // 20261012 ZJH 评审 B-M7：草稿放回（右栏因别的原因重建时敲了一半的不丢）；程序化放回不算「填过」
+            const QSignalBlocker blockJump(pJump);
+            const QSignalBlocker blockNote(pNote);
+            pJump->setValue(m_dJumpDraft);
+            pNote->setText(m_strNoteDraft);
+        }
+        // 20261012 ZJH 评审 B-M7：跳变没填过「录入」灰着——缺省 0 一点就记一条 0 µm 的「通过」
+        pBtnEnter->setEnabled(!bBusy && pT && m_bJumpDraft);
+        pBtnEnter->setToolTip(m_bJumpDraft ? QString() : tr("先填跳变"));
+        connect(pJump, &QDoubleSpinBox::valueChanged, this, [this, pBtnEnter, bBusy](double d) {
+            m_bJumpDraft = true;
+            m_dJumpDraft = d;
+            pBtnEnter->setEnabled(!bBusy);
+            pBtnEnter->setToolTip(QString());
+        });
+        connect(pNote, &QLineEdit::textChanged, this, [this](const QString& s) { m_strNoteDraft = s; });
         connect(pBtnEnter, &QPushButton::clicked, this, [this, pJump, pNote]() {
-            if (m_pCtl) m_pCtl->enterManual(pJump->value(), pNote->text());
+            if (!m_pCtl || !m_bJumpDraft) return;
+            const double dJump = pJump->value();
+            const QString strNote = pNote->text();
+            m_bJumpDraft = false;   // 录完草稿清掉（下一次要重新填）
+            m_dJumpDraft = 0.0;
+            m_strNoteDraft.clear();
+            m_pCtl->enterManual(dJump, strNote);
         });
         pManual->addWidget(new QLabel(tr("跳变"), pSide));
         pManual->addWidget(pJump);
@@ -499,6 +539,7 @@ void PrecisionCheckPage::rebuildSide() {
                                    pSide);
         pState->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(statusColor(pR->eStatus).name()));
         pLay->addWidget(pState);
+        m_pResultLine = pState;   // 20261012 ZJH 评审 B-M8：阈值改了原地刷这一行
         if (!pR->strDetail.isEmpty()) pLay->addWidget(wrapLabel(pR->strDetail, pSide));
         for (const QString& strLine : pR->lstData) pLay->addWidget(wrapLabel(QStringLiteral("· ") + strLine, pSide));   // i18n: skip（项目符号）
         pLay->addWidget(wrapLabel(tr("测于 %1").arg(pR->tsWhen.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))), pSide));
@@ -508,6 +549,15 @@ void PrecisionCheckPage::rebuildSide() {
     if (QWidget* pOld = m_pSideScroll->takeWidget()) pOld->deleteLater();
     m_pSideScroll->setWidget(pSide);
     m_pSide = pSide;
+}
+
+void PrecisionCheckPage::refreshResultLine() {
+    if (!m_pCtl || !m_pResultLine) return;
+    const PrecisionStep e = selectedStep();
+    const PrecisionResult* pR = m_pCtl->resultOf(e);
+    if (!pR) return;   // 没结果：没有这一行
+    m_pResultLine->setText(tr("结果：%1　测值 %2（阈值 %3）").arg(vision::precision::precisionStatusText(pR->eStatus),
+                                                                  valueText(pR->dValue, pR->strUnit), limitTextOf(e, m_pCtl->thresholds())));
 }
 
 QString PrecisionCheckPage::statusShown() const {

@@ -536,6 +536,8 @@ private:
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
     void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
     void onGoldenPatrolRequested(QString strStation);   // 20261012 ZJH Q6-T7：看板「金标巡检」：交体检页控制器跑第 1 步，结论回看板
+    void onGoldenPatrolAbortRequested(QString strStation);   // 20261012 ZJH 评审 B-I3：看板「中止巡检」
+    void abortPagePrecision(const QString& strWhy);     // 20261012 ZJH 评审 B-I3：页面发起的体检在跑就中止（离开调机态、没了权限）
     bool asmBriefOf(const QString& strStation, const QString& strNode, quartz::vision::NodeBrief* pOut) const;   // 20261011 ZJH Q2e-T6：卡槽卡片的简报（两块阶段板共用）
     void wireTemplateRouting();    // 20261011 ZJH Q2c-T10：编辑器与模板制作页都在时接上训练统一入口（谁后到谁调；重复调不重复接）
     bool requireSolutionUnlock(const QString& strWhat);   // 20261011 ZJH Q2c-T11：方案锁着就问口令；没过在底栏说原因（取消不说）

@@ -286,6 +286,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pAsmDashboard, &AsmDashboard::traceJumpRequested, this, &RunWindow::openAsmTraceRun, Qt::QueuedConnection);
     // 20261012 ZJH Q6-T7：看板的金标巡检（就地出结论）与精度体检（跳第四页），同样排队连接
     connect(m_pAsmDashboard, &AsmDashboard::goldenPatrolRequested, this, &RunWindow::onGoldenPatrolRequested, Qt::QueuedConnection);
+    connect(m_pAsmDashboard, &AsmDashboard::goldenPatrolAbortRequested, this, &RunWindow::onGoldenPatrolAbortRequested, Qt::QueuedConnection);   // 20261012 ZJH 评审 B-I3
     connect(m_pAsmDashboard, &AsmDashboard::precisionRequested, this, &RunWindow::openPrecisionPage, Qt::QueuedConnection);
     // 20261011 ZJH Q3-T6 现场改模板的三个入口：格子「改模板」、模板状态双击一行、看板模板行双击
     connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); }, Qt::QueuedConnection);
@@ -1294,10 +1295,22 @@ void RunWindow::refreshPrecisionEntry() {
     const bool bAvail = m_pPrecisionPage && PermGuard::instance().can(Capability::Calibrate);   // 接了体检页且有「做标定」能力（体检会走平台）
     if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setPrecisionEntry(bAvail);
     if (!bAvail && m_nSetupPage == 3) setSetupPage(0);   // 换了没有权限的人：别停在体检页
+    // 20261012 ZJH 评审 B-I3：没了「做标定」能力：页面发起的体检停下（巡检在生产态本来就合法，不停）
+    if (!bAvail) abortPagePrecision(tr("当前身份没有「做标定」权限：精度体检已中止（走位步回起始轴位、还装配工位）"));
+}
+
+void RunWindow::abortPagePrecision(const QString& strWhy) {
+    PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr;
+    if (!pCtl || !pCtl->runningFromPage()) return;   // 没在跑 / 是 A 面巡检：不动
+    pCtl->abortPageRuns(strWhy);
+    m_pFooter->showHint(strWhy, 8000);   // 底栏说一句（生产态看不到体检页）
 }
 
 void RunWindow::openPrecisionPage(QString strStation) {
-    if (!m_pPrecisionPage) return;
+    if (!m_pPrecisionPage) {   // 20261012 ZJH 评审 B-M10：没接体检页也要说（同巡检的「没接上」），不能点了没反应
+        m_pFooter->showHint(tr("没接上精度体检页"), 3000);
+        return;
+    }
     // 20261012 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；体检会走平台，另要「做标定」能力
     const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
     if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
@@ -1323,14 +1336,21 @@ void RunWindow::onGoldenPatrolRequested(QString strStation) {
     QPointer<AsmDashboard> pDash = m_pAsmDashboard;
     PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr;
     if (!pCtl) {
-        if (pDash) pDash->showGoldenResult(tr("没接上精度体检"), false);
+        if (pDash) pDash->showGoldenResult(strStation, tr("没接上精度体检"), false);
         return;
     }
     QString strErr;
-    // 20261012 ZJH 结论回看板（不跳页）；控制器在跑别的体检时直接说
-    if (!pCtl->runGoldenPatrol(strStation, [pDash](const QString& strText, bool bPass) { if (pDash) pDash->showGoldenResult(strText, bPass); }, &strErr)) {
-        if (pDash) pDash->showGoldenResult(strErr, false);
+    // 20261012 ZJH 结论回看板（不跳页）、按工位交回（评审 B-M9）；控制器在跑别的体检时直接说
+    if (!pCtl->runGoldenPatrol(strStation, [pDash, strStation](const QString& strText, bool bPass) {
+            if (pDash) pDash->showGoldenResult(strStation, strText, bPass);
+        }, &strErr)) {
+        if (pDash) pDash->showGoldenResult(strStation, strErr, false);
     }
+}
+
+void RunWindow::onGoldenPatrolAbortRequested(QString strStation) {
+    Q_UNUSED(strStation);   // 控制器同一时刻只跑一件：巡检在跑就是它
+    if (PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr) pCtl->abortPatrol();
 }
 
 void RunWindow::setSolutionGate(SolutionGate* pGate) {
@@ -1790,6 +1810,9 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
         }
     }
     m_bSetupApplied = bSetup;
+    // 20261012 ZJH Q6 评审 B-I3：离开调机态（自己切、闲置降权、换人、方案上锁强退）：B 面发起的体检停下——
+    // 回了生产态还借着中枢走几分钟平台，PLC 动作一律回忙，操作员在 A 面够不着中止
+    if (!bSetup) abortPagePrecision(tr("离开调机态：精度体检已中止（走位步回起始轴位、还装配工位）"));
     // 20260914 ZJH 左右两栏换页。中央 StationGrid **一个字都不动**（设计 §3.4）
     applyPanels();
     m_pTopBar->setAppMode(bSetup);

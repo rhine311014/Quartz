@@ -11,6 +11,7 @@
 
 #include <HalconCpp.h>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -19,7 +20,10 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <functional>
+#include <thread>
 
 using namespace quartz::ui;
 using namespace quartz::vision::precision;
@@ -638,7 +642,7 @@ TEST_CASE("Q6-T7 page controller: per-station thresholds and params persist, man
     h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/assets/") + s; };
     h.fnReportsDir = [&dir] { return dir.path() + QStringLiteral("/reports"); };
     h.fnOperator = [] { return QStringLiteral("tester"); };
-    h.fnAudit = [&lstAudit](const QString& strWhat, const QString&) { lstAudit << strWhat; };
+    h.fnAudit = [&lstAudit](const QString& strWhat, const QString&, const QString&) { lstAudit << strWhat; };
     int nPrepared = 0;   // 开跑前拍快照的次数（组合根的运行器 / 中枢指针只在界面线程查）
     h.fnBeforeRun = [&nPrepared] { ++nPrepared; };
     h.job.fnCalibResidual = [](const PrecisionTarget&, PrecisionCalibResidual* p, QString*) { p->dMaxUm = 4.0; return true; };
@@ -1005,4 +1009,320 @@ TEST_CASE("Q6R-B controller calls the solution-reading hooks on the UI thread on
     CHECK(pR2->eStatus == PrecisionStatus::Error);
     CHECK(pR2->strDetail.contains(QStringLiteral("fnResidualKeys")));
     CHECK(nJobThreadCalls == 0);
+}
+
+namespace {
+
+// 20261012 ZJH 第 2 批 b 段用例的两工位表：检测工位 Insp（页面先选中它）、装配工位 Asm 两个位置（位置工位名 Asm·P0 / Asm·P1）
+QVector<PrecisionStationEntry> twoStationTable() {
+    PrecisionStationEntry eI;
+    eI.strName = QStringLiteral("Insp");
+    PrecisionTarget ti;
+    ti.strStation = QStringLiteral("Insp");
+    ti.strLabel = QStringLiteral("Insp");
+    eI.vecTargets << ti;
+    PrecisionStationEntry eA;
+    eA.strName = QStringLiteral("Asm");
+    eA.eKind = PrecisionStationKind::Assembly;
+    for (int i = 0; i < 2; ++i) {
+        PrecisionTarget t;
+        t.strStation = QStringLiteral("Asm");
+        t.nPosition = i;
+        t.strPosStation = QStringLiteral("Asm·P%1").arg(i);
+        t.strLabel = QStringLiteral("P%1").arg(i);
+        eA.vecTargets << t;
+    }
+    return {eI, eA};
+}
+
+// 20261012 ZJH 转事件循环直到条件成立（最多 nMs）
+bool pumpFor(const std::function<bool()>& fn, int nMs) {
+    QElapsedTimer t;
+    t.start();
+    while (!fn() && t.elapsed() < nMs) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    return fn();
+}
+
+}   // namespace
+
+// 20261012 ZJH Q6 评审 B-I1 / B-I3 / B-M9：巡检用被巡检工位自己的阈值、不动页面选中的工位与阈值；每个位置借一次还一次；
+// 巡检能中止（「页面的中止」停不了它）、结论带工位名；页面发起的反过来也只被「页面的中止」停
+TEST_CASE("Q6R-B patrol uses the patrolled station's thresholds, leaves the page alone and is abortable; page runs abort separately") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QString strErr;
+    QStringList lstAudit;   // 「键|改前|改后」
+    PrecisionPageHooks h;
+    h.fnStations = [] { return twoStationTable(); };
+    h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/assets/") + s; };
+    h.fnGoldenDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/golden/") + s; };
+    h.fnOperator = [] { return QStringLiteral("tester"); };
+    h.fnAudit = [&lstAudit](const QString& w, const QString& b, const QString& a) { lstAudit << w + QLatin1Char('|') + b + QLatin1Char('|') + a; };
+    // 两个位置的金样；现拍的图整体暗 10%（峰值掉约 10%、灰度掉约 6.6 DN：缺省阈值判超差，放宽到 50 判通过）
+    const HalconCpp::HImage hoGold = edgyImage();
+    for (int i = 0; i < 2; ++i) {
+        GoldenRecord rec;
+        REQUIRE(measureGolden(hoGold, rec.roi, &rec.metrics, &strErr));
+        REQUIRE(saveGolden(dir.path() + QStringLiteral("/golden/Asm·P%1").arg(i), rec, hoGold, &strErr));
+    }
+    PrecisionThresholds thrAsm;
+    thrAsm.dOdsPeakChangePct = 50.0;
+    thrAsm.dOdsGrayDropDn = 50.0;
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/Asm")));
+    REQUIRE(savePrecisionThresholds(dir.path() + QStringLiteral("/assets/Asm/precision.json"), thrAsm, &strErr));
+    const HalconCpp::HImage hoDim = hoGold.ScaleImage(0.9, 0.0);
+    std::atomic_int nBorrow{0}, nGiveBack{0};
+    std::atomic_bool bHold{false}, bInside{false};
+    h.job.fnGrab = [&](const QString&, HalconCpp::HImage* p, QString*) {
+        bInside = true;
+        while (bHold.load()) QThread::msleep(5);
+        *p = hoDim;
+        return true;
+    };
+    h.job.fnSnapMark = [&](const PrecisionTarget&, PrecisionMarkShot* p, QString*) {
+        bInside = true;
+        while (bHold.load()) QThread::msleep(5);
+        p->dPxX = 100.0;
+        p->dPxY = 200.0;
+        return true;
+    };
+    std::atomic_bool bRefuseBorrow{false};
+    h.job.fnBorrow = [&nBorrow, &bRefuseBorrow](const QString&, QString* pErr) {
+        if (bRefuseBorrow.load()) { *pErr = QStringLiteral("busy: auto-run"); return false; }
+        ++nBorrow;
+        return true;
+    };
+    h.job.fnGiveBack = [&nGiveBack](const QString&) { ++nGiveBack; };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    REQUIRE(ctl.currentStation() == QStringLiteral("Insp"));
+    QString strSummary;
+    bool bPass = false, bDone = false;
+    const auto fnDone = [&](const QString& s, bool b) { strSummary = s; bPass = b; bDone = true; };
+    // ---- 巡检 Asm：按 Asm 的阈值通过；页面还选着 Insp、阈值还是 Insp 的缺省 ----
+    REQUIRE_MESSAGE(ctl.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr), strErr.toStdString());
+    REQUIRE(pumpFor([&] { return bDone; }, 10000));
+    INFO(strSummary.toStdString());
+    CHECK(bPass);
+    CHECK(strSummary.contains(QStringLiteral("Asm")));
+    CHECK(ctl.currentStation() == QStringLiteral("Insp"));
+    CHECK(ctl.thresholds().dOdsPeakChangePct == doctest::Approx(2.0));
+    CHECK(nBorrow.load() == 2);
+    CHECK(nGiveBack.load() == 2);
+    REQUIRE_FALSE(lstAudit.isEmpty());
+    CHECK(lstAudit.last().startsWith(QStringLiteral("精度体检/金标巡检||")));
+    CHECK(lstAudit.last().contains(QStringLiteral("Asm")));
+    const PrecisionResult* pRP = ctl.resultFor(twoStationTable()[1].vecTargets[0], PrecisionStep::Ods);   // 20261012 ZJH 评审 B-M3：结果带测量人
+    REQUIRE(pRP != nullptr);
+    CHECK(pRP->strOperator == QStringLiteral("tester"));
+    // ---- 页面的中止停不了巡检：巡检照样跑完、通过 ----
+    bHold = true;
+    bInside = false;
+    bDone = false;
+    REQUIRE(ctl.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr));
+    CHECK(ctl.patrolRunning());
+    CHECK_FALSE(ctl.runningFromPage());
+    REQUIRE(pumpFor([&] { return bInside.load(); }, 5000));
+    ctl.abortPageRuns(QStringLiteral("left setup"));
+    bHold = false;
+    REQUIRE(pumpFor([&] { return bDone; }, 10000));
+    CHECK(bPass);
+    // ---- 巡检自己的中止停得了 ----
+    bHold = true;
+    bInside = false;
+    bDone = false;
+    REQUIRE(ctl.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr));
+    REQUIRE(pumpFor([&] { return bInside.load(); }, 5000));
+    ctl.abortPatrol();
+    bHold = false;
+    REQUIRE(pumpFor([&] { return bDone; }, 10000));
+    CHECK(strSummary.contains(QStringLiteral("已中止")));
+    CHECK_FALSE(bPass);
+    // ---- 页面发起的：巡检的中止停不了它（照样测完），页面的停得了（并说原因）----
+    QString strMsg;
+    QObject::connect(&ctl, &PrecisionPageController::message, &ctl, [&strMsg](const QString& s, int) { strMsg = s; });
+    REQUIRE(ctl.selectStation(QStringLiteral("Asm")));
+    bHold = true;
+    bInside = false;
+    REQUIRE(ctl.runStep(PrecisionStep::StaticRepeat, &strErr));
+    CHECK(ctl.runningFromPage());
+    CHECK_FALSE(ctl.patrolRunning());
+    REQUIRE(pumpFor([&] { return bInside.load(); }, 5000));
+    ctl.abortPatrol();
+    bHold = false;
+    REQUIRE(pumpFor([&] { return !ctl.busy(); }, 10000));
+    const PrecisionResult* pR0 = ctl.resultOf(PrecisionStep::StaticRepeat);
+    REQUIRE(pR0 != nullptr);
+    CHECK(pR0->eStatus == PrecisionStatus::Pass);   // 没被停
+    bHold = true;
+    bInside = false;
+    REQUIRE(ctl.runStep(PrecisionStep::StaticRepeat, &strErr));
+    REQUIRE(pumpFor([&] { return bInside.load(); }, 5000));
+    ctl.abortPageRuns(QStringLiteral("left setup"));
+    CHECK(strMsg == QStringLiteral("left setup"));
+    bHold = false;
+    REQUIRE(pumpFor([&] { return !ctl.busy(); }, 10000));
+    const PrecisionResult* pR = ctl.resultOf(PrecisionStep::StaticRepeat);
+    REQUIRE(pR != nullptr);
+    CHECK(pR->eStatus == PrecisionStatus::Error);
+    CHECK(pR->strDetail.contains(QStringLiteral("中止")));
+    // ---- 体检页从没打开过（控制器的工位表空）：巡检现取一份找，不动页面的选择 ----
+    {
+        PrecisionPageController ctlFresh;
+        ctlFresh.setHooks(h);
+        bDone = false;
+        REQUIRE(ctlFresh.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr));
+        REQUIRE(pumpFor([&] { return bDone; }, 10000));
+        CHECK(bPass);
+        CHECK(ctlFresh.currentStation().isEmpty());
+    }
+    // ---- 借不到中枢：巡检逐个点名没测成、带中枢的原因 ----
+    bRefuseBorrow = true;
+    bDone = false;
+    REQUIRE(ctl.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr));
+    REQUIRE(pumpFor([&] { return bDone; }, 10000));
+    INFO(strSummary.toStdString());
+    CHECK_FALSE(bPass);
+    CHECK(strSummary.contains(QStringLiteral("没测成")));
+    CHECK(strSummary.contains(QStringLiteral("busy: auto-run")));
+    bRefuseBorrow = false;
+    // ---- abortAndWait（拆工位钩子用）：等作业线程收尾才返回，回调随后排到界面线程 ----
+    bHold = true;
+    bInside = false;
+    REQUIRE(ctl.runStep(PrecisionStep::StaticRepeat, &strErr));
+    REQUIRE(pumpFor([&] { return bInside.load(); }, 5000));
+    std::thread release([&bHold] {   // 作业线程卡在钩子里：另一条线程过一会儿放开（界面线程正阻塞在 abortAndWait 里）
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        bHold = false;
+    });
+    ctl.abortAndWait();
+    release.join();
+    REQUIRE(pumpFor([&] { return !ctl.busy(); }, 5000));
+    const PrecisionResult* pR2 = ctl.resultOf(PrecisionStep::StaticRepeat);
+    REQUIRE(pR2 != nullptr);
+    CHECK(pR2->eStatus == PrecisionStatus::Error);
+    CHECK(pR2->strDetail.contains(QStringLiteral("中止")));
+}
+
+// 20261012 ZJH Q6 评审 B-I2 / A-I4：装配位置上「设为金样」借中枢（借一次还一次）；借不到一帧都不取、说原因
+TEST_CASE("Q6R-B set golden on an assembly position borrows the hub; a refused borrow grabs nothing") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QString strErr;
+    PrecisionPageHooks h;
+    h.fnStations = [] { return twoStationTable(); };
+    h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/assets/") + s; };
+    h.fnGoldenDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/golden/") + s; };
+    const HalconCpp::HImage hoGold = edgyImage();
+    std::atomic_int nBorrow{0}, nGiveBack{0}, nGrab{0};
+    std::atomic_bool bRefuse{false};
+    h.job.fnGrab = [&](const QString&, HalconCpp::HImage* p, QString*) { ++nGrab; *p = hoGold; return true; };
+    h.job.fnBorrow = [&](const QString&, QString* pErr) {
+        if (bRefuse.load()) { *pErr = QStringLiteral("busy: auto-run"); return false; }
+        ++nBorrow;
+        return true;
+    };
+    h.job.fnGiveBack = [&nGiveBack](const QString&) { ++nGiveBack; };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    REQUIRE(ctl.selectStation(QStringLiteral("Asm")));
+    REQUIRE(ctl.selectTarget(1));
+    QString strMsg;
+    QObject::connect(&ctl, &PrecisionPageController::message, &ctl, [&strMsg](const QString& s, int) { strMsg = s; });
+    REQUIRE_MESSAGE(ctl.setGolden(GoldenRoi(), &strErr), strErr.toStdString());
+    CHECK(ctl.runningFromPage());
+    REQUIRE(pumpFor([&] { return !ctl.busy(); }, 10000));
+    CHECK(ctl.hasGolden());
+    CHECK(nBorrow.load() == 1);
+    CHECK(nGiveBack.load() == 1);
+    CHECK(nGrab.load() == 1);
+    bRefuse = true;
+    REQUIRE(ctl.setGolden(GoldenRoi(), &strErr));
+    REQUIRE(pumpFor([&] { return !ctl.busy(); }, 10000));
+    INFO(strMsg.toStdString());
+    CHECK(strMsg.contains(QStringLiteral("借不到")));
+    CHECK(nGrab.load() == 1);       // 一帧都没取
+    CHECK(nGiveBack.load() == 1);   // 没借到不用还
+}
+
+// 20261012 ZJH Q6 评审 B-I5 / B-M6：阈值与参数没变不存不记；变了审计写改前 / 改后（只列变了的键）；阈值不许 ≤ 0（不生效、说原因）
+TEST_CASE("Q6R-B thresholds and params: unchanged edits are not saved or audited; audits carry before/after; non-positive rejected") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QString strErr;
+    QStringList lstAudit;
+    PrecisionPageHooks h;
+    h.fnStations = [] { return twoStationTable(); };
+    h.fnAssetsDir = [&dir](const QString& s) { return dir.path() + QStringLiteral("/assets/") + s; };
+    h.fnAudit = [&lstAudit](const QString& w, const QString& b, const QString& a) { lstAudit << w + QLatin1Char('|') + b + QLatin1Char('|') + a; };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    PrecisionThresholds t = ctl.thresholds();
+    REQUIRE(ctl.setThresholds(t, &strErr));
+    CHECK(lstAudit.isEmpty());   // 没变：不记
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/assets/Insp/precision.json")));   // 也不存
+    t.dFitRmsPx = 0.2;
+    REQUIRE(ctl.setThresholds(t, &strErr));
+    REQUIRE(lstAudit.size() == 1);
+    INFO(lstAudit.first().toStdString());
+    CHECK(lstAudit.first() == QStringLiteral("精度体检/改阈值|Insp · fitRmsPx=0.1|Insp · fitRmsPx=0.2"));
+    t.dFitRmsPx = 0.0;
+    CHECK_FALSE(ctl.setThresholds(t, &strErr));
+    CHECK(strErr.contains(QStringLiteral("大于 0")));
+    CHECK(ctl.thresholds().dFitRmsPx == doctest::Approx(0.2));
+    CHECK(lstAudit.size() == 1);
+    PrecisionParams p = ctl.params();
+    REQUIRE(ctl.setParams(p, &strErr));
+    CHECK(lstAudit.size() == 1);   // 没变：不记
+    p.dTurnDeg = 1.5;
+    REQUIRE(ctl.setParams(p, &strErr));
+    REQUIRE(lstAudit.size() == 2);
+    INFO(lstAudit.last().toStdString());
+    CHECK(lstAudit.last() == QStringLiteral("精度体检/改参数|Insp · turnDeg=3|Insp · turnDeg=1.5"));
+}
+
+// 20261012 ZJH Q6 评审 B-M2 / B-M3：结果按位置工位名记——位置换序跟着走；位置删了、资产目录变了（换方案）清掉；结果带测量人
+TEST_CASE("Q6R-B results follow the position station name; dropped when it leaves the table or the solution changes") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QVector<PrecisionStationEntry> vecTable = twoStationTable();
+    QString strAssets = dir.path() + QStringLiteral("/assetsA");
+    PrecisionPageHooks h;
+    h.fnStations = [&vecTable] { return vecTable; };
+    h.fnAssetsDir = [&strAssets](const QString& s) { return strAssets + QLatin1Char('/') + s; };
+    h.fnOperator = [] { return QStringLiteral("tester"); };
+    PrecisionPageController ctl;
+    ctl.setHooks(h);
+    ctl.refreshStations();
+    REQUIRE(ctl.selectStation(QStringLiteral("Asm")));
+    REQUIRE(ctl.selectTarget(1));   // Asm·P1
+    ctl.enterManual(2.0, QStringLiteral("gauge"));
+    REQUIRE(ctl.resultOf(PrecisionStep::Placement) != nullptr);
+    CHECK(ctl.resultOf(PrecisionStep::Placement)->strOperator == QStringLiteral("tester"));
+    // ---- 换序：Asm·P1 排到第一个——结果跟着位置工位名走 ----
+    std::swap(vecTable[1].vecTargets[0], vecTable[1].vecTargets[1]);
+    vecTable[1].vecTargets[0].nPosition = 0;
+    vecTable[1].vecTargets[1].nPosition = 1;
+    ctl.refreshStations();
+    REQUIRE(ctl.selectTarget(0));
+    REQUIRE(ctl.currentTarget()->strPosStation == QStringLiteral("Asm·P1"));
+    CHECK(ctl.resultOf(PrecisionStep::Placement) != nullptr);
+    REQUIRE(ctl.selectTarget(1));
+    CHECK(ctl.resultOf(PrecisionStep::Placement) == nullptr);
+    // ---- 位置删了：它的结果清掉 ----
+    vecTable[1].vecTargets.removeFirst();   // 删 Asm·P1
+    ctl.refreshStations();
+    CHECK(ctl.session().vecResults.isEmpty());
+    // ---- 资产目录变了（换了方案 / 换型）：这个工位的结果清掉 ----
+    REQUIRE(ctl.selectTarget(0));   // Asm·P0
+    ctl.enterManual(1.0, QStringLiteral("gauge"));
+    REQUIRE(ctl.resultOf(PrecisionStep::Placement) != nullptr);
+    ctl.refreshStations();          // 目录没变：留着
+    CHECK(ctl.resultOf(PrecisionStep::Placement) != nullptr);
+    strAssets = dir.path() + QStringLiteral("/assetsB");
+    ctl.refreshStations();
+    CHECK(ctl.resultOf(PrecisionStep::Placement) == nullptr);
 }

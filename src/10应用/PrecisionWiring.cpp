@@ -717,7 +717,8 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
     return h;   // 返回作业钩子
 }
 
-ui::PrecisionPageHooks PrecisionWiring::pageHooks(std::function<QString()> fnOperator, std::function<void(const QString&, const QString&)> fnAudit) {
+ui::PrecisionPageHooks PrecisionWiring::pageHooks(std::function<QString()> fnOperator,
+                                                 std::function<void(const QString&, const QString&, const QString&)> fnAudit) {
     ui::PrecisionPageHooks h;
     h.fnStations = [this] { return stations(); };
     h.fnAssetsDir = [this](const QString& s) { return assetsDirOf(s); };

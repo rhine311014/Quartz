@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
+#include <QSet>
 #include <cmath>
 
 namespace quartz::ui {
@@ -19,9 +21,25 @@ using vision::precision::PrecisionThresholds;
 
 namespace {
 
-// 20261012 ZJH 对象的身份键：工位 + 位置号（检测工位位置号 -1）
+// 20261012 ZJH 键里的分隔符：U+001F（工位名是现场起的，可能带「|」之类的字符）
+constexpr QChar kKeySep = QChar(u'\x1f');
+
+// 20261012 ZJH 对象的身份键：工位 + 位置工位名（检测工位没有位置工位）。评审 B-M2：不按位置下标——位置表增删、换序后旧结果会挂到别的位置上
 QString targetId(const PrecisionTarget& t) {
-    return t.strStation + QLatin1Char('|') + QString::number(t.nPosition);   // 返回键
+    return t.strStation + kKeySep + t.strPosStation;   // 返回键
+}
+
+// 20261012 ZJH 评审 B-I5：两份 JSON 里变了的键，写成「键=值；键=值」的改前 / 改后两栏（只列变了的）
+void jsonDiff(const QJsonObject& oOld, const QJsonObject& oNew, QString* pBefore, QString* pAfter) {
+    QStringList lstBefore, lstAfter;   // 改前、改后
+    for (auto it = oNew.begin(); it != oNew.end(); ++it) {
+        const QJsonValue vOld = oOld.value(it.key());
+        if (vOld == it.value()) continue;   // 没变的不列
+        lstBefore << QStringLiteral("%1=%2").arg(it.key(), vOld.toVariant().toString());   // i18n: skip（键值拼接）
+        lstAfter << QStringLiteral("%1=%2").arg(it.key(), it.value().toVariant().toString());   // i18n: skip（键值拼接）
+    }
+    *pBefore = lstBefore.join(QStringLiteral("; "));   // i18n: skip（分隔符）
+    *pAfter = lstAfter.join(QStringLiteral("; "));     // i18n: skip（分隔符）
 }
 
 // 20261012 ZJH 「一键测纯视觉项」包含的步（§9.6：1 / 2 / 3 / 5）
@@ -89,14 +107,33 @@ void PrecisionPageController::setHooks(PrecisionPageHooks hooks) {
 
 void PrecisionPageController::refreshStations() {
     m_vecStations = m_hooks.fnStations ? m_hooks.fnStations() : QVector<PrecisionStationEntry>();   // 现取
+    // 20261012 ZJH 评审 B-M2：工位表里没有了的对象、资产目录变了（换了方案 / 换型）的工位，旧结果一律清掉——不进下一份报告
+    QSet<QString> setIds;                // 新表里的对象
+    QHash<QString, QString> hashDirs;    // 新表里各工位的资产目录
+    for (const PrecisionStationEntry& e : m_vecStations) {
+        for (const PrecisionTarget& t : e.vecTargets) setIds.insert(targetId(t));
+        hashDirs.insert(e.strName, m_hooks.fnAssetsDir ? m_hooks.fnAssetsDir(e.strName) : QString());
+    }
+    QSet<QString> setMoved;   // 资产目录变了的工位
+    for (auto it = hashDirs.cbegin(); it != hashDirs.cend(); ++it) {
+        if (m_hashAssetsDir.contains(it.key()) && m_hashAssetsDir.value(it.key()) != it.value()) setMoved.insert(it.key());
+    }
+    for (auto it = m_mapResults.begin(); it != m_mapResults.end();) {
+        const QString strId = it.key().left(it.key().lastIndexOf(kKeySep));   // 「工位 · 位置工位」
+        const QString strSt = strId.left(strId.indexOf(kKeySep));             // 工位
+        if (!setIds.contains(strId) || setMoved.contains(strSt)) it = m_mapResults.erase(it);
+        else ++it;
+    }
+    m_hashAssetsDir = hashDirs;
     // 20261012 ZJH 尽量保持当前选择：工位还在就留着（对象下标越界就回 0），不在了选第一个
     const PrecisionStationEntry* pEntry = currentEntry();
     if (!pEntry) {
         m_strStation = m_vecStations.isEmpty() ? QString() : m_vecStations.first().strName;
         m_nTarget = 0;
         loadStationConfig();
-    } else if (m_nTarget >= pEntry->vecTargets.size()) {
-        m_nTarget = 0;
+    } else {
+        if (m_nTarget >= pEntry->vecTargets.size()) m_nTarget = 0;
+        if (setMoved.contains(m_strStation)) loadStationConfig();   // 换了方案：阈值与参数按新资产目录重读
     }
     emit changed();
 }
@@ -147,7 +184,7 @@ bool PrecisionPageController::applicable(PrecisionStep eStep, QString* pWhy) con
 }
 
 QString PrecisionPageController::keyOf(const PrecisionTarget& t, PrecisionStep eStep) const {
-    return targetId(t) + QLatin1Char('|') + QString::number(static_cast<int>(eStep));   // 返回「工位|位置|步号」
+    return targetId(t) + kKeySep + QString::number(static_cast<int>(eStep));   // 返回「工位 · 位置工位 · 步号」
 }
 
 const PrecisionResult* PrecisionPageController::resultFor(const PrecisionTarget& t, PrecisionStep eStep) const {
@@ -170,21 +207,28 @@ QString PrecisionPageController::configFile(const QString& strStation) const {
     return strDir.isEmpty() ? QString() : QDir(strDir).filePath(QStringLiteral("precision.json"));   // 返回 precision.json 路径
 }
 
-void PrecisionPageController::loadStationConfig() {
-    m_thr = PrecisionThresholds();   // 先缺省
-    m_params = PrecisionParams();
-    const QString strFile = configFile(m_strStation);
+void PrecisionPageController::readStationConfig(const QString& strStation, PrecisionThresholds* pThr, PrecisionParams* pParams, QString* pWarn) const {
+    *pThr = PrecisionThresholds();               // 先缺省
+    if (pParams) *pParams = PrecisionParams();
+    const QString strFile = configFile(strStation);
     if (strFile.isEmpty() || !QFileInfo::exists(strFile)) return;   // 没存过：缺省
     QString strErr;
-    if (!vision::precision::loadPrecisionThresholds(strFile, &m_thr, &strErr)) {
-        emit message(strErr, 1);   // 坏文件：照缺省、说出来
+    if (!vision::precision::loadPrecisionThresholds(strFile, pThr, &strErr)) {
+        if (pWarn) *pWarn = strErr;   // 坏文件：照缺省、交回原因
         return;
     }
+    if (!pParams) return;   // 只要阈值
     QFile f(strFile);
     if (f.open(QIODevice::ReadOnly)) {   // 参数在同一个文件的 "params" 下
         const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-        if (doc.isObject()) m_params = precisionParamsFromJson(doc.object().value(QStringLiteral("params")).toObject());
+        if (doc.isObject()) *pParams = precisionParamsFromJson(doc.object().value(QStringLiteral("params")).toObject());
     }
+}
+
+void PrecisionPageController::loadStationConfig() {
+    QString strWarn;   // 坏文件的原因
+    readStationConfig(m_strStation, &m_thr, &m_params, &strWarn);
+    if (!strWarn.isEmpty()) emit message(strWarn, 1);   // 坏文件：照缺省、说出来
 }
 
 bool PrecisionPageController::saveStationConfig(QString* pErr) {
@@ -213,18 +257,42 @@ bool PrecisionPageController::saveStationConfig(QString* pErr) {
 }
 
 bool PrecisionPageController::setThresholds(const PrecisionThresholds& t, QString* pErr) {
+    const QJsonObject oNew = t.toJson();
+    // 20261012 ZJH 评审 B-M6：阈值都得是正数——0 会让这一次会话全部判超差，存盘再读回又变成缺省（会话与盘上不一致）
+    for (auto it = oNew.begin(); it != oNew.end(); ++it) {
+        const double d = it.value().toDouble();
+        if (!std::isfinite(d) || d <= 0.0) {
+            if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "阈值要大于 0（%1）").arg(it.key());
+            return false;   // 返回拒绝：不生效、不存
+        }
+    }
+    const QJsonObject oOld = m_thr.toJson();
+    if (oNew == oOld) return true;   // 20261012 ZJH 评审 B-I5：没变：不存、不记审计（在框里点一下再点别处不算改）
     m_thr = t;   // 先生效（这一次会话的判定按新阈值）
     const bool bOk = saveStationConfig(pErr);
-    if (bOk && m_hooks.fnAudit) {
-        m_hooks.fnAudit(QStringLiteral("精度体检/改阈值"), m_strStation);   // i18n: skip（审计键）
+    if (bOk && m_hooks.fnAudit) {   // 20261012 ZJH 评审 B-I5：改前 / 改后两栏写变了的键与新旧值
+        QString strBefore, strAfter;
+        jsonDiff(oOld, oNew, &strBefore, &strAfter);
+        m_hooks.fnAudit(QStringLiteral("精度体检/改阈值"), QStringLiteral("%1 · %2").arg(m_strStation, strBefore),   // i18n: skip（审计键与拼接）
+                        QStringLiteral("%1 · %2").arg(m_strStation, strAfter));                                         // i18n: skip（拼接）
     }
     emit changed();
     return bOk;   // 返回存没存上
 }
 
 bool PrecisionPageController::setParams(const PrecisionParams& p, QString* pErr) {
+    const QJsonObject oOld = precisionParamsToJson(m_params);
+    const QJsonObject oNew = precisionParamsToJson(p);
+    if (oNew == oOld) return true;   // 20261012 ZJH 评审 B-I5：没变：不存、不记
     m_params = p;
     const bool bOk = saveStationConfig(pErr);
+    // 20261012 ZJH 评审 B-I5：参数也记审计——转角 / 步长 / 走开距离决定平台走多远
+    if (bOk && m_hooks.fnAudit) {
+        QString strBefore, strAfter;
+        jsonDiff(oOld, oNew, &strBefore, &strAfter);
+        m_hooks.fnAudit(QStringLiteral("精度体检/改参数"), QStringLiteral("%1 · %2").arg(m_strStation, strBefore),   // i18n: skip（审计键与拼接）
+                        QStringLiteral("%1 · %2").arg(m_strStation, strAfter));                                         // i18n: skip（拼接）
+    }
     emit changed();
     return bOk;   // 返回存没存上
 }
@@ -234,7 +302,8 @@ bool PrecisionPageController::busy() const {
     return m_bBusy;   // 在跑（含设金样）
 }
 
-bool PrecisionPageController::startTasks(const QVector<PrecisionTask>& vecTasks, std::function<void(bool bAborted)> fnAfter, QString* pErr) {
+bool PrecisionPageController::startTasks(const QVector<PrecisionTask>& vecTasks, const PrecisionThresholds& thr, RunOrigin eOrigin,
+                                         std::function<void(bool bAborted)> fnAfter, QString* pErr) {
     if (m_bBusy) {
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "体检在跑，先等它完或中止");
         return false;   // 返回拒绝：在跑
@@ -262,12 +331,16 @@ bool PrecisionPageController::startTasks(const QVector<PrecisionTask>& vecTasks,
     if (m_hooks.fnBeforeRun) m_hooks.fnBeforeRun();   // 组合根拍快照（运行器、中枢只许在界面线程查）
     m_vecRunTargets.clear();
     for (const PrecisionTask& task : vecTasks) m_vecRunTargets << task.target;   // 与任务同序
+    const QString strOperator = m_hooks.fnOperator ? m_hooks.fnOperator() : QString();   // 20261012 ZJH 评审 B-M3：谁测的（报告每行写）
+    m_eOrigin = eOrigin;   // 20261012 ZJH 评审 B-I3：谁发起的
     m_bBusy = true;
     emit busyChanged(true);
     const bool bStarted = m_pJob->start(
-        h, m_thr, vecTasks,
-        [this](int i, const PrecisionResult& r) {   // 一条测完：记下、页面重刷
-            if (i >= 0 && i < m_vecRunTargets.size()) storeResult(m_vecRunTargets[i], r);
+        h, thr, vecTasks,
+        [this, strOperator](int i, const PrecisionResult& r) {   // 一条测完：记下（带测量人）、页面重刷
+            PrecisionResult rNamed = r;
+            rNamed.strOperator = strOperator;
+            if (i >= 0 && i < m_vecRunTargets.size()) storeResult(m_vecRunTargets[i], rNamed);
             emit changed();
         },
         [this, vecTasks](int i) {   // 开始测第 i 条：提示一句
@@ -305,7 +378,7 @@ bool PrecisionPageController::runStep(PrecisionStep eStep, QString* pErr) {
     task.eStep = eStep;
     task.target = *pT;
     task.params = m_params;
-    return startTasks({task}, nullptr, pErr);   // 返回开没开跑
+    return startTasks({task}, m_thr, RunOrigin::Page, nullptr, pErr);   // 返回开没开跑
 }
 
 bool PrecisionPageController::runPureVision(QString* pErr) {
@@ -330,33 +403,36 @@ bool PrecisionPageController::runPureVision(QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "这个工位没有能测的纯视觉项");
         return false;   // 返回拒绝：一项都不适用
     }
-    return startTasks(vecTasks, nullptr, pErr);   // 返回开没开跑
+    return startTasks(vecTasks, m_thr, RunOrigin::Page, nullptr, pErr);   // 返回开没开跑
 }
 
 bool PrecisionPageController::runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr) {
-    const PrecisionStationEntry* pEntry = nullptr;
+    QVector<PrecisionTarget> vecTargets;   // 这个工位的全部对象
     for (const PrecisionStationEntry& e : m_vecStations) {
-        if (e.strName == strStation) pEntry = &e;
+        if (e.strName == strStation) vecTargets = e.vecTargets;
     }
-    if (!pEntry) {   // 工位表可能是旧的：现取一次再找
-        refreshStations();
-        for (const PrecisionStationEntry& e : m_vecStations) {
-            if (e.strName == strStation) pEntry = &e;
+    // 20261012 ZJH 评审 B-I1：页面的工位表可能是旧的（或体检页从没打开过）：现取一份找，不动页面的表与选择
+    if (vecTargets.isEmpty() && m_hooks.fnStations) {
+        for (const PrecisionStationEntry& e : m_hooks.fnStations()) {
+            if (e.strName == strStation) vecTargets = e.vecTargets;
         }
     }
-    if (!pEntry || pEntry->vecTargets.isEmpty()) {
+    if (vecTargets.isEmpty()) {
         if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "没有工位「%1」").arg(strStation);
         return false;   // 返回拒绝：没这个工位
     }
     QVector<PrecisionTask> vecTasks;   // 全部对象的第 1 步
-    for (const PrecisionTarget& t : pEntry->vecTargets) {
+    for (const PrecisionTarget& t : vecTargets) {
         PrecisionTask task;
         task.eStep = PrecisionStep::Ods;
         task.target = t;
         vecTasks << task;
     }
-    const QVector<PrecisionTarget> vecTargets = pEntry->vecTargets;
-    return startTasks(vecTasks, [this, vecTargets, fnDone](bool bAborted) {
+    PrecisionThresholds thr;   // 20261012 ZJH 评审 B-I1：被巡检工位自己的阈值（现场给它改的才生效）
+    QString strWarn;
+    readStationConfig(strStation, &thr, nullptr, &strWarn);
+    if (!strWarn.isEmpty()) emit message(strWarn, 1);   // 坏文件：照缺省跑、说出来
+    return startTasks(vecTasks, thr, RunOrigin::Patrol, [this, strStation, vecTargets, fnDone](bool bAborted) {
         // 20261012 ZJH 结论一句话：全过说「都与金样一致」；否则逐个点名（超差带变化量、没测成带原因）
         QStringList lstIssues;
         int nPass = 0;
@@ -373,18 +449,36 @@ bool PrecisionPageController::runGoldenPatrol(const QString& strStation, PatrolD
             }
         }
         const bool bAllPass = !bAborted && lstIssues.isEmpty() && nPass == vecTargets.size();
-        QString strSummary;
-        if (bAborted) strSummary = QCoreApplication::translate("PrecisionPageController", "金标巡检已中止");
-        else if (bAllPass) strSummary = QCoreApplication::translate("PrecisionPageController", "金标巡检通过：%1 个位置都与金样一致").arg(nPass);
-        else strSummary = QCoreApplication::translate("PrecisionPageController", "金标巡检：%1")
-                              .arg(lstIssues.join(QCoreApplication::translate("PrecisionPageController", "；")));
-        if (m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/金标巡检"), strSummary);   // i18n: skip（审计键）
+        QString strSummary;   // 20261012 ZJH 评审 B-M9 / B-M3：结论带工位名（看板换了工位、审计里都认得出是哪个）
+        if (bAborted) strSummary = QCoreApplication::translate("PrecisionPageController", "「%1」金标巡检已中止").arg(strStation);
+        else if (bAllPass) strSummary = QCoreApplication::translate("PrecisionPageController", "「%1」金标巡检通过：%2 个位置都与金样一致").arg(strStation).arg(nPass);
+        else strSummary = QCoreApplication::translate("PrecisionPageController", "「%1」金标巡检：%2")
+                              .arg(strStation, lstIssues.join(QCoreApplication::translate("PrecisionPageController", "；")));
+        if (m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/金标巡检"), QString(), strSummary);   // i18n: skip（审计键）
         if (fnDone) fnDone(strSummary, bAllPass);
     }, pErr);
 }
 
 void PrecisionPageController::abort() {
     m_pJob->abort();   // 当前这一拍做完就停；走位步照样回起点、还中枢
+}
+
+bool PrecisionPageController::runningFromPage() const {
+    return m_bBusy && m_eOrigin == RunOrigin::Page;   // 返回：页面发起的在跑
+}
+
+bool PrecisionPageController::patrolRunning() const {
+    return m_bBusy && m_eOrigin == RunOrigin::Patrol;   // 返回：A 面巡检在跑
+}
+
+void PrecisionPageController::abortPageRuns(const QString& strWhy) {
+    if (!runningFromPage()) return;   // 没在跑 / 是巡检：不动
+    m_pJob->abort();                  // 当前这一拍做完就停；走位步照样回起点、还中枢
+    if (!strWhy.isEmpty()) emit message(strWhy, 1);
+}
+
+void PrecisionPageController::abortPatrol() {
+    if (patrolRunning()) m_pJob->abort();   // 巡检在跑才停（不误停页面发起的）
 }
 
 void PrecisionPageController::abortAndWait() {
@@ -420,13 +514,32 @@ bool PrecisionPageController::setGolden(const vision::precision::GoldenRoi& roi,
         return false;
     }
     const QString strOperator = m_hooks.fnOperator ? m_hooks.fnOperator() : QString();
+    // 20261012 ZJH 评审 B-I2 / A-I4：装配位置上取帧也借中枢（同第 1/2/3 步，裁定 Q6-R10）——只取帧请求先上膛会占住位置工位的等帧位，
+    // 这期间 PLC 来的动作在端口上膛被拒、这一件按采集失败回 PLC
+    const PrecisionTarget t = *pT;
+    const auto fnBorrow = m_hooks.job.fnBorrow;      // 作业线程上调
+    const auto fnGiveBack = m_hooks.job.fnGiveBack;  // 作业线程上调
+    if (t.isAssembly() && (!fnBorrow || !fnGiveBack)) {
+        if (pErr) *pErr = QCoreApplication::translate("PrecisionPageController", "缺借 / 还装配工位的钩子（组合根没接上）");
+        return false;
+    }
     if (m_hooks.fnBeforeRun) m_hooks.fnBeforeRun();   // 组合根拍快照
     const auto fnGrab = m_hooks.job.fnGrab;   // 作业线程上调
+    m_eOrigin = RunOrigin::Page;              // 20261012 ZJH 评审 B-I3：页面发起的
     m_bBusy = true;
     emit busyChanged(true);
     const bool bStarted = m_pJob->startWork(
-        [fnGrab, strSt, strDir, roi, strOperator](const std::atomic_bool&, bool* pbOk) -> QString {
+        [fnGrab, fnBorrow, fnGiveBack, t, strSt, strDir, roi, strOperator](const std::atomic_bool&, bool* pbOk) -> QString {
             *pbOk = false;
+            if (t.isAssembly()) {   // 借不到 = 有动作在跑 / 别人借着：一帧都不取
+                QString strWhy;
+                if (!fnBorrow(t.strStation, &strWhy)) {
+                    return QCoreApplication::translate("PrecisionPageController", "借不到装配工位「%1」：%2").arg(t.strStation, strWhy);
+                }
+            }
+            const auto giveBack = qScopeGuard([&] {   // 取没取成、抛没抛异常都还
+                if (t.isAssembly()) fnGiveBack(t.strStation);
+            });
             HalconCpp::HImage hoImage;
             QString strErr;
             if (!fnGrab(strSt, &hoImage, &strErr)) {
@@ -445,7 +558,7 @@ bool PrecisionPageController::setGolden(const vision::precision::GoldenRoi& roi,
         [this, strSt](bool bOk, const QString& strMsg) {
             m_bBusy = false;
             emit busyChanged(false);
-            if (bOk && m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/设为金样"), strSt);   // i18n: skip（审计键）
+            if (bOk && m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/设为金样"), QString(), strSt);   // i18n: skip（审计键）
             emit message(strMsg, bOk ? 0 : 2);
             emit changed();
         },
@@ -460,10 +573,11 @@ bool PrecisionPageController::setGolden(const vision::precision::GoldenRoi& roi,
 void PrecisionPageController::enterManual(double dJumpUm, const QString& strNote) {
     const PrecisionTarget* pT = currentTarget();
     if (!pT) return;   // 没对象：不录
-    const PrecisionResult r = precisionManualResult(*pT, dJumpUm, strNote, m_thr);
+    PrecisionResult r = precisionManualResult(*pT, dJumpUm, strNote, m_thr);
+    r.strOperator = m_hooks.fnOperator ? m_hooks.fnOperator() : QString();   // 20261012 ZJH 评审 B-M3：谁录的
     storeResult(*pT, r);
     if (m_hooks.fnAudit) {
-        m_hooks.fnAudit(QStringLiteral("精度体检/手工录入"),   // i18n: skip（审计键）
+        m_hooks.fnAudit(QStringLiteral("精度体检/手工录入"), QString(),   // i18n: skip（审计键）
                         QStringLiteral("%1 · %2 µm · %3").arg(pT->strLabel).arg(dJumpUm, 0, 'f', 2).arg(strNote));   // i18n: skip（审计明细）
     }
     emit changed();
@@ -484,6 +598,7 @@ PrecisionSession PrecisionPageController::session() const {
             if (!pR) continue;
             s.vecResults << *pR;
             if (!s.tsStart.isValid() || (pR->tsWhen.isValid() && pR->tsWhen < s.tsStart)) s.tsStart = pR->tsWhen;
+            if (!s.tsEnd.isValid() || (pR->tsWhen.isValid() && pR->tsWhen > s.tsEnd)) s.tsEnd = pR->tsWhen;   // 20261012 ZJH 评审 B-M3：最晚那条
         }
     }
     if (!s.tsStart.isValid()) s.tsStart = QDateTime::currentDateTime();
@@ -522,7 +637,7 @@ bool PrecisionPageController::exportReport(const QString& strDir, QStringList* p
         }
         lstWritten << file.first;
     }
-    if (m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/导出报告"), lstWritten.join(QStringLiteral("；")));   // i18n: skip（审计键）
+    if (m_hooks.fnAudit) m_hooks.fnAudit(QStringLiteral("精度体检/导出报告"), QString(), lstWritten.join(QStringLiteral("；")));   // i18n: skip（审计键）
     if (pFiles) *pFiles = lstWritten;
     return true;   // 返回写好
 }

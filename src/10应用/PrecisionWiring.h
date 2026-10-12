@@ -41,7 +41,7 @@ public:
     void setStopper(std::function<void()> fn) { m_fnStopAndWait = std::move(fn); }
 
     // 20261012 ZJH 页面钩子（操作人、审计由组合根给）
-    ui::PrecisionPageHooks pageHooks(std::function<QString()> fnOperator, std::function<void(const QString&, const QString&)> fnAudit);
+    ui::PrecisionPageHooks pageHooks(std::function<QString()> fnOperator, std::function<void(const QString&, const QString&, const QString&)> fnAudit);
 
     // 20261012 ZJH 界面线程：开跑前拍快照（页面控制器在每次开跑前经 fnBeforeRun 调）
     void prepare();

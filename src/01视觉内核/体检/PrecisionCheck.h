@@ -99,13 +99,15 @@ struct PrecisionResult {
     QString strDetail;                          // 说明（不适用 / 没测成的原因、次测值……）
     QStringList lstData;                        // 原始数据摘要（报告附录）
     QDateTime tsWhen;                           // 测的时刻
+    QString strOperator;                        // 20261012 ZJH 评审 B-M3：谁测的 / 谁录的（报告每行写；空 = 不知道）
 };
 
 // 20261012 ZJH 一次体检（报告的单位）
 struct PrecisionSession {
     QString strStation;                      // 工位
-    QString strOperator;                     // 操作人
-    QDateTime tsStart;                       // 开始时刻
+    QString strOperator;                     // 导出人（20261012 ZJH 评审 B-M3：每条结果的测量人另记在结果里）
+    QDateTime tsStart;                       // 开始时刻（最早一条结果）
+    QDateTime tsEnd;                         // 20261012 ZJH 评审 B-M3：最晚一条结果的时刻（无效 = 只写开始）
     PrecisionThresholds thresholds;          // 这一次用的阈值
     QVector<PrecisionResult> vecResults;     // 按测的先后
 };

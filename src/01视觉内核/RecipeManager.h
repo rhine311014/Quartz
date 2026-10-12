@@ -72,6 +72,8 @@ public:
     // 20260914 ZJH 按型号换型。**整个过程要么换成，要么回到换型前的样子**，不留中间态。
     // 失败时 pErr 里是"为什么没换成"；若连回滚也失败，pErr 里会**同时**点明这一点——那是需要人到现场的状况，
     // 不能让它长得像一次普通的失败
+    // 20261012 ZJH Q6 评审 B-Q2：只许在界面线程调——换型里的停机会跑拆工位钩子，精度体检那个要 join 作业线程、回调排到界面线程。
+    // 以后 PLC 按编号远程换型，必须先投回界面线程再调本函数，不能在通信线程上直接调
     bool switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy = UnsavedPolicy::SaveFirst);
     // 20260914 ZJH 按路径换（「打开」入口用）。与 switchTo 同一套编排与回滚
     bool openPath(const QString& strPath, QString* pErr, UnsavedPolicy policy = UnsavedPolicy::SaveFirst);

@@ -9,6 +9,8 @@
 #include "AssemblyHooks.h"     // 组合根的钩子与状态快照
 #include "TemplateStatus.h"    // TemplateStatusRow（当前品种的模板）
 
+#include <QHash>
+#include <QPair>
 #include <QVector>
 #include <QWidget>
 #include <functional>
@@ -64,9 +66,12 @@ public:
     QString diagTip() const;
     bool clickGolden();                  // 20261012 ZJH Q6-T7：与点「金标巡检」同一条路；灰着返回假
     bool clickDiag();                    // 20261012 ZJH Q6-T7：与点「精度体检」同一条路；灰着返回假
-    // 20261012 ZJH Q6-T7：金标巡检的结论（宿主跑完交回；一直留着，直到下一次巡检）
-    void showGoldenResult(const QString& strText, bool bPass);
+    // 20261012 ZJH Q6-T7：金标巡检的结论（宿主跑完交回；一直留着，直到这个工位的下一次巡检）。
+    // 20261012 ZJH 评审 B-M9：按工位记——看板换到别的装配工位时显示那个工位的上一次结论（没巡检过就空）
+    void showGoldenResult(const QString& strStation, const QString& strText, bool bPass);
     QString goldenResultText() const;
+    QString goldenButtonText() const;    // 20261012 ZJH 评审 B-I3：「金标巡检」/ 巡检中「中止巡检」
+    QString stateText() const;           // 20261012 ZJH 评审 B-I3：状态词（空闲 / 忙 / 「精度体检占用」……）
     QString hintText() const;            // 运行段下面那一行提示
 
 signals:
@@ -76,6 +81,8 @@ signals:
     void templateEditRequested(const QString& strStation, const QString& strNode);
     // 20261012 ZJH Q6-T7：点了「金标巡检」：宿主对这个装配工位全部位置跑第 1 步，结论经 showGoldenResult 交回（不跳页）
     void goldenPatrolRequested(const QString& strStation);
+    // 20261012 ZJH 评审 B-I3：巡检在跑时再点那颗按钮（「中止巡检」）：宿主中止巡检（当前这一拍做完就停、还中枢）
+    void goldenPatrolAbortRequested(const QString& strStation);
     // 20261012 ZJH Q6-T7：点了「精度体检」：宿主切调机态第四页并选中这个装配工位
     void precisionRequested(const QString& strStation);
 
@@ -113,7 +120,9 @@ private:
     QPushButton* m_pBtnGolden = nullptr;      // 金标巡检（Q6）
     QPushButton* m_pBtnDiag = nullptr;        // 精度体检（Q6）
     QLabel* m_pGoldenResult = nullptr;        // 20261012 ZJH Q6-T7：金标巡检的结论（折行；一直留着）
-    bool m_bPatrolling = false;               // 20261012 ZJH Q6-T7：巡检在跑（按钮灰着，等结论）
+    bool m_bPatrolling = false;               // 20261012 ZJH Q6-T7：巡检在跑（等结论；20261012 ZJH 评审 B-I3：按钮变「中止巡检」）
+    QString m_strPatrolStation;               // 20261012 ZJH 评审 B-I3：在巡检的是哪个装配工位
+    QHash<QString, QPair<QString, bool>> m_hashGolden;   // 20261012 ZJH 评审 B-M9：各装配工位上一次巡检的结论与通过与否
     QComboBox* m_pProduct = nullptr;          // 品种
     QLabel* m_pHint = nullptr;                // 运行段提示（折行）
     QLabel* m_pVerdictHead = nullptr;         // 判定大字

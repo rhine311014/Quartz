@@ -58,6 +58,7 @@ private:
     void syncTop();          // 工位 / 对象下拉与按钮可用性
     void syncTree();         // 九步清单（状态、测值、阈值、灰）
     void rebuildSide();      // 右栏（按选中步 + 结果签名，不变不重建）
+    void refreshResultLine();   // 20261012 ZJH 评审 B-M8：右栏「结果」那一行原地刷（阈值改了，测值后面的阈值跟着变；不重建）
     void scheduleRefresh();  // 合并多次 changed 推到下一轮（不在控件自己的信号里删控件）
     void onExportClicked();
 
@@ -74,6 +75,12 @@ private:
     QPushButton* m_pBtnRun = nullptr;            // 测这一步（右栏里，重建时换新）
     QPushButton* m_pBtnGolden = nullptr;         // 设为金样（只第 1 步有）
     QString m_strSideSig;                        // 右栏签名
+    QLabel* m_pResultLine = nullptr;             // 20261012 ZJH 评审 B-M8：右栏「结果」那一行（原地刷；重建时换新）
+    // 20261012 ZJH 评审 B-M7：第 9 步手工录入敲了一半的跳变与备注（右栏因别的原因重建时不丢；换对象清掉）
+    bool m_bJumpDraft = false;                   // 跳变填过（没填过「录入」灰着：缺省 0 不能一点就记一条 0 µm 的通过）
+    double m_dJumpDraft = 0.0;                   // 填的跳变（µm）
+    QString m_strNoteDraft;                      // 填的备注
+    QString m_strDraftOwner;                     // 草稿属于哪个对象（「工位 · 对象下标」）
     bool m_bSyncing = false;                     // 程序化改控件时不回发
     bool m_bRefreshQueued = false;               // 下一轮重刷已排上
     QString m_strExportDir;                      // 最近一次导出目录

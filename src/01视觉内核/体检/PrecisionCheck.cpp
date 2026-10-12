@@ -260,8 +260,19 @@ QString precisionStatusText(PrecisionStatus eStatus) {
 QString precisionReportMarkdown(const PrecisionSession& s) {
     QStringList lst;   // 20261012 ZJH 逐行
     lst << QCoreApplication::translate("PrecisionCheck", "# 精度体检报告：%1").arg(s.strStation) << QString();
-    lst << QCoreApplication::translate("PrecisionCheck", "- 时间：%1").arg(s.tsStart.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-    lst << QCoreApplication::translate("PrecisionCheck", "- 操作人：%1").arg(s.strOperator.isEmpty() ? QStringLiteral("—") : s.strOperator);   // i18n: skip（符号）
+    // 20261012 ZJH 评审 B-M3：时间写最早到最晚；测量人按结果里记的列出（导出人另写一行）
+    const QString strFmt = QStringLiteral("yyyy-MM-dd HH:mm:ss");   // 时刻格式
+    if (s.tsEnd.isValid() && s.tsEnd != s.tsStart) {
+        lst << QCoreApplication::translate("PrecisionCheck", "- 时间：%1 ～ %2").arg(s.tsStart.toString(strFmt), s.tsEnd.toString(strFmt));
+    } else {
+        lst << QCoreApplication::translate("PrecisionCheck", "- 时间：%1").arg(s.tsStart.toString(strFmt));
+    }
+    QStringList lstOps;   // 测量人（去重保序）
+    for (const PrecisionResult& r : s.vecResults) {
+        if (!r.strOperator.isEmpty() && !lstOps.contains(r.strOperator)) lstOps << r.strOperator;
+    }
+    lst << QCoreApplication::translate("PrecisionCheck", "- 测量人：%1").arg(lstOps.isEmpty() ? QStringLiteral("—") : lstOps.join(QCoreApplication::translate("PrecisionCheck", "、")));   // i18n: skip（符号）
+    lst << QCoreApplication::translate("PrecisionCheck", "- 导出人：%1").arg(s.strOperator.isEmpty() ? QStringLiteral("—") : s.strOperator);   // i18n: skip（符号）
     int nPass = 0, nFail = 0, nOther = 0;   // 20261012 ZJH 汇总
     for (const PrecisionResult& r : s.vecResults) {
         if (r.eStatus == PrecisionStatus::Pass) ++nPass;
@@ -269,14 +280,15 @@ QString precisionReportMarkdown(const PrecisionSession& s) {
         else ++nOther;
     }
     lst << QCoreApplication::translate("PrecisionCheck", "- 汇总：通过 %1 项、超差 %2 项、其余 %3 项").arg(nPass).arg(nFail).arg(nOther) << QString();
-    lst << QCoreApplication::translate("PrecisionCheck", "| 步 | 项目 | 对象 | 结果 | 测值 | 阈值 | 说明 |");
-    lst << QStringLiteral("|---|---|---|---|---|---|---|");   // i18n: skip（表格分隔）
+    lst << QCoreApplication::translate("PrecisionCheck", "| 步 | 项目 | 对象 | 结果 | 测值 | 阈值 | 说明 | 时刻 | 测量人 |");
+    lst << QStringLiteral("|---|---|---|---|---|---|---|---|---|");   // i18n: skip（表格分隔）
     for (const PrecisionResult& r : s.vecResults) {
         const PrecisionStepInfo info = precisionStepInfo(r.eStep);
-        lst << QStringLiteral("| %1 | %2 | %3 | %4 | %5 | %6 | %7 |")   // i18n: skip（表格行）
+        lst << QStringLiteral("| %1 | %2 | %3 | %4 | %5 | %6 | %7 | %8 | %9 |")   // i18n: skip（表格行）
                    .arg(static_cast<int>(r.eStep))
                    .arg(mdCell(info.strName), mdCell(r.strTarget), mdCell(precisionStatusText(r.eStatus)), mdCell(formatValue(r.dValue, r.strUnit)),
-                        mdCell(limitText(r)), mdCell(r.strDetail));
+                        mdCell(limitText(r)), mdCell(r.strDetail), mdCell(r.tsWhen.isValid() ? r.tsWhen.toString(strFmt) : QString()),
+                        mdCell(r.strOperator));
     }
     // 20261012 ZJH 原始数据附录（有数据的结果各一节）
     bool bAppendix = false;
@@ -294,13 +306,14 @@ QString precisionReportMarkdown(const PrecisionSession& s) {
 
 QString precisionReportCsv(const PrecisionSession& s) {
     QStringList lstRows;   // 20261012 ZJH 逐行
-    lstRows << QCoreApplication::translate("PrecisionCheck", "步,项目,对象,结果,测值,单位,阈值,说明,时刻");
+    lstRows << QCoreApplication::translate("PrecisionCheck", "步,项目,对象,结果,测值,单位,阈值,说明,时刻,测量人");
     for (const PrecisionResult& r : s.vecResults) {
         QStringList lstCells;   // 20261012 ZJH 这一行
         lstCells << QString::number(static_cast<int>(r.eStep)) << csvCell(precisionStepInfo(r.eStep).strName) << csvCell(r.strTarget)
                  << csvCell(precisionStatusText(r.eStatus)) << (std::isfinite(r.dValue) ? QString::number(r.dValue, 'g', 8) : QString())
                  << csvCell(r.strUnit) << (r.dLimit > 0.0 && r.eStatus != PrecisionStatus::NotApplicable ? QString::number(r.dLimit, 'g', 8) : QString())
-                 << csvCell(r.strDetail) << (r.tsWhen.isValid() ? r.tsWhen.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString());
+                 << csvCell(r.strDetail) << (r.tsWhen.isValid() ? r.tsWhen.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString())
+                 << csvCell(r.strOperator);   // 20261012 ZJH 评审 B-M3：测量人
         lstRows << lstCells.join(QLatin1Char(','));
     }
     return QString(QChar(0xFEFF)) + lstRows.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");   // 20261012 ZJH BOM：Excel 认 UTF-8

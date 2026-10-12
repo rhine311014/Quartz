@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 10:50 - Q6 评审修正第 2 批 b 段
+- **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/09界面/精度体检/PrecisionCheckPage.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmBoardRows.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/PrecisionWiring.h/.cpp`, `src/10应用/main.cpp`, `src/01视觉内核/RecipeManager.h`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审第 2 批 b 段（控制器 / 页面 / 看板 / 运行画面）。① 金标巡检用被巡检工位自己的阈值（读它的 precision.json），页面的工位表是旧的或从没打开过时现取一份找，不动页面选中的工位与阈值（B-I1）；结论带工位名、看板按工位记（B-M9）。② 装配位置上「设为金样」也借中枢、取没取成都还，借不到一帧都不取（B-I2 / A-I4）。③ 控制器记下是谁发起的：离开调机态（自己切、闲置降权、换人、方案上锁强退）或没了「做标定」权限时只中止页面发起的体检、底栏说原因；A 面巡检照跑，看板状态写「精度体检占用」、巡检时按钮变「中止巡检」能停（B-I3）。④ 阈值 / 参数没变不存不记；变了审计写改前 / 改后两栏（只列变了的键与新旧值）；参数改动也记审计；阈值不许 ≤ 0（B-I5 / B-M6），阈值框先定小数位再定范围（下限不被舍成 0）。⑤ 结果按位置工位名记，工位表里没了的、资产目录变了（换方案 / 换型）的工位的旧结果清掉、阈值重读（B-M2）；每条结果记测量人，报告每行带测量时刻与测量人、表头写时间范围与导出人（B-M3）。⑥ 页面：改阈值 / 参数不重建右栏（签名不含它们，结果那一行原地刷，Tab 到下一个框焦点不被换掉，B-M8）；第 9 步跳变没填「录入」灰着、右栏因别的原因重建时敲了一半的不丢（B-M7）。⑦ 没接体检页时点看板「精度体检」底栏说一句（B-M10）；换型的 switchTo 只许在界面线程调写进注释（B-Q2 核过：现有 stopAll / build 全在界面线程）。用例：控制器巡检阈值来源与不动选择、页面 / 巡检两种中止互不误伤、借不到中枢逐个点名、abortAndWait 等收尾；设金样借还；阈值参数审计与拒 0；结果跟位置工位名、随表与方案清理；报告时刻与测量人；界面子进程场景补第 9 步草稿、改阈值不重建且只记一次审计、两位小数框下限、离开调机态中止、看板占用与中止巡检、结论按工位、操作员入口藏与提权被拒、顶栏最坏宽度（40 字向导名 + 体检入口不超 1600），并改掉原来恒真的「一键测开跑了」核对。22 处变异全红、各自红在该红的用例上；Q6 用例 56/56
+- **关联功能**: Q6 精度体检（评审修正）
+
 ### 10:33 - Q6 评审修正第 2 批 a 段
 - **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

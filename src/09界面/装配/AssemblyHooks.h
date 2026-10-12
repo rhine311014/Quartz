@@ -26,6 +26,7 @@ struct AsmStatusView {
     bool bHasRuntime = false;          // 组合根有这个工位的运行时（假 = 还没装配上：动作条整条灰、说明原因）
     bool bLineRunning = false;         // 20261010 ZJH Q1-15：产线在跑（假 = 装配上了但没启动：动作发不出去，按钮灰、提示先按顶栏「启动」）
     bool bBusy = false;                // 有动作在跑（动作按钮灰）
+    QString strBorrower;               // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（空 = 没借出；忙时状态词写「<它>占用」，不说成动作在跑）
     QString strProduct;                // 当前品种名
     QStringList lstProducts;           // 品种表（品种下拉）
     int nProduct = -1;                 // 当前品种下标（0 起；−1 = 不知道）

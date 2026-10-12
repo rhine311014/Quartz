@@ -218,9 +218,14 @@ void AsmDashboard::buildUi() {
     connect(m_pBtnSingle, &QPushButton::clicked, this, &AsmDashboard::onSingleTrigger);
     // 20261012 ZJH Q6-T7：巡检——按钮先灰、写「巡检中」，结论由宿主交回
     connect(m_pBtnGolden, &QPushButton::clicked, this, [this]() {
-        if (m_strStation.isEmpty() || m_bPatrolling) return;
+        if (m_strStation.isEmpty()) return;
+        if (m_bPatrolling) {   // 20261012 ZJH 评审 B-I3：巡检在跑：这颗按钮是「中止巡检」
+            if (m_strPatrolStation == m_strStation) emit goldenPatrolAbortRequested(m_strStation);
+            return;
+        }
         m_bPatrolling = true;
-        m_pBtnGolden->setEnabled(false);
+        m_strPatrolStation = m_strStation;
+        m_pBtnGolden->setText(tr("中止巡检"));
         m_pGoldenResult->setText(tr("金标巡检中…"));
         setLabelColor(m_pGoldenResult, toneColor(ResultTone::Dim));
         emit goldenPatrolRequested(m_strStation);
@@ -368,6 +373,17 @@ void AsmDashboard::setStation(const QString& strStation, const assembly::Assembl
         m_vecRecentSeq.clear();
         m_pRecent->clear();
         m_vecTplRows.clear();
+        // 20261012 ZJH 评审 B-M9：巡检结论跟着工位走——显示这个工位上一次的（没巡检过空着；正在巡检的那个说「巡检中」）
+        if (m_bPatrolling && m_strPatrolStation == strStation) {
+            m_pGoldenResult->setText(tr("金标巡检中…"));
+            setLabelColor(m_pGoldenResult, toneColor(ResultTone::Dim));
+        } else if (m_hashGolden.contains(strStation)) {
+            const QPair<QString, bool> last = m_hashGolden.value(strStation);
+            m_pGoldenResult->setText(last.first);
+            setLabelColor(m_pGoldenResult, toneColor(last.second ? ResultTone::Ok : ResultTone::Ng));
+        } else {
+            m_pGoldenResult->clear();
+        }
         applyStatus(AsmStatusView());   // 20261011 ZJH 先摆成「还没有触发」，下一次取状态再填
     }
     if (isVisible()) {
@@ -403,8 +419,11 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     const bool bCan = bHooked && asmCanFire(v);
     m_pBtnSingle->setEnabled(bCan);
     m_pBtnSingle->setToolTip(bCan ? strWhat : QStringLiteral("%1\n%2").arg(strWhat, asmStateText(v, bHooked, nullptr)));   // i18n: skip（拼接）
-    // 20261012 ZJH Q6-T7：巡检同单次触发一样要「能发」（借中枢要它不忙）；在巡检的时候等结论
-    m_pBtnGolden->setEnabled(bCan && !m_bPatrolling);
+    // 20261012 ZJH Q6-T7：巡检同单次触发一样要「能发」（借中枢要它不忙）。
+    // 20261012 ZJH 评审 B-I3：巡检在跑时这颗按钮是「中止巡检」——看的正是在巡检的那个工位就亮着（中枢被借着、不能发也要能停）
+    const bool bPatrolHere = m_bPatrolling && m_strPatrolStation == m_strStation;
+    m_pBtnGolden->setText(bPatrolHere ? tr("中止巡检") : tr("金标巡检"));
+    m_pBtnGolden->setEnabled(bPatrolHere || (bCan && !m_bPatrolling));
     m_pBtnDiag->setEnabled(!m_strStation.isEmpty());
     // 20261011 ZJH 品种下拉：表变了重填；当前品种跟上；忙时不能换
     {
@@ -654,12 +673,20 @@ bool AsmDashboard::clickDiag() {
     return true;
 }
 
-void AsmDashboard::showGoldenResult(const QString& strText, bool bPass) {
-    m_bPatrolling = false;   // 20261012 ZJH 巡检完了：按钮等下一次取状态再亮
+void AsmDashboard::showGoldenResult(const QString& strStation, const QString& strText, bool bPass) {
+    if (strStation == m_strPatrolStation) {   // 20261012 ZJH 在巡检的那个工位交回了：巡检完了，按钮等下一次取状态再亮
+        m_bPatrolling = false;
+        m_strPatrolStation.clear();
+        m_pBtnGolden->setText(tr("金标巡检"));
+    }
+    m_hashGolden.insert(strStation, qMakePair(strText, bPass));   // 20261012 ZJH 评审 B-M9：按工位记
+    if (strStation != m_strStation) return;                        // 看的不是它：等换回来再显示
     m_pGoldenResult->setText(strText);
     setLabelColor(m_pGoldenResult, toneColor(bPass ? ResultTone::Ok : ResultTone::Ng));
 }
 
 QString AsmDashboard::goldenResultText() const { return m_pGoldenResult->text(); }
+QString AsmDashboard::goldenButtonText() const { return m_pBtnGolden->text(); }
+QString AsmDashboard::stateText() const { return m_pState->chipText(); }
 
 }  // namespace quartz::ui
