@@ -3,6 +3,12 @@
 
 ## [2026-10-12]
 
+### 14:07 - Q7 收尾：闸门与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: Q7 贴后复检闭环全部完成（T1–T6 + 整分支评审修正三批）。收尾闸门（b1fff3a 上）：全目标干净重建 0 警告 0 错误、全量两遍 3118/3118 ×2、i18n 已译 7016 / 未译 0 / 漏包 0（插件显示串 1805 / 0）、节点健康 nodes=8 PASS。取舍记录补上第 2、3 批与闸门；HANDOFF 叠放 Q7 一节（提交链、口径、人工验证要点、合 main 顺序 Q3 → Q7、下一步 Q8 机台示意）。台账与评审原文（git 忽略的 .superpowers/sdd/2026-10-12-q7-recheck-ewma/）与 .tmp_test/ 收尾删除。分支 worktree-q7-recheck-ewma 叠在 Q6 分支尖上、未合 main、未推送
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
 ### 13:42 - Q7 评审修正第 2、3 批（界面与文档）
 - **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/09界面/装配/AsmInspectorRows.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmBoardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `CONTEXT.md`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`, `docs/reference/bettervision/差异登记表.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q7-aface-ewma.png`（新增）
 - **修改类型**: 修改
