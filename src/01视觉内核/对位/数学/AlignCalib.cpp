@@ -350,8 +350,36 @@ AlignStatus calibrateNinePoint(const std::vector<Vec2>& vecImage, const CalibPar
     return AlignStatus::Ok;            // 20261005 ZJH 成功
 }
 
+MeasuredNinePoint followEquivalentWalk(const MeasuredNinePoint& raw, CamPlatformType eCam) {
+    MeasuredNinePoint w = raw;   // 20261014 ZJH 固定相机（及其余）原样
+    // 20261014 ZJH 九宫格第 k 点的读回转角（空 = 0）
+    auto gridDeg = [&raw](std::size_t k) { return k < raw.vecGridDeg.size() ? raw.vecGridDeg[k] : 0.0; };
+    if (eCam == CamPlatformType::ShareXYD) {
+        // 20261014 ZJH 眼在手上：相机随平台平移且转，世界里固定的 Mark 相对相机反着走、反着转
+        w.vecGridDeg.assign(raw.vecGrid.size(), 0.0);
+        for (std::size_t k = 0; k < raw.vecGrid.size(); ++k) {
+            const double dDeg = gridDeg(k);                         // 20261014 ZJH 这一点读回的转角
+            w.vecGrid[k] = -rotateDeg(raw.vecGrid[k], -dDeg);       // 20261014 ZJH δ′ = −R(−θ)·δ
+            w.vecGridDeg[k] = -dDeg;                                // 20261014 ZJH θ′ = −θ
+        }
+        w.vShiftPlus = -rotateDeg(raw.vShiftPlus, -raw.dDegPlus);
+        w.dDegPlus = -raw.dDegPlus;
+        w.vShiftMinus = -rotateDeg(raw.vShiftMinus, -raw.dDegMinus);
+        w.dDegMinus = -raw.dDegMinus;
+    } else if (eCam == CamPlatformType::ShareXY) {
+        // 20261014 ZJH 随 XY：九宫格看世界里固定的 Mark——相机只平移不转，Mark 反着走、不转
+        w.vecGridDeg.assign(raw.vecGrid.size(), 0.0);
+        for (std::size_t k = 0; k < raw.vecGrid.size(); ++k) w.vecGrid[k] = -raw.vecGrid[k];   // 20261014 ZJH δ′ = −δ、θ′ = 0
+        // 20261014 ZJH D± 看随平台走的 Mark——相机与中心一起平移（平移残量抵掉），Mark 绕中心转
+        w.vShiftPlus = Vec2{};
+        w.vShiftMinus = Vec2{};
+    }
+    return w;   // 20261014 ZJH 交回等效走位
+}
+
 AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
-                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst, bool* pbNotConverged) {
+                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst, bool* pbNotConverged,
+                                       const Vec2* pvStartImgD) {
     if (pbNotConverged) *pbNotConverged = false;   // 20261013 ZJH Q9b 评审 A-M5：先当收敛
     // 20261012 ZJH 输出指针校验
     if (pInfo == nullptr) {
@@ -384,6 +412,11 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
         return AlignStatus::NonFinite;  // 20261012 ZJH 非有限转角 / 平移残量
     }
     const Vec2 vM0 = vecImage[0];  // 20261012 ZJH 基准像 m0（同时是起点）
+    // 20261014 ZJH Q10b-T2 D± 两步的起点（随 XY 的相机看随平台走的 Mark：它在基准位的像；缺省 = m0）
+    const Vec2 vStartD = pvStartImgD ? *pvStartImgD : vM0;
+    if (!std::isfinite(vStartD.dX) || !std::isfinite(vStartD.dY)) {
+        return AlignStatus::NonFinite;  // 20261014 ZJH 非有限起点
+    }
     std::vector<Vec2> vecSrc;      // 20261012 ZJH 像素偏移 Δu_k
     std::vector<Vec2> vecDst;      // 20261012 ZJH 拟合用的平台位移 d_k（读回平移；九宫格有转角时补绕中心的那一截）
     vecSrc.reserve(kCalibFitPointCount);  // 20261012 ZJH 预留
@@ -417,13 +450,13 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
         Vec2 vBenchPos;  // 20261012 ZJH D+ 一步（m9）算出的 B
         Vec2 vBenchNeg;  // 20261012 ZJH D− 一步（m10）算出的 B
         // 20261012 ZJH 正转：读回转角、扣平移残量；起点 = 基准 = m0
-        const AlignStatus ePos = calcBenchMarkPlatformPosShifted(vM0, vecImage[9], walk.dDegPlus, walk.vShiftPlus, h, vM0, &vBenchPos);
+        const AlignStatus ePos = calcBenchMarkPlatformPosShifted(vStartD, vecImage[9], walk.dDegPlus, walk.vShiftPlus, h, vM0, &vBenchPos);   // 20261014 ZJH Q10b-T2 起点可换
         // 20261012 ZJH 正转求中心失败（读回转角 0 等）
         if (ePos != AlignStatus::Ok) {
             return ePos;  // 20261012 ZJH 透传
         }
         // 20261012 ZJH 反转：读回转角本身是负的，不再取负（命令口径是 −Δθ）
-        const AlignStatus eNeg = calcBenchMarkPlatformPosShifted(vM0, vecImage[10], walk.dDegMinus, walk.vShiftMinus, h, vM0, &vBenchNeg);
+        const AlignStatus eNeg = calcBenchMarkPlatformPosShifted(vStartD, vecImage[10], walk.dDegMinus, walk.vShiftMinus, h, vM0, &vBenchNeg);   // 20261014 ZJH Q10b-T2 起点可换
         // 20261012 ZJH 反转求中心失败
         if (eNeg != AlignStatus::Ok) {
             return eNeg;  // 20261012 ZJH 透传

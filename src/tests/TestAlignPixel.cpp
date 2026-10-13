@@ -4,6 +4,7 @@
 // 出厂样例槽 0 的 H、m、B 见 AlignTestSupport.h（02 §2.2.4 / §2.4.9 引用的 WS0/JobCalibs/001），测试运行时不读 BV 目录
 #include <doctest/doctest.h>
 #include "AlignTestSupport.h"  // ALIGN_CHECK_NEAR、出厂样例标定数据（全部对位用例共用一份）
+#include "AlignAngle.h"       // 20261014 ZJH Q10b-T1 rotateDeg：随动相机的几何真值
 #include "AlignHomography.h"
 #include "AlignPixelToPlatform.h"
 #include <cmath>    // std::fabs
@@ -491,4 +492,98 @@ TEST_CASE("S-PIX-10 对位错误码 −1…−10 ↔ 界面 7100…7109，文本
     CHECK_FALSE(alignErrorFromInt(-11, &eErr));
     CHECK_FALSE(alignErrorFromInt(1, &eErr));
     CHECK_FALSE(alignErrorFromInt(-1, nullptr));
+}
+
+namespace {
+// 20261014 ZJH Q10b-T1 随动相机的几何真值：像素偏移 → 平台偏移的线性映射 L（0.01 mm/px、转 17°），基准像点 m、手眼偏置 B、标定基准位 Q。
+// 相机看到的平台坐标 P = R(θc)·(B + L(u − m))，P = 世界点（机台系）− s⊙a；眼在手上 θc = s_D·(a_d − Q_d)，随 XY 时 θc = 0
+struct FollowTruth {
+    double dL[4] = {0.0, 0.0, 0.0, 0.0};   // 20261014 ZJH L 行主序
+    Vec2 vM{1224.0, 1024.0};               // 20261014 ZJH 基准像点 m
+    Vec2 vB{35.0, -12.0};                  // 20261014 ZJH 手眼偏置 B（标定朝向下）
+    Axis3 axisQ{100.0, 50.0, 10.0};        // 20261014 ZJH 标定基准位 Q
+    FollowTruth() {
+        const double dRad = 17.0 * 3.14159265358979323846 / 180.0;
+        dL[0] = 0.01 * std::cos(dRad);
+        dL[1] = -0.01 * std::sin(dRad);
+        dL[2] = 0.01 * std::sin(dRad);
+        dL[3] = 0.01 * std::cos(dRad);
+    }
+    CalibInfo calib() const {
+        CalibInfo c;
+        c.h.arrH = {dL[0], dL[1], 0.0, dL[2], dL[3], 0.0, 0.0, 0.0, 1.0};
+        c.vBenchPlatform = vB;
+        c.vBenchImage = vM;
+        c.axisBench = axisQ;
+        c.dImageToPlatformDeg = 0.0;
+        c.bValid = true;
+        return c;
+    }
+    // 20261014 ZJH 相机转角 θc（随 XY 恒 0）
+    double turnOf(const Axis3& a, const PlatformParam& plat, bool bRot) const {
+        if (!bRot) return 0.0;
+        return plat.sign.nD < 0 ? -(a.dD - axisQ.dD) : (a.dD - axisQ.dD);
+    }
+    // 20261014 ZJH 世界点 W（机台系）在轴位 a 拍到的像：P = W − s⊙a，V = R(−θc)·P，u = m + L⁻¹(V − B)
+    Vec2 imageOf(const Vec2& vW, const Axis3& a, const PlatformParam& plat, bool bRot) const {
+        const Vec2 vC = axisDeltaToPlatformXY(Vec2{a.dX, a.dY}, plat.sign);   // 20261014 ZJH 旋转中心的机台坐标
+        const Vec2 vV = rotateDeg(vW - vC, -turnOf(a, plat, bRot)) - vB;      // 20261014 ZJH V − B = L(u − m)
+        const double dDet = dL[0] * dL[3] - dL[1] * dL[2];
+        return Vec2{vM.dX + (dL[3] * vV.dX - dL[1] * vV.dY) / dDet, vM.dY + (-dL[2] * vV.dX + dL[0] * vV.dY) / dDet};
+    }
+};
+}   // namespace
+
+// 20261014 ZJH Q10b-T1（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R1 / R2）：随动相机的换算——
+// 随 XY（ShareXY）：P = B + H(u − m)，拍照轴位不进式子；眼在手上（ShareXYD）：P = R(θc)·(B + H(u − m))、角度加 θc，θc = s_D·(a_d − Q_d)。
+// 世界里固定的 Mark 在几个拍照位姿下拍，换算回机台系（P + s⊙a）都落回同一点；逆变换回到原像点；辅助点同样转
+TEST_CASE("Q10b-T1 follow cameras: ShareXY drops the capture shift, ShareXYD also turns with D; a world-fixed mark maps back to the same machine point from any pose") {
+    const FollowTruth t;
+    const CalibInfo info = t.calib();
+    const Vec2 vW{140.0, 30.0};   // 20261014 ZJH 世界里固定的 Mark（机台系）
+    const Axis3 arrPose[] = {Axis3{100.0, 50.0, 10.0}, Axis3{103.5, 47.0, 10.0}, Axis3{98.0, 52.5, 17.5}, Axis3{101.0, 49.0, -4.0}};
+    for (const bool bRot : {false, true}) {
+        for (const int nSignD : {1, -1}) {
+            INFO("rot " << bRot << " sD " << nSignD);
+            PlatformParam plat;
+            plat.sign = AxisSign{1, -1, nSignD};
+            plat.eCam = bRot ? CamPlatformType::ShareXYD : CamPlatformType::ShareXY;
+            for (const Axis3& a : arrPose) {
+                CoordPos img = imagePoint(0.0, 0.0, 5.0);
+                img.vPos = t.imageOf(vW, a, plat, bRot);
+                for (std::size_t k = 0; k < 4; ++k) img.arrAux[k] = img.vPos + Vec2{10.0 * static_cast<double>(k + 1), 0.0};
+                CoordPos out;
+                REQUIRE(imageToPlatform(info, plat, CalibMarkPatternMode::Traditional, img, a, &out) == AlignStatus::Ok);
+                const Vec2 vMachine = out.vPos + axisDeltaToPlatformXY(Vec2{a.dX, a.dY}, plat.sign);   // 20261014 ZJH 机台系 = P + s⊙a
+                ALIGN_CHECK_NEAR(vMachine.dX, vW.dX, 1e-9);
+                ALIGN_CHECK_NEAR(vMachine.dY, vW.dY, 1e-9);
+                const double dTurn = t.turnOf(a, plat, bRot);
+                ALIGN_CHECK_NEAR(out.dAngle, 5.0 + dTurn, 1e-12);   // 20261014 ZJH 角度加相机转角
+                // 20261014 ZJH 辅助点：同一个变换（与主点的差 = R(θc)·L·Δu）
+                const Vec2 vAuxExpect = rotateDeg(Vec2{t.dL[0] * 10.0, t.dL[2] * 10.0}, dTurn);
+                ALIGN_CHECK_NEAR(out.arrAux[0].dX - out.vPos.dX, vAuxExpect.dX, 1e-9);
+                ALIGN_CHECK_NEAR(out.arrAux[0].dY - out.vPos.dY, vAuxExpect.dY, 1e-9);
+                Vec2 vBack;
+                REQUIRE(platformToImage(info, plat, CalibMarkPatternMode::Traditional, out.vPos, a, &vBack) == AlignStatus::Ok);
+                ALIGN_CHECK_NEAR(vBack.dX, img.vPos.dX, 1e-6);
+                ALIGN_CHECK_NEAR(vBack.dY, img.vPos.dY, 1e-6);
+            }
+        }
+    }
+    // 20261014 ZJH 固定相机照旧：同一个像点换算与拍照轴位有关（减 s⊙(a − Q)）——与随 XY 区分开
+    PlatformParam platFix;
+    CoordPos o1;
+    CoordPos o2;
+    REQUIRE(imageToPlatform(info, platFix, CalibMarkPatternMode::Traditional, imagePoint(1300.0, 1000.0, 0.0), Axis3{100.0, 50.0, 10.0}, &o1) == AlignStatus::Ok);
+    REQUIRE(imageToPlatform(info, platFix, CalibMarkPatternMode::Traditional, imagePoint(1300.0, 1000.0, 0.0), Axis3{103.0, 50.0, 10.0}, &o2) == AlignStatus::Ok);
+    ALIGN_CHECK_NEAR(o2.vPos.dX - o1.vPos.dX, -3.0, 1e-12);
+    PlatformParam platXy;
+    platXy.eCam = CamPlatformType::ShareXY;
+    REQUIRE(imageToPlatform(info, platXy, CalibMarkPatternMode::Traditional, imagePoint(1300.0, 1000.0, 0.0), Axis3{100.0, 50.0, 10.0}, &o1) == AlignStatus::Ok);
+    REQUIRE(imageToPlatform(info, platXy, CalibMarkPatternMode::Traditional, imagePoint(1300.0, 1000.0, 0.0), Axis3{103.0, 50.0, 10.0}, &o2) == AlignStatus::Ok);
+    CHECK(o2.vPos.dX == o1.vPos.dX);   // 20261014 ZJH 随 XY：同一像点、不同轴位，平台坐标一样
+    // 20261014 ZJH 别的相机安装方式照旧不支持
+    PlatformParam platSep;
+    platSep.eCam = CamPlatformType::SepXY;
+    CHECK(imageToPlatform(info, platSep, CalibMarkPatternMode::Traditional, imagePoint(1, 1, 0), Axis3{}, &o1) == AlignStatus::NotSupported);
 }

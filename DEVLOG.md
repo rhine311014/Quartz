@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 03:55 - Q10b-T1/T2 随动换算与标定数学
+- **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignPixelToPlatform.h/.cpp`、`AlignCalib.h/.cpp`, `src/tests/TestAlignPixel.cpp`、`TestAlignCalib.cpp`, `docs/superpowers/research/2026-10-14-q10b-code-survey.md`（新）、`docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`（新）、`docs/superpowers/plans/2026-10-14-q10b-follow-mount.md`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q10b 开工：摸底、设计（R1–R11）、计划入库。T1 换算：相机安装末尾追加 ShareXY（随 XY）/ ShareXYD（眼在手上），像素换平台与反算都认——随动不减拍照平移（P = B + H(u − m)），眼在手上再乘相机转角 θc = s_D·(a_d − Q_d)、角度加 θc；固定相机逐位不变。T2 标定：等效走位换算 followEquivalentWalk 把读回的平台运动换成「固定相机看随平台走的 Mark」（眼在手上 θ′ = −θ、δ′ = −R(−θ)δ；随 XY 九宫格 θ′ = 0、δ′ = −δ，D± 看随平台走的 Mark、平移残量抵掉），读回九点拟合加 D± 起点像点参数；numpy 先复算两种安装连带抖动都精确解回。用例：几何真值合成两种安装 × 两种 D 轴向 × 有无抖动，标定后世界里固定的 Mark 从任一位姿换回同一点（1e-6 mm），换算与反算往返、等效走位逐项；变异 13 处全红。全量 3425 / 3425。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
 ### 03:06 - Q10a 评审修正与收尾
 - **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`、`AssemblerPositionPort.cpp`、`PrecisionWiring.cpp`、`main.cpp`, `src/03相机/AcquisitionWorker.h/.cpp`、`插件/假相机/FakeCamera.cpp`, `src/01视觉内核/Solution.cpp`、`装配/AsmCreate.cpp`、`AssemblyDef.cpp`、`AsmStepCore.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboard.cpp`、`AsmDashboardRows.h/.cpp`、`AsmBoardRows.cpp`, `src/09界面/设备页/StationBindingModel.h/.cpp`、`DeviceWindow.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/` 下 Q10a 相关 13 个用例文件, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0019-*.md`（新）, `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`（新）、设计、计划, `docs/reference/q10a-capture-bench.md`, `docs/superpowers/screenshots/2026-10-14-q10a-*.png`（新）
 - **修改类型**: 新增 / 修改

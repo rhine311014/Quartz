@@ -7,6 +7,7 @@
 #include "AlignAngle.h"
 #include "AlignCalib.h"
 #include "AlignHomography.h"
+#include "AlignPixelToPlatform.h"   // 20261014 ZJH Q10b-T2 imageToPlatform / axisDeltaToPlatformXY：随动标定的反投影核对
 #include <algorithm>  // std::max
 #include <cmath>      // std::fabs / std::nan
 #include <cstddef>    // std::size_t / std::ptrdiff_t
@@ -1036,4 +1037,144 @@ TEST_CASE("Q9b 评审 A-M5 射影 H 补转角发散：补转角之后拟合先�
     CHECK(e != AlignStatus::Ok);
     CHECK(bNotConverged);
     CHECK(keep.vBenchPlatform.dX == 7.0);
+}
+
+namespace {
+// 20261014 ZJH Q10b-T2 随动相机标定的几何真值（同 TestAlignPixel 的 Q10b-T1）：线性映射 L（0.01 mm/px、转 17°、略不正交）、基准像点 m、手眼偏置 B、标定基准位 Q
+struct FollowCalibTruth {
+    double dL[4] = {0.0, 0.0, 0.0, 0.0};   // 20261014 ZJH L 行主序
+    Vec2 vM{1224.0, 1024.0};
+    Vec2 vB{35.0, -12.0};
+    Axis3 axisQ{100.0, 50.0, 10.0};
+    PlatformParam plat;
+    bool bRot = true;                      // 20261014 ZJH 眼在手上（假 = 随 XY）
+    FollowCalibTruth(bool bRotIn, int nSignD) : bRot(bRotIn) {
+        const double dRad = 17.0 * 3.14159265358979323846 / 180.0;
+        dL[0] = 0.01 * std::cos(dRad);
+        dL[1] = -0.01 * std::sin(dRad) + 0.00002;
+        dL[2] = 0.01 * std::sin(dRad);
+        dL[3] = 0.01 * std::cos(dRad) * 1.003;
+        plat.sign = AxisSign{1, -1, nSignD};
+        plat.eCam = bRot ? CamPlatformType::ShareXYD : CamPlatformType::ShareXY;
+    }
+    double turnOf(const Axis3& a) const { return bRot ? (plat.sign.nD < 0 ? -(a.dD - axisQ.dD) : (a.dD - axisQ.dD)) : 0.0; }
+    Vec2 centerOf(const Axis3& a) const { return axisDeltaToPlatformXY(Vec2{a.dX, a.dY}, plat.sign); }   // 20261014 ZJH 旋转中心（机台系）
+    // 20261014 ZJH 机台系点在轴位 a 的像
+    Vec2 imageOf(const Vec2& vW, const Axis3& a) const {
+        const Vec2 vV = rotateDeg(vW - centerOf(a), -turnOf(a)) - vB;
+        const double dDet = dL[0] * dL[3] - dL[1] * dL[2];
+        return Vec2{vM.dX + (dL[3] * vV.dX - dL[1] * vV.dY) / dDet, vM.dY + (-dL[2] * vV.dX + dL[0] * vV.dY) / dDet};
+    }
+    // 20261014 ZJH 随平台走的点：基准位时相对中心 vP0，平台到 a 时 = 中心 + R(s_D·(a_d − Q_d))·vP0
+    Vec2 carriedAt(const Vec2& vP0, const Axis3& a) const {
+        const double dPlat = plat.sign.nD < 0 ? -(a.dD - axisQ.dD) : (a.dD - axisQ.dD);
+        return centerOf(a) + rotateDeg(vP0, dPlat);
+    }
+};
+
+// 20261014 ZJH 12 步走位的轴位（九宫格 3 mm、D ±2°、回基准）；bJitter 叠一组固定的读回抖动（±10 µm、±0.003°）
+std::vector<Axis3> followWalkAxes(const Axis3& q, bool bJitter) {
+    const double arrGrid[9][2] = {{0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+    const double arrJit[12][3] = {{0.004, -0.007, 0.001}, {-0.009, 0.002, -0.002}, {0.006, 0.008, 0.003}, {-0.003, -0.010, -0.001},
+                                  {0.010, 0.001, 0.002},  {-0.005, 0.006, -0.003}, {0.002, -0.004, 0.0},  {0.008, 0.009, 0.001},
+                                  {-0.007, -0.002, -0.002}, {0.003, 0.005, 0.002}, {-0.006, 0.004, -0.001}, {0.001, -0.003, 0.0}};
+    std::vector<Axis3> vec;
+    for (const auto& g : arrGrid) vec.push_back(Axis3{q.dX + g[0] * 3.0, q.dY + g[1] * 3.0, q.dD});
+    vec.push_back(Axis3{q.dX, q.dY, q.dD + 2.0});
+    vec.push_back(Axis3{q.dX, q.dY, q.dD - 2.0});
+    vec.push_back(q);
+    if (bJitter) {
+        for (std::size_t k = 0; k < vec.size(); ++k) {
+            vec[k].dX += arrJit[k][0];
+            vec[k].dY += arrJit[k][1];
+            vec[k].dD += arrJit[k][2];
+        }
+    }
+    return vec;
+}
+
+// 20261014 ZJH 读回的原始走位（相对第 0 步，乘轴向）
+MeasuredNinePoint rawWalkOf(const std::vector<Axis3>& ax, const AxisSign& s) {
+    auto delta = [&](const Axis3& a) { return axisDeltaToPlatformXY(Vec2{a.dX - ax[0].dX, a.dY - ax[0].dY}, s); };
+    auto deg = [&](const Axis3& a) { return s.nD < 0 ? -(a.dD - ax[0].dD) : (a.dD - ax[0].dD); };
+    MeasuredNinePoint w;
+    for (int k = 0; k < 9; ++k) {
+        w.vecGrid.push_back(delta(ax[static_cast<std::size_t>(k)]));
+        w.vecGridDeg.push_back(deg(ax[static_cast<std::size_t>(k)]));
+    }
+    w.vShiftPlus = delta(ax[9]);
+    w.dDegPlus = deg(ax[9]);
+    w.vShiftMinus = delta(ax[10]);
+    w.dDegMinus = deg(ax[10]);
+    return w;
+}
+}   // namespace
+
+// 20261014 ZJH Q10b-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §2、裁定 Q10b-R3）：随动相机的标定——
+// 读回的平台运动换算成「固定相机看随平台走的 Mark」的等效运动（眼在手上：θ′ = −θ、δ′ = −R(−θ)δ；随 XY：九宫格 θ′ = 0、δ′ = −δ，D± 看随平台走的 Mark θ′ = θ、δ′ = 0），
+// 交给读回九点同一套拟合。几何真值合成 12 步走位（含读回抖动），解出的标定把世界里固定的 Mark 从任一拍照位姿换算回同一个机台点（1e-6 mm）
+TEST_CASE("Q10b-T2 follow-camera calibration: the equivalent walk plus the measured nine-point fit maps a world-fixed mark back from any pose") {
+    for (const bool bRot : {true, false}) {
+        for (const int nSignD : {1, -1}) {
+            for (const bool bJitter : {false, true}) {
+                INFO("rot " << bRot << " sD " << nSignD << " jitter " << bJitter);
+                const FollowCalibTruth t(bRot, nSignD);
+                const std::vector<Axis3> ax = followWalkAxes(t.axisQ, bJitter);
+                const Vec2 vW = t.centerOf(t.axisQ) + t.vB + Vec2{0.4, -0.3};   // 20261014 ZJH 世界里固定的 Mark（基准位时在 m 附近）
+                const Vec2 vC0 = t.vB + Vec2{-0.5, 0.6};                         // 20261014 ZJH 随平台走的 Mark（随 XY 的 D± 用）
+                std::vector<Vec2> vecImg;
+                for (const Axis3& a : ax) vecImg.push_back(t.imageOf(vW, a));
+                Vec2 vStartD = vecImg[0];
+                if (!bRot) {   // 20261014 ZJH 随 XY：D± 两步换成随平台走的 Mark 的像，起点是它在基准位的像
+                    vecImg[9] = t.imageOf(t.carriedAt(vC0, ax[9]), ax[9]);
+                    vecImg[10] = t.imageOf(t.carriedAt(vC0, ax[10]), ax[10]);
+                    vStartD = t.imageOf(t.carriedAt(vC0, ax[0]), ax[0]);
+                }
+                const MeasuredNinePoint walk = followEquivalentWalk(rawWalkOf(ax, t.plat.sign), t.plat.eCam);
+                CalibInfo info;
+                REQUIRE(calibrateNinePointMeasured(vecImg, walk, ax[0], HomographyDof::ScaleXYRotateXY, &info, nullptr, nullptr, &vStartD) == AlignStatus::Ok);
+                const Axis3 arrPose[] = {Axis3{105.0, 46.0, 10.0}, Axis3{98.0, 53.0, 16.0}, Axis3{101.0, 49.5, 3.5}};
+                for (const Axis3& a : arrPose) {
+                    CoordPos img;
+                    img.vPos = t.imageOf(vW, a);
+                    CoordPos out;
+                    REQUIRE(imageToPlatform(info, t.plat, CalibMarkPatternMode::Traditional, img, a, &out) == AlignStatus::Ok);
+                    const Vec2 vBack = out.vPos + t.centerOf(a);
+                    ALIGN_CHECK_NEAR(vBack.dX, vW.dX, 1e-6);
+                    ALIGN_CHECK_NEAR(vBack.dY, vW.dY, 1e-6);
+                }
+            }
+        }
+    }
+}
+
+// 20261014 ZJH Q10b-T2：等效走位的换算本身——固定相机原样；眼在手上 θ′ = −θ、δ′ = −R(−θ)δ；随 XY 九宫格 θ′ = 0、δ′ = −δ、D± θ′ = θ、δ′ = 0
+TEST_CASE("Q10b-T2 equivalent walk: fixed unchanged, eye-in-hand negates and unrotates, follow-XY splits grid and D steps") {
+    MeasuredNinePoint raw;
+    for (int k = 0; k < 9; ++k) {
+        raw.vecGrid.push_back(Vec2{1.0 + k, -2.0 * k});
+        raw.vecGridDeg.push_back(0.01 * k);
+    }
+    raw.vShiftPlus = Vec2{0.02, -0.01};
+    raw.dDegPlus = 2.0;
+    raw.vShiftMinus = Vec2{-0.03, 0.04};
+    raw.dDegMinus = -2.0;
+    const MeasuredNinePoint same = followEquivalentWalk(raw, CamPlatformType::SepFix);
+    CHECK(same.vecGrid[3].dX == raw.vecGrid[3].dX);
+    CHECK(same.dDegPlus == raw.dDegPlus);
+    const MeasuredNinePoint rot = followEquivalentWalk(raw, CamPlatformType::ShareXYD);
+    const Vec2 vExpect = -rotateDeg(raw.vecGrid[4], -raw.vecGridDeg[4]);
+    ALIGN_CHECK_NEAR(rot.vecGrid[4].dX, vExpect.dX, 1e-12);
+    ALIGN_CHECK_NEAR(rot.vecGrid[4].dY, vExpect.dY, 1e-12);
+    CHECK(rot.vecGridDeg[4] == -raw.vecGridDeg[4]);
+    CHECK(rot.dDegPlus == -2.0);
+    CHECK(rot.dDegMinus == 2.0);
+    const Vec2 vShiftExpect = -rotateDeg(raw.vShiftPlus, -raw.dDegPlus);
+    ALIGN_CHECK_NEAR(rot.vShiftPlus.dX, vShiftExpect.dX, 1e-12);
+    const MeasuredNinePoint xy = followEquivalentWalk(raw, CamPlatformType::ShareXY);
+    CHECK(xy.vecGrid[4].dX == -raw.vecGrid[4].dX);
+    CHECK(xy.vecGridDeg[4] == 0.0);
+    CHECK(xy.dDegPlus == 2.0);
+    CHECK(xy.vShiftPlus.dX == 0.0);
+    CHECK(xy.vShiftMinus.dY == 0.0);
 }

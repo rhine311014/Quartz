@@ -115,8 +115,18 @@ AlignStatus calcBenchMarkPlatformPosShifted(const Vec2& vStartImg, const Vec2& v
 //       NonFinite（像点或读回有 NaN / Inf）；Singular / NonFinite（拟合或求中心失败，含转角≈0）——失败时不改 *pInfo、*pvecFitDst
 // 20261013 ZJH Q9b 评审 A-M5：补转角迭代到 B 这一遍只变 1e-7 mm（绝对）为止、最多 200 遍；到顶报 Singular，第 2 遍起拟合失败（补量发散，
 // 射影 H 先在这里失败）透传原因——这两种 *pbNotConverged 都置真（调用方据此说「九宫格读回转角相对步长太大」，不说「像点重合」）
+// 20261014 ZJH Q10b-T2 pvStartImgD - 可空；D± 两步的起点像点（空 = 基准像 m0）。随 XY 的相机 D± 看随平台走的 Mark，起点是它在基准位的像
+//（B 仍按基准像 m0 求：P_b 公式里起点与基准像可以不同）
 AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
-                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst = nullptr, bool* pbNotConverged = nullptr);
+                                       HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst = nullptr, bool* pbNotConverged = nullptr,
+                                       const Vec2* pvStartImgD = nullptr);
+
+// 20261014 ZJH Q10b-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §2、裁定 Q10b-R3）：随动相机的等效走位——
+// 把读回的平台运动换算成「固定相机看随平台走的 Mark」的等效运动，再交给 calibrateNinePointMeasured（出口与固定相机相同）：
+//   眼在手上（ShareXYD，九宫格与 D± 都看世界里固定的 Mark）：θ′ = −θ、δ′ = −R(−θ)·δ；
+//   随 XY（ShareXY）：九宫格看世界里固定的 Mark θ′ = 0、δ′ = −δ；D± 看随平台走的 Mark θ′ = θ、δ′ = 0。
+// 推导：V = B + H(u − m)，固定相机看随平台走的 Mark：V_k = δ_k + R(θ_k)·V_0；眼在手上看世界里固定的：R(θ_k)·V_k = V_0 − δ_k。其余安装方式原样交回
+MeasuredNinePoint followEquivalentWalk(const MeasuredNinePoint& raw, CamPlatformType eCam);
 
 // ---------------------------------------------------------------------------
 // 20261005 ZJH 旋转中心求精（S-CAL-08；BAT:16725-17133、AB:239-283）

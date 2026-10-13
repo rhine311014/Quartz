@@ -128,6 +128,10 @@ enum class CamPlatformType : int {
     SepX = 1,      // 20261005 ZJH 独立 X 轴（P6）
     SepXY = 2,     // 20261005 ZJH 独立 XY 轴（P6）
     ShareX = 3,    // 20261005 ZJH 共享平台 X 轴（P6；标定走位 BV 直接返回空）
+    // 20261014 ZJH Q10b-T1（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R1 / R2）：随动相机（末尾追加，数值不是 BV 的）。
+    // 只在 imageToPlatform / platformToImage 认；对位引擎（BV 兼容模式）的其它路径照旧只认 SepFix
+    ShareXY = 4,   // 20261014 ZJH 随动（随 XY）：相机装在 XY 运动部件上、不随转角——P = B + H(u − m)
+    ShareXYD = 5,  // 20261014 ZJH 眼在手上（随 XY 与转角）：P = R(θc)·(B + H(u − m))，θc = s_D·(a_d − Q_d)
 };
 
 // 20261005 ZJH D 轴驱动方式（PlatformDDriveType，ATD.h:376-380）
