@@ -232,12 +232,12 @@ TEST_CASE("Q1-1 装配定义: 位置名重复、位置工位重复、相机空�
     CHECK(why(d).contains(QStringLiteral("位置4")));
 }
 
-TEST_CASE("Q1-1 装配定义: 随动安装 Q1 拒绝并说明放在 Q10") {
+// 20261014 ZJH Q10b-T3 翻锚点：随动解封——一台相机的位置安装方式一致即合法（混装、直线驱动的 D 等规则见 TestAsmFollowMount.cpp）
+TEST_CASE("Q1-1 装配定义: 随动安装 Q10b 起解封——相机1 的两个位置都随动即合法") {
     AssemblyDef d = twoPointDef();
+    d.vecPositions[0].eMount = AsmMount::Follow;
     d.vecPositions[2].eMount = AsmMount::Follow;
-    const QString strWhy = why(d);
-    CHECK(strWhy.contains(QStringLiteral("位置3")));
-    CHECK(strWhy.contains(QStringLiteral("Q10")));
+    CHECK(why(d).isEmpty());
 }
 
 TEST_CASE("Q1-1 装配定义: 品种表空、品种名重复、当前品种越界都拒绝") {

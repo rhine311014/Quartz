@@ -70,6 +70,37 @@ QString shotText(AsmShot eShot) {
     return QString::number(static_cast<int>(eShot));   // 20261011 ZJH 越界整数：原样给数字
 }
 
+QString mountText(AsmMount eMount) {
+    // 20261014 ZJH Q10b-T3 安装方式文字（校验报错与界面共用）
+    switch (eMount) {
+    case AsmMount::Fixed: return QCoreApplication::translate("AsmTypes", "固定");          // 20261014 ZJH 固定在机架上
+    case AsmMount::Follow: return QCoreApplication::translate("AsmTypes", "随动");         // 20261014 ZJH 只随 XY 平移
+    case AsmMount::FollowRot: return QCoreApplication::translate("AsmTypes", "眼在手上");   // 20261014 ZJH 随 XY 也随转角
+    }
+    return QString::number(static_cast<int>(eMount));   // 20261014 ZJH 越界整数：原样给数字
+}
+
+QString asmMountKey(AsmMount eMount) {
+    // 20261014 ZJH Q10b-T3 方案 / 标定文件里的写法（改名 = 改格式）
+    switch (eMount) {
+    case AsmMount::Fixed: return QStringLiteral("fixed");           // 20261014 ZJH 固定
+    case AsmMount::Follow: return QStringLiteral("follow");         // 20261014 ZJH 随动（只随 XY）
+    case AsmMount::FollowRot: return QStringLiteral("followRot");   // 20261014 ZJH 眼在手上
+    }
+    return QStringLiteral("fixed");   // 20261014 ZJH 越界整数（读入只认三种，到不了这里）
+}
+
+bool asmMountFromKey(const QString& strKey, AsmMount* pOut) {
+    AsmMount e = AsmMount::Fixed;   // 20261014 ZJH 认出来的安装方式
+    // 20261014 ZJH 逐个比写法（大小写照原样：方案只由本程序写）
+    if (strKey == QStringLiteral("fixed")) e = AsmMount::Fixed;
+    else if (strKey == QStringLiteral("follow")) e = AsmMount::Follow;
+    else if (strKey == QStringLiteral("followRot")) e = AsmMount::FollowRot;
+    else return false;              // 20261014 ZJH 认不得：不写输出
+    if (pOut) *pOut = e;            // 20261014 ZJH 写出
+    return true;                    // 20261014 ZJH 认得
+}
+
 QString roleText(AsmRole eRole) {
     // 20261010 ZJH 用途文字（校验报错与界面共用）
     switch (eRole) {

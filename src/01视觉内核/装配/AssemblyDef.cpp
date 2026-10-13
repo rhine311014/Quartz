@@ -85,7 +85,6 @@ QString roleKey(AsmRole e) {
     }
     return QStringLiteral("target");   // 20261012 ZJH 越界整数（读入只认四种，到不了这里）
 }
-QString mountKey(AsmMount e) { return e == AsmMount::Follow ? QStringLiteral("follow") : QStringLiteral("fixed"); }
 
 // 20261010 ZJH 运动方式写法
 QString motionKey(AsmMotionKind e) {
@@ -256,12 +255,13 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
     else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object / calib / part）").arg(strPath, strRole));
     if (p.eRole == AsmRole::Calib) p.nPoint = 0;   // 20261012 ZJH Q9b-T2 标定点不配对：没写点号按 0
     if (!readInt(o, QStringLiteral("point"), strPath + QStringLiteral(".point"), &p.nPoint, pErr)) return false;
-    QString strMount = mountKey(p.eMount);   // 20261010 ZJH 安装写法（缺省 fixed）
+    QString strMount = asmMountKey(p.eMount);   // 20261010 ZJH 安装写法（缺省 fixed）
     if (!readString(o, QStringLiteral("mount"), strPath + QStringLiteral(".mount"), &strMount, pErr)) return false;
     // 20261010 ZJH 安装只认 fixed / follow（随动能读进来，由 validate 拒并说明 Q10）
-    if (strMount == QStringLiteral("fixed")) p.eMount = AsmMount::Fixed;
-    else if (strMount == QStringLiteral("follow")) p.eMount = AsmMount::Follow;
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的安装方式「%2」不认识（fixed / follow）").arg(strPath, strMount));
+    // 20261014 ZJH Q10b-T3 再认 followRot（眼在手上）；随动解封（validate 只管一台相机一种安装、随动要 D 直驱）
+    if (!asmMountFromKey(strMount, &p.eMount)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的安装方式「%2」不认识（fixed / follow / followRot）").arg(strPath, strMount));
+    }
     if (!readString(o, QStringLiteral("station"), strPath + QStringLiteral(".station"), &p.strStation, pErr)) return false;
     if (!readString(o, QStringLiteral("markNode"), strPath + QStringLiteral(".markNode"), &p.strMarkNode, pErr)) return false;
     // 20261012 ZJH Q9b-T2 标定基准位：有这个键就算设了（x / y / d，缺的取 0）
@@ -286,7 +286,7 @@ QJsonObject writePosition(const AsmPosition& p) {
     o.insert(QStringLiteral("camera"), p.strCamera);            // 20261010 ZJH 相机
     o.insert(QStringLiteral("role"), roleKey(p.eRole));         // 20261010 ZJH 用途
     o.insert(QStringLiteral("point"), p.nPoint);                // 20261010 ZJH 点号
-    o.insert(QStringLiteral("mount"), mountKey(p.eMount));      // 20261010 ZJH 安装
+    o.insert(QStringLiteral("mount"), asmMountKey(p.eMount));   // 20261010 ZJH 安装
     o.insert(QStringLiteral("station"), p.strStation);          // 20261010 ZJH 位置工位
     o.insert(QStringLiteral("markNode"), p.strMarkNode);        // 20261010 ZJH 定位节点
     // 20261012 ZJH Q9b-T2 标定基准位只在设了时写（没设的老方案往返逐字节）
@@ -780,16 +780,31 @@ bool AssemblyDef::validate(QString* pErr) const {
         if (p.bCalibBase && (!std::isfinite(p.axisCalibBase.dX) || !std::isfinite(p.axisCalibBase.dY) || !std::isfinite(p.axisCalibBase.dD))) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」的标定基准位不是有限数").arg(p.strName));
         }
-        // 20261010 ZJH 随动：拍照时的轴位要参与换算，Q10 才做（用户 10-10「放到 Q10」）
-        if (p.eMount == AsmMount::Follow) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是随动安装：随动的换算放在 Q10，Q1 只支持固定安装").arg(p.strName));
-        }
+        // 20261014 ZJH Q10b-T3 随动解封（Q1 起一律拒）：一台相机一种安装、随动要 D 直驱，在下面 ④a 查
         if (p.strStation.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」没有位置工位名").arg(p.strName));
         if (setStations.contains(p.strStation)) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "位置工位「%1」被两个拍照位置共用").arg(p.strStation));
         }
         setStations.insert(p.strStation);   // 20261010 ZJH 记下
         if (p.strMarkNode.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」没有定位节点名").arg(p.strName));
+    }
+    // 20261014 ZJH Q10b-T3 ④a 安装方式（裁定 Q10b-R7）：一台相机只能一种安装方式——标定按「相机/用途」存，一份标定只对得上一种换算；
+    // 随动要 D 轴直接驱动——眼在手上的相机转角、随动标定 D± 的转角都直接取 D 读数（直线驱动的读数是行程）
+    for (qsizetype i = 0; i < vecPositions.size(); ++i) {
+        const AsmPosition& p = vecPositions.at(i);   // 20261014 ZJH 这一行
+        // 20261014 ZJH 同一台相机前面的行：安装方式要一样（按位置表顺序报第一处，两个位置都点名）
+        for (qsizetype j = 0; j < i; ++j) {
+            const AsmPosition& q = vecPositions.at(j);   // 20261014 ZJH 前面的一行
+            if (q.strCamera == p.strCamera && q.eMount != p.eMount) {
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "相机「%1」的拍照位置安装方式不一致（「%2」是%3、「%4」是%5）：一台相机只能一种安装方式")
+                                      .arg(p.strCamera, q.strName, mountText(q.eMount), p.strName, mountText(p.eMount)));
+            }
+        }
+        // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动
+        if (p.eMount != AsmMount::Fixed && platform.eDDrive != align::DDriveType::Direct) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是%2安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）")
+                                  .arg(p.strName, mountText(p.eMount)));
+        }
     }
     // 20261012 ZJH Q9b-T2 ④b 标定点：一台相机至多一个；只有标定点、没有目标 / 对象位置的相机拒（标了也没人用）
     {
@@ -1166,6 +1181,30 @@ bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int n
 align::AxisSign asmControllerSign(const AssemblyDef& def) {
     // 20261012 ZJH Q9a 评审 A-I4：机械手平台 = 控制器轴向（控制器 X / Y / Rz = 轴向 ⊙ 平台）；别的平台照平台坐标
     return def.stage.eKind == align::StageKind::Robot ? def.stage.robot.sign : align::AxisSign{1, 1, 1};
+}
+
+align::CamPlatformType asmCamTypeOf(AsmMount eMount) {
+    // 20261014 ZJH Q10b-T3 枚举 switch 不写 default（漏枚举值由 /w44062 报出来）
+    switch (eMount) {
+    case AsmMount::Fixed: return align::CamPlatformType::SepFix;        // 20261014 ZJH 固定
+    case AsmMount::Follow: return align::CamPlatformType::ShareXY;      // 20261014 ZJH 只随 XY：不减拍照平移
+    case AsmMount::FollowRot: return align::CamPlatformType::ShareXYD;  // 20261014 ZJH 眼在手上：再乘相机转角
+    }
+    return align::CamPlatformType::Unknown;   // 20261014 ZJH 越界整数：换算报不支持（不当固定算）
+}
+
+align::PlatformParam asmPlatformFor(const AssemblyDef& def, const AsmPosition& pos) {
+    align::PlatformParam plat = def.platform;   // 20261014 ZJH 工位平台（轴向、驱动方式）
+    plat.eCam = asmCamTypeOf(pos.eMount);       // 20261014 ZJH 相机安装换成这个位置的
+    return plat;                                // 20261014 ZJH 交回
+}
+
+AsmMount asmCameraMount(const AssemblyDef& def, const QString& strCamera) {
+    // 20261014 ZJH 位置表里这台相机的第一个位置（validate 保证同一台相机的位置安装方式一样）
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.strCamera == strCamera) return p.eMount;   // 20261014 ZJH 找到：它的安装方式
+    }
+    return AsmMount::Fixed;   // 20261014 ZJH 表里没有这台相机：按固定
 }
 
 }   // namespace quartz::assembly

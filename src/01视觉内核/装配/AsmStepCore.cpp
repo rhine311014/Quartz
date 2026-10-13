@@ -322,7 +322,8 @@ AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData&
         }
         const AsmMark& m = it.value();
         align::CalibInfo calib;   // 20261013 ZJH 这个位置那份标定（料按相机的生产用途取，裁定 Q9c-R19）
-        if (!rt.calib().calibFor(p.strCamera, asmCalibRoleOf(def, p), &calib) || !calib.bValid) {
+        // 20261014 ZJH Q10b-T3 按这个位置的安装方式取（标定记录的安装方式对不上 = 没标）
+        if (!rt.calib().calibFor(p.strCamera, asmCalibRoleOf(def, p), &calib, p.eMount) || !calib.bValid) {
             if (pDetail) {
                 *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」没有有效标定（相机「%2」；只拍料的相机用标定点标）").arg(p.strName, p.strCamera);
             }
@@ -332,7 +333,8 @@ AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData&
         img.vPos = align::Vec2{m.dX, m.dY};
         img.dAngle = asmCalibMirrored(calib) ? -m.dAngle : m.dAngle;
         align::CoordPos pos;   // 20261013 ZJH 平台坐标（相对此刻旋转中心）
-        const align::AlignStatus e = align::imageToPlatform(calib, def.platform, align::CalibMarkPatternMode::Traditional, img, m.axis, &pos);
+        // 20261014 ZJH Q10b-T3 按这个位置的相机安装换算（眼在手上的转角项由换算补上；绝对坐标照旧 + s⊙a）
+        const align::AlignStatus e = align::imageToPlatform(calib, asmPlatformFor(def, p), align::CalibMarkPatternMode::Traditional, img, m.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」像素换平台失败").arg(p.strName);
             return AsmErr::ComputeFailed;
@@ -374,7 +376,9 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
                 pt.axis = it.value().axis;
             }
             // 20261010 ZJH 没标定：计算核心报「没有有效标定」；20261011 ZJH Q2a-T4 按这个位置的相机与用途取（位置改名 / 互换名字不丢不串）
-            if (!rt.calib().calibFor(pPos->strCamera, pPos->eRole, &pt.calib)) pt.calib.bValid = false;
+            // 20261014 ZJH Q10b-T3 按这个位置的安装方式取标定（对不上 = 没标），换算按它的相机安装
+            if (!rt.calib().calibFor(pPos->strCamera, pPos->eRole, &pt.calib, pPos->eMount)) pt.calib.bValid = false;
+            pt.eCam = asmCamTypeOf(pPos->eMount);
             (eRole == AsmRole::Target ? in.vecTargets : in.vecObjects).push_back(pt);
         }
     }

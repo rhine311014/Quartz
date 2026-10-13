@@ -268,7 +268,8 @@ QString AsmRuntime::calibFingerprint() const {
         if (pos.eRole == AsmRole::Part) continue;
         align::CalibInfo info;                         // 20261012 ZJH 这一份标定
         AsmCalibExtra ex;                              // 20261012 ZJH 附带（标定时刻）
-        const bool bHave = m_calib.calibFor(pos.strCamera, pos.eRole, &info);
+        // 20261014 ZJH Q10b-T3 按这个位置的安装方式取（不传则随动位置永远「没有」，重标随动相机指纹不变、EWMA 不作废）
+        const bool bHave = m_calib.calibFor(pos.strCamera, pos.eRole, &info, pos.eMount);
         m_calib.extraFor(pos.strCamera, pos.eRole, &ex);
         QStringList lstNum;                            // 20261012 ZJH 标定数值：H、B、m、Q、φ、求精增量、有效
         if (bHave) {
@@ -404,7 +405,7 @@ QString AsmRuntime::partFingerprint() const {
         const AsmRole eUse = asmCalibRoleOf(d, pos);        // 20261013 ZJH 料读的那份（有对象位置的相机读对象那份，否则目标那份）
         align::CalibInfo info;                              // 20261013 ZJH 那一份标定
         AsmCalibExtra ex;                                   // 20261013 ZJH 附带（标定时刻）
-        const bool bHave = m_calib.calibFor(pos.strCamera, eUse, &info);
+        const bool bHave = m_calib.calibFor(pos.strCamera, eUse, &info, pos.eMount);   // 20261014 ZJH Q10b-T3 按这个位置的安装方式取
         m_calib.extraFor(pos.strCamera, eUse, &ex);
         QStringList lstNum;                                 // 20261013 ZJH 标定数值：H、B、m、Q、φ、求精增量、有效
         if (bHave) {

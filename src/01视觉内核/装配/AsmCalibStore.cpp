@@ -136,6 +136,8 @@ bool entryToJson(const align::CalibInfo& c, const AsmCalibExtra& e, QJsonObject*
     if (e.nImageW >= 1 && e.nImageH >= 1 && e.nImageW <= kImageSideMax && e.nImageH <= kImageSideMax) {
         o.insert(QStringLiteral("size"), QJsonArray{e.nImageW, e.nImageH});
     }
+    // 20261014 ZJH Q10b-T3 安装方式：只在随动时写（固定不写键，老标定文件存一次逐字节不变）
+    if (e.eMount != AsmMount::Fixed) o.insert(QStringLiteral("mount"), asmMountKey(e.eMount));
     *pOut = o;     // 20261011 ZJH 写出
     return true;   // 20261011 ZJH 成功
 }
@@ -171,6 +173,11 @@ bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra*
             e.nImageW = static_cast<int>(arrSize[0]);
             e.nImageH = static_cast<int>(arrSize[1]);
         }
+    }
+    // 20261014 ZJH Q10b-T3 安装方式（可选键，缺 = 固定）：不是字符串或写法认不得按坏——读成固定会拿随动的标定按固定换算
+    if (o.contains(QStringLiteral("mount"))) {
+        const QJsonValue v = o.value(QStringLiteral("mount"));   // 20261014 ZJH 写法
+        if (!v.isString() || !asmMountFromKey(v.toString(), &e.eMount)) return false;
     }
     *pInfo = c;     // 20261011 ZJH 写出
     *pExtra = e;
@@ -308,10 +315,11 @@ QString AsmCalibStore::keyOf(const QString& strCamera, AsmRole eRole) {
     return strCamera + QLatin1Char('/') + (eRole == AsmRole::Object ? QStringLiteral("object") : QStringLiteral("target"));
 }
 
-bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut) const {
+bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut, AsmMount eMount) const {
     QMutexLocker lock(&m_mutex);                                    // 20261011 ZJH 锁
     const auto it = m_map.constFind(keyOf(strCamera, eRole));       // 20261011 ZJH 找
     if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有
+    if (it.value().extra.eMount != eMount) return false;            // 20261014 ZJH Q10b-T3 安装方式对不上 = 没标（裁定 Q10b-R7）
     if (pOut) *pOut = it.value().info;                              // 20261011 ZJH 写出
     return true;                                                    // 20261011 ZJH 有
 }

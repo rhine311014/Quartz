@@ -25,7 +25,7 @@ struct AsmPosition {
     QString  strCamera;                              // 相机名（方案 cameras 段的键；一台相机可以管几个位置）
     AsmRole  eRole = AsmRole::Target;                // 用途：目标 / 对象
     int      nPoint = 1;                             // 点号 1–8：同点号的目标与对象配成一对
-    AsmMount eMount = AsmMount::Fixed;               // 安装方式（Q1 只收固定）
+    AsmMount eMount = AsmMount::Fixed;               // 安装方式（20261014 ZJH Q10b-T3 固定 / 随动 / 眼在手上；一台相机只能一种）
     QString  strStation;                             // 这个位置的位置工位名（替它取图定位）
     QString  strMarkNode = QStringLiteral("Mark");   // 位置工位里定位 Mark 的节点名（端口读它的 x / y / angle）
     // 20261012 ZJH Q9b-T2 标定基准位（虚拟 XYθ 位姿，平台坐标）：这个位置被选作某台相机的标定来源时，标定走位先走到这里再走 12 步；
@@ -194,5 +194,12 @@ bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const
 // 20261012 ZJH Q9a 评审 A-I4：对外（机器人请求的回复）说偏差 / 残差用的轴向——机械手平台是控制器轴向（与回复里的 x / y / rz 同一个坐标系），
 // 别的平台 (+1, +1, +1)（照平台坐标，同 PLC 结果块）
 align::AxisSign asmControllerSign(const AssemblyDef& def);
+// 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R2）：安装方式 → 换算用的相机安装——
+// 固定 → SepFix、随动（只随 XY）→ ShareXY、眼在手上 → ShareXYD
+align::CamPlatformType asmCamTypeOf(AsmMount eMount);
+// 20261014 ZJH Q10b-T3 这个拍照位置换算用的平台：工位平台，相机安装换成这个位置的
+align::PlatformParam asmPlatformFor(const AssemblyDef& def, const AsmPosition& pos);
+// 20261014 ZJH Q10b-T3 这台相机的安装方式（validate 保证一台相机只有一种）：位置表里它的第一个位置的；表里没有这台相机 = 固定
+AsmMount asmCameraMount(const AssemblyDef& def, const QString& strCamera);
 
 }   // namespace quartz::assembly

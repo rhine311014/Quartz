@@ -46,9 +46,12 @@ enum class AsmRole : int {
 };
 
 // 20261010 ZJH 相机安装方式（Q1 只支持固定；随动的换算在 Q10）
+// 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R1）：随动分两种——
+// 只随 XY 平移（Follow：相机装在 XY 运动部件上、不随转角）与眼在手上（FollowRot：相机装在转台 / 机械手法兰上，随 XY 也随转角）；末尾追加，数值不变
 enum class AsmMount : int {
-    Fixed = 0,    // 20261010 ZJH 固定在机架上
-    Follow = 1,   // 20261010 ZJH 跟着运动轴或机械手走
+    Fixed = 0,       // 20261010 ZJH 固定在机架上
+    Follow = 1,      // 20261010 ZJH 跟着运动轴或机械手走（20261014 ZJH Q10b-T3 只随 XY 平移、不随转角）
+    FollowRot = 2,   // 20261014 ZJH Q10b-T3 眼在手上：随 XY 平移也随转角（换算多乘相机转角）
 };
 
 // 20261010 ZJH 运动输出适配器的种类
@@ -106,10 +109,15 @@ QString sourceText(AsmSource eSource);
 QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
+QString mountText(AsmMount eMount);   // 20261014 ZJH Q10b-T3 安装方式（固定 / 随动 / 眼在手上）
 
 // 20261010 ZJH 整数 → 动作：只认 1–kAsmMaxAction（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 / 8）
 bool actionFromInt(int nValue, AsmAction* pOut);
 // 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
 bool sourceFromInt(int nValue, AsmSource* pOut);
+// 20261014 ZJH Q10b-T3 安装方式的 JSON 写法（装配定义与标定记录共用）：fixed / follow / followRot
+QString asmMountKey(AsmMount eMount);
+// 20261014 ZJH Q10b-T3 写法 → 安装方式（认不得返回 false、不写输出）
+bool asmMountFromKey(const QString& strKey, AsmMount* pOut);
 
 }   // namespace quartz::assembly

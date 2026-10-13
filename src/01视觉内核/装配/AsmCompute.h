@@ -1,7 +1,7 @@
 #pragma once
 // 20261010 ZJH Q1-8 装配计算核心（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.2、裁定 Q1-e）。
 // 纯函数（不碰 Qt 对象以外的状态）：给定每个点的目标 / 对象像点、拍照轴位与标定，算产品偏差 P、平台偏差、运动版 O、绝对目标轴位 A 与超限。
-// 只支持 XYD + 固定相机（其它平台 Q4、随动 Q10）。顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫：
+// 逻辑平台只支持 XYD（物理平台 Q4 在运动输出层换算）；相机安装按每个点的 eCam（20261014 ZJH Q10b-T3 固定 / 随动 / 眼在手上）。顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫：
 //   对象像素 → 平台（各自标定、对象拍照轴位）→ 补偿（Mark 坐标系，N = 2…5）→ 目标像素 → 平台 + 目标轴修正（目标不随平台、A_obj = 对象拍照轴位）
 //   → 求解（N = 1 单点 + 角度；2…5 solveAlign 缺省方式；6…8 刚体最小二乘）→ 输出（a0 = 对象拍照轴位）→ 超限（判 C）
 #include "AsmTypes.h"
@@ -20,6 +20,8 @@ struct AsmPointIn {
     align::Axis3     axis;             // 拍照时的轴位
     align::CalibInfo calib;            // 这个拍照位置的标定
     QString          strPosition;      // 拍照位置名（报错点名用）
+    // 20261014 ZJH Q10b-T3 这个位置相机的安装（换算按它：固定 SepFix / 随动 ShareXY / 眼在手上 ShareXYD；缺省固定）
+    align::CamPlatformType eCam = align::CamPlatformType::SepFix;
 };
 
 // 20261010 ZJH 计算输入

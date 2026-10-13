@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 04:13 - Q10b-T3 随动安装接进装配定义
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibStore.h/.cpp`、`AsmCompute.h`、`AsmPipeline.cpp`、`AsmStepCore.cpp`、`AsmRuntime.cpp`, `src/tests/TestAsmFollowMount.cpp`（新）、`TestAsmDef.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 安装方式末尾追加「眼在手上」（JSON followRot），写法 / 文字公共化（asmMountKey / asmMountFromKey / mountText）；validate 解封随动：一台相机只能一种安装方式（点名相机与两个位置）、随动要 D 轴直接驱动。安装方式 → 换算相机安装（asmCamTypeOf / asmPlatformFor / asmCameraMount）。标定记录加 mount（只在随动时写，写法认不得按坏文件），calibFor 带安装方式、对不上当没标（缺省固定：漏传时随动相机报没标、不会错换算）。换算输入 AsmPointIn 带相机安装，像素换世界逐点按它换；料坐标、标定指纹 / 料指纹按位置的安装方式取标定（指纹不另加字段，设计同步改）。旧用例「随动 Q1 拒绝」翻成解封。用例 7 条；变异 19 处全红。全量 3432 / 3432。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
 ### 03:55 - Q10b-T1/T2 随动换算与标定数学
 - **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignPixelToPlatform.h/.cpp`、`AlignCalib.h/.cpp`, `src/tests/TestAlignPixel.cpp`、`TestAlignCalib.cpp`, `docs/superpowers/research/2026-10-14-q10b-code-survey.md`（新）、`docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`（新）、`docs/superpowers/plans/2026-10-14-q10b-follow-mount.md`（新）
 - **修改类型**: 新增 / 修改

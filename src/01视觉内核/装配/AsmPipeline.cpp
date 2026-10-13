@@ -99,6 +99,13 @@ align::CoordPos imageForCalib(const AsmPointIn& p) {
     return img;                                             // 20261011 ZJH 交回
 }
 
+// 20261014 ZJH Q10b-T3 这个点换算用的平台：工位平台，相机安装换成这个点的（固定 / 随动 / 眼在手上）
+align::PlatformParam platOf(const align::PlatformParam& plat, const AsmPointIn& p) {
+    align::PlatformParam r = plat;   // 20261014 ZJH 拷一份
+    r.eCam = p.eCam;                 // 20261014 ZJH 换成这个点的相机安装
+    return r;                        // 20261014 ZJH 交回
+}
+
 }   // namespace
 
 AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pDetail) {
@@ -136,7 +143,8 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     // 20261011 ZJH ④ 对象像素 → 平台（各自标定、对象拍照轴位；不看畸变，标定只有 H）
     for (const AsmPointIn& o : in.vecObjects) {
         align::CoordPos pos;   // 20261011 ZJH 平台坐标
-        const align::AlignStatus e = align::imageToPlatform(o.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
+        // 20261014 ZJH Q10b-T3 按这个点的相机安装换算
+        const align::AlignStatus e = align::imageToPlatform(o.calib, platOf(in.plat, o), align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(o.strPosition, statusText(e)));
         }
@@ -153,7 +161,8 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     for (int i = 0; i < nN; ++i) {
         const AsmPointIn& t = in.vecTargets.at(i);   // 20261011 ZJH 第 i 个目标
         align::CoordPos pos;                          // 20261011 ZJH 平台坐标
-        align::AlignStatus e = align::imageToPlatform(t.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
+        // 20261014 ZJH Q10b-T3 按这个点的相机安装换算（轴修正照旧：换算出的平台坐标总是相对拍照时的旋转中心）
+        align::AlignStatus e = align::imageToPlatform(t.calib, platOf(in.plat, t), align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(t.strPosition, statusText(e)));
         }
