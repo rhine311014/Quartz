@@ -549,7 +549,9 @@ TEST_CASE("Q10b-T1 follow cameras: ShareXY drops the capture shift, ShareXYD als
             plat.sign = AxisSign{1, -1, nSignD};
             plat.eCam = bRot ? CamPlatformType::ShareXYD : CamPlatformType::ShareXY;
             for (const Axis3& a : arrPose) {
-                CoordPos img = imagePoint(0.0, 0.0, 5.0);
+                // 20261014 ZJH Q10b 评审 A-M4：图里的角度由世界角造——世界角 25° 在相机里 = 25 − φ − θc（相机跟着转了 θc）
+                const double dWorldDeg = 25.0;
+                CoordPos img = imagePoint(0.0, 0.0, dWorldDeg - info.dImageToPlatformDeg - t.turnOf(a, plat, bRot));
                 img.vPos = t.imageOf(vW, a, plat, bRot);
                 for (std::size_t k = 0; k < 4; ++k) img.arrAux[k] = img.vPos + Vec2{10.0 * static_cast<double>(k + 1), 0.0};
                 CoordPos out;
@@ -558,7 +560,7 @@ TEST_CASE("Q10b-T1 follow cameras: ShareXY drops the capture shift, ShareXYD als
                 ALIGN_CHECK_NEAR(vMachine.dX, vW.dX, 1e-9);
                 ALIGN_CHECK_NEAR(vMachine.dY, vW.dY, 1e-9);
                 const double dTurn = t.turnOf(a, plat, bRot);
-                ALIGN_CHECK_NEAR(out.dAngle, 5.0 + dTurn, 1e-12);   // 20261014 ZJH 角度加相机转角
+                ALIGN_CHECK_NEAR(out.dAngle, dWorldDeg, 1e-12);   // 20261014 ZJH 角度换回世界角（加了相机转角）
                 // 20261014 ZJH 辅助点：同一个变换（与主点的差 = R(θc)·L·Δu）
                 const Vec2 vAuxExpect = rotateDeg(Vec2{t.dL[0] * 10.0, t.dL[2] * 10.0}, dTurn);
                 ALIGN_CHECK_NEAR(out.arrAux[0].dX - out.vPos.dX, vAuxExpect.dX, 1e-9);

@@ -190,7 +190,10 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         const QString strWhat = bMulti ? QCoreApplication::translate("AsmToolsCalib", "走位（第 %1 组：%2）").arg(g + 1).arg(camerasOf(vecGroups.at(g)))
                                        : QCoreApplication::translate("AsmToolsCalib", "走位");
         if (!checkReach(vecPlan, strWhat, &strWhy)) return fail(ctx, AsmErr::Config, strWhy);   // 20261012 ZJH A-2
-        if (s.nRefineTimes > 0) {
+        // 20261014 ZJH Q10b 评审 A-M5：这一组全是随动相机——不求精（R6），也就不预检求精角与求精点（原来照样预检，可能把整次标定白白拦下）
+        const bool bGroupRefines = std::any_of(vecGroups.at(g).vecTargets.cbegin(), vecGroups.at(g).vecTargets.cend(),
+                                               [](const AsmCalibTarget& t) { return t.pos.eMount == AsmMount::Fixed; });
+        if (s.nRefineTimes > 0 && bGroupRefines) {
             std::vector<align::Axis3> vecProbe;   // 20261011 ZJH 只为验求精角
             e = asmCalibRefinePlan(axisG, align::Vec2{}, s, def.platform, &vecProbe, &strWhy);
             if (e != AsmErr::None) return fail(ctx, e, strWhy);
@@ -590,8 +593,11 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
         const qint64 nT0 = foundation::nowUs();               // 20261011 ZJH 子步开始
         const QString strKey = AsmCalibStore::keyOf(c.strCamera, eRole);
         align::CalibInfo old;                                 // 20261011 ZJH 改前那份
-        const bool bHave = pRt->calib().calibFor(c.strCamera, eRole, &old, asmCameraMount(def, c.strCamera));   // 20261014 ZJH Q10b-T4 按这台相机此刻的安装方式取改前那份
-        lstBefore << auditText(strKey, bHave, old);
+        // 20261014 ZJH Q10b 评审 B-M5：改前那份不按安装方式过滤（正在被覆盖的就是它），随动标的带上安装方式
+        AsmCalibExtra exOld;                                  // 20261014 ZJH 改前那份的附带（安装方式）
+        pRt->calib().extraFor(c.strCamera, eRole, &exOld);
+        const bool bHave = pRt->calib().calibFor(c.strCamera, eRole, &old, exOld.eMount);
+        lstBefore << auditText(exOld.eMount == AsmMount::Fixed ? strKey : strKey + QStringLiteral("·") + asmMountKey(exOld.eMount), bHave, old);   // i18n: skip（审计）
         pRt->calib().setCalibFor(c.strCamera, eRole, c.info, c.extra);
         lstAfter << auditText(strKey, true, c.info);
         lstKeys << strKey;

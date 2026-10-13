@@ -194,7 +194,7 @@ AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QS
         if (eMount == AsmMount::Follow) {
             const int nD = calibSourceDIndex(def, strCam);
             if (nD < 0) {
-                return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动（随 XY）安装：标 D± 要一个随平台走的 Mark——给它一个对象位置（这种相机不随转角，世界里固定的 Mark 转 D 时在图里不动）").arg(strCam));
+                return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动安装（只随 XY 平移）：标 D± 要一个随平台走的 Mark——给它一个对象位置（这种相机不随转角，世界里固定的 Mark 转 D 时在图里不动）").arg(strCam));
             }
             t.bHasD = true;
             t.posD = def.vecPositions.at(nD);
@@ -281,6 +281,9 @@ AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
 }
 
 QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCamera, bool bTargetFollowsObject) {
+    // 20261014 ZJH Q10b 评审 A-M3：随动 / 眼在手上的相机标的是世界里固定的那一侧（标定点 / 目标 / 料）——有目标位置就总写目标那份，
+    // 「目标沿用对象」只对固定相机有意义（它标的是对象 Mark）
+    if (asmCameraMount(def, strCamera) != AsmMount::Fixed) bTargetFollowsObject = true;
     bool bObj = false;   // 20261012 ZJH 这台相机管对象位置
     bool bTar = false;   // 20261012 ZJH 这台相机管目标位置
     bool bPart = false;  // 20261013 ZJH Q9c-T2 这台相机管料位置
@@ -371,9 +374,19 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
         // 20261014 ZJH Q10b-T4 随动：读回运动换成「固定相机看随平台走的 Mark」的等效走位（固定原样）；随 XY 的 D± 起点是随平台走的那个 Mark 的像
         if (bFollow) mw = align::followEquivalentWalk(mw, asmCamTypeOf(walk.eMount));
         if (walk.eMount == AsmMount::Follow && !walk.bStartD) {
-            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动（随 XY）安装：走位时没拍到随平台走的 Mark 在基准位的像").arg(strCam));
+            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动安装（只随 XY 平移）：走位时没拍到随平台走的 Mark 在基准位的像").arg(strCam));
         }
-        const align::Vec2* pvStartD = walk.bStartD ? &walk.vStartImgD : nullptr;   // 20261014 ZJH D± 起点（空 = 基准像）
+        // 20261014 ZJH Q10b 评审 A-I3：随 XY 的 D± 两步，随平台走的 Mark 在图里几乎不动（< 1 px）——这台相机其实跟着 D 转（装在转台面 / 法兰上），
+        // 按随动标会把旋转中心解到那个 Mark 上、不报奇异，运行时静默差 |B|·Δθ：当场拒、说选眼在手上
+        if (walk.eMount == AsmMount::Follow && walk.bStartD) {
+            const align::Vec2 vPlus = walk.vecImg.at(static_cast<std::size_t>(align::kCalibFitPointCount)) - walk.vStartImgD;       // 20261014 ZJH D+ 那一拍相对起点
+            const align::Vec2 vMinus = walk.vecImg.at(static_cast<std::size_t>(align::kCalibFitPointCount) + 1) - walk.vStartImgD;  // 20261014 ZJH D− 那一拍相对起点
+            if (std::hypot(vPlus.dX, vPlus.dY) < 1.0 && std::hypot(vMinus.dX, vMinus.dY) < 1.0) {
+                return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」像是跟着 D 转（D± 两步随平台走的 Mark 在图里几乎不动）：安装方式请选眼在手上").arg(strCam));
+            }
+        }
+        // 20261014 ZJH D± 起点（空 = 基准像）；20261014 ZJH Q10b 评审 A-N3：只给随 XY（眼在手上的 D± 看的就是九宫格那个 Mark）
+        const align::Vec2* pvStartD = (walk.eMount == AsmMount::Follow && walk.bStartD) ? &walk.vStartImgD : nullptr;
         e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst, &bNotConverged, pvStartD);
         if (e != align::AlignStatus::Ok && bNotConverged) {
             return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」：九宫格各点读回的转角相对走位步长太大，补转角求不出（把 X / Y 步长调大，或让平台 / 机械手走平移时 Rz 稳住）").arg(strCam));
@@ -413,6 +426,22 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
     e = align::evaluateCalibXyd(info, param.poseStep, (walk.nImageW > 0 && walk.nImageH > 0) ? &vSize : nullptr, &eval);
     if (e != align::AlignStatus::Ok) {
         return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」的标定评价算不出（%2）").arg(strCam, statusWord(e)));
+    }
+    // 20261014 ZJH Q10b 评审 A-I1：评价表第 1 行（角度顺逆）、第 5 行（D 走位距离）按「Mark 随平台走、相机不动」写——随动相机另算这两行：
+    // 眼在手上看世界里固定的 Mark，D± 时它在图里反着转（P9 / P10 对调）；随 XY 的 D± 拍的是随平台走的 Mark，起点换成它在基准位的像（代 P11）。其余行照旧
+    if (bFollow) {
+        align::CalibInfo infoEval = info;   // 20261014 ZJH 只为评价改像点的一份
+        if (walk.eMount == AsmMount::FollowRot) std::swap(infoEval.arrObjectImg[9], infoEval.arrObjectImg[10]);
+        else if (walk.bStartD) infoEval.arrObjectImg[11] = walk.vStartImgD;
+        align::CalibEvaluation evalD;   // 20261014 ZJH 换过像点的评价
+        if (align::evaluateCalibXyd(infoEval, param.poseStep, nullptr, &evalD) == align::AlignStatus::Ok) {
+            eval.dRotateCross = evalD.dRotateCross;       // 20261014 ZJH 第 1 行
+            eval.bRotateOk = evalD.bRotateOk;
+            eval.dDMoveRange = evalD.dDMoveRange;         // 20261014 ZJH 第 5 行
+            eval.bDMoveOk = evalD.bDMoveOk;
+            eval.bDChordChecked = evalD.bDChordChecked;
+            eval.dDChordDeg = evalD.dDChordDeg;
+        }
     }
     // 20261011 ZJH ⑤ 逐点残差：九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖；20261012 ZJH Q9b-T1 读回口径按读回位移（vecDst 在 ① 里定）
     std::vector<align::Vec2> vecSrc;   // 20261011 ZJH 像素偏移

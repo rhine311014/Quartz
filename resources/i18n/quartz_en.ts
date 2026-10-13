@@ -2050,6 +2050,10 @@
             <translation>The capture position table is empty; there is no camera to calibrate</translation>
         </message>
         <message>
+            <source>相机「%1」是%2安装：要一个世界里固定的 Mark 来标（加一个标定点：桌面上固定的 Mark，或给它一个目标 / 料位置）</source>
+            <translation>Camera "%1" uses the %2 mount: it needs a world-fixed Mark to calibrate (add a calibration point: a Mark fixed on the table, or give it a target / part position)</translation>
+        </message>
+        <message>
             <source>标定步长要大于 0（X %1 mm、Y %2 mm、D %3°）</source>
             <translation>Calibration steps must be greater than 0 (X %1 mm, Y %2 mm, D %3°)</translation>
         </message>
@@ -2096,6 +2100,18 @@
         <message>
             <source>相机「%1」没有对象位置、也没有标定点，平台走位标不了它（加一个标定点：平台 / 机械手带一个 Mark 进这台相机的视野）</source>
             <translation>Camera "%1" has neither an object position nor a calibration point, so the platform walk cannot calibrate it (add a calibration point: the platform / robot carries a Mark into this camera's view)</translation>
+        </message>
+        <message>
+            <source>相机「%1」是随动安装（只随 XY 平移）：标 D± 要一个随平台走的 Mark——给它一个对象位置（这种相机不随转角，世界里固定的 Mark 转 D 时在图里不动）</source>
+            <translation>Camera "%1" uses the follow mount (XY only): calibrating D± needs a Mark that moves with the stage — give it an object position (this camera does not turn, so a world-fixed Mark does not move in the image when D turns)</translation>
+        </message>
+        <message>
+            <source>相机「%1」是随动安装（只随 XY 平移）：走位时没拍到随平台走的 Mark 在基准位的像</source>
+            <translation>Camera "%1" uses the follow mount (XY only): the walk did not capture the image of the stage-carried Mark at the bench pose</translation>
+        </message>
+        <message>
+            <source>相机「%1」像是跟着 D 转（D± 两步随平台走的 Mark 在图里几乎不动）：安装方式请选眼在手上</source>
+            <translation>Camera "%1" seems to turn with D (the stage-carried Mark hardly moves in the image in the two D± steps): choose the eye-in-hand mount</translation>
         </message>
         <message>
             <source>相机「%1」的标定评价算不出（%2）</source>
@@ -2307,10 +2323,6 @@
             <translation>Robot (text protocol)</translation>
         </message>
         <message>
-            <source>固定</source>
-            <translation>Fixed</translation>
-        </message>
-        <message>
             <source>只拾取</source>
             <translation>Pick only</translation>
         </message>
@@ -2321,14 +2333,6 @@
         <message>
             <source> + 复检</source>
             <translation> + Recheck</translation>
-        </message>
-        <message>
-            <source>随动</source>
-            <translation>Follow</translation>
-        </message>
-        <message>
-            <source>随动安装</source>
-            <translation>Moving-camera mounting</translation>
         </message>
         <message>
             <source>手动（阶段板按钮）</source>
@@ -2751,6 +2755,10 @@
         <message>
             <source>相机「%1」没有标定：视野画不出</source>
             <translation>Camera "%1" has no calibration: the field of view cannot be drawn</translation>
+        </message>
+        <message>
+            <source>相机「%1」是%2安装、还没拍过：视野按零位画（拍过之后按最近一次拍照时的轴位画）</source>
+            <translation>Camera "%1" uses the %2 mount and has not shot yet: its field of view is drawn at the zero pose (after a shot it is drawn at the pose of that camera's last shot)</translation>
         </message>
         <message>
             <source>相机「%1」没有对象那份标定：对象 Mark 画不出</source>
@@ -4418,6 +4426,30 @@
             <translation>Calibration moves</translation>
         </message>
         <message>
+            <source>固定</source>
+            <translation>Fixed</translation>
+        </message>
+        <message>
+            <source>随动</source>
+            <translation>Follow</translation>
+        </message>
+        <message>
+            <source>眼在手上</source>
+            <translation>Eye-in-hand</translation>
+        </message>
+        <message>
+            <source>固定：相机装在机架上，平台带着对象 Mark 走；标定看对象位置（或标定点）</source>
+            <translation>Fixed: the camera is mounted on the frame and the stage carries the object Mark; calibration looks at the object position (or the calibration point)</translation>
+        </message>
+        <message>
+            <source>随动：相机装在 XY 运动部件上（随平台平移、不随转角，只用于 XYθ 平台）；标定九宫格看世界里固定的 Mark（标定点 / 目标 / 料），D± 看随平台走的对象 Mark——两个 Mark 要在同一高度（或用远心镜头），否则旋转中心偏出去；拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位</source>
+            <translation>Follow: the camera is mounted on the XY carriage (moves with the stage, does not turn; XYθ stages only); the calibration grid looks at a world-fixed Mark (calibration point / target / part), D± looks at the stage-carried object Mark — the two Marks must be at the same height (or use a telecentric lens), otherwise the rotation centre is off; the capture pose is reached by the PLC / robot program, vision only reads the axes at the shot</translation>
+        </message>
+        <message>
+            <source>眼在手上：相机装在转台或机械手法兰上（随平台平移也随转角）；标定看世界里固定的 Mark（标定点 / 目标 / 料）；拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位</source>
+            <translation>Eye-in-hand: the camera is mounted on the rotary table or the robot flange (moves and turns with the stage); calibration looks at a world-fixed Mark (calibration point / target / part); the capture pose is reached by the PLC / robot program, vision only reads the axes at the shot</translation>
+        </message>
+        <message>
             <source>目标</source>
             <translation>target</translation>
         </message>
@@ -4752,6 +4784,26 @@
             <translation>Pick only has no recheck section</translation>
         </message>
         <message>
+            <source>要重标：现有那份是按「%1」安装标的（安装方式改了，对不上）——%2</source>
+            <translation>Recalibrate: the existing one was calibrated with the %1 mount (the mount has changed, it does not match) — %2</translation>
+        </message>
+        <message>
+            <source>不能这样标：%1安装要一个世界里固定的 Mark——在第 1 步加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置</source>
+            <translation>Cannot calibrate this way: the %1 mount needs a world-fixed Mark — add a calibration point in step 1 (a Mark fixed on the table), or give it a target / part position</translation>
+        </message>
+        <message>
+            <source>不能这样标：随动（只随 XY 平移）标 D± 还要一个随平台走的对象位置</source>
+            <translation>Cannot calibrate this way: a follow (XY only) camera also needs a stage-carried object position to calibrate D±</translation>
+        </message>
+        <message>
+            <source>未做（随动：九宫格用「%1」、D± 用「%2」标）</source>
+            <translation>Not done (follow: grid with "%1", D± with "%2")</translation>
+        </message>
+        <message>
+            <source>未做（眼在手上：用「%1」标）</source>
+            <translation>Not done (eye-in-hand: calibrated with "%1")</translation>
+        </message>
+        <message>
             <source>%1 · %2</source>
             <translation>%1 · %2</translation>
         </message>
@@ -4796,8 +4848,12 @@
             <translation>Hand-eye calibration</translation>
         </message>
         <message>
-            <source>眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；相机装在机械手上（眼在手上）以后提供</source>
-            <translation>Eye-to-hand: the calibration above is the hand-eye calibration (robot stages fit the read-back axes); cameras mounted on the robot (eye-in-hand) come later</translation>
+            <source>眼在手上（%1）：上面这几台相机的标定就是手眼标定（手眼偏置 = 标定里的 B，按世界里固定的 Mark 标）；眼在手外的相机：上面的标定就是手眼标定</source>
+            <translation>Eye-in-hand (%1): the calibration of these cameras above is the hand-eye calibration (hand-eye offset = B in the calibration, calibrated on a world-fixed Mark); eye-to-hand cameras: the calibration above is the hand-eye calibration</translation>
+        </message>
+        <message>
+            <source>眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上：第 1 步把那台相机的安装选「眼在手上」，上面的标定看世界里固定的 Mark</source>
+            <translation>Eye-to-hand: the calibration above is the hand-eye calibration (a robot stage fits the read-back axes); eye-in-hand: in step 1 set that camera's mount to "Eye-in-hand" and the calibration above looks at a world-fixed Mark</translation>
         </message>
         <message>
             <source>先试跑一次（只拍照与计算，不下发运动）</source>
@@ -5018,10 +5074,6 @@
             <translation>%1: unknown role "%2" (target / object / calib / part)</translation>
         </message>
         <message>
-            <source>%1 的安装方式「%2」不认识（fixed / follow）</source>
-            <translation>%1: unknown mount "%2" (fixed / follow)</translation>
-        </message>
-        <message>
             <source>%1 的挂法「%2」不认识（affect / record）</source>
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
         </message>
@@ -5032,6 +5084,18 @@
         <message>
             <source>sync.mode 只认 io（硬触发同步）或 soft（并行软触发）：「%1」</source>
             <translation>sync.mode only accepts io (hardware sync) or soft (parallel software trigger): "%1"</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」（相机「%2」）是%3安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）——把这台相机的安装改回固定，或在方案的 platform 段把 D 轴改成直接驱动</source>
+            <translation>Capture position "%1" (camera "%2") uses the %3 mount: it needs a directly driven D axis (a line-driven D reads stroke, which cannot be turned into the camera turn) — set this camera back to the fixed mount, or make D directly driven in the platform section of the solution</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是随动安装（只随 XY 平移、不随转角）：运控平台是%2，装在运动部件上的相机都会跟着转——请选眼在手上</source>
+            <translation>Capture position "%1" uses the follow mount (XY only, no turn): the motion stage is %2, where a camera on a moving part always turns with it — choose eye-in-hand</translation>
+        </message>
+        <message>
+            <source>相机「%1」是随动安装（只随 XY 平移）：标 D± 要一个随平台走的对象位置——给这台相机一个对象位置，或改成眼在手上 / 固定（只拾取的工位没有对象位置：随动相机请选眼在手上）</source>
+            <translation>Camera "%1" uses the follow mount (XY only): calibrating D± needs a stage-carried object position — give this camera an object position, or make it eye-in-hand / fixed (a pick-only station has no object position: use eye-in-hand there)</translation>
         </message>
         <message>
             <source>运控平台（%1）的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）</source>
@@ -5106,10 +5170,6 @@
             <translation>Photo position "%1": point %2 is out of range (1–8)</translation>
         </message>
         <message>
-            <source>拍照位置「%1」是随动安装：随动的换算放在 Q10，Q1 只支持固定安装</source>
-            <translation>Photo position "%1" uses a moving mount: moving mounts come in Q10, Q1 supports fixed mounts only</translation>
-        </message>
-        <message>
             <source>拍照位置「%1」没有位置工位名</source>
             <translation>Photo position "%1" has no position station</translation>
         </message>
@@ -5136,6 +5196,10 @@
         <message>
             <source>运动输出方式「%1」不认识（none / sim / plc / robot）</source>
             <translation>Unknown motion output kind "%1" (none / sim / plc / robot)</translation>
+        </message>
+        <message>
+            <source>%1 的安装方式「%2」不认识（fixed / follow / followRot）</source>
+            <translation>%1: mount "%2" is not recognised (fixed / follow / followRot)</translation>
         </message>
         <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
@@ -5168,6 +5232,10 @@
         <message>
             <source>拍照位置「%1」的标定基准位不是有限数</source>
             <translation>The calibration base pose of shot position "%1" is not a finite number</translation>
+        </message>
+        <message>
+            <source>相机「%1」的拍照位置安装方式不一致（「%2」是%3、「%4」是%5）：一台相机只能一种安装方式</source>
+            <translation>The capture positions of camera "%1" have different mounts ("%2" is %3, "%4" is %5): a camera can have only one mount</translation>
         </message>
         <message>
             <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
@@ -10759,10 +10827,6 @@
             <translation>Needs pixels converted to physical coordinates: calibrate first</translation>
         </message>
         <message>
-            <source>这个位置的 Mark 不随平台走（目标位置，或相机随动）：走位三步请选对象位置</source>
-            <translation>The Mark of this position does not move with the stage (target position, or camera mounted on the moving part): pick an object position for the three motion steps</translation>
-        </message>
-        <message>
             <source>要标定板：装配用九点标定，不用板</source>
             <translation>Needs a calibration plate: assembly uses nine-point calibration, no plate</translation>
         </message>
@@ -10853,6 +10917,10 @@
         <message>
             <source># 精度体检报告：%1</source>
             <translation># Precision check report: %1</translation>
+        </message>
+        <message>
+            <source>这个位置的 Mark 不随平台走（目标位置，或相机随动）：走位三步请选固定相机的对象位置或标定点</source>
+            <translation>The Mark of this position does not move with the stage (a target position, or a follow camera): for the three walk steps choose an object position or calibration point of a fixed camera</translation>
         </message>
         <message>
             <source>- 时间：%1 ～ %2</source>
@@ -17343,8 +17411,8 @@ Not available now: %1</translation>
             <translation>Calibration point</translation>
         </message>
         <message>
-            <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
-            <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0). This Mark must be at the same height as the Mark this camera shoots in production</translation>
+            <source>标定点：只在标定走位时拍、不配对（点号 0）。固定相机：平台 / 机械手带进这台相机视野的 Mark；随动 / 眼在手上的相机：桌面上固定的 Mark，平台 / 机械手带着相机过去看它。这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
+            <translation>Calibration point: shot only in the calibration walk, not paired (point 0). Fixed camera: a Mark the stage / robot brings into this camera's view; follow / eye-in-hand camera: a Mark fixed on the table that the stage / robot carries the camera to. This Mark must be at the same height as the Mark this camera shoots in production</translation>
         </message>
         <message>
             <source>料</source>
@@ -17353,18 +17421,6 @@ Not available now: %1</translation>
         <message>
             <source>料：料盘相机拍的料 Mark（料在世界里固定、不随平台），只在拾取段拍、不配对；点号是 Mark 序号 1–2</source>
             <translation>Part: the part Mark snapped by the tray camera (the part is fixed in the world, it does not ride the platform), snapped only in the pick section, not paired; the point is the Mark index 1–2</translation>
-        </message>
-        <message>
-            <source>固定</source>
-            <translation>Fixed</translation>
-        </message>
-        <message>
-            <source>随动</source>
-            <translation>Follow</translation>
-        </message>
-        <message>
-            <source>随动安装（相机装在运动轴上）在 Q10 做</source>
-            <translation>Follow mounting (camera on a motion axis) comes in Q10</translation>
         </message>
         <message>
             <source>改动停手后生效…</source>
@@ -17822,10 +17878,6 @@ Not available now: %1</translation>
             <translation>Capture positions</translation>
         </message>
         <message>
-            <source>安装方式</source>
-            <translation>Mounting</translation>
-        </message>
-        <message>
             <source>PLC 命令字走的通信通道</source>
             <translation>Comm channel for the PLC command words</translation>
         </message>
@@ -17954,6 +18006,10 @@ Not available now: %1</translation>
             <translation>Pick teach</translation>
         </message>
         <message>
+            <source>安装</source>
+            <translation>Mount</translation>
+        </message>
+        <message>
             <source>并行软触发：一拍的相机同时戳（各相机的帧时刻差约一次触发调用）。
 IO 硬触发同步：视觉的一根 IO 输出线接到全部相机的触发输入，上膛之后打一个脉冲、同一刻曝光——这根线只能由视觉驱动（别的触发源接在上面会被当成这一拍）；相机用哪根触发线在设备窗口配</source>
             <translation>Parallel software trigger: the cameras of a shot are triggered at the same time (their frame times differ by about one trigger call).
@@ -17982,10 +18038,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>连机械手控制器的文本通道</source>
             <translation>The text channel to the robot controller</translation>
-        </message>
-        <message>
-            <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
-            <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0). This Mark must be at the same height as the Mark this camera shoots in production</translation>
         </message>
         <message>
             <source>料</source>
@@ -18020,16 +18072,8 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
-            <source>没有能标的相机：动作 6 走位看的是对象位置或标定点的 Mark——先在第 1 步给相机配一个对象位置或标定点</source>
-            <translation>No camera can be calibrated: the action 6 walk looks at the Mark of an object position or a calibration point — first give a camera an object position or a calibration point in step 1</translation>
-        </message>
-        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
-        </message>
-        <message>
-            <source>一次走完全部能标的相机（对象位置或标定点）</source>
-            <translation>Walk every camera that can be calibrated in one go (object positions or calibration points)</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -18244,6 +18288,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Calibration point</translation>
         </message>
         <message>
+            <source>标定点：只在标定走位时拍、不配对（点号 0）。固定相机：平台 / 机械手带进这台相机视野的 Mark；随动 / 眼在手上的相机：桌面上固定的 Mark，平台 / 机械手带着相机过去看它。这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
+            <translation>Calibration point: shot only in the calibration walk, not paired (point 0). Fixed camera: a Mark the stage / robot brings into this camera's view; follow / eye-in-hand camera: a Mark fixed on the table that the stage / robot carries the camera to. This Mark must be at the same height as the Mark this camera shoots in production</translation>
+        </message>
+        <message>
+            <source>相机「%1」的另 %2 个位置也改成了%3（一台相机只能一种安装方式）</source>
+            <translation>The other %2 position(s) of camera "%1" were changed to %3 as well (a camera can have only one mount)</translation>
+        </message>
+        <message>
             <source>标定点不配对：点号固定 0</source>
             <translation>A calibration point is not paired: its point number is fixed at 0</translation>
         </message>
@@ -18358,6 +18410,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>标定进行中…</source>
             <translation>Calibrating…</translation>
+        </message>
+        <message>
+            <source>一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）</source>
+            <translation>Walk all cameras in one go (fixed camera: calibration point or object position; follow / eye-in-hand: a world-fixed Mark)</translation>
         </message>
         <message>
             <source>试跑中：还剩 %1 次</source>

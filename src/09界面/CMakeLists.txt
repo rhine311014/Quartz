@@ -70,6 +70,7 @@ add_library(quartz_ui STATIC
     装配/AsmTracePanel.h
     装配/AsmTracePanel.cpp
     # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）
+    # 20261014 ZJH Q10b 更正：安装三项都能选、按相机联动
     装配/AsmPositionTable.h
     装配/AsmPositionTable.cpp
     # 20261011 ZJH Q2e-T5 新建装配工位向导：组合根钩子与向导模型（纯逻辑：步骤、草稿定义、工步预览、标定行、试跑汇总，见 TestAsmWizardModel.cpp）

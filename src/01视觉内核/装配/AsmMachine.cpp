@@ -88,6 +88,31 @@ void addFov(const AssemblyDef& def, const QString& strCam, AsmRole eRole, const 
     pScene->vecFov.push_back(f);
 }
 
+// 20261014 ZJH Q10b 评审 A-M1 / B-I7：这台相机最近一次拍照时的轴位——引擎变量里这台相机各位置的有效 Mark（目标 / 对象 / 料）中拍照时刻最晚那个的轴位；
+// 一个都没有返回 false（原来取工位最后一拍的 axisCurrent：混装时眼在手上的视野画到上看相机那边，框不住自己拍的 Mark）
+bool lastShotAxisOf(const AssemblyDef& def, const AsmVarsData* pVars, const QString& strCam, align::Axis3* pOut) {
+    if (!pVars) return false;   // 20261014 ZJH 没有引擎变量
+    bool bAny = false;          // 20261014 ZJH 找到过
+    qint64 nBestMs = 0;         // 20261014 ZJH 最晚的拍照时刻
+    // 20261014 ZJH 扫一种用途的 Mark 表
+    auto take = [&](const QMap<int, AsmMark>& map, AsmRole eRole) {
+        for (auto it = map.cbegin(); it != map.cend(); ++it) {
+            const AsmMark& m = it.value();
+            if (!m.bValid) continue;                                  // 20261014 ZJH 没拍到 / 作废
+            const AsmPosition* pPos = def.position(eRole, it.key());  // 20261014 ZJH 这个点这个用途的位置
+            if (!pPos || pPos->strCamera != strCam) continue;         // 20261014 ZJH 别的相机
+            if (bAny && m.nTsMs < nBestMs) continue;                  // 20261014 ZJH 更早的
+            *pOut = m.axis;
+            nBestMs = m.nTsMs;
+            bAny = true;
+        }
+    };
+    take(pVars->mapTargets, AsmRole::Target);
+    take(pVars->mapObjects, AsmRole::Object);
+    take(pVars->mapParts, AsmRole::Part);
+    return bAny;   // 20261014 ZJH 交回
+}
+
 // 20261012 ZJH 相机视野：按位置表里相机第一次出现的顺序；每台相机对象那份（只有目标那份就用目标的），目标那份不同时另画
 void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
     const AssemblyDef& def = *in.pDef;
@@ -95,10 +120,11 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
     for (const AsmPosition& p : def.vecPositions) {
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
-    // 20261014 ZJH Q10b-T6 随动相机的视野按最近一次拍照时的轴位画（还没拍过 = 零位，说明里点一句）
-    const align::Axis3 axisNow = in.pVars ? in.pVars->axisCurrent : align::Axis3{};
     for (const QString& strCam : lstCams) {
         const AsmMount eMount = asmCameraMount(def, strCam);   // 20261014 ZJH Q10b-T6 这台相机的安装方式
+        // 20261014 ZJH Q10b-T6 随动相机的视野按这台相机最近一次拍照时的轴位画（还没拍过 = 零位，说明里点一句；20261014 ZJH 评审 A-M1 / B-I7 / B-I8）
+        align::Axis3 axisNow;                                                                    // 20261014 ZJH 画视野用的轴位
+        const bool bShot = eMount != AsmMount::Fixed && lastShotAxisOf(def, in.pVars, strCam, &axisNow);   // 20261014 ZJH 拍过
         align::CalibInfo infoObj, infoTar;   // 20261012 ZJH 两份标定
         AsmCalibExtra exObj, exTar;          // 20261012 ZJH 两份附带
         // 20261014 ZJH Q10b-T6 按安装方式取（对不上 = 没有）
@@ -134,7 +160,7 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
         if (bObj) addFov(def, strCam, AsmRole::Object, infoObj, exObj, positionsOf(true, bShared), axisNow, pScene);
         if (bTar && !bShared) addFov(def, strCam, AsmRole::Target, infoTar, exTar, positionsOf(false, true), axisNow, pScene);
         // 20261014 ZJH Q10b-T6 随动相机还没拍过：视野是零位那一刻的
-        if ((bObj || bTar) && eMount != AsmMount::Fixed && !in.pVars) {
+        if ((bObj || bTar) && eMount != AsmMount::Fixed && !bShot) {
             pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」是%2安装、还没拍过：视野按零位画（拍过之后按最近一次拍照时的轴位画）").arg(strCam, mountText(eMount));
         }
         // 20261012 ZJH 缺的那一份点名（这台相机管那种位置时才说）

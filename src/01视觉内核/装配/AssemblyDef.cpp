@@ -800,10 +800,24 @@ bool AssemblyDef::validate(QString* pErr) const {
                                       .arg(p.strCamera, q.strName, mountText(q.eMount), p.strName, mountText(p.eMount)));
             }
         }
-        // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动
+        // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动（20261014 ZJH Q10b 评审 B-M4：点名相机、说去哪里改）
         if (p.eMount != AsmMount::Fixed && platform.eDDrive != align::DDriveType::Direct) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是%2安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）")
-                                  .arg(p.strName, mountText(p.eMount)));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」（相机「%2」）是%3安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）——"
+                                                                         "把这台相机的安装改回固定，或在方案的 platform 段把 D 轴改成直接驱动")
+                                  .arg(p.strName, p.strCamera, mountText(p.eMount)));
+        }
+        // 20261014 ZJH Q10b 评审 A-I3：UVW / θXY / 机械手平台上没有「只平移不转」的部件——装在运动部件上的相机都跟着转，随动（只随 XY）在几何上不成立；
+        // 选错时标定不报错、换算静默差 |B|·Δθ。直角坐标机械手（相机在 Z 滑台、Rz 在它下面）要放行时再改
+        if (p.eMount == AsmMount::Follow && stage.eKind != align::StageKind::Xyd) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是随动安装（只随 XY 平移、不随转角）：运控平台是%2，装在运动部件上的相机都会跟着转——请选眼在手上")
+                                  .arg(p.strName, asmStageKindName(stage)));
+        }
+        // 20261014 ZJH Q10b 评审 B-I5：随动（只随 XY）的相机标 D± 要一个随平台走的对象位置——没有就永远标不了（标定点对随动相机是世界里固定的 Mark，帮不上）
+        if (p.eMount == AsmMount::Follow
+            && std::none_of(vecPositions.cbegin(), vecPositions.cend(), [&p](const AsmPosition& q) { return q.strCamera == p.strCamera && q.eRole == AsmRole::Object; })) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "相机「%1」是随动安装（只随 XY 平移）：标 D± 要一个随平台走的对象位置——给这台相机一个对象位置，或改成眼在手上 / 固定"
+                                                                         "（只拾取的工位没有对象位置：随动相机请选眼在手上）")
+                                  .arg(p.strCamera));
         }
     }
     // 20261012 ZJH Q9b-T2 ④b 标定点：一台相机至多一个；只有标定点、没有目标 / 对象位置的相机拒（标了也没人用）

@@ -3,6 +3,7 @@
 // 20261010 ZJH Q1-14 拍照位置表（设计 §6）：阶段板下方可折叠的一张表——位置名 / 相机 / 用途 / 点号 / 安装 / 位置工位（只读）。
 //
 // 增删行（1–16，到边界按钮灰）；随动不可选（随动安装在 Q10）。20261013 ZJH Q9c-T6 有拾取段时用途多一个「料」（点号 = Mark 序号 1–2）。
+// 20261014 ZJH Q10b 更正：安装三项（固定 / 随动 / 眼在手上）都能选，改一行同一台相机的别的行跟着换；单元格控件不吃没焦点的滚轮。
 // 改了就生效（不要「应用」按钮，用户 10-04）：
 // 停手 0.8 s 校验，合法就经 fnApply 重生成主干、增删位置工位（组合根随后全量重装，改表本身记审计）；
 // 不合法标红说原因、等接着改——中间态必然不合法（加了一行目标、它的对象还没配上）。
@@ -60,6 +61,7 @@ public:
     bool followSelectable(int nRow) const;             // 安装下拉里「随动」能不能选（20261014 ZJH Q10b-T6 起恒真）
     bool setMount(int nRow, assembly::AsmMount eMount);   // 20261014 ZJH Q10b-T6 选安装方式（按相机联动）
     assembly::AsmMount mountOf(int nRow) const;           // 20261014 ZJH Q10b-T6 安装下拉此刻选的（没有这一行 = 固定）
+    QWidget* cellWidgetForTest(int nRow, int nCol) const;  // 20261014 ZJH Q10b 评审 B-I3 用例口子：某一格的控件（发合成滚轮）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字
     bool applyNow();                                   // 停手定时器到点同一条路：校验 → 应用

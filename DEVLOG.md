@@ -2,6 +2,17 @@
 
 ## [2026-10-14]
 
+### 07:05 - Q10b 评审修正与收尾
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AssemblyDef.h/.cpp`、`AsmMachine.h/.cpp`、`AsmTypes.cpp`, `src/01视觉内核/体检/PrecisionCheck.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`、`src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAlignPixel.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestAsmDef.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0020-*.md`（新）, `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`（新）、设计、计划, `docs/superpowers/screenshots/2026-10-14-q10b-*.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: T7 收尾：译文、术语（安装方式三种、手眼偏置、标定点在随动相机下的意思）、ADR 0020、截图两张（向导「安装」列、装配页位置表）。整分支评审两位（A 内核 0 严重 4 重要 5 次要；B 界面 1 严重 8 重要 11 次要）逐条核实后修：
+  随动相机的评价表第 1 / 5 行另算（眼在手上 P9 / P10 对调、随 XY 用 D± 起点像代 P11，A-I1）；向导第 3 步按安装方式认标定、对不上说要重标（B-S1 / A-I2）；随 XY 只用于 XYθ 且这台相机要有对象位置，装在转台面上却选随 XY 的求解当场拒（A-I3 / B-I5）；
+  机台示意随动相机的视野按这台相机最近一拍、没拍过说明（A-M1 / B-I7 / B-I8）；随动相机总写目标那份（A-M3）；全随动的标定组不预检求精（A-M5）；换模板 / 开关拾取时行跟相机的安装方式（B-I1）；装配页位置表加一行跟相机、单元格控件守滚轮（B-I2 / B-I3）；
+  第 3 步「全部开始」与走位同规则（B-I4）；标定点说明分两种相机（B-I6）；安装说明写同一高度与拍照位姿不归视觉（A-I4 / B-M1）；手眼标定行点名眼在手上的相机（B-M3）；报错叫法统一、D 直驱报错给出路、审计记改前那份、体检说法、旧注释与用例名（B-M2 / M4 / M5 / M6 / M8）；向导联动别的行时说一声（B-M11）。
+  标定文件回退缺口、随 XY 两个 Mark 的高度差写成已知代价（A-M2 / A-I4）。评审修正用例新增 6 条、改 9 处；变异 18 处全红（U8「安装下拉不守滚轮」起初存活——用例朝动不了的方向滚，改成向上滚后转红）。
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3449 / 3449（第一遍闸门撞见 Q2e 向导场景红——第 3 步判门一度改成「全部能标才放行」，退回「有一台能标就放行」后重跑两遍全绿）；i18n 已译 7576 / 未译 0 / 漏包 0（插件显示串未动）；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
 ### 05:28 - Q10b-T6 机台示意体检与界面
 - **修改文件**: `src/01视觉内核/装配/AsmMachine.cpp`、`AsmTypes.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmCreate.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestPrecisionWiring.cpp`
 - **修改类型**: 新增 / 修改

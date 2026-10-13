@@ -2,6 +2,7 @@
 // 20261010 ZJH Q1 装配工位定义（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）。
 // 装配工位就是一个普通工位：定义存在 StationDef::extra["assembly"]，StationDef 已把未知键原样往返，不改它的序列化。
 // 读入（fromJson）只管类型与写法认不认得；规则（拍照位置表 1–16、点号配对、随动 Q10……）归 validate，错误文字点名到位置或点号
+// 20261014 ZJH Q10b 更正：随动已解封——一台相机一种安装、随动要 D 直驱、随 XY 只用于 XYθ 且要有对象位置
 #include "AsmTypes.h"
 #include "AlignOutput.h"  // align::AxisMoveLimit（超限上下限）
 #include "AlignStage.h"   // 20261011 ZJH Q4 align::StageParam（运控平台构型：XYθ / UVW / θXY）

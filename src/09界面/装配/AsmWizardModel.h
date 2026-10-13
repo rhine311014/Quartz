@@ -137,7 +137,7 @@ public:
     // ---- 选项目录（带能不能选与出处）----
     QVector<assembly::AsmChoice> templateChoices() const;
     QVector<assembly::AsmChoice> platformChoices() const;
-    QVector<assembly::AsmChoice> mountChoices() const;
+    QVector<assembly::AsmChoice> mountChoices() const;   // 20261014 ZJH Q10b 评审 B-M8：工位级按钮删了之后只给用例核目录（安装下拉直接用 mountText / mountTip）
     QVector<assembly::AsmChoice> triggerChoices() const;
     QVector<assembly::AsmChoice> motionChoices() const;
     QVector<assembly::AsmChoice> syncChoices() const;   // 20261013 ZJH Q10a-T6

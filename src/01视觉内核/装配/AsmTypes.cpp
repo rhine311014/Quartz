@@ -86,9 +86,12 @@ QString mountTip(AsmMount eMount) {
     case AsmMount::Fixed:
         return QCoreApplication::translate("AsmTypes", "固定：相机装在机架上，平台带着对象 Mark 走；标定看对象位置（或标定点）");
     case AsmMount::Follow:
-        return QCoreApplication::translate("AsmTypes", "随动：相机装在 XY 运动部件上（随平台平移、不随转角）；标定九宫格看世界里固定的 Mark（标定点 / 目标 / 料），D± 看随平台走的对象 Mark");
+        // 20261014 ZJH Q10b 评审 A-I4 / B-M1：两个 Mark 要同一高度；拍照位姿不归视觉
+        return QCoreApplication::translate("AsmTypes", "随动：相机装在 XY 运动部件上（随平台平移、不随转角，只用于 XYθ 平台）；标定九宫格看世界里固定的 Mark（标定点 / 目标 / 料），"
+                                                       "D± 看随平台走的对象 Mark——两个 Mark 要在同一高度（或用远心镜头），否则旋转中心偏出去；拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位");
     case AsmMount::FollowRot:
-        return QCoreApplication::translate("AsmTypes", "眼在手上：相机装在转台或机械手法兰上（随平台平移也随转角）；标定看世界里固定的 Mark（标定点 / 目标 / 料）");
+        return QCoreApplication::translate("AsmTypes", "眼在手上：相机装在转台或机械手法兰上（随平台平移也随转角）；标定看世界里固定的 Mark（标定点 / 目标 / 料）；"
+                                                       "拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位");
     }
     return QString();   // 20261014 ZJH 越界整数
 }

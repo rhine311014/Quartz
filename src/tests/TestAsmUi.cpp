@@ -11,7 +11,8 @@
 //            卡片状态与逐行细节、最近结果 OK
 //   switch   调机态在装配工位与普通工位之间来回切：阶段板 / 画布按工位换，切回来照样在
 //   lock     装配工位的主干锁定：流程清单删 / 改名 / 移动 / 停用都不改方案，编辑器顶栏说明原因
-//   table    拍照位置表（Q1-14）：四行、随动不可选并提示 Q10；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
+//   table    拍照位置表（Q1-14）：四行、随动能选（20261014 ZJH Q10b 翻锚点，原「不可选并提示 Q10」）；换相机 → 停手应用（经 fnApplyTable：方案里的表、主干、审计跟上）；
+//   tablemount / wizardmount  20261014 ZJH Q10b-T6：装配页位置表与向导第 1 步的「安装」列（按相机联动、加一行跟相机、滚轮守卫、联动提示、窗口不撑宽）；
 //            改成不合法（点 1 两个对象）→ 不应用、说原因；改回与方案一致 → 不重复应用；加到 16 行「加一行」灰、删到 1 行「删这一行」灰
 //   inspector（20261011 ZJH Q2a-T8）右栏多一页「检查器」；拍目标 → 拍对象 → 计算之后点「补偿」卡片：检查器跟上、上次输入 / 输出有行；
 //            重放差异为空；改补偿组（组 1 有补偿量）后重放差异点名补偿量、参数表标出改过的键；装配告警显示在动作条下（Q1 M2）；
@@ -1372,9 +1373,26 @@ int scenarioTableMount() {
     expect(dSol.vecPositions.size() == 4 && dSol.vecPositions[0].eMount == qa::AsmMount::FollowRot && dSol.vecPositions[1].eMount == qa::AsmMount::FollowRot
                && dSol.vecPositions[2].eMount == qa::AsmMount::Fixed,
            "solution has camera 1 eye-in-hand only");
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH 设了就存截图（位置表展开）
+    if (!strShotDir.isEmpty()) {
+        pTable->setExpanded(true);
+        pump(200);
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q10b-table-mount.png"));   // 20261014 ZJH 装配页位置表：相机1 两行眼在手上
+    }
     // 20261014 ZJH 第 3 行换到相机1：跟眼在手上（不然一台相机两种安装，校验会拒）
     expect(pTable->setCamera(2, QStringLiteral("相机1")), "row 3 moved to camera 1");
     expect(pTable->mountOf(2) == qa::AsmMount::FollowRot, "row 3 takes camera 1's mount");
+    // 20261014 ZJH Q10b 评审 B-I3：安装下拉不吃没焦点的滚轮（滚一格就把整台相机换掉、停手生效）
+    QWidget* pMountCell = pTable->cellWidgetForTest(1, AsmPositionTable::ColMount);
+    expect(pMountCell != nullptr, "row 2 mount combo");
+    if (pMountCell) wheelOnce(pMountCell, 120);   // 20261014 ZJH 向上滚一格（眼在手上是最后一项，向下滚本来就动不了）
+    pump(50);
+    expect(pTable->mountOf(1) == qa::AsmMount::FollowRot, "wheel does not change the mount");
+    // 20261014 ZJH Q10b 评审 B-I2：相机2（只剩对象2）改随动，再加一行（跟上一行在相机2）——新行也是随动
+    expect(pTable->setMount(3, qa::AsmMount::Follow), "row 4 (camera 2) set to follow");
+    expect(pTable->addRow(), "add a row");
+    expect(pTable->rowCount() == 5 && pTable->mountOf(4) == qa::AsmMount::Follow, "new row takes camera 2's mount");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -1425,6 +1443,8 @@ int scenarioWizardMount() {
     expect(pWiz->setMountUi(0, qa::AsmMount::FollowRot), "row 1 set to eye-in-hand");
     pump(50);
     expect(pWiz->mountUi(1) == qa::AsmMount::FollowRot, "row 2 combo follows");
+    // 20261014 ZJH Q10b 评审 B-M11：远处的行跟着换了要说一声
+    expect(pWiz->messageText().contains(QStringLiteral("另 1 个位置")), "message says the other row changed too", pWiz->messageText());
     expect(pWiz->model().def().vecPositions.at(1).eMount == qa::AsmMount::FollowRot, "row 2 draft follows");
     expect(pWiz->mountUi(2) == qa::AsmMount::Fixed, "camera 2 row untouched");
     auto* pCam2 = qobject_cast<QComboBox*>(pWiz->positionCellWidget(2, 1));
@@ -4819,7 +4839,7 @@ TEST_CASE("Q1-13 调机态在装配工位与普通工位之间切换：阶段板
     CHECK(strOut.contains(QStringLiteral("PASS switch")));
 }
 
-TEST_CASE("Q1-14 拍照位置表：随动不可选（Q10）；换相机停手即生效（方案的表、主干、审计跟上）；不合法不应用并说原因；改回一致不重复应用；1–16 行边界按钮灰") {
+TEST_CASE("Q1-14 拍照位置表：随动能选（Q10b 起）；换相机停手即生效（方案的表、主干、审计跟上）；不合法不应用并说原因；改回一致不重复应用；1–16 行边界按钮灰") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("table"), &strOut);
     INFO(strOut.toStdString());

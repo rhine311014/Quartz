@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2e-T6 调机态第三页「新建装配工位」4 步向导（见头文件）
 #include "AsmWizardPage.h"
 
+#include "AsmCalibCore.h"    // 20261014 ZJH Q10b 评审 B-I4：asmCalibTargets（第 3 步判门与走位同规则）
 #include "AsmCreate.h"       // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
 #include "AsmStageBoard.h"   // 第 2 步那块阶段板
 #include "AsmTrunk.h"        // assembly::positionStationName
@@ -1309,7 +1310,9 @@ void AsmWizardPage::rebuildPositionTable() {
         // 20261012 ZJH Q9b-T3 标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对
         pRole->addItem(tr("标定点"), static_cast<int>(assembly::AsmRole::Calib));
         // 20261013 ZJH Q9b 评审 B-I3：写明同一高度
-        pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度"),
+        // 20261014 ZJH Q10b 评审 B-I6：固定与随动相机下标定点的意思相反，两种都写
+        pRole->setItemData(2, tr("标定点：只在标定走位时拍、不配对（点号 0）。固定相机：平台 / 机械手带进这台相机视野的 Mark；随动 / 眼在手上的相机：桌面上固定的 Mark，"
+                                 "平台 / 机械手带着相机过去看它。这个 Mark 要和这台相机生产时拍的 Mark 在同一高度"),
                            Qt::ToolTipRole);
         // 20261013 ZJH Q9c-T6 料：有拾取段才列（没有拾取段的料行校验通不过，也拍不到）
         if (m_model.def().hasPick()) {
@@ -1351,7 +1354,7 @@ void AsmWizardPage::rebuildPositionTable() {
         });
         m_pTable->setCellWidget(i, 3, pPt);
         syncPointSpin(i);
-        // 20261014 ZJH Q10b-T6 安装（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §5、裁定 Q10b-R11）：
+        // 20261014 ZJH Q10b-T6 安装（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §6、裁定 Q10b-R11）：
         // 固定 / 随动 / 眼在手上，按相机联动——改一行，这台相机的别的行跟着换（只改选中项，不重摆表）
         auto* pMount = new QComboBox(m_pTable);
         guardWheel(pMount);   // 20261014 ZJH 滚表时指针扫过不换安装方式
@@ -1362,7 +1365,13 @@ void AsmWizardPage::rebuildPositionTable() {
         pMount->setCurrentIndex(std::max(0, pMount->findData(static_cast<int>(p.eMount))));
         connect(pMount, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i, pMount](int) {
             if (m_bSyncing) return;
-            m_model.setCameraMount(i, static_cast<assembly::AsmMount>(pMount->currentData().toInt()));   // 20261014 ZJH 这台相机全部换
+            const auto eMount = static_cast<assembly::AsmMount>(pMount->currentData().toInt());   // 20261014 ZJH 选的安装方式
+            const int nChanged = m_model.setCameraMount(i, eMount);                                   // 20261014 ZJH 这台相机全部换
+            // 20261014 ZJH Q10b 评审 B-M11：远处几行也跟着换了——说一声（表长要滚动时看不见）
+            if (nChanged > 1) {
+                const QString strCam = m_model.def().vecPositions.value(i).strCamera;   // 20261014 ZJH 这台相机
+                showMessage(tr("相机「%1」的另 %2 个位置也改成了%3（一台相机只能一种安装方式）").arg(strCam).arg(nChanged - 1).arg(assembly::mountText(eMount)), 0);
+            }
             syncMountCombos();                                    // 20261014 ZJH 同一台相机的别的行跟上
             m_vecTableRows = m_model.def().vecPositions;          // 20261014 ZJH 表上已经是这个样子
             onDraftChanged();
@@ -1752,15 +1761,26 @@ void AsmWizardPage::refreshCalibGate() {
     QString strWhy = lineBlockedWhy();   // 20261011 ZJH 产线发不了的原因
     const assembly::AssemblyDef& defNow = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：动作 6 按方案里那份走
     // 20261013 ZJH Q9c-T6 能标的来源：对象位置或标定点（只拍目标 / 只拍料的相机靠标定点；原来只认对象位置，只拾取的工位在这里卡死）
-    const bool bHasSource = std::any_of(defNow.vecPositions.cbegin(), defNow.vecPositions.cend(), [](const assembly::AsmPosition& p) {
-        return p.eRole == assembly::AsmRole::Object || p.eRole == assembly::AsmRole::Calib;
-    });
-    if (strWhy.isEmpty() && !bHasSource) strWhy = tr("没有能标的相机：动作 6 走位看的是对象位置或标定点的 Mark——先在第 1 步给相机配一个对象位置或标定点");
+    // 20261014 ZJH Q10b 评审 B-I4：每台相机按走位同一套来源规则判（asmCalibSourceIndex：固定 标定点 > 对象；随动 / 眼在手上 标定点 > 目标 > 料，
+    // 随 XY 另要对象）——有一台能标就放行（同原来的口径）；一台都标不了才灰，原因用走位会报的那一句。原来只认对象位置或标定点，只拾取 + 眼在手上（用料标）的工位被拦住
+    bool bAnySource = false;   // 20261014 ZJH 有能标的相机
+    for (const assembly::AsmPosition& p : defNow.vecPositions) {
+        const bool bHasD = assembly::asmCameraMount(defNow, p.strCamera) != assembly::AsmMount::Follow
+                           || assembly::asmCalibSourceDIndex(defNow, p.strCamera) >= 0;   // 20261014 ZJH 随 XY 还要 D± 的来源
+        if (assembly::asmCalibSourceIndex(defNow, p.strCamera) >= 0 && bHasD) bAnySource = true;
+    }
+    if (strWhy.isEmpty() && !bAnySource) {
+        QString strNoSource;   // 20261014 ZJH 标不了的原因（走位会报的那一句）
+        assembly::asmCalibTargets(defNow, nullptr, &strNoSource);
+        strWhy = strNoSource.isEmpty() ? tr("没有能标的相机") : strNoSource;
+    }
     if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
     else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再标定");   // 20261012 ZJH Q5 评审 B-8
     m_pCalibStart->setEnabled(strWhy.isEmpty());
-    m_pCalibStart->setToolTip(strWhy.isEmpty() ? tr("一次走完全部能标的相机（对象位置或标定点）") : strWhy);
-    setChip(m_pCalibWhy, strWhy.isEmpty() ? tr("一次走完全部能标的相机（对象位置或标定点）") : strWhy, strWhy.isEmpty() ? 0 : 2);
+    // 20261014 ZJH Q10b 评审 B-I4：说法分安装方式
+    const QString strAll = tr("一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）");
+    m_pCalibStart->setToolTip(strWhy.isEmpty() ? strAll : strWhy);
+    setChip(m_pCalibWhy, strWhy.isEmpty() ? strAll : strWhy, strWhy.isEmpty() ? 0 : 2);
 }
 
 void AsmWizardPage::refreshTrialGate() {

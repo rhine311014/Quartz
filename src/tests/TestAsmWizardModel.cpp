@@ -269,7 +269,7 @@ TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差�
     CHECK(empty.dAvgMs == doctest::Approx(0.0));
 }
 
-TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动不可用且带出处（一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
+TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 眼在手上可用（Q4、Q9a、Q10b 起；一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
     AsmWizardModel m = freshModel();
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手能选了
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组能选了
@@ -1191,9 +1191,87 @@ TEST_CASE("Q10b-T6 wizard model: mount follows the camera; a row moved to anothe
     CHECK(r.bCanCalib);
     CHECK(r.strStatus.contains(QStringLiteral("目标1")));
     CHECK_FALSE(calibRowOf(rows, QStringLiteral("旋转中心")).bDone);   // 20261014 ZJH 还没标
-    AsmWizardCalibKey kTar;   // 20261014 ZJH 标过目标那份：旋转中心出了
+    AsmWizardCalibKey kTar;   // 20261014 ZJH 标过目标那份（眼在手上标的）：旋转中心出了、手眼标定算做了
     kTar.strCamera = QStringLiteral("相机1");
     kTar.eRole = AsmRole::Target;
-    CHECK(calibRowOf(m2.calibRows({kTar}), QStringLiteral("旋转中心")).bDone);
-    CHECK(calibRowOf(rows, QStringLiteral("手眼标定")).strStatus.contains(QStringLiteral("眼在手上")));
+    kTar.eMount = AsmMount::FollowRot;
+    const QVector<AsmWizardCalibRow> rowsDone = m2.calibRows({kTar});
+    CHECK(calibRowOf(rowsDone, QStringLiteral("相机1 · 目标")).bDone);
+    CHECK(calibRowOf(rowsDone, QStringLiteral("旋转中心")).bDone);
+    CHECK(calibRowOf(rowsDone, QStringLiteral("手眼标定")).bDone);
+    // 20261014 ZJH Q10b 评审 B-M3：有眼在手上的相机时点名它（不再叫人去选），不是旧的「以后提供」
+    const QString strHe = calibRowOf(rows, QStringLiteral("手眼标定")).strStatus;
+    CHECK(strHe.contains(QStringLiteral("眼在手上（相机1）")));
+    CHECK_FALSE(strHe.contains(QStringLiteral("以后提供")));
+    CHECK_FALSE(calibRowOf(rows, QStringLiteral("手眼标定")).bDone);
+    // 20261014 ZJH Q10b 评审 B-S1 / A-I2：现有那份是按固定标的（安装方式改了）——当没标、说要重标，旋转中心没出
+    AsmWizardCalibKey kOld = kTar;
+    kOld.eMount = AsmMount::Fixed;
+    const QVector<AsmWizardCalibRow> rowsOld = m2.calibRows({kOld});
+    const AsmWizardCalibRow rOld = calibRowOf(rowsOld, QStringLiteral("相机1 · 目标"));
+    CHECK_FALSE(rOld.bDone);
+    CHECK(rOld.strStatus.contains(QStringLiteral("要重标")));
+    CHECK(rOld.strStatus.contains(QStringLiteral("固定")));
+    CHECK_FALSE(calibRowOf(rowsOld, QStringLiteral("旋转中心")).bDone);
+}
+
+// 20261014 ZJH Q10b 评审 B-I1：换模板、开关「拾取」时加回来的行跟相机的安装方式——向导不自己造出「一台相机两种安装」
+TEST_CASE("Q10b review B-I1 wizard model: switching pick on and the template back and forth keeps each camera's mount (new part rows and returned rows follow it)") {
+    // 20261014 ZJH 复现 A：两台相机都用了，开拾取段——新料行挂到相机1（眼在手上），跟它
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(4);
+    REQUIRE(m.positionCount() == 4);
+    m.setCameraMount(0, AsmMount::FollowRot);
+    m.setPick(true);
+    QString strWhy;
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    for (const AsmPosition& p : m.def().vecPositions) {
+        INFO(p.strName.toStdString());
+        if (p.strCamera == QStringLiteral("相机1")) CHECK(p.eMount == AsmMount::FollowRot);
+    }
+    // 20261014 ZJH 复现 B：只拾取（目标 / 对象收起来）→ 新料行跟收起的相机1 的行；换回引导对位，还回来的行与料行一致
+    AsmWizardModel m2 = freshModel();
+    m2.setCameraMount(0, AsmMount::FollowRot);
+    REQUIRE(m2.setTemplate(QStringLiteral("pick"), &strWhy));
+    for (const AsmPosition& p : m2.def().vecPositions) {
+        INFO(p.strName.toStdString());
+        if (p.strCamera == QStringLiteral("相机1")) CHECK(p.eMount == AsmMount::FollowRot);
+    }
+    REQUIRE(m2.setTemplate(QStringLiteral("guide"), &strWhy));
+    CHECK_MESSAGE(m2.canAdvance(1, &strWhy), strWhy.toStdString());
+    // 20261014 ZJH 只拾取时在表上把相机1 改回固定：还回来的目标 / 对象也是固定
+    REQUIRE(m2.setTemplate(QStringLiteral("pick"), &strWhy));
+    int nRow = -1;   // 20261014 ZJH 相机1 的那一行
+    for (int i = 0; i < m2.positionCount(); ++i) {
+        if (m2.def().vecPositions.at(i).strCamera == QStringLiteral("相机1")) nRow = i;
+    }
+    REQUIRE(nRow >= 0);
+    m2.setCameraMount(nRow, AsmMount::Fixed);
+    REQUIRE(m2.setTemplate(QStringLiteral("guide"), &strWhy));
+    for (const AsmPosition& p : m2.def().vecPositions) {
+        INFO(p.strName.toStdString());
+        if (p.strCamera == QStringLiteral("相机1")) CHECK(p.eMount == AsmMount::Fixed);
+    }
+    // 20261014 ZJH 方案读回一个只拾取的工位（料1 在相机1、眼在手上；收起的目标 / 对象是空的）→ 换引导对位：缺省那一对跟相机1 的安装方式
+    AsmWizardModel m3 = freshModel();
+    AssemblyDef dPick = m3.def();
+    dPick.strTemplate = kAsmTemplatePick;
+    dPick.sections.bPick = true;
+    AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = QStringLiteral("相机1");
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    part.eMount = AsmMount::FollowRot;
+    dPick.vecPositions = {part};
+    m3.setDef(dPick);
+    REQUIRE(m3.setTemplate(QStringLiteral("guide"), &strWhy));
+    int nCam1 = 0;   // 20261014 ZJH 相机1 的行数
+    for (const AsmPosition& p : m3.def().vecPositions) {
+        INFO(p.strName.toStdString());
+        if (p.strCamera != QStringLiteral("相机1")) continue;
+        ++nCam1;
+        CHECK(p.eMount == AsmMount::FollowRot);
+    }
+    CHECK(nCam1 >= 2);   // 20261014 ZJH 料1 + 缺省那一对里至少一行在相机1
 }

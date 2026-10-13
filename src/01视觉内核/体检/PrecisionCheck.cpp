@@ -185,7 +185,8 @@ bool precisionApplicable(PrecisionStep eStep, const PrecisionContext& ctx, QStri
         if (!ctx.bHasMotion) return fnNo(QCoreApplication::translate("PrecisionCheck", "要平台走位：这个装配工位的运动输出是「无」"));
         if (!ctx.bHasCalib) return fnNo(QCoreApplication::translate("PrecisionCheck", "要把像素换成物理坐标：先完成标定"));
         // 20261012 ZJH 评审 B-S1：目标不随平台走——转台时目标像素不动，第 7 步恒读出 0 偏心、第 8 步恒读出 100% 线性误差
-        if (!ctx.bMarkMoves) return fnNo(QCoreApplication::translate("PrecisionCheck", "这个位置的 Mark 不随平台走（目标位置，或相机随动）：走位三步请选对象位置"));
+        // 20261014 ZJH Q10b 评审 B-M6：随动相机的对象位置也不行——说「固定相机的」
+        if (!ctx.bMarkMoves) return fnNo(QCoreApplication::translate("PrecisionCheck", "这个位置的 Mark 不随平台走（目标位置，或相机随动）：走位三步请选固定相机的对象位置或标定点"));
         if (!ctx.bRequestable) return fnNo(strNoRequest);
         return true;
     case PrecisionStep::Intrinsics:

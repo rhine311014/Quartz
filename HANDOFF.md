@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-14 03:06
+> 保存时间: 2026-10-14 07:05
+> 触发原因（最新）: 里程碑——Q10b 随动安装与眼在手上全部完成（T1–T7 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q10a 分支上、未合 main；下一步 Q10c 采集序列。见第 000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍全部完成（T1–T7 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q9c 分支上、未合 main；下一步 Q10b（随动安装与眼在手上）。见第 00000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍开工（工作树 q10a-sync-capture，从 Q9c 收尾 b711bb5 开）。见第 00000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装引导全部完成（T1–T7 + 整分支评审修正两批 a8da5f5 / 收尾提交），叠在 Q9b 分支上、未合 main；下一步 Q10a（同步采集与节拍）。见第 0000000000000000000000000000 节。
@@ -61,6 +62,20 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000000000000000000000000. Q10b 随动安装与眼在手上——**全部完成（T1–T7 + 整分支评审修正），叠在 Q10a 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q10b-follow-mount`，分支 `worktree-q10b-follow-mount`（从 `worktree-q10a-sync-capture` 的 `4257991` 开）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`（R1–R11）、计划 `docs/superpowers/plans/2026-10-14-q10b-follow-mount.md`（T1–T7）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`、ADR 0020、摸底 `docs/superpowers/research/2026-10-14-q10b-code-survey.md`。
+- 口径：安装方式三种（固定 / 随动＝只随 XY / 眼在手上＝随 XY 也随转角，JSON `followRot`），挂在每个拍照位置、一台相机一种、随动要 D 直驱；随 XY 只用于 XYθ 且要有对象位置。
+  换算：随 XY P = B + H(u − m)；眼在手上 P = R(θc)(B + H(u − m))、角度加 θc，θc = s_D(a_d − Q_d)。标定把读回运动换成「等效固定相机」的走位，交给读回九点拟合；
+  随动看世界里固定的 Mark（标定点 > 目标 > 料），随 XY 的 D± 另拍对象；随动不求精。标定记录带 mount（对不上 = 没标）。
+- 进度：T1/T2 f3c30a3、T3 0e2ec02、T4 32a7a63、T5 be1f8bb、T6 c6a24ca；T7 与评审修正（收尾提交）：A 线 0 严重 4 重要、B 线 1 严重 8 重要，全部修或写成已知代价（取舍记录 §3）；
+  评审修正变异 18 处全红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3449 / 3449（第一遍闸门撞见 Q2e 向导场景红——第 3 步判门一度改成「全部能标才放行」，退回「有一台能标就放行」后重跑两遍全绿）；i18n 已译 7576 / 未译 0 / 漏包 0（插件显示串未动）；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。台账与 `.tmp_test/q10b` 收尾已删。合 main 顺序 Q3 → … → Q10a → Q10b。
+- 下一步：Q10c 采集序列（MERLIC 式：基本 / 托管 / 自定义序列，按图像源分 Lane 并行、Lane 内 AcquireImage / SetParameter / Delay / Barrier）——
+  从本分支尖 `git worktree add -b worktree-q10c-acq-sequence <绝对路径>/.claude/worktrees/q10c-acq-sequence <Q10b 收尾提交>`，EnterWorktree(path) 进去，
+  `cmake --preset vs2026` + 全目标构建 + 全量基线；事实底稿 `docs/superpowers/research/2026-10-13-q10-code-survey.md` §F（MERLIC 手册包 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip`，要先解压读 Acquisition_sequences 那 9 页）。
 
 ## 00000000000000000000000000000. Q10a 多相机同步采集与节拍——**全部完成（T1–T7 + 整分支评审修正），叠在 Q9c 分支上、还没合进 main**
 

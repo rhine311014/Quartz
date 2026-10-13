@@ -2003,6 +2003,7 @@ int main(int argc, char* argv[]) {
                     if (store.extraFor(k.strCamera, k.eRole, &ex)) {
                         k.dMaxResidualMm = ex.dMaxResidual;
                         k.nTsMs = ex.nTsMs;
+                        k.eMount = ex.eMount;   // 20261014 ZJH Q10b 评审 B-S1：标定时的安装方式
                     }
                     vec << k;
                 }
