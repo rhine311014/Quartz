@@ -1021,8 +1021,54 @@ TEST_CASE("Q9c-T6 wizard names and new rows: a role change to part names it 料k
     CHECK(k.def().vecPositions.at(1).eRole == qa::AsmRole::Part);
     CHECK(k.def().vecPositions.at(1).nPoint == 2);
     CHECK(k.def().vecPositions.at(1).strName == QStringLiteral("料2"));
+    CHECK(k.def().vecPositions.at(1).strCamera == k.def().vecPositions.at(0).strCamera);   // 20261013 ZJH Q9c 评审 B-M8：料2 跟料1 同一台
     k.setPositionCount(3);
     CHECK(k.def().vecPositions.at(2).eRole == qa::AsmRole::Calib);
     CHECK(k.def().vecPositions.at(2).strCamera == k.def().vecPositions.at(0).strCamera);
     CHECK_MESSAGE(k.canAdvance(1, &strWhy), strWhy.toStdString());
+    for (const AsmWizardCalibRow& r : k.calibRows({})) {   // 20261013 ZJH 料盘相机一台、靠标定点标：没有「不能这样标」
+        INFO(r.strTitle.toStdString());
+        CHECK_FALSE(r.strStatus.contains(QStringLiteral("不能这样标")));
+    }
+}
+
+// 20261013 ZJH Q9c 评审 B-M8：料2 跟料1 同一台相机（原来挑没用过的相机：只拾取 + 滑块 1→3 时料2 落到相机2，第 3 步那台标不了）；
+// 滑块调小不删料（料在表尾，原来先被删、调回去补的是目标 / 对象）；表里已有目标 / 对象时行记忆作废（原来留着，下次收起再还时叠成两份）
+TEST_CASE("Q9cR-B wizard part rows: a second part follows the first part's camera; the slider never drops a part; the core memory is dropped once core rows exist") {
+    QString strWhy;
+    AsmWizardModel m;   // 20261013 ZJH 引导 + 拾取：目标1 对象1 料1（料1 在相机2）
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    m.setPick(true);
+    REQUIRE(m.positionCount() == 3);
+    REQUIRE(m.def().vecPositions.at(2).eRole == qa::AsmRole::Part);
+    const QString strPartCam = m.def().vecPositions.at(2).strCamera;
+    m.setPositionCount(2);   // 20261013 ZJH 调小：减对象1，料留着
+    CHECK(namesOf(m, qa::AsmRole::Part) == QStringList{QStringLiteral("料1")});
+    CHECK(namesOf(m, qa::AsmRole::Target) == QStringList{QStringLiteral("目标1")});
+    CHECK(namesOf(m, qa::AsmRole::Object).isEmpty());
+    qa::AsmPosition o = m.def().vecPositions.at(0);   // 20261013 ZJH 把目标1 改成料：第二个料跟第一个料的相机
+    o.eRole = qa::AsmRole::Part;
+    o.nPoint = 2;
+    o.strName = QStringLiteral("料2");
+    m.setPosition(0, o);
+    m.setPositionCount(1);   // 20261013 ZJH 全是料：减最后一行
+    CHECK(m.positionCount() == 1);
+    // 20261013 ZJH 记忆：只拾取收起目标1 / 对象1；用户在表里又改出一行目标（只拾取时不合规，草稿照收）——换回引导不还、记忆作废；
+    // 再收再还只有那一行（原来连旧记忆一起还：目标1、对象1 又回来）
+    AsmWizardModel n;
+    n.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    REQUIRE(n.setTemplate(QStringLiteral("pick"), &strWhy));
+    REQUIRE(n.positionCount() == 1);
+    qa::AsmPosition t = n.def().vecPositions.at(0);
+    t.eRole = qa::AsmRole::Target;
+    t.nPoint = 1;
+    t.strName = QStringLiteral("治具");
+    n.setPosition(0, t);
+    REQUIRE(n.setTemplate(QStringLiteral("guide"), &strWhy));
+    CHECK(namesOf(n, qa::AsmRole::Target) == QStringList{QStringLiteral("治具")});
+    REQUIRE(n.setTemplate(QStringLiteral("pick"), &strWhy));
+    REQUIRE(n.setTemplate(QStringLiteral("guide"), &strWhy));
+    CHECK(namesOf(n, qa::AsmRole::Target) == QStringList{QStringLiteral("治具")});
+    CHECK(namesOf(n, qa::AsmRole::Object).isEmpty());
+    (void)strPartCam;
 }

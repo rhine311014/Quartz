@@ -530,6 +530,17 @@ TEST_CASE("Q7-T4 manual clear: the whole EWMA state goes to zero, is saved at on
     CHECK(audit.count(strKey) == 1);
 }
 
+// 20261013 ZJH Q9c 评审 B-M2：此刻的品种没学过、界面上带的是别的品种——照样拒（原来先看此刻那份没学过就回「清了」，没认品种：
+// 检查器上膛之后 PLC 换了品种，第二下说「已清零」，上膛时那个品种的偏置原样留着）
+TEST_CASE("Q9cR-B clearing another product's bias is refused even when the current product has nothing learned") {
+    quartz::test::AsmStepRig rig(1);
+    QString strErr;
+    REQUIRE_FALSE(asmEwmaLearned(rig.pRt->vars().snapshot().ewma));
+    CHECK_FALSE(rig.pRt->clearBias(QStringLiteral("别的品种"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("品种刚换了")));
+    CHECK(rig.pRt->clearBias(rig.pRt->vars().product(), &strErr));   // 20261013 ZJH 同品种、没学过：没什么可清，算成
+}
+
 // 20261012 ZJH Q7-T4 按「标定」走一遍：当前品种的 B 归零，审计写「重新标定」，存标定节点下记「EWMA 偏置」子步；
 // 标定节点记下了标定时刻。B 已是零时再标：不记审计、没有这个子步
 TEST_CASE("Q7-T4 recalibration zeroes the current product's bias with an audit and a trace sub-step; nothing to zero records nothing") {

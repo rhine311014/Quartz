@@ -669,6 +669,7 @@ TEST_CASE("Q9c-T6 inspector rows for the pick section: descriptions, part captur
     CHECK(asmNodeDescription(qa::trunk::kPickSolve) != strGeneric);
     CHECK(asmNodeDescription(qa::trunk::kPickSolve).contains(QStringLiteral("示教")));
     CHECK(asmNodeDescription(qa::trunk::kGatePick).contains(QStringLiteral("门")));
+    CHECK(asmNodeDescription(qa::trunk::kAction).contains(QStringLiteral("拾取示教")));   // 20261013 ZJH Q9c 评审 B-M6：头节点带上 7 / 8
     qa::AsmCapsule cap;
     cap.strNode = qa::trunk::kCapPart;
     cap.outputs.insert(QStringLiteral("position"), {QStringLiteral("料1"), QStringLiteral("料2")});
@@ -706,8 +707,50 @@ TEST_CASE("Q9c-T6 inspector rows for the pick section: descriptions, part captur
     CHECK(rows[1].strFrame.contains(QStringLiteral("间距 8.0000 mm")));
     CHECK_FALSE(rows[0].bTaught);
     CHECK_FALSE(rows[2].bTaught);
-    // 20261013 ZJH 不分槽：只列槽 0（槽 1 的示教用不到，不列）
+    for (int k = 0; k < rows.size(); ++k) CHECK(rows[k].nSlot == k);   // 20261013 ZJH 分槽时行号就是槽号
+    // 20261013 ZJH 不分槽：槽 0 在前；示教过的槽 1 也列出来、写明用不到（Q9c 评审 B-M10：原来不列，阶段板数着它、检查器却看不到也清不了）
     rows = asmPickSlotRows(pick, false);
-    REQUIRE(rows.size() == 1);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].nSlot == 0);
+    CHECK(rows[0].strSlot == QStringLiteral("槽 0"));
     CHECK_FALSE(rows[0].bTaught);
+    CHECK(rows[1].nSlot == 1);
+    CHECK(rows[1].strSlot.contains(QStringLiteral("槽 1")));
+    CHECK(rows[1].strSlot.contains(QStringLiteral("用不到")));
+    CHECK(rows[1].bTaught);
+    CHECK(rows[1].strGrip == QStringLiteral("(1.5000, -2.0000, 90.5000°)"));
+}
+
+// 20261013 ZJH Q9c 评审 B-M6：空着的列按阶段说为什么空——只有阶段 1 说挂卡槽；没生成闭环段 / 复检段的按模板说原因
+TEST_CASE("Q9cR-B empty board columns say why they are empty: only stage 1 offers a slot; no loop / no recheck name the reason") {
+    qa::AssemblyDef dPlace;   // 20261013 ZJH 贴装、关了复检：阶段 3、4 都空
+    dPlace.strTemplate = qa::kAsmTemplatePlace;
+    dPlace.sections.bRecheck = false;
+    const QVector<AsmBoardColumn> cols = asmBoardColumns(dPlace);
+    REQUIRE(cols.size() == 5);
+    CHECK(cols[0].vecItems.isEmpty());
+    CHECK(cols[0].strSlotNote.contains(QStringLiteral("挂卡槽")));
+    REQUIRE(cols[2].vecItems.isEmpty());
+    CHECK(cols[2].strSlotNote.contains(QStringLiteral("闭环段")));
+    CHECK(cols[2].strSlotNote.contains(QStringLiteral("贴装")));
+    CHECK_FALSE(cols[2].strSlotNote.contains(QStringLiteral("挂卡槽")));
+    REQUIRE(cols[3].vecItems.isEmpty());
+    CHECK(cols[3].strSlotNote.contains(QStringLiteral("复检段")));
+    CHECK(cols[3].strSlotNote.contains(QStringLiteral("设置里关了")));
+    CHECK_FALSE(cols[3].strSlotNote.contains(QStringLiteral("＋")));
+    qa::AssemblyDef dGuide;   // 20261013 ZJH 引导对位关了闭环：说是设置里关的（不说贴装）
+    dGuide.sections.bLoop = false;
+    const QVector<AsmBoardColumn> colsGuide = asmBoardColumns(dGuide);
+    REQUIRE(colsGuide.size() == 5);
+    REQUIRE(colsGuide[2].vecItems.isEmpty());
+    CHECK(colsGuide[2].strSlotNote.contains(QStringLiteral("设置里关了")));
+    CHECK_FALSE(colsGuide[3].vecItems.isEmpty());   // 20261013 ZJH 复检还开着
+    qa::AssemblyDef dPick;   // 20261013 ZJH 只拾取：拾取段在阶段 2；闭环、复检都说只拾取
+    dPick.strTemplate = qa::kAsmTemplatePick;
+    dPick.sections.bPick = true;
+    const QVector<AsmBoardColumn> colsPick = asmBoardColumns(dPick);
+    REQUIRE(colsPick.size() == 5);
+    CHECK_FALSE(colsPick[1].vecItems.isEmpty());
+    CHECK(colsPick[2].strSlotNote.contains(QStringLiteral("只拾取")));
+    CHECK(colsPick[3].strSlotNote.contains(QStringLiteral("只拾取")));
 }

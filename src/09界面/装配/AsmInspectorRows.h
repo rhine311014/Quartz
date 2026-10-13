@@ -47,8 +47,10 @@ struct AsmPickSlotRow {
     QString strGrip;      // 抓取位姿「(x, y, d°)」；没示教「—」
     QString strFrame;     // 示教时的料坐标系「(x, y) θ°」+ 两个 Mark 时的间距；没示教「—」
     bool    bTaught = false;   // 示教过（清这一槽按钮亮不亮）
+    int     nSlot = 0;         // 20261013 ZJH Q9c 评审 B-M10 槽号（不分槽时行号不等于槽号）
 };
-// 20261013 ZJH bSlots = 拾取求解开了「按朝向分槽」：列 4 槽；不分槽只列槽 0（另三槽用不到，列出来只会让人以为要示教四遍）
+// 20261013 ZJH bSlots = 拾取求解开了「按朝向分槽」：列 4 槽；不分槽列槽 0，另外示教过的槽列在后面、写「不分槽时用不到」
+//（20261013 ZJH Q9c 评审 B-M10：原来不列，阶段板「已示教 n 槽」数着它们、检查器却看不到也清不了）
 QVector<AsmPickSlotRow> asmPickSlotRows(const assembly::AsmPickVars& pick, bool bSlots);
 
 }  // namespace quartz::ui

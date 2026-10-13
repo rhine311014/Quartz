@@ -395,7 +395,7 @@ QVector<AsmChoice> asmTemplateChoices() {
 QString asmTemplateText(const AssemblyDef& def) {
     // 20261013 ZJH 核心那一项
     QString str = def.strTemplate == kAsmTemplatePlace  ? QCoreApplication::translate("AsmCreate", "贴装")
-                  : def.strTemplate == kAsmTemplatePick ? QCoreApplication::translate("AsmCreate", "拾取")
+                  : def.strTemplate == kAsmTemplatePick ? QCoreApplication::translate("AsmCreate", "只拾取")   // 20261013 ZJH Q9c 评审 B-M7：与设计、术语、芯片悬停同一个叫法
                                                         : QCoreApplication::translate("AsmCreate", "引导对位");
     if (def.hasCore() && def.hasPick()) str += QCoreApplication::translate("AsmCreate", " + 拾取");   // 20261013 ZJH 叠加的拾取段
     if (def.hasRecheck()) str += QCoreApplication::translate("AsmCreate", " + 复检");                 // 20261013 ZJH 叠加的复检段

@@ -49,6 +49,7 @@ public:
     QString verdictDetail() const;    // 动作 · 来源 · 请求号
     QString verdictReason() const;    // NG 原因
     QStringList guidanceTexts() const;   // 「ΔX 0.0123 mm」…
+    QString guidanceTitle() const;       // 20261013 ZJH Q9c 评审 B-M4：引导量那一段的标题（按模板）
     QStringList motionTexts() const;     // 「X 10.0000 mm +1.0000 mm」…
     QString motionNote() const;          // 运动输出脚注
     QStringList templateTexts() const;   // 当前品种的模板行
@@ -132,6 +133,7 @@ private:
     QLabel* m_pVerdictHead = nullptr;         // 判定大字
     ElidedChip* m_pVerdictDetail = nullptr;   // 动作 · 来源 · 请求号
     QLabel* m_pVerdictReason = nullptr;       // NG 原因（折行）
+    QLabel* m_pGuideTitle = nullptr;          // 20261013 ZJH Q9c 评审 B-M4：引导量那一段的标题（按模板换）
     QVector<QLabel*> m_vecGuideVal;           // 引导量三格的值
     QVector<QLabel*> m_vecGuideName;          // 引导量三格的名
     QGridLayout* m_pMotionGrid = nullptr;     // 运动输出表

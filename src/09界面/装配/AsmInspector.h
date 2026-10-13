@@ -82,7 +82,9 @@ private:
     void disarmClearBias();                         // 20261012 ZJH Q7 评审 B-I4：退出「再点一次」的状态（按钮文字复原）
     // 20261013 ZJH Q9c-T6 示教槽表
     void refreshPickSlots();                        // 按引擎变量快照重填（只在拾取求解页上屏；同值不重画、选中行留着）与「清这一槽」亮不亮
-    int selectedPickSlot() const;                   // 选中的槽（没选 = −1；不分槽只有一行时就是槽 0）
+    // 20261013 ZJH Q9c 评审 B-S1：只摆「清这一槽」的亮灭与悬停，不动表——选中变化可能正发在 setRowCount 删行的半路上
+    void updateClearSlotButton(const AsmStatusView& st);
+    int selectedPickRow() const;                    // 选中的行（没选 = −1；只有一行时就是它）
     void onClearPickSlot();                         // 按了「清这一槽」：第一下上膛、3 秒内第二下经钩子清
     void disarmClearPickSlot();                     // 退出「再点一次」的状态（按钮文字复原）
 

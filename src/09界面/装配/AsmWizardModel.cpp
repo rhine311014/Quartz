@@ -165,8 +165,14 @@ void AsmWizardModel::rememberPlatform() {
 
 void AsmWizardModel::setPositionCount(int n) {
     const int nWant = std::clamp(n, 1, assembly::kAsmMaxPositions);   // 20261011 ZJH 夹到 1–16
-    // 20261011 ZJH 减：从尾部减（前面填好的行不动）
-    while (positionCount() > nWant) m_def.vecPositions.removeLast();
+    // 20261011 ZJH 减：从尾部减（前面填好的行不动）。20261013 ZJH Q9c 评审 B-M8：料行不减（料在表尾，原来先被减掉；料由「拾取」芯片管）——
+    // 从尾部往前减目标 / 对象 / 标定点，全是料才减料
+    while (positionCount() > nWant) {
+        int nDrop = positionCount() - 1;   // 20261013 ZJH 要减的那一行
+        while (nDrop > 0 && m_def.vecPositions.at(nDrop).eRole == assembly::AsmRole::Part) --nDrop;
+        if (m_def.vecPositions.at(nDrop).eRole == assembly::AsmRole::Part) nDrop = positionCount() - 1;   // 20261013 ZJH 全是料：减最后一行
+        m_def.vecPositions.removeAt(nDrop);
+    }
     // 20261011 ZJH 加：按规则起新行
     while (positionCount() < nWant) m_def.vecPositions.push_back(newRow(positionCount()));
 }
@@ -214,7 +220,9 @@ void AsmWizardModel::adaptRows() {
             else keep.push_back(p);
         }
         vec = keep;
-    } else if (std::none_of(vec.cbegin(), vec.cend(), isCore)) {
+    } else if (std::any_of(vec.cbegin(), vec.cend(), isCore)) {
+        m_vecCoreMemo.clear();   // 20261013 ZJH Q9c 评审 B-M8：表里已有目标 / 对象（用户自己加了），记忆作废——不然下次收起时叠成两份
+    } else {
         // 20261013 ZJH 有核心段却一行目标 / 对象都没有：先还记忆里的，没有记忆按缺省加「目标1 / 对象1」（放在最前）
         QVector<assembly::AsmPosition> core = m_vecCoreMemo;
         m_vecCoreMemo.clear();
@@ -256,6 +264,13 @@ assembly::AsmPosition AsmWizardModel::partRow(int nMark) const {
     QString strName = QStringLiteral("料%1").arg(p.nPoint);   // i18n: skip（位置名是数据）
     for (int k = 1; taken(strName); ++k) strName = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
     p.strName = strName;
+    // 20261013 ZJH Q9c 评审 B-M8：表里已经有料就跟它同一台（料的两个 Mark 在同一台料盘相机里；原来挑别的相机，第 3 步那台标不了）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole == assembly::AsmRole::Part && !q.strCamera.isEmpty()) {
+            p.strCamera = q.strCamera;
+            return p;
+        }
+    }
     // 20261013 ZJH 相机：先挑一台表里还没用的（料盘相机多半单独一台），都用了取第一台
     for (const QString& strCam : m_lstCameras) {
         if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&strCam](const assembly::AsmPosition& q) { return q.strCamera == strCam; })) {

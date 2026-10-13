@@ -107,8 +107,23 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
         cols[st.nStage - 1].vecItems.push_back(it);   // 20261010 ZJH 进它那一列
     }
     // 20261010 ZJH 一个工步都没有的列（Q1 主干的来料预检）摆卡槽占位：检测工具放进卡槽在 Q2
+    // 20261013 ZJH Q9c 评审 B-M6：只有阶段 1 能挂卡槽（「＋」只在那里）；没生成闭环段 / 复检段时那几列说清楚为什么空（按模板说原因）
+    const QString strNoLoopWhy = !def.hasCore() ? QCoreApplication::translate("AsmBoardRows", "只拾取不闭环")
+                               : def.strTemplate == assembly::kAsmTemplatePlace ? QCoreApplication::translate("AsmBoardRows", "贴装不闭环")
+                                                                                 : QCoreApplication::translate("AsmBoardRows", "设置里关了闭环段");
+    const QString strNoRecheckWhy = !def.hasCore() ? QCoreApplication::translate("AsmBoardRows", "只拾取没有复检")
+                                                   : QCoreApplication::translate("AsmBoardRows", "设置里关了复检段");
     for (AsmBoardColumn& c : cols) {
-        if (c.vecItems.isEmpty()) c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放
+        if (!c.vecItems.isEmpty()) continue;   // 20261013 ZJH 有工步
+        if (c.nStage == 1) {
+            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放
+        } else if (c.nStage == 3) {
+            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "这个工位没生成闭环段（%1）").arg(strNoLoopWhy);
+        } else if (c.nStage == 4) {
+            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "这个工位没生成复检段（%1）：贴后质检没有工步，也挂不了卡槽").arg(strNoRecheckWhy);
+        } else {
+            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "这个工艺模板没有这一阶段的工步");
+        }
     }
     return cols;   // 20261010 ZJH 交回
 }

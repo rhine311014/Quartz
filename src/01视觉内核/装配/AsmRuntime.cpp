@@ -289,6 +289,12 @@ QString AsmRuntime::calibFingerprint() const {
 }
 
 bool AsmRuntime::clearBias(const QString& strProduct, QString* pErr) {
+    // 20261013 ZJH Q9c 评审 B-M2：先认品种再看有没有可清的——原来先看此刻那份：PLC 刚换成一个没学过的品种时直接回「清了」，
+    // 界面上那个品种的偏置原样留着（下面锁里还会再认一次：两步之间又换了也拒）
+    if (m_vars.product() != strProduct) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清").arg(strProduct, m_vars.product());
+        return false;   // 20261013 ZJH 拒：品种对不上
+    }
     if (!asmEwmaLearned(m_vars.snapshot().ewma)) return true;   // 20261012 ZJH 没学过：没什么可清（不记不落、不加改动计数）
     AsmEwmaState old;   // 20261012 ZJH 清零前（审计用）
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 归零时刻

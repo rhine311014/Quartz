@@ -301,6 +301,11 @@ QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTra
     return vecRows;   // 20261011 ZJH 交回
 }
 
+QString asmGuidanceTitle(const assembly::AssemblyDef& def) {
+    if (!def.hasCore()) return QCoreApplication::translate("AsmDashboardRows", "料偏差（料相对示教）");   // 20261013 ZJH 只拾取
+    return QCoreApplication::translate("AsmDashboardRows", "世界引导量（产品偏差 P）");                     // 20261013 ZJH 引导对位 / 贴装
+}
+
 assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy) {
     if (assembly::actionAvailable(def, assembly::AsmAction::Full, nullptr)) {   // 20261011 ZJH 有闭环段：全流程
         if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）");

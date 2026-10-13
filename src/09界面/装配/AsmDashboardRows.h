@@ -86,6 +86,8 @@ struct AsmRecentTriggerRow {
 // 20261011 ZJH vecTrace 最旧在前（追踪环快照）；交回最新在前、至多 nMax 条
 QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTraceEntry>& vecTrace, int nMax);
 
+// 20261013 ZJH Q9c 评审 B-M4：世界引导量那一段的标题——有核心段说产品偏差 P，只拾取说料偏差（下面的数换成了拾取的）
+QString asmGuidanceTitle(const assembly::AssemblyDef& def);
 // 20261011 ZJH 「单次触发」发哪个动作：有闭环段发全流程，没有发计算（用最近拍的目标 / 对象 Mark 重算）。*pWhy（可空）= 按钮悬停说明。
 // 20261013 ZJH Q9c-T6 只拾取：发「拾取」（拍料 → 算抓取位姿）
 assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy);

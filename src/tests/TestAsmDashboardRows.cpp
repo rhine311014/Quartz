@@ -504,3 +504,15 @@ TEST_CASE("Q9c-T6 dashboard on a pick-only station: single trigger fires pick, g
     defPlace.strTemplate = assembly::kAsmTemplatePlace;
     CHECK(asmSingleTriggerAction(defPlace, nullptr) == AsmAction::Compute);
 }
+
+// 20261013 ZJH Q9c 评审 B-M4：引导量那一段的标题按模板——只拾取时下面的数是料偏差（不是产品偏差 P）
+TEST_CASE("Q9cR-B the guidance section title follows the template: product deviation P with a core, part deviation for pick only") {
+    assembly::AssemblyDef d;
+    CHECK(asmGuidanceTitle(d).contains(QStringLiteral("产品偏差 P")));
+    d.strTemplate = assembly::kAsmTemplatePlace;
+    d.sections.bPick = true;
+    CHECK(asmGuidanceTitle(d).contains(QStringLiteral("产品偏差 P")));
+    d.strTemplate = assembly::kAsmTemplatePick;
+    CHECK(asmGuidanceTitle(d).contains(QStringLiteral("料偏差")));
+    CHECK_FALSE(asmGuidanceTitle(d).contains(QStringLiteral("产品偏差")));
+}

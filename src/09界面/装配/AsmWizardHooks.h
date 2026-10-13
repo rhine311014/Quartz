@@ -65,6 +65,8 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnCurrentPose;
     // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」：借中枢 → 读运动输出此刻的位姿 → 写进引擎变量当示教用的抓取位（落盘、审计）→ 还；*pOut 交回读到的位姿
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
+    // 20261013 ZJH Q9c 评审 B-S2：某个主干节点此刻的参数（运行时的参数镜像）——第 4 步看「拾取求解」的抓取位来源（当前位姿时不用记抓取位）
+    std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
 };
 
 }  // namespace quartz::ui

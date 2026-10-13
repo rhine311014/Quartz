@@ -66,7 +66,8 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "门：本轮动作是标题里那几个时放行这一段（条件节点，参数随主干生成、锁定）");
     }
     if (strNode == trunk::kAction) {
-        return QCoreApplication::translate("AsmInspectorRows", "头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定），由触发中枢临时下发，各段的门按它放行");
+        // 20261013 ZJH Q9c 评审 B-M6：带上拾取的两个动作
+        return QCoreApplication::translate("AsmInspectorRows", "头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定 / 拾取示教 / 拾取），由触发中枢临时下发，各段的门按它放行");
     }
     if (strNode == trunk::kCapTarget || strNode == trunk::kCapObject) {
         return QCoreApplication::translate("AsmInspectorRows", "拍同一用途的全部拍照位置：一次请求，每台相机触发一次，各位置工位并行定位；像素、角度、拍照轴位进引擎变量");
@@ -182,11 +183,17 @@ QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& ca
 
 QVector<AsmPickSlotRow> asmPickSlotRows(const assembly::AsmPickVars& pick, bool bSlots) {
     QVector<AsmPickSlotRow> vec;   // 20261013 ZJH 结果
-    const int nRows = bSlots ? assembly::kAsmPickSlots : 1;   // 20261013 ZJH 不分槽只有槽 0
-    for (int k = 0; k < nRows; ++k) {
+    QVector<int> vecSlotNo;        // 20261013 ZJH 要列的槽：分槽 4 槽；不分槽槽 0 + 另外示教过的
+    for (int k = 0; k < assembly::kAsmPickSlots; ++k) {
+        if (bSlots || k == 0 || pick.vecSlots.value(k).bValid) vecSlotNo << k;
+    }
+    for (int k : vecSlotNo) {
         AsmPickSlotRow r;
-        // 20261013 ZJH 槽名：分槽时带朝向（与拾取求解的槽说法同一份：asmPickSlotText）
-        r.strSlot = bSlots ? assembly::asmPickSlotText(k, true) : QCoreApplication::translate("AsmInspectorRows", "槽 %1").arg(k);
+        r.nSlot = k;
+        // 20261013 ZJH 槽名：分槽时带朝向（与拾取求解的槽说法同一份：asmPickSlotText）；不分槽时别的槽写明用不到
+        if (bSlots) r.strSlot = assembly::asmPickSlotText(k, true);
+        else if (k == 0) r.strSlot = QCoreApplication::translate("AsmInspectorRows", "槽 %1").arg(k);
+        else r.strSlot = QCoreApplication::translate("AsmInspectorRows", "%1（不分槽时用不到）").arg(assembly::asmPickSlotText(k, true));
         const assembly::AsmPickTeach t = pick.vecSlots.value(k);   // 20261013 ZJH 这一槽（文件里少了的槽按没示教）
         r.bTaught = t.bValid;
         if (!t.bValid) {   // 20261013 ZJH 没示教：三格都是「—」

@@ -125,6 +125,13 @@ AsmWizardPage::AsmWizardPage(QWidget* pParent) : QWidget(pParent) {
     m_pDeleteDisarm->setSingleShot(true);
     m_pDeleteDisarm->setInterval(kDisarmMs);
     connect(m_pDeleteDisarm, &QTimer::timeout, this, [this] { setDeleteArmed(false); });
+    m_pTplDisarm = new QTimer(this);   // 20261013 ZJH Q9c 评审 B-I1 模板切换待确认自清
+    m_pTplDisarm->setSingleShot(true);
+    m_pTplDisarm->setInterval(kDisarmMs);
+    connect(m_pTplDisarm, &QTimer::timeout, this, [this] {
+        disarmTemplateChip();
+        setChip(m_pTplNote, QString(), 0);   // 20261013 ZJH 「再点一次」作废
+    });
     m_pPoll = new QTimer(this);   // 20261011 ZJH 轮询（上屏时才跑）
     m_pPoll->setInterval(kPollMs);
     connect(m_pPoll, &QTimer::timeout, this, &AsmWizardPage::onPoll);
@@ -232,7 +239,8 @@ QWidget* AsmWizardPage::buildStep1() {
         pTplLay->addWidget(b);
         m_vecTplBtn << b;
     }
-    pTplLay->addStretch(1);
+    m_pTplNote = new ElidedChip(pTpl);   // 20261013 ZJH Q9c 评审 B-I1：建好之后会删位置工位的切换在这里说清楚、等第二下（会让路，不撑宽）
+    pTplLay->addWidget(m_pTplNote, 1);
     addRow(tr("工艺模板"), pTpl);
     // ---- 运控平台 + 轴向 ----
     QHBoxLayout* pPlatLay = nullptr;
@@ -787,6 +795,27 @@ QWidget* AsmWizardPage::buildStep4() {
     m_pTrainLay = new QVBoxLayout(m_pTrainBox);
     m_pTrainLay->setContentsMargins(0, 0, 0, 0);
     pV->addWidget(m_pTrainBox);
+    // ---- 20261013 ZJH Q9c-T6 拾取示教（有拾取段才露）：先记抓取位、移开、再示教；20261013 ZJH Q9c 评审 B-I2 挪到试跑上面、加「拾取」 ----
+    m_pTeachRow = new QWidget(pPage);
+    auto* pTeach = new QHBoxLayout(m_pTeachRow);
+    pTeach->setContentsMargins(0, 0, 0, 0);
+    pTeach->addWidget(new QLabel(tr("拾取示教"), m_pTeachRow));
+    m_pGripBtn = new QPushButton(tr("记抓取位"), m_pTeachRow);
+    m_pGripBtn->setObjectName(QStringLiteral("wizRecordGrip"));
+    connect(m_pGripBtn, &QPushButton::clicked, this, &AsmWizardPage::onRecordGrip);
+    pTeach->addWidget(m_pGripBtn);
+    m_pTeachBtn = new QPushButton(tr("示教（拍料 → 写进当前朝向那一槽）"), m_pTeachRow);
+    m_pTeachBtn->setObjectName(QStringLiteral("wizPickTeach"));
+    connect(m_pTeachBtn, &QPushButton::clicked, this, &AsmWizardPage::onPickTeach);
+    pTeach->addWidget(m_pTeachBtn);
+    m_pPickTryBtn = new QPushButton(tr("拾取"), m_pTeachRow);   // 20261013 ZJH Q9c 评审 B-I2：示教完当场拾一次看抓取位姿
+    m_pPickTryBtn->setObjectName(QStringLiteral("wizPickTry"));
+    connect(m_pPickTryBtn, &QPushButton::clicked, this, &AsmWizardPage::onPickTry);
+    pTeach->addWidget(m_pPickTryBtn);
+    m_pTeachWhy = new ElidedChip(m_pTeachRow);
+    pTeach->addWidget(m_pTeachWhy, 1);
+    m_pTeachRow->hide();
+    pV->addWidget(m_pTeachRow);
     // ---- 试跑 ----
     auto* pTrialRow = new QWidget(pPage);
     auto* pTrial = new QHBoxLayout(pTrialRow);
@@ -807,23 +836,6 @@ QWidget* AsmWizardPage::buildStep4() {
     m_pTrialSummary->setWordWrap(true);
     m_pTrialSummary->setTextInteractionFlags(Qt::TextSelectableByMouse);
     pV->addWidget(m_pTrialSummary);
-    // ---- 20261013 ZJH Q9c-T6 拾取示教（有拾取段才露）：先记抓取位、移开、再示教 ----
-    m_pTeachRow = new QWidget(pPage);
-    auto* pTeach = new QHBoxLayout(m_pTeachRow);
-    pTeach->setContentsMargins(0, 0, 0, 0);
-    pTeach->addWidget(new QLabel(tr("拾取示教"), m_pTeachRow));
-    m_pGripBtn = new QPushButton(tr("记抓取位"), m_pTeachRow);
-    m_pGripBtn->setObjectName(QStringLiteral("wizRecordGrip"));
-    connect(m_pGripBtn, &QPushButton::clicked, this, &AsmWizardPage::onRecordGrip);
-    pTeach->addWidget(m_pGripBtn);
-    m_pTeachBtn = new QPushButton(tr("示教（拍料 → 写进当前朝向那一槽）"), m_pTeachRow);
-    m_pTeachBtn->setObjectName(QStringLiteral("wizPickTeach"));
-    connect(m_pTeachBtn, &QPushButton::clicked, this, &AsmWizardPage::onPickTeach);
-    pTeach->addWidget(m_pTeachBtn);
-    m_pTeachWhy = new ElidedChip(m_pTeachRow);
-    pTeach->addWidget(m_pTeachWhy, 1);
-    m_pTeachRow->hide();
-    pV->addWidget(m_pTeachRow);
     pV->addStretch(1);
     // ---- 按钮 ----
     auto* pBtnRow = new QWidget(pPage);
@@ -880,6 +892,9 @@ void AsmWizardPage::startNew() {
     m_lstTableCameras.clear();
     m_pAutoTuneResult->clear();   // 20261012 ZJH Q5 评审 B-9：上一个工位的一键调优汇总不留（新建、删了、工位没了都走这里）
     m_pAutoTuneResult->hide();
+    setChip(m_pTeachWhy, QString(), 0);   // 20261013 ZJH Q9c 评审 B-M9：上一个工位的示教提示不留（新工位点示教会回「先记抓取位」）
+    disarmTemplateChip();                  // 20261013 ZJH Q9c 评审 B-I1：模板切换的待确认作废
+    setChip(m_pTplNote, QString(), 0);
     setDeleteArmed(false);
     syncAll();
     emit progressChanged();   // 20261011 ZJH 工位下拉旁的入口回「新建」
@@ -1079,9 +1094,11 @@ void AsmWizardPage::syncTriggerRow() {
     if (bRobot) {
         const assembly::AsmRobotReqDef& r = m_model.def().robotReq;   // 20261012 ZJH 草稿里的请求设置
         // 20261012 ZJH Q9a 评审 B-M11 / B-1：说清各字段的口径（x / y / rz 只有计算、全流程有意义；偏差与它们同一个坐标系；品种 0 = 不换）
-        m_pReqNote->setText(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB；品种 1 起，0 = 不换）；"
-                               "做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标），只有计算、全流程有意义，"
-                               "别的动作写 0；dx / dy / dd 与它们同一个坐标系。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改")
+        // 20261013 ZJH Q9c 评审 B-M1：动作 1–8 + 9 / GRIP 记抓取位；拾取（8）的 x / y / rz 是抓取位姿、dx / dy / dd 是料偏差
+        m_pReqNote->setText(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；"
+                               "9 或 GRIP = 记抓取位；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标"
+                               "（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；"
+                               "dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改")
                                 .arg(r.strRequest, r.strOk, r.strNg));
         m_pReqLbl->setVisible(true);
         m_pReqNote->setVisible(true);
@@ -1656,6 +1673,7 @@ void AsmWizardPage::refreshTrialGate() {
     else if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
     else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再试跑");   // 20261012 ZJH Q5 评审 B-8
     else if (m_eBusy == Busy::Teach) strWhy = tr("拾取示教进行中…");   // 20261013 ZJH Q9c-T6
+    else if (m_eBusy == Busy::PickTry) strWhy = tr("拾取进行中…");      // 20261013 ZJH Q9c 评审 B-I2
     m_pTrial->setEnabled(strWhy.isEmpty());
     // 20261013 ZJH Q9c-T6 只拾取：每次发「拾取」（要先示教）
     const bool bCore = (m_model.created() ? m_defApplied : m_model.def()).hasCore();
@@ -1668,10 +1686,23 @@ void AsmWizardPage::refreshTrialGate() {
     m_pTeachRow->setVisible(bPickNow);
     const QString strLine = lineBlockedWhy();   // 20261013 ZJH 产线发不了的原因
     const bool bTeachFree = bPickNow && strLine.isEmpty() && m_eBusy == Busy::None;
-    m_pGripBtn->setEnabled(bTeachFree && static_cast<bool>(m_hooks.fnRecordGrip));
+    // 20261013 ZJH Q9c 评审 B-S2：「拾取求解」的抓取位来源是当前位姿时不用记抓取位（照「记 → 移开 → 示教」做，槽里存的是移开后的位姿）
+    const bool bGripCurrent = m_hooks.fnNodeParams && m_model.created()
+                              && m_hooks.fnNodeParams(m_model.createdName(), assembly::trunk::kPickSolve).value(QStringLiteral("gripSource"), 1).toInt() == 0;
+    m_pGripBtn->setEnabled(bTeachFree && static_cast<bool>(m_hooks.fnRecordGrip) && !bGripCurrent);
     m_pTeachBtn->setEnabled(bTeachFree);
-    m_pGripBtn->setToolTip(!strLine.isEmpty() ? strLine : tr("把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教"));
-    m_pTeachBtn->setToolTip(!strLine.isEmpty() ? strLine : tr("拍料、把记下的抓取位（或当前位姿，看「拾取求解」的参数）写进当前朝向那一槽"));
+    m_pPickTryBtn->setEnabled(bTeachFree);
+    if (!strLine.isEmpty()) {
+        m_pGripBtn->setToolTip(strLine);
+    } else if (bGripCurrent) {
+        m_pGripBtn->setToolTip(tr("「拾取求解」的抓取位来源是当前位姿：不用记，机械手 / 平台停在抓取位直接点「示教」"));
+    } else {
+        m_pGripBtn->setToolTip(tr("把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教"));
+    }
+    m_pTeachBtn->setToolTip(!strLine.isEmpty() ? strLine
+                            : bGripCurrent ? tr("拍料、把此刻的位姿当抓取位写进当前朝向那一槽（机械手 / 平台要停在抓取位、相机拍得到料）")
+                                           : tr("拍料、把记下的抓取位写进当前朝向那一槽（先「记抓取位」再移开）"));
+    m_pPickTryBtn->setToolTip(!strLine.isEmpty() ? strLine : tr("发一次「拾取」：拍料、按示教求抓取位姿（只算不走），结果写在这一行"));
     setChip(m_pTrialWhy, strWhy, strWhy.isEmpty() ? 0 : 2);
     QString strFinish;   // 20261011 ZJH 完成不能按的原因
     const bool bFinish = m_model.canFinish(&strFinish) && m_eBusy == Busy::None;
@@ -1764,23 +1795,63 @@ QVector<assembly::AsmAction> AsmWizardPage::trialPhases() const {
 QString AsmWizardPage::trialText() const { return m_pTrial ? m_pTrial->text() : QString(); }
 QString AsmWizardPage::teachWhyText() const { return m_pTeachWhy ? m_pTeachWhy->chipText() : QString(); }
 
-void AsmWizardPage::onTemplateChip(const QString& strId, bool bChecked) {
-    if (m_bSyncing) return;
+namespace {
+
+// 20261013 ZJH 芯片点下去对草稿做的事（真改与上膛前的试算同一份）
+void applyTemplateChip(AsmWizardModel& model, const QString& strId, bool bChecked) {
     if (strId == QStringLiteral("guide") || strId == QStringLiteral("place")) {
         if (bChecked) {
-            m_model.setTemplate(strId, nullptr);   // 20261013 ZJH 换核心（另一个弹起）
-        } else if (m_model.def().hasPick()) {
-            m_model.setTemplate(QStringLiteral("pick"), nullptr);   // 20261013 ZJH 两个核心都弹起 = 只拾取（拾取按着）
+            model.setTemplate(strId, nullptr);   // 20261013 ZJH 换核心（另一个弹起）
+        } else if (model.def().hasPick()) {
+            model.setTemplate(QStringLiteral("pick"), nullptr);   // 20261013 ZJH 两个核心都弹起 = 只拾取（拾取按着）
         }
-        // 20261013 ZJH 没按拾取时最后一个核心弹不起：下面重摆把它按回去
+        // 20261013 ZJH 没按拾取时最后一个核心弹不起：重摆把它按回去
     } else if (strId == QStringLiteral("pick")) {
-        m_model.setPick(bChecked);   // 20261013 ZJH 只拾取时关不掉（模型不理，重摆按回去）
+        model.setPick(bChecked);   // 20261013 ZJH 只拾取时关不掉（模型不理，重摆按回去）
     } else if (strId == QStringLiteral("recheck")) {
-        m_model.setRecheck(bChecked);
+        model.setRecheck(bChecked);
     }
+}
+
+}   // namespace
+
+void AsmWizardPage::onTemplateChip(const QString& strId, bool bChecked) {
+    if (m_bSyncing) return;
+    // 20261013 ZJH Q9c 评审 B-I1：建好之后，会让方案里的位置工位被删的切换（弹起核心 = 只拾取删目标 / 对象、关拾取删料）先上膛——
+    // 位置工位里有训练好的 Mark 与卡槽，删了再切回来只是新建的空模板；点名删哪些、挂着几个卡槽，3 秒内再点同一下才改（同「删这一行」）
+    if (m_model.created()) {
+        AsmWizardModel probe = m_model;   // 20261013 ZJH 照着改一份，看会少哪些位置
+        applyTemplateChip(probe, strId, bChecked);
+        QStringList lstGone;   // 20261013 ZJH 方案里有、改完没了的位置
+        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {
+            if (!probe.def().positionNamed(p.strName)) lstGone << p.strName;
+        }
+        int nSlots = 0;   // 20261013 ZJH 挂在它们上面的卡槽
+        for (const assembly::AsmSlot& s : m_defApplied.vecSlots) {
+            if (lstGone.contains(s.strPosition)) ++nSlots;
+        }
+        const QString strKey = strId + (bChecked ? QStringLiteral("+") : QStringLiteral("-"));   // i18n: skip（内部键）
+        if (!lstGone.isEmpty() && m_strTplArmed != strKey) {
+            m_strTplArmed = strKey;
+            m_pTplDisarm->start();
+            setChip(m_pTplNote, tr("再点一次确认：会删掉 %1 的位置工位（训练好的 Mark 与挂在上面的 %2 个卡槽一起没了）").arg(lstGone.join(tr("、"))).arg(nSlots), 2);
+            syncStep1();   // 20261013 ZJH 芯片按回原样（草稿没改）
+            return;
+        }
+    }
+    disarmTemplateChip();
+    setChip(m_pTplNote, QString(), 0);
+    applyTemplateChip(m_model, strId, bChecked);
     syncStep1();   // 20261013 ZJH 芯片、位置表（行随模板调过）一起重摆
     onDraftChanged();
 }
+
+void AsmWizardPage::disarmTemplateChip() {
+    m_strTplArmed.clear();   // 20261013 ZJH 没上膛
+    if (m_pTplDisarm) m_pTplDisarm->stop();
+}
+
+QString AsmWizardPage::templateNoteText() const { return m_pTplNote ? m_pTplNote->chipText() : QString(); }
 
 void AsmWizardPage::syncTemplateChips() {
     const QString strTpl = m_model.templateId();   // 20261013 ZJH guide / place / pick
@@ -1790,12 +1861,16 @@ void AsmWizardPage::syncTemplateChips() {
         const QSignalBlocker blk(b);
         bool bOn = false;      // 20261013 ZJH 按下
         QString strTip;        // 20261013 ZJH 悬停说明
+        // 20261013 ZJH Q9c 评审 B-M3：按着的那个核心说清楚再按一下会怎样（没按拾取弹不起；按着拾取 = 只拾取）
+        const QString strCoreTail = m_model.def().hasPick() ? tr("\n再按一次弹起 = 只拾取") : tr("\n三个都不按不行：要只拾取先按下「拾取」");
         if (strId == QStringLiteral("guide")) {
             bOn = strTpl == QStringLiteral("guide");
             strTip = tr("引导对位：平台带着对象对到目标（拍目标 / 拍对象 / 计算，可闭环）；与贴装二选一");
+            if (bOn) strTip += strCoreTail;
         } else if (strId == QStringLiteral("place")) {
             bOn = strTpl == QStringLiteral("place");
             strTip = tr("贴装：机械手 / 吸嘴拿着零件放到目标上——上看相机拍零件、下看相机拍目标，「计算」一次给放置位姿（开环，不生成闭环段）；与引导对位二选一");
+            if (bOn) strTip += strCoreTail;
         } else if (strId == QStringLiteral("pick")) {
             bOn = m_model.def().hasPick();
             strTip = strTpl == QStringLiteral("pick") ? tr("只拾取：料盘相机找料、给抓取位姿（引导对位 / 贴装都没按，拾取关不掉）")
@@ -1848,8 +1923,44 @@ void AsmWizardPage::onTeachTick() {
     if (!bDone && !bTimeout) return;
     m_eBusy = Busy::None;
     if (!bDone) setChip(m_pTeachWhy, tr("示教 30 秒没回"), 3);
-    else if (v.last.bOk) setChip(m_pTeachWhy, tr("示教好了：发「试跑」或从阶段板「拾取」看抓取位姿"), 1);
+    else if (v.last.bOk) setChip(m_pTeachWhy, tr("示教好了：点「拾取」看抓取位姿"), 1);   // 20261013 ZJH Q9c 评审 B-I2：原来叫人发试跑（引导 / 贴装的试跑不跑拾取）
     else setChip(m_pTeachWhy, tr("示教没成：%1").arg(v.last.strErr), 3);
+    refreshTrialGate();
+}
+
+void AsmWizardPage::onPickTry() {
+    QString strErr;
+    quint64 nReq = 0;   // 20261013 ZJH 请求号（按它认完成）
+    if (!m_hooks.fnFire || !m_hooks.fnFire(m_model.createdName(), assembly::AsmAction::Pick, &nReq, &strErr)) {
+        setChip(m_pTeachWhy, tr("拾取没发出去：%1").arg(strErr), 3);
+        return;
+    }
+    m_nWaitReq = nReq;
+    m_eBusy = Busy::PickTry;
+    m_nSentMs = QDateTime::currentMSecsSinceEpoch();
+    setChip(m_pTeachWhy, tr("拾取已发出：拍料、求抓取位姿…"), 0);
+    refreshTrialGate();
+}
+
+void AsmWizardPage::onPickTryTick() {
+    const AsmStatusView v = m_hooks.fnStatus ? m_hooks.fnStatus(m_model.createdName()) : AsmStatusView();
+    const bool bDone = v.last.nReqId == m_nWaitReq && !v.bBusy;                                   // 20261013 ZJH 这一发完成了
+    const bool bTimeout = QDateTime::currentMSecsSinceEpoch() - m_nSentMs > kTrialTimeoutMs;      // 20261013 ZJH 超时
+    if (!bDone && !bTimeout) return;
+    m_eBusy = Busy::None;
+    if (!bDone) {
+        setChip(m_pTeachWhy, tr("拾取 30 秒没回"), 3);
+    } else if (v.last.bOk && v.last.bHasAxis) {
+        // 20261013 ZJH 抓取位姿与料偏差（与回给 PLC / 机械手的同一组数）
+        const align::Axis3& a = v.last.axisOut;
+        QString str = tr("拾取好了：抓取位姿 (%1, %2, %3°)").arg(a.dX, 0, 'f', 3).arg(a.dY, 0, 'f', 3).arg(a.dD, 0, 'f', 3);
+        if (v.last.bHasDev) {
+            str += tr(" · 料偏差 (%1, %2, %3°)").arg(v.last.poseDev.dX, 0, 'f', 3).arg(v.last.poseDev.dY, 0, 'f', 3).arg(v.last.poseDev.dDeg, 0, 'f', 3);
+        }
+        setChip(m_pTeachWhy, str, 1);
+    } else {
+        setChip(m_pTeachWhy, tr("拾取没成：%1").arg(v.last.strErr.isEmpty() ? assembly::errText(v.last.eErr) : v.last.strErr), 3);
+    }
     refreshTrialGate();
 }
 
@@ -1937,6 +2048,7 @@ void AsmWizardPage::onPoll() {
     case Busy::Trial: onTrialTick(); break;
     case Busy::Tune: break;   // 20261012 ZJH Q5 评审：一键调优在跑——交回时自己刷门，轮询不碰
     case Busy::Teach: onTeachTick(); break;   // 20261013 ZJH Q9c-T6 拾取示教
+    case Busy::PickTry: onPickTryTick(); break;   // 20261013 ZJH Q9c 评审 B-I2 拾取
     case Busy::None:
         if (m_model.step() == 3) refreshCalibGate();
         if (m_model.step() == 4) refreshTrialGate();
@@ -2143,6 +2255,7 @@ bool AsmWizardPage::pickTriggerChannelUi(const QString& strName) {
 }
 
 bool AsmWizardPage::robotReqNoteVisible() const { return !m_pReqNote->isHidden(); }   // 20261012 ZJH Q9a-T4
+QString AsmWizardPage::robotReqNoteText() const { return m_pReqNote->text(); }           // 20261013 ZJH Q9c 评审 B-M1
 
 bool AsmWizardPage::setRobotMoveUi(const QString& strTemplate) {
     if (m_pRobotProtoBox->isHidden()) return false;   // 20261012 ZJH Q9a-T3 不走机械手：没有这一区

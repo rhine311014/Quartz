@@ -1155,6 +1155,20 @@ int scenarioInspector() {
         pRig->bForceBusy = false;
         pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma = qa::AsmEwmaState(); });
     }
+    // 20261013 ZJH Q9c 评审 B-M2：上膛之后 PLC 换了品种（检查器还没刷）——第二下带上膛时的品种，运行时拒；
+    // 原来带第二下那一刻的品种：新品种没学过，回「已清零」，上膛时那个品种的偏置原样留着
+    //（忙那一段刚过、那一行还停在「2 件」：换个件数，等它与按钮都跟上再点）
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma.poseBias = quartz::align::Pose{0.01, 0.0, 0.0}; d.ewma.nUpdates = 5; });
+    expect(pumpUntil([pInsp] { return pInsp->biasText().contains(QStringLiteral("5 件")) && !pInsp->clearBiasTip().contains(QStringLiteral("现在点不了")); }, 3000),
+           "bias learned again and the clear button is up", pInsp->clearBiasTip());
+    expect(!pInsp->clickClearBias(), "arm the bias clear", pInsp->clearBiasTip());
+    expect(pInsp->biasNoteText().contains(QStringLiteral("再点一次")), "armed", pInsp->biasNoteText());
+    QString strProdErr;
+    expect(pRig->pRt->selectProduct(1, &strProdErr), "switch to product 2", strProdErr);
+    expect(!pInsp->clickClearBias(), "the second click after a product change is refused", pInsp->biasNoteText());
+    expect(pInsp->biasNoteText().contains(QStringLiteral("品种刚换了")), "the note says the product changed", pInsp->biasNoteText());
+    expect(pRig->pRt->selectProduct(0, &strProdErr), "back to product 1", strProdErr);
+    pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma = qa::AsmEwmaState(); });
     // 20261012 ZJH Q7 评审 B-T2：换工步，结论清掉
     expect(pBoard->clickCard(qa::trunk::kJudge), "click judge card");
     pump(200);
@@ -2283,6 +2297,8 @@ int scenarioWizard() {
     expect(pWiz->pressNext(), "to step 4");
     pump(300);
     expect(pWiz->step() == 4, "at step 4");
+    auto* pTeachNo = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));   // 20261013 ZJH Q9c 评审 B-M11：没有拾取段时示教一行藏着
+    expect(pTeachNo && !pTeachNo->isVisible(), "no pick section: the teach row is hidden");
     expect(pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("卡尺1")), "auto tune available and names the tools", pWiz->autoTuneTip());
     expect(pWiz->pressAutoTune(), "press auto tune");
     // 20261012 ZJH Q5 评审 B-8：跑的期间一键调优、试跑都灰着（按钮旁写原因），汇总还没出来
@@ -3378,6 +3394,10 @@ int scenarioWizardRobotReq() {
            pWiz->triggerChannelItems().join(QLatin1Char(',')));
     expect(pWiz->model().def().robotReq.bEnabled && pWiz->model().def().robotReq.strChannel == QStringLiteral("arm1"), "draft robot request on arm1");
     expect(pWiz->robotReqNoteVisible(), "request note shown");
+    // 20261013 ZJH Q9c 评审 B-M1：说明列到 1–8（PICKTEACH / PICK）与 9 / GRIP，写明拾取的 x / y / rz 是抓取位姿
+    expect(pWiz->robotReqNoteText().contains(QStringLiteral("PICK")) && pWiz->robotReqNoteText().contains(QStringLiteral("GRIP"))
+               && pWiz->robotReqNoteText().contains(QStringLiteral("抓取位姿")),
+           "request note covers pick and record grip", pWiz->robotReqNoteText());
     // 20261012 ZJH ② 机械手平台 + 机械手运动输出：通道自动避开请求那条（arm2）
     expect(pWiz->pressPlatformUi(QStringLiteral("robot")), "press robot platform");
     pump(100);
@@ -3653,6 +3673,12 @@ int scenarioDash4() {
     pump(100);
     const QStringList lst3 = pDash->motionTexts();
     expect(lst3.size() == 3, "three motion rows for XYθ", lst3.join(QLatin1Char('|')));
+    // 20261013 ZJH Q9c 评审 B-M4：引导量那一段的标题按模板（只拾取时下面是料偏差）
+    expect(pDash->guidanceTitle().contains(QStringLiteral("产品偏差 P")), "guidance title for guide", pDash->guidanceTitle());
+    qa::AssemblyDef dPick = dx;
+    dPick.strTemplate = qa::kAsmTemplatePick;
+    pDash->setStation(QStringLiteral("装配1"), dPick);
+    expect(pDash->guidanceTitle().contains(QStringLiteral("料偏差")), "guidance title for pick only", pDash->guidanceTitle());
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -4036,6 +4062,9 @@ int scenarioWizardPick() {
     static quint64 s_nFired = 0;                          // 20261013 ZJH 发出去的请求号
     static qa::AsmAction s_eLast = qa::AsmAction::None;   // 20261013 ZJH 最近发的动作
     static int s_nGrip = 0;                               // 20261013 ZJH 记抓取位被调了几次
+    static bool s_bNg = false;                            // 20261013 ZJH Q9c 评审 B-M11：下一发判 NG
+    static bool s_bBusy = false;                          // 20261013 ZJH 装作产线忙
+    static int s_nGripSource = 1;                         // 20261013 ZJH Q9c 评审 B-S2：拾取求解的抓取位来源（0 = 当前位姿）
     AsmWizardHooks wh;
     wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
         quartz::app::AsmTableApplyHooks h;
@@ -4063,9 +4092,22 @@ int scenarioWizardPick() {
         AsmStatusView v;
         v.bHasRuntime = true;
         v.bLineRunning = true;
+        v.bBusy = s_bBusy;
         v.last.nReqId = s_nFired;
-        v.last.bOk = true;
+        v.last.bOk = !s_bNg;
+        if (s_bNg) v.last.strErr = QStringLiteral("先记抓取位");
+        if (!s_bNg && s_eLast == qa::AsmAction::Pick) {   // 20261013 ZJH Q9c 评审 B-I2：拾取回抓取位姿与料偏差
+            v.last.bHasAxis = true;
+            v.last.axisOut = quartz::align::Axis3{1.25, -2.5, 3.75};
+            v.last.bHasDev = true;
+            v.last.poseDev = quartz::align::Pose{0.1, 0.2, 0.3};
+        }
         return v;
+    };
+    wh.fnNodeParams = [](const QString&, const QString& strNode) {
+        quartz::abi::ParamSet ps;   // 20261013 ZJH 只答拾取求解的抓取位来源
+        if (strNode == qa::trunk::kPickSolve) ps.set(QStringLiteral("gripSource"), s_nGripSource);
+        return ps;
     };
     wh.fnFire = [](const QString&, qa::AsmAction eAction, quint64* pReq, QString*) {
         s_eLast = eAction;
@@ -4092,6 +4134,7 @@ int scenarioWizardPick() {
     pEntry->click();
     pump(400);
     expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261013 ZJH Q9c 评审 B-M11：窗口实宽（芯片旁那一句、示教一行都不许撑宽）
     auto chip = [pWiz](const char* sz) { return pWiz->findChild<QPushButton*>(QStringLiteral("tplChip_") + QLatin1String(sz)); };
     QPushButton* pGuide = chip("guide");
     QPushButton* pPlace = chip("place");
@@ -4108,12 +4151,15 @@ int scenarioWizardPick() {
     pPlace->click();
     pump(50);
     expect(pWiz->model().templateId() == QStringLiteral("place") && pPlace->isChecked(), "the last core cannot be released without pick");
+    // 20261013 ZJH Q9c 评审 B-M3：按着的核心悬停说清楚——没按拾取时弹不起
+    expect(pPlace->toolTip().contains(QStringLiteral("先按下「拾取」")), "the pressed core says it needs pick to be released", pPlace->toolTip());
     // 20261013 ZJH ② 拾取：加一行料；它的用途下拉有「料」、点号框 1–2
     const int nRowsBefore = pWiz->model().positionCount();
     pPick->click();
     pump(100);
     expect(pPick->isChecked() && pWiz->model().def().hasPick(), "pick on");
     expect(pWiz->model().positionCount() == nRowsBefore + 1, "a part row was added", QString::number(pWiz->model().positionCount()));
+    expect(pPlace->toolTip().contains(QStringLiteral("只拾取")), "with pick pressed, releasing the core means pick only", pPlace->toolTip());   // 20261013 ZJH B-M3
     const int nPartRow = pWiz->model().positionCount() - 1;
     expect(pWiz->model().def().vecPositions.at(nPartRow).eRole == qa::AsmRole::Part && pWiz->model().def().vecPositions.at(nPartRow).strName == QStringLiteral("料1"),
            "the new row is 料1");
@@ -4133,6 +4179,7 @@ int scenarioWizardPick() {
     pump(100);
     expect(pWiz->model().templateId() == QStringLiteral("pick") && !pPlace->isChecked() && !pGuide->isChecked() && pPick->isChecked(), "pick only");
     expect(!pRecheck->isEnabled(), "recheck greyed for pick only", pRecheck->toolTip());
+    expect(!pRecheck->isChecked(), "recheck chip not pressed for pick only");   // 20261013 ZJH Q9c 评审 B-M11：按下态跟着「有没有复检段」
     bool bCoreLeft = false;
     for (const qa::AsmPosition& p : pWiz->model().def().vecPositions) bCoreLeft = bCoreLeft || p.eRole == qa::AsmRole::Target || p.eRole == qa::AsmRole::Object;
     expect(!bCoreLeft, "target / object rows parked");
@@ -4157,8 +4204,9 @@ int scenarioWizardPick() {
     expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
     auto* pGrip = pWiz->findChild<QPushButton*>(QStringLiteral("wizRecordGrip"));
     auto* pTeach = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));
-    expect(pGrip && pTeach && pGrip->isVisible() && pTeach->isVisible(), "teach row visible");
-    if (!pGrip || !pTeach) return 1;
+    auto* pPickTry = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTry"));   // 20261013 ZJH Q9c 评审 B-I2
+    expect(pGrip && pTeach && pPickTry && pGrip->isVisible() && pTeach->isVisible() && pPickTry->isVisible(), "teach row visible with a pick button");
+    if (!pGrip || !pTeach || !pPickTry) return 1;
     expect(pGrip->isEnabled() && pTeach->isEnabled(), "teach buttons enabled", pGrip->toolTip());
     pGrip->click();
     pump(50);
@@ -4168,17 +4216,62 @@ int scenarioWizardPick() {
     pump(50);
     expect(s_eLast == qa::AsmAction::PickTeach, "teach fires action 7");
     pump(500);   // 20261013 ZJH 轮询 200 ms 一拍：等到完成
-    expect(pWiz->teachWhyText().contains(QStringLiteral("示教好了")), "says teach is done", pWiz->teachWhyText());
-    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9c-wizard-pick-teach.png"));   // 20261013 ZJH Q9c-T7 第 4 步：记抓取位 → 拾取示教
+    expect(pWiz->teachWhyText().contains(QStringLiteral("示教好了")) && pWiz->teachWhyText().contains(QStringLiteral("点「拾取」")), "says teach is done and to press pick",
+           pWiz->teachWhyText());
+    // 20261013 ZJH Q9c 评审 B-I2：引导 + 拾取时第 4 步也能拾一次（发 8、等完成，抓取位姿与料偏差写在这一行）
+    expect(pPickTry->isEnabled(), "pick button enabled", pPickTry->toolTip());
+    pPickTry->click();
+    pump(50);
+    expect(s_eLast == qa::AsmAction::Pick, "the pick button fires action 8");
+    expect(pumpUntil([pWiz] { return pWiz->teachWhyText().contains(QStringLiteral("拾取好了")); }, 3000), "says the pick is done", pWiz->teachWhyText());
+    expect(pWiz->teachWhyText().contains(QStringLiteral("(1.250, -2.500, 3.750°)")) && pWiz->teachWhyText().contains(QStringLiteral("料偏差")),
+           "the pick pose and the part deviation", pWiz->teachWhyText());
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9c-wizard-pick-teach.png"));   // 20261013 ZJH Q9c-T7 第 4 步：记抓取位 → 拾取示教 → 拾取
+    // 20261013 ZJH Q9c 评审 B-S2：抓取位来源是当前位姿时「记抓取位」灰、说停在抓取位直接示教
+    s_nGripSource = 0;
+    expect(pumpUntil([pGrip] { return !pGrip->isEnabled(); }, 3000), "record grip greyed for the current-pose source", pGrip->toolTip());
+    expect(pGrip->toolTip().contains(QStringLiteral("当前位姿")) && pTeach->isEnabled(), "tip says the current pose; teach stays", pGrip->toolTip());
+    s_nGripSource = 1;
+    expect(pumpUntil([pGrip] { return pGrip->isEnabled(); }, 3000), "record grip back for the recorded source", pGrip->toolTip());
+    // 20261013 ZJH Q9c 评审 B-M11：产线忙时三颗都灰；示教判 NG 时写原因
+    s_bBusy = true;
+    expect(pumpUntil([pGrip, pTeach, pPickTry] { return !pGrip->isEnabled() && !pTeach->isEnabled() && !pPickTry->isEnabled(); }, 3000), "teach row greyed while busy",
+           pTeach->toolTip());
+    s_bBusy = false;
+    expect(pumpUntil([pTeach] { return pTeach->isEnabled(); }, 3000), "teach row back after busy");
+    s_bNg = true;
+    pTeach->click();
+    expect(pumpUntil([pWiz] { return pWiz->teachWhyText().contains(QStringLiteral("示教没成")); }, 3000), "teach NG names the reason", pWiz->teachWhyText());
+    s_bNg = false;
     expect(pWiz->trialText().contains(QStringLiteral("拍目标")), "guide trial shoots target / object / compute", pWiz->trialText());
+    expect(pRig->pWin->width() == nW0, "window not widened by the teach row", QString::number(pRig->pWin->width()));
     // 20261013 ZJH ⑥ 改成只拾取（建好之后改模板也生效）：试跑发「拾取」
     expect(pWiz->pressStep(1), "back to step 1");
     pump(100);
-    pGuide->click();   // 20261013 ZJH 弹起引导（拾取按着）= 只拾取
+    int nPosSt0 = 0;   // 20261013 ZJH 「装配2·…」位置工位数
+    for (const qv::StationDef& st : pRig->sol.stations) nPosSt0 += st.strName.startsWith(QStringLiteral("装配2·")) ? 1 : 0;
+    // 20261013 ZJH Q9c 评审 B-I1：建好之后弹起引导（= 只拾取）会删目标 / 对象的位置工位——第一下只上膛、点名删哪些，3 秒不点作废
+    pGuide->click();
+    pump(50);
+    expect(pWiz->model().templateId() == QStringLiteral("guide") && pGuide->isChecked(), "first click only arms: still guide");
+    expect(pWiz->templateNoteText().contains(QStringLiteral("再点一次")) && pWiz->templateNoteText().contains(QStringLiteral("目标1"))
+               && pWiz->templateNoteText().contains(QStringLiteral("对象1")),
+           "the note names the position stations to delete", pWiz->templateNoteText());
+    expect(pRig->pWin->width() == nW0, "window not widened by the template note", QString::number(pRig->pWin->width()));
+    pump(3400);
+    expect(pWiz->templateNoteText().isEmpty() && pWiz->model().templateId() == QStringLiteral("guide"), "the arm expires after 3 s", pWiz->templateNoteText());
+    pGuide->click();   // 20261013 ZJH 重新上膛
+    pump(50);
+    expect(pWiz->model().templateId() == QStringLiteral("guide"), "after the timeout the click arms again");
+    pGuide->click();   // 20261013 ZJH 第二下：改成只拾取
     pump(1300);        // 20261013 ZJH 停手生效
     qa::AssemblyDef dNow;
     expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dNow, nullptr) && dNow.strTemplate == qa::kAsmTemplatePick, "solution switched to pick only",
            dNow.strTemplate);
+    int nPosSt1 = 0;   // 20261013 ZJH 改完之后的位置工位数
+    for (const qv::StationDef& st : pRig->sol.stations) nPosSt1 += st.strName.startsWith(QStringLiteral("装配2·")) ? 1 : 0;
+    expect(nPosSt1 < nPosSt0 && pRig->sol.station(QStringLiteral("装配2·目标1")) == nullptr, "the target / object position stations are gone",
+           QStringLiteral("%1 → %2").arg(nPosSt0).arg(nPosSt1));
     expect(pWiz->pressStep(4), "step 4 again");
     pump(300);
     expect(pWiz->trialText().contains(QStringLiteral("拾取")), "pick-only trial picks", pWiz->trialText());
@@ -4187,6 +4280,34 @@ int scenarioWizardPick() {
     pump(50);
     expect(s_eLast == qa::AsmAction::Pick, "trial fires action 8");
     pump(500);
+    // 20261013 ZJH Q9c 评审 B-M11：只拾取、只有料（没有标定点）时第 3 步说没有能标的相机；加到 3 行（料1、料2、标定点1）后能标
+    expect(pWiz->pressStep(3), "to step 3");
+    pump(300);
+    expect(!pWiz->calibStartEnabled() && pWiz->calibStartTip().contains(QStringLiteral("标定点")), "pick only without a calib point cannot calibrate",
+           pWiz->calibStartTip());
+    expect(pWiz->pressStep(1), "back to step 1 for a calib point");
+    pump(100);
+    expect(pWiz->setPositionCountUi(3), "three rows: part 2 and a calib point");
+    pump(1300);   // 20261013 ZJH 停手生效
+    qa::AssemblyDef dCal;
+    expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dCal, nullptr) && dCal.vecPositions.size() == 3, "solution has three rows",
+           QString::number(dCal.vecPositions.size()));
+    expect(dCal.vecPositions.size() == 3 && dCal.vecPositions.at(1).strCamera == dCal.vecPositions.at(0).strCamera
+               && dCal.vecPositions.at(2).eRole == qa::AsmRole::Calib,
+           "part 2 on part 1's camera, then a calib point");
+    expect(pWiz->pressStep(3), "step 3 again");
+    pump(300);
+    expect(pWiz->calibStartEnabled(), "pick only with a calib point can calibrate", pWiz->calibStartTip());
+    // 20261013 ZJH Q9c 评审 B-M9：「另建一个」：示教提示与模板待确认都不留
+    QPushButton* pNew = nullptr;
+    for (QPushButton* b : pWiz->findChildren<QPushButton*>()) {
+        if (b->text() == QStringLiteral("＋ 另建一个")) pNew = b;
+    }
+    expect(pNew != nullptr && pNew->isVisible(), "another-station button shown");
+    if (pNew) pNew->click();
+    pump(300);
+    expect(pWiz->step() == 1 && pWiz->teachWhyText().isEmpty() && pWiz->templateNoteText().isEmpty(), "a new station starts without the old teach note",
+           pWiz->teachWhyText());
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -4227,6 +4348,7 @@ int scenarioBoardPick() {
     expect(pBoard != nullptr, "board exists");
     if (!pBoard) return 1;
     pump(400);
+    const int nW0 = pRig->pWin->width();   // 20261013 ZJH Q9c 评审 B-M11：窗口实宽
     expect(pBoard->pickRowShown(), "pick row shown with a pick section");
     expect(pBoard->headNoteText().contains(QStringLiteral("「引导对位 + 拾取")), "head note names the template", pBoard->headNoteText());
     expect(pBoard->gateTitles().join(QLatin1Char('|')).contains(qa::trunk::kGatePick), "pick gate on the board", pBoard->gateTitles().join(QLatin1Char('|')));
@@ -4240,6 +4362,12 @@ int scenarioBoardPick() {
     expect(pumpUntil([pBoard] { return !pBoard->recordGripEnabled(); }, 3000), "record grip greyed while busy", pBoard->recordGripTip());
     expect(pBoard->recordGripTip().contains(QStringLiteral("忙")), "tip says busy", pBoard->recordGripTip());
     pRig->bForceBusy = false;
+    // 20261013 ZJH Q9c 评审 B-S2：抓取位来源是当前位姿时「记抓取位」灰、说停在抓取位直接示教（照「记 → 移开 → 示教」做，槽里存的是移开后的位姿）
+    //（上面刚解除忙：按钮还灰着，要等到说明换成「当前位姿」才算这一条）
+    pRig->pRt->setNodeParam(qa::trunk::kPickSolve, QStringLiteral("gripSource"), 0);
+    expect(pumpUntil([pBoard] { return !pBoard->recordGripEnabled() && pBoard->recordGripTip().contains(QStringLiteral("当前位姿")); }, 3000),
+           "record grip greyed and the tip says the source is the current pose", pBoard->recordGripTip());
+    pRig->pRt->setNodeParam(qa::trunk::kPickSolve, QStringLiteral("gripSource"), 1);
     // 20261013 ZJH 机械手停在抓料的位置：记抓取位
     pRig->pStage->setAxis(quartz::align::Axis3{1.5, -2.0, 0.5});
     expect(pumpUntil([pBoard] { return pBoard->recordGripEnabled(); }, 3000), "record grip enabled", pBoard->recordGripTip());
@@ -4290,6 +4418,21 @@ int scenarioBoardPick() {
     // 20261013 ZJH 去掉点 2（料还是 Mark 2）：摘要只剩 1 点——料的序号不算点号
     expect(pTable->removeRow(nNew) && pTable->removeRow(2), "remove point 2");
     expect(pTable->summaryText().contains(QStringLiteral("3 个位置 · 1 点")), "summary counts only paired points", pTable->summaryText());
+    // 20261013 ZJH Q9c 评审 B-M11：换到没有拾取段的工位，拾取行藏回去；换回来又露；窗口没被撑宽
+    pBoard->setStation(QStringLiteral("装配X"), qa::AssemblyDef());
+    pump(100);
+    expect(!pBoard->pickRowShown(), "pick row hidden on a station without a pick section");
+    // 20261013 ZJH Q9c 评审 B-M6：贴装、关了复检——阶段 4 没有「＋」（贴后质检只在复检时跑，挂上去校验也会拒）；阶段 1 照样有
+    qa::AssemblyDef dPlaceNoRecheck;
+    dPlaceNoRecheck.strTemplate = qa::kAsmTemplatePlace;
+    dPlaceNoRecheck.sections.bRecheck = false;
+    pBoard->setStation(QStringLiteral("装配X"), dPlaceNoRecheck);
+    pump(100);
+    expect(pBoard->canAddSlot(1) && !pBoard->canAddSlot(4), "place without recheck: a slot only in stage 1");
+    pBoard->setStation(kAsm, pRig->pRt->def());
+    pump(200);
+    expect(pBoard->pickRowShown(), "pick row back on the pick station");
+    expect(pRig->pWin->width() == nW0, "window not widened by the pick row", QString::number(pRig->pWin->width()));
     // 20261013 ZJH 只拾取的工位（单独一张表）：加一行先加料（下一个 Mark 序号），两个都有了加标定点
     auto* pPickTab = new AsmPositionTable();   // 20261013 ZJH 故意不释放
     qa::AssemblyDef dPick;
@@ -4367,9 +4510,62 @@ int scenarioInspectorPick() {
     expect(pInsp->selectPickSlot(1) && pInsp->clearPickSlotEnabled() && pInsp->selectPickSlot(0), "switch to the other taught slot and back", pInsp->clearPickSlotTip());
     expect(!pInsp->clickClearPickSlot(), "switching slots disarms: this click arms again");
     expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught");
+    // 20261013 ZJH Q9c 评审 B-M11：别的作废路径——① 3 秒没等到第二下：提示收起，再点又只上膛
+    pump(3400);
+    expect(pInsp->pickSlotNoteText().isEmpty(), "the arm note expires after 3 s", pInsp->pickSlotNoteText());
+    expect(!pInsp->clickClearPickSlot(), "after the timeout the click arms again");
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught after the timeout");
+    // 20261013 ZJH ② 忙了（按钮变灰）：上膛作废
+    pRig->bForceBusy = true;
+    expect(pumpUntil([pInsp] { return !pInsp->clearPickSlotEnabled(); }, 3000), "clear greyed while busy", pInsp->clearPickSlotTip());
+    pRig->bForceBusy = false;
+    expect(pumpUntil([pInsp] { return pInsp->clearPickSlotEnabled(); }, 3000), "clear enabled again", pInsp->clearPickSlotTip());
+    expect(!pInsp->clickClearPickSlot(), "after busy the click arms again");
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught after busy");
+    // 20261013 ZJH ③ 换了工步再回来：上膛作废
+    expect(pBoard->clickCard(qa::trunk::kCapPart), "to the capture-part card");
+    pump(300);
+    expect(pBoard->clickCard(qa::trunk::kPickSolve), "back to the pick-solve card");
+    pump(300);
+    expect(pInsp->selectPickSlot(0), "select slot 0 again");
+    expect(!pInsp->clickClearPickSlot(), "after switching nodes the click arms again");
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught after switching nodes");
+    // 20261013 ZJH Q9c 评审 B-M2：上膛之后 PLC 换了品种（检查器还没刷）——第二下带上膛时的品种，运行时拒。
+    // 原来带第二下那一刻的品种：清的是新品种的槽 0（空的，回「清掉了」）
+    QString strProdErr;
+    expect(pRig->pRt->selectProduct(1, &strProdErr), "switch to product 2", strProdErr);
+    expect(!pInsp->clickClearPickSlot(), "the second click after a product change is refused", pInsp->pickSlotNoteText());
+    expect(pInsp->pickSlotNoteText().contains(QStringLiteral("品种刚换了")), "note says the product changed", pInsp->pickSlotNoteText());
+    expect(pRig->pRt->selectProduct(0, &strProdErr), "back to product 1", strProdErr);
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "product 1 slot 0 still taught");
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(0, 2) != QStringLiteral("—"); }, 3000), "table back on product 1", pInsp->pickSlotCell(0, 2));
+    // 20261013 ZJH 槽 1 的示教挪到槽 2：不分槽时第 2 行是槽 2（行号 ≠ 槽号）
+    pRig->pRt->vars().update([](qa::AsmVarsData& dv) {
+        dv.pick.vecSlots[2] = dv.pick.vecSlots[1];
+        dv.pick.vecSlots[1] = qa::AsmPickTeach{};
+    });
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(2, 2) != QStringLiteral("—") && pInsp->pickSlotCell(1, 2) == QStringLiteral("—"); }, 3000),
+           "slot 2 taught, slot 1 not", pInsp->pickSlotCell(2, 2));
+    // 20261013 ZJH Q9c 评审 B-S1：选中的是要被删的那一行时关分槽——表从 4 行缩到 2 行（槽 0 + 示教过的槽 2），不崩
+    //（原来选中变化的槽在删行半路上再 setRowCount，Debug 断言挂住）
+    expect(pInsp->selectPickSlot(3), "select slot 3");
+    pRig->pRt->setNodeParam(qa::trunk::kPickSolve, QStringLiteral("slots"), false);
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotRowCount() == 2; }, 3000), "slots off: slot 0 and the taught slot 2", QString::number(pInsp->pickSlotRowCount()));
+    // 20261013 ZJH Q9c 评审 B-M10：不分槽时示教过的槽 2 照样列出来、写明用不到、能清（清的是槽 2，不是行号 1 那一槽）
+    expect(pInsp->pickSlotCell(1, 0).contains(QStringLiteral("用不到")) && pInsp->pickSlotCell(1, 0).contains(QStringLiteral("槽 2")), "row 1 is the unused slot 2",
+           pInsp->pickSlotCell(1, 0));
+    expect(pInsp->pickSlotCell(1, 2) != QStringLiteral("—"), "row 1 is taught", pInsp->pickSlotCell(1, 2));
+    expect(pInsp->selectPickSlot(1) && pInsp->clearPickSlotEnabled(), "the unused taught slot can be cleared", pInsp->clearPickSlotTip());
+    expect(!pInsp->clickClearPickSlot(), "arm slot 2");
+    expect(pInsp->clickClearPickSlot(), "second click clears slot 2", pInsp->pickSlotNoteText());
+    expect(!pRig->pRt->vars().snapshot().pick.vecSlots.at(2).bValid && pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "slot 2 cleared, slot 0 kept");
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotRowCount() == 1; }, 3000), "back to one row", QString::number(pInsp->pickSlotRowCount()));
+    // 20261013 ZJH 槽 0：两下清掉
+    expect(pInsp->selectPickSlot(0), "select slot 0 for the final clear");
+    expect(!pInsp->clickClearPickSlot(), "arm slot 0");
     expect(pInsp->clickClearPickSlot(), "second click clears", pInsp->pickSlotNoteText());
     expect(!pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "slot 0 cleared");
-    expect(auditCount(QStringLiteral("清掉")) == 1, "clear audited");
+    expect(auditCount(QStringLiteral("清掉")) == 2, "both clears audited");
     expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(0, 2) == QStringLiteral("—"); }, 2000), "row shows untaught", pInsp->pickSlotCell(0, 2));
     expect(!pInsp->clearPickSlotEnabled(), "nothing left to clear in slot 0");
     return g_nFails == 0 ? 0 : 1;

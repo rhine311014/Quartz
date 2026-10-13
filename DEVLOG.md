@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 12:05 - Q9c 评审修正第 2 批与收尾
+- **修改文件**: `src/09界面/装配/AsmInspector.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`、`AsmDashboard.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardModel.cpp`、`AsmWizardPage.h/.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmRuntime.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-…md`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`2026-10-13-quartz-q9c-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-pick-teach.png`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 整分支评审 B 线界面项（逐条见取舍记录 §3）。严重 B-S1：检查器示教槽表关分槽缩行时不再在选中变化里重入改表（只摆按钮、填表挡信号、行数变了上膛作废）；B-S2：抓取位来源是当前位姿时阶段板 / 向导的「记抓取位」灰、说停在抓取位直接示教。重要 B-I1：建好之后会删位置工位的模板 / 拾取切换先上膛、点名删哪些、3 秒作废；B-I2：向导第 4 步示教一行加「拾取」、挪到试跑上面。次要：检查器清槽 / EWMA 清零带上膛时的品种（运行时清零先认品种：新品种没学过原来直接回「清了」）；不分槽时旧槽列出来能清（清那一行的槽号）；机器人请求说明 1–9 / GRIP；芯片悬停；看板引导量标题按模板；空列按阶段说为什么空、没复检不摆阶段 4「＋」；只拾取统一叫法；料2 跟料1 同相机、滑块不删料、行记忆作废；另建一个清示教提示；组合根两份记抓取位钩子合一。用例新增 4 条、7 个界面场景加判据；变异 22 处全红（U20 起初「存活」是编译失败跑了上一条的程序：build.py 不以 rc 退出，已修，锚点改整行后转红）。文档：术语表、ADR 0018 Consequences、设计 §3.4 / §4 / §5、取舍记录（R21 a_d 不折叠、R22 A 面一颗按钮）；译文 50 条；截图重拍向导第 4 步。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3387 / 3387；i18n 已译 7512 / 未译 0 / 漏包 0（插件 1844 / 0）；节点健康 nodes=8 PASS。Q9c 全部完成。
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 10:52 - Q9c 评审修正第 1 批（内核）
 - **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmPick.h/.cpp`、`AsmReplay.h/.cpp`、`AsmToolsPick.cpp`、`AsmRuntime.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmRobotProtocol.h`、`AsmStepCore.cpp`、`AsmVars.cpp`, `src/tests/TestAsmPick.cpp`、`TestAsmPickSection.cpp`、`TestAsmTrigger.cpp`
 - **修改类型**: 修改

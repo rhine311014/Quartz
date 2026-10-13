@@ -977,7 +977,7 @@ TEST_CASE("Q9c-T6 template choices are all selectable; the template text names t
     d.sections.bRecheck = true;
     CHECK(asmTemplateText(d) == QStringLiteral("贴装 + 拾取 + 复检"));
     d.strTemplate = kAsmTemplatePick;   // 20261013 ZJH 只拾取：复检开关不作数
-    CHECK(asmTemplateText(d) == QStringLiteral("拾取"));
+    CHECK(asmTemplateText(d) == QStringLiteral("只拾取"));   // 20261013 ZJH Q9c 评审 B-M7：与设计、术语、芯片同一个叫法
 }
 
 TEST_CASE("Q9c-T6 settings from the wizard: the template and the pick section are merged (place drops the loop, pick adds the pick section); sameAssemblySettings sees both; the audit names the template") {

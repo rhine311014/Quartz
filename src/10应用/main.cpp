@@ -1975,15 +1975,10 @@ int main(int argc, char* argv[]) {
             } giveBack{pHub, strWho};
             return pMotion->currentAxis(pOut, pErr);   // 20261012 ZJH 读
         };
-        // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」：中枢一手包办（借 → 读运动输出 → 写引擎变量、落盘、审计 → 一定还）
-        wizHooks.fnRecordGrip = [](const QString& strSt, quartz::align::Axis3* pOut, QString* pErr) {
-            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261013 ZJH 这个工位的中枢
-            if (!pHub) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没在运行：先按顶栏「启动」").arg(strSt);
-                return false;
-            }
-            return pHub->recordGrip(QCoreApplication::translate("quartz::app::main", "记抓取位"), pOut, pErr);
-        };
+        // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」：与阶段板同一个钩子（中枢一手包办：借 → 读运动输出 → 写引擎变量、落盘、审计 → 一定还）。
+        // 20261013 ZJH Q9c 评审：原来这里另写了一份逐字相同的 lambda，两份迟早改岔
+        wizHooks.fnRecordGrip = asmHooks.fnRecordGrip;
+        wizHooks.fnNodeParams = asmHooks.fnNodeParams;   // 20261013 ZJH Q9c 评审 B-S2：第 4 步看「拾取求解」的抓取位来源
         // 20261011 ZJH 有标定的「相机/用途」：装配上了取运行时手里那份（最新）；没装配上读盘（recipes/assembly/<工位>/calib.json）
         wizHooks.fnCalibKeys = [](const QString& strSt) {
             QVector<quartz::ui::AsmWizardCalibKey> vec;   // 20261011 ZJH 交回

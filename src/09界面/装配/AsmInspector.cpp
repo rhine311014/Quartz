@@ -140,9 +140,11 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     m_pPickSlots->setSelectionMode(QAbstractItemView::SingleSelection);
     m_pPickSlots->setWordWrap(false);
     // 20261013 ZJH 换了一槽：「再点一次」作废（不能第二下清到换了的那一槽）、按钮亮灭跟上
+    // 20261013 ZJH Q9c 评审 B-S1：这里只摆按钮、不重填表——表从 4 行缩到 1 行时，选中行在被删的行里，removeRows 半路上就发选中变化；
+    // 原来在这里再 setRowCount 会嵌套删一遍，回到外层按旧下标删项越界（Debug 断言挂住、Release 野指针）
     connect(m_pPickSlots, &QTableWidget::itemSelectionChanged, this, [this] {
         disarmClearPickSlot();
-        refreshPickSlots();
+        updateClearSlotButton(m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView());
     });
     pV->addWidget(m_pPickSlots);
     m_pBtnClearSlot = new QPushButton(tr("清这一槽"), pInner);
@@ -539,7 +541,9 @@ void AsmInspector::onClearBias() {
     disarmClearBias();   // 20261012 ZJH 第二下：复原按钮，真清
     QString strErr;      // 20261012 ZJH 没清成的原因
     // 20261012 ZJH Q7 评审 A-M4：带上界面上看到的品种（运行时核对：PLC 刚换了品种就拒）
-    m_bLastClearOk = m_hooks.fnClearBias(m_strStation, st.strProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+    // 20261013 ZJH Q9c 评审 B-M2：同清这一槽——带上膛时的品种
+    const QString strArmedProduct = m_strBiasNoteProduct.isEmpty() ? st.strProduct : m_strBiasNoteProduct;
+    m_bLastClearOk = m_hooks.fnClearBias(m_strStation, strArmedProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
     const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
     const AsmStatusView after = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 清过之后
     if (m_bLastClearOk) {
@@ -574,8 +578,11 @@ void AsmInspector::refreshPickSlots() {
         m_strSlotNoteProduct.clear();
         disarmClearPickSlot();
     }
-    // 20261013 ZJH 填表：行数不变时 setRowCount 是空操作、同值 setText 不重画——选中行留着
+    // 20261013 ZJH 填表：行数不变时 setRowCount 是空操作、同值 setText 不重画——选中行留着。
+    // 20261013 ZJH Q9c 评审 B-S1：改模型时挡住表的信号（选中变化的槽不在删行半路上跑）；行数变了，上膛的那一槽作废
     const int nRows = static_cast<int>(m_vecPickRows.size());
+    if (m_pPickSlots->rowCount() != nRows) disarmClearPickSlot();
+    const QSignalBlocker blkTable(m_pPickSlots);
     m_pPickSlots->setRowCount(nRows);
     for (int i = 0; i < nRows; ++i) {
         const AsmPickSlotRow& r = m_vecPickRows.at(i);
@@ -598,14 +605,18 @@ void AsmInspector::refreshPickSlots() {
     // 20261013 ZJH 表高按行数定（整页在滚动区里滚，表自己不出滚动条）
     const int nRowH = m_pPickSlots->verticalHeader()->defaultSectionSize();
     m_pPickSlots->setFixedHeight(m_pPickSlots->horizontalHeader()->height() + nRowH * qMax(1, nRows) + 4);
+    updateClearSlotButton(st);   // 20261013 ZJH 按钮跟上
+}
+
+void AsmInspector::updateClearSlotButton(const AsmStatusView& st) {
     // 20261013 ZJH 「清这一槽」：接上了、装配上了、不忙、选中的那一槽示教过才亮；灰着时悬停说原因
-    const int nSlot = selectedPickSlot();   // 20261013 ZJH 选中的槽
+    const int nRow = selectedPickRow();     // 20261013 ZJH 选中的行
     QString strWhyNot;                      // 20261013 ZJH 点不了的原因（空 = 点得了）
     if (!m_hooks.fnClearPickSlot) strWhyNot = tr("清示教槽没接上（无头或测试宿主）");
     else if (!st.bHasRuntime) strWhyNot = tr("装配工位没装配上");
     else if (st.bBusy) strWhyNot = tr("动作进行中，跑完再清");
-    else if (nSlot < 0) strWhyNot = tr("先在表里选一槽");
-    else if (!m_vecPickRows.value(nSlot).bTaught) strWhyNot = tr("这一槽没示教过，没什么可清");
+    else if (nRow < 0) strWhyNot = tr("先在表里选一槽");
+    else if (!m_vecPickRows.value(nRow).bTaught) strWhyNot = tr("这一槽没示教过，没什么可清");
     const bool bCan = strWhyNot.isEmpty();
     m_pBtnClearSlot->setEnabled(bCan);
     if (!bCan) disarmClearPickSlot();   // 20261013 ZJH 上膛之后变得点不了：复原
@@ -613,10 +624,10 @@ void AsmInspector::refreshPickSlots() {
     m_pBtnClearSlot->setToolTip(bCan ? strTip : strTip + tr("\n现在点不了：%1").arg(strWhyNot));
 }
 
-int AsmInspector::selectedPickSlot() const {
+int AsmInspector::selectedPickRow() const {
     const int nRow = m_pPickSlots->currentRow();   // 20261013 ZJH 选中的行（没选 = −1）
-    if (nRow >= 0 && nRow < m_vecPickRows.size()) return nRow;   // 20261013 ZJH 行号就是槽号（表按槽 0 起排）
-    return m_vecPickRows.size() == 1 ? 0 : -1;     // 20261013 ZJH 不分槽只有一行：就是它
+    if (nRow >= 0 && nRow < m_vecPickRows.size()) return nRow;
+    return m_vecPickRows.size() == 1 ? 0 : -1;     // 20261013 ZJH 只有一行（不分槽、别的槽都没示教）：就是它
 }
 
 void AsmInspector::disarmClearPickSlot() {
@@ -629,10 +640,11 @@ void AsmInspector::disarmClearPickSlot() {
 void AsmInspector::onClearPickSlot() {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261013 ZJH 主题
     m_bLastClearSlotOk = false;
-    const int nSlot = selectedPickSlot();                 // 20261013 ZJH 清哪一槽
-    if (!m_hooks.fnClearPickSlot || nSlot < 0) return;    // 20261013 ZJH 没接上 / 没选（按钮本来就灰）
+    const int nRow = selectedPickRow();                   // 20261013 ZJH 选中的行
+    if (!m_hooks.fnClearPickSlot || nRow < 0) return;     // 20261013 ZJH 没接上 / 没选（按钮本来就灰）
+    const int nSlot = m_vecPickRows.value(nRow).nSlot;    // 20261013 ZJH Q9c 评审 B-M10 清哪一槽（行号不一定是槽号）
     const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261013 ZJH 界面上看到的品种
-    const QString strSlot = m_vecPickRows.value(nSlot).strSlot;   // 20261013 ZJH 这一槽的说法
+    const QString strSlot = m_vecPickRows.value(nRow).strSlot;   // 20261013 ZJH 这一槽的说法
     if (m_nArmedSlot != nSlot) {
         // 20261013 ZJH 第一下（或换了一槽）只上膛——清掉要重新示教，3 秒内再点一次才清（不弹框）
         m_nArmedSlot = nSlot;
@@ -645,7 +657,9 @@ void AsmInspector::onClearPickSlot() {
     }
     disarmClearPickSlot();   // 20261013 ZJH 第二下：复原按钮，真清
     QString strErr;          // 20261013 ZJH 没清成的原因
-    m_bLastClearSlotOk = m_hooks.fnClearPickSlot(m_strStation, st.strProduct, nSlot, &strErr);   // 20261013 ZJH 认品种、清、落盘、记审计
+    // 20261013 ZJH Q9c 评审 B-M2：带上膛时提示里的品种（第一下与第二下之间 PLC 换了品种，运行时就拒；原来带第二下那一刻的，会清掉别的品种那一槽）
+    const QString strArmedProduct = m_strSlotNoteProduct.isEmpty() ? st.strProduct : m_strSlotNoteProduct;
+    m_bLastClearSlotOk = m_hooks.fnClearPickSlot(m_strStation, strArmedProduct, nSlot, &strErr);   // 20261013 ZJH 认品种、清、落盘、记审计
     const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
     if (m_bLastClearSlotOk) {
         m_pPickNote->setText(tr("%1 「%2」的示教已清掉（已存盘、记审计）").arg(strTime, strSlot));

@@ -3940,12 +3940,16 @@
             <translation>Part</translation>
         </message>
         <message>
-            <source>料偏移 X</source>
-            <translation>Part offset X</translation>
+            <source>料偏差 D</source>
+            <translation>Part deviation D</translation>
         </message>
         <message>
-            <source>料偏移 Y</source>
-            <translation>Part offset Y</translation>
+            <source>料偏差 X</source>
+            <translation>Part deviation X</translation>
+        </message>
+        <message>
+            <source>料偏差 Y</source>
+            <translation>Part deviation Y</translation>
         </message>
         <message>
             <source>料原点 X</source>
@@ -3960,12 +3964,8 @@
             <translation>Part orientation</translation>
         </message>
         <message>
-            <source>料相对示教转得超过它判 NG（0 = 不查）</source>
-            <translation>NG when the part has turned more than this relative to the teach (0 = no check)</translation>
-        </message>
-        <message>
-            <source>料转角</source>
-            <translation>Part rotation</translation>
+            <source>料相对示教转得超过它判 NG（0 = 不查）。求出的 D / Rz = 示教的 D + 转角、不折叠：夹爪转不了那么多、或机械手控制器的 Rz 有范围时用它拦</source>
+            <translation>NG when the part has turned more than this relative to the teach (0 = no check). The solved D / Rz = the taught D + the turn, not folded: use it to stop picks the gripper cannot turn that far, or that leave the range of the robot controller's Rz</translation>
         </message>
         <message>
             <source>方位角（逗号分隔，度）</source>

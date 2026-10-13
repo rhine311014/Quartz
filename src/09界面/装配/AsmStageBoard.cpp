@@ -570,7 +570,8 @@ void AsmStageBoard::rebuildColumns() {
             }
         }
         // 20261010 ZJH 卡槽占位（虚线框）。20261011 ZJH Q2a-T11 阶段 1 / 4 有卡槽区时，没卡槽才摆这句说明
-        const bool bSlotStage = (col.nStage == 1 || col.nStage == 4);   // 20261011 ZJH 能挂卡槽的列
+        // 20261011 ZJH 能挂卡槽的列。20261013 ZJH Q9c 评审 B-M6：没生成复检段时阶段 4 不摆「＋」（挂上去校验也会拒：贴后质检只在复检时跑）
+        const bool bSlotStage = col.nStage == 1 || (col.nStage == 4 && m_def.hasRecheck());
         bool bHasSlot = false;                                           // 20261011 ZJH 这一列挂了卡槽
         for (const assembly::AsmSlot& s : m_def.vecSlots) {
             if (s.nStage == col.nStage) bHasSlot = true;
@@ -643,6 +644,10 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     QString strGripWhy;   // 20261013 ZJH 点不了的原因（空 = 点得了）
     if (!m_hooks.fnRecordGrip) strGripWhy = tr("记抓取位没接上（无头或测试宿主）");
     else if (!m_def.hasPick()) strGripWhy = tr("这个工位没生成拾取段");
+    // 20261013 ZJH Q9c 评审 B-S2：抓取位来源是当前位姿时示教不用记下的——照「记 → 移开 → 示教」做，槽里存的是移开后的位姿
+    else if (m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kPickSolve).value(QStringLiteral("gripSource"), 1).toInt() == 0) {
+        strGripWhy = tr("「拾取求解」的抓取位来源是当前位姿：不用记，机械手停在抓取位直接发「拾取示教」");
+    }
     else if (!asmCanFire(v)) strGripWhy = asmStateText(v, static_cast<bool>(m_hooks.fnStatus), nullptr);
     m_pBtnGrip->setEnabled(strGripWhy.isEmpty());
     const QString strGripTip = tr("读运动输出此刻的位姿（机械手停在抓料的位置）记下来：下一次「拾取示教」用它，用掉就清；记审计");
@@ -868,7 +873,8 @@ void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV)
     }
     // 20261011 ZJH 「＋」：展开就地编辑行
     auto* pAdd = new QPushButton(tr("＋ 挂卡槽"), pCol);
-    pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象时跑（复检、标定走位时不跑）")
+    // 20261013 ZJH Q9c 评审 B-M6：拍料也是来料（裁定 Q9c-R12）
+    pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象 / 拍料时跑（复检、标定走位时不跑）")
                                  : tr("贴后质检：只在复检时跑"));
     m_mapSlotAdd.insert(nStage, pAdd);
     pColV->addWidget(pAdd);

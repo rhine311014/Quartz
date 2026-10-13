@@ -278,7 +278,8 @@ void AsmDashboard::buildUi() {
     pBody->addWidget(m_pVerdictReason);
 
     // ---- 20261011 ZJH 世界引导量 ----
-    pBody->addWidget(sectionTitle(tr("世界引导量（产品偏差 P）"), m_pBody));
+    m_pGuideTitle = sectionTitle(asmGuidanceTitle(assembly::AssemblyDef()), m_pBody);   // 20261013 ZJH Q9c 评审 B-M4：setStation 按模板换
+    pBody->addWidget(m_pGuideTitle);
     auto* pGuide = new QGridLayout();
     for (int i = 0; i < 3; ++i) {
         auto* pName = new QLabel(m_pBody);
@@ -392,6 +393,7 @@ void AsmDashboard::setStation(const QString& strStation, const assembly::Assembl
     const bool bStationChanged = strStation != m_strStation;   // 20261011 ZJH 换了工位：上一个工位的结果统统清掉
     m_strStation = strStation;
     m_def = def;
+    m_pGuideTitle->setText(asmGuidanceTitle(def));   // 20261013 ZJH Q9c 评审 B-M4：只拾取时下面是料偏差
     m_pTitle->setChipText(strStation.isEmpty() ? tr("装配看板") : tr("装配看板 · %1").arg(strStation));
     m_pNone->setVisible(strStation.isEmpty());
     m_pBody->setVisible(!strStation.isEmpty());
@@ -630,6 +632,8 @@ void AsmDashboard::hideEvent(QHideEvent* pEvent) {
 QString AsmDashboard::verdictHead() const { return m_pVerdictHead->text(); }
 QString AsmDashboard::verdictDetail() const { return m_pVerdictDetail->chipText(); }
 QString AsmDashboard::verdictReason() const { return m_pVerdictReason->text(); }
+
+QString AsmDashboard::guidanceTitle() const { return m_pGuideTitle->text(); }   // 20261013 ZJH Q9c 评审 B-M4
 
 QStringList AsmDashboard::guidanceTexts() const {
     QStringList lst;

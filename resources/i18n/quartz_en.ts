@@ -1799,8 +1799,40 @@
             <translation>%1  (%2, %3)  %4°  score %5</translation>
         </message>
         <message>
+            <source>只拾取不闭环</source>
+            <translation>pick only has no closed loop</translation>
+        </message>
+        <message>
+            <source>贴装不闭环</source>
+            <translation>place has no closed loop</translation>
+        </message>
+        <message>
+            <source>设置里关了闭环段</source>
+            <translation>the closed-loop section is turned off in the settings</translation>
+        </message>
+        <message>
+            <source>只拾取没有复检</source>
+            <translation>pick only has no recheck</translation>
+        </message>
+        <message>
+            <source>设置里关了复检段</source>
+            <translation>the recheck section is turned off in the settings</translation>
+        </message>
+        <message>
             <source>卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）</source>
             <translation>Slots: click "＋ Add slot" below to mount incoming inspection tools (code reading, defects…)</translation>
+        </message>
+        <message>
+            <source>这个工位没生成闭环段（%1）</source>
+            <translation>This station has no closed-loop section (%1)</translation>
+        </message>
+        <message>
+            <source>这个工位没生成复检段（%1）：贴后质检没有工步，也挂不了卡槽</source>
+            <translation>This station has no recheck section (%1): post-placement inspection has no steps and takes no slots</translation>
+        </message>
+        <message>
+            <source>这个工艺模板没有这一阶段的工步</source>
+            <translation>This process template has no steps in this stage</translation>
         </message>
         <message>
             <source>进行中</source>
@@ -2259,6 +2291,10 @@
             <translation>Fixed</translation>
         </message>
         <message>
+            <source>只拾取</source>
+            <translation>Pick only</translation>
+        </message>
+        <message>
             <source> + 拾取</source>
             <translation> + Pick</translation>
         </message>
@@ -2450,6 +2486,14 @@
             <translation> (at the total limit, not fully subtracted)</translation>
         </message>
         <message>
+            <source>料偏差（料相对示教）</source>
+            <translation>Part deviation (part relative to the teach)</translation>
+        </message>
+        <message>
+            <source>世界引导量（产品偏差 P）</source>
+            <translation>World guidance (product deviation P)</translation>
+        </message>
+        <message>
             <source>单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）</source>
             <translation>Single trigger = "Full cycle": snap target → closed-loop alignment → recheck (same path as PLC command 5)</translation>
         </message>
@@ -2550,10 +2594,6 @@
             <translation>Gate: lets this section run when the current action is one of those in the title (a condition node whose parameters are generated with the trunk and locked)</translation>
         </message>
         <message>
-            <source>头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定），由触发中枢临时下发，各段的门按它放行</source>
-            <translation>Head node: which action this run performs (Snap target / Snap object / Calculate / Recheck / Full cycle / Calibration), set temporarily by the trigger hub; the gates of each section open according to it</translation>
-        </message>
-        <message>
             <source>拍同一用途的全部拍照位置：一次请求，每台相机触发一次，各位置工位并行定位；像素、角度、拍照轴位进引擎变量</source>
             <translation>Snaps all capture positions with the same role: one request, one trigger per camera, the position stations locate in parallel; pixels, angles and capture axis positions go into the engine variables</translation>
         </message>
@@ -2580,6 +2620,10 @@
         <message>
             <source>按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调。开着「EWMA 偏置」时最后把目标整体扣掉 B（绕目标质心转 −B_θ、再平移 −B_xy），对象落在「理想 − B」</source>
             <translation>Adds the offsets of the offset group plus the base offset to the object points (and optionally the target points): 2–5 points as in BV, 1 point and 6–8 points the same way; direction switches negate first, then swap. With "EWMA bias" on, the targets are finally moved by −B as a whole (rotated by −B_θ about the target centroid, then shifted by −B_xy), so the object lands at "ideal − B"</translation>
+        </message>
+        <message>
+            <source>头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定 / 拾取示教 / 拾取），由触发中枢临时下发，各段的门按它放行</source>
+            <translation>Head node: which action this run performs (Snap target / Snap object / Calculate / Recheck / Full cycle / Calibration / Pick teach / Pick), set temporarily by the trigger hub; the gates of each section open according to it</translation>
         </message>
         <message>
             <source>拍对象、算一次：在不扣 EWMA 偏置的理想位置上算（人工补偿照加，只剔 B），产品偏差即残差，与容差比判 OK / NG；开着 EWMA 时，贴合之后、对应着一次成功对位的复检进滤波、更新 B（进没进、为什么见本工步的「EWMA 偏置」子步）</source>
@@ -2636,6 +2680,10 @@
         <message>
             <source>槽 %1</source>
             <translation>Slot %1</translation>
+        </message>
+        <message>
+            <source>%1（不分槽时用不到）</source>
+            <translation>%1 (not used without slots)</translation>
         </message>
         <message>
             <source> · 间距 %1 mm</source>
@@ -3109,6 +3157,10 @@
             <source>PLC 命令字轮询已经在跑</source>
             <translation>PLC command polling is already running</translation>
         </message>
+        <message>
+            <source>PLC 记抓取位</source>
+            <translation>PLC record grip</translation>
+        </message>
     </context>
     <context>
         <name>AsmReplay</name>
@@ -3223,8 +3275,8 @@
             <translation>A request has at most three items (action, product, part number); got %1</translation>
         </message>
         <message>
-            <source>动作「%1」认不出（要 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK）</source>
-            <translation>Unknown action "%1" (expected 1–8 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK)</translation>
+            <source>动作「%1」认不出（要 1–9 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK / GRIP）</source>
+            <translation>Unknown action "%1" (expected 1–9 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK / GRIP)</translation>
         </message>
         <message>
             <source>品种「%1」要是非负整数（1 起，0 = 不换）</source>
@@ -3245,6 +3297,10 @@
         <message>
             <source>（没发出去：%1）</source>
             <translation> (not sent: %1)</translation>
+        </message>
+        <message>
+            <source>机器人记抓取位</source>
+            <translation>Robot record grip</translation>
         </message>
         <message>
             <source>%1 %2 → 在做</source>
@@ -3403,6 +3459,10 @@
         <message>
             <source>EWMA 偏置归零后落盘失败（%1）：一轮收尾再落</source>
             <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
+        </message>
+        <message>
+            <source>这个工位没生成拾取段：不记抓取位</source>
+            <translation>This station has no pick section: the grip is not recorded</translation>
         </message>
         <message>
             <source>读到的位姿不是有限数：不记</source>
@@ -3875,6 +3935,10 @@
             <translation>This cycle's action "%1" is not Pick teach / Pick (Pick Solve only runs in these two actions)</translation>
         </message>
         <message>
+            <source>这一拍拍料没成功：不示教、不求解（原因看「拍照定位·料」）</source>
+            <translation>Snapping the part failed in this shot: no teach, no solve (see the part snap node for why)</translation>
+        </message>
+        <message>
             <source>没有运动输出：读不到当前位姿（抓取位来源改成「记下的抓取位」，或接上运动输出）</source>
             <translation>No motion output: cannot read the current pose (set the grip source to "Recorded grip", or connect a motion output)</translation>
         </message>
@@ -3883,8 +3947,20 @@
             <translation>Reading the current pose failed: %1</translation>
         </message>
         <message>
-            <source>先记抓取位：把机械手 / 平台开到抓取位点「记抓取位」，移开后再示教</source>
-            <translation>Record the grip first: move the robot / stage to the grip and press "Record grip", move away, then teach</translation>
+            <source>读到的当前位姿不是有限数：不示教</source>
+            <translation>The current pose read back is not finite: not taught</translation>
+        </message>
+        <message>
+            <source>先记抓取位：把机械手 / 平台开到抓取位点「记抓取位」（PLC 发 9、机械手发 GRIP），移开后再示教</source>
+            <translation>Record the grip first: move the robot / stage to the grip and press "Record grip" (the PLC sends 9, the robot sends GRIP), move away, then teach</translation>
+        </message>
+        <message>
+            <source>示教之后重标过料相机或改过料位置：要重新示教</source>
+            <translation>The part camera was recalibrated or the part positions changed after the teach: teach again</translation>
+        </message>
+        <message>
+            <source>%1 示教之后重标过料相机或改过料位置：要重新示教</source>
+            <translation>%1: the part camera was recalibrated or the part positions changed after the teach: teach again</translation>
         </message>
         <message>
             <source>示教好了</source>
@@ -4290,6 +4366,10 @@
             <translation>Pick not taught</translation>
         </message>
         <message>
+            <source>没记抓取位</source>
+            <translation>Grip not recorded</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -4349,6 +4429,14 @@
             <translation>Engine variable "%1": invalid point number</translation>
         </message>
         <message>
+            <source>引擎变量「%1」缺或不是对象</source>
+            <translation>Engine variable "%1" is missing or not an object</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」缺 %2</source>
+            <translation>Engine variable "%1" lacks %2</translation>
+        </message>
+        <message>
             <source>引擎变量「%1」应当是 %2–%3 的整数</source>
             <translation>Engine variable "%1" should be an integer from %2 to %3</translation>
         </message>
@@ -4363,6 +4451,18 @@
         <message>
             <source>引擎变量「pick.slots」里槽 %1 出现了两次</source>
             <translation>Slot %1 appears twice in engine variable "pick.slots"</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」缺 Mark 个数</source>
+            <translation>Engine variable "%1" lacks the Mark count</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」两个 Mark 却缺间距</source>
+            <translation>Engine variable "%1" has two Marks but lacks the spacing</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1.key」应当是字符串</source>
+            <translation>Engine variable "%1.key" should be a string</translation>
         </message>
         <message>
             <source>引擎变量「offsetGroups」应当是数组</source>
@@ -16721,10 +16821,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Verdict of this cycle</translation>
         </message>
         <message>
-            <source>世界引导量（产品偏差 P）</source>
-            <translation>World guidance (product deviation P)</translation>
-        </message>
-        <message>
             <source>运动输出</source>
             <translation>Motion output</translation>
         </message>
@@ -17246,6 +17342,10 @@ Not available now: %1</translation>
             <translation>This station has no pick section</translation>
         </message>
         <message>
+            <source>「拾取求解」的抓取位来源是当前位姿：不用记，机械手停在抓取位直接发「拾取示教」</source>
+            <translation>The grip source of "Pick Solve" is the current pose: nothing to record — with the robot standing at the grip, send "Pick teach" directly</translation>
+        </message>
+        <message>
             <source>读运动输出此刻的位姿（机械手停在抓料的位置）记下来：下一次「拾取示教」用它，用掉就清；记审计</source>
             <translation>Reads and records the motion output's current pose (the robot stands at the grip): the next "Pick teach" uses it and then clears it; audited</translation>
         </message>
@@ -17308,8 +17408,8 @@ Not available now: %1</translation>
             <translation>＋ Add slot</translation>
         </message>
         <message>
-            <source>来料预检：拍目标 / 拍对象时跑（复检、标定走位时不跑）</source>
-            <translation>Incoming inspection: runs on Snap target / Snap object (not on Recheck or Calibration moves)</translation>
+            <source>来料预检：拍目标 / 拍对象 / 拍料时跑（复检、标定走位时不跑）</source>
+            <translation>Incoming inspection: runs on Snap target / Snap object / Snap part (not on Recheck or Calibration moves)</translation>
         </message>
         <message>
             <source>贴后质检：只在复检时跑</source>
@@ -17666,6 +17766,10 @@ Not available now: %1</translation>
             <translation>The Marks of a new station are not trained yet, and that is the real work of this step: click a position to jump to the template page, draw the box, train, and it takes effect once the backtest passes.</translation>
         </message>
         <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
             <source>试跑</source>
             <translation>Trial Run</translation>
         </message>
@@ -17692,6 +17796,10 @@ Not available now: %1</translation>
         <message>
             <source>机械手发请求的文本通道（不能与机械手运动输出同一条）</source>
             <translation>The text channel the robot sends requests on (cannot be the robot motion output's channel)</translation>
+        </message>
+        <message>
+            <source>机械手发「%1 &lt;动作&gt; [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；9 或 GRIP = 记抓取位；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改</source>
+            <translation>The robot sends "%1 &lt;action&gt; [product] [part]" (action 1–8 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK; 9 or GRIP = record grip; product from 1, 0 = no change); when done, vision replies "%2", or "%3" for NG / error / busy. x / y / rz are the targets of the motion stage's first three physical axes (robot stage = controller coordinates): for compute and full flow the place / alignment target, for pick (8) the grip pose, for record grip (9) the recorded pose, 0 for other actions; dx / dy / dd are in the same frame (for pick: the part deviation). Add {part} to the template to pair replies by part number. The templates are edited in the solution's robotReq section</translation>
         </message>
         <message>
             <source>连机械手控制器的文本通道</source>
@@ -17754,6 +17862,10 @@ Not available now: %1</translation>
             <translation>Pick teach in progress…</translation>
         </message>
         <message>
+            <source>拾取进行中…</source>
+            <translation>Pick in progress…</translation>
+        </message>
+        <message>
             <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
             <translation>Trial run (pick: snap the part → solve the grip pose, no motion sent)</translation>
         </message>
@@ -17766,12 +17878,12 @@ Not available now: %1</translation>
             <translation>Each run sends "Pick" and waits until done: only snaps the part and solves the grip pose; does not move the platform or write the PLC (teach above first)</translation>
         </message>
         <message>
-            <source>把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教</source>
-            <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
+            <source>「拾取求解」的抓取位来源是当前位姿：不用记，机械手 / 平台停在抓取位直接点「示教」</source>
+            <translation>The grip source of "Pick Solve" is the current pose: nothing to record — with the robot / stage standing at the grip, click "Teach" directly</translation>
         </message>
         <message>
-            <source>拍料、把记下的抓取位（或当前位姿，看「拾取求解」的参数）写进当前朝向那一槽</source>
-            <translation>Snaps the part and stores the recorded grip (or the current pose, see the "Pick Solve" parameters) in the slot of the current orientation</translation>
+            <source>把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教</source>
+            <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
         </message>
         <message>
             <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
@@ -17828,10 +17940,6 @@ Not available now: %1</translation>
         <message>
             <source>示教 30 秒没回</source>
             <translation>Teach did not answer within 30 seconds</translation>
-        </message>
-        <message>
-            <source>示教好了：发「试跑」或从阶段板「拾取」看抓取位姿</source>
-            <translation>Taught: send a "Trial run" or press "Pick" on the stage board to see the grip pose</translation>
         </message>
         <message>
             <source>示教没成：%1</source>
@@ -17932,10 +18040,6 @@ Not available now: %1</translation>
         <message>
             <source>装配工位名（方案里唯一）</source>
             <translation>Assembly station name (unique in the solution)</translation>
-        </message>
-        <message>
-            <source>机械手发「%1 &lt;动作&gt; [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标），只有计算、全流程有意义，别的动作写 0；dx / dy / dd 与它们同一个坐标系。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改</source>
-            <translation>The robot sends "%1 &lt;action&gt; [product] [part]" (action 1–6 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB; product from 1, 0 = no change); when done, vision replies "%2", or "%3" for NG / error / busy. x / y / rz are the targets of the motion stage's first three physical axes (robot stage = controller coordinates), meaningful only for compute and full flow, 0 for other actions; dx / dy / dd are in the same frame. Add {part} to the template to pair replies by part number. The templates are edited in the solution's robotReq section</translation>
         </message>
         <message>
             <source>走到位后控制器发「%1」，之后再读一次位姿核对</source>
@@ -18082,6 +18186,18 @@ Not available now: %1</translation>
             <translation>Trial running: %1 left</translation>
         </message>
         <message>
+            <source>拍料、把此刻的位姿当抓取位写进当前朝向那一槽（机械手 / 平台要停在抓取位、相机拍得到料）</source>
+            <translation>Snaps the part and stores the current pose as the grip in the slot of the current orientation (the robot / stage must stand at the grip and the camera must see the part)</translation>
+        </message>
+        <message>
+            <source>拍料、把记下的抓取位写进当前朝向那一槽（先「记抓取位」再移开）</source>
+            <translation>Snaps the part and stores the recorded grip in the slot of the current orientation ("Record grip" first, then move away)</translation>
+        </message>
+        <message>
+            <source>发一次「拾取」：拍料、按示教求抓取位姿（只算不走），结果写在这一行</source>
+            <translation>Sends one "Pick": snaps the part and solves the grip pose from the teach (calculated, not moved); the result is written on this row</translation>
+        </message>
+        <message>
             <source>回工作台并选中这个工位</source>
             <translation>Back to the workbench with this station selected</translation>
         </message>
@@ -18100,6 +18216,54 @@ Not available now: %1</translation>
         <message>
             <source>标定两分钟没回：到工作台看工步追踪</source>
             <translation>No calibration reply for two minutes: check the step trace on the workbench</translation>
+        </message>
+        <message>
+            <source>再点一次确认：会删掉 %1 的位置工位（训练好的 Mark 与挂在上面的 %2 个卡槽一起没了）</source>
+            <translation>Click again to confirm: this deletes the position stations of %1 (their trained Marks and the %2 slot(s) on them go too)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>
+再按一次弹起 = 只拾取</source>
+            <translation>
+Press again to release = pick only</translation>
+        </message>
+        <message>
+            <source>
+三个都不按不行：要只拾取先按下「拾取」</source>
+            <translation>
+At least one must be pressed: for pick only, press "Pick" first</translation>
+        </message>
+        <message>
+            <source>示教好了：点「拾取」看抓取位姿</source>
+            <translation>Taught: click "Pick" to see the grip pose</translation>
+        </message>
+        <message>
+            <source>拾取没发出去：%1</source>
+            <translation>Pick was not sent: %1</translation>
+        </message>
+        <message>
+            <source>拾取已发出：拍料、求抓取位姿…</source>
+            <translation>Pick sent: snapping the part, solving the grip pose…</translation>
+        </message>
+        <message>
+            <source>拾取 30 秒没回</source>
+            <translation>Pick did not answer within 30 seconds</translation>
+        </message>
+        <message>
+            <source>拾取好了：抓取位姿 (%1, %2, %3°)</source>
+            <translation>Picked: grip pose (%1, %2, %3°)</translation>
+        </message>
+        <message>
+            <source> · 料偏差 (%1, %2, %3°)</source>
+            <translation> · part deviation (%1, %2, %3°)</translation>
+        </message>
+        <message>
+            <source>拾取没成：%1</source>
+            <translation>Pick failed: %1</translation>
         </message>
         <message>
             <source>「%1」已出现在工作台</source>
