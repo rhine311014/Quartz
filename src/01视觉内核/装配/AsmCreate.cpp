@@ -421,10 +421,11 @@ QVector<AsmChoice> asmPlatformChoices() {
 
 QVector<AsmChoice> asmMountChoices() {
     // 20261011 ZJH 固定安装现在能用；随动的换算在 Q10
+    // 20261014 ZJH Q10b-T6：三种都能选（挂在每个拍照位置上、按相机联动；写法同方案的 mount）
     return {
-        choice(QStringLiteral("fixed"), QCoreApplication::translate("AsmCreate", "固定"), true, QString()),
-        choice(QStringLiteral("follow"), QCoreApplication::translate("AsmCreate", "随动"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "随动安装"), QStringLiteral("Q10"))),
+        choice(QStringLiteral("fixed"), mountText(AsmMount::Fixed), true, QString()),
+        choice(QStringLiteral("follow"), mountText(AsmMount::Follow), true, QString()),
+        choice(QStringLiteral("followRot"), mountText(AsmMount::FollowRot), true, QString()),
     };
 }
 

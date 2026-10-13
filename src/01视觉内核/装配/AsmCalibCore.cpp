@@ -266,6 +266,10 @@ void asmCalibBaseFollowSource(AssemblyDef* pDef) {
     }
 }
 
+int asmCalibSourceIndex(const AssemblyDef& def, const QString& strCamera) { return calibSourceIndex(def, strCamera); }   // 20261014 ZJH Q10b-T6 对外
+
+int asmCalibSourceDIndex(const AssemblyDef& def, const QString& strCamera) { return calibSourceDIndex(def, strCamera); }   // 20261014 ZJH Q10b-T6 对外
+
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     // 20261012 ZJH 目标 / 对象：原样；20261013 ZJH Q9c-T2 料与标定点同一规则（料在世界里固定，换算式与目标同一个，裁定 Q9c-R19）
     if (pos.eRole != AsmRole::Calib && pos.eRole != AsmRole::Part) return pos.eRole;

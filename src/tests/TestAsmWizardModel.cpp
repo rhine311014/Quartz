@@ -273,7 +273,9 @@ TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动不可用且带出处（一�
     AsmWizardModel m = freshModel();
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手能选了
     CHECK(choiceIn(m.platformChoices(), QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组能选了
-    CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
+    // 20261014 ZJH Q10b-T6 翻锚点：随动、眼在手上都能选了（挂在每个拍照位置上，按相机联动）
+    CHECK(choiceIn(m.mountChoices(), QStringLiteral("follow")).bAvailable);
+    CHECK(choiceIn(m.mountChoices(), QStringLiteral("followRot")).bAvailable);
     // 20261012 ZJH Q5-T7 翻锚点：一键调优不再写「Q5 提供」——还没建时灰、说先生成主干
     const AsmChoice tune = m.autoTuneChoice({}, true);
     CHECK_FALSE(tune.bAvailable);
@@ -1147,4 +1149,51 @@ TEST_CASE("Q10a review wizard sync memo: io then applied soft read back keeps th
     dSoft.sync = qa::AsmSyncDef();
     m.setDef(dSoft);
     CHECK(m.def().sync.strDevice.isEmpty());
+}
+
+// 20261014 ZJH Q10b-T6（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §5、裁定 Q10b-R11）：安装方式挂在每一行、按相机联动
+TEST_CASE("Q10b-T6 wizard model: mount follows the camera; a row moved to another camera takes that camera's mount; new rows take theirs; calib rows of follow cameras name their sources") {
+    AsmWizardModel m = freshModel();
+    m.setPositionCount(4);   // 20261014 ZJH 目标1 对象1（相机1）、目标2 对象2（相机2）
+    REQUIRE(m.positionCount() == 4);
+    REQUIRE(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机2"));
+    CHECK(m.setCameraMount(0, AsmMount::FollowRot) == 2);   // 20261014 ZJH 相机1 两行都换
+    CHECK(m.def().vecPositions.at(1).eMount == AsmMount::FollowRot);
+    CHECK(m.def().vecPositions.at(2).eMount == AsmMount::Fixed);
+    CHECK(m.setCameraMount(0, AsmMount::FollowRot) == 0);   // 20261014 ZJH 已经是：不改
+    CHECK(m.setCameraMount(9, AsmMount::Follow) == 0);      // 20261014 ZJH 越界
+    CHECK(m.setCameraMount(2, AsmMount::Follow) == 2);      // 20261014 ZJH 相机2 随 XY
+    AsmPosition p3 = m.def().vecPositions.at(3);            // 20261014 ZJH 对象2 挪到相机1：跟眼在手上
+    p3.strCamera = QStringLiteral("相机1");
+    m.setPosition(3, p3);
+    CHECK(m.def().vecPositions.at(3).eMount == AsmMount::FollowRot);
+    m.setPositionCount(5);                                  // 20261014 ZJH 加一行：跟它那台相机
+    const AsmPosition& p4 = m.def().vecPositions.at(4);
+    CHECK(p4.eMount == (p4.strCamera == QStringLiteral("相机1") ? AsmMount::FollowRot : AsmMount::Follow));
+    // 20261014 ZJH 标定行：随 XY 的相机1（目标1 + 对象1）九宫格用目标1、D± 用对象1
+    AsmWizardModel m2 = freshModel();
+    REQUIRE(m2.positionCount() == 2);
+    m2.setCameraMount(0, AsmMount::Follow);
+    AsmWizardCalibRow r = calibRowOf(m2.calibRows({}), QStringLiteral("相机1 · 目标"));
+    CHECK(r.bCanCalib);
+    CHECK(r.strStatus.contains(QStringLiteral("目标1")));
+    CHECK(r.strStatus.contains(QStringLiteral("对象1")));
+    CHECK(r.strBasePosition == QStringLiteral("目标1"));
+    CHECK(calibRowOf(m2.calibRows({}), QStringLiteral("相机1 · 对象")).bCanCalib);
+    // 20261014 ZJH 只剩目标：随 XY 标不了 D±（说对象位置）；眼在手上能标（用目标1）
+    m2.setPositionCount(1);
+    r = calibRowOf(m2.calibRows({}), QStringLiteral("相机1 · 目标"));
+    CHECK_FALSE(r.bCanCalib);
+    CHECK(r.strStatus.contains(QStringLiteral("对象位置")));
+    m2.setCameraMount(0, AsmMount::FollowRot);
+    const QVector<AsmWizardCalibRow> rows = m2.calibRows({});
+    r = calibRowOf(rows, QStringLiteral("相机1 · 目标"));
+    CHECK(r.bCanCalib);
+    CHECK(r.strStatus.contains(QStringLiteral("目标1")));
+    CHECK_FALSE(calibRowOf(rows, QStringLiteral("旋转中心")).bDone);   // 20261014 ZJH 还没标
+    AsmWizardCalibKey kTar;   // 20261014 ZJH 标过目标那份：旋转中心出了
+    kTar.strCamera = QStringLiteral("相机1");
+    kTar.eRole = AsmRole::Target;
+    CHECK(calibRowOf(m2.calibRows({kTar}), QStringLiteral("旋转中心")).bDone);
+    CHECK(calibRowOf(rows, QStringLiteral("手眼标定")).strStatus.contains(QStringLiteral("眼在手上")));
 }

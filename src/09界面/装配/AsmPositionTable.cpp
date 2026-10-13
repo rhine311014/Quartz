@@ -157,7 +157,11 @@ void AsmPositionTable::rebuildRows() {
         for (const QString& strCam : m_lstCameras) pCam->addItem(strCam, strCam);
         if (!p.strCamera.isEmpty() && !m_lstCameras.contains(p.strCamera)) pCam->addItem(tr("%1（不在方案里）").arg(p.strCamera), p.strCamera);
         pCam->setCurrentIndex(pCam->findData(p.strCamera));
-        connect(pCam, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        // 20261014 ZJH Q10b-T6 换了相机：先跟那台相机的安装方式（一台相机一种），再比对
+        connect(pCam, &QComboBox::currentIndexChanged, this, [this, r] {
+            if (!m_bFilling) adoptMount(r);
+            onCellEdited();
+        });
         m_pTable->setCellWidget(r, ColCamera, pCam);
         // 20261010 ZJH 用途
         auto* pRole = new QComboBox(m_pTable);
@@ -183,16 +187,17 @@ void AsmPositionTable::rebuildRows() {
         connect(pPoint, &QSpinBox::valueChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColPoint, pPoint);
         // 20261010 ZJH 安装：固定可选；随动灰掉（Q10），悬停说明
+        // 20261014 ZJH Q10b-T6：固定 / 随动 / 眼在手上都能选（悬停说明装在哪、标定看什么），按相机联动
         auto* pMount = new QComboBox(m_pTable);
-        pMount->addItem(tr("固定"), static_cast<int>(assembly::AsmMount::Fixed));
-        pMount->addItem(tr("随动"), static_cast<int>(assembly::AsmMount::Follow));
-        if (auto* pModel = qobject_cast<QStandardItemModel*>(pMount->model())) {
-            QStandardItem* pFollow = pModel->item(1);   // 20261010 ZJH 「随动」那一项
-            pFollow->setEnabled(false);
-            pFollow->setToolTip(tr("随动安装（相机装在运动轴上）在 Q10 做"));
+        for (const assembly::AsmMount e : {assembly::AsmMount::Fixed, assembly::AsmMount::Follow, assembly::AsmMount::FollowRot}) {
+            pMount->addItem(assembly::mountText(e), static_cast<int>(e));
+            pMount->setItemData(pMount->count() - 1, assembly::mountTip(e), Qt::ToolTipRole);
         }
         pMount->setCurrentIndex(pMount->findData(static_cast<int>(p.eMount)));
-        connect(pMount, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        connect(pMount, &QComboBox::currentIndexChanged, this, [this, r] {
+            if (!m_bFilling) linkMount(r);   // 20261014 ZJH 同一台相机的别的行跟着换
+            onCellEdited();
+        });
         m_pTable->setCellWidget(r, ColMount, pMount);
         // 20261010 ZJH 位置工位：只读
         auto* pSt = new QTableWidgetItem(p.strStation);
@@ -507,6 +512,49 @@ bool AsmPositionTable::setPoint(int nRow, int nPoint) {
     if (!pPoint) return false;
     pPoint->setValue(nPoint);
     return true;
+}
+
+void AsmPositionTable::linkMount(int nRow) {
+    const auto* pSrc = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColMount));   // 20261014 ZJH 改的那一行的安装下拉
+    const auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColCamera));  // 20261014 ZJH 它的相机
+    if (!pSrc || !pCam) return;
+    const QVariant vMount = pSrc->currentData();   // 20261014 ZJH 选的安装方式
+    m_bFilling = true;                             // 20261014 ZJH 程序化改：不再连带
+    for (int r = 0; r < m_pTable->rowCount(); ++r) {
+        const auto* pOtherCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColCamera));
+        auto* pOther = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColMount));
+        if (r == nRow || !pOtherCam || !pOther || pOtherCam->currentData() != pCam->currentData()) continue;   // 20261014 ZJH 自己 / 别的相机
+        pOther->setCurrentIndex(pOther->findData(vMount));
+    }
+    m_bFilling = false;
+}
+
+void AsmPositionTable::adoptMount(int nRow) {
+    const auto* pCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColCamera));   // 20261014 ZJH 换了相机的那一行
+    auto* pMine = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColMount));
+    if (!pCam || !pMine) return;
+    for (int r = 0; r < m_pTable->rowCount(); ++r) {
+        const auto* pOtherCam = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColCamera));
+        const auto* pOther = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColMount));
+        if (r == nRow || !pOtherCam || !pOther || pOtherCam->currentData() != pCam->currentData()) continue;   // 20261014 ZJH 自己 / 别的相机
+        m_bFilling = true;                                          // 20261014 ZJH 程序化改
+        pMine->setCurrentIndex(pMine->findData(pOther->currentData()));   // 20261014 ZJH 跟那台相机已有的行
+        m_bFilling = false;
+        return;
+    }
+}
+
+bool AsmPositionTable::setMount(int nRow, assembly::AsmMount eMount) {
+    auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColMount));   // 20261014 ZJH 安装下拉
+    const int nIdx = pMount ? pMount->findData(static_cast<int>(eMount)) : -1;
+    if (nIdx < 0) return false;
+    pMount->setCurrentIndex(nIdx);   // 20261014 ZJH 发 currentIndexChanged → 联动 → onCellEdited
+    return true;
+}
+
+assembly::AsmMount AsmPositionTable::mountOf(int nRow) const {
+    const auto* pMount = qobject_cast<const QComboBox*>(m_pTable->cellWidget(nRow, ColMount));
+    return pMount ? static_cast<assembly::AsmMount>(pMount->currentData().toInt()) : assembly::AsmMount::Fixed;
 }
 
 bool AsmPositionTable::followSelectable(int nRow) const {

@@ -110,6 +110,7 @@ QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
 QString mountText(AsmMount eMount);   // 20261014 ZJH Q10b-T3 安装方式（固定 / 随动 / 眼在手上）
+QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬停说明（装在哪、标定看什么 Mark）
 
 // 20261010 ZJH 整数 → 动作：只认 1–kAsmMaxAction（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 / 8）
 bool actionFromInt(int nValue, AsmAction* pOut);

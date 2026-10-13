@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 05:28 - Q10b-T6 机台示意体检与界面
+- **修改文件**: `src/01视觉内核/装配/AsmMachine.cpp`、`AsmTypes.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmCreate.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestPrecisionWiring.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 机台示意（裁定 Q10b-R9）：随动相机的 Mark 按拍照轴位换（相对此刻旋转中心再加 s⊙a）、视野按最近一次拍照时的轴位画，还没拍过按零位画并说明；取标定带安装方式。体检接线（R10）：适用性、拍 Mark、残差、视野四处取标定带安装方式，拍 Mark 的像素换平台按位置的相机安装。界面（R11）：向导第 1 步位置表加「安装」列（固定 / 随动 / 眼在手上，悬停说明装在哪、标定看什么），改一行同一台相机的别的行跟着换、行换相机跟那台相机、加行跟它那台相机；去掉工位级的安装按钮；第 3 步标定行按安装方式说来源（眼在手上用哪个位置、随 XY 九宫格与 D± 各用哪个、缺什么），手眼标定行说眼在手上怎么选；标定来源规则对外（asmCalibSourceIndex / asmCalibSourceDIndex），向导不再另抄一份。装配页位置表三项都能选、按相机联动。用例：机台示意（眼在手上的目标 Mark 落回世界、视野随拍照位姿、没拍过的说明）、体检（随动那份算有标定、Mark 不随平台、视野与残差、平台挪开后拍对象换出的平台坐标 5 µm 内）、向导模型联动与标定行、两个界面场景（装配页位置表联动与应用、向导「安装」列联动与窗口不撑宽）；旧用例三处翻锚点（随动不再灰、不再写 Q10 出处）。变异 23 处全红。全量 3445 / 3445（第一遍里「写库 ④ 按保留天数修剪」等修剪超时一次，单跑 9 / 9、重跑全量不再出现，与本次改动无关）。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
 ### 04:55 - Q10b-T5 随动仿真与端到端
 - **修改文件**: `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmFollowMount.cpp`
 - **修改类型**: 新增 / 修改

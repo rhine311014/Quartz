@@ -241,7 +241,10 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK(choiceOf(plat, QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手（平面）能选了
     const QVector<AsmChoice> mount = asmMountChoices();
     CHECK(choiceOf(mount, QStringLiteral("fixed")).bAvailable);
-    CHECK(choiceOf(mount, QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
+    // 20261014 ZJH Q10b-T6 翻锚点：随动、眼在手上能选了（显示名同安装下拉）
+    CHECK(choiceOf(mount, QStringLiteral("follow")).bAvailable);
+    CHECK(choiceOf(mount, QStringLiteral("followRot")).bAvailable);
+    CHECK(choiceOf(mount, QStringLiteral("followRot")).strLabel == mountText(AsmMount::FollowRot));
     const QVector<AsmChoice> trigNo = asmTriggerChoices(false);
     CHECK(choiceOf(trigNo, QStringLiteral("manual")).bAvailable);
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("plc")).bAvailable);

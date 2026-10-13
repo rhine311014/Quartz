@@ -71,6 +71,8 @@ public:
     QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
     // 20261012 ZJH Q9b-T3 标定点与标定基准位的用例口子（与用户点控件同一条路）
     bool setRoleUi(int nRow, assembly::AsmRole eRole);     // 第 1 步某一行的用途下拉
+    bool setMountUi(int nRow, assembly::AsmMount eMount);  // 20261014 ZJH Q10b-T6 第 1 步某一行的安装下拉（按相机联动）
+    assembly::AsmMount mountUi(int nRow) const;            // 20261014 ZJH Q10b-T6 第 1 步某一行安装下拉此刻选的
     bool pointSpinEnabled(int nRow) const;                 // 第 1 步某一行的点号框能不能改
     QStringList calibBaseTexts() const;                    // 第 3 步标定表逐行「标题 | 基准位」
     bool selectBaseCameraUi(const QString& strCamera);     // 基准位编辑区选相机（没有这台 = 假）
@@ -175,6 +177,7 @@ private:
     void syncStep2();                        // 可选工段勾选与阶段板
     void syncStep3();                        // 标定表与「全部开始」
     void syncPointSpin(int nRow);            // 20261012 ZJH Q9b-T3 某一行的点号框跟用途（标定点固定 0、灰掉；不发改动）
+    void syncMountCombos();                  // 20261014 ZJH Q10b-T6 各行安装下拉按模型摆（按相机联动之后；不发改动、不重摆）
     void onTemplateChip(const QString& strId, bool bChecked);   // 20261013 ZJH Q9c-T6 点了一个模板芯片（引导 / 贴装互斥、拾取 / 复检叠加）
     void syncTemplateChips();                // 20261013 ZJH Q9c-T6 芯片按草稿摆（按下、能不能点、悬停说明）
     QVector<assembly::AsmAction> trialPhases() const;   // 20261013 ZJH Q9c-T6 一次试跑发哪几发：有核心段 = 拍目标 → 拍对象 → 计算；只拾取 = 拾取
@@ -255,7 +258,6 @@ private:
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表
-    QVector<QPushButton*> m_vecMountBtn;     // 安装方式
     QComboBox* m_pTrigger = nullptr;         // 触发来源
     QComboBox* m_pTrigChannel = nullptr;     // 触发通道
     QComboBox* m_pSync = nullptr;            // 20261013 ZJH Q10a-T6 相机同步（软触发并行 / IO 硬触发同步）

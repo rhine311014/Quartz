@@ -746,3 +746,51 @@ TEST_CASE("Q9b-T5 wiring: a calib point position rides the platform and uses its
     CHECK(axis1.dX == doctest::Approx(axis0.dX).epsilon(1e-9));
     CHECK(axis1.dY == doctest::Approx(axis0.dY).epsilon(1e-9));
 }
+
+// 20261014 ZJH Q10b-T6（裁定 Q10b-R10）：随动相机的位置——标定按安装方式取（组合根自动标定写的随动那份算「有标定」）；
+// 走位几步不适用（Mark 不随平台在图里走）；固定相机的对象位置照旧
+TEST_CASE("Q10b-T6 precision context on a follow camera: the follow calibration counts, marks do not move with the platform; a fixed camera's object position is unchanged") {
+    quartz::test::AsmImageRig rig(2);
+    quartz::assembly::AssemblyDef d;
+    REQUIRE(quartz::assembly::assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &d, nullptr));
+    for (quartz::assembly::AsmPosition& p : d.vecPositions) {
+        if (p.strCamera == QStringLiteral("相机1")) p.eMount = quartz::assembly::AsmMount::Follow;
+    }
+    quartz::assembly::storeAssemblyDef(rig.sol.station(QStringLiteral("装配1")), d);
+    rig.start();
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();
+    const PrecisionTarget* pT1 = findTarget(vecSt, QStringLiteral("对象1"));
+    const PrecisionTarget* pT2 = findTarget(vecSt, QStringLiteral("对象2"));
+    REQUIRE(pT1 != nullptr);
+    REQUIRE(pT2 != nullptr);
+    const PrecisionContext c1 = wiring.contextOf(*pT1);
+    CHECK(c1.bHasCalib);          // 20261014 ZJH 随动那份（按安装方式取）
+    CHECK_FALSE(c1.bMarkMoves);   // 20261014 ZJH 相机跟着走：对象在图里不随平台走
+    const PrecisionContext c2 = wiring.contextOf(*pT2);
+    CHECK(c2.bHasCalib);
+    CHECK(c2.bMarkMoves);
+    // 20261014 ZJH 作业钩子也按安装方式取标定：视野有、残差说「没存残差」（不是「没标定」）
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    QString strWhy;
+    PrecisionFov fov;
+    CHECK_MESSAGE(h.fnFieldOfView(*pT1, &fov, &strWhy), strWhy.toStdString());
+    PrecisionCalibResidual res;
+    CHECK_FALSE(h.fnCalibResidual(*pT1, &res, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("残差")));
+    // 20261014 ZJH 平台走开一段再拍对象1：随 XY 换出的平台坐标 = 场景里对象相对此刻旋转中心（按固定换会差出这一段平移）
+    const quartz::align::Axis3 a0 = axisNow(rig);
+    REQUIRE_MESSAGE(h.fnMovePlatform(QStringLiteral("装配1"), a0, 0.6, -0.4, 0.0, &strWhy), strWhy.toStdString());
+    PrecisionMarkShot shot;
+    REQUIRE_MESSAGE(h.fnSnapMark(*pT1, &shot, &strWhy), strWhy.toStdString());
+    REQUIRE_MESSAGE(shot.bPlat, shot.strPlatWhy.toStdString());
+    const quartz::align::Axis3 a = axisNow(rig);
+    const auto pScene = rig.pAsm->scene(QStringLiteral("装配1"));
+    REQUIRE(pScene != nullptr);
+    const quartz::align::Vec2 vObj = pScene->objectWorld(1, a);   // 20261014 ZJH 对象此刻的世界位置
+    CHECK(std::abs(shot.dPlatX - (vObj.dX - d.platform.sign.nX * a.dX)) < 0.005);
+    CHECK(std::abs(shot.dPlatY - (vObj.dY - d.platform.sign.nY * a.dY)) < 0.005);
+    CHECK(h.fnMovePlatform(QStringLiteral("装配1"), a0, 0.0, 0.0, 0.0, &strWhy));   // 20261014 ZJH 回起点
+}

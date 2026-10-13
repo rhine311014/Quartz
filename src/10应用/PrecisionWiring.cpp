@@ -220,7 +220,8 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
             if (pos.strStation == t.strPosStation) pPos = &pos;
         }
         align::CalibInfo calib;   // 20261012 ZJH 这个位置在运行时标定库里有没有有效标定
-        c.bHasCalib = pRt && pPos && pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) && calib.bValid;
+        // 20261014 ZJH Q10b-T6 按这个位置的安装方式取（对不上 = 没有）
+        c.bHasCalib = pRt && pPos && pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib, pPos->eMount) && calib.bValid;
         // 20261012 ZJH 评审 B-S1：走位三步测的是「平台走、Mark 跟着走」——只有对象位置、相机固定时 Mark 才随平台动
         //（目标 Mark 不随平台；相机随动时对象相对相机不动）
         // 20261012 ZJH Q9b-T5 标定点也跟着平台走（平台 / 机械手带进视野的 Mark）：只拍目标的相机靠它测走位几步
@@ -428,7 +429,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         // 20261012 ZJH 拍照时的轴位（像素 → 平台要用；没有运动 = 0）。只在有标定时读；读失败不让这一拍失败（第 2 步只要像素），
         // 记下原因、平台坐标不给（要平台坐标的走位步据此报出原因）
         align::CalibInfo calib;
-        const bool bCalib = pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) && calib.bValid;
+        const bool bCalib = pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib, pPos->eMount) && calib.bValid;   // 20261014 ZJH Q10b-T6 带安装方式
         align::Axis3 axis;
         QString strAxisWhy;   // 20261012 ZJH 读轴位失败的原因（空 = 读到了 / 不用读）
         if (bCalib) {
@@ -473,7 +474,8 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             align::CoordPos img;
             img.vPos = align::Vec2{r.dX, r.dY};
             align::CoordPos pos;
-            const align::AlignStatus eConv = align::imageToPlatform(calib, def.platform, align::CalibMarkPatternMode::Traditional, img, axis, &pos);
+            // 20261014 ZJH Q10b-T6 按这个位置的相机安装换（随动 / 眼在手上）
+            const align::AlignStatus eConv = align::imageToPlatform(calib, assembly::asmPlatformFor(def, *pPos), align::CalibMarkPatternMode::Traditional, img, axis, &pos);
             if (eConv == align::AlignStatus::Ok) {
                 pShot->bPlat = true;
                 pShot->dPlatX = pos.vPos.dX;
@@ -665,7 +667,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
                 if (pos.strStation == t.strPosStation) pPos = &pos;
             }
             align::CalibInfo calib;
-            if (!pRt || !pPos || !pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib) || !calib.bValid) {
+            if (!pRt || !pPos || !pRt->calib().calibFor(pPos->strCamera, assembly::asmCalibRoleOf(def, *pPos), &calib, pPos->eMount) || !calib.bValid) {   // 20261014 ZJH Q10b-T6 带安装方式
                 *pErr = QCoreApplication::translate("PrecisionWiring", "这个位置还没标定");
                 return false;
             }
@@ -728,7 +730,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         const assembly::AsmRole eRole = assembly::asmCalibRoleOf(def, *pPos);   // 20261012 ZJH 标定点按相机的生产用途
         align::CalibInfo info;
         assembly::AsmCalibExtra ex;
-        if (!pRt->calib().calibFor(pPos->strCamera, eRole, &info) || !info.bValid) {
+        if (!pRt->calib().calibFor(pPos->strCamera, eRole, &info, pPos->eMount) || !info.bValid) {   // 20261014 ZJH Q10b-T6 带安装方式
             *pErr = QCoreApplication::translate("PrecisionWiring", "这个位置还没标定");
             return false;
         }

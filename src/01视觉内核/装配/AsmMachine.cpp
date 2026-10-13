@@ -28,15 +28,19 @@ bool sameCalib(const align::CalibInfo& infoA, const AsmCalibExtra& exA, const al
 
 // 20261012 ZJH 像点 → 机台系：按 axisCur = 0 调 imageToPlatform（与拍照轴位无关，推导见 AsmMachine.h 文件头）。
 // 镜像标定（H 行列式 < 0）图里的角度先取反（与流水线同口径）。换算失败（H 奇异）返回 false、不写输出
-bool pixelToMachine(const align::CalibInfo& info, const align::PlatformParam& plat, double dU, double dV, double dImgDeg,
+// 20261014 ZJH Q10b-T6（裁定 Q10b-R9）：随动相机（plat.eCam 不是固定）与拍照轴位有关——按拍照轴位 axis 换出相对此刻旋转中心的平台坐标，
+// 再加此刻旋转中心在机台系里的位置 s⊙a；固定相机照旧按 a = 0（逐位不变）
+bool pixelToMachine(const align::CalibInfo& info, const align::PlatformParam& plat, const align::Axis3& axis, double dU, double dV, double dImgDeg,
                     align::Vec2* pPos, double* pDeg) {
     align::CoordPos img;                                              // 20261012 ZJH 像点
     img.vPos = align::Vec2{dU, dV};
     img.dAngle = asmCalibMirrored(info) ? -dImgDeg : dImgDeg;         // 20261012 ZJH 镜像：图里转向与平台相反
     align::CoordPos out;                                              // 20261012 ZJH 平台坐标
-    if (align::imageToPlatform(info, plat, align::CalibMarkPatternMode::Traditional, img, align::Axis3{}, &out) != align::AlignStatus::Ok) {
+    const bool bFollow = plat.eCam != align::CamPlatformType::SepFix;   // 20261014 ZJH 随动相机
+    if (align::imageToPlatform(info, plat, align::CalibMarkPatternMode::Traditional, img, bFollow ? axis : align::Axis3{}, &out) != align::AlignStatus::Ok) {
         return false;   // 20261012 ZJH 换算失败
     }
+    if (bFollow) out.vPos = out.vPos + align::axisDeltaToPlatformXY(align::Vec2{axis.dX, axis.dY}, plat.sign);   // 20261014 ZJH 加此刻旋转中心
     if (!std::isfinite(out.vPos.dX) || !std::isfinite(out.vPos.dY)) return false;   // 20261012 ZJH 透视发散到无穷远：不画
     *pPos = out.vPos;                // 20261012 ZJH 写出位置
     if (pDeg) *pDeg = out.dAngle;    // 20261012 ZJH 写出角度
@@ -44,15 +48,19 @@ bool pixelToMachine(const align::CalibInfo& info, const align::PlatformParam& pl
 }
 
 // 20261012 ZJH 算一份视野：基准点必算；有图幅再算四角（像素外沿，HALCON 口径整数落在像素中心）。算不出写说明、不收
+// 20261014 ZJH Q10b-T6 axisNow = 随动相机按哪个轴位画视野（最近一次拍照时的轴位；固定相机不看）
 void addFov(const AssemblyDef& def, const QString& strCam, AsmRole eRole, const align::CalibInfo& info, const AsmCalibExtra& ex,
-            const QStringList& lstPositions, AsmMachineScene* pScene) {
+            const QStringList& lstPositions, const align::Axis3& axisNow, AsmMachineScene* pScene) {
+    // 20261014 ZJH Q10b-T6 这台相机换算用的平台（安装方式按相机，validate 保证一台相机一种）
+    align::PlatformParam plat = def.platform;
+    plat.eCam = asmCamTypeOf(asmCameraMount(def, strCam));
     AsmMachineFov f;   // 20261012 ZJH 这一份视野
     f.strCamera = strCam;
     f.eRole = eRole;
     f.lstPositions = lstPositions;
     const QString strRole = roleText(eRole);   // 20261012 ZJH 「目标」/「对象」
     // 20261012 ZJH 基准点：标定的 m 点
-    if (!pixelToMachine(info, def.platform, info.vBenchImage.dX, info.vBenchImage.dY, 0.0, &f.vBench, nullptr)) {
+    if (!pixelToMachine(info, plat, axisNow, info.vBenchImage.dX, info.vBenchImage.dY, 0.0, &f.vBench, nullptr)) {
         pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」的%2标定换算不出（单应矩阵奇异）：视野没画").arg(strCam, strRole);
         return;   // 20261012 ZJH 这份不画
     }
@@ -68,7 +76,7 @@ void addFov(const AssemblyDef& def, const QString& strCam, AsmRole eRole, const 
     const double arrPx[4][2] = {{-0.5, -0.5}, {dW - 0.5, -0.5}, {dW - 0.5, dH - 0.5}, {-0.5, dH - 0.5}};   // 20261012 ZJH 左上 → 右上 → 右下 → 左下
     align::Vec2 vSum;   // 20261012 ZJH 四角之和
     for (std::size_t i = 0; i < 4; ++i) {
-        if (!pixelToMachine(info, def.platform, arrPx[i][0], arrPx[i][1], 0.0, &f.arrCorner[i], nullptr)) {
+        if (!pixelToMachine(info, plat, axisNow, arrPx[i][0], arrPx[i][1], 0.0, &f.arrCorner[i], nullptr)) {
             pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」的%2标定换算不出视野四角：只画基准点").arg(strCam, strRole);
             pScene->vecFov.push_back(f);   // 20261012 ZJH 基准点还在
             return;
@@ -87,11 +95,15 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
     for (const AsmPosition& p : def.vecPositions) {
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
+    // 20261014 ZJH Q10b-T6 随动相机的视野按最近一次拍照时的轴位画（还没拍过 = 零位，说明里点一句）
+    const align::Axis3 axisNow = in.pVars ? in.pVars->axisCurrent : align::Axis3{};
     for (const QString& strCam : lstCams) {
+        const AsmMount eMount = asmCameraMount(def, strCam);   // 20261014 ZJH Q10b-T6 这台相机的安装方式
         align::CalibInfo infoObj, infoTar;   // 20261012 ZJH 两份标定
         AsmCalibExtra exObj, exTar;          // 20261012 ZJH 两份附带
-        const bool bObj = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Object, &infoObj) && infoObj.bValid;   // 20261012 ZJH 有效的对象那份
-        const bool bTar = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Target, &infoTar) && infoTar.bValid;   // 20261012 ZJH 有效的目标那份
+        // 20261014 ZJH Q10b-T6 按安装方式取（对不上 = 没有）
+        const bool bObj = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Object, &infoObj, eMount) && infoObj.bValid;   // 20261012 ZJH 有效的对象那份
+        const bool bTar = in.pCalib && in.pCalib->calibFor(strCam, AsmRole::Target, &infoTar, eMount) && infoTar.bValid;   // 20261012 ZJH 有效的目标那份
         if (bObj) in.pCalib->extraFor(strCam, AsmRole::Object, &exObj);
         if (bTar) in.pCalib->extraFor(strCam, AsmRole::Target, &exTar);
         bool bHasObjPos = false;   // 20261012 ZJH 这台相机管对象位置
@@ -119,8 +131,12 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
             }
             return lst;
         };
-        if (bObj) addFov(def, strCam, AsmRole::Object, infoObj, exObj, positionsOf(true, bShared), pScene);
-        if (bTar && !bShared) addFov(def, strCam, AsmRole::Target, infoTar, exTar, positionsOf(false, true), pScene);
+        if (bObj) addFov(def, strCam, AsmRole::Object, infoObj, exObj, positionsOf(true, bShared), axisNow, pScene);
+        if (bTar && !bShared) addFov(def, strCam, AsmRole::Target, infoTar, exTar, positionsOf(false, true), axisNow, pScene);
+        // 20261014 ZJH Q10b-T6 随动相机还没拍过：视野是零位那一刻的
+        if ((bObj || bTar) && eMount != AsmMount::Fixed && !in.pVars) {
+            pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」是%2安装、还没拍过：视野按零位画（拍过之后按最近一次拍照时的轴位画）").arg(strCam, mountText(eMount));
+        }
         // 20261012 ZJH 缺的那一份点名（这台相机管那种位置时才说）
         if (!bObj && bHasObjPos) pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」没有对象那份标定：对象 Mark 画不出").arg(strCam);
         if (!bTar && bHasTarPos) pScene->lstNotes << QCoreApplication::translate("AsmMachine", "相机「%1」没有目标那份标定：目标 Mark 画不出").arg(strCam);
@@ -145,7 +161,8 @@ void buildMarks(const AsmMachineInput& in, AsmMachineScene* pScene) {
                     continue;
                 }
                 align::CalibInfo info;   // 20261012 ZJH 它那份标定
-                if (!(in.pCalib && in.pCalib->calibFor(pPos->strCamera, eRole, &info) && info.bValid)) {
+                // 20261014 ZJH Q10b-T6 按这个位置的安装方式取（对不上 = 没有）
+                if (!(in.pCalib && in.pCalib->calibFor(pPos->strCamera, eRole, &info, pPos->eMount) && info.bValid)) {
                     pScene->lstNotes << QCoreApplication::translate("AsmMachine", "点 %1 的%2 Mark 没画：相机「%3」没有%2那份标定").arg(nPoint).arg(roleText(eRole), pPos->strCamera);
                     continue;
                 }
@@ -153,7 +170,8 @@ void buildMarks(const AsmMachineInput& in, AsmMachineScene* pScene) {
                 mk.eRole = eRole;
                 mk.nPoint = nPoint;
                 mk.strPosition = m.strPosition.isEmpty() ? pPos->strName : m.strPosition;   // 20261012 ZJH 老变量没记位置名：取位置表的
-                if (!pixelToMachine(info, def.platform, m.dX, m.dY, m.dAngle, &mk.vPos, &mk.dDeg)) {
+                // 20261014 ZJH Q10b-T6 按这个位置的相机安装与拍照轴位换（随动相机与轴位有关）
+                if (!pixelToMachine(info, asmPlatformFor(def, *pPos), m.axis, m.dX, m.dY, m.dAngle, &mk.vPos, &mk.dDeg)) {
                     pScene->lstNotes << QCoreApplication::translate("AsmMachine", "点 %1 的%2 Mark 没画：换算不出（单应矩阵奇异）").arg(nPoint).arg(roleText(eRole));
                     continue;
                 }

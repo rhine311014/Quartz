@@ -82,7 +82,9 @@ public:
     void setDef(const assembly::AssemblyDef& def);   // 建过之后宿主从方案读回来那份
     int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }
     void setPositionCount(int n);                                     // 夹到 1–16；加的行按点号起名，减的从尾部减，已填的保留
-    void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略）
+    void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略；20261014 ZJH Q10b-T6 换了相机就跟那台相机的安装方式）
+    // 20261014 ZJH Q10b-T6 第 nRow 行那台相机的全部位置换成这种安装方式（一台相机只能一种）；交回改了几行（越界 0）
+    int setCameraMount(int nRow, assembly::AsmMount eMount);
     // 20261012 ZJH Q9b-T3 标定基准位（挂在位置上，设计 §1.2）：按位置名设 / 清；没有这个位置返回假、不改
     bool setCalibBase(const QString& strPosition, const align::Axis3& axis);
     bool clearCalibBase(const QString& strPosition);

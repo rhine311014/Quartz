@@ -57,7 +57,9 @@ public:
     int pointOf(int nRow) const;                       // 20261012 ZJH Q9b-T3 点号框里的数（没有这一行 = -1）
     QString summaryText() const;                       // 20261012 ZJH Q9b-T3 折叠头的摘要（位置数 · 点数 · 相机数）
     assembly::AsmRole roleOf(int nRow) const;          // 20261012 ZJH Q9b-T3 用途下拉选的（没有这一行 = 目标）
-    bool followSelectable(int nRow) const;             // 安装下拉里「随动」能不能选（恒假）
+    bool followSelectable(int nRow) const;             // 安装下拉里「随动」能不能选（20261014 ZJH Q10b-T6 起恒真）
+    bool setMount(int nRow, assembly::AsmMount eMount);   // 20261014 ZJH Q10b-T6 选安装方式（按相机联动）
+    assembly::AsmMount mountOf(int nRow) const;           // 20261014 ZJH Q10b-T6 安装下拉此刻选的（没有这一行 = 固定）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字
     bool applyNow();                                   // 停手定时器到点同一条路：校验 → 应用
@@ -73,6 +75,8 @@ private:
     void rebuildRows();                                // 20261010 ZJH 按 m_vecRows 重摆（只在 setDef / 定时器 / 增删行里调，不在单元格回调里调）
     void onCellEdited();                               // 20261010 ZJH 某一格改了：读回 m_vecRows、起停手定时器
     void readBack();                                   // 20261010 ZJH 表格 → m_vecRows（新行的位置工位名跟着位置名走）
+    void linkMount(int nRow);                          // 20261014 ZJH Q10b-T6 第 nRow 行改了安装：同一台相机的别的行跟着换
+    void adoptMount(int nRow);                         // 20261014 ZJH Q10b-T6 第 nRow 行换了相机：跟那台相机已有行的安装方式
     void notePending();                                // 20261010 ZJH 与方案那一份比：不同才算有改动，有改动就起停手定时器
     void refreshButtons();                             // 20261010 ZJH 增删按钮的可用性与折叠头的摘要
     void setStatus(const QString& strText, bool bError);   // 20261010 ZJH 状态行

@@ -462,8 +462,8 @@ QWidget* AsmWizardPage::buildStep1() {
     pCountLay->addWidget(m_pCount, 1);
     pCountLay->addWidget(m_pCountLbl);
     pPosV->addWidget(pCountRow);
-    m_pTable = new QTableWidget(0, 4, pPos);
-    m_pTable->setHorizontalHeaderLabels({tr("位置名"), tr("相机"), tr("用途"), tr("点号")});
+    m_pTable = new QTableWidget(0, 5, pPos);   // 20261014 ZJH Q10b-T6 加「安装」列
+    m_pTable->setHorizontalHeaderLabels({tr("位置名"), tr("相机"), tr("用途"), tr("点号"), tr("安装")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261011 ZJH 不用 ResizeToContents（逐项量内容的老坑）
     m_pTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);    // 20261011 ZJH 位置名列吃剩下的宽
@@ -471,6 +471,7 @@ QWidget* AsmWizardPage::buildStep1() {
     m_pTable->setColumnWidth(1, 160);
     m_pTable->setColumnWidth(2, 100);
     m_pTable->setColumnWidth(3, 80);
+    m_pTable->setColumnWidth(4, 96);   // 20261014 ZJH Q10b-T6 安装
     m_pTable->setSelectionMode(QAbstractItemView::NoSelection);
     m_pTable->setMinimumHeight(170);
     // 20261011 ZJH 位置名改了：只改模型（不在这个信号里重摆表）
@@ -481,26 +482,9 @@ QWidget* AsmWizardPage::buildStep1() {
     });
     pPosV->addWidget(m_pTable);
     addRow(tr("拍照位置"), pPos);
-    // ---- 安装方式 ----
-    QHBoxLayout* pMountLay = nullptr;
-    QWidget* pMount = hbox(&pMountLay);
-    for (const assembly::AsmChoice& c : assembly::asmMountChoices()) {
-        auto* b = new QPushButton(c.strLabel, pMount);
-        b->setCheckable(true);
-        b->setChecked(c.strId == QStringLiteral("fixed"));   // 20261011 ZJH 现在只有固定安装
-        if (!c.bAvailable) {
-            b->setEnabled(false);
-            b->setToolTip(c.strWhyNot);
-        } else {
-            connect(b, &QPushButton::clicked, b, [b] { b->setChecked(true); });
-        }
-        pMountLay->addWidget(b);
-        m_vecMountBtn << b;
-    }
-    pMountLay->addStretch(1);
-    addRow(tr("安装方式"), pMount);
+    // 20261014 ZJH Q10b-T6：「安装方式」不再是工位级的一行——挂在拍照位置表每一行（「安装」列，按相机联动）
     // ---- 20261013 ZJH Q10a-T6 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：并行软触发 / IO 硬触发同步 ----
-    // 20261014 ZJH Q10a 评审 B-M2：放在「安装方式」之后（相机与位置那一块），机器人请求说明紧跟触发来源
+    // 20261014 ZJH Q10a 评审 B-M2：放在「安装方式」之后（相机与位置那一块），机器人请求说明紧跟触发来源（20261014 ZJH Q10b-T6 安装方式进了位置表）
     QHBoxLayout* pSyncLay = nullptr;            // 20261014 ZJH 这一行的横排
     QWidget* pSync = hbox(&pSyncLay);           // 20261014 ZJH 这一行的容器
     m_pSync = new QComboBox(pSync);             // 20261014 ZJH 选项下拉（并行软触发 / IO 硬触发同步）
@@ -1063,7 +1047,8 @@ void AsmWizardPage::syncStep1() {
         for (qsizetype i = 0; i < a.size(); ++i) {
             const assembly::AsmPosition& p = a.at(i);
             const assembly::AsmPosition& q = b.at(i);
-            if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint) return false;
+            // 20261014 ZJH Q10b-T6 安装方式也在表上
+            if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount) return false;
         }
         return true;
     };
@@ -1313,6 +1298,7 @@ void AsmWizardPage::rebuildPositionTable() {
         connect(pCam, &QComboBox::currentTextChanged, this, [this, i](const QString& strCam) {
             if (m_bSyncing) return;
             editPosition(i, [strCam](assembly::AsmPosition& q) { q.strCamera = strCam; });
+            syncMountCombos();   // 20261014 ZJH Q10b-T6 换了相机：这一行跟那台相机的安装方式（模型已改，下拉跟上）
         });
         m_pTable->setCellWidget(i, 1, pCam);
         // 20261011 ZJH 用途下拉
@@ -1365,10 +1351,37 @@ void AsmWizardPage::rebuildPositionTable() {
         });
         m_pTable->setCellWidget(i, 3, pPt);
         syncPointSpin(i);
+        // 20261014 ZJH Q10b-T6 安装（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §5、裁定 Q10b-R11）：
+        // 固定 / 随动 / 眼在手上，按相机联动——改一行，这台相机的别的行跟着换（只改选中项，不重摆表）
+        auto* pMount = new QComboBox(m_pTable);
+        guardWheel(pMount);   // 20261014 ZJH 滚表时指针扫过不换安装方式
+        for (const assembly::AsmMount e : {assembly::AsmMount::Fixed, assembly::AsmMount::Follow, assembly::AsmMount::FollowRot}) {
+            pMount->addItem(assembly::mountText(e), static_cast<int>(e));
+            pMount->setItemData(pMount->count() - 1, assembly::mountTip(e), Qt::ToolTipRole);
+        }
+        pMount->setCurrentIndex(std::max(0, pMount->findData(static_cast<int>(p.eMount))));
+        connect(pMount, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i, pMount](int) {
+            if (m_bSyncing) return;
+            m_model.setCameraMount(i, static_cast<assembly::AsmMount>(pMount->currentData().toInt()));   // 20261014 ZJH 这台相机全部换
+            syncMountCombos();                                    // 20261014 ZJH 同一台相机的别的行跟上
+            m_vecTableRows = m_model.def().vecPositions;          // 20261014 ZJH 表上已经是这个样子
+            onDraftChanged();
+        });
+        m_pTable->setCellWidget(i, 4, pMount);
     }
     m_vecTableRows = vec;                      // 20261011 ZJH Q2e 评审 B-I3：表上这一份（没变就不再整张重摆）
     m_lstTableCameras = m_model.cameras();
     m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::syncMountCombos() {
+    // 20261014 ZJH Q10b-T6 安装下拉按模型摆（程序化改：不算改动、不删控件）
+    for (int r = 0; r < m_pTable->rowCount() && r < m_model.positionCount(); ++r) {
+        auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, 4));   // 20261014 ZJH 这一行的安装下拉
+        if (!pMount) continue;
+        const QSignalBlocker blk(pMount);
+        pMount->setCurrentIndex(std::max(0, pMount->findData(static_cast<int>(m_model.def().vecPositions.at(r).eMount))));
+    }
 }
 
 void AsmWizardPage::syncPointSpin(int nRow) {
@@ -1389,7 +1402,8 @@ void AsmWizardPage::editPosition(int nRow, const std::function<void(assembly::As
     assembly::AsmPosition p = m_model.def().vecPositions.at(nRow);   // 20261011 ZJH 这一行
     fn(p);                                                          // 20261011 ZJH 改
     m_model.setPosition(nRow, p);                                   // 20261011 ZJH 写回模型（表不重摆）
-    if (nRow < m_vecTableRows.size()) m_vecTableRows[nRow] = p;     // 20261011 ZJH Q2e 评审 B-I3：表上已经是这个样子
+    // 20261011 ZJH Q2e 评审 B-I3：表上已经是这个样子（20261014 ZJH Q10b-T6 取模型里的：换相机时安装方式已跟着改）
+    if (nRow < m_vecTableRows.size()) m_vecTableRows[nRow] = m_model.def().vecPositions.at(nRow);
     onDraftChanged();
 }
 
@@ -2509,6 +2523,19 @@ bool AsmWizardPage::setRoleUi(int nRow, assembly::AsmRole eRole) {
     if (nIdx < 0) return false;
     pRole->setCurrentIndex(nIdx);   // 20261012 ZJH 发 currentIndexChanged（与用户选同一条路）
     return nRow < m_model.positionCount() && m_model.def().vecPositions.at(nRow).eRole == eRole;
+}
+
+bool AsmWizardPage::setMountUi(int nRow, assembly::AsmMount eMount) {
+    auto* pMount = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, 4));   // 20261014 ZJH 安装下拉
+    const int nIdx = pMount ? pMount->findData(static_cast<int>(eMount)) : -1;
+    if (nIdx < 0) return false;
+    pMount->setCurrentIndex(nIdx);   // 20261014 ZJH 发 currentIndexChanged（与用户选同一条路）
+    return nRow < m_model.positionCount() && m_model.def().vecPositions.at(nRow).eMount == eMount;
+}
+
+assembly::AsmMount AsmWizardPage::mountUi(int nRow) const {
+    const auto* pMount = qobject_cast<const QComboBox*>(m_pTable->cellWidget(nRow, 4));   // 20261014 ZJH 安装下拉
+    return pMount ? static_cast<assembly::AsmMount>(pMount->currentData().toInt()) : assembly::AsmMount::Fixed;
 }
 
 bool AsmWizardPage::pointSpinEnabled(int nRow) const {

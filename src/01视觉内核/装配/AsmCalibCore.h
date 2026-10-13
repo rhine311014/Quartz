@@ -84,6 +84,10 @@ AsmErr asmCalibGroups(const AssemblyDef& def, QVector<AsmCalibGroup>* pOut, QStr
 // 20261013 ZJH Q9b 评审 B-M2：标定基准位跟着标定来源走——同一台相机别的位置上挂着的基准位搬到它标定用的那个位置上（标定点优先，其次点号最小的对象位置），
 // 别处清掉；标不了的相机不动。改表（applyPositionTable）时调：加了 / 删了标定点之后不留看不见、不起作用的基准位
 void asmCalibBaseFollowSource(AssemblyDef* pDef);
+// 20261014 ZJH Q10b-T6 一台相机标定来源在位置表里的下标（-1 = 没有；规则同 asmCalibTargets：固定 标定点 > 对象；随动 标定点 > 目标 > 料）
+int asmCalibSourceIndex(const AssemblyDef& def, const QString& strCamera);
+// 20261014 ZJH Q10b-T6 随 XY 的相机 D± 的来源：点号最小的对象位置（-1 = 没有）
+int asmCalibSourceDIndex(const AssemblyDef& def, const QString& strCamera);
 // 20261012 ZJH Q9b-T2 这个位置换平台坐标用哪份标定：标定点不单独存——这台相机有对象位置用对象那份，否则目标那份；目标 / 对象原样
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos);
 // 20261012 ZJH Q9b-T2 存标定时这台相机写哪几份（按生产用途，先对象后目标）：有对象位置写对象；有目标位置时——没有对象位置（只拍目标）

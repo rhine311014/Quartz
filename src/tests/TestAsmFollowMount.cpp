@@ -10,6 +10,7 @@
 #include "AsmRuntime.h"            // 被测：标定指纹 / 料指纹
 #include "AsmStepCore.h"           // 被测：computeInputOf / asmPartFrameOf
 #include "AsmImageRig.h"           // 20261014 ZJH Q10b-T5 图像级夹具（组合根全流程）
+#include "AsmMachine.h"            // 20261014 ZJH Q10b-T6 被测：机台示意
 #include "AsmSceneRenderer.h"      // 20261014 ZJH Q10b-T5 被测：图像级场景的随动相机
 #include "AsmTestSupport.h"        // 虚拟场景、步进夹具
 #include "AsmTrunk.h"              // 20261014 ZJH Q10b-T4 trunk::kCalibWalk 等节点名
@@ -792,4 +793,71 @@ TEST_CASE("Q10b-T5 image-level full flow through the assembler: camera 1 follow-
     MESSAGE("loops=", c.nLoops, " 真实残差 ", dMm, " mm / ", dDeg, "°");
     CHECK(dMm < 0.005);
     CHECK(dDeg < 0.005);
+}
+
+// ============================================================================
+// 20261014 ZJH Q10b-T6 机台示意（设计 §5、裁定 Q10b-R9）
+// ============================================================================
+
+TEST_CASE("Q10b-T6 machine schematic: an eye-in-hand target mark lands on its world place from the capture pose; the follow camera's field of view is drawn at the last capture pose; never-shot follow cameras are noted") {
+    AsmVirtualScene sc;
+    eyeInHandScene(sc);   // 20261014 ZJH 相机 1 眼在手上对着目标、相机 2 固定对着对象
+    AssemblyDef def;
+    def.vecPositions = {mountPos(QStringLiteral("目标1"), QStringLiteral("相机1"), AsmRole::Target, 1, AsmMount::FollowRot),
+                        mountPos(QStringLiteral("对象1"), QStringLiteral("相机2"), AsmRole::Object, 1, AsmMount::Fixed)};
+    def.platform.sign = sc.sign;
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    AsmCalibExtra exRot;
+    exRot.eMount = AsmMount::FollowRot;
+    exRot.nImageW = sc.vecCam[0].nWidth;
+    exRot.nImageH = sc.vecCam[0].nHeight;
+    store.setCalibFor(QStringLiteral("相机1"), AsmRole::Target, sc.trueCalib(1, qal::Axis3{0.2, -0.3, 1.0}), exRot);
+    store.setCalibFor(QStringLiteral("相机2"), AsmRole::Object, sc.trueCalib(2, qal::Axis3{}));
+    // 20261014 ZJH 还没拍过：视野按零位画、说明里点名相机1
+    AsmMachineInput in0;
+    in0.pDef = &def;
+    in0.pCalib = &store;
+    const AsmMachineScene s0 = asmMachineScene(in0);
+    CHECK(s0.lstNotes.join(QStringLiteral("\n")).contains(QStringLiteral("相机1")));
+    // 20261014 ZJH 在轴位 a 拍到目标：Mark 落在世界目标处（机台系 = 世界 − 零位旋转中心）；视野基准点 = 相机此刻的视野中心
+    const qal::Axis3 a{1.4, -0.9, 3.0};
+    AsmVarsData v;
+    AsmMark m;
+    m.bValid = true;
+    sc.markPixel(1, 1, true, a, &m.dX, &m.dY, &m.dAngle);
+    m.axis = a;
+    v.mapTargets.insert(1, m);
+    v.axisCurrent = a;
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    in.pVars = &v;
+    const AsmMachineScene s = asmMachineScene(in);
+    const AsmMachineMark* pMk = nullptr;
+    for (const AsmMachineMark& mk : s.vecMarks) {
+        if (mk.eRole == AsmRole::Target && mk.nPoint == 1) pMk = &mk;
+    }
+    REQUIRE(pMk != nullptr);
+    CHECK(pMk->vPos.dX == doctest::Approx(sc.vecTarget[0].dX - sc.vRc0.dX).epsilon(1e-9));
+    CHECK(pMk->vPos.dY == doctest::Approx(sc.vecTarget[0].dY - sc.vRc0.dY).epsilon(1e-9));
+    CHECK(pMk->dDeg == doctest::Approx(sc.vecTargetDeg[0]).epsilon(1e-9));
+    const AsmMachineFov* pFov = nullptr;
+    for (const AsmMachineFov& f : s.vecFov) {
+        if (f.strCamera == QStringLiteral("相机1")) pFov = &f;
+    }
+    REQUIRE(pFov != nullptr);
+    const qal::Vec2 vCam = sc.camCenterAt(1, a) - sc.vRc0;   // 20261014 ZJH 相机此刻的视野中心（机台系）
+    CHECK(pFov->vBench.dX == doctest::Approx(vCam.dX).epsilon(1e-9));
+    CHECK(pFov->vBench.dY == doctest::Approx(vCam.dY).epsilon(1e-9));
+    CHECK(pFov->bHasSize);
+    CHECK_FALSE(s.lstNotes.join(QStringLiteral("\n")).contains(QStringLiteral("还没拍过")));
+    // 20261014 ZJH 固定相机2 的视野照旧（与轴位无关）
+    const AsmMachineFov* pFov2 = nullptr;
+    for (const AsmMachineFov& f : s.vecFov) {
+        if (f.strCamera == QStringLiteral("相机2")) pFov2 = &f;
+    }
+    REQUIRE(pFov2 != nullptr);
+    CHECK(pFov2->vBench.dX == doctest::Approx(sc.vecCam[1].vCenterWorld.dX - sc.vRc0.dX).epsilon(1e-9));
 }

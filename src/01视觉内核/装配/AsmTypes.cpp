@@ -80,6 +80,19 @@ QString mountText(AsmMount eMount) {
     return QString::number(static_cast<int>(eMount));   // 20261014 ZJH 越界整数：原样给数字
 }
 
+QString mountTip(AsmMount eMount) {
+    // 20261014 ZJH Q10b-T6 安装方式说明（向导与装配页的安装下拉共用）
+    switch (eMount) {
+    case AsmMount::Fixed:
+        return QCoreApplication::translate("AsmTypes", "固定：相机装在机架上，平台带着对象 Mark 走；标定看对象位置（或标定点）");
+    case AsmMount::Follow:
+        return QCoreApplication::translate("AsmTypes", "随动：相机装在 XY 运动部件上（随平台平移、不随转角）；标定九宫格看世界里固定的 Mark（标定点 / 目标 / 料），D± 看随平台走的对象 Mark");
+    case AsmMount::FollowRot:
+        return QCoreApplication::translate("AsmTypes", "眼在手上：相机装在转台或机械手法兰上（随平台平移也随转角）；标定看世界里固定的 Mark（标定点 / 目标 / 料）");
+    }
+    return QString();   // 20261014 ZJH 越界整数
+}
+
 QString asmMountKey(AsmMount eMount) {
     // 20261014 ZJH Q10b-T3 方案 / 标定文件里的写法（改名 = 改格式）
     switch (eMount) {

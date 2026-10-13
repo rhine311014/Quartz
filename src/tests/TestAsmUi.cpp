@@ -1299,8 +1299,9 @@ int scenarioTable() {
     if (!pTable) return 1;
     expect(pTable->rowCount() == 4, "four rows from the definition");
     expect(pTable->canAddRow() && pTable->canRemoveRow(), "add and remove enabled in the middle of 1-16");
-    expect(!pTable->followSelectable(0), "follow mount is not selectable");
-    expect(pTable->followTip(0).contains(QStringLiteral("Q10")), "follow mount tip names Q10");
+    // 20261014 ZJH Q10b-T6 翻锚点：随动能选了，悬停说明装在哪（联动与应用见 tablemount 场景）
+    expect(pTable->followSelectable(0), "follow mount is selectable");
+    expect(pTable->followTip(0).contains(QStringLiteral("XY")), "follow mount tip explains the XY carriage");
     // 20261010 ZJH 评审 I2：方案里的当前品种在表摆上之后被换成了品种 2（界面 / PLC 换品种，组合根已写回方案）——改表不能把它写回品种 1
     expect(qa::setAssemblyProduct(&pRig->sol, kAsm, 1, nullptr), "product switched in the solution");
     // 20261010 ZJH 换相机 → 停手应用：方案里的表、主干、审计跟上
@@ -1346,6 +1347,99 @@ int scenarioTable() {
     expect(!pTable->canRemoveRow() && !pTable->removeRow(0), "remove disabled at 1 row");
     expect(!pTable->applyNow(), "a single row is not a valid table");
     expect(pRig->nApplied == 1, "solution untouched by the boundary edits");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261014 ZJH Q10b-T6 装配页位置表的安装方式：三项都能选；改一行同一台相机的别的行跟着换；应用进方案；换相机跟那台相机的安装方式
+int scenarioTableMount() {
+    auto* pRig = new AsmUiRig();   // 20261014 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    expect(pTable->rowCount() == 4, "four rows: target1 object1 (camera 1), target2 object2 (camera 2)");
+    expect(pTable->setMount(0, qa::AsmMount::FollowRot), "row 1 set to eye-in-hand");
+    expect(pTable->mountOf(1) == qa::AsmMount::FollowRot, "row 2 (same camera) follows");
+    expect(pTable->mountOf(2) == qa::AsmMount::Fixed && pTable->mountOf(3) == qa::AsmMount::Fixed, "camera 2 rows untouched");
+    expect(pTable->applyNow(), "eye-in-hand table applied", pTable->statusText());
+    qa::AssemblyDef dSol;
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == 4, "solution table read back");
+    expect(dSol.vecPositions.size() == 4 && dSol.vecPositions[0].eMount == qa::AsmMount::FollowRot && dSol.vecPositions[1].eMount == qa::AsmMount::FollowRot
+               && dSol.vecPositions[2].eMount == qa::AsmMount::Fixed,
+           "solution has camera 1 eye-in-hand only");
+    // 20261014 ZJH 第 3 行换到相机1：跟眼在手上（不然一台相机两种安装，校验会拒）
+    expect(pTable->setCamera(2, QStringLiteral("相机1")), "row 3 moved to camera 1");
+    expect(pTable->mountOf(2) == qa::AsmMount::FollowRot, "row 3 takes camera 1's mount");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261014 ZJH Q10b-T6 向导第 1 步：拍照位置表有「安装」列（工位级的安装按钮去掉了）；改一行同一台相机的别的行跟着换；换相机跟那台相机；窗口不撑宽
+int scenarioWizardMount() {
+    auto* pRig = new AsmUiRig();   // 20261014 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261014 ZJH 只用第 1 步（同 scenarioWizardRobotChan 的口径）
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    const int nWidth0 = pRig->pWin->width();   // 20261014 ZJH 进向导前的窗口实宽
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    bool bStationButtons = false;   // 20261014 ZJH 工位级的「随动 / 眼在手上」按钮还在不在
+    for (const QPushButton* b : pWiz->findChildren<QPushButton*>()) {
+        if (b->text() == qa::mountText(qa::AsmMount::Follow) || b->text() == qa::mountText(qa::AsmMount::FollowRot)) bStationButtons = true;
+    }
+    expect(!bStationButtons, "no station-level mount buttons");
+    expect(pWiz->setPositionCountUi(4), "four positions");
+    pump(100);
+    expect(pWiz->model().def().vecPositions.size() == 4 && pWiz->model().def().vecPositions.at(1).strCamera == pWiz->model().def().vecPositions.at(0).strCamera,
+           "rows 1 and 2 share a camera");
+    expect(pWiz->setMountUi(0, qa::AsmMount::FollowRot), "row 1 set to eye-in-hand");
+    pump(50);
+    expect(pWiz->mountUi(1) == qa::AsmMount::FollowRot, "row 2 combo follows");
+    expect(pWiz->model().def().vecPositions.at(1).eMount == qa::AsmMount::FollowRot, "row 2 draft follows");
+    expect(pWiz->mountUi(2) == qa::AsmMount::Fixed, "camera 2 row untouched");
+    auto* pCam2 = qobject_cast<QComboBox*>(pWiz->positionCellWidget(2, 1));
+    expect(pCam2 != nullptr, "row 3 camera combo");
+    if (pCam2) pCam2->setCurrentText(pWiz->model().def().vecPositions.at(0).strCamera);   // 20261014 ZJH 第 3 行挪到相机1
+    pump(50);
+    expect(pWiz->mountUi(2) == qa::AsmMount::FollowRot, "row 3 takes camera 1's mount");
+    expect(pWiz->model().def().vecPositions.at(2).eMount == qa::AsmMount::FollowRot, "row 3 draft takes camera 1's mount");
+    pump(200);
+    expect(pRig->pWin->width() == nWidth0, "window width unchanged", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q10b-wizard-mount.png"));   // 20261014 ZJH 第 1 步：「安装」列
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -4672,6 +4766,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
     else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
     else if (strScenario == QStringLiteral("table")) nRc = scenarioTable();
+    else if (strScenario == QStringLiteral("tablemount")) nRc = scenarioTableMount();     // 20261014 ZJH Q10b-T6
+    else if (strScenario == QStringLiteral("wizardmount")) nRc = scenarioWizardMount();   // 20261014 ZJH Q10b-T6
     else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
@@ -4976,4 +5072,22 @@ TEST_CASE("Q9c-T6 inspector pick: slot table (one row, four with slots), untaugh
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS inspectorpick")));
+}
+
+// 20261014 ZJH Q10b-T6 装配页位置表的安装方式按相机联动、应用进方案
+TEST_CASE("Q10b-T6 position table mount: all three selectable; one row changes every row of its camera; applied into the solution; a row moved to another camera takes that camera's mount") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tablemount"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tablemount")));
+}
+
+// 20261014 ZJH Q10b-T6 向导第 1 步的「安装」列
+TEST_CASE("Q10b-T6 wizard mount column: no station-level mount buttons; a row's mount carries to the camera's other rows; a moved row takes its new camera's mount; window width unchanged") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardmount"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardmount")));
 }
