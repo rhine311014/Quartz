@@ -53,8 +53,10 @@ AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArra
     AsmRequest req;      // 20261012 ZJH 解出来的请求
     bool bNum = false;   // 20261012 ZJH 动作是不是数字
     const int nAct = lst.at(0).toInt(&bNum);
-    if (!(bNum ? actionFromInt(nAct, &req.eAction) : actionFromName(lst.at(0), &req.eAction))) {
-        return bad(QCoreApplication::translate("AsmRobotListener", "动作「%1」认不出（要 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK）").arg(lst.at(0)));
+    // 20261013 ZJH Q9c 评审 A-I2：GRIP / 9 = 记抓取位（不是主干动作，动作字段原样回显）
+    const bool bGrip = bNum ? nAct == kAsmCmdRecordGrip : lst.at(0).compare(QStringLiteral("GRIP"), Qt::CaseInsensitive) == 0;
+    if (!bGrip && !(bNum ? actionFromInt(nAct, &req.eAction) : actionFromName(lst.at(0), &req.eAction))) {
+        return bad(QCoreApplication::translate("AsmRobotListener", "动作「%1」认不出（要 1–9 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK / GRIP）").arg(lst.at(0)));
     }
     if (lst.size() >= 2) {
         bool bOk = false;   // 20261012 ZJH 品种（1 起，0 = 不换）
@@ -69,7 +71,7 @@ AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArra
         req.nPartNo = nPart;
     }
     if (pOut) *pOut = req;
-    return AsmRobotReqParse::Ok;   // 20261012 ZJH 是请求
+    return bGrip ? AsmRobotReqParse::RecordGrip : AsmRobotReqParse::Ok;   // 20261012 ZJH 是请求（20261013 ZJH 记抓取位另走一条）
 }
 
 QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, const AsmCompletion& c, const align::AxisSign& devSign) {
@@ -247,6 +249,15 @@ void AsmRobotListener::handleLine(const QByteArray& line) {
     }
     if (m_phase == Phase::Busy) {   // 20261012 ZJH 手上这一单还没完：新来的回忙，手上的照等
         replyNg(strCmd, AsmErr::Busy, req.nPartNo, strWhat);
+        return;
+    }
+    // 20261013 ZJH Q9c 评审 A-I2：记抓取位——当场借中枢读运动输出、写引擎变量、还，按完成回 OK（{x}{y}{rz} = 记下的位姿）/ NG（原因码）；不跑工位
+    if (eParse == AsmRobotReqParse::RecordGrip) {
+        m_strCmd = strCmd;          // 20261013 ZJH 回显
+        m_strReqText = strWhat;     // 20261013 ZJH 请求原文（记进「最近一次」）
+        AsmCompletion c = m_pHub->recordGripRemote(QCoreApplication::translate("AsmRobotListener", "机器人记抓取位"));
+        c.req.nPartNo = req.nPartNo;   // 20261013 ZJH 件号照样回显
+        replyCompletion(c);
         return;
     }
     req.eSource = AsmSource::Robot;   // 20261012 ZJH 来源：机器人请求

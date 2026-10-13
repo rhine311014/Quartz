@@ -194,6 +194,17 @@ bool getMarks(const QJsonObject& o, const QString& strKey, QMap<int, AsmMark>* p
 }
 
 // 20261013 ZJH Q9c-T3 拾取段 → JSON（示教槽只写示教过的；记下的抓取位、最近一次拾取只在有时写）
+// 20261013 ZJH Q9c 评审 A-M4：拾取段里必填的三元组——缺键、不是对象、少一个分量都算读坏（原来缺了按 0：一槽只剩槽号也读成「示教过」，机械手会被送到按零示教算的位姿）
+bool getTripleRequired(const QJsonObject& o, const QString& strKey, const QString& strPath, double* pX, double* pY, double* pD, QString* pErr) {
+    const QString strSub = strPath + QLatin1Char('.') + strKey;   // 20261013 ZJH 报错路径
+    if (!o.value(strKey).isObject()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺或不是对象").arg(strSub));
+    const QJsonObject t = o.value(strKey).toObject();
+    for (const char* sz : {"x", "y", "d"}) {
+        if (!t.contains(QLatin1String(sz))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺 %2").arg(strSub, QLatin1String(sz)));
+    }
+    return getTriple(o, strKey, strPath, pX, pY, pD, pErr);
+}
+
 bool pickToJson(const AsmPickVars& p, QJsonObject* pOut, QString* pErr) {
     QJsonObject o;            // 20261013 ZJH 拾取段
     QJsonArray arrSlots;      // 20261013 ZJH 示教过的槽
@@ -208,6 +219,7 @@ bool pickToJson(const AsmPickVars& p, QJsonObject* pOut, QString* pErr) {
         s.insert(QStringLiteral("marks"), t.frame.nMarks);
         if (!putTriple(&s, QStringLiteral("grip"), t.axisGrip.dX, t.axisGrip.dY, t.axisGrip.dD, strPath, pErr)) return false;   // 20261013 ZJH 抓取位
         s.insert(QStringLiteral("tsMs"), static_cast<double>(t.nTsMs));
+        if (!t.strKey.isEmpty()) s.insert(QStringLiteral("key"), t.strKey);   // 20261013 ZJH Q9c 评审 A-M1 示教指纹（空不写）
         arrSlots.append(s);
     }
     if (!arrSlots.isEmpty()) o.insert(QStringLiteral("slots"), arrSlots);
@@ -255,11 +267,19 @@ bool pickFromJson(const QJsonObject& o, AsmPickVars* pOut, QString* pErr) {
             if (p.vecSlots.at(nSlot).bValid) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「pick.slots」里槽 %1 出现了两次").arg(nSlot));
             AsmPickTeach t;   // 20261013 ZJH 这一槽
             t.bValid = true;
-            if (!getTriple(s, QStringLiteral("origin"), strPath, &t.frame.vOrigin.dX, &t.frame.vOrigin.dY, &t.frame.dDeg, pErr)) return false;
-            if (!getNum(s, QStringLiteral("span"), strPath, &t.frame.dSpanMm, pErr)) return false;
-            t.frame.nMarks = 1;
+            // 20261013 ZJH Q9c 评审 A-M4：原点、Mark 个数、抓取位必填（两个 Mark 时间距也必填）
+            if (!getTripleRequired(s, QStringLiteral("origin"), strPath, &t.frame.vOrigin.dX, &t.frame.vOrigin.dY, &t.frame.dDeg, pErr)) return false;
+            if (!s.contains(QStringLiteral("marks"))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺 Mark 个数").arg(strPath));
             if (!getIntIn(s, QStringLiteral("marks"), strPath, 1, kAsmMaxPartMarks, &t.frame.nMarks, pErr)) return false;
-            if (!getTriple(s, QStringLiteral("grip"), strPath, &t.axisGrip.dX, &t.axisGrip.dY, &t.axisGrip.dD, pErr)) return false;
+            if (t.frame.nMarks == 2 && !s.contains(QStringLiteral("span"))) {
+                return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」两个 Mark 却缺间距").arg(strPath));
+            }
+            if (!getNum(s, QStringLiteral("span"), strPath, &t.frame.dSpanMm, pErr)) return false;
+            if (!getTripleRequired(s, QStringLiteral("grip"), strPath, &t.axisGrip.dX, &t.axisGrip.dY, &t.axisGrip.dD, pErr)) return false;
+            if (s.contains(QStringLiteral("key"))) {   // 20261013 ZJH Q9c 评审 A-M1 示教指纹（缺键 = 老数据，空）
+                if (!s.value(QStringLiteral("key")).isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1.key」应当是字符串").arg(strPath));
+                t.strKey = s.value(QStringLiteral("key")).toString();
+            }
             double dTs = 0.0;
             if (!getNum(s, QStringLiteral("tsMs"), strPath, &dTs, pErr)) return false;
             if (!msOf(dTs, strPath + QStringLiteral(".tsMs"), &t.nTsMs, pErr)) return false;
@@ -268,7 +288,8 @@ bool pickFromJson(const QJsonObject& o, AsmPickVars* pOut, QString* pErr) {
     }
     if (o.contains(QStringLiteral("grip"))) {   // 20261013 ZJH 记下的抓取位
         p.bHasGrip = true;
-        if (!getTriple(o, QStringLiteral("grip"), QStringLiteral("pick"), &p.axisGrip.dX, &p.axisGrip.dY, &p.axisGrip.dD, pErr)) return false;
+        // 20261013 ZJH Q9c 评审 A-M4：三个分量必填（"grip":{} 原来读成记下了 (0, 0, 0)）
+        if (!getTripleRequired(o, QStringLiteral("grip"), QStringLiteral("pick"), &p.axisGrip.dX, &p.axisGrip.dY, &p.axisGrip.dD, pErr)) return false;
         double dTs = 0.0;
         if (!getNum(o, QStringLiteral("gripTsMs"), QStringLiteral("pick"), &dTs, pErr)) return false;
         if (!msOf(dTs, QStringLiteral("pick.gripTsMs"), &p.nGripMs, pErr)) return false;

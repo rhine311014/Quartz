@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-13 09:59
+> 保存时间: 2026-10-13 10:52
+> 触发原因（最新）: 里程碑——Q9c 评审修正第 1 批（内核：A 线全部 + B-S2 内核侧）完成并提交，全量 3383 / 3383；第 2 批（界面）补丁已写好待打。见第 0000000000000000000000000000 节「进度」「下一步」。
 > 触发原因（最新）: 用户 10-13 08:04「暂停所有计划保存进度」「暂停所有 agent」——Q9c 停在 T6b（补丁在工作区未提交、变异 34/38 全红、N3–N6 没跑），后台变异已停、无残留进程、源码已还原。见第 0000000000000000000000000000 节「进度」「下一步」。
 > 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装开工（工作树 q9c-pick-place，从 Q9b 收尾 2d13f89 开）。见第 0000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9b 全部完成（T1–T7 + 整分支评审修正两批：B 线 1 严重、A / B 线 7 重要、12 次要修掉），叠在 Q9a 分支上、未合 main；下一步 Q9c 拾取 / 贴装。见第 000000000000000000000000000 节。
@@ -66,8 +67,8 @@
 - 台账 `.superpowers/sdd/2026-10-13-q9c-pick-place/progress.md`（git 忽略）；辅助脚本在 `.tmp_test/q9c/`（build.py / run_tests.py / mut_runner*.py / gate_all.py …，从会话草稿 helpers 装进来）。
 - 口径：模板 = 核心三选一（引导对位 guidePlace / 贴装 place（不生成闭环）/ 只拾取 pick）+ 拾取段叠加（sections.pick）；新用途「料」（AsmRole::Part = 3，世界里固定，点号 = 料 Mark 序号 1–2）；
   动作 7 拾取示教、8 拾取；拾取口径照 BV S-PK-01，在「以旋转中心为原点」的平台坐标里就是刚体运动（吸嘴偏心不带误差，复算见摸底附录 A）；朝向分槽可选、没示教的槽不回落。
-- 进度：T1–T7 完成并提交（T7 = 译文、术语、ADR 0018、截图）；评审前闸门全绿（干净重建 0 警告 0 错误、全量两遍 3369 / 3369、i18n 7472 / 0 / 0（插件 1844 / 0）、节点健康 8 PASS）。整分支评审两位在跑（只读）：A 内核与数学、B 界面接线用例文档；报告回来先存台账目录，再分批修正
-- 下一步：恢复后按顺序：① 删 build 下全部 .ilk、全目标构建（`python -X utf8 .tmp_test/q9c/build.py .tmp_test/q9c/rs_b`）；② 只跑 N3–N6 四条变异（照 `.tmp_test/q9c/t6a_mut2.py` 的写法从 `t6b_mut.muts` 筛这四条，过滤 `-tc=Q9c-T6 board pick*,Q9c-T6 inspector pick*,Q9b-T3 position table*`）；③ 打 T6c：`python -X utf8 .tmp_test/q9c/t6c_machine.py`，跑 `-tc=Q9c-T6*` 与机台用例，补两条变异；④ 全量一遍 → DEVLOG（草稿 `.tmp_test/q9c/t6b_devlog.md`，时刻 / 变异 / 全量三处待填）→ 显式路径提交 T6b；⑤ T7：译文（`t6_i18n_prep.py` 导出 todo、写 `i18n_q9c.py` 填英文、check 0/0/0 含工具串）、术语与 ADR 0018（`.tmp_test/q9c/t7_docs.py` 已写好未执行）、截图（向导第 1 步拾取 + 贴装、第 4 步示教、阶段板拾取行，场景里按 QUARTZ_SHOT_DIR 存）、闸门（gate_all.py + 节点健康）；⑥ 整分支评审两人 → 修正 → 取舍记录 → 收尾删 `.tmp_test/q9c` → Q10。演示的「换料 / 抓起」按钮（裁定 Q9c-R8）留到 Q16 人工验证时说明。
+- 进度：T1–T7 完成并提交（T7 6873d0a）；整分支评审两份（原文与逐条处理决定在 .superpowers/sdd/2026-10-13-q9c-pick-place/ 的 review-A.md、review-B.md、review-decisions.md）。修正第 1 批（内核：A 线全部 + B-S2 内核侧）已提交：拍料提前失败记无效 + 拾取求解只认本轮拍料、动作 8 偏差输出版、远程记抓取位（PLC 9 / 机器人 GRIP）+ 错误码 18、示教指纹、JSON 必填等；变异 20 处全红，全量 3383 / 3383。第 2 批（界面）补丁已写好未打：.tmp_test/q9c/r2_insp.py、r2_board.py、r2_wizard.py、r2_app.py、r2_tests.py（锚点已核）
+- 下一步：① 依次 `python -X utf8 .tmp_test/q9c/r2_<insp|board|wizard|app|tests>.py` 打第 2 批，删 build 下 .ilk、全目标构建，跑 `-tc=Q9cR*,Q9c-T6*` 与界面场景（inspectorpick / boardpick / wizardpick / wizard / wizardrobotreq / 看板 UVW）；② 写第 2 批变异（每条修正一条）跑完全红；③ 第 2 批新串译文（i18n check 0/0/0 含工具串）、文档（CONTEXT：Mark 1 → Mark 2、两种来源、远程记抓取位、错误码 18；ADR 0018 Consequences；设计 §4 段序与 §3.4 槽号例子；裁定 R21 / R22）；④ 收尾闸门（gate_all.py + 节点健康）→ 裁定与取舍记录 docs/superpowers/specs/2026-10-13-quartz-q9c-rulings.md → 提交 → 删 .tmp_test/q9c → 更新记忆 → Q10。演示的「换料 / 抓起」按钮（裁定 Q9c-R8）留到 Q16 人工验证时说明。
 
 ## 000000000000000000000000000. Q9b 眼在手外标定完善（标定点、标定基准位分组走位、读回轴位拟合）+ 体检第 6 步手眼反向验证 + MOVE 增量占位——**全部完成（T1–T7 + 整分支评审修正两批），叠在 Q9a 分支上、还没合进 main**
 

@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 10:52 - Q9c 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmPick.h/.cpp`、`AsmReplay.h/.cpp`、`AsmToolsPick.cpp`、`AsmRuntime.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmRobotProtocol.h`、`AsmStepCore.cpp`、`AsmVars.cpp`, `src/tests/TestAsmPick.cpp`、`TestAsmPickSection.cpp`、`TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 线全部与 B-S2 内核侧（逐条决定见台账 review-decisions.md）。严重 A-S1：拍料在读轴位那一步就失败时，这个用途已有的 Mark 一律记无效（顺带堵住全流程拍目标读轴失败后闭环拿旧目标真走平台）；拾取求解只认本轮「拍照定位·料」判成的。重要 A-I1：动作 8 的料偏差改成输出版（乘轴向，同计算的产品偏差 P），结果表与引擎变量的最近一次同口径；A-I2：远程记抓取位——PLC 命令字 9、机器人 GRIP / 9（中枢借 → 读 → 写 → 还，回复带记下的位姿），「先记抓取位」单独错误码 18。次要：示教记料位置与它那份标定的指纹、拾取时对不上要重新示教（老数据不核）；EWMA 的标定指纹不算料；判定顺序间距 → 转角 → 偏移；拾取段 JSON 必填项缺了算这一段读坏；记抓取位要有拾取段、当前位姿示教不收非有限数；示教一次（不论来源）就清掉记下的抓取位（B-S2）；注释与字段显示名。用例 14 条新增、旧用例改 5 处；变异 20 处全红（M4a / M4b 缺键被下游检查顶替、M5b 拍料先失败，补用例后转红）；全量 3383 / 3383。
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 09:59 - Q9c-T7 译文、术语、ADR 0018、截图
 - **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-template-core-plus-pick-section-and-pick-math.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-place-pick.png`、`-wizard-pick-teach.png`、`-board-pick.png`（新增）, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改

@@ -20,6 +20,9 @@ enum class AsmAction : int {
 };
 // 20261013 ZJH Q9c-T3 可下发动作的上限（actionFromInt、头节点参数枚举、主干清单的动作循环共用一处，裁定 Q9c-R20）
 inline constexpr int kAsmMaxAction = static_cast<int>(AsmAction::Pick);
+// 20261013 ZJH Q9c 评审 A-I2：PLC 命令字 / 机器人请求的「记抓取位」——不是主干动作（中枢借 → 读运动输出 → 写引擎变量 → 还），
+// 紧接在动作号之后（命令字只能在末尾追加）；动作枚举不收它
+inline constexpr int kAsmCmdRecordGrip = kAsmMaxAction + 1;
 
 // 20261010 ZJH 触发来源（工步追踪里记一笔，界面按它显示）
 enum class AsmSource : int {
@@ -76,6 +79,7 @@ enum class AsmErr : int {
     SlotNg = 15,             // 20261011 ZJH Q2a-T9 卡槽判 NG（影响回复的卡槽在拍照时判 NG：是工件不合格，不是拍照失败——PLC 据此分流剔料与重拍）
     SectionAbsent = 16,      // 20261011 ZJH Q2e 工位没生成这一段（可选工段：闭环 / 复检），这个动作发不了
     PickNotTaught = 17,      // 20261013 ZJH Q9c-T1 拾取没示教（这一槽还没示教，或示教被清掉）——PLC 据此提示操作员去示教，与配置错分开
+    GripNotRecorded = 18,    // 20261013 ZJH Q9c 评审 A-I2 没记抓取位（示教的抓取位来源是「记下的」却没记）——PLC 据此先发 9 记抓取位，与配置错分开
 };
 
 // 20261011 ZJH Q2a-T9 拍照阶段（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）：

@@ -336,7 +336,7 @@ TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中�
     AsmMemoryIo io;
     AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
     poller.pollOnce();   // 20261010 ZJH 评审 I1：第一拍看见命令字 0 才进空闲
-    io.poke(kB + plcmap::kCmd, {9});
+    io.poke(kB + plcmap::kCmd, {10});   // 20261013 ZJH Q9c 评审 A-I2：9 成了记抓取位，未知命令改用 10
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
     CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::UnknownCommand));
@@ -972,9 +972,9 @@ TEST_CASE("Q9a-T4 robot request: REQ <action> [product] [part] parses numbers an
     CHECK(r.nProduct == -1);   // 20261012 ZJH 0 = 不换
     CHECK(asmRobotParseRequest(def, "REQUEST 5", &r, &strCmd, &strErr) == AsmRobotReqParse::NotRequest);   // 20261012 ZJH 词边界
     CHECK(asmRobotParseRequest(def, "HELLO", &r, &strCmd, &strErr) == AsmRobotReqParse::NotRequest);
-    CHECK(asmRobotParseRequest(def, "REQ 9", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
-    CHECK(strCmd == QStringLiteral("9"));
-    CHECK(strErr.contains(QStringLiteral("9")));
+    CHECK(asmRobotParseRequest(def, "REQ 10", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);   // 20261013 ZJH Q9c 评审 A-I2：9 成了记抓取位
+    CHECK(strCmd == QStringLiteral("10"));
+    CHECK(strErr.contains(QStringLiteral("10")));
     CHECK(asmRobotParseRequest(def, "REQ", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
     CHECK(strCmd.isEmpty());
     CHECK(asmRobotParseRequest(def, "REQ 5 x", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
@@ -1050,10 +1050,10 @@ TEST_CASE("Q9a-T4 robot request listener: a request fires the hub with source ro
     rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
     lis.pollOnce();
     CHECK(io.sent().last() == QByteArrayLiteral("NG 3 8"));
-    // 20261012 ZJH 认不出 → NG 9 2；品种越界 → NG 5 3（中枢拒，不下发）
-    io.push(0, "REQ 9");
+    // 20261012 ZJH 认不出 → NG 10 2（20261013 ZJH Q9c 评审 A-I2：9 成了记抓取位）；品种越界 → NG 5 3（中枢拒，不下发）
+    io.push(0, "REQ 10");
     lis.pollOnce();
-    CHECK(io.sent().last() == QByteArrayLiteral("NG 9 2"));
+    CHECK(io.sent().last() == QByteArrayLiteral("NG 10 2"));
     io.push(0, "REQ 5 9");
     lis.pollOnce();
     CHECK(io.sent().last() == QByteArrayLiteral("NG 5 3"));
@@ -1414,7 +1414,7 @@ TEST_CASE("Q9c-T4 robot request: PICK / TEACH / PICKTEACH and 7 / 8 parse; the O
     CHECK(r.eAction == AsmAction::PickTeach);
     CHECK(asmRobotParseRequest(def, "REQ PICKUP", &r, &strCmd, &strErr) == AsmRobotReqParse::Bad);
     CHECK(strErr.contains(QStringLiteral("PICK")));
-    CHECK(strErr.contains(QStringLiteral("1–8")));
+    CHECK(strErr.contains(QStringLiteral("1–9")));   // 20261013 ZJH Q9c 评审 A-I2：9 = 记抓取位（GRIP）
     AsmCompletion c;   // 20261013 ZJH 机械手平台：实轴 = 控制器坐标；偏差按控制器轴向 (+1, −1, −1) 换
     c.bOk = true;
     c.bHasStageAxes = true;
@@ -1501,4 +1501,91 @@ TEST_CASE("Q9c-T4 clear a teach slot: out of range is refused; an empty slot is 
     const QJsonArray arrSlots = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("pick")).toObject().value(QStringLiteral("slots")).toArray();
     REQUIRE(arrSlots.size() == 1);
     CHECK(arrSlots.at(0).toObject().value(QStringLiteral("slot")).toInt() == 3);
+}
+
+// 20261013 ZJH Q9c 评审 A-I2：远程记抓取位（换产时 PLC / 机器人自己示教，缺省来源「记下的」要有入口）——
+// PLC 命令字 9：记下来、结果块的轴位写记下的位姿、回 2；中枢忙回 4 / 1、没拾取段回 4 / 16、没运动输出回 4 / 13；示教没记时错误码 18（不是配置错）
+TEST_CASE("Q9cR-A PLC command 9 records the grip: the result block carries the recorded pose; busy, no pick section and no motion answer 4 with their codes") {
+    {
+        HubRig rig(pickSections());
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();
+        io.poke(kB + plcmap::kCmd, {9});   // 20261013 ZJH 没运动输出
+        poller.pollOnce();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+        CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Config));
+        CHECK(io.peek(kB + plcmap::kEcho) == 9);
+        io.poke(kB + plcmap::kCmd, {0});
+        poller.pollOnce();
+        auto pSim = std::make_shared<AsmSimStage>(AsmSimDef());
+        pSim->setAxis(Axis3{3.0, -4.0, 5.0});
+        rig.pRt->setMotion(pSim);
+        io.poke(kB + plcmap::kCmd, {9});
+        poller.pollOnce();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+        Axis3 out;
+        REQUIRE(decodeAxis(io.peek(kB + plcmap::kAxisOut, 6), 0, &out));
+        CHECK(out.dX == doctest::Approx(3.0));
+        CHECK(out.dY == doctest::Approx(-4.0));
+        CHECK(out.dD == doctest::Approx(5.0));
+        CHECK(rig.pRt->vars().snapshot().pick.bHasGrip);
+        CHECK(rig.port.requests() == 0);   // 20261013 ZJH 不是主干动作：不跑工位
+        CHECK_FALSE(rig.pHub->busy());     // 20261013 ZJH 借了又还
+        io.poke(kB + plcmap::kCmd, {0});
+        poller.pollOnce();
+        quint64 nReq = 0;                  // 20261013 ZJH 动作在跑：借不到 → 4 / 1
+        AsmErr eErr = AsmErr::None;
+        QString strMsg;
+        REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+        io.poke(kB + plcmap::kCmd, {9});
+        poller.pollOnce();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+        CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::Busy));
+    }
+    {
+        HubRig rig;   // 20261013 ZJH 没有拾取段 → 4 / 16
+        auto pSim = std::make_shared<AsmSimStage>(AsmSimDef());
+        rig.pRt->setMotion(pSim);
+        AsmMemoryIo io;
+        AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+        poller.pollOnce();
+        io.poke(kB + plcmap::kCmd, {9});
+        poller.pollOnce();
+        CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);
+        CHECK(io.peek(kB + plcmap::kErr) == static_cast<int>(AsmErr::SectionAbsent));
+        CHECK_FALSE(rig.pRt->vars().snapshot().pick.bHasGrip);
+    }
+    CHECK(errText(AsmErr::GripNotRecorded).contains(QStringLiteral("抓取位")));
+    CHECK(static_cast<int>(AsmErr::GripNotRecorded) == 18);
+}
+
+// 20261013 ZJH Q9c 评审 A-I2：机器人请求 GRIP / 9 = 记抓取位：回 OK，{x}{y}{rz} = 记下的位姿；没运动输出回 NG 与 13
+TEST_CASE("Q9cR-A robot request GRIP (or 9) records the grip and answers OK with the recorded pose; without motion it answers NG 13") {
+    const AsmRobotReqDef def;
+    AsmRequest r;
+    QString strCmd, strErr;
+    CHECK(asmRobotParseRequest(def, "REQ GRIP", &r, &strCmd, &strErr) == AsmRobotReqParse::RecordGrip);
+    CHECK(asmRobotParseRequest(def, "REQ grip 0 5", &r, &strCmd, &strErr) == AsmRobotReqParse::RecordGrip);
+    CHECK(r.nPartNo == 5);
+    CHECK(asmRobotParseRequest(def, "REQ 9", &r, &strCmd, &strErr) == AsmRobotReqParse::RecordGrip);
+    HubRig rig(pickSections());
+    quartz::test::AsmMemoryLineIo io;
+    AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+    lis.pollOnce();
+    io.push(0, "REQ GRIP");   // 20261013 ZJH 没运动输出
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 1);
+    CHECK(io.sent().at(0) == QByteArrayLiteral("NG GRIP 13"));
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef());
+    pSim->setAxis(Axis3{3.0, -4.0, 5.0});
+    rig.pRt->setMotion(pSim);
+    io.push(0, "REQ GRIP");
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 2);
+    INFO(io.sent().at(1).toStdString());
+    CHECK(io.sent().at(1).startsWith("OK GRIP 3.000,-4.000,5.000,"));
+    CHECK(rig.pRt->vars().snapshot().pick.bHasGrip);
+    CHECK(rig.port.requests() == 0);   // 20261013 ZJH 不跑工位
+    CHECK_FALSE(lis.busy());
 }

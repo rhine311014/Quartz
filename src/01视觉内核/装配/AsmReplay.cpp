@@ -184,7 +184,8 @@ AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o,
     return f;
 }
 
-AsmFields asmPickFields(const AsmPickFrame& fr, int nSlot, const AsmPickSolved& s, const AsmStageOut& st, bool bWithStage, bool bLimitNg) {
+AsmFields asmPickFields(const AsmPickFrame& fr, int nSlot, const AsmPickSolved& s, const AsmStageOut& st, bool bWithStage, bool bLimitNg,
+                        const align::PlatformParam& plat) {
     AsmFields f = bWithStage ? asmStageFields(st, true) : AsmFields();   // 20261013 ZJH Q9c-T3 实轴（转不到时不写，同运动输出）
     f.insert(QStringLiteral("originX"), QVariantList{fr.vOrigin.dX});   // 20261013 ZJH 料坐标系
     f.insert(QStringLiteral("originY"), QVariantList{fr.vOrigin.dY});
@@ -194,7 +195,8 @@ AsmFields asmPickFields(const AsmPickFrame& fr, int nSlot, const AsmPickSolved& 
     f.insert(QStringLiteral("slot"), QVariantList{nSlot});              // 20261013 ZJH 用的槽
     f.insert(QStringLiteral("taught"), QVariantList{false});            // 20261013 ZJH 拾取这一支不示教
     putTriple(&f, "axisX", "axisY", "axisD", s.axisPick.dX, s.axisPick.dY, s.axisPick.dD);   // 20261013 ZJH 抓取位姿
-    putTriple(&f, "devX", "devY", "devD", s.poseDev.dX, s.poseDev.dY, s.poseDev.dDeg);      // 20261013 ZJH 料相对示教
+    const align::Pose dev = asmPickDevOutput(s.poseDev, plat);                              // 20261013 ZJH Q9c 评审 A-I1：输出版（同计算的 P）
+    putTriple(&f, "devX", "devY", "devD", dev.dX, dev.dY, dev.dDeg);                          // 20261013 ZJH 料相对示教
     f.insert(QStringLiteral("shiftMm"), QVariantList{s.dShiftMm});                         // 20261013 ZJH 离示教抓取位
     f.insert(QStringLiteral("limitNg"), QVariantList{bLimitNg});                           // 20261013 ZJH 判定超了（重放改门限时看得出变化）
     return f;
@@ -391,7 +393,7 @@ AsmReplayResult asmReplay(AsmRuntime& rt, const QString& strNode) {
             QString strStageWhy;
             const AsmErr eSt = asmStageOut(defNow.stage, s.axisPick, in.pickAxisShot, &st, &strStageWhy);
             if (eSt == AsmErr::None || eSt == AsmErr::OverRun) {
-                r.fields = asmPickFields(in.pickFrame, in.nPickSlot, s, st, eSt == AsmErr::None, ePick == AsmErr::OverRun);
+                r.fields = asmPickFields(in.pickFrame, in.nPickSlot, s, st, eSt == AsmErr::None, ePick == AsmErr::OverRun, defNow.platform);
                 e = AsmErr::None;
             } else {
                 e = eSt;

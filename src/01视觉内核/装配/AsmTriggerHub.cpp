@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
 #include "AsmTriggerHub.h"
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：回复里点名平台构型
+#include "AsmPipeline.h"      // 20261013 ZJH Q9c 评审 A-I2 asmStageOut：远程记抓取位回复带实轴
 #include "AsmTrunk.h"         // 主干节点名
 #include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -144,17 +145,22 @@ bool AsmTriggerHub::borrow(const QString& strWho, QString* pWhy) {
     return true;
 }
 
-bool AsmTriggerHub::recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy) {
+bool AsmTriggerHub::recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy, AsmErr* pCode) {
     if (!m_pRuntime) {
         if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "中枢没有运行时");
+        if (pCode) *pCode = AsmErr::Config;
         return false;
     }
     IAsmMotion* pMotion = m_pRuntime->motion();   // 20261013 ZJH 运动输出
     if (!pMotion) {
         if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」没有运动输出：读不到当前位姿").arg(m_pRuntime->station());
+        if (pCode) *pCode = AsmErr::Config;
         return false;
     }
-    if (!borrow(strWho, pWhy)) return false;   // 20261013 ZJH 不与生产抢运动输出（动作在跑 / 已借出时拒，原因中枢给）
+    if (!borrow(strWho, pWhy)) {   // 20261013 ZJH 不与生产抢运动输出（动作在跑 / 已借出时拒，原因中枢给）
+        if (pCode) *pCode = AsmErr::Busy;
+        return false;
+    }
     // 20261013 ZJH 一定还（读的时候抛了也还；借着不还产线就停死了）
     struct GiveBack {
         AsmTriggerHub* pHub;   // 20261013 ZJH 借的中枢
@@ -165,11 +171,36 @@ bool AsmTriggerHub::recordGrip(const QString& strWho, align::Axis3* pAxis, QStri
     QString strErr;
     if (!pMotion->currentAxis(&axis, &strErr)) {
         if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "读当前位姿失败：%1").arg(strErr);
+        if (pCode) *pCode = AsmErr::CaptureFailed;   // 20261013 ZJH 同拍照读轴失败的口径
         return false;
     }
-    if (!m_pRuntime->recordGrip(axis, pWhy)) return false;   // 20261013 ZJH 写进引擎变量（落盘、审计）
+    if (!m_pRuntime->recordGrip(axis, pWhy, pCode)) return false;   // 20261013 ZJH 写进引擎变量（落盘、审计；没拾取段 / 非有限数拒）
     if (pAxis) *pAxis = axis;
     return true;
+}
+
+AsmCompletion AsmTriggerHub::recordGripRemote(const QString& strWho) {
+    AsmCompletion c;              // 20261013 ZJH 回复用的完成（不跑工位：请求号 0、不进追踪）
+    align::Axis3 axis;            // 20261013 ZJH 记下的位姿
+    QString strWhy;               // 20261013 ZJH 原因
+    AsmErr eCode = AsmErr::None;  // 20261013 ZJH 原因码
+    if (!recordGrip(strWho, &axis, &strWhy, &eCode)) {
+        c.bOk = false;
+        c.eErr = eCode == AsmErr::None ? AsmErr::Config : eCode;
+        c.strErr = strWhy;
+        return c;   // 20261013 ZJH 没记成
+    }
+    c.bOk = true;
+    c.bHasAxis = true;
+    c.axisOut = axis;
+    // 20261013 ZJH 实轴（UVW / θXY 逆解；机械手 = 控制器坐标）：与动作 8 的回复同一个口径；转不到时只回虚拟位姿
+    AsmStageOut st;
+    QString strStageWhy;
+    if (asmStageOut(m_pRuntime->def().stage, axis, axis, &st, &strStageWhy) == AsmErr::None) {
+        c.bHasStageAxes = true;
+        c.stageAxes = st.target;
+    }
+    return c;   // 20261013 ZJH 记成了
 }
 
 void AsmTriggerHub::giveBack(const QString& strWho) {

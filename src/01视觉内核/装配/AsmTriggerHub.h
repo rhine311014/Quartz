@@ -65,7 +65,11 @@ public:
     QString borrower() const;               // 借用者（空 = 没借出）
     // 20261013 ZJH Q9c-T4 记抓取位（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.5、裁定 Q9c-R5）：借中枢（动作在跑 / 已借出时拒）→
     // 读运动输出此刻的位姿 → 写进引擎变量当示教用的抓取位（落盘、记审计）→ 一定还。*pAxis 交回读到的位姿（可空）
-    bool recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy);
+    // 20261013 ZJH Q9c 评审 A-I2：*pCode（可空）给原因码——忙 Busy、没运动输出 / 非有限数 Config、读不到 CaptureFailed、没拾取段 SectionAbsent
+    bool recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy, AsmErr* pCode = nullptr);
+    // 20261013 ZJH Q9c 评审 A-I2：远程记抓取位（PLC 命令字 9、机器人请求 GRIP）——记下来、交回回复用的完成：
+    // 成功时轴位 = 记下的位姿（转得到时带实轴，同动作 8 的回复口径），失败时错误码与原因；不跑工位、不进追踪
+    AsmCompletion recordGripRemote(const QString& strWho);
     // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
     // 换成了运行时会通知品种出口（组合根写回方案、记审计）
     bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);

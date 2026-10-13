@@ -53,6 +53,7 @@ QString errText(AsmErr eErr) {
     case AsmErr::SlotNg: return QCoreApplication::translate("AsmTypes", "卡槽判 NG");             // 20261011 ZJH Q2a-T9 15
     case AsmErr::SectionAbsent: return QCoreApplication::translate("AsmTypes", "工位没生成这一段");   // 20261011 ZJH Q2e 16
     case AsmErr::PickNotTaught: return QCoreApplication::translate("AsmTypes", "拾取没示教");         // 20261013 ZJH Q9c-T1 17
+    case AsmErr::GripNotRecorded: return QCoreApplication::translate("AsmTypes", "没记抓取位");       // 20261013 ZJH Q9c 评审 A-I2 18
     }
     return QString::number(static_cast<int>(eErr));   // 20261010 ZJH 越界整数：原样给数字
 }
@@ -74,8 +75,8 @@ QString roleText(AsmRole eRole) {
     switch (eRole) {
     case AsmRole::Target: return QCoreApplication::translate("AsmTypes", "目标");   // 20261010 ZJH 目标
     case AsmRole::Object: return QCoreApplication::translate("AsmTypes", "对象");   // 20261010 ZJH 对象
-    case AsmRole::Calib: return QCoreApplication::translate("AsmTypes", "标定点");
-    case AsmRole::Part: return QCoreApplication::translate("AsmTypes", "料");   // 20261013 ZJH Q9c-T2  // 20261012 ZJH Q9b-T2 标定点
+    case AsmRole::Calib: return QCoreApplication::translate("AsmTypes", "标定点");   // 20261012 ZJH Q9b-T2 标定点
+    case AsmRole::Part: return QCoreApplication::translate("AsmTypes", "料");       // 20261013 ZJH Q9c-T2 料
     }
     return QString::number(static_cast<int>(eRole));   // 20261010 ZJH 越界整数
 }

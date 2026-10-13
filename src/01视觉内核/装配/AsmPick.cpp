@@ -1,6 +1,7 @@
 // 20261013 ZJH Q9c-T1 拾取数学（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3）
 #include "AsmPick.h"
 #include "AlignAngle.h"       // align::normDeg / signedNormDeg / rotateDeg / radToDeg
+#include "AlignOutput.h"      // 20261013 ZJH Q9c 评审 A-I1 align::productOffsetOutput：料偏差的输出版（同计算的 P）
 #include <QCoreApplication>   // QCoreApplication::translate：原因文字过翻译
 #include <cmath>              // std::atan2 / std::hypot / std::floor / std::isfinite
 
@@ -85,19 +86,24 @@ AsmErr asmPickSolve(const AsmPickTeach& teach, const AsmPickFrame& now, const al
     r.poseDev = align::Pose{now.vOrigin.dX - teach.frame.vOrigin.dX, now.vOrigin.dY - teach.frame.vOrigin.dY, dTurn};   // 20261013 ZJH 料挪了多少
     r.dShiftMm = std::hypot(r.axisPick.dX - teach.axisGrip.dX, r.axisPick.dY - teach.axisGrip.dY);   // 20261013 ZJH 抓取位姿平移
     if (pOut) *pOut = r;   // 20261013 ZJH 先写出（判 NG 时界面也要显示差多少）
-    // 20261013 ZJH 判定：0 = 不查；刚好等于门限放行
-    if (lim.dMaxShiftMm > 0.0 && r.dShiftMm > lim.dMaxShiftMm) {
-        return fail(pWhy, AsmErr::OverRun, QCoreApplication::translate("AsmPick", "抓取位姿离示教的抓取位 %1 mm，超过最大偏移 %2 mm")
-                                               .arg(r.dShiftMm, 0, 'f', 3).arg(lim.dMaxShiftMm, 0, 'f', 3));
-    }
-    if (lim.dMaxTurnDeg > 0.0 && std::abs(dTurn) > lim.dMaxTurnDeg) {
-        return fail(pWhy, AsmErr::OverRun, QCoreApplication::translate("AsmPick", "料相对示教转了 %1°，超过最大转角 %2°").arg(dTurn, 0, 'f', 3).arg(lim.dMaxTurnDeg, 0, 'f', 3));
-    }
+    // 20261013 ZJH 判定：0 = 不查；刚好等于门限放行。20261013 ZJH Q9c 评审 A-M3：先间距（认错 Mark / 拍错料时料坐标系本身就错，
+    // 偏移与转角都不可信——先报它们会把人引向「料放偏了」），再转角、最后偏移
     if (now.nMarks == 2 && lim.dSpanTolMm > 0.0 && std::abs(now.dSpanMm - teach.frame.dSpanMm) > lim.dSpanTolMm) {
         return fail(pWhy, AsmErr::OverRun, QCoreApplication::translate("AsmPick", "料的两个 Mark 间距 %1 mm，示教时 %2 mm，差得超过 %3 mm（认错 Mark 或拍错料？）")
                                                .arg(now.dSpanMm, 0, 'f', 3).arg(teach.frame.dSpanMm, 0, 'f', 3).arg(lim.dSpanTolMm, 0, 'f', 3));
     }
+    if (lim.dMaxTurnDeg > 0.0 && std::abs(dTurn) > lim.dMaxTurnDeg) {
+        return fail(pWhy, AsmErr::OverRun, QCoreApplication::translate("AsmPick", "料相对示教转了 %1°，超过最大转角 %2°").arg(dTurn, 0, 'f', 3).arg(lim.dMaxTurnDeg, 0, 'f', 3));
+    }
+    if (lim.dMaxShiftMm > 0.0 && r.dShiftMm > lim.dMaxShiftMm) {
+        return fail(pWhy, AsmErr::OverRun, QCoreApplication::translate("AsmPick", "抓取位姿离示教的抓取位 %1 mm，超过最大偏移 %2 mm")
+                                               .arg(r.dShiftMm, 0, 'f', 3).arg(lim.dMaxShiftMm, 0, 'f', 3));
+    }
     return AsmErr::None;   // 20261013 ZJH 成功
+}
+
+align::Pose asmPickDevOutput(const align::Pose& poseDevRaw, const align::PlatformParam& plat) {
+    return align::productOffsetOutput(poseDevRaw, plat);   // 20261013 ZJH 与计算的产品偏差 P 同一个函数（一处定口径）
 }
 
 }   // namespace quartz::assembly

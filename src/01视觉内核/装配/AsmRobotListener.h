@@ -23,9 +23,10 @@
 namespace quartz::assembly {
 
 // 20261012 ZJH 请求行的解析结果：是请求 / 不是请求关键字开头（对端的心跳、杂行）/ 关键字对但动作、数认不出
-enum class AsmRobotReqParse { Ok, NotRequest, Bad };
+enum class AsmRobotReqParse { Ok, NotRequest, Bad, RecordGrip };
 // 20261012 ZJH 解析「REQ <动作> [品种] [件号]」（分隔：空白、逗号、分号）。*pstrCmd 回显动作字段原样（认不出也照样回显，没有为空）；
-// Bad 时 *pErr 说原因。动作：命令号 1–6 或名字（不分大小写）；品种 1 起、0 = 不换；件号无符号整数
+// Bad 时 *pErr 说原因。动作：命令号 1–8 或名字（不分大小写；20261013 ZJH Q9c 加 PICKTEACH / TEACH = 7、PICK = 8）；品种 1 起、0 = 不换；件号无符号整数。
+// 20261013 ZJH Q9c 评审 A-I2：GRIP 或 9 = 记抓取位（不是主干动作）——返回 RecordGrip（品种不换，件号照样回显）
 AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArray& line, AsmRequest* pOut, QString* pstrCmd, QString* pErr);
 // 20261012 ZJH 成功回复：{x} {y} {rz} = 实轴目标（机械手平台 = 控制器坐标；没有实轴取虚拟轴位；都没有写 0）、{dx} {dy} {dd} = 偏差 / 残差、{loops}、{part}。
 // 20261012 ZJH Q9a 评审 A-I4：偏差 / 残差按 devSign 换到与 x / y / rz 同一个坐标系（机械手平台 = 控制器轴向，见 asmControllerSign；别的平台 +1 照平台坐标）

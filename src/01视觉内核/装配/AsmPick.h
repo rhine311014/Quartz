@@ -31,6 +31,7 @@ struct AsmPickTeach {
     AsmPickFrame frame;            // 示教时的料坐标系
     align::Axis3 axisGrip;         // 抓取位姿（虚拟 XYD 轴位）
     qint64       nTsMs = 0;        // 示教时刻（墙钟毫秒）
+    QString      strKey;           // 20261013 ZJH Q9c 评审 A-M1 示教时「料位置 + 它那份标定」的指纹（AsmRuntime::partFingerprint；空 = 老数据，不核）
 };
 
 // 20261013 ZJH 判定门限（0 = 不查）
@@ -51,10 +52,13 @@ struct AsmPickSolved {
 align::CoordPos asmPartAbs(const align::CoordPos& posPlat, const align::Axis3& axisShot, const align::AxisSign& sign);
 // 20261013 ZJH 料坐标系：vecAbs 按 Mark 序号排好（1 个或 2 个，绝对坐标）。个数不对返回 Config、两点间距 < kAsmPickMinSpanMm 返回 ComputeFailed，*pWhy 说原因
 AsmErr asmPickFrame(const QVector<align::CoordPos>& vecAbs, AsmPickFrame* pOut, QString* pWhy);
-// 20261013 ZJH 槽号：bSlots 关着恒 0；开着 floor(norm360(θ + 45°) / 90°)，即 (−45°, 45°) → 0、[45°, 135°) → 1……（边界按 [k·90° − 45°, k·90° + 45°)）
+// 20261013 ZJH 槽号：bSlots 关着恒 0；开着 floor(norm360(θ + 45°) / 90°)，即 [−45°, 45°) → 0、[45°, 135°) → 1……（边界按 [k·90° − 45°, k·90° + 45°)）
 int asmPickSlot(double dDeg, bool bSlots);
 // 20261013 ZJH 拾取求解：teach 没示教返回 PickNotTaught；Mark 个数与示教不同返回 Config；判定超了返回 OverRun 并点名哪一项。
-// 判定之前的结果照样写进 *pOut（界面显示「差多少」）
+// 判定之前的结果照样写进 *pOut（界面显示「差多少」）。20261013 ZJH Q9c 评审 A-M3：判定先间距、再转角、最后偏移（认错 Mark 时料坐标系本身就错）
 AsmErr asmPickSolve(const AsmPickTeach& teach, const AsmPickFrame& now, const align::AxisSign& sign, const AsmPickLimits& lim, AsmPickSolved* pOut, QString* pWhy);
+// 20261013 ZJH Q9c 评审 A-I1：对外的料偏差（结果表 devX / devY / devD、PLC 结果块、机器人回复、引擎变量的最近一次）是输出版——
+// 同计算的产品偏差 P（align::productOffsetOutput：乘轴向，XDPY 翻 Y）；AsmPickSolved::poseDev 是平台坐标原值（判定用）
+align::Pose asmPickDevOutput(const align::Pose& poseDevRaw, const align::PlatformParam& plat);
 
 }   // namespace quartz::assembly

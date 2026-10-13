@@ -45,6 +45,16 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, c
             for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
             d.axisCurrent = r.axis;
         });
+    } else if (!bOk) {
+        // 20261013 ZJH Q9c 评审 A-S1：一个都没拍成（端口 / 轴位提前失败）——这个用途已有的 Mark 一律记无效（同上「失败的点记为无效」）。
+        // 流程引擎对失败的前驱照跑后继：留着上一拍的有效值，同一轮的拾取求解会拿旧料示教、闭环对位会拿旧目标真走平台
+        rt.vars().update([&](AsmVarsData& d) {
+            QMap<int, AsmMark>& map = eRole == AsmRole::Target ? d.mapTargets : eRole == AsmRole::Part ? d.mapParts : d.mapObjects;
+            for (const AsmPosition& p : vecPos) {
+                const auto it = map.find(p.nPoint);   // 20261013 ZJH 这个位置上一拍的 Mark
+                if (it != map.end()) it->bValid = false;
+            }
+        });
     }
     // 20261010 ZJH 不在这里落盘：一轮结束时运行时统一落一次（裁定 Q1-h；闭环里每轮拍照不各写一次盘）
     if (pOut) *pOut = r;   // 20261010 ZJH 交回

@@ -225,3 +225,27 @@ TEST_CASE("Q9c-T1 pick solve: the three limits pass at the limit, refuse just ab
     lim.dSpanTolMm = 0.5;
     CHECK(asmPickSolve(t1, f1, s, lim, &r, &strWhy) == AsmErr::None);
 }
+
+// 20261013 ZJH Q9c 评审 A-M3：三项都超时先说间距（认错 Mark / 拍错料时料坐标系本身就错，偏移与转角都不可信），间距不查时再说转角、最后偏移
+TEST_CASE("Q9cR-A pick solve: with every limit exceeded the spacing is named first, then the turn, then the shift") {
+    const qal::AxisSign s{1, 1, 1};
+    AsmPickTeach t;   // 20261013 ZJH 两个 Mark、间距 10、示教抓取位 (0, 0, 0)、料原点 (0, 0) 朝向 0
+    t.bValid = true;
+    t.frame.nMarks = 2;
+    t.frame.dSpanMm = 10.0;
+    AsmPickFrame f = t.frame;
+    f.vOrigin = qal::Vec2{3.0, 4.0};   // 20261013 ZJH 平移 5
+    f.dDeg = 20.0;                     // 20261013 ZJH 转 20°
+    f.dSpanMm = 11.0;                  // 20261013 ZJH 间距差 1
+    AsmPickLimits lim;
+    lim.dMaxShiftMm = 1.0;
+    lim.dMaxTurnDeg = 1.0;
+    lim.dSpanTolMm = 0.5;
+    AsmPickSolved r;
+    QString strWhy;
+    CHECK(asmPickSolve(t, f, s, lim, &r, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("间距")));
+    lim.dSpanTolMm = 0.0;   // 20261013 ZJH 间距不查：转角在偏移之前
+    CHECK(asmPickSolve(t, f, s, lim, &r, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("最大转角")));
+}

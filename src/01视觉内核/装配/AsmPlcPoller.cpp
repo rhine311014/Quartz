@@ -182,6 +182,19 @@ void AsmPlcPoller::pollOnce() {
             m_phase = Phase::Done;
             return;
         }
+        // 20261013 ZJH Q9c 评审 A-I2：命令字 9 = 记抓取位（不是主干动作）——报忙后当场借中枢读运动输出、写引擎变量、还；
+        // 结果块的轴位写记下的位姿（有实轴写实轴），回 2；借不到 / 没拾取段 / 读不到回 4 与原因码。换产时 PLC 自己就能「记 → 移开 → 发 7」示教
+        if (nCmd == kAsmCmdRecordGrip) {
+            if (!m_pIo->writeWords(m_nBase + plcmap::kStatus, {static_cast<quint16>(plcmap::kStatusBusy), 0, static_cast<quint16>(nCmd)}, &e, &strMsg)) {
+                QZ_LOGW("Assembly", QStringLiteral("写忙状态失败：%1").arg(strMsg));   // i18n: skip（日志）
+                return;   // 20261013 ZJH 连忙都报不出去：这一拍不接，下一拍重来
+            }
+            const AsmCompletion c = m_pHub->recordGripRemote(QCoreApplication::translate("AsmPlcPoller", "PLC 记抓取位"));
+            if (!c.bOk) QZ_LOGW("Assembly", QStringLiteral("PLC 记抓取位没成：%1").arg(c.strErr));   // i18n: skip（日志）
+            writeCompletion(c);   // 20261013 ZJH 2 / 4
+            m_phase = Phase::Done;
+            return;
+        }
         AsmAction eAction = AsmAction::None;   // 20261010 ZJH 动作
         if (!actionFromInt(nCmd, &eAction)) {
             finishWith(plcmap::kStatusError, AsmErr::UnknownCommand, nCmd, nullptr);   // 20261010 ZJH 未知命令：4 / 2

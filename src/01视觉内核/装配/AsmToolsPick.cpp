@@ -9,6 +9,7 @@
 #include "ToolContext.h"      // abi::ToolContext
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDateTime>          // 示教时刻
+#include <cmath>              // 20261013 ZJH Q9c 评审 A-M5 std::isfinite：当前位姿示教核有限数
 #include <QMetaType>
 
 namespace quartz::assembly {
@@ -67,8 +68,9 @@ const QVector<abi::ParamSpec>& AsmPickTool::paramSpecs() const {
                                 "记下的抓取位 = 先开到抓取位点「记抓取位」、移开，再示教（夹爪挡住料时用；示教用掉就清）")),
         dblSpec("maxShiftMm", QStringLiteral("最大偏移"), QStringLiteral("判定"), 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"),
                 QStringLiteral("抓取位姿离示教的抓取位超过它判 NG（0 = 不查）")),
+        // 20261013 ZJH Q9c 评审 A-M6（裁定 Q9c-R21）：求出的 D / Rz 不折叠（折叠会改控制器的转向路径），夹爪或控制器转不了那么多时用它拦
         dblSpec("maxTurnDeg", QStringLiteral("最大转角"), QStringLiteral("判定"), 0.0, 0.0, 180.0, 3, QStringLiteral(" °"),
-                QStringLiteral("料相对示教转得超过它判 NG（0 = 不查）")),
+                QStringLiteral("料相对示教转得超过它判 NG（0 = 不查）。求出的 D / Rz = 示教的 D + 转角、不折叠：夹爪转不了那么多、或机械手控制器的 Rz 有范围时用它拦")),
         dblSpec("spanTolMm", QStringLiteral("间距容差"), QStringLiteral("判定"), 0.5, 0.0, 100.0, 3, QStringLiteral(" mm"),
                 QStringLiteral("两个料 Mark 的间距与示教时差得超过它判 NG：认错 Mark、拍错料时间距会变（0 = 不查；一个 Mark 时不查）")),
     };
@@ -86,9 +88,10 @@ QVector<abi::FieldDesc> AsmPickTool::outputFields() const {
             field("axisX", QStringLiteral("抓取位姿 X"), QMetaType::Double, QStringLiteral("mm")),
             field("axisY", QStringLiteral("抓取位姿 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("axisD", QStringLiteral("抓取位姿 D"), QMetaType::Double, QStringLiteral("°")),
-            field("devX", QStringLiteral("料偏移 X"), QMetaType::Double, QStringLiteral("mm")),
-            field("devY", QStringLiteral("料偏移 Y"), QMetaType::Double, QStringLiteral("mm")),
-            field("devD", QStringLiteral("料转角"), QMetaType::Double, QStringLiteral("°")),
+            // 20261013 ZJH Q9c 评审 B-M7：与阶段板卡片、最近结果、看板同一个叫法「料偏差」（输出版：乘轴向，同计算的 P）
+            field("devX", QStringLiteral("料偏差 X"), QMetaType::Double, QStringLiteral("mm")),
+            field("devY", QStringLiteral("料偏差 Y"), QMetaType::Double, QStringLiteral("mm")),
+            field("devD", QStringLiteral("料偏差 D"), QMetaType::Double, QStringLiteral("°")),
             field("shiftMm", QStringLiteral("离示教抓取位"), QMetaType::Double, QStringLiteral("mm")),
             field("limitNg", QStringLiteral("判定超了"), QMetaType::Bool),
             // 20261013 ZJH 实轴（UVW 的 X1 / X2 / Y …；XYθ 时就是 X / Y / D）：目标 = IK(抓取位姿)、增量 = IK(抓取位姿) − IK(拍料时的轴位)
@@ -124,6 +127,12 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
     if (eAct != AsmAction::PickTeach && eAct != AsmAction::Pick) {
         return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsPick", "本轮动作「%1」不是拾取示教 / 拾取（拾取求解只在这两个动作里跑）").arg(actionText(eAct)));
     }
+    // 20261013 ZJH Q9c 评审 A-S1：本轮拍料没成（拍照失败、卡槽判 NG、没跑）就不示教、不求解——流程引擎对失败的前驱照跑后继，
+    // 引擎变量里的料 Mark 可能是上一拍的（拍不到时那一步不一定写得进无效）
+    const QVariantList lstCapOk = ctx.table().scalar(trunk::kCapPart + QLatin1Char('.') + QLatin1String(abi::kFieldOk));
+    if (lstCapOk.isEmpty() || !lstCapOk.first().toBool()) {
+        return fail(ctx, AsmErr::CaptureFailed, QCoreApplication::translate("AsmToolsPick", "这一拍拍料没成功：不示教、不求解（原因看「拍照定位·料」）"));
+    }
     const AssemblyDef def = pRt->def();               // 20261013 ZJH 定义（拷贝）
     const AsmVarsData v = pRt->vars().snapshot();     // 20261013 ZJH 引擎变量（拍料那一步刚写进的料 Mark）
     AsmPickFrame frame;                               // 20261013 ZJH 料坐标系
@@ -157,9 +166,15 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
             if (!pMotion->currentAxis(&axisGrip, &strAxisErr)) {
                 return fail(ctx, AsmErr::CaptureFailed, QCoreApplication::translate("AsmToolsPick", "读当前位姿失败：%1").arg(strAxisErr));   // 20261013 ZJH 同拍照读轴失败的口径
             }
+            // 20261013 ZJH Q9c 评审 A-M5：读到非有限数不示教（NaN 进了槽，此后整份引擎变量每次落盘都被拒；记抓取位那条路早就核了）
+            if (!std::isfinite(axisGrip.dX) || !std::isfinite(axisGrip.dY) || !std::isfinite(axisGrip.dD)) {
+                return fail(ctx, AsmErr::CaptureFailed, QCoreApplication::translate("AsmToolsPick", "读到的当前位姿不是有限数：不示教"));
+            }
         } else {
             if (!v.pick.bHasGrip) {
-                return fail(ctx, AsmErr::Config, QCoreApplication::translate("AsmToolsPick", "先记抓取位：把机械手 / 平台开到抓取位点「记抓取位」，移开后再示教"));
+                // 20261013 ZJH Q9c 评审 A-I2：单独的错误码（PLC 据此先发 9 记抓取位，与配置错分开）
+                return fail(ctx, AsmErr::GripNotRecorded,
+                            QCoreApplication::translate("AsmToolsPick", "先记抓取位：把机械手 / 平台开到抓取位点「记抓取位」（PLC 发 9、机械手发 GRIP），移开后再示教"));
             }
             axisGrip = v.pick.axisGrip;
         }
@@ -168,13 +183,14 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
         t.frame = frame;
         t.axisGrip = axisGrip;
         t.nTsMs = QDateTime::currentMSecsSinceEpoch();
+        t.strKey = pRt->partFingerprint();   // 20261013 ZJH Q9c 评审 A-M1：记下示教时的料位置与标定（拾取时对不上要重新示教）
         pRt->vars().update([&](AsmVarsData& d) {
             d.pick.vecSlots[nSlot] = t;   // 20261013 ZJH 写进当前朝向那一槽（不分槽时恒 0 槽）
-            if (nSource == kGripRecorded) {   // 20261013 ZJH 记下的抓取位用掉就清（裁定 Q9c-R5：不同槽各记各的）
-                d.pick.bHasGrip = false;
-                d.pick.axisGrip = align::Axis3{};
-                d.pick.nGripMs = 0;
-            }
+            // 20261013 ZJH 记下的抓取位用掉就清（裁定 Q9c-R5：不同槽各记各的）。20261013 ZJH Q9c 评审 B-S2：不论来源都清——
+            // 来源是当前位姿时留着它，日后改回「记下的」会拿很久以前、可能是别的槽记的位姿去示教
+            d.pick.bHasGrip = false;
+            d.pick.axisGrip = align::Axis3{};
+            d.pick.nGripMs = 0;
         });
         ctx.table().setScalar(ctx.strNode, QStringLiteral("taught"), {true});
         putTriple(ctx, "axisX", "axisY", "axisD", axisGrip.dX, axisGrip.dY, axisGrip.dD);   // 20261013 ZJH 示教的抓取位
@@ -201,6 +217,14 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
                     strSlot.isEmpty() ? QCoreApplication::translate("AsmToolsPick", "还没示教：先发「拾取示教」")
                                       : QCoreApplication::translate("AsmToolsPick", "%1 还没示教：料这样摆要先在这个朝向示教一次").arg(strSlot));
     }
+    // 20261013 ZJH Q9c 评审 A-M1：示教之后重标过料相机、或改过料位置——绝对坐标整体挪了（旋转中心估计不同），照算会整体偏：要重新示教。
+    // 指纹空 = 老数据（这一版之前示教的），不核
+    if (!teach.strKey.isEmpty() && teach.strKey != pRt->partFingerprint()) {
+        const QString strSlot = asmPickSlotText(nSlot, bSlots);
+        return fail(ctx, AsmErr::PickNotTaught,
+                    strSlot.isEmpty() ? QCoreApplication::translate("AsmToolsPick", "示教之后重标过料相机或改过料位置：要重新示教")
+                                      : QCoreApplication::translate("AsmToolsPick", "%1 示教之后重标过料相机或改过料位置：要重新示教").arg(strSlot));
+    }
     AsmPickSolved solved;   // 20261013 ZJH 求解结果
     e = asmPickSolve(teach, frame, def.platform.sign, asmPickLimitsOf(m_params), &solved, &strWhy);
     if (e != AsmErr::None && e != AsmErr::OverRun) return fail(ctx, e, strWhy);
@@ -209,7 +233,7 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
     QString strStageWhy;
     const AsmErr eStage = asmStageOut(def.stage, solved.axisPick, axisShot, &st, &strStageWhy);
     if (eStage != AsmErr::None && eStage != AsmErr::OverRun) return fail(ctx, eStage, strStageWhy);
-    asmPutFields(ctx, asmPickFields(frame, nSlot, solved, st, eStage == AsmErr::None, e == AsmErr::OverRun));   // 20261013 ZJH 与重放同一套键
+    asmPutFields(ctx, asmPickFields(frame, nSlot, solved, st, eStage == AsmErr::None, e == AsmErr::OverRun, def.platform));   // 20261013 ZJH 与重放同一套键
     // 20261013 ZJH 本轮上下文：重放从料坐标系与那一槽示教起算
     pRt->updateRound(ctx.pRun->nRunSeq, [&](AsmRound& r) {
         r.bPicked = true;
@@ -223,7 +247,7 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
     pRt->vars().update([&](AsmVarsData& d) {
         d.pick.bHasLast = true;
         d.pick.axisLast = solved.axisPick;
-        d.pick.poseLastDev = solved.poseDev;
+        d.pick.poseLastDev = asmPickDevOutput(solved.poseDev, def.platform);   // 20261013 ZJH Q9c 评审 A-I1：输出版（与结果表、PLC 同口径）
         d.pick.nLastSlot = nSlot;
         d.pick.nLastMs = QDateTime::currentMSecsSinceEpoch();
     });

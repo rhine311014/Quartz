@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-5 装配运行时与运行时目录（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§5.8）
 #include "AsmRuntime.h"
 #include "AsmEwma.h"          // 20261012 ZJH Q7-T4：EWMA 偏置清零与判失效
+#include "AsmCalibCore.h"     // 20261013 ZJH Q9c 评审 A-M1 asmCalibRoleOf：料读的那份标定
 #include "Audit.h"            // 20261011 ZJH Q2a 评审 I3：改补偿量记审计
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
@@ -263,6 +264,8 @@ QString AsmRuntime::calibFingerprint() const {
     auto num = [](double dValue) { return QString::number(dValue, 'g', 17); };
     for (const AsmPosition& pos : d.vecPositions) {   // 20261012 ZJH 逐个拍照位置看它那台相机、那个用途的标定
         if (pos.eRole == AsmRole::Calib) continue;     // 20261012 ZJH Q9b-T2 标定点不单独存标定：增删它不算标定换了（EWMA 不作废）
+        // 20261013 ZJH Q9c 评审 A-M2：料不进计算段，与 B 无关（加拾取段、重标料盘相机不作废 B）；料与目标 / 对象共用的相机已由它们那一行算进
+        if (pos.eRole == AsmRole::Part) continue;
         align::CalibInfo info;                         // 20261012 ZJH 这一份标定
         AsmCalibExtra ex;                              // 20261012 ZJH 附带（标定时刻）
         const bool bHave = m_calib.calibFor(pos.strCamera, pos.eRole, &info);
@@ -385,9 +388,45 @@ bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
     return true;                                          // 20261011 ZJH 有
 }
 
-bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr) {
+QString AsmRuntime::partFingerprint() const {
+    const AssemblyDef d = def();   // 20261013 ZJH 定义（拷贝）
+    QStringList lst;               // 20261013 ZJH 每个料位置一行
+    // 20261013 ZJH 数值按 17 位有效数字写（同一份标定逐位相同，换了一份必不同；同 calibFingerprint）
+    auto num = [](double dValue) { return QString::number(dValue, 'g', 17); };
+    for (const AsmPosition& pos : d.vecPositions) {
+        if (pos.eRole != AsmRole::Part) continue;          // 20261013 ZJH 只看料
+        const AsmRole eUse = asmCalibRoleOf(d, pos);        // 20261013 ZJH 料读的那份（有对象位置的相机读对象那份，否则目标那份）
+        align::CalibInfo info;                              // 20261013 ZJH 那一份标定
+        AsmCalibExtra ex;                                   // 20261013 ZJH 附带（标定时刻）
+        const bool bHave = m_calib.calibFor(pos.strCamera, eUse, &info);
+        m_calib.extraFor(pos.strCamera, eUse, &ex);
+        QStringList lstNum;                                 // 20261013 ZJH 标定数值：H、B、m、Q、φ、求精增量、有效
+        if (bHave) {
+            for (double dH : info.h.arrH) lstNum << num(dH);
+            lstNum << num(info.vBenchPlatform.dX) << num(info.vBenchPlatform.dY) << num(info.vBenchImage.dX) << num(info.vBenchImage.dY)
+                   << num(info.axisBench.dX) << num(info.axisBench.dY) << num(info.axisBench.dD) << num(info.dImageToPlatformDeg)
+                   << num(info.vRefineOffset.dX) << num(info.vRefineOffset.dY) << QString::number(info.bValid ? 1 : 0);
+        }
+        // 20261013 ZJH Mark 序号 | 读的用途 | 相机 | 有没有 | 时刻 | 数值（位置改名不算换了；序号、相机、标定变了算）
+        lst << QStringLiteral("%1|%2|%3|%4|%5|%6").arg(pos.nPoint).arg(static_cast<int>(eUse)).arg(pos.strCamera).arg(bHave ? 1 : 0)   // i18n: skip（指纹）
+                   .arg(ex.nTsMs).arg(lstNum.join(QLatin1Char(',')));
+    }
+    if (lst.isEmpty()) return QString();   // 20261013 ZJH 没有料位置
+    lst.sort();                            // 20261013 ZJH 与位置表的先后无关
+    const QByteArray arrHash = QCryptographicHash::hash(lst.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha1);
+    return QString::fromLatin1(arrHash.toHex().left(16));   // 20261013 ZJH 返回 16 位十六进制指纹
+}
+
+bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCode) {
+    // 20261013 ZJH Q9c 评审 A-M5：没有拾取段不记（原来照记，引擎变量多出一个 pick 键，开拾取段之后用上很早以前记的位）
+    if (!def().hasPick()) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "这个工位没生成拾取段：不记抓取位");
+        if (pCode) *pCode = AsmErr::SectionAbsent;
+        return false;
+    }
     if (!std::isfinite(axis.dX) || !std::isfinite(axis.dY) || !std::isfinite(axis.dD)) {
         if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "读到的位姿不是有限数：不记");
+        if (pCode) *pCode = AsmErr::Config;
         return false;
     }
     QString strBefore;   // 20261013 ZJH 改前（审计用）
