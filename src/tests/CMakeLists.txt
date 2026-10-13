@@ -753,6 +753,9 @@ add_executable(quartz_tests
     # 20261014 ZJH Q10b 随动安装与眼在手上（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md）：
     # T3 安装方式读写与校验、标定记录带安装方式、换算输入 / 料坐标 / 指纹按位置的安装方式
     TestAsmFollowMount.cpp
+    # 20261014 ZJH Q10c 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md）：
+    # T1 序列模型与校验（MERLIC v2 读写往返、Io / SetLight 扩展、六类问题、屏障死锁、方案采集段、相机参数集）
+    TestAcqSequence.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 08:00 - Q10c-T1 采集序列模型与校验
+- **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`（新增）, `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestAcqSequence.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/plans/2026-10-14-q10c-acq-sequence.md`, `docs/superpowers/research/2026-10-14-q10c-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 采集序列（对齐 MERLIC 26.03 序列文件 v2.0：Lanes / Actions，AcquireImage / SetParameter / Delay / Barrier，加 Quartz 扩展 Io 通道与 SetLight）的读写往返——通道与动作里认不得的键拒（拼错的 ExcludeFromRollback 不悄悄回滚）、顶层 $schema 原样留、参数值照原类型写回；六类问题逐条点名全部列出（设备不在方案 / 同设备两通道 / 没动作、图像名空或重名 / IO 通道采图写参、结构与触发参数（含参数集里的）、参数集缺失、延时 0–10000 与亮度 0–1000 范围、屏障死锁：次数不等或模拟放行放不动）；方案新段 acquisition（只在非空时写，老方案存盘不变）；相机 paramSets（值的转换口径同 features，坏值点名到 paramSets.<集>.<参数>）。13 条用例（含 MERLIC 手册两份样例原样读入），38 条变异全红
+- **关联功能**: Q10c 采集序列（设计裁定 Q10c-R1 / R2 / R5）
+
 ### 07:05 - Q10b 评审修正与收尾
 - **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AssemblyDef.h/.cpp`、`AsmMachine.h/.cpp`、`AsmTypes.cpp`, `src/01视觉内核/体检/PrecisionCheck.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`、`src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAlignPixel.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestAsmDef.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0020-*.md`（新）, `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`（新）、设计、计划, `docs/superpowers/screenshots/2026-10-14-q10b-*.png`（新）
 - **修改类型**: 新增 / 修改

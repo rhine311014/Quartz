@@ -40,6 +40,9 @@ public:
     // 同 link / io：本类只原样存取、**只在非空时写出**（老方案存一次逐字不变）；解释它是 对位/配置/AlignConfig::fromJson 的事，
     // 装配期点名报错。运行数据（品种表、标定、SearchData）不在这里，见 AlignDataStore（recipes/align/<BV工位>/）
     QJsonObject         align;
+    // 20261014 ZJH Q10c-T1 采集段 {"sequences": {序列名: MERLIC v2 序列文件}}（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §1）。
+    // 同 link / io / align：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是 AcqSequence.h 的事
+    QJsonObject         acquisition;
     QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
     QJsonObject         extra;
 

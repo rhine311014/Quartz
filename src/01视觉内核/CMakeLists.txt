@@ -119,6 +119,9 @@ add_library(quartz_vision STATIC
     RuntimeStats.h
     Solution.h
     Solution.cpp
+    # 20261014 ZJH Q10c-T1 采集序列的模型与校验（MERLIC v2 序列文件 + Io / SetLight 扩展；方案 acquisition 段）
+    AcqSequence.h
+    AcqSequence.cpp
     # 20260927 ZJH ②-V1：方案 / 流程 / 配方文件的格式版本（比程序新就拒绝）
     FileFormat.h
     FileFormat.cpp

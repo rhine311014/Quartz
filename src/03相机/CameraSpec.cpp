@@ -97,6 +97,28 @@ bool CameraSpec::fromJson(const QString& strName, const QJsonObject& o, CameraSp
         }
     }
 
+    // 20261014 ZJH Q10c-T1 paramSets：给了就必须是对象（集名 → 对象（参数 → 值）），值的转换口径同 features，坏值点名到 paramSets.<集>.<参数>
+    if (o.contains(QStringLiteral("paramSets"))) {
+        const QJsonValue vSets = o.value(QStringLiteral("paramSets"));   // 20261014 ZJH 参数集段
+        if (!vSets.isObject()) { if (pErr) *pErr = QCoreApplication::translate("CameraSpec", "paramSets 必须是对象"); return false; }
+        const QJsonObject setsObj = vSets.toObject();                   // 20261014 ZJH 集名 → 集
+        for (auto it = setsObj.constBegin(); it != setsObj.constEnd(); ++it) {   // 20261014 ZJH 逐个参数集
+            if (!it.value().isObject()) { if (pErr) *pErr = QCoreApplication::translate("CameraSpec", "paramSets.%1 必须是对象").arg(it.key()); return false; }
+            const QJsonObject setObj = it.value().toObject();           // 20261014 ZJH 一个集
+            QMap<QString, QString> mapSet;                              // 20261014 ZJH 转好的集
+            for (auto p = setObj.constBegin(); p != setObj.constEnd(); ++p) {   // 20261014 ZJH 逐个参数
+                QString strVal;                                          // 20261014 ZJH 转好的值
+                QString strIgnored;                                      // 20261014 ZJH featureValueToString 的文案点名到 features，这里换成 paramSets 的路径
+                if (!featureValueToString(p.key(), p.value(), &strVal, &strIgnored)) {
+                    if (pErr) *pErr = QCoreApplication::translate("CameraSpec", "paramSets.%1.%2 必须是字符串/数字/布尔").arg(it.key(), p.key());
+                    return false;                                        // 20261014 ZJH 任何一项转不了就整体拒绝
+                }
+                mapSet.insert(p.key(), strVal);
+            }
+            spec.mapParamSets.insert(it.key(), mapSet);
+        }
+    }
+
     // 20260904 ZJH 以下六个键是 S1 模拟相机段，读取语义与 SolutionAssembler::build()（10应用/SolutionAssembler.cpp
     // 里读模拟相机段的那几句）逐键对齐：缺键不动缺省值；给了就用 QJsonValue::to*(缺省值) 的 Qt 内建语义——类型不对时静默退回
     // 缺省值，这不是本类新加的校验，是照抄装配层现有的宽松行为，否则 Task 6 切换过去后 S1 现有方案的解析结果会变
