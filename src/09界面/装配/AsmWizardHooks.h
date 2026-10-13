@@ -46,6 +46,8 @@ struct AsmWizardHooks {
     std::function<QStringList()> fnTextChannels;
     // 20261013 ZJH Q10a-T6 方案 io 段里的 IO 设备名（硬触发同步的候选；没给 = 没有）
     std::function<QStringList()> fnIoDevices;
+    // 20261014 ZJH Q10a 评审 B-S1 IO 设备 → 输出路数（装配好的才知道；不在表里或 −1 = 不知道，不核线号）
+    std::function<QHash<QString, int>()> fnIoOutputCounts;
     // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
     // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
     std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;

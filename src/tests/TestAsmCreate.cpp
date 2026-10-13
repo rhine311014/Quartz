@@ -1036,8 +1036,15 @@ TEST_CASE("Q10a-T4 wizard settings switch the camera sync: position and record s
     on.sync.nLine = 2;
     on.sync.nPulseMs = 9;
     CHECK_FALSE(sameAssemblySettings(wiz, on));
+    // 20261014 ZJH Q10a 评审 B-I2：软触发时草稿留着的同步线不算改动（来回切一下不整份重装）
+    AssemblyDef softResidue = wiz;
+    softResidue.sync.strDevice = QStringLiteral("IO1");
+    softResidue.sync.nLine = 3;
+    CHECK(sameAssemblySettings(wiz, softResidue));
+    CreateAuditCapture audit;   // 20261014 ZJH Q10a 评审 A-I5：只切相机同步也记审计
     AsmTableChange chg;
     REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), on, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("相机同步 IO 硬触发同步(IO1 输出2 9ms)")));
     int nOwned = 0;   // 20261013 ZJH 装配1 名下的位置工位 + 记录工位
     for (const StationDef& st : sol.stations) {
         if (st.extra.value(QStringLiteral("assemblyOwner")).toString() != QStringLiteral("装配1")

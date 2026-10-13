@@ -2454,8 +2454,13 @@ void FlowEditController::refreshSourcePage() {
     lst << tr("相机：%1").arg(pDef->lstCameras.isEmpty() ? tr("（没绑相机）") : pDef->lstCameras.join(tr("、")));
     lst << tr("触发：%1").arg(strTrigger);
     lst << tr("等帧超时：%1 毫秒").arg(pDef->nTriggerTimeoutMs);
+    // 20261014 ZJH Q10a 评审 B-M6：硬触发同步带上同步线，并说在装配向导里改
+    if (pDef->trigger == vision::TriggerMode::HwSync) {
+        lst << tr("同步线：IO 设备 %1 · 输出 %2 · 脉宽 %3 毫秒").arg(pDef->strSyncDevice).arg(pDef->nSyncLine).arg(pDef->nSyncPulseMs);
+    }
     lst << QString();
-    lst << tr("相机、触发与超时在顶栏「设备」里改（改了就生效）");
+    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）")
+                                                         : tr("相机、触发与超时在顶栏「设备」里改（改了就生效）"));
     m_pSourcePage->setText(lst.join(QLatin1Char('\n')));
 }
 

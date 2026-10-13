@@ -98,6 +98,14 @@ bool isEditing(const QDoubleSpinBox* pSpin) {
     return pSpin->hasFocus() && pSpin->cleanText() != pSpin->textFromValue(pSpin->value());
 }
 
+// 20261014 ZJH Q10a 评审 B-M3：整数框同上
+bool isEditing(const QSpinBox* pSpin) {
+    // 20261014 ZJH QSpinBox::textFromValue 是受保护的：照它的缺省写法转（本地化数字，不显示千分位时去掉分隔符）
+    QString strValue = pSpin->locale().toString(pSpin->value());
+    if (!pSpin->isGroupSeparatorShown()) strValue.remove(pSpin->locale().groupSeparator());
+    return pSpin->hasFocus() && pSpin->cleanText() != strValue;
+}
+
 // 20261012 ZJH 回填一个数值框：正在输入的那个跳过（停手生效后的读回、方案重铺不打断输入）
 void fillSpin(QDoubleSpinBox* pSpin, double dValue) {
     if (isEditing(pSpin)) return;   // 20261012 ZJH 留着用户的字
@@ -491,6 +499,44 @@ QWidget* AsmWizardPage::buildStep1() {
     }
     pMountLay->addStretch(1);
     addRow(tr("安装方式"), pMount);
+    // ---- 20261013 ZJH Q10a-T6 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：并行软触发 / IO 硬触发同步 ----
+    // 20261014 ZJH Q10a 评审 B-M2：放在「安装方式」之后（相机与位置那一块），机器人请求说明紧跟触发来源
+    QHBoxLayout* pSyncLay = nullptr;            // 20261014 ZJH 这一行的横排
+    QWidget* pSync = hbox(&pSyncLay);           // 20261014 ZJH 这一行的容器
+    m_pSync = new QComboBox(pSync);             // 20261014 ZJH 选项下拉（并行软触发 / IO 硬触发同步）
+    m_pSync->setToolTip(tr("并行软触发：一拍的相机同时戳（各相机的帧时刻差约一次触发调用）。\n"
+                           "IO 硬触发同步：视觉的一根 IO 输出线接到全部相机的触发输入，上膛之后打一个脉冲、同一刻曝光——"
+                           "这根线只能由视觉驱动（别的触发源接在上面会被当成这一拍）；相机用哪根触发线在设备窗口配"));
+    m_pSyncFields = new QWidget(pSync);                         // 20261014 ZJH 三格的容器（只在硬触发同步时露）
+    auto* pFieldsLay = new QHBoxLayout(m_pSyncFields);          // 20261014 ZJH 三格横排
+    pFieldsLay->setContentsMargins(0, 0, 0, 0);                 // 20261014 ZJH 不留边（与左边的下拉对齐）
+    m_pSyncDev = new QComboBox(m_pSyncFields);                  // 20261014 ZJH 打脉冲的 IO 设备
+    m_pSyncDev->setToolTip(tr("打同步脉冲的 IO 设备（方案 io 段里的）"));
+    m_pSyncLine = new QSpinBox(m_pSyncFields);                  // 20261014 ZJH 输出线号
+    m_pSyncLine->setRange(0, 63);                               // 20261014 ZJH 缺省上限；知道输出路数时 syncSyncRow 收紧
+    m_pSyncLine->setPrefix(tr("输出 "));                        // 20261014 ZJH 框里写「输出 3」
+    m_pSyncLine->setKeyboardTracking(false);                    // 20261013 ZJH 敲完才算改（不是每个键一次）
+    m_pSyncLine->setToolTip(tr("接相机触发输入的那根输出线（0 起）"));
+    m_pSyncPulse = new QSpinBox(m_pSyncFields);                 // 20261014 ZJH 脉宽
+    m_pSyncPulse->setRange(1, 1000);                            // 20261014 ZJH 与装配定义的校验同范围
+    m_pSyncPulse->setSuffix(QStringLiteral(" ms"));             // 20261014 ZJH Q10a 评审 B-M9：单位不译   // i18n: skip（单位）
+    m_pSyncPulse->setKeyboardTracking(false);                   // 20261014 ZJH 敲完才算改
+    // 20261014 ZJH Q10a 评审 R10：脉宽也定了同一根线两拍之间的最短间隔（脉宽 + 1 ms），提示里说清楚
+    m_pSyncPulse->setToolTip(tr("脉宽：相机认得到的最短宽度以上即可（缺省 5 ms）。同一根线两拍之间至少隔「脉宽 + 1 ms」，快相机把它调小"));
+    pFieldsLay->addWidget(m_pSyncDev);                          // 20261014 ZJH 设备
+    pFieldsLay->addWidget(m_pSyncLine);                         // 20261014 ZJH 线号
+    pFieldsLay->addWidget(m_pSyncPulse);                        // 20261014 ZJH 脉宽
+    // 20261014 ZJH 用户改了任一格都写进草稿（activated 只在用户操作时发；valueChanged 的程序化刷值由 m_bSyncing 挡掉）
+    connect(m_pSync, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onSyncEdited);
+    connect(m_pSyncDev, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onSyncEdited);
+    connect(m_pSyncLine, &QSpinBox::valueChanged, this, &AsmWizardPage::onSyncEdited);
+    connect(m_pSyncPulse, &QSpinBox::valueChanged, this, &AsmWizardPage::onSyncEdited);
+    // 20261014 ZJH Q10a 评审 B-M4：滚轮守卫由本页末尾的 findChildren 统一装（原来这里又装一次）
+    pSyncLay->addWidget(m_pSync);                               // 20261014 ZJH 下拉
+    pSyncLay->addWidget(m_pSyncFields);                         // 20261014 ZJH 三格
+    pSyncLay->addStretch(1);                                    // 20261014 ZJH 靠左
+    m_pSyncFields->hide();                                      // 20261014 ZJH 缺省并行软触发：三格藏着
+    addRow(tr("相机同步"), pSync);                              // 20261014 ZJH 进表单
     // ---- 触发来源 + 通道 ----
     QHBoxLayout* pTrigLay = nullptr;
     QWidget* pTrig = hbox(&pTrigLay);
@@ -519,41 +565,6 @@ QWidget* AsmWizardPage::buildStep1() {
     pTrigLay->addWidget(m_pTrigChannel);
     pTrigLay->addStretch(1);
     addRow(tr("触发来源"), pTrig);
-    // ---- 20261013 ZJH Q10a-T6 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：软触发并行 / IO 硬触发同步 ----
-    QHBoxLayout* pSyncLay = nullptr;
-    QWidget* pSync = hbox(&pSyncLay);
-    m_pSync = new QComboBox(pSync);
-    m_pSync->setToolTip(tr("软触发并行：一拍的相机同时戳（各相机的帧时刻差约一次触发调用）。\n"
-                           "IO 硬触发同步：视觉的一根 IO 输出线接到全部相机的触发输入，上膛之后打一个脉冲、同一刻曝光——"
-                           "这根线只能由视觉驱动（别的触发源接在上面会被当成这一拍）；相机用哪根触发线在设备窗口配"));
-    m_pSyncFields = new QWidget(pSync);
-    auto* pFieldsLay = new QHBoxLayout(m_pSyncFields);
-    pFieldsLay->setContentsMargins(0, 0, 0, 0);
-    m_pSyncDev = new QComboBox(m_pSyncFields);
-    m_pSyncDev->setToolTip(tr("打同步脉冲的 IO 设备（方案 io 段里的）"));
-    m_pSyncLine = new QSpinBox(m_pSyncFields);
-    m_pSyncLine->setRange(0, 63);
-    m_pSyncLine->setPrefix(tr("输出 "));
-    m_pSyncLine->setKeyboardTracking(false);   // 20261013 ZJH 敲完才算改（不是每个键一次）
-    m_pSyncLine->setToolTip(tr("接相机触发输入的那根输出线（0 起）"));
-    m_pSyncPulse = new QSpinBox(m_pSyncFields);
-    m_pSyncPulse->setRange(1, 1000);
-    m_pSyncPulse->setSuffix(tr(" ms"));
-    m_pSyncPulse->setKeyboardTracking(false);
-    m_pSyncPulse->setToolTip(tr("脉宽：相机认得到的最短宽度以上即可（缺省 5 ms）"));
-    pFieldsLay->addWidget(m_pSyncDev);
-    pFieldsLay->addWidget(m_pSyncLine);
-    pFieldsLay->addWidget(m_pSyncPulse);
-    connect(m_pSync, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onSyncEdited);
-    connect(m_pSyncDev, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onSyncEdited);
-    connect(m_pSyncLine, &QSpinBox::valueChanged, this, &AsmWizardPage::onSyncEdited);
-    connect(m_pSyncPulse, &QSpinBox::valueChanged, this, &AsmWizardPage::onSyncEdited);
-    for (QWidget* pW : std::initializer_list<QWidget*>{m_pSync, m_pSyncDev, m_pSyncLine, m_pSyncPulse}) guardWheel(pW);   // 20261013 ZJH 没焦点不吃滚轮
-    pSyncLay->addWidget(m_pSync);
-    pSyncLay->addWidget(m_pSyncFields);
-    pSyncLay->addStretch(1);
-    m_pSyncFields->hide();
-    addRow(tr("相机同步"), pSync);
     // ---- 20261012 ZJH Q9a-T4 机器人请求的口径说明（只在触发来源是机器人请求时露）----
     m_pReqLbl = new QLabel(tr("机器人请求"), pPage);
     m_pReqLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -915,7 +926,7 @@ void AsmWizardPage::startNew() {
     const QStringList lstCam = m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList();       // 20261011 ZJH 相机名
     const QStringList lstCh = m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList();      // 20261011 ZJH 通道名
     m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3 文本通道（机械手运动输出的候选）
-    m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）
+    loadIoDevices();   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）；20261014 ZJH 评审 B-S1 带输出路数
     m_model.reset(lstSt, lstCam, lstCh);   // 20261011 ZJH 缺省名、缺省定义、回第 1 步
     m_bFinished = false;
     m_bApplyPending = false;
@@ -948,7 +959,7 @@ void AsmWizardPage::doSolutionChanged() {
     if (!m_model.created()) {
         // 20261011 ZJH 还没建：只换上下文（工位名、相机、通道），草稿不动
         m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3
-        m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）
+        loadIoDevices();   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）；20261014 ZJH 评审 B-S1 带输出路数
         m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
                            m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
         const QSignalBlocker blk(m_pTable);
@@ -972,7 +983,7 @@ void AsmWizardPage::reloadFromSolution() {
         return;
     }
     m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());   // 20261012 ZJH Q9a-T3
-    m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）
+    loadIoDevices();   // 20261013 ZJH Q10a-T6 IO 设备（硬触发同步的候选）；20261014 ZJH 评审 B-S1 带输出路数
     m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
                        m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
     m_defApplied = d;                          // 20261011 ZJH Q2e 评审 B-I5：第 2–4 步按方案里这份摆
@@ -1151,8 +1162,12 @@ void AsmWizardPage::syncSyncRow() {
     const assembly::AsmSyncDef& s = m_model.def().sync;   // 20261013 ZJH 草稿里的相机同步
     fillChoiceCombo(m_pSync, m_model.syncChoices(), m_model.syncId());   // 20261013 ZJH 目录变了才重填
     fillChannelCombo(m_pSyncDev, m_model.ioDevices(), s.strDevice);       // 20261013 ZJH 设备候选（方案里没有的照原样列出）
-    if (!m_pSyncLine->hasFocus()) m_pSyncLine->setValue(s.nLine);         // 20261013 ZJH 正在敲的不回填
-    if (!m_pSyncPulse->hasFocus()) m_pSyncPulse->setValue(s.nPulseMs);
+    // 20261014 ZJH Q10a 评审 B-S1：知道这块卡几路输出就把线号框收到「路数 − 1」（不知道仍 0–63）
+    const int nOut = m_model.ioOutputCount(s.strDevice);
+    m_pSyncLine->setMaximum(nOut > 0 ? std::max(nOut - 1, s.nLine) : 63);   // 20261014 ZJH 草稿里已有的越界值照实显示（原因行点名）
+    // 20261014 ZJH Q10a 评审 B-M3：正在输入（字还没提交）的不回填；有焦点但字已提交的照模型复位（被拒时显示跟上模型）
+    if (!isEditing(m_pSyncLine)) m_pSyncLine->setValue(s.nLine);
+    if (!isEditing(m_pSyncPulse)) m_pSyncPulse->setValue(s.nPulseMs);
     m_pSyncFields->setVisible(s.bIo);                                     // 20261013 ZJH 三格只在硬触发同步时露
     m_bSyncing = bWasSyncing;
 }
@@ -1161,10 +1176,16 @@ void AsmWizardPage::onSyncEdited() {
     if (m_bSyncing) return;
     const QString strId = m_pSync->currentData().toString();   // 20261013 ZJH soft / io
     QString strWhy;
-    const QString strDev = m_pSyncDev->currentText().isEmpty() && !m_model.ioDevices().isEmpty() ? m_model.ioDevices().first() : m_pSyncDev->currentText();   // 20261013 ZJH 头一次选硬触发同步：缺省第一台
+    // 20261014 ZJH Q10a 评审 B-M3：设备照通道的挑法——下拉里的是方案里的就留着，不是（残留的旧名 / 空）就挑第一台
+    const QString strDev = pickChannel(m_model.ioDevices(), m_pSyncDev->currentText(), QString());
     if (!m_model.setSync(strId, strDev, m_pSyncLine->value(), m_pSyncPulse->value(), &strWhy)) showMessage(strWhy, 3);
     syncSyncRow();     // 20261013 ZJH 显示按模型复位
     onDraftChanged();
+}
+
+void AsmWizardPage::loadIoDevices() {
+    m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());                        // 20261013 ZJH 方案里的 IO 设备名
+    m_model.setIoOutputCounts(m_hooks.fnIoOutputCounts ? m_hooks.fnIoOutputCounts() : QHash<QString, int>());   // 20261014 ZJH 输出路数（不知道 = 空）
 }
 
 void AsmWizardPage::syncMotionRow() {

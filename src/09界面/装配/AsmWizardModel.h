@@ -123,6 +123,9 @@ public:
     // ---- 20261013 ZJH Q10a-T6 相机同步（设计 §5、裁定 Q10a-R8）：soft = 软触发并行；io = IO 硬触发同步（设备要在方案里、线号 ≥ 0、脉宽 1–1000 ms）；其余拒并说出处 ----
     void setIoDevices(const QStringList& lst);                          // 方案里的 IO 设备名（reset / setContext 之前给）
     QStringList ioDevices() const { return m_lstIoDevices; }
+    // 20261014 ZJH Q10a 评审 B-S1：各 IO 设备的输出路数（装配好的才知道；不知道 = 不在表里或 −1，不核线号）
+    void setIoOutputCounts(const QHash<QString, int>& map) { m_mapIoOutputs = map; }
+    int ioOutputCount(const QString& strDevice) const { return m_mapIoOutputs.value(strDevice, -1); }
     bool setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy);
     QString syncId() const;      // soft / io
     QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
@@ -182,6 +185,8 @@ private:
     QStringList m_lstChannels;             // 通道名（能字读写的）
     QStringList m_lstTextChannels;         // 20261012 ZJH Q9a-T3 文本通道名
     QStringList m_lstIoDevices;            // 20261013 ZJH Q10a-T6 IO 设备名（硬触发同步的候选）
+    QHash<QString, int> m_mapIoOutputs;    // 20261014 ZJH Q10a 评审 B-S1：IO 设备 → 输出路数（不在表里 = 不知道）
+    assembly::AsmSyncDef m_syncMemo;       // 20261014 ZJH Q10a 评审 B-I3：上一次用过的同步线（设备 / 线号 / 脉宽；切回软触发生效读回后靠它还原三格）
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）
     assembly::AssemblyDef m_def;           // 草稿定义

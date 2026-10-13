@@ -180,6 +180,9 @@ QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
         } else if (st.trigger == vision::TriggerMode::Software) {
             // 20261012 ZJH 评审 B-M11：软触发的工位也一样——产线（PLC / 通信 / 上游工位）在发触发时，体检上膛期间生产触发会被拒、丢一件
             lstNote << QCoreApplication::translate("PrecisionWiring", "软触发的工位：产线（PLC / 通信 / 上游工位）在发触发时，体检占着这个工位的那一下生产触发会被拒、丢一件——先停线再测");
+        } else if (st.trigger == vision::TriggerMode::HwSync) {
+            // 20261014 ZJH Q10a 评审 A-M11：硬触发同步——体检每拍都在同步线上打脉冲，线上全部相机都出帧；同线正在等帧的生产工位会收下这一帧
+            lstNote << QCoreApplication::translate("PrecisionWiring", "硬触发同步的工位：体检每拍都在同步线上打脉冲，线上全部相机都会出帧——同线正在等帧的生产工位会把它当成自己的帧，先停线再测");
         }
         // 20261012 ZJH 评审 B-M11：共用相机的别的工位在等帧时，也会收下体检戳出来的那一帧
         if (!st.lstCameras.isEmpty()) {

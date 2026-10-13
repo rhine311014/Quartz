@@ -258,3 +258,16 @@ TEST_CASE("Q1-9 注册: 内置工具都注册上（Q2a-T3 计算段五个，旧�
     CHECK_FALSE(registerAssemblyTools(reg, pDir, &strErr));
     CHECK_FALSE(strErr.isEmpty());
 }
+
+// 20261014 ZJH Q10a 评审 A-I3：帧早于被戳（同步线上别的触发源 / 旧帧）出帧时延记 0，不记成 −1（−1 专指没拿到帧），子步也不写「没出帧」
+TEST_CASE("Q10a review capture timing: a frame earlier than its trigger counts as zero latency, not as no frame") {
+    AsmStepRig rig(2);
+    rig.pPort->setLatencyUs(QStringLiteral("装配1·目标1"), -3000);
+    rig.pPort->setLatencyUs(QStringLiteral("装配1·目标2"), 12000);
+    ResultTable t;
+    REQUIRE(rig.run(AsmAction::Target, &t).bOk);
+    const QVariantList lstLat = t.scalar(QStringLiteral("拍照定位·目标.latencyMs"));
+    REQUIRE(lstLat.size() == 2);
+    CHECK(lstLat.at(0).toDouble() == 0.0);
+    CHECK(lstLat.at(1).toDouble() == doctest::Approx(12.0));
+}

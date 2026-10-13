@@ -1131,10 +1131,18 @@ TEST_CASE("Q10a-T4 assembly sync section: absent by default, round trip when on,
     CHECK(back.validate(&strErr));
     QJsonObject bad = o;
     QJsonObject oSync = bad.value(QStringLiteral("sync")).toObject();
-    oSync.insert(QStringLiteral("mode"), QStringLiteral("soft"));
+    oSync.insert(QStringLiteral("mode"), QStringLiteral("bus"));
     bad.insert(QStringLiteral("sync"), oSync);
     CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
     CHECK(strErr.contains(QStringLiteral("sync.mode")));
+    // 20261014 ZJH Q10a 评审 A-M6：显式写 soft = 并行软触发（同不写），照收；写回去不带 sync 段
+    QJsonObject soft = o;
+    QJsonObject oSoft;
+    oSoft.insert(QStringLiteral("mode"), QStringLiteral("soft"));
+    soft.insert(QStringLiteral("sync"), oSoft);
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(soft, &back, &strErr), strErr.toStdString());
+    CHECK_FALSE(back.sync.bIo);
+    CHECK_FALSE(back.toJson().contains(QStringLiteral("sync")));
     for (int nCase = 0; nCase < 4; ++nCase) {
         INFO("case " << nCase);
         AssemblyDef e = d;

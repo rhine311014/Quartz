@@ -522,3 +522,22 @@ TEST_CASE("Q10a-T2 triggerCameras and reconnects run serially on the control loc
     }
     assembler.stopAll();
 }
+
+// 20261014 ZJH Q10a 评审 A-I4：一拍的相机比触发线程上限（32）多时不挂死——上限先调到台数，全部戳到、回来
+TEST_CASE("Q10a review triggerCameras with more cameras than the trigger thread limit fires them all") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution sol = multiFakeSolution(34, QStringLiteral("0"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QStringList lstCams;
+    for (int k = 1; k <= 34; ++k) lstCams << QStringLiteral("Cam%1").arg(k);
+    QVector<SolutionAssembler::CameraFireResult> vecFire;
+    REQUIRE(assembler.triggerCameras(lstCams, 1000, &vecFire));
+    REQUIRE(vecFire.size() == 34);
+    int nOk = 0;
+    for (const SolutionAssembler::CameraFireResult& f : vecFire) nOk += f.bOk ? 1 : 0;
+    CHECK(nOk == 34);
+    assembler.stopAll();
+}

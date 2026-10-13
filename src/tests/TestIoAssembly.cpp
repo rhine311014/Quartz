@@ -571,3 +571,187 @@ TEST_CASE("Q10a-T5 capture bench: N fake cameras through the real acquisition pa
         }
     }
 }
+
+// 20261014 ZJH Q10a 评审 A-S1：同一根同步线上一个脉冲还没回到低电平（起点 + 脉宽 + 低电平间隔）就不再打——再置位没有上升沿，相机不出帧；
+// 报还要等多久；等够了照打，并记下这一次的起点（真的假 IO 插件，不用假线）
+TEST_CASE("Q10a review sync line re-arm: a second pulse inside the pulse width is refused with the wait, then accepted once the line is low again") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(1, 1, 60);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    qint64 nWaitUs = 0;
+    qint64 nPulseUs = 0;
+    REQUIRE_MESSAGE(assembler.pulseSyncLineTimed(QStringLiteral("IO1"), 1, 60, &strErr, &nWaitUs, &nPulseUs), strErr.toStdString());
+    CHECK(nPulseUs > 0);
+    CHECK(assembler.syncLineLastPulseUs(QStringLiteral("IO1"), 1) == nPulseUs);
+    qint64 nPulse2Us = 0;
+    CHECK_FALSE(assembler.pulseSyncLineTimed(QStringLiteral("IO1"), 1, 60, &strErr, &nWaitUs, &nPulse2Us));   // 20261014 ZJH 还在高电平
+    CHECK(nWaitUs > 40000);
+    CHECK(nWaitUs <= 60000 + SolutionAssembler::kSyncLowGapUs);
+    CHECK(strErr.contains(QStringLiteral("还没回到低电平")));
+    CHECK(assembler.syncLineLastPulseUs(QStringLiteral("IO1"), 1) == nPulseUs);   // 20261014 ZJH 没打：起点不变
+    qint64 nWaitOtherUs = 0;   // 20261014 ZJH 另一根线的（不能覆盖上面那根线还要等的时间）
+    CHECK(assembler.pulseSyncLineTimed(QStringLiteral("IO1"), 2, 60, &strErr, &nWaitOtherUs, &nPulse2Us));   // 20261014 ZJH 别的线不受影响
+    QThread::msleep(static_cast<unsigned long>(nWaitUs / 1000 + 3));
+    REQUIRE_MESSAGE(assembler.pulseSyncLineTimed(QStringLiteral("IO1"), 1, 60, &strErr, &nWaitUs, &nPulse2Us), strErr.toStdString());
+    CHECK(nPulse2Us - nPulseUs >= 60000 + SolutionAssembler::kSyncLowGapUs);
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10a 评审 A-S1：位置端口背靠背拍两拍——第二拍等同步线复位才打（两次脉冲间隔 ≥ 脉宽 + 低电平间隔），两拍都拿到帧
+TEST_CASE("Q10a review position port waits for the sync line to go low before the next pulse") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(2, 1, 80);   // 20261014 ZJH 脉宽 80 ms：比曝光传输（20 ms）长
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QMutex mtx;
+    QVector<qint64> vecPulseUs;   // 20261014 ZJH 假线被打的时刻
+    assembler.setSyncPulseFn([&](const QString&, int, int, QString*) {
+        { QMutexLocker lk(&mtx); vecPulseUs << quartz::foundation::nowUs(); }
+        for (int k = 1; k <= 2; ++k) assembler.camera(QStringLiteral("Cam%1").arg(k))->softTrigger();
+        return true;
+    });
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    QVector<quartz::align::PosRequest> vecReq;
+    for (int k = 0; k < 2; ++k) {
+        quartz::align::PosRequest req;
+        req.nPosition = k;
+        req.strStation = QStringLiteral("位置%1").arg(k + 1);
+        req.strMarkNode = QStringLiteral("模板");
+        vecReq << req;
+    }
+    const std::atomic<bool> bStop{false};
+    for (int s = 0; s < 2; ++s) {
+        QVector<quartz::align::PosResult> vecRes;
+        REQUIRE_MESSAGE(port.snapAndSearch(vecReq, &vecRes, bStop, 3000, &strErr), strErr.toStdString());
+        for (const quartz::align::PosResult& r : vecRes) CHECK(r.eSnap == quartz::align::PosSnapStatus::Ok);
+    }
+    {
+        QMutexLocker lk(&mtx);
+        REQUIRE(vecPulseUs.size() == 2);
+        CHECK(vecPulseUs.at(1) - vecPulseUs.at(0) >= 80000 + SolutionAssembler::kSyncLowGapUs);
+    }
+    port.close();
+    assembler.setSyncPulseFn({});
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10a 评审 A-I3：一根同步线上的脉冲让线上全部相机曝光——上一拍只要了位置 1（快相机），位置 2（慢相机）那一帧还在路上；
+// 紧接着这一拍要位置 2：上膛之前先等那一帧到齐（不然它在上膛之后才到、被当成这一拍的帧），这一拍拿到的是它自己那个脉冲的帧（出帧时延 ≈ 慢相机的曝光传输）
+TEST_CASE("Q10a review hardware sync settles the previous pulse's frames before arming: the slow camera's late frame is not taken as this shot's") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    Solution sol = hwSyncSolution(2, 1, 5);
+    QJsonObject cam1 = sol.cameras.value(QStringLiteral("Cam1")).toObject();
+    QJsonObject f1 = cam1.value(QStringLiteral("features")).toObject();
+    f1.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("30000"));   // 20261014 ZJH 快相机 30 ms
+    cam1.insert(QStringLiteral("features"), f1);
+    sol.cameras.insert(QStringLiteral("Cam1"), cam1);
+    QJsonObject cam2 = sol.cameras.value(QStringLiteral("Cam2")).toObject();
+    QJsonObject f2 = cam2.value(QStringLiteral("features")).toObject();
+    f2.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("80000"));   // 20261014 ZJH 慢相机 80 ms
+    cam2.insert(QStringLiteral("features"), f2);
+    sol.cameras.insert(QStringLiteral("Cam2"), cam2);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    assembler.setSyncPulseFn([&](const QString&, int, int, QString*) {
+        for (int k = 1; k <= 2; ++k) assembler.camera(QStringLiteral("Cam%1").arg(k))->softTrigger();   // 20261014 ZJH 线上两台同一刻曝光
+        return true;
+    });
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    auto reqOf = [](int k) {
+        quartz::align::PosRequest req;
+        req.nPosition = k;
+        req.strStation = QStringLiteral("位置%1").arg(k + 1);
+        req.strMarkNode = QStringLiteral("模板");
+        return req;
+    };
+    const std::atomic<bool> bStop{false};
+    QVector<quartz::align::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch({reqOf(0)}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());   // 20261014 ZJH 只要位置 1
+    vecRes.clear();
+    REQUIRE_MESSAGE(port.snapAndSearch({reqOf(1)}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());   // 20261014 ZJH 紧接着要位置 2
+    REQUIRE(vecRes.size() == 1);
+    const qint64 nLatencyUs = vecRes.first().nFrameTsUs - vecRes.first().nTrigUs;
+    INFO("latency us = " << nLatencyUs);
+    CHECK(nLatencyUs >= 70000);   // 20261014 ZJH 它自己那个脉冲的帧（≈ 80 ms）；收了上一拍的旧帧只有 ≈ 50 ms
+    port.close();
+    assembler.setSyncPulseFn({});
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10a 评审 A-I2：硬触发同步的一拍在控制锁里逐台预检——预览中的相机当场按原因报（不打它、不等满超时），线上别的相机照打
+TEST_CASE("Q10a review fireSyncLine prechecks each camera under the control lock: a previewing camera is refused, the rest are pulsed") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(2, 1, 5);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    std::atomic<int> nPulses{0};
+    assembler.setSyncPulseFn([&](const QString&, int, int, QString*) {
+        nPulses.fetch_add(1);
+        return true;
+    });
+    REQUIRE_MESSAGE(assembler.beginPreview(QStringLiteral("Cam1"), [](const quartz::abi::FramePtr&) {}, &strErr), strErr.toStdString());
+    QVector<SolutionAssembler::CameraFireResult> vecFire;
+    qint64 nWaitUs = 0;
+    bool bBusy = false;
+    REQUIRE(assembler.fireSyncLine(QStringLiteral("IO1"), 1, 5, {QStringLiteral("Cam1"), QStringLiteral("Cam2")}, 200, &vecFire, &nWaitUs, &bBusy));
+    REQUIRE(vecFire.size() == 2);
+    CHECK_FALSE(vecFire.at(0).bOk);
+    CHECK(vecFire.at(0).strErr.contains(QStringLiteral("预览")));
+    CHECK(vecFire.at(1).bOk);
+    CHECK(vecFire.at(1).nTrigUs > 0);
+    CHECK(nPulses.load() == 1);
+    REQUIRE(assembler.endPreview(QStringLiteral("Cam1"), &strErr));
+    assembler.setSyncPulseFn({});
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10a 评审 B-I5：戳出去了、等帧超时的位置也带被戳时刻（拍照工步据此记「没出帧」子步；原来只在拿到帧时带，戳了没出帧看不见）
+TEST_CASE("Q10a review a triggered position that times out still reports its trigger time") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(2, 1, 5);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    assembler.setSyncPulseFn([&](const QString&, int, int, QString*) {
+        assembler.camera(QStringLiteral("Cam1"))->softTrigger();   // 20261014 ZJH 只有 1 号出帧（2 号的线断了）
+        return true;
+    });
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    QVector<quartz::align::PosRequest> vecReq;
+    for (int k = 0; k < 2; ++k) {
+        quartz::align::PosRequest req;
+        req.nPosition = k;
+        req.strStation = QStringLiteral("位置%1").arg(k + 1);
+        req.strMarkNode = QStringLiteral("模板");
+        vecReq << req;
+    }
+    const std::atomic<bool> bStop{false};
+    QVector<quartz::align::PosResult> vecRes;
+    CHECK_FALSE(port.snapAndSearch(vecReq, &vecRes, bStop, 300, &strErr));
+    REQUIRE(vecRes.size() == 2);
+    CHECK(vecRes.at(0).eSnap == quartz::align::PosSnapStatus::Ok);
+    CHECK(vecRes.at(1).eSnap == quartz::align::PosSnapStatus::Timeout);
+    CHECK(vecRes.at(1).nTrigUs > 0);
+    CHECK(vecRes.at(1).nTrigUs == vecRes.at(0).nTrigUs);   // 20261014 ZJH 同一个脉冲
+    port.close();
+    assembler.setSyncPulseFn({});
+    assembler.stopAll();
+}

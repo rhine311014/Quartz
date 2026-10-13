@@ -676,7 +676,7 @@ TEST_CASE("Q10a-T3 capture card timing lines: per-position latency, skew from fr
     const QStringList lst = asmShotLines(&n);
     REQUIRE(lst.size() == 2);
     CHECK(lst.at(0) == QStringLiteral("出帧 目标1 12.0 ms · 目标2 15.0 ms · 目标3 没出帧"));
-    CHECK(lst.at(1) == QStringLiteral("偏差 3.5 ms · 整拍 25.0 ms"));   // 20261013 ZJH 帧到达 12100 / 15600：差 3500 µs
+    CHECK(lst.at(1) == QStringLiteral("偏差 3.5 ms"));   // 20261013 ZJH 帧到达 12100 / 15600：差 3500 µs（20261014 ZJH 评审 B-M7：尾行只留偏差）
     qa::AsmTraceNode none;
     none.strNode = qa::trunk::kCapTarget;
     CHECK(asmShotLines(&none).isEmpty());
@@ -684,7 +684,7 @@ TEST_CASE("Q10a-T3 capture card timing lines: per-position latency, skew from fr
     // 20261013 ZJH 全没出帧：偏差写「—」
     qa::AsmTraceNode lost = n;
     lost.vecSub = {qa::AsmTraceSub{0, QStringLiteral("目标1"), 100, 0, false, QString()}};
-    CHECK(asmShotLines(&lost).value(1) == QStringLiteral("偏差 — · 整拍 25.0 ms"));
+    CHECK(asmShotLines(&lost).value(1) == QStringLiteral("偏差 —"));
     // 20261013 ZJH 卡片：Mark 行之后接这两行
     AsmStatusView v;
     qa::AsmMark m;

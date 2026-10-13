@@ -9,6 +9,9 @@
 #include <QThread>
 #include <atomic>
 #include <vector>               // 20261013 ZJH Q10a-T5b 占住的多媒体定时器编号
+#include <algorithm>            // 20261014 ZJH Q10a 评审 std::max
+#include <QMutex>               // 20261014 ZJH Q10a 评审 护时延表
+#include "AcquisitionWorker.h"  // 20261014 ZJH Q10a 评审 A-I6 ③ 用例钩子
 #include "Clock.h"              // 20261013 ZJH Q10a-T5b nowUs：量回调到达 → 交给处理器
 #ifdef _WIN32
 #include <windows.h>            // 20261013 ZJH Q10a-T5b LoadLibraryW / GetProcAddress（winmm 的 timeSetEvent）
@@ -283,7 +286,8 @@ private:
 TEST_CASE("Q10a-T5b acquisition thread hands a frame on within a couple of ms even when the process's multimedia timers are used up") {
 #ifdef _WIN32
     MmTimerHog hog;
-    REQUIRE(hog.exhausted());   // 20261013 ZJH 名额确实占满了（不然测不出退化）
+    // 20261013 ZJH 名额确实占满了（不然测不出退化）；20261014 ZJH Q10a 评审 A-I6：别的系统名额不是 16 时只提示、照跑（不当成前提把用例弄红）
+    if (!hog.exhausted()) MESSAGE("multimedia timer slots were not exhausted on this system: the degraded path is not exercised");
 #endif
     CameraSpec spec;
     spec.strName = QStringLiteral("Cam1");
@@ -318,4 +322,92 @@ TEST_CASE("Q10a-T5b acquisition thread hands a frame on within a couple of ms ev
     const double dMeanMs = static_cast<double>(nSumUs.load()) / nSeen.load() / 1000.0;
     INFO("mean ms = " << dMeanMs << ", max ms = " << nMaxUs.load() / 1000.0);
     CHECK(dMeanMs < 2.0);
+}
+
+// 20261014 ZJH Q10a 评审 A-I6 ③：连发——插件不等上一帧被取走就接着推（产帧在调用线程上同步做），门铃不能漏：每一帧都要很快交到处理器。
+// 排空要是「取完才清门铃标志」，取空之后、清标志之前推进来的那一帧没人敲门，只能等 50 ms 兜底定时器（这里数「慢于 30 ms」的帧）
+TEST_CASE("Q10a review acquisition doorbell under a burst: no frame waits for the fallback timer") {
+    CameraSpec spec;
+    spec.strName = QStringLiteral("Cam1");
+    spec.strBrand = QStringLiteral("Fake");
+    spec.nPoolBlocks = 64;
+    PluginCamera cam(fakeVtableAcq(), spec);
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    std::atomic<int> nSeen{0};
+    std::atomic<int> nSlow{0};          // 20261014 ZJH 回调到达 → 交给处理器慢于 30 ms 的帧数
+    std::atomic<qint64> nMaxUs{0};
+    REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+        const qint64 nUs = quartz::foundation::nowUs() - raw.nTsUs;
+        if (nUs > 30000) nSlow.fetch_add(1);
+        if (nUs > nMaxUs.load()) nMaxUs.store(nUs);
+        cam.pool()->release(raw.pBlock);
+        nSeen.fetch_add(1);
+    }, &strErr));
+    constexpr int kFrames = 400;
+    int nSent = 0;
+    for (int k = 0; k < kFrames; ++k) {
+        if (cam.softTrigger()) ++nSent;   // 20261014 ZJH 不等：一口气推
+        if (k % 8 == 7) QThread::yieldCurrentThread();   // 20261014 ZJH 偶尔让一下，让采集线程在取的中途被推（打中窗口）
+    }
+    // 20261014 ZJH 期望按相机实际交出的帧数比（块池满时多出的触发不出帧，戳成功不等于有帧）
+    const int nFrames = static_cast<int>(cam.stats().nFrames);
+    QElapsedTimer t;
+    t.start();
+    while (nSeen.load() < nFrames && t.elapsed() < 5000) QThread::msleep(2);
+    cam.stopGrab();
+    cam.close();
+    INFO("sent " << nSent << ", frames " << nFrames << ", seen " << nSeen.load() << ", slow " << nSlow.load() << ", max ms " << nMaxUs.load() / 1000.0);
+    CHECK(nFrames >= 64);   // 20261014 ZJH 至少一池的帧（连发真的发生了）
+    CHECK(nSeen.load() == nFrames);
+    CHECK(nSlow.load() == 0);
+}
+
+// 20261014 ZJH Q10a 评审 A-I6 ③：门铃的核心不变式——排空开头先清标志，所以「刚取空、这次排空还没返回」时推进来的帧会再敲一次门、马上被取走。
+// 末尾才清就漏：那一帧没人敲门，要等 50 ms 兜底定时器。用钩子在「刚取空」这一刻推一帧（重复 10 次，量它交到处理器的时延）
+TEST_CASE("Q10a review acquisition doorbell: a frame pushed right after a drain emptied the queue is picked up at once") {
+    CameraSpec spec;
+    spec.strName = QStringLiteral("Cam1");
+    spec.strBrand = QStringLiteral("Fake");
+    spec.nPoolBlocks = 8;
+    PluginCamera cam(fakeVtableAcq(), spec);
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    std::atomic<bool> bPushOnce{false};   // 20261014 ZJH 下一次「刚取空」时推一帧
+    std::atomic<int> nHookPushes{0};
+    AcquisitionWorker::setDrainedHookForTest([&] {
+        if (bPushOnce.exchange(false)) {
+            cam.softTrigger();   // 20261014 ZJH 采集线程上推一帧（假插件同步产帧 → 回调 → 推 SPSC → 敲门）
+            nHookPushes.fetch_add(1);
+        }
+    });
+    std::atomic<int> nSeen{0};
+    QMutex mtx;
+    std::vector<qint64> vecUs;   // 20261014 ZJH 每帧：回调到达 → 交给处理器
+    REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+        const qint64 nUs = quartz::foundation::nowUs() - raw.nTsUs;
+        { QMutexLocker lk(&mtx); vecUs.push_back(nUs); }
+        cam.pool()->release(raw.pBlock);
+        nSeen.fetch_add(1);
+    }, &strErr));
+    for (int k = 0; k < 10; ++k) {
+        QThread::msleep(5 + k % 3);   // 20261014 ZJH 错开兜底定时器的相位
+        const int nBefore = nSeen.load();
+        bPushOnce.store(true);
+        REQUIRE(cam.softTrigger());   // 20261014 ZJH 第一帧：敲门 → 排空取走它 → 刚取空时钩子推第二帧
+        QElapsedTimer t;
+        t.start();
+        while (nSeen.load() < nBefore + 2 && t.elapsed() < 2000) QThread::msleep(1);
+        REQUIRE(nSeen.load() >= nBefore + 2);
+    }
+    cam.stopGrab();
+    AcquisitionWorker::setDrainedHookForTest({});   // 20261014 ZJH 采集线程停了才清
+    cam.close();
+    CHECK(nHookPushes.load() == 10);
+    qint64 nMax = 0;
+    { QMutexLocker lk(&mtx); for (qint64 n : vecUs) nMax = std::max(nMax, n); }
+    INFO("max ms = " << nMax / 1000.0);
+    CHECK(nMax < 8000);   // 20261014 ZJH 漏敲门的帧要等兜底定时器（0–50 ms），10 次里至少一次远超 8 ms
 }

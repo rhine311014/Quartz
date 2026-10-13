@@ -1081,7 +1081,7 @@ TEST_CASE("Q10a-T6 wizard camera sync: soft always, io needs an IO device; bad d
     CHECK(m.syncId() == QStringLiteral("soft"));
     QString strWhy;
     CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 1, 5, &strWhy));   // 20261013 ZJH 方案里没有 IO 设备
-    CHECK(strWhy.contains(QStringLiteral("IO 页")));
+    CHECK(strWhy.contains(QStringLiteral("io 段")));   // 20261014 ZJH Q10a 评审 B-I1：IO 设备在方案 io 段里配
     m.setIoDevices({QStringLiteral("IO1")});
     CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO9"), 1, 5, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("IO9")));
@@ -1103,4 +1103,48 @@ TEST_CASE("Q10a-T6 wizard camera sync: soft always, io needs an IO device; bad d
         if (c.strId == QStringLiteral("io")) bIoAvail = c.bAvailable;
     }
     CHECK(bIoAvail);
+}
+
+// 20261014 ZJH Q10a 评审 B-S1：知道 IO 卡的输出路数时，线号超出当场拒；第 1 步原因行核同步设备在方案里、线号在路数内（停手生效时装配才不失败）
+TEST_CASE("Q10a review wizard sync line count: a line beyond the IO device's outputs is refused; step 1 checks the device and the line") {
+    AsmWizardModel m;
+    m.setIoDevices({QStringLiteral("IO1")});
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 4}});
+    m.reset({}, {QStringLiteral("相机1")}, {});
+    QString strWhy;
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 4, 5, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出路数 4")));
+    REQUIRE_MESSAGE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 3, 5, &strWhy), strWhy.toStdString());
+    CHECK(m.canAdvance(1, &strWhy));
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 2}});   // 20261014 ZJH 卡换小了：草稿里的 3 号线越界
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出线 3")));
+    m.setIoOutputCounts({});   // 20261014 ZJH 不知道路数：不核线号
+    CHECK(m.canAdvance(1, &strWhy));
+    m.setIoDevices({QStringLiteral("IO2")});   // 20261014 ZJH 设备从方案里没了
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("IO1")));
+}
+
+// 20261014 ZJH Q10a 评审 B-I3：同步线跟着记忆走——生效读回软触发（方案里不存同步线）后三格仍是上次那组，再切回硬触发同步不会回缺省
+TEST_CASE("Q10a review wizard sync memo: io then applied soft read back keeps the last line settings for the next switch back") {
+    AsmWizardModel m;
+    m.setIoDevices({QStringLiteral("IO1"), QStringLiteral("IO2")});
+    m.reset({}, {QStringLiteral("相机1")}, {});
+    QString strWhy;
+    REQUIRE(m.setSync(QStringLiteral("io"), QStringLiteral("IO2"), 5, 12, &strWhy));
+    qa::AssemblyDef dIo = m.def();      // 20261014 ZJH 停手生效读回：硬触发同步
+    m.setDef(dIo);
+    REQUIRE(m.setSync(QStringLiteral("soft"), QString(), 0, 0, &strWhy));
+    qa::AssemblyDef dSoft = m.def();    // 20261014 ZJH 停手生效读回：软触发——方案里不存同步线
+    dSoft.sync = qa::AsmSyncDef();
+    m.setDef(dSoft);
+    CHECK_FALSE(m.def().sync.bIo);
+    CHECK(m.def().sync.strDevice == QStringLiteral("IO2"));   // 20261014 ZJH 三格按记忆还原
+    CHECK(m.def().sync.nLine == 5);
+    CHECK(m.def().sync.nPulseMs == 12);
+    m.reset({}, {QStringLiteral("相机1")}, {});   // 20261014 ZJH 开新工位：记忆清掉
+    dSoft.sync = qa::AsmSyncDef();
+    m.setDef(dSoft);
+    CHECK(m.def().sync.strDevice.isEmpty());
 }

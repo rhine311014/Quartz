@@ -114,6 +114,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
     m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
     m_robotReqMemo = assembly::AsmRobotReqDef{};                            // 20261012 ZJH Q9a-T4 机器人请求记忆回缺省
+    m_syncMemo = assembly::AsmSyncDef{};                                    // 20261014 ZJH Q10a 评审 B-I3 同步线记忆回缺省
     m_mapMotionChannel.clear();                                             // 20261012 ZJH Q9a 评审 B-M1：运动通道记忆清空
     rememberMotionChannel();                                                // 20261012 ZJH 缺省定义的运动通道记下（缺省有通道时走 PLC）
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
@@ -137,6 +138,15 @@ void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
     if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
     if (m_def.robotReq.bEnabled) m_robotReqMemo = m_def.robotReq;   // 20261012 ZJH Q9a-T4 读回的机器人请求设置记下（关着时不存，不动记忆）
+    // 20261014 ZJH Q10a 评审 B-I3：读回硬触发同步就记下同步线；读回软触发（方案里不存同步线）就用记忆把三格还原——
+    // 不然「切到软触发、停手生效、再切回」三格回缺省，0.8 s 后脉冲打在错的线上。软触发时这三项不进「设置相同」的比较（AsmCreate）
+    if (m_def.sync.bIo) {
+        m_syncMemo = m_def.sync;   // 20261014 ZJH 记下
+    } else {
+        m_def.sync.strDevice = m_syncMemo.strDevice;   // 20261014 ZJH 还原（bIo 仍假）
+        m_def.sync.nLine = m_syncMemo.nLine;
+        m_def.sync.nPulseMs = m_syncMemo.nPulseMs;
+    }
     rememberMotionChannel();                                        // 20261012 ZJH Q9a 评审 B-M1：读回的运动通道按种类记下（别的种类的记忆不动）
     // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
     // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
@@ -419,11 +429,17 @@ bool AsmWizardModel::setSync(const QString& strId, const QString& strDevice, int
     }
     if (!m_lstIoDevices.contains(strDevice)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "IO 设备「%1」不在方案里").arg(strDevice));
     if (nLine < 0) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线号不得为负"));
+    // 20261014 ZJH Q10a 评审 B-S1：知道这块 IO 卡有几路输出时当场核线号（不然停手生效时装配失败、全部工位停）
+    const int nOut = ioOutputCount(strDevice);   // 20261014 ZJH −1 = 不知道
+    if (nOut >= 0 && nLine >= nOut) {
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）").arg(nLine).arg(strDevice).arg(nOut));
+    }
     if (nPulseMs < 1 || nPulseMs > 1000) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "脉宽要在 1–1000 ms"));
     m_def.sync.bIo = true;
     m_def.sync.strDevice = strDevice;
     m_def.sync.nLine = nLine;
     m_def.sync.nPulseMs = nPulseMs;
+    m_syncMemo = m_def.sync;   // 20261014 ZJH Q10a 评审 B-I3 记下这一组
     return true;
 }
 
@@ -606,6 +622,17 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         }
         if (m_def.robotReq.bEnabled && !m_lstTextChannels.contains(m_def.robotReq.strChannel)) {
             return missing(QCoreApplication::translate("AsmWizardModel", "机器人请求"), m_def.robotReq.strChannel);
+        }
+        // 20261014 ZJH Q10a 评审 B-S1：硬触发同步的设备要在方案里、线号要在这块 IO 卡的输出路数内——停手生效时装配才不会失败（失败会让全部工位停）
+        if (m_def.sync.bIo) {
+            if (!m_lstIoDevices.contains(m_def.sync.strDevice)) {
+                return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "硬触发同步的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台").arg(m_def.sync.strDevice));
+            }
+            const int nOut = ioOutputCount(m_def.sync.strDevice);   // 20261014 ZJH −1 = 不知道（没装配上）：不核
+            if (nOut >= 0 && m_def.sync.nLine >= nOut) {
+                return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "硬触发同步的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）")
+                                      .arg(m_def.sync.nLine).arg(m_def.sync.strDevice).arg(nOut));
+            }
         }
         return true;   // 20261011 ZJH 可以生成主干
     }

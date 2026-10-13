@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-14 01:15
+> 保存时间: 2026-10-14 03:06
+> 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍全部完成（T1–T7 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q9c 分支上、未合 main；下一步 Q10b（随动安装与眼在手上）。见第 00000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍开工（工作树 q10a-sync-capture，从 Q9c 收尾 b711bb5 开）。见第 00000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装引导全部完成（T1–T7 + 整分支评审修正两批 a8da5f5 / 收尾提交），叠在 Q9b 分支上、未合 main；下一步 Q10a（同步采集与节拍）。见第 0000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9c 评审修正第 1 批（内核：A 线全部 + B-S2 内核侧）完成并提交，全量 3383 / 3383；第 2 批（界面）补丁已写好待打。见第 0000000000000000000000000000 节「进度」「下一步」。
@@ -61,10 +62,11 @@
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 00000000000000000000000000000. Q10a 多相机同步采集与节拍——进行中，叠在 Q9c 分支上、还没合进 main
+## 00000000000000000000000000000. Q10a 多相机同步采集与节拍——**全部完成（T1–T7 + 整分支评审修正），叠在 Q9c 分支上、还没合进 main**
 
 - 工作树 `.claude/worktrees/q10a-sync-capture`，分支 `worktree-q10a-sync-capture`（从 `worktree-q9c-pick-place` 的 `b711bb5` 开；git worktree add 写绝对路径）；
-  设计 `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（R1–R8）、计划 `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（T1–T7）、
+  设计 `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（R1–R14）、计划 `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（T1–T7、T5b）、
+  取舍记录 `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`、ADR 0019、基准报告 `docs/reference/q10a-capture-bench.md`、
   摸底 `docs/superpowers/research/2026-10-13-q10-code-survey.md`（Q10 三段共用，A–I）。
 - 台账 `.superpowers/sdd/2026-10-13-q10a-sync-capture/progress.md`（git 忽略）；辅助脚本在 `.tmp_test/q10a/`（从会话草稿 helpers 装进来；build.py / build_clean.py 已改成以构建 rc 退出，变异用 mut_runner_multi.py）。
 - 口径：Q10 拆三段 a 同步采集与节拍 → b 随动安装与眼在手上 → c 采集序列。Q10a：控制锁拿一次、装配器的专用触发线程池同时戳（并行软触发）；新触发模式 HwSync（工位侧等上膛、相机侧硬触发、视觉 IO 输出打脉冲）；
@@ -72,7 +74,12 @@
 - 进度：T1/T2（788a169 假相机时间模型、并行软触发）、T3（9099bdc 端口并行戳与拍照节拍）、T4（348d35e 硬触发同步）、T5 + T5b（满载基准 + 取帧与上膛的唤醒，裁定 R9）已提交。
   T5 的 Release 基准撞见 16 台时 8–13 ms 尾巴：Qt 精确定时器在 Windows 上每进程只有 16 个名额（采集线程 1 ms 轮询超额退化）+ 工位空闲 msleep(5)；改成门铃 + 条件变量，报告 `docs/reference/q10a-capture-bench.md`。
 - 构建：用户开着 `build\Debug\quartz.exe`（主构建目录链接会撞 LNK1168），本段一律用备用构建目录 `.tmp_test/q10a/bld`（脚本认 `QZ_BUILD_DIR`；Release 用 build_rel.py、run_tests.py 认 `QZ_CONFIG=Release`）。
-- 下一步：T6 界面（向导「相机同步」一行、看板「拍照」一行、设备窗口认得硬触发同步；补丁 `.tmp_test/q10a/t6_ui.py`、`t6_ui2.py`、`t6_tests.py` 已写好、锚点核过；设计 §5 设备窗口那条要按实施改定：硬触发同步只在本来就是它时列出、不露三格）→ T7 收尾（译文、术语、ADR 0019、截图、闸门、整分支评审）。
+- T6（30417c3 界面）、T7 与整分支评审修正（收尾提交）完成：评审 A 线 1 严重 6 重要、B 线 1 严重 10 重要全修（同步线复位 R10、上膛前等在途帧 R11、硬触发同步进控制锁 R12、
+  文件来源照收 R13、设备窗口只读 R14 等），变异 22 处全红；Release 基准重跑核数字（硬触发同步一根线的节拍下限 = 脉宽 + 1 ms）。
+  收尾闸门：备用目录全目标干净重建 0 警告 0 错误；全量两遍 3422 / 3422；i18n 已译 7562 / 未译 0 / 漏包 0（插件显示串 1847 / 0）；节点健康 nodes=8 PASS。
+  台账与 `.tmp_test/q10a`（含备用构建目录）收尾已删。合 main 顺序 Q3 → … → Q9c → Q10a。
+- 下一步：Q10b 随动安装与眼在手上——从本分支尖 `git worktree add -b worktree-q10b-follow-mount <绝对路径>/.claude/worktrees/q10b-follow-mount <Q10a 收尾提交>`，
+  EnterWorktree(path) 进去，`cmake --preset vs2026` + 全目标构建 + 全量基线；摸底见 `docs/superpowers/research/2026-10-13-q10-code-survey.md`（AsmMount::Follow 已有、validate 拒）。
 
 ## 0000000000000000000000000000. Q9c 拾取 / 贴装引导——**全部完成（T1–T7 + 整分支评审修正两批），叠在 Q9b 分支上、还没合进 main**
 

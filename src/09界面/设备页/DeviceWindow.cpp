@@ -824,6 +824,8 @@ void DeviceWindow::refreshStationTable() {
         QStringList lstNote;
         if (row.bRemote) lstNote << tr("从机工位：本机不装配，只读");
         if (row.bFileSource) lstNote << tr("图像来源是文件 / 文件夹：不开相机，不能硬触发");
+        // 20261014 ZJH Q10a 评审 B-M6：硬触发同步说清同步线与改的地方
+        if (row.mode == vision::TriggerMode::HwSync) lstNote << tr("硬触发同步：IO 设备 %1 输出 %2（在装配向导「相机同步」里改）").arg(row.strSyncDevice).arg(row.nSyncLine);
         if (row.nCaptureSteps > 0) lstNote << tr("多帧采集 %1 步（步骤在方案 capture 段里配）").arg(row.nCaptureSteps);   // 20260929 ZJH M9 C6d
         m_pStationTable->setItem(i, kBindNote, new QTableWidgetItem(lstNote.join(tr("；"))));
     }

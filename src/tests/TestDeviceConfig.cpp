@@ -417,3 +417,23 @@ TEST_CASE("Q10a-T4 hardware-sync station JSON: sync keys read and written only i
     CHECK_FALSE(trig2.contains(QStringLiteral("syncLine")));
     CHECK_FALSE(trig2.contains(QStringLiteral("syncPulseMs")));
 }
+
+// 20261014 ZJH Q10a 评审 B-I8 / B-I9：绑定校验与装配同口径——文件来源的硬触发同步工位照收（装配按节拍器出帧）；
+// 两个硬触发同步工位共用一台相机、边沿不同要拒（相机只有一份触发边沿）
+TEST_CASE("Q10a review binding check: a file-source hardware-sync station is accepted; two hardware-sync stations sharing a camera must agree on the edge") {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "同步", "cameras": {"Cam1": {"brand": "Fake"}},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [
+          {"name": "位置1", "cameras": ["Cam1"], "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncLine": 1, "activation": "RisingEdge"},
+           "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}},
+          {"name": "记录1", "cameras": ["Cam1"], "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncLine": 1, "activation": "RisingEdge"},
+           "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}},
+          {"name": "离线", "cameras": [], "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncLine": 1},
+           "flow": {"nodes": [{"name": "图", "type": "ImageSource", "params": {"source": "folder", "folder": "C:/nowhere"}},
+                              {"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr), strErr.toStdString());
+    CHECK_MESSAGE(sol.bindingProblem().isEmpty(), sol.bindingProblem().toStdString());   // 20261014 ZJH 文件来源的「离线」照收
+    sol.stations[1].strTriggerActivation = QStringLiteral("FallingEdge");   // 20261014 ZJH 记录工位改成下降沿：与位置工位冲突
+    CHECK(sol.bindingProblem().contains(QStringLiteral("Cam1")));
+}

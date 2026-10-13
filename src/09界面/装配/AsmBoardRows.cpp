@@ -372,7 +372,8 @@ QVector<AsmTimelineBar> asmTimelineBars(const assembly::AsmTraceEntry& e, qint64
         // 20261010 ZJH 子步（闭环对位的每轮拍对象 / 计算 / 下发并等到位）
         for (const assembly::AsmTraceSub& sub : n.vecSub) {
             AsmTimelineBar c;                                                                                          // 20261010 ZJH 子步这一条
-            c.strLabel = QCoreApplication::translate("AsmBoardRows", "第 %1 轮 · %2").arg(sub.nRound).arg(sub.strStep);   // 20261010 ZJH 标签
+            // 20261010 ZJH 标签；20261014 ZJH Q10a 评审 B-M1：轮次 0（拍照节点的逐位置子步不分轮）只写子步名
+            c.strLabel = sub.nRound > 0 ? QCoreApplication::translate("AsmBoardRows", "第 %1 轮 · %2").arg(sub.nRound).arg(sub.strStep) : sub.strStep;
             c.nStartUs = sub.nStartUs;                                                                                 // 20261010 ZJH 开始偏移
             c.nUs = sub.nUs;                                                                                           // 20261010 ZJH 耗时
             c.bSub = true;                                                                                             // 20261010 ZJH 缩进画
@@ -405,8 +406,8 @@ QStringList asmShotLines(const assembly::AsmTraceNode* pNode) {
         ++nFrames;
     }
     lst << QCoreApplication::translate("AsmBoardRows", "出帧 %1").arg(lstLat.join(QStringLiteral(" · ")));
-    lst << QCoreApplication::translate("AsmBoardRows", "偏差 %1 · 整拍 %2")
-               .arg(nFrames > 0 ? asmUsText(nFrameMax - nFrameMin) : QStringLiteral("—"), asmUsText(pNode->nUs));
+    // 20261014 ZJH Q10a 评审 B-M7：尾行只留偏差——节点耗时卡片头上已有（还含读轴位、写变量），与工步输出 shotMs 的「整拍耗时」不是一段时间
+    lst << QCoreApplication::translate("AsmBoardRows", "偏差 %1").arg(nFrames > 0 ? asmUsText(nFrameMax - nFrameMin) : QStringLiteral("—"));
     return lst;
 }
 

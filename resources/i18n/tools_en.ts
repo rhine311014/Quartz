@@ -1632,6 +1632,10 @@
             <translation>Maximum deviation recessed into the ideal geometry (absolute value).</translation>
         </message>
         <message>
+            <source>出帧时延</source>
+            <translation>Frame latency</translation>
+        </message>
+        <message>
             <source>分割</source>
             <translation>Segmentation</translation>
         </message>
@@ -3608,6 +3612,10 @@
             <translation>Capture</translation>
         </message>
         <message>
+            <source>拍照偏差</source>
+            <translation>Shot skew</translation>
+        </message>
+        <message>
             <source>拍照定位</source>
             <translation>Capture and Locate</translation>
         </message>
@@ -3906,6 +3914,10 @@
         <message>
             <source>整幅训练图（BV 的 Model.bmp）。三种方式都要它：区域 / 几何从它建模，固定点按它确认已训练。模型不落盘，加载与改了训练输入时都由这张图重训</source>
             <translation>Full training image (BV Model.bmp). All three modes need it: region / geometry build the model from it, fixed point uses it to confirm training. The model is not saved; it is retrained from this image on load and whenever a training input changes</translation>
+        </message>
+        <message>
+            <source>整拍耗时</source>
+            <translation>Whole-shot time</translation>
         </message>
         <message>
             <source>整条失败</source>

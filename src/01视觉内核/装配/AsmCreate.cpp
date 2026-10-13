@@ -142,9 +142,13 @@ QString settingsText(const AssemblyDef& def) {
     if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1：%2)").arg(def.robotReq.strChannel, robotReqText(def.robotReq));   // 20261012 ZJH Q9a 评审 B-I3   // i18n: skip（审计照旧中文）
     const QString strTrigger = lstTrigger.isEmpty() ? QStringLiteral("手动") : lstTrigger.join(QLatin1Char('+'));   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
+    // 20261014 ZJH Q10a 评审 A-I5 / B-I7：带相机同步（改了才记得进审计；原来只切同步时前后文字一样，一条都不记）
+    const QString strSync = def.sync.bIo ? QStringLiteral("IO 硬触发同步(%1 输出%2 %3ms)").arg(def.sync.strDevice).arg(def.sync.nLine).arg(def.sync.nPulseMs)   // i18n: skip（审计照旧中文）
+                                         : QStringLiteral("并行软触发");   // i18n: skip（审计照旧中文）
     // 20261013 ZJH Q9c-T6 带模板；各段按模板问生成没有（贴装 / 只拾取的开关不作数），加拾取段
-    return QStringLiteral("模板 %1；平台 %2；运动 %3；触发 %4；闭环段 %5、复检段 %6、拾取段 %7")   // i18n: skip（审计照旧中文）
-        .arg(def.strTemplate, platformText(def), strMotion, strTrigger, gen(def.hasLoop()), gen(def.hasRecheck()), gen(def.hasPick()));
+    return QStringLiteral("模板 %1；平台 %2；运动 %3；触发 %4；闭环段 %5、复检段 %6、拾取段 %7；相机同步 %8")   // i18n: skip（审计照旧中文）
+        .arg(def.strTemplate, platformText(def), strMotion, strTrigger, gen(def.hasLoop()), gen(def.hasRecheck()), gen(def.hasPick()))
+        .arg(strSync);
 }
 
 }   // namespace
@@ -342,7 +346,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            // 20261012 ZJH Q9a 机械手协议只在走机械手时算；20261012 ZJH Q9a 评审 B-M3 只比向导管的那几项（与合并清单一一对应）
            && (a.motion.eKind != AsmMotionKind::Robot || sameWizardRobotFields(a.motion.robot, b.motion.robot))
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
-           && a.sync == b.sync   // 20261013 ZJH Q10a-T4 相机同步
+           // 20261013 ZJH Q10a-T4 相机同步；20261014 ZJH Q10a 评审 B-I2：软触发时只比开关（向导草稿留着的同步线不算改动，不然来回切一下就整份重装）
+           && a.sync.bIo == b.sync.bIo && (!a.sync.bIo || a.sync == b.sync)
            && a.robotReq.bEnabled == b.robotReq.bEnabled
            && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck
@@ -441,9 +446,11 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels) {
 
 QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
     return {
-        choice(QStringLiteral("soft"), QCoreApplication::translate("AsmCreate", "软触发并行"), true, QString()),   // 20261013 ZJH 一拍的相机同时戳
+        // 20261014 ZJH Q10a 评审 B-M8：叫法统一成「并行软触发」（术语表）
+        choice(QStringLiteral("soft"), QCoreApplication::translate("AsmCreate", "并行软触发"), true, QString()),   // 20261013 ZJH 一拍的相机同时戳
+        // 20261014 ZJH Q10a 评审 B-I1：IO 设备在方案的 io 段里配（设备窗口的 IO 页只看不加），原因照实说
         choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "IO 硬触发同步"), bHasIoDevices,
-               QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在设备窗口的 IO 页加一台（视觉的输出线接全部相机的触发输入）")),
+               QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在方案的 io 段配一台（视觉的输出线接全部相机的触发输入）")),
     };
 }
 

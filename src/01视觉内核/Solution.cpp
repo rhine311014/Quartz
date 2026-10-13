@@ -760,11 +760,11 @@ QString Solution::bindingProblem() const {
     if (!strTower.isEmpty() && !lstIo.contains(strTower)) return QCoreApplication::translate("Solution", "塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
-        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要在方案里、要有相机（文件来源没有触发输入可接）
+        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要在方案里
+        // 20261014 ZJH Q10a 评审 B-I8 / A-M4：文件来源的硬触发同步工位与装配同口径——装配按节拍器出帧（同软触发），不拒（离线调试把位置工位换成文件夹很常见；
+        // 原来这里拒、装配不拒，设备窗口改任何一格都被这一条挡住）
         if (d.trigger == TriggerMode::HwSync && !lstIo.contains(d.strSyncDevice))
             return QCoreApplication::translate("Solution", "工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strSyncDevice);
-        if (d.trigger == TriggerMode::HwSync && frameSourceOf(d).kind != FrameSourceKind::Camera)
-            return QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发同步").arg(d.strName);
         if (d.trigger == TriggerMode::Io && !lstIo.contains(d.strIoDevice))
             return QCoreApplication::translate("Solution", "工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
         if (!d.strOutputDevice.isEmpty() && !lstIo.contains(d.strOutputDevice))
@@ -803,7 +803,8 @@ QString Solution::bindingProblem() const {
                     .arg(strCam, pFirst->strName, QLatin1String(triggerModeName(pFirst->trigger)), d.strName, QLatin1String(triggerModeName(d.trigger)));
             }
             // build 不拦、但相机只有一份的两项：硬触发的边沿、非连续模式的延时
-            const bool bEdgeDiff = d.trigger == TriggerMode::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
+            // 20261014 ZJH Q10a 评审 B-I9 / A-M3：按触发源判——硬触发同步的相机也在硬触发模式、也下发边沿
+            const bool bEdgeDiff = triggerSourceOf(d.trigger) == abi::TriggerSource::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
             const bool bDelayDiff = d.trigger != TriggerMode::Continuous && pFirst->nTriggerDelayUs != d.nTriggerDelayUs;
             if (bEdgeDiff || bDelayDiff) {
                 return QCoreApplication::translate("Solution", "相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置")

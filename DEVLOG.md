@@ -2,6 +2,18 @@
 
 ## [2026-10-14]
 
+### 03:06 - Q10a 评审修正与收尾
+- **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`、`AssemblerPositionPort.cpp`、`PrecisionWiring.cpp`、`main.cpp`, `src/03相机/AcquisitionWorker.h/.cpp`、`插件/假相机/FakeCamera.cpp`, `src/01视觉内核/Solution.cpp`、`装配/AsmCreate.cpp`、`AssemblyDef.cpp`、`AsmStepCore.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboard.cpp`、`AsmDashboardRows.h/.cpp`、`AsmBoardRows.cpp`, `src/09界面/设备页/StationBindingModel.h/.cpp`、`DeviceWindow.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/` 下 Q10a 相关 13 个用例文件, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0019-*.md`（新）, `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`（新）、设计、计划, `docs/reference/q10a-capture-bench.md`, `docs/superpowers/screenshots/2026-10-14-q10a-*.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: T7 收尾：译文（界面 + 插件显示串）、术语（相机同步、并行软触发、硬触发同步、出帧时延、拍照偏差、整拍耗时、同步线复位）、ADR 0019、截图三张。整分支评审两位（A 内核与并发 1 严重 6 重要 16 次要；B 界面与文档 1 严重 10 重要 11 次要）逐条核实后修：
+  同步线两次脉冲之间等线复位（脉宽 + 1 ms，R10）；硬触发同步上膛前等线上相机的在途帧（R11）、帧早于被戳记 0；硬触发同步一拍进控制锁、锁里逐台预检（fireSyncLine，R12）；文件来源的硬触发同步工位绑定校验照收（R13）；
+  设备窗口硬触发同步一格只有它自己、说明列与编辑器说明带同步线（R14）；触发线程装崩溃守卫、名单超线程上限自动调大、放行闸的同步对象共享持有；失败位置也带被戳时刻、文件来源记被戳时刻；
+  装配设置审计带相机同步、软触发残值不算改动、sync.mode 认 soft；假相机停取流不丢通知、两个时间参数有描述；体检说明补硬触发同步；
+  向导知道 IO 卡输出路数（组合根给）后线号框收上限、越界当场拒、第 1 步原因行核设备与线号，同步线记忆，挪到安装方式之后，叫法统一成「并行软触发」；
+  看板拍照一行数位置、取最近跑过的拍照节点、没戳出相机也说，换工位清；阶段板子步不写第 0 轮、卡片尾行只留偏差。采集线程加「刚取空」用例钩子守门铃不变式。
+  评审修正用例新增 20 条左右、改 6 处；变异 22 处全红（门铃一处起初存活，加钩子后转红）。Release 基准重跑核数字。取舍记录 `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`。全量 两遍 3422 / 3422。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ### 01:40 - Q10a-T6 相机同步与节拍界面
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.h/.cpp`, `src/09界面/设备页/DeviceWindow.cpp`、`StationBindingModel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmDashboardRows.cpp`、`TestDeviceModels.cpp`、`TestAsmUi.cpp`、`TestAsmTools.cpp`、`AsmTestSupport.h`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
 - **修改类型**: 新增 / 修改

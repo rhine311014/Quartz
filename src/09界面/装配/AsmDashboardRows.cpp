@@ -302,15 +302,21 @@ QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTra
 }
 
 QString asmShotSummary(const QVector<assembly::AsmTraceEntry>& vecTrace) {
-    // 20261013 ZJH 从最新往回找：第一个带子步的拍照节点（拍目标 / 拍对象 / 拍料）
+    // 20261013 ZJH 从最新往回找：第一个拍照节点（拍目标 / 拍对象 / 拍料）
+    // 20261014 ZJH Q10a 评审 B-I6：一条追踪里也从后往前（全流程先拍目标后拍对象：要最近的那一拍）；
+    // 评审 B-I5：跑过的拍照节点没有子步也就是它（一个位置都没戳出去 / 文件来源）——不再跳过去显示上一拍的好数据。门没放行的（没跑）不算
     for (auto it = vecTrace.crbegin(); it != vecTrace.crend(); ++it) {
-        for (const assembly::AsmTraceNode& n : it->vecNodes) {
+        for (auto itN = it->vecNodes.crbegin(); itN != it->vecNodes.crend(); ++itN) {
+            const assembly::AsmTraceNode& n = *itN;   // 20261014 ZJH 这个节点
             const bool bCapture = n.strNode == assembly::trunk::kCapTarget || n.strNode == assembly::trunk::kCapObject || n.strNode == assembly::trunk::kCapPart;
-            if (!bCapture || n.vecSub.isEmpty()) continue;
+            if (!bCapture || n.nStartUs < 0) continue;   // 20261014 ZJH 不是拍照 / 没跑
+            if (n.vecSub.isEmpty()) {
+                return QCoreApplication::translate("AsmDashboardRows", "拍照：最近一拍没有戳出相机（图像来源是文件，或相机没在取流 / 正在预览）");
+            }
             qint64 nSlow = 0;       // 20261013 ZJH 最慢的出帧时延
             qint64 nFirst = 0;      // 20261013 ZJH 最早的帧到达偏移（0 = 还没有）
             qint64 nLast = 0;       // 20261013 ZJH 最晚的
-            int nFrames = 0;        // 20261013 ZJH 拿到帧的台数
+            int nFrames = 0;        // 20261013 ZJH 拿到帧的位置数
             for (const assembly::AsmTraceSub& s : n.vecSub) {
                 if (!s.bOk) continue;
                 nSlow = std::max(nSlow, s.nUs);
@@ -320,10 +326,11 @@ QString asmShotSummary(const QVector<assembly::AsmTraceEntry>& vecTrace) {
                 ++nFrames;
             }
             const int nLost = static_cast<int>(n.vecSub.size()) - nFrames;   // 20261013 ZJH 戳了没出帧
-            QString str = QCoreApplication::translate("AsmDashboardRows", "拍照 %1 台 · 最慢出帧 %2 · 偏差 %3")
+            // 20261014 ZJH Q10a 评审 B-I6：数的是位置（子步一个位置一条；一台相机可管几个位置）
+            QString str = QCoreApplication::translate("AsmDashboardRows", "拍照 %1 个位置 · 最慢出帧 %2 · 偏差 %3")
                               .arg(n.vecSub.size())
                               .arg(nFrames > 0 ? asmUsText(nSlow) : QStringLiteral("—"), nFrames > 0 ? asmUsText(nLast - nFirst) : QStringLiteral("—"));
-            if (nLost > 0) str += QCoreApplication::translate("AsmDashboardRows", " · %1 台没出帧").arg(nLost);
+            if (nLost > 0) str += QCoreApplication::translate("AsmDashboardRows", " · %1 个没出帧").arg(nLost);
             return str;
         }
     }

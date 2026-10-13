@@ -199,6 +199,19 @@ public:
     bool pulseSyncLine(const QString& strDevice, int nLine, int nPulseMs, QString* pErr);
     using SyncPulseFn = std::function<bool(const QString& strDevice, int nLine, int nPulseMs, QString* pErr)>;
     void setSyncPulseFn(SyncPulseFn fn) { m_fnSyncPulse = std::move(fn); }   // 20261013 ZJH 空 = 用 IO 设备（缺省）
+    // 20261014 ZJH Q10a 评审 A-S1：同一根同步线两个脉冲之间至少要有的低电平时间（微秒）——线还是高电平时再置位没有新上升沿，相机不出帧
+    static constexpr qint64 kSyncLowGapUs = 1000;
+    // 20261014 ZJH Q10a 评审 A-S1：pulseSyncLine 的带「还要等多久」版本。这根线上一个脉冲还没回到低电平（上次起点 + 脉宽 + 低电平间隔）就不打、
+    // 返回假并写 *pnWaitUs（> 0：调用方等够再来）；打出去了写 *pnPulseUs = 打之前那一刻（主机单调时钟）。pulseSyncLine 走的也是这里
+    bool pulseSyncLineTimed(const QString& strDevice, int nLine, int nPulseMs, QString* pErr, qint64* pnWaitUs, qint64* pnPulseUs);
+    // 20261014 ZJH Q10a 评审 A-I3：这根同步线上一次脉冲的起点（没打过 = 0）——位置端口上膛之前等线上相机把那一个脉冲的帧交完
+    qint64 syncLineLastPulseUs(const QString& strDevice, int nLine) const;
+    // 20261014 ZJH Q10a 评审 A-I2：硬触发同步的一拍——控制锁拿一次（与重连、预览切换、起停串行，同 triggerCameras），锁里逐台预检线上这一拍要用的相机
+    // （在、不在预览、有消费工位、工位是硬触发同步），有通过的才在锁里打脉冲。返回假 = nLockWaitMs 内拿不到锁（*pbLockBusy 置真、一台都没动）；
+    // 返回真时 *pOut 与 lstCameras 同序：预检没过的 bOk 假带原因；线还没复位时通过的也是 bOk 假、*pnWaitUs > 0（调用方等够再来）；
+    // 打出去了通过的 bOk 真、nTrigUs = 打之前那一刻
+    bool fireSyncLine(const QString& strDevice, int nLine, int nPulseMs, const QStringList& lstCameras, int nLockWaitMs,
+                      QVector<CameraFireResult>* pOut, qint64* pnWaitUs, bool* pbLockBusy = nullptr);
     // 20261006 ZJH P1-4D：带时限的控制锁内读参（位置端口记曝光 / 增益基准用；cameraFeature 是死等锁的版本，引擎线程上不能用）。
     // nLockWaitMs 内拿不到锁返回假并置 *pbLockBusy；其余同 cameraFeature
     bool cameraFeatureTimed(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr, int nLockWaitMs,
@@ -248,6 +261,10 @@ private:
     // 20261013 ZJH Q10a-T2：triggerCamera / triggerCameras 共用的预检（调用方已持控制锁）：相机在、不在预览、有消费工位、是等触发的模式。
     // 通过返回相机指针；不通过返回空并写 *pErr（已翻译）
     vision::ICamera* triggerableLocked(const QString& strCamera, QString* pErr);
+    // 20261014 ZJH Q10a 评审 A-I2：两种预检共用的前半段（调用方已持控制锁）：相机在、不在预览、有消费工位；通过时交回相机与它的触发模式
+    vision::ICamera* usableLocked(const QString& strCamera, vision::TriggerMode* pMode, QString* pErr);
+    // 20261014 ZJH Q10a 评审 A-I2：硬触发同步相机的预检（调用方已持控制锁）：usableLocked + 工位是硬触发同步
+    vision::ICamera* syncableLocked(const QString& strCamera, QString* pErr);
     // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次，建 CameraSupervisor 并把每台相机 add() 进去、
     // 接上状态回调，再 start() 巡检线程。私有——外部不需要单独调它，生命周期完全由 startAll()/stopAll() 管理，
     // 见 .cpp 实现与 stopAll() 里"先停监视器"那段的死锁审计注释
@@ -331,6 +348,13 @@ private:
     // 任务不会活过调用，所以生命周期不需要另外管（析构时池自己等空闲线程退出）
     QThreadPool                                                   m_triggerPool;
     SyncPulseFn                                                   m_fnSyncPulse;   // 20261013 ZJH Q10a-T4 打同步脉冲的替身（用例的假线；空 = IO 设备）
+    // 20261014 ZJH Q10a 评审 A-S1 / A-I3：每根同步线（设备, 线号）上一次脉冲的起点与「回到低电平、可以再打」的时刻（m_syncLineMutex 护）
+    struct SyncLineState {
+        qint64 nLastPulseUs = 0;   // 上一次脉冲的起点（0 = 没打过）
+        qint64 nFreeAtUs = 0;      // 这一刻之后才能再打（起点 + 脉宽 + 低电平间隔）
+    };
+    mutable QMutex                                                m_syncLineMutex;
+    QMap<QPair<QString, int>, SyncLineState>                      m_mapSyncLine;
     // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）
     std::map<QString, PreviewFrameFn>                             m_mapPreview;
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住

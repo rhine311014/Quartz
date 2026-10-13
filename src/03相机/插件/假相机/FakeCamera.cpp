@@ -184,7 +184,8 @@ int fakeOpen(void* h, const char* szSerial, const QuartzCameraHostApi* pApi, cha
 void fakeClose(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p) return;
-    p->bGrabbing.store(false);
+    // 20261014 ZJH Q10a 评审 A-M8：置停与通知在延时线程的锁里——它「看完在取流、还没进等待」的那一下不会漏掉这次通知
+    { std::lock_guard<std::mutex> lkDelay(p->delayMutex); p->bGrabbing.store(false); }
     p->delayCv.notify_all();                          // 20261013 ZJH Q10a-T1：叫醒延时产帧线程退出
     if (p->thread.joinable()) p->thread.join();       // 20260904 ZJH 必须 join：线程还在跑时销毁实例就是访问已释放对象
     if (p->delayThread.joinable()) p->delayThread.join();   // 20261013 ZJH 同上（没停取流就关的路径）
@@ -330,7 +331,7 @@ int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
 void fakeStopGrab(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p) return;
-    p->bGrabbing.store(false);
+    { std::lock_guard<std::mutex> lkDelay(p->delayMutex); p->bGrabbing.store(false); }   // 20261014 ZJH Q10a 评审 A-M8：同 fakeClose
     p->delayCv.notify_all();   // 20261013 ZJH Q10a-T1：叫醒延时产帧线程退出
     if (p->thread.joinable()) p->thread.join();
     if (p->delayThread.joinable()) p->delayThread.join();
@@ -385,6 +386,10 @@ int fakeGetFeatureInfo(void* h, const char* szName, char* pOut, int nOutBytes) {
         std::snprintf(szBuf, sizeof(szBuf), "type=float\nvalue=%g\nmin=0\nmax=20\naccess=rw\n", p->dGain);
     } else if (strName == "TriggerMode") {
         std::snprintf(szBuf, sizeof(szBuf), "type=enum\nvalue=%s\nentries=Off,On\naccess=rw\n", p->bTriggerMode.load() ? "On" : "Off");
+    } else if (strName == "SimTriggerCallUs" || strName == "SimFrameDelayUs") {
+        // 20261014 ZJH Q10a 评审 A-M16：时间模型两个参数也给描述（取流中改 SimFrameDelayUs 由 setFeature 拒）
+        std::snprintf(szBuf, sizeof(szBuf), "type=int\nvalue=%lld\nmin=0\nmax=10000000\naccess=rw\n",
+                      strName == "SimTriggerCallUs" ? p->nSimTriggerCallUs.load() : p->nSimFrameDelayUs.load());
     } else {
         return 3;   // 没有这个参数
     }

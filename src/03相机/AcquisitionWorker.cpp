@@ -9,7 +9,14 @@ namespace quartz::vision {
 namespace {
 // 20261013 ZJH Q10a-T5b 兜底定时器的周期：取帧靠门铃，定时器只管喂狗（200 ms 节流，心跳 2000 ms）与万一漏敲门时的最迟取帧
 constexpr int kFallbackMs = 50;
+// 20261014 ZJH Q10a 评审 A-I6 ③ 用例钩子（见 setDrainedHookForTest）
+std::function<void()>& drainedHook() {
+    static std::function<void()> s_fn;
+    return s_fn;
+}
 }   // namespace
+
+void AcquisitionWorker::setDrainedHookForTest(std::function<void()> fn) { drainedHook() = std::move(fn); }   // 20261014 ZJH 只在没有采集线程时调
 
 AcquisitionWorker::AcquisitionWorker(PluginCamera* pOwner, const QString& strName, ICamera::FrameHandler handler)
     : WorkerBase(strName)
@@ -70,6 +77,7 @@ void AcquisitionWorker::drain() {
         }
         beatIfDue();   // 20260904 ZJH 每处理一帧都调一次：排空长队列时不能只靠循环外层入口那一次 beat
     }
+    if (drainedHook()) drainedHook()();   // 20261014 ZJH Q10a 评审 A-I6 ③ 用例在「刚取空」这一刻推帧（生产代码不设）
 }
 
 void AcquisitionWorker::onStopping() {

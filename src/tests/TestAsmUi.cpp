@@ -1047,7 +1047,7 @@ int scenarioInspector() {
         expect(pumpUntil([pBoard] { return pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|')).contains(QStringLiteral("出帧")); }, 3000),
                "capture-target card refreshed", pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|')));
         const QString strCap = pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|'));
-        expect(strCap.contains(QStringLiteral("出帧 目标1 12.0 ms · 目标2 15.5 ms")) && strCap.contains(QStringLiteral("偏差 3.5 ms · 整拍")),
+        expect(strCap.contains(QStringLiteral("出帧 目标1 12.0 ms · 目标2 15.5 ms")) && strCap.contains(QStringLiteral("偏差 3.5 ms")),
                "capture-target card shows per-position frame latency and the skew", strCap);
         const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH 设了就存截图（用例本身不依赖）
         if (!strShotDir.isEmpty()) {
@@ -3387,6 +3387,7 @@ int scenarioWizardRobotReq() {
     wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
     wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1"), QStringLiteral("arm2")}; };
     wh.fnIoDevices = [] { return QStringList{QStringLiteral("IO1")}; };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
+    wh.fnIoOutputCounts = [] { return QHash<QString, int>{{QStringLiteral("IO1"), 4}}; };   // 20261014 ZJH Q10a 评审 B-S1：IO1 有 4 路输出
     wh.fnBusy = [] { return false; };
     wh.fnStatus = [](const QString&) { return AsmStatusView(); };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
@@ -3416,6 +3417,10 @@ int scenarioWizardRobotReq() {
     expect(pWiz->pickSyncUi(QStringLiteral("io")), "hardware sync picked", pWiz->messageText());
     pump(100);
     expect(pWiz->syncFieldsVisible(), "sync fields shown");
+    // 20261014 ZJH Q10a 评审 B-S1：线号框收到「路数 − 1」——敲 9 落成 3（不让越界的线号进草稿）
+    expect(pWiz->setSyncFieldsUi(QStringLiteral("IO1"), 9, 7), "sync fields set beyond the outputs");
+    pump(100);
+    expect(pWiz->model().def().sync.nLine == 3, "line clamped to the last output", QString::number(pWiz->model().def().sync.nLine));
     expect(pWiz->setSyncFieldsUi(QStringLiteral("IO1"), 3, 7), "sync fields set");
     pump(100);
     {
@@ -3697,6 +3702,7 @@ int scenarioDash4() {
         qa::AsmTraceEntry e;
         qa::AsmTraceNode n;
         n.strNode = qa::trunk::kCapTarget;
+        n.nStartUs = 0;   // 20261014 ZJH Q10a 评审 B-I5：跑过的拍照节点才算
         n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标1"), 100, 12000, true, QString()});
         n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标2"), 100, 15000, true, QString()});
         e.vecNodes.push_back(n);
@@ -3712,7 +3718,7 @@ int scenarioDash4() {
     pump(100);
     const QStringList lst = pDash->motionTexts();
     expect(lst.size() == 4, "four motion rows for X1X2Y1Y2", lst.join(QLatin1Char('|')));
-    expect(pDash->shotText().contains(QStringLiteral("拍照 2 台")) && pDash->shotText().contains(QStringLiteral("最慢出帧 15.0 ms")),
+    expect(pDash->shotText().contains(QStringLiteral("拍照 2 个位置")) && pDash->shotText().contains(QStringLiteral("最慢出帧 15.0 ms")),
            "dashboard shot line", pDash->shotText());   // 20261013 ZJH Q10a-T6
     {
         const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH Q10a-T7 设了就存截图（用例本身不依赖）

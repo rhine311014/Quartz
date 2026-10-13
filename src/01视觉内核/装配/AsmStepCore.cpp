@@ -142,7 +142,8 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         const qint64 nTrig = pRes ? pRes->nTrigUs : 0;       // 20261013 ZJH 被戳的时刻
         const qint64 nFrame = pRes ? pRes->nFrameTsUs : 0;   // 20261013 ZJH 帧到达主机的时刻
         r.vecTrigUs.push_back(nTrig);
-        r.vecLatencyUs.push_back(nTrig > 0 && nFrame > 0 ? nFrame - nTrig : -1);
+        // 20261014 ZJH Q10a 评审 A-I3：帧早于被戳（同步线上别的触发源、或这根线上一拍的旧帧）记 0，不记成负数（−1 专指没拿到帧）
+        r.vecLatencyUs.push_back(nTrig > 0 && nFrame > 0 ? std::max<qint64>(0, nFrame - nTrig) : -1);
         if (nFrame > 0) {
             nFrameMin = nFrameMin == 0 ? nFrame : std::min(nFrameMin, nFrame);
             nFrameMax = std::max(nFrameMax, nFrame);

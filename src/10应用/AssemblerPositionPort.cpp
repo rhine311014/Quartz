@@ -15,6 +15,7 @@
 #include <QJsonDocument>           // 20261006 ZJH P1-7 hasProductTemplate 读定位节点的品种模板
 #include <QJsonObject>             // 20261006 ZJH 同上
 #include <QSet>                    // 请求号集合
+#include <QThread>                 // 20261014 ZJH Q10a 评审 A-I3 / A-S1：等同步线上的帧到齐、等线复位
 #include <QWaitCondition>          // 等回复
 #include <algorithm>               // std::max / std::min / std::clamp
 #include <cmath>                   // std::isfinite / std::lround
@@ -568,6 +569,38 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             grp.strFailErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "相机 %1 正在预览（检测取流已摘下）").arg(grp.strCamera);
         }
     }
+    // ------------------------------------------------------------------ ②b 硬触发同步：上膛之前等线上的相机把上一个脉冲的帧交完
+    // 20261014 ZJH Q10a 评审 A-I3：一根同步线上每个脉冲都让线上全部相机曝光（包括上一拍没上膛的位置）；慢的那台的旧帧要是在这一拍上膛之后才到，
+    // 会被当成这一拍的帧收下（陈帧只按上膛时刻判）——中间动过平台就是动之前的图。这里等到这一拍要用的每台相机的最近一帧晚于上一个脉冲
+    //（旧帧到了，上膛清队列时一并清掉），最多等到上一个脉冲之后 nTimeoutMs（丢了那一帧的相机不让它把这一拍卡死）；停止 / 关门不等
+    {
+        QMap<QPair<QString, int>, QStringList> mapSettle;   // 20261014 ZJH （同步设备, 线号）→ 这一拍要用的相机
+        for (const Group& grp : vecGroups) {
+            if (grp.bFailed || grp.strCamera.isEmpty()) continue;   // 20261014 ZJH 预检没过 / 文件来源
+            const vision::StationDef& sd = grp.pRunner->def();
+            if (sd.trigger != vision::TriggerMode::HwSync) continue;
+            QStringList& lst = mapSettle[qMakePair(sd.strSyncDevice, sd.nSyncLine)];
+            if (!lst.contains(grp.strCamera)) lst << grp.strCamera;
+        }
+        for (auto it = mapSettle.cbegin(); it != mapSettle.cend(); ++it) {
+            const qint64 nLastPulseUs = pAsm->syncLineLastPulseUs(it.key().first, it.key().second);   // 20261014 ZJH 这根线上一个脉冲
+            if (nLastPulseUs <= 0) continue;   // 20261014 ZJH 没打过：没有在途的帧
+            const qint64 nDeadlineUs = nLastPulseUs + static_cast<qint64>(nTimeoutMs) * 1000;   // 20261014 ZJH 最多等到这一刻
+            while (!bStop.load() && !m_bClosing.load() && foundation::nowUs() < nDeadlineUs) {
+                bool bAllIn = true;   // 20261014 ZJH 这一拍要用的相机都交了上一个脉冲的帧
+                for (const QString& strCam : it.value()) {
+                    vision::ICamera* pCam = pAsm->camera(strCam);   // 20261014 ZJH 读锁里有效
+                    vision::CameraRunCounters rc;
+                    if (pCam && pCam->runCounters(&rc) && rc.nLastFrameUs < nLastPulseUs) {
+                        bAllIn = false;   // 20261014 ZJH 这台的最近一帧还早于上一个脉冲：那一帧还在路上
+                        break;
+                    }
+                }
+                if (bAllIn) break;
+                QThread::msleep(1);   // 20261014 ZJH 一毫秒再看
+            }
+        }
+    }
     // ------------------------------------------------------------------ ③ 上膛
     auto pWaiter = std::make_shared<Waiter>();   // 20261006 ZJH 这一遍的等待状态
     QSet<quint64> setArmed;                      // 20261006 ZJH 已上膛的请求号
@@ -726,14 +759,14 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             if (pAsm->triggerCameras(lstCams, kSliceMs, &vecFire, &bBusy)) {
                 for (const SolutionAssembler::CameraFireResult& f : vecFire) {
                     for (int g : mapCamGroups.value(f.strCamera)) {
-                        vecGroups[g].nTrigUs = f.nTrigUs;   // 20261013 ZJH 被戳的时刻（出帧时延的起点）
+                        if (f.bOk) vecGroups[g].nTrigUs = f.nTrigUs;   // 20261013 ZJH 被戳的时刻（出帧时延的起点）；20261014 ZJH 评审 B-I5：只记戳出去的
                         // 20261006 ZJH 没戳出去（预览、没在取流、相机拒绝）：试也白试，按没在采集报（BV 3000）
                         if (!f.bOk) fnTriggerFail(g, align::PosSnapStatus::NotReady, f.strErr);
                     }
                 }
                 break;
             }
-            const QString strCams = lstCams.join(QStringLiteral("、"));   // 20261013 ZJH 点名这一拍的相机
+            const QString strCams = lstCams.join(QCoreApplication::translate("quartz::app::AssemblerPositionPort", "、"));   // 20261013 ZJH 点名这一拍的相机（分隔符可译）
             // 20261006 ZJH 停止运行 / 正在关门：不再等锁
             if (bStop.load() || m_bClosing.load()) {
                 const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有触发相机 %1").arg(strCams);
@@ -796,25 +829,63 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     // 20261013 ZJH Q10a-T4（裁定 Q10a-R2 / R3）：硬触发同步——全部上膛之后，每根同步线打一个脉冲；被戳时刻 = 打脉冲之前那一刻。
     // 失败（设备没开、线号越界、替身拒绝）：这根线上的组全部撤膛、按没在采集报，点名设备与线号
+    // 20261014 ZJH Q10a 评审 A-I2：走 fireSyncLine——控制锁里逐台预检（预览中 / 不在的相机当场按没在采集报，不再等满超时）、锁里打；
+    // 锁忙照软触发 ≤50 ms 一片再试、超过锁等待按掉线报。评审 A-S1：线上一个脉冲还没回到低电平就先等它复位（再置位没有上升沿），等的时候看停止
     for (auto it = mapSyncGroups.cbegin(); it != mapSyncGroups.cend(); ++it) {
-        if (bStop.load() || m_bClosing.load()) {   // 20261013 ZJH 停止 / 关门：不再打
-            const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有打同步脉冲（IO 设备 %1 输出 %2）").arg(it.key().first).arg(it.key().second);
-            for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::Aborted, strErr);
-            continue;
-        }
-        QString strPulseErr;   // 20261013 ZJH 打不出去的原因
-        const qint64 nPulseUs = foundation::nowUs();   // 20261013 ZJH 打脉冲之前那一刻
-        if (pAsm->pulseSyncLine(it.key().first, it.key().second, mapSyncPulseMs.value(it.key(), 5), &strPulseErr)) {
-            for (int g : it.value()) vecGroups[g].nTrigUs = nPulseUs;
-        } else {
-            const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "硬触发同步：IO 设备 %1 的输出 %2 没打出脉冲（%3）").arg(it.key().first).arg(it.key().second).arg(strPulseErr);
-            for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::NotReady, strErr);
+        const QString strDev = it.key().first;   // 20261014 ZJH 同步设备
+        const int nLine = it.key().second;       // 20261014 ZJH 输出线
+        QHash<QString, QVector<int>> mapLineCams;   // 20261014 ZJH 这根线这一拍要用的相机 → 组
+        for (int g : it.value()) mapLineCams[vecGroups[g].strCamera] << g;
+        const QStringList lstLineCams = mapLineCams.keys();
+        QElapsedTimer tLock;   // 20261014 ZJH 控制锁等了多久
+        tLock.start();
+        while (true) {
+            if (bStop.load() || m_bClosing.load()) {   // 20261013 ZJH 停止 / 关门：不再打
+                const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有打同步脉冲（IO 设备 %1 输出 %2）").arg(strDev).arg(nLine);
+                for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::Aborted, strErr);
+                break;
+            }
+            QVector<SolutionAssembler::CameraFireResult> vecFire;   // 20261014 ZJH 逐台结果
+            qint64 nWaitUs = 0;   // 20261014 ZJH 线还要多久才复位
+            bool bBusy = false;   // 20261014 ZJH 锁忙
+            if (pAsm->fireSyncLine(strDev, nLine, mapSyncPulseMs.value(it.key(), 5), lstLineCams, kSliceMs, &vecFire, &nWaitUs, &bBusy)) {
+                if (nWaitUs > 0) {
+                    // 20261014 ZJH 线没复位：睡到差 16 ms 再让出 CPU 空转等（Windows 小睡按系统时钟一跳，直接睡会多睡十几毫秒），一片不超过 50 ms
+                    const qint64 nUntilUs = foundation::nowUs() + std::min<qint64>(nWaitUs, static_cast<qint64>(kSliceMs) * 1000);
+                    while (foundation::nowUs() < nUntilUs && !bStop.load() && !m_bClosing.load()) {
+                        if (nUntilUs - foundation::nowUs() > 16000) QThread::msleep(1);
+                        else QThread::yieldCurrentThread();
+                    }
+                    continue;   // 20261014 ZJH 再来（锁等待不算这段）
+                }
+                for (const SolutionAssembler::CameraFireResult& f : vecFire) {
+                    for (int g : mapLineCams.value(f.strCamera)) {
+                        if (f.bOk) {
+                            vecGroups[g].nTrigUs = f.nTrigUs;   // 20261014 ZJH 打之前那一刻
+                        } else {
+                            const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "硬触发同步：IO 设备 %1 的输出 %2 没打出脉冲（%3）").arg(strDev).arg(nLine).arg(f.strErr);
+                            fnTriggerFail(g, align::PosSnapStatus::NotReady, strErr);   // 20261014 ZJH 预检没过 / 没打出去：点名设备、线号与原因
+                        }
+                    }
+                }
+                break;
+            }
+            // 20261014 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报（BV 3002）
+            if (tLock.elapsed() >= std::max(kSliceMs, opts.nLockWaitMs)) {
+                const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "硬触发同步：相机的控制锁 %1 ms 内拿不到（正在重连），没有打同步脉冲（IO 设备 %2 输出 %3）")
+                                           .arg(opts.nLockWaitMs).arg(strDev).arg(nLine);
+                for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::Offline, strErr);
+                break;
+            }
         }
     }
     // 20261006 ZJH 文件 / 文件夹来源：节拍器出一帧（FrameClock::tick 在调用线程上同步推帧）
     for (int g : vecClockGroups) {
+        const qint64 nTickUs = foundation::nowUs();   // 20261014 ZJH Q10a 评审 A-M1：出帧之前那一刻（文件来源也有出帧时延，不再记成「没拿到帧」）
         // 20261006 ZJH 节拍器拒绝（没在跑）
-        if (!vecGroups[g].pRunner->fireTrigger()) {
+        if (vecGroups[g].pRunner->fireTrigger()) {
+            vecGroups[g].nTrigUs = nTickUs;
+        } else {
             fnTriggerFail(g, align::PosSnapStatus::NotReady, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "工位「%1」的图像来源没有出帧").arg(vecGroups[g].strStation));
         }
     }
@@ -912,6 +983,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         for (int i : grp.vecIdx) {
             align::PosResult& res = (*pOut)[i];        // 20261006 ZJH 结果
             const align::PosRequest& rq = vecReq[i];   // 20261006 ZJH 请求
+            res.nTrigUs = grp.nTrigUs;                 // 20261014 ZJH Q10a 评审 B-I5：失败也带被戳时刻（戳了没出帧的位置看得见；没戳 = 0）
             // 20261006 ZJH 预检 / 上膛 / 触发失败
             if (grp.bFailed) {
                 fnFail(i, grp.eFail, grp.strFailErr);

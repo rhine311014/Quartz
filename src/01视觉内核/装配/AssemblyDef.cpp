@@ -554,16 +554,20 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readString(oReq, QStringLiteral("ng"), QStringLiteral("robotReq.ng"), &d.robotReq.strNg, pErr)) return false;
     if (!readInt(oReq, QStringLiteral("decimals"), QStringLiteral("robotReq.decimals"), &d.robotReq.nDecimals, pErr)) return false;
     // 20261013 ZJH Q10a-T4 相机同步：有就必须是对象，mode 只认 io（缺键 = 软触发并行）
+    // 20261014 ZJH Q10a 评审 A-M6：mode 也认 soft（= 并行软触发，同不写；写盘只在 io 时写）——原来显式写 soft 反而被拒；有段没 mode 照旧拒
     QJsonObject oSync;   // 20261013 ZJH sync 段
     if (!readObject(o, QStringLiteral("sync"), &oSync, pErr)) return false;
     if (!oSync.isEmpty()) {
         QString strMode;
         if (!readString(oSync, QStringLiteral("mode"), QStringLiteral("sync.mode"), &strMode, pErr)) return false;
-        if (strMode != QStringLiteral("io")) return fail(pErr, QCoreApplication::translate("AssemblyDef", "sync.mode 只认 io（硬触发同步）：「%1」").arg(strMode));
-        d.sync.bIo = true;
-        if (!readString(oSync, QStringLiteral("device"), QStringLiteral("sync.device"), &d.sync.strDevice, pErr)) return false;
-        if (!readInt(oSync, QStringLiteral("line"), QStringLiteral("sync.line"), &d.sync.nLine, pErr)) return false;
-        if (!readInt(oSync, QStringLiteral("pulseMs"), QStringLiteral("sync.pulseMs"), &d.sync.nPulseMs, pErr)) return false;
+        if (strMode == QStringLiteral("io")) {
+            d.sync.bIo = true;
+            if (!readString(oSync, QStringLiteral("device"), QStringLiteral("sync.device"), &d.sync.strDevice, pErr)) return false;
+            if (!readInt(oSync, QStringLiteral("line"), QStringLiteral("sync.line"), &d.sync.nLine, pErr)) return false;
+            if (!readInt(oSync, QStringLiteral("pulseMs"), QStringLiteral("sync.pulseMs"), &d.sync.nPulseMs, pErr)) return false;
+        } else if (strMode != QStringLiteral("soft")) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "sync.mode 只认 io（硬触发同步）或 soft（并行软触发）：「%1」").arg(strMode));
+        }
     }
     // 20261011 ZJH Q2a-T9 卡槽表：有就必须是对象数组
     if (o.contains(QStringLiteral("slots"))) {

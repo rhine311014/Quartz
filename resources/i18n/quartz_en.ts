@@ -1947,6 +1947,18 @@
             <translation>Round %1 · %2</translation>
         </message>
         <message>
+            <source>%1 没出帧</source>
+            <translation>%1 no frame</translation>
+        </message>
+        <message>
+            <source>出帧 %1</source>
+            <translation>Frame latency %1</translation>
+        </message>
+        <message>
+            <source>偏差 %1</source>
+            <translation>Skew %1</translation>
+        </message>
+        <message>
             <source>%1 · %2</source>
             <translation>%1 · %2</translation>
         </message>
@@ -2271,6 +2283,14 @@
             <translation>Robot</translation>
         </message>
         <message>
+            <source>并行软触发</source>
+            <translation>Parallel software trigger</translation>
+        </message>
+        <message>
+            <source>方案里没有 IO 设备：先在方案的 io 段配一台（视觉的输出线接全部相机的触发输入）</source>
+            <translation>The solution has no IO device: configure one in the solution's io section first (the vision output line goes to every camera's trigger input)</translation>
+        </message>
+        <message>
             <source>文本通道「%1」被「%2」与「%3」同时用：一条文本通道只给一个用处（一问一答与对端主动来的行会互相抢；机器人程序为每个用处开一个 socket）</source>
             <translation>Text channel "%1" is used by both "%2" and "%3": a text channel serves one use only (request / reply and lines the peer sends on its own would steal each other; the robot program opens one socket per use)</translation>
         </message>
@@ -2345,6 +2365,10 @@
         <message>
             <source>OPC UA 触发</source>
             <translation>OPC UA triggering</translation>
+        </message>
+        <message>
+            <source>IO 硬触发同步</source>
+            <translation>IO hardware sync</translation>
         </message>
         <message>
             <source>运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz</source>
@@ -2484,6 +2508,22 @@
         <message>
             <source>（已到总量限幅，扣不全）</source>
             <translation> (at the total limit, not fully subtracted)</translation>
+        </message>
+        <message>
+            <source>拍照：最近一拍没有戳出相机（图像来源是文件，或相机没在取流 / 正在预览）</source>
+            <translation>Shot: the latest shot triggered no camera (the image source is a file, or the cameras are not grabbing / are previewing)</translation>
+        </message>
+        <message>
+            <source>拍照 %1 个位置 · 最慢出帧 %2 · 偏差 %3</source>
+            <translation>Shot: %1 position(s) · slowest frame %2 · skew %3</translation>
+        </message>
+        <message>
+            <source> · %1 个没出帧</source>
+            <translation> · %1 gave no frame</translation>
+        </message>
+        <message>
+            <source>拍照：还没有（拍过一次才有节拍）</source>
+            <translation>Shot: none yet (timing appears after the first shot)</translation>
         </message>
         <message>
             <source>料偏差（料相对示教）</source>
@@ -4002,6 +4042,10 @@
             <translation>it captures images</translation>
         </message>
         <message>
+            <source>没出帧</source>
+            <translation>no frame</translation>
+        </message>
+        <message>
             <source>要动平台、拍照</source>
             <translation>it moves the stage and captures images</translation>
         </message>
@@ -4560,6 +4604,26 @@
             <translation>Unknown motion stage "%1"</translation>
         </message>
         <message>
+            <source>没有这种相机同步：%1</source>
+            <translation>No such camera sync: %1</translation>
+        </message>
+        <message>
+            <source>IO 设备「%1」不在方案里</source>
+            <translation>IO device "%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>输出线号不得为负</source>
+            <translation>The output line number must not be negative</translation>
+        </message>
+        <message>
+            <source>输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）</source>
+            <translation>Output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>脉宽要在 1–1000 ms</source>
+            <translation>The pulse width must be 1–1000 ms</translation>
+        </message>
+        <message>
             <source>没有这个触发来源：%1</source>
             <translation>No such trigger source: %1</translation>
         </message>
@@ -4642,6 +4706,14 @@
         <message>
             <source>机器人请求</source>
             <translation>Robot request</translation>
+        </message>
+        <message>
+            <source>硬触发同步的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台</source>
+            <translation>IO device "%1" for hardware sync is not in the solution: configure it in the solution's io section, or pick another one</translation>
+        </message>
+        <message>
+            <source>硬触发同步的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）</source>
+            <translation>Hardware sync output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
         </message>
         <message>
             <source>先按「下一步：生成主干」把工位建出来</source>
@@ -4958,6 +5030,10 @@
             <translation>an array of text</translation>
         </message>
         <message>
+            <source>sync.mode 只认 io（硬触发同步）或 soft（并行软触发）：「%1」</source>
+            <translation>sync.mode only accepts io (hardware sync) or soft (parallel software trigger): "%1"</translation>
+        </message>
+        <message>
             <source>运控平台（%1）的逻辑轴向必须全是 +1（物理方向在每根实轴的方向里；现在 X=%2、Y=%3、D=%4）</source>
             <translation>The logical axis signs of the motion stage (%1) must all be +1 (the physical directions are in each physical axis's direction; now X=%2, Y=%3, D=%4)</translation>
         </message>
@@ -5064,6 +5140,18 @@
         <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
+        </message>
+        <message>
+            <source>硬触发同步要选 IO 设备</source>
+            <translation>Hardware sync needs an IO device</translation>
+        </message>
+        <message>
+            <source>硬触发同步的输出线号不得为负（当前 %1）</source>
+            <translation>The hardware sync output line must not be negative (now %1)</translation>
+        </message>
+        <message>
+            <source>硬触发同步的脉宽要在 1–1000 ms（当前 %1）</source>
+            <translation>The hardware sync pulse width must be 1–1000 ms (now %1)</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识（guidePlace 引导对位 / place 贴装 / pick 只拾取）</source>
@@ -11322,6 +11410,10 @@
             <translation>Software-triggered station: while the line (PLC / communication / upstream station) is sending triggers, a production trigger arriving while the check holds this station is refused and one part is lost — stop the line before checking</translation>
         </message>
         <message>
+            <source>硬触发同步的工位：体检每拍都在同步线上打脉冲，线上全部相机都会出帧——同线正在等帧的生产工位会把它当成自己的帧，先停线再测</source>
+            <translation>Hardware-sync station: every check shot pulses the sync line and every camera on that line delivers a frame; a production station on the same line that is waiting for a frame would take it as its own, so stop the line before checking</translation>
+        </message>
+        <message>
             <source>相机「%1」还接着别的工位（%2）：它们在等帧时也会收下体检戳出来的那一帧</source>
             <translation>Camera "%1" also serves other stations (%2): any of them waiting for a frame will also take the frame triggered by the check</translation>
         </message>
@@ -12146,6 +12238,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
         </message>
         <message>
+            <source>工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里</source>
+            <translation>Station %1: IO device %2 used for hardware sync is not among the solution's IO devices</translation>
+        </message>
+        <message>
             <source>工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里</source>
             <translation>Station %1: the IO device %2 for the IO trigger is not among the recipe's IO devices</translation>
         </message>
@@ -12239,6 +12335,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1：IO 触发沿只认 RisingEdge / FallingEdge（当前 %2）</source>
             <translation>Station %1: the IO trigger edge must be RisingEdge / FallingEdge (currently %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：硬触发同步要指明 IO 设备（trigger.syncDevice）</source>
+            <translation>Station %1: hardware sync must name an IO device (trigger.syncDevice)</translation>
+        </message>
+        <message>
+            <source>工位 %1：同步输出线号不得为负（当前 %2）</source>
+            <translation>Station %1: the sync output line must not be negative (now %2)</translation>
+        </message>
+        <message>
+            <source>工位 %1：同步脉宽要在 1–1000 ms（当前 %2）</source>
+            <translation>Station %1: the sync pulse width must be 1–1000 ms (now %2)</translation>
         </message>
         <message>
             <source>工位 %1：结果信号要指明 IO 设备（outputs.device）</source>
@@ -13534,12 +13642,28 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 is previewing (inspection grabbing is detached)</translation>
         </message>
         <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
             <source>停止运行或正在重装，没有触发相机 %1</source>
             <translation>Stopped or reassembling; camera %1 was not triggered</translation>
         </message>
         <message>
             <source>相机 %1 的控制锁 %2 ms 内拿不到（正在重连）</source>
             <translation>Control lock of camera %1 not acquired within %2 ms (reconnecting)</translation>
+        </message>
+        <message>
+            <source>停止运行或正在重装，没有打同步脉冲（IO 设备 %1 输出 %2）</source>
+            <translation>Run stopped or the solution is being rebuilt: no sync pulse was sent (IO device %1 output %2)</translation>
+        </message>
+        <message>
+            <source>硬触发同步：IO 设备 %1 的输出 %2 没打出脉冲（%3）</source>
+            <translation>Hardware sync: IO device %1 could not pulse output %2 (%3)</translation>
+        </message>
+        <message>
+            <source>硬触发同步：相机的控制锁 %1 ms 内拿不到（正在重连），没有打同步脉冲（IO 设备 %2 输出 %3）</source>
+            <translation>Hardware sync: the camera control lock was not available within %1 ms (reconnecting), so no sync pulse was sent (IO device %2 output %3)</translation>
         </message>
         <message>
             <source>工位「%1」的图像来源没有出帧</source>
@@ -13947,6 +14071,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Station %1: IO input line %2 exceeds the %4 inputs of IO device %3</translation>
         </message>
         <message>
+            <source>工位 %1：硬触发同步指的 IO 设备 %2 没装配（方案 io.devices 里没有）</source>
+            <translation>Station %1: IO device %2 used for hardware sync is not assembled (it is not in the solution's io.devices)</translation>
+        </message>
+        <message>
+            <source>工位 %1：同步输出线 %2 超出 IO 设备 %3 的输出路数 %4</source>
+            <translation>Station %1: sync output line %2 exceeds the %4 outputs of IO device %3</translation>
+        </message>
+        <message>
             <source>工位 %1：结果信号指的 IO 设备 %2 没装配（方案 io.devices 里没有）</source>
             <translation>Station %1: the IO device %2 for result signals is not assembled (not in the recipe's io.devices)</translation>
         </message>
@@ -14071,6 +14203,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 control lock not acquired within %2 ms (reconnecting, starting/stopping or switching preview); trigger skipped</translation>
         </message>
         <message>
+            <source>相机 %1 的工位是 %2 触发，不是硬触发同步</source>
+            <translation>The station of camera %1 uses %2 trigger, not hardware sync</translation>
+        </message>
+        <message>
             <source>相机 %1 正在预览（检测取流已摘下），先停预览再触发</source>
             <translation>Camera %1 is previewing (inspection grab detached); stop the preview before triggering</translation>
         </message>
@@ -14081,6 +14217,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>相机 %1 的工位是 %2 触发，不接受软触发</source>
             <translation>Camera %1 stations use %2 trigger; software trigger not accepted</translation>
+        </message>
+        <message>
+            <source>相机 %1 的工位是硬触发同步：由同步线触发，不接受软触发</source>
+            <translation>The station of camera %1 uses hardware sync: it is triggered by the sync line and does not accept software triggers</translation>
+        </message>
+        <message>
+            <source>同步线（IO 设备 %1 输出 %2）上一个脉冲还没回到低电平（还要 %3 ms），这次不打</source>
+            <translation>The previous pulse on the sync line (IO device %1 output %2) has not returned low yet (%3 ms to go), so it is not pulsed this time</translation>
+        </message>
+        <message>
+            <source>硬触发同步的 IO 设备 %1 没装配</source>
+            <translation>IO device %1 for hardware sync is not assembled</translation>
         </message>
         <message>
             <source>相机 %1 拒绝软触发（没在取流或相机报错）</source>
@@ -16805,6 +16953,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Open the precision check page in setup mode: nine-step precision troubleshooting (golden sample → repeatability → … → resolution and backlash), exportable report</translation>
         </message>
         <message>
+            <source>最近一次拍照：几个位置、最慢的那个从被戳到帧到主机多久、各位置帧时刻差多少（并行软触发时约一次触发调用；硬触发同步时只剩传输的散布）</source>
+            <translation>The latest shot: how many positions, how long the slowest one took from being triggered to its frame reaching the host, and how far apart the frame times are (about one trigger call with the parallel software trigger; only the transfer spread with hardware sync)</translation>
+        </message>
+        <message>
             <source>品种</source>
             <translation>Product</translation>
         </message>
@@ -17682,6 +17834,22 @@ Not available now: %1</translation>
             <translation>Trigger source</translation>
         </message>
         <message>
+            <source>打同步脉冲的 IO 设备（方案 io 段里的）</source>
+            <translation>IO device that sends the sync pulse (from the solution's io section)</translation>
+        </message>
+        <message>
+            <source>输出 </source>
+            <translation>Output </translation>
+        </message>
+        <message>
+            <source>接相机触发输入的那根输出线（0 起）</source>
+            <translation>The output line wired to the camera trigger inputs (from 0)</translation>
+        </message>
+        <message>
+            <source>相机同步</source>
+            <translation>Camera sync</translation>
+        </message>
+        <message>
             <source>机器人请求</source>
             <translation>Robot request</translation>
         </message>
@@ -17784,6 +17952,16 @@ Not available now: %1</translation>
         <message>
             <source>拾取示教</source>
             <translation>Pick teach</translation>
+        </message>
+        <message>
+            <source>并行软触发：一拍的相机同时戳（各相机的帧时刻差约一次触发调用）。
+IO 硬触发同步：视觉的一根 IO 输出线接到全部相机的触发输入，上膛之后打一个脉冲、同一刻曝光——这根线只能由视觉驱动（别的触发源接在上面会被当成这一拍）；相机用哪根触发线在设备窗口配</source>
+            <translation>Parallel software trigger: the cameras of a shot are triggered at the same time (their frame times differ by about one trigger call).
+IO hardware sync: one IO output line of the vision system goes to every camera's trigger input; after arming, one pulse makes them expose at the same moment. Only the vision system may drive this line (another trigger source on it would be taken as this shot); set which trigger line each camera uses in the device window</translation>
+        </message>
+        <message>
+            <source>脉宽：相机认得到的最短宽度以上即可（缺省 5 ms）。同一根线两拍之间至少隔「脉宽 + 1 ms」，快相机把它调小</source>
+            <translation>Pulse width: anything above the shortest width the cameras recognise (default 5 ms). Two shots on the same line are at least "pulse width + 1 ms" apart, so make it small for fast cameras</translation>
         </message>
         <message>
             <source>记抓取位</source>
@@ -20111,6 +20289,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>IO trigger</translation>
         </message>
         <message>
+            <source>硬触发同步（装配向导里改）</source>
+            <translation>Hardware sync (change it in the assembly wizard)</translation>
+        </message>
+        <message>
             <source>（方案里没有）</source>
             <translation> (not in the recipe)</translation>
         </message>
@@ -20257,6 +20439,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。改了停手片刻就自动生效：先检查能不能装配，过了才写进方案并重装工位。IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。</source>
             <translation>Which camera each station uses and how it is triggered. When several stations share one camera their triggers must match (the camera has only one trigger setting). Changes take effect shortly after you stop editing: the assembly is checked first, and only then written to the recipe and the stations rebuilt. IO trigger: choose the IO device, input line and edge; result output: each record pulses the OK / NG line (not wired = no pulse).</translation>
+        </message>
+        <message>
+            <source>硬触发同步：IO 设备 %1 输出 %2（在装配向导「相机同步」里改）</source>
+            <translation>Hardware sync: IO device %1 output %2 (change it under "Camera sync" in the assembly wizard)</translation>
         </message>
         <message>
             <source>没有改动</source>
@@ -21899,6 +22085,10 @@ Rename anyway?</translation>
             <translation>IO trigger</translation>
         </message>
         <message>
+            <source>硬触发同步</source>
+            <translation>Hardware sync</translation>
+        </message>
+        <message>
             <source>工位：%1</source>
             <translation>Station: %1</translation>
         </message>
@@ -21917,6 +22107,14 @@ Rename anyway?</translation>
         <message>
             <source>等帧超时：%1 毫秒</source>
             <translation>Frame timeout: %1 ms</translation>
+        </message>
+        <message>
+            <source>同步线：IO 设备 %1 · 输出 %2 · 脉宽 %3 毫秒</source>
+            <translation>Sync line: IO device %1 · output %2 · pulse width %3 ms</translation>
+        </message>
+        <message>
+            <source>硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）</source>
+            <translation>Hardware sync is changed under "Camera sync" in the assembly wizard; the camera and timeout are changed in "Devices" on the top bar (changes take effect at once)</translation>
         </message>
         <message>
             <source>相机、触发与超时在顶栏「设备」里改（改了就生效）</source>
@@ -30931,6 +31129,10 @@ Click → back to Live</translation>
         <message>
             <source>IO 触发</source>
             <translation>IO trigger</translation>
+        </message>
+        <message>
+            <source>硬触发同步</source>
+            <translation>Hardware sync</translation>
         </message>
     </context>
     <context>

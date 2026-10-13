@@ -524,11 +524,13 @@ TEST_CASE("Q10a-T6 dashboard shot line: newest capture node with sub-steps gives
     assembly::AsmTraceEntry older;
     assembly::AsmTraceNode n1;
     n1.strNode = assembly::trunk::kCapTarget;
+    n1.nStartUs = 0;   // 20261014 ZJH Q10a 评审 B-I5：跑过（没跑的拍照节点不算）
     n1.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("目标1"), 100, 30000, true, QString()});
     older.vecNodes.push_back(n1);
     assembly::AsmTraceEntry newer;
     assembly::AsmTraceNode n2;
     n2.strNode = assembly::trunk::kCapObject;
+    n2.nStartUs = 0;
     n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象1"), 100, 12000, true, QString()});
     n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象2"), 600, 15000, true, QString()});
     n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象3"), 100, 0, false, QString()});
@@ -538,9 +540,46 @@ TEST_CASE("Q10a-T6 dashboard shot line: newest capture node with sub-steps gives
     n3.strNode = assembly::trunk::kAlignSolve;
     plain.vecNodes.push_back(n3);
     const QString str = asmShotSummary({older, newer, plain});
-    CHECK(str.contains(QStringLiteral("拍照 3 台")));
+    CHECK(str.contains(QStringLiteral("拍照 3 个位置")));   // 20261014 ZJH Q10a 评审 B-I6：数位置
     CHECK(str.contains(QStringLiteral("最慢出帧 15.0 ms")));
     CHECK(str.contains(QStringLiteral("偏差 3.5 ms")));
-    CHECK(str.contains(QStringLiteral("1 台没出帧")));
+    CHECK(str.contains(QStringLiteral("1 个没出帧")));
     CHECK(asmShotSummary({older}).contains(QStringLiteral("最慢出帧 30.0 ms")));
+}
+
+// 20261014 ZJH Q10a 评审 B-I5 / B-I6：看板「拍照」一行取最近跑过的那个拍照节点——一条追踪里拍目标后拍对象取拍对象；
+// 跑过但没有子步（一个都没戳出去 / 文件来源）就说没戳出，不往回找上一拍的好数据；门没放行（没跑）的拍照节点跳过
+TEST_CASE("Q10a review dashboard shot line: newest node that ran, even within one entry; no sub-steps says nothing was triggered; skipped nodes ignored") {
+    assembly::AsmTraceEntry good;   // 20261014 ZJH 早些时候的一拍好数据
+    assembly::AsmTraceNode g;
+    g.strNode = assembly::trunk::kCapTarget;
+    g.nStartUs = 0;
+    g.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("目标1"), 100, 12000, true, QString()});
+    good.vecNodes.push_back(g);
+    assembly::AsmTraceEntry full;   // 20261014 ZJH 一条全流程：拍目标（两台）→ 拍对象（一台）
+    assembly::AsmTraceNode t;
+    t.strNode = assembly::trunk::kCapTarget;
+    t.nStartUs = 0;
+    t.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("目标1"), 100, 12000, true, QString()});
+    t.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("目标2"), 100, 14000, true, QString()});
+    full.vecNodes.push_back(t);
+    assembly::AsmTraceNode o;
+    o.strNode = assembly::trunk::kCapObject;
+    o.nStartUs = 20000;
+    o.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象1"), 20100, 9000, true, QString()});
+    full.vecNodes.push_back(o);
+    const QString strFull = asmShotSummary({good, full});
+    CHECK(strFull.contains(QStringLiteral("拍照 1 个位置")));        // 20261014 ZJH 拍对象那一拍
+    CHECK(strFull.contains(QStringLiteral("最慢出帧 9.0 ms")));
+    assembly::AsmTraceEntry none;   // 20261014 ZJH 最近一拍拍照节点跑了、一个都没戳出去
+    assembly::AsmTraceNode e;
+    e.strNode = assembly::trunk::kCapObject;
+    e.nStartUs = 0;
+    none.vecNodes.push_back(e);
+    CHECK(asmShotSummary({good, none}).contains(QStringLiteral("没有戳出相机")));
+    assembly::AsmTraceEntry gated;  // 20261014 ZJH 门没放行：拍照节点没跑（nStartUs = −1）——往回找
+    assembly::AsmTraceNode s;
+    s.strNode = assembly::trunk::kCapObject;
+    gated.vecNodes.push_back(s);
+    CHECK(asmShotSummary({good, gated}).contains(QStringLiteral("最慢出帧 12.0 ms")));
 }

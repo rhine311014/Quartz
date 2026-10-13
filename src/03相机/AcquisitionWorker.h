@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QString>
 #include <atomic>   // 20261013 ZJH Q10a-T5b 门铃标志
+#include <functional>   // 20261014 ZJH Q10a 评审 A-I6 ③ 用例钩子
 
 class QTimer;   // 20260904 ZJH 前置声明足够：只在 .cpp 里 new，头文件不需要 QTimer 的完整定义（界面层头文件的同款写法）
 
@@ -38,6 +39,9 @@ public:
     // 原来靠 1 ms 精确定时器轮询：Qt 在 Windows 上的精确定时器用多媒体定时器，一个进程只有 16 个名额（实测），用完退回 10–15.6 ms 一跳，
     // 16 台相机时帧在 SPSC 里平均多躺 5–8 ms。调用前提：本对象与采集线程都活着（PluginCamera 只在插件产帧期间登记门铃）
     void ring();
+    // 20261014 ZJH Q10a 评审 A-I6 ③ 用例口子：每次排空取空之后调一次（空 = 不调）。只在没有采集线程时设 / 清（startGrab 之前设、stopGrab 之后清：
+    // 线程的起停给了先后关系，不用加锁）；生产代码不设
+    static void setDrainedHookForTest(std::function<void()> fn);
 
 private:
     // 20261013 ZJH Q10a-T5b 排空一次（采集线程上跑：门铃排队来的、兜底定时器来的都走这里）

@@ -520,3 +520,19 @@ TEST_CASE("Q10a-T1 fake camera: SimFrameDelayUs returns at once and delivers the
     CHECK(st.nFree == st.nTotal);         // 20261013 ZJH 块一块不漏
     cam.close();
 }
+
+// 20261014 ZJH Q10a 评审 A-M16：假相机的两个时间模型参数也有描述（设备窗口的参数表要列得出来）
+TEST_CASE("Q10a review fake camera: SimTriggerCallUs and SimFrameDelayUs have feature info") {
+    CameraSpec spec = fakeSpec(4);
+    spec.mapFeatures.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("1500"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    FeatureInfo fi;
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("SimFrameDelayUs"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("int"));
+    CHECK(fi.strValue == QStringLiteral("1500"));
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("SimTriggerCallUs"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strValue == QStringLiteral("0"));
+    cam.close();
+}

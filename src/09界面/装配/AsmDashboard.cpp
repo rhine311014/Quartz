@@ -236,7 +236,8 @@ void AsmDashboard::buildUi() {
     m_pGoldenResult = wrapLabel(m_pBody);   // 20261012 ZJH Q6-T7：金标巡检的结论（折行，不撑宽；一直留着）
     pBody->addWidget(m_pGoldenResult);
     m_pShot = wrapLabel(m_pBody);           // 20261013 ZJH Q10a-T6 「拍照」一行（追踪变了才刷）
-    m_pShot->setToolTip(tr("最近一次拍照：几台相机、最慢那台从被戳到帧到主机多久、各台帧时刻差多少（软触发并行时约一次触发调用；硬触发同步时只剩传输的散布）"));
+    // 20261014 ZJH Q10a 评审 B-I6 / B-M8：数位置；叫法统一成「并行软触发」
+    m_pShot->setToolTip(tr("最近一次拍照：几个位置、最慢的那个从被戳到帧到主机多久、各位置帧时刻差多少（并行软触发时约一次触发调用；硬触发同步时只剩传输的散布）"));
     m_pShot->setText(asmShotSummary({}));
     pBody->addWidget(m_pShot);
     auto* pProdRow = new QHBoxLayout();
@@ -406,6 +407,7 @@ void AsmDashboard::setStation(const QString& strStation, const assembly::Assembl
         m_nTraceRev = ~0ULL;
         m_vecRecentSeq.clear();
         m_pRecent->clear();
+        m_pShot->setText(asmShotSummary({}));   // 20261014 ZJH Q10a 评审 B-M5：拍照一行也跟着工位清（下一次取追踪再填）
         m_vecTplRows.clear();
         // 20261012 ZJH 评审 B-M9：巡检结论跟着工位走——显示这个工位上一次的（没巡检过空着；正在巡检的那个说「巡检中」）
         if (m_bPatrolling && m_strPatrolStation == strStation) {
