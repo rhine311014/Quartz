@@ -2,6 +2,18 @@
 
 ## [2026-10-13]
 
+### 12:44 - Q10a-T2 并行软触发
+- **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`, `src/tests/TestSolutionAssemblerAlign.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 装配器加 triggerCameras：一拍多台相机控制锁只拿一次，锁里逐台做原 triggerCamera 的预检（抽成 triggerableLocked 两处共用），通过的交给专用触发线程池（线程常驻、不过期）同时戳——全部任务就位再一起放行、全部戳完才放锁；只有一台时在调用线程戳。逐台交回成败、戳前时刻与原因。用例 3 条：8 台每台触发调用阻塞 20 ms，并行时戳前时刻散布 < 20 ms、整个调用 < 100 ms（串行要 ≥ 160 ms），8 个工位都拿到帧；预检不过的相机（没有、工位是连续模式）单独失败说原因、别的照戳；与断线重连并发不崩不死锁、每次都有确定结果。变异 3 处全红（逐台串行、预检原因不写、不记戳前时刻）；全量 3392 / 3392。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 12:44 - Q10a-T1 假相机的时间模型
+- **修改文件**: `src/03相机/插件/假相机/FakeCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（新增）, `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（新增）, `docs/superpowers/research/2026-10-13-q10-code-survey.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q10a 开工（设计 R1–R8、计划 T1–T7、摸底入库）。假相机插件加两个参数（缺省 0 = 原行为）：SimTriggerCallUs = 软触发调用本身阻塞多久（模拟 GigE 软触发一次往返）；SimFrameDelayUs > 0 = 软触发只登记、马上返回，由延时产帧线程在这么久之后产帧（模拟曝光 + 传输），取流时不许改（两个生产者），停取流时没产的作废、重起取流也不会补出来。等待用「大头睡、最后 2 ms 自旋」，免得 1 ms 级的模拟时长被计时器粒度睡成十几毫秒。用例 2 条；变异 4 处全红（触发调用不阻塞、延时照同步产、停取流不清登记、取流时也能改延时）；全量 3392 / 3392。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ### 12:05 - Q9c 评审修正第 2 批与收尾
 - **修改文件**: `src/09界面/装配/AsmInspector.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`、`AsmDashboard.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardModel.cpp`、`AsmWizardPage.h/.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmRuntime.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-…md`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`2026-10-13-quartz-q9c-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-pick-teach.png`
 - **修改类型**: 修改 / 新增

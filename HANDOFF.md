@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-13 12:05
+> 保存时间: 2026-10-13 12:25
+> 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍开工（工作树 q10a-sync-capture，从 Q9c 收尾 b711bb5 开）。见第 00000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装引导全部完成（T1–T7 + 整分支评审修正两批 a8da5f5 / 收尾提交），叠在 Q9b 分支上、未合 main；下一步 Q10a（同步采集与节拍）。见第 0000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q9c 评审修正第 1 批（内核：A 线全部 + B-S2 内核侧）完成并提交，全量 3383 / 3383；第 2 批（界面）补丁已写好待打。见第 0000000000000000000000000000 节「进度」「下一步」。
 > 触发原因（最新）: 用户 10-13 08:04「暂停所有计划保存进度」「暂停所有 agent」——Q9c 停在 T6b（补丁在工作区未提交、变异 34/38 全红、N3–N6 没跑），后台变异已停、无残留进程、源码已还原。见第 0000000000000000000000000000 节「进度」「下一步」。
@@ -59,6 +60,17 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000. Q10a 多相机同步采集与节拍——进行中，叠在 Q9c 分支上、还没合进 main
+
+- 工作树 `.claude/worktrees/q10a-sync-capture`，分支 `worktree-q10a-sync-capture`（从 `worktree-q9c-pick-place` 的 `b711bb5` 开；git worktree add 写绝对路径）；
+  设计 `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（R1–R8）、计划 `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（T1–T7）、
+  摸底 `docs/superpowers/research/2026-10-13-q10-code-survey.md`（Q10 三段共用，A–I）。
+- 台账 `.superpowers/sdd/2026-10-13-q10a-sync-capture/progress.md`（git 忽略）；辅助脚本在 `.tmp_test/q10a/`（从会话草稿 helpers 装进来；build.py / build_clean.py 已改成以构建 rc 退出，变异用 mut_runner_multi.py）。
+- 口径：Q10 拆三段 a 同步采集与节拍 → b 随动安装与眼在手上 → c 采集序列。Q10a：控制锁拿一次、每台相机一条常驻触发线程同时戳（并行软触发）；新触发模式 HwSync（工位侧等上膛、相机侧硬触发、视觉 IO 输出打脉冲）；
+  逐位置「触发 → 出帧」时延、一拍偏差与整拍耗时（运行期统计，不落盘）；假相机加 SimTriggerCallUs / SimFrameDelayUs；16 台假相机满载基准走真取帧链路。
+- 进度：开工检查做完（cmake --preset vs2026、全目标构建 0 错误、全量基线见台账）；设计、计划已写。下一步 T1（假相机的时间模型）。
+- 下一步：按计划 T1 → T7；每个任务 TDD + 变异（构建 rc 逐条核，锚点取整行）+ 全量 + DEVLOG + 显式路径提交。
 
 ## 0000000000000000000000000000. Q9c 拾取 / 贴装引导——**全部完成（T1–T7 + 整分支评审修正两批），叠在 Q9b 分支上、还没合进 main**
 

@@ -21,6 +21,7 @@
 #include <QPair>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>          // 20261013 ZJH Q10a-T2：并行软触发的专用触发线程池（线程常驻）
 #include <QVector>
 #include <functional>
 #include <map>
@@ -181,6 +182,18 @@ public:
     // 约定：被对位引擎这样触发的相机，引擎是它唯一的触发者（插件相机「只许一条触发线程」）——别再给这些工位接 IO 沿或界面单次触发
     // 20261006 ZJH P1-4D：pbLockBusy 同 setCameraFeatureTransient
     bool triggerCamera(const QString& strCamera, int nLockWaitMs, QString* pErr, bool* pbLockBusy = nullptr);
+    // 20261013 ZJH Q10a-T2 一台相机这一拍触发的结果
+    struct CameraFireResult {
+        QString strCamera;       // 相机名（与请求名单同序）
+        bool    bOk = false;     // 戳出去了
+        qint64  nTrigUs = 0;     // 戳之前那一刻（主机单调时钟，foundation::nowUs；没戳 = 0）
+        QString strErr;          // 没戳出去的原因（已翻译）
+    };
+    // 20261013 ZJH Q10a-T2（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §1、裁定 Q10a-R1）：一拍多台相机一起戳——
+    // 控制锁拿一次，锁里逐台做 triggerCamera 的预检，通过的交给专用触发线程池同时戳（全部就位再一起放行），全部回来才放锁；只有一台时在调用线程戳。
+    // 返回假 = nLockWaitMs 内拿不到锁（*pbLockBusy 置真、*pOut 不动、一台都没戳）；返回真时 *pOut 与 lstCameras 同序逐台给结果（名单去重是调用方的事）。
+    // 约定同 triggerCamera：这些相机的唯一触发者是调用方（每台相机同一时刻只有一条线程在戳）
+    bool triggerCameras(const QStringList& lstCameras, int nLockWaitMs, QVector<CameraFireResult>* pOut, bool* pbLockBusy = nullptr);
     // 20261006 ZJH P1-4D：带时限的控制锁内读参（位置端口记曝光 / 增益基准用；cameraFeature 是死等锁的版本，引擎线程上不能用）。
     // nLockWaitMs 内拿不到锁返回假并置 *pbLockBusy；其余同 cameraFeature
     bool cameraFeatureTimed(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr, int nLockWaitMs,
@@ -227,6 +240,9 @@ private:
     bool startPreviewLocked(const QString& strCamera, QString* pErr);   // 20260929 ZJH M9 C4：按 m_mapPreview 里的回调起预览取流（TriggerMode=Off）
     void stopCameraLocked(const QString& strCamera);
     void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
+    // 20261013 ZJH Q10a-T2：triggerCamera / triggerCameras 共用的预检（调用方已持控制锁）：相机在、不在预览、有消费工位、是等触发的模式。
+    // 通过返回相机指针；不通过返回空并写 *pErr（已翻译）
+    vision::ICamera* triggerableLocked(const QString& strCamera, QString* pErr);
     // 20260905 ZJH S2-b Task 2：startAll() 成功之后调用一次，建 CameraSupervisor 并把每台相机 add() 进去、
     // 接上状态回调，再 start() 巡检线程。私有——外部不需要单独调它，生命周期完全由 startAll()/stopAll() 管理，
     // 见 .cpp 实现与 stopAll() 里"先停监视器"那段的死锁审计注释
@@ -306,6 +322,9 @@ private:
     QSet<QString>                                                m_setTowerAlarms;   // 组合根转来的报警来源（重建塔灯时重新点上）；只在控制线程读写
     std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
+    // 20261013 ZJH Q10a-T2：并行软触发的专用线程池（线程常驻、不过期；最多 32 条）。只在 triggerCameras 里用，且那里等全部任务回来才返回——
+    // 任务不会活过调用，所以生命周期不需要另外管（析构时池自己等空闲线程退出）
+    QThreadPool                                                   m_triggerPool;
     // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）
     std::map<QString, PreviewFrameFn>                             m_mapPreview;
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住

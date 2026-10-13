@@ -13,8 +13,10 @@
 #include <QJsonObject>
 #include <QMutex>
 #include <QThread>
+#include <algorithm>   // 20261013 ZJH Q10a-T2：std::min / std::max
 #include <atomic>
 #include <functional>
+#include <limits>      // 20261013 ZJH Q10a-T2：std::numeric_limits
 #include <memory>
 #include <vector>
 
@@ -109,6 +111,26 @@ RunRequest armOnly(quint64 nId) {
     req.bFire = false;
     req.nTimeoutMs = 30000;
     return req;
+}
+
+// 20261013 ZJH Q10a-T2：nCams 台假相机 Cam1..CamN（小图，SimTriggerCallUs = 触发调用阻塞多久），各喂一个软触发的位置工位「位置k」；
+// eModeLast = 最后一个工位的触发模式（用例造一台不接受软触发的相机）
+Solution multiFakeSolution(int nCams, const QString& strCallUs, TriggerMode eModeLast = TriggerMode::Software) {
+    Solution solution = Solution::makeEmpty(QStringLiteral("Q10a"));
+    for (int k = 1; k <= nCams; ++k) {
+        QJsonObject camJson;
+        camJson.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        camJson.insert(QStringLiteral("poolBlocks"), 8);
+        QJsonObject feats;
+        feats.insert(QStringLiteral("Width"), QStringLiteral("64"));
+        feats.insert(QStringLiteral("Height"), QStringLiteral("48"));
+        feats.insert(QStringLiteral("SimTriggerCallUs"), strCallUs);
+        camJson.insert(QStringLiteral("features"), feats);
+        solution.cameras.insert(QStringLiteral("Cam%1").arg(k), camJson);
+        solution.stations.push_back(alignStation(QStringLiteral("位置%1").arg(k), QStringLiteral("Cam%1").arg(k),
+                                                 k == nCams ? eModeLast : TriggerMode::Software));
+    }
+    return solution;
 }
 
 double featureOf(SolutionAssembler& assembler, const char* szKey) {
@@ -318,4 +340,129 @@ TEST_CASE("S-RT-02 拆工位钩子：stopAll 与 build 开头、拆工位之前�
     REQUIRE(box.count() == 2);
     CHECK(box.at(1).nReqId == 78);
     CHECK(box.at(1).outcome == RunOutcome::Aborted);
+}
+
+// 20261013 ZJH Q10a-T2（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §1、裁定 Q10a-R1）：一拍 8 台相机一起戳。
+// 每台的触发调用阻塞 20 ms（模拟 GigE 软触发一次往返）：逐台串行戳，第 8 台要等 ≥ 140 ms 才被戳到、整个调用 ≥ 160 ms；
+// 并行时 8 台的戳前时刻散布不到一次调用、整个调用远小于 160 ms；8 个工位都拿到帧
+TEST_CASE("Q10a-T2 triggerCameras fires the cameras of one shot together: 8 fake cameras with a 20 ms trigger call spread less than one call") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(8, QStringLiteral("20000"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QStringList lstCams;                              // 20261013 ZJH 这一拍的相机
+    std::vector<std::unique_ptr<ReplyBox>> vecBox;    // 20261013 ZJH 各工位的回复
+    for (int k = 1; k <= 8; ++k) {
+        lstCams << QStringLiteral("Cam%1").arg(k);
+        vecBox.push_back(std::make_unique<ReplyBox>());
+        StationRunner* pRunner = assembler.runner(QStringLiteral("位置%1").arg(k));
+        REQUIRE(pRunner);
+        REQUIRE_MESSAGE(pRunner->requestRun(armOnly(100 + k), vecBox.back()->fn(), &strErr), strErr.toStdString());
+    }
+    QVector<SolutionAssembler::CameraFireResult> vecRes;
+    bool bBusy = true;
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(assembler.triggerCameras(lstCams, 1000, &vecRes, &bBusy));
+    const qint64 nCallMs = t.elapsed();   // 20261013 ZJH 整个调用
+    CHECK_FALSE(bBusy);
+    REQUIRE(vecRes.size() == 8);
+    qint64 nMin = std::numeric_limits<qint64>::max();   // 20261013 ZJH 最早的戳前时刻
+    qint64 nMax = 0;                                     // 20261013 ZJH 最晚的
+    for (int k = 0; k < 8; ++k) {
+        INFO("camera " << k + 1 << ": " << vecRes[k].strErr.toStdString());
+        CHECK(vecRes[k].strCamera == lstCams.at(k));
+        CHECK(vecRes[k].bOk);
+        CHECK(vecRes[k].nTrigUs > 0);
+        nMin = std::min(nMin, vecRes[k].nTrigUs);
+        nMax = std::max(nMax, vecRes[k].nTrigUs);
+    }
+    INFO("spread us = " << nMax - nMin << ", call ms = " << nCallMs);
+    CHECK(nMax - nMin < 20000);   // 20261013 ZJH 散布不到一次触发调用（串行 ≥ 140 ms）
+    CHECK(nCallMs < 100);         // 20261013 ZJH 串行 ≥ 160 ms
+    for (int k = 0; k < 8; ++k) {
+        REQUIRE(waitFor([&] { return vecBox[static_cast<std::size_t>(k)]->count() >= 1; }, 5000));
+        CHECK(vecBox[static_cast<std::size_t>(k)]->at(0).outcome == RunOutcome::Done);
+    }
+    assembler.stopAll();
+}
+
+// 20261013 ZJH Q10a-T2：预检不过的相机单独失败、说原因，别的照戳——方案里没有的相机、工位不是等触发模式（连续）的相机
+TEST_CASE("Q10a-T2 triggerCameras: a camera failing the precheck fails alone with its reason, the others still fire") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(3, QStringLiteral("0"), TriggerMode::Continuous);   // 20261013 ZJH Cam3 的工位是连续模式
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    ReplyBox box1, box2;
+    REQUIRE_MESSAGE(assembler.runner(QStringLiteral("位置1"))->requestRun(armOnly(201), box1.fn(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.runner(QStringLiteral("位置2"))->requestRun(armOnly(202), box2.fn(), &strErr), strErr.toStdString());
+    QVector<SolutionAssembler::CameraFireResult> vecRes;
+    REQUIRE(assembler.triggerCameras({QStringLiteral("Cam1"), QStringLiteral("CamX"), QStringLiteral("Cam2"), QStringLiteral("Cam3")}, 1000, &vecRes));
+    REQUIRE(vecRes.size() == 4);
+    CHECK(vecRes[0].bOk);
+    CHECK_FALSE(vecRes[1].bOk);
+    CHECK(vecRes[1].strErr.contains(QStringLiteral("不存在")));
+    CHECK(vecRes[1].nTrigUs == 0);
+    CHECK(vecRes[2].bOk);
+    CHECK_FALSE(vecRes[3].bOk);
+    CHECK(vecRes[3].strErr.contains(QStringLiteral("不接受软触发")));
+    REQUIRE(waitFor([&] { return box1.count() >= 1 && box2.count() >= 1; }, 5000));
+    CHECK(box1.at(0).outcome == RunOutcome::Done);
+    CHECK(box2.at(0).outcome == RunOutcome::Done);
+    assembler.stopAll();
+}
+
+// 20261013 ZJH Q10a-T2：并行戳与断线重连串行（同一把控制锁）：两条线程并发，不崩、不死锁、每次都有确定结果（拿到锁 = 逐台给结果；拿不到 = 锁忙），之后照常出帧
+TEST_CASE("Q10a-T2 triggerCameras and reconnects run serially on the control lock: no crash, no deadlock, every call has a definite result") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(3, QStringLiteral("0"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    const QStringList lstCams{QStringLiteral("Cam1"), QStringLiteral("Cam2"), QStringLiteral("Cam3")};
+    std::atomic<int> nCalls{0}, nBusy{0};   // 20261013 ZJH 拿到锁的次数 / 锁忙的次数
+    std::unique_ptr<QThread> pTrigger(QThread::create([&] {
+        for (int i = 0; i < 200; ++i) {
+            QVector<SolutionAssembler::CameraFireResult> vecRes;
+            bool bBusy = false;
+            if (assembler.triggerCameras(lstCams, 20, &vecRes, &bBusy)) {
+                if (vecRes.size() == 3) nCalls.fetch_add(1);
+            } else if (bBusy) {
+                nBusy.fetch_add(1);
+            }
+            QThread::usleep(200);
+        }
+    }));
+    pTrigger->start();
+    for (int i = 0; i < 10; ++i) {   // 20261013 ZJH 主线程同时反复重连 Cam2（持同一把控制锁）
+        QString strRestartErr;
+        CHECK_MESSAGE(assembler.restartCamera(QStringLiteral("Cam2"), &strRestartErr), strRestartErr.toStdString());
+        QThread::msleep(3);
+    }
+    REQUIRE(pTrigger->wait(30000));                // 20261013 ZJH 不死锁
+    CHECK(nCalls.load() + nBusy.load() == 200);    // 20261013 ZJH 每次都有确定结果
+    CHECK(nCalls.load() > 0);
+    // 20261013 ZJH 之后照常：三个工位上膛、一起戳、都拿到帧
+    std::vector<std::unique_ptr<ReplyBox>> vecBox;
+    for (int k = 1; k <= 3; ++k) {
+        vecBox.push_back(std::make_unique<ReplyBox>());
+        StationRunner* pRunner = assembler.runner(QStringLiteral("位置%1").arg(k));
+        REQUIRE(pRunner);
+        ReplyBox* pBox = vecBox.back().get();
+        REQUIRE(waitFor([&] { return pRunner->requestRun(armOnly(300 + k), pBox->fn(), &strErr); }, 3000));
+    }
+    QVector<SolutionAssembler::CameraFireResult> vecRes;
+    REQUIRE(assembler.triggerCameras(lstCams, 1000, &vecRes));
+    for (const auto& r : vecRes) CHECK_MESSAGE(r.bOk, r.strErr.toStdString());
+    for (auto& pBox : vecBox) {
+        ReplyBox* pB = pBox.get();
+        REQUIRE(waitFor([pB] { return pB->count() >= 1; }, 5000));
+        CHECK(pB->at(pB->count() - 1).outcome == RunOutcome::Done);
+    }
+    assembler.stopAll();
 }

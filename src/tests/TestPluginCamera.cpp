@@ -455,3 +455,68 @@ TEST_CASE("M9 C5 运行计数上提到接口：插件相机的 runCounters 与 s
     CHECK_FALSE(simIface.runCounters(&rc));
     CHECK(simIface.isConnected());
 }
+
+// 20261013 ZJH Q10a-T1（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R5）：假相机的时间模型——
+// SimTriggerCallUs = 软触发调用本身阻塞多久（模拟 GigE 软触发一次往返），帧照旧在调用线程上同步产出
+TEST_CASE("Q10a-T1 fake camera: SimTriggerCallUs blocks the softTrigger call itself and the frame is still produced synchronously") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("SimTriggerCallUs"), QStringLiteral("30000"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("SimTriggerCallUs"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("30000"));
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(cam.softTrigger());
+    const qint64 nCallMs = t.elapsed();   // 20261013 ZJH 触发调用耗时
+    CHECK(nCallMs >= 29);
+    RawFrame raw;
+    CHECK(cam.popRaw(&raw));              // 20261013 ZJH 同步产帧：调用返回时帧已在 SPSC
+    if (raw.pBlock) cam.pool()->release(raw.pBlock);
+    cam.stopGrab();
+    cam.close();
+}
+
+// 20261013 ZJH Q10a-T1：SimFrameDelayUs > 0 时软触发只登记、马上返回，帧在延时之后由插件的产帧线程产出（模拟曝光 + 传输）；
+// 取流时不许改它（改了会出现两个生产者）；停取流时没产的作废（不产帧、块不漏）
+TEST_CASE("Q10a-T1 fake camera: SimFrameDelayUs returns at once and delivers the frame after the delay; stopping the grab drops what is pending") {
+    CameraSpec spec = fakeSpec(4);
+    spec.mapFeatures.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("60000"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    CHECK_FALSE(cam.setFeature(QStringLiteral("SimFrameDelayUs"), QStringLiteral("0"), &strErr));   // 20261013 ZJH 取流时拒
+    const qint64 nTrigUs = quartz::foundation::nowUs();
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(cam.softTrigger());
+    CHECK(t.elapsed() < 20);              // 20261013 ZJH 立刻返回
+    RawFrame raw;
+    CHECK_FALSE(cam.popRaw(&raw));        // 20261013 ZJH 帧还没到
+    bool bGot = false;
+    while (t.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(2);
+    REQUIRE(bGot);
+    const qint64 nLatencyUs = raw.nTsUs - nTrigUs;   // 20261013 ZJH 触发 → 帧到达主机
+    INFO("latency us = " << nLatencyUs);
+    CHECK(nLatencyUs >= 55000);
+    CHECK(nLatencyUs < 1000000);
+    cam.pool()->release(raw.pBlock);
+    // 20261013 ZJH 再戳一下就停取流：登记的那一笔作废——再起取流也不会冒出这一帧
+    REQUIRE(cam.softTrigger());
+    cam.stopGrab();
+    QThread::msleep(150);
+    CHECK_FALSE(cam.popRaw(&raw));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    QThread::msleep(150);
+    CHECK_FALSE(cam.popRaw(&raw));        // 20261013 ZJH 停取流前登记的那一笔不会在重起之后补出来
+    cam.stopGrab();
+    const quartz::foundation::BlockPoolStats st = cam.pool()->stats();
+    CHECK(st.nFree == st.nTotal);         // 20261013 ZJH 块一块不漏
+    cam.close();
+}
