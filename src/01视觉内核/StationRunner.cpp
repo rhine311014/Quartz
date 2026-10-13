@@ -148,6 +148,7 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
         // 不会出现工作线程读到旧的 m_bStop=false、在这里置真之后又把它复位成假的交错
         QMutexLocker reqLock(&m_reqMutex);   // 20261005 ZJH 请求锁（与工作线程的复位互斥）
         m_bRunAbort.store(true);   // 20261005 ZJH 本轮中止：正在跑的那一轮协作退出
+        m_condArmed.wakeAll();     // 20261013 ZJH Q10a-T5b 空闲等上膛的工作线程当场醒来看停机
     }
     m_pQueue->stop();                         // 唤醒卡在 pop 里的工作线程
     std::unique_ptr<foundation::WorkerHost> pHost;
@@ -212,6 +213,7 @@ bool StationRunner::softTrigger(quint64 nPartNo) {
         m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);   // 20261011 ZJH 先写截止
         m_nPendingPartNo.store(nPartNo);   // 20261011 ZJH 再写件号
         m_bWaitingFrame.store(true);       // 20261011 ZJH 最后置等帧位：并发调用只有一个赢家，不会双发触发
+        m_condArmed.wakeAll();             // 20261013 ZJH Q10a-T5b 叫醒空闲的工作线程
     }
     // 20260929 ZJH M9 C6c：多帧采集工位——触发只登记「要跑一组」（截止、件号、等帧位上面都写好了），不直接戳相机：
     // 整组的改参 / 触发 / 收帧在工作线程上按步走（runCaptureSequence）
@@ -330,7 +332,14 @@ void StationRunner::applyPendingParams() {
 void StationRunner::loopOnce() {
     applyPendingParams();
     const bool bSoftware = waitsForTrigger(m_def.trigger);   // 20260929 ZJH M9 C6b：Io 同软触发——没触发不取帧、带超时
-    if (bSoftware && !m_bWaitingFrame.load()) { QThread::msleep(5); return; }   // 20260903 ZJH 没触发就不取帧；小睡让出 CPU
+    // 20260903 ZJH 没触发就不取帧；小睡让出 CPU
+    // 20261013 ZJH Q10a-T5b（裁定 Q10a-R9）：小睡改成「等上膛」——上膛 / 停机当场叫醒，最多睡 5 ms（照旧回事件循环看停止、应用改参）。
+    // 原来 msleep(5)：上膛落在小睡中间要等它睡完（系统时钟 15.6 ms 一跳时十几毫秒），快相机几毫秒就出帧，这段直接加进整拍
+    if (bSoftware && !m_bWaitingFrame.load()) {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261013 ZJH 与上膛同一把锁：锁里再看一眼，锁外刚发生的上膛不会漏
+        if (!m_bWaitingFrame.load() && !m_bStop.load()) m_condArmed.wait(&m_reqMutex, 5);
+        return;
+    }
     if (bSoftware && !m_def.vecCaptureSteps.isEmpty()) { runCaptureSequence(); return; }   // 20260929 ZJH M9 C6c：多帧采集工位触发后按步拍一组
     abi::FramePtr pFrame;
     if (m_pQueue->pop(pFrame, 50)) {
@@ -749,6 +758,7 @@ bool StationRunner::requestRun(const RunRequest& req, RunReplyFn fnReply, QStrin
         run.nArmTsUs = foundation::nowUs();                                          // 20261005 ZJH 上膛时刻：早于它到达的帧一律是陈帧
         run.nDeadlineUs = run.nArmTsUs + static_cast<qint64>(nTimeoutMs) * 1000;   // 20261005 ZJH 等帧截止
         m_optArmed = std::move(run);                                                 // 20261005 ZJH 存进上膛表
+        m_condArmed.wakeAll();                                                       // 20261013 ZJH Q10a-T5b 上膛完整了：叫醒空闲的工作线程
     }
     if (!req.bFire) return true;   // 20261005 ZJH 只上膛：由调用方统一戳相机（共用相机一帧多站）或之后 fireTrigger()
     if (!fn || fn()) return true;  // 20261005 ZJH 没装触发函数（帧由别处送，同 softTrigger 的口径）或触发成功

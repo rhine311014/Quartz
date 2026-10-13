@@ -9,6 +9,7 @@
 #include "WorkerHost.h"
 #include <QElapsedTimer>
 #include <QString>
+#include <atomic>   // 20261013 ZJH Q10a-T5b 门铃标志
 
 class QTimer;   // 20260904 ZJH 前置声明足够：只在 .cpp 里 new，头文件不需要 QTimer 的完整定义（界面层头文件的同款写法）
 
@@ -32,8 +33,15 @@ public:
     // 20260904 ZJH WorkerHost::stop() 通过队列把这个调用投给工作线程自己执行（见 WorkerHost.cpp），
     // 在这里停表保证：调用返回后，这条工作线程不会再有新的 timeout 事件被排进队列
     void onStopping() override;
+    // 20261013 ZJH Q10a-T5b 门铃（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R9）：
+    // 插件回调线程推完 SPSC 调它，叫醒采集线程来排空——任意线程可调、不阻塞；已经有一次排空在排队就不再排（合并）。
+    // 原来靠 1 ms 精确定时器轮询：Qt 在 Windows 上的精确定时器用多媒体定时器，一个进程只有 16 个名额（实测），用完退回 10–15.6 ms 一跳，
+    // 16 台相机时帧在 SPSC 里平均多躺 5–8 ms。调用前提：本对象与采集线程都活着（PluginCamera 只在插件产帧期间登记门铃）
+    void ring();
 
 private:
+    // 20261013 ZJH Q10a-T5b 排空一次（采集线程上跑：门铃排队来的、兜底定时器来的都走这里）
+    void drain();
     // 20260904 ZJH 节流后的 beat：Task 5 评审 M5——原来定时器每 1ms tick 都无条件 beat()，与 SDK 回调线程
     // 「每帧 beat」争用 Watchdog 内部同一把全局锁，1000 次/秒纯属浪费；改成至多每 200ms 真正打一次看门狗。
     // 同时也是 Task 5 评审 C1 修复的一部分：排空长队列时循环内部每次迭代都调这个函数，内部节流决定要不要
@@ -45,6 +53,7 @@ private:
     ICamera::FrameHandler   m_handler;  // 20260904 ZJH 构造时整份拷入的独立副本，可能为空（见 onStarted 里的排空分支）
     QTimer*                 m_pTimer = nullptr;   // 20260904 ZJH 归工作线程所有（parent=this），onStarted 里 new、onStopping 里 stop；对象本身随 WorkerHost 收尾时的 deleteLater 一起析构，不需要手动 delete
     QElapsedTimer            m_beatTimer;          // 20260904 ZJH 配合 beatIfDue() 节流；默认构造是 invalid，第一次调用必打一次
+    std::atomic<bool>        m_bDrainPosted{false};   // 20261013 ZJH Q10a-T5b 已经有一次排空在排队（门铃合并用；排空开头先清）
 };
 
 }

@@ -8,6 +8,11 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <atomic>
+#include <vector>               // 20261013 ZJH Q10a-T5b 占住的多媒体定时器编号
+#include "Clock.h"              // 20261013 ZJH Q10a-T5b nowUs：量回调到达 → 交给处理器
+#ifdef _WIN32
+#include <windows.h>            // 20261013 ZJH Q10a-T5b LoadLibraryW / GetProcAddress（winmm 的 timeSetEvent）
+#endif
 
 using namespace quartz::vision;
 using namespace quartz::abi;   // 20260905 ZJH 终审修复波（I3）新用例：FramePtr/TriggerSource，与 TestSolutionAssembler.cpp 同款写法
@@ -225,4 +230,92 @@ TEST_CASE("插件相机的 RawFrame 经 buildFrame 变成 Frame：零拷贝、�
     CHECK(stPool.nUsed == 0);
 
     cam.close();
+}
+
+#ifdef _WIN32
+namespace {
+// 20261013 ZJH Q10a-T5b：占满本进程的多媒体定时器名额（timeSetEvent，一个进程最多 16 个，实测）。Qt 6.10 的 PreciseTimer 在 Windows 上靠它
+// （qeventdispatcher_win.cpp registerTimer），名额用完就退回普通窗口定时器（最少 10 ms、按系统时钟 15.6 ms 一跳）——
+// 16 台相机各开一个 1 ms 精确定时器轮询取帧时，第 16 台起就是这样。析构时还回去
+class MmTimerHog {
+public:
+    MmTimerHog() {
+        HMODULE hMod = LoadLibraryW(L"winmm.dll");   // 20261013 ZJH 不链 winmm.lib：运行时取两个函数
+        if (!hMod) return;
+        m_fnSet = reinterpret_cast<SetFn>(reinterpret_cast<void*>(GetProcAddress(hMod, "timeSetEvent")));
+        m_fnKill = reinterpret_cast<KillFn>(reinterpret_cast<void*>(GetProcAddress(hMod, "timeKillEvent")));
+        if (!m_fnSet || !m_fnKill) return;
+        // 20261013 ZJH 一直开到开不出来为止（1 s 一次、分辨率 100 ms：只占名额，不把系统时钟精度拉高）
+        for (int k = 0; k < 64; ++k) {
+            const UINT nId = m_fnSet(1000, 100, &MmTimerHog::noop, 0, kPeriodic | kKillSync);
+            if (nId == 0) {
+                m_bExhausted = true;   // 20261013 ZJH 名额用完了
+                break;
+            }
+            m_vecIds.push_back(nId);
+        }
+    }
+    ~MmTimerHog() {
+        for (UINT nId : m_vecIds) m_fnKill(nId);   // 20261013 ZJH 还名额（同步：返回后回调不会再来）
+    }
+    MmTimerHog(const MmTimerHog&) = delete;
+    MmTimerHog& operator=(const MmTimerHog&) = delete;
+    bool exhausted() const { return m_bExhausted; }
+
+private:
+    using TimeCb = void(CALLBACK*)(UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR);
+    using SetFn = UINT(WINAPI*)(UINT, UINT, TimeCb, DWORD_PTR, UINT);
+    using KillFn = UINT(WINAPI*)(UINT);
+    static void CALLBACK noop(UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR) {}
+    static constexpr UINT kPeriodic = 0x0001;   // 20261013 ZJH TIME_PERIODIC
+    static constexpr UINT kKillSync = 0x0100;   // 20261013 ZJH TIME_KILL_SYNCHRONOUS
+    SetFn m_fnSet = nullptr;
+    KillFn m_fnKill = nullptr;
+    std::vector<UINT> m_vecIds;   // 20261013 ZJH 占住的编号
+    bool m_bExhausted = false;
+};
+}   // namespace
+#endif
+
+// 20261013 ZJH Q10a-T5b（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R9）：采集线程按门铃取帧——
+// 插件回调推完 SPSC 就叫醒它，不靠定时器轮询。原来是 1 ms 精确定时器轮询：本进程的多媒体定时器名额用完（16 台相机就用完）后退回 10–15.6 ms 一跳，
+// 帧在 SPSC 里平均多躺 5–8 ms（满载基准 16 台的「尾巴」就是它）。量「回调到达 → 交给处理器」的均值
+TEST_CASE("Q10a-T5b acquisition thread hands a frame on within a couple of ms even when the process's multimedia timers are used up") {
+#ifdef _WIN32
+    MmTimerHog hog;
+    REQUIRE(hog.exhausted());   // 20261013 ZJH 名额确实占满了（不然测不出退化）
+#endif
+    CameraSpec spec;
+    spec.strName = QStringLiteral("Cam1");
+    spec.strBrand = QStringLiteral("Fake");
+    spec.nPoolBlocks = 6;
+    PluginCamera cam(fakeVtableAcq(), spec);
+    QString strErr;
+    REQUIRE(cam.open(QString(), &strErr));
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));   // 20261013 ZJH 戳一下出一帧（假插件在调用线程上同步产帧）
+    std::atomic<int> nSeen{0};
+    std::atomic<qint64> nSumUs{0};   // 20261013 ZJH 回调到达 → 交给处理器，累计
+    std::atomic<qint64> nMaxUs{0};
+    REQUIRE(cam.startGrab([&](const RawFrame& raw) {
+        const qint64 nUs = quartz::foundation::nowUs() - raw.nTsUs;   // 20261013 ZJH raw.nTsUs = 回调到达主机那一刻
+        nSumUs.fetch_add(nUs);
+        if (nUs > nMaxUs.load()) nMaxUs.store(nUs);   // 20261013 ZJH 只有采集线程写
+        cam.pool()->release(raw.pBlock);
+        nSeen.fetch_add(1);
+    }, &strErr));
+    constexpr int kFrames = 30;
+    for (int k = 0; k < kFrames; ++k) {
+        QThread::msleep(1 + k % 4);   // 20261013 ZJH 错开定时器的相位
+        const int nBefore = nSeen.load();
+        REQUIRE(cam.softTrigger());
+        QElapsedTimer t;
+        t.start();
+        while (nSeen.load() == nBefore && t.elapsed() < 2000) QThread::msleep(1);
+        REQUIRE(nSeen.load() > nBefore);
+    }
+    cam.stopGrab();
+    cam.close();
+    const double dMeanMs = static_cast<double>(nSumUs.load()) / nSeen.load() / 1000.0;
+    INFO("mean ms = " << dMeanMs << ", max ms = " << nMaxUs.load() / 1000.0);
+    CHECK(dMeanMs < 2.0);
 }

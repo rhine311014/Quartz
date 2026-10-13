@@ -19,6 +19,8 @@
 
 namespace quartz::vision {
 
+class AcquisitionWorker;   // 20261013 ZJH Q10a-T5b 门铃（m_pAcqWorker）只存指针
+
 // 20260904 ZJH 全部用原子量单独存（见 .cpp），stats() 只是把五个原子量各 load 一次拼成快照——
 // 快照不是同一瞬间的（两个字段之间可能被别的线程改了），但对「丢帧计数以后会不会继续涨」这类监控用途足够，
 // 犯不着为了绝对一致性引入一把锁把回调线程也卷进来
@@ -132,6 +134,9 @@ private:
     std::atomic<int>                            m_nWatchdogPeriodMs{3000};   // 20260929 ZJH M9 C4：startGrab 时按 m_spec 算好，采集回调只读它（不碰 m_spec）
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）
+    // 20261013 ZJH Q10a-T5b 门铃：本次会话的采集线程对象（归 m_pHost；没起采集线程 = 空），onFrame 推完 SPSC 敲它（AcquisitionWorker::ring）。
+    // 只在 vtable->startGrab 之前登记、vtable->stopGrab 返回之后（插件不再回调）注销，所以敲门期间它与它的线程一定活着
+    std::atomic<AcquisitionWorker*>              m_pAcqWorker{nullptr};
     // 20260904 ZJH 只护 m_pHost（Task 5 评审 M6 删了原来同护的 m_handler：那份拷贝只存不读，是无谓的复制——
     // 真正消费帧的是 AcquisitionWorker 构造时拿到的独立副本）。按 ICamera.h 的线程契约，open/close/
     // startGrab/stopGrab 只由控制线程串行调用，理论上眼下没有第二个线程会碰 m_pHost。仍然上锁是延续 Task 4

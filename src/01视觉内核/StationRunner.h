@@ -14,6 +14,7 @@
 #include <QStringList>  // 20261005 ZJH BV 对位 P1-4A：RunRequest::lstCaptureNodes
 #include <QVariant>
 #include <QVector>      // 20261005 ZJH BV 对位 P1-4A：RunRequest::vecOverrides
+#include <QWaitCondition>   // 20261013 ZJH Q10a-T5b 空闲时等上膛
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -301,6 +302,7 @@ private:
     // 20261005 ZJH 护 m_optArmed、m_nRunningReqId，以及「请求与工位线程之间」的等帧位转移、m_bRunAbort 的写入。
     // 与 m_mutex 分开：工位线程每帧都要进一次，不该和 setParam / stats 抢同一把锁；两把锁从不嵌套
     QMutex                                     m_reqMutex;
+    QWaitCondition                             m_condArmed;           // 20261013 ZJH Q10a-T5b 上膛 / 停机时叫醒空闲的工作线程（配 m_reqMutex）
     std::optional<PendingRun>                  m_optArmed;            // 20261005 ZJH 已上膛、还在等帧的请求（m_reqMutex）
     quint64                                    m_nRunningReqId = 0;   // 20261005 ZJH 正在跑的请求号，0 = 当前一轮不属于任何请求（m_reqMutex）
     std::optional<PendingRun>                  m_optRunning;          // 20261005 ZJH 正在跑的请求本体：只有工作线程碰（runOne / publishTimeout 读）

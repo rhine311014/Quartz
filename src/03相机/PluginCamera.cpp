@@ -304,10 +304,11 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     // 「关闭时 SPSC 残留块全部归还」都靠这条分支继续成立。若空 handler 也起线程去排空，就会跟这些用例的
     // popRaw 抢同一条 SPSC，变成双消费者
     std::unique_ptr<foundation::WorkerHost> pHost;
+    AcquisitionWorker* pAcq = nullptr;   // 20261013 ZJH Q10a-T5b 门铃（对象归 pHost）
     if (handler) {
-        pHost = std::make_unique<foundation::WorkerHost>(
-            std::make_unique<AcquisitionWorker>(this, m_spec.strName + QStringLiteral("-acq"), std::move(handler)),
-            kAcqHeartbeatMs);
+        auto pWorker = std::make_unique<AcquisitionWorker>(this, m_spec.strName + QStringLiteral("-acq"), std::move(handler));
+        pAcq = pWorker.get();   // 20261013 ZJH 交给宿主之前记下（宿主活着它就活着）
+        pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker), kAcqHeartbeatMs);
         if (!pHost->start()) {
             // 20260904 ZJH WorkerHost::start() 目前只在「已运行/已用过/没有 worker」三种情况下返回 false，
             // pHost 是刚构造的全新对象，理论上不可达；留作防御（Task 5 评审 M8：故意不删）。这里还没调
@@ -318,6 +319,7 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
         }
     }
     { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }   // 20260904 ZJH handler 为空时 pHost 也是空，赋出去等于把 m_pHost 清空——与「没起线程」的状态一致
+    m_pAcqWorker.store(pAcq, std::memory_order_release);   // 20261013 ZJH Q10a-T5b 先登记门铃再开插件：第一帧就能敲门
 
     // 20260904 ZJH ③最后才调 vtable->startGrab：顺序反了的话，厂商线程可能在 AcquisitionWorker 还没起来之前
     // 就已经开始往 SPSC 推第一批帧，没人排空、SPSC 很快满，白丢（brief 硬约束）
@@ -327,6 +329,7 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     const int nRc = m_pVt->startGrab(m_h, szErr, kStrBufBytes);
     if (nRc != 0) {
         if (pErr) *pErr = QString::fromUtf8(szErr);
+        m_pAcqWorker.store(nullptr, std::memory_order_release);   // 20261013 ZJH Q10a-T5b 插件已返回失败、不再回调：先摘门铃再停采集线程
         // 20260904 ZJH 插件没能真正开始采集：如果上面已经起了采集线程，必须把它停掉——否则它会对着一台
         // 「自称在采集但插件其实没在采集」的相机永远空转 popRaw。停完之后还要排空 SPSC（Task 5 评审 I3）：
         // 插件可能在真正返回失败码之前已经部分启动、吐出过一两帧（同步产帧型插件尤其可能）——那些帧要么
@@ -355,6 +358,7 @@ void PluginCamera::stopGrab() {
     // 20260904 ZJH ①断源：先停厂商侧产帧线程（假插件 fakeStopGrab 会 join 它自己的产帧线程），这一步返回后
     // 厂商再也不会调 onFrame，SPSC 再也不会有新的 push——下面才能安全地把它当成单生产者已经停止来处理
     if (m_pVt && m_pVt->stopGrab) m_pVt->stopGrab(m_h);
+    m_pAcqWorker.store(nullptr, std::memory_order_release);   // 20261013 ZJH Q10a-T5b 插件不再回调了：摘门铃（下面才停采集线程、释放它）
 
     // 20260904 ZJH ②停采集线程：锁内把 m_pHost 搬进局部量再放锁，锁外调 stop()——WorkerHost::stop() 要等
     // 工作线程处理完 onStopping/quit 两个排队事件、最长阻塞到超时，绝不能持锁等它（同 SimCamera::stopGrab
@@ -557,6 +561,8 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     // 既然是给 S2-b 判据用的，就必须与判据自己取时刻的方式（foundation::nowUs()）同源，不能是厂商自己的计时。
     // 20260929 ZJH M9 C2：帧本身的 nTsUs 如今也是这只钟（上面的 nHostUs），厂商时间戳改走 RawFrame::nDeviceTsUs；这里与帧用同一个取值
     m_nLastFrameUs.store(nHostUs, std::memory_order_relaxed);
+    // 20261013 ZJH Q10a-T5b 敲门：叫醒采集线程来排空（计数都记完再敲：处理器看到帧时统计已含这一帧）；没起采集线程 = 帧留给 popRaw 的调用方
+    if (AcquisitionWorker* pAcq = m_pAcqWorker.load(std::memory_order_acquire)) pAcq->ring();
 }
 
 void PluginCamera::log(int nLevel, const char* szMsg) {

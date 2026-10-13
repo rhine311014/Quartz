@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-14]
+
+### 01:13 - Q10a-T5 满载基准与取帧唤醒
+- **修改文件**: `src/03相机/AcquisitionWorker.h/.cpp`、`PluginCamera.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/tests/TestIoAssembly.cpp`、`TestAcquisitionWorker.cpp`、`TestStationRunnerRequest.cpp`, `docs/reference/q10a-capture-bench.md`（新）、`q1-assembly-bench.md`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: T5 满载基准做成跳过型用例 Q10a-T5（--no-skip、Release 作数）：1 / 4 / 8 / 16 台假相机经装配器 + 位置端口的真取帧链路背靠背拍，报串行戳 / 并行戳 / 硬触发同步三种的整拍、最慢出帧、偏差、尾巴（最后一帧到主机 → 一拍返回）与块池借不到、丢帧；帧尺寸与曝光传输延时可由环境变量改；硬触发同步的假线触发调用记 0（一个脉冲同时到全部相机，原来逐台 1 ms 量出来跟串行一样）。初跑撞见 16 台时 8–13 ms 的尾巴（8 台约 1 ms、换小帧不变）：根因 ① 插件相机采集线程用 1 ms 精确定时器轮询，Qt 在 Windows 上的精确定时器靠 timeSetEvent、一个进程只有 16 个名额（实测），超了静默退回 10–15.6 ms 一跳；② 软触发工位空闲 msleep(5)。T5b（裁定 Q10a-R9）改成事件唤醒：插件回调推完 SPSC 敲门铃（AcquisitionWorker::ring，合并排空、排空开头先清标志），定时器降为 50 ms 粗定时兜底与喂狗；门铃只在插件产帧期间登记（startGrab 开插件前登记、stopGrab 停插件后摘）；工位空闲改成在请求锁上等上膛（m_condArmed，上膛 / 停机叫醒，最多 5 ms）——落实 Q1 基准报告的建议。红用例两条（占满多媒体定时器后取帧均值 11.8 → <2 ms；空闲工位推帧到认领 2.8 → 0.13 ms），变异 5 处全红。Release 修后：快相机 16 台并行整拍 15.6 → 4.2 ms，5 MP 16 台并行 31.3 → 26.2 ms，Q1 基准 ④ 2.9 → 0.9 ms；验收定数写进报告。全量 3403 / 3403。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ## [2026-10-13]
 
 ### 13:24 - Q10a-T4 硬触发同步

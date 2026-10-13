@@ -18,6 +18,11 @@
 #include <QJsonObject>
 #include <QMutex>
 #include <QThread>
+#include <algorithm>   // 20261013 ZJH Q10a-T5 std::sort / std::min / std::max
+#include <cmath>       // 20261013 ZJH Q10a-T5 std::ceil（P99 下标）
+#include <cstdio>      // 20261013 ZJH Q10a-T5 std::printf（基准表）
+#include <limits>      // 20261013 ZJH Q10a-T5 std::numeric_limits
+#include "Clock.h"     // 20261013 ZJH Q10a-T5 foundation::nowUs
 #include <functional>
 #include <vector>
 
@@ -418,4 +423,151 @@ TEST_CASE("Q10a-T4 position port fires a hardware-sync line with one pulse for a
     port.close();
     assembler.setSyncPulseFn({});
     assembler.stopAll();
+}
+
+namespace {
+// 20261013 ZJH Q10a-T5 一组耗时样本（微秒）的均值与 P99
+struct BenchStat {
+    double dMeanMs = 0.0;
+    double dP99Ms = 0.0;
+};
+BenchStat benchStatOf(std::vector<qint64> v) {
+    BenchStat s;
+    if (v.empty()) return s;
+    double dSum = 0.0;
+    for (qint64 n : v) dSum += static_cast<double>(n);
+    s.dMeanMs = dSum / static_cast<double>(v.size()) / 1000.0;
+    std::sort(v.begin(), v.end());
+    const std::size_t nIdx = std::min(v.size() - 1, static_cast<std::size_t>(std::ceil(0.99 * static_cast<double>(v.size()))) - 1);
+    s.dP99Ms = static_cast<double>(v[nIdx]) / 1000.0;
+    return s;
+}
+// 20261013 ZJH Q10a-T5 基准用的方案：nCams 台假相机（nW×nH Mono8、触发调用 1 ms、曝光传输 nDelayUs），各一个位置工位；bSync = 硬触发同步（IO1 输出 1，
+// 触发调用记 0：一个脉冲同时到所有相机）
+Solution benchSolution(int nCams, bool bSync, int nW, int nH, int nDelayUs) {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "采集基准", "cameras": {},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}}, "stations": []})").object(), &strErr), strErr.toStdString());
+    for (int k = 1; k <= nCams; ++k) {
+        QJsonObject cam;
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        cam.insert(QStringLiteral("poolBlocks"), 8);
+        QJsonObject feats;
+        feats.insert(QStringLiteral("Width"), QString::number(nW));
+        feats.insert(QStringLiteral("Height"), QString::number(nH));
+        // 20261013 ZJH 硬触发同步：电平沿同一刻到线上所有相机，没有逐台的触发调用——假线戳的时候不计调用耗时（不然量的是「逐台软触发」、跟串行一样）
+        feats.insert(QStringLiteral("SimTriggerCallUs"), bSync ? QStringLiteral("0") : QStringLiteral("1000"));
+        feats.insert(QStringLiteral("SimFrameDelayUs"), QString::number(nDelayUs));
+        cam.insert(QStringLiteral("features"), feats);
+        sol.cameras.insert(QStringLiteral("Cam%1").arg(k), cam);
+        StationDef st;
+        REQUIRE_MESSAGE(st.fromJson(QJsonDocument::fromJson(R"({"name": "x", "cameras": ["Cam1"], "trigger": {"mode": "Software", "timeoutMs": 2000},
+            "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})").object(), &strErr), strErr.toStdString());
+        st.strName = QStringLiteral("位置%1").arg(k);
+        st.lstCameras = QStringList{QStringLiteral("Cam%1").arg(k)};
+        if (bSync) {
+            st.trigger = TriggerMode::HwSync;
+            st.strSyncDevice = QStringLiteral("IO1");
+            st.nSyncLine = 1;
+        }
+        sol.stations.push_back(st);
+    }
+    return sol;
+}
+}   // namespace
+
+// 20261013 ZJH Q10a-T5（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R6）：满载基准。只在手动 --no-skip 时跑，
+// 结论只在 Release 下作数：cmake --build --preset release（全目标：假相机插件也要同一份 Release），然后
+// build/Release/quartz_tests.exe -tc="Q10a-T5*" --no-skip（环境变量 QZ_BENCH_SHOTS 改每种的拍数，缺省 40；QZ_BENCH_FRAME 改帧尺寸「宽x高」，缺省 2448x2048；
+// QZ_BENCH_DELAY_US 改曝光 + 传输延时，缺省 20000）。
+// 报整拍耗时、最慢出帧、偏差、尾巴（最后一帧到主机 → 一拍返回）的均值 / P99，以及块池借不到、丢帧（满载不许有）
+TEST_CASE("Q10a-T5 capture bench: N fake cameras through the real acquisition path, serial / parallel / hardware sync" * doctest::skip()) {
+    REQUIRE(HalconEngine::init(nullptr));
+    const int nShots = qEnvironmentVariableIsSet("QZ_BENCH_SHOTS") ? qEnvironmentVariableIntValue("QZ_BENCH_SHOTS") : 40;
+    int nW = 2448;   // 20261013 ZJH 帧宽（缺省 500 万像素）
+    int nH = 2048;   // 20261013 ZJH 帧高
+    // 20261013 ZJH QZ_BENCH_FRAME=宽x高：换帧尺寸看尾巴随不随帧大小涨（判是不是内存搬运）
+    const QStringList lstFrame = qEnvironmentVariable("QZ_BENCH_FRAME").split(QLatin1Char('x'));
+    if (lstFrame.size() == 2 && lstFrame.at(0).toInt() > 0 && lstFrame.at(1).toInt() > 0) {
+        nW = lstFrame.at(0).toInt();
+        nH = lstFrame.at(1).toInt();
+    }
+    // 20261013 ZJH QZ_BENCH_DELAY_US：曝光 + 传输延时（快相机只有几毫秒：看工位 / 采集线程的唤醒延迟有没有露出来）
+    const int nDelayUs = qEnvironmentVariableIsSet("QZ_BENCH_DELAY_US") ? std::max(1, qEnvironmentVariableIntValue("QZ_BENCH_DELAY_US")) : 20000;
+    std::printf("frame %dx%d, delay %d us, %d shots per row\n", nW, nH, nDelayUs, nShots);
+    std::printf("cams | mode     | shot mean / p99 ms | slowest frame mean / p99 ms | skew mean / p99 ms | tail mean / p99 ms | pool starved | spsc dropped\n");
+    for (int nCams : {1, 4, 8, 16}) {
+        for (int nMode = 0; nMode < 3; ++nMode) {   // 20261013 ZJH 0 串行戳、1 并行戳、2 硬触发同步（假线）
+            SolutionAssembler assembler(registry(), &camHost());
+            assembler.setIoHost(&ioHost());
+            const Solution sol = benchSolution(nCams, nMode == 2, nW, nH, nDelayUs);
+            QString strErr;
+            REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+            REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+            if (nMode == 2) {   // 20261013 ZJH 假线：一个脉冲给线上全部假相机各戳一下（触发调用记 0，逐台入队只要微秒级，近似同一刻）
+                assembler.setSyncPulseFn([&assembler, nCams](const QString&, int, int, QString*) {
+                    for (int k = 1; k <= nCams; ++k) assembler.camera(QStringLiteral("Cam%1").arg(k))->softTrigger();
+                    return true;
+                });
+            }
+            quartz::app::AlignPortOptions opts;
+            opts.bSerialTrigger = nMode == 0;
+            quartz::app::AssemblerPositionPort port(opts);
+            port.open(&assembler);
+            QVector<quartz::align::PosRequest> vecReq;
+            for (int k = 0; k < nCams; ++k) {
+                quartz::align::PosRequest req;
+                req.nPosition = k;
+                req.strStation = QStringLiteral("位置%1").arg(k + 1);
+                req.strMarkNode = QStringLiteral("模板");
+                vecReq << req;
+            }
+            const std::atomic<bool> bStop{false};
+            std::vector<qint64> vecShot, vecSlow, vecSkew, vecTail;   // 20261013 ZJH 整拍、最慢出帧、偏差、尾巴（微秒）
+            for (int s = 0; s < nShots + 3; ++s) {
+                QVector<quartz::align::PosResult> vecRes;
+                const qint64 nT0 = quartz::foundation::nowUs();
+                const bool bOk = port.snapAndSearch(vecReq, &vecRes, bStop, 5000, &strErr);
+                const qint64 nShotUs = quartz::foundation::nowUs() - nT0;
+                REQUIRE_MESSAGE(bOk, strErr.toStdString());
+                if (s < 3) continue;   // 20261013 ZJH 前 3 拍预热（线程池建线程、块池第一次借）
+                qint64 nSlow = 0;
+                qint64 nFirst = std::numeric_limits<qint64>::max();
+                qint64 nLast = 0;
+                for (const quartz::align::PosResult& r : vecRes) {
+                    nSlow = std::max(nSlow, r.nFrameTsUs - r.nTrigUs);
+                    nFirst = std::min(nFirst, r.nFrameTsUs);
+                    nLast = std::max(nLast, r.nFrameTsUs);
+                }
+                vecShot.push_back(nShotUs);
+                vecSlow.push_back(nSlow);
+                vecSkew.push_back(nLast - nFirst);
+                vecTail.push_back(nT0 + nShotUs - nLast);   // 20261013 ZJH 最后一帧到主机之后还花了多久（工位跑流程、端口收结果）
+            }
+            quint64 nStarved = 0;
+            quint64 nDropped = 0;
+            for (int k = 1; k <= nCams; ++k) {
+                quartz::vision::CameraRunCounters rc;
+                if (assembler.camera(QStringLiteral("Cam%1").arg(k))->runCounters(&rc)) {
+                    nStarved += rc.nPoolStarved;
+                    nDropped += rc.nSpscDropped;
+                }
+            }
+            const BenchStat sShot = benchStatOf(vecShot);
+            const BenchStat sSlow = benchStatOf(vecSlow);
+            const BenchStat sSkew = benchStatOf(vecSkew);
+            const BenchStat sTail = benchStatOf(vecTail);
+            const char* szMode = nMode == 0 ? "serial  " : (nMode == 1 ? "parallel" : "hw sync ");
+            std::printf("%4d | %s | %7.2f / %7.2f    | %7.2f / %7.2f             | %6.2f / %6.2f    | %6.2f / %6.2f    | %12llu | %12llu\n", nCams, szMode,
+                        sShot.dMeanMs, sShot.dP99Ms, sSlow.dMeanMs, sSlow.dP99Ms, sSkew.dMeanMs, sSkew.dP99Ms, sTail.dMeanMs, sTail.dP99Ms,
+                        static_cast<unsigned long long>(nStarved), static_cast<unsigned long long>(nDropped));
+            std::fflush(stdout);
+            CHECK(nStarved == 0u);   // 20261013 ZJH 满载不许借不到块
+            CHECK(nDropped == 0u);
+            port.close();
+            assembler.setSyncPulseFn({});
+            assembler.stopAll();
+        }
+    }
 }

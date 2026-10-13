@@ -823,3 +823,73 @@ TEST_CASE("Q6-T3 诊断 / 只取帧请求等帧超时：只回 Timeout，不发�
     CHECK(nRunDone.load() == 1);
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
 }
+
+// 20261013 ZJH Q10a-T5b（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R9）：空闲的软触发工位一上膛就醒——
+// 上膛之后马上推进来的帧约 1 ms 内被认领（只取帧请求：认领即回复，回复里的完成时刻就是认领那一刻）。原来没上膛时每轮 msleep(5)，
+// 上膛落在小睡中间要等它睡完（系统时钟 15.6 ms 一跳时十几毫秒）；快相机几毫秒就出帧，这段直接加进整拍
+TEST_CASE("Q10a-T5b idle software station wakes at once when armed: a frame pushed right after arming is claimed within about a millisecond") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    StationRunner runner(requestStation(QStringLiteral("位置W")), requestRegistry(), 1);
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    QThread::msleep(50);   // 20261013 ZJH 工作线程进入空闲
+    std::vector<qint64> vecUs;   // 20261013 ZJH 每次：推帧 → 认领（回复的完成时刻）
+    for (int k = 0; k < 30; ++k) {
+        QThread::msleep(1 + k % 4);   // 20261013 ZJH 错开空闲等待的相位
+        RunRequest req = armOnly(900 + static_cast<quint64>(k));
+        req.bGrabOnly = true;   // 20261013 ZJH 认领即回复（不跑流程）
+        const size_t nBefore = box.count();
+        REQUIRE_MESSAGE(runner.requestRun(req, box.fn(), &strErr), strErr.toStdString());
+        const qint64 nPushUs = quartz::foundation::nowUs();
+        REQUIRE(runner.queue().push(makeFrame(900 + static_cast<quint64>(k), nPushUs)));
+        REQUIRE(waitFor([&] { return box.count() > nBefore; }, 3000));
+        const RunReply r = box.at(nBefore);
+        REQUIRE(r.outcome == RunOutcome::Done);
+        vecUs.push_back(r.rec.nDoneTsUs - nPushUs);
+    }
+    { QMutexLocker l(&box.mutex); box.vec.clear(); }   // 20261013 ZJH 放掉回复里带的帧
+    // 20261013 ZJH 第二段：软触发上膛（IO / 通信 / 手动触发走这条）——触发函数里推帧，量「推帧 → 第一个节点开跑」
+    Collector col;
+    runner.setPublisher(col.publisher());
+    std::atomic<qint64> nFirstNodeUs{0};   // 20261013 ZJH 这一轮第一个节点开跑的时刻（0 = 还没开跑）
+    runner.setNodeStartFn([&nFirstNodeUs](quint64, const QString&) {
+        qint64 nExpected = 0;
+        nFirstNodeUs.compare_exchange_strong(nExpected, quartz::foundation::nowUs());
+    });
+    std::atomic<qint64> nPushUs{0};        // 20261013 ZJH 触发函数推帧的时刻
+    std::atomic<quint64> nFrameId{950};
+    runner.setTriggerFn([&runner, &nPushUs, &nFrameId] {
+        const qint64 nNow = quartz::foundation::nowUs();
+        nPushUs.store(nNow);
+        return runner.queue().push(makeFrame(nFrameId.fetch_add(1), nNow));
+    });
+    std::vector<qint64> vecSoftUs;   // 20261013 ZJH 每次：推帧 → 第一个节点开跑
+    for (int k = 0; k < 30; ++k) {
+        QThread::msleep(1 + k % 4);   // 20261013 ZJH 错开空闲等待的相位
+        nFirstNodeUs.store(0);
+        const size_t nBefore = col.count();
+        REQUIRE(runner.softTrigger(0));
+        REQUIRE(waitFor([&] { return col.count() > nBefore; }, 3000));   // 20261013 ZJH 这一轮跑完发布了
+        REQUIRE(nFirstNodeUs.load() > 0);
+        vecSoftUs.push_back(nFirstNodeUs.load() - nPushUs.load());
+    }
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    auto meanMaxMs = [](const std::vector<qint64>& v, double* pMaxMs) {
+        qint64 nSum = 0;
+        qint64 nMax = 0;
+        for (qint64 n : v) {
+            nSum += n;
+            if (n > nMax) nMax = n;
+        }
+        *pMaxMs = static_cast<double>(nMax) / 1000.0;
+        return static_cast<double>(nSum) / static_cast<double>(v.size()) / 1000.0;
+    };
+    double dMaxMs = 0.0;
+    const double dMeanMs = meanMaxMs(vecUs, &dMaxMs);
+    double dSoftMaxMs = 0.0;
+    const double dSoftMeanMs = meanMaxMs(vecSoftUs, &dSoftMaxMs);
+    INFO("request: mean ms = " << dMeanMs << ", max ms = " << dMaxMs << "; soft trigger: mean ms = " << dSoftMeanMs << ", max ms = " << dSoftMaxMs);
+    CHECK(dMeanMs < 1.0);
+    CHECK(dSoftMeanMs < 1.0);
+}
