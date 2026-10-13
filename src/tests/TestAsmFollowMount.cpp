@@ -9,12 +9,15 @@
 #include "AsmPipeline.h"           // 被测：asmPixelToWorld 按点的相机安装
 #include "AsmRuntime.h"            // 被测：标定指纹 / 料指纹
 #include "AsmStepCore.h"           // 被测：computeInputOf / asmPartFrameOf
+#include "AsmImageRig.h"           // 20261014 ZJH Q10b-T5 图像级夹具（组合根全流程）
+#include "AsmSceneRenderer.h"      // 20261014 ZJH Q10b-T5 被测：图像级场景的随动相机
 #include "AsmTestSupport.h"        // 虚拟场景、步进夹具
 #include "AsmTrunk.h"              // 20261014 ZJH Q10b-T4 trunk::kCalibWalk 等节点名
 #include "AsmVars.h"               // AsmVarsData / AsmMark：手放料 Mark
 #include "AssemblyDef.h"           // 被测：安装方式读写、校验、换算平台
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>   // 20261014 ZJH Q10b-T5 预置标定文件的目录
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -634,4 +637,159 @@ TEST_CASE("Q10b-T4 follow-XY solve on a hand-made walk: matches the scene truth;
     CHECK(asmSolveCalibCam(walk, s, qal::HomographyDof::ScaleXYRotateXY, 0, &res, &strWhy, -1, fit) == AsmErr::CalibFailed);
     CHECK(strWhy.contains(QStringLiteral("相机1")));
     CHECK(strWhy.contains(QStringLiteral("随平台走")));
+}
+
+// ============================================================================
+// 20261014 ZJH Q10b-T5 仿真与端到端（设计 §4、裁定 Q10b-R8）
+// ============================================================================
+
+namespace {
+
+// 20261014 ZJH 机械手平台：基座 (−300, 0)、工作范围 [150, 500]（同 Q9a 用例）
+qal::StageParam robotStage() {
+    qal::StageParam p;
+    p.eKind = qal::StageKind::Robot;
+    p.robot.vBase = qal::Vec2{-300.0, 0.0};
+    p.robot.dRMin = 150.0;
+    p.robot.dRMax = 500.0;
+    return p;
+}
+
+// 20261014 ZJH 跑一遍标定、再跑全流程：收敛、复检过、场景里的真实残差 < 0.005 mm / 0.005°
+void calibrateThenFull(AsmStepRig& rig) {
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    quartz::abi::ResultTable tc;
+    const quartz::vision::RunReport repC = rig.run(AsmAction::Calibrate, &tc);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(repC, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        REQUIRE(pNode->status == quartz::abi::ToolStatus::Ok);
+    }
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Full, &t);
+    INFO("闭环：", t.scalar(QStringLiteral("闭环对位.err")).value(0).toInt());
+    CHECK(t.scalar(QStringLiteral("闭环对位.converged")).value(0).toBool());
+    CHECK(t.scalar(QStringLiteral("复检.ok")).value(0).toBool());
+    double dMm = 0.0, dDeg = 0.0;
+    rig.scene.residual(rig.virtualPose(), &dMm, &dDeg);
+    MESSAGE("真实残差 ", dMm, " mm / ", dDeg, "°");
+    CHECK(dMm < 0.005);
+    CHECK(dDeg < 0.005);
+}
+
+}   // namespace
+
+TEST_CASE("Q10b-T5 eye-in-hand end to end (step rig, XYtheta and robot): calibrate on the world-fixed target, shoot the target from the moving camera, shoot the object with a fixed camera, closed loop converges on the scene truth") {
+    for (const bool bRobot : {false, true}) {
+        INFO("robot ", bRobot);
+        AsmStepRig rig(eyeInHandScene, eyeInHandLayout(), true, bRobot ? robotStage() : qal::StageParam{},
+                       [](AssemblyDef& d) {
+                           d.vecPositions[0].eMount = AsmMount::FollowRot;   // 20261014 ZJH 相机 1 眼在手上
+                           d.motion.eKind = AsmMotionKind::Sim;              // 20261014 ZJH 定义里写上运动输出（夹具另接仿真平台；机械手平台校验要它）
+                       });
+        REQUIRE_MESSAGE(whyOf(rig.def).isEmpty(), whyOf(rig.def).toStdString());
+        calibrateThenFull(rig);
+    }
+}
+
+TEST_CASE("Q10b-T5 follow-XY end to end (step rig): one camera on the XY carriage shoots the world-fixed target and the carried object; calibrate then closed loop converges on the scene truth") {
+    AsmStepRig rig(1);
+    rig.scene.vecCam[0].eMount = AsmMount::Follow;
+    AssemblyDef d = rig.pRt->def();
+    for (AsmPosition& p : d.vecPositions) p.eMount = AsmMount::Follow;
+    REQUIRE(whyOf(d).isEmpty());
+    rig.pRt->setDef(d);
+    calibrateThenFull(rig);
+}
+
+TEST_CASE("Q10b-T5 scene renderer follow cameras: a world point seen from any pose converts back through the renderer's true calibration (fixed / follow-XY / eye-in-hand); setCameraMount names unknown cameras") {
+    const QJsonObject scene{{QStringLiteral("cameras"), QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("相机1")}, {QStringLiteral("folder"), QStringLiteral("scene/相机1")},
+                                                                              {QStringLiteral("width"), 640}, {QStringLiteral("height"), 480}, {QStringLiteral("scale"), 0.02},
+                                                                              {QStringLiteral("rotDeg"), 0.7}, {QStringLiteral("centerX"), -30.0}, {QStringLiteral("centerY"), -20.0}}}},
+                            {QStringLiteral("points"), QJsonArray{QJsonObject{{QStringLiteral("point"), 1}, {QStringLiteral("camera"), QStringLiteral("相机1")},
+                                                                             {QStringLiteral("x"), -30.0}, {QStringLiteral("y"), -20.0}}}},
+                            {QStringLiteral("rotCenter"), QJsonObject{{QStringLiteral("x"), 2.0}, {QStringLiteral("y"), -1.0}}}};
+    const qal::AxisSign sign{1, -1, -1};
+    AsmSceneRenderer r;
+    QString strErr;
+    REQUIRE_MESSAGE(AsmSceneRenderer::fromJson(scene, QStringLiteral("C:/recipes"), sign, &r, &strErr), strErr.toStdString());
+    CHECK_FALSE(r.setCameraMount(QStringLiteral("没有这台"), AsmMount::Follow));
+    const qal::Vec2 vW{-29.6, -20.3};   // 20261014 ZJH 世界里固定的一点（目标附近）
+    const qal::Axis3 q{0.4, -0.2, 1.5};  // 20261014 ZJH 标定轴位
+    const qal::CamPlatformType arrCam[] = {qal::CamPlatformType::SepFix, qal::CamPlatformType::ShareXY, qal::CamPlatformType::ShareXYD};
+    const AsmMount arrMount[] = {AsmMount::Fixed, AsmMount::Follow, AsmMount::FollowRot};
+    for (int k = 0; k < 3; ++k) {
+        INFO("mount ", k);
+        REQUIRE(r.setCameraMount(QStringLiteral("相机1"), arrMount[k]));
+        const AsmSceneCamera& cam = r.cameras().at(0);
+        CHECK(cam.eMount == arrMount[k]);
+        qal::CalibInfo info;
+        REQUIRE(r.trueCalib(QStringLiteral("相机1"), q, &info));
+        qal::PlatformParam plat;
+        plat.sign = sign;
+        plat.eCam = arrCam[k];
+        for (const qal::Axis3& a : {qal::Axis3{1.2, 0.7, -2.0}, qal::Axis3{-0.5, 1.1, 4.0}}) {
+            qal::CoordPos img;
+            img.vPos = r.worldToPixelAt(cam, vW, a);
+            img.dAngle = 10.0 - cam.dRotDeg - r.camTurnDeg(cam, a);   // 20261014 ZJH 世界角 10° 在图里的角
+            qal::CoordPos pos;
+            REQUIRE(qal::imageToPlatform(info, plat, qal::CalibMarkPatternMode::Traditional, img, a, &pos) == qal::AlignStatus::Ok);
+            const qal::Vec2 vRc = qal::Vec2{2.0 + sign.nX * a.dX, -1.0 + sign.nY * a.dY};   // 20261014 ZJH 此刻的旋转中心
+            CHECK(pos.vPos.dX + vRc.dX == doctest::Approx(vW.dX).epsilon(1e-9));
+            CHECK(pos.vPos.dY + vRc.dY == doctest::Approx(vW.dY).epsilon(1e-9));
+            CHECK(pos.dAngle == doctest::Approx(10.0).epsilon(1e-9));
+        }
+    }
+    // 20261014 ZJH 随动相机的像随轴位变：同一世界点在两个轴位的像不同（固定相机相同）
+    REQUIRE(r.setCameraMount(QStringLiteral("相机1"), AsmMount::Follow));
+    const AsmSceneCamera& camF = r.cameras().at(0);
+    CHECK(std::abs(r.worldToPixelAt(camF, vW, qal::Axis3{1.0, 0.0, 0.0}).dX - r.worldToPixelAt(camF, vW, qal::Axis3{}).dX) > 10.0);
+}
+
+TEST_CASE("Q10b-T5 image-level full flow through the assembler: camera 1 follow-XY, camera 2 eye-in-hand; auto calibration writes records under each mount and the closed loop converges on the scene truth") {
+    quartz::test::AsmImageRig rig(2);
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE(assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &d, &strErr));
+    for (AsmPosition& p : d.vecPositions) p.eMount = p.strCamera == QStringLiteral("相机1") ? AsmMount::Follow : AsmMount::FollowRot;
+    REQUIRE(whyOf(d).isEmpty());
+    storeAssemblyDef(rig.sol.station(QStringLiteral("装配1")), d);
+    // 20261014 ZJH 相机1 先有一份固定安装时的标定（安装改成随动之前留下的）：开机自动标定按安装方式取，对不上当没有、按真几何重写
+    {
+        const QString strPre = rig.strRoot + QStringLiteral("/assembly/装配1/calib.json");
+        QDir().mkpath(QFileInfo(strPre).absolutePath());
+        AsmCalibStore pre(strPre);
+        pre.load(nullptr);
+        qal::CalibInfo infoOld;
+        infoOld.h.arrH = {0.021, 0.0, 0.0, 0.0, 0.021, 0.0, 0.0, 0.0, 1.0};
+        infoOld.vBenchImage = qal::Vec2{320.0, 240.0};
+        infoOld.vBenchPlatform = qal::Vec2{1.5, -2.5};
+        infoOld.bValid = true;
+        pre.setCalibFor(QStringLiteral("相机1"), AsmRole::Object, infoOld);
+        REQUIRE(pre.save(&strErr));
+    }
+    rig.start();
+    AsmCalibStore st(rig.strRoot + QStringLiteral("/assembly/装配1/calib.json"));   // 20261014 ZJH 组合根自动标定写的那份
+    REQUIRE(st.load(nullptr));
+    qal::CalibInfo info;
+    CHECK(st.calibFor(QStringLiteral("相机1"), AsmRole::Object, &info, AsmMount::Follow));
+    CHECK(st.calibFor(QStringLiteral("相机2"), AsmRole::Object, &info, AsmMount::FollowRot));
+    CHECK_FALSE(st.calibFor(QStringLiteral("相机2"), AsmRole::Object, &info));   // 20261014 ZJH 按固定取：对不上
+    const auto pStage = rig.pAsm->simStage(QStringLiteral("装配1"));
+    const auto pScene = rig.pAsm->scene(QStringLiteral("装配1"));
+    REQUIRE(pStage != nullptr);
+    REQUIRE(pScene != nullptr);
+    // 20261014 ZJH 先把平台挪开（到位后场景重画）：目标在非零位拍——随动相机此刻看到的目标框跟着相机位置变
+    bool bTimeout = false;
+    QString strMove;
+    REQUIRE_MESSAGE(pStage->moveAbsolute(qal::Axis3{0.5, -0.4, 0.3}, 3000, nullptr, &bTimeout, &strMove), strMove.toStdString());
+    const AsmCompletion c = rig.fire(AsmAction::Full);
+    INFO("错误：", c.strErr.toStdString(), " 码 ", static_cast<int>(c.eErr));
+    CHECK(c.bOk);
+    double dDeg = 0.0;
+    const double dMm = pScene->residualMm(pStage->axis(), &dDeg);
+    MESSAGE("loops=", c.nLoops, " 真实残差 ", dMm, " mm / ", dDeg, "°");
+    CHECK(dMm < 0.005);
+    CHECK(dDeg < 0.005);
 }

@@ -179,6 +179,7 @@ bool AsmSceneRenderer::fromJson(const QJsonObject& scene, const QString& strReci
         c.dScale = num(o, "scale", 0.02);
         c.dRotDeg = num(o, "rotDeg", 0.0);
         c.vCenter = align::Vec2{num(o, "centerX", 0.0), num(o, "centerY", 0.0)};
+        // 20261014 ZJH Q10b-T5 安装方式不读场景（缺省固定）：组合根按装配定义 setCameraMount
         if (c.strName.isEmpty() || c.strFolder.isEmpty() || c.nWidth < 64 || c.nHeight < 64 || c.dScale <= 0.0) {
             return fail(pErr, QCoreApplication::translate("AsmSceneRenderer", "虚拟场景的相机「%1」定义不全（名字、文件夹、图幅、像素当量）").arg(c.strName));
         }
@@ -334,8 +335,31 @@ double AsmSceneRenderer::objectDeg(int nPoint, const align::Axis3& a) const {
 }
 
 align::Vec2 AsmSceneRenderer::worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const {
-    const align::Vec2 d = align::rotateDeg(w - cam.vCenter, -cam.dRotDeg);   // 20261010 ZJH 世界偏移转进相机
+    return worldToPixelAt(cam, w, align::Axis3{});   // 20261014 ZJH Q10b-T5 轴位 0（固定相机与轴位无关）
+}
+
+double AsmSceneRenderer::camTurnDeg(const AsmSceneCamera& cam, const align::Axis3& a) const {
+    return cam.eMount == AsmMount::FollowRot ? m_sign.nD * a.dD : 0.0;   // 20261014 ZJH 眼在手上跟着 D 转，其余不转
+}
+
+align::Vec2 AsmSceneRenderer::worldToPixelAt(const AsmSceneCamera& cam, const align::Vec2& w, const align::Axis3& a) const {
+    align::Vec2 vCenter = cam.vCenter;   // 20261014 ZJH Q10b-T5 此刻的视野中心（固定：不动）
+    if (cam.eMount != AsmMount::Fixed) {
+        // 20261014 ZJH 随动：随旋转中心平移，眼在手上再绕它转
+        const align::Vec2 vRc = m_vRc0 + align::Vec2{m_sign.nX * a.dX, m_sign.nY * a.dY};   // 20261014 ZJH 此刻的旋转中心
+        vCenter = vRc + align::rotateDeg(cam.vCenter - m_vRc0, camTurnDeg(cam, a));
+    }
+    const align::Vec2 d = align::rotateDeg(w - vCenter, -(cam.dRotDeg + camTurnDeg(cam, a)));   // 20261010 ZJH 世界偏移转进相机
     return align::Vec2{cam.nWidth / 2.0 + d.dX / cam.dScale, cam.nHeight / 2.0 + d.dY / cam.dScale};
+}
+
+bool AsmSceneRenderer::setCameraMount(const QString& strCamera, AsmMount eMount) {
+    for (AsmSceneCamera& c : m_vecCam) {
+        if (c.strName != strCamera) continue;   // 20261014 ZJH 别的相机
+        c.eMount = eMount;                      // 20261014 ZJH 设上
+        return true;                            // 20261014 ZJH 找到
+    }
+    return false;   // 20261014 ZJH 不在场景里
 }
 
 double AsmSceneRenderer::residualMm(const align::Axis3& a, double* pMaxDeg) const {
@@ -352,13 +376,16 @@ double AsmSceneRenderer::residualMm(const align::Axis3& a, double* pMaxDeg) cons
 bool AsmSceneRenderer::trueCalib(const QString& strCamera, const align::Axis3& q, align::CalibInfo* pOut) const {
     const AsmSceneCamera* c = camera(strCamera);   // 20261010 ZJH 相机
     if (!c) return false;
-    const double r = c->dRotDeg * kPi / 180.0;     // 20261010 ZJH 相机转角（弧度）
+    const double dTurnQ = camTurnDeg(*c, q);      // 20261014 ZJH Q10b-T5 眼在手上：标定那一刻相机已转的角（其余 0）
+    const double r = (c->dRotDeg + dTurnQ) * kPi / 180.0;     // 20261010 ZJH 相机转角（弧度）
     align::CalibInfo info;
     info.h.arrH = {c->dScale * std::cos(r), -c->dScale * std::sin(r), 0.0, c->dScale * std::sin(r), c->dScale * std::cos(r), 0.0, 0.0, 0.0, 1.0};
     info.vBenchImage = align::Vec2{c->nWidth / 2.0, c->nHeight / 2.0};                             // 20261010 ZJH m = 图心
-    info.vBenchPlatform = c->vCenter - (m_vRc0 + align::Vec2{m_sign.nX * q.dX, m_sign.nY * q.dY});   // 20261010 ZJH B = 视野中心 − 旋转中心
+    // 20261010 ZJH B = 视野中心 − 旋转中心；20261014 ZJH Q10b-T5 随动 = 轴位 0 的偏置（眼在手上再转到标定那一刻）
+    info.vBenchPlatform = c->eMount == AsmMount::Fixed ? c->vCenter - (m_vRc0 + align::Vec2{m_sign.nX * q.dX, m_sign.nY * q.dY})
+                                                       : align::rotateDeg(c->vCenter - m_vRc0, dTurnQ);
     info.axisBench = q;                                                                              // 20261010 ZJH Q
-    info.dImageToPlatformDeg = c->dRotDeg;                                                           // 20261010 ZJH φ
+    info.dImageToPlatformDeg = c->dRotDeg + dTurnQ;                                                  // 20261010 ZJH φ
     info.bValid = true;
     if (pOut) *pOut = info;
     return true;
@@ -453,11 +480,12 @@ bool AsmSceneRenderer::renderAt(const align::Axis3& axis, QString* pErr) const {
             frame.dOuter = m_dTargetOuterPx;
             frame.dInner = m_dTargetInnerPx;
             frame.nSeed = static_cast<quint32>(1000 + p.nPoint);
-            drawMark(&buf, c.nWidth, c.nHeight, worldToPixel(c, p.vTarget), -c.dRotDeg, frame);
+            // 20261014 ZJH Q10b-T5 随动相机按此刻轴位看（眼在手上图里再多转 −θc）
+            drawMark(&buf, c.nWidth, c.nHeight, worldToPixelAt(c, p.vTarget, axis), -c.dRotDeg - camTurnDeg(c, axis), frame);
             MarkShape dot;     // 20261010 ZJH 对象方块：随平台
             dot.dOuter = m_dObjectPx;
             dot.nSeed = static_cast<quint32>(2000 + p.nPoint);
-            drawMark(&buf, c.nWidth, c.nHeight, worldToPixel(c, objectWorld(p.nPoint, axis)), objectDeg(p.nPoint, axis) - c.dRotDeg, dot);
+            drawMark(&buf, c.nWidth, c.nHeight, worldToPixelAt(c, objectWorld(p.nPoint, axis), axis), objectDeg(p.nPoint, axis) - c.dRotDeg - camTurnDeg(c, axis), dot);
         }
         // 20261013 ZJH Q9c-T5 料盘相机：料还在料盘里就画顶面 Mark（固定在世界里，与平台无关）
         if (m_bHasTray && m_tray.strCamera == c.strName && !trayHeld()) {
@@ -466,7 +494,7 @@ bool AsmSceneRenderer::renderAt(const align::Axis3& axis, QString* pErr) const {
                 MarkShape s;
                 s.dOuter = m_tray.dMarkPx;
                 s.nSeed = static_cast<quint32>(3000 + k);
-                drawMark(&buf, c.nWidth, c.nHeight, worldToPixel(c, trayWorld(w, m_tray.vecMarks.at(k - 1))), w.dDeg - c.dRotDeg, s);
+                drawMark(&buf, c.nWidth, c.nHeight, worldToPixelAt(c, trayWorld(w, m_tray.vecMarks.at(k - 1)), axis), w.dDeg - c.dRotDeg - camTurnDeg(c, axis), s);
             }
         }
         if (!writePng(buf, c.nWidth, c.nHeight, c.strFolder + QStringLiteral("/frame.png"), pErr)) return false;

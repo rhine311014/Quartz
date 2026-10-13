@@ -7,7 +7,12 @@
 //   对象 Mark p 在轴位 a：rotCenter(a) + R(sD·aD)(O0[p] − rc0)，O0[p] = R(e.d)(T[p] − rc0) + rc0 + (e.x, e.y)（e = 这一件放偏的量）；
 //   世界 → 像素：图心 + R(−rot)(w − c)/scale（像素坐标按 HALCON 口径：整数落在像素中心）。
 // 真标定：H = scale·R(rot)、m = 图心、B = c − rotCenter(q)、Q = q、φ = rot（Q1 没有标定节点，演示与用例都用它）
+// 20261014 ZJH Q10b-T5（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §4、裁定 Q10b-R8）：随动相机——
+// vCenter / rot 是轴位 0 时的视野中心与转角；轴位 a 时视野中心 = rotCenter(a) + R(θc)(c − rc0)、转角 = rot + θc（θc：眼在手上 s_D·a_D，随 XY 0）。
+// 真标定：随 XY B = c − rc0、H = scale·R(rot)、φ = rot；眼在手上 B = R(s_D·q_D)(c − rc0)、H = scale·R(rot + s_D·q_D)、φ = rot + s_D·q_D。
+// 安装方式不写在场景里：组合根按装配定义（asmCameraMount）设，界面上改了安装方式仿真跟着变
 #include "AlignTypes.h"   // align::Vec2 / Axis3 / AxisSign / CalibInfo
+#include "AsmTypes.h"     // 20261014 ZJH Q10b-T5 AsmMount：场景相机的安装方式
 #include <QJsonObject>
 #include <QMutex>
 #include <QRectF>
@@ -24,7 +29,8 @@ struct AsmSceneCamera {
     int         nHeight = 480;        // 图高
     double      dScale = 0.02;        // 像素当量（mm / px）
     double      dRotDeg = 0.0;        // 相机相对世界的转角（度）
-    align::Vec2 vCenter;              // 视野中心（世界，mm）
+    align::Vec2 vCenter;              // 视野中心（世界，mm；20261014 ZJH Q10b-T5 随动相机是轴位 0 时的）
+    AsmMount    eMount = AsmMount::Fixed;   // 20261014 ZJH Q10b-T5 安装方式（组合根按装配定义设）
 };
 
 // 20261013 ZJH Q9c-T5 料盘里的一颗料（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §6、裁定 Q9c-R8 / R18）：
@@ -82,6 +88,8 @@ public:
 
     // 20261010 ZJH 真标定（相机 strCamera、标定轴位 q）
     bool trueCalib(const QString& strCamera, const align::Axis3& q, align::CalibInfo* pOut) const;
+    // 20261014 ZJH Q10b-T5 设一台相机的安装方式（相机不在场景里返回 false）
+    bool setCameraMount(const QString& strCamera, AsmMount eMount);
     // 20261010 ZJH 模板几何：参考图里 Mark 的外框（像素，含 4 px 余量）与中心
     QRectF markRect(int nPoint, bool bTarget) const;
     align::Vec2 markCenterPx(int nPoint, bool bTarget) const;
@@ -94,7 +102,10 @@ public:
     // 20261010 ZJH 世界（用例与界面的「对得准不准」）
     align::Vec2 objectWorld(int nPoint, const align::Axis3& a) const;
     double objectDeg(int nPoint, const align::Axis3& a) const;
-    align::Vec2 worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const;
+    align::Vec2 worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const;   // 轴位 0 时（参考图、固定相机）
+    // 20261014 ZJH Q10b-T5 轴位 a 时世界点 w 在相机里的像素；相机此刻跟着轴转了多少度（眼在手上 s_D·a_D，其余 0）
+    align::Vec2 worldToPixelAt(const AsmSceneCamera& cam, const align::Vec2& w, const align::Axis3& a) const;
+    double camTurnDeg(const AsmSceneCamera& cam, const align::Axis3& a) const;
     double residualMm(const align::Axis3& a, double* pMaxDeg = nullptr) const;   // 对象与目标的最大偏差
 
 private:

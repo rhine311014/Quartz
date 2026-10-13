@@ -122,8 +122,14 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
         if (!assembly::assemblyDefOf(st, &def, &strErr)) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」：%2").arg(st.strName, strErr));
         if (def.motion.eKind != assembly::AsmMotionKind::Sim || def.motion.sim.scene.isEmpty()) continue;   // 20261010 ZJH 没有虚拟场景
         auto pScene = std::make_shared<assembly::AsmSceneRenderer>();
-        if (!assembly::AsmSceneRenderer::fromJson(def.motion.sim.scene, m_strRoot, def.platform.sign, pScene.get(), &strErr)
-            || !pScene->writeReferences(&strErr) || !pScene->renderAt(def.motion.sim.axisStart, &strErr)) {
+        if (!assembly::AsmSceneRenderer::fromJson(def.motion.sim.scene, m_strRoot, def.platform.sign, pScene.get(), &strErr)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的虚拟场景：%2").arg(st.strName, strErr));
+        }
+        // 20261014 ZJH Q10b-T5 场景相机的安装方式按装配定义（界面上改了安装方式，仿真跟着随动 / 眼在手上）
+        for (const assembly::AsmSceneCamera& c : QVector<assembly::AsmSceneCamera>(pScene->cameras())) {
+            pScene->setCameraMount(c.strName, assembly::asmCameraMount(def, c.strName));
+        }
+        if (!pScene->writeReferences(&strErr) || !pScene->renderAt(def.motion.sim.axisStart, &strErr)) {
             return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的虚拟场景：%2").arg(st.strName, strErr));
         }
         // 20261010 ZJH 场景要求自动标定：按真几何写各拍照位置的标定（Q1 没有标定节点，演示靠它）
@@ -143,7 +149,8 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
                     if (c.strName == p.strCamera) pCam = &c;
                 }
                 align::CalibInfo infoHave;   // 20261012 ZJH 已有的那份
-                if (calib.calibFor(p.strCamera, p.eRole, &infoHave)) {
+                // 20261014 ZJH Q10b-T5 按这个位置的安装方式取：安装方式改了（对不上）当没有，按真几何重写
+                if (calib.calibFor(p.strCamera, p.eRole, &infoHave, p.eMount)) {
                     // 20261012 ZJH 已有：标定不动（不冲掉现场标定），只给没有图幅的回填图幅（Q2a–Q7 写下的演示 calib.json 也补上）
                     assembly::AsmCalibExtra exHave;   // 20261012 ZJH 已有的附带信息（没有 = 空）
                     calib.extraFor(p.strCamera, p.eRole, &exHave);
@@ -157,6 +164,7 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
                 align::CalibInfo info;
                 if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) {
                     assembly::AsmCalibExtra ex;   // 20261012 ZJH 附带信息：图幅
+                    ex.eMount = p.eMount;          // 20261014 ZJH Q10b-T5 安装方式（随动的真标定按它算）
                     if (pCam) {
                         ex.nImageW = pCam->nWidth;
                         ex.nImageH = pCam->nHeight;
