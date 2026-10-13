@@ -32,6 +32,11 @@ struct StationBindingRow {
 
 QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution);
 
+// 20261013 ZJH Q10a-T6 绑定表触发模式下拉列哪几项（顺序即下拉顺序；DeviceWindow 按它填）：连续 / 软触发 / 硬触发总列；
+// 通信只在本来就是它时列（还没接上）；IO 触发在方案里有 IO 设备（bOfferIo）或本来就是它时列；
+// 硬触发同步只在本来就是它时列——位置工位按装配向导的「相机同步」生成（裁定 Q10a-R8），这里改不了，列出来只为看清现状、应用时不被改丢
+QVector<vision::TriggerMode> bindingModeChoices(vision::TriggerMode current, bool bOfferIo);
+
 // 20260929 ZJH 应用：先在一份副本上改（绑定相机、触发、相机触发线）、查 Solution::bindingProblem——有问题**不动真方案**、返回问题说明；
 // 没问题再逐项调真方案的写回接口（各自置脏、记审计）。从机行跳过。成功返回空串，*pnChanged = 真的改了几项（没变的不算）
 QString applyBindingRows(vision::Solution* pSolution, const QVector<StationBindingRow>& rows, int* pnChanged);

@@ -19,6 +19,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QTemporaryDir>
+#include <QThread>            // 20261013 ZJH Q10a-T6 场景端口设了出帧时延时等到帧时刻
 #include <QVariantMap>
 #include <atomic>
 #include <memory>
@@ -261,6 +262,10 @@ public:
             }
             pOut->push_back(r);
         }
+        // 20261013 ZJH Q10a-T6 设了出帧时延：等到最晚那一帧的时刻再回（同真端口：帧到齐才回；不然「整拍」比「出帧」还短）
+        qint64 nLastFrameUs = 0;   // 20261013 ZJH 最晚的帧时刻（0 = 都没设时延）
+        for (const quartz::align::PosResult& r : *pOut) nLastFrameUs = r.nFrameTsUs > nLastFrameUs ? r.nFrameTsUs : nLastFrameUs;
+        while (nLastFrameUs > 0 && quartz::foundation::nowUs() < nLastFrameUs) QThread::usleep(200);
         ++m_nSnaps;
         if (!bAll && pErr) *pErr = QStringLiteral("场景端口：有位置没拍到");
         return bAll;

@@ -516,3 +516,31 @@ TEST_CASE("Q9cR-B the guidance section title follows the template: product devia
     CHECK(asmGuidanceTitle(d).contains(QStringLiteral("料偏差")));
     CHECK_FALSE(asmGuidanceTitle(d).contains(QStringLiteral("产品偏差")));
 }
+
+// 20261013 ZJH Q10a-T6（设计 §3、§5）：看板「拍照」一行——取最新的、拍照节点带子步的那一条：台数、最慢出帧、偏差（帧到达偏移最晚 − 最早）；
+// 戳了没出帧的另说；追踪里没有写「还没有」
+TEST_CASE("Q10a-T6 dashboard shot line: newest capture node with sub-steps gives cameras, slowest frame and skew; lost frames counted; none yet") {
+    CHECK(asmShotSummary({}).contains(QStringLiteral("还没有")));
+    assembly::AsmTraceEntry older;
+    assembly::AsmTraceNode n1;
+    n1.strNode = assembly::trunk::kCapTarget;
+    n1.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("目标1"), 100, 30000, true, QString()});
+    older.vecNodes.push_back(n1);
+    assembly::AsmTraceEntry newer;
+    assembly::AsmTraceNode n2;
+    n2.strNode = assembly::trunk::kCapObject;
+    n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象1"), 100, 12000, true, QString()});
+    n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象2"), 600, 15000, true, QString()});
+    n2.vecSub.push_back(assembly::AsmTraceSub{0, QStringLiteral("对象3"), 100, 0, false, QString()});
+    newer.vecNodes.push_back(n2);
+    assembly::AsmTraceEntry plain;   // 20261013 ZJH 最新一条没有拍照（计算）：往回找
+    assembly::AsmTraceNode n3;
+    n3.strNode = assembly::trunk::kAlignSolve;
+    plain.vecNodes.push_back(n3);
+    const QString str = asmShotSummary({older, newer, plain});
+    CHECK(str.contains(QStringLiteral("拍照 3 台")));
+    CHECK(str.contains(QStringLiteral("最慢出帧 15.0 ms")));
+    CHECK(str.contains(QStringLiteral("偏差 3.5 ms")));
+    CHECK(str.contains(QStringLiteral("1 台没出帧")));
+    CHECK(asmShotSummary({older}).contains(QStringLiteral("最慢出帧 30.0 ms")));
+}

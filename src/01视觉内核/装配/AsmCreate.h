@@ -55,6 +55,9 @@ QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
 // 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道
 QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = false);
+// 20261013 ZJH Q10a-T6 相机同步的选项（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：soft 软触发并行总能选；
+// io IO 硬触发同步要方案里有 IO 设备（没有就灰并说去设备窗口 IO 页加一台）
+QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices);
 // 运动输出（PLC 要有字读写通道）；20261012 ZJH Q9a-T3 机械手（文本协议）要运控平台是机械手、方案里有文本通道
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false);
 

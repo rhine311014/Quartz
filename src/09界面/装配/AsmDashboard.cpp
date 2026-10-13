@@ -235,6 +235,10 @@ void AsmDashboard::buildUi() {
     pBody->addLayout(pRunRow);
     m_pGoldenResult = wrapLabel(m_pBody);   // 20261012 ZJH Q6-T7：金标巡检的结论（折行，不撑宽；一直留着）
     pBody->addWidget(m_pGoldenResult);
+    m_pShot = wrapLabel(m_pBody);           // 20261013 ZJH Q10a-T6 「拍照」一行（追踪变了才刷）
+    m_pShot->setToolTip(tr("最近一次拍照：几台相机、最慢那台从被戳到帧到主机多久、各台帧时刻差多少（软触发并行时约一次触发调用；硬触发同步时只剩传输的散布）"));
+    m_pShot->setText(asmShotSummary({}));
+    pBody->addWidget(m_pShot);
     auto* pProdRow = new QHBoxLayout();
     pProdRow->addWidget(new QLabel(tr("品种"), m_pBody));
     m_pProduct = new QComboBox(m_pBody);
@@ -510,7 +514,10 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     setLabelColor(m_pEwma, el.bWarn ? toneColor(ResultTone::Warn) : Theme::instance().tokens().colorTextDim);
 }
 
+QString AsmDashboard::shotText() const { return m_pShot->text(); }   // 20261013 ZJH Q10a-T6
+
 void AsmDashboard::applyTrace(const QVector<assembly::AsmTraceEntry>& vecTrace) {
+    m_pShot->setText(asmShotSummary(vecTrace));   // 20261013 ZJH Q10a-T6 拍照节拍
     const QVector<AsmRecentTriggerRow> vecRows = asmRecentTriggerRows(vecTrace, kRecentRows);   // 20261011 ZJH 最新在前、至多 8 条
     m_pRecent->clear();   // 20261011 ZJH 至多 8 行，整表重填很便宜
     m_vecRecentSeq.clear();

@@ -88,6 +88,9 @@ QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTra
 
 // 20261013 ZJH Q9c 评审 B-M4：世界引导量那一段的标题——有核心段说产品偏差 P，只拾取说料偏差（下面的数换成了拾取的）
 QString asmGuidanceTitle(const assembly::AssemblyDef& def);
+// 20261013 ZJH Q10a-T6（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3、§5）：看板「拍照」一行——最近一次拍照（追踪里最新的、
+// 拍照节点带逐位置子步的那一条）：「拍照 n 台 · 最慢出帧 x ms · 偏差 y ms」；戳了没出帧的台数另说；还没有写「—」
+QString asmShotSummary(const QVector<assembly::AsmTraceEntry>& vecTrace);
 // 20261011 ZJH 「单次触发」发哪个动作：有闭环段发全流程，没有发计算（用最近拍的目标 / 对象 Mark 重算）。*pWhy（可空）= 按钮悬停说明。
 // 20261013 ZJH Q9c-T6 只拾取：发「拾取」（拍料 → 算抓取位姿）
 assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy);

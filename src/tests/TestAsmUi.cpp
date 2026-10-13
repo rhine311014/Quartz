@@ -1037,8 +1037,24 @@ int scenarioInspector() {
     // 20261011 ZJH Q1 M2：装配告警显示在动作条下
     pump(400);
     expect(pBoard->warningText().contains(QStringLiteral("演示告警")), "assembly warnings shown under the action bar");
+    // 20261013 ZJH Q10a-T6 拍目标的两个位置给出帧时延（12 / 15.5 ms，同一刻被戳）：阶段板拍目标卡片逐位置一行「出帧」、尾行「偏差 · 整拍」
+    pRig->pPort->setLatencyUs(QStringLiteral("装配1·目标1"), 12000);
+    pRig->pPort->setLatencyUs(QStringLiteral("装配1·目标2"), 15500);
     // 20261011 ZJH 拍目标 → 拍对象 → 计算
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Target), "target captured");
+    {
+        // 20261013 ZJH Q10a-T6 阶段板按轮询刷追踪：等卡片换上这一拍
+        expect(pumpUntil([pBoard] { return pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|')).contains(QStringLiteral("出帧")); }, 3000),
+               "capture-target card refreshed", pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|')));
+        const QString strCap = pBoard->cardLines(qa::trunk::kCapTarget).join(QLatin1Char('|'));
+        expect(strCap.contains(QStringLiteral("出帧 目标1 12.0 ms · 目标2 15.5 ms")) && strCap.contains(QStringLiteral("偏差 3.5 ms · 整拍")),
+               "capture-target card shows per-position frame latency and the skew", strCap);
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pRig->pWin->grab().save(strShotDir + QStringLiteral("/q10a-board-capture-timing.png"));   // 20261013 ZJH 阶段板：拍目标卡片的出帧与偏差
+        }
+    }
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "object captured");
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Compute), "computed");
     // 20261011 ZJH 点「补偿」卡片 → 检查器跟上
@@ -3370,6 +3386,7 @@ int scenarioWizardRobotReq() {
     wh.fnCameras = [r] { return r->sol.cameras.keys(); };
     wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
     wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1"), QStringLiteral("arm2")}; };
+    wh.fnIoDevices = [] { return QStringList{QStringLiteral("IO1")}; };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
     wh.fnBusy = [] { return false; };
     wh.fnStatus = [](const QString&) { return AsmStatusView(); };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
@@ -3394,6 +3411,27 @@ int scenarioWizardRobotReq() {
            pWiz->triggerChannelItems().join(QLatin1Char(',')));
     expect(pWiz->model().def().robotReq.bEnabled && pWiz->model().def().robotReq.strChannel == QStringLiteral("arm1"), "draft robot request on arm1");
     expect(pWiz->robotReqNoteVisible(), "request note shown");
+    // 20261013 ZJH Q10a-T6 相机同步一行：方案里有 IO 设备时能选硬触发同步，露出设备 / 线号 / 脉宽，草稿跟上；切回软触发三格藏起；窗口不撑宽
+    expect(!pWiz->syncFieldsVisible(), "sync fields hidden for soft trigger");
+    expect(pWiz->pickSyncUi(QStringLiteral("io")), "hardware sync picked", pWiz->messageText());
+    pump(100);
+    expect(pWiz->syncFieldsVisible(), "sync fields shown");
+    expect(pWiz->setSyncFieldsUi(QStringLiteral("IO1"), 3, 7), "sync fields set");
+    pump(100);
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH Q10a-T7 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pRig->pWin->grab().save(strShotDir + QStringLiteral("/q10a-wizard-camera-sync.png"));   // 20261013 ZJH 向导第 1 步：相机同步 = IO 硬触发同步
+        }
+    }
+    expect(pWiz->model().def().sync.bIo && pWiz->model().def().sync.strDevice == QStringLiteral("IO1") && pWiz->model().def().sync.nLine == 3
+               && pWiz->model().def().sync.nPulseMs == 7,
+           "draft sync follows the fields");
+    expect(pRig->pWin->width() == nW0, "window not widened by the sync fields", QString::number(pRig->pWin->width()));
+    expect(pWiz->pickSyncUi(QStringLiteral("soft")), "back to soft");
+    pump(100);
+    expect(!pWiz->syncFieldsVisible() && !pWiz->model().def().sync.bIo, "soft: fields hidden, sync off");
     // 20261013 ZJH Q9c 评审 B-M1：说明列到 1–8（PICKTEACH / PICK）与 9 / GRIP，写明拾取的 x / y / rz 是抓取位姿
     expect(pWiz->robotReqNoteText().contains(QStringLiteral("PICK")) && pWiz->robotReqNoteText().contains(QStringLiteral("GRIP"))
                && pWiz->robotReqNoteText().contains(QStringLiteral("抓取位姿")),
@@ -3653,7 +3691,17 @@ int scenarioDash4() {
     v.vars.axisCurrent = quartz::align::Axis3{1.1, -0.75, 0.1};
     v.vars.mapTargets.insert(1, qa::AsmMark());
     AssemblyHooks hooks;   // 20261012 ZJH 只接状态
+    v.nTraceRev = 1;       // 20261013 ZJH Q10a-T6 追踪有一条（看板据此取追踪）
     hooks.fnStatus = [v](const QString&) { return v; };
+    hooks.fnTrace = [](const QString&) {   // 20261013 ZJH Q10a-T6 一条拍目标：两台相机，出帧 12 / 15 ms
+        qa::AsmTraceEntry e;
+        qa::AsmTraceNode n;
+        n.strNode = qa::trunk::kCapTarget;
+        n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标1"), 100, 12000, true, QString()});
+        n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标2"), 100, 15000, true, QString()});
+        e.vecNodes.push_back(n);
+        return QVector<qa::AsmTraceEntry>{e};
+    };
     auto* pDash = new AsmDashboard();   // 20261012 ZJH 故意不释放（_Exit 退出）
     pDash->setHooks(hooks);
     pDash->setStation(QStringLiteral("装配1"), def);
@@ -3664,6 +3712,15 @@ int scenarioDash4() {
     pump(100);
     const QStringList lst = pDash->motionTexts();
     expect(lst.size() == 4, "four motion rows for X1X2Y1Y2", lst.join(QLatin1Char('|')));
+    expect(pDash->shotText().contains(QStringLiteral("拍照 2 台")) && pDash->shotText().contains(QStringLiteral("最慢出帧 15.0 ms")),
+           "dashboard shot line", pDash->shotText());   // 20261013 ZJH Q10a-T6
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH Q10a-T7 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pDash->grab().save(strShotDir + QStringLiteral("/q10a-dashboard-shot.png"));   // 20261013 ZJH 看板：拍照一行
+        }
+    }
     expect(lst.size() == 4 && lst.at(3).startsWith(QStringLiteral("Y2")), "fourth row is Y2", lst.join(QLatin1Char('|')));
     qa::AssemblyDef dx = def;   // 20261012 ZJH XYθ：三行
     dx.stage = quartz::align::StageParam{};

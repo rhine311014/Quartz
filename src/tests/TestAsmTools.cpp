@@ -56,7 +56,7 @@ TEST_CASE("Q10a-T3 capture timing: per-position frame latency, the shot skew and
     CHECK(lstLat.at(0).toDouble() == doctest::Approx(12.0));
     CHECK(lstLat.at(1).toDouble() == doctest::Approx(15.5));
     CHECK(t.scalar(QStringLiteral("拍照定位·目标.skewMs")).value(0).toDouble() == doctest::Approx(3.5));
-    CHECK(t.scalar(QStringLiteral("拍照定位·目标.shotMs")).value(0).toDouble() >= 0.0);
+    CHECK(t.scalar(QStringLiteral("拍照定位·目标.shotMs")).value(0).toDouble() >= 15.0);   // 20261013 ZJH Q10a-T6 场景端口等到最晚那帧（15.5 ms）才回
     // 20261013 ZJH 追踪：拍目标节点下两条子步，名字是位置名、时长是出帧时延、同一刻被戳
     const QVector<AsmTraceEntry> vecTr = rig.pRt->trace().snapshot();
     REQUIRE_FALSE(vecTr.isEmpty());

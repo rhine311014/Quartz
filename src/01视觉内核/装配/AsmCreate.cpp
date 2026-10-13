@@ -439,6 +439,14 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels) {
     };
 }
 
+QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
+    return {
+        choice(QStringLiteral("soft"), QCoreApplication::translate("AsmCreate", "软触发并行"), true, QString()),   // 20261013 ZJH 一拍的相机同时戳
+        choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "IO 硬触发同步"), bHasIoDevices,
+               QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在设备窗口的 IO 页加一台（视觉的输出线接全部相机的触发输入）")),
+    };
+}
+
 bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
     QHash<QString, QString> mapOwner;   // 20261012 ZJH 文本通道名 → 已经占着它的用处
     // 20261012 ZJH 占一条：空名不算（定义校验另管）；已被占就点名两个用处

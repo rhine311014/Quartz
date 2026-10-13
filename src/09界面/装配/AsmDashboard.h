@@ -50,6 +50,7 @@ public:
     QString verdictReason() const;    // NG 原因
     QStringList guidanceTexts() const;   // 「ΔX 0.0123 mm」…
     QString guidanceTitle() const;       // 20261013 ZJH Q9c 评审 B-M4：引导量那一段的标题（按模板）
+    QString shotText() const;            // 20261013 ZJH Q10a-T6 「拍照」一行（最近一次拍照的节拍）
     QStringList motionTexts() const;     // 「X 10.0000 mm +1.0000 mm」…
     QString motionNote() const;          // 运动输出脚注
     QStringList templateTexts() const;   // 当前品种的模板行
@@ -125,6 +126,7 @@ private:
     QPushButton* m_pBtnGolden = nullptr;      // 金标巡检（Q6）
     QPushButton* m_pBtnDiag = nullptr;        // 精度体检（Q6）
     QLabel* m_pGoldenResult = nullptr;        // 20261012 ZJH Q6-T7：金标巡检的结论（折行；一直留着）
+    QLabel* m_pShot = nullptr;                // 20261013 ZJH Q10a-T6 「拍照」一行（最近一次拍照的台数、最慢出帧、偏差；折行）
     bool m_bPatrolling = false;               // 20261012 ZJH Q6-T7：巡检在跑（等结论；20261012 ZJH 评审 B-I3：按钮变「中止巡检」）
     QString m_strPatrolStation;               // 20261012 ZJH 评审 B-I3：在巡检的是哪个装配工位
     QHash<QString, QPair<QString, bool>> m_hashGolden;   // 20261012 ZJH 评审 B-M9：各装配工位上一次巡检的结论与通过与否

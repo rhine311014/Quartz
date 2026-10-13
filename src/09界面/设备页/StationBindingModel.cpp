@@ -20,6 +20,15 @@ QStringList camerasWith(const QStringList& lstOld, const QString& strFirst) {
 }
 }
 
+QVector<vision::TriggerMode> bindingModeChoices(vision::TriggerMode current, bool bOfferIo) {
+    using M = vision::TriggerMode;
+    QVector<M> vec{M::Continuous, M::Software, M::Hardware};   // 20261013 ZJH 总列的三种
+    if (current == M::Comm) vec << M::Comm;                    // 20261013 ZJH 通信：还没接上，本来就是它才列
+    if (bOfferIo || current == M::Io) vec << M::Io;            // 20261013 ZJH IO 触发：方案里有 IO 设备或本来就是它
+    if (current == M::HwSync) vec << M::HwSync;                // 20261013 ZJH 硬触发同步：本来就是它才列（装配向导里改）
+    return vec;   // 20261013 ZJH 下拉顺序
+}
+
 QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution) {
     QVector<StationBindingRow> rows;
     for (const vision::StationDef& d : solution.stations) {

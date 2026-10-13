@@ -301,6 +301,35 @@ QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTra
     return vecRows;   // 20261011 ZJH 交回
 }
 
+QString asmShotSummary(const QVector<assembly::AsmTraceEntry>& vecTrace) {
+    // 20261013 ZJH 从最新往回找：第一个带子步的拍照节点（拍目标 / 拍对象 / 拍料）
+    for (auto it = vecTrace.crbegin(); it != vecTrace.crend(); ++it) {
+        for (const assembly::AsmTraceNode& n : it->vecNodes) {
+            const bool bCapture = n.strNode == assembly::trunk::kCapTarget || n.strNode == assembly::trunk::kCapObject || n.strNode == assembly::trunk::kCapPart;
+            if (!bCapture || n.vecSub.isEmpty()) continue;
+            qint64 nSlow = 0;       // 20261013 ZJH 最慢的出帧时延
+            qint64 nFirst = 0;      // 20261013 ZJH 最早的帧到达偏移（0 = 还没有）
+            qint64 nLast = 0;       // 20261013 ZJH 最晚的
+            int nFrames = 0;        // 20261013 ZJH 拿到帧的台数
+            for (const assembly::AsmTraceSub& s : n.vecSub) {
+                if (!s.bOk) continue;
+                nSlow = std::max(nSlow, s.nUs);
+                const qint64 nArrive = s.nStartUs + s.nUs + 1;   // 20261013 ZJH +1：偏移 0 也算拿到
+                nFirst = nFrames == 0 ? nArrive : std::min(nFirst, nArrive);
+                nLast = std::max(nLast, nArrive);
+                ++nFrames;
+            }
+            const int nLost = static_cast<int>(n.vecSub.size()) - nFrames;   // 20261013 ZJH 戳了没出帧
+            QString str = QCoreApplication::translate("AsmDashboardRows", "拍照 %1 台 · 最慢出帧 %2 · 偏差 %3")
+                              .arg(n.vecSub.size())
+                              .arg(nFrames > 0 ? asmUsText(nSlow) : QStringLiteral("—"), nFrames > 0 ? asmUsText(nLast - nFirst) : QStringLiteral("—"));
+            if (nLost > 0) str += QCoreApplication::translate("AsmDashboardRows", " · %1 台没出帧").arg(nLost);
+            return str;
+        }
+    }
+    return QCoreApplication::translate("AsmDashboardRows", "拍照：还没有（拍过一次才有节拍）");
+}
+
 QString asmGuidanceTitle(const assembly::AssemblyDef& def) {
     if (!def.hasCore()) return QCoreApplication::translate("AsmDashboardRows", "料偏差（料相对示教）");   // 20261013 ZJH 只拾取
     return QCoreApplication::translate("AsmDashboardRows", "世界引导量（产品偏差 P）");                     // 20261013 ZJH 引导对位 / 贴装

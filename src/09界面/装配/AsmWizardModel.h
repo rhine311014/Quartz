@@ -120,6 +120,11 @@ public:
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
     QString triggerId() const;   // manual / plc / robot
+    // ---- 20261013 ZJH Q10a-T6 相机同步（设计 §5、裁定 Q10a-R8）：soft = 软触发并行；io = IO 硬触发同步（设备要在方案里、线号 ≥ 0、脉宽 1–1000 ms）；其余拒并说出处 ----
+    void setIoDevices(const QStringList& lst);                          // 方案里的 IO 设备名（reset / setContext 之前给）
+    QStringList ioDevices() const { return m_lstIoDevices; }
+    bool setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy);
+    QString syncId() const;      // soft / io
     QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
     // 20261012 ZJH Q9a 评审 B-M1：换到这种运动输出（plc / robot）时优先用的通道——就是现在这种：草稿里的；别的种类：上次用过的（没用过 = 空）
     QString motionChannelMemo(const QString& strId) const;
@@ -130,6 +135,7 @@ public:
     QVector<assembly::AsmChoice> mountChoices() const;
     QVector<assembly::AsmChoice> triggerChoices() const;
     QVector<assembly::AsmChoice> motionChoices() const;
+    QVector<assembly::AsmChoice> syncChoices() const;   // 20261013 ZJH Q10a-T6
     // 20261012 ZJH Q5-T7 第 4 步「一键调优」（裁定 Q5-R8）：lstTunable = 宿主数出来的能调的工具（「工位 · 工具」）；bHooked = 组合根接了钩子。
     // 没接 / 没建 / 一个都没有 → 灰并说原因；能用时 strWhyNot 写调哪几个（按钮提示与旁边那行）
     assembly::AsmChoice autoTuneChoice(const QStringList& lstTunable, bool bHooked) const;
@@ -175,6 +181,7 @@ private:
     QStringList m_lstCameras;              // 相机名
     QStringList m_lstChannels;             // 通道名（能字读写的）
     QStringList m_lstTextChannels;         // 20261012 ZJH Q9a-T3 文本通道名
+    QStringList m_lstIoDevices;            // 20261013 ZJH Q10a-T6 IO 设备名（硬触发同步的候选）
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）
     assembly::AssemblyDef m_def;           // 草稿定义

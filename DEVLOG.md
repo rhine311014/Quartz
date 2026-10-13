@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 01:40 - Q10a-T6 相机同步与节拍界面
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.h/.cpp`, `src/09界面/设备页/DeviceWindow.cpp`、`StationBindingModel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmDashboardRows.cpp`、`TestDeviceModels.cpp`、`TestAsmUi.cpp`、`TestAsmTools.cpp`、`AsmTestSupport.h`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 向导第 1 步加「相机同步」一行：软触发并行（缺省）/ IO 硬触发同步（方案里没有 IO 设备时灰、说去设备窗口 IO 页加），选了硬触发同步才露设备 / 输出线 / 脉宽三格，改了就进草稿（设备不在方案、线号负、脉宽越界拒并说原因；切回软触发三格的值留着）；组合根给向导 IO 设备名。看板加「拍照」一行（追踪里最新一次带子步的拍照：台数、最慢出帧、偏差，没出帧的另说）。设备窗口触发模式下拉认得硬触发同步（本来就是它时列出「硬触发同步（装配向导里改）」，不然应用绑定表会把它改成连续；列哪几项抽成纯函数 bindingModeChoices）。检查器场景拍目标带出帧时延，真阶段板拍目标卡片显示逐位置出帧与偏差；场景端口设了时延就等到最晚那帧才回（整拍不再比出帧短）。用例：向导模型、看板一行、绑定表、下拉选项 4 条 + 三个界面场景的检查；变异 13 处全红。全量 3407 / 3407。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ### 01:13 - Q10a-T5 满载基准与取帧唤醒
 - **修改文件**: `src/03相机/AcquisitionWorker.h/.cpp`、`PluginCamera.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/tests/TestIoAssembly.cpp`、`TestAcquisitionWorker.cpp`、`TestStationRunnerRequest.cpp`, `docs/reference/q10a-capture-bench.md`（新）、`q1-assembly-bench.md`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
 - **修改类型**: 新增 / 修改

@@ -1072,3 +1072,35 @@ TEST_CASE("Q9cR-B wizard part rows: a second part follows the first part's camer
     CHECK(namesOf(n, qa::AsmRole::Object).isEmpty());
     (void)strPartCam;
 }
+
+// 20261013 ZJH Q10a-T6（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5、裁定 Q10a-R8）：相机同步——
+// 软触发并行总能选；IO 硬触发同步要方案里有 IO 设备（没有就灰、说去设备窗口 IO 页加）；设备不在方案里、线号负、脉宽越界都拒；切回软触发设备等留着
+TEST_CASE("Q10a-T6 wizard camera sync: soft always, io needs an IO device; bad device / line / pulse refused; back to soft keeps the line settings") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1")}, {});
+    CHECK(m.syncId() == QStringLiteral("soft"));
+    QString strWhy;
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 1, 5, &strWhy));   // 20261013 ZJH 方案里没有 IO 设备
+    CHECK(strWhy.contains(QStringLiteral("IO 页")));
+    m.setIoDevices({QStringLiteral("IO1")});
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO9"), 1, 5, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("IO9")));
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), -1, 5, &strWhy));
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 1, 0, &strWhy));
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 1, 1001, &strWhy));
+    CHECK_FALSE(m.setSync(QStringLiteral("bus"), QStringLiteral("IO1"), 1, 5, &strWhy));
+    REQUIRE_MESSAGE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 3, 7, &strWhy), strWhy.toStdString());
+    CHECK(m.syncId() == QStringLiteral("io"));
+    CHECK(m.def().sync.bIo);
+    CHECK(m.def().sync.strDevice == QStringLiteral("IO1"));
+    CHECK(m.def().sync.nLine == 3);
+    CHECK(m.def().sync.nPulseMs == 7);
+    REQUIRE(m.setSync(QStringLiteral("soft"), QString(), 0, 0, &strWhy));
+    CHECK_FALSE(m.def().sync.bIo);
+    CHECK(m.def().sync.nLine == 3);   // 20261013 ZJH 换回来还在
+    bool bIoAvail = false;
+    for (const qa::AsmChoice& c : m.syncChoices()) {
+        if (c.strId == QStringLiteral("io")) bIoAvail = c.bAvailable;
+    }
+    CHECK(bIoAvail);
+}

@@ -116,15 +116,24 @@ QString featureNote(const DeviceFeatureRow& row) {
 }
 
 // 20260929 ZJH 绑定表里的触发模式下拉（通信触发还没接上：只在方案里本来就是它时列出，便于看清现状）
+// 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
+// 20260929 ZJH M9 C6d：IO 列补上了——方案里有 IO 设备就列出 IO 触发（没有 IO 设备但本来就是它时照上一条列出）
+// 20261013 ZJH Q10a-T6 列哪几项挪进 bindingModeChoices（StationBindingModel，可测）；硬触发同步只在本来就是它时列出（位置工位按装配向导的
+// 「相机同步」生成，不然下拉没有这一项、应用时被改成连续）
 QComboBox* makeModeCombo(vision::TriggerMode mode, bool bOfferIo, QWidget* pParent) {
     auto* pCombo = new QComboBox(pParent);
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "连续"), static_cast<int>(vision::TriggerMode::Continuous));
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "软触发"), static_cast<int>(vision::TriggerMode::Software));
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发"), static_cast<int>(vision::TriggerMode::Hardware));
-    if (mode == vision::TriggerMode::Comm) pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "通信（未接上）"), static_cast<int>(vision::TriggerMode::Comm));
-    // 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
-    // 20260929 ZJH M9 C6d：IO 列补上了——方案里有 IO 设备就列出 IO 触发（没有 IO 设备但本来就是它时照上一条列出）
-    if (bOfferIo || mode == vision::TriggerMode::Io) pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "IO 触发"), static_cast<int>(vision::TriggerMode::Io));
+    for (const vision::TriggerMode m : bindingModeChoices(mode, bOfferIo)) {
+        QString strText;   // 20261013 ZJH 这一项的显示名
+        switch (m) {
+        case vision::TriggerMode::Continuous: strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "连续"); break;
+        case vision::TriggerMode::Software:   strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "软触发"); break;
+        case vision::TriggerMode::Hardware:   strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发"); break;
+        case vision::TriggerMode::Comm:       strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "通信（未接上）"); break;
+        case vision::TriggerMode::Io:         strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "IO 触发"); break;
+        case vision::TriggerMode::HwSync:     strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发同步（装配向导里改）"); break;
+        }
+        pCombo->addItem(strText, static_cast<int>(m));
+    }
     pCombo->setCurrentIndex(pCombo->findData(static_cast<int>(mode)));
     return pCombo;
 }

@@ -404,6 +404,28 @@ void AsmWizardModel::setRobotRange(double dRMin, double dRMax) {
 }
 
 void AsmWizardModel::setTextChannels(const QStringList& lst) { m_lstTextChannels = lst; }   // 20261012 ZJH Q9a-T3 文本通道名
+void AsmWizardModel::setIoDevices(const QStringList& lst) { m_lstIoDevices = lst; }           // 20261013 ZJH Q10a-T6 IO 设备名
+
+QString AsmWizardModel::syncId() const { return m_def.sync.bIo ? QStringLiteral("io") : QStringLiteral("soft"); }   // 20261013 ZJH Q10a-T6
+
+bool AsmWizardModel::setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = syncChoices();     // 20261013 ZJH 目录（带能不能选）
+    const assembly::AsmChoice* pC = findChoice(vec, strId);      // 20261013 ZJH 这个选项
+    if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "没有这种相机同步：%1").arg(strId));
+    if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);       // 20261013 ZJH 灰着的：说出处
+    if (strId == QStringLiteral("soft")) {
+        m_def.sync.bIo = false;   // 20261013 ZJH 软触发并行（设备、线号、脉宽留着：换回来还在）
+        return true;
+    }
+    if (!m_lstIoDevices.contains(strDevice)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "IO 设备「%1」不在方案里").arg(strDevice));
+    if (nLine < 0) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线号不得为负"));
+    if (nPulseMs < 1 || nPulseMs > 1000) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "脉宽要在 1–1000 ms"));
+    m_def.sync.bIo = true;
+    m_def.sync.strDevice = strDevice;
+    m_def.sync.nLine = nLine;
+    m_def.sync.nPulseMs = nPulseMs;
+    return true;
+}
 
 void AsmWizardModel::setRobotMove(const QString& strTemplate) {
     m_def.motion.robot.strMove = strTemplate.trimmed();   // 20261012 ZJH Q9a-T3 占位认不认得交给第 1 步的校验（原因行点名）
@@ -501,6 +523,8 @@ QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assem
 QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
     return assembly::asmTriggerChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty());   // 20261012 ZJH Q9a-T4 机器人请求要文本通道
 }
+QVector<assembly::AsmChoice> AsmWizardModel::syncChoices() const { return assembly::asmSyncChoices(!m_lstIoDevices.isEmpty()); }   // 20261013 ZJH Q10a-T6
+
 QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
     // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
     return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot);

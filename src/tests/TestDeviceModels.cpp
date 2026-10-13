@@ -491,3 +491,37 @@ TEST_CASE("10-04 相机参数改了就生效: 即时 / 只写方案 / 结构 / �
     rowH.bStructural = true;
     CHECK(planFeatureEdit(rowH, QStringLiteral("2000")).kind == FeatureEditKind::Structural);
 }
+
+// 20261013 ZJH Q10a-T6：绑定表认得硬触发同步——取行带出这个模式；原样应用不改方案（同步线的设置不丢、不计改动）
+TEST_CASE("Q10a-T6 binding rows keep a hardware-sync station: the row carries the mode, applying it unchanged changes nothing") {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "同步", "cameras": {"Cam1": {"brand": "Fake"}},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [{"name": "位置1", "cameras": ["Cam1"], "trigger": {"mode": "HardwareSync", "timeoutMs": 800, "syncDevice": "IO1", "syncLine": 2, "syncPulseMs": 9},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr), strErr.toStdString());
+    const QVector<StationBindingRow> rows = bindingRowsOf(sol);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows.first().mode == TriggerMode::HwSync);
+    int nChanged = -1;
+    CHECK(applyBindingRows(&sol, rows, &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    const StationDef* pSt = sol.station(QStringLiteral("位置1"));
+    REQUIRE(pSt != nullptr);
+    CHECK(pSt->trigger == TriggerMode::HwSync);
+    CHECK(pSt->strSyncDevice == QStringLiteral("IO1"));
+    CHECK(pSt->nSyncLine == 2);
+    CHECK(pSt->nSyncPulseMs == 9);
+}
+
+// 20261013 ZJH Q10a-T6：绑定表触发模式下拉列哪几项——硬触发同步只在本来就是它时列（别的工位选不到它，它自己也不会被下拉改丢）；
+// IO 触发有 IO 设备或本来就是它；通信只在本来就是它；顺序固定
+TEST_CASE("Q10a-T6 binding mode choices: hardware sync only when the station already is one; IO when offered or current; comm only when current") {
+    using M = TriggerMode;
+    CHECK(bindingModeChoices(M::HwSync, false) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::HwSync});
+    CHECK(bindingModeChoices(M::HwSync, true) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Io, M::HwSync});
+    CHECK(bindingModeChoices(M::Software, true) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Io});
+    CHECK(bindingModeChoices(M::Software, false) == QVector<M>{M::Continuous, M::Software, M::Hardware});
+    CHECK(bindingModeChoices(M::Io, false) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Io});
+    CHECK(bindingModeChoices(M::Comm, false) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Comm});
+}
