@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 09:59 - Q9c-T7 译文、术语、ADR 0018、截图
+- **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-template-core-plus-pick-section-and-pick-math.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-place-pick.png`、`-wizard-pick-teach.png`、`-board-pick.png`（新增）, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 译文：界面新串 129 条、插件显示串 32 条（料 = part、拾取 = Pick、拾取示教 = Pick teach、记抓取位 = Record grip、抓取位姿 = grip pose、料偏差 = part deviation、槽 = slot）。术语表：工艺模板改写为「核心三选一 + 拾取段 / 复检段」，新增引导对位、贴装、只拾取、拾取段、料、拾取示教、拾取、记抓取位、料坐标系、朝向分槽，可选工段 / 动作 / 拍照阶段补拾取。ADR 0018：模板 = 核心三选一 + 拾取段叠加、新用途料、动作 7 / 8 末尾追加、拾取在以旋转中心为原点的平台坐标里算（刚体、吸嘴偏心无误差）、分槽不回落、抓取位两种来源、界面就地做；向前不兼容、一盘一颗。截图三张（向导第 1 步贴装 + 拾取、第 4 步示教、阶段板拾取行），场景里设 QUARTZ_SHOT_DIR 才存。闸门：全目标干净重建 0 警告 0 错误；全量两遍 3369 / 3369；i18n 已译 7472 / 未译 0 / 漏包 0（插件显示串 1844 / 0）；节点健康 nodes=8 PASS
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 09:27 - Q9c-T6b 阶段板拾取行与示教槽表
 - **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmInspector.h/.cpp`、`AsmBoardRows.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.cpp`、`AssemblyHooks.h`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmMachine.cpp`, `src/10应用/main.cpp`、`PrecisionWiring.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmTrigger.cpp`、`TestPrecisionWiring.cpp`、`TestAsmMachine.cpp`
 - **修改类型**: 修改

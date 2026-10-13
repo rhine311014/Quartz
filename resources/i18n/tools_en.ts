@@ -524,8 +524,16 @@
             <translation>Laws texture filter</translation>
         </message>
         <message>
+            <source>Mark 个数</source>
+            <translation>Mark count</translation>
+        </message>
+        <message>
             <source>Mark 坐标系</source>
             <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>Mark 间距</source>
+            <translation>Mark spacing</translation>
         </message>
         <message>
             <source>Mark：绕产品中心转、沿产品角平移；平台：绕旋转中心转、直接平移；混合：转同 Mark、平移同平台；对角只收 2 个点</source>
@@ -958,6 +966,10 @@
         <message>
             <source>两个字母 = 行方向 × 列方向的核：l 平滑(level)、e 边缘(edge)、s 斑点(spot)、r 波纹(ripple)。书 7.4.2 用 **ls**（行平滑、列找斑）抓竖直方向的折痕，16.4 用 **el**。找横向缺陷就把两个字母换过来</source>
             <translation>Two letters = row-direction × column-direction kernel: l = level (smoothing), e = edge, s = spot, r = ripple. Book §7.4.2 uses **ls** (smoothing along rows, spot detection along columns) to catch vertical creases; §16.4 uses **el**. For horizontal defects, swap the two letters</translation>
+        </message>
+        <message>
+            <source>两个料 Mark 的间距与示教时差得超过它判 NG：认错 Mark、拍错料时间距会变（0 = 不查；一个 Mark 时不查）</source>
+            <translation>NG when the spacing of the two part Marks differs from the taught spacing by more than this: the spacing changes when a wrong Mark or a wrong part is found (0 = no check; not checked with one Mark)</translation>
         </message>
         <message>
             <source>两截端点相距不超过它才接。共线模式下可以放大到缺口的尺寸——只接共线的，放大不会误接转角</source>
@@ -1734,6 +1746,10 @@
         <message>
             <source>判定线</source>
             <translation>Threshold in use</translation>
+        </message>
+        <message>
+            <source>判定超了</source>
+            <translation>Over the limit</translation>
         </message>
         <message>
             <source>判成这些类别才算合格，几个类别用逗号或顿号隔开。**留空 = 包里的第一个类别**（姊妹项目的惯例：良品排在最前）。名字照交付包里的写</source>
@@ -3272,6 +3288,10 @@
             <translation>Opening radius</translation>
         </message>
         <message>
+            <source>开：料的朝向按约 0 / 90 / 180 / 270° 分 4 槽，各槽各自示教（夹爪转不了那么多、或料正反摆放要换抓法时用）；关：一槽，料转多少夹爪跟着转多少</source>
+            <translation>On: the part orientation is split into 4 slots at about 0 / 90 / 180 / 270°, each taught on its own (when the gripper cannot turn that far, or a part lying the other way round needs another grip); Off: one slot, the gripper turns as much as the part</translation>
+        </message>
+        <message>
             <source>开：输出与输入同尺寸，转出画面的四角被切掉——下游 ROI 的坐标系不变，通常要的就是这个。关：画布跟着外扩以免切角，但图幅与原点都会变，下游按原图幅画的 ROI 会整体偏掉</source>
             <translation>On: the output has the same size as the input, and the corners rotated out of the frame are cut off — the coordinate system of downstream ROIs stays the same, which is usually what you want. Off: the canvas grows so that no corners are cut, but both the image size and the origin change, and downstream ROIs drawn on the original image will be shifted as a whole</translation>
         </message>
@@ -3302,6 +3322,10 @@
         <message>
             <source>归一化用的白基准灰度（ISO/IEC 15416:2016 §5.2 的硫酸钡 / 氧化镁白板读数）。**它只影响符号对比度、最小反射率、最小边缘对比度三项**。缺省 255 等于假定画面里最白的就是标准白板；真要出可比对的评级数，得在同一光照下拍一次白板、把读数填进来</source>
             <translation>White reference gray level used for normalization (the barium sulfate / magnesium oxide white-plate reading of ISO/IEC 15416:2016 §5.2). **It only affects three items: symbol contrast, minimum reflectance and minimum edge contrast**. The default 255 assumes that the whitest thing in the image is the standard white plate; to get grades that can really be compared, capture a white plate once under the same lighting and enter its reading here</translation>
+        </message>
+        <message>
+            <source>当前位姿</source>
+            <translation>Current pose</translation>
         </message>
         <message>
             <source>当前位姿相对参考位姿的平移距离上限；超了判 NG（来料偏位）</source>
@@ -3536,6 +3560,26 @@
             <translation>Frame the whole code **together with its quiet zone** (the blank margin, at least one module wide) with some room to spare: a code not fully inside may not be read; without the quiet zone it may still read but cannot be graded (shown as ungradable); **codes whose center is outside the region are dropped** — HALCON sometimes reads codes outside the region, so two adjacent regions never read each other's code</translation>
         </message>
         <message>
+            <source>抓取位姿 D</source>
+            <translation>Grip pose D</translation>
+        </message>
+        <message>
+            <source>抓取位姿 X</source>
+            <translation>Grip pose X</translation>
+        </message>
+        <message>
+            <source>抓取位姿 Y</source>
+            <translation>Grip pose Y</translation>
+        </message>
+        <message>
+            <source>抓取位姿离示教的抓取位超过它判 NG（0 = 不查）</source>
+            <translation>NG when the grip pose is farther than this from the taught grip (0 = no check)</translation>
+        </message>
+        <message>
+            <source>抓取位来源</source>
+            <translation>Grip source</translation>
+        </message>
+        <message>
             <source>抛物线形</source>
             <translation>Parabolic</translation>
         </message>
@@ -3632,6 +3676,18 @@
             <translation>Fit algorithm</translation>
         </message>
         <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
+            <source>拾取求解</source>
+            <translation>Pick Solve</translation>
+        </message>
+        <message>
+            <source>拾取示教</source>
+            <translation>Pick teach</translation>
+        </message>
+        <message>
             <source>拿什么当「本该是什么样」的参照。轮廓与它的偏差就是缺陷。椭圆那一档比线/圆慢一些——椭圆没有闭式最近点，算残差要先生成一条稠密的理想轮廓再逐点求距离</source>
             <translation>What to use as the reference for "what it should look like". The deviation of the contour from it is the defect. The ellipse option is somewhat slower than line / circle — an ellipse has no closed-form nearest point, so computing the residuals first generates a dense ideal contour and then measures the distance point by point</translation>
         </message>
@@ -3690,6 +3746,10 @@
         <message>
             <source>按对焦距离顺序列出每张图的键，用逗号隔开。**必须单调排列**（从近到远或从远到近）——深度图的值就是层号，乱序会让深度图失去意义。至少 2 张；层数不要超过 255</source>
             <translation>List the key of each image in order of focus distance, separated by commas. **They must be in monotonic order** (near to far or far to near) — the values of the depth map are the layer numbers, so an out-of-order list makes the depth map meaningless. At least 2 images; no more than 255 layers</translation>
+        </message>
+        <message>
+            <source>按朝向分槽</source>
+            <translation>Slots by orientation</translation>
         </message>
         <message>
             <source>按预设</source>
@@ -3874,6 +3934,38 @@
         <message>
             <source>斑点极性</source>
             <translation>Blob polarity</translation>
+        </message>
+        <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
+        <message>
+            <source>料偏移 X</source>
+            <translation>Part offset X</translation>
+        </message>
+        <message>
+            <source>料偏移 Y</source>
+            <translation>Part offset Y</translation>
+        </message>
+        <message>
+            <source>料原点 X</source>
+            <translation>Part origin X</translation>
+        </message>
+        <message>
+            <source>料原点 Y</source>
+            <translation>Part origin Y</translation>
+        </message>
+        <message>
+            <source>料朝向</source>
+            <translation>Part orientation</translation>
+        </message>
+        <message>
+            <source>料相对示教转得超过它判 NG（0 = 不查）</source>
+            <translation>NG when the part has turned more than this relative to the teach (0 = no check)</translation>
+        </message>
+        <message>
+            <source>料转角</source>
+            <translation>Part rotation</translation>
         </message>
         <message>
             <source>方位角（逗号分隔，度）</source>
@@ -4080,6 +4172,10 @@
             <translation>The largest deviation (absolute) must not exceed this. Not judged by default — defects are judged by "Defect count"; fill this in to limit how deep a chip may be</translation>
         </message>
         <message>
+            <source>最大偏移</source>
+            <translation>Max offset</translation>
+        </message>
+        <message>
             <source>最大差异列</source>
             <translation>Largest difference column</translation>
         </message>
@@ -4138,6 +4234,10 @@
         <message>
             <source>最大读数减最小读数的上限——**均匀性本身**。上下限都合格但极差超了，说明这一条/这一圈不齐</source>
             <translation>Upper limit of the largest reading minus the smallest reading — **the uniformity itself**. If the upper and lower limits pass but the range is exceeded, this line / ring is uneven</translation>
+        </message>
+        <message>
+            <source>最大转角</source>
+            <translation>Max rotation</translation>
         </message>
         <message>
             <source>最大重叠</source>
@@ -4288,6 +4388,10 @@
             <translation>Last edge</translation>
         </message>
         <message>
+            <source>本拍示教</source>
+            <translation>Taught this shot</translation>
+        </message>
+        <message>
             <source>本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——相邻格子之间本来就有的灰度差，要比它小</source>
             <translation>A cell counts as a defect when its mean differs from the neighborhood median by more than this. The lower bound is set by the lighting gradient: the gray-level difference that naturally exists between adjacent cells must be smaller than this value</translation>
         </message>
@@ -4364,8 +4468,8 @@
             <translation>Max line count</translation>
         </message>
         <message>
-            <source>来料（拍目标或拍对象）</source>
-            <translation>Incoming (Snap target or Snap object)</translation>
+            <source>来料（拍目标、拍对象或拍料）</source>
+            <translation>Incoming (snap target, snap object or snap part)</translation>
         </message>
         <message>
             <source>来源</source>
@@ -4534,6 +4638,10 @@
         <message>
             <source>椭圆有五个自由度（比圆多两个），点数要比找圆给得足；缺省 30 起步，长短轴差得多时往上加</source>
             <translation>An ellipse has five degrees of freedom (two more than a circle), so it needs more points than Find Circle; start from the default 30 and increase it when the major and minor axes differ a lot</translation>
+        </message>
+        <message>
+            <source>槽</source>
+            <translation>Slot</translation>
         </message>
         <message>
             <source>模块尺寸上限</source>
@@ -5428,6 +5536,10 @@
             <translation>Teach templates counter</translation>
         </message>
         <message>
+            <source>示教用的抓取位：当前位姿 = 示教那一刻机械手 / 平台停在抓取位（相机要拍得到料）；记下的抓取位 = 先开到抓取位点「记抓取位」、移开，再示教（夹爪挡住料时用；示教用掉就清）</source>
+            <translation>The grip used for teaching: Current pose = the robot / stage stands at the grip when teaching (the camera must see the part); Recorded grip = first move to the grip and press "Record grip", move away, then teach (when the gripper hides the part; cleared once the teach uses it)</translation>
+        </message>
+        <message>
             <source>示教的字模存在这里（HALCON 图像元组，每字一张），相对路径按配方目录解。**留空只在内存里**——换配方或重启就没了；正式配方一定要填</source>
             <translation>The taught templates are stored here (a HALCON image tuple, one image per character); relative paths resolve against the recipe folder. **Empty keeps them in memory only** — gone after switching recipes or restarting; always fill it in for production recipes</translation>
         </message>
@@ -5450,6 +5562,10 @@
         <message>
             <source>离原点距离</source>
             <translation>Distance from origin</translation>
+        </message>
+        <message>
+            <source>离示教抓取位</source>
+            <translation>From taught grip</translation>
         </message>
         <message>
             <source>穴位</source>
@@ -6238,6 +6354,10 @@
         <message>
             <source>训练计数</source>
             <translation>Training count</translation>
+        </message>
+        <message>
+            <source>记下的抓取位</source>
+            <translation>Recorded grip</translation>
         </message>
         <message>
             <source>评价</source>
@@ -7068,6 +7188,10 @@
         <message>
             <source>闭运算高</source>
             <translation>Closing height</translation>
+        </message>
+        <message>
+            <source>间距容差</source>
+            <translation>Spacing tolerance</translation>
         </message>
         <message>
             <source>阈值</source>

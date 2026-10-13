@@ -1783,6 +1783,10 @@
             <translation>Calibration</translation>
         </message>
         <message>
+            <source>Mark %1 · %2</source>
+            <translation>Mark %1 · %2</translation>
+        </message>
+        <message>
             <source>点 %1 · %2</source>
             <translation>Point %1 · %2</translation>
         </message>
@@ -1805,6 +1809,14 @@
         <message>
             <source>本轮已跑</source>
             <translation>Done this run</translation>
+        </message>
+        <message>
+            <source>抓取位姿 %1 · 槽 %2</source>
+            <translation>Grip pose %1 · slot %2</translation>
+        </message>
+        <message>
+            <source>料偏差 %1</source>
+            <translation>Part deviation %1</translation>
         </message>
         <message>
             <source>目标轴位 A %1</source>
@@ -1847,6 +1859,10 @@
             <translation>Product deviation</translation>
         </message>
         <message>
+            <source>料偏差</source>
+            <translation>Part deviation</translation>
+        </message>
+        <message>
             <source>残差</source>
             <translation>Residual</translation>
         </message>
@@ -1873,6 +1889,18 @@
         <message>
             <source>空闲</source>
             <translation>Idle</translation>
+        </message>
+        <message>
+            <source>抓取位已记 %1 %2</source>
+            <translation>Grip recorded %1 %2</translation>
+        </message>
+        <message>
+            <source>抓取位没记</source>
+            <translation>No grip recorded</translation>
+        </message>
+        <message>
+            <source>%1 · 已示教 %2 槽</source>
+            <translation>%1 · %2 slot(s) taught</translation>
         </message>
         <message>
             <source>没跑</source>
@@ -2191,16 +2219,8 @@
             <translation>Pick</translation>
         </message>
         <message>
-            <source>拾取模板（机械手引导）</source>
-            <translation>The pick template (robot guidance)</translation>
-        </message>
-        <message>
             <source>贴装</source>
             <translation>Place</translation>
-        </message>
-        <message>
-            <source>贴装模板（机械手引导）</source>
-            <translation>The place template (robot guidance)</translation>
         </message>
         <message>
             <source>XYθ 模组</source>
@@ -2237,6 +2257,14 @@
         <message>
             <source>固定</source>
             <translation>Fixed</translation>
+        </message>
+        <message>
+            <source> + 拾取</source>
+            <translation> + Pick</translation>
+        </message>
+        <message>
+            <source> + 复检</source>
+            <translation> + Recheck</translation>
         </message>
         <message>
             <source>随动</source>
@@ -2358,6 +2386,10 @@
             <translation>The logical platform is not XYθ: no motion output is computed (the logical platform of an assembly station is always XYθ; robots and other kinds are chosen as the motion stage)</translation>
         </message>
         <message>
+            <source>只拾取：目标 = 最近一次的抓取位姿（只算不走），不算增量</source>
+            <translation>Pick only: the target is the latest grip pose (calculated, not moved); no delta</translation>
+        </message>
+        <message>
             <source>还没有复检残差（复检 / 全流程判定成功后逐件记下）</source>
             <translation>No recheck residuals yet (recorded per part after a successful recheck / full cycle)</translation>
         </message>
@@ -2420,6 +2452,10 @@
         <message>
             <source>单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）</source>
             <translation>Single trigger = "Full cycle": snap target → closed-loop alignment → recheck (same path as PLC command 5)</translation>
+        </message>
+        <message>
+            <source>单次触发 = 「拾取」：拍料 → 算抓取位姿（只算不走，与 PLC 发 8 同一条路；料的朝向没示教过回 NG）</source>
+            <translation>Single trigger = "Pick": snap the part → calculate the grip pose (calculated, not moved; same path as the PLC sending 8; NG when the part's orientation has not been taught)</translation>
         </message>
         <message>
             <source>这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）</source>
@@ -2562,6 +2598,14 @@
             <translation>Writes the solution to "camera/object"; when the target reuses the object calibration, also copies it to "camera/target" and invalidates the target Marks on these cameras; saves to disk and records an audit entry</translation>
         </message>
         <message>
+            <source>拍全部料位置（料在世界里固定、不随平台）：一次请求，每台相机触发一次；料 Mark 的像素、角度进引擎变量（按 Mark 序号）</source>
+            <translation>Snaps all part positions (the part is fixed in the world, it does not ride the platform): one request, one trigger per camera; the part Marks' pixels and angles go into the engine variables (by Mark index)</translation>
+        </message>
+        <message>
+            <source>用料位置的标定把料 Mark 换成以旋转中心为原点的平台坐标，建料坐标系（一个 Mark 取它的角度，两个取连线）；示教（动作 7）把料坐标系与抓取位姿记进朝向所在的槽，拾取（动作 8）按示教时的相对关系算新的抓取位姿——只算不走，机械手 / PLC 拿去自己走、抓、抬；没示教的槽回 NG（不回落 0 槽）</source>
+            <translation>Converts the part Marks with the part positions' calibration into platform coordinates whose origin is the rotation center, and builds the part frame (one Mark: its angle; two: the line between them); teach (action 7) stores the part frame and the grip pose in the slot of that orientation, pick (action 8) calculates the new grip pose from the taught relation — calculated, not moved: the robot / PLC moves, grips and lifts on its own; NG for an untaught slot (no fallback to slot 0)</translation>
+        </message>
+        <message>
             <source>这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看</source>
             <translation>This node is not a trunk step: edit its parameters on the "Parameters" tab and view its results on the "Results" tab</translation>
         </message>
@@ -2588,6 +2632,14 @@
         <message>
             <source>%1  (%2, %3)  找到</source>
             <translation>%1  (%2, %3)  found</translation>
+        </message>
+        <message>
+            <source>槽 %1</source>
+            <translation>Slot %1</translation>
+        </message>
+        <message>
+            <source> · 间距 %1 mm</source>
+            <translation> · spacing %1 mm</translation>
         </message>
         <message>
             <source>第 %1 轮 · %2 · %3</source>
@@ -2955,6 +3007,41 @@
         </message>
     </context>
     <context>
+        <name>AsmPick</name>
+        <message>
+            <source>料的 Mark 要 1 个（带角度）或 2 个（连线定朝向），现在 %1 个</source>
+            <translation>The part needs 1 Mark (with an angle) or 2 Marks (their line gives the orientation); there are %1</translation>
+        </message>
+        <message>
+            <source>料的两个 Mark 间距 %1 mm，太近求不出朝向（两个位置找到的是同一处？）</source>
+            <translation>The two part Marks are %1 mm apart: too close to get an orientation (both positions found the same spot?)</translation>
+        </message>
+        <message>
+            <source>料的 Mark 坐标不是有限数</source>
+            <translation>The part Mark coordinates are not finite</translation>
+        </message>
+        <message>
+            <source>还没示教</source>
+            <translation>Not taught yet</translation>
+        </message>
+        <message>
+            <source>示教时料有 %1 个 Mark，现在 %2 个：改了位置表要重新示教</source>
+            <translation>The part had %1 Mark(s) when taught and has %2 now: teach again after changing the position table</translation>
+        </message>
+        <message>
+            <source>抓取位姿离示教的抓取位 %1 mm，超过最大偏移 %2 mm</source>
+            <translation>The grip pose is %1 mm from the taught grip, over the max offset %2 mm</translation>
+        </message>
+        <message>
+            <source>料相对示教转了 %1°，超过最大转角 %2°</source>
+            <translation>The part has turned %1° relative to the teach, over the max rotation %2°</translation>
+        </message>
+        <message>
+            <source>料的两个 Mark 间距 %1 mm，示教时 %2 mm，差得超过 %3 mm（认错 Mark 或拍错料？）</source>
+            <translation>The two part Marks are %1 mm apart, %2 mm when taught: the difference is over %3 mm (wrong Mark or wrong part?)</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmPlcCodec</name>
         <message>
             <source>值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC</source>
@@ -3136,8 +3223,8 @@
             <translation>A request has at most three items (action, product, part number); got %1</translation>
         </message>
         <message>
-            <source>动作「%1」认不出（要 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB）</source>
-            <translation>Unknown action "%1" (expected 1–6 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB)</translation>
+            <source>动作「%1」认不出（要 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK）</source>
+            <translation>Unknown action "%1" (expected 1–8 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK)</translation>
         </message>
         <message>
             <source>品种「%1」要是非负整数（1 起，0 = 不换）</source>
@@ -3318,6 +3405,18 @@
             <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
         </message>
         <message>
+            <source>读到的位姿不是有限数：不记</source>
+            <translation>The pose read is not finite: not recorded</translation>
+        </message>
+        <message>
+            <source>示教槽 %1 越界（0–%2）</source>
+            <translation>Teach slot %1 is out of range (0–%2)</translation>
+        </message>
+        <message>
+            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有清：看一眼再清</source>
+            <translation>The product has just changed (the screen shows "%1", it is now "%2"); nothing was cleared: take a look, then clear</translation>
+        </message>
+        <message>
             <source>补偿行 %1 越界（组 0–%2、基础、目标）</source>
             <translation>Offset row %1 is out of range (groups 0–%2, base, target)</translation>
         </message>
@@ -3345,8 +3444,24 @@
             <translation>Virtual scene point %1 uses camera "%2", which is not in the scene</translation>
         </message>
         <message>
-            <source>虚拟场景至少要一台相机、一个点</source>
-            <translation>The virtual scene needs at least one camera and one point</translation>
+            <source>虚拟场景的料盘用的相机「%1」不在场景里</source>
+            <translation>The camera "%1" used by the virtual scene's tray is not in the scene</translation>
+        </message>
+        <message>
+            <source>虚拟场景的料盘要 1–2 个顶面 Mark、Mark 至少 8 像素</source>
+            <translation>The virtual scene's tray needs 1–2 top Marks, each at least 8 pixels</translation>
+        </message>
+        <message>
+            <source>虚拟场景至少要一台相机、一个点（或一个料盘）</source>
+            <translation>The virtual scene needs at least one camera and one point (or one tray)</translation>
+        </message>
+        <message>
+            <source>虚拟场景没有料盘</source>
+            <translation>The virtual scene has no tray</translation>
+        </message>
+        <message>
+            <source>料已经被抓走了：先换一颗料</source>
+            <translation>The part has already been picked: put in a new part first</translation>
         </message>
         <message>
             <source>虚拟场景写图失败：%1</source>
@@ -3580,6 +3695,22 @@
             <translation>Offset group %1 is out of range (0–%2)</translation>
         </message>
         <message>
+            <source>拍照位置表里没有料位置</source>
+            <translation>The position table has no part position</translation>
+        </message>
+        <message>
+            <source>料位置「%1」（Mark%2）没有定位成功的 Mark</source>
+            <translation>Part position "%1" (Mark %2) has no successfully located Mark</translation>
+        </message>
+        <message>
+            <source>料位置「%1」没有有效标定（相机「%2」；只拍料的相机用标定点标）</source>
+            <translation>Part position "%1" has no valid calibration (camera "%2"; a camera that only snaps parts is calibrated through a calibration point)</translation>
+        </message>
+        <message>
+            <source>料位置「%1」像素换平台失败</source>
+            <translation>Part position "%1": pixel to platform conversion failed</translation>
+        </message>
+        <message>
             <source>点 %1 缺%2位置</source>
             <translation>Point %1 has no %2 position</translation>
         </message>
@@ -3730,6 +3861,49 @@
         </message>
     </context>
     <context>
+        <name>AsmToolsPick</name>
+        <message>
+            <source>朝向约 %1°（槽 %2）</source>
+            <translation>Orientation about %1° (slot %2)</translation>
+        </message>
+        <message>
+            <source>示教会改示教槽，不重放</source>
+            <translation>Teaching changes the teach slots: not replayed</translation>
+        </message>
+        <message>
+            <source>本轮动作「%1」不是拾取示教 / 拾取（拾取求解只在这两个动作里跑）</source>
+            <translation>This cycle's action "%1" is not Pick teach / Pick (Pick Solve only runs in these two actions)</translation>
+        </message>
+        <message>
+            <source>没有运动输出：读不到当前位姿（抓取位来源改成「记下的抓取位」，或接上运动输出）</source>
+            <translation>No motion output: cannot read the current pose (set the grip source to "Recorded grip", or connect a motion output)</translation>
+        </message>
+        <message>
+            <source>读当前位姿失败：%1</source>
+            <translation>Reading the current pose failed: %1</translation>
+        </message>
+        <message>
+            <source>先记抓取位：把机械手 / 平台开到抓取位点「记抓取位」，移开后再示教</source>
+            <translation>Record the grip first: move the robot / stage to the grip and press "Record grip", move away, then teach</translation>
+        </message>
+        <message>
+            <source>示教好了</source>
+            <translation>Taught</translation>
+        </message>
+        <message>
+            <source>%1 示教好了</source>
+            <translation>%1 taught</translation>
+        </message>
+        <message>
+            <source>还没示教：先发「拾取示教」</source>
+            <translation>Not taught yet: send "Pick teach" first</translation>
+        </message>
+        <message>
+            <source>%1 还没示教：料这样摆要先在这个朝向示教一次</source>
+            <translation>%1 not taught yet: teach once in this orientation before picking a part lying this way</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmToolsSteps</name>
         <message>
             <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
@@ -3839,6 +4013,18 @@
             <translation>Assembly station "%1" is in use by "%2"</translation>
         </message>
         <message>
+            <source>中枢没有运行时</source>
+            <translation>The hub has no runtime</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没有运动输出：读不到当前位姿</source>
+            <translation>Assembly station "%1" has no motion output: cannot read the current pose</translation>
+        </message>
+        <message>
+            <source>读当前位姿失败：%1</source>
+            <translation>Reading the current pose failed: %1</translation>
+        </message>
+        <message>
             <source>装配工位「%1」正被「%2」占用：用完再换品种</source>
             <translation>Assembly station "%1" is in use by "%2": change the product after it is done</translation>
         </message>
@@ -3870,8 +4056,20 @@
     <context>
         <name>AsmTrunk</name>
         <message>
+            <source>这个工位只拾取：「%1」发不了（要对位 / 贴装请在向导第 1 步选引导对位或贴装）</source>
+            <translation>This station only picks: "%1" cannot be sent (for alignment / placement choose Guided alignment or Place in wizard step 1)</translation>
+        </message>
+        <message>
+            <source>贴装不生成闭环段（零件放下后，上看相机拍不到它）：「全流程」发不了——用「计算」给出放置位姿</source>
+            <translation>Place does not generate a closed-loop section (once the part is put down the up-looking camera cannot see it): "Full cycle" cannot be sent — use "Calculate" to get the place pose</translation>
+        </message>
+        <message>
             <source>这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环</source>
             <translation>This station has no closed-loop section: "Full cycle" cannot be sent. Use "Calculate" and let the PLC move, or add the loop back in wizard step 2</translation>
+        </message>
+        <message>
+            <source>这个工位没生成拾取段：「%1」发不了——在向导第 1 步按下「拾取」</source>
+            <translation>This station has no pick section: "%1" cannot be sent — press "Pick" in wizard step 1</translation>
         </message>
         <message>
             <source>这个工位没生成复检段：「复检」发不了——在向导第 1 步勾上「复检」</source>
@@ -3992,6 +4190,14 @@
             <translation>Calibration</translation>
         </message>
         <message>
+            <source>拾取示教</source>
+            <translation>Pick teach</translation>
+        </message>
+        <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
             <source>软触发</source>
             <translation>Software trigger</translation>
         </message>
@@ -4080,6 +4286,10 @@
             <translation>The station has no such section</translation>
         </message>
         <message>
+            <source>拾取没示教</source>
+            <translation>Pick not taught</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -4094,6 +4304,10 @@
         <message>
             <source>标定点</source>
             <translation>Calibration point</translation>
+        </message>
+        <message>
+            <source>料</source>
+            <translation>part</translation>
         </message>
     </context>
     <context>
@@ -4135,6 +4349,22 @@
             <translation>Engine variable "%1": invalid point number</translation>
         </message>
         <message>
+            <source>引擎变量「%1」应当是 %2–%3 的整数</source>
+            <translation>Engine variable "%1" should be an integer from %2 to %3</translation>
+        </message>
+        <message>
+            <source>引擎变量「pick.slots」应当是数组</source>
+            <translation>Engine variable "pick.slots" should be an array</translation>
+        </message>
+        <message>
+            <source>引擎变量「%1」缺槽号</source>
+            <translation>Engine variable "%1" lacks a slot number</translation>
+        </message>
+        <message>
+            <source>引擎变量「pick.slots」里槽 %1 出现了两次</source>
+            <translation>Slot %1 appears twice in engine variable "pick.slots"</translation>
+        </message>
+        <message>
             <source>引擎变量「offsetGroups」应当是数组</source>
             <translation>Engine variable "offsetGroups" must be an array</translation>
         </message>
@@ -4155,6 +4385,14 @@
             <translation>The EWMA bias section of the engine variables could not be read (%1); that section starts empty (B is learned again), the rest is kept</translation>
         </message>
         <message>
+            <source>引擎变量「pick」应当是对象</source>
+            <translation>Engine variable "pick" should be an object</translation>
+        </message>
+        <message>
+            <source>引擎变量的拾取段读不进来（%1），这一段按空起（拾取要重新示教），其余照常</source>
+            <translation>The pick part of the engine variables could not be read (%1); it starts empty (pick has to be taught again), the rest is kept</translation>
+        </message>
+        <message>
             <source>写不了「%1」：%2</source>
             <translation>Cannot write "%1": %2</translation>
         </message>
@@ -4169,6 +4407,10 @@
     </context>
     <context>
         <name>AsmWizardModel</name>
+        <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
         <message>
             <source>目标</source>
             <translation>target</translation>
@@ -4210,6 +4452,10 @@
             <translation>Trial %1 runs, %2 passed; average %3 ms; max deviation X %4 mm, Y %5 mm, angle %6°</translation>
         </message>
         <message>
+            <source>工艺模板「%1」不认识</source>
+            <translation>Unknown process template "%1"</translation>
+        </message>
+        <message>
             <source>不认识的运控平台「%1」</source>
             <translation>Unknown motion stage "%1"</translation>
         </message>
@@ -4228,6 +4474,10 @@
         <message>
             <source>没有这个运动输出：%1</source>
             <translation>No such motion output: %1</translation>
+        </message>
+        <message>
+            <source>只拾取没有复检段（复检是贴完再拍对象：先按引导对位或贴装）</source>
+            <translation>Pick only has no recheck section (recheck snaps the object again after placing: press Guided alignment or Place first)</translation>
         </message>
         <message>
             <source>一键调优</source>
@@ -4306,6 +4556,14 @@
             <translation>Closed-loop alignment</translation>
         </message>
         <message>
+            <source>贴装不生成闭环段：零件放下后上看相机拍不到它</source>
+            <translation>Place does not generate a closed-loop section: once the part is put down the up-looking camera cannot see it</translation>
+        </message>
+        <message>
+            <source>只拾取没有闭环段</source>
+            <translation>Pick only has no closed-loop section</translation>
+        </message>
+        <message>
             <source>关掉：「全流程」发不了，PLC 用「计算」自己走位</source>
             <translation>Off: "Full cycle" cannot be sent; the PLC uses "Calculate" and moves by itself</translation>
         </message>
@@ -4316,6 +4574,10 @@
         <message>
             <source>在第 1 步勾「复检」</source>
             <translation>Tick "Recheck" in step 1</translation>
+        </message>
+        <message>
+            <source>只拾取没有复检段</source>
+            <translation>Pick only has no recheck section</translation>
         </message>
         <message>
             <source>%1 · %2</source>
@@ -4332,6 +4594,10 @@
         <message>
             <source>未做（随对象一起标）</source>
             <translation>Not done (calibrated together with the object)</translation>
+        </message>
+        <message>
+            <source>不能这样标：这台相机只拍料——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
+            <translation>Cannot calibrate like this: this camera only snaps parts — add a calibration point in step 1 (the platform / robot brings a Mark into this camera's view)</translation>
         </message>
         <message>
             <source>未做</source>
@@ -4576,6 +4842,10 @@
             <translation>Invalid motion stage parameters</translation>
         </message>
         <message>
+            <source>%1 的用途「%2」不认识（target / object / calib / part）</source>
+            <translation>%1: unknown role "%2" (target / object / calib / part)</translation>
+        </message>
+        <message>
             <source>%1 的安装方式「%2」不认识（fixed / follow）</source>
             <translation>%1: unknown mount "%2" (fixed / follow)</translation>
         </message>
@@ -4622,10 +4892,6 @@
         <message>
             <source>UVW %1 轴与 %2 轴的连接点几何在 %3° 处有转折点，离允许转角 ±%4° 太近（要超过 %5°），正解可能不唯一：平台被推过允许转角时会拿镜像根冒充、转折点附近读数误差被放大——调整连接点或把允许转角收小</source>
             <translation>The joint point geometry of UVW axes %1 and %2 has a turning point at %3°, too close to the allowed rotation ±%4° (it must exceed %5°), so forward kinematics may not be unique: when the stage is pushed past the allowed rotation a mirror root is taken instead, and reading errors are amplified near the turning point; adjust the joint points or reduce the allowed rotation</translation>
-        </message>
-        <message>
-            <source>工艺模板「%1」不认识（Q1 只有引导贴装 guidePlace）</source>
-            <translation>Unknown process template "%1" (Q1 only has guidePlace)</translation>
         </message>
         <message>
             <source>品种表不能为空</source>
@@ -4696,16 +4962,20 @@
             <translation>Unknown motion output kind "%1" (none / sim / plc / robot)</translation>
         </message>
         <message>
-            <source>%1 的用途「%2」不认识（target / object / calib）</source>
-            <translation>%1 has an unknown role "%2" (target / object / calib)</translation>
-        </message>
-        <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
         </message>
         <message>
+            <source>工艺模板「%1」不认识（guidePlace 引导对位 / place 贴装 / pick 只拾取）</source>
+            <translation>Unknown process template "%1" (guidePlace guided alignment / place / pick pick only)</translation>
+        </message>
+        <message>
             <source>拍照位置「%1」是标定点：点号要填 0（标定点不配对，现在是 %2）</source>
             <translation>Shot position "%1" is a calibration point: its point number must be 0 (calibration points are not paired; now %2)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是料：点号是料 Mark 的序号，只能 1 或 2（现在 %2）</source>
+            <translation>Position "%1" is a part: its point is the part Mark index, only 1 or 2 (now %2)</translation>
         </message>
         <message>
             <source>拍照位置「%1」的标定基准位不是有限数</source>
@@ -4718,6 +4988,38 @@
         <message>
             <source>相机「%1」只有标定点、没有目标 / 对象位置：标定了也没人用（删掉这个标定点，或给这台相机加目标 / 对象位置）</source>
             <translation>Camera "%1" has only a calibration point and no target / object position: its calibration would never be used (delete the calibration point, or give this camera a target / object position)</translation>
+        </message>
+        <message>
+            <source>只拾取的工位不拍目标 / 对象：拍照位置「%1」改成料，或在向导第 1 步选引导对位 / 贴装</source>
+            <translation>A pick-only station does not snap targets / objects: change position "%1" to a part, or choose Guided alignment / Place in wizard step 1</translation>
+        </message>
+        <message>
+            <source>引导对位 / 贴装要有目标与对象位置（至少一个点）；只做拾取请在向导第 1 步只按「拾取」</source>
+            <translation>Guided alignment / Place need target and object positions (at least one point); for pick only, press only "Pick" in wizard step 1</translation>
+        </message>
+        <message>
+            <source>拾取段要有料位置（料盘里待抓零件的 Mark）：在位置表里把一行的用途选成「料」</source>
+            <translation>The pick section needs a part position (the Mark on the part waiting in the tray): set one row's role to "part" in the position table</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是料，但这个工位没有拾取段：在向导第 1 步按下「拾取」，或把它改成别的用途</source>
+            <translation>Position "%1" is a part, but this station has no pick section: press "Pick" in wizard step 1, or give it another role</translation>
+        </message>
+        <message>
+            <source>料位置有 %1 个：料至多 2 个 Mark（一个带角度，或两个连线定朝向）</source>
+            <translation>There are %1 part positions: a part has at most 2 Marks (one with an angle, or two whose line gives the orientation)</translation>
+        </message>
+        <message>
+            <source>料位置「%1」与「%2」的 Mark 序号都是 %3（两个料 Mark 要分别是 1 与 2）</source>
+            <translation>Part positions "%1" and "%2" both have Mark index %3 (the two part Marks must be 1 and 2)</translation>
+        </message>
+        <message>
+            <source>拾取段要 D 轴直接驱动：直线驱动的 D 读数是行程，拾取求出的转角换不过去</source>
+            <translation>The pick section needs a directly driven D axis: with a linear drive the D reading is a stroke, the rotation from pick cannot be converted</translation>
+        </message>
+        <message>
+            <source>料只有一个位置「%1」时 Mark 序号要是 1（现在 %2）</source>
+            <translation>With only one part position "%1" its Mark index must be 1 (now %2)</translation>
         </message>
         <message>
             <source>机械手</source>
@@ -4810,6 +5112,10 @@
         <message>
             <source>卡槽「%1」挂在标定点「%2」上：标定点只在标定走位时拍，卡槽永远跑不了（挂到目标 / 对象位置上）</source>
             <translation>Slot "%1" is on calibration point "%2": a calibration point is only shot during the calibration walk, so the slot would never run (put it on a target / object position)</translation>
+        </message>
+        <message>
+            <source>卡槽「%1」挂在料位置「%2」的贴后质检上：料只在拾取时拍，贴后质检跑不到（挂到阶段 1 来料预检）</source>
+            <translation>Slot "%1" is on the post-placement inspection of part position "%2": parts are only snapped when picking, the post-placement inspection never runs (mount it on stage 1 incoming inspection)</translation>
         </message>
         <message>
             <source>卡槽「%1」挂在目标位置「%2」上：贴后质检只在复检时跑，复检只拍对象位置（挂到对象位置上）</source>
@@ -13902,6 +14208,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Slots changed: the position stations / record stations were mounted from the slot table and the editor was reloaded</translation>
         </message>
         <message>
+            <source>记抓取位</source>
+            <translation>Record grip</translation>
+        </message>
+        <message>
             <source>新建了装配工位「%1」：主干、位置工位已进方案</source>
             <translation>Created assembly station "%1": its trunk and position stations are in the solution</translation>
         </message>
@@ -16526,6 +16836,34 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Rechecks after placement learn the systematic offset B part by part; Calculate and the closed loop subtract B from the targets as a whole; the recheck itself measures against the ideal position without B</translation>
         </message>
         <message>
+            <source>示教槽（当前品种）</source>
+            <translation>Teach slots (current product)</translation>
+        </message>
+        <message>
+            <source>拾取示教（动作 7）把料坐标系与抓取位姿记进料的朝向所在的槽；拾取（动作 8）按它算抓取位姿。没示教的槽回 NG（不回落 0 槽）</source>
+            <translation>Pick teach (action 7) stores the part frame and the grip pose in the slot of the part's orientation; pick (action 8) calculates the grip pose from it. NG for an untaught slot (no fallback to slot 0)</translation>
+        </message>
+        <message>
+            <source>槽</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
+            <source>示教时刻</source>
+            <translation>Taught at</translation>
+        </message>
+        <message>
+            <source>抓取位姿</source>
+            <translation>Grip pose</translation>
+        </message>
+        <message>
+            <source>料坐标系</source>
+            <translation>Part frame</translation>
+        </message>
+        <message>
+            <source>清这一槽</source>
+            <translation>Clear this slot</translation>
+        </message>
+        <message>
             <source>上次用的参数（在「参数」页改，改了就生效）</source>
             <translation>Parameters used last time (edit on the "Parameters" tab; changes take effect immediately)</translation>
         </message>
@@ -16654,6 +16992,38 @@ Not available now: %1</translation>
             <translation>%1 EWMA bias not cleared: %2</translation>
         </message>
         <message>
+            <source>清示教槽没接上（无头或测试宿主）</source>
+            <translation>Clearing teach slots is not connected (headless or test host)</translation>
+        </message>
+        <message>
+            <source>先在表里选一槽</source>
+            <translation>Select a slot in the table first</translation>
+        </message>
+        <message>
+            <source>这一槽没示教过，没什么可清</source>
+            <translation>This slot has not been taught: nothing to clear</translation>
+        </message>
+        <message>
+            <source>清掉选中那一槽的示教（记审计、立即存盘）：点一下变「再点一次清掉」，3 秒内再点才清；清掉之后这个朝向的料要重新示教才能拾取</source>
+            <translation>Clears the selected slot's teach (audited, saved at once): one click turns it into "Click again to clear", a second click within 3 seconds clears; afterwards a part in this orientation must be taught again before picking</translation>
+        </message>
+        <message>
+            <source>再点一次清掉</source>
+            <translation>Click again to clear</translation>
+        </message>
+        <message>
+            <source>再点一次确认：清掉品种「%1」的「%2」示教；清掉之后这个朝向的料要重新示教才能拾取</source>
+            <translation>Click again to confirm: clear the "%2" teach of product "%1"; afterwards a part in this orientation must be taught again before picking</translation>
+        </message>
+        <message>
+            <source>%1 「%2」的示教已清掉（已存盘、记审计）</source>
+            <translation>%1 The "%2" teach was cleared (saved, audited)</translation>
+        </message>
+        <message>
+            <source>%1 「%2」没清掉：%3</source>
+            <translation>%1 "%2" was not cleared: %3</translation>
+        </message>
+        <message>
             <source>「%1」不是数</source>
             <translation>"%1" is not a number</translation>
         </message>
@@ -16727,6 +17097,14 @@ Not available now: %1</translation>
         <message>
             <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
             <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0). This Mark must be at the same height as the Mark this camera shoots in production</translation>
+        </message>
+        <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
+        <message>
+            <source>料：料盘相机拍的料 Mark（料在世界里固定、不随平台），只在拾取段拍、不配对；点号是 Mark 序号 1–2</source>
+            <translation>Part: the part Mark snapped by the tray camera (the part is fixed in the world, it does not ride the platform), snapped only in the pick section, not paired; the point is the Mark index 1–2</translation>
         </message>
         <message>
             <source>固定</source>
@@ -16808,6 +17186,10 @@ Not available now: %1</translation>
             <translation>Product</translation>
         </message>
         <message>
+            <source>记抓取位</source>
+            <translation>Record grip</translation>
+        </message>
+        <message>
             <source>工步</source>
             <translation>Steps</translation>
         </message>
@@ -16828,8 +17210,8 @@ Not available now: %1</translation>
             <translation>Not connected: the composition root provided no table-edit entry</translation>
         </message>
         <message>
-            <source>主干由工艺模板「引导贴装」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>
-            <translation>The trunk is generated from the "guide and place" process template and locked: its structure follows the capture position table and only node parameters can be changed. Click a card and edit it in the right column; changes apply immediately</translation>
+            <source>主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>
+            <translation>The trunk is generated and locked by process template "%1": its structure follows the position table, nodes only take parameters — click a card and edit in the right column; changes take effect at once</translation>
         </message>
         <message>
             <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
@@ -16854,6 +17236,24 @@ Not available now: %1</translation>
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>记抓取位没接上（无头或测试宿主）</source>
+            <translation>Record grip is not connected (headless or test host)</translation>
+        </message>
+        <message>
+            <source>这个工位没生成拾取段</source>
+            <translation>This station has no pick section</translation>
+        </message>
+        <message>
+            <source>读运动输出此刻的位姿（机械手停在抓料的位置）记下来：下一次「拾取示教」用它，用掉就清；记审计</source>
+            <translation>Reads and records the motion output's current pose (the robot stands at the grip): the next "Pick teach" uses it and then clears it; audited</translation>
+        </message>
+        <message>
+            <source>
+现在点不了：%1</source>
+            <translation>
+Not available now: %1</translation>
         </message>
         <message>
             <source>装配界面没接上组合根（无头或测试宿主）</source>
@@ -16886,6 +17286,18 @@ Not available now: %1</translation>
         <message>
             <source>换品种没成：%1</source>
             <translation>Product change failed: %1</translation>
+        </message>
+        <message>
+            <source>没接上：组合根没给记抓取位的入口</source>
+            <translation>Not connected: the composition root gave no entry for recording the grip</translation>
+        </message>
+        <message>
+            <source>已记抓取位 (%1, %2, %3°)：下一次「拾取示教」用它</source>
+            <translation>Grip recorded (%1, %2, %3°): the next "Pick teach" uses it</translation>
+        </message>
+        <message>
+            <source>没记成抓取位：%1</source>
+            <translation>Grip not recorded: %1</translation>
         </message>
         <message>
             <source>卡槽</source>
@@ -17008,10 +17420,6 @@ Not available now: %1</translation>
         <message>
             <source>工位名</source>
             <translation>Station name</translation>
-        </message>
-        <message>
-            <source>引导对位是模组装配的底子（拍目标 / 拍对象 / 计算），固定勾上</source>
-            <translation>Guided alignment is the base of stage assembly (capture target / capture object / calculate) and is always on</translation>
         </message>
         <message>
             <source>勾上 = 主干生成复检段（复检：贴完再拍对象、算残差）</source>
@@ -17270,6 +17678,18 @@ Not available now: %1</translation>
             <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
         </message>
         <message>
+            <source>拾取示教</source>
+            <translation>Pick teach</translation>
+        </message>
+        <message>
+            <source>记抓取位</source>
+            <translation>Record grip</translation>
+        </message>
+        <message>
+            <source>示教（拍料 → 写进当前朝向那一槽）</source>
+            <translation>Teach (snap the part → store in the slot of the current orientation)</translation>
+        </message>
+        <message>
             <source>机械手发请求的文本通道（不能与机械手运动输出同一条）</source>
             <translation>The text channel the robot sends requests on (cannot be the robot motion output's channel)</translation>
         </message>
@@ -17280,6 +17700,18 @@ Not available now: %1</translation>
         <message>
             <source>标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度</source>
             <translation>Calibration point: a Mark that the platform / robot carries into this camera's view; only shot during the calibration walk and not paired (point 0). This Mark must be at the same height as the Mark this camera shoots in production</translation>
+        </message>
+        <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
+        <message>
+            <source>料：料盘 / 供料器里待抓零件上的 Mark（世界里固定），只在拾取时拍；点号是料 Mark 的序号 1 / 2</source>
+            <translation>Part: the Mark on the part waiting in the tray / feeder (fixed in the world), snapped only when picking; the point is the part Mark index 1 / 2</translation>
+        </message>
+        <message>
+            <source>料：点号是料 Mark 的序号（一个 Mark 用 1，两个用 1、2）</source>
+            <translation>Part: the point is the part Mark index (1 for one Mark; 1 and 2 for two)</translation>
         </message>
         <message>
             <source>先「读当前」或手填三个数（填过才生效）</source>
@@ -17302,6 +17734,10 @@ Not available now: %1</translation>
             <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
+            <source>没有能标的相机：动作 6 走位看的是对象位置或标定点的 Mark——先在第 1 步给相机配一个对象位置或标定点</source>
+            <translation>No camera can be calibrated: the action 6 walk looks at the Mark of an object position or a calibration point — first give a camera an object position or a calibration point in step 1</translation>
+        </message>
+        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
         </message>
@@ -17314,8 +17750,28 @@ Not available now: %1</translation>
             <translation>Auto tune is running: run the trial after it finishes</translation>
         </message>
         <message>
+            <source>拾取示教进行中…</source>
+            <translation>Pick teach in progress…</translation>
+        </message>
+        <message>
+            <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
+            <translation>Trial run (pick: snap the part → solve the grip pose, no motion sent)</translation>
+        </message>
+        <message>
             <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
             <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
+        </message>
+        <message>
+            <source>每次发「拾取」并等完成：只拍料与求抓取位姿，不动平台、不写 PLC（先在上面示教）</source>
+            <translation>Each run sends "Pick" and waits until done: only snaps the part and solves the grip pose; does not move the platform or write the PLC (teach above first)</translation>
+        </message>
+        <message>
+            <source>把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教</source>
+            <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
+        </message>
+        <message>
+            <source>拍料、把记下的抓取位（或当前位姿，看「拾取求解」的参数）写进当前朝向那一槽</source>
+            <translation>Snaps the part and stores the recorded grip (or the current pose, see the "Pick Solve" parameters) in the slot of the current orientation</translation>
         </message>
         <message>
             <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
@@ -17336,6 +17792,50 @@ Not available now: %1</translation>
         <message>
             <source>标定已发出：平台按标定走位带着对象 / 标定点的 Mark 走一遍…</source>
             <translation>Calibration sent: the platform carries the Marks of the objects / calibration points through the calibration walk…</translation>
+        </message>
+        <message>
+            <source>引导对位：平台带着对象对到目标（拍目标 / 拍对象 / 计算，可闭环）；与贴装二选一</source>
+            <translation>Guided alignment: the platform carries the object onto the target (snap target / snap object / calculate, closed loop possible); either this or Place</translation>
+        </message>
+        <message>
+            <source>贴装：机械手 / 吸嘴拿着零件放到目标上——上看相机拍零件、下看相机拍目标，「计算」一次给放置位姿（开环，不生成闭环段）；与引导对位二选一</source>
+            <translation>Place: the robot / nozzle carries the part onto the target — the up-looking camera snaps the part, the down-looking camera snaps the target, one "Calculate" gives the place pose (open loop, no closed-loop section); either this or Guided alignment</translation>
+        </message>
+        <message>
+            <source>只拾取：料盘相机找料、给抓取位姿（引导对位 / 贴装都没按，拾取关不掉）</source>
+            <translation>Pick only: the tray camera finds the part and gives the grip pose (neither Guided alignment nor Place pressed; Pick cannot be turned off)</translation>
+        </message>
+        <message>
+            <source>拾取：料盘相机找料、按示教给抓取位姿（动作 7 示教、8 拾取）；可叠在引导对位 / 贴装上</source>
+            <translation>Pick: the tray camera finds the part and gives the grip pose from the teach (action 7 teach, 8 pick); can be added to Guided alignment / Place</translation>
+        </message>
+        <message>
+            <source>记不了抓取位：%1</source>
+            <translation>Cannot record the grip: %1</translation>
+        </message>
+        <message>
+            <source>已记抓取位 (%1, %2, %3°)：移开机械手 / 平台，再点「示教」</source>
+            <translation>Grip recorded (%1, %2, %3°): move the robot / stage away, then click "Teach"</translation>
+        </message>
+        <message>
+            <source>示教没发出去：%1</source>
+            <translation>Teach was not sent: %1</translation>
+        </message>
+        <message>
+            <source>示教已发出：拍料、写槽…</source>
+            <translation>Teach sent: snapping the part, writing the slot…</translation>
+        </message>
+        <message>
+            <source>示教 30 秒没回</source>
+            <translation>Teach did not answer within 30 seconds</translation>
+        </message>
+        <message>
+            <source>示教好了：发「试跑」或从阶段板「拾取」看抓取位姿</source>
+            <translation>Taught: send a "Trial run" or press "Pick" on the stage board to see the grip pose</translation>
+        </message>
+        <message>
+            <source>示教没成：%1</source>
+            <translation>Teach failed: %1</translation>
         </message>
         <message>
             <source>试跑停了：「%1」没发出去：%2</source>
@@ -17572,10 +18072,6 @@ Not available now: %1</translation>
         <message>
             <source>动作进行中：跑完再发</source>
             <translation>An action is running: send after it finishes</translation>
-        </message>
-        <message>
-            <source>没有管对象的相机：动作 6 走位看的是对象 Mark——先在第 1 步给相机配一个对象位置</source>
-            <translation>No camera sees an object: the action 6 moves track the object Mark. Give a camera an object position in step 1 first</translation>
         </message>
         <message>
             <source>标定进行中…</source>
@@ -27556,12 +28052,20 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Calibration point</translation>
         </message>
         <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
+        <message>
             <source>%1 · 装配</source>
             <translation>%1 · assembly</translation>
         </message>
         <message>
             <source>%1 · %2</source>
             <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · Mark%3</source>
+            <translation>%1 · %2 · Mark %3</translation>
         </message>
         <message>
             <source>%1 · %2 · 点%3</source>

@@ -4123,6 +4123,11 @@ int scenarioWizardPick() {
            "part row: role combo shows 料");
     expect(pSpinP && pSpinP->isEnabled() && pSpinP->maximum() == qa::kAsmMaxPartMarks, "part row: point box 1–2");
     expect(pWiz->nextEnabled(), "place + pick is valid", pWiz->problemText());
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH Q9c-T7 设了就存截图（文档 / 人工看效果用，用例本身不依赖）
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9c-wizard-place-pick.png"));   // 20261013 ZJH 第 1 步：贴装 + 拾取，表尾一行料
+    }
     // 20261013 ZJH ③ 两个核心都弹起 = 只拾取：目标 / 对象行收起、复检灰、拾取关不掉
     pPlace->click();
     pump(100);
@@ -4164,6 +4169,7 @@ int scenarioWizardPick() {
     expect(s_eLast == qa::AsmAction::PickTeach, "teach fires action 7");
     pump(500);   // 20261013 ZJH 轮询 200 ms 一拍：等到完成
     expect(pWiz->teachWhyText().contains(QStringLiteral("示教好了")), "says teach is done", pWiz->teachWhyText());
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9c-wizard-pick-teach.png"));   // 20261013 ZJH Q9c-T7 第 4 步：记抓取位 → 拾取示教
     expect(pWiz->trialText().contains(QStringLiteral("拍目标")), "guide trial shoots target / object / compute", pWiz->trialText());
     // 20261013 ZJH ⑥ 改成只拾取（建好之后改模板也生效）：试跑发「拾取」
     expect(pWiz->pressStep(1), "back to step 1");
@@ -4258,6 +4264,11 @@ int scenarioBoardPick() {
            "pick-solve card shows the pick pose and the part deviation", strSolve);
     const QString strCap = pBoard->cardLines(qa::trunk::kCapPart).join(QLatin1Char('|'));
     expect(strCap.startsWith(QStringLiteral("Mark 1 · 料1")), "capture-part card lists the part mark by its index", strCap);
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261013 ZJH Q9c-T7 设了就存截图（用例本身不依赖）
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q9c-board-pick.png"));   // 20261013 ZJH 阶段板：拾取行、拍料与拾取求解卡片
+    }
     // 20261013 ZJH 位置表（行：目标1、对象1、目标2、对象2、料1）
     AsmPositionTable* pTable = pBoard->positionTable();
     expect(pTable != nullptr, "position table exists");
