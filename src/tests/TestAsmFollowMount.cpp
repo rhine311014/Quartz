@@ -3,12 +3,14 @@
 // T3：安装方式的读写与校验（一台相机一种、随动要 D 直驱）、标定记录带安装方式（对不上 = 没标）、换算输入 / 料坐标 / 指纹按位置的安装方式
 #include <doctest/doctest.h>
 #include "AlignPixelToPlatform.h"  // align::imageToPlatform：换算对照
+#include "AsmCalibCore.h"          // 20261014 ZJH Q10b-T4 被测：标定来源、走位求解
 #include "AsmCalibStore.h"         // 被测：标定记录带安装方式
 #include "AsmPick.h"               // asmPartAbs / AsmPickFrame：料绝对坐标对照
 #include "AsmPipeline.h"           // 被测：asmPixelToWorld 按点的相机安装
 #include "AsmRuntime.h"            // 被测：标定指纹 / 料指纹
 #include "AsmStepCore.h"           // 被测：computeInputOf / asmPartFrameOf
 #include "AsmTestSupport.h"        // 虚拟场景、步进夹具
+#include "AsmTrunk.h"              // 20261014 ZJH Q10b-T4 trunk::kCalibWalk 等节点名
 #include "AsmVars.h"               // AsmVarsData / AsmMark：手放料 Mark
 #include "AssemblyDef.h"           // 被测：安装方式读写、校验、换算平台
 #include <QDir>
@@ -17,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <algorithm>   // 20261014 ZJH Q10b-T4 std::max
 #include <cmath>    // std::abs
 #include <string>
 
@@ -380,4 +383,255 @@ TEST_CASE("Q10b-T3 fingerprints read the eye-in-hand records under the position'
     put(0.5);
     CHECK(rig.pRt->calibFingerprint() != strCalib);
     CHECK(rig.pRt->partFingerprint() != strPart);
+}
+
+// ============================================================================
+// 20261014 ZJH Q10b-T4 随动相机的标定流程（设计 §2、裁定 Q10b-R3–R6）
+// ============================================================================
+
+namespace {
+
+// 20261014 ZJH 只给 asmCalibTargets 看的位置表（不过 validate：点号不配对也行）
+AssemblyDef sourceDef(const QVector<AsmPosition>& vec) {
+    AssemblyDef d;
+    d.vecPositions = vec;
+    return d;
+}
+
+// 20261014 ZJH 两份标定的 H 逐元素差的最大值
+double hDiffOf(const qal::CalibInfo& a, const qal::CalibInfo& b) {
+    double d = 0.0;   // 20261014 ZJH 最大差
+    for (std::size_t i = 0; i < 9; ++i) d = std::max(d, std::fabs(a.h.arrH[i] - b.h.arrH[i]));
+    return d;
+}
+
+// 20261014 ZJH 世界点在轴位 a 时被相机 k 看到，按标定 info（相机安装 eCam）换回平台坐标，再加旋转中心回到世界——应当就是它自己
+qal::Vec2 roundTrip(AsmVirtualScene& sc, int nCam, int nPoint, bool bTarget, const qal::Axis3& a, const qal::CalibInfo& info, qal::CamPlatformType eCam) {
+    qal::CoordPos img;
+    double dX = 0.0, dY = 0.0, dDeg = 0.0;
+    sc.markPixel(nCam, nPoint, bTarget, a, &dX, &dY, &dDeg);
+    img.vPos = qal::Vec2{dX, dY};
+    img.dAngle = dDeg;
+    qal::PlatformParam plat;
+    plat.sign = sc.sign;
+    plat.eCam = eCam;
+    qal::CoordPos pos;
+    REQUIRE(qal::imageToPlatform(info, plat, qal::CalibMarkPatternMode::Traditional, img, a, &pos) == qal::AlignStatus::Ok);
+    return pos.vPos + sc.rotCenter(a);
+}
+
+// 20261014 ZJH 眼在手上场景：相机 1 装在平台上对着目标（轴位 0 时）、相机 2 固定对着对象
+void eyeInHandScene(AsmVirtualScene& s) {
+    s.setupPoints(1, 0.3, -0.2, 0.8);
+    s.vecCam[0].eMount = AsmMount::FollowRot;
+    quartz::test::AsmSimCamera cam2 = s.vecCam[0];
+    cam2.eMount = AsmMount::Fixed;
+    cam2.vCenterWorld = s.vecObject0[0];
+    cam2.dRotDeg = -0.4;
+    s.vecCam.push_back(cam2);
+}
+
+// 20261014 ZJH 眼在手上场景的位置表：目标1（相机 1，世界里固定）、对象1（相机 2，随平台走）
+QVector<AsmRigPos> eyeInHandLayout() {
+    AsmRigPos t;
+    t.strName = QStringLiteral("目标1");
+    t.strCamera = QStringLiteral("相机1");
+    t.nCam = 1;
+    t.eRole = AsmRole::Target;
+    AsmRigPos o;
+    o.strName = QStringLiteral("对象1");
+    o.strCamera = QStringLiteral("相机2");
+    o.nCam = 2;
+    o.eRole = AsmRole::Object;
+    o.bTargetMark = false;
+    return QVector<AsmRigPos>{t, o};
+}
+
+}   // namespace
+
+TEST_CASE("Q10b-T4 calibration sources by mount: eye-in-hand takes calib point > smallest target > smallest part; follow-XY adds the smallest object for D+-; fixed keeps calib point > object; missing ones are named") {
+    const QString c1 = QStringLiteral("相机1");
+    const AsmMount eRot = AsmMount::FollowRot;
+    const AsmMount eXy = AsmMount::Follow;
+    QVector<AsmCalibTarget> vec;
+    QString strWhy;
+    // 20261014 ZJH 眼在手上：点号最小的目标（不是对象）
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, eRot), mountPos(QStringLiteral("目标2"), c1, AsmRole::Target, 2, eRot),
+                                       mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, eRot)}),
+                            &vec, &strWhy) == AsmErr::None);
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].pos.strName == QStringLiteral("目标1"));
+    CHECK_FALSE(vec[0].bHasD);
+    // 20261014 ZJH 有标定点用标定点
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, eRot), mountPos(QStringLiteral("标定1"), c1, AsmRole::Calib, 0, eRot)}),
+                            &vec, &strWhy) == AsmErr::None);
+    CHECK(vec[0].pos.strName == QStringLiteral("标定1"));
+    // 20261014 ZJH 没有目标：料（不是对象）
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, eRot), mountPos(QStringLiteral("料2"), c1, AsmRole::Part, 2, eRot),
+                                       mountPos(QStringLiteral("料1"), c1, AsmRole::Part, 1, eRot)}),
+                            &vec, &strWhy) == AsmErr::None);
+    CHECK(vec[0].pos.strName == QStringLiteral("料1"));
+    // 20261014 ZJH 目标与料都有：目标在先（料只有拾取时才在料盘里）
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("料1"), c1, AsmRole::Part, 1, eRot), mountPos(QStringLiteral("目标3"), c1, AsmRole::Target, 3, eRot)}),
+                            &vec, &strWhy) == AsmErr::None);
+    CHECK(vec[0].pos.strName == QStringLiteral("目标3"));
+    // 20261014 ZJH 只有对象：标不了，点名相机、说世界里固定
+    CHECK(asmCalibTargets(sourceDef({mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, eRot)}), &vec, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(c1));
+    CHECK(strWhy.contains(QStringLiteral("世界里固定")));
+    // 20261014 ZJH 随 XY：九宫格拍目标，D± 拍点号最小的对象
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("对象2"), c1, AsmRole::Object, 2, eXy), mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, eXy),
+                                       mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, eXy)}),
+                            &vec, &strWhy) == AsmErr::None);
+    CHECK(vec[0].pos.strName == QStringLiteral("目标1"));
+    CHECK(vec[0].bHasD);
+    CHECK(vec[0].posD.strName == QStringLiteral("对象1"));
+    // 20261014 ZJH 随 XY 没有对象：点名相机、说对象位置
+    CHECK(asmCalibTargets(sourceDef({mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, eXy)}), &vec, &strWhy) == AsmErr::Config);
+    CHECK(strWhy.contains(c1));
+    CHECK(strWhy.contains(QStringLiteral("对象位置")));
+    // 20261014 ZJH 固定照旧：对象（不是目标）
+    REQUIRE(asmCalibTargets(sourceDef({mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, AsmMount::Fixed),
+                                       mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, AsmMount::Fixed)}),
+                            &vec, &strWhy) == AsmErr::None);
+    CHECK(vec[0].pos.strName == QStringLiteral("对象1"));
+    CHECK_FALSE(vec[0].bHasD);
+    // 20261014 ZJH 标定基准位跟着来源走：眼在手上的基准位从对象搬到目标
+    AssemblyDef dBase = sourceDef({mountPos(QStringLiteral("对象1"), c1, AsmRole::Object, 1, eRot), mountPos(QStringLiteral("目标1"), c1, AsmRole::Target, 1, eRot)});
+    dBase.vecPositions[0].bCalibBase = true;
+    dBase.vecPositions[0].axisCalibBase = qal::Axis3{1.0, 2.0, 3.0};
+    asmCalibBaseFollowSource(&dBase);
+    CHECK_FALSE(dBase.vecPositions[0].bCalibBase);
+    CHECK(dBase.vecPositions[1].bCalibBase);
+    CHECK(dBase.vecPositions[1].axisCalibBase.dD == 3.0);
+}
+
+TEST_CASE("Q10b-T4 eye-in-hand calibration walk (step rig): the walk shoots the world-fixed target, skips refining it, and the saved eye-in-hand record matches the scene truth; marks convert back to the world from other poses") {
+    AsmStepRig rig(eyeInHandScene, eyeInHandLayout(), true, qal::StageParam{}, [](AssemblyDef& d) { d.vecPositions[0].eMount = AsmMount::FollowRot; });
+    REQUIRE(whyOf(rig.def).isEmpty());
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}, {QStringLiteral("refineTimes"), 1}});   // 20261014 ZJH 求精一次：只给固定的相机 2 走
+    const int nSnaps0 = rig.pPort->snaps();
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate, &t);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+    }
+    CHECK(rig.pPort->snaps() - nSnaps0 == 15);   // 20261014 ZJH 12 步 + 相机 2 求精 3 步（眼在手上的相机 1 不求精）
+    qal::CalibInfo info;
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &info, AsmMount::FollowRot));
+    CHECK(info.bValid);
+    CHECK_FALSE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &info));   // 20261014 ZJH 按固定取：对不上
+    REQUIRE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, &info, AsmMount::FollowRot));
+    const qal::CalibInfo truth = rig.scene.trueCalib(1, info.axisBench);
+    CHECK(hDiffOf(info, truth) <= 1e-9);
+    CHECK(info.vBenchPlatform.dX == doctest::Approx(truth.vBenchPlatform.dX).epsilon(1e-9));
+    CHECK(info.vBenchPlatform.dY == doctest::Approx(truth.vBenchPlatform.dY).epsilon(1e-9));
+    CHECK(info.dImageToPlatformDeg == doctest::Approx(truth.dImageToPlatformDeg).epsilon(1e-9));
+    AsmCalibExtra ex;
+    REQUIRE(rig.pRt->calib().extraFor(QStringLiteral("相机1"), AsmRole::Target, &ex));
+    CHECK(ex.eMount == AsmMount::FollowRot);
+    CHECK(ex.strPosition == QStringLiteral("目标1"));
+    // 20261014 ZJH 世界里固定的目标从别的位姿看：换回世界还是它（1 µm）
+    for (const qal::Axis3& a : {qal::Axis3{1.5, -0.8, 2.0}, qal::Axis3{-0.6, 0.4, -3.5}}) {
+        const qal::Vec2 vBack = roundTrip(rig.scene, 1, 1, true, a, info, qal::CamPlatformType::ShareXYD);
+        CHECK(std::hypot(vBack.dX - rig.scene.vecTarget[0].dX, vBack.dY - rig.scene.vecTarget[0].dY) < 1e-6);
+    }
+}
+
+TEST_CASE("Q10b-T4 follow-XY calibration walk (step rig): grid on the world-fixed target, D+- on the carried object plus its bench shot in the same snap, no refine; target and object marks convert back from other poses") {
+    AsmStepRig rig2(1);   // 20261014 ZJH 缺省位置表：相机 1 管目标1 / 对象1
+    rig2.scene.vecCam[0].eMount = AsmMount::Follow;   // 20261014 ZJH 相机 1 随 XY（夹具补的固定标定对不上，标定后才有）
+    AssemblyDef d = rig2.pRt->def();
+    for (AsmPosition& p : d.vecPositions) p.eMount = AsmMount::Follow;
+    REQUIRE(whyOf(d).isEmpty());
+    rig2.pRt->setDef(d);
+    rig2.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}, {QStringLiteral("refineTimes"), 1}});
+    const int nSnaps0 = rig2.pPort->snaps();
+    quartz::abi::ResultTable t;
+    const quartz::vision::RunReport rep = rig2.run(AsmAction::Calibrate, &t);
+    for (const QString& strNode : {trunk::kCalibWalk, trunk::kCalibSolve, trunk::kCalibSave}) {
+        const auto* pNode = quartz::test::asmNodeOf(rep, strNode);
+        REQUIRE_MESSAGE(pNode != nullptr, strNode.toStdString());
+        INFO(strNode.toStdString(), "：", pNode->strErr.toStdString());
+        CHECK(pNode->status == quartz::abi::ToolStatus::Ok);
+    }
+    CHECK(rig2.pPort->snaps() - nSnaps0 == 12);   // 20261014 ZJH 12 步各一拍（D± 起点与第 0 步同一拍；随动不求精）
+    qal::CalibInfo info;
+    REQUIRE(rig2.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, &info, AsmMount::Follow));
+    const qal::CalibInfo truth = rig2.scene.trueCalib(1, info.axisBench);
+    CHECK(hDiffOf(info, truth) <= 1e-9);
+    CHECK(info.vBenchPlatform.dX == doctest::Approx(truth.vBenchPlatform.dX).epsilon(1e-9));
+    CHECK(info.vBenchPlatform.dY == doctest::Approx(truth.vBenchPlatform.dY).epsilon(1e-9));
+    AsmCalibExtra ex;
+    REQUIRE(rig2.pRt->calib().extraFor(QStringLiteral("相机1"), AsmRole::Object, &ex));
+    CHECK(ex.eMount == AsmMount::Follow);
+    CHECK(ex.strPosition == QStringLiteral("目标1"));
+    for (const qal::Axis3& a : {qal::Axis3{1.5, -0.8, 2.0}, qal::Axis3{-0.6, 0.4, -3.5}}) {
+        const qal::Vec2 vTar = roundTrip(rig2.scene, 1, 1, true, a, info, qal::CamPlatformType::ShareXY);
+        CHECK(std::hypot(vTar.dX - rig2.scene.vecTarget[0].dX, vTar.dY - rig2.scene.vecTarget[0].dY) < 1e-6);
+        const qal::Vec2 vObj = roundTrip(rig2.scene, 1, 1, false, a, info, qal::CamPlatformType::ShareXY);
+        const qal::Vec2 vObjTruth = rig2.scene.objectWorld(1, a);
+        CHECK(std::hypot(vObj.dX - vObjTruth.dX, vObj.dY - vObjTruth.dY) < 1e-6);
+    }
+}
+
+TEST_CASE("Q10b-T4 follow-XY solve on a hand-made walk: matches the scene truth; refine data handed in is ignored (no refine for follow cameras); without the D+- bench shot it fails naming the camera") {
+    AsmVirtualScene sc;
+    sc.setupPoints(1, 0.3, -0.2, 0.8);
+    sc.vecCam[0].eMount = AsmMount::Follow;
+    qal::PlatformParam plat;
+    plat.sign = sc.sign;
+    const AsmCalibWalkSettings s;   // 20261014 ZJH 缺省步长 0.2 mm / 0.2 mm / 0.5°
+    std::vector<qal::Axis3> vecPlan;
+    QString strWhy;
+    REQUIRE(asmCalibWalkPlan(qal::Axis3{0.3, -0.1, 1.0}, s, plat, &vecPlan, &strWhy) == AsmErr::None);
+    REQUIRE(vecPlan.size() == static_cast<std::size_t>(qal::kCalibMovePointCount));
+    // 20261014 ZJH 第 k 步拍到的像：九宫格与回基准拍世界里固定的目标，D± 拍随平台走的对象
+    auto shot = [&sc](bool bTarget, const qal::Axis3& a) {
+        double dX = 0.0, dY = 0.0, dDeg = 0.0;
+        sc.markPixel(1, 1, bTarget, a, &dX, &dY, &dDeg);
+        return qal::Vec2{dX, dY};
+    };
+    AsmCalibCamWalk walk;
+    walk.strCamera = QStringLiteral("相机1");
+    walk.eMount = AsmMount::Follow;
+    walk.axisBase = vecPlan[0];
+    for (std::size_t k = 0; k < vecPlan.size(); ++k) {
+        const bool bD = k == static_cast<std::size_t>(qal::kCalibFitPointCount) || k == static_cast<std::size_t>(qal::kCalibFitPointCount) + 1;
+        walk.vecImg.push_back(shot(!bD, vecPlan[k]));
+        walk.vecAxes.push_back(vecPlan[k]);
+    }
+    walk.bStartD = true;
+    walk.vStartImgD = shot(false, vecPlan[0]);
+    AsmCalibFitOpt fit;   // 20261014 ZJH 拟合口径给命令：随动照样走读回
+    fit.eFit = AsmCalibFit::Command;
+    fit.plat = plat;
+    AsmCalibCamResult res;
+    REQUIRE_MESSAGE(asmSolveCalibCam(walk, s, qal::HomographyDof::ScaleXYRotateXY, 0, &res, &strWhy, -1, fit) == AsmErr::None, strWhy.toStdString());
+    const qal::CalibInfo truth = sc.trueCalib(1, res.info.axisBench);
+    CHECK(hDiffOf(res.info, truth) <= 1e-9);
+    // 20261014 ZJH 基准位不在零位：解出的基准像点 m 是目标的像、不是图心——比「m 这一点按真值换出的平台坐标」= 解出的 B
+    const qal::Vec2 vDm = res.info.vBenchImage - truth.vBenchImage;   // 20261014 ZJH 两个基准像点之差（像素）
+    const qal::Vec2 vTruthAtM{truth.vBenchPlatform.dX + truth.h.arrH[0] * vDm.dX + truth.h.arrH[1] * vDm.dY,
+                              truth.vBenchPlatform.dY + truth.h.arrH[3] * vDm.dX + truth.h.arrH[4] * vDm.dY};
+    CHECK(res.info.vBenchPlatform.dX == doctest::Approx(vTruthAtM.dX).epsilon(1e-9));
+    CHECK(res.info.vBenchPlatform.dY == doctest::Approx(vTruthAtM.dY).epsilon(1e-9));
+    CHECK(res.eFit == AsmCalibFit::Measured);
+    CHECK(res.extra.eMount == AsmMount::Follow);
+    // 20261014 ZJH 塞一组求精数据：随动不求精，结果逐位不变
+    AsmCalibCamWalk walkRef = walk;
+    walkRef.vecRefine.push_back({qal::Vec2{1300.0, 1000.0}, qal::Vec2{1100.0, 1000.0}, walk.vecImg[0]});
+    walkRef.vecRefineAxes.push_back({vecPlan[0], vecPlan[0], vecPlan[0]});
+    AsmCalibCamResult resRef;
+    REQUIRE(asmSolveCalibCam(walkRef, s, qal::HomographyDof::ScaleXYRotateXY, 0, &resRef, &strWhy, -1, fit) == AsmErr::None);
+    CHECK(resRef.info.vBenchPlatform.dX == res.info.vBenchPlatform.dX);
+    CHECK(resRef.info.vBenchPlatform.dY == res.info.vBenchPlatform.dY);
+    // 20261014 ZJH 没拍 D± 起点：标定失败、点名相机
+    walk.bStartD = false;
+    CHECK(asmSolveCalibCam(walk, s, qal::HomographyDof::ScaleXYRotateXY, 0, &res, &strWhy, -1, fit) == AsmErr::CalibFailed);
+    CHECK(strWhy.contains(QStringLiteral("相机1")));
+    CHECK(strWhy.contains(QStringLiteral("随平台走")));
 }

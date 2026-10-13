@@ -7,6 +7,8 @@
 //   · 逐点残差 = 九宫格 9 个点上 ‖H(Δu_k) − 步长_k‖（mm）——H 拟合得好不好；最大残差是它的最大值；
 //   · 只标「对象」用途（平台带着走的 Mark）：每台有对象位置的相机取它点号最小的对象位置拍；没有对象位置的相机标不了（Q9 / Q10 另有办法）
 //     20261012 ZJH Q9b-T2：有标定点（平台 / 机械手带进视野的 Mark）先用标定点，其次对象位置；结果按相机的生产用途存（asmCalibSaveRoles）
+//     20261014 ZJH Q10b-T4（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §2、裁定 Q10b-R3–R6）：随动相机看世界里固定的 Mark——
+//     标定点 > 目标 > 料；随 XY 的 D± 另拍随平台走的 Mark（点号最小的对象位置）。求解一律读回口径，先把读回运动换成「等效固定相机」的走位，不求精
 #include "AlignCalib.h"      // align::CalibParam / CalibEvaluation / generateCalibMovePositions …
 #include "AlignTypes.h"      // align::Homography / CalibInfo / Axis3 / Vec2 / PlatformParam
 #include "AsmCalibStore.h"   // AsmCalibExtra
@@ -62,7 +64,10 @@ struct AsmCalibFitOpt {
 // 20261011 ZJH 一台相机要用哪个对象位置标（点号最小的那个）
 struct AsmCalibTarget {
     QString     strCamera;   // 相机
-    AsmPosition pos;         // 用来拍的对象位置
+    AsmPosition pos;         // 用来拍的对象位置（20261014 ZJH Q10b-T4 随动相机：世界里固定的 Mark——标定点 / 目标 / 料）
+    // 20261014 ZJH Q10b-T4 随 XY 的相机：D± 两步拍的随平台走的 Mark（点号最小的对象位置）——它不随转角，世界里固定的 Mark 转 D 时在图里不动
+    bool        bHasD = false;
+    AsmPosition posD;
 };
 // 20261011 ZJH 按拍照位置表分组：每台相机一项（按相机在表里第一次出现的顺序）。有相机没有对象位置时报配置错并点名；表空也报
 // 20261012 ZJH Q9b-T2：有标定点用标定点（优先），其次点号最小的对象位置；都没有报配置错并说加标定点
@@ -96,6 +101,9 @@ struct AsmCalibCamWalk {
     std::vector<std::vector<align::Axis3>> vecRefineAxes;   // 20261012 ZJH Q9b-T1 每次求精 3 步拍照时读回的轴位（读回口径的求精用）
     int                                   nImageW = 0;   // 图宽（评价算视野用；0 = 不知道）
     int                                   nImageH = 0;   // 图高
+    AsmMount                              eMount = AsmMount::Fixed;   // 20261014 ZJH Q10b-T4 这台相机的安装方式（求解按它换等效走位，存标定带它）
+    bool                                  bStartD = false;            // 20261014 ZJH Q10b-T4 随 XY：基准位另拍到了随平台走的 Mark
+    align::Vec2                           vStartImgD;                 // 20261014 ZJH Q10b-T4 它在基准位的像（D± 两步的起点）
 };
 // 20261011 ZJH 一次走位（本轮上下文里交给「标定求解」）
 struct AsmCalibWalk {
@@ -125,6 +133,8 @@ struct AsmCalibCamResult {
 // 只用到前 nRefineUsed 次求精（走位节点的 B 估计也是这样一次次滚出来的；-1 = 全部）。eDof = H 自由度；nTsMs = 标定时刻
 // 20261012 ZJH Q9b-T1：基准轴位取 walk.axisBase（每台相机自己的）；fit = 拟合口径——读回口径用 walk.vecAxes 的读回位移、转角与平移残量
 // （calibrateNinePointMeasured，Q = 第 0 步读回），求精一步一解（裁定 Q9b-R9），逐点残差按读回位移算
+// 20261014 ZJH Q10b-T4：随动相机（walk.eMount 不是固定）不看 fit，一律读回口径——读回运动先经 followEquivalentWalk 换成等效走位，
+// 随 XY 再带 D± 起点像点；不求精（求精的走位按 Mark 随平台走写）；结果的附带信息记安装方式
 AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings& s, align::HomographyDof eDof, qint64 nTsMs,
                         AsmCalibCamResult* pOut, QString* pWhy, int nRefineUsed = -1, const AsmCalibFitOpt& fit = AsmCalibFitOpt());
 

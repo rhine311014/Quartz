@@ -231,6 +231,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     walk.settings = s;
     QVector<QVector<int>> vecGroupCams;              // 20261012 ZJH Q9b-T4 每组的相机在 walk.vecCams 里的下标
     QVector<AsmPosition> vecPosOf;                   // 20261012 ZJH 每台相机拍的位置（与 walk.vecCams 同序）
+    QVector<AsmCalibTarget> vecTgtOf;                // 20261014 ZJH Q10b-T4 每台相机的来源（随 XY 的 D± 另一个位置；与 walk.vecCams 同序）
     QVariantList lstCam, lstPos;                     // 20261011 ZJH 输出：相机、用的位置
     QVariantList lstCamBaseX, lstCamBaseY, lstCamBaseD;   // 20261012 ZJH Q9b-T4 输出：每台相机那一组的基准
     for (int g = 0; g < vecGroups.size(); ++g) {
@@ -240,6 +241,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             cw.strCamera = t.strCamera;
             cw.strPosition = t.pos.strName;
             cw.axisBase = vecGroupBase.at(g);            // 20261012 ZJH Q9b-T1 / T4 这台相机那一组的基准
+            cw.eMount = t.pos.eMount;                    // 20261014 ZJH Q10b-T4 安装方式（来源位置与这台相机同一种，validate 保证）
             // 20261011 ZJH 图幅（评价第 16 行算视野用；取不到就不算）
             if (align::IPositionPort* pPort = pRt->positionPort()) {
                 int nW = 0, nH = 0;
@@ -252,6 +254,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
             vecIdx.push_back(static_cast<int>(walk.vecCams.size()));
             walk.vecCams.push_back(cw);
             vecPosOf.push_back(t.pos);
+            vecTgtOf.push_back(t);
             lstCam << t.strCamera;
             lstPos << t.pos.strName;
             lstCamBaseX << vecGroupBase.at(g).dX;
@@ -347,17 +350,39 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         nGroupStep = 0;
         strGroupCams = camerasOf(vecGroups.at(g));
         const QVector<int>& vecIdx = vecGroupCams.at(g);   // 20261012 ZJH 这一组的相机下标
-        QVector<AsmPosition> vecShoot;            // 20261011 ZJH 每步要拍的位置（这一组每台相机一个）
-        for (int c : vecIdx) vecShoot.push_back(vecPosOf.at(c));
         const QString strWalkStep = bMulti ? QCoreApplication::translate("AsmToolsCalib", "走位 · %1").arg(strGroupCams)
                                            : QCoreApplication::translate("AsmToolsCalib", "走位");
         // 20261011 ZJH ③ 12 个走位：每步一次并行拍这一组的相机（第 1 步就是走到这一组的基准位）
-        for (const align::Axis3& a : vecGroupPlan.at(g)) {
+        const std::vector<align::Axis3>& vecPlan = vecGroupPlan.at(g);   // 20261014 ZJH 这一组的 12 个走位
+        for (std::size_t k = 0; k < vecPlan.size(); ++k) {
+            // 20261014 ZJH Q10b-T4 这一步要拍的位置：每台相机一个；随 XY 的相机 D± 两步拍随平台走的 Mark，
+            // 第 0 步（基准位）另拍它一次——D± 的起点（裁定 Q10b-R4）
+            const bool bDStep = k == static_cast<std::size_t>(align::kCalibFitPointCount) || k == static_cast<std::size_t>(align::kCalibFitPointCount) + 1;
+            QVector<AsmPosition> vecShoot;   // 20261011 ZJH 每步要拍的位置
+            QVector<int> vecCamOf;           // 20261014 ZJH 每个位置是哪台相机的（walk.vecCams 下标）
+            QVector<bool> vecIsStart;        // 20261014 ZJH 是不是「D± 起点」那一拍
+            for (int c : vecIdx) {
+                const AsmCalibTarget& t = vecTgtOf.at(c);   // 20261014 ZJH 这台相机的来源
+                vecShoot.push_back(t.bHasD && bDStep ? t.posD : t.pos);
+                vecCamOf.push_back(c);
+                vecIsStart.push_back(false);
+                if (t.bHasD && k == 0) {   // 20261014 ZJH 随 XY：基准位多拍一个
+                    vecShoot.push_back(t.posD);
+                    vecCamOf.push_back(c);
+                    vecIsStart.push_back(true);
+                }
+            }
             AsmCaptureResult cap;   // 20261011 ZJH 这一步的拍照结果（与 vecShoot 同序）
-            if (!step(a, vecShoot, strWalkStep, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
-            for (int k = 0; k < vecIdx.size(); ++k) {
-                AsmCalibCamWalk& cw = walk.vecCams[vecIdx.at(k)];
-                cw.vecImg.push_back(align::Vec2{cap.vecMarks.at(k).dX, cap.vecMarks.at(k).dY});
+            if (!step(vecPlan[k], vecShoot, strWalkStep, &cap, &eStep, &strStep)) return fail(ctx, eStep, strStep);
+            for (int j = 0; j < vecShoot.size(); ++j) {
+                AsmCalibCamWalk& cw = walk.vecCams[vecCamOf.at(j)];
+                const align::Vec2 vImg{cap.vecMarks.at(j).dX, cap.vecMarks.at(j).dY};   // 20261014 ZJH 这个位置的像点
+                if (vecIsStart.at(j)) {   // 20261014 ZJH D± 起点：单独记，不进 12 个走位像点
+                    cw.bStartD = true;
+                    cw.vStartImgD = vImg;
+                    continue;
+                }
+                cw.vecImg.push_back(vImg);
                 cw.vecAxes.push_back(cap.axis);
             }
         }
@@ -384,6 +409,8 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         }
         // 20261011 ZJH ④ 求精：逐台相机，按到目前为止的 B 估计走 3 步（每台相机的旋转中心估计不同，不能一起走）
         for (int c : vecIdx) {
+            // 20261014 ZJH Q10b-T4 随动相机不求精（裁定 Q10b-R6）：求精按「Mark 绕旋转中心转、留在视野里」走，随动时会把世界里固定的 Mark 带出视野
+            if (walk.vecCams.at(c).eMount != AsmMount::Fixed) continue;
             for (int r = 0; r < s.nRefineTimes; ++r) {
                 AsmCalibCamResult cur;   // 20261011 ZJH 用前 r 次求精的解
                 e = asmSolveCalibCam(walk.vecCams.at(c), s, eDof, 0, &cur, &strWhy, r, fitOpt);
@@ -563,7 +590,7 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
         const qint64 nT0 = foundation::nowUs();               // 20261011 ZJH 子步开始
         const QString strKey = AsmCalibStore::keyOf(c.strCamera, eRole);
         align::CalibInfo old;                                 // 20261011 ZJH 改前那份
-        const bool bHave = pRt->calib().calibFor(c.strCamera, eRole, &old);
+        const bool bHave = pRt->calib().calibFor(c.strCamera, eRole, &old, asmCameraMount(def, c.strCamera));   // 20261014 ZJH Q10b-T4 按这台相机此刻的安装方式取改前那份
         lstBefore << auditText(strKey, bHave, old);
         pRt->calib().setCalibFor(c.strCamera, eRole, c.info, c.extra);
         lstAfter << auditText(strKey, true, c.info);

@@ -20,6 +20,47 @@ AsmErr fail(QString* pWhy, AsmErr eErr, const QString& strWhy) {
     return eErr;                // 20261011 ZJH 交回错误码
 }
 
+// 20261014 ZJH Q10b-T4 一台相机标定来源在位置表里的下标（-1 = 没有；裁定 Q10b-R4）：
+//   固定：标定点 > 点号最小的对象位置（Mark 随平台走、相机不动）；
+//   随动 / 眼在手上：标定点 > 点号最小的目标位置 > 点号最小的料位置（世界里固定的 Mark，相机被带着看它）
+int calibSourceIndex(const AssemblyDef& def, const QString& strCam) {
+    int nCalib = -1;   // 20261014 ZJH 标定点（至多一个，validate 保证；多了取表里第一个）
+    int nObj = -1;     // 20261014 ZJH 点号最小的对象位置
+    int nTar = -1;     // 20261014 ZJH 点号最小的目标位置
+    int nPart = -1;    // 20261014 ZJH 点号最小的料位置
+    // 20261014 ZJH 记一种用途里点号最小的那个
+    auto keepMin = [&def](int* pnBest, int i) {
+        if (*pnBest < 0 || def.vecPositions.at(i).nPoint < def.vecPositions.at(*pnBest).nPoint) *pnBest = i;
+    };
+    for (int i = 0; i < def.vecPositions.size(); ++i) {
+        const AsmPosition& p = def.vecPositions.at(i);   // 20261014 ZJH 这一行
+        if (p.strCamera != strCam) continue;             // 20261014 ZJH 别的相机
+        // 20261014 ZJH 按用途分（枚举 switch 不写 default）
+        switch (p.eRole) {
+        case AsmRole::Calib:
+            if (nCalib < 0) nCalib = i;
+            break;
+        case AsmRole::Object: keepMin(&nObj, i); break;
+        case AsmRole::Target: keepMin(&nTar, i); break;
+        case AsmRole::Part: keepMin(&nPart, i); break;
+        }
+    }
+    if (nCalib >= 0) return nCalib;   // 20261014 ZJH 有标定点用标定点（用户专门加的，意图明确）
+    if (asmCameraMount(def, strCam) == AsmMount::Fixed) return nObj;   // 20261014 ZJH 固定：对象位置
+    return nTar >= 0 ? nTar : nPart;  // 20261014 ZJH 随动：世界里固定的——目标，其次料
+}
+
+// 20261014 ZJH Q10b-T4 随 XY 的相机 D± 的来源：点号最小的对象位置（随平台走的 Mark；-1 = 没有）
+int calibSourceDIndex(const AssemblyDef& def, const QString& strCam) {
+    int nObj = -1;   // 20261014 ZJH 结果
+    for (int i = 0; i < def.vecPositions.size(); ++i) {
+        const AsmPosition& p = def.vecPositions.at(i);   // 20261014 ZJH 这一行
+        if (p.strCamera != strCam || p.eRole != AsmRole::Object) continue;   // 20261014 ZJH 只看这台相机的对象位置
+        if (nObj < 0 || p.nPoint < def.vecPositions.at(nObj).nPoint) nObj = i;
+    }
+    return nObj;   // 20261014 ZJH 交回
+}
+
 // 20261011 ZJH 对位库状态 → 一句话（标定口径）
 QString statusWord(align::AlignStatus e) {
     // 20261011 ZJH 枚举 switch 不写 default（漏枚举值由 /w44062 报出来）
@@ -136,21 +177,29 @@ AsmErr asmCalibTargets(const AssemblyDef& def, QVector<AsmCalibTarget>* pOut, QS
     }
     QVector<AsmCalibTarget> vec;   // 20261011 ZJH 结果
     for (const QString& strCam : lstCams) {
-        const AsmPosition* pCalib = nullptr;  // 20261012 ZJH Q9b-T2 这台相机的标定点（至多一个，validate 保证；多了取表里第一个）
-        const AsmPosition* pBest = nullptr;   // 20261011 ZJH 这台相机点号最小的对象位置
-        for (const AsmPosition& p : def.vecPositions) {
-            if (p.strCamera != strCam) continue;   // 20261011 ZJH 别的相机
-            if (p.eRole == AsmRole::Calib && !pCalib) pCalib = &p;
-            if (p.eRole != AsmRole::Object) continue;   // 20261011 ZJH 目标位置、标定点
-            if (!pBest || p.nPoint < pBest->nPoint) pBest = &p;
+        // 20261012 ZJH Q9b-T2 有标定点用标定点（用户专门加的，意图明确），其次对象位置；20261014 ZJH Q10b-T4 随动相机其次目标、料
+        const int nSrc = calibSourceIndex(def, strCam);
+        const AsmMount eMount = asmCameraMount(def, strCam);   // 20261014 ZJH Q10b-T4 这台相机的安装方式
+        if (nSrc < 0) {
+            // 20261011 ZJH 只看目标的相机：平台带着走的是对象 Mark，它的视野里没有会动的东西（裁定 Q2a-4）；20261012 ZJH Q9b-T2 说加标定点
+            if (eMount == AsmMount::Fixed) {
+                return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」没有对象位置、也没有标定点，平台走位标不了它（加一个标定点：平台 / 机械手带一个 Mark 进这台相机的视野）").arg(strCam));
+            }
+            // 20261014 ZJH Q10b-T4 随动相机看的是世界里固定的 Mark：只有对象位置（随平台走、在图里不动）标不了
+            return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」是%2安装：要一个世界里固定的 Mark 来标（加一个标定点：桌面上固定的 Mark，或给它一个目标 / 料位置）")
+                                                  .arg(strCam, mountText(eMount)));
         }
-        // 20261012 ZJH Q9b-T2 有标定点用标定点（用户专门加的，意图明确），其次对象位置
-        const AsmPosition* pUse = pCalib ? pCalib : pBest;
-        // 20261011 ZJH 只看目标的相机：平台带着走的是对象 Mark，它的视野里没有会动的东西（裁定 Q2a-4）；20261012 ZJH Q9b-T2 说加标定点
-        if (!pUse) {
-            return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」没有对象位置、也没有标定点，平台走位标不了它（加一个标定点：平台 / 机械手带一个 Mark 进这台相机的视野）").arg(strCam));
+        AsmCalibTarget t{strCam, def.vecPositions.at(nSrc)};   // 20261014 ZJH 这台相机的来源
+        // 20261014 ZJH Q10b-T4 随 XY：D± 另要一个随平台走的 Mark（相机不随转角，世界里固定的 Mark 转 D 时在图里不动，求不出旋转中心）
+        if (eMount == AsmMount::Follow) {
+            const int nD = calibSourceDIndex(def, strCam);
+            if (nD < 0) {
+                return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动（随 XY）安装：标 D± 要一个随平台走的 Mark——给它一个对象位置（这种相机不随转角，世界里固定的 Mark 转 D 时在图里不动）").arg(strCam));
+            }
+            t.bHasD = true;
+            t.posD = def.vecPositions.at(nD);
         }
-        vec.push_back(AsmCalibTarget{strCam, *pUse});
+        vec.push_back(t);
     }
     if (pOut) *pOut = vec;   // 20261011 ZJH 写出
     return AsmErr::None;     // 20261011 ZJH 成功
@@ -200,16 +249,8 @@ void asmCalibBaseFollowSource(AssemblyDef* pDef) {
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
     for (const QString& strCam : lstCams) {
-        int nSrc = -1;   // 20261013 ZJH 标定来源的下标（标定点优先，其次点号最小的对象位置）
-        for (int i = 0; i < pDef->vecPositions.size(); ++i) {
-            const AsmPosition& p = pDef->vecPositions.at(i);
-            if (p.strCamera != strCam) continue;   // 20261013 ZJH 别的相机
-            if (p.eRole == AsmRole::Calib) {
-                nSrc = i;   // 20261013 ZJH 标定点：就是它
-                break;
-            }
-            if (p.eRole == AsmRole::Object && (nSrc < 0 || p.nPoint < pDef->vecPositions.at(nSrc).nPoint)) nSrc = i;
-        }
+        // 20261013 ZJH 标定来源的下标（标定点优先，其次点号最小的对象位置）；20261014 ZJH Q10b-T4 与 asmCalibTargets 同一规则（随动其次目标、料）
+        const int nSrc = calibSourceIndex(*pDef, strCam);
         if (nSrc < 0) continue;   // 20261013 ZJH 标不了：不动
         for (int i = 0; i < pDef->vecPositions.size(); ++i) {
             AsmPosition& q = pDef->vecPositions[i];
@@ -291,7 +332,9 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
                                                    .arg(strCam).arg(walk.vecImg.size()).arg(align::kCalibMovePointCount));
     }
     // 20261012 ZJH Q9b-T1 读回口径：D 轴要直接驱动（直线驱动的 D 读数是行程，不是角度）、要 12 个读回轴位
-    const bool bMeasured = fit.eFit == AsmCalibFit::Measured;   // 20261012 ZJH 读回口径
+    // 20261014 ZJH Q10b-T4 随动相机一律读回口径（裁定 Q10b-R5：等效走位要每一步实际的平台运动）
+    const bool bFollow = walk.eMount != AsmMount::Fixed;          // 20261014 ZJH 随动 / 眼在手上
+    const bool bMeasured = bFollow || fit.eFit == AsmCalibFit::Measured;   // 20261012 ZJH 读回口径
     if (bMeasured) {
         if (fit.plat.eDDrive != align::DDriveType::Direct) {
             return fail(pWhy, AsmErr::Config, QCoreApplication::translate("AsmCalibCore", "相机「%1」：读回轴位拟合只支持 D 轴直接驱动（直线驱动的 D 读数是行程、不是角度）——「标定求解」的拟合口径改成命令步长").arg(strCam));
@@ -321,7 +364,13 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
         mw.vShiftMinus = platDelta(fit.plat.sign, aMinus, a0);
         mw.dDegMinus = platDeg(fit.plat.sign, aMinus, a0);
         bool bNotConverged = false;   // 20261013 ZJH Q9b 评审 A-M5：补转角不收敛
-        e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst, &bNotConverged);
+        // 20261014 ZJH Q10b-T4 随动：读回运动换成「固定相机看随平台走的 Mark」的等效走位（固定原样）；随 XY 的 D± 起点是随平台走的那个 Mark 的像
+        if (bFollow) mw = align::followEquivalentWalk(mw, asmCamTypeOf(walk.eMount));
+        if (walk.eMount == AsmMount::Follow && !walk.bStartD) {
+            return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」是随动（随 XY）安装：走位时没拍到随平台走的 Mark 在基准位的像").arg(strCam));
+        }
+        const align::Vec2* pvStartD = walk.bStartD ? &walk.vStartImgD : nullptr;   // 20261014 ZJH D± 起点（空 = 基准像）
+        e = align::calibrateNinePointMeasured(walk.vecImg, mw, a0, eDof, &info, &vecDst, &bNotConverged, pvStartD);
         if (e != align::AlignStatus::Ok && bNotConverged) {
             return fail(pWhy, AsmErr::CalibFailed, QCoreApplication::translate("AsmCalibCore", "相机「%1」：九宫格各点读回的转角相对走位步长太大，补转角求不出（把 X / Y 步长调大，或让平台 / 机械手走平移时 Rz 稳住）").arg(strCam));
         }
@@ -340,7 +389,8 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
     info.dImageToPlatformDeg = phi.dDeg;
     // 20261011 ZJH ③ 求精：逐次更新 B（只用前 nRefineUsed 次；-1 = 全部）
     const int nAll = static_cast<int>(walk.vecRefine.size());                      // 20261011 ZJH 走了几次求精
-    const int nUse = nRefineUsed < 0 ? nAll : std::min(nRefineUsed, nAll);         // 20261011 ZJH 用几次
+    // 20261011 ZJH 用几次；20261014 ZJH Q10b-T4 随动相机不求精（裁定 Q10b-R6，走位也不给它走求精）
+    const int nUse = bFollow ? 0 : (nRefineUsed < 0 ? nAll : std::min(nRefineUsed, nAll));
     for (int k = 0; k < nUse; ++k) {
         // 20261012 ZJH Q9b-T1 读回口径：一步一解（裁定 Q9b-R9）
         if (bMeasured) {
@@ -383,6 +433,7 @@ AsmErr asmSolveCalibCam(const AsmCalibCamWalk& walk, const AsmCalibWalkSettings&
     r.extra.dMaxResidual = dMax;
     r.extra.nTsMs = nTsMs;
     r.extra.strPosition = walk.strPosition;
+    r.extra.eMount = walk.eMount;   // 20261014 ZJH Q10b-T4 标定时的安装方式（取标定时对不上 = 没标）
     // 20261012 ZJH Q8 图幅随结果存进附带信息（机台示意画视野四角用）：宽高都知道才记，缺一个当不知道
     if (walk.nImageW > 0 && walk.nImageH > 0) {
         r.extra.nImageW = walk.nImageW;

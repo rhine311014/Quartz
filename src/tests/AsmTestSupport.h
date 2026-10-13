@@ -104,12 +104,16 @@ private:
 // 目标 Mark 固定在世界里；对象 Mark 随平台走：objectWorld(p, a) = rotCenter(a) + R(sD·aD)(obj0[p] − rc0)，rotCenter(a) = rc0 + (sX·aX, sY·aY)。
 // 对好时对象 Mark 与目标 Mark 重合（套环式 Mark：目标是环、对象是环心的点），产品偏差 P = T − O → 0。
 // 相机：世界 → 像素 = 中心 + R(−rot)(w − c)/scale；真标定 H = scale·R(rot)、B = c − rotCenter(q)、m = 图心、Q = q、φ = rot
+// 20261014 ZJH Q10b-T4 随动相机（eMount）：vCenterWorld / dRotDeg 是轴位 0 时的视野中心与转角；轴位 a 时视野中心 = rotCenter(a) + R(θc)(c0 − rc0)、
+// 转角 = rot + θc，θc = 眼在手上 s_D·a_D、随 XY 0。真标定：随 XY  B = c0 − rc0、H = scale·R(rot)、φ = rot；
+// 眼在手上 B = R(s_D·q_D)(c0 − rc0)、H = scale·R(rot + s_D·q_D)、φ = rot + s_D·q_D（P = R(θc − s_D·q_D)(B + H(u − m))，推导见设计 §1）
 struct AsmSimCamera {
     quartz::align::Vec2 vCenterWorld;   // 视野中心（世界，mm）
     double dScale = 0.01;               // 像素当量（mm / px）
     double dRotDeg = 0.0;               // 相机相对世界的转角（度）
     int nWidth = 2448;                  // 图宽
     int nHeight = 2048;                 // 图高
+    quartz::assembly::AsmMount eMount = quartz::assembly::AsmMount::Fixed;   // 20261014 ZJH Q10b-T4 安装方式
 };
 
 struct AsmVirtualScene {
@@ -151,28 +155,42 @@ struct AsmVirtualScene {
     double objectDeg(int nPoint, const quartz::align::Axis3& a) const {
         return vecObjectDeg0.at(static_cast<std::size_t>(nPoint - 1)) + sign.nD * a.dD;
     }
-    quartz::align::Vec2 worldToPixel(int nCam, const quartz::align::Vec2& w) const {
+    quartz::align::Vec2 worldToPixel(int nCam, const quartz::align::Vec2& w) const { return worldToPixelAt(nCam, w, quartz::align::Axis3{}); }
+    // 20261014 ZJH Q10b-T4 相机 k 此刻跟着轴走了多少度（眼在手上 s_D·a_D；固定 / 随 XY 0）
+    double camTurnDeg(int nCam, const quartz::align::Axis3& a) const {
+        return vecCam.at(static_cast<std::size_t>(nCam - 1)).eMount == quartz::assembly::AsmMount::FollowRot ? sign.nD * a.dD : 0.0;
+    }
+    // 20261014 ZJH Q10b-T4 相机 k 在轴位 a 时的视野中心（固定：不动；随动：随旋转中心平移，眼在手上再绕它转）
+    quartz::align::Vec2 camCenterAt(int nCam, const quartz::align::Axis3& a) const {
         const AsmSimCamera& c = vecCam.at(static_cast<std::size_t>(nCam - 1));
-        const quartz::align::Vec2 d = quartz::align::rotateDeg(w - c.vCenterWorld, -c.dRotDeg);
+        if (c.eMount == quartz::assembly::AsmMount::Fixed) return c.vCenterWorld;
+        return rotCenter(a) + quartz::align::rotateDeg(c.vCenterWorld - vRc0, camTurnDeg(nCam, a));
+    }
+    // 20261014 ZJH Q10b-T4 轴位 a 时世界点 w 在相机 k 里的像素
+    quartz::align::Vec2 worldToPixelAt(int nCam, const quartz::align::Vec2& w, const quartz::align::Axis3& a) const {
+        const AsmSimCamera& c = vecCam.at(static_cast<std::size_t>(nCam - 1));
+        const quartz::align::Vec2 d = quartz::align::rotateDeg(w - camCenterAt(nCam, a), -(c.dRotDeg + camTurnDeg(nCam, a)));
         return quartz::align::Vec2{c.nWidth / 2.0 + d.dX / c.dScale, c.nHeight / 2.0 + d.dY / c.dScale};
     }
     // 20261010 ZJH 相机 k 在标定轴位 q 时的真标定
     quartz::align::CalibInfo trueCalib(int nCam, const quartz::align::Axis3& q) const {
         const AsmSimCamera& c = vecCam.at(static_cast<std::size_t>(nCam - 1));
-        const double r = c.dRotDeg * 3.14159265358979323846 / 180.0;
+        const double dTurnQ = camTurnDeg(nCam, q);   // 20261014 ZJH Q10b-T4 眼在手上：标定那一刻相机已转的角（其余 0）
+        const double r = (c.dRotDeg + dTurnQ) * 3.14159265358979323846 / 180.0;
         quartz::align::CalibInfo info;
         info.h.arrH = {c.dScale * std::cos(r), -c.dScale * std::sin(r), 0.0, c.dScale * std::sin(r), c.dScale * std::cos(r), 0.0, 0.0, 0.0, 1.0};
         info.vBenchImage = quartz::align::Vec2{c.nWidth / 2.0, c.nHeight / 2.0};
-        info.vBenchPlatform = c.vCenterWorld - rotCenter(q);
+        // 20261014 ZJH Q10b-T4 B：固定 = 视野中心 − 此刻旋转中心；随动 = 轴位 0 的偏置（眼在手上再转到标定那一刻）
+        info.vBenchPlatform = c.eMount == quartz::assembly::AsmMount::Fixed ? c.vCenterWorld - rotCenter(q) : quartz::align::rotateDeg(c.vCenterWorld - vRc0, dTurnQ);
         info.axisBench = q;
-        info.dImageToPlatformDeg = c.dRotDeg;
+        info.dImageToPlatformDeg = c.dRotDeg + dTurnQ;
         info.bValid = true;
         return info;
     }
     // 20261010 ZJH 点 p 在相机 nCam 里的像素与角度（目标 / 对象），带噪声
     void markPixel(int nCam, int nPoint, bool bTarget, const quartz::align::Axis3& a, double* pX, double* pY, double* pDeg) {
         const quartz::align::Vec2 w = bTarget ? vecTarget.at(static_cast<std::size_t>(nPoint - 1)) : objectWorld(nPoint, a);
-        quartz::align::Vec2 px = worldToPixel(nCam, w);
+        quartz::align::Vec2 px = worldToPixelAt(nCam, w, a);   // 20261014 ZJH Q10b-T4 随动相机按此刻轴位
         if (dNoisePx > 0.0) {
             std::normal_distribution<double> nd(0.0, dNoisePx);
             px.dX += nd(rng);
@@ -181,7 +199,7 @@ struct AsmVirtualScene {
         *pX = px.dX;
         *pY = px.dY;
         const double dWorldDeg = bTarget ? vecTargetDeg.at(static_cast<std::size_t>(nPoint - 1)) : objectDeg(nPoint, a);
-        *pDeg = dWorldDeg - vecCam.at(static_cast<std::size_t>(nCam - 1)).dRotDeg;   // 20261010 ZJH 图里的角度 = 世界角 − 相机转角
+        *pDeg = dWorldDeg - vecCam.at(static_cast<std::size_t>(nCam - 1)).dRotDeg - camTurnDeg(nCam, a);   // 20261010 ZJH 图里的角度 = 世界角 − 相机转角（20261014 ZJH 眼在手上再减跟着转的）
     }
     // 20261010 ZJH 对象与目标的最大残差（mm）与角差（度）
     void residual(const quartz::align::Axis3& a, double* pMaxMm, double* pMaxDeg) const;

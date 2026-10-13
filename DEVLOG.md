@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 04:35 - Q10b-T4 随动相机的标定流程
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmFollowMount.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 标定来源按安装方式（裁定 Q10b-R4）：固定照旧「标定点 > 对象」；随动 / 眼在手上看世界里固定的 Mark「标定点 > 目标 > 料」，随 XY 的 D± 另拍点号最小的对象（随平台走）；缺来源报配置错并说加什么。标定基准位跟随来源走同一规则。走位：随 XY 的相机 D± 两步拍对象、第 0 步同一拍另拍它一次作 D± 起点。求解：随动一律读回口径，读回运动经 followEquivalentWalk 换成等效走位、带 D± 起点交给读回九点拟合；随动不求精（走位不给它走、求解也不用）；结果的附带信息记安装方式，存标定带上。步进夹具的仿真相机能随轴走（随 XY 平移、眼在手上再转），真标定出随动真值。用例：来源规则、眼在手上 / 随 XY 两条步进夹具标定（H、B、φ 与真值吻合，世界里固定的 Mark 与随平台走的 Mark 从别的位姿换回 1 µm 内，随动不求精的拍照次数）、手造走位求解（读回口径、塞求精数据不变、缺 D± 起点报错）。变异 14 处全红（D2「料先于目标」起初存活，补「目标与料并存选目标」后转红）。全量 3436 / 3436。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
 ### 04:13 - Q10b-T3 随动安装接进装配定义
 - **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibStore.h/.cpp`、`AsmCompute.h`、`AsmPipeline.cpp`、`AsmStepCore.cpp`、`AsmRuntime.cpp`, `src/tests/TestAsmFollowMount.cpp`（新）、`TestAsmDef.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`
 - **修改类型**: 新增 / 修改
