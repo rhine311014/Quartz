@@ -42,6 +42,12 @@ void putCapture(abi::ToolContext& ctx, const AsmCaptureResult& r) {
     t.setScalar(ctx.strNode, QStringLiteral("score"), lstScore);
     t.setScalar(ctx.strNode, QStringLiteral("found"), lstFound);
     putTriple(ctx, "axisX", "axisY", "axisD", r.axis.dX, r.axis.dY, r.axis.dD);
+    // 20261013 ZJH Q10a-T3 节拍（毫秒；−1 = 没拿到帧 / 一帧都没拿到）
+    QVariantList lstLatency;   // 20261013 ZJH 逐位置出帧时延
+    for (qint64 n : r.vecLatencyUs) lstLatency << (n < 0 ? -1.0 : static_cast<double>(n) / 1000.0);
+    t.setScalar(ctx.strNode, QStringLiteral("latencyMs"), lstLatency);
+    t.setScalar(ctx.strNode, QStringLiteral("skewMs"), {r.nSkewUs < 0 ? -1.0 : static_cast<double>(r.nSkewUs) / 1000.0});
+    t.setScalar(ctx.strNode, QStringLiteral("shotMs"), {static_cast<double>(r.nShotUs) / 1000.0});
 }
 
 }   // namespace
@@ -125,6 +131,9 @@ QVector<abi::FieldDesc> AsmCaptureTool::outputFields() const {
             listField("angle", QStringLiteral("角度"), QMetaType::Double, QStringLiteral("°")), listField("score", QStringLiteral("分数"), QMetaType::Double),
             listField("found", QStringLiteral("找到"), QMetaType::Bool), field("axisX", QStringLiteral("拍照轴位 X"), QMetaType::Double, QStringLiteral("mm")),
             field("axisY", QStringLiteral("拍照轴位 Y"), QMetaType::Double, QStringLiteral("mm")), field("axisD", QStringLiteral("拍照轴位 D"), QMetaType::Double, QStringLiteral("°")),
+            // 20261013 ZJH Q10a-T3 节拍（运行期统计）
+            listField("latencyMs", QStringLiteral("出帧时延"), QMetaType::Double, QStringLiteral("ms")),
+            field("skewMs", QStringLiteral("拍照偏差"), QMetaType::Double, QStringLiteral("ms")), field("shotMs", QStringLiteral("整拍耗时"), QMetaType::Double, QStringLiteral("ms")),
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -148,6 +157,17 @@ abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : eRole == AsmRole::Part ? AsmShot::Pick : AsmShot::Target;
     const bool bOk = captureRole(*pRt, eRole, eShot, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
     putCapture(ctx, r);   // 20261010 ZJH 逐位置多行（失败也写：界面看得见是哪一个没找到）
+    // 20261013 ZJH Q10a-T3：逐位置记一条追踪子步——起点 = 相机被戳的时刻、时长 = 出帧时延；时间轴上一拍里各相机的散布一眼看得出（没戳的不记）
+    if (ctx.pRun) {
+        for (int i = 0; i < r.lstPositions.size(); ++i) {
+            const qint64 nTrig = r.vecTrigUs.value(i);            // 20261013 ZJH 被戳的时刻
+            const qint64 nLat = r.vecLatencyUs.value(i, -1);      // 20261013 ZJH 出帧时延
+            if (nTrig <= 0) continue;
+            pRt->noteSub(ctx.pRun->nRunSeq, ctx.strNode,
+                         AsmTraceSub{0, r.lstPositions.at(i), nTrig, nLat < 0 ? 0 : nLat, nLat >= 0,
+                                     nLat < 0 ? QCoreApplication::translate("AsmToolsSteps", "没出帧") : QString()});
+        }
+    }
     // 20261011 ZJH Q2a 评审 I4：卡槽判 NG 是「干成了、判不合格」（同超限、复检超差：状态 Ok + ok 假），不是失败
     if (!bOk) return r.eErr == AsmErr::SlotNg ? done(ctx, r.eErr, r.strErr) : fail(ctx, r.eErr, r.strErr);
     return done(ctx, AsmErr::None, QString());

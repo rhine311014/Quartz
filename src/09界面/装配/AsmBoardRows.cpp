@@ -179,11 +179,13 @@ QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, cons
     if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject) {
         const QMap<int, assembly::AsmMark>& map = (strNode == assembly::trunk::kCapTarget) ? view.vars.mapTargets : view.vars.mapObjects;   // 20261010 ZJH 目标 / 对象
         for (auto it = map.cbegin(); it != map.cend(); ++it) lst << markLine(it.key(), it.value());   // 20261010 ZJH 一个点一行
+        lst << asmShotLines(nodeOf(pLast, strNode));   // 20261013 ZJH Q10a-T3 最近一次的节拍
         return lst;
     }
     // 20261013 ZJH Q9c-T6 拍料：逐个料 Mark（序号升序）
     if (strNode == assembly::trunk::kCapPart) {
         for (auto it = view.vars.mapParts.cbegin(); it != view.vars.mapParts.cend(); ++it) lst << markLine(it.key(), it.value(), true);   // 20261013 ZJH 一个 Mark 一行
+        lst << asmShotLines(nodeOf(pLast, strNode));   // 20261013 ZJH Q10a-T3 最近一次的节拍
         return lst;
     }
     // 20261013 ZJH Q9c-T6 拾取求解：最近一次的抓取位姿（用的槽）与料偏差（拾取过才有）；抓取位与示教一句
@@ -382,6 +384,30 @@ QVector<AsmTimelineBar> asmTimelineBars(const assembly::AsmTraceEntry& e, qint64
     }
     if (pSpanUs) *pSpanUs = nSpan;   // 20261010 ZJH 交回满刻度
     return vec;                      // 20261010 ZJH 交回
+}
+
+QStringList asmShotLines(const assembly::AsmTraceNode* pNode) {
+    QStringList lst;   // 20261013 ZJH 交回的行
+    if (!pNode || pNode->vecSub.isEmpty()) return lst;   // 20261013 ZJH 最近一次没跑这个节点 / 没有戳过相机（文件来源）
+    QStringList lstLat;          // 20261013 ZJH 逐位置「位置 时延」
+    qint64 nFrameMin = 0;        // 20261013 ZJH 最早的帧时刻（偏移；0 = 还没有）
+    qint64 nFrameMax = 0;        // 20261013 ZJH 最晚的
+    int nFrames = 0;             // 20261013 ZJH 拿到帧的位置数
+    for (const assembly::AsmTraceSub& s : pNode->vecSub) {
+        if (!s.bOk) {   // 20261013 ZJH 戳了没出帧
+            lstLat << QCoreApplication::translate("AsmBoardRows", "%1 没出帧").arg(s.strStep);
+            continue;
+        }
+        lstLat << QStringLiteral("%1 %2").arg(s.strStep, asmUsText(s.nUs));   // i18n: skip（位置名 + 耗时）
+        const qint64 nFrame = s.nStartUs + s.nUs + 1;   // 20261013 ZJH 帧到达的偏移（+1：偏移 0 也算拿到）
+        nFrameMin = nFrames == 0 ? nFrame : std::min(nFrameMin, nFrame);
+        nFrameMax = std::max(nFrameMax, nFrame);
+        ++nFrames;
+    }
+    lst << QCoreApplication::translate("AsmBoardRows", "出帧 %1").arg(lstLat.join(QStringLiteral(" · ")));
+    lst << QCoreApplication::translate("AsmBoardRows", "偏差 %1 · 整拍 %2")
+               .arg(nFrames > 0 ? asmUsText(nFrameMax - nFrameMin) : QStringLiteral("—"), asmUsText(pNode->nUs));
+    return lst;
 }
 
 QString asmUsText(qint64 nUs) {

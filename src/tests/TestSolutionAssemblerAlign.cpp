@@ -7,6 +7,7 @@
 #include "PluginHost.h"         // 20261005 ZJH Template 算子插件
 #include "SimCamera.h"          // 20261005 ZJH 共用相机用例数出帧数
 #include "SolutionAssembler.h"  // 20261005 ZJH 被测对象
+#include "AssemblerPositionPort.h"   // 20261013 ZJH Q10a-T3 位置端口的并行 / 串行戳
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -115,7 +116,7 @@ RunRequest armOnly(quint64 nId) {
 
 // 20261013 ZJH Q10a-T2：nCams 台假相机 Cam1..CamN（小图，SimTriggerCallUs = 触发调用阻塞多久），各喂一个软触发的位置工位「位置k」；
 // eModeLast = 最后一个工位的触发模式（用例造一台不接受软触发的相机）
-Solution multiFakeSolution(int nCams, const QString& strCallUs, TriggerMode eModeLast = TriggerMode::Software) {
+Solution multiFakeSolution(int nCams, const QString& strCallUs, TriggerMode eModeLast = TriggerMode::Software, const QString& strDelayUs = QStringLiteral("0")) {
     Solution solution = Solution::makeEmpty(QStringLiteral("Q10a"));
     for (int k = 1; k <= nCams; ++k) {
         QJsonObject camJson;
@@ -125,6 +126,7 @@ Solution multiFakeSolution(int nCams, const QString& strCallUs, TriggerMode eMod
         feats.insert(QStringLiteral("Width"), QStringLiteral("64"));
         feats.insert(QStringLiteral("Height"), QStringLiteral("48"));
         feats.insert(QStringLiteral("SimTriggerCallUs"), strCallUs);
+        feats.insert(QStringLiteral("SimFrameDelayUs"), strDelayUs);   // 20261013 ZJH Q10a-T3 曝光 + 传输
         camJson.insert(QStringLiteral("features"), feats);
         solution.cameras.insert(QStringLiteral("Cam%1").arg(k), camJson);
         solution.stations.push_back(alignStation(QStringLiteral("位置%1").arg(k), QStringLiteral("Cam%1").arg(k),
@@ -413,6 +415,60 @@ TEST_CASE("Q10a-T2 triggerCameras: a camera failing the precheck fails alone wit
     REQUIRE(waitFor([&] { return box1.count() >= 1 && box2.count() >= 1; }, 5000));
     CHECK(box1.at(0).outcome == RunOutcome::Done);
     CHECK(box2.at(0).outcome == RunOutcome::Done);
+    assembler.stopAll();
+}
+
+// 20261013 ZJH Q10a-T3（设计 §1、§3）：位置端口一拍的相机一次并行戳，每个位置的结果带「相机被戳的时刻」；出帧时延 = 帧时刻 − 被戳 ≈ 触发调用 + 曝光传输。
+// 串行选项（只给基准程序比对改前改后）下逐台戳：被戳时刻的散布 ≥ 3 次触发调用（4 台）
+TEST_CASE("Q10a-T3 position port: one shot fires its cameras in parallel and each result carries when its camera was fired; the serial option spreads the triggers") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(4, QStringLiteral("20000"), TriggerMode::Software, QStringLiteral("30000"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    QVector<quartz::align::PosRequest> vecReq;
+    for (int k = 0; k < 4; ++k) {
+        quartz::align::PosRequest req;
+        req.nPosition = k;
+        req.strStation = QStringLiteral("位置%1").arg(k + 1);
+        req.strMarkNode = QStringLiteral("模板");
+        vecReq << req;
+    }
+    const std::atomic<bool> bStop{false};
+    // 20261013 ZJH 一拍：被戳时刻散布 < 一次触发调用；每个位置的出帧时延 ≈ 20 + 30 ms
+    auto fnShot = [&](qint64* pSpread) {
+        QVector<quartz::align::PosResult> vecRes;
+        QString strShotErr;
+        REQUIRE_MESSAGE(port.snapAndSearch(vecReq, &vecRes, bStop, 3000, &strShotErr), strShotErr.toStdString());
+        REQUIRE(vecRes.size() == 4);
+        qint64 nMin = std::numeric_limits<qint64>::max();
+        qint64 nMax = 0;
+        for (const quartz::align::PosResult& r : vecRes) {
+            CHECK(r.eSnap == quartz::align::PosSnapStatus::Ok);
+            CHECK(r.nTrigUs > 0);
+            const qint64 nLat = r.nFrameTsUs - r.nTrigUs;   // 20261013 ZJH 出帧时延
+            INFO("latency us = " << nLat);
+            CHECK(nLat >= 45000);
+            CHECK(nLat < 2000000);
+            nMin = std::min(nMin, r.nTrigUs);
+            nMax = std::max(nMax, r.nTrigUs);
+        }
+        *pSpread = nMax - nMin;
+    };
+    qint64 nSpread = 0;
+    fnShot(&nSpread);
+    INFO("parallel spread us = " << nSpread);
+    CHECK(nSpread < 20000);
+    quartz::app::AlignPortOptions opts = port.options();
+    opts.bSerialTrigger = true;
+    port.setOptions(opts);
+    fnShot(&nSpread);
+    INFO("serial spread us = " << nSpread);
+    CHECK(nSpread >= 59000);
+    port.close();
     assembler.stopAll();
 }
 

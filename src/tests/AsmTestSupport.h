@@ -10,6 +10,7 @@
 #include "AlignStage.h"       // 20261011 ZJH Q4-T5 正逆解（实轴 ↔ 虚拟位姿）
 #include "AsmToolRegistry.h"  // 工步夹具：注册五个内置工具
 #include "AsmTrunk.h"         // 工步夹具：生成主干
+#include "Clock.h"            // 20261013 ZJH Q10a-T3 foundation::nowUs：场景端口给被戳 / 帧时刻
 #include "FlowEngine.h"       // 工步夹具：跑主干
 #include "IBvWordIo.h"
 #include "IPositionPort.h"    // 场景端口实现的接口
@@ -209,6 +210,8 @@ public:
     void setSlotNg(const QString& strStation, const QString& strNode) { QMutexLocker l(&m_mutex); m_mapSlotNg.insert(strStation, strNode); }
     // 20261011 ZJH Q2a-T9 最近一次拍照收到的请求（看拍照阶段与要核的卡槽）
     QVector<quartz::align::PosRequest> lastRequests() { QMutexLocker l(&m_mutex); return m_vecLast; }
+    // 20261013 ZJH Q10a-T3 这个位置工位的出帧时延（设了才给被戳时刻与帧时刻：同一拍里各位置同一刻被戳、帧时刻 = 被戳 + 时延；不设两样都是 0）
+    void setLatencyUs(const QString& strStation, qint64 nUs) { QMutexLocker l(&m_mutex); m_mapLatencyUs.insert(strStation, nUs); }
 
     bool isReady(const QString&, const std::atomic<bool>&, QString*) override { return true; }
     bool setExposure(const quartz::align::PosExposure&, const std::atomic<bool>&, QString*) override { return true; }
@@ -231,6 +234,7 @@ public:
         pOut->clear();
         m_vecLast = vecReq;   // 20261011 ZJH Q2a-T9 记下这一次的请求
         const quartz::align::Axis3 a = m_fnPose ? m_fnPose() : (m_pStage ? m_pStage->axis() : quartz::align::Axis3{});   // 20261010 ZJH 平台此刻的轴位（Q4-T5 虚拟位姿）
+        const qint64 nTrigUs = quartz::foundation::nowUs();   // 20261013 ZJH Q10a-T3 这一拍的被戳时刻（各位置同一刻）
         bool bAll = true;
         for (const quartz::align::PosRequest& q : vecReq) {
             quartz::align::PosResult r;
@@ -242,6 +246,10 @@ public:
             r.bOk = !m_mapLost.value(q.strStation);
             m_pScene->markPixel(b.nCam, b.nPoint, b.bTarget, a, &r.dX, &r.dY, &r.dAngleDeg);
             r.dScore = 0.95;
+            if (m_mapLatencyUs.contains(q.strStation)) {   // 20261013 ZJH Q10a-T3 设了出帧时延：给被戳与帧时刻
+                r.nTrigUs = nTrigUs;
+                r.nFrameTsUs = nTrigUs + m_mapLatencyUs.value(q.strStation);
+            }
             r.nImageWidth = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
             r.nImageHeight = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
             // 20261011 ZJH Q2a-T9 定位成了、要核的卡槽里有判 NG 的：同真端口，这个位置按失败报并点名
@@ -265,6 +273,7 @@ private:
     std::shared_ptr<quartz::assembly::AsmSimStage> m_pStage;
     QHash<QString, Bind> m_map;
     QHash<QString, bool> m_mapLost;
+    QHash<QString, qint64> m_mapLatencyUs;   // 20261013 ZJH Q10a-T3 位置工位 → 出帧时延
     QHash<QString, QString> m_mapSlotNg;                 // 20261011 ZJH Q2a-T9 位置工位 → 判 NG 的卡槽节点
     QVector<quartz::align::PosRequest> m_vecLast;        // 20261011 ZJH Q2a-T9 最近一次的请求
     std::function<quartz::align::Axis3()> m_fnPose;      // 20261011 ZJH Q4-T5 虚拟位姿（空 = 仿真平台的轴位）

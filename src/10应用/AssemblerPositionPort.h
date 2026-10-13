@@ -117,6 +117,8 @@ struct AlignPortOptions {
     // 20261006 ZJH 评审 F1：关门时等读者退出的总上限（分 ≤50 ms 的片）。读者看到「正在关」旗 ≤ 一片就走，等满它只有一种可能——
     // 某个读者卡在相机 SDK 调用里、或已被强杀（读锁永远不放）。超限不再死等：记 Fatal、端口永久作废，主线程不被拖死
     int nCloseWaitMs = 6000;
+    // 20261013 ZJH Q10a-T3：逐台串行戳（改并行之前的老路，只给基准程序比对改前改后；缺省假 = 一拍的相机一次并行戳，裁定 Q10a-R1）
+    bool bSerialTrigger = false;
 };
 
 class AssemblerPositionPort final : public align::IPositionPort {

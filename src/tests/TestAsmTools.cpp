@@ -42,6 +42,59 @@ TEST_CASE("Q1-9 拍照定位: 拍目标——全部目标位置一次拍，逐�
     CHECK(rig.pPort->snaps() == 1);   // 20261010 ZJH 两个位置一次拍
 }
 
+// 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3、裁定 Q10a-R4）：拍照的节拍——
+// 逐位置出帧时延、一拍偏差（帧时刻最晚 − 最早）、整拍耗时进输出；逐位置一条追踪子步（起点 = 被戳的时刻、时长 = 出帧时延）。
+// 拿不到帧的位置时延 −1、不记子步；一帧都没拿到时偏差 −1
+TEST_CASE("Q10a-T3 capture timing: per-position frame latency, the shot skew and the shot time go to the outputs; one trace sub-step per position") {
+    AsmStepRig rig(2);
+    rig.pPort->setLatencyUs(QStringLiteral("装配1·目标1"), 12000);
+    rig.pPort->setLatencyUs(QStringLiteral("装配1·目标2"), 15500);
+    ResultTable t;
+    REQUIRE(rig.run(AsmAction::Target, &t).bOk);
+    const QVariantList lstLat = t.scalar(QStringLiteral("拍照定位·目标.latencyMs"));
+    REQUIRE(lstLat.size() == 2);
+    CHECK(lstLat.at(0).toDouble() == doctest::Approx(12.0));
+    CHECK(lstLat.at(1).toDouble() == doctest::Approx(15.5));
+    CHECK(t.scalar(QStringLiteral("拍照定位·目标.skewMs")).value(0).toDouble() == doctest::Approx(3.5));
+    CHECK(t.scalar(QStringLiteral("拍照定位·目标.shotMs")).value(0).toDouble() >= 0.0);
+    // 20261013 ZJH 追踪：拍目标节点下两条子步，名字是位置名、时长是出帧时延、同一刻被戳
+    const QVector<AsmTraceEntry> vecTr = rig.pRt->trace().snapshot();
+    REQUIRE_FALSE(vecTr.isEmpty());
+    const AsmTraceNode* pNode = nullptr;
+    for (const AsmTraceNode& n : vecTr.last().vecNodes) {
+        if (n.strNode == trunk::kCapTarget) pNode = &n;
+    }
+    REQUIRE(pNode != nullptr);
+    REQUIRE(pNode->vecSub.size() == 2);
+    CHECK(pNode->vecSub.at(0).strStep == QStringLiteral("目标1"));
+    CHECK(pNode->vecSub.at(0).nUs == 12000);
+    CHECK(pNode->vecSub.at(1).strStep == QStringLiteral("目标2"));
+    CHECK(pNode->vecSub.at(1).nUs == 15500);
+    CHECK(pNode->vecSub.at(0).nStartUs == pNode->vecSub.at(1).nStartUs);
+    CHECK(pNode->vecSub.at(0).bOk);
+    // 20261013 ZJH 一个位置没设时延（端口不给被戳 / 帧时刻）：它的时延 −1、不记子步；偏差只看拿到帧的那一个 = 0
+    AsmStepRig rig2(2);
+    rig2.pPort->setLatencyUs(QStringLiteral("装配1·目标2"), 8000);
+    ResultTable t2;
+    REQUIRE(rig2.run(AsmAction::Target, &t2).bOk);
+    const QVariantList lstLat2 = t2.scalar(QStringLiteral("拍照定位·目标.latencyMs"));
+    REQUIRE(lstLat2.size() == 2);
+    CHECK(lstLat2.at(0).toDouble() == doctest::Approx(-1.0));
+    CHECK(lstLat2.at(1).toDouble() == doctest::Approx(8.0));
+    CHECK(t2.scalar(QStringLiteral("拍照定位·目标.skewMs")).value(0).toDouble() == doctest::Approx(0.0));
+    const QVector<AsmTraceEntry> vecTr2 = rig2.pRt->trace().snapshot();
+    REQUIRE_FALSE(vecTr2.isEmpty());
+    for (const AsmTraceNode& n : vecTr2.last().vecNodes) {
+        if (n.strNode == trunk::kCapTarget) CHECK(n.vecSub.size() == 1);
+    }
+    // 20261013 ZJH 都没设：两个 −1、偏差 −1
+    AsmStepRig rig3(2);
+    ResultTable t3;
+    REQUIRE(rig3.run(AsmAction::Target, &t3).bOk);
+    CHECK(t3.scalar(QStringLiteral("拍照定位·目标.latencyMs")).value(0).toDouble() == doctest::Approx(-1.0));
+    CHECK(t3.scalar(QStringLiteral("拍照定位·目标.skewMs")).value(0).toDouble() == doctest::Approx(-1.0));
+}
+
 TEST_CASE("Q1-9 拍照定位: 一个位置没找到——工步 Failed、错误码拍照失败；找到的照记、没找到的记无效；随后计算点名缺的点") {
     AsmStepRig rig(2);
     rig.run(AsmAction::Target);

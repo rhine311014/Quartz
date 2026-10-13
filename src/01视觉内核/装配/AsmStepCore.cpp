@@ -4,6 +4,7 @@
 #include "AsmTrunk.h"         // 20261011 ZJH Q2a-T3：计算段节点名（参数镜像的键）
 #include "AlignPixelToPlatform.h"   // 20261013 ZJH Q9c-T3 料 Mark 像素 → 平台
 #include "IPositionPort.h"    // align::IPositionPort / PosRequest / PosResult
+#include "Clock.h"            // 20261013 ZJH Q10a-T3 foundation::nowUs：整拍耗时
 #include "Logger.h"           // QZ_LOGW：落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDateTime>          // 拍照时刻
@@ -117,7 +118,11 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
     }
     QVector<align::PosResult> vecRes;   // 20261010 ZJH 结果（同序）
     QString strPortErr;                 // 20261010 ZJH 端口的原因
+    const qint64 nShotT0 = foundation::nowUs();   // 20261013 ZJH Q10a-T3 整拍起点
     const bool bAllSnapped = pPort->snapAndSearch(vecReq, &vecRes, bStop, nTimeoutMs, &strPortErr);
+    r.nShotUs = foundation::nowUs() - nShotT0;    // 20261013 ZJH 整拍耗时
+    qint64 nFrameMin = 0;   // 20261013 ZJH Q10a-T3 拿到帧的位置里最早的帧时刻（0 = 还没有）
+    qint64 nFrameMax = 0;   // 20261013 ZJH 最晚的
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261010 ZJH 拍照时刻
     for (int i = 0; i < vecPos.size(); ++i) {
         const align::PosResult* pRes = i < vecRes.size() ? &vecRes.at(i) : nullptr;   // 20261010 ZJH 这个位置的结果（端口没给就当失败）
@@ -133,6 +138,15 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         m.nTsMs = nNowMs;
         m.strPosition = vecPos.at(i).strName;
         r.vecMarks.push_back(m);
+        // 20261013 ZJH Q10a-T3 节拍：被戳时刻、出帧时延（帧时刻 − 被戳；没帧或没戳 = −1），帧时刻的最早 / 最晚
+        const qint64 nTrig = pRes ? pRes->nTrigUs : 0;       // 20261013 ZJH 被戳的时刻
+        const qint64 nFrame = pRes ? pRes->nFrameTsUs : 0;   // 20261013 ZJH 帧到达主机的时刻
+        r.vecTrigUs.push_back(nTrig);
+        r.vecLatencyUs.push_back(nTrig > 0 && nFrame > 0 ? nFrame - nTrig : -1);
+        if (nFrame > 0) {
+            nFrameMin = nFrameMin == 0 ? nFrame : std::min(nFrameMin, nFrame);
+            nFrameMax = std::max(nFrameMax, nFrame);
+        }
         r.vecPoints.push_back(vecPos.at(i).nPoint);
         r.lstPositions << vecPos.at(i).strName;
         if (!m.bValid) r.lstFailed << vecPos.at(i).strName;
@@ -144,6 +158,7 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
             r.lstSlotNg << QCoreApplication::translate("AsmStepCore", "位置「%1」的%2").arg(vecPos.at(i).strName, strDetail);
         }
     }
+    if (nFrameMin > 0) r.nSkewUs = nFrameMax - nFrameMin;   // 20261013 ZJH Q10a-T3 一拍偏差（只拿到一帧 = 0）
     r.bAllOk = bAllSnapped && r.lstFailed.isEmpty();
     if (!r.bAllOk) {
         const QString strSep = QCoreApplication::translate("AsmStepCore", "、");   // 20261011 ZJH 列举分隔

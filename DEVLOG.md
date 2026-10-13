@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 13:01 - Q10a-T3 端口并行戳与拍照节拍
+- **修改文件**: `src/10应用/AssemblerPositionPort.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.cpp`, `src/09界面/装配/AsmBoardRows.h/.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmTools.cpp`、`TestAsmBoardRows.cpp`、`TestSolutionAssemblerAlign.cpp`
+- **修改类型**: 修改
+- **修改内容**: 位置端口一拍的相机按相机去重后一次 triggerCameras（控制锁拿一次、并行戳），锁忙照旧 50 ms 一片整批再试，超过锁等待按掉线、停止 / 关门按中止整批报；留 bSerialTrigger（逐台串行，只给基准程序比对）。PosResult 加 nTrigUs（相机被戳的时刻）。拍照工步：AsmCaptureResult 记逐位置被戳时刻与出帧时延（帧到达 − 被戳；没帧 −1）、一拍偏差（帧时刻最晚 − 最早）、整拍耗时；输出 latencyMs / skewMs / shotMs，逐位置一条追踪子步（起点 = 被戳、时长 = 时延）；阶段板拍照卡片在 Mark 行之后加「出帧 位置 x ms · …」「偏差 · 整拍」两行。用例 3 条（场景端口可设逐工位时延）；变异 7 处全红；全量 3395 / 3395。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ### 12:44 - Q10a-T2 并行软触发
 - **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`, `src/tests/TestSolutionAssemblerAlign.cpp`
 - **修改类型**: 新增 / 修改

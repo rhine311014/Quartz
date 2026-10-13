@@ -663,6 +663,44 @@ TEST_CASE("Q9c-T6 board rows for the pick section: gate recognised, part marks b
 
 // 20261013 ZJH Q9c-T6 检查器里的拾取段：三个节点有各自的说明（不落到通用那句）；拍料的附加内容逐位置；示教槽表——不分槽一行、分槽四行说朝向，
 // 示教过的写时刻 / 抓取位姿 / 料坐标系（两个 Mark 带间距），没示教的「—」
+// 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3）：拍照卡片的节拍两行——
+// 逐位置出帧时延（戳了没出帧写明）；偏差 = 帧到达偏移的最晚 − 最早；整拍 = 节点耗时。没有子步不写；卡片在 Mark 行之后接这两行
+TEST_CASE("Q10a-T3 capture card timing lines: per-position latency, skew from frame arrival offsets, shot time; nothing without sub-steps") {
+    qa::AsmTraceNode n;
+    n.strNode = qa::trunk::kCapTarget;
+    n.nStartUs = 0;
+    n.nUs = 25000;
+    n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标1"), 100, 12000, true, QString()});
+    n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标2"), 600, 15000, true, QString()});
+    n.vecSub.push_back(qa::AsmTraceSub{0, QStringLiteral("目标3"), 100, 0, false, QStringLiteral("没出帧")});
+    const QStringList lst = asmShotLines(&n);
+    REQUIRE(lst.size() == 2);
+    CHECK(lst.at(0) == QStringLiteral("出帧 目标1 12.0 ms · 目标2 15.0 ms · 目标3 没出帧"));
+    CHECK(lst.at(1) == QStringLiteral("偏差 3.5 ms · 整拍 25.0 ms"));   // 20261013 ZJH 帧到达 12100 / 15600：差 3500 µs
+    qa::AsmTraceNode none;
+    none.strNode = qa::trunk::kCapTarget;
+    CHECK(asmShotLines(&none).isEmpty());
+    CHECK(asmShotLines(nullptr).isEmpty());
+    // 20261013 ZJH 全没出帧：偏差写「—」
+    qa::AsmTraceNode lost = n;
+    lost.vecSub = {qa::AsmTraceSub{0, QStringLiteral("目标1"), 100, 0, false, QString()}};
+    CHECK(asmShotLines(&lost).value(1) == QStringLiteral("偏差 — · 整拍 25.0 ms"));
+    // 20261013 ZJH 卡片：Mark 行之后接这两行
+    AsmStatusView v;
+    qa::AsmMark m;
+    m.bValid = true;
+    m.strPosition = QStringLiteral("目标1");
+    v.vars.mapTargets.insert(1, m);
+    qa::AsmTraceEntry e;
+    e.vecNodes.push_back(n);
+    const QStringList lstCard = asmCardLines(qa::trunk::kCapTarget, v, &e);
+    REQUIRE(lstCard.size() == 3);
+    CHECK(lstCard.at(0).startsWith(QStringLiteral("点 1 · 目标1")));
+    CHECK(lstCard.at(1).startsWith(QStringLiteral("出帧 ")));
+    CHECK(lstCard.at(2).startsWith(QStringLiteral("偏差 ")));
+    CHECK(asmCardLines(qa::trunk::kCapTarget, v, nullptr).size() == 1);   // 20261013 ZJH 没有追踪：只有 Mark 行
+}
+
 TEST_CASE("Q9c-T6 inspector rows for the pick section: descriptions, part capture extra lines, slot table rows") {
     const QString strGeneric = asmNodeDescription(QStringLiteral("某个卡槽工具"));
     CHECK(asmNodeDescription(qa::trunk::kCapPart) != strGeneric);

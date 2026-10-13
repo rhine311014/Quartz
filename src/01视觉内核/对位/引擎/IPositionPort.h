@@ -114,6 +114,9 @@ struct PosResult {
     int nImageWidth = 0;                         // 20261005 ZJH 图像宽（像素；FCNT / FCNO 的图像中心十字要用）
     int nImageHeight = 0;                        // 20261005 ZJH 图像高
     qint64 nFrameTsUs = 0;                       // 20261005 ZJH 帧采集时刻（主机单调时钟，与 foundation::nowUs 同源）
+    // 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3）：这个位置的相机被戳的时刻（同一只钟；
+    // 软触发 = 戳之前那一刻、硬触发同步 = 打脉冲之前那一刻；0 = 没戳 / 文件来源）。出帧时延 = nFrameTsUs − nTrigUs
+    qint64 nTrigUs = 0;
     QString strErr;                              // 20261005 ZJH 失败原因（已翻译，只供显示与日志）
     int nToolErr = 0;                            // 20261006 ZJH P1-7 定位节点的 BV 错误号（0 = 没有；未训练码见 posToolUntrained）
     QString strNgNode;                           // 20261011 ZJH Q2a-T9 定位成功、但 lstVerdictNodes 里这个节点判了 NG（空 = 没有；此时 bOk 假、strErr 说明）

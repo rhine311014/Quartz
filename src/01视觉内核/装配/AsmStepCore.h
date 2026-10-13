@@ -21,6 +21,12 @@ struct AsmCaptureResult {
     align::Axis3     axis;               // 拍照时的轴位
     AsmErr           eErr = AsmErr::None;   // 失败的错误码（拍照失败 / 被中止 / 配置错）
     QString          strErr;             // 原因
+    // 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3、裁定 Q10a-R4）：这一拍的节拍——
+    // 运行期统计，不进引擎变量、不落盘。与 vecMarks 同序
+    QVector<qint64>  vecTrigUs;          // 各位置的相机被戳的时刻（主机单调时钟；0 = 没戳）
+    QVector<qint64>  vecLatencyUs;       // 各位置的出帧时延（帧到达主机 − 被戳；没拿到帧 = −1）
+    qint64           nSkewUs = -1;       // 拿到帧的位置里帧时刻最晚 − 最早（一个都没拿到 = −1）
+    qint64           nShotUs = 0;        // 发出请求 → 全部回来（含上膛、戳、等帧、各位置跑完定位）
 };
 
 // 20261010 ZJH 拍一个用途的全部位置：读当前轴位 → 端口并行拍 → 写进引擎变量（失败的点记为无效，旧的有效值不留着被误用）→ 落盘。

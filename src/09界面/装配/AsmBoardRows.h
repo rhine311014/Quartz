@@ -111,5 +111,9 @@ QVector<AsmTimelineBar> asmTimelineBars(const assembly::AsmTraceEntry& e, qint64
 
 // 20261010 ZJH 耗时文字：≥ 1 ms 一位小数「12.3 ms」，不到 1 ms 两位「0.05 ms」
 QString asmUsText(qint64 nUs);
+// 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3）：拍照卡片的节拍两行——
+// 「出帧 位置1 12.3 ms · 位置2 12.5 ms」（逐位置出帧时延，戳了没出帧写明）、「偏差 0.2 ms · 整拍 25.1 ms」（帧时刻最晚 − 最早；这个节点的耗时）。
+// pNode = 最近一次触发里这个拍照节点的记录（子步由拍照工步逐位置记）；没有子步交回空
+QStringList asmShotLines(const assembly::AsmTraceNode* pNode);
 
 }  // namespace quartz::ui

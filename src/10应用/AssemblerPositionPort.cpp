@@ -131,6 +131,7 @@ struct AssemblerPositionPort::Group {
     align::PosSnapStatus eFail = align::PosSnapStatus::Rejected;   // 20261006 ZJH 失败结局
     QString strFailErr;                                      // 20261006 ZJH 失败原因
     QVector<QPair<vision::StationRunner*, quint64>> vecSide; // 20261011 ZJH Q2a-T10 顺带上膛了的工位与请求号（相机没戳出去 / 被截断时撤膛）
+    qint64 nTrigUs = 0;                                      // 20261013 ZJH Q10a-T3 这一组的相机被戳的时刻（0 = 没戳）
 };
 
 // ============================================================================
@@ -705,8 +706,46 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         grp.eFail = e;                               // 20261006 ZJH 结局
         grp.strFailErr = s;                          // 20261006 ZJH 原因
     };
-    // 20261006 ZJH 每台相机戳一次（S-RT-09：共用相机同一帧分发给各工位）
-    for (auto it = mapCamGroups.cbegin(); it != mapCamGroups.cend(); ++it) {
+    // 20261013 ZJH Q10a-T3（裁定 Q10a-R1）：一拍的相机一次并行戳——控制锁拿一次、各台同时戳（triggerCameras）；锁忙照旧 ≤50 ms 一片整批再试，
+    // 超过锁等待按掉线报、停止 / 关门按中止报（原逐台语义不变，只是整批）。bSerialTrigger（基准程序比对用）走下面的老路
+    if (!opts.bSerialTrigger && !mapCamGroups.isEmpty()) {
+        const QStringList lstCams = mapCamGroups.keys();   // 20261013 ZJH 这一拍的相机（已按相机去重）
+        QElapsedTimer tLock;                               // 20261013 ZJH 控制锁等了多久
+        tLock.start();
+        while (true) {
+            QVector<SolutionAssembler::CameraFireResult> vecFire;   // 20261013 ZJH 逐台结果
+            bool bBusy = false;                                     // 20261013 ZJH 锁忙
+            if (pAsm->triggerCameras(lstCams, kSliceMs, &vecFire, &bBusy)) {
+                for (const SolutionAssembler::CameraFireResult& f : vecFire) {
+                    for (int g : mapCamGroups.value(f.strCamera)) {
+                        vecGroups[g].nTrigUs = f.nTrigUs;   // 20261013 ZJH 被戳的时刻（出帧时延的起点）
+                        // 20261006 ZJH 没戳出去（预览、没在取流、相机拒绝）：试也白试，按没在采集报（BV 3000）
+                        if (!f.bOk) fnTriggerFail(g, align::PosSnapStatus::NotReady, f.strErr);
+                    }
+                }
+                break;
+            }
+            const QString strCams = lstCams.join(QStringLiteral("、"));   // 20261013 ZJH 点名这一拍的相机
+            // 20261006 ZJH 停止运行 / 正在关门：不再等锁
+            if (bStop.load() || m_bClosing.load()) {
+                const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有触发相机 %1").arg(strCams);
+                for (const QVector<int>& vecG : mapCamGroups) {
+                    for (int g : vecG) fnTriggerFail(g, align::PosSnapStatus::Aborted, strErr);
+                }
+                break;
+            }
+            // 20261006 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报（BV 3002）
+            if (tLock.elapsed() >= std::max(kSliceMs, opts.nLockWaitMs)) {
+                const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "相机 %1 的控制锁 %2 ms 内拿不到（正在重连）").arg(strCams).arg(opts.nLockWaitMs);
+                for (const QVector<int>& vecG : mapCamGroups) {
+                    for (int g : vecG) fnTriggerFail(g, align::PosSnapStatus::Offline, strErr);
+                }
+                break;
+            }
+        }
+    }
+    // 20261006 ZJH 每台相机戳一次（S-RT-09：共用相机同一帧分发给各工位）。20261013 ZJH Q10a-T3：只剩 bSerialTrigger 走这里
+    for (auto it = mapCamGroups.cbegin(); opts.bSerialTrigger && it != mapCamGroups.cend(); ++it) {
         const QString& strCam = it.key();   // 20261006 ZJH 相机
         QElapsedTimer tLock;                // 20261006 ZJH 控制锁等了多久
         tLock.start();
@@ -716,8 +755,10 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         // 20261006 ZJH 控制锁 ≤50 ms 一片地试（S-RT-02），锁忙之外的失败不重试
         while (true) {
             bool bBusy = false;   // 20261006 ZJH 这次失败是不是锁忙
+            const qint64 nTrigUs = foundation::nowUs();   // 20261013 ZJH Q10a-T3 戳之前那一刻（串行老路也记，基准程序比对偏差）
             if (pAsm->triggerCamera(strCam, kSliceMs, &strTrigErr, &bBusy)) {
                 bFired = true;   // 20261006 ZJH 戳出去了
+                for (int g : it.value()) vecGroups[g].nTrigUs = nTrigUs;
                 break;
             }
             // 20261006 ZJH 不是锁忙（预览、没在取流、相机拒绝）：试也白试，按没在采集报（BV 3000）
@@ -880,6 +921,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             res.nPosition = rq.nPosition;              // 20261006 ZJH 回显位置号
             res.eSnap = align::PosSnapStatus::Ok;      // 20261006 ZJH 拿到帧、跑完了
             res.nFrameTsUs = rep.nFrameTsUs;           // 20261006 ZJH 帧时刻
+            res.nTrigUs = grp.nTrigUs;                 // 20261013 ZJH Q10a-T3 被戳的时刻（出帧时延 = 帧时刻 − 它）
             res.nImageWidth = rep.nWidth;              // 20261006 ZJH 图像宽
             res.nImageHeight = rep.nHeight;            // 20261006 ZJH 图像高
             // 20261012 ZJH Q6 评审 A-I3：额外回传节点的标量原样带回（定位成没成都带：拟合工具不一定跟着 Mark）
