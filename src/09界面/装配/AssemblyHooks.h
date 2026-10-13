@@ -80,6 +80,11 @@ struct AssemblyHooks {
     std::function<bool(const QString& strStation, const assembly::AsmMachineDef& machine, QString* pErr)> fnSetMachine;
     // 20261012 ZJH Q8 导入 DXF：读得出才拷进工位数据目录、写方案、记审计；失败方案不动
     std::function<bool(const QString& strStation, const QString& strSrcPath, QString* pErr)> fnImportDxf;
+    // 20261013 ZJH Q9c-T6 记抓取位（阶段板拾取行；设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.5）：中枢借 → 读运动输出此刻的位姿 →
+    // 写进当前品种的引擎变量（下一次「拾取示教」用它，用掉就清）、落盘、记审计 → 还。忙 / 没装配 / 读不到返回假并写原因；*pOut = 记下的位姿（可空）
+    std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
+    // 20261013 ZJH Q9c-T6 清掉一槽拾取示教（检查器拾取求解页）：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）；越界拒；落盘、记审计
+    std::function<bool(const QString& strStation, const QString& strProduct, int nSlot, QString* pErr)> fnClearPickSlot;
 };
 
 }  // namespace quartz::ui

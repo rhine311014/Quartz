@@ -79,7 +79,7 @@ TEST_CASE("Q3-T4 本节拍判定：没触发过写明；OK 带动作 / 来源 / 
 
 TEST_CASE("Q3-T4 世界引导量：产品偏差 P 三行（ΔX / ΔY 4 位 mm、Δθ 3 位 °）；没算过三行都是「—」") {
     AsmStatusView v;
-    QVector<AsmValueRow> rows = asmGuidanceRows(v);
+    QVector<AsmValueRow> rows = asmGuidanceRows(assembly::AssemblyDef(), v);   // 20261013 ZJH Q9c-T6 带定义（只拾取另取一份）
     REQUIRE(rows.size() == 3);
     for (const AsmValueRow& r : rows) CHECK(r.strValue == QStringLiteral("—"));
     CHECK(rows.at(0).strName.contains(QStringLiteral("ΔX")));
@@ -87,7 +87,7 @@ TEST_CASE("Q3-T4 世界引导量：产品偏差 P 三行（ΔX / ΔY 4 位 mm、
     CHECK(rows.at(2).strName.contains(QStringLiteral("Δθ")));
     v.vars.bHasOutput = true;
     v.vars.poseProduct = align::Pose{0.01234, -0.5, 0.1234};
-    rows = asmGuidanceRows(v);
+    rows = asmGuidanceRows(assembly::AssemblyDef(), v);
     REQUIRE(rows.size() == 3);
     CHECK(rows.at(0).strValue == QStringLiteral("0.0123 mm"));
     CHECK(rows.at(1).strValue == QStringLiteral("-0.5000 mm"));
@@ -434,4 +434,73 @@ TEST_CASE("Q9a-T2 dashboard motion: robot text protocol footnote names the chann
     def.motion.robot.bWaitDone = false;
     asmMotionRows(def, v, &strNote);
     CHECK(strNote.contains(QStringLiteral("轮询到位")));
+}
+
+// 20261013 ZJH Q9c-T6 只拾取工位的看板：单次触发发「拾取」；世界引导量 = 最近一次拾取的料偏差（引导对位留下的产品偏差不冒充）；
+// 运动输出 = 抓取位姿、不算增量（脚注说明，不说「还没拍过照」）；引导对位 + 拾取照旧取计算那一份
+TEST_CASE("Q9c-T6 dashboard on a pick-only station: single trigger fires pick, guidance shows the part deviation, motion shows the pick pose without a delta") {
+    assembly::AssemblyDef def;
+    def.strTemplate = assembly::kAsmTemplatePick;
+    QString strWhy;
+    CHECK(asmSingleTriggerAction(def, &strWhy) == AsmAction::Pick);
+    CHECK(strWhy.contains(QStringLiteral("拾取")));
+    AsmStatusView v;
+    QVector<AsmValueRow> rows = asmGuidanceRows(def, v);   // 20261013 ZJH 没拾取过：三行「—」
+    REQUIRE(rows.size() == 3);
+    for (const AsmValueRow& r : rows) CHECK(r.strValue == QStringLiteral("—"));
+    v.vars.bHasOutput = true;                               // 20261013 ZJH 计算留下的数不当成料偏差
+    v.vars.poseProduct = align::Pose{9.0, 9.0, 9.0};
+    v.vars.axisOutput = align::Axis3{1.0, 2.0, 3.0};
+    v.vars.axisCurrent = align::Axis3{9.0, 21.0, 1.0};
+    addTargetMark(&v);
+    rows = asmGuidanceRows(def, v);
+    CHECK(rows.at(0).strValue == QStringLiteral("—"));
+    v.vars.pick.bHasLast = true;
+    v.vars.pick.poseLastDev = align::Pose{0.0123, -0.25, 1.5};
+    v.vars.pick.axisLast = align::Axis3{10.0, 20.0, 1.5};
+    rows = asmGuidanceRows(def, v);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows.at(0).strValue == QStringLiteral("0.0123 mm"));
+    CHECK(rows.at(1).strValue == QStringLiteral("-0.2500 mm"));
+    CHECK(rows.at(2).strValue == QStringLiteral("1.500°"));
+    QString strNote;
+    QVector<AsmMotionRow> m = asmMotionRows(def, v, &strNote);
+    REQUIRE(m.size() == 3);
+    CHECK(m.at(0).strTarget == QStringLiteral("10.0000 mm"));
+    CHECK(m.at(1).strTarget == QStringLiteral("20.0000 mm"));
+    CHECK(m.at(2).strTarget == QStringLiteral("1.500°"));
+    for (const AsmMotionRow& r : m) CHECK(r.strDelta == QStringLiteral("—"));   // 20261013 ZJH 有当前轴位也不算增量
+    CHECK(strNote.contains(QStringLiteral("只拾取")));
+    CHECK_FALSE(strNote.contains(QStringLiteral("还没拍过照")));
+    // 20261013 ZJH UVW（X1X2Y）只拾取：实轴目标 = IK(抓取位姿)、不算增量（BV 测试向量：IK(1.2, −0.7, 0.3°) = 0.8988 / 1.4957 / 1.0057）
+    assembly::AssemblyDef defUvw = def;
+    defUvw.stage.eKind = align::StageKind::Uvw;
+    defUvw.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    defUvw.platform.sign = align::AxisSign{1, 1, 1};
+    AsmStatusView vu = v;
+    vu.vars.pick.axisLast = align::Axis3{1.2, -0.7, 0.3};
+    vu.vars.axisOutput = align::Axis3{5.0, 5.0, 0.0};   // 20261013 ZJH 计算留下的目标不当成抓取位姿
+    m = asmMotionRows(defUvw, vu, &strNote);
+    REQUIRE(m.size() == 3);
+    CHECK(m.at(0).strTarget == QStringLiteral("0.8988 mm"));
+    CHECK(m.at(1).strTarget == QStringLiteral("1.4957 mm"));
+    CHECK(m.at(2).strTarget == QStringLiteral("1.0057 mm"));
+    for (const AsmMotionRow& r : m) CHECK(r.strDelta == QStringLiteral("—"));
+    CHECK(strNote.contains(QStringLiteral("只拾取")));
+    CHECK_FALSE(strNote.contains(QStringLiteral("还没拍过照")));
+    // 20261013 ZJH 引导对位 + 拾取：单次触发、引导量、运动输出照旧
+    assembly::AssemblyDef defGuide;
+    defGuide.sections.bPick = true;
+    CHECK(asmSingleTriggerAction(defGuide, nullptr) == AsmAction::Full);
+    rows = asmGuidanceRows(defGuide, v);
+    CHECK(rows.at(0).strValue == QStringLiteral("9.0000 mm"));
+    m = asmMotionRows(defGuide, v, &strNote);
+    REQUIRE(m.size() == 3);
+    CHECK(m.at(0).strTarget == QStringLiteral("1.0000 mm"));
+    CHECK(m.at(0).strDelta == QStringLiteral("-8.0000 mm"));
+    CHECK_FALSE(strNote.contains(QStringLiteral("只拾取")));
+    // 20261013 ZJH 贴装（没有闭环）：单次触发发计算
+    assembly::AssemblyDef defPlace;
+    defPlace.strTemplate = assembly::kAsmTemplatePlace;
+    CHECK(asmSingleTriggerAction(defPlace, nullptr) == AsmAction::Compute);
 }

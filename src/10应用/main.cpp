@@ -1861,6 +1861,24 @@ int main(int argc, char* argv[]) {
         asmHooks.fnImportDxf = [&solution](const QString& strSt, const QString& strSrc, QString* pErr) {
             return quartz::app::importAssemblyDxf(&solution, strSt, quartz::foundation::Paths::recipes(), strSrc, pErr);   // 20261012 ZJH 读得出才拷、写方案、记审计
         };
+        // 20261013 ZJH Q9c-T6 阶段板「记抓取位」：与向导第 4 步同一条路——中枢一手包办（借 → 读运动输出 → 写引擎变量、落盘、审计 → 一定还）
+        asmHooks.fnRecordGrip = [](const QString& strSt, quartz::align::Axis3* pOut, QString* pErr) {
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261013 ZJH 这个工位的中枢
+            if (!pHub) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没在运行：先按顶栏「启动」").arg(strSt);
+                return false;   // 20261013 ZJH 没装配上：记不了
+            }
+            return pHub->recordGrip(QCoreApplication::translate("quartz::app::main", "记抓取位"), pOut, pErr);
+        };
+        // 20261013 ZJH Q9c-T6 检查器拾取求解页「清这一槽」：认品种、清、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
+        asmHooks.fnClearPickSlot = [](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;   // 20261013 ZJH 没装配上：清不了
+            }
+            return pRt->clearPickSlot(strProduct, nSlot, pErr);
+        };
         window.setAssemblyHooks(asmHooks);
         // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →
         // 方案里改 → 全量重装 → 运行画面重铺），三处共用一份全量重装（与改位置表 / 改卡槽同一套：停链路 → 停装配器 → 装配，原来在跑的再起）。

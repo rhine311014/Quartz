@@ -108,11 +108,14 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
         }
         const bool bShared = bObj && bTar && sameCalib(infoObj, exObj, infoTar, exTar);   // 20261012 ZJH 目标沿用对象
         // 20261012 ZJH 用某一份标定的位置名（位置表顺序）：对象那份管对象位置（共用时也管目标位置）
+        // 20261013 ZJH Q9c-T6 裁定 Q9c-R16：料按它读的那份标定列（asmCalibRoleOf：这台相机有对象位置读对象那份，否则目标那份）——料盘相机的视野写得出料位置；
+        // 标定点照旧不列（只在标定走位时拍）
         auto positionsOf = [&def, &strCam](bool bObjects, bool bTargets) {
             QStringList lst;
             for (const AsmPosition& p : def.vecPositions) {
                 if (p.strCamera != strCam) continue;
-                if ((p.eRole == AsmRole::Object && bObjects) || (p.eRole == AsmRole::Target && bTargets)) lst << p.strName;
+                const AsmRole eUse = p.eRole == AsmRole::Part ? asmCalibRoleOf(def, p) : p.eRole;   // 20261013 ZJH 料按读的那份
+                if ((eUse == AsmRole::Object && bObjects) || (eUse == AsmRole::Target && bTargets)) lst << p.strName;
             }
             return lst;
         };

@@ -90,8 +90,9 @@ public:
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
     // 20261013 ZJH Q9c-T4 记抓取位：写进当前品种的引擎变量（示教「记下的抓取位」用它，用掉就清）；当场落盘、记审计。非有限数拒
     bool recordGrip(const align::Axis3& axis, QString* pErr);
-    // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）
-    bool clearPickSlot(int nSlot, QString* pErr);
+    // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）。
+    // 20261013 ZJH Q9c-T6 strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能清掉别的品种的示教）
+    bool clearPickSlot(const QString& strProduct, int nSlot, QString* pErr);
     // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
     // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
     // 这个工位的位置一份标定都没有 = 空（先不判）

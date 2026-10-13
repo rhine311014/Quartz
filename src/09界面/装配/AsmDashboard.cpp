@@ -476,7 +476,7 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     m_pVerdictReason->setVisible(!vl.strReason.isEmpty());
     setLabelColor(m_pVerdictReason, toneColor(ResultTone::Ng));
     // 20261011 ZJH 世界引导量
-    const QVector<AsmValueRow> vecGuide = asmGuidanceRows(v);
+    const QVector<AsmValueRow> vecGuide = asmGuidanceRows(m_def, v);   // 20261013 ZJH Q9c-T6 只拾取取拾取的料偏差
     for (int i = 0; i < m_vecGuideVal.size(); ++i) {
         const bool bHas = i < vecGuide.size();
         m_vecGuideName.at(i)->setText(bHas ? vecGuide.at(i).strName : QString());

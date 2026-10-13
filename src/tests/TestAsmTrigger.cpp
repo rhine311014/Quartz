@@ -1471,10 +1471,11 @@ TEST_CASE("Q9c-T4 clear a teach slot: out of range is refused; an empty slot is 
     PickAuditCapture audit;
     HubRig rig(pickSections());
     QString strWhy;
-    CHECK_FALSE(rig.pRt->clearPickSlot(-1, &strWhy));
-    CHECK_FALSE(rig.pRt->clearPickSlot(kAsmPickSlots, &strWhy));
+    const QString strA = QStringLiteral("A");   // 20261013 ZJH Q9c-T6 界面上看到的品种
+    CHECK_FALSE(rig.pRt->clearPickSlot(strA, -1, &strWhy));
+    CHECK_FALSE(rig.pRt->clearPickSlot(strA, kAsmPickSlots, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("越界")));
-    CHECK(rig.pRt->clearPickSlot(2, &strWhy));   // 20261013 ZJH 本来就空
+    CHECK(rig.pRt->clearPickSlot(strA, 2, &strWhy));   // 20261013 ZJH 本来就空
     CHECK(audit.lines(QStringLiteral("拾取示教/装配1/A")).isEmpty());
     rig.pRt->vars().update([](AsmVarsData& d) {
         d.pick.vecSlots[2].bValid = true;
@@ -1482,7 +1483,12 @@ TEST_CASE("Q9c-T4 clear a teach slot: out of range is refused; an empty slot is 
         d.pick.vecSlots[3].bValid = true;
         d.pick.vecSlots[3].frame.nMarks = 1;
     });
-    REQUIRE(rig.pRt->clearPickSlot(2, &strWhy));
+    // 20261013 ZJH Q9c-T6 界面上看的是别的品种（PLC 刚换了）：拒、一槽不动、不记审计
+    CHECK_FALSE(rig.pRt->clearPickSlot(QStringLiteral("B"), 2, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("品种刚换了")));
+    CHECK(rig.pRt->vars().snapshot().pick.vecSlots.at(2).bValid);
+    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/A")).isEmpty());
+    REQUIRE(rig.pRt->clearPickSlot(strA, 2, &strWhy));
     const AsmVarsData d = rig.pRt->vars().snapshot();
     CHECK_FALSE(d.pick.vecSlots.at(2).bValid);
     CHECK(d.pick.vecSlots.at(3).bValid);   // 20261013 ZJH 别的槽不动

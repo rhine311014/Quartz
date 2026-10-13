@@ -392,6 +392,34 @@ TEST_CASE("Q6R-A wiring step 3 on an assembly position: shot phase per slot stag
     CHECK(pPosRunner->stats().nRuns == nRuns0);
 }
 
+// 20261013 ZJH Q9c-T6 裁定 Q9c-R12 / R17：料位置能挂来料预检卡槽；第 3 步的诊断拍对料按「拾取」下发拍照阶段（生产里料只在拾取段拍），料不随平台
+TEST_CASE("Q9c-T6 wiring step 3 on a part position: the incoming slot sees the pick shot phase; the part does not ride the platform") {
+    RmsProbe::clear();
+    quartz::test::AsmImageRig rig(1, false, 0, 0, quartz::align::StageParam{}, true);
+    QString strErr;
+    REQUIRE(rig.registry.registerTool(QStringLiteral("Q6RmsProbe"), [] { return std::unique_ptr<quartz::abi::ITool>(new RmsProbe); }, &strErr));
+    quartz::assembly::AsmSlot slot = probeSlot(QStringLiteral("料拟合"), 1);
+    slot.strPosition = QStringLiteral("料1");
+    quartz::assembly::AsmSlotChange chg;
+    REQUIRE_MESSAGE(quartz::assembly::applySlotTable(&rig.sol, QStringLiteral("装配1"), {slot}, &chg, &strErr), strErr.toStdString());
+    REQUIRE(quartz::assembly::assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &rig.def, &strErr));
+    rig.start();
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    const QVector<PrecisionStationEntry> vecSt = wiring.stations();
+    const PrecisionTarget* pT = findTarget(vecSt, QStringLiteral("料1"));
+    REQUIRE(pT != nullptr);
+    CHECK_FALSE(wiring.contextOf(*pT).bMarkMoves);   // 20261013 ZJH 料在世界里固定
+    wiring.prepare();
+    PrecisionHooks h = wiring.jobHooks();
+    QVariantMap map;
+    REQUIRE_MESSAGE(h.fnSnapDiagRun(*pT, {QStringLiteral("料拟合")}, &map, &strErr), strErr.toStdString());
+    const QVector<RmsProbe::Hit> vecHits = RmsProbe::snapshot();
+    REQUIRE(vecHits.size() == 1);
+    CHECK(vecHits.at(0).nPhase == static_cast<int>(quartz::assembly::AsmShot::Pick));
+    CHECK(map.value(QStringLiteral("料拟合.rms")).toDouble() == doctest::Approx(0.03));
+}
+
 // 20261012 ZJH Q6 评审 A-I2 / A-M7：残差键只读拟合直线 / 找圆的 rms（卡尺阵列、停用的不读）；检测工位的适用性——
 // 比例标定没有残差、编码棋盘格不是 HALCON 板、HALCON 板照常；标定文件读不出来的不冒充「没存残差」（留给第 6 步报读失败）
 TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {

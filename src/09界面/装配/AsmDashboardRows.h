@@ -32,8 +32,9 @@ struct AsmValueRow {
     QString strName;    // 「ΔX」
     QString strValue;   // 「0.0123 mm」；没有为「—」
 };
-// 20261011 ZJH 世界引导量：引擎变量里最近一次的产品偏差 P（ΔX / ΔY 4 位 mm、Δθ 3 位 °）；没算过三行都是「—」
-QVector<AsmValueRow> asmGuidanceRows(const AsmStatusView& v);
+// 20261011 ZJH 世界引导量：引擎变量里最近一次的产品偏差 P（ΔX / ΔY 4 位 mm、Δθ 3 位 °）；没算过三行都是「—」。
+// 20261013 ZJH Q9c-T6 只拾取（没有核心段）：最近一次拾取的料偏差（料相对示教，平台坐标）；没拾取过三行都是「—」
+QVector<AsmValueRow> asmGuidanceRows(const assembly::AssemblyDef& def, const AsmStatusView& v);
 
 // 20261011 ZJH 运动输出一行
 struct AsmMotionRow {
@@ -42,7 +43,8 @@ struct AsmMotionRow {
     QString strDelta;    // 本次增量 A − 当前（带正负号）；没有当前轴位 / 没算过为「—」
 };
 // 20261011 ZJH XYθ 平台三行；20261011 ZJH Q4-T7 UVW / θXY 按实轴列（轴名 · IK(A) · IK(A) − IK(当前)），转不到一行写原因；20261012 ZJH Q9a 机械手按控制器 X / Y / Rz 列（同实轴那一支）。
-// *pNote（可空）= 脚注：运动输出种类
+// *pNote（可空）= 脚注：运动输出种类。
+// 20261013 ZJH Q9c-T6 只拾取：目标 = 最近一次的抓取位姿（只算不走，裁定 Q9c-R7），没有增量（脚注说明）
 QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, QString* pNote);
 
 // 20261011 ZJH 残差摘要（贴合残差散点下面那一行）
@@ -84,7 +86,8 @@ struct AsmRecentTriggerRow {
 // 20261011 ZJH vecTrace 最旧在前（追踪环快照）；交回最新在前、至多 nMax 条
 QVector<AsmRecentTriggerRow> asmRecentTriggerRows(const QVector<assembly::AsmTraceEntry>& vecTrace, int nMax);
 
-// 20261011 ZJH 「单次触发」发哪个动作：有闭环段发全流程，没有发计算（用最近拍的目标 / 对象 Mark 重算）。*pWhy（可空）= 按钮悬停说明
+// 20261011 ZJH 「单次触发」发哪个动作：有闭环段发全流程，没有发计算（用最近拍的目标 / 对象 Mark 重算）。*pWhy（可空）= 按钮悬停说明。
+// 20261013 ZJH Q9c-T6 只拾取：发「拾取」（拍料 → 算抓取位姿）
 assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QString* pWhy);
 
 // 20261011 ZJH Q3-T5 看板跟随的装配工位（设计 §2.1）：左栏选中的是装配工位就看它；是位置 / 记录工位就看它的装配工位；

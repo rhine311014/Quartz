@@ -1808,3 +1808,67 @@ TEST_CASE("Q9b-T2 机台示意：标定点不算目标位置——相机1 管对
         CHECK_FALSE((strNote.contains(cam(1)) && strNote.contains(QStringLiteral("目标那份"))));
     }
 }
+
+// 20261013 ZJH Q9c-T6 裁定 Q9c-R16：料盘相机（只拍料）的视野照画、用目标那份标定、列出料位置；对象相机上的料列在对象那份视野里；料的 Mark 不画
+TEST_CASE("Q9c-T6 机台示意：料相机的视野照画并列出料位置（按料读的那份标定），料的 Mark 不画") {
+    AsmVirtualScene scene;
+    scene.setupPoints(2, 0.3, -0.2, 0.8);
+    AssemblyDef def = machineDef(1);   // 20261013 ZJH 目标1 / 对象1 在相机1
+    def.sections.bPick = true;
+    AsmPosition part;                  // 20261013 ZJH 料盘相机（相机2）上的料
+    part.strName = QStringLiteral("料1");
+    part.strCamera = cam(2);
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    part.strStation = QStringLiteral("装配1·料1");
+    def.vecPositions.push_back(part);
+    AsmPosition part2 = part;          // 20261013 ZJH 对象相机（相机1）上也有一颗料：读对象那份
+    part2.strName = QStringLiteral("料2");
+    part2.strCamera = cam(1);
+    part2.nPoint = 2;
+    part2.strStation = QStringLiteral("装配1·料2");
+    def.vecPositions.push_back(part2);
+    QTemporaryDir dir;
+    AsmCalibStore store(dir.path() + QStringLiteral("/calib.json"));
+    for (int k = 1; k <= 2; ++k) {
+        AsmCalibExtra ex;   // 20261013 ZJH 附带图幅
+        ex.nImageW = scene.vecCam.at(static_cast<std::size_t>(k - 1)).nWidth;
+        ex.nImageH = scene.vecCam.at(static_cast<std::size_t>(k - 1)).nHeight;
+        if (k == 1) store.setCalibFor(cam(1), AsmRole::Object, scene.trueCalib(1, qal::Axis3{}), ex);
+        // 20261013 ZJH 相机1 的目标那份在别的轴位标（与对象那份不同、两份视野分开画）：料2 只该在对象那份里
+        store.setCalibFor(cam(k), AsmRole::Target, scene.trueCalib(k, k == 1 ? qal::Axis3{0.5, 0.0, 0.0} : qal::Axis3{}), ex);
+    }
+    AsmVarsData v;
+    AsmMark m;   // 20261013 ZJH 引擎变量里有料 Mark：不画
+    m.bValid = true;
+    m.dX = 320.0;
+    m.dY = 240.0;
+    m.strPosition = QStringLiteral("料1");
+    v.mapParts.insert(1, m);
+    AsmMachineInput in;
+    in.pDef = &def;
+    in.pCalib = &store;
+    in.pVars = &v;
+    const AsmMachineScene s = asmMachineScene(in);
+    const AsmMachineFov* pTray = nullptr;   // 20261013 ZJH 料盘相机的视野
+    const AsmMachineFov* pObj = nullptr;    // 20261013 ZJH 相机1 对象那份视野
+    const AsmMachineFov* pTar1 = nullptr;   // 20261013 ZJH 相机1 目标那份视野
+    for (const AsmMachineFov& f : s.vecFov) {
+        if (f.strCamera == cam(2)) pTray = &f;
+        if (f.strCamera == cam(1) && f.eRole == AsmRole::Object) pObj = &f;
+        if (f.strCamera == cam(1) && f.eRole == AsmRole::Target) pTar1 = &f;
+    }
+    REQUIRE(pTar1 != nullptr);   // 20261013 ZJH 两份标定不同：分开画
+    CHECK(pTar1->lstPositions == QStringList{QStringLiteral("目标1")});   // 20261013 ZJH 料2 不在目标那份里
+    REQUIRE(pTray != nullptr);
+    CHECK(pTray->eRole == AsmRole::Target);
+    CHECK(pTray->bHasSize);
+    CHECK(pTray->lstPositions == QStringList{QStringLiteral("料1")});
+    REQUIRE(pObj != nullptr);
+    CHECK(pObj->lstPositions.contains(QStringLiteral("料2")));   // 20261013 ZJH 对象相机上的料读对象那份
+    for (const AsmMachineMark& mk : s.vecMarks) CHECK_FALSE(mk.strPosition.startsWith(QStringLiteral("料")));
+    for (const QString& strNote : s.lstNotes) {
+        INFO(strNote.toStdString());
+        CHECK_FALSE(strNote.contains(cam(2)));   // 20261013 ZJH 料盘相机不报缺标定
+    }
+}

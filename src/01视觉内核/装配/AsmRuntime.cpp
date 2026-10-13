@@ -405,16 +405,21 @@ bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr) {
     return true;
 }
 
-bool AsmRuntime::clearPickSlot(int nSlot, QString* pErr) {
+bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pErr) {
     if (nSlot < 0 || nSlot >= kAsmPickSlots) {
         if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "示教槽 %1 越界（0–%2）").arg(nSlot).arg(kAsmPickSlots - 1);
         return false;
     }
     bool bHad = false;   // 20261013 ZJH 那一槽本来有示教
-    m_vars.update([&](AsmVarsData& d) {
+    // 20261013 ZJH Q9c-T6 认品种与清在同一把锁里：界面上看的是旧品种时拒（清掉的会是新品种那一槽）
+    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& d) {
         bHad = d.pick.vecSlots.value(nSlot).bValid;
         if (nSlot < d.pick.vecSlots.size()) d.pick.vecSlots[nSlot] = AsmPickTeach{};
     });
+    if (!bSame) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清：看一眼再清").arg(strProduct, m_vars.product());
+        return false;   // 20261013 ZJH 拒：品种对不上
+    }
     if (!bHad) return true;   // 20261013 ZJH 本来就空：不落盘、不记审计
     QString strSaveErr;
     if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("清示教槽落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）

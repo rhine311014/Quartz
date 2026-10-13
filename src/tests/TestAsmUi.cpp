@@ -225,7 +225,8 @@ struct AsmUiRig {
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
     // 20261011 ZJH Q2a-T11 bPositionStations：方案里按位置表建好四个位置工位（挂卡槽要它们）
-    explicit AsmUiRig(bool bPositionStations = false) {
+    // 20261013 ZJH Q9c-T6 bPick：开拾取段，加一个料位置「料1」（相机3 当料盘相机，场景点 3 = 世界里固定的料 Mark）
+    explicit AsmUiRig(bool bPositionStations = false, bool bPick = false) {
         // 20261010 ZJH 两点场景、仿真平台、场景端口
         scene.setupPoints(2, 0.3, -0.2, 0.8);
         def.lstProducts = {QStringLiteral("品种1"), QStringLiteral("品种2")};   // 20261010 ZJH 评审 I2：两个品种（改表不把品种写回去）
@@ -243,12 +244,37 @@ struct AsmUiRig {
                 pPort->bind(pos.strStation, p, p, bTarget);
             }
         }
+        if (bPick) {
+            scene.vecTarget.push_back(quartz::align::Vec2{0.6, 40.4});   // 20261013 ZJH 料 Mark：世界里固定、转 2°
+            scene.vecTargetDeg.push_back(2.0);
+            scene.vecObject0.push_back(quartz::align::Vec2{});            // 20261013 ZJH 场景各表等长（点 3 没有对象）
+            scene.vecObjectDeg0.push_back(0.0);
+            quartz::test::AsmSimCamera cam;                               // 20261013 ZJH 相机3 对着料
+            cam.vCenterWorld = quartz::align::Vec2{0.0, 40.0};
+            cam.dScale = 0.01;
+            cam.dRotDeg = 0.9;
+            scene.vecCam.push_back(cam);
+            qa::AsmPosition pos;
+            pos.strName = QStringLiteral("料1");
+            pos.strCamera = QStringLiteral("相机3");
+            pos.eRole = qa::AsmRole::Part;
+            pos.nPoint = 1;                                               // 20261013 ZJH Mark 序号
+            pos.strStation = kAsm + QStringLiteral("·") + pos.strName;
+            def.vecPositions.push_back(pos);
+            def.sections.bPick = true;
+            pPort->bind(pos.strStation, 3, 3, true);                      // 20261013 ZJH 相机 3 拍点 3 的「目标」（世界里固定）
+        }
         // 20261010 ZJH 运行时：真标定、位置端口、仿真运动
         // 20261012 ZJH Q8-T5 数据目录与组合根同口径（<配方根>/assembly/<工位>）：机台钩子读盘、导入 DXF 都按它
         pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, quartz::app::assemblyDataDir(tmp.path(), kAsm));
         QStringList lstWarn;
         pRt->open(&lstWarn);
-        for (const qa::AsmPosition& pos : def.vecPositions) pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        for (const qa::AsmPosition& pos : def.vecPositions) {
+            if (pos.eRole == qa::AsmRole::Part) continue;   // 20261013 ZJH Q9c-T6 料：下面按相机 3 标（点号是 Mark 序号，不是相机号）
+            pRt->calib().setCalibFor(pos.strCamera, pos.eRole, scene.trueCalib(pos.nPoint, quartz::align::Axis3{}));
+        }
+        // 20261013 ZJH Q9c-T6 只拍料的相机读目标那份（asmCalibRoleOf）
+        if (bPick) pRt->calib().setCalibFor(QStringLiteral("相机3"), qa::AsmRole::Target, scene.trueCalib(3, quartz::align::Axis3{}));
         pRt->setPositionPort(pPort.get());
         pRt->setMotion(pStage);
         pDir->add(pRt);
@@ -348,6 +374,15 @@ struct AsmUiRig {
         hooks.fnClearBias = [pRtCopy](const QString& strSt, const QString& strProduct, QString* pErr) {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
             return pRtCopy->clearBias(strProduct, pErr);
+        };
+        // 20261013 ZJH Q9c-T6 记抓取位（与组合根同一个中枢函数：借 → 读 → 写、落盘、审计 → 还）、清示教槽（同一个运行时函数：认品种、清、落盘、审计）
+        hooks.fnRecordGrip = [pH](const QString& strSt, quartz::align::Axis3* pOut, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no hub"); return false; }
+            return pH->recordGrip(QStringLiteral("记抓取位"), pOut, pErr);
+        };
+        hooks.fnClearPickSlot = [pRtCopy](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+            if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
+            return pRtCopy->clearPickSlot(strProduct, nSlot, pErr);
         };
         // 20261012 ZJH Q8-T5 机台示意：与组合根同一组函数（配方根 = 台架临时根；装配工位交运行时）
         const QString strRecipes = tmp.path();
@@ -3908,8 +3943,15 @@ int scenarioTableCalib() {
     expect(pTable != nullptr, "position table exists");
     if (!pTable) return 1;
     const int nRows0 = pTable->rowCount();   // 20261012 ZJH 原来几行（两点四个位置）
+    // 20261013 ZJH Q9c-T6 没有拾取段：阶段板不露拾取行、主干说明写引导对位
+    expect(!pBoard->pickRowShown(), "no pick row without a pick section");
+    expect(!pBoard->recordGripEnabled() && pBoard->recordGripTip().contains(QStringLiteral("拾取段")), "record grip greyed without a pick section",
+           pBoard->recordGripTip());
+    expect(pBoard->headNoteText().contains(QStringLiteral("「引导对位")) && !pBoard->headNoteText().contains(QStringLiteral("拾取")), "head note names the guide template",
+           pBoard->headNoteText());
     expect(pTable->addRow(), "add a row");
     const int nRow = pTable->rowCount() - 1;   // 20261012 ZJH 新行
+    expect(!pTable->setRole(nRow, qa::AsmRole::Part), "no part role without a pick section");   // 20261013 ZJH Q9c-T6
     expect(pTable->setRole(nRow, qa::AsmRole::Calib), "new row becomes a calib point");
     expect(!pTable->pointEditable(nRow), "calib point: point box greyed");
     expect(pTable->pointOf(nRow) == 0, "calib point number 0", QString::number(pTable->pointOf(nRow)));
@@ -4165,6 +4207,163 @@ int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     return proc.exitCode();
 }
 
+
+// 20261013 ZJH Q9c-T6 场景 boardpick：有拾取段的装配工位——阶段板露拾取行、主干说明写模板名、门与拾取卡片在；没记抓取位先示教回 NG 说先记；
+// 记抓取位（审计、抓取位一句话）→ 移开后拾取示教（用掉抓取位、示教一槽）→ 拾取（料没动：抓取位姿 = 记下的位姿；「最近结果」说料偏差）；
+// 拍料 / 拾取求解卡片逐行；位置表：料行点号框 1–2、摘要不数料、对象改料给空着的 Mark 序号、加一行不把料当成对象
+int scenarioBoardPick() {
+    auto* pRig = new AsmUiRig(false, true);   // 20261013 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    expect(pBoard != nullptr, "board exists");
+    if (!pBoard) return 1;
+    pump(400);
+    expect(pBoard->pickRowShown(), "pick row shown with a pick section");
+    expect(pBoard->headNoteText().contains(QStringLiteral("「引导对位 + 拾取")), "head note names the template", pBoard->headNoteText());
+    expect(pBoard->gateTitles().join(QLatin1Char('|')).contains(qa::trunk::kGatePick), "pick gate on the board", pBoard->gateTitles().join(QLatin1Char('|')));
+    expect(pBoard->cardNodes().contains(qa::trunk::kCapPart) && pBoard->cardNodes().contains(qa::trunk::kPickSolve), "pick cards on the board",
+           pBoard->cardNodes().join(QLatin1Char('|')));
+    // 20261013 ZJH 没记抓取位就示教：拾取示教回 NG、说先记抓取位
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::PickTeach), "teach fired without a grip");
+    expect(pumpUntil([pBoard] { return pBoard->lastText().contains(QStringLiteral("先记抓取位")); }, 3000), "teach without a grip asks for one", pBoard->lastText());
+    // 20261013 ZJH 中枢忙时记不了（借不到）：灰着说原因
+    pRig->bForceBusy = true;
+    expect(pumpUntil([pBoard] { return !pBoard->recordGripEnabled(); }, 3000), "record grip greyed while busy", pBoard->recordGripTip());
+    expect(pBoard->recordGripTip().contains(QStringLiteral("忙")), "tip says busy", pBoard->recordGripTip());
+    pRig->bForceBusy = false;
+    // 20261013 ZJH 机械手停在抓料的位置：记抓取位
+    pRig->pStage->setAxis(quartz::align::Axis3{1.5, -2.0, 0.5});
+    expect(pumpUntil([pBoard] { return pBoard->recordGripEnabled(); }, 3000), "record grip enabled", pBoard->recordGripTip());
+    expect(pBoard->clickRecordGrip(), "grip recorded", pBoard->hintText());
+    expect(pumpUntil([pBoard] { return pBoard->gripText().contains(QStringLiteral("抓取位已记 (1.5000, -2.0000, 0.5000°)")); }, 3000),
+           "grip line shows the recorded pose", pBoard->gripText());
+    expect(auditCount(QStringLiteral("记抓取位/装配1")) == 1, "grip audited once");
+    // 20261013 ZJH 移开再示教：用掉记下的抓取位、示教一槽
+    pRig->pStage->setAxis(quartz::align::Axis3{});
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::PickTeach), "teach fired");
+    expect(pumpUntil([pBoard] { return pBoard->gripText() == QStringLiteral("抓取位没记 · 已示教 1 槽"); }, 3000), "teach used up the grip and filled one slot",
+           pBoard->gripText());
+    // 20261013 ZJH 拾取：料没动，抓取位姿就是示教时记下的
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::Pick), "pick fired");
+    expect(pumpUntil([pBoard] { return pBoard->lastText().contains(QStringLiteral("料偏差")); }, 3000), "last result names the part deviation", pBoard->lastText());
+    const qa::AsmVarsData d = pRig->pRt->vars().snapshot();
+    expect(d.pick.bHasLast && std::abs(d.pick.axisLast.dX - 1.5) < 1e-6 && std::abs(d.pick.axisLast.dY + 2.0) < 1e-6 && std::abs(d.pick.axisLast.dD - 0.5) < 1e-6,
+           "part did not move: the pick pose is the taught grip",
+           QStringLiteral("(%1, %2, %3)").arg(d.pick.axisLast.dX).arg(d.pick.axisLast.dY).arg(d.pick.axisLast.dD));
+    const QString strSolve = pBoard->cardLines(qa::trunk::kPickSolve).join(QLatin1Char('|'));
+    expect(strSolve.contains(QStringLiteral("抓取位姿 (1.5000, -2.0000, 0.5000°) · 槽 0")) && strSolve.contains(QStringLiteral("料偏差")),
+           "pick-solve card shows the pick pose and the part deviation", strSolve);
+    const QString strCap = pBoard->cardLines(qa::trunk::kCapPart).join(QLatin1Char('|'));
+    expect(strCap.startsWith(QStringLiteral("Mark 1 · 料1")), "capture-part card lists the part mark by its index", strCap);
+    // 20261013 ZJH 位置表（行：目标1、对象1、目标2、对象2、料1）
+    AsmPositionTable* pTable = pBoard->positionTable();
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    expect(pTable->roleOf(4) == qa::AsmRole::Part && pTable->pointEditable(4), "part row: role part, point box editable");
+    pTable->setPoint(4, 5);
+    expect(pTable->pointOf(4) == 2, "part point box stops at 2", QString::number(pTable->pointOf(4)));
+    expect(pTable->summaryText().contains(QStringLiteral("5 个位置 · 2 点")), "summary does not count the part as a point", pTable->summaryText());
+    expect(pTable->setRole(3, qa::AsmRole::Part), "object 2 becomes a part");
+    expect(pTable->pointOf(3) == 1, "the new part gets the free mark index 1", QString::number(pTable->pointOf(3)));
+    expect(pTable->setRole(3, qa::AsmRole::Object), "back to object");
+    expect(pTable->pointOf(3) == 2, "the object pairs with target 2 again", QString::number(pTable->pointOf(3)));
+    // 20261013 ZJH 删掉对象2（点 2 只剩目标，料是 Mark 2）再加一行：补的是点 2 的对象——料不当成点 2 的对象
+    expect(pTable->removeRow(3), "remove object 2");
+    expect(pTable->addRow(), "add a row");
+    const int nNew = pTable->rowCount() - 1;
+    expect(pTable->roleOf(nNew) == qa::AsmRole::Object && pTable->pointOf(nNew) == 2, "new row fills the object of point 2",
+           QString::number(static_cast<int>(pTable->roleOf(nNew))) + QStringLiteral(" / ") + QString::number(pTable->pointOf(nNew)));
+    // 20261013 ZJH 去掉点 2（料还是 Mark 2）：摘要只剩 1 点——料的序号不算点号
+    expect(pTable->removeRow(nNew) && pTable->removeRow(2), "remove point 2");
+    expect(pTable->summaryText().contains(QStringLiteral("3 个位置 · 1 点")), "summary counts only paired points", pTable->summaryText());
+    // 20261013 ZJH 只拾取的工位（单独一张表）：加一行先加料（下一个 Mark 序号），两个都有了加标定点
+    auto* pPickTab = new AsmPositionTable();   // 20261013 ZJH 故意不释放
+    qa::AssemblyDef dPick;
+    dPick.strTemplate = qa::kAsmTemplatePick;
+    qa::AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = QStringLiteral("相机3");
+    part.eRole = qa::AsmRole::Part;
+    part.nPoint = 1;
+    part.strStation = QStringLiteral("拾取1·料1");
+    dPick.vecPositions = {part};
+    pPickTab->setCameras({QStringLiteral("相机1"), QStringLiteral("相机3")});
+    pPickTab->setDef(QStringLiteral("拾取1"), dPick);
+    expect(pPickTab->addRow() && pPickTab->roleOf(1) == qa::AsmRole::Part && pPickTab->pointOf(1) == 2, "pick-only: first added row is part Mark 2",
+           QString::number(static_cast<int>(pPickTab->roleOf(1))) + QStringLiteral(" / ") + QString::number(pPickTab->pointOf(1)));
+    expect(pPickTab->addRow() && pPickTab->roleOf(2) == qa::AsmRole::Calib && pPickTab->pointOf(2) == 0, "pick-only: then a calib point",
+           QString::number(static_cast<int>(pPickTab->roleOf(2))) + QStringLiteral(" / ") + QString::number(pPickTab->pointOf(2)));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261013 ZJH Q9c-T6 场景 inspectorpick：示教一槽后点「拾取求解」卡片——检查器有示教槽表（不分槽一行：时刻、抓取位姿）；开分槽变四行、说朝向；
+// 选没示教的槽「清这一槽」灰着说原因；选示教过的：第一下只上膛（还在）、换一槽再换回来上膛作废、第二下才清（审计、那一行变「—」）
+int scenarioInspectorPick() {
+    auto* pRig = new AsmUiRig(false, true);   // 20261013 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmInspector* pInsp = pRig->pWin->asmInspector();
+    expect(pBoard != nullptr && pInsp != nullptr, "board and inspector exist");
+    if (!pBoard || !pInsp) return 1;
+    pump(400);
+    pRig->pStage->setAxis(quartz::align::Axis3{1.5, -2.0, 0.5});
+    expect(pumpUntil([pBoard] { return pBoard->recordGripEnabled(); }, 3000), "record grip enabled", pBoard->recordGripTip());
+    expect(pBoard->clickRecordGrip(), "grip recorded", pBoard->hintText());
+    pRig->pStage->setAxis(quartz::align::Axis3{});
+    expect(fireAndWait(pRig, pBoard, qa::AsmAction::PickTeach), "taught");
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "slot 0 taught");
+    // 20261013 ZJH 先点「拍照定位·料」：检查器跟上、没有示教槽表
+    QTabWidget* pTabs = qobject_cast<QTabWidget*>(pRig->pEditor->propsWidget());
+    expect(pBoard->clickCard(qa::trunk::kCapPart), "click capture-part card");
+    pump(300);
+    for (int i = 0; pTabs && i < pTabs->count(); ++i) {
+        if (pTabs->widget(i) == pInsp) pTabs->setCurrentIndex(i);
+    }
+    pump(200);
+    expect(pInsp->node() == qa::trunk::kCapPart && pInsp->pickSlotRowCount() == 0, "no slot table on the capture node", pInsp->node());
+    // 20261013 ZJH 再点「拾取求解」卡片
+    expect(pBoard->clickCard(qa::trunk::kPickSolve), "click pick-solve card");
+    pump(300);
+    expect(pInsp->node() == qa::trunk::kPickSolve, "inspector follows the pick-solve card", pInsp->node());
+    expect(pInsp->pickSlotRowCount() == 1, "no slots: one row", QString::number(pInsp->pickSlotRowCount()));
+    expect(pInsp->pickSlotCell(0, 0) == QStringLiteral("槽 0"), "row names slot 0", pInsp->pickSlotCell(0, 0));
+    expect(pInsp->pickSlotCell(0, 2) == QStringLiteral("(1.5000, -2.0000, 0.5000°)"), "row shows the taught grip", pInsp->pickSlotCell(0, 2));
+    expect(pInsp->pickSlotCell(0, 1) != QStringLiteral("—"), "row shows the teach time", pInsp->pickSlotCell(0, 1));
+    // 20261013 ZJH 开分槽：四行、说朝向
+    pRig->pRt->setNodeParam(qa::trunk::kPickSolve, QStringLiteral("slots"), true);
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotRowCount() == qa::kAsmPickSlots; }, 3000), "slots on: four rows", QString::number(pInsp->pickSlotRowCount()));
+    expect(pInsp->pickSlotCell(1, 0).contains(QStringLiteral("90°")), "row 1 names its orientation", pInsp->pickSlotCell(1, 0));
+    // 20261013 ZJH 没示教的槽清不了
+    expect(pInsp->selectPickSlot(1), "select slot 1");
+    expect(!pInsp->clearPickSlotEnabled(), "untaught slot cannot be cleared");
+    expect(pInsp->clearPickSlotTip().contains(QStringLiteral("没示教过")), "tip says why", pInsp->clearPickSlotTip());
+    // 20261013 ZJH 槽 1 也示教过（直接写引擎变量）：换到它时「清这一槽」照样亮——上膛只能靠换槽作废复原，不靠按钮变灰顺手复原
+    pRig->pRt->vars().update([](qa::AsmVarsData& dv) { dv.pick.vecSlots[1] = dv.pick.vecSlots[0]; });
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(1, 2) != QStringLiteral("—"); }, 3000), "slot 1 shows taught", pInsp->pickSlotCell(1, 2));
+    // 20261013 ZJH 示教过的：第一下只上膛
+    expect(pInsp->selectPickSlot(0), "select slot 0");
+    expect(pInsp->clearPickSlotEnabled(), "taught slot can be cleared", pInsp->clearPickSlotTip());
+    expect(!pInsp->clickClearPickSlot(), "first click only arms");
+    expect(pInsp->pickSlotNoteText().contains(QStringLiteral("再点一次")), "note asks for a second click", pInsp->pickSlotNoteText());
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught after the first click");
+    // 20261013 ZJH 换一槽（示教过的，按钮照样亮）再换回来：上膛作废，又得两下
+    expect(pInsp->selectPickSlot(1) && pInsp->clearPickSlotEnabled() && pInsp->selectPickSlot(0), "switch to the other taught slot and back", pInsp->clearPickSlotTip());
+    expect(!pInsp->clickClearPickSlot(), "switching slots disarms: this click arms again");
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught");
+    expect(pInsp->clickClearPickSlot(), "second click clears", pInsp->pickSlotNoteText());
+    expect(!pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "slot 0 cleared");
+    expect(auditCount(QStringLiteral("清掉")) == 1, "clear audited");
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(0, 2) == QStringLiteral("—"); }, 2000), "row shows untaught", pInsp->pickSlotCell(0, 2));
+    expect(!pInsp->clearPickSlotEnabled(), "nothing left to clear in slot 0");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 // 20261010 ZJH 子进程入口（TestMain 见到 --asm-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -4224,6 +4423,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
+    else if (strScenario == QStringLiteral("boardpick")) nRc = scenarioBoardPick();                 // 20261013 ZJH Q9c-T6
+    else if (strScenario == QStringLiteral("inspectorpick")) nRc = scenarioInspectorPick();         // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
     else if (strScenario == QStringLiteral("previewwidth")) nRc = scenarioPreviewWidth();   // 20261012 ZJH Q5 评审 B-11
     else if (strScenario == QStringLiteral("precision")) nRc = scenarioPrecision();         // 20261012 ZJH Q6-T7
@@ -4487,4 +4688,22 @@ TEST_CASE("Q9c-T6 wizard pick: template chips (guide / place exclusive, last cor
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardpick")));
+}
+
+// 20261013 ZJH Q9c-T6 阶段板的拾取行与位置表的料
+TEST_CASE("Q9c-T6 board pick: pick row and template note, record grip then teach then pick (pick pose = taught grip), card lines, part row in the position table") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("boardpick"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS boardpick")));
+}
+
+// 20261013 ZJH Q9c-T6 检查器的示教槽表与清这一槽
+TEST_CASE("Q9c-T6 inspector pick: slot table (one row, four with slots), untaught slot greyed, clear needs two clicks on the same slot and is audited") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("inspectorpick"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS inspectorpick")));
 }

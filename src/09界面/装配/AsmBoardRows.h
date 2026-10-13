@@ -38,7 +38,7 @@ struct AsmBoardColumn {
 
 // 20261010 ZJH 主干按阶段排成列（四个贴装阶段 + 20261011 ZJH Q2a-T5「标定」；头节点「动作」不进列，阶段板把它单独摆在列上方）
 QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def);
-// 20261010 ZJH 这个节点是不是主干里的门
+// 20261010 ZJH 这个节点是不是主干里的门（20261013 ZJH Q9c-T6 按全部段的规格认：裁定 Q9c-R11，缺省定义没有拾取段，拾取门原来认不出、会被画上时间轴）
 bool asmIsGate(const QString& strNode);
 
 // 20261010 ZJH 一张卡片这一轮的状态
@@ -54,8 +54,11 @@ AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry*
 // 不在里面的照上一轮（pLast）的结果；lstLive 空 = 没有在跑的轮次，同上一个重载
 AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry* pLast, const QStringList& lstLive);
 
-// 20261010 ZJH 卡片里逐行的细节：拍照 = 逐位置 Mark（没找到写明）；计算 = 目标轴位 A 与产品偏差 P；闭环 = 逐轮子步；复检 = 残差；动作 = 本轮动作与来源
+// 20261010 ZJH 卡片里逐行的细节：拍照 = 逐位置 Mark（没找到写明）；计算 = 目标轴位 A 与产品偏差 P；闭环 = 逐轮子步；复检 = 残差；动作 = 本轮动作与来源；
+// 20261013 ZJH Q9c-T6 拍料 = 逐个料 Mark；拾取求解 = 最近一次的抓取位姿与料偏差、抓取位记没记、示教了几槽
 QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, const assembly::AsmTraceEntry* pLast);
+// 20261013 ZJH Q9c-T6 抓取位一句话（阶段板拾取行、拾取求解卡片共用）：「抓取位没记 · 已示教 0 槽」/「抓取位已记 (x, y, d°) HH:mm:ss · 已示教 n 槽」
+QString asmGripText(const assembly::AsmPickVars& pick);
 
 // 20261010 ZJH 动作条右边「最近结果」一句；*pTone 交回语气（可空）
 QString asmLastText(const AsmStatusView& view, ResultTone* pTone);

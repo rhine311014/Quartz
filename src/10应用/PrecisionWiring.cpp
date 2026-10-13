@@ -547,8 +547,11 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             for (auto it = r.mapScalars.cbegin(); it != r.mapScalars.cend(); ++it) pScalars->insert(it.key(), it.value());
             return true;   // 20261012 ZJH 返回：这一拍回来了
         };
-        // 20261012 ZJH Q9b-T5：标定点不许挂卡槽（定义校验拒），没有拍照阶段节点、阶段不下发——这里按目标 / 其余二分即可
-        const assembly::AsmShot eRoleShot = pPos->eRole == assembly::AsmRole::Target ? assembly::AsmShot::Target : assembly::AsmShot::Object;
+        // 20261012 ZJH Q9b-T5：标定点不许挂卡槽（定义校验拒），没有拍照阶段节点、阶段不下发
+        // 20261013 ZJH Q9c-T6 裁定 Q9c-R17：料位置按「拾取」拍（生产里料只在拾取段拍；原来按【二值】当成拍对象，开的门对、阶段说法错）
+        const assembly::AsmShot eRoleShot = pPos->eRole == assembly::AsmRole::Target ? assembly::AsmShot::Target
+                                            : pPos->eRole == assembly::AsmRole::Part ? assembly::AsmShot::Pick
+                                                                                     : assembly::AsmShot::Object;
         if (!lstRole.isEmpty() && !fnShot(lstRole, eRoleShot)) return false;
         if (!lstRecheck.isEmpty() && !fnShot(lstRecheck, assembly::AsmShot::Recheck)) return false;
         return true;   // 20261012 ZJH 返回：拍完了（各节点出没出数由第 3 步逐个看）

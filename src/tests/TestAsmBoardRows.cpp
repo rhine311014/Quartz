@@ -7,6 +7,8 @@
 #include "AsmInspectorRows.h"   // 20261011 ZJH Q2a-T8 被测：检查器的显示文字
 #include "AsmTrunk.h"       // trunk::k…：主干节点名
 
+#include <QDateTime>        // 20261013 ZJH Q9c-T6 抓取位的时刻
+
 using namespace quartz::ui;
 namespace qa = quartz::assembly;
 
@@ -588,4 +590,124 @@ TEST_CASE("Q9b-T3 新卡槽的缺省位置：没有对象位置时取第一个�
     CHECK(asmSlotDefaultPosition(d) == QStringLiteral("目标1"));
     d.vecPositions = {c};   // 20261012 ZJH 只剩标定点：没有能挂的
     CHECK(asmSlotDefaultPosition(d).isEmpty());
+}
+
+// 20261013 ZJH Q9c-T6 拾取段的显示文字（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §7、裁定 Q9c-R11 / R13 / R14）：
+// 门·拾取认得出（不上时间轴）；拍料卡逐个料 Mark（写「Mark k」不写「点」）；拾取求解卡写抓取位姿与槽、料偏差、抓取位与示教；「最近结果」里拾取的偏差叫料偏差
+TEST_CASE("Q9c-T6 board rows for the pick section: gate recognised, part marks by index, pick-solve lines, part deviation in the last result, grip line") {
+    CHECK(asmIsGate(qa::trunk::kGatePick));
+    CHECK_FALSE(asmIsGate(qa::trunk::kPickSolve));
+    CHECK_FALSE(asmIsGate(qa::trunk::kCapPart));
+    CHECK(asmIsGate(qa::trunk::kGateRecheck));   // 20261013 ZJH 可选段的门照样认
+    // 20261013 ZJH 时间轴：门·拾取不上轴，拍料与拾取求解上
+    qa::AsmTraceEntry e;
+    e.bHasFrame = true;
+    e.eAction = qa::AsmAction::Pick;
+    e.vecNodes = {traceNode(qa::trunk::kAction, 0, 10), traceNode(qa::trunk::kGatePick, 10, 5), traceNode(qa::trunk::kCapPart, 15, 1000),
+                  traceNode(qa::trunk::kPickSolve, 1015, 50)};
+    QStringList lstLabels;   // 20261013 ZJH 上轴的
+    for (const AsmTimelineBar& b : asmTimelineBars(e, nullptr)) lstLabels << b.strLabel;
+    CHECK(lstLabels == QStringList{qa::trunk::kAction, qa::trunk::kCapPart, qa::trunk::kPickSolve});
+    // 20261013 ZJH 拍料卡：逐个料 Mark（序号升序），没找到写明
+    AsmStatusView v;
+    qa::AsmMark m1;
+    m1.bValid = true;
+    m1.dX = 320.5;
+    m1.dY = 240.25;
+    m1.dAngle = 3.0;
+    m1.dScore = 0.97;
+    m1.strPosition = QStringLiteral("料1");
+    qa::AsmMark m2;
+    m2.strPosition = QStringLiteral("料2");
+    v.vars.mapParts.insert(2, m2);
+    v.vars.mapParts.insert(1, m1);
+    const QStringList lstCap = asmCardLines(qa::trunk::kCapPart, v, nullptr);
+    REQUIRE(lstCap.size() == 2);
+    CHECK(lstCap[0].startsWith(QStringLiteral("Mark 1 · 料1")));
+    CHECK(lstCap[0].contains(QStringLiteral("320.50")));
+    CHECK(lstCap[1].startsWith(QStringLiteral("Mark 2 · 料2")));
+    CHECK(lstCap[1].contains(QStringLiteral("没找到")));
+    // 20261013 ZJH 拾取求解卡：没拾取过只有抓取位一句
+    QStringList lstSolve = asmCardLines(qa::trunk::kPickSolve, v, nullptr);
+    REQUIRE(lstSolve.size() == 1);
+    CHECK(lstSolve[0] == QStringLiteral("抓取位没记 · 已示教 0 槽"));
+    v.vars.pick.bHasLast = true;
+    v.vars.pick.axisLast = quartz::align::Axis3{1.5, -2.0, 0.5};
+    v.vars.pick.nLastSlot = 2;
+    v.vars.pick.poseLastDev = quartz::align::Pose{0.01, 0.02, -0.5};
+    v.vars.pick.vecSlots[2].bValid = true;
+    v.vars.pick.vecSlots[3].bValid = true;
+    v.vars.pick.bHasGrip = true;
+    v.vars.pick.axisGrip = quartz::align::Axis3{3.0, 4.0, 5.0};
+    v.vars.pick.nGripMs = QDateTime(QDate(2026, 10, 13), QTime(8, 12, 30)).toMSecsSinceEpoch();
+    lstSolve = asmCardLines(qa::trunk::kPickSolve, v, nullptr);
+    REQUIRE(lstSolve.size() == 3);
+    CHECK(lstSolve[0] == QStringLiteral("抓取位姿 (1.5000, -2.0000, 0.5000°) · 槽 2"));
+    CHECK(lstSolve[1] == QStringLiteral("料偏差 (0.0100, 0.0200, -0.5000°)"));
+    CHECK(lstSolve[2] == QStringLiteral("抓取位已记 (3.0000, 4.0000, 5.0000°) 08:12:30 · 已示教 2 槽"));
+    CHECK(asmGripText(v.vars.pick) == lstSolve[2]);
+    // 20261013 ZJH 最近结果：拾取的偏差是料相对示教（裁定 Q9c-R14），不叫残差
+    v.bHasRuntime = true;
+    v.last.nReqId = 5;
+    v.last.req.eAction = qa::AsmAction::Pick;
+    v.last.outcome = quartz::vision::RunOutcome::Done;
+    v.last.bOk = true;
+    v.last.bHasDev = true;
+    v.last.poseDev = quartz::align::Pose{0.01, 0.02, -0.5};
+    ResultTone tone = ResultTone::Dim;
+    const QString strLast = asmLastText(v, &tone);
+    CHECK(strLast.contains(QStringLiteral("料偏差 (0.0100, 0.0200, -0.5000°)")));
+    CHECK_FALSE(strLast.contains(QStringLiteral("残差")));
+    CHECK(tone == ResultTone::Ok);
+}
+
+// 20261013 ZJH Q9c-T6 检查器里的拾取段：三个节点有各自的说明（不落到通用那句）；拍料的附加内容逐位置；示教槽表——不分槽一行、分槽四行说朝向，
+// 示教过的写时刻 / 抓取位姿 / 料坐标系（两个 Mark 带间距），没示教的「—」
+TEST_CASE("Q9c-T6 inspector rows for the pick section: descriptions, part capture extra lines, slot table rows") {
+    const QString strGeneric = asmNodeDescription(QStringLiteral("某个卡槽工具"));
+    CHECK(asmNodeDescription(qa::trunk::kCapPart) != strGeneric);
+    CHECK(asmNodeDescription(qa::trunk::kPickSolve) != strGeneric);
+    CHECK(asmNodeDescription(qa::trunk::kPickSolve).contains(QStringLiteral("示教")));
+    CHECK(asmNodeDescription(qa::trunk::kGatePick).contains(QStringLiteral("门")));
+    qa::AsmCapsule cap;
+    cap.strNode = qa::trunk::kCapPart;
+    cap.outputs.insert(QStringLiteral("position"), {QStringLiteral("料1"), QStringLiteral("料2")});
+    cap.outputs.insert(QStringLiteral("x"), {100.5, 200.25});
+    cap.outputs.insert(QStringLiteral("y"), {50.0, 60.0});
+    cap.outputs.insert(QStringLiteral("found"), {true, false});
+    const QStringList lstExtra = asmExtraLines(qa::trunk::kCapPart, cap, qa::AssemblyDef());
+    REQUIRE(lstExtra.size() == 2);
+    CHECK(lstExtra[0].contains(QStringLiteral("料1")));
+    CHECK(lstExtra[1].contains(QStringLiteral("没找到")));
+    // 20261013 ZJH 示教槽表
+    qa::AsmPickVars pick;
+    QVector<AsmPickSlotRow> rows = asmPickSlotRows(pick, false);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].strSlot == QStringLiteral("槽 0"));
+    CHECK(rows[0].strTime == QStringLiteral("—"));
+    CHECK(rows[0].strGrip == QStringLiteral("—"));
+    CHECK_FALSE(rows[0].bTaught);
+    pick.vecSlots[1].bValid = true;
+    pick.vecSlots[1].axisGrip = quartz::align::Axis3{1.5, -2.0, 90.5};
+    pick.vecSlots[1].frame.vOrigin = quartz::align::Vec2{10.0, 20.0};
+    pick.vecSlots[1].frame.dDeg = 91.25;
+    pick.vecSlots[1].frame.nMarks = 2;
+    pick.vecSlots[1].frame.dSpanMm = 8.0;
+    pick.vecSlots[1].nTsMs = QDateTime(QDate(2026, 10, 13), QTime(8, 12, 30)).toMSecsSinceEpoch();
+    rows = asmPickSlotRows(pick, true);
+    REQUIRE(rows.size() == qa::kAsmPickSlots);
+    CHECK(rows[0].strSlot.contains(QStringLiteral("槽 0")));
+    CHECK(rows[1].strSlot.contains(QStringLiteral("90°")));
+    CHECK(rows[1].strSlot.contains(QStringLiteral("槽 1")));
+    CHECK(rows[1].bTaught);
+    CHECK(rows[1].strTime == QStringLiteral("10-13 08:12:30"));
+    CHECK(rows[1].strGrip == QStringLiteral("(1.5000, -2.0000, 90.5000°)"));
+    CHECK(rows[1].strFrame.startsWith(QStringLiteral("(10.0000, 20.0000) 91.250°")));
+    CHECK(rows[1].strFrame.contains(QStringLiteral("间距 8.0000 mm")));
+    CHECK_FALSE(rows[0].bTaught);
+    CHECK_FALSE(rows[2].bTaught);
+    // 20261013 ZJH 不分槽：只列槽 0（槽 1 的示教用不到，不列）
+    rows = asmPickSlotRows(pick, false);
+    REQUIRE(rows.size() == 1);
+    CHECK_FALSE(rows[0].bTaught);
 }

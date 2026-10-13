@@ -17,6 +17,7 @@
 #include <QTimer>               // 停手定时器
 #include <QToolButton>          // 折叠头
 #include <QVBoxLayout>          // 竖排
+#include <algorithm>              // 20261013 ZJH Q9c-T6 std::count_if：数料行
 
 namespace quartz::ui {
 
@@ -38,6 +39,21 @@ bool samePositions(const QVector<assembly::AsmPosition>& a, const QVector<assemb
         }
     }
     return true;   // 20261010 ZJH 一样
+}
+
+// 20261013 ZJH Q9c-T6 点号的种类：0 = 标定点（固定 0、框灰掉）、1 = 料（Mark 序号 1–2）、2 = 目标 / 对象（点号 1–8，同点号配对）。
+// 种类变了点号要重给（换回目标 / 对象补缺伴的点号、换成料给没用的 Mark 序号）；同种类之间换（目标 ⇄ 对象）点号不动
+int pointKind(assembly::AsmRole eRole) {
+    if (eRole == assembly::AsmRole::Calib) return 0;   // 20261013 ZJH 标定点
+    if (eRole == assembly::AsmRole::Part) return 1;    // 20261013 ZJH 料
+    return 2;                                          // 20261013 ZJH 目标 / 对象
+}
+
+// 20261013 ZJH 点号框按种类定范围、能不能改
+void setPointRange(QSpinBox* pPoint, assembly::AsmRole eRole) {
+    const int nKind = pointKind(eRole);   // 20261013 ZJH 种类
+    pPoint->setRange(nKind == 0 ? 0 : 1, nKind == 0 ? 0 : (nKind == 1 ? assembly::kAsmMaxPartMarks : assembly::kAsmMaxPoints));
+    pPoint->setEnabled(nKind != 0);       // 20261013 ZJH 标定点灰掉
 }
 
 }  // namespace
@@ -152,15 +168,18 @@ void AsmPositionTable::rebuildRows() {
         // 20261013 ZJH Q9b 评审 B-I3：写明同一高度
         pRole->setItemData(2, tr("标定点：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对（点号 0）；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度"),
                            Qt::ToolTipRole);
+        // 20261013 ZJH Q9c-T6 料：有拾取段才列（这一行已经是料时也列：不让它悄悄变成别的用途，校验会说缺拾取段）
+        if (m_defApplied.hasPick() || p.eRole == assembly::AsmRole::Part) {
+            pRole->addItem(tr("料"), static_cast<int>(assembly::AsmRole::Part));
+            pRole->setItemData(pRole->count() - 1, tr("料：料盘相机拍的料 Mark（料在世界里固定、不随平台），只在拾取段拍、不配对；点号是 Mark 序号 1–2"), Qt::ToolTipRole);
+        }
         pRole->setCurrentIndex(pRole->findData(static_cast<int>(p.eRole)));
         connect(pRole, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColRole, pRole);
-        // 20261010 ZJH 点号 1–8：同点号的目标与对象配成一对（20261012 ZJH Q9b-T3 标定点固定 0、框灰掉）
+        // 20261010 ZJH 点号 1–8：同点号的目标与对象配成一对（20261012 ZJH Q9b-T3 标定点固定 0、框灰掉；20261013 ZJH Q9c-T6 料 1–2 = Mark 序号）
         auto* pPoint = new QSpinBox(m_pTable);
-        const bool bCalibRow = p.eRole == assembly::AsmRole::Calib;   // 20261012 ZJH 标定点这一行
-        pPoint->setRange(bCalibRow ? 0 : 1, bCalibRow ? 0 : assembly::kAsmMaxPoints);
+        setPointRange(pPoint, p.eRole);
         pPoint->setValue(p.nPoint);
-        pPoint->setEnabled(!bCalibRow);
         connect(pPoint, &QSpinBox::valueChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColPoint, pPoint);
         // 20261010 ZJH 安装：固定可选；随动灰掉（Q10），悬停说明
@@ -202,16 +221,15 @@ void AsmPositionTable::readBack() {
         if (const auto* pRole = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColRole))) p.eRole = static_cast<assembly::AsmRole>(pRole->currentData().toInt());
         if (auto* pPoint = qobject_cast<QSpinBox*>(m_pTable->cellWidget(r, ColPoint))) {
             // 20261012 ZJH Q9b-T3 点号框跟用途：标定点固定 0、框灰掉；换回目标 / 对象回 1–8（程序化改，不算一次编辑）
-            const bool bCalibRow = p.eRole == assembly::AsmRole::Calib;
-            if ((eWas == assembly::AsmRole::Calib) != bCalibRow) {
-                // 20261013 ZJH Q9b 评审 B-M4：换回目标 / 对象时补缺伴的那个点号（原来一律给 1，常撞「点 1 有两个对象」）
+            // 20261013 ZJH Q9c-T6 按种类比（标定点 / 料 / 目标对象）：料换成对象原来留着 Mark 序号当点号，换成料原来留着 1–8 的点号
+            if (pointKind(eWas) != pointKind(p.eRole)) {
+                // 20261013 ZJH Q9b 评审 B-M4：换回目标 / 对象时补缺伴的那个点号（原来一律给 1，常撞「点 1 有两个对象」）；换成料给没用的 Mark 序号
                 assembly::AssemblyDef d;   // 20261013 ZJH 表上这一份
                 d.vecPositions = m_vecRows;
-                const int nPoint = bCalibRow ? 0 : assembly::asmPairPoint(d, r, p.eRole);
+                const int nPoint = assembly::asmPairPoint(d, r, p.eRole);   // 20261013 ZJH 标定点给 0
                 const QSignalBlocker blk(pPoint);
-                pPoint->setRange(bCalibRow ? 0 : 1, bCalibRow ? 0 : assembly::kAsmMaxPoints);
+                setPointRange(pPoint, p.eRole);
                 pPoint->setValue(nPoint);
-                pPoint->setEnabled(!bCalibRow);
             }
             p.nPoint = pPoint->value();
         }
@@ -309,7 +327,8 @@ void AsmPositionTable::refreshButtons() {
     QSet<int> setPoints;          // 20261010 ZJH 点号
     QSet<QString> setCams;        // 20261010 ZJH 相机
     for (const assembly::AsmPosition& p : m_vecRows) {
-        if (p.eRole != assembly::AsmRole::Calib) setPoints.insert(p.nPoint);   // 20261012 ZJH Q9b-T3 标定点不配对，不算一个点
+        // 20261012 ZJH Q9b-T3 标定点不配对，不算一个点；20261013 ZJH Q9c-T6 料也不算（点号是 Mark 序号，裁定 Q9c-R13）
+        if (p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object) setPoints.insert(p.nPoint);
         setCams.insert(p.strCamera);
     }
     QString str = tr("拍照位置表 · %1 个位置 · %2 点 · %3 台相机").arg(m_vecRows.size()).arg(setPoints.size()).arg(setCams.size());
@@ -347,11 +366,26 @@ bool AsmPositionTable::addRow() {
     p.strName = newRowName();
     // 20261010 ZJH 相机：跟上一行（一台相机常管相邻几个位置）；没有行就取方案里第一台
     p.strCamera = !m_vecRows.isEmpty() ? m_vecRows.last().strCamera : m_lstCameras.value(0);
+    // 20261013 ZJH Q9c-T6 只拾取（没有核心段，没有目标 / 对象可配）：加料（下一个空着的 Mark 序号）；两个都有了加标定点（料盘相机要靠它标）
+    if (!m_defApplied.hasCore()) {
+        assembly::AssemblyDef d;   // 20261013 ZJH 表上这一份
+        d.vecPositions = m_vecRows;
+        const auto nParts = std::count_if(m_vecRows.cbegin(), m_vecRows.cend(), [](const assembly::AsmPosition& q) { return q.eRole == assembly::AsmRole::Part; });
+        p.eRole = nParts < assembly::kAsmMaxPartMarks ? assembly::AsmRole::Part : assembly::AsmRole::Calib;
+        p.nPoint = assembly::asmPairPoint(d, -1, p.eRole);   // 20261013 ZJH 料给没用的 Mark 序号、标定点给 0
+        p.strStation = assembly::positionStationName(m_strStation, p.strName);
+        m_vecRows.push_back(p);
+        rebuildRows();
+        m_pTable->selectRow(static_cast<int>(m_vecRows.size()) - 1);
+        notePending();
+        return true;
+    }
     // 20261010 ZJH 用途与点号：有点号只配了一个用途时补上缺的那个；否则开一个新点号做目标
     QHash<int, int> mapRoles;   // 20261010 ZJH 点号 → 已有用途的位掩码（1 目标、2 对象）
     int nMaxPoint = 0;          // 20261010 ZJH 最大点号
     for (const assembly::AsmPosition& q : m_vecRows) {
-        if (q.eRole == assembly::AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T3 标定点不配对：不当成点 0 的对象
+        // 20261012 ZJH Q9b-T3 标定点不配对：不当成点 0 的对象；20261013 ZJH Q9c-T6 料也不配对（原来按【二值】当成对象，点 1 会被认成配齐）
+        if (q.eRole != assembly::AsmRole::Target && q.eRole != assembly::AsmRole::Object) continue;
         mapRoles[q.nPoint] |= (q.eRole == assembly::AsmRole::Target ? 1 : 2);
         nMaxPoint = std::max(nMaxPoint, q.nPoint);
     }

@@ -2,6 +2,18 @@
 
 ## [2026-10-13]
 
+### 09:27 - Q9c-T6b 阶段板拾取行与示教槽表
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmInspector.h/.cpp`、`AsmBoardRows.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.cpp`、`AssemblyHooks.h`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmMachine.cpp`, `src/10应用/main.cpp`、`PrecisionWiring.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmTrigger.cpp`、`TestPrecisionWiring.cpp`、`TestAsmMachine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 阶段板：有拾取段时动作条下面多一行（记抓取位 / 拾取示教 / 拾取 + 抓取位一句话；动作条已满，另起一行只加高度），「记抓取位」同动作按钮的条件（中枢借得到）、灰着说原因（钩子 fnRecordGrip，组合根与向导第 4 步同一条路）；主干说明按模板名（原来写死「引导贴装」）；认门按全部段的规格（裁定 Q9c-R11：拾取门原来认不出、会画上时间轴）；拍料卡逐个料 Mark（写「Mark k」）、拾取求解卡写抓取位姿与槽、料偏差、抓取位与示教；「最近结果」里拾取的偏差叫料偏差。位置表：用途「料」有拾取段才列、点号框按种类换范围（标定点 0 / 料 1–2 / 目标对象 1–8，种类变了重给点号）、摘要不数料、加一行不把料当对象配对（原来【二值】）、只拾取时加料再加标定点。检查器：拍料 / 拾取求解的说明与拍料附加内容；拾取求解页的示教槽表（不分槽一行、分槽四行说朝向；时刻、抓取位姿、料坐标系与间距），选一槽「清这一槽」点两下确认（换一槽作废），经 fnClearPickSlot 认品种、清、落盘、记审计（运行时 clearPickSlot 加品种核对，同 EWMA 清零）。看板：只拾取的单次触发发「拾取」、引导量取料偏差、运动输出取抓取位姿不算增量（UVW 照逆解）。体检：料位置的诊断拍按「拾取」下发拍照阶段（裁定 Q9c-R17，原来按【二值】当拍对象）。机台示意：料相机的视野列出料位置（按料读的那份标定，裁定 Q9c-R16）。台架可开拾取段（相机3 当料盘相机）。用例：界面场景 2 个（boardpick、inspectorpick）+ tablecalib 补 3 处、纯函数 4 条、体检 1 条、机台 1 条、清槽认品种补 1 处；变异 40 处全红（N3「换槽不作废上膛」起初存活：换到没示教的槽时按钮变灰顺手复原了上膛，补槽 1 也示教后转红；中途被叫停那次源码停在 N3，已按清单还原重编）；全量 3369 / 3369
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 08:06 - Q9c-T6b 暂停（未提交）
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmInspector.h/.cpp`、`AsmBoardRows.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.cpp`、`AssemblyHooks.h`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/10应用/main.cpp`、`PrecisionWiring.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmTrigger.cpp`、`TestPrecisionWiring.cpp`
+- **修改类型**: 修改（工作区，未提交）
+- **修改内容**: 用户「暂停所有计划保存进度」。T6b 补丁已打：阶段板拾取行（记抓取位 / 拾取示教 / 拾取 + 抓取位一句话）、主干说明按模板名、认门按全部段；位置表用途「料」、点号按种类、摘要不数料、加一行不把料当对象；检查器拾取求解页示教槽表与「清这一槽」（点两下、认品种、记审计；运行时 clearPickSlot 加品种核对）；看板只拾取发「拾取」、引导量 / 运动输出取拾取那份；体检料位置按「拾取」拍。构建 0 警告，相关用例 21 条全绿；变异 38 处跑完 34 处全红，N3–N6 没跑（被打断的 N3 源码已还原，程序待重编）。T6c 机台示意脚本未打。下一步见 HANDOFF.md Q9c 节
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
 ### 07:44 - Q9c-T6a 向导选模板与只拾取
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`, `src/10应用/main.cpp`, `src/tests/TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 修改

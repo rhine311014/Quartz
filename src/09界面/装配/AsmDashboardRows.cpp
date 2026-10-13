@@ -28,8 +28,10 @@ QString numText(double dValue, int nDecimals, const QString& strUnit, bool bSign
 }
 
 // 20261011 ZJH Q4-T7 物理平台（UVW / θXY）的运动输出行：轴名 · 实轴目标 IK(A) · 本次增量 IK(A) − IK(当前)。
-// 目标逆解不了（转角超出允许）：一行写原因；当前逆解不了：只写目标
-QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, bool bHasOut, bool bHasCur, QString* pNote);
+// 目标逆解不了（转角超出允许）：一行写原因；当前逆解不了：只写目标。
+// 20261013 ZJH Q9c-T6 a = 虚拟目标（计算的 A / 只拾取时的抓取位姿）；bPickOnly 时不说「还没拍过照」（拾取本来就没有增量）
+QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, const align::Axis3& a, bool bHasOut, bool bHasCur, bool bPickOnly,
+                                      QString* pNote);
 
 const QString& dashText() {
     static const QString s = QStringLiteral("—");   // 20261011 ZJH 没有数（i18n: skip：占位符）
@@ -60,10 +62,10 @@ QString motionNote(const assembly::AssemblyDef& def) {
     return QString();   // 20261011 ZJH 越界值：不说
 }
 
-QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, bool bHasOut, bool bHasCur, QString* pNote) {
+QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const AsmStatusView& v, const align::Axis3& a, bool bHasOut, bool bHasCur, bool bPickOnly,
+                                      QString* pNote) {
     const align::StageParam& stage = def.stage;   // 20261011 ZJH 物理平台
     const int nAxes = align::stageAxisCount(stage);   // 20261011 ZJH 实轴根数
-    const align::Axis3& a = v.vars.axisOutput;    // 20261011 ZJH 虚拟目标 A
     const align::Axis3& c = v.vars.axisCurrent;   // 20261011 ZJH 虚拟当前
     align::AxisVec target;                        // 20261011 ZJH IK(A)
     if (bHasOut) {
@@ -95,7 +97,7 @@ QVector<AsmMotionRow> stageMotionRows(const assembly::AssemblyDef& def, const As
     }
     if (pNote) {
         *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "求解在虚拟 XYθ 里做，这里是逆解后的实轴");
-        if (bHasOut && !bHasCur) *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "还没拍过照：没有当前轴位，只写目标");
+        if (bHasOut && !bHasCur && !bPickOnly) *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "还没拍过照：没有当前轴位，只写目标");
     }
     return vecRows;
 }
@@ -123,9 +125,11 @@ AsmVerdictLines asmVerdictLines(const AsmStatusView& v) {
     return l;   // 20261011 ZJH 交回
 }
 
-QVector<AsmValueRow> asmGuidanceRows(const AsmStatusView& v) {
-    const bool bHas = v.vars.bHasOutput;              // 20261011 ZJH 算过（A 与 P 同时写）
-    const align::Pose& p = v.vars.poseProduct;        // 20261011 ZJH 最近一次的产品偏差 P
+QVector<AsmValueRow> asmGuidanceRows(const assembly::AssemblyDef& def, const AsmStatusView& v) {
+    // 20261013 ZJH Q9c-T6 只拾取：没有计算段，引导量是最近一次拾取的料偏差（料相对示教）
+    const bool bPickOnly = !def.hasCore();
+    const bool bHas = bPickOnly ? v.vars.pick.bHasLast : v.vars.bHasOutput;              // 20261011 ZJH 算过（A 与 P 同时写）
+    const align::Pose& p = bPickOnly ? v.vars.pick.poseLastDev : v.vars.poseProduct;     // 20261011 ZJH 最近一次的产品偏差 P
     const QString strMm = QStringLiteral(" mm");      // i18n: skip（单位）
     const QString strDeg = QStringLiteral("°");       // i18n: skip（单位）
     return {
@@ -144,13 +148,16 @@ QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmS
         r.strTarget = QCoreApplication::translate("AsmDashboardRows", "逻辑平台不是 XYθ：不算运动输出（装配工位的逻辑平台恒为 XYθ，机械手等构型在运控平台里选）");
         return {r};
     }
-    const bool bHasOut = v.vars.bHasOutput;   // 20261011 ZJH 算过目标 A
+    // 20261013 ZJH Q9c-T6 只拾取：目标 = 最近一次的抓取位姿（只算不走），不算增量（拾取前机械手在哪与抓取无关）
+    const bool bPickOnly = !def.hasCore();
+    const bool bHasOut = bPickOnly ? v.vars.pick.bHasLast : v.vars.bHasOutput;   // 20261011 ZJH 算过目标 A
     // 20261011 ZJH 当前轴位只在拍照时写进引擎变量（没有单独的有效标志）：一个 Mark 都没有 = 没拍过照，当前轴位是缺省 0，不能拿来算增量
-    const bool bHasCur = !v.vars.mapTargets.isEmpty() || !v.vars.mapObjects.isEmpty();
+    const bool bHasCur = !bPickOnly && (!v.vars.mapTargets.isEmpty() || !v.vars.mapObjects.isEmpty());
+    const align::Axis3& a = bPickOnly ? v.vars.pick.axisLast : v.vars.axisOutput;   // 20261011 ZJH 目标轴位 A
+    if (bPickOnly && pNote) *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "只拾取：目标 = 最近一次的抓取位姿（只算不走），不算增量");
     // 20261011 ZJH Q4-T7 物理平台（UVW / θXY）：按实轴列——目标 = IK(A)、增量 = IK(A) − IK(当前)（两次逆解相减）；引擎变量里是虚拟位姿
-    if (def.stage.eKind != align::StageKind::Xyd) return stageMotionRows(def, v, bHasOut, bHasCur, pNote);
+    if (def.stage.eKind != align::StageKind::Xyd) return stageMotionRows(def, v, a, bHasOut, bHasCur, bPickOnly, pNote);
     const bool bLineD = def.platform.eDDrive == align::DDriveType::Line;   // 20261011 ZJH 直线驱动：D 是推杆行程（mm）
-    const align::Axis3& a = v.vars.axisOutput;    // 20261011 ZJH 目标轴位 A
     const align::Axis3& c = v.vars.axisCurrent;   // 20261011 ZJH 当前轴位
     const QString strMm = QStringLiteral(" mm");  // i18n: skip（单位）
     const QString strDeg = QStringLiteral("°");   // i18n: skip（单位）
@@ -174,7 +181,7 @@ QVector<AsmMotionRow> asmMotionRows(const assembly::AssemblyDef& def, const AsmS
         r.strDelta = (bHasOut && bHasCur) ? numText(x.dA - x.dC, x.nDecimals, x.strUnit, true) : dashText();   // 20261011 ZJH 增量 = A − 当前
         vecRows.push_back(r);
     }
-    if (pNote && bHasOut && !bHasCur) {   // 20261011 ZJH 只写了目标：说为什么没有增量
+    if (pNote && bHasOut && !bHasCur && !bPickOnly) {   // 20261011 ZJH 只写了目标：说为什么没有增量（20261013 ZJH 只拾取另有一句）
         *pNote += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "还没拍过照：没有当前轴位，只写目标");
     }
     return vecRows;   // 20261011 ZJH 交回
@@ -298,6 +305,11 @@ assembly::AsmAction asmSingleTriggerAction(const assembly::AssemblyDef& def, QSt
     if (assembly::actionAvailable(def, assembly::AsmAction::Full, nullptr)) {   // 20261011 ZJH 有闭环段：全流程
         if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "单次触发 = 「全流程」：拍目标 → 闭环对位 → 复检（与 PLC 发 5 同一条路）");
         return assembly::AsmAction::Full;
+    }
+    // 20261013 ZJH Q9c-T6 只拾取：没有计算段，单次触发发「拾取」
+    if (!def.hasCore()) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "单次触发 = 「拾取」：拍料 → 算抓取位姿（只算不走，与 PLC 发 8 同一条路；料的朝向没示教过回 NG）");
+        return assembly::AsmAction::Pick;
     }
     // 20261011 ZJH 没有闭环段：PLC 自己走位，单次触发只重算
     if (pWhy) *pWhy = QCoreApplication::translate("AsmDashboardRows", "这个工位没生成闭环段：单次触发只发「计算」（用最近拍的目标 / 对象 Mark 重算输出，不拍照、不走位）");

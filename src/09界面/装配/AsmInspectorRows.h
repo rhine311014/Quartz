@@ -7,6 +7,7 @@
 // ============================================================================
 #include "AsmCapsule.h"      // assembly::AsmCapsule / AsmFields
 #include "AssemblyDef.h"     // assembly::AssemblyDef：超限值
+#include "AsmVars.h"         // 20261013 ZJH Q9c-T6 assembly::AsmPickVars：示教槽表
 #include "FlowListRows.h"    // ResultTone
 #include "ParamSet.h"        // abi::ParamSet
 
@@ -38,5 +39,16 @@ QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation,
 QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& cap, const assembly::AssemblyDef& def);
 // 20261011 ZJH 胶囊抬头：「第 N 轮 · 时刻 · OK」/「… · NG · 原因」；*pTone 交回语气（可空）
 QString asmCapsuleHead(const assembly::AsmCapsule& cap, ResultTone* pTone);
+
+// 20261013 ZJH Q9c-T6 拾取求解页的示教槽表一行（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §7：槽、朝向、示教时刻、抓取位姿）
+struct AsmPickSlotRow {
+    QString strSlot;      // 「槽 0」（分槽时说朝向：「朝向约 90°（槽 1）」，与拾取求解同一句）
+    QString strTime;      // 示教时刻「10-13 08:12:30」；没示教「—」
+    QString strGrip;      // 抓取位姿「(x, y, d°)」；没示教「—」
+    QString strFrame;     // 示教时的料坐标系「(x, y) θ°」+ 两个 Mark 时的间距；没示教「—」
+    bool    bTaught = false;   // 示教过（清这一槽按钮亮不亮）
+};
+// 20261013 ZJH bSlots = 拾取求解开了「按朝向分槽」：列 4 槽；不分槽只列槽 0（另三槽用不到，列出来只会让人以为要示教四遍）
+QVector<AsmPickSlotRow> asmPickSlotRows(const assembly::AsmPickVars& pick, bool bSlots);
 
 }  // namespace quartz::ui

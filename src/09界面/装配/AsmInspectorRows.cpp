@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2a-T8 检查器的显示文字（见头文件）
 #include "AsmInspectorRows.h"
+#include "AsmToolsPick.h"      // 20261013 ZJH Q9c-T6 asmPickSlotText：槽的朝向说法（与拾取求解同一句）
 #include "AsmTrunk.h"          // trunk::k…：主干节点名
 
 #include <QCoreApplication>    // translate：自由函数的翻译入口
@@ -104,6 +105,15 @@ QString asmNodeDescription(const QString& strNode) {
     if (strNode == trunk::kCalibSave) {
         return QCoreApplication::translate("AsmInspectorRows", "把解写进「相机/对象」；目标沿用对象时照抄「相机/目标」并作废这些相机上的目标 Mark；落盘、记审计");
     }
+    // 20261013 ZJH Q9c-T6 拾取段（动作 7 拾取示教 / 8 拾取）
+    if (strNode == trunk::kCapPart) {
+        return QCoreApplication::translate("AsmInspectorRows", "拍全部料位置（料在世界里固定、不随平台）：一次请求，每台相机触发一次；料 Mark 的像素、角度进引擎变量（按 Mark 序号）");
+    }
+    if (strNode == trunk::kPickSolve) {
+        return QCoreApplication::translate("AsmInspectorRows", "用料位置的标定把料 Mark 换成以旋转中心为原点的平台坐标，建料坐标系（一个 Mark 取它的角度，两个取连线）；"
+                                                               "示教（动作 7）把料坐标系与抓取位姿记进朝向所在的槽，拾取（动作 8）按示教时的相对关系算新的抓取位姿——只算不走，"
+                                                               "机械手 / PLC 拿去自己走、抓、抬；没示教的槽回 NG（不回落 0 槽）");
+    }
     return QCoreApplication::translate("AsmInspectorRows", "这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看");
 }
 
@@ -152,7 +162,7 @@ QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& ca
                    .arg(l.dMinX, 0, 'f', 4).arg(l.dMaxX, 0, 'f', 4).arg(l.dMinY, 0, 'f', 4).arg(l.dMaxY, 0, 'f', 4).arg(l.dMinD, 0, 'f', 4).arg(l.dMaxD, 0, 'f', 4);
         return lst;
     }
-    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject) {
+    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject || strNode == assembly::trunk::kCapPart) {   // 20261013 ZJH Q9c-T6 拍料同样逐位置
         const QVariantList lstPos = cap.outputs.value(QStringLiteral("position"));   // 20261011 ZJH 逐位置
         const QVariantList lstX = cap.outputs.value(QStringLiteral("x"));
         const QVariantList lstY = cap.outputs.value(QStringLiteral("y"));
@@ -168,6 +178,31 @@ QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& ca
         return lst;
     }
     return lst;   // 20261011 ZJH 其余节点没有附加内容
+}
+
+QVector<AsmPickSlotRow> asmPickSlotRows(const assembly::AsmPickVars& pick, bool bSlots) {
+    QVector<AsmPickSlotRow> vec;   // 20261013 ZJH 结果
+    const int nRows = bSlots ? assembly::kAsmPickSlots : 1;   // 20261013 ZJH 不分槽只有槽 0
+    for (int k = 0; k < nRows; ++k) {
+        AsmPickSlotRow r;
+        // 20261013 ZJH 槽名：分槽时带朝向（与拾取求解的槽说法同一份：asmPickSlotText）
+        r.strSlot = bSlots ? assembly::asmPickSlotText(k, true) : QCoreApplication::translate("AsmInspectorRows", "槽 %1").arg(k);
+        const assembly::AsmPickTeach t = pick.vecSlots.value(k);   // 20261013 ZJH 这一槽（文件里少了的槽按没示教）
+        r.bTaught = t.bValid;
+        if (!t.bValid) {   // 20261013 ZJH 没示教：三格都是「—」
+            r.strTime = r.strGrip = r.strFrame = QStringLiteral("—");   // i18n: skip（占位符）
+            vec.push_back(r);
+            continue;
+        }
+        r.strTime = t.nTsMs > 0 ? QDateTime::fromMSecsSinceEpoch(t.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")) : QStringLiteral("—");   // i18n: skip（时刻格式 / 占位符）
+        r.strGrip = QStringLiteral("(%1, %2, %3°)")   // i18n: skip（数字与符号）
+                        .arg(QString::number(t.axisGrip.dX, 'f', 4), QString::number(t.axisGrip.dY, 'f', 4), QString::number(t.axisGrip.dD, 'f', 4));
+        r.strFrame = QStringLiteral("(%1, %2) %3°")   // i18n: skip（数字与符号）
+                         .arg(QString::number(t.frame.vOrigin.dX, 'f', 4), QString::number(t.frame.vOrigin.dY, 'f', 4), QString::number(t.frame.dDeg, 'f', 3));
+        if (t.frame.nMarks >= 2) r.strFrame += QCoreApplication::translate("AsmInspectorRows", " · 间距 %1 mm").arg(t.frame.dSpanMm, 0, 'f', 4);   // 20261013 ZJH 两个 Mark：间距（拾取时核它）
+        vec.push_back(r);
+    }
+    return vec;   // 20261013 ZJH 交回
 }
 
 QString asmCapsuleHead(const assembly::AsmCapsule& cap, ResultTone* pTone) {
