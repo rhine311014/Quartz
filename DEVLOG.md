@@ -2,6 +2,12 @@
 
 ## [2026-10-13]
 
+### 13:24 - Q10a-T4 硬触发同步
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`、`Solution.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmTrunk.h/.cpp`、`AsmSlots.cpp`、`AsmCreate.cpp`, `src/10应用/SolutionAssembler.h/.cpp`、`AssemblerPositionPort.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/TriggerModeText.h`, `src/tests/TestDeviceConfig.cpp`、`TestTriggerWiring.cpp`、`TestIoAssembly.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新触发模式 HwSync（JSON HardwareSync，末尾追加）：工位侧同软触发（等上膛、带超时等上膛之后的第一帧），相机侧同硬触发（触发源 = 相机的触发线），谁来按那一下 = 视觉的 IO 输出打脉冲——工位 trigger.syncDevice / syncLine / syncPulseMs 只在这个模式读写、非法拒绝；工位的手动触发 = 打脉冲；软触发它拒；装配期核同步线（设备装配了、线号在输出路数内），方案绑定校验核设备在 io.devices。装配器 pulseSyncLine（缺省调 IO 设备的 pulseOutput，用例可换成假线）。位置端口：硬触发同步的组按「设备 + 输出线」去重，全部上膛之后每根线打一个脉冲（被戳时刻 = 打脉冲那一刻），打不出去这根线上的组全部撤膛按没在采集报、点名设备与线号。装配定义加 sync 段（只在开着时写；mode 只认 io；设备 / 线号 / 脉宽校验），改设置时位置工位与记录工位按它切换（关掉回软触发、同步线设置清掉），「设置相同」比它。设计 / 计划按实施改定：触发线程用装配器自带的专用线程池；满载基准做成跳过型用例。用例 6 条；变异 19 处全红；全量 3401 / 3401。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
 ### 13:01 - Q10a-T3 端口并行戳与拍照节拍
 - **修改文件**: `src/10应用/AssemblerPositionPort.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.cpp`, `src/09界面/装配/AsmBoardRows.h/.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmTools.cpp`、`TestAsmBoardRows.cpp`、`TestSolutionAssemblerAlign.cpp`
 - **修改类型**: 修改

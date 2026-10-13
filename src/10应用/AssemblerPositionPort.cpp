@@ -681,6 +681,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     QSet<quint64> setCut;   // 20261006 ZJH 被本端口中止的请求号（结局按中止原因报，不按工位回的 Aborted）
     // ------------------------------------------------------------------ ④ 触发：按相机去重
     QHash<QString, QVector<int>> mapCamGroups;   // 20261006 ZJH 相机 → 组
+    QMap<QPair<QString, int>, QVector<int>> mapSyncGroups;   // 20261013 ZJH Q10a-T4 （同步设备, 输出线）→ 组
+    QMap<QPair<QString, int>, int> mapSyncPulseMs;            // 20261013 ZJH Q10a-T4 这根线的脉宽
     QVector<int> vecClockGroups;                 // 20261006 ZJH 文件来源的组
     for (int g = 0; g < static_cast<int>(vecGroups.size()); ++g) {
         const Group& grp = vecGroups[g];   // 20261006 ZJH 这一组
@@ -691,6 +693,12 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         // 20261006 ZJH 按出帧方归类
         if (grp.strCamera.isEmpty()) {
             vecClockGroups << g;
+        } else if (grp.pRunner->def().trigger == vision::TriggerMode::HwSync) {
+            // 20261013 ZJH Q10a-T4 硬触发同步：按「设备 + 输出线」归（同一根线打一个脉冲，线上的相机同一刻曝光）；脉宽取这根线上最宽的
+            const vision::StationDef& sd = grp.pRunner->def();
+            const QPair<QString, int> key = qMakePair(sd.strSyncDevice, sd.nSyncLine);
+            mapSyncGroups[key] << g;
+            mapSyncPulseMs[key] = std::max(mapSyncPulseMs.value(key, 1), sd.nSyncPulseMs);
         } else {
             mapCamGroups[grp.strCamera] << g;
         }
@@ -784,6 +792,23 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             for (int g : it.value()) {
                 fnTriggerFail(g, eFail, strTrigErr);
             }
+        }
+    }
+    // 20261013 ZJH Q10a-T4（裁定 Q10a-R2 / R3）：硬触发同步——全部上膛之后，每根同步线打一个脉冲；被戳时刻 = 打脉冲之前那一刻。
+    // 失败（设备没开、线号越界、替身拒绝）：这根线上的组全部撤膛、按没在采集报，点名设备与线号
+    for (auto it = mapSyncGroups.cbegin(); it != mapSyncGroups.cend(); ++it) {
+        if (bStop.load() || m_bClosing.load()) {   // 20261013 ZJH 停止 / 关门：不再打
+            const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有打同步脉冲（IO 设备 %1 输出 %2）").arg(it.key().first).arg(it.key().second);
+            for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::Aborted, strErr);
+            continue;
+        }
+        QString strPulseErr;   // 20261013 ZJH 打不出去的原因
+        const qint64 nPulseUs = foundation::nowUs();   // 20261013 ZJH 打脉冲之前那一刻
+        if (pAsm->pulseSyncLine(it.key().first, it.key().second, mapSyncPulseMs.value(it.key(), 5), &strPulseErr)) {
+            for (int g : it.value()) vecGroups[g].nTrigUs = nPulseUs;
+        } else {
+            const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "硬触发同步：IO 设备 %1 的输出 %2 没打出脉冲（%3）").arg(it.key().first).arg(it.key().second).arg(strPulseErr);
+            for (int g : it.value()) fnTriggerFail(g, align::PosSnapStatus::NotReady, strErr);
         }
     }
     // 20261006 ZJH 文件 / 文件夹来源：节拍器出一帧（FrameClock::tick 在调用线程上同步推帧）

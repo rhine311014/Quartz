@@ -12,6 +12,7 @@ const char* triggerModeName(TriggerMode mode) {
     case TriggerMode::Software:   return "Software";
     case TriggerMode::Comm:       return "Comm";
     case TriggerMode::Io:         return "Io";   // 20260929 ZJH M9 C6b
+    case TriggerMode::HwSync:     return "HardwareSync";   // 20261013 ZJH Q10a-T4
     }
     return "?";
 }
@@ -23,19 +24,20 @@ abi::TriggerSource triggerSourceOf(TriggerMode mode) {
     case TriggerMode::Software:   return abi::TriggerSource::Software;
     case TriggerMode::Comm:       return abi::TriggerSource::Comm;
     case TriggerMode::Io:         return abi::TriggerSource::Software;   // 20260929 ZJH M9 C6b：相机侧就是软触发（IO 沿换了个人按），不给算子插件接口加新值
+    case TriggerMode::HwSync:     return abi::TriggerSource::Hardware;   // 20261013 ZJH Q10a-T4：帧是硬件线触发出来的（同一根线上的相机同一刻曝光）
     }
     return abi::TriggerSource::Continuous;   // 20260903 ZJH 理论到不了：四个 case 已覆盖全部枚举值，纯粹堵 /W4 C4715
 }
 
 bool triggerModeFromName(const QString& strName, TriggerMode* pOut) {
-    for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm, TriggerMode::Io}) {
+    for (TriggerMode m : {TriggerMode::Continuous, TriggerMode::Hardware, TriggerMode::Software, TriggerMode::Comm, TriggerMode::Io, TriggerMode::HwSync}) {
         if (strName == QLatin1String(triggerModeName(m))) { if (pOut) *pOut = m; return true; }
     }
     return false;
 }
 
 bool waitsForTrigger(TriggerMode mode) {
-    return mode == TriggerMode::Software || mode == TriggerMode::Io;
+    return mode == TriggerMode::Software || mode == TriggerMode::Io || mode == TriggerMode::HwSync;   // 20261013 ZJH Q10a-T4 硬触发同步也等上膛
 }
 
 bool isAssemblyStation(const StationDef& def) {
@@ -78,6 +80,21 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
         strIoEdge = trig.value(QStringLiteral("ioEdge")).toString(QStringLiteral("RisingEdge"));
         if (strIoEdge != QStringLiteral("RisingEdge") && strIoEdge != QStringLiteral("FallingEdge")) {
             if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：IO 触发沿只认 RisingEdge / FallingEdge（当前 %2）").arg(strName, strIoEdge);
+            return false;
+        }
+    }
+    // 20261013 ZJH Q10a-T4 硬触发同步（只在 HardwareSync 模式读）：设备必填、线号 ≥ 0、脉宽 1–1000 ms；非法值拒绝不钳位（理由同边沿）
+    strSyncDevice.clear();
+    nSyncLine = 0;
+    nSyncPulseMs = 5;
+    if (trigger == TriggerMode::HwSync) {
+        strSyncDevice = trig.value(QStringLiteral("syncDevice")).toString();
+        if (strSyncDevice.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：硬触发同步要指明 IO 设备（trigger.syncDevice）").arg(strName); return false; }
+        nSyncLine = trig.value(QStringLiteral("syncLine")).toInt(0);
+        if (nSyncLine < 0) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：同步输出线号不得为负（当前 %2）").arg(strName).arg(nSyncLine); return false; }
+        nSyncPulseMs = trig.value(QStringLiteral("syncPulseMs")).toInt(5);
+        if (nSyncPulseMs < 1 || nSyncPulseMs > 1000) {
+            if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：同步脉宽要在 1–1000 ms（当前 %2）").arg(strName).arg(nSyncPulseMs);
             return false;
         }
     }
@@ -172,6 +189,12 @@ QJsonObject StationDef::toJson() const {
         trig.insert(QStringLiteral("ioDevice"), strIoDevice);
         trig.insert(QStringLiteral("ioLine"), nIoLine);
         trig.insert(QStringLiteral("ioEdge"), strIoEdge);
+    }
+    // 20261013 ZJH Q10a-T4 硬触发同步的三个键只在这个模式写出（别的模式存盘逐字不变）
+    if (trigger == TriggerMode::HwSync) {
+        trig.insert(QStringLiteral("syncDevice"), strSyncDevice);
+        trig.insert(QStringLiteral("syncLine"), nSyncLine);
+        trig.insert(QStringLiteral("syncPulseMs"), nSyncPulseMs);
     }
     o.insert(QStringLiteral("trigger"), trig);
     o.insert(QStringLiteral("heartbeatMs"), nHeartbeatMs);   // 20260903 ZJH 终审 I5：始终写出，往返恒等；读回时缺键才用默认值

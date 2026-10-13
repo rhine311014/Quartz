@@ -364,6 +364,21 @@ bool applyPositionRows(vision::Solution* pSol, const QString& strAsm, const QVec
     return applyPositionTable(pSol, strAsm, def, pChange, pErr);   // 20261010 ZJH 校验 → 增删位置工位 → 写回 → 重生成主干 → 审计
 }
 
+void applySyncTrigger(vision::StationDef* pSt, const AsmSyncDef& sync) {
+    if (!pSt) return;
+    if (sync.bIo) {   // 20261013 ZJH 硬触发同步：等上膛、视觉 IO 输出打脉冲
+        pSt->trigger = vision::TriggerMode::HwSync;
+        pSt->strSyncDevice = sync.strDevice;
+        pSt->nSyncLine = sync.nLine;
+        pSt->nSyncPulseMs = sync.nPulseMs;
+    } else {          // 20261013 ZJH 软触发（位置端口上膛再一起戳）；同步线的设置清回缺省（软触发不写这几个键）
+        pSt->trigger = vision::TriggerMode::Software;
+        pSt->strSyncDevice.clear();
+        pSt->nSyncLine = 0;
+        pSt->nSyncPulseMs = 5;
+    }
+}
+
 QString positionStationName(const QString& strAsm, const QString& strPosition) {
     return strAsm + QStringLiteral("·") + strPosition;   // 20261010 ZJH 「装配1·位置1」
 }
@@ -450,14 +465,16 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             pSol->stations.removeAt(i);           // 20261010 ZJH 删
         }
     }
-    // 20261010 ZJH ⑤ 增 / 保留：保留的只改相机，流程一个字节不动（现场做的模板都在里面）
+    // 20261010 ZJH ⑤ 增 / 保留：保留的只改相机，流程一个字节不动（现场做的模板都在里面）。20261013 ZJH Q10a-T4 触发方式跟相机同步走（新建、保留都按它）
     for (const AsmPosition& p : d.vecPositions) {
         vision::StationDef* pSt = pSol->station(p.strStation);   // 20261010 ZJH 已有的
         if (pSt) {
             pSt->lstCameras = QStringList{p.strCamera};   // 20261010 ZJH 相机按新表
+            applySyncTrigger(pSt, d.sync);                // 20261013 ZJH Q10a-T4 软触发 / 硬触发同步
             chg.lstKept << p.strStation;                  // 20261010 ZJH 记下
         } else {
             pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm));   // 20261010 ZJH 新建
+            applySyncTrigger(&pSol->stations.last(), d.sync);   // 20261013 ZJH Q10a-T4
             chg.lstAdded << p.strStation;                 // 20261010 ZJH 记下
         }
     }

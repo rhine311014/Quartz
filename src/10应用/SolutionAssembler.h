@@ -194,6 +194,11 @@ public:
     // 返回假 = nLockWaitMs 内拿不到锁（*pbLockBusy 置真、*pOut 不动、一台都没戳）；返回真时 *pOut 与 lstCameras 同序逐台给结果（名单去重是调用方的事）。
     // 约定同 triggerCamera：这些相机的唯一触发者是调用方（每台相机同一时刻只有一条线程在戳）
     bool triggerCameras(const QStringList& lstCameras, int nLockWaitMs, QVector<CameraFireResult>* pOut, bool* pbLockBusy = nullptr);
+    // 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R2 / R3）：在硬触发同步的输出线上打一个脉冲（接在这根线上的相机同一刻曝光）。缺省调方案里那台 IO 设备的
+    // pulseOutput（不阻塞；IO 设备自身线程安全，不进相机控制锁）；用例用 setSyncPulseFn 换成「给接在这根线上的假相机各戳一下」（一根假线）。失败返回假并写 *pErr
+    bool pulseSyncLine(const QString& strDevice, int nLine, int nPulseMs, QString* pErr);
+    using SyncPulseFn = std::function<bool(const QString& strDevice, int nLine, int nPulseMs, QString* pErr)>;
+    void setSyncPulseFn(SyncPulseFn fn) { m_fnSyncPulse = std::move(fn); }   // 20261013 ZJH 空 = 用 IO 设备（缺省）
     // 20261006 ZJH P1-4D：带时限的控制锁内读参（位置端口记曝光 / 增益基准用；cameraFeature 是死等锁的版本，引擎线程上不能用）。
     // nLockWaitMs 内拿不到锁返回假并置 *pbLockBusy；其余同 cameraFeature
     bool cameraFeatureTimed(const QString& strCamera, const QString& strKey, QVariant* pOut, QString* pErr, int nLockWaitMs,
@@ -325,6 +330,7 @@ private:
     // 20261013 ZJH Q10a-T2：并行软触发的专用线程池（线程常驻、不过期；最多 32 条）。只在 triggerCameras 里用，且那里等全部任务回来才返回——
     // 任务不会活过调用，所以生命周期不需要另外管（析构时池自己等空闲线程退出）
     QThreadPool                                                   m_triggerPool;
+    SyncPulseFn                                                   m_fnSyncPulse;   // 20261013 ZJH Q10a-T4 打同步脉冲的替身（用例的假线；空 = IO 设备）
     // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）
     std::map<QString, PreviewFrameFn>                             m_mapPreview;
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住

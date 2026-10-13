@@ -105,6 +105,8 @@ inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 QString positionStationName(const QString& strAsm, const QString& strPosition);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
 vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner);
+// 20261013 ZJH Q10a-T4 位置工位 / 记录工位的触发方式跟装配定义的相机同步：关 = 软触发；开 = 硬触发同步（带同步线的设备、线号、脉宽）
+void applySyncTrigger(vision::StationDef* pSt, const AsmSyncDef& sync);
 
 // 20261010 ZJH 改拍照位置表的结果
 struct AsmTableChange {

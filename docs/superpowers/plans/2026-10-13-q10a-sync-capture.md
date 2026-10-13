@@ -27,7 +27,7 @@
 - 用例：JSON 往返与校验；位置工位按 sync 生成；假线（注入函数戳假相机）下一拍全部位置拿到帧、偏差小；脉冲失败撤膛报错；假 IO 插件核脉冲打到线上；工位手动触发打脉冲。
 
 ## T5 满载基准（R6）
-- `quartz_capture_bench`：N = 1 / 4 / 8 / 16 台假相机（5 MB 帧、SimTriggerCallUs 1000、SimFrameDelayUs 20000），串行 / 并行 / 硬触发同步（假线）三种各 M 拍背靠背；报整拍 / 最慢出帧 / 偏差的均值与 P99、块池借不到、丢帧。
+- 跳过型用例 `Q10a-T5 capture bench`（--no-skip，Release 版 quartz_tests；实施时由独立程序改定）：N = 1 / 4 / 8 / 16 台假相机（5 MB 帧、SimTriggerCallUs 1000、SimFrameDelayUs 20000），串行 / 并行 / 硬触发同步（假线）三种各 M 拍背靠背；报整拍 / 最慢出帧 / 偏差的均值与 P99、块池借不到、丢帧。
 - 报告 `docs/reference/q10a-capture-bench.md`（Release 实测）；验收定数写进报告与 ADR 0019。
 
 ## T6 界面（R8）

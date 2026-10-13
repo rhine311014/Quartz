@@ -2447,6 +2447,7 @@ void FlowEditController::refreshSourcePage() {
     case vision::TriggerMode::Software: strTrigger = tr("软触发"); break;
     case vision::TriggerMode::Comm: strTrigger = tr("通讯触发"); break;
     case vision::TriggerMode::Io: strTrigger = tr("IO 触发"); break;
+    case vision::TriggerMode::HwSync: strTrigger = tr("硬触发同步"); break;   // 20261013 ZJH Q10a-T4
     }
     QStringList lst;   // 20261011 ZJH 逐行
     lst << tr("工位：%1").arg(pDef->strName);

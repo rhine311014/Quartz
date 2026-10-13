@@ -458,7 +458,7 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
                                            QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine"),
-                                           QStringLiteral("robotReq")};   // 20261012 ZJH Q9a-T4 机器人请求
+                                           QStringLiteral("robotReq"), QStringLiteral("sync")};   // 20261012 ZJH Q9a-T4 机器人请求；20261013 ZJH Q10a-T4 相机同步
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -553,6 +553,18 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readString(oReq, QStringLiteral("ok"), QStringLiteral("robotReq.ok"), &d.robotReq.strOk, pErr)) return false;
     if (!readString(oReq, QStringLiteral("ng"), QStringLiteral("robotReq.ng"), &d.robotReq.strNg, pErr)) return false;
     if (!readInt(oReq, QStringLiteral("decimals"), QStringLiteral("robotReq.decimals"), &d.robotReq.nDecimals, pErr)) return false;
+    // 20261013 ZJH Q10a-T4 相机同步：有就必须是对象，mode 只认 io（缺键 = 软触发并行）
+    QJsonObject oSync;   // 20261013 ZJH sync 段
+    if (!readObject(o, QStringLiteral("sync"), &oSync, pErr)) return false;
+    if (!oSync.isEmpty()) {
+        QString strMode;
+        if (!readString(oSync, QStringLiteral("mode"), QStringLiteral("sync.mode"), &strMode, pErr)) return false;
+        if (strMode != QStringLiteral("io")) return fail(pErr, QCoreApplication::translate("AssemblyDef", "sync.mode 只认 io（硬触发同步）：「%1」").arg(strMode));
+        d.sync.bIo = true;
+        if (!readString(oSync, QStringLiteral("device"), QStringLiteral("sync.device"), &d.sync.strDevice, pErr)) return false;
+        if (!readInt(oSync, QStringLiteral("line"), QStringLiteral("sync.line"), &d.sync.nLine, pErr)) return false;
+        if (!readInt(oSync, QStringLiteral("pulseMs"), QStringLiteral("sync.pulseMs"), &d.sync.nPulseMs, pErr)) return false;
+    }
     // 20261011 ZJH Q2a-T9 卡槽表：有就必须是对象数组
     if (o.contains(QStringLiteral("slots"))) {
         const QJsonValue v = o.value(QStringLiteral("slots"));   // 20261011 ZJH 原值
@@ -684,6 +696,15 @@ QJsonObject AssemblyDef::toJson() const {
         oReq.insert(QStringLiteral("decimals"), robotReq.nDecimals);
         o.insert(QStringLiteral("robotReq"), oReq);
     }
+    // 20261013 ZJH Q10a-T4 相机同步：只在硬触发同步时写（软触发并行的老方案存一次不多一个键）
+    if (sync.bIo) {
+        QJsonObject oSync;
+        oSync.insert(QStringLiteral("mode"), QStringLiteral("io"));
+        oSync.insert(QStringLiteral("device"), sync.strDevice);
+        oSync.insert(QStringLiteral("line"), sync.nLine);
+        oSync.insert(QStringLiteral("pulseMs"), sync.nPulseMs);
+        o.insert(QStringLiteral("sync"), oSync);
+    }
     // 20261011 ZJH Q2a-T9 卡槽表：有才写（没挂卡槽的老方案存一次不多一个键）；extra 里不会有 slots（认识的键不进 extra）
     if (!vecSlots.isEmpty()) {
         QJsonArray arrSlots;   // 20261011 ZJH 各项
@@ -703,6 +724,12 @@ QJsonObject AssemblyDef::toJson() const {
 }
 
 bool AssemblyDef::validate(QString* pErr) const {
+    // 20261013 ZJH Q10a-T4 相机同步：设备名非空、线号 ≥ 0、脉宽 1–1000 ms（设备在不在方案 io.devices 里由装配时核）
+    if (sync.bIo) {
+        if (sync.strDevice.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步要选 IO 设备"));
+        if (sync.nLine < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的输出线号不得为负（当前 %1）").arg(sync.nLine));
+        if (sync.nPulseMs < 1 || sync.nPulseMs > 1000) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的脉宽要在 1–1000 ms（当前 %1）").arg(sync.nPulseMs));
+    }
     // 20261010 ZJH ① 工艺模板：20261013 ZJH Q9c-T2 三种（引导对位 / 贴装 / 只拾取）
     if (strTemplate != kAsmTemplateGuide && strTemplate != kAsmTemplatePlace && strTemplate != kAsmTemplatePick) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "工艺模板「%1」不认识（guidePlace 引导对位 / place 贴装 / pick 只拾取）").arg(strTemplate));

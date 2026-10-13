@@ -383,3 +383,37 @@ TEST_CASE("M9 C6d 方案写回：工位 IO 触发（设备 / 输入线 / 沿）�
     CHECK(solution.station(QStringLiteral("工位1"))->strOutputDevice.isEmpty());
     CHECK_FALSE(solution.station(QStringLiteral("工位1"))->toJson().contains(QStringLiteral("outputs")));
 }
+
+// 20261013 ZJH Q10a-T4（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §2、裁定 Q10a-R2）：硬触发同步工位的 JSON——
+// syncDevice / syncLine / syncPulseMs 只在这个模式读写；帧的触发来源是硬件；等触发（同软触发）；非法拒绝；别的模式存盘不多键
+TEST_CASE("Q10a-T4 hardware-sync station JSON: sync keys read and written only in this mode, frames are hardware-triggered, the station waits for a trigger; bad values rejected") {
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(parseStation(R"({"name": "工位1", "cameras": ["Cam1"],
+        "trigger": {"mode": "HardwareSync", "timeoutMs": 300, "syncDevice": "IO1", "syncLine": 2, "syncPulseMs": 8},
+        "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})", &def, &strErr), strErr.toStdString());
+    CHECK(def.trigger == TriggerMode::HwSync);
+    CHECK(def.strSyncDevice == QStringLiteral("IO1"));
+    CHECK(def.nSyncLine == 2);
+    CHECK(def.nSyncPulseMs == 8);
+    CHECK(QString::fromLatin1(triggerModeName(TriggerMode::HwSync)) == QStringLiteral("HardwareSync"));
+    CHECK(triggerSourceOf(TriggerMode::HwSync) == quartz::abi::TriggerSource::Hardware);
+    CHECK(waitsForTrigger(TriggerMode::HwSync));
+    const QJsonObject trig = def.toJson().value(QStringLiteral("trigger")).toObject();
+    CHECK(trig.value(QStringLiteral("mode")).toString() == QStringLiteral("HardwareSync"));
+    CHECK(trig.value(QStringLiteral("syncDevice")).toString() == QStringLiteral("IO1"));
+    CHECK(trig.value(QStringLiteral("syncLine")).toInt(-1) == 2);
+    CHECK(trig.value(QStringLiteral("syncPulseMs")).toInt(-1) == 8);
+    StationDef bad;
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "HardwareSync"}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("syncDevice")));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncLine": -1}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncPulseMs": 0}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    CHECK_FALSE(parseStation(R"({"name": "工位1", "trigger": {"mode": "HardwareSync", "syncDevice": "IO1", "syncPulseMs": 1001}, "flow": {"nodes": [], "edges": []}})", &bad, &strErr));
+    StationDef plain;
+    REQUIRE(parseStation(R"({"name": "工位2", "trigger": {"mode": "Software"}, "flow": {"nodes": [], "edges": []}})", &plain, &strErr));
+    const QJsonObject trig2 = plain.toJson().value(QStringLiteral("trigger")).toObject();
+    CHECK_FALSE(trig2.contains(QStringLiteral("syncDevice")));
+    CHECK_FALSE(trig2.contains(QStringLiteral("syncLine")));
+    CHECK_FALSE(trig2.contains(QStringLiteral("syncPulseMs")));
+}

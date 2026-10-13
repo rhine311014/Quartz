@@ -146,6 +146,7 @@ QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(visio
     case vision::TriggerMode::Continuous:
         return {P{QStringLiteral("TriggerMode"), QStringLiteral("Off")}};   // 连续模式只关触发：边沿、延时都无意义
     case vision::TriggerMode::Hardware:
+    case vision::TriggerMode::HwSync:   // 20261013 ZJH Q10a-T4 硬触发同步：相机侧同硬触发（触发源 = 相机的触发线）
         // 20260904 ZJH 顺序有意义，别调换：TriggerActivation 在 TriggerMode=Off 时不可访问（真机实测 0x80000106）
         // 20260929 ZJH M9 C4：边沿取工位配置（原来写死上升沿）
         vec = {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
@@ -266,6 +267,18 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 return false;
             }
             m_mapIoTriggers[qMakePair(def.strIoDevice, def.nIoLine)].push_back({pRunner.get(), def.strIoEdge == QStringLiteral("RisingEdge")});
+        }
+        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要装配了、线号在输出路数内
+        if (def.trigger == TriggerMode::HwSync) {
+            IoDevice* pSync = ioDevice(def.strSyncDevice);
+            if (!pSync) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：硬触发同步指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strSyncDevice);
+                return false;
+            }
+            if (def.nSyncLine >= pSync->outputCount()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：同步输出线 %2 超出 IO 设备 %3 的输出路数 %4").arg(def.strName).arg(def.nSyncLine).arg(def.strSyncDevice).arg(pSync->outputCount());
+                return false;
+            }
         }
         if (!def.strOutputDevice.isEmpty()) {
             IoDevice* pOut = ioDevice(def.strOutputDevice);
@@ -574,8 +587,16 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // 触发三键，这里是它们唯一的下发方），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
                 // 两件事分开各管各的，不重复下发一次
                 if (strCam == def.lstCameras.first()) {
-                    ICamera* pCam = m_mapCameras[strCam].get();
-                    pRunner->setTriggerFn([pCam] { return pCam->softTrigger(); });
+                    if (def.trigger == TriggerMode::HwSync) {
+                        // 20261013 ZJH Q10a-T4 硬触发同步：工位的触发 = 在同步线上打一个脉冲（相机在硬触发模式，不认软触发）
+                        const QString strSyncDev = def.strSyncDevice;
+                        const int nSyncLine = def.nSyncLine;
+                        const int nSyncPulseMs = def.nSyncPulseMs;
+                        pRunner->setTriggerFn([this, strSyncDev, nSyncLine, nSyncPulseMs] { return pulseSyncLine(strSyncDev, nSyncLine, nSyncPulseMs, nullptr); });
+                    } else {
+                        ICamera* pCam = m_mapCameras[strCam].get();
+                        pRunner->setTriggerFn([pCam] { return pCam->softTrigger(); });
+                    }
                 }
             }
         }
@@ -1455,7 +1476,21 @@ vision::ICamera* SolutionAssembler::triggerableLocked(const QString& strCamera, 
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是 %2 触发，不接受软触发").arg(strCamera, QLatin1String(triggerModeName(mode)));   // 20261005 ZJH 原因
         return nullptr;   // 20261005 ZJH 失败（原因已写）
     }
+    if (mode == TriggerMode::HwSync) {   // 20261013 ZJH Q10a-T4 硬触发同步的相机在硬触发模式：由同步线触发（pulseSyncLine），软触发它不认
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是硬触发同步：由同步线触发，不接受软触发").arg(strCamera);
+        return nullptr;
+    }
     return it->second.get();   // 20261013 ZJH 能戳
+}
+
+bool SolutionAssembler::pulseSyncLine(const QString& strDevice, int nLine, int nPulseMs, QString* pErr) {
+    if (m_fnSyncPulse) return m_fnSyncPulse(strDevice, nLine, nPulseMs, pErr);   // 20261013 ZJH 用例的假线
+    IoDevice* pIo = ioDevice(strDevice);   // 20261013 ZJH 方案里那台 IO 设备
+    if (!pIo) {
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "硬触发同步的 IO 设备 %1 没装配").arg(strDevice);
+        return false;
+    }
+    return pIo->pulseOutput(nLine, nPulseMs, pErr);   // 20261013 ZJH 置位 nPulseMs 毫秒后复位，不阻塞
 }
 
 bool SolutionAssembler::triggerCameras(const QStringList& lstCameras, int nLockWaitMs, QVector<CameraFireResult>* pOut, bool* pbLockBusy) {

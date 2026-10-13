@@ -1014,3 +1014,50 @@ TEST_CASE("Q9c-T6 settings from the wizard: the template and the pick section ar
     CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kPickSolve) != nullptr);
     CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("拾取段 生成")));
 }
+
+// 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R8）：向导改相机同步——开 IO 硬触发同步后位置工位与记录工位一律硬触发同步、带同一组同步线；
+// 关掉回软触发、同步线的设置清掉；「设置相同」认得出同步的改动
+TEST_CASE("Q10a-T4 wizard settings switch the camera sync: position and record stations follow (hardware sync with the line, then back to software)") {
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmSlot slot;   // 20261013 ZJH 挂一个只记录卡槽：有一个记录工位
+    slot.strName = QStringLiteral("读码");
+    slot.nStage = 1;
+    slot.strPosition = QStringLiteral("对象1");
+    slot.strToolType = QStringLiteral("DataCode");
+    slot.eMode = AsmSlotMode::Record;
+    AsmSlotChange slotChg;
+    REQUIRE_MESSAGE(applySlotTable(&sol, QStringLiteral("装配1"), {slot}, &slotChg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &wiz, &strErr));
+    AssemblyDef on = wiz;
+    on.sync.bIo = true;
+    on.sync.strDevice = QStringLiteral("IO1");
+    on.sync.nLine = 2;
+    on.sync.nPulseMs = 9;
+    CHECK_FALSE(sameAssemblySettings(wiz, on));
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), on, &chg, &strErr), strErr.toStdString());
+    int nOwned = 0;   // 20261013 ZJH 装配1 名下的位置工位 + 记录工位
+    for (const StationDef& st : sol.stations) {
+        if (st.extra.value(QStringLiteral("assemblyOwner")).toString() != QStringLiteral("装配1")
+            && st.extra.value(QStringLiteral("assemblyRecordOwner")).toString() != QStringLiteral("装配1")) continue;   // 20261013 ZJH 位置工位 / 记录工位
+        ++nOwned;
+        INFO(st.strName.toStdString());
+        CHECK(st.trigger == quartz::vision::TriggerMode::HwSync);
+        CHECK(st.strSyncDevice == QStringLiteral("IO1"));
+        CHECK(st.nSyncLine == 2);
+        CHECK(st.nSyncPulseMs == 9);
+    }
+    CHECK(nOwned == 3);   // 20261013 ZJH 两个位置工位 + 一个记录工位
+    AssemblyDef off = on;
+    off.sync = AsmSyncDef();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), off, &chg, &strErr), strErr.toStdString());
+    for (const StationDef& st : sol.stations) {
+        if (st.extra.value(QStringLiteral("assemblyOwner")).toString() != QStringLiteral("装配1")
+            && st.extra.value(QStringLiteral("assemblyRecordOwner")).toString() != QStringLiteral("装配1")) continue;   // 20261013 ZJH 位置工位 / 记录工位
+        INFO(st.strName.toStdString());
+        CHECK(st.trigger == quartz::vision::TriggerMode::Software);
+        CHECK(st.strSyncDevice.isEmpty());
+    }
+}

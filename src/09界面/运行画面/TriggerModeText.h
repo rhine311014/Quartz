@@ -22,6 +22,7 @@ inline QString triggerModeText(vision::TriggerMode mode) {
     if (mode == vision::TriggerMode::Software)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "软触发");
     if (mode == vision::TriggerMode::Comm)       return QCoreApplication::translate("quartz::ui::TriggerModeText", "通信");
     if (mode == vision::TriggerMode::Io)         return QCoreApplication::translate("quartz::ui::TriggerModeText", "IO 触发");   // 20260929 ZJH M9 C6b
+    if (mode == vision::TriggerMode::HwSync)     return QCoreApplication::translate("quartz::ui::TriggerModeText", "硬触发同步");   // 20261013 ZJH Q10a-T4
     return QString::fromLatin1(vision::triggerModeName(mode));   // 未知：原样回退英文，不猜一个可能更误导人的中文词
 }
 

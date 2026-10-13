@@ -307,6 +307,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
         merged.robotReq = def.robotReq;                        // 20261012 ZJH 整段
     }
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段（20261013 ZJH Q9c-T6 含拾取段）
+    merged.sync = def.sync;                                    // 20261013 ZJH Q10a-T4 相机同步（向导第 1 步「相机同步」一行）
     merged.strTemplate = def.strTemplate;                      // 20261013 ZJH Q9c-T6 工艺模板（向导第 1 步的芯片；原来取方案现行那份，建好后改模板不生效）
     // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
     if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
@@ -341,6 +342,7 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            // 20261012 ZJH Q9a 机械手协议只在走机械手时算；20261012 ZJH Q9a 评审 B-M3 只比向导管的那几项（与合并清单一一对应）
            && (a.motion.eKind != AsmMotionKind::Robot || sameWizardRobotFields(a.motion.robot, b.motion.robot))
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
+           && a.sync == b.sync   // 20261013 ZJH Q10a-T4 相机同步
            && a.robotReq.bEnabled == b.robotReq.bEnabled
            && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck

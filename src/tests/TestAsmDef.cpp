@@ -1112,3 +1112,36 @@ TEST_CASE("Q9c-T2 points() and pairing ignore parts; a part slot is fine at stag
     CHECK(pk.sections.bRecheck);
     CHECK(why(pk).contains(QStringLiteral("复检段")));
 }
+
+// 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R8）：相机同步段——缺省不写（软触发并行，老方案逐字节不变）；开着往返逐字段；
+// mode 只认 io；设备空、线号负、脉宽越界都拒
+TEST_CASE("Q10a-T4 assembly sync section: absent by default, round trip when on, only mode io, bad values rejected") {
+    AssemblyDef d = twoPointDef();
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("sync")));
+    d.sync.bIo = true;
+    d.sync.strDevice = QStringLiteral("IO1");
+    d.sync.nLine = 3;
+    d.sync.nPulseMs = 7;
+    const QJsonObject o = d.toJson();
+    REQUIRE(o.contains(QStringLiteral("sync")));
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &back, &strErr), strErr.toStdString());
+    CHECK(back.sync == d.sync);
+    CHECK(back.validate(&strErr));
+    QJsonObject bad = o;
+    QJsonObject oSync = bad.value(QStringLiteral("sync")).toObject();
+    oSync.insert(QStringLiteral("mode"), QStringLiteral("soft"));
+    bad.insert(QStringLiteral("sync"), oSync);
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("sync.mode")));
+    for (int nCase = 0; nCase < 4; ++nCase) {
+        INFO("case " << nCase);
+        AssemblyDef e = d;
+        if (nCase == 0) e.sync.strDevice.clear();
+        if (nCase == 1) e.sync.nLine = -1;
+        if (nCase == 2) e.sync.nPulseMs = 0;
+        if (nCase == 3) e.sync.nPulseMs = 1001;
+        CHECK_FALSE(e.validate(&strErr));
+    }
+}

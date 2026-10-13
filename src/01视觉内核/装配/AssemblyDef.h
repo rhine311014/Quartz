@@ -79,6 +79,16 @@ inline const QString kGateIncoming = QStringLiteral("门·来料预检");    // 
 inline const QString kGateRecheck = QStringLiteral("门·贴后质检");     // i18n: skip
 }   // namespace slotnode
 
+// 20261013 ZJH Q10a-T4 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §2、裁定 Q10a-R8）：一个装配工位一种——
+// 关（缺省）= 软触发并行（一拍的相机在一次控制锁里同时戳）；开 = IO 硬触发同步（位置工位与记录工位一律 HwSync，带同一组同步线）。JSON 键 sync，只在开着时写
+struct AsmSyncDef {
+    bool    bIo = false;          // 硬触发同步
+    QString strDevice;            // 方案 io.devices 里的设备名
+    int     nLine = 0;            // 输出线号（0 起）
+    int     nPulseMs = 5;         // 脉宽（1–1000 ms）
+    bool operator==(const AsmSyncDef&) const = default;   // 20261013 ZJH 逐字段（设置相同的比较）
+};
+
 // 20261010 ZJH PLC 命令字触发的设置（设计 §5.5）
 struct AsmPlcDef {
     bool    bEnabled = false;   // 开关
@@ -143,6 +153,7 @@ struct AssemblyDef {
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
     AsmRobotReqDef         robotReq;                                   // 20261012 ZJH Q9a-T4 机器人请求（只在开着时写 robotReq 键）
+    AsmSyncDef             sync;                                       // 20261013 ZJH Q10a-T4 相机同步（只在硬触发同步时写 sync 键）
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）

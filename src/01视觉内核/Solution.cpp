@@ -760,6 +760,11 @@ QString Solution::bindingProblem() const {
     if (!strTower.isEmpty() && !lstIo.contains(strTower)) return QCoreApplication::translate("Solution", "塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
+        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要在方案里、要有相机（文件来源没有触发输入可接）
+        if (d.trigger == TriggerMode::HwSync && !lstIo.contains(d.strSyncDevice))
+            return QCoreApplication::translate("Solution", "工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strSyncDevice);
+        if (d.trigger == TriggerMode::HwSync && frameSourceOf(d).kind != FrameSourceKind::Camera)
+            return QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发同步").arg(d.strName);
         if (d.trigger == TriggerMode::Io && !lstIo.contains(d.strIoDevice))
             return QCoreApplication::translate("Solution", "工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
         if (!d.strOutputDevice.isEmpty() && !lstIo.contains(d.strOutputDevice))

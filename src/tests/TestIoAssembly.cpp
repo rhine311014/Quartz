@@ -8,6 +8,8 @@
 #include "PluginCamera.h"
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
+#include "AssemblerPositionPort.h"   // 20261013 ZJH Q10a-T4 位置端口按同步线打脉冲
+#include <atomic>                    // 20261013 ZJH Q10a-T4 假线计数
 #include "TowerLight.h"
 #include <doctest/doctest.h>
 #include <QCoreApplication>
@@ -289,5 +291,131 @@ TEST_CASE("M9 C6d 设备窗口 IO 钩子：读设备此刻的样子（路数、�
     strErr.clear();
     CHECK_FALSE(hooks.fnIoLight(QStringLiteral("IO9"), 0, 1, &strErr));
     CHECK_FALSE(strErr.isEmpty());
+    assembler.stopAll();
+}
+
+namespace {
+// 20261013 ZJH Q10a-T4：nCams 台假相机（小图、SimFrameDelayUs 20 ms）各喂一个硬触发同步工位，同步线 = IO1 输出 nLine、脉宽 nPulseMs
+Solution hwSyncSolution(int nCams, int nLine, int nPulseMs) {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "硬触发同步", "cameras": {},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}}, "stations": []})").object(), &strErr), strErr.toStdString());
+    for (int k = 1; k <= nCams; ++k) {
+        QJsonObject cam;
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        cam.insert(QStringLiteral("poolBlocks"), 6);
+        QJsonObject feats;
+        feats.insert(QStringLiteral("Width"), QStringLiteral("64"));
+        feats.insert(QStringLiteral("Height"), QStringLiteral("48"));
+        feats.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("20000"));
+        cam.insert(QStringLiteral("features"), feats);
+        sol.cameras.insert(QStringLiteral("Cam%1").arg(k), cam);
+        StationDef st;
+        REQUIRE_MESSAGE(st.fromJson(QJsonDocument::fromJson(R"({"name": "x", "cameras": ["Cam1"],
+            "trigger": {"mode": "HardwareSync", "timeoutMs": 1000, "syncDevice": "IO1", "syncLine": 1, "syncPulseMs": 5},
+            "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})").object(), &strErr), strErr.toStdString());
+        st.strName = QStringLiteral("位置%1").arg(k);
+        st.lstCameras = QStringList{QStringLiteral("Cam%1").arg(k)};
+        st.nSyncLine = nLine;
+        st.nSyncPulseMs = nPulseMs;
+        sol.stations.push_back(st);
+    }
+    return sol;
+}
+}   // namespace
+
+// 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R2 / R3）：硬触发同步工位——相机按硬触发配（触发源 = 相机的触发线）；工位的手动触发 = 在同步线上打脉冲；
+// 软触发它拒；装配期核同步线（设备不在、线号超出路数都点名）
+TEST_CASE("Q10a-T4 hardware-sync stations: the camera is set up like hardware trigger, a manual trigger pulses the sync line, soft triggers are refused, the sync line is checked at assembly") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(1, 2, 300);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    QVariant v;
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerMode"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("On"));
+    REQUIRE(assembler.cameraFeature(QStringLiteral("Cam1"), QStringLiteral("TriggerSource"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("Line0"));   // 20261013 ZJH 相机的触发线（缺省 Line0）
+    IoDevice* pIo = assembler.ioDevice(QStringLiteral("IO1"));
+    REQUIRE(pIo != nullptr);
+    CHECK_FALSE(outOn(pIo, 2));
+    StationRunner* pRunner = assembler.runner(QStringLiteral("位置1"));
+    REQUIRE(pRunner != nullptr);
+    REQUIRE(pRunner->softTrigger());                      // 20261013 ZJH 手动触发一次：打同步脉冲（300 ms 宽）
+    CHECK(waitUntil([&] { return outOn(pIo, 2); }, 300));
+    CHECK(waitUntil([&] { return !outOn(pIo, 2); }, 2000));
+    CHECK_FALSE(assembler.triggerCamera(QStringLiteral("Cam1"), 1000, &strErr));
+    CHECK(strErr.contains(QStringLiteral("硬触发同步")));
+    assembler.stopAll();
+    // 20261013 ZJH 装配期：线号超出 IO1 的输出路数
+    Solution solBadLine = hwSyncSolution(1, 999, 5);
+    SolutionAssembler asm2(registry(), &camHost());
+    asm2.setIoHost(&ioHost());
+    CHECK_FALSE(asm2.build(solBadLine, SimCameraConfig(), &strErr));
+    CHECK(strErr.contains(QStringLiteral("输出路数")));
+    // 20261013 ZJH 方案层面：设备不在方案的 IO 设备里
+    Solution solBadDev = hwSyncSolution(1, 1, 5);
+    solBadDev.stations[0].strSyncDevice = QStringLiteral("IO9");
+    CHECK(solBadDev.bindingProblem().contains(QStringLiteral("IO9")));
+}
+
+// 20261013 ZJH Q10a-T4：位置端口遇到硬触发同步的组——全部上膛之后每根同步线只打一个脉冲（假线：给线上的假相机各戳一下），
+// 结果的被戳时刻都是打脉冲那一刻、出帧时延 ≥ 假相机的曝光传输；脉冲打不出去时这根线上的位置全按没在采集报、点名设备与线号
+TEST_CASE("Q10a-T4 position port fires a hardware-sync line with one pulse for all its cameras; a failing pulse fails the line's positions") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    const Solution sol = hwSyncSolution(3, 1, 5);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    std::atomic<int> nPulses{0};       // 20261013 ZJH 假线被打了几次
+    std::atomic<bool> bFailPulse{false};
+    assembler.setSyncPulseFn([&](const QString& strDev, int nLine, int, QString* pErr) {
+        if (bFailPulse.load()) {
+            if (pErr) *pErr = QStringLiteral("假线断了");
+            return false;
+        }
+        if (strDev != QStringLiteral("IO1") || nLine != 1) return false;
+        nPulses.fetch_add(1);
+        for (int k = 1; k <= 3; ++k) assembler.camera(QStringLiteral("Cam%1").arg(k))->softTrigger();   // 20261013 ZJH 线上三台相机同一刻
+        return true;
+    });
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    QVector<quartz::align::PosRequest> vecReq;
+    for (int k = 0; k < 3; ++k) {
+        quartz::align::PosRequest req;
+        req.nPosition = k;
+        req.strStation = QStringLiteral("位置%1").arg(k + 1);
+        req.strMarkNode = QStringLiteral("模板");
+        vecReq << req;
+    }
+    const std::atomic<bool> bStop{false};
+    QVector<quartz::align::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch(vecReq, &vecRes, bStop, 3000, &strErr), strErr.toStdString());
+    REQUIRE(vecRes.size() == 3);
+    CHECK(nPulses.load() == 1);   // 20261013 ZJH 一根线一个脉冲
+    for (const quartz::align::PosResult& r : vecRes) {
+        CHECK(r.eSnap == quartz::align::PosSnapStatus::Ok);
+        CHECK(r.nTrigUs == vecRes.first().nTrigUs);   // 20261013 ZJH 都是打脉冲那一刻
+        CHECK(r.nTrigUs > 0);
+        CHECK(r.nFrameTsUs - r.nTrigUs >= 15000);
+    }
+    bFailPulse.store(true);
+    vecRes.clear();
+    CHECK_FALSE(port.snapAndSearch(vecReq, &vecRes, bStop, 3000, &strErr));
+    REQUIRE(vecRes.size() == 3);
+    for (const quartz::align::PosResult& r : vecRes) {
+        CHECK(r.eSnap == quartz::align::PosSnapStatus::NotReady);
+        CHECK(r.strErr.contains(QStringLiteral("IO1")));
+        CHECK(r.strErr.contains(QStringLiteral("假线断了")));
+    }
+    port.close();
+    assembler.setSyncPulseFn({});
     assembler.stopAll();
 }
