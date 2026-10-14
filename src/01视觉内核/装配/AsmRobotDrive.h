@@ -25,6 +25,7 @@ public:
     int axisCount() const override { return 3; }   // 20261012 ZJH X / Y / Rz
     bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
     bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 机械手文本协议、停不住（停止旗只停「等」）
 
 private:
     // 20261012 ZJH 等 DONE（对端主动来的行）到截止时刻；停止旗、出错行、超时各说原因。

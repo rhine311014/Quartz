@@ -38,7 +38,7 @@
    - 协议 `AsmRobotMotionDef`（缺省一套通用口径，全部可改）：`move = "MOVE {x},{y},{z},{rx},{ry},{rz}"`、`ack = "OK"`、`error = "ERR"`、`done = "DONE"`、`getPos = "GETPOS"`、`pos = "POS"`、
      `posFields = "x,y,z,rx,ry,rz"`（POS 后面数的顺序，可省字段）、`waitDone`（真 = 等 DONE，假 = 轮询 GETPOS 到位）、`z / rx / ry`（恒定）、`decimals = 3`、`inPosMm = 0.01`、`inPosDeg = 0.01`、`ackTimeoutMs = 1000`、`pollMs = 50`。
      模板占位：`{x} {y} {z} {rx} {ry} {rz}`；数字按小数位定点写、负号照写。
-   - `AsmRobotDrive : IAsmAxisDrive`（3 根实轴 X / Y / Rz）：下发 = 发 MOVE → 应答（≤ ackTimeoutMs）是 ack 才算接了（error 开头的说原因、别的说看不懂）→ 等 DONE 或轮询 GETPOS 到位，总时限 = `motion.nTimeoutMs`；
+   - `AsmRobotDrive : IAsmAxisDrive`（3 根实轴 X / Y / Rz）：下发 = 发 MOVE → 应答（≤ ackTimeoutMs）是 ack 才算接了（error 开头的说原因、别的说看不懂）→ 等 DONE 或轮询 GETPOS 到位，总时限 = 调用方给的时限（闭环、标定走位用节点参数 `moveTimeoutMs`；精度体检用 `motion.nTimeoutMs`；向导读位姿、记抓取位只读当前位姿，不下发、不用时限）——20261014 Q11a 裁定 R7 更正（原写「总时限 = motion.nTimeoutMs」，与代码不符；Q11a 评审 B-m1 再更正读位姿、记抓取位那半句）；
      等的时候 ≤ 50 ms 一片看停止旗——**停止旗只停「等」、停不了机械手**（报「运动被中止：机械手可能还在走，等它停稳再操作」）；**任何一步失败都不重发**。读当前 = GETPOS 解析。
 5. **04 文本通道 + 组合根 + 假机器人**
    - `comm::TextChannel`（实现 `ICommChannel`：字读写报「文本通道不读写字」、`sendBytes` 原样发；另有 `request / sendLine / takeLine / discardLines`）：独占一条 WorkerHost 线程，传输 TCP 客户端 / 服务端（服务端只留一个活动连接，新连接踢旧，同现有传输）；

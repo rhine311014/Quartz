@@ -12,19 +12,28 @@ namespace quartz::assembly {
 
 class AsmPlcMotion : public IAsmMotion, public IAsmAxisDrive {
 public:
-    // 20261010 ZJH pIo 借用（组合根保证活得比本对象久）；nPollMs 等到位的轮询周期；20261011 ZJH Q4-T3 nAxes 实轴根数（3 或 4）
-    AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs = 10, int nAxes = 3);
+    // 20261010 ZJH pIo 借用（组合根保证活得比本对象久）；nPollMs 等到位的轮询周期；20261011 ZJH Q4-T3 nAxes 实轴根数（3 或 4）。
+    // 20261014 ZJH Q11a-T1（Q4 A-7）：eKind = 接的构型（组合根照实传）；不是 XYθ 时拒虚拟接口。
+    // 20261014 ZJH 评审 A-M2：任意轴数的构造构型必填（缺省 XYθ 是失效开放：漏传构型的三轴驱动会照收虚拟接口）；三轴 XYθ 用下面那个构造
+    AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs, int nAxes, align::StageKind eKind);
+    // 20261014 ZJH 三轴 XYθ（3 根实轴 = X / Y / D）
+    explicit AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs = 10);
 
-    // ---- IAsmMotion（XYθ：3 根实轴 = X / Y / D；四轴时拒——要经平台换算） ----
+    // ---- IAsmMotion（XYθ：3 根实轴 = X / Y / D；四轴或接的不是 XYθ（20261014 ZJH Q11a-T1）时拒——要经平台换算） ----
     bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
     bool currentAxis(align::Axis3* pOut, QString* pErr) override;
+    AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 PLC 寄存器、停不住（被停只撤运动请求，PLC 停不停轴由 PLC 程序定）
     // ---- IAsmAxisDrive ----
     int axisCount() const override { return m_nAxes; }
     bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
     bool readAxes(align::AxisVec* pOut, QString* pErr) override;
 
+    // 20261014 ZJH 评审 A-M6：单笔最多读写的字数（三轴 6：目标 / 当前轴位各 6 个字；四轴 46：当前轴位一次读完 B+4..49）——组合根拿它核通道上限
+    static int requestWords(int nAxes);
+
 private:
-    // 20261010 ZJH 等到位字变成 nWant：到了 true；超时 *pbTimeout = true；停止旗 / 读失败返回 false
+    // 20261010 ZJH 等到位字变成 nWant：到了 true；超时 *pbTimeout = true；停止旗 / 读失败返回 false。
+    // 20261014 ZJH 评审 A-M3：两次读之间按片睡（≤ 50 ms 一片、不越过截止），片间看停止旗
     bool waitInPos(quint16 nWant, qint64 nDeadlineMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr);
     bool writeOne(int nOff, quint16 nValue, QString* pErr);   // 写一个字
 
@@ -32,6 +41,7 @@ private:
     int               m_nBase;    // 基址
     int               m_nPollMs;  // 轮询周期
     int               m_nAxes;    // 20261011 ZJH Q4-T3 实轴根数（3 或 4）
+    align::StageKind  m_eKind;    // 20261014 ZJH Q11a-T1 接的构型（XYθ 才能当虚拟接口用）
 };
 
 }   // namespace quartz::assembly

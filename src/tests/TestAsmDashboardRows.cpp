@@ -583,3 +583,31 @@ TEST_CASE("Q10a review dashboard shot line: newest node that ran, even within on
     gated.vecNodes.push_back(s);
     CHECK(asmShotSummary({good, gated}).contains(QStringLiteral("最慢出帧 12.0 ms")));
 }
+
+// 20261014 ZJH Q11a-T5（设计 §6）：看板运动输出脚注——周期交换点名通道、两块基址、格式与字序；物理平台补一句目标逆解成实轴
+TEST_CASE("Q11a-T5 dashboard motion: the cyclic exchange footnote names the channel, both block bases, the format and the word order; a physical stage adds the inverse note") {
+    assembly::AssemblyDef def;
+    def.motion.eKind = assembly::AsmMotionKind::Cyclic;
+    def.motion.strChannel = QStringLiteral("gw");
+    def.motion.cyclic.nOutBase = 300;
+    def.motion.cyclic.nInBase = 320;
+    def.motion.cyclic.eFormat = assembly::AsmWordFormat::I32k;
+    def.motion.cyclic.eOrder = assembly::AsmWordOrder::HighFirst;
+    AsmStatusView v;
+    QString strNote;
+    asmMotionRows(def, v, &strNote);
+    INFO(strNote.toStdString());
+    CHECK(strNote.contains(QStringLiteral("周期交换")));
+    CHECK(strNote.contains(QStringLiteral("gw")));
+    CHECK(strNote.contains(QStringLiteral("300")));
+    CHECK(strNote.contains(QStringLiteral("320")));
+    CHECK(strNote.contains(assembly::asmWordFormatText(assembly::AsmWordFormat::I32k)));
+    CHECK(strNote.contains(assembly::asmWordOrderText(assembly::AsmWordOrder::HighFirst)));
+    CHECK_FALSE(strNote.contains(QStringLiteral("目标逆解成实轴下发")));   // 20261014 ZJH XYθ：不说逆解
+    def.stage.eKind = align::StageKind::Uvw;                               // 20261014 ZJH 物理平台
+    def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    def.platform.sign = align::AxisSign{1, 1, 1};
+    asmMotionRows(def, v, &strNote);
+    // 20261014 ZJH Q11a 变异 Q-E07 存活后改：核整句——UVW 时看板别的说明里本来就有「实轴」两个字，只核这两个字照不出脚注丢了那半句
+    CHECK(strNote.contains(QStringLiteral("目标逆解成实轴下发")));
+}

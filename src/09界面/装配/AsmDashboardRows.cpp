@@ -49,7 +49,7 @@ QString motionNote(const assembly::AssemblyDef& def) {
         if (bPhys) return QCoreApplication::translate("AsmDashboardRows", "仿真平台：目标逆解成实轴，下发到内存里的仿真平台");
         return QCoreApplication::translate("AsmDashboardRows", "仿真平台：目标下发到内存里的 XYθ 轴位");
     case assembly::AsmMotionKind::Plc: {  // 20261011 ZJH PLC 寄存器（通用映射）
-        QString str = QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel).arg(motion.nBase);
+        QString str = QCoreApplication::translate("AsmDashboardRows", "PLC 寄存器：通道 %1，基址 B = %2").arg(motion.strChannel, QString::number(motion.nBase));   // 20261014 ZJH 评审 B-m5：一次多参数替换
         if (align::stageAxisCount(def.stage) == 4) {   // 20261012 ZJH 四轴：第 4 根在扩展字（0..47 的老布局不动）
             str += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "第 4 根实轴在扩展字：当前 B+48..49、目标 B+52..53");
         }
@@ -58,6 +58,14 @@ QString motionNote(const assembly::AssemblyDef& def) {
     case assembly::AsmMotionKind::Robot:  // 20261012 ZJH Q9a 机械手文本协议
         return QCoreApplication::translate("AsmDashboardRows", "机械手：文本通道 %1，目标换成控制器 X / Y / Rz 下发（%2）")
             .arg(motion.strChannel, motion.robot.bWaitDone ? QCoreApplication::translate("AsmDashboardRows", "等到位行") : QCoreApplication::translate("AsmDashboardRows", "轮询到位"));
+    case assembly::AsmMotionKind::Cyclic: {   // 20261014 ZJH Q11a 周期交换
+        // 20261014 ZJH 通道、两块基址、格式、字序
+        QString str = QCoreApplication::translate("AsmDashboardRows", "周期交换：通道 %1，输出块 %2 起、输入块 %3 起（%4，%5）")
+                          .arg(motion.strChannel, QString::number(motion.cyclic.nOutBase), QString::number(motion.cyclic.nInBase),
+                               assembly::asmWordFormatText(motion.cyclic.eFormat), assembly::asmWordOrderText(motion.cyclic.eOrder));   // 20261014 ZJH 评审 B-m5：一次多参数替换
+        if (bPhys) str += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "目标逆解成实轴下发");   // 20261014 ZJH 物理平台
+        return str;   // 20261014 ZJH 交回
+    }
     }
     return QString();   // 20261011 ZJH 越界值：不说
 }

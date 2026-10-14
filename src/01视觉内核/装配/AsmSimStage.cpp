@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-6 仿真平台（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.7、§7）
 // 20261011 ZJH Q4-T3：内部存实轴（1–4 根），XYθ 时 3 根实轴 = X / Y / D（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.2）
 #include "AsmSimStage.h"
+#include "AsmStageMotion.h"   // 20261014 ZJH Q11a-T1 构型名（拒虚拟接口时点名）
 #include "Clock.h"            // foundation::nowUs：耗时与超时
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMutexLocker>
@@ -23,7 +24,9 @@ align::AxisVec axesOf(const align::Axis3& a) {
 
 AsmSimStage::AsmSimStage(const AsmSimDef& def) : m_axes(axesOf(def.axisStart)), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs) {}
 
-AsmSimStage::AsmSimStage(const AsmSimDef& def, const align::AxisVec& start) : m_axes(start), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs) {
+// 20261014 ZJH Q11a-T1 任意轴数：构型必填
+AsmSimStage::AsmSimStage(const AsmSimDef& def, const align::AxisVec& start, align::StageKind eKind)
+    : m_axes(start), m_dGain(def.dGain), m_nDelayMs(def.nDelayMs), m_eKind(eKind) {   // 20261014 ZJH Q11a-T1 记住构型
     // 20261012 ZJH Q4 评审 A-7：根数夹进 1–4——越界的起点会让逐轴插值写出 std::array 的边
     m_axes.nCount = std::clamp(m_axes.nCount, 1, align::kStageAxisMax);
 }
@@ -76,7 +79,19 @@ int AsmSimStage::axisCount() const {
     return m_axes.nCount;          // 20261011 ZJH 实轴根数
 }
 
+// 20261014 ZJH Q11a-T1 驱动自述：停得住（停止旗当场停）
+AsmDriveInfo AsmSimStage::driveInfo() const {
+    return AsmDriveInfo{QCoreApplication::translate("AsmSimStage", "仿真平台"), true};   // 20261014 ZJH Q11a-T1 被停就不动：停得住
+}
+
 bool AsmSimStage::moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) {
+    if (pbTimeout) *pbTimeout = false;   // 20261014 ZJH 先当没超时
+    // 20261014 ZJH Q11a-T1（Q4 A-7）：接的不是 XYθ 平台——三根实轴不是虚拟 X / Y / D，直接下发会把虚拟位姿当实轴走；拒、不动
+    if (m_eKind != align::StageKind::Xyd) {
+        // 20261014 ZJH 点名构型、说要经平台换算
+        if (pErr) *pErr = QCoreApplication::translate("AsmSimStage", "仿真平台接的是 %1 平台的实轴：要经平台换算才能当虚拟 XYθ 用").arg(asmStageKindNameOf(m_eKind));
+        return false;   // 20261014 ZJH 不动
+    }
     // 20261011 ZJH Q4-T3 XYθ：虚拟轴就是 3 根实轴；轴数不是 3 的仿真平台（UVW 四轴）要经平台换算，在 moveAxes 里按轴数不对拒
     return moveAxes(axesOf(target), nTimeoutMs, pStop, pbTimeout, pErr);
 }
@@ -131,6 +146,12 @@ bool AsmSimStage::moveAxes(const align::AxisVec& target, int nTimeoutMs, const s
 }
 
 bool AsmSimStage::currentAxis(align::Axis3* pOut, QString* pErr) {
+    // 20261014 ZJH Q11a-T1（Q4 A-7）：接的不是 XYθ 平台——实轴读数不是虚拟位姿，拒（拍照随之失败，不会拿实轴当位姿用）
+    if (m_eKind != align::StageKind::Xyd) {
+        // 20261014 ZJH 点名构型、说要经平台换算
+        if (pErr) *pErr = QCoreApplication::translate("AsmSimStage", "仿真平台接的是 %1 平台的实轴：要经平台换算才能读虚拟轴位").arg(asmStageKindNameOf(m_eKind));
+        return false;   // 20261014 ZJH 读不了
+    }
     // 20261011 ZJH Q4-T3 XYθ 才能直接当虚拟轴读；四轴仿真平台要经平台换算
     if (axisCount() != 3) {
         if (pErr) *pErr = QCoreApplication::translate("AsmSimStage", "仿真平台有 %1 根实轴，要经平台换算才能读虚拟轴位").arg(axisCount());

@@ -3,6 +3,7 @@
 // 装配工位就是一个普通工位：定义存在 StationDef::extra["assembly"]，StationDef 已把未知键原样往返，不改它的序列化。
 // 读入（fromJson）只管类型与写法认不认得；规则（拍照位置表 1–16、点号配对、随动 Q10……）归 validate，错误文字点名到位置或点号
 // 20261014 ZJH Q10b 更正：随动已解封——一台相机一种安装、随动要 D 直驱、随 XY 只用于 XYθ 且要有对象位置
+#include "AsmCyclicMap.h"   // 20261014 ZJH Q11a 周期交换的设置（motion.cyclic）
 #include "AsmTypes.h"
 #include "AlignOutput.h"  // align::AxisMoveLimit（超限上下限）
 #include "AlignStage.h"   // 20261011 ZJH Q4 align::StageParam（运控平台构型：XYθ / UVW / θXY）
@@ -50,11 +51,13 @@ inline constexpr int kAsmRobotMinMoveMs = 500;
 // 20261010 ZJH 运动输出适配器的设置（设计 §5.7）
 struct AsmMotionDef {
     AsmMotionKind eKind = AsmMotionKind::None;   // 种类
-    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）；20261012 ZJH Q9a 种类为 robot 时是文本通道名
+    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）；20261012 ZJH Q9a 种类为 robot 时是文本通道名；20261014 ZJH Q11a 种类为 cyclic 时是字读写通道名
     int           nBase = 100;                   // PLC 通用映射基址 B
-    int           nTimeoutMs = 10000;            // 等到位的超时
+    int           nTimeoutMs = 10000;            // 等到位的超时（20261014 ZJH 评审 B-m1：只有精度体检的下发用它；闭环与标定走位用节点参数 moveTimeoutMs，读位姿不用时限）
+    int           nPollMs = 10;                  // 20261014 ZJH Q11a-T2 等到位的轮询周期（ms，1–1000；PLC 运动与周期交换用；JSON 只在不是 10 时写）
     AsmSimDef     sim;                           // 仿真平台设置
     AsmRobotMotionDef robot;                     // 20261012 ZJH Q9a 机械手文本协议（种类为 robot 时用；只在那时写进 JSON）
+    AsmCyclicDef  cyclic;                        // 20261014 ZJH Q11a 周期交换（种类为 cyclic 时用；只在那时写进 JSON）
 };
 
 // 20261011 ZJH Q2a-T9 卡槽的挂法（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）
@@ -207,6 +210,10 @@ bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const
 // 20261012 ZJH Q9a 评审 A-I4：对外（机器人请求的回复）说偏差 / 残差用的轴向——机械手平台是控制器轴向（与回复里的 x / y / rz 同一个坐标系），
 // 别的平台 (+1, +1, +1)（照平台坐标，同 PLC 结果块）
 align::AxisSign asmControllerSign(const AssemblyDef& def);
+// 20261014 ZJH Q11a 评审 A-M6 / B-m4：字读写通道上的映射区不能叠——各装配工位（工位名, 定义；工位名空 = 定义自检，用处不带工位名）的
+// 周期交换输出块 / 输入块与同一条通道上别的映射区（别的工位的块、任何工位的 PLC 通用映射 48 / 54 个字）两两比，重叠了返回 false，
+// 点名通道、两个用处与地址。PLC 通用映射之间不比：同一工位的运动输出与 PLC 命令字本就共用一份映射（同一基址）；跨工位同址是 Q11a 之前就有的口子（另议）
+bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
 // 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R2）：安装方式 → 换算用的相机安装——
 // 固定 → SepFix、随动（只随 XY）→ ShareXY、眼在手上 → ShareXYD
 align::CamPlatformType asmCamTypeOf(AsmMount eMount);

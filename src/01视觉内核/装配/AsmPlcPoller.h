@@ -17,6 +17,8 @@ public:
     ~AsmPlcPoller();
     AsmPlcPoller(const AsmPlcPoller&) = delete;
     AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;
+    // 20261014 ZJH Q11a 评审 A-M6：单笔最多读写的字数（回复一次写 B+20..32 共 13 个字）——组合根拿它核通道上限
+    static int requestWords();
 
     bool start(QString* pErr);   // 起轮询线程（已起返回 false）；状态机回到「起轮询第一拍」
     // 20261010 ZJH 评审 I1：停并等线程退出（幂等）。动作在跑时不一走了之：中枢已回完成就照常写回，没回就回 4 / 中止

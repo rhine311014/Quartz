@@ -2624,6 +2624,160 @@
             <source>PLC</source>
             <translation>PLC</translation>
         </message>
+        <message>
+            <source>周期交换（PLC / 网关映射）</source>
+            <translation>Cyclic exchange (PLC / gateway map)</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmCyclicMap</name>
+        <message>
+            <source>周期交换的输出块基址 %1 不合法：输出块占 %2 个字，要在 0–%3 之间</source>
+            <translation>Cyclic exchange output block base %1 is invalid: the output block takes %2 words, so it must be 0–%3</translation>
+        </message>
+        <message>
+            <source>周期交换的输入块基址 %1 不合法：输入块占 %2 个字，要在 0–%3 之间</source>
+            <translation>Cyclic exchange input block base %1 is invalid: the input block takes %2 words, so it must be 0–%3</translation>
+        </message>
+        <message>
+            <source>周期交换的输出块（地址 %1–%2）与输入块（地址 %3–%4）重叠了</source>
+            <translation>Cyclic exchange output block (addresses %1–%2) overlaps the input block (addresses %3–%4)</translation>
+        </message>
+        <message>
+            <source>× 1000 整数</source>
+            <translation>x1000 integer</translation>
+        </message>
+        <message>
+            <source>32 位浮点</source>
+            <translation>32-bit float</translation>
+        </message>
+        <message>
+            <source>低字在前</source>
+            <translation>low word first</translation>
+        </message>
+        <message>
+            <source>高字在前</source>
+            <translation>high word first</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmCyclicMotion</name>
+        <message>
+            <source>周期交换</source>
+            <translation>Cyclic exchange</translation>
+        </message>
+        <message>
+            <source>状态字 %1、回显 %2</source>
+            <translation>status word %1, echo %2</translation>
+        </message>
+        <message>
+            <source>已置停止位</source>
+            <translation>halt bit set</translation>
+        </message>
+        <message>
+            <source>置停止位也失败：%1（执行机构可能还在走）</source>
+            <translation>setting the halt bit also failed: %1 (the actuator may still be moving)</translation>
+        </message>
+        <message>
+            <source>周期交换没有接通信通道</source>
+            <translation>Cyclic exchange has no communication channel</translation>
+        </message>
+        <message>
+            <source>读周期交换的输入块（地址 %1 起 %2 个字）失败：%3</source>
+            <translation>Reading the cyclic exchange input block (%2 words from address %1) failed: %3</translation>
+        </message>
+        <message>
+            <source>读周期交换的输出块头（地址 %1 起两个字）失败：%2</source>
+            <translation>Reading the cyclic exchange output block head (two words from address %1) failed: %2</translation>
+        </message>
+        <message>
+            <source>没有接通信通道</source>
+            <translation>no communication channel</translation>
+        </message>
+        <message>
+            <source>写失败（通道没给原因）</source>
+            <translation>write failed (the channel gave no reason)</translation>
+        </message>
+        <message>
+            <source>周期交换有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
+            <translation>Cyclic exchange has %1 physical axes, but the target sent has %2 (wrong axis count)</translation>
+        </message>
+        <message>
+            <source>运动被中止</source>
+            <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>第 %1 根实轴的目标 %2 写不进周期交换（%3：超出范围或不是有限数）</source>
+            <translation>Target %2 of axis %1 does not fit the cyclic exchange (%3: out of range or not finite)</translation>
+        </message>
+        <message>
+            <source>执行机构报故障（故障码 %1，%2），没下发：先在 PLC / 网关那边复位故障</source>
+            <translation>The actuator reports a fault (code %1, %2); nothing sent: reset the fault on the PLC / gateway first</translation>
+        </message>
+        <message>
+            <source>执行机构没就绪（输入块地址 %1 的就绪位为 0，%2），没下发</source>
+            <translation>The actuator is not ready (ready bit at input address %1 is 0, %2); nothing sent</translation>
+        </message>
+        <message>
+            <source>写周期交换的目标（地址 %1 起）失败：%2；没发新指令</source>
+            <translation>Writing the cyclic exchange targets (from address %1) failed: %2; no new command sent</translation>
+        </message>
+        <message>
+            <source>清周期交换的停止位（地址 %1）失败：%2；没发新指令</source>
+            <translation>Clearing the cyclic exchange halt bit (address %1) failed: %2; no new command sent</translation>
+        </message>
+        <message>
+            <source>%1；没发新指令，%2</source>
+            <translation>%1; no new command sent, %2</translation>
+        </message>
+        <message>
+            <source>执行机构报故障（故障码 %1，%2），没发新指令，%3</source>
+            <translation>The actuator reports a fault (code %1, %2); no new command sent, %3</translation>
+        </message>
+        <message>
+            <source>运动被中止（新指令没发出去），%1</source>
+            <translation>Motion aborted (the new command was not sent), %1</translation>
+        </message>
+        <message>
+            <source>等执行机构就绪超时（%1 ms，停止位清过了），没发新指令，%2</source>
+            <translation>Timed out waiting for the actuator to become ready (%1 ms, after clearing the halt bit); no new command sent, %2</translation>
+        </message>
+        <message>
+            <source>等执行机构到位超时（%1 ms，新指令还没发出去），%2</source>
+            <translation>Timed out waiting for the actuator to arrive (%1 ms, the new command was not sent yet), %2</translation>
+        </message>
+        <message>
+            <source>写周期交换的新指令（地址 %1 起）失败：%2（可能已送到，执行机构可能在走），%3</source>
+            <translation>Writing the cyclic exchange new command (from address %1) failed: %2 (it may have arrived and the actuator may be moving), %3</translation>
+        </message>
+        <message>
+            <source>%1；%2</source>
+            <translation>%1; %2</translation>
+        </message>
+        <message>
+            <source>执行机构报故障（故障码 %1，%2），%3</source>
+            <translation>The actuator reports a fault (code %1, %2), %3</translation>
+        </message>
+        <message>
+            <source>等执行机构到位超时（%1 ms；序号 %2，%3），%4</source>
+            <translation>Timed out waiting for the actuator to arrive (%1 ms; sequence %2, %3), %4</translation>
+        </message>
+        <message>
+            <source>周期交换的输入块状态字为 0（网关断总线或执行机构没上电），实际位置不可信</source>
+            <translation>The cyclic exchange input block status word is 0 (the gateway lost the bus or the actuator is not powered): the actual positions cannot be trusted</translation>
+        </message>
+        <message>
+            <source>周期交换的第 %1 根实轴实际位置解不出（地址 %2 起两个字，%3、%4；字序或格式配反时常见）</source>
+            <translation>The actual position of physical axis %1 in the cyclic exchange cannot be decoded (two words from address %2, %3, %4; common when the word order or format is mismatched)</translation>
+        </message>
+        <message>
+            <source>运动被中止：已置停止位（执行机构按约定停轴）</source>
+            <translation>Motion aborted: halt bit set (the actuator stops by convention)</translation>
+        </message>
+        <message>
+            <source>运动被中止，但置停止位失败：%1（执行机构可能还在走）</source>
+            <translation>Motion aborted, but setting the halt bit failed: %1 (the actuator may still be moving)</translation>
+        </message>
     </context>
     <context>
         <name>AsmDashboardRows</name>
@@ -2678,6 +2832,14 @@
         <message>
             <source>轮询到位</source>
             <translation>poll for in-position</translation>
+        </message>
+        <message>
+            <source>周期交换：通道 %1，输出块 %2 起、输入块 %3 起（%4，%5）</source>
+            <translation>Cyclic exchange: channel %1, output block from %2, input block from %3 (%4, %5)</translation>
+        </message>
+        <message>
+            <source>目标逆解成实轴下发</source>
+            <translation>the target is converted to physical axes by inverse kinematics before sending</translation>
         </message>
         <message>
             <source>还没拍过照：没有当前轴位，只写目标</source>
@@ -3385,6 +3547,10 @@
     <context>
         <name>AsmPlcMotion</name>
         <message>
+            <source>PLC 寄存器</source>
+            <translation>PLC registers</translation>
+        </message>
+        <message>
             <source>写 PLC 地址 %1 失败：%2</source>
             <translation>Writing PLC address %1 failed: %2</translation>
         </message>
@@ -3399,6 +3565,10 @@
         <message>
             <source>等 PLC 到位信号超时（地址 %1 应为 %2）</source>
             <translation>Timed out waiting for the PLC in-position signal (address %1 should be %2)</translation>
+        </message>
+        <message>
+            <source>PLC 运动输出接的是 %1 平台的实轴：要经平台换算才能当虚拟 XYθ 用</source>
+            <translation>The PLC motion output drives the physical axes of a %1 stage: it needs the stage conversion to act as virtual XYθ</translation>
         </message>
         <message>
             <source>PLC 运动输出有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
@@ -3423,6 +3593,22 @@
         <message>
             <source>写第 4 根实轴的运动目标失败：%1</source>
             <translation>Writing the motion target of the 4th physical axis failed: %1</translation>
+        </message>
+        <message>
+            <source>运动被中止：已撤回运动请求（PLC 是否停轴由 PLC 程序定），等平台停稳再操作</source>
+            <translation>Motion aborted: the motion request was withdrawn (whether the axes stop is up to the PLC program); wait for the stage to settle before operating</translation>
+        </message>
+        <message>
+            <source>运动被中止，但撤回运动请求失败：%1（PLC 可能还在走）</source>
+            <translation>Motion aborted, but withdrawing the motion request failed: %1 (the PLC may still be moving)</translation>
+        </message>
+        <message>
+            <source>%1；撤回运动请求也失败：%2（PLC 可能还在走）</source>
+            <translation>%1; withdrawing the motion request also failed: %2 (the PLC may still be moving)</translation>
+        </message>
+        <message>
+            <source>PLC 运动输出接的是 %1 平台的实轴：要经平台换算才能读虚拟轴位</source>
+            <translation>The PLC motion output drives the physical axes of a %1 stage: it needs the stage conversion to read virtual axis positions</translation>
         </message>
         <message>
             <source>PLC 运动输出有 %1 根实轴，要经平台换算才能读虚拟轴位</source>
@@ -3532,6 +3718,10 @@
         <message>
             <source>机械手 %1 ms 内没走到目标（最后读到 %2）</source>
             <translation>The robot did not reach the target within %1 ms (last read %2)</translation>
+        </message>
+        <message>
+            <source>机械手文本协议</source>
+            <translation>Robot text protocol</translation>
         </message>
         <message>
             <source>机械手没应答「%1」：%2</source>
@@ -3821,6 +4011,14 @@
     <context>
         <name>AsmSimStage</name>
         <message>
+            <source>仿真平台</source>
+            <translation>Simulated stage</translation>
+        </message>
+        <message>
+            <source>仿真平台接的是 %1 平台的实轴：要经平台换算才能当虚拟 XYθ 用</source>
+            <translation>The simulated stage holds the physical axes of a %1 stage: it needs the stage conversion to act as virtual XYθ</translation>
+        </message>
+        <message>
             <source>仿真平台有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
             <translation>The simulated stage has %1 physical axes, but the target sent has %2 (wrong axis count)</translation>
         </message>
@@ -3831,6 +4029,10 @@
         <message>
             <source>运动被中止</source>
             <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>仿真平台接的是 %1 平台的实轴：要经平台换算才能读虚拟轴位</source>
+            <translation>The simulated stage holds the physical axes of a %1 stage: it needs the stage conversion to read virtual axis positions</translation>
         </message>
         <message>
             <source>仿真平台有 %1 根实轴，要经平台换算才能读虚拟轴位</source>
@@ -3938,8 +4140,20 @@
             <translation>Robot</translation>
         </message>
         <message>
+            <source>%1有 %2 根实轴，%3 平台要 %4 根（轴数不对，运动输出接错了）</source>
+            <translation>%1 has %2 physical axes; a %3 stage needs %4 (wrong axis count, the motion output is miswired)</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
+        </message>
+        <message>
             <source>平台换算没有接实轴驱动</source>
             <translation>Stage conversion has no physical axis drive connected</translation>
+        </message>
+        <message>
+            <source>运动输出没有实轴驱动</source>
+            <translation>The motion output has no axis drive</translation>
         </message>
         <message>
             <source>机械手逆解：%1离基座 %2 mm，不在工作范围 %3–%4 mm 里（够不着）</source>
@@ -4982,6 +5196,10 @@
             <translation>robot motion output</translation>
         </message>
         <message>
+            <source>周期交换运动输出</source>
+            <translation>cyclic exchange motion output</translation>
+        </message>
+        <message>
             <source>PLC 命令字</source>
             <translation>PLC command word</translation>
         </message>
@@ -5161,8 +5379,16 @@
             <translation>Assembly station "%1", %2: acquisition sequence "%3" has no image called "%4": this position takes the first image "%6" of camera "%5"'s lane</translation>
         </message>
         <message>
+            <source>装配工位「%1」的%2：通道「%3」是从站，寄存器映像只有 %4 个字（地址 0–%5），放不下地址 %6 起的 %7 个字</source>
+            <translation>Assembly station "%1", %2: channel "%3" is a slave whose register image has only %4 words (addresses 0–%5); it cannot hold %7 words from address %6</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的仿真平台起始位姿转不到：%2</source>
             <translation>The simulated stage of assembly station "%1" cannot reach its start pose: %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出：%2</source>
+            <translation>Assembly station "%1" motion output: %2</translation>
         </message>
         <message>
             <source>装配工位「%1」的运动输出走机械手：%2</source>
@@ -5173,8 +5399,20 @@
             <translation>Motion output channel "%2" of assembly station "%1" is not in the solution</translation>
         </message>
         <message>
+            <source>运动输出（周期交换）</source>
+            <translation>motion output (cyclic exchange)</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的运动输出走 PLC，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道</source>
             <translation>The motion output of assembly station "%1" goes to a PLC, but channel "%2" does not read or write words (text / ASCII template channels only exchange text): configure a channel that reads and writes registers</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出走 PLC，可通道「%2」一次最多读写 %3 个字：读当前轴位要一次读完 %4 个字</source>
+            <translation>The motion output of assembly station "%1" goes to a PLC, but channel "%2" reads / writes at most %3 words at a time: reading the current axis positions needs %4 words in one go</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
         </message>
         <message>
             <source>装配工位「%1」的 PLC 命令字通道「%2」不在方案里</source>
@@ -5185,8 +5423,20 @@
             <translation>The PLC command word channel "%2" of assembly station "%1" does not read or write words (text / ASCII template channels only exchange text): configure a channel that reads and writes registers</translation>
         </message>
         <message>
+            <source>装配工位「%1」的 PLC 命令字通道「%2」一次最多读写 %3 个字：回复要一次写 %4 个字</source>
+            <translation>The PLC command word channel "%2" of assembly station "%1" reads / writes at most %3 words at a time: the reply needs %4 words in one write</translation>
+        </message>
+        <message>
+            <source>PLC 命令字</source>
+            <translation>PLC command word</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的机器人请求：%2</source>
             <translation>Robot requests of assembly station "%1": %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出（周期交换）：预置停止位写不进从站映像：%2</source>
+            <translation>The motion output (cyclic exchange) of assembly station "%1": priming the halt bit in the slave image failed: %2</translation>
         </message>
         <message>
             <source>动作进行中，跑完再改拍照位置表</source>
@@ -5255,6 +5505,14 @@
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出走周期交换，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道</source>
+            <translation>The motion output of assembly station "%1" uses cyclic exchange, but channel "%2" does not read or write words (text / ASCII template channels only exchange text): configure a channel that reads and writes registers</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出走周期交换，可通道「%2」一次最多读写 %3 个字：输入块要一次读完 %4 个字</source>
+            <translation>The motion output of assembly station "%1" uses cyclic exchange, but channel "%2" reads / writes at most %3 words at a time: the input block needs %4 words in one read</translation>
         </message>
         <message>
             <source>动作进行中，跑完再改卡槽</source>
@@ -5376,10 +5634,6 @@
             <translation>Linear drive only makes sense for an XYθ stage; the motion stage (%1) must use direct drive</translation>
         </message>
         <message>
-            <source>运控平台（%1）要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
-            <translation>The motion stage (%1) needs a motion output (simulated, PLC or robot): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
-        </message>
-        <message>
             <source>PLC 命令字触发与机器人请求不能同时开：一个装配工位只认一个外部触发来源（界面上的按钮不算）</source>
             <translation>PLC command word triggers and robot requests cannot both be on: an assembly station takes one external trigger source (buttons in the UI do not count)</translation>
         </message>
@@ -5464,12 +5718,48 @@
             <translation>Platform axis signs must be 1 or −1 (now X=%1, Y=%2, D=%3)</translation>
         </message>
         <message>
-            <source>运动输出方式「%1」不认识（none / sim / plc / robot）</source>
-            <translation>Unknown motion output kind "%1" (none / sim / plc / robot)</translation>
-        </message>
-        <message>
             <source>%1 的安装方式「%2」不认识（fixed / follow / followRot）</source>
             <translation>%1: mount "%2" is not recognised (fixed / follow / followRot)</translation>
+        </message>
+        <message>
+            <source>%1 的%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>周期交换输出块</source>
+            <translation>cyclic exchange output block</translation>
+        </message>
+        <message>
+            <source>周期交换输入块</source>
+            <translation>cyclic exchange input block</translation>
+        </message>
+        <message>
+            <source>运动输出与命令字触发（共用 PLC 通用映射）</source>
+            <translation>motion output and command word trigger (shared PLC general map)</translation>
+        </message>
+        <message>
+            <source>运动输出（PLC 通用映射）</source>
+            <translation>motion output (PLC general map)</translation>
+        </message>
+        <message>
+            <source>命令字触发（PLC 通用映射）</source>
+            <translation>command word trigger (PLC general map)</translation>
+        </message>
+        <message>
+            <source>通道「%1」上「%2」（地址 %3–%4）与「%5」（地址 %6–%7）重叠了：两边会互相改写对方的字，把其中一个的基址改开</source>
+            <translation>On channel "%1", "%2" (addresses %3–%4) overlaps "%5" (addresses %6–%7): each would overwrite the other's words; move one of the bases</translation>
+        </message>
+        <message>
+            <source>运动输出方式「%1」不认识（none / sim / plc / robot / cyclic）</source>
+            <translation>Unknown motion output "%1" (none / sim / plc / robot / cyclic)</translation>
+        </message>
+        <message>
+            <source>motion.cyclic.format「%1」不认识（i32k / f32）</source>
+            <translation>motion.cyclic.format "%1" is unknown (i32k / f32)</translation>
+        </message>
+        <message>
+            <source>motion.cyclic.wordOrder「%1」不认识（lowFirst / highFirst）</source>
+            <translation>motion.cyclic.wordOrder "%1" is unknown (lowFirst / highFirst)</translation>
         </message>
         <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
@@ -5560,6 +5850,10 @@
             <translation>Robot</translation>
         </message>
         <message>
+            <source>运控平台（%1）要有运动输出（仿真、PLC、机械手或周期交换）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
+            <translation>The motion stage (%1) needs a motion output (simulated, PLC, robot or cyclic exchange): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
+        </message>
+        <message>
             <source>超限值必须是有限数</source>
             <translation>Travel limits must be finite numbers</translation>
         </message>
@@ -5580,6 +5874,10 @@
             <translation>A robot (text protocol) motion output needs a robot motion stage (now %1)</translation>
         </message>
         <message>
+            <source>运动输出走周期交换时要填通道名</source>
+            <translation>A cyclic exchange motion output needs a channel name</translation>
+        </message>
+        <message>
             <source>运动输出的基址 %1 不合法</source>
             <translation>Invalid motion output base address %1</translation>
         </message>
@@ -5590,6 +5888,10 @@
         <message>
             <source>等到位超时 %1 ms 不合法</source>
             <translation>Invalid in-position timeout %1 ms</translation>
+        </message>
+        <message>
+            <source>运动输出的轮询周期 %1 ms 不合法（1–1000）</source>
+            <translation>Motion output polling period %1 ms is invalid (1–1000)</translation>
         </message>
         <message>
             <source>运动输出走机械手时等到位超时 %1 ms 太短：要比等应答的时限 %2 ms 至少多 %3 ms（应答之后机械手还要走）</source>
@@ -18433,6 +18735,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>The text channel to the robot controller</translation>
         </message>
         <message>
+            <source>输出块 %1–%2（视觉写：控制字、序号、目标），输入块 %3–%4（执行机构写：状态字、回显、故障码、实际位置）；实轴顺序 %5，每根两个字。序号与回显不同 = 新指令（执行机构收下时回显与到位位同一拍更新），回显等于序号且到位位为 1 = 这一笔到位；被停、超时、故障都置停止位（中止这一笔，清 0 不续走）。轮询周期在方案 motion.pollMs 里改</source>
+            <translation>Output block %1–%2 (vision writes: control word, sequence, targets), input block %3–%4 (actuator writes: status word, echo, fault code, actual positions); physical axis order %5, two words each. Sequence differing from echo = new command (the actuator updates the echo and the in-position bit in the same scan when it accepts), echo equal to sequence with the in-position bit at 1 = this move arrived; stop, timeout and fault all set the halt bit (aborts this move; clearing it does not resume). Polling period: motion.pollMs in the solution</translation>
+        </message>
+        <message>
             <source>料</source>
             <translation>Part</translation>
         </message>
@@ -18615,6 +18921,34 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>等到位行：控制器走到位后主动发一行到位关键字（之后再读一次位姿核对）；轮询到位：发读位姿命令，读回的位姿与目标差在门限内算到位</source>
             <translation>Wait for in-position line: the controller sends a line with the in-position keyword after arriving (then the pose is read once to confirm); Poll for in-position: send the read-pose command, and the move counts as arrived when the pose read back is within the thresholds of the target</translation>
+        </message>
+        <message>
+            <source>周期交换映射</source>
+            <translation>Cyclic exchange map</translation>
+        </message>
+        <message>
+            <source>输出块 </source>
+            <translation>Output block </translation>
+        </message>
+        <message>
+            <source>视觉写的那一块的基址 O：O+0 控制字（bit0 停止）、O+1 序号、O+2 起每根实轴目标两个字</source>
+            <translation>Base O of the block vision writes: O+0 control word (bit0 halt), O+1 sequence, from O+2 two words per axis target</translation>
+        </message>
+        <message>
+            <source>输入块 </source>
+            <translation>Input block </translation>
+        </message>
+        <message>
+            <source>执行机构写的那一块的基址 I：I+0 状态字（bit0 就绪、bit1 到位、bit2 故障、bit3 运动中）、I+1 回显序号、I+2 故障码、I+3 起每根实际位置两个字</source>
+            <translation>Base I of the block the actuator writes: I+0 status word (bit0 ready, bit1 in position, bit2 fault, bit3 moving), I+1 echo, I+2 fault code, from I+3 two words per actual position</translation>
+        </message>
+        <message>
+            <source>目标与实际位置的数值格式（长度 mm、角度度）：32 位浮点 = 现场总线的 REAL；× 1000 整数同 PLC 通用映射</source>
+            <translation>Number format of targets and actual positions (mm, degrees): 32-bit float = the fieldbus REAL; x1000 integer as in the PLC general map</translation>
+        </message>
+        <message>
+            <source>一个值占两个字时哪个字在前（照 PLC / 网关的手册选）</source>
+            <translation>Which word comes first when a value takes two words (pick per the PLC / gateway manual)</translation>
         </message>
         <message>
             <source>基准位</source>

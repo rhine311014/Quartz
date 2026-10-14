@@ -162,6 +162,7 @@ TEST_CASE("Q1-1 装配定义: 读入时类型不对点名报错——位置不�
     CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "fieldbus"}})"), &d, &strErr));
     CHECK(strErr.contains(QStringLiteral("fieldbus")));
     CHECK(strErr.contains(QStringLiteral("robot")));
+    CHECK(strErr.contains(QStringLiteral("cyclic")));   // 20261014 ZJH Q11a-T4 认得的种类表带上周期交换
     // 20261011 ZJH Q4-T2：UVW / θXY 收下了；缺轴平台（XY 等）照旧拒，并点名认得的三种
     CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"platform": {"type": "XY"}})"), &d, &strErr));
     CHECK(strErr.contains(QStringLiteral("XY")));
@@ -750,10 +751,10 @@ TEST_CASE("Q9a-T2 assembly def: robot motion validation — needs a text channel
     e = d;
     e.motion.robot.strMove = QStringLiteral("MOVE {x},{y}");   // 20261012 ZJH 协议坏了
     CHECK(why(e).contains(QStringLiteral("{rz}")));
-    // 20261012 ZJH 机械手平台没有运动输出：说法里列出三种
+    // 20261012 ZJH 机械手平台没有运动输出：说法里列出三种（20261014 ZJH Q11a-T4 加周期交换，四种）
     e = d;
     e.motion.eKind = AsmMotionKind::None;
-    CHECK(why(e).contains(QStringLiteral("仿真、PLC 或机械手")));
+    CHECK(why(e).contains(QStringLiteral("仿真、PLC、机械手或周期交换")));
 }
 
 // 20261012 ZJH Q9a-T4 机器人请求（方案 robotReq 段）
@@ -1153,4 +1154,148 @@ TEST_CASE("Q10a-T4 assembly sync section: absent by default, round trip when on,
         if (nCase == 3) e.sync.nPulseMs = 1001;
         CHECK_FALSE(e.validate(&strErr));
     }
+}
+
+// 20261014 ZJH Q11a-T2（裁定 Q11a-R8）：motion.pollMs 缺省 10、只在改过时写（老方案存一次逐字节不变）；1–1000 才合法
+TEST_CASE("Q11a-T2 assembly def: motion pollMs defaults to 10 and is written only when changed; 1-1000 validated") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "sim"}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.motion.nPollMs == 10);
+    CHECK_FALSE(d.toJson().value(QStringLiteral("motion")).toObject().contains(QStringLiteral("pollMs")));
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plc", "channel": "p", "pollMs": 25}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.motion.nPollMs == 25);
+    CHECK(d.toJson().value(QStringLiteral("motion")).toObject().value(QStringLiteral("pollMs")).toInt() == 25);
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plc", "pollMs": "fast"}})"), &d, &strErr));   // 20261014 ZJH 类型不对点名
+    CHECK(strErr.contains(QStringLiteral("pollMs")));
+    AssemblyDef v = twoPointDef();
+    for (const int n : {0, 1001, -5}) {
+        v.motion.nPollMs = n;
+        INFO(n);
+        CHECK(why(v).contains(QStringLiteral("轮询周期")));
+    }
+    for (const int n : {1, 1000}) {
+        v.motion.nPollMs = n;
+        INFO(n);
+        CHECK(why(v).isEmpty());
+    }
+}
+
+// 20261014 ZJH Q11a-T4（设计 docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md §3、§7）：周期交换段只在种类为 cyclic 时写；
+// 读写往返逐项不变；缺键取缺省（输出 200、输入 220、32 位浮点、低字在前）；格式 / 字序认不得点名并列出认得的
+TEST_CASE("Q11a-T4 assembly def: cyclic motion round trip, written only for kind cyclic; defaults when keys are missing; an unknown format or word order is named") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "cyclic", "channel": "gw",
+        "cyclic": {"out": 300, "in": 320, "format": "i32k", "wordOrder": "highFirst"}}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.motion.eKind == AsmMotionKind::Cyclic);
+    CHECK(d.motion.cyclic.nOutBase == 300);
+    CHECK(d.motion.cyclic.nInBase == 320);
+    CHECK(d.motion.cyclic.eFormat == AsmWordFormat::I32k);
+    CHECK(d.motion.cyclic.eOrder == AsmWordOrder::HighFirst);
+    const QJsonObject oMotion = d.toJson().value(QStringLiteral("motion")).toObject();
+    CHECK(oMotion.value(QStringLiteral("kind")).toString() == QStringLiteral("cyclic"));
+    const QJsonObject oCyc = oMotion.value(QStringLiteral("cyclic")).toObject();
+    CHECK(oCyc.value(QStringLiteral("out")).toInt() == 300);
+    CHECK(oCyc.value(QStringLiteral("in")).toInt() == 320);
+    CHECK(oCyc.value(QStringLiteral("format")).toString() == QStringLiteral("i32k"));
+    CHECK(oCyc.value(QStringLiteral("wordOrder")).toString() == QStringLiteral("highFirst"));
+    AssemblyDef d2;
+    REQUIRE(AssemblyDef::fromJson(d.toJson(), &d2, &strErr));
+    CHECK(d2.motion.cyclic == d.motion.cyclic);
+    CHECK(bytesOf(d2.toJson()) == bytesOf(d.toJson()));                   // 20261014 ZJH 存一次逐字不变
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "cyclic", "channel": "gw"}})"), &d, &strErr));
+    CHECK(d.motion.cyclic == AsmCyclicDef{});                             // 20261014 ZJH 缺省
+    CHECK(d.motion.cyclic.nOutBase == 200);
+    CHECK(d.motion.cyclic.eFormat == AsmWordFormat::F32);
+    REQUIRE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plc", "channel": "p", "cyclic": {"out": 5}}})"), &d, &strErr));
+    CHECK_FALSE(d.toJson().value(QStringLiteral("motion")).toObject().contains(QStringLiteral("cyclic")));   // 20261014 ZJH 别的种类不写
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "cyclic", "cyclic": {"format": "real"}}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("real")));
+    CHECK(strErr.contains(QStringLiteral("f32")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "cyclic", "cyclic": {"wordOrder": "big"}}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("big")));
+    CHECK(strErr.contains(QStringLiteral("highFirst")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "cyclic", "cyclic": {"out": "x"}}})"), &d, &strErr));
+    CHECK(strErr.contains(QStringLiteral("motion.cyclic.out")));
+}
+
+// 20261014 ZJH Q11a-T4：周期交换要通道名；两块不重叠；四轴 UVW 的块更长（三轴时紧挨着的两块到四轴就重叠）；任何平台都能配
+TEST_CASE("Q11a-T4 assembly def: cyclic motion validation — needs a channel, the blocks may not overlap, a four-axis UVW needs the longer blocks, any platform may use it") {
+    AssemblyDef v = twoPointDef();
+    v.motion.eKind = AsmMotionKind::Cyclic;
+    CHECK(why(v).contains(QStringLiteral("通道名")));
+    v.motion.strChannel = QStringLiteral("gw");
+    CHECK(why(v).isEmpty());
+    v.motion.cyclic.nInBase = v.motion.cyclic.nOutBase + 3;               // 20261014 ZJH 压住输出块
+    CHECK(why(v).contains(QStringLiteral("重叠")));
+    v.motion.cyclic.nInBase = v.motion.cyclic.nOutBase + 8;               // 20261014 ZJH 三轴输出块 8 个字：紧挨着
+    CHECK(why(v).isEmpty());
+    v.stage.eKind = quartz::align::StageKind::Uvw;                       // 20261014 ZJH 四轴 UVW：输出块 10 个字
+    v.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    v.platform.sign = quartz::align::AxisSign{1, 1, 1};                  // 20261014 ZJH 物理平台逻辑轴向 +1
+    CHECK(why(v).contains(QStringLiteral("重叠")));
+    v.motion.cyclic.nInBase = v.motion.cyclic.nOutBase + 10;
+    CHECK(why(v).isEmpty());                                             // 20261014 ZJH UVW 也能配（物理平台由组合根包换算）
+    v.motion.cyclic.nOutBase = 65530;                                    // 20261014 ZJH 输出块放不下
+    CHECK(why(v).contains(QStringLiteral("输出块")));
+}
+
+// 20261014 ZJH Q11a 评审 B-m4：周期交换的两块不压同一条通道上 PLC 命令字的映射区（[plc.base, +48 / 54)）；不同通道、紧挨着照过
+TEST_CASE("Q11a review B-m4 assembly def: the cyclic blocks may not overlap the PLC command word map on the same channel; another channel or touching is fine") {
+    AssemblyDef v = twoPointDef();
+    v.motion.eKind = AsmMotionKind::Cyclic;
+    v.motion.strChannel = QStringLiteral("PLC1");
+    v.plc.bEnabled = true;
+    v.plc.strChannel = QStringLiteral("PLC1");
+    v.plc.nBase = 100;                                                     // 20261014 ZJH 命令字映射 100–147
+    v.motion.cyclic.nOutBase = 140;                                        // 20261014 ZJH 输出块 140–147：压住
+    v.motion.cyclic.nInBase = 220;
+    const QString s = why(v);
+    CHECK(s.contains(QStringLiteral("重叠")));
+    CHECK(s.contains(QStringLiteral("周期交换输出块")));
+    CHECK(s.contains(QStringLiteral("命令字触发（PLC 通用映射）")));
+    CHECK(s.contains(QStringLiteral("PLC1")));
+    CHECK(s.contains(QStringLiteral("140")));
+    v.motion.cyclic.nOutBase = 148;                                        // 20261014 ZJH 紧挨着：照过
+    CHECK(why(v).isEmpty());
+    v.motion.cyclic.nInBase = 95;                                          // 20261014 ZJH 输入块 95–103：压住
+    CHECK(why(v).contains(QStringLiteral("周期交换输入块")));
+    v.plc.strChannel = QStringLiteral("PLC2");                             // 20261014 ZJH 不同通道：照过
+    CHECK(why(v).isEmpty());
+}
+
+// 20261014 ZJH Q11a 评审 A-M6：跨工位——周期交换的块与同一条通道上别的工位的块、PLC 通用映射不能叠，点名两个工位；PLC 通用映射之间不比
+TEST_CASE("Q11a review A-M6 word range claims across stations: cyclic blocks against another station's blocks or PLC map on the same channel are named; PLC maps are not compared with each other") {
+    AssemblyDef a = twoPointDef();
+    a.motion.eKind = AsmMotionKind::Cyclic;
+    a.motion.strChannel = QStringLiteral("PLC1");                          // 20261014 ZJH 输出 200–207、输入 220–228
+    AssemblyDef b = twoPointDef();
+    b.motion.eKind = AsmMotionKind::Cyclic;
+    b.motion.strChannel = QStringLiteral("PLC1");
+    b.motion.cyclic.nOutBase = 228;                                        // 20261014 ZJH 压住 a 的输入块最后一个字
+    b.motion.cyclic.nInBase = 300;
+    QString strErr;
+    CHECK_FALSE(asmCheckWordRangeClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配1 的周期交换输入块")));
+    CHECK(strErr.contains(QStringLiteral("装配2 的周期交换输出块")));
+    CHECK(strErr.contains(QStringLiteral("228")));
+    b.motion.cyclic.nOutBase = 229;                                        // 20261014 ZJH 紧挨着
+    CHECK(asmCheckWordRangeClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.motion.strChannel = QStringLiteral("PLC2");                          // 20261014 ZJH 不同通道：同址也行
+    b.motion.cyclic.nOutBase = 228;
+    CHECK(asmCheckWordRangeClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    // 20261014 ZJH 别的工位的 PLC 通用映射（运动输出与命令字同一通道同一基址：算一份）
+    AssemblyDef p = twoPointDef();
+    p.motion.eKind = AsmMotionKind::Plc;
+    p.motion.strChannel = QStringLiteral(" PLC1 ");                        // 20261014 ZJH 通道名去首尾空白再比
+    p.motion.nBase = 180;                                                  // 20261014 ZJH 180–227：压住 a 的输出块
+    p.plc.bEnabled = true;
+    p.plc.strChannel = QStringLiteral("PLC1");
+    p.plc.nBase = 180;
+    CHECK_FALSE(asmCheckWordRangeClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配3"), p}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配3 的运动输出与命令字触发（共用 PLC 通用映射）")));
+    // 20261014 ZJH PLC 通用映射之间不比（同一工位共用一份；跨工位同址是 Q11a 之前就有的口子，另议）
+    const AssemblyDef q = p;
+    CHECK(asmCheckWordRangeClaims({{QStringLiteral("装配3"), p}, {QStringLiteral("装配4"), q}}, &strErr));
 }

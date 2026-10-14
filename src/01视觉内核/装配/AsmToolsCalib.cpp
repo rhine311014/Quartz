@@ -304,13 +304,16 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         QString strMove;         // 20261011 ZJH 下发失败的原因
         if (!pMotion->moveAbsolute(target, s.nMoveMs, &bStop, &bTimeout, &strMove)) {
             *peErr = bStop.load() ? AsmErr::Aborted : (bTimeout ? AsmErr::MotionTimeout : AsmErr::Config);
-            // 20261012 ZJH Q9a 评审 A-I6：机械手被停的是「等」，它可能还在走——保留运动输出的原话，不说「平台停在第 N 步」
-            if (bStop.load() && def.stage.eKind == align::StageKind::Robot) {
+            // 20261012 ZJH Q9a 评审 A-I6：机械手被停的是「等」，它可能还在走——保留运动输出的原话，不说「平台停在第 N 步」。
+            // 20261014 ZJH Q11a-T2（裁定 Q11a-R6）：按运动输出停得住吗判，不按机械手构型——PLC 被停只撤运动请求，同样可能还在走
+            if (bStop.load() && !pMotion->driveInfo().bStopHalts) {
                 if (nGroupNo == 0) {   // 20261012 ZJH Q9b-T4 回起始位姿那一步
                     *pstrErr = QCoreApplication::translate("AsmToolsCalib", "标定走位在回起始位姿时被中止：%1").arg(strMove);
                 } else {
-                    *pstrErr = bMulti ? QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 组（%2）第 %3 步被中止：%4").arg(nGroupNo).arg(strGroupCams).arg(nGroupStep).arg(strMove)
-                                      : QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 步被中止：%2").arg(nThis).arg(strMove);
+                    // 20261014 ZJH Q11a 评审 B-m5：一次多参数替换（相机名、运动输出的原话里带 %N 时链式替换会串改）
+                    *pstrErr = bMulti ? QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 组（%2）第 %3 步被中止：%4")
+                                            .arg(QString::number(nGroupNo), strGroupCams, QString::number(nGroupStep), strMove)
+                                      : QCoreApplication::translate("AsmToolsCalib", "标定走位在第 %1 步被中止：%2").arg(QString::number(nThis), strMove);
                 }
             } else {
                 *pstrErr = bStop.load() ? strAborted : strMove;

@@ -20,6 +20,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>            // 20261012 ZJH Q9b-T4 std::make_shared（包一层运动输出）
+#include <optional>          // 20261014 ZJH Q11a-T2 被停的假运动可指定驱动自述
 
 using namespace quartz::assembly;
 using quartz::align::Axis3;
@@ -1331,7 +1332,10 @@ namespace {
 // 20261013 ZJH 第 N 次下发时置停止旗、这一下当被停（模拟走到一半按了停止）；其余照转给真正的运动输出
 class StopAtMotion final : public IAsmMotion {
 public:
-    StopAtMotion(std::shared_ptr<IAsmMotion> p, std::atomic_bool* pStopFlag, int nStopAt) : m_p(std::move(p)), m_pStopFlag(pStopFlag), m_nStopAt(nStopAt) {}
+    // 20261014 ZJH Q11a-T2：info 给了就报它（造「停不住」的运动输出），没给转交真正的运动输出
+    StopAtMotion(std::shared_ptr<IAsmMotion> p, std::atomic_bool* pStopFlag, int nStopAt, std::optional<AsmDriveInfo> info = std::nullopt)
+        : m_p(std::move(p)), m_pStopFlag(pStopFlag), m_nStopAt(nStopAt), m_info(std::move(info)) {}
+    AsmDriveInfo driveInfo() const override { return m_info ? *m_info : m_p->driveInfo(); }   // 20261014 ZJH Q11a-T2
     bool moveAbsolute(const Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override {
         if (++m_nMoves == m_nStopAt) {   // 20261013 ZJH 这一下被停
             m_pStopFlag->store(true);
@@ -1347,6 +1351,7 @@ private:
     std::atomic_bool* m_pStopFlag = nullptr;   // 20261013 ZJH 夹具的停止旗
     int m_nStopAt = 0;                      // 20261013 ZJH 第几次被停（1 起）
     int m_nMoves = 0;                       // 20261013 ZJH 下发了几次
+    std::optional<AsmDriveInfo> m_info;     // 20261014 ZJH Q11a-T2 指定的驱动自述（空 = 转交）
 };
 
 // 20261013 ZJH 两组走位的三个节点都通过
@@ -1515,7 +1520,8 @@ TEST_CASE("Q9b 评审 A-M6 回起始位姿那一下被停：说「在回起始�
         rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
         voidAllCalibs(rig);
         auto pMotion = std::make_shared<quartz::assembly::AsmStageMotion>(rig.pStage, rig.stage);   // 20261013 ZJH 同夹具：机械手经平台换算
-        rig.pRt->setMotion(std::make_shared<StopAtMotion>(pMotion, &rig.bStop, 14));               // 20261013 ZJH 第 2 组第 2 步
+        // 20261013 ZJH 第 2 组第 2 步。20261014 ZJH Q11a-T2：说法按运动输出停得住吗——夹具的仿真平台停得住，这里照真机械手说停不住
+        rig.pRt->setMotion(std::make_shared<StopAtMotion>(pMotion, &rig.bStop, 14, AsmDriveInfo{QStringLiteral("机械手文本协议"), false}));
         const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
         rig.bStop = false;
         const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
@@ -1618,4 +1624,24 @@ TEST_CASE("Q9c-T2 part cameras: calibrated through a calib point, the result is 
     CHECK(asmCalibTargets(noCal, &vec, &strWhy) == AsmErr::Config);
     CHECK(strWhy.contains(QStringLiteral("料盘")));
     CHECK(strWhy.contains(QStringLiteral("标定点")));
+}
+
+// 20261014 ZJH Q11a-T2（裁定 Q11a-R6）：标定走位被停的说法按运动输出停得住吗——停得住（仿真、周期交换）说停在哪一步；
+// 停不住（PLC 撤请求、机械手）保留运动输出的原话（可能还在走），与平台构型无关（原来按机械手构型判，XYθ 上的 PLC 也说停在第几步）
+TEST_CASE("Q11a-T2 a stopped calibration walk speaks by the drive's capability: a halting drive names the step, a non-halting one keeps the drive's own words") {
+    for (const bool bHalts : {true, false}) {
+        INFO("halts ", bHalts);
+        quartz::test::AsmStepRig rig(sceneUpDown, layoutUpDown(Axis3{-50.0, -0.4, 0.0}));   // 20261014 ZJH XYθ 平台
+        rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+        voidAllCalibs(rig);
+        rig.pRt->setMotion(std::make_shared<StopAtMotion>(rig.pStage, &rig.bStop, 14, AsmDriveInfo{QStringLiteral("test drive"), bHalts}));   // 20261014 ZJH 第 2 组第 2 步
+        const quartz::vision::RunReport rep = rig.run(AsmAction::Calibrate);
+        rig.bStop = false;
+        const auto* pWalk = quartz::test::asmNodeOf(rep, trunk::kCalibWalk);
+        REQUIRE(pWalk != nullptr);
+        INFO(pWalk->strErr.toStdString());
+        CHECK(pWalk->strErr.contains(QStringLiteral("第 2 组")));
+        CHECK(pWalk->strErr.contains(QStringLiteral("被中止")));
+        CHECK(pWalk->strErr.contains(QStringLiteral("fake: stopped while moving")) == !bHalts);   // 20261014 ZJH 停不住才带运动输出的原话
+    }
 }

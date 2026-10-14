@@ -399,7 +399,7 @@ struct AsmStepRig {
             scene.sign = quartz::align::AxisSign{1, 1, 1};   // 20261011 ZJH 逻辑轴向 +1：虚拟位姿就是平台坐标
             quartz::align::AxisVec start;                     // 20261011 ZJH 虚拟零位的实轴
             REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{}, &start) == quartz::align::AlignStatus::Ok);
-            pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef(), start);
+            pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef(), start, stage.eKind);   // 20261014 ZJH Q11a-T1 记住构型
         } else {
             pStage = std::make_shared<quartz::assembly::AsmSimStage>(quartz::assembly::AsmSimDef());
         }
@@ -434,8 +434,10 @@ struct AsmStepRig {
         }
         pRt->setPositionPort(pPort.get());
         if (bMotion) {
-            if (bPhys) pRt->setMotion(std::make_shared<quartz::assembly::AsmStageMotion>(pStage, stage));   // 20261011 ZJH Q4-T5 平台换算
-            else pRt->setMotion(pStage);
+            QString strMotionErr;   // 20261014 ZJH Q11a-T1 与组合根同一个装配口（原来这里抄了一遍 bPhys 规则）
+            std::shared_ptr<quartz::assembly::IAsmMotion> pMotion = quartz::assembly::asmMotionOf(pStage, stage, &strMotionErr);
+            REQUIRE_MESSAGE(pMotion != nullptr, strMotionErr.toStdString());
+            pRt->setMotion(pMotion);
         }
         pDir->add(pRt);
         quartz::vision::PluginHost host;

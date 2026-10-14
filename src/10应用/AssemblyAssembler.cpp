@@ -3,7 +3,10 @@
 #include "AcqSequenceRunner.h"    // 20261014 ZJH Q10c-T3 采集序列的执行模板（acqRunInputOf）
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
+#include "AsmCyclicMotion.h"      // 20261014 ZJH Q11a-T4 周期交换的实轴驱动
+#include "AsmPlcCodec.h"          // 20261014 ZJH Q11a-T2 plcmap：映射区占的字数（核从站映像）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
+#include "AsmPlcPoller.h"         // 20261014 ZJH Q11a 评审 A-M6：命令字单笔字数
 #include "AsmRobotDrive.h"        // 20261012 ZJH Q9a-T3 机械手文本协议的实轴驱动
 #include "AsmStageMotion.h"       // 20261011 ZJH Q4-T5 平台换算（UVW / θXY）
 #include "AsmSlots.h"             // 20261011 ZJH Q2a-T10 装配前对齐卡槽（记录工位重抄定位参数）
@@ -14,6 +17,7 @@
 #include "CommPool.h"             // comm::CommPool：通道池
 #include "Logger.h"               // QZ_LOG*
 #include "Paths.h"                // foundation::Paths::recipes：缺省配方根
+#include "SlaveChannel.h"         // 20261014 ZJH Q11a-T2 认出从站通道（映像字数 = 一次最多读写的字数）
 #include "SolutionAssembler.h"    // 装配器：工位、通道池、钩子
 #include "StationFrameSource.h"   // frameSourceOf：位置工位要相机来源
 #include "StationRunner.h"        // 运行器钩子
@@ -197,6 +201,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
     });
     std::vector<std::unique_ptr<Slot>> vecNew;   // 20261010 ZJH 这一代（全部成才换上）
     QMap<QString, AcqRunInput> mapAcq;           // 20261014 ZJH Q10c-T3 各装配工位引用的采集序列 → 执行模板（全部成才交给端口）
+    std::vector<std::pair<QString, std::shared_ptr<assembly::AsmCyclicMotion>>> vecPrime;   // 20261014 ZJH Q11a 评审 A-S1 从站上的周期交换（工位名, 驱动）：全部核过再预置停止位
     for (const vision::StationDef& st : sol.stations) {
         if (!vision::isAssemblyStation(st)) continue;
         auto pSlot = std::make_unique<Slot>();
@@ -281,6 +286,21 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         const align::StageParam stage = pSlot->def.stage;                      // 20261011 ZJH 物理平台
         const bool bPhys = stage.eKind != align::StageKind::Xyd;               // 20261011 ZJH 要不要换算
         const int nStageAxes = align::stageAxisCount(stage);                   // 20261011 ZJH 实轴根数（3 / 4）
+        // 20261014 ZJH Q11a-T2（裁定 Q11a-R8）：从站通道的寄存器映像要放得下 [nBase, nBase + nWords)——放不下时原来要到运行时写失败才知道。
+        // 主站通道不核（地址空间在 PLC 那边，Quartz 不知道）；放得下 / 不是从站返回真
+        auto slaveFits = [&](comm::ICommChannel* pCh, const QString& strChannel, const QString& strWhat, int nBase, int nWords) -> bool {
+            if (!dynamic_cast<comm::SlaveChannel*>(pCh)) return true;    // 20261014 ZJH 主站：不核
+            const int nImage = pCh->maxWordsPerRequest();                // 20261014 ZJH 从站映像字数
+            // 20261014 ZJH 评审 A-M1：比较不做「基址 + 字数」（基址接近 INT_MAX 时有符号溢出回绕会放行）
+            if (nBase >= 0 && nWords <= nImage && nBase <= nImage - nWords) return true;     // 20261014 ZJH 放得下
+            if (pErr) {   // 20261014 ZJH 调用方要原因才写
+                // 20261014 ZJH 评审 B-m5：用户填的名字与数一次多参数替换（名字里带 %N 时链式替换会被后一个 arg 吃掉）
+                *pErr = QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2：通道「%3」是从站，寄存器映像只有 %4 个字（地址 0–%5），放不下地址 %6 起的 %7 个字")
+                            .arg(st.strName, strWhat, strChannel, QString::number(nImage), QString::number(nImage - 1), QString::number(nBase), QString::number(nWords));
+            }
+            return false;   // 20261014 ZJH 放不下
+        };
+        const int nPlcSpan = nStageAxes == 4 ? assembly::plcmap::kSpan4 : assembly::plcmap::kSpan;   // 20261014 ZJH PLC 通用映射占的字数（四轴多扩展字）
         switch (pSlot->def.motion.eKind) {
         case assembly::AsmMotionKind::None:
             break;   // 20261010 ZJH 没有：闭环对位报配置错
@@ -295,7 +315,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                     return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的仿真平台起始位姿转不到：%2")
                                           .arg(st.strName, assembly::asmStageInverseError(stage, align::Pose{s.dX, s.dY, s.dD}, e)));
                 }
-                pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim, start);
+                pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim, start, stage.eKind);   // 20261014 ZJH Q11a-T1 记住构型
             } else {
                 pSlot->pSim = std::make_shared<assembly::AsmSimStage>(pSlot->def.motion.sim);
             }
@@ -314,8 +334,11 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                     }
                 });
             }
-            if (bPhys) pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pSlot->pSim, stage));   // 20261011 ZJH Q4-T5 平台换算
-            else pSlot->pRt->setMotion(pSlot->pSim);
+            // 20261014 ZJH Q11a-T1（裁定 Q11a-R2）：经唯一装配口——XYθ 直通、物理平台包换算、轴数不符拒（原来这里手抄 bPhys 分支）
+            std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pSlot->pSim, stage, &strErr);
+            // 20261014 ZJH 接不成：点名工位
+            if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
+            pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
             break;
         }
         case assembly::AsmMotionKind::Robot: {
@@ -327,7 +350,45 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pRobotIo = std::make_unique<TextLineIo>(pSlot->def.motion.strChannel);
             pSlot->pRobotIo->bind(pText);
             auto pDrive = std::make_shared<assembly::AsmRobotDrive>(pSlot->pRobotIo.get(), pSlot->def.motion.robot);
-            pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pDrive, stage));
+            std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pDrive, stage, &strErr);   // 20261014 ZJH Q11a-T1 唯一装配口
+            // 20261014 ZJH 接不成：点名工位
+            if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
+            pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
+            break;
+        }
+        case assembly::AsmMotionKind::Cyclic: {   // 20261014 ZJH 周期交换
+            // 20261014 ZJH Q11a-T4 周期交换（裁定 Q11a-R3）：字读写通道（主站或从站）→ 实轴驱动 → 唯一装配口（XYθ 也包一层恒等换算）
+            comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.motion.strChannel);
+            // 20261014 ZJH 通道不在方案里：点名
+            if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));
+            const int nInWords = assembly::cyclicmap::inWords(nStageAxes);   // 20261014 ZJH 输入块要一次读完（同一拍的状态、回显、位置）
+            // 20261014 ZJH 评审 B-m5：文本 / ASCII 模板通道与 PLC 那条同口径说「不读写字」；字读写通道一次读不完输入块另说
+            if (pCh->maxWordsPerRequest() <= 0) {
+                // 20261014 ZJH 文本 / ASCII 模板通道：拒
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走周期交换，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道")
+                                      .arg(st.strName, pSlot->def.motion.strChannel));
+            }
+            if (pCh->maxWordsPerRequest() < nInWords) {   // 20261014 ZJH 一次读不完输入块
+                // 20261014 ZJH 一次读不完输入块：拒、点名两个数
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走周期交换，可通道「%2」一次最多读写 %3 个字：输入块要一次读完 %4 个字")
+                                      .arg(st.strName, pSlot->def.motion.strChannel, QString::number(pCh->maxWordsPerRequest()), QString::number(nInWords)));
+            }
+            const QString strWhat = QCoreApplication::translate("AssemblyAssembler", "运动输出（周期交换）");   // 20261014 ZJH 报错点名
+            // 20261014 ZJH 从站：输出块要在映像里
+            if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nOutBase, assembly::cyclicmap::outWords(nStageAxes))) return false;
+            // 20261014 ZJH 从站：输入块要在映像里
+            if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nInBase, nInWords)) return false;
+            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);   // 20261014 ZJH 字读写适配器
+            pSlot->pMotionIo->bind(pCh);   // 20261014 ZJH 绑到这一次装配的通道
+            // 20261014 ZJH 周期交换驱动
+            auto pDrive = std::make_shared<assembly::AsmCyclicMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.cyclic, nStageAxes, pSlot->def.motion.nPollMs);
+            // 20261014 ZJH 评审 A-S1：从站映像每次装配都重建清零——全部核过之后把输出块头预置成 {停止, 序号 0}（序号 0 永远不算指令，停止位等第一笔下发时清）。
+            // 主站不写：输出块在 PLC / 网关那边，装配时不去动现场设备
+            if (dynamic_cast<comm::SlaveChannel*>(pCh)) vecPrime.push_back(std::make_pair(st.strName, pDrive));
+            std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pDrive, stage, &strErr);   // 20261014 ZJH 唯一装配口
+            // 20261014 ZJH 接不成：点名工位
+            if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
+            pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
             break;
         }
         case assembly::AsmMotionKind::Plc: {
@@ -338,12 +399,24 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                 return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走 PLC，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道")
                                       .arg(st.strName, pSlot->def.motion.strChannel));
             }
+            // 20261014 ZJH 评审 A-M6：单笔字数要够（四轴读当前轴位一次读完 B+4..49 共 46 个字）——上限配小了运行时每次读都失败
+            if (pCh->maxWordsPerRequest() < assembly::AsmPlcMotion::requestWords(nStageAxes)) {
+                // 20261014 ZJH 单笔字数不够：拒、点名两个数
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出走 PLC，可通道「%2」一次最多读写 %3 个字：读当前轴位要一次读完 %4 个字")
+                                      .arg(st.strName, pSlot->def.motion.strChannel, QString::number(pCh->maxWordsPerRequest()),
+                                           QString::number(assembly::AsmPlcMotion::requestWords(nStageAxes))));
+            }
+            // 20261014 ZJH 从站：映射区要在映像里
+            if (!slaveFits(pCh, pSlot->def.motion.strChannel, QCoreApplication::translate("AssemblyAssembler", "运动输出"), pSlot->def.motion.nBase, nPlcSpan)) return false;
             pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);
             pSlot->pMotionIo->bind(pCh);
             // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
-            auto pPlc = std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase, 10, nStageAxes);
-            if (bPhys) pSlot->pRt->setMotion(std::make_shared<assembly::AsmStageMotion>(pPlc, stage));
-            else pSlot->pRt->setMotion(pPlc);
+            // 20261014 ZJH Q11a-T1 记住构型；Q11a-T2 轮询周期按方案（原来写死 10 ms）
+            auto pPlc = std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase, pSlot->def.motion.nPollMs, nStageAxes, stage.eKind);
+            std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pPlc, stage, &strErr);   // 20261014 ZJH Q11a-T1 唯一装配口
+            // 20261014 ZJH 接不成：点名工位
+            if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
+            pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
             break;
         }
         }
@@ -357,6 +430,13 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                 return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的 PLC 命令字通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道")
                                       .arg(st.strName, pSlot->def.plc.strChannel));
             }
+            if (pCh->maxWordsPerRequest() < assembly::AsmPlcPoller::requestWords()) {   // 20261014 ZJH 评审 A-M6：同上（回复一次写 13 个字）
+                // 20261014 ZJH 单笔字数不够：拒、点名两个数
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的 PLC 命令字通道「%2」一次最多读写 %3 个字：回复要一次写 %4 个字")
+                                      .arg(st.strName, pSlot->def.plc.strChannel, QString::number(pCh->maxWordsPerRequest()),
+                                           QString::number(assembly::AsmPlcPoller::requestWords())));
+            }
+            if (!slaveFits(pCh, pSlot->def.plc.strChannel, QCoreApplication::translate("AssemblyAssembler", "PLC 命令字"), pSlot->def.plc.nBase, nPlcSpan)) return false;   // 20261014 ZJH Q11a-T2 同上
             pSlot->pPlcIo = std::make_unique<BvChannelWordIo>(pSlot->def.plc.strChannel);
             pSlot->pPlcIo->bind(pCh);
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
@@ -386,6 +466,16 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         for (const auto& p : vecNew) vecDefs.append(qMakePair(p->strStation, p->def));
         QString strClaimErr;   // 20261012 ZJH 哪条通道被谁和谁同时用
         if (!assembly::asmCheckTextChannelClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
+        // 20261014 ZJH Q11a 评审 A-M6：周期交换的两块与同一条字读写通道上别的映射区（别的工位的块、PLC 通用映射）不能重叠
+        if (!assembly::asmCheckWordRangeClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
+    }
+    // 20261014 ZJH Q11a 评审 A-S1：从站上的周期交换预置停止位（核都过了才写；写的是本机映像，失败只会是映像出了事）
+    for (const auto& p : vecPrime) {
+        QString strPrimeErr;   // 20261014 ZJH 写不进的原因
+        if (!p.second->primeHalt(&strPrimeErr)) {   // 20261014 ZJH 写 {停止, 序号 0}
+            // 20261014 ZJH 写不进：拒、点名工位
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出（周期交换）：预置停止位写不进从站映像：%2").arg(p.first, strPrimeErr));
+        }
     }
     // 20261010 ZJH 全部合格：换上、运行时进目录、开端口
     m_vecSlots = std::move(vecNew);

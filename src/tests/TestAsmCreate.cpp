@@ -1109,3 +1109,47 @@ TEST_CASE("Q10c review B-S1 wizard settings carry the acquisition sequences: mer
     CHECK_FALSE(reopened.validate(&strErr));
     CHECK(strErr.contains(QStringLiteral("复检光")));
 }
+
+// 20261014 ZJH Q11a-T5（设计 §6）：运动输出目录有周期交换（要字读写通道）；改设置把周期交换的映射带进方案、只改映射也算改了、审计文字带映射
+TEST_CASE("Q11a-T5 motion choices list cyclic exchange (needs a word channel); settings carry the cyclic map: merged, compared only for kind cyclic, audited") {
+    QVector<AsmChoice> vec = asmMotionChoices(true, false, false);
+    const AsmChoice* pCyc = nullptr;
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("cyclic")) pCyc = &c;
+    }
+    REQUIRE(pCyc != nullptr);
+    CHECK(pCyc->bAvailable);
+    vec = asmMotionChoices(false, true, true);                            // 20261014 ZJH 没有字读写通道：灰
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("cyclic")) CHECK_FALSE(c.bAvailable);
+    }
+    AssemblyDef a;
+    a.motion.eKind = AsmMotionKind::Cyclic;
+    a.motion.strChannel = QStringLiteral("gw");
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.motion.cyclic.eOrder = AsmWordOrder::HighFirst;                     // 20261014 ZJH 只改映射
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.motion.eKind = AsmMotionKind::Plc;                                  // 20261014 ZJH 不走周期交换时映射不算
+    b.motion.eKind = AsmMotionKind::Plc;
+    CHECK(sameAssemblySettings(a, b));
+    // 20261014 ZJH 改设置：映射进方案、审计带映射
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withCyc = wiz;
+    withCyc.motion.eKind = AsmMotionKind::Cyclic;
+    withCyc.motion.strChannel = QStringLiteral("gw");
+    withCyc.motion.cyclic.nOutBase = 300;
+    withCyc.motion.cyclic.nInBase = 320;
+    withCyc.motion.cyclic.eFormat = AsmWordFormat::I32k;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withCyc, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Cyclic);
+    CHECK(got.motion.cyclic == withCyc.motion.cyclic);                    // 20261014 ZJH 映射进了方案
+    CHECK(sameAssemblySettings(got, withCyc));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("周期交换(gw：输出 300 输入 320 i32k lowFirst)")));
+}

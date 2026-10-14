@@ -243,7 +243,7 @@ quartz::align::StageParam uvwStage(quartz::align::UvwLayout eLayout) {
 TEST_CASE("Q4-T3 仿真平台四根实轴：走到率逐轴插值、到位回调交实轴、轴数不对拒且不动") {
     AsmSimDef def;
     def.dGain = 0.5;                                          // 20261011 ZJH 每次走一半
-    AsmSimStage stage(def, axes({1.0, 2.0, 3.0, 4.0}));      // 20261011 ZJH 四根实轴起点
+    AsmSimStage stage(def, axes({1.0, 2.0, 3.0, 4.0}), quartz::align::StageKind::Uvw);   // 20261011 ZJH 四根实轴起点（20261014 ZJH Q11a-T1 四轴 UVW）
     CHECK(stage.axisCount() == 4);
     quartz::align::AxisVec moved;
     stage.setMovedFn([&moved](const quartz::align::AxisVec& a) { moved = a; });
@@ -289,7 +289,7 @@ TEST_CASE("Q4-T3 XYθ 仿真平台：moveAbsolute 与 moveAxes 同一套插值�
 TEST_CASE("Q4-T3 PLC 四根实轴：前三根写 B+40..45、第四根写 B+52..53（目标在请求之前）；读当前轴 B+4..9 + B+48..49") {
     AsmMemoryIo io;
     armPlcMotion4(io);
-    AsmPlcMotion motion(&io, kB, 1, 4);   // 20261011 ZJH 四根实轴
+    AsmPlcMotion motion(&io, kB, 1, 4, quartz::align::StageKind::Uvw);   // 20261011 ZJH 四根实轴（20261014 ZJH 评审 A-M2：任意轴数的构造构型必填）
     CHECK(motion.axisCount() == 4);
     bool bTimeout = false;
     QString strErr;
@@ -327,7 +327,7 @@ TEST_CASE("Q4-T3 平台换算：UVW 下发 = 逆解后的实轴、读轴 = 正�
     const quartz::align::StageParam stage = uvwStage(quartz::align::UvwLayout::X1X2Y);
     quartz::align::AxisVec start;   // 20261011 ZJH 起点：虚拟位姿 (0.5, −0.3, 0.2) 的实轴
     REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{0.5, -0.3, 0.2}, &start) == quartz::align::AlignStatus::Ok);
-    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, start);
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, start, stage.eKind);
     AsmStageMotion motion(pSim, stage);
     Axis3 cur;
     QString strErr;
@@ -354,7 +354,7 @@ TEST_CASE("Q4-T3 平台换算：UVW 下发 = 逆解后的实轴、读轴 = 正�
     // 20261011 ZJH 实轴读数与机构对不上（移动滑块：X1、X2 之差超出 114 mm）：读轴拒并点名读数
     quartz::align::StageParam moving = stage;
     moving.uvw.eSlider = quartz::align::UvwSlider::Moving;
-    auto pSim2 = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({100.0, -20.0, 0.0}));
+    auto pSim2 = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({100.0, -20.0, 0.0}), moving.eKind);
     AsmStageMotion motion2(pSim2, moving);
     CHECK_FALSE(motion2.currentAxis(&cur, &strErr));
     CHECK(strErr.contains(QStringLiteral("正解")));
@@ -364,7 +364,7 @@ TEST_CASE("Q4-T3 平台换算：UVW 下发 = 逆解后的实轴、读轴 = 正�
 TEST_CASE("Q4-T3 平台换算：θXY 往返；四轴 UVW 经 PLC 下发写四根") {
     quartz::align::StageParam dxy;
     dxy.eKind = quartz::align::StageKind::Dxy;   // 20261011 ZJH θ 在下、XY 在上（轴向 XYθ 出厂口径）
-    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({0.0, 0.0, 0.0}));
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({0.0, 0.0, 0.0}), dxy.eKind);
     AsmStageMotion motion(pSim, dxy);
     bool bTimeout = false;
     QString strErr;
@@ -382,7 +382,7 @@ TEST_CASE("Q4-T3 平台换算：θXY 往返；四轴 UVW 经 PLC 下发写四根
     // 20261011 ZJH 四轴 UVW 经 PLC：四根都写
     AsmMemoryIo io;
     armPlcMotion4(io);
-    auto pPlc = std::make_shared<AsmPlcMotion>(&io, kB, 1, 4);
+    auto pPlc = std::make_shared<AsmPlcMotion>(&io, kB, 1, 4, quartz::align::StageKind::Uvw);
     AsmStageMotion m4(pPlc, uvwStage(quartz::align::UvwLayout::X1X2Y1Y2));
     REQUIRE_MESSAGE(m4.moveAbsolute(Axis3{1.2, -0.7, 0.3}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
     quartz::align::AxisVec want;
@@ -403,7 +403,7 @@ TEST_CASE("Q4R-A5 四轴读数矛盾的报错点名矛盾的那对轴与差值�
     REQUIRE(quartz::align::stageInverse(stage, quartz::align::Pose{0.5, -0.3, 0.2}, &ax) == quartz::align::AlignStatus::Ok);
     REQUIRE(ax.nCount == 4);
     ax.arrV[3] += 0.08;   // 20261012 ZJH Y2 比由其余三根推出的值大 0.08 mm（门限 0.05）
-    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, ax);
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, ax, stage.eKind);
     AsmStageMotion m(pSim, stage);
     Axis3 a;
     QString strErr;
@@ -417,18 +417,18 @@ TEST_CASE("Q4R-A7 仿真平台构造时把实轴根数夹进 1–4（越界的�
     quartz::align::AxisVec bad;
     bad.nCount = 7;
     bad.arrV = {1.0, 2.0, 3.0, 4.0};
-    AsmSimStage s(AsmSimDef{}, bad);
+    AsmSimStage s(AsmSimDef{}, bad, quartz::align::StageKind::Uvw);
     CHECK(s.axisCount() == 4);
     quartz::align::AxisVec none;
     none.nCount = -2;
-    AsmSimStage s0(AsmSimDef{}, none);
+    AsmSimStage s0(AsmSimDef{}, none, quartz::align::StageKind::Uvw);
     CHECK(s0.axisCount() == 1);
 }
 
 TEST_CASE("Q4R-A11 四轴 PLC 读当前轴一次读完 B+4..49（同一帧），不分两次读") {
     AsmMemoryIo io;
     armPlcMotion4(io);
-    AsmPlcMotion motion(&io, kB, 1, 4);
+    AsmPlcMotion motion(&io, kB, 1, 4, quartz::align::StageKind::Uvw);   // 20261014 ZJH 评审 A-M2：构型必填
     bool bTimeout = false;
     QString strErr;
     REQUIRE_MESSAGE(motion.moveAxes(axes({1.5, -2.25, 0.125, 7.5}), 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
@@ -450,7 +450,7 @@ TEST_CASE("Q9a-T1 stage motion: robot — the drive gets sign times pose (contro
     robot.eKind = quartz::align::StageKind::Robot;   // 20261012 ZJH 缺省轴向 (+1, −1, −1)、基座在控制器原点
     robot.robot.dRMin = 100.0;
     robot.robot.dRMax = 400.0;
-    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({200.0, 0.0, 0.0}));   // 20261012 ZJH 仿真平台存控制器 X / Y / Rz
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({200.0, 0.0, 0.0}), robot.eKind);   // 20261012 ZJH 仿真平台存控制器 X / Y / Rz
     AsmStageMotion motion(pSim, robot);
     Axis3 cur;
     QString strErr;
@@ -475,4 +475,197 @@ TEST_CASE("Q9a-T1 stage motion: robot — the drive gets sign times pose (contro
     CHECK(strErr.contains(QStringLiteral("500.000")));
     CHECK(strErr.contains(QStringLiteral("100–400")));
     CHECK(pSim->moveCount() == nMoves);
+}
+
+// ============================================================================
+// 20261014 ZJH Q11a-T1 契约与构型守卫（设计 docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md §1–§2，裁定 Q11a-R1 / R2，Q4 A-7）
+// ============================================================================
+
+// 20261014 ZJH 三根实轴的物理构型上的仿真 / PLC 驱动，直接当虚拟 XYθ 用被拒——原来只核轴数 = 3 就照收，把虚拟位姿当实轴下发、把实轴读数当虚拟位姿交回；
+// 实轴接口照常；XYθ 照旧直接用
+TEST_CASE("Q11a-T1 sim and PLC drives remember their stage kind: behind a non-XYtheta stage they refuse the virtual XYD interface, the axis interface still works") {
+    QString strErr;
+    bool bTimeout = false;
+    Axis3 a;
+    for (const quartz::align::StageKind e : {quartz::align::StageKind::Dxy, quartz::align::StageKind::Uvw, quartz::align::StageKind::Robot}) {
+        INFO("kind " << static_cast<int>(e));
+        AsmSimStage sim(AsmSimDef{}, axes({0.0, 0.0, 0.0}), e);
+        CHECK(sim.stageKind() == e);
+        CHECK_FALSE(sim.moveAbsolute(Axis3{1.0, 2.0, 3.0}, 1000, nullptr, &bTimeout, &strErr));
+        CHECK(strErr.contains(QStringLiteral("平台换算")));
+        CHECK(strErr.contains(asmStageKindNameOf(e)));                     // 20261014 ZJH 点名构型
+        CHECK(sim.moveCount() == 0);                                       // 20261014 ZJH 没动
+        CHECK_FALSE(sim.currentAxis(&a, &strErr));
+        CHECK(strErr.contains(QStringLiteral("平台换算")));
+        REQUIRE(sim.moveAxes(axes({1.0, 2.0, 3.0}), 1000, nullptr, &bTimeout, &strErr));   // 20261014 ZJH 实轴接口照常
+        CHECK(sim.axes().arrV[2] == 3.0);
+        AsmMemoryIo io;
+        armPlcMotion(io);
+        AsmPlcMotion plc(&io, kB, 1, 3, e);
+        CHECK_FALSE(plc.moveAbsolute(Axis3{1.0, 2.0, 3.0}, 1000, nullptr, &bTimeout, &strErr));
+        CHECK(strErr.contains(QStringLiteral("平台换算")));
+        CHECK(io.writeLog().isEmpty());                                    // 20261014 ZJH 一个字都不写
+        CHECK_FALSE(plc.currentAxis(&a, &strErr));
+        CHECK(io.reads() == 0);                                            // 20261014 ZJH 也不读
+        REQUIRE_MESSAGE(plc.moveAxes(axes({1.0, 2.0, 3.0}), 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());   // 20261014 ZJH 实轴接口照常
+    }
+    AsmSimStage xyd(AsmSimDef{});                                          // 20261014 ZJH XYθ：照旧直接当虚拟接口
+    REQUIRE_MESSAGE(xyd.moveAbsolute(Axis3{1.0, 2.0, 3.0}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    REQUIRE(xyd.currentAxis(&a, &strErr));
+    CHECK(a.dD == 3.0);
+    AsmMemoryIo io;
+    armPlcMotion(io);
+    AsmPlcMotion plc(&io, kB, 1);
+    REQUIRE_MESSAGE(plc.moveAbsolute(Axis3{1.0, 2.0, 3.0}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    REQUIRE(plc.currentAxis(&a, &strErr));
+    CHECK(a.dY == 2.0);
+}
+
+// 20261014 ZJH 唯一装配口：驱动空 / 实轴根数与构型不符拒并点名；XYθ 时仿真 / PLC 驱动交回它自己（老路径逐字节不变）；物理平台包换算
+TEST_CASE("Q11a-T1 asmMotionOf: no drive or a wrong axis count is refused by name; XYtheta hands back the drive itself; a physical stage gets the stage motion") {
+    QString strErr;
+    quartz::align::StageParam xyd;                                          // 20261014 ZJH 缺省 XYθ
+    CHECK(asmMotionOf(nullptr, xyd, &strErr) == nullptr);
+    CHECK_FALSE(strErr.isEmpty());
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{});
+    std::shared_ptr<IAsmMotion> pDirect = asmMotionOf(pSim, xyd, &strErr);
+    REQUIRE(pDirect != nullptr);
+    CHECK(pDirect.get() == static_cast<IAsmMotion*>(pSim.get()));          // 20261014 ZJH 就是它自己
+    const quartz::align::StageParam uvw4 = uvwStage(quartz::align::UvwLayout::X1X2Y1Y2);   // 20261014 ZJH 四轴 UVW
+    strErr.clear();
+    CHECK(asmMotionOf(pSim, uvw4, &strErr) == nullptr);                    // 20261014 ZJH 三根实轴的驱动接四轴平台
+    CHECK(strErr.contains(QStringLiteral("3 根")));
+    CHECK(strErr.contains(QStringLiteral("4 根")));
+    CHECK(strErr.contains(QStringLiteral("仿真平台")));                    // 20261014 ZJH 点名驱动种类
+    quartz::align::StageParam dxy;
+    dxy.eKind = quartz::align::StageKind::Dxy;
+    auto pSimDxy = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({0.0, 0.0, 0.0}), dxy.eKind);
+    std::shared_ptr<IAsmMotion> pWrapped = asmMotionOf(pSimDxy, dxy, &strErr);
+    REQUIRE(pWrapped != nullptr);
+    CHECK(dynamic_cast<AsmStageMotion*>(pWrapped.get()) != nullptr);       // 20261014 ZJH 包了换算
+    bool bTimeout = false;
+    REQUIRE_MESSAGE(pWrapped->moveAbsolute(Axis3{3.0, 4.0, 90.0}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    CHECK(pSimDxy->axes().arrV[0] == doctest::Approx(4.0));                // 20261014 ZJH 下发的是逆解后的实轴（同 Q4-T3 那条）
+}
+
+// 20261014 ZJH 平台换算构造时核轴数：不符时下发与读轴都拒、点名，一笔都不下发（防御：只经 asmMotionOf 装配时到不了）
+TEST_CASE("Q11a-T1 stage motion with a drive of the wrong axis count refuses every call by name and never moves") {
+    auto pSim = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({0.0, 0.0, 0.0}), quartz::align::StageKind::Uvw);   // 20261014 ZJH 三根
+    AsmStageMotion motion(pSim, uvwStage(quartz::align::UvwLayout::X1X2Y1Y2));   // 20261014 ZJH 四轴构型
+    QString strErr;
+    bool bTimeout = true;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{0.1, 0.0, 0.0}, 1000, nullptr, &bTimeout, &strErr));
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("运动输出接错了")));   // 20261014 ZJH 平台换算自己说的（驱动的「轴数不对」不算）
+    CHECK(pSim->moveCount() == 0);
+    Axis3 a;
+    strErr.clear();
+    CHECK_FALSE(motion.currentAxis(&a, &strErr));
+    CHECK(strErr.contains(QStringLiteral("运动输出接错了")));
+}
+
+// 20261014 ZJH 驱动自述：仿真停得住、PLC 与机械手停不住；平台换算转交驱动；接口缺省（用例里的假运动）种类空、停不住
+TEST_CASE("Q11a-T1 drive info: the sim halts on stop, PLC and robot do not; the stage motion forwards its drive; the interface default is unknown and not halting") {
+    AsmSimStage sim(AsmSimDef{});
+    CHECK(sim.driveInfo().bStopHalts);
+    CHECK_FALSE(sim.driveInfo().strKind.isEmpty());
+    AsmMemoryIo io;
+    AsmPlcMotion plc(&io, kB, 1);
+    CHECK_FALSE(plc.driveInfo().bStopHalts);
+    CHECK(plc.driveInfo().strKind.contains(QStringLiteral("PLC")));
+    auto pSimDxy = std::make_shared<AsmSimStage>(AsmSimDef{}, axes({0.0, 0.0, 0.0}), quartz::align::StageKind::Dxy);
+    quartz::align::StageParam dxy;
+    dxy.eKind = quartz::align::StageKind::Dxy;
+    AsmStageMotion motion(pSimDxy, dxy);
+    CHECK(motion.driveInfo().bStopHalts);                                  // 20261014 ZJH 转交仿真平台
+    CHECK(motion.driveInfo().strKind == sim.driveInfo().strKind);
+    struct Bare final : IAsmMotion {                                       // 20261014 ZJH 只实现两个纯虚的假运动
+        bool moveAbsolute(const Axis3&, int, const std::atomic_bool*, bool*, QString*) override { return true; }
+        bool currentAxis(Axis3*, QString*) override { return true; }
+    } bare;
+    CHECK(bare.driveInfo().strKind.isEmpty());
+    CHECK_FALSE(bare.driveInfo().bStopHalts);
+}
+
+// 20261014 ZJH Q11a-T2（裁定 Q11a-R6）：PLC 运动走的途中被停——请求撤回 0，原话说清「撤请求不等于停轴」（原来只说「运动被中止」）
+TEST_CASE("Q11a-T2 PLC motion stopped while waiting: the request goes back to 0 and the message says the PLC decides whether the axes stop") {
+    AsmMemoryIo io;
+    armPlcMotion(io, false);                                               // 20261014 ZJH 永远不到位
+    AsmPlcMotion motion(&io, kB, 1);
+    std::atomic_bool bStop{false};
+    std::thread th([&bStop] { QThread::msleep(60); bStop.store(true); });  // 20261014 ZJH 等的途中按停
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 3000, &bStop, &bTimeout, &strErr));
+    th.join();
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("撤回")));
+    CHECK(strErr.contains(QStringLiteral("PLC 程序")));
+    CHECK(io.peek(kB + plcmap::kMoveReq) == 0);                            // 20261014 ZJH 请求撤回了
+}
+
+// 20261014 ZJH 评审 A-I4 / B-I1：PLC 运动被停、撤请求那一笔也写失败——不说「已撤回」，如实说「撤回失败、PLC 可能还在走」，请求字还是 1
+TEST_CASE("Q11a review PLC motion: stopped while the request reset fails says the reset failed and the PLC may still be moving") {
+    std::atomic_bool bStop{false};
+    AsmMemoryIo io;
+    io.setHook([&bStop](AsmMemoryIo& m, int nAddr, const QVector<quint16>& vec) {
+        if (nAddr != kB + plcmap::kMoveReq || vec.value(0) != 1) return;   // 20261014 ZJH 只看抬请求那一笔
+        bStop.store(true);                                                  // 20261014 ZJH 抬了请求就按停
+        m.setFailWrite(true);                                               // 20261014 ZJH 之后的写（撤请求）都失败
+    });
+    AsmPlcMotion motion(&io, kB, 1);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 3000, &bStop, &bTimeout, &strErr));
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("撤回运动请求失败")));
+    CHECK(strErr.contains(QStringLiteral("可能还在走")));
+    CHECK_FALSE(strErr.contains(QStringLiteral("已撤回")));
+    CHECK(io.peek(kB + plcmap::kMoveReq) == 1);                            // 20261014 ZJH 请求还悬着（撤不下来）
+}
+
+// 20261014 ZJH 评审 A-I4：超时优先——等到位超时之后、撤请求那一刻恰好按了停，仍按超时说（原来先看停止旗，报成「被中止」）；
+// 超时且撤请求也失败：两个原因都说
+TEST_CASE("Q11a review PLC motion: a timeout is reported as a timeout even when stop is pressed right after; a timeout with a failed reset names both") {
+    std::atomic_bool bStop{false};
+    AsmMemoryIo io;
+    io.setHook([&bStop](AsmMemoryIo&, int nAddr, const QVector<quint16>& vec) {
+        if (nAddr == kB + plcmap::kMoveReq && vec.value(0) == 0) bStop.store(true);   // 20261014 ZJH 撤请求那一刻按停
+    });
+    AsmPlcMotion motion(&io, kB, 1);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 60, &bStop, &bTimeout, &strErr));   // 20261014 ZJH 永远不到位
+    CHECK(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("超时")));
+    CHECK_FALSE(strErr.contains(QStringLiteral("中止")));
+    CHECK(io.peek(kB + plcmap::kMoveReq) == 0);
+    bStop = false;
+    io.setHook([](AsmMemoryIo& m, int nAddr, const QVector<quint16>& vec) {
+        if (nAddr == kB + plcmap::kMoveReq && vec.value(0) == 1) m.setFailWrite(true);   // 20261014 ZJH 抬了请求之后的写都失败
+    });
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 60, &bStop, &bTimeout, &strErr));
+    CHECK(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("超时")));
+    CHECK(strErr.contains(QStringLiteral("撤回运动请求也失败")));
+    CHECK(strErr.contains(QStringLiteral("可能还在走")));
+}
+
+// 20261014 ZJH 评审 A-M3：轮询周期 1000 ms 时停止旗也在一片（≤ 50 ms）之内见效（原来整段睡，停止慢 1 s）
+TEST_CASE("Q11a review PLC motion: with a 1000 ms poll period a stop is seen within a slice") {
+    AsmMemoryIo io;
+    armPlcMotion(io, false);                                               // 20261014 ZJH 永远不到位
+    AsmPlcMotion motion(&io, kB, 1000);
+    std::atomic_bool bStop{false};
+    std::thread th([&bStop] { QThread::msleep(100); bStop.store(true); });
+    bool bTimeout = false;
+    QString strErr;
+    QElapsedTimer t;
+    t.start();
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 10000, &bStop, &bTimeout, &strErr));
+    const qint64 nMs = t.elapsed();
+    th.join();
+    CHECK(nMs < 600);                                                      // 20261014 ZJH 整段睡要 ≥ 1000 ms
+    CHECK_FALSE(bTimeout);
+    CHECK(strErr.contains(QStringLiteral("撤回")));
 }

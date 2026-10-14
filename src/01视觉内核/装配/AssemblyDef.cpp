@@ -15,6 +15,72 @@ namespace quartz::assembly {
 namespace {
 
 // 20261010 ZJH 报错：写进 pErr（调用方可能不要原因，传空指针）
+bool fail(QString* pErr, const QString& strWhy);
+
+// 20261014 ZJH Q11a 评审 A-M6 / B-m4：映射区占用核对（asmCheckWordRangeClaims 的实现；定义按指针传，validate 自检时不拷整份定义）
+bool checkWordClaims(const QVector<QPair<QString, const AssemblyDef*>>& vecDefs, QString* pErr) {
+    // 20261014 ZJH 一块映射区：通道、[起, 止)、给人看的用处、是不是周期交换的块（地址用 64 位：没校验过的定义里基址可能接近 INT_MAX）
+    struct Claim {
+        QString strChannel;          // 20261014 ZJH 通道名（去首尾空白）
+        qint64  nBegin = 0;          // 20261014 ZJH 起始地址
+        qint64  nEnd = 0;            // 20261014 ZJH 结束地址（不含）
+        QString strUse;              // 20261014 ZJH 用处：「装配1 的周期交换输出块」
+        bool    bCyclic = false;     // 20261014 ZJH 周期交换的块（至少一边是它才比）
+    };
+    QVector<Claim> vec;   // 20261014 ZJH 全部映射区
+    for (const auto& p : vecDefs) {   // 20261014 ZJH 逐个工位登记映射区
+        const AssemblyDef& d = *p.second;                                          // 20261014 ZJH 这个装配工位
+        const int nAxes = align::stageAxisCount(d.stage);                          // 20261014 ZJH 实轴根数
+        const qint64 nSpan = nAxes == 4 ? plcmap::kSpan4 : plcmap::kSpan;          // 20261014 ZJH PLC 通用映射占的字数
+        // 20261014 ZJH 用处的说法：工位名空（定义自检）时不带工位名
+        const auto useOf = [&p](const QString& strWhat) {
+            // 20261014 ZJH 工位名空：不带工位名
+            return p.first.isEmpty() ? strWhat : QCoreApplication::translate("AssemblyDef", "%1 的%2").arg(p.first, strWhat);
+        };
+        if (d.motion.eKind == AsmMotionKind::Cyclic) {   // 20261014 ZJH 周期交换：输出块、输入块
+            const QString strCh = d.motion.strChannel.trimmed();   // 20261014 ZJH 字读写通道
+            const qint64 nOut = d.motion.cyclic.nOutBase;          // 20261014 ZJH 输出块基址
+            const qint64 nIn = d.motion.cyclic.nInBase;            // 20261014 ZJH 输入块基址
+            // 20261014 ZJH 输出块
+            vec.append(Claim{strCh, nOut, nOut + cyclicmap::outWords(nAxes), useOf(QCoreApplication::translate("AssemblyDef", "周期交换输出块")), true});
+            // 20261014 ZJH 输入块
+            vec.append(Claim{strCh, nIn, nIn + cyclicmap::inWords(nAxes), useOf(QCoreApplication::translate("AssemblyDef", "周期交换输入块")), true});
+        }
+        const bool bPlcMotion = d.motion.eKind == AsmMotionKind::Plc;   // 20261014 ZJH 运动输出走 PLC 通用映射
+        const bool bPlcCmd = d.plc.bEnabled;                            // 20261014 ZJH PLC 命令字触发
+        const QString strMotionCh = d.motion.strChannel.trimmed();      // 20261014 ZJH 运动输出的通道
+        const QString strCmdCh = d.plc.strChannel.trimmed();            // 20261014 ZJH 命令字的通道
+        if (bPlcMotion && bPlcCmd && strMotionCh == strCmdCh && d.motion.nBase == d.plc.nBase) {   // 20261014 ZJH 共用一份映射：算一块
+            // 20261014 ZJH 一块（用处说两者共用）
+            vec.append(Claim{strCmdCh, d.plc.nBase, d.plc.nBase + nSpan,
+                             useOf(QCoreApplication::translate("AssemblyDef", "运动输出与命令字触发（共用 PLC 通用映射）")), false});
+        } else {
+            if (bPlcMotion) {   // 20261014 ZJH 运动输出单用一份
+                // 20261014 ZJH 登记运动输出的映射
+                vec.append(Claim{strMotionCh, d.motion.nBase, d.motion.nBase + nSpan, useOf(QCoreApplication::translate("AssemblyDef", "运动输出（PLC 通用映射）")), false});
+            }
+            if (bPlcCmd) {      // 20261014 ZJH 命令字单用一份
+                // 20261014 ZJH 登记命令字的映射
+                vec.append(Claim{strCmdCh, d.plc.nBase, d.plc.nBase + nSpan, useOf(QCoreApplication::translate("AssemblyDef", "命令字触发（PLC 通用映射）")), false});
+            }
+        }
+    }
+    for (int i = 0; i < vec.size(); ++i) {   // 20261014 ZJH 两两比
+        for (int j = i + 1; j < vec.size(); ++j) {   // 20261014 ZJH 与后面的每一块比
+            const Claim& a = vec.at(i);   // 20261014 ZJH 先登记的一块
+            const Claim& b = vec.at(j);   // 20261014 ZJH 后登记的一块
+            if (!a.bCyclic && !b.bCyclic) continue;                                  // 20261014 ZJH PLC 通用映射之间不比
+            if (a.strChannel.isEmpty() || a.strChannel != b.strChannel) continue;    // 20261014 ZJH 不同通道（空名由别的检查管）
+            if (a.nEnd <= b.nBegin || b.nEnd <= a.nBegin) continue;                  // 20261014 ZJH 不重叠
+            // 20261014 ZJH 叠了：点名通道、两个用处与地址（一次多参数替换：通道名、工位名是用户填的）
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "通道「%1」上「%2」（地址 %3–%4）与「%5」（地址 %6–%7）重叠了：两边会互相改写对方的字，把其中一个的基址改开")
+                                  .arg(a.strChannel, a.strUse, QString::number(a.nBegin), QString::number(a.nEnd - 1), b.strUse, QString::number(b.nBegin),
+                                       QString::number(b.nEnd - 1)));
+        }
+    }
+    return true;   // 20261014 ZJH 两两不叠
+}
+
 bool fail(QString* pErr, const QString& strWhy) {
     if (pErr) *pErr = strWhy;   // 20261010 ZJH 写出原因
     return false;               // 20261010 ZJH 统一返回失败，调用处一行 return fail(...)
@@ -93,6 +159,7 @@ QString motionKey(AsmMotionKind e) {
     case AsmMotionKind::Sim: return QStringLiteral("sim");     // 20261010 ZJH 仿真平台
     case AsmMotionKind::Plc: return QStringLiteral("plc");     // 20261010 ZJH PLC 寄存器
     case AsmMotionKind::Robot: return QStringLiteral("robot"); // 20261012 ZJH Q9a 机械手文本协议
+    case AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
     }
     return QStringLiteral("none");   // 20261010 ZJH 越界值（不会出现）：按没有写
 }
@@ -410,10 +477,13 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     else if (strKind == QStringLiteral("sim")) m.eKind = AsmMotionKind::Sim;
     else if (strKind == QStringLiteral("plc")) m.eKind = AsmMotionKind::Plc;
     else if (strKind == QStringLiteral("robot")) m.eKind = AsmMotionKind::Robot;
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc / robot）").arg(strKind));
+    else if (strKind == QStringLiteral("cyclic")) m.eKind = AsmMotionKind::Cyclic;   // 20261014 ZJH Q11a 周期交换
+    // 20261014 ZJH 认不得：点名、列出认得的五种
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc / robot / cyclic）").arg(strKind));
     if (!readString(o, QStringLiteral("channel"), QStringLiteral("motion.channel"), &m.strChannel, pErr)) return false;
     if (!readInt(o, QStringLiteral("base"), QStringLiteral("motion.base"), &m.nBase, pErr)) return false;
     if (!readInt(o, QStringLiteral("timeoutMs"), QStringLiteral("motion.timeoutMs"), &m.nTimeoutMs, pErr)) return false;
+    if (!readInt(o, QStringLiteral("pollMs"), QStringLiteral("motion.pollMs"), &m.nPollMs, pErr)) return false;   // 20261014 ZJH Q11a-T2 轮询周期（缺键 = 10）
     QJsonObject oSim;   // 20261010 ZJH 仿真平台子段
     if (!readObject(o, QStringLiteral("sim"), &oSim, pErr)) return false;
     if (!readDouble(oSim, QStringLiteral("gain"), QStringLiteral("motion.sim.gain"), &m.sim.dGain, pErr)) return false;
@@ -444,6 +514,27 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     if (!readDouble(oRobot, QStringLiteral("inPosDeg"), QStringLiteral("motion.robot.inPosDeg"), &r.dInPosDeg, pErr)) return false;
     if (!readInt(oRobot, QStringLiteral("ackTimeoutMs"), QStringLiteral("motion.robot.ackTimeoutMs"), &r.nAckTimeoutMs, pErr)) return false;
     if (!readInt(oRobot, QStringLiteral("pollMs"), QStringLiteral("motion.robot.pollMs"), &r.nPollMs, pErr)) return false;
+    // 20261014 ZJH Q11a 周期交换子段（有就读；缺键取缺省：输出 200、输入 220、32 位浮点、低字在前）
+    QJsonObject oCyclic;   // 20261014 ZJH cyclic 子段
+    if (!readObject(o, QStringLiteral("cyclic"), &oCyclic, pErr)) return false;   // 20261014 ZJH 读 cyclic 子段（没有 = 缺省映射）
+    // 20261014 ZJH 输出块基址（缺省 200）
+    if (!readInt(oCyclic, QStringLiteral("out"), QStringLiteral("motion.cyclic.out"), &m.cyclic.nOutBase, pErr)) return false;
+    // 20261014 ZJH 输入块基址（缺省 220）
+    if (!readInt(oCyclic, QStringLiteral("in"), QStringLiteral("motion.cyclic.in"), &m.cyclic.nInBase, pErr)) return false;
+    QString strFormat = asmWordFormatKey(m.cyclic.eFormat);   // 20261014 ZJH 数值格式写法（缺省 f32）
+    // 20261014 ZJH 数值格式（缺省 f32）
+    if (!readString(oCyclic, QStringLiteral("format"), QStringLiteral("motion.cyclic.format"), &strFormat, pErr)) return false;
+    if (!asmWordFormatOf(strFormat, &m.cyclic.eFormat)) {   // 20261014 ZJH 认不得：点名、列出认得的
+        // 20261014 ZJH 认不得：点名、列出认得的
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "motion.cyclic.format「%1」不认识（i32k / f32）").arg(strFormat));
+    }
+    QString strOrder = asmWordOrderKey(m.cyclic.eOrder);      // 20261014 ZJH 字序写法（缺省 lowFirst）
+    // 20261014 ZJH 字序（缺省 lowFirst）
+    if (!readString(oCyclic, QStringLiteral("wordOrder"), QStringLiteral("motion.cyclic.wordOrder"), &strOrder, pErr)) return false;
+    if (!asmWordOrderOf(strOrder, &m.cyclic.eOrder)) {      // 20261014 ZJH 认不得
+        // 20261014 ZJH 认不得：点名、列出认得的
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "motion.cyclic.wordOrder「%1」不认识（lowFirst / highFirst）").arg(strOrder));
+    }
     *pOut = m;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
 }
@@ -672,6 +763,7 @@ QJsonObject AssemblyDef::toJson() const {
     oMotion.insert(QStringLiteral("channel"), motion.strChannel);
     oMotion.insert(QStringLiteral("base"), motion.nBase);
     oMotion.insert(QStringLiteral("timeoutMs"), motion.nTimeoutMs);
+    if (motion.nPollMs != 10) oMotion.insert(QStringLiteral("pollMs"), motion.nPollMs);   // 20261014 ZJH Q11a-T2 只在改过时写（老方案存一次逐字节不变）
     // 20261012 ZJH Q9a 机械手文本协议：只在种类是 robot 时写（别的种类的老方案存一次逐字节不变）
     if (motion.eKind == AsmMotionKind::Robot) {
         const AsmRobotMotionDef& r = motion.robot;   // 20261012 ZJH 协议
@@ -693,6 +785,15 @@ QJsonObject AssemblyDef::toJson() const {
         oRobot.insert(QStringLiteral("ackTimeoutMs"), r.nAckTimeoutMs);
         oRobot.insert(QStringLiteral("pollMs"), r.nPollMs);
         oMotion.insert(QStringLiteral("robot"), oRobot);
+    }
+    // 20261014 ZJH Q11a 周期交换：只在种类是 cyclic 时写（别的种类的老方案存一次逐字节不变）
+    if (motion.eKind == AsmMotionKind::Cyclic) {
+        QJsonObject oCyclic;   // 20261014 ZJH cyclic 子段（全写，现场照着对 PLC / 网关的映射）
+        oCyclic.insert(QStringLiteral("out"), motion.cyclic.nOutBase);   // 20261014 ZJH 输出块基址
+        oCyclic.insert(QStringLiteral("in"), motion.cyclic.nInBase);   // 20261014 ZJH 输入块基址
+        oCyclic.insert(QStringLiteral("format"), asmWordFormatKey(motion.cyclic.eFormat));   // 20261014 ZJH 数值格式
+        oCyclic.insert(QStringLiteral("wordOrder"), asmWordOrderKey(motion.cyclic.eOrder));   // 20261014 ZJH 字序
+        oMotion.insert(QStringLiteral("cyclic"), oCyclic);   // 20261014 ZJH 挂进运动段
     }
     oMotion.insert(QStringLiteral("sim"), oSim);
     o.insert(QStringLiteral("motion"), oMotion);
@@ -954,7 +1055,8 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261012 ZJH Q4 评审 A-10：要有运动输出（仿真或 PLC）——没有运动输出时拍照轴位按 0 算，非线性平台的实轴目标 IK(A) 只在虚拟零位拍照时才对，
         // PLC 若照 XYθ 的习惯拿回复当增量用就成了「对偏差直接逆解」
         if (motion.eKind == AsmMotionKind::None) {
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）要有运动输出（仿真、PLC 或机械手）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
+            // 20261014 ZJH Q11a 物理平台要有运动输出（周期交换也算）
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）要有运动输出（仿真、PLC、机械手或周期交换）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
         }
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
@@ -983,6 +1085,14 @@ bool AssemblyDef::validate(QString* pErr) const {
         QString strRobotErr;   // 20261012 ZJH 协议哪里不对
         if (!motion.robot.validate(&strRobotErr)) return fail(pErr, strRobotErr);
     }
+    // 20261014 ZJH Q11a 周期交换：要字读写通道名、两块映射合法（基址放得下、不重叠）
+    if (motion.eKind == AsmMotionKind::Cyclic) {
+        // 20261014 ZJH 周期交换要字读写通道名
+        if (motion.strChannel.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走周期交换时要填通道名"));
+        QString strCyclicErr;   // 20261014 ZJH 映射哪里不对
+        // 20261014 ZJH 映射：基址放得下、两块不重叠
+        if (!motion.cyclic.validate(align::stageAxisCount(stage), &strCyclicErr)) return fail(pErr, strCyclicErr);
+    }
     if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
     // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」。
     // 20261011 ZJH Q4-T3：四轴 UVW 多占扩展字（共 54 个字），上界按 54 算
@@ -993,6 +1103,11 @@ bool AssemblyDef::validate(QString* pErr) const {
                               .arg(motion.nBase).arg(nSpan).arg(nMaxBase));
     }
     if (motion.nTimeoutMs <= 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "等到位超时 %1 ms 不合法").arg(motion.nTimeoutMs));
+    // 20261014 ZJH Q11a-T2 轮询周期 1–1000 ms：0 会让等到位空转占满一个核，太长到位了也要等很久才知道
+    if (motion.nPollMs < 1 || motion.nPollMs > 1000) {
+        // 20261014 ZJH 1–1000 之外：点名
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的轮询周期 %1 ms 不合法（1–1000）").arg(motion.nPollMs));
+    }
     // 20261012 ZJH Q9a 评审 A-M8：走机械手时等到位的总时限要比等应答长（应答之后还要走）；短了 MOVE 发出去却几乎必报超时
     if (motion.eKind == AsmMotionKind::Robot && motion.nTimeoutMs < motion.robot.nAckTimeoutMs + kAsmRobotMinMoveMs) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走机械手时等到位超时 %1 ms 太短：要比等应答的时限 %2 ms 至少多 %3 ms（应答之后机械手还要走）")
@@ -1015,6 +1130,8 @@ bool AssemblyDef::validate(QString* pErr) const {
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
     }
+    // 20261014 ZJH ⑨a Q11a 评审 B-m4：周期交换的两块不压同一条通道上 PLC 命令字的映射区（本工位；跨工位由组合根核）
+    if (!checkWordClaims({qMakePair(QString(), this)}, pErr)) return false;
     // 20261012 ZJH ⑨b Q9a-T4 机器人请求：要文本通道、不与机械手运动输出同一条（裁定 Q9a-R5）、关键字与回复模板合法
     if (robotReq.bEnabled) {
         if (robotReq.strChannel.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "机器人请求开着却没选文本通道"));
@@ -1238,6 +1355,14 @@ bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int n
     storeAssemblyDef(pSt, def);                  // 20261010 ZJH 写回工位 extra
     pSol->markDirty();                           // 20261010 ZJH 置脏（关程序时提示保存）
     return true;   // 20261010 ZJH 成功
+}
+
+// 20261014 ZJH Q11a 评审 A-M6 / B-m4 映射区占用核对（实现在 checkWordClaims）
+bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    QVector<QPair<QString, const AssemblyDef*>> vecPtr;   // 20261014 ZJH 转成指针版（不拷）
+    vecPtr.reserve(vecDefs.size());   // 20261014 ZJH 一次分配
+    for (const auto& p : vecDefs) vecPtr.append(qMakePair(p.first, &p.second));   // 20261014 ZJH 工位名 + 定义的地址
+    return checkWordClaims(vecPtr, pErr);   // 20261014 ZJH 核对
 }
 
 align::AxisSign asmControllerSign(const AssemblyDef& def) {

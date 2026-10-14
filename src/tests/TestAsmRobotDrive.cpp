@@ -659,3 +659,11 @@ TEST_CASE("Q9b 评审 A-M3 / A-M6 增量模板下发前读位姿：读的时候�
         CHECK(arm.dX == 3.0);
     }
 }
+
+// 20261014 ZJH Q11a-T1（裁定 Q11a-R1）：机械手文本协议的驱动自述——停止旗只停「等」、停不了机械手
+TEST_CASE("Q11a-T1 robot drive info: named, and the stop flag does not halt the robot") {
+    AsmMemoryLineIo io;
+    AsmRobotDrive drive(&io, AsmRobotMotionDef{});
+    CHECK_FALSE(drive.driveInfo().bStopHalts);
+    CHECK(drive.driveInfo().strKind.contains(QStringLiteral("机械手")));
+}

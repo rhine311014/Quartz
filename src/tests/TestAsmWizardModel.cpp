@@ -1275,3 +1275,60 @@ TEST_CASE("Q10b review B-I1 wizard model: switching pick on and the template bac
     }
     CHECK(nCam1 >= 2);   // 20261014 ZJH 料1 + 缺省那一对里至少一行在相机1
 }
+
+// 20261014 ZJH Q11a-T5（设计 §6）：向导模型选周期交换——要字读写通道；映射进草稿、换走再换回还在、停手生效读回别的输出时映射用记忆还原；
+// 第 1 步：通道不在方案里点名、两块重叠点名
+TEST_CASE("Q11a-T5 wizard model: cyclic exchange needs a word channel; the map goes into the draft and survives switching and a readback; step 1 names a missing channel and an overlap") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});
+    QString strWhy;
+    CHECK_FALSE(m.setMotion(QStringLiteral("cyclic"), QStringLiteral("没有"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("没有")));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("cyclic"), QStringLiteral("PLC1"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionId() == QStringLiteral("cyclic"));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Cyclic);
+    m.setCyclic(300, 320, AsmWordFormat::I32k, AsmWordOrder::HighFirst);
+    CHECK(m.def().motion.cyclic.nOutBase == 300);
+    REQUIRE_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setCyclic(300, 303, AsmWordFormat::I32k, AsmWordOrder::HighFirst);  // 20261014 ZJH 重叠
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("重叠")));
+    m.setCyclic(300, 320, AsmWordFormat::I32k, AsmWordOrder::HighFirst);
+    REQUIRE(m.setMotion(QStringLiteral("sim"), QString(), &strWhy));     // 20261014 ZJH 换走
+    REQUIRE(m.setMotion(QStringLiteral("cyclic"), QStringLiteral("PLC1"), &strWhy));   // 20261014 ZJH 换回：映射还在
+    CHECK(m.def().motion.cyclic.nInBase == 320);
+    CHECK(m.def().motion.cyclic.eOrder == AsmWordOrder::HighFirst);
+    AssemblyDef readBack = m.def();                                        // 20261014 ZJH 停手生效读回：别的输出（方案里不存映射）
+    readBack.motion.eKind = AsmMotionKind::Plc;
+    readBack.motion.cyclic = AsmCyclicDef{};
+    m.setDef(readBack);
+    CHECK(m.def().motion.cyclic.nOutBase == 300);                          // 20261014 ZJH 用记忆还原
+    m.setContext({}, {QStringLiteral("相机1")}, {});                     // 20261014 ZJH 通道从方案里没了
+    REQUIRE(m.setMotion(QStringLiteral("sim"), QString(), &strWhy));
+    readBack.motion.eKind = AsmMotionKind::Cyclic;                         // 20261014 ZJH 读回的是周期交换、通道 PLC1
+    readBack.motion.strChannel = QStringLiteral("PLC1");
+    m.setDef(readBack);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("PLC1")));
+}
+
+// 20261014 ZJH Q11a 评审 B-m2：PLC 与周期交换共用字读写通道的记忆——PLC2 换到周期交换还是 PLC2、换回 PLC 也是；机械手的文本通道另记
+TEST_CASE("Q11a review B-m2 wizard model: PLC and cyclic share one word-channel memory; the robot keeps its own") {
+    AsmWizardModel m;
+    m.setTextChannels({QStringLiteral("arm1"), QStringLiteral("arm2")});
+    m.reset({}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {QStringLiteral("PLC1"), QStringLiteral("PLC2")});
+    QString strWhy;   // 20261014 ZJH 拒绝原因
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("plc"), QStringLiteral("PLC2"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionChannelMemo(QStringLiteral("cyclic")) == QStringLiteral("PLC2"));   // 20261014 ZJH 原来各记各的：落回第一条 PLC1
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("cyclic"), m.motionChannelMemo(QStringLiteral("cyclic")), &strWhy), strWhy.toStdString());
+    CHECK(m.def().motion.strChannel == QStringLiteral("PLC2"));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("cyclic"), QStringLiteral("PLC1"), &strWhy), strWhy.toStdString());   // 20261014 ZJH 周期交换改到 PLC1
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("sim"), QString(), &strWhy), strWhy.toStdString());
+    CHECK(m.motionChannelMemo(QStringLiteral("plc")) == QStringLiteral("PLC1"));       // 20261014 ZJH 换回 PLC 也是 PLC1
+    CHECK(m.motionChannelMemo(QStringLiteral("cyclic")) == QStringLiteral("PLC1"));
+    CHECK(m.motionChannelMemo(QStringLiteral("robot")).isEmpty());                     // 20261014 ZJH 机械手另记（没记过）
+    REQUIRE(m.setPlatform(QStringLiteral("robot"), &strWhy));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("robot"), QStringLiteral("arm2"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionChannelMemo(QStringLiteral("cyclic")) == QStringLiteral("PLC1"));    // 20261014 ZJH 机械手不动字读写通道的记忆
+    CHECK(m.motionChannelMemo(QStringLiteral("robot")) == QStringLiteral("arm2"));
+}

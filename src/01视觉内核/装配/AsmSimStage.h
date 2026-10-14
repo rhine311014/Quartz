@@ -15,8 +15,9 @@ class AsmSimStage : public IAsmMotion, public IAsmAxisDrive {
 public:
     // 20261010 ZJH XYθ：3 根实轴，起点 = def.axisStart
     explicit AsmSimStage(const AsmSimDef& def);
-    // 20261011 ZJH Q4-T3 任意轴数：起点 = start（1–4 根；UVW / θXY 由组合根把 def.axisStart 逆解成实轴传进来）
-    AsmSimStage(const AsmSimDef& def, const align::AxisVec& start);
+    // 20261011 ZJH Q4-T3 任意轴数：起点 = start（1–4 根；UVW / θXY 由组合根把 def.axisStart 逆解成实轴传进来）。
+    // 20261014 ZJH Q11a-T1（Q4 A-7）：eKind = 这台仿真平台接的构型（必填）——不是 XYθ 时拒虚拟接口（要经平台换算）
+    AsmSimStage(const AsmSimDef& def, const align::AxisVec& start, align::StageKind eKind);
 
     align::Axis3 axis() const;                 // 当前轴位（XYθ 用：前三根实轴）
     void setAxis(const align::Axis3& axis);     // 直接摆到某个轴位（用例造起始偏差；只改前三根）
@@ -28,10 +29,12 @@ public:
     using MovedFn = std::function<void(const align::AxisVec&)>;
     void setMovedFn(MovedFn fn);
     int moveCount() const;                     // 下发次数
+    align::StageKind stageKind() const { return m_eKind; }   // 20261014 ZJH Q11a-T1 接的构型（构造时定）
 
-    // ---- IAsmMotion（XYθ：实轴 = 虚拟轴；轴数不是 3 时拒——要经平台换算） ----
+    // ---- IAsmMotion（XYθ：实轴 = 虚拟轴；接的不是 XYθ（20261014 ZJH Q11a-T1）或轴数不是 3 时拒——要经平台换算） ----
     bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
     bool currentAxis(align::Axis3* pOut, QString* pErr) override;
+    AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 仿真平台、停得住（被停就不动）
     // ---- IAsmAxisDrive ----
     int axisCount() const override;
     bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
@@ -44,6 +47,7 @@ private:
     int             m_nDelayMs;  // 耗时
     MovedFn         m_fnMoved;   // 已移动回调
     int             m_nMoves = 0;   // 下发次数
+    align::StageKind m_eKind = align::StageKind::Xyd;   // 20261014 ZJH Q11a-T1 接的构型（构造时定；XYθ 才能当虚拟接口用）
 };
 
 }   // namespace quartz::assembly

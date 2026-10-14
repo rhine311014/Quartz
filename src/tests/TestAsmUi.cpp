@@ -3344,6 +3344,124 @@ int scenarioWizardRobot() {
 // 20261012 ZJH Q9a-T3 场景 wizardrobotmotion：向导第 1 步的「机械手（文本协议）」运动输出——XYθ 时灰着；点「机械手」平台后能选，
 // 通道下拉只列文本通道、协议区露出；改 MOVE 模板与到位方式进草稿；切到 PLC（通道换成字读写通道、协议区藏）再切回来协议还在；
 // 窗口不撑宽；生成：方案里运动输出是 robot（通道、模板、到位方式带回）；换回 XYθ 平台运动输出回仿真、协议区藏
+// 20261014 ZJH Q11a-T5 场景 wizardcyclic：运动输出选「周期交换」——通道只列字读写通道、映射区露出（缺省 200 / 220、32 位浮点、低字在前）；
+// 改四格进草稿、说明里的地址范围跟上；两块重叠第 1 步走不下去并说「重叠」；切 PLC 映射区藏、切回来映射还在；窗口不撑宽；
+// 生成：方案里是周期交换与改过的映射；建好之后改一格停手生效、方案跟上
+int scenarioWizardCyclic() {
+    auto* pRig = new AsmUiRig();   // 20261014 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261014 ZJH 同 scenarioWizardRobotMotion 的口径
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
+    wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1")}; };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261014 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261014 ZJH 窗口实宽（映射区露出前）
+    expect(!pWiz->cyclicBoxVisible(), "cyclic box hidden at first");
+    // 20261014 ZJH ① 选周期交换：通道列字读写通道、映射区露出、缺省映射
+    expect(pWiz->pickMotionUi(QStringLiteral("cyclic")), "cyclic picked", pWiz->messageText());
+    pump(150);
+    expect(pWiz->motionChannelItems() == QStringList{QStringLiteral("PLC1")}, "channel list is the word channels", pWiz->motionChannelItems().join(QLatin1Char(',')));
+    expect(pWiz->cyclicBoxVisible(), "cyclic box shown");
+    expect(pWiz->model().def().motion.cyclic == qa::AsmCyclicDef{}, "default map");
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("200")) && pWiz->cyclicNoteText().contains(QStringLiteral("207")), "note names the output block range", pWiz->cyclicNoteText());
+    // 20261014 ZJH ② 改四格：进草稿、说明跟上
+    expect(pWiz->setCyclicUi(300, 320, qa::AsmWordFormat::I32k, qa::AsmWordOrder::HighFirst), "map typed");
+    pump(100);
+    const qa::AsmCyclicDef& c = pWiz->model().def().motion.cyclic;
+    expect(c.nOutBase == 300 && c.nInBase == 320 && c.eFormat == qa::AsmWordFormat::I32k && c.eOrder == qa::AsmWordOrder::HighFirst, "draft has the map");
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("328")), "note follows (input block to 328)", pWiz->cyclicNoteText());
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("X / Y / D")), "note lists the XYtheta axis order", pWiz->cyclicNoteText());
+    // 20261014 ZJH Q11a 评审 B-m3：换 UVW、再换四轴构型——说明里的地址范围与实轴顺序跟上（原来停在三轴）；换回 XYθ
+    expect(pWiz->pressPlatformUi(QStringLiteral("uvw")), "uvw platform pressed");
+    pump(100);
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("X1 / X2 / Y")), "note lists the X1X2Y axis order", pWiz->cyclicNoteText());
+    expect(pWiz->setUvwLayoutUi(quartz::align::UvwLayout::X1X2Y1Y2), "four-axis layout picked");
+    pump(100);
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("309")) && pWiz->cyclicNoteText().contains(QStringLiteral("330")),
+           "note follows the four-axis blocks (300-309, 320-330)", pWiz->cyclicNoteText());
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("X1 / X2 / Y1 / Y2")), "note lists the four-axis order", pWiz->cyclicNoteText());
+    expect(pWiz->pressPlatformUi(QStringLiteral("xyd")), "xyd platform pressed again");
+    pump(100);
+    expect(pWiz->cyclicNoteText().contains(QStringLiteral("307")), "note back to three axes", pWiz->cyclicNoteText());
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    // 20261014 ZJH ③ 两块重叠：第 1 步走不下去、原因说重叠；改回来又能走
+    expect(pWiz->setCyclicUi(300, 305, qa::AsmWordFormat::I32k, qa::AsmWordOrder::HighFirst), "overlapping map typed");
+    pump(100);
+    expect(!pWiz->nextEnabled() && pWiz->problemText().contains(QStringLiteral("重叠")), "overlap blocks step 1", pWiz->problemText());
+    expect(pWiz->setCyclicUi(300, 320, qa::AsmWordFormat::I32k, qa::AsmWordOrder::HighFirst), "map fixed");
+    pump(100);
+    expect(pWiz->nextEnabled(), "next enabled again", pWiz->problemText());
+    expect(pRig->pWin->width() <= nW0, "window not widened", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q11a-wizard-cyclic.png"));
+    }
+    // 20261014 ZJH ④ 切 PLC：映射区藏；切回周期交换：映射还在
+    expect(pWiz->pickMotionUi(QStringLiteral("plc")), "plc picked");
+    pump(100);
+    expect(!pWiz->cyclicBoxVisible(), "cyclic box hidden on plc");
+    expect(pWiz->pickMotionUi(QStringLiteral("cyclic")), "cyclic picked again");
+    pump(100);
+    expect(pWiz->model().def().motion.cyclic.nOutBase == 300 && pWiz->model().def().motion.cyclic.eOrder == qa::AsmWordOrder::HighFirst, "map remembered");
+    // 20261014 ZJH ⑤ 生成：方案里是周期交换与改过的映射
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.motion.eKind == qa::AsmMotionKind::Cyclic && dNew.motion.strChannel == QStringLiteral("PLC1"), "solution motion is cyclic on PLC1");
+    expect(dNew.motion.cyclic.nOutBase == 300 && dNew.motion.cyclic.eFormat == qa::AsmWordFormat::I32k, "solution has the map");
+    // 20261014 ZJH ⑥ 建好之后改一格（字序）：停手 0.8 s 生效、方案跟上（合并与「设置相同」都带映射）
+    expect(pWiz->setCyclicUi(300, 320, qa::AsmWordFormat::I32k, qa::AsmWordOrder::LowFirst), "word order changed after generation");
+    pump(1300);
+    {
+        qa::AssemblyDef dApplied;   // 20261014 ZJH 方案里生效的那份
+        expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dApplied, &strWhy) && dApplied.motion.cyclic.eOrder == qa::AsmWordOrder::LowFirst,
+               "word order applied", strWhy);
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioWizardRobotMotion() {
     auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -4986,6 +5104,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("machineedit")) nRc = scenarioMachineEdit();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
+    else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5288,4 +5407,12 @@ TEST_CASE("Q10c-T4 device window acquisition page: lists sequences with their st
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS acqimport")));
+}
+
+TEST_CASE("Q11a-T5 wizard cyclic motion: word channels only, the map box shows defaults, edits go into the draft, overlap blocks step 1, the map survives switching, generation and a later edit reach the solution") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardcyclic"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardcyclic")));
 }

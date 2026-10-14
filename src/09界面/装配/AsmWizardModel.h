@@ -118,6 +118,8 @@ public:
     void setRobotMove(const QString& strTemplate);                    // MOVE 模板（去首尾空白）
     void setRobotWaitDone(bool bWaitDone);                            // 20261012 ZJH 真 = 等到位行；假 = 轮询到位
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
+    // 20261014 ZJH Q11a-T5 周期交换的映射（输出块基址、输入块基址、数值格式、字序）：不走周期交换时也照写（换回来还在），合法与否交给第 1 步的校验
+    void setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);
     // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）；一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
@@ -212,6 +214,8 @@ private:
     assembly::AsmRobotMotionDef m_robotMotionMemo;
     // 20261012 ZJH Q9a-T4 机器人请求设置的记忆（关键字、回复模板：JSON 只在开着时存，换成手动 / PLC 读回之后再换回来不能回缺省）
     assembly::AsmRobotReqDef m_robotReqMemo;
+    // 20261014 ZJH Q11a-T5 周期交换映射的记忆（JSON 只在走周期交换时存映射：切到别的输出停手生效读回之后再切回来，不能回缺省）
+    assembly::AsmCyclicDef m_cyclicMemo;
     // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
     QHash<QString, QString> m_mapMotionChannel;
     void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆

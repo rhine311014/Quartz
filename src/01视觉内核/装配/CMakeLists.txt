@@ -40,6 +40,11 @@ add_library(quartz_assembly STATIC
     AsmSimStage.cpp
     AsmPlcMotion.h
     AsmPlcMotion.cpp
+    # 20261014 ZJH Q11a-T3 周期交换（现场总线 / 网关式）：寄存器映射与设置、实轴驱动（序号握手、状态字、停止位）
+    AsmCyclicMap.h
+    AsmCyclicMap.cpp
+    AsmCyclicMotion.h
+    AsmCyclicMotion.cpp
     # 20261011 ZJH Q4-T3 平台换算：UVW / θXY 的实轴驱动外面包一层，下发前逆解、读轴后正解（引擎只看虚拟 XYD）
     AsmStageMotion.h
     AsmStageMotion.cpp

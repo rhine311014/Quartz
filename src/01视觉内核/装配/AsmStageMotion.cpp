@@ -35,8 +35,13 @@ QString limitMm(double d) {
 }   // namespace
 
 QString asmStageKindName(const align::StageParam& stage) {
+    return asmStageKindNameOf(stage.eKind);   // 20261014 ZJH Q11a-T1 名字只看种类
+}
+
+// 20261014 ZJH Q11a-T1 构型名（只看种类）
+QString asmStageKindNameOf(align::StageKind eKind) {
     // 20261011 ZJH 构型名：UVW / θXY / XYθ 不译；20261012 ZJH Q9a 机械手要译
-    switch (stage.eKind) {
+    switch (eKind) {
     case align::StageKind::Uvw: return QStringLiteral("UVW");
     case align::StageKind::Dxy: return QStringLiteral("θXY");
     case align::StageKind::Xyd: return QStringLiteral("XYθ");
@@ -45,13 +50,32 @@ QString asmStageKindName(const align::StageParam& stage) {
     return QStringLiteral("?");   // 20261011 ZJH 越界值（validate 已拦）
 }
 
-AsmStageMotion::AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage) : m_pDrive(std::move(pDrive)), m_stage(stage) {}
+// 20261014 ZJH Q11a-T1 构造时核轴数
+AsmStageMotion::AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage) : m_pDrive(std::move(pDrive)), m_stage(stage) {
+    // 20261014 ZJH Q11a-T1：驱动的实轴根数要等于构型的——不等时下发会被驱动按「轴数不对」拒，读轴会被正解拒，原因都绕；这里一次说清
+    if (m_pDrive && m_pDrive->axisCount() != align::stageAxisCount(m_stage)) {
+        const QString strKind = m_pDrive->driveInfo().strKind;   // 20261014 ZJH 驱动种类（报错点名）
+        // 20261014 ZJH 轴数不符：之后每次调用都拒并点名（一次多参数替换）
+        m_strBad = QCoreApplication::translate("AsmStageMotion", "%1有 %2 根实轴，%3 平台要 %4 根（轴数不对，运动输出接错了）")
+                       .arg(strKind.isEmpty() ? QCoreApplication::translate("AsmStageMotion", "运动输出") : strKind,
+                            QString::number(m_pDrive->axisCount()), asmStageKindName(m_stage), QString::number(align::stageAxisCount(m_stage)));
+    }
+}
+
+// 20261014 ZJH Q11a-T1 转交驱动
+AsmDriveInfo AsmStageMotion::driveInfo() const {
+    return m_pDrive ? m_pDrive->driveInfo() : AsmDriveInfo{};   // 20261014 ZJH Q11a-T1 转交驱动（没接 = 不详、停不住）
+}
 
 bool AsmStageMotion::moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) {
     if (pbTimeout) *pbTimeout = false;   // 20261011 ZJH 先当没超时
     if (!m_pDrive) {
         if (pErr) *pErr = QCoreApplication::translate("AsmStageMotion", "平台换算没有接实轴驱动");
         return false;
+    }
+    if (!m_strBad.isEmpty()) {   // 20261014 ZJH Q11a-T1 轴数不符：一笔都不下发
+        if (pErr) *pErr = m_strBad;   // 20261014 ZJH 点名轴数不符
+        return false;   // 20261014 ZJH 不下发
     }
     // 20261011 ZJH 虚拟 XYD 轴位就是平台坐标里的位姿（逻辑轴向 +1，裁定 Q4-R2）→ 逆解成实轴
     const align::Pose pose{target.dX, target.dY, target.dD};   // 20261011 ZJH 目标位姿
@@ -69,6 +93,10 @@ bool AsmStageMotion::currentAxis(align::Axis3* pOut, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("AsmStageMotion", "平台换算没有接实轴驱动");
         return false;
     }
+    if (!m_strBad.isEmpty()) {   // 20261014 ZJH Q11a-T1 轴数不符：不读（读回来也正解不出）
+        if (pErr) *pErr = m_strBad;   // 20261014 ZJH 点名轴数不符
+        return false;   // 20261014 ZJH 不读
+    }
     align::AxisVec axes;   // 20261011 ZJH 实轴读数
     if (!m_pDrive->readAxes(&axes, pErr)) return false;
     align::Pose pose;      // 20261011 ZJH 正解出的虚拟位姿
@@ -80,6 +108,31 @@ bool AsmStageMotion::currentAxis(align::Axis3* pOut, QString* pErr) {
     }
     if (pOut) *pOut = align::Axis3{pose.dX, pose.dY, pose.dDeg};
     return true;
+}
+
+// 20261014 ZJH Q11a-T1（裁定 Q11a-R2）唯一装配口
+std::shared_ptr<IAsmMotion> asmMotionOf(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage, QString* pErr) {
+    if (!pDrive) {   // 20261014 ZJH 没有驱动
+        // 20261014 ZJH 点名：没有驱动
+        if (pErr) *pErr = QCoreApplication::translate("AsmStageMotion", "运动输出没有实轴驱动");
+        return nullptr;   // 20261014 ZJH 接不成
+    }
+    const int nNeed = align::stageAxisCount(stage);   // 20261014 ZJH 构型要几根实轴
+    if (pDrive->axisCount() != nNeed) {               // 20261014 ZJH 驱动的根数不对：装配期就拒（原来要到第一笔下发才报）
+        const QString strKind = pDrive->driveInfo().strKind;   // 20261014 ZJH 驱动种类
+        if (pErr) {   // 20261014 ZJH 调用方要原因才写
+            // 20261014 ZJH 点名驱动、根数与构型（一次多参数替换）
+            *pErr = QCoreApplication::translate("AsmStageMotion", "%1有 %2 根实轴，%3 平台要 %4 根（轴数不对，运动输出接错了）")
+                        .arg(strKind.isEmpty() ? QCoreApplication::translate("AsmStageMotion", "运动输出") : strKind,
+                             QString::number(pDrive->axisCount()), asmStageKindName(stage), QString::number(nNeed));
+        }
+        return nullptr;   // 20261014 ZJH 接不成
+    }
+    if (stage.eKind == align::StageKind::Xyd) {   // 20261014 ZJH XYθ：实轴就是虚拟轴
+        // 20261014 ZJH 仿真 / PLC 驱动自己就是虚拟接口：直接交它（老路径逐字节不变，ADR 0011）；别的驱动（机械手、周期交换）包一层恒等换算
+        if (std::shared_ptr<IAsmMotion> pDirect = std::dynamic_pointer_cast<IAsmMotion>(pDrive)) return pDirect;
+    }
+    return std::make_shared<AsmStageMotion>(std::move(pDrive), stage);   // 20261014 ZJH 物理平台（或不是虚拟接口的驱动）：包平台换算
 }
 
 QString asmAxesText(const align::StageParam& stage, const align::AxisVec& axes) {

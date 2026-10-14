@@ -51,4 +51,19 @@ bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut);
 // 20261010 ZJH 位姿（偏差 / 残差）→ 六个字（X / Y / 角度）
 bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr);
 
+// 20261014 ZJH Q11a-T3 周期交换的数值格式与字序（设计 docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md §3）
+enum class AsmWordFormat : int {
+    I32k = 0,   // 20261014 ZJH × 1000 的 32 位有符号整数（同 PLC 通用映射）
+    F32 = 1,    // 20261014 ZJH IEEE 754 单精度浮点（现场总线 / 网关常见的 REAL）
+};
+// 20261014 ZJH Q11a-T3 一个值占两个字时哪个字在前
+enum class AsmWordOrder : int {
+    LowFirst = 0,    // 20261014 ZJH 低字在前（同 PLC 通用映射）
+    HighFirst = 1,   // 20261014 ZJH 高字在前（不少网关 / Modbus 设备的口径）
+};
+// 20261014 ZJH 一个值写进 nOff、nOff+1 两个字（按格式与字序）；非有限、超出范围（× 1000 超 int32 / 超单精度）、越界返回 false 且不写
+bool putValue(QVector<quint16>* pWords, int nOff, double dValue, AsmWordFormat eFormat, AsmWordOrder eOrder);
+// 20261014 ZJH 两个字读成一个值；越界、读出非有限数（浮点 NaN / 无穷）或非规格化数（字序 / 格式配反的典型结果）返回 false
+bool getValue(const QVector<quint16>& vecWords, int nOff, AsmWordFormat eFormat, AsmWordOrder eOrder, double* pOut);
+
 }   // namespace quartz::assembly

@@ -177,6 +177,11 @@ bool AsmRobotDrive::pollInPos(const align::AxisVec& sent, qint64 nDeadlineMs, in
     return fail(pErr, QCoreApplication::translate("AsmRobotDrive", "机械手 %1 ms 内没走到目标（最后读到 %2）").arg(nTimeoutMs).arg(strLast));
 }
 
+// 20261014 ZJH Q11a-T1 驱动自述：停止旗只停「等」，停不住机械手
+AsmDriveInfo AsmRobotDrive::driveInfo() const {
+    return AsmDriveInfo{QCoreApplication::translate("AsmRobotDrive", "机械手文本协议"), false};   // 20261014 ZJH Q11a-T1 视觉停不了机械手
+}
+
 bool AsmRobotDrive::readAxes(align::AxisVec* pOut, QString* pErr) {
     // 20261012 ZJH 读当前：用满应答时限。拿到的是迟到的上一笔应答 / 到位行时再问一次（读位姿可以重问，运动命令才不重发）
     PosRead eRead = readPos(pOut, m_def.nAckTimeoutMs, pErr);

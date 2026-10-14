@@ -83,7 +83,7 @@ private:
         std::unique_ptr<assembly::AsmTriggerHub>    pHub;         // 触发中枢
         std::shared_ptr<assembly::AsmSimStage>      pSim;         // 仿真平台
         std::shared_ptr<assembly::AsmSceneRenderer> pScene;       // 虚拟场景
-        std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写
+        std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写（20261014 ZJH Q11a 周期交换也用它）
         std::unique_ptr<BvChannelWordIo>            pPlcIo;       // PLC 命令字的字读写
         std::unique_ptr<assembly::AsmPlcPoller>     pPoller;      // PLC 命令字轮询
         std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写

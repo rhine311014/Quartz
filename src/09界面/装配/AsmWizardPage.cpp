@@ -304,6 +304,7 @@ QWidget* AsmWizardPage::buildStep1() {
             if (m_bSyncing) return;
             m_model.setUvwLayout(static_cast<align::UvwLayout>(m_pUvwLayout->currentData().toInt()));
             syncPlatform();   // 20261011 ZJH 只改字与值、显隐第 4 根（下拉自己不删）
+            syncMotionRow();  // 20261014 ZJH Q11a 评审 B-m3：三轴 / 四轴之间换，周期交换说明里的地址范围与实轴顺序跟上
             onDraftChanged();
         });
         m_pUvwSlider = new QComboBox(m_pUvwBox);
@@ -679,6 +680,67 @@ QWidget* AsmWizardPage::buildStep1() {
     pGrid->addWidget(m_pRobotProtoLbl, nRow, 0);
     pGrid->addWidget(m_pRobotProtoBox, nRow, 1);
     ++nRow;
+    // ---- 20261014 ZJH Q11a-T5 周期交换的映射（只在运动输出走周期交换时露）：输出块、输入块基址、数值格式、字序 ----
+    m_pCyclicLbl = new QLabel(tr("周期交换映射"), pPage);
+    m_pCyclicLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);   // 20261014 ZJH 标签顶对齐（右边两行）
+    m_pCyclicBox = new QWidget(pPage);   // 20261014 ZJH 映射区容器
+    {
+        auto* pV = new QVBoxLayout(m_pCyclicBox);   // 20261014 ZJH 四格一行、约定说明一行
+        pV->setContentsMargins(0, 0, 0, 0);   // 20261014 ZJH 贴边
+        auto* pRow = new QHBoxLayout();   // 20261014 ZJH 四格一行
+        auto mkBase = [this](const QString& strPrefix, const QString& strTip) {   // 20261014 ZJH 一个基址框（回车 / 离焦才算一次改动）
+            auto* p = new QSpinBox(m_pCyclicBox);   // 20261014 ZJH 基址框
+            p->setRange(0, 65535);   // 20261014 ZJH 寄存器地址范围
+            p->setPrefix(strPrefix);   // 20261014 ZJH 前缀说是哪一块
+            p->setKeyboardTracking(false);   // 20261014 ZJH 边打字边生效会按半截地址整份重装
+            p->setToolTip(strTip);   // 20261014 ZJH 悬停说映射
+            connect(p, &QSpinBox::valueChanged, this, [this] {   // 20261014 ZJH 改完（回车 / 离焦）提交
+                if (m_bSyncing) return;   // 20261014 ZJH 程序化刷值不算改动
+                commitCyclic();   // 20261014 ZJH 整份写进草稿
+            });
+            return p;   // 20261014 ZJH 交回
+        };
+        // 20261014 ZJH 输出块基址框
+        m_pCyclicOut = mkBase(tr("输出块 "), tr("视觉写的那一块的基址 O：O+0 控制字（bit0 停止）、O+1 序号、O+2 起每根实轴目标两个字"));
+        // 20261014 ZJH 输入块基址框
+        m_pCyclicIn = mkBase(tr("输入块 "), tr("执行机构写的那一块的基址 I：I+0 状态字（bit0 就绪、bit1 到位、bit2 故障、bit3 运动中）、I+1 回显序号、I+2 故障码、I+3 起每根实际位置两个字"));
+        m_pCyclicFormat = new QComboBox(m_pCyclicBox);   // 20261014 ZJH 数值格式下拉
+        // 20261014 ZJH 32 位浮点（缺省）
+        m_pCyclicFormat->addItem(assembly::asmWordFormatText(assembly::AsmWordFormat::F32), static_cast<int>(assembly::AsmWordFormat::F32));
+        // 20261014 ZJH × 1000 整数
+        m_pCyclicFormat->addItem(assembly::asmWordFormatText(assembly::AsmWordFormat::I32k), static_cast<int>(assembly::AsmWordFormat::I32k));
+        // 20261014 ZJH 悬停说格式
+        m_pCyclicFormat->setToolTip(tr("目标与实际位置的数值格式（长度 mm、角度度）：32 位浮点 = 现场总线的 REAL；× 1000 整数同 PLC 通用映射"));
+        m_pCyclicOrder = new QComboBox(m_pCyclicBox);   // 20261014 ZJH 字序下拉
+        // 20261014 ZJH 低字在前（缺省）
+        m_pCyclicOrder->addItem(assembly::asmWordOrderText(assembly::AsmWordOrder::LowFirst), static_cast<int>(assembly::AsmWordOrder::LowFirst));
+        // 20261014 ZJH 高字在前
+        m_pCyclicOrder->addItem(assembly::asmWordOrderText(assembly::AsmWordOrder::HighFirst), static_cast<int>(assembly::AsmWordOrder::HighFirst));
+        // 20261014 ZJH 悬停说字序
+        m_pCyclicOrder->setToolTip(tr("一个值占两个字时哪个字在前（照 PLC / 网关的手册选）"));
+        connect(m_pCyclicFormat, qOverload<int>(&QComboBox::activated), this, [this] {   // 20261014 ZJH 用户选了格式
+            if (m_bSyncing) return;   // 20261014 ZJH 程序化刷值不算改动
+            commitCyclic();   // 20261014 ZJH 整份写进草稿
+        });
+        connect(m_pCyclicOrder, qOverload<int>(&QComboBox::activated), this, [this] {   // 20261014 ZJH 用户选了字序
+            if (m_bSyncing) return;   // 20261014 ZJH 程序化刷值不算改动
+            commitCyclic();   // 20261014 ZJH 整份写进草稿
+        });
+        pRow->addWidget(m_pCyclicOut);   // 20261014 ZJH 输出块
+        pRow->addWidget(m_pCyclicIn);   // 20261014 ZJH 输入块
+        pRow->addWidget(m_pCyclicFormat);   // 20261014 ZJH 格式
+        pRow->addWidget(m_pCyclicOrder);   // 20261014 ZJH 字序
+        pRow->addStretch(1);   // 20261014 ZJH 余下的空白放右边
+        pV->addLayout(pRow);   // 20261014 ZJH 第一行
+        m_pCyclicNote = new QLabel(m_pCyclicBox);   // 20261014 ZJH 约定说明
+        m_pCyclicNote->setWordWrap(true);   // 20261014 ZJH 折行（长说明不撑宽窗口）
+        pV->addWidget(m_pCyclicNote);   // 20261014 ZJH 第二行
+    }
+    m_pCyclicLbl->setVisible(false);   // 20261014 ZJH 缺省藏着（运动输出不走周期交换）
+    m_pCyclicBox->setVisible(false);   // 20261014 ZJH 映射区也藏
+    pGrid->addWidget(m_pCyclicLbl, nRow, 0);   // 20261014 ZJH 左列标签
+    pGrid->addWidget(m_pCyclicBox, nRow, 1);   // 20261014 ZJH 右列映射区
+    ++nRow;   // 20261014 ZJH 下一行
     // ---- 原因行 + 下一步 ----
     m_pProblem = new ElidedChip(pPage);
     pGrid->addWidget(m_pProblem, nRow++, 0, 1, 2);
@@ -1235,6 +1297,7 @@ void AsmWizardPage::syncMotionRow() {
     m_bSyncing = true;   // 20261012 ZJH 程序化刷值（不当成用户改动）
     const QString strId = m_model.motionId();   // 20261012 ZJH sim / plc / robot
     const bool bRobot = strId == QStringLiteral("robot");
+    const bool bCyclic = strId == QStringLiteral("cyclic");   // 20261014 ZJH Q11a-T5 周期交换
     fillChoiceCombo(m_pMotion, m_model.motionChoices(), strId);   // 20261012 ZJH 目录跟平台走（机械手要机械手平台）：变了才重填
     fillChannelCombo(m_pMotionChannel, bRobot ? m_model.textChannels() : m_model.channels(), m_model.def().motion.strChannel);
     m_pMotionChannel->setToolTip(bRobot ? tr("连机械手控制器的文本通道") : tr("运动输出写目标轴位的通信通道"));
@@ -1243,7 +1306,32 @@ void AsmWizardPage::syncMotionRow() {
         m_pRobotProtoLbl->setVisible(false);
         m_pRobotProtoBox->setVisible(false);
     }
-    m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot);
+    if (!bCyclic) {   // 20261014 ZJH Q11a-T5 同上：先藏
+        m_pCyclicLbl->setVisible(false);   // 20261014 ZJH 藏标签
+        m_pCyclicBox->setVisible(false);   // 20261014 ZJH 藏映射区
+    }
+    m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot || bCyclic);   // 20261014 ZJH Q11a-T5 周期交换也要通道
+    if (bCyclic) {   // 20261014 ZJH Q11a-T5 周期交换映射：按草稿回填（正在输入的框不回填）、说清两块的地址范围
+        const assembly::AsmCyclicDef& c = m_model.def().motion.cyclic;   // 20261014 ZJH 草稿里的映射
+        const int nAxes = align::stageAxisCount(m_model.def().stage);   // 20261014 ZJH 实轴根数（块的长短）
+        if (!isEditing(m_pCyclicOut)) m_pCyclicOut->setValue(c.nOutBase);   // 20261014 ZJH 输出块基址
+        if (!isEditing(m_pCyclicIn)) m_pCyclicIn->setValue(c.nInBase);   // 20261014 ZJH 输入块基址
+        m_pCyclicFormat->setCurrentIndex(m_pCyclicFormat->findData(static_cast<int>(c.eFormat)));   // 20261014 ZJH 数值格式
+        m_pCyclicOrder->setCurrentIndex(m_pCyclicOrder->findData(static_cast<int>(c.eOrder)));   // 20261014 ZJH 字序
+        // 20261014 ZJH 评审 B-I4 / B-m5：按平台列出实轴顺序（PLC / 网关程序员照着排映射）；回显与到位同一拍、「这一笔到位」、故障也置停止位写进说明
+        QStringList lstAxes;   // 20261014 ZJH 实轴名（数据，不翻译）
+        // 20261014 ZJH 平台的实轴名逐根列
+        for (int k = 0; k < nAxes; ++k) lstAxes << QString::fromStdString(align::stageAxisName(m_model.def().stage, k));
+        // 20261014 ZJH 两块地址范围、实轴顺序、约定
+        m_pCyclicNote->setText(tr("输出块 %1–%2（视觉写：控制字、序号、目标），输入块 %3–%4（执行机构写：状态字、回显、故障码、实际位置）；"
+                                  "实轴顺序 %5，每根两个字。序号与回显不同 = 新指令（执行机构收下时回显与到位位同一拍更新），回显等于序号且到位位为 1 = 这一笔到位；"
+                                  "被停、超时、故障都置停止位（中止这一笔，清 0 不续走）。轮询周期在方案 motion.pollMs 里改")
+                                   .arg(QString::number(c.nOutBase), QString::number(c.nOutBase + assembly::cyclicmap::outWords(nAxes) - 1),
+                                        QString::number(c.nInBase), QString::number(c.nInBase + assembly::cyclicmap::inWords(nAxes) - 1),
+                                        lstAxes.join(QStringLiteral(" / "))));
+        m_pCyclicLbl->setVisible(true);   // 20261014 ZJH 露标签
+        m_pCyclicBox->setVisible(true);   // 20261014 ZJH 露映射区
+    }
     if (bRobot) {
         const assembly::AsmRobotMotionDef& r = m_model.def().motion.robot;   // 20261012 ZJH 草稿里的协议
         // 20261012 ZJH Q9a 评审 B-I1：正在输入的框不回填（停手生效后的读回会把改到一半的模板、数冲掉，接着敲的字拼在旧模板后面）
@@ -1265,6 +1353,39 @@ void AsmWizardPage::syncMotionRow() {
         m_pRobotProtoBox->setVisible(true);
     }
     m_bSyncing = bWasSyncing;
+}
+
+bool AsmWizardPage::cyclicBoxVisible() const { return m_pCyclicBox && !m_pCyclicBox->isHidden(); }   // 20261014 ZJH Q11a-T5
+
+// 20261014 ZJH Q11a-T5 用例口：在四格里改（评审 B-I2 后走真实信号）
+bool AsmWizardPage::setCyclicUi(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder) {
+    if (!cyclicBoxVisible()) return false;   // 20261014 ZJH 藏着（不是周期交换）
+    // 20261014 ZJH 评审 B-I2：逐格走真实信号（基址框 valueChanged、下拉选中 + activated），与用户一格一格改同一条路——删掉哪条连线用例都会红；
+    // 返回值核对模型里的四项
+    const int nFmt = m_pCyclicFormat->findData(static_cast<int>(eFormat));   // 20261014 ZJH 格式那一项
+    const int nOrd = m_pCyclicOrder->findData(static_cast<int>(eOrder));     // 20261014 ZJH 字序那一项
+    if (nFmt < 0 || nOrd < 0) return false;                                  // 20261014 ZJH 下拉里没有
+    m_pCyclicOut->setValue(nOutBase);                                        // 20261014 ZJH 变了才发 valueChanged（→ 提交）
+    m_pCyclicIn->setValue(nInBase);   // 20261014 ZJH 同上
+    m_pCyclicFormat->setCurrentIndex(nFmt);                                  // 20261014 ZJH 与选下拉同一条路
+    emit m_pCyclicFormat->activated(nFmt);   // 20261014 ZJH 与用户选同一条路
+    m_pCyclicOrder->setCurrentIndex(nOrd);   // 20261014 ZJH 选中字序
+    emit m_pCyclicOrder->activated(nOrd);   // 20261014 ZJH 与用户选同一条路
+    const assembly::AsmCyclicDef& c = m_model.def().motion.cyclic;           // 20261014 ZJH 模型里的
+    return c.nOutBase == nOutBase && c.nInBase == nInBase && c.eFormat == eFormat && c.eOrder == eOrder;   // 20261014 ZJH 四项都进了模型
+}
+
+QString AsmWizardPage::cyclicNoteText() const { return m_pCyclicNote ? m_pCyclicNote->text() : QString(); }   // 20261014 ZJH Q11a-T5
+
+// 20261014 ZJH Q11a-T5 四格整份写进草稿（没变不写）
+void AsmWizardPage::commitCyclic() {
+    const auto eFormat = static_cast<assembly::AsmWordFormat>(m_pCyclicFormat->currentData().toInt());   // 20261014 ZJH 数值格式
+    const auto eOrder = static_cast<assembly::AsmWordOrder>(m_pCyclicOrder->currentData().toInt());      // 20261014 ZJH 字序
+    const assembly::AsmCyclicDef& c = m_model.def().motion.cyclic;                                         // 20261014 ZJH 草稿里的
+    if (c.nOutBase == m_pCyclicOut->value() && c.nInBase == m_pCyclicIn->value() && c.eFormat == eFormat && c.eOrder == eOrder) return;   // 20261014 ZJH 没变不写
+    m_model.setCyclic(m_pCyclicOut->value(), m_pCyclicIn->value(), eFormat, eOrder);   // 20261014 ZJH 整份写（合法与否第 1 步原因行说）
+    syncMotionRow();   // 20261014 ZJH 说明里的地址范围跟上
+    onDraftChanged();   // 20261014 ZJH 停手生效计时
 }
 
 void AsmWizardPage::syncSignButtons() {

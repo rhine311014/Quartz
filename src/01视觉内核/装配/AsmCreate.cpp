@@ -134,6 +134,11 @@ QString settingsText(const AssemblyDef& def) {
     case AsmMotionKind::Robot:   // 20261012 ZJH Q9a 文本通道名；20261012 ZJH Q9a 评审 B-I3 带上协议摘要
         strMotion = QStringLiteral("机械手(%1：%2)").arg(def.motion.strChannel, robotMotionText(def.motion.robot));   // i18n: skip（审计照旧中文）
         break;
+    case AsmMotionKind::Cyclic:   // 20261014 ZJH Q11a 通道名与映射（输出块、输入块、格式、字序）
+        strMotion = QStringLiteral("周期交换(%1：输出 %2 输入 %3 %4 %5)")   // i18n: skip（审计照旧中文）
+                        .arg(def.motion.strChannel, QString::number(def.motion.cyclic.nOutBase), QString::number(def.motion.cyclic.nInBase),
+                             asmWordFormatKey(def.motion.cyclic.eFormat), asmWordOrderKey(def.motion.cyclic.eOrder));   // 20261014 ZJH 评审 B-m5：一次多参数替换
+        break;
     }
     // 20261012 ZJH Q9a-T4 加机器人请求（文本通道名）
     // 20261012 ZJH Q9a 评审 B-3：两种都开着就两个都写（向导里单选，手改方案可以两个都开、组合根也会两个都起）
@@ -306,6 +311,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     // 方案现行不走机械手（JSON 里没有这一段）时整段取向导的（向导的记忆里留着上次的关键字等，裁定 Q9a-R13）
     if (cur.motion.eKind == AsmMotionKind::Robot) takeWizardRobotFields(&merged.motion.robot, def.motion.robot);
     else merged.motion.robot = def.motion.robot;
+    merged.motion.cyclic = def.motion.cyclic;                  // 20261014 ZJH Q11a-T5 周期交换的映射（向导设置框四项全管；轮询周期在方案里改，不在这里）
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
     // 20261012 ZJH Q9a 评审 B-M3：机器人请求——向导管开关与通道；关键字、回复模板方案现行开着时以方案为准，关着（JSON 里没有）时取向导记忆里那份
@@ -351,6 +357,7 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.motion.eKind == b.motion.eKind && a.motion.strChannel == b.motion.strChannel
            // 20261012 ZJH Q9a 机械手协议只在走机械手时算；20261012 ZJH Q9a 评审 B-M3 只比向导管的那几项（与合并清单一一对应）
            && (a.motion.eKind != AsmMotionKind::Robot || sameWizardRobotFields(a.motion.robot, b.motion.robot))
+           && (a.motion.eKind != AsmMotionKind::Cyclic || a.motion.cyclic == b.motion.cyclic)   // 20261014 ZJH Q11a-T5 周期交换的映射只在走周期交换时算
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
            // 20261013 ZJH Q10a-T4 相机同步；20261014 ZJH Q10a 评审 B-I2：软触发时只比开关（向导草稿留着的同步线不算改动，不然来回切一下就整份重装）
            && a.sync.bIo == b.sync.bIo && (!a.sync.bIo || a.sync == b.sync)
@@ -520,6 +527,9 @@ QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bo
         choice(QStringLiteral("sim"), QCoreApplication::translate("AsmCreate", "仿真"), true, QString()),
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC"), bHasChannels, noChannelText()),
         choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手（文本协议）"), bRobotStage && bHasTextChannels, strRobotWhy),
+        // 20261014 ZJH Q11a-T5 周期交换（现场总线 / 网关式寄存器映射）：要字读写通道（同 PLC），任何平台都能配（物理平台由组合根包换算）
+        // 20261014 ZJH 评审 B-m5：写明是 PLC / 网关的寄存器映射（与「机械手（文本协议）」同一口径，现场找得到）
+        choice(QStringLiteral("cyclic"), QCoreApplication::translate("AsmCreate", "周期交换（PLC / 网关映射）"), bHasChannels, noChannelText()),
     };
 }
 

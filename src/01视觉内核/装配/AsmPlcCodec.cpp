@@ -2,6 +2,8 @@
 #include "AsmPlcCodec.h"
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <cmath>              // std::round / std::isfinite
+#include <cstring>            // 20261014 ZJH Q11a-T3 std::memcpy：浮点与 32 位字按位互转
+#include <limits>             // 20261014 ZJH Q11a-T3 单精度上界
 
 namespace quartz::assembly {
 
@@ -72,6 +74,47 @@ bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut) 
 
 bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr) {
     return encodeTriple(pose.dX, pose.dY, pose.dDeg, pOut, pErr);   // 20261010 ZJH X / Y / 角度
+}
+
+// 20261014 ZJH Q11a-T3 一个值写进两个字（按格式与字序，口径见头文件）
+bool putValue(QVector<quint16>* pWords, int nOff, double dValue, AsmWordFormat eFormat, AsmWordOrder eOrder) {
+    if (!pWords || nOff < 0 || nOff + 1 >= pWords->size()) return false;   // 20261014 ZJH 越界
+    quint32 u = 0;                                                          // 20261014 ZJH 32 位原样
+    if (eFormat == AsmWordFormat::F32) {                                    // 20261014 ZJH 单精度浮点
+        if (!std::isfinite(dValue) || std::fabs(dValue) > static_cast<double>(std::numeric_limits<float>::max())) return false;   // 20261014 ZJH 非有限 / 超单精度
+        const float f = static_cast<float>(dValue);                         // 20261014 ZJH 收窄（在范围内，不会变无穷）
+        std::memcpy(&u, &f, sizeof(u));                                     // 20261014 ZJH 按位取出
+    } else {                                                                // 20261014 ZJH × 1000 整数
+        qint32 n = 0;                                                       // 20261014 ZJH 整数化
+        if (!scaleToInt(dValue, &n)) return false;                          // 20261014 ZJH 超 int32 / 非有限
+        u = static_cast<quint32>(n);                                        // 20261014 ZJH 补码按位
+    }
+    const quint16 nLow = static_cast<quint16>(u & 0xFFFFu);                 // 20261014 ZJH 低字
+    const quint16 nHigh = static_cast<quint16>((u >> 16) & 0xFFFFu);        // 20261014 ZJH 高字
+    (*pWords)[nOff] = eOrder == AsmWordOrder::HighFirst ? nHigh : nLow;     // 20261014 ZJH 前一个字
+    (*pWords)[nOff + 1] = eOrder == AsmWordOrder::HighFirst ? nLow : nHigh; // 20261014 ZJH 后一个字
+    return true;                                                            // 20261014 ZJH 写成
+}
+
+// 20261014 ZJH Q11a-T3 两个字读成一个值（口径见头文件）
+bool getValue(const QVector<quint16>& vecWords, int nOff, AsmWordFormat eFormat, AsmWordOrder eOrder, double* pOut) {
+    if (nOff < 0 || nOff + 1 >= vecWords.size()) return false;             // 20261014 ZJH 越界
+    const quint32 nFirst = vecWords.at(nOff);                               // 20261014 ZJH 前一个字
+    const quint32 nSecond = vecWords.at(nOff + 1);                          // 20261014 ZJH 后一个字
+    const quint32 u = eOrder == AsmWordOrder::HighFirst ? ((nFirst << 16) | nSecond) : ((nSecond << 16) | nFirst);   // 20261014 ZJH 拼回 32 位
+    double d = 0.0;                                                         // 20261014 ZJH 值
+    if (eFormat == AsmWordFormat::F32) {                                    // 20261014 ZJH 单精度浮点
+        float f = 0.0f;                                                     // 20261014 ZJH 按位还原
+        std::memcpy(&f, &u, sizeof(f));   // 20261014 ZJH 按位还原成单精度
+        if (!std::isfinite(f)) return false;                                // 20261014 ZJH NaN / 无穷：读坏了或执行机构没填
+        // 20261014 ZJH 评审 A-M4：非零的非规格化数（< 1.2e-38）不是真实的位置——字序或格式配反的典型结果（12.5 配反约 2.3e-41），拒
+        if (std::fpclassify(f) == FP_SUBNORMAL) return false;
+        d = static_cast<double>(f);                                         // 20261014 ZJH 放宽成双精度
+    } else {                                                                // 20261014 ZJH × 1000 整数
+        d = intToScale(static_cast<qint32>(u));                             // 20261014 ZJH 补码还原、÷ 1000
+    }
+    if (pOut) *pOut = d;                                                    // 20261014 ZJH 写出
+    return true;                                                            // 20261014 ZJH 读成
 }
 
 }   // namespace quartz::assembly

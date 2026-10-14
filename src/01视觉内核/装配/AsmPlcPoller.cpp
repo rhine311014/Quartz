@@ -16,6 +16,11 @@ bool isNgError(AsmErr e) {
 }
 }   // namespace
 
+// 20261014 ZJH Q11a 评审 A-M6 单笔最多读写的字数（组合根核通道上限）
+int AsmPlcPoller::requestWords() {
+    return plcmap::kLoops + 1 - plcmap::kAxisOut;   // 20261014 ZJH 回复：目标轴位、偏差 / 残差、闭环次数（B+20..32）一笔写
+}
+
 AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes)
     : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_nStageAxes(nStageAxes == 4 ? 4 : 3) {
     // 20261010 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写 PLC），写在轮询线程上做

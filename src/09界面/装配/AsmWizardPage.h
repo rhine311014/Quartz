@@ -124,6 +124,9 @@ public:
     bool setRobotMoveUi(const QString& strTemplate);       // 20261012 ZJH MOVE 模板框里改字（回车生效）
     bool setRobotWaitUi(bool bWaitDone);                   // 20261012 ZJH 到位方式下拉（等到位行 / 轮询到位）
     bool pickMotionChannelUi(const QString& strName);      // 20261012 ZJH Q9a-T4 选运动通道下拉的一项
+    bool cyclicBoxVisible() const;                         // 20261014 ZJH Q11a-T5 周期交换映射区露着没有
+    bool setCyclicUi(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);   // 20261014 ZJH 在四格里改（藏着 = 假）
+    QString cyclicNoteText() const;                        // 20261014 ZJH 映射约定说明的字
     // 20261012 ZJH Q9a-T4 触发「机器人请求」的用例口子（与点控件同一条路）
     bool pickTriggerUi(const QString& strId);              // 20261012 ZJH 选触发来源下拉（manual / plc / robot；灰着或没有 = 假）
     // 20261013 ZJH Q10a-T6 相机同步一行的用例口子（与点控件同一条路）
@@ -287,6 +290,15 @@ private:
     QDoubleSpinBox* m_pRobotRx = nullptr;    // 20261012 ZJH 恒定 Rx（度）
     QDoubleSpinBox* m_pRobotRy = nullptr;    // 20261012 ZJH 恒定 Ry（度）
     QLabel* m_pRobotProtoNote = nullptr;     // 20261012 ZJH 应答口径说明（按方案里的关键字）
+    // ---- 20261014 ZJH Q11a-T5 周期交换的映射（只在运动输出走周期交换时露）----
+    QLabel* m_pCyclicLbl = nullptr;          // 20261014 ZJH 行标签「周期交换映射」
+    QWidget* m_pCyclicBox = nullptr;         // 20261014 ZJH 设置框
+    QSpinBox* m_pCyclicOut = nullptr;        // 20261014 ZJH 输出块基址
+    QSpinBox* m_pCyclicIn = nullptr;         // 20261014 ZJH 输入块基址
+    QComboBox* m_pCyclicFormat = nullptr;    // 20261014 ZJH 数值格式（32 位浮点 / × 1000 整数）
+    QComboBox* m_pCyclicOrder = nullptr;     // 20261014 ZJH 字序（低字在前 / 高字在前）
+    QLabel* m_pCyclicNote = nullptr;         // 20261014 ZJH 映射约定说明（两块的地址范围）
+    void commitCyclic();                     // 20261014 ZJH 四格的当前值写进草稿（改了一格就整份写）
     QLabel* m_pReqLbl = nullptr;             // 20261012 ZJH Q9a-T4 行标签「机器人请求」
     QLabel* m_pReqNote = nullptr;            // 20261012 ZJH Q9a-T4 请求与回复的口径说明（只在触发来源是机器人请求时露）
     ElidedChip* m_pProblem = nullptr;        // 原因行

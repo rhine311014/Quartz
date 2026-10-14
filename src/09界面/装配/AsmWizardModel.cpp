@@ -53,6 +53,13 @@ void fillBase(const assembly::AssemblyDef& def, const QString& strCam, AsmWizard
 }
 
 // 20261011 ZJH 按键找一个选项（没有返回 nullptr）
+// 20261014 ZJH Q11a 评审 B-m2：运动通道记忆的键——PLC 与周期交换都用字读写通道，共用一份（从 PLC2 换到周期交换还是 PLC2）；
+// 机械手用文本通道另记；仿真不用通道（键就是它自己，不与谁共用）
+QString motionChannelKey(const QString& strId) {
+    if (strId == QStringLiteral("plc") || strId == QStringLiteral("cyclic")) return QStringLiteral("word");   // 20261014 ZJH 字读写通道
+    return strId;                                                                                              // 20261014 ZJH robot / sim
+}
+
 const assembly::AsmChoice* findChoice(const QVector<assembly::AsmChoice>& vec, const QString& strId) {
     for (const assembly::AsmChoice& c : vec) {
         if (c.strId == strId) return &c;   // 20261011 ZJH 找到
@@ -123,6 +130,7 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
     m_robotReqMemo = assembly::AsmRobotReqDef{};                            // 20261012 ZJH Q9a-T4 机器人请求记忆回缺省
     m_syncMemo = assembly::AsmSyncDef{};                                    // 20261014 ZJH Q10a 评审 B-I3 同步线记忆回缺省
+    m_cyclicMemo = assembly::AsmCyclicDef{};                                // 20261014 ZJH Q11a-T5 周期交换映射记忆回缺省
     m_mapMotionChannel.clear();                                             // 20261012 ZJH Q9a 评审 B-M1：运动通道记忆清空
     rememberMotionChannel();                                                // 20261012 ZJH 缺省定义的运动通道记下（缺省有通道时走 PLC）
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
@@ -145,6 +153,9 @@ void AsmWizardModel::setName(const QString& strName) {
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
     if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
+    // 20261014 ZJH Q11a-T5 读回周期交换就记下映射；读回别的输出（方案里不存映射）就用记忆还原（不然切走、停手生效、再切回来，四格回缺省）
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Cyclic) m_cyclicMemo = m_def.motion.cyclic;
+    else m_def.motion.cyclic = m_cyclicMemo;   // 20261014 ZJH 读回别的输出：用记忆还原
     if (m_def.robotReq.bEnabled) m_robotReqMemo = m_def.robotReq;   // 20261012 ZJH Q9a-T4 读回的机器人请求设置记下（关着时不存，不动记忆）
     // 20261014 ZJH Q10a 评审 B-I3：读回硬触发同步就记下同步线；读回软触发（方案里不存同步线）就用记忆把三格还原——
     // 不然「切到软触发、停手生效、再切回」三格回缺省，0.8 s 后脉冲打在错的线上。软触发时这三项不进「设置相同」的比较（AsmCreate）
@@ -162,14 +173,17 @@ void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
 }
 
 void AsmWizardModel::rememberMotionChannel() {
-    // 20261012 ZJH Q9a 评审 B-M1：PLC 与机械手共用 motion.strChannel 一个字段——按种类各记一份，换回来时用自己那份
-    if (m_def.motion.eKind == assembly::AsmMotionKind::Plc) m_mapMotionChannel.insert(QStringLiteral("plc"), m_def.motion.strChannel);
-    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_mapMotionChannel.insert(QStringLiteral("robot"), m_def.motion.strChannel);
+    // 20261012 ZJH Q9a 评审 B-M1：PLC 与机械手共用 motion.strChannel 一个字段——按种类各记一份，换回来时用自己那份。
+    // 20261014 ZJH Q11a 评审 B-m2：按通道的种类记（PLC 与周期交换共用字读写通道那一份）
+    const QString strId = motionId();                                       // 20261014 ZJH 现在这种输出
+    if (strId == QStringLiteral("sim")) return;                            // 20261014 ZJH 仿真不用通道
+    m_mapMotionChannel.insert(motionChannelKey(strId), m_def.motion.strChannel);   // 20261014 ZJH 记下
 }
 
 QString AsmWizardModel::motionChannelMemo(const QString& strId) const {
-    if (motionId() == strId) return m_def.motion.strChannel;   // 20261012 ZJH 就是现在这种：草稿里的
-    return m_mapMotionChannel.value(strId);                    // 20261012 ZJH 别的种类：记下的那条（没记过 = 空）
+    // 20261012 ZJH 就是现在这种（20261014 ZJH 评审 B-m2：或与现在这种共用一类通道）：草稿里的
+    if (motionId() != QStringLiteral("sim") && motionChannelKey(motionId()) == motionChannelKey(strId)) return m_def.motion.strChannel;
+    return m_mapMotionChannel.value(motionChannelKey(strId));   // 20261012 ZJH 别的种类：记下的那条（没记过 = 空）
 }
 
 void AsmWizardModel::rememberPlatform() {
@@ -544,6 +558,15 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
         m_def.motion.strChannel = strChannel;                // 20261011 ZJH 通道
         return true;
     }
+    // 20261014 ZJH Q11a-T5 周期交换：要方案里的字读写通道（同 PLC）；映射从记忆里取（没设过 = 缺省：输出 200、输入 220、32 位浮点、低字在前）
+    if (strId == QStringLiteral("cyclic")) {
+        // 20261014 ZJH 通道要在方案里
+        if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Cyclic;   // 20261014 ZJH 周期交换
+        m_def.motion.strChannel = strChannel;                   // 20261014 ZJH 字读写通道
+        m_def.motion.cyclic = m_cyclicMemo;                     // 20261014 ZJH 映射
+        return true;   // 20261014 ZJH 选上了
+    }
     // 20261012 ZJH Q9a-T3 机械手：要方案里的文本通道（平台是机械手由选项目录把关）
     if (strId == QStringLiteral("robot")) {
         if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
@@ -561,10 +584,21 @@ QString AsmWizardModel::triggerId() const {
     if (m_def.robotReq.bEnabled) return QStringLiteral("robot");   // 20261012 ZJH Q9a-T4 机器人请求
     return QStringLiteral("manual");                                // 20261011 ZJH 手动
 }
+// 20261014 ZJH Q11a-T5 整份写周期交换映射，记忆跟上
+void AsmWizardModel::setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder) {
+    assembly::AsmCyclicDef& c = m_def.motion.cyclic;   // 20261014 ZJH Q11a-T5 草稿里的映射
+    c.nOutBase = nOutBase;                             // 20261014 ZJH 输出块基址
+    c.nInBase = nInBase;                               // 20261014 ZJH 输入块基址
+    c.eFormat = eFormat;                               // 20261014 ZJH 数值格式
+    c.eOrder = eOrder;                                 // 20261014 ZJH 字序
+    m_cyclicMemo = c;                                  // 20261014 ZJH 记忆跟上（换走再换回来还在）
+}
+
 QString AsmWizardModel::motionId() const {
     switch (m_def.motion.eKind) {
     case assembly::AsmMotionKind::Plc: return QStringLiteral("plc");
     case assembly::AsmMotionKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a-T3
+    case assembly::AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
     case assembly::AsmMotionKind::None:
     case assembly::AsmMotionKind::Sim: break;
     }
@@ -690,6 +724,11 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         }
         if (m_def.motion.eKind == assembly::AsmMotionKind::Robot && !m_lstTextChannels.contains(m_def.motion.strChannel)) {
             return missing(QCoreApplication::translate("AsmWizardModel", "机械手运动输出"), m_def.motion.strChannel);
+        }
+        // 20261014 ZJH Q11a-T5 周期交换走字读写通道（同 PLC）
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Cyclic && !m_lstChannels.contains(m_def.motion.strChannel)) {
+            // 20261014 ZJH 周期交换的通道不在方案里：点名
+            return missing(QCoreApplication::translate("AsmWizardModel", "周期交换运动输出"), m_def.motion.strChannel);
         }
         if (m_def.plc.bEnabled && !m_lstChannels.contains(m_def.plc.strChannel)) {
             return missing(QCoreApplication::translate("AsmWizardModel", "PLC 命令字"), m_def.plc.strChannel);
