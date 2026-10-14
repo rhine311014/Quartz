@@ -4,6 +4,7 @@
 // 选项目录与缺省定义只收相机名 / 通道名：本模块不依赖通信层（分层规则），通道由组合根取了交进来
 #include "AssemblyDef.h"   // AssemblyDef
 #include "AsmTrunk.h"      // AsmTableChange
+#include <QMap>          // 20261014 ZJH Q10c-T4 采集序列 → 问题
 #include <QPair>         // 20261012 ZJH Q9a 评审 A-I2：（工位名, 定义）
 #include <QString>
 #include <QStringList>
@@ -58,6 +59,11 @@ QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = 
 // 20261013 ZJH Q10a-T6 相机同步的选项（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：soft 软触发并行总能选；
 // io IO 硬触发同步要方案里有 IO 设备（没有就灰并说去设备窗口 IO 页加一台）
 QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices);
+// 20261014 ZJH Q10c-T4 采集序列下拉的目录（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6）：第一项「基本」（键空：
+// 每台相机按方案参数各拍一张），其后方案里的每条序列（mapProblems：序列名 → 问题，空 = 可用）——有问题的灰并说出处；硬触发同步时除「基本」全灰（裁定 Q10c-R7）
+QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapProblems, bool bHwSync);
+// 20261014 ZJH Q10c-T4 这个装配定义有哪些拍照阶段（向导「采集序列」行的阶段下拉）：有核心段 → 拍目标、拍对象；有复检段 → 复检；有拾取段 → 拾取；标定走位恒有
+QVector<AsmShot> asmAcqShots(const AssemblyDef& def);
 // 运动输出（PLC 要有字读写通道）；20261012 ZJH Q9a-T3 机械手（文本协议）要运控平台是机械手、方案里有文本通道
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false);
 

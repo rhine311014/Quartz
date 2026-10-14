@@ -522,6 +522,21 @@ QWidget* AsmWizardPage::buildStep1() {
     pSyncLay->addStretch(1);                                    // 20261014 ZJH 靠左
     m_pSyncFields->hide();                                      // 20261014 ZJH 缺省并行软触发：三格藏着
     addRow(tr("相机同步"), pSync);                              // 20261014 ZJH 进表单
+    // ---- 20261014 ZJH Q10c-T4 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R11）：阶段 + 这一阶段用的序列 ----
+    QHBoxLayout* pAcqLay = nullptr;             // 20261014 ZJH 这一行的横排
+    QWidget* pAcq = hbox(&pAcqLay);             // 20261014 ZJH 这一行的容器
+    m_pAcqShot = new QComboBox(pAcq);           // 20261014 ZJH 拍照阶段（按工段有的列）
+    m_pAcqShot->setToolTip(tr("选一个拍照阶段，再在右边选它用哪条采集序列"));
+    m_pAcqSeq = new QComboBox(pAcq);            // 20261014 ZJH 这一阶段的序列
+    m_pAcqSeq->setToolTip(tr("基本 = 每台相机按方案参数各拍一张（并行软触发）。序列在方案的 acquisition 段（设备窗口「采集序列」页导入 MERLIC 的 .seq）；"
+                             "位置取序列里与位置同名的那张图，对不上取这台相机通道的第一张。有问题的序列灰着、悬停看原因；硬触发同步时只能用基本"));
+    m_pAcqNote = new ElidedChip(pAcq);          // 20261014 ZJH 各阶段用了什么（会让路，不撑宽）
+    connect(m_pAcqShot, qOverload<int>(&QComboBox::activated), this, [this] { syncAcqRow(); });   // 20261014 ZJH 换阶段：序列下拉跟着这一阶段
+    connect(m_pAcqSeq, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onAcqEdited);
+    pAcqLay->addWidget(m_pAcqShot);             // 20261014 ZJH 阶段
+    pAcqLay->addWidget(m_pAcqSeq);              // 20261014 ZJH 序列
+    pAcqLay->addWidget(m_pAcqNote, 1);          // 20261014 ZJH 汇总（占剩下的宽）
+    addRow(tr("采集序列"), pAcq);               // 20261014 ZJH 进表单
     // ---- 触发来源 + 通道 ----
     QHBoxLayout* pTrigLay = nullptr;
     QWidget* pTrig = hbox(&pTrigLay);
@@ -1056,6 +1071,7 @@ void AsmWizardPage::syncStep1() {
     if (!sameShown(m_vecTableRows, m_model.def().vecPositions) || m_lstTableCameras != m_model.cameras()) rebuildPositionTable();
     syncTriggerRow();  // 20261011 ZJH 触发来源下拉与通道（20261012 ZJH Q9a-T4 候选按来源种类、机器人请求说明）
     syncSyncRow();     // 20261013 ZJH Q10a-T6 相机同步
+    syncAcqRow();      // 20261014 ZJH Q10c-T4 采集序列
     syncMotionRow();   // 20261012 ZJH Q9a-T3 运动输出、运动通道（候选按输出种类）、机械手协议区
     syncStep1Problem();
 }
@@ -1166,12 +1182,44 @@ void AsmWizardPage::onSyncEdited() {
     const QString strDev = pickChannel(m_model.ioDevices(), m_pSyncDev->currentText(), QString());
     if (!m_model.setSync(strId, strDev, m_pSyncLine->value(), m_pSyncPulse->value(), &strWhy)) showMessage(strWhy, 3);
     syncSyncRow();     // 20261013 ZJH 显示按模型复位
+    syncAcqRow();      // 20261014 ZJH Q10c-T4 硬触发同步时采集序列一行灰
+    onDraftChanged();
+}
+
+void AsmWizardPage::syncAcqRow() {
+    const bool bWasSyncing = m_bSyncing;
+    m_bSyncing = true;   // 20261014 ZJH 程序化刷值（不当成用户改动）
+    QVector<assembly::AsmChoice> vecShots;   // 20261014 ZJH 阶段目录（按工段有的列）
+    for (assembly::AsmShot e : m_model.acqShots()) vecShots << assembly::AsmChoice{QString::number(static_cast<int>(e)), assembly::shotText(e), true, QString()};
+    fillChoiceCombo(m_pAcqShot, vecShots, m_pAcqShot->currentData().toString());   // 20261014 ZJH 选回原来那个阶段（没有了落第一个）
+    const auto eShot = static_cast<assembly::AsmShot>(m_pAcqShot->currentData().toInt());   // 20261014 ZJH 此刻的阶段
+    fillChoiceCombo(m_pAcqSeq, m_model.acqSequenceChoices(), m_model.acqSequenceId(eShot));   // 20261014 ZJH 这一阶段的序列
+    const bool bIo = m_model.def().sync.bIo;   // 20261014 ZJH 硬触发同步：整行灰（裁定 Q10c-R7）
+    m_pAcqShot->setEnabled(!bIo);
+    m_pAcqSeq->setEnabled(!bIo);
+    QStringList lst;   // 20261014 ZJH 设了序列的阶段
+    for (assembly::AsmShot e : m_model.acqShots()) {
+        const QString strSeq = m_model.acqSequenceId(e);
+        if (!strSeq.isEmpty()) lst << tr("%1：%2").arg(assembly::shotText(e), strSeq);
+    }
+    if (bIo) setChip(m_pAcqNote, tr("硬触发同步下只能用基本（每台相机各拍一张）"), 0);
+    else setChip(m_pAcqNote, lst.isEmpty() ? tr("各阶段都用基本") : lst.join(tr("；")), 0);
+    m_bSyncing = bWasSyncing;
+}
+
+void AsmWizardPage::onAcqEdited() {
+    if (m_bSyncing) return;
+    const auto eShot = static_cast<assembly::AsmShot>(m_pAcqShot->currentData().toInt());   // 20261014 ZJH 阶段
+    QString strWhy;
+    if (!m_model.setAcqSequence(eShot, m_pAcqSeq->currentData().toString(), &strWhy)) showMessage(strWhy, 3);   // 20261014 ZJH 灰着的被拒：说出处
+    syncAcqRow();      // 20261014 ZJH 显示按模型复位
     onDraftChanged();
 }
 
 void AsmWizardPage::loadIoDevices() {
     m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());                        // 20261013 ZJH 方案里的 IO 设备名
     m_model.setIoOutputCounts(m_hooks.fnIoOutputCounts ? m_hooks.fnIoOutputCounts() : QHash<QString, int>());   // 20261014 ZJH 输出路数（不知道 = 空）
+    m_model.setAcqSequences(m_hooks.fnAcqSequences ? m_hooks.fnAcqSequences() : QMap<QString, QStringList>());   // 20261014 ZJH Q10c-T4 采集序列与问题
 }
 
 void AsmWizardPage::syncMotionRow() {
@@ -2353,6 +2401,25 @@ bool AsmWizardPage::pickSyncUi(const QString& strId) {
     onSyncEdited();
     return m_model.syncId() == strId;
 }
+
+bool AsmWizardPage::pickAcqUi(assembly::AsmShot eShot, const QString& strId) {
+    if (!m_pAcqSeq->isEnabled()) return false;                                   // 20261014 ZJH Q10c-T4 整行灰（硬触发同步）
+    const int nShot = m_pAcqShot->findData(QString::number(static_cast<int>(eShot)));   // 20261014 ZJH 这个阶段
+    if (nShot < 0) return false;
+    m_pAcqShot->setCurrentIndex(nShot);
+    syncAcqRow();                                                                // 20261014 ZJH 序列下拉跟着阶段
+    const int nIdx = m_pAcqSeq->findData(strId);                                 // 20261014 ZJH 这条序列
+    if (nIdx < 0) return false;
+    if (auto* pModel = qobject_cast<QStandardItemModel*>(m_pAcqSeq->model())) {
+        if (QStandardItem* pItem = pModel->item(nIdx); pItem && !pItem->isEnabled()) return false;   // 20261014 ZJH 灰着
+    }
+    m_pAcqSeq->setCurrentIndex(nIdx);
+    onAcqEdited();
+    return m_model.acqSequenceId(eShot) == strId;
+}
+
+QString AsmWizardPage::acqNoteText() const { return m_pAcqNote ? m_pAcqNote->toolTip() : QString(); }   // 20261014 ZJH Q10c-T4 全文在悬停里
+bool AsmWizardPage::acqRowEnabled() const { return m_pAcqSeq && m_pAcqSeq->isEnabled(); }              // 20261014 ZJH Q10c-T4
 
 bool AsmWizardPage::setSyncFieldsUi(const QString& strDevice, int nLine, int nPulseMs) {
     if (m_pSyncFields->isHidden()) return false;   // 20261013 ZJH 藏着（不是硬触发同步）

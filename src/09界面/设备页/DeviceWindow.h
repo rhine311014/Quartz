@@ -105,6 +105,17 @@ private:
     void onIoOutputClicked(const QString& strDevice, int nLine, bool bOn);
     void onIoLightSet(const QString& strDevice, int nChannel, int nLevel);
     QString currentIoDevice() const;
+    // ---- 20261014 ZJH Q10c-T4 采集序列页（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R11）----
+    QWidget* buildAcqPage();
+    void refreshAcqList();                    // 方案里的序列（名字、通道数、图像名、可用 / 问题）
+    void onImportAcq();                       // 导入 .seq：选文件 → 名字取文件名 → 重名问覆盖 → 写进方案（被装配工位引用着就重装）
+public:
+    // 20261014 ZJH Q10c-T4 用例口子（与点按钮同一条路，跳过选文件框）：导入一份文件；bConfirmOverwrite = 重名时替人答「覆盖」与否
+    bool importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite);
+    QTableWidget* acqTable() const { return m_pAcqTable; }   // 20261014 ZJH 列表（用例读行）
+    QString acqStatusText() const;                           // 20261014 ZJH 页脚的字（用例核导入结果）
+private:
+    bool importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite);   // 20261014 ZJH 导入的实际一步
     // ---- 公用 ----
     bool canEdit() const;                     // 当前用户有「设备设置」权限
     bool rebuildNow();   // 20261004 ZJH 直接重装（原 askRebuild 先问「现在重建？」，改了就生效之后不问）、保持原运行态；失败弹框；返回是否重装成功
@@ -153,6 +164,10 @@ private:
     QLabel*                      m_pLblIo = nullptr;        // IO 页页脚（操作反馈、出错；轮询不覆盖）
     QTimer*                      m_pIoTimer = nullptr;      // IO 页可见时 300 ms 一次 pollIo
     QString                      m_strIoShown;              // 右栏当前按哪台设备建的（空 = 没建）
+    // 20261014 ZJH Q10c-T4 采集序列页
+    QTableWidget*                m_pAcqTable = nullptr;     // 列表：名字 / 通道 / 图像 / 状态
+    QPushButton*                 m_pBtnAcqImport = nullptr; // 「导入 .seq 文件…」
+    QLabel*                      m_pLblAcq = nullptr;       // 页脚（导入结果、出错）
 };
 
 }

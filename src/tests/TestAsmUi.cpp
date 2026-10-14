@@ -55,6 +55,10 @@
 #include "AsmTrunk.h"            // 主干
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
+#include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
+#include <QFile>                  // 20261014 ZJH Q10c-T4 写 .seq 文件
+#include <QTabWidget>             // 20261014 ZJH Q10c-T4 设备窗口的分页
+#include <QTableWidget>           // 20261014 ZJH Q10c-T4 采集序列列表
 #include "AssemblyAssembler.h"   // 20261011 ZJH Q2e-T7 台架的向导钩子走组合根那一跳（createAssembly / removeAssembly / applyAssemblyDef）
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
@@ -3502,6 +3506,8 @@ int scenarioWizardRobotReq() {
     wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1"), QStringLiteral("arm2")}; };
     wh.fnIoDevices = [] { return QStringList{QStringLiteral("IO1")}; };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
     wh.fnIoOutputCounts = [] { return QHash<QString, int>{{QStringLiteral("IO1"), 4}}; };   // 20261014 ZJH Q10a 评审 B-S1：IO1 有 4 路输出
+    // 20261014 ZJH Q10c-T4 方案里两条采集序列：「双曝光」可用、「坏」有问题
+    wh.fnAcqSequences = [] { return QMap<QString, QStringList>{{QStringLiteral("双曝光"), {}}, {QStringLiteral("坏"), {QStringLiteral("相机「CamX」不在方案里")}}}; };
     wh.fnBusy = [] { return false; };
     wh.fnStatus = [](const QString&) { return AsmStatusView(); };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
@@ -3527,10 +3533,23 @@ int scenarioWizardRobotReq() {
     expect(pWiz->model().def().robotReq.bEnabled && pWiz->model().def().robotReq.strChannel == QStringLiteral("arm1"), "draft robot request on arm1");
     expect(pWiz->robotReqNoteVisible(), "request note shown");
     // 20261013 ZJH Q10a-T6 相机同步一行：方案里有 IO 设备时能选硬触发同步，露出设备 / 线号 / 脉宽，草稿跟上；切回软触发三格藏起；窗口不撑宽
+    // 20261014 ZJH Q10c-T4 采集序列一行：「坏」灰着；拍目标选「双曝光」草稿跟上、汇总点名；用着序列时切硬触发同步被拒；改回基本
+    expect(pWiz->acqRowEnabled(), "acq row enabled under soft trigger");
+    expect(!pWiz->pickAcqUi(qa::AsmShot::Target, QStringLiteral("坏")), "broken sequence greyed");
+    expect(pWiz->pickAcqUi(qa::AsmShot::Target, QStringLiteral("双曝光")), "sequence picked for target", pWiz->messageText());
+    pump(100);
+    expect(pWiz->model().def().acqSequenceOf(qa::AsmShot::Target) == QStringLiteral("双曝光"), "draft target uses the sequence");
+    expect(pWiz->acqNoteText().contains(QStringLiteral("双曝光")), "acq note names the sequence", pWiz->acqNoteText());
+    expect(!pWiz->pickSyncUi(QStringLiteral("io")), "hardware sync refused while a sequence is used");
+    expect(pWiz->pickAcqUi(qa::AsmShot::Target, QString()), "target back to basic", pWiz->messageText());
+    pump(100);
+    expect(pWiz->model().def().mapAcqSequences.isEmpty(), "draft has no sequence");
+    expect(pRig->pWin->width() == nW0, "window not widened by the acq row", QString::number(pRig->pWin->width()));
     expect(!pWiz->syncFieldsVisible(), "sync fields hidden for soft trigger");
     expect(pWiz->pickSyncUi(QStringLiteral("io")), "hardware sync picked", pWiz->messageText());
     pump(100);
     expect(pWiz->syncFieldsVisible(), "sync fields shown");
+    expect(!pWiz->acqRowEnabled(), "acq row greyed under hardware sync");   // 20261014 ZJH Q10c-T4（裁定 Q10c-R7）
     // 20261014 ZJH Q10a 评审 B-S1：线号框收到「路数 − 1」——敲 9 落成 3（不让越界的线号进草稿）
     expect(pWiz->setSyncFieldsUi(QStringLiteral("IO1"), 9, 7), "sync fields set beyond the outputs");
     pump(100);
@@ -4632,6 +4651,65 @@ int scenarioBoardPick() {
 
 // 20261013 ZJH Q9c-T6 场景 inspectorpick：示教一槽后点「拾取求解」卡片——检查器有示教槽表（不分槽一行：时刻、抓取位姿）；开分槽变四行、说朝向；
 // 选没示教的槽「清这一槽」灰着说原因；选示教过的：第一下只上膛（还在）、换一槽再换回来上膛作废、第二下才清（审计、那一行变「—」）
+// 20261014 ZJH Q10c-T4 场景 acqimport：设备窗口「采集序列」页——列出方案里的序列（可用 / 有问题）；导入 .seq（名字取文件名）多一行；
+// 同名没让覆盖不动、让覆盖换掉；坏 JSON 点名、方案不动
+int scenarioAcqImport() {
+    auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
+    QString strErr;
+    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "acq", "stations": [], "cameras": {"Cam1": {}},
+        "acquisition": {"sequences": {"双曝光": {"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
+            "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}]}}}})").object(), &strErr), "solution loaded", strErr);
+    auto* pWin = new DeviceWindow(*pSol, DeviceHooks{}, nullptr);   // 20261014 ZJH 没接钩子：只改方案、不重装
+    pWin->open();
+    pump(200);
+    QTabWidget* pTabs = pWin->findChild<QTabWidget*>();
+    bool bHasTab = false;   // 20261014 ZJH 有「采集序列」页
+    for (int i = 0; pTabs && i < pTabs->count(); ++i) bHasTab = bHasTab || pTabs->tabText(i) == QStringLiteral("采集序列");
+    expect(bHasTab, "device window has the acquisition page");
+    QTableWidget* pTable = pWin->acqTable();
+    expect(pTable && pTable->rowCount() == 1, "one sequence listed");
+    if (!pTable) return 1;
+    expect(pTable->item(0, 3) && pTable->item(0, 3)->text() == QStringLiteral("可用"), "usable sequence says usable");
+    // 20261014 ZJH 按名字找某一行的状态格（表按名字升序：「两相机」排在「双曝光」前，不写死行号）
+    const auto fnState = [pTable](const QString& strName) -> QString {
+        for (int r = 0; r < pTable->rowCount(); ++r) {
+            if (pTable->item(r, 0) && pTable->item(r, 0)->text() == strName) return pTable->item(r, 3) ? pTable->item(r, 3)->text() : QString();
+        }
+        return QStringLiteral("<no row>");
+    };
+    const QString strDir = quartz::foundation::Paths::root() + QStringLiteral("/seqfiles");   // 20261014 ZJH 子进程临时根下
+    QDir().mkpath(strDir);
+    const auto fnWrite = [&strDir](const QString& strFile, const QByteArray& ba) {   // 20261014 ZJH 写一份 .seq
+        QFile f(strDir + QLatin1Char('/') + strFile);
+        if (f.open(QIODevice::WriteOnly)) f.write(ba);
+        return strDir + QLatin1Char('/') + strFile;
+    };
+    // 20261014 ZJH 导入一份引用不在方案的相机的：照样导入，第二行标问题
+    const QString strTwo = fnWrite(QStringLiteral("两相机.seq"), QByteArray(R"({"Version": "2.0", "Lanes": [{"DeviceType": "ImageSource", "DeviceId": "TopCamera",
+        "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "Image1"}}]}]})"));
+    pSol->clearDirty();
+    expect(pWin->importAcqFileForTest(strTwo, false), "imported a sequence file");
+    pump(100);
+    expect(pTable->rowCount() == 2 && pSol->isDirty(), "two rows and the solution is dirty");
+    expect(fnState(QStringLiteral("两相机")).contains(QStringLiteral("问题")), "the imported sequence is listed with its problem", fnState(QStringLiteral("两相机")));
+    expect(fnState(QStringLiteral("双曝光")) == QStringLiteral("可用"), "the old one still usable", fnState(QStringLiteral("双曝光")));
+    // 20261014 ZJH 同名：没让覆盖不动；让覆盖换成可用的那份
+    const QString strTwoOk = fnWrite(QStringLiteral("两相机.seq"), QByteArray(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
+        "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "Z"}}]}]})"));
+    expect(!pWin->importAcqFileForTest(strTwoOk, false), "same name not overwritten without consent");
+    expect(fnState(QStringLiteral("两相机")).contains(QStringLiteral("问题")), "still the old content", fnState(QStringLiteral("两相机")));
+    expect(pWin->importAcqFileForTest(strTwoOk, true), "overwritten with consent");
+    pump(100);
+    expect(fnState(QStringLiteral("两相机")) == QStringLiteral("可用"), "new content usable", fnState(QStringLiteral("两相机")));
+    // 20261014 ZJH 坏 JSON：点名、方案不动
+    pSol->clearDirty();
+    const QString strBad = fnWrite(QStringLiteral("坏.seq"), QByteArray(R"({"Lanes": [{"ParameterName": "Light" "ParameterValue": "On"}]})"));
+    expect(!pWin->importAcqFileForTest(strBad, false), "broken JSON refused");
+    expect(pWin->acqStatusText().contains(QStringLiteral("JSON")), "status names the JSON problem", pWin->acqStatusText());
+    expect(!pSol->isDirty() && pTable->rowCount() == 2, "solution untouched by the broken file");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioInspectorPick() {
     auto* pRig = new AsmUiRig(false, true);   // 20261013 ZJH 故意不释放
     expect(pRig->bOk, "rig built");
@@ -4817,6 +4895,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("machine")) nRc = scenarioMachine();             // 20261012 ZJH Q8-T5
     else if (strScenario == QStringLiteral("machineedit")) nRc = scenarioMachineEdit();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
+    else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5110,4 +5189,13 @@ TEST_CASE("Q10b-T6 wizard mount column: no station-level mount buttons; a row's 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardmount")));
+}
+
+// 20261014 ZJH Q10c-T4 设备窗口「采集序列」页
+TEST_CASE("Q10c-T4 device window acquisition page: lists sequences with their state; imports a .seq by file name; same name needs consent; broken JSON named and the solution untouched") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("acqimport"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS acqimport")));
 }

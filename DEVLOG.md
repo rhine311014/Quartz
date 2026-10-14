@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 10:33 - Q10c-T4 采集序列的界面
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/AcqSequenceListModel.h`, `src/09界面/设备页/AcqSequenceListModel.cpp`（新增）, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAcqSequenceUi.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 向导第 1 步「采集序列」一行（相机同步下面）：拍照阶段下拉（按工段有的列：核心段拍目标 / 拍对象、复检、拾取、标定走位）+ 这一阶段的序列（基本 + 方案里的序列，有问题的灰并悬停说原因）+ 一句汇总（会让路，不撑宽）；硬触发同步时整行灰，用着序列时切硬触发同步被拒（裁定 Q10c-R7）。设备窗口新页「采集序列」：列表（名字、通道数、图像名、可用 / N 个问题，悬停看问题）+「导入 .seq 文件…」（名字取文件名、原样存进方案、重名问覆盖、一模一样不置脏、坏 JSON / 结构读不进点名不动方案；被装配工位引用着的导入后重装生效）。主程序接向导钩子（序列 → 问题）。用例：纯逻辑 4 条、界面场景 2 个（向导一行并进机器人请求场景、设备窗口导入新场景），变异 26 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R7 / R11）
+
 ### 10:07 - Q10c-T3 采集序列接进装配
 - **修改文件**: `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmTypes.h`, `src/01视觉内核/装配/AsmTypes.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/AssemblyAssembler.h`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAcqSequenceAsm.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

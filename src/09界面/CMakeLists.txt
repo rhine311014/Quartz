@@ -6,6 +6,7 @@ add_library(quartz_ui STATIC
     设备页/DeviceFeatureModel.cpp
     设备页/StationBindingModel.h
     设备页/StationBindingModel.cpp
+    设备页/AcqSequenceListModel.cpp   # 20261014 ZJH Q10c-T4 设备窗口「采集序列」页的纯逻辑（列表行、导入 .seq）
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp

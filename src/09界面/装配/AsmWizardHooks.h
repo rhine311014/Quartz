@@ -50,6 +50,8 @@ struct AsmWizardHooks {
     std::function<QStringList()> fnIoDevices;
     // 20261014 ZJH Q10a 评审 B-S1 IO 设备 → 输出路数（装配好的才知道；不在表里或 −1 = 不知道，不核线号）
     std::function<QHash<QString, int>()> fnIoOutputCounts;
+    // 20261014 ZJH Q10c-T4 方案 acquisition 段里的采集序列 → 问题（空 = 可用；没给 = 没有序列）
+    std::function<QMap<QString, QStringList>()> fnAcqSequences;
     // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
     // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
     std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;

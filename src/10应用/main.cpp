@@ -61,6 +61,7 @@
 #include "RunWindow.h"
 #include "SignalBridge.h"
 #include "Solution.h"
+#include "AcqSequence.h"   // 20261014 ZJH Q10c-T4 向导「采集序列」一行的候选与问题
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
 #include "LayoutEditor.h"
@@ -1933,6 +1934,12 @@ int main(int argc, char* argv[]) {
         // 20261012 ZJH Q9a-T3 文本通道名（「机械手」运动输出的候选）
         wizHooks.fnTextChannels = [&solution] { return quartz::app::asmTextChannels(solution.comm); };
         wizHooks.fnIoDevices = [&solution] { return solution.ioDeviceNames(); };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
+        // 20261014 ZJH Q10c-T4 采集序列与各自的问题（向导「采集序列」一行灰掉不可用的并说原因）
+        wizHooks.fnAcqSequences = [&solution] {
+            QMap<QString, QStringList> map;   // 20261014 ZJH 序列名 → 问题
+            for (const QString& strName : quartz::vision::acqSequenceNames(solution)) map.insert(strName, quartz::vision::acqSequenceProblemsIn(solution, strName));
+            return map;
+        };
         // 20261014 ZJH Q10a 评审 B-S1：装配好的 IO 设备的输出路数（向导当场核同步线号；没装配上的给 −1 = 不知道）
         wizHooks.fnIoOutputCounts = [&solution, &assembler] {
             QHash<QString, int> map;   // 20261014 ZJH 设备 → 输出路数

@@ -130,6 +130,14 @@ public:
     int ioOutputCount(const QString& strDevice) const { return m_mapIoOutputs.value(strDevice, -1); }
     bool setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy);
     QString syncId() const;      // soft / io
+    // ---- 20261014 ZJH Q10c-T4 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R7 / R11）----
+    void setAcqSequences(const QMap<QString, QStringList>& map) { m_mapAcqSeq = map; }   // 方案里的序列 → 问题（空 = 可用；reset / setContext 之前给）
+    QMap<QString, QStringList> acqSequences() const { return m_mapAcqSeq; }
+    QVector<assembly::AsmChoice> acqSequenceChoices() const;            // 基本 + 方案里的序列（有问题的 / 硬触发同步时灰）
+    QVector<assembly::AsmShot> acqShots() const;                        // 草稿有的拍照阶段
+    QString acqSequenceId(assembly::AsmShot eShot) const;               // 这个阶段用的序列（空 = 基本）
+    // 选一个阶段的序列（空 = 基本）：灰着的拒并说出处；没有这条拒
+    bool setAcqSequence(assembly::AsmShot eShot, const QString& strId, QString* pWhy);
     QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
     // 20261012 ZJH Q9a 评审 B-M1：换到这种运动输出（plc / robot）时优先用的通道——就是现在这种：草稿里的；别的种类：上次用过的（没用过 = 空）
     QString motionChannelMemo(const QString& strId) const;
@@ -188,6 +196,7 @@ private:
     QStringList m_lstTextChannels;         // 20261012 ZJH Q9a-T3 文本通道名
     QStringList m_lstIoDevices;            // 20261013 ZJH Q10a-T6 IO 设备名（硬触发同步的候选）
     QHash<QString, int> m_mapIoOutputs;    // 20261014 ZJH Q10a 评审 B-S1：IO 设备 → 输出路数（不在表里 = 不知道）
+    QMap<QString, QStringList> m_mapAcqSeq;   // 20261014 ZJH Q10c-T4 方案里的采集序列 → 问题（空 = 可用）
     assembly::AsmSyncDef m_syncMemo;       // 20261014 ZJH Q10a 评审 B-I3：上一次用过的同步线（设备 / 线号 / 脉宽；切回软触发生效读回后靠它还原三格）
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
     QString m_strCreated;                  // 已建的名字（空 = 还没建）

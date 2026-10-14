@@ -128,6 +128,10 @@ public:
     bool pickSyncUi(const QString& strId);                 // 选相机同步（soft / io；灰着或没有 = 假）
     bool setSyncFieldsUi(const QString& strDevice, int nLine, int nPulseMs);   // 在设备下拉、线号、脉宽三格里改（藏着 = 假）
     bool syncFieldsVisible() const;                        // 设备 / 线号 / 脉宽露着没有
+    // 20261014 ZJH Q10c-T4 采集序列一行的用例口子（与点控件同一条路）
+    bool pickAcqUi(assembly::AsmShot eShot, const QString& strId);   // 选阶段、再选它的序列（空 = 基本；灰着 / 没有 / 整行灰 = 假）
+    QString acqNoteText() const;                                     // 各阶段用了什么的那一句
+    bool acqRowEnabled() const;                                      // 整行能不能点（硬触发同步时灰）
     QStringList triggerChannelItems() const;               // 20261012 ZJH 触发通道下拉的项（藏着时返回空）
     bool pickTriggerChannelUi(const QString& strName);     // 20261012 ZJH 选触发通道下拉的一项（按当前来源核那一个字段）
     bool robotReqNoteVisible() const;                      // 20261012 ZJH 机器人请求的口径说明露着没有
@@ -170,7 +174,9 @@ private:
     void syncTriggerRow();                   // 20261012 ZJH Q9a-T4 触发来源下拉、触发通道（候选按来源种类）、机器人请求说明
     void syncSyncRow();                      // 20261013 ZJH Q10a-T6 相机同步一行（选项、设备 / 线号 / 脉宽只在硬触发同步时露）
     void onSyncEdited();                     // 20261013 ZJH Q10a-T6 相机同步一行任一格改了：写进草稿
-    void loadIoDevices();                    // 20261014 ZJH Q10a 评审 B-S1 从钩子取 IO 设备名与输出路数给模型
+    void loadIoDevices();                    // 20261014 ZJH Q10a 评审 B-S1 从钩子取 IO 设备名与输出路数给模型（20261014 ZJH Q10c-T4 连采集序列一起）
+    void syncAcqRow();                       // 20261014 ZJH Q10c-T4 采集序列一行（阶段下拉按工段有的列、序列下拉跟着阶段、一句汇总；硬触发同步整行灰）
+    void onAcqEdited();                      // 20261014 ZJH Q10c-T4 选了某阶段的序列：写进草稿
     QString triggerChannelFor(const QString& strId) const;  // 20261012 ZJH Q9a-T4 换到这种来源时用哪条通道（机器人请求避开机械手运动输出那条）
     // 20261012 ZJH Q9a-T3 选项下拉：目录（键、显示名、能不能选）变了才重填，没变只对当前项（重填会收起展开着的下拉）
     static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
@@ -266,6 +272,9 @@ private:
     QSpinBox* m_pSyncLine = nullptr;         // 20261013 ZJH 输出线号
     QSpinBox* m_pSyncPulse = nullptr;        // 20261013 ZJH 脉宽 ms
     QWidget* m_pSyncFields = nullptr;        // 20261013 ZJH 上面三格的容器（只在硬触发同步时露）
+    QComboBox* m_pAcqShot = nullptr;         // 20261014 ZJH Q10c-T4 采集序列一行：拍照阶段
+    QComboBox* m_pAcqSeq = nullptr;          // 20261014 ZJH 这一阶段的序列（基本 + 方案里的）
+    ElidedChip* m_pAcqNote = nullptr;        // 20261014 ZJH 各阶段用了什么的一句（会让路，不撑宽）
     QComboBox* m_pMotion = nullptr;          // 运动输出
     QComboBox* m_pMotionChannel = nullptr;   // 运动通道
     QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手文本协议」

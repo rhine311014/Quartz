@@ -455,6 +455,30 @@ QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
     };
 }
 
+QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapProblems, bool bHwSync) {
+    QVector<AsmChoice> vec;   // 20261014 ZJH 目录
+    vec << choice(QString(), QCoreApplication::translate("AsmCreate", "基本"), true, QString());   // 20261014 ZJH 基本：每台相机各拍一张
+    for (auto it = mapProblems.constBegin(); it != mapProblems.constEnd(); ++it) {   // 20261014 ZJH 方案里的序列（QMap 按名字升序）
+        QString strWhy;                                                            // 20261014 ZJH 灰着的原因
+        if (bHwSync) {                                                             // 20261014 ZJH 硬触发同步下不能用
+            strWhy = QCoreApplication::translate("AsmCreate", "硬触发同步下不能用采集序列（一个脉冲让线上全部相机曝光，与逐张戳、改参数相冲）");
+        } else if (!it.value().isEmpty()) {                                        // 20261014 ZJH 序列有问题
+            strWhy = it.value().join(QCoreApplication::translate("AsmCreate", "；"));
+        }
+        vec << choice(it.key(), it.key(), strWhy.isEmpty(), strWhy);
+    }
+    return vec;   // 20261014 ZJH 交回
+}
+
+QVector<AsmShot> asmAcqShots(const AssemblyDef& def) {
+    QVector<AsmShot> vec;                                              // 20261014 ZJH 阶段
+    if (def.strTemplate != kAsmTemplatePick) vec << AsmShot::Target << AsmShot::Object;   // 20261014 ZJH 有核心段（引导对位 / 贴装）
+    if (def.hasRecheck()) vec << AsmShot::Recheck;                     // 20261014 ZJH 复检段
+    if (def.hasPick()) vec << AsmShot::Pick;                           // 20261014 ZJH 拾取段
+    vec << AsmShot::Calib;                                             // 20261014 ZJH 标定走位恒有
+    return vec;                                                        // 20261014 ZJH 交回
+}
+
 bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
     QHash<QString, QString> mapOwner;   // 20261012 ZJH 文本通道名 → 已经占着它的用处
     // 20261012 ZJH 占一条：空名不算（定义校验另管）；已被占就点名两个用处

@@ -8,10 +8,15 @@
 #include "PreviewBridge.h"
 #include "RecordView.h"
 #include "Solution.h"
+#include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
+#include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
+#include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
 
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>         // 20261014 ZJH Q10c-T4 读 .seq 文件
+#include <QFileDialog>   // 20261014 ZJH Q10c-T4 选 .seq 文件
 #include <QGridLayout>   // 20260929 ZJH M9 C6d：IO 页的输入灯 / 输出开关 / 光源行
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -178,6 +183,7 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pTabs->addTab(buildStationPage(), tr("工位"));
     m_pIoPage = buildIoPage();                                // 20260929 ZJH M9 C6d
     m_pTabs->addTab(m_pIoPage, QStringLiteral("IO"));
+    m_pTabs->addTab(buildAcqPage(), tr("采集序列"));         // 20261014 ZJH Q10c-T4
     pLayout->addWidget(m_pTabs);
     // 20260929 ZJH 预览帧：桥在相机线程上投递，这里排队到界面线程取（桥是单消费者：本窗口独占一个，不与运行画面共用）
     if (m_pBridge) connect(m_pBridge, &PreviewBridge::framePosted, this, &DeviceWindow::onPreviewFrame, Qt::QueuedConnection);
@@ -228,6 +234,7 @@ void DeviceWindow::refresh() {
     rebuildFeatureTable();
     refreshStationTable();
     refreshIoList();   // 20260929 ZJH M9 C6d
+    refreshAcqList();  // 20261014 ZJH Q10c-T4
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
@@ -1045,6 +1052,109 @@ void DeviceWindow::onIoLightSet(const QString& strDevice, int nChannel, int nLev
         return;
     }
     setStatus(m_pLblIo, tr("光源通道 %1 设为 %2").arg(nChannel).arg(nLevel), false);
+}
+
+// ======================= 20261014 ZJH Q10c-T4 采集序列页 =======================
+QWidget* DeviceWindow::buildAcqPage() {
+    auto* pPage = new QWidget(this);                         // 20261014 ZJH 页
+    auto* pLay = new QVBoxLayout(pPage);                     // 20261014 ZJH 竖排：说明、表、按钮行、页脚
+    auto* pHint = new QLabel(tr("采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。"
+                                "同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。"), pPage);
+    pHint->setWordWrap(true);                                // 20261014 ZJH 窄窗口换行
+    pLay->addWidget(pHint);
+    m_pAcqTable = new QTableWidget(0, 4, pPage);             // 20261014 ZJH 名字 / 通道 / 图像 / 状态
+    m_pAcqTable->setHorizontalHeaderLabels({tr("名字"), tr("通道"), tr("图像"), tr("状态")});
+    m_pAcqTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读
+    m_pAcqTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_pAcqTable->verticalHeader()->setVisible(false);
+    m_pAcqTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261014 ZJH 填完量一次（逐项自动列宽是 O(n²)）
+    m_pAcqTable->horizontalHeader()->setStretchLastSection(true);
+    pLay->addWidget(m_pAcqTable, 1);
+    auto* pBtnRow = new QHBoxLayout();                       // 20261014 ZJH 按钮行
+    m_pBtnAcqImport = new QPushButton(tr("导入 .seq 文件…"), pPage);
+    m_pBtnAcqImport->setToolTip(tr("名字取文件名；方案里已有同名的会问是否覆盖。导入后照常校验，被装配工位引用着的序列导入后重装生效"));
+    connect(m_pBtnAcqImport, &QPushButton::clicked, this, &DeviceWindow::onImportAcq);
+    pBtnRow->addWidget(m_pBtnAcqImport);
+    pBtnRow->addStretch(1);
+    pLay->addLayout(pBtnRow);
+    m_pLblAcq = new QLabel(pPage);                           // 20261014 ZJH 页脚
+    m_pLblAcq->setWordWrap(true);
+    pLay->addWidget(m_pLblAcq);
+    return pPage;
+}
+
+void DeviceWindow::refreshAcqList() {
+    if (!m_pAcqTable) return;                                // 20261014 ZJH 防御
+    const QVector<AcqSequenceRow> vecRows = acqSequenceRows(m_solution);   // 20261014 ZJH 方案里的序列
+    m_pAcqTable->setRowCount(0);                             // 20261014 ZJH 整表重填（序列少，只在打开 / 导入时刷）
+    m_pAcqTable->setRowCount(static_cast<int>(vecRows.size()));
+    for (int i = 0; i < vecRows.size(); ++i) {               // 20261014 ZJH 逐行
+        const AcqSequenceRow& r = vecRows[i];
+        const bool bOk = r.lstProblems.isEmpty();            // 20261014 ZJH 可用
+        const QString strState = bOk ? tr("可用") : tr("%1 个问题").arg(r.lstProblems.size());
+        const QString strTip = bOk ? QString() : r.lstProblems.join(QLatin1Char('\n'));   // 20261014 ZJH 悬停看全部问题
+        const QStringList lstCells = {r.strName, QString::number(r.nLanes), r.lstImages.join(tr("、")), strState};
+        for (int c = 0; c < lstCells.size(); ++c) {
+            auto* pItem = new QTableWidgetItem(lstCells.at(c));
+            pItem->setToolTip(c == 3 ? strTip : lstCells.at(c));
+            if (c == 3 && !bOk) pItem->setForeground(QColor(QStringLiteral("#d9534f")));   // 20261014 ZJH 有问题标红（同页脚出错色）
+            m_pAcqTable->setItem(i, c, pItem);
+        }
+    }
+    m_pAcqTable->resizeColumnsToContents();                  // 20261014 ZJH 填完量一次
+    m_pBtnAcqImport->setEnabled(canEdit());                  // 20261014 ZJH 改方案要「设备设置」权限
+    if (vecRows.isEmpty()) setStatus(m_pLblAcq, tr("方案里还没有采集序列"), false);
+}
+
+void DeviceWindow::onImportAcq() {
+    if (!canEdit()) return;                                  // 20261014 ZJH 没权限（按钮本来就灰）
+    const QString strPath = QFileDialog::getOpenFileName(this, tr("导入采集序列"), QString(), tr("采集序列 (*.seq *.json);;全部文件 (*)"));
+    if (strPath.isEmpty()) return;                           // 20261014 ZJH 取消
+    importAcqFile(strPath, [this](const QString& strName) {   // 20261014 ZJH 重名：问一下
+        return QMessageBox::question(this, tr("覆盖采集序列"), tr("方案里已有采集序列「%1」，用这份文件覆盖？").arg(strName)) == QMessageBox::Yes;
+    });
+}
+
+QString DeviceWindow::acqStatusText() const { return m_pLblAcq ? m_pLblAcq->text() : QString(); }   // 20261014 ZJH 页脚的字
+
+bool DeviceWindow::importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite) {
+    return importAcqFile(strPath, [bConfirmOverwrite](const QString&) { return bConfirmOverwrite; });   // 20261014 ZJH 替人答
+}
+
+bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite) {
+    QFile f(strPath);                                        // 20261014 ZJH 文件
+    if (!f.open(QIODevice::ReadOnly)) {
+        setStatus(m_pLblAcq, tr("打不开 %1：%2").arg(strPath, f.errorString()), true);
+        return false;
+    }
+    const QByteArray ba = f.readAll();                       // 20261014 ZJH 内容
+    const QString strName = acqSequenceNameOfFile(strPath);  // 20261014 ZJH 名字取文件名
+    QString strErr;                                          // 20261014 ZJH 导入失败原因
+    AcqImportResult eRes = importAcqSequence(&m_solution, strName, ba, false, &strErr);
+    if (eRes == AcqImportResult::Exists) {                   // 20261014 ZJH 重名：问过才覆盖
+        if (!fnAskOverwrite || !fnAskOverwrite(strName)) {
+            setStatus(m_pLblAcq, tr("没有覆盖采集序列「%1」").arg(strName), false);
+            return false;
+        }
+        eRes = importAcqSequence(&m_solution, strName, ba, true, &strErr);
+    }
+    if (eRes != AcqImportResult::Ok) {                       // 20261014 ZJH 读不进：点名
+        setStatus(m_pLblAcq, tr("导入失败：%1").arg(strErr), true);
+        return false;
+    }
+    refreshAcqList();                                        // 20261014 ZJH 列表跟上
+    emit solutionEdited();                                   // 20261014 ZJH 别的窗口（向导的候选）跟着刷
+    bool bUsed = false;                                      // 20261014 ZJH 有没有装配工位引用这条
+    for (const vision::StationDef& st : m_solution.stations) {
+        assembly::AssemblyDef d;
+        if (assembly::assemblyDefOf(st, &d, nullptr) && d.mapAcqSequences.values().contains(strName)) bUsed = true;
+    }
+    const QStringList lstProb = vision::acqSequenceProblemsIn(m_solution, strName);   // 20261014 ZJH 导入后的问题
+    const QString strDone = lstProb.isEmpty() ? tr("已导入采集序列「%1」").arg(strName)
+                                              : tr("已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）").arg(strName).arg(lstProb.size());
+    setStatus(m_pLblAcq, strDone, !lstProb.isEmpty());
+    if (bUsed) rebuildNow();                                 // 20261014 ZJH 被引用着：重装生效（没被引用的不打扰产线）
+    return true;
 }
 
 // ======================= 公用 =======================

@@ -466,6 +466,10 @@ bool AsmWizardModel::setSync(const QString& strId, const QString& strDevice, int
         m_def.sync.bIo = false;   // 20261013 ZJH 软触发并行（设备、线号、脉宽留着：换回来还在）
         return true;
     }
+    // 20261014 ZJH Q10c-T4（裁定 Q10c-R7）：用着采集序列时不切硬触发同步（装配定义校验会拒，停手生效时整线装不上）
+    if (!m_def.mapAcqSequences.isEmpty()) {
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "拍照阶段用着采集序列：先在「采集序列」一行把各阶段改回基本，再切硬触发同步"));
+    }
     if (!m_lstIoDevices.contains(strDevice)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "IO 设备「%1」不在方案里").arg(strDevice));
     if (nLine < 0) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线号不得为负"));
     // 20261014 ZJH Q10a 评审 B-S1：知道这块 IO 卡有几路输出时当场核线号（不然停手生效时装配失败、全部工位停）
@@ -579,6 +583,21 @@ QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
     return assembly::asmTriggerChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty());   // 20261012 ZJH Q9a-T4 机器人请求要文本通道
 }
 QVector<assembly::AsmChoice> AsmWizardModel::syncChoices() const { return assembly::asmSyncChoices(!m_lstIoDevices.isEmpty()); }   // 20261013 ZJH Q10a-T6
+
+// 20261014 ZJH Q10c-T4 采集序列的目录、阶段、读写
+QVector<assembly::AsmChoice> AsmWizardModel::acqSequenceChoices() const { return assembly::asmAcqSequenceChoices(m_mapAcqSeq, m_def.sync.bIo); }
+QVector<assembly::AsmShot> AsmWizardModel::acqShots() const { return assembly::asmAcqShots(m_def); }
+QString AsmWizardModel::acqSequenceId(assembly::AsmShot eShot) const { return m_def.acqSequenceOf(eShot); }
+
+bool AsmWizardModel::setAcqSequence(assembly::AsmShot eShot, const QString& strId, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = acqSequenceChoices();   // 20261014 ZJH 目录（带能不能选）
+    const assembly::AsmChoice* pC = findChoice(vec, strId);           // 20261014 ZJH 这个选项
+    if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "方案里没有采集序列「%1」").arg(strId));
+    if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);            // 20261014 ZJH 灰着的：说出处
+    if (strId.isEmpty()) m_def.mapAcqSequences.remove(static_cast<int>(eShot));   // 20261014 ZJH 基本 = 不设
+    else m_def.mapAcqSequences.insert(static_cast<int>(eShot), strId);
+    return true;
+}
 
 QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
     // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
