@@ -18,6 +18,10 @@ add_executable(quartz
     SoakVerdict.cpp
     SolutionAssembler.h
     SolutionAssembler.cpp
+    # 20261014 ZJH Q10c-T2 采集序列：帧到达通知（装配器持有）与执行器（通道并行、屏障、延时、回滚；产线设备访问接装配器）
+    FrameArrivalBoard.h
+    AcqSequenceRunner.h
+    AcqSequenceRunner.cpp
     DeviceIoHooks.cpp         # 20260929 ZJH M9 C6d：设备窗口 IO 页的三个钩子（从组合根抽出来好测）
     # 20260913 ZJH HC6-T8：主从链路的生产传输绑定。放组合根而不是 05主从——那个目录的
     # 第 ① 条约束是「不依赖 04通信」，方向只能是 10应用 → 05主从

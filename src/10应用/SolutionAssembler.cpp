@@ -744,7 +744,8 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     // 20260914 ZJH HC9：件号盖章函数按值捕获一份。**不捕获 this**——相机回调跑在采集线程上，
     // 而装配器可能正在被主线程 stopAll/build；捕获 this 就是在采集线程上读一个正在被改的成员
     const PartStampFn partStamp = m_partStamp;
-    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp](const RawFrame& raw) {
+    const std::shared_ptr<FrameArrivalBoard> pArrivals = m_pArrivals;   // 20261014 ZJH Q10c-T2 帧到达通知：同上，按值捕获，不捕获 this
+    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp, pArrivals](const RawFrame& raw) {
             QString strBuildErr;
             // 20260929 ZJH ③ 复查顺带核实：非从机（没装盖章）传 RawFrame 自带的件号——原来传 0，buildFrame 拿参数无条件覆盖，
             // 模拟相机按文件夹回放的件号（1 起、一张图一件）自 HC9 起全被清成 0。从机照旧只认发号器（没对齐时 0 = 未知）
@@ -752,6 +753,7 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
             abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr, nPartNo);
             if (!p) return;
             for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
+            pArrivals->note(strCamera, p->nTsUs);   // 20261014 ZJH Q10c-T2：扇出之后记帧时刻（等它的执行器醒来时帧已在工位队列里）
         }, pErr)) {
         return false;
     }

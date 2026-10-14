@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 09:41 - Q10c-T2 采集序列执行器
+- **修改文件**: `src/10应用/AcqSequenceRunner.h`, `src/10应用/AcqSequenceRunner.cpp`, `src/10应用/FrameArrivalBoard.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestAcqSequenceRunner.cpp`（新增）, `src/tests/TestSolutionAssemblerAlign.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`
+- **修改类型**: 新增
+- **修改内容**: 执行器——每条通道一个任务（专用线程池，按通道数加线程上限，免得屏障上互等的通道排队死锁）；参数集开头写入、SetParameter / SetLight 先记原值再写（读不出退方案值，方案也没有就不改）、ExcludeFromRollback 不记；Delay 条件变量等到剩 16 ms 再让出 CPU 空转；Barrier 第 k 次配第 k 次；一条通道失败 / 被停 / 外部收场 / 整次截止放开全部等待、别的通道下一个动作前收手；全部通道收手之后才逐条逆序回滚（用例抓到：每条通道自己走完就回滚，光源通道会在相机拍之前关灯，设计 §4 已更正）；AcquireImage 先回调上膛、戳、等「帧时刻 ≥ 戳前时刻」（陈帧不收），逐张记戳前时刻与帧时刻。装配器加帧到达通知（取帧回调按值捕获 shared_ptr、扇出之后记，不捕获 this）；产线设备访问（控制锁 50 ms 一片、单台 triggerCameras 带戳前时刻、IO 光源）；执行模板 acqRunInputOf（序列 + 参数集 + 方案参数值）。用例 14 + 2 条，变异 26 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R2 / R3 / R4 / R8）
+
 ### 08:00 - Q10c-T1 采集序列模型与校验
 - **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`（新增）, `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestAcqSequence.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/plans/2026-10-14-q10c-acq-sequence.md`, `docs/superpowers/research/2026-10-14-q10c-code-survey.md`（新增）
 - **修改类型**: 新增

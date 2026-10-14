@@ -5,6 +5,7 @@
 #include "CameraSupervisor.h"   // 20260905 ZJH S2-b Task 2：m_pSupervisor 的完整类型；StateFn 出现在 setCameraLinkCallback 的公开签名里，也需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
+#include "FrameArrivalBoard.h" // 20261014 ZJH Q10c-T2：帧到达通知（m_pArrivals 的被指类型）
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "IRunPersist.h"        // 20260927 ZJH ① 结果落库：落盘出口的纯虚接口（实现在 10应用/存储，宿主不注入）
 #include "IoDevice.h"           // 20260929 ZJH M9 C6b：m_mapIo 里 unique_ptr 的被指类型
@@ -206,6 +207,14 @@ public:
     bool pulseSyncLineTimed(const QString& strDevice, int nLine, int nPulseMs, QString* pErr, qint64* pnWaitUs, qint64* pnPulseUs);
     // 20261014 ZJH Q10a 评审 A-I3：这根同步线上一次脉冲的起点（没打过 = 0）——位置端口上膛之前等线上相机把那一个脉冲的帧交完
     qint64 syncLineLastPulseUs(const QString& strDevice, int nLine) const;
+    // 20261014 ZJH Q10c-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §4、裁定 Q10c-R8）：等这台相机一帧「帧时刻 ≥ nSinceUs」到主机
+    //（采集序列的执行器戳完一张后等它；陈帧时刻早于戳前时刻，不算）。帧时刻 = abi::Frame::nTsUs（主机单调时钟），在扇出给工位之后记。
+    // 到了返回真并写 *pnTsUs；nTimeoutMs 到了或 *pStop 为真返回假。任意线程可调，不进控制锁；重装配不清（相机名同则时刻只往大里记）
+    bool waitCameraFrameSince(const QString& strCamera, qint64 nSinceUs, int nTimeoutMs, const std::atomic<bool>* pStop, qint64* pnTsUs) {
+        return m_pArrivals->waitSince(strCamera, nSinceUs, nTimeoutMs, pStop, pnTsUs);
+    }
+    // 20261014 ZJH Q10c-T2：这台相机最近一帧到主机的时刻（没来过 = 0）
+    qint64 cameraLastFrameUs(const QString& strCamera) const { return m_pArrivals->lastUs(strCamera); }
     // 20261014 ZJH Q10a 评审 A-I2：硬触发同步的一拍——控制锁拿一次（与重连、预览切换、起停串行，同 triggerCameras），锁里逐台预检线上这一拍要用的相机
     // （在、不在预览、有消费工位、工位是硬触发同步），有通过的才在锁里打脉冲。返回假 = nLockWaitMs 内拿不到锁（*pbLockBusy 置真、一台都没动）；
     // 返回真时 *pOut 与 lstCameras 同序：预检没过的 bOk 假带原因；线还没复位时通过的也是 bOk 假、*pnWaitUs > 0（调用方等够再来）；
@@ -308,6 +317,8 @@ private:
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
     };
     PartStampFn                                                  m_partStamp;
+    // 20261014 ZJH Q10c-T2：帧到达通知。取帧回调按值捕获这份 shared_ptr（不捕获 this），装配器析构后在途的回调照样摸得到它
+    std::shared_ptr<FrameArrivalBoard>                           m_pArrivals = std::make_shared<FrameArrivalBoard>();
     std::function<void()>                                        m_fnBeforeStart;   // 20260927 ZJH ③ P2：真启动之前的钩子（试跑真发复位）
     vision::ToolRegistry&                                        m_registry;
     // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。

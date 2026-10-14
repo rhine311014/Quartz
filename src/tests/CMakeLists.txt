@@ -521,6 +521,8 @@ add_executable(quartz_tests
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/AlignAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
+    # 20261014 ZJH Q10c-T2 采集序列执行器（组合根源文件，同理编进测试目标）
+    ${CMAKE_SOURCE_DIR}/src/10应用/AcqSequenceRunner.cpp
     # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
@@ -756,6 +758,8 @@ add_executable(quartz_tests
     # 20261014 ZJH Q10c 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md）：
     # T1 序列模型与校验（MERLIC v2 读写往返、Io / SetLight 扩展、六类问题、屏障死锁、方案采集段、相机参数集）
     TestAcqSequence.cpp
+    # 20261014 ZJH Q10c-T2 执行器（假设备：屏障先后、延时、逆序回滚 / 排除回滚、参数集、失败传播、停止、截止、陈帧、基本相机、上膛回调、并行）
+    TestAcqSequenceRunner.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

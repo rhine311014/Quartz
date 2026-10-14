@@ -8,6 +8,8 @@
 #include "SimCamera.h"          // 20261005 ZJH 共用相机用例数出帧数
 #include "SolutionAssembler.h"  // 20261005 ZJH 被测对象
 #include "AssemblerPositionPort.h"   // 20261013 ZJH Q10a-T3 位置端口的并行 / 串行戳
+#include "AcqSequenceRunner.h"       // 20261014 ZJH Q10c-T2 采集序列执行器与产线设备访问
+#include "Clock.h"                   // 20261014 ZJH Q10c-T2 foundation::nowUs
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -539,5 +541,88 @@ TEST_CASE("Q10a review triggerCameras with more cameras than the trigger thread 
     int nOk = 0;
     for (const SolutionAssembler::CameraFireResult& f : vecFire) nOk += f.bOk ? 1 : 0;
     CHECK(nOk == 34);
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10c-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §4、裁定 Q10c-R8）：帧到达通知与产线设备访问。
+// 一台假相机戳后 30 ms 出帧：等「帧时刻 ≥ 戳前时刻」拿到这一帧、时延 ≥ 25 ms、最近帧时刻就是它；比它还新的帧不来就超时（陈帧不算）；
+// 停止标志立刻放开等帧；在线写曝光读得回、结构参数拒；没有的 IO 设备点名
+TEST_CASE("Q10c-T2 frame arrival board and the production device access on a fake camera") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(1, QStringLiteral("0"), TriggerMode::Software, QStringLiteral("30000"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    CHECK(assembler.cameraLastFrameUs(QStringLiteral("Cam1")) == 0);           // 20261014 ZJH 还没来过帧
+    quartz::app::AssemblerAcqDevices dev(&assembler, 1000);                    // 20261014 ZJH 被测
+    std::atomic<bool> bStop{false};                                            // 20261014 ZJH 不停
+    qint64 nTrigUs = 0;                                                        // 20261014 ZJH 戳前时刻
+    REQUIRE_MESSAGE(dev.trigger(QStringLiteral("Cam1"), bStop, &nTrigUs, &strErr), strErr.toStdString());
+    CHECK(nTrigUs > 0);
+    qint64 nFrameUs = 0;                                                       // 20261014 ZJH 帧时刻
+    REQUIRE_MESSAGE(dev.waitFrame(QStringLiteral("Cam1"), nTrigUs, 2000, bStop, &nFrameUs, &strErr), strErr.toStdString());
+    CHECK(nFrameUs - nTrigUs >= 25000);                                        // 20261014 ZJH 戳后 30 ms 才出帧
+    CHECK(assembler.cameraLastFrameUs(QStringLiteral("Cam1")) == nFrameUs);
+    qint64 nNext = 0;                                                          // 20261014 ZJH 没再戳：比这一帧新的不会来
+    CHECK_FALSE(dev.waitFrame(QStringLiteral("Cam1"), nFrameUs + 1, 100, bStop, &nNext, &strErr));
+    CHECK(strErr.contains(QStringLiteral("100")));
+    REQUIRE_MESSAGE(dev.writeParam(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), QStringLiteral("800"), bStop, &strErr), strErr.toStdString());
+    QString strVal;                                                            // 20261014 ZJH 读回
+    REQUIRE_MESSAGE(dev.readParam(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), &strVal, bStop, &strErr), strErr.toStdString());
+    CHECK(strVal == QStringLiteral("800"));
+    CHECK_FALSE(dev.writeParam(QStringLiteral("Cam1"), QStringLiteral("PixelFormat"), QStringLiteral("Mono8"), bStop, &strErr));   // 20261014 ZJH 结构参数拒
+    int nLevel = 0;                                                            // 20261014 ZJH 亮度
+    CHECK_FALSE(dev.readLight(QStringLiteral("IO9"), 0, &nLevel, &strErr));
+    CHECK(strErr.contains(QStringLiteral("IO9")));
+    bStop.store(true);                                                         // 20261014 ZJH 停止标志立刻放开等帧
+    QElapsedTimer t;
+    t.start();
+    CHECK_FALSE(dev.waitFrame(QStringLiteral("Cam1"), quartz::foundation::nowUs() + 1000000000LL, 5000, bStop, &nNext, &strErr));
+    CHECK(t.elapsed() < 500);
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10c-T2：执行器跑在两台假相机上——Cam1 先改曝光再等屏障、Cam2 到屏障后拍；两张都到、帧时刻不早于各自的戳前时刻，
+// 收尾 Cam1 的曝光回到原值（逆序回滚走在线改参，不进重连回放副本）
+TEST_CASE("Q10c-T2 the sequence runner drives two fake cameras through the assembler and rolls the exposure back") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    const Solution solution = multiFakeSolution(2, QStringLiteral("0"), TriggerMode::Software, QStringLiteral("10000"));
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    const double dExpBefore = featureOf(assembler, "ExposureTime");            // 20261014 ZJH 原曝光
+    AcqSequence seq;                                                           // 20261014 ZJH 序列
+    REQUIRE_MESSAGE(acqSequenceFromJson(QStringLiteral("两相机"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 777}},
+            {"Type": "Barrier", "Attributes": {"BarrierName": "Go"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "Cam2", "Actions": [
+            {"Type": "Barrier", "Attributes": {"BarrierName": "Go"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "B"}}]}]})").object(), &seq, &strErr), strErr.toStdString());
+    quartz::app::AssemblerAcqDevices dev(&assembler, 1000);                    // 20261014 ZJH 产线设备访问
+    quartz::app::AcqSequenceRunner runner(&dev);                               // 20261014 ZJH 被测
+    quartz::app::AcqRunInput in;                                               // 20261014 ZJH 输入
+    in.seq = seq;
+    in.nImageTimeoutMs = 2000;
+    double dExpDuring = 0.0;                                                   // 20261014 ZJH A 戳之前 Cam1 的曝光
+    in.fnBeforeAcquire = [&](const QString& strCam, const QString&, QString*) {   // 20261014 ZJH 戳之前读一下曝光（序列写的值应已生效）
+        if (strCam == QStringLiteral("Cam1")) dExpDuring = featureOf(assembler, "ExposureTime");
+        return true;
+    };
+    std::atomic<bool> bStop{false};                                            // 20261014 ZJH 不停
+    const quartz::app::AcqRunResult res = runner.run(in, bStop);
+    INFO(res.strErr.toStdString());
+    REQUIRE(res.bOk);
+    REQUIRE(res.vecImages.size() == 2);
+    for (const quartz::app::AcqImageResult& img : res.vecImages) {
+        CHECK(img.bOk);
+        CHECK(img.nFrameUs >= img.nTrigUs);                                    // 20261014 ZJH 帧不早于戳前时刻
+    }
+    CHECK(dExpDuring == 777.0);                                              // 20261014 ZJH 拍的时候是序列的值（Approx 的 epsilon(0) 用严格小于，相等也判假，别用）
+    CHECK(featureOf(assembler, "ExposureTime") == dExpBefore);              // 20261014 ZJH 收尾回到原值
+    CHECK(res.lstRollbackErrs.isEmpty());
     assembler.stopAll();
 }
