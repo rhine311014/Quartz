@@ -2,6 +2,12 @@
 
 ## [2026-10-15]
 
+### 02:09 - Q12b 两支并行实测不做
+- **修改文件**: `src/tests/BranchParallelRig.h`（新增）, `src/tests/TestBranchParallelBench.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/10应用/SolutionAssembler.h`（注释）, `CONTEXT.md`, `docs/adr/0025-flow-branches-stay-serial-fan-out-for-parallel.md`（新增）, `docs/reference/q12b-branch-parallel-bench.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12b-branch-parallel-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q12b-branch-parallel.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12b-rulings.md`（新增）, `docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md`（Q1-j 补注）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q12 第二段「流程内两支并行」先量收益上限再定改不改引擎。T1 基准件（常驻助手线程：序号交接、异常带回、重入当场报错、预算失败原因；`runRound` 串行 / 交给助手；方式解析与每条线程的预算；合成图 + 形状匹配 / 斑点 / 测量三种负载、两支各一套句柄）与 5 条常规正确性用例（先红 3 条 / 6 处断言，转绿；评审后重写为核语义不核绝对窗口）；T2 跳过型基准 `Q12b branch parallel bench`（两支 × 串行 / 减半 / 不减半 × 1–16 个工位，Release 5 MP 两遍、20 MP 一遍）；T3 真实方案关键路径（Release 无头 + 一次性脚本）；T4 判定。整分支评审（A 0 严重 2 重要 10 次要；B 2 严重 6 重要 8 次要）后把判定口径写进设计（补跑之前写定），补跑门槛 1：1 个工位 5 MP 两支并行（预算减半）5 遍 × 200 轮合并只快 25.4%（shape+blob）/ 8.9%（shape+shape），不到 30%，不减半更慢；门槛 2（4 个及以上工位总吞吐 −4% 到 +9%）与门槛 3（示例方案按产线取图：aa_corner 1.39、t1_demo 1.70）照字面过——引擎保持串行、不做，只因门槛 1（ADR 0025）；现成并行路是相机扇出（只适合从取图起就互不相干的几支，CONTEXT 补术语）。交接约 1 µs、真唤醒约 24 µs，收益小是因为核被 HALCON 自己的并行用着。顺带发现：各线程 HALCON 专属预算之和超过逻辑处理器数时后设的线程静默落空（读回 −1、不报错），生产影响另起任务。变异 24 处全红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3624 / 3624；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练 rc=0。
+- **关联功能**: Q12b 流程内两支并行（裁定 Q12b-R1–R3，ADR 0025）
+
 ### 00:14 - Q12a 整分支评审修正与收尾
 - **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/00工程底座/LatencyProbe.h`, `src/00工程底座/LatencyProbe.cpp`, `src/00工程底座/ProcessQos.h`, `src/00工程底座/ProcessQos.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/评测/AsmBench.cpp`, `src/tests/CaptureBenchRig.h`, `src/tests/TestMain.cpp`, `src/tests/TestAcquisitionWorker.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestLatencyProbe.cpp`, `src/tests/TestLatencyBench.cpp`, `src/tests/TestProcessQos.cpp`, `src/tests/TestSourceRules.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0024-acquisition-event-doorbell-and-power-throttling-opt-out.md`, `docs/reference/q12a-latency-bench.md`, `docs/reference/q10a-capture-bench.md`, `docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md`, `docs/superpowers/specs/2026-10-14-quartz-q12a-rulings.md`（新增）, `HANDOFF.md`
 - **修改类型**: 修改 / 新增

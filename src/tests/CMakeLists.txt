@@ -350,6 +350,8 @@ add_executable(quartz_tests
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
     CaptureBenchRig.h         # 20261014 ZJH Q12a-T1：采集基准的方案构造与统计（Q10a 满载基准、Q12a 延迟基准、探针用例共用）
+    TestBranchParallelBench.cpp   # 20261015 ZJH Q12b-T1：流程内两支并行的基准件用例与跳过型基准
+    BranchParallelRig.h       # 20261015 ZJH Q12b-T1：常驻助手线程、合成图与三种负载（只给用例与基准）
     TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
     TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
     TestDlPackage.cpp         # 20260930 ZJH P7a：深度学习交付包底座（清单校验、预处理照抄姊妹项目、模型缓存、区域映回原图）

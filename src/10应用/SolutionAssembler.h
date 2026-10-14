@@ -104,7 +104,7 @@ public:
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
-    static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 物理核数 / 工位数，最小 1（spec §9 预算）
+    static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 核数 / 工位数，最小 1（spec §9 预算）。20261015 ZJH Q12b 评审 A：实现取的是逻辑处理器数（QThread::idealThreadCount），不是物理核数
     // 20260904 ZJH Task 6：触发模式 → 有序（特征名,值）序列，纯函数，是 TestTriggerWiring 的被测对象——独立于
     // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
     // 20260929 ZJH M9 C4：加边沿与延时（缺省 = 上升沿、不延时，老调用方逐字不变）。延时 > 0 时在触发源之后追加 TriggerDelay
