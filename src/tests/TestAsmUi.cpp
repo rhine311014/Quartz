@@ -3540,6 +3540,13 @@ int scenarioWizardRobotReq() {
     pump(100);
     expect(pWiz->model().def().acqSequenceOf(qa::AsmShot::Target) == QStringLiteral("双曝光"), "draft target uses the sequence");
     expect(pWiz->acqNoteText().contains(QStringLiteral("双曝光")), "acq note names the sequence", pWiz->acqNoteText());
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH Q10c-T5 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pRig->pWin->grab().save(strShotDir + QStringLiteral("/q10c-wizard-acq.png"));   // 20261014 ZJH 向导第 1 步：拍目标用「双曝光」
+        }
+    }
     expect(!pWiz->pickSyncUi(QStringLiteral("io")), "hardware sync refused while a sequence is used");
     expect(pWiz->pickAcqUi(qa::AsmShot::Target, QString()), "target back to basic", pWiz->messageText());
     pump(100);
@@ -4693,6 +4700,17 @@ int scenarioAcqImport() {
     expect(pTable->rowCount() == 2 && pSol->isDirty(), "two rows and the solution is dirty");
     expect(fnState(QStringLiteral("两相机")).contains(QStringLiteral("问题")), "the imported sequence is listed with its problem", fnState(QStringLiteral("两相机")));
     expect(fnState(QStringLiteral("双曝光")) == QStringLiteral("可用"), "the old one still usable", fnState(QStringLiteral("双曝光")));
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH Q10c-T5 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty() && pTabs) {
+            for (int i = 0; i < pTabs->count(); ++i) {
+                if (pTabs->tabText(i) == QStringLiteral("采集序列")) pTabs->setCurrentIndex(i);   // 20261014 ZJH 切到采集序列页
+            }
+            pump(200);
+            QDir().mkpath(strShotDir);
+            pWin->grab().save(strShotDir + QStringLiteral("/q10c-device-acq.png"));   // 20261014 ZJH 设备窗口：一条可用、一条有问题
+        }
+    }
     // 20261014 ZJH 同名：没让覆盖不动；让覆盖换成可用的那份
     const QString strTwoOk = fnWrite(QStringLiteral("两相机.seq"), QByteArray(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
         "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "Z"}}]}]})"));

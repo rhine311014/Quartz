@@ -220,7 +220,8 @@ void runLane(IAcqDevices* pDev, const AcqRunInput& in, const LaneJob& job, RunSh
             break;
         }
         }
-        if (!bOk && !bHalt.load()) strFail = QStringLiteral("%1：%2").arg(actLabel(job, j), strWhy);   // 20261014 ZJH 本通道失败（被放开时的失败不算本通道的）
+        // 20261014 ZJH 本通道失败（被放开时的失败不算本通道的）
+        if (!bOk && !bHalt.load()) strFail = QCoreApplication::translate("quartz::app::AcqSequenceRunner", "%1：%2").arg(actLabel(job, j), strWhy);
     }
     if (!strFail.isEmpty()) sh.halt(strFail);                                  // 20261014 ZJH 本通道失败：放开全部等待
 
@@ -332,7 +333,8 @@ bool acqRunInputOf(const vision::Solution& sol, const QString& strName, AcqRunIn
     if (!pOut) { setErr(pErr, QCoreApplication::translate("quartz::app::AcqSequenceRunner", "pOut 为空")); return false; }   // 20261014 ZJH 防空输出
     const QStringList lstProb = vision::acqSequenceProblemsIn(sol, strName);   // 20261014 ZJH 没有 / 读不出 / 有问题都在这里
     if (!lstProb.isEmpty()) {
-        setErr(pErr, QCoreApplication::translate("quartz::app::AcqSequenceRunner", "采集序列「%1」不可用：%2").arg(strName, lstProb.join(QStringLiteral("；"))));
+        setErr(pErr, QCoreApplication::translate("quartz::app::AcqSequenceRunner", "采集序列「%1」不可用：%2")
+                         .arg(strName, lstProb.join(QCoreApplication::translate("quartz::app::AcqSequenceRunner", "；"))));
         return false;
     }
     AcqRunInput in;                                                          // 20261014 ZJH 模板

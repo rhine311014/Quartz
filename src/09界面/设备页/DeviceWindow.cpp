@@ -1091,7 +1091,8 @@ void DeviceWindow::refreshAcqList() {
     for (int i = 0; i < vecRows.size(); ++i) {               // 20261014 ZJH 逐行
         const AcqSequenceRow& r = vecRows[i];
         const bool bOk = r.lstProblems.isEmpty();            // 20261014 ZJH 可用
-        const QString strState = bOk ? tr("可用") : tr("%1 个问题").arg(r.lstProblems.size());
+        // 20261014 ZJH Q10c-T5：状态列直接带上第一条原因（列宽够，现场一眼看得到；全部问题在悬停里）
+        const QString strState = bOk ? tr("可用") : tr("%1 个问题：%2").arg(r.lstProblems.size()).arg(r.lstProblems.first());
         const QString strTip = bOk ? QString() : r.lstProblems.join(QLatin1Char('\n'));   // 20261014 ZJH 悬停看全部问题
         const QStringList lstCells = {r.strName, QString::number(r.nLanes), r.lstImages.join(tr("、")), strState};
         for (int c = 0; c < lstCells.size(); ++c) {

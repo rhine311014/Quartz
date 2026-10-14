@@ -332,11 +332,11 @@ bool acqBarrierDeadlock(const AcqSequence& seq, QString* pWhy) {
             lstCounts << QCoreApplication::translate("AcqSequence", "%1 %2 次").arg(acqLaneLabel(pr.first, seq.vecLanes[pr.first])).arg(pr.second);
         }
         if (!bSame) {                                                      // 20261014 ZJH 次数不等
-            lstWhy << QCoreApplication::translate("AcqSequence", "屏障「%1」在各通道出现的次数不同（%2）").arg(it.key(), lstCounts.join(QStringLiteral("，")));
+            lstWhy << QCoreApplication::translate("AcqSequence", "屏障「%1」在各通道出现的次数不同（%2）").arg(it.key(), lstCounts.join(QCoreApplication::translate("AcqSequence", "，")));
         }
     }
     if (!lstWhy.isEmpty()) {                                               // 20261014 ZJH 次数不等就是死锁，不必再模拟
-        if (pWhy) *pWhy = lstWhy.join(QStringLiteral("；"));
+        if (pWhy) *pWhy = lstWhy.join(QCoreApplication::translate("AcqSequence", "；"));
         return true;
     }
     // 20261014 ZJH ② 模拟放行：某屏障名在全部还含它的通道里都排在最前，就一起放行；反复放到放不动
@@ -365,7 +365,7 @@ bool acqBarrierDeadlock(const AcqSequence& seq, QString* pWhy) {
         }
     }
     if (lstStuck.isEmpty()) return false;                                  // 20261014 ZJH 全部放得开：不死锁
-    if (pWhy) *pWhy = lstStuck.join(QStringLiteral("；"));                 // 20261014 ZJH 点名卡在哪
+    if (pWhy) *pWhy = lstStuck.join(QCoreApplication::translate("AcqSequence", "；"));   // 20261014 ZJH 点名卡在哪
     return true;                                                           // 20261014 ZJH 死锁
 }
 

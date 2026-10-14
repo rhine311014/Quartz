@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 10:48 - Q10c-T5 收尾：译文、术语、ADR、截图
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0021-acquisition-sequences-merlic-v2-per-shot.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-wizard-acq.png`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-device-acq.png`（新增）, `src/01视觉内核/AcqSequence.cpp`, `src/10应用/AcqSequenceRunner.cpp`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 英文译文补 100 条（已译 7688、未译 0）；拼接用的中文标点「，」「；」「%1：%2」包进翻译调用（漏包 0 处）；设备窗口采集序列页的状态列直接带上第一条原因（原来只写「N 个问题」要悬停才看得到）；术语表加「采集序列 / 通道（采集序列）/ 屏障 / 参数集」；ADR 0021（序列存 MERLIC v2、按拍照阶段选、全部通道收手后才回滚、只用于并行软触发）；两个界面场景设了 QUARTZ_SHOT_DIR 就存截图（向导采集序列一行、设备窗口采集序列页）。全量 3487 / 3487
+- **关联功能**: Q10c 采集序列
+
 ### 10:33 - Q10c-T4 采集序列的界面
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/AcqSequenceListModel.h`, `src/09界面/设备页/AcqSequenceListModel.cpp`（新增）, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAcqSequenceUi.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增

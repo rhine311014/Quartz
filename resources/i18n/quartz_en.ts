@@ -2,6 +2,212 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="zh_CN">
     <context>
+        <name>AcqSequence</name>
+        <message>
+            <source>%1 里有认不得的键 %2（只认 %3）</source>
+            <translation>%1 has an unknown key %2 (only %3)</translation>
+        </message>
+        <message>
+            <source>%1.%2 必须是字符串</source>
+            <translation>%1.%2 must be a string</translation>
+        </message>
+        <message>
+            <source>%1.%2 必须是整数</source>
+            <translation>%1.%2 must be an integer</translation>
+        </message>
+        <message>
+            <source>%1.%2 必须是 true / false</source>
+            <translation>%1.%2 must be true / false</translation>
+        </message>
+        <message>
+            <source>%1.Type 认不得：%2（只认 AcquireImage / SetParameter / Delay / Barrier / SetLight）</source>
+            <translation>%1.Type not recognized: %2 (only AcquireImage / SetParameter / Delay / Barrier / SetLight)</translation>
+        </message>
+        <message>
+            <source>%1.Attributes 必须是对象</source>
+            <translation>%1.Attributes must be an object</translation>
+        </message>
+        <message>
+            <source>%1.ParameterValue 必须是字符串 / 数字 / 布尔</source>
+            <translation>%1.ParameterValue must be a string / number / boolean</translation>
+        </message>
+        <message>
+            <source>%1.DeviceType 认不得：%2（只认 ImageSource / Io）</source>
+            <translation>%1.DeviceType not recognized: %2 (only ImageSource / Io)</translation>
+        </message>
+        <message>
+            <source>%1.AlternativeParameterSet 必须是字符串或 null</source>
+            <translation>%1.AlternativeParameterSet must be a string or null</translation>
+        </message>
+        <message>
+            <source>%1.Actions 必须是数组</source>
+            <translation>%1.Actions must be an array</translation>
+        </message>
+        <message>
+            <source>%1 必须是对象</source>
+            <translation>%1 must be an object</translation>
+        </message>
+        <message>
+            <source>无设备名</source>
+            <translation>no device name</translation>
+        </message>
+        <message>
+            <source>通道 %1（%2）</source>
+            <translation>Lane %1 (%2)</translation>
+        </message>
+        <message>
+            <source>%1动作 %2（%3）</source>
+            <translation>%1 action %2 (%3)</translation>
+        </message>
+        <message>
+            <source>%1 是结构参数（像素格式 / ROI / 合并抽样，改了要重建相机），序列里不能改</source>
+            <translation>%1 is a structural parameter (pixel format / ROI / binning, changing it rebuilds the camera); a sequence cannot change it</translation>
+        </message>
+        <message>
+            <source>%1 是触发参数（归工位触发配置），序列里不能改</source>
+            <translation>%1 is a trigger parameter (owned by the station trigger settings); a sequence cannot change it</translation>
+        </message>
+        <message>
+            <source>pOut 为空</source>
+            <translation>pOut is null</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」：%2</source>
+            <translation>Acquisition sequence "%1": %2</translation>
+        </message>
+        <message>
+            <source>Version %1 不认得：只认主版本 2（MERLIC 26.03 的序列文件；MERLIC 5.x 的版本 1 文件先用 MERLIC 打开升级）</source>
+            <translation>Version %1 not recognized: only major version 2 (MERLIC 26.03 sequence files; open MERLIC 5.x version 1 files in MERLIC to upgrade them first)</translation>
+        </message>
+        <message>
+            <source>Lanes 缺失或不是数组</source>
+            <translation>Lanes missing or not an array</translation>
+        </message>
+        <message>
+            <source>%1 %2 次</source>
+            <translation>%1 %2 times</translation>
+        </message>
+        <message>
+            <source>屏障「%1」在各通道出现的次数不同（%2）</source>
+            <translation>Barrier "%1" appears a different number of times in its lanes (%2)</translation>
+        </message>
+        <message>
+            <source>，</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>%1停在屏障「%2」</source>
+            <translation>%1 stuck at barrier "%2"</translation>
+        </message>
+        <message>
+            <source>序列没有通道</source>
+            <translation>The sequence has no lanes</translation>
+        </message>
+        <message>
+            <source>%1没有设备名</source>
+            <translation>%1 has no device name</translation>
+        </message>
+        <message>
+            <source>%1：相机「%2」不在方案里</source>
+            <translation>%1: camera "%2" is not in the solution</translation>
+        </message>
+        <message>
+            <source>%1：IO 设备「%2」不在方案里</source>
+            <translation>%1: IO device "%2" is not in the solution</translation>
+        </message>
+        <message>
+            <source>%1与通道 %2 是同一台设备「%3」（一台设备只能有一条通道）</source>
+            <translation>%1 and lane %2 use the same device "%3" (one lane per device)</translation>
+        </message>
+        <message>
+            <source>%1没有动作</source>
+            <translation>%1 has no actions</translation>
+        </message>
+        <message>
+            <source>%1：IO 通道不能用参数集「%2」</source>
+            <translation>%1: an IO lane cannot use parameter set "%2"</translation>
+        </message>
+        <message>
+            <source>%1：参数集「%2」在相机「%3」上没有</source>
+            <translation>%1: camera "%3" has no parameter set "%2"</translation>
+        </message>
+        <message>
+            <source>%1：参数集「%2」里的 %3</source>
+            <translation>%1: in parameter set "%2", %3</translation>
+        </message>
+        <message>
+            <source>%1：IO 通道不能采图</source>
+            <translation>%1: an IO lane cannot acquire images</translation>
+        </message>
+        <message>
+            <source>%1：图像名为空</source>
+            <translation>%1: empty image name</translation>
+        </message>
+        <message>
+            <source>%1：图像名「%2」与%3重名</source>
+            <translation>%1: image name "%2" also used by %3</translation>
+        </message>
+        <message>
+            <source>%1：IO 通道不能写相机参数</source>
+            <translation>%1: an IO lane cannot set camera parameters</translation>
+        </message>
+        <message>
+            <source>%1：参数名为空</source>
+            <translation>%1: empty parameter name</translation>
+        </message>
+        <message>
+            <source>%1：延时 %2 ms 不在 0–%3</source>
+            <translation>%1: delay %2 ms not within 0–%3</translation>
+        </message>
+        <message>
+            <source>%1：屏障名为空</source>
+            <translation>%1: empty barrier name</translation>
+        </message>
+        <message>
+            <source>%1：相机通道不能设光源（光源放在 Io 通道）</source>
+            <translation>%1: a camera lane cannot set lights (put lights in an Io lane)</translation>
+        </message>
+        <message>
+            <source>%1：光源通道 %2 不能为负</source>
+            <translation>%1: light channel %2 cannot be negative</translation>
+        </message>
+        <message>
+            <source>%1：亮度 %2 不在 0–%3</source>
+            <translation>%1: level %2 not within 0–%3</translation>
+        </message>
+        <message>
+            <source>屏障会互相等死：%1</source>
+            <translation>Barriers would deadlock: %1</translation>
+        </message>
+        <message>
+            <source>方案里没有采集序列「%1」</source>
+            <translation>The solution has no acquisition sequence "%1"</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」不是对象</source>
+            <translation>Acquisition sequence "%1" is not an object</translation>
+        </message>
+    </context>
+    <context>
+        <name>AcqSequenceListModel</name>
+        <message>
+            <source>没有方案</source>
+            <translation>No solution</translation>
+        </message>
+        <message>
+            <source>序列名为空</source>
+            <translation>Empty sequence name</translation>
+        </message>
+        <message>
+            <source>「%1」不是合法的 JSON 对象：%2（第 %3 个字符附近）</source>
+            <translation>"%1" is not a valid JSON object: %2 (near character %3)</translation>
+        </message>
+    </context>
+    <context>
         <name>AlignCalib</name>
         <message>
             <source>%1 应为 %2 个点，当前 %3 个</source>
@@ -2375,6 +2581,18 @@
             <translation>IO hardware sync</translation>
         </message>
         <message>
+            <source>基本</source>
+            <translation>Basic</translation>
+        </message>
+        <message>
+            <source>硬触发同步下不能用采集序列（一个脉冲让线上全部相机曝光，与逐张戳、改参数相冲）</source>
+            <translation>Acquisition sequences cannot be used with hardware sync (one pulse exposes every camera on the line, which conflicts with firing one image at a time and changing parameters)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz</source>
             <translation>Choose "Robot" as the motion stage first: the robot text protocol sends controller X / Y / Rz</translation>
         </message>
@@ -4640,6 +4858,10 @@
             <translation>No such camera sync: %1</translation>
         </message>
         <message>
+            <source>拍照阶段用着采集序列：先在「采集序列」一行把各阶段改回基本，再切硬触发同步</source>
+            <translation>A shot uses an acquisition sequence: set every shot back to Basic in the "Acquisition sequence" row before switching to hardware sync</translation>
+        </message>
+        <message>
             <source>IO 设备「%1」不在方案里</source>
             <translation>IO device "%1" is not in the solution</translation>
         </message>
@@ -4674,6 +4896,10 @@
         <message>
             <source>只拾取没有复检段（复检是贴完再拍对象：先按引导对位或贴装）</source>
             <translation>Pick only has no recheck section (recheck snaps the object again after placing: press Guided alignment or Place first)</translation>
+        </message>
+        <message>
+            <source>方案里没有采集序列「%1」</source>
+            <translation>The solution has no acquisition sequence "%1"</translation>
         </message>
         <message>
             <source>一键调优</source>
@@ -4889,6 +5115,10 @@
         <message>
             <source>位置工位「%1」要软触发、从相机取图</source>
             <translation>Position station "%1" must use a software trigger and take images from a camera</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的%2：%3</source>
+            <translation>Assembly station "%1", %2: %3</translation>
         </message>
         <message>
             <source>装配工位「%1」的仿真平台起始位姿转不到：%2</source>
@@ -5206,6 +5436,10 @@
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
         </message>
         <message>
+            <source>acqSequences 的键只认 target / object / recheck / calib / pick：「%1」</source>
+            <translation>acqSequences keys can only be target / object / recheck / calib / pick: "%1"</translation>
+        </message>
+        <message>
             <source>硬触发同步要选 IO 设备</source>
             <translation>Hardware sync needs an IO device</translation>
         </message>
@@ -5216,6 +5450,10 @@
         <message>
             <source>硬触发同步的脉宽要在 1–1000 ms（当前 %1）</source>
             <translation>The hardware sync pulse width must be 1–1000 ms (now %1)</translation>
+        </message>
+        <message>
+            <source>硬触发同步下不能用采集序列（%1 用了「%2」）：要用序列先把相机同步改回并行软触发</source>
+            <translation>Acquisition sequences cannot be used with hardware sync (%1 uses "%2"): switch camera sync back to parallel soft trigger to use sequences</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识（guidePlace 引导对位 / place 贴装 / pick 只拾取）</source>
@@ -7680,6 +7918,18 @@
         <message>
             <source>features 必须是对象</source>
             <translation>features must be an object</translation>
+        </message>
+        <message>
+            <source>paramSets 必须是对象</source>
+            <translation>paramSets must be an object</translation>
+        </message>
+        <message>
+            <source>paramSets.%1 必须是对象</source>
+            <translation>paramSets.%1 must be an object</translation>
+        </message>
+        <message>
+            <source>paramSets.%1.%2 必须是字符串/数字/布尔</source>
+            <translation>paramSets.%1.%2 must be a string/number/boolean</translation>
         </message>
     </context>
     <context>
@@ -13192,6 +13442,81 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::AcqSequenceRunner</name>
+        <message>
+            <source>%1 光源通道 %2 回不到 %3：%4</source>
+            <translation>%1 light channel %2 could not be restored to %3: %4</translation>
+        </message>
+        <message>
+            <source>相机 %1 的 %2 回不到 %3：%4</source>
+            <translation>Camera %1: %2 could not be restored to %3: %4</translation>
+        </message>
+        <message>
+            <source>相机 %1（序列里没有它的通道，按基本拍一张）</source>
+            <translation>Camera %1 (no lane in the sequence, one basic image)</translation>
+        </message>
+        <message>
+            <source>读不出 %1 的原值（%2）、方案里也没有，不改（改了回滚不回去）</source>
+            <translation>Cannot read the current value of %1 (%2) and the solution has none either; not changing it (it could not be rolled back)</translation>
+        </message>
+        <message>
+            <source>%1：参数集「%2」在相机上没有</source>
+            <translation>%1: the camera has no parameter set "%2"</translation>
+        </message>
+        <message>
+            <source>%1：参数集「%2」写 %3 失败：%4</source>
+            <translation>%1: parameter set "%2": writing %3 failed: %4</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>执行器没有设备访问</source>
+            <translation>The sequence runner has no device access</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」被停</source>
+            <translation>Acquisition sequence "%1" was stopped</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」超过整次时限 %2 ms</source>
+            <translation>Acquisition sequence "%1" exceeded its overall limit of %2 ms</translation>
+        </message>
+        <message>
+            <source>pOut 为空</source>
+            <translation>pOut is null</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」不可用：%2</source>
+            <translation>Acquisition sequence "%1" is not usable: %2</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>相机 %1：%2</source>
+            <translation>Camera %1: %2</translation>
+        </message>
+        <message>
+            <source>相机 %1 的控制锁 %2 ms 内拿不到</source>
+            <translation>Could not get the control lock of camera %1 within %2 ms</translation>
+        </message>
+        <message>
+            <source>相机 %1 等帧时被放开</source>
+            <translation>Camera %1 was released while waiting for its frame</translation>
+        </message>
+        <message>
+            <source>相机 %1 戳后 %2 ms 没出帧</source>
+            <translation>Camera %1 gave no frame within %2 ms of the trigger</translation>
+        </message>
+        <message>
+            <source>IO 设备 %1 不存在</source>
+            <translation>IO device %1 does not exist</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::AlignAssembler</name>
         <message>
             <source>PLC 通道「%1」没有装配</source>
@@ -13710,6 +14035,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 is previewing (inspection grabbing is detached)</translation>
         </message>
         <message>
+            <source>一拍里的位置用了不同的采集序列，不拍</source>
+            <translation>Positions in one shot use different acquisition sequences; not shooting</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」没有装配（不在方案里或不可用）</source>
+            <translation>Acquisition sequence "%1" is not assembled (not in the solution or not usable)</translation>
+        </message>
+        <message>
+            <source>采集序列只用于软触发、从相机取图的工位（「%1」不是）</source>
+            <translation>Acquisition sequences are only for software-triggered stations that take images from a camera ("%1" is not)</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」里相机 %2 的通道一张图都不采</source>
+            <translation>In acquisition sequence "%1", the lane of camera %2 acquires no image</translation>
+        </message>
+        <message>
             <source>、</source>
             <translation>, </translation>
         </message>
@@ -13736,6 +14077,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位「%1」的图像来源没有出帧</source>
             <translation>The image source of station "%1" produced no frame</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」没拍到这一张（%2）：%3</source>
+            <translation>Acquisition sequence "%1" did not reach this image (%2): %3</translation>
+        </message>
+        <message>
+            <source>基本一张</source>
+            <translation>the basic image</translation>
         </message>
         <message>
             <source>等 %1 ms 仍没有回复</source>
@@ -18196,6 +18545,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Finish and show on the workbench</translation>
         </message>
         <message>
+            <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
+            <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
+        </message>
+        <message>
+            <source>基本 = 每台相机按方案参数各拍一张（并行软触发）。序列在方案的 acquisition 段（设备窗口「采集序列」页导入 MERLIC 的 .seq）；位置取序列里与位置同名的那张图，对不上取这台相机通道的第一张。有问题的序列灰着、悬停看原因；硬触发同步时只能用基本</source>
+            <translation>Basic = each camera takes one image with its solution parameters (parallel soft trigger). Sequences live in the solution's acquisition section (import MERLIC .seq files on the device window's "Acquisition sequences" page); a position takes the image named after it, otherwise the first image of its camera's lane. Sequences with problems are greyed out (hover for the reason); with hardware sync only Basic is possible</translation>
+        </message>
+        <message>
+            <source>采集序列</source>
+            <translation>Acquisition sequence</translation>
+        </message>
+        <message>
             <source>机械手文本协议</source>
             <translation>Robot text protocol</translation>
         </message>
@@ -18262,6 +18623,22 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>装配工位名（方案里唯一）</source>
             <translation>Assembly station name (unique in the solution)</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>硬触发同步下只能用基本（每台相机各拍一张）</source>
+            <translation>Hardware sync: Basic only (each camera takes one image)</translation>
+        </message>
+        <message>
+            <source>各阶段都用基本</source>
+            <translation>Every shot uses Basic</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>走到位后控制器发「%1」，之后再读一次位姿核对</source>
@@ -20369,6 +20746,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Station</translation>
         </message>
         <message>
+            <source>采集序列</source>
+            <translation>Acquisition sequences</translation>
+        </message>
+        <message>
             <source>方案里的相机</source>
             <translation>Cameras in the Recipe</translation>
         </message>
@@ -20505,6 +20886,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>No changes</translation>
         </message>
         <message>
+            <source>%1 个问题：%2</source>
+            <translation>%1 problem(s): %2</translation>
+        </message>
+        <message>
             <source>改了结构参数（%1），已重装生效</source>
             <translation>Structural parameters changed (%1); rebuilt and in effect</translation>
         </message>
@@ -20559,6 +20944,78 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>已应用 %1 项并重装生效</source>
             <translation>Applied %1 item(s); rebuilt and in effect</translation>
+        </message>
+        <message>
+            <source>采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。</source>
+            <translation>Acquisition sequences live in the solution's acquisition section (MERLIC sequence file v2.0, MERLIC .seq files import directly). As in MERLIC, sequences are not edited here: edit the file and import it again. Sequences with problems are still listed (hover for the reason); an assembly station that uses one is refused when assembling.</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>通道</source>
+            <translation>Lanes</translation>
+        </message>
+        <message>
+            <source>图像</source>
+            <translation>image</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>导入 .seq 文件…</source>
+            <translation>Import .seq file…</translation>
+        </message>
+        <message>
+            <source>名字取文件名；方案里已有同名的会问是否覆盖。导入后照常校验，被装配工位引用着的序列导入后重装生效</source>
+            <translation>The name comes from the file name; an existing sequence with that name is overwritten only after asking. Imported sequences are checked as usual; one used by an assembly station takes effect after reassembling</translation>
+        </message>
+        <message>
+            <source>可用</source>
+            <translation>Usable</translation>
+        </message>
+        <message>
+            <source>方案里还没有采集序列</source>
+            <translation>The solution has no acquisition sequences yet</translation>
+        </message>
+        <message>
+            <source>导入采集序列</source>
+            <translation>Import acquisition sequence</translation>
+        </message>
+        <message>
+            <source>采集序列 (*.seq *.json);;全部文件 (*)</source>
+            <translation>Acquisition sequences (*.seq *.json);;All files (*)</translation>
+        </message>
+        <message>
+            <source>覆盖采集序列</source>
+            <translation>Overwrite acquisition sequence</translation>
+        </message>
+        <message>
+            <source>方案里已有采集序列「%1」，用这份文件覆盖？</source>
+            <translation>The solution already has acquisition sequence "%1". Overwrite it with this file?</translation>
+        </message>
+        <message>
+            <source>打不开 %1：%2</source>
+            <translation>Cannot open %1: %2</translation>
+        </message>
+        <message>
+            <source>没有覆盖采集序列「%1」</source>
+            <translation>Acquisition sequence "%1" not overwritten</translation>
+        </message>
+        <message>
+            <source>导入失败：%1</source>
+            <translation>Import failed: %1</translation>
+        </message>
+        <message>
+            <source>已导入采集序列「%1」</source>
+            <translation>Imported acquisition sequence "%1"</translation>
+        </message>
+        <message>
+            <source>已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）</source>
+            <translation>Imported acquisition sequence "%1", but it has %2 problem(s) (hover the state column for the reasons)</translation>
         </message>
         <message>
             <source>重装失败</source>
