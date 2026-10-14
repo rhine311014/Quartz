@@ -8,10 +8,12 @@
 #include "TemplateVersions.h"   // TemplateVersionStore / onlineVersion
 #include "ToolRegistry.h"
 
-#include <QCoreApplication>   // 界面文字翻译（lupdate 只认直接写在 translate 里的字面量）
+#include <QCoreApplication>   // 界面文字翻译（lupdate 只认直接写在 translate 里的字面量；Qt 6 里线程安全，读盘线程上也可调）
 #include <QDateTime>
+#include <QFileInfo>          // 20261015 ZJH Q12c-T3 清单缓存看文件戳
 #include <QJsonObject>
 #include <QStringList>
+#include <QTimeZone>          // 20261015 ZJH Q12c-T3 修改时间按 UTC 取
 
 namespace quartz::ui {
 
@@ -43,44 +45,124 @@ QString backtestText(const QJsonObject& last, bool* pFailed) {
 }   // namespace
 
 QVector<TemplateStatusRow> templateStatusRows(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct) {
-    QVector<TemplateStatusRow> vecRows;   // 20261011 ZJH 交回的行（顺序同清单）
+    // 20261015 ZJH Q12c-T3：两段连着调——先拍快照（不碰盘），再在本线程照快照读盘（不带缓存，与拆开之前逐字同一套判法）
+    return templateStatusRead(templateStatusSnapshot(sol, registry, strRecipesDir, nProduct), nullptr);
+}
+
+TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct) {
+    TemplateStatusSnapshot snap;                           // 20261015 ZJH 交回的快照
+    snap.strRecipesDir = strRecipesDir;                    // 20261015 ZJH recipes 目录（调用方在界面线程算好）
+    snap.strAssetPrefix = vision::assetPrefixOf(sol);      // 20261015 ZJH 资产前缀（方案字段，不碰盘）
     const TemplateEntryList lst = templateEntries(sol, registry, nProduct);   // 20261011 ZJH 清单与模板制作页同一种列法
-    const vision::TemplateVersionStore store(strRecipesDir, vision::assetPrefixOf(sol));
-    for (const TemplateEntry& e : lst.vecEntries) {   // 20261011 ZJH 逐条：版本、最近回测、要不要人看
-        TemplateStatusRow r;
-        r.strStation = e.strStation;
-        r.strNode = e.strNode;
-        r.strGroupKey = e.strGroupKey;
-        r.strGroup = e.strGroup;
-        r.strLabel = e.strLabel;
+    snap.vecItems.reserve(lst.vecEntries.size());          // 20261015 ZJH 一条条目一项
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261011 ZJH 逐条：不读盘就定得了的先定，要读版本库的抄下建模键与文件键
+        TemplateStatusItem item;                      // 20261015 ZJH 这一条
+        item.row.strStation = e.strStation;           // 20261015 ZJH 下面五样原样抄进行里
+        item.row.strNode = e.strNode;                 // 20261015 ZJH 节点名
+        item.row.strGroupKey = e.strGroupKey;         // 20261015 ZJH 分组键
+        item.row.strGroup = e.strGroup;               // 20261015 ZJH 分组标题
+        item.row.strLabel = e.strLabel;               // 20261015 ZJH 显示文字
         if (e.eKind == TrainKind::Counter) {   // 20261011 ZJH 训练集：没有版本
-            r.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "训练集");
+            item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "训练集");
         } else if (e.eKind == TrainKind::Package) {   // 20261011 ZJH 交付包：外部训练，没有版本
-            r.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "交付包");
+            item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "交付包");
         } else if (e.bMissing) {   // 20261011 ZJH 按品种的节点在这个品种下没有模板：这个品种一上线就找不到
-            r.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "没有模板");
-            r.bProblem = true;
-        } else {   // 20261011 ZJH 模板类 / BV 槽：读版本库，与当前建模键比出线上版本
-            const QVariantMap model = readEntryModel(sol, registry, e);   // 20261011 ZJH 方案此刻的建模键
-            QVector<vision::TemplateVersion> vecVersions;
-            QJsonObject last;
-            QString strErr;
-            const bool bLoaded = store.load(e.strStation, e.fileKey(), &vecVersions, &last, &strErr);   // 20261011 ZJH 坏文件交回假（不当空表）
+            item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "没有模板");
+            item.row.bProblem = true;   // 20261015 ZJH 要人看一眼
+        } else {   // 20261011 ZJH 模板类 / BV 槽：读版本库，与当前建模键比出线上版本（读盘那一段做）
+            item.bReadStore = true;                           // 20261015 ZJH 要读版本库
+            item.model = readEntryModel(sol, registry, e);    // 20261011 ZJH 方案此刻的建模键（只读方案）
+            item.strFileKey = e.fileKey();                    // 20261015 ZJH 版本清单文件键
+        }
+        snap.vecItems.push_back(item);   // 20261015 ZJH 收进快照
+    }
+    return snap;   // 20261015 ZJH 全方案的快照
+}
+
+QVector<TemplateStatusRow> templateStatusRead(const TemplateStatusSnapshot& snap, TemplateManifestCache* pCache, const std::atomic_bool* pCancel) {
+    QVector<TemplateStatusRow> vecRows;   // 20261011 ZJH 交回的行（顺序同清单）
+    vecRows.reserve(snap.vecItems.size());
+    const vision::TemplateVersionStore store(snap.strRecipesDir, snap.strAssetPrefix);   // 20261015 ZJH 版本库（只读）
+    QSet<QString> setSeen;   // 20261015 ZJH Q12c-T3 本轮读到的清单路径（读完让缓存丢掉方案里已经没有的）
+    // 20261015 ZJH 收手标志：读盘前后各看一次——网络盘卡住一次回来之后不再往下读、不再翻译文字（宿主可能正在退出）
+    const auto cancelled = [pCancel] { return pCancel && pCancel->load(); };
+    for (const TemplateStatusItem& item : snap.vecItems) {   // 20261011 ZJH 逐条：版本、最近回测、要不要人看
+        if (cancelled()) return vecRows;   // 20261015 ZJH 收手：交回不完整的行（调用方丢掉）
+        TemplateStatusRow r = item.row;    // 20261015 ZJH 快照里已定的部分
+        if (item.bReadStore) {   // 20261011 ZJH 模板类 / BV 槽：读版本库，与当前建模键比出线上版本
+            QVector<vision::TemplateVersion> vecVersions;   // 20261015 ZJH 读出的版本表
+            QJsonObject last;                               // 20261015 ZJH 读出的最近一次回测
+            QString strErr;                                 // 20261015 ZJH 读不出的原因
+            bool bLoaded = false;   // 20261015 ZJH 版本库读成没有（坏文件交回假，不当空表）
+            if (pCache) {   // 20261015 ZJH Q12c-T3 带缓存：戳没变就用记下的
+                setSeen.insert(store.manifestPath(r.strStation, item.strFileKey));   // 20261015 ZJH 本轮见过（读完丢掉没见过的）
+                bLoaded = pCache->load(store, r.strStation, item.strFileKey, &vecVersions, &last, &strErr);
+            } else {        // 20261015 ZJH 不带缓存：照旧整份读
+                bLoaded = store.load(r.strStation, item.strFileKey, &vecVersions, &last, &strErr);
+            }
+            const bool bTrained = isModelTrained(item.model, snap.strRecipesDir);   // 20261015 ZJH 只给模型文件的要看文件在不在（读盘）
+            if (cancelled()) return vecRows;   // 20261015 ZJH 读盘回来先看收没收手
             if (bLoaded) r.strBacktest = backtestText(last, &r.bBacktestFailed);   // 20261011 ZJH 没训练的也说：最近那次重训为什么没生效
-            if (!isModelTrained(model, strRecipesDir)) {   // 20261011 ZJH 没训练：产线找不到东西，最要紧
+            if (!bTrained) {   // 20261011 ZJH 没训练：产线找不到东西，最要紧
                 r.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "未训练");
                 r.bProblem = true;
             } else if (!bLoaded) {   // 20261011 ZJH 版本库读不出：写明，不当「未登记」（那会让人以为没事）
                 r.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "版本库读不出：%1").arg(strErr);
                 r.bProblem = true;
             } else {   // 20261011 ZJH 线上版本：与当前建模键相同的最新一版；没有 = 训练过但没登记（启用版本前的那份）
-                r.nOnline = vision::onlineVersion(vecVersions, model);
+                r.nOnline = vision::onlineVersion(vecVersions, item.model);
                 r.strVersion = r.nOnline > 0 ? QStringLiteral("v%1").arg(r.nOnline) : QCoreApplication::translate("quartz::ui::TemplateStatus", "未登记");
             }
         }
         vecRows.push_back(r);
     }
+    if (pCache) pCache->retainOnly(setSeen);   // 20261015 ZJH Q12c-T3 一轮读完：方案里已经没有的条目不再记着
     return vecRows;   // 20261011 ZJH 全方案的模板状态行
+}
+
+bool TemplateManifestCache::load(const vision::TemplateVersionStore& store, const QString& strStation, const QString& strFileKey,
+                                 QVector<vision::TemplateVersion>* pOut, QJsonObject* pLast, QString* pErr) {
+    const QString strPath = store.manifestPath(strStation, strFileKey);   // 20261015 ZJH 缓存键 = 清单绝对路径
+    // 20261015 ZJH 次序要紧：先取写序号、再看文件戳、最后读——中间被写了，记下的序号或戳一定比文件旧，下一轮一定重读（只会多读一次，不会一直旧）
+    const quint64 nSerial = vision::manifestWriteSerial(strPath);   // 20261015 ZJH 本进程对它写过几次
+    const QFileInfo fi(strPath);                                    // 20261015 ZJH 新建一个：QFileInfo 自带缓存，复用会拿到旧的戳
+    const bool bExists = fi.exists();                               // 20261015 ZJH 在不在（一次取属性，下面两样用缓存）
+    const qint64 nSize = bExists ? fi.size() : -1;                  // 20261015 ZJH 大小
+    const qint64 nMtimeMs = bExists ? fi.lastModified(QTimeZone::UTC).toMSecsSinceEpoch() : 0;   // 20261015 ZJH 修改时间（UTC，省掉本地时区换算）
+    const auto itHit = m_hash.find(strPath);                        // 20261015 ZJH 记过没有（命中要数次数：非常量迭代器）
+    // 20261015 ZJH 命中 = 四样都没变、记下时不「太近」、上次读成了（读失败不信：B-I1）、还没连续命中满 kMaxHits 次（A-M5）
+    if (itHit != m_hash.end() && !itHit->bRacy && itHit->bOk && itHit->nHits < kMaxHits && itHit->nSerial == nSerial && itHit->bExists == bExists
+        && itHit->nSize == nSize && itHit->nMtimeMs == nMtimeMs) {
+        ++itHit->nHits;   // 20261015 ZJH 又命中一次
+        if (pOut) *pOut = itHit->vecVersions;   // 20261015 ZJH 用记下的（不读、不解析）
+        if (pLast) *pLast = itHit->last;
+        return true;   // 20261015 ZJH 只有读成的才会命中
+    }
+    Item item;   // 20261015 ZJH 新记一份
+    item.nSerial = nSerial;
+    item.bExists = bExists;
+    item.nSize = nSize;
+    item.nMtimeMs = nMtimeMs;
+    // 20261015 ZJH 修改时间离现在不到 kRacyMs（含时钟往回的负数）：同一个时钟跳内可能还会再写一次而戳不变，不信，下一轮照读
+    item.bRacy = bExists && (QDateTime::currentMSecsSinceEpoch() - nMtimeMs) < kRacyMs;
+    item.bOk = store.load(strStation, strFileKey, &item.vecVersions, &item.last, &item.strErr);   // 20261015 ZJH 真读（取那份清单的锁）
+    ++m_nParses;   // 20261015 ZJH 记一次解析（用例数命中用）
+    if (pOut) *pOut = item.vecVersions;
+    if (pLast) *pLast = item.last;
+    if (!item.bOk && pErr) *pErr = item.strErr;
+    const bool bOk = item.bOk;            // 20261015 ZJH 先抄出结论（下面 item 被移走）
+    m_hash.insert(strPath, std::move(item));   // 20261015 ZJH 记下（同路径覆盖）
+    return bOk;   // 20261015 ZJH 读成没有
+}
+
+void TemplateManifestCache::retainOnly(const QSet<QString>& setPaths) {
+    for (auto it = m_hash.begin(); it != m_hash.end();) {   // 20261015 ZJH 逐份：不在这一轮里的丢掉
+        if (setPaths.contains(it.key())) {
+            ++it;
+        } else {
+            it = m_hash.erase(it);
+        }
+    }
 }
 
 QString TemplateFailTracker::keyOf(const QString& strStation, const QString& strNode) {

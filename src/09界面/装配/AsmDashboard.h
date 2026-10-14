@@ -4,6 +4,9 @@
 // 生产态右栏，自上而下：运行（单次触发、金标巡检 / 精度体检（20261012 ZJH Q6-T7 接上：巡检就地出结论、体检跳 B 面第四页）、品种下拉）、本节拍判定、世界引导量、运动输出、
 // 当前品种的模板、贴合残差散点（最近 50 件、±20 µm 门限框）、最近触发（双击跳 B 面看工步）。文字与算术都在 AsmDashboardRows（纯函数）。
 // 上屏时每 200 ms 取一次 fnStatus（同阶段板），追踪改动计数变了再取 fnTrace；模板行每 5 s 或宿主说「模板改了」时重算；下屏停。
+// 20261015 ZJH Q12c-T3：模板行来自模板状态服务（setTemplateService，与模板状态面板共用一份），界面线程不读盘——定时器与上屏只向服务要一份，
+// 换工位先按服务手上那份过滤（立刻有），服务后台读完发 rowsReady 再重涂；换品种作废在读的那次。原来的同步来源（setTemplateRowsFn）已删。
+// 20261015 ZJH Q12c 评审 A-M9：服务说读得慢（readSlow）时模板行照摆、上方写明「版本库读了多久还没回来」，新的一份到了再收起
 // 整块装在滚动区里（内容再长也不撑窗口）；运行时文字一律会让路的 chip 或折行。
 // ============================================================================
 #include "AssemblyHooks.h"     // 组合根的钩子与状态快照
@@ -11,6 +14,7 @@
 
 #include <QHash>
 #include <QPair>
+#include <QPointer>
 #include <QVector>
 #include <QWidget>
 #include <functional>
@@ -25,17 +29,18 @@ class QVBoxLayout;
 
 namespace quartz::ui {
 
-class ElidedChip;          // 会让路的 chip
-class AsmResidualScatter;  // 贴合残差散点（本文件自画）
+class ElidedChip;              // 会让路的 chip
+class AsmResidualScatter;      // 贴合残差散点（本文件自画）
+class TemplateStatusService;   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 
 class AsmDashboard : public QWidget {
     Q_OBJECT
 public:
     explicit AsmDashboard(QWidget* pParent = nullptr);
     void setHooks(AssemblyHooks hooks);   // 20261011 ZJH 组合根的钩子（为空的功能如实说「没接上」）
-    using TemplateRowsFn = std::function<QVector<TemplateStatusRow>()>;                       // 全方案模板状态行（读版本库）
     using StreakFn = std::function<int(const QString& strStation, const QString& strNode)>;   // 连续定位失败件数
-    void setTemplateRowsFn(TemplateRowsFn fn);
+    // 20261015 ZJH Q12c-T3：接上模板状态服务（宿主建、与模板状态面板共用）。只向它要、按本工位过滤它交来的那份；空 = 写「没接上」
+    void setTemplateService(TemplateStatusService* pService);
     void setStreakFn(StreakFn fn);
     // 20261011 ZJH 看哪个装配工位（宿主按左栏选中算好给）；空 = 方案里没有装配工位（整块写明）
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);
@@ -54,6 +59,7 @@ public:
     QStringList motionTexts() const;     // 「X 10.0000 mm +1.0000 mm」…
     QString motionNote() const;          // 运动输出脚注
     QStringList templateTexts() const;   // 当前品种的模板行
+    QString templateHintText() const;    // 20261015 ZJH Q12c-T3 模板段的说明（「读取中…」「没接上…」；摆着表时为空）
     int residualPointCount() const;      // 散点上的点数
     QString residualText() const;        // 残差摘要
     QString ewmaText() const;            // 20261012 ZJH Q7-T5 EWMA 偏置一行
@@ -101,12 +107,14 @@ private:
     void applyStatus(const AsmStatusView& v);      // 20261011 ZJH 摆一次状态
     void applyTrace(const QVector<assembly::AsmTraceEntry>& vecTrace);   // 20261011 ZJH 最近触发
     void repaintTemplates();                       // 20261011 ZJH 模板行按缓存与连续失败数重写
+    void pullTemplateRows();                       // 20261015 ZJH Q12c-T3 从服务手上那份取本工位那一组，重涂
+    void onTemplateServiceRows();                  // 20261015 ZJH Q12c-T3 服务交来新的一份：上着屏才取
     void onSingleTrigger();                        // 20261011 ZJH 按了单次触发
     void onProductActivated(int nIndex);           // 20261011 ZJH 品种下拉选了一项
     void setHint(const QString& strText, bool bError);   // 20261011 ZJH 运行段下面一行提示（5 秒后清）
 
     AssemblyHooks m_hooks;                    // 20261011 ZJH 钩子
-    TemplateRowsFn m_fnTplRows;               // 20261011 ZJH 模板行来源
+    QPointer<TemplateStatusService> m_pTplService;   // 20261015 ZJH Q12c-T3 模板状态服务（宿主持有；QPointer：宿主先删了也不悬空）
     StreakFn m_fnStreak;                      // 20261011 ZJH 连续失败数来源
     QString m_strStation;                     // 20261011 ZJH 看的装配工位（空 = 没有）
     assembly::AssemblyDef m_def;              // 20261011 ZJH 它的定义

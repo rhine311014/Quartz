@@ -71,6 +71,7 @@ class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度�
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
+class TemplateStatusService; // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;
@@ -294,8 +295,11 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     AsmDashboard* asmDashboard() const { return m_pAsmDashboard; }               // 20261011 ZJH 装配看板（用例与截图核对）
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
     QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）
-    // 20261011 ZJH 模板状态行的来源（组合根给：templateStatusRows(方案, 注册表, recipes, -1)；读版本库）。看板「当前品种的模板」与模板状态面板共用
-    void setTemplateStatusFn(std::function<QVector<TemplateStatusRow>()> fn);
+    // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)；只读方案、不碰盘）。
+    // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
+    // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）
+    void setTemplateStatusSnapshotFn(std::function<TemplateStatusSnapshot()> fn);
+    TemplateStatusService* templateStatusService() const { return m_pTplService; }   // 20261015 ZJH 用例等它读完（没接快照来源 = 空）
     // 20261011 ZJH 每件记录（桥的 recordReady，不经节流——节流每工位只留最新一条会漏件）：数模板节点的连续定位失败
     void noteTemplateRecord(const quartz::ui::RecordView& v);
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
@@ -658,7 +662,7 @@ private:
     // ---- 20261011 ZJH Q3-T5 生产 A 面 ----
     AsmDashboard* m_pAsmDashboard = nullptr;           // 20261011 ZJH 装配看板（布局面板 asmBoard；认 m_pPanelHost 作父）
     TemplateStatusPanel* m_pTplStatus = nullptr;       // 20261011 ZJH 模板状态（布局面板 tplStatus；同上）
-    std::function<QVector<TemplateStatusRow>()> m_fnTplRows;   // 20261011 ZJH 模板状态行的来源（组合根给）
+    TemplateStatusService* m_pTplService = nullptr;    // 20261015 ZJH Q12c-T3 模板状态服务（本窗口作父；没接快照来源 = 空，两块面板写「没接上」）
     TemplateFailTracker m_tplFails;                    // 20261011 ZJH 连续定位失败计数（只数模板条目里的节点）
     void followDashboardStation();                     // 20261011 ZJH 看板跟左栏选中的工位（装配 / 位置 / 记录 → 它的装配工位）
     void refreshTemplateWatch();                       // 20261011 ZJH 计数器关注的节点 = 方案的模板条目（不读盘）

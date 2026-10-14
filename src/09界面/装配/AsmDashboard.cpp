@@ -5,6 +5,7 @@
 #include "AsmTrunk.h"           // 20261012 ZJH Q7-T5 trunk::kCompensate：读 EWMA 开关
 #include "DotIcon.h"            // dotIcon：行首语气圆点（选中行不会把它换色）
 #include "ElidedChip.h"         // 会让路的 chip：装运行时文字
+#include "TemplateStatusService.h"   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 #include "Theme.h"              // 主题令牌：语气色、边框色
 
 #include <QComboBox>         // 品种下拉
@@ -380,9 +381,14 @@ void AsmDashboard::setHooks(AssemblyHooks hooks) {
     if (isVisible()) refreshNow();
 }
 
-void AsmDashboard::setTemplateRowsFn(TemplateRowsFn fn) {
-    m_fnTplRows = std::move(fn);   // 20261011 ZJH 记下
-    if (isVisible()) refreshTemplates();
+void AsmDashboard::setTemplateService(TemplateStatusService* pService) {
+    if (m_pTplService) disconnect(m_pTplService, nullptr, this, nullptr);   // 20261015 ZJH 换服务：旧的不再叫醒看板
+    m_pTplService = pService;   // 20261015 ZJH 记下（QPointer）
+    if (m_pTplService) connect(m_pTplService, &TemplateStatusService::rowsReady, this, &AsmDashboard::onTemplateServiceRows);   // 20261015 ZJH 新的一份到了再重涂
+    if (m_pTplService) connect(m_pTplService, &TemplateStatusService::readSlow, this, [this] {   // 20261015 ZJH Q12c 评审 A-M9：读得慢——重涂一遍写明（没上屏不管）
+        if (isVisible() && !m_strStation.isEmpty()) repaintTemplates();
+    });
+    if (isVisible()) refreshTemplates();   // 20261015 ZJH 上着屏：先按手上那份摆、再要一份新的
 }
 
 void AsmDashboard::setStreakFn(StreakFn fn) {
@@ -535,13 +541,24 @@ void AsmDashboard::applyTrace(const QVector<assembly::AsmTraceEntry>& vecTrace) 
 
 void AsmDashboard::refreshTemplates() {
     if (m_strStation.isEmpty()) return;   // 20261011 ZJH 没有装配工位
-    m_vecTplRows.clear();
-    if (m_fnTplRows) {   // 20261011 ZJH 只要这个装配工位那一组（位置工位的 Mark 与卡槽）
-        for (const TemplateStatusRow& r : m_fnTplRows()) {
-            if (r.strGroupKey == m_strStation) m_vecTplRows.push_back(r);
+    pullTemplateRows();   // 20261015 ZJH Q12c-T3 先按服务手上那份过滤重涂（换工位立刻有；没接服务写「没接上」）
+    if (m_pTplService) m_pTplService->request();   // 20261015 ZJH 再要一份新的（后台读，到了 onTemplateServiceRows 再重涂）
+}
+
+void AsmDashboard::pullTemplateRows() {
+    m_vecTplRows.clear();   // 20261015 ZJH 重取
+    if (m_pTplService) {    // 20261015 ZJH 只要这个装配工位那一组（位置工位的 Mark 与卡槽；服务交的是全方案的；还没交过 = 空，repaintTemplates 写「读取中」）
+        const QVector<TemplateStatusRow> vecAll = m_pTplService->rows();   // 20261015 ZJH 服务手上那份（隐式共享）
+        for (const TemplateStatusRow& r : vecAll) {   // 20261015 ZJH 逐行：分组键是本装配工位的才要
+            if (r.strGroupKey == m_strStation) m_vecTplRows.push_back(r);   // 20261015 ZJH 收下
         }
     }
-    repaintTemplates();
+    repaintTemplates();   // 20261015 ZJH 按连续失败数重涂
+}
+
+void AsmDashboard::onTemplateServiceRows() {
+    if (!isVisible() || m_strStation.isEmpty()) return;   // 20261015 ZJH 没上屏 / 没有装配工位：不涂（上屏时 refreshTemplates 会取）
+    pullTemplateRows();
 }
 
 void AsmDashboard::noteStreaksChanged() {
@@ -549,19 +566,26 @@ void AsmDashboard::noteStreaksChanged() {
 }
 
 void AsmDashboard::repaintTemplates() {
-    if (!m_fnTplRows) {   // 20261011 ZJH 没接上
+    if (!m_pTplService) {   // 20261011 ZJH 没接上（20261015 ZJH Q12c-T3 没接模板状态服务）
         m_pTplHint->setText(tr("没接上：模板状态的来源还没给"));
         m_pTplHint->show();
         m_pTplTree->hide();
         return;
     }
-    if (m_vecTplRows.isEmpty()) {   // 20261011 ZJH 这一组没有要训练的模板
-        m_pTplHint->setText(tr("这个装配工位没有要训练的模板"));
+    if (m_vecTplRows.isEmpty()) {   // 20261011 ZJH 这一组没有要训练的模板（20261015 ZJH Q12c-T3 接了服务还没交过：读取中）
+        m_pTplHint->setText(m_pTplService && !m_pTplService->hasRows() ? tr("读取中…") : tr("这个装配工位没有要训练的模板"));
         m_pTplHint->show();
         m_pTplTree->hide();
         return;
     }
-    m_pTplHint->hide();
+    // 20261015 ZJH Q12c 评审 A-M9：有行时说明只用来写「读得慢」（读回来重涂时收起）；会折行的标签，不撑宽
+    if (m_pTplService && m_pTplService->isReadSlow()) {
+        const int nSec = static_cast<int>(m_pTplService->readingForMs() / 1000);   // 20261015 ZJH 读了几秒
+        m_pTplHint->setText(tr("版本库读了 %1 秒还没回来（网络盘？）：下面是上次读到的").arg(nSec));
+        m_pTplHint->show();
+    } else {
+        m_pTplHint->hide();
+    }
     m_pTplTree->show();
     while (m_pTplTree->topLevelItemCount() > m_vecTplRows.size()) delete m_pTplTree->takeTopLevelItem(m_pTplTree->topLevelItemCount() - 1);
     while (m_pTplTree->topLevelItemCount() < m_vecTplRows.size()) new QTreeWidgetItem(m_pTplTree);
@@ -613,7 +637,8 @@ void AsmDashboard::onProductActivated(int nIndex) {
         return;
     }
     setHint(tr("已换到「%1」").arg(m_pProduct->itemText(nIndex)), false);
-    refreshTemplates();   // 20261011 ZJH 按品种的模板跟着换
+    // 20261011 ZJH 按品种的模板跟着换。20261015 ZJH Q12c-T3：在读的那次是旧品种的快照，作废并马上补读（到了再重涂）
+    if (m_pTplService) m_pTplService->invalidate();
 }
 
 void AsmDashboard::setHint(const QString& strText, bool bError) {
@@ -669,6 +694,10 @@ QStringList AsmDashboard::templateTexts() const {
         lst << QStringLiteral("%1 | %2").arg(m_pTplTree->topLevelItem(i)->text(0), m_pTplTree->topLevelItem(i)->text(1));   // i18n: skip（用例读）
     }
     return lst;
+}
+
+QString AsmDashboard::templateHintText() const {
+    return m_pTplHint->isHidden() ? QString() : m_pTplHint->text();   // 20261015 ZJH 说明藏着 = 摆着表（表项在说明露出时不清，不能只看表）
 }
 
 int AsmDashboard::residualPointCount() const { return m_pScatter->pointCount(); }

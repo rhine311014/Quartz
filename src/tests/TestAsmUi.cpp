@@ -93,6 +93,10 @@
 #include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "TemplateStatus.h"         // 20261011 ZJH Q3-T5：模板状态行（台架的来源）
 #include "TemplateStatusPanel.h"    // 20261011 ZJH Q3-T5 被测：模板状态面板
+#include "TemplateStatusService.h"  // 20261015 ZJH Q12c-T3 被测：模板状态服务（看板模板段场景造慢盘、等它读完）
+#include "TemplateEntries.h"        // 20261015 ZJH Q12c-T3 看板模板段场景：装配工位那一组有几条
+#include "TemplateVersions.h"       // 20261015 ZJH Q12c-T3 看板模板段场景：写一条最近回测
+#include "RecipeDoc.h"              // 20261015 ZJH Q12c-T3 vision::assetPrefixOf（版本库目录）
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
@@ -2972,6 +2976,7 @@ struct TplStatusRig {
     qv::Solution sol = qv::Solution::makeEmpty(QStringLiteral("tpl-status"));  // 20261011 ZJH 内存方案
     std::unique_ptr<RunWindow> pWin;                                           // 20261011 ZJH 运行画面
     bool bOk = false;                                                          // 20261011 ZJH 台架搭成了
+    QString strHintAtShow;                                                     // 20261015 ZJH Q12c 评审 B-M2：上屏那一刻（服务还没交）面板的说明
     TplStatusRig() {
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
         qv::StationDef st;
@@ -2992,9 +2997,11 @@ struct TplStatusRig {
         const QString strRecipes = quartz::foundation::Paths::recipes();
         qv::Solution* pSol = &sol;
         qv::ToolRegistry* pReg = &registry;
-        pWin->setTemplateStatusFn([pSol, pReg, strRecipes] { return templateStatusRows(*pSol, *pReg, strRecipes, -1); });
+        // 20261015 ZJH Q12c-T3：同组合根改走快照来源（服务后台读版本库，面板收到结果再重建）
+        pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes, -1); });
         pWin->resize(1600, 900);
         pWin->show();
+        strHintAtShow = pWin->templateStatusPanel()->hintText();   // 20261015 ZJH 没转事件循环：服务的读还没发，面板写「读取中」
         pump(200);
         bOk = true;
     }
@@ -3029,9 +3036,10 @@ int scenarioTplStatus() {
     expect(pRig->pWin->layoutSet().layoutFor(Screen::Operator).toJson() == ScreenLayout::defaultLayout().toJson(), "pure inspection keeps the inspection factory layout");
     expect(pTpl->isVisible() && !pDash->isVisible(), "template status on screen, dashboard not");
     expect(pDash->station().isEmpty(), "no assembly station: dashboard follows nothing", pDash->station());
+    expect(pRig->strHintAtShow.contains(QStringLiteral("读取中")), "panel says reading until the first background result", pRig->strHintAtShow);   // 20261015 ZJH Q12c 评审 B-M2
     pTpl->refreshNow();
-    pump(100);
-    expect(pTpl->rowCount() == 1, "one template row", QString::number(pTpl->rowCount()));
+    // 20261015 ZJH Q12c-T3：行由服务后台读完才到（不再是 refreshNow 当场算好），等到为止
+    expect(pumpUntil([pTpl] { return pTpl->rowCount() == 1; }, 3000), "one template row", QString::number(pTpl->rowCount()));
     if (pTpl->rowCount() != 1) return 1;
     std::printf("info row=%s\n", qPrintable(pTpl->rowText(0)));
     expect(pTpl->rowText(0).contains(QStringLiteral("定位")) && pTpl->rowText(0).contains(QStringLiteral("未登记")), "row names the node and its version", pTpl->rowText(0));
@@ -3060,8 +3068,14 @@ int scenarioTplStatus() {
     n2.strType = QStringLiteral("ShapeMatch");
     pSt->flow.nodes << n2;
     pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位2")};
+    // 20261015 ZJH Q12c-T3：模板节点加了（宿主说「模板改了」→ 当场向服务要一份，不等面板 5 s 的轮询）→ 面板跟上成两行
+    TemplateStatusService* pSvc = pRig->pWin->templateStatusService();
+    expect(pSvc != nullptr && pumpUntil([pSvc] { return pSvc->idle(); }, 3000), "service idle before the flow edit");
+    if (!pSvc) return 1;
     pRig->pWin->onFlowChanged(kPlain);
-    pump(200);
+    expect(!pSvc->idle(), "the flow edit asks the service for a read at once (sent on the next turn)");   // 20261015 ZJH 没转事件循环：只可能是这一下要的
+    expect(pumpUntil([pTpl] { return pTpl->rowCount() == 2; }, 3000), "a template node added by a flow edit shows up in the panel",
+           QString::number(pTpl->rowCount()));
     for (int i = 0; i < 3; ++i) pRig->pWin->noteTemplateRecord(tplRecord(false, QStringLiteral("定位2")));
     expect(pRig->pWin->templateFailStreak(kPlain, QStringLiteral("定位2")) == 3, "a template node added by a flow edit is counted",
            QString::number(pRig->pWin->templateFailStreak(kPlain, QStringLiteral("定位2"))));
@@ -3091,8 +3105,7 @@ int scenarioTplStatus() {
         return true;
     });
     pTpl->refreshNow();
-    pump(100);
-    expect(pTpl->rowCount() >= 1, "rows present before the double-click", QString::number(pTpl->rowCount()));
+    expect(pumpUntil([pTpl] { return pTpl->rowCount() >= 1; }, 3000), "rows present before the double-click", QString::number(pTpl->rowCount()));   // 20261015 ZJH Q12c-T3 等服务交
     expect(pTpl->activateRow(0), "operator double-clicks the first row");
     pump(600);
     expect(pRig->pWin->inPlaceTemplateStation() == kPlain, "in-place template opened for the right station after logging in", pRig->pWin->inPlaceTemplateStation());
@@ -3109,9 +3122,125 @@ int scenarioTplStatus() {
     }
     pSt->flow.nodes = vecKeep;
     pSt->flow.edges.clear();
+    pSvc->setReadDelayForTest(1500);   // 20261015 ZJH Q12c 评审 A-M4：慢盘——删光之后新结果到之前，面板上还是旧行
     pRig->pWin->onFlowChanged(kPlain);
     pump(200);
     expect(pGrid && !pGrid->templateButtonShown(kPlain), "removing the station's template nodes hides its button");
+    expect(pTpl->rowCount() >= 1, "old rows stay on screen while the slow read runs", QString::number(pTpl->rowCount()));
+    const int nAuditStale = auditCount(QStringLiteral("生产态改模板/") + kPlain);   // 20261015 ZJH 双击旧行之前的审计条数
+    expect(pTpl->activateRow(0), "double-click a stale row");
+    pump(300);
+    expect(pRig->pWin->inPlaceTemplateStation().isEmpty(), "a stale row does not open the in-place template page", pRig->pWin->inPlaceTemplateStation());
+    expect(auditCount(QStringLiteral("生产态改模板/") + kPlain) == nAuditStale, "nor is it audited");
+    expect(pumpUntil([pTpl] { return pTpl->rowCount() == 0; }, 5000), "the slow read lands and the stale rows go", QString::number(pTpl->rowCount()));
+    // 20261015 ZJH Q12c 评审 A-M9：模板节点加回一个；一次读超过门限还没回来——面板行照摆、表上方写明，回来了收起
+    pSt = pRig->sol.station(kPlain);
+    if (!pSt) return 1;
+    qv::FlowNode n3;
+    n3.strName = QStringLiteral("定位3");
+    n3.strType = QStringLiteral("ShapeMatch");
+    n3.params.set(QStringLiteral("refImage"), QStringLiteral("assets/检测1/定位3.ref.png"));
+    pSt->flow.nodes << n3;
+    pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("定位3")};
+    pSvc->setReadDelayForTest(0);
+    pRig->pWin->onFlowChanged(kPlain);
+    expect(pumpUntil([pTpl] { return pTpl->rowCount() == 1; }, 3000), "the re-added template node shows", QString::number(pTpl->rowCount()));
+    pSvc->setReadDelayForTest(1500);
+    pSvc->setSlowReadMsForTest(400);
+    pTpl->refreshNow();
+    expect(pumpUntil([pTpl] { return pTpl->hintText().contains(QStringLiteral("还没回来")); }, 3000), "a slow read is called out above the panel rows", pTpl->hintText());
+    expect(pTpl->rowCount() == 1, "rows stay while the slow read is called out", QString::number(pTpl->rowCount()));
+    expect(pumpUntil([pTpl] { return pTpl->hintText().isEmpty(); }, 5000), "the note goes once the read lands", pTpl->hintText());
+    pSvc->setSlowReadMsForTest(TemplateStatusService::kSlowReadMs);
+    pSvc->setReadDelayForTest(0);
+    expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261015 ZJH Q12c-T3 场景 dashtpl（看板「当前品种的模板」段，原来没有用例；设计 docs/superpowers/specs/2026-10-15-quartz-q12c-ui-thread-io-design.md §2）：
+// 接上快照来源前写「没接上」；接上后服务后台读完、看板按本装配工位过滤出那一组（条数 = 清单里这一组的条数）；
+// 版本库里记一条没过的回测 → 要一份 → 那一行写「回测未过」；慢盘（服务读前睡 1.5 s）时要一份不卡界面线程、读的期间照旧摆着旧行；
+// 一个 Mark 连续 3 件没找到 → 那一行写明（只重涂，不读盘）；窗口实宽不超过 1600
+int scenarioDashTemplates() {
+    auto* pRig = new AsmUiRig(true);   // 20261015 ZJH 带位置工位（Mark 在位置工位里）；故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pump(300);
+    AsmDashboard* pDash = pRig->pWin->asmDashboard();
+    expect(pDash != nullptr && pDash->isVisible(), "dashboard on screen");
+    if (!pDash) return 1;
+    expect(pDash->station() == kAsm, "dashboard follows the assembly station", pDash->station());
+    expect(pDash->templateHintText().contains(QStringLiteral("没接上")), "no source yet: says not connected", pDash->templateHintText());
+    // 20261015 ZJH 接上快照来源（同组合根）：服务后台读，看板按本工位过滤
+    const QString strRecipes = pRig->tmp.path();
+    qv::Solution* pSol = &pRig->sol;
+    qv::ToolRegistry* pReg = &pRig->registry;
+    pRig->pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes, -1); });
+    TemplateStatusService* pSvc = pRig->pWin->templateStatusService();
+    expect(pSvc != nullptr, "service created");
+    if (!pSvc) return 1;
+    // 20261015 ZJH Q12c 评审 B-M2：没转事件循环，结果到不了——看板写「读取中」
+    expect(pDash->templateHintText().contains(QStringLiteral("读取中")), "dashboard says reading until the first background result", pDash->templateHintText());
+    QVector<TemplateEntry> vecGroup;   // 20261015 ZJH 清单里装配工位那一组（看板该摆的条目）
+    for (const TemplateEntry& e : templateEntries(pRig->sol, pRig->registry, -1).vecEntries) {
+        if (e.strGroupKey == kAsm) vecGroup << e;
+    }
+    std::printf("info group=%d\n", static_cast<int>(vecGroup.size()));
+    expect(!vecGroup.isEmpty(), "the assembly group has template entries");
+    if (vecGroup.isEmpty()) return 1;
+    expect(pumpUntil([pDash, &vecGroup] { return pDash->templateHintText().isEmpty() && pDash->templateTexts().size() == vecGroup.size(); }, 3000),
+           "rows arrive from the background read, filtered to the station", pDash->templateHintText() + QStringLiteral(" / ") + pDash->templateTexts().join(QLatin1Char(';')));
+    for (const QString& s : pDash->templateTexts()) std::printf("info row=%s\n", qPrintable(s));
+    // 20261015 ZJH 版本库里给第一条记一次没过的回测（产线训练回测没过的样子）→ 要一份 → 那一行写明
+    const TemplateEntry e0 = vecGroup.first();
+    qv::TemplateVersionStore store(strRecipes, qv::assetPrefixOf(pRig->sol));
+    QString strErr;
+    const bool bWrote = store.setLastBacktest(e0.strStation, e0.fileKey(), e0.key(),
+                                              QJsonObject{{QStringLiteral("pass"), false}, {QStringLiteral("summary"), QStringLiteral("两张退步")}}, &strErr);
+    expect(bWrote, "backtest record written", strErr);
+    pDash->refreshTemplates();
+    expect(pumpUntil([pDash] { return pDash->templateTexts().join(QLatin1Char('\n')).contains(QStringLiteral("回测未过")); }, 3000),
+           "the failed backtest shows after a refresh", pDash->templateTexts().join(QLatin1Char(';')));
+    // 20261015 ZJH 慢盘：要一份不卡界面线程；读的期间照旧摆着旧行（不闪「读取中」）
+    const QStringList lstBefore = pDash->templateTexts();
+    pSvc->setReadDelayForTest(1500);
+    QElapsedTimer t;
+    t.start();
+    pDash->refreshTemplates();
+    const qint64 nCallMs = t.elapsed();
+    expect(nCallMs < 100, "refresh returns at once on a slow disk", QString::number(nCallMs));
+    pump(300);
+    expect(pSvc->reading(), "the read is still going");
+    expect(pDash->templateHintText().isEmpty() && pDash->templateTexts() == lstBefore, "old rows stay on screen while reading",
+           pDash->templateHintText() + QStringLiteral(" / ") + pDash->templateTexts().join(QLatin1Char(';')));
+    expect(pumpUntil([pSvc] { return pSvc->idle(); }, 5000), "the slow read finishes");
+    // 20261015 ZJH Q12c 评审 A-M9：一次读超过门限还没回来——行照摆，上方写明读了多久；回来了收起
+    pSvc->setSlowReadMsForTest(400);
+    pDash->refreshTemplates();
+    expect(pumpUntil([pDash] { return pDash->templateHintText().contains(QStringLiteral("还没回来")); }, 3000), "a slow read is called out above the rows",
+           pDash->templateHintText());
+    expect(pDash->templateTexts() == lstBefore, "rows stay while the slow read is called out", pDash->templateTexts().join(QLatin1Char(';')));
+    expect(pumpUntil([pDash] { return pDash->templateHintText().isEmpty(); }, 5000), "the note goes once the read lands", pDash->templateHintText());
+    pSvc->setReadDelayForTest(0);
+    pSvc->setSlowReadMsForTest(TemplateStatusService::kSlowReadMs);
+    // 20261015 ZJH 一个 Mark 连续 3 件没找到：那一行写明（计数变了只重涂，不读盘）
+    for (int i = 0; i < 3; ++i) {
+        RecordView v;
+        v.strStation = e0.strStation;
+        auto pPack = std::make_shared<qv::DisplayPack>();
+        qv::NodeBrief b;
+        b.strNode = e0.strNode;
+        b.bOk = false;
+        b.status = quartz::abi::ToolStatus::NotFound;
+        pPack->nodes << b;
+        v.pDisplay = pPack;
+        pRig->pWin->noteTemplateRecord(v);
+    }
+    pump(200);
+    expect(pDash->templateTexts().join(QLatin1Char('\n')).contains(QStringLiteral("连续 3 件没找到")), "three misses on a Mark show on its row",
+           pDash->templateTexts().join(QLatin1Char(';')));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) pRig->pWin->grab().save(strShotDir + QStringLiteral("/2026-10-15-q12c-dashtpl.png"));
     expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
     return g_nFails == 0 ? 0 : 1;
 }
@@ -5336,6 +5465,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
+    else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
     else if (strScenario == QStringLiteral("wizardrobot")) nRc = scenarioWizardRobot();   // 20261012 ZJH Q9a-T1
@@ -5485,6 +5615,13 @@ TEST_CASE("Q6-T7 precision page in the run window: A-face patrol in place, diag 
 TEST_CASE("Q3-T5 模板状态面板：纯检测出厂右下是模板状态；连续 3 件没找到整行标红并写明、一件找到清掉；双击发改模板意图") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("tplstatus"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q12c-T3 dashboard template rows: not connected until the snapshot source is set; background rows filtered to the station; a failed backtest shows after a refresh; a slow read keeps the old rows and the UI thread free; three misses repaint; width") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("dashtpl"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -71,6 +71,14 @@ struct FakeScript {
     std::atomic_bool bCandNaNOnSamples{false};     // 20261011 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（BV 找不到时就是 NaN）
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
+    // 20261015 ZJH Q12c 评审 B-I4：每次评估看到了什么（节点、目标里那一份的参考图、是不是候选、图的平均灰度）；mutex 护
+    struct Seen {
+        QString strNode;   // 20261015 ZJH 目标节点
+        QString strRef;    // 20261015 ZJH 目标里那一份的参考图
+        bool    bCand;     // 20261015 ZJH 是不是候选（参考图带版本标签）
+        double  dGray;     // 20261015 ZJH 图的平均灰度
+    };
+    QVector<Seen>    vecSeen;                      // 20261015 ZJH 按先后
 };
 // 20261011 ZJH 目标里候选的参考图：单份看 refImage；多模板看启用的那一份
 QString candidateRefOf(const EvalTarget& t) {
@@ -99,6 +107,10 @@ public:
         HTuple htDev;
         dMean = img.Intensity(img, &htDev).D();   // 20261011 ZJH 整幅平均灰度：样本 100、训练图 / 当前帧 50
         const bool bSample = dMean > 90.0;
+        {
+            QMutexLocker l(&m_p->mutex);   // 20261015 ZJH Q12c 评审 B-I4：记下这一次
+            m_p->vecSeen.push_back(FakeScript::Seen{t.strNode, candidateRefOf(t), bCand, dMean});
+        }
         o.dScore = (bCand && bSample && m_p->bCandFailOnSamples.load()) ? 0.3 : 0.92;
         if (bCand && bSample && m_p->bCandNaNOnSamples.load()) o.dScore = std::numeric_limits<double>::quiet_NaN();   // 20261011 ZJH Q2c 评审 F12
         o.bFound = o.dScore >= t.dThreshold;
@@ -151,14 +163,25 @@ bool waitSignal(TemplatePageController* p, Signal sig, int nMs = 30000) {
     return bGot;
 }
 // 20261011 ZJH Q2c 评审：推事件循环直到作业与控制器都空闲（最多 nMs）
+// 20261015 ZJH Q12c-T5：连 IO 线程一起等（写候选、存图，以及作废之后由 IO 线程删的候选文件）
 bool waitIdle(TemplatePageController* p, int nMs = 30000) {
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < nMs) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-        if (!p->busy() && (!p->job() || !p->job()->busy())) return true;
+        if (!p->busy() && (!p->job() || !p->job()->busy()) && p->ioIdle() && !p->savingImage()) return true;
     }
     return false;
+}
+// 20261015 ZJH Q12c-T5：推事件循环直到写候选那一段过去（回测已开跑或已排着；最多 nMs）
+bool waitWritten(TemplatePageController* p, int nMs = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        if (!p->writingCandidate()) return true;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return !p->writingCandidate();
 }
 // 20261011 ZJH 检测工位一套：图像源 → 形状匹配（参考图 assets/工位1/形状匹配.ref.png，灰度 50）；两张样本（灰度 100）
 struct CtlRig {
@@ -540,7 +563,10 @@ TEST_CASE("Q2c 评审 F1 回测算完、结果还没派发时换型：结果作�
     const QString strBefore = rig.refImage();
     rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
     QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pScript->nSleepMs = 50;   // 20261015 ZJH Q12c 评审 B-M3：回测别快到在 waitWritten 那一次转事件循环里就跑完、派发掉
     REQUIRE(rig.pCtl->train());
+    REQUIRE(waitWritten(rig.pCtl.get()));   // 20261015 ZJH Q12c-T5：先等写候选那一段过去（回测开跑），本用例要的是「回测算完、结果没派发」
+    REQUIRE(rig.pCtl->job()->busy());
     QThread::msleep(800);   // 20261011 ZJH 不推事件循环：作业线程跑完、结果排在界面线程的队列里
     rig.pCtl->reset();      // 20261011 ZJH 换型（组合根在 recipeChanged 里调）——此刻结果还没派发
     REQUIRE(waitIdle(rig.pCtl.get()));
@@ -578,12 +604,15 @@ TEST_CASE("Q2c 评审 F3 训练排在评估后面时点停止：当场作废，�
     REQUIRE(rig.pCtl->select(rig.strKey));
     REQUIRE(waitIdle(rig.pCtl.get()));
     const QString strBefore = rig.refImage();
-    rig.pScript->nSleepMs = 400;   // 20261011 ZJH 评估慢：训练会排在它后面
+    rig.pScript->nSleepMs = 1500;   // 20261011 ZJH 评估慢：训练会排在它后面（20261015 ZJH Q12c 评审 B-M4：拉长到 1.5 s，写候选必在它之前交回）
     rig.pCtl->setImageSource(TplImageSource::Current);   // 20261011 ZJH 换图 → 作业开始评估
     REQUIRE(rig.pCtl->job()->busy());
     rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
     QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
-    REQUIRE(rig.pCtl->train());   // 20261011 ZJH 排着
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitWritten(rig.pCtl.get(), 1000));  // 20261015 ZJH Q12c-T5：写候选那一段过去（1.5 s 的评估还没回来）→ 回测排着
+    REQUIRE(rig.pCtl->job()->busy());            // 20261015 ZJH 评估还在跑
+    REQUIRE(rig.pCtl->queuedBacktestForTest());  // 20261015 ZJH Q12c 评审 B-M4：回测确实排在它后面（不是已经开跑）
     CHECK(rig.pCtl->busy());
     rig.pCtl->stop();
     REQUIRE(waitIdle(rig.pCtl.get()));
@@ -1057,4 +1086,347 @@ TEST_CASE("Q3-T6 控制器：只用当前帧（现场改模板）——选中有
     rig.pCtl->setCurrentFrameOnly(false);
     REQUIRE(rig.pCtl->select(rig.strKey));
     CHECK(rig.pCtl->imageSource() == TplImageSource::Train);   // 20261011 ZJH 回到缺省
+}
+
+// ---------------------------------------------------------------- 20261015 ZJH Q12c-T5 训练写候选、存图挪到 IO 线程
+
+TEST_CASE("Q12c-T5 train returns before the candidate is written, busy covers the write, and the train then goes live as before") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    rig.pCtl->setWriteDelayForTest(300);   // 20261015 ZJH 写候选慢（20 MP 的样子）
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(rig.pCtl->train());
+    CHECK(t.elapsed() < 150);                     // 20261015 ZJH 界面线程上只拍了快照
+    CHECK(rig.pCtl->busy());                      // 20261015 ZJH 写候选期间就是「训练中」
+    CHECK(rig.pCtl->writingCandidate());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("训练中"));
+    CHECK(rig.taggedFiles().isEmpty());           // 20261015 ZJH 还没写
+    CHECK_FALSE(rig.pCtl->train());               // 20261015 ZJH 忙：第二次拒
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 1);
+    CHECK(spyDone.at(0).at(0).toBool());
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    CHECK(rig.refImage().contains(QStringLiteral(".v2-")));
+    CHECK(QFile::exists(rig.strRecipes + QLatin1Char('/') + rig.refImage()));
+    // 20261015 ZJH 写候选时预算的指纹与盘上一致：两版都核得过
+    QVector<TemplateVersion> vec;
+    QJsonObject last;
+    QString strErr;
+    REQUIRE(TemplateVersionStore(rig.strRecipes, QStringLiteral("assets")).load(QStringLiteral("工位1"), QStringLiteral("形状匹配"), &vec, &last, &strErr));
+    REQUIRE(vec.size() == 2);
+    for (const TemplateVersion& v : vec) {
+        QString strWhy;
+        CHECK_MESSAGE(verifyVersionFiles(v, rig.strRecipes, &strWhy), strWhy.toStdString());
+        for (const TemplateFileRef& f : v.files) CHECK_FALSE(f.strMd5.isEmpty());
+    }
+}
+
+TEST_CASE("Q12c-T5 the version records the candidate's fingerprint from when it was written, so a candidate altered during the backtest is caught at revert") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    rig.pScript->nSleepMs = 200;   // 20261015 ZJH 回测慢：在它跑的期间改候选
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitWritten(rig.pCtl.get()));
+    QStringList lstCand;   // 20261015 ZJH 写出的候选参考图
+    for (const QString& f : rig.taggedFiles()) {
+        if (f.endsWith(QStringLiteral(".ref.png"))) lstCand << f;
+    }
+    REQUIRE(lstCand.size() == 1);
+    {
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/") + lstCand.first());
+        REQUIRE(f.open(QIODevice::Append));
+        f.write("tampered");   // 20261015 ZJH PNG 尾巴后面多几个字节：图照样读得出，内容已不是写候选时那份
+    }
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 2);
+    REQUIRE(rig.pCtl->revertTo(1));   // 20261015 ZJH 先回 v1（v1 的文件没动）
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->onlineVersion() == 1);
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    CHECK_FALSE(rig.pCtl->revertTo(2));   // 20261015 ZJH v2 的参考图与登记时的指纹对不上：拒绝
+    REQUIRE_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.last().contains(QStringLiteral("被改过")));
+}
+
+TEST_CASE("Q12c-T5 stop while the candidate is being written ends the train as stopped and leaves no candidate file, mid-write or after the write lands") {
+    for (const bool bLanded : {false, true}) {
+        CAPTURE(bLanded);
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QString strBefore = rig.refImage();
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        // 20261015 ZJH 没写完：编码慢 300 ms（睡在开写之后：停在写的半中间，IO 线程写完看见已作废要自己删——评审 B-I2）
+        if (!bLanded) rig.pCtl->setWriteDelayForTest(300);
+        QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+        REQUIRE(rig.pCtl->train());
+        if (bLanded) {   // 20261015 ZJH 不推事件循环：等 IO 线程交了结果（收尾排在界面线程队列里），这时停——由停的一方删
+            QElapsedTimer t;
+            t.start();
+            while (!rig.pCtl->candidateLandedForTest() && t.elapsed() < 5000) QThread::msleep(5);
+            REQUIRE(rig.pCtl->candidateLandedForTest());   // 20261015 ZJH Q12c 评审 B-M6：读口代替「睡一下赌它交了」
+            REQUIRE_FALSE(rig.taggedFiles().isEmpty());
+        }
+        REQUIRE(rig.pCtl->writingCandidate());
+        rig.pCtl->stop();
+        CHECK_FALSE(rig.pCtl->busy());   // 20261015 ZJH 当场收尾
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(spyDone.count() == 1);
+        CHECK_FALSE(spyDone.at(0).at(0).toBool());
+        CHECK(rig.refImage() == strBefore);       // 20261015 ZJH 没生效
+        CHECK(rig.taggedFiles().isEmpty());       // 20261015 ZJH 候选一个不留（没写完的由 IO 线程写完后删、写完的当场删）
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("stopped")).toBool());   // 20261015 ZJH 与停掉排着的回测同一种记法
+        CHECK(rig.pCtl->versionRows().isEmpty());
+        CHECK(rig.pCtl->draft().dirty());         // 20261015 ZJH 草稿留着
+    }
+}
+
+TEST_CASE("Q12c-T5 a solution reset during the candidate write voids the train and deletes the candidate") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strBefore = rig.refImage();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    rig.pCtl->setWriteDelayForTest(300);
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(rig.pCtl->train());
+    rig.pCtl->reset();   // 20261015 ZJH 换型
+    CHECK_FALSE(rig.pCtl->busy());
+    REQUIRE(spyDone.count() == 1);   // 20261015 ZJH 当场收尾
+    CHECK_FALSE(spyDone.at(0).at(0).toBool());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(spyDone.count() == 1);              // 20261015 ZJH 写完回来不再收第二次尾
+    CHECK(rig.refImage() == strBefore);
+    CHECK(rig.taggedFiles().isEmpty());       // 20261015 ZJH IO 线程写完看见作废：自己删
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    CHECK(rig.pCtl->versionRows().isEmpty());
+    CHECK(rig.pCtl->lastBacktest().isEmpty());   // 20261015 ZJH 换了方案：不往版本库记
+}
+
+TEST_CASE("Q12c-T5 destroying the controller during the candidate write leaves no candidate file, mid-write or after the write lands") {
+    for (const bool bLanded : {false, true}) {
+        CAPTURE(bLanded);
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        if (!bLanded) rig.pCtl->setWriteDelayForTest(300);   // 20261015 ZJH 编码中途析构（看取消：停的时候编码收手、写完自己删）
+        REQUIRE(rig.pCtl->train());
+        if (bLanded) {   // 20261015 ZJH 写完、收尾还排着时析构
+            QElapsedTimer t;
+            t.start();
+            while (!rig.pCtl->candidateLandedForTest() && t.elapsed() < 5000) QThread::msleep(5);
+            REQUIRE(rig.pCtl->candidateLandedForTest());   // 20261015 ZJH Q12c 评审 B-M6
+        }
+        QElapsedTimer t;
+        t.start();
+        rig.pCtl.reset();   // 20261015 ZJH 析构：作废在写的候选、限时停 IO 线程
+        CHECK(t.elapsed() < 2000);
+        QCoreApplication::processEvents();   // 20261015 ZJH 排着的收尾到了也不跑（宿主没了）
+        CHECK(rig.taggedFiles().isEmpty());
+    }
+}
+
+TEST_CASE("Q12c-T5 destroying the controller while an uninterruptible candidate encode outlasts the stop bound returns within the bound, and the detached write still deletes its candidate") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    rig.pCtl->setWriteDelayForTest(2500, true);   // 20261015 ZJH 编码 2.5 s 且停不下来（网络盘 / 超大图），比析构限时 1.5 s 长
+    REQUIRE(rig.pCtl->train());
+    QThread::msleep(100);   // 20261015 ZJH 让 IO 线程进到编码那一段
+    QElapsedTimer t;
+    t.start();
+    rig.pCtl.reset();   // 20261015 ZJH 析构：作废、限时等、等不到就放手
+    const qint64 nDtorMs = t.elapsed();
+    CHECK(nDtorMs >= BackgroundIo::kStopWaitMs - 100);   // 20261015 ZJH 等了限时那么久（评审 B-M1）
+    CHECK(nDtorMs < BackgroundIo::kStopWaitMs + 1000);   // 20261015 ZJH 没有陪着编码卡住
+    QThread::msleep(2500);   // 20261015 ZJH 放手的线程编完码、写出候选、看见已作废自己删（编码从训练起 2.5 s）
+    CHECK(rig.taggedFiles().isEmpty());
+}
+
+TEST_CASE("Q12c-T5 a candidate write that fails or throws ends the train with the reason, nothing goes live, and the next train works") {
+    for (const TemplatePageController::TestWriteFault eFault : {TemplatePageController::TestWriteFault::Fail, TemplatePageController::TestWriteFault::Throw}) {
+        CAPTURE(static_cast<int>(eFault));
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QString strBefore = rig.refImage();
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        QStringList lstMsg;
+        QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+        QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+        rig.pCtl->setWriteFaultForTest(eFault);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(spyDone.count() == 1);
+        CHECK_FALSE(spyDone.at(0).at(0).toBool());
+        CHECK_FALSE(rig.pCtl->busy());   // 20261015 ZJH 没卡在「训练中」
+        CHECK(rig.refImage() == strBefore);
+        REQUIRE_FALSE(lstMsg.isEmpty());
+        CHECK(lstMsg.last().contains(QStringLiteral("candidate write")));
+        CHECK(rig.pCtl->versionRows().isEmpty());
+        CHECK(rig.pCtl->lastBacktest().isEmpty());                            // 20261015 ZJH Q12c 评审 B-M7：写不成不记回测
+        CHECK(rig.pAudit->auditLines(QStringLiteral("重训未生效")).isEmpty());   // 20261015 ZJH 也不审计（同原来 train() 当场返回假）
+        rig.pCtl->setWriteFaultForTest(TemplatePageController::TestWriteFault::None);   // 20261015 ZJH 再训一次照常
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->onlineVersion() == 2);
+    }
+}
+
+TEST_CASE("Q12c-T5 saving the image into the training folder writes in the background, then reports and audits under the user who clicked") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    CtlAuditCapture audit(tmp.path() + QStringLiteral("/logs"));
+    Solution sol = Solution::makeEmpty(QStringLiteral("训练集"));
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    FlowNode vc;
+    vc.strName = QStringLiteral("差分");
+    vc.strType = QStringLiteral("VariationCompare");
+    vc.params.set(QStringLiteral("trainFolder"), QStringLiteral("train/差分"));
+    st.flow.nodes << src << vc;
+    st.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("差分")};
+    sol.stations.push_back(st);
+    QString strUser = QStringLiteral("工程师甲");
+    TemplatePageHooks h;
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<abi::Frame>();
+        p->hoImage = grayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = []() { return true; };
+    h.fnUser = [&strUser]() { return strUser; };
+    h.strRecipesDir = strRecipes;
+    TemplatePageController ctl(sol, ctlReg(), h);
+    ctl.refresh();
+    REQUIRE(ctl.entries().vecEntries.size() == 1);
+    REQUIRE(ctl.entries().vecEntries[0].eKind == TrainKind::Counter);
+    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
+    REQUIRE(ctl.image().IsInitialized());   // 20261015 ZJH 训练集类：看当前帧
+    QStringList lstMsg;
+    QObject::connect(&ctl, &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    const QString strFolder = strRecipes + QStringLiteral("/train/差分");   // 20261015 ZJH 训练文件夹
+    const QStringList lstCounters = ctl.currentKeys().lstCounters;           // 20261015 ZJH 计数器键（训练 / 文件夹训练 / 完成训练）
+    REQUIRE_FALSE(lstCounters.isEmpty());
+    const int nCounterBefore = sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("差分"))->params.value(lstCounters.first()).toInt();
+    ctl.setWriteDelayForTest(500);   // 20261015 ZJH 存图慢：写完、改名之前停 0.5 s
+    REQUIRE(ctl.saveImageToTrainFolder());
+    CHECK(ctl.savingImage());   // 20261015 ZJH 交给 IO 线程了；收尾要推事件循环才到
+    CHECK(lstMsg.isEmpty());
+    strUser = QStringLiteral("工程师乙");   // 20261015 ZJH 写的期间换了人
+    // 20261015 ZJH Q12c 评审 A-I1：写的期间——图在 .saving 子目录里，训练文件夹本层一张都看不到（「文件夹训练」读不到半截图）
+    QElapsedTimer tSaving;
+    tSaving.start();
+    while (QDir(strFolder + QStringLiteral("/.saving")).entryList({QStringLiteral("*.png")}, QDir::Files).isEmpty() && tSaving.elapsed() < 3000) QThread::msleep(5);
+    CHECK(QDir(strFolder + QStringLiteral("/.saving")).entryList({QStringLiteral("*.png")}, QDir::Files).size() == 1);
+    CHECK(QDir(strFolder).entryList({QStringLiteral("*.png")}, QDir::Files).isEmpty());
+    // 20261015 ZJH 存图没落盘：计数器（「文件夹训练」）拒、参数不动
+    CHECK_FALSE(ctl.counterAction(lstCounters.first()));
+    REQUIRE_FALSE(lstMsg.isEmpty());   // 20261015 ZJH 先判非空再取 last（空表取 last 在 Debug 下弹断言框、进程挂住——变异 C16 撞上过）
+    CHECK(lstMsg.last().contains(QStringLiteral("正在存图")));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("差分"))->params.value(lstCounters.first()).toInt() == nCounterBefore);
+    REQUIRE(waitIdle(&ctl));
+    CHECK_FALSE(ctl.savingImage());
+    const QStringList lstFiles = QDir(strFolder).entryList({QStringLiteral("*.png")}, QDir::Files);
+    REQUIRE(lstFiles.size() == 1);
+    CHECK_FALSE(QDir(strFolder + QStringLiteral("/.saving")).exists());   // 20261015 ZJH 子目录用完删了
+    CHECK(ctl.counterAction(lstCounters.first()));   // 20261015 ZJH 落盘之后计数器照常
+    REQUIRE_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.last().contains(lstFiles.first()));
+    const QStringList lstAudit = audit.auditLines(QStringLiteral("训练集"));
+    REQUIRE(lstAudit.size() == 1);
+    CHECK(lstAudit.first().contains(QStringLiteral("工程师甲")));   // 20261015 ZJH 记在点按钮的人头上
+    CHECK_FALSE(lstAudit.first().contains(QStringLiteral("工程师乙")));
+}
+
+TEST_CASE("Q12c-T5 stopping a train during its candidate write and training again at once: the stopped write's late return does not touch the new train") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pCtl->setWriteDelayForTest(300);   // 20261015 ZJH 第一次：写得慢，停在写的期间
+    REQUIRE(rig.pCtl->train());
+    rig.pCtl->stop();
+    REQUIRE(spyDone.count() == 1);         // 20261015 ZJH 第一次当场按停止收尾
+    CHECK_FALSE(spyDone.at(0).at(0).toBool());
+    rig.pCtl->setWriteDelayForTest(0);     // 20261015 ZJH 第二次：马上再训（第一次的写还在 IO 线程上）
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 2);
+    CHECK(spyDone.at(1).at(0).toBool());   // 20261015 ZJH 第二次照常生效（没被第一次晚回来的结果收掉）
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    QStringList lstRefs;                   // 20261015 ZJH 盘上带标签的参考图：只剩第二次那一张
+    for (const QString& f : rig.taggedFiles()) {
+        if (f.endsWith(QStringLiteral(".ref.png"))) lstRefs << f;
+    }
+    CHECK(lstRefs.size() == 1);
+    CHECK(rig.refImage().endsWith(lstRefs.value(0)));
+}
+
+TEST_CASE("Q12c-T5 the backtest uses what was on screen when train was pressed even if the selection changes during the candidate write") {
+    CtlRig rig;
+    // 20261015 ZJH Q12c 评审 B-I4：同一工位再加一个训过的形状匹配「形状匹配2」（参考图灰度 60，与第一条的 50 认得出）
+    QString strErr;
+    StationDef* pSt = rig.sol.station(QStringLiteral("工位1"));
+    REQUIRE(pSt);
+    FlowNode sm2;
+    sm2.strName = QStringLiteral("形状匹配2");
+    sm2.strType = QStringLiteral("ShapeMatch");
+    sm2.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配2.ref.png"));
+    sm2.params.set(QStringLiteral("modelRoi"), ctlRoi(5, 5, 30, 30));
+    pSt->flow.nodes << sm2;
+    pSt->flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("形状匹配2")};
+    grayImage(60).WriteImage("png", 0, (rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配2.ref.png")).toStdString().c_str());
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->entries().vecEntries.size() == 2);
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    {
+        QMutexLocker l(&rig.pScript->mutex);   // 20261015 ZJH 只看训练之后的评估
+        rig.pScript->vecSeen.clear();
+    }
+    rig.pCtl->setWriteDelayForTest(300);   // 20261015 ZJH 写候选 0.3 s：这期间换选中
+    QSignalSpy spyDone(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(rig.pCtl->select(QStringLiteral("工位1/形状匹配2")));   // 20261015 ZJH 写候选期间选另一条（图换成它的训练图 60、线上模型换成它的）
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spyDone.count() == 1);
+    CHECK(spyDone.at(0).at(0).toBool());   // 20261015 ZJH 第一条照常生效
+    CHECK(rig.refImage().contains(QStringLiteral(".v2-")));
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配2"))->params.value(QStringLiteral("refImage")).toString()
+          == QStringLiteral("assets/工位1/形状匹配2.ref.png"));   // 20261015 ZJH 第二条不动
+    QVector<FakeScript::Seen> vecSeen;   // 20261015 ZJH 训练之后的评估
+    {
+        QMutexLocker l(&rig.pScript->mutex);
+        vecSeen = rig.pScript->vecSeen;
+    }
+    int nCand = 0;      // 20261015 ZJH 第一条的候选评估次数
+    int nOnline = 0;    // 20261015 ZJH 第一条的线上评估次数
+    for (const FakeScript::Seen& s : vecSeen) {
+        if (s.strNode != QStringLiteral("形状匹配")) continue;   // 20261015 ZJH 第二条自己的评估（换选中时评当前图）不算
+        if (s.bCand) {
+            if (nCand == 0) CHECK(s.dGray == doctest::Approx(50.0).epsilon(0.02));   // 20261015 ZJH 回测先跑的训练图：点训练时那张（50），不是换选中后的（60）
+            ++nCand;
+        } else {
+            CHECK(s.strRef == QStringLiteral("assets/工位1/形状匹配.ref.png"));   // 20261015 ZJH 线上那一批：第一条的线上模型，不是第二条的
+            ++nOnline;
+        }
+    }
+    CHECK(nCand == 3);     // 20261015 ZJH 训练图一次 + 两张样本
+    CHECK(nOnline == 2);   // 20261015 ZJH 两张样本
 }

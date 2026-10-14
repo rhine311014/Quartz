@@ -112,6 +112,7 @@
 #include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "TemplatePageController.h"  // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "TemplateStatus.h"          // 20261011 ZJH Q3-T5：模板状态行（A 面模板状态面板与装配看板的来源）
+#include "TemplateStatusService.h"   // 20261015 ZJH Q12c 评审 A-M10：品种出口作废模板状态在读的那次
 #include "ProtectionDialogs.h"       // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）
 #include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
@@ -816,7 +817,8 @@ int main(int argc, char* argv[]) {
     };
     tplHooks.strRecipesDir = quartz::foundation::Paths::recipes();
     // 20261011 ZJH Q3-T5：模板状态行的来源（同模板制作页的列法与版本口径；读版本库）——A 面模板状态面板与看板「当前品种的模板」共用
-    window.setTemplateStatusFn([&solution, &registry] { return quartz::ui::templateStatusRows(solution, registry, quartz::foundation::Paths::recipes(), -1); });
+    // 20261015 ZJH Q12c-T3：模板状态改给快照来源——界面线程只抄方案（不碰盘），版本库在模板状态服务的后台线程上读（原来每 5 s 在界面线程整份读）
+    window.setTemplateStatusSnapshotFn([&solution, &registry] { return quartz::ui::templateStatusSnapshot(solution, registry, quartz::foundation::Paths::recipes(), -1); });
     tplHooks.pBv = &tplBvEditor;
     // 20261011 ZJH Q2c-T10：开了取图变换的 BV 模板在模板页只读（训练图要存变换后的图，工作台「BV 模板」条会）——与编辑器 beginBvWorkImage 同一个判据
     tplHooks.fnBvTransferActive = [&tplBvEditor](const QString& strStation, const QString& strNode) {
@@ -1819,13 +1821,15 @@ int main(int argc, char* argv[]) {
         // 20261010 ZJH 评审 I2：品种出口——界面经中枢换、PLC 带品种号换，都从运行时这一个口出来（可能在 PLC 轮询线程上）。
         // 投回界面线程（方案只在界面线程上改）：当前品种写回方案（下次开机还是它）、记审计（PLC 换的记在「PLC」头上）
         if (s_pAsmAsm) {
-            s_pAsmAsm->setProductSink([&solution](const QString& strSt, int nProduct, const QString& strOld, const QString& strNew,
-                                                  quartz::assembly::AsmSource eSource) {
-                QMetaObject::invokeMethod(qApp, [&solution, strSt, nProduct, strOld, strNew, eSource] {
+            s_pAsmAsm->setProductSink([&solution, &window](const QString& strSt, int nProduct, const QString& strOld, const QString& strNew,
+                                                           quartz::assembly::AsmSource eSource) {
+                QMetaObject::invokeMethod(qApp, [&solution, &window, strSt, nProduct, strOld, strNew, eSource] {
                     QString strErr;   // 20261010 ZJH 写回失败原因（工位刚被删 / 换了方案：只记日志）
                     if (!quartz::assembly::setAssemblyProduct(&solution, strSt, nProduct, &strErr)) {
                         QZ_LOGW("Assembly", QStringLiteral("品种没写回方案（%1）：%2").arg(strSt, strErr));   // i18n: skip（日志）
                     }
+                    // 20261015 ZJH Q12c 评审 A-M10：品种换了（PLC 带品种号换的也走这里）——模板状态在读的那次是旧品种的快照，作废并补读（同看板换品种）
+                    if (quartz::ui::TemplateStatusService* pTplSvc = window.templateStatusService()) pTplSvc->invalidate();
                     const QString strWhat = QStringLiteral("装配/%1/品种").arg(strSt);   // i18n: skip（审计）
                     if (eSource == quartz::assembly::AsmSource::Plc) {
                         const quartz::ui::ScopedAuditActor actor(QStringLiteral("PLC"));   // i18n: skip（审计操作人）

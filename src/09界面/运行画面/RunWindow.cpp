@@ -65,6 +65,7 @@
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
+#include "TemplateStatusService.h" // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库）
 #include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
 #include "AsmSlots.h"                // 20261011 ZJH Q3-T5：assembly::kRecordForKey（记录工位跟的位置工位）
 #include "TemplateEntries.h"         // 20261011 ZJH Q3-T5：连续失败计数关注的节点 = 模板条目
@@ -621,6 +622,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     }
     m_tplFails.clear();         // 20261011 ZJH Q3-T5 换型 / 重铺：连续定位失败从头数
     refreshTemplateWatch();     // 20261011 ZJH Q3-T5 关注的节点按新方案的模板条目
+    if (m_pTplService) m_pTplService->invalidate();   // 20261015 ZJH Q12c-T3 换型 / 重铺：在读的那次是旧方案的快照，到了也丢，按新方案补读
     followDashboardStation();   // 20261011 ZJH Q3-T5 看板跟上（方案里的装配工位可能变了）
     notifyTemplatesChanged();   // 20261011 ZJH Q3-T5 两块面板按新方案重算
     if (m_pAsmWizard) {
@@ -3410,10 +3412,16 @@ QStringList RunWindow::gridStations() const {
     return m_pGrid->stations();   // 20261011 ZJH 网格摆的工位（全部页）
 }
 
-void RunWindow::setTemplateStatusFn(std::function<QVector<TemplateStatusRow>()> fn) {
-    m_fnTplRows = std::move(fn);                     // 20261011 ZJH 记下
-    m_pTplStatus->setRowsFn(m_fnTplRows);            // 20261011 ZJH 模板状态面板
-    m_pAsmDashboard->setTemplateRowsFn(m_fnTplRows); // 20261011 ZJH 看板「当前品种的模板」
+void RunWindow::setTemplateStatusSnapshotFn(std::function<TemplateStatusSnapshot()> fn) {
+    if (m_pTplService) {   // 20261015 ZJH 已有服务：换来源（等于换了方案，在读的那次作废、马上补读）
+        m_pTplService->setSnapshotFn(std::move(fn));
+        return;
+    }
+    // 20261015 ZJH 第一次：建服务（本窗口作父，随窗口析构限时停读盘线程），接给两块面板（同一份结果）
+    m_pTplService = new TemplateStatusService(std::move(fn), this);
+    m_pTplStatus->setService(m_pTplService);             // 20261015 ZJH 模板状态面板
+    m_pAsmDashboard->setTemplateService(m_pTplService);  // 20261015 ZJH 看板「当前品种的模板」
+    m_pTplService->request();                            // 20261015 ZJH 先读一份（没上屏的面板上屏时直接有行）
 }
 
 void RunWindow::noteTemplateRecord(const quartz::ui::RecordView& v) {
@@ -3445,9 +3453,9 @@ void RunWindow::refreshTemplateWatch() {
 void RunWindow::notifyTemplatesChanged() {
     refreshTemplateWatch();   // 20261011 ZJH 模板条目可能变了（新增 / 删掉一份模板）
     refreshTemplateButtons(); // 20261011 ZJH Q3-T6 格子上的「改模板」跟着
-    // 20261011 ZJH 上着屏的才重算（读版本库）；没上屏的下次上屏自己算
-    if (m_pTplStatus && m_pTplStatus->isVisible()) m_pTplStatus->refreshNow();
-    if (m_pAsmDashboard && m_pAsmDashboard->isVisible()) m_pAsmDashboard->refreshTemplates();
+    // 20261015 ZJH Q12c-T3：向服务要一份（后台读；没上屏也读——读在后台、带缓存，上屏时直接是新的），两块面板收到 rowsReady 再重涂。
+    // 原来是上着屏的面板当场在界面线程读版本库
+    if (m_pTplService) m_pTplService->request();
 }
 
 bool RunWindow::solutionHasAssembly() const {
@@ -3498,6 +3506,13 @@ void RunWindow::refreshTemplateButtons() {
 void RunWindow::openInPlaceTemplate(QString strStation, QString strNode) {
     if (!m_pTemplatePage || strStation.isEmpty()) {   // 20261011 ZJH 没接模板制作页（无头 / 测试宿主）
         m_pFooter->showHint(tr("这里没有模板制作页，改不了模板"), 3000);
+        return;
+    }
+    // 20261015 ZJH Q12c 评审 A-M4：模板状态在后台读，换型 / 改流程之后新结果到之前面板上还是旧行——双击的那一行的工位或节点在方案里已经没了：
+    // 不提权、不记审计、不盖画面，说一句稍后再点
+    const vision::StationDef* pStNow = m_solution.station(strStation);   // 20261015 ZJH 方案里此刻的这个工位
+    if (!pStNow || (!strNode.isEmpty() && !pStNow->flow.node(strNode))) {
+        m_pFooter->showHint(tr("方案刚改过，模板状态还在更新：稍后再点"), 3000);
         return;
     }
     if (AppMode::instance().mode() != AppMode::Mode::Run) {   // 20261011 ZJH 调机态：走调机那一页（同工作台的训练统一入口）

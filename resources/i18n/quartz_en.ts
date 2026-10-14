@@ -18141,6 +18141,14 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>This assembly station has no templates to train</translation>
         </message>
         <message>
+            <source>读取中…</source>
+            <translation>Reading…</translation>
+        </message>
+        <message>
+            <source>版本库读了 %1 秒还没回来（网络盘？）：下面是上次读到的</source>
+            <translation>The version store has not answered for %1 s (network drive?): showing the last result</translation>
+        </message>
+        <message>
             <source>连续 %1 件没找到</source>
             <translation>Not found in %1 parts in a row</translation>
         </message>
@@ -28596,6 +28604,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>There is no template page here; templates cannot be changed</translation>
         </message>
         <message>
+            <source>方案刚改过，模板状态还在更新：稍后再点</source>
+            <translation>The solution just changed and template status is still updating: try again in a moment</translation>
+        </message>
+        <message>
             <source>正在等手动选点：先把选点做完，再改模板</source>
             <translation>A manual pick is pending: finish the pick first, then change the template</translation>
         </message>
@@ -30402,6 +30414,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>The BV template editor hook is not connected; cannot split by product</translation>
         </message>
         <message>
+            <source>正在存图，存完再点</source>
+            <translation>An image is still being saved: try again when it is done</translation>
+        </message>
+        <message>
+            <source>存好的图放不进训练文件夹：%1</source>
+            <translation>The saved image could not be moved into the training folder: %1</translation>
+        </message>
+        <message>
             <source>用当前帧重训</source>
             <translation>Retrain with current frame</translation>
         </message>
@@ -30637,6 +30657,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>方案里没有要训练的模板</source>
             <translation>The solution has no templates to train</translation>
+        </message>
+        <message>
+            <source>读取中…</source>
+            <translation>Reading…</translation>
+        </message>
+        <message>
+            <source>版本库读了 %1 秒还没回来（网络盘？）：下面是上次读到的</source>
+            <translation>The version store has not answered for %1 s (network drive?): showing the last result</translation>
         </message>
         <message>
             <source>连续 %1 件没找到</source>

@@ -10,6 +10,7 @@
 // 版本文件从不覆盖（候选一律新名），所以多版共用同一个没改过的掩模文件是安全的；撤回前核对文件在、指纹对。
 // 本层只做清单读写与比较，不认识方案、不写参数；放内核层是因为它与 RecipeDoc 的资产前缀同属「方案文件布局」。
 // ============================================================================
+#include <QHash>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -53,11 +54,17 @@ public:
     QString recipesDir() const { return m_strRecipesDir; }   // 20261011 ZJH recipes 目录（文件相对它）
 
 private:
+    // 20261015 ZJH Q12c-T2（裁定 Q12c-R3）：同一份清单的读与写在本进程里按清单路径互斥——模板状态挪到后台线程读之后，界面线程同时追加会撞上
+    // （Windows 上读的一方开着文件，QSaveFile 提交的改名替换就失败）。公开的 load / append / setLastBacktest 各取一次锁，下面两个不取锁、只在锁内调
+    bool loadUnlocked(const QString& strPath, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const;
     bool save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last, QString* pErr) const;
     QString m_strRecipesDir;    // recipes 目录
     QString m_strAssetPrefix;   // 资产前缀（assetPrefixOf）
 };
 
+// 20261015 ZJH Q12c-T3：本进程对一份清单（绝对路径，同 manifestPath）提交过几次写；没写过 = 0。任意线程可调。
+// 给模板状态的清单缓存用——修改时间分辨率有限（一个时钟跳内的两次写认不出），本进程的写靠它一次不漏
+quint64 manifestWriteSerial(const QString& strManifestPath);
 // 20261011 ZJH 两份建模键快照相同：键集相同、每个值相同（数按值比，805 与 805.0 相同；对象逐键递归，键序无关）
 bool sameModelParams(const QVariantMap& a, const QVariantMap& b);
 // 20261011 ZJH 线上版本号：与 current 相同的最新一版；没有 = 0
@@ -65,7 +72,10 @@ int onlineVersion(const QVector<TemplateVersion>& vec, const QVariantMap& curren
 // 20261011 ZJH 文件内容 MD5（十六进制）；读不到空串
 QString fileMd5(const QString& strAbsPath);
 // 20261011 ZJH 一组相对路径 → 文件引用（逐个算指纹；空路径跳过、同一路径只记一次）
-QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir);
+// 20261015 ZJH Q12c-T5：pKnownMd5 非空时，表里有的路径直接用表里的指纹（训练时写候选那一步已在后台线程算好），没有的才现算
+QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir, const QHash<QString, QString>* pKnownMd5 = nullptr);
+// 20261015 ZJH Q12c-T5：一组相对路径 → 「相对路径 → 指纹」表（任意线程可调；读不到的给空串、同样记下）。给 templateFileRefs 的 pKnownMd5 预先算好
+QHash<QString, QString> templateFileMd5s(const QStringList& lstRelPaths, const QString& strRecipesDir);
 // 20261011 ZJH 撤回前核对：这一版的文件都在、指纹都对。不对返回假、*pWhy 点名第一个不对的文件
 bool verifyVersionFiles(const TemplateVersion& v, const QString& strRecipesDir, QString* pWhy);
 

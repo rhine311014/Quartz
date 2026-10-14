@@ -3,6 +3,7 @@
 
 #include "DotIcon.h"      // dotIcon：行首语气圆点（选中行会把文字色换成高亮色，圆点不会）
 #include "ElidedChip.h"   // 会让路的 chip：没有行 / 没接上时的说明
+#include "TemplateStatusService.h"   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 #include "Theme.h"        // 主题令牌：红 / 琥珀 / 绿 / 正文色
 
 #include <QHeaderView>    // 列宽：名字与状态吃剩下的宽、版本定宽（不逐项量内容）
@@ -62,29 +63,41 @@ TemplateStatusPanel::TemplateStatusPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTree->hide();
 }
 
-void TemplateStatusPanel::setRowsFn(RowsFn fn) {
-    m_fnRows = std::move(fn);   // 20261011 ZJH 记下
-    if (isVisible()) refreshNow();   // 20261011 ZJH 上着屏：立刻算一次
-}
-
 void TemplateStatusPanel::setStreakFn(StreakFn fn) {
     m_fnStreak = std::move(fn);   // 20261011 ZJH 记下
     repaintRows();
 }
 
+void TemplateStatusPanel::setService(TemplateStatusService* pService) {
+    if (m_pService) disconnect(m_pService, nullptr, this, nullptr);   // 20261015 ZJH 换服务：旧的不再叫醒本面板
+    m_pService = pService;   // 20261015 ZJH 记下（QPointer）
+    if (m_pService) connect(m_pService, &TemplateStatusService::rowsReady, this, &TemplateStatusPanel::onServiceRows);   // 20261015 ZJH 新的一份到了再重建
+    if (m_pService) connect(m_pService, &TemplateStatusService::readSlow, this, [this] {   // 20261015 ZJH Q12c 评审 A-M9：读得慢——写明（没上屏不管）
+        if (isVisible() && !m_vecRows.isEmpty()) applySlowHint();
+    });
+    if (!isVisible()) return;   // 20261015 ZJH 没上屏：上屏时自己取
+    if (m_pService) onServiceRows();   // 20261015 ZJH 上着屏：先画服务手上那份（还没有就写「读取中」）
+    refreshNow();                      // 20261015 ZJH 再要一份新的
+}
+
+void TemplateStatusPanel::onServiceRows() {
+    if (!m_pService || !isVisible()) return;   // 20261015 ZJH 没接服务 / 没上屏：不重建（上屏时 showEvent 会取）
+    m_vecRows = m_pService->rows();            // 20261015 ZJH 服务手上那份（还没交过 = 空，rebuild 写「读取中」）
+    rebuild();                                 // 20261015 ZJH 按签名：结构没变只重写字
+}
+
 void TemplateStatusPanel::refreshNow() {
-    if (!m_fnRows) {   // 20261011 ZJH 没接上：如实说
-        m_vecRows.clear();
-        m_strSig.clear();
-        rebuild();
+    if (m_pService) {   // 20261015 ZJH Q12c-T3 只要一份新的（后台读；到了 onServiceRows 再重建），界面线程不碰盘
+        m_pService->request();
         return;
     }
-    m_vecRows = m_fnRows();   // 20261011 ZJH 重算（读版本库）
+    m_vecRows.clear();   // 20261011 ZJH 没接上：如实说
+    m_strSig.clear();
     rebuild();
 }
 
 void TemplateStatusPanel::noteStreaksChanged() {
-    if (!isVisible()) return;                       // 20261011 ZJH 没上屏：不涂（上屏时 refreshNow 会按最新的数涂）
+    if (!isVisible()) return;                       // 20261011 ZJH 没上屏：不涂（20261015 ZJH 上屏时 showEvent 取服务手上那份重建，重建里按最新的数涂）
     if (!m_pRepaint->isActive()) m_pRepaint->start();   // 20261011 ZJH 合并：300 ms 内多件只涂一次
 }
 
@@ -123,14 +136,30 @@ void TemplateStatusPanel::rebuild() {
     }
     // 20261011 ZJH 空 / 没接上：说明顶上，表藏起
     if (m_vecRows.isEmpty()) {
-        m_pHint->setChipText(m_fnRows ? tr("方案里没有要训练的模板") : tr("没接上：模板状态的来源还没给"));
+        QString strHint;   // 20261015 ZJH Q12c-T3 说明：没接服务 = 没接上；接了看它交过没有
+        if (!m_pService) {
+            strHint = tr("没接上：模板状态的来源还没给");
+        } else {
+            strHint = m_pService->hasRows() ? tr("方案里没有要训练的模板") : tr("读取中…");
+        }
+        m_pHint->setChipText(strHint);
         m_pHint->show();
         m_pTree->hide();
         return;
     }
-    m_pHint->hide();
     m_pTree->show();
+    applySlowHint();   // 20261015 ZJH Q12c 评审 A-M9：有行时说明只用来写「读得慢」（读回来重建时收起）
     repaintRows();
+}
+
+void TemplateStatusPanel::applySlowHint() {
+    if (m_pService && m_pService->isReadSlow()) {   // 20261015 ZJH 在读的那次超过门限还没回来：表照摆，上方写明多久了
+        const int nSec = static_cast<int>(m_pService->readingForMs() / 1000);   // 20261015 ZJH 读了几秒
+        m_pHint->setChipText(tr("版本库读了 %1 秒还没回来（网络盘？）：下面是上次读到的").arg(nSec));
+        m_pHint->show();
+        return;
+    }
+    m_pHint->hide();   // 20261015 ZJH 不慢：收起
 }
 
 void TemplateStatusPanel::repaintRows() {
@@ -178,6 +207,10 @@ bool TemplateStatusPanel::rowWarn(int nRow) const {
     return nRow >= 0 && nRow < m_vecItems.size() && m_vecItems.at(nRow)->data(0, Qt::UserRole).toInt() == 1;
 }
 
+QString TemplateStatusPanel::hintText() const {
+    return m_pHint->isHidden() ? QString() : m_pHint->chipText();   // 20261015 ZJH 没露出 = 空
+}
+
 bool TemplateStatusPanel::activateRow(int nRow) {
     if (nRow < 0 || nRow >= m_vecItems.size()) return false;   // 20261011 ZJH 越界
     emit m_pTree->itemDoubleClicked(m_vecItems.at(nRow), 0);    // 20261011 ZJH 与双击同一条路
@@ -186,7 +219,8 @@ bool TemplateStatusPanel::activateRow(int nRow) {
 
 void TemplateStatusPanel::showEvent(QShowEvent* pEvent) {
     QWidget::showEvent(pEvent);
-    refreshNow();       // 20261011 ZJH 上屏：立刻算一次
+    if (m_pService) onServiceRows();   // 20261015 ZJH Q12c-T3 接了服务：先画它手上那份（宿主说「模板改了」时没上屏的也读过，多半已是新的）
+    refreshNow();       // 20261011 ZJH 上屏：立刻算一次（20261015 ZJH 接了服务 = 要一份新的）
     m_pPoll->start();   // 20261011 ZJH 开始每 5 s
 }
 

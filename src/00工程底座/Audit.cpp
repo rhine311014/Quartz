@@ -27,4 +27,9 @@ void Audit::record(const QString& strWhat, const QString& strFrom, const QString
     Logger::instance().audit(strUser, strWhat, strFrom, strTo);
 }
 
+void Audit::recordAs(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo) {
+    // 20261015 ZJH Q12c 评审：用户名由调用方给（任意线程可调；Logger::audit 本身线程安全）
+    Logger::instance().audit(strUser.isEmpty() ? QStringLiteral("未登录") : strUser, strWhat, strFrom, strTo);   // 20261015 ZJH 空 = 未登录（同 record）
+}
+
 }

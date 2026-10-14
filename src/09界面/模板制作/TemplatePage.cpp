@@ -489,6 +489,7 @@ void TemplatePage::rebuildSide() {
                << m_pCtl->liveParams().keys().join(QLatin1Char(','))   // 20261011 ZJH Q2c 评审 F2：只看结构；值变了原地刷，不重建
                << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->draft().modelParams).toJson(QJsonDocument::Compact))   // 20261011 ZJH Q2c 评审 F23：草稿里的建模键
                << QString::number(m_pCtl->busy()) << QString::number(m_bProduction)   // 20261011 ZJH Q3-T6 进出精简态右栏要重建
+               << QString::number(m_pCtl->savingImage())   // 20261015 ZJH Q12c 评审 A-I1：存图期间计数器 / 存图按钮灰掉
                << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
                // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
@@ -684,13 +685,16 @@ void TemplatePage::rebuildSide() {
         // ---- 训练集：计数器按钮 + 存图 ----
         pLay->addWidget(sectionLabel(tr("训练集"), m_pSide));
         const TrainKeys keys = m_pCtl->currentKeys();
+        const bool bSaving = m_pCtl->savingImage();   // 20261015 ZJH Q12c 评审 A-I1：存图还没落盘——计数器（「文件夹训练」）与再存一张都先灰掉
         for (const QString& strKey : keys.lstCounters) {
             auto* pBtn = new QPushButton(m_pCtl->specLabel(strKey), m_pSide);
             pBtn->setToolTip(m_pCtl->specOf(strKey).strTip);
+            pBtn->setEnabled(!bSaving);   // 20261015 ZJH 存图期间灰
             connect(pBtn, &QPushButton::clicked, this, [this, strKey] { m_pCtl->counterAction(strKey); });
             pLay->addWidget(pBtn);
         }
         auto* pSave = new QPushButton(tr("当前图存进训练文件夹"), m_pSide);
+        pSave->setEnabled(!bSaving);   // 20261015 ZJH 存图期间灰
         connect(pSave, &QPushButton::clicked, this, [this] { m_pCtl->saveImageToTrainFolder(); });
         pLay->addWidget(pSave);
     } else if (pE->eKind == TrainKind::Package) {

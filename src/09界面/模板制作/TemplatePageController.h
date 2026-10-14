@@ -10,7 +10,14 @@
 //     不过 / 停止：删候选文件 → 记最近一次回测 → 审计「重训未生效」→ 草稿留着；
 //   撤回到 vK：核文件在且指纹对 → 作业线程上按 vK 跑一遍它的训练图（模型不在就在离线实例里先建好）→ 一批写回 → 审计，不新增版本。
 // 外部服务一律注入（TemplatePageHooks）；评估器由工厂给（产线 = LocalTemplateEvaluator，用例 = 假的）。
+// 20261015 ZJH Q12c-T5（裁定 Q12c-R4）：训练分三段——界面线程校验、拍快照、立刻置「训练中」（busy 为真）→ 本控制器自己的 IO 线程
+// 写候选（编 PNG，20 MP 约 0.4–0.6 s）并预算新旧文件指纹 → 回界面线程开始（或排着）回测。写候选的期间点停止 / 换方案 / 析构：
+// 这次训练作废，候选文件由「后到的一方」删（写完的一方看见已作废就自己删、作废的一方看见已写完就删），一个不留、不删两遍。
+// 「存进训练文件夹」同样在 IO 线程写 PNG（先写进训练文件夹下的 .saving 子目录、写完改名进去，「文件夹训练」读不到写了一半的图），
+// 写成就在 IO 线程上记审计（记在点按钮的人头上），提示回界面线程；存图没落盘时计数器按钮拒（「文件夹训练」要先看得到刚存的那张）。
+// IO 线程不与回测作业共用（几十秒的回测不挡写盘）。
 // ============================================================================
+#include "BackgroundIo.h"       // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程
 #include "BacktestJudge.h"      // BacktestResult / EvalOutcome
 #include "Frame.h"              // abi::FramePtr
 #include "TemplateCandidate.h"  // TemplateDraft / CandidateBuild / CandidateImage
@@ -133,6 +140,16 @@ public:
 
     QString statusText() const;                      // 中栏状态行
     TemplateBacktestJob* job() const { return m_pJob.get(); }   // 用例等结果用
+    // ---- 20261015 ZJH Q12c-T5 训练写候选 / 存图在 IO 线程上 ----
+    bool writingCandidate() const { return m_pending.bActive && m_pending.pWrite != nullptr; }   // 20261015 ZJH 训练在「写候选」那一段（还没开始回测）
+    bool savingImage() const { return m_nSaving > 0; }   // 20261015 ZJH 「存进训练文件夹」有在写的
+    bool ioIdle() const { return m_io.idle(); }          // 20261015 ZJH IO 线程空了（连收尾一起；用例等它——作废的候选可能还在由 IO 线程删）
+    // 20261015 ZJH 用例：写的那一段多睡这么久（开写之后睡——模拟编 PNG 那半秒；bIgnoreCancel = 不看取消，模拟编码中途停不下来）；存图同样适用
+    void setWriteDelayForTest(int nMs, bool bIgnoreCancel = false) { m_nTestWriteDelayMs = nMs; m_bTestWriteDelayIgnoresCancel = bIgnoreCancel; }
+    enum class TestWriteFault { None, Fail, Throw };   // 20261015 ZJH 用例：写候选照常 / 当没写成交回 / 抛异常
+    void setWriteFaultForTest(TestWriteFault eFault) { m_eTestWriteFault = eFault; }
+    bool candidateLandedForTest() const;   // 20261015 ZJH 用例：IO 线程已交回写候选的结果（收尾可能还排着）
+    bool queuedBacktestForTest() const { return m_pQueuedBacktest != nullptr; }   // 20261015 ZJH 用例：回测排在评估后面
 
     // ---- 20261011 ZJH Q2c-T9：页面要的只读口 ----
     bool selectNode(const QString& strStation, const QString& strNode);   // 按节点选中（多模板选平键那份；按品种选当前品种模板 0）
@@ -165,11 +182,20 @@ signals:
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
 
 private:
+    // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
+    struct CandidateWrite;
     // 20261011 ZJH 一次在途的训练
     struct Pending {
         bool           bActive = false;
         TemplateEntry  entry;            // 训练的是哪条（选中可能已换）
-        CandidateBuild build;            // 候选
+        CandidateBuild build;            // 候选（20261015 ZJH 写候选那一段还没有）
+        std::shared_ptr<CandidateWrite> pWrite;   // 20261015 ZJH Q12c-T5 在写候选（非空 = 还在写；写完回界面线程时清掉）
+        TemplateDraft  draft;            // 20261015 ZJH Q12c-T5 点训练那一刻的草稿（回测请求的掩模用）
+        QVariantMap    roi;              // 20261015 ZJH Q12c-T5 点训练那一刻的模型框（草稿里的，否则线上的；之后选中可能换了，不能回头再取）
+        bool           bTrained = false; // 20261015 ZJH Q12c-T5 点训练时线上有没有模型（回测要不要跑线上那一批）
+        HalconCpp::HImage hoTrain;       // 20261015 ZJH Q12c-T5 训练图（回测先跑它）
+        QString        strTrainFile;     // 20261015 ZJH Q12c-T5 训练图来自哪个文件（样本里去掉它）
+        QHash<QString, QString> hashMd5; // 20261015 ZJH Q12c-T5 写候选时预算的指纹（相对路径 → MD5；登记版本时不再在界面线程现算）
         QString        strTrainLabel;    // 训练图来源（界面那份，随语言）
         QString        strTrainNote;     // 20261011 ZJH Q2c 评审 F15：训练图来源的中文说法（版本说明用，数据照旧中文）
         int            nVersion = 0;     // 生效后的版本号
@@ -200,6 +226,9 @@ private:
     QString assetPrefix() const;                      // 资产前缀
     vision::TemplateVersionStore store() const;       // 版本库
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
+    void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾
+    void discardWrite(const std::shared_ptr<CandidateWrite>& pWrite);         // 20261015 ZJH Q12c-T5 作废在写的候选（已写完就当场删文件，没写完由 IO 线程写完后删）
+    void onImageSaved(bool bOk, const QString& strErr, const QString& strFile);   // 20261015 ZJH Q12c-T5 存图回来（审计已在 IO 线程上记了）
     void onEvalFinished(int nToken, const EvalOutcome& o);
     void finishRevert(const EvalOutcome& o);
     void startQueued();                               // 作业空了：先开排着的回测 / 撤回，再补欠着的评估
@@ -243,6 +272,11 @@ private:
     HalconCpp::HImage                    m_hoRevertImage;     // 撤回评估用的训练图
     int                                  m_nProgressDone = 0;    // 回测进度：已做
     int                                  m_nProgressTotal = 0;   // 回测进度：总数
+    int                                  m_nSaving = 0;          // 20261015 ZJH Q12c-T5 在写的「存进训练文件夹」件数
+    int                                  m_nTestWriteDelayMs = 0;   // 20261015 ZJH 用例：写的那一段多睡
+    bool                                 m_bTestWriteDelayIgnoresCancel = false;   // 20261015 ZJH 用例：多睡时不看取消
+    TestWriteFault                       m_eTestWriteFault = TestWriteFault::None;  // 20261015 ZJH 用例：写候选失败 / 抛异常
+    BackgroundIo                         m_io;                   // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程（最后声明 = 最先析构；析构里也先显式停）
 };
 
 }   // namespace quartz::ui

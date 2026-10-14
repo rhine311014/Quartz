@@ -352,6 +352,7 @@ add_executable(quartz_tests
     CaptureBenchRig.h         # 20261014 ZJH Q12a-T1：采集基准的方案构造与统计（Q10a 满载基准、Q12a 延迟基准、探针用例共用）
     TestBranchParallelBench.cpp   # 20261015 ZJH Q12b-T1：流程内两支并行的基准件用例与跳过型基准
     BranchParallelRig.h       # 20261015 ZJH Q12b-T1：常驻助手线程、合成图与三种负载（只给用例与基准）
+    TestUiThreadIoBench.cpp   # 20261015 ZJH Q12c-T1：界面线程上那几类读写盘的耗时（跳过型基准）
     TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
     TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
     TestDlPackage.cpp         # 20260930 ZJH P7a：深度学习交付包底座（清单校验、预处理照抄姊妹项目、模型缓存、区域映回原图）
@@ -850,6 +851,8 @@ add_executable(quartz_tests
     TestSolutionLock.cpp
     # 20261011 ZJH Q3-T2 模板状态（版本 / 最近回测 / 连续定位失败）
     TestTemplateStatus.cpp
+    # 20261015 ZJH Q12c-T3 模板状态服务（快照 + 读盘拆分、清单缓存、合并请求、作废、后台线程限时停）
+    TestTemplateStatusService.cpp
     # 20261011 ZJH Q3-T4 装配看板的显示文字
     TestAsmDashboardRows.cpp
     # 20261012 ZJH Q8-T5 机台示意视图的纯函数（适配 / 缩放锚点不动 / 平移 / 互逆、图例只列有的类、摘要、悬停、刻度尺）

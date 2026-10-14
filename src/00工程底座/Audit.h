@@ -15,6 +15,9 @@ public:
     QUARTZ_FOUNDATION_API static QString user();
     // 20260915 ZJH 记一条审计：走 Logger::audit（不受级别阈值过滤，AuditFileSink 单独落盘）。用户名为空时写「未登录」
     QUARTZ_FOUNDATION_API static void    record(const QString& strWhat, const QString& strFrom, const QString& strTo);
+    // 20261015 ZJH Q12c 评审：记一条审计、用户名由调用方给（不读也不改进程内那份「当前用户」）——后台线程上做完的事（存图）
+    // 记在点按钮的人头上用；ScopedAuditActor 改的是进程内唯一的一份，只能在界面线程上短暂用。用户名为空时写「未登录」
+    QUARTZ_FOUNDATION_API static void    recordAs(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo);
 };
 
 }

@@ -124,6 +124,11 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q3-T5 模板状态面板（内建面板 tplStatus）
     模板制作/TemplateStatusPanel.h
     模板制作/TemplateStatusPanel.cpp
+    # 20261015 ZJH Q12c-T3 界面层后台读写线程（限时停、宿主没了不投收尾）与模板状态服务（后台读版本库、合并请求、作废、清单缓存），见 TestTemplateStatusService.cpp
+    模板制作/BackgroundIo.h
+    模板制作/BackgroundIo.cpp
+    模板制作/TemplateStatusService.h
+    模板制作/TemplateStatusService.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
