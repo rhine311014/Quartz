@@ -9,6 +9,7 @@
 #include "AlignTypes.h"   // align::PlatformParam、Axis3（对位数学库的类型，装配直接复用）
 #include "AsmRobotProtocol.h"   // 20261012 ZJH Q9a AsmRobotMotionDef：机械手文本协议（运动输出段）
 #include <QJsonObject>
+#include <QMap>          // 20261014 ZJH Q10c-T3 mapAcqSequences
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -155,6 +156,10 @@ struct AssemblyDef {
     AsmPlcDef              plc;                                        // PLC 命令字触发
     AsmRobotReqDef         robotReq;                                   // 20261012 ZJH Q9a-T4 机器人请求（只在开着时写 robotReq 键）
     AsmSyncDef             sync;                                       // 20261013 ZJH Q10a-T4 相机同步（只在硬触发同步时写 sync 键）
+    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §5、裁定 Q10c-R6 / R7）：
+    // 拍照阶段（AsmShot 的整数值）→ 方案 acquisition 段里的序列名；没设 = 基本（并行软触发，每台相机一帧）。JSON 键 acqSequences
+    //（{"target": 名, "object": …, "recheck": …, "calib": …, "pick": …}），只写设了的、全没设不写。序列在不在方案、可不可用由装配时核
+    QMap<int, QString>     mapAcqSequences;
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）
@@ -173,6 +178,8 @@ struct AssemblyDef {
     const AsmPosition* position(AsmRole eRole, int nPoint) const;
     // 20261010 ZJH 当前品种名（下标越界时返回空串）
     QString productName() const;
+    // 20261014 ZJH Q10c-T3 这个拍照阶段用的采集序列名（空 = 基本）
+    QString acqSequenceOf(AsmShot eShot) const { return mapAcqSequences.value(static_cast<int>(eShot)); }
     // 20261011 ZJH Q2a-T9 按位置名取位置（没有返回 nullptr）
     const AsmPosition* positionNamed(const QString& strName) const;
     // 20261013 ZJH Q9c-T2 各段生成没有（主干生成、动作能不能发、校验都从这四个问，裁定 Q9c-R1）

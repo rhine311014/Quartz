@@ -109,6 +109,9 @@ QString sourceText(AsmSource eSource);
 QString errText(AsmErr eErr);
 QString roleText(AsmRole eRole);
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
+// 20261014 ZJH Q10c-T3 拍照阶段在方案里的写法（target / object / recheck / calib / pick；装配定义 acqSequences 的键）与反查（认不得返回 -1）
+QString asmShotKey(AsmShot eShot);
+int asmShotOfKey(const QString& strKey);
 QString mountText(AsmMount eMount);   // 20261014 ZJH Q10b-T3 安装方式（固定 / 随动 / 眼在手上）
 QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬停说明（装在哪、标定看什么 Mark）
 

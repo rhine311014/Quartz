@@ -63,6 +63,8 @@ public:
     QStringList warnings() const { return m_lstWarn; }
     // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
     QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
+    // 20261014 ZJH Q10c-T3 已交给位置端口的采集序列名（拍照阶段引用的、装配期核过可用的；用例与诊断）
+    QStringList acqSequenceNames() const { return m_port.acqSequenceNames(); }
     // 20261012 ZJH Q9a-T4 阶段板「机器人」按钮：这个装配工位的机械手链路一句话（运动输出 / 机器人请求的文本通道连没连、最近一次请求）。
     // 没有机械手运动输出也没开机器人请求时 *pbHas = 假、返回空。只读通道状态与监听器记下的最近一次（不阻塞界面线程）
     QString robotStatusText(const QString& strStation, bool* pbHas) const;

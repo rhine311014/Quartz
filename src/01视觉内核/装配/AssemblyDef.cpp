@@ -458,7 +458,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
                                            QStringLiteral("product"), QStringLiteral("positions"), QStringLiteral("platform"),
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
                                            QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine"),
-                                           QStringLiteral("robotReq"), QStringLiteral("sync")};   // 20261012 ZJH Q9a-T4 机器人请求；20261013 ZJH Q10a-T4 相机同步
+                                           QStringLiteral("robotReq"), QStringLiteral("sync"),   // 20261012 ZJH Q9a-T4 机器人请求；20261013 ZJH Q10a-T4 相机同步
+                                           QStringLiteral("acqSequences")};   // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -568,6 +569,18 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
         } else if (strMode != QStringLiteral("soft")) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "sync.mode 只认 io（硬触发同步）或 soft（并行软触发）：「%1」").arg(strMode));
         }
+    }
+    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列：有就必须是对象，键只认五个拍照阶段，值是文字（空串 = 没设）
+    QJsonObject oSeq;   // 20261014 ZJH acqSequences 段
+    if (!readObject(o, QStringLiteral("acqSequences"), &oSeq, pErr)) return false;
+    for (auto it = oSeq.constBegin(); it != oSeq.constEnd(); ++it) {   // 20261014 ZJH 逐个阶段
+        const int nShot = asmShotOfKey(it.key());                       // 20261014 ZJH 写法 → 拍照阶段
+        if (nShot < 0) {                                                // 20261014 ZJH 认不得的阶段
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "acqSequences 的键只认 target / object / recheck / calib / pick：「%1」").arg(it.key()));
+        }
+        QString strName;                                                // 20261014 ZJH 序列名
+        if (!readString(oSeq, it.key(), QStringLiteral("acqSequences.%1").arg(it.key()), &strName, pErr)) return false;
+        if (!strName.isEmpty()) d.mapAcqSequences.insert(nShot, strName);   // 20261014 ZJH 空串 = 没设
     }
     // 20261011 ZJH Q2a-T9 卡槽表：有就必须是对象数组
     if (o.contains(QStringLiteral("slots"))) {
@@ -709,6 +722,12 @@ QJsonObject AssemblyDef::toJson() const {
         oSync.insert(QStringLiteral("pulseMs"), sync.nPulseMs);
         o.insert(QStringLiteral("sync"), oSync);
     }
+    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列：只写设了的（全没设的老方案存一次不多一个键）
+    QJsonObject oSeq;
+    for (auto it = mapAcqSequences.constBegin(); it != mapAcqSequences.constEnd(); ++it) {
+        if (!it.value().isEmpty()) oSeq.insert(asmShotKey(static_cast<AsmShot>(it.key())), it.value());
+    }
+    if (!oSeq.isEmpty()) o.insert(QStringLiteral("acqSequences"), oSeq);
     // 20261011 ZJH Q2a-T9 卡槽表：有才写（没挂卡槽的老方案存一次不多一个键）；extra 里不会有 slots（认识的键不进 extra）
     if (!vecSlots.isEmpty()) {
         QJsonArray arrSlots;   // 20261011 ZJH 各项
@@ -733,6 +752,13 @@ bool AssemblyDef::validate(QString* pErr) const {
         if (sync.strDevice.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步要选 IO 设备"));
         if (sync.nLine < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的输出线号不得为负（当前 %1）").arg(sync.nLine));
         if (sync.nPulseMs < 1 || sync.nPulseMs > 1000) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的脉宽要在 1–1000 ms（当前 %1）").arg(sync.nPulseMs));
+        // 20261014 ZJH Q10c-T3（裁定 Q10c-R7）：采集序列只用于并行软触发——硬触发同步一个脉冲让线上全部相机曝光，与通道里逐张戳、改参数相冲
+        for (auto it = mapAcqSequences.constBegin(); it != mapAcqSequences.constEnd(); ++it) {
+            if (!it.value().isEmpty()) {
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步下不能用采集序列（%1 用了「%2」）：要用序列先把相机同步改回并行软触发")
+                                      .arg(shotText(static_cast<AsmShot>(it.key())), it.value()));
+            }
+        }
     }
     // 20261010 ZJH ① 工艺模板：20261013 ZJH Q9c-T2 三种（引导对位 / 贴装 / 只拾取）
     if (strTemplate != kAsmTemplateGuide && strTemplate != kAsmTemplatePlace && strTemplate != kAsmTemplatePick) {

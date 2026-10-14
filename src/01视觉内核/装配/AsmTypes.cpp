@@ -70,6 +70,26 @@ QString shotText(AsmShot eShot) {
     return QString::number(static_cast<int>(eShot));   // 20261011 ZJH 越界整数：原样给数字
 }
 
+// 20261014 ZJH Q10c-T3 拍照阶段的写法（方案格式，改名 = 改格式）
+QString asmShotKey(AsmShot eShot) {
+    switch (eShot) {
+    case AsmShot::Target: return QStringLiteral("target");     // 20261014 ZJH 0   i18n: skip（方案里的写法）
+    case AsmShot::Object: return QStringLiteral("object");     // 20261014 ZJH 1   i18n: skip
+    case AsmShot::Recheck: return QStringLiteral("recheck");   // 20261014 ZJH 2   i18n: skip
+    case AsmShot::Calib: return QStringLiteral("calib");       // 20261014 ZJH 3   i18n: skip
+    case AsmShot::Pick: return QStringLiteral("pick");         // 20261014 ZJH 4   i18n: skip
+    }
+    return QString::number(static_cast<int>(eShot));            // 20261014 ZJH 越界整数：原样给数字（反查认不得）
+}
+
+// 20261014 ZJH Q10c-T3 写法 → 拍照阶段（认不得 -1）
+int asmShotOfKey(const QString& strKey) {
+    for (int n = 0; n <= kAsmMaxShot; ++n) {                     // 20261014 ZJH 逐个阶段比写法
+        if (asmShotKey(static_cast<AsmShot>(n)) == strKey) return n;
+    }
+    return -1;                                                   // 20261014 ZJH 认不得
+}
+
 QString mountText(AsmMount eMount) {
     // 20261014 ZJH Q10b-T3 安装方式文字（校验报错与界面共用）
     switch (eMount) {

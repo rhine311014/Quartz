@@ -760,6 +760,8 @@ add_executable(quartz_tests
     TestAcqSequence.cpp
     # 20261014 ZJH Q10c-T2 执行器（假设备：屏障先后、延时、逆序回滚 / 排除回滚、参数集、失败传播、停止、截止、陈帧、基本相机、上膛回调、并行）
     TestAcqSequenceRunner.cpp
+    # 20261014 ZJH Q10c-T3 接进装配（装配定义按拍照阶段选序列、拍照请求带序列名与图像名、位置端口执行序列按图分批上膛）
+    TestAcqSequenceAsm.cpp
     # 20261010 ZJH Q1-4 运行器两个钩子（节点开始按序带轮次号、一轮结束先于发布且超时也报）、装配工位节拍帧源（requestRun 一轮、件号用请求的）、无像素帧不存图
     TestAsmRunnerHooks.cpp
     # 20261010 ZJH Q1-5 动作门控（1–5 只跑本动作那几段、0 全关、6 参数层拒）、动作节点输出、工步追踪（顺序 / 偏移 / 子步 / 环 50 条）、服务注入点名、切品种

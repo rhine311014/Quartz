@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 10:07 - Q10c-T3 采集序列接进装配
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmTypes.h`, `src/01视觉内核/装配/AsmTypes.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/AssemblyAssembler.h`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAcqSequenceAsm.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 装配定义加 acqSequences（拍照阶段 → 序列名，JSON 键 target / object / recheck / calib / pick，只写设了的，阶段写法认不得拒，硬触发同步下用序列 validate 拒）；拍照组请求带这一拍的序列名与图像名（= 位置名）；位置端口序列路径：一拍里序列名不一致 / 没装配整拍拒、只用于软触发相机工位，不预先上膛，执行序列时每张图戳之前只给取这张图的组上膛（含顺带上膛），被戳时刻取各自那张图，没拍到的图点名拒；序列里没有通道的相机按基本拍一张，图像名对不上取这条通道第一张；组合根装配期核引用的序列（在方案里且可用，点名阶段与原因），执行模板交端口。用例 4 条（含同一相机两个位置各取各的曝光 20 / 100、组合根拍目标经序列完成），变异 18 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R5 / R6 / R7 / R9 / R12）
+
 ### 09:41 - Q10c-T2 采集序列执行器
 - **修改文件**: `src/10应用/AcqSequenceRunner.h`, `src/10应用/AcqSequenceRunner.cpp`, `src/10应用/FrameArrivalBoard.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestAcqSequenceRunner.cpp`（新增）, `src/tests/TestSolutionAssemblerAlign.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`
 - **修改类型**: 新增

@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-11 装配工位的组合根接线（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§7）
 #include "AssemblyAssembler.h"
+#include "AcqSequenceRunner.h"    // 20261014 ZJH Q10c-T3 采集序列的执行模板（acqRunInputOf）
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
@@ -193,6 +194,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         for (auto it = values.cbegin(); it != values.cend(); ++it) pSlot->pRt->setNodeParam(strNode, it.key(), it.value());
     });
     std::vector<std::unique_ptr<Slot>> vecNew;   // 20261010 ZJH 这一代（全部成才换上）
+    QMap<QString, AcqRunInput> mapAcq;           // 20261014 ZJH Q10c-T3 各装配工位引用的采集序列 → 执行模板（全部成才交给端口）
     for (const vision::StationDef& st : sol.stations) {
         if (!vision::isAssemblyStation(st)) continue;
         auto pSlot = std::make_unique<Slot>();
@@ -214,6 +216,17 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!vision::waitsForTrigger(pPos->def().trigger) || vision::frameSourceOf(pPos->def()).kind != vision::FrameSourceKind::Camera) {
                 return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机取图").arg(p.strStation));
             }
+        }
+        // 20261014 ZJH Q10c-T3 ②b 采集序列（裁定 Q10c-R5）：拍照阶段引用的序列要在方案里且可用（同 MERLIC「引用了有问题的序列，准备配方失败」）；
+        // 硬触发同步下不许用已在 validate 里拒（R7）。几个装配工位引用同一条只取一次模板
+        for (auto it = pSlot->def.mapAcqSequences.cbegin(); it != pSlot->def.mapAcqSequences.cend(); ++it) {
+            if (it.value().isEmpty() || mapAcq.contains(it.value())) continue;   // 20261014 ZJH 没设 / 已取过
+            AcqRunInput in;                                                      // 20261014 ZJH 模板
+            if (!acqRunInputOf(sol, it.value(), &in, &strErr)) {
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2：%3")
+                                      .arg(st.strName, assembly::shotText(static_cast<assembly::AsmShot>(it.key())), strErr));
+            }
+            mapAcq.insert(it.value(), in);
         }
         // 20261010 ZJH ③ 运行时：引擎变量（当前品种）与标定
         pSlot->pRt = std::make_shared<assembly::AsmRuntime>(st.strName, pSlot->def, dataDirOf(st.strName));
@@ -339,6 +352,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
     // 20261010 ZJH 全部合格：换上、运行时进目录、开端口
     m_vecSlots = std::move(vecNew);
     for (const auto& p : m_vecSlots) m_pDir->add(p->pRt);
+    m_port.setAcqSequences(mapAcq);   // 20261014 ZJH Q10c-T3 执行模板（没有引用的 = 空表，请求带了序列名的那一拍拒）
     if (!m_vecSlots.empty()) m_port.open(&sa);
     return true;
 }

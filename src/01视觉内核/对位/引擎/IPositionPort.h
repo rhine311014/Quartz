@@ -75,6 +75,12 @@ struct PosRequest {
     bool bDiagnostic = false;
     // 20261012 ZJH Q6 评审 A-I3：额外回传这些节点的标量（精度体检第 3 步读拟合残差）。端口把它们并进回传节点，结果里带回（PosResult::mapScalars）
     QStringList lstExtraCapture;
+    // 20261014 ZJH Q10c-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §5、裁定 Q10c-R6 / R9）：这一拍用的采集序列
+    //（方案 acquisition 段里的名字；空 = 基本：按相机去重、并行各戳一下）。一次 snapAndSearch 的全部请求必须是同一条（不同 = 端口拒）。
+    // 有序列时端口不预先上膛，而是执行序列、每张图戳之前只给取这张图的位置工位上膛。BV 对位一律空
+    QString strAcqSequence;
+    // 20261014 ZJH Q10c-T3：这个位置取序列里哪张图（装配填位置名；它的相机通道里没有同名的 AcquireImage 就取这条通道的第一张）
+    QString strImage;
 };
 
 // 20261006 ZJH P1-7 BV 101 的「训练未成功」错误号（−2 几何 / −12 区域 / −22 固定点，06 §1.13）：定位节点报它 = 这个品种在这个位置
