@@ -4663,10 +4663,30 @@ int scenarioBoardPick() {
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
-    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "acq", "stations": [], "cameras": {"Cam1": {}},
+    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "acq", "stations": [],
+        "cameras": {"Cam1": {"paramSets": {"暗场": {"ExposureTime": 8000, "Gain": 2}}}},
         "acquisition": {"sequences": {"双曝光": {"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
             "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}]}}}})").object(), &strErr), "solution loaded", strErr);
-    auto* pWin = new DeviceWindow(*pSol, DeviceHooks{}, nullptr);   // 20261014 ZJH 没接钩子：只改方案、不重装
+    // 20261014 ZJH Q10c 评审 B-I3：方案里加一个引用「双曝光」（拍目标）的装配工位；重装钩子计数、可以让它失败一次，忙钩子可以说动作进行中
+    {
+        qv::StationDef st;                                   // 20261014 ZJH 只要装配段：设备窗口按它找谁引用了序列
+        st.strName = QStringLiteral("装配1");
+        qa::AssemblyDef d;
+        d.mapAcqSequences.insert(static_cast<int>(qa::AsmShot::Target), QStringLiteral("双曝光"));
+        qa::storeAssemblyDef(&st, d);
+        pSol->stations.push_back(st);
+    }
+    struct HookState { int nRebuild = 0; int nFailNext = 0; QString strBusy; };   // 20261014 ZJH 钩子的状态
+    auto* pHook = new HookState();                           // 20261014 ZJH 故意不释放（钩子引用它）
+    DeviceHooks dh;
+    dh.fnRebuild = [pHook](bool, QString* pErr) {            // 20261014 ZJH 数重装次数；要失败时失败一次
+        ++pHook->nRebuild;
+        if (pHook->nFailNext > 0) { --pHook->nFailNext; if (pErr) *pErr = QStringLiteral("用例让它失败"); return false; }
+        return true;
+    };
+    dh.fnRunning = [] { return false; };
+    dh.fnAsmBusy = [pHook] { return pHook->strBusy; };
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);       // 20261014 ZJH 接了重装 / 忙钩子
     pWin->open();
     pump(200);
     QTabWidget* pTabs = pWin->findChild<QTabWidget*>();
@@ -4725,6 +4745,58 @@ int scenarioAcqImport() {
     expect(!pWin->importAcqFileForTest(strBad, false), "broken JSON refused");
     expect(pWin->acqStatusText().contains(QStringLiteral("JSON")), "status names the JSON problem", pWin->acqStatusText());
     expect(!pSol->isDirty() && pTable->rowCount() == 2, "solution untouched by the broken file");
+    // 20261014 ZJH Q10c 评审 B-I5：相机参数集只读列出（相机 / 集 / 「名=值」）
+    const QStringList lstSetRows = pWin->acqParamSetRowsForTest();
+    expect(lstSetRows.size() == 1 && lstSetRows.first().startsWith(QStringLiteral("Cam1|暗场|"))
+               && lstSetRows.first().contains(QStringLiteral("ExposureTime=8000")) && lstSetRows.first().contains(QStringLiteral("Gain=2")),
+           "param sets listed read-only", lstSetRows.join(QStringLiteral(" / ")));
+    // 20261014 ZJH Q10c 评审 B-I3：「双曝光」被装配1 引用着
+    const auto fnSeqJson = [pSol]() {                         // 20261014 ZJH 方案里「双曝光」此刻的内容
+        return pSol->acquisition.value(QStringLiteral("sequences")).toObject().value(QStringLiteral("双曝光")).toObject();
+    };
+    const QJsonObject jOrig = fnSeqJson();
+    const QString strAudKey = QStringLiteral("采集序列 双曝光");   // 20261014 ZJH 修正轮自查：导入的审计键（试导入曾在副本上记审计）
+    const int nAud0 = auditCount(strAudKey);                  // 20261014 ZJH 这几步之前的审计条数
+    // ① 新内容有问题（相机不在方案）：不导、方案不动、不重装
+    const QString strBadUse = fnWrite(QStringLiteral("双曝光.seq"), QByteArray(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "CamX",
+        "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}]})"));
+    expect(!pWin->importAcqFileForTest(strBadUse, true), "a broken file for a used sequence is refused");
+    expect(pWin->acqStatusText().contains(QStringLiteral("装配1")) && pWin->acqStatusText().contains(QStringLiteral("CamX")), "status names the user and the problem", pWin->acqStatusText());
+    expect(fnSeqJson() == jOrig && pHook->nRebuild == 0, "solution untouched, no rebuild");
+    expect(auditCount(strAudKey) == nAud0, "refused import not audited", QString::number(auditCount(strAudKey) - nAud0));
+    // ② 内容一模一样：不置脏、不重装
+    const QString strSame = fnWrite(QStringLiteral("双曝光.seq"), QJsonDocument(jOrig).toJson());
+    pSol->clearDirty();
+    expect(pWin->importAcqFileForTest(strSame, true), "identical file accepted");
+    expect(!pSol->isDirty() && pHook->nRebuild == 0, "identical file: not dirty, no rebuild");
+    expect(pWin->acqStatusText().contains(QStringLiteral("没有改动")), "status says nothing changed", pWin->acqStatusText());
+    expect(auditCount(strAudKey) == nAud0, "identical file not audited", QString::number(auditCount(strAudKey) - nAud0));
+    // ③ 装配动作进行中：不导
+    const QString strNew = fnWrite(QStringLiteral("双曝光.seq"), QByteArray(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
+        "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "B"}}]}]})"));
+    pHook->strBusy = QStringLiteral("装配1");
+    expect(!pWin->importAcqFileForTest(strNew, true), "refused while an assembly action runs");
+    expect(pWin->acqStatusText().contains(QStringLiteral("动作进行中")) && fnSeqJson() == jOrig, "busy: status says so, solution untouched", pWin->acqStatusText());
+    pHook->strBusy.clear();
+    expect(auditCount(strAudKey) == nAud0, "busy refusal not audited", QString::number(auditCount(strAudKey) - nAud0));
+    // ③b 不让覆盖：方案不动、不重装、不记审计（试导入曾在这里留下一条假审计）
+    expect(!pWin->importAcqFileForTest(strNew, false), "declined overwrite");
+    expect(fnSeqJson() == jOrig && pHook->nRebuild == 0 && auditCount(strAudKey) == nAud0, "declined: untouched, no rebuild, not audited",
+           QString::number(auditCount(strAudKey) - nAud0));
+    // ④ 覆盖：重装一次、状态说已重装
+    expect(pWin->importAcqFileForTest(strNew, true), "used sequence overwritten");
+    expect(pHook->nRebuild == 1 && fnSeqJson() != jOrig, "rebuilt once with the new content", QString::number(pHook->nRebuild));
+    expect(auditCount(strAudKey) == nAud0 + 1, "overwrite audited once", QString::number(auditCount(strAudKey) - nAud0));
+    expect(pWin->acqStatusText().contains(QStringLiteral("已重装")), "status says rebuilt", pWin->acqStatusText());
+    // ⑤ 重装失败：退回原内容、再重装一次
+    const QJsonObject jBeforeFail = fnSeqJson();
+    const QString strNew2 = fnWrite(QStringLiteral("双曝光.seq"), QByteArray(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1",
+        "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "C"}}]}]})"));
+    pHook->nFailNext = 1;
+    expect(!pWin->importAcqFileForTest(strNew2, true), "rebuild failure reported");
+    expect(fnSeqJson() == jBeforeFail && pHook->nRebuild == 3, "content restored and rebuilt again", QString::number(pHook->nRebuild));
+    expect(pWin->acqStatusText().contains(QStringLiteral("已退回原内容")), "status says restored", pWin->acqStatusText());
+    expect(auditCount(strAudKey) == nAud0 + 3, "failed rebuild: the import and the restore audited", QString::number(auditCount(strAudKey) - nAud0));
     return g_nFails == 0 ? 0 : 1;
 }
 

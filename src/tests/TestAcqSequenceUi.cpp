@@ -127,7 +127,7 @@ TEST_CASE("Q10c-T4 device page rows: lanes, image names and problems; an unreada
 
 TEST_CASE("Q10c-T4 device page import: name from the file, kept as is, same name needs overwrite, identical import stays clean, bad JSON and bad structure named") {
     CHECK(quartz::ui::acqSequenceNameOfFile(QStringLiteral("D:/seq/双相机.SEQ")) == QStringLiteral("双相机"));   // 20261014 ZJH 去扩展名（大小写不论）
-    CHECK(quartz::ui::acqSequenceNameOfFile(QStringLiteral("D:/seq/x.json")) == QStringLiteral("x.json"));
+    CHECK(quartz::ui::acqSequenceNameOfFile(QStringLiteral("D:/seq/x.json")) == QStringLiteral("x"));   // 20261014 ZJH 评审 B-m7：.json 也去掉
     Solution sol = uiSolution();
     sol.clearDirty();
     QString strErr;
@@ -146,7 +146,7 @@ TEST_CASE("Q10c-T4 device page import: name from the file, kept as is, same name
     CHECK(quartz::ui::importAcqSequence(&sol, QStringLiteral("两相机"), baOther, false, &strErr) == AcqImportResult::Exists);
     CHECK_FALSE(sol.isDirty());
     CHECK(sol.acquisition.value(QStringLiteral("sequences")).toObject().value(QStringLiteral("两相机")).toObject() == jStored);
-    CHECK(quartz::ui::importAcqSequence(&sol, QStringLiteral("两相机"), baTwo, true, &strErr) == AcqImportResult::Ok);   // 20261014 ZJH 一模一样：不置脏
+    CHECK(quartz::ui::importAcqSequence(&sol, QStringLiteral("两相机"), baTwo, true, &strErr) == AcqImportResult::Unchanged);   // 20261014 ZJH 一模一样：单独报、不置脏（评审 B-I3c）
     CHECK_FALSE(sol.isDirty());
     CHECK(quartz::ui::importAcqSequence(&sol, QStringLiteral("两相机"), baOther, true, &strErr) == AcqImportResult::Ok);   // 20261014 ZJH 让覆盖：换掉
     CHECK(sol.isDirty());
@@ -161,4 +161,66 @@ TEST_CASE("Q10c-T4 device page import: name from the file, kept as is, same name
     CHECK(quartz::ui::importAcqSequence(&sol, QStringLiteral("  "), baTwo, false, &strErr) == AcqImportResult::Bad);   // 20261014 ZJH 名字空
     CHECK_FALSE(sol.isDirty());                                            // 20261014 ZJH 拒的都不动方案
     CHECK_FALSE(acqSequenceNames(sol).contains(QStringLiteral("坏文件")));
+}
+
+// 20261014 ZJH Q10c 评审 B-I2 / B-m5：向导第 1 步核现有阶段用的序列（方案里没有 / 有问题都点名，停手生效时装配才不失败）；关掉的工段留下的不挡切硬触发同步；
+// 方案里没有的序列在下拉里照实列出（灰、说没有）
+TEST_CASE("Q10c review B-I2 / B-m5 wizard step 1 checks the live sequences; a closed section's sequence does not block hardware sync; a missing sequence is listed greyed") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1")}, {});
+    m.setIoDevices({QStringLiteral("IO1")});
+    QMap<QString, QStringList> map;                                         // 20261014 ZJH 方案里的序列
+    map.insert(QStringLiteral("双曝光"), {});
+    m.setAcqSequences(map);
+    QString strWhy;
+    m.setName(QStringLiteral("装配9"));                                       // 20261014 ZJH 工位名（第 1 步要有名字）
+    REQUIRE_MESSAGE(m.setAcqSequence(qa::AsmShot::Recheck, QStringLiteral("双曝光"), &strWhy), strWhy.toStdString());
+    REQUIRE(m.canAdvance(1, &strWhy));                                       // 20261014 ZJH 序列在、没问题
+    map.insert(QStringLiteral("双曝光"), {QStringLiteral("相机「CamX」不在方案里")});   // 20261014 ZJH 序列改坏了
+    m.setAcqSequences(map);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("复检")));
+    CHECK(strWhy.contains(QStringLiteral("CamX")));
+    m.setAcqSequences({});                                                  // 20261014 ZJH 序列被删了：点名不在方案里
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("不在方案里")));
+    const QVector<qa::AsmChoice> vecChoices = m.acqSequenceChoices();        // 20261014 ZJH 先存下来：指针不能指进临时容器
+    const qa::AsmChoice* pMissing = choiceOf(vecChoices, QStringLiteral("双曝光"));   // 20261014 ZJH B-m5：下拉里照实列出
+    REQUIRE(pMissing != nullptr);
+    CHECK_FALSE(pMissing->bAvailable);
+    CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 0, 5, &strWhy));   // 20261014 ZJH 复检用着：点名复检
+    CHECK(strWhy.contains(QStringLiteral("复检")));
+    m.setRecheck(false);                                                    // 20261014 ZJH 关掉复检段：那一项不算现有阶段
+    CHECK(m.canAdvance(1, &strWhy));
+    REQUIRE_MESSAGE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 0, 5, &strWhy), strWhy.toStdString());   // 20261014 ZJH 不挡
+    CHECK(m.def().acqSequenceOf(qa::AsmShot::Recheck) == QStringLiteral("双曝光"));   // 20261014 ZJH 留着（复检段再开时还在）
+}
+
+// 20261014 ZJH Q10c 评审 B-I3a（修正轮自查）：导入前核问题的纯函数——读不进点名、读得进交回问题（含光源路数）、不动方案
+TEST_CASE("Q10c review B-I3a import problems: unreadable named, problems listed with the light count, solution untouched") {
+    Solution sol = uiSolution();
+    sol.io = QJsonObject{{QStringLiteral("devices"), QJsonObject{{QStringLiteral("IO1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")}}}}}};   // 20261014 ZJH 加一台 IO 设备
+    sol.clearDirty();
+    const QJsonObject jBefore = sol.acquisition;                            // 20261014 ZJH 方案采集段（核不动）
+    QStringList lst;
+    QString strErr;
+    CHECK_FALSE(quartz::ui::acqImportProblems(sol, QStringLiteral("新"), QByteArray("{oops"), {}, &lst, &strErr));
+    CHECK(strErr.contains(QStringLiteral("JSON")));
+    CHECK_FALSE(quartz::ui::acqImportProblems(sol, QStringLiteral("新"), QByteArray(R"({"Lanes": 3})"), {}, &lst, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Lanes")));
+    CHECK_FALSE(quartz::ui::acqImportProblems(sol, QStringLiteral("  "), QByteArray(R"({"Lanes": []})"), {}, &lst, &strErr));
+    const QByteArray baBad = R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "CamX", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}]})";
+    REQUIRE(quartz::ui::acqImportProblems(sol, QStringLiteral("双曝光"), baBad, {}, &lst, &strErr));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().contains(QStringLiteral("CamX")));
+    const QByteArray baLight = R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [{"Type": "Barrier", "Attributes": {"BarrierName": "亮"}},
+        {"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}, {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [
+        {"Type": "SetLight", "Attributes": {"Channel": 4, "Level": 100}}, {"Type": "Barrier", "Attributes": {"BarrierName": "亮"}}]}]})";
+    REQUIRE(quartz::ui::acqImportProblems(sol, QStringLiteral("灯"), baLight, {}, &lst, &strErr));
+    CHECK(lst.isEmpty());                                                   // 20261014 ZJH 不知道路数：不核
+    REQUIRE(quartz::ui::acqImportProblems(sol, QStringLiteral("灯"), baLight, {{QStringLiteral("IO1"), 4}}, &lst, &strErr));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().contains(QStringLiteral("光源路数")));                 // 20261014 ZJH 4 路：通道 4 越界
+    CHECK(sol.acquisition == jBefore);                                      // 20261014 ZJH 方案不动
+    CHECK_FALSE(sol.isDirty());
 }

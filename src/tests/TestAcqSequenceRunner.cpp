@@ -37,6 +37,9 @@ public:
     QSet<QString>                           setFailTrigger;   // 戳就失败的相机
     QSet<QString>                           setNoFrame;       // 戳了不出帧的相机
     QSet<QString>                           setFailRead;      // 读参失败的相机
+    QSet<QString>                           setFailReadLight; // 20261014 ZJH 评审 B-m1：读光源失败的设备
+    QSet<QString>                           setFailWriteValue;   // 20261014 ZJH 评审 B-m1 / A-M4：写这个值就失败（「相机|参数=值」）
+    std::atomic<bool>                       bBusyNow{false};  // 20261014 ZJH 评审 A-I2：控制锁被占——写参数要等，停止标志一置就失败
     QMap<QString, int>                      mapWriteDelayMs;  // 相机 → 写参前先睡多久（慢写参）
     QVector<FakeEvent>                      vecEvents;        // 事件
 
@@ -67,7 +70,20 @@ public:
         *pValue = mapParams.value(strCamera).value(strKey);
         return true;
     }
-    bool writeParam(const QString& strCamera, const QString& strKey, const QString& strValue, const std::atomic<bool>&, QString*) override {
+    bool writeParam(const QString& strCamera, const QString& strKey, const QString& strValue, const std::atomic<bool>& bStop, QString* pErr) override {
+        // 20261014 ZJH 评审 A-I2：锁被占时照产线设备访问的口径——停止标志为真就只试一片、失败；否则最多等 1 s 才拿到锁
+        if (bBusyNow.load()) {
+            QElapsedTimer t;
+            t.start();
+            while (bBusyNow.load() && t.elapsed() < 1000) {
+                if (bStop.load()) { if (pErr) *pErr = QStringLiteral("lock busy"); return false; }
+                QThread::msleep(5);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(mutex);   // 20261014 ZJH 评审 B-m1：指定的值写不进
+            if (setFailWriteValue.contains(QStringLiteral("%1|%2=%3").arg(strCamera, strKey, strValue))) { if (pErr) *pErr = QStringLiteral("write refused"); return false; }
+        }
         int nDelayMs = 0;                                                    // 20261014 ZJH 慢写参（锁外睡）
         {
             std::lock_guard<std::mutex> lk(mutex);
@@ -101,8 +117,9 @@ public:
         if (pErr) *pErr = bStop.load() ? QStringLiteral("released") : QStringLiteral("no frame");
         return false;
     }
-    bool readLight(const QString& strDevice, int nChannel, int* pLevel, QString*) override {
+    bool readLight(const QString& strDevice, int nChannel, int* pLevel, QString* pErr) override {
         std::lock_guard<std::mutex> lk(mutex);
+        if (setFailReadLight.contains(strDevice)) { if (pErr) *pErr = QStringLiteral("light read refused"); return false; }   // 20261014 ZJH 评审 B-m1
         *pLevel = mapLights.value(strDevice).value(nChannel, 0);
         return true;
     }
@@ -454,4 +471,172 @@ TEST_CASE("AcqSequenceRunner: a lane busy in a slow write stops before its next 
     CHECK_FALSE(res.bOk);
     CHECK(dev.countOf(QStringLiteral("trig Cam2")) == 0);                    // 20261014 ZJH 写完看到已放开：不再往下戳
     CHECK(dev.mapParams.value(QStringLiteral("Cam2")).value(QStringLiteral("Gain")) == QStringLiteral("1"));   // 20261014 ZJH 写了的照样回滚
+}
+
+TEST_CASE("AcqSequenceRunner: an ExcludeFromRollback write cancels the earlier rollback of the same parameter or light channel") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 B-m2
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("ExposureTime")] = QStringLiteral("1000");
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("Gain")] = QStringLiteral("1");
+    dev.mapLights[QStringLiteral("IO1")][0] = 0;
+    AcqSequenceRunner runner(&dev);
+    AcqRunInput in = inputOf(seqOf(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "Cam1", "AlternativeParameterSet": "Back", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 800}},
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 500, "ExcludeFromRollback": true}},
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "Gain", "ParameterValue": 6, "ExcludeFromRollback": true}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]},
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [
+            {"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 500}},
+            {"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 700, "ExcludeFromRollback": true}}]}]})"));
+    in.mapParamSets[QStringLiteral("Cam1")][QStringLiteral("Back")] = {{QStringLiteral("Gain"), QStringLiteral("2")}};   // 20261014 ZJH 参数集里也写过 Gain
+    const AcqRunResult res = runner.run(in, s_bNoStop);
+    INFO(res.strErr.toStdString());
+    REQUIRE(res.bOk);
+    CHECK(dev.mapParams.value(QStringLiteral("Cam1")).value(QStringLiteral("ExposureTime")) == QStringLiteral("500"));   // 20261014 ZJH 留着排除回滚的值
+    CHECK(dev.mapParams.value(QStringLiteral("Cam1")).value(QStringLiteral("Gain")) == QStringLiteral("6"));            // 20261014 ZJH 参数集的回滚项也作废
+    CHECK(dev.mapLights.value(QStringLiteral("IO1")).value(0) == 700);                                                  // 20261014 ZJH 光源同理
+}
+
+TEST_CASE("AcqSequenceRunner: a light that cannot be read is not written and fails the lane") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 B-m1
+    dev.setFailReadLight << QStringLiteral("IO1");
+    AcqSequenceRunner runner(&dev);
+    const AcqRunResult res = runner.run(inputOf(seqOf(R"({"Lanes": [
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 1, "Level": 300}}]}]})")), s_bNoStop);
+    CHECK_FALSE(res.bOk);
+    CHECK(res.strErr.contains(QStringLiteral("light read refused")));
+    CHECK(dev.firstUs(QStringLiteral("light IO1 1=300")) < 0);               // 20261014 ZJH 没写（读不出原值就不改）
+}
+
+TEST_CASE("AcqSequenceRunner: a failed parameter write is still rolled back; a failed rollback is reported, kept and redone before the next run unless someone changed the value") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 B-m1 / A-M4
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("Gain")] = QStringLiteral("1");
+    dev.setFailWriteValue << QStringLiteral("Cam1|Gain=3");                  // 20261014 ZJH 写 3 失败
+    AcqSequenceRunner runner(&dev);
+    const AcqSequence seqGain = seqOf(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "Gain", "ParameterValue": 3}}]}]})");
+    const AcqRunResult res = runner.run(inputOf(seqGain), s_bNoStop);
+    CHECK_FALSE(res.bOk);
+    CHECK(dev.countOf(QStringLiteral("w Cam1 Gain=1")) == 1);                // 20261014 ZJH 写失败的那一项照样回滚一次
+    CHECK(res.lstRollbackErrs.isEmpty());
+
+    dev.setFailWriteValue.clear();                                           // 20261014 ZJH 回滚写不进：报、留着
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("ExposureTime")] = QStringLiteral("1000");
+    dev.setFailWriteValue << QStringLiteral("Cam1|ExposureTime=1000");
+    const AcqSequence seqExp = seqOf(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 800}}]}]})");
+    const AcqRunResult res2 = runner.run(inputOf(seqExp), s_bNoStop);
+    CHECK(res2.bOk);
+    REQUIRE(res2.lstRollbackErrs.size() == 1);
+    CHECK(res2.lstRollbackErrs[0].contains(QStringLiteral("ExposureTime")));
+    CHECK(runner.pendingUndoCount() == 1);
+    CHECK(dev.mapParams.value(QStringLiteral("Cam1")).value(QStringLiteral("ExposureTime")) == QStringLiteral("800"));   // 20261014 ZJH 停在序列的值
+    dev.setFailWriteValue.clear();                                           // 20261014 ZJH 下一次开跑前补写（还停在 800）
+    const AcqRunResult res3 = runner.run(inputOf(seqGain), s_bNoStop);
+    CHECK(res3.bOk);
+    CHECK(runner.pendingUndoCount() == 0);
+    CHECK(dev.mapParams.value(QStringLiteral("Cam1")).value(QStringLiteral("ExposureTime")) == QStringLiteral("1000"));
+
+    dev.setFailWriteValue << QStringLiteral("Cam1|ExposureTime=1000");      // 20261014 ZJH 再来一次没回成，但期间有人改成 4000：以人为准，不补
+    runner.run(inputOf(seqExp), s_bNoStop);
+    CHECK(runner.pendingUndoCount() == 1);
+    dev.setFailWriteValue.clear();
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("ExposureTime")] = QStringLiteral("4000");
+    runner.run(inputOf(seqGain), s_bNoStop);
+    CHECK(runner.pendingUndoCount() == 0);
+    CHECK(dev.mapParams.value(QStringLiteral("Cam1")).value(QStringLiteral("ExposureTime")) == QStringLiteral("4000"));
+}
+
+TEST_CASE("AcqSequenceRunner: on stop with the control lock taken, the rollback tries each item once instead of waiting") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 A-I2
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("ExposureTime")] = QStringLiteral("1000");
+    dev.mapParams[QStringLiteral("Cam1")][QStringLiteral("Gain")] = QStringLiteral("1");
+    AcqSequenceRunner runner(&dev);
+    std::atomic<bool> bStop{false};                                          // 20261014 ZJH 停止标志
+    std::thread th([&dev, &bStop] { QThread::msleep(100); dev.bBusyNow.store(true); bStop.store(true); });   // 20261014 ZJH 100 ms 后锁被占、按停
+    QElapsedTimer t;
+    t.start();
+    const AcqRunResult res = runner.run(inputOf(seqOf(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 800}},
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "Gain", "ParameterValue": 3}},
+        {"Type": "Delay", "Attributes": {"Milliseconds": 5000}}]}]})")), bStop);
+    th.join();
+    CHECK_FALSE(res.bOk);
+    CHECK(t.elapsed() < 600);                                                // 20261014 ZJH 两项回滚各等满 1 s 就要 2 s 多
+    CHECK(res.lstRollbackErrs.size() == 2);                                  // 20261014 ZJH 没回成的点名
+    CHECK(runner.pendingUndoCount() == 2);                                   // 20261014 ZJH 留着下一次补
+    dev.bBusyNow.store(false);
+}
+
+TEST_CASE("AcqSequenceRunner: an image failing because another lane already failed is marked released") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 A-M3
+    dev.setFailTrigger << QStringLiteral("Cam1");
+    dev.setNoFrame << QStringLiteral("Cam2");
+    AcqSequenceRunner runner(&dev);
+    AcqRunInput in = inputOf(seqOf(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [{"Type": "Delay", "Attributes": {"Milliseconds": 60}}, {"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "Cam2", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "B"}}]}]})"));
+    in.nImageTimeoutMs = 3000;                                               // 20261014 ZJH Cam2 一直等帧，直到被放开
+    const AcqRunResult res = runner.run(in, s_bNoStop);
+    CHECK_FALSE(res.bOk);
+    REQUIRE(res.vecImages.size() == 2);
+    CHECK_FALSE(res.vecImages[0].bReleased);                                 // 20261014 ZJH Cam1 自己戳失败
+    CHECK(res.vecImages[1].bReleased);                                       // 20261014 ZJH Cam2 是被放开连带的
+    CHECK(res.strErr.contains(QStringLiteral("trigger refused")));           // 20261014 ZJH 整次原因是 Cam1 的
+}
+
+// 20261014 ZJH 评审 A-I3：两次执行各三条通道、开头各延时 300 ms 再会合——在途通道数累计加线程上限时两次真并行（各约 300 ms）；
+// 变异 F-R9 存活后改：只按本次通道数加上限时上限停在 4，后起的那次有两条通道排在队里、等前一次做完才起，要 600 ms 多（原来只核「不互等到截止」照不出）
+TEST_CASE("AcqSequenceRunner: two runs at the same time on one runner, each with lanes meeting at a barrier, both finish") {
+    FakeAcqDevices dev;                                                      // 20261014 ZJH 评审 A-I3
+    AcqSequenceRunner runner(&dev);
+    const char* pszSeq = R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "%1a", "Actions": [{"Type": "Delay", "Attributes": {"Milliseconds": 300}}, {"Type": "Barrier", "Attributes": {"BarrierName": "X"}}, {"Type": "AcquireImage", "Attributes": {"ImageName": "a"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "%1b", "Actions": [{"Type": "Delay", "Attributes": {"Milliseconds": 300}}, {"Type": "Barrier", "Attributes": {"BarrierName": "X"}}, {"Type": "AcquireImage", "Attributes": {"ImageName": "b"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "%1c", "Actions": [{"Type": "Delay", "Attributes": {"Milliseconds": 300}}, {"Type": "Barrier", "Attributes": {"BarrierName": "X"}}, {"Type": "AcquireImage", "Attributes": {"ImageName": "c"}}]}]})";
+    for (int nRound = 0; nRound < 3; ++nRound) {                             // 20261014 ZJH 多来几轮，起跑时刻错开
+        AcqRunInput inA = inputOf(seqOf(QString::fromUtf8(pszSeq).arg(QStringLiteral("A")).toUtf8().constData()));
+        AcqRunInput inB = inputOf(seqOf(QString::fromUtf8(pszSeq).arg(QStringLiteral("B")).toUtf8().constData()));
+        inA.nTotalTimeoutMs = 3000;
+        inB.nTotalTimeoutMs = 3000;
+        AcqRunResult resA, resB;                                             // 20261014 ZJH 两次的结果
+        std::thread thA([&] { resA = runner.run(inA, s_bNoStop); });
+        std::thread thB([&] { resB = runner.run(inB, s_bNoStop); });
+        thA.join();
+        thB.join();
+        INFO("round " << nRound << ": " << resA.strErr.toStdString() << " | " << resB.strErr.toStdString());
+        CHECK(resA.bOk);
+        CHECK(resB.bOk);
+        CHECK(resA.nElapsedUs < 520000);                                     // 20261014 ZJH 两次真并行：各约 300 ms（排队串行时后起的要 600 ms 多）
+        CHECK(resB.nElapsedUs < 520000);
+    }
+}
+
+// 20261014 ZJH 评审 A-I2（变异 F-R2 存活后补）：没按停、控制锁一直被占时，回滚也只花总预算——用完之后剩下的每项只试一片、算没回成并留作补写；
+// 没有预算时五项各等满 1 s，要 5 s 多
+TEST_CASE("AcqSequenceRunner: with the control lock taken and no stop, the rollback gives up waiting once its budget is spent") {
+    FakeAcqDevices dev;
+    const QStringList lstKeys = {QStringLiteral("K1"), QStringLiteral("K2"), QStringLiteral("K3"), QStringLiteral("K4"), QStringLiteral("K5")};
+    for (const QString& k : lstKeys) dev.mapParams[QStringLiteral("Cam1")][k] = QStringLiteral("1");   // 20261014 ZJH 原值都是 1
+    AcqSequenceRunner runner(&dev);
+    const std::atomic<bool> bStop{false};                                    // 20261014 ZJH 不按停
+    std::thread th([&dev] { QThread::msleep(150); dev.bBusyNow.store(true); });   // 20261014 ZJH 写完之后、回滚之前锁被占
+    QElapsedTimer t;
+    t.start();
+    const AcqRunResult res = runner.run(inputOf(seqOf(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "K1", "ParameterValue": 2}},
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "K2", "ParameterValue": 2}},
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "K3", "ParameterValue": 2}},
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "K4", "ParameterValue": 2}},
+        {"Type": "SetParameter", "Attributes": {"ParameterName": "K5", "ParameterValue": 2}},
+        {"Type": "Delay", "Attributes": {"Milliseconds": 300}}]}]})")), bStop);
+    th.join();
+    const qint64 nMs = t.elapsed();                                          // 20261014 ZJH 整次（含回滚）
+    INFO(nMs);
+    INFO(res.lstRollbackErrs.join(QStringLiteral(" | ")).toStdString());
+    CHECK(res.bOk);                                                          // 20261014 ZJH 动作都走完了；回滚没回全另报
+    CHECK(nMs < 4300);                                                       // 20261014 ZJH 预算 2 s + 写与延时；没有预算要 5.3 s
+    CHECK(res.lstRollbackErrs.size() >= 2);                                  // 20261014 ZJH 预算用完之后的几项没回成
+    CHECK(runner.pendingUndoCount() == static_cast<int>(res.lstRollbackErrs.size()));   // 20261014 ZJH 没回成的都留作补写
+    dev.bBusyNow.store(false);
 }

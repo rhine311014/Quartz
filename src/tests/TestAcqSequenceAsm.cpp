@@ -14,6 +14,10 @@
 #include "IoPluginHost.h"            // 假 IO
 #include "PluginHost.h"              // 算子插件
 #include "SolutionAssembler.h"       // 装配器
+#include "StationRunner.h"           // 20261014 ZJH 评审 A-I1：节点开始钩子让位置A 的工位忙一会儿
+#include "PrecisionCheckJob.h"       // 20261014 ZJH 评审 B-I1：体检对象与拍照结果
+#include "PrecisionWiring.h"         // 20261014 ZJH 评审 B-I1：体检的组合根接线
+#include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -95,6 +99,8 @@ Solution seqSolution() {
           {"name": "位置B", "cameras": ["Cam1"], "trigger": {"mode": "Software", "timeoutMs": 1000},
            "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}},
           {"name": "位置C", "cameras": ["Cam2"], "trigger": {"mode": "Software", "timeoutMs": 1000},
+           "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}},
+          {"name": "记录B", "cameras": ["Cam1"], "trigger": {"mode": "Software", "timeoutMs": 1000},
            "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}],
         "acquisition": {"sequences": {"双曝光": {"Version": "2.0", "Lanes": [
           {"DeviceType": "ImageSource", "DeviceId": "Cam1", "AlternativeParameterSet": null, "Actions": [
@@ -107,6 +113,22 @@ Solution seqSolution() {
             {"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 600}},
             {"Type": "Delay", "Attributes": {"Milliseconds": 5}},
             {"Type": "Barrier", "Attributes": {"BarrierName": "灯亮"}}]}]},
+          "五张": {"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 2000}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "位置A"}},
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "ExposureTime", "ParameterValue": 10000}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "位置B"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "多1"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "多2"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "多3"}}]}]},
+          "灯晚坏": {"Lanes": [
+          {"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
+            {"Type": "Barrier", "Attributes": {"BarrierName": "X"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "位置A"}}]},
+          {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [
+            {"Type": "Barrier", "Attributes": {"BarrierName": "X"}},
+            {"Type": "Delay", "Attributes": {"Milliseconds": 50}},
+            {"Type": "SetLight", "Attributes": {"Channel": 9, "Level": 100}}]}]},
           "灯坏": {"Lanes": [
           {"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [
             {"Type": "Barrier", "Attributes": {"BarrierName": "X"}},
@@ -325,4 +347,251 @@ TEST_CASE("Q10c-T3 composition root: a referenced sequence must exist and be usa
     INFO(c.strErr.toStdString());
     CHECK(c.bOk);
     CHECK(c.eErr == AsmErr::None);
+}
+
+// 20261014 ZJH Q10c 评审 A-I1：同一台相机连拍五张，位置A 的工位在上膛那一刻正忙（上一轮没跑完）——它的队列容量 4，不等它认领就往下拍，
+// 第一张会被挤掉、它认领到后面的图（亮度 100）照常报成功。修好之后端口先等它认领了自己那一张（亮度 20）才拍下一张。
+// 评审 B-I8：位置B 顺带上膛记录工位「记录B」，记录工位收到的是位置B 那一张（亮度 100）
+TEST_CASE("Q10c review A-I1 / B-I8 same camera several images: a busy position station still gets its own image; a record station armed alongside gets the same image as its position") {
+    REQUIRE(HalconEngine::init(nullptr));
+    GrayBox box;                                                            // 20261014 ZJH 回调写入目标声明在装配器之前
+    SolutionAssembler assembler(seqRegistry(), &seqCamHost());
+    assembler.setIoHost(&seqIoHost());
+    const Solution sol = seqSolution();
+    QString strErr;
+    SimCameraConfig camTemplate;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(box.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pRunA = assembler.runner(QStringLiteral("位置A"));
+    REQUIRE(pRunA != nullptr);
+    std::atomic<bool> bSlowOnce{true};                                      // 20261014 ZJH 只慢第一轮（预热那一轮）
+    std::atomic<bool> bInSlow{false};                                       // 20261014 ZJH 预热那一轮已经在慢了
+    pRunA->setNodeStartFn([&bSlowOnce, &bInSlow](quint64, const QString&) {
+        if (bSlowOnce.exchange(false)) {                                    // 20261014 ZJH 第一轮：占住工位线程 400 ms
+            bInSlow.store(true);
+            QThread::msleep(400);
+        }
+    });
+    REQUIRE(pRunA->softTrigger());                                          // 20261014 ZJH 预热一轮（方案曝光 3000，亮度 30）
+    REQUIRE(waitFor([&] { return bInSlow.load(); }, 3000));                 // 20261014 ZJH 工位线程正忙
+    quartz::app::AssemblerPositionPort port;
+    quartz::app::AcqRunInput tpl;
+    REQUIRE_MESSAGE(quartz::app::acqRunInputOf(sol, QStringLiteral("五张"), &tpl, &strErr), strErr.toStdString());
+    port.setAcqSequences({{QStringLiteral("五张"), tpl}});
+    port.open(&assembler);
+    const std::atomic<bool> bStop{false};
+    qal::PosRequest qA = seqReq(0, QStringLiteral("位置A"), QStringLiteral("五张"), QStringLiteral("位置A"));
+    qal::PosRequest qB = seqReq(1, QStringLiteral("位置B"), QStringLiteral("五张"), QStringLiteral("位置B"));
+    qB.vecSideRuns.push_back(qal::PosSideRun{QStringLiteral("记录B"), {}});   // 20261014 ZJH 评审 B-I8：顺带上膛记录工位
+    QVector<qal::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch({qA, qB}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());
+    REQUIRE(vecRes.size() == 2);
+    CHECK(vecRes[0].eSnap == qal::PosSnapStatus::Ok);
+    CHECK(vecRes[1].eSnap == qal::PosSnapStatus::Ok);
+    REQUIRE(waitFor([&] { QMutexLocker l(&box.mutex); return box.mapCount[QStringLiteral("位置A")] >= 2 && box.mapCount[QStringLiteral("记录B")] >= 1; }, 3000));
+    CHECK(box.grayOf(QStringLiteral("位置A")) == 20);                       // 20261014 ZJH 自己那一张（不是后面的 100）
+    CHECK(box.grayOf(QStringLiteral("位置B")) == 100);
+    CHECK(box.grayOf(QStringLiteral("记录B")) == 100);                      // 20261014 ZJH 记录工位跟位置B 同一张
+    port.close();
+    assembler.stopAll();
+}
+
+// 20261014 ZJH Q10c 评审 A-M5 / B-I4 / B-I7：组合根装配期——序列里的相机通道不是本装配工位的拍照相机拒、光源通道超过 IO 设备的光源路数拒、
+// 位置名对不上序列里的图像名出告警（照装、不拒）；关掉的工段留下的不可用序列不挡
+TEST_CASE("Q10c review A-M5 / B-I4 / B-I7 composition root: foreign camera lane and light channel beyond the light count refused; name mismatch warned; a closed section's broken sequence ignored") {
+    REQUIRE(HalconEngine::init(nullptr));
+    quartz::test::AsmImageRig rig(1);                                       // 20261014 ZJH 一个点：目标1 / 对象1 都在相机1
+    rig.sol.cameras.insert(QStringLiteral("相机9"), QJsonObject{{QStringLiteral("width"), 64}, {QStringLiteral("height"), 48}});   // 20261014 ZJH 不归装配工位的相机
+    rig.sol.io.insert(QStringLiteral("devices"), QJsonObject{{QStringLiteral("IO1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")}, {QStringLiteral("device"), QStringLiteral("sim")}}}});
+    QJsonObject jSeqs;                                                      // 20261014 ZJH 四条序列
+    jSeqs.insert(QStringLiteral("外人"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "相机1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "目标1"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "相机9", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "别的"}}]}]})").object());
+    jSeqs.insert(QStringLiteral("超路"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "相机1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "目标1"}}]},
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 9, "Level": 100}}]}]})").object());
+    jSeqs.insert(QStringLiteral("对不上"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "相机1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "Image1"}}]}]})").object());
+    jSeqs.insert(QStringLiteral("坏"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "没有的相机", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "a"}}]}]})").object());
+    rig.sol.acquisition.insert(QStringLiteral("sequences"), jSeqs);
+    QString strErr;
+    const auto fnUse = [&](const QMap<int, QString>& map) {               // 20261014 ZJH 写回方案里的装配工位（工段不动：改工段要重生成主干）
+        StationDef* pSt = rig.sol.station(QStringLiteral("装配1"));
+        REQUIRE(pSt != nullptr);
+        AssemblyDef d;
+        REQUIRE(assemblyDefOf(*pSt, &d, &strErr));
+        d.mapAcqSequences = map;
+        storeAssemblyDef(pSt, d);
+    };
+    const auto fnBuild = [&]() -> bool {                                    // 20261014 ZJH 装一遍（不跑）
+        if (rig.pAsm) rig.pAsm->beforeTeardown();
+        rig.pAsm.reset();
+        rig.pSa.reset();
+        rig.pSa = std::make_unique<SolutionAssembler>(rig.registry);
+        rig.pSa->setIoHost(&seqIoHost());
+        rig.pAsm = std::make_unique<quartz::app::AssemblyAssembler>(rig.pDir);
+        rig.pAsm->setDataRoot(rig.strRoot);
+        REQUIRE_MESSAGE(rig.pAsm->prepare(rig.sol, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(rig.pSa->build(rig.sol, SimCameraConfig(), &strErr), strErr.toStdString());
+        strErr.clear();
+        return rig.pAsm->build(rig.sol, *rig.pSa, &strErr);
+    };
+    fnUse({{static_cast<int>(AsmShot::Target), QStringLiteral("外人")}});   // 20261014 ZJH A-M5：相机9 不是装配工位的拍照相机
+    CHECK_FALSE(fnBuild());
+    CHECK(strErr.contains(QStringLiteral("相机9")));
+    fnUse({{static_cast<int>(AsmShot::Target), QStringLiteral("超路")}});   // 20261014 ZJH B-I4：假 IO 只有 4 路光源
+    CHECK_FALSE(fnBuild());
+    CHECK(strErr.contains(QStringLiteral("光源路数 4")));
+    fnUse({{static_cast<int>(AsmShot::Target), QStringLiteral("对不上")}, {static_cast<int>(AsmShot::Pick), QStringLiteral("坏")}});   // 20261014 ZJH 拾取段关着（缺省）：坏的不挡
+    REQUIRE_MESSAGE(fnBuild(), strErr.toStdString());
+    const QStringList lstWarn = rig.pAsm->warningsOf(QStringLiteral("装配1"));   // 20261014 ZJH B-I7：对不上的告警
+    INFO(lstWarn.join(QStringLiteral(" | ")).toStdString());
+    bool bWarned = false;
+    for (const QString& s : lstWarn) bWarned = bWarned || (s.contains(QStringLiteral("目标1")) && s.contains(QStringLiteral("Image1")));
+    CHECK(bWarned);
+    CHECK(rig.pAsm->acqSequenceNames() == QStringList{QStringLiteral("对不上")});   // 20261014 ZJH 只交现有阶段的
+}
+
+// 20261014 ZJH Q10c 评审 B-I1：精度体检的诊断拍照与生产同一口径——第 2 步那类走位拍照按标定走位阶段用它的序列，第 3 步按目标那一拍用拍目标的序列。
+// 两条序列各带一路「设光源、排除回滚」：拍完看 IO1 哪一路亮着，就知道用的是哪条
+TEST_CASE("Q10c review B-I1 precision check shots run the sequence of their shot (calibration walk for the mark shot, target for the diagnostic run)") {
+    REQUIRE(HalconEngine::init(nullptr));
+    quartz::test::AsmImageRig rig(1);                                       // 20261014 ZJH 一个点：目标1 / 对象1 都在相机1
+    rig.sol.io.insert(QStringLiteral("devices"), QJsonObject{{QStringLiteral("IO1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")}, {QStringLiteral("device"), QStringLiteral("sim")}}}});
+    QJsonObject jSeqs;                                                      // 20261014 ZJH 两条序列
+    jSeqs.insert(QStringLiteral("标定光"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "相机1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "目标1"}}]},
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 333, "ExcludeFromRollback": true}}]}]})").object());
+    jSeqs.insert(QStringLiteral("目标光"), QJsonDocument::fromJson(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "相机1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "目标1"}}]},
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 1, "Level": 444, "ExcludeFromRollback": true}}]}]})").object());
+    rig.sol.acquisition.insert(QStringLiteral("sequences"), jSeqs);
+    StationDef* pSt = rig.sol.station(QStringLiteral("装配1"));
+    REQUIRE(pSt != nullptr);
+    QString strErr;
+    AssemblyDef d;
+    REQUIRE(assemblyDefOf(*pSt, &d, &strErr));
+    d.mapAcqSequences.insert(static_cast<int>(AsmShot::Calib), QStringLiteral("标定光"));
+    d.mapAcqSequences.insert(static_cast<int>(AsmShot::Target), QStringLiteral("目标光"));
+    storeAssemblyDef(pSt, d);
+    rig.pSa = std::make_unique<SolutionAssembler>(rig.registry);           // 20261014 ZJH 装起来（带 IO 宿主）、跑起来
+    rig.pSa->setIoHost(&seqIoHost());
+    rig.pAsm = std::make_unique<quartz::app::AssemblyAssembler>(rig.pDir);
+    rig.pAsm->setDataRoot(rig.strRoot);
+    REQUIRE_MESSAGE(rig.pAsm->prepare(rig.sol, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pSa->build(rig.sol, SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->build(rig.sol, *rig.pSa, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pSa->startAll(&strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->start(&strErr), strErr.toStdString());
+    const AsmPosition* pPos = nullptr;                                      // 20261014 ZJH 目标1
+    for (const AsmPosition& p : d.vecPositions) {
+        if (p.strName == QStringLiteral("目标1")) pPos = &p;
+    }
+    REQUIRE(pPos != nullptr);
+    QTemporaryDir dirReports;
+    quartz::app::PrecisionWiring wiring(*rig.pSa, rig.pAsm.get(), rig.sol, rig.strRoot, dirReports.path());
+    wiring.prepare();
+    quartz::ui::PrecisionHooks h = wiring.jobHooks();
+    quartz::ui::PrecisionTarget t;                                          // 20261014 ZJH 体检对象：装配1 的目标1
+    t.strStation = QStringLiteral("装配1");
+    t.nPosition = 0;
+    t.strPosStation = positionStationName(QStringLiteral("装配1"), pPos->strName);
+    t.strLabel = pPos->strName;
+    quartz::ui::PrecisionMarkShot shot;
+    REQUIRE_MESSAGE(h.fnSnapMark(t, &shot, &strErr), strErr.toStdString());   // 20261014 ZJH 走位那类拍照：标定走位的序列
+    int nLevel = -1;
+    REQUIRE(rig.pSa->ioDevice(QStringLiteral("IO1"))->getLight(0, &nLevel, &strErr));
+    CHECK(nLevel == 333);
+    REQUIRE(rig.pSa->ioDevice(QStringLiteral("IO1"))->getLight(1, &nLevel, &strErr));
+    CHECK(nLevel == 0);                                                     // 20261014 ZJH 拍目标那条还没跑
+    QVariantMap map;                                                        // 20261014 ZJH 第 3 步那类诊断：按目标那一拍
+    h.fnSnapDiagRun(t, {pPos->strMarkNode}, &map, &strErr);
+    REQUIRE(rig.pSa->ioDevice(QStringLiteral("IO1"))->getLight(1, &nLevel, &strErr));
+    CHECK(nLevel == 444);
+}
+
+// 20261014 ZJH 评审 A-M3：戳了、正在等帧时被别的通道的失败连带放开的那张，端口报整次真正的原因（IO 通道设光源失败）、按拒绝报——
+// 原来按「戳了没出帧」报超时、原因写「等帧时被放开」，真正的原因丢了。Cam1 的帧晚 400 ms 出，光源通道 50 ms 后失败：相机通道一定在等帧
+TEST_CASE("Q10c review A-M3 port: an image released while waiting for its frame reports the failing lane's cause as a rejection") {
+    REQUIRE(HalconEngine::init(nullptr));
+    GrayBox box;                                                            // 20261014 ZJH 回调写入目标声明在装配器之前
+    SolutionAssembler assembler(seqRegistry(), &seqCamHost());
+    assembler.setIoHost(&seqIoHost());
+    Solution sol = seqSolution();
+    {   // 20261014 ZJH Cam1 的帧晚 400 ms 出（采集中不许改，只能建之前写进方案）
+        QJsonObject cam1 = sol.cameras.value(QStringLiteral("Cam1")).toObject();
+        QJsonObject feats = cam1.value(QStringLiteral("features")).toObject();
+        feats.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("400000"));
+        cam1.insert(QStringLiteral("features"), feats);
+        sol.cameras.insert(QStringLiteral("Cam1"), cam1);
+    }
+    QString strErr;
+    SimCameraConfig camTemplate;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(box.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    quartz::app::AssemblerPositionPort port;                                // 20261014 ZJH 被测
+    quartz::app::AcqRunInput tpl;                                           // 20261014 ZJH 光源通道 50 ms 后设通道 9（假 IO 只有 4 路）失败
+    REQUIRE_MESSAGE(quartz::app::acqRunInputOf(sol, QStringLiteral("灯晚坏"), &tpl, &strErr), strErr.toStdString());
+    port.setAcqSequences({{QStringLiteral("灯晚坏"), tpl}});
+    port.open(&assembler);
+    const std::atomic<bool> bStop{false};
+    QVector<qal::PosResult> vecRes;
+    QElapsedTimer t;                                                        // 20261014 ZJH 不挂到总超时
+    t.start();
+    CHECK_FALSE(port.snapAndSearch({seqReq(0, QStringLiteral("位置A"), QStringLiteral("灯晚坏"), QStringLiteral("位置A"))}, &vecRes, bStop, 3000, &strErr));
+    REQUIRE(vecRes.size() == 1);
+    INFO(vecRes[0].strErr.toStdString());
+    CHECK(vecRes[0].eSnap == qal::PosSnapStatus::Rejected);                // 20261014 ZJH 原来：超时
+    CHECK(vecRes[0].strErr.contains(QStringLiteral("IO1")));               // 20261014 ZJH 点名真正失败的那条通道
+    CHECK_FALSE(vecRes[0].strErr.contains(QStringLiteral("被放开")));       // 20261014 ZJH 不是连带的那句
+    CHECK(t.elapsed() < 2000);
+    port.close();
+    assembler.stopAll();
+}
+
+// 20261014 ZJH 评审 B-I8（变异 F-P2 存活后补）：顺带上膛的记录工位在上膛那一刻正忙——端口拍同一台相机的下一张之前也要等它认领。
+// 记录B 跟位置A（第一张，亮度 20）一起上膛；不等它的话后面四张（亮度 100）把它容量 4 的队列挤满、它认领到亮度 100 的图
+TEST_CASE("Q10c review B-I8 same camera several images: a busy record station armed alongside the first image still gets that image") {
+    REQUIRE(HalconEngine::init(nullptr));
+    GrayBox box;                                                            // 20261014 ZJH 回调写入目标声明在装配器之前
+    SolutionAssembler assembler(seqRegistry(), &seqCamHost());
+    assembler.setIoHost(&seqIoHost());
+    const Solution sol = seqSolution();
+    QString strErr;
+    SimCameraConfig camTemplate;
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(box.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    StationRunner* pRunRec = assembler.runner(QStringLiteral("记录B"));
+    REQUIRE(pRunRec != nullptr);
+    std::atomic<bool> bSlowOnce{true};                                      // 20261014 ZJH 只慢第一轮（预热那一轮）
+    std::atomic<bool> bInSlow{false};                                       // 20261014 ZJH 预热那一轮已经在慢了
+    pRunRec->setNodeStartFn([&bSlowOnce, &bInSlow](quint64, const QString&) {
+        if (bSlowOnce.exchange(false)) {                                    // 20261014 ZJH 第一轮：占住记录工位的线程 400 ms
+            bInSlow.store(true);
+            QThread::msleep(400);
+        }
+    });
+    REQUIRE(pRunRec->softTrigger());                                        // 20261014 ZJH 预热一轮
+    REQUIRE(waitFor([&] { return bInSlow.load(); }, 3000));                 // 20261014 ZJH 记录工位的线程正忙
+    quartz::app::AssemblerPositionPort port;
+    quartz::app::AcqRunInput tpl;
+    REQUIRE_MESSAGE(quartz::app::acqRunInputOf(sol, QStringLiteral("五张"), &tpl, &strErr), strErr.toStdString());
+    port.setAcqSequences({{QStringLiteral("五张"), tpl}});
+    port.open(&assembler);
+    const std::atomic<bool> bStop{false};
+    qal::PosRequest qA = seqReq(0, QStringLiteral("位置A"), QStringLiteral("五张"), QStringLiteral("位置A"));
+    qA.vecSideRuns.push_back(qal::PosSideRun{QStringLiteral("记录B"), {}});   // 20261014 ZJH 记录工位跟第一张一起上膛
+    QVector<qal::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch({qA}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());
+    REQUIRE(vecRes.size() == 1);
+    CHECK(vecRes[0].eSnap == qal::PosSnapStatus::Ok);
+    REQUIRE(waitFor([&] { QMutexLocker l(&box.mutex); return box.mapCount[QStringLiteral("记录B")] >= 2; }, 3000));   // 20261014 ZJH 预热那条 + 这一条
+    CHECK(box.grayOf(QStringLiteral("位置A")) == 20);
+    CHECK(box.grayOf(QStringLiteral("记录B")) == 20);                       // 20261014 ZJH 记录工位跟位置A 同一张（不是后面的 100）
+    port.close();
+    assembler.stopAll();
 }

@@ -451,6 +451,10 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         if (!assembly::slotsAt(def, pPos->strName, assembly::AsmSlotMode::Affect).isEmpty()) {
             q.vecOverrides.push_back(align::PosOverride{assembly::slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(assembly::AsmShot::Calib)});
         }
+        // 20261014 ZJH Q10c 评审 B-I1：采集序列与拍照阶段同一口径——这一拍按标定走位拍，就用标定走位那条序列（背光、改曝光才看得见 Mark 时，
+        // 不带它体检拍的是另一种成像）；图像名 = 位置名（同生产拍照）
+        q.strAcqSequence = def.liveAcqSequences().value(static_cast<int>(assembly::AsmShot::Calib));
+        q.strImage = pPos->strName;   // 20261014 ZJH 图像名 = 位置名（序列里取同名那张）
         QVector<align::PosResult> vecRes;
         QString strPortErr;
         const bool bSnapped = pPort->snapAndSearch({q}, &vecRes, m_bClosing, kCaptureTimeoutMs, &strPortErr);
@@ -538,6 +542,9 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             if (!vecAffect.isEmpty()) {       // 20261012 ZJH 有卡槽才有拍照阶段节点（同 capturePositions 的条件）
                 q.vecOverrides.push_back(align::PosOverride{assembly::slotnode::kShotPhase, QStringLiteral("phase"), static_cast<int>(eShot)});
             }
+            // 20261014 ZJH Q10c 评审 B-I1：这一拍按哪个阶段拍就用那个阶段的采集序列（同生产拍照；没设 = 基本）
+            q.strAcqSequence = def.liveAcqSequences().value(static_cast<int>(eShot));
+            q.strImage = pPos->strName;   // 20261014 ZJH 图像名 = 位置名（序列里取同名那张）
             QVector<align::PosResult> vecRes;
             QString strPortErr;
             if (!pPort->snapAndSearch({q}, &vecRes, m_bClosing, kCaptureTimeoutMs, &strPortErr) || vecRes.isEmpty()) {

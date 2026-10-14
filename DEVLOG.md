@@ -2,6 +2,12 @@
 
 ## [2026-10-14]
 
+### 12:42 - Q10c 整分支评审修正与收尾
+- **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/10应用/AcqSequenceRunner.h`, `src/10应用/AcqSequenceRunner.cpp`, `src/10应用/FrameArrivalBoard.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/main.cpp`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/AcqSequenceListModel.h`, `src/09界面/设备页/AcqSequenceListModel.cpp`, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestAcqSequence.cpp`, `src/tests/TestAcqSequenceRunner.cpp`, `src/tests/TestAcqSequenceAsm.cpp`, `src/tests/TestAcqSequenceUi.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0021-acquisition-sequences-merlic-v2-per-shot.md`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/specs/2026-10-14-quartz-q10c-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-device-acq.png`, `docs/superpowers/screenshots/2026-10-14-q10c-wizard-acq.png`, `docs/superpowers/research/2026-10-14-q11-code-survey.md`（新增，下一段 Q11 的摸底）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 两位评审员（A 线 0 严重 3 重要 9 次要、B 线 1 严重 8 重要 11 次要）的意见逐条处理，见取舍记录 §3。要点：同一台相机拍下一张之前等前一张上膛的组（含记录工位）认领、等不到撤膛点名；回滚总预算 2 s、被停 / 关门 / 超预算每项只试一片、没回成的下一次执行前补写（设备还停在序列写的值才补）；线程上限按在途通道数累计、在同一把锁里起任务；连带放开的图报整次真正的原因；装配期核序列里的相机是本工位的、光源通道不超 IO 卡路数、图像名对不上进阶段板告警、只核现有拍照阶段；建好之后在向导里改序列能生效并进审计；精度体检按阶段走序列；向导第 1 步核序列可用、方案里没有的照实列出、设备窗口导入后候选跟着刷；导入被引用的序列有问题拒、动作进行中拒、一模一样不重装、重装失败退回再重装；MERLIC 写法（EasyParams 名换 SFNC 名、前缀写法只给 GenICam、IO 设备写成相机给提示）；Version 原样写回；参数集只读列出；新文件与修正行逐行补注释。修正轮自查又抓到一处：被引用序列的「导入前核问题」原来在方案副本上调导入，会多记一条审计、不覆盖时留下假审计——改成纯函数 acqImportProblems。用例新增 19 条、界面场景加 9 步；变异 43 处全红（三处起初存活，补 / 改用例后转红）。译文 7709 / 0、漏包 0。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3506 / 3506；i18n 已译 7709 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。台账与 `.tmp_test/q10c` 收尾删。
+- **关联功能**: Q10c 采集序列
+
 ### 10:48 - Q10c-T5 收尾：译文、术语、ADR、截图
 - **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0021-acquisition-sequences-merlic-v2-per-shot.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-wizard-acq.png`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-device-acq.png`（新增）, `src/01视觉内核/AcqSequence.cpp`, `src/10应用/AcqSequenceRunner.cpp`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改
@@ -29,7 +35,7 @@
 ### 08:00 - Q10c-T1 采集序列模型与校验
 - **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`（新增）, `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestAcqSequence.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/plans/2026-10-14-q10c-acq-sequence.md`, `docs/superpowers/research/2026-10-14-q10c-code-survey.md`（新增）
 - **修改类型**: 新增
-- **修改内容**: 采集序列（对齐 MERLIC 26.03 序列文件 v2.0：Lanes / Actions，AcquireImage / SetParameter / Delay / Barrier，加 Quartz 扩展 Io 通道与 SetLight）的读写往返——通道与动作里认不得的键拒（拼错的 ExcludeFromRollback 不悄悄回滚）、顶层 $schema 原样留、参数值照原类型写回；六类问题逐条点名全部列出（设备不在方案 / 同设备两通道 / 没动作、图像名空或重名 / IO 通道采图写参、结构与触发参数（含参数集里的）、参数集缺失、延时 0–10000 与亮度 0–1000 范围、屏障死锁：次数不等或模拟放行放不动）；方案新段 acquisition（只在非空时写，老方案存盘不变）；相机 paramSets（值的转换口径同 features，坏值点名到 paramSets.<集>.<参数>）。13 条用例（含 MERLIC 手册两份样例原样读入），38 条变异全红
+- **修改内容**: 采集序列（对齐 MERLIC 26.03 序列文件 v2.0：Lanes / Actions，AcquireImage / SetParameter / Delay / Barrier，加 Quartz 扩展 Io 通道与 SetLight）的读写往返——通道与动作里认不得的键拒（拼错的 ExcludeFromRollback 不悄悄回滚）、顶层 $schema 原样留、参数值照原类型写回；六类问题逐条点名全部列出（设备不在方案 / 同设备两通道 / 没动作、图像名空或重名 / IO 通道采图写参、结构与触发参数（含参数集里的）、参数集缺失、延时 0–10000 与亮度 0–1000 范围、屏障死锁：次数不等或模拟放行放不动）；方案新段 acquisition（只在非空时写，老方案存盘不变）；相机 paramSets（值的转换口径同 features，坏值点名到 paramSets.<集>.<参数>）。13 条用例（含 MERLIC 手册两份样例：两图像源那份原样读入；三通道那份原文缺一个逗号、是坏 JSON（原文读入点名拒），补上逗号后读入——评审 B-m9 更正），38 条变异全红
 - **关联功能**: Q10c 采集序列（设计裁定 Q10c-R1 / R2 / R5）
 
 ### 07:05 - Q10b 评审修正与收尾

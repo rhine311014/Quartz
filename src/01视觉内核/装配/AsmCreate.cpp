@@ -145,10 +145,15 @@ QString settingsText(const AssemblyDef& def) {
     // 20261014 ZJH Q10a 评审 A-I5 / B-I7：带相机同步（改了才记得进审计；原来只切同步时前后文字一样，一条都不记）
     const QString strSync = def.sync.bIo ? QStringLiteral("IO 硬触发同步(%1 输出%2 %3ms)").arg(def.sync.strDevice).arg(def.sync.nLine).arg(def.sync.nPulseMs)   // i18n: skip（审计照旧中文）
                                          : QStringLiteral("并行软触发");   // i18n: skip（审计照旧中文）
+    // 20261014 ZJH Q10c 评审 B-S1：带各阶段的采集序列（选了 / 换了 / 改回基本才进审计）
+    QStringList lstSeq;   // 20261014 ZJH 现有阶段里设了的
+    const QMap<int, QString> mapLive = def.liveAcqSequences();   // 20261014 ZJH 现有拍照阶段里设了的（关掉的工段留下的不算）
+    for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) lstSeq << QStringLiteral("%1=%2").arg(asmShotKey(static_cast<AsmShot>(it.key())), it.value());   // i18n: skip（审计照旧中文）
+    const QString strSeq = lstSeq.isEmpty() ? QStringLiteral("基本") : lstSeq.join(QLatin1Char(' '));   // i18n: skip（审计照旧中文）
     // 20261013 ZJH Q9c-T6 带模板；各段按模板问生成没有（贴装 / 只拾取的开关不作数），加拾取段
-    return QStringLiteral("模板 %1；平台 %2；运动 %3；触发 %4；闭环段 %5、复检段 %6、拾取段 %7；相机同步 %8")   // i18n: skip（审计照旧中文）
+    return QStringLiteral("模板 %1；平台 %2；运动 %3；触发 %4；闭环段 %5、复检段 %6、拾取段 %7；相机同步 %8；采集序列 %9")   // i18n: skip（审计照旧中文）
         .arg(def.strTemplate, platformText(def), strMotion, strTrigger, gen(def.hasLoop()), gen(def.hasRecheck()), gen(def.hasPick()))
-        .arg(strSync);
+        .arg(strSync, strSeq);   // 20261014 ZJH %8 相机同步、%9 采集序列
 }
 
 }   // namespace
@@ -313,6 +318,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段（20261013 ZJH Q9c-T6 含拾取段）
     merged.sync = def.sync;                                    // 20261013 ZJH Q10a-T4 相机同步（向导第 1 步「相机同步」一行）
     merged.strTemplate = def.strTemplate;                      // 20261013 ZJH Q9c-T6 工艺模板（向导第 1 步的芯片；原来取方案现行那份，建好后改模板不生效）
+    merged.mapAcqSequences = def.mapAcqSequences;              // 20261014 ZJH Q10c 评审 B-S1：采集序列（向导第 1 步「采集序列」一行；原来漏了，建好之后改序列永远进不了方案）
     // 20261011 ZJH 走改表那条路：校验、位置工位增删、写回定义、主干按工段重生成、卡槽对齐；失败方案原样
     if (!applyPositionTable(pSol, strName, merged, pChange, pErr)) return false;
     // 20261011 ZJH 设置变了另记一条审计（位置表的改动 applyPositionTable 已记）
@@ -351,7 +357,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.robotReq.bEnabled == b.robotReq.bEnabled
            && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck
-           && a.sections.bPick == b.sections.bPick && a.strTemplate == b.strTemplate;   // 20261013 ZJH Q9c-T6 拾取段与模板（只改它们的提交原来会被当成没改）
+           && a.sections.bPick == b.sections.bPick && a.strTemplate == b.strTemplate    // 20261013 ZJH Q9c-T6 拾取段与模板（只改它们的提交原来会被当成没改）
+           && a.mapAcqSequences == b.mapAcqSequences;                                     // 20261014 ZJH Q10c 评审 B-S1：采集序列（只改它的提交原来被当成没改）
 }
 
 int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
@@ -472,10 +479,10 @@ QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapPr
 
 QVector<AsmShot> asmAcqShots(const AssemblyDef& def) {
     QVector<AsmShot> vec;                                              // 20261014 ZJH 阶段
-    if (def.strTemplate != kAsmTemplatePick) vec << AsmShot::Target << AsmShot::Object;   // 20261014 ZJH 有核心段（引导对位 / 贴装）
-    if (def.hasRecheck()) vec << AsmShot::Recheck;                     // 20261014 ZJH 复检段
-    if (def.hasPick()) vec << AsmShot::Pick;                           // 20261014 ZJH 拾取段
-    vec << AsmShot::Calib;                                             // 20261014 ZJH 标定走位恒有
+    // 20261014 ZJH 评审 B-I2：与 AssemblyDef::hasShot 同一口径（顺序：拍目标、拍对象、复检、拾取、标定走位）
+    for (AsmShot e : {AsmShot::Target, AsmShot::Object, AsmShot::Recheck, AsmShot::Pick, AsmShot::Calib}) {
+        if (def.hasShot(e)) vec << e;                                  // 20261014 ZJH 这个阶段有
+    }
     return vec;                                                        // 20261014 ZJH 交回
 }
 

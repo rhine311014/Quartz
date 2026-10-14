@@ -466,9 +466,14 @@ bool AsmWizardModel::setSync(const QString& strId, const QString& strDevice, int
         m_def.sync.bIo = false;   // 20261013 ZJH 软触发并行（设备、线号、脉宽留着：换回来还在）
         return true;
     }
-    // 20261014 ZJH Q10c-T4（裁定 Q10c-R7）：用着采集序列时不切硬触发同步（装配定义校验会拒，停手生效时整线装不上）
-    if (!m_def.mapAcqSequences.isEmpty()) {
-        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "拍照阶段用着采集序列：先在「采集序列」一行把各阶段改回基本，再切硬触发同步"));
+    // 20261014 ZJH Q10c-T4（裁定 Q10c-R7）：用着采集序列时不切硬触发同步（装配定义校验会拒，停手生效时整线装不上）。
+    // 20261014 ZJH 评审 B-I2：只看现有的拍照阶段（关掉的工段留下的那一项不挡），并点名是哪几个阶段
+    const QMap<int, QString> mapLive = m_def.liveAcqSequences();
+    if (!mapLive.isEmpty()) {   // 20261014 ZJH 有阶段用着序列：不切
+        QStringList lstShots;   // 20261014 ZJH 用着序列的阶段
+        for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) lstShots << assembly::shotText(static_cast<assembly::AsmShot>(it.key()));   // 20261014 ZJH 收下阶段名（拍目标、复检 …）
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用着采集序列：先在「采集序列」一行把它们改回基本，再切硬触发同步")   // 20261014 ZJH 点名阶段、说清先做什么
+                              .arg(lstShots.join(QCoreApplication::translate("AsmWizardModel", "、"))));   // 20261014 ZJH 分隔号也译
     }
     if (!m_lstIoDevices.contains(strDevice)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "IO 设备「%1」不在方案里").arg(strDevice));
     if (nLine < 0) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线号不得为负"));
@@ -585,7 +590,18 @@ QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
 QVector<assembly::AsmChoice> AsmWizardModel::syncChoices() const { return assembly::asmSyncChoices(!m_lstIoDevices.isEmpty()); }   // 20261013 ZJH Q10a-T6
 
 // 20261014 ZJH Q10c-T4 采集序列的目录、阶段、读写
-QVector<assembly::AsmChoice> AsmWizardModel::acqSequenceChoices() const { return assembly::asmAcqSequenceChoices(m_mapAcqSeq, m_def.sync.bIo); }
+QVector<assembly::AsmChoice> AsmWizardModel::acqSequenceChoices() const {
+    QVector<assembly::AsmChoice> vec = assembly::asmAcqSequenceChoices(m_mapAcqSeq, m_def.sync.bIo);   // 20261014 ZJH 基本 + 方案里的
+    // 20261014 ZJH 评审 B-m5：草稿里用着、方案里已经没有的照实列出来（灰、说没有）——不然下拉显示「基本」、汇总却写着那条序列
+    const QMap<int, QString> mapLive = m_def.liveAcqSequences();
+    for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) {   // 20261014 ZJH 逐个现有阶段用的序列
+        if (m_mapAcqSeq.contains(it.value())) continue;            // 20261014 ZJH 方案里有
+        bool bListed = false;                                      // 20261014 ZJH 已经补过（两个阶段用同一条）
+        for (const assembly::AsmChoice& c : vec) bListed = bListed || c.strId == it.value();   // 20261014 ZJH 目录里已有这一项
+        if (!bListed) vec << assembly::AsmChoice{it.value(), it.value(), false, QCoreApplication::translate("AsmWizardModel", "方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本").arg(it.value())};   // 20261014 ZJH 补一项：灰、说方案里没有、给出路
+    }
+    return vec;   // 20261014 ZJH 交回
+}
 QVector<assembly::AsmShot> AsmWizardModel::acqShots() const { return assembly::asmAcqShots(m_def); }
 QString AsmWizardModel::acqSequenceId(assembly::AsmShot eShot) const { return m_def.acqSequenceOf(eShot); }
 
@@ -680,6 +696,20 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         }
         if (m_def.robotReq.bEnabled && !m_lstTextChannels.contains(m_def.robotReq.strChannel)) {
             return missing(QCoreApplication::translate("AsmWizardModel", "机器人请求"), m_def.robotReq.strChannel);
+        }
+        // 20261014 ZJH Q10c 评审 B-I2：现有拍照阶段用的采集序列要在方案里且没问题——停手生效时装配才不会失败（同上：失败会让全部工位停）
+        {
+            const QMap<int, QString> mapLive = m_def.liveAcqSequences();   // 20261014 ZJH 现有阶段用的序列
+            for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) {   // 20261014 ZJH 逐个核
+                const QString strShot = assembly::shotText(static_cast<assembly::AsmShot>(it.key()));   // 20261014 ZJH 阶段
+                if (!m_mapAcqSeq.contains(it.value())) {   // 20261014 ZJH 方案里没有这条
+                    return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用的采集序列「%2」不在方案里：在设备窗口「采集序列」页导入，或改回基本").arg(strShot, it.value()));   // 20261014 ZJH 点名阶段与序列、给出路
+                }
+                const QStringList lstProb = m_mapAcqSeq.value(it.value());   // 20261014 ZJH 它的问题
+                if (!lstProb.isEmpty()) {   // 20261014 ZJH 有问题
+                    return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用的采集序列「%2」有问题：%3").arg(strShot, it.value(), lstProb.first()));   // 20261014 ZJH 点名阶段、序列与第一条问题
+                }
+            }
         }
         // 20261014 ZJH Q10a 评审 B-S1：硬触发同步的设备要在方案里、线号要在这块 IO 卡的输出路数内——停手生效时装配才不会失败（失败会让全部工位停）
         if (m_def.sync.bIo) {

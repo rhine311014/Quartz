@@ -1071,3 +1071,41 @@ TEST_CASE("Q10a-T4 wizard settings switch the camera sync: position and record s
         CHECK(st.strSyncDevice.isEmpty());
     }
 }
+
+// 20261014 ZJH Q10c 评审 B-S1：向导改采集序列——合并进方案、「设置相同」认得出、审计点名；同一次提交改回基本并切硬触发同步能过；
+// 关掉的工段留下的序列不挡硬触发同步（只核现有阶段）
+TEST_CASE("Q10c review B-S1 wizard settings carry the acquisition sequences: merged, compared, audited; back to basic with hardware sync passes; a closed section's sequence does not block") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withSeq = wiz;                                               // 20261014 ZJH 拍目标、复检用序列
+    withSeq.mapAcqSequences.insert(static_cast<int>(AsmShot::Target), QStringLiteral("双曝光"));
+    withSeq.mapAcqSequences.insert(static_cast<int>(AsmShot::Recheck), QStringLiteral("复检光"));
+    CHECK_FALSE(sameAssemblySettings(wiz, withSeq));                         // 20261014 ZJH 只改序列也算改了
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withSeq, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.acqSequenceOf(AsmShot::Target) == QStringLiteral("双曝光"));   // 20261014 ZJH 进了方案
+    CHECK(got.acqSequenceOf(AsmShot::Recheck) == QStringLiteral("复检光"));
+    CHECK(sameAssemblySettings(got, withSeq));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("采集序列 target=双曝光 recheck=复检光")));
+
+    AssemblyDef closed = got;                                                // 20261014 ZJH 关掉复检段：复检的序列留在定义里，但不算现有阶段
+    closed.sections.bRecheck = false;
+    closed.mapAcqSequences.remove(static_cast<int>(AsmShot::Target));        // 20261014 ZJH 拍目标改回基本
+    closed.sync.bIo = true;                                                  // 20261014 ZJH 同一次提交切硬触发同步
+    closed.sync.strDevice = QStringLiteral("IO1");
+    CHECK(closed.liveAcqSequences().isEmpty());
+    REQUIRE_MESSAGE(closed.validate(&strErr), strErr.toStdString());        // 20261014 ZJH 关掉的工段留下的那一项不挡
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), closed, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.sync.bIo);
+    CHECK(got.acqSequenceOf(AsmShot::Target).isEmpty());
+    CHECK(got.acqSequenceOf(AsmShot::Recheck) == QStringLiteral("复检光"));   // 20261014 ZJH 留着（复检段再开时还在）
+    AssemblyDef reopened = got;                                              // 20261014 ZJH 再开复检段：那一项回到现有阶段，硬触发同步下拒
+    reopened.sections.bRecheck = true;
+    CHECK_FALSE(reopened.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("复检光")));
+}

@@ -180,6 +180,11 @@ struct AssemblyDef {
     QString productName() const;
     // 20261014 ZJH Q10c-T3 这个拍照阶段用的采集序列名（空 = 基本）
     QString acqSequenceOf(AsmShot eShot) const { return mapAcqSequences.value(static_cast<int>(eShot)); }
+    // 20261014 ZJH Q10c 评审 B-I2 / A-M6：这个定义有没有这个拍照阶段（核心段 → 拍目标 / 拍对象；复检段 → 复检；拾取段 → 拾取；标定走位恒有）
+    bool hasShot(AsmShot eShot) const;
+    // 20261014 ZJH Q10c 评审 B-I2 / A-M6：现有拍照阶段里设了的序列（拍照阶段 → 序列名）。关掉的工段留下的那一项不算——校验、装配期核、
+    // 向导汇总都只看它（留在定义里是记忆：工段再打开时还在），不让看不见的引用挡路
+    QMap<int, QString> liveAcqSequences() const;
     // 20261011 ZJH Q2a-T9 按位置名取位置（没有返回 nullptr）
     const AsmPosition* positionNamed(const QString& strName) const;
     // 20261013 ZJH Q9c-T2 各段生成没有（主干生成、动作能不能发、校验都从这四个问，裁定 Q9c-R1）

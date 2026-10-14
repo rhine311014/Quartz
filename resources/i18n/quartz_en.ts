@@ -68,6 +68,14 @@
             <translation>%1 is a trigger parameter (owned by the station trigger settings); a sequence cannot change it</translation>
         </message>
         <message>
+            <source>模拟相机</source>
+            <translation>simulated camera</translation>
+        </message>
+        <message>
+            <source>参数名「%1」是 MERLIC / HALCON 采集接口的写法，相机「%2」（%3）认不得：改成 %4</source>
+            <translation>Parameter name "%1" is written the MERLIC / HALCON acquisition interface way; camera "%2" (%3) does not understand it: change it to %4</translation>
+        </message>
+        <message>
             <source>pOut 为空</source>
             <translation>pOut is null</translation>
         </message>
@@ -112,6 +120,10 @@
             <translation>%1 has no device name</translation>
         </message>
         <message>
+            <source>%1：「%2」是方案里的 IO 设备、不是相机：把这条通道的 DeviceType 改成 Io，开关光源用 SetLight</source>
+            <translation>%1: "%2" is an IO device in the solution, not a camera: change this lane's DeviceType to Io and switch the light with SetLight</translation>
+        </message>
+        <message>
             <source>%1：相机「%2」不在方案里</source>
             <translation>%1: camera "%2" is not in the solution</translation>
         </message>
@@ -132,8 +144,8 @@
             <translation>%1: an IO lane cannot use parameter set "%2"</translation>
         </message>
         <message>
-            <source>%1：参数集「%2」在相机「%3」上没有</source>
-            <translation>%1: camera "%3" has no parameter set "%2"</translation>
+            <source>%1：参数集「%2」在相机「%3」上没有（参数集写在方案的 cameras.%3.paramSets 里）</source>
+            <translation>%1: camera "%3" has no parameter set "%2" (parameter sets are written in the solution's cameras.%3.paramSets)</translation>
         </message>
         <message>
             <source>%1：参数集「%2」里的 %3</source>
@@ -160,6 +172,10 @@
             <translation>%1: empty parameter name</translation>
         </message>
         <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
             <source>%1：延时 %2 ms 不在 0–%3</source>
             <translation>%1: delay %2 ms not within 0–%3</translation>
         </message>
@@ -174,6 +190,10 @@
         <message>
             <source>%1：光源通道 %2 不能为负</source>
             <translation>%1: light channel %2 cannot be negative</translation>
+        </message>
+        <message>
+            <source>%1：光源通道 %2 超出 IO 设备「%3」的光源路数 %4（通道从 0 起）</source>
+            <translation>%1: light channel %2 exceeds the %4 light channels of IO device "%3" (channels count from 0)</translation>
         </message>
         <message>
             <source>%1：亮度 %2 不在 0–%3</source>
@@ -4858,10 +4878,6 @@
             <translation>No such camera sync: %1</translation>
         </message>
         <message>
-            <source>拍照阶段用着采集序列：先在「采集序列」一行把各阶段改回基本，再切硬触发同步</source>
-            <translation>A shot uses an acquisition sequence: set every shot back to Basic in the "Acquisition sequence" row before switching to hardware sync</translation>
-        </message>
-        <message>
             <source>IO 设备「%1」不在方案里</source>
             <translation>IO device "%1" is not in the solution</translation>
         </message>
@@ -4926,6 +4942,14 @@
             <translation>, </translation>
         </message>
         <message>
+            <source>%1用着采集序列：先在「采集序列」一行把它们改回基本，再切硬触发同步</source>
+            <translation>%1 use acquisition sequences: set them back to Basic in the "Acquisition sequence" row first, then switch to hardware sync</translation>
+        </message>
+        <message>
+            <source>方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本</source>
+            <translation>The solution has no acquisition sequence "%1": import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
+        </message>
+        <message>
             <source>方案里还没有相机：先在顶栏「设备」里加相机</source>
             <translation>The solution has no camera yet: add one under "Devices" in the top bar first</translation>
         </message>
@@ -4964,6 +4988,14 @@
         <message>
             <source>机器人请求</source>
             <translation>Robot request</translation>
+        </message>
+        <message>
+            <source>%1用的采集序列「%2」不在方案里：在设备窗口「采集序列」页导入，或改回基本</source>
+            <translation>Acquisition sequence "%2" used by %1 is not in the solution: import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
+        </message>
+        <message>
+            <source>%1用的采集序列「%2」有问题：%3</source>
+            <translation>Acquisition sequence "%2" used by %1 has a problem: %3</translation>
         </message>
         <message>
             <source>硬触发同步的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台</source>
@@ -5119,6 +5151,14 @@
         <message>
             <source>装配工位「%1」的%2：%3</source>
             <translation>Assembly station "%1", %2: %3</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的%2用的采集序列「%3」里有相机「%4」的通道，但它不是这个装配工位的拍照位置用的相机（序列每拍会去戳它、改它的参数）：删掉这条通道或换一条序列</source>
+            <translation>Assembly station "%1", %2: acquisition sequence "%3" has a lane for camera "%4", which no snap position of this assembly station uses (the sequence would fire it and change its parameters every snap): remove that lane or use another sequence</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的%2用的采集序列「%3」里没有叫「%4」的图：这个位置取相机「%5」通道的第一张「%6」</source>
+            <translation>Assembly station "%1", %2: acquisition sequence "%3" has no image called "%4": this position takes the first image "%6" of camera "%5"'s lane</translation>
         </message>
         <message>
             <source>装配工位「%1」的仿真平台起始位姿转不到：%2</source>
@@ -14079,6 +14119,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The image source of station "%1" produced no frame</translation>
         </message>
         <message>
+            <source>工位「%1」没来得及取走它那一张（%2），撤掉不让它拿到下一张图</source>
+            <translation>Station "%1" did not take its image (%2) in time; it is disarmed so it cannot get the next image</translation>
+        </message>
+        <message>
             <source>采集序列「%1」没拍到这一张（%2）：%3</source>
             <translation>Acquisition sequence "%1" did not reach this image (%2): %3</translation>
         </message>
@@ -20886,6 +20930,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>No changes</translation>
         </message>
         <message>
+            <source>相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.&lt;相机&gt;.paramSets 里，这里只看）</source>
+            <translation>Camera parameter sets (referenced by a sequence lane's AlternativeParameterSet; written in the solution's cameras.&lt;camera&gt;.paramSets, read-only here)</translation>
+        </message>
+        <message>
+            <source>参数集</source>
+            <translation>Parameter set</translation>
+        </message>
+        <message>
             <source>%1 个问题：%2</source>
             <translation>%1 problem(s): %2</translation>
         </message>
@@ -20982,6 +21034,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>The solution has no acquisition sequences yet</translation>
         </message>
         <message>
+            <source>导入采集序列要「设备设置」权限</source>
+            <translation>Importing acquisition sequences needs the "Device Settings" permission</translation>
+        </message>
+        <message>
             <source>导入采集序列</source>
             <translation>Import acquisition sequence</translation>
         </message>
@@ -20992,6 +21048,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>覆盖采集序列</source>
             <translation>Overwrite acquisition sequence</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：等它做完再导入（采集序列「%2」被装配工位「%3」引用着，导入要重装）</source>
+            <translation>Assembly station "%1" is running an action: import after it finishes (acquisition sequence "%2" is used by assembly station "%3"; importing it reassembles)</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」被装配工位「%2」引用着，这份文件有问题：%3——没有导入（先改好文件，或先让装配工位改用别的序列）</source>
+            <translation>Acquisition sequence "%1" is used by assembly station "%2" and this file has a problem: %3 — not imported (fix the file first, or switch the assembly station to another sequence first)</translation>
         </message>
         <message>
             <source>方案里已有采集序列「%1」，用这份文件覆盖？</source>
@@ -21010,12 +21074,32 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Import failed: %1</translation>
         </message>
         <message>
+            <source>方案里已有采集序列「%1」，装配工位「%2」正在用它，覆盖后立即重装（产线会停一下）。用这份文件覆盖？</source>
+            <translation>The solution already has acquisition sequence "%1" and assembly station "%2" is using it; overwriting reassembles at once (the line stops briefly). Overwrite it with this file?</translation>
+        </message>
+        <message>
+            <source>采集序列「%1」与方案里的一样，没有改动</source>
+            <translation>Acquisition sequence "%1" is the same as in the solution; nothing changed</translation>
+        </message>
+        <message>
             <source>已导入采集序列「%1」</source>
             <translation>Imported acquisition sequence "%1"</translation>
         </message>
         <message>
             <source>已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）</source>
             <translation>Imported acquisition sequence "%1", but it has %2 problem(s) (hover the state column for the reasons)</translation>
+        </message>
+        <message>
+            <source>导入采集序列「%1」后重装失败：%2；已退回原内容，运行已恢复</source>
+            <translation>Reassembling after importing acquisition sequence "%1" failed: %2; the old content is back and the run is restored</translation>
+        </message>
+        <message>
+            <source>导入采集序列「%1」后重装失败：%2；已退回原内容，但重装也失败了：%3</source>
+            <translation>Reassembling after importing acquisition sequence "%1" failed: %2; the old content is back, but reassembling failed too: %3</translation>
+        </message>
+        <message>
+            <source>；装配工位「%1」已重装</source>
+            <translation>; assembly station "%1" reassembled</translation>
         </message>
         <message>
             <source>重装失败</source>

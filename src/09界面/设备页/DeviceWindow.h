@@ -58,6 +58,10 @@ struct DeviceHooks {
     std::function<bool(const QString& strDevice, IoSnapshot* pOut, QString* pErr)> fnIoSnapshot;
     std::function<bool(const QString& strDevice, int nLine, bool bOn, QString* pErr)> fnIoWrite;
     std::function<bool(const QString& strDevice, int nChannel, int nLevel, QString* pErr)> fnIoLight;
+    // 20261014 ZJH Q10c 评审 B-I3b：动作进行中的装配工位（空 = 没有）——导入被装配工位引用的采集序列要重装，动作进行中不导（重装会中止它）
+    std::function<QString()> fnAsmBusy;
+    // 20261014 ZJH Q10c 评审 B-I4：装配好的 IO 设备 → 光源路数（采集序列列表核光源通道上限；不知道 = 不在表里或 −1）
+    std::function<QMap<QString, int>()> fnIoLightCounts;
 };
 
 class DeviceWindow : public QWidget {
@@ -114,8 +118,11 @@ public:
     bool importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite);
     QTableWidget* acqTable() const { return m_pAcqTable; }   // 20261014 ZJH 列表（用例读行）
     QString acqStatusText() const;                           // 20261014 ZJH 页脚的字（用例核导入结果）
+    QStringList acqParamSetRowsForTest() const;              // 20261014 ZJH 评审 B-I5：参数集表的行（「相机|集|参数」）
 private:
-    bool importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite);   // 20261014 ZJH 导入的实际一步
+    // 20261014 ZJH 导入的实际一步。fnAskOverwrite(问话) = 重名时问要不要覆盖（问话里点名正在用它的装配工位）
+    bool importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite);
+    QMap<QString, int> ioLightCounts() const;   // 20261014 ZJH 评审 B-I4：装配好的 IO 设备的光源路数（没接钩子 = 空）
     // ---- 公用 ----
     bool canEdit() const;                     // 当前用户有「设备设置」权限
     bool rebuildNow();   // 20261004 ZJH 直接重装（原 askRebuild 先问「现在重建？」，改了就生效之后不问）、保持原运行态；失败弹框；返回是否重装成功
@@ -168,6 +175,7 @@ private:
     QTableWidget*                m_pAcqTable = nullptr;     // 列表：名字 / 通道 / 图像 / 状态
     QPushButton*                 m_pBtnAcqImport = nullptr; // 「导入 .seq 文件…」
     QLabel*                      m_pLblAcq = nullptr;       // 页脚（导入结果、出错）
+    QTableWidget*                m_pParamSetTable = nullptr;   // 20261014 ZJH Q10c 评审 B-I5：相机参数集（只读：相机 / 参数集 / 参数）
 };
 
 }

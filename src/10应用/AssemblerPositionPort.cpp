@@ -981,7 +981,41 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         seqIn.nTotalTimeoutMs = nDelayMs + nTimeoutMs * std::max(1, nImages) + std::max(kSliceMs, opts.nLockWaitMs);
         seqIn.fnHalt = [this] { return m_bClosing.load(); };   // 20261014 ZJH 正在关门 = 收场
         // 20261014 ZJH 每张图戳之前：给取这张图（这台相机、这个图像名）的组上膛 + 顺带上膛；上膛失败的组各自记失败，相机照戳（同相机别的组还要这一帧）
+        // 20261014 ZJH 评审 A-I1：撤膛（fnTriggerFail）会改端口共享的 setCut，通道线程上调它要进锁（几台相机的通道同时跑）
+        const auto fnFailLocked = [&](int g, align::PosSnapStatus e, const QString& s) {
+            QMutexLocker lock(&mutexArm);   // 20261014 ZJH 与上膛记账同一把锁（fnTriggerFail 自己不拿它）
+            fnTriggerFail(g, e, s);   // 20261014 ZJH 撤膛、记失败
+        };
+        // 20261014 ZJH 评审 A-I1：同一台相机拍下一张之前，等前一张上膛的组（含顺带上膛的记录工位）都认领到帧——帧进了工位队列不等于被认领，
+        // 工位线程一落后（应用待改参数、还在发布上一轮），前一张会被队列过期或挤掉、它认领到后一张图且照常报成功。最多等一个等帧上限、片间看停止与关门；
+        // 等不到就撤它的膛并点名（不让它拿到下一张图）
+        const auto fnSettlePrevious = [&](const QString& strCam, const QString& strImage) {
+            const qint64 nUntilUs = foundation::nowUs() + static_cast<qint64>(nTimeoutMs) * 1000;   // 20261014 ZJH 最多等到这一刻
+            for (auto it = mapGroupImage.cbegin(); it != mapGroupImage.cend(); ++it) {   // 20261014 ZJH 逐个组（组下标 → 图像名）
+                Group& grp = vecGroups[it.key()];   // 20261014 ZJH 这台相机前面几张图的组（上膛了、没失败）
+                if (grp.strCamera != strCam || it.value() == strImage || !grp.bArmed || grp.bFailed) continue;   // 20261014 ZJH 别的相机 / 就是这张 / 没上膛 / 已失败：不用等
+                const auto fnPending = [&grp]() {   // 20261014 ZJH 它或它顺带上膛的工位还在等帧
+                    if (grp.pRunner->requestAwaitingFrame(grp.req.nReqId)) return true;   // 20261014 ZJH 位置工位还在等帧
+                    for (const auto& side : grp.vecSide) {   // 20261014 ZJH 顺带上膛的记录工位
+                        if (side.first->requestAwaitingFrame(side.second)) return true;   // 20261014 ZJH 还在等帧
+                    }
+                    return false;   // 20261014 ZJH 都认领了
+                };
+                int nSpin = 0;   // 20261014 ZJH 先让出 CPU 转几百次（认领通常在帧到之后几十微秒内），再一毫秒一看
+                while (fnPending() && foundation::nowUs() < nUntilUs && !bStop.load() && !m_bClosing.load()) {   // 20261014 ZJH 没认领、没到时限、没停、没关门：接着等
+                    if (++nSpin < 500) QThread::yieldCurrentThread();   // 20261014 ZJH 前几百次让出 CPU
+                    else QThread::msleep(1);   // 20261014 ZJH 之后一毫秒一看
+                }
+                if (fnPending()) {   // 20261014 ZJH 还没认领：撤膛并点名（停止 / 关门按中止报）
+                    const bool bCut = bStop.load() || m_bClosing.load();   // 20261014 ZJH 停止 / 关门
+                    fnFailLocked(it.key(), bCut ? align::PosSnapStatus::Aborted : align::PosSnapStatus::Timeout,   // 20261014 ZJH 撤膛：停止 / 关门按中止，否则按超时
+                                 QCoreApplication::translate("quartz::app::AssemblerPositionPort", "工位「%1」没来得及取走它那一张（%2），撤掉不让它拿到下一张图")   // 20261014 ZJH 点名工位与图
+                                     .arg(grp.strStation, it.value().isEmpty() ? QCoreApplication::translate("quartz::app::AssemblerPositionPort", "基本一张") : it.value()));   // 20261014 ZJH 空图名 = 基本那一张
+                }
+            }
+        };
         seqIn.fnBeforeAcquire = [&](const QString& strCam, const QString& strImage, QString*) {
+            fnSettlePrevious(strCam, strImage);   // 20261014 ZJH 评审 A-I1：前一张先认领完
             for (auto it = mapGroupImage.cbegin(); it != mapGroupImage.cend(); ++it) {
                 Group& grp = vecGroups[it.key()];   // 20261014 ZJH 组（每台相机的组只在它那条通道的线程上碰）
                 if (grp.strCamera != strCam || it.value() != strImage || grp.bFailed || grp.bArmed) continue;
@@ -993,7 +1027,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         AssemblerAcqDevices dev(pAsm, opts.nLockWaitMs);   // 20261014 ZJH 此刻的装配器（读锁里有效）
         const AcqRunResult seqRes = m_acqRunner.run(&dev, seqIn, bStop);   // 20261014 ZJH 执行（阻塞到全部通道收尾含回滚）
         if (!seqRes.lstRollbackErrs.isEmpty()) {
-            QZ_LOGW(kLogTag, QStringLiteral("采集序列「%1」回滚没回全：%2").arg(strSeq, seqRes.lstRollbackErrs.join(QStringLiteral("；"))));   // i18n: skip（日志）
+            // 20261014 ZJH 评审 B-m3：回滚没回全记错误（相机可能停在序列的参数上）；执行器留着下一次开跑前补写（设备还停在序列的值才补）
+            QZ_LOGE(kLogTag, QStringLiteral("采集序列「%1」回滚没回全（下一次开跑前补写）：%2").arg(strSeq, seqRes.lstRollbackErrs.join(QStringLiteral("；"))));   // i18n: skip（日志）
         }
         QHash<QPair<QString, QString>, AcqImageResult> mapImg;   // 20261014 ZJH（相机, 图像名）→ 这张图的结果
         for (const AcqImageResult& img : seqRes.vecImages) {
@@ -1012,7 +1047,9 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             }
             const AcqImageResult img = mapImg.value(qMakePair(grp.strCamera, it.value()));   // 20261014 ZJH 这张图
             if (img.nTrigUs > 0) grp.nTrigUs = img.nTrigUs;   // 20261014 ZJH 被戳时刻取它那张图的（裁定 Q10c-R12）
-            if (!img.bOk) {                     // 20261014 ZJH 戳了没出帧 = 超时；没戳出去 = 没在采集
+            if (!img.bOk && img.bReleased) {    // 20261014 ZJH 评审 A-M3：别的通道失败 / 被停 / 截止连带的——报整次的原因，停止 / 关门按中止
+                fnTriggerFail(it.key(), (bStop.load() || m_bClosing.load()) ? align::PosSnapStatus::Aborted : align::PosSnapStatus::Rejected, seqRes.strErr);   // 20261014 ZJH 报整次的原因（真正失败的那条通道）
+            } else if (!img.bOk) {              // 20261014 ZJH 这张自己没成：戳了没出帧 = 超时；没戳出去 = 没在采集
                 fnTriggerFail(it.key(), img.nTrigUs > 0 ? align::PosSnapStatus::Timeout : align::PosSnapStatus::NotReady,
                               img.strErr.isEmpty() ? seqRes.strErr : img.strErr);
             }

@@ -685,6 +685,11 @@ namespace quartz::vision {
 
 // ======================= 20261005 ZJH BV 对位 P1-4A：按请求跑一轮 =======================
 
+bool StationRunner::requestAwaitingFrame(quint64 nReqId) {
+    QMutexLocker reqLock(&m_reqMutex);                                   // 20261014 ZJH Q10c 评审 A-I1：与上膛、认领、撤销同一把锁
+    return m_optArmed.has_value() && m_optArmed->req.nReqId == nReqId;   // 20261014 ZJH 还在上膛表里 = 还没认领到帧
+}
+
 bool StationRunner::requestRun(const RunRequest& req, RunReplyFn fnReply, QString* pErr) {
     // 20261005 ZJH 闸门一：与 softTrigger 同款——中毒（下面要取锁，可能永远拿不到）、没在跑、不是等外部触发的工位
     if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }   // 20261005 ZJH 中毒：拒

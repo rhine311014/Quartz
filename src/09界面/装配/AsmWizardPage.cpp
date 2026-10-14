@@ -954,6 +954,14 @@ void AsmWizardPage::solutionChanged() {
     QTimer::singleShot(0, this, &AsmWizardPage::doSolutionChanged);
 }
 
+// 20261014 ZJH 方案里的设备 / 序列候选变了：重取候选、刷相关几行（见头文件）
+void AsmWizardPage::contextChanged() {
+    loadIoDevices();   // 20261014 ZJH Q10c 评审 B-m4：IO 设备、输出路数、采集序列与问题
+    syncSyncRow();     // 20261014 ZJH 相机同步一行（设备候选）
+    syncAcqRow();      // 20261014 ZJH 采集序列一行（候选与灰）
+    syncStep1Problem();   // 20261014 ZJH 第 1 步原因行（序列可不可用）
+}
+
 void AsmWizardPage::doSolutionChanged() {
     m_bReloadQueued = false;
     if (!m_model.created()) {

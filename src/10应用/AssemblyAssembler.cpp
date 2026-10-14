@@ -20,6 +20,8 @@
 #include <QCoreApplication>       // QCoreApplication::translate：报错在产生处翻译
 #include <QJsonArray>             // 20261011 ZJH Q2e 评审 I2：读 comm 段的通道表
 #include <QElapsedTimer>          // 拆之前等在跑的动作收尾
+#include <QHash>                  // 20261014 ZJH Q10c 评审 B-I7：相机 → 通道里的图像名
+#include <QSet>                   // 20261014 ZJH Q10c 评审 A-M5：本工位的拍照相机
 #include <QThread>
 
 namespace quartz::app {
@@ -218,20 +220,56 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             }
         }
         // 20261014 ZJH Q10c-T3 ②b 采集序列（裁定 Q10c-R5）：拍照阶段引用的序列要在方案里且可用（同 MERLIC「引用了有问题的序列，准备配方失败」）；
-        // 硬触发同步下不许用已在 validate 里拒（R7）。几个装配工位引用同一条只取一次模板
-        for (auto it = pSlot->def.mapAcqSequences.cbegin(); it != pSlot->def.mapAcqSequences.cend(); ++it) {
-            if (it.value().isEmpty() || mapAcq.contains(it.value())) continue;   // 20261014 ZJH 没设 / 已取过
-            AcqRunInput in;                                                      // 20261014 ZJH 模板
-            if (!acqRunInputOf(sol, it.value(), &in, &strErr)) {
-                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2：%3")
-                                      .arg(st.strName, assembly::shotText(static_cast<assembly::AsmShot>(it.key())), strErr));
+        // 硬触发同步下不许用已在 validate 里拒（R7）。几个装配工位引用同一条只取一次模板。
+        // 20261014 ZJH 评审 B-I2：只核现有的拍照阶段（关掉的工段留下的那一项不挡）；B-I4：带装配好的 IO 设备的光源路数核通道上限；
+        // A-M5：序列里的相机通道都要是这个装配工位的拍照位置用的相机（不然每拍去戳、改一台别人的相机）；B-I7：位置名对不上序列里的图像名时出告警
+        QMap<QString, int> mapIoLights;   // 20261014 ZJH IO 设备 → 光源路数（装配好的才有）
+        for (const QString& strDev : sol.ioDeviceNames()) {   // 20261014 ZJH 方案里的 IO 设备
+            vision::IoDevice* pIo = sa.ioDevice(strDev);   // 20261014 ZJH 装配好的那台
+            mapIoLights.insert(strDev, pIo ? pIo->lightCount() : -1);   // 20261014 ZJH 没装配上 = 不知道
+        }
+        QSet<QString> setPosCams;         // 20261014 ZJH 这个装配工位的拍照位置用的相机
+        for (const assembly::AsmPosition& p : pSlot->def.vecPositions) setPosCams.insert(p.strCamera);   // 20261014 ZJH 逐个位置收相机
+        QStringList lstSeqWarn;           // 20261014 ZJH 图像名对不上的告警
+        const QMap<int, QString> mapLive = pSlot->def.liveAcqSequences();   // 20261014 ZJH 现有拍照阶段用的序列
+        for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) {   // 20261014 ZJH 逐个阶段
+            const auto eShot = static_cast<assembly::AsmShot>(it.key());   // 20261014 ZJH 拍照阶段
+            const QString strShot = assembly::shotText(eShot);             // 20261014 ZJH 给人看
+            AcqRunInput in;                                                // 20261014 ZJH 模板
+            if (!acqRunInputOf(sol, it.value(), &in, &strErr, mapIoLights)) {   // 20261014 ZJH 不可用（没有 / 读不出 / 有问题，含光源路数）
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2：%3").arg(st.strName, strShot, strErr));   // 20261014 ZJH 点名工位、阶段与原因：装配失败
             }
-            mapAcq.insert(it.value(), in);
+            QHash<QString, QStringList> mapLaneImages;   // 20261014 ZJH 相机 → 它通道里的图像名
+            for (const vision::AcqLane& lane : in.seq.vecLanes) {   // 20261014 ZJH 逐条通道
+                if (lane.eDevice != vision::AcqDeviceType::ImageSource) continue;   // 20261014 ZJH IO 通道不出图
+                if (!setPosCams.contains(lane.strDevice)) {                       // 20261014 ZJH A-M5：不是本工位的拍照相机
+                    return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2用的采集序列「%3」里有相机「%4」的通道，"   // 20261014 ZJH 点名工位、阶段、序列与相机，给出路
+                                                                                       "但它不是这个装配工位的拍照位置用的相机（序列每拍会去戳它、改它的参数）：删掉这条通道或换一条序列")   // 20261014 ZJH （续上一行的文字）
+                                          .arg(st.strName, strShot, it.value(), lane.strDevice));   // 20261014 ZJH %1 工位、%2 阶段、%3 序列、%4 相机
+                }
+                QStringList& lst = mapLaneImages[lane.strDevice];   // 20261014 ZJH 这台相机的图像名
+                for (const vision::AcqAction& a : lane.vecActions) {   // 20261014 ZJH 逐个动作
+                    if (a.eType == vision::AcqActionType::AcquireImage) lst << a.strImage;   // 20261014 ZJH 只收采图动作的名字
+                }
+            }
+            // 20261014 ZJH B-I7：这一阶段拍的位置（拍目标 = 目标、拍对象 / 复检 = 对象、拾取 = 料、标定走位 = 全部）名字对不上通道里的图像名 → 告警（端口照取第一张、不拒）
+            for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {
+                const bool bShot = eShot == assembly::AsmShot::Calib   // 20261014 ZJH 这个位置在这一阶段拍不拍
+                                   || (eShot == assembly::AsmShot::Target && p.eRole == assembly::AsmRole::Target)   // 20261014 ZJH 拍目标：目标位置
+                                   || ((eShot == assembly::AsmShot::Object || eShot == assembly::AsmShot::Recheck) && p.eRole == assembly::AsmRole::Object)   // 20261014 ZJH 拍对象 / 复检：对象位置
+                                   || (eShot == assembly::AsmShot::Pick && p.eRole == assembly::AsmRole::Part);   // 20261014 ZJH 拾取：料位置
+                const QStringList lstImgs = mapLaneImages.value(p.strCamera);   // 20261014 ZJH 这台相机的图（没有通道 = 基本拍一张，不用对名字）
+                if (!bShot || lstImgs.isEmpty() || lstImgs.contains(p.strName)) continue;   // 20261014 ZJH 不拍 / 基本拍 / 名字对得上：不告警
+                lstSeqWarn << QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的%2用的采集序列「%3」里没有叫「%4」的图：这个位置取相机「%5」通道的第一张「%6」")   // 20261014 ZJH 点名工位、阶段、序列、位置与实际取的那张
+                                  .arg(st.strName, strShot, it.value(), p.strName, p.strCamera, lstImgs.first());   // 20261014 ZJH %1 工位 … %6 第一张图名
+            }
+            if (!mapAcq.contains(it.value())) mapAcq.insert(it.value(), in);   // 20261014 ZJH 几个装配工位引用同一条只存一次
         }
         // 20261010 ZJH ③ 运行时：引擎变量（当前品种）与标定
         pSlot->pRt = std::make_shared<assembly::AsmRuntime>(st.strName, pSlot->def, dataDirOf(st.strName));
         QStringList lstWarn;
         pSlot->pRt->open(&lstWarn);
+        lstWarn << lstSeqWarn;   // 20261014 ZJH Q10c 评审 B-I7：序列的图像名对不上（阶段板显示）
         m_lstWarn << lstWarn;
         if (!lstWarn.isEmpty()) m_mapWarn.insert(st.strName, lstWarn);   // 20261011 ZJH Q2a-T8 按工位记一份（阶段板显示）
         pSlot->pRt->setPositionPort(&m_port);

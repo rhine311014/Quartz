@@ -1606,6 +1606,16 @@ int main(int argc, char* argv[]) {
         vecAll += gcam.enumerate();
         return vecAll;
     };
+    // 20261014 ZJH Q10c 评审 B-I3b / B-I4：设备窗口导入采集序列——动作进行中的装配工位、装配好的 IO 设备的光源路数
+    devHooks.fnAsmBusy = [&asmAsm] { return asmAsm.busyStation(); };
+    devHooks.fnIoLightCounts = [&solution, &assembler] {   // 20261014 ZJH 设备窗口核序列的光源通道上限
+        QMap<QString, int> map;   // 20261014 ZJH 设备 → 光源路数
+        for (const QString& strDev : solution.ioDeviceNames()) {   // 20261014 ZJH 方案里的 IO 设备
+            quartz::vision::IoDevice* pIo = assembler.ioDevice(strDev);   // 20261014 ZJH 装配好的那台
+            map.insert(strDev, pIo ? pIo->lightCount() : -1);   // 20261014 ZJH 没装配上 = −1（不知道，不核）
+        }
+        return map;   // 20261014 ZJH 交回
+    };
     devHooks.fnCameraState = [&assembler](const QString& strCam) {
         if (!assembler.camera(strCam)) return QString();   // 没装配
         for (const quartz::vision::CameraStats& cs : assembler.collectStats().cameras) if (cs.strName == strCam) return cs.strState;
@@ -1935,9 +1945,14 @@ int main(int argc, char* argv[]) {
         wizHooks.fnTextChannels = [&solution] { return quartz::app::asmTextChannels(solution.comm); };
         wizHooks.fnIoDevices = [&solution] { return solution.ioDeviceNames(); };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
         // 20261014 ZJH Q10c-T4 采集序列与各自的问题（向导「采集序列」一行灰掉不可用的并说原因）
-        wizHooks.fnAcqSequences = [&solution] {
+        wizHooks.fnAcqSequences = [&solution, &assembler] {
+            QMap<QString, int> mapLights;     // 20261014 ZJH Q10c 评审 B-I4：装配好的 IO 设备的光源路数（核光源通道上限，与装配期同一口径）
+            for (const QString& strDev : solution.ioDeviceNames()) {   // 20261014 ZJH 方案里的 IO 设备
+                quartz::vision::IoDevice* pIo = assembler.ioDevice(strDev);   // 20261014 ZJH 装配好的那台
+                mapLights.insert(strDev, pIo ? pIo->lightCount() : -1);   // 20261014 ZJH 没装配上 = −1（不知道，不核）
+            }
             QMap<QString, QStringList> map;   // 20261014 ZJH 序列名 → 问题
-            for (const QString& strName : quartz::vision::acqSequenceNames(solution)) map.insert(strName, quartz::vision::acqSequenceProblemsIn(solution, strName));
+            for (const QString& strName : quartz::vision::acqSequenceNames(solution)) map.insert(strName, quartz::vision::acqSequenceProblemsIn(solution, strName, mapLights));   // 20261014 ZJH 每条序列带上问题（含光源路数）
             return map;
         };
         // 20261014 ZJH Q10a 评审 B-S1：装配好的 IO 设备的输出路数（向导当场核同步线号；没装配上的给 −1 = 不知道）
@@ -2054,6 +2069,8 @@ int main(int argc, char* argv[]) {
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
         pWizard->setHooks(wizHooks);
         window.setAsmWizardPage(pWizard);
+        // 20261014 ZJH Q10c 评审 B-m4：设备窗口导入了序列 / 改了方案：向导的候选跟上（只重取候选，不读回草稿）
+        QObject::connect(&deviceWin, &quartz::ui::DeviceWindow::solutionEdited, pWizard, [pWizard] { pWizard->contextChanged(); });
     }
     // 20261012 ZJH Q6-T7 精度体检：接线（作业钩子接装配器、装配组合根、标定与资产目录；拆工位前先停体检）→ 页面控制器 → 调机态第四页。
     // 声明顺序即析构倒序：控制器（含作业线程）先于接线析构，接线先于装配器 / 装配组合根析构（摘掉拆工位钩子）

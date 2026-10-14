@@ -153,9 +153,16 @@ TEST_CASE("AcqSequence: MERLIC three-lane sample is valid and does not deadlock"
     const AcqSequence seq = parsed(obj(s_pszMerlicThree));            // 20261014 ZJH 手册样例（补逗号）
     AcqCheckContext ctx;                                              // 20261014 ZJH 三台「图像源」（光源在 MERLIC 里也算图像源）
     ctx.lstCameras = {QStringLiteral("TopCamera"), QStringLiteral("SideCamera"), QStringLiteral("Light")};
+    for (const QString& strCam : ctx.lstCameras) ctx.mapCameraBrand.insert(strCam, QStringLiteral("GenICam"));   // 20261014 ZJH 评审 B-I6：MERLIC 的 [Consumer]exposure 走 HALCON 采集接口才认
     const QStringList lst = acqSequenceProblems(seq, ctx);            // 20261014 ZJH 校验
     INFO(lst.join(QStringLiteral(" | ")).toStdString());
     CHECK(lst.isEmpty());                                             // 20261014 ZJH 手册样例可用
+    ctx.mapCameraBrand.insert(QStringLiteral("TopCamera"), QStringLiteral("Hik"));   // 20261014 ZJH 换成海康：认不得 [Consumer]exposure，点名该写的 SFNC 名
+    const QStringList lstHik = acqSequenceProblems(seq, ctx);
+    INFO(lstHik.join(QStringLiteral(" | ")).toStdString());
+    CHECK(lstHik.size() == 1);
+    CHECK(hasProblem(lstHik, QStringLiteral("ExposureTime")));
+    CHECK(hasProblem(lstHik, QStringLiteral("Hik")));
     QString strWhy;                                                   // 20261014 ZJH 死锁原因
     CHECK_FALSE(acqBarrierDeadlock(seq, &strWhy));                    // 20261014 ZJH 三道屏障按序放得开
 }
@@ -424,4 +431,95 @@ TEST_CASE("AcqSequence: solution acquisition section round-trips and old solutio
     CHECK(ctx.lstCameras == QStringList{QStringLiteral("Cam1"), QStringLiteral("Cam2")});
     CHECK(ctx.mapParamSets.value(QStringLiteral("Cam1")).value(QStringLiteral("Back")) == QStringList{QStringLiteral("ExposureTime")});
     CHECK(ctx.lstIoDevices == QStringList{QStringLiteral("IO1")});
+}
+
+TEST_CASE("AcqSequence: MERLIC style parameter names map to SFNC; trigger ones refused everywhere; an IO device written as a camera gets a hint") {
+    CHECK(acqSfncNameOf(QStringLiteral("[Consumer]exposure")) == QStringLiteral("ExposureTime"));   // 20261014 ZJH 评审 B-I6 EasyParams
+    CHECK(acqSfncNameOf(QStringLiteral("[Consumer]trigger_delay")) == QStringLiteral("TriggerDelay"));
+    CHECK(acqSfncNameOf(QStringLiteral("[Device]TriggerMode")) == QStringLiteral("TriggerMode"));   // 20261014 ZJH 别的模块：去前缀
+    CHECK(acqSfncNameOf(QStringLiteral("Gain")) == QStringLiteral("Gain"));                         // 20261014 ZJH 普通写法原样
+    CHECK(acqSfncNameOf(QStringLiteral("[Consumer")) == QStringLiteral("[Consumer"));               // 20261014 ZJH 括号不成对原样
+    bool bPrefixed = false;
+    acqSfncNameOf(QStringLiteral("[Consumer]gain"), &bPrefixed);
+    CHECK(bPrefixed);
+    AcqCheckContext ctx = ctxBasic();                                      // 20261014 ZJH Cam1 / Cam2 / IO1
+    ctx.mapCameraBrand.insert(QStringLiteral("Cam1"), QStringLiteral("GenICam"));   // 20261014 ZJH Cam1 走 HALCON 采集接口
+    ctx.mapCameraBrand.insert(QStringLiteral("Cam2"), QStringLiteral("Hik"));       // 20261014 ZJH Cam2 是海康插件
+    ctx.mapParamSets[QStringLiteral("Cam1")][QStringLiteral("Trig")] = {QStringLiteral("[Consumer]trigger")};   // 20261014 ZJH 参数集里的触发参数
+    const AcqSequence seq = parsed(obj(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "Cam1", "AlternativeParameterSet": "Trig", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "[Consumer]exposure", "ParameterValue": 200}},
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "[Consumer]trigger", "ParameterValue": "on"}},
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "[Device]TriggerMode", "ParameterValue": "On"}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "Cam2", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "[Consumer]gain", "ParameterValue": 2}},
+            {"Type": "AcquireImage", "Attributes": {"ImageName": "B"}}]},
+        {"DeviceType": "ImageSource", "DeviceId": "IO1", "Actions": [
+            {"Type": "SetParameter", "Attributes": {"ParameterName": "Light", "ParameterValue": "On"}}]}]})"));
+    const QStringList lst = acqSequenceProblems(seq, ctx);                 // 20261014 ZJH 校验
+    INFO(lst.join(QStringLiteral(" | ")).toStdString());
+    CHECK(lst.size() == 5);                                                // 20261014 ZJH 集里的触发、两个触发写法、海康认不得、IO 设备写成相机；GenICam 的曝光可用
+    CHECK(hasProblem(lst, QStringLiteral("[Consumer]trigger 是触发参数")));
+    CHECK(hasProblem(lst, QStringLiteral("[Device]TriggerMode 是触发参数")));
+    CHECK(hasProblem(lst, QStringLiteral("改成 Gain")));                    // 20261014 ZJH 海康：点名该写的名字
+    CHECK(hasProblem(lst, QStringLiteral("DeviceType 改成 Io")));            // 20261014 ZJH 光源写成相机：说怎么改
+    CHECK_FALSE(hasProblem(lst, QStringLiteral("[Consumer]exposure")));     // 20261014 ZJH GenICam 相机的 EasyParams 照用
+}
+
+TEST_CASE("AcqSequence: light channel within the known light count of the IO device; unknown count not checked") {
+    const AcqSequence seq = parsed(obj(R"({"Lanes": [
+        {"DeviceType": "Io", "DeviceId": "IO1", "Actions": [
+            {"Type": "SetLight", "Attributes": {"Channel": 3, "Level": 100}},
+            {"Type": "SetLight", "Attributes": {"Channel": 4, "Level": 100}}]}]})"));
+    AcqCheckContext ctx = ctxBasic();                                      // 20261014 ZJH 不知道路数：只核负数
+    CHECK(acqSequenceProblems(seq, ctx).isEmpty());
+    ctx.mapIoLights.insert(QStringLiteral("IO1"), 4);                      // 20261014 ZJH 装配好的 IO1 有 4 路光源（0–3）
+    const QStringList lst = acqSequenceProblems(seq, ctx);
+    INFO(lst.join(QStringLiteral(" | ")).toStdString());
+    REQUIRE(lst.size() == 1);
+    CHECK(lst[0].contains(QStringLiteral("光源路数 4")));
+    CHECK(lst[0].contains(QStringLiteral("动作 2")));                       // 20261014 ZJH 点名第 2 个动作（通道 4）
+
+    Solution sol;                                                          // 20261014 ZJH 方案层同一口径（acqSequenceProblemsIn 带路数）
+    QString strErr;
+    QJsonObject jSol = obj(R"({"version": 1, "name": "l", "stations": [], "cameras": {}, "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}}})");
+    QJsonObject jSeqs;
+    jSeqs.insert(QStringLiteral("灯"), acqSequenceToJson(seq));
+    jSol.insert(QStringLiteral("acquisition"), QJsonObject{{QStringLiteral("sequences"), jSeqs}});
+    REQUIRE(sol.fromJson(jSol, &strErr));
+    CHECK(acqSequenceProblemsIn(sol, QStringLiteral("灯")).isEmpty());
+    CHECK(acqSequenceProblemsIn(sol, QStringLiteral("灯"), {{QStringLiteral("IO1"), 4}}).size() == 1);
+}
+
+TEST_CASE("AcqSequence: a numeric Version is written back as it was; null Version refused") {
+    const AcqSequence seqNum = parsed(obj(R"({"Version": 2.96, "Lanes": []})"));   // 20261014 ZJH 评审 A-M8：原来被格成 "3.0" 写回、再读被拒
+    const QJsonValue jv = acqSequenceToJson(seqNum).value(QStringLiteral("Version"));
+    CHECK(jv.isDouble());
+    CHECK(jv.toDouble() == 2.96);
+    CHECK(parsed(acqSequenceToJson(seqNum)).jvVersion.toDouble() == 2.96);   // 20261014 ZJH 再读照收
+    const AcqSequence seqTwo = parsed(obj(R"({"Version": 2, "Lanes": []})"));
+    CHECK(acqSequenceToJson(seqTwo).value(QStringLiteral("Version")).toDouble() == 2.0);   // 20261014 ZJH 数字 2 不改成字符串
+    CHECK(acqSequenceToJson(seqTwo).value(QStringLiteral("Version")).isDouble());
+    CHECK(parseError(obj(R"({"Version": null, "Lanes": []})")).find("Version") != std::string::npos);
+    CHECK(parseError(obj(R"({"Version": 3.0, "Lanes": []})")).find("3") != std::string::npos);
+}
+
+// 20261014 ZJH 评审 B-m1：相机与 IO 设备同名（方案里两个段各有一个「Dev」）不算同一台设备的两条通道；同名同种照样点名
+TEST_CASE("AcqSequence: a camera and an IO device with the same name are two devices; the same camera twice is still named") {
+    AcqCheckContext ctx = ctxBasic();
+    ctx.lstCameras << QStringLiteral("Dev");                               // 20261014 ZJH 相机 Dev
+    ctx.lstIoDevices << QStringLiteral("Dev");                             // 20261014 ZJH IO 设备也叫 Dev
+    const AcqSequence seq = parsed(obj(R"({"Lanes": [
+        {"DeviceType": "ImageSource", "DeviceId": "Dev", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "a"}}]},
+        {"DeviceType": "Io", "DeviceId": "Dev", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 100}}]}]})"));
+    QStringList lst = acqSequenceProblems(seq, ctx);
+    INFO(lst.join(QStringLiteral(" | ")).toStdString());
+    CHECK(lst.isEmpty());                                                  // 20261014 ZJH 两台设备，不重复
+    const AcqSequence seqTwice = parsed(obj(R"({"Lanes": [
+        {"DeviceType": "Io", "DeviceId": "Dev", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 0, "Level": 100}}]},
+        {"DeviceType": "Io", "DeviceId": "Dev", "Actions": [{"Type": "SetLight", "Attributes": {"Channel": 1, "Level": 100}}]}]})"));
+    lst = acqSequenceProblems(seqTwice, ctx);
+    REQUIRE(lst.size() == 1);                                              // 20261014 ZJH 同一台 IO 设备两条通道：点名
+    CHECK(lst.first().contains(QStringLiteral("同一台设备")));
 }

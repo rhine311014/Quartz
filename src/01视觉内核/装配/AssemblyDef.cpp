@@ -753,7 +753,8 @@ bool AssemblyDef::validate(QString* pErr) const {
         if (sync.nLine < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的输出线号不得为负（当前 %1）").arg(sync.nLine));
         if (sync.nPulseMs < 1 || sync.nPulseMs > 1000) return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步的脉宽要在 1–1000 ms（当前 %1）").arg(sync.nPulseMs));
         // 20261014 ZJH Q10c-T3（裁定 Q10c-R7）：采集序列只用于并行软触发——硬触发同步一个脉冲让线上全部相机曝光，与通道里逐张戳、改参数相冲
-        for (auto it = mapAcqSequences.constBegin(); it != mapAcqSequences.constEnd(); ++it) {
+        const QMap<int, QString> mapLive = liveAcqSequences();   // 20261014 ZJH Q10c 评审 B-I2：关掉的工段留下的那一项不挡
+        for (auto it = mapLive.constBegin(); it != mapLive.constEnd(); ++it) {   // 20261014 ZJH 逐个现有阶段的序列
             if (!it.value().isEmpty()) {
                 return fail(pErr, QCoreApplication::translate("AssemblyDef", "硬触发同步下不能用采集序列（%1 用了「%2」）：要用序列先把相机同步改回并行软触发")
                                       .arg(shotText(static_cast<AsmShot>(it.key())), it.value()));
@@ -1083,6 +1084,27 @@ bool AssemblyDef::hasCore() const { return strTemplate != kAsmTemplatePick; }   
 bool AssemblyDef::hasLoop() const { return strTemplate == kAsmTemplateGuide && sections.bLoop; }   // 20261013 ZJH Q9c-T2 贴装开环、只拾取没有
 bool AssemblyDef::hasRecheck() const { return hasCore() && sections.bRecheck; }                    // 20261013 ZJH Q9c-T2 复检跟着核心段
 bool AssemblyDef::hasPick() const { return strTemplate == kAsmTemplatePick || sections.bPick; }     // 20261013 ZJH Q9c-T2 只拾取恒有
+
+// 20261014 ZJH 这个拍照阶段在现在的模板 / 工段下有没有（见头文件）
+bool AssemblyDef::hasShot(AsmShot eShot) const {
+    switch (eShot) {   // 20261014 ZJH 按阶段问对应的工段
+    case AsmShot::Target:                    // 20261014 ZJH 拍目标 / 拍对象：核心段
+    case AsmShot::Object: return hasCore();   // 20261014 ZJH 只拾取没有核心段
+    case AsmShot::Recheck: return hasRecheck();   // 20261014 ZJH 复检段
+    case AsmShot::Pick: return hasPick();         // 20261014 ZJH 拾取段
+    case AsmShot::Calib: return true;             // 20261014 ZJH 标定走位恒有
+    }
+    return false;                                 // 20261014 ZJH 越界整数：没有
+}
+
+// 20261014 ZJH 现有拍照阶段用的序列（见头文件）：关掉的工段 / 换模板留下的不算
+QMap<int, QString> AssemblyDef::liveAcqSequences() const {
+    QMap<int, QString> map;                       // 20261014 ZJH 现有阶段里设了的
+    for (auto it = mapAcqSequences.cbegin(); it != mapAcqSequences.cend(); ++it) {   // 20261014 ZJH 逐个设了的阶段
+        if (!it.value().isEmpty() && hasShot(static_cast<AsmShot>(it.key()))) map.insert(it.key(), it.value());   // 20261014 ZJH 阶段还在
+    }
+    return map;                                   // 20261014 ZJH 交回
+}
 
 QVector<int> AssemblyDef::points() const {
     QVector<int> vec;   // 20261010 ZJH 点号

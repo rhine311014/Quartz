@@ -197,6 +197,9 @@ public:
     // 上膛之后才到的上一轮迟到帧照收，见 claimFrame）；
     // 跑完先回复、再照常 publish（运行画面、落盘、统计、IO 结果脉冲一样不少）
     bool requestRun(const RunRequest& req, RunReplyFn fnReply, QString* pErr);
+    // 20261014 ZJH Q10c 评审 A-I1：请求 nReqId 还在等帧吗（上膛了、还没认领到帧、也没被撤 / 判超时）。任意线程，请求锁里读。
+    // 采集序列同一台相机拍下一张之前，位置端口等前一张上膛的工位都认领了——不然工位线程一落后，前一张被队列过期或挤掉，它会认领到后一张图
+    bool requestAwaitingFrame(quint64 nReqId);
     // 20261005 ZJH 只调本工位的触发函数（相机 softTrigger 或文件来源的节拍器 tick）。配 bFire=false 的 requestRun 用：
     // 先给几个工位上膛、再逐个戳。没上膛（没在等帧）、没装触发函数、没在跑都返回假
     bool fireTrigger();

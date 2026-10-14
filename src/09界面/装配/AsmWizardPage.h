@@ -54,6 +54,8 @@ public:
     void enter(bool bNew);
     // 20261011 ZJH 方案变了（重铺之后宿主调）：建过的工位读回方案里那份，阶段板跟上；工位没了就回空白
     void solutionChanged();
+    // 20261014 ZJH Q10c 评审 B-m4：方案里的设备 / 序列候选变了（设备窗口导入了序列）：只重取候选、刷相关几行，不读回草稿
+    void contextChanged();
     bool inProgress() const;            // 建了、还没完成 / 删除
     QString progressName() const;       // 进行中的工位名（没有为空）
     const AsmWizardModel& model() const { return m_model; }

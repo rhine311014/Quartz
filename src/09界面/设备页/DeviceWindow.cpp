@@ -11,6 +11,7 @@
 #include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
 #include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
 #include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
+#include "Audit.h"                 // 20261014 ZJH Q10c 评审 B-I3a：导入后重装失败、退回原内容记审计
 
 #include <QCloseEvent>
 #include <QComboBox>
@@ -1077,6 +1078,18 @@ QWidget* DeviceWindow::buildAcqPage() {
     pBtnRow->addWidget(m_pBtnAcqImport);
     pBtnRow->addStretch(1);
     pLay->addLayout(pBtnRow);
+    // 20261014 ZJH Q10c 评审 B-I5：相机参数集只读列出——同序列，参数集写在方案文件里（cameras.<相机>.paramSets），这里只看
+    auto* pSetHint = new QLabel(tr("相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.<相机>.paramSets 里，这里只看）"), pPage);
+    pSetHint->setWordWrap(true);                             // 20261014 ZJH 窄窗口换行
+    pLay->addWidget(pSetHint);   // 20261014 ZJH 说明在表上方
+    m_pParamSetTable = new QTableWidget(0, 3, pPage);        // 20261014 ZJH 相机 / 参数集 / 参数
+    m_pParamSetTable->setHorizontalHeaderLabels({tr("相机"), tr("参数集"), tr("参数")});   // 20261014 ZJH 三列表头
+    m_pParamSetTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读
+    m_pParamSetTable->verticalHeader()->setVisible(false);   // 20261014 ZJH 不要行号
+    m_pParamSetTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261014 ZJH 不用自动列宽（逐项 setItem 时每次重量整列）；填完量一次
+    m_pParamSetTable->horizontalHeader()->setStretchLastSection(true);   // 20261014 ZJH 参数列吃掉余宽
+    m_pParamSetTable->setMaximumHeight(160);                 // 20261014 ZJH 参数集一般不多：不挤占序列表
+    pLay->addWidget(m_pParamSetTable);   // 20261014 ZJH 序列表下方
     m_pLblAcq = new QLabel(pPage);                           // 20261014 ZJH 页脚
     m_pLblAcq->setWordWrap(true);
     pLay->addWidget(m_pLblAcq);
@@ -1085,7 +1098,7 @@ QWidget* DeviceWindow::buildAcqPage() {
 
 void DeviceWindow::refreshAcqList() {
     if (!m_pAcqTable) return;                                // 20261014 ZJH 防御
-    const QVector<AcqSequenceRow> vecRows = acqSequenceRows(m_solution);   // 20261014 ZJH 方案里的序列
+    const QVector<AcqSequenceRow> vecRows = acqSequenceRows(m_solution, ioLightCounts());   // 20261014 ZJH 方案里的序列（评审 B-I4 带光源路数）
     m_pAcqTable->setRowCount(0);                             // 20261014 ZJH 整表重填（序列少，只在打开 / 导入时刷）
     m_pAcqTable->setRowCount(static_cast<int>(vecRows.size()));
     for (int i = 0; i < vecRows.size(); ++i) {               // 20261014 ZJH 逐行
@@ -1103,26 +1116,72 @@ void DeviceWindow::refreshAcqList() {
         }
     }
     m_pAcqTable->resizeColumnsToContents();                  // 20261014 ZJH 填完量一次
+    // 20261014 ZJH Q10c 评审 B-I5：参数集（相机按名字、集按名字；参数写「名=值」）
+    if (m_pParamSetTable) {
+        QVector<QStringList> vecSetRows;                      // 20261014 ZJH 行
+        for (auto it = m_solution.cameras.constBegin(); it != m_solution.cameras.constEnd(); ++it) {   // 20261014 ZJH 逐台相机（按名字）
+            const QJsonObject sets = it.value().toObject().value(QStringLiteral("paramSets")).toObject();   // 20261014 ZJH 这台相机的参数集
+            for (auto s = sets.constBegin(); s != sets.constEnd(); ++s) {   // 20261014 ZJH 逐个参数集（按集名）
+                QStringList lstKv;                            // 20261014 ZJH 名=值
+                const QJsonObject kv = s.value().toObject();   // 20261014 ZJH 集里的参数
+                for (auto p = kv.constBegin(); p != kv.constEnd(); ++p) lstKv << QStringLiteral("%1=%2").arg(p.key(), p.value().toVariant().toString());   // i18n: skip（参数名=值）
+                vecSetRows << QStringList{it.key(), s.key(), lstKv.join(QStringLiteral("  "))};   // 20261014 ZJH 一行：相机、集名、「名=值」
+            }
+        }
+        m_pParamSetTable->setRowCount(0);   // 20261014 ZJH 整表重填（只在打开 / 导入时刷）
+        m_pParamSetTable->setRowCount(static_cast<int>(vecSetRows.size()));   // 20261014 ZJH 行数
+        for (int r = 0; r < vecSetRows.size(); ++r) {   // 20261014 ZJH 逐行
+            for (int c = 0; c < 3; ++c) {   // 20261014 ZJH 逐列
+                auto* pItem = new QTableWidgetItem(vecSetRows[r].at(c));   // 20261014 ZJH 单元格（表接管）
+                pItem->setToolTip(vecSetRows[r].at(c));      // 20261014 ZJH 参数多时悬停看全
+                m_pParamSetTable->setItem(r, c, pItem);   // 20261014 ZJH 放进表
+            }
+        }
+        m_pParamSetTable->resizeColumnsToContents();          // 20261014 ZJH 填完量一次
+    }
     m_pBtnAcqImport->setEnabled(canEdit());                  // 20261014 ZJH 改方案要「设备设置」权限
     if (vecRows.isEmpty()) setStatus(m_pLblAcq, tr("方案里还没有采集序列"), false);
 }
 
 void DeviceWindow::onImportAcq() {
-    if (!canEdit()) return;                                  // 20261014 ZJH 没权限（按钮本来就灰）
+    if (!canEdit()) {                                        // 20261014 ZJH 评审 B-m6：没权限说一声（同窗口其它写操作的口径）
+        setStatus(m_pLblAcq, tr("导入采集序列要「设备设置」权限"), true);   // 20261014 ZJH 页脚说要什么权限
+        return;   // 20261014 ZJH 不弹文件框
+    }
     const QString strPath = QFileDialog::getOpenFileName(this, tr("导入采集序列"), QString(), tr("采集序列 (*.seq *.json);;全部文件 (*)"));
     if (strPath.isEmpty()) return;                           // 20261014 ZJH 取消
-    importAcqFile(strPath, [this](const QString& strName) {   // 20261014 ZJH 重名：问一下
-        return QMessageBox::question(this, tr("覆盖采集序列"), tr("方案里已有采集序列「%1」，用这份文件覆盖？").arg(strName)) == QMessageBox::Yes;
+    importAcqFile(strPath, [this](const QString& strQuestion) {   // 20261014 ZJH 重名：问一下（问话里点名正在用它的装配工位）
+        return QMessageBox::question(this, tr("覆盖采集序列"), strQuestion) == QMessageBox::Yes;   // 20261014 ZJH 是 = 覆盖
     });
 }
 
+// 20261014 ZJH 装配好的 IO 设备的光源路数（见头文件）
+QMap<QString, int> DeviceWindow::ioLightCounts() const {
+    return m_hooks.fnIoLightCounts ? m_hooks.fnIoLightCounts() : QMap<QString, int>();   // 20261014 ZJH 没接钩子 = 不知道
+}
+
 QString DeviceWindow::acqStatusText() const { return m_pLblAcq ? m_pLblAcq->text() : QString(); }   // 20261014 ZJH 页脚的字
+
+QStringList DeviceWindow::acqParamSetRowsForTest() const {
+    QStringList lst;                                         // 20261014 ZJH 评审 B-I5：一行拼成「相机|集|参数」
+    if (!m_pParamSetTable) return lst;                       // 20261014 ZJH 页还没建
+    for (int r = 0; r < m_pParamSetTable->rowCount(); ++r) {   // 20261014 ZJH 逐行
+        QStringList lstCells;                                // 20261014 ZJH 三格
+        for (int c = 0; c < 3; ++c) lstCells << (m_pParamSetTable->item(r, c) ? m_pParamSetTable->item(r, c)->text() : QString());   // 20261014 ZJH 空格写空
+        lst << lstCells.join(QLatin1Char('|'));              // 20261014 ZJH 收下
+    }
+    return lst;                                              // 20261014 ZJH 交回
+}
 
 bool DeviceWindow::importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite) {
     return importAcqFile(strPath, [bConfirmOverwrite](const QString&) { return bConfirmOverwrite; });   // 20261014 ZJH 替人答
 }
 
 bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite) {
+    if (!canEdit()) {                                        // 20261014 ZJH 评审 B-m6：用例口子也查权限
+        setStatus(m_pLblAcq, tr("导入采集序列要「设备设置」权限"), true);   // 20261014 ZJH 页脚说要什么权限
+        return false;   // 20261014 ZJH 不导
+    }
     QFile f(strPath);                                        // 20261014 ZJH 文件
     if (!f.open(QIODevice::ReadOnly)) {
         setStatus(m_pLblAcq, tr("打不开 %1：%2").arg(strPath, f.errorString()), true);
@@ -1130,14 +1189,47 @@ bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<boo
     }
     const QByteArray ba = f.readAll();                       // 20261014 ZJH 内容
     const QString strName = acqSequenceNameOfFile(strPath);  // 20261014 ZJH 名字取文件名
+    const QStringList lstUsers = acqSequenceUsers(m_solution, strName);   // 20261014 ZJH 评审 B-I3：现有拍照阶段引用着它的装配工位
+    const QString strUsers = lstUsers.join(tr("、"));      // 20261014 ZJH 点名用
+    // 20261014 ZJH 评审 B-I3b：被引用着 = 导入要重装；装配动作进行中不导（重装会中止正在做的对位 / 拾取）
+    if (!lstUsers.isEmpty() && m_hooks.fnAsmBusy) {
+        const QString strBusy = m_hooks.fnAsmBusy();         // 20261014 ZJH 动作进行中的装配工位
+        if (!strBusy.isEmpty()) {   // 20261014 ZJH 有装配工位正在做动作
+            setStatus(m_pLblAcq, tr("装配工位「%1」动作进行中：等它做完再导入（采集序列「%2」被装配工位「%3」引用着，导入要重装）").arg(strBusy, strName, strUsers), true);   // 20261014 ZJH 点名忙的工位、序列与引用它的工位
+            return false;   // 20261014 ZJH 不导
+        }
+    }
+    // 20261014 ZJH 评审 B-I3a：被引用着的先核这份文件导入后的问题——有问题就不导（重装会因它失败、全部工位停）。
+    // 不在方案副本上试导入：导入会记审计，每导入一次多一条、不覆盖时还留下一条假的（修正轮自查）
+    if (!lstUsers.isEmpty()) {
+        QStringList lstTry;                                  // 20261014 ZJH 导入后会有的问题
+        QString strTryErr;                                   // 20261014 ZJH 读不进的原因
+        if (!acqImportProblems(m_solution, strName, ba, ioLightCounts(), &lstTry, &strTryErr)) {   // 20261014 ZJH 读不进：点名
+            setStatus(m_pLblAcq, tr("导入失败：%1").arg(strTryErr), true);   // 20261014 ZJH 与不被引用时同一句
+            return false;                                    // 20261014 ZJH 不导
+        }
+        if (!lstTry.isEmpty()) {   // 20261014 ZJH 导入后会有问题
+            setStatus(m_pLblAcq, tr("采集序列「%1」被装配工位「%2」引用着，这份文件有问题：%3——没有导入（先改好文件，或先让装配工位改用别的序列）")   // 20261014 ZJH 点名序列、引用它的工位与第一条问题、给出路
+                                     .arg(strName, strUsers, lstTry.first()), true);   // 20261014 ZJH %1 序列、%2 工位、%3 问题
+            return false;   // 20261014 ZJH 不导
+        }
+    }
+    const QJsonValue jvOld = m_solution.acquisition.value(QStringLiteral("sequences")).toObject().value(strName);   // 20261014 ZJH 原内容（重装失败退回用；没有 = undefined）
     QString strErr;                                          // 20261014 ZJH 导入失败原因
-    AcqImportResult eRes = importAcqSequence(&m_solution, strName, ba, false, &strErr);
-    if (eRes == AcqImportResult::Exists) {                   // 20261014 ZJH 重名：问过才覆盖
-        if (!fnAskOverwrite || !fnAskOverwrite(strName)) {
+    AcqImportResult eRes = importAcqSequence(&m_solution, strName, ba, false, &strErr, strPath);   // 20261014 ZJH 先不覆盖地试（重名才问）；来源路径进审计
+    if (eRes == AcqImportResult::Exists) {                   // 20261014 ZJH 重名：问过才覆盖（被引用着的说清楚会立即重装）
+        const QString strQuestion = lstUsers.isEmpty()   // 20261014 ZJH 问话：没被引用 / 被引用（说清会立即重装）
+            ? tr("方案里已有采集序列「%1」，用这份文件覆盖？").arg(strName)   // 20261014 ZJH 没被引用
+            : tr("方案里已有采集序列「%1」，装配工位「%2」正在用它，覆盖后立即重装（产线会停一下）。用这份文件覆盖？").arg(strName, strUsers);   // 20261014 ZJH 被引用：点名工位
+        if (!fnAskOverwrite || !fnAskOverwrite(strQuestion)) {   // 20261014 ZJH 没问到或答否：不覆盖
             setStatus(m_pLblAcq, tr("没有覆盖采集序列「%1」").arg(strName), false);
             return false;
         }
-        eRes = importAcqSequence(&m_solution, strName, ba, true, &strErr);
+        eRes = importAcqSequence(&m_solution, strName, ba, true, &strErr, strPath);   // 20261014 ZJH 答是：覆盖
+    }
+    if (eRes == AcqImportResult::Unchanged) {                // 20261014 ZJH 评审 B-I3c：一模一样——不置脏、不重装
+        setStatus(m_pLblAcq, tr("采集序列「%1」与方案里的一样，没有改动").arg(strName), false);   // 20261014 ZJH 页脚说没改
+        return true;   // 20261014 ZJH 算成功（没什么要做）
     }
     if (eRes != AcqImportResult::Ok) {                       // 20261014 ZJH 读不进：点名
         setStatus(m_pLblAcq, tr("导入失败：%1").arg(strErr), true);
@@ -1145,16 +1237,33 @@ bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<boo
     }
     refreshAcqList();                                        // 20261014 ZJH 列表跟上
     emit solutionEdited();                                   // 20261014 ZJH 别的窗口（向导的候选）跟着刷
-    bool bUsed = false;                                      // 20261014 ZJH 有没有装配工位引用这条
-    for (const vision::StationDef& st : m_solution.stations) {
-        assembly::AssemblyDef d;
-        if (assembly::assemblyDefOf(st, &d, nullptr) && d.mapAcqSequences.values().contains(strName)) bUsed = true;
+    const QStringList lstProb = vision::acqSequenceProblemsIn(m_solution, strName, ioLightCounts());   // 20261014 ZJH 导入后的问题
+    QString strDone = lstProb.isEmpty() ? tr("已导入采集序列「%1」").arg(strName)   // 20261014 ZJH 页脚：导入了 / 导入了但有问题
+                                        : tr("已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）").arg(strName).arg(lstProb.size());   // 20261014 ZJH 有问题：说几个、去哪看
+    if (!lstUsers.isEmpty()) {                               // 20261014 ZJH 被引用着：重装生效（没被引用的不打扰产线）
+        const bool bWasRunning = productionRunning();        // 20261014 ZJH 导入之前产线在不在跑（重装失败会停下，退回后按它起）
+        QString strRbErr;                                    // 20261014 ZJH 重装失败的原因
+        if (!rebuildWith(bWasRunning, false, &strRbErr)) {   // 20261014 ZJH 重装失败
+            // 20261014 ZJH 评审 B-I3a：同「加相机并绑工位」——退回原内容、再按原样重装，让运行回到能跑的样子
+            QJsonObject acq = m_solution.acquisition;        // 20261014 ZJH 采集段
+            QJsonObject seqs = acq.value(QStringLiteral("sequences")).toObject();   // 20261014 ZJH 全部序列
+            if (jvOld.isUndefined()) seqs.remove(strName);   // 20261014 ZJH 原来没有：删掉
+            else seqs.insert(strName, jvOld);                // 20261014 ZJH 原来有：放回
+            acq.insert(QStringLiteral("sequences"), seqs);   // 20261014 ZJH 放回采集段
+            m_solution.acquisition = acq;   // 20261014 ZJH 写回方案
+            m_solution.markDirty();   // 20261014 ZJH 随方案存盘
+            foundation::Audit::record(QStringLiteral("采集序列 %1").arg(strName), QStringLiteral("导入后重装失败"), QStringLiteral("退回原内容"));   // i18n: skip（审计）
+            refreshAcqList();   // 20261014 ZJH 列表跟上
+            emit solutionEdited();   // 20261014 ZJH 向导候选跟上
+            QString strRestoreErr;                           // 20261014 ZJH 退回之后重装的原因
+            const bool bRestored = rebuildWith(bWasRunning, true, &strRestoreErr);   // 20261014 ZJH 按原内容再重装（导入前在跑就接着跑）
+            setStatus(m_pLblAcq, bRestored ? tr("导入采集序列「%1」后重装失败：%2；已退回原内容，运行已恢复").arg(strName, strRbErr)   // 20261014 ZJH 退回后重装成没成，分开说
+                                           : tr("导入采集序列「%1」后重装失败：%2；已退回原内容，但重装也失败了：%3").arg(strName, strRbErr, strRestoreErr), true);   // 20261014 ZJH 退回后也没装上：两个原因都说
+            return false;   // 20261014 ZJH 导入没生效
+        }
+        strDone += tr("；装配工位「%1」已重装").arg(strUsers);   // 20261014 ZJH 页脚补一句已重装
     }
-    const QStringList lstProb = vision::acqSequenceProblemsIn(m_solution, strName);   // 20261014 ZJH 导入后的问题
-    const QString strDone = lstProb.isEmpty() ? tr("已导入采集序列「%1」").arg(strName)
-                                              : tr("已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）").arg(strName).arg(lstProb.size());
     setStatus(m_pLblAcq, strDone, !lstProb.isEmpty());
-    if (bUsed) rebuildNow();                                 // 20261014 ZJH 被引用着：重装生效（没被引用的不打扰产线）
     return true;
 }
 
