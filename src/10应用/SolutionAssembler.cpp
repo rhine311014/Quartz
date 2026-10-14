@@ -105,7 +105,7 @@ abi::ICommAccess* SolutionAssembler::makeStationComm(const StationRunner* pCalle
     return m_vecStationComm.back().get();   // 20261011 ZJH 交回裸指针（本装配器持有）
 }
 // 20260929 ZJH M9 C6b：停机之后先关 IO 设备——关会等插件回调线程退出，之后成员析构（工位先死）时不会再有输入沿去摸工位
-SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); }
+SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); closeMotionDevices(); }   // 20261014 ZJH Q11b-T2：运动设备也关（插件先中止全部轴）
 
 int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, int nPersistInFlight) {
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
@@ -182,6 +182,7 @@ void SolutionAssembler::resetContainers() {
     // 20260929 ZJH M9 C6b：塔灯先放、IO 设备先关——关会等插件回调线程退出，之后不会再有输入沿去摸下面要清的工位
     m_pTower.reset();
     closeIoDevices();
+    closeMotionDevices();   // 20261014 ZJH Q11b-T2：运动设备关掉（插件先中止全部轴）；借用它的装配工位此刻已被组合根拆掉
     // 20260913 ZJH M4-P4：通道停掉**并清空**。与节拍器同一个理由——build() 失败回滚这类没走 stopAll
     // 的路径，不停的话会留下一条监听着端口、连着 PLC 的通道，下一次 build 重建同名从站时撞端口占用。
     // 用 clear() 不是 stopAll()：本函数的语义是「回到从未 build 过」，只停不清会让 channelNames()
@@ -195,6 +196,7 @@ void SolutionAssembler::resetContainers() {
     m_mapClocks.clear();   // 20260909 ZJH 排在 m_vecRunners.clear() 之后：上一句已经把它们停干净，此刻谁先析构都安全
     m_mapIoTriggers.clear();   // 20260929 ZJH M9 C6b
     m_mapIo.clear();           // 20260929 ZJH M9 C6b：排在工位之后——工位的发布包装裸捕获了设备指针
+    m_mapMotion.clear();       // 20261014 ZJH Q11b-T2
 }
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
@@ -235,6 +237,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
     }
     // 20260929 ZJH M9 C6b：IO 设备先于工位建好——工位的 IO 触发与结果信号要指到它们；配错在这里就失败并点名
     if (!buildIoDevices(solution, pErr)) return false;
+    // 20261014 ZJH Q11b-T2：运动设备同 IO 先于工位开好——装配工位的运动输出「运动插件」按名字借用；配错在这里就失败并点名
+    if (!buildMotionDevices(solution, pErr)) return false;
     // 20260913 ZJH HC1-T4：全部相机像素池的累计字节数，每开完一台就加上去并比对闸门，见下面那段检查
     quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
@@ -1159,6 +1163,72 @@ bool SolutionAssembler::applyCaptureStep(const QString& strCamera, const Capture
         if (!pLight->setLight(l.key().mid(nColon + 1).toInt(), l.value(), pErr)) return false;
     }
     return true;
+}
+
+void SolutionAssembler::setMotionHeld(const QString& strName, bool bHeld) {
+    if (bHeld) m_setMotionHeld.insert(strName);   // 20261014 ZJH 记下（重装后照样锁着）
+    else m_setMotionHeld.remove(strName);         // 20261014 ZJH 放开
+    if (MotionDevice* pDev = motionDevice(strName)) pDev->setHeld(bHeld);   // 20261014 ZJH 装配着的那台当场生效
+}
+
+vision::MotionDevice* SolutionAssembler::motionDevice(const QString& strName) {
+    const auto it = m_mapMotion.find(strName);                         // 20261014 ZJH Q11b-T2 按名字找
+    return it == m_mapMotion.end() ? nullptr : it->second.get();        // 20261014 ZJH 没有 = 空
+}
+
+void SolutionAssembler::closeMotionDevices() {
+    for (auto& kv : m_mapMotion) kv.second->close();   // 20261014 ZJH Q11b-T2 插件 close 先中止全部轴（MotionAbi.h 约定）
+}
+
+bool SolutionAssembler::buildMotionDevices(const Solution& solution, QString* pErr) {
+    const QJsonObject devs = solution.motion.value(QStringLiteral("devices")).toObject();   // 20261014 ZJH Q11b-T2 方案里的运动设备
+    QMap<QString, QString> mapController;   // 20261014 ZJH 评审 A-I2「品牌\n去空白的设备名」→ 先配它的设备名（同一台控制器只许一项）
+    for (auto it = devs.constBegin(); it != devs.constEnd(); ++it) {   // 20261014 ZJH 逐台开
+        const QJsonObject d = it.value().toObject();                                 // 20261014 ZJH 这一台的设置
+        const QString strBrand = d.value(QStringLiteral("brand")).toString();       // 20261014 ZJH 品牌
+        const QString strDevice = d.value(QStringLiteral("device")).toString();     // 20261014 ZJH 插件里的设备名
+        // 20261014 ZJH 评审 A-M1：设备名首尾带空白（或为空）拒——装配工位、设备窗口都按原名找，独占核对按去空白比，口径会错开
+        if (it.key().isEmpty() || it.key() != it.key().trimmed()) {
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备名「%1」为空或首尾带空白：改成不带空白的名字（装配工位的 motion.device 跟着改）").arg(it.key());
+            }
+            return false;
+        }
+        // 20261014 ZJH 评审 A-I2：同一台控制器（品牌 + 设备名）只许配一项——配两项时按设备名独占、点动借中枢、停止中止动作全都失效。
+        // 同一台控制器的不同写法（IP 与 IP:端口）认不出，只能尽力查
+        const QString strCtrlKey = strBrand + QLatin1Char('\n') + strDevice.trimmed();   // 20261014 ZJH 控制器的键
+        if (mapController.contains(strCtrlKey)) {
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备「%1」与「%2」是同一台控制器（品牌 %3、设备 %4）：一台控制器只配一项，各装配工位用 motion.axisMap 分轴")
+                            .arg(mapController.value(strCtrlKey), it.key(), strBrand, strDevice);
+            }
+            return false;
+        }
+        mapController.insert(strCtrlKey, it.key());   // 20261014 ZJH 登记
+        if (!m_pMotionHost) {   // 20261014 ZJH 组合根没注入宿主
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备 %1（品牌 %2）需要运动插件，但未加载运动插件宿主").arg(it.key(), strBrand);
+            }
+            return false;
+        }
+        const QuartzMotionVTable* pVt = m_pMotionHost->vtableOf(strBrand);   // 20261014 ZJH 这个品牌的函数表
+        if (!pVt) {   // 20261014 ZJH 没有这个品牌的插件：列出已加载的
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "找不到品牌 %1 的运动插件（运动设备 %2），已加载的品牌：%3")
+                            .arg(strBrand, it.key(), m_pMotionHost->brands().join(QStringLiteral(", ")));
+            }
+            return false;
+        }
+        auto pDev = std::make_unique<MotionDevice>(pVt, it.key());   // 20261014 ZJH 包一层
+        QString strErr;                                               // 20261014 ZJH 打不开的原因
+        if (!pDev->open(strDevice, &strErr)) {
+            if (pErr) *pErr = strErr;   // 20261014 ZJH 原因自带设备名
+            return false;
+        }
+        if (m_setMotionHeld.contains(it.key())) pDev->setHeld(true);   // 20261014 ZJH 评审 A-S2：重装前被手动停止锁着的，重装后照样锁着
+        m_mapMotion[it.key()] = std::move(pDev);   // 20261014 ZJH 登记
+    }
+    return true;   // 20261014 ZJH 全部开好
 }
 
 vision::IoDevice* SolutionAssembler::ioDevice(const QString& strName) {

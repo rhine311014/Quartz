@@ -54,10 +54,12 @@ struct AsmMotionDef {
     QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）；20261012 ZJH Q9a 种类为 robot 时是文本通道名；20261014 ZJH Q11a 种类为 cyclic 时是字读写通道名
     int           nBase = 100;                   // PLC 通用映射基址 B
     int           nTimeoutMs = 10000;            // 等到位的超时（20261014 ZJH 评审 B-m1：只有精度体检的下发用它；闭环与标定走位用节点参数 moveTimeoutMs，读位姿不用时限）
-    int           nPollMs = 10;                  // 20261014 ZJH Q11a-T2 等到位的轮询周期（ms，1–1000；PLC 运动与周期交换用；JSON 只在不是 10 时写）
+    int           nPollMs = 10;                  // 20261014 ZJH Q11a-T2 等到位的轮询周期（ms，1–1000；PLC 运动、周期交换与运动插件用；JSON 只在不是 10 时写）
     AsmSimDef     sim;                           // 仿真平台设置
     AsmRobotMotionDef robot;                     // 20261012 ZJH Q9a 机械手文本协议（种类为 robot 时用；只在那时写进 JSON）
     AsmCyclicDef  cyclic;                        // 20261014 ZJH Q11a 周期交换（种类为 cyclic 时用；只在那时写进 JSON）
+    QString       strDevice;                     // 20261014 ZJH Q11b 运动设备名（方案 motion.devices 的键；种类为 plugin 时用，只在那时写进 JSON）
+    QVector<int>  vecAxisMap;                    // 20261014 ZJH Q11b 第 k 根实轴用设备的哪根轴（空 = 0..n−1；种类为 plugin 时用、非空才写）
 };
 
 // 20261011 ZJH Q2a-T9 卡槽的挂法（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）
@@ -214,6 +216,12 @@ align::AxisSign asmControllerSign(const AssemblyDef& def);
 // 周期交换输出块 / 输入块与同一条通道上别的映射区（别的工位的块、任何工位的 PLC 通用映射 48 / 54 个字）两两比，重叠了返回 false，
 // 点名通道、两个用处与地址。PLC 通用映射之间不比：同一工位的运动输出与 PLC 命令字本就共用一份映射（同一基址）；跨工位同址是 Q11a 之前就有的口子（另议）
 bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261014 ZJH Q11b（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §4）：运动插件实际用的轴映射——
+// 定义里给了就用它，空 = 0..n−1（n = 平台实轴根数）
+QVector<int> asmPluginAxisMap(const AssemblyDef& def);
+// 20261014 ZJH Q11b（裁定 Q11b-R6）：同一台运动设备的同一根轴只给一个装配工位——各装配工位（工位名, 定义）里走运动插件的，
+// 按「设备 + 轴」两两不同；不同的轴可以分给不同的工位（一台多轴控制器带两个平台）。重复了返回 false 并点名设备、轴与两个工位
+bool asmCheckMotionAxisClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
 // 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R2）：安装方式 → 换算用的相机安装——
 // 固定 → SepFix、随动（只随 XY）→ ShareXY、眼在手上 → ShareXYD
 align::CamPlatformType asmCamTypeOf(AsmMount eMount);

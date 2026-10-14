@@ -2628,6 +2628,14 @@
             <source>周期交换（PLC / 网关映射）</source>
             <translation>Cyclic exchange (PLC / gateway map)</translation>
         </message>
+        <message>
+            <source>运动插件（厂商驱动）</source>
+            <translation>Motion plugin (vendor driver)</translation>
+        </message>
+        <message>
+            <source>方案里没有运动设备：在方案的 motion.devices 里配（设备窗口「运动」页可看）</source>
+            <translation>No motion devices in the solution: configure them under motion.devices (the Motion page of the device window shows them)</translation>
+        </message>
     </context>
     <context>
         <name>AsmCyclicMap</name>
@@ -2840,6 +2848,10 @@
         <message>
             <source>目标逆解成实轴下发</source>
             <translation>the target is converted to physical axes by inverse kinematics before sending</translation>
+        </message>
+        <message>
+            <source>运动插件：设备 %1（轴 %2）</source>
+            <translation>Motion plugin: device %1 (axes %2)</translation>
         </message>
         <message>
             <source>还没拍过照：没有当前轴位，只写目标</source>
@@ -3632,6 +3644,101 @@
         <message>
             <source>PLC 记抓取位</source>
             <translation>PLC record grip</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmPluginMotion</name>
+        <message>
+            <source>运动插件的轴映射有 %1 项（要 1–%2 项）</source>
+            <translation>The motion plugin axis map has %1 entries (1–%2 needed)</translation>
+        </message>
+        <message>
+            <source>运动插件（%1）</source>
+            <translation>Motion plugin (%1)</translation>
+        </message>
+        <message>
+            <source>已中止</source>
+            <translation>halted</translation>
+        </message>
+        <message>
+            <source>中止也失败：%1（运动设备可能还在走）</source>
+            <translation>the halt failed too: %1 (the motion device may still be moving)</translation>
+        </message>
+        <message>
+            <source>没有接运动设备</source>
+            <translation>no motion device connected</translation>
+        </message>
+        <message>
+            <source>运动插件有 %1 根实轴，下发的目标有 %2 根（轴数不对）</source>
+            <translation>The motion plugin has %1 physical axes but the target has %2 (wrong axis count)</translation>
+        </message>
+        <message>
+            <source>运动插件没有接运动设备</source>
+            <translation>The motion plugin has no motion device connected</translation>
+        </message>
+        <message>
+            <source>运动被中止</source>
+            <translation>Motion aborted</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」被设备窗口的「停止」锁住了：到设备窗口「运动」页按「解除停止」才能再动</source>
+            <translation>Motion device "%1" is held by Stop in the device window: press "Release stop" on the Motion page of the device window before it can move again</translation>
+        </message>
+        <message>
+            <source>第 %1 根实轴的目标 %2 不是有限数</source>
+            <translation>The target %2 of physical axis %1 is not a finite number</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」报故障（故障码 %2，状态位 %3），没下发：先复位故障（设备窗口「运动」页或控制器软件）</source>
+            <translation>Motion device "%1" reports a fault (code %2, status bits %3); nothing sent: reset the fault first (Motion page of the device window, or the controller software)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」没就绪（状态位 %2），没下发</source>
+            <translation>Motion device "%1" is not ready (status bits %2); nothing sent</translation>
+        </message>
+        <message>
+            <source>%1（已补发中止）</source>
+            <translation>%1 (a halt was sent as well)</translation>
+        </message>
+        <message>
+            <source>%1（补发中止也失败：%2）</source>
+            <translation>%1 (the extra halt failed too: %2)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」被设备窗口的「停止」锁住了，%2</source>
+            <translation>Motion device "%1" is held by Stop in the device window, %2</translation>
+        </message>
+        <message>
+            <source>运动被中止：已中止运动设备的这几根轴</source>
+            <translation>Motion aborted: these axes of the motion device were halted</translation>
+        </message>
+        <message>
+            <source>运动被中止，但中止失败：%1（运动设备可能还在走）</source>
+            <translation>Motion aborted, but the halt failed: %1 (the motion device may still be moving)</translation>
+        </message>
+        <message>
+            <source>%1；%2</source>
+            <translation>%1; %2</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」报故障（故障码 %2，状态位 %3），%4</source>
+            <translation>Motion device "%1" reports a fault (code %2, status bits %3), %4</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」走的途中掉了就绪（状态位 %2），%3</source>
+            <translation>Motion device "%1" lost READY while moving (status bits %2), %3</translation>
+        </message>
+        <message>
+            <source>等运动设备「%1」到位超时（%2 ms，状态位 %3），%4</source>
+            <translation>Timed out waiting for motion device "%1" to arrive (%2 ms, status bits %3), %4</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」交回 %2 个位置，要 %3 个</source>
+            <translation>Motion device "%1" returned %2 positions, %3 expected</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」的轴 %2（第 %3 根实轴）读出的位置不是有限数</source>
+            <translation>Axis %2 of motion device "%1" (physical axis %3) read a position that is not a finite number</translation>
         </message>
     </context>
     <context>
@@ -5160,6 +5267,10 @@
             <translation>%1 use acquisition sequences: set them back to Basic in the "Acquisition sequence" row first, then switch to hardware sync</translation>
         </message>
         <message>
+            <source>运动设备「%1」不在方案里</source>
+            <translation>Motion device "%1" is not in the solution</translation>
+        </message>
+        <message>
             <source>方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本</source>
             <translation>The solution has no acquisition sequence "%1": import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
         </message>
@@ -5198,6 +5309,10 @@
         <message>
             <source>周期交换运动输出</source>
             <translation>cyclic exchange motion output</translation>
+        </message>
+        <message>
+            <source>运动输出的运动设备「%1」不在方案里：在方案的 motion.devices 里配上，或换一台</source>
+            <translation>The motion output's motion device "%1" is not in the solution: add it under motion.devices, or pick another one</translation>
         </message>
         <message>
             <source>PLC 命令字</source>
@@ -5403,6 +5518,14 @@
             <translation>motion output (cyclic exchange)</translation>
         </message>
         <message>
+            <source>装配工位「%1」的运动输出指的运动设备「%2」没装配（方案 motion.devices 里没有）</source>
+            <translation>The motion output of assembly station "%1" refers to motion device "%2", which is not assembled (it is not in the solution's motion.devices)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的运动输出用运动设备「%2」的轴 %3，可它只有 %4 根轴（在方案 motion.axisMap 里改）</source>
+            <translation>The motion output of assembly station "%1" uses axis %3 of motion device "%2", but the device has only %4 axes (change it in the solution's motion.axisMap)</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的运动输出走 PLC，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道</source>
             <translation>The motion output of assembly station "%1" goes to a PLC, but channel "%2" does not read or write words (text / ASCII template channels only exchange text): configure a channel that reads and writes registers</translation>
         </message>
@@ -5606,6 +5729,14 @@
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
         </message>
         <message>
+            <source>运动输出方式「%1」不认识（none / sim / plc / robot / cyclic / plugin）</source>
+            <translation>Unknown motion output kind "%1" (none / sim / plc / robot / cyclic / plugin)</translation>
+        </message>
+        <message>
+            <source>整数数组</source>
+            <translation>an integer array</translation>
+        </message>
+        <message>
             <source>文字数组</source>
             <translation>an array of text</translation>
         </message>
@@ -5632,6 +5763,10 @@
         <message>
             <source>直线驱动只对 XYθ 平台有意义，运控平台（%1）要用直接驱动</source>
             <translation>Linear drive only makes sense for an XYθ stage; the motion stage (%1) must use direct drive</translation>
+        </message>
+        <message>
+            <source>运控平台（%1）要有运动输出（仿真、PLC、机械手、周期交换或运动插件）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
+            <translation>The motion stage (%1) needs a motion output (simulated, PLC, robot, cyclic exchange or motion plugin): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
         </message>
         <message>
             <source>PLC 命令字触发与机器人请求不能同时开：一个装配工位只认一个外部触发来源（界面上的按钮不算）</source>
@@ -5750,10 +5885,6 @@
             <translation>On channel "%1", "%2" (addresses %3–%4) overlaps "%5" (addresses %6–%7): each would overwrite the other's words; move one of the bases</translation>
         </message>
         <message>
-            <source>运动输出方式「%1」不认识（none / sim / plc / robot / cyclic）</source>
-            <translation>Unknown motion output "%1" (none / sim / plc / robot / cyclic)</translation>
-        </message>
-        <message>
             <source>motion.cyclic.format「%1」不认识（i32k / f32）</source>
             <translation>motion.cyclic.format "%1" is unknown (i32k / f32)</translation>
         </message>
@@ -5850,10 +5981,6 @@
             <translation>Robot</translation>
         </message>
         <message>
-            <source>运控平台（%1）要有运动输出（仿真、PLC、机械手或周期交换）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对</source>
-            <translation>The motion stage (%1) needs a motion output (simulated, PLC, robot or cyclic exchange): without one the capture axis position is taken as 0, and the physical axis targets are only right when capturing at the virtual zero</translation>
-        </message>
-        <message>
             <source>超限值必须是有限数</source>
             <translation>Travel limits must be finite numbers</translation>
         </message>
@@ -5876,6 +6003,22 @@
         <message>
             <source>运动输出走周期交换时要填通道名</source>
             <translation>A cyclic exchange motion output needs a channel name</translation>
+        </message>
+        <message>
+            <source>运动输出走运动插件时要选运动设备</source>
+            <translation>A motion plugin motion output needs a motion device</translation>
+        </message>
+        <message>
+            <source>运动插件的轴映射有 %1 项，%2 平台有 %3 根实轴（motion.axisMap 要一根实轴一项）</source>
+            <translation>The motion plugin axis map has %1 entries but the %2 stage has %3 physical axes (motion.axisMap needs one entry per physical axis)</translation>
+        </message>
+        <message>
+            <source>运动插件的轴映射第 %1 项是 %2：设备轴号从 0 起</source>
+            <translation>Entry %1 of the motion plugin axis map is %2: device axis numbers start at 0</translation>
+        </message>
+        <message>
+            <source>运动插件的轴映射里设备轴 %1 用了两次</source>
+            <translation>Device axis %1 is used twice in the motion plugin axis map</translation>
         </message>
         <message>
             <source>运动输出的基址 %1 不合法</source>
@@ -6004,6 +6147,10 @@
         <message>
             <source>品种号 %1 越界（共 %2 个品种）</source>
             <translation>Product number %1 is out of range (%2 products)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」的轴 %2 被「%3」与「%4」同时用：一根轴只给一个装配工位（不同的轴可以分给不同的工位）</source>
+            <translation>Axis %2 of motion device "%1" is used by both "%3" and "%4": an axis belongs to one assembly station only (different axes can go to different stations)</translation>
         </message>
     </context>
     <context>
@@ -10608,6 +10755,73 @@
         </message>
     </context>
     <context>
+        <name>MotionDevice</name>
+        <message>
+            <source>运动设备 %1 没打开，不能%2</source>
+            <translation>Motion device %1 is not open, cannot %2</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 的插件不支持%2</source>
+            <translation>The plugin of motion device %1 cannot %2</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 %2失败：%3</source>
+            <translation>Motion device %1: %2 failed: %3</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 已停用（关设备时有插件调用卡住没返回，要重启程序），不能%2</source>
+            <translation>Motion device %1 is disabled (a plugin call was stuck when the device was closed; restart the program), cannot %2</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 已停用（关设备时有插件调用卡住没返回，要重启程序）</source>
+            <translation>Motion device %1 is disabled (a plugin call was stuck when the device was closed; restart the program)</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 没有可用的插件（函数表或句柄为空）</source>
+            <translation>Motion device %1 has no usable plugin (the function table or handle is null)</translation>
+        </message>
+        <message>
+            <source>运动设备 %1（%2）打不开：%3</source>
+            <translation>Motion device %1 (%2) cannot be opened: %3</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 不能%2：没给轴号</source>
+            <translation>Motion device %1 cannot %2: no axis numbers given</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 没有轴 %2（共 %3 根），不能%4</source>
+            <translation>Motion device %1 has no axis %2 (%3 axes in total), cannot %4</translation>
+        </message>
+        <message>
+            <source>下发</source>
+            <translation>send</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 被设备窗口的「停止」锁住了：到设备窗口「运动」页按「解除停止」才能再动</source>
+            <translation>Motion device %1 is held by Stop in the device window: press "Release stop" on the Motion page of the device window before it can move again</translation>
+        </message>
+        <message>
+            <source>运动设备 %1 下发：%2 个轴号对 %3 个目标</source>
+            <translation>Motion device %1 send: %2 axis numbers for %3 targets</translation>
+        </message>
+        <message>
+            <source>读位置</source>
+            <translation>read positions</translation>
+        </message>
+        <message>
+            <source>读状态</source>
+            <translation>read status</translation>
+        </message>
+        <message>
+            <source>中止</source>
+            <translation>halt</translation>
+        </message>
+        <message>
+            <source>复位故障</source>
+            <translation>reset faults</translation>
+        </message>
+    </context>
+    <context>
         <name>NccMatchParams</name>
         <message>
             <source>模型区域太小（%1×%2）：至少 8×8 才建得起金字塔</source>
@@ -14532,6 +14746,117 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::DeviceMotionHooks</name>
+        <message>
+            <source>装配层里没有运动设备「%1」（方案改了还没重建，或设备打不开）</source>
+            <translation>The assembly layer has no motion device "%1" (the solution changed and was not rebuilt yet, or the device cannot be opened)</translation>
+        </message>
+        <message>
+            <source>%1（已补发中止）</source>
+            <translation>%1 (a halt was sent as well)</translation>
+        </message>
+        <message>
+            <source>%1（补发中止也失败：%2）</source>
+            <translation>%1 (the extra halt failed too: %2)</translation>
+        </message>
+        <message>
+            <source>装配重建了，点动中断</source>
+            <translation>the assembly was rebuilt, jog interrupted</translation>
+        </message>
+        <message>
+            <source>运动设备没了</source>
+            <translation>the motion device is gone</translation>
+        </message>
+        <message>
+            <source>读不出状态：%1</source>
+            <translation>status cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>报故障（故障码 %1）</source>
+            <translation>fault reported (code %1)</translation>
+        </message>
+        <message>
+            <source>走的途中掉了就绪</source>
+            <translation>READY was lost while moving</translation>
+        </message>
+        <message>
+            <source>等到位超时（%1 ms）</source>
+            <translation>timed out waiting to arrive (%1 ms)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」轴 %2 点动了 %3</source>
+            <translation>Motion device "%1" axis %2 jogged by %3</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」轴 %2 没走完：%3</source>
+            <translation>Motion device "%1" axis %2 did not finish the jog: %3</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>运动设备「%1」报 0 根轴，没有轴可停（已锁住）</source>
+            <translation>Motion device "%1" reports 0 axes; nothing to halt (it is held)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」没打开，没有轴可停（已锁住）</source>
+            <translation>Motion device "%1" is not open; nothing to halt (it is held)</translation>
+        </message>
+        <message>
+            <source>被停止</source>
+            <translation>stopped</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」没被「停止」锁住</source>
+            <translation>Motion device "%1" is not held by Stop</translation>
+        </message>
+        <message>
+            <source>点动步长 %1 不对：要非零的有限数</source>
+            <translation>Jog step %1 is invalid: it must be a non-zero finite number</translation>
+        </message>
+        <message>
+            <source>设备窗口点动</source>
+            <translation>Device window jog</translation>
+        </message>
+        <message>
+            <source>装配要重建或停机</source>
+            <translation>the assembly is being rebuilt or stopped</translation>
+        </message>
+        <message>
+            <source>程序收尾</source>
+            <translation>the program is shutting down</translation>
+        </message>
+        <message>
+            <source>上一笔点动还没走完（运动设备「%1」轴 %2）</source>
+            <translation>The previous jog has not finished yet (motion device "%1" axis %2)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」被「停止」锁住了：先按「解除停止」</source>
+            <translation>Motion device "%1" is held by Stop: press "Release stop" first</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」在忙，没点动</source>
+            <translation>Assembly station "%1" is busy; not jogged</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」轴 %2 的位置读不出，没点动</source>
+            <translation>The position of axis %2 of motion device "%1" cannot be read; not jogged</translation>
+        </message>
+        <message>
+            <source>，已中止这根轴</source>
+            <translation>, this axis was halted</translation>
+        </message>
+        <message>
+            <source>，中止也失败：%1（轴可能还在走）</source>
+            <translation>, the halt failed too: %1 (the axis may still be moving)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」没打开，没有轴可复位</source>
+            <translation>Motion device "%1" is not open; there are no axes to reset</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::DiskJanitor</name>
         <message>
             <source>保留天数</source>
@@ -14912,6 +15237,22 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1 有节拍器却没有运行实例</source>
             <translation>Station %1 has a pacer but no running instance</translation>
+        </message>
+        <message>
+            <source>运动设备名「%1」为空或首尾带空白：改成不带空白的名字（装配工位的 motion.device 跟着改）</source>
+            <translation>Motion device name "%1" is empty or has leading/trailing blanks: rename it without blanks (and change the stations' motion.device to match)</translation>
+        </message>
+        <message>
+            <source>运动设备「%1」与「%2」是同一台控制器（品牌 %3、设备 %4）：一台控制器只配一项，各装配工位用 motion.axisMap 分轴</source>
+            <translation>Motion devices "%1" and "%2" are the same controller (brand %3, device %4): configure one entry per controller and split the axes with each station's motion.axisMap</translation>
+        </message>
+        <message>
+            <source>运动设备 %1（品牌 %2）需要运动插件，但未加载运动插件宿主</source>
+            <translation>Motion device %1 (brand %2) needs a motion plugin, but no motion plugin host is loaded</translation>
+        </message>
+        <message>
+            <source>找不到品牌 %1 的运动插件（运动设备 %2），已加载的品牌：%3</source>
+            <translation>No motion plugin for brand %1 (motion device %2); loaded brands: %3</translation>
         </message>
         <message>
             <source>IO 设备 %1（品牌 %2）需要 IO 插件，但未加载 IO 插件宿主</source>
@@ -18735,6 +19076,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>The text channel to the robot controller</translation>
         </message>
         <message>
+            <source>运动设备 %1：%2。轴号在方案 motion.axisMap 里改（缺省按顺序 0、1、2…）；下发后按方案 motion.pollMs 读状态等到位，被停、超时、故障、掉就绪、读不出状态都中止</source>
+            <translation>Motion device %1: %2. Axis numbers are changed in the solution's motion.axisMap (default in order 0, 1, 2…); after sending, the status is read every motion.pollMs until arrival; stopped, timed-out, faulted, READY-lost and unreadable-status moves are halted</translation>
+        </message>
+        <message>
             <source>输出块 %1–%2（视觉写：控制字、序号、目标），输入块 %3–%4（执行机构写：状态字、回显、故障码、实际位置）；实轴顺序 %5，每根两个字。序号与回显不同 = 新指令（执行机构收下时回显与到位位同一拍更新），回显等于序号且到位位为 1 = 这一笔到位；被停、超时、故障都置停止位（中止这一笔，清 0 不续走）。轮询周期在方案 motion.pollMs 里改</source>
             <translation>Output block %1–%2 (vision writes: control word, sequence, targets), input block %3–%4 (actuator writes: status word, echo, fault code, actual positions); physical axis order %5, two words each. Sequence differing from echo = new command (the actuator updates the echo and the in-position bit in the same scan when it accepts), echo equal to sequence with the in-position bit at 1 = this move arrived; stop, timeout and fault all set the halt bit (aborts this move; clearing it does not resume). Polling period: motion.pollMs in the solution</translation>
         </message>
@@ -18951,6 +19296,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Which word comes first when a value takes two words (pick per the PLC / gateway manual)</translation>
         </message>
         <message>
+            <source>运动插件</source>
+            <translation>Motion plugin</translation>
+        </message>
+        <message>
             <source>基准位</source>
             <translation>Base pose</translation>
         </message>
@@ -19017,6 +19366,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>运动输出用的运动设备（方案 motion.devices 里配）</source>
+            <translation>Motion device used by the motion output (configured in the solution's motion.devices)</translation>
+        </message>
+        <message>
+            <source>%1 ← 轴 %2</source>
+            <translation>%1 ← axis %2</translation>
+        </message>
+        <message>
+            <source>，</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>走到位后控制器发「%1」，之后再读一次位姿核对</source>
@@ -21124,6 +21485,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Station</translation>
         </message>
         <message>
+            <source>运动</source>
+            <translation>Motion</translation>
+        </message>
+        <message>
             <source>采集序列</source>
             <translation>Acquisition sequences</translation>
         </message>
@@ -21264,6 +21629,94 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>No changes</translation>
         </message>
         <message>
+            <source>就绪</source>
+            <translation>Ready</translation>
+        </message>
+        <message>
+            <source>没就绪</source>
+            <translation>Not ready</translation>
+        </message>
+        <message>
+            <source>到位</source>
+            <translation>in position</translation>
+        </message>
+        <message>
+            <source>运动中</source>
+            <translation>moving</translation>
+        </message>
+        <message>
+            <source>故障（码 %1）</source>
+            <translation>fault (code %1)</translation>
+        </message>
+        <message>
+            <source>方案里的运动设备</source>
+            <translation>Motion devices in the solution</translation>
+        </message>
+        <message>
+            <source>方案里没有运动设备（在方案的 motion.devices 里配）</source>
+            <translation>No motion devices in the solution (configure them under motion.devices)</translation>
+        </message>
+        <message>
+            <source>没接运动钩子</source>
+            <translation>motion hooks not connected</translation>
+        </message>
+        <message>
+            <source>点动步长</source>
+            <translation>Jog step</translation>
+        </message>
+        <message>
+            <source>每按一次 − / + 走多少（直线轴 mm、旋转轴度）</source>
+            <translation>How far each − / + press moves (mm for linear axes, degrees for rotary axes)</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>复位故障</source>
+            <translation>Reset faults</translation>
+        </message>
+        <message>
+            <source>这个运动插件不支持复位故障（在控制器自己的软件里复位）</source>
+            <translation>This motion plugin cannot reset faults (reset them in the controller's own software)</translation>
+        </message>
+        <message>
+            <source>各轴（%1 根）</source>
+            <translation>Axes (%1)</translation>
+        </message>
+        <message>
+            <source>轴 %1</source>
+            <translation>Axis %1</translation>
+        </message>
+        <message>
+            <source>轴 %1 按步长点动</source>
+            <translation>Jog axis %1 by the step</translation>
+        </message>
+        <message>
+            <source>读不出</source>
+            <translation>Cannot read</translation>
+        </message>
+        <message>
+            <source>断开了</source>
+            <translation>Disconnected</translation>
+        </message>
+        <message>
+            <source>读不出：%1</source>
+            <translation>Cannot read: %1</translation>
+        </message>
+        <message>
+            <source>轴 %1 没点动：%2</source>
+            <translation>Axis %1 not jogged: %2</translation>
+        </message>
+        <message>
+            <source>没复位：%1</source>
+            <translation>Not reset: %1</translation>
+        </message>
+        <message>
+            <source>%1 已复位故障</source>
+            <translation>Faults of %1 reset</translation>
+        </message>
+        <message>
             <source>相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.&lt;相机&gt;.paramSets 里，这里只看）</source>
             <translation>Camera parameter sets (referenced by a sequence lane's AlternativeParameterSet; written in the solution's cameras.&lt;camera&gt;.paramSets, read-only here)</translation>
         </message>
@@ -21330,6 +21783,58 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>已应用 %1 项并重装生效</source>
             <translation>Applied %1 item(s); rebuilt and in effect</translation>
+        </message>
+        <message>
+            <source>运动设备在方案的 motion 段里配（品牌 = 运动插件报的品牌名、设备 = 插件里的设备名）。这里看各轴位置与状态、点动、停止、复位故障。点动经用到这根轴的装配工位的触发中枢借用：工位在跑动作时不能点动。「停止」会锁住这台设备——装配工位、精度体检、点动都不能再动它，按「解除停止」才放开。点动、停止、解除、复位都记审计。</source>
+            <translation>Motion devices are configured in the solution's motion section (brand = the brand the motion plugin reports, device = the device name in the plugin). Here you see the position and status of each axis, jog, stop and reset faults. A jog borrows the trigger hub of the assembly station using that axis: no jogging while the station runs an action. Stop holds the device: assembly stations, the precision check and jogs cannot move it until you press "Release stop". Jog, stop, release and reset are audited.</translation>
+        </message>
+        <message>
+            <source>中止这台设备全部轴并锁住它（装配工位、精度体检、点动都不能再动，按「解除停止」才放开）</source>
+            <translation>Halt all axes of this device and hold it (assembly stations, the precision check and jogs cannot move it until "Release stop")</translation>
+        </message>
+        <message>
+            <source>解除停止</source>
+            <translation>Release stop</translation>
+        </message>
+        <message>
+            <source>放开「停止」的锁，这台设备又能动了（要「设备设置」权限）</source>
+            <translation>Release the Stop hold so this device can move again (needs the "Device Settings" permission)</translation>
+        </message>
+        <message>
+            <source>复位这台设备报故障的轴</source>
+            <translation>Reset the faulted axes of this device</translation>
+        </message>
+        <message>
+            <source>只读：点动、复位故障、解除停止要「设备设置」权限</source>
+            <translation>Read-only: jog, reset faults and release stop need the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source> · 已被「停止」锁住（按「解除停止」才能再动）</source>
+            <translation> · held by Stop (press "Release stop" before it can move again)</translation>
+        </message>
+        <message>
+            <source>轴 %1 点动中（步长 %2）…</source>
+            <translation>Axis %1 jogging (step %2)…</translation>
+        </message>
+        <message>
+            <source>没停住：%1（这台设备已锁住，按「解除停止」才能再动）</source>
+            <translation>Not halted: %1 (this device is held; press "Release stop" before it can move again)</translation>
+        </message>
+        <message>
+            <source>没停住：没接运动钩子</source>
+            <translation>Not halted: motion hooks not connected</translation>
+        </message>
+        <message>
+            <source>%1 全部轴已中止并锁住：按「解除停止」才能再动</source>
+            <translation>All axes of %1 halted and held: press "Release stop" before it can move again</translation>
+        </message>
+        <message>
+            <source>没解除：%1</source>
+            <translation>Not released: %1</translation>
+        </message>
+        <message>
+            <source>%1 已解除停止</source>
+            <translation>%1 released</translation>
         </message>
         <message>
             <source>采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。</source>

@@ -186,8 +186,13 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     IoPluginHost ioHost;
     const int nIoLoaded = ioHost.loadAll(Paths::pluginsIo());
     out << "ioPlugins: loaded=" << nIoLoaded << " skipped=" << (ioHost.records().size() - nIoLoaded) << "\n";
+    // 20261014 ZJH Q11b-T1：运动插件宿主（同 IO 那段，打一行汇总）；声明在装配器之前
+    MotionPluginHost motionHost;
+    const int nMotionLoaded = motionHost.loadAll(Paths::pluginsMotion());
+    out << "motionPlugins: loaded=" << nMotionLoaded << " skipped=" << (motionHost.records().size() - nMotionLoaded) << "\n";
     SolutionAssembler assembler(registry, &camHost);
     assembler.setIoHost(&ioHost);
+    assembler.setMotionHost(&motionHost);   // 20261014 ZJH Q11b-T2
     assembler.setPersist(&persist);
     // 20261010 ZJH Q1 装配：装配工位的组合根接线。声明在装配器之后：返回时它先析构（停轮询、中止动作、摘钩子）
     quartz::app::AssemblyAssembler asmAsm(pAsmDir);

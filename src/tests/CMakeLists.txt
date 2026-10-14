@@ -342,6 +342,10 @@ add_executable(quartz_tests
     TestHalconAcqCamera.cpp   # 20260929 ZJH M9 C5：通用 GenICam 相机（HALCON 文件接口全链）
     TestIoDevice.cpp          # 20260929 ZJH M9 C6a：IO / 光源设备插件（宿主、包装类、假插件回环）
     TestIoAssembly.cpp        # 20260929 ZJH M9 C6b：塔灯；装配层接 IO（沿触发工位、结果脉冲、塔灯随起停与报警）
+    TestMotionDevice.cpp      # 20261014 ZJH Q11b-T1 / T2：运动插件宿主、设备包装、假运动插件、方案 motion 段与装配器开设备
+    TestAsmPluginMotion.cpp   # 20261014 ZJH Q11b-T3：运动插件实轴驱动（进程内可编排的假函数表）
+    TestAsmPluginAssembly.cpp # 20261014 ZJH Q11b-T3：运动插件的组合根（假插件 DLL 端到端、点名、跨工位轴独占）
+    TestDeviceMotionHooks.cpp # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（快照、点动经借用、忙时拒并点名、超时 / 故障中止、停止中止动作、复位、审计）
     TestCapture.cpp           # 20260929 ZJH M9 C6c：多帧采集（拼帧组、工位编排、装配层整链）
     TestExpr.cpp              # 20260929 ZJH P5a：表达式引擎（运算、引用、短路、错误行列、引用抽取与改名、性能）
     TestDlPackage.cpp         # 20260930 ZJH P7a：深度学习交付包底座（清单校验、预处理照抄姊妹项目、模型缓存、区域映回原图）
@@ -516,6 +520,7 @@ add_executable(quartz_tests
     # main.cpp / HeadlessRunner.cpp 的符号一个都用不上，不要编进来——那会把 main() 与 doctest 的 main 撞在一起
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/DeviceMotionHooks.cpp   # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（TestDeviceMotionHooks、界面场景 devicemotion 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）

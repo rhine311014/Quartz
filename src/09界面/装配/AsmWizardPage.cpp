@@ -594,6 +594,7 @@ QWidget* AsmWizardPage::buildStep1() {
         QString strWhy;
         // 20261012 ZJH Q9a-T3 跟着当前输出（PLC / 机械手）换通道
         if (!m_model.setMotion(m_model.motionId(), m_pMotionChannel->currentText(), &strWhy)) showMessage(strWhy, 3);
+        syncMotionRow();   // 20261014 ZJH Q11b-T4 说明行跟上（运动插件的说明点名设备；下拉没变时不重填）
         onDraftChanged();
     });
     pMotLay->addWidget(m_pMotion);
@@ -741,6 +742,16 @@ QWidget* AsmWizardPage::buildStep1() {
     pGrid->addWidget(m_pCyclicLbl, nRow, 0);   // 20261014 ZJH 左列标签
     pGrid->addWidget(m_pCyclicBox, nRow, 1);   // 20261014 ZJH 右列映射区
     ++nRow;   // 20261014 ZJH 下一行
+    // ---- 20261014 ZJH Q11b-T4 运动插件的轴映射说明（只在运动输出走运动插件时露；轴号在方案 motion.axisMap 里改，裁定 Q11b-R8） ----
+    m_pPluginLbl = new QLabel(tr("运动插件"), pPage);              // 20261014 ZJH 行标签
+    m_pPluginLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);       // 20261014 ZJH 顶对齐
+    m_pPluginNote = new QLabel(pPage);                               // 20261014 ZJH 说明
+    m_pPluginNote->setWordWrap(true);                                // 20261014 ZJH 折行（长说明不撑宽窗口）
+    m_pPluginLbl->setVisible(false);                                 // 20261014 ZJH 缺省藏着
+    m_pPluginNote->setVisible(false);
+    pGrid->addWidget(m_pPluginLbl, nRow, 0);                         // 20261014 ZJH 左列标签
+    pGrid->addWidget(m_pPluginNote, nRow, 1);                        // 20261014 ZJH 右列说明
+    ++nRow;                                                          // 20261014 ZJH 下一行
     // ---- 原因行 + 下一步 ----
     m_pProblem = new ElidedChip(pPage);
     pGrid->addWidget(m_pProblem, nRow++, 0, 1, 2);
@@ -1181,7 +1192,8 @@ void AsmWizardPage::fillChannelCombo(QComboBox* pCombo, QStringList lstCand, con
 }
 
 QString AsmWizardPage::motionChannelFor(const QString& strId) const {
-    const QStringList lst = strId == QStringLiteral("robot") ? m_model.textChannels() : m_model.channels();   // 20261012 ZJH Q9a-T3 这种输出的候选
+    // 20261012 ZJH Q9a-T3 这种输出的候选（20261014 ZJH Q11b-T4 运动插件：方案里的运动设备）
+    const QStringList lst = strId == QStringLiteral("robot") ? m_model.textChannels() : (strId == QStringLiteral("plugin") ? m_model.motionDevices() : m_model.channels());
     // 20261012 ZJH Q9a-T4 机械手运动输出避开机器人请求那条（裁定 Q9a-R5）
     const assembly::AssemblyDef& d = m_model.def();
     const QString strAvoid = (strId == QStringLiteral("robot") && d.robotReq.bEnabled) ? d.robotReq.strChannel : QString();
@@ -1290,17 +1302,26 @@ void AsmWizardPage::loadIoDevices() {
     m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());                        // 20261013 ZJH 方案里的 IO 设备名
     m_model.setIoOutputCounts(m_hooks.fnIoOutputCounts ? m_hooks.fnIoOutputCounts() : QHash<QString, int>());   // 20261014 ZJH 输出路数（不知道 = 空）
     m_model.setAcqSequences(m_hooks.fnAcqSequences ? m_hooks.fnAcqSequences() : QMap<QString, QStringList>());   // 20261014 ZJH Q10c-T4 采集序列与问题
+    m_model.setMotionDevices(m_hooks.fnMotionDevices ? m_hooks.fnMotionDevices() : QStringList());   // 20261014 ZJH Q11b-T4 运动设备（运动插件的候选）
 }
 
 void AsmWizardPage::syncMotionRow() {
     const bool bWasSyncing = m_bSyncing;
     m_bSyncing = true;   // 20261012 ZJH 程序化刷值（不当成用户改动）
-    const QString strId = m_model.motionId();   // 20261012 ZJH sim / plc / robot
+    const QString strId = m_model.motionId();   // 20261012 ZJH sim / plc / robot / cyclic / plugin
     const bool bRobot = strId == QStringLiteral("robot");
     const bool bCyclic = strId == QStringLiteral("cyclic");   // 20261014 ZJH Q11a-T5 周期交换
+    const bool bPlugin = strId == QStringLiteral("plugin");   // 20261014 ZJH Q11b-T4 运动插件
     fillChoiceCombo(m_pMotion, m_model.motionChoices(), strId);   // 20261012 ZJH 目录跟平台走（机械手要机械手平台）：变了才重填
-    fillChannelCombo(m_pMotionChannel, bRobot ? m_model.textChannels() : m_model.channels(), m_model.def().motion.strChannel);
-    m_pMotionChannel->setToolTip(bRobot ? tr("连机械手控制器的文本通道") : tr("运动输出写目标轴位的通信通道"));
+    // 20261014 ZJH Q11b-T4 运动插件的「通道」框列运动设备、当前项是设备名
+    fillChannelCombo(m_pMotionChannel, bRobot ? m_model.textChannels() : (bPlugin ? m_model.motionDevices() : m_model.channels()),
+                     bPlugin ? m_model.def().motion.strDevice : m_model.def().motion.strChannel);
+    m_pMotionChannel->setToolTip(bRobot ? tr("连机械手控制器的文本通道")
+                                        : (bPlugin ? tr("运动输出用的运动设备（方案 motion.devices 里配）") : tr("运动输出写目标轴位的通信通道")));
+    if (!bPlugin) {   // 20261014 ZJH Q11b-T4 同上：先藏
+        m_pPluginLbl->setVisible(false);    // 20261014 ZJH 藏标签
+        m_pPluginNote->setVisible(false);   // 20261014 ZJH 藏说明
+    }
     // 20261012 ZJH 先藏后露（互相取代的控件先露后藏那一下会把窗口撑开）
     if (!bRobot) {
         m_pRobotProtoLbl->setVisible(false);
@@ -1310,7 +1331,20 @@ void AsmWizardPage::syncMotionRow() {
         m_pCyclicLbl->setVisible(false);   // 20261014 ZJH 藏标签
         m_pCyclicBox->setVisible(false);   // 20261014 ZJH 藏映射区
     }
-    m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot || bCyclic);   // 20261014 ZJH Q11a-T5 周期交换也要通道
+    m_pMotionChannel->setVisible(strId == QStringLiteral("plc") || bRobot || bCyclic || bPlugin);   // 20261014 ZJH Q11a-T5 周期交换也要通道；Q11b-T4 运动插件要设备
+    if (bPlugin) {   // 20261014 ZJH Q11b-T4 轴映射说明：实轴名 ← 设备轴号（轴名是数据不译，句式进翻译）
+        const QVector<int> vecMap = assembly::asmPluginAxisMap(m_model.def());   // 20261014 ZJH 实际用的轴映射
+        QStringList lstPairs;                                                   // 20261014 ZJH 「X ← 轴 0」
+        for (int k = 0; k < vecMap.size(); ++k) {
+            lstPairs << tr("%1 ← 轴 %2").arg(QString::fromStdString(align::stageAxisName(m_model.def().stage, k)), QString::number(vecMap.at(k)));
+        }
+        // 20261014 ZJH Q11b 评审 B-M11：中止的情形列全（含读不出状态、途中掉就绪）
+        m_pPluginNote->setText(tr("运动设备 %1：%2。轴号在方案 motion.axisMap 里改（缺省按顺序 0、1、2…）；下发后按方案 motion.pollMs 读状态等到位，"
+                                  "被停、超时、故障、掉就绪、读不出状态都中止")
+                                   .arg(m_model.def().motion.strDevice, lstPairs.join(tr("，"))));
+        m_pPluginLbl->setVisible(true);    // 20261014 ZJH 露标签
+        m_pPluginNote->setVisible(true);   // 20261014 ZJH 露说明
+    }
     if (bCyclic) {   // 20261014 ZJH Q11a-T5 周期交换映射：按草稿回填（正在输入的框不回填）、说清两块的地址范围
         const assembly::AsmCyclicDef& c = m_model.def().motion.cyclic;   // 20261014 ZJH 草稿里的映射
         const int nAxes = align::stageAxisCount(m_model.def().stage);   // 20261014 ZJH 实轴根数（块的长短）
@@ -1376,6 +1410,9 @@ bool AsmWizardPage::setCyclicUi(int nOutBase, int nInBase, assembly::AsmWordForm
 }
 
 QString AsmWizardPage::cyclicNoteText() const { return m_pCyclicNote ? m_pCyclicNote->text() : QString(); }   // 20261014 ZJH Q11a-T5
+
+bool AsmWizardPage::pluginNoteVisible() const { return m_pPluginNote && !m_pPluginNote->isHidden(); }      // 20261014 ZJH Q11b-T4
+QString AsmWizardPage::pluginNoteText() const { return m_pPluginNote ? m_pPluginNote->text() : QString(); }   // 20261014 ZJH Q11b-T4
 
 // 20261014 ZJH Q11a-T5 四格整份写进草稿（没变不写）
 void AsmWizardPage::commitCyclic() {
@@ -2517,7 +2554,8 @@ bool AsmWizardPage::pickMotionChannelUi(const QString& strName) {
     if (nIdx < 0 || m_pMotionChannel->isHidden()) return false;
     m_pMotionChannel->setCurrentIndex(nIdx);   // 20261012 ZJH 与用户选下拉同一条路
     emit m_pMotionChannel->activated(nIdx);
-    return m_model.def().motion.strChannel == strName;
+    // 20261014 ZJH Q11b-T4 运动插件选的是运动设备（另一个字段）
+    return (m_model.motionId() == QStringLiteral("plugin") ? m_model.def().motion.strDevice : m_model.def().motion.strChannel) == strName;
 }
 
 bool AsmWizardPage::pickSyncUi(const QString& strId) {

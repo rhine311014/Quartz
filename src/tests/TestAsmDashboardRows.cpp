@@ -611,3 +611,24 @@ TEST_CASE("Q11a-T5 dashboard motion: the cyclic exchange footnote names the chan
     // 20261014 ZJH Q11a 变异 Q-E07 存活后改：核整句——UVW 时看板别的说明里本来就有「实轴」两个字，只核这两个字照不出脚注丢了那半句
     CHECK(strNote.contains(QStringLiteral("目标逆解成实轴下发")));
 }
+
+// 20261014 ZJH Q11b-T4：看板运动输出脚注——运动插件点名设备与实际用的轴；物理平台补一句目标逆解成实轴
+TEST_CASE("Q11b-T4 dashboard motion: the plugin footnote names the device and the axes it uses; a physical stage adds the inverse note") {
+    assembly::AssemblyDef def;
+    def.motion.eKind = assembly::AsmMotionKind::Plugin;
+    def.motion.strDevice = QStringLiteral("M1");
+    def.motion.vecAxisMap = {4, 0, 2};
+    AsmStatusView v;
+    QString strNote;
+    asmMotionRows(def, v, &strNote);
+    INFO(strNote.toStdString());
+    CHECK(strNote.contains(QStringLiteral("运动插件")));
+    CHECK(strNote.contains(QStringLiteral("M1")));
+    CHECK(strNote.contains(QStringLiteral("4 / 0 / 2")));
+    CHECK_FALSE(strNote.contains(QStringLiteral("目标逆解成实轴下发")));    // 20261014 ZJH XYθ：不说逆解
+    def.stage.eKind = align::StageKind::Uvw;                               // 20261014 ZJH 物理平台
+    def.stage.uvw = align::uvwDefaultParam(align::UvwLayout::X1X2Y);
+    def.platform.sign = align::AxisSign{1, 1, 1};
+    asmMotionRows(def, v, &strNote);
+    CHECK(strNote.contains(QStringLiteral("目标逆解成实轴下发")));
+}

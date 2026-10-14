@@ -66,6 +66,13 @@ QString motionNote(const assembly::AssemblyDef& def) {
         if (bPhys) str += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "目标逆解成实轴下发");   // 20261014 ZJH 物理平台
         return str;   // 20261014 ZJH 交回
     }
+    case assembly::AsmMotionKind::Plugin: {   // 20261014 ZJH Q11b 运动插件：设备与实际用的轴
+        QStringList lstAxes;   // 20261014 ZJH 设备轴号
+        for (const int n : assembly::asmPluginAxisMap(def)) lstAxes << QString::number(n);
+        QString str = QCoreApplication::translate("AsmDashboardRows", "运动插件：设备 %1（轴 %2）").arg(motion.strDevice, lstAxes.join(QStringLiteral(" / ")));   // 20261014 ZJH 一次多参数替换
+        if (bPhys) str += QStringLiteral(" · ") + QCoreApplication::translate("AsmDashboardRows", "目标逆解成实轴下发");   // 20261014 ZJH 物理平台
+        return str;   // 20261014 ZJH 交回
+    }
     }
     return QString();   // 20261011 ZJH 越界值：不说
 }

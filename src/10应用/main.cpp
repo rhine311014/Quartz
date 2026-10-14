@@ -9,6 +9,7 @@
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
+#include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5：设备窗口运动页的钩子
 #include "DeviceWindow.h"  // 20260929 ZJH M9 C4b：设备窗口
 #include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：设备窗口「发现的相机」并入通用 GenICam 枚举
@@ -450,6 +451,13 @@ int main(int argc, char* argv[]) {
         if (rec.bLoaded) QZ_LOGI("main", QStringLiteral("IO 插件 %1 已加载：品牌=%2 版本=%3").arg(rec.strFile, rec.strBrand, rec.strVersion));
         else             QZ_LOGW("main", QStringLiteral("IO 插件 %1 未加载：%2").arg(rec.strFile, rec.strReason));
     }
+    // 20261014 ZJH Q11b-T1：运动控制器插件宿主（plugins/motion），同 IO：加载一次、绝不卸载、每条记录写一行日志。声明在装配器之前
+    quartz::vision::MotionPluginHost motionHost;
+    motionHost.loadAll(Paths::pluginsMotion());
+    for (const quartz::vision::MotionPluginRecord& rec : motionHost.records()) {
+        if (rec.bLoaded) QZ_LOGI("main", QStringLiteral("运动插件 %1 已加载：品牌=%2 版本=%3").arg(rec.strFile, rec.strBrand, rec.strVersion));   // i18n: skip（日志）
+        else             QZ_LOGW("main", QStringLiteral("运动插件 %1 未加载：%2").arg(rec.strFile, rec.strReason));   // i18n: skip（日志）
+    }
     // 20260903 ZJH 声明顺序即生命周期契约（终审 I2/I4 + 定向复审）：camHost → 桥、节流器 → 装配器 → 方案 → 窗口；
     // 逆序析构正好反过来——窗口先死，然后是方案（它存着裸捕获装配器 this 的 paramChanged 回调，见 bindSolution），
     // 再是装配器（工位线程在这里停下，顺带析构掉它持有的插件相机对象，那些对象析构时要调 vtable->destroy），
@@ -544,6 +552,7 @@ int main(int argc, char* argv[]) {
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
+    assembler.setMotionHost(&motionHost);   // 20261014 ZJH Q11b-T2：方案 motion 段的设备按品牌问它要函数表
     // 20260914 ZJH HC7：主从接线。**声明在装配器之后**——析构逆序，于是主从先死、装配器后死。
     // 顺序反了的话，主从那边持着的 LocalExecutor 还指着已经析构的 StationRunner
     quartz::app::LinkAssembler linkAsm;
@@ -1623,6 +1632,17 @@ int main(int argc, char* argv[]) {
     };
     // 20260929 ZJH M9 C6d：IO 页的三个钩子（读状态、手动写输出、手动设光源；后两个记审计），实现在 DeviceIoHooks.cpp（抽出来好测）
     quartz::app::installIoHooks(&devHooks, &assembler);
+    // 20261014 ZJH Q11b-T5：运动页的四个钩子（读状态、点动经装配工位的中枢借用、停止并中止在跑的动作、复位故障；点动 / 停止 / 复位记审计），
+    // 实现在 DeviceMotionHooks.cpp（抽出来好测）。asmAsm 在 deviceWin 之前建、之后拆
+    quartz::app::installMotionHooks(&devHooks, &assembler, &asmAsm);
+    // 20261014 ZJH Q11b 评审 A-S2：设备窗口「停止」顺带中止精度体检——体检借着中枢走位时中枢的中止管不到它（停止已锁住设备，它之后的下发、
+    // 回起点都会被拒；这里让它这一拍做完就收，不接着跑任务表的下一项）。体检控制器在后面建，建好再接上（QPointer：控制器先析构时自动变空）
+    QPointer<quartz::ui::PrecisionPageController> pPrecisionForHalt;
+    devHooks.fnMotionHalt = [fnHalt = devHooks.fnMotionHalt, &pPrecisionForHalt](const QString& strDev, QString* pErr) {
+        const bool bOk = fnHalt(strDev, pErr);                 // 20261014 ZJH 锁住、停全部轴、收掉点动、中止在跑的动作
+        if (pPrecisionForHalt) pPrecisionForHalt->abort();     // 20261014 ZJH 体检这一拍做完就停（没在跑时什么都不做）
+        return bOk;
+    };
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
     // 20261004 ZJH 设备窗口改了方案（加相机并绑工位时会把图像源改成相机取图）→ 编辑器与运行画面的参数面板重读方案。
@@ -1943,6 +1963,7 @@ int main(int argc, char* argv[]) {
         wizHooks.fnChannels = [&solution] { return quartz::app::asmWordChannels(solution.comm); };
         // 20261012 ZJH Q9a-T3 文本通道名（「机械手」运动输出的候选）
         wizHooks.fnTextChannels = [&solution] { return quartz::app::asmTextChannels(solution.comm); };
+        wizHooks.fnMotionDevices = [&solution] { return solution.motionDeviceNames(); };   // 20261014 ZJH Q11b-T4 运动插件的候选
         wizHooks.fnIoDevices = [&solution] { return solution.ioDeviceNames(); };   // 20261013 ZJH Q10a-T6 硬触发同步的候选
         // 20261014 ZJH Q10c-T4 采集序列与各自的问题（向导「采集序列」一行灰掉不可用的并说原因）
         wizHooks.fnAcqSequences = [&solution, &assembler] {
@@ -2087,6 +2108,7 @@ int main(int argc, char* argv[]) {
         if (pCtl) pCtl->abortAndWait();   // 拆工位前：中止并等作业线程收尾（走位步回起点、还中枢）
     });
     window.setPrecisionPage(new quartz::ui::PrecisionCheckPage(&precisionCtl));   // 运行画面认它作父（与模板制作页同一种交法）
+    pPrecisionForHalt = &precisionCtl;   // 20261014 ZJH Q11b 评审 A-S2：设备窗口「停止」顺带中止体检（见上面停止钩子的包装）
     // 20261007 ZJH BV 对位 P2-5a「改模板」（BV UI-24 视图右键改模板）：对位面板右键菜单按方案 align 段列入口；对位窗口位置表的「改模板 ▾」同一个去处
     window.setAlignTemplateEntriesFn([&solution](const QString& strWs) { return quartz::ui::bvTemplateEntries(solution.align, strWs); });  // 20261007 ZJH 对位面板右键菜单的入口
     QObject::connect(&alignWin, &quartz::ui::AlignWindow::templateEditRequested, &window, &quartz::ui::RunWindow::openBvTemplateEditor);  // 20261007 ZJH 对位窗口位置表的入口

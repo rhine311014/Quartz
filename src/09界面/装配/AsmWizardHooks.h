@@ -46,6 +46,8 @@ struct AsmWizardHooks {
     std::function<QStringList()> fnChannels;
     // 20261012 ZJH Q9a-T3 方案 comm 段里的文本通道名（「机械手」运动输出与机器人请求的候选；没给 = 没有）
     std::function<QStringList()> fnTextChannels;
+    // 20261014 ZJH Q11b-T4 方案 motion 段里的运动设备名（「运动插件」运动输出的候选；没给 = 没有）
+    std::function<QStringList()> fnMotionDevices;
     // 20261013 ZJH Q10a-T6 方案 io 段里的 IO 设备名（硬触发同步的候选；没给 = 没有）
     std::function<QStringList()> fnIoDevices;
     // 20261014 ZJH Q10a 评审 B-S1 IO 设备 → 输出路数（装配好的才知道；不在表里或 −1 = 不知道，不核线号）

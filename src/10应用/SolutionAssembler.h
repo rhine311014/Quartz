@@ -10,6 +10,8 @@
 #include "IRunPersist.h"        // 20260927 ZJH ① 结果落库：落盘出口的纯虚接口（实现在 10应用/存储，宿主不注入）
 #include "IoDevice.h"           // 20260929 ZJH M9 C6b：m_mapIo 里 unique_ptr 的被指类型
 #include "IoPluginHost.h"       // 20260929 ZJH M9 C6b：setIoHost 的参数
+#include "MotionDevice.h"       // 20261014 ZJH Q11b-T2：m_mapMotion 里 unique_ptr 的被指类型
+#include "MotionPluginHost.h"   // 20261014 ZJH Q11b-T2：setMotionHost 的参数
 #include "TowerLight.h"         // 20260929 ZJH M9 C6b：m_pTower 的被指类型
 #include "RunRecord.h"
 #include "RuntimeStats.h"       // 20260905 ZJH S2-b：collectStats() 的返回类型
@@ -74,6 +76,14 @@ public:
     // build() 按方案 io 段建好设备（先于工位）：IO 触发的工位接到输入沿、结果信号的工位每条记录打 OK / NG 脉冲、配了塔灯就随起停与报警点灯
     void setIoHost(const vision::IoPluginHost* pHost) { m_pIoHost = pHost; }
     vision::IoDevice*   ioDevice(const QString& strName);   // 装配好的 IO 设备（设备窗口 IO 页、用例）；没有返回空
+    // 20261014 ZJH Q11b-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §3）：运动控制器。插件宿主由组合根注入（不拥有，可空）；
+    // build() 按方案 motion 段开设备（先于工位；没有宿主 / 品牌 / 打不开 → 装配失败并点名）。装配工位的运动输出「运动插件」按名字借用设备
+    void setMotionHost(const vision::MotionPluginHost* pHost) { m_pMotionHost = pHost; }
+    vision::MotionDevice* motionDevice(const QString& strName);   // 20261014 ZJH 装配好的运动设备（装配工位、设备窗口运动页、用例）；没有返回空
+    // 20261014 ZJH Q11b 评审 A-S2（裁定 Q11b-R10）：手动停止锁存（按设备名）。置位期间这台设备的下发一律拒（装配工位、精度体检回起点、点动、PLC 重发），
+    // 设备窗口「解除停止」才清；跨重装保留（重装后同名设备照样锁着）。只在控制线程读写
+    void setMotionHeld(const QString& strName, bool bHeld);
+    bool isMotionHeld(const QString& strName) const { return m_setMotionHeld.contains(strName); }
     vision::TowerLight* towerLight() { return m_pTower.get(); }
     void setTowerAlarm(const QString& strSource, bool bOn);    // 组合根转来的报警（报警中心有未确认的）；没配塔灯什么都不做
     // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
@@ -283,6 +293,9 @@ private:
     // wrapPublisher 给一个工位包发布回调：先落盘、再打结果脉冲、最后交原回调
     bool buildIoDevices(const vision::Solution& solution, QString* pErr);
     void closeIoDevices();
+    // 20261014 ZJH Q11b-T2：运动设备。buildMotionDevices 按方案 motion 段开设备（build() 里先于工位）；closeMotionDevices 关设备（插件 close 先中止全部轴）
+    bool buildMotionDevices(const vision::Solution& solution, QString* pErr);
+    void closeMotionDevices();
     void onIoEdge(const QString& strDevice, int nLine, bool bRising);
     vision::RecordPublisher wrapPublisher(const vision::StationDef& def, vision::RecordPublisher fn);
     // 20260929 ZJH M9 C6c：多帧采集的一步——相机控制锁里改参（不记进副本：断线重连照方案值重放，不留最后一步的值）、设光源。在工位线程上调
@@ -331,6 +344,10 @@ private:
     std::vector<std::unique_ptr<abi::ICommAccess>>               m_vecStationComm;
     const vision::CameraPluginHost*                               m_pCamHost;   // 20260904 ZJH Task 6：不拥有，可空；build() 遇到非 Sim 相机时问它要函数表
     const vision::IoPluginHost*                                   m_pIoHost = nullptr;   // 20260929 ZJH M9 C6b：不拥有，可空
+    const vision::MotionPluginHost*                               m_pMotionHost = nullptr;   // 20261014 ZJH Q11b-T2：不拥有，可空
+    // 20261014 ZJH Q11b-T2：运动设备。装配工位的运动输出借用它（组合根在本装配器清容器之前先拆，见 runBeforeTeardownHook）
+    std::map<QString, std::unique_ptr<vision::MotionDevice>>      m_mapMotion;
+    QSet<QString>                                                m_setMotionHeld;   // 20261014 ZJH Q11b 评审 A-S2 被手动停止锁住的运动设备名（跨重装保留；只在控制线程读写）
     // 20260929 ZJH M9 C6b：IO 设备与塔灯。**声明在工位容器之前**：工位的发布包装裸捕获设备指针、塔灯引用设备，成员逆序析构 ⇒ 工位先死、
     // 塔灯随后、设备最后。另一个方向（设备的沿回调摸工位）不靠声明顺序：析构与重装配都先关设备（关会等插件回调线程退出），见 closeIoDevices
     std::map<QString, std::unique_ptr<vision::IoDevice>>          m_mapIo;

@@ -1,17 +1,17 @@
-# Quartz 插件 SDK（检测工具 / 相机 / IO）
+# Quartz 插件 SDK（检测工具 / 相机 / IO / 运动）
 
-> 这份讲**往 Quartz 里加东西**：新的检测算子、新品牌的相机或 IO 设备。**上位机调用 Quartz** 的接口（quartz_host.dll）见 [`SDK.md`](SDK.md)。
+> 这份讲**往 Quartz 里加东西**：新的检测算子、新品牌的相机、IO 设备或运动控制器。**上位机调用 Quartz** 的接口（quartz_host.dll）见 [`SDK.md`](SDK.md)。
 > 设计依据：[`superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`](superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md)（P6i、国际化裁定 P6-a … P6-n）、
 > 架构 [`superpowers/specs/2026-09-02-quartz-architecture-design.md`](superpowers/specs/2026-09-02-quartz-architecture-design.md) §5.7（插件 ABI）。
 
 ## 0. 两种插件，边界完全不同
 
-| | 检测工具插件 | 相机 / IO 插件 |
+| | 检测工具插件 | 相机 / IO / 运动插件 |
 |---|---|---|
-| 边界 | **C++ 对象**（`ITool` 虚接口，`src/01视觉内核/abi/`） | **C 函数表**（`src/03相机/CameraAbi.h` / `IoAbi.h`） |
+| 边界 | **C++ 对象**（`ITool` 虚接口，`src/01视觉内核/abi/`） | **C 函数表**（`src/03相机/CameraAbi.h` / `IoAbi.h` / `MotionAbi.h`） |
 | 版本校验 | 指纹**逐字段严格相等**：同工具链、同 Qt、同 HALCON、同 Debug/Release、同 `kAbiVersion` | 只比一个版本号：主版本相等、次版本 ≤ 宿主 |
 | 能用什么 | Qt Core、HALCON（经 `quartz_abi` 传递），`src/06检测工具/00公共/` 的头文件 | 只有 C / C++ 标准库与厂商 SDK——**不链 Qt、不链 HALCON** |
-| 产物 | `build/<配置>/plugins/tools/quartz_tool_<名>.dll` | `plugins/cameras/quartz_cam_<名>.dll` 或 `plugins/io/quartz_io_<名>.dll`，旁边一份同名 `.json` 清单 |
+| 产物 | `build/<配置>/plugins/tools/quartz_tool_<名>.dll` | `plugins/cameras/quartz_cam_<名>.dll`、`plugins/io/quartz_io_<名>.dll` 或 `plugins/motion/quartz_motion_<名>.dll`，旁边一份同名 `.json` 清单 |
 | 起步 | `scripts/new_tool.ps1` | `scripts/new_camera.ps1` |
 
 指纹不符的工具插件会被跳过，原因写在系统页与日志里；相机插件主版本不符同理。改一个算子只编它自己的 target，重启 `quartz.exe` 即生效。
@@ -140,15 +140,15 @@ build/Debug/quartz_tests.exe -sf="*TestEdgeCount*"
 HALCON 自带模型的几个实测事实（09-30 hrunxl）：分类 / 检测模型的 `class_ids` 是只读派生值（写了报 #1302），分割模型的可写；分割的 `segmentation_image` 是 real 图（按号 ± 0.5 取阈值）；
 `pretrained_dl_anomaly_global_context.hdl` 没训练也能推理、分数 = 异常图最大值；`initial_dl_anomaly_*.hdl` 没训练推理报 #7881。
 
-## 9. 相机 / IO 插件
+## 9. 相机 / IO / 运动插件
 
 ```powershell
-powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯勒 [-Kind Camera|Io] [-Brand Basler] `
+powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯勒 [-Kind Camera|Io|Motion] [-Brand Basler] `
     [-RuntimeDir "C:\Program Files\Basler\pylon 7\Runtime\x64"] [-DryRun]
 ```
 
-它把假相机（或假 IO）复制成新品牌的插件：改结构体名、函数前缀、品牌串，剥掉假相机验 1.0 兼容用的那几段条件编译，写清单，登记到根 `CMakeLists.txt`。
-生成的插件能加载、能枚举出一台模拟设备、能取模拟帧；之后把枚举 / 打开 / 取流 / 参数读写换成厂商 SDK。约定（`CameraAbi.h` 头注写得最全）：
+它把假相机（或假 IO、假运动）复制成新品牌的插件（假运动里只给用例的宏块——用例设备、核验变体——不进骨架）：改结构体名、函数前缀、品牌串，剥掉假相机验 1.0 兼容用的那几段条件编译，写清单，登记到根 `CMakeLists.txt`。
+生成的插件能加载、能列出模拟设备：相机能取模拟帧、IO 能读写模拟线、运动插件能在设备窗口「运动」页点动 / 停止 / 复位（评审 B-M7）；之后把枚举 / 打开 / 取流 / 参数读写（运动插件：下发 / 读位置 / 状态 / 中止）换成厂商 SDK。约定（`CameraAbi.h` 头注写得最全）：
 
 - 导出两个函数：`quartzCameraAbiVersion()` 与 `quartzCameraVTable()`（函数表首字段是表的大小，宿主据此判断插件按哪一版头编译）。
 - **插件永不分配像素内存**：宿主给 `acquireBlock`（可能返回空：池空就丢这一帧，不许自己 malloc）→ 插件拷像素 → `onFrame` 交回；块容量以 `*pnBytes` 为硬上限。
@@ -156,13 +156,23 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - C++ 异常不许穿过 `extern "C"` 边界：分配、起线程的地方包 `try/catch`。
 - 清单 `quartz_cam_<名>.json`：`{"brand": "...", "runtimeDirs": ["..."]}`——宿主加载前把厂商运行时目录置前（`SetDllDirectory`）；同品牌只认先登记的那个插件。
 - IO 插件同理（`IoAbi.h`）：输入 / 输出 / 光源通道数、读写、脉冲、频闪，设备名枚举。
+- 运动插件（`MotionAbi.h`，ADR 0023）：厂商运动控制器（ACS、PMAC、倍福 ADS、机器人控制器 SDK…）。设备名枚举、开 / 关、轴数与轴名，
+  **轴操作一律带轴号数组**（一台控制器的几根轴可以分给不同的装配工位）：`moveAbs`（不阻塞；**返回前清掉这几根轴的到位位**；几根轴要么全收、要么一根都不动）、
+  `readPos`（成功时写满）、`status`（给定几根轴合起来报就绪 / 到位 / 故障 / 运动中，故障码取第一根故障轴的；走的途中就绪保持 1）、
+  `halt`（中止、不续走，之后照收新指令）、`resetFault`（可空）。**`moveAbs` 报错 = 一根都没送到**（拿不准时先中止再报错）。
+  单位直线轴 mm、旋转轴度（脉冲由插件换算）；除建 / 毁 / 开 / 关以外的函数**必须线程安全**（装配工位线程与设备窗口同时调），
+  而且**都要在有限时间内返回**（给 SDK 设通信超时，建议 ≤ 1 s；界面线程也调，卡住就是整个程序无响应——宿主关设备时等不到在途调用就把设备停用）。
+  缺了 halt 等必需函数的插件宿主不加载（点名缺哪个）。`close` 只中止本句柄下发过、还在走的轴（每次全量重装都会 close 再 open）。
+  设备窗口的「停止」锁存在宿主侧（插件不用管），一台控制器在方案里只配一项。
+  方案里在 `motion.devices` 配设备（`{"M1": {"brand": "Acs", "device": "…"}}`），装配工位的运动输出选「运动插件」引用它；
+  设备窗口「运动」页能看各轴、点动、停止、复位故障——新插件先在这一页把下发、到位、中止、故障走一遍。
 
 厂商 SDK 的已知坑（海康 MVS 踩过、别的品牌多半也有）：枚举后**绝不 `FreeLibrary`**（后台发现线程会异步访问已卸载的代码页）；上电默认可能是硬触发（连续采集要先关触发）；
 定长字符数组不保证 `'\0'` 结尾（按字段大小有界转换）；曝光 / 增益在自动模式下只读（先关 Auto 再写）；x64 进程要把 x64 运行时目录置前（PATH 上常先命中 32 位版）。
 
 ## 10. 交付清单
 
-- [ ] `new_tool.ps1` / `new_camera.ps1` 生成，六处（或根 CMake）登记齐，`cmake --preset` 重配
+- [ ] `new_tool.ps1` / `new_camera.ps1`（`-Kind Camera|Io|Motion`）生成，六处（或根 CMake）登记齐，`cmake --preset` 重配
 - [ ] 算法写进 `run()`，全部 HALCON 调用 try/catch，业务 NG 与真失败分开
 - [ ] 参数：层级、分组、提示、上下限（判定档）、依赖键；跨键约束写在 `applyParams`
 - [ ] 输出字段声明齐（列表带元素类型与轴）；检查项名固定中文

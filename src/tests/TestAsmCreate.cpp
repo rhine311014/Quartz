@@ -1153,3 +1153,83 @@ TEST_CASE("Q11a-T5 motion choices list cyclic exchange (needs a word channel); s
     CHECK(sameAssemblySettings(got, withCyc));
     CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("周期交换(gw：输出 300 输入 320 i32k lowFirst)")));
 }
+
+// 20261014 ZJH Q11b-T4（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §5）：运动输出目录列「运动插件（厂商驱动）」——
+// 方案里有运动设备才能选（灰着的原因点名 motion.devices）；改设置合并运动设备、只在走运动插件时比、审计带设备与实际用的轴
+TEST_CASE("Q11b-T4 motion choices list the motion plugin (needs a motion device, the reason names motion.devices); settings carry the device: merged, compared only for kind plugin, audited with the axes") {
+    QVector<AsmChoice> vec = asmMotionChoices(true, false, false, true);
+    const AsmChoice* pPl = nullptr;
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("plugin")) pPl = &c;
+    }
+    REQUIRE(pPl != nullptr);
+    CHECK(pPl->bAvailable);
+    CHECK(pPl->strLabel.contains(QStringLiteral("运动插件")));
+    vec = asmMotionChoices(true, true, true, false);                      // 20261014 ZJH 方案里没有运动设备：灰
+    for (const AsmChoice& c : vec) {
+        if (c.strId != QStringLiteral("plugin")) continue;
+        CHECK_FALSE(c.bAvailable);
+        CHECK(c.strWhyNot.contains(QStringLiteral("motion.devices")));
+    }
+    AssemblyDef a;
+    a.motion.eKind = AsmMotionKind::Plugin;
+    a.motion.strDevice = QStringLiteral("M1");
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.motion.strDevice = QStringLiteral("M2");                            // 20261014 ZJH 只改设备
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.motion.eKind = AsmMotionKind::Plc;                                  // 20261014 ZJH 不走运动插件时设备不算
+    b.motion.eKind = AsmMotionKind::Plc;
+    CHECK(sameAssemblySettings(a, b));
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withPl = wiz;
+    withPl.motion.eKind = AsmMotionKind::Plugin;
+    withPl.motion.strDevice = QStringLiteral("M1");
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withPl, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Plugin);
+    CHECK(got.motion.strDevice == QStringLiteral("M1"));                  // 20261014 ZJH 设备进了方案
+    CHECK(sameAssemblySettings(got, withPl));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("运动插件(M1：轴 0,1,2)")));
+}
+
+// 20261014 ZJH Q11b 评审 A-S3 / B-I4：方案里配了轴映射 {3,0,1}（JSON 里改的，向导不管）——向导改设置不动它；切到仿真生效、再切回运动插件生效，
+// 映射照样是 {3,0,1}（原来切一下就静默回到 0..n−1，改动错的轴）；审计带实际用的轴
+TEST_CASE("Q11b review A-S3 / B-I4 wizard settings keep the solution's axis map: switching the motion output to sim and back to the plugin leaves motion.axisMap as configured; the audit names the axes") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    {
+        AssemblyDef cur;                                                  // 20261014 ZJH 方案里现行的定义：插件 + 轴映射 {3,0,1}
+        REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &cur, nullptr));
+        cur.motion.eKind = AsmMotionKind::Plugin;
+        cur.motion.strDevice = QStringLiteral("M1");
+        cur.motion.vecAxisMap = {3, 0, 1};
+        storeAssemblyDef(sol.station(QStringLiteral("装配1")), cur);
+    }
+    AsmTableChange chg;
+    QString strErr;
+    AssemblyDef toSim = wiz;                                               // 20261014 ZJH 向导：切到仿真（向导的草稿里没有轴映射）
+    toSim.motion.eKind = AsmMotionKind::Sim;
+    toSim.motion.vecAxisMap.clear();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), toSim, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Sim);
+    CHECK(got.motion.vecAxisMap == QVector<int>{3, 0, 1});                 // 20261014 ZJH 切走了也留着
+    AssemblyDef back = wiz;                                                // 20261014 ZJH 再切回运动插件（草稿里照样没有映射）
+    back.motion.eKind = AsmMotionKind::Plugin;
+    back.motion.strDevice = QStringLiteral("M1");
+    back.motion.vecAxisMap.clear();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), back, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Plugin);
+    CHECK(got.motion.strDevice == QStringLiteral("M1"));
+    CHECK(got.motion.vecAxisMap == QVector<int>{3, 0, 1});                 // 20261014 ZJH 没回到 0 / 1 / 2
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("运动插件(M1：轴 3,0,1)")));
+}

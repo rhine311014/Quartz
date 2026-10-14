@@ -6,6 +6,7 @@
 #include "Station.h"          // vision::StationDef、kAssemblyKey
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
 #include <QJsonArray>         // 品种表、拍照位置表
+#include <QHash>              // 20261014 ZJH Q11b 运动设备轴的占用表
 #include <QSet>               // 名字唯一性检查
 #include <algorithm>          // std::sort / std::unique
 #include <cmath>              // std::isfinite：超限值必须有限
@@ -160,6 +161,7 @@ QString motionKey(AsmMotionKind e) {
     case AsmMotionKind::Plc: return QStringLiteral("plc");     // 20261010 ZJH PLC 寄存器
     case AsmMotionKind::Robot: return QStringLiteral("robot"); // 20261012 ZJH Q9a 机械手文本协议
     case AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
+    case AsmMotionKind::Plugin: return QStringLiteral("plugin");   // 20261014 ZJH Q11b 运动插件
     }
     return QStringLiteral("none");   // 20261010 ZJH 越界值（不会出现）：按没有写
 }
@@ -478,8 +480,9 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     else if (strKind == QStringLiteral("plc")) m.eKind = AsmMotionKind::Plc;
     else if (strKind == QStringLiteral("robot")) m.eKind = AsmMotionKind::Robot;
     else if (strKind == QStringLiteral("cyclic")) m.eKind = AsmMotionKind::Cyclic;   // 20261014 ZJH Q11a 周期交换
-    // 20261014 ZJH 认不得：点名、列出认得的五种
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc / robot / cyclic）").arg(strKind));
+    else if (strKind == QStringLiteral("plugin")) m.eKind = AsmMotionKind::Plugin;   // 20261014 ZJH Q11b 运动插件
+    // 20261014 ZJH 认不得：点名、列出认得的六种
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出方式「%1」不认识（none / sim / plc / robot / cyclic / plugin）").arg(strKind));
     if (!readString(o, QStringLiteral("channel"), QStringLiteral("motion.channel"), &m.strChannel, pErr)) return false;
     if (!readInt(o, QStringLiteral("base"), QStringLiteral("motion.base"), &m.nBase, pErr)) return false;
     if (!readInt(o, QStringLiteral("timeoutMs"), QStringLiteral("motion.timeoutMs"), &m.nTimeoutMs, pErr)) return false;
@@ -534,6 +537,19 @@ bool readMotion(const QJsonObject& o, AsmMotionDef* pOut, QString* pErr) {
     if (!asmWordOrderOf(strOrder, &m.cyclic.eOrder)) {      // 20261014 ZJH 认不得
         // 20261014 ZJH 认不得：点名、列出认得的
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "motion.cyclic.wordOrder「%1」不认识（lowFirst / highFirst）").arg(strOrder));
+    }
+    // 20261014 ZJH Q11b 运动插件：设备名（字符串）、轴映射（整数数组；缺键 = 空 = 0..n−1）
+    if (!readString(o, QStringLiteral("device"), QStringLiteral("motion.device"), &m.strDevice, pErr)) return false;
+    if (o.contains(QStringLiteral("axisMap"))) {   // 20261014 ZJH 给了轴映射
+        const QJsonValue vMap = o.value(QStringLiteral("axisMap"));   // 20261014 ZJH 原值
+        if (!vMap.isArray()) return fail(pErr, wrongType(QStringLiteral("motion.axisMap"), QCoreApplication::translate("AssemblyDef", "整数数组")));
+        for (const QJsonValue& v : vMap.toArray()) {   // 20261014 ZJH 逐项：整数（不许小数、超出 int）
+            const double d = v.toDouble();             // 20261014 ZJH 数值
+            if (!v.isDouble() || d != std::floor(d) || d < -2147483648.0 || d > 2147483647.0) {
+                return fail(pErr, wrongType(QStringLiteral("motion.axisMap"), QCoreApplication::translate("AssemblyDef", "整数数组")));
+            }
+            m.vecAxisMap << static_cast<int>(d);       // 20261014 ZJH 收下
+        }
     }
     *pOut = m;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
@@ -794,6 +810,16 @@ QJsonObject AssemblyDef::toJson() const {
         oCyclic.insert(QStringLiteral("format"), asmWordFormatKey(motion.cyclic.eFormat));   // 20261014 ZJH 数值格式
         oCyclic.insert(QStringLiteral("wordOrder"), asmWordOrderKey(motion.cyclic.eOrder));   // 20261014 ZJH 字序
         oMotion.insert(QStringLiteral("cyclic"), oCyclic);   // 20261014 ZJH 挂进运动段
+    }
+    // 20261014 ZJH Q11b 评审 A-S3：设备名与轴映射非空就写（不看种类）——向导里切到别的运动输出、停手生效、再切回来，方案里的轴映射不丢
+    //（原来只在 plugin 时写，切一下就静默回到 0..n−1、改动错的轴）。读本来就不分种类，校验只在 plugin 时核；老方案没有这两个键，存盘不变
+    {
+        if (!motion.strDevice.isEmpty()) oMotion.insert(QStringLiteral("device"), motion.strDevice);   // 20261014 ZJH 运动设备名
+        if (!motion.vecAxisMap.isEmpty()) {                          // 20261014 ZJH 给了轴映射才写
+            QJsonArray arrMap;                                       // 20261014 ZJH 轴映射
+            for (const int n : motion.vecAxisMap) arrMap.append(n);  // 20261014 ZJH 逐项
+            oMotion.insert(QStringLiteral("axisMap"), arrMap);
+        }
     }
     oMotion.insert(QStringLiteral("sim"), oSim);
     o.insert(QStringLiteral("motion"), oMotion);
@@ -1056,7 +1082,7 @@ bool AssemblyDef::validate(QString* pErr) const {
         // PLC 若照 XYθ 的习惯拿回复当增量用就成了「对偏差直接逆解」
         if (motion.eKind == AsmMotionKind::None) {
             // 20261014 ZJH Q11a 物理平台要有运动输出（周期交换也算）
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）要有运动输出（仿真、PLC、机械手或周期交换）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运控平台（%1）要有运动输出（仿真、PLC、机械手、周期交换或运动插件）：没有运动输出时拍照轴位按 0 算，实轴目标只在虚拟零位拍照时才对").arg(strKind));
         }
     }
     // 20261010 ZJH ⑦ 超限：有限、下限不大于上限
@@ -1092,6 +1118,26 @@ bool AssemblyDef::validate(QString* pErr) const {
         QString strCyclicErr;   // 20261014 ZJH 映射哪里不对
         // 20261014 ZJH 映射：基址放得下、两块不重叠
         if (!motion.cyclic.validate(align::stageAxisCount(stage), &strCyclicErr)) return fail(pErr, strCyclicErr);
+    }
+    // 20261014 ZJH Q11b 运动插件：要运动设备名；轴映射要么空（0..n−1）、要么长度 = 平台实轴根数、轴号 ≥ 0 且不重复（设备的轴数由组合根核）
+    if (motion.eKind == AsmMotionKind::Plugin) {
+        if (motion.strDevice.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出走运动插件时要选运动设备"));
+        const int nAxes = align::stageAxisCount(stage);   // 20261014 ZJH 平台实轴根数
+        if (!motion.vecAxisMap.isEmpty() && motion.vecAxisMap.size() != nAxes) {   // 20261014 ZJH 项数不对
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动插件的轴映射有 %1 项，%2 平台有 %3 根实轴（motion.axisMap 要一根实轴一项）")
+                                  .arg(QString::number(motion.vecAxisMap.size()), asmStageKindName(stage), QString::number(nAxes)));
+        }
+        QSet<int> setSeen;   // 20261014 ZJH 已出现的轴号
+        for (int k = 0; k < motion.vecAxisMap.size(); ++k) {   // 20261014 ZJH 逐项
+            const int n = motion.vecAxisMap.at(k);   // 20261014 ZJH 第 k 根实轴用的设备轴
+            if (n < 0) {   // 20261014 ZJH 轴号从 0 起
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动插件的轴映射第 %1 项是 %2：设备轴号从 0 起").arg(QString::number(k + 1), QString::number(n)));
+            }
+            if (setSeen.contains(n)) {   // 20261014 ZJH 一根设备轴不能给两根实轴
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动插件的轴映射里设备轴 %1 用了两次").arg(n));
+            }
+            setSeen.insert(n);
+        }
     }
     if (motion.nBase < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动输出的基址 %1 不合法").arg(motion.nBase));
     // 20261011 ZJH Q2a-T6（Q1 M11）：通用映射占 48 个字，最后一个字（基址 + 47）不能超过 65535——超了写寄存器时地址回绕或被 PLC 拒，现场只看到「写失败」。
@@ -1355,6 +1401,35 @@ bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int n
     storeAssemblyDef(pSt, def);                  // 20261010 ZJH 写回工位 extra
     pSol->markDirty();                           // 20261010 ZJH 置脏（关程序时提示保存）
     return true;   // 20261010 ZJH 成功
+}
+
+// 20261014 ZJH Q11b-T3 运动插件实际用的轴映射：方案给了就用它，没给按平台实轴根数取 0..n−1（组合根、独占核对、看板、点动借中枢共用这一个口径）
+QVector<int> asmPluginAxisMap(const AssemblyDef& def) {
+    if (!def.motion.vecAxisMap.isEmpty()) return def.motion.vecAxisMap;   // 20261014 ZJH Q11b 给了就用它
+    QVector<int> vec;                                                    // 20261014 ZJH 缺省：0..n−1
+    for (int k = 0; k < align::stageAxisCount(def.stage); ++k) vec << k;  // 20261014 ZJH 一根实轴一项
+    return vec;
+}
+
+// 20261014 ZJH Q11b-T3（裁定 Q11b-R6）跨装配工位按「设备名（去首尾空白）+ 设备轴号」独占：同一根轴给了两个工位就点名设备、轴与两个工位；不同的轴照过
+bool asmCheckMotionAxisClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    QHash<QString, QString> mapOwner;   // 20261014 ZJH Q11b「设备\n轴号」→ 已经占着它的工位
+    for (const auto& p : vecDefs) {    // 20261014 ZJH 逐个装配工位
+        const AssemblyDef& d = p.second;                               // 20261014 ZJH 这个工位
+        if (d.motion.eKind != AsmMotionKind::Plugin) continue;          // 20261014 ZJH 只管走运动插件的
+        const QString strDev = d.motion.strDevice.trimmed();           // 20261014 ZJH 运动设备（去首尾空白）
+        if (strDev.isEmpty()) continue;                                // 20261014 ZJH 空名由定义校验管
+        for (const int nAxis : asmPluginAxisMap(d)) {                  // 20261014 ZJH 它用的每根设备轴
+            const QString strKey = strDev + QLatin1Char('\n') + QString::number(nAxis);   // 20261014 ZJH 设备 + 轴
+            const auto it = mapOwner.constFind(strKey);                 // 20261014 ZJH 有人占了没有
+            if (it != mapOwner.cend() && it.value() != p.first) {       // 20261014 ZJH 别的工位占着：点名
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "运动设备「%1」的轴 %2 被「%3」与「%4」同时用：一根轴只给一个装配工位（不同的轴可以分给不同的工位）")
+                                      .arg(strDev, QString::number(nAxis), it.value(), p.first));
+            }
+            mapOwner.insert(strKey, p.first);                           // 20261014 ZJH 登记
+        }
+    }
+    return true;   // 20261014 ZJH 两两不同
 }
 
 // 20261014 ZJH Q11a 评审 A-M6 / B-m4 映射区占用核对（实现在 checkWordClaims）

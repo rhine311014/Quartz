@@ -65,7 +65,8 @@ QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapPr
 // 20261014 ZJH Q10c-T4 这个装配定义有哪些拍照阶段（向导「采集序列」行的阶段下拉）：有核心段 → 拍目标、拍对象；有复检段 → 复检；有拾取段 → 拾取；标定走位恒有
 QVector<AsmShot> asmAcqShots(const AssemblyDef& def);
 // 运动输出（PLC 要有字读写通道）；20261012 ZJH Q9a-T3 机械手（文本协议）要运控平台是机械手、方案里有文本通道
-QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false);
+// 20261014 ZJH Q11b-T4 运动插件（厂商运动控制器）要方案里有运动设备（方案 motion.devices）
+QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false, bool bHasMotionDevices = false);
 
 // 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处（裁定 Q9a-R5 推广到跨工位）——各装配工位（工位名, 定义）的机械手运动输出、
 // 机器人请求用到的文本通道两两不同。一问一答发前要丢旧、对端主动来的行要被取走，两个用处共用一条就互相抢。重复了返回 false 并点名两个用处

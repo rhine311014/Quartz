@@ -22,8 +22,10 @@ namespace quartz::assembly {
 
 // 20261014 ZJH Q11a-T1 驱动的自述（裁定 Q11a-R1）：报错与看板点名用的种类、停止旗能不能停住执行机构
 struct AsmDriveInfo {
-    QString strKind;            // 种类（已译）：仿真平台 / PLC 寄存器 / 机械手文本协议 / 周期交换；空 = 不详（用例里的假运动）
-    bool    bStopHalts = false; // 停止旗能停住执行机构（仿真平台、周期交换的停止位）；假 = 只停「等」（PLC 撤请求、机械手），执行机构可能还在走
+    QString strKind;            // 种类（已译）：仿真平台 / PLC 寄存器 / 机械手文本协议 / 周期交换 / 运动插件（品牌）；空 = 不详（用例里的假运动）
+    // 停止旗能停住执行机构（仿真平台、周期交换的停止位、运动插件的中止——20261014 ZJH Q11b 中止失败时临时报假）；
+    // 假 = 只停「等」（PLC 撤请求、机械手），执行机构可能还在走
+    bool    bStopHalts = false;
 };
 
 class IAsmMotion {

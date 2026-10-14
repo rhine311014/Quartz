@@ -197,6 +197,12 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/IoPluginHost.cpp
     ${QZ_CAMERA_DIR}/IoDevice.h
     ${QZ_CAMERA_DIR}/IoDevice.cpp
+    # 20261014 ZJH Q11b-T1：运动控制器（C 接口、插件宿主、设备包装类），见设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md
+    ${QZ_CAMERA_DIR}/MotionAbi.h
+    ${QZ_CAMERA_DIR}/MotionPluginHost.h
+    ${QZ_CAMERA_DIR}/MotionPluginHost.cpp
+    ${QZ_CAMERA_DIR}/MotionDevice.h
+    ${QZ_CAMERA_DIR}/MotionDevice.cpp
     # 20260929 ZJH M9 C6b：三色塔灯 + 蜂鸣（经 IO 输出，报警压过运行 / 停机）
     ${QZ_CAMERA_DIR}/TowerLight.h
     ${QZ_CAMERA_DIR}/TowerLight.cpp

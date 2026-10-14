@@ -4,6 +4,7 @@
 #include "AsmCalibStore.h"        // 虚拟场景补真标定
 #include "AsmCreate.h"            // 20261011 ZJH Q2e-T4 新建 / 删除 / 改设置（方案层事务）
 #include "AsmCyclicMotion.h"      // 20261014 ZJH Q11a-T4 周期交换的实轴驱动
+#include "AsmPluginMotion.h"      // 20261014 ZJH Q11b-T3 运动插件的实轴驱动
 #include "AsmPlcCodec.h"          // 20261014 ZJH Q11a-T2 plcmap：映射区占的字数（核从站映像）
 #include "AsmPlcMotion.h"         // PLC 寄存器运动输出
 #include "AsmPlcPoller.h"         // 20261014 ZJH Q11a 评审 A-M6：命令字单笔字数
@@ -391,6 +392,26 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
             break;
         }
+        case assembly::AsmMotionKind::Plugin: {   // 20261014 ZJH Q11b-T3 运动插件（裁定 Q11b-R4）：借用装配器开好的运动设备 → 实轴驱动 → 唯一装配口
+            vision::MotionDevice* pDev = sa.motionDevice(pSlot->def.motion.strDevice);   // 20261014 ZJH 按名字借用
+            if (!pDev) {   // 20261014 ZJH 方案 motion.devices 里没有，或打不开（装配器那一步已失败时到不了这里）
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出指的运动设备「%2」没装配（方案 motion.devices 里没有）")
+                                      .arg(st.strName, pSlot->def.motion.strDevice));
+            }
+            const QVector<int> vecMap = assembly::asmPluginAxisMap(pSlot->def);   // 20261014 ZJH 实际用的轴映射（缺省 0..n−1）
+            for (const int nAxis : vecMap) {   // 20261014 ZJH 轴号要在设备的轴数内
+                if (nAxis >= pDev->axisCount()) {
+                    return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出用运动设备「%2」的轴 %3，可它只有 %4 根轴（在方案 motion.axisMap 里改）")
+                                          .arg(st.strName, pSlot->def.motion.strDevice, QString::number(nAxis), QString::number(pDev->axisCount())));
+                }
+            }
+            auto pDrive = std::make_shared<assembly::AsmPluginMotion>(pDev, vecMap, pSlot->def.motion.nPollMs);   // 20261014 ZJH 驱动
+            std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pDrive, stage, &strErr);   // 20261014 ZJH 唯一装配口
+            // 20261014 ZJH 接不成：点名工位
+            if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
+            pSlot->pRt->setMotion(pMotion);   // 20261014 ZJH 运行时用它下发
+            break;
+        }
         case assembly::AsmMotionKind::Plc: {
             comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.motion.strChannel);
             if (!pCh) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出通道「%2」不在方案里").arg(st.strName, pSlot->def.motion.strChannel));
@@ -468,6 +489,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         if (!assembly::asmCheckTextChannelClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
         // 20261014 ZJH Q11a 评审 A-M6：周期交换的两块与同一条字读写通道上别的映射区（别的工位的块、PLC 通用映射）不能重叠
         if (!assembly::asmCheckWordRangeClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
+        // 20261014 ZJH Q11b（裁定 Q11b-R6）：同一台运动设备的同一根轴只给一个装配工位（不同的轴可以分给不同的工位）
+        if (!assembly::asmCheckMotionAxisClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
     }
     // 20261014 ZJH Q11a 评审 A-S1：从站上的周期交换预置停止位（核都过了才写；写的是本机映像，失败只会是映像出了事）
     for (const auto& p : vecPrime) {

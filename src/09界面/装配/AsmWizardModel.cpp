@@ -57,7 +57,7 @@ void fillBase(const assembly::AssemblyDef& def, const QString& strCam, AsmWizard
 // 机械手用文本通道另记；仿真不用通道（键就是它自己，不与谁共用）
 QString motionChannelKey(const QString& strId) {
     if (strId == QStringLiteral("plc") || strId == QStringLiteral("cyclic")) return QStringLiteral("word");   // 20261014 ZJH 字读写通道
-    return strId;                                                                                              // 20261014 ZJH robot / sim
+    return strId;                                                                                              // 20261014 ZJH robot / sim / plugin（各自一类）
 }
 
 const assembly::AsmChoice* findChoice(const QVector<assembly::AsmChoice>& vec, const QString& strId) {
@@ -177,12 +177,15 @@ void AsmWizardModel::rememberMotionChannel() {
     // 20261014 ZJH Q11a 评审 B-m2：按通道的种类记（PLC 与周期交换共用字读写通道那一份）
     const QString strId = motionId();                                       // 20261014 ZJH 现在这种输出
     if (strId == QStringLiteral("sim")) return;                            // 20261014 ZJH 仿真不用通道
-    m_mapMotionChannel.insert(motionChannelKey(strId), m_def.motion.strChannel);   // 20261014 ZJH 记下
+    // 20261014 ZJH 记下（Q11b-T4 运动插件记的是运动设备名）
+    m_mapMotionChannel.insert(motionChannelKey(strId), strId == QStringLiteral("plugin") ? m_def.motion.strDevice : m_def.motion.strChannel);
 }
 
 QString AsmWizardModel::motionChannelMemo(const QString& strId) const {
     // 20261012 ZJH 就是现在这种（20261014 ZJH 评审 B-m2：或与现在这种共用一类通道）：草稿里的
-    if (motionId() != QStringLiteral("sim") && motionChannelKey(motionId()) == motionChannelKey(strId)) return m_def.motion.strChannel;
+    if (motionId() != QStringLiteral("sim") && motionChannelKey(motionId()) == motionChannelKey(strId)) {
+        return motionId() == QStringLiteral("plugin") ? m_def.motion.strDevice : m_def.motion.strChannel;   // 20261014 ZJH Q11b-T4 运动插件：设备名
+    }
     return m_mapMotionChannel.value(motionChannelKey(strId));   // 20261012 ZJH 别的种类：记下的那条（没记过 = 空）
 }
 
@@ -468,6 +471,7 @@ void AsmWizardModel::setRobotRange(double dRMin, double dRMax) {
 
 void AsmWizardModel::setTextChannels(const QStringList& lst) { m_lstTextChannels = lst; }   // 20261012 ZJH Q9a-T3 文本通道名
 void AsmWizardModel::setIoDevices(const QStringList& lst) { m_lstIoDevices = lst; }           // 20261013 ZJH Q10a-T6 IO 设备名
+void AsmWizardModel::setMotionDevices(const QStringList& lst) { m_lstMotionDevices = lst; }   // 20261014 ZJH Q11b-T4 运动设备名
 
 QString AsmWizardModel::syncId() const { return m_def.sync.bIo ? QStringLiteral("io") : QStringLiteral("soft"); }   // 20261013 ZJH Q10a-T6
 
@@ -567,6 +571,13 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
         m_def.motion.cyclic = m_cyclicMemo;                     // 20261014 ZJH 映射
         return true;   // 20261014 ZJH 选上了
     }
+    // 20261014 ZJH Q11b-T4 运动插件：要方案里的运动设备；轴映射不在向导里改（方案 motion.axisMap，裁定 Q11b-R8）
+    if (strId == QStringLiteral("plugin")) {
+        if (!m_lstMotionDevices.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "运动设备「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Plugin;   // 20261014 ZJH 运动插件
+        m_def.motion.strDevice = strChannel;                    // 20261014 ZJH 运动设备
+        return true;
+    }
     // 20261012 ZJH Q9a-T3 机械手：要方案里的文本通道（平台是机械手由选项目录把关）
     if (strId == QStringLiteral("robot")) {
         if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
@@ -599,6 +610,7 @@ QString AsmWizardModel::motionId() const {
     case assembly::AsmMotionKind::Plc: return QStringLiteral("plc");
     case assembly::AsmMotionKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a-T3
     case assembly::AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
+    case assembly::AsmMotionKind::Plugin: return QStringLiteral("plugin");   // 20261014 ZJH Q11b 运动插件
     case assembly::AsmMotionKind::None:
     case assembly::AsmMotionKind::Sim: break;
     }
@@ -651,7 +663,8 @@ bool AsmWizardModel::setAcqSequence(assembly::AsmShot eShot, const QString& strI
 
 QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
     // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
-    return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot);
+    // 20261014 ZJH Q11b-T4 运动插件要方案里有运动设备
+    return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot, !m_lstMotionDevices.isEmpty());
 }
 
 assembly::AsmChoice AsmWizardModel::autoTuneChoice(const QStringList& lstTunable, bool bHooked) const {
@@ -729,6 +742,11 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         if (m_def.motion.eKind == assembly::AsmMotionKind::Cyclic && !m_lstChannels.contains(m_def.motion.strChannel)) {
             // 20261014 ZJH 周期交换的通道不在方案里：点名
             return missing(QCoreApplication::translate("AsmWizardModel", "周期交换运动输出"), m_def.motion.strChannel);
+        }
+        // 20261014 ZJH Q11b-T4 运动插件的设备要在方案里（停手生效时装配才不会失败）
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Plugin && !m_lstMotionDevices.contains(m_def.motion.strDevice)) {
+            return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "运动输出的运动设备「%1」不在方案里：在方案的 motion.devices 里配上，或换一台")
+                                  .arg(m_def.motion.strDevice));
         }
         if (m_def.plc.bEnabled && !m_lstChannels.contains(m_def.plc.strChannel)) {
             return missing(QCoreApplication::translate("AsmWizardModel", "PLC 命令字"), m_def.plc.strChannel);

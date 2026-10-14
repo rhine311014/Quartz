@@ -61,6 +61,7 @@ enum class AsmMotionKind : int {
     Plc = 2,    // 20261010 ZJH PLC 寄存器（通用映射 B+40..47）
     Robot = 3,  // 20261012 ZJH Q9a 机械手控制器（通用 TCP 文本协议，motion.robot 段；只配机械手平台）
     Cyclic = 4, // 20261014 ZJH Q11a 周期交换（现场总线 / 网关式寄存器映射，motion.cyclic 段；任何平台，物理平台包换算）
+    Plugin = 5, // 20261014 ZJH Q11b 运动插件（厂商运动控制器经 C 边界插件；motion.device + motion.axisMap；任何平台，物理平台包换算）
 };
 
 // 20261010 ZJH 装配错误码（设计 §5.6）；整数值 = PLC 通用映射 B+11 的错误码

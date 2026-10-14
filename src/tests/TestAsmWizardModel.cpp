@@ -1332,3 +1332,29 @@ TEST_CASE("Q11a review B-m2 wizard model: PLC and cyclic share one word-channel 
     CHECK(m.motionChannelMemo(QStringLiteral("cyclic")) == QStringLiteral("PLC1"));    // 20261014 ZJH 机械手不动字读写通道的记忆
     CHECK(m.motionChannelMemo(QStringLiteral("robot")) == QStringLiteral("arm2"));
 }
+
+// 20261014 ZJH Q11b-T4：向导里的运动插件——要方案里的运动设备（没有时灰着、原因点名 motion.devices）；设备另记一份记忆；第 1 步点名离开方案的设备
+TEST_CASE("Q11b-T4 wizard model: the motion plugin needs a motion device of the solution; it keeps its own device memory; step 1 names a device that left the solution") {
+    AsmWizardModel m;
+    m.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});
+    QString strWhy;   // 20261014 ZJH 拒绝原因
+    CHECK_FALSE(m.setMotion(QStringLiteral("plugin"), QStringLiteral("M1"), &strWhy));   // 20261014 ZJH 方案里没有运动设备
+    CHECK(strWhy.contains(QStringLiteral("motion.devices")));
+    m.setMotionDevices({QStringLiteral("M1"), QStringLiteral("M2")});
+    CHECK_FALSE(m.setMotion(QStringLiteral("plugin"), QStringLiteral("M9"), &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("M9")));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("plugin"), QStringLiteral("M2"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionId() == QStringLiteral("plugin"));
+    CHECK(m.def().motion.eKind == AsmMotionKind::Plugin);
+    CHECK(m.def().motion.strDevice == QStringLiteral("M2"));
+    CHECK(m.motionChannelMemo(QStringLiteral("plugin")) == QStringLiteral("M2"));
+    REQUIRE_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy), strWhy.toStdString());
+    CHECK(m.motionChannelMemo(QStringLiteral("plugin")) == QStringLiteral("M2"));   // 20261014 ZJH 运动设备另记
+    CHECK(m.motionChannelMemo(QStringLiteral("cyclic")) == QStringLiteral("PLC1"));
+    REQUIRE_MESSAGE(m.setMotion(QStringLiteral("plugin"), m.motionChannelMemo(QStringLiteral("plugin")), &strWhy), strWhy.toStdString());
+    CHECK(m.def().motion.strDevice == QStringLiteral("M2"));
+    m.setMotionDevices({QStringLiteral("M1")});                            // 20261014 ZJH M2 从方案里没了
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("M2")));
+}

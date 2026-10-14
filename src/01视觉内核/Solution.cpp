@@ -157,7 +157,8 @@ namespace {
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
                            QStringLiteral("io"),    // 20260929 ZJH M9 C6b
                            QStringLiteral("align"),   // 20261005 ZJH BV 对位 P1-3：对位结构配置段
-                           QStringLiteral("acquisition")};   // 20261014 ZJH Q10c-T1：采集序列段
+                           QStringLiteral("acquisition"),   // 20261014 ZJH Q10c-T1：采集序列段
+                           QStringLiteral("motion")};   // 20261014 ZJH Q11b-T2：运动设备段
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -182,6 +183,7 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     io = o.value(QStringLiteral("io")).toObject();   // 20260929 ZJH M9 C6b
     align = o.value(QStringLiteral("align")).toObject();   // 20261005 ZJH BV 对位 P1-3：原样取，解释交给 AlignConfig::fromJson
     acquisition = o.value(QStringLiteral("acquisition")).toObject();   // 20261014 ZJH Q10c-T1：原样取，解释交给 AcqSequence
+    motion = o.value(QStringLiteral("motion")).toObject();   // 20261014 ZJH Q11b-T2：原样取，解释交给装配器
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (!kKnown.contains(it.key())) extra.insert(it.key(), it.value());
@@ -209,6 +211,7 @@ QJsonObject Solution::toJson() const {
     if (!io.isEmpty()) o.insert(QStringLiteral("io"), io);   // 20260929 ZJH M9 C6b：同 link，空段不写
     if (!align.isEmpty()) o.insert(QStringLiteral("align"), align);   // 20261005 ZJH BV 对位 P1-3：同 link，空段不写（老方案存盘逐字不变）
     if (!acquisition.isEmpty()) o.insert(QStringLiteral("acquisition"), acquisition);   // 20261014 ZJH Q10c-T1：同 link，空段不写
+    if (!motion.isEmpty()) o.insert(QStringLiteral("motion"), motion);   // 20261014 ZJH Q11b-T2：同 link，空段不写（老方案存盘逐字不变）
     o.insert(QStringLiteral("assets"), assets);
     return o;
 }
@@ -585,6 +588,10 @@ bool Solution::setFrameSourceKey(const QString& strStation, const QString& strKe
 // 20260929 ZJH M9 C4：见头文件。只看本机装配的工位（executor = local；从机工位 build 本来就跳过）
 QStringList Solution::ioDeviceNames() const {
     return io.value(QStringLiteral("devices")).toObject().keys();   // QJsonObject 的键天然有序
+}
+
+QStringList Solution::motionDeviceNames() const {
+    return motion.value(QStringLiteral("devices")).toObject().keys();   // 20261014 ZJH Q11b-T2：键天然有序
 }
 
 namespace {

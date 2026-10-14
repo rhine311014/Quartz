@@ -127,6 +127,8 @@ public:
     bool cyclicBoxVisible() const;                         // 20261014 ZJH Q11a-T5 周期交换映射区露着没有
     bool setCyclicUi(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);   // 20261014 ZJH 在四格里改（藏着 = 假）
     QString cyclicNoteText() const;                        // 20261014 ZJH 映射约定说明的字
+    bool pluginNoteVisible() const;                        // 20261014 ZJH Q11b-T4 运动插件说明行露着没有
+    QString pluginNoteText() const;                        // 20261014 ZJH Q11b-T4 运动插件说明行的字（轴映射）
     // 20261012 ZJH Q9a-T4 触发「机器人请求」的用例口子（与点控件同一条路）
     bool pickTriggerUi(const QString& strId);              // 20261012 ZJH 选触发来源下拉（manual / plc / robot；灰着或没有 = 假）
     // 20261013 ZJH Q10a-T6 相机同步一行的用例口子（与点控件同一条路）
@@ -179,7 +181,7 @@ private:
     void syncTriggerRow();                   // 20261012 ZJH Q9a-T4 触发来源下拉、触发通道（候选按来源种类）、机器人请求说明
     void syncSyncRow();                      // 20261013 ZJH Q10a-T6 相机同步一行（选项、设备 / 线号 / 脉宽只在硬触发同步时露）
     void onSyncEdited();                     // 20261013 ZJH Q10a-T6 相机同步一行任一格改了：写进草稿
-    void loadIoDevices();                    // 20261014 ZJH Q10a 评审 B-S1 从钩子取 IO 设备名与输出路数给模型（20261014 ZJH Q10c-T4 连采集序列一起）
+    void loadIoDevices();                    // 20261014 ZJH Q10a 评审 B-S1 从钩子取 IO 设备名与输出路数给模型（20261014 ZJH Q10c-T4 连采集序列、Q11b-T4 连运动设备一起）
     void syncAcqRow();                       // 20261014 ZJH Q10c-T4 采集序列一行（阶段下拉按工段有的列、序列下拉跟着阶段、一句汇总；硬触发同步整行灰）
     void onAcqEdited();                      // 20261014 ZJH Q10c-T4 选了某阶段的序列：写进草稿
     QString triggerChannelFor(const QString& strId) const;  // 20261012 ZJH Q9a-T4 换到这种来源时用哪条通道（机器人请求避开机械手运动输出那条）
@@ -298,6 +300,8 @@ private:
     QComboBox* m_pCyclicFormat = nullptr;    // 20261014 ZJH 数值格式（32 位浮点 / × 1000 整数）
     QComboBox* m_pCyclicOrder = nullptr;     // 20261014 ZJH 字序（低字在前 / 高字在前）
     QLabel* m_pCyclicNote = nullptr;         // 20261014 ZJH 映射约定说明（两块的地址范围）
+    QLabel* m_pPluginLbl = nullptr;          // 20261014 ZJH Q11b-T4 「运动插件」行标签（只在运动输出走运动插件时露）
+    QLabel* m_pPluginNote = nullptr;         // 20261014 ZJH Q11b-T4 轴映射说明（实轴 ← 设备轴；在方案 motion.axisMap 里改）
     void commitCyclic();                     // 20261014 ZJH 四格的当前值写进草稿（改了一格就整份写）
     QLabel* m_pReqLbl = nullptr;             // 20261012 ZJH Q9a-T4 行标签「机器人请求」
     QLabel* m_pReqNote = nullptr;            // 20261012 ZJH Q9a-T4 请求与回复的口径说明（只在触发来源是机器人请求时露）

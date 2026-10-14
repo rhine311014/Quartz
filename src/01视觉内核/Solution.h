@@ -43,7 +43,11 @@ public:
     // 20261014 ZJH Q10c-T1 采集段 {"sequences": {序列名: MERLIC v2 序列文件}}（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §1）。
     // 同 link / io / align：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是 AcqSequence.h 的事
     QJsonObject         acquisition;
+    // 20261014 ZJH Q11b-T2 运动设备段 {"devices": {名: {brand, device}}}（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §3）。
+    // 同 io：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是装配层的事
+    QJsonObject         motion;
     QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
+    QStringList motionDeviceNames() const;   // 20261014 ZJH Q11b-T2：motion.devices 里的设备名（向导候选、设备窗口运动页用）
     QJsonObject         extra;
 
     bool        fromJson(const QJsonObject& o, QString* pErr);

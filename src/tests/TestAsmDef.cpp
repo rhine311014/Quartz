@@ -751,10 +751,10 @@ TEST_CASE("Q9a-T2 assembly def: robot motion validation — needs a text channel
     e = d;
     e.motion.robot.strMove = QStringLiteral("MOVE {x},{y}");   // 20261012 ZJH 协议坏了
     CHECK(why(e).contains(QStringLiteral("{rz}")));
-    // 20261012 ZJH 机械手平台没有运动输出：说法里列出三种（20261014 ZJH Q11a-T4 加周期交换，四种）
+    // 20261012 ZJH 机械手平台没有运动输出：说法里列出三种（20261014 ZJH Q11a-T4 加周期交换，四种；Q11b-T3 加运动插件，五种）
     e = d;
     e.motion.eKind = AsmMotionKind::None;
-    CHECK(why(e).contains(QStringLiteral("仿真、PLC、机械手或周期交换")));
+    CHECK(why(e).contains(QStringLiteral("仿真、PLC、机械手、周期交换或运动插件")));   // 20261014 ZJH Q11b 评审 B 变异 #11：整句核，删掉一项照得出
 }
 
 // 20261012 ZJH Q9a-T4 机器人请求（方案 robotReq 段）
@@ -1298,4 +1298,95 @@ TEST_CASE("Q11a review A-M6 word range claims across stations: cyclic blocks aga
     // 20261014 ZJH PLC 通用映射之间不比（同一工位共用一份；跨工位同址是 Q11a 之前就有的口子，另议）
     const AssemblyDef q = p;
     CHECK(asmCheckWordRangeClaims({{QStringLiteral("装配3"), p}, {QStringLiteral("装配4"), q}}, &strErr));
+}
+
+// 20261014 ZJH Q11b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §4）：运动插件——种类 plugin、motion.device / motion.axisMap
+// 往返；只在 plugin 时写、轴映射非空才写；写法不对点名完整路径；认不得的种类列出认得的（含 plugin）
+TEST_CASE("Q11b-T3 assembly def: plugin motion round trip; device and axisMap written when non-empty whatever the kind (review A-S3); wrong types are named") {
+    AssemblyDef d = twoPointDef();
+    d.motion.eKind = AsmMotionKind::Plugin;
+    d.motion.strDevice = QStringLiteral("M1");
+    QJsonObject om = d.toJson().value(QStringLiteral("motion")).toObject();
+    CHECK(om.value(QStringLiteral("kind")).toString() == QStringLiteral("plugin"));
+    CHECK(om.value(QStringLiteral("device")).toString() == QStringLiteral("M1"));
+    CHECK_FALSE(om.contains(QStringLiteral("axisMap")));                   // 20261014 ZJH 空映射：不写
+    d.motion.vecAxisMap = {2, 0, 1};
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(d.toJson(), &back, &strErr), strErr.toStdString());
+    CHECK(back.motion.eKind == AsmMotionKind::Plugin);
+    CHECK(back.motion.strDevice == QStringLiteral("M1"));
+    CHECK(back.motion.vecAxisMap == QVector<int>{2, 0, 1});
+    d.motion.eKind = AsmMotionKind::Sim;                                   // 20261014 ZJH 评审 A-S3：别的种类也写（切回运动插件时不丢）
+    om = d.toJson().value(QStringLiteral("motion")).toObject();
+    CHECK(om.value(QStringLiteral("device")).toString() == QStringLiteral("M1"));
+    CHECK(om.value(QStringLiteral("axisMap")).toArray().size() == 3);
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(d.toJson(), &back, &strErr), strErr.toStdString());
+    CHECK(back.motion.eKind == AsmMotionKind::Sim);
+    CHECK(back.motion.vecAxisMap == QVector<int>{2, 0, 1});                // 20261014 ZJH 读回来还在
+    d.motion.strDevice.clear();                                            // 20261014 ZJH 空的不写（老方案存盘不变）
+    d.motion.vecAxisMap.clear();
+    om = d.toJson().value(QStringLiteral("motion")).toObject();
+    CHECK_FALSE(om.contains(QStringLiteral("device")));
+    CHECK_FALSE(om.contains(QStringLiteral("axisMap")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plugin", "device": "M1", "axisMap": [0, 1.5, 2]}})"), &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("motion.axisMap")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plugin", "device": "M1", "axisMap": "0,1,2"}})"), &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("motion.axisMap")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plugin", "device": "M1", "axisMap": [0, 3000000000, 2]}})"), &back, &strErr));   // 20261014 ZJH 超出 int
+    CHECK(strErr.contains(QStringLiteral("motion.axisMap")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "plugin", "device": 7}})"), &back, &strErr));   // 20261014 ZJH 设备名不是字符串
+    CHECK(strErr.contains(QStringLiteral("motion.device")));
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"motion": {"kind": "servo"}})"), &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("plugin")));                      // 20261014 ZJH 认不得：列出认得的
+}
+
+// 20261014 ZJH Q11b-T3：运动插件的校验——要设备名；轴映射要么空、要么一根实轴一项、轴号 ≥ 0 且不重复；任何平台都能配；缺省映射 0..n−1
+TEST_CASE("Q11b-T3 assembly def: plugin motion validation — needs a device; an axis map has one entry per stage axis, non-negative and no repeats; the default map is 0..n-1") {
+    AssemblyDef v = twoPointDef();
+    v.motion.eKind = AsmMotionKind::Plugin;
+    CHECK(why(v).contains(QStringLiteral("运动设备")));
+    v.motion.strDevice = QStringLiteral("M1");
+    CHECK(why(v).isEmpty());
+    CHECK(asmPluginAxisMap(v) == QVector<int>{0, 1, 2});                   // 20261014 ZJH XYθ 缺省 0 / 1 / 2
+    v.motion.vecAxisMap = {0, 1};                                          // 20261014 ZJH 项数不对
+    CHECK(why(v).contains(QStringLiteral("2 项")));
+    CHECK(why(v).contains(QStringLiteral("3 根")));
+    v.motion.vecAxisMap = {0, -1, 2};                                      // 20261014 ZJH 负数
+    CHECK(why(v).contains(QStringLiteral("-1")));
+    v.motion.vecAxisMap = {4, 1, 4};                                       // 20261014 ZJH 重复
+    CHECK(why(v).contains(QStringLiteral("用了两次")));
+    v.motion.vecAxisMap = {5, 1, 2};
+    CHECK(why(v).isEmpty());
+    CHECK(asmPluginAxisMap(v) == QVector<int>{5, 1, 2});                   // 20261014 ZJH 给了就用它
+    v.stage.eKind = quartz::align::StageKind::Uvw;                         // 20261014 ZJH 四轴 UVW：四项
+    v.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    v.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    CHECK(why(v).contains(QStringLiteral("4 根")));
+    v.motion.vecAxisMap.clear();
+    CHECK(why(v).isEmpty());                                               // 20261014 ZJH 物理平台也能配
+    CHECK(asmPluginAxisMap(v) == QVector<int>{0, 1, 2, 3});
+}
+
+// 20261014 ZJH Q11b-T3（裁定 Q11b-R6）：跨工位——同一台设备的同一根轴只给一个工位（点名设备、轴、两个工位）；分开的轴、别的设备、不走运动插件的照过
+TEST_CASE("Q11b-T3 motion axis claims across stations: the same device axis in two stations is named; other axes, other devices and non-plugin stations pass") {
+    AssemblyDef a = twoPointDef();
+    a.motion.eKind = AsmMotionKind::Plugin;
+    a.motion.strDevice = QStringLiteral("M8");                             // 20261014 ZJH 缺省用 0 / 1 / 2
+    AssemblyDef b = a;
+    b.motion.vecAxisMap = {3, 4, 2};                                       // 20261014 ZJH 轴 2 撞了
+    QString strErr;
+    CHECK_FALSE(asmCheckMotionAxisClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("M8")));
+    CHECK(strErr.contains(QStringLiteral("轴 2")));
+    CHECK(strErr.contains(QStringLiteral("装配1")));
+    CHECK(strErr.contains(QStringLiteral("装配2")));
+    b.motion.vecAxisMap = {3, 4, 5};                                       // 20261014 ZJH 分开的轴
+    CHECK(asmCheckMotionAxisClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.motion.vecAxisMap.clear();
+    b.motion.strDevice = QStringLiteral(" M9 ");                           // 20261014 ZJH 别的设备
+    CHECK(asmCheckMotionAxisClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.motion.eKind = AsmMotionKind::Sim;                                   // 20261014 ZJH 不走运动插件
+    b.motion.strDevice = QStringLiteral("M8");
+    CHECK(asmCheckMotionAxisClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
 }

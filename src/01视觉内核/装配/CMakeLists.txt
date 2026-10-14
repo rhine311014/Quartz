@@ -45,6 +45,8 @@ add_library(quartz_assembly STATIC
     AsmCyclicMap.cpp
     AsmCyclicMotion.h
     AsmCyclicMotion.cpp
+    AsmPluginMotion.h     # 20261014 ZJH Q11b-T3 运动插件实轴驱动
+    AsmPluginMotion.cpp
     # 20261011 ZJH Q4-T3 平台换算：UVW / θXY 的实轴驱动外面包一层，下发前逆解、读轴后正解（引擎只看虚拟 XYD）
     AsmStageMotion.h
     AsmStageMotion.cpp

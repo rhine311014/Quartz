@@ -6,6 +6,8 @@
 //   · 工位：绑定表（工位 ↔ 相机 ↔ 触发模式 / 触发线 / 边沿 / 延时 / 超时），应用前先预检（Solution::bindingProblem），过了才写回方案并问要不要重建。
 //     20260929 ZJH M9 C6d：同一张表加 IO 触发（设备 / 输入线 / 沿）与结果输出（设备 / OK、NG 线 / 脉冲）几列；多帧采集步数在说明列只读显示。
 //   · IO（M9 C6d）：方案里的 IO 设备；右栏看各路输入、点按钮开关输出、调光源亮度（手动写入由组合根记审计）。IO 页可见时每 300 ms 回读一次。
+//   · 运动（Q11b-T5）：方案里的运动设备；右栏看连接、状态位、各轴位置，按步长点动、停止全部轴、复位故障（点动经装配工位的触发中枢借用，
+//     点动 / 停止 / 复位由组合根记审计；停止不要权限）。运动页可见时每 300 ms 回读一次。
 // 形态同节点设置窗口：非模态顶层窗口、关窗只隐藏（组合根栈上单例）。**不认识装配层**——参数描述、在线改参、预览、重建、枚举、相机状态
 // 都走组合根给的钩子（main.cpp 接），本类只读写方案（Solution 的写回接口自己置脏、记审计）。改参要「设备设置」权限（EditDevice），提交时再查一次
 #include "DeviceFeatureModel.h"
@@ -20,6 +22,7 @@
 #include <functional>
 #include <memory>
 
+class QDoubleSpinBox;   // 20261014 ZJH Q11b-T5 运动页点动步长
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -42,6 +45,33 @@ struct IoSnapshot {
     QVector<int>  vecLights;            // 各路光源亮度 0–1000（设备没有光源通道 = 空）
 };
 
+// 20261014 ZJH Q11b-T5 运动设备此刻的样子（运动页右栏，设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §5）
+// 20261014 ZJH Q11b 评审 A-M3 / A-M4：各轴各报状态（各轴一行显示）；轴名只在建右栏时取（bNames）；A-S2 带停止锁存
+struct MotionSnapshot {
+    QString         strBrand;             // 20261014 ZJH 品牌（显示用）
+    bool            bConnected = false;   // 20261014 ZJH 连着没
+    bool            bHeld = false;        // 20261014 ZJH 评审 A-S2 被「停止」锁住了（「解除停止」才放开）
+    unsigned int    nFlags = 0;           // 20261014 ZJH 全部轴合起来的状态位（MotionAbi.h 的 QUARTZ_MOTION_ST_*；由各轴合成）
+    int             nFaultCode = 0;       // 20261014 ZJH 故障码（故障位为 1 时有效：第一根故障轴的）
+    int             nAxisCount = 0;       // 20261014 ZJH 轴数（回读时据此判要不要重建右栏）
+    QStringList     lstAxisNames;         // 20261014 ZJH 各轴名（下标 = 轴号；只在要轴名时填）
+    QVector<double> vecPos;               // 20261014 ZJH 各轴位置（读不出 = NaN）
+    QVector<unsigned int> vecAxisFlags;   // 20261014 ZJH 评审 A-M3 各轴状态位（读不出 = 0）
+    QVector<int>    vecAxisFault;         // 20261014 ZJH 评审 A-M3 各轴故障码
+    bool            bCanReset = false;    // 20261014 ZJH 插件有复位故障
+    QString         strReadErr;           // 20261014 ZJH 位置 / 状态读不出的原因（空 = 都读到了；读不出时位置 NaN、状态位 0）
+};
+
+// 20261014 ZJH Q11b 评审 A-S1 / B-S1：点动的进度（一次只一笔；组合根在界面线程上推进，界面不阻塞、途中照样能按停止）
+struct MotionJogState {
+    bool    bActive = false;    // 20261014 ZJH 有一笔在走
+    QString strDevice;          // 20261014 ZJH 在走那一笔的设备
+    int     nAxis = -1;         // 20261014 ZJH 在走那一笔的轴
+    quint64 nSeq = 0;           // 20261014 ZJH 收尾过的笔数（每收尾一笔加一；窗口据此认新结论）
+    bool    bLastOk = false;    // 20261014 ZJH 最近收尾的那一笔到位了没有
+    QString strLast;            // 20261014 ZJH 最近收尾的那一笔的结论（给人看）
+};
+
 // 20260929 ZJH 组合根给的钩子。任何一个为空，窗口里对应的功能按「做不了」处理并如实提示，不崩
 struct DeviceHooks {
     std::function<bool(const QString& strCamera, const QString& strKey, vision::FeatureInfo* pOut, QString* pErr)> fnFeatureInfo;   // 相机参数描述（装配层控制锁内）
@@ -62,6 +92,15 @@ struct DeviceHooks {
     std::function<QString()> fnAsmBusy;
     // 20261014 ZJH Q10c 评审 B-I4：装配好的 IO 设备 → 光源路数（采集序列列表核光源通道上限；不知道 = 不在表里或 −1）
     std::function<QMap<QString, int>()> fnIoLightCounts;
+    // 20261014 ZJH Q11b-T5 运动页（评审后）——读设备此刻的样子（bNames = 连轴名一起取，建右栏时要；没装配返回假）、
+    // 点动一根轴（步长带正负；起一笔就返回：经装配工位的触发中枢借用、下发，之后组合根在界面线程上读状态收尾——fnMotionJogState 看进度与结论）、
+    // 停止（锁住这台设备、中止全部轴、收掉在途点动、中止在跑的动作；页面上不另查权限）、解除停止、复位报故障的轴；都由组合根记审计
+    std::function<bool(const QString& strDevice, bool bNames, MotionSnapshot* pOut, QString* pErr)> fnMotionSnapshot;
+    std::function<bool(const QString& strDevice, int nAxis, double dStep, QString* pErr)> fnMotionJog;
+    std::function<MotionJogState()> fnMotionJogState;
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionHalt;
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionRelease;
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionReset;
 };
 
 class DeviceWindow : public QWidget {
@@ -109,6 +148,23 @@ private:
     void onIoOutputClicked(const QString& strDevice, int nLine, bool bOn);
     void onIoLightSet(const QString& strDevice, int nChannel, int nLevel);
     QString currentIoDevice() const;
+    // ---- 20261014 ZJH Q11b-T5 运动页（设计 §5，裁定 Q11b-R7）----
+    QWidget* buildMotionPage();
+    void refreshMotionList();                 // 20261014 ZJH 方案里的运动设备（选回原来那台）
+    void onMotionSelected();                  // 20261014 ZJH 换了设备：按它的轴数重建右栏（状态、各轴、点动）
+    void applyMotionSnapshot(const MotionSnapshot& snap);   // 20261014 ZJH 把回读的状态与位置画到右栏
+    void pollMotion();                        // 20261014 ZJH 运动页可见时定时回读；设备没了 / 轴数变了就重建右栏
+    // 20261014 ZJH Q11b-T6 自查：回读并刷右栏。bDeferRebuild = 从右栏自己的按钮来（点动 / 停止 / 复位的槽里）——要重建时推迟一拍，
+    // 不当场删掉正在发 clicked 的按钮（记忆「控件在自己的信号里被删」）；定时器那条路当场重建
+    void refreshMotion(bool bDeferRebuild);
+    void onMotionJog(const QString& strDevice, int nAxis, int nSign);   // 20261014 ZJH 点动（要「设备设置」权限）
+    void onMotionHalt(const QString& strDevice);    // 20261014 ZJH 停止（页面上不另查权限：设备窗口本身只给调机态、有「设备设置」权限的人开）
+    void onMotionRelease(const QString& strDevice); // 20261014 ZJH 评审 A-S2 解除停止（要「设备设置」权限）
+    void updateMotionButtons();                     // 20261014 ZJH 按权限、锁存、有没有点动在走刷按钮（停止总能按）
+    // 20261014 ZJH 有新收尾的一笔点动就把结论写进页脚（回读与各按钮的槽开头都先收：按钮自己的反馈写在后面，不被回读盖掉）
+    void absorbJogResult();
+    void onMotionReset(const QString& strDevice);   // 20261014 ZJH 复位故障（要「设备设置」权限）
+    QString currentMotionDevice() const;
     // ---- 20261014 ZJH Q10c-T4 采集序列页（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R11）----
     QWidget* buildAcqPage();
     void refreshAcqList();                    // 方案里的序列（名字、通道数、图像名、可用 / 问题）
@@ -119,6 +175,19 @@ public:
     QTableWidget* acqTable() const { return m_pAcqTable; }   // 20261014 ZJH 列表（用例读行）
     QString acqStatusText() const;                           // 20261014 ZJH 页脚的字（用例核导入结果）
     QStringList acqParamSetRowsForTest() const;              // 20261014 ZJH 评审 B-I5：参数集表的行（「相机|集|参数」）
+    // 20261014 ZJH Q11b-T5 运动页的用例口子（与点按钮同一条路）
+    bool showMotionPageForTest();                            // 20261014 ZJH 切到运动页（有这一页返回真）
+    QStringList motionDeviceItemsForTest() const;            // 20261014 ZJH 左列的项（设备名）
+    QStringList motionAxisRowsForTest() const;               // 20261014 ZJH 右栏各轴（「轴号|轴名|位置」）
+    QString motionStateText() const;                         // 20261014 ZJH 右栏顶上的状态行
+    QString motionStatusText() const;                        // 20261014 ZJH 页脚（操作反馈）
+    bool jogMotionForTest(int nAxis, int nSign, double dStep);   // 20261014 ZJH 设步长后按某根轴的 − / +（按钮灰着 = 假）
+    bool haltMotionForTest();                                // 20261014 ZJH 按「停止」
+    bool resetMotionForTest();                               // 20261014 ZJH 按「复位故障」（灰着 = 假）
+    bool releaseMotionForTest();                             // 20261014 ZJH 评审 A-S2 按「解除停止」（灰着 = 假）
+    QStringList motionAxisStatesForTest() const;             // 20261014 ZJH 评审 A-M3 右栏各轴的状态格
+    bool selectMotionDeviceForTest(const QString& strDevice);   // 20261014 ZJH 在左列选一台（有这一项返回真）
+    bool motionJogActiveForTest() const;                     // 20261014 ZJH 评审 A-S1 有没有一笔点动在走
 private:
     // 20261014 ZJH 导入的实际一步。fnAskOverwrite(问话) = 重名时问要不要覆盖（问话里点名正在用它的装配工位）
     bool importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite);
@@ -176,6 +245,26 @@ private:
     QPushButton*                 m_pBtnAcqImport = nullptr; // 「导入 .seq 文件…」
     QLabel*                      m_pLblAcq = nullptr;       // 页脚（导入结果、出错）
     QTableWidget*                m_pParamSetTable = nullptr;   // 20261014 ZJH Q10c 评审 B-I5：相机参数集（只读：相机 / 参数集 / 参数）
+    // 20261014 ZJH Q11b-T5 运动页
+    QWidget*                     m_pMotionPage = nullptr;      // 20261014 ZJH 页本身（判断当前页是不是它）
+    QListWidget*                 m_pListMotion = nullptr;      // 20261014 ZJH 方案里的运动设备（每项 data = 设备名）
+    QWidget*                     m_pMotionPanel = nullptr;     // 20261014 ZJH 右栏容器
+    QWidget*                     m_pMotionInner = nullptr;     // 20261014 ZJH 右栏内容（随设备重建）
+    QLabel*                      m_pLblMotionState = nullptr;  // 20261014 ZJH 右栏顶上的状态行（随右栏重建；轮询时更新）
+    QDoubleSpinBox*              m_pMotionStep = nullptr;      // 20261014 ZJH 点动步长（随右栏重建）
+    QPushButton*                 m_pBtnMotionHalt = nullptr;   // 20261014 ZJH 停止（随右栏重建）
+    QPushButton*                 m_pBtnMotionReset = nullptr;  // 20261014 ZJH 复位故障（随右栏重建）
+    QPushButton*                 m_pBtnMotionRelease = nullptr;   // 20261014 ZJH 评审 A-S2 解除停止（随右栏重建）
+    QVector<QLabel*>             m_vecMotionAxisState;         // 20261014 ZJH 评审 A-M3 各轴状态格
+    quint64                      m_nJogSeqSeen = 0;            // 20261014 ZJH 评审 A-S1 已报过结论的点动笔数（新收尾的一笔才报到页脚）
+    bool                         m_bMotionHeldShown = false;   // 20261014 ZJH 评审 A-S2 右栏这台此刻锁着（按钮据此灰）
+    bool                         m_bMotionCanReset = false;    // 20261014 ZJH 右栏这台的插件能复位故障
+    QVector<QLabel*>             m_vecMotionNames;             // 20261014 ZJH 各轴名（下标 = 轴号）
+    QVector<QLabel*>             m_vecMotionPos;               // 20261014 ZJH 各轴位置
+    QVector<QPushButton*>        m_vecMotionJog;               // 20261014 ZJH 点动按钮（每根轴 −、+ 两颗：下标 2k、2k+1）
+    QLabel*                      m_pLblMotion = nullptr;       // 20261014 ZJH 运动页页脚（操作反馈、出错；轮询不覆盖）
+    QTimer*                      m_pMotionTimer = nullptr;     // 20261014 ZJH 运动页可见时 300 ms 一次 pollMotion
+    QString                      m_strMotionShown;             // 20261014 ZJH 右栏当前按哪台设备建的（空 = 没建）
 };
 
 }

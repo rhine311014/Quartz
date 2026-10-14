@@ -129,7 +129,7 @@ std::shared_ptr<IAsmMotion> asmMotionOf(std::shared_ptr<IAsmAxisDrive> pDrive, c
         return nullptr;   // 20261014 ZJH 接不成
     }
     if (stage.eKind == align::StageKind::Xyd) {   // 20261014 ZJH XYθ：实轴就是虚拟轴
-        // 20261014 ZJH 仿真 / PLC 驱动自己就是虚拟接口：直接交它（老路径逐字节不变，ADR 0011）；别的驱动（机械手、周期交换）包一层恒等换算
+        // 20261014 ZJH 仿真 / PLC 驱动自己就是虚拟接口：直接交它（老路径逐字节不变，ADR 0011）；别的驱动（机械手、周期交换、运动插件）包一层恒等换算
         if (std::shared_ptr<IAsmMotion> pDirect = std::dynamic_pointer_cast<IAsmMotion>(pDrive)) return pDirect;
     }
     return std::make_shared<AsmStageMotion>(std::move(pDrive), stage);   // 20261014 ZJH 物理平台（或不是虚拟接口的驱动）：包平台换算

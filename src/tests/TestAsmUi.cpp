@@ -56,6 +56,11 @@
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
+#include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
+#include "MotionDevice.h"        // 20261014 ZJH Q11b-T5 外部走一笔（回读跟上）
+#include "MotionPluginHost.h"    // 20261014 ZJH Q11b-T5 假运动插件
+#include "SimCamera.h"           // 20261014 ZJH Q11b-T5 SimCameraConfig（装配器 build）
+#include "SolutionAssembler.h"   // 20261014 ZJH Q11b-T5 真装配器开运动设备
 #include <QFile>                  // 20261014 ZJH Q10c-T4 写 .seq 文件
 #include <QTabWidget>             // 20261014 ZJH Q10c-T4 设备窗口的分页
 #include <QTableWidget>           // 20261014 ZJH Q10c-T4 采集序列列表
@@ -3462,6 +3467,97 @@ int scenarioWizardCyclic() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261014 ZJH Q11b-T4 场景 wizardplugin：运动输出选「运动插件」——通道框只列运动设备、说明行露出（设备与轴映射、motion.axisMap）；
+// 换设备进草稿、说明跟上；切 PLC 说明藏、切回来设备还在；窗口不撑宽；生成：方案里是运动插件与选的设备
+int scenarioWizardPlugin() {
+    auto* pRig = new AsmUiRig();   // 20261014 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261014 ZJH 同 scenarioWizardCyclic 的口径，另给两台运动设备
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
+    wh.fnTextChannels = [] { return QStringList{QStringLiteral("arm1")}; };
+    wh.fnMotionDevices = [] { return QStringList{QStringLiteral("M1"), QStringLiteral("M2")}; };   // 20261014 ZJH 两台运动设备
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261014 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261014 ZJH 窗口实宽（说明行露出前）
+    expect(!pWiz->pluginNoteVisible(), "plugin note hidden at first");
+    // 20261014 ZJH ① 选运动插件：通道框列运动设备、说明行露出（设备、轴映射、在哪改）
+    expect(pWiz->pickMotionUi(QStringLiteral("plugin")), "plugin picked", pWiz->messageText());
+    pump(150);
+    expect(pWiz->motionChannelItems() == QStringList{QStringLiteral("M1"), QStringLiteral("M2")}, "channel list is the motion devices",
+           pWiz->motionChannelItems().join(QLatin1Char(',')));
+    expect(pWiz->model().def().motion.eKind == qa::AsmMotionKind::Plugin && pWiz->model().def().motion.strDevice == QStringLiteral("M1"), "draft is plugin on M1");
+    expect(pWiz->pluginNoteVisible(), "plugin note shown");
+    expect(pWiz->pluginNoteText().contains(QStringLiteral("M1")) && pWiz->pluginNoteText().contains(QStringLiteral("motion.axisMap")), "note names the device and where to edit",
+           pWiz->pluginNoteText());
+    expect(pWiz->pluginNoteText().contains(QStringLiteral("X ← 轴 0")) && pWiz->pluginNoteText().contains(QStringLiteral("D ← 轴 2")), "note lists the axis map", pWiz->pluginNoteText());
+    expect(pWiz->nextEnabled(), "next enabled", pWiz->problemText());
+    // 20261014 ZJH ② 换设备：进草稿、说明跟上
+    expect(pWiz->pickMotionChannelUi(QStringLiteral("M2")), "M2 picked");
+    pump(100);
+    expect(pWiz->model().def().motion.strDevice == QStringLiteral("M2"), "draft on M2");
+    expect(pWiz->pluginNoteText().contains(QStringLiteral("M2")), "note follows the device", pWiz->pluginNoteText());
+    expect(pRig->pWin->width() <= nW0, "window not widened", QString::number(pRig->pWin->width()));
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH 设了就存截图
+    if (!strShotDir.isEmpty()) {
+        QDir().mkpath(strShotDir);
+        pRig->pWin->grab().save(strShotDir + QStringLiteral("/q11b-wizard-plugin.png"));
+    }
+    // 20261014 ZJH ③ 切 PLC：说明藏；切回运动插件：设备还在
+    expect(pWiz->pickMotionUi(QStringLiteral("plc")), "plc picked");
+    pump(100);
+    expect(!pWiz->pluginNoteVisible(), "plugin note hidden on plc");
+    expect(pWiz->pickMotionUi(QStringLiteral("plugin")), "plugin picked again");
+    pump(100);
+    expect(pWiz->model().def().motion.strDevice == QStringLiteral("M2"), "device remembered");
+    // 20261014 ZJH ④ 生成：方案里是运动插件与选的设备
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.motion.eKind == qa::AsmMotionKind::Plugin && dNew.motion.strDevice == QStringLiteral("M2"), "solution motion is the plugin on M2");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioWizardRobotMotion() {
     auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -4918,6 +5014,161 @@ int scenarioAcqImport() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261014 ZJH Q11b-T5 设备窗口「运动」页：真装配器 + 假运动插件 + 真钩子（没有装配工位：点动不借中枢）——列表、各轴名 / 位置 / 状态、状态行；
+// 评审后：点动异步（A-S1：起了就返回、在走时点动钮灰、停止照按并收掉它）；停止锁住（A-S2：点动灰，「解除停止」才放开、记审计）；外部走了回读跟上；
+// 读必失败的设备说「读不出」不说「没就绪」（B-I5）；没有复位的插件复位钮灰；操作员只读（页面上停止不另查权限）；停止的槽里设备没了右栏推迟一拍收起；
+// 设备回来照样锁着（锁按名字记、跨重装）；重建后没有这台了右栏收起
+int scenarioDeviceMotion() {
+    auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
+    QString strErr;
+    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "motion", "stations": [],
+        "motion": {"devices": {"M1": {"brand": "Fake", "device": "sim"}, "MB": {"brand": "Fake", "device": "broken"},
+                               "MN": {"brand": "FakeNoReset", "device": "sim"}}}})").object(), &strErr), "solution loaded", strErr);
+    auto* pHost = new qv::MotionPluginHost();   // 20261014 ZJH 故意不释放（设备的函数表在它手里）
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));
+    auto* pReg = new qv::ToolRegistry();        // 20261014 ZJH 故意不释放（装配器引用它）
+    auto* pSa = new quartz::app::SolutionAssembler(*pReg);   // 20261014 ZJH 故意不释放（钩子引用它；子进程 _Exit 退出）
+    pSa->setMotionHost(pHost);
+    expect(pSa->build(*pSol, qv::SimCameraConfig(), &strErr), "motion devices assembled", strErr);
+    qv::MotionDevice* pDev = pSa->motionDevice(QStringLiteral("M1"));   // 20261014 ZJH 装配好的那台
+    expect(pDev != nullptr, "device M1 open");
+    if (!pDev) return 1;
+    DeviceHooks dh;
+    quartz::app::installMotionHooks(&dh, pSa, nullptr);   // 20261014 ZJH 被测钩子
+    // 20261014 ZJH Q11b-T6 自查：停止钩子包一层——用例要它在停完之后把设备拆掉（模拟重建），看右栏不在按钮自己的槽里被删
+    auto* pbDropOnHalt = new bool(false);   // 20261014 ZJH 故意不释放（钩子引用它）
+    dh.fnMotionHalt = [fnReal = dh.fnMotionHalt, pbDropOnHalt, pSa, pSol](const QString& strDev, QString* pErr) {
+        const bool bOk = fnReal(strDev, pErr);   // 20261014 ZJH 真停
+        if (*pbDropOnHalt) {                      // 20261014 ZJH 停完把设备拆掉
+            *pbDropOnHalt = false;
+            qv::Solution solNo = *pSol;
+            solNo.motion = QJsonObject();
+            QString strBuildErr;
+            pSa->build(solNo, qv::SimCameraConfig(), &strBuildErr);
+        }
+        return bOk;
+    };
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);
+    pWin->open();
+    pump(200);
+    expect(pWin->showMotionPageForTest(), "device window has the motion page");
+    pump(200);
+    expect(pWin->motionDeviceItemsForTest() == QStringList{QStringLiteral("M1"), QStringLiteral("MB"), QStringLiteral("MN")}, "the motion devices listed",
+           pWin->motionDeviceItemsForTest().join(QStringLiteral(" / ")));
+    const QStringList lstRows = pWin->motionAxisRowsForTest();   // 20261014 ZJH 「轴号|轴名|位置」
+    expect(lstRows == QStringList{QStringLiteral("0|X|0.0000"), QStringLiteral("1|Y|0.0000"), QStringLiteral("2|Z|0.0000"), QStringLiteral("3|R|0.0000")},
+           "four axes with names and positions", lstRows.join(QStringLiteral(" / ")));
+    const QStringList lstStates = pWin->motionAxisStatesForTest();   // 20261014 ZJH 评审 A-M3 各轴状态格
+    expect(lstStates.size() == 4 && lstStates.at(0).contains(QStringLiteral("到位")) && lstStates.at(3).contains(QStringLiteral("到位")),
+           "each axis shows its own state", lstStates.join(QStringLiteral(" / ")));
+    const QString strState = pWin->motionStateText();
+    // 20261014 ZJH 评审 B-I3：「就绪」不能被「没就绪」凑数
+    expect(strState.contains(QStringLiteral("M1")) && strState.contains(QStringLiteral("Fake")) && strState.contains(QStringLiteral("已连接"))
+               && strState.contains(QStringLiteral("就绪、到位")) && !strState.contains(QStringLiteral("没就绪")),
+           "state line: brand, connected, ready, in position", strState);
+    // 20261014 ZJH 点动 Y：+0.25、再 −0.1（异步：起了就返回，回读报结论）
+    const QString strJogKey = QStringLiteral("运动设备点动 M1 轴 1");
+    const int nJog0 = auditCount(strJogKey);
+    expect(pWin->jogMotionForTest(1, 1, 0.25), "jog + clicked");
+    expect(pWin->motionStatusText().contains(QStringLiteral("点动中")), "footer says jogging", pWin->motionStatusText());
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().value(1) == QStringLiteral("1|Y|0.2500") && !pWin->motionJogActiveForTest(); }, 3000),
+           "Y moved by the step", pWin->motionAxisRowsForTest().value(1));
+    expect(pumpUntil([pWin] { return pWin->motionStatusText().contains(QStringLiteral("点动了")); }, 3000), "footer says jogged", pWin->motionStatusText());
+    expect(pWin->jogMotionForTest(1, -1, 0.1), "jog - clicked");
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().value(1) == QStringLiteral("1|Y|0.1500") && !pWin->motionJogActiveForTest(); }, 3000),
+           "Y moved back by the step", pWin->motionAxisRowsForTest().value(1));
+    expect(auditCount(strJogKey) == nJog0 + 2, "both jogs audited", QString::number(auditCount(strJogKey) - nJog0));
+    // 20261014 ZJH 外部走了：回读跟上
+    QString strMoveErr;
+    expect(pDev->moveAbs({2}, {0.75}, &strMoveErr), "moved Z outside the window", strMoveErr);
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().value(2) == QStringLiteral("2|Z|0.7500"); }, 3000), "the poll picks up the outside move",
+           pWin->motionAxisRowsForTest().value(2));
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261014 ZJH 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pWin->grab().save(strShotDir + QStringLiteral("/q11b-device-motion.png"));   // 20261014 ZJH 运动页：各轴位置与状态、状态行、点动反馈
+        }
+    }
+    // 20261014 ZJH 评审 A-S1：点动在走时点动钮灰、停止照按并收掉它；评审 A-S2：停止锁住
+    const QString strHaltKey = QStringLiteral("运动设备手动停止 M1");
+    const int nHalt0 = auditCount(strHaltKey);
+    expect(pWin->jogMotionForTest(2, 1, 100.0), "a long jog started");   // 20261014 ZJH 要走 0.5 s
+    expect(pWin->motionJogActiveForTest(), "the jog is in flight");
+    expect(!pWin->jogMotionForTest(0, 1, 0.1), "other jog buttons greyed while a jog runs");
+    expect(pWin->haltMotionForTest(), "halt clicked during the jog");
+    expect(!pWin->motionJogActiveForTest(), "halt closed the in-flight jog");
+    expect(pWin->motionStatusText().contains(QStringLiteral("锁住")), "footer says halted and held", pWin->motionStatusText());
+    expect(auditCount(strHaltKey) == nHalt0 + 1, "halt audited", QString::number(auditCount(strHaltKey) - nHalt0));
+    pump(150);
+    expect(pWin->motionStateText().contains(QStringLiteral("锁住")), "state line says held", pWin->motionStateText());
+    expect(!pWin->jogMotionForTest(0, 1, 0.1), "jog greyed while held");
+    const double dZ = pWin->motionAxisRowsForTest().value(2).section(QLatin1Char('|'), 2).toDouble();   // 20261014 ZJH Z 停在哪
+    expect(dZ > 0.75 && dZ < 100.75, "Z stopped part way", pWin->motionAxisRowsForTest().value(2));
+    const QString strRelKey = QStringLiteral("运动设备解除停止 M1");
+    const int nRel0 = auditCount(strRelKey);
+    expect(pWin->releaseMotionForTest(), "release clicked");
+    expect(pWin->motionStatusText().contains(QStringLiteral("已解除停止")), "footer says released", pWin->motionStatusText());
+    expect(auditCount(strRelKey) == nRel0 + 1, "release audited", QString::number(auditCount(strRelKey) - nRel0));
+    expect(pWin->jogMotionForTest(0, 1, 0.1), "jog works after release");
+    expect(pumpUntil([pWin] { return !pWin->motionJogActiveForTest(); }, 3000), "the jog after release finished");
+    // 20261014 ZJH 复位
+    const QString strResetKey = QStringLiteral("运动设备复位故障 M1");
+    const int nReset0 = auditCount(strResetKey);
+    expect(pWin->resetMotionForTest(), "reset clicked");
+    expect(pWin->motionStatusText().contains(QStringLiteral("已复位")), "footer says reset", pWin->motionStatusText());
+    expect(auditCount(strResetKey) == nReset0 + 1, "reset audited", QString::number(auditCount(strResetKey) - nReset0));
+    // 20261014 ZJH 评审 B-I5：读必失败的设备——状态行说读不出、不说没就绪；各轴说读不出
+    expect(pWin->selectMotionDeviceForTest(QStringLiteral("MB")), "select the broken device");
+    pump(150);
+    expect(pWin->motionStateText().contains(QStringLiteral("读不出")) && !pWin->motionStateText().contains(QStringLiteral("没就绪")),
+           "a broken device says it cannot be read", pWin->motionStateText());
+    expect(pWin->motionAxisStatesForTest() == QStringList{QStringLiteral("读不出"), QStringLiteral("读不出")}, "its axes say they cannot be read",
+           pWin->motionAxisStatesForTest().join(QStringLiteral(" / ")));
+    // 20261014 ZJH 没有复位故障的插件：复位钮灰
+    expect(pWin->selectMotionDeviceForTest(QStringLiteral("MN")), "select the device without reset");
+    pump(150);
+    expect(!pWin->resetMotionForTest(), "reset greyed for a plugin without reset");
+    expect(pWin->selectMotionDeviceForTest(QStringLiteral("M1")), "back to M1");
+    pump(150);
+    // 20261014 ZJH 操作员：点动、复位灰着（真程序里设备窗口只给有「设备设置」权限的人开；这里核页面本身不给停止另加闸）
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pWin->open();   // 20261014 ZJH 重摆右栏（按钮按此刻的权限）
+    pump(200);
+    expect(!pWin->jogMotionForTest(0, 1, 0.1), "operator: jog greyed");
+    expect(!pWin->resetMotionForTest(), "operator: reset greyed");
+    expect(pWin->motionStatusText().contains(QStringLiteral("只读")), "footer says read-only", pWin->motionStatusText());
+    expect(pWin->haltMotionForTest(), "operator: halt still clickable");
+    expect(auditCount(strHaltKey) == nHalt0 + 2, "operator's halt audited", QString::number(auditCount(strHaltKey) - nHalt0));
+    expect(!pWin->releaseMotionForTest(), "operator: release greyed");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pWin->open();   // 20261014 ZJH 工程师：右栏按此刻的权限重摆
+    pump(200);
+    expect(pWin->releaseMotionForTest(), "engineer releases the operator's halt");
+    pump(100);
+    // 20261014 ZJH Q11b-T6 自查：停止的槽里设备没了——右栏不当场删（正在发 clicked 的按钮在里面），推迟一拍再收起
+    *pbDropOnHalt = true;
+    expect(pWin->haltMotionForTest(), "halt clicked while the device goes away");
+    expect(pWin->motionAxisRowsForTest().size() == 4, "the panel is not rebuilt inside the click", pWin->motionAxisRowsForTest().join(QStringLiteral(" / ")));
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().isEmpty(); }, 3000), "the panel collapses a moment later",
+           pWin->motionAxisRowsForTest().join(QStringLiteral(" / ")));
+    expect(pWin->motionStatusText().contains(QStringLiteral("读不到")), "footer says it cannot be read after the halt", pWin->motionStatusText());
+    // 20261014 ZJH 设备回来了（重建时方案里又有它）：定时回读重建右栏；锁按名字记、跨重装，回来照样锁着
+    expect(pSa->build(*pSol, qv::SimCameraConfig(), &strErr), "rebuilt with the motion device again", strErr);
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().size() == 4; }, 3000), "the poll rebuilds the panel when the device is back",
+           pWin->motionAxisRowsForTest().join(QStringLiteral(" / ")));
+    expect(pumpUntil([pWin] { return pWin->motionStateText().contains(QStringLiteral("锁住")); }, 3000), "the device is back still held", pWin->motionStateText());
+    expect(pWin->releaseMotionForTest(), "release after the rebuild");
+    // 20261014 ZJH 重建后方案里没有这台了（装配器不再有它）：回读发现、右栏收起并说明
+    qv::Solution solNo = *pSol;
+    solNo.motion = QJsonObject();
+    expect(pSa->build(solNo, qv::SimCameraConfig(), &strErr), "rebuilt without the motion device", strErr);
+    expect(pumpUntil([pWin] { return pWin->motionAxisRowsForTest().isEmpty(); }, 3000), "the panel collapses when the device is gone",
+           pWin->motionAxisRowsForTest().join(QStringLiteral(" / ")));
+    expect(pWin->motionStatusText().contains(QStringLiteral("读不到")), "footer says it cannot be read", pWin->motionStatusText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioInspectorPick() {
     auto* pRig = new AsmUiRig(false, true);   // 20261013 ZJH 故意不释放
     expect(pRig->bOk, "rig built");
@@ -5105,6 +5356,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
+    else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
+    else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5415,4 +5668,21 @@ TEST_CASE("Q11a-T5 wizard cyclic motion: word channels only, the map box shows d
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardcyclic")));
+}
+
+TEST_CASE("Q11b-T4 wizard plugin motion: the channel box lists the motion devices, the note names the device and the axis map, a device change reaches the draft, the device survives switching and generation reaches the solution") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardplugin"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardplugin")));
+}
+
+// 20261014 ZJH Q11b-T5 设备窗口「运动」页
+TEST_CASE("Q11b-T5 device window motion page: lists the devices with axis names, positions and per-axis state; jog runs without blocking and greys the other jogs; halt during a jog stops it and holds the device until released; unreadable and reset-less devices are shown honestly; an operator can halt but not jog, reset or release; a vanished device collapses the panel") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("devicemotion"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS devicemotion")));
 }

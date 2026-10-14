@@ -122,10 +122,13 @@ public:
     void setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);
     // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）；一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
-    bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）
+    // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）/ 20261014 ZJH cyclic（字读写通道）/ plugin（第二个参数是运动设备名）
+    bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);
     QString triggerId() const;   // manual / plc / robot
     // ---- 20261013 ZJH Q10a-T6 相机同步（设计 §5、裁定 Q10a-R8）：soft = 软触发并行；io = IO 硬触发同步（设备要在方案里、线号 ≥ 0、脉宽 1–1000 ms）；其余拒并说出处 ----
     void setIoDevices(const QStringList& lst);                          // 方案里的 IO 设备名（reset / setContext 之前给）
+    void setMotionDevices(const QStringList& lst);                      // 20261014 ZJH Q11b-T4 方案里的运动设备名（「运动插件」的候选；reset / setContext 之前给）
+    QStringList motionDevices() const { return m_lstMotionDevices; }    // 20261014 ZJH Q11b-T4
     QStringList ioDevices() const { return m_lstIoDevices; }
     // 20261014 ZJH Q10a 评审 B-S1：各 IO 设备的输出路数（装配好的才知道；不知道 = 不在表里或 −1，不核线号）
     void setIoOutputCounts(const QHash<QString, int>& map) { m_mapIoOutputs = map; }
@@ -140,8 +143,9 @@ public:
     QString acqSequenceId(assembly::AsmShot eShot) const;               // 这个阶段用的序列（空 = 基本）
     // 选一个阶段的序列（空 = 基本）：灰着的拒并说出处；没有这条拒
     bool setAcqSequence(assembly::AsmShot eShot, const QString& strId, QString* pWhy);
-    QString motionId() const;    // sim / plc / robot（none 读进来的老定义按 sim 显示）
-    // 20261012 ZJH Q9a 评审 B-M1：换到这种运动输出（plc / robot）时优先用的通道——就是现在这种：草稿里的；别的种类：上次用过的（没用过 = 空）
+    QString motionId() const;    // sim / plc / robot / cyclic / plugin（none 读进来的老定义按 sim 显示）
+    // 20261012 ZJH Q9a 评审 B-M1：换到这种运动输出（plc / robot / cyclic / plugin）时优先用的通道——就是现在这种：草稿里的；别的种类：上次用过的（没用过 = 空）。
+    // 20261014 ZJH Q11b：plugin 的「通道」是运动设备名
     QString motionChannelMemo(const QString& strId) const;
 
     // ---- 选项目录（带能不能选与出处）----
@@ -197,6 +201,7 @@ private:
     QStringList m_lstChannels;             // 通道名（能字读写的）
     QStringList m_lstTextChannels;         // 20261012 ZJH Q9a-T3 文本通道名
     QStringList m_lstIoDevices;            // 20261013 ZJH Q10a-T6 IO 设备名（硬触发同步的候选）
+    QStringList m_lstMotionDevices;        // 20261014 ZJH Q11b-T4 运动设备名（「运动插件」运动输出的候选）
     QHash<QString, int> m_mapIoOutputs;    // 20261014 ZJH Q10a 评审 B-S1：IO 设备 → 输出路数（不在表里 = 不知道）
     QMap<QString, QStringList> m_mapAcqSeq;   // 20261014 ZJH Q10c-T4 方案里的采集序列 → 问题（空 = 可用）
     assembly::AsmSyncDef m_syncMemo;       // 20261014 ZJH Q10a 评审 B-I3：上一次用过的同步线（设备 / 线号 / 脉宽；切回软触发生效读回后靠它还原三格）
