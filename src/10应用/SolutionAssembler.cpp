@@ -6,6 +6,7 @@
 #include "FramePoolPlan.h"   // 20260913 ZJH HC4-T1：帧持有者账
 #include "Logger.h"
 #include "CrashGuard.h"     // 20261014 ZJH Q10a 评审 A-I1：并行触发线程池的线程装崩溃守卫
+#include "LatencyProbe.h"   // 20261014 ZJH Q12a-T1：取帧回调里打「采集线程取出」「建帧之后」两个点
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：品牌 GenICam 走内置通用 GenICam 相机（HALCON 采集接口），不找插件
@@ -750,12 +751,16 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     const PartStampFn partStamp = m_partStamp;
     const std::shared_ptr<FrameArrivalBoard> pArrivals = m_pArrivals;   // 20261014 ZJH Q10c-T2 帧到达通知：同上，按值捕获，不捕获 this
     if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp, pArrivals](const RawFrame& raw) {
+            // 20261014 ZJH Q12a-T1 延迟探针（设计 §1）：采集线程刚从 SPSC 取出这一帧（排空循环取出即调本回调；交接 1 的终点）
+            foundation::LatencyProbe::mark(strCamera, foundation::LatencyProbe::Stage::Drained);
             QString strBuildErr;
             // 20260929 ZJH ③ 复查顺带核实：非从机（没装盖章）传 RawFrame 自带的件号——原来传 0，buildFrame 拿参数无条件覆盖，
             // 模拟相机按文件夹回放的件号（1 起、一张图一件）自 HC9 起全被清成 0。从机照旧只认发号器（没对齐时 0 = 未知）
             const quint64 nPartNo = partStamp ? partStamp(strCamera) : raw.nPartNo;
             abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr, nPartNo);
             if (!p) return;
+            // 20261014 ZJH Q12a-T1 延迟探针：建帧之后、推工位队列之前（交接 2 的起点——一推进去工位就可能醒，「推完」的点与工位取出没有先后保证，不设）
+            foundation::LatencyProbe::mark(strCamera, foundation::LatencyProbe::Stage::Built);
             for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
             pArrivals->note(strCamera, p->nTsUs);   // 20261014 ZJH Q10c-T2：扇出之后记帧时刻（等它的执行器醒来时帧已在工位队列里）
         }, pErr)) {

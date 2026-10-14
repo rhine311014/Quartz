@@ -55,6 +55,7 @@
 #include <QDoubleSpinBox>
 #include "RailBar.h"       // 20260930 ZJH 同上：按类型找到左栏工位/节点栏
 #include "Paths.h"
+#include "ProcessQos.h"   // 20261014 ZJH Q12a-T3 C1：起程序就退出 Windows 节能调度
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "PrecisionWiring.h"      // 20261012 ZJH Q6-T7：精度体检的组合根接线
 #include "AsmMachineWiring.h"     // 20261012 ZJH Q8：机台示意的组合根接线（取示意 / 改机台设置 / 导入 DXF）
@@ -337,6 +338,13 @@ int main(int argc, char* argv[]) {
     if (bHeadless || bEval || bOptimizeFft) {
         QCoreApplication app(argc, argv);
         QTextStream out(stdout);
+        // 20261014 ZJH Q12a 评审 A-m3：评估与 FFT 优化也退出 Windows 节能调度——FFT 优化量各算法快慢后存盘、之后每次启动都用，在降频下量会选错；
+        // 这两条路没有日志，结论打到标准输出。无头那条路在它自己的日志里再设一次、记一笔（设两次无妨）
+        if (bEval || bOptimizeFft) {
+            bool bQosWarn = false;   // 20261014 ZJH 这句该不该算告警
+            const QString strQosLine = quartz::foundation::applyStartupPowerThrottling(&bQosWarn);   // 20261014 ZJH 设、拿一句结论
+            out << (bQosWarn ? QStringLiteral("warning: ") : QString()) << strQosLine << "\n";       // 20261014 ZJH 打一行（告警的加前缀）
+        }
         const quartz::app::CommandLineOptions opt = quartz::app::parseCommandLine(QCoreApplication::arguments());
         if (!opt.bValid) { out << "usage error: " << opt.strError << "\n"; out.flush(); return 1; }
         if (bOptimizeFft) {
@@ -416,6 +424,14 @@ int main(int argc, char* argv[]) {
     const QString strLoggerErr = bLoggerOk ? QString() : strErr;   // strErr 后面还要复用，先抄下来
     if (!bI18nOk) QZ_LOGW("main", strI18nErr);   // 20260929 ZJH P6a：界面译文没装上（程序照常用中文）
     else QZ_LOGI("main", QStringLiteral("界面语言：%1").arg(quartz::ui::i18n::current()));
+    {
+        // 20261014 ZJH Q12a-T3 C1（裁定 Q12a-R10，docs/reference/q12a-latency-bench.md）：起程序就退出 Windows 节能调度——窗口被挡住 / 最小化时
+        // 系统可能给进程降频、把线程挪到小核（强制进节能调度实测：16 台尾巴 ×4、整拍 P99 ×2）。环境变量 QUARTZ_POWER_THROTTLING 给现场对照
+        bool bQosWarn = false;   // 20261014 ZJH 这句该不该记告警（Q12a 评审 A-m4）
+        const QString strQosLog = applyStartupPowerThrottling(&bQosWarn);   // 20261014 ZJH 按环境变量设、拿一句结论（日志已起来）
+        if (bQosWarn) QZ_LOGW("main", strQosLog);   // 20261014 ZJH 设不上 / 认不得 / 设成了进节能调度：告警
+        else QZ_LOGI("main", strQosLog);            // 20261014 ZJH 正常（含系统不支持这一类）：记一笔
+    }
     Watchdog::instance().start(500);
     if (!quartz::vision::HalconEngine::init(&strErr)) {
         QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QCoreApplication::translate("quartz::app::main", "HALCON 自检失败：%1").arg(strErr));

@@ -6,6 +6,7 @@
 #include "AcqSequence.h"           // 20261014 ZJH Q10c-T3 序列的通道与动作
 #include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
+#include "LatencyProbe.h"          // 20261014 ZJH Q12a-T1：端口侧的三个打点（回复、凑齐、映射完）
 #include "Logger.h"                // QZ_LOG*
 #include "ResultTable.h"           // abi::ResultTable::keyOf：「节点.字段」键
 #include "SolutionAssembler.h"     // 装配器：工位、相机触发、临时改参
@@ -708,6 +709,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                     d.nHeight = 0;
                 }
             }
+            // 20261014 ZJH Q12a-T1 延迟探针（设计 §1）：落表、叫醒端口之前（交接 3 的起点；没帧的回复——超时 / 中止——不记）
+            if (r.rec.pFrame) foundation::LatencyProbe::mark(r.rec.pFrame->strCamera, foundation::LatencyProbe::Stage::Replied);
             QMutexLocker lock(&pWaiter->mutex);       // 20261006 ZJH 落进等待状态
             pWaiter->replies.insert(r.nReqId, d);     // 20261006 ZJH 按请求号存
             pWaiter->cond.wakeAll();                  // 20261006 ZJH 唤醒等待方
@@ -1088,6 +1091,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         }
         // 20261006 ZJH 齐了
         if (bAll) {
+            foundation::LatencyProbe::markShot(foundation::LatencyProbe::Stage::PortAllIn);   // 20261014 ZJH Q12a-T1：端口看到全部回复（交接 3 的终点）
             break;
         }
         // 20261006 ZJH 停止运行（S-RT-02 / S-MV-06）：不等了
@@ -1337,6 +1341,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             }
         }
     }
+    foundation::LatencyProbe::markShot(foundation::LatencyProbe::Stage::PortMapped);   // 20261014 ZJH Q12a-T1 延迟探针：映射完结果、返回之前
     return bAllFrames;   // 20261006 ZJH 真 ⇔ 这一遍每个位置都拿到帧
 }
 

@@ -3733,10 +3733,6 @@
             <translation>Timed out waiting for motion device "%1" to arrive (%2 ms, status bits %3), %4</translation>
         </message>
         <message>
-            <source>运动设备「%1」交回 %2 个位置，要 %3 个</source>
-            <translation>Motion device "%1" returned %2 positions, %3 expected</translation>
-        </message>
-        <message>
             <source>运动设备「%1」的轴 %2（第 %3 根实轴）读出的位置不是有限数</source>
             <translation>Axis %2 of motion device "%1" (physical axis %3) read a position that is not a finite number</translation>
         </message>
@@ -11464,6 +11460,10 @@
         <message>
             <source>池块 %1 字节装不下新的 %2 字节：池只能 init 一次，换分辨率请重建相机对象</source>
             <translation>A %1-byte pool block cannot hold the new %2 bytes: init can run only once per pool; recreate the camera object to change the resolution</translation>
+        </message>
+        <message>
+            <source>相机 %1 没有开始取流：系统资源不足（建不出采集线程要用的事件对象）</source>
+            <translation>Camera %1 did not start grabbing: out of system resources (could not create the event object the acquisition thread needs)</translation>
         </message>
         <message>
             <source>相机插件接口是 1.0，不提供参数描述</source>

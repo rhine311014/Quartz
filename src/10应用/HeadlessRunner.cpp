@@ -36,6 +36,7 @@
 // <windows.h>/<psapi.h> 调 GetProcessMemoryInfo，S2-b Task 5 留下的；现在那段搬进
 // src/00工程底座/ProcMemory.cpp，本文件连同两个系统头一起去掉，也不再需要 psapi 的链接
 #include "ProcMemory.h"
+#include "ProcessQos.h"   // 20261014 ZJH Q12a-T3 C1：起来就退出 Windows 节能调度
 
 namespace quartz::app {
 
@@ -108,6 +109,13 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
     if (!Logger::instance().start(logCfg, &strErr)) out << "logger: " << strErr << "\n";
+    {
+        // 20261014 ZJH Q12a-T3 C1（裁定 Q12a-R10）：无头运行没有可见窗口，最容易被系统当成后台进程放进节能调度——起来就退出（同 main.cpp）
+        bool bQosWarn = false;   // 20261014 ZJH 这句该不该记告警（Q12a 评审 A-m4）
+        const QString strQosLog = applyStartupPowerThrottling(&bQosWarn);   // 20261014 ZJH 按环境变量设、拿一句结论（日志已起来）
+        if (bQosWarn) QZ_LOGW("Headless", strQosLog);   // 20261014 ZJH 设不上 / 认不得 / 设成了进节能调度：告警
+        else QZ_LOGI("Headless", strQosLog);            // 20261014 ZJH 正常（含系统不支持这一类）：记一笔
+    }
     Watchdog::instance().start(500);
     // 20260905 ZJH S2-b Task 3：soak 判据要看这一趟跑下来看门狗有没有报过 Alarm。setCallback 的回调在巡检线程上
     // 跑，主线程要在结束段读它打印，两边必须是原子操作而不是普通 int（数据竞争，UB）

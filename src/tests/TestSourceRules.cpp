@@ -357,3 +357,26 @@ TEST_CASE("源码规则 Q7 评审 B-T8: 组合根接上了装配钩子的每一�
         CHECK(strM.contains(QStringLiteral("asmHooks.") + strMember + QStringLiteral(" =")));
     }
 }
+
+// 20261014 ZJH Q12a-T3 C1（裁定 Q12a-R10）：起程序就退出 Windows 节能调度——GUI（main.cpp）与无头（HeadlessRunner.cpp）两条启动路都在日志起来
+// （Logger::instance().start）之后调了 applyStartupPowerThrottling（它返回一句日志要记下来）；Q12a 评审 A-m3 起 main.cpp 的非界面分支（评估、FFT 优化）
+// 在进无头之前也调一次（结论打到标准输出）。组合根没有用例跑得到，靠源码核
+TEST_CASE("source rule Q12a-T3: every startup path opts out of Windows power throttling, after the logger where there is one") {
+    for (const QString& strRel : {QStringLiteral("10应用/main.cpp"), QStringLiteral("10应用/HeadlessRunner.cpp")}) {
+        INFO(strRel.toStdString());
+        QFile f(srcRoot() + QLatin1Char('/') + strRel);   // 20261014 ZJH 组合根源文件
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QString strSrc = QString::fromUtf8(f.readAll());
+        const qsizetype nLogger = strSrc.indexOf(QStringLiteral("Logger::instance().start("));   // 20261014 ZJH 日志起来（main.cpp 里是 GUI 路径那一处）
+        REQUIRE(nLogger >= 0);
+        CHECK(strSrc.indexOf(QStringLiteral("applyStartupPowerThrottling("), nLogger) > nLogger);   // 20261014 ZJH 日志起来之后有一处
+    }
+    QFile fMain(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261014 ZJH 非界面分支
+    REQUIRE(fMain.open(QIODevice::ReadOnly));
+    const QString strMain = QString::fromUtf8(fMain.readAll());
+    const qsizetype nHeadless = strMain.indexOf(QStringLiteral("HeadlessRunner::run("));   // 20261014 ZJH 进无头
+    REQUIRE(nHeadless >= 0);
+    const qsizetype nFirstQos = strMain.indexOf(QStringLiteral("applyStartupPowerThrottling("));   // 20261014 ZJH 第一处调用
+    CHECK(nFirstQos >= 0);
+    CHECK(nFirstQos < nHeadless);   // 20261014 ZJH 评估、FFT 优化走的非界面分支在进无头之前就设了
+}

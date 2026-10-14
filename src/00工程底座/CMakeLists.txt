@@ -23,9 +23,13 @@ add_library(quartz_foundation STATIC
     # 不存在「两份单例状态对不上」那个问题，所以不必付跨 DLL 的代价
     ProcMemory.h
     ProcMemory.cpp
+    # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（无状态，只调系统接口：同 ProcMemory 留在静态库里）
+    ProcessQos.h
+    ProcessQos.cpp
     Logger.h
     Audit.h          # 20260915 ZJH M8-T1：审计上下文（当前用户）。.cpp 同 Logger 编进 quartz_abi.dll——它是进程唯一状态
     Watchdog.h
+    LatencyProbe.h   # 20261014 ZJH Q12a-T1：延迟探针（进程唯一状态：.cpp 同 Watchdog 编进 quartz_abi.dll）
     WorkerHost.h
     CrashGuard.h
 )

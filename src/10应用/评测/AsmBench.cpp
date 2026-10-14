@@ -4,7 +4,9 @@
 //   ② 节点 = 经 FlowEngine 跑装配主干的「计算」动作（动作节点改参 + 恢复、五个条件门、对位计算工步读引擎变量、节点开始钩子、一轮结束成条），不落盘；
 //   ③ 端到端（背靠背）= 触发中枢 fire → 工位运行器（节拍帧、线程交接）→ 回复，上一轮一完就触发下一轮；
 //   ④ 端到端（空闲后）= 同 ③，但每次先空 6–15 ms 再触发——运行器此时在「没触发」的小睡里，测的是现场 PLC 随机时刻触发时的真实等待。
-// 各跑 N 次取均值 / P99 / 最小；闸门只看 ② − ①（框架开销）≤ 1000 μs，过了退出码 0，否则 1；③ ④ 是参考值，写进报告。
+//   ⑤ 节点数扫描（20261014 ZJH Q12a-T4，设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §6）= N 个「模板」桩连成一条链经 FlowEngine 跑，
+//      看每节点的框架开销随 N 怎么涨；原来的「参考：msleep(5) 实际时长」行已删（运行器 Q10a 起空闲时改等上膛，那句小睡生产里不存在了）。
+// 各跑 N 次取均值 / P99 / 最小；闸门只看 ② − ①（框架开销）≤ 1000 μs，过了退出码 0，否则 1；③ ④ ⑤ 是参考值，写进报告。
 // 只在正式版（Release）下看结论。用法：quartz_asm_bench [次数=1000] [端到端次数=200]
 #include "AsmCompute.h"        // computeAssembly：基线直接调的那串数学函数
 #include "AsmRuntime.h"        // AsmRuntime / AsmRuntimeDirectory：工步取引擎变量与标定的地方
@@ -15,6 +17,7 @@
 #include "FlowEngine.h"        // FlowEngine::instantiate / run / applyParams：节点路径
 #include "FrameClock.h"        // FrameClock：装配节拍帧（无像素的触发帧）
 #include "PluginHost.h"        // PluginHost：加载条件门插件
+#include "ProcessQos.h"        // 20261014 ZJH Q12a 评审 A-m3：退出 Windows 节能调度
 #include "StationRunner.h"     // StationRunner：端到端的工位运行器
 #include "AlignAngle.h"        // rotateDeg：造场景时旋转点
 #include <QCoreApplication>    // 事件循环宿主、applicationDirPath
@@ -85,6 +88,10 @@ int main(int argc, char* argv[]) {
     const int nRuns = argc > 1 ? std::max(10, QString::fromLocal8Bit(argv[1]).toInt()) : 1000;
     const int nE2e = argc > 2 ? std::max(10, QString::fromLocal8Bit(argv[2]).toInt()) : 200;
     QTextStream out(stdout);            // 20261010 ZJH 结果打到标准输出（报告直接贴）
+    // 20261014 ZJH Q12a 评审 A-m3：同 quartz.exe 退出 Windows 节能调度——③ ④ 的端到端数不能是降频、偏小核下量的；结论打一行
+    bool bQosWarn = false;   // 20261014 ZJH 这句该不该算告警
+    const QString strQosLine = quartz::foundation::applyStartupPowerThrottling(&bQosWarn);
+    out << (bQosWarn ? QStringLiteral("warning: ") : QString()) << strQosLine << "\n";
     QTemporaryDir tmp;                  // 20261010 ZJH 运行时的数据目录（setPersist(false) 后不写，但构造要一个）
     // 20261010 ZJH 注册表：插件目录里的条件门 + 装配的五个内置工具
     quartz::vision::ToolRegistry registry;   // 20261010 ZJH 工具注册表
@@ -253,15 +260,58 @@ int main(int argc, char* argv[]) {
         runner.stop();             // 20261010 ZJH 停运行器
     }
     clock.stop();   // 20261010 ZJH 停节拍器
-    // 20261010 ZJH 参考：本机 msleep(5) 实际睡多久（运行器「没触发」时每次小睡的长度，Windows 计时器精度决定）
-    std::vector<double> vecSleep;   // 20261010 ZJH 样本（μs）
-    // 20261010 ZJH 量 50 次
-    for (int i = 0; i < 50; ++i) {
-        t.start();                                                              // 20261010 ZJH 起
-        QThread::msleep(5);                                                     // 20261010 ZJH 与 StationRunner::loopOnce 同一句
-        vecSleep.push_back(static_cast<double>(t.nsecsElapsed()) / 1000.0);    // 20261010 ZJH 纳秒 → 微秒
+    // 20261014 ZJH Q12a-T4：原来这里量「参考：msleep(5) 实际时长」——运行器 Q10a 起空闲时改成等上膛（Q10a-R9），那一句小睡生产里已不存在，删掉（设计 §6、裁定 Q12a-R8）。
+    // 20261014 ZJH Q12a-T4 ⑤ 节点数扫描：N 个「模板」桩（缺省只读一次图宽，不跑图像算子）连成一条链，经 FlowEngine::run 各跑 nRuns 次，
+    // 看每节点的框架开销随 N 怎么涨（线性且每节点 ≤ 5 μs 就不动引擎）。没有模板插件时这一组整个不出（Q12a 评审 B-m7 更正：原写「行里次数为 0」）
+    struct ScanRow {
+        int  nNodes = 0;   // 20261014 ZJH 节点数
+        Stat stat;         // 20261014 ZJH 每轮耗时统计（μs）
+        bool bOk = true;   // 20261014 ZJH 每一轮都 OK
+    };
+    std::vector<ScanRow> vecScan;   // 20261014 ZJH 扫描结果
+    if (registry.has(QStringLiteral("Template"))) {
+        auto pScanFrame = std::make_shared<quartz::abi::Frame>();   // 20261014 ZJH 一帧 64×48 的小图（桩只读宽）
+        pScanFrame->hoImage.GenImageConst("byte", 64, 48);
+        // 20261014 ZJH 四档节点数
+        for (int nNodes : {1, 4, 16, 64}) {
+            quartz::vision::Flow flow;   // 20261014 ZJH 一条链：模板1 → 模板2 → …
+            for (int k = 1; k <= nNodes; ++k) {
+                quartz::vision::FlowNode n;   // 20261014 ZJH 一个桩
+                n.strName = QStringLiteral("模板%1").arg(k);
+                n.strType = QStringLiteral("Template");
+                flow.nodes.push_back(n);
+                if (k > 1) flow.edges.push_back(quartz::vision::FlowEdge{QStringLiteral("模板%1").arg(k - 1), n.strName, QString()});   // 20261014 ZJH 接在上一个后面
+            }
+            quartz::vision::FlowInstance scanInst;   // 20261014 ZJH 实例
+            // 20261014 ZJH 实例化失败：记一行、跳过整组扫描（Q12a 评审 A-m9：参考项不能拖垮闸门——原来直接 return 2，① – ④ 与结论行都不打了）
+            if (!quartz::vision::FlowEngine::instantiate(flow, registry, scanInst, &strErr)) {
+                out << "scan instantiate failed, scan skipped: " << strErr << "\n";
+                vecScan.clear();   // 20261014 ZJH 已扫的几档也不报（不出半张表）
+                break;
+            }
+            // 20261014 ZJH 跑一轮（不挂节点开始钩子：只量引擎本身）
+            auto runScan = [&]() {
+                quartz::abi::ResultTable table;     // 20261014 ZJH 本轮结果表
+                quartz::abi::RunContext rc;         // 20261014 ZJH 运行上下文
+                rc.frame = pScanFrame;              // 20261014 ZJH 桩要读图宽
+                rc.pTable = &table;
+                rc.pStop = &bStop;
+                rc.strStation = QStringLiteral("扫描");
+                return quartz::vision::FlowEngine::run(scanInst, rc, QString(), QString(), {}).bOk;   // 20261014 ZJH 这一轮是否全 OK
+            };
+            for (int i = 0; i < 100; ++i) runScan();   // 20261014 ZJH 预热 100 次
+            std::vector<double> vecScanUs;             // 20261014 ZJH 样本（μs）
+            vecScanUs.reserve(static_cast<std::size_t>(nRuns));
+            bool bScanOk = true;                       // 20261014 ZJH 每一轮都 OK
+            for (int i = 0; i < nRuns; ++i) {
+                t.start();
+                bScanOk = runScan() && bScanOk;
+                vecScanUs.push_back(static_cast<double>(t.nsecsElapsed()) / 1000.0);
+            }
+            vecScan.push_back(ScanRow{nNodes, statOf(vecScanUs), bScanOk});
+        }
     }
-    const Stat sB = statOf(vecBase), sN = statOf(vecNode), sE = statOf(vecE2e), sI = statOf(vecIdle), sS = statOf(vecSleep);   // 20261010 ZJH 各组统计
+    const Stat sB = statOf(vecBase), sN = statOf(vecNode), sE = statOf(vecE2e), sI = statOf(vecIdle);   // 20261010 ZJH 各组统计
     const double dOver = sN.dMean - sB.dMean;   // 20261010 ZJH 每次触发多出的框架开销（闸门看这个）
     // 20261010 ZJH 构建类型：Debug 下的数没有意义，报告里点名
 #ifdef QT_DEBUG
@@ -278,7 +328,17 @@ int main(int argc, char* argv[]) {
     row("② 节点（FlowEngine 跑主干「计算」）", vecNode.size(), sN);      // 20261010 ZJH ②
     row("③ 端到端·背靠背（中枢 → 运行器 → 回复）", vecE2e.size(), sE);  // 20261010 ZJH ③
     row("④ 端到端·空闲后触发", vecIdle.size(), sI);                       // 20261010 ZJH ④
-    row("参考：msleep(5) 实际时长", vecSleep.size(), sS);                 // 20261010 ZJH 参考
+    // 20261014 ZJH Q12a-T4 ⑤ 节点数扫描：每档一行（每轮），另起一张表报每节点
+    for (const ScanRow& r : vecScan) {
+        const QString strName = QStringLiteral("⑤ 节点数扫描 N=%1（每轮）").arg(r.nNodes);
+        row(strName.toUtf8().constData(), static_cast<std::size_t>(nRuns), r.stat);
+    }
+    if (!vecScan.empty()) {
+        out << "\n| 节点数 | 每轮均值 μs | 每节点 μs | 全 OK |\n|---|---|---|---|\n";   // 20261014 ZJH 每节点表
+        for (const ScanRow& r : vecScan) {
+            out << "| " << r.nNodes << " | " << QString::number(r.stat.dMean, 'f', 1) << " | " << QString::number(r.stat.dMean / r.nNodes, 'f', 2) << " | " << r.bOk << " |\n";
+        }
+    }
     // 20261010 ZJH 结论行：脚本与报告按 key=value 读
     out << "\nbuild=" << szBuild << " overhead_us=" << QString::number(dOver, 'f', 1) << " idle_extra_us=" << QString::number(sI.dMean - sE.dMean, 'f', 1)
         << " allOk=" << bAllOk << " verdict=" << (dOver <= 1000.0 && bAllOk ? "PASS" : "FAIL") << "\n";

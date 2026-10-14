@@ -5,6 +5,7 @@
 #include "CrashGuard.h"
 #include "FrameBuilder.h"   // 20260929 ZJH M9 C6c：buildFrameGroup（多帧采集拼帧组）
 #include "HalconEngine.h"
+#include "LatencyProbe.h"   // 20261014 ZJH Q12a-T1：工位侧的五个打点（取出、认领、流程前后、回复前）
 #include "Logger.h"
 #include "Overlay.h"
 #include "ResultTable.h"
@@ -343,9 +344,13 @@ void StationRunner::loopOnce() {
     if (bSoftware && !m_def.vecCaptureSteps.isEmpty()) { runCaptureSequence(); return; }   // 20260929 ZJH M9 C6c：多帧采集工位触发后按步拍一组
     abi::FramePtr pFrame;
     if (m_pQueue->pop(pFrame, 50)) {
+        // 20261014 ZJH Q12a-T1 延迟探针（设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §1）：工位取出这一帧（交接 2 的终点；
+        // 先取到陈帧再取到这一帧时后一次覆盖）。探针恒关时只是一次原子读
+        foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::Popped);
         // 20261005 ZJH BV 对位 P1-4A：弹出来的帧先「认领」——等待被取消了、或者是早于上膛时刻的陈帧，就丢掉这一帧接着等；
         // 认领成功时上膛的请求变成「正在跑」，本轮中止标志在请求锁里复位。原来这里直接清等帧位就跑
         if (!claimFrame(pFrame, bSoftware)) return;   // 20261005 ZJH 认领不了（陈帧 / 等待已撤销）：丢掉这一帧
+        foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::Claimed);   // 20261014 ZJH Q12a-T1：认领之后
         runOne(pFrame);
         finishRunningRequest();   // 20261005 ZJH 放掉「正在跑」的请求（回复已在 runOne 里发过）
         return;
@@ -501,7 +506,9 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
             catch (...) { QZ_LOGE("StationRunner", QStringLiteral("%1 节点开始钩子抛异常（%2）").arg(m_def.strName, strNode)); }   // i18n: skip（日志）
         };
     }
+    foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::FlowStart);   // 20261014 ZJH Q12a-T1：跑流程之前
     rec.report = FlowEngine::run(*m_pFlow, rc, QString(), QString(), fnEngineStart);
+    foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::FlowEnd);     // 20261014 ZJH Q12a-T1：跑流程之后
     // 20261005 ZJH BV 对位 P1-4A：临时参数只这一轮——跑完立刻用镜像值恢复（结果表里的输出已经落定，恢复不影响它）
     if (!lstOverridden.isEmpty()) restoreOverrides(lstOverridden);   // 20261005 ZJH 按镜像恢复
     // 20260903 ZJH S1 显示包（设计 §5.2）：按拓扑序（report.nodes 的顺序）收各节点的 ok/items/overlay，节点状态与耗时来自报告；
@@ -550,6 +557,8 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     }
     // 20261010 ZJH Q1 装配：一轮结束钩子排在回复之前——触发中枢收到回复时，工步追踪那一条已经成条（界面按回复去取追踪不会扑空）
     if (!bQuiet) notifyRunDone(rec);   // 20261012 ZJH Q6：诊断运行不报一轮结束
+    // 20261014 ZJH Q12a-T1 延迟探针：回复之前（显示包、统计、一轮结束钩子都做完了）
+    foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::PreReply);
     // 20261005 ZJH BV 对位 P1-4A：**先回复、再发布**。结果表只活在本函数栈上，回复要趁它还在把指定节点的标量与基准拷出去；
     // 先回复让对位引擎不必排在落盘、界面桥、IO 脉冲后面等。被中止的一轮（abortRequest / stop）回 Aborted，记录照常发布
     if (pReq) {   // 20261005 ZJH 这一轮属于某个请求：回复

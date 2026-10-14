@@ -9,6 +9,7 @@
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
 #include "AssemblerPositionPort.h"   // 20261013 ZJH Q10a-T4 位置端口按同步线打脉冲
+#include "CaptureBenchRig.h"         // 20261014 ZJH Q12a-T1 基准方案构造与统计（共用头）
 #include <atomic>                    // 20261013 ZJH Q10a-T4 假线计数
 #include "TowerLight.h"
 #include <doctest/doctest.h>
@@ -425,57 +426,10 @@ TEST_CASE("Q10a-T4 position port fires a hardware-sync line with one pulse for a
     assembler.stopAll();
 }
 
-namespace {
-// 20261013 ZJH Q10a-T5 一组耗时样本（微秒）的均值与 P99
-struct BenchStat {
-    double dMeanMs = 0.0;
-    double dP99Ms = 0.0;
-};
-BenchStat benchStatOf(std::vector<qint64> v) {
-    BenchStat s;
-    if (v.empty()) return s;
-    double dSum = 0.0;
-    for (qint64 n : v) dSum += static_cast<double>(n);
-    s.dMeanMs = dSum / static_cast<double>(v.size()) / 1000.0;
-    std::sort(v.begin(), v.end());
-    const std::size_t nIdx = std::min(v.size() - 1, static_cast<std::size_t>(std::ceil(0.99 * static_cast<double>(v.size()))) - 1);
-    s.dP99Ms = static_cast<double>(v[nIdx]) / 1000.0;
-    return s;
-}
-// 20261013 ZJH Q10a-T5 基准用的方案：nCams 台假相机（nW×nH Mono8、触发调用 1 ms、曝光传输 nDelayUs），各一个位置工位；bSync = 硬触发同步（IO1 输出 1，
-// 触发调用记 0：一个脉冲同时到所有相机）
-Solution benchSolution(int nCams, bool bSync, int nW, int nH, int nDelayUs) {
-    Solution sol;
-    QString strErr;
-    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "采集基准", "cameras": {},
-        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}}, "stations": []})").object(), &strErr), strErr.toStdString());
-    for (int k = 1; k <= nCams; ++k) {
-        QJsonObject cam;
-        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
-        cam.insert(QStringLiteral("poolBlocks"), 8);
-        QJsonObject feats;
-        feats.insert(QStringLiteral("Width"), QString::number(nW));
-        feats.insert(QStringLiteral("Height"), QString::number(nH));
-        // 20261013 ZJH 硬触发同步：电平沿同一刻到线上所有相机，没有逐台的触发调用——假线戳的时候不计调用耗时（不然量的是「逐台软触发」、跟串行一样）
-        feats.insert(QStringLiteral("SimTriggerCallUs"), bSync ? QStringLiteral("0") : QStringLiteral("1000"));
-        feats.insert(QStringLiteral("SimFrameDelayUs"), QString::number(nDelayUs));
-        cam.insert(QStringLiteral("features"), feats);
-        sol.cameras.insert(QStringLiteral("Cam%1").arg(k), cam);
-        StationDef st;
-        REQUIRE_MESSAGE(st.fromJson(QJsonDocument::fromJson(R"({"name": "x", "cameras": ["Cam1"], "trigger": {"mode": "Software", "timeoutMs": 2000},
-            "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}})").object(), &strErr), strErr.toStdString());
-        st.strName = QStringLiteral("位置%1").arg(k);
-        st.lstCameras = QStringList{QStringLiteral("Cam%1").arg(k)};
-        if (bSync) {
-            st.trigger = TriggerMode::HwSync;
-            st.strSyncDevice = QStringLiteral("IO1");
-            st.nSyncLine = 1;
-        }
-        sol.stations.push_back(st);
-    }
-    return sol;
-}
-}   // namespace
+// 20261014 ZJH Q12a-T1：基准的方案构造与统计挪进共用头 CaptureBenchRig.h（Q12a 的延迟基准与探针用例共用，口径一致）
+using quartz::testrig::BenchStat;
+using quartz::testrig::benchStatOf;
+using quartz::testrig::benchSolution;
 
 // 20261013 ZJH Q10a-T5（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R6）：满载基准。只在手动 --no-skip 时跑，
 // 结论只在 Release 下作数：cmake --build --preset release（全目标：假相机插件也要同一份 Release），然后

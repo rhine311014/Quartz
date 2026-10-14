@@ -15,6 +15,7 @@
 #include <QMutex>
 #include <QString>
 #include <atomic>
+#include <functional>   // 20261014 ZJH Q12a 评审 A-m11：用例钩子
 #include <memory>
 
 namespace quartz::vision {
@@ -74,6 +75,9 @@ public:
     // 采集线程已经不存在，控制线程是唯一消费者，不违反 SpscRingQueue「单生产者单消费者」的契约。
     // TestPluginCamera 里那些直接 popRaw 的用例都是在 startGrab(nullptr)（不起采集线程）时调的，符合本约束
     bool popRaw(RawFrame* pOut);
+    // 20261014 ZJH Q12a 评审 A-m11 用例口子：onFrame 拿到门铃之后、敲之前调一次（空 = 不调）。用来造「回调拿着门铃时停取流」的交错；
+    // 只在没有插件回调时设 / 清（同 AcquisitionWorker::setDrainedHookForTest）；生产代码不设
+    static void setRingHookForTest(std::function<void()> fn);
 
 private:
     // 20260904 ZJH C-ABI 只认裸函数指针，不认成员函数指针；四个静态转发函数把 pUser（=this）转回来后
@@ -135,8 +139,16 @@ private:
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）
     // 20261013 ZJH Q10a-T5b 门铃：本次会话的采集线程对象（归 m_pHost；没起采集线程 = 空），onFrame 推完 SPSC 敲它（AcquisitionWorker::ring）。
-    // 只在 vtable->startGrab 之前登记、vtable->stopGrab 返回之后（插件不再回调）注销，所以敲门期间它与它的线程一定活着
+    // 只在 vtable->startGrab 之前登记、vtable->stopGrab 返回之后（插件不再回调）注销，所以敲门期间它与它的线程一定活着。
+    // 20261014 ZJH Q12a 评审 A-m11：「插件不再回调」挡不住在调用方线程上同步产帧的插件（softTrigger 与 stopGrab 交错）——
+    // onFrame 读到门铃之后、敲之前，采集线程可能已停、对象已析构。所以注销改成 unregisterDoorbell()：摘下来之后等在途的敲门（m_nRingInFlight）走完。
+    // 这几处原子操作一律用缺省的顺序一致（读门铃与在途计数、摘门铃与等在途是 Dekker 式的两两交叉，获取 / 释放不够）
     std::atomic<AcquisitionWorker*>              m_pAcqWorker{nullptr};
+    std::atomic<int>                             m_nRingInFlight{0};   // 20261014 ZJH Q12a 评审 A-m11：onFrame 里拿着门铃、还没敲完的回调数
+    // 20261014 ZJH Q12a 评审 A-m5 / B-m2：延迟探针的键（= 相机名）构造时缓存一份——onFrame 在回调线程上用，不读 m_spec（m_spec 只在控制线程读写）
+    QString                                      m_strProbeKey;
+    // 20261014 ZJH Q12a 评审 A-m11：摘门铃（换成空）并等在途的敲门走完，交回摘下来的那个（空 = 没登记过）。控制线程调；之后可以安全地叫醒并停采集线程
+    AcquisitionWorker* unregisterDoorbell();
     // 20260904 ZJH 只护 m_pHost（Task 5 评审 M6 删了原来同护的 m_handler：那份拷贝只存不读，是无谓的复制——
     // 真正消费帧的是 AcquisitionWorker 构造时拿到的独立副本）。按 ICamera.h 的线程契约，open/close/
     // startGrab/stopGrab 只由控制线程串行调用，理论上眼下没有第二个线程会碰 m_pHost。仍然上锁是延续 Task 4
