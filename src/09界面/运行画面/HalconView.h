@@ -101,6 +101,22 @@ public:
     // 20261007 ZJH P2-5b BV 对位「就地手动选点」的落点标记（图像坐标：行、列）；bShow 假 = 去掉。画在叠加之上，冻结时也立刻重画
     void setPickMarker(bool bShow, double dRow, double dCol);
     void clearDisplayOverride();                                   // 撤掉替身，回到底图（宿主主动撤，不发信号）
+
+    // 20261012 ZJH Q5 easyTouch 取样模式（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §2）：开着时鼠标停手约 60 ms
+    // 发 touchHover（光标的图像坐标），单击（按下松开位移 < 3 px）发 touchClicked（带不带 Ctrl）；拖动照旧平移、滚轮照旧缩放。
+    // 与 ROI 编辑 / 拖框 / 画笔互斥：它们开着时 beginTouch 返回假；开 ROI 编辑或拖框时本类先收掉取样
+    bool beginTouch();                                              // 进取样；互斥的会话开着时返回假
+    void endTouch();                                                // 退取样：清预览、停计时、光标复原
+    bool touchActive() const { return m_bTouch; }
+    // 20261012 ZJH 取样预览三态：候选（强调色）、确认（OK 色，约 0.6 s 后自清）、极性与上一次相反（NG 色）
+    enum class TouchShade : int { None = 0, Hover = 1, Confirmed = 2, Conflict = 3 };
+    void setTouchPreview(const QVector<abi::OverlayItem>& items, TouchShade eShade);   // 图像坐标；空 = 清掉
+    int touchPreviewCount() const { return static_cast<int>(m_vecTouchPreview.size()); }   // 用例读
+    TouchShade touchShade() const { return m_eTouchShade; }                                // 用例读
+    bool dragArmed() const { return m_bDragging; }   // 20261012 ZJH Q5 评审 B-1 用例读：按下记着、松手会判点击
+    const QVector<abi::OverlayItem>& touchPreviewItems() const { return m_vecTouchPreview; }   // 20261012 ZJH Q5-T5 用例读（离屏截图按它画示意）
+    HalconCpp::HImage shownImage() const { return displayedImage(); }                       // 取样用：画面上此刻那张（句柄拷贝）
+    HalconCpp::HImage baseImage() const;   // 20261012 ZJH Q5-T5：底图（静态图或当前帧，不看「输入 / 输出」替身；句柄拷贝，可能未初始化）
     bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }
 
 signals:
@@ -123,6 +139,10 @@ signals:
     // 20260925 ZJH B5：替身被**本类自己**撤掉了（会话压层、ROI 编辑开始、退出静态模式、clear）。宿主据此把
     // 「底图 / 输入 / 输出」切换器摆回「底图」——否则开关写着「输出」，画面却已经是底图
     void displayOverrideCleared();
+    // 20261012 ZJH Q5 取样：停手（约 60 ms）时光标的图像坐标（行、列）；光标离开控件；单击（bCtrl = 按着 Ctrl）
+    void touchHover(double dRow, double dCol);
+    void touchHoverLeft();
+    void touchClicked(double dRow, double dCol, bool bCtrl);
 
 protected:
     // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」
@@ -233,6 +253,16 @@ private:
     void pollRoiLive(bool bForceSettle);            // 读一次手柄：变了报「在动」，停住 / 强制时报「停住」
     void reportZoomIfChanged();                     // 倍率变了才发 zoomChanged
     bool                                       m_bPartValid = false;
+    // 20261012 ZJH Q5 取样模式
+    bool                                       m_bTouch = false;          // 取样开着
+    double                                     m_dTouchRow = 0.0;         // 最近一次光标的图像行
+    double                                     m_dTouchCol = 0.0;         // 列
+    QTimer*                                    m_pTouchTimer = nullptr;   // 停手计时（60 ms 单发；移动一下重开）
+    QTimer*                                    m_pTouchFade = nullptr;    // 确认态自清（600 ms 单发）
+    QVector<abi::OverlayItem>                  m_vecTouchPreview;         // 预览图元（图像坐标）
+    TouchShade                                 m_eTouchShade = TouchShade::None;   // 预览此刻的状态
+    void drawTouchPreview();                                              // 画在全部叠加之后、刷屏之前
+    bool imageAt(const QPoint& ptWidget, double* pdRow, double* pdCol) const;   // 控件坐标 → 图像坐标（同点击那套换算）；没图返回假
     bool                                       m_bPickMarker = false;   // 20261007 ZJH P2-5b 画不画手动选点的落点标记
     double                                     m_dPickRow = 0.0;        // 20261007 ZJH 落点行
     double                                     m_dPickCol = 0.0;        // 20261007 ZJH 落点列

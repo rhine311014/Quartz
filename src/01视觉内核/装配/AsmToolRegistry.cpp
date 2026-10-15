@@ -3,6 +3,7 @@
 #include "AsmToolsAction.h"   // 动作
 #include "AsmToolsCalib.h"    // 20261011 ZJH Q2a-T5：标定段三个工步
 #include "AsmToolsCompute.h"  // 20261011 ZJH Q2a-T3：计算段五个工步
+#include "AsmToolsPick.h"     // 20261013 ZJH Q9c-T3：拾取求解
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：拍照阶段的类型名
 #include "AsmToolsSlot.h"     // 20261011 ZJH Q2a-T9：卡槽区的拍照阶段节点
 #include "AsmToolsSteps.h"    // 拍照、闭环、复检
@@ -27,6 +28,7 @@ bool registerAssemblyTools(vision::ToolRegistry& registry, std::shared_ptr<AsmRu
         {QLatin1String(kTypeCalibSolve), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCalibSolveTool(pDir)); }},
         {QLatin1String(kTypeCalibSave), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCalibSaveTool(pDir)); }},
         {QLatin1String(kTypeShotPhase), [] { return std::unique_ptr<abi::ITool>(new AsmShotPhaseTool()); }},   // 20261011 ZJH Q2a-T9（不用运行时）
+        {QLatin1String(kTypePick), [pDir] { return std::unique_ptr<abi::ITool>(new AsmPickTool(pDir)); }},     // 20261013 ZJH Q9c-T3
     };
     for (const auto& item : lst) {
         if (!registry.registerTool(item.first, item.second, pErr)) return false;   // 20261010 ZJH 重名等：原因由注册表给

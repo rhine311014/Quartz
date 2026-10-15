@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2a-T9 阶段卡槽的挂载与对齐（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6、裁定 Q2a-6 / Q2a-7）
 #include "AsmSlots.h"
+#include "AsmTrunk.h"         // 20261013 ZJH Q10a-T4 applySyncTrigger：记录工位的触发方式跟相机同步
 #include "Audit.h"            // 改卡槽表记审计（与改拍照位置表同在改方案的地方记）
 #include "Solution.h"         // vision::Solution
 #include "Station.h"          // vision::StationDef
@@ -357,8 +358,10 @@ bool syncSlotStations(vision::Solution* pSol, const QString& strAsm, const Assem
         if (!pRec) {
             vecWork.push_back(makeRecordStation(plan.strFinal, p.strCamera, strAsm, p.strName, p.strStation, markCopy));   // 20261011 ZJH 新建
             pRec = &vecWork.last();
+            applySyncTrigger(pRec, def.sync);   // 20261013 ZJH Q10a-T4 与位置工位同一台相机：触发方式一致
             chg.lstAdded << plan.strFinal;
         } else {
+            applySyncTrigger(pRec, def.sync);   // 20261013 ZJH Q10a-T4 同上（相机同步改了跟着换）
             pRec->lstCameras = QStringList{p.strCamera};                                   // 20261011 ZJH 相机跟位置
             pRec->extra.insert(QLatin1String(kRecordPositionKey), p.strName);              // 20261011 ZJH 跟的位置名
             pRec->extra.insert(QLatin1String(kRecordForKey), p.strStation);                // 20261011 ZJH 跟的位置工位（身份）

@@ -120,4 +120,12 @@ qint64 TcpClientTransport::discardInput() {
     return m_pSock->readAll().size();   // 20261005 ZJH 整段读出即丢弃，返回丢了多少字节
 }
 
+qint64 TcpClientTransport::readLeftover(QByteArray* pBuf) {
+    // 20261012 ZJH 没有 socket（没连过 / 已 close）或缓冲是空的：没有可读的
+    if (!pBuf || !m_pSock || m_pSock->bytesAvailable() <= 0) return 0;
+    const QByteArray data = m_pSock->readAll();   // 20261012 ZJH 断开之后 QIODevice 还开着，缓冲照样读得出
+    pBuf->append(data);                           // 20261012 ZJH 追加不清空（同 readAvailable）
+    return data.size();                           // 20261012 ZJH 读了多少字节
+}
+
 }   // namespace quartz::comm

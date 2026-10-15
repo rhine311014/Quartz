@@ -21,6 +21,12 @@ struct AsmCaptureResult {
     align::Axis3     axis;               // 拍照时的轴位
     AsmErr           eErr = AsmErr::None;   // 失败的错误码（拍照失败 / 被中止 / 配置错）
     QString          strErr;             // 原因
+    // 20261013 ZJH Q10a-T3（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §3、裁定 Q10a-R4）：这一拍的节拍——
+    // 运行期统计，不进引擎变量、不落盘。与 vecMarks 同序
+    QVector<qint64>  vecTrigUs;          // 各位置的相机被戳的时刻（主机单调时钟；0 = 没戳）
+    QVector<qint64>  vecLatencyUs;       // 各位置的出帧时延（帧到达主机 − 被戳；没拿到帧 = −1）
+    qint64           nSkewUs = -1;       // 拿到帧的位置里帧时刻最晚 − 最早（一个都没拿到 = −1）
+    qint64           nShotUs = 0;        // 发出请求 → 全部回来（含上膛、戳、等帧、各位置跑完定位）
 };
 
 // 20261010 ZJH 拍一个用途的全部位置：读当前轴位 → 端口并行拍 → 写进引擎变量（失败的点记为无效，旧的有效值不留着被误用）→ 落盘。
@@ -39,6 +45,7 @@ struct AsmPipelineSettings {
     AsmCompSettings  comp;         // 补偿
     AsmSolveSettings solve;        // 求解
     AsmJudgeSettings judge;        // 判定
+    AsmEwmaSettings  ewma;         // 20261012 ZJH Q7：EWMA 偏置的设置（补偿节点「EWMA 偏置」一组；复检更新 B 用）
 };
 // 20261011 ZJH 取计算段参数：组号越界报配置错并点名
 AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSettings* pOut, QString* pDetail);
@@ -48,7 +55,17 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
 void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out);
 
 // 20261010 ZJH 用引擎变量里的目标 / 对象 Mark 与标定算一次（五步全链，参数见 pipelineSettingsOf）；成功时把输出写回引擎变量。
-// 20261011 ZJH pJudged 可空：闭环要判定结果（精度内 / 超限）
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr);
+// 20261011 ZJH pJudged 可空：闭环要判定结果（精度内 / 超限）。
+// 20261012 ZJH Q7：bApplyBias 假 = 不加 EWMA 偏置（复检在「理想」位置上算残差，裁定 Q7-R1；计算、闭环照加）
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged = nullptr, bool bApplyBias = true);
+
+// 20261013 ZJH Q9c-T3 料坐标系：位置表里的料按 Mark 序号 → 引擎变量里这一拍的料 Mark → 各自那份标定（asmCalibRoleOf）→ 平台坐标 → 绝对坐标（+ s⊙a）→ 料坐标系。
+// 没有料位置报配置错；Mark 没拍到 / 无效报缺 Mark；标定无效报没有标定；换算失败报计算失败（都点名位置）。pAbs / pAxisShot 可空
+AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData& v, AsmPickFrame* pFrame, QVector<align::CoordPos>* pAbs, align::Axis3* pAxisShot,
+                      QString* pDetail);
+
+// 20261012 ZJH Q7 评审 A-I1：这一次瞄准成了（「计算」的运动输出成了 / 闭环对位收敛）——开着 EWMA 时记下瞄准令牌（这一次扣的 B），
+// 留给贴合之后的复检用一次；关着不碰引擎变量（关着的工位文件不动）。工位线程上调
+void noteEwmaAim(AsmRuntime& rt, const align::Pose& poseBiasUsed);
 
 }   // namespace quartz::assembly

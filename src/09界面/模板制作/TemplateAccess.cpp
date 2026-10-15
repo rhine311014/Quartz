@@ -2,6 +2,7 @@
 #include "TemplateAccess.h"
 
 #include "BvTemplateEdit.h"   // BvTemplateEditor、bvParseProducts、bvSlotTemplate、bvKeyProducts
+#include "PathExpand.h"       // 20261011 ZJH Q3-T2：abi::expandEnv（模型文件路径里的环境变量）
 #include "Solution.h"         // vision::Solution / StationDef / FlowNode
 #include "TemplateList.h"     // parseTemplates / serializeTemplates / flatOwnerIndex / validateList
 #include "ToolRegistry.h"     // 参数规格
@@ -9,6 +10,7 @@
 #include <QCoreApplication>   // 界面文字翻译
 #include <QCryptographicHash>   // 20261011 ZJH Q2c 评审 F6：临时模型文件按建模参数定名
 #include <QDir>
+#include <QFile>              // 20261011 ZJH Q3-T2：模型文件在不在
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -112,6 +114,14 @@ QVariantMap readEntryModel(const vision::Solution& sol, const vision::ToolRegist
     }
     for (const QString& k : keys.lstModel) out.insert(k, nodeEffective(*pNode, specs, k));
     return out;
+}
+
+bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir) {
+    if (!model.value(QStringLiteral("refImage")).toString().isEmpty()) return true;   // 20261011 ZJH 有参考图：训练过
+    // 20261011 ZJH Q2c 评审 F9：只给模型文件（复用别处训好的模型，ShapeMatchTool 明确支持）也算训练过——文件读得到才算
+    const QString strModel = abi::expandEnv(model.value(QStringLiteral("modelFile")).toString().trimmed());
+    if (strModel.isEmpty()) return false;   // 20261011 ZJH 两样都没有：没训练
+    return QFile::exists(QDir::isAbsolutePath(strModel) ? strModel : QDir(strRecipesDir).filePath(strModel));   // 20261011 ZJH 相对路径按 recipes 目录解析
 }
 
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e) {

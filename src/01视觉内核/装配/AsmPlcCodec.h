@@ -24,6 +24,11 @@ inline constexpr int kMoveTarget = 40;  // 视觉写：运动下发目标（6 �
 inline constexpr int kMoveReq = 46;     // 视觉写：运动请求
 inline constexpr int kInPos = 47;       // PLC 写：到位
 inline constexpr int kSpan = 48;        // 整个映射占的字数
+// 20261011 ZJH Q4 第 4 根实轴的扩展字（只四轴 UVW X1X2Y1Y2 用；0..47 的老布局不动，裁定 Q4-R8）。前三根实轴照旧占 X / Y / D 的位置
+inline constexpr int kAxisCur4 = 48;     // PLC 写：第 4 根实轴的当前值（2 个字）
+inline constexpr int kAxisOut4 = 50;     // 视觉写：第 4 根实轴的目标（「计算 / 全流程」回复，2 个字）
+inline constexpr int kMoveTarget4 = 52;  // 视觉写：第 4 根实轴的运动下发目标（2 个字）
+inline constexpr int kSpan4 = 54;        // 四轴时映射占的字数
 // 20261010 ZJH 状态字取值
 inline constexpr int kStatusIdle = 0;   // 空闲
 inline constexpr int kStatusBusy = 1;   // 忙
@@ -45,5 +50,20 @@ bool encodeAxis(const align::Axis3& axis, QVector<quint16>* pOut, QString* pErr)
 bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut);
 // 20261010 ZJH 位姿（偏差 / 残差）→ 六个字（X / Y / 角度）
 bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr);
+
+// 20261014 ZJH Q11a-T3 周期交换的数值格式与字序（设计 docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md §3）
+enum class AsmWordFormat : int {
+    I32k = 0,   // 20261014 ZJH × 1000 的 32 位有符号整数（同 PLC 通用映射）
+    F32 = 1,    // 20261014 ZJH IEEE 754 单精度浮点（现场总线 / 网关常见的 REAL）
+};
+// 20261014 ZJH Q11a-T3 一个值占两个字时哪个字在前
+enum class AsmWordOrder : int {
+    LowFirst = 0,    // 20261014 ZJH 低字在前（同 PLC 通用映射）
+    HighFirst = 1,   // 20261014 ZJH 高字在前（不少网关 / Modbus 设备的口径）
+};
+// 20261014 ZJH 一个值写进 nOff、nOff+1 两个字（按格式与字序）；非有限、超出范围（× 1000 超 int32 / 超单精度）、越界返回 false 且不写
+bool putValue(QVector<quint16>* pWords, int nOff, double dValue, AsmWordFormat eFormat, AsmWordOrder eOrder);
+// 20261014 ZJH 两个字读成一个值；越界、读出非有限数（浮点 NaN / 无穷）或非规格化数（字序 / 格式配反的典型结果）返回 false
+bool getValue(const QVector<quint16>& vecWords, int nOff, AsmWordFormat eFormat, AsmWordOrder eOrder, double* pOut);
 
 }   // namespace quartz::assembly

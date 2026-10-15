@@ -38,6 +38,10 @@ inline const QString kGateCalib = QStringLiteral("门·标定");           // i1
 inline const QString kCalibWalk = QStringLiteral("标定走位");          // i18n: skip
 inline const QString kCalibSolve = QStringLiteral("标定求解");         // i18n: skip
 inline const QString kCalibSave = QStringLiteral("存标定");            // i18n: skip
+// 20261013 ZJH Q9c-T3 拾取段（动作 7 / 8）：拍料 → 拾取求解
+inline const QString kGatePick = QStringLiteral("门·拾取");            // i18n: skip
+inline const QString kCapPart = QStringLiteral("拍照定位·料");         // i18n: skip
+inline const QString kPickSolve = QStringLiteral("拾取求解");          // i18n: skip
 }   // namespace trunk
 
 // 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
@@ -53,6 +57,7 @@ inline constexpr const char* kTypeRecheck = "AsmRecheck";
 inline constexpr const char* kTypeCalibWalk = "AsmCalibWalk";     // 20261011 ZJH Q2a-T5 标定段三个工步
 inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";
 inline constexpr const char* kTypeCalibSave = "AsmCalibSave";
+inline constexpr const char* kTypePick = "AsmPick";             // 20261013 ZJH Q9c-T3 拾取求解
 inline constexpr const char* kTypeCondition = "Condition";
 
 // 20261010 ZJH 主干的段（每段一个门）；20261011 ZJH Q2a-T5 加标定段
@@ -63,6 +68,7 @@ enum class AsmSection : int {
     Loop = 3,      // 20261010 ZJH 闭环段
     Recheck = 4,   // 20261010 ZJH 复检段
     Calib = 5,     // 20261011 ZJH 标定段
+    Pick = 6,      // 20261013 ZJH Q9c-T3 拾取段（动作 7 / 8；只拾取模板恒在，另两种按 sections.pick）
 };
 // 20261010 ZJH 这一段在这个动作里跑不跑（动作节点与阶段板共用这一张表）
 bool sectionRuns(AsmSection eSection, AsmAction eAction);
@@ -99,6 +105,8 @@ inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 QString positionStationName(const QString& strAsm, const QString& strPosition);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
 vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner);
+// 20261013 ZJH Q10a-T4 位置工位 / 记录工位的触发方式跟装配定义的相机同步：关 = 软触发；开 = 硬触发同步（带同步线的设备、线号、脉宽）
+void applySyncTrigger(vision::StationDef* pSt, const AsmSyncDef& sync);
 
 // 20261010 ZJH 改拍照位置表的结果
 struct AsmTableChange {

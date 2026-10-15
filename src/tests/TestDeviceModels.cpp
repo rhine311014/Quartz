@@ -491,3 +491,65 @@ TEST_CASE("10-04 相机参数改了就生效: 即时 / 只写方案 / 结构 / �
     rowH.bStructural = true;
     CHECK(planFeatureEdit(rowH, QStringLiteral("2000")).kind == FeatureEditKind::Structural);
 }
+
+// 20261013 ZJH Q10a-T6：绑定表认得硬触发同步——取行带出这个模式；原样应用不改方案（同步线的设置不丢、不计改动）
+TEST_CASE("Q10a-T6 binding rows keep a hardware-sync station: the row carries the mode, applying it unchanged changes nothing") {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "同步", "cameras": {"Cam1": {"brand": "Fake"}},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [{"name": "位置1", "cameras": ["Cam1"], "trigger": {"mode": "HardwareSync", "timeoutMs": 800, "syncDevice": "IO1", "syncLine": 2, "syncPulseMs": 9},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr), strErr.toStdString());
+    const QVector<StationBindingRow> rows = bindingRowsOf(sol);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows.first().mode == TriggerMode::HwSync);
+    int nChanged = -1;
+    CHECK(applyBindingRows(&sol, rows, &nChanged).isEmpty());
+    CHECK(nChanged == 0);
+    const StationDef* pSt = sol.station(QStringLiteral("位置1"));
+    REQUIRE(pSt != nullptr);
+    CHECK(pSt->trigger == TriggerMode::HwSync);
+    CHECK(pSt->strSyncDevice == QStringLiteral("IO1"));
+    CHECK(pSt->nSyncLine == 2);
+    CHECK(pSt->nSyncPulseMs == 9);
+}
+
+// 20261013 ZJH Q10a-T6：绑定表触发模式下拉列哪几项——硬触发同步只在本来就是它时列（别的工位选不到它，它自己也不会被下拉改丢）；
+// IO 触发有 IO 设备或本来就是它；通信只在本来就是它；顺序固定
+TEST_CASE("Q10a-T6 binding mode choices: hardware sync only when the station already is one; IO when offered or current; comm only when current") {
+    using M = TriggerMode;
+    // 20261014 ZJH Q10a 评审 B-I4：硬触发同步的工位只有它自己（在装配向导里改，设备窗口改不走）
+    CHECK(bindingModeChoices(M::HwSync, false) == QVector<M>{M::HwSync});
+    CHECK(bindingModeChoices(M::HwSync, true) == QVector<M>{M::HwSync});
+    CHECK(bindingModeChoices(M::Software, true) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Io});
+    CHECK(bindingModeChoices(M::Software, false) == QVector<M>{M::Continuous, M::Software, M::Hardware});
+    CHECK(bindingModeChoices(M::Io, false) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Io});
+    CHECK(bindingModeChoices(M::Comm, false) == QVector<M>{M::Continuous, M::Software, M::Hardware, M::Comm});
+}
+
+// 20261014 ZJH Q10a 评审 B-I10 / B-M6：硬触发同步的行带出同步线（只读显示）；在设备窗口改这一行的超时与边沿，同步线设置照旧在
+TEST_CASE("Q10a review binding rows: a hardware-sync row shows its sync line; editing its timeout and edge keeps the sync settings") {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.fromJson(QJsonDocument::fromJson(R"({"name": "同步", "cameras": {"Cam1": {"brand": "Fake"}},
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}},
+        "stations": [{"name": "位置1", "cameras": ["Cam1"], "trigger": {"mode": "HardwareSync", "timeoutMs": 800, "syncDevice": "IO1", "syncLine": 2, "syncPulseMs": 9},
+                      "flow": {"nodes": [{"name": "模板", "type": "Template", "params": {}}], "edges": []}}]})").object(), &strErr), strErr.toStdString());
+    QVector<StationBindingRow> rows = bindingRowsOf(sol);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows.first().strSyncDevice == QStringLiteral("IO1"));
+    CHECK(rows.first().nSyncLine == 2);
+    rows[0].nTimeoutMs = 1200;
+    rows[0].strActivation = QStringLiteral("FallingEdge");
+    int nChanged = 0;
+    REQUIRE_MESSAGE(applyBindingRows(&sol, rows, &nChanged).isEmpty(), "apply refused");
+    CHECK(nChanged > 0);
+    const StationDef* pSt = sol.station(QStringLiteral("位置1"));
+    REQUIRE(pSt != nullptr);
+    CHECK(pSt->trigger == TriggerMode::HwSync);
+    CHECK(pSt->nTriggerTimeoutMs == 1200);
+    CHECK(pSt->strTriggerActivation == QStringLiteral("FallingEdge"));
+    CHECK(pSt->strSyncDevice == QStringLiteral("IO1"));
+    CHECK(pSt->nSyncLine == 2);
+    CHECK(pSt->nSyncPulseMs == 9);
+}

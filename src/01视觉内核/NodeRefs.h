@@ -122,5 +122,9 @@ bool followsBase(const QString& strType, const abi::ParamSet& params, const Tool
 // 20260928 ZJH ⑤a：实例源（形状 / 灰度 / 形变匹配）此刻会不会找到多个——numMatches 有效值 ≠ 1（0 = 找全部）。
 // *pnMax 回写上限（0 = 全部）；读不出有效值（插件没加载、没有缺省）不下结论（返回假）。其余类型恒假
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax = nullptr);
+// 20261012 ZJH Q5 评审 A-5：节点 strNode 这一轮的基准由谁发——沿首前驱往上，第一个启用且声明了 base 输出的节点（与引擎的基准接力同一规矩：
+// 停用的、不发基准的节点只是把基准原样传下去；注册表里没有的类型不算）。到根都没有返回空串（基准恒为单位阵：参考系就是图像坐标）。
+// 取样 / 一键调优据此判断「ROI 在参考系里、要这一帧的基准才换算得了」
+QString baseProducerOf(const Flow& flow, const ToolRegistry& registry, const QString& strNode);
 
 }   // namespace quartz::vision

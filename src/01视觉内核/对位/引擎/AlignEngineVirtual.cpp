@@ -38,6 +38,8 @@ const char* virtualStatusName(AlignStatus eStatus) {
         case AlignStatus::CalibInvalid:    return "CalibInvalid";        // 20261006 ZJH 标定无效
         case AlignStatus::NonFinite:       return "NonFinite";           // 20261006 ZJH 非有限
         case AlignStatus::OutOfRange:      return "OutOfRange";          // 20261006 ZJH 越界
+        case AlignStatus::NoSolution:      return "NoSolution";          // 20261011 ZJH Q4 平台正解无实根
+        case AlignStatus::Inconsistent:    return "Inconsistent";        // 20261011 ZJH Q4 四轴读数矛盾
     }
     return "?";   // 20261006 ZJH 兜底（已全覆盖）
 }

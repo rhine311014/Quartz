@@ -251,7 +251,37 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     return composeSolution(flow, recipe, registry, pOut, pErr, pWarn);
 }
 
+namespace {   // 20261015 ZJH 本文件内部用
+// 20261015 ZJH Q13b 评审 A-C2：「开机退回的临时空方案」标记的键（放在 Solution::extra 里：回滚的 toJson / fromJson 往返也带着）
+const QString& bootFallbackKey() { static const QString s_strKey = QStringLiteral("bootFallback"); return s_strKey; }
+}   // namespace
+
+void markBootFallback(Solution& sol) { sol.extra.insert(bootFallbackKey(), true); }   // 20261015 ZJH 打标记（组合根退回空方案时调）
+
+bool isBootFallback(const Solution& sol) { return sol.extra.value(bootFallbackKey()).toBool(); }   // 20261015 ZJH 有标记 = 临时空方案
+
+QJsonObject peekSolutionLink(const QString& strPath, const QString& strFlowDir) {   // 20261015 ZJH 见头文件
+    // 20261015 ZJH 读一份 JSON 文件的顶层对象（读不开 / 坏了 = 空对象）
+    const auto readObject = [](const QString& strFile) {
+        QFile f(strFile);                                        // 20261015 ZJH 文件
+        if (!f.open(QIODevice::ReadOnly)) return QJsonObject();  // 20261015 ZJH 读不开
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());   // 20261015 ZJH 解析（坏了 = 空文档）
+        return doc.isObject() ? doc.object() : QJsonObject();    // 20261015 ZJH 只认对象
+    };
+    const QJsonObject o = readObject(strPath);                   // 20261015 ZJH 方案 / 配方本身
+    const QString strFlow = o.value(QStringLiteral("flow")).toString();   // 20261015 ZJH 配方引用的流程名（整份方案没有）
+    if (strFlow.isEmpty()) return o.value(QStringLiteral("link")).toObject();   // 20261015 ZJH 整份方案：顶层 link
+    // 20261015 ZJH 配方只装参数：link 在它引用的流程文件里
+    return readObject(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlow)).value(QStringLiteral("link")).toObject();
+}
+
 bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strFlowDir, QString* pErr) {
+    // 20261015 ZJH Q13b 评审 A-C2 / B-I2：开机配方装不上时退回的临时空方案一律不存——存盘目标会落到 recipes/default.json，
+    // 那里很可能是一份好配方（或正是那份没装上的）：编辑器「保存」、配方保护、关窗脏则存都走这里，一处拦住
+    if (isBootFallback(sol)) {
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改").arg(QFileInfo(strPath).fileName());   // 20261015 ZJH 写原因（调用方要看）
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
     // 20260922 ZJH 判「这是不是一份配方」用两条，任一条成立即是：
     //   ① 当前方案是**合成产物**（extra 里有 flow）——这是运行期最可靠的依据
     //   ② 目标路径以 .recipe.json 结尾——挡住"方案是老的、但用户另存到了一个配方文件名上"

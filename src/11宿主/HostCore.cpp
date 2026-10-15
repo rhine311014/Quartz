@@ -98,6 +98,7 @@ struct HostCore::Impl {
     std::unique_ptr<PluginHost>          pPluginHost;
     std::unique_ptr<CameraPluginHost>    pCamHost;
     std::unique_ptr<IoPluginHost>        pIoHost;   // 20260929 ZJH M9 C6b：IO 卡与光源控制器插件宿主（装配器之前建、之后毁）
+    std::unique_ptr<MotionPluginHost>    pMotionHost;   // 20261014 ZJH Q11b-T1：运动控制器插件宿主（装配器之前建、之后毁）
     std::unique_ptr<app::SolutionAssembler> pAssembler;
     // 20260913 ZJH **必须声明在 pAssembler 之后**：bindSolution 往 Solution 里装了一个裸捕获
     // 装配器 this 的回调，所以装配器要比方案活得久。成员逆序析构，方案先死，正好
@@ -230,8 +231,11 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
 
         pIoHost = std::make_unique<IoPluginHost>();
         pIoHost->loadAll(Paths::pluginsIo());
+        pMotionHost = std::make_unique<MotionPluginHost>();   // 20261014 ZJH Q11b-T1
+        pMotionHost->loadAll(Paths::pluginsMotion());
         pAssembler = std::make_unique<app::SolutionAssembler>(*pRegistry, pCamHost.get());
         pAssembler->setIoHost(pIoHost.get());
+        pAssembler->setMotionHost(pMotionHost.get());   // 20261014 ZJH Q11b-T2
 
         QZ_LOGI("Host", QStringLiteral("宿主就绪 root=%1 tools=%2 cameras=%3")
                             .arg(Paths::root()).arg(nTools).arg(nCams));
@@ -275,6 +279,7 @@ void HostCore::Impl::threadMain(QString strRoot, std::promise<QString> prom) {
         pSolution.reset();   // 20260913 ZJH 必须先于装配器：它存着裸捕获装配器 this 的回调
         pAssembler.reset();
         pIoHost.reset();   // 20260929 ZJH M9 C6b：装配器（持 IO 设备）先毁
+        pMotionHost.reset();   // 20261014 ZJH Q11b-T1：同上（装配器持运动设备，先毁）
         pCamHost.reset();
         pPluginHost.reset();
         pRegistry.reset();

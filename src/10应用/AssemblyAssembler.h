@@ -6,11 +6,13 @@
 // build（取运行器与通信通道）→ SolutionAssembler::startAll → start（起 PLC 轮询）。拆工位之前（装配器的钩子）先停轮询、中止在跑的动作、等它收尾
 #include "AlignAssembler.h"         // BvChannelWordIo（通信通道 → 字读写）
 #include "AsmPlcPoller.h"
+#include "AsmRobotListener.h"      // 20261012 ZJH Q9a-T4 机器人请求
 #include "AsmRuntime.h"
 #include "AsmSceneRenderer.h"
 #include "AsmSimStage.h"
 #include "AsmTriggerHub.h"
 #include "AssemblerPositionPort.h"
+#include "TextLineIo.h"            // 20261012 ZJH Q9a-T3 文本通道 → 一行一问一答（机械手运动输出）
 #include "Solution.h"
 #include <QHash>
 #include <QString>
@@ -41,8 +43,15 @@ public:
     bool build(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr);
     // 20261010 ZJH SolutionAssembler::startAll 之后：起 PLC 命令字轮询
     bool start(QString* pErr);
+    // 20261012 ZJH Q9a 评审 A-I8：顶栏「启动」（不重装）之前调——「停止」走拆工位钩子把接线整批退役了，运行器与通道还是这一代的：
+    // 接线不在、方案里又有装配工位时按方案重接（prepare + build，不重建运行器与通道）；接线还在（刚装配过、没起）什么都不做。
+    // 原来顶栏「停止 → 启动」与「开机不自动运行」之后机器人请求监听、PLC 命令字轮询再也起不来
+    bool rewireForStart(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr);
     // 20261010 ZJH 停 PLC 轮询（运行时保留）
     void stop();
+    // 20261015 ZJH Q13a-T2 产线优雅停止的第一步：PLC 命令字轮询与机器人请求监听不再接新命令（新来的当场回「被中止」），
+    // 在跑的动作照常做完（产线运行时等它做完再停）。随后的停机拆工位照旧（拆工位第一步本来就是这个）
+    void quiesce();
     // 20261010 ZJH 拆工位之前：停轮询、中止在跑的动作并等收尾、运行时出目录、关端口
     void beforeTeardown();
 
@@ -57,6 +66,11 @@ public:
     QStringList warnings() const { return m_lstWarn; }
     // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
     QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
+    // 20261014 ZJH Q10c-T3 已交给位置端口的采集序列名（拍照阶段引用的、装配期核过可用的；用例与诊断）
+    QStringList acqSequenceNames() const { return m_port.acqSequenceNames(); }
+    // 20261012 ZJH Q9a-T4 阶段板「机器人」按钮：这个装配工位的机械手链路一句话（运动输出 / 机器人请求的文本通道连没连、最近一次请求）。
+    // 没有机械手运动输出也没开机器人请求时 *pbHas = 假、返回空。只读通道状态与监听器记下的最近一次（不阻塞界面线程）
+    QString robotStatusText(const QString& strStation, bool* pbHas) const;
     // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
     // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
     using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
@@ -72,9 +86,12 @@ private:
         std::unique_ptr<assembly::AsmTriggerHub>    pHub;         // 触发中枢
         std::shared_ptr<assembly::AsmSimStage>      pSim;         // 仿真平台
         std::shared_ptr<assembly::AsmSceneRenderer> pScene;       // 虚拟场景
-        std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写
+        std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写（20261014 ZJH Q11a 周期交换也用它）
         std::unique_ptr<BvChannelWordIo>            pPlcIo;       // PLC 命令字的字读写
         std::unique_ptr<assembly::AsmPlcPoller>     pPoller;      // PLC 命令字轮询
+        std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写
+        std::unique_ptr<TextLineIo>                 pReqIo;       // 20261012 ZJH Q9a-T4 机器人请求的文本行读写
+        std::unique_ptr<assembly::AsmRobotListener> pListener;    // 20261012 ZJH Q9a-T4 机器人请求监听（声明在中枢、读写之后：先于它们析构）
     };
     Slot* slotOf(const QString& strStation) const;
     QString dataDirOf(const QString& strStation) const;   // recipes/assembly/<工位>
@@ -113,7 +130,10 @@ bool removeAssembly(vision::Solution* pSol, const QString& strName, const Assemb
 bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
                       const AsmTableApplyHooks& hooks, QString* pErr);
 // 20261011 ZJH Q2e 评审 I2：方案 comm 段里能做字读写的通道名（向导「PLC · 通用映射」触发与「PLC」运动输出的候选）。
-// ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）
+// ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）。
+// 20261012 ZJH Q9a-T3：文本协议（机械手）同样不能读写寄存器，也不列
 QStringList asmWordChannels(const QJsonObject& comm);
+// 20261012 ZJH Q9a-T3：方案 comm 段里的文本通道名（向导「机械手」运动输出的候选）；名字规则同上
+QStringList asmTextChannels(const QJsonObject& comm);
 
 }   // namespace quartz::app

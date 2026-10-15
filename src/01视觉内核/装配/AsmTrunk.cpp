@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
@@ -20,8 +21,21 @@ const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
 QString tableText(const AssemblyDef& def) {
     QStringList lst;   // 20261010 ZJH 每行一段
     for (const AsmPosition& p : def.vecPositions) {
+        // 20261013 ZJH Q9b 评审 B-I5：设了标定基准位的行带上它（只改基准位也整份重装、真机按新位姿走位——审计要记得下）
+        const QString strBase = p.bCalibBase ? QStringLiteral(",基准(%1,%2,%3)").arg(p.axisCalibBase.dX, 0, 'f', 3).arg(p.axisCalibBase.dY, 0, 'f', 3).arg(p.axisCalibBase.dD, 0, 'f', 3)   // i18n: skip（审计照旧中文）
+                                             : QString();
+        // 20261012 ZJH Q9b-T2 标定点不配对、不写点号
+        if (p.eRole == AsmRole::Calib) {
+            lst << QStringLiteral("%1(%2,标定点%3)").arg(p.strName, p.strCamera, strBase);   // i18n: skip（审计照旧中文）
+            continue;
+        }
+        // 20261013 ZJH Q9c-T2 料：点号是料 Mark 的序号
+        if (p.eRole == AsmRole::Part) {
+            lst << QStringLiteral("%1(%2,料,Mark%3%4)").arg(p.strName, p.strCamera).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
+            continue;
+        }
         const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
-        lst << QStringLiteral("%1(%2,%3,点%4)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint);          // i18n: skip（审计照旧中文）
+        lst << QStringLiteral("%1(%2,%3,点%4%5)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
     }
     return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
 }
@@ -68,6 +82,11 @@ const QVector<StepSpec>& guidePlaceSpecs() {
         {trunk::kCalibWalk, kTypeCalibWalk, 5, false, false, AsmSection::Calib},
         {trunk::kCalibSolve, kTypeCalibSolve, 5, false, false, AsmSection::Calib},
         {trunk::kCalibSave, kTypeCalibSave, 5, false, false, AsmSection::Calib},
+        // 20261013 ZJH Q9c-T3 拾取段（动作 7 / 8）：阶段 2（核心装配引导，裁定 Q9c-R11）；排在标定段之后——一轮只跑一个动作，
+        // 顺序只决定门的连法；放在最后，没开拾取的老方案主干逐节点不变
+        {trunk::kGatePick, kTypeCondition, 2, false, true, AsmSection::Pick},
+        {trunk::kCapPart, kTypeCapture, 2, false, false, AsmSection::Pick},
+        {trunk::kPickSolve, kTypePick, 2, false, false, AsmSection::Pick},
     };
     return s_vec;   // 20261010 ZJH 返回
 }
@@ -81,8 +100,9 @@ abi::ParamSet gateParams(AsmSection eSection) {
     return ps;                                                                                     // 20261010 ZJH 返回
 }
 
-// 20261010 ZJH 拍照工步的用途（结构参数：目标段拍目标、对象段拍对象）
+// 20261010 ZJH 拍照工步的用途（结构参数：目标段拍目标、对象段拍对象；20261013 ZJH Q9c-T3 拾取段拍料）
 int captureRoleOf(AsmSection eSection) {
+    if (eSection == AsmSection::Pick) return static_cast<int>(AsmRole::Part);                       // 20261013 ZJH 拾取段 → 料
     return static_cast<int>(eSection == AsmSection::Object ? AsmRole::Object : AsmRole::Target);   // 20261010 ZJH 对象段 → 对象，其余 → 目标
 }
 
@@ -139,6 +159,7 @@ bool sectionRuns(AsmSection eSection, AsmAction eAction) {
     case AsmSection::Loop: return eAction == AsmAction::Full;                                      // 20261010 ZJH 全流程（闭环里自己拍对象、计算、下发）
     case AsmSection::Recheck: return eAction == AsmAction::Recheck || eAction == AsmAction::Full;  // 20261010 ZJH 复检、全流程
     case AsmSection::Calib: return eAction == AsmAction::Calibrate;                                // 20261011 ZJH Q2a-T5 只跑在标定
+    case AsmSection::Pick: return eAction == AsmAction::PickTeach || eAction == AsmAction::Pick;   // 20261013 ZJH Q9c-T3 拾取示教、拾取
     }
     return false;   // 20261010 ZJH 越界值：不跑
 }
@@ -152,31 +173,48 @@ QString sectionField(AsmSection eSection) {
     case AsmSection::Loop: return QStringLiteral("doLoop");
     case AsmSection::Recheck: return QStringLiteral("doRecheck");
     case AsmSection::Calib: return QStringLiteral("doCalib");   // 20261011 ZJH Q2a-T5 标定段
+    case AsmSection::Pick: return QStringLiteral("doPick");     // 20261013 ZJH Q9c-T3 拾取段
     }
     return QString();   // 20261010 ZJH 越界值：空
 }
 
 bool sectionPresent(const AssemblyDef& def, AsmSection eSection) {
     switch (eSection) {
-    case AsmSection::Loop: return def.sections.bLoop;         // 20261011 ZJH 闭环段：可选
-    case AsmSection::Recheck: return def.sections.bRecheck;   // 20261011 ZJH 复检段：可选
+    case AsmSection::Loop: return def.hasLoop();         // 20261011 ZJH 闭环段：可选；20261013 ZJH Q9c-T2 按模板问（贴装、只拾取没有）
+    case AsmSection::Recheck: return def.hasRecheck();   // 20261011 ZJH 复检段：可选；20261013 ZJH Q9c-T2 按模板问（只拾取没有）
     case AsmSection::Target:
     case AsmSection::Object:
-    case AsmSection::Compute:
-    case AsmSection::Calib: return true;                      // 20261011 ZJH 其余段总在
+    case AsmSection::Compute: return def.hasCore();           // 20261013 ZJH Q9c-T2 只拾取没有核心段
+    case AsmSection::Calib: return true;                      // 20261011 ZJH 标定段总在
+    case AsmSection::Pick: return def.hasPick();              // 20261013 ZJH Q9c-T3 拾取段：只拾取恒在，另两种按开关
     }
     return true;   // 20261011 ZJH 越界值：按在算（不凭空拿掉）
 }
 
 bool actionAvailable(const AssemblyDef& def, AsmAction eAction, QString* pWhy) {
     // 20261011 ZJH 全流程 = 拍目标 + 闭环 + 复检：没有闭环就没有「全流程」可言；复检段有就跑、没有照样能发
-    if (eAction == AsmAction::Full && !def.sections.bLoop) {
+    // 20261013 ZJH Q9c-T2 只拾取：拍目标 / 拍对象 / 计算 / 复检 / 全流程都没有（主干里没有这几段）
+    const bool bCoreAction = eAction == AsmAction::Target || eAction == AsmAction::Object || eAction == AsmAction::Compute || eAction == AsmAction::Recheck
+                             || eAction == AsmAction::Full;
+    if (bCoreAction && !def.hasCore()) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位只拾取：「%1」发不了（要对位 / 贴装请在向导第 1 步选引导对位或贴装）").arg(actionText(eAction));
+        return false;
+    }
+    if (eAction == AsmAction::Full && !def.hasLoop()) {   // 20261013 ZJH Q9c-T2 按模板问
         if (pWhy) {
-            *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
+            // 20261013 ZJH Q9c-T2 贴装不生成闭环段：加不回来，原因照实说
+            *pWhy = def.strTemplate == kAsmTemplatePlace
+                        ? QCoreApplication::translate("AsmTrunk", "贴装不生成闭环段（零件放下后，上看相机拍不到它）：「全流程」发不了——用「计算」给出放置位姿")
+                        : QCoreApplication::translate("AsmTrunk", "这个工位没生成闭环段：「全流程」发不了——用「计算」让 PLC 自己走位，或在向导第 2 步加回闭环");
         }
         return false;
     }
-    if (eAction == AsmAction::Recheck && !def.sections.bRecheck) {
+    // 20261013 ZJH Q9c-T3 拾取示教 / 拾取要有拾取段
+    if ((eAction == AsmAction::PickTeach || eAction == AsmAction::Pick) && !def.hasPick()) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成拾取段：「%1」发不了——在向导第 1 步按下「拾取」").arg(actionText(eAction));
+        return false;
+    }
+    if (eAction == AsmAction::Recheck && !def.hasRecheck()) {   // 20261013 ZJH Q9c-T2 按模板问
         if (pWhy) *pWhy = QCoreApplication::translate("AsmTrunk", "这个工位没生成复检段：「复检」发不了——在向导第 1 步勾上「复检」");
         return false;
     }
@@ -213,7 +251,7 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
         st.nStage = s.nStage;                      // 20261010 ZJH 阶段
         st.bGate = s.bGate;                        // 20261010 ZJH 是不是门
         // 20261010 ZJH 跑在哪些动作里：头节点全部（20261011 ZJH Q2a-T5 六个），其余按段查表
-        for (int a = static_cast<int>(AsmAction::Target); a <= static_cast<int>(AsmAction::Calibrate); ++a) {
+        for (int a = static_cast<int>(AsmAction::Target); a <= kAsmMaxAction; ++a) {   // 20261013 ZJH Q9c-T3 上限一处定（原来写死到标定：拾取段的动作清单为空、中枢不核它）
             const AsmAction eA = static_cast<AsmAction>(a);   // 20261010 ZJH 第 a 个动作
             if (s.bHead || sectionRuns(s.eSection, eA)) st.vecActions.push_back(eA);
         }
@@ -326,6 +364,21 @@ bool applyPositionRows(vision::Solution* pSol, const QString& strAsm, const QVec
     return applyPositionTable(pSol, strAsm, def, pChange, pErr);   // 20261010 ZJH 校验 → 增删位置工位 → 写回 → 重生成主干 → 审计
 }
 
+void applySyncTrigger(vision::StationDef* pSt, const AsmSyncDef& sync) {
+    if (!pSt) return;
+    if (sync.bIo) {   // 20261013 ZJH 硬触发同步：等上膛、视觉 IO 输出打脉冲
+        pSt->trigger = vision::TriggerMode::HwSync;
+        pSt->strSyncDevice = sync.strDevice;
+        pSt->nSyncLine = sync.nLine;
+        pSt->nSyncPulseMs = sync.nPulseMs;
+    } else {          // 20261013 ZJH 软触发（位置端口上膛再一起戳）；同步线的设置清回缺省（软触发不写这几个键）
+        pSt->trigger = vision::TriggerMode::Software;
+        pSt->strSyncDevice.clear();
+        pSt->nSyncLine = 0;
+        pSt->nSyncPulseMs = 5;
+    }
+}
+
 QString positionStationName(const QString& strAsm, const QString& strPosition) {
     return strAsm + QStringLiteral("·") + strPosition;   // 20261010 ZJH 「装配1·位置1」
 }
@@ -360,6 +413,7 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (AsmPosition& p : d.vecPositions) {
         if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);
     }
+    asmCalibBaseFollowSource(&d);   // 20261013 ZJH Q9b 评审 B-M2：基准位跟着标定来源走（加 / 删标定点后不留看不见的值）
     // 20261011 ZJH Q2a-T9 ①b 卡槽跟着位置工位走（评审 C1 修正：原来按位置名认，改名 / 互换名字会把卡槽丢掉或串到别的位置）：
     // 改表前的「位置名 → 位置工位」与新表的「位置工位 → 位置名」对上——位置改名、互换名字时卡槽改挂新名字（卡槽节点与参数在位置工位里，原样不动）；
     // 位置工位没了（真删了位置）才去掉，记进改动并作为告警交回界面（不因此拒绝改表）
@@ -411,14 +465,16 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             pSol->stations.removeAt(i);           // 20261010 ZJH 删
         }
     }
-    // 20261010 ZJH ⑤ 增 / 保留：保留的只改相机，流程一个字节不动（现场做的模板都在里面）
+    // 20261010 ZJH ⑤ 增 / 保留：保留的只改相机，流程一个字节不动（现场做的模板都在里面）。20261013 ZJH Q10a-T4 触发方式跟相机同步走（新建、保留都按它）
     for (const AsmPosition& p : d.vecPositions) {
         vision::StationDef* pSt = pSol->station(p.strStation);   // 20261010 ZJH 已有的
         if (pSt) {
             pSt->lstCameras = QStringList{p.strCamera};   // 20261010 ZJH 相机按新表
+            applySyncTrigger(pSt, d.sync);                // 20261013 ZJH Q10a-T4 软触发 / 硬触发同步
             chg.lstKept << p.strStation;                  // 20261010 ZJH 记下
         } else {
             pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm));   // 20261010 ZJH 新建
+            applySyncTrigger(&pSol->stations.last(), d.sync);   // 20261013 ZJH Q10a-T4
             chg.lstAdded << p.strStation;                 // 20261010 ZJH 记下
         }
     }

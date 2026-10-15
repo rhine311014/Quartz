@@ -11,7 +11,9 @@ namespace quartz::vision {
 
 // 20260903 ZJH 四种触发共用一条通路（spec §5.5）：Continuous/Hardware 帧到即跑，Software 软触发后带超时等帧，Comm 由 S3 的 CommTrigger 转成软触发
 // 20260929 ZJH M9 C6b：加 Io——IO 卡输入沿触发（相机侧同软触发，谁来按那一下换成 IO 输入）。只追加在末尾，前四个的数值不变
-enum class TriggerMode { Continuous, Hardware, Software, Comm, Io };
+// 20261013 ZJH Q10a-T4 加 HwSync（硬触发同步，设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §2、裁定 Q10a-R2）：
+// 工位侧同软触发（等上膛、带超时等上膛之后的第一帧），相机侧同硬触发（触发源 = 相机的触发线），谁来按那一下 = 视觉自己的 IO 输出打一个脉冲。只追加在末尾
+enum class TriggerMode { Continuous, Hardware, Software, Comm, Io, HwSync };
 const char* triggerModeName(TriggerMode mode);
 bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
 // 20260903 ZJH 工位配的触发模式（vision::TriggerMode）→ 帧上要写的触发来源标签（abi::TriggerSource）。
@@ -54,6 +56,11 @@ struct StationDef {
     QString     strIoDevice;                                            // 方案 io.devices 里的设备名
     int         nIoLine = 0;                                            // 输入线号（0 起）
     QString     strIoEdge = QStringLiteral("RisingEdge");              // RisingEdge / FallingEdge
+    // 20261013 ZJH Q10a-T4 硬触发同步（trigger.mode = HardwareSync 时才有意义；JSON trigger.syncDevice / syncLine / syncPulseMs，只在这个模式写出）：
+    // 视觉的 IO 输出线接到相机的触发输入——工位的触发 = 在这根线上打一个脉冲（同一根线上的相机同一刻曝光）
+    QString     strSyncDevice;                                          // 方案 io.devices 里的设备名
+    int         nSyncLine = 0;                                          // 输出线号（0 起）
+    int         nSyncPulseMs = 5;                                       // 脉宽（1–1000 ms）
     // 20260929 ZJH M9 C6b：结果信号（JSON outputs: {device, okLine, ngLine, pulseMs}；没配 device 就不写这个键）——每条记录按 OK / NG 打一个脉冲
     QString     strOutputDevice;                                        // 空 = 不出结果信号
     int         nOkLine = -1;                                           // -1 = 不接

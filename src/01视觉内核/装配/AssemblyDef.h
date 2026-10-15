@@ -2,10 +2,15 @@
 // 20261010 ZJH Q1 装配工位定义（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）。
 // 装配工位就是一个普通工位：定义存在 StationDef::extra["assembly"]，StationDef 已把未知键原样往返，不改它的序列化。
 // 读入（fromJson）只管类型与写法认不认得；规则（拍照位置表 1–16、点号配对、随动 Q10……）归 validate，错误文字点名到位置或点号
+// 20261014 ZJH Q10b 更正：随动已解封——一台相机一种安装、随动要 D 直驱、随 XY 只用于 XYθ 且要有对象位置
+#include "AsmCyclicMap.h"   // 20261014 ZJH Q11a 周期交换的设置（motion.cyclic）
 #include "AsmTypes.h"
 #include "AlignOutput.h"  // align::AxisMoveLimit（超限上下限）
+#include "AlignStage.h"   // 20261011 ZJH Q4 align::StageParam（运控平台构型：XYθ / UVW / θXY）
 #include "AlignTypes.h"   // align::PlatformParam、Axis3（对位数学库的类型，装配直接复用）
+#include "AsmRobotProtocol.h"   // 20261012 ZJH Q9a AsmRobotMotionDef：机械手文本协议（运动输出段）
 #include <QJsonObject>
+#include <QMap>          // 20261014 ZJH Q10c-T3 mapAcqSequences
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -23,9 +28,13 @@ struct AsmPosition {
     QString  strCamera;                              // 相机名（方案 cameras 段的键；一台相机可以管几个位置）
     AsmRole  eRole = AsmRole::Target;                // 用途：目标 / 对象
     int      nPoint = 1;                             // 点号 1–8：同点号的目标与对象配成一对
-    AsmMount eMount = AsmMount::Fixed;               // 安装方式（Q1 只收固定）
+    AsmMount eMount = AsmMount::Fixed;               // 安装方式（20261014 ZJH Q10b-T3 固定 / 随动 / 眼在手上；一台相机只能一种）
     QString  strStation;                             // 这个位置的位置工位名（替它取图定位）
     QString  strMarkNode = QStringLiteral("Mark");   // 位置工位里定位 Mark 的节点名（端口读它的 x / y / angle）
+    // 20261012 ZJH Q9b-T2 标定基准位（虚拟 XYθ 位姿，平台坐标）：这个位置被选作某台相机的标定来源时，标定走位先走到这里再走 12 步；
+    // 没设 = 与别的没设的相机共用「走位前的当前位姿」那一组（设计 §1.2）
+    bool         bCalibBase = false;
+    align::Axis3 axisCalibBase;
 };
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）
@@ -36,13 +45,21 @@ struct AsmSimDef {
     QJsonObject  scene;         // 虚拟场景（AsmSceneRenderer 读；空 = 不画）
 };
 
+// 20261012 ZJH Q9a 评审 A-M8：运动输出走机械手时，等到位的总时限至少比等应答的时限多这么多（ms；应答之后机械手还要走）
+inline constexpr int kAsmRobotMinMoveMs = 500;
+
 // 20261010 ZJH 运动输出适配器的设置（设计 §5.7）
 struct AsmMotionDef {
     AsmMotionKind eKind = AsmMotionKind::None;   // 种类
-    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）
+    QString       strChannel;                    // PLC 通道名（种类为 plc 时必填）；20261012 ZJH Q9a 种类为 robot 时是文本通道名；20261014 ZJH Q11a 种类为 cyclic 时是字读写通道名
     int           nBase = 100;                   // PLC 通用映射基址 B
-    int           nTimeoutMs = 10000;            // 等到位的超时
+    int           nTimeoutMs = 10000;            // 等到位的超时（20261014 ZJH 评审 B-m1：只有精度体检的下发用它；闭环与标定走位用节点参数 moveTimeoutMs，读位姿不用时限）
+    int           nPollMs = 10;                  // 20261014 ZJH Q11a-T2 等到位的轮询周期（ms，1–1000；PLC 运动、周期交换与运动插件用；JSON 只在不是 10 时写）
     AsmSimDef     sim;                           // 仿真平台设置
+    AsmRobotMotionDef robot;                     // 20261012 ZJH Q9a 机械手文本协议（种类为 robot 时用；只在那时写进 JSON）
+    AsmCyclicDef  cyclic;                        // 20261014 ZJH Q11a 周期交换（种类为 cyclic 时用；只在那时写进 JSON）
+    QString       strDevice;                     // 20261014 ZJH Q11b 运动设备名（方案 motion.devices 的键；种类为 plugin 时用，只在那时写进 JSON）
+    QVector<int>  vecAxisMap;                    // 20261014 ZJH Q11b 第 k 根实轴用设备的哪根轴（空 = 0..n−1；种类为 plugin 时用、非空才写）
 };
 
 // 20261011 ZJH Q2a-T9 卡槽的挂法（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）
@@ -69,6 +86,16 @@ inline const QString kGateIncoming = QStringLiteral("门·来料预检");    // 
 inline const QString kGateRecheck = QStringLiteral("门·贴后质检");     // i18n: skip
 }   // namespace slotnode
 
+// 20261013 ZJH Q10a-T4 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §2、裁定 Q10a-R8）：一个装配工位一种——
+// 关（缺省）= 软触发并行（一拍的相机在一次控制锁里同时戳）；开 = IO 硬触发同步（位置工位与记录工位一律 HwSync，带同一组同步线）。JSON 键 sync，只在开着时写
+struct AsmSyncDef {
+    bool    bIo = false;          // 硬触发同步
+    QString strDevice;            // 方案 io.devices 里的设备名
+    int     nLine = 0;            // 输出线号（0 起）
+    int     nPulseMs = 5;         // 脉宽（1–1000 ms）
+    bool operator==(const AsmSyncDef&) const = default;   // 20261013 ZJH 逐字段（设置相同的比较）
+};
+
 // 20261010 ZJH PLC 命令字触发的设置（设计 §5.5）
 struct AsmPlcDef {
     bool    bEnabled = false;   // 开关
@@ -81,21 +108,67 @@ struct AsmPlcDef {
 struct AsmSections {
     bool bLoop = true;      // 闭环段（门·闭环 + 闭环对位）：不生成 = 「全流程」不可用（PLC 用「计算」自己走位）
     bool bRecheck = true;   // 复检段（门·复检 + 复检）：不生成 = 「复检」不可用
+    // 20261013 ZJH Q9c-T2 拾取段（门·拾取 + 拍照定位·料 + 拾取求解）：叠加在引导对位 / 贴装上，只拾取模板恒在（不看它）。
+    // 缺省不生成；JSON 只在开着时写 pick（老方案存一次不多一个键）
+    bool bPick = false;
+};
+
+// 20261013 ZJH Q9c-T2 工艺模板（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、裁定 Q9c-R1）：核心三选一——
+// 引导对位（平台带着对象对到目标，可闭环；Q1 起的 guidePlace）/ 贴装（机械手或吸嘴拿着零件放到目标上，开环一次放，不生成闭环段）/
+// 只拾取（只有拾取段与标定段）。写法是方案格式，改名 = 改格式
+inline const QString kAsmTemplateGuide = QStringLiteral("guidePlace");   // i18n: skip（方案里的写法）
+inline const QString kAsmTemplatePlace = QStringLiteral("place");        // i18n: skip
+inline const QString kAsmTemplatePick = QStringLiteral("pick");          // i18n: skip
+
+// 20261012 ZJH Q8 机台示意的设置（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.3）：
+// 工件外形（DXF）的摆放、机械手工作范围（占位，Q9 接管）。JSON 键 machine，只写不是缺省的那一段（没设过的老方案存一次不多一个键）。
+// 越界不钳位（裁定 Q8-R7：这是用户填的几何，钳了画出来就是错的）：setAssemblyMachine 拒收，示意遇到坏的说明而不画；
+// 不进 AssemblyDef::validate（只管显示，写错了不能让装配工位装不上）
+struct AsmMachineDef {
+    QString strDxfFile;            // 20261012 ZJH 工件外形文件：工位数据目录里的文件名（空 = 没导入；20261012 ZJH Q8 评审 A-I2：导入后按内容命名 workpiece-<SHA-1 前 12 位>.dxf）
+    QString strDxfSource;          // 20261012 ZJH 导入时的原文件名（只显示）
+    bool    bDxfFollow = true;     // 20261012 ZJH 摆放跟随目标 Mark 质心（假 = 用 dDxfX / dDxfY）
+    double  dDxfX = 0.0;           // 20261012 ZJH DXF 原点放在机台系的 x（mm；跟随时不用）
+    double  dDxfY = 0.0;           // 20261012 ZJH DXF 原点放在机台系的 y（mm；跟随时不用）
+    double  dDxfDeg = 0.0;         // 20261012 ZJH 绕 DXF 原点转（度，顺时针为正）
+    bool    bRobot = false;        // 20261012 ZJH 画机械手工作范围
+    double  dRobotX = 0.0;         // 20261012 ZJH 机械手基座 x（机台系 mm）
+    double  dRobotY = 0.0;         // 20261012 ZJH 机械手基座 y（机台系 mm）
+    double  dRobotRMin = 0.0;      // 20261012 ZJH 工作范围内半径（mm；Q8 评审 B-I3：是半径不是直径，样本上的 Φ 要除以 2）
+    double  dRobotRMax = 500.0;    // 20261012 ZJH 工作范围外半径（mm）
+
+    bool operator==(const AsmMachineDef&) const = default;   // 20261012 ZJH 逐字段相等（没变不置脏）
+    // 20261012 ZJH 全是缺省（JSON 不写 machine 键）
+    bool isDefault() const;
+    // 20261012 ZJH 校验：数都是有限数、0 ≤ 内半径 < 外半径 ≤ 5000 mm、摆放与基座 |x|、|y| ≤ 100000 mm、|θ| ≤ 360°、文件名是裸文件名。
+    // 不过返回 false 并点名
+    bool validate(QString* pErr) const;
 };
 
 // 20261010 ZJH 装配工位定义
 struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
-    QString                strTemplate = QStringLiteral("guidePlace");   // 工艺模板（Q1 只有「引导贴装」）
+    QString                strTemplate = kAsmTemplateGuide;            // 工艺模板（20261013 ZJH Q9c-T2 三种：guidePlace / place / pick）
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表
-    align::PlatformParam   platform;                                   // 平台（Q1 只收 XYD）
+    align::PlatformParam   platform;                                   // 逻辑平台（恒为 XYD：求解、补偿、标定都在虚拟 XYD 空间里做）
+    // 20261011 ZJH Q4 物理平台（运控平台构型，设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.1）：
+    // XYθ 时实轴 = 虚拟轴（逻辑轴向在 platform.sign）；UVW / θXY 时逻辑轴向固定 +1、直接驱动，物理方向在 stage 里，运动输出那一层换算
+    align::StageParam      stage;
     align::AxisMoveLimit   limits;                                     // 超限（mm / 度）
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
+    AsmRobotReqDef         robotReq;                                   // 20261012 ZJH Q9a-T4 机器人请求（只在开着时写 robotReq 键）
+    AsmSyncDef             sync;                                       // 20261013 ZJH Q10a-T4 相机同步（只在硬触发同步时写 sync 键）
+    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §5、裁定 Q10c-R6 / R7）：
+    // 拍照阶段（AsmShot 的整数值）→ 方案 acquisition 段里的序列名；没设 = 基本（并行软触发，每台相机一帧）。JSON 键 acqSequences
+    //（{"target": 名, "object": …, "recheck": …, "calib": …, "pick": …}），只写设了的、全没设不写。序列在不在方案、可不可用由装配时核
+    QMap<int, QString>     mapAcqSequences;
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
+    AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）
+    QString                strMachineErr;                              // 20261012 ZJH Q8 评审 A-I3：machine 段读坏的原因（不写盘；空 = 读得好）
     QJsonObject            extra;                                      // 顶层不认识的键（原样往返）
 
     // 20261010 ZJH 读：缺键取缺省；类型不对、写法认不出时返回 false 并点名键
@@ -110,8 +183,20 @@ struct AssemblyDef {
     const AsmPosition* position(AsmRole eRole, int nPoint) const;
     // 20261010 ZJH 当前品种名（下标越界时返回空串）
     QString productName() const;
+    // 20261014 ZJH Q10c-T3 这个拍照阶段用的采集序列名（空 = 基本）
+    QString acqSequenceOf(AsmShot eShot) const { return mapAcqSequences.value(static_cast<int>(eShot)); }
+    // 20261014 ZJH Q10c 评审 B-I2 / A-M6：这个定义有没有这个拍照阶段（核心段 → 拍目标 / 拍对象；复检段 → 复检；拾取段 → 拾取；标定走位恒有）
+    bool hasShot(AsmShot eShot) const;
+    // 20261014 ZJH Q10c 评审 B-I2 / A-M6：现有拍照阶段里设了的序列（拍照阶段 → 序列名）。关掉的工段留下的那一项不算——校验、装配期核、
+    // 向导汇总都只看它（留在定义里是记忆：工段再打开时还在），不让看不见的引用挡路
+    QMap<int, QString> liveAcqSequences() const;
     // 20261011 ZJH Q2a-T9 按位置名取位置（没有返回 nullptr）
     const AsmPosition* positionNamed(const QString& strName) const;
+    // 20261013 ZJH Q9c-T2 各段生成没有（主干生成、动作能不能发、校验都从这四个问，裁定 Q9c-R1）
+    bool hasCore() const;      // 拍目标 / 拍对象 / 计算段：只拾取模板没有
+    bool hasLoop() const;      // 闭环段：只有引导对位、且没关
+    bool hasRecheck() const;   // 复检段：有核心段、且没关
+    bool hasPick() const;      // 拾取段：只拾取模板恒在；引导对位 / 贴装按 sections.bPick
 };
 
 // 20261010 ZJH 从工位取装配定义：工位不是装配工位或段读不进来时返回 false
@@ -121,5 +206,28 @@ void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def);
 // 20261010 ZJH 评审 I2：把当前品种写回方案（置脏，随方案存盘）。工位不在、不是装配工位、品种号越界返回 false 且方案不动。
 // 运行时换了品种（界面 / PLC）由组合根在界面线程上调它——否则重装 / 重启之后又回到方案里的旧品种
 bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr);
+// 20261012 ZJH Q8 把机台设置写回方案（置脏，随方案存盘）。没给方案、工位不在、不是装配工位、读不出、设置校验不过都返回 false 且方案不动；
+// 没变返回 true、不置脏
+bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const AsmMachineDef& machine, QString* pErr);
+// 20261012 ZJH Q9a 评审 A-I4：对外（机器人请求的回复）说偏差 / 残差用的轴向——机械手平台是控制器轴向（与回复里的 x / y / rz 同一个坐标系），
+// 别的平台 (+1, +1, +1)（照平台坐标，同 PLC 结果块）
+align::AxisSign asmControllerSign(const AssemblyDef& def);
+// 20261014 ZJH Q11a 评审 A-M6 / B-m4：字读写通道上的映射区不能叠——各装配工位（工位名, 定义；工位名空 = 定义自检，用处不带工位名）的
+// 周期交换输出块 / 输入块与同一条通道上别的映射区（别的工位的块、任何工位的 PLC 通用映射 48 / 54 个字）两两比，重叠了返回 false，
+// 点名通道、两个用处与地址。PLC 通用映射之间不比：同一工位的运动输出与 PLC 命令字本就共用一份映射（同一基址）；跨工位同址是 Q11a 之前就有的口子（另议）
+bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261014 ZJH Q11b（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §4）：运动插件实际用的轴映射——
+// 定义里给了就用它，空 = 0..n−1（n = 平台实轴根数）
+QVector<int> asmPluginAxisMap(const AssemblyDef& def);
+// 20261014 ZJH Q11b（裁定 Q11b-R6）：同一台运动设备的同一根轴只给一个装配工位——各装配工位（工位名, 定义）里走运动插件的，
+// 按「设备 + 轴」两两不同；不同的轴可以分给不同的工位（一台多轴控制器带两个平台）。重复了返回 false 并点名设备、轴与两个工位
+bool asmCheckMotionAxisClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R2）：安装方式 → 换算用的相机安装——
+// 固定 → SepFix、随动（只随 XY）→ ShareXY、眼在手上 → ShareXYD
+align::CamPlatformType asmCamTypeOf(AsmMount eMount);
+// 20261014 ZJH Q10b-T3 这个拍照位置换算用的平台：工位平台，相机安装换成这个位置的
+align::PlatformParam asmPlatformFor(const AssemblyDef& def, const AsmPosition& pos);
+// 20261014 ZJH Q10b-T3 这台相机的安装方式（validate 保证一台相机只有一种）：位置表里它的第一个位置的；表里没有这台相机 = 固定
+AsmMount asmCameraMount(const AssemblyDef& def, const QString& strCamera);
 
 }   // namespace quartz::assembly

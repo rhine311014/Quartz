@@ -196,8 +196,16 @@
             <translation>Weight A</translation>
         </message>
         <message>
+            <source>B 一次最多变多少</source>
+            <translation>How much B may change per part</translation>
+        </message>
+        <message>
             <source>B 权重</source>
             <translation>Weight B</translation>
+        </message>
+        <message>
+            <source>B 的角度一次最多变多少</source>
+            <translation>How much the angle of B may change per part</translation>
         </message>
         <message>
             <source>B 节点上取角度的字段名，单位**度**：拟合直线是 phi，形状匹配是 angle</source>
@@ -342,6 +350,10 @@
         <message>
             <source>EAN-8 + 附加 5 位</source>
             <translation>EAN-8 Add-On 5</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
         </message>
         <message>
             <source>FFT 循环（快）</source>
@@ -512,8 +524,16 @@
             <translation>Laws texture filter</translation>
         </message>
         <message>
+            <source>Mark 个数</source>
+            <translation>Mark count</translation>
+        </message>
+        <message>
             <source>Mark 坐标系</source>
             <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>Mark 间距</source>
+            <translation>Mark spacing</translation>
         </message>
         <message>
             <source>Mark：绕产品中心转、沿产品角平移；平台：绕旋转中心转、直接平移；混合：转同 Mark、平移同平台；对角只收 2 个点</source>
@@ -760,6 +780,14 @@
             <translation>StdDevScale of var_threshold: threshold = local mean + this factor × local standard deviation; the stronger the texture, the larger it must be</translation>
         </message>
         <message>
+            <source>|B| 的 X / Y 最多多少</source>
+            <translation>Maximum |B| in X / Y</translation>
+        </message>
+        <message>
+            <source>|B| 的角度最多多少</source>
+            <translation>Maximum |B| angle</translation>
+        </message>
+        <message>
             <source>① 左上 列</source>
             <translation>① Top-left column</translation>
         </message>
@@ -938,6 +966,10 @@
         <message>
             <source>两个字母 = 行方向 × 列方向的核：l 平滑(level)、e 边缘(edge)、s 斑点(spot)、r 波纹(ripple)。书 7.4.2 用 **ls**（行平滑、列找斑）抓竖直方向的折痕，16.4 用 **el**。找横向缺陷就把两个字母换过来</source>
             <translation>Two letters = row-direction × column-direction kernel: l = level (smoothing), e = edge, s = spot, r = ripple. Book §7.4.2 uses **ls** (smoothing along rows, spot detection along columns) to catch vertical creases; §16.4 uses **el**. For horizontal defects, swap the two letters</translation>
+        </message>
+        <message>
+            <source>两个料 Mark 的间距与示教时差得超过它判 NG：认错 Mark、拍错料时间距会变（0 = 不查；一个 Mark 时不查）</source>
+            <translation>NG when the spacing of the two part Marks differs from the taught spacing by more than this: the spacing changes when a wrong Mark or a wrong part is found (0 = no check; not checked with one Mark)</translation>
         </message>
         <message>
             <source>两截端点相距不超过它才接。共线模式下可以放大到缺口的尺寸——只接共线的，放大不会误接转角</source>
@@ -1404,6 +1436,10 @@
             <translation>Full cycle</translation>
         </message>
         <message>
+            <source>全流程的复检也学</source>
+            <translation>Learn from the full-flow recheck too</translation>
+        </message>
+        <message>
             <source>全部</source>
             <translation>All</translation>
         </message>
@@ -1596,6 +1632,10 @@
             <translation>Maximum deviation recessed into the ideal geometry (absolute value).</translation>
         </message>
         <message>
+            <source>出帧时延</source>
+            <translation>Frame latency</translation>
+        </message>
+        <message>
             <source>分割</source>
             <translation>Segmentation</translation>
         </message>
@@ -1710,6 +1750,10 @@
         <message>
             <source>判定线</source>
             <translation>Threshold in use</translation>
+        </message>
+        <message>
+            <source>判定超了</source>
+            <translation>Over the limit</translation>
         </message>
         <message>
             <source>判成这些类别才算合格，几个类别用逗号或顿号隔开。**留空 = 包里的第一个类别**（姊妹项目的惯例：良品排在最前）。名字照交付包里的写</source>
@@ -1898,6 +1942,14 @@
         <message>
             <source>单斑面积下限</source>
             <translation>Min blob area</translation>
+        </message>
+        <message>
+            <source>单次限幅 D</source>
+            <translation>Step limit D</translation>
+        </message>
+        <message>
+            <source>单次限幅 XY</source>
+            <translation>Step limit XY</translation>
         </message>
         <message>
             <source>单点=只跟平移；点+角度=位置取 A、角度取 B 的角度字段；两点=位置取 A、角度由 A→B 连线定（可再校正尺度）。找圆的圆心、几何运算的交点都直接当「点」用——它们输出的就是 row/col</source>
@@ -2280,6 +2332,14 @@
             <translation>Pass classes</translation>
         </message>
         <message>
+            <source>合理范围 D</source>
+            <translation>Plausible range D</translation>
+        </message>
+        <message>
+            <source>合理范围 XY</source>
+            <translation>Plausible range XY</translation>
+        </message>
+        <message>
             <source>同一台相机的目标标定照抄对象标定（目标与对象的 Mark 在同一高度时开着；不在同一高度要另标目标）</source>
             <translation>The target calibration of a camera is copied from its object calibration (keep on when the target and object Marks are at the same height; otherwise calibrate the target separately)</translation>
         </message>
@@ -2302,6 +2362,10 @@
         <message>
             <source>含义同「绝对阈值」（噪声地板），只管比标准件暗的方向</source>
             <translation>Same meaning as "Absolute threshold" (the noise floor), but only for the direction darker than the golden sample.</translation>
+        </message>
+        <message>
+            <source>命令步长</source>
+            <translation>Command steps</translation>
         </message>
         <message>
             <source>品种</source>
@@ -2612,6 +2676,14 @@
             <translation>Timeout waiting for the object image during recheck</translation>
         </message>
         <message>
+            <source>复检残差 X / Y 超过它这一件不进滤波（没放好 / 认错了，不是系统偏差）</source>
+            <translation>A part whose recheck residual X / Y exceeds this is not fed to the filter (misplaced or misdetected, not a systematic offset)</translation>
+        </message>
+        <message>
+            <source>复检残差角度超过它这一件不进滤波</source>
+            <translation>A part whose recheck residual angle exceeds this is not fed to the filter</translation>
+        </message>
+        <message>
             <source>外</source>
             <translation>Out</translation>
         </message>
@@ -2790,6 +2862,46 @@
         <message>
             <source>定位图高</source>
             <translation>Locating image height</translation>
+        </message>
+        <message>
+            <source>实轴 1 增量</source>
+            <translation>Real axis 1 increment</translation>
+        </message>
+        <message>
+            <source>实轴 1 目标</source>
+            <translation>Real axis 1 target</translation>
+        </message>
+        <message>
+            <source>实轴 2 增量</source>
+            <translation>Real axis 2 increment</translation>
+        </message>
+        <message>
+            <source>实轴 2 目标</source>
+            <translation>Real axis 2 target</translation>
+        </message>
+        <message>
+            <source>实轴 3 增量</source>
+            <translation>Real axis 3 increment</translation>
+        </message>
+        <message>
+            <source>实轴 3 目标</source>
+            <translation>Real axis 3 target</translation>
+        </message>
+        <message>
+            <source>实轴 4 增量</source>
+            <translation>Real axis 4 increment</translation>
+        </message>
+        <message>
+            <source>实轴 4 目标</source>
+            <translation>Real axis 4 target</translation>
+        </message>
+        <message>
+            <source>实轴名</source>
+            <translation>Real axis names</translation>
+        </message>
+        <message>
+            <source>实轴根数</source>
+            <translation>Real axis count</translation>
         </message>
         <message>
             <source>实际用了几层</source>
@@ -3168,12 +3280,20 @@
             <translation>When on, the target is shifted as a whole by the target offset from the engine variables before solving (the object ends up at target + offset)</translation>
         </message>
         <message>
+            <source>开着时：每件复检的残差（实际 − 理想）按 B ← B + λ·E 学系统偏差，求解前目标整体扣掉 B；B 随品种存，在检查器里看与清零</source>
+            <translation>When on: each part's recheck residual (actual − ideal) teaches the systematic offset as B ← B + λ·E, and B is subtracted from the targets before solving; B is stored per product and can be viewed and cleared in the inspector</translation>
+        </message>
+        <message>
             <source>开运算</source>
             <translation>Opening</translation>
         </message>
         <message>
             <source>开运算半径</source>
             <translation>Opening radius</translation>
+        </message>
+        <message>
+            <source>开：料的朝向按约 0 / 90 / 180 / 270° 分 4 槽，各槽各自示教（夹爪转不了那么多、或料正反摆放要换抓法时用）；关：一槽，料转多少夹爪跟着转多少</source>
+            <translation>On: the part orientation is split into 4 slots at about 0 / 90 / 180 / 270°, each taught on its own (when the gripper cannot turn that far, or a part lying the other way round needs another grip); Off: one slot, the gripper turns as much as the part</translation>
         </message>
         <message>
             <source>开：输出与输入同尺寸，转出画面的四角被切掉——下游 ROI 的坐标系不变，通常要的就是这个。关：画布跟着外扩以免切角，但图幅与原点都会变，下游按原图幅画的 ROI 会整体偏掉</source>
@@ -3206,6 +3326,10 @@
         <message>
             <source>归一化用的白基准灰度（ISO/IEC 15416:2016 §5.2 的硫酸钡 / 氧化镁白板读数）。**它只影响符号对比度、最小反射率、最小边缘对比度三项**。缺省 255 等于假定画面里最白的就是标准白板；真要出可比对的评级数，得在同一光照下拍一次白板、把读数填进来</source>
             <translation>White reference gray level used for normalization (the barium sulfate / magnesium oxide white-plate reading of ISO/IEC 15416:2016 §5.2). **It only affects three items: symbol contrast, minimum reflectance and minimum edge contrast**. The default 255 assumes that the whitest thing in the image is the standard white plate; to get grades that can really be compared, capture a white plate once under the same lighting and enter its reading here</translation>
+        </message>
+        <message>
+            <source>当前位姿</source>
+            <translation>Current pose</translation>
         </message>
         <message>
             <source>当前位姿相对参考位姿的平移距离上限；超了判 NG（来料偏位）</source>
@@ -3296,6 +3420,14 @@
             <translation>Always run (no condition set yet)</translation>
         </message>
         <message>
+            <source>总量限幅 D</source>
+            <translation>Total limit D</translation>
+        </message>
+        <message>
+            <source>总量限幅 XY</source>
+            <translation>Total limit XY</translation>
+        </message>
+        <message>
             <source>总长</source>
             <translation>Total length</translation>
         </message>
@@ -3384,6 +3516,18 @@
             <translation>When on: candidates whose sharpness ratio (candidate box / training box) is below the threshold are dropped. Sharpness is Quartz's own measure (mean Sobel), different in value from BV; recalibrate the threshold on field images</translation>
         </message>
         <message>
+            <source>扣掉的 EWMA 偏置 D</source>
+            <translation>Subtracted EWMA bias D</translation>
+        </message>
+        <message>
+            <source>扣掉的 EWMA 偏置 X</source>
+            <translation>Subtracted EWMA bias X</translation>
+        </message>
+        <message>
+            <source>扣掉的 EWMA 偏置 Y</source>
+            <translation>Subtracted EWMA bias Y</translation>
+        </message>
+        <message>
             <source>批量训练用：目录里的图会被一次读完训练。**点「从文件夹训练」会先清空当前累加的训练态**——不允许两种来源混进同一个模型，否则模型里到底有什么就说不清了</source>
             <translation>For batch training: all images in the folder are read and trained in one go. **Clicking "Train from Folder" first clears the currently accumulated training state** — two sources are not allowed to mix in one model, otherwise nobody could tell what the model actually contains</translation>
         </message>
@@ -3420,6 +3564,26 @@
             <translation>Frame the whole code **together with its quiet zone** (the blank margin, at least one module wide) with some room to spare: a code not fully inside may not be read; without the quiet zone it may still read but cannot be graded (shown as ungradable); **codes whose center is outside the region are dropped** — HALCON sometimes reads codes outside the region, so two adjacent regions never read each other's code</translation>
         </message>
         <message>
+            <source>抓取位姿 D</source>
+            <translation>Grip pose D</translation>
+        </message>
+        <message>
+            <source>抓取位姿 X</source>
+            <translation>Grip pose X</translation>
+        </message>
+        <message>
+            <source>抓取位姿 Y</source>
+            <translation>Grip pose Y</translation>
+        </message>
+        <message>
+            <source>抓取位姿离示教的抓取位超过它判 NG（0 = 不查）</source>
+            <translation>NG when the grip pose is farther than this from the taught grip (0 = no check)</translation>
+        </message>
+        <message>
+            <source>抓取位来源</source>
+            <translation>Grip source</translation>
+        </message>
+        <message>
             <source>抛物线形</source>
             <translation>Parabolic</translation>
         </message>
@@ -3446,6 +3610,10 @@
         <message>
             <source>拍照</source>
             <translation>Capture</translation>
+        </message>
+        <message>
+            <source>拍照偏差</source>
+            <translation>Shot skew</translation>
         </message>
         <message>
             <source>拍照定位</source>
@@ -3492,8 +3660,20 @@
             <translation>Min fit score</translation>
         </message>
         <message>
+            <source>拟合口径</source>
+            <translation>Fit</translation>
+        </message>
+        <message>
             <source>拟合残差</source>
             <translation>Fit residual</translation>
+        </message>
+        <message>
+            <source>拟合残差 RMS</source>
+            <translation>Fit residual RMS</translation>
+        </message>
+        <message>
+            <source>拟合用的轴位</source>
+            <translation>Axes used for the fit</translation>
         </message>
         <message>
             <source>拟合直线</source>
@@ -3502,6 +3682,18 @@
         <message>
             <source>拟合算法</source>
             <translation>Fit algorithm</translation>
+        </message>
+        <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
+            <source>拾取求解</source>
+            <translation>Pick Solve</translation>
+        </message>
+        <message>
+            <source>拾取示教</source>
+            <translation>Pick teach</translation>
         </message>
         <message>
             <source>拿什么当「本该是什么样」的参照。轮廓与它的偏差就是缺陷。椭圆那一档比线/圆慢一些——椭圆没有闭式最近点，算残差要先生成一条稠密的理想轮廓再逐点求距离</source>
@@ -3562,6 +3754,10 @@
         <message>
             <source>按对焦距离顺序列出每张图的键，用逗号隔开。**必须单调排列**（从近到远或从远到近）——深度图的值就是层号，乱序会让深度图失去意义。至少 2 张；层数不要超过 255</source>
             <translation>List the key of each image in order of focus distance, separated by commas. **They must be in monotonic order** (near to far or far to near) — the values of the depth map are the layer numbers, so an out-of-order list makes the depth map meaningless. At least 2 images; no more than 255 layers</translation>
+        </message>
+        <message>
+            <source>按朝向分槽</source>
+            <translation>Slots by orientation</translation>
         </message>
         <message>
             <source>按预设</source>
@@ -3720,6 +3916,10 @@
             <translation>Full training image (BV Model.bmp). All three modes need it: region / geometry build the model from it, fixed point uses it to confirm training. The model is not saved; it is retrained from this image on load and whenever a training input changes</translation>
         </message>
         <message>
+            <source>整拍耗时</source>
+            <translation>Whole-shot time</translation>
+        </message>
+        <message>
             <source>整条失败</source>
             <translation>Fail entirely</translation>
         </message>
@@ -3746,6 +3946,38 @@
         <message>
             <source>斑点极性</source>
             <translation>Blob polarity</translation>
+        </message>
+        <message>
+            <source>料</source>
+            <translation>Part</translation>
+        </message>
+        <message>
+            <source>料偏差 D</source>
+            <translation>Part deviation D</translation>
+        </message>
+        <message>
+            <source>料偏差 X</source>
+            <translation>Part deviation X</translation>
+        </message>
+        <message>
+            <source>料偏差 Y</source>
+            <translation>Part deviation Y</translation>
+        </message>
+        <message>
+            <source>料原点 X</source>
+            <translation>Part origin X</translation>
+        </message>
+        <message>
+            <source>料原点 Y</source>
+            <translation>Part origin Y</translation>
+        </message>
+        <message>
+            <source>料朝向</source>
+            <translation>Part orientation</translation>
+        </message>
+        <message>
+            <source>料相对示教转得超过它判 NG（0 = 不查）。求出的 D / Rz = 示教的 D + 转角、不折叠：夹爪转不了那么多、或机械手控制器的 Rz 有范围时用它拦</source>
+            <translation>NG when the part has turned more than this relative to the teach (0 = no check). The solved D / Rz = the taught D + the turn, not folded: use it to stop picks the gripper cannot turn that far, or that leave the range of the robot controller's Rz</translation>
         </message>
         <message>
             <source>方位角（逗号分隔，度）</source>
@@ -3872,6 +4104,18 @@
             <translation>Curved-surface compensation</translation>
         </message>
         <message>
+            <source>更新后的 EWMA 偏置 D</source>
+            <translation>Updated EWMA bias D</translation>
+        </message>
+        <message>
+            <source>更新后的 EWMA 偏置 X</source>
+            <translation>Updated EWMA bias X</translation>
+        </message>
+        <message>
+            <source>更新后的 EWMA 偏置 Y</source>
+            <translation>Updated EWMA bias Y</translation>
+        </message>
+        <message>
             <source>替成空串</source>
             <translation>Replace with empty string</translation>
         </message>
@@ -3940,6 +4184,10 @@
             <translation>The largest deviation (absolute) must not exceed this. Not judged by default — defects are judged by "Defect count"; fill this in to limit how deep a chip may be</translation>
         </message>
         <message>
+            <source>最大偏移</source>
+            <translation>Max offset</translation>
+        </message>
+        <message>
             <source>最大差异列</source>
             <translation>Largest difference column</translation>
         </message>
@@ -3998,6 +4246,10 @@
         <message>
             <source>最大读数减最小读数的上限——**均匀性本身**。上下限都合格但极差超了，说明这一条/这一圈不齐</source>
             <translation>Upper limit of the largest reading minus the smallest reading — **the uniformity itself**. If the upper and lower limits pass but the range is exceeded, this line / ring is uneven</translation>
+        </message>
+        <message>
+            <source>最大转角</source>
+            <translation>Max rotation</translation>
         </message>
         <message>
             <source>最大重叠</source>
@@ -4148,6 +4400,10 @@
             <translation>Last edge</translation>
         </message>
         <message>
+            <source>本拍示教</source>
+            <translation>Taught this shot</translation>
+        </message>
+        <message>
             <source>本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——相邻格子之间本来就有的灰度差，要比它小</source>
             <translation>A cell counts as a defect when its mean differs from the neighborhood median by more than this. The lower bound is set by the lighting gradient: the gray-level difference that naturally exists between adjacent cells must be smaller than this value</translation>
         </message>
@@ -4224,8 +4480,8 @@
             <translation>Max line count</translation>
         </message>
         <message>
-            <source>来料（拍目标或拍对象）</source>
-            <translation>Incoming (Snap target or Snap object)</translation>
+            <source>来料（拍目标、拍对象或拍料）</source>
+            <translation>Incoming (snap target, snap object or snap part)</translation>
         </message>
         <message>
             <source>来源</source>
@@ -4396,6 +4652,10 @@
             <translation>An ellipse has five degrees of freedom (two more than a circle), so it needs more points than Find Circle; start from the default 30 and increase it when the major and minor axes differ a lot</translation>
         </message>
         <message>
+            <source>槽</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
             <source>模块尺寸上限</source>
             <translation>Max module size</translation>
         </message>
@@ -4546,6 +4806,10 @@
         <message>
             <source>每个量测扇区沿**法向**的搜索半长：期望椭圆与真实轮廓可能差多少，这个数就要罩得住</source>
             <translation>Search half-length of each measure sector along the **normal**: it must cover how far the real contour may be from the expected ellipse</translation>
+        </message>
+        <message>
+            <source>每件学多少（推荐 0.15–0.25；越大越快、越抖）</source>
+            <translation>How much to learn per part (0.15–0.25 recommended; larger is faster but noisier)</translation>
         </message>
         <message>
             <source>每条剖面长度</source>
@@ -5172,6 +5436,18 @@
             <translation>Camera</translation>
         </message>
         <message>
+            <source>相机基准 D</source>
+            <translation>Camera base D</translation>
+        </message>
+        <message>
+            <source>相机基准 X</source>
+            <translation>Camera base X</translation>
+        </message>
+        <message>
+            <source>相机基准 Y</source>
+            <translation>Camera base Y</translation>
+        </message>
+        <message>
             <source>相机装在反射镜后面、或从工件背面拍时，图是左右颠倒的，选「左右翻转」</source>
             <translation>When the camera sits behind a mirror or shoots the part from the back, the image is reversed left to right; choose "Flip left-right"</translation>
         </message>
@@ -5272,6 +5548,10 @@
             <translation>Teach templates counter</translation>
         </message>
         <message>
+            <source>示教用的抓取位：当前位姿 = 示教那一刻机械手 / 平台停在抓取位（相机要拍得到料）；记下的抓取位 = 先开到抓取位点「记抓取位」、移开，再示教（夹爪挡住料时用；示教用掉就清）</source>
+            <translation>The grip used for teaching: Current pose = the robot / stage stands at the grip when teaching (the camera must see the part); Recorded grip = first move to the grip and press "Record grip", move away, then teach (when the gripper hides the part; cleared once the teach uses it)</translation>
+        </message>
+        <message>
             <source>示教的字模存在这里（HALCON 图像元组，每字一张），相对路径按配方目录解。**留空只在内存里**——换配方或重启就没了；正式配方一定要填</source>
             <translation>The taught templates are stored here (a HALCON image tuple, one image per character); relative paths resolve against the recipe folder. **Empty keeps them in memory only** — gone after switching recipes or restarting; always fill it in for production recipes</translation>
         </message>
@@ -5294,6 +5574,10 @@
         <message>
             <source>离原点距离</source>
             <translation>Distance from origin</translation>
+        </message>
+        <message>
+            <source>离示教抓取位</source>
+            <translation>From taught grip</translation>
         </message>
         <message>
             <source>穴位</source>
@@ -5668,6 +5952,10 @@
             <translation>Unchecked by default: if **none** of the conditions on the same condition source pass this part (e.g. the PLC reads model 3 but there are only branches 1 and 2), nothing was inspected on this part, so it is judged NG. Check it only for branches where blocking does no harm, such as "optional extra tests"</translation>
         </message>
         <message>
+            <source>缺省关：全流程里的复检紧跟着闭环、在贴合之前，量的是闭环停点，不进滤波；贴合之后单独发「复检」才学。只有全流程里已经贴合的机型才开</source>
+            <translation>Off by default: the recheck inside a full cycle follows the closed loop right away, before placement, so it measures where the loop stopped and is not fed to the filter; the bias is learned from a separate Recheck after placement. Turn this on only for machines that already place within the full cycle</translation>
+        </message>
+        <message>
             <source>缺陷个数</source>
             <translation>Defect count</translation>
         </message>
@@ -5758,6 +6046,10 @@
         <message>
             <source>自动</source>
             <translation>Auto</translation>
+        </message>
+        <message>
+            <source>自动 = 机械手平台用每步拍照前读回的轴位（重复性 ±10–20 µm 不混进 H），别的用命令步长；D 轴直线驱动不能用读回</source>
+            <translation>Auto = robot stages use the axes read back before each shot (so the ±10–20 µm repeatability does not enter H), others use the command steps; a linear-drive D axis cannot use read-back</translation>
         </message>
         <message>
             <source>自动分割里**最要紧的一个数**：比它矮的东西一律不当字符。调大能一次滤掉大部分噪点与纹理；调小则会把污点也当字读</source>
@@ -6076,6 +6368,10 @@
             <translation>Training count</translation>
         </message>
         <message>
+            <source>记下的抓取位</source>
+            <translation>Recorded grip</translation>
+        </message>
+        <message>
             <source>评价</source>
             <translation>Evaluation</translation>
         </message>
@@ -6106,6 +6402,10 @@
         <message>
             <source>读取个数</source>
             <translation>Values to read</translation>
+        </message>
+        <message>
+            <source>读回轴位</source>
+            <translation>Read-back axes</translation>
         </message>
         <message>
             <source>读多少个**值**；32 位格式一个值占两个寄存器</source>
@@ -6552,6 +6852,10 @@
             <translation>Direction along which this length was measured (0° = horizontal, along the columns; counterclockwise is positive; same convention as the Fit Line angle). Under nonlinear calibration the horizontal and vertical scales are not equal, so a wrong direction biases the reading</translation>
         </message>
         <message>
+            <source>进了 EWMA</source>
+            <translation>Fed to EWMA</translation>
+        </message>
+        <message>
             <source>连在本节点后面的节点都归它管：不放行时那一支整支不跑，记「不适用」，不算 NG。按同一个条件源分几支（正面 / 反面、型号 1 / 2）时，每支放一个条件节点</source>
             <translation>Every node wired after this one is governed by it: when it blocks, that whole branch does not run and is recorded as "N/A", not NG. When splitting into several branches on the same condition source (front / back, model 1 / 2), put one Condition node on each branch</translation>
         </message>
@@ -6896,6 +7200,10 @@
         <message>
             <source>闭运算高</source>
             <translation>Closing height</translation>
+        </message>
+        <message>
+            <source>间距容差</source>
+            <translation>Spacing tolerance</translation>
         </message>
         <message>
             <source>阈值</source>

@@ -1,5 +1,7 @@
 // 20261010 ZJH Q1-7 触发中枢（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.1、§5.6）
 #include "AsmTriggerHub.h"
+#include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：回复里点名平台构型
+#include "AsmPipeline.h"      // 20261013 ZJH Q9c 评审 A-I2 asmStageOut：远程记抓取位回复带实轴
 #include "AsmTrunk.h"         // 主干节点名
 #include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -13,6 +15,23 @@ namespace {
 QVariant scalarOf(const QHash<QString, QVariantList>& map, const QString& strNode, const char* szKey) {
     const QVariantList lst = map.value(strNode + QLatin1Char('.') + QLatin1String(szKey));   // 20261010 ZJH 「节点.字段」
     return lst.isEmpty() ? QVariant() : lst.first();
+}
+
+// 20261011 ZJH Q4-T4 节点的实轴目标（stageAxisCount + stageAxis1..n）：齐了才算有
+bool stageAxesOf(const QHash<QString, QVariantList>& map, const QString& strNode, align::AxisVec* pOut) {
+    const QVariant vCount = scalarOf(map, strNode, "stageAxisCount");   // 20261011 ZJH 实轴根数
+    if (!vCount.isValid()) return false;
+    const int nCount = vCount.toInt();
+    if (nCount < 1 || nCount > align::kStageAxisMax) return false;     // 20261011 ZJH 根数不对：不算有
+    align::AxisVec v;
+    v.nCount = nCount;
+    for (int i = 0; i < nCount; ++i) {
+        const QVariantList lst = map.value(strNode + QStringLiteral(".stageAxis%1").arg(i + 1));   // 20261011 ZJH 「节点.stageAxisN」
+        if (lst.isEmpty()) return false;                                // 20261011 ZJH 缺一根都不算
+        v.arrV[static_cast<std::size_t>(i)] = lst.first().toDouble();
+    }
+    *pOut = v;
+    return true;
 }
 
 // 20261010 ZJH 节点的三个数（axisX/Y/D 或 dX/dY/dD）都在才算有
@@ -61,6 +80,14 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        QString strBorrower;   // 20261012 ZJH Q6：被借走了就点名借用者
+        {
+            QMutexLocker lock(&m_mutex);
+            strBorrower = m_strBorrower;
+        }
+        if (!strBorrower.isEmpty()) {
+            return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用，这期间不接动作").arg(m_pRuntime->station(), strBorrower));
+        }
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行上一个动作").arg(m_pRuntime->station()));
     }
     // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
@@ -97,6 +124,101 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     return true;   // 20261010 ZJH 已下发
 }
 
+bool AsmTriggerHub::borrow(const QString& strWho, QString* pWhy) {
+    const QString strName = strWho.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "精度体检") : strWho;   // 20261012 ZJH 借用者（点名用）
+    bool bExpected = false;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {   // 20261012 ZJH 与 fire 抢同一个忙标志：动作在跑 / 已借出都借不到
+        QString strOther;   // 20261012 ZJH 已经借走的人
+        {
+            QMutexLocker lock(&m_mutex);
+            strOther = m_strBorrower;
+        }
+        const QString strStation = m_pRuntime ? m_pRuntime->station() : QString();
+        if (pWhy) {
+            *pWhy = strOther.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」有动作在跑：等它跑完").arg(strStation)
+                                       : QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用").arg(strStation, strOther);
+        }
+        return false;
+    }
+    QMutexLocker lock(&m_mutex);
+    m_strBorrower = strName;   // 20261012 ZJH 记下借用者（fire 回忙时点名）
+    return true;
+}
+
+bool AsmTriggerHub::recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy, AsmErr* pCode) {
+    if (!m_pRuntime) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "中枢没有运行时");
+        if (pCode) *pCode = AsmErr::Config;
+        return false;
+    }
+    IAsmMotion* pMotion = m_pRuntime->motion();   // 20261013 ZJH 运动输出
+    if (!pMotion) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」没有运动输出：读不到当前位姿").arg(m_pRuntime->station());
+        if (pCode) *pCode = AsmErr::Config;
+        return false;
+    }
+    if (!borrow(strWho, pWhy)) {   // 20261013 ZJH 不与生产抢运动输出（动作在跑 / 已借出时拒，原因中枢给）
+        if (pCode) *pCode = AsmErr::Busy;
+        return false;
+    }
+    // 20261013 ZJH 一定还（读的时候抛了也还；借着不还产线就停死了）
+    struct GiveBack {
+        AsmTriggerHub* pHub;   // 20261013 ZJH 借的中枢
+        QString strWho;        // 20261013 ZJH 借用者
+        ~GiveBack() { pHub->giveBack(strWho); }
+    } giveBackGuard{this, strWho};
+    align::Axis3 axis;   // 20261013 ZJH 读到的位姿
+    QString strErr;
+    if (!pMotion->currentAxis(&axis, &strErr)) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmTriggerHub", "读当前位姿失败：%1").arg(strErr);
+        if (pCode) *pCode = AsmErr::CaptureFailed;   // 20261013 ZJH 同拍照读轴失败的口径
+        return false;
+    }
+    if (!m_pRuntime->recordGrip(axis, pWhy, pCode)) return false;   // 20261013 ZJH 写进引擎变量（落盘、审计；没拾取段 / 非有限数拒）
+    if (pAxis) *pAxis = axis;
+    return true;
+}
+
+AsmCompletion AsmTriggerHub::recordGripRemote(const QString& strWho) {
+    AsmCompletion c;              // 20261013 ZJH 回复用的完成（不跑工位：请求号 0、不进追踪）
+    align::Axis3 axis;            // 20261013 ZJH 记下的位姿
+    QString strWhy;               // 20261013 ZJH 原因
+    AsmErr eCode = AsmErr::None;  // 20261013 ZJH 原因码
+    if (!recordGrip(strWho, &axis, &strWhy, &eCode)) {
+        c.bOk = false;
+        c.eErr = eCode == AsmErr::None ? AsmErr::Config : eCode;
+        c.strErr = strWhy;
+        return c;   // 20261013 ZJH 没记成
+    }
+    c.bOk = true;
+    c.bHasAxis = true;
+    c.axisOut = axis;
+    // 20261013 ZJH 实轴（UVW / θXY 逆解；机械手 = 控制器坐标）：与动作 8 的回复同一个口径；转不到时只回虚拟位姿
+    AsmStageOut st;
+    QString strStageWhy;
+    if (asmStageOut(m_pRuntime->def().stage, axis, axis, &st, &strStageWhy) == AsmErr::None) {
+        c.bHasStageAxes = true;
+        c.stageAxes = st.target;
+    }
+    return c;   // 20261013 ZJH 记成了
+}
+
+void AsmTriggerHub::giveBack(const QString& strWho) {
+    const QString strName = strWho.isEmpty() ? QCoreApplication::translate("AsmTriggerHub", "精度体检") : strWho;   // 20261012 ZJH 与 borrow 同一个缺省名
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_strBorrower.isEmpty()) return;   // 20261012 ZJH 没借出：不放忙（那是别人动作的忙）
+        if (m_strBorrower != strName) return;   // 20261012 ZJH 评审 A-M2：不是借用者本人：不放
+        m_strBorrower.clear();
+    }
+    m_bBusy.store(false);   // 20261012 ZJH 放开
+}
+
+QString AsmTriggerHub::borrower() const {
+    QMutexLocker lock(&m_mutex);
+    return m_strBorrower;
+}
+
 bool AsmTriggerHub::busy() const {
     return m_bBusy.load();   // 20261010 ZJH 忙
 }
@@ -112,6 +234,10 @@ bool AsmTriggerHub::selectProduct(int nProduct, AsmErr* pErr, QString* pMsg) {
     // 20261010 ZJH 评审 I2：与 fire 抢同一把忙标志——动作在跑时换品种，这一轮前后两段会用两个品种的模板与引擎变量
     bool bExpected = false;
     if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
+        const QString strWho = borrower();   // 20261012 ZJH 评审 A-M2：借出期间点名借用者
+        if (!strWho.isEmpty()) {
+            return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用：用完再换品种").arg(m_pRuntime->station(), strWho));
+        }
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行动作：跑完再换品种").arg(m_pRuntime->station()));
     }
     bool bOk = true;   // 20261010 ZJH 换成没有
@@ -142,6 +268,11 @@ int AsmTriggerHub::addListener(CompletionFn fn) {
 void AsmTriggerHub::removeListener(int nId) {
     QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
     m_mapListeners.remove(nId);
+}
+
+QVector<align::Pose> AsmTriggerHub::residualHistory() const {
+    QMutexLocker lock(&m_mutex);   // 20261011 ZJH 锁
+    return m_vecResiduals;         // 20261011 ZJH 拷贝（最旧在前）
 }
 
 AsmCompletion AsmTriggerHub::last() const {
@@ -199,10 +330,18 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
         if (eAct == AsmAction::Compute) {
             // 20261011 ZJH Q2a-T3：目标轴位 A 取运动输出，产品偏差 P 取判定（与 Q1 回复给 PLC 的口径相同：P 是换算过轴向的输出版）
             if (tripleOf(reply.scalars, trunk::kMotionOut, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kMotionOut, &c.stageAxes);   // 20261011 ZJH Q4-T4 实轴目标
             if (tripleOf(reply.scalars, trunk::kJudge, "dX", "dY", "dD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
+        }
+        // 20261013 ZJH Q9c-T4 拾取：抓取位姿与实轴取拾取求解（同计算的口径：只算不走，PLC / 机械手拿去自己走），偏差 = 料相对示教（裁定 Q9c-R14）
+        if (eAct == AsmAction::Pick) {
+            if (tripleOf(reply.scalars, trunk::kPickSolve, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kPickSolve, &c.stageAxes);
+            if (tripleOf(reply.scalars, trunk::kPickSolve, "devX", "devY", "devD", &dX, &dY, &dD)) { c.bHasDev = true; c.poseDev = align::Pose{dX, dY, dD}; }
         }
         if (eAct == AsmAction::Full) {
             if (tripleOf(reply.scalars, trunk::kLoop, "axisX", "axisY", "axisD", &dX, &dY, &dD)) { c.bHasAxis = true; c.axisOut = align::Axis3{dX, dY, dD}; }
+            c.bHasStageAxes = stageAxesOf(reply.scalars, trunk::kLoop, &c.stageAxes);   // 20261011 ZJH Q4-T4 闭环最后一次的实轴目标
             c.nLoops = scalarOf(reply.scalars, trunk::kLoop, "loops").toInt();
         }
         if (eAct == AsmAction::Recheck || eAct == AsmAction::Full) {
@@ -224,19 +363,37 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
             }
         }
         // 20261010 ZJH 计算、全流程必须给出目标轴位；复检、全流程必须给出残差——缺了同样不可信
-        if (c.bOk && (eAct == AsmAction::Compute || eAct == AsmAction::Full) && !c.bHasAxis) {
+        // 20261013 ZJH Q9c-T4 拾取同理：必须给出抓取位姿
+        const bool bNeedAxis = eAct == AsmAction::Compute || eAct == AsmAction::Full || eAct == AsmAction::Pick;
+        const QString strAxisNode = eAct == AsmAction::Compute ? trunk::kMotionOut : eAct == AsmAction::Pick ? trunk::kPickSolve : trunk::kLoop;   // 20261013 ZJH 点名给轴位的那一步
+        if (c.bOk && bNeedAxis && !c.bHasAxis) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
-            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC 不能拿空轴位去走）")
-                           .arg(eAct == AsmAction::Compute ? trunk::kMotionOut : trunk::kLoop);
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出目标轴位：不回 OK（PLC / 机械手不能拿空轴位去走）").arg(strAxisNode);
+        }
+        // 20261011 ZJH Q4-T4 UVW / θXY：PLC 要的是实轴——回复里没有实轴（或根数与平台不符）就不回 OK，绝不拿虚拟位姿当实轴给 PLC 去走
+        if (c.bOk && bNeedAxis && def.stage.eKind != align::StageKind::Xyd
+            && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
+            c.bOk = false;
+            c.eErr = AsmErr::Config;
+            c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出实轴目标（运控平台（%2）要 %3 根）：不回 OK（PLC / 机械手不能拿虚拟位姿当实轴去走）")
+                           .arg(strAxisNode)
+                           .arg(asmStageKindName(def.stage))   // 20261012 ZJH Q9a 构型名统一一处（机械手也点名）；评审 B-M9 句式「运控平台（构型）」
+                           .arg(align::stageAxisCount(def.stage));
         }
         // 20261011 ZJH Q2e 评审 S1：全流程要残差只在生成了复检段时——没生成复检段的全流程照样能发（actionAvailable 的承诺），
         // 闭环给了轴位就算数、PLC 结果块的残差字写零；原来一律要残差，「有闭环、没复检」的工位每次全流程都回配置错（平台已经走过）
-        const bool bNeedDev = eAct == AsmAction::Recheck || (eAct == AsmAction::Full && def.sections.bRecheck);
+        const bool bNeedDev = eAct == AsmAction::Recheck || (eAct == AsmAction::Full && def.hasRecheck());   // 20261013 ZJH Q9c-T2 按模板问
         if (c.bOk && bNeedDev && !c.bHasDev) {
             c.bOk = false;
             c.eErr = AsmErr::Config;
             c.strErr = QCoreApplication::translate("AsmTriggerHub", "「%1」没给出残差：不回 OK").arg(trunk::kRecheck);
+        }
+        // 20261012 ZJH Q4 评审 B-3：UVW / θXY 的结果块写的是实轴——没有齐全的实轴（转不到判 NG、配置错、根数不符）时连虚拟 A 也不交给轮询器，
+        // 结果块写零；否则 NG / 失败的回复会把虚拟 (x, y, D) 当 X1 / X2 / Y 写进 B+20..25（同一组字的含义随 NG 的原因变）
+        if (def.stage.eKind != align::StageKind::Xyd && (!c.bHasStageAxes || c.stageAxes.nCount != align::stageAxisCount(def.stage))) {
+            c.bHasStageAxes = false;
+            c.bHasAxis = false;
         }
         if (c.bOk) c.eErr = AsmErr::None;   // 20261010 ZJH 通过：没有错误码
         break;
@@ -257,6 +414,11 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     {
         QMutexLocker lock(&m_mutex);
         m_last = c;              // 20261010 ZJH 最近一次完成
+        // 20261011 ZJH Q3-T1：判定成功、带残差的复检 / 全流程进残差环（A 面看板的贴合残差散点）。判 NG 的残差不可信、计算的偏差是产品偏差，都不进
+        if (c.bOk && c.bHasDev && (c.req.eAction == AsmAction::Recheck || c.req.eAction == AsmAction::Full)) {
+            m_vecResiduals.push_back(c.poseDev);
+            while (m_vecResiduals.size() > kResidualHistory) m_vecResiduals.removeFirst();   // 20261011 ZJH 丢最旧
+        }
         m_nReqRunning = 0;       // 20261010 ZJH 没有在跑的了
         lstFns = m_mapListeners.values();
     }

@@ -179,3 +179,53 @@ TEST_CASE("Q2a-T7 字段比对: 逐位比——差一个 ulp 也算不同；NaN 
     b.insert(QStringLiteral("z"), {3.0});
     CHECK(asmFieldsDiff(a, b) == QStringList{QStringLiteral("y"), QStringLiteral("z")});   // 20261011 ZJH 一边有一边没有也算变了
 }
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-8）
+// ============================================================================
+
+TEST_CASE("Q4R-A8 运动输出在线转不到（判 NG）的胶囊照样能重放：重放走同一分支（只写虚拟字段），与在线逐位相同，不报「算不成」") {
+    quartz::align::StageParam st;
+    st.eKind = quartz::align::StageKind::Uvw;
+    st.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStepRig rig(2, 0.3, -0.2, 12.0, true, st);   // 20261012 ZJH 产品转了 12°：A 超出允许 10°
+    rig.def.limits.dMaxD = 20.0;                    // 20261012 ZJH 超限放宽，靠允许转角兜底
+    rig.def.limits.dMinD = -20.0;
+    rig.pRt->setDef(rig.def);
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    quartz::abi::ResultTable t;
+    rig.run(AsmAction::Compute, &t);
+    REQUIRE(t.scalar(trunk::kMotionOut + QStringLiteral(".err")).value(0).toInt() == static_cast<int>(AsmErr::OverRun));
+    AsmCapsule cap;
+    REQUIRE(rig.pRt->capsule(trunk::kMotionOut, &cap));
+    CHECK(cap.bReplayable);
+    CHECK_FALSE(cap.outputs.contains(QStringLiteral("stageAxis1")));
+    const AsmReplayResult rr = asmReplay(*rig.pRt, trunk::kMotionOut);
+    REQUIRE_MESSAGE(rr.bOk, rr.strWhy.toStdString());
+    CHECK_FALSE(rr.fields.contains(QStringLiteral("stageAxis1")));
+    INFO("变了：", rr.lstChanged.join(QLatin1Char(',')).toStdString());
+    CHECK(asmFieldsDiff(rr.fields, cap.outputs).isEmpty());
+}
+
+TEST_CASE("Q9b-T1 重放: 标定求解按拟合口径——读回口径（走到率 0.98）参数不变重放 == 在线；fitAxes 改成命令步长后重放差异点名口径与最大残差") {
+    AsmStepRig rig(1);
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    rig.setParams(trunk::kCalibSolve, {{QStringLiteral("fitAxes"), 2}});   // 20261012 ZJH 读回轴位
+    rig.pStage->setGain(0.98);   // 20261012 ZJH 走不到位：两种口径的结果才不同
+    quartz::abi::ResultTable t;
+    REQUIRE(rig.run(AsmAction::Calibrate, &t).bOk);
+    AsmCapsule cap;
+    REQUIRE(rig.pRt->capsule(trunk::kCalibSolve, &cap));
+    checkSameAsTable(trunk::kCalibSolve, cap.outputs, t);
+    CHECK(t.scalar(QStringLiteral("标定求解.fit")).value(0).toString() == QStringLiteral("读回轴位"));
+    AsmReplayResult rr = asmReplay(*rig.pRt, trunk::kCalibSolve);
+    REQUIRE_MESSAGE(rr.bOk, rr.strWhy.toStdString());
+    CHECK(rr.lstChanged.isEmpty());   // 20261012 ZJH 重放也按读回口径
+    rig.pRt->setNodeParam(trunk::kCalibSolve, QStringLiteral("fitAxes"), 1);   // 20261012 ZJH 改成命令步长
+    rr = asmReplay(*rig.pRt, trunk::kCalibSolve);
+    REQUIRE_MESSAGE(rr.bOk, rr.strWhy.toStdString());
+    CHECK(rr.lstChanged.contains(QStringLiteral("fit")));
+    CHECK(rr.lstChanged.contains(QStringLiteral("maxResidual")));
+    CHECK(rr.fields.value(QStringLiteral("fit")).toList().value(0).toString() == QStringLiteral("命令步长"));
+}

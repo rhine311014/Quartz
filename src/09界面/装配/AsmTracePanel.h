@@ -34,6 +34,7 @@ public:
     int timelineBarCount() const;          // 时间轴上的条数（工步 + 子步）
     QString summaryText() const;           // 时间轴上方那一句
     bool selectRow(int nRow);              // 选第 nRow 行（0 = 最新），与用户点行同一条路；越界返回假
+    bool selectRunSeq(quint64 nRunSeq);    // 20261011 ZJH Q3-T5 选中轮次号为它的那一次（A 面看板双击最近触发跳过来）；列表里没有返回假
 
 private:
     void onSelectionChanged();             // 列表选中变了：重画时间轴

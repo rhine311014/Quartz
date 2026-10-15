@@ -13,10 +13,47 @@
 #include <QSaveFile>   // 原子写
 #include <QSet>
 #include <algorithm>   // std::max
+#include <atomic>      // 20261015 ZJH Q12c-T3 本进程写序号
+#include <map>         // 20261015 ZJH Q12c-T2 清单路径 → 互斥量的登记表
+#include <memory>      // 20261015 ZJH Q12c-T2 登记表存 shared_ptr（取出后锁对象一定还活着）
+#include <mutex>       // 20261015 ZJH Q12c-T2 同一份清单的读写互斥
 
 namespace quartz::vision {
 
 namespace {
+
+// 20261015 ZJH Q12c-T2（裁定 Q12c-R3）：清单路径的规范形式——同一份清单的不同写法压成同一个键（同 06检测工具 AssetLock 的做法：
+// cleanPath 归一 `.` / `..` / 重复分隔符并统一成 '/'，Windows 上大小写不敏感）。只做字符串归一，不解析符号链接、不认 UNC 与映射盘为同一个
+QString manifestLockKey(const QString& strPath) {
+    const QString strClean = QDir::cleanPath(strPath);   // 20261015 ZJH 归一分隔符与 . / ..
+#ifdef Q_OS_WIN
+    return strClean.toLower();   // 20261015 ZJH Windows：文件系统大小写不敏感，键也不敏感
+#else
+    return strClean;             // 20261015 ZJH 类 Unix：大小写敏感，原样
+#endif
+}
+
+// 20261015 ZJH Q12c-T3：一份清单在本进程里的登记项——读写互斥的锁 + 本进程写过几次（写序号）。
+// 写序号给模板状态的清单缓存用：缓存原来只认「修改时间 + 大小」，同一个时钟跳内（NTFS 约 1–16 ms）写两次、大小又碰巧相同就认不出来；
+// 本进程的每次写都让序号加一，缓存连序号一起比，本进程的写一次都漏不掉（别的进程 / 别的机器写的仍靠修改时间与大小）
+struct ManifestSlot {
+    std::mutex mtx;                      // 20261015 ZJH Q12c-T2 同一份清单的读写互斥
+    std::atomic<quint64> nWrites{0};     // 20261015 ZJH Q12c-T3 本进程对它提交过几次写（锁内加，锁外也可读）
+};
+
+// 20261015 ZJH Q12c-T2：取一份清单的登记项（进程级登记表，只增不删：表项数 = 进程里出现过的清单数，有界）。
+// 实测（用例 Q12c-T2）：一条线程反复读、另一条连追加 200 版，不加锁时 220 次写失败 191 次、读失败 6 次、最后只剩 28 版
+// 20261015 ZJH Q12c 评审 A-M1：登记表与它的锁只建不毁（new 出来、不析构）——界面层的后台读写线程在退出时可能被放手（网络盘卡住），
+// 它从卡住的读里回来时程序可能已在跑静态析构；函数内静态析构之后再用就是访问违例。进程退出时由系统收回内存
+std::shared_ptr<ManifestSlot> manifestSlotFor(const QString& strPath) {
+    static std::mutex& s_mtxRegistry = *new std::mutex;   // 20261015 ZJH 只保护登记表的查找 / 插入（只建不毁）
+    static auto& s_mapSlots = *new std::map<QString, std::shared_ptr<ManifestSlot>>;   // 20261015 ZJH 规范化路径 → 它的登记项（只建不毁）
+    const QString strKey = manifestLockKey(strPath);                    // 20261015 ZJH 规范化
+    const std::lock_guard<std::mutex> guard(s_mtxRegistry);             // 20261015 ZJH 登记表互斥
+    std::shared_ptr<ManifestSlot>& pSlot = s_mapSlots[strKey];          // 20261015 ZJH 没有就默认构造一个空 shared_ptr
+    if (!pSlot) pSlot = std::make_shared<ManifestSlot>();               // 20261015 ZJH 第一次见到这份清单：建它的登记项
+    return pSlot;   // 20261015 ZJH 调用方拿去锁 / 读写序号（shared_ptr：取出后登记项一定还活着）
+}
 
 // 20261011 ZJH 文件名片段净化（与界面层 templateFileSafe 同一套：Windows 不许的字符、空白、控制字符换下划线）
 QString safeSegment(const QString& strText) {
@@ -107,9 +144,15 @@ QString TemplateVersionStore::manifestPath(const QString& strStation, const QStr
 
 bool TemplateVersionStore::load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
                                 QString* pErr) const {
+    const QString strPath = manifestPath(strStation, strFileKey);   // 20261015 ZJH 清单路径
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);   // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::lock_guard<std::mutex> guard(pSlot->mtx);                     // 20261015 ZJH 读期间别人不许提交写
+    return loadUnlocked(strPath, pOut, pLastBacktest, pErr);                // 20261015 ZJH 锁内读
+}
+
+bool TemplateVersionStore::loadUnlocked(const QString& strPath, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const {
     if (pOut) pOut->clear();
     if (pLastBacktest) *pLastBacktest = QJsonObject();
-    const QString strPath = manifestPath(strStation, strFileKey);
     QFile f(strPath);
     if (!f.exists()) return true;   // 20261011 ZJH 没有清单 = 还没有版本
     if (!f.open(QIODevice::ReadOnly)) {
@@ -157,22 +200,36 @@ bool TemplateVersionStore::save(const QString& strPath, const QString& strEntryK
 
 bool TemplateVersionStore::append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr) {
     if (!pV) return false;
+    const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里（两个追加方也不会互相丢版）
     QVector<TemplateVersion> vec;
     QJsonObject last;
-    if (!load(strStation, strFileKey, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加
+    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加
     int nMax = 0;
     for (const TemplateVersion& v : vec) nMax = std::max(nMax, v.nVersion);
     pV->nVersion = nMax + 1;   // 20261011 ZJH 号 = 最大号 + 1
     vec.push_back(*pV);
-    return save(manifestPath(strStation, strFileKey), strEntryKey, vec, last, pErr);
+    const bool bSaved = save(strPath, strEntryKey, vec, last, pErr);   // 20261015 ZJH 提交写
+    pSlot->nWrites.fetch_add(1);   // 20261015 ZJH Q12c-T3 写序号加一（成败都加：多读一次无害，漏读一次会让缓存一直旧）
+    return bSaved;   // 20261015 ZJH 写成没有
 }
 
 bool TemplateVersionStore::setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o,
                                            QString* pErr) {
+    const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里
     QVector<TemplateVersion> vec;
     QJsonObject last;
-    if (!load(strStation, strFileKey, &vec, &last, pErr)) return false;
-    return save(manifestPath(strStation, strFileKey), strEntryKey, vec, o, pErr);
+    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;
+    const bool bSaved = save(strPath, strEntryKey, vec, o, pErr);   // 20261015 ZJH 提交写
+    pSlot->nWrites.fetch_add(1);   // 20261015 ZJH Q12c-T3 写序号加一（同 append）
+    return bSaved;   // 20261015 ZJH 写成没有
+}
+
+quint64 manifestWriteSerial(const QString& strManifestPath) {
+    return manifestSlotFor(strManifestPath)->nWrites.load();   // 20261015 ZJH Q12c-T3 本进程对这份清单提交过几次写（没写过 = 0）
 }
 
 bool sameModelParams(const QVariantMap& a, const QVariantMap& b) {
@@ -201,15 +258,27 @@ QString fileMd5(const QString& strAbsPath) {
     return QString::fromLatin1(h.result().toHex());
 }
 
-QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir) {
+QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir, const QHash<QString, QString>* pKnownMd5) {
     QVector<TemplateFileRef> out;
     QSet<QString> setSeen;   // 20261011 ZJH 同一路径只记一次
     for (const QString& p : lstRelPaths) {
         if (p.isEmpty() || setSeen.contains(p)) continue;
         setSeen.insert(p);
-        out.push_back(TemplateFileRef{p, fileMd5(resolveIn(strRecipesDir, p))});
+        // 20261015 ZJH Q12c-T5：预先算好的直接用（候选文件从不覆盖、原有那份是点训练那一刻的内容），表里没有的现算
+        const auto itKnown = pKnownMd5 ? pKnownMd5->constFind(p) : QHash<QString, QString>::const_iterator();   // 20261015 ZJH 在预算表里找（没给表 = 空迭代器，不用）
+        const bool bKnown = pKnownMd5 && itKnown != pKnownMd5->cend();   // 20261015 ZJH 表里有这一份
+        out.push_back(TemplateFileRef{p, bKnown ? itKnown.value() : fileMd5(resolveIn(strRecipesDir, p))});   // 20261015 ZJH 有就用、没有现算
     }
     return out;
+}
+
+QHash<QString, QString> templateFileMd5s(const QStringList& lstRelPaths, const QString& strRecipesDir) {
+    QHash<QString, QString> hashMd5;   // 20261015 ZJH 相对路径 → 指纹
+    for (const QString& p : lstRelPaths) {   // 20261015 ZJH 逐个路径
+        if (p.isEmpty() || hashMd5.contains(p)) continue;   // 20261015 ZJH 空路径跳过、同一路径只算一次
+        hashMd5.insert(p, fileMd5(resolveIn(strRecipesDir, p)));   // 20261015 ZJH 读不到 = 空串（与 templateFileRefs 同口径）
+    }
+    return hashMd5;   // 20261015 ZJH 交回
 }
 
 bool verifyVersionFiles(const TemplateVersion& v, const QString& strRecipesDir, QString* pWhy) {

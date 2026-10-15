@@ -6,6 +6,7 @@ add_library(quartz_ui STATIC
     设备页/DeviceFeatureModel.cpp
     设备页/StationBindingModel.h
     设备页/StationBindingModel.cpp
+    设备页/AcqSequenceListModel.cpp   # 20261014 ZJH Q10c-T4 设备窗口「采集序列」页的纯逻辑（列表行、导入 .seq）
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp
@@ -45,6 +46,12 @@ add_library(quartz_ui STATIC
     装配/AssemblyHooks.h
     装配/AsmBoardRows.h
     装配/AsmBoardRows.cpp
+    # 20261011 ZJH Q3-T4 装配看板的显示文字（判定 / 引导量 / 运动输出 / 残差摘要 / 最近触发 / 单次触发，见 TestAsmDashboardRows.cpp）
+    装配/AsmDashboardRows.h
+    装配/AsmDashboardRows.cpp
+    # 20261011 ZJH Q3-T5 装配看板部件（内建面板 asmBoard：运行 / 判定 / 引导量 / 运动输出 / 模板 / 残差散点 / 最近触发）
+    装配/AsmDashboard.h
+    装配/AsmDashboard.cpp
     # 20261011 ZJH Q2a-T8 检查器的显示文字（纯函数）与检查器部件
     装配/AsmInspectorRows.h
     装配/AsmInspectorRows.cpp
@@ -54,9 +61,17 @@ add_library(quartz_ui STATIC
     # 调机态当前工位是装配工位时换掉编辑器的图像格与画布格（RunWindow::applyPanels）；子进程界面用例见 TestAsmUi.cpp
     装配/AsmStageBoard.h
     装配/AsmStageBoard.cpp
+    # 20261012 ZJH Q8 机台示意：视图的纯函数（视口变换 / 图例 / 摘要 / 刻度尺，见 TestAsmMachineRows.cpp）、自画视图、阶段板的「机台」页
+    装配/AsmMachineRows.h
+    装配/AsmMachineRows.cpp
+    装配/AsmMachineView.h
+    装配/AsmMachineView.cpp
+    装配/AsmMachinePanel.h
+    装配/AsmMachinePanel.cpp
     装配/AsmTracePanel.h
     装配/AsmTracePanel.cpp
     # 20261010 ZJH Q1-14：拍照位置表（阶段板下方可折叠；增删行 1–16、随动灰（Q10）、停手即生效经 fnApplyTable 重生成主干与位置工位）
+    # 20261014 ZJH Q10b 更正：安装三项都能选、按相机联动
     装配/AsmPositionTable.h
     装配/AsmPositionTable.cpp
     # 20261011 ZJH Q2e-T5 新建装配工位向导：组合根钩子与向导模型（纯逻辑：步骤、草稿定义、工步预览、标定行、试跑汇总，见 TestAsmWizardModel.cpp）
@@ -81,6 +96,11 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp
+    # 20261015 ZJH Q13c-T4「配方参数和结果」页：显示模型（纯函数，见 TestExposePageRows.cpp）与部件（两张表、添加 / 删除；只发信号）
+    工具流程/ExposePageRows.h
+    工具流程/ExposePageRows.cpp
+    工具流程/ExposePage.h
+    工具流程/ExposePage.cpp
     # 20261011 ZJH Q2c-T2 模板制作页：训练能力表（工具类型 → 训练方式 + 查找期键 / 建模键，见 TestTrainKinds.cpp）与清单条目（见 TestTemplateEntries.cpp）
     模板制作/TrainKinds.h
     模板制作/TrainKinds.cpp
@@ -98,6 +118,22 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T9 模板制作页部件（三栏：清单 / 图上编辑 / 参数 + 回测 + 版本；决策都在控制器）
     模板制作/TemplatePage.h
     模板制作/TemplatePage.cpp
+    # 20261012 ZJH Q6-T7 精度体检页（调机态第 4 页）：控制器（工位 / 对象、阈值与参数按工位存、结果表、一键测纯视觉项、金标巡检、设金样、手工录入、导出报告）与部件
+    精度体检/PrecisionPageController.h
+    精度体检/PrecisionPageController.cpp
+    精度体检/PrecisionCheckPage.h
+    精度体检/PrecisionCheckPage.cpp
+    # 20261011 ZJH Q3-T2 模板状态（A 面「模板状态」面板与装配看板「当前品种的模板」共用：版本 / 最近回测 / 连续定位失败，见 TestTemplateStatus.cpp）
+    模板制作/TemplateStatus.h
+    模板制作/TemplateStatus.cpp
+    # 20261011 ZJH Q3-T5 模板状态面板（内建面板 tplStatus）
+    模板制作/TemplateStatusPanel.h
+    模板制作/TemplateStatusPanel.cpp
+    # 20261015 ZJH Q12c-T3 界面层后台读写线程（限时停、宿主没了不投收尾）与模板状态服务（后台读版本库、合并请求、作废、清单缓存），见 TestTemplateStatusService.cpp
+    模板制作/BackgroundIo.h
+    模板制作/BackgroundIo.cpp
+    模板制作/TemplateStatusService.h
+    模板制作/TemplateStatusService.cpp
     ${QZ_ADAPTER_DIR}/RecordView.h
     ${QZ_ADAPTER_DIR}/SignalBridge.h
     ${QZ_ADAPTER_DIR}/SignalBridge.cpp
@@ -149,6 +185,12 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/BacktestJudge.cpp
     ${QZ_ADAPTER_DIR}/TemplateEval.h
     ${QZ_ADAPTER_DIR}/TemplateEval.cpp
+    # 20261012 ZJH Q5 评审 A-4 / A-5：装配向导一键调优的作业（专用执行器：各工位按最近一帧试跑一轮，取工具真读的图与这一帧的基准再调，见 TestAsmAutoTune.cpp）
+    ${QZ_ADAPTER_DIR}/AsmTuneJob.h
+    ${QZ_ADAPTER_DIR}/AsmTuneJob.cpp
+    # 20261012 ZJH Q6-T6 精度体检作业（逐步执行器 + 作业线程；钩子由组合根注入，见 TestPrecisionJob.cpp）
+    ${QZ_ADAPTER_DIR}/PrecisionCheckJob.h
+    ${QZ_ADAPTER_DIR}/PrecisionCheckJob.cpp
     ${QZ_ADAPTER_DIR}/AppSettings.cpp
     # 20260929 ZJH P6a：界面语言（装译文、认得的语言；切换重启生效——见 TestI18n.cpp）
     ${QZ_ADAPTER_DIR}/I18n.h
@@ -186,6 +228,9 @@ add_library(quartz_ui STATIC
     运行画面/LimitEditDialog.cpp
     运行画面/TopBar.h
     运行画面/TopBar.cpp
+    # 20261015 ZJH Q13a-T5 运行态 chip 与启停按钮显示什么（纯函数：产线状态、控制方、控制块通断 → 文字、色调、tooltip、按钮字样与命令）
+    运行画面/LineStateView.h
+    运行画面/LineStateView.cpp
     运行画面/StatusFooter.h
     运行画面/StatusFooter.cpp
     # 20260907 ZJH U1-b Task 4：触发模式中文映射，从 RunWindow.cpp 抽成头文件，供运行画面与 U1-b 编辑器共用
@@ -549,6 +594,8 @@ add_library(quartz_ui STATIC
     # 20260920 ZJH 会让路的 chip：顶栏中间的动态文案压不窄就会把「退出」挤出界面（用户 09-20）
     运行画面/ElidedChip.h
     运行画面/ElidedChip.cpp
+    # 20261012 ZJH Q8 评审 B-I2：没焦点的输入控件不吃滚轮（属性面板与机台页设置栏共用）
+    运行画面/WheelGuard.h
     运行画面/LogPanel.h
     运行画面/LogPanel.cpp
     运行画面/AlarmPanel.h
@@ -561,7 +608,7 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_CURRENT_SOURCE_DIR}/模板制作 ${CMAKE_SOURCE_DIR}/src/08权限)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_CURRENT_SOURCE_DIR}/模板制作 ${CMAKE_CURRENT_SOURCE_DIR}/精度体检 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
@@ -572,4 +619,6 @@ target_link_libraries(quartz_ui PUBLIC quartz_align)
 # 20261010 ZJH Q1-13：装配界面要读装配库的数据（主干清单、追踪、引擎变量、触发中枢的完成；01视觉内核/装配，09 可以依赖 01）。
 # PUBLIC：AssemblyHooks.h 在头里就含 AsmTriggerHub.h / AsmTrace.h
 target_link_libraries(quartz_ui PUBLIC quartz_assembly)
+# 20261015 ZJH Q13a-T3：quartz_runtime（产线运行时：运行画面的启停、运行态 chip、写入权限）
+target_link_libraries(quartz_ui PUBLIC quartz_runtime)
 # 20260929 ZJH P5e-2：规则页要调计算规则的解析。20260930 ZJH 合 main：CalcRules 搬进 abi（quartz_abi.dll），经 quartz_vision 的 PUBLIC 链接拿到

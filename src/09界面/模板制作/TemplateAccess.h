@@ -30,6 +30,9 @@ class BvTemplateEditor;   // BV 按品种模板的编辑器（组合根配好钩
 
 // 20261011 ZJH 条目的建模键当前值（多模板 = 那一份的 name / refImage / modelRoi / maskFile / clutterFile / origin）。读不到（节点没了）交回空表
 QVariantMap readEntryModel(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e);
+// 20261011 ZJH Q3-T2：一份建模键训练过没有——参考图非空，或只给了模型文件且读得到（Q2c 评审 F9：复用别处训好的模型）。
+// 模板制作页与 A 面模板状态共用这一个判法，两处不会一处说「v2」一处说「未训练」
+bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir);
 // 20261011 ZJH 条目的查找期键当前值（BV 按品种 = 那一槽的；其余 = 节点的）
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e);
 // 20261011 ZJH 判「找到」的门限：门限键当前值的最大者（形状匹配 = max(minScore, scoreMin)；BV = 那一槽的 acceptScore）

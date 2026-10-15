@@ -99,7 +99,8 @@ void SlaveAgent::handlePushFlow(const LinkFrame& f) {
     const bool bOk = pEx->pushFlow(m.flowJson, m.nFlowVersion, &strErr);
     // 20260914 ZJH HC10：推成功了，这一站从此跑的是推来的那份——指纹从**那份**重算，
     // 不拿主机在消息里写的 nFlowVersion 当真。报的永远是实际在跑的，不是被告知的
-    if (bOk) setFlowVersion(m.strStation, flowFingerprint(m.flowJson));
+    // 20261015 ZJH Q13a 评审 A-C2：应用是异步的（配置关了）时不在这里改——真装上之后由组合根按方案登记
+    if (bOk && m_cfg.bFlowVersionOnPush) setFlowVersion(m.strStation, flowFingerprint(m.flowJson));
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
 

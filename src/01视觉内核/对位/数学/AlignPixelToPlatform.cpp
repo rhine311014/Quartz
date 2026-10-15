@@ -1,5 +1,6 @@
 // 20261005 ZJH BetterVision 对位复刻 P1-1：像素 ↔ 平台换算、目标轴修正、错误码的实现（接口说明见 AlignPixelToPlatform.h）
 #include "AlignPixelToPlatform.h"
+#include "AlignAngle.h"       // 20261014 ZJH Q10b-T1 rotateDeg：眼在手上的相机转角
 #include "AlignHomography.h"  // projectH / inverseProjectH
 #include "AlignVirtual.h"     // 20261006 ZJH P2-3 positionVirtualAxisIndex：Case3 对象虚拟时的轴位下标
 #include <cstddef>            // std::size_t
@@ -20,7 +21,8 @@ AlignStatus checkConvertSupported(const PlatformParam& plat, CalibMarkPatternMod
         return AlignStatus::NotSupported;  // 20261005 ZJH 平台不支持
     }
     // 20261005 ZJH 相机装在轴上（c + e 相机运动项）归 P6
-    if (plat.eCam != CamPlatformType::SepFix) {
+    // 20261014 ZJH Q10b-T1：随动（随 XY）与眼在手上（随 XY 与转角）也认——相机与旋转中心一起走，不要 c + e 项（裁定 Q10b-R2）
+    if (plat.eCam != CamPlatformType::SepFix && plat.eCam != CamPlatformType::ShareXY && plat.eCam != CamPlatformType::ShareXYD) {
         return AlignStatus::NotSupported;  // 20261005 ZJH 相机安装不支持
     }
     // 20261005 ZJH 全局二维码走 H2(H1(Δu))，归 P6
@@ -30,9 +32,22 @@ AlignStatus checkConvertSupported(const PlatformParam& plat, CalibMarkPatternMod
     return AlignStatus::Ok;  // 20261005 ZJH 支持
 }
 
+// 20261014 ZJH Q10b-T1 相机跟着旋转中心走（随 XY / 眼在手上）
+bool cameraFollows(const PlatformParam& plat) {
+    return plat.eCam == CamPlatformType::ShareXY || plat.eCam == CamPlatformType::ShareXYD;
+}
+
+// 20261014 ZJH Q10b-T1 相机这一拍相对标定那一刻转了多少：眼在手上 θc = s_D·(a_d − Q_d)；其余 0
+double cameraTurnDeg(const PlatformParam& plat, const Axis3& axisCur, const Axis3& axisBench) {
+    if (plat.eCam != CamPlatformType::ShareXYD) return 0.0;   // 20261014 ZJH 固定 / 随 XY：相机不转
+    return applySign(axisCur.dD - axisBench.dD, plat.sign.nD);   // 20261014 ZJH 直接驱动的 D：读数差就是转角
+}
+
 // 20261005 ZJH B' = B − Z(s ⊙ (a − Q))：当前轴位下基准 Mark 相对当前旋转中心的平台坐标
 Vec2 shiftedBench(const CalibInfo& calib, const PlatformParam& plat, CalibMarkPatternMode eMode, const Axis3& axisCur,
                   const Axis3& axisBench) {
+    // 20261014 ZJH Q10b-T1：相机跟着旋转中心一起平移（随 XY / 眼在手上）——基准点相对中心不动，不减拍照平移
+    if (cameraFollows(plat)) return calib.vBenchPlatform;
     // 20261005 ZJH ΔA = s ⊙ (a − Q)（只 XY；D 不移动中心）
     const Vec2 vShift = axisDeltaToPlatformXY(Vec2{axisCur.dX - axisBench.dX, axisCur.dY - axisBench.dY}, plat.sign);
     const Vec2 vZeroed = applyZeroRule(vShift, plat.eType, eMode);  // 20261005 ZJH 按平台类型清零
@@ -96,14 +111,16 @@ AlignStatus imageToPlatform(const CalibInfo& calib, const PlatformParam& plat, C
     }
     const Axis3& axisBench = (pBenchOverride != nullptr) ? *pBenchOverride : calib.axisBench;  // 20261005 ZJH Q（可被替换）
     const Vec2 vBenchNow = shiftedBench(calib, plat, eMode, axisCur, axisBench);  // 20261005 ZJH B'
-    const double dAngle = img.dAngle + calib.dImageToPlatformDeg;  // 20261005 ZJH θ_P = θ_img + φ，不规范化（S-NUM-07）
+    const double dTurn = cameraTurnDeg(plat, axisCur, axisBench);   // 20261014 ZJH Q10b-T1 眼在手上的相机转角（其余 0）
+    // 20261005 ZJH θ_P = θ_img + φ，不规范化（S-NUM-07）；20261014 ZJH Q10b-T1 眼在手上再加相机转角
+    const double dAngle = img.dAngle + calib.dImageToPlatformDeg + dTurn;
     CoordPos posOut;  // 20261005 ZJH 结果（成功才写出）
     Vec2 vDelta;      // 20261005 ZJH H(u − m)
     // 20261005 ZJH 主点：Δp = H(u − m)，运行时不扣 H(0)（K-01）
     if (!projectH(calib.h, img.vPos - calib.vBenchImage, &vDelta)) {
         return AlignStatus::Singular;  // 20261005 ZJH 投影失败
     }
-    posOut.vPos = vBenchNow + vDelta;  // 20261005 ZJH P = B' + Δp
+    posOut.vPos = rotateDeg(vBenchNow + vDelta, dTurn);  // 20261005 ZJH P = B' + Δp；20261014 ZJH Q10b-T1 眼在手上：P = R(θc)·(B + Δp)（θc = 0 时原样）
     posOut.dAngle = dAngle;            // 20261005 ZJH 主点角度
     // 20261005 ZJH 4 个辅助点逐个换算：入算角度取主点角度（BAT:37635），任一失败整体失败
     for (std::size_t k = 0; k < static_cast<std::size_t>(kAuxPointCount); ++k) {
@@ -111,7 +128,7 @@ AlignStatus imageToPlatform(const CalibInfo& calib, const PlatformParam& plat, C
         if (!projectH(calib.h, img.arrAux[k] - calib.vBenchImage, &vDelta)) {
             return AlignStatus::Singular;  // 20261005 ZJH 辅助点投影失败
         }
-        posOut.arrAux[k] = vBenchNow + vDelta;  // 20261005 ZJH 辅助点平台坐标
+        posOut.arrAux[k] = rotateDeg(vBenchNow + vDelta, dTurn);  // 20261005 ZJH 辅助点平台坐标（20261014 ZJH Q10b-T1 同主点一起转）
         posOut.arrAuxAngle[k] = dAngle;         // 20261005 ZJH 辅助点角度 = 主点角度 + φ
     }
     *pOut = posOut;          // 20261005 ZJH 写出
@@ -231,7 +248,8 @@ AlignStatus platformToImage(const CalibInfo& calib, const PlatformParam& plat, C
     }
     const Axis3& axisBench = (pBenchOverride != nullptr) ? *pBenchOverride : calib.axisBench;  // 20261005 ZJH Q
     const Vec2 vBenchNow = shiftedBench(calib, plat, eMode, axisCur, axisBench);  // 20261005 ZJH B'（与正向同一清零表）
-    const Vec2 vDist = vPlat - vBenchNow;  // 20261005 ZJH d = P − B'：图像偏差带来的平台距离
+    // 20261005 ZJH d = P − B'：图像偏差带来的平台距离；20261014 ZJH Q10b-T1 眼在手上先把 P 转回标定朝向（θc = 0 时原样）
+    const Vec2 vDist = rotateDeg(vPlat, -cameraTurnDeg(plat, axisCur, axisBench)) - vBenchNow;
     Vec2 vImgOffset;                       // 20261005 ZJH δ = H⁻¹(d)
     // 20261005 ZJH H 不可逆或逆投影失败
     if (!inverseProjectH(calib.h, vDist, &vImgOffset)) {

@@ -204,19 +204,21 @@ TEST_CASE("Q1-2 主干: 门的参数逐个钉住——isTrue、动作.doXxx、al
     CHECK(flow.node(trunk::kCapObject)->params.value(QStringLiteral("role")).toInt() == static_cast<int>(AsmRole::Object));
 }
 
-TEST_CASE("Q1-2 主干: 六段与动作的对应——拍目标段跑于拍目标 / 全流程，复检段跑于复检 / 全流程，标定段只跑于标定，动作 0 哪段都不跑") {
+TEST_CASE("Q1-2 主干: 七段与动作的对应——拍目标段跑于拍目标 / 全流程，复检段跑于复检 / 全流程，标定段只跑于标定，拾取段只跑于拾取示教 / 拾取，动作 0 哪段都不跑") {
     using S = AsmSection;
-    // 20261010 ZJH 期望表：行 = 动作 0..6，列 = 段 拍目标 / 拍对象 / 计算 / 闭环 / 复检 / 标定（20261011 ZJH Q2a-T5 加标定）
-    const bool arrExpect[7][6] = {{false, false, false, false, false, false},   // 无
-                                  {true, false, false, false, false, false},    // 拍目标
-                                  {false, true, false, false, false, false},    // 拍对象
-                                  {false, false, true, false, false, false},    // 计算
-                                  {false, false, false, false, true, false},    // 复检
-                                  {true, false, false, true, true, false},      // 全流程
-                                  {false, false, false, false, false, true}};   // 标定
-    const S arrSec[6] = {S::Target, S::Object, S::Compute, S::Loop, S::Recheck, S::Calib};
-    for (int a = 0; a <= 6; ++a) {
-        for (int s = 0; s < 6; ++s) {
+    // 20261010 ZJH 期望表：行 = 动作 0..8，列 = 段 拍目标 / 拍对象 / 计算 / 闭环 / 复检 / 标定 / 拾取（20261011 ZJH Q2a-T5 加标定；20261013 ZJH Q9c-T3 加拾取）
+    const bool arrExpect[9][7] = {{false, false, false, false, false, false, false},   // 无
+                                  {true, false, false, false, false, false, false},    // 拍目标
+                                  {false, true, false, false, false, false, false},    // 拍对象
+                                  {false, false, true, false, false, false, false},    // 计算
+                                  {false, false, false, false, true, false, false},    // 复检
+                                  {true, false, false, true, true, false, false},      // 全流程
+                                  {false, false, false, false, false, true, false},    // 标定
+                                  {false, false, false, false, false, false, true},    // 拾取示教
+                                  {false, false, false, false, false, false, true}};   // 拾取
+    const S arrSec[7] = {S::Target, S::Object, S::Compute, S::Loop, S::Recheck, S::Calib, S::Pick};
+    for (int a = 0; a <= kAsmMaxAction; ++a) {
+        for (int s = 0; s < 7; ++s) {
             INFO("动作 ", a, " 段 ", s);
             CHECK(sectionRuns(arrSec[s], static_cast<AsmAction>(a)) == arrExpect[a][s]);
         }
@@ -244,7 +246,7 @@ TEST_CASE("Q1-2 主干: 六段与动作的对应——拍目标段跑于拍目�
         CHECK(vecSteps.at(i).nStage == 5);
         CHECK(vecSteps.at(i).vecActions == QVector<AsmAction>{AsmAction::Calibrate});
     }
-    CHECK(vecSteps.at(0).vecActions.size() == 6);   // 20261011 ZJH 头节点跑在全部六个动作里
+    CHECK(vecSteps.at(0).vecActions.size() == kAsmMaxAction);   // 20261011 ZJH 头节点跑在全部动作里（20261013 ZJH Q9c-T3 八个）
 }
 
 TEST_CASE("Q1-2 主干: 结构与点数无关——N = 1 / 2 / 4 生成同一套节点与连线") {
@@ -581,4 +583,47 @@ TEST_CASE("Q2e-T1 主干升级不把关掉的段补回来") {
     CHECK(upgradeAssemblyTrunks(&sol, &lstUp) == 0);
     CHECK(solBytes(sol) == before);
     CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kLoop) == nullptr);
+}
+
+// ============================================================================
+// 20261013 ZJH Q9c-T2 模板决定生成哪几段（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、裁定 Q9c-R1）
+// ============================================================================
+
+TEST_CASE("Q9c-T2 place template: no loop section even with the loop switch on; Full is refused saying a placed part cannot be re-shot; the rest can be sent") {
+    AssemblyDef d = defOfPoints(1);
+    d.strTemplate = kAsmTemplatePlace;
+    REQUIRE(d.sections.bLoop);   // 20261013 ZJH 开关开着也不生成
+    const Flow flow = generateTrunk(d, nullptr);
+    CHECK(flow.node(trunk::kGateLoop) == nullptr);
+    CHECK(flow.node(trunk::kLoop) == nullptr);
+    QString strWhy;
+    CHECK_MESSAGE(trunkMatches(flow, d, &strWhy), strWhy.toStdString());
+    CHECK_FALSE(sectionPresent(d, AsmSection::Loop));
+    CHECK_FALSE(actionAvailable(d, AsmAction::Full, &strWhy));
+    CHECK_MESSAGE(strWhy.contains(QStringLiteral("贴装")), strWhy.toStdString());
+    CHECK_FALSE(strWhy.contains(QStringLiteral("加回闭环")));
+    for (const AsmAction a : {AsmAction::Target, AsmAction::Object, AsmAction::Compute, AsmAction::Recheck, AsmAction::Calibrate}) {
+        CHECK(actionAvailable(d, a, nullptr));
+    }
+}
+
+TEST_CASE("Q9c-T2 pick-only template: no target / object / compute / loop / recheck sections; actions 1-5 are refused naming the action; calibrate stays") {
+    AssemblyDef d = defOfPoints(1);
+    d.strTemplate = kAsmTemplatePick;
+    for (const AsmSection s : {AsmSection::Target, AsmSection::Object, AsmSection::Compute, AsmSection::Loop, AsmSection::Recheck}) {
+        INFO("section " << static_cast<int>(s));
+        CHECK_FALSE(sectionPresent(d, s));
+    }
+    CHECK(sectionPresent(d, AsmSection::Calib));
+    const QStringList lst = stepNames(d);
+    CHECK_FALSE(lst.contains(trunk::kCapTarget));
+    CHECK_FALSE(lst.contains(trunk::kAlignSolve));
+    CHECK(lst.contains(trunk::kCalibWalk));
+    for (const AsmAction a : {AsmAction::Target, AsmAction::Object, AsmAction::Compute, AsmAction::Recheck, AsmAction::Full}) {
+        QString strWhy;
+        CHECK_FALSE(actionAvailable(d, a, &strWhy));
+        CHECK(strWhy.contains(QStringLiteral("只拾取")));
+        CHECK(strWhy.contains(actionText(a)));
+    }
+    CHECK(actionAvailable(d, AsmAction::Calibrate, nullptr));
 }

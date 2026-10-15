@@ -1,8 +1,10 @@
 // 20261011 ZJH Q2e-T5 新建装配工位向导的模型（见头文件）
 #include "AsmWizardModel.h"
 
+#include "AsmCalibCore.h"   // 20261014 ZJH Q10b-T6 asmCalibSourceIndex：标定来源（与走位同一规则）
 #include <QCoreApplication>   // QCoreApplication::translate：文字在产生处翻译
 #include <QDateTime>          // 标定时刻
+#include <QRegularExpression> // 20261013 ZJH Q9b 评审 B-I4：认缺省位置名
 #include <algorithm>          // std::clamp、std::any_of、std::max
 #include <cmath>              // std::abs
 
@@ -17,9 +19,47 @@ bool fail(QString* pWhy, const QString& strWhy) {
 }
 
 // 20261011 ZJH 用途的显示词
-QString roleWord(assembly::AsmRole eRole) { return eRole == assembly::AsmRole::Target ? QCoreApplication::translate("AsmWizardModel", "目标") : QCoreApplication::translate("AsmWizardModel", "对象"); }
+QString roleWord(assembly::AsmRole eRole) {
+    if (eRole == assembly::AsmRole::Part) return QCoreApplication::translate("AsmWizardModel", "料");   // 20261013 ZJH Q9c-T6
+    return eRole == assembly::AsmRole::Target ? QCoreApplication::translate("AsmWizardModel", "目标") : QCoreApplication::translate("AsmWizardModel", "对象");
+}
+
+// 20261012 ZJH Q9b-T3 这台相机标定用哪个位置：标定点优先，其次点号最小的对象位置（同 assembly::asmCalibTargets；没有返回 nullptr）
+// 20261014 ZJH Q10b-T6 直接用标定核心的同一规则（随动相机：标定点 > 目标 > 料）
+const assembly::AsmPosition* calibSourceOf(const assembly::AssemblyDef& def, const QString& strCam) {
+    const int nIdx = assembly::asmCalibSourceIndex(def, strCam);   // 20261014 ZJH 来源下标
+    return nIdx >= 0 ? &def.vecPositions.at(nIdx) : nullptr;        // 20261014 ZJH 没有 = nullptr
+}
+
+// 20261014 ZJH Q10b-T6 位置 p 换到 strCam 时跟那台相机已有位置的安装方式（下标 nSkip 那一行不算；表里没有这台相机就不改）
+// 20261014 ZJH Q10b 评审 B-I1：交回找到没有（没找到时调用方再到收起的行里找）
+bool adoptCameraMount(const QVector<assembly::AsmPosition>& vec, int nSkip, assembly::AsmPosition* p) {
+    for (int i = 0; i < vec.size(); ++i) {
+        if (i == nSkip || vec.at(i).strCamera != p->strCamera) continue;   // 20261014 ZJH 自己 / 别的相机
+        p->eMount = vec.at(i).eMount;                                     // 20261014 ZJH 跟它
+        return true;                                                      // 20261014 ZJH 找到
+    }
+    return false;   // 20261014 ZJH 表里没有这台相机
+}
+
+// 20261012 ZJH Q9b-T3 把这台相机标定用的位置及其基准位填进一行
+void fillBase(const assembly::AssemblyDef& def, const QString& strCam, AsmWizardCalibRow* pRow) {
+    pRow->strCamera = strCam;
+    const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam);   // 20261012 ZJH 标定用的位置
+    if (!pSrc) return;                                                 // 20261012 ZJH 标不了：不管基准位
+    pRow->strBasePosition = pSrc->strName;
+    pRow->bBase = pSrc->bCalibBase;
+    pRow->axisBase = pSrc->axisCalibBase;
+}
 
 // 20261011 ZJH 按键找一个选项（没有返回 nullptr）
+// 20261014 ZJH Q11a 评审 B-m2：运动通道记忆的键——PLC 与周期交换都用字读写通道，共用一份（从 PLC2 换到周期交换还是 PLC2）；
+// 机械手用文本通道另记；仿真不用通道（键就是它自己，不与谁共用）
+QString motionChannelKey(const QString& strId) {
+    if (strId == QStringLiteral("plc") || strId == QStringLiteral("cyclic")) return QStringLiteral("word");   // 20261014 ZJH 字读写通道
+    return strId;                                                                                              // 20261014 ZJH robot / sim / plugin（各自一类）
+}
+
 const assembly::AsmChoice* findChoice(const QVector<assembly::AsmChoice>& vec, const QString& strId) {
     for (const assembly::AsmChoice& c : vec) {
         if (c.strId == strId) return &c;   // 20261011 ZJH 找到
@@ -81,6 +121,18 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_strName = assembly::nextAssemblyName(lstStations);                    // 20261011 ZJH 缺省名「装配N」
     m_strCreated.clear();                                                   // 20261011 ZJH 还没建
     m_def = assembly::defaultAssemblyDef(lstCameras, lstChannels);          // 20261011 ZJH 缺省定义
+    m_vecCoreMemo.clear();                                                  // 20261013 ZJH Q9c-T6 行记忆随新建清空
+    m_vecPartMemo.clear();
+    m_signXyd = m_def.platform.sign;                                        // 20261011 ZJH Q4-T6 记下 XYθ 轴向
+    m_uvwMemo = align::uvwDefaultParam(align::UvwLayout::X1X2Y);            // 20261012 ZJH Q4 评审 B-6：开新工位，UVW 记忆回 BV 缺省
+    m_dxyMemo = align::AxisSign{};                                          // 20261012 ZJH θXY 记忆回出厂口径
+    m_robotMemo = align::RobotParam{};                                      // 20261012 ZJH Q9a 机械手记忆回缺省
+    m_robotMotionMemo = assembly::AsmRobotMotionDef{};                      // 20261012 ZJH Q9a-T3 机械手协议记忆回缺省
+    m_robotReqMemo = assembly::AsmRobotReqDef{};                            // 20261012 ZJH Q9a-T4 机器人请求记忆回缺省
+    m_syncMemo = assembly::AsmSyncDef{};                                    // 20261014 ZJH Q10a 评审 B-I3 同步线记忆回缺省
+    m_cyclicMemo = assembly::AsmCyclicDef{};                                // 20261014 ZJH Q11a-T5 周期交换映射记忆回缺省
+    m_mapMotionChannel.clear();                                             // 20261012 ZJH Q9a 评审 B-M1：运动通道记忆清空
+    rememberMotionChannel();                                                // 20261012 ZJH 缺省定义的运动通道记下（缺省有通道时走 PLC）
     m_nStep = 1;                                                            // 20261011 ZJH 回第 1 步
     m_nReached = 1;
     m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
@@ -100,33 +152,373 @@ void AsmWizardModel::setName(const QString& strName) {
 
 void AsmWizardModel::setDef(const assembly::AssemblyDef& def) {
     m_def = def;   // 20261011 ZJH 以方案为准（带位置工位名）
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 读回的协议记下（别的输出不存协议，不动记忆）
+    // 20261014 ZJH Q11a-T5 读回周期交换就记下映射；读回别的输出（方案里不存映射）就用记忆还原（不然切走、停手生效、再切回来，四格回缺省）
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Cyclic) m_cyclicMemo = m_def.motion.cyclic;
+    else m_def.motion.cyclic = m_cyclicMemo;   // 20261014 ZJH 读回别的输出：用记忆还原
+    if (m_def.robotReq.bEnabled) m_robotReqMemo = m_def.robotReq;   // 20261012 ZJH Q9a-T4 读回的机器人请求设置记下（关着时不存，不动记忆）
+    // 20261014 ZJH Q10a 评审 B-I3：读回硬触发同步就记下同步线；读回软触发（方案里不存同步线）就用记忆把三格还原——
+    // 不然「切到软触发、停手生效、再切回」三格回缺省，0.8 s 后脉冲打在错的线上。软触发时这三项不进「设置相同」的比较（AsmCreate）
+    if (m_def.sync.bIo) {
+        m_syncMemo = m_def.sync;   // 20261014 ZJH 记下
+    } else {
+        m_def.sync.strDevice = m_syncMemo.strDevice;   // 20261014 ZJH 还原（bIo 仍假）
+        m_def.sync.nLine = m_syncMemo.nLine;
+        m_def.sync.nPulseMs = m_syncMemo.nPulseMs;
+    }
+    rememberMotionChannel();                                        // 20261012 ZJH Q9a 评审 B-M1：读回的运动通道按种类记下（别的种类的记忆不动）
+    // 20261011 ZJH Q4-T6 记下读回的这种平台的参数。20261012 ZJH Q4 评审 B-5：别的平台的记忆不动——读回的是同一工位
+    // （向导自己停手生效写进方案的那份），原来读回 UVW / θXY 就把 XYθ 轴向清成出厂，换回 XYθ 时 Y 轴向静默反号；开新工位走 reset
+    rememberPlatform();
+}
+
+void AsmWizardModel::rememberMotionChannel() {
+    // 20261012 ZJH Q9a 评审 B-M1：PLC 与机械手共用 motion.strChannel 一个字段——按种类各记一份，换回来时用自己那份。
+    // 20261014 ZJH Q11a 评审 B-m2：按通道的种类记（PLC 与周期交换共用字读写通道那一份）
+    const QString strId = motionId();                                       // 20261014 ZJH 现在这种输出
+    if (strId == QStringLiteral("sim")) return;                            // 20261014 ZJH 仿真不用通道
+    // 20261014 ZJH 记下（Q11b-T4 运动插件记的是运动设备名）
+    m_mapMotionChannel.insert(motionChannelKey(strId), strId == QStringLiteral("plugin") ? m_def.motion.strDevice : m_def.motion.strChannel);
+}
+
+QString AsmWizardModel::motionChannelMemo(const QString& strId) const {
+    // 20261012 ZJH 就是现在这种（20261014 ZJH 评审 B-m2：或与现在这种共用一类通道）：草稿里的
+    if (motionId() != QStringLiteral("sim") && motionChannelKey(motionId()) == motionChannelKey(strId)) {
+        return motionId() == QStringLiteral("plugin") ? m_def.motion.strDevice : m_def.motion.strChannel;   // 20261014 ZJH Q11b-T4 运动插件：设备名
+    }
+    return m_mapMotionChannel.value(motionChannelKey(strId));   // 20261012 ZJH 别的种类：记下的那条（没记过 = 空）
+}
+
+void AsmWizardModel::rememberPlatform() {
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Xyd: m_signXyd = m_def.platform.sign; break;   // 20261012 ZJH XYθ 的逻辑轴向
+    case align::StageKind::Uvw: m_uvwMemo = m_def.stage.uvw; break;       // 20261012 ZJH UVW 构型、滑块、连接点、σ、允许转角、门限
+    case align::StageKind::Dxy: m_dxyMemo = m_def.stage.dxySign; break;   // 20261012 ZJH θXY 的物理轴向
+    case align::StageKind::Robot: m_robotMemo = m_def.stage.robot; break; // 20261012 ZJH Q9a 机械手轴向、基座、工作范围
+    }
 }
 
 void AsmWizardModel::setPositionCount(int n) {
     const int nWant = std::clamp(n, 1, assembly::kAsmMaxPositions);   // 20261011 ZJH 夹到 1–16
-    // 20261011 ZJH 减：从尾部减（前面填好的行不动）
-    while (positionCount() > nWant) m_def.vecPositions.removeLast();
-    // 20261011 ZJH 加：按规则起新行
-    while (positionCount() < nWant) m_def.vecPositions.push_back(newRow(positionCount()));
+    // 20261011 ZJH 减：从尾部减（前面填好的行不动）。20261013 ZJH Q9c 评审 B-M8：料行不减（料在表尾，原来先被减掉；料由「拾取」芯片管）——
+    // 从尾部往前减目标 / 对象 / 标定点，全是料才减料
+    while (positionCount() > nWant) {
+        int nDrop = positionCount() - 1;   // 20261013 ZJH 要减的那一行
+        while (nDrop > 0 && m_def.vecPositions.at(nDrop).eRole == assembly::AsmRole::Part) --nDrop;
+        if (m_def.vecPositions.at(nDrop).eRole == assembly::AsmRole::Part) nDrop = positionCount() - 1;   // 20261013 ZJH 全是料：减最后一行
+        m_def.vecPositions.removeAt(nDrop);
+    }
+    // 20261011 ZJH 加：按规则起新行（20261014 ZJH Q10b-T6 安装方式跟它那台相机）
+    while (positionCount() < nWant) {
+        assembly::AsmPosition p = newRow(positionCount());
+        adoptCameraMount(m_def.vecPositions, -1, &p);
+        m_def.vecPositions.push_back(p);
+    }
 }
 
 void AsmWizardModel::setPosition(int nRow, const assembly::AsmPosition& pos) {
     if (nRow < 0 || nRow >= positionCount()) return;   // 20261011 ZJH 越界忽略
-    m_def.vecPositions[nRow] = pos;                     // 20261011 ZJH 换掉这一行
+    assembly::AsmPosition p = pos;                      // 20261014 ZJH Q10b-T6 拷一份（换了相机要跟那台相机的安装方式）
+    if (p.strCamera != m_def.vecPositions.at(nRow).strCamera) adoptCameraMount(m_def.vecPositions, nRow, &p);
+    m_def.vecPositions[nRow] = p;                       // 20261011 ZJH 换掉这一行
+}
+
+int AsmWizardModel::setCameraMount(int nRow, assembly::AsmMount eMount) {
+    if (nRow < 0 || nRow >= positionCount()) return 0;                 // 20261014 ZJH 越界
+    const QString strCam = m_def.vecPositions.at(nRow).strCamera;      // 20261014 ZJH 这一行的相机
+    int nChanged = 0;                                                  // 20261014 ZJH 改了几行
+    for (assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.strCamera != strCam || p.eMount == eMount) continue;     // 20261014 ZJH 别的相机 / 已经是
+        p.eMount = eMount;
+        ++nChanged;
+    }
+    // 20261014 ZJH Q10b 评审 B-I1：换模板 / 开关拾取时收起的行也跟着换（还回来时不和表上的打架；不算进「改了几行」）
+    for (QVector<assembly::AsmPosition>* pMemo : {&m_vecCoreMemo, &m_vecPartMemo}) {
+        for (assembly::AsmPosition& p : *pMemo) {
+            if (p.strCamera == strCam) p.eMount = eMount;
+        }
+    }
+    return nChanged;   // 20261014 ZJH 交回
 }
 
 void AsmWizardModel::setRecheck(bool bOn) { m_def.sections.bRecheck = bOn; }   // 20261011 ZJH 复检段
+
+QString AsmWizardModel::templateId() const {
+    if (m_def.strTemplate == assembly::kAsmTemplatePlace) return QStringLiteral("place");   // 20261013 ZJH 贴装
+    if (m_def.strTemplate == assembly::kAsmTemplatePick) return QStringLiteral("pick");     // 20261013 ZJH 只拾取
+    return QStringLiteral("guide");                                                         // 20261013 ZJH 引导对位（含读进来的老方案）
+}
+
+bool AsmWizardModel::setTemplate(const QString& strId, QString* pWhy) {
+    QString strTpl;   // 20261013 ZJH 方案里的写法
+    if (strId == QStringLiteral("guide")) strTpl = assembly::kAsmTemplateGuide;
+    else if (strId == QStringLiteral("place")) strTpl = assembly::kAsmTemplatePlace;
+    else if (strId == QStringLiteral("pick")) strTpl = assembly::kAsmTemplatePick;
+    else return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "工艺模板「%1」不认识").arg(strId));
+    m_def.strTemplate = strTpl;
+    if (strTpl == assembly::kAsmTemplatePick) m_def.sections.bPick = true;   // 20261013 ZJH 只拾取：开关也记成开（换回引导 / 贴装时拾取还按着）
+    adaptRows();
+    return true;
+}
+
+void AsmWizardModel::setPick(bool bOn) {
+    if (!bOn && m_def.strTemplate == assembly::kAsmTemplatePick) return;   // 20261013 ZJH 只拾取时拾取段关不掉
+    m_def.sections.bPick = bOn;
+    adaptRows();
+}
+
+void AsmWizardModel::adaptRows() {
+    auto isCore = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object; };
+    auto isPart = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Part; };
+    QVector<assembly::AsmPosition>& vec = m_def.vecPositions;   // 20261013 ZJH 草稿的位置表
+    if (!m_def.hasCore()) {
+        // 20261013 ZJH 只拾取：目标 / 对象行收进记忆（只拾取不许有它们）
+        QVector<assembly::AsmPosition> keep;
+        for (const assembly::AsmPosition& p : vec) {
+            if (isCore(p)) m_vecCoreMemo.push_back(p);
+            else keep.push_back(p);
+        }
+        vec = keep;
+    } else if (std::any_of(vec.cbegin(), vec.cend(), isCore)) {
+        m_vecCoreMemo.clear();   // 20261013 ZJH Q9c 评审 B-M8：表里已有目标 / 对象（用户自己加了），记忆作废——不然下次收起时叠成两份
+    } else {
+        // 20261013 ZJH 有核心段却一行目标 / 对象都没有：先还记忆里的，没有记忆按缺省加「目标1 / 对象1」（放在最前）
+        QVector<assembly::AsmPosition> core = m_vecCoreMemo;
+        m_vecCoreMemo.clear();
+        if (core.isEmpty()) {
+            const assembly::AssemblyDef d = assembly::defaultAssemblyDef(m_lstCameras, {});   // 20261013 ZJH 缺省那一对（名字、相机、点号）
+            core = d.vecPositions;
+            // 20261014 ZJH Q10b 评审 B-I1：缺省那一对跟它那台相机已有的安装方式（表里、收起的料行里）
+            for (assembly::AsmPosition& p : core) {
+                if (!adoptCameraMount(vec, -1, &p)) adoptCameraMount(m_vecPartMemo, -1, &p);
+            }
+        }
+        vec = core + vec;
+    }
+    if (m_def.hasPick()) {
+        // 20261013 ZJH 拾取段：没有料先还记忆里的，没有记忆加「料1」
+        if (std::none_of(vec.cbegin(), vec.cend(), isPart)) {
+            if (!m_vecPartMemo.isEmpty()) {
+                vec += m_vecPartMemo;
+                m_vecPartMemo.clear();
+            } else {
+                // 20261014 ZJH Q10b 评审 B-I1：新料行跟它那台相机的安装方式（表里没有就看收起的目标 / 对象行）
+                assembly::AsmPosition p = partRow(1);
+                if (!adoptCameraMount(vec, -1, &p)) adoptCameraMount(m_vecCoreMemo, -1, &p);
+                vec.push_back(p);
+            }
+        }
+    } else {
+        // 20261013 ZJH 没有拾取段：料行收进记忆（料只在拾取段拍）
+        QVector<assembly::AsmPosition> keep;
+        for (const assembly::AsmPosition& p : vec) {
+            if (isPart(p)) m_vecPartMemo.push_back(p);
+            else keep.push_back(p);
+        }
+        vec = keep;
+    }
+    while (vec.size() > assembly::kAsmMaxPositions) vec.removeLast();   // 20261013 ZJH 位置数上限（还回来的行太多时极少见）
+}
+
+assembly::AsmPosition AsmWizardModel::partRow(int nMark) const {
+    assembly::AsmPosition p;   // 20261013 ZJH 一行料
+    p.eRole = assembly::AsmRole::Part;
+    p.nPoint = std::clamp(nMark, 1, assembly::kAsmMaxPartMarks);
+    auto taken = [this](const QString& str) {
+        return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&str](const assembly::AsmPosition& q) { return q.strName == str; });
+    };
+    QString strName = QStringLiteral("料%1").arg(p.nPoint);   // i18n: skip（位置名是数据）
+    for (int k = 1; taken(strName); ++k) strName = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
+    p.strName = strName;
+    // 20261013 ZJH Q9c 评审 B-M8：表里已经有料就跟它同一台（料的两个 Mark 在同一台料盘相机里；原来挑别的相机，第 3 步那台标不了）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole == assembly::AsmRole::Part && !q.strCamera.isEmpty()) {
+            p.strCamera = q.strCamera;
+            return p;
+        }
+    }
+    // 20261013 ZJH 相机：先挑一台表里还没用的（料盘相机多半单独一台），都用了取第一台
+    for (const QString& strCam : m_lstCameras) {
+        if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&strCam](const assembly::AsmPosition& q) { return q.strCamera == strCam; })) {
+            p.strCamera = strCam;
+            break;
+        }
+    }
+    if (p.strCamera.isEmpty() && !m_lstCameras.isEmpty()) p.strCamera = m_lstCameras.first();
+    return p;
+}
 void AsmWizardModel::setLoop(bool bOn) { m_def.sections.bLoop = bOn; }         // 20261011 ZJH 闭环段
 
 void AsmWizardModel::setSign(int nAxis, int nSign) {
     const int nS = nSign >= 0 ? 1 : -1;   // 20261011 ZJH 只收 ±1
+    // 20261011 ZJH Q4-T6 改哪一份轴向：XYθ 改逻辑轴向；θXY 改物理轴向（逻辑轴向固定 +1）；UVW 的方向在每根实轴的 σ 里，这里不理
+    align::AxisSign* pSign = nullptr;
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Xyd: pSign = &m_def.platform.sign; break;
+    case align::StageKind::Dxy: pSign = &m_def.stage.dxySign; break;
+    case align::StageKind::Robot: pSign = &m_def.stage.robot.sign; break;   // 20261012 ZJH Q9a 控制器 X / Y / Rz 的方向（逻辑轴向固定 +1）
+    case align::StageKind::Uvw: return;
+    }
+    if (!pSign) return;
     // 20261011 ZJH 按轴写
     switch (nAxis) {
-    case 0: m_def.platform.sign.nX = nS; break;   // 20261011 ZJH X
-    case 1: m_def.platform.sign.nY = nS; break;   // 20261011 ZJH Y
-    case 2: m_def.platform.sign.nD = nS; break;   // 20261011 ZJH D
-    default: break;                               // 20261011 ZJH 别的轴忽略
+    case 0: pSign->nX = nS; break;   // 20261011 ZJH X
+    case 1: pSign->nY = nS; break;   // 20261011 ZJH Y
+    case 2: pSign->nD = nS; break;   // 20261011 ZJH D / θ
+    default: break;                  // 20261011 ZJH 别的轴忽略
     }
+    if (m_def.stage.eKind == align::StageKind::Xyd) m_signXyd = m_def.platform.sign;   // 20261011 ZJH 记下 XYθ 轴向
+}
+
+align::AxisSign AsmWizardModel::shownSign() const {
+    // 20261012 ZJH Q9a 轴向按钮显示哪一份：θXY / 机械手是物理轴向，其余（XYθ、UVW）是逻辑轴向
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Dxy: return m_def.stage.dxySign;
+    case align::StageKind::Robot: return m_def.stage.robot.sign;
+    case align::StageKind::Xyd:
+    case align::StageKind::Uvw: break;
+    }
+    return m_def.platform.sign;   // 20261012 ZJH 逻辑轴向
+}
+
+QString AsmWizardModel::platformId() const {
+    switch (m_def.stage.eKind) {
+    case align::StageKind::Uvw: return QStringLiteral("uvw");
+    case align::StageKind::Dxy: return QStringLiteral("dxy");
+    case align::StageKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a
+    case align::StageKind::Xyd: break;
+    }
+    return QStringLiteral("xyd");
+}
+
+bool AsmWizardModel::setPlatform(const QString& strId, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = platformChoices();   // 20261011 ZJH 目录（带能不能选）
+    const auto it = std::find_if(vec.cbegin(), vec.cend(), [&strId](const assembly::AsmChoice& c) { return c.strId == strId; });
+    if (it == vec.cend()) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
+    if (!it->bAvailable) return fail(pWhy, it->strWhyNot);   // 20261011 ZJH 不可用：说出处（机械手 Q9）
+    if (strId == platformId()) return true;                   // 20261011 ZJH 没变
+    // 20261012 ZJH Q4 评审 B-8：只认认得的几种（目录里以后放开的新平台不能落进 θXY 那一支）；20261012 ZJH Q9a 加机械手
+    if (strId != QStringLiteral("xyd") && strId != QStringLiteral("uvw") && strId != QStringLiteral("dxy") && strId != QStringLiteral("robot")) {
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "不认识的运控平台「%1」").arg(strId));
+    }
+    rememberPlatform();   // 20261011 ZJH 离开前记下这种平台的参数（20261012 ZJH 四种都记：XYθ、UVW、θXY、机械手，评审 B-6）
+    // 20261012 ZJH Q9a-T3 离开机械手：机械手文本协议发的是控制器 X / Y / Rz，别的平台用不了（定义校验也拒），运动输出跟着换成仿真——界面上看到的就是生效的
+    auto dropRobotMotion = [this] {
+        if (m_def.stage.eKind != align::StageKind::Robot && m_def.motion.eKind == assembly::AsmMotionKind::Robot) {
+            m_robotMotionMemo = m_def.motion.robot;              // 20261012 ZJH 协议记下（换回机械手、再选机械手输出时找回）
+            m_def.motion.eKind = assembly::AsmMotionKind::Sim;
+        }
+    };
+    if (strId == QStringLiteral("xyd")) {
+        m_def.stage.eKind = align::StageKind::Xyd;
+        m_def.platform.sign = m_signXyd;                       // 20261011 ZJH 恢复记下的 XYθ 轴向
+        dropRobotMotion();
+        return true;
+    }
+    if (strId == QStringLiteral("uvw")) {
+        m_def.stage.eKind = align::StageKind::Uvw;
+        m_def.stage.uvw = m_uvwMemo;                           // 20261012 ZJH 记下的 UVW 参数（没设过 = BV 缺省几何 X1X2Y 固定滑块）
+    } else if (strId == QStringLiteral("robot")) {
+        m_def.stage.eKind = align::StageKind::Robot;           // 20261012 ZJH Q9a 机械手
+        m_def.stage.robot = m_robotMemo;                       // 20261012 ZJH 记下的机械手参数（没设过 = 缺省：轴向 (+1, −1, −1)、基座原点、0–600 mm）
+    } else {
+        m_def.stage.eKind = align::StageKind::Dxy;
+        m_def.stage.dxySign = m_dxyMemo;                       // 20261012 ZJH 记下的 θXY 物理轴向（没设过 = XYθ 出厂口径）
+    }
+    m_def.platform.sign = align::AxisSign{1, 1, 1};            // 20261011 ZJH 逻辑轴向 +1（物理方向在 stage，裁定 Q4-R2）
+    m_def.platform.eDDrive = align::DDriveType::Direct;        // 20261011 ZJH 直线驱动只对 XYθ 有意义
+    // 20261012 ZJH Q4 评审 A-10：UVW / θXY 要有运动输出（定义校验拒「无」）。向导的运动输出下拉里没有「无」（老工位读回的「无」显示成仿真），
+    // 这里跟着换成仿真——界面上看到的就是生效的
+    if (m_def.motion.eKind == assembly::AsmMotionKind::None) m_def.motion.eKind = assembly::AsmMotionKind::Sim;
+    dropRobotMotion();
+    return true;
+}
+
+void AsmWizardModel::setUvwLayout(align::UvwLayout eLayout) {
+    if (m_def.stage.eKind != align::StageKind::Uvw) return;    // 20261011 ZJH 不是 UVW：不理
+    const align::UvwParam old = m_def.stage.uvw;               // 20261011 ZJH 保留滑块、允许转角、四轴门限
+    m_def.stage.uvw = align::uvwDefaultParam(eLayout);         // 20261011 ZJH 连接点回这个构型的 BV 缺省（轴序与个数都变了）
+    m_def.stage.uvw.eSlider = old.eSlider;
+    m_def.stage.uvw.dMaxDeg = old.dMaxDeg;
+    m_def.stage.uvw.dAgreeMm = old.dAgreeMm;
+}
+
+void AsmWizardModel::setUvwSlider(align::UvwSlider eSlider) {
+    if (m_def.stage.eKind == align::StageKind::Uvw) m_def.stage.uvw.eSlider = eSlider;   // 20261011 ZJH 只 UVW 有
+}
+
+void AsmWizardModel::setUvwAxis(int nAxis, double dX, double dY, int nSigma) {
+    if (m_def.stage.eKind != align::StageKind::Uvw) return;
+    if (nAxis < 0 || nAxis >= align::stageAxisCount(m_def.stage)) return;   // 20261011 ZJH 越界忽略
+    align::UvwAxis& a = m_def.stage.uvw.arrAxis[static_cast<std::size_t>(nAxis)];
+    a.vLink = align::Vec2{dX, dY};                              // 20261011 ZJH 连接点（mm，Y 向上）
+    a.nSigma = nSigma >= 0 ? 1 : -1;                            // 20261011 ZJH 方向只收 ±1
+}
+
+void AsmWizardModel::setUvwMaxDeg(double dMaxDeg) {
+    if (m_def.stage.eKind == align::StageKind::Uvw) m_def.stage.uvw.dMaxDeg = dMaxDeg;   // 20261011 ZJH 合法与否交给第 1 步的校验
+}
+
+void AsmWizardModel::setRobotBase(double dX, double dY) {
+    if (m_def.stage.eKind == align::StageKind::Robot) m_def.stage.robot.vBase = align::Vec2{dX, dY};   // 20261012 ZJH Q9a 只机械手有
+}
+
+void AsmWizardModel::setRobotRange(double dRMin, double dRMax) {
+    if (m_def.stage.eKind != align::StageKind::Robot) return;   // 20261012 ZJH Q9a 只机械手有
+    m_def.stage.robot.dRMin = dRMin;                           // 20261012 ZJH 合法与否交给第 1 步的校验（内 < 外、≤ 5000）
+    m_def.stage.robot.dRMax = dRMax;
+}
+
+void AsmWizardModel::setTextChannels(const QStringList& lst) { m_lstTextChannels = lst; }   // 20261012 ZJH Q9a-T3 文本通道名
+void AsmWizardModel::setIoDevices(const QStringList& lst) { m_lstIoDevices = lst; }           // 20261013 ZJH Q10a-T6 IO 设备名
+void AsmWizardModel::setMotionDevices(const QStringList& lst) { m_lstMotionDevices = lst; }   // 20261014 ZJH Q11b-T4 运动设备名
+
+QString AsmWizardModel::syncId() const { return m_def.sync.bIo ? QStringLiteral("io") : QStringLiteral("soft"); }   // 20261013 ZJH Q10a-T6
+
+bool AsmWizardModel::setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = syncChoices();     // 20261013 ZJH 目录（带能不能选）
+    const assembly::AsmChoice* pC = findChoice(vec, strId);      // 20261013 ZJH 这个选项
+    if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "没有这种相机同步：%1").arg(strId));
+    if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);       // 20261013 ZJH 灰着的：说出处
+    if (strId == QStringLiteral("soft")) {
+        m_def.sync.bIo = false;   // 20261013 ZJH 软触发并行（设备、线号、脉宽留着：换回来还在）
+        return true;
+    }
+    // 20261014 ZJH Q10c-T4（裁定 Q10c-R7）：用着采集序列时不切硬触发同步（装配定义校验会拒，停手生效时整线装不上）。
+    // 20261014 ZJH 评审 B-I2：只看现有的拍照阶段（关掉的工段留下的那一项不挡），并点名是哪几个阶段
+    const QMap<int, QString> mapLive = m_def.liveAcqSequences();
+    if (!mapLive.isEmpty()) {   // 20261014 ZJH 有阶段用着序列：不切
+        QStringList lstShots;   // 20261014 ZJH 用着序列的阶段
+        for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) lstShots << assembly::shotText(static_cast<assembly::AsmShot>(it.key()));   // 20261014 ZJH 收下阶段名（拍目标、复检 …）
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用着采集序列：先在「采集序列」一行把它们改回基本，再切硬触发同步")   // 20261014 ZJH 点名阶段、说清先做什么
+                              .arg(lstShots.join(QCoreApplication::translate("AsmWizardModel", "、"))));   // 20261014 ZJH 分隔号也译
+    }
+    if (!m_lstIoDevices.contains(strDevice)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "IO 设备「%1」不在方案里").arg(strDevice));
+    if (nLine < 0) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线号不得为负"));
+    // 20261014 ZJH Q10a 评审 B-S1：知道这块 IO 卡有几路输出时当场核线号（不然停手生效时装配失败、全部工位停）
+    const int nOut = ioOutputCount(strDevice);   // 20261014 ZJH −1 = 不知道
+    if (nOut >= 0 && nLine >= nOut) {
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）").arg(nLine).arg(strDevice).arg(nOut));
+    }
+    if (nPulseMs < 1 || nPulseMs > 1000) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "脉宽要在 1–1000 ms"));
+    m_def.sync.bIo = true;
+    m_def.sync.strDevice = strDevice;
+    m_def.sync.nLine = nLine;
+    m_def.sync.nPulseMs = nPulseMs;
+    m_syncMemo = m_def.sync;   // 20261014 ZJH Q10a 评审 B-I3 记下这一组
+    return true;
+}
+
+void AsmWizardModel::setRobotMove(const QString& strTemplate) {
+    m_def.motion.robot.strMove = strTemplate.trimmed();   // 20261012 ZJH Q9a-T3 占位认不认得交给第 1 步的校验（原因行点名）
+}
+
+void AsmWizardModel::setRobotWaitDone(bool bWaitDone) { m_def.motion.robot.bWaitDone = bWaitDone; }   // 20261012 ZJH Q9a-T3 等到位行 / 轮询位姿
+
+void AsmWizardModel::setRobotConst(double dZ, double dRx, double dRy) {
+    m_def.motion.robot.dZ = dZ;     // 20261012 ZJH Q9a-T3 恒定 Z（mm）
+    m_def.motion.robot.dRx = dRx;   // 20261012 ZJH 恒定 Rx（度）
+    m_def.motion.robot.dRy = dRy;   // 20261012 ZJH 恒定 Ry（度）
 }
 
 bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel, QString* pWhy) {
@@ -139,10 +531,21 @@ bool AsmWizardModel::setTrigger(const QString& strId, const QString& strChannel,
         if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
         m_def.plc.bEnabled = true;          // 20261011 ZJH 开
         m_def.plc.strChannel = strChannel;  // 20261011 ZJH 通道
+        m_def.robotReq.bEnabled = false;    // 20261012 ZJH Q9a-T4 向导里一个来源
         return true;
     }
-    m_def.plc.bEnabled = false;   // 20261011 ZJH 手动：PLC 命令字关（通道名留着，换回来还在）
-    return true;                  // 20261011 ZJH 成功
+    // 20261012 ZJH Q9a-T4 机器人请求：要方案里的文本通道（与机械手运动输出同一条由定义校验拒，第 1 步原因行点名）
+    if (strId == QStringLiteral("robot")) {
+        if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
+        m_def.robotReq = m_robotReqMemo;           // 20261012 ZJH 关键字、回复模板从记忆里取（没设过 = 缺省口径）
+        m_def.robotReq.bEnabled = true;            // 20261012 ZJH 开
+        m_def.robotReq.strChannel = strChannel;    // 20261012 ZJH 文本通道
+        m_def.plc.bEnabled = false;                // 20261012 ZJH 向导里一个来源
+        return true;
+    }
+    m_def.plc.bEnabled = false;        // 20261011 ZJH 手动：PLC 命令字关（通道名留着，换回来还在）
+    m_def.robotReq.bEnabled = false;   // 20261012 ZJH Q9a-T4 机器人请求也关
+    return true;                       // 20261011 ZJH 成功
 }
 
 bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, QString* pWhy) {
@@ -150,6 +553,8 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
     const assembly::AsmChoice* pC = findChoice(vec, strId);      // 20261011 ZJH 这个选项
     if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "没有这个运动输出：%1").arg(strId));
     if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);      // 20261011 ZJH 灰着的：说原因
+    if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) m_robotMotionMemo = m_def.motion.robot;   // 20261012 ZJH Q9a-T3 离开（或重选）前记下协议
+    rememberMotionChannel();   // 20261012 ZJH Q9a 评审 B-M1：离开前记下这种输出的通道
     // 20261011 ZJH PLC：要方案里有的通道
     if (strId == QStringLiteral("plc")) {
         if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
@@ -157,25 +562,134 @@ bool AsmWizardModel::setMotion(const QString& strId, const QString& strChannel, 
         m_def.motion.strChannel = strChannel;                // 20261011 ZJH 通道
         return true;
     }
+    // 20261014 ZJH Q11a-T5 周期交换：要方案里的字读写通道（同 PLC）；映射从记忆里取（没设过 = 缺省：输出 200、输入 220、32 位浮点、低字在前）
+    if (strId == QStringLiteral("cyclic")) {
+        // 20261014 ZJH 通道要在方案里
+        if (!m_lstChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "通道「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Cyclic;   // 20261014 ZJH 周期交换
+        m_def.motion.strChannel = strChannel;                   // 20261014 ZJH 字读写通道
+        m_def.motion.cyclic = m_cyclicMemo;                     // 20261014 ZJH 映射
+        return true;   // 20261014 ZJH 选上了
+    }
+    // 20261014 ZJH Q11b-T4 运动插件：要方案里的运动设备；轴映射不在向导里改（方案 motion.axisMap，裁定 Q11b-R8）
+    if (strId == QStringLiteral("plugin")) {
+        if (!m_lstMotionDevices.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "运动设备「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Plugin;   // 20261014 ZJH 运动插件
+        m_def.motion.strDevice = strChannel;                    // 20261014 ZJH 运动设备
+        return true;
+    }
+    // 20261012 ZJH Q9a-T3 机械手：要方案里的文本通道（平台是机械手由选项目录把关）
+    if (strId == QStringLiteral("robot")) {
+        if (!m_lstTextChannels.contains(strChannel)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "文本通道「%1」不在方案里").arg(strChannel));
+        m_def.motion.eKind = assembly::AsmMotionKind::Robot;   // 20261012 ZJH 机械手文本协议
+        m_def.motion.strChannel = strChannel;                  // 20261012 ZJH 文本通道
+        m_def.motion.robot = m_robotMotionMemo;                // 20261012 ZJH 协议从记忆里取（没设过 = 缺省口径）
+        return true;
+    }
     m_def.motion.eKind = assembly::AsmMotionKind::Sim;   // 20261011 ZJH 仿真
     return true;                                          // 20261011 ZJH 成功
 }
 
-QString AsmWizardModel::triggerId() const { return m_def.plc.bEnabled ? QStringLiteral("plc") : QStringLiteral("manual"); }
-QString AsmWizardModel::motionId() const { return m_def.motion.eKind == assembly::AsmMotionKind::Plc ? QStringLiteral("plc") : QStringLiteral("sim"); }
+QString AsmWizardModel::triggerId() const {
+    if (m_def.plc.bEnabled) return QStringLiteral("plc");          // 20261011 ZJH PLC 命令字
+    if (m_def.robotReq.bEnabled) return QStringLiteral("robot");   // 20261012 ZJH Q9a-T4 机器人请求
+    return QStringLiteral("manual");                                // 20261011 ZJH 手动
+}
+// 20261014 ZJH Q11a-T5 整份写周期交换映射，记忆跟上
+void AsmWizardModel::setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder) {
+    assembly::AsmCyclicDef& c = m_def.motion.cyclic;   // 20261014 ZJH Q11a-T5 草稿里的映射
+    c.nOutBase = nOutBase;                             // 20261014 ZJH 输出块基址
+    c.nInBase = nInBase;                               // 20261014 ZJH 输入块基址
+    c.eFormat = eFormat;                               // 20261014 ZJH 数值格式
+    c.eOrder = eOrder;                                 // 20261014 ZJH 字序
+    m_cyclicMemo = c;                                  // 20261014 ZJH 记忆跟上（换走再换回来还在）
+}
 
-QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const { return assembly::asmTemplateChoices(); }
+QString AsmWizardModel::motionId() const {
+    switch (m_def.motion.eKind) {
+    case assembly::AsmMotionKind::Plc: return QStringLiteral("plc");
+    case assembly::AsmMotionKind::Robot: return QStringLiteral("robot");   // 20261012 ZJH Q9a-T3
+    case assembly::AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
+    case assembly::AsmMotionKind::Plugin: return QStringLiteral("plugin");   // 20261014 ZJH Q11b 运动插件
+    case assembly::AsmMotionKind::None:
+    case assembly::AsmMotionKind::Sim: break;
+    }
+    return QStringLiteral("sim");   // 20261011 ZJH 仿真（读进来的「无」也按仿真显示）
+}
+
+QVector<assembly::AsmChoice> AsmWizardModel::templateChoices() const {
+    QVector<assembly::AsmChoice> vec = assembly::asmTemplateChoices();   // 20261013 ZJH 四个都能选
+    for (assembly::AsmChoice& c : vec) {
+        // 20261013 ZJH Q9c-T6 只拾取时复检不可选（复检是贴完再拍对象）
+        if (c.strId == QStringLiteral("recheck") && !m_def.hasCore()) {
+            c.bAvailable = false;
+            c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "只拾取没有复检段（复检是贴完再拍对象：先按引导对位或贴装）");
+        }
+    }
+    return vec;
+}
 QVector<assembly::AsmChoice> AsmWizardModel::platformChoices() const { return assembly::asmPlatformChoices(); }
 QVector<assembly::AsmChoice> AsmWizardModel::mountChoices() const { return assembly::asmMountChoices(); }
-QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const { return assembly::asmTriggerChoices(!m_lstChannels.isEmpty()); }
-QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const { return assembly::asmMotionChoices(!m_lstChannels.isEmpty()); }
+QVector<assembly::AsmChoice> AsmWizardModel::triggerChoices() const {
+    return assembly::asmTriggerChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty());   // 20261012 ZJH Q9a-T4 机器人请求要文本通道
+}
+QVector<assembly::AsmChoice> AsmWizardModel::syncChoices() const { return assembly::asmSyncChoices(!m_lstIoDevices.isEmpty()); }   // 20261013 ZJH Q10a-T6
 
-assembly::AsmChoice AsmWizardModel::autoTuneChoice() const {
+// 20261014 ZJH Q10c-T4 采集序列的目录、阶段、读写
+QVector<assembly::AsmChoice> AsmWizardModel::acqSequenceChoices() const {
+    QVector<assembly::AsmChoice> vec = assembly::asmAcqSequenceChoices(m_mapAcqSeq, m_def.sync.bIo);   // 20261014 ZJH 基本 + 方案里的
+    // 20261014 ZJH 评审 B-m5：草稿里用着、方案里已经没有的照实列出来（灰、说没有）——不然下拉显示「基本」、汇总却写着那条序列
+    const QMap<int, QString> mapLive = m_def.liveAcqSequences();
+    for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) {   // 20261014 ZJH 逐个现有阶段用的序列
+        if (m_mapAcqSeq.contains(it.value())) continue;            // 20261014 ZJH 方案里有
+        bool bListed = false;                                      // 20261014 ZJH 已经补过（两个阶段用同一条）
+        for (const assembly::AsmChoice& c : vec) bListed = bListed || c.strId == it.value();   // 20261014 ZJH 目录里已有这一项
+        if (!bListed) vec << assembly::AsmChoice{it.value(), it.value(), false, QCoreApplication::translate("AsmWizardModel", "方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本").arg(it.value())};   // 20261014 ZJH 补一项：灰、说方案里没有、给出路
+    }
+    return vec;   // 20261014 ZJH 交回
+}
+QVector<assembly::AsmShot> AsmWizardModel::acqShots() const { return assembly::asmAcqShots(m_def); }
+QString AsmWizardModel::acqSequenceId(assembly::AsmShot eShot) const { return m_def.acqSequenceOf(eShot); }
+
+bool AsmWizardModel::setAcqSequence(assembly::AsmShot eShot, const QString& strId, QString* pWhy) {
+    const QVector<assembly::AsmChoice> vec = acqSequenceChoices();   // 20261014 ZJH 目录（带能不能选）
+    const assembly::AsmChoice* pC = findChoice(vec, strId);           // 20261014 ZJH 这个选项
+    if (!pC) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "方案里没有采集序列「%1」").arg(strId));
+    if (!pC->bAvailable) return fail(pWhy, pC->strWhyNot);            // 20261014 ZJH 灰着的：说出处
+    if (strId.isEmpty()) m_def.mapAcqSequences.remove(static_cast<int>(eShot));   // 20261014 ZJH 基本 = 不设
+    else m_def.mapAcqSequences.insert(static_cast<int>(eShot), strId);
+    return true;
+}
+
+QVector<assembly::AsmChoice> AsmWizardModel::motionChoices() const {
+    // 20261012 ZJH Q9a-T3 机械手要平台是机械手、方案里有文本通道
+    // 20261014 ZJH Q11b-T4 运动插件要方案里有运动设备
+    return assembly::asmMotionChoices(!m_lstChannels.isEmpty(), !m_lstTextChannels.isEmpty(), m_def.stage.eKind == align::StageKind::Robot, !m_lstMotionDevices.isEmpty());
+}
+
+assembly::AsmChoice AsmWizardModel::autoTuneChoice(const QStringList& lstTunable, bool bHooked) const {
     assembly::AsmChoice c;                                                    // 20261011 ZJH 一键调优
     c.strId = QStringLiteral("autotune");
     c.strLabel = QCoreApplication::translate("AsmWizardModel", "一键调优");
-    c.bAvailable = false;                                                     // 20261011 ZJH Q5 才有
-    c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "一键调优在 Q5 提供：自动阈值、对比度估计");
+    c.bAvailable = false;                                                     // 20261012 ZJH Q5-T7：下面三种情况灰
+    if (!bHooked) {   // 20261012 ZJH 组合根没给钩子（无界面的启动方式、用例）
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "一键调优没接上：这种启动方式不带运行画面（拿不到各工位最近一帧）");
+        return c;
+    }
+    if (!created()) {   // 20261012 ZJH 还没建：位置工位都还没有
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "先在第 1 步生成主干");
+        return c;
+    }
+    if (lstTunable.isEmpty()) {   // 20261012 ZJH 位置 / 记录工位里一个卡尺、找圆、拟合直线都没有
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）");
+        return c;
+    }
+    c.bAvailable = true;   // 20261012 ZJH 能调
+    const QStringList lstShown = lstTunable.mid(0, 3);   // 20261012 ZJH 点名前三个，多的写「…」
+    c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "调 %1 个工具（%2%3）：按各工位最近一帧估阈值、极性、最小分数，ROI 不动；没拍过的工位跳过")
+                      .arg(lstTunable.size())
+                      .arg(lstShown.join(QCoreApplication::translate("AsmWizardModel", "、")),
+                           lstTunable.size() > lstShown.size() ? QStringLiteral("…") : QString());   // i18n: skip（省略号）
     return c;
 }
 
@@ -214,6 +728,57 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
         for (const assembly::AsmPosition& p : m_def.vecPositions) {
             if (!m_lstCameras.contains(p.strCamera)) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "拍照位置「%1」的相机「%2」不在方案里").arg(p.strName, p.strCamera));
         }
+        // 20261012 ZJH Q9a 评审 B-M14：用到的通道要在方案里（原来通道从通信段删了，下拉照实显示、原因行仍说「改了就生效」，到装配时才报）
+        auto missing = [pWhy](const QString& strWhat, const QString& strChannel) {
+            return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1的通道「%2」不在方案里：在方案通信段配上，或换一条").arg(strWhat, strChannel));
+        };
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Plc && !m_lstChannels.contains(m_def.motion.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "运动输出"), m_def.motion.strChannel);
+        }
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Robot && !m_lstTextChannels.contains(m_def.motion.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "机械手运动输出"), m_def.motion.strChannel);
+        }
+        // 20261014 ZJH Q11a-T5 周期交换走字读写通道（同 PLC）
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Cyclic && !m_lstChannels.contains(m_def.motion.strChannel)) {
+            // 20261014 ZJH 周期交换的通道不在方案里：点名
+            return missing(QCoreApplication::translate("AsmWizardModel", "周期交换运动输出"), m_def.motion.strChannel);
+        }
+        // 20261014 ZJH Q11b-T4 运动插件的设备要在方案里（停手生效时装配才不会失败）
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Plugin && !m_lstMotionDevices.contains(m_def.motion.strDevice)) {
+            return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "运动输出的运动设备「%1」不在方案里：在方案的 motion.devices 里配上，或换一台")
+                                  .arg(m_def.motion.strDevice));
+        }
+        if (m_def.plc.bEnabled && !m_lstChannels.contains(m_def.plc.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "PLC 命令字"), m_def.plc.strChannel);
+        }
+        if (m_def.robotReq.bEnabled && !m_lstTextChannels.contains(m_def.robotReq.strChannel)) {
+            return missing(QCoreApplication::translate("AsmWizardModel", "机器人请求"), m_def.robotReq.strChannel);
+        }
+        // 20261014 ZJH Q10c 评审 B-I2：现有拍照阶段用的采集序列要在方案里且没问题——停手生效时装配才不会失败（同上：失败会让全部工位停）
+        {
+            const QMap<int, QString> mapLive = m_def.liveAcqSequences();   // 20261014 ZJH 现有阶段用的序列
+            for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) {   // 20261014 ZJH 逐个核
+                const QString strShot = assembly::shotText(static_cast<assembly::AsmShot>(it.key()));   // 20261014 ZJH 阶段
+                if (!m_mapAcqSeq.contains(it.value())) {   // 20261014 ZJH 方案里没有这条
+                    return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用的采集序列「%2」不在方案里：在设备窗口「采集序列」页导入，或改回基本").arg(strShot, it.value()));   // 20261014 ZJH 点名阶段与序列、给出路
+                }
+                const QStringList lstProb = m_mapAcqSeq.value(it.value());   // 20261014 ZJH 它的问题
+                if (!lstProb.isEmpty()) {   // 20261014 ZJH 有问题
+                    return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "%1用的采集序列「%2」有问题：%3").arg(strShot, it.value(), lstProb.first()));   // 20261014 ZJH 点名阶段、序列与第一条问题
+                }
+            }
+        }
+        // 20261014 ZJH Q10a 评审 B-S1：硬触发同步的设备要在方案里、线号要在这块 IO 卡的输出路数内——停手生效时装配才不会失败（失败会让全部工位停）
+        if (m_def.sync.bIo) {
+            if (!m_lstIoDevices.contains(m_def.sync.strDevice)) {
+                return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "硬触发同步的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台").arg(m_def.sync.strDevice));
+            }
+            const int nOut = ioOutputCount(m_def.sync.strDevice);   // 20261014 ZJH −1 = 不知道（没装配上）：不核
+            if (nOut >= 0 && m_def.sync.nLine >= nOut) {
+                return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "硬触发同步的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）")
+                                      .arg(m_def.sync.nLine).arg(m_def.sync.strDevice).arg(nOut));
+            }
+        }
         return true;   // 20261011 ZJH 可以生成主干
     }
     case 2:
@@ -245,18 +810,21 @@ bool AsmWizardModel::goTo(int nStep) {
 QVector<AsmBoardColumn> AsmWizardModel::previewColumns() const { return asmBoardColumns(m_def); }   // 20261011 ZJH 与阶段板同一套列
 
 QVector<AsmWizardSection> AsmWizardModel::sections() const {
-    AsmWizardSection loop;                                     // 20261011 ZJH 闭环段：这里能开关
+    AsmWizardSection loop;                                     // 20261011 ZJH 闭环段：这里能开关（20261013 ZJH Q9c-T6 只有引导对位能开关）
     loop.eSection = assembly::AsmSection::Loop;
     loop.strLabel = QCoreApplication::translate("AsmWizardModel", "闭环对位");
-    loop.bOn = m_def.sections.bLoop;
-    loop.bEditable = true;
-    loop.strNote = QCoreApplication::translate("AsmWizardModel", "关掉：「全流程」发不了，PLC 用「计算」自己走位");
+    loop.bOn = m_def.hasLoop();
+    loop.bEditable = m_def.strTemplate == assembly::kAsmTemplateGuide;
+    loop.strNote = m_def.strTemplate == assembly::kAsmTemplatePlace ? QCoreApplication::translate("AsmWizardModel", "贴装不生成闭环段：零件放下后上看相机拍不到它")
+                   : m_def.strTemplate == assembly::kAsmTemplatePick ? QCoreApplication::translate("AsmWizardModel", "只拾取没有闭环段")
+                                                                     : QCoreApplication::translate("AsmWizardModel", "关掉：「全流程」发不了，PLC 用「计算」自己走位");
     AsmWizardSection recheck;                                  // 20261011 ZJH 复检段：随第 1 步的勾选
     recheck.eSection = assembly::AsmSection::Recheck;
     recheck.strLabel = QCoreApplication::translate("AsmWizardModel", "复检");
-    recheck.bOn = m_def.sections.bRecheck;
+    recheck.bOn = m_def.hasRecheck();
     recheck.bEditable = false;
-    recheck.strNote = QCoreApplication::translate("AsmWizardModel", "在第 1 步勾「复检」");
+    recheck.strNote = m_def.hasCore() ? QCoreApplication::translate("AsmWizardModel", "在第 1 步勾「复检」")
+                                      : QCoreApplication::translate("AsmWizardModel", "只拾取没有复检段");
     return {loop, recheck};   // 20261011 ZJH 交回
 }
 
@@ -264,11 +832,24 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRows(const QVector<AsmWizardCali
 
 QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave) {
     // 20261011 ZJH 某台相机某个用途有没有标定
-    auto have = [&vecHave](const QString& strCam, assembly::AsmRole eRole) -> const AsmWizardCalibKey* {
+    // 20261014 ZJH Q10b 评审 B-S1 / A-I2：还要安装方式对得上（标定记录带安装方式，对不上 = 没标——同运行时 calibFor）
+    auto have = [&vecHave, &def](const QString& strCam, assembly::AsmRole eRole) -> const AsmWizardCalibKey* {
+        const assembly::AsmMount eMount = assembly::asmCameraMount(def, strCam);   // 20261014 ZJH 这台相机此刻的安装方式
         for (const AsmWizardCalibKey& k : vecHave) {
-            if (k.strCamera == strCam && k.eRole == eRole) return &k;
+            if (k.strCamera == strCam && k.eRole == eRole && k.eMount == eMount) return &k;
         }
         return nullptr;
+    };
+    // 20261014 ZJH Q10b 评审 B-S1：没标过的行，有一份按别的安装方式标的（安装方式改了）——说要重标
+    auto noteStale = [&vecHave, &def](const QString& strCam, assembly::AsmRole eKey, AsmWizardCalibRow* pRow) {
+        if (pRow->bDone) return;   // 20261014 ZJH 标过了
+        const assembly::AsmMount eMount = assembly::asmCameraMount(def, strCam);
+        for (const AsmWizardCalibKey& k : vecHave) {
+            if (k.strCamera != strCam || k.eRole != eKey || k.eMount == eMount) continue;
+            pRow->strStatus = QCoreApplication::translate("AsmWizardModel", "要重标：现有那份是按「%1」安装标的（安装方式改了，对不上）——%2")
+                                  .arg(assembly::mountText(k.eMount), pRow->strStatus);
+            return;
+        }
     };
     // 20261011 ZJH 这台相机有没有这个用途的位置
     auto hasRole = [&def](const QString& strCam, assembly::AsmRole eRole) {
@@ -280,26 +861,100 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
         if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;
     }
     QVector<AsmWizardCalibRow> rows;   // 20261011 ZJH 交回的行
-    bool bAnyObject = false;           // 20261011 ZJH 有管对象的相机
-    bool bAllObjectDone = true;        // 20261011 ZJH 管对象的相机都标过了
+    QStringList lstRotCams;            // 20261014 ZJH Q10b 评审 B-M3：眼在手上的相机（位置表顺序）
+    bool bRotAllDone = true;           // 20261014 ZJH 它们的行都标过了
+    bool bAnyObject = false;           // 20261011 ZJH 有管对象的相机（20261012 ZJH Q9b-T3 含用标定点标的只拍目标的相机）
+    bool bAllObjectDone = true;        // 20261011 ZJH 管对象的相机都标过了（20261012 ZJH 同上：能标的相机都标过了）
     // 20261011 ZJH 每台相机：目标一行、对象一行（有这个用途的位置才有）
     for (const QString& strCam : lstCams) {
         const bool bHasObject = hasRole(strCam, assembly::AsmRole::Object);   // 20261011 ZJH 管对象
+        const bool bHasCalibPos = hasRole(strCam, assembly::AsmRole::Calib);  // 20261012 ZJH Q9b-T3 有标定点
+        // 20261014 ZJH Q10b-T6 随动 / 眼在手上的相机：标定看世界里固定的 Mark（标定点 > 目标 > 料），随 XY 的 D± 另看对象——每个生产用途一行，同一个说法
+        const assembly::AsmMount eMount = assembly::asmCameraMount(def, strCam);
+        if (eMount != assembly::AsmMount::Fixed) {
+            const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam);   // 20261014 ZJH 九宫格看的
+            const int nD = eMount == assembly::AsmMount::Follow ? assembly::asmCalibSourceDIndex(def, strCam) : 0;   // 20261014 ZJH 随 XY 的 D± 看的
+            const bool bCan = pSrc != nullptr && nD >= 0;   // 20261014 ZJH 标得了
+            QString strHow;   // 20261014 ZJH 没标过时的说法
+            if (!pSrc) {
+                strHow = QCoreApplication::translate("AsmWizardModel", "不能这样标：%1安装要一个世界里固定的 Mark——在第 1 步加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置")
+                             .arg(assembly::mountText(eMount));
+            } else if (nD < 0) {
+                strHow = QCoreApplication::translate("AsmWizardModel", "不能这样标：随动（只随 XY 平移）标 D± 还要一个随平台走的对象位置");
+            } else if (eMount == assembly::AsmMount::Follow) {
+                strHow = QCoreApplication::translate("AsmWizardModel", "未做（随动：九宫格用「%1」、D± 用「%2」标）").arg(pSrc->strName, def.vecPositions.at(nD).strName);
+            } else {
+                strHow = QCoreApplication::translate("AsmWizardModel", "未做（眼在手上：用「%1」标）").arg(pSrc->strName);
+            }
+            // 20261014 ZJH 生产用途：有对象写对象、有目标写目标；只拍料的写料（读目标那份）
+            QVector<assembly::AsmRole> vecUse;
+            if (hasRole(strCam, assembly::AsmRole::Target)) vecUse << assembly::AsmRole::Target;
+            if (bHasObject) vecUse << assembly::AsmRole::Object;
+            const bool bPartOnly = vecUse.isEmpty() && hasRole(strCam, assembly::AsmRole::Part);   // 20261014 ZJH 只拍料
+            if (bPartOnly) vecUse << assembly::AsmRole::Part;
+            for (const assembly::AsmRole eUse : vecUse) {
+                AsmWizardCalibRow r;   // 20261014 ZJH 这一行
+                r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(eUse));
+                const AsmWizardCalibKey* pK = have(strCam, eUse == assembly::AsmRole::Part ? assembly::AsmRole::Target : eUse);   // 20261014 ZJH 料读目标那份
+                r.bDone = pK != nullptr;
+                r.bCanCalib = bCan;
+                r.strStatus = pK ? doneText(*pK) : strHow;
+                if (bCan) {
+                    bAnyObject = true;
+                    bAllObjectDone = bAllObjectDone && r.bDone;
+                    fillBase(def, strCam, &r);   // 20261014 ZJH 基准位挂在九宫格看的那个位置上
+                }
+                noteStale(strCam, eUse == assembly::AsmRole::Part ? assembly::AsmRole::Target : eUse, &r);   // 20261014 ZJH Q10b 评审 B-S1
+                if (eMount == assembly::AsmMount::FollowRot) {   // 20261014 ZJH Q10b 评审 B-M3：眼在手上的相机记下（手眼标定那一行用）
+                    if (!lstRotCams.contains(strCam)) lstRotCams << strCam;
+                    bRotAllDone = bRotAllDone && r.bDone;
+                }
+                rows.push_back(r);
+            }
+            continue;   // 20261014 ZJH 固定相机的说法不适用
+        }
         if (hasRole(strCam, assembly::AsmRole::Target)) {
             AsmWizardCalibRow r;                                                     // 20261011 ZJH 目标行
             r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(assembly::AsmRole::Target));
             const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Target);   // 20261011 ZJH 标过没有
-            if (!bHasObject) {
-                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到——要标定板（Q9 / Q10）
+            if (!bHasObject && bHasCalibPos) {
+                // 20261012 ZJH Q9b-T3 只拍目标、有标定点：动作 6 走位让平台 / 机械手带标定点的 Mark 进视野标它（存成目标那份）
+                bAnyObject = true;
+                r.bDone = pK != nullptr;
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做（用标定点标：平台 / 机械手带 Mark 进这台相机的视野）");
+                bAllObjectDone = bAllObjectDone && r.bDone;
+                fillBase(def, strCam, &r);   // 20261012 ZJH 基准位挂在标定点上
+            } else if (!bHasObject) {
+                // 20261011 ZJH 只拍目标：动作 6 走位看的是对象 Mark，这台相机看不到。20261012 ZJH Q9b-T3 改说加标定点
                 r.bCanCalib = false;
                 r.bDone = pK != nullptr;   // 20261011 ZJH 以前别的办法标过就照实说
-                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标，要用标定板标定（Q9 / Q10 提供）");
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍目标——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）");
             } else if (pK) {
                 r.bDone = true;            // 20261011 ZJH 随对象标过
                 r.strStatus = doneText(*pK);
             } else {
                 r.strStatus = QCoreApplication::translate("AsmWizardModel", "未做（随对象一起标）");
             }
+            noteStale(strCam, assembly::AsmRole::Target, &r);   // 20261014 ZJH Q10b 评审 B-S1
+            rows.push_back(r);
+        }
+        // 20261013 ZJH Q9c-T6 只拍料（没有目标 / 对象位置）的相机：一行「料」——标定点标（存目标那份，料读它）；没有标定点标不了
+        if (hasRole(strCam, assembly::AsmRole::Part) && !bHasObject && !hasRole(strCam, assembly::AsmRole::Target)) {
+            AsmWizardCalibRow r;   // 20261013 ZJH 料行
+            r.strTitle = QCoreApplication::translate("AsmWizardModel", "%1 · %2").arg(strCam, roleWord(assembly::AsmRole::Part));
+            const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Target);   // 20261013 ZJH 料读目标那份
+            r.bDone = pK != nullptr;
+            if (bHasCalibPos) {
+                bAnyObject = true;
+                r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做（用标定点标：平台 / 机械手带 Mark 进这台相机的视野）");
+                bAllObjectDone = bAllObjectDone && r.bDone;
+                fillBase(def, strCam, &r);   // 20261013 ZJH 基准位挂在标定点上
+            } else {
+                r.bCanCalib = false;
+                r.strStatus = pK ? doneText(*pK)
+                                 : QCoreApplication::translate("AsmWizardModel", "不能这样标：这台相机只拍料——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）");
+            }
+            noteStale(strCam, assembly::AsmRole::Target, &r);   // 20261014 ZJH Q10b 评审 B-S1
             rows.push_back(r);
         }
         if (bHasObject) {
@@ -309,7 +964,13 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
             const AsmWizardCalibKey* pK = have(strCam, assembly::AsmRole::Object);   // 20261011 ZJH 标过没有
             r.bDone = pK != nullptr;
             r.strStatus = pK ? doneText(*pK) : QCoreApplication::translate("AsmWizardModel", "未做");
+            // 20261013 ZJH Q9b 评审 B-I3：这台相机有标定点时，标定来源静默换成了它——写明（对象位置的 Mark 不参与）
+            if (const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam); pSrc && pSrc->eRole == assembly::AsmRole::Calib) {
+                r.strStatus += QCoreApplication::translate("AsmWizardModel", "（用标定点「%1」标）").arg(pSrc->strName);
+            }
             bAllObjectDone = bAllObjectDone && r.bDone;
+            fillBase(def, strCam, &r);   // 20261012 ZJH Q9b-T3 基准位挂在标定用的位置上（标定点优先）
+            noteStale(strCam, assembly::AsmRole::Object, &r);   // 20261014 ZJH Q10b 评审 B-S1
             rows.push_back(r);
         }
     }
@@ -319,11 +980,22 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     rot.bDone = bAnyObject && bAllObjectDone;
     rot.strStatus = rot.bDone ? QCoreApplication::translate("AsmWizardModel", "已出（随平台标定）") : QCoreApplication::translate("AsmWizardModel", "未做（随平台标定一起出）");
     rows.push_back(rot);
-    // 20261011 ZJH 手眼标定：机械手平台才有（Q9）
+    // 20261011 ZJH 手眼标定。20261012 ZJH Q9a 评审 B-M8：Q9a 之后平台可以就是机械手，原来「机械手平台才有」自相矛盾——改说 Q9b 提供
     AsmWizardCalibRow he;
     he.strTitle = QCoreApplication::translate("AsmWizardModel", "手眼标定");
     he.bCanCalib = false;
-    he.strStatus = QCoreApplication::translate("AsmWizardModel", "机械手平台才有：Q9 提供");
+    // 20261012 ZJH Q9b-T3 眼在手外的手眼标定就是上面的平台标定（机械手平台用读回轴位拟合）；眼在手上在 Q10（裁定 Q9b-R1）。
+    // 20261013 ZJH Q9b 评审 B-M6：给现场看的字不写路线代号
+    // 20261014 ZJH Q10b-T6 眼在手上已能标：第 1 步把那台相机的安装方式选「眼在手上」
+    // 20261014 ZJH Q10b 评审 B-M3：有眼在手上的相机时点名它们（它们那几行就是手眼标定，标过算做了）；没有时说怎么选
+    if (!lstRotCams.isEmpty()) {
+        he.bDone = bRotAllDone;
+        he.strStatus = QCoreApplication::translate("AsmWizardModel", "眼在手上（%1）：上面这几台相机的标定就是手眼标定（手眼偏置 = 标定里的 B，按世界里固定的 Mark 标）；"
+                                                                     "眼在手外的相机：上面的标定就是手眼标定")
+                           .arg(lstRotCams.join(QCoreApplication::translate("AsmWizardModel", "、")));
+    } else {
+        he.strStatus = QCoreApplication::translate("AsmWizardModel", "眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上：第 1 步把那台相机的安装选「眼在手上」，上面的标定看世界里固定的 Mark");
+    }
     rows.push_back(he);
     return rows;   // 20261011 ZJH 交回
 }
@@ -334,10 +1006,83 @@ bool AsmWizardModel::canFinish(QString* pWhy) const {
     return true;   // 20261011 ZJH 可以完成
 }
 
+bool AsmWizardModel::setCalibBase(const QString& strPosition, const align::Axis3& axis) {
+    for (assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.strName != strPosition) continue;   // 20261012 ZJH 别的位置
+        p.bCalibBase = true;                      // 20261012 ZJH 设上
+        p.axisCalibBase = axis;
+        return true;                              // 20261012 ZJH 改了
+    }
+    return false;   // 20261012 ZJH 没有这个位置
+}
+
+bool AsmWizardModel::clearCalibBase(const QString& strPosition) {
+    for (assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.strName != strPosition) continue;   // 20261012 ZJH 别的位置
+        p.bCalibBase = false;                     // 20261012 ZJH 回到共用当前位姿
+        p.axisCalibBase = align::Axis3{};
+        return true;                              // 20261012 ZJH 改了
+    }
+    return false;   // 20261012 ZJH 没有这个位置
+}
+
+QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const {
+    if (nRow < 0 || nRow >= m_def.vecPositions.size()) return QString();   // 20261013 ZJH 越界
+    const QString strNow = m_def.vecPositions.at(nRow).strName;           // 20261013 ZJH 现在的名字
+    // 20261013 ZJH 缺省名字的样子（数据，不译）：目标N / 对象N / 标定点k / 位置k；20261013 ZJH Q9c-T6 加料k
+    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|料|位置)\\d+$"));   // i18n: skip（位置名是数据）
+    if (!s_reDefault.match(strNow).hasMatch()) return QString();          // 20261013 ZJH 用户起过的名字：不动
+    auto taken = [this, nRow](const QString& str) {
+        for (int i = 0; i < m_def.vecPositions.size(); ++i) {
+            if (i != nRow && m_def.vecPositions.at(i).strName == str) return true;   // 20261013 ZJH 别的行占着
+        }
+        return false;
+    };
+    QString strNew;   // 20261013 ZJH 新名字
+    if (eRole == assembly::AsmRole::Calib) {
+        for (int k = 1;; ++k) {   // 20261013 ZJH 「标定点k」第一个空着的
+            strNew = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
+            if (!taken(strNew)) break;
+        }
+    } else if (eRole == assembly::AsmRole::Part) {
+        // 20261013 ZJH Q9c-T6 料：「料k」（k = Mark 序号）；占了用「位置k」
+        strNew = QStringLiteral("料%1").arg(nPoint);   // i18n: skip（位置名是数据）
+        for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
+    } else {
+        strNew = (eRole == assembly::AsmRole::Target ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(nPoint);   // i18n: skip（位置名是数据）
+        for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
+    }
+    return strNew == strNow ? QString() : strNew;   // 20261013 ZJH 没变：交回空
+}
+
 assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
+    // 20261012 ZJH Q9b-T3 按现有的目标 / 对象行推算（标定点不配对，不占「两行一个点」的位子）
+    (void)nIndex;      // 20261012 ZJH 加在表尾（下标只用来认「第几行」，推算看现有行）
+    // 20261013 ZJH Q9c-T6 只拾取：加的是料（下一个空着的 Mark 序号）；两个都有了加标定点（料盘相机要靠它标）
+    if (!m_def.hasCore()) {
+        const int nMark = assembly::asmPairPoint(m_def, -1, assembly::AsmRole::Part);   // 20261013 ZJH 第一个没用的序号（都用了给 2）
+        const bool bBoth = std::count_if(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(),
+                                         [](const assembly::AsmPosition& q) { return q.eRole == assembly::AsmRole::Part; }) >= assembly::kAsmMaxPartMarks;
+        if (!bBoth) return partRow(nMark);
+        assembly::AsmPosition c = partRow(1);   // 20261013 ZJH 借料的相机挑法；改成标定点
+        c.eRole = assembly::AsmRole::Calib;
+        c.nPoint = 0;
+        for (const assembly::AsmPosition& q : m_def.vecPositions) {   // 20261013 ZJH 标定点放在料盘相机上
+            if (q.eRole == assembly::AsmRole::Part) { c.strCamera = q.strCamera; break; }
+        }
+        for (int k = 1;; ++k) {   // 20261013 ZJH 「标定点k」第一个空着的
+            c.strName = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
+            if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&c](const assembly::AsmPosition& q) { return q.strName == c.strName; })) break;
+        }
+        return c;
+    }
+    int nPaired = 0;   // 20261012 ZJH 目标 / 对象行数（20261013 ZJH Q9c-T6 料也不算：它的点号是 Mark 序号）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole == assembly::AsmRole::Target || q.eRole == assembly::AsmRole::Object) ++nPaired;
+    }
     assembly::AsmPosition p;                                                           // 20261011 ZJH 新行
-    p.nPoint = std::min(nIndex / 2 + 1, assembly::kAsmMaxPoints);                       // 20261011 ZJH 两行一个点
-    p.eRole = nIndex % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object;  // 20261011 ZJH 先目标后对象
+    p.nPoint = std::min(nPaired / 2 + 1, assembly::kAsmMaxPoints);                      // 20261011 ZJH 两行一个点
+    p.eRole = nPaired % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; // 20261011 ZJH 先目标后对象
     // 20261011 ZJH 名字：「目标N」/「对象N」；表里已有（用户改过名）就用「位置k」第一个空着的
     auto taken = [this](const QString& str) {
         return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&str](const assembly::AsmPosition& q) { return q.strName == str; });

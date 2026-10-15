@@ -42,6 +42,8 @@ add_library(quartz_abi SHARED
     ${QZ_FOUNDATION_DIR}/Logger.cpp
     ${QZ_FOUNDATION_DIR}/Audit.cpp   # 20260915 ZJH M8-T1：审计上下文，与 Logger 同一份进程唯一状态
     ${QZ_FOUNDATION_DIR}/Watchdog.cpp
+    # 20261014 ZJH Q12a-T1：延迟探针的开关与键表也是进程唯一状态（链路上的打点分布在相机、工位、端口几处，必须共用一份）
+    ${QZ_FOUNDATION_DIR}/LatencyProbe.cpp
     ${QZ_FOUNDATION_DIR}/CrashGuard.cpp
     ${QZ_FOUNDATION_DIR}/WorkerHost.cpp
     # 20260913 ZJH A4-T2 SIMD 三档运行时分发。放进 abi.dll 而不是 quartz_foundation 静态库，

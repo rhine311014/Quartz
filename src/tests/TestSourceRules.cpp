@@ -333,3 +333,104 @@ TEST_CASE("源码规则 规范审查 P1-4: 注释里不写本项目文件的「�
     INFO("注释里的本项目文件行号引用（改成引用符号名）：\n", lstHits.join(QLatin1Char('\n')).toStdString());
     CHECK(lstHits.isEmpty());
 }
+
+// 20261012 ZJH Q7 评审 B-T8：组合根给装配钩子（AssemblyHooks）的每一个成员都接上了——漏接一个，真机上那颗按钮永远灰着，
+// 界面子进程用例自带钩子照不出
+TEST_CASE("源码规则 Q7 评审 B-T8: 组合根接上了装配钩子的每一个成员") {
+    QFile fH(srcRoot() + QStringLiteral("/09界面/装配/AssemblyHooks.h"));
+    REQUIRE(fH.open(QIODevice::ReadOnly));
+    const QString strH = QString::fromUtf8(fH.readAll());
+    QFile fM(srcRoot() + QStringLiteral("/10应用/main.cpp"));
+    REQUIRE(fM.open(QIODevice::ReadOnly));
+    const QString strM = QString::fromUtf8(fM.readAll());
+    const qsizetype nBeg = strH.indexOf(QStringLiteral("struct AssemblyHooks"));   // 20261012 ZJH 钩子结构体
+    REQUIRE(nBeg >= 0);
+    const qsizetype nEnd = strH.indexOf(QStringLiteral("};"), nBeg);               // 20261012 ZJH 它的结尾（里面没有嵌套的大括号）
+    REQUIRE(nEnd > nBeg);
+    const QString strBody = strH.mid(nBeg, nEnd - nBeg);
+    const QRegularExpression re(QStringLiteral(R"re(\b(fn[A-Za-z0-9_]+)\s*;)re"));   // 20261012 ZJH 成员：「fnXxx;」
+    QStringList lstMembers;
+    for (QRegularExpressionMatchIterator it = re.globalMatch(strBody); it.hasNext();) lstMembers << it.next().captured(1);
+    REQUIRE(lstMembers.size() >= 12);
+    for (const QString& strMember : lstMembers) {
+        INFO(strMember.toStdString());
+        CHECK(strM.contains(QStringLiteral("asmHooks.") + strMember + QStringLiteral(" =")));
+    }
+}
+
+// 20261014 ZJH Q12a-T3 C1（裁定 Q12a-R10）：起程序就退出 Windows 节能调度——GUI（main.cpp）与无头（HeadlessRunner.cpp）两条启动路都在日志起来
+// （Logger::instance().start）之后调了 applyStartupPowerThrottling（它返回一句日志要记下来）；Q12a 评审 A-m3 起 main.cpp 的非界面分支（评估、FFT 优化）
+// 在进无头之前也调一次（结论打到标准输出）。组合根没有用例跑得到，靠源码核
+TEST_CASE("source rule Q12a-T3: every startup path opts out of Windows power throttling, after the logger where there is one") {
+    for (const QString& strRel : {QStringLiteral("10应用/main.cpp"), QStringLiteral("10应用/HeadlessRunner.cpp")}) {
+        INFO(strRel.toStdString());
+        QFile f(srcRoot() + QLatin1Char('/') + strRel);   // 20261014 ZJH 组合根源文件
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QString strSrc = QString::fromUtf8(f.readAll());
+        const qsizetype nLogger = strSrc.indexOf(QStringLiteral("Logger::instance().start("));   // 20261014 ZJH 日志起来（main.cpp 里是 GUI 路径那一处）
+        REQUIRE(nLogger >= 0);
+        CHECK(strSrc.indexOf(QStringLiteral("applyStartupPowerThrottling("), nLogger) > nLogger);   // 20261014 ZJH 日志起来之后有一处
+    }
+    QFile fMain(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261014 ZJH 非界面分支
+    REQUIRE(fMain.open(QIODevice::ReadOnly));
+    const QString strMain = QString::fromUtf8(fMain.readAll());
+    const qsizetype nHeadless = strMain.indexOf(QStringLiteral("HeadlessRunner::run("));   // 20261014 ZJH 进无头
+    REQUIRE(nHeadless >= 0);
+    const qsizetype nFirstQos = strMain.indexOf(QStringLiteral("applyStartupPowerThrottling("));   // 20261014 ZJH 第一处调用
+    CHECK(nFirstQos >= 0);
+    CHECK(nFirstQos < nHeadless);   // 20261014 ZJH 评估、FFT 优化走的非界面分支在进无头之前就设了
+}
+
+// 20261015 ZJH Q13a 评审 B-V33：产线的生命周期只在产线运行时里改——main 的步骤必须是 makeLineSteps 造的那一份（用例测的就是它），
+// 不得绕过运行时直接起装配器、直接给换型管理器接停 / 装 / 起，各条重装路都按策略表取策略、出错进报警台账。组合根没有用例跑得到，靠源码核
+TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and starts nothing behind the line runtime's back") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261015 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    // 20261015 ZJH 只扫代码：注释里讲历史时会提到旧的 assembleAndStart / ReassemblePolicy::Run（不算违规）
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;
+    CHECK(strSrc.count(QStringLiteral("makeLineSteps(")) == 1);                  // 20261015 ZJH 一份步骤
+    CHECK_FALSE(strSrc.contains(QStringLiteral("assembler.startAll(")));        // 20261015 ZJH 不直接起装配器
+    CHECK_FALSE(strSrc.contains(QStringLiteral("recipeMgr.setAssembler(")));    // 20261015 ZJH 换型的停 / 装 / 起由运行时接（attachRecipeManager）
+    CHECK_FALSE(strSrc.contains(QStringLiteral("assembleAndStart")));           // 20261015 ZJH 旧的启停编排不复活
+    CHECK(strSrc.contains(QStringLiteral("attachRecipeManager(")));
+    // 20261015 ZJH 每条重装路都按策略表（B-V32）取策略
+    const qsizetype nCalls = strSrc.count(QStringLiteral("lineRt.reassemble(")) + strSrc.count(QStringLiteral("lineRt.reassembleWhenIdle("));
+    CHECK(nCalls >= 8);
+    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);
+    CHECK_FALSE(strSrc.contains(QStringLiteral("ReassemblePolicy::")));         // 20261015 ZJH 不在 main 里手写策略
+    // 20261015 ZJH 出错进报警台账
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));
+}
+
+// 20261015 ZJH Q13b 评审 B-I6：组合根的 Q13b 接线没有用例跑得到，靠源码核——开机候选顺序、装不上退回临时空方案（打标记、清路径、一步进出错 0x2202）、
+// 从机关掉 2 / 3（角色按候选文件认）、B+18 / B+20 的来源与扫描后推送、换型预检与启动配置、本机告警进报警台账、临时空方案换型前不存
+TEST_CASE("source rule Q13b: main resolves the boot recipe in order, falls back to a marked placeholder that boots into error, and wires the recipe commands") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261015 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261015 ZJH 只扫代码（注释、字符串换成空格）
+    // 20261015 ZJH 开机候选：--solution → 缺省 / 上次 → recipes/default.json（按出现顺序）
+    const qsizetype nOpt = strSrc.indexOf(QStringLiteral("!opt.strSolution.isEmpty() ? opt.strSolution"));
+    const qsizetype nResolve = strSrc.indexOf(QStringLiteral("resolveStartupRecipe("));
+    const qsizetype nDefault = strSrc.indexOf(QStringLiteral("strBootCandidate = quartz::vision::Solution::defaultPath()"));
+    REQUIRE(nOpt >= 0);
+    CHECK(nResolve > nOpt);
+    CHECK(nDefault > nResolve);
+    // 20261015 ZJH 装不上：打「临时空方案」标记（A-C2）、清路径（B+18 报 0）、一步进出错（A-M2）
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::markBootFallback(solution)")));
+    CHECK(strSrc.contains(QStringLiteral("strSolutionPath.clear()")));
+    CHECK(strSrc.contains(QStringLiteral("lineRt.bootIntoError(strBootProblem, quartz::vision::linecode::kRecipeLoadFailed)")));
+    CHECK_FALSE(strSrc.contains(QStringLiteral("raiseStartupError")));
+    // 20261015 ZJH 角色按候选文件认（A-M8）；从机关掉 2 / 3（写成 bIsSlave 就是每台主机都回 0x2205）
+    CHECK(strSrc.contains(QStringLiteral("peekSolutionLink(strSolutionPath")));
+    CHECK(strSrc.contains(QStringLiteral("fromJson(linkForRole")));
+    CHECK(strSrc.contains(QStringLiteral("lineRt.setRecipeCommandsAvailable(!bIsSlave")));
+    // 20261015 ZJH B+18 = 已准备的配方号（卸载 / 停机 0）；B+20 = 配方数，每次扫描后推
+    CHECK(strSrc.contains(QStringLiteral("lineRt.preparedRecipeNo()")));
+    CHECK(strSrc.contains(QStringLiteral("pMgrForCtl->recipeCount()")));
+    CHECK(strSrc.contains(QStringLiteral("RecipeManager::catalogChanged, &lineCtl")));
+    // 20261015 ZJH 换型预检与启动配置；PLC 准备没成的本机告警；临时空方案换型前不存
+    CHECK(strSrc.contains(QStringLiteral("recipeMgr.setPrecheck(")));
+    CHECK(strSrc.contains(QStringLiteral("recipeMgr.setStartupStore(strRecipeStartupStore)")));
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::warningRaised, &alarmCenter")));
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::isBootFallback(solution)")));
+}

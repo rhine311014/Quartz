@@ -10,6 +10,8 @@
 class QContextMenuEvent;   // 20260915 ZJH M8-T3 第二刀：右键菜单
 class QLabel;
 
+class QToolButton;   // 20261011 ZJH Q3-T6「改模板」
+
 namespace quartz::ui {
 
 // 20260907 ZJH U1-c Task 2（简报 §Produces，设计 §2.1/§6.1）：多工位网格里的一格——顶部 22px 状态条
@@ -32,11 +34,16 @@ public:
     void setPartNo(quint64 nPartNo);                    // 0 显示「—」（与 VerdictBlock 件号 0 的既有约定一致）
     void setVerdict(VerdictBlock::Verdict verdict);      // 迷你判定块：Ok 绿 / Ng 红 / None「--」灰（colorTextDim 底）
     void setSelected(bool bSelected);                    // 2 px colorSelected 外框，否则 1 px colorBorder
+    // 20261011 ZJH Q3-T6 现场改模板：标题条右侧一颗「改模板」（QToolButton，没有 80 px 下限）；这个工位有模板条目时宿主让它露
+    void setTemplateButtonVisible(bool bVisible);
+    bool templateButtonVisible() const;
+    QToolButton* templateButton() const { return m_pBtnTpl; }
 
 signals:
     void clicked(const QString& strStation);
     void doubleClicked(const QString& strStation);
     void popOutRequested(const QString& strStation);   // 20260915 ZJH M8-T3 第二刀（U-15）：右键菜单「弹出到独立窗口」
+    void templateEditRequested(const QString& strStation);   // 20261011 ZJH Q3-T6 点了「改模板」
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;                 // 自绘整格底色 + 外框
@@ -64,6 +71,7 @@ private:
     QPointer<ElidedChip> m_pChipReadout;
     VerdictBlock::Verdict m_verdict = VerdictBlock::Verdict::None;   // 20260907 ZJH 缺省 None：构造完、第一条记录到达前是"有格但没判定"的状态，同 VerdictBlock 缺省语义
     bool        m_bSelected  = false;
+    QToolButton* m_pBtnTpl   = nullptr;       // 20261011 ZJH Q3-T6「改模板」（缺省藏着）
 };
 
 }

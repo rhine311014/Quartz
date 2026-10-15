@@ -96,7 +96,11 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 
 测试通过的判据是脚本末行打印的 `RESULT total=122 passed=122 failed=0`，不是退出码。过滤器一条都没匹配上时脚本打印 `NO TESTS MATCHED` 并以 4 退出，不会拿 `total=0` 冒充全绿。
 
-无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式弹框报同一条并退出 4）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
+无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式不退出：产线进出错态、报警台账记原因、顶栏按钮变「复位」，Q13a 起）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败（界面模式不退出：退回临时空方案（不存盘）、产线进出错态，Q13b 起）。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
+
+产线控制块（PLC 远程启停、复位、停机，Q13a 起）：本机配置 `config/line_control.json`（不随配方走），没有这个文件就不启用、界面照常直接控制；启用后界面的启停、换型、进调机要先「接管产线」。字段、命令码、握手、错误码与和 MERLIC 的差异见 [`docs/reference/line-control-block.md`](docs/reference/line-control-block.md)。
+
+缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。
 
 生成本机 FFT 优化数据：`build\Debug\quartz.exe --optimize-fft=宽x高[,宽x高] [--root <目录>]`，逐个图幅跑 `optimize_rft_speed`（每个图幅几秒），写进 `<root>/config/halcon_fft_optimization.dat` 后退出（0 = 成功；1 = 参数错或生成失败）。之后每次启动自动读，表面纹理节点的 FFT 模式在大图上快 16–20%。每台机器生成一次，换机器或升级 HALCON 后重新生成。部署前必读 [`docs/部署红线-HALCON.md`](docs/部署红线-HALCON.md)（加密狗机器必须装 CodeMeter Runtime、任何 HALCON 线程不许实时优先级、授权到期提示等）；29 门讲义精读的结论与落地情况见 [`docs/HALCON讲义精读汇总-2026-09-29.md`](docs/HALCON讲义精读汇总-2026-09-29.md)。
 

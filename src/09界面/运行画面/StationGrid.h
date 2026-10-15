@@ -2,6 +2,7 @@
 #include "RecordView.h"     // 20260907 ZJH showRecord() 的引用参数（同 HalconView.h 的既有做法：轻量结构，直接 include 而非前置声明）
 #include "VerdictBlock.h"   // 20260907 ZJH 只借用 VerdictBlock::Verdict 枚举
 #include <QMap>
+#include <QSet>      // 20261011 ZJH Q3-T6：露「改模板」的工位集合
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -46,6 +47,11 @@ public:
     int  pageCount() const;
     int  pageOfStation(const QString& strStation) const;   // 不在表里返回 -1
     QStringList currentPageStations() const;
+    QStringList stations() const { return m_lstStations; }   // 20261011 ZJH Q3-T5：全部工位（跨页；用例核生产网格摆了哪些）
+    // 20261011 ZJH Q3-T6 现场改模板：这些工位的格子露「改模板」（其余藏）；用例读 / 按
+    void setTemplateStations(const QSet<QString>& setStations);
+    bool templateButtonShown(const QString& strStation) const;
+    bool clickTemplateButton(const QString& strStation);
     void showRecord(const QString& strStation, const RecordView& v);           // 喂对应格；未知工位静默忽略
     void setVerdict(const QString& strStation, VerdictBlock::Verdict verdict);
     void setPartNo(const QString& strStation, quint64 nPartNo);
@@ -71,6 +77,7 @@ signals:
     // 原来的 overflow（超过 9 个只铺前 9 个）随分页一起删了
     void pageChanged(int nPage, int nPageCount);
     void tilePopOutRequested(const QString& strStation);   // 20260915 ZJH 某格右键「弹出到独立窗口」，原样转发
+    void tileTemplateEditRequested(const QString& strStation);   // 20261011 ZJH Q3-T6 某格点了「改模板」，原样转发
     void showAllRequested();   // 20261007 ZJH P2-5b 用户点了过滤条上的「显示全部」（过滤已清；外层据此把 FCPI 的当前索引回 0）
 
 private:
@@ -96,6 +103,7 @@ private:
     QPushButton*                 m_pBtnPrev = nullptr;
     QPushButton*                 m_pBtnNext = nullptr;
     QStringList                  m_lstFilter;              // 20261007 ZJH P2-5b 只显示这些（空 = 全部）
+    QSet<QString>                m_setTplStations;         // 20261011 ZJH Q3-T6 露「改模板」的工位（重建格子时照它摆）
     QWidget*                     m_pFilterBar = nullptr;   // 20261007 ZJH P2-5b 过滤条（滤着才显示）
     ElidedChip*                  m_pLblFilter = nullptr;   // 20261007 ZJH P2-5b 「只显示 …」（运行时文字：会让路的标签，不撑宽窗口）
     QVBoxLayout*                 m_pOuter = nullptr;       // 20261007 ZJH P2-5b 外层竖排（挂提示条用）

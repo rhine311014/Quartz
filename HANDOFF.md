@@ -1,6 +1,32 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-11 18:16
+> 保存时间: 2026-10-15 23:20
+> 触发原因（最新）: 里程碑——Q13d 单次运行与结果记录全部完成（T1–T8 + 整分支评审修正：严重 1、重要 6 + 变异 87 处 82 红 5 处写成取舍），收尾提交即本节所在提交；用户 10-15 20:5x 选「先把 Q13d 做完再一起合、不推送」——之后 Q3–Q13d 本地 --no-ff 合进 main（不推送）。下一步 Q13e 数字 I/O 与跨机。见第 0000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q13c 开放参数与结果全部完成（T1–T5 + 整分支评审修正 + 变异 124 处全红），收尾提交即本节所在提交，叠在 Q13b 之上、未合 main；下一步 Q13d 单次运行与结果记录（同一工作树；设计 / 计划 / 取舍初稿 / ADR 0030 已起草、不在本提交里）。见第 000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q13b 配方编号与远程换型全部完成（T1–T5 + 整分支评审修正 + 变异 55 处 54 红 1 处等价），收尾提交即本节所在提交，叠在 Q13a 之上、未合 main；下一步 Q13c 开放参数与结果（同一工作树；设计 / 计划 / ADR 0029 / 方案接口纯逻辑已起草、未进构建）。见第 00000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q13a 产线运行时与产线控制块（生命周期收口、PLC 远程启停复位停机、接管）全部完成（T1–T6 + 整分支评审修正 + 收尾补上线补推），收尾提交即本节所在提交，叠在 Q12c 之上、未合 main；下一步 Q13b 配方编号与远程换型（同一工作树）。见第 0000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q12c 界面线程卸载（模板状态后台读 + 清单缓存、版本清单按路径加锁、训练写候选与存图后台写；选条目读图量完不做）全部完成（T1–T6 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q12b 之上、未合 main；Q12 三段全部完成，下一步 Q13 运行时与流程集成（新工作树）。见第 000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q12b 流程内两支并行（先量收益上限：只因门槛 1 不过，引擎保持串行；现成路是相机扇出）全部完成（T1–T4 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q12a 之上、未合 main；下一步 Q12c（同一工作树）。见第 00000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q12a 采集尾巴与触发延迟（延迟探针、采集线程门铃改内核事件、起程序就退出节能调度、锁页内存 / 零拷贝 / 绑核按数据不做）全部完成（T1–T5 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q11b 分支上、未合 main；下一步 Q12b（同一工作树）。见第 0000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q11b 运动插件（按轴的 C 边界、运动设备、运动输出「运动插件」、设备窗口运动页）全部完成（T1–T6 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q11a 分支上、未合 main；下一步 Q12 性能 PoC。见第 000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q11a 运动输出适配器（契约、构型守卫、周期交换）全部完成（T1–T5 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q10c 分支上、未合 main；下一步 Q11b 运动插件。见第 00000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q10c 采集序列全部完成（T1–T5 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q10b 分支上、未合 main；下一步 Q11 运动输出适配器。见第 0000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q10b 随动安装与眼在手上全部完成（T1–T7 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q10a 分支上、未合 main；下一步 Q10c 采集序列。见第 000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍全部完成（T1–T7 + 整分支评审修正，收尾提交即本节所在提交），叠在 Q9c 分支上、未合 main；下一步 Q10b（随动安装与眼在手上）。见第 00000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q10a 多相机同步采集与节拍开工（工作树 q10a-sync-capture，从 Q9c 收尾 b711bb5 开）。见第 00000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装引导全部完成（T1–T7 + 整分支评审修正两批 a8da5f5 / 收尾提交），叠在 Q9b 分支上、未合 main；下一步 Q10a（同步采集与节拍）。见第 0000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q9c 评审修正第 1 批（内核：A 线全部 + B-S2 内核侧）完成并提交，全量 3383 / 3383；第 2 批（界面）补丁已写好待打。见第 0000000000000000000000000000 节「进度」「下一步」。
+> 触发原因（最新）: 用户 10-13 08:04「暂停所有计划保存进度」「暂停所有 agent」——Q9c 停在 T6b（补丁在工作区未提交、变异 34/38 全红、N3–N6 没跑），后台变异已停、无残留进程、源码已还原。见第 0000000000000000000000000000 节「进度」「下一步」。
+> 触发原因（最新）: 里程碑——Q9c 拾取 / 贴装开工（工作树 q9c-pick-place，从 Q9b 收尾 2d13f89 开）。见第 0000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q9b 全部完成（T1–T7 + 整分支评审修正两批：B 线 1 严重、A / B 线 7 重要、12 次要修掉），叠在 Q9a 分支上、未合 main；下一步 Q9c 拾取 / 贴装。见第 000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q9a 机械手作为运控平台全部完成（T1–T5 + 整分支评审修正三批 b6a0a2f / 71cfe23 / 收尾：A 线 8 重要 + B 线 1 严重 3 重要修掉，全量两遍 3255 / 3255），叠在 Q8 分支上、未合 main；下一步 Q9b（眼在手外标定完善、体检手眼反向验证、运动输出增量口径）。见第 00000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q8 机台示意全部完成（T1–T6 + 整分支评审修正三批：A 线 3 重要（仿真图幅、外形按内容命名、machine 段宽读）、B 线 4 重要（被拒回读与报错位置、滚轮误改、内半径 / 外半径、用例走真控件）全部修掉），叠在 Q7 分支上、还没合进 main；下一步 Q9 机械手（拆成 Q9a / Q9b）。见第 0000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q7 贴后复检闭环（EWMA 偏置）全部完成（T1–T6 + 整分支评审修正三批：A 线 3 重要（全流程的复检在贴合之前 → 瞄准令牌；施加时截总量；标定指纹）、B 线 4 重要（散点量程、检查器说明、术语「残差」符号、清零两步确认）全部修掉），叠在 Q6 分支上、还没合进 main；下一步 Q8 机台示意。见第 000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q6 精度体检全部完成（T1–T8 + 整分支评审修正三批 54f3f4c / aa15fb4 / ea63495 + 收尾）：B 线 2 严重（目标位置走位三步假通过 / 假超差、走平台绕过防撞限位）与重要 A 4 / B 5 全部修掉，收尾闸门全绿（全目标干净重建 0 警告 0 错误、全量两遍 3083/3083 ×2、i18n 6958/0/0、节点健康 8 PASS）；叠在 Q5 分支之上、还没合进 main（桌面会话写不了主检出）；下一步 Q7 复检与 EWMA。见第 00000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q5 easyTouch 取样与一键调优全部完成（T1–T8 + 整分支评审修正 e21261d / cabcf25 / 477d121（三批：算法、编辑器、向导与预览条宽度 B-11）），叠在 Q4 分支之上、还没合进 main（桌面会话写不了主检出）；下一步 Q6 精度体检。见第 0000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q4 平台运动学全部完成（T1–T8 + 整分支评审修正 1284747：合并后重要 6 + 次要 / 存疑 14 处修掉，全量两遍 2986/2986），叠在 Q3 分支之上、还没合进 main（桌面会话写不了主检出）；下一步 Q5 easyTouch。见第 000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q3 全部完成（T1–T7 + 整分支评审修正 e962a7c：1 严重 + 3 重要修掉，全量三遍 2933/2933）。VSCode 会话额度用尽后由桌面会话接手收尾；**本次没有合进 main**（桌面会话在自己的工作树里，写不了主检出），Q3 与之后的 Q 先叠在分支上，合并 main 等用户在主检出里点头再做。下一步 Q4（平台运动学）。见第 00000000000000000000 节。
+> 触发原因（最新）: 会话额度用尽、压缩失败过一次（20:21），留底——Q3（生产 A 面）T1–T7 已提交在 `worktree-q3-a-face`（从 main e23f4cd），评审前闸门全绿（干净重建 0 警告、全量 2932/2932、i18n 6461/0/0、节点健康 8 PASS）；整分支评审两位在跑。见第 00000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q2e 全部完成（T1–T8 + 整分支评审修正 e88b27a：2 严重 + 8 重要修掉，全量两遍 2914/2914），本地 --no-ff 合进 main（不推送），下一步 Q3（A 面）。见第 0000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q2d 全部完成（T1–T12 + 整分支评审修正两批 48c5f7e / 702a456：2 严重 + 7 重要 + 3 条由次要升重要修掉，全量两遍 2876/2876），本地 --no-ff 合进 main（不推送），下一步 Q2e（新建装配工位 4 步向导）。见第 000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q2c 全部完成（T1–T12 + 整分支评审修正三批 7da74b2 / 6c828f2 / 98775b7：2 严重 + 23 重要修掉，全量两遍 2818/2818），本地 --no-ff 合进 main（不推送），下一步 Q2d（条件「否则」路、跨工位触发、群组、新建装配工位 4 步向导）。见第 00000000000000000 节。
@@ -46,6 +72,402 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000000000000000000000000000000000000. Q13d 单次运行与结果记录——**全部完成（T1–T8 + 整分支评审修正）；随后 Q3–Q13d 一起本地合进 main（不推送）；下一步 Q13e**
+
+- 工作树 `.claude/worktrees/q13-runtime`、分支 `worktree-q13-runtime`（Q13c 收尾 `a420c8a` 之后接着做）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md`（R1–R13 + §7 实现与评审之后改定）、计划 `docs/superpowers/plans/2026-10-15-q13d-single-job-results.md`（T1–T8 + 实际差异）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q13d-rulings.md`（§1 变异与闸门、§2 取舍、§3 评审逐条）、ADR 0030、参考文档 `docs/reference/line-control-block.md`（地址表版本 2）、CONTEXT 7 条新术语。
+- 中途断过一次：15:24–15:59 写完 T1–T7 后会话中断（没记台账、T7 没构建）；20:5x 新会话接手（用户「把别处的进度并进来」→ 选「先把 Q13d 做完再一起合」），核了 d1–d6b 构建记录、补跑 T7 后做 T8。
+- 做了什么：
+  - 单次运行（PLC 4 / 运行态 chip「运行一次」）：只起装配器；参与工位（去掉装配 / 拍照位置 / 记录 / 对位位置工位）先全部上膛（新 `StationRunner::armTrigger`），按触发源只戳一次；各出一条记录并成一条结果 → 停 → 就绪。
+    进 72 回命令完成；停止等这一单（等的期间中止 / 停机 / 复位能抢先，`LineRuntime::busyBlocks`）、中止立即、超时出「失败」不进出错态。
+  - 作业号 / 结果号（进程内递增、重启归零）；结果汇集器 `LineResultHub`（单次一单一条、连续每条记录一条；分号与投收件箱同一把锁）。
+  - 控制块 v2：状态块 20 字（B+22 作业号、B+24 最近结果号、B+26 丢弃数、B+28 队列条数）；B+30 起结果区与迭代参数区（按 `line_control.json` 每类型预留个数排）；出队 / 自由运行；新码 0x2408 / 0x2409 / 0x2801 / 0x4210 / 0x4409。
+  - 迭代参数 = 工位运行器上粘住的会话覆盖：整组核、不钳；重装 / 换型自动恢复沿用。
+  - 评审（A 严重 1 / 重要 3，B 重要 4）全部修掉：换型没动产线就失败时作业丢失、结果号乱序投递、停止在等时中止被挡、区读写持续失败卡死心跳、一台相机多戳、迭代参数区预留不报警、一批缺的用例。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3850 / 3850（10 跳过）；i18n 已译 8193 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+- 已知代价 / 没做：单次运行每单起停一次相机（几百毫秒）；连续作业在进运行中时才开（起线那一刻的头一两条记录不进结果）；落库挪 Q15；数字 I/O 结果位与跨机挪 Q13e。
+- 人工验证要点（Q16 时）：运行态 chip →「运行一次」（只在就绪可点）→ 判定块留着这一单的结果；PLC 侧按参考文档 §7 写迭代参数区再发 4、看 B+24 变了发 10 读结果区；
+  对位位置工位、硬触发同步工位参与单次运行（变异 P04 / P06 没有自动用例）；单次运行中界面换型被拒（U02）。
+- 下一步：**Q13e 数字 I/O 与跨机**（台账 `.superpowers/sdd/2026-10-15-q13-runtime-recipe/` 的 Q13c 调研里已切出）。合并后从 main 开新工作树。
+
+## 000000000000000000000000000000000000000. Q13c 开放参数与结果——**全部完成（T1–T5 + 整分支评审修正），叠在 Q13b 之上、还没合进 main；下一步 Q13d**
+
+- 工作树 `.claude/worktrees/q13-runtime`、分支 `worktree-q13-runtime`（Q13b 收尾 `d14b858` 之后接着做）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md`（R1–R8 + §7 实现时改定 + §8 评审之后改定）、计划 `docs/superpowers/plans/2026-10-15-q13c-interface.md`（T1–T5 + 实际差异）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q13c-rulings.md`（§1 变异与闸门、§3 评审逐条）、ADR 0029、CONTEXT「开放参数 / 开放结果 / 位号」。
+- 做了什么：
+  - 开放标记挂在节点附加键 `expose` 上；一项 = 种类、引用、名字（全方案唯一）、类型（BOOL / INT / DINT / REAL / STRING32）、类型内位号（0–255、写死不前移）。方案接口 `SolutionInterface`（读写、收齐、核对、只拦新问题、分位号、起名、抄值）。
+  - 运行时：`RunRecord::vecExposed`；运行器构造时读清单、`Solution::setNodeExposes` → 回调 → 装配器热换（按运行器手上的流程筛）；超时记录带整份清单。
+  - 编辑器：工作区页签右键开放 / 取消、标记与工具流程角标；「配方参数和结果」页（两表、添加 ▾、删除、格里改名 / 改位号 / 改类型、值就地更新）；`LiveExposesCommand`（直写方案、后写者胜、撤销重做再核权限）。
+  - 评审（严重 0、重要 A 2 / B 6）全部修掉；变异 124 处全红（存活 8 处补用例；查出本地试跑值在草稿改名时认不出一处缺陷，抽 `localExposedValuesOf` 改正）。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3799 / 3799（10 跳过）；i18n 已译 8164 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+- 已知代价：远程工位、图像结果不能开放；位号由人管（PLC 地址表会有空位）；运行时不拦有问题的开放项（手改文件留下的撞位）——Q13d 的结果区装配时过滤并报警。
+- 人工验证要点（Q16 时）：调机态编辑器 → 工具工作区数值页签右键「设为配方参数」/ 结果页签「设为配方结果」→ 工具流程左栏「配方参数和结果」页看两表 → 格里改名、改位号（撞了拒）、改类型 → 跑一轮看结果值 → 删掉挂着开放项的工具看顶栏点名、撤销找回。
+- 下一步：**Q13d 单次运行与结果记录**（同一工作树）。已起草（不在本提交里）：设计 `docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md`（R1–R13）、
+  计划 `docs/superpowers/plans/2026-10-15-q13d-single-job-results.md`（T1–T8）、取舍初稿 `…-q13d-rulings.md`、ADR 0030 草稿。从 T1（`StationRunner` 会话覆盖）开工；用例名以 `Q13d` 开头。
+
+## 00000000000000000000000000000000000000. Q13b 配方编号与远程换型——**全部完成（T1–T5 + 整分支评审修正），叠在 Q13a 之上、还没合进 main；下一步 Q13c**
+
+- 工作树 `.claude/worktrees/q13-runtime`、分支 `worktree-q13-runtime`（Q13a 收尾 `29464c6` 之后接着做）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`（R1–R7 + §6 实现时改定 + §7 评审之后改定）、计划 `docs/superpowers/plans/2026-10-15-q13b-recipes.md`（T1–T5 + 实际差异）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`（§3 评审逐条、变异与闸门）、ADR 0028、参考文档 `docs/reference/line-control-block.md`（§2 / §3 / §6 / §8）、
+  CONTEXT「配方号 / 缺省配方 / 卸载（配方）」。
+- 做了什么：
+  - 方案库只认配方（`.recipe.json` 有 flow、整份方案有 stations；`.layout.json` / `.calib.json` 不编号），扫描时把号写死进文件；撞号按本机号归属记录（`config/recipes.json` 的 `owners`）认原件，
+    拷贝用临时号（不写文件、PLC 换不到、每次扫描都报），配方管理「重新分号」；删掉的号不复用；配方数报 B+20。
+  - 换型先读后停（存 → 读 / 合成 → 预检 → 停 → 换 → 装 → 起），「切换方案」成功之后才记、失败记回滚结论；PLC 命令 2 / 3 接通（准备 / 卸载配方，卸载态、已准备的配方号 B+18、从机 0x2205、新码 0x2201–0x2205）。
+  - 开机：缺省 → 上次 → default.json；装不上不退出（临时空方案、不存盘、一步进出错 0x2202）；配方管理设 / 取消缺省（★ 标记）；顶栏下拉跟远程换型、不在库时不选。
+  - 评审修正（A：严重 2、重要 3；B：严重 1、重要 6）：撞号认原件、临时空方案不存盘、卸载态准备失败仍卸载、出错清卸载标记、欠推跨重装、从机先判、本机告警、开机候选校验等，逐条见取舍记录 §3。
+- 收尾闸门：变异 54 处 53 红、1 处等价变异（顶栏下拉「不在库」时那句 setCurrentIndex(-1) 是死代码——有占位字时 QComboBox 不自动选第 0 项，已删，补 1 处「去掉占位字」判红）；全目标干净重建 0 警告 0 错误；全量两遍 3761 / 3761；i18n 已译 8074 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+- 已知代价：准备配方仍在界面线程上同步做（大配方换型期间界面不响应几秒）；升级后第一次扫描写死的号可能与之前界面显示的不同（之前没有按号换型的 PLC 路）；
+  主机重启后从机流程不一致仍靠 HC10 停线 + 人工处理（平常的重连不补推）；采集序列不进换型预检（要装配好的 IO 设备核光源）。
+- 下一步：**Q13c 开放参数与结果**（同一工作树）。Q13 剩下的已按调研重切三段：Q13c 开放参数与结果 / Q13d 单次运行与结果记录（含控制块结果区、迭代参数）/ Q13e 数字 I/O 控制线、装配工位 IO 触发、跨机统一命令。
+  已起草（不在本提交里、还没进构建）：设计 `docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md`（R1–R8）、计划 `docs/superpowers/plans/2026-10-15-q13c-interface.md`（T1–T5）、ADR 0029、`src/01视觉内核/SolutionInterface.{h,cpp}` 与 `src/tests/TestSolutionInterface.cpp`（T1 纯逻辑 + 抄值）；T2（运行时抄值、`Solution::setNodeExposes`、装配器热换）的补丁脚本在 `.tmp_test/q13/patch_q13c_t2*.py`（git 忽略，未运行）。
+  调研原文在台账 `survey-q13c-merlic.md`、`survey-q13c-code.md`（git 忽略、Q13 收尾时删；要点已抄进设计 §0）。
+
+## 0000000000000000000000000000000000000. Q13a 产线运行时与产线控制块——**全部完成（T1–T6 + 整分支评审修正），叠在 Q12c 之上、还没合进 main；下一步 Q13b**
+
+- 工作树 `.claude/worktrees/q13-runtime`、分支 `worktree-q13-runtime`（从 Q12c 收尾 `06a89a0` 开）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md`（R1–R5 + §10 实现时改定 + §11 评审之后改定）、计划 `docs/superpowers/plans/2026-10-15-q13a-line-runtime.md`（T1–T6）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q13a-rulings.md`（§3 评审逐条、变异与闸门）、参考文档 `docs/reference/line-control-block.md`（给写 PLC 程序的人）、ADR 0027、
+  CONTEXT「产线运行时 / 产线状态 / 产线控制块 / 欠装 / 接管」。
+- 做了什么：
+  - 新静态库 `quartz_runtime`（`src/01视觉内核/运行时/`）：产线状态六种（状态码照 MERLIC 按位编码）、命令（MERLIC 码 0–11，状态不允许一律拒、忙时拒）、`LineRuntime`（生命周期唯一入口；
+    优雅停止定时器查不阻塞界面线程；开机失败不退出进出错态；重装三种策略；换型保持原运行态；写入权限接管 / 交还；欠装；审计；出错报警）、`LineControlBlock`（PLC 字块握手、遗留命令、错误队列与确认、心跳、写入节流）。
+  - `src/10应用/LineSteps`：九条启停路收成一份步骤（main 与回归用例共用）——修掉换型漏起装配工位（换型 / 回滚后 PLC 命令字轮询与机器人请求监听不起来）；`LineControlService`（机器级 `config/line_control.json`、自建通道）。
+  - 界面：顶栏运行态 chip（ElidedChip，后缀 PLC / 接管 / PLC 未连接 / 控制配置有误）+ 菜单（接管 / 交还 / 复位 / 停机）+ 按钮三态；进调机四个入口受控时问接管；新能力「接管产线」。
+  - 收尾补（Q13b 摸底发现的 Q13a 回归）：主机换型后不再当场推流程（停着换型时链路没起，必失败还弹模态框）——登记欠推、链路上线那一拍推，失败进报警台账；开机 B+18 报 0 修掉。
+  - 评审修正（A：严重 2、重要 5；B：严重 1、重要 11）：回显写失败照常执行、欠装与忙完补做、从机推送保持原运行态且指纹等真装上才改、纯主机算有工位、重装不急停对位、调机态不给交还、
+    没接管时界面重装不做、停机态只有复位能回来、运行态转变时收拾面板、受控开机不自动运行等，逐条见取舍记录 §3。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3726 / 3726；i18n 已译 8028 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件；变异 50 处全红（第一轮 4 处存活 = 缺用例，补后重跑红）。
+- 已知代价：控制块配置改了要重启；受控时 PLC 掉线且没有工程师在场，操作员不能在本机启线（照 MERLIC）；界面菜单只核了「交还 PLC」一项（其余菜单项、另外三个进调机入口、换型门的界面用例没补）；
+  对位「重装不急停」的那一半（lineStopForRebuild 不调 AlignAssembler::stop）没有带对位引擎的用例。
+- 下一步：**Q13b 配方编号与远程换型**——同一工作树接着做。设计初稿 `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`（R1–R7：只认配方且号写死、PLC 准备 / 卸载配方、缺省与上次配方、先读后停、配方引用采集序列、换型审计改正、从机拒 2 / 3）、计划 `docs/superpowers/plans/2026-10-15-q13b-recipes.md`（T1–T5）；代码摸底原文在台账 `survey-q13b-code.md`（git 忽略）。
+  MERLIC 手册已解在会话 scratchpad `merlic/zh`（新会话要重解：`E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip`），配方相关页先核再写设计。
+
+## 000000000000000000000000000000000000. Q12c 界面线程卸载——**全部完成（T1–T6 + 整分支评审修正），叠在 Q12b 之上、还没合进 main；Q12 三段到此全部完成**
+
+- 同一工作树 `.claude/worktrees/q12-perf-poc`、同一分支 `worktree-q12-perf-poc`（从 Q12b 收尾 `4aea91a` 接着做）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q12c-ui-thread-io-design.md`（R1–R4 + §2 / §4「实现时改定」）、计划 `docs/superpowers/plans/2026-10-15-q12c-ui-thread-io.md`（T1–T6）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q12c-rulings.md`（评审逐条、变异与闸门）、报告 `docs/reference/q12c-ui-thread-io-bench.md`、ADR 0026、CONTEXT「模板状态」。
+- 做了什么：
+  - 模板状态挪到后台读：界面线程只拍快照、不碰盘；`TemplateStatusService`（同时至多一次在读、在读时只欠一次、同一拍的请求并成一次，只有作废——换型 / 重铺 / 看板换品种——才丢在途结果）
+    + `BackgroundIo`（std::thread、取消标志、经 qApp 排队回界面线程、宿主析构先关信箱、限时 1.5 s 等不到就放手）。
+    清单缓存按「在不在 + 大小 + 修改时间 + 本进程写序号」认没变：太新（3 s 内）不信、读失败不信、连续命中 12 次强制重读；一次读超过 15 s，两块面板写明「版本库读了 N 秒还没回来」。
+  - 版本清单按规范化路径加进程级锁（读挪后台后 Windows 上 QSaveFile 提交会撞并发读：不加锁时 220 次写失败 191 次）。
+  - 模板制作页训练写候选（20 MP 编 PNG 0.4–0.6 s）与 MD5 挪到控制器自己的 IO 线程，候选文件由「后到的一方」删（`CandidateWrite`）；
+    存图先写训练文件夹下 `.saving/` 再改名进去，没落盘时计数器拒、按钮灰，审计在写成那一刻按点按钮的人记（新 `Audit::recordAs`）。
+  - T4（选条目后台读图）量完不做：20 MP 读 62–89 ms，低于 100 ms 感知线；重开条件见取舍记录 R5。
+  - 放手线程碰得到的函数内静态（清单登记表、路径正则）改成只建不毁。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3656 / 3656；i18n 已译 7922 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练 rc=0；
+  变异 51 处 49 红、2 处预期存活（C12 模型框只进失败原因文字、C15 开写前检查纯省事）；装配看板模板段截图 `docs/superpowers/screenshots/2026-10-15-q12c-dashtpl.png`。
+- 已知代价：「不冻」只对两块模板面板与训练写盘成立（模板页当前帧、节点设置训练与撤回仍同步）；面板晚一拍；进程退出时还在写的文件会被强杀留半截（写在不会被误用的名字 / 子目录里）；
+  别的机器写的清单最多晚一个 SMB 属性缓存周期。
+- 下一步：**Q13 运行时与流程集成**——从本分支尖 `git worktree add` 新工作树（惯例同 Q4 起）。已做的准备：
+  - 台账 `.superpowers/sdd/2026-10-15-q13-runtime-recipe/`（`progress.md`、代码摸底 `survey-q13-code.md`；git 忽略，在本工作树 `q12-perf-poc` 里，新工作树开好后拷过去）。
+  - **已核实的缺陷（Q13 第一刀）**：`src/10应用/main.cpp` 里 `RecipeManager` 构造的第 4 个回调（换型的启动回调）只起链路、工位、对位引擎，
+    没起装配工位的 PLC 命令字轮询与机器人请求监听（`s_pAsmAsm->start()`），也没有 `rewireForStart` / 空容器检查；顶栏启动与开机 `assembleAndStart` 都有。
+    后果：换型（及回滚）之后装配工位不接 PLC / 机器人命令，要人按「停止 → 启动」才恢复。修法 = 抽一个启停编排函数三处共用，用例钉「换型后 PLC 命令照样被接」。
+  - MERLIC 手册：`E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip`（4.9 GB，内层 `MERLIC_Basic_Fileset.tar.gz` 等）解到会话 scratchpad 的新空目录、`python -I` 读，
+    先核状态机与配方的事实（我凭印象写错过 Reset 去向与写入权限）再写设计。
+  - 拆段初稿：Q13a 运行时状态机（统一开始 / 停止、远程命令、状态输出、写入权限、执行状态控件）；Q13b 配方编号、远程换型、预备 / 预载配方；Q13c 公开参数与结果页、装配 IO 触发。
+
+## 00000000000000000000000000000000000. Q12b 流程内两支并行——**全部完成（T1–T4 + 整分支评审修正）：实测不做，叠在 Q12a 之上、还没合进 main**
+
+- 同一工作树 `.claude/worktrees/q12-perf-poc`、同一分支 `worktree-q12-perf-poc`（从 Q12a 收尾 `7549a99` 接着做）；
+  设计 `docs/superpowers/specs/2026-10-15-quartz-q12b-branch-parallel-design.md`（R1–R3、§3 判定口径与结果）、计划 `docs/superpowers/plans/2026-10-15-q12b-branch-parallel.md`（T1–T4）、
+  取舍记录 `docs/superpowers/specs/2026-10-15-quartz-q12b-rulings.md`、报告 `docs/reference/q12b-branch-parallel-bench.md`、ADR 0025、CONTEXT「相机扇出」。
+- 口径：基准件 `src/tests/BranchParallelRig.h`（常驻助手线程：序号交接、异常带回、重入当场报错、预算失败原因；`runRound` 串行 / 交给助手；方式解析与每条线程的预算；
+  合成图 + shape / blob / measure，两支各一套句柄、参数提成常量）；常规正确性用例 5 条与跳过型基准 `Q12b branch parallel bench`（`src/tests/TestBranchParallelBench.cpp`，Release 下 `--no-skip`）。
+  **结论：引擎保持串行、不做流程内分支并行——只因门槛 1 不过**（口径在补跑之前写定）：1 个工位 5 MP 两支重活两支并行（预算减半）5 遍 × 200 轮合并只快 25%（shape+blob）/ 9%（shape+shape），
+  不减半更慢；门槛 2（4 个及以上工位总吞吐）与门槛 3（示例方案按产线取图的理论上限：aa_corner 1.39、t1_demo 1.70）照字面都过。交接约 1 µs（真唤醒约 24 µs），不是瓶颈。
+  **现成并行路**：一台相机扇给几个工位，只适合从取图起就互不相干的几支（共用上游各跑一遍、汇合的支拆不开）。重开条件（可实测）见 ADR 0025。
+  **顺带发现**：各线程 HALCON 专属预算之和超过逻辑处理器数时，后设的线程静默落空（读回 −1、不报错）——生产影响（试跑线程的预算可能落空）已起任务卡片，没在本段改。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3624 / 3624；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练 rc=0；变异 24 处全红。
+- 已知代价：扇出两个工位时结果分两处出，要合判定得 PLC / 下游汇总；基准件只在用例里，重开时直接复跑；高斯核、噪声幅度这两个负载参数没有用例钉住（常量是唯一出处、报告照抄）。
+- 下一步：Q12c 界面线程卸载——同一工作树接着做。设计草稿已写 `docs/superpowers/specs/2026-10-15-quartz-q12c-ui-thread-io-design.md`（R1–R4，先量再改；**没进 Q12b 的提交**，随 Q12c 一起提交），
+  摸底子代理原文在台账 `survey-C-ui-thread-io.md`：
+  模板状态服务（界面线程拍快照、IO 线程读清单、合并请求、代号丢过期、修改时间缓存、两块面板共用）+ 版本清单按路径加锁（读挪后台后 Windows 上 QSaveFile 提交会撞并发读）+
+  模板页盘上的图后台读、训练写候选后台写（当前帧仍同步）；节点设置训练与撤回量完再定。
+
+## 0000000000000000000000000000000000. Q12a 采集尾巴与触发延迟——**全部完成（T1–T5 + 整分支评审修正），叠在 Q11b 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q12-perf-poc`，分支 `worktree-q12-perf-poc`（从 `worktree-q11b-motion-plugins` 的 `f9bdfa2` 开）；
+  摸底 `docs/superpowers/research/2026-10-14-q12-code-survey.md`（Q12 三段共用：A 尾巴 / B 两支并行 / C 界面线程读盘 / D 拆分）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md`（R1–R10）、计划 `docs/superpowers/plans/2026-10-14-q12a-latency.md`（T1–T5）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q12a-rulings.md`、报告 `docs/reference/q12a-latency-bench.md`、ADR 0024。
+- 口径：延迟探针 `foundation::LatencyProbe`（abi DLL 里，恒关；链路 9 个点 + 端口 2 个点，记时刻与逻辑处理器号；关着每次打点约 1.6 ns）；
+  跳过型基准 `Q12a latency bench` / `memcpy bench` / `probe-off cost bench`（`src/tests/TestLatencyBench.cpp`，Release 下 `--no-skip`）；
+  假相机 `SimWaitMode`（spin 缺省 / timer）与 `SimFailStartGrab`。
+  **采纳**：采集线程门铃改内核事件（R9：自动复位事件 + 采集线程在自己的事件循环里跑「等事件（最多一片 50 ms）→ 排空」；停取流 / 起取流失败先摘门铃、等在途敲门走完、叫醒循环）——
+  同一程序对照 16 台 5 MP 尾巴 1.06 → 0.21 ms（−80%），定稿程序两遍 0.21–0.23 ms、不随台数涨；
+  起程序就退出 Windows 节能调度（R10：GUI / 无头在日志之后，评估 / FFT 优化在进无头之前，AsmBench 与测试入口也调；环境变量 `QUARTZ_POWER_THROTTLING` off / system / on）。
+  **实测不做**：端口凑齐才醒、只用大核、锁页内存、零拷贝、绑核（报告「三项结项」写了重开条件）。AsmBench 删 msleep(5) 参考行、加节点数扫描（每节点 6–8 µs、线性，不动引擎）。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3619 / 3619；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练 rc=0；变异 46 处全红。
+- 已知代价（取舍记录 §3）：本机跑基准时有周期性外部干扰（报告两遍都列、标「受干扰」）；等门铃失败那条防御路径没有用例；评审 B 清单外变异 5 / 6 / 8 / 10 / 11 / 13 / 14 写明不补的原因。
+- 下一步：Q12b 流程内两支并行——**同一工作树、同一分支接着做**（分支名就是整段 Q12；台账 `.superpowers/sdd/2026-10-14-q12-perf-poc/` 留着摸底 B 给 Q12b / Q12c）。
+  按摸底 §B：另起跳过型基准量收益上限（串行 tsp=N 对两支各 tsp=N/2，1 / 4 / 16 工位负载，查找 / 滤波 + 斑点 / 测量几种负载），按数据裁定改不改引擎；
+  已有的现成路是「一台相机扇给两个工位」（各工位一条线程、帧零拷贝共用）。之后 Q12c 界面线程卸载（模板状态轮询、模板页读写大图）。
+
+## 000000000000000000000000000000000. Q11b 运动插件——**全部完成（T1–T6 + 整分支评审修正），叠在 Q11a 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q11b-motion-plugins`，分支 `worktree-q11b-motion-plugins`（从 `worktree-q11-motion-adapters` 的 `93b1da2` 开）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md`（R1–R11）、计划 `docs/superpowers/plans/2026-10-14-q11b-motion-plugins.md`（T1–T6）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q11b-rulings.md`、ADR 0023、摸底 `docs/superpowers/research/2026-10-14-q11-code-survey.md`（与 Q11a 共用）。
+- 口径：运动插件 C 边界按轴（`src/03相机/MotionAbi.h`：主版本相等、次版本不高于宿主、表大小先核；moveAbs 不阻塞、几根轴全收或全拒、返回非 0 = 一根都没送到；
+  每个调用有时限、宿主保证同一句柄不重叠调用；close 只中止本句柄下发过、还在走的轴）。宿主 `MotionPluginHost` 加载时核必需函数、缺了点名不登记、永不卸载；
+  设备包装 `MotionDevice`：在途调用守卫，关闭先挡后等（≤ 3 s），等不到就中毒（不再调插件、不 close / destroy、要重启程序）；读位置预填 NaN；插件写回的串按缓冲上界取；
+  宿主侧锁存（设备窗口「停止」锁住，装配工位、精度体检、点动的下发一律拒，「解除停止」才放开，跨重装保留，R10）。
+  方案顶层 `motion.devices`（装配器开机打开；一台控制器只配一项、设备名首尾不许空白，R11）；运动输出「运动插件」（`motion.kind = "plugin"`、`motion.device`、
+  `motion.axisMap`，轴映射只在 JSON 改，R8；`device` / `axisMap` 非空就写、不看种类）；驱动下发前读状态（故障 / 没就绪拒）、被拒补发一次中止，
+  途中故障 / 掉就绪 / 读不出 / 被停 / 被锁 / 超时都中止这几根轴、结果如实说。向导「运动插件（厂商驱动）」；设备窗口「运动」页：各轴一行状态、
+  点动异步（界面线程定时器 20 ms 推进，途中照样能按停止，一次一笔，只借用到这根轴的工位）、停止顺带中止用到这台设备的工位动作与精度体检（R9）、
+  解除停止、复位只复位报故障的轴。假运动插件 `quartz_motion_fake`（sim / sim8，用例设备 broken）+ 核验变体 nohalt / noreset / short；脚手架 `new_camera.ps1 -Kind Motion`。
+- 进度：T1–T6 与整分支评审修正一并在收尾提交（评审 A：3 严重 6 重要 9 次要；B：1 严重 5 重要 13 次要，全部修或写成已知代价，取舍记录 §3）。
+  收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3600 / 3600；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；变异 123 处全红；
+  截图 `docs/superpowers/screenshots/2026-10-14-q11b-wizard-plugin.png`、`2026-10-14-q11b-device-motion.png`。
+- 已知代价（取舍记录 §2 / §3、ADR 0023）：轴映射只在 JSON 改（换平台构型时向导第 1 步会拒，先改 JSON）；设备窗口只在调机态给有权限的人开，页面上的停止不另加闸；
+  中毒的设备要重启程序；「复位只复位报故障的轴」用假插件照不出（对没故障的轴复位是空操作）；IO / 相机插件包装写回的串仍按 C 串读（A-M5，同形问题另议）。
+- 下一步：Q12 性能 PoC——从本分支尖 `git worktree add -b worktree-q12-perf-poc <绝对路径>/.claude/worktrees/q12-perf-poc <Q11b 收尾提交>`，
+  EnterWorktree(path) 进去，`cmake --preset vs2026` + 全目标构建 + 全量基线。已知输入：16 台 5 MP 帧同时到的约 2.9 ms 建图与调度尾巴
+  （锁页内存 / 零拷贝 / 绑核，ADR 0019、`docs/reference/q10a-capture-bench.md`）；「一条流程里两支并行跑」先测收益再定（Q1 设计 §8）；
+  模板状态每 5 s 在界面线程读全方案版本文件、方案在网络盘时再议（Q3 取舍记录 §3）。先摸底、出设计与计划，再按 T 段做。
+
+## 00000000000000000000000000000000. Q11a 运动输出适配器——**全部完成（T1–T5 + 整分支评审修正），叠在 Q10c 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q11-motion-adapters`，分支 `worktree-q11-motion-adapters`（从 `worktree-q10c-acq-sequence` 的 `8a08ead` 开）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md`（R1–R8）、计划 `docs/superpowers/plans/2026-10-14-q11a-motion-adapters.md`（T1–T6）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q11a-rulings.md`、ADR 0022、摸底 `docs/superpowers/research/2026-10-14-q11-code-survey.md`。
+  桌面《机器视觉探索.md》10-14 已不在桌面：Q11 范围按仓库里摘录的原文 + CONTEXT「运动输出适配器」+ Q4 A-7 定，拆 Q11a（本段）/ Q11b（运动插件）。
+- 口径：驱动自述 `driveInfo()`（种类、停止旗停不停得住）；仿真 / PLC 驱动记住构型、非 XYθ 拒虚拟接口；`asmMotionOf` 是唯一装配口（轴数核对、XYθ 直通、物理平台包换算）；
+  新运动输出「周期交换」（`motion.kind = "cyclic"`）：输出块 O（控制字 bit0 停止、序号、目标）+ 输入块 I（状态字、回显、故障码、实际位置），32 位浮点或 × 1000、字序可选，
+  主站 / 从站通道都能跑。下发：读输入块与输出块头 → 一笔写「序号 = 回显」与目标 → 停止位置着先单独清、等就绪 → 一笔 {0, 新序号}（避开悬着的）→ 轮询「回显 = 序号且到位」；
+  故障 / 读失败 / 被停 / 超时 / 新指令写失败都置停止位、结果如实说；执行机构侧约定（序号 0 不算、上电回显取当前序号、停止 = 中止、同一拍更新回显与到位）写在
+  AsmCyclicMap.h、ADR 0022、CONTEXT。从站映像装配时预置 {停止, 0}；装配期核从站映像、单笔字数、同通道映射区重叠（本工位 + 跨工位）。
+  `motion.pollMs`（1–1000，缺省 10）、PLC 截止改单调时钟、等待按片睡；标定走位被停的说法按 `bStopHalts`；PLC 被停 / 撤请求失败 / 超时的说法如实。
+- 进度：T1–T5 与整分支评审修正一并在收尾提交（评审 A：1 严重 5 重要 7 次要；B：1 严重 4 重要 8 次要，全部修或写成已知代价，取舍记录 §3）。
+  收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3556 / 3556；i18n 已译 7791 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；变异 82 处全红（1 处变异写错改写、1 处存活改用例）；截图 docs/superpowers/screenshots/2026-10-14-q11a-wizard-cyclic.png。
+- 已知代价（取舍记录 §2 / §3、ADR 0022）：PLC / 网关程序要照 Quartz 的周期交换约定写；超时也置停止位（慢的执行机构停在半路要调大时限：闭环与标定走位调节点参数
+  「到位超时」，精度体检调 `motion.timeoutMs`）；到位后不再核 |实际 − 目标|；输入映像冻结在非零值时读回仍是旧值（没有存活计数）；
+  PLC 通用映射跨工位同址不核（向导给每个工位缺省同一个基址 100，拒了会让现有方案起不来，另议）。
+- 下一步：Q11b 运动插件——从本分支尖 `git worktree add -b worktree-q11b-motion-plugins <绝对路径>/.claude/worktrees/q11b-motion-plugins <Q11a 收尾提交>`，
+  EnterWorktree(path) 进去，`cmake --preset vs2026` + 全目标构建 + 全量基线。范围（设计 §0 已划）：运动插件 C ABI（照相机 / IO 插件）、插件宿主、假运动插件、
+  插件驱动（`IAsmAxisDrive`，驱动自述来自插件）、向导选插件、设备窗口运动页。先出设计与计划，再按 T 段做。
+
+## 0000000000000000000000000000000. Q10c 采集序列——**全部完成（T1–T5 + 整分支评审修正），叠在 Q10b 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q10c-acq-sequence`，分支 `worktree-q10c-acq-sequence`（从 `worktree-q10b-follow-mount` 的 `6de865d` 开）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-14-q10c-acq-sequence.md`（T1–T5）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q10c-rulings.md`、ADR 0021、摸底 `docs/superpowers/research/2026-10-14-q10c-code-survey.md`。
+- 口径：序列存方案 `acquisition.sequences`，格式照 MERLIC v2（可导入 .seq / .json），Quartz 扩展 Io 通道与 SetLight；参数集挂在相机 `paramSets`（界面只读，改要改方案 JSON）；
+  装配按拍照阶段选序列（`acqSequences`：target / object / recheck / calib / pick），图像名 = 位置名；只用于并行软触发；
+  执行器每条通道一个任务、全部通道收手后逆序回滚（总预算 2 s，没回成的下一次执行前补写、设备还停在序列写的值才补）；
+  端口每张图戳之前只给取这张图的组上膛，同一台相机下一张之前等前一张上膛的组认领；装配期核序列可用、相机是本工位的、光源通道不超 IO 卡路数（只核现有拍照阶段）。
+- 进度：T1 77353be、T2 bb7ce8b、T3 0293206、T4 0578cfb、T5a bbce870；T5 评审修正（收尾提交）：A 线 0 严重 3 重要 9 次要、B 线 1 严重 8 重要 11 次要，
+  全部修或写成已知代价（取舍记录 §3）；修正轮自查又抓到「试导入在方案副本上记审计」；评审修正变异 43 处全红（3 处起初存活，补 / 改用例后转红）。
+  收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3506 / 3506；i18n 已译 7709 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）；台账与 .tmp_test/q10c 收尾删。
+- 已知代价（取舍记录 §2、ADR 0021）：回滚失败只进错误日志 + 下次补写（不进报警台账）；两个装配工位共用一台相机同时拍会互相污染（A-M9 存疑未改）；
+  执行期间在设备窗口在线改同一参数会被收尾回滚盖掉；没权限提示与向导候选跟着刷没有用例。
+- 下一步：Q11 运动输出适配器——从本分支尖 `git worktree add -b worktree-q11-motion-adapters <绝对路径>/.claude/worktrees/q11-motion-adapters <Q10c 收尾提交>`，
+  EnterWorktree(path) 进去，`cmake --preset vs2026` + 全目标构建 + 全量基线。摸底已做并入库 `docs/superpowers/research/2026-10-14-q11-code-survey.md`
+  （子代理，A–H + 落点 15 条：没有注册表、契约不全、Q4 A-7 未修、三处超时口径、没有周期寄存器 / 现场总线式适配器、没有运动插件 ABI、通道与运动设备都没有界面）。
+  **桌面《机器视觉探索.md》10-14 已不在桌面**（桌面、文档、下载、E:\DevelopmentTools 按名字都没找到）：Q11 范围按仓库里摘录的原文
+  （Q9 摸底 §1 引 §0 L30「运动输出做成适配器（PLC 寄存器、机器人控制器、现场总线，Q11）」、原稿 L367「机器人法兰浮点偏移的 Profinet 周期写入」）+ CONTEXT「运动输出适配器」+ Q4 A-7 定。
+
+## 000000000000000000000000000000. Q10b 随动安装与眼在手上——**全部完成（T1–T7 + 整分支评审修正），叠在 Q10a 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q10b-follow-mount`，分支 `worktree-q10b-follow-mount`（从 `worktree-q10a-sync-capture` 的 `4257991` 开）；
+  设计 `docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`（R1–R11）、计划 `docs/superpowers/plans/2026-10-14-q10b-follow-mount.md`（T1–T7）、
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`、ADR 0020、摸底 `docs/superpowers/research/2026-10-14-q10b-code-survey.md`。
+- 口径：安装方式三种（固定 / 随动＝只随 XY / 眼在手上＝随 XY 也随转角，JSON `followRot`），挂在每个拍照位置、一台相机一种、随动要 D 直驱；随 XY 只用于 XYθ 且要有对象位置。
+  换算：随 XY P = B + H(u − m)；眼在手上 P = R(θc)(B + H(u − m))、角度加 θc，θc = s_D(a_d − Q_d)。标定把读回运动换成「等效固定相机」的走位，交给读回九点拟合；
+  随动看世界里固定的 Mark（标定点 > 目标 > 料），随 XY 的 D± 另拍对象；随动不求精。标定记录带 mount（对不上 = 没标）。
+- 进度：T1/T2 f3c30a3、T3 0e2ec02、T4 32a7a63、T5 be1f8bb、T6 c6a24ca；T7 与评审修正（收尾提交）：A 线 0 严重 4 重要、B 线 1 严重 8 重要，全部修或写成已知代价（取舍记录 §3）；
+  评审修正变异 18 处全红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3449 / 3449（第一遍闸门撞见 Q2e 向导场景红——第 3 步判门一度改成「全部能标才放行」，退回「有一台能标就放行」后重跑两遍全绿）；i18n 已译 7576 / 未译 0 / 漏包 0（插件显示串未动）；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。台账与 `.tmp_test/q10b` 收尾已删。合 main 顺序 Q3 → … → Q10a → Q10b。
+- 下一步：Q10c 采集序列（MERLIC 式：基本 / 托管 / 自定义序列，按图像源分 Lane 并行、Lane 内 AcquireImage / SetParameter / Delay / Barrier）——
+  从本分支尖 `git worktree add -b worktree-q10c-acq-sequence <绝对路径>/.claude/worktrees/q10c-acq-sequence <Q10b 收尾提交>`，EnterWorktree(path) 进去，
+  `cmake --preset vs2026` + 全目标构建 + 全量基线；事实底稿 `docs/superpowers/research/2026-10-13-q10-code-survey.md` §F（MERLIC 手册包 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip`，要先解压读 Acquisition_sequences 那 9 页）。
+
+## 00000000000000000000000000000. Q10a 多相机同步采集与节拍——**全部完成（T1–T7 + 整分支评审修正），叠在 Q9c 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q10a-sync-capture`，分支 `worktree-q10a-sync-capture`（从 `worktree-q9c-pick-place` 的 `b711bb5` 开；git worktree add 写绝对路径）；
+  设计 `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（R1–R14）、计划 `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（T1–T7、T5b）、
+  取舍记录 `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`、ADR 0019、基准报告 `docs/reference/q10a-capture-bench.md`、
+  摸底 `docs/superpowers/research/2026-10-13-q10-code-survey.md`（Q10 三段共用，A–I）。
+- 台账 `.superpowers/sdd/2026-10-13-q10a-sync-capture/progress.md`（git 忽略）；辅助脚本在 `.tmp_test/q10a/`（从会话草稿 helpers 装进来；build.py / build_clean.py 已改成以构建 rc 退出，变异用 mut_runner_multi.py）。
+- 口径：Q10 拆三段 a 同步采集与节拍 → b 随动安装与眼在手上 → c 采集序列。Q10a：控制锁拿一次、装配器的专用触发线程池同时戳（并行软触发）；新触发模式 HwSync（工位侧等上膛、相机侧硬触发、视觉 IO 输出打脉冲）；
+  逐位置「触发 → 出帧」时延、一拍偏差与整拍耗时（运行期统计，不落盘）；假相机加 SimTriggerCallUs / SimFrameDelayUs；16 台假相机满载基准走真取帧链路。
+- 进度：T1/T2（788a169 假相机时间模型、并行软触发）、T3（9099bdc 端口并行戳与拍照节拍）、T4（348d35e 硬触发同步）、T5 + T5b（满载基准 + 取帧与上膛的唤醒，裁定 R9）已提交。
+  T5 的 Release 基准撞见 16 台时 8–13 ms 尾巴：Qt 精确定时器在 Windows 上每进程只有 16 个名额（采集线程 1 ms 轮询超额退化）+ 工位空闲 msleep(5)；改成门铃 + 条件变量，报告 `docs/reference/q10a-capture-bench.md`。
+- 构建：用户开着 `build\Debug\quartz.exe`（主构建目录链接会撞 LNK1168），本段一律用备用构建目录 `.tmp_test/q10a/bld`（脚本认 `QZ_BUILD_DIR`；Release 用 build_rel.py、run_tests.py 认 `QZ_CONFIG=Release`）。
+- T6（30417c3 界面）、T7 与整分支评审修正（收尾提交）完成：评审 A 线 1 严重 6 重要、B 线 1 严重 10 重要全修（同步线复位 R10、上膛前等在途帧 R11、硬触发同步进控制锁 R12、
+  文件来源照收 R13、设备窗口只读 R14 等），变异 22 处全红；Release 基准重跑核数字（硬触发同步一根线的节拍下限 = 脉宽 + 1 ms）。
+  收尾闸门：备用目录全目标干净重建 0 警告 0 错误；全量两遍 3422 / 3422；i18n 已译 7562 / 未译 0 / 漏包 0（插件显示串 1847 / 0）；节点健康 nodes=8 PASS。
+  台账与 `.tmp_test/q10a`（含备用构建目录）收尾已删。合 main 顺序 Q3 → … → Q9c → Q10a。
+- 下一步：Q10b 随动安装与眼在手上——从本分支尖 `git worktree add -b worktree-q10b-follow-mount <绝对路径>/.claude/worktrees/q10b-follow-mount <Q10a 收尾提交>`，
+  EnterWorktree(path) 进去，`cmake --preset vs2026` + 全目标构建 + 全量基线；摸底见 `docs/superpowers/research/2026-10-13-q10-code-survey.md`（AsmMount::Follow 已有、validate 拒）。
+
+## 0000000000000000000000000000. Q9c 拾取 / 贴装引导——**全部完成（T1–T7 + 整分支评审修正两批），叠在 Q9b 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q9c-pick-place`，分支 `worktree-q9c-pick-place`（从 `worktree-q9b-handeye` 的 `2d13f89` 开；**git worktree add 要写绝对路径**，相对路径会建到当前工作树里面）；
+  设计 `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`（R1–R20）、计划 `docs/superpowers/plans/2026-10-13-q9c-pick-place.md`（T1–T7）、
+  摸底 `docs/superpowers/research/2026-10-13-q9c-code-survey.md`（两份调研 + 附录 A 拾取口径复算）。
+- 台账 `.superpowers/sdd/2026-10-13-q9c-pick-place/progress.md`（git 忽略）；辅助脚本在 `.tmp_test/q9c/`（build.py / run_tests.py / mut_runner*.py / gate_all.py …，从会话草稿 helpers 装进来）。
+- 口径：模板 = 核心三选一（引导对位 guidePlace / 贴装 place（不生成闭环）/ 只拾取 pick）+ 拾取段叠加（sections.pick）；新用途「料」（AsmRole::Part = 3，世界里固定，点号 = 料 Mark 序号 1–2）；
+  动作 7 拾取示教、8 拾取；拾取口径照 BV S-PK-01，在「以旋转中心为原点」的平台坐标里就是刚体运动（吸嘴偏心不带误差，复算见摸底附录 A）；朝向分槽可选、没示教的槽不回落。
+- 进度：T1–T7 + 整分支评审修正两批全部提交（第 1 批内核 a8da5f5；第 2 批界面与收尾 = 本节所在提交）；取舍记录 `docs/superpowers/specs/2026-10-13-quartz-q9c-rulings.md`（R21 a_d 不折叠、R22 A 面一颗按钮，评审处理逐条）。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3387 / 3387；i18n 7512 / 0 / 0（插件 1844 / 0）；节点健康 nodes=8 PASS。工具教训：.tmp_test 的 build.py 原来不以 rc 退出，编译失败的变异会拿上一条程序跑（已修，会话草稿 helpers 同步；记忆 mutation-survivor-patterns）
+- 下一步：Q10（多相机与随动）拆三段：Q10a 同步采集与节拍 → Q10b 随动安装与眼在手上 → Q10c 采集序列。Q10a 从本分支尖 `git worktree add` 新工作树（绝对路径），先 `cmake --preset vs2026` + 全目标构建 + 全量；摸底报告（只读子代理，A–I）先存在会话草稿 q10-survey-1.md，开工后入库 docs/superpowers/research/。演示的「换料 / 抓起」按钮（裁定 Q9c-R8）留到 Q16 人工验证时说明。
+
+## 000000000000000000000000000. Q9b 眼在手外标定完善（标定点、标定基准位分组走位、读回轴位拟合）+ 体检第 6 步手眼反向验证 + MOVE 增量占位——**全部完成（T1–T7 + 整分支评审修正两批），叠在 Q9a 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q9b-handeye`，分支 `worktree-q9b-handeye`（从 `worktree-q9a-robot-stage` 的 `a897976` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`（R1–R12）、
+  计划 `docs/superpowers/plans/2026-10-12-q9b-handeye.md`、摸底 `docs/superpowers/research/2026-10-12-q9b-code-survey.md`；ADR `docs/adr/0017-calib-point-role-and-measured-fit.md`；
+  **全部裁定（R1–R15）、评审要点与处理入库 `docs/superpowers/specs/2026-10-12-quartz-q9b-rulings.md`**（台账与评审原文在 git 忽略的 `.superpowers/` 下，收尾已删）；截图 `docs/superpowers/screenshots/2026-10-13-q9b-wizard-calib-point.png`、`-calib-base.png`。
+- 提交：T1 `c2b1965` 读回轴位拟合 → T2 `06611af` 标定点用途与标定基准位 → T3 `8c2d7f7` 界面 → T4 `f90fdbf` 按基准位分组走位 → T5 `2aad5d4` 体检第 6 步手眼反向验证 →
+  T6 `2e89c83` MOVE 增量占位 → T7 `b1ad33c` 译文、术语、ADR、截图 → 评审修正第 1 批 `6b91e08`（内核）→ 第 2 批与收尾（本交接所在提交）。
+- 口径：位置表第三种用途「标定点」（平台 / 机械手带进视野的 Mark，只在标定走位时拍、不配对，点号 0）；一台相机有标定点就先用它标定；标定按相机的生产用途存（不引入 calib 键）。
+  标定基准位挂在标定用的位置上：没设的相机共用走位前的当前位姿，设了的分组一组一组走、走完回起始位姿（动之前全部核够得着，含回起点）；单独基准位组的 Q 取第 0 步读回。
+  「标定求解」拟合口径：自动 = 机械手平台用读回轴位（九宫格读回位移、D± 读回转角并扣平移残量、各点转角迭代补，收敛判据 1e-7 mm、最多 200 遍）。
+  体检第 6 步：装配位置能走位时九宫格真走（Mark 在平台坐标里应不动，阈值 10 µm，步长按视野 1/4 再按标定走位步长 × 3 封顶），检测工位 / 目标位置照旧读残差。
+  机械手 MOVE 模板认增量占位 {dx} {dy} {drz}（下发前读一次当前位姿；读不到 / 被停 / 剩余时限不够都不发）。
+- 闸门（收尾提交上）：全目标干净重建 0 警告 0 错误；全量两遍 3312 / 3312；i18n 已译 7348 / 未译 0 / 漏包 0（插件显示串 1813 / 0）；节点健康 nodes=8 PASS
+- 人工验证要点（Q16 时）：装配向导第 1 步把一行用途选「标定点」（名字跟着变）、第 3 步给它所在相机勾「单独基准位」并「读当前」→「全部开始」看两组走位、走完回起点；
+  机械手平台在「标定求解」节点看拟合口径是「读回轴位」；精度体检第 6 步在对象位置上走九宫格、在目标位置上读残差。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`、`worktree-q6-precision-check`、`worktree-q7-recheck-ewma`、
+  `worktree-q8-machine-schematic`、`worktree-q9a-robot-stage`、`worktree-q9b-handeye`，合完删这些工作树与分支。
+- 下一步：Q9c 拾取 / 贴装（拾取示教与求解 BV S-PK-01/02、拾取模板主干与动作、料盘仿真；调研报告已做，开工时入 research）→ Q10（1–16 相机与随动、眼在手上）。
+
+## 00000000000000000000000000. Q9a 机械手作为运控平台（平面机械手当一台 XYθ、通用 TCP 文本协议运动输出、机器人请求触发）——**全部完成（T1–T5 + 整分支评审修正三批），叠在 Q8 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q9a-robot-stage`，分支 `worktree-q9a-robot-stage`（从 `worktree-q8-machine-schematic` 的 `19a1121` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md`、
+  计划 `docs/superpowers/plans/2026-10-12-q9a-robot-stage.md`、摸底 `docs/superpowers/research/2026-10-12-q9-code-survey.md`（Q9a / Q9b 共用）；ADR `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`；
+  **全部裁定（R1–R29）、评审要点与处理入库 `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`**（台账与评审原文在 git 忽略的 `.superpowers/` 下，收尾已删）；截图 `docs/superpowers/screenshots/2026-10-12-q9a-wizard-robot-motion.png`、`-request.png`。
+- 提交：T1 `1de2115` 机械手构型 → T2 `09f653c` 文本协议核心 → T3 `a236b2e` 文本通道接进装配器 → T4 `d98d27e` 机器人请求 → T5 `2fb0efe` 译文、术语、ADR →
+  评审修正第 1 批 `b6a0a2f`（迟到行、断线读余量、偏差轴向、跨工位通道独占、启动前重接装配工位等）→ 第 2 批 `71cfe23`（滚轮守卫、正在输入不回填、审计带协议、只合并向导管的字段等）→ 第 3 批与收尾（本节所在提交）。
+- 口径：机械手平台 = 运控平台构型 `StageKind::Robot`（控制器 X / Y / Rz = 轴向 ⊙ 平台位姿，逻辑轴向 +1），下发目标核工作范围（读数与仿真起点不核）；运动输出 `motion.kind = "robot"` 走文本通道（04 `TextChannel`），
+  MOVE → 应答 → 等到位行（之后读位姿核对）或轮询到位，**运动命令从不重发**，停止旗只停「等」；机器人请求 `robotReq` 走另一条文本通道，回 OK（实轴目标、与它同一坐标系的偏差、闭环次数）或 NG（错误码同 PLC）；
+  一条文本通道一个用处（跨工位也是），一个工位一种外部触发；顶栏「停止 → 启动」会按方案重接装配工位（Q1 起的既有缺陷一并修了）。
+- 闸门（收尾提交上）：全目标干净重建 0 警告 0 错误（夹具修正后增量构建 0 警告）；全量两遍 3255 / 3255；i18n 已译 7267 / 未译 0 / 漏包 0（插件显示串 1805 / 0）；节点健康 nodes=8 PASS。收尾闸门第一遍撞出的两处夹具缺陷（假机械手先重画再回 OK → 偶发应答超时；夹具析构先放场景后停假机械手 → SIGSEGV）已修，见取舍记录 §1。
+- 人工验证要点（Q16 时）：方案通信段加一条 `protocol.type = "text"` 的通道连机械手控制器（或用 `scripts/` 下的机器人仿真器，Q16 时备）→ 装配向导第 1 步运控平台选「机械手」，填基座、内外半径、轴向 →
+  运动输出选「机械手（文本协议）」、选通道、改 MOVE 模板 / 到位方式 / 恒定 Z Rx Ry → 触发来源可选「机器人请求」（要另一条文本通道）→ 生成；阶段板「机器人」按钮悬停看两条链路与最近一次请求；
+  机器人程序要求：先回应答再走、走到才发到位行、能回读位姿、运动通道上不主动发别的行、开两个 socket。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`、`worktree-q6-precision-check`、`worktree-q7-recheck-ewma`、`worktree-q8-machine-schematic`、`worktree-q9a-robot-stage`，合完删这些工作树与分支。
+- 下一步：Q9b 眼在手外标定完善（位置表第三种用途「标定点」：机械手带 Mark 进只拍目标的相机；每个标定位置可设标定基准位、按基准位分组走位；「标定求解」可用读回轴位拟合，机械手平台缺省用读回）+ 体检第 6 步改成真走位的手眼反向验证 + 机械手 MOVE 模板增量占位 {dx} {dy} {drz}；工具坐标不做（裁定 Q9b-R3）；拾取 / 贴装 → Q9c；眼在手上并进 Q10；三维手眼按现场。
+  从 `worktree-q9a-robot-stage` 分支尖新开工作树 `q9b-handeye`（分支 `worktree-q9b-handeye`）。
+
+## 0000000000000000000000000. Q8 机台示意（2D：相机视野、Mark、基线、旋转中心、运控平台的轴、机械手范围、DXF 工件外形；阶段板「机台」页）——**全部完成（T1–T6 + 整分支评审修正三批），叠在 Q7 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q8-machine-schematic`，分支 `worktree-q8-machine-schematic`（从 `worktree-q7-recheck-ewma` 的 `250b696` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`、
+  计划 `docs/superpowers/plans/2026-10-12-q8-machine-schematic.md`、摸底 `docs/superpowers/research/2026-10-12-q8-code-survey.md`；ADR `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`；
+  **全部裁定、评审要点与处理入库 `docs/superpowers/specs/2026-10-12-quartz-q8-rulings.md`**（台账与评审原文在 git 忽略的 `.superpowers/` 下，收尾已删）；截图 `docs/superpowers/screenshots/2026-10-12-q8-machine.png`。
+- 提交：T1 `42ccede` 机台系几何与图幅入标定 → T2 `245dc9d` 运控平台、机械手范围与机台设置 → T3 `1e1ae90` DXF → T4 `df96793` 组合根接线 → T5 `4d37419` 阶段板机台页与示意视图 → T6 `d44c44c` 译文、术语、ADR →
+  评审修正第 1 批 `012d57d`（图幅、外形按内容命名、machine 段宽读、DXF 警告与缓存）→ 第 2 批 `18d6890`（设置栏逐项生效、被拒回读、滚轮守卫、内半径 / 外半径、视图手抖与缩放、真控件用例）→ 第 3 批与收尾（本节所在提交）（译文、文档、取舍记录）。
+- 口径：机台系 = 零位旋转中心为原点的平台坐标（像点按 axisCur = 0 换算，与拍照轴位无关）；视野四角 = 像素外沿；目标沿用对象只画一个框；图幅存进标定附带信息（calib.json 可选键 size，老标定重标一次才有框，仿真组合根开机即补）；
+  机台设置（工件外形摆放、机械手范围）进方案 `machine` 段，越界拒收不钳位、类型不对按缺省画并说明（不让工位装不上）；DXF 只认 R12，导入时按内容命名拷进工位数据目录 `workpiece-<SHA-1 前 12 位>.dxf`；
+  示意只读标定与引擎变量，不拍照、不读实时轴位；θXY 不画「最近拍照时的旋转中心」（虚拟中心不代表机构）。
+- 闸门（收尾提交上）：全目标干净重建 0 警告 0 错误；全量两遍 3170/3170 ×2；i18n 已译 7113 / 未译 0 / 漏包 0（插件显示串 1805 / 0）；节点健康 nodes=8 PASS（图源用 Q3 工作树解好的 .tmp_test/q3/nh）
+- 人工验证要点（Q16 时）：调机态选装配工位 → 阶段板提示行右端点「机台」→ 先拍目标、拍对象（或全流程）→ 看两台相机视野框、目标环 / 对象点、基线长度、旋转中心与轴向箭头；
+  滚轮以光标为中心缩放、左键拖动平移（单击手抖不算拖）、双击回适配，摘要行右侧显示机台坐标；设置栏「导入 DXF…」选一个 R12 DXF（AutoCAD 另存为「AutoCAD R12/LT2 DXF」）→ 外形跟着目标质心；
+  取消「跟随」后 X / Y 先填上此刻的质心（外形不跳），改 X / Y / 转角（回车生效、只改那一项）；勾「机械手工作范围 → 显示」填基座与内、外半径（样本上的 Φ 要除以 2）；
+  填错（内半径 ≥ 外半径）设置栏顶上与阶段板提示行标红、框回到原值；滚设置栏时指针经过数值框不会改值；老标定没有图幅时「说明」里点名，重新标定一次后出视野框。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`、`worktree-q6-precision-check`、`worktree-q7-recheck-ewma`、`worktree-q8-machine-schematic`，合完删这些工作树与分支。
+- 下一步：Q9 机械手（《机器视觉探索》§6.2 路线表 Q9 行：手眼标定（先眼在手外，再眼在手上）、工具坐标与法兰偏置、拾取 / 贴装引导；接机器人控制器（先通用 TCP 文本协议）【D12】；验收：仿真用例 + 实机演示（实机部分留到 Q16 交用户测））。
+  从 `worktree-q8-machine-schematic` 分支尖 `git worktree add` 新工作树。
+
+## 000000000000000000000000. Q7 贴后复检闭环（EWMA 偏置：复检学系统偏差、计算扣掉、一次瞄准只进一次、清零与切份、检查器与看板上屏）——**全部完成（T1–T6 + 整分支评审修正三批），叠在 Q6 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q7-recheck-ewma`，分支 `worktree-q7-recheck-ewma`（从 `worktree-q6-precision-check` 的 `6472907` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`、
+  计划 `docs/superpowers/plans/2026-10-12-q7-recheck-ewma.md`、摸底 `docs/superpowers/research/2026-10-12-q7-code-survey.md`；
+  ADR `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`；**全部裁定、评审要点与处理入库 `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`**（台账与评审原文在 git 忽略的 `.superpowers/` 下，收尾已删）。
+- 提交：T1 `ddbe2b8` 滤波核心与引擎变量 → T2/T3 `f4f3073` 计算扣 B、复检学 B → T4 `8d565fa` 清零与切份 → T5 `fd345b8` 检查器与看板 → T6 `34e9565` 译文、ADR、术语 →
+  评审修正第 1 批 `04298e5`（瞄准令牌、施加时截总量、标定指纹、次要项）→ 第 2、3 批与收尾（本节所在提交）（界面、文档、译文、取舍记录）。
+- 口径：E = 实际 − 理想 = −P_raw；B_k = B_{k−1} + λE_k；复检在不扣 B 的理想位置上算；「计算」与闭环对位时目标整体扣 B（绕目标质心转、再平移）；
+  一次成功瞄准（计算成了 / 闭环收敛）只给贴合之后的一次复检进滤波，全流程里的复检在贴合之前缺省不进（专家参数「全流程的复检也学」）；缺省关；B 按工位 × 品种存（`<品种>.vars.json` 的 `ewma` 键）；
+  标定或拍照位置换了（标定指纹对不上）读入时作废。
+- 闸门（收尾提交上）：收尾闸门全绿（全目标干净重建 0 警告 0 错误、全量两遍 3118/3118 ×2、i18n 7016/0/0（插件显示串 1805/0）、节点健康 8 PASS）
+- 人工验证要点（Q16 时）：调机态装配工位 → 选「补偿」节点 →「参数」页「EWMA 偏置」一组打开 → 跑「计算」（或全流程），贴合之后单独发「复检」——每件进一次；
+  检查器补偿页「EWMA 偏置（当前品种）」一行看 B（µm）与件数、最近更新；「清零」要点两下（第一下变「再点一次清零」，3 秒内再点）；工步追踪里复检下的「EWMA 偏置」子步看每件 E 与 B 前 → 后（没进写原因）；
+  A 面看板残差散点上的「不扣 B」十字（出了量程钉在边上）与下面一行；重新标定后 B 归零（审计「系统（重新标定）」）；切到别的品种时若标定或拍照位置换过会归零（日志 + 审计）。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`、`worktree-q6-precision-check`、`worktree-q7-recheck-ewma`，合完删这些工作树与分支。
+- 下一步：Q8 机台示意（《机器视觉探索》§6.2 路线表 Q8 行：2D 机台示意——相机视野、Mark、基线、旋转中心、UVW 连接点、机械手工作范围；DXF 导入工件外形；验收截图）。从 `worktree-q7-recheck-ewma` 分支尖 `git worktree add` 新工作树。
+
+## 00000000000000000000000. Q6 精度体检（九步精度排查、金样与金标巡检、诊断运行与中枢借用、调机态第四页、报告导出）——**全部完成（T1–T8 + 整分支评审修正三批），叠在 Q5 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q6-precision-check`，分支 `worktree-q6-precision-check`（从 `worktree-q5-easytouch` 的 `f650ebe` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`、
+  计划 `docs/superpowers/plans/2026-10-12-q6-precision-check.md`、摸底 `docs/superpowers/research/2026-10-12-q6-code-survey.md`；
+  ADR `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`；**全部裁定、评审要点与处理入库 `docs/superpowers/specs/2026-10-12-quartz-q6-rulings.md`**（台账与评审原文在 git 忽略的 `.superpowers/` 下，收尾已删）。
+- 提交：T1/T2 `b09aeb2` 体检核心 → T3/T4 `46165c7` 诊断运行、只取帧与中枢借用 → T5 `84dedb8` 拟合 rms 与单图重投影 → T6 `dc2c73f` 体检作业 →
+  T7 `144c664` 体检页、A 面巡检与跳转、组合根接线 → T8 `6ea664b` 译文 → 评审修正第 1 批 `54f3f4c`（兜异常、第 3 步经位置端口、适用性三判据、报告口径）→
+  第 2 批 a 段 `aa15fb4`（走位前预检、读方案钩子只在界面线程、诊断不留帧）→ 第 2 批 b 段 `ea63495`（巡检阈值、设金样借中枢、离开调机态中止、审计改前改后、看板占用与中止巡检）→
+  第 2 批 c 段与收尾（本节所在提交）（注释前缀与成员名、译文、文档）。
+- 评审：A 线 0 严重；B 线 2 严重（目标位置走位三步假通过 / 假超差、走平台绕过防撞限位）全部修掉；重要 A 4 + B 5 全部修掉；次要与用例缺口逐条处理（见裁定文档 §3）。
+- 闸门（收尾提交上）：收尾闸门全绿（全目标干净重建 0 警告 0 错误、全量两遍 3083/3083 ×2、i18n 6958/0/0、节点健康 8 PASS）
+- 人工验证要点（Q16 时）：调机态编辑器顶栏「精度体检」→ 第四页：选装配工位、对象（拍照位置）→ 第 1 步「设为金样」（状态正常时；装配位置会借工位一下）→「一键测纯视觉项」→ 看各步测值与说明 →
+  第 4 / 7 / 8 步要走平台（只对「对象位置、相机固定」适用；会借装配工位，期间 PLC 动作回忙、看板写「精度体检占用」；动之前按防撞限位与平台转得到预检，走不了一步不走；做完回起始轴位）——
+  第 7 步转角缺省 3°，现场 Mark 模板没开角度搜索时多半报「测不准」，按提示加大转角；第 9 步先填跳变再「录入」；「导出报告」写到 <根目录>/reports/precision/（每行带时刻与测量人）。
+  A 面装配看板「金标巡检」就地出结论（先设好各位置金样；按被巡检工位自己的阈值；巡检时按钮变「中止巡检」），「精度体检」跳第四页。离开调机态时页面发起的体检自动中止。
+  IO / 软触发的检测工位体检要停线（页面有提醒）。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`、`worktree-q6-precision-check`，合完删这四个工作树与分支。
+- 下一步：Q7（照《机器视觉探索》§6.2 路线表 Q7 行）。从 `worktree-q6-precision-check` 分支尖 `git worktree add` 新工作树。
+
+## 0000000000000000000000. Q5 easyTouch 取样与一键调优（卡尺 / 找圆 / 拟合直线悬停取样、单击写参、Ctrl 追加、调过的参数高亮、向导第 4 步一键调优）——**全部完成（T1–T8 + 评审修正），叠在 Q4 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q5-easytouch`，分支 `worktree-q5-easytouch`（从 `worktree-q4-platform-kin` 的 `9a43d8b` 开）；设计 `docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md`、
+  计划 `docs/superpowers/plans/2026-10-12-q5-easytouch.md`、摸底 `docs/superpowers/research/2026-10-12-q5-code-survey.md`；台账 `.superpowers/sdd/2026-10-12-q5-easytouch/progress.md`（git 忽略）；
+  ADR `docs/adr/0012-touch-sample-writes-tool-keys.md`；**全部裁定、评审修正与延后项入库 `docs/superpowers/specs/2026-10-12-quartz-q5-rulings.md`**。
+- 提交：T1 `6817ed3` 取样模块与卡尺 → T2/T3 `12a5ab0` 找圆、拟合直线与一键调优 → T4 `3fd46ba` 视图取样模式与预览条按钮 → T5 `b95f71f` 编辑器取样会话 →
+  T6 `209472e` 调过的参数高亮 → T7 `6126a18` 向导第 4 步一键调优 → T8 `25f2ffb` 译文、术语、ADR 0012 → 评审修正 e21261d / cabcf25 / 477d121（三批：算法、编辑器、向导与预览条宽度 B-11） → 收尾（本节所在提交）。
+- 闸门：全目标干净重建 0 警告 0 错误；全量两遍 3031/3031；i18n 已译 6647 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS
+- 人工验证要点（Q16 时）：编辑器里选中卡尺 / 找圆 / 拟合直线 → 预览条「取样」→ 鼠标停在边上看浅蓝预览、顶栏摘要 → 单击写进（转绿）、Ctrl+Z 一步撤回 → Ctrl 单击加一个同类工具
+  （明暗相反时顶栏点明；撤销两步）→ 调过的参数在工作区页签与属性面板蓝 3 秒；「调优」按当前框调阈值 / 极性；装配向导第 4 步「一键调优」（先让各工位拍过一帧；
+  按下后各工位在后台试跑一轮再调，等几秒，期间试跑 / 标定灰着）。**评审后的新规矩**：接在位置修正 / 定位后面的工具、读预处理输出的工具，开取样前先「试跑一帧」
+  （框按这一帧的基准换回参考系写；画面换成工具真读的那张）。鼠标→悬停的 60 ms 停手、单击 < 3 px 与拖动平移的区分、取样中单击后按 Esc 能不能退（评审 B-12）只能人工看。
+- 合并 main：用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、`worktree-q4-platform-kin`、`worktree-q5-easytouch`，合完删这三个工作树与分支。
+- 下一步：Q6 精度体检（《机器视觉探索》第 3 节九步精度排查与 9.6 节适用范围；B 面「精度体检」页、纯视觉项一键测、要走位的项经运动输出、报告导出；
+  A 面金标巡检与第 1 步「对金样」共用比对逻辑）。从 `worktree-q5-easytouch` 分支尖 `git worktree add` 新工作树。
+
+## 000000000000000000000. Q4 平台运动学（UVW 三构型 × 两种滑块、θXY 的严格正逆解；逻辑 XYD + 运动输出层换算）——**全部完成（T1–T8 + 评审修正），叠在 Q3 分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q4-platform-kin`，分支 `worktree-q4-platform-kin`（从 `worktree-q3-a-face` 的 `f729756` 开）；设计 `docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md`、
+  计划 `docs/superpowers/plans/2026-10-11-q4-platform-kin.md`、摸底 `docs/superpowers/research/2026-10-11-q4-code-survey.md`；台账 `.superpowers/sdd/2026-10-11-q4-platform-kin/progress.md`（git 忽略）；
+  ADR `docs/adr/0011-logical-xyd-stage-conversion-at-motion-output.md`。
+- 提交：`142c4ec` 设计与计划 → T1 `cc65efa` 数学（UVW 三构型 × 两种滑块、θXY；增根剔除、唯一性校验、四轴一致性）→ T2 `d6032b8` 工位定义收 UVW / θXY →
+  T3 `1f5aff3` 运动输出两层（实轴驱动 + 平台换算 AsmStageMotion；PLC 第 4 轴扩展字 B+48..53）→ T4 `de26249` 计算输出与 PLC 回复带实轴 → T5 `44341bf` 组合根与端到端 →
+  T6 `fa346cc` 向导第 1 步选 UVW / θXY → T7 `a812950` 看板按实轴列 → T8 `293e0d0` 译文、术语、ADR 0011 → 评审修正 `1284747` → 收尾（本节所在提交）。
+- 收尾：整分支评审两位新上下文（数学与引擎 / 接线与界面）。数学库复算无误（BV 10 组向量独立复算最大误差 4.9e-7；Python 移植随机 16626 组几何往返 6.3e-12）；
+  问题在失败之后的边缘行为：「计算」转不到不写引擎变量（看板列上一单的数）、UVW 的 NG 回复把虚拟位姿写进实轴字、看板控件只摆 3 行、审计不记连接点与 σ、
+  向导读回清掉 XYθ 轴向记忆（换回 XYθ 时 Y 轴向静默反号）等。修正一批 20 处全部先红后绿（用例 `Q4R-*`），12 处变异各自报红；翻 4 处旧锚点。
+- 闸门：评审前全目标干净重建 0 警告 0 错误、全量两遍 2966/2966；修正后全目标干净重建 0 警告 0 错误、全量两遍 2986/2986；i18n 6525 / 0 / 0；节点健康 nodes=8 PASS
+  （图源用 Q3 工作树里解好的 `.tmp_test/q3/nh` 副本）。
+- **全部裁定、评审修正与延后的次要项入库 `docs/superpowers/specs/2026-10-11-quartz-q4-rulings.md`**——Q16 交用户测时一并汇报。延后的：实轴驱动当虚拟轴用时不拒（Q9 / Q11 做）、
+  实轴行程不受限（Q8 或现场需要）、持久的「标定过期」标记（Q6）、几处覆盖缺口。
+- 人工验证要点（Q16 时）：新建装配工位向导第 1 步点「UVW 模组」——构型 / 滑块 / 允许转角 / 各轴连接点与方向；改连接点要回车或离焦才生效；生成后看板运动输出按实轴列（X1 / X2 / Y …，
+  四轴四行），转角超出允许时一行写「转不到」；回第 1 步换平台会提示「到第 3 步重标」。
+- 合并 main：同 Q3 一节——用户在主检出里按顺序 `git merge --no-ff worktree-q3-a-face`、再 `git merge --no-ff worktree-q4-platform-kin`，合完删这两个工作树与分支。
+- 下一步：Q5 easyTouch（《机器视觉探索》5.4 节：卡尺、找圆、拟合直线的悬停取样与单击确认、Ctrl 追加、调过的参数短暂高亮；一键调优：自动阈值、对比度估计；装配向导第 4 步的占位按钮改成可用）。
+  MERLIC 中文手册已从 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip` 解到会话 scratchpad（会被清，要再解：Basic_Fileset.tar.gz 里 `help/manual/zh-cn/`），
+  easyTouch 视频 `Content/Resources/Multimedia/zh_CN/using_easyTouch.mp4`（悬停浅蓝、确认变绿、调过的参数蓝字几秒）。
+
+## 00000000000000000000. Q3 生产 A 面（装配看板、现场改模板、模板状态、出厂布局按方案换、网格只摆有图的格）——**全部完成（T1–T7 + 评审修正），在分支上、还没合进 main**
+
+- 工作树 `.claude/worktrees/q3-a-face`，分支 `worktree-q3-a-face`（从 main `e23f4cd`，Q2e 合并之后）；设计 `docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md`、
+  计划 `docs/superpowers/plans/2026-10-11-q3-a-face.md`、摸底 `docs/superpowers/research/2026-10-11-q3-code-survey.md`；台账 `.superpowers/sdd/2026-10-11-q3-a-face/progress.md`（git 忽略）。
+- 提交：`21a2fc2` 设计与计划 → T1 `9100837` 中枢残差环 → T2 `35e5420` 模板状态纯函数（isModelTrained 提到 TemplateAccess）→ T3 `32ffb73` 两套出厂布局与 adaptLayoutSetToSolution →
+  T4 `c363ee7` 看板行纯函数 → T5 `40fb50d` 看板与模板状态两块面板接进运行画面、网格只摆有图的格、跳 B 面 → T6 `05b2e20` 现场改模板 → T7a `718ce13` 译文与术语 →
+  评审修正 `e962a7c`。
+- 收尾：整分支评审两位新上下文（数据与布局 / 界面）+ 自查，按对使用者的效果重定级：严重 1（X-1 操作员提权登录那一下「改模板」入口带的字符串引用悬空，Debug 必崩）、
+  重要 3（R-1 流程编辑后新模板节点永不变红；B-1 精简态盖住手动选点、请求静默超时；M-3 由次要升重要：升级前的旧出厂布局不认）；修正一批全部先红后绿；次要 9 条延后。
+- 闸门：评审前全目标干净重建 0 警告 0 错误；修正后各次增量编译 0 警告；全量三遍 2933/2933（两遍在修正版、一遍在补译文后重编的版本）；i18n 6463 / 0 / 0；
+  节点健康 nodes=8 PASS（图源用 21.rar 解到 `.tmp_test/q3/nh` 的副本方案）。
+- **全部裁定、评审修正与延后的次要项入库 `docs/superpowers/specs/2026-10-11-quartz-q3-rulings.md`**——Q16 交用户测时一并汇报。
+- 人工验证要点（Q16 时）：有装配工位的方案，生产态右栏自动换成装配看板（布局没被人改过才换）；单次触发后引导量 / 运动输出 / 残差散点 / 最近触发跟上；
+  双击最近触发跳到调机态那一轮；位置工位格标题条「改模板」→ 精简态盖住左边、右栏照常、「用当前帧重训」、「收起」；纯检测方案右下是模板状态，连续 3 件没找到整行标红。
+- **交接方式变了（10-11 22:0x）**：VSCode 会话额度用尽，桌面会话接手。桌面会话开在自己的工作树（`.claude/worktrees/vscode-local-progress-78b603`），
+  有钩子不许写别的工作树与主检出，所以**这次没有把 Q3 合进 main**；之后的 Q 从 Q3 分支尖上开新工作树接着叠。
+  合并 main 的做法（用户在主检出里，或同意把会话移到主检出后）：按顺序 `git merge --no-ff worktree-q3-a-face`、再合后面各 Q 的分支；合完删这些工作树与分支。
+- 下一步：Q4 平台运动学（UVW 两种滑块的正逆解、轴增量、奇点防护、标定走位；XYθ 等其它构型；桌面《机器视觉探索》2.2 节测试向量）。
 
 ## 0000000000000000000. Q2e 新建装配工位 4 步向导、可选工段——**全部完成（T1–T8 + 评审修正），本地合进 main，未推送**
 

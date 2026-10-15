@@ -13,6 +13,13 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QThread>
+#ifndef NOMINMAX
+#define NOMINMAX              // 20261014 ZJH Q12a-T2：别让 windows.h 的 min / max 宏撞 std::min / std::max
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN   // 20261014 ZJH Q12a：windows.h 只带常用部分（少编译、少宏冲突）
+#endif
+#include <windows.h>          // 20261014 ZJH Q12a-T2：QueryThreadCycleTime（量调用线程有没有自旋）
 
 using namespace quartz::vision;
 
@@ -454,4 +461,177 @@ TEST_CASE("M9 C5 运行计数上提到接口：插件相机的 runCounters 与 s
     const ICamera& simIface = sim;
     CHECK_FALSE(simIface.runCounters(&rc));
     CHECK(simIface.isConnected());
+}
+
+// 20261013 ZJH Q10a-T1（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R5）：假相机的时间模型——
+// SimTriggerCallUs = 软触发调用本身阻塞多久（模拟 GigE 软触发一次往返），帧照旧在调用线程上同步产出
+TEST_CASE("Q10a-T1 fake camera: SimTriggerCallUs blocks the softTrigger call itself and the frame is still produced synchronously") {
+    CameraSpec spec = fakeSpec();
+    spec.mapFeatures.insert(QStringLiteral("SimTriggerCallUs"), QStringLiteral("30000"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("SimTriggerCallUs"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("30000"));
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(cam.softTrigger());
+    const qint64 nCallMs = t.elapsed();   // 20261013 ZJH 触发调用耗时
+    CHECK(nCallMs >= 29);
+    RawFrame raw;
+    CHECK(cam.popRaw(&raw));              // 20261013 ZJH 同步产帧：调用返回时帧已在 SPSC
+    if (raw.pBlock) cam.pool()->release(raw.pBlock);
+    cam.stopGrab();
+    cam.close();
+}
+
+// 20261013 ZJH Q10a-T1：SimFrameDelayUs > 0 时软触发只登记、马上返回，帧在延时之后由插件的产帧线程产出（模拟曝光 + 传输）；
+// 取流时不许改它（改了会出现两个生产者）；停取流时没产的作废（不产帧、块不漏）
+TEST_CASE("Q10a-T1 fake camera: SimFrameDelayUs returns at once and delivers the frame after the delay; stopping the grab drops what is pending") {
+    CameraSpec spec = fakeSpec(4);
+    spec.mapFeatures.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("60000"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    CHECK_FALSE(cam.setFeature(QStringLiteral("SimFrameDelayUs"), QStringLiteral("0"), &strErr));   // 20261013 ZJH 取流时拒
+    const qint64 nTrigUs = quartz::foundation::nowUs();
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(cam.softTrigger());
+    CHECK(t.elapsed() < 20);              // 20261013 ZJH 立刻返回
+    RawFrame raw;
+    CHECK_FALSE(cam.popRaw(&raw));        // 20261013 ZJH 帧还没到
+    bool bGot = false;
+    while (t.elapsed() < 3000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(2);
+    REQUIRE(bGot);
+    const qint64 nLatencyUs = raw.nTsUs - nTrigUs;   // 20261013 ZJH 触发 → 帧到达主机
+    INFO("latency us = " << nLatencyUs);
+    CHECK(nLatencyUs >= 55000);
+    CHECK(nLatencyUs < 1000000);
+    cam.pool()->release(raw.pBlock);
+    // 20261013 ZJH 再戳一下就停取流：登记的那一笔作废——再起取流也不会冒出这一帧
+    REQUIRE(cam.softTrigger());
+    cam.stopGrab();
+    QThread::msleep(150);
+    CHECK_FALSE(cam.popRaw(&raw));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    QThread::msleep(150);
+    CHECK_FALSE(cam.popRaw(&raw));        // 20261013 ZJH 停取流前登记的那一笔不会在重起之后补出来
+    cam.stopGrab();
+    const quartz::foundation::BlockPoolStats st = cam.pool()->stats();
+    CHECK(st.nFree == st.nTotal);         // 20261013 ZJH 块一块不漏
+    cam.close();
+}
+
+// 20261014 ZJH Q10a 评审 A-M16：假相机的两个时间模型参数也有描述（设备窗口的参数表要列得出来）
+TEST_CASE("Q10a review fake camera: SimTriggerCallUs and SimFrameDelayUs have feature info") {
+    CameraSpec spec = fakeSpec(4);
+    spec.mapFeatures.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("1500"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    FeatureInfo fi;
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("SimFrameDelayUs"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("int"));
+    CHECK(fi.strValue == QStringLiteral("1500"));
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("SimTriggerCallUs"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strValue == QStringLiteral("0"));
+    cam.close();
+}
+
+// 20261014 ZJH Q12a-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §3，裁定 Q12a-R4）：SimWaitMode——
+// timer 模式用高精度可等待计时器等触发调用（整段）、不占调用线程的核；spin 模式（缺省）照旧自旋。量调用线程的 CPU 周期（QueryThreadCycleTime：
+// GetThreadTimes 按 15.6 ms 一跳计，量不出 1 ms 的自旋）。每种模式戳 5 下，触发调用各 1 ms（1 ms 在 spin 模式下整段自旋）
+TEST_CASE("Q12a-T2 fake camera: SimWaitMode=timer waits out the trigger call without burning the calling thread, spin burns it") {
+    for (const QString& strMode : {QStringLiteral("spin"), QStringLiteral("timer")}) {
+        INFO("mode " << strMode.toStdString());
+        CameraSpec spec = fakeSpec(8);
+        spec.mapFeatures.insert(QStringLiteral("SimTriggerCallUs"), QStringLiteral("1000"));
+        spec.mapFeatures.insert(QStringLiteral("SimWaitMode"), strMode);
+        PluginCamera cam(fakeVtable(), spec);
+        QString strErr;
+        REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+        REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+        REQUIRE(cam.startGrab(nullptr, &strErr));
+        QVariant v;
+        REQUIRE(cam.getFeature(QStringLiteral("SimWaitMode"), &v, &strErr));
+        CHECK(v.toString() == strMode);   // 20261014 ZJH 读回
+        REQUIRE(cam.softTrigger());       // 20261014 ZJH 预热一下（timer 模式第一次要建本线程的计时器）
+        RawFrame raw;
+        if (cam.popRaw(&raw) && raw.pBlock) cam.pool()->release(raw.pBlock);
+        ULONG64 nCycles0 = 0;   // 20261014 ZJH 调用线程起始周期
+        REQUIRE(QueryThreadCycleTime(GetCurrentThread(), &nCycles0));
+        const qint64 nT0 = quartz::foundation::nowUs();
+        for (int i = 0; i < 5; ++i) {   // 20261014 ZJH 戳 5 下，帧同步产出、取走还块
+            REQUIRE(cam.softTrigger());
+            if (cam.popRaw(&raw) && raw.pBlock) cam.pool()->release(raw.pBlock);
+        }
+        const qint64 nWallUs = quartz::foundation::nowUs() - nT0;   // 20261014 ZJH 墙钟
+        ULONG64 nCycles1 = 0;
+        REQUIRE(QueryThreadCycleTime(GetCurrentThread(), &nCycles1));
+        const double dMegaCycles = static_cast<double>(nCycles1 - nCycles0) / 1.0e6;   // 20261014 ZJH 调用线程花掉的周期（百万）
+        INFO("wall us " << nWallUs << ", mega cycles " << dMegaCycles);
+        CHECK(nWallUs >= 5000);   // 20261014 ZJH 两种模式都要等够（每下 ≥ 1 ms）
+        if (strMode == QStringLiteral("spin")) {
+            CHECK(dMegaCycles > 2.0);    // 20261014 ZJH 5 ms 自旋：按最低 1 GHz 算也有 5 M 周期
+        } else {
+            CHECK(dMegaCycles < 1.5);    // 20261014 ZJH 等的时候不占核（只剩系统调用与产 64×48 小帧）
+            CHECK(nWallUs < 5 * 4000);   // 20261014 ZJH 计时器精度：每下 < 4 ms
+        }
+        cam.stopGrab();
+        cam.close();
+    }
+}
+
+// 20261014 ZJH Q12a-T2：timer 模式的延时产帧照样按时到（触发 → 帧到主机 ≥ 延时、不晚太多）；只认 spin / timer；参数有描述
+TEST_CASE("Q12a-T2 fake camera: SimWaitMode=timer delivers delayed frames on time, rejects unknown modes and has feature info") {
+    {
+        // 20261014 ZJH Q12a 评审 B 变异 12：没设等待方式的相机是 spin（Q10a 满载基准的口径靠它不变）
+        PluginCamera camDefault(fakeVtable(), fakeSpec(4));
+        QString strDefErr;
+        REQUIRE_MESSAGE(camDefault.open(QString(), &strDefErr), strDefErr.toStdString());
+        QVariant vDefault;
+        REQUIRE(camDefault.getFeature(QStringLiteral("SimWaitMode"), &vDefault, &strDefErr));
+        CHECK(vDefault.toString() == QStringLiteral("spin"));
+        camDefault.close();
+    }
+    CameraSpec spec = fakeSpec(8);
+    spec.mapFeatures.insert(QStringLiteral("SimFrameDelayUs"), QStringLiteral("20000"));
+    spec.mapFeatures.insert(QStringLiteral("SimWaitMode"), QStringLiteral("timer"));
+    PluginCamera cam(fakeVtable(), spec);
+    QString strErr;
+    REQUIRE_MESSAGE(cam.open(QString(), &strErr), strErr.toStdString());
+    CHECK_FALSE(cam.setFeature(QStringLiteral("SimWaitMode"), QStringLiteral("busy"), &strErr));   // 20261014 ZJH 只认 spin / timer
+    QVariant v;
+    REQUIRE(cam.getFeature(QStringLiteral("SimWaitMode"), &v, &strErr));
+    CHECK(v.toString() == QStringLiteral("timer"));   // 20261014 ZJH 拒了不改
+    FeatureInfo fi;
+    REQUIRE_MESSAGE(cam.featureInfo(QStringLiteral("SimWaitMode"), &fi, &strErr), strErr.toStdString());
+    CHECK(fi.strType == QStringLiteral("enum"));
+    CHECK(fi.strValue == QStringLiteral("timer"));
+    CHECK(fi.lstEntries == QStringList{QStringLiteral("spin"), QStringLiteral("timer")});
+    REQUIRE(cam.setFeature(QStringLiteral("TriggerMode"), QStringLiteral("On"), &strErr));
+    REQUIRE(cam.startGrab(nullptr, &strErr));
+    for (int i = 0; i < 3; ++i) {   // 20261014 ZJH 三拍
+        const qint64 nTrigUs = quartz::foundation::nowUs();   // 20261014 ZJH 戳的时刻
+        REQUIRE(cam.softTrigger());
+        RawFrame raw;
+        QElapsedTimer t;
+        t.start();
+        bool bGot = false;   // 20261014 ZJH 取到没有
+        while (t.elapsed() < 2000 && !(bGot = cam.popRaw(&raw))) QThread::msleep(1);
+        REQUIRE(bGot);
+        const qint64 nLatencyUs = raw.nTsUs - nTrigUs;   // 20261014 ZJH 触发 → 帧到主机
+        INFO("shot " << i << " latency us " << nLatencyUs);
+        CHECK(nLatencyUs >= 20000);   // 20261014 ZJH 不早于延时
+        CHECK(nLatencyUs < 40000);    // 20261014 ZJH 不晚太多（粗等走条件变量、末段走高精度计时器）
+        cam.pool()->release(raw.pBlock);
+    }
+    cam.stopGrab();
+    cam.close();
 }

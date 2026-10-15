@@ -6,6 +6,9 @@
 #include "AsmTrunk.h"         // 类型名
 #include "CheckItem.h"        // abi::kFieldOk
 #include "Clock.h"            // foundation::nowUs：子步时刻
+#include "AsmEwma.h"          // 20261012 ZJH Q7：EWMA 偏置的更新
+#include "ResultTable.h"      // 20261012 ZJH Q7：读这一轮闭环的结论
+#include <QDateTime>          // 20261012 ZJH Q7：更新时刻
 #include "ToolContext.h"      // abi::ToolContext
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QMetaType>
@@ -39,6 +42,12 @@ void putCapture(abi::ToolContext& ctx, const AsmCaptureResult& r) {
     t.setScalar(ctx.strNode, QStringLiteral("score"), lstScore);
     t.setScalar(ctx.strNode, QStringLiteral("found"), lstFound);
     putTriple(ctx, "axisX", "axisY", "axisD", r.axis.dX, r.axis.dY, r.axis.dD);
+    // 20261013 ZJH Q10a-T3 节拍（毫秒；−1 = 没拿到帧 / 一帧都没拿到）
+    QVariantList lstLatency;   // 20261013 ZJH 逐位置出帧时延
+    for (qint64 n : r.vecLatencyUs) lstLatency << (n < 0 ? -1.0 : static_cast<double>(n) / 1000.0);
+    t.setScalar(ctx.strNode, QStringLiteral("latencyMs"), lstLatency);
+    t.setScalar(ctx.strNode, QStringLiteral("skewMs"), {r.nSkewUs < 0 ? -1.0 : static_cast<double>(r.nSkewUs) / 1000.0});
+    t.setScalar(ctx.strNode, QStringLiteral("shotMs"), {static_cast<double>(r.nShotUs) / 1000.0});
 }
 
 }   // namespace
@@ -107,8 +116,8 @@ const QVector<abi::ParamSpec>& AsmCaptureTool::paramSpecs() const {
         role.strGroup = QStringLiteral("拍照");
         role.type = abi::ParamType::Enum;
         role.varDefault = 0;
-        role.lstEnumText = {QStringLiteral("目标"), QStringLiteral("对象")};
-        role.lstEnumValue = {0, 1};
+        role.lstEnumText = {QStringLiteral("目标"), QStringLiteral("对象"), QStringLiteral("料")};   // 20261013 ZJH Q9c-T3 拾取段拍料（标定点不经这里拍）
+        role.lstEnumValue = {0, 1, 3};
         return QVector<abi::ParamSpec>{
             role, intSpec("timeoutMs", QStringLiteral("等图超时"), QStringLiteral("拍照"), 3000, 100, 60000, QStringLiteral(" ms"),
                           QStringLiteral("全部位置一起拍，等最慢的那个；超过就判拍照失败"))};
@@ -122,6 +131,9 @@ QVector<abi::FieldDesc> AsmCaptureTool::outputFields() const {
             listField("angle", QStringLiteral("角度"), QMetaType::Double, QStringLiteral("°")), listField("score", QStringLiteral("分数"), QMetaType::Double),
             listField("found", QStringLiteral("找到"), QMetaType::Bool), field("axisX", QStringLiteral("拍照轴位 X"), QMetaType::Double, QStringLiteral("mm")),
             field("axisY", QStringLiteral("拍照轴位 Y"), QMetaType::Double, QStringLiteral("mm")), field("axisD", QStringLiteral("拍照轴位 D"), QMetaType::Double, QStringLiteral("°")),
+            // 20261013 ZJH Q10a-T3 节拍（运行期统计）
+            listField("latencyMs", QStringLiteral("出帧时延"), QMetaType::Double, QStringLiteral("ms")),
+            field("skewMs", QStringLiteral("拍照偏差"), QMetaType::Double, QStringLiteral("ms")), field("shotMs", QStringLiteral("整拍耗时"), QMetaType::Double, QStringLiteral("ms")),
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -137,11 +149,25 @@ abi::ToolStatus AsmCaptureTool::run(abi::ToolContext& ctx) {
     if (!pRt) return abi::ToolStatus::ConfigError;
     // 20261011 ZJH Q2a-T7 收尾时交胶囊（各位置结果与拍照轴位照结果表抄）；要拍照，不能离线重算
     AsmCapsuleScope capScope(*pRt, ctx, typeName(), m_params, outputFields(), QCoreApplication::translate("AsmToolsSteps", "要拍照"));
-    const AsmRole eRole = m_params.value(QStringLiteral("role")).toInt() == 1 ? AsmRole::Object : AsmRole::Target;   // 20261010 ZJH 用途
+    // 20261010 ZJH 用途；20261013 ZJH Q9c-T3 加料（3）——原来「不是 1 就是目标」，料会被当目标拍、写进目标表
+    const int nRole = m_params.value(QStringLiteral("role")).toInt();
+    const AsmRole eRole = nRole == 1 ? AsmRole::Object : nRole == 3 ? AsmRole::Part : AsmRole::Target;
     AsmCaptureResult r;   // 20261010 ZJH 结果
-    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : AsmShot::Target;   // 20261011 ZJH Q2a-T9 拍照阶段跟着用途
+    // 20261011 ZJH Q2a-T9 拍照阶段跟着用途；20261013 ZJH Q9c-T3 料 → 拾取（开来料预检门）
+    const AsmShot eShot = eRole == AsmRole::Object ? AsmShot::Object : eRole == AsmRole::Part ? AsmShot::Pick : AsmShot::Target;
     const bool bOk = captureRole(*pRt, eRole, eShot, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &r);
     putCapture(ctx, r);   // 20261010 ZJH 逐位置多行（失败也写：界面看得见是哪一个没找到）
+    // 20261013 ZJH Q10a-T3：逐位置记一条追踪子步——起点 = 相机被戳的时刻、时长 = 出帧时延；时间轴上一拍里各相机的散布一眼看得出（没戳的不记）
+    if (ctx.pRun) {
+        for (int i = 0; i < r.lstPositions.size(); ++i) {
+            const qint64 nTrig = r.vecTrigUs.value(i);            // 20261013 ZJH 被戳的时刻
+            const qint64 nLat = r.vecLatencyUs.value(i, -1);      // 20261013 ZJH 出帧时延
+            if (nTrig <= 0) continue;
+            pRt->noteSub(ctx.pRun->nRunSeq, ctx.strNode,
+                         AsmTraceSub{0, r.lstPositions.at(i), nTrig, nLat < 0 ? 0 : nLat, nLat >= 0,
+                                     nLat < 0 ? QCoreApplication::translate("AsmToolsSteps", "没出帧") : QString()});
+        }
+    }
     // 20261011 ZJH Q2a 评审 I4：卡槽判 NG 是「干成了、判不合格」（同超限、复检超差：状态 Ok + ok 假），不是失败
     if (!bOk) return r.eErr == AsmErr::SlotNg ? done(ctx, r.eErr, r.strErr) : fail(ctx, r.eErr, r.strErr);
     return done(ctx, AsmErr::None, QString());
@@ -167,6 +193,10 @@ QVector<abi::FieldDesc> AsmClosedLoopTool::outputFields() const {
             field("dX", QStringLiteral("最后偏差 X"), QMetaType::Double, QStringLiteral("mm")), field("dY", QStringLiteral("最后偏差 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("dD", QStringLiteral("最后偏差 D"), QMetaType::Double, QStringLiteral("°")), field("axisX", QStringLiteral("目标轴位 X"), QMetaType::Double, QStringLiteral("mm")),
             field("axisY", QStringLiteral("目标轴位 Y"), QMetaType::Double, QStringLiteral("mm")), field("axisD", QStringLiteral("目标轴位 D"), QMetaType::Double, QStringLiteral("°")),
+            // 20261011 ZJH Q4-T4 最后一次的实轴目标（UVW 的 X1 / X2 / Y …；XYθ 时就是 X / Y / D）——PLC「全流程」回复写它
+            field("stageAxisCount", QStringLiteral("实轴根数"), QMetaType::Int), field("stageAxes", QStringLiteral("实轴名"), QMetaType::QString),
+            field("stageAxis1", QStringLiteral("实轴 1 目标"), QMetaType::Double), field("stageAxis2", QStringLiteral("实轴 2 目标"), QMetaType::Double),
+            field("stageAxis3", QStringLiteral("实轴 3 目标"), QMetaType::Double), field("stageAxis4", QStringLiteral("实轴 4 目标"), QMetaType::Double),
             field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool), field("err", QStringLiteral("错误码"), QMetaType::Int)};
 }
 
@@ -190,10 +220,13 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     const int nMoveMs = m_params.value(QStringLiteral("moveTimeoutMs")).toInt();            // 20261010 ZJH 到位超时
     const std::atomic_bool& bStop = stopFlag(ctx);                                          // 20261010 ZJH 停止旗
     const quint64 nSeq = ctx.pRun->nRunSeq;                                                 // 20261010 ZJH 轮次号（子步挂到这一轮的追踪上）
+    const AssemblyDef def = pRt->def();                                                     // 20261011 ZJH Q4-T4 物理平台（实轴换算）
     AsmComputeOut last;           // 20261010 ZJH 最后一次计算
     bool bHaveLast = false;       // 20261010 ZJH 算过
     int nMoves = 0;               // 20261010 ZJH 下发次数
     bool bConverged = false;      // 20261010 ZJH 收敛
+    align::Axis3 axisSent;        // 20261012 ZJH Q4 评审 B-11：最后一次下发的目标（收敛在允许转角边上时回复退回它）
+    bool bSent = false;           // 20261012 ZJH 下发过没有
     bool bFailed = false;         // 20261010 ZJH 干不成（区别于不合格）
     AsmErr eResult = AsmErr::None;   // 20261010 ZJH 结论
     QString strWhy;               // 20261010 ZJH 原因
@@ -253,6 +286,18 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
             strWhy = QCoreApplication::translate("AsmToolsSteps", "平台偏差 %1 超出限位，不下发").arg(poseText(out.out.posePlatformDisplay));
             break;
         }
+        // 20261011 ZJH Q4-T4 ⑤b 平台转不到（UVW 目标转角超出允许）：不下发，判 NG（同超限，裁定 Q4-R5）
+        {
+            AsmStageOut st;   // 20261011 ZJH 只为核逆解
+            QString strStage;
+            const AsmErr eSt = asmStageOut(def.stage, out.out.axisAbsolute, out.out.axisAbsolute, &st, &strStage);
+            if (eSt != AsmErr::None) {
+                eResult = eSt;                          // 20261012 ZJH Q4 评审 A-5：照 asmStageOut 的码（转不到 = 超限判 NG；算不成 = 干不成）
+                bFailed = eSt != AsmErr::OverRun;
+                strWhy = strStage;
+                break;
+            }
+        }
         // 20261010 ZJH ⑥ 下发并等到位
         nT0 = foundation::nowUs();
         bool bTimeout = false;
@@ -266,20 +311,94 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
             break;
         }
         ++nMoves;
+        axisSent = out.out.axisAbsolute;   // 20261012 ZJH Q4 评审 B-11：记下这次下发的目标
+        bSent = true;
     }
+    // 20261012 ZJH Q7 评审 A-I1：收敛了 = 一次瞄准（平台停在「理想 − B」）：开着 EWMA 时记下令牌，贴合之后的复检用一次
+    if (bConverged && bHaveLast) noteEwmaAim(*pRt, last.poseBiasUsed);
     // 20261010 ZJH 输出（干不成时也写：界面看得见走了几次、最后偏差多少）
     ctx.table().setScalar(ctx.strNode, QStringLiteral("loops"), {nMoves});
     ctx.table().setScalar(ctx.strNode, QStringLiteral("converged"), {bConverged});
     if (bHaveLast) {
         const align::AlignOutputs& o = last.out;
         putTriple(ctx, "dX", "dY", "dD", o.poseProduct.dX, o.poseProduct.dY, o.poseProduct.dDeg);
-        putTriple(ctx, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
+        // 20261011 ZJH Q4-T4 最后一次的实轴目标（转不到时不写：没有可下发的实轴）。20261012 ZJH Q4 评审 B-11：收敛在允许转角边上时
+        // 退回最后一次下发的目标（虚拟与实轴成对）
+        const AsmLoopReplyAxes rep = asmLoopReplyAxes(def.stage, o.axisAbsolute, bConverged, bSent, axisSent);
+        putTriple(ctx, "axisX", "axisY", "axisD", rep.axis.dX, rep.axis.dY, rep.axis.dD);
+        if (rep.bHasStage) asmPutFields(ctx, asmStageFields(rep.stage, false));
     }
     if (bFailed) return fail(ctx, eResult, strWhy);
     return done(ctx, eResult, strWhy);
 }
 
 // ============================ 复检 ============================
+
+namespace {
+
+// 20261012 ZJH Q7：复检这一件进不进 EWMA 滤波、更新 B、写输出与追踪子步。没开时一个字都不写进引擎变量
+//（关着的工位引擎变量文件逐字节不变，裁定 Q7-R4），输出的 B 是零（关着不扣，Q7 评审 A-M1）、「没进」。
+// 20261012 ZJH Q7 评审 A-I1：只有「贴合之后、对应着一次成功瞄准」的复检进——单独的复检动作（或开了「全流程的复检也学」的全流程），
+// 且瞄准令牌还在；量了（进没进）就用掉令牌，同一件再复检不重复进（否则 λ 翻倍、全流程 + 单独复检收敛到 d / 2）
+void noteEwma(AsmRuntime& rt, abi::ToolContext& ctx, const align::Pose& poseProductRaw) {
+    const qint64 nT0 = foundation::nowUs();          // 20261012 ZJH 子步开始
+    const AsmVarsData v = rt.vars().snapshot();       // 20261012 ZJH 当前品种的引擎变量
+    AsmPipelineSettings set;                          // 20261012 ZJH 计算段设置（含 EWMA 那一组）
+    QString strWhy;
+    const bool bSettings = pipelineSettingsOf(rt, v, &set, &strWhy) == AsmErr::None;   // 20261012 ZJH 读不出设置当没开（计算那一步已经报过）
+    bool bUsed = false;                               // 20261012 ZJH 这一件进了滤波
+    align::Pose poseBias;                             // 20261012 ZJH 输出的 B：关着是零（不扣，Q7 评审 A-M1）；开着是更新后的
+    if (bSettings && set.ewma.bOn) {
+        const align::Pose poseE = asmEwmaEOfRaw(poseProductRaw);   // 20261012 ZJH E = 实际 − 理想
+        const bool bFull = rt.actionOf(ctx.pRun->nRunSeq) == AsmAction::Full;   // 20261012 ZJH 全流程里的复检（紧跟着闭环）
+        // 20261012 ZJH 这一轮跑了闭环、闭环没成：放的不是瞄准点
+        const QVariantList lstLoopOk = ctx.table().scalar(abi::ResultTable::keyOf(trunk::kLoop, QLatin1String(abi::kFieldOk)));
+        const bool bLoopFailed = !lstLoopOk.isEmpty() && !lstLoopOk.first().toBool();   // 20261012 ZJH 闭环跑了且没成
+        const QString strKey = rt.calibFingerprint();                // 20261012 ZJH B 跟着这份标定（锁外取：不在引擎变量的锁里碰标定库）
+        const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 更新时刻
+        AsmEwmaStep step;                                            // 20261012 ZJH 这一次的结论
+        align::Pose poseBefore;                                      // 20261012 ZJH 更新前的 B（子步备注）
+        // 20261012 ZJH 读改写在引擎变量的同一把锁里：界面线程这时点了「清零」，令牌跟着没了，这一件不会把旧 B 写回来
+        rt.vars().update([&](AsmVarsData& d) {
+            poseBefore = d.ewma.poseBias;   // 20261012 ZJH 缺省：存着的 B
+            QString strSkip;                 // 20261012 ZJH 不进的原因（空 = 进）
+            if (bFull && !set.ewma.bFullRecheck) {
+                strSkip = QCoreApplication::translate(
+                    "AsmToolsSteps", "全流程里的复检紧跟着闭环（贴合之前），量的是闭环停点，不进 EWMA 滤波；贴合之后单独发「复检」才学");
+            } else if (bLoopFailed) {
+                strSkip = QCoreApplication::translate("AsmToolsSteps", "这一轮闭环没成，这一件不进 EWMA 滤波");
+            } else if (!d.ewma.bAimValid) {
+                strSkip = QCoreApplication::translate(
+                    "AsmToolsSteps", "没有对应的对位（最近一次计算 / 全流程没成、这一件已经复检过，或清零、重新标定之后），这一件不进 EWMA 滤波");
+            }
+            if (!strSkip.isEmpty()) {
+                step = asmEwmaUpdate(d.ewma, poseE, AsmEwmaSettings(), 0);   // 20261012 ZJH 借「没开」那条路只记最近一次 E（令牌不动）
+                step.strWhy = strSkip;                                       // 20261012 ZJH 原因
+            } else {
+                AsmEwmaState base = d.ewma;                 // 20261012 ZJH 从这一件瞄准时扣的 B 起学（限幅改小后扣的是截过的 B，A-I2）
+                base.poseBias = d.ewma.poseAimBias;
+                poseBefore = base.poseBias;                 // 20261012 ZJH 子步备注的「前」= 这一件扣的 B
+                step = asmEwmaUpdate(base, poseE, set.ewma, nNowMs);
+                step.state.bAimValid = false;               // 20261012 ZJH 用掉令牌（同一件再复检不重复进）
+                step.state.poseAimBias = align::Pose();     // 20261012 ZJH 那一次扣的 B 也清掉
+                if (step.bUsed) step.state.strCalibKey = strKey;   // 20261012 ZJH 读入品种时比它判失效（Q7 评审 A-I3）
+            }
+            d.ewma = step.state;                                // 20261012 ZJH 落盘在一轮结束时
+        });
+        bUsed = step.bUsed;
+        poseBias = step.state.poseBias;
+        // 20261012 ZJH 追踪子步：进了写 E 与 B 的前后（截了也说），没进写原因
+        QString strNote = step.bUsed ? QCoreApplication::translate("AsmToolsSteps", "E = %1，B %2 → %3").arg(poseText(poseE), poseText(poseBefore), poseText(poseBias))
+                                     : step.strWhy;
+        if (step.bUsed && !step.strWhy.isEmpty()) strNote += QCoreApplication::translate("AsmToolsSteps", "；") + step.strWhy;
+        rt.noteSub(ctx.pRun->nRunSeq, ctx.strNode,
+                   AsmTraceSub{1, QCoreApplication::translate("AsmToolsSteps", "EWMA 偏置"), nT0, foundation::nowUs() - nT0, step.bUsed, strNote});
+    }
+    putTriple(ctx, "biasX", "biasY", "biasD", poseBias.dX, poseBias.dY, poseBias.dDeg);   // 20261012 ZJH 更新后的 B
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("ewma"), {bUsed});                 // 20261012 ZJH 进没进
+}
+
+}   // namespace
 
 QString AsmRecheckTool::typeName() const { return QLatin1String(kTypeRecheck); }
 QString AsmRecheckTool::displayName() const { return QStringLiteral("复检"); }
@@ -297,7 +416,12 @@ const QVector<abi::ParamSpec>& AsmRecheckTool::paramSpecs() const {
 QVector<abi::FieldDesc> AsmRecheckTool::outputFields() const {
     return {field("dX", QStringLiteral("残差 X"), QMetaType::Double, QStringLiteral("mm")), field("dY", QStringLiteral("残差 Y"), QMetaType::Double, QStringLiteral("mm")),
             field("dD", QStringLiteral("残差 D"), QMetaType::Double, QStringLiteral("°")), field(abi::kFieldOk, QStringLiteral("通过"), QMetaType::Bool),
-            field("err", QStringLiteral("错误码"), QMetaType::Int)};
+            field("err", QStringLiteral("错误码"), QMetaType::Int),
+            // 20261012 ZJH Q7：EWMA 偏置（更新后的 B，实际 − 理想的口径）与这一件进没进滤波
+            // 20261012 ZJH Q7 评审 B-M10：与补偿工步的「扣掉的 B」分开叫；关着时是零
+            field("biasX", QStringLiteral("更新后的 EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),
+            field("biasY", QStringLiteral("更新后的 EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+            field("biasD", QStringLiteral("更新后的 EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")), field("ewma", QStringLiteral("进了 EWMA"), QMetaType::Bool)};
 }
 
 bool AsmRecheckTool::applyParams(const abi::ParamSet& params, QString* pErr) {
@@ -318,10 +442,11 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     if (!captureRole(*pRt, AsmRole::Object, AsmShot::Recheck, m_params.value(QStringLiteral("timeoutMs")).toInt(), stopFlag(ctx), &cap)) {
         return cap.eErr == AsmErr::SlotNg ? done(ctx, cap.eErr, cap.strErr) : fail(ctx, cap.eErr, cap.strErr);
     }
-    // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）
+    // 20261010 ZJH ② 计算：产品偏差即残差（对象相对目标还差多少）。
+    // 20261012 ZJH Q7：在「理想」位置上算——剔掉 EWMA 偏置（只剔 B，其余补偿照加；裁定 Q7-R1）：E 才是真偏差、B 才收敛到 d
     AsmComputeOut out;
     QString strWhy;
-    const AsmErr e = computeFromVars(*pRt, &out, &strWhy);
+    const AsmErr e = computeFromVars(*pRt, &out, &strWhy, nullptr, false);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
     const align::Pose res = out.out.poseProduct;   // 20261010 ZJH 残差
     putTriple(ctx, "dX", "dY", "dD", res.dX, res.dY, res.dDeg);
@@ -333,6 +458,8 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
     const bool bInTol = std::fabs(res.dX) <= m_params.value(QStringLiteral("tolX")).toDouble()
                         && std::fabs(res.dY) <= m_params.value(QStringLiteral("tolY")).toDouble()
                         && std::fabs(res.dDeg) <= m_params.value(QStringLiteral("tolD")).toDouble();
+    // 20261012 ZJH Q7 ④ EWMA：判完容差之后更新偏置（超出容差但在合理范围内的照进，裁定 Q7-R3）
+    noteEwma(*pRt, ctx, out.poseProductRaw);
     if (!bInTol) return done(ctx, AsmErr::RecheckOutOfTol, QCoreApplication::translate("AsmToolsSteps", "残差 %1 超出容差").arg(poseText(res)));
     return done(ctx, AsmErr::None, QString());
 }

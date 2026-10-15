@@ -18,6 +18,7 @@ QString capabilityName(Capability cap) {
     case Capability::ManageUsers:    return QCoreApplication::translate("quartz::ui::Capability", "用户管理");
     case Capability::EditDevice:     return QCoreApplication::translate("quartz::ui::Capability", "设备设置");   // 20260929 ZJH M9 C4
     case Capability::EditAlign:      return QCoreApplication::translate("quartz::ui::Capability", "对位设置");   // 20261005 ZJH BV 对位 P1-6a
+    case Capability::TakeOverLine:   return QCoreApplication::translate("quartz::ui::Capability", "接管产线");   // 20261015 ZJH Q13a-T5
     }
     return QString();
 }
@@ -37,7 +38,8 @@ QVector<Capability> allCapabilities() {
     return {Capability::SwitchRecipe, Capability::AckAlarm, Capability::EnterSetup, Capability::EditFlow, Capability::EditParams,
             Capability::EditLayout, Capability::Calibrate, Capability::SystemSettings, Capability::ManageUsers,
             Capability::ManageRecipe, Capability::EditDevice,    // 20260929 ZJH M9 C4：设备设置追加在末尾
-            Capability::EditAlign};                              // 20261005 ZJH BV 对位 P1-6a：对位设置追加在末尾
+            Capability::EditAlign,                               // 20261005 ZJH BV 对位 P1-6a：对位设置追加在末尾
+            Capability::TakeOverLine};                           // 20261015 ZJH Q13a-T5：接管产线追加在末尾
 }
 
 }

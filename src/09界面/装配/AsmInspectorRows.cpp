@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2a-T8 检查器的显示文字（见头文件）
 #include "AsmInspectorRows.h"
+#include "AsmToolsPick.h"      // 20261013 ZJH Q9c-T6 asmPickSlotText：槽的朝向说法（与拾取求解同一句）
 #include "AsmTrunk.h"          // trunk::k…：主干节点名
 
 #include <QCoreApplication>    // translate：自由函数的翻译入口
@@ -65,7 +66,8 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "门：本轮动作是标题里那几个时放行这一段（条件节点，参数随主干生成、锁定）");
     }
     if (strNode == trunk::kAction) {
-        return QCoreApplication::translate("AsmInspectorRows", "头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定），由触发中枢临时下发，各段的门按它放行");
+        // 20261013 ZJH Q9c 评审 B-M6：带上拾取的两个动作
+        return QCoreApplication::translate("AsmInspectorRows", "头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定 / 拾取示教 / 拾取），由触发中枢临时下发，各段的门按它放行");
     }
     if (strNode == trunk::kCapTarget || strNode == trunk::kCapObject) {
         return QCoreApplication::translate("AsmInspectorRows", "拍同一用途的全部拍照位置：一次请求，每台相机触发一次，各位置工位并行定位；像素、角度、拍照轴位进引擎变量");
@@ -74,7 +76,9 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "用各拍照位置的标定（按相机 × 用途取）把目标 / 对象 Mark 的像素换成平台坐标；目标做轴修正（目标不随平台），基准轴位取对象拍照轴位");
     }
     if (strNode == trunk::kCompensate) {
-        return QCoreApplication::translate("AsmInspectorRows", "按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调");
+        // 20261012 ZJH Q7 评审 B-I2：补上第⑥步（开着 EWMA 时目标整体扣 B）
+        return QCoreApplication::translate("AsmInspectorRows", "按补偿组 + 基础补偿给对象点（与可选的目标点）加补偿量：2–5 点照 BV，1 点与 6–8 点同口径；方向开关先取反后对调。"
+                                                               "开着「EWMA 偏置」时最后把目标整体扣掉 B（绕目标质心转 −B_θ、再平移 −B_xy），对象落在「理想 − B」");
     }
     if (strNode == trunk::kAlignSolve) {
         return QCoreApplication::translate("AsmInspectorRows", "按点数求产品偏差与平台偏差：1 点用单点 + 角度，2–5 点照 BV，6–8 点用刚体最小二乘（也可以强制刚体）");
@@ -89,7 +93,9 @@ QString asmNodeDescription(const QString& strNode) {
         return QCoreApplication::translate("AsmInspectorRows", "复合节点：拍对象 → 计算 → 下发 → 等到位，循环到精度内或次数用完；每轮的子步进工步追踪");
     }
     if (strNode == trunk::kRecheck) {
-        return QCoreApplication::translate("AsmInspectorRows", "拍对象、算一次：产品偏差即残差，与容差比判 OK / NG");
+        // 20261012 ZJH Q7 评审 B-I2：说清复检在不扣 B 的理想位置上算、贴合之后的这一次进滤波
+        return QCoreApplication::translate("AsmInspectorRows", "拍对象、算一次：在不扣 EWMA 偏置的理想位置上算（人工补偿照加，只剔 B），产品偏差即残差，与容差比判 OK / NG；"
+                                                               "开着 EWMA 时，贴合之后、对应着一次成功对位的复检进滤波、更新 B（进没进、为什么见本工步的「EWMA 偏置」子步）");
     }
     if (strNode == trunk::kCalibWalk) {
         return QCoreApplication::translate("AsmInspectorRows", "复合节点：每台相机取点号最小的对象位置，平台走九点 + 正反转 + 回基准共 12 步，每步一次并行拍；开求精时逐台相机再走");
@@ -100,12 +106,25 @@ QString asmNodeDescription(const QString& strNode) {
     if (strNode == trunk::kCalibSave) {
         return QCoreApplication::translate("AsmInspectorRows", "把解写进「相机/对象」；目标沿用对象时照抄「相机/目标」并作废这些相机上的目标 Mark；落盘、记审计");
     }
+    // 20261013 ZJH Q9c-T6 拾取段（动作 7 拾取示教 / 8 拾取）
+    if (strNode == trunk::kCapPart) {
+        return QCoreApplication::translate("AsmInspectorRows", "拍全部料位置（料在世界里固定、不随平台）：一次请求，每台相机触发一次；料 Mark 的像素、角度进引擎变量（按 Mark 序号）");
+    }
+    if (strNode == trunk::kPickSolve) {
+        return QCoreApplication::translate("AsmInspectorRows", "用料位置的标定把料 Mark 换成以旋转中心为原点的平台坐标，建料坐标系（一个 Mark 取它的角度，两个取连线）；"
+                                                               "示教（动作 7）把料坐标系与抓取位姿记进朝向所在的槽，拾取（动作 8）按示教时的相对关系算新的抓取位姿——只算不走，"
+                                                               "机械手 / PLC 拿去自己走、抓、抬；没示教的槽回 NG（不回落 0 槽）");
+    }
     return QCoreApplication::translate("AsmInspectorRows", "这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看");
 }
 
 QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation, const QString& strNode, int nMax) {
     const QString strWhole = QStringLiteral("参数 %1/%2").arg(strStation, strNode);   // i18n: skip（审计里的写法）：整批
     const QString strKeyed = strWhole + QLatin1Char('.');                              // 20261011 ZJH 单键：「参数 工位/节点.键」
+    // 20261012 ZJH Q7 评审 B-M6：补偿节点页同时管补偿量与 EWMA 偏置——这两类审计也收（「EWMA 偏置 工位/品种」「补偿量 工位/品种/行.轴」）
+    const bool bComp = strNode == assembly::trunk::kCompensate;                                 // 20261012 ZJH 补偿节点
+    const QString strEwma = QStringLiteral("EWMA 偏置 %1/").arg(strStation);                   // i18n: skip（审计里的写法）
+    const QString strOffset = QStringLiteral("补偿量 %1/").arg(strStation);                     // i18n: skip（审计里的写法）
     QStringList lst;   // 20261011 ZJH 结果（最新在前）
     for (auto it = lstLines.crbegin(); it != lstLines.crend() && lst.size() < nMax; ++it) {
         const QString& s = *it;   // 20261011 ZJH 一行
@@ -119,6 +138,10 @@ QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation,
             strKey = QCoreApplication::translate("AsmInspectorRows", "（整批）");
         } else if (strWhat.startsWith(strKeyed)) {
             strKey = strWhat.mid(strKeyed.size());
+        } else if (bComp && strWhat.startsWith(strEwma)) {
+            strKey = QCoreApplication::translate("AsmInspectorRows", "EWMA 偏置（%1）").arg(strWhat.mid(strEwma.size()));   // 20261012 ZJH 括号里是品种
+        } else if (bComp && strWhat.startsWith(strOffset)) {
+            strKey = QCoreApplication::translate("AsmInspectorRows", "补偿量（%1）").arg(strWhat.mid(strOffset.size()));   // 20261012 ZJH 品种/行.轴
         } else {
             continue;   // 20261011 ZJH 别的工位 / 节点（「补偿组」不会被「补偿」吃进来：要求紧跟「.」或整个相等）
         }
@@ -140,7 +163,7 @@ QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& ca
                    .arg(l.dMinX, 0, 'f', 4).arg(l.dMaxX, 0, 'f', 4).arg(l.dMinY, 0, 'f', 4).arg(l.dMaxY, 0, 'f', 4).arg(l.dMinD, 0, 'f', 4).arg(l.dMaxD, 0, 'f', 4);
         return lst;
     }
-    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject) {
+    if (strNode == assembly::trunk::kCapTarget || strNode == assembly::trunk::kCapObject || strNode == assembly::trunk::kCapPart) {   // 20261013 ZJH Q9c-T6 拍料同样逐位置
         const QVariantList lstPos = cap.outputs.value(QStringLiteral("position"));   // 20261011 ZJH 逐位置
         const QVariantList lstX = cap.outputs.value(QStringLiteral("x"));
         const QVariantList lstY = cap.outputs.value(QStringLiteral("y"));
@@ -156,6 +179,37 @@ QStringList asmExtraLines(const QString& strNode, const assembly::AsmCapsule& ca
         return lst;
     }
     return lst;   // 20261011 ZJH 其余节点没有附加内容
+}
+
+QVector<AsmPickSlotRow> asmPickSlotRows(const assembly::AsmPickVars& pick, bool bSlots) {
+    QVector<AsmPickSlotRow> vec;   // 20261013 ZJH 结果
+    QVector<int> vecSlotNo;        // 20261013 ZJH 要列的槽：分槽 4 槽；不分槽槽 0 + 另外示教过的
+    for (int k = 0; k < assembly::kAsmPickSlots; ++k) {
+        if (bSlots || k == 0 || pick.vecSlots.value(k).bValid) vecSlotNo << k;
+    }
+    for (int k : vecSlotNo) {
+        AsmPickSlotRow r;
+        r.nSlot = k;
+        // 20261013 ZJH 槽名：分槽时带朝向（与拾取求解的槽说法同一份：asmPickSlotText）；不分槽时别的槽写明用不到
+        if (bSlots) r.strSlot = assembly::asmPickSlotText(k, true);
+        else if (k == 0) r.strSlot = QCoreApplication::translate("AsmInspectorRows", "槽 %1").arg(k);
+        else r.strSlot = QCoreApplication::translate("AsmInspectorRows", "%1（不分槽时用不到）").arg(assembly::asmPickSlotText(k, true));
+        const assembly::AsmPickTeach t = pick.vecSlots.value(k);   // 20261013 ZJH 这一槽（文件里少了的槽按没示教）
+        r.bTaught = t.bValid;
+        if (!t.bValid) {   // 20261013 ZJH 没示教：三格都是「—」
+            r.strTime = r.strGrip = r.strFrame = QStringLiteral("—");   // i18n: skip（占位符）
+            vec.push_back(r);
+            continue;
+        }
+        r.strTime = t.nTsMs > 0 ? QDateTime::fromMSecsSinceEpoch(t.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")) : QStringLiteral("—");   // i18n: skip（时刻格式 / 占位符）
+        r.strGrip = QStringLiteral("(%1, %2, %3°)")   // i18n: skip（数字与符号）
+                        .arg(QString::number(t.axisGrip.dX, 'f', 4), QString::number(t.axisGrip.dY, 'f', 4), QString::number(t.axisGrip.dD, 'f', 4));
+        r.strFrame = QStringLiteral("(%1, %2) %3°")   // i18n: skip（数字与符号）
+                         .arg(QString::number(t.frame.vOrigin.dX, 'f', 4), QString::number(t.frame.vOrigin.dY, 'f', 4), QString::number(t.frame.dDeg, 'f', 3));
+        if (t.frame.nMarks >= 2) r.strFrame += QCoreApplication::translate("AsmInspectorRows", " · 间距 %1 mm").arg(t.frame.dSpanMm, 0, 'f', 4);   // 20261013 ZJH 两个 Mark：间距（拾取时核它）
+        vec.push_back(r);
+    }
+    return vec;   // 20261013 ZJH 交回
 }
 
 QString asmCapsuleHead(const assembly::AsmCapsule& cap, ResultTone* pTone) {

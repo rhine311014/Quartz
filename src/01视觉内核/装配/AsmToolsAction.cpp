@@ -20,7 +20,8 @@ abi::FieldDesc field(const char* szName, const QString& strDisplay, int nType) {
 }
 
 // 20261010 ZJH 各段（与主干的门一一对应；20261011 ZJH Q2a-T5 加标定段）
-constexpr AsmSection kSections[] = {AsmSection::Target, AsmSection::Object, AsmSection::Compute, AsmSection::Loop, AsmSection::Recheck, AsmSection::Calib};
+constexpr AsmSection kSections[] = {AsmSection::Target, AsmSection::Object, AsmSection::Compute, AsmSection::Loop, AsmSection::Recheck, AsmSection::Calib,
+                                    AsmSection::Pick};   // 20261013 ZJH Q9c-T3 拾取段
 
 }   // namespace
 
@@ -40,8 +41,8 @@ const QVector<abi::ParamSpec>& AsmActionTool::paramSpecs() const {
         act.type = abi::ParamType::Enum;
         act.varDefault = 0;
         act.lstEnumText = {QStringLiteral("无"), QStringLiteral("拍目标"), QStringLiteral("拍对象"), QStringLiteral("计算"), QStringLiteral("复检"), QStringLiteral("全流程"),
-                           QStringLiteral("标定")};   // 20261011 ZJH Q2a-T5 动作 6
-        act.lstEnumValue = {0, 1, 2, 3, 4, 5, 6};
+                           QStringLiteral("标定"), QStringLiteral("拾取示教"), QStringLiteral("拾取")};   // 20261011 ZJH Q2a-T5 动作 6；20261013 ZJH Q9c-T3 动作 7 / 8
+        for (int n = 0; n <= kAsmMaxAction; ++n) act.lstEnumValue << n;   // 20261013 ZJH Q9c-T3 值 = 0…上限（与文字一一对应，上限一处定）
         act.strTip = QStringLiteral("触发中枢每次触发都临时改它（跑完自动恢复）；IO 沿直接触发时用这里存着的值");
         abi::ParamSpec src;   // 20261010 ZJH 来源：中枢临时写，界面不显示
         src.strKey = QStringLiteral("source");

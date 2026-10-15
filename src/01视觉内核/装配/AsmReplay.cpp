@@ -3,6 +3,7 @@
 #include "AsmRuntime.h"       // 胶囊、参数镜像、引擎变量
 #include "AsmStepCore.h"      // pipelineSettingsOf：此刻的计算段参数
 #include "AsmTrunk.h"         // 节点类型名
+#include "AsmToolsPick.h"     // 20261013 ZJH Q9c-T3 拾取的判定门限（在线与重放同一套）
 #include "CheckItem.h"        // abi::kFieldOk
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDateTime>          // 胶囊时刻
@@ -126,6 +127,7 @@ AsmFields asmCompFields(const AsmWorldPoints& w, const AsmCompensated& c, int nG
     f.insert(QStringLiteral("point"), pointList(w.vecPoints));
     putCoords(&f, c.vecObj, "objX", "objY", "objD");
     putTriple(&f, "offX", "offY", "offD", c.used.dX, c.used.dY, c.used.dD);
+    putTriple(&f, "biasX", "biasY", "biasD", c.poseBiasUsed.dX, c.poseBiasUsed.dY, c.poseBiasUsed.dDeg);   // 20261012 ZJH Q7：这一次加上的 EWMA 偏置
     f.insert(QStringLiteral("group"), QVariantList{nGroup});
     return f;
 }
@@ -157,8 +159,22 @@ AsmFields asmJudgeFields(const AsmJudged& j) {
     return f;
 }
 
-AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o) {
+AsmFields asmStageFields(const AsmStageOut& st, bool bWithInc) {
     AsmFields f;   // 20261011 ZJH 结果
+    QStringList lstNames;   // 20261011 ZJH 轴名（数据，不译）
+    for (int i = 0; i < st.target.nCount && i < align::kStageAxisMax; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        lstNames << QString::fromStdString(align::stageAxisName(st.stage, i));
+        f.insert(QStringLiteral("stageAxis%1").arg(i + 1), QVariantList{st.target.arrV[k]});               // 20261011 ZJH 实轴目标
+        if (bWithInc) f.insert(QStringLiteral("stageInc%1").arg(i + 1), QVariantList{st.inc.arrV[k]});   // 20261011 ZJH 实轴增量
+    }
+    f.insert(QStringLiteral("stageAxisCount"), QVariantList{st.target.nCount});            // 20261011 ZJH 实轴根数
+    f.insert(QStringLiteral("stageAxes"), QVariantList{lstNames.join(QLatin1Char(','))});   // 20261011 ZJH 「X1,X2,Y」
+    return f;
+}
+
+AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o, const AsmStageOut& st) {
+    AsmFields f = asmStageFields(st, true);   // 20261011 ZJH Q4-T4 先放实轴目标与增量，下面再放虚拟 A、O、增量
     putTriple(&f, "axisX", "axisY", "axisD", o.axisAbsolute.dX, o.axisAbsolute.dY, o.axisAbsolute.dD);
     putTriple(&f, "moveX", "moveY", "moveD", o.posePlatformMotion.dX, o.posePlatformMotion.dY, o.posePlatformMotion.dDeg);
     putTriple(&f, "incX", "incY", "incD", o.axisAbsolute.dX - w.a0.dX, o.axisAbsolute.dY - w.a0.dY, o.axisAbsolute.dD - w.a0.dD);
@@ -168,10 +184,41 @@ AsmFields asmMotionFields(const AsmWorldPoints& w, const align::AlignOutputs& o)
     return f;
 }
 
+AsmFields asmPickFields(const AsmPickFrame& fr, int nSlot, const AsmPickSolved& s, const AsmStageOut& st, bool bWithStage, bool bLimitNg,
+                        const align::PlatformParam& plat) {
+    AsmFields f = bWithStage ? asmStageFields(st, true) : AsmFields();   // 20261013 ZJH Q9c-T3 实轴（转不到时不写，同运动输出）
+    f.insert(QStringLiteral("originX"), QVariantList{fr.vOrigin.dX});   // 20261013 ZJH 料坐标系
+    f.insert(QStringLiteral("originY"), QVariantList{fr.vOrigin.dY});
+    f.insert(QStringLiteral("originDeg"), QVariantList{fr.dDeg});
+    f.insert(QStringLiteral("span"), QVariantList{fr.dSpanMm});
+    f.insert(QStringLiteral("marks"), QVariantList{fr.nMarks});
+    f.insert(QStringLiteral("slot"), QVariantList{nSlot});              // 20261013 ZJH 用的槽
+    f.insert(QStringLiteral("taught"), QVariantList{false});            // 20261013 ZJH 拾取这一支不示教
+    putTriple(&f, "axisX", "axisY", "axisD", s.axisPick.dX, s.axisPick.dY, s.axisPick.dD);   // 20261013 ZJH 抓取位姿
+    const align::Pose dev = asmPickDevOutput(s.poseDev, plat);                              // 20261013 ZJH Q9c 评审 A-I1：输出版（同计算的 P）
+    putTriple(&f, "devX", "devY", "devD", dev.dX, dev.dY, dev.dDeg);                          // 20261013 ZJH 料相对示教
+    f.insert(QStringLiteral("shiftMm"), QVariantList{s.dShiftMm});                         // 20261013 ZJH 离示教抓取位
+    f.insert(QStringLiteral("limitNg"), QVariantList{bLimitNg});                           // 20261013 ZJH 判定超了（重放改门限时看得出变化）
+    return f;
+}
+
+AsmFields asmMotionFieldsVirtual(const AsmWorldPoints& w, const align::AlignOutputs& o) {
+    AsmFields f = asmMotionFields(w, o, AsmStageOut{});   // 20261012 ZJH 先按完整的造
+    const QStringList lstKeys = f.keys();
+    for (const QString& strKey : lstKeys) {
+        if (strKey.startsWith(QStringLiteral("stage"))) f.remove(strKey);   // 20261012 ZJH 实轴字段一个都不留
+    }
+    return f;
+}
+
 AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
     AsmFields f;   // 20261011 ZJH 结果
     QVariantList lstCam, lstPos, lstPoints, lstRefines;   // 20261011 ZJH 逐相机
+    QVariantList lstBaseX, lstBaseY, lstBaseD;             // 20261012 ZJH Q9b-T4 每台相机那一组的基准
     for (const AsmCalibCamWalk& cw : walk.vecCams) {
+        lstBaseX << cw.axisBase.dX;
+        lstBaseY << cw.axisBase.dY;
+        lstBaseD << cw.axisBase.dD;
         lstCam << cw.strCamera;
         lstPos << cw.strPosition;
         lstPoints << static_cast<int>(cw.vecImg.size());
@@ -182,13 +229,18 @@ AsmFields asmCalibWalkFields(const AsmCalibWalk& walk) {
     f.insert(QStringLiteral("points"), lstPoints);
     f.insert(QStringLiteral("refines"), lstRefines);
     putTriple(&f, "baseX", "baseY", "baseD", walk.axisBase.dX, walk.axisBase.dY, walk.axisBase.dD);
+    f.insert(QStringLiteral("camBaseX"), lstBaseX);   // 20261012 ZJH Q9b-T4
+    f.insert(QStringLiteral("camBaseY"), lstBaseY);
+    f.insert(QStringLiteral("camBaseD"), lstBaseD);
     return f;
 }
 
 AsmFields asmCalibSolveFields(const QVector<AsmCalibCamResult>& vec) {
     AsmFields f;   // 20261011 ZJH 结果
     QVariantList lstCam, lstRes, lstPhi, lstMax, lstBx, lstBy, lstEval, lstMirror;   // 20261011 ZJH 逐相机
+    QVariantList lstFit;   // 20261012 ZJH Q9b-T1 逐相机的拟合口径
     for (const AsmCalibCamResult& r : vec) {
+        lstFit << asmCalibFitText(r.eFit);
         lstCam << r.strCamera;
         lstRes << r.eval.dResolution;
         lstPhi << r.info.dImageToPlatformDeg;
@@ -206,6 +258,7 @@ AsmFields asmCalibSolveFields(const QVector<AsmCalibCamResult>& vec) {
     f.insert(QStringLiteral("benchY"), lstBy);
     f.insert(QStringLiteral("evalOk"), lstEval);
     f.insert(QStringLiteral("mirror"), lstMirror);
+    f.insert(QStringLiteral("fit"), lstFit);   // 20261012 ZJH Q9b-T1
     return f;
 }
 
@@ -302,18 +355,51 @@ AsmReplayResult asmReplay(AsmRuntime& rt, const QString& strNode) {
     } else if (t == QLatin1String(kTypeMotionOut)) {
         align::AlignOutputs o;
         e = asmMotionOut(in.world, in.solved, &o, &strWhy);
-        if (e == AsmErr::None) r.fields = asmMotionFields(in.world, o);
+        AsmStageOut st;   // 20261011 ZJH Q4-T4 实轴（与在线同一口径：工位定义的物理平台）
+        if (e == AsmErr::None) {
+            const AsmErr eSt = asmStageOut(rt.def().stage, o.axisAbsolute, in.world.a0, &st, &strWhy);
+            if (eSt == AsmErr::None) r.fields = asmMotionFields(in.world, o, st);
+            else if (eSt == AsmErr::OverRun) r.fields = asmMotionFieldsVirtual(in.world, o);   // 20261012 ZJH Q4 评审 A-8：转不到 = 在线判 NG 那一支，照样重放
+            else e = eSt;   // 20261012 ZJH 其它失败：算不成
+        }
     } else if (t == QLatin1String(kTypeCalibSolve)) {
         // 20261011 ZJH 标定求解：H 自由度取参数镜像（同走位节点求精时的口径）
         const auto eDof = static_cast<align::HomographyDof>(rt.nodeParams(strNode).value(QStringLiteral("dof"), cap.params.value(QStringLiteral("dof"), 0)).toInt());
+        // 20261012 ZJH Q9b-T1 拟合口径同在线：参数镜像（没有取胶囊里的）+ 工位定义此刻的平台构型
+        const AssemblyDef defNow = rt.def();   // 20261012 ZJH 定义（拷贝）
+        AsmCalibFitOpt fitOpt;
+        fitOpt.eFit = asmCalibFitResolve(rt.nodeParams(strNode).value(QStringLiteral("fitAxes"), cap.params.value(QStringLiteral("fitAxes"), 0)).toInt(), defNow.stage);
+        fitOpt.plat = defNow.platform;
         QVector<AsmCalibCamResult> vec;   // 20261011 ZJH 各相机
         for (const AsmCalibCamWalk& cw : in.calibWalk.vecCams) {
             AsmCalibCamResult res;
-            e = asmSolveCalibCam(cw, in.calibWalk.axisBase, in.calibWalk.settings, eDof, cap.nTsMs, &res, &strWhy);
+            e = asmSolveCalibCam(cw, in.calibWalk.settings, eDof, cap.nTsMs, &res, &strWhy, -1, fitOpt);
             if (e != AsmErr::None) break;
             vec.push_back(res);
         }
         if (e == AsmErr::None) r.fields = asmCalibSolveFields(vec);
+    } else if (t == QLatin1String(kTypePick)) {
+        // 20261013 ZJH Q9c-T3 拾取：上次的料坐标系与那一槽示教，按此刻的门限（参数镜像叠在胶囊参数上）与平台构型重算；
+        // 判定超了 / 实轴转不到 = 在线判 NG 那一支，照样出字段（同运动输出）
+        abi::ParamSet ps = cap.params;
+        const abi::ParamSet psNow = rt.nodeParams(strNode);
+        for (const QString& k : psNow.keys()) ps.set(k, psNow.value(k));
+        const AssemblyDef defNow = rt.def();   // 20261013 ZJH 定义（拷贝）
+        AsmPickSolved s;
+        const AsmErr ePick = asmPickSolve(in.pickTeach, in.pickFrame, defNow.platform.sign, asmPickLimitsOf(ps), &s, &strWhy);
+        e = ePick;
+        if (e == AsmErr::None || e == AsmErr::OverRun) {
+            AsmStageOut st;
+            QString strStageWhy;
+            const AsmErr eSt = asmStageOut(defNow.stage, s.axisPick, in.pickAxisShot, &st, &strStageWhy);
+            if (eSt == AsmErr::None || eSt == AsmErr::OverRun) {
+                r.fields = asmPickFields(in.pickFrame, in.nPickSlot, s, st, eSt == AsmErr::None, ePick == AsmErr::OverRun, defNow.platform);
+                e = AsmErr::None;
+            } else {
+                e = eSt;
+                strWhy = strStageWhy;
+            }
+        }
     } else {
         r.strWhy = QCoreApplication::translate("AsmReplay", "「%1」的类型 %2 不认得，不能重放").arg(strNode, t);
         return r;

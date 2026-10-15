@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include "CrashGuard.h"
 #include "Foundation.h"
+#include "ProcessQos.h"   // 20261014 ZJH Q12a 评审 A-m2：测试进程退出节能调度
 #include "WorkerHost.h"
 #include <QCoreApplication>
 #include <QString>
@@ -63,6 +64,9 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--asm-ui-child") == 0) return runAsmUiChild(argc, argv);       // 20261010 ZJH Q1-13 装配界面冒烟子进程
     if (argc >= 4 && std::strcmp(argv[1], "--toolflow-ui-child") == 0) return runToolFlowUiChild(argc, argv);   // 20261011 ZJH Q2b 检测工位两栏编辑子进程
     QCoreApplication app(argc, argv);
+    // 20261014 ZJH Q12a 评审 A-m2：测试进程也退出 Windows 节能调度（同 quartz.exe）——用例里有计时门槛，进程被系统放进节能调度（降频、偏小核）
+    // 时会无故变红；结论不记日志（这里还没有日志），用例 TestProcessQos 自己会改这个设定、收尾还原成这里设的值
+    quartz::foundation::applyStartupPowerThrottling();
     doctest::Context context(argc, argv);
     const int nFailed = context.run();
     // 20260902 ZJH 单例故意泄漏后没有静态析构给它们收尾了，进程返回前显式停机：看门狗先停、日志垫底（终审 I4）

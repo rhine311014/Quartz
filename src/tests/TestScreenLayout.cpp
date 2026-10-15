@@ -98,15 +98,17 @@ TEST_CASE("ScreenLayout: 与自己不算重叠——原地改大小要能成") {
 
 TEST_CASE("ScreenLayout: 隐藏的面板不占地方") {
     ScreenLayout layout = ScreenLayout::defaultLayout();
-    const PanelPlacement* pStats = layout.find(QLatin1String(PanelId::kStats));
-    REQUIRE(pStats);
-    const int nCol = pStats->nCol, nRow = pStats->nRow;
+    // 20261011 ZJH Q3-T3：检测出厂右下那格上屏的是模板状态（统计隐藏在同格），拿它当「占着格子的那块」
+    const PanelPlacement* pTpl = layout.find(QLatin1String(PanelId::kTplStatus));
+    REQUIRE(pTpl);
+    REQUIRE(pTpl->bVisible);
+    const int nCol = pTpl->nCol, nRow = pTpl->nRow;
     QString strWhy;
-    // 统计还在那儿时，别的面板摆不过去
+    // 模板状态还在那儿时，别的面板摆不过去
     CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kSpc), nCol, nRow, 3, 2, &strWhy));
-    // 20260914 ZJH 把统计关掉之后那块地方就空出来了。这正是"隐藏而不是删除"这条设计要的效果：
+    // 20260914 ZJH 把它关掉之后那块地方就空出来了。这正是"隐藏而不是删除"这条设计要的效果：
     // 现场关掉一块面板，腾出的位置立刻可用，而那块面板还在表里、随时勾得回来
-    layout.setVisible(QLatin1String(PanelId::kStats), false);
+    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
     CHECK(layout.canPlace(QLatin1String(PanelId::kSpc), nCol, nRow, 3, 2, &strWhy));
 }
 
@@ -220,7 +222,7 @@ TEST_CASE("ScreenLayout: 旧布局文件缺本版新增的面板——按出厂�
 // 20260915 ZJH 真机实测暴露：隐藏面板的格子被占后勾不回来（"先拖到空处"可它没上屏拖不了），SPC 图就这样丢了
 TEST_CASE("ScreenLayout: showAnywhere——原位空着就原位；被占就找空地（必要时缩小）；整屏没空地才拒绝") {
     ScreenLayout layout = ScreenLayout::defaultLayout();
-    // 出厂：SPC 隐藏在 (9,6,3,2)，与可见的统计同格。勾 SPC → 原位被统计占 → 该找别处
+    // 出厂：SPC 隐藏在 (9,6,3,2)，与可见的模板状态同格（20261011 ZJH Q3-T3：检测出厂右下由统计改成模板状态）。勾 SPC → 原位被占 → 该找别处
     QString strWhy;
     bool bMoved = false;
     // 先腾一块空地：把工位节点栏缩到 1 列宽（0,0,1,8），列 1 空出 8 格
@@ -235,8 +237,8 @@ TEST_CASE("ScreenLayout: showAnywhere——原位空着就原位；被占就找�
     CHECK(pSpc->nColSpan == 1);      // 3 列宽放不下，缩到 1 列
     CHECK(pSpc->nRowSpan == 2);      // 行高保住
     CHECK(layout.validate(&strWhy));
-    // 原位空着：一个像素不动。把统计藏掉再勾参数（它也在 9,6,3,2）
-    layout.setVisible(QLatin1String(PanelId::kStats), false);
+    // 原位空着：一个像素不动。把模板状态藏掉再勾参数（它也在 9,6,3,2）
+    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
     bMoved = true;
     REQUIRE(layout.showAnywhere(QLatin1String(PanelId::kProps), &strWhy, &bMoved));
     CHECK_FALSE(bMoved);
@@ -341,4 +343,42 @@ TEST_CASE("窗口最小尺寸兜底: 永远不许超过屏幕，否则退出按�
         CHECK(clampWindowMinimum(QSize(1257, 655), QSize(0, 0)) == QSize(1257, 655));
         CHECK(clampWindowMinimum(QSize(1257, 655), QSize(-1, -1)) == QSize(1257, 655));
     }
+}
+
+// 20261011 ZJH Q3-T3 两套出厂布局（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2.4）
+TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂右下是模板状态（统计隐藏同格）、看板隐藏；装配出厂看板占满右栏，判定 / 检查项 / 模板状态 / 统计隐藏") {
+    const ScreenLayout insp = ScreenLayout::defaultLayout();
+    const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();
+    QString strErr;
+    CHECK_MESSAGE(insp.validate(&strErr), strErr.toStdString());
+    CHECK_MESSAGE(asmL.validate(&strErr), strErr.toStdString());
+    // 20261011 ZJH 两套面板集合一样：换来换去不丢面板（编辑器的勾选清单按布局表列）
+    REQUIRE(insp.panels().size() == asmL.panels().size());
+    for (const PanelPlacement& p : insp.panels()) CHECK_MESSAGE(asmL.find(p.strId) != nullptr, p.strId.toStdString());
+    const auto at = [](const ScreenLayout& l, const char* szId) {
+        const PanelPlacement* p = l.find(QLatin1String(szId));
+        REQUIRE_MESSAGE(p != nullptr, szId);
+        return *p;
+    };
+    // 20261011 ZJH 检测出厂
+    CHECK(at(insp, PanelId::kRail) == PanelPlacement{QStringLiteral("rail"), 0, 0, 2, 8, true});
+    CHECK(at(insp, PanelId::kImage) == PanelPlacement{QStringLiteral("image"), 2, 0, 7, 8, true});
+    CHECK(at(insp, PanelId::kVerdict) == PanelPlacement{QStringLiteral("verdict"), 9, 0, 3, 2, true});
+    CHECK(at(insp, PanelId::kChecks) == PanelPlacement{QStringLiteral("checks"), 9, 2, 3, 4, true});
+    CHECK(at(insp, PanelId::kTplStatus) == PanelPlacement{QStringLiteral("tplStatus"), 9, 6, 3, 2, true});
+    CHECK(at(insp, PanelId::kStats) == PanelPlacement{QStringLiteral("stats"), 9, 6, 3, 2, false});
+    CHECK(at(insp, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, false});
+    // 20261011 ZJH 装配出厂
+    CHECK(at(asmL, PanelId::kRail) == at(insp, PanelId::kRail));
+    CHECK(at(asmL, PanelId::kImage) == at(insp, PanelId::kImage));
+    CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, true});
+    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);
+    // 20261011 ZJH 两套里其余隐藏面板一样（SPC / 参数 / 报警 / 日志 / 历史 / 对位：出厂都不上屏）
+    for (const char* sz : {PanelId::kSpc, PanelId::kProps, PanelId::kAlarm, PanelId::kLog, PanelId::kHistory, PanelId::kAlign}) {
+        CHECK_MESSAGE(at(asmL, sz) == at(insp, sz), sz);
+        CHECK_FALSE_MESSAGE(at(insp, sz).bVisible, sz);
+    }
+    // 20261011 ZJH 中文名（编辑器勾选清单里显示）
+    CHECK(panelTitle(QLatin1String(PanelId::kAsmBoard)) == QStringLiteral("装配看板"));
+    CHECK(panelTitle(QLatin1String(PanelId::kTplStatus)) == QStringLiteral("模板状态"));
 }

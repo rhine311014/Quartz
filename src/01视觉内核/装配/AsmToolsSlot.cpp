@@ -33,9 +33,8 @@ const QVector<abi::ParamSpec>& AsmShotPhaseTool::paramSpecs() const {
         ph.strGroup = QStringLiteral("拍照阶段");
         ph.type = abi::ParamType::Enum;
         ph.varDefault = static_cast<int>(AsmShot::Target);
-        ph.lstEnumText = {QStringLiteral("拍目标"), QStringLiteral("拍对象"), QStringLiteral("复检"), QStringLiteral("标定走位")};
-        ph.lstEnumValue = {static_cast<int>(AsmShot::Target), static_cast<int>(AsmShot::Object), static_cast<int>(AsmShot::Recheck),
-                           static_cast<int>(AsmShot::Calib)};
+        ph.lstEnumText = {QStringLiteral("拍目标"), QStringLiteral("拍对象"), QStringLiteral("复检"), QStringLiteral("标定走位"), QStringLiteral("拾取")};   // 20261013 ZJH Q9c-T3 拾取
+        for (int n = 0; n <= kAsmMaxShot; ++n) ph.lstEnumValue << n;   // 20261013 ZJH Q9c-T3 值 = 0…上限（上限一处定）
         ph.strTip = QStringLiteral("位置端口每次拍照都临时改它（跑完自动恢复）；单独试跑这个工位时用这里存着的值");
         return QVector<abi::ParamSpec>{ph};
     }();
@@ -47,7 +46,8 @@ QVector<abi::FieldDesc> AsmShotPhaseTool::outputFields() const {
     vec << field("phase", QStringLiteral("阶段号"), QMetaType::Int) << field("phaseName", QStringLiteral("阶段"), QMetaType::QString)
         << field("target", QStringLiteral("拍目标"), QMetaType::Bool) << field("object", QStringLiteral("拍对象"), QMetaType::Bool)
         << field("recheck", QStringLiteral("复检"), QMetaType::Bool) << field("calib", QStringLiteral("标定走位"), QMetaType::Bool)
-        << field("incoming", QStringLiteral("来料（拍目标或拍对象）"), QMetaType::Bool);
+        << field("pick", QStringLiteral("拾取"), QMetaType::Bool)   // 20261013 ZJH Q9c-T3
+        << field("incoming", QStringLiteral("来料（拍目标、拍对象或拍料）"), QMetaType::Bool);
     return vec;   // 20261011 ZJH 返回
 }
 
@@ -67,8 +67,9 @@ abi::ToolStatus AsmShotPhaseTool::run(abi::ToolContext& ctx) {
     t.setScalar(ctx.strNode, QStringLiteral("object"), {eShot == AsmShot::Object});
     t.setScalar(ctx.strNode, QStringLiteral("recheck"), {eShot == AsmShot::Recheck});
     t.setScalar(ctx.strNode, QStringLiteral("calib"), {eShot == AsmShot::Calib});
-    // 20261011 ZJH 来料预检门的条件：拍目标或拍对象（复检、标定走位都不是来料）
-    t.setScalar(ctx.strNode, QStringLiteral("incoming"), {eShot == AsmShot::Target || eShot == AsmShot::Object});
+    t.setScalar(ctx.strNode, QStringLiteral("pick"), {eShot == AsmShot::Pick});   // 20261013 ZJH Q9c-T3
+    // 20261011 ZJH 来料预检门的条件：拍目标或拍对象（复检、标定走位都不是来料）；20261013 ZJH Q9c-T3 拍料也算来料（裁定 Q9c-R12）
+    t.setScalar(ctx.strNode, QStringLiteral("incoming"), {eShot == AsmShot::Target || eShot == AsmShot::Object || eShot == AsmShot::Pick});
     return abi::ToolStatus::Ok;   // 20261011 ZJH 总是跑成；不写 ok（不判 NG）
 }
 

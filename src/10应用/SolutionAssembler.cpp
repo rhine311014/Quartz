@@ -5,6 +5,8 @@
 #include "FrameBuilder.h"
 #include "FramePoolPlan.h"   // 20260913 ZJH HC4-T1：帧持有者账
 #include "Logger.h"
+#include "CrashGuard.h"     // 20261014 ZJH Q10a 评审 A-I1：并行触发线程池的线程装崩溃守卫
+#include "LatencyProbe.h"   // 20261014 ZJH Q12a-T1：取帧回调里打「采集线程取出」「建帧之后」两个点
 #include "PathExpand.h"
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：品牌 GenICam 走内置通用 GenICam 相机（HALCON 采集接口），不找插件
@@ -13,7 +15,9 @@
 #include <QByteArray>   // 20260913 ZJH HC1-T4：qgetenv 读 QUARTZ_MEM_BUDGET_MB
 #include <QDir>
 #include <QJsonObject>
+#include <QMutexLocker>     // 20261013 ZJH Q10a-T2：并行软触发的就位 / 放行 / 戳完
 #include <QThread>
+#include <QWaitCondition>   // 20261013 ZJH Q10a-T2：同上
 #include <limits>       // 20260913 ZJH HC1-T4：问不出物理内存时用 numeric_limits::max() 表示「不设闸门」
 #include <algorithm>        // 20260905 ZJH 终审修复波（I4）：原来的 std::max（插件路径池块数取较大者）已删，
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -78,7 +82,11 @@ constexpr qint64 kFpsWindowUs = 10'000'000;
 // 也要同一份映射，两处各写一个 switch 迟早改歪一边，故上移到 Station.h/.cpp 的 triggerSourceOf()，理由写在那边
 
 SolutionAssembler::SolutionAssembler(ToolRegistry& registry, const CameraPluginHost* pCamHost)
-    : m_registry(registry), m_pCamHost(pCamHost) {}
+    : m_registry(registry), m_pCamHost(pCamHost) {
+    // 20261013 ZJH Q10a-T2：触发线程常驻（第一拍建起来之后不再按 30 s 过期回收，免得隔一阵再拍又多一次建线程的延迟）；16 台相机留一倍余量
+    m_triggerPool.setExpiryTimeout(-1);
+    m_triggerPool.setMaxThreadCount(32);
+}
 
 abi::ICommAccess* SolutionAssembler::makeStationComm(const StationRunner* pCaller) {
     // 20261011 ZJH Q2d：触发工位——在调用方工位的线程上调（软触发是跨线程安全的原子抢位，不排队）。按名字现查：重装配换了工位对象也查得到新的
@@ -98,7 +106,7 @@ abi::ICommAccess* SolutionAssembler::makeStationComm(const StationRunner* pCalle
     return m_vecStationComm.back().get();   // 20261011 ZJH 交回裸指针（本装配器持有）
 }
 // 20260929 ZJH M9 C6b：停机之后先关 IO 设备——关会等插件回调线程退出，之后成员析构（工位先死）时不会再有输入沿去摸工位
-SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); }
+SolutionAssembler::~SolutionAssembler() { stopAll(); closeIoDevices(); closeMotionDevices(); }   // 20261014 ZJH Q11b-T2：运动设备也关（插件先中止全部轴）
 
 int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, int nPersistInFlight) {
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
@@ -140,6 +148,7 @@ QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(visio
     case vision::TriggerMode::Continuous:
         return {P{QStringLiteral("TriggerMode"), QStringLiteral("Off")}};   // 连续模式只关触发：边沿、延时都无意义
     case vision::TriggerMode::Hardware:
+    case vision::TriggerMode::HwSync:   // 20261013 ZJH Q10a-T4 硬触发同步：相机侧同硬触发（触发源 = 相机的触发线）
         // 20260904 ZJH 顺序有意义，别调换：TriggerActivation 在 TriggerMode=Off 时不可访问（真机实测 0x80000106）
         // 20260929 ZJH M9 C4：边沿取工位配置（原来写死上升沿）
         vec = {P{QStringLiteral("TriggerMode"), QStringLiteral("On")},
@@ -174,6 +183,7 @@ void SolutionAssembler::resetContainers() {
     // 20260929 ZJH M9 C6b：塔灯先放、IO 设备先关——关会等插件回调线程退出，之后不会再有输入沿去摸下面要清的工位
     m_pTower.reset();
     closeIoDevices();
+    closeMotionDevices();   // 20261014 ZJH Q11b-T2：运动设备关掉（插件先中止全部轴）；借用它的装配工位此刻已被组合根拆掉
     // 20260913 ZJH M4-P4：通道停掉**并清空**。与节拍器同一个理由——build() 失败回滚这类没走 stopAll
     // 的路径，不停的话会留下一条监听着端口、连着 PLC 的通道，下一次 build 重建同名从站时撞端口占用。
     // 用 clear() 不是 stopAll()：本函数的语义是「回到从未 build 过」，只停不清会让 channelNames()
@@ -187,6 +197,7 @@ void SolutionAssembler::resetContainers() {
     m_mapClocks.clear();   // 20260909 ZJH 排在 m_vecRunners.clear() 之后：上一句已经把它们停干净，此刻谁先析构都安全
     m_mapIoTriggers.clear();   // 20260929 ZJH M9 C6b
     m_mapIo.clear();           // 20260929 ZJH M9 C6b：排在工位之后——工位的发布包装裸捕获了设备指针
+    m_mapMotion.clear();       // 20261014 ZJH Q11b-T2
 }
 
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
@@ -227,6 +238,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
     }
     // 20260929 ZJH M9 C6b：IO 设备先于工位建好——工位的 IO 触发与结果信号要指到它们；配错在这里就失败并点名
     if (!buildIoDevices(solution, pErr)) return false;
+    // 20261014 ZJH Q11b-T2：运动设备同 IO 先于工位开好——装配工位的运动输出「运动插件」按名字借用；配错在这里就失败并点名
+    if (!buildMotionDevices(solution, pErr)) return false;
     // 20260913 ZJH HC1-T4：全部相机像素池的累计字节数，每开完一台就加上去并比对闸门，见下面那段检查
     quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
@@ -260,6 +273,18 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 return false;
             }
             m_mapIoTriggers[qMakePair(def.strIoDevice, def.nIoLine)].push_back({pRunner.get(), def.strIoEdge == QStringLiteral("RisingEdge")});
+        }
+        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要装配了、线号在输出路数内
+        if (def.trigger == TriggerMode::HwSync) {
+            IoDevice* pSync = ioDevice(def.strSyncDevice);
+            if (!pSync) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：硬触发同步指的 IO 设备 %2 没装配（方案 io.devices 里没有）").arg(def.strName, def.strSyncDevice);
+                return false;
+            }
+            if (def.nSyncLine >= pSync->outputCount()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "工位 %1：同步输出线 %2 超出 IO 设备 %3 的输出路数 %4").arg(def.strName).arg(def.nSyncLine).arg(def.strSyncDevice).arg(pSync->outputCount());
+                return false;
+            }
         }
         if (!def.strOutputDevice.isEmpty()) {
             IoDevice* pOut = ioDevice(def.strOutputDevice);
@@ -568,8 +593,22 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // 触发三键，这里是它们唯一的下发方），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
                 // 两件事分开各管各的，不重复下发一次
                 if (strCam == def.lstCameras.first()) {
-                    ICamera* pCam = m_mapCameras[strCam].get();
-                    pRunner->setTriggerFn([pCam] { return pCam->softTrigger(); });
+                    if (def.trigger == TriggerMode::HwSync) {
+                        // 20261013 ZJH Q10a-T4 硬触发同步：工位的触发 = 在同步线上打一个脉冲（相机在硬触发模式，不认软触发）
+                        const QString strSyncDev = def.strSyncDevice;
+                        const int nSyncLine = def.nSyncLine;
+                        const int nSyncPulseMs = def.nSyncPulseMs;
+                        const QString strSt = def.strName;   // 20261014 ZJH Q10a 评审 A-M10：失败时点名工位
+                        pRunner->setTriggerFn([this, strSyncDev, nSyncLine, nSyncPulseMs, strSt] {
+                            QString strErr;   // 20261014 ZJH 打不出去的原因（触发函数只回成败，原因记日志）
+                            if (pulseSyncLine(strSyncDev, nSyncLine, nSyncPulseMs, &strErr)) return true;
+                            QZ_LOGW("Assembler", QStringLiteral("工位 %1 打同步脉冲失败：%2").arg(strSt, strErr));   // i18n: skip（日志）
+                            return false;
+                        });
+                    } else {
+                        ICamera* pCam = m_mapCameras[strCam].get();
+                        pRunner->setTriggerFn([pCam] { return pCam->softTrigger(); });
+                    }
                 }
             }
         }
@@ -649,6 +688,12 @@ void SolutionAssembler::bindSolution(Solution& solution) {
             if (it.value()) it.value()(strStation, strNode, values);
         }
     });
+    // 20261015 ZJH Q13c-T2（设计 R7）：开放标记改了 → 热换这个工位运行器的抄值清单（下一轮生效；开放标记不改变流程行为，不重装工位）
+    solution.setExposesChanged([this](const QString& strStation, const QVector<ExposeItem>& vecResults) {
+        StationRunner* pRunner = runner(strStation);   // 20261015 ZJH 本机的运行实例
+        if (pRunner) pRunner->setExposedResults(vecResults);   // 20261015 ZJH 锁内换，下一轮用；本机不跑它（远程工位、没装配）不是错误
+        if (m_fnExposesListener) m_fnExposesListener();   // 20261015 ZJH Q13d-T4：组合根重算结果区清单
+    });
 }
 
 bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pErr) {
@@ -710,14 +755,20 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
     // 20260914 ZJH HC9：件号盖章函数按值捕获一份。**不捕获 this**——相机回调跑在采集线程上，
     // 而装配器可能正在被主线程 stopAll/build；捕获 this 就是在采集线程上读一个正在被改的成员
     const PartStampFn partStamp = m_partStamp;
-    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp](const RawFrame& raw) {
+    const std::shared_ptr<FrameArrivalBoard> pArrivals = m_pArrivals;   // 20261014 ZJH Q10c-T2 帧到达通知：同上，按值捕获，不捕获 this
+    if (!pCamRaw->startGrab([pCamRaw, strCamera, vecTargets, source, partStamp, pArrivals](const RawFrame& raw) {
+            // 20261014 ZJH Q12a-T1 延迟探针（设计 §1）：采集线程刚从 SPSC 取出这一帧（排空循环取出即调本回调；交接 1 的终点）
+            foundation::LatencyProbe::mark(strCamera, foundation::LatencyProbe::Stage::Drained);
             QString strBuildErr;
             // 20260929 ZJH ③ 复查顺带核实：非从机（没装盖章）传 RawFrame 自带的件号——原来传 0，buildFrame 拿参数无条件覆盖，
             // 模拟相机按文件夹回放的件号（1 起、一张图一件）自 HC9 起全被清成 0。从机照旧只认发号器（没对齐时 0 = 未知）
             const quint64 nPartNo = partStamp ? partStamp(strCamera) : raw.nPartNo;
             abi::FramePtr p = buildFrame(raw, pCamRaw->pool(), strCamera, source, &strBuildErr, nPartNo);
             if (!p) return;
+            // 20261014 ZJH Q12a-T1 延迟探针：建帧之后、推工位队列之前（交接 2 的起点——一推进去工位就可能醒，「推完」的点与工位取出没有先后保证，不设）
+            foundation::LatencyProbe::mark(strCamera, foundation::LatencyProbe::Stage::Built);
             for (const FanoutTarget& target : vecTargets) target.pRunner->queue().push(p);   // 20260903 ZJH 同一帧扇出；满了各自丢最旧
+            pArrivals->note(strCamera, p->nTsUs);   // 20261014 ZJH Q10c-T2：扇出之后记帧时刻（等它的执行器醒来时帧已在工位队列里）
         }, pErr)) {
         return false;
     }
@@ -888,6 +939,13 @@ void SolutionAssembler::attachSupervisor() {
         for (auto& kv : m_mapRuntime) kv.second.strState = QStringLiteral("Offline");
         QZ_LOGE("Assembler", QStringLiteral("相机掉线监视器线程启动失败，本次运行不会自动重连；全部相机状态已标记 Offline"));
     }
+}
+
+void SolutionAssembler::releaseAll() {
+    stopAll();           // 20261015 ZJH Q13a-T2 先停（拆工位钩子照跑：对位 / 装配工位先放手）
+    // 20261015 ZJH Q13a 评审 A-M3：守 build 的不变式「析构上一代对象之前代次加一」——对位、设备运动钩子靠代次判断手里的指针还能不能用
+    ++m_nBuildGeneration;
+    resetContainers();   // 20261015 ZJH 再拆：相机、IO、运动设备、通道关掉，回到从未 build 过（之后只有 build 能回来）
 }
 
 void SolutionAssembler::stopAll() {
@@ -1123,6 +1181,72 @@ bool SolutionAssembler::applyCaptureStep(const QString& strCamera, const Capture
         if (!pLight->setLight(l.key().mid(nColon + 1).toInt(), l.value(), pErr)) return false;
     }
     return true;
+}
+
+void SolutionAssembler::setMotionHeld(const QString& strName, bool bHeld) {
+    if (bHeld) m_setMotionHeld.insert(strName);   // 20261014 ZJH 记下（重装后照样锁着）
+    else m_setMotionHeld.remove(strName);         // 20261014 ZJH 放开
+    if (MotionDevice* pDev = motionDevice(strName)) pDev->setHeld(bHeld);   // 20261014 ZJH 装配着的那台当场生效
+}
+
+vision::MotionDevice* SolutionAssembler::motionDevice(const QString& strName) {
+    const auto it = m_mapMotion.find(strName);                         // 20261014 ZJH Q11b-T2 按名字找
+    return it == m_mapMotion.end() ? nullptr : it->second.get();        // 20261014 ZJH 没有 = 空
+}
+
+void SolutionAssembler::closeMotionDevices() {
+    for (auto& kv : m_mapMotion) kv.second->close();   // 20261014 ZJH Q11b-T2 插件 close 先中止全部轴（MotionAbi.h 约定）
+}
+
+bool SolutionAssembler::buildMotionDevices(const Solution& solution, QString* pErr) {
+    const QJsonObject devs = solution.motion.value(QStringLiteral("devices")).toObject();   // 20261014 ZJH Q11b-T2 方案里的运动设备
+    QMap<QString, QString> mapController;   // 20261014 ZJH 评审 A-I2「品牌\n去空白的设备名」→ 先配它的设备名（同一台控制器只许一项）
+    for (auto it = devs.constBegin(); it != devs.constEnd(); ++it) {   // 20261014 ZJH 逐台开
+        const QJsonObject d = it.value().toObject();                                 // 20261014 ZJH 这一台的设置
+        const QString strBrand = d.value(QStringLiteral("brand")).toString();       // 20261014 ZJH 品牌
+        const QString strDevice = d.value(QStringLiteral("device")).toString();     // 20261014 ZJH 插件里的设备名
+        // 20261014 ZJH 评审 A-M1：设备名首尾带空白（或为空）拒——装配工位、设备窗口都按原名找，独占核对按去空白比，口径会错开
+        if (it.key().isEmpty() || it.key() != it.key().trimmed()) {
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备名「%1」为空或首尾带空白：改成不带空白的名字（装配工位的 motion.device 跟着改）").arg(it.key());
+            }
+            return false;
+        }
+        // 20261014 ZJH 评审 A-I2：同一台控制器（品牌 + 设备名）只许配一项——配两项时按设备名独占、点动借中枢、停止中止动作全都失效。
+        // 同一台控制器的不同写法（IP 与 IP:端口）认不出，只能尽力查
+        const QString strCtrlKey = strBrand + QLatin1Char('\n') + strDevice.trimmed();   // 20261014 ZJH 控制器的键
+        if (mapController.contains(strCtrlKey)) {
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备「%1」与「%2」是同一台控制器（品牌 %3、设备 %4）：一台控制器只配一项，各装配工位用 motion.axisMap 分轴")
+                            .arg(mapController.value(strCtrlKey), it.key(), strBrand, strDevice);
+            }
+            return false;
+        }
+        mapController.insert(strCtrlKey, it.key());   // 20261014 ZJH 登记
+        if (!m_pMotionHost) {   // 20261014 ZJH 组合根没注入宿主
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "运动设备 %1（品牌 %2）需要运动插件，但未加载运动插件宿主").arg(it.key(), strBrand);
+            }
+            return false;
+        }
+        const QuartzMotionVTable* pVt = m_pMotionHost->vtableOf(strBrand);   // 20261014 ZJH 这个品牌的函数表
+        if (!pVt) {   // 20261014 ZJH 没有这个品牌的插件：列出已加载的
+            if (pErr) {
+                *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "找不到品牌 %1 的运动插件（运动设备 %2），已加载的品牌：%3")
+                            .arg(strBrand, it.key(), m_pMotionHost->brands().join(QStringLiteral(", ")));
+            }
+            return false;
+        }
+        auto pDev = std::make_unique<MotionDevice>(pVt, it.key());   // 20261014 ZJH 包一层
+        QString strErr;                                               // 20261014 ZJH 打不开的原因
+        if (!pDev->open(strDevice, &strErr)) {
+            if (pErr) *pErr = strErr;   // 20261014 ZJH 原因自带设备名
+            return false;
+        }
+        if (m_setMotionHeld.contains(it.key())) pDev->setHeld(true);   // 20261014 ZJH 评审 A-S2：重装前被手动停止锁着的，重装后照样锁着
+        m_mapMotion[it.key()] = std::move(pDev);   // 20261014 ZJH 登记
+    }
+    return true;   // 20261014 ZJH 全部开好
 }
 
 vision::IoDevice* SolutionAssembler::ioDevice(const QString& strName) {
@@ -1415,35 +1539,209 @@ bool SolutionAssembler::triggerCamera(const QString& strCamera, int nLockWaitMs,
         return false;   // 20261005 ZJH 失败（原因已写）
     }
     auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261005 ZJH 下面每条返回路径都放锁
+    vision::ICamera* pCam = triggerableLocked(strCamera, pErr);   // 20261013 ZJH Q10a-T2：预检抽成与 triggerCameras 共用的一份
+    if (!pCam) return false;   // 20261005 ZJH 失败（原因已写）
+    if (!pCam->softTrigger()) {   // 20261005 ZJH 戳一次（控制锁内）
+        // 20261005 ZJH 相机没在取流（产线停着 / 重连中途失败）或 SDK 拒绝
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 拒绝软触发（没在取流或相机报错）").arg(strCamera);   // 20261005 ZJH 原因
+        return false;   // 20261005 ZJH 失败（原因已写）
+    }
+    return true;   // 20261005 ZJH 已发出：帧经扇出进每个消费工位的队列
+}
+
+vision::ICamera* SolutionAssembler::triggerableLocked(const QString& strCamera, QString* pErr) {
+    TriggerMode mode = TriggerMode::Continuous;                    // 20261014 ZJH 这台相机的触发模式（工位定）
+    vision::ICamera* pCam = usableLocked(strCamera, &mode, pErr);   // 20261014 ZJH Q10a 评审 A-I2：前半段与硬触发同步共用
+    if (!pCam) return nullptr;   // 20261014 ZJH 失败（原因已写）
+    if (!waitsForTrigger(mode)) {   // 20261005 ZJH 不是软触发 / IO 触发的相机
+        // 20261005 ZJH 连续 / 硬触发相机上发软触发：连续模式会多出一帧打乱节拍，硬触发相机根本不认（TriggerSource 不是 Software）
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是 %2 触发，不接受软触发").arg(strCamera, QLatin1String(triggerModeName(mode)));   // 20261005 ZJH 原因
+        return nullptr;   // 20261005 ZJH 失败（原因已写）
+    }
+    if (mode == TriggerMode::HwSync) {   // 20261013 ZJH Q10a-T4 硬触发同步的相机在硬触发模式：由同步线触发（pulseSyncLine），软触发它不认
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是硬触发同步：由同步线触发，不接受软触发").arg(strCamera);
+        return nullptr;
+    }
+    return pCam;   // 20261013 ZJH 能戳
+}
+
+vision::ICamera* SolutionAssembler::syncableLocked(const QString& strCamera, QString* pErr) {
+    TriggerMode mode = TriggerMode::Continuous;                    // 20261014 ZJH 这台相机的触发模式
+    vision::ICamera* pCam = usableLocked(strCamera, &mode, pErr);   // 20261014 ZJH 相机在、不在预览、有消费工位
+    if (!pCam) return nullptr;
+    if (mode != TriggerMode::HwSync) {   // 20261014 ZJH 不是硬触发同步的相机：打脉冲它不认（也不该由这根线触发）
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是 %2 触发，不是硬触发同步").arg(strCamera, QLatin1String(triggerModeName(mode)));
+        return nullptr;
+    }
+    return pCam;   // 20261014 ZJH 能由同步线触发
+}
+
+vision::ICamera* SolutionAssembler::usableLocked(const QString& strCamera, vision::TriggerMode* pMode, QString* pErr) {
     const auto it = m_mapCameras.find(strCamera);   // 20261005 ZJH 找相机
     if (it == m_mapCameras.end()) {   // 20261005 ZJH 相机不在（重装过、或方案里没有）
         if (pErr) *pErr = cameraNotFound(strCamera);   // 20261005 ZJH 与 setCameraFeature 同一句
-        return false;   // 20261005 ZJH 失败（原因已写）
+        return nullptr;   // 20261005 ZJH 失败（原因已写）
     }
     if (m_mapPreview.count(strCamera) > 0) {   // 20261005 ZJH 这台相机正在预览
         // 20261005 ZJH 预览把检测取流摘下、触发关掉了：戳了也没有工位收得到，请求只会白白超时，不如当场说清楚
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 正在预览（检测取流已摘下），先停预览再触发").arg(strCamera);   // 20261005 ZJH 原因
-        return false;   // 20261005 ZJH 失败（原因已写）
+        return nullptr;   // 20261005 ZJH 失败（原因已写）
     }
     // 20261005 ZJH 消费工位的触发模式：共用一台相机的工位模式一致（build 已拒不一致的），看第一个。表结构只在 build 时变，
     // 调用方（组合根的位置端口）用拆工位钩子保证 build 期间不调这里
     const auto itFanout = m_mapFanout.find(strCamera);   // 20261005 ZJH 这台相机的消费工位
     if (itFanout == m_mapFanout.end() || itFanout->second.empty()) {   // 20261005 ZJH 没有消费工位
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 没有消费它的工位，触发出来的帧没人收").arg(strCamera);   // 20261005 ZJH 原因
-        return false;   // 20261005 ZJH 失败（原因已写）
+        return nullptr;   // 20261005 ZJH 失败（原因已写）
     }
-    const TriggerMode mode = itFanout->second.front().pRunner->def().trigger;   // 20261005 ZJH 这台相机的触发模式（工位定）
-    if (!waitsForTrigger(mode)) {   // 20261005 ZJH 不是软触发 / IO 触发的相机
-        // 20261005 ZJH 连续 / 硬触发相机上发软触发：连续模式会多出一帧打乱节拍，硬触发相机根本不认（TriggerSource 不是 Software）
-        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 的工位是 %2 触发，不接受软触发").arg(strCamera, QLatin1String(triggerModeName(mode)));   // 20261005 ZJH 原因
-        return false;   // 20261005 ZJH 失败（原因已写）
+    if (pMode) *pMode = itFanout->second.front().pRunner->def().trigger;   // 20261005 ZJH 这台相机的触发模式（工位定）
+    return it->second.get();   // 20261014 ZJH 前半段过了
+}
+
+bool SolutionAssembler::pulseSyncLine(const QString& strDevice, int nLine, int nPulseMs, QString* pErr) {
+    return pulseSyncLineTimed(strDevice, nLine, nPulseMs, pErr, nullptr, nullptr);   // 20261014 ZJH Q10a 评审 A-S1：一样判复位
+}
+
+bool SolutionAssembler::pulseSyncLineTimed(const QString& strDevice, int nLine, int nPulseMs, QString* pErr, qint64* pnWaitUs, qint64* pnPulseUs) {
+    if (pnWaitUs) *pnWaitUs = 0;   // 20261014 ZJH 先按「不用等」写
+    // 20261014 ZJH Q10a 评审 A-S1：判复位、打、记起点一气呵成（端口与手动触发可能同时来）；锁里只调 IO 设备 / 假线，不碰相机控制锁
+    QMutexLocker lk(&m_syncLineMutex);
+    const QPair<QString, int> key = qMakePair(strDevice, nLine);   // 20261014 ZJH 这根线
+    const qint64 nNow = foundation::nowUs();                        // 20261014 ZJH 打之前那一刻
+    const SyncLineState st = m_mapSyncLine.value(key);              // 20261014 ZJH 上一次
+    if (nNow < st.nFreeAtUs) {   // 20261014 ZJH 上一个脉冲还在高电平（或刚落下、低电平还不够长）：再置位没有新上升沿
+        if (pnWaitUs) *pnWaitUs = st.nFreeAtUs - nNow;
+        if (pErr) {
+            *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "同步线（IO 设备 %1 输出 %2）上一个脉冲还没回到低电平（还要 %3 ms），这次不打")
+                        .arg(strDevice).arg(nLine).arg((st.nFreeAtUs - nNow + 999) / 1000);
+        }
+        return false;
     }
-    if (!it->second->softTrigger()) {   // 20261005 ZJH 戳一次（控制锁内）
-        // 20261005 ZJH 相机没在取流（产线停着 / 重连中途失败）或 SDK 拒绝
-        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 拒绝软触发（没在取流或相机报错）").arg(strCamera);   // 20261005 ZJH 原因
-        return false;   // 20261005 ZJH 失败（原因已写）
+    bool bOk = false;   // 20261014 ZJH 打出去了
+    if (m_fnSyncPulse) {
+        bOk = m_fnSyncPulse(strDevice, nLine, nPulseMs, pErr);   // 20261013 ZJH 用例的假线
+    } else {
+        IoDevice* pIo = ioDevice(strDevice);   // 20261013 ZJH 方案里那台 IO 设备
+        if (!pIo) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "硬触发同步的 IO 设备 %1 没装配").arg(strDevice);
+            return false;
+        }
+        bOk = pIo->pulseOutput(nLine, nPulseMs, pErr);   // 20261013 ZJH 置位 nPulseMs 毫秒后复位，不阻塞
     }
-    return true;   // 20261005 ZJH 已发出：帧经扇出进每个消费工位的队列
+    if (!bOk) return false;   // 20261014 ZJH 没打出去：不记（线还是原来的状态）
+    m_mapSyncLine.insert(key, SyncLineState{nNow, nNow + static_cast<qint64>(nPulseMs) * 1000 + kSyncLowGapUs});   // 20261014 ZJH 记起点与可再打的时刻
+    if (pnPulseUs) *pnPulseUs = nNow;
+    return true;
+}
+
+qint64 SolutionAssembler::syncLineLastPulseUs(const QString& strDevice, int nLine) const {
+    QMutexLocker lk(&m_syncLineMutex);
+    return m_mapSyncLine.value(qMakePair(strDevice, nLine)).nLastPulseUs;   // 20261014 ZJH 没打过 = 0
+}
+
+bool SolutionAssembler::fireSyncLine(const QString& strDevice, int nLine, int nPulseMs, const QStringList& lstCameras, int nLockWaitMs,
+                                     QVector<CameraFireResult>* pOut, qint64* pnWaitUs, bool* pbLockBusy) {
+    if (pbLockBusy) *pbLockBusy = false;   // 20261014 ZJH 先按「不是锁忙」写
+    if (pnWaitUs) *pnWaitUs = 0;
+    // 20261014 ZJH Q10a 评审 A-I2：控制锁拿一次——与重连（持锁、相机已停取流）、预览切换、起停串行；锁忙由调用方分片再试、超时按掉线报
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        if (pbLockBusy) *pbLockBusy = true;
+        return false;
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261014 ZJH 每条返回路径都放锁
+    QVector<CameraFireResult> vecRes(lstCameras.size());   // 20261014 ZJH 逐台结果（同序）
+    QVector<int> vecPass;                                  // 20261014 ZJH 预检通过的下标
+    for (int i = 0; i < lstCameras.size(); ++i) {
+        vecRes[i].strCamera = lstCameras.at(i);
+        if (syncableLocked(lstCameras.at(i), &vecRes[i].strErr)) vecPass << i;   // 20261014 ZJH 预检（原因写进这一台的结果）
+    }
+    if (!vecPass.isEmpty()) {   // 20261014 ZJH 有能用的相机才打（一台都不行时打了也没人收）
+        QString strPulseErr;   // 20261014 ZJH 打不出去的原因
+        qint64 nWaitUs = 0;    // 20261014 ZJH 线还要多久才复位
+        qint64 nPulseUs = 0;   // 20261014 ZJH 打之前那一刻
+        if (pulseSyncLineTimed(strDevice, nLine, nPulseMs, &strPulseErr, &nWaitUs, &nPulseUs)) {
+            for (int i : vecPass) {
+                vecRes[i].bOk = true;          // 20261014 ZJH 线上这台同一刻曝光
+                vecRes[i].nTrigUs = nPulseUs;  // 20261014 ZJH 被戳的时刻 = 打之前那一刻
+            }
+        } else {
+            if (pnWaitUs) *pnWaitUs = nWaitUs;                       // 20261014 ZJH 线没复位：调用方等够再来（> 0）
+            for (int i : vecPass) vecRes[i].strErr = strPulseErr;    // 20261014 ZJH 其余失败：点名设备与线号
+        }
+    }
+    if (pOut) *pOut = vecRes;
+    return true;
+}
+
+bool SolutionAssembler::triggerCameras(const QStringList& lstCameras, int nLockWaitMs, QVector<CameraFireResult>* pOut, bool* pbLockBusy) {
+    if (pbLockBusy) *pbLockBusy = false;   // 20261013 ZJH 先按「不是锁忙」写
+    QVector<CameraFireResult> vecIgnored;  // 20261014 ZJH Q10a 评审 A-M13：调用方不要结果时落到这里（不解引用空指针）
+    if (!pOut) pOut = &vecIgnored;
+    // 20261013 ZJH 控制锁拿一次（同 triggerCamera 的时限语义）：整拍在锁里——与重连、预览切换、起停串行，每台相机这一刻只有本拍在戳
+    if (!m_cameraCtrlMutex.tryLock(nLockWaitMs < 0 ? 0 : nLockWaitMs)) {
+        if (pbLockBusy) *pbLockBusy = true;   // 20261013 ZJH 锁忙：调用方分片再试
+        return false;
+    }
+    auto unlockGuard = makeScopeGuard([this] { m_cameraCtrlMutex.unlock(); });   // 20261013 ZJH 每条返回路径都放锁
+    QVector<CameraFireResult> vecRes(lstCameras.size());   // 20261013 ZJH 逐台结果（同序）
+    QVector<vision::ICamera*> vecCam(lstCameras.size(), nullptr);   // 20261013 ZJH 预检通过的相机（没过 = 空）
+    QVector<int> vecFire;   // 20261013 ZJH 要戳的下标
+    for (int i = 0; i < lstCameras.size(); ++i) {
+        vecRes[i].strCamera = lstCameras.at(i);
+        vecCam[i] = triggerableLocked(lstCameras.at(i), &vecRes[i].strErr);   // 20261013 ZJH 预检（原因写进这一台的结果）
+        if (vecCam[i]) vecFire << i;
+    }
+    // 20261013 ZJH 戳一台：记戳前时刻、戳、记成败
+    auto fnFire = [&vecRes, &vecCam, &lstCameras](int i) {
+        vecRes[i].nTrigUs = foundation::nowUs();
+        vecRes[i].bOk = vecCam[i]->softTrigger();
+        if (!vecRes[i].bOk) {
+            vecRes[i].strErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 拒绝软触发（没在取流或相机报错）").arg(lstCameras.at(i));
+        }
+    };
+    if (vecFire.size() == 1) {
+        fnFire(vecFire.first());   // 20261013 ZJH 只有一台：调用线程上戳（不多一次线程交接）
+    } else if (vecFire.size() > 1) {
+        // 20261013 ZJH 多台：每台一个任务进专用线程池；全部任务就位（线程已在跑）之后才一起放行，免得先排上的那台抢跑、后建线程的那台落后
+        // 20261014 ZJH Q10a 评审 A-I4：名单比线程上限多时先把上限调到台数——不然前面的任务全卡在放行闸上、后面的排不上，永远等不齐（还一直持着控制锁）
+        if (vecFire.size() > m_triggerPool.maxThreadCount()) {
+            QZ_LOGW("Assembler", QStringLiteral("并行触发 %1 台相机，超过触发线程上限 %2：上限调到 %1").arg(vecFire.size()).arg(m_triggerPool.maxThreadCount()));   // i18n: skip（日志）
+            m_triggerPool.setMaxThreadCount(static_cast<int>(vecFire.size()));
+        }
+        // 20261014 ZJH Q10a 评审 A-M14：闸的同步对象放进共享块、任务各持一份——最后一个任务放锁时它还活着（不靠互斥量销毁的实现细节）
+        struct FireGate {
+            QMutex mutex;                 // 20261013 ZJH 护下面三个计数 / 旗
+            QWaitCondition cvReady;       // 20261013 ZJH 任务就位 → 叫醒调用方
+            QWaitCondition cvGo;          // 20261013 ZJH 放行 → 叫醒全部任务
+            QWaitCondition cvDone;        // 20261013 ZJH 任务戳完 → 叫醒调用方
+            int nReady = 0;               // 20261013 ZJH 已就位的任务数
+            int nDone = 0;                // 20261013 ZJH 已戳完的任务数
+            bool bGo = false;             // 20261013 ZJH 放行了
+        };
+        auto pGate = std::make_shared<FireGate>();
+        for (int i : vecFire) {
+            m_triggerPool.start([pGate, &fnFire, i] {
+                foundation::CrashGuard::installForCurrentThread();   // 20261014 ZJH Q10a 评审 A-I1：这条线程跑厂商插件的软触发——装崩溃守卫（幂等）
+                {
+                    QMutexLocker lk(&pGate->mutex);
+                    ++pGate->nReady;
+                    pGate->cvReady.wakeOne();
+                    while (!pGate->bGo) pGate->cvGo.wait(&pGate->mutex);   // 20261013 ZJH 等一起放行
+                }
+                fnFire(i);   // 20261013 ZJH 锁外戳（各台并行；fnFire 引用的局部量活到调用方等齐 nDone 之后）
+                QMutexLocker lk(&pGate->mutex);
+                ++pGate->nDone;
+                pGate->cvDone.wakeOne();
+            });
+        }
+        QMutexLocker lk(&pGate->mutex);
+        while (pGate->nReady < vecFire.size()) pGate->cvReady.wait(&pGate->mutex);   // 20261013 ZJH 全部就位
+        pGate->bGo = true;
+        pGate->cvGo.wakeAll();                                                       // 20261013 ZJH 一起放行
+        while (pGate->nDone < vecFire.size()) pGate->cvDone.wait(&pGate->mutex);     // 20261013 ZJH 全部戳完才放控制锁
+    }
+    *pOut = vecRes;
+    return true;   // 20261013 ZJH 逐台成败在 *pOut 里
 }
 
 // 20261006 ZJH P1-4D：带时限的控制锁内读参。与 cameraFeature 只差「锁拿不到就返回」——位置端口在对位引擎线程上记曝光 / 增益基准，

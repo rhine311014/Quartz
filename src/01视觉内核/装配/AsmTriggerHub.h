@@ -7,6 +7,7 @@
 #include "StationRunner.h"   // vision::RunRequest / RunReply / RunReplyFn / RunOutcome
 #include <QHash>
 #include <QMutex>
+#include <QVector>   // 20261011 ZJH Q3-T1：残差环
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -15,7 +16,7 @@ namespace quartz::assembly {
 
 // 20261010 ZJH 一次触发请求
 struct AsmRequest {
-    AsmAction eAction = AsmAction::None;      // 动作（只认 1–5）
+    AsmAction eAction = AsmAction::None;      // 动作（只认 1–kAsmMaxAction）
     AsmSource eSource = AsmSource::Manual;    // 来源
     int       nProduct = -1;                  // 品种下标（−1 = 不换）
     quint64   nPartNo = 0;                    // 件号（0 = 不知道）
@@ -30,9 +31,11 @@ struct AsmCompletion {
     AsmErr              eErr = AsmErr::None;                           // 错误码（bOk 时为 None）
     QString             strErr;                                        // 原因
     bool                bHasAxis = false;                              // 有目标轴位
-    align::Axis3        axisOut;                                       // 目标轴位（计算 = 对位计算的；全流程 = 闭环最后一次的）
+    align::Axis3        axisOut;                                       // 目标轴位（计算 = 对位计算的；全流程 = 闭环最后一次的；20261013 ZJH Q9c-T4 拾取 = 抓取位姿）——虚拟 XYD
+    bool                bHasStageAxes = false;                         // 20261011 ZJH Q4-T4 有实轴目标
+    align::AxisVec      stageAxes;                                     // 20261011 ZJH Q4-T4 实轴目标（UVW 的 X1 / X2 / Y …；XYθ 时 = X / Y / D）——PLC 回复写它
     bool                bHasDev = false;                               // 有偏差 / 残差
-    align::Pose         poseDev;                                       // 计算 = 产品偏差；复检 / 全流程 = 残差
+    align::Pose         poseDev;                                       // 计算 = 产品偏差；复检 / 全流程 = 残差；20261013 ZJH Q9c-T4 拾取 = 料相对示教的偏差
     int                 nLoops = 0;                                    // 闭环次数
     quint64             nRunSeq = 0;                                   // 轮次号（对得上工步追踪）
 };
@@ -53,6 +56,20 @@ public:
     // 20261010 ZJH 发一个动作：动作非法 → 未知命令；忙 → 忙；品种越界 → 品种号越界；运行器拒绝上膛 → 配置错。成功时 *pReqId 是请求号
     bool fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, QString* pMsg);
     bool busy() const;                      // 有动作在跑
+    // 20261012 ZJH Q6 精度体检（设计 docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md §3、裁定 Q6-R2）：借用中枢——
+    // 借出期间 fire 一律回忙并点名借用者（PLC 命令同样被拒），借用者在这期间直接用运行时的运动输出与位置端口走位、拍照；
+    // 还了才恢复。动作在跑或已被别人借走时借不到（*pWhy 说原因）。不新增动作：新动作要改主干生成、PLC 命令字会被自动接受
+    bool borrow(const QString& strWho, QString* pWhy);
+    // 20261012 ZJH 评审 A-M2：借用者还回，认人——strWho 与借出时的名字（空 = 缺省「精度体检」）不一样就不放（不放掉别人的忙）；没借出时什么都不做
+    void giveBack(const QString& strWho);
+    QString borrower() const;               // 借用者（空 = 没借出）
+    // 20261013 ZJH Q9c-T4 记抓取位（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.5、裁定 Q9c-R5）：借中枢（动作在跑 / 已借出时拒）→
+    // 读运动输出此刻的位姿 → 写进引擎变量当示教用的抓取位（落盘、记审计）→ 一定还。*pAxis 交回读到的位姿（可空）
+    // 20261013 ZJH Q9c 评审 A-I2：*pCode（可空）给原因码——忙 Busy、没运动输出 / 非有限数 Config、读不到 CaptureFailed、没拾取段 SectionAbsent
+    bool recordGrip(const QString& strWho, align::Axis3* pAxis, QString* pWhy, AsmErr* pCode = nullptr);
+    // 20261013 ZJH Q9c 评审 A-I2：远程记抓取位（PLC 命令字 9、机器人请求 GRIP）——记下来、交回回复用的完成：
+    // 成功时轴位 = 记下的位姿（转得到时带实轴，同动作 8 的回复口径），失败时错误码与原因；不跑工位、不进追踪
+    AsmCompletion recordGripRemote(const QString& strWho);
     // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
     // 换成了运行时会通知品种出口（组合根写回方案、记审计）
     bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
@@ -62,6 +79,9 @@ public:
     int addListener(CompletionFn fn);       // 返回登记号
     void removeListener(int nId);
     AsmCompletion last() const;             // 最近一次完成
+    // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，最多 kResidualHistory 个；A 面看板的贴合残差散点）
+    static constexpr int kResidualHistory = 50;
+    QVector<align::Pose> residualHistory() const;
     std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }
 
 private:
@@ -72,9 +92,11 @@ private:
     std::atomic<bool>             m_bBusy{false};      // 忙
     std::atomic<quint64>          m_nNextReq{0};       // 请求号计数
     mutable QMutex                m_mutex;             // 保护下面全部
+    QString                       m_strBorrower;       // 20261012 ZJH Q6：借用者（空 = 没借出；借出时 m_bBusy 一直为真）
     AsmRequest                    m_reqRunning;        // 在跑的请求
     quint64                       m_nReqRunning = 0;   // 在跑的请求号（0 = 没有）
     AsmCompletion                 m_last;              // 最近一次完成
+    QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者
     int                           m_nNextListener = 0; // 登记号计数
 };

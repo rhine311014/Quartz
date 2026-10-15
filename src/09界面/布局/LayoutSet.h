@@ -50,4 +50,9 @@ private:
     ScreenLayout m_eng;
 };
 
+// 20261011 ZJH Q3-T3「界面跟着方案变」（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2.4，裁定 Q3-R5）：
+// 两套画面各自看——与检测出厂一模一样（面板顺序不论）且方案有装配工位 → 换成装配出厂；与装配出厂一模一样且方案没有装配工位 →
+// 换回检测出厂；人改过的（挪过、改过显隐、加过控件）原样。纯函数，不落盘（用户在「界面」里点确定才存）
+LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly);
+
 }

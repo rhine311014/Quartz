@@ -47,3 +47,12 @@ TEST_CASE("通信触发与软触发下发同一套配置") {
     const auto vecSoft = SolutionAssembler::triggerFeatureSequence(TriggerMode::Software, QStringLiteral("Line0"));
     CHECK(vecComm == vecSoft);
 }
+
+// 20261013 ZJH Q10a-T4：硬触发同步在相机侧与硬触发下发同一套（开触发、触发源 = 相机的触发线、边沿排在后面）
+TEST_CASE("Q10a-T4 hardware sync configures the camera exactly like hardware trigger") {
+    const auto vecSync = SolutionAssembler::triggerFeatureSequence(TriggerMode::HwSync, QStringLiteral("Line2"), QStringLiteral("FallingEdge"), 30);
+    const auto vecHard = SolutionAssembler::triggerFeatureSequence(TriggerMode::Hardware, QStringLiteral("Line2"), QStringLiteral("FallingEdge"), 30);
+    CHECK(vecSync == vecHard);
+    CHECK(indexOf(vecSync, QStringLiteral("TriggerSource")) >= 0);
+    CHECK(vecSync[indexOf(vecSync, QStringLiteral("TriggerSource"))].second == QStringLiteral("Line2"));
+}

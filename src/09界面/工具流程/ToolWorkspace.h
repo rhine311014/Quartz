@@ -11,7 +11,10 @@
 #include "Flow.h"
 #include "ToolWorkspaceRows.h"   // WsModel
 
+#include <QDeadlineTimer>   // 20261012 ZJH Q5-T6：高亮到期
+#include <QHash>            // 20261012 ZJH Q5-T6：页签本体表
 #include <QPointer>
+#include <QSet>             // 20261012 ZJH Q5-T6：高亮的键
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -19,6 +22,8 @@
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
@@ -60,11 +65,21 @@ public:
     bool removeBranchTo(const QString& strTarget);        // 两个分支页签菜单里的「断开」
     bool activateCard(const QString& strNode);            // 双击卡片（不在卡片里 = 假）
     QString deleteButtonTip() const;                      // 20261011 ZJH Q2d 评审 B-M3：× 的悬停提示（群组要说清删的是群组）
+    // 20261012 ZJH Q5-T6（裁定 Q5-R6）：取样 / 一键调优写过的键在页签上强调色描边 nMs 毫秒。按工具名记（群组里按成员认）；
+    // 期内重建照亮、到期清。瞬时状态，不进显示模型（WsModel 的 operator== 不看它，模型没变不重建这条规矩照旧）
+    void setTunedKeys(const QString& strNode, const QStringList& lstKeys, int nMs = 3000);
+    QStringList tunedTabIds() const;                      // 用例读：此刻描着边的页签（tabId）
     // 20261011 ZJH Q2b 评审：重建计数与行内输入（与双击值同一条路）
     int rebuildCount() const { return m_nRebuilds; }      // 页签与卡片整排重建过几次
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
     bool numberEditing() const;                           // 行内输入框还开着
     void cancelNumberEdit();                              // 关掉行内输入框、不提交（Esc）
+    // 20261015 ZJH Q13c-T3（设计 2026-10-15-quartz-q13c-interface-design R8）：开放成配方参数 / 结果（用例口，与页签右键菜单同一条路）。
+    // strTabId = 页签标识（群组里是「成员.键」）；页签不在、不能开放（菜单里灰着）、已开放 / 没开放时返回假
+    bool exposeTab(const QString& strTabId, bool bParam);         // 「设为配方参数 / 设为配方结果」
+    bool unexposeTab(const QString& strTabId, bool bParam);       // 「取消开放」
+    QString tabExposedName(const QString& strTabId, bool bParam) const;   // 页签上的开放名（没开放 / 页签不在 = 空）
+    QString exposeRefusal(const QString& strTabId, bool bParam) const;    // 「设为…」灰着的原因（能开放 = 空；已开放的页签给的是「取消开放」，调用方先判，这里不管）
 
 signals:
     void connectRequested(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField);   // 参数接到 源.字段
@@ -79,6 +94,9 @@ signals:
     void extraParamAdded(const QString& strNode, const QString& strKey);                                                     // 「+」加了一个参数页签
     void extraResultAdded(const QString& strNode, const QString& strField);                                                  // 「+」加了一个结果页签
     void undoRedoRequested(bool bUndo);                                                                                      // Ctrl+Z / Ctrl+Y
+    // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放（strNode = 工具；群组里是成员；strRef = 参数键 / 结果字段）。编辑器起名、分位号、写进方案（可撤销）
+    void exposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「设为配方参数 / 结果」时发；bParam = 参数还是结果
+    void unexposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「取消开放」时发；参数同上
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -94,6 +112,9 @@ private:
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
     void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
+    void showNumberMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261015 ZJH Q13c-T3：数值页签右键菜单（开放 / 取消开放）
+    void addExposeActions(QMenu& menu, const QString& strTabId, bool bParam);   // 20261015 ZJH Q13c-T3：往菜单里加「设为配方参数 / 结果」或「取消开放」
+    bool tabTarget(const QString& strTabId, bool bParam, QString* pNode, QString* pRef) const;   // 20261015 ZJH Q13c-T3：页签 → （工具 / 成员, 键）；页签不在 = 假
     QWidget* tabWidgetFor(const QString& strKey, bool bParam) const;      // 某个页签部件（箭头端点）
     void refreshInfo();                                                   // 快速信息与状态栏
 
@@ -133,6 +154,14 @@ private:
     bool m_bRebuildPending = false;         // 20261011 ZJH Q2b 评审 C2：行内输入时来了新模型，等输入收尾再重建
     void finishNumberEditing();             // 20261011 ZJH Q2b 评审 C2：行内输入收尾（提交或关掉）之后补做推迟的重建
     QWidget* wrapHScroll(QWidget* pContent);   // 20261011 ZJH Q2b 评审 C3：把一排装进只横向滚动的区（最小宽度不随个数涨）
+    // 20261012 ZJH Q5-T6 调过的参数高亮
+    QString m_strTunedNode;                         // 高亮属于哪个工具（草稿名）
+    QSet<QString> m_setTunedKeys;                   // 高亮的键
+    QDeadlineTimer m_tunedDeadline;                 // 到期
+    QTimer* m_pTunedTimer = nullptr;                // 到期清（单发，懒建）
+    QHash<QString, QPointer<QFrame>> m_mapTabBodies;   // 本轮重建造的参数页签本体（tabId → 本体；旧的藏着等 deleteLater，不在里面）
+    bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮
+    void applyTunedMarks();                         // 按高亮表给页签本体贴 / 摘属性 tuned
 };
 
 }  // namespace quartz::ui

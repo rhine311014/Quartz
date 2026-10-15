@@ -4,6 +4,8 @@
 // 选项目录与缺省定义只收相机名 / 通道名：本模块不依赖通信层（分层规则），通道由组合根取了交进来
 #include "AssemblyDef.h"   // AssemblyDef
 #include "AsmTrunk.h"      // AsmTableChange
+#include <QMap>          // 20261014 ZJH Q10c-T4 采集序列 → 问题
+#include <QPair>         // 20261012 ZJH Q9a 评审 A-I2：（工位名, 定义）
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -38,13 +40,36 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
 // 走 applyPositionTable（位置工位增删、主干重生成、卡槽对齐、位置表变了记「拍照位置表」审计）；设置变了另记一条「装配工位设置/<名>」。失败方案原样
 bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
 // 20261011 ZJH Q2e 评审 B-I2：向导管的那些字段（同 applyAssemblySettings 的合并清单）是不是一样——一样就没有要生效的改动（不重装、产线不停）
+// 20261011 ZJH Q4-T6：物理平台（stage）也归向导管
 bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b);
+// 20261011 ZJH Q4-T6 两份物理平台一样不一样（构型；UVW 构型 / 滑块 / 用到的各轴连接点与 σ / 允许转角 / 四轴门限；θXY 轴向）
+bool sameStage(const align::StageParam& a, const align::StageParam& b);
 
 // 20261011 ZJH 选项目录（设计 §1 表：后续段才有的灰掉并写明哪一段提供）
 QVector<AsmChoice> asmTemplateChoices();                       // 工艺模板
+// 20261013 ZJH Q9b 评审 B-M4：第 nSkipRow 行换成目标 / 对象时该给的点号——别的行里缺这个用途的伴的最小点号（有目标没对象的点给对象…）；
+// 没有缺伴的给「最大点号 + 1」（不超过 8；表里还没有点给 1）；标定点给 0
+int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole);
+// 20261013 ZJH Q9c-T6 工艺模板的一句话（阶段板、看板、审计共用）：「引导对位」「贴装」「拾取」，叠加的段跟在后面——「贴装 + 拾取 + 复检」
+QString asmTemplateText(const AssemblyDef& def);
 QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
-QVector<AsmChoice> asmTriggerChoices(bool bHasChannels);       // 触发来源（PLC 要有通道）
-QVector<AsmChoice> asmMotionChoices(bool bHasChannels);        // 运动输出（PLC 要有通道）
+// 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = false);
+// 20261013 ZJH Q10a-T6 相机同步的选项（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：soft 软触发并行总能选；
+// io IO 硬触发同步要方案里有 IO 设备（没有就灰并说去设备窗口 IO 页加一台）
+QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices);
+// 20261014 ZJH Q10c-T4 采集序列下拉的目录（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6）：第一项「基本」（键空：
+// 每台相机按方案参数各拍一张），其后方案里的每条序列（mapProblems：序列名 → 问题，空 = 可用）——有问题的灰并说出处；硬触发同步时除「基本」全灰（裁定 Q10c-R7）
+QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapProblems, bool bHwSync);
+// 20261014 ZJH Q10c-T4 这个装配定义有哪些拍照阶段（向导「采集序列」行的阶段下拉）：有核心段 → 拍目标、拍对象；有复检段 → 复检；有拾取段 → 拾取；标定走位恒有
+QVector<AsmShot> asmAcqShots(const AssemblyDef& def);
+// 运动输出（PLC 要有字读写通道）；20261012 ZJH Q9a-T3 机械手（文本协议）要运控平台是机械手、方案里有文本通道
+// 20261014 ZJH Q11b-T4 运动插件（厂商运动控制器）要方案里有运动设备（方案 motion.devices）
+QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = false, bool bRobotStage = false, bool bHasMotionDevices = false);
+
+// 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处（裁定 Q9a-R5 推广到跨工位）——各装配工位（工位名, 定义）的机械手运动输出、
+// 机器人请求用到的文本通道两两不同。一问一答发前要丢旧、对端主动来的行要被取走，两个用处共用一条就互相抢。重复了返回 false 并点名两个用处
+bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
 
 }   // namespace quartz::assembly

@@ -31,6 +31,9 @@ add_library(quartz_align_math STATIC
     # 20261005 ZJH B 阶段：精度判定与迭代决策（S-ITR-01…05）
     数学/AlignIterate.h
     数学/AlignIterate.cpp
+    # 20261011 ZJH Q4：运控平台构型的严格正逆解（UVW 三构型 × 两种滑块、θXY；轴增量、奇点防护）
+    数学/AlignStage.h
+    数学/AlignStage.cpp
     # 20261006 ZJH P2-1：刚体最小二乘（S-SOL-04 最优化法的内核）
     数学/AlignRigid.h
     数学/AlignRigid.cpp

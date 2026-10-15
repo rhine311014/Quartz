@@ -142,6 +142,87 @@ QString unusableResultError(double dReprojPx, const QString& strWhy) {
         .arg(dReprojPx, 0, 'g', 4).arg(strWhy);  // 返回给现场看的整句
 }
 
+// 20261012 ZJH Q6-T5：从标定数据里取板上标记点的真值（板坐标系，单位米）。留出法与单图重投影共用
+// 返回: 取到且 x / y 等长非空 true
+bool calibObjectMarks(HCalibData& calibData, QVector<double>* pX, QVector<double>* pY) {
+    *pX = calibTupleToVec(calibData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("x")));   // 标记点 x
+    *pY = calibTupleToVec(calibData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("y")));   // 标记点 y
+    return !pX->isEmpty() && pY->size() == pX->size();   // 两组都在且一一对应
+}
+
+// 20261012 ZJH Q6-T5：重投影的累计量（留出法跨多张累计，单图重投影只累计一张）
+struct ReprojAccum {
+    double dSumSqPx = 0.0;   // 像素误差平方和
+    double dSumSqMm = 0.0;   // 世界误差平方和
+    double dMaxPx = 0.0;     // 像素误差最大值
+    double dMaxMm = 0.0;     // 世界误差最大值
+    int    nPoints = 0;      // 换算成功的点数
+};
+
+// 20261012 ZJH Q6-T5：从留出法里**原样搬出**的一段（只把「训练出的标定」换成参数 plate，循环里的 continue 换成 return）。
+// 一张已经在 calibData 里找到板的图（序号 nIdx）：内参固定为 plate 那套、只解这一张的位姿，
+// 再走生产同一条换算（CalibTable 的 pixelToWorldMm / worldMmToPixel）逐点累计像素与世界误差
+void accumulatePoseReprojection(HCalibData& calibData, int nIdx, const CalibPlateData& plate, const HCamPar& hoCamPar,
+                                const QVector<double>& vecObjX, const QVector<double>& vecObjY, ReprojAccum* pAcc) {
+    HTuple htRow, htCol, htIndex, htPose;
+    calibData.GetCalibDataObservPoints(0, 0, nIdx, &htRow, &htCol, &htIndex, &htPose);
+    const QVector<double> vecRow = calibTupleToVec(htRow);
+    const QVector<double> vecCol = calibTupleToVec(htCol);
+    const QVector<double> vecIdx = calibTupleToVec(htIndex);
+    const qsizetype nObs = std::min(vecRow.size(), vecCol.size());   // 20260929 ZJH 行列两组取短的那组
+    if (nObs < 4) return;   // planar_analytic 至少要 4 个点对
+
+    HTuple htX, htY, htZ, htObsRow, htObsCol;
+    QVector<double> vecTrueXm, vecTrueYm;
+    for (int k = 0; k < nObs; ++k) {
+        const int nMark = (k < vecIdx.size()) ? static_cast<int>(vecIdx[k]) : k;
+        if (nMark < 0 || nMark >= vecObjX.size()) continue;
+        htX.Append(HTuple(vecObjX[nMark]));
+        htY.Append(HTuple(vecObjY[nMark]));
+        htZ.Append(HTuple(0.0));            // 标定板是平面，Z 恒 0
+        htObsRow.Append(HTuple(vecRow[k]));
+        htObsCol.Append(HTuple(vecCol[k]));
+        vecTrueXm.push_back(vecObjX[nMark]);
+        vecTrueYm.push_back(vecObjY[nMark]);
+    }
+    if (htX.Length() < 4) return;
+
+    // 20260913 ZJH 内参固定、只解这一张的位姿。planar_analytic 是「点共面」该用的那一档；
+    // 生产时也正是这个处境——相机内参是标好的，工件位姿每件都不一样、必须现场解
+    // 20260929 ZJH 「点共面」那一档按镜头分：物方远心要 telecentric_planar，传 planar_analytic 报 #1307。
+    // 远心下这张图位姿的 z 平移解不出、且平面点有两个等价解（文档原话），但两者在 z=0 平面上的
+    // 投影完全相同，下面的像素→物理误差不受影响
+    double dQuality = 0.0;
+    const QByteArray baMethod = CalibSolver::planarPoseMethodFor(plate.strCameraType).toLatin1();  // 按标定的型号选 Method
+    const HPose hoPose = hoCamPar.VectorToPose(htX, htY, htZ, htObsRow, htObsCol,
+                                               HString(baMethod.constData()), HString("error"), &dQuality);
+
+    // 20260913 ZJH 误差走**生产同一条代码路径**：给定的内参 + 这一张现解的位姿组一个 CalibTable，
+    // 再用它的 pixelToWorldMm / worldMmToPixel。另写一套「测试专用」的算法，
+    // 测的就不是要交付的那个东西了
+    CalibPlateData pd = plate;
+    pd.vecPose = calibTupleToVec(hoPose.ConvertToTuple());
+    CalibTable poseCalib;
+    QString strErr;
+    if (!poseCalib.setPlate(pd, &strErr)) return;
+
+    for (int k = 0; k < vecTrueXm.size(); ++k) {
+        const double dTrueXMm = vecTrueXm[k] / kMeterPerMm;
+        const double dTrueYMm = vecTrueYm[k] / kMeterPerMm;
+        const double dObsRow = htObsRow[k].D(), dObsCol = htObsCol[k].D();
+        double dX = 0.0, dY = 0.0, dRow = 0.0, dCol = 0.0;
+        if (!poseCalib.pixelToWorldMm(dObsRow, dObsCol, &dX, &dY)) continue;
+        if (!poseCalib.worldMmToPixel(dTrueXMm, dTrueYMm, &dRow, &dCol)) continue;
+        const double dErrMm = std::hypot(dX - dTrueXMm, dY - dTrueYMm);
+        const double dErrPx = std::hypot(dRow - dObsRow, dCol - dObsCol);
+        pAcc->dSumSqMm += dErrMm * dErrMm;
+        pAcc->dSumSqPx += dErrPx * dErrPx;
+        pAcc->dMaxMm = std::max(pAcc->dMaxMm, dErrMm);
+        pAcc->dMaxPx = std::max(pAcc->dMaxPx, dErrPx);
+        ++pAcc->nPoints;
+    }
+}
+
 }   // namespace
 
 QString CalibSolver::halconErrorHint(int nCode) {
@@ -585,81 +666,27 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
         out.nTestPoses = static_cast<int>(vecTestPoses.size());   // 20260929 ZJH 结果字段是 int；留出集几张到几十张
 
         // 板上标记点的真值（板坐标系，单位米）
-        const QVector<double> vecObjX =
-            calibTupleToVec(testData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("x")));
-        const QVector<double> vecObjY =
-            calibTupleToVec(testData.GetCalibData(HString("calib_obj"), HTuple(0), HTuple("y")));
-        if (vecObjX.isEmpty() || vecObjY.size() != vecObjX.size()) {
+        QVector<double> vecObjX, vecObjY;
+        if (!calibObjectMarks(testData, &vecObjX, &vecObjY)) {   // 20261012 ZJH Q6-T5：与单图重投影共用
             out.strError = QCoreApplication::translate("CalibSolver", "取不到标定板的标记点真值");
             return out;
         }
 
-        double dSumSqPx = 0.0, dSumSqMm = 0.0;
+        // 20261012 ZJH Q6-T5：逐张换算抽成 accumulatePoseReprojection（单图重投影也用它）；
+        // 同样的点、同样的累计顺序、最大值同样从 0 起，结果与抽出前逐位相同
+        ReprojAccum acc;
         for (int nIdx : vecTestPoses) {
-            HTuple htRow, htCol, htIndex, htPose;
-            testData.GetCalibDataObservPoints(0, 0, nIdx, &htRow, &htCol, &htIndex, &htPose);
-            const QVector<double> vecRow = calibTupleToVec(htRow);
-            const QVector<double> vecCol = calibTupleToVec(htCol);
-            const QVector<double> vecIdx = calibTupleToVec(htIndex);
-            const qsizetype nObs = std::min(vecRow.size(), vecCol.size());   // 20260929 ZJH 行列两组取短的那组
-            if (nObs < 4) continue;   // planar_analytic 至少要 4 个点对
-
-            HTuple htX, htY, htZ, htObsRow, htObsCol;
-            QVector<double> vecTrueXm, vecTrueYm;
-            for (int k = 0; k < nObs; ++k) {
-                const int nMark = (k < vecIdx.size()) ? static_cast<int>(vecIdx[k]) : k;
-                if (nMark < 0 || nMark >= vecObjX.size()) continue;
-                htX.Append(HTuple(vecObjX[nMark]));
-                htY.Append(HTuple(vecObjY[nMark]));
-                htZ.Append(HTuple(0.0));            // 标定板是平面，Z 恒 0
-                htObsRow.Append(HTuple(vecRow[k]));
-                htObsCol.Append(HTuple(vecCol[k]));
-                vecTrueXm.push_back(vecObjX[nMark]);
-                vecTrueYm.push_back(vecObjY[nMark]);
-            }
-            if (htX.Length() < 4) continue;
-
-            // 20260913 ZJH 内参固定、只解这一张的位姿。planar_analytic 是「点共面」该用的那一档；
-            // 生产时也正是这个处境——相机内参是标好的，工件位姿每件都不一样、必须现场解
-            // 20260929 ZJH 「点共面」那一档按镜头分：物方远心要 telecentric_planar，传 planar_analytic 报 #1307。
-            // 远心下这张图位姿的 z 平移解不出、且平面点有两个等价解（文档原话），但两者在 z=0 平面上的
-            // 投影完全相同，下面的像素→物理误差不受影响
-            double dQuality = 0.0;
-            const QByteArray baMethod = CalibSolver::planarPoseMethodFor(trained.plate().strCameraType).toLatin1();  // 按训练出的型号选 Method
-            const HPose hoPose = hoCamPar.VectorToPose(htX, htY, htZ, htObsRow, htObsCol,
-                                                       HString(baMethod.constData()), HString("error"), &dQuality);
-
-            // 20260913 ZJH 误差走**生产同一条代码路径**：训练出的内参 + 这一张现解的位姿组一个 CalibTable，
-            // 再用它的 pixelToWorldMm / worldMmToPixel。另写一套「测试专用」的算法，
-            // 测的就不是要交付的那个东西了
-            CalibPlateData pd = trained.plate();
-            pd.vecPose = calibTupleToVec(hoPose.ConvertToTuple());
-            CalibTable poseCalib;
-            QString strErr;
-            if (!poseCalib.setPlate(pd, &strErr)) continue;
-
-            for (int k = 0; k < vecTrueXm.size(); ++k) {
-                const double dTrueXMm = vecTrueXm[k] / kMeterPerMm;
-                const double dTrueYMm = vecTrueYm[k] / kMeterPerMm;
-                const double dObsRow = htObsRow[k].D(), dObsCol = htObsCol[k].D();
-                double dX = 0.0, dY = 0.0, dRow = 0.0, dCol = 0.0;
-                if (!poseCalib.pixelToWorldMm(dObsRow, dObsCol, &dX, &dY)) continue;
-                if (!poseCalib.worldMmToPixel(dTrueXMm, dTrueYMm, &dRow, &dCol)) continue;
-                const double dErrMm = std::hypot(dX - dTrueXMm, dY - dTrueYMm);
-                const double dErrPx = std::hypot(dRow - dObsRow, dCol - dObsCol);
-                dSumSqMm += dErrMm * dErrMm;
-                dSumSqPx += dErrPx * dErrPx;
-                out.dHoldoutMaxMm = std::max(out.dHoldoutMaxMm, dErrMm);
-                out.dHoldoutMaxPx = std::max(out.dHoldoutMaxPx, dErrPx);
-                ++out.nTestPoints;
-            }
+            accumulatePoseReprojection(testData, nIdx, trained.plate(), hoCamPar, vecObjX, vecObjY, &acc);
         }
+        out.nTestPoints = acc.nPoints;      // 换算成功的点数
+        out.dHoldoutMaxMm = acc.dMaxMm;     // 世界误差最大值
+        out.dHoldoutMaxPx = acc.dMaxPx;     // 像素误差最大值
         if (out.nTestPoints < 1) {
             out.strError = QCoreApplication::translate("CalibSolver", "留出集上一个点也没能换算，给不出精度");
             return out;
         }
-        out.dHoldoutRmsMm = std::sqrt(dSumSqMm / out.nTestPoints);
-        out.dHoldoutRmsPx = std::sqrt(dSumSqPx / out.nTestPoints);
+        out.dHoldoutRmsMm = std::sqrt(acc.dSumSqMm / out.nTestPoints);
+        out.dHoldoutRmsPx = std::sqrt(acc.dSumSqPx / out.nTestPoints);
         out.bOk = true;
         return out;
     } catch (HException& e) {
@@ -667,6 +694,72 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
         out.strError = QCoreApplication::translate("CalibSolver", "留出法校验失败：%1")
                            .arg(describeHalconError(static_cast<int>(e.ErrorCode()), QString::fromUtf8(e.ErrorMessage().Text())));
         return out;
+    }
+}
+
+// 20261012 ZJH Q6-T5 精度体检第 5 步：单张板图按已有内参算重投影。换算与留出法同一段（accumulatePoseReprojection）
+CalibPlateReprojection CalibSolver::plateReprojection(const CalibPlateData& plate, const QString& strPlateDescr,
+                                                      const HImage& hoImage) {
+    CalibPlateReprojection out;
+    // 20261012 ZJH 没有板标定的内参就无从比起（比例 / 九点标定的工位第 5 步本不适用，走到这里是调用方没拦）
+    if (plate.vecCamPar.isEmpty() || !calibCameraTypeValid(plate.strCameraType)) {
+        out.strError = QCoreApplication::translate("CalibSolver", "这个工位没有标定板标定的内参，算不了重投影");
+        return out;   // 返回失败：没内参
+    }
+    // 20261012 ZJH 标定只记了板描述文件的文件名，找板要全路径，必须由调用方给
+    if (strPlateDescr.trimmed().isEmpty()) {
+        out.strError = QCoreApplication::translate("CalibSolver", "没选板描述文件（.descr / .cpd）");
+        return out;   // 返回失败：没板描述文件
+    }
+    if (!hoImage.IsInitialized()) {
+        out.strError = QCoreApplication::translate("CalibSolver", "没有板图");
+        return out;   // 返回失败：没图
+    }
+    try {
+        // 20261012 ZJH 内参是按标定时的图幅解的：图幅不同（换了相机、开了 ROI、改了分箱）时主点与畸变全对不上，
+        // 算出来的「重投影」没有意义，直接说清楚
+        const Hlong nWidth = hoImage.Width(), nHeight = hoImage.Height();   // 这张图的宽高
+        if (plate.nImageWidth > 0 && plate.nImageHeight > 0 && (nWidth != plate.nImageWidth || nHeight != plate.nImageHeight)) {
+            out.strError = QCoreApplication::translate("CalibSolver", "图幅变了：标定时 %1×%2，这张 %3×%4——换过相机或改过 ROI / 分箱就要重标")
+                               .arg(plate.nImageWidth).arg(plate.nImageHeight).arg(nWidth).arg(nHeight);
+            return out;   // 返回失败：图幅不同
+        }
+        const QString strDescr = abi::resolveRecipePath(strPlateDescr.trimmed());   // 展开 ${HALCONROOT} 之类
+        const HCamPar hoCamPar(calibMakeCamParTuple(plate.strCameraType, plate.vecCamPar));
+        // 另建一个 HCalibData 只为借它的 find_calib_object 与板模型（同留出法）；位姿由 accumulatePoseReprojection 在内参固定下单独解
+        HCalibData data;
+        data.CreateCalibData("calibration_object", 1, 1);
+        data.SetCalibDataCamParam(HTuple(0), HTuple(), hoCamPar);
+        data.SetCalibDataCalibObject(0, HTuple(strDescr.toUtf8().constData()));
+        bool bRetried = false;   // 单图不单独报重试，只管找没找到
+        int nCode = 0;           // 默认参数那次的 HALCON 错误码
+        QString strMsg;          // 与原文
+        if (!findCalibObjectWithRetry(data, hoImage, 0, calibBoardKindFromDescr(strDescr), &bRetried, &nCode, &strMsg)) {
+            out.strError = QCoreApplication::translate("CalibSolver", "这张图里没找到标定板：%1").arg(describeHalconError(nCode, strMsg));
+            return out;   // 返回失败：没找到板
+        }
+        QVector<double> vecObjX, vecObjY;   // 板上标记点的真值（板坐标系，米）
+        if (!calibObjectMarks(data, &vecObjX, &vecObjY)) {
+            out.strError = QCoreApplication::translate("CalibSolver", "取不到标定板的标记点真值");
+            return out;   // 返回失败：板模型异常
+        }
+        ReprojAccum acc;
+        accumulatePoseReprojection(data, 0, plate, hoCamPar, vecObjX, vecObjY, &acc);
+        if (acc.nPoints < 1) {
+            out.strError = QCoreApplication::translate("CalibSolver", "板上一个点也没能换算，给不出重投影");
+            return out;   // 返回失败：一个点都没换算成
+        }
+        out.nPoints = acc.nPoints;
+        out.dRmsPx = std::sqrt(acc.dSumSqPx / acc.nPoints);
+        out.dMaxPx = acc.dMaxPx;
+        out.dRmsMm = std::sqrt(acc.dSumSqMm / acc.nPoints);
+        out.dMaxMm = acc.dMaxMm;
+        out.bOk = true;
+        return out;   // 返回成功：带 RMS
+    } catch (HException& e) {
+        out.strError = QCoreApplication::translate("CalibSolver", "单图重投影失败：%1")
+                           .arg(describeHalconError(static_cast<int>(e.ErrorCode()), QString::fromUtf8(e.ErrorMessage().Text())));
+        return out;   // 返回失败：HALCON 异常（错误码走中文对照）
     }
 }
 

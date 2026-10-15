@@ -111,4 +111,42 @@ bool LayoutSet::save(const QString& strPath, QString* pErr) const {
     return true;
 }
 
+namespace {
+
+// 20261011 ZJH Q3-T3：一份布局与某套出厂一模一样——面板一样多、每块逐字段相同（位置、尺寸、显隐、种类、绑定）；
+// 面板顺序不论（读回时补齐的面板排在末尾，顺序不同不算人改过）
+bool sameAsFactory(const ScreenLayout& layout, const ScreenLayout& factory) {
+    if (layout.panels().size() != factory.panels().size()) return false;   // 20261011 ZJH 多了控件实例 / 少了面板：改过
+    for (const PanelPlacement& p : factory.panels()) {   // 20261011 ZJH 出厂的每一块都要原样在
+        const PanelPlacement* pMine = layout.find(p.strId);
+        if (!pMine || !(*pMine == p)) return false;   // 20261011 ZJH 没有它 / 挪过 / 改过显隐：改过
+    }
+    return true;   // 20261011 ZJH 一块不差
+}
+
+// 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂（统计在右下可见；模板状态、装配看板那时没有，读回时按出厂位置补成隐藏）。
+// 升级前在「界面」里没动过就点了确定的现场，文件读回来就是这一份——它也是「没被人改过的出厂」
+ScreenLayout legacyFactoryLayout() {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
+    layout.setVisible(QLatin1String(PanelId::kStats), true);
+    return layout;
+}
+
+}   // namespace
+
+LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly) {
+    const ScreenLayout insp = ScreenLayout::defaultLayout();           // 20261011 ZJH 检测出厂
+    const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();   // 20261011 ZJH 装配出厂
+    const ScreenLayout legacy = legacyFactoryLayout();                // 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂
+    const ScreenLayout& to = bAssembly ? asmL : insp;                 // 20261011 ZJH 换成的那套
+    LayoutSet out = set;   // 20261011 ZJH 人改过的原样
+    for (const Screen s : {Screen::Operator, Screen::Engineer}) {   // 20261011 ZJH 两套画面各自看
+        const ScreenLayout& cur = set.layoutFor(s);
+        // 20261011 ZJH 三套出厂（检测 / 装配 / Q3 之前的检测）任一套一模一样 = 没被人改过 → 换成方案对应的那套
+        if (sameAsFactory(cur, insp) || sameAsFactory(cur, asmL) || sameAsFactory(cur, legacy)) out.setLayout(s, to);
+    }
+    return out;
+}
+
 }

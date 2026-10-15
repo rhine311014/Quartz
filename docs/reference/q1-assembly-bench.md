@@ -77,6 +77,14 @@ Q1 没改这个，原因是：
 
 留作单独的一项，要有自己的回归用例。
 
+**已落实（2026-10-14，Q10a-T5b，裁定 Q10a-R9）。** 小睡改成在请求锁上等上膛（`m_condArmed`：`requestRun` / `softTrigger` 上膛、`stop` 当场叫醒，最多睡 5 ms），
+回归用例 `Q10a-T5b idle software station wakes at once when armed …`（`TestStationRunnerRequest.cpp`）。Q10a 满载基准顺带查出的采集线程定时器问题一并改了，见 `q10a-capture-bench.md`。
+同一台机器 Release 重跑本程序：④ 均值 **892.0 μs**、P99 1229.0 μs（改前 2854.9 / 5506.0）；③ 273.3 / 456.0 μs；结论行 `build=Release overhead_us=162.6 idle_extra_us=618.7 allOk=1 verdict=PASS`。
+④ 比 ③ 多出的约 0.6 ms 没有再单独查（推测是空闲 6–15 ms 之后线程与处理器从空闲里醒来的代价），已不再是固定的半个小睡。② 节点开销从 55 μs 涨到约 163 μs，是 Q2–Q9c 给主干「计算」加了节点（复检、EWMA、拾取等），仍远在 1000 μs 门槛内。
+
+**2026-10-14，Q12a-T4（裁定 Q12a-R8）**：表里的「参考：`msleep(5)` 实际时长」一行已从程序里删掉（运行器空闲时改成等上膛之后，那一句小睡生产里已不存在）；
+另加 ⑤ 节点数扫描（N 个「模板」桩连成一条链经 FlowEngine 跑，看每节点开销随 N 怎么涨），结果见 `docs/reference/q12a-latency-bench.md`「框架开销」一节。
+
 ## 怎么复跑
 
 ```bash

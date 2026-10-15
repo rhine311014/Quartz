@@ -9,7 +9,9 @@
 #include <QJsonObject>
 #include <QVariantMap>
 #include <HalconCpp.h>
+#include <algorithm>   // 20261012 ZJH Q6-T5：std::clamp
 #include <cmath>
+#include <vector>      // 20261012 ZJH Q6-T5：合成图的像素缓冲
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -23,6 +25,23 @@ HImage discImage(double dRow, double dCol) {
     HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
     HRegion disc; disc.GenCircle(dRow, dCol, 40.0);
     return img.PaintRegion(disc, 220.0, "fill");
+}
+// 20261012 ZJH Q6-T5：解析生成的实心圆——半径随方位角起伏 R(θ) = 40 + A·sin(kθ)，圆心 (100,100)。
+// 边是 2 px 宽的线性斜坡（关于 R(θ) 对称），里亮 220 外暗 30。A = 0 就是一个亚像素的正圆
+HImage waveDiscImage(double dAmp, int nLobes) {
+    constexpr int kW = 200, kH = 200;                     // 图幅
+    std::vector<unsigned char> buf(static_cast<size_t>(kW) * kH);   // 行优先的像素缓冲
+    for (int r = 0; r < kH; ++r) {
+        for (int c = 0; c < kW; ++c) {
+            const double dDr = r - 100.0, dDc = c - 100.0;                       // 相对圆心
+            const double dRho = std::hypot(dDr, dDc);                            // 到圆心的距离
+            const double dEdge = 40.0 + dAmp * std::sin(nLobes * std::atan2(dDr, dDc));   // 这个方位上的边半径
+            const double t = std::clamp((dEdge - dRho) / 2.0 + 0.5, 0.0, 1.0);   // 里 1 外 0
+            buf[static_cast<size_t>(r) * kW + c] = static_cast<unsigned char>(std::lround(30.0 + 190.0 * t));
+        }
+    }
+    HImage img; img.GenImage1("byte", kW, kH, buf.data());   // 拷贝缓冲
+    return img;
 }
 }
 TEST_CASE("找圆: 直径 80、限值判定、随基准系平移、空图不通过、load(save()) 恒等") {
@@ -115,4 +134,60 @@ TEST_CASE("找圆 P1: sigma/distanceThreshold/randSeed 缺省与生效、sigma �
     ps.set("sigma", 2.0); REQUIRE(pTool->applyParams(ps, &strErr));
     QJsonObject o; pTool->save(o); CHECK(o.value("randSeed").toInt() == 7); CHECK(o.value("distanceThreshold").toDouble() == doctest::Approx(2.0));
     std::unique_ptr<ITool> pOther = registry.create("FindCircle"); pOther->load(o); QJsonObject o2; pOther->save(o2); CHECK(o2 == o);
+}
+// 20261012 ZJH Q6-T5 精度体检第 3 步（特征鲁棒性）读的就是这个 rms：内点到圆心距离的均方根偏差。
+// 正圆 ≈ 0；半径按 6 瓣正弦起伏 A 时，圆拟合（圆心 + 半径）吃不掉 6 次谐波，余下的就是正弦本身，均方根 = A/√2
+//（30 个量测、每瓣恰好 5 个，等距采样下正弦平方的均值精确是 1/2）；
+// 再在正圆右侧贴一块凸起（半径 40 → 约 51，远超 distanceThreshold 3.5）：那几点是外点，不进 rms——
+// 但**圆度仍按全部检出点**（Q6 裁定 R8，口径不变），所以圆度这时必须看得见凸起
+TEST_CASE("Q6-T5 FindCircle rms: true circle ~0, 6-lobe sine ~A/sqrt2, outliers excluded, roundness unchanged") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFindCircle(registry);
+    REQUIRE(pTool);
+    bool bDeclared = false;
+    for (const FieldDesc& f : pTool->outputFields()) {
+        if (f.strName == QLatin1String("rms")) { bDeclared = true; CHECK(f.strUnit == QLatin1String("px")); CHECK(f.nType == QMetaType::Double); }
+    }
+    CHECK(bDeclared);
+    ParamSet ps;
+    ps.set("circleRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"radius", 42.0}});
+    // 切向半宽取下限 1：6 瓣的周期约 42 px 弧长，3 px 宽的量测框几乎不把起伏抹平
+    ps.set("measureLength2", 1.0);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "找圆";
+    auto scalarOf = [&](const char* szKey) {
+        const QVariantList lst = table.scalar(szKey);
+        REQUIRE(lst.size() == 1);   // 先判长度再取：Debug 版 Qt 越界会弹模态框把进程挂住
+        return lst[0].toDouble();
+    };
+    auto rmsOf = [&](const HImage& img) {
+        table.setImage("图像源", "image", img);
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        return scalarOf("找圆.rms");
+    };
+    // ① 亚像素正圆
+    const double dRound = rmsOf(waveDiscImage(0.0, 6));
+    INFO("circle rms " << dRound);
+    CHECK(dRound < 0.05);
+    // ② 6 瓣正弦 A=1：理论 1/√2 ≈ 0.707
+    const double dWave = rmsOf(waveDiscImage(1.0, 6));
+    INFO("lobed rms " << dWave);
+    // 明确上下界，不用 Approx(...).epsilon：doctest 的容差是 ε×(1+较大值)，值在 0.7 附近时实际放宽到约 ±0.26，
+    // 「漏开方给方差」的 0.49 也能混过去（变异实测）。实测 0.701
+    CHECK(dWave > 0.60);
+    CHECK(dWave < 0.80);
+    // ③ 外点：正圆右侧 88–112 行、130–150 列涂亮，边在那一侧（约 ±13°）挪到半径 50 以外
+    HImage hoBump = waveDiscImage(0.0, 6);
+    HRegion bump; bump.GenRectangle1(88.0, 130.0, 112.0, 150.0);
+    hoBump = hoBump.PaintRegion(bump, 220.0, "fill");
+    const double dBump = rmsOf(hoBump);
+    // 先取到局部变量再 INFO：INFO 惰性求值，-s 时每条断言都会去求它，里面调带 REQUIRE 的函数会在报告器里再触发断言（实测进程崩）
+    const double dBumpRoundness = scalarOf("找圆.roundness");
+    INFO("bump rms " << dBump << ", roundness " << dBumpRoundness);
+    CHECK(dBump < 0.05);                           // 凸起那几点是外点，不进 rms
+    CHECK(dBumpRoundness > 5.0);                   // 圆度仍按全部检出点：凸起看得见（口径不变）
+    CHECK(scalarOf("找圆.radius") == doctest::Approx(40.0).epsilon(0.02));   // 圆本身没被凸起带偏
 }

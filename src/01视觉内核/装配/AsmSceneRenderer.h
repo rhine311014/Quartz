@@ -7,7 +7,12 @@
 //   对象 Mark p 在轴位 a：rotCenter(a) + R(sD·aD)(O0[p] − rc0)，O0[p] = R(e.d)(T[p] − rc0) + rc0 + (e.x, e.y)（e = 这一件放偏的量）；
 //   世界 → 像素：图心 + R(−rot)(w − c)/scale（像素坐标按 HALCON 口径：整数落在像素中心）。
 // 真标定：H = scale·R(rot)、m = 图心、B = c − rotCenter(q)、Q = q、φ = rot（Q1 没有标定节点，演示与用例都用它）
+// 20261014 ZJH Q10b-T5（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §4、裁定 Q10b-R8）：随动相机——
+// vCenter / rot 是轴位 0 时的视野中心与转角；轴位 a 时视野中心 = rotCenter(a) + R(θc)(c − rc0)、转角 = rot + θc（θc：眼在手上 s_D·a_D，随 XY 0）。
+// 真标定：随 XY B = c − rc0、H = scale·R(rot)、φ = rot；眼在手上 B = R(s_D·q_D)(c − rc0)、H = scale·R(rot + s_D·q_D)、φ = rot + s_D·q_D。
+// 安装方式不写在场景里：组合根按装配定义（asmCameraMount）设，界面上改了安装方式仿真跟着变
 #include "AlignTypes.h"   // align::Vec2 / Axis3 / AxisSign / CalibInfo
+#include "AsmTypes.h"     // 20261014 ZJH Q10b-T5 AsmMount：场景相机的安装方式
 #include <QJsonObject>
 #include <QMutex>
 #include <QRectF>
@@ -24,7 +29,18 @@ struct AsmSceneCamera {
     int         nHeight = 480;        // 图高
     double      dScale = 0.02;        // 像素当量（mm / px）
     double      dRotDeg = 0.0;        // 相机相对世界的转角（度）
-    align::Vec2 vCenter;              // 视野中心（世界，mm）
+    align::Vec2 vCenter;              // 视野中心（世界，mm；20261014 ZJH Q10b-T5 随动相机是轴位 0 时的）
+    AsmMount    eMount = AsmMount::Fixed;   // 20261014 ZJH Q10b-T5 安装方式（组合根按装配定义设）
+};
+
+// 20261013 ZJH Q9c-T5 料盘里的一颗料（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §6、裁定 Q9c-R8 / R18）：
+// 料坐标 = 「放好时的世界坐标」（底面 Mark = 对象 Mark 的料坐标就是目标点）；顶面 Mark 在料坐标里的位置由场景给。
+// 料在料盘里的位姿 (x, y, deg)：料坐标绕顶面 Mark 的中心 c 转 deg，c 落在世界 (x, y)——world(p) = R(deg)(p − c) + (x, y)
+struct AsmSceneTray {
+    QString              strCamera;       // 料盘相机
+    QVector<align::Vec2> vecMarks;        // 顶面 Mark 在料坐标里的位置（下标 = Mark 序号 − 1，1–2 个）
+    double               dMarkPx = 60.0;  // 画多大（像素，实心带纹理的方块）
+    align::Pose          poseStart;       // 场景给的起始位姿（参考图按它画）
 };
 
 // 20261010 ZJH 场景里的一个点：目标方框固定在 vTarget，对象方块随平台
@@ -51,8 +67,29 @@ public:
     void setPartError(const align::Pose& err);
     align::Pose partError() const;
 
+    // 20261013 ZJH Q9c-T5 料盘：有没有、长什么样、此刻在哪、抓走没有
+    bool hasTray() const { return m_bHasTray; }
+    const AsmSceneTray& tray() const { return m_tray; }
+    align::Pose trayPose() const;
+    bool trayHeld() const;
+    // 20261013 ZJH Q9c-T5 换一颗料：放回料盘、新位姿（演示「换料」与用例造偏差）
+    void setTrayPose(const align::Pose& w);
+    // 20261013 ZJH Q9c-T5 平台在轴位 a 抓走料：partError 换成抓到手里的放偏量（H0 = F(a)⁻¹ ∘ 料位姿：e.d = 料角 − s_D·a_d，e.xy = H0(rc0) − rc0），
+    // 料从料盘上消失（料盘相机不再画它）。没有料盘 / 已经抓走返回 false
+    bool graspTray(const align::Axis3& a, QString* pErr);
+    // 20261013 ZJH Q9c-T5 料盘里那颗料的第 nMark 个顶面 Mark 的世界位置（此刻位姿）与角度
+    align::Vec2 trayMarkWorld(int nMark) const;
+    double trayMarkDeg() const;
+    // 20261013 ZJH Q9c-T5 料 Mark 的参考图几何（按起始位姿画）：外框（含 4 px 余量）、中心、路径
+    QRectF trayMarkRect(int nMark) const;
+    align::Vec2 trayMarkCenterPx(int nMark) const;
+    QString trayRefImagePath(int nMark) const;
+    QString trayRefImageRel(int nMark) const;
+
     // 20261010 ZJH 真标定（相机 strCamera、标定轴位 q）
     bool trueCalib(const QString& strCamera, const align::Axis3& q, align::CalibInfo* pOut) const;
+    // 20261014 ZJH Q10b-T5 设一台相机的安装方式（相机不在场景里返回 false）
+    bool setCameraMount(const QString& strCamera, AsmMount eMount);
     // 20261010 ZJH 模板几何：参考图里 Mark 的外框（像素，含 4 px 余量）与中心
     QRectF markRect(int nPoint, bool bTarget) const;
     align::Vec2 markCenterPx(int nPoint, bool bTarget) const;
@@ -65,7 +102,10 @@ public:
     // 20261010 ZJH 世界（用例与界面的「对得准不准」）
     align::Vec2 objectWorld(int nPoint, const align::Axis3& a) const;
     double objectDeg(int nPoint, const align::Axis3& a) const;
-    align::Vec2 worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const;
+    align::Vec2 worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const;   // 轴位 0 时（参考图、固定相机）
+    // 20261014 ZJH Q10b-T5 轴位 a 时世界点 w 在相机里的像素；相机此刻跟着轴转了多少度（眼在手上 s_D·a_D，其余 0）
+    align::Vec2 worldToPixelAt(const AsmSceneCamera& cam, const align::Vec2& w, const align::Axis3& a) const;
+    double camTurnDeg(const AsmSceneCamera& cam, const align::Axis3& a) const;
     double residualMm(const align::Axis3& a, double* pMaxDeg = nullptr) const;   // 对象与目标的最大偏差
 
 private:
@@ -84,6 +124,12 @@ private:
     double                   m_dTargetOuterPx = 240.0;   // 目标方框外边长（像素）
     double                   m_dTargetInnerPx = 180.0;   // 目标方框内孔边长
     double                   m_dObjectPx = 60.0;         // 对象方块边长
+    bool                     m_bHasTray = false;         // 20261013 ZJH Q9c-T5 有料盘
+    AsmSceneTray             m_tray;                     // 20261013 ZJH Q9c-T5 料盘里的料（几何）
+    align::Pose              m_trayPose;                 // 20261013 ZJH Q9c-T5 料此刻的位姿（m_mutex 保护）
+    bool                     m_bTrayHeld = false;        // 20261013 ZJH Q9c-T5 被抓走了（m_mutex 保护）
+    // 20261013 ZJH Q9c-T5 料坐标 p 在位姿 w 时的世界位置
+    align::Vec2 trayWorld(const align::Pose& w, const align::Vec2& p) const;
 };
 
 }   // namespace quartz::assembly

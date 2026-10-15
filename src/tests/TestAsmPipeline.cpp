@@ -8,6 +8,7 @@
 // 「与 AlignEngine FACO 逐位相同」在 TestAsmVsAlignEngine 里用真引擎经主干比（T3 起）。
 #include <doctest/doctest.h>
 #include "AsmPipeline.h"     // 被测
+#include "AsmReplay.h"       // 20261011 ZJH Q4-T4 被测：asmMotionFields（实轴字段）
 #include "AsmTestSupport.h"  // 虚拟场景
 #include "AlignOutput.h"     // align::computeAlignOutputs、isAxisMoveOverRun（直接调对位库作对照）
 #include "AlignPixelToPlatform.h"
@@ -233,7 +234,7 @@ TEST_CASE("Q2a-T1 点名的失败与 computeAssembly 同码：点数 / 点号对
     }
     {
         AsmComputeIn in = base;
-        in.plat.eType = quartz::align::PlatformType::X1X2Y;   // 20261011 ZJH UVW 构型（Q4 才做）
+        in.plat.eType = quartz::align::PlatformType::X1X2Y;   // 20261011 ZJH 逻辑平台只收 XYD（Q4：UVW 是物理平台，在运动输出层换算）
         vec.push_back(Case{"平台不是 XYD", in, AsmErr::Config, QString()});
     }
     for (const Case& c : vec) {
@@ -482,5 +483,188 @@ TEST_CASE("Q2a-T2 对角补偿（类型 3 / 4）只收 N = 2：N = 1 / 6 报配�
         cs.eCoord = quartz::align::OffsetCoordType::MarkCoordDiagonal;
         AsmCompensated c;
         CHECK(asmCompensate(w, cs, &c, &strWhy) == AsmErr::Config);
+    }
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T4 实轴输出（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.3）
+// ============================================================================
+
+TEST_CASE("Q4-T4 实轴输出：XYθ 实轴 = A、增量 = A − a0；UVW 实轴 = IK(A)、增量 = IK(A) − IK(a0)（BV 增量例）；转不到判 NG（超限）并点名") {
+    // 20261011 ZJH XYθ：实轴就是虚拟轴
+    AsmStageOut x;
+    QString strWhy;
+    REQUIRE(asmStageOut(quartz::align::StageParam{}, Axis3{1.0, 2.0, 0.5}, Axis3{0.5, 1.0, 0.2}, &x, &strWhy) == AsmErr::None);
+    REQUIRE(x.target.nCount == 3);
+    CHECK(x.target.arrV[0] == 1.0);
+    CHECK(x.target.arrV[2] == 0.5);
+    CHECK(x.inc.arrV[1] == doctest::Approx(1.0));
+    CHECK(x.inc.arrV[2] == doctest::Approx(0.3));
+    // 20261011 ZJH UVW X1X2Y 固定滑块：A = (1.2, −0.7, 0.3)、a0 = A − (0.1, 0.05, 0.2) → BV 的测试向量与增量例
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStageOut u;
+    REQUIRE(asmStageOut(uvw, Axis3{1.2, -0.7, 0.3}, Axis3{1.1, -0.75, 0.1}, &u, &strWhy) == AsmErr::None);
+    REQUIRE(u.target.nCount == 3);
+    CHECK(u.target.arrV[0] == doctest::Approx(0.898806).epsilon(1e-6));
+    CHECK(u.target.arrV[1] == doctest::Approx(1.495714).epsilon(1e-6));
+    CHECK(u.target.arrV[2] == doctest::Approx(1.005663).epsilon(1e-6));
+    CHECK(u.inc.arrV[0] == doctest::Approx(-0.100504).epsilon(1e-5));
+    CHECK(u.inc.arrV[1] == doctest::Approx(0.297436).epsilon(1e-5));
+    CHECK(u.inc.arrV[2] == doctest::Approx(0.154156).epsilon(1e-5));
+    // 20261011 ZJH 字段：轴数、轴名、实轴目标与增量（在线、胶囊、重放同一套）
+    AsmWorldPoints w;   // 20261011 ZJH 只用到 a0 与平台（D 轴单位）
+    w.a0 = Axis3{1.1, -0.75, 0.1};
+    quartz::align::AlignOutputs o;
+    o.axisAbsolute = Axis3{1.2, -0.7, 0.3};
+    const AsmFields f = asmMotionFields(w, o, u);
+    CHECK(f.value(QStringLiteral("stageAxisCount")).value(0).toInt() == 3);
+    CHECK(f.value(QStringLiteral("stageAxes")).value(0).toString() == QStringLiteral("X1,X2,Y"));
+    CHECK(f.value(QStringLiteral("stageAxis2")).value(0).toDouble() == doctest::Approx(1.495714).epsilon(1e-6));
+    CHECK(f.value(QStringLiteral("stageInc3")).value(0).toDouble() == doctest::Approx(0.154156).epsilon(1e-5));
+    CHECK_FALSE(f.contains(QStringLiteral("stageAxis4")));   // 20261011 ZJH 三轴不写第 4 根
+    CHECK(f.value(QStringLiteral("axisX")).value(0).toDouble() == 1.2);   // 20261011 ZJH 虚拟 A 照旧
+    // 20261011 ZJH 转角超出允许（缺省 ±10°）：判 NG（超限，裁定 Q4-R5）、点名
+    AsmStageOut bad;
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 12.0}, Axis3{0.0, 0.0, 0.0}, &bad, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("允许")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（A-3 / A-5 / B-11）
+// ============================================================================
+
+TEST_CASE("Q4R-A5 实轴输出的报错：拍照时位姿转不到说「拍照时」不说「目标」；转角显示 4 位小数；读回余量内的拍照位姿照算增量") {
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    AsmStageOut st;
+    QString strWhy;
+    // 20261012 ZJH 起点 10.5° 超出允许 10°（读回余量 0.01° 之外）
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 5.0}, Axis3{0.0, 0.0, 10.5}, &st, &strWhy) == AsmErr::OverRun);
+    INFO(strWhy.toStdString());
+    CHECK(strWhy.contains(QStringLiteral("拍照时")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("目标转角")));
+    // 20261012 ZJH 目标 10.0004°：显示 4 位小数（不会出现「10.000° 超出 ±10.000°」）
+    CHECK(asmStageOut(uvw, Axis3{0.0, 0.0, 10.0004}, Axis3{0.0, 0.0, 5.0}, &st, &strWhy) == AsmErr::OverRun);
+    CHECK(strWhy.contains(QStringLiteral("10.0004")));
+    // 20261012 ZJH 起点 10.005°（读回余量内：平台在边上、正解读回来略超）：照算增量
+    REQUIRE_MESSAGE(asmStageOut(uvw, Axis3{0.0, 0.0, 9.0}, Axis3{0.0, 0.0, 10.005}, &st, &strWhy) == AsmErr::None, strWhy.toStdString());
+    CHECK(st.inc.nCount == 3);
+}
+
+TEST_CASE("Q4R-B11 闭环回复的轴位：收敛时最后算出的 A 刚越过允许转角 → 退回最后一次下发的目标（实轴 = 它的逆解）；没收敛、没下发过照旧不写实轴；XYθ 原样") {
+    quartz::align::StageParam uvw;
+    uvw.eKind = quartz::align::StageKind::Uvw;
+    uvw.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    const Axis3 last{0.1, 0.2, 10.002};   // 20261012 ZJH 收敛那一轮算出的 A（比当前多出精度内的 0.004°）
+    const Axis3 sent{0.1, 0.2, 9.998};    // 20261012 ZJH 最后一次下发的目标（平台就在这里）
+    AsmLoopReplyAxes r = asmLoopReplyAxes(uvw, last, true, true, sent);
+    REQUIRE(r.bHasStage);
+    CHECK(r.bFellBack);
+    CHECK(r.axis.dD == sent.dD);
+    quartz::align::AxisVec ik;
+    REQUIRE(quartz::align::stageInverse(uvw, quartz::align::Pose{sent.dX, sent.dY, sent.dD}, &ik) == quartz::align::AlignStatus::Ok);
+    REQUIRE(r.stage.target.nCount == 3);
+    for (int i = 0; i < 3; ++i) CHECK(r.stage.target.arrV[static_cast<std::size_t>(i)] == ik.arrV[static_cast<std::size_t>(i)]);
+    r = asmLoopReplyAxes(uvw, last, false, true, sent);   // 20261012 ZJH 没收敛：照旧（转不到不写实轴）
+    CHECK_FALSE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.axis.dD == last.dD);
+    r = asmLoopReplyAxes(uvw, last, true, false, sent);   // 20261012 ZJH 没下发过：没有可退的
+    CHECK_FALSE(r.bHasStage);
+    r = asmLoopReplyAxes(uvw, Axis3{0.1, 0.2, 3.0}, true, true, sent);   // 20261012 ZJH 转得到：照旧取 A
+    REQUIRE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.axis.dD == 3.0);
+    r = asmLoopReplyAxes(quartz::align::StageParam{}, last, true, true, sent);   // 20261012 ZJH XYθ：原样
+    REQUIRE(r.bHasStage);
+    CHECK_FALSE(r.bFellBack);
+    CHECK(r.stage.target.arrV[2] == last.dD);
+}
+
+// 20261012 ZJH Q7-T2 EWMA 偏置（补偿第⑥步，设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：目标整体做「−B」——
+// 按 A 摆平台后对象落在「绕目标质心转 −B_θ、再平移 −B_xy」的目标上，角度落在「目标角 − B_θ」；开关关着 B 不是零也逐位不变；
+// 补偿工步的输出带这一次加上的 B
+TEST_CASE("Q7-T2 bias step: the object lands at the target moved by -B (turn about the target centroid, then shift); off is bit-identical") {
+    using quartz::align::Vec2;
+    const quartz::align::Pose b{0.05, -0.03, 0.2};   // 20261012 ZJH B（实际 − 理想的估计）
+    for (int nPoints : {1, 2, 4}) {
+        INFO("N = " << nPoints);
+        AsmVirtualScene sc;
+        sc.setupPoints(nPoints, 0.3, -0.2, 0.8);
+        const AsmComputeIn in = inputOf(sc, nPoints, Axis3{}, Axis3{});
+        QString strWhy;
+        quartz::align::AlignOutputs o0;   // 20261012 ZJH 不补偿
+        REQUIRE_MESSAGE(runWith(in, AsmCompSettings{}, &o0, &strWhy) == AsmErr::None, strWhy.toStdString());
+        // ---- 20261012 ZJH Q7 评审 A-M5：computeAssembly 这条入口也交出原始产品偏差（与分步求解同一个数）、扣的 B 为零 ----
+        AsmComputeOut co;
+        REQUIRE(computeAssembly(in, &co, &strWhy) == AsmErr::None);
+        AsmWorldPoints w0;
+        AsmCompensated c0;
+        AsmSolved s0;
+        REQUIRE(asmPixelToWorld(in, &w0, &strWhy) == AsmErr::None);
+        AsmCompSettings cs0;
+        cs0.cur = in.offset;
+        REQUIRE(asmCompensate(w0, cs0, &c0, &strWhy) == AsmErr::None);
+        REQUIRE(asmSolve(w0, c0, AsmSolveSettings{}, &s0, &strWhy) == AsmErr::None);
+        CHECK(co.poseProductRaw.dX == s0.poseProduct.dX);
+        CHECK(co.poseProductRaw.dY == s0.poseProduct.dY);
+        CHECK(co.poseProductRaw.dDeg == s0.poseProduct.dDeg);
+        CHECK(std::hypot(co.poseProductRaw.dX, co.poseProductRaw.dY) > 0.1);   // 20261012 ZJH 不是零（场景偏 0.3 / −0.2）
+        CHECK(co.poseBiasUsed.dX == 0.0);
+        // ---- 关着：B 不是零也逐位不变 ----
+        AsmCompSettings off;
+        off.bBias = false;
+        off.poseBias = b;
+        quartz::align::AlignOutputs oOff;
+        REQUIRE(runWith(in, off, &oOff, &strWhy) == AsmErr::None);
+        CHECK(oOff.axisAbsolute.dX == o0.axisAbsolute.dX);
+        CHECK(oOff.axisAbsolute.dY == o0.axisAbsolute.dY);
+        CHECK(oOff.axisAbsolute.dD == o0.axisAbsolute.dD);
+        // ---- 开着：落点 = 目标绕质心转 −B_θ、再平移 −B_xy；角度 = 目标角 − B_θ ----
+        AsmCompSettings on;
+        on.bBias = true;
+        on.poseBias = b;
+        quartz::align::AlignOutputs o;
+        REQUIRE_MESSAGE(runWith(in, on, &o, &strWhy) == AsmErr::None, strWhy.toStdString());
+        Vec2 cT{0.0, 0.0};   // 20261012 ZJH 目标点质心
+        for (int p = 0; p < nPoints; ++p) cT = cT + sc.vecTarget[static_cast<std::size_t>(p)];
+        cT = Vec2{cT.dX / nPoints, cT.dY / nPoints};
+        for (int p = 1; p <= nPoints; ++p) {
+            const Vec2 got = sc.objectWorld(p, o.axisAbsolute);
+            const Vec2 want = quartz::align::rotateShiftDeg(sc.vecTarget[static_cast<std::size_t>(p - 1)], -b.dDeg, Vec2{-b.dX, -b.dY}, cT);
+            CHECK(std::fabs(got.dX - want.dX) < 1e-9);
+            CHECK(std::fabs(got.dY - want.dY) < 1e-9);
+            CHECK(std::fabs(sc.objectDeg(p, o.axisAbsolute) - (sc.vecTargetDeg[static_cast<std::size_t>(p - 1)] - b.dDeg)) < 1e-9);
+        }
+        // ---- 补偿工步的输出：这一次加上的 B（关着是零）----
+        AsmWorldPoints w;
+        REQUIRE(asmPixelToWorld(in, &w, &strWhy) == AsmErr::None);
+        AsmCompensated cOn, cOff;
+        REQUIRE(asmCompensate(w, on, &cOn, &strWhy) == AsmErr::None);
+        REQUIRE(asmCompensate(w, off, &cOff, &strWhy) == AsmErr::None);
+        CHECK(cOn.poseBiasUsed.dX == b.dX);
+        CHECK(cOn.poseBiasUsed.dDeg == b.dDeg);
+        CHECK(cOff.poseBiasUsed.dX == 0.0);
+        // 20261012 ZJH 目标的辅助点与它们的角度跟着主点一起做「−B」（绕同一个目标质心）。装配的缺省求解不走辅助点分支，
+        // 落点核不出来，在补偿工步这一层直接核（变异 V5 曾因此存活）
+        REQUIRE(cOn.vecTar.size() == cOff.vecTar.size());
+        Vec2 cOffT{0.0, 0.0};   // 20261012 ZJH 第⑥步之前的目标质心
+        for (const quartz::align::CoordPos& tp : cOff.vecTar) cOffT = cOffT + tp.vPos;
+        cOffT = Vec2{cOffT.dX / static_cast<double>(cOff.vecTar.size()), cOffT.dY / static_cast<double>(cOff.vecTar.size())};
+        for (std::size_t p = 0; p < cOn.vecTar.size(); ++p) {
+            for (std::size_t k = 0; k < cOn.vecTar[p].arrAux.size(); ++k) {
+                const Vec2 want = quartz::align::rotateShiftDeg(cOff.vecTar[p].arrAux[k], -b.dDeg, Vec2{-b.dX, -b.dY}, cOffT);
+                CHECK(std::fabs(cOn.vecTar[p].arrAux[k].dX - want.dX) < 1e-12);
+                CHECK(std::fabs(cOn.vecTar[p].arrAux[k].dY - want.dY) < 1e-12);
+                CHECK(std::fabs(cOn.vecTar[p].arrAuxAngle[k] - (cOff.vecTar[p].arrAuxAngle[k] - b.dDeg)) < 1e-12);
+            }
+        }
+        const AsmFields f = asmCompFields(w, cOn, 0);
+        REQUIRE(f.contains(QStringLiteral("biasX")));
+        CHECK(f.value(QStringLiteral("biasX")).value(0).toDouble() == b.dX);
+        CHECK(f.value(QStringLiteral("biasD")).value(0).toDouble() == b.dDeg);
     }
 }

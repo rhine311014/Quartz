@@ -9,6 +9,7 @@
 #include "ICommAccess.h"
 #include "IProtocol.h"      // 20260927 ZJH ③ P2：makeProtocol 的返回类型
 #include "SlaveChannel.h"   // 20260927 ZJH ③ P2：slaveOptionsOf 的返回类型
+#include "TextChannel.h"    // 20261012 ZJH Q9a：textOptionsOf 的返回类型、textChannel 的返回类型
 #include <QHash>
 #include <QStringList>
 #include <memory>
@@ -21,6 +22,8 @@ namespace quartz::comm {
 // makeProtocol：CommConfig 认的协议名这里造不出来时返回空（两张表没对齐），调用方报配置错
 std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c);
 SlaveChannelOptions        slaveOptionsOf(const ChannelConfig& c);
+// 20261012 ZJH Q9a：文本通道的选项（结束符、tcpServer 即服务端、连接时限、重连间隔）
+TextChannelOptions         textOptionsOf(const ChannelConfig& c);
 // 查不到通道：列出本方案全部通道；一条都没有时说「本方案的 comm 段没有定义任何通道」
 QString lookupErrorText(const QString& strName, const QStringList& lstChannelNames);
 
@@ -47,6 +50,8 @@ public:
     const ICommChannel* channel(const QString& strName) const;
     QStringList         channelNames() const;
     bool                isEmpty() const { return m_channels.empty(); }
+    // 20261012 ZJH Q9a：按名字取文本通道（机械手运动输出 / 机器人请求用）；没有这条或不是文本通道返回空并写 pErr
+    TextChannel*        textChannel(const QString& strName, QString* pErr);
 
     // ---- abi::ICommAccess ----
     bool readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) override;

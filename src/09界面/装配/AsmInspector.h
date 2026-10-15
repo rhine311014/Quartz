@@ -6,6 +6,7 @@
 //   →「用上次输入重放」与差异（变了的行标色）→ 最近改动（审计里这个节点的参数改动，最近 10 条）。
 // 参数照旧在「参数」页改（改了就生效），这里只看「上次用的」与「现在的」差在哪。
 // 20261011 ZJH Q2a 评审 I3：选中「补偿」时多一张补偿量表（基础 / 目标 / 25 组，当前品种），改一格就经 fnSetOffset 写进引擎变量、落盘、记审计。
+// 20261013 ZJH Q9c-T6 选中「拾取求解」时多一张示教槽表（槽、示教时刻、抓取位姿、料坐标系，当前品种）：选一槽「清这一槽」，点两下确认、经 fnClearPickSlot 清。
 // 数据全经组合根的钩子取（胶囊 / 重放 / 参数镜像 / 审计）；上屏时每秒看一次胶囊轮次变没变，变了才重画（不闪）。各段文字由 AsmInspectorRows 出
 // ============================================================================
 #include "AsmInspectorRows.h"   // 各段文字
@@ -36,6 +37,7 @@ public:
     // ---- 20261011 ZJH 用例（与用户点按钮同一条路）----
     bool clickReplay();                                  // 按「用上次输入重放」；按钮灰着返回假
     bool replayOk() const { return m_bReplayOk; }        // 最近一次重放成没成
+    QString replayNoteText() const;                      // 20261012 ZJH Q7 评审 B-M8：重放结论那一句
     QStringList changedKeys() const { return m_lstChanged; }   // 最近一次重放与在线不同的字段
     QStringList changedParamKeys() const;                // 参数表里标出来（现在改过）的键
     int inputRowCount() const;                           // 上次输入的行数
@@ -44,6 +46,22 @@ public:
     // 20261011 ZJH Q2a 评审 I3：补偿节点页的补偿量表（行 0 基础补偿、1 目标补偿、2 起组 0–24；列 0 X / 1 Y / 2 D）
     int offsetRowCount() const;                          // 补偿量表的行数（不是补偿节点 = 0）
     bool setOffsetCell(int nRow, int nCol, double dValue);   // 改一格（与用户在格子里敲数同一条路）；格子不可改返回假
+    // 20261012 ZJH Q7-T5 补偿节点页的 EWMA 偏置
+    QString biasText() const;                            // 那一行（不是补偿节点 = 空）
+    // 按「清零」一下（与用户点按钮同一条路）：第一下只是「上膛」（返回假、结论写「再点一次」），3 秒内第二下才清；不是补偿节点 / 灰着返回假
+    bool clickClearBias();
+    QString biasNoteText() const;                        // 20261012 ZJH Q7 评审 B-T2：EWMA 段下面的结论（不是补偿节点 = 空）
+    QString clearBiasTip() const;                        // 20261012 ZJH Q7 评审 B-T6：清零按钮的悬停说明（灰着时带原因）
+    bool openOffsetEditor(int nRow, int nCol);           // 20261012 ZJH Q7 评审 B-T1：在补偿量表的一格上打开编辑器（模拟正在敲数）
+    // 20261013 ZJH Q9c-T6 拾取求解页的示教槽表
+    int pickSlotRowCount() const;                        // 行数（不是拾取求解节点 = 0）
+    QString pickSlotCell(int nRow, int nCol) const;      // 一格的字（列 0 槽 / 1 示教时刻 / 2 抓取位姿 / 3 料坐标系）
+    bool selectPickSlot(int nRow);                       // 选中一行（与用户点同一条路）；越界 / 藏着返回假
+    // 按「清这一槽」一下：第一下只是上膛（返回假、结论写「再点一次」），3 秒内第二下才清；藏着 / 灰着返回假
+    bool clickClearPickSlot();
+    bool clearPickSlotEnabled() const;                   // 「清这一槽」能不能按
+    QString clearPickSlotTip() const;                    // 「清这一槽」的悬停说明（灰着时带原因）
+    QString pickSlotNoteText() const;                    // 表下的结论（不是拾取求解节点 = 空）
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 上屏：立刻取一次、开始定时
@@ -58,6 +76,17 @@ private:
     void refreshOffsets();                          // 按引擎变量快照重填（只在补偿节点页上屏；格子正在编辑时不填，不冲掉正在敲的数；同值不重画）
     void onOffsetEdited(QTableWidgetItem* pItem);   // 用户改了一格：经钩子写引擎变量；成没成都按引擎现值重填，说明写在表下
     static QString offsetRowName(int nRow);         // 补偿量表第 nRow 行的名称（基础补偿 / 目标补偿 / 组 n）
+    // 20261012 ZJH Q7-T5 EWMA 偏置
+    void refreshBias();                             // 按引擎变量快照与开关重写那一行、清零按钮亮不亮（只在补偿节点页上屏）
+    void onClearBias();                             // 按了清零：第一下上膛、3 秒内第二下经钩子归零、落盘、记审计，结论写在下面
+    void disarmClearBias();                         // 20261012 ZJH Q7 评审 B-I4：退出「再点一次」的状态（按钮文字复原）
+    // 20261013 ZJH Q9c-T6 示教槽表
+    void refreshPickSlots();                        // 按引擎变量快照重填（只在拾取求解页上屏；同值不重画、选中行留着）与「清这一槽」亮不亮
+    // 20261013 ZJH Q9c 评审 B-S1：只摆「清这一槽」的亮灭与悬停，不动表——选中变化可能正发在 setRowCount 删行的半路上
+    void updateClearSlotButton(const AsmStatusView& st);
+    int selectedPickRow() const;                    // 选中的行（没选 = −1；只有一行时就是它）
+    void onClearPickSlot();                         // 按了「清这一槽」：第一下上膛、3 秒内第二下经钩子清
+    void disarmClearPickSlot();                     // 退出「再点一次」的状态（按钮文字复原）
 
     AssemblyHooks m_hooks;                 // 组合根的钩子
     QString m_strStation;                  // 当前装配工位
@@ -90,6 +119,24 @@ private:
     bool m_bLastOffsetOk = false;          // 最近一次改格子成没成（用例读）
     bool m_bOffsetsSized = false;          // 名称列宽量过了（只量一次）
     bool m_bOffsetBlockedNote = false;     // 表下现在写的是「改不了」的原因（改得了之后要清掉）
+    QLabel* m_pBiasHead = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置段的标题（只在补偿节点页上屏）
+    QLabel* m_pBiasText = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
+    QPushButton* m_pBtnClearBias = nullptr;   // 20261012 ZJH Q7-T5 清零
+    QLabel* m_pBiasNote = nullptr;         // 20261012 ZJH Q7-T5 最近一次清零的结论
+    bool m_bLastClearOk = false;           // 20261012 ZJH Q7-T5 最近一次清零成没成（用例读）
+    bool m_bClearArmed = false;            // 20261012 ZJH Q7 评审 B-I4：按过一下、等第二下（3 秒）
+    QTimer* m_pClearArm = nullptr;         // 20261012 ZJH Q7 评审 B-I4：「再点一次」的倒计时
+    QString m_strBiasNoteProduct;          // 20261012 ZJH Q7 评审 B-M5：结论是哪个品种的（换品种清掉）
+    QLabel* m_pPickHead = nullptr;         // 20261013 ZJH Q9c-T6 示教槽段的标题（只在拾取求解页上屏）
+    QTableWidget* m_pPickSlots = nullptr;  // 20261013 ZJH Q9c-T6 示教槽表（列：槽、示教时刻、抓取位姿、料坐标系）
+    QPushButton* m_pBtnClearSlot = nullptr;   // 20261013 ZJH Q9c-T6 清这一槽
+    QLabel* m_pPickNote = nullptr;         // 20261013 ZJH Q9c-T6 最近一次清槽的结论 / 「再点一次」
+    QTimer* m_pSlotArm = nullptr;          // 20261013 ZJH Q9c-T6 「再点一次」的倒计时（3 秒）
+    QVector<AsmPickSlotRow> m_vecPickRows; // 20261013 ZJH Q9c-T6 表上这一份（选中行是不是示教过）
+    int m_nArmedSlot = -1;                 // 20261013 ZJH Q9c-T6 上膛的槽（−1 = 没上膛）
+    bool m_bLastClearSlotOk = false;       // 20261013 ZJH Q9c-T6 最近一次清槽成没成（用例读）
+    bool m_bPickSized = false;             // 20261013 ZJH Q9c-T6 列宽量过了（只量一次）
+    QString m_strSlotNoteProduct;          // 20261013 ZJH Q9c-T6 结论是哪个品种的（换品种清掉）
 };
 
 }  // namespace quartz::ui

@@ -1,6 +1,8 @@
 // 20261010 ZJH Q1-13 阶段板（见头文件）
 #include "AsmStageBoard.h"
 #include "AsmPositionTable.h"   // 20261010 ZJH Q1-14：拍照位置表
+#include "AsmCreate.h"          // 20261013 ZJH Q9c-T6 asmTemplateText：主干说明里的模板名
+#include "AsmMachinePanel.h"    // 20261012 ZJH Q8 机台页
 #include "AsmTracePanel.h"   // 喂追踪
 #include "AsmTrunk.h"        // trunk::kAction：头节点
 #include "ButtonTone.h"      // 「全流程」用主色实心
@@ -18,6 +20,8 @@
 #include <QMouseEvent>       // 卡片点击
 #include <QPushButton>       // 动作按钮
 #include <QScrollArea>       // 四列的滚动区
+#include <QStackedWidget>    // 20261012 ZJH Q8 工步页 | 机台页
+#include <QToolButton>       // 20261012 ZJH Q8 切页按钮
 #include <QTimer>            // 轮询与提示自清
 #include <QVBoxLayout>       // 竖排
 #include <functional>        // 卡片的点击回调
@@ -258,6 +262,7 @@ public:
         for (const assembly::AsmPosition& p : def.vecPositions) {
             // 20261011 ZJH Q2a 评审 I5：贴后质检只在复检时跑、复检只拍对象——阶段 4 只列对象位置
             if (nStage == 4 && p.eRole != assembly::AsmRole::Object) continue;
+            if (p.eRole == assembly::AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T3 标定点只在标定走位时拍：卡槽挂上去永远跑不了
             m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
         }
         m_pPos->setCurrentIndex(std::max(0, m_pPos->findData(asmSlotDefaultPosition(def))));   // 20261011 ZJH 缺省：第一个对象位置
@@ -327,8 +332,11 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     }
     setButtonTone(m_mapAction.value(static_cast<int>(assembly::AsmAction::Full)), ButtonTone::Primary);   // 20261010 ZJH 全流程是主动作
     m_pBtnRobot = new QPushButton(tr("机器人"), this);                    // 20261010 ZJH 机器人请求入口
-    m_pBtnRobot->setEnabled(false);                                        // 20261010 ZJH Q9 才接
-    m_pBtnRobot->setToolTip(tr("机器人请求在 Q9 接入"));
+    m_pBtnRobot->setEnabled(false);                                        // 20261012 ZJH Q9a-T4 有机械手链路才亮（applyStatus 按状态摆）
+    // 20261012 ZJH Q9a-T4 点一下：链路状态与最近一次请求写进提示行（只读状态快照，不阻塞界面线程）
+    connect(m_pBtnRobot, &QPushButton::clicked, this, [this] {
+        setHint(m_view.strRobotLink.isEmpty() ? tr("没有机械手链路") : QString(m_view.strRobotLink).replace(QLatin1Char('\n'), tr("；")), false);
+    });
     pBar->addWidget(m_pBtnRobot);
     pBar->addSpacing(12);
     pBar->addWidget(new QLabel(tr("品种"), this));
@@ -343,8 +351,44 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pLast = new ElidedChip(this);                                        // 20261010 ZJH 最近结果（会让路）
     pBar->addWidget(m_pLast, 1);
     pLayout->addLayout(pBar);
+    // 20261013 ZJH Q9c-T6 拾取行（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §7）：有拾取段才露。
+    // 动作条已满（按钮有 Fusion 80 px 下限），另起一行只加高度；示教的顺序照现场：机械手停在抓料的位置 → 记抓取位 → 拾取示教 → 换料 → 拾取
+    m_pPickRow = new QWidget(this);
+    auto* pPickBar = new QHBoxLayout(m_pPickRow);
+    pPickBar->setContentsMargins(0, 0, 0, 0);
+    pPickBar->setSpacing(6);
+    m_pBtnGrip = new QPushButton(tr("记抓取位"), m_pPickRow);                  // 20261013 ZJH 读运动输出此刻的位姿记下来
+    connect(m_pBtnGrip, &QPushButton::clicked, this, &AsmStageBoard::onRecordGrip);
+    pPickBar->addWidget(m_pBtnGrip);
+    for (assembly::AsmAction eA : {assembly::AsmAction::PickTeach, assembly::AsmAction::Pick}) {
+        auto* pBtn = new QPushButton(assembly::actionText(eA), m_pPickRow);          // 20261013 ZJH 按钮字 = 动作名
+        connect(pBtn, &QPushButton::clicked, this, [this, eA] { onAction(eA); });   // 20261013 ZJH 按下 → 发动作（同动作条）
+        m_mapAction.insert(static_cast<int>(eA), pBtn);                              // 20261013 ZJH 亮灭与悬停跟动作条同一套（applyStatus 统一摆）
+        pPickBar->addWidget(pBtn);
+    }
+    m_pGripChip = new ElidedChip(m_pPickRow);                              // 20261013 ZJH 抓取位一句话（会让路，不撑宽）
+    pPickBar->addWidget(m_pGripChip, 1);
+    pLayout->addWidget(m_pPickRow);
+    m_pPickRow->hide();                                                     // 20261013 ZJH 没有拾取段不占地方（setStation 按定义露）
+    // 20261012 ZJH Q8 提示行右端放「工步 | 机台」切页（动作条已满）
+    auto* pHintRow = new QHBoxLayout();
+    pHintRow->setSpacing(4);
     m_pHint = new ElidedChip(this);                                        // 20261010 ZJH 提示行（发没发出去、换品种结果）
-    pLayout->addWidget(m_pHint);
+    pHintRow->addWidget(m_pHint, 1);
+    m_pTabCards = new QToolButton(this);                                   // 20261012 ZJH Q8 「工步」
+    m_pTabCards->setText(tr("工步"));
+    m_pTabCards->setToolTip(tr("工步卡片：头节点与各阶段的工步、卡槽"));
+    m_pTabCards->setCheckable(true);                                       // 20261012 ZJH 按下 = 当前页
+    m_pTabCards->setChecked(true);                                         // 20261012 ZJH 缺省在工步页
+    m_pTabMachine = new QToolButton(this);                                 // 20261012 ZJH Q8 「机台」
+    m_pTabMachine->setText(tr("机台"));
+    m_pTabMachine->setToolTip(tr("机台示意：相机视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形"));
+    m_pTabMachine->setCheckable(true);                                     // 20261012 ZJH 按下 = 当前页
+    pHintRow->addWidget(m_pTabCards);                                      // 20261012 ZJH 两个按钮挨着放在提示行右端
+    pHintRow->addWidget(m_pTabMachine);
+    pLayout->addLayout(pHintRow);
+    connect(m_pTabCards, &QToolButton::clicked, this, [this] { showMachinePage(false); });   // 20261012 ZJH Q8 切到工步
+    connect(m_pTabMachine, &QToolButton::clicked, this, [this] { showMachinePage(true); });  // 20261012 ZJH Q8 切到机台
     m_pWarn = new ElidedChip(this);                                        // 20261011 ZJH Q2a-T8 装配告警行（Q1 M2）：常驻到告警消失
     pLayout->addWidget(m_pWarn);
     m_pWarn->hide();                                                       // 20261011 ZJH 没有告警不占地方
@@ -353,10 +397,17 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pHintTimer->setInterval(kHintMs);
     connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20261010 ZJH 到点清掉
     // 20261010 ZJH 头节点与四列放进滚动区
-    m_pScroll = new QScrollArea(this);
-    m_pScroll->setWidgetResizable(true);
-    m_pScroll->setFrameShape(QFrame::NoFrame);
-    pLayout->addWidget(m_pScroll, 1);
+    // 20261012 ZJH Q8 滚动区与机台页放进同一个叠页（切页不动窗口格子）
+    m_pStack = new QStackedWidget(this);           // 20261012 ZJH Q8 叠页
+    m_pScroll = new QScrollArea(m_pStack);         // 20261010 ZJH 工步页：头节点与四列
+    m_pScroll->setWidgetResizable(true);           // 20261010 ZJH 内容随宽
+    m_pScroll->setFrameShape(QFrame::NoFrame);     // 20261010 ZJH 不要边框
+    m_pStack->addWidget(m_pScroll);                // 20261012 ZJH 第 0 页：工步
+    m_pMachine = new AsmMachinePanel(m_pStack);   // 20261012 ZJH Q8 机台页
+    m_pStack->addWidget(m_pMachine);               // 20261012 ZJH 第 1 页：机台
+    // 20261012 ZJH Q8 评审 B-I1：机台页的状态（改成没改成、导入成没成）也放进提示行——设置栏顶上那行可能被滚走
+    m_pMachine->setHintFn([this](const QString& strText, bool bError) { setHint(strText, bError); });
+    pLayout->addWidget(m_pStack, 1);               // 20261012 ZJH 叠页占剩下的高度
     // 20261010 ZJH Q1-14：拍照位置表（可折叠），改表经组合根的 fnApplyTable 生效
     m_pTable = new AsmPositionTable(this);
     m_pTable->setApplyFn([this](const assembly::AssemblyDef& def, QString* pErr) {
@@ -391,6 +442,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
 
 void AsmStageBoard::setHooks(AssemblyHooks hooks) {
     m_hooks = std::move(hooks);   // 20261010 ZJH 换上
+    m_pMachine->setHooks(m_hooks);   // 20261012 ZJH Q8 机台页用同一份
     m_nTraceRev = ~0ULL;          // 20261010 ZJH 下一次一定重取追踪
     refreshNow();                 // 20261010 ZJH 立刻取一次
 }
@@ -413,12 +465,39 @@ void AsmStageBoard::setStation(const QString& strStation, const assembly::Assemb
         if (m_pTrace) m_pTrace->clear();
     }
     rebuildColumns();   // 20261010 ZJH 按（新）定义重排卡片
+    // 20261013 ZJH Q9c-T6 拾取行：有拾取段才露；露藏之后当场 updateGeometry（嵌套布局的外层别拿旧的尺寸缓存）
+    const bool bPick = def.hasPick();
+    if (m_pPickRow->isHidden() == bPick) {
+        m_pPickRow->setVisible(bPick);
+        updateGeometry();
+    }
     m_pTable->setDef(strStation, def);   // 20261010 ZJH Q1-14：拍照位置表跟上（同一工位正在改时它自己不覆盖用户的改动）
+    m_pMachine->setStation(strStation, def);   // 20261012 ZJH Q8 机台页跟上（不在屏上不取示意）
     refreshNow();       // 20261010 ZJH 取一次状态
 }
 
 void AsmStageBoard::setPositionTableVisible(bool bVisible) {
     if (m_pTable) m_pTable->setVisible(bVisible);   // 20261011 ZJH Q2e-T6：只藏不删（钩子与定时器照旧）
+}
+
+void AsmStageBoard::setMachinePageAvailable(bool bAvailable) {
+    m_bMachineAvailable = bAvailable;          // 20261012 ZJH Q8 记下
+    m_pTabCards->setVisible(bAvailable);       // 20261012 ZJH 切换只藏不删
+    m_pTabMachine->setVisible(bAvailable);     // 20261012 ZJH 两个一起藏 / 露
+    if (!bAvailable) showMachinePage(false);   // 20261012 ZJH 留在工步页
+}
+
+bool AsmStageBoard::showMachinePage(bool bMachine) {
+    if (bMachine && !m_bMachineAvailable) return false;   // 20261012 ZJH Q8 这块阶段板没有机台页
+    m_pStack->setCurrentWidget(bMachine ? static_cast<QWidget*>(m_pMachine) : static_cast<QWidget*>(m_pScroll));   // 20261012 ZJH 换页
+    m_pTabCards->setChecked(!bMachine);       // 20261012 ZJH 两个按钮互斥（程序化切页也对得上）
+    m_pTabMachine->setChecked(bMachine);
+    if (bMachine) m_pMachine->refresh();      // 20261012 ZJH 切过来立刻取一次
+    return true;
+}
+
+bool AsmStageBoard::machinePageShown() const {
+    return m_pStack->currentWidget() == m_pMachine;   // 20261012 ZJH Q8
 }
 
 void AsmStageBoard::setCameraNames(const QStringList& lstCameras) {
@@ -450,10 +529,13 @@ void AsmStageBoard::rebuildColumns() {
     m_mapCards.insert(assembly::trunk::kAction, pHeadCard);
     m_lstCardOrder << assembly::trunk::kAction;
     pHead->addWidget(pHeadCard);
-    auto* pNote = new QLabel(tr("主干由工艺模板「引导贴装」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效"), pInner);
+    // 20261013 ZJH Q9c-T6 模板名按定义说（原来写死「引导贴装」：贴装、只拾取、叠了拾取段的都说错）
+    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效")
+                                 .arg(assembly::asmTemplateText(m_def)), pInner);
     pNote->setWordWrap(true);
     pNote->setStyleSheet(colorCss(t.colorTextDim));
     pHead->addWidget(pNote, 1);
+    m_pHeadNote = pNote;   // 20261013 ZJH 用例读
     pV->addLayout(pHead);
     // 20261010 ZJH 四列
     auto* pCols = new QHBoxLayout();
@@ -488,7 +570,8 @@ void AsmStageBoard::rebuildColumns() {
             }
         }
         // 20261010 ZJH 卡槽占位（虚线框）。20261011 ZJH Q2a-T11 阶段 1 / 4 有卡槽区时，没卡槽才摆这句说明
-        const bool bSlotStage = (col.nStage == 1 || col.nStage == 4);   // 20261011 ZJH 能挂卡槽的列
+        // 20261011 ZJH 能挂卡槽的列。20261013 ZJH Q9c 评审 B-M6：没生成复检段时阶段 4 不摆「＋」（挂上去校验也会拒：贴后质检只在复检时跑）
+        const bool bSlotStage = col.nStage == 1 || (col.nStage == 4 && m_def.hasRecheck());
         bool bHasSlot = false;                                           // 20261011 ZJH 这一列挂了卡槽
         for (const assembly::AsmSlot& s : m_def.vecSlots) {
             if (s.nStage == col.nStage) bHasSlot = true;
@@ -525,6 +608,7 @@ void AsmStageBoard::refreshNow() {
         if (m_pTrace) m_pTrace->setEntries(m_vecTrace);
     }
     applyStatus(v);   // 20261010 ZJH 摆
+    if (machinePageShown() && m_pMachine->isVisible()) m_pMachine->refreshIfDue();   // 20261012 ZJH Q8 机台页在屏上：至多每秒取一次示意
 }
 
 void AsmStageBoard::applyStatus(const AsmStatusView& v) {
@@ -543,6 +627,34 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
         it.value()->setEnabled(bCanFire && bAvail);
         it.value()->setToolTip(bAvail ? tr("手动触发「%1」（与 PLC 命令字同一条路：触发中枢 → 装配工位）").arg(assembly::actionText(eA)) : strWhy);
     }
+    // 20261012 ZJH Q9a-T4 「机器人」按钮：有机械手运动输出或机器人请求时可点；悬停说链路状态与最近一次请求
+    m_pBtnRobot->setEnabled(v.bRobotLink);
+    // 20261012 ZJH Q9a 评审 B-I2：灰着时按板子手上这个工位的定义说原因——配了机械手链路、只是还没装配上（产线没启动、装配失败）时不能说「没开」，
+    // 用户会回向导重选一遍、再触发一次整份重装，真正原因反而看不到
+    QString strRobotWhy;   // 20261012 ZJH 灰着的原因
+    if (!v.bRobotLink) {
+        QStringList lstLinks;   // 20261012 ZJH 方案里配了的链路
+        if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) lstLinks << tr("运动输出 %1").arg(m_def.motion.strChannel);
+        if (m_def.robotReq.bEnabled) lstLinks << tr("机器人请求 %1").arg(m_def.robotReq.strChannel);
+        strRobotWhy = lstLinks.isEmpty() ? tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）")
+                                         : tr("配了机械手链路（%1），还没装配上：先按顶栏「启动」；装配报错看提示行").arg(lstLinks.join(tr("、")));
+    }
+    m_pBtnRobot->setToolTip(v.bRobotLink ? v.strRobotLink : strRobotWhy);
+    // 20261013 ZJH Q9c-T6 拾取行：「记抓取位」同动作按钮的条件（中枢要借得到：装配上、产线在跑、不忙），另要有拾取段与入口；灰着时悬停说原因
+    QString strGripWhy;   // 20261013 ZJH 点不了的原因（空 = 点得了）
+    if (!m_hooks.fnRecordGrip) strGripWhy = tr("记抓取位没接上（无头或测试宿主）");
+    else if (!m_def.hasPick()) strGripWhy = tr("这个工位没生成拾取段");
+    // 20261013 ZJH Q9c 评审 B-S2：抓取位来源是当前位姿时示教不用记下的——照「记 → 移开 → 示教」做，槽里存的是移开后的位姿
+    else if (m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kPickSolve).value(QStringLiteral("gripSource"), 1).toInt() == 0) {
+        strGripWhy = tr("「拾取求解」的抓取位来源是当前位姿：不用记，机械手停在抓取位直接发「拾取示教」");
+    }
+    else if (!asmCanFire(v)) strGripWhy = asmStateText(v, static_cast<bool>(m_hooks.fnStatus), nullptr);
+    m_pBtnGrip->setEnabled(strGripWhy.isEmpty());
+    const QString strGripTip = tr("读运动输出此刻的位姿（机械手停在抓料的位置）记下来：下一次「拾取示教」用它，用掉就清；记审计");
+    m_pBtnGrip->setToolTip(strGripWhy.isEmpty() ? strGripTip : strGripTip + tr("\n现在点不了：%1").arg(strGripWhy));
+    const QString strGrip = asmGripText(v.vars.pick);   // 20261013 ZJH 抓取位一句话（同值不重画由 chip 自己管）
+    m_pGripChip->setChipText(strGrip);
+    m_pGripChip->setToolTip(strGrip);
     // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
     QStringList lstNow;   // 20261010 ZJH 下拉里现在的表
     for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);
@@ -647,6 +759,41 @@ bool AsmStageBoard::clickCard(const QString& strNode) {
     return true;
 }
 
+void AsmStageBoard::onRecordGrip() {
+    m_bLastGripOk = false;
+    // 20261013 ZJH 没接入口：说清楚（按钮本来就灰）
+    if (!m_hooks.fnRecordGrip) {
+        setHint(tr("没接上：组合根没给记抓取位的入口"), true);
+        return;
+    }
+    align::Axis3 axis;   // 20261013 ZJH 记下的位姿
+    QString strErr;      // 20261013 ZJH 没记成的原因
+    m_bLastGripOk = m_hooks.fnRecordGrip(m_strStation, &axis, &strErr);   // 20261013 ZJH 借中枢、读、写、落盘、记审计、还
+    if (m_bLastGripOk) {
+        setHint(tr("已记抓取位 (%1, %2, %3°)：下一次「拾取示教」用它")
+                    .arg(QString::number(axis.dX, 'f', 3), QString::number(axis.dY, 'f', 3), QString::number(axis.dD, 'f', 3)), false);
+    } else {
+        setHint(tr("没记成抓取位：%1").arg(strErr), true);
+    }
+    refreshNow();   // 20261013 ZJH 抓取位一句话跟上
+}
+
+bool AsmStageBoard::pickRowShown() const { return !m_pPickRow->isHidden(); }   // 20261013 ZJH 不看祖先是否可见
+
+bool AsmStageBoard::clickRecordGrip() {
+    if (m_pPickRow->isHidden() || !m_pBtnGrip->isEnabled()) return false;   // 20261013 ZJH 藏着 / 灰着
+    m_pBtnGrip->click();     // 20261013 ZJH 与用户点同一条路
+    return m_bLastGripOk;    // 20261013 ZJH 记没记成
+}
+
+bool AsmStageBoard::recordGripEnabled() const { return m_pBtnGrip->isEnabled(); }
+
+QString AsmStageBoard::recordGripTip() const { return m_pBtnGrip->toolTip(); }
+
+QString AsmStageBoard::gripText() const { return m_pGripChip->chipText(); }
+
+QString AsmStageBoard::headNoteText() const { return m_pHeadNote ? m_pHeadNote->text() : QString(); }
+
 bool AsmStageBoard::clickAction(assembly::AsmAction eAction) {
     QPushButton* pBtn = m_mapAction.value(static_cast<int>(eAction));   // 20261010 ZJH 这个动作的按钮
     if (!pBtn || !pBtn->isEnabled()) return false;                     // 20261010 ZJH 没有 / 灰着
@@ -726,7 +873,8 @@ void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV)
     }
     // 20261011 ZJH 「＋」：展开就地编辑行
     auto* pAdd = new QPushButton(tr("＋ 挂卡槽"), pCol);
-    pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象时跑（复检、标定走位时不跑）")
+    // 20261013 ZJH Q9c 评审 B-M6：拍料也是来料（裁定 Q9c-R12）
+    pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象 / 拍料时跑（复检、标定走位时不跑）")
                                  : tr("贴后质检：只在复检时跑"));
     m_mapSlotAdd.insert(nStage, pAdd);
     pColV->addWidget(pAdd);

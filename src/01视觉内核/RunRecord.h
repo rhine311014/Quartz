@@ -1,9 +1,11 @@
 #pragma once
 #include "BoundedQueue.h"
 #include "DisplayPack.h"
+#include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果的值（轻头文件）
 #include "FlowEngine.h"
 #include "Frame.h"
 #include <QString>
+#include <QVector>   // 20261015 ZJH Q13c-T2：vecExposed
 #include <functional>
 #include <memory>
 
@@ -31,6 +33,9 @@ struct RunRecord {
     // nFrameTsUs / nDoneTsUs 是单调时钟（或相机厂商时间戳），不能拿来标日期；存图的文件名、目录日期与库行共用这一个值，
     // 三处才对得上号。**尾部追加**，既有字段顺序一个不动
     qint64                            nWallMs = 0;
+    // 20261015 ZJH Q13c-T2：开放结果这一轮的值（设计 2026-10-15-quartz-q13c-interface-design R7：名字、类型、位号、值、标志），
+    // 按工位的开放结果清单逐项；清单为空时为空，超时记录带整份清单、标志全 0（本轮没算）。**尾部追加**
+    QVector<ExposedValue>             vecExposed;
 };
 
 // 20260903 ZJH 发布走 std::function（spec §5.5）：在工位线程上调用，接收方必须线程安全且不阻塞；适配层转成 Qt 信号

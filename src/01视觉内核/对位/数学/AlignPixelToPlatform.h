@@ -9,6 +9,8 @@
 //   · D 轴读数不参与（D 绕中心转，不移动中心）；
 //   · 运行换算不扣 H(0)（K-01，与求旋转中心相反）；
 //   · 相机运动项 c + e 只在相机装在轴上时出现，P1 只做相机固定（SepFix），其余返回 NotSupported。
+//   · 20261014 ZJH Q10b-T1 随动相机（相机跟着旋转中心走，不要 c + e）：随 XY（ShareXY）P = B + H(u − m)；
+//     眼在手上（ShareXYD）P = R(θc)·(B + H(u − m))、θ_P 再加 θc，θc = s_D·(a_d − Q_d)（直接驱动的 D）。
 // P1 的积分路径只接 XYD 平台；清零规则 Z（S-PIX-02）是纯查表，全部平台类型都给出。
 // ============================================================================
 #include "AlignTypes.h"  // CalibInfo、CalibParam、CoordPos、PlatformParam、AlignStatus、AlignError

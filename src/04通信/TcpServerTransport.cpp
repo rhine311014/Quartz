@@ -64,6 +64,7 @@ void TcpServerTransport::acceptPending() {
             m_pActive->deleteLater();
         }
         m_pActive = pNew;
+        ++m_nGeneration;   // 20261012 ZJH Q9a 评审 A-M3：换了一条连接（按行收的上层据此丢掉旧连接的半行）
     }
     // 20260913 ZJH 顺手清掉已经断开的活动连接：留着它会让 isOpen() 一直假真，
     // 上层就永远等不到「该重新等一个新客户端」这件事
@@ -169,6 +170,14 @@ qint64 TcpServerTransport::discardInput() {
     if (m_pActive->bytesAvailable() == 0) m_pActive->waitForReadyRead(0);
     if (m_pActive->state() != QAbstractSocket::ConnectedState) return 0;   // 刚发现对端已断：交给下一笔收发去报
     return m_pActive->readAll().size();   // 20261005 ZJH 整段读出即丢弃
+}
+
+qint64 TcpServerTransport::readLeftover(QByteArray* pBuf) {
+    // 20261012 ZJH 没有活动连接或缓冲是空的：没有可读的（不在这里收新连接：那会顶掉还有字节没读的旧连接）
+    if (!pBuf || !m_pActive || m_pActive->bytesAvailable() <= 0) return 0;
+    const QByteArray data = m_pActive->readAll();   // 20261012 ZJH 对端发完就关：socket 已 Unconnected，缓冲照样读得出
+    pBuf->append(data);                             // 20261012 ZJH 追加不清空
+    return data.size();                             // 20261012 ZJH 读了多少字节
 }
 
 }   // namespace quartz::comm

@@ -61,6 +61,9 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pRecipeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_pRecipeCombo->setMinimumContentsLength(12);
     m_pRecipeCombo->setMaximumWidth(240);
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里时（下拉不选任何一项）显示的占位字——短，不撑宽顶栏。
+    // 这行承重：有占位字时 QComboBox 往空表里加项不自动选第 0 项，setRecipes 靠它在「不在库」时保持不选；删了它「下拉显示乙、实际跑甲」就回来
+    m_pRecipeCombo->setPlaceholderText(tr("（不在方案库）"));
     m_pRecipeCombo->setVisible(false);   // 20260914 ZJH 没有方案库时不占地方，setRecipes 给了才显示
     // 20260914 ZJH 订阅 activated 而不是 currentIndexChanged：前者**只由用户的选择**触发，
     // 程序化 setCurrentIndex 不会走到它。换型是个会停产线的动作，绝不能被一次界面自我同步误触发
@@ -129,9 +132,11 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addStretch(1);
 
     // ---- 右侧：运行态 + 相机 + 四个动作按钮 ----
-    m_pRunChip = new QLabel(this);
+    // 20261015 ZJH Q13a 评审 B-I7：改 ElidedChip（宽度不够时让路、全文进 tooltip）——英文的「Reassembling · taken over」比中文长好几倍，
+    // 不省略的 QLabel 会把已经满了的顶栏撑出屏幕。整段纯文字、按色调给整段上色（原来只给圆点上色，要局部富文本，ElidedChip 不认）
+    m_pRunChip = new ElidedChip(this);
     m_pRunChip->setObjectName(QStringLiteral("chip"));
-    m_pRunChip->setTextFormat(Qt::RichText);   // 20260907 ZJH 圆点字符要单独上色（其余文字仍用 #chip 的次文字色），需要局部富文本，不能整条纯文本一个颜色
+    m_pRunChip->installEventFilter(this);      // 20261015 ZJH Q13a-T5：点它弹产线菜单（接管 / 交还 / 复位 / 停机）
     pLayout->addWidget(m_pRunChip, 0, Qt::AlignVCenter);
 
     m_pCameraChip = new ElidedChip(this);
@@ -341,6 +346,20 @@ void TopBar::setStation(const QString& strStation, const QString& strTriggerMode
     m_pStationChip->setChipText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));
 }
 
+void TopBar::setLineView(const LineViewState& view) {
+    m_lineView = view;          // 20261015 ZJH 记下（换主题时 refreshRunChip 重摆要用）
+    m_bHasLineView = true;      // 20261015 ZJH 之后按它摆
+    refreshRunChip();
+}
+
+QString TopBar::runChipText() const {
+    return m_pRunChip->chipText();   // 20261015 ZJH 全文（没被省略的那一份）
+}
+
+QWidget* TopBar::runChipWidget() const {
+    return m_pRunChip;
+}
+
 void TopBar::setRunning(bool bRunning) {
     m_bRunning = bRunning;
     refreshRunChip();   // 20260907 ZJH 同一个布尔驱动两处：运行态 chip 的圆点/文字，与「启动/停止」按钮的文字——单一数据源，不会两处说法不一致
@@ -428,13 +447,33 @@ void TopBar::refreshTitleColor() {
 }
 
 void TopBar::refreshRunChip() {
+    // 20261015 ZJH Q13a-T5：设过产线显示就照它摆——圆点按色调上色，文字带控制方后缀；启停按钮的字样 / 可用 / 提示也照它
+    if (m_bHasLineView) {
+        const ThemeTokens& tk = Theme::instance().tokens();
+        QString strColor;                                                                    // 20261015 ZJH 停着：不设（沿用 #chip 的次文字色）
+        if (m_lineView.eTone == LineTone::Good) strColor = tk.colorOkText.name();            // 20261015 ZJH 运行中：绿
+        else if (m_lineView.eTone == LineTone::Bad) strColor = tk.colorNgText.name();        // 20261015 ZJH 出错：红
+        else if (m_lineView.eTone == LineTone::Busy) strColor = tk.colorWarnText.name();     // 20261015 ZJH 在做事：黄
+        QString strLabel = m_lineView.strText;                                               // 20261015 ZJH 状态文字
+        if (!m_lineView.strSuffix.isEmpty()) strLabel += QStringLiteral(" · ") + m_lineView.strSuffix;   // 20261015 ZJH 受控后缀
+        // 20261015 ZJH 本地样式表只追加 color 一条（同 refreshTitleColor：#chip 规则的其余属性照旧级联）
+        m_pRunChip->setStyleSheet(strColor.isEmpty() ? QString() : QStringLiteral("color: %1;").arg(strColor));
+        m_pRunChip->setChipText(m_lineView.strDot + QLatin1Char(' ') + strLabel);
+        m_pRunChip->setToolTip(m_lineView.strTooltip);                             // 20261015 ZJH 全文（排在 setChipText 之后：它会挂自己的 tooltip）
+        m_pRunChip->setCursor(Qt::PointingHandCursor);                             // 20261015 ZJH 能点（弹菜单）
+        m_pBtnRun->setText(m_lineView.strButton);                                  // 20261015 ZJH 启动 / 停止 / 复位
+        m_pBtnRun->setEnabled(m_lineView.bButtonEnabled);
+        m_pBtnRun->setToolTip(m_lineView.strButtonTip);
+        return;
+    }
     // 20260907 ZJH 只有圆点字符局部上色（简报原话"圆点字符颜色"），圆点后面的文字沿用 #chip 的默认次文字色——
     // 富文本 span 只包住圆点这一个字符，label 的其余文字走 QLabel 自身颜色（即 QSS #chip 的 color）
     const ThemeTokens& t = Theme::instance().tokens();
-    const QColor colorDot = m_bRunning ? t.colorOkText : t.colorTextDim;
     const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
     const QString strLabel = m_bRunning ? tr("运行中") : tr("已停止");
-    m_pRunChip->setText(QStringLiteral("<span style='color:%1;'>%2</span> %3").arg(colorDot.name(), strDot, strLabel));
+    // 20261015 ZJH Q13a 评审 B-I7：ElidedChip 只认纯文字——在跑整段绿，停着沿用 #chip 的次文字色
+    m_pRunChip->setStyleSheet(m_bRunning ? QStringLiteral("color: %1;").arg(t.colorOkText.name()) : QString());
+    m_pRunChip->setChipText(strDot + QLatin1Char(' ') + strLabel);
     // 20260907 ZJH 缺陷预防（沿用 S1-b 那版运行画面窗口类 updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
     // 运行中就该显示「停止」；与运行态 chip 同一个 m_bRunning 驱动，不会出现按钮说停止、chip 说已停止的自相矛盾
     m_pBtnRun->setText(m_bRunning ? tr("停止") : tr("启动"));
@@ -471,6 +510,9 @@ void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
     const QSignalBlocker block(m_pRecipeCombo);
     m_pRecipeCombo->clear();
     m_pRecipeCombo->addItems(lstLabels);
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（-1）就不选任何一项、显示占位字——没有占位字时 QComboBox 往空表里加项会自动选中第 0 项，
+    // 那就是「下拉显示乙、实际跑甲」（开机配方装不上退回空方案时必然出现）。不选靠的是构造时设的占位字（有占位字时加项不自动选），
+    // 上面 clear() 已把当前项清成 -1，所以这里只在给了有效下标时选；变异实测再补一句 setCurrentIndex(-1) 是死代码，已删
     if (nCurrentIndex >= 0 && nCurrentIndex < lstLabels.size()) m_pRecipeCombo->setCurrentIndex(nCurrentIndex);
     // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
     // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来
@@ -601,6 +643,11 @@ void TopBar::setEditFlowEntryVisible(bool bVisible) {
 }
 
 bool TopBar::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    // 20261015 ZJH Q13a-T5：点运行态 chip（左键松开）→ 交给 RunWindow 弹产线菜单（只在设过产线显示时）
+    if (pWatched == m_pRunChip && pEvent->type() == QEvent::MouseButtonRelease && m_bHasLineView) {
+        emit runChipClicked();
+        return true;
+    }
     // 20260925 ZJH 只拦配方下拉上的滚轮。展开后的列表是另一个部件（view），滚轮落在它上面，
     // 这里根本收不到，所以展开时照样能滚着挑；判一下 view 可见只是防某些样式把事件转回下拉本身
     if (pWatched == m_pRecipeCombo && pEvent->type() == QEvent::Wheel

@@ -502,3 +502,11 @@ TEST_CASE("链路配置 ⑮: 停线开关缺省开；PLC 停线输出的四种�
     CHECK_FALSE(LinkConfig::fromJson(obj(R"({"role":"master","holdOutput":{"channel":"PLC1","address":1,"holdValue":5,"runValue":5}})"), &c, &strErr));
     CHECK(strErr.contains(QStringLiteral("相同")));
 }
+
+// 20261015 ZJH Q13c（设计 §6）：节点上的开放标记不改变流程行为，不进主从流程指纹——否则主机开放一个结果，从机就报「方案不一致」
+TEST_CASE("Q13c link: exposing a parameter or result on a node leaves the flow fingerprint unchanged") {
+    const QByteArray plain = QByteArrayLiteral(R"({"nodes":[{"name":"甲","type":"Template","params":{"delayMs":3}}],"edges":[]})");
+    const QByteArray exposed = QByteArrayLiteral(R"({"nodes":[{"name":"甲","type":"Template","params":{"delayMs":3},
+        "expose":[{"kind":"result","ref":"width","name":"宽度","type":"DINT","slot":0}]}],"edges":[]})");
+    CHECK(flowFingerprint(plain) == flowFingerprint(exposed));
+}

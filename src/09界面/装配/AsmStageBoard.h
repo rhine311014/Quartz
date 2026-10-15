@@ -2,7 +2,8 @@
 // ============================================================================
 // 20261010 ZJH Q1-13 阶段板（设计 §6）：装配工位在调机态时，编辑器的图像那一格换成它（画布那一格换成工步追踪面板）。
 //
-// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定（20261011 ZJH Q2a-T5）手动按钮、机器人按钮灰（Q9）、当前品种、忙 / 空闲、最近结果；
+// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定（20261011 ZJH Q2a-T5）手动按钮、机器人（20261012 ZJH Q9a 有机械手链路才亮）、当前品种、忙 / 空闲、最近结果；
+// 20261013 ZJH Q9c-T6 有拾取段时下面多一行：记抓取位 / 拾取示教 / 拾取 + 抓取位一句话（动作条已满，另起一行：只加高度、不撑宽）；
 // 动作条下面一行提示、一行装配告警（20261011 ZJH Q2a-T8，Q1 M2：有才显示）；
 // 下面头节点「动作」一张卡片，再下面各列阶段（四个贴装阶段 + 标定）：列里是主干工步卡片（锁定标记、本轮状态与耗时、逐行细节；
 // 20261011 ZJH Q2a-T8 本轮开跑到哪逐段亮起），
@@ -23,6 +24,8 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class QScrollArea;
+class QStackedWidget;   // 20261012 ZJH Q8 工步页 | 机台页
+class QToolButton;      // 20261012 ZJH Q8 切页按钮
 class QTimer;
 class QVBoxLayout;   // 20261011 ZJH Q2a-T11 卡槽区摆进列的竖排里
 
@@ -33,6 +36,7 @@ class AsmSlotCard;        // 20261011 ZJH Q2a-T11 卡槽卡片（cpp 里定义�
 class AsmSlotEditor;      // 20261011 ZJH Q2a-T11 挂卡槽的就地编辑行（cpp 里定义）
 class AsmPositionTable;   // 拍照位置表（Q1-14，摆在滚动区下面）
 class AsmTracePanel;      // 工步追踪面板
+class AsmMachinePanel;    // 20261012 ZJH Q8 机台页
 class ElidedChip;      // 会让路的 chip
 
 class AsmStageBoard : public QWidget {
@@ -56,6 +60,24 @@ public:
     AsmPositionTable* positionTable() const { return m_pTable; }   // 20261010 ZJH 拍照位置表（用例与截图核对）
     // 20261011 ZJH Q2e-T6：拍照位置表露不露（向导第 2 步那块阶段板藏起它：位置表在第 1 步改，两处改同一张表会打架）
     void setPositionTableVisible(bool bVisible);
+    // 20261012 ZJH Q8「工步 | 机台」切页（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.6；
+    // 提示行右端两个按钮，动作条已满）。bAvailable 假 = 藏掉切换、留在工步页（向导里那块阶段板）
+    void setMachinePageAvailable(bool bAvailable);
+    bool showMachinePage(bool bMachine);                          // 20261012 ZJH 切页（与点按钮同一条路）；机台页不可用时切不过去返回假
+    bool machinePageShown() const;                                // 20261012 ZJH 现在是不是机台页
+    bool machinePageAvailable() const { return m_bMachineAvailable; }   // 20261012 ZJH 机台页可用（用例）
+    AsmMachinePanel* machinePanel() const { return m_pMachine; }  // 20261012 ZJH 机台页（用例）
+    // 20261012 ZJH Q8 评审 B-I4：用例点真按钮（对按钮的连接与藏起有判别力）
+    QToolButton* cardsTabButton() const { return m_pTabCards; }     // 20261012 ZJH 「工步」
+    QToolButton* machineTabButton() const { return m_pTabMachine; } // 20261012 ZJH 「机台」
+    QPushButton* robotButton() const { return m_pBtnRobot; }        // 20261012 ZJH Q9a-T4 「机器人」
+    // 20261013 ZJH Q9c-T6 拾取行
+    bool pickRowShown() const;                                      // 拾取行露着（有拾取段）
+    bool clickRecordGrip();                                         // 按「记抓取位」（与用户点同一条路）；灰着 / 藏着返回假，否则交回记没记成
+    bool recordGripEnabled() const;                                 // 「记抓取位」能不能按
+    QString recordGripTip() const;                                  // 「记抓取位」的悬停说明（灰着时带原因）
+    QString gripText() const;                                       // 抓取位一句话
+    QString headNoteText() const;                                   // 头节点旁的主干说明（带模板名）
 
     // ---- 20261010 ZJH 用例与截图夹具（与用户点控件同一条路）----
     bool clickCard(const QString& strNode);                      // 点一张卡片；没有这张卡片返回假
@@ -101,6 +123,7 @@ private:
     void applyStatus(const AsmStatusView& v);      // 20261010 ZJH 摆一次状态（动作条 + 卡片）
     void refreshCards();                           // 20261010 ZJH 按最近的状态与追踪重写卡片
     void onAction(assembly::AsmAction eAction);    // 20261010 ZJH 按了动作按钮
+    void onRecordGrip();                           // 20261013 ZJH Q9c-T6 按了「记抓取位」
     void onProductActivated(int nIndex);           // 20261010 ZJH 用户在品种下拉里选了一项
     void onCardClicked(const QString& strNode);    // 20261010 ZJH 点了卡片
     void setHint(const QString& strText, bool bError);   // 20261010 ZJH 动作条下面一行提示（5 秒后清）
@@ -123,7 +146,12 @@ private:
     quint64 m_nTraceRev = ~0ULL;                   // 20261010 ZJH 已取的追踪改动计数（初值不可能等于真值：第一次必取）
 
     QHash<int, QPushButton*> m_mapAction;          // 20261010 ZJH 动作（1–5）→ 按钮
-    QPushButton* m_pBtnRobot = nullptr;            // 20261010 ZJH 机器人请求（Q9，灰）
+    QPushButton* m_pBtnRobot = nullptr;            // 20261010 ZJH 机器人：20261012 ZJH Q9a-T4 有机械手链路时可点（悬停 / 点按说链路与最近一次请求）
+    QWidget* m_pPickRow = nullptr;                 // 20261013 ZJH Q9c-T6 拾取行（拾取示教 / 拾取两个动作按钮也在 m_mapAction 里）
+    QPushButton* m_pBtnGrip = nullptr;             // 20261013 ZJH Q9c-T6 记抓取位
+    ElidedChip* m_pGripChip = nullptr;             // 20261013 ZJH Q9c-T6 抓取位一句话（会让路）
+    bool m_bLastGripOk = false;                    // 20261013 ZJH Q9c-T6 最近一次记抓取位成没成（用例读）
+    QLabel* m_pHeadNote = nullptr;                 // 20261013 ZJH Q9c-T6 头节点旁的主干说明（随滚动区内容重建；指针只在两次重建之间有效）
     QComboBox* m_pProduct = nullptr;               // 20261010 ZJH 品种下拉
     QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
     ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果
@@ -132,6 +160,11 @@ private:
     QTimer* m_pHintTimer = nullptr;                // 20261010 ZJH 提示 5 秒自清
     QTimer* m_pPoll = nullptr;                     // 20261010 ZJH 上屏时 200 ms 取一次状态
     QScrollArea* m_pScroll = nullptr;              // 20261010 ZJH 头节点 + 四列都放在这个滚动区里（窄了出滚动条，不撑窗口）
+    QStackedWidget* m_pStack = nullptr;            // 20261012 ZJH Q8 叠页：滚动区（工步）| 机台页
+    AsmMachinePanel* m_pMachine = nullptr;         // 20261012 ZJH Q8 机台页
+    QToolButton* m_pTabCards = nullptr;            // 20261012 ZJH Q8 「工步」
+    QToolButton* m_pTabMachine = nullptr;          // 20261012 ZJH Q8 「机台」
+    bool m_bMachineAvailable = true;               // 20261012 ZJH Q8 机台页可用（向导里那块关掉）
     // 20261010 ZJH Q1-14：拍照位置表。摆在滚动区**外面**——滚动区的内容每次换定义整块重建（setWidget 删旧的），
     // 表若在里面，它自己的应用回调还在栈上时就被删了（释放后使用）
     AsmPositionTable* m_pTable = nullptr;

@@ -30,6 +30,8 @@
 #include <QDir>
 #include <QDirIterator>         // 20261006 ZJH 评审 m1：拷 BV 导入夹具
 #include <QElapsedTimer>
+#include <QHash>    // 20261012 ZJH Q6-T3：按工位数发布条数
+#include <QMutex>   // 20261012 ZJH Q6-T3：发布回调在工位线程上
 #include <QFile>
 #include <QFileInfo>            // 20261006 ZJH 评审 m1：找夹具目录
 #include <QProcess>
@@ -2490,4 +2492,65 @@ TEST_CASE("P2 收口 m4「品种模板」外层三处实现统一到 abi：界�
     CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"9999\":{}}"), &back, &strErr)); // 20261007 ZJH 越上限拒
     CHECK(quartz::tools::bv::kBvMaxProductIndex == quartz::abi::bvproducts::kMaxProductIndex); // 20261007 ZJH 一处定义
     CHECK(quartz::abi::bvproducts::kMaxProductIndex == 9998);
+}
+
+TEST_CASE("Q6-T3 位置端口诊断拍照：两个位置照常拿到坐标，但位置工位一条记录都不发布；随后的普通拍照照旧发布") {
+    E2E w;
+    w.makeSolution(true, 0, false);
+    w.seedStore();
+    QMutex mutexPub;
+    QHash<QString, int> mapPublished;   // 20261012 ZJH 工位 → 发布了几条
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    // 20261012 ZJH 发布回调挂在 build 之后：setPublisher 只接到已经建好的工位运行器上
+    w.assembler.setPublisher([&](const quartz::vision::RunRecord& r) {
+        QMutexLocker l(&mutexPub);
+        mapPublished[r.strStation] += 1;
+    });
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    AssemblerPositionPort& port = w.alignAsm.port();
+    auto fnSnap = [&](bool bDiag) {
+        QVector<PosRequest> vecReq;
+        for (int k = 0; k < 2; ++k) {
+            PosRequest req;
+            req.nPosition = k;
+            req.strStation = (k == 0) ? QStringLiteral("位置1") : QStringLiteral("位置2");
+            req.strMarkNode = QStringLiteral("目标");
+            req.bDiagnostic = bDiag;
+            vecReq << req;
+        }
+        QVector<PosResult> vecRes;
+        const std::atomic<bool> bStop{false};
+        REQUIRE_MESSAGE(port.snapAndSearch(vecReq, &vecRes, bStop, 1000, &strErr), strErr.toStdString());
+        REQUIRE(vecRes.size() == 2);
+        for (int k = 0; k < 2; ++k) {
+            CHECK(vecRes[k].eSnap == PosSnapStatus::Ok);
+            CHECK(vecRes[k].bOk);
+            CHECK(vecRes[k].dX == doctest::Approx(w.arrTarget[static_cast<std::size_t>(k)].dX).epsilon(1e-12));
+        }
+    };
+    fnSnap(true);
+    QThread::msleep(300);   // 20261012 ZJH 给发布一点时间（不该有）
+    {
+        QMutexLocker l(&mutexPub);
+        CHECK(mapPublished.value(QStringLiteral("位置1")) == 0);
+        CHECK(mapPublished.value(QStringLiteral("位置2")) == 0);
+    }
+    fnSnap(false);   // 20261012 ZJH 对照：普通拍照照旧发布
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 3000) {
+        {
+            QMutexLocker l(&mutexPub);
+            if (mapPublished.value(QStringLiteral("位置1")) >= 1 && mapPublished.value(QStringLiteral("位置2")) >= 1) break;
+        }
+        QThread::msleep(10);
+    }
+    {
+        QMutexLocker l(&mutexPub);
+        CHECK(mapPublished.value(QStringLiteral("位置1")) == 1);
+        CHECK(mapPublished.value(QStringLiteral("位置2")) == 1);
+    }
+    w.assembler.stopAll();
 }

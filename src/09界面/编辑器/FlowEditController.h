@@ -48,9 +48,11 @@
 #include "LocalFlowRunner.h"   // 20260909 ZJH U1-d Task 3：本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "NodeImageViews.h"    // 20260926 ZJH B5：预览「底图 | 输入 | 输出」的可切选项（currentImageViews 的返回类型）
 #include "NodeRefCheck.h"      // 20260927 ZJH ② 复查 R1：newApplyRefErrors 的返回类型
+#include "ExposeTypes.h"     // 20261015 ZJH Q13c-T3：开放项与开放结果的值（m_mapLastExposed）
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
+#include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
 #include <QVariantMap>   // 20260930 ZJH 大图框选：beginInlineRoiEdit 的 roi 形参（上面那句删除的来由已不成立）
@@ -64,6 +66,7 @@
 #include <memory>       // 20261007 ZJH P2-5a：m_pBvEdit
 
 class QCloseEvent;
+class QShortcut;   // 20261012 ZJH Q5：Esc 退出取样
 class QLabel;       // 20261011 ZJH Q2b-T6：「图像源」页
 class QTabWidget;   // 20260925 ZJH B2：右栏「参数｜结果」
 class QSplitter;
@@ -90,6 +93,7 @@ class PropertyPanel;
 class ToolBox;
 class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
 class ToolWorkspace;  // 20261011 ZJH Q2b-T5：工具工作区
+class ExposePage;     // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 
 // 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
 //
@@ -179,6 +183,7 @@ public:
     ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
     ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
+    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -225,7 +230,23 @@ public:
     bool deleteGroup(const QString& strGroup, QString* pWhy);                             // 删群组 = 删全部成员（一个宏）
     bool deleteNodes(const QStringList& lstNodes, QString* pWhy);                         // 20261011 ZJH Q2d 评审 B-I3：删多选的（群组展开成成员；一个宏）
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
+    // 20261015 ZJH Q13c-T3 / T4（设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8）：开放参数 / 结果。工作区页签右键、
+    // 「配方参数和结果」页与用例同一条路：直写方案（Solution::setNodeExposes：核对、置脏、审计、热换运行器清单）、一步可撤销（LiveExposesCommand）；
+    // 要「编辑流程」权限；失败返回假并在 *pWhy 说原因（同时写顶栏提示）。exposeTool / unexposeTool 收草稿名（工作区），改名 / 改位号收方案名（页面列的是方案里的）
+    bool exposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy);     // 开放：名字取显示名（撞了加序号）、类型取缺省、位号取最小空位
+    // 取消开放（位号空出来，别的项不挪）。nItem = 节点内序号（页面给；-1 = 按种类与引用找第一项。Q13c 评审 A-M5：同一引用开放两次时分得清）
+    bool unexposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy, int nItem = -1);
+    bool renameExpose(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strName, QString* pWhy, int nItem = -1);   // 改名（撞名拒）
+    bool setExposeSlot(const QString& strLiveNode, bool bParam, const QString& strRef, int nSlot, QString* pWhy, int nItem = -1);              // 改位号（撞位、越界拒）
+    // 20261015 ZJH Q13c 评审 B-I2：改类型（R4「整数 DINT 可改 INT」）——只收这一项能开放成的类型；原位号在新类型里被占就取新类型的最小空位
+    bool setExposeType(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strType, QString* pWhy, int nItem = -1);
     const FlowCanvasModel& draftModel() const { return m_model; }                      // 草稿（工具流程与工作区按它画）
+    // 20261012 ZJH Q5 easyTouch 取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §3）。
+    // 预览条「取样」「调优」按钮与用例同一条路；名字一律是草稿名。取样开着时画面冻住，选中跟着走（换到不支持的工具就收掉，裁定 Q5-R10）
+    bool setTouch(bool bOn, QString* pWhy);   // 开 / 关取样；开不了返回假并说原因（顶栏同时写）
+    bool touchActive() const { return m_touch.bActive; }   // 取样开着
+    QString touchNode() const { return m_touch.strNode; }   // 取样此刻写哪个工具（草稿名）
+    bool tuneCurrent(QString* pWhy);          // 一键调优当前选中的工具（取样开着时调取样的那个）；没调成返回假并说原因
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
     const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
 
@@ -301,6 +322,8 @@ signals:
 
 
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);   // 转发 PropertyPanel::paramCommitted，供运行画面刷新只读参数页签
+    // 20261012 ZJH Q5：取样 / 一键调优写成的键（草稿名）。工作区页签与属性面板据此高亮几秒（T6 接）
+    void paramsTuned(const QString& strStation, const QString& strNode, const QStringList& lstKeys);
     // 20261011 ZJH Q2c-T10：请模板制作页打开这个节点的条目、按下 nTool（TplTool 的值：0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void templatePageRequested(const QString& strStation, const QString& strNode, int nTool);
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
@@ -401,9 +424,19 @@ private:
     void pasteParamsToLive(const QString& strCur, const abi::ParamSet& params);
     // 20261011 ZJH Q2b-T3：写一个已应用节点的一个参数的撤销命令（读写每次按草稿名现找方案节点，与粘贴参数同一套；不 push）
     LiveParamsCommand* makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value);
+    // 20261012 ZJH Q5：多键版（取样 / 一键调优一步写 ROI 与几个参数，一步撤销）；单键版转调它
+    LiveParamsCommand* makeLiveParamsCommand(const QString& strCur, const abi::ParamSet& params);
     bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
+    // 20261015 ZJH Q13c-T3：压一条 LiveExposesCommand（读写按草稿名现找方案节点）；被拒撤回、清重做尾巴、说原因
+    bool pushExposeCommand(const QString& strCur, const QVector<vision::ExposeItem>& vecAfter, const QString& strText, QString* pWhy);
+    // 20261015 ZJH Q13c-T4：改方案节点 strLiveNode 上的一项（改名 / 改位号），fnEdit 改它；页面那两个写入口共用
+    bool editExposeItem(const QString& strLiveNode, bool bParam, const QString& strRef, int nItem, const std::function<void(vision::ExposeItem&)>& fnEdit,
+                        const std::function<QString(const vision::ExposeItem& before, const vision::ExposeItem& after)>& fnText, QString* pWhy);  // 20261015 ZJH fnText 按改前改后生成撤销栈说法；pWhy 收失败原因
+    bool exposeGuard(QString* pWhy);                       // 20261015 ZJH Q13c-T3：开放类写入口的共同前提（权限、草稿进了方案）；不过 = 已写顶栏
+    void refreshExposePage();                               // 20261015 ZJH Q13c-T4：按方案重出「配方参数和结果」页（值：产线最近一轮；本地结果态下当前工位按试跑）
+    QVector<vision::ExposedValue> localExposedValues() const;   // 20261015 ZJH Q13c-T4：本地试跑的开放结果值（试跑标量表按草稿名存）
     // 20261004 ZJH noticeRebuildPending（离开 / 关窗时说一句「运行尚未重建」）删了：运行欠的那次重装由「启动」/ 切回生产态还
     void showNodeIfApplied(const QString& strNode);       // 方案里有的节点给属性面板；刚拖进来的先同步进方案再给
     // 20261010 ZJH Q1-13：结构改动（加节点 / 删 / 改名 / 移动 / 停用）之前问一句：当前工位锁着就在顶栏说原因并返回真（调用方就地返回）
@@ -502,6 +535,7 @@ private:
     // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame::pKeepAlive 注释里的寿命契约）
     QHash<QString, HalconCpp::HImage> m_mapLastImages;
     abi::FramePtr m_pLastImagesKeep;
+    QHash<QString, QVariantList> m_lastInputBases;   // 20261012 ZJH Q5 评审 A-5：试跑时各节点看到的输入基准（草稿名 → 位姿六元组），同上一并扔
     int     m_nViewWanted = 0;         // 用户想看哪张：PreviewStrip::ImageView 的整数值（0 底图 / 1 输入 / 2 输出）
     QString m_strOutputWanted;         // 想看哪张输出（键 = 节点.字段，不记序号：张数一变序号就错）
     void dropLastImages();             // 退出本地结果态：扔掉图、画面回底图、切换器收起
@@ -512,6 +546,8 @@ private:
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
+    ExposePage*      m_pExposePage = nullptr; // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上）
+    QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
@@ -550,6 +586,42 @@ private:
         int      nTplIndex = -1;       // 20260930 ZJH 多模板时框的是第几份模板的模型区（每次写完镜像回它）；-1 = 单模板 / 不是模型区
     };
     RoiLive m_roiLive;
+
+    // 20261012 ZJH Q5 easyTouch 取样会话
+    // 20261012 ZJH Q5 评审 A-4 / A-5：找边用的图与基准
+    struct TouchFrame {
+        HalconCpp::HImage    hoImage;                // 工具真读的那张（试跑的输入图，或从这一帧现做的图像源输出）
+        bool                 bShowOverride = false;  // 与底图不是同一张（几何可能不同）：取样期间画面换成它
+        bool                 bHasBase = false;       // 跟着上游基准走：hoBase 有效
+        HalconCpp::HHomMat2D hoBase;                 // 参考系 → 这一帧（试跑记下的）
+    };
+    struct TouchSession {
+        bool    bActive = false;     // 取样开着
+        bool    bFroze = false;      // 画面是本流程冻的（收尾解冻；本地结果态本来就冻着的不算）
+        QString strStation;          // 开取样时的工位（换工位就收掉）
+        QString strNode;             // 写哪个工具（草稿名；选中换了跟着换，Ctrl 追加后换成新工具）
+        int     nLastPolarity = 0;   // 本次取样上一次写进去的明暗口径（Ctrl 追加时与它比，相反画红、顶栏点明）；0 = 还没写过
+        double  dLastRow = 0.0;      // 最近一次悬停的光标行（单击落在同一处就用那次的建议）
+        double  dLastCol = 0.0;      // 列
+        vision::touch::TouchProposal last;   // 最近一次悬停的建议（预览里画的就是它）
+        TouchFrame frame;                    // 20261012 ZJH Q5 评审 A-4 / A-5：当前工具找边用的图与基准
+    };
+    TouchSession m_touch;
+    QShortcut*   m_pTouchEsc = nullptr;   // 20261012 ZJH Esc 退出取样（只在取样开着时启用，不跟画布等别处的 Esc 抢）
+    QString touchRefusal(const QString& strNode) const;           // 这个工具此刻能不能取样 / 调优：能 = 空串，否则是原因
+    QString touchHint() const;                                    // 取样开着时顶栏挂的那句操作说明
+    // 20261012 ZJH Q5 评审 A-4 / A-5：工具真读的图与这一帧的基准；拿不到（读派生图又没试跑、跟基准又没记下）返回假并说原因
+    bool touchFrameFor(const QString& strNode, TouchFrame* pOut, QString* pWhy) const;
+    bool baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const;   // 首前驱链上有没有发基准的节点
+    QVariantList recordedBase(const vision::Flow& flow, const QString& strNode) const;    // 试跑记下的输入基准（新工具沿首前驱借）
+    void refreshTouchState();                                     // 按选中摆「取样」「调优」按钮；取样开着时跟着选中走
+    void endTouch(const QString& strHint);                        // 收取样：视图退出、解冻、按钮弹起、顶栏一句（空 = 清掉）
+    void onTouchHover(double dRow, double dCol);                  // 视图停手：现算建议、画预览、顶栏摘要
+    void onTouchClicked(double dRow, double dCol, bool bCtrl);    // 单击：写进当前工具；Ctrl：追加同类工具再写
+    vision::touch::TouchOptions touchOptionsFor(const QString& strNode) const;   // 拾取半径按缩放换算、卡尺模式、σ
+    QVariantMap effectiveParamMap(const QString& strNode) const;  // 工具此刻实际用的参数（方案里写了的，没写的取规格缺省）
+    // 写建议：多键一步撤销（命令名 strCmdName）；成功后本地结果态下重跑、发 paramsTuned。失败顶栏说原因
+    bool writeTouchParams(const QString& strNode, const QString& strCmdName, const abi::ParamSet& params, QStringList* pKeys, QString* pWhy);
     bool beginRoiLive(const QString& strKey, bool bDrawing);   // 记下目标与开始前的值；面板空着 / 键不在节点里返回假
     void startRoiDraw(const QString& strKey);          // 进画框态：冻画面、锁界面、按钮按下、光标变十字
     void commitRoiLive(const QVariantMap& roi);        // 写进参数（走控制器的 commitRoi：参考图核查 + 面板 applyRoi）

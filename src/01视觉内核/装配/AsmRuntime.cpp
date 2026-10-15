@@ -1,9 +1,13 @@
 // 20261010 ZJH Q1-5 装配运行时与运行时目录（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§5.8）
 #include "AsmRuntime.h"
+#include "AsmEwma.h"          // 20261012 ZJH Q7-T4：EWMA 偏置清零与判失效
+#include "AsmCalibCore.h"     // 20261013 ZJH Q9c 评审 A-M1 asmCalibRoleOf：料读的那份标定
 #include "Audit.h"            // 20261011 ZJH Q2a 评审 I3：改补偿量记审计
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
+#include <QCryptographicHash> // 20261012 ZJH Q7 评审 A-I3：标定指纹
+#include <QDateTime>          // 20261012 ZJH Q7 评审 A-M7：归零时刻
 #include <QMutexLocker>
 #include <atomic>             // 20261010 ZJH 评审 C1：实例编号计数
 #include <cmath>              // 20261011 ZJH Q2a 评审 I3：std::isfinite
@@ -48,8 +52,11 @@ bool AsmRuntime::open(QStringList* pWarnings) {
             lstWarn << QCoreApplication::translate("AsmRuntime", "旧标定迁成新格式后落盘失败（%1）：这次照常用，下次启动再迁一次").arg(strErr);
         }
     }
-    for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 刚读进来：与盘上一致，不必再写
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）：当前品种的 EWMA 偏置不是在现在这份标定下学的 → 归零（立即落盘）。
+    // 放在记「与盘上一致」之后：落盘失败时归零那次改动要算没落盘，一轮收尾再落
+    dropStaleBias(&lstWarn);
+    for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
     return true;                           // 20261010 ZJH 读坏也照常能用
 }
@@ -61,6 +68,10 @@ AssemblyDef AsmRuntime::def() const {
 
 void AsmRuntime::setDef(const AssemblyDef& def) {
     QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+    // 20261012 ZJH Q4 评审 B-13：构型或实轴根数变了——运动输出层的换算与轮询器是装配时定的，不重装两边对不上（中枢要 4 根、PLC 只给 3 根）
+    if (def.stage.eKind != m_def.stage.eKind || align::stageAxisCount(def.stage) != align::stageAxisCount(m_def.stage)) {
+        QZ_LOGW("Assembly", QStringLiteral("装配工位「%1」的运控平台在运行中被换了：要重装才跟上").arg(m_strStation));   // i18n: skip（日志）
+    }
     m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
 }
 
@@ -97,6 +108,10 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr, AsmSource eSource) {
     m_vars.load(strName, &strWarn);
     m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 新品种刚读进来：与盘上一致
     if (!strWarn.isEmpty()) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, strWarn));   // i18n: skip（日志）
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）：新品种的 EWMA 偏置不是在现在这份标定下学的 → 归零、记审计、立即落盘，告警进日志
+    QStringList lstBias;   // 20261012 ZJH 归零的告警
+    dropStaleBias(&lstBias);
+    for (const QString& s : lstBias) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     ProductChangedFn fn;   // 20261010 ZJH 评审 I2：品种出口（锁外调）
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
@@ -137,10 +152,26 @@ AsmRuntime::Pending& AsmRuntime::pendingOf(quint64 nRunSeq) {
 }
 
 void AsmRuntime::noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource) {
-    QMutexLocker lock(&m_mutex);        // 20261010 ZJH 锁
-    Pending& p = pendingOf(nRunSeq);    // 20261010 ZJH 这一轮
-    p.eAction = eAction;                // 20261010 ZJH 动作
-    p.eSource = eSource;                // 20261010 ZJH 来源
+    {
+        QMutexLocker lock(&m_mutex);        // 20261010 ZJH 锁
+        Pending& p = pendingOf(nRunSeq);    // 20261010 ZJH 这一轮
+        p.eAction = eAction;                // 20261010 ZJH 动作
+        p.eSource = eSource;                // 20261010 ZJH 来源
+    }
+    // 20261012 ZJH Q7 评审 A-I1：计算 / 全流程是一次新的瞄准——先作废上一次的令牌，这一轮成了（运动输出 / 闭环收敛）再记新的。
+    // 引擎变量的锁不与运行时的锁嵌套；令牌本来就没有时不碰（关着的工位文件不动）
+    if ((eAction == AsmAction::Compute || eAction == AsmAction::Full) && m_vars.snapshot().ewma.bAimValid) {
+        m_vars.update([](AsmVarsData& d) {
+            d.ewma.bAimValid = false;              // 20261012 ZJH 令牌作废
+            d.ewma.poseAimBias = align::Pose();    // 20261012 ZJH 那一次扣的 B 也清掉
+        });
+    }
+}
+
+AsmAction AsmRuntime::actionOf(quint64 nRunSeq) const {
+    QMutexLocker lock(&m_mutex);                          // 20261012 ZJH 锁
+    const auto it = m_mapPending.constFind(nRunSeq);      // 20261012 ZJH 这一轮攒着的
+    return it == m_mapPending.cend() ? AsmAction::None : it->eAction;   // 20261012 ZJH 返回动作（没有 = None）
 }
 
 void AsmRuntime::noteNodeStart(quint64 nRunSeq, const QString& strNode) {
@@ -225,6 +256,101 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     }
 }
 
+QString AsmRuntime::calibFingerprint() const {
+    const AssemblyDef d = def();   // 20261012 ZJH 定义（拷贝）
+    QStringList lst;               // 20261012 ZJH 每个拍照位置一行
+    bool bAny = false;             // 20261012 ZJH 有没有一份标定
+    // 20261012 ZJH 数值按 17 位有效数字写（同一份标定逐位相同，换了一份必不同）
+    auto num = [](double dValue) { return QString::number(dValue, 'g', 17); };
+    for (const AsmPosition& pos : d.vecPositions) {   // 20261012 ZJH 逐个拍照位置看它那台相机、那个用途的标定
+        if (pos.eRole == AsmRole::Calib) continue;     // 20261012 ZJH Q9b-T2 标定点不单独存标定：增删它不算标定换了（EWMA 不作废）
+        // 20261013 ZJH Q9c 评审 A-M2：料不进计算段，与 B 无关（加拾取段、重标料盘相机不作废 B）；料与目标 / 对象共用的相机已由它们那一行算进
+        if (pos.eRole == AsmRole::Part) continue;
+        align::CalibInfo info;                         // 20261012 ZJH 这一份标定
+        AsmCalibExtra ex;                              // 20261012 ZJH 附带（标定时刻）
+        // 20261014 ZJH Q10b-T3 按这个位置的安装方式取（不传则随动位置永远「没有」，重标随动相机指纹不变、EWMA 不作废）
+        const bool bHave = m_calib.calibFor(pos.strCamera, pos.eRole, &info, pos.eMount);
+        m_calib.extraFor(pos.strCamera, pos.eRole, &ex);
+        QStringList lstNum;                            // 20261012 ZJH 标定数值：H、B、m、Q、φ、求精增量、有效
+        if (bHave) {
+            bAny = true;
+            for (double dH : info.h.arrH) lstNum << num(dH);
+            lstNum << num(info.vBenchPlatform.dX) << num(info.vBenchPlatform.dY) << num(info.vBenchImage.dX) << num(info.vBenchImage.dY)
+                   << num(info.axisBench.dX) << num(info.axisBench.dY) << num(info.axisBench.dD) << num(info.dImageToPlatformDeg)
+                   << num(info.vRefineOffset.dX) << num(info.vRefineOffset.dY) << QString::number(info.bValid ? 1 : 0);
+        }
+        // 20261012 ZJH 点号 | 用途 | 相机 | 有没有 | 时刻 | 数值（位置改名不算换了；点号、相机、用途变了算）
+        lst << QStringLiteral("%1|%2|%3|%4|%5|%6").arg(pos.nPoint).arg(static_cast<int>(pos.eRole)).arg(pos.strCamera).arg(bHave ? 1 : 0)   // i18n: skip（指纹）
+                   .arg(ex.nTsMs).arg(lstNum.join(QLatin1Char(',')));
+    }
+    if (!bAny) return QString();   // 20261012 ZJH 一份标定都没有：先不判（返回空）
+    lst.sort();                    // 20261012 ZJH 与位置表的先后无关
+    const QByteArray arrHash = QCryptographicHash::hash(lst.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha1);
+    return QString::fromLatin1(arrHash.toHex().left(16));   // 20261012 ZJH 返回 16 位十六进制指纹
+}
+
+bool AsmRuntime::clearBias(const QString& strProduct, QString* pErr) {
+    // 20261013 ZJH Q9c 评审 B-M2：先认品种再看有没有可清的——原来先看此刻那份：PLC 刚换成一个没学过的品种时直接回「清了」，
+    // 界面上那个品种的偏置原样留着（下面锁里还会再认一次：两步之间又换了也拒）
+    if (m_vars.product() != strProduct) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清").arg(strProduct, m_vars.product());
+        return false;   // 20261013 ZJH 拒：品种对不上
+    }
+    if (!asmEwmaLearned(m_vars.snapshot().ewma)) return true;   // 20261012 ZJH 没学过：没什么可清（不记不落、不加改动计数）
+    AsmEwmaState old;   // 20261012 ZJH 清零前（审计用）
+    const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 归零时刻
+    // 20261012 ZJH 认品种、读、清在同一把锁里：PLC 线程刚换了品种就拒（界面上看的是旧品种）；工位线程这时正在复检更新，审计记的也就是清掉的那一份
+    const bool bSame = m_vars.updateForProduct(strProduct, [&old, nNowMs](AsmVarsData& d) {
+        old = d.ewma;
+        if (asmEwmaLearned(d.ewma)) d.ewma = asmEwmaResetState(AsmEwmaReset::Manual, nNowMs);   // 20261012 ZJH 整段归零、留手动清零的说明
+    });
+    if (!bSame) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清").arg(strProduct, m_vars.product());
+        return false;   // 20261012 ZJH 拒：品种对不上
+    }
+    if (!asmEwmaLearned(old)) return true;   // 20261012 ZJH 两步之间别处已经清了：没什么可记
+    asmEwmaAuditReset(m_strStation, strProduct, old, QStringLiteral("清零"));   // i18n: skip（审计）
+    // 20261012 ZJH 立即落盘（同改补偿量：调机时清了就要留下）；落盘失败改动保留，说明交回
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "EWMA 偏置已清零，但落盘失败（%1）：下一轮收尾再落").arg(strSaveErr);
+        return false;
+    }
+    return true;   // 20261012 ZJH 成功
+}
+
+void AsmRuntime::dropStaleBias(QStringList* pWarnings) {
+    const AsmEwmaState cur = m_vars.snapshot().ewma;   // 20261012 ZJH 刚读进来的那份
+    if (!asmEwmaLearned(cur)) return;                   // 20261012 ZJH 没学过：没什么可作废
+    // 20261012 ZJH 对得上 = 就是在现在这份标定、这张位置表下学的，留着。对不上（之后又标过、标定换回了旧的、局部换了一台的、
+    // 拍照位置增删了）一律作废——只比「是不是同一份」，不比先后（Q7 评审 A-I3）
+    const QString strKey = calibFingerprint();          // 20261012 ZJH 现在的指纹
+    // 20261012 ZJH 这个工位的位置一份标定都没有（还没标、或标定文件读坏了）：先不判——计算本身报没有标定、B 扣不上；
+    // 文件修好换回来时 B 还能接着用；重新标定时存标定那一步会清当前品种
+    if (strKey.isEmpty()) return;
+    if (cur.strCalibKey == strKey) return;
+    AsmEwmaState old;   // 20261012 ZJH 作废前（审计用，锁里取）
+    const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 归零时刻
+    m_vars.update([&old, nNowMs](AsmVarsData& d) {
+        old = d.ewma;
+        d.ewma = asmEwmaResetState(AsmEwmaReset::CalibChanged, nNowMs);   // 20261012 ZJH 整段归零、留「标定或拍照位置换了」的说明
+    });
+    // 20261012 ZJH Q7 评审 B-Q2：自动归零记在「系统」头上（切品种可能在 PLC 线程上，开机时还没人登录）
+    asmEwmaAuditReset(m_strStation, m_vars.product(), old, QStringLiteral("清零（标定或拍照位置换了）"), QStringLiteral("系统（标定已换）"));   // i18n: skip（审计）
+    if (pWarnings) {
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」的 EWMA 偏置不是在现在这份标定下学的（B = %2，%3 件），已归零、重新学")
+                          .arg(m_vars.product(), asmEwmaBiasText(old.poseBias))
+                          .arg(old.nUpdates);
+    }
+    QString strErr;   // 20261012 ZJH 落盘失败的原因
+    const quint64 nRev = m_vars.revision();   // 20261012 ZJH Q7 评审 A-M3：落盘前先取改动计数（落盘期间别处的改动不会被误记成已落盘）
+    if (m_vars.save(&strErr)) {
+        m_nSavedRevision.store(nRev);   // 20261012 ZJH 落了：与盘上一致（到取计数那一刻为止）
+    } else if (pWarnings) {
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "EWMA 偏置归零后落盘失败（%1）：一轮收尾再落").arg(strErr);
+    }
+}
+
 void AsmRuntime::setPersist(bool bOn) {
     m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
 }
@@ -267,6 +393,85 @@ bool AsmRuntime::capsule(const QString& strNode, AsmCapsule* pOut) const {
     if (it == m_mapCapsules.cend()) return false;         // 20261011 ZJH 没跑过
     if (pOut) *pOut = it.value();                         // 20261011 ZJH 拷出
     return true;                                          // 20261011 ZJH 有
+}
+
+QString AsmRuntime::partFingerprint() const {
+    const AssemblyDef d = def();   // 20261013 ZJH 定义（拷贝）
+    QStringList lst;               // 20261013 ZJH 每个料位置一行
+    // 20261013 ZJH 数值按 17 位有效数字写（同一份标定逐位相同，换了一份必不同；同 calibFingerprint）
+    auto num = [](double dValue) { return QString::number(dValue, 'g', 17); };
+    for (const AsmPosition& pos : d.vecPositions) {
+        if (pos.eRole != AsmRole::Part) continue;          // 20261013 ZJH 只看料
+        const AsmRole eUse = asmCalibRoleOf(d, pos);        // 20261013 ZJH 料读的那份（有对象位置的相机读对象那份，否则目标那份）
+        align::CalibInfo info;                              // 20261013 ZJH 那一份标定
+        AsmCalibExtra ex;                                   // 20261013 ZJH 附带（标定时刻）
+        const bool bHave = m_calib.calibFor(pos.strCamera, eUse, &info, pos.eMount);   // 20261014 ZJH Q10b-T3 按这个位置的安装方式取
+        m_calib.extraFor(pos.strCamera, eUse, &ex);
+        QStringList lstNum;                                 // 20261013 ZJH 标定数值：H、B、m、Q、φ、求精增量、有效
+        if (bHave) {
+            for (double dH : info.h.arrH) lstNum << num(dH);
+            lstNum << num(info.vBenchPlatform.dX) << num(info.vBenchPlatform.dY) << num(info.vBenchImage.dX) << num(info.vBenchImage.dY)
+                   << num(info.axisBench.dX) << num(info.axisBench.dY) << num(info.axisBench.dD) << num(info.dImageToPlatformDeg)
+                   << num(info.vRefineOffset.dX) << num(info.vRefineOffset.dY) << QString::number(info.bValid ? 1 : 0);
+        }
+        // 20261013 ZJH Mark 序号 | 读的用途 | 相机 | 有没有 | 时刻 | 数值（位置改名不算换了；序号、相机、标定变了算）
+        lst << QStringLiteral("%1|%2|%3|%4|%5|%6").arg(pos.nPoint).arg(static_cast<int>(eUse)).arg(pos.strCamera).arg(bHave ? 1 : 0)   // i18n: skip（指纹）
+                   .arg(ex.nTsMs).arg(lstNum.join(QLatin1Char(',')));
+    }
+    if (lst.isEmpty()) return QString();   // 20261013 ZJH 没有料位置
+    lst.sort();                            // 20261013 ZJH 与位置表的先后无关
+    const QByteArray arrHash = QCryptographicHash::hash(lst.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha1);
+    return QString::fromLatin1(arrHash.toHex().left(16));   // 20261013 ZJH 返回 16 位十六进制指纹
+}
+
+bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCode) {
+    // 20261013 ZJH Q9c 评审 A-M5：没有拾取段不记（原来照记，引擎变量多出一个 pick 键，开拾取段之后用上很早以前记的位）
+    if (!def().hasPick()) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "这个工位没生成拾取段：不记抓取位");
+        if (pCode) *pCode = AsmErr::SectionAbsent;
+        return false;
+    }
+    if (!std::isfinite(axis.dX) || !std::isfinite(axis.dY) || !std::isfinite(axis.dD)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "读到的位姿不是有限数：不记");
+        if (pCode) *pCode = AsmErr::Config;
+        return false;
+    }
+    QString strBefore;   // 20261013 ZJH 改前（审计用）
+    m_vars.update([&](AsmVarsData& d) {
+        strBefore = d.pick.bHasGrip ? QStringLiteral("(%1,%2,%3)").arg(d.pick.axisGrip.dX, 0, 'f', 3).arg(d.pick.axisGrip.dY, 0, 'f', 3).arg(d.pick.axisGrip.dD, 0, 'f', 3)   // i18n: skip（审计）
+                                    : QStringLiteral("无");   // i18n: skip（审计照旧中文）
+        d.pick.bHasGrip = true;
+        d.pick.axisGrip = axis;
+        d.pick.nGripMs = QDateTime::currentMSecsSinceEpoch();
+    });
+    QString strSaveErr;   // 20261013 ZJH 落盘失败只记日志（内存里已经记下，示教照样能用；同补偿量）
+    if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("记抓取位落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
+    foundation::Audit::record(QStringLiteral("记抓取位/%1/%2").arg(m_strStation, m_vars.product()), strBefore,
+                              QStringLiteral("(%1,%2,%3)").arg(axis.dX, 0, 'f', 3).arg(axis.dY, 0, 'f', 3).arg(axis.dD, 0, 'f', 3));   // i18n: skip（审计照旧中文）
+    return true;
+}
+
+bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pErr) {
+    if (nSlot < 0 || nSlot >= kAsmPickSlots) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "示教槽 %1 越界（0–%2）").arg(nSlot).arg(kAsmPickSlots - 1);
+        return false;
+    }
+    bool bHad = false;   // 20261013 ZJH 那一槽本来有示教
+    // 20261013 ZJH Q9c-T6 认品种与清在同一把锁里：界面上看的是旧品种时拒（清掉的会是新品种那一槽）
+    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& d) {
+        bHad = d.pick.vecSlots.value(nSlot).bValid;
+        if (nSlot < d.pick.vecSlots.size()) d.pick.vecSlots[nSlot] = AsmPickTeach{};
+    });
+    if (!bSame) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清：看一眼再清").arg(strProduct, m_vars.product());
+        return false;   // 20261013 ZJH 拒：品种对不上
+    }
+    if (!bHad) return true;   // 20261013 ZJH 本来就空：不落盘、不记审计
+    QString strSaveErr;
+    if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("清示教槽落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
+    foundation::Audit::record(QStringLiteral("拾取示教/%1/%2").arg(m_strStation, m_vars.product()), QStringLiteral("槽%1").arg(nSlot),
+                              QStringLiteral("清掉"));   // i18n: skip（审计照旧中文）
+    return true;
 }
 
 bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {

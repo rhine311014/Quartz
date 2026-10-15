@@ -127,6 +127,20 @@ void TemplatePage::buildUi() {
     auto* pCenter = new QWidget(this);
     auto* pCenterLay = new QVBoxLayout(pCenter);
     pCenterLay->setContentsMargins(0, 0, 0, 0);
+    // 20261011 ZJH Q3-T6 现场改模板：页顶一行「现场改模板 · 工位」+「收起」（只在生产精简态露）
+    auto* pProdRow = new QHBoxLayout();
+    m_pProdTitle = new ElidedChip(pCenter);
+    QFont fProd = m_pProdTitle->font();
+    fProd.setBold(true);
+    m_pProdTitle->setFont(fProd);
+    m_pBtnCollapse = new QPushButton(tr("收起"), pCenter);
+    m_pBtnCollapse->setToolTip(tr("收起模板制作，回到生产画面（没训练的改动留在草稿里）"));
+    pProdRow->addWidget(m_pProdTitle, 1);
+    pProdRow->addWidget(m_pBtnCollapse, 0);
+    pCenterLay->addLayout(pProdRow);
+    m_pProdTitle->hide();
+    m_pBtnCollapse->hide();
+    connect(m_pBtnCollapse, &QPushButton::clicked, this, &TemplatePage::collapseRequested);
     auto* pBar = new QHBoxLayout();
     pBar->addWidget(new QLabel(tr("工具"), pCenter));
     m_pToolGroup = new QButtonGroup(this);
@@ -451,7 +465,8 @@ void TemplatePage::syncCenter() {
         m_pSource->setCurrentIndex(static_cast<int>(m_pCtl->imageSource()));
     }
     m_pBtnTrain->setEnabled(bModel && !bBusy);
-    m_pBtnTrain->setText(bBusy ? tr("训练中…") : tr("训练"));
+    m_pBtnTrain->setText(bBusy ? tr("训练中…") : (m_bProduction ? tr("用当前帧重训") : tr("训练")));   // 20261011 ZJH Q3-T6 精简态改字
+    m_pSource->setEnabled(!m_bProduction);   // 20261011 ZJH Q3-T6 精简态：图像固定当前帧
     m_pBtnDiscard->setEnabled(!bBusy && m_pCtl->draft().dirty());
     m_pBtnStop->setVisible(bBusy);
     m_pBtnAdd->setEnabled(!bBusy && pE && pE->strToolType == QLatin1String("ShapeMatch"));
@@ -473,7 +488,8 @@ void TemplatePage::rebuildSide() {
                << QString::fromUtf8(QJsonDocument(m_pCtl->lastBacktest()).toJson(QJsonDocument::Compact))
                << m_pCtl->liveParams().keys().join(QLatin1Char(','))   // 20261011 ZJH Q2c 评审 F2：只看结构；值变了原地刷，不重建
                << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->draft().modelParams).toJson(QJsonDocument::Compact))   // 20261011 ZJH Q2c 评审 F23：草稿里的建模键
-               << QString::number(m_pCtl->busy())
+               << QString::number(m_pCtl->busy()) << QString::number(m_bProduction)   // 20261011 ZJH Q3-T6 进出精简态右栏要重建
+               << QString::number(m_pCtl->savingImage())   // 20261015 ZJH Q12c 评审 A-I1：存图期间计数器 / 存图按钮灰掉
                << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
                // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
@@ -649,7 +665,8 @@ void TemplatePage::rebuildSide() {
             ++m_nVersionRows;
         }
         // ---- 对位模板：按品种分开 / 拷给其他品种 ----
-        if (pE->eKind == TrainKind::BvSlot) {
+        // 20261011 ZJH Q3-T6：现场改模板（生产精简态）不露——结构性操作同增删模板，回调机页做
+        if (pE->eKind == TrainKind::BvSlot && !m_bProduction) {
             if (pE->nProduct < 0 && !m_pCtl->productNames().isEmpty()) {
                 auto* pBtn = new QPushButton(tr("按品种分开"), m_pSide);
                 pBtn->setToolTip(tr("每个品种各一份现在这套模板；之后产线按当前品种取模板"));
@@ -668,13 +685,16 @@ void TemplatePage::rebuildSide() {
         // ---- 训练集：计数器按钮 + 存图 ----
         pLay->addWidget(sectionLabel(tr("训练集"), m_pSide));
         const TrainKeys keys = m_pCtl->currentKeys();
+        const bool bSaving = m_pCtl->savingImage();   // 20261015 ZJH Q12c 评审 A-I1：存图还没落盘——计数器（「文件夹训练」）与再存一张都先灰掉
         for (const QString& strKey : keys.lstCounters) {
             auto* pBtn = new QPushButton(m_pCtl->specLabel(strKey), m_pSide);
             pBtn->setToolTip(m_pCtl->specOf(strKey).strTip);
+            pBtn->setEnabled(!bSaving);   // 20261015 ZJH 存图期间灰
             connect(pBtn, &QPushButton::clicked, this, [this, strKey] { m_pCtl->counterAction(strKey); });
             pLay->addWidget(pBtn);
         }
         auto* pSave = new QPushButton(tr("当前图存进训练文件夹"), m_pSide);
+        pSave->setEnabled(!bSaving);   // 20261015 ZJH 存图期间灰
         connect(pSave, &QPushButton::clicked, this, [this] { m_pCtl->saveImageToTrainFolder(); });
         pLay->addWidget(pSave);
     } else if (pE->eKind == TrainKind::Package) {
@@ -895,6 +915,43 @@ void TemplatePage::onRegionFinish() {
     m_pCtl->setTool(TplTool::Box);
     endRegionSession();
     applyTool();
+}
+
+// ---------------------------------------------------------------- 20261011 ZJH Q3-T6 现场改模板
+
+void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
+    if (!m_pCtl) return;
+    endRoiUi();            // 20261011 ZJH 图上编辑收起（换了清单 / 来源）
+    endRegionSession();
+    m_bProduction = bOn;
+    m_strProdStation = bOn ? strStation : QString();
+    m_pCtl->setCurrentFrameOnly(bOn);              // 20261011 ZJH 图像固定当前帧（选中时拷一份，之后不随新帧变）
+    m_pCtl->setStationFilter(m_strProdStation);    // 20261011 ZJH 清单只露这个工位（关掉 = 全部）
+    if (bOn) {
+        m_pCtl->setTool(TplTool::Box);   // 20261011 ZJH 工具只留模型框
+        if (!m_pCtl->current() && !m_pCtl->entries().vecEntries.isEmpty()) m_pCtl->select(m_pCtl->entries().vecEntries.first().key());
+    }
+    // 20261011 ZJH 精简态藏起：掩模 / 负区域 / 原点（回调机页改）、增删模板
+    for (QWidget* w : {static_cast<QWidget*>(m_pBtnMask), static_cast<QWidget*>(m_pBtnClutter), static_cast<QWidget*>(m_pBtnOrigin),
+                       static_cast<QWidget*>(m_pBtnAdd), static_cast<QWidget*>(m_pBtnRemove)}) {
+        w->setVisible(!bOn);
+    }
+    m_pProdTitle->setChipText(bOn ? tr("现场改模板 · %1").arg(strStation) : QString());
+    m_pProdTitle->setVisible(bOn);
+    m_pBtnCollapse->setVisible(bOn);
+    m_pBtnTrain->setToolTip(bOn ? tr("用当前帧重训：自动拿最近的生产图回测，通过才生效（下一件起用）；不过线上照旧并说原因")
+                                : tr("用当前这张图训练：自动拿最近的生产图回测，通过才生效、留一个版本；不过线上照旧"));
+    m_strListSig.clear();   // 20261011 ZJH 清单重建（过滤变了）
+    m_strRoiKey.clear();
+    applyTool();
+    showImage();
+    syncCenter();
+    scheduleRefresh();
+}
+
+bool TemplatePage::toolButtonShown(TplTool eTool) const {
+    const QAbstractButton* p = m_pToolGroup->button(static_cast<int>(eTool));   // 20261011 ZJH 这颗工具按钮
+    return p && !p->isHidden();                                                  // 20261011 ZJH 显式藏没藏（不看父部件露没露）
 }
 
 }   // namespace quartz::ui

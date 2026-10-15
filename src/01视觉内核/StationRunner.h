@@ -6,6 +6,7 @@
 #include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
                            // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
+#include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果清单的元素类型
 #include "Station.h"
 #include "ToolRegistry.h"
 #include "WorkerHost.h"
@@ -14,6 +15,7 @@
 #include <QStringList>  // 20261005 ZJH BV 对位 P1-4A：RunRequest::lstCaptureNodes
 #include <QVariant>
 #include <QVector>      // 20261005 ZJH BV 对位 P1-4A：RunRequest::vecOverrides
+#include <QWaitCondition>   // 20261013 ZJH Q10a-T5b 空闲时等上膛
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -87,6 +89,14 @@ struct RunRequest {
     bool                 bFire = true;        // 20261005 ZJH 真 = 上膛后立刻调本工位的触发函数；假 = 只上膛，由调用方统一戳相机
                                               //（共用相机一帧多站：SolutionAssembler::triggerCamera）或之后调 fireTrigger()
     bool                 bKeepFrame = false;  // 20261005 ZJH 回复里的记录留不留帧：留着就占一块相机池（池块公式没把引擎算作持帧方），缺省放掉
+    // 20261012 ZJH Q6 精度体检（设计 docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md §3、裁定 Q6-R1）：诊断运行——照常跑流程、
+    // 照常回复（回传节点的标量与基准、可留帧），但不发布（不落库、不出 IO 结果脉冲、不进 SPC / 报警 / 历史）、不注入通信（流程里的通信节点
+    // 一个字都发不出去）、不进工位统计、不调节点开始与一轮结束钩子；等帧超时只回 Timeout、不发布那条无帧记录
+    // 20261012 ZJH Q6 评审 A-M12：「不发布」只管宿主这一侧；流程里算子自己的状态照样往前走——帧平均的累加器会混进诊断帧、
+    // 文件夹图像源的游标会前进、差分比对挂着的训练请求会被这一帧吃掉、软触发超时恢复会记一笔。体检在生产间隙做，这些都接受
+    bool                 bDiagnostic = false;
+    // 20261012 ZJH Q6：只取帧——上膛、触发、认领帧后不跑流程，回复里带这一帧（不看 bKeepFrame），其余同诊断运行（临时参数不应用）
+    bool                 bGrabOnly = false;
 };
 
 // 20261005 ZJH 一次按请求运行的结局。switch 不写 default（/w44062 兜底漏项）
@@ -162,6 +172,9 @@ public:
     // 软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件。
     // 缺省 0 = 不挂号，既有调用方一个字不用改
     bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
+    // 20261015 ZJH Q13d 评审 B-I1：只上膛、不戳（闸门与判忙同 softTrigger）。单次运行先给参与工位全部上膛、再按触发源（同一台相机 / 同一根同步线）
+    // 只让一个工位 fireTrigger 一次：一帧扇给全部已上膛的工位，不多曝光、不在同步线上连打脉冲（第二个会撞最小间隔被拒）
+    bool armTrigger(quint64 nPartNo = 0);
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次改一个节点的多个键（Solution::setParams 的下一跳）——同一把锁里改镜像、整批校验，
     // **只入队一份**整套参数（逐键 setParam 会入队 N 份、工作线程两拍之间逐份 applyParams）。一个键不认识 / 校验不过：镜像不动、什么都不入队
@@ -188,6 +201,9 @@ public:
     // 上膛之后才到的上一轮迟到帧照收，见 claimFrame）；
     // 跑完先回复、再照常 publish（运行画面、落盘、统计、IO 结果脉冲一样不少）
     bool requestRun(const RunRequest& req, RunReplyFn fnReply, QString* pErr);
+    // 20261014 ZJH Q10c 评审 A-I1：请求 nReqId 还在等帧吗（上膛了、还没认领到帧、也没被撤 / 判超时）。任意线程，请求锁里读。
+    // 采集序列同一台相机拍下一张之前，位置端口等前一张上膛的工位都认领了——不然工位线程一落后，前一张被队列过期或挤掉，它会认领到后一张图
+    bool requestAwaitingFrame(quint64 nReqId);
     // 20261005 ZJH 只调本工位的触发函数（相机 softTrigger 或文件来源的节拍器 tick）。配 bFire=false 的 requestRun 用：
     // 先给几个工位上膛、再逐个戳。没上膛（没在等帧）、没装触发函数、没在跑都返回假
     bool fireTrigger();
@@ -205,10 +221,28 @@ public:
     void setNodeStartFn(NodeStartFn fn);
     void setRunDoneFn(RunDoneFn fn);
 
+    // ---------------- 20261015 ZJH Q13c-T2：开放结果清单（设计 2026-10-15-quartz-q13c-interface-design R7，尾部追加） ----------------
+    // 构造时从本工位流程读出（凡是从工位定义建的运行器都有，不靠装配器每处记得注入）；改开放标记时装配器经方案回调热换（锁内换，下一轮生效）。
+    // 每轮打完显示包、回复与发布之前按它从结果表抄值进 RunRecord::vecExposed；超时记录带整份清单、标志全 0（本轮没算）
+    void setExposedResults(const QVector<ExposeItem>& vecItems);  // 20261015 ZJH 热换开放结果清单（锁内换，下一轮生效）
+    QVector<ExposeItem> exposedResults() const;  // 20261015 ZJH 读此刻的开放结果清单（锁内拷贝；用例与装配器核对用）
+
+    // ---------------- 20261015 ZJH Q13d-T1：会话覆盖（设计 2026-10-15-quartz-q13d-single-job-results-design R10 / R13，尾部追加） ----------------
+    // PLC 迭代参数落在这里：一组「节点、键、值」，工位线程下一轮开跑前应用一次，之后一直生效到换掉 / 清掉（空组）——不是每轮应用 + 恢复
+    // （模板类工具改参会重建模型，每轮两次重建拖垮节拍）。不写方案、不写镜像、不进 setParam 的待应用队列、不记审计。
+    // 热更新（setParam）、请求运行的临时参数、重启回放都以「镜像 ⊕ 会话覆盖」为底，不会把覆盖冲掉。
+    // 调用线程同步核（同 requestRun 闸门二：节点在、键是该类型声明过的、合并镜像后过得了规格；**被钳了也算不过**——迭代参数要无损，照 MERLIC）；
+    // 不过返回假、*pErr 写原因、什么都不改。中毒返回假。没在跑时存下，start 时应用
+    bool setSessionOverrides(const QVector<RunOverride>& vecOverrides, QString* pErr);
+    QVector<RunOverride> sessionOverrides() const;   // 20261015 ZJH 此刻的会话覆盖（锁内拷贝；中毒返回空）
+    // 20261015 ZJH 只给用例：会话覆盖累计应用到节点上几次（每个节点算一次；核「设一次只应用一次」）
+    quint64 sessionApplyCountForTest() const { return m_nSessionApplies.load(); }
+
 private:
     class Worker;
     friend class Worker;
     void loopOnce();                                  // 工作线程：一轮
+    bool armImpl(quint64 nPartNo, bool bFire);        // 20261015 ZJH Q13d 评审 B-I1：softTrigger / armTrigger 共用（bFire = 上膛后戳不戳）
     void applyPendingParams();                        // 工作线程
     void runOne(const abi::FramePtr& pFrame);         // 工作线程
     void publishTimeout();                            // 工作线程：软触发超时
@@ -232,6 +266,7 @@ private:
     CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
     NodeStartFn                                m_nodeStartFn;     // 20261010 ZJH Q1 装配：节点开始钩子（受 m_mutex 保护，每轮锁内拷一次）
     RunDoneFn                                  m_runDoneFn;       // 20261010 ZJH Q1 装配：一轮结束钩子（同上）
+    QVector<ExposeItem>                        m_vecExposes;      // 20261015 ZJH Q13c-T2：开放结果清单（受 m_mutex 保护，每轮锁内拷一次）
     StationStats                               m_stats;
     // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
     struct PendingParams {
@@ -293,6 +328,7 @@ private:
     // 20261005 ZJH 护 m_optArmed、m_nRunningReqId，以及「请求与工位线程之间」的等帧位转移、m_bRunAbort 的写入。
     // 与 m_mutex 分开：工位线程每帧都要进一次，不该和 setParam / stats 抢同一把锁；两把锁从不嵌套
     QMutex                                     m_reqMutex;
+    QWaitCondition                             m_condArmed;           // 20261013 ZJH Q10a-T5b 上膛 / 停机时叫醒空闲的工作线程（配 m_reqMutex）
     std::optional<PendingRun>                  m_optArmed;            // 20261005 ZJH 已上膛、还在等帧的请求（m_reqMutex）
     quint64                                    m_nRunningReqId = 0;   // 20261005 ZJH 正在跑的请求号，0 = 当前一轮不属于任何请求（m_reqMutex）
     std::optional<PendingRun>                  m_optRunning;          // 20261005 ZJH 正在跑的请求本体：只有工作线程碰（runOne / publishTimeout 读）
@@ -300,6 +336,14 @@ private:
     // 原来 rc.pStop 指向 m_bStop（整个工位的停止），没法只取消一轮
     std::atomic<bool>                          m_bRunAbort{false};
     std::atomic<quint64>                       m_nStaleDropped{0};    // 20261005 ZJH 陈帧丢弃计数（工作线程写、stats() 读进 StationStats::nStaleDropped）
+
+    // ---------------- 20261015 ZJH Q13d-T1：会话覆盖的内部状态（尾部追加） ----------------
+    void applySessionIfDirty();                                   // 20261015 ZJH 工作线程：会话覆盖换过就把涉及的节点按「镜像 ⊕ 会话」应用一次
+    abi::ParamSet effectiveParamsLocked(const QString& strNode) const;   // 20261015 ZJH 镜像 ⊕ 会话覆盖（调用方持 m_mutex）
+    QVector<RunOverride>                       m_vecSession;          // 20261015 ZJH 会话覆盖（m_mutex）
+    bool                                       m_bSessionDirty = false;   // 20261015 ZJH 会话覆盖换过、工位线程还没应用（m_mutex）
+    QStringList                                m_lstSessionApplied;   // 20261015 ZJH 流程实例里此刻带着会话覆盖的节点（工作线程独占；start 时线程没起，调用线程写）
+    std::atomic<quint64>                       m_nSessionApplies{0};  // 20261015 ZJH 会话覆盖累计应用的节点次数（用例看）
 };
 
 }

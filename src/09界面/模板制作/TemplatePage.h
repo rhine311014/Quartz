@@ -40,6 +40,12 @@ public:
     void activate();   // 页面露面：重列清单；没选中就选第一条
     // 20261011 ZJH 统一入口（工作台的「训练 / 编辑掩模」、没建模卡片双击）：选中这个节点的条目（多模板选平键那份），按下对应工具
     bool focusEntry(const QString& strStation, const QString& strNode, TplTool eTool);
+    // 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产精简态——清单只列这个工位、工具只留模型框、图像固定当前帧、训练叫「用当前帧重训」、页顶「收起」。
+    // 关掉回到调机态那一页的样子（过滤清掉）
+    void setProductionMode(bool bOn, const QString& strStation);
+    bool productionMode() const { return m_bProduction; }
+    QPushButton* collapseButton() const { return m_pBtnCollapse; }
+    bool toolButtonShown(TplTool eTool) const;   // 20261011 ZJH 用例读：这颗工具按钮露没露
 
     // ---- 测试口（界面子进程用例读）----
     QTreeWidget* listWidget() const { return m_pTree; }
@@ -58,6 +64,7 @@ public:
 
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）
+    void collapseRequested();   // 20261011 ZJH Q3-T6 精简态点了「收起」（宿主收回生产画面）
 
 private:
     void buildUi();
@@ -88,6 +95,10 @@ private:
     QTreeWidget*  m_pTree = nullptr;       // 清单
     QPushButton*  m_pBtnAdd = nullptr;     // 新增模板
     QPushButton*  m_pBtnRemove = nullptr;  // 删除模板
+    bool          m_bProduction = false;   // 20261011 ZJH Q3-T6 生产精简态
+    QString       m_strProdStation;        // 20261011 ZJH Q3-T6 精简态改的是哪个工位
+    QPushButton*  m_pBtnCollapse = nullptr;   // 20261011 ZJH Q3-T6「收起」（只在精简态露）
+    ElidedChip*   m_pProdTitle = nullptr;     // 20261011 ZJH Q3-T6「现场改模板 · 工位」（只在精简态露；工位名是运行时文字，会让路）
     // 中栏
     QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
     QPushButton*  m_pBtnBox = nullptr;

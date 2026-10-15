@@ -71,6 +71,8 @@ public:
     LayoutSet result() const;
     // 20260915 ZJH M8-T3 第三刀：「添加控件」用的目录（工位、见过的结果键）。组合根在打开编辑器前喂；不喂也能用，下拉手填
     void setCatalog(const PanelCatalog& catalog) { m_catalog = catalog; }
+    // 20261011 ZJH Q3-T3：「恢复出厂布局」按方案类型取那一套（有装配工位 = 装配出厂，否则检测出厂）。组合根在打开编辑器前喂；不喂 = 检测出厂
+    void setAssemblyDefault(bool bAssembly) { m_bAssemblyDefault = bAssembly; }
 
 private:
     void rebuildPanelList();
@@ -82,6 +84,7 @@ private:
     QComboBox*    m_pScreen = nullptr;
     PanelCatalog  m_catalog;
     QPushButton*  m_pBtnRemove = nullptr;   // 20260915 ZJH 只对控件实例可用
+    bool          m_bAssemblyDefault = false;   // 20261011 ZJH Q3-T3：恢复出厂取装配出厂（方案有装配工位）
 
     LayoutCanvas* m_pCanvas = nullptr;
     QListWidget*  m_pList = nullptr;    // 显隐勾选

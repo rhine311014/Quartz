@@ -2,7 +2,9 @@
 #include "AsmStepCore.h"
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：位置上的影响回复卡槽
 #include "AsmTrunk.h"         // 20261011 ZJH Q2a-T3：计算段节点名（参数镜像的键）
+#include "AlignPixelToPlatform.h"   // 20261013 ZJH Q9c-T3 料 Mark 像素 → 平台
 #include "IPositionPort.h"    // align::IPositionPort / PosRequest / PosResult
+#include "Clock.h"            // 20261013 ZJH Q10a-T3 foundation::nowUs：整拍耗时
 #include "Logger.h"           // QZ_LOGW：落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QDateTime>          // 拍照时刻
@@ -11,6 +13,14 @@
 namespace quartz::assembly {
 
 bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, const std::atomic_bool& bStop, AsmCaptureResult* pOut) {
+    // 20261012 ZJH Q9b-T2 标定点只在标定走位时拍；按它拍会把点 0 写进引擎变量（读盘时点号 < 1 整份拒）——防御：直接拒
+    if (eRole == AsmRole::Calib) {
+        AsmCaptureResult r;   // 20261012 ZJH 配置错
+        r.eErr = AsmErr::Config;
+        r.strErr = QCoreApplication::translate("AsmStepCore", "标定点只在标定走位时拍（生产拍照按目标 / 对象）");
+        if (pOut) *pOut = r;
+        return false;
+    }
     const AssemblyDef def = rt.def();     // 20261010 ZJH 定义（拷贝：拍的过程中界面改表也不影响这一轮）
     // 20261010 ZJH 这个用途的位置，按点号升序（与计算的点序一致）
     QVector<AsmPosition> vecPos;
@@ -31,9 +41,20 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, c
     // 20261010 ZJH 进引擎变量：失败的点记为无效（旧的有效值留着会被下一次计算误用）；当前轴位也记下。端口 / 轴位都没拿到（一个都没拍）时不写
     if (!r.vecMarks.isEmpty()) {
         rt.vars().update([&](AsmVarsData& d) {
-            QMap<int, AsmMark>& map = (eRole == AsmRole::Target) ? d.mapTargets : d.mapObjects;
+            // 20261013 ZJH Q9c-T3 料进 mapParts（原来「不是目标就是对象」：料的 Mark 会写进对象表，污染下一次计算）
+            QMap<int, AsmMark>& map = eRole == AsmRole::Target ? d.mapTargets : eRole == AsmRole::Part ? d.mapParts : d.mapObjects;
             for (int i = 0; i < r.vecMarks.size(); ++i) map.insert(r.vecPoints.at(i), r.vecMarks.at(i));
             d.axisCurrent = r.axis;
+        });
+    } else if (!bOk) {
+        // 20261013 ZJH Q9c 评审 A-S1：一个都没拍成（端口 / 轴位提前失败）——这个用途已有的 Mark 一律记无效（同上「失败的点记为无效」）。
+        // 流程引擎对失败的前驱照跑后继：留着上一拍的有效值，同一轮的拾取求解会拿旧料示教、闭环对位会拿旧目标真走平台
+        rt.vars().update([&](AsmVarsData& d) {
+            QMap<int, AsmMark>& map = eRole == AsmRole::Target ? d.mapTargets : eRole == AsmRole::Part ? d.mapParts : d.mapObjects;
+            for (const AsmPosition& p : vecPos) {
+                const auto it = map.find(p.nPoint);   // 20261013 ZJH 这个位置上一拍的 Mark
+                if (it != map.end()) it->bValid = false;
+            }
         });
     }
     // 20261010 ZJH 不在这里落盘：一轮结束时运行时统一落一次（裁定 Q1-h；闭环里每轮拍照不各写一次盘）
@@ -73,6 +94,9 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         // 20261011 ZJH Q2c-T9：带装配定义里的当前品种（同 BV 对位引擎 AlignEngineSnap 的口径）。端口只给声明了 product 参数的定位节点下发；
         // 节点没有按品种的模板时用顶层那份（BvRoughLocateTool 只在 hasProductSets 时按品种取）——不分品种的 Mark 收到品种号也无妨
         q.nProduct = def.nProduct;
+        // 20261014 ZJH Q10c-T3 这个拍照阶段的采集序列（空 = 基本）与这个位置取的图（图像名 = 位置名，裁定 Q10c-R6）
+        q.strAcqSequence = def.acqSequenceOf(eShot);
+        q.strImage = vecPos.at(i).strName;
         // 20261011 ZJH Q2a-T9 挂了影响回复卡槽的位置（位置工位里才有拍照阶段节点）：临时下发这一拍的阶段，并要端口核这些卡槽的判定
         const QVector<AsmSlot> vecAffect = slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Affect);
         if (!vecAffect.isEmpty()) {
@@ -83,7 +107,8 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         // 20261011 ZJH 评审 I6：只在这一拍真有卡槽要跑时上膛——阶段 1 跟拍目标 / 拍对象、阶段 4 跟复检；否则记录工位只空跑一遍定位、记一条什么都没检的 OK
         bool bRecordRuns = false;   // 20261011 ZJH 这一拍有没有只记录卡槽要跑
         for (const AsmSlot& s : slotsAt(def, vecPos.at(i).strName, AsmSlotMode::Record)) {
-            const bool bStageRuns = s.nStage == 4 ? eShot == AsmShot::Recheck : (eShot == AsmShot::Target || eShot == AsmShot::Object);
+            // 20261013 ZJH Q9c-T3 拍料也是来料（阶段 1 卡槽照跑，裁定 Q9c-R12）
+            const bool bStageRuns = s.nStage == 4 ? eShot == AsmShot::Recheck : (eShot == AsmShot::Target || eShot == AsmShot::Object || eShot == AsmShot::Pick);
             if (bStageRuns) bRecordRuns = true;
         }
         if (bRecordRuns) {
@@ -96,7 +121,11 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
     }
     QVector<align::PosResult> vecRes;   // 20261010 ZJH 结果（同序）
     QString strPortErr;                 // 20261010 ZJH 端口的原因
+    const qint64 nShotT0 = foundation::nowUs();   // 20261013 ZJH Q10a-T3 整拍起点
     const bool bAllSnapped = pPort->snapAndSearch(vecReq, &vecRes, bStop, nTimeoutMs, &strPortErr);
+    r.nShotUs = foundation::nowUs() - nShotT0;    // 20261013 ZJH 整拍耗时
+    qint64 nFrameMin = 0;   // 20261013 ZJH Q10a-T3 拿到帧的位置里最早的帧时刻（0 = 还没有）
+    qint64 nFrameMax = 0;   // 20261013 ZJH 最晚的
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261010 ZJH 拍照时刻
     for (int i = 0; i < vecPos.size(); ++i) {
         const align::PosResult* pRes = i < vecRes.size() ? &vecRes.at(i) : nullptr;   // 20261010 ZJH 这个位置的结果（端口没给就当失败）
@@ -112,6 +141,16 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         m.nTsMs = nNowMs;
         m.strPosition = vecPos.at(i).strName;
         r.vecMarks.push_back(m);
+        // 20261013 ZJH Q10a-T3 节拍：被戳时刻、出帧时延（帧时刻 − 被戳；没帧或没戳 = −1），帧时刻的最早 / 最晚
+        const qint64 nTrig = pRes ? pRes->nTrigUs : 0;       // 20261013 ZJH 被戳的时刻
+        const qint64 nFrame = pRes ? pRes->nFrameTsUs : 0;   // 20261013 ZJH 帧到达主机的时刻
+        r.vecTrigUs.push_back(nTrig);
+        // 20261014 ZJH Q10a 评审 A-I3：帧早于被戳（同步线上别的触发源、或这根线上一拍的旧帧）记 0，不记成负数（−1 专指没拿到帧）
+        r.vecLatencyUs.push_back(nTrig > 0 && nFrame > 0 ? std::max<qint64>(0, nFrame - nTrig) : -1);
+        if (nFrame > 0) {
+            nFrameMin = nFrameMin == 0 ? nFrame : std::min(nFrameMin, nFrame);
+            nFrameMax = std::max(nFrameMax, nFrame);
+        }
         r.vecPoints.push_back(vecPos.at(i).nPoint);
         r.lstPositions << vecPos.at(i).strName;
         if (!m.bValid) r.lstFailed << vecPos.at(i).strName;
@@ -123,6 +162,7 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
             r.lstSlotNg << QCoreApplication::translate("AsmStepCore", "位置「%1」的%2").arg(vecPos.at(i).strName, strDetail);
         }
     }
+    if (nFrameMin > 0) r.nSkewUs = nFrameMax - nFrameMin;   // 20261013 ZJH Q10a-T3 一拍偏差（只拿到一帧 = 0）
     r.bAllOk = bAllSnapped && r.lstFailed.isEmpty();
     if (!r.bAllOk) {
         const QString strSep = QCoreApplication::translate("AsmStepCore", "、");   // 20261011 ZJH 列举分隔
@@ -184,6 +224,20 @@ AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSetti
     s.comp.size.dF1 = psComp.value(QStringLiteral("marginX"), 0.0).toDouble();
     s.comp.size.dF2 = psComp.value(QStringLiteral("marginY"), 0.0).toDouble();
     s.comp.size.bOffsetXYEnable = psComp.value(QStringLiteral("sizeXY"), false).toBool();
+    // 20261012 ZJH Q7 ⑥ EWMA 偏置：设置取补偿节点「EWMA 偏置」一组，B 取引擎变量（按工位 × 品种存）；开关开才加
+    s.ewma.bOn = psComp.value(QStringLiteral("ewmaOn"), false).toBool();
+    s.ewma.dLambda = psComp.value(QStringLiteral("ewmaLambda"), 0.2).toDouble();
+    s.ewma.dRangeMm = psComp.value(QStringLiteral("ewmaRangeMm"), 0.5).toDouble();
+    s.ewma.dRangeDeg = psComp.value(QStringLiteral("ewmaRangeDeg"), 0.5).toDouble();
+    s.ewma.dStepMm = psComp.value(QStringLiteral("ewmaStepMm"), 0.02).toDouble();
+    s.ewma.dStepDeg = psComp.value(QStringLiteral("ewmaStepDeg"), 0.02).toDouble();
+    s.ewma.dMaxMm = psComp.value(QStringLiteral("ewmaMaxMm"), 0.1).toDouble();
+    s.ewma.dMaxDeg = psComp.value(QStringLiteral("ewmaMaxDeg"), 0.1).toDouble();
+    s.ewma.bFullRecheck = psComp.value(QStringLiteral("ewmaFullRecheck"), false).toBool();   // 20261012 ZJH Q7 评审 A-I1：全流程的复检也学
+    // 20261012 ZJH Q7 评审 A-I2：开着且设置合法才加（设置坏了「更新」当没开，施加也当没开，同一口径）；
+    // B 逐轴截到当前的总量限幅——限幅改小当场生效，读盘读来的超大 B 也截住（复检经 computeFromVars 关掉）
+    s.comp.bBias = s.ewma.bOn && asmEwmaSettingsValid(s.ewma, nullptr);
+    s.comp.poseBias = asmEwmaClampBias(v.ewma.poseBias, s.ewma);
     // 20261011 ZJH ② 求解方法
     s.solve.nMethod = psSolve.value(QStringLiteral("method"), 0).toInt();
     // 20261011 ZJH ③ 判定：精度在判定节点，超限在工位定义
@@ -203,11 +257,12 @@ void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out) {
     });
 }
 
-AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged) {
+AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, AsmJudged* pJudged, bool bApplyBias) {
     const AsmVarsData v = rt.vars().snapshot();   // 20261011 ZJH 引擎变量（Mark、补偿表）
     AsmPipelineSettings set;                      // 20261011 ZJH 计算段参数（镜像）
     AsmErr e = pipelineSettingsOf(rt, v, &set, pDetail);
     if (e != AsmErr::None) return e;
+    if (!bApplyBias) set.comp.bBias = false;      // 20261012 ZJH Q7：复检在「理想」位置上算残差（只剔 B，其余补偿照加）
     AsmComputeIn in;                              // 20261011 ZJH 像素→世界的输入
     e = computeInputOf(rt, v, &in, pDetail);
     if (e != AsmErr::None) return e;
@@ -230,9 +285,73 @@ AsmErr computeFromVars(AsmRuntime& rt, AsmComputeOut* pOut, QString* pDetail, As
     out.bOverrun = judged.bOverrun;
     out.nBranch = solved.nBranch;
     out.nPoints = solved.nPoints;
+    out.poseProductRaw = solved.poseProduct;   // 20261012 ZJH Q7：原始产品偏差（复检的 E = −它）
+    out.poseBiasUsed = comp.poseBiasUsed;      // 20261012 ZJH Q7 评审 A-I1：这一次扣掉的 B（闭环收敛时记进瞄准令牌）
     if (pOut) *pOut = out;
     if (pJudged) *pJudged = judged;
     return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+void noteEwmaAim(AsmRuntime& rt, const align::Pose& poseBiasUsed) {
+    const AsmVarsData v = rt.vars().snapshot();   // 20261012 ZJH 引擎变量（读开关要它）
+    AsmPipelineSettings set;                      // 20261012 ZJH 计算段设置（含 EWMA 那一组）
+    QString strWhy;                               // 20261012 ZJH 读不出设置：当没开（计算那一步已经报过）
+    if (pipelineSettingsOf(rt, v, &set, &strWhy) != AsmErr::None || !set.ewma.bOn) return;   // 20261012 ZJH 没开：不碰引擎变量
+    rt.vars().update([&poseBiasUsed](AsmVarsData& d) {
+        d.ewma.bAimValid = true;              // 20261012 ZJH 记下令牌
+        d.ewma.poseAimBias = poseBiasUsed;    // 20261012 ZJH 这一次扣的 B（复检从它起学）
+    });
+}
+
+AsmErr asmPartFrameOf(AsmRuntime& rt, const AssemblyDef& def, const AsmVarsData& v, AsmPickFrame* pFrame, QVector<align::CoordPos>* pAbs, align::Axis3* pAxisShot,
+                      QString* pDetail) {
+    // 20261013 ZJH 料位置按 Mark 序号升序（与校验口径一致：1 个用 1，2 个用 1、2）
+    QVector<AsmPosition> vecParts;
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.eRole == AsmRole::Part) vecParts.push_back(p);
+    }
+    std::stable_sort(vecParts.begin(), vecParts.end(), [](const AsmPosition& a, const AsmPosition& b) { return a.nPoint < b.nPoint; });
+    if (vecParts.isEmpty()) {
+        if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "拍照位置表里没有料位置");
+        return AsmErr::Config;
+    }
+    QVector<align::CoordPos> vecAbs;   // 20261013 ZJH 各料 Mark 的绝对坐标
+    align::Axis3 axisShot;             // 20261013 ZJH 拍料时的轴位（一次拍全部料，取最后一个）
+    for (const AsmPosition& p : vecParts) {
+        const auto it = v.mapParts.constFind(p.nPoint);   // 20261013 ZJH 这一拍的料 Mark
+        if (it == v.mapParts.cend() || !it.value().bValid) {
+            if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」（Mark%2）没有定位成功的 Mark").arg(p.strName).arg(p.nPoint);
+            return AsmErr::MissingMarks;
+        }
+        const AsmMark& m = it.value();
+        align::CalibInfo calib;   // 20261013 ZJH 这个位置那份标定（料按相机的生产用途取，裁定 Q9c-R19）
+        // 20261014 ZJH Q10b-T3 按这个位置的安装方式取（标定记录的安装方式对不上 = 没标）
+        if (!rt.calib().calibFor(p.strCamera, asmCalibRoleOf(def, p), &calib, p.eMount) || !calib.bValid) {
+            if (pDetail) {
+                *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」没有有效标定（相机「%2」；只拍料的相机用标定点标）").arg(p.strName, p.strCamera);
+            }
+            return AsmErr::NoCalib;
+        }
+        align::CoordPos img;   // 20261013 ZJH 像点；标定带镜像时图里的角度先取反（同像素转世界的口径）
+        img.vPos = align::Vec2{m.dX, m.dY};
+        img.dAngle = asmCalibMirrored(calib) ? -m.dAngle : m.dAngle;
+        align::CoordPos pos;   // 20261013 ZJH 平台坐标（相对此刻旋转中心）
+        // 20261014 ZJH Q10b-T3 按这个位置的相机安装换算（眼在手上的转角项由换算补上；绝对坐标照旧 + s⊙a）
+        const align::AlignStatus e = align::imageToPlatform(calib, asmPlatformFor(def, p), align::CalibMarkPatternMode::Traditional, img, m.axis, &pos);
+        if (e != align::AlignStatus::Ok) {
+            if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "料位置「%1」像素换平台失败").arg(p.strName);
+            return AsmErr::ComputeFailed;
+        }
+        vecAbs.push_back(asmPartAbs(pos, m.axis, def.platform.sign));   // 20261013 ZJH 绝对坐标（与拍照轴位无关）
+        axisShot = m.axis;
+    }
+    AsmPickFrame f;   // 20261013 ZJH 料坐标系
+    const AsmErr eF = asmPickFrame(vecAbs, &f, pDetail);
+    if (eF != AsmErr::None) return eF;
+    if (pFrame) *pFrame = f;
+    if (pAbs) *pAbs = vecAbs;
+    if (pAxisShot) *pAxisShot = axisShot;
+    return AsmErr::None;   // 20261013 ZJH 成功
 }
 
 AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail) {
@@ -260,7 +379,9 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
                 pt.axis = it.value().axis;
             }
             // 20261010 ZJH 没标定：计算核心报「没有有效标定」；20261011 ZJH Q2a-T4 按这个位置的相机与用途取（位置改名 / 互换名字不丢不串）
-            if (!rt.calib().calibFor(pPos->strCamera, pPos->eRole, &pt.calib)) pt.calib.bValid = false;
+            // 20261014 ZJH Q10b-T3 按这个位置的安装方式取标定（对不上 = 没标），换算按它的相机安装
+            if (!rt.calib().calibFor(pPos->strCamera, pPos->eRole, &pt.calib, pPos->eMount)) pt.calib.bValid = false;
+            pt.eCam = asmCamTypeOf(pPos->eMount);
             (eRole == AsmRole::Target ? in.vecTargets : in.vecObjects).push_back(pt);
         }
     }

@@ -119,6 +119,13 @@ add_library(quartz_vision STATIC
     RuntimeStats.h
     Solution.h
     Solution.cpp
+    # 20261015 ZJH Q13c 方案接口：开放参数与结果（节点上的开放标记、收齐、核对、位号、运行时抄值；纯逻辑，见 TestSolutionInterface）
+    ExposeTypes.h
+    SolutionInterface.h
+    SolutionInterface.cpp
+    # 20261014 ZJH Q10c-T1 采集序列的模型与校验（MERLIC v2 序列文件 + Io / SetLight 扩展；方案 acquisition 段）
+    AcqSequence.h
+    AcqSequence.cpp
     # 20260927 ZJH ②-V1：方案 / 流程 / 配方文件的格式版本（比程序新就拒绝）
     FileFormat.h
     FileFormat.cpp
@@ -139,6 +146,16 @@ add_library(quartz_vision STATIC
     # 20261011 ZJH Q2c-T4 模板版本库（每条模板条目一份清单：版本快照、文件指纹、最近一次回测；见 TestTemplateVersions.cpp）
     模板版本/TemplateVersions.h
     模板版本/TemplateVersions.cpp
+    # 20261012 ZJH Q5 easyTouch 式取样与一键调优（卡尺、找圆、拟合直线；纯 HALCON，不碰界面；见 TestTouchSample / TestTouchContract）
+    取样/TouchSample.h
+    取样/TouchSample.cpp
+    # 20261012 ZJH Q6 精度体检核心（九步目录、适用性、阈值、结果与报告；金样指标与比对；3σ、拟合圆、步进线性度；纯逻辑，见 TestPrecisionCheck）
+    体检/PrecisionCheck.h
+    体检/PrecisionCheck.cpp
+    体检/GoldenSample.h
+    体检/GoldenSample.cpp
+    体检/PrecisionMath.h
+    体检/PrecisionMath.cpp
     # 20260913 ZJH M5：标定与物理单位（A-19）。CalibTable 是 abi::ICalibView 的唯一实现，
     # 也是 <工位>.calib.json 的唯一读写方，运行期每个工位注入一个；求解在 CalibSolver 里，只在向导与单测跑
     CalibTable.h
@@ -184,6 +201,12 @@ add_library(quartz_vision STATIC
     ${QZ_CAMERA_DIR}/IoPluginHost.cpp
     ${QZ_CAMERA_DIR}/IoDevice.h
     ${QZ_CAMERA_DIR}/IoDevice.cpp
+    # 20261014 ZJH Q11b-T1：运动控制器（C 接口、插件宿主、设备包装类），见设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md
+    ${QZ_CAMERA_DIR}/MotionAbi.h
+    ${QZ_CAMERA_DIR}/MotionPluginHost.h
+    ${QZ_CAMERA_DIR}/MotionPluginHost.cpp
+    ${QZ_CAMERA_DIR}/MotionDevice.h
+    ${QZ_CAMERA_DIR}/MotionDevice.cpp
     # 20260929 ZJH M9 C6b：三色塔灯 + 蜂鸣（经 IO 输出，报警压过运行 / 停机）
     ${QZ_CAMERA_DIR}/TowerLight.h
     ${QZ_CAMERA_DIR}/TowerLight.cpp
@@ -194,7 +217,9 @@ add_library(quartz_vision STATIC
 )
 # 20260913 ZJH HC6-T1：05主从 的头文件也要能被找到（PartAggregator.h 编进本库，
 # 用例与将来的主机主循环都要 include 它）
-target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从 ${CMAKE_CURRENT_SOURCE_DIR}/模板版本)
+target_include_directories(quartz_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${QZ_ENGINE_DIR} ${QZ_CAMERA_DIR} ${CMAKE_SOURCE_DIR}/src/05主从 ${CMAKE_CURRENT_SOURCE_DIR}/模板版本
+                           ${CMAKE_CURRENT_SOURCE_DIR}/取样   # 20261012 ZJH Q5：取样模块的头文件
+                           ${CMAKE_CURRENT_SOURCE_DIR}/体检)   # 20261012 ZJH Q6：精度体检核心的头文件
 # 20260930 ZJH 合 main：表达式引擎与计算规则搬进 abi（quartz_abi.dll），内核经 PUBLIC 链接的 quartz_abi 拿到，不再私自包含检测工具的公共目录
 target_link_libraries(quartz_vision PUBLIC quartz_abi Qt6::Core)
 # 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库 quartz_align_math（纯 C++20 标准库，不链 Qt / HALCON）
@@ -202,3 +227,6 @@ add_subdirectory(对位)
 # 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（装配工位定义、主干生成、引擎变量、运行时、内置工步、触发中枢、运动输出）。
 # 设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md；链 quartz_vision（流程、工位）与 quartz_align（位置端口、字读写接口）
 add_subdirectory(装配)
+# 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（产线状态与命令、产线运行时、产线控制块）。
+# 设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md；链 quartz_vision（RecipeManager、底座）
+add_subdirectory(运行时)

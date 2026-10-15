@@ -16,11 +16,19 @@ bool isNgError(AsmErr e) {
 }
 }   // namespace
 
-AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs)
-    : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs) {
+// 20261014 ZJH Q11a 评审 A-M6 单笔最多读写的字数（组合根核通道上限）
+int AsmPlcPoller::requestWords() {
+    return plcmap::kLoops + 1 - plcmap::kAxisOut;   // 20261014 ZJH 回复：目标轴位、偏差 / 残差、闭环次数（B+20..32）一笔写
+}
+
+AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes)
+    : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_nStageAxes(nStageAxes == 4 ? 4 : 3) {
     // 20261010 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写 PLC），写在轮询线程上做
     if (m_pHub) {
         m_nListener = m_pHub->addListener([this](const AsmCompletion& c) {
+            // 20261012 ZJH Q9a 评审 A-I7：只收 PLC 命令字的那一单（中枢上只有本轮询器发「PLC」来源）。别的来源的完成会把「最后一次」冲掉，
+            // 本单就再也认不出、轮询器一直卡在「忙」
+            if (c.req.eSource != AsmSource::Plc) return;
             QMutexLocker lock(&m_mutex);
             m_bHaveDone = true;
             m_done = c;
@@ -89,13 +97,29 @@ void AsmPlcPoller::writeCompletion(const AsmCompletion& c) {
 void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmCompletion* pResult) {
     // 20261010 ZJH ① 结果块 B+20..32（没有结果写零：上一次的结果不能残留在寄存器里被当成这一次的）
     QVector<quint16> vecRes(13, 0);   // 20261010 ZJH 6 + 6 + 1
+    QVector<quint16> vec4(2, 0);      // 20261012 ZJH Q4 评审 B-10：第 4 根实轴的两个字（四轴时写 B+50..51）
     if (pResult) {
         QVector<quint16> w;   // 20261010 ZJH 临时
         QString strEnc;       // 20261010 ZJH 编码失败原因
         bool bEncOk = true;   // 20261010 ZJH 编码成没成
-        if (pResult->bHasAxis) {
+        // 20261011 ZJH Q4-T4 有实轴就写实轴（UVW 的 X1 / X2 / Y …；XYθ 时实轴 = 虚拟轴，数值不变）；没有才写虚拟 A
+        if (pResult->bHasStageAxes && pResult->stageAxes.nCount >= 3) {
+            const align::AxisVec& a = pResult->stageAxes;   // 20261011 ZJH 前三根占 X / Y / D 的字
+            bEncOk = encodeAxis(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &w, &strEnc) && bEncOk;
+            if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);
+        } else if (pResult->bHasAxis) {
             bEncOk = encodeAxis(pResult->axisOut, &w, &strEnc) && bEncOk;
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);
+        }
+        // 20261012 ZJH Q4 评审 B-10：第 4 根与前三根同一口径——编不进 32 位就整块清零、改报计算失败（原来静默写 0 还回 OK）
+        if (bEncOk && m_nStageAxes == 4 && pResult->bHasStageAxes && pResult->stageAxes.nCount == 4) {
+            qint32 n4 = 0;   // 20261012 ZJH × 1000 的整数
+            if (scaleToInt(pResult->stageAxes.arrV[3], &n4)) {
+                putI32(&vec4, 0, n4);
+            } else {
+                bEncOk = false;
+                strEnc = QStringLiteral("第 4 根实轴 %1 编不进 32 位").arg(pResult->stageAxes.arrV[3]);   // i18n: skip（日志）
+            }
         }
         if (pResult->bHasDev && bEncOk) {
             bEncOk = encodePose(pResult->poseDev, &w, &strEnc) && bEncOk;
@@ -105,6 +129,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
         // 20261010 ZJH 编不进 32 位（值大得离谱）：不写半套结果，改报计算失败
         if (!bEncOk) {
             vecRes.fill(0);
+            vec4.fill(0);   // 20261012 ZJH 第 4 根一起清
             nStatus = plcmap::kStatusError;
             eErr = AsmErr::ComputeFailed;
             QZ_LOGW("Assembly", QStringLiteral("结果写不进 PLC：%1").arg(strEnc));   // i18n: skip（日志）
@@ -113,6 +138,11 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
     align::BvIoError e = align::BvIoError::None;   // 20261010 ZJH 失败分类
     QString strMsg;                                 // 20261010 ZJH 原文
     if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut, vecRes, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写结果失败：%1").arg(strMsg));   // i18n: skip（日志）
+    // 20261011 ZJH Q4-T4 四轴 UVW：第 4 根实轴写 B+50..51（在状态字之前；没结果、编不进时写零——上一单的不能留着被当成这一单的）
+    if (m_nStageAxes == 4) {
+        if (nStatus == plcmap::kStatusError) vec4.fill(0);   // 20261011 ZJH 失败的回复不带第 4 根（同 Q4-T4 口径）
+        if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut4, vec4, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写第 4 根实轴失败：%1").arg(strMsg));   // i18n: skip（日志）
+    }
     // 20261010 ZJH ② 错误码与回显 B+11..12
     if (!m_pIo->writeWords(m_nBase + plcmap::kErr, {static_cast<quint16>(eErr), static_cast<quint16>(nEcho)}, &e, &strMsg)) {
         QZ_LOGW("Assembly", QStringLiteral("写错误码失败：%1").arg(strMsg));   // i18n: skip（日志）
@@ -154,6 +184,19 @@ void AsmPlcPoller::pollOnce() {
         // 20261010 ZJH 评审 I1：拆工位中——不接，当场回 4 / 中止（等收尾的这段时间里 PLC 可能清了命令字又发一个）
         if (m_bQuiesce.load()) {
             finishWith(plcmap::kStatusError, AsmErr::Aborted, nCmd, nullptr);
+            m_phase = Phase::Done;
+            return;
+        }
+        // 20261013 ZJH Q9c 评审 A-I2：命令字 9 = 记抓取位（不是主干动作）——报忙后当场借中枢读运动输出、写引擎变量、还；
+        // 结果块的轴位写记下的位姿（有实轴写实轴），回 2；借不到 / 没拾取段 / 读不到回 4 与原因码。换产时 PLC 自己就能「记 → 移开 → 发 7」示教
+        if (nCmd == kAsmCmdRecordGrip) {
+            if (!m_pIo->writeWords(m_nBase + plcmap::kStatus, {static_cast<quint16>(plcmap::kStatusBusy), 0, static_cast<quint16>(nCmd)}, &e, &strMsg)) {
+                QZ_LOGW("Assembly", QStringLiteral("写忙状态失败：%1").arg(strMsg));   // i18n: skip（日志）
+                return;   // 20261013 ZJH 连忙都报不出去：这一拍不接，下一拍重来
+            }
+            const AsmCompletion c = m_pHub->recordGripRemote(QCoreApplication::translate("AsmPlcPoller", "PLC 记抓取位"));
+            if (!c.bOk) QZ_LOGW("Assembly", QStringLiteral("PLC 记抓取位没成：%1").arg(c.strErr));   // i18n: skip（日志）
+            writeCompletion(c);   // 20261013 ZJH 2 / 4
             m_phase = Phase::Done;
             return;
         }

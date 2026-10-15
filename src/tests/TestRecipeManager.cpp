@@ -21,6 +21,11 @@
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QMutex>
+#include <QUuid>
+#include "Logger.h"   // 20261015 ZJH Q13b：把审计接到内存里核
+
+#include <memory>
 
 using namespace quartz::vision;
 
@@ -107,7 +112,7 @@ TEST_CASE("RecipeManager: 正常换型——停机、装配、启动各一次，
     CHECK_FALSE(spyBusy.at(1).at(0).toBool());
 }
 
-TEST_CASE("RecipeManager: 坏 JSON——不换、回滚、忙态照样收尾") {
+TEST_CASE("RecipeManager: 坏 JSON——不换、不停线（先读后停）、忙态照样收尾") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
@@ -144,9 +149,12 @@ TEST_CASE("RecipeManager: 坏 JSON——不换、回滚、忙态照样收尾") {
     CHECK_FALSE(mgr.openPath(dir.path() + QStringLiteral("/b.json"), &strErr2));
     CHECK(strErr2.contains(QStringLiteral("读不了")));
     CHECK(live.strName == QStringLiteral("甲方案"));   // 半成品没有落到活的那份上
-    CHECK(fake.nStop == 1);        // 这次确实停了机
-    CHECK(fake.nBuild == 1);       // 回滚重新装配了一次
-    CHECK(fake.nStart == 1);       // 并重新启动——**产线没有被留在停止状态**
+    // 20261015 ZJH Q13b-T2（先读后停）：读不进就**根本不停线**——原来先停、读不进再回滚起来（白停一次）
+    CHECK(fake.nStop == 0);
+    CHECK(fake.nBuild == 0);
+    CHECK(fake.nStart == 0);
+    CHECK(strErr2.contains(QStringLiteral("产线没停")));
+    CHECK(mgr.lastSwitchFailure() == RecipeManager::SwitchFailure::Load);
 }
 
 TEST_CASE("RecipeManager: 停不下来就中止，绝不往下换") {
@@ -348,8 +356,8 @@ TEST_CASE("删除配方: 固化编号——删掉中间一份，其余的号一�
     mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
     mgr.rescan(dir.path());
     REQUIRE(mgr.recipes().size() == 4);
-    // 一开始四份都没有显式号，全是按文件名顺序自动补的 1/2/3/4
-    for (const QString& strPath : lst) CHECK(noOf(strPath) == 0);
+    // 20261015 ZJH Q13b-T1：扫描时就把自动分到的号写死进各自文件（原来要等删除才固化）——1/2/3/4
+    for (int i = 0; i < lst.size(); ++i) CHECK(noOf(lst.at(i)) == i + 1);
 
     QString strErr;
     REQUIRE(mgr.removeRecipe(lst.at(1), &strErr));   // 删掉**中间**那份（2 号）
@@ -387,9 +395,9 @@ TEST_CASE("删除配方: 正在跑的那份不给删") {
     CHECK(QFileInfo::exists(lst.at(1)));         // 文件还在
     CHECK(mgr.recipes().size() == 3);            // 列表也没变
 
-    SUBCASE("拒绝时不许有副作用——别的文件的号不能被顺手固化") {
-        // 这一条挡的是"先固化再检查"这种写法：那样删是没删成，但别人的文件已经被改过了
-        for (const QString& strPath : lst) CHECK(noOf(strPath) == 0);
+    SUBCASE("拒绝时不许有副作用——各文件的号仍是扫描时写死的那个") {
+        // 20261015 ZJH Q13b-T1：号在扫描时就写死了（1/2/3）；被拒的删除不再改动任何文件
+        for (int i = 0; i < lst.size(); ++i) CHECK(noOf(lst.at(i)) == i + 1);
     }
 
     SUBCASE("换个写法指同一个文件，照样拦得住") {
@@ -880,6 +888,12 @@ TEST_CASE("A1 换型确认窗: 正文写清从哪到哪、停线、以及会不�
     // 流程名为空（老的整份方案没有流程这一层）：不写一个空的「流程「」」
     const QString strNoFlow = recipeSwitchPrompt(strFrom, strTo, QString(), false);
     CHECK_FALSE(strNoFlow.contains(QStringLiteral("流程「」")));
+
+    // 20261015 ZJH Q13a-T3：换型保持原运行态——在跑说「切完自动重新启动」，停着说「切完仍停着」，不能对停着的线说会重新启动
+    CHECK(strClean.contains(QStringLiteral("自动重新启动")));
+    const QString strStopped = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false, false);
+    CHECK(strStopped.contains(QStringLiteral("仍停着")));
+    CHECK_FALSE(strStopped.contains(QStringLiteral("自动重新启动")));
 }
 
 // ============================================================================
@@ -1131,4 +1145,356 @@ TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像�
     PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
     CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg) == QStringList{QStringLiteral("乙")});
+}
+
+namespace {
+// 20261015 ZJH Q13b：把日志接到内存里收审计行（同 TestAlignImport 的做法；结束时复位日志单例并删目录）
+struct RecipeAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }
+        mutable QMutex mutex;   // 20261015 ZJH 护 lines
+        QStringList lines;      // 20261015 ZJH 收到的行
+    };
+    RecipeAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_recipe_audit_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);
+        quartz::foundation::Logger::instance().resetForTests();
+        pMem = std::make_shared<MemorySink>();
+        quartz::foundation::Logger::instance().addSink(pMem);
+        quartz::foundation::LoggerConfig c;
+        c.strDir = strDir;   // 20261015 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));
+    }
+    ~RecipeAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();
+        QDir(strDir).removeRecursively();
+    }
+    // 20261015 ZJH 审计行（按到达顺序）里带 strWhat 的那些
+    QStringList auditLines(const QString& strWhat) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QStringList lst;
+        for (const QString& line : pMem->snapshot()) {
+            if (line.contains(QStringLiteral("audit")) && line.contains(strWhat)) lst << line;
+        }
+        return lst;
+    }
+    QString strDir;
+    std::shared_ptr<MemorySink> pMem;
+};
+}   // namespace
+
+TEST_CASE("Q13b switch audit: switched is recorded only after success; a failed build records the rollback; a load failure records nothing") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    {
+        QFile f(dir.path() + QStringLiteral("/c.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"name":"坏方案","recipeNo":3,"stations":[]})");   // 20261015 ZJH 进得了方案库，装载器读它时失败
+    }
+    RecipeAuditCapture cap;
+    Solution live = Solution::makeDefault();
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.setLoader([](const QString& strPath, Solution* pOut, QString* pErr) {
+        if (strPath.endsWith(QStringLiteral("c.json"))) {
+            if (pErr) *pErr = QStringLiteral("broken");
+            return false;
+        }
+        return pOut->load(strPath, pErr);
+    });
+    mgr.setStartupStore(dir.path() + QStringLiteral("/config/recipes.json"));
+    mgr.rescan(dir.path());
+    QString strErr;
+    // 20261015 ZJH ① 装配失败、回滚成了：没有「切换方案」，有一条「换型失败（已回滚到 a.json）」
+    fake.nBuildFailOnCall = 1;
+    CHECK_FALSE(mgr.switchTo(2, &strErr));
+    CHECK(mgr.lastSwitchFailure() == RecipeManager::SwitchFailure::Build);
+    CHECK(mgr.lastRollbackOk());
+    CHECK(cap.auditLines(QStringLiteral("切换方案")).isEmpty());
+    const QStringList lstFail = cap.auditLines(QStringLiteral("换型失败"));
+    REQUIRE(lstFail.size() == 1);
+    CHECK(lstFail.first().contains(QStringLiteral("已回滚到 a.json")));
+    {
+        RecipeStartup stFail;   // 20261015 ZJH 失败的换型不记「上次」
+        REQUIRE(readRecipeStartup(dir.path() + QStringLiteral("/config/recipes.json"), &stFail, &strErr));
+        CHECK(stFail.strLastFile.isEmpty());
+    }
+    // 20261015 ZJH ② 读不进：不停线，什么都不记
+    CHECK_FALSE(mgr.switchTo(3, &strErr));
+    CHECK(mgr.lastSwitchFailure() == RecipeManager::SwitchFailure::Load);
+    CHECK(cap.auditLines(QStringLiteral("换型失败")).size() == 1);
+    // 20261015 ZJH ③ 成了：记一条「切换方案」，「上次配方」记下 b.json
+    fake.nBuildFailOnCall = -1;
+    REQUIRE(mgr.switchTo(2, &strErr));
+    CHECK(cap.auditLines(QStringLiteral("切换方案")).size() == 1);
+    RecipeStartup st;
+    REQUIRE(readRecipeStartup(dir.path() + QStringLiteral("/config/recipes.json"), &st, &strErr));
+    CHECK(st.strLastFile == QStringLiteral("b.json"));
+    // 20261015 ZJH ④ 设缺省 / 取消缺省（记审计「设缺省配方」）
+    REQUIRE(mgr.setDefaultRecipe(dir.path() + QStringLiteral("/a.json"), &strErr));
+    CHECK(mgr.defaultRecipeFile() == QStringLiteral("a.json"));
+    REQUIRE(mgr.setDefaultRecipe(QString(), &strErr));
+    CHECK(mgr.defaultRecipeFile().isEmpty());
+    CHECK(cap.auditLines(QStringLiteral("设缺省配方")).size() == 2);
+    REQUIRE(readRecipeStartup(dir.path() + QStringLiteral("/config/recipes.json"), &st, &strErr));
+    CHECK(st.strLastFile == QStringLiteral("b.json"));   // 20261015 ZJH 设缺省不动「上次」
+}
+
+TEST_CASE("Q13b catalog in the manager: a rescan pins numbers into the files and drops the ones it cannot pin") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 0);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 0);
+    {
+        QFile f(dir.path() + QStringLiteral("/a.layout.json"));   // 20261015 ZJH 旁挂文件：不进方案库
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"screens":[]})");
+    }
+    RecipeAuditCapture cap;
+    Solution live = Solution::makeDefault();
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    QSignalSpy spy(&mgr, &RecipeManager::catalogChanged);
+    mgr.rescan(dir.path());
+    CHECK(spy.count() == 1);
+    REQUIRE(mgr.recipeCount() == 2);
+    CHECK(mgr.recipes().at(0).bExplicitNo);
+    CHECK(cap.auditLines(QStringLiteral("配方编号固化")).size() == 1);
+    mgr.rescan(dir.path());   // 20261015 ZJH 再扫：都写死了，不再写、不再记
+    CHECK(cap.auditLines(QStringLiteral("配方编号固化")).size() == 1);
+    CHECK(mgr.currentRecipeNo() == 1);
+}
+
+TEST_CASE("Q13b a pinned number survives saving the whole-file solution that was loaded before the scan pinned it") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strA = dir.path() + QStringLiteral("/a.json");                // 20261015 ZJH 开机装的那一份
+    writeSolution(strA, QStringLiteral("甲方案"), 0);                              // 20261015 ZJH 老式整份方案、没写号（升级后第一次开机）
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 0);
+    Solution live;                                                                // 20261015 ZJH 开机：先读进内存（此刻文件里还没有号）
+    QString strErr;
+    REQUIRE(live.load(strA, &strErr));
+    RecipeManager mgr(live, strA);
+    mgr.rescan(dir.path());                                                       // 20261015 ZJH 再扫方案库：号写进文件
+    REQUIRE(mgr.currentRecipeNo() == 1);
+    CHECK_FALSE(live.isDirty());                                                  // 20261015 ZJH 补号不算改动（盘上已经是这个号）
+    // 20261015 ZJH 关窗「脏则存」与换型前存盘走的同一个出口：老式整份方案整份重写
+    REQUIRE(saveSolutionFile(live, strA, dir.path() + QStringLiteral("/flows"), &strErr));
+    RecipeInfo info;
+    REQUIRE(readRecipeInfo(strA, &info, &strErr));
+    CHECK(info.nRecipeNo == 1);                                                   // 20261015 ZJH 号还在（原来被内存里那份没号的方案整份盖掉）
+}
+
+TEST_CASE("Q13b review B-I3: a recipe whose number cannot be written stays out of the library, is named in the scan errors, and the pin audit lists the rest under 系统") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 0);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 0);
+    const QString strB = dir.path() + QStringLiteral("/b.json");   // 20261015 ZJH 只读：号写不进
+    REQUIRE(QFile::setPermissions(strB, QFileDevice::ReadOwner | QFileDevice::ReadUser));
+    RecipeAuditCapture cap;
+    Solution live = Solution::makeDefault();
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    mgr.rescan(dir.path());
+    QFile::setPermissions(strB, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser);   // 20261015 ZJH 先还原（失败也要删得掉临时目录）
+    CHECK(mgr.recipeCount() == 1);                           // 20261015 ZJH 只剩 a
+    REQUIRE(mgr.recipes().size() == 1);
+    CHECK(mgr.recipes().first().strPath.endsWith(QStringLiteral("/a.json")));
+    bool bNamed = false;                                     // 20261015 ZJH 扫描错误里点名乙方案
+    for (const QString& strE : mgr.scanErrors()) bNamed = bNamed || strE.contains(QStringLiteral("乙方案"));
+    CHECK(bNamed);
+    const QStringList lstPin = cap.auditLines(QStringLiteral("配方编号固化"));
+    REQUIRE(lstPin.size() == 1);
+    CHECK(lstPin.first().contains(QStringLiteral("a.json")));
+    CHECK_FALSE(lstPin.first().contains(QStringLiteral("b.json")));
+    CHECK(lstPin.first().contains(QStringLiteral("系统")));  // 20261015 ZJH A-M10：记在「系统」头上
+}
+
+TEST_CASE("Q13b review A-C1: with the owner record in the startup store an Explorer copy never takes the original's number, nothing is rewritten, and renumbering the copy resolves it") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strA = dir.path() + QStringLiteral("/a.json");   // 20261015 ZJH 原件
+    writeSolution(strA, QStringLiteral("甲方案"), 0);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 0);
+    const QString strStore = dir.path() + QStringLiteral("/config/recipes.json");
+    RecipeAuditCapture cap;
+    Solution live = Solution::makeDefault();
+    RecipeManager mgr(live, strA);
+    mgr.setStartupStore(strStore);
+    mgr.rescan(dir.path());                                        // 20261015 ZJH a = 1、b = 2 写死，归属记录写进配置
+    REQUIRE(mgr.currentRecipeNo() == 1);
+    RecipeStartup st;
+    QString strErr;
+    REQUIRE(readRecipeStartup(strStore, &st, &strErr));
+    CHECK(st.mapOwners.value(1) == QStringLiteral("a.json"));
+    // 20261015 ZJH 资源管理器里拷一份原件：「a - 副本.json」排在原件前面、也写着 1 号
+    const QString strCopy = dir.path() + QStringLiteral("/a - 副本.json");
+    REQUIRE(QFile::copy(strA, strCopy));
+    QFile fCopy(strCopy);
+    REQUIRE(fCopy.open(QIODevice::ReadOnly));
+    const QByteArray bytesCopy = fCopy.readAll();                  // 20261015 ZJH 拷贝的原文
+    fCopy.close();
+    QFile fA(strA);
+    REQUIRE(fA.open(QIODevice::ReadOnly));
+    const QByteArray bytesA = fA.readAll();                        // 20261015 ZJH 原件的原文
+    fA.close();
+    mgr.rescan(dir.path());
+    CHECK(mgr.currentRecipeNo() == 1);                             // 20261015 ZJH 原件留住 1 号
+    CHECK(mgr.currentPlcRecipeNo() == 1);
+    CHECK(mgr.recipeCount() == 2);                                 // 20261015 ZJH 拷贝不算（临时号）
+    int nTemp = 0;                                                 // 20261015 ZJH 拷贝的临时号
+    for (const RecipeInfo& info : mgr.recipes()) {
+        if (info.strPath.endsWith(QStringLiteral("a - 副本.json"))) {
+            CHECK(info.bNoConflict);
+            nTemp = info.nRecipeNo;
+        }
+    }
+    CHECK(nTemp == 3);                                             // 20261015 ZJH 1、2 被占：临时号 3
+    CHECK_FALSE(mgr.plcRecipeNoUsable(nTemp));
+    CHECK_FALSE(mgr.scanErrors().isEmpty());                       // 20261015 ZJH 每次扫描都报
+    REQUIRE(fCopy.open(QIODevice::ReadOnly));
+    CHECK(fCopy.readAll() == bytesCopy);                           // 20261015 ZJH 拷贝没被改写
+    fCopy.close();
+    REQUIRE(fA.open(QIODevice::ReadOnly));
+    CHECK(fA.readAll() == bytesA);                                 // 20261015 ZJH 原件也没被改写
+    fA.close();
+    mgr.rescan(dir.path());                                        // 20261015 ZJH 再扫：仍报（直到有人处理）
+    CHECK_FALSE(mgr.scanErrors().isEmpty());
+    // 20261015 ZJH 「重新分号」只给撞号的；给拷贝分一个新号写死
+    CHECK_FALSE(mgr.renumberRecipe(strA, &strErr));                // 20261015 ZJH 原件不给改号
+    REQUIRE(mgr.renumberRecipe(strCopy, &strErr));
+    CHECK(mgr.scanErrors().isEmpty());
+    CHECK(mgr.recipeCount() == 3);
+    int nCopyNo = 0;                                               // 20261015 ZJH 拷贝的新号
+    for (const RecipeInfo& info : mgr.recipes()) {
+        if (info.strPath.endsWith(QStringLiteral("a - 副本.json"))) {
+            CHECK_FALSE(info.bNoConflict);
+            nCopyNo = info.nRecipeNo;
+        }
+    }
+    CHECK(nCopyNo == 3);
+    CHECK(mgr.plcRecipeNoUsable(3));
+    CHECK(cap.auditLines(QStringLiteral("配方重新分号")).size() == 1);
+}
+
+TEST_CASE("Q13b review B-I4: a failing precheck neither stops the line nor touches the running solution, and sees the target") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    QString strSeen;   // 20261015 ZJH 预检看到的方案名
+    mgr.setPrecheck([&strSeen](const Solution& next, QString* pErr) {
+        strSeen = next.strName;
+        if (pErr) *pErr = QStringLiteral("通道冲突");
+        return false;
+    });
+    mgr.rescan(dir.path());
+    QString strErr;
+    CHECK_FALSE(mgr.switchTo(2, &strErr));
+    CHECK(mgr.lastSwitchFailure() == RecipeManager::SwitchFailure::Precheck);
+    CHECK(fake.nStop == 0);                                  // 20261015 ZJH 没停线
+    CHECK(fake.nBuild == 0);
+    CHECK(live.strName == QStringLiteral("甲方案"));          // 20261015 ZJH 活的方案没动
+    CHECK(strSeen == QStringLiteral("乙方案"));               // 20261015 ZJH 预检拿到的是目标
+    CHECK(strErr.contains(QStringLiteral("产线没停")));
+    CHECK(strErr.contains(QStringLiteral("通道冲突")));
+}
+
+TEST_CASE("Q13b review A-M4: an unreadable recipes.json is never rewritten - not by a switch, not by setting the default, not by a rescan") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    const QString strStore = dir.path() + QStringLiteral("/config/recipes.json");
+    QDir().mkpath(dir.path() + QStringLiteral("/config"));
+    const QByteArray bytesBroken = "{ \"default\": \"a.json\", broken";   // 20261015 ZJH 坏了的配置（缺省还在里面）
+    {
+        QFile f(strStore);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(bytesBroken);
+    }
+    Solution live = Solution::makeDefault();
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.setStartupStore(strStore);
+    mgr.rescan(dir.path());
+    QString strErr;
+    REQUIRE(mgr.switchTo(2, &strErr));                       // 20261015 ZJH 换型照样成（只是「上次」记不下）
+    CHECK_FALSE(mgr.setDefaultRecipe(dir.path() + QStringLiteral("/b.json"), &strErr));   // 20261015 ZJH 设缺省拒绝
+    CHECK_FALSE(strErr.isEmpty());
+    QFile f(strStore);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    CHECK(f.readAll() == bytesBroken);                       // 20261015 ZJH 一个字节都没被重写
+}
+
+TEST_CASE("Q13b review A-C2: the boot fallback placeholder is never saved over recipes/default.json and cannot be saved as a recipe") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strDefault = dir.path() + QStringLiteral("/default.json");   // 20261015 ZJH 一份好配方
+    writeSolution(strDefault, QStringLiteral("好配方"), 1);
+    QFile fD(strDefault);
+    REQUIRE(fD.open(QIODevice::ReadOnly));
+    const QByteArray bytesDefault = fD.readAll();
+    fD.close();
+    Solution placeholder = Solution::makeEmpty(QStringLiteral("（开机配方装不上）"));
+    markBootFallback(placeholder);
+    placeholder.markDirty();                                 // 20261015 ZJH 有人在上面改过
+    QString strErr;
+    CHECK_FALSE(saveSolutionFile(placeholder, strDefault, dir.path() + QStringLiteral("/flows"), &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    REQUIRE(fD.open(QIODevice::ReadOnly));
+    CHECK(fD.readAll() == bytesDefault);                     // 20261015 ZJH 好配方一个字节都没变
+    fD.close();
+    // 20261015 ZJH 往返（换型失败回滚走 toJson / fromJson）之后标记还在
+    Solution back;
+    REQUIRE(back.fromJson(placeholder.toJson(), &strErr));
+    CHECK(isBootFallback(back));
+    // 20261015 ZJH 另存为配方也拒绝
+    RecipeManager mgr(placeholder, QString());
+    mgr.rescan(dir.path());
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("新配方"), &strErr));
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/新配方.recipe.json")));
+}
+
+TEST_CASE("Q13b review A-M8: peeking a solution file for its link section reads a whole-file solution's own and a recipe's flow's; a broken file gives nothing") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261015 ZJH 流程目录
+    QDir().mkpath(strFlowDir);
+    const auto writeText = [](const QString& strPath, const QByteArray& bytes) {   // 20261015 ZJH 写一份文件
+        QFile f(strPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+    };
+    writeText(dir.path() + QStringLiteral("/whole.json"), R"({"name":"整份","stations":[],"link":{"role":"slave","listenPort":7001}})");
+    writeText(dir.path() + QStringLiteral("/r.recipe.json"), R"({"name":"配方","flow":"线体"})");
+    writeText(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(QStringLiteral("线体")), R"({"name":"线体","stations":[],"link":{"role":"slave","listenPort":7002}})");
+    writeText(dir.path() + QStringLiteral("/bad.json"), "{ broken");
+    CHECK(peekSolutionLink(dir.path() + QStringLiteral("/whole.json"), strFlowDir).value(QStringLiteral("listenPort")).toInt() == 7001);
+    CHECK(peekSolutionLink(dir.path() + QStringLiteral("/r.recipe.json"), strFlowDir).value(QStringLiteral("listenPort")).toInt() == 7002);   // 20261015 ZJH 配方：看它引用的流程
+    CHECK(peekSolutionLink(dir.path() + QStringLiteral("/bad.json"), strFlowDir).isEmpty());
+}
+
+TEST_CASE("Q13b review A-C1: when the running recipe loses a number conflict its temporary number is not written into the solution in memory") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strA = dir.path() + QStringLiteral("/a.json");          // 20261015 ZJH 正在跑的那份（1 号）
+    writeSolution(strA, QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/0.json"), QStringLiteral("拷贝"), 1);   // 20261015 ZJH 也写着 1 号、排在前面；没有归属记录：谁都不留
+    Solution live;
+    QString strErr;
+    REQUIRE(live.load(strA, &strErr));
+    RecipeManager mgr(live, strA);
+    mgr.rescan(dir.path());
+    CHECK(mgr.currentPlcRecipeNo() == 0);                                  // 20261015 ZJH 临时号不报给 PLC
+    CHECK(mgr.currentRecipeNo() != 1);                                     // 20261015 ZJH 界面用的是临时号
+    CHECK(live.extra.value(QStringLiteral("recipeNo")).toInt() == 1);      // 20261015 ZJH 内存里还是文件里的 1（临时号不写进去，存盘不会把它写进文件）
 }

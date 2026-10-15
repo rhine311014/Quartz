@@ -682,3 +682,25 @@ TEST_CASE("Q2a-T6 工位名做数据目录（Q1 M11）：Windows 非法字符换
     CHECK(asmSafeDirName(QStringLiteral("a.b c")) == QStringLiteral("a.b c"));       // 20261011 ZJH 中间的点与空格不动
     CHECK_FALSE(asmSafeDirName(QString()).isEmpty());                                // 20261011 ZJH 空名字也给一个能用的目录名
 }
+
+TEST_CASE("Q9b-T2 标定: 迁 v1 旧标定时跳过标定点——同名旧条目不迁进「相机/target」，照「不在拍照位置表里」告警") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFile = dir.path() + QStringLiteral("/装配1/calib.json");
+    QJsonObject oPos;
+    oPos.insert(QStringLiteral("位置1"), v1Entry(sampleCalib(0.0)));
+    oPos.insert(QStringLiteral("标定1"), v1Entry(sampleCalib(2.0)));   // 20261012 ZJH 与标定点同名的旧条目（改过名的老位置）
+    writeV1(strFile, oPos);
+    AsmCalibStore store(strFile);
+    QString strWarn;
+    REQUIRE(store.load(&strWarn));
+    AssemblyDef def;
+    def.vecPositions = {position(QStringLiteral("位置1"), QStringLiteral("相机1"), AsmRole::Object, 1),
+                        position(QStringLiteral("标定1"), QStringLiteral("相机3"), AsmRole::Calib, 0)};
+    QStringList lstWarn;
+    CHECK(store.migrateLegacy(def, &lstWarn) == 1);   // 20261012 ZJH 只迁了位置1
+    CHECK(store.keys() == QStringList{QStringLiteral("相机1/object")});
+    CHECK_FALSE(store.calibFor(QStringLiteral("相机3"), AsmRole::Target, nullptr));
+    REQUIRE(lstWarn.size() == 1);
+    CHECK(lstWarn.at(0).contains(QStringLiteral("标定1")));
+}

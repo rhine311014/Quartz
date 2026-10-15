@@ -2,6 +2,7 @@
 #include "ToolWorkspaceRows.h"
 #include "CheckItem.h"      // abi::kFieldOk：点名列表的卡片写「通过」
 #include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
 
 #include <QCoreApplication>
@@ -70,6 +71,13 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
     m.bEnabled = pNode->bEnabled;
     const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
     const abi::ParamSet filled = filledParams(*pNode, vecSpecs);
+    // 20261015 ZJH Q13c-T3：节点上的开放标记（参数键 → 开放名、字段 → 开放名）；开放了的一律露成页签、带开放名
+    QHash<QString, QString> mapExpParam;    // 20261015 ZJH 开放了的参数
+    QHash<QString, QString> mapExpResult;   // 20261015 ZJH 开放了的结果
+    for (const vision::ExposeItem& it : vision::readNodeExposes(*pNode)) {   // 20261015 ZJH 坏项读的时候已跳过
+        if (it.eKind == vision::ExposeKind::Param) mapExpParam.insert(it.strRef, it.strName);   // 20261015 ZJH 参数
+        else mapExpResult.insert(it.strRef, it.strName);                                        // 20261015 ZJH 结果
+    }
     // 20261011 ZJH ① 图像与引用页签（与体检同一份连接器）
     for (const ParamConnector& c : paramConnectors(flowEff, registry, strNode)) {
         WsParamTab t;
@@ -104,6 +112,14 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         m.vecParams.push_back(numberTab(*specOf(strKey), filled, true));
         lstShown << strKey;
     }
+    // 20261015 ZJH Q13c-T3：开放了的数值参数一律露着（排在「+」加的后面，跨会话也在）。Q13c 评审 B-M2：不论档位（页面「添加」开放的专家档数值参数也露）
+    for (const abi::ParamSpec& s : vecSpecs) {
+        const bool bNum = s.type == abi::ParamType::Int || s.type == abi::ParamType::Double;   // 20261015 ZJH 数值参数才做数值页签
+        if (!bNum || !mapExpParam.contains(s.strKey) || lstShown.contains(s.strKey)) continue;   // 20261015 ZJH 不是数值 / 没开放 / 已经露着
+        m.vecParams.push_back(numberTab(s, filled, true));  // 20261015 ZJH 按「+」加的那类建页签（bExtra = 真，能收起）
+        lstShown << s.strKey;  // 20261015 ZJH 记为已露，后面不再进「更多」候选
+    }
+    for (WsParamTab& t : m.vecParams) t.strExposed = mapExpParam.value(t.strKey);   // 20261015 ZJH Q13c-T3：页签带开放名（没开放 = 空）
     for (const QString& strKey : lstNumKeys) {
         if (!lstShown.contains(strKey)) m.lstMoreParams << strKey;
     }
@@ -121,6 +137,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         r.bImage = vision::fieldKindOf(fd) == vision::FieldKind::Image;
         r.strValue = (!r.bImage && fnValue) ? fnValue(strNode + QLatin1Char('.') + fd.strName) : QString();
         r.bExtra = bExtra;
+        r.strExposed = mapExpResult.value(fd.strName);   // 20261015 ZJH Q13c-T3：开放名（没开放 = 空）
         return r;
     };
     for (const abi::FieldDesc& fd : vecCand) {
@@ -135,6 +152,11 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
             m.vecResults.push_back(resultTab(fd, true));
             lstShownRes << strField;
         }
+    }
+    for (const abi::FieldDesc& fd : vecCand) {   // 20261015 ZJH Q13c-T3：开放了的结果一律露着（排在「+」加的后面）
+        if (!mapExpResult.contains(fd.strName) || lstShownRes.contains(fd.strName)) continue;   // 20261015 ZJH 没开放 / 已经露着
+        m.vecResults.push_back(resultTab(fd, true));  // 20261015 ZJH 按「+」加的那类建结果页签
+        lstShownRes << fd.strName;  // 20261015 ZJH 记为已露，后面不再进「更多」候选
     }
     for (const abi::FieldDesc& fd : vecCand) {
         if (!lstShownRes.contains(fd.strName)) m.lstMoreResults << fd.strName;
@@ -266,17 +288,23 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
             if (!setMembers.contains(c.strNode) && !c.strTabKey.isEmpty() && !lstReadOut.contains(c.strTabKey)) lstReadOut << c.strTabKey;
         }
         const QStringList lstExtraR = mapExtraResults.value(strM);
+        QHash<QString, QString> mapExpR;   // 20261015 ZJH Q13c-T3：成员开放了的结果（字段 → 开放名）——照露（同 MERLIC：组合前加成 MVApp 结果的那一类）
+        for (const vision::ExposeItem& it : vision::readNodeExposes(*pM)) {  // 20261015 ZJH 读这个成员节点上的全部开放标记
+            if (it.eKind == vision::ExposeKind::Result) mapExpR.insert(it.strRef, it.strName);  // 20261015 ZJH 只收结果类（参数类另由参数页签处理）
+        }
         for (const abi::FieldDesc& fd : registry.outputFields(pM->strType)) {
             if (fd.bMultiRow || vision::fieldKindOf(fd) == vision::FieldKind::List) continue;
             const bool bOut = lstReadOut.contains(fd.strName);
             const bool bExtra = lstExtraR.contains(fd.strName);
-            if (!bOut && !bExtra) continue;
+            const bool bExposed = mapExpR.contains(fd.strName);   // 20261015 ZJH Q13c-T3：开放了
+            if (!bOut && !bExtra && !bExposed) continue;  // 20261015 ZJH 组外没读、没「+」加、也没开放：群组里不露
             WsResultTab r;
             r.strField = fd.strName;
             r.strLabel = fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay;
             r.bImage = vision::fieldKindOf(fd) == vision::FieldKind::Image;
             r.strValue = (!r.bImage && fnValue) ? fnValue(strM + QLatin1Char('.') + fd.strName) : QString();
-            r.bExtra = bExtra && !bOut;
+            r.bExtra = (bExtra || bExposed) && !bOut;   // 20261015 ZJH Q13c-T3：开放了的同「+」加的
+            r.strExposed = mapExpR.value(fd.strName);   // 20261015 ZJH Q13c-T3：开放名
             r.strOwner = strM;
             m.vecResults.push_back(r);
         }

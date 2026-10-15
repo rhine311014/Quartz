@@ -1,6 +1,775 @@
 # 开发记录
 
+## [2026-10-15]
+
+### 23:20 - Q13d 单次运行与结果记录
+- **修改文件**: `CONTEXT.md`, `docs/adr/0030-single-job-start-stop-and-machine-level-result-area.md`, `docs/reference/line-control-block.md`, `docs/superpowers/plans/2026-10-15-q13d-single-job-results.md`, `docs/superpowers/specs/2026-10-15-quartz-q13d-rulings.md`, `docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md`, `resources/i18n/quartz_en.ts`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/运行时/CMakeLists.txt`, `src/01视觉内核/运行时/LineControlBlock.cpp`, `src/01视觉内核/运行时/LineControlBlock.h`, `src/01视觉内核/运行时/LineControlLayout.cpp`, `src/01视觉内核/运行时/LineControlLayout.h`, `src/01视觉内核/运行时/LineResults.cpp`, `src/01视觉内核/运行时/LineResults.h`, `src/01视觉内核/运行时/LineRuntime.cpp`, `src/01视觉内核/运行时/LineRuntime.h`, `src/01视觉内核/运行时/LineTypes.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/10应用/LineControlService.cpp`, `src/10应用/LineControlService.h`, `src/10应用/LineSteps.cpp`, `src/10应用/LineSteps.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/main.cpp`, `src/tests/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`, `src/tests/TestLineControlBlock.cpp`, `src/tests/TestLineControlLayout.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestLineResults.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestStationRunner.cpp`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13d T1–T8（对标 MERLIC 26.03 的 SingleExecution、JobId、结果记录与结果模式、迭代参数）。单次运行（PLC 命令 4、运行态 chip「运行一次」）：只起装配器，参与工位先全部上膛、按触发源（同步线 / 第一台相机 / 文件来源）只戳一次，并成一条结果后停回就绪；进 72 回命令完成；停止等这一单、中止立即、超时出「失败」不进出错态，停止在等时中止 / 停机 / 复位能抢先。作业号、结果号进程内递增；结果汇集器（单次一单一条、连续每条记录一条，有问题的开放结果不进结果区并报警）。产线控制块地址表版本 2：状态块 20 字（作业号、最近结果号、丢弃数、队列条数），B+30 起结果区与迭代参数区按机器级预留个数排；出队 / 自由运行；区读写持续失败报 0x2801。迭代参数 = 工位运行器上粘住的会话覆盖（整组核、不钳；REAL 按单精度最短十进制；重装 / 换型自动恢复沿用）。15:59 会话中断一次，20:5x 接手补 T7 构建、做 T8。整分支评审两人（A 严重 1 / 重要 3，B 重要 4）全部修掉并补用例；补逐行注释约 1318 行（去注释后代码一字没动）；变异 87 处 82 红、5 处写成取舍。闸门：全目标干净重建 0 / 0；全量两遍 3850 / 3850（10 跳过）；i18n 已译 8193 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。本地提交，不推送；随后 Q3–Q13d 本地合进 main
+- **关联功能**: Q13d 单次运行与结果记录（裁定 R1–R13，ADR 0030）；下一步 Q13e 数字 I/O 与跨机
+
+### 15:24 - Q13c 开放参数与结果
+- **修改文件**: `src/01视觉内核/ExposeTypes.h`（新增）, `src/01视觉内核/SolutionInterface.{h,cpp}`（新增）, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/Solution.{h,cpp}`, `src/01视觉内核/StationRunner.{h,cpp}`, `src/01视觉内核/CMakeLists.txt`, `src/07适配层/RecordView.h`, `src/07适配层/SignalBridge.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/09界面/工具流程/ExposePageRows.{h,cpp}`（新增）, `src/09界面/工具流程/ExposePage.{h,cpp}`（新增）, `src/09界面/工具流程/ToolWorkspaceRows.{h,cpp}`, `src/09界面/工具流程/ToolWorkspace.{h,cpp}`, `src/09界面/工具流程/ToolFlowView.{h,cpp}`, `src/09界面/编辑器/FlowCommands.{h,cpp}`, `src/09界面/编辑器/FlowEditController.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestSolutionInterface.cpp`（新增）, `src/tests/TestExposePageRows.cpp`（新增）, `src/tests/TestStationRunner.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestLinkConfig.cpp`, `src/tests/TestSignalBridge.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0029-exposed-parameters-and-results-on-nodes-with-pinned-slots.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q13c-interface.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13c-rulings.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13c T1–T5（对标 MERLIC 26.03 的 MVApp 参数 / 结果、「MVApp 参数和结果」面板、PLC 字段按类型 + 位置对位）。开放标记挂在节点附加键 expose 上（随流程文件走，改名、删除、撤销、拷贝都带着），一项 = 种类、引用、名字（全方案唯一，不分大小写）、类型（BOOL / INT / DINT / REAL / STRING32）、类型内位号（0–255，写死在项里，删项不让别的前移）。方案接口纯逻辑：读写（本版本读不了的项写回时原样保留）、收齐、核对（撞名、撞位、同节点重复引用、越界、远程工位、锁定参数、引用与类型）、只拦这次改动带进来的新问题（按类别 + 身份 / 分组人数比）、分位号与起名、抄值（有效 / 本轮算出 / 空 / 多值 / 转不了 / 越界 / 截断 / 节点没跑成，NaN 不当真值、无穷钳到 FLT_MAX）。运行时：记录带开放结果的值；运行器构造时读清单、方案回调热换（按运行器手上的流程筛）；超时记录带整份清单。Solution::setNodeExposes 核对、置脏、审计、回调；换流程删节点带走的开放项记审计、编辑器顶栏点名、撤销可找回。编辑器：工作区页签右键开放 / 取消、页签与工具流程方框带标记；「配方参数和结果」页（两张表、添加 ▾、删除、格里改名 / 改位号 / 改类型，值随记录就地更新、露出来时按方案重出）；直写方案的可撤销命令（后写者胜、被拒说原因、撤销重做再核权限）。整分支评审两人（严重 0、重要 A 2 / B 6）全部修掉；变异 124 处全红（存活 8 处补用例，查出本地试跑值在草稿改名时认不出一处缺陷，抽纯函数 localExposedValuesOf 改正）。闸门：全目标干净重建 0 / 0；全量两遍 3799 / 3799（10 跳过）；i18n 已译 8164 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。本地提交，不推送
+- **关联功能**: Q13c 开放参数与结果（裁定 R1–R8，ADR 0029）；下一步 Q13d 单次运行与结果记录（设计 / 计划 / 取舍初稿 / ADR 0030 已起草，不在本提交里）
+
+### 11:56 - Q13b 变异、闸门与本地提交
+- **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 54 处（方案库 16、配方管理 10、配方文档 3、运行时 16、主从 1、界面 4、组合根源码规则 3）：53 处判红、1 处存活。存活的是顶栏方案下拉「当前方案不在方案库」时那句 setCurrentIndex(-1)——等价变异：构造时设了占位字，有占位字时 QComboBox 往空表加项不自动选第 0 项，clear() 已把当前项清成 -1，那句是死代码；删掉，说明挪到占位字那行（它承重），补一处变异（去掉占位字）判红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3761 / 3761（10 跳过）；i18n 已译 8074 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。取舍记录 §1 补评审、变异与闸门；HANDOFF 加 Q13b 一节（下一步 Q13c 开放参数与结果：设计、计划、ADR 0029 与方案接口纯逻辑已起草，还没进构建）。本地提交，不推送
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
+### 10:50 - Q13b 整分支评审修正
+- **修改文件**: `src/01视觉内核/RecipeCatalog.{h,cpp}`, `src/01视觉内核/RecipeManager.{h,cpp}`, `src/01视觉内核/RecipeDoc.{h,cpp}`, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/tests/TestRecipeCatalog.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineStateView.cpp`, `src/tests/TestLinkAssembler.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/reference/line-control-block.md`, `docs/adr/0028-recipe-numbers-pinned-and-plc-prepare-recipe.md`, `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`, `docs/superpowers/plans/2026-10-15-q13b-recipes.md`, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员（A 正确性：严重 2 / 重要 3 / 次要 11 / 疑点 4；B 规格与用例：严重 1 / 重要 6 / 次要 17 / 疑点 7 / 变异推演 61）全部修掉或写成取舍（取舍记录 §3）。撞号（两人都报的严重）：原来按文件名先到先得、把降级那份的新号写死——资源管理器拷出的「X - 副本.json」排在原件前面，拷贝抢走原件的号；改成按本机号归属记录（config/recipes.json 的 owners）认原件，撞号的用临时号、不写文件、PLC 换不到、每次扫描都报，配方管理加「重新分号」，删掉的号不再分给新文件。开机配方装不上退回的空方案打「临时空方案」标记，一律不存盘（原来会落到 recipes/default.json 盖掉好配方），换型前存盘跳过它；开机一步进出错（不再先发一拍未装配）。卸载态里准备别的号失败仍是卸载态（回滚只换内容不装）；出错清卸载标记；停机态 B+18 报 0；欠给从机的流程推送挪到链路装配器这一层（跨重装不丢）。入口：从机 / 没接管理器先于状态判；号不认识先重扫一次方案库；没动产线的拒绝只记日志；PLC 准备没成又没进出错态时进报警台账（警告）。其余：配置读不了不回写、开机候选校验、角色按候选文件 link 认、坏 .recipe.json 报出来、固化审计记「系统」、更新版本的文件不改写、顶栏下拉不在库时不选、删除确认与开机提示文案。用例补 22 条（方案库、换型、运行时、卡片、链路、源码规则、控制服务端到端、界面场景缺省与不在库）；新增生产代码逐行注释补齐；译文补 27 条（8074 / 0 / 漏包 0）；参考文档、ADR 0028、CONTEXT、README、设计 §7、计划差异、取舍记录 §3 跟上
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
+### 09:38 - Q13b 配方编号与远程换型
+- **修改文件**: `src/01视觉内核/RecipeCatalog.{h,cpp}`, `src/01视觉内核/RecipeManager.{h,cpp}`, `src/01视觉内核/运行时/LineTypes.h`, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/10应用/LineControlService.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/运行画面/LineStateView.{h,cpp}`, `src/09界面/运行画面/TopBar.h`, `src/tests/TestRecipeCatalog.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/reference/line-control-block.md`, `docs/adr/0028-recipe-numbers-pinned-and-plc-prepare-recipe.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q13b-recipes.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13b T1–T5（对标 MERLIC 26.03 的配方文件、缺省配方、OPC UA 准备 / 取消准备、MELSEC 配方字段）。方案库只认配方（`.recipe.json` 有 flow、整份方案有 stations 数组；界面布局 `.layout.json`、标定表 `.calib.json` 不再被编号），扫描时把自动分到的号写死进文件（写不进的那一份不进方案库、点名；写了记审计「配方编号固化」），配方数报在控制块 B+20..21。换型改成先读后停：存（脏时）→ 读配方、读流程、合成 → 预检（触发成环、方案通道与控制块抢口）→ 停 → 换 → 装 → 起；读不进 / 预检不过时线照常跑；「切换方案」挪到真正成功之后记，失败回滚记「换型失败（已回滚到 X / 未能回滚）」。PLC 命令 2（准备配方，带号）/ 3（卸载配方）接通：经产线运行时，只在未装配 / 就绪收；同号已就绪不重装、卸载 / 未装配按内存里的方案装、别的号经换型管理器换（停着换、换完停着）；卸载放掉相机、IO、通道进卸载态（B+18 报 0），卸载态里重装、欠装补做、主从推送都不装；换型出错随命令报（原因 2）、审计记在 PLC 头上；从机回 0x2205；新错误码 0x2201 / 0x2202 / 0x2203 / 0x2205。开机：本机 `config/recipes.json`（缺省 / 上次，存文件名），顺序 `--solution` → 缺省 → 上次 → `recipes/default.json` → 内建；开机配方装不上不再退出（退回空方案、出错 0x2202、非模态提示）。界面：配方管理「设为缺省 / 取消缺省」与「★ 缺省」标记；顶栏下拉跟远程换型按号重填；卸载态 chip「未装配（已卸载）」。自查补一处：开机那份老式整份方案在扫描写号之前读进内存，存盘整份重写会把刚写死的号抹掉——扫描后把号同步进内存。用例：方案库 / 换型 / 运行时 / 步骤 / 控制服务端到端 / 界面场景 recipes，旧口径 12 条按新口径改；配方用例 75 / 75。R5（配方覆盖采集序列）不做（配方存盘会改写共用流程文件）。i18n 已译 8055 / 未译 0 / 漏包 0
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
+### 09:06 - Q13a 主从上线补推、变异与闸门
+- **修改文件**: `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/main.cpp`, `src/tests/TestLinkAssembler.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestLineControlBlock.cpp`, `src/tests/TestSourceRules.cpp`, `resources/i18n/quartz_en.ts`, `docs/adr/0027-line-runtime-and-machine-level-control-block.md`, `docs/superpowers/specs/2026-10-15-quartz-q13a-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: Q13b 代码摸底时发现一处 Q13a 改出来的回归：「停着换型仍停着」之后链路没起，主机在 recipeChanged 里当场推流程给从机必失败、还弹模态框；在跑时换型链路刚重启，推送也可能在会话上线前被丢；LinkAssembler 头文件写着「从机上线时再推一次」却没实现。改：换型后登记欠推（requestFlowPush），链路下一次上线那一拍（tick）推本代方案里的流程、开换型窗口，平常的重连不推；推失败进报警台账（不弹模态框）；从机收到与在跑的同一份流程不重装。开机控制块 B+18 一直报 0（第一次推状态早于方案库扫描）→ 挪到扫描之后。源码规则改成只扫代码（注释里讲历史会提到旧名）。变异 50 处：第一轮 47 处 43 红、4 存活（都是缺用例：断开恢复的遗留 + 写落地却报失败、makeLineSteps 没接重装的停、组合根没关收下推送就改指纹、装配前不核通道冲突），补用例后连同上线补推 3 处共 7 处全红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3726 / 3726；i18n 已译 8028 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。取舍记录 §1 / §3 补齐；HANDOFF 加 Q13a 一节（下一步 Q13b，设计与计划初稿已写）。
+- **关联功能**: Q13a 产线运行时（裁定 R1–R5，ADR 0027）
+
+### 08:05 - Q13a 整分支评审修正
+- **修改文件**: `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/01视觉内核/运行时/LineControlBlock.{h,cpp}`, `src/10应用/LineSteps.{h,cpp}`, `src/10应用/LineControlService.{h,cpp}`, `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/main.cpp`, `src/05主从/SlaveAgent.{h,cpp}`, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/运行画面/TopBar.{h,cpp}`, `src/09界面/运行画面/LineStateView.cpp`, `src/09界面/运行画面/VerdictBlock.h`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineControlBlock.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestLineStateView.cpp`, `src/tests/TestLinkAssembler.cpp`, `src/tests/TestSlaveAgent.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/AsmTestSupport.h`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/reference/line-control-block.md`, `docs/adr/0027-line-runtime-and-machine-level-control-block.md`, `docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md`, `docs/superpowers/plans/2026-10-15-q13a-line-runtime.md`, `docs/superpowers/specs/2026-10-15-quartz-q13a-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员（A 正确性：严重 2 / 重要 5 / 次要 12 / 疑点 3；B 规格与用例：严重 1 / 重要 11 / 次要 13 / 变异推演 33 / 疑点 4）全部修掉或写成取舍（取舍记录 §3）。控制块：状态机只由读推动——回显写失败（含应答超时）照常执行、第一拍与断开恢复的遗留命令写失败也照常转态（原来不执行 / 撤错误，PLC 会看到「回显了却没执行」的干净完成）；队列只在起控制块时清；断开恢复后第一拍的非 0 命令按遗留处理。运行时：忙结束不单独发「不忙」（与最终状态合成一发，PLC 不再看到一拍「就绪、不忙」）、出错先报错误再发状态；退出时优雅停止还在等动作按 0x4112；重装与复位用不急停对位的停法（fnStopForRebuild，拆工位钩子让在途 BV 指令回失败）；界面 / 重装来源在受 PLC 控制而没接管时不重装、记成欠装（PLC 下次启动前先补、复位与任何装配成功都算还了）；忙时的主从推送记欠装、忙一结束补做（补做失败不重试）；停机态重装与换型只改方案、仍停机（只有复位能回来）；换型开始时已忙记错误。步骤 / 主从：纯主机（本机零工位）算有工位、能起；从机推送一律保持原运行态，SlaveAgent 新增 bFlowVersionOnPush（组合根注入异步应用时关，指纹等 buildSlave 真装上才登记，旧流程的记录不再盖新指纹被主机收下）；releaseAll 代次加一。控制服务：执行器只投递到服务对象、界面线程再判运行时；断线计时改单调钟；从站映像 / Modbus 地址 / 通道冲突核对、配置告警进日志。main：策略表（reassemblePolicyFor）收口、从机推送改 reassembleWhenIdle、优雅停止等待期间看板手动动作拒。界面：调机态菜单「交还 PLC」灰、配方管理挂起换型与确认框之后复核换型门、停机态不给换型；运行态转变时收拾面板（PLC / 菜单发起的停也清告警与判定块）；chip 改 ElidedChip（整段按色调上色），后缀加「PLC 未连接」「控制配置有误」；按发出的命令说失败（启动 / 停止 / 复位）；登出交还排在回生产态之前（审计原因「降回操作员」）；菜单停机要「接管产线」能力；编辑器自动跟随被拒而线仍在跑时不再说「产线已停下」。用例：控制块 +7、运行时 +12、控制服务 +2、步骤 +3、从机 1、主从 1、显示 1、源码规则 1，界面场景 linectl ④ 重写（原来是空断言）+ ④b 外部停线 + ④c 优雅停止置忙。文档：参考文档按修正口径整篇改（自发错误三条、MERLIC 差异五条、示例）、ADR 第 5–7 条、设计 §11、CONTEXT「欠装」等、README 链接。i18n 已译 8029 / 未译 0 / 漏包 0
+- **关联功能**: Q13a 产线运行时（裁定 R1–R5，ADR 0027）
+
+### 06:48 - Q13a 产线运行时与产线控制块
+- **修改文件**: `src/01视觉内核/运行时/LineTypes.{h,cpp}`（新增）, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`（新增）, `src/01视觉内核/运行时/LineControlBlock.{h,cpp}`（新增）, `src/01视觉内核/运行时/CMakeLists.txt`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/10应用/LineSteps.{h,cpp}`（新增）, `src/10应用/LineControlService.{h,cpp}`（新增）, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.{h,cpp}`, `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/AssemblyAssembler.{h,cpp}`, `src/10应用/CMakeLists.txt`, `src/09界面/运行画面/LineStateView.{h,cpp}`（新增）, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/运行画面/TopBar.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/08权限/Capability.{h,cpp}`, `src/01视觉内核/RecipeManager.{h,cpp}`, `src/tests/TestLineRuntime.cpp`（新增）, `src/tests/TestLineSteps.cpp`（新增）, `src/tests/TestLineControlBlock.cpp`（新增）, `src/tests/TestLineControlService.cpp`（新增）, `src/tests/TestLineStateView.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/TestPermissions.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/adr/0027-line-runtime-and-machine-level-control-block.md`（新增）, `docs/reference/line-control-block.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q13a-line-runtime.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13a-rulings.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13a T1–T5（MERLIC 26.03 中文手册按页核过状态机、写入权限、配方、MELSEC 命令码与握手、字段、错误处理）。新静态库 quartz_runtime：产线状态（启动中 / 未装配 / 就绪 / 运行中 / 出错 / 停机，状态码照 MERLIC 按位编码）、命令（MERLIC 码 0–11，不在允许的状态一律拒、忙时拒）、`LineRuntime`（统一入口、优雅停止用定时器不阻塞界面线程、开机、重装三种策略、换型接入保持原运行态、写入权限接管 / 交还、审计、出错报警）、`LineControlBlock`（PLC 字块握手：回显、遗留命令不执行、错误队列与确认、心跳 1..65535、写入节流、退出写停机）。10应用：`LineSteps`（原 main 的 assembleOnly / assembleAndStart 与顶栏、换型两份启动回调收成一份，main 与回归用例共用——修掉换型漏起装配工位：换型 / 回滚后 PLC 命令字轮询与机器人请求监听不起来）、`LineControlService`（机器级 config/line_control.json、自建通道、命令投回界面线程、只报自发错误）。main 九条启停路改走运行时：开机失败不退出（进出错态 + 报警 + 非模态提示）、标定保存后保持原运行态、换型保持原运行态、从机推送遇忙重试。界面：顶栏运行态 chip 按产线状态显示（受控后缀 PLC / 接管）、点开菜单接管 / 交还 / 复位 / 停机、启停按钮三态（启动 / 停止 / 复位）、受控没接管时灰；进调机四个入口受控时问接管、回生产态与降回操作员自动交还；新能力「接管产线」（工程师 / 管理员）；换型确认框按运行态说话。用例：运行时 17、步骤回归 2（先红：按旧换型回调写的步骤照出轮询不起）、控制块 10、控制服务 3（FakePlc Modbus 端到端）、显示纯函数 4、能力 1、界面场景 linectl 30 项；T3 后全量 3675 / 3675。i18n 已译 8012 / 未译 0 / 漏包 0
+- **关联功能**: Q13a 产线运行时（裁定 R1–R5，ADR 0027）
+
+### 05:23 - Q12c 变异、闸门与收尾
+- **修改文件**: `src/tests/TestTemplatePageController.cpp`, `docs/superpowers/specs/2026-10-15-quartz-q12c-rulings.md`, `docs/superpowers/screenshots/2026-10-15-q12c-dashtpl.png`（新增）, `HANDOFF.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 变异 51 处（评审修正之后的程序；每处删 .ilk 整链重编、按相关用例文件 / 界面场景名跑，最后重编一次让程序与源码一致）：49 红、2 存活，都是事先写明的——C12 回测的模型框回头再取（只进训练图失败原因的文字）、C15 开写前不看作废（纯省事）。C16（存图没落盘计数器照改）第一遍靠 300 s 超时才红：用例在提示表为空时取 `last()`，Debug 下 Qt 断言弹框把进程挂住；补「先判非空」（`REQUIRE_FALSE`）后重跑 1/41 红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3656 / 3656（10 条跳过型基准照常跳过）；i18n 已译 7922 / 未译 0 / 漏包 0（插件显示串 1847 / 0）；节点健康 nodes=8 PASS；脚手架演练 rc=0；装配看板「当前品种的模板」一段截图（dashtpl 场景，窗口没被撑宽）。取舍记录 §1 补变异与闸门；HANDOFF 加 Q12c 一节（下一步 Q13，含换型启动回调漏起装配工位的已核实缺陷）。台账里 Q12 的部分与 .tmp_test/q12c 收尾删。
+- **关联功能**: Q12c 界面线程卸载（裁定 Q12c-R1–R5，ADR 0026）
+
+### 04:11 - Q12c 整分支评审修正
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.cpp`, `src/01视觉内核/abi/PathExpand.h`, `src/00工程底座/Audit.h`, `src/00工程底座/Audit.cpp`, `src/09界面/模板制作/TemplateStatus.h`, `src/09界面/模板制作/TemplateStatus.cpp`, `src/09界面/模板制作/TemplateStatusService.h`, `src/09界面/模板制作/TemplateStatusService.cpp`, `src/09界面/模板制作/BackgroundIo.h`, `src/09界面/模板制作/BackgroundIo.cpp`, `src/09界面/模板制作/TemplateStatusPanel.h`, `src/09界面/模板制作/TemplateStatusPanel.cpp`, `src/09界面/模板制作/TemplatePageController.h`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/模板制作/TemplatePage.cpp`, `src/09界面/装配/AsmDashboard.h`, `src/09界面/装配/AsmDashboard.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplateStatusService.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/reference/q12c-ui-thread-io-bench.md`（新增）, `docs/adr/0026-ui-thread-disk-io-off-to-background.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12c-rulings.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12c-ui-thread-io-design.md`, `docs/superpowers/plans/2026-10-15-q12c-ui-thread-io.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 两位评审员（A 0 严重 1 重要 11 次要；B 0 严重 4 重要 28 次要 + 41 条变异推演）全部修掉或写成取舍（取舍记录 §3）。行为：存图先写进训练文件夹下的 .saving 子目录、写完改名进去，没落盘时计数器拒、按钮灰，审计在写成那一刻于 IO 线程上记（新 `Audit::recordAs`）；服务把同一拍的请求并成一次、下一拍才拍快照（训练生效不闪「未登记」、换型只读一次）；清单缓存读失败不信、连续命中 12 次强制重读；一次读超过 15 s 两块面板写明「版本库读了 N 秒还没回来」；双击旧行时工位 / 节点已不在方案里——不进页、不记审计；PLC 换品种也作废在读的那次；写完之后再抛先删候选；放手线程碰得到的登记表与路径正则只建不毁；`BackgroundIo` 的 post / shutdown 断言在界面线程上；来源清空时欠着的读不发。用例：写候选的钩子睡眠挪进写的那一段（停止 / 换方案 / 析构的「没写完」三条都走 IO 线程自己删），加「编码停不下来时析构」、「写候选期间换选中仍用点训练那一刻的训练图与线上模型」、「别人重写：只看修改时间 / 只看大小都认得出」、「独占打不开 → 下一轮恢复」、「命中满 12 次重读」、「同一拍并成一次」、「读得慢说一次」、「来源清空不崩」、「出作用域限时」；F1 / F3 时序加固，「写完再停 / 再析构」改用读口；dashtpl / tplstatus 核「读取中」、读得慢的说明、双击旧行。文档：报告的批间差异、冷读、区间、MD5 说法照实写；ADR、设计、计划、CONTEXT 补「不冻只对两块面板成立」与强杀、SMB 属性缓存。i18n 已译 7922 / 未译 0 / 漏包 0。模板相关用例 74 / 74、模板页与 A 面界面场景 44 / 44 绿；服务用例 20 条、控制器新用例 10 条
+- **关联功能**: Q12c 界面线程卸载（裁定 Q12c-R1–R5，ADR 0026）
+
+### 03:03 - Q12c 训练写候选挪到后台
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/01视觉内核/模板版本/TemplateVersions.h`, `src/01视觉内核/模板版本/TemplateVersions.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestUiThreadIoBench.cpp`, `CONTEXT.md`
+- **修改类型**: 修改
+- **修改内容**: Q12c T5。模板制作页的训练分三段：界面线程校验、拍快照、立刻置「训练中」（busy 为真、清单状态字「训练中」）→ 控制器自己的 IO 线程（BackgroundIo，不与回测作业共用）写候选（编 PNG，20 MP 约 0.4–0.6 s）并预算新文件与原有那份的 MD5 → 回界面线程开始或排着回测；登记版本时用预算的指纹（templateFileRefs 加已知指纹表、新 templateFileMd5s）。写候选期间点停止按「停止」收尾（与排着的回测被停止同一条路）、换方案作废、析构作废；候选文件由「后到的一方」删（IO 线程写完看见已作废自己删、作废的一方看见已写完当场删），一个不留、不删两遍。写不成 / 抛异常改成 trainFinished(false) + 原因（原来是 train() 当场返回假）。「存进训练文件夹」也在 IO 线程建目录、写 PNG，审计与提示回界面线程、记在点按钮的人头上。用例：waitIdle 连 IO 线程一起等；F1、F3 两条先等写候选那一段过去，仍测原来那一段；新用例 7 条（立刻返回且写候选期间忙、预算指纹与盘上一致且回测期间被改的候选在撤回时认得出、写前 / 写后停止都不留候选、换方案作废、析构不留候选、写失败与抛异常、存图后台写并记点按钮的人）。基准加「改后」一段（界面线程只拍快照、后台读不带缓存 / 带缓存命中）。CONTEXT「模板状态」补一句后台读、晚一拍。控制器与模板相关用例 63 / 63、模板页与 A 面界面场景 36 / 36 绿
+- **关联功能**: Q12c 界面线程卸载（裁定 Q12c-R4，设计 §4）
+
+### 02:48 - Q12c 模板状态挪到后台读
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h`, `src/01视觉内核/模板版本/TemplateVersions.cpp`, `src/09界面/模板制作/TemplateStatus.h`, `src/09界面/模板制作/TemplateStatus.cpp`, `src/09界面/模板制作/BackgroundIo.h`（新增）, `src/09界面/模板制作/BackgroundIo.cpp`（新增）, `src/09界面/模板制作/TemplateStatusService.h`（新增）, `src/09界面/模板制作/TemplateStatusService.cpp`（新增）, `src/09界面/模板制作/TemplateStatusPanel.h`, `src/09界面/模板制作/TemplateStatusPanel.cpp`, `src/09界面/装配/AsmDashboard.h`, `src/09界面/装配/AsmDashboard.cpp`, `src/09界面/运行画面/RunWindow.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestUiThreadIoBench.cpp`（新增）, `src/tests/TestTemplateVersions.cpp`, `src/tests/TestTemplateStatusService.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-15-quartz-q12c-ui-thread-io-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q12c-ui-thread-io.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q12c T1–T3。T1 跳过型基准 `Q12c ui thread io bench`（Release 两遍）：模板状态每次轮询 64 条 × 200 版 118–130 ms（t1 两遍）、16 × 50 约 9 ms（两块面板都上屏时一个周期两遍），20 MP 写 PNG 424–611 ms、读 PNG 62–89 ms、MD5 33 ms、读掩模 0.04 ms。T2 版本清单按规范化路径加进程级锁（读、追加、记回测各取一次；先红：不加锁时一边反复读一边追加 200 版，220 次写失败 191 次、最后只剩 28 版）。T3 模板状态拆「界面线程拍快照（不碰盘）+ 后台读盘」：新 `BackgroundIo`（std::thread、取消标志、收尾经 qApp 排队回界面线程、宿主析构先关信箱、限时等不到就放手）与 `TemplateStatusService`（同时至多一次在读、在读时只欠一次、补读时才拍快照；只有作废——换型 / 重铺 / 看板换品种——才丢在途结果；清单缓存按「在不在 + 大小 + 修改时间 + 本进程写序号」认没变，修改时间离现在不到 3 s 的不信）；两块面板与运行画面只向服务要、收到 rowsReady 再重建，没上屏的宿主「模板改了」也读（后台、带缓存）；同步来源（setRowsFn / setTemplateRowsFn / setTemplateStatusFn）只剩一个场景在用，改走服务后删掉；组合根改注入快照来源。新用例 12 条（快照 + 读盘与一次到底逐字段相同、缓存命中与本进程写 / 别人写 / 坏文件 / 删掉 / 丢掉没有的条目、合并、作废、慢读不卡界面线程、读失败不卡死、与追加并发不失败、在读时析构、后台线程收尾在界面线程、卡住时限时放手且收尾不投），看板模板段补子进程场景 dashtpl（原来没有用例），tplstatus 场景改走服务。相关用例 19 / 19、界面场景 8 / 8 绿
+- **关联功能**: Q12c 界面线程卸载（裁定 Q12c-R1–R3，设计 §1–§3）
+
+### 02:09 - Q12b 两支并行实测不做
+- **修改文件**: `src/tests/BranchParallelRig.h`（新增）, `src/tests/TestBranchParallelBench.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/10应用/SolutionAssembler.h`（注释）, `CONTEXT.md`, `docs/adr/0025-flow-branches-stay-serial-fan-out-for-parallel.md`（新增）, `docs/reference/q12b-branch-parallel-bench.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12b-branch-parallel-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q12b-branch-parallel.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q12b-rulings.md`（新增）, `docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md`（Q1-j 补注）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q12 第二段「流程内两支并行」先量收益上限再定改不改引擎。T1 基准件（常驻助手线程：序号交接、异常带回、重入当场报错、预算失败原因；`runRound` 串行 / 交给助手；方式解析与每条线程的预算；合成图 + 形状匹配 / 斑点 / 测量三种负载、两支各一套句柄）与 5 条常规正确性用例（先红 3 条 / 6 处断言，转绿；评审后重写为核语义不核绝对窗口）；T2 跳过型基准 `Q12b branch parallel bench`（两支 × 串行 / 减半 / 不减半 × 1–16 个工位，Release 5 MP 两遍、20 MP 一遍）；T3 真实方案关键路径（Release 无头 + 一次性脚本）；T4 判定。整分支评审（A 0 严重 2 重要 10 次要；B 2 严重 6 重要 8 次要）后把判定口径写进设计（补跑之前写定），补跑门槛 1：1 个工位 5 MP 两支并行（预算减半）5 遍 × 200 轮合并只快 25.4%（shape+blob）/ 8.9%（shape+shape），不到 30%，不减半更慢；门槛 2（4 个及以上工位总吞吐 −4% 到 +9%）与门槛 3（示例方案按产线取图：aa_corner 1.39、t1_demo 1.70）照字面过——引擎保持串行、不做，只因门槛 1（ADR 0025）；现成并行路是相机扇出（只适合从取图起就互不相干的几支，CONTEXT 补术语）。交接约 1 µs、真唤醒约 24 µs，收益小是因为核被 HALCON 自己的并行用着。顺带发现：各线程 HALCON 专属预算之和超过逻辑处理器数时后设的线程静默落空（读回 −1、不报错），生产影响另起任务。变异 24 处全红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3624 / 3624；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练 rc=0。
+- **关联功能**: Q12b 流程内两支并行（裁定 Q12b-R1–R3，ADR 0025）
+
+### 00:14 - Q12a 整分支评审修正与收尾
+- **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.h`, `src/03相机/PluginCamera.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/00工程底座/LatencyProbe.h`, `src/00工程底座/LatencyProbe.cpp`, `src/00工程底座/ProcessQos.h`, `src/00工程底座/ProcessQos.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/评测/AsmBench.cpp`, `src/tests/CaptureBenchRig.h`, `src/tests/TestMain.cpp`, `src/tests/TestAcquisitionWorker.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestLatencyProbe.cpp`, `src/tests/TestLatencyBench.cpp`, `src/tests/TestProcessQos.cpp`, `src/tests/TestSourceRules.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0024-acquisition-event-doorbell-and-power-throttling-opt-out.md`, `docs/reference/q12a-latency-bench.md`, `docs/reference/q10a-capture-bench.md`, `docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md`, `docs/superpowers/specs/2026-10-14-quartz-q12a-rulings.md`（新增）, `HANDOFF.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 两位评审员（A 0 严重 1 重要 10 次要、B 0 严重 5 重要 8 次要 + 16 条清单外可能存活的变异）分四批全修或写成取舍（取舍记录 §3）。要点：基准关键链改按最晚回复取，加「早到」一行与自检残差（定稿程序各行残差 0）、剔缺点链、先判个数再取；停取流 / 起取流失败摘门铃后等在途的敲门走完（unregisterDoorbell）；等门铃失败记一次错、睡一片不空转；门铃事件建不出来时报「系统资源不足」（译文同步，lupdate 顺带删了 Q11b 遗留的过时条目）；评估、FFT 优化、AsmBench、测试程序入口也退出节能调度，系统不支持只记一句、on / 认不得 / 设不上记告警，用例还原开始时的值、读不回就跳过；源码规则用例按「日志之后有一处、第一处在进无头之前」核；探针键构造时缓存、关着也清、作用域守卫；AsmBench 扫描失败跳过；假相机加 SimFailStartGrab、计时器早到补足；新用例：在途敲门、门铃建不出来、插件起取流失败回滚、空闲不占核、丢一次敲门靠下一片取走、真链路各段归属（桩 delayMs=3）、缺省 spin、on 告警；16 台交接 1 改中位数；探针关着的微基准（1.6 ns / 次）替换量不到的「AsmBench ② ≤ 1 µs」；设计 / 报告 / ADR / 术语措辞跟上（同一程序对照 −80% 为主、timer 只换触发调用与延时产帧末段、timer 出帧误差）。定稿程序 Release 跑两遍（r3 / r3b）重写报告：16 台 5 MP 尾巴 0.21–0.23 ms，受本机外部干扰的行照实列出并标注。变异 46 处全红（原 33 + 评审新增 13）。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3619 / 3619；i18n 已译 7915 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）；脚手架演练 rc=0。台账里 Q12a 的部分与 .tmp_test/q12 收尾删。
+- **关联功能**: Q12a 采集尾巴与触发延迟（裁定 Q12a-R1–R10，ADR 0024）
+
+## [2026-10-14]
+
+### 22:27 - Q12a 门铃定案与节能调度
+- **修改文件**: `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/PluginCamera.cpp`, `src/00工程底座/ProcessQos.h`, `src/00工程底座/ProcessQos.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/10应用/评测/AsmBench.cpp`, `src/tests/TestAcquisitionWorker.cpp`, `src/tests/TestLatencyProbe.cpp`, `src/tests/TestLatencyBench.cpp`, `src/tests/TestProcessQos.cpp`, `CONTEXT.md`, `docs/adr/0024-acquisition-event-doorbell-and-power-throttling-opt-out.md`（新增）, `docs/reference/q12a-latency-bench.md`, `docs/reference/q10a-capture-bench.md`, `docs/reference/q1-assembly-bench.md`, `docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md`, `docs/superpowers/plans/2026-10-14-q12a-latency.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: Release 对照后定案：采集线程门铃改内核事件（16 台尾巴 5 MP 2.27 → 0.21 ms、各配置 0.15–0.25 ms 且不随台数涨、CPU 不涨），删掉 Qt 排队事件门铃与对照开关，门铃事件建不出来时起取流报错；起程序就退出 Windows 节能调度（GUI 与无头各一处，环境变量 QUARTZ_POWER_THROTTLING 给现场对照；缺省测不出差别，强制进节能调度时尾巴 ×4、整拍 P99 ×2）；只用大核、端口凑齐才醒实测不做。AsmBench 删过时的 msleep(5) 参考行、加节点数扫描；基准加 5 MB 拷贝单路 / 16 路。ADR 0024、术语（拍照尾巴、延迟探针、节能调度）、两份老报告补注。全量里源码规则红一条（注释写了「文件:行号」）已改成引用符号名
+- **关联功能**: Q12a 采集尾巴与触发延迟（裁定 R9、R10）
+
+### 22:00 - Q12a 延迟探针与采集门铃
+- **修改文件**: `src/00工程底座/LatencyProbe.h`（新增）, `src/00工程底座/LatencyProbe.cpp`（新增）, `src/00工程底座/ProcessQos.h`（新增）, `src/00工程底座/ProcessQos.cpp`（新增）, `src/00工程底座/CMakeLists.txt`, `src/01视觉内核/abi/CMakeLists.txt`, `src/03相机/PluginCamera.cpp`, `src/03相机/AcquisitionWorker.h`, `src/03相机/AcquisitionWorker.cpp`, `src/03相机/插件/假相机/FakeCamera.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/01视觉内核/StationRunner.cpp`, `src/10应用/AssemblerPositionPort.cpp`, `src/tests/CaptureBenchRig.h`（新增）, `src/tests/TestLatencyProbe.cpp`（新增）, `src/tests/TestLatencyBench.cpp`（新增）, `src/tests/TestProcessQos.cpp`（新增）, `src/tests/TestIoAssembly.cpp`, `src/tests/TestPluginCamera.cpp`, `src/tests/TestAcquisitionWorker.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/research/2026-10-14-q12-code-survey.md`（新增）, `docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md`（新增）, `docs/superpowers/plans/2026-10-14-q12a-latency.md`（新增）, `docs/reference/q12a-latency-bench.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q12 性能 PoC 拆三段（a 采集尾巴与触发延迟 / b 两支并行 / c 界面线程卸载），本条是 Q12a 的 T1–T3：延迟探针（一只钟在「帧到主机 → 一拍返回」链路的 11 个点打点，记时刻与逻辑处理器号；恒关时只是一次原子读）；假相机加 SimWaitMode（spin / timer：高精度可等待计时器整段等、不自旋）；新跳过型基准 `Q12a latency bench`（关键链分段、小核比例、每拍 CPU 周期、缺页数）。拆解显示 16 台同时出帧的尾巴几乎全在「插件线程 → 采集线程」那一跳（Qt 排队事件门铃，5 MP 均值 1.99 ms），同样负载下采集 → 工位只有 16 µs；据此把采集线程的门铃改成内核事件（插件回调 SetEvent，采集线程在自己的事件循环里跑「等事件 → 排空」的循环，停取流先叫醒循环），Debug 下 16 台交接 1 均值 794 → 40 µs；端口凑齐才醒实测不做（那一跳 13 µs）。另加进程节能调度设定（ProcessQos，待对照定采纳）
+- **关联功能**: Q12a 采集尾巴与触发延迟（设计 R1–R8，计划 T1–T5）
+
+### 20:28 - Q11b 整分支评审修正
+- **修改文件**: `src/03相机/MotionAbi.h`, `src/03相机/MotionDevice.h`, `src/03相机/MotionDevice.cpp`, `src/03相机/MotionPluginHost.cpp`, `src/03相机/插件/假运动/FakeMotion.cpp`, `src/03相机/插件/假运动/CMakeLists.txt`, `src/01视觉内核/装配/AsmPluginMotion.h`, `src/01视觉内核/装配/AsmPluginMotion.cpp`, `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmMotion.h`, `src/01视觉内核/装配/AsmStageMotion.cpp`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/DeviceMotionHooks.h`, `src/10应用/DeviceMotionHooks.cpp`, `src/10应用/main.cpp`, `src/tests/TestMotionDevice.cpp`, `src/tests/TestAsmPluginMotion.cpp`, `src/tests/TestAsmPluginAssembly.cpp`, `src/tests/TestDeviceMotionHooks.cpp`, `src/tests/TestAsmDef.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/plugins/CMakeLists.txt`, `scripts/new_camera.ps1`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/SDK-插件.md`, `docs/adr/0023-motion-plugins-per-axis-c-abi.md`, `docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md`, `docs/superpowers/plans/2026-10-14-q11b-motion-plugins.md`, `docs/superpowers/specs/2026-10-14-quartz-q11b-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q11b-device-motion.png`, `docs/superpowers/screenshots/2026-10-14-q11b-wizard-plugin.png`
+- **修改类型**: 修改
+- **修改内容**: 评审 A 3 严重 6 重要 9 次要、B 1 严重 5 重要 13 次要，分四批修：点动改异步（界面线程上的点动驱动，途中照样能按停止；拆工位钩子先收在途点动）；设备窗口「停止」在宿主侧锁存（装配工位、精度体检、点动的下发一律拒，「解除停止」才放开、跨重装保留；停止顺带中止体检）；`device` / `axisMap` 非空就写（向导切种类不丢轴映射）；设备包装在途调用守卫与中毒、读位置预填 NaN、串按缓冲上界取；宿主核必需函数；下发被拒补发中止；途中掉就绪中止；映射项数上限；一台控制器只配一项；各轴各报状态、复位只复位报故障的轴；审计只写中文；文档、注释、译文、脚手架跟上。新裁定 Q11b-R10 / R11。变异 123 条全红；收尾闸门：全目标干净重建 0 警告 0 错误、全量两遍 3600 / 3600、译文已译 7915 / 未译 0、节点健康 nodes=8 PASS
+- **关联功能**: Q11b 运动插件（裁定 Q11b-R1–R11，ADR 0023）
+
+### 17:18 - Q11b 运动插件 T1–T5
+- **修改文件**: `src/03相机/MotionAbi.h`（新增）, `src/03相机/MotionPluginHost.h`（新增）, `src/03相机/MotionPluginHost.cpp`（新增）, `src/03相机/MotionDevice.h`（新增）, `src/03相机/MotionDevice.cpp`（新增）, `src/03相机/插件/假运动/`（新增：FakeMotion.cpp、CMakeLists.txt、quartz_motion_fake.json）, `CMakeLists.txt`, `src/00工程底座/Paths.h`, `src/00工程底座/Paths.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/01视觉内核/装配/AsmTypes.h`, `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmPluginMotion.h`（新增）, `src/01视觉内核/装配/AsmPluginMotion.cpp`（新增）, `src/01视觉内核/装配/AsmCreate.h`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/09界面/装配/AsmDashboardRows.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/DeviceMotionHooks.h`（新增）, `src/10应用/DeviceMotionHooks.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/11宿主/HostCore.cpp`, `src/tests/TestMotionDevice.cpp`（新增）, `src/tests/TestAsmPluginMotion.cpp`（新增）, `src/tests/TestAsmPluginAssembly.cpp`（新增）, `src/tests/TestDeviceMotionHooks.cpp`（新增）, `src/tests/TestAsmDef.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/AsmImageRig.h`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, `scripts/new_camera.ps1`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/SDK-插件.md`, `docs/adr/0023-motion-plugins-per-axis-c-abi.md`（新增）, `docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md`（新增）, `docs/superpowers/plans/2026-10-14-q11b-motion-plugins.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q11b-wizard-plugin.png`（新增）, `docs/superpowers/screenshots/2026-10-14-q11b-device-motion.png`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: T1 运动插件 C 边界（按轴下发不阻塞、读位置、合起来报状态、中止、复位）、宿主、设备包装、假运动插件（sim 4 轴 / sim8 8 轴、三个核验变体）、`Paths::pluginsMotion()`、三处加载；T2 方案顶层 `motion.devices`、装配器开 / 关运动设备；T3 运动输出种类 `plugin`（`motion.device` / `motion.axisMap`）、驱动 `AsmPluginMotion`（下发前看故障 / 就绪、等到位、被停 / 超时 / 故障 / 读不出都中止）、组合根接线、跨工位按「设备 + 轴」独占；T4 向导选运动插件与设备、改设置合并设备、看板脚注；T5 设备窗口「运动」页（各轴位置与状态、点动经装配工位中枢借用、停止顺带中止在跑的动作、复位故障、审计）与钩子。T6 已做文档、脚手架 `-Kind Motion`、译文、截图；整分支评审两份报告收到，修正在做。新增用例 33 条，全量 3589 / 3589
+- **关联功能**: Q11b 运动插件（裁定 Q11b-R1–R9，ADR 0023）
+
+### 15:40 - Q11a 运动输出适配器
+- **修改文件**: `src/01视觉内核/装配/AsmMotion.h`, `src/01视觉内核/装配/AsmTypes.h`, `src/01视觉内核/装配/AsmSimStage.h`, `src/01视觉内核/装配/AsmSimStage.cpp`, `src/01视觉内核/装配/AsmPlcMotion.h`, `src/01视觉内核/装配/AsmPlcMotion.cpp`, `src/01视觉内核/装配/AsmPlcPoller.h`, `src/01视觉内核/装配/AsmPlcPoller.cpp`, `src/01视觉内核/装配/AsmPlcCodec.h`, `src/01视觉内核/装配/AsmPlcCodec.cpp`, `src/01视觉内核/装配/AsmRobotDrive.h`, `src/01视觉内核/装配/AsmRobotDrive.cpp`, `src/01视觉内核/装配/AsmStageMotion.h`, `src/01视觉内核/装配/AsmStageMotion.cpp`, `src/01视觉内核/装配/AsmCyclicMap.h`（新增）, `src/01视觉内核/装配/AsmCyclicMap.cpp`（新增）, `src/01视觉内核/装配/AsmCyclicMotion.h`（新增）, `src/01视觉内核/装配/AsmCyclicMotion.cpp`（新增）, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/09界面/装配/AsmDashboardRows.cpp`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/10应用/AssemblyAssembler.h`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/CMakeLists.txt`, `src/tests/TestAsmCyclicMotion.cpp`（新增）, `src/tests/TestAsmMotionAdapters.cpp`（新增）, `src/tests/TestAsmMotion.cpp`, `src/tests/TestAsmRobotDrive.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0022-motion-adapter-contract-and-cyclic-exchange.md`（新增）, `docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md`（新增）, `docs/superpowers/plans/2026-10-14-q11a-motion-adapters.md`（新增）, `docs/superpowers/specs/2026-10-14-quartz-q11a-rulings.md`（新增）, `docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md`, `docs/superpowers/screenshots/2026-10-14-q11a-wizard-cyclic.png`（新增）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: T1 驱动自述 `driveInfo()`（种类、停止旗停不停得住）；仿真 / PLC 驱动记住构型、非 XYθ 拒虚拟接口（关掉 Q4 A-7）；`asmMotionOf` 唯一装配口。T2 `motion.pollMs`（1–1000，缺省 10）、PLC 截止改单调时钟、从站映像放不下映射区装配期拒、标定走位被停按 `bStopHalts` 说、PLC 被停说清撤请求不等于停轴。T3 新运动输出「周期交换」驱动：输出块（控制字 bit0 停止、序号、目标）+ 输入块（状态字、回显、故障码、实际位置），32 位浮点 / × 1000、字序可选，主站 / 从站都能跑。T4 `motion.kind = cyclic` 与 `motion.cyclic` 段、组合根接线。T5 向导目录与映射设置框、改设置合并 / 比较 / 审计、看板脚注。整分支评审（A 1 严重 5 重要 7 次要、B 1 严重 4 重要 8 次要）分四批全修或写成已知代价（取舍记录 §3）：约定补序号 0 / 上电规则、从站映像预置 {停止, 0}；停止位只和新序号一起清、停止 = 中止，停止位置着先单独清再等就绪（MC_Stop 掉就绪）；新序号避开悬着的序号；新指令写失败也置停止位；置停止位 / 撤请求的结果如实进报错、置不上时驱动自述临时改报停不住、PLC 超时优先；等待按片睡；F32 拒非规格化数、读当前拒状态字全 0；单笔字数与同通道映射区重叠（本工位 + 跨工位）装配期核；PLC 构造构型必填；PLC / 周期交换共用字读写通道记忆；界面用例走真实信号、换构型刷新说明、说明列实轴顺序；文档 / 175 行注释 / 译文统一。用例新增 50 条（含经周期交换跑全流程收敛：真 Modbus TCP、执行机构到位后重画虚拟场景）；变异 82 处全红（1 处变异写错改写、1 处存活改用例）。闸门：全目标干净重建 0 警告 0 错误；全量两遍 3556 / 3556；i18n 已译 7791 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS。
+- **关联功能**: Q11a 运动输出适配器（裁定 Q11a-R1–R8，ADR 0022）
+
+### 12:42 - Q10c 整分支评审修正与收尾
+- **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`, `src/01视觉内核/StationRunner.h`, `src/01视觉内核/StationRunner.cpp`, `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/10应用/AcqSequenceRunner.h`, `src/10应用/AcqSequenceRunner.cpp`, `src/10应用/FrameArrivalBoard.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/main.cpp`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/AcqSequenceListModel.h`, `src/09界面/设备页/AcqSequenceListModel.cpp`, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestAcqSequence.cpp`, `src/tests/TestAcqSequenceRunner.cpp`, `src/tests/TestAcqSequenceAsm.cpp`, `src/tests/TestAcqSequenceUi.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0021-acquisition-sequences-merlic-v2-per-shot.md`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/specs/2026-10-14-quartz-q10c-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-device-acq.png`, `docs/superpowers/screenshots/2026-10-14-q10c-wizard-acq.png`, `docs/superpowers/research/2026-10-14-q11-code-survey.md`（新增，下一段 Q11 的摸底）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 两位评审员（A 线 0 严重 3 重要 9 次要、B 线 1 严重 8 重要 11 次要）的意见逐条处理，见取舍记录 §3。要点：同一台相机拍下一张之前等前一张上膛的组（含记录工位）认领、等不到撤膛点名；回滚总预算 2 s、被停 / 关门 / 超预算每项只试一片、没回成的下一次执行前补写（设备还停在序列写的值才补）；线程上限按在途通道数累计、在同一把锁里起任务；连带放开的图报整次真正的原因；装配期核序列里的相机是本工位的、光源通道不超 IO 卡路数、图像名对不上进阶段板告警、只核现有拍照阶段；建好之后在向导里改序列能生效并进审计；精度体检按阶段走序列；向导第 1 步核序列可用、方案里没有的照实列出、设备窗口导入后候选跟着刷；导入被引用的序列有问题拒、动作进行中拒、一模一样不重装、重装失败退回再重装；MERLIC 写法（EasyParams 名换 SFNC 名、前缀写法只给 GenICam、IO 设备写成相机给提示）；Version 原样写回；参数集只读列出；新文件与修正行逐行补注释。修正轮自查又抓到一处：被引用序列的「导入前核问题」原来在方案副本上调导入，会多记一条审计、不覆盖时留下假审计——改成纯函数 acqImportProblems。用例新增 19 条、界面场景加 9 步；变异 43 处全红（三处起初存活，补 / 改用例后转红）。译文 7709 / 0、漏包 0。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3506 / 3506；i18n 已译 7709 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。台账与 `.tmp_test/q10c` 收尾删。
+- **关联功能**: Q10c 采集序列
+
+### 10:48 - Q10c-T5 收尾：译文、术语、ADR、截图
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0021-acquisition-sequences-merlic-v2-per-shot.md`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-wizard-acq.png`（新增）, `docs/superpowers/screenshots/2026-10-14-q10c-device-acq.png`（新增）, `src/01视觉内核/AcqSequence.cpp`, `src/10应用/AcqSequenceRunner.cpp`, `src/09界面/设备页/DeviceWindow.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 英文译文补 100 条（已译 7688、未译 0）；拼接用的中文标点「，」「；」「%1：%2」包进翻译调用（漏包 0 处）；设备窗口采集序列页的状态列直接带上第一条原因（原来只写「N 个问题」要悬停才看得到）；术语表加「采集序列 / 通道（采集序列）/ 屏障 / 参数集」；ADR 0021（序列存 MERLIC v2、按拍照阶段选、全部通道收手后才回滚、只用于并行软触发）；两个界面场景设了 QUARTZ_SHOT_DIR 就存截图（向导采集序列一行、设备窗口采集序列页）。全量 3487 / 3487
+- **关联功能**: Q10c 采集序列
+
+### 10:33 - Q10c-T4 采集序列的界面
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/09界面/装配/AsmWizardModel.h`, `src/09界面/装配/AsmWizardModel.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/设备页/AcqSequenceListModel.h`, `src/09界面/设备页/AcqSequenceListModel.cpp`（新增）, `src/09界面/设备页/DeviceWindow.h`, `src/09界面/设备页/DeviceWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAcqSequenceUi.cpp`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 向导第 1 步「采集序列」一行（相机同步下面）：拍照阶段下拉（按工段有的列：核心段拍目标 / 拍对象、复检、拾取、标定走位）+ 这一阶段的序列（基本 + 方案里的序列，有问题的灰并悬停说原因）+ 一句汇总（会让路，不撑宽）；硬触发同步时整行灰，用着序列时切硬触发同步被拒（裁定 Q10c-R7）。设备窗口新页「采集序列」：列表（名字、通道数、图像名、可用 / N 个问题，悬停看问题）+「导入 .seq 文件…」（名字取文件名、原样存进方案、重名问覆盖、一模一样不置脏、坏 JSON / 结构读不进点名不动方案；被装配工位引用着的导入后重装生效）。主程序接向导钩子（序列 → 问题）。用例：纯逻辑 4 条、界面场景 2 个（向导一行并进机器人请求场景、设备窗口导入新场景），变异 26 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R7 / R11）
+
+### 10:07 - Q10c-T3 采集序列接进装配
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmTypes.h`, `src/01视觉内核/装配/AsmTypes.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/AssemblyAssembler.h`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAcqSequenceAsm.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 装配定义加 acqSequences（拍照阶段 → 序列名，JSON 键 target / object / recheck / calib / pick，只写设了的，阶段写法认不得拒，硬触发同步下用序列 validate 拒）；拍照组请求带这一拍的序列名与图像名（= 位置名）；位置端口序列路径：一拍里序列名不一致 / 没装配整拍拒、只用于软触发相机工位，不预先上膛，执行序列时每张图戳之前只给取这张图的组上膛（含顺带上膛），被戳时刻取各自那张图，没拍到的图点名拒；序列里没有通道的相机按基本拍一张，图像名对不上取这条通道第一张；组合根装配期核引用的序列（在方案里且可用，点名阶段与原因），执行模板交端口。用例 4 条（含同一相机两个位置各取各的曝光 20 / 100、组合根拍目标经序列完成），变异 18 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R5 / R6 / R7 / R9 / R12）
+
+### 09:41 - Q10c-T2 采集序列执行器
+- **修改文件**: `src/10应用/AcqSequenceRunner.h`, `src/10应用/AcqSequenceRunner.cpp`, `src/10应用/FrameArrivalBoard.h`（新增）, `src/10应用/SolutionAssembler.h`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/CMakeLists.txt`, `src/tests/TestAcqSequenceRunner.cpp`（新增）, `src/tests/TestSolutionAssemblerAlign.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`
+- **修改类型**: 新增
+- **修改内容**: 执行器——每条通道一个任务（专用线程池，按通道数加线程上限，免得屏障上互等的通道排队死锁）；参数集开头写入、SetParameter / SetLight 先记原值再写（读不出退方案值，方案也没有就不改）、ExcludeFromRollback 不记；Delay 条件变量等到剩 16 ms 再让出 CPU 空转；Barrier 第 k 次配第 k 次；一条通道失败 / 被停 / 外部收场 / 整次截止放开全部等待、别的通道下一个动作前收手；全部通道收手之后才逐条逆序回滚（用例抓到：每条通道自己走完就回滚，光源通道会在相机拍之前关灯，设计 §4 已更正）；AcquireImage 先回调上膛、戳、等「帧时刻 ≥ 戳前时刻」（陈帧不收），逐张记戳前时刻与帧时刻。装配器加帧到达通知（取帧回调按值捕获 shared_ptr、扇出之后记，不捕获 this）；产线设备访问（控制锁 50 ms 一片、单台 triggerCameras 带戳前时刻、IO 光源）；执行模板 acqRunInputOf（序列 + 参数集 + 方案参数值）。用例 14 + 2 条，变异 26 条全红
+- **关联功能**: Q10c 采集序列（裁定 Q10c-R2 / R3 / R4 / R8）
+
+### 08:00 - Q10c-T1 采集序列模型与校验
+- **修改文件**: `src/01视觉内核/AcqSequence.h`, `src/01视觉内核/AcqSequence.cpp`（新增）, `src/01视觉内核/Solution.h`, `src/01视觉内核/Solution.cpp`, `src/03相机/CameraSpec.h`, `src/03相机/CameraSpec.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestAcqSequence.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md`, `docs/superpowers/plans/2026-10-14-q10c-acq-sequence.md`, `docs/superpowers/research/2026-10-14-q10c-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 采集序列（对齐 MERLIC 26.03 序列文件 v2.0：Lanes / Actions，AcquireImage / SetParameter / Delay / Barrier，加 Quartz 扩展 Io 通道与 SetLight）的读写往返——通道与动作里认不得的键拒（拼错的 ExcludeFromRollback 不悄悄回滚）、顶层 $schema 原样留、参数值照原类型写回；六类问题逐条点名全部列出（设备不在方案 / 同设备两通道 / 没动作、图像名空或重名 / IO 通道采图写参、结构与触发参数（含参数集里的）、参数集缺失、延时 0–10000 与亮度 0–1000 范围、屏障死锁：次数不等或模拟放行放不动）；方案新段 acquisition（只在非空时写，老方案存盘不变）；相机 paramSets（值的转换口径同 features，坏值点名到 paramSets.<集>.<参数>）。13 条用例（含 MERLIC 手册两份样例：两图像源那份原样读入；三通道那份原文缺一个逗号、是坏 JSON（原文读入点名拒），补上逗号后读入——评审 B-m9 更正），38 条变异全红
+- **关联功能**: Q10c 采集序列（设计裁定 Q10c-R1 / R2 / R5）
+
+### 07:05 - Q10b 评审修正与收尾
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AssemblyDef.h/.cpp`、`AsmMachine.h/.cpp`、`AsmTypes.cpp`, `src/01视觉内核/体检/PrecisionCheck.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`、`src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAlignPixel.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestAsmDef.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0020-*.md`（新）, `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`（新）、设计、计划, `docs/superpowers/screenshots/2026-10-14-q10b-*.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: T7 收尾：译文、术语（安装方式三种、手眼偏置、标定点在随动相机下的意思）、ADR 0020、截图两张（向导「安装」列、装配页位置表）。整分支评审两位（A 内核 0 严重 4 重要 5 次要；B 界面 1 严重 8 重要 11 次要）逐条核实后修：
+  随动相机的评价表第 1 / 5 行另算（眼在手上 P9 / P10 对调、随 XY 用 D± 起点像代 P11，A-I1）；向导第 3 步按安装方式认标定、对不上说要重标（B-S1 / A-I2）；随 XY 只用于 XYθ 且这台相机要有对象位置，装在转台面上却选随 XY 的求解当场拒（A-I3 / B-I5）；
+  机台示意随动相机的视野按这台相机最近一拍、没拍过说明（A-M1 / B-I7 / B-I8）；随动相机总写目标那份（A-M3）；全随动的标定组不预检求精（A-M5）；换模板 / 开关拾取时行跟相机的安装方式（B-I1）；装配页位置表加一行跟相机、单元格控件守滚轮（B-I2 / B-I3）；
+  第 3 步「全部开始」与走位同规则（B-I4）；标定点说明分两种相机（B-I6）；安装说明写同一高度与拍照位姿不归视觉（A-I4 / B-M1）；手眼标定行点名眼在手上的相机（B-M3）；报错叫法统一、D 直驱报错给出路、审计记改前那份、体检说法、旧注释与用例名（B-M2 / M4 / M5 / M6 / M8）；向导联动别的行时说一声（B-M11）。
+  标定文件回退缺口、随 XY 两个 Mark 的高度差写成已知代价（A-M2 / A-I4）。评审修正用例新增 6 条、改 9 处；变异 18 处全红（U8「安装下拉不守滚轮」起初存活——用例朝动不了的方向滚，改成向上滚后转红）。
+  取舍记录 `docs/superpowers/specs/2026-10-14-quartz-q10b-rulings.md`。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3449 / 3449（第一遍闸门撞见 Q2e 向导场景红——第 3 步判门一度改成「全部能标才放行」，退回「有一台能标就放行」后重跑两遍全绿）；i18n 已译 7576 / 未译 0 / 漏包 0（插件显示串未动）；节点健康 nodes=8 PASS（桌面图包 21.rar 解到临时目录、去掉一张 CRC 坏图、复制方案改路径）。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 05:28 - Q10b-T6 机台示意体检与界面
+- **修改文件**: `src/01视觉内核/装配/AsmMachine.cpp`、`AsmTypes.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmCreate.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmPositionTable.h/.cpp`, `src/tests/TestAsmFollowMount.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`、`TestPrecisionWiring.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 机台示意（裁定 Q10b-R9）：随动相机的 Mark 按拍照轴位换（相对此刻旋转中心再加 s⊙a）、视野按最近一次拍照时的轴位画，还没拍过按零位画并说明；取标定带安装方式。体检接线（R10）：适用性、拍 Mark、残差、视野四处取标定带安装方式，拍 Mark 的像素换平台按位置的相机安装。界面（R11）：向导第 1 步位置表加「安装」列（固定 / 随动 / 眼在手上，悬停说明装在哪、标定看什么），改一行同一台相机的别的行跟着换、行换相机跟那台相机、加行跟它那台相机；去掉工位级的安装按钮；第 3 步标定行按安装方式说来源（眼在手上用哪个位置、随 XY 九宫格与 D± 各用哪个、缺什么），手眼标定行说眼在手上怎么选；标定来源规则对外（asmCalibSourceIndex / asmCalibSourceDIndex），向导不再另抄一份。装配页位置表三项都能选、按相机联动。用例：机台示意（眼在手上的目标 Mark 落回世界、视野随拍照位姿、没拍过的说明）、体检（随动那份算有标定、Mark 不随平台、视野与残差、平台挪开后拍对象换出的平台坐标 5 µm 内）、向导模型联动与标定行、两个界面场景（装配页位置表联动与应用、向导「安装」列联动与窗口不撑宽）；旧用例三处翻锚点（随动不再灰、不再写 Q10 出处）。变异 23 处全红。全量 3445 / 3445（第一遍里「写库 ④ 按保留天数修剪」等修剪超时一次，单跑 9 / 9、重跑全量不再出现，与本次改动无关）。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 04:55 - Q10b-T5 随动仿真与端到端
+- **修改文件**: `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmFollowMount.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 图像级虚拟场景的相机带安装方式（不写在场景里，组合根按装配定义 setCameraMount）：随动相机的视野中心随旋转中心平移、眼在手上再绕它转，画目标框、对象块、料按此刻轴位（worldToPixelAt / camTurnDeg）；真标定出随动的真值（随 XY B = c − rc0；眼在手上 B、H、φ 带标定那一刻的转角）。组合根自动标定按位置的安装方式取（安装改了、旧的固定标定对不上就按真几何重写）、写的标定带安装方式。用例：步进夹具端到端——眼在手上（XYθ 与机械手）标定后全流程收敛（真实残差 1e-12 mm 级）、随 XY 同样；场景渲染器三种安装下世界点从任意位姿经真标定换回自身；图像级组合根全流程（相机1 随 XY、相机2 眼在手上，预置的固定标定被重写；先把平台挪开再跑，目标在非零位拍）收敛、真实残差 0.0003 mm / 0.0004°。变异 10 处全红（E5「目标框按零位画」起初存活——目标只在零位拍过，改成先挪平台后转红）。全量 3440 / 3440。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 04:35 - Q10b-T4 随动相机的标定流程
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmFollowMount.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 标定来源按安装方式（裁定 Q10b-R4）：固定照旧「标定点 > 对象」；随动 / 眼在手上看世界里固定的 Mark「标定点 > 目标 > 料」，随 XY 的 D± 另拍点号最小的对象（随平台走）；缺来源报配置错并说加什么。标定基准位跟随来源走同一规则。走位：随 XY 的相机 D± 两步拍对象、第 0 步同一拍另拍它一次作 D± 起点。求解：随动一律读回口径，读回运动经 followEquivalentWalk 换成等效走位、带 D± 起点交给读回九点拟合；随动不求精（走位不给它走、求解也不用）；结果的附带信息记安装方式，存标定带上。步进夹具的仿真相机能随轴走（随 XY 平移、眼在手上再转），真标定出随动真值。用例：来源规则、眼在手上 / 随 XY 两条步进夹具标定（H、B、φ 与真值吻合，世界里固定的 Mark 与随平台走的 Mark 从别的位姿换回 1 µm 内，随动不求精的拍照次数）、手造走位求解（读回口径、塞求精数据不变、缺 D± 起点报错）。变异 14 处全红（D2「料先于目标」起初存活，补「目标与料并存选目标」后转红）。全量 3436 / 3436。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 04:13 - Q10b-T3 随动安装接进装配定义
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibStore.h/.cpp`、`AsmCompute.h`、`AsmPipeline.cpp`、`AsmStepCore.cpp`、`AsmRuntime.cpp`, `src/tests/TestAsmFollowMount.cpp`（新）、`TestAsmDef.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 安装方式末尾追加「眼在手上」（JSON followRot），写法 / 文字公共化（asmMountKey / asmMountFromKey / mountText）；validate 解封随动：一台相机只能一种安装方式（点名相机与两个位置）、随动要 D 轴直接驱动。安装方式 → 换算相机安装（asmCamTypeOf / asmPlatformFor / asmCameraMount）。标定记录加 mount（只在随动时写，写法认不得按坏文件），calibFor 带安装方式、对不上当没标（缺省固定：漏传时随动相机报没标、不会错换算）。换算输入 AsmPointIn 带相机安装，像素换世界逐点按它换；料坐标、标定指纹 / 料指纹按位置的安装方式取标定（指纹不另加字段，设计同步改）。旧用例「随动 Q1 拒绝」翻成解封。用例 7 条；变异 19 处全红。全量 3432 / 3432。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 03:55 - Q10b-T1/T2 随动换算与标定数学
+- **修改文件**: `src/01视觉内核/对位/数学/AlignTypes.h`、`AlignPixelToPlatform.h/.cpp`、`AlignCalib.h/.cpp`, `src/tests/TestAlignPixel.cpp`、`TestAlignCalib.cpp`, `docs/superpowers/research/2026-10-14-q10b-code-survey.md`（新）、`docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md`（新）、`docs/superpowers/plans/2026-10-14-q10b-follow-mount.md`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q10b 开工：摸底、设计（R1–R11）、计划入库。T1 换算：相机安装末尾追加 ShareXY（随 XY）/ ShareXYD（眼在手上），像素换平台与反算都认——随动不减拍照平移（P = B + H(u − m)），眼在手上再乘相机转角 θc = s_D·(a_d − Q_d)、角度加 θc；固定相机逐位不变。T2 标定：等效走位换算 followEquivalentWalk 把读回的平台运动换成「固定相机看随平台走的 Mark」（眼在手上 θ′ = −θ、δ′ = −R(−θ)δ；随 XY 九宫格 θ′ = 0、δ′ = −δ，D± 看随平台走的 Mark、平移残量抵掉），读回九点拟合加 D± 起点像点参数；numpy 先复算两种安装连带抖动都精确解回。用例：几何真值合成两种安装 × 两种 D 轴向 × 有无抖动，标定后世界里固定的 Mark 从任一位姿换回同一点（1e-6 mm），换算与反算往返、等效走位逐项；变异 13 处全红。全量 3425 / 3425。
+- **关联功能**: Q10b 随动安装与眼在手上（路线 Q10）
+
+### 03:06 - Q10a 评审修正与收尾
+- **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`、`AssemblerPositionPort.cpp`、`PrecisionWiring.cpp`、`main.cpp`, `src/03相机/AcquisitionWorker.h/.cpp`、`插件/假相机/FakeCamera.cpp`, `src/01视觉内核/Solution.cpp`、`装配/AsmCreate.cpp`、`AssemblyDef.cpp`、`AsmStepCore.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboard.cpp`、`AsmDashboardRows.h/.cpp`、`AsmBoardRows.cpp`, `src/09界面/设备页/StationBindingModel.h/.cpp`、`DeviceWindow.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/` 下 Q10a 相关 13 个用例文件, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0019-*.md`（新）, `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`（新）、设计、计划, `docs/reference/q10a-capture-bench.md`, `docs/superpowers/screenshots/2026-10-14-q10a-*.png`（新）
+- **修改类型**: 新增 / 修改
+- **修改内容**: T7 收尾：译文（界面 + 插件显示串）、术语（相机同步、并行软触发、硬触发同步、出帧时延、拍照偏差、整拍耗时、同步线复位）、ADR 0019、截图三张。整分支评审两位（A 内核与并发 1 严重 6 重要 16 次要；B 界面与文档 1 严重 10 重要 11 次要）逐条核实后修：
+  同步线两次脉冲之间等线复位（脉宽 + 1 ms，R10）；硬触发同步上膛前等线上相机的在途帧（R11）、帧早于被戳记 0；硬触发同步一拍进控制锁、锁里逐台预检（fireSyncLine，R12）；文件来源的硬触发同步工位绑定校验照收（R13）；
+  设备窗口硬触发同步一格只有它自己、说明列与编辑器说明带同步线（R14）；触发线程装崩溃守卫、名单超线程上限自动调大、放行闸的同步对象共享持有；失败位置也带被戳时刻、文件来源记被戳时刻；
+  装配设置审计带相机同步、软触发残值不算改动、sync.mode 认 soft；假相机停取流不丢通知、两个时间参数有描述；体检说明补硬触发同步；
+  向导知道 IO 卡输出路数（组合根给）后线号框收上限、越界当场拒、第 1 步原因行核设备与线号，同步线记忆，挪到安装方式之后，叫法统一成「并行软触发」；
+  看板拍照一行数位置、取最近跑过的拍照节点、没戳出相机也说，换工位清；阶段板子步不写第 0 轮、卡片尾行只留偏差。采集线程加「刚取空」用例钩子守门铃不变式。
+  评审修正用例新增 20 条左右、改 6 处；变异 22 处全红（门铃一处起初存活，加钩子后转红）。Release 基准重跑核数字。取舍记录 `docs/superpowers/specs/2026-10-13-quartz-q10a-rulings.md`。全量 两遍 3422 / 3422。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 01:40 - Q10a-T6 相机同步与节拍界面
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.h/.cpp`, `src/09界面/设备页/DeviceWindow.cpp`、`StationBindingModel.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmDashboardRows.cpp`、`TestDeviceModels.cpp`、`TestAsmUi.cpp`、`TestAsmTools.cpp`、`AsmTestSupport.h`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 向导第 1 步加「相机同步」一行：软触发并行（缺省）/ IO 硬触发同步（方案里没有 IO 设备时灰、说去设备窗口 IO 页加），选了硬触发同步才露设备 / 输出线 / 脉宽三格，改了就进草稿（设备不在方案、线号负、脉宽越界拒并说原因；切回软触发三格的值留着）；组合根给向导 IO 设备名。看板加「拍照」一行（追踪里最新一次带子步的拍照：台数、最慢出帧、偏差，没出帧的另说）。设备窗口触发模式下拉认得硬触发同步（本来就是它时列出「硬触发同步（装配向导里改）」，不然应用绑定表会把它改成连续；列哪几项抽成纯函数 bindingModeChoices）。检查器场景拍目标带出帧时延，真阶段板拍目标卡片显示逐位置出帧与偏差；场景端口设了时延就等到最晚那帧才回（整拍不再比出帧短）。用例：向导模型、看板一行、绑定表、下拉选项 4 条 + 三个界面场景的检查；变异 13 处全红。全量 3407 / 3407。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 01:13 - Q10a-T5 满载基准与取帧唤醒
+- **修改文件**: `src/03相机/AcquisitionWorker.h/.cpp`、`PluginCamera.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/tests/TestIoAssembly.cpp`、`TestAcquisitionWorker.cpp`、`TestStationRunnerRequest.cpp`, `docs/reference/q10a-capture-bench.md`（新）、`q1-assembly-bench.md`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: T5 满载基准做成跳过型用例 Q10a-T5（--no-skip、Release 作数）：1 / 4 / 8 / 16 台假相机经装配器 + 位置端口的真取帧链路背靠背拍，报串行戳 / 并行戳 / 硬触发同步三种的整拍、最慢出帧、偏差、尾巴（最后一帧到主机 → 一拍返回）与块池借不到、丢帧；帧尺寸与曝光传输延时可由环境变量改；硬触发同步的假线触发调用记 0（一个脉冲同时到全部相机，原来逐台 1 ms 量出来跟串行一样）。初跑撞见 16 台时 8–13 ms 的尾巴（8 台约 1 ms、换小帧不变）：根因 ① 插件相机采集线程用 1 ms 精确定时器轮询，Qt 在 Windows 上的精确定时器靠 timeSetEvent、一个进程只有 16 个名额（实测），超了静默退回 10–15.6 ms 一跳；② 软触发工位空闲 msleep(5)。T5b（裁定 Q10a-R9）改成事件唤醒：插件回调推完 SPSC 敲门铃（AcquisitionWorker::ring，合并排空、排空开头先清标志），定时器降为 50 ms 粗定时兜底与喂狗；门铃只在插件产帧期间登记（startGrab 开插件前登记、stopGrab 停插件后摘）；工位空闲改成在请求锁上等上膛（m_condArmed，上膛 / 停机叫醒，最多 5 ms）——落实 Q1 基准报告的建议。红用例两条（占满多媒体定时器后取帧均值 11.8 → <2 ms；空闲工位推帧到认领 2.8 → 0.13 ms），变异 5 处全红。Release 修后：快相机 16 台并行整拍 15.6 → 4.2 ms，5 MP 16 台并行 31.3 → 26.2 ms，Q1 基准 ④ 2.9 → 0.9 ms；验收定数写进报告。全量 3403 / 3403。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+## [2026-10-13]
+
+### 13:24 - Q10a-T4 硬触发同步
+- **修改文件**: `src/01视觉内核/Station.h/.cpp`、`Solution.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmTrunk.h/.cpp`、`AsmSlots.cpp`、`AsmCreate.cpp`, `src/10应用/SolutionAssembler.h/.cpp`、`AssemblerPositionPort.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/TriggerModeText.h`, `src/tests/TestDeviceConfig.cpp`、`TestTriggerWiring.cpp`、`TestIoAssembly.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`、`docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新触发模式 HwSync（JSON HardwareSync，末尾追加）：工位侧同软触发（等上膛、带超时等上膛之后的第一帧），相机侧同硬触发（触发源 = 相机的触发线），谁来按那一下 = 视觉的 IO 输出打脉冲——工位 trigger.syncDevice / syncLine / syncPulseMs 只在这个模式读写、非法拒绝；工位的手动触发 = 打脉冲；软触发它拒；装配期核同步线（设备装配了、线号在输出路数内），方案绑定校验核设备在 io.devices。装配器 pulseSyncLine（缺省调 IO 设备的 pulseOutput，用例可换成假线）。位置端口：硬触发同步的组按「设备 + 输出线」去重，全部上膛之后每根线打一个脉冲（被戳时刻 = 打脉冲那一刻），打不出去这根线上的组全部撤膛按没在采集报、点名设备与线号。装配定义加 sync 段（只在开着时写；mode 只认 io；设备 / 线号 / 脉宽校验），改设置时位置工位与记录工位按它切换（关掉回软触发、同步线设置清掉），「设置相同」比它。设计 / 计划按实施改定：触发线程用装配器自带的专用线程池；满载基准做成跳过型用例。用例 6 条；变异 19 处全红；全量 3401 / 3401。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 13:01 - Q10a-T3 端口并行戳与拍照节拍
+- **修改文件**: `src/10应用/AssemblerPositionPort.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`、`AsmToolsSteps.cpp`, `src/09界面/装配/AsmBoardRows.h/.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmTools.cpp`、`TestAsmBoardRows.cpp`、`TestSolutionAssemblerAlign.cpp`
+- **修改类型**: 修改
+- **修改内容**: 位置端口一拍的相机按相机去重后一次 triggerCameras（控制锁拿一次、并行戳），锁忙照旧 50 ms 一片整批再试，超过锁等待按掉线、停止 / 关门按中止整批报；留 bSerialTrigger（逐台串行，只给基准程序比对）。PosResult 加 nTrigUs（相机被戳的时刻）。拍照工步：AsmCaptureResult 记逐位置被戳时刻与出帧时延（帧到达 − 被戳；没帧 −1）、一拍偏差（帧时刻最晚 − 最早）、整拍耗时；输出 latencyMs / skewMs / shotMs，逐位置一条追踪子步（起点 = 被戳、时长 = 时延）；阶段板拍照卡片在 Mark 行之后加「出帧 位置 x ms · …」「偏差 · 整拍」两行。用例 3 条（场景端口可设逐工位时延）；变异 7 处全红；全量 3395 / 3395。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 12:44 - Q10a-T2 并行软触发
+- **修改文件**: `src/10应用/SolutionAssembler.h/.cpp`, `src/tests/TestSolutionAssemblerAlign.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 装配器加 triggerCameras：一拍多台相机控制锁只拿一次，锁里逐台做原 triggerCamera 的预检（抽成 triggerableLocked 两处共用），通过的交给专用触发线程池（线程常驻、不过期）同时戳——全部任务就位再一起放行、全部戳完才放锁；只有一台时在调用线程戳。逐台交回成败、戳前时刻与原因。用例 3 条：8 台每台触发调用阻塞 20 ms，并行时戳前时刻散布 < 20 ms、整个调用 < 100 ms（串行要 ≥ 160 ms），8 个工位都拿到帧；预检不过的相机（没有、工位是连续模式）单独失败说原因、别的照戳；与断线重连并发不崩不死锁、每次都有确定结果。变异 3 处全红（逐台串行、预检原因不写、不记戳前时刻）；全量 3392 / 3392。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 12:44 - Q10a-T1 假相机的时间模型
+- **修改文件**: `src/03相机/插件/假相机/FakeCamera.cpp`, `src/tests/TestPluginCamera.cpp`, `docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md`（新增）, `docs/superpowers/plans/2026-10-13-q10a-sync-capture.md`（新增）, `docs/superpowers/research/2026-10-13-q10-code-survey.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q10a 开工（设计 R1–R8、计划 T1–T7、摸底入库）。假相机插件加两个参数（缺省 0 = 原行为）：SimTriggerCallUs = 软触发调用本身阻塞多久（模拟 GigE 软触发一次往返）；SimFrameDelayUs > 0 = 软触发只登记、马上返回，由延时产帧线程在这么久之后产帧（模拟曝光 + 传输），取流时不许改（两个生产者），停取流时没产的作废、重起取流也不会补出来。等待用「大头睡、最后 2 ms 自旋」，免得 1 ms 级的模拟时长被计时器粒度睡成十几毫秒。用例 2 条；变异 4 处全红（触发调用不阻塞、延时照同步产、停取流不清登记、取流时也能改延时）；全量 3392 / 3392。
+- **关联功能**: Q10a 多相机同步采集与节拍（路线 Q10）
+
+### 12:05 - Q9c 评审修正第 2 批与收尾
+- **修改文件**: `src/09界面/装配/AsmInspector.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`、`AsmDashboard.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardModel.cpp`、`AsmWizardPage.h/.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmRuntime.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-…md`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`2026-10-13-quartz-q9c-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-pick-teach.png`
+- **修改类型**: 修改 / 新增
+- **修改内容**: 整分支评审 B 线界面项（逐条见取舍记录 §3）。严重 B-S1：检查器示教槽表关分槽缩行时不再在选中变化里重入改表（只摆按钮、填表挡信号、行数变了上膛作废）；B-S2：抓取位来源是当前位姿时阶段板 / 向导的「记抓取位」灰、说停在抓取位直接示教。重要 B-I1：建好之后会删位置工位的模板 / 拾取切换先上膛、点名删哪些、3 秒作废；B-I2：向导第 4 步示教一行加「拾取」、挪到试跑上面。次要：检查器清槽 / EWMA 清零带上膛时的品种（运行时清零先认品种：新品种没学过原来直接回「清了」）；不分槽时旧槽列出来能清（清那一行的槽号）；机器人请求说明 1–9 / GRIP；芯片悬停；看板引导量标题按模板；空列按阶段说为什么空、没复检不摆阶段 4「＋」；只拾取统一叫法；料2 跟料1 同相机、滑块不删料、行记忆作废；另建一个清示教提示；组合根两份记抓取位钩子合一。用例新增 4 条、7 个界面场景加判据；变异 22 处全红（U20 起初「存活」是编译失败跑了上一条的程序：build.py 不以 rc 退出，已修，锚点改整行后转红）。文档：术语表、ADR 0018 Consequences、设计 §3.4 / §4 / §5、取舍记录（R21 a_d 不折叠、R22 A 面一颗按钮）；译文 50 条；截图重拍向导第 4 步。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3387 / 3387；i18n 已译 7512 / 未译 0 / 漏包 0（插件 1844 / 0）；节点健康 nodes=8 PASS。Q9c 全部完成。
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 10:52 - Q9c 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmPick.h/.cpp`、`AsmReplay.h/.cpp`、`AsmToolsPick.cpp`、`AsmRuntime.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmRobotProtocol.h`、`AsmStepCore.cpp`、`AsmVars.cpp`, `src/tests/TestAsmPick.cpp`、`TestAsmPickSection.cpp`、`TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 线全部与 B-S2 内核侧（逐条决定见台账 review-decisions.md）。严重 A-S1：拍料在读轴位那一步就失败时，这个用途已有的 Mark 一律记无效（顺带堵住全流程拍目标读轴失败后闭环拿旧目标真走平台）；拾取求解只认本轮「拍照定位·料」判成的。重要 A-I1：动作 8 的料偏差改成输出版（乘轴向，同计算的产品偏差 P），结果表与引擎变量的最近一次同口径；A-I2：远程记抓取位——PLC 命令字 9、机器人 GRIP / 9（中枢借 → 读 → 写 → 还，回复带记下的位姿），「先记抓取位」单独错误码 18。次要：示教记料位置与它那份标定的指纹、拾取时对不上要重新示教（老数据不核）；EWMA 的标定指纹不算料；判定顺序间距 → 转角 → 偏移；拾取段 JSON 必填项缺了算这一段读坏；记抓取位要有拾取段、当前位姿示教不收非有限数；示教一次（不论来源）就清掉记下的抓取位（B-S2）；注释与字段显示名。用例 14 条新增、旧用例改 5 处；变异 20 处全红（M4a / M4b 缺键被下游检查顶替、M5b 拍料先失败，补用例后转红）；全量 3383 / 3383。
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 09:59 - Q9c-T7 译文、术语、ADR 0018、截图
+- **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0018-template-core-plus-pick-section-and-pick-math.md`（新增）, `docs/superpowers/screenshots/2026-10-13-q9c-wizard-place-pick.png`、`-wizard-pick-teach.png`、`-board-pick.png`（新增）, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 译文：界面新串 129 条、插件显示串 32 条（料 = part、拾取 = Pick、拾取示教 = Pick teach、记抓取位 = Record grip、抓取位姿 = grip pose、料偏差 = part deviation、槽 = slot）。术语表：工艺模板改写为「核心三选一 + 拾取段 / 复检段」，新增引导对位、贴装、只拾取、拾取段、料、拾取示教、拾取、记抓取位、料坐标系、朝向分槽，可选工段 / 动作 / 拍照阶段补拾取。ADR 0018：模板 = 核心三选一 + 拾取段叠加、新用途料、动作 7 / 8 末尾追加、拾取在以旋转中心为原点的平台坐标里算（刚体、吸嘴偏心无误差）、分槽不回落、抓取位两种来源、界面就地做；向前不兼容、一盘一颗。截图三张（向导第 1 步贴装 + 拾取、第 4 步示教、阶段板拾取行），场景里设 QUARTZ_SHOT_DIR 才存。闸门：全目标干净重建 0 警告 0 错误；全量两遍 3369 / 3369；i18n 已译 7472 / 未译 0 / 漏包 0（插件显示串 1844 / 0）；节点健康 nodes=8 PASS
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 09:27 - Q9c-T6b 阶段板拾取行与示教槽表
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmInspector.h/.cpp`、`AsmBoardRows.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.cpp`、`AssemblyHooks.h`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmMachine.cpp`, `src/10应用/main.cpp`、`PrecisionWiring.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmTrigger.cpp`、`TestPrecisionWiring.cpp`、`TestAsmMachine.cpp`
+- **修改类型**: 修改
+- **修改内容**: 阶段板：有拾取段时动作条下面多一行（记抓取位 / 拾取示教 / 拾取 + 抓取位一句话；动作条已满，另起一行只加高度），「记抓取位」同动作按钮的条件（中枢借得到）、灰着说原因（钩子 fnRecordGrip，组合根与向导第 4 步同一条路）；主干说明按模板名（原来写死「引导贴装」）；认门按全部段的规格（裁定 Q9c-R11：拾取门原来认不出、会画上时间轴）；拍料卡逐个料 Mark（写「Mark k」）、拾取求解卡写抓取位姿与槽、料偏差、抓取位与示教；「最近结果」里拾取的偏差叫料偏差。位置表：用途「料」有拾取段才列、点号框按种类换范围（标定点 0 / 料 1–2 / 目标对象 1–8，种类变了重给点号）、摘要不数料、加一行不把料当对象配对（原来【二值】）、只拾取时加料再加标定点。检查器：拍料 / 拾取求解的说明与拍料附加内容；拾取求解页的示教槽表（不分槽一行、分槽四行说朝向；时刻、抓取位姿、料坐标系与间距），选一槽「清这一槽」点两下确认（换一槽作废），经 fnClearPickSlot 认品种、清、落盘、记审计（运行时 clearPickSlot 加品种核对，同 EWMA 清零）。看板：只拾取的单次触发发「拾取」、引导量取料偏差、运动输出取抓取位姿不算增量（UVW 照逆解）。体检：料位置的诊断拍按「拾取」下发拍照阶段（裁定 Q9c-R17，原来按【二值】当拍对象）。机台示意：料相机的视野列出料位置（按料读的那份标定，裁定 Q9c-R16）。台架可开拾取段（相机3 当料盘相机）。用例：界面场景 2 个（boardpick、inspectorpick）+ tablecalib 补 3 处、纯函数 4 条、体检 1 条、机台 1 条、清槽认品种补 1 处；变异 40 处全红（N3「换槽不作废上膛」起初存活：换到没示教的槽时按钮变灰顺手复原了上膛，补槽 1 也示教后转红；中途被叫停那次源码停在 N3，已按清单还原重编）；全量 3369 / 3369
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 08:06 - Q9c-T6b 暂停（未提交）
+- **修改文件**: `src/09界面/装配/AsmStageBoard.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmInspector.h/.cpp`、`AsmBoardRows.h/.cpp`、`AsmInspectorRows.h/.cpp`、`AsmDashboardRows.h/.cpp`、`AsmDashboard.cpp`、`AssemblyHooks.h`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/10应用/main.cpp`、`PrecisionWiring.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestAsmDashboardRows.cpp`、`TestAsmTrigger.cpp`、`TestPrecisionWiring.cpp`
+- **修改类型**: 修改（工作区，未提交）
+- **修改内容**: 用户「暂停所有计划保存进度」。T6b 补丁已打：阶段板拾取行（记抓取位 / 拾取示教 / 拾取 + 抓取位一句话）、主干说明按模板名、认门按全部段；位置表用途「料」、点号按种类、摘要不数料、加一行不把料当对象；检查器拾取求解页示教槽表与「清这一槽」（点两下、认品种、记审计；运行时 clearPickSlot 加品种核对）；看板只拾取发「拾取」、引导量 / 运动输出取拾取那份；体检料位置按「拾取」拍。构建 0 警告，相关用例 21 条全绿；变异 38 处跑完 34 处全红，N3–N6 没跑（被打断的 N3 源码已还原，程序待重编）。T6c 机台示意脚本未打。下一步见 HANDOFF.md Q9c 节
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 07:44 - Q9c-T6a 向导选模板与只拾取
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`, `src/10应用/main.cpp`, `src/tests/TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 向导第 1 步的模板芯片放开（裁定 Q9c-R1）：引导对位 / 贴装二选一（最后一个核心弹不起），拾取叠加；两个核心都弹起 = 只拾取（拾取关不掉、复检灰掉说原因），目标 / 对象行收进记忆、换回来原样还；按下拾取加一行「料1」（挑没用过的相机），关掉收进记忆、再开还用户那份。位置表用途下拉有拾取段才列「料」、点号框 1–2；第 2 步闭环只在引导对位能改；第 3 步只拍料的相机按标定点标（行名「相机 · 料」）；第 4 步试跑按模板（只拾取发「拾取」），有拾取段时多一行「记抓取位 → 拾取示教」（发 7、等完成，组合根钩子 fnRecordGrip 经中枢借 → 读 → 写 → 还）。建工位：`asmTemplateText` 模板一句话；改设置合并模板、比较拾取段与模板（只改它们的提交原来被当成没改）；设置审计带模板与三段。旧用例「贴装 / 拾取灰、写 Q9」按新口径改。用例 7 条 + 改 1 条；变异 28 处——两处存活（料行关了再开还用户那份、直接进只拾取也记成按着拾取）补用例后全红；全量 3362 / 3362
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 07:01 - Q9c-T5 拾取的仿真
+- **修改文件**: `src/01视觉内核/装配/AsmSceneRenderer.h/.cpp`, `src/tests/TestAsmPickSim.cpp`（新增）、`AsmTestSupport.h`、`AsmImageRig.h`、`CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 图像级渲染器加料盘（场景 JSON `trayParts`：料盘相机、料的位姿、顶面 Mark 在料坐标里的位置；料坐标 = 放好时的世界坐标，底面 Mark 就是目标点）——料盘相机的图里画顶面 Mark、参考图 ref_tray_k；`graspTray(a)` 按 H0 = F(a)⁻¹ ∘ 料位姿把抓到手里的放偏量换成 partError、料从料盘上消失；`setTrayPose` 换一颗料；只拾取的场景（没有点、有料盘）也能读。步进场景加 `grasp`（抓走后那一点随平台走）；图像级夹具可开拾取（料盘相机、两个料位置、开拾取段）。用例 5 条：步进端到端两组（XYθ 引导 + 拾取、机械手贴装 + 拾取：示教 → 换料 → 拾取 → 抓 → 上看拍对象 → 拍目标 → 计算 → 放，抓到手里的相对位姿与示教时差 < 1e-6 mm、放好残差 < 5 µm / 0.005°）、渲染器料盘（JSON、graspTray 与步进模型一致、换料、坏场景拒）、图像级端到端（两点：料盘相机找料 → 拾取 → 抓 → 上看 + 下看放好，10 µm / 0.02° 内；料盘空了拾取回 NG）。单点开环放角度只到 0.18°（一颗 60 px 小 Mark 定角，现有图像级用例对单点也只给 0.1° 且是闭环）——改两点。变异 14 处全红；全量 3355 / 3355
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 06:42 - Q9c-T4 拾取回复与记抓取位
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`、`AsmRuntime.h/.cpp`、`AsmRobotListener.cpp`、`AsmToolsPick.cpp`, `src/tests/TestAsmTrigger.cpp`、`TestAsmPickSection.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 中枢：动作 8 的抓取位姿与实轴取拾取求解、偏差 = 料相对示教（PLC 结果块、机器人 OK 的 {x}{y}{rz} / {dx}{dy}{dd}、A 面「最近一次」都走现成的三组字）；「必须给出位姿 / 实轴」两道核对加上拾取并点名拾取求解；示教回 OK、结果块写零。机器人请求认 PICK / TEACH / PICKTEACH 与 7 / 8（报错文字列全）。记抓取位：中枢借（动作在跑 / 已借出拒）→ 读运动输出 → 运行时写进引擎变量当场落盘、记审计「记抓取位/工位/品种」→ 一定还（读失败也还）；非有限数不记。清示教槽：越界拒、空槽不落盘不审计、有示教的清掉落盘记审计。示教记审计「拾取示教/工位/品种/槽k」（改前 → 改后：料坐标系 + 抓取位）。用例 7 条，变异 20 处全红；全量 3350 / 3350
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 06:05 - Q9c-T3 拾取段打通
+- **修改文件**: `src/01视觉内核/装配/AsmToolsPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`AsmTrunk.h/.cpp`、`AsmToolsAction.cpp`、`AsmToolsSteps.cpp`、`AsmStepCore.h/.cpp`、`AsmToolsSlot.cpp`、`AsmVars.h/.cpp`、`AsmPipeline.h`、`AsmReplay.h/.cpp`、`AsmToolRegistry.cpp`、`AssemblyDef.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPickSection.cpp`（新增）、`AsmTestSupport.h`、`TestAsmDef.cpp`、`TestAsmEngine.cpp`、`TestAsmTrigger.cpp`、`TestAsmTrunk.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 主干拾取段（门·拾取 → 拍照定位·料 → 拾取求解，阶段 2，排在标定段之后：没开拾取的老方案逐节点不变）；动作 7 拾取示教 / 8 拾取（上限 kAsmMaxAction 一处定：actionFromInt、头节点参数枚举、主干清单的动作循环共用——原来循环写死到标定，拾取段的动作清单会是空的、中枢不核它）；拍照阶段「拾取」（算来料、开来料预检门，卡槽阶段枚举 0–4 也走上限常量；只记录卡槽的阶段判断同样认它）；拍照工步认料（原来「不是对象就是目标」，料会被当目标拍、写进目标表），拍料写进新的料表 mapParts（原来「不是目标就是对象」写进对象表、污染下一次计算）。拾取求解工步：料坐标系（按 Mark 序号取料 Mark → 按相机生产用途取标定 → 镜像标定时单 Mark 角度先取反 → 平台坐标 + s⊙a）；示教两种抓取位来源（当前位姿 / 记下的抓取位，用掉就清）写当前朝向那一槽；拾取选槽、没示教报 17 点名槽与朝向（不回落 0 槽）、求解 + 判定（超了判 NG、照样写出位姿与最近一次拾取）、实轴同运动输出（增量从拍料时的轴位起算）；只在动作 7 / 8 里跑；拾取能用上次输入重放（示教那一支不重放），在线与重放同一套输出字段（含料坐标系、槽、判定超了没有）。引擎变量加料表 parts 与拾取段 pick（示教槽、记下的抓取位、最近一次拾取；空不写，读坏只丢这一段并告警）。拾取段要 D 轴直接驱动（直线驱动的 D 是行程）。步进夹具加改定义的钩子。老用例 4 条按新上限改口径（9 才是未知命令、头节点跑在 8 个动作里、段 × 动作表 7 × 9）。用例 13 条，变异 38 处全红（「判定超了算成功」起初存活：补在线超限用例后转红；「重放用 0 槽」先补槽 1 的重放用例）；全量 3343 / 3343（第一遍 7 条无头用例红：quartz.exe 增量链接混进旧布局的库成员、无头启动即段错误——删全部 .ilk 重链后全过，变异脚本改成每次构建前删全部 .ilk）
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 05:27 - Q9c-T2 用途「料」与三种模板
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.cpp`、`AsmCalibStore.cpp`、`AsmTrunk.cpp`、`AsmTriggerHub.cpp`、`AsmCreate.cpp`, `src/09界面/装配/AsmDashboardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmTrunk.cpp`、`TestAsmCreate.cpp`、`TestTemplateEntries.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 定义层。用途「料」（AsmRole::Part = 3：料盘里待抓零件的 Mark，世界里固定；点号 = 料 Mark 序号 1–2，不配对，points() 与配对校验都不数它）；工艺模板三种（guidePlace 引导对位 / place 贴装（不生成闭环，「全流程」原因照实说放下后拍不到）/ pick 只拾取（只有标定段与拾取段，动作 1–5 不可发并点名））与拾取段开关 sections.pick（只在开着时写），hasCore / hasLoop / hasRecheck / hasPick 四问统一各段在不在（主干、动作、卡槽阶段 4、中枢要残差、看板 EWMA 都改问它）；校验：只拾取不许有目标 / 对象、引导 / 贴装要有、有拾取段才许有料、料至多 2 个且序号 1 起不重、料挂贴后质检拒；标定：料与标定点同一规则读那份标定，只拍料（无对象）的相机存目标那份（原来得空表、「存标定」一份不写也不报错），有对象的相机料读对象那份、不多存；点号伴：料给第一个没用的 Mark 序号，目标 / 对象的点号不再把料的序号算进最大点号；审计写「名(相机,料,MarkN)」；模板制作清单料写「料 · MarkN」。用例 11 条，变异 32 处全红；全量 3330 / 3330
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 05:01 - Q9c-T1 拾取数学
+- **修改文件**: `src/01视觉内核/装配/AsmPick.h/.cpp`（新增）、`AsmTypes.h/.cpp`、`CMakeLists.txt`, `src/tests/TestAsmPick.cpp`（新增）、`src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md`、`docs/superpowers/plans/2026-10-13-q9c-pick-place.md`、`docs/superpowers/research/2026-10-13-q9c-code-survey.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: Q9c（拾取 / 贴装）开工：设计（R1–R20）、计划（T1–T7）、摸底两份入库，附录 A 是拾取口径的 numpy 复算（在以旋转中心为原点的平台坐标里，BV S-PK-01 的 Mark 坐标系偏移式就是刚体运动，吸嘴偏心 0 / 5 / 5 mm、料转 10° / −23° / 175° 误差 1e-14 mm；旋转中心不在原点照搬会差到 27.8 mm——设计初稿「BV 有 |t|·Δθ 误差」据此更正）。T1 拾取纯函数：料 Mark 绝对坐标（imageToPlatform 输出 + s⊙a）、料坐标系（一个带角度 / 两个连线，间距 < 1 µm 拒）、朝向分槽（平台坐标 [k·90° − 45°, k·90° + 45°)）、拾取求解（K_t = M' + R(Δθ)(s⊙K_xy − M_b)，Δθ 折叠到 [−180°, 180°)，三项判定：相对示教的平移、转角、两 Mark 间距差，0 = 不查，判 NG 前先写出结果）；错误码 17「拾取没示教」。用例 7 条（真值来自世界模型），变异 26 处全红（「只在成功时写出」起初存活：判 NG 前一次调用已写过同值——清零后转红）；全量 3319 / 3319
+- **关联功能**: Q9c 拾取 / 贴装引导（路线 Q9）
+
+### 04:19 - Q9b 收尾：译文、取舍记录与闸门
+- **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q9b-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正两批新增 / 改动的界面串英文译文 20 条（内核报错 4、向导与位置表 10、体检 4、组合根 1、体检页 1；整句作键，旧的短前缀不再认错改过的长句）；取舍记录入库（裁定 R1–R15、各 Task 记录、两份评审要点与处置）；交接改成 Q9b 全部完成。闸门：全目标干净重建 0 警告 0 错误；全量两遍 3312 / 3312；i18n 已译 7348 / 未译 0 / 漏包 0（插件显示串 1813 / 0）；节点健康 nodes=8 PASS
+- **关联功能**: Q9b 眼在手外标定完善与手眼反向验证（路线 Q9）
+
+### 03:51 - Q9b 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmPositionTable.cpp`, `src/09界面/精度体检/PrecisionCheckPage.cpp`、`PrecisionPageController.h/.cpp`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审员 B 的界面项。B-S1「全部开始」前先停定时器、生效草稿（刚敲完的基准位、刚读的当前位姿），还没生效就不发；B-I1 基准位数框同一个位置正在输入的不回填，换相机才强制回填（先收回焦点）；B-I2 勾上「单独基准位」先试读当前位姿，读不到时框里是填过的数照它写，都没有只勾界面、不写 (0, 0, 0°)，取消勾选留着框里的数；B-I3 标定点的悬停说明与第 3 步说明写明「要和这台相机生产时拍的 Mark 在同一高度」，同一台相机有对象位置又有标定点时对象行写「用标定点「X」标」；B-I4 还没建工位、名字是缺省的（目标N / 对象N / 标定点k / 位置k）时换用途名字跟着换；B-M1「读当前」按产线门控（发不了时灰着、悬停说原因），读的时候忙光标，组合根用守卫一定还中枢；B-M3 位置表用改写前的用途判点号框；B-M4 换回目标 / 对象补缺伴的点号（内核 asmPairPoint，两个界面共用）；B-M5 体检页第 6 步只有真走位才给步长与张数、0 显示「自动」、走位时阈值叫「最大偏差」；B-M6 几处措辞（不说行话、不用成功色、点名相机、不写路线代号、忙时提示不重复、补上标定点）。用例新增 3 条（补点号、缺省名字、用标定点标）、改 1 条（手眼行不写路线代号），界面场景 wizardcalibpoint / tablecalib / precision 加判据（敲完马上点全部开始、生效不了不发、正在输入的字不被冲掉、不写 (0,0,0)、读当前的门与忙光标、名字跟着换、补缺伴点号、表格灰着时点号不被改成 1、基准位跟着标定点换相机、体检页按走不走位给参数），变异 25 处全红（「位置表用改写前的用途判」起初存活：表格灰着时只换相机，对象行的点号新旧判据都不动、看不出差别——补「灰着时把对象行改成标定点、点号照样清 0」后转红）；全量 3312 条全过
+- **关联功能**: Q9b 收尾（路线 Q9）
+
+### 03:23 - Q9b 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmToolsCalib.cpp`、`AsmCalibCore.h/.cpp`、`AsmTrunk.cpp`、`AsmRobotDrive.h/.cpp`, `src/01视觉内核/对位/数学/AlignCalib.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`, `src/tests/TestAsmCalib.cpp`、`TestAlignCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotDrive.cpp`、`TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审（评审员 A：无严重、2 重要、6 次要；外加评审员 B 的 B-I5 / B-M2 两条内核项）。A-I1 只设单独基准位（没有共用组）时走完要回的起始位姿也在动之前核（机械手停在工作范围外是常态，原来走完各组才被拒、整次作废）；A-M1 单独基准位那一组的 Q 取第 0 步拍照时读回的轴位（原来取下发的基准位，读回与命令有差时像素换平台整体偏一截），输出的相机基准按实际 Q 再写；A-M2 读回口径配直线驱动的 D 轴在动平台之前就拒；A-M3 增量模板下发前读位姿之后再看停止旗与剩余时限（剩不到「应答与总时限小的那个」的一半不发、按超时报），读位姿超时报超时；A-M4 第 6 步不确定度按两次平均之差 √2·σ/√n，每点 1 张写「估不出」；A-M5 补转角迭代的收敛判据改成 B 这一遍只变 1e-7 mm（绝对）、最多 200 遍，不收敛时标定求解说「九宫格各点读回的转角相对走位步长太大」（复算更正：收缩率 = θ·B_x / (步长 + θ·B_x)）；B-I5「拍照位置表」审计写上标定基准位；B-M2 改表时基准位跟着标定来源走（加 / 删标定点不留看不见的值）。用例新增 14 条（含机械手两组读回口径端到端、走到率 0.98 的命令口径 Q、没有共用组的两组、回起点被停与机械手组内被停的说法），变异 24 处：23 红，「求中心失败交回标记」走不到（射影发散先在拟合那步失败）删掉，「收敛门限」补了 0.45° 用例（旧判据 200 遍内收不住）后转红
+- **关联功能**: Q9b 收尾（路线 Q9）
+
+### 02:17 - Q9b-T7 译文、术语、ADR 与截图
+- **修改文件**: `resources/i18n/quartz_en.ts`、`tools_en.ts`, `CONTEXT.md`, `docs/adr/0017-calib-point-role-and-measured-fit.md`, `docs/superpowers/screenshots/2026-10-13-q9b-wizard-calib-point.png`、`-calib-base.png`, `src/09界面/装配/AsmWizardPage.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q9b 新增的界面串 77 条与插件显示串 8 条（拟合口径、相机基准 X / Y / D 等）译成英文（界面已译 7337 / 未译 0 / 漏包 0，插件显示串 1813 / 0）；术语表加「标定点」「标定基准位」「读回轴位拟合」「手眼反向验证」「增量占位」，「标定」「标定走位」两条补上标定点与分组；ADR 0017（标定点是位置表的第三种用途、标定按相机的生产用途存、基准位分组、机械手平台读回轴位拟合）；两张向导截图（第 1 步第 5 行改成标定点——名字沿用新行缺省的「目标3」；第 3 步相机2 的单独基准位）。截图看出第 3 步标定表的「状态」列被「基准位」列挤窄、说明截断：改成状态列吃剩下的宽、基准位列定宽 220
+- **关联功能**: Q9b 收尾（路线 Q9）
+
+### 02:13 - Q9b-T6 机械手 MOVE 增量占位
+- **修改文件**: `src/01视觉内核/装配/AsmRobotProtocol.h/.cpp`、`AsmRobotDrive.cpp`, `src/09界面/装配/AsmWizardPage.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmRobotDrive.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: MOVE 模板认增量占位 {dx} {dy} {drz}（相对下发前读回的当前位姿，drz 走近的那一边、归到 (−180°, 180°]），给按偏置走的机器人程序用；校验改成每根轴绝对或增量二选一（都没有点名两种写法），位姿应答字段不认增量。驱动：模板有增量占位时下发前先读一次当前位姿（读不到一行 MOVE 都不发，裁定 Q9b-R8）；核到位拿机械手真正收到的目标——增量轴 = 当前 + 按小数位取整后的增量（asmRobotSentAxes）。格式化没给当前位姿时交回空行。向导 MOVE 模板的悬停说明提到增量占位。用例 2（协议 1、驱动 1） 条，变异 12 处全红
+- **关联功能**: Q9b MOVE 增量占位（路线 Q9）
+
+### 01:57 - Q9b-T5 体检第 6 步走位反向验证
+- **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/09界面/精度体检/PrecisionCheckPage.cpp`、`PrecisionPageController.cpp`, `src/tests/TestPrecisionCheck.cpp`、`TestPrecisionJob.cpp`、`TestPrecisionWiring.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 体检第 6 步「手眼映射残差」在装配位置能走位时（装配、有运动输出、有标定、Mark 跟着平台走、收单次请求：precisionHandEyeWalks）改成九宫格反向验证：借中枢、起点拍 P0、8 点动之前全部预检、逐点走拍——跟着平台走的 Mark 在平台坐标里应不动，读最大偏差（阈值 10 µm）、均方根、估计不确定度（拍照散布 / √张数，比阈值大报测不准）；超差提示先查第 2 步重复性、再查 H 的比例 / 斜切；上次标定的拟合残差附在后面作参考；走完回起点、还中枢。步长：参数给了照参数（钳 0.01–50 mm）；0 = 自动按视野短边 1/4、Mark 离图边留 10% 且斜对角那一点放得下（走不开就说）；视野取不到退回标定走位步长 × 5。检测工位、Mark 不随平台的位置照旧读残差（走位时不要求标定存了残差）。组合根：新钩子 fnFieldOfView（标定附带的图幅 × H 的分辨率）、fnCalibStep（「标定走位」步长）；标定点位置算「Mark 跟着平台走」，取标定、残差、平台坐标都按这台相机的生产用途（asmCalibRoleOf）。体检页第 6 步两个参数（走位步长、每点张数）随工位存取。用例 5（另改 3 条：目录、组合根端到端、页面控制器存取；界面场景 precision 加判据） 条，变异 40 处全红
+- **关联功能**: Q9b 体检手眼反向验证（路线 Q9）
+
+### 01:22 - Q9b-T4 按标定基准位分组走位
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmReplay.cpp`、`AsmCalibStore.cpp`, `src/tests/AsmTestSupport.h`、`TestAsmCalib.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 新增 asmCalibGroups：没设基准位的相机共用一组（基准 = 走位前的当前位姿，原地走、放最前），设了的按位置表顺序分组、基准位相同（XY 差 < 1 µm、θ 差 < 0.001°）的并组。「标定走位」一组一组走：动之前每组的基准与 12 个走位（含求精角）全部核够得着 / 转得到，组间的大跨度移动就是下一组的第 1 步（只核够得着、不受单次限位，裁定 Q9b-R10）；走过单独基准位的组后回起始位姿（失败照常报、标定不存）；每台相机记自己那一组的基准（命令口径的 Q），输出加 camBaseX/Y/D（求解胶囊的输入同）；只有一组时说法与原来一字不差，几组时中止 / 够不着点名第几组（哪几台相机）、组内第几步。步进夹具加自定义位置表的构造（上看拍对象、下看只拍目标 + 标定点 + 单独基准位）。用例 5 条，变异 16 处全红
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
+### 01:05 - Q9b-T3 标定点与基准位的界面
+- **修改文件**: `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`AsmPositionTable.h/.cpp`、`AsmStageBoard.cpp`、`AsmBoardRows.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmBoardRows.cpp`、`TestTemplateEntries.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 向导第 1 步与阶段板下方位置表的用途下拉加「标定点」（点号框灰掉、固定 0；换回目标 / 对象回 1；摘要「N 点」不算它；补行不把它当成点 0 的对象）；向导新行按现有目标 / 对象行推算。第 3 步标定表：只拍目标的相机有标定点就能标（没有就说「第 1 步加一个标定点」）、旋转中心按能标的相机、手眼行说眼在手外就是上面的标定；加「基准位」列与编辑区（选相机 → 勾单独基准位 → 手填或「读当前」，钩子 fnCurrentPose：组合根借中枢读运动输出的当前位姿再还），改了停手生效进方案。建工位的「设置相同」比较补上标定基准位（原来只改基准位不算改、向导提交时丢掉——界面场景撞出）。阶段板挂卡槽的位置下拉、缺省卡槽位置都不给标定点；模板入口里标定点写「标定点」不写点号。用例 8 条（模型 3、建工位 1、阶段板 1、模板入口 1、界面场景 2），变异 30 处全红（「入口用途文字」补了名字里不带「标定点」的位置后转红）
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
+### 00:37 - Q9b-T2 标定点用途与标定基准位
+- **修改文件**: `src/01视觉内核/装配/AsmTypes.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTrunk.cpp`、`AsmStepCore.cpp`、`AsmCalibStore.cpp`、`AsmRuntime.cpp`、`AsmMachine.cpp`、`AsmAutoTune.cpp`, `src/tests/TestAsmDef.cpp`、`TestAsmCalib.cpp`、`TestAsmVars.cpp`、`TestAsmMachine.cpp`、`TestAsmAutoTune.cpp`、`TestAsmCreate.cpp`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 位置表加第三种用途「标定点」（AsmRole::Calib = 2：平台 / 机械手带进这台相机视野的 Mark，只在标定走位时拍、不配对、点号 0），方案读写 role "calib"、没写点号按 0；每个位置可设标定基准位（calibBase 的 x / y / d，只在设了时写）；校验：标定点点号必须 0、一台相机至多一个、只有标定点的相机拒、卡槽不许挂在标定点上、基准位要有限数，点号收集与配对不算标定点。标定来源改成「有标定点用标定点、其次点号最小的对象位置」，结果按相机的生产用途存（只拍目标的相机存目标那份、不看「目标沿用对象」），不引入 calib 键（老版本会把整份标定判坏）；各处「不是对象就当目标」的二分写法改成三分（审计文字、按标定点拍直接拒、迁旧标定与标定指纹跳过标定点、机台示意不误报、一键调优不列标定点）。用例 9 条，变异 24 处全红
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
+### 00:08 - Q9b-T1 读回轴位拟合
+- **修改文件**: `src/01视觉内核/对位/数学/AlignCalib.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.h/.cpp`、`AsmToolsCalib.cpp`、`AsmReplay.cpp`, `src/tests/TestAlignCalib.cpp`、`TestAsmCalib.cpp`、`TestAsmReplay.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q9b-handeye-design.md`, `docs/superpowers/plans/2026-10-12-q9b-handeye.md`, `docs/superpowers/research/2026-10-12-q9b-code-survey.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q9b 开工（从 Q9a 分支尖 a897976 开工作树，设计 / 计划 / 摸底入库，摸底补体检第 6 步与向导第 3 步、加「标定点」用途的全部落点）。T1：对位库加读回口径的九点标定——九宫格按每步拍照前读回的平台位移拟合 H，D± 两步用读回转角并扣掉平移残量（扣平移的求中心，原函数零平移转调、逐位不变），九宫格各点 Rz 抖动时迭代补 (R(θ_k) − I)·B 到收敛（30 遍不收敛报求不出）；装配侧「标定求解」加参数「拟合用的轴位」（自动 / 命令步长 / 读回轴位，自动 = 机械手平台用读回），读回口径 Q = 第 0 步读回、求精一步一解、逐点残差按读回位移算，D 轴直线驱动与读回不足 12 个拒；走位记录每台相机自己的基准与求精读回轴位，求精时的旋转中心估计与重放都按同一口径；输出加「拟合口径」列、子步备注点名。用例 11 条，变异 36（34 红；九宫格读回的两处重复 NaN 检查由拟合的输入校验兜住、已删） 处
+- **关联功能**: Q9b 眼在手外标定完善（路线 Q9）
+
+## [2026-10-12]
+
+### 23:00 - Q9a 收尾：译文、截图、闸门与夹具
+- **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/screenshots/2026-10-12-q9a-wizard-robot-motion.png`、`2026-10-12-q9a-wizard-robot-request.png`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`, `src/tests/FakeRobot.h/.cpp`、`TestAsmRobotAssembler.cpp`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正后新增 / 改动的界面串英文译文 48 条；向导两张截图按新文字重拍；取舍记录补全（第 2 批 R26–R29、§3 评审处置）。收尾闸门第一遍撞出两处夹具缺陷并修掉：① 假机械手先重画场景、写图再回 OK，盘或 CPU 一卡应答就过了 1 s 时限（全量偶发「机械手没应答」）——改成先回 OK、重画放到回完之后（`setAfterReply`），到位行从重画完起算，与真控制器「接了就回、走到再报」一致；② 用例夹具析构先放机器人程序与场景、后停假机械手，失败路径上夹具线程还在给超时的那一步重画，访问已释放的场景（SIGSEGV）——析构里拆完组合根先停两个假机械手。闸门：全目标干净重建 0 警告 0 错误（夹具修正后的增量构建 0 警告）；全量两遍 3255 / 3255；i18n 已译 7267 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 22:17 - Q9a 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmStageBoard.cpp`、`AsmMachinePanel.h/.cpp`、`AsmMachineRows.cpp`、`AsmDashboardRows.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`、`AsmStageMotion.cpp`, `src/04通信/TextChannel.h`, `src/10应用/AssemblyAssembler.cpp`、`TextLineIo.cpp`, `src/tests/TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAsmCreate.cpp`、`TestAsmMachineRows.cpp`、`TestAsmRobotAssembler.cpp`、`TestTextChannel.cpp`、`FakeRobot.cpp`、`AsmMemoryLineIo.h`, `CONTEXT.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 路 1 严重、3 重要与次要：① 向导第 1 步所有数值框、下拉、位置数滑块与位置表单元格装滚轮守卫（B-S1：翻页时指针扫过会改发给真机械手的 Z / 姿态 / 运动输出种类，建过之后 0.8 秒自动生效）；② 停手生效后的读回不冲掉正在输入的 MOVE 模板与数值框（B-I1，UVW 数值框同病一起修）；③ 阶段板「机器人」按钮灰着时按定义说「配了机械手链路、还没装配上」并点名通道（B-I2）；④ 只改机械手协议 / 请求模板也记审计、写出新值（B-I3）；建工位设置只合并 / 只比向导管的协议字段，方案里别处改的关键字、模板留着（B-M3）；⑤ 运动通道按种类记（B-M1）；第 1 步核用到的通道在不在方案里（B-M14）；说法统一「机械手文本协议」「轮询到位」（B-M5）；过时的「Q9」改 Q9b（B-M8）；机台页那一栏叫「旁边的机械手（示意）」、机械手平台时不勾并在栏下说明在哪改（B-M4 / B-M10）；向导两段说明补全口径（偏差坐标系、品种 0、{part}、运动通道不发别的行、其余字段在哪改）并去掉链式 arg（B-M11）；阶段板链路说「重连中」「等机械手连进来」（B-5）；命名、注释日期前缀与死判据（B-M12）。用例：界面场景 wizardrobot（真点 Y 方向按钮、滑块与表格单元滚轮）、wizardrobotmotion（Z 框与运动输出下拉滚轮、敲到一半的模板与数不被读回冲掉）、boardrobot（没装配上的原因）、新场景 wizardrobotchan（绕 PLC 一圈回来通道还在）；模型 3 条、建工位 1 条、图例 1 条、装配器 1 条（重连中）；变异 15 处全红（「机械手平台勾选框照显示」补了老方案机台圆环开着的情形后转红）；取舍 R26–R29；CONTEXT「运控平台构型」「工作范围」「文本通道」「机械手文本协议」「机器人请求」「机台示意」跟上
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 21:46 - Q9a 评审修正第 1 批（内核、通信、组合根）
+- **修改文件**: `src/01视觉内核/装配/AsmRobotDrive.h/.cpp`、`AsmRobotProtocol.h/.cpp`、`AsmRobotListener.h/.cpp`、`AsmPlcPoller.cpp`、`AsmLineIo.h`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`AsmToolsCalib.cpp`、`AsmTriggerHub.cpp`, `src/04通信/ITransport.h`、`TcpClientTransport.h/.cpp`、`TcpServerTransport.h/.cpp`、`TextChannel.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/AsmMemoryLineIo.h`、`FakeRobot.h/.cpp`、`TestAsmRobotDrive.cpp`、`TestAsmTrigger.cpp`、`TestTextChannel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmRobotProtocol.cpp`, `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`, `docs/superpowers/specs/2026-10-12-quartz-q9a-rulings.md`（新增）
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 路 8 条重要、14 条次要与 B 路转来的 8 条：① 迟到行（A-I1）——等到位行模式来了到位行就读一次位姿核对这一笔的目标（没到改轮询），读位姿拿到迟到的「接了 / 到位」行再问一次，内存对端改成只丢已到的行（原来连没到的一起清，这类情形永远测不出）；② 轮询到位按小数位取整后的目标比（A-I5）；读位姿没回音不算失败、到截止按运动超时报（B-A4）；取行立刻失败时睡完这一片（A-M7）；驱动与通道一律单调时钟（B-A1）；「不重发」只说一次、没连上说「没发成」（B-M6）；③ 文本通道断线先读干净再判（A-I3 / A-M3）：传输加 readLeftover / linkGeneration，客户端「发完一行就断」的那一行照收、走断线日志与退避，服务端换连接丢旧半行、旧连接发完就断的行照收；应答时限从写完算（A-M1）、等应答时停了不算超时（B-A7）；④ 机器人请求回复的偏差 / 残差换到控制器轴向（A-I4）；监听器、PLC 轮询器只收自己来源的完成（A-I7）；杂行日志限频（B-A6）；⑤ 组合根：文本通道跨装配工位一条一个用处（A-I2）、PLC 运动输出 / 命令字配到不读写字的通道装配时就拒（A-M13）、仿真起点按读数口径（A-M12）、顶栏「启动」先按方案重接装配工位并起轮询与监听（A-I8，Q1 起的既有缺陷）；⑥ 定义校验：走机械手时等到位比应答时限至少多 500 ms（A-M8）、PLC 命令字与机器人请求不能同时开（B-M2）、模板与关键字不许有回车换行（A-M4）、同一条通道说清机理与改法（B-M7）、「运控平台（构型）」句式（B-M9）；标定走位够不着用机械手说法、被停保留「机械手可能还在走」（B-2 / A-I6）。用例新增 23 条（驱动 7、通道 4、监听 / 轮询 3、装配器 5、定义 / 协议 / 建工位 4），另改 6 条旧用例的判据（整行相等、不重发只说一次、数 MOVE 行数等）；变异 36 处全红；取舍记录 R14–R25 写进 `2026-10-12-quartz-q9a-rulings.md`，ADR 0016 第 4、5 条改成实话
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 20:09 - Q9a-T5 译文、术语、ADR 0016
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0016-robot-as-stage-and-text-channel-no-resend.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q9a-wizard-robot-motion.png`、`2026-10-12-q9a-wizard-robot-request.png`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q9a 新增界面串的英文译文（119 条）；术语表加「工作范围」「文本通道」「机械手文本协议」「机器人请求」，改「运控平台构型」「实轴」两条；ADR 0016 记「平面机械手当一台 XYθ 运控平台；文本通道分层、运动拆开且从不重发；机器人请求走另一条通道」；向导两张截图。评审前闸门：全目标干净重建 0 警告 0 错误、全量两遍 3226/3226、i18n 已译 7233 / 未译 0 / 漏包 0、节点健康 PASS
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 20:05 - Q9a-T4 机器人请求
+- **修改文件**: `src/01视觉内核/装配/AsmRobotListener.h/.cpp`（新增）、`AsmRobotProtocol.h/.cpp`、`AssemblyDef.h/.cpp`、`AsmCreate.h/.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`AssemblyHooks.h`、`AsmStageBoard.h/.cpp`, `src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`, `src/tests/TestAsmRobotProtocol.cpp`、`TestAsmTrigger.cpp`、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmRobotAssembler.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 触发来源加「机器人请求」：机械手经它自己的文本通道发「REQ <动作> [品种] [件号]」（动作 1–6 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB），监听器（照 PLC 轮询器的状态机与起停顺序）交中枢（来源机器人）、做完在自己线程上回「OK <动作> x,y,rz,dx,dy,dd,loops」或「NG <动作> <错误码>」（模板可改，占位 {cmd} {x} {y} {rz} {dx} {dy} {dd} {loops} {err} {part}）；忙时新请求当场回 NG 忙、认不出回未知命令、不是请求的行不回；起监听之前队列里上次留下的请求同步回被中止，拆工位先 quiesce 再停、动作在跑时回完成或被中止。方案 `robotReq` 段（只在开着时写）与校验：要文本通道、不许与机械手运动输出同一条（裁定 Q9a-R5）、关键字与模板占位合法；建工位设置合并 / 比较 / 审计带上它。组合根按 `robotReq` 建监听器、起停与拆工位同 PLC 轮询器，阶段板「机器人」按钮：有机械手链路时亮，悬停 / 点按说运动与请求两条文本通道连没连、最近一次请求与回复。向导触发加「机器人请求」：通道下拉按来源种类列候选（机器人请求列文本通道）、自动避开机械手运动输出那条（运动输出也避开请求那条），硬选同一条第 1 步原因行点名；请求与回复口径说明；设置读回有记忆。用例 11 条（请求设置校验、解析与回复格式、监听器握手、起停与清旧请求、方案段、建工位设置、向导模型、装配器端到端（第二个 socket 发 REQ 收 OK、忙时 NG 忙、阶段板文字）、请求通道不是文本通道点名）+ 界面场景 wizardrobotreq、boardrobot；变异 56 处全红（「不认 robotReq 键」补了「读回开着的 → 关掉 → 存」、「目录不看文本通道」补了直接核目录后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 19:32 - Q9a-T3 文本通道接进装配器
+- **修改文件**: `src/04通信/TextTerminator.h`（新增）、`TextChannel.h/.cpp`（新增）、`CommConfig.h/.cpp`、`CommPool.h/.cpp`、`CommDryRun.h/.cpp`、`CMakeLists.txt`, `src/10应用/TextLineIo.h/.cpp`（新增）、`AssemblyAssembler.h/.cpp`、`TrialCommAdapter.cpp`、`main.cpp`、`CMakeLists.txt`, `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`、`AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`, `src/tests/FakeRobot.h/.cpp`（新增）、`TestTextChannel.cpp`（新增）、`TestAsmRobotAssembler.cpp`（新增）、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 04 加文本通道 `TextChannel`（实现 ICommChannel：字读写报「文本通道不读写字」、发字节原样发；一问一答在通道线程上一步做完「丢旧 → 写」，超时不重发不断链；对端主动来的行进队列，满 256 行丢最旧；按 CRLF / CR / LF 分行、半行拼接；客户端退避重连、服务端新连接踢旧；传输由工厂在通道线程上现造（线程亲和），停线可再启动、强杀收场置毒；调用方等不及时用 CAS 抢「弃置」，抢到就一定没发出去）。方案 `protocol.type = "text"`（`terminator`，只许 tcpClient / tcpServer 主站）；通道池建 / 起 / 停、`textChannel(name)`；试跑校验件认文本通道（不真发），试跑自有池不收文本通道。10 加 `TextLineIo`（01 的一行一问一答 → 文本通道），装配器的机械手运动输出 = 文本通道 → 机械手驱动 → 平台换算，拆工位时解绑；向导通道名单分字读写 / 文本两份。向导第 1 步运动输出加「机械手（文本协议）」：要机械手平台与文本通道，通道下拉按输出种类列候选，协议区（MOVE 模板、等到位行 / 轮询位姿、恒定 Z / Rx / Ry、按方案关键字的口径说明）；协议有记忆（切走、读回、换平台都不丢）；离开机械手平台运动输出回仿真。用例 17 条：文本通道真 TCP 9 条（问答与丢旧、超时不重发、队列满、半行与三种结束符、断线重连、服务端踢旧与端口被占、停机叫醒与重启、配置、通道池与试跑）；装配器 + 假机械手图像级 4 条（全流程收敛真实残差 0.00085 mm、标定走位、拒绝 / 装哑不重发、通道缺失 / 不是文本通道）；目录、向导模型、通道名单各 1 条；界面场景 wizardrobotmotion；变异 54 处全红（向导「换 XYθ 回仿真」「读回记下协议」两条补了只有它能救的时序后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 18:38 - Q9a-T2 机械手文本协议核心
+- **修改文件**: `src/01视觉内核/装配/AsmLineIo.h`（新增）、`AsmRobotProtocol.h/.cpp`（新增）、`AsmRobotDrive.h/.cpp`（新增）、`AsmTypes.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`、`CMakeLists.txt`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmMemoryLineIo.h`（新增）、`TestAsmRobotProtocol.cpp`（新增）、`TestAsmRobotDrive.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmCreate.cpp`、`TestAsmDashboardRows.cpp`、`CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 运动输出加第三种「机械手（通用 TCP 文本协议）」。01 只认「一行一问一答」接口 `IAsmLineIo`（不依赖 04）；协议设置 `AsmRobotMotionDef`（MOVE 模板占位 {x}{y}{rz}{z}{rx}{ry}、OK / ERR / DONE / GETPOS / POS 关键字、POS 字段顺序、恒定 Z / Rx / Ry、小数位、到位门限、应答时限 50–2000 ms、轮询周期）与校验点名；关键字按词首、不分大小写匹配，POS 按字段名取数（_ 跳过），−0 写成 0。驱动 `AsmRobotDrive`：MOVE → 等「接了」→ 等 DONE（或轮询 GETPOS 到位），ERR / 看不懂 / 超时各自点名，**从不重发**，停止旗只停等待（文案说明视觉停不了机械手）。方案 `motion.kind = "robot"` 与 `motion.robot` 子段（只在走机械手时写）、校验（要通道、平台要是机械手、协议合法）；建工位比较只在走机械手时看协议；看板运动说明点名文本通道与等到位方式；装配器 robot 分支先占位报「文本通道还没接上」（T3 接）。用例 13 条（协议 4、驱动 5 含步进台全链、定义 2、建工位 1、看板 1）；变异 25 处全红（「位姿按位置取」补了字段换序的用例后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 18:21 - Q9a-T1 机械手作为运控平台构型
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `src/01视觉内核/装配/AsmTriggerHub.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineRows.cpp`, `src/tests/TestAlignStageRobot.cpp`（新增）、`TestAsmDef.cpp`、`TestAsmMotion.cpp`、`TestAsmCalib.cpp`、`TestAsmCreate.cpp`、`TestAsmWizardModel.cpp`、`TestAsmMachine.cpp`、`TestAsmMachineRows.cpp`、`TestAsmUi.cpp`、`CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md`、`docs/superpowers/plans/2026-10-12-q9a-robot-stage.md`、`docs/superpowers/research/2026-10-12-q9-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q9 拆成 Q9a / Q9b，本段先做 Q9a。运控平台加「机械手」构型（平面机械手在虚拟 XYθ 里就是一台 XYθ）：控制器 X / Y / Rz = 轴向 ⊙ 平台位姿，下发目标核工作范围（TCP 到基座的平面距离，边界算够得着，读数来的位姿不核）；方案 `platform.type = "ROBOT"`（轴向、基座、内外半径），逻辑轴向 +1、要有运动输出；报错点名轴向 / 基座 / 范围、「够不着」写距离与范围；新建工位的平台选项放开「机械手」，向导第 1 步加机械手参数区（基座、内外半径；轴向按钮第三根叫 Rz；换平台记得住）；机台示意按控制器方向画 X / Y / Rz、工作范围按平台参数画（Q8 的机台设置圆环在机械手平台不画、机台页那一栏灰掉）；构型名统一一处。用例：对位库 4 条、定义 2 条、平台换算 1 条、标定与全流程 2 条（收敛、够不着判 NG 不动）、建工位比较 1 条、向导模型 2 条、机台示意 2 条、界面场景 wizardrobot；变异 35 处全红（「选机械手不取记忆」补了读回非机械手定义的用例后转红）
+- **关联功能**: Q9a 机械手作为运控平台（路线 Q9）
+
+### 17:37 - Q8 收尾：译文、文档与闸门
+- **修改文件**: `resources/i18n/quartz_en.ts`, `src/01视觉内核/装配/AsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q8-machine.png`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 评审修正新增的界面与报错文字补英文（15 条；另改 4 条：「内半径 / 外半径」Inner / Outer radius、「显示」Show、「说明」Notes）；说明里列 DXF 警告用的分隔符改成可译（同 AsmStepCore），漏包清零；机台页截图按新版式重拍（状态在设置栏顶上、内半径 / 外半径）；Q8 取舍记录入库（任务记录与闸门、开工前 / 执行中 / 评审后的裁定、两路评审逐条处理）；交接叠一节 Q8。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3170/3170 ×2；i18n 已译 7113 / 未译 0 / 漏包 0（插件显示串 1805 / 0）；节点健康 nodes=8 PASS（图源用 Q3 工作树解好的 .tmp_test/q3/nh）。台账与评审原文（git 忽略的 .superpowers/sdd/2026-10-12-q8-machine-schematic/）与 .tmp_test/ 收尾删除。分支 worktree-q8-machine-schematic 叠在 Q7 分支尖上、未合 main、未推送
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 17:10 - Q8 评审修正第 2 批（界面）
+- **修改文件**: `src/09界面/装配/AsmMachinePanel.h/.cpp`, `src/09界面/装配/AsmMachineView.h/.cpp`, `src/09界面/装配/AsmMachineRows.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/运行画面/WheelGuard.h`（新增）, `src/09界面/运行画面/PropertyPanel.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmMachineRows.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 的 4 条重要与 10 条次要、A 转 B 一条：机台页设置栏每个控件只改它那一项；被拒时强制回到方案里的值（有焦点的框也回），状态放设置栏顶上并交给阶段板提示行；轮询只跳过「正在输入」的框；数值框强焦点 + 没焦点不吃滚轮（WheelGuard 挪成公共头，属性面板共用）；「内半径 / 外半径」；没导入外形时摆放各项灰、取消跟随时 X / Y 预填目标质心、导入忙光标、换工位清字并立刻取。视图双击不被手抖作废、拖过起拖距离才平移、缩放已在范围外不逼跳、外形按半像素去重、适配视口按示意 / 尺寸 / 字体 / 语言缓存；示意结构与 Vec2 加编译器生成的逐字段相等。阶段板切页按钮访问器。用例：示意逐字段扰动 34 处、纯函数 4 条、新场景 machineedit / machineview、machine 场景改走真控件、向导核切换藏起；变异 38 处（视图 9、设置栏 16、阶段板 3、向导 1、核心 2、纯函数 7）：37 处红在该红处；设置栏「预填不取整」在场景里存活（台架两个目标 Mark 的 X 对称、质心 X 恰为 0）→ 抽成纯函数 asmMachineUnfollowAnchor 用多位小数的质心直接核，对应变异转红
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 16:26 - Q8 评审修正第 1 批（数据与组合根）
+- **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/10应用/AsmMachineWiring.h/.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/10应用/main.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 的 3 条重要与 10 条次要：仿真自动标定把场景相机图幅写进标定附带信息、已有标定回填图幅（A-I1）；导入的工件外形按内容命名 `workpiece-<SHA-1 前 12 位>.dxf`，两份方案同名工位不再互相覆盖（A-I2）；machine 段类型不对不再让装配工位装不上——按缺省画、说明点名、原文留着，改一次设置才覆盖（A-I3）；DxfStatus 只把计数行之外的当警告进说明（TEXT / HATCH 读不进来不再静默）；大小上限 20 MB 先于 HALCON 核；点数上限含等号、可传参；缓存加 LRU（4 份）且导入后直接预热（不读第二遍）；θXY 不画虚拟旋转中心；只有原点处轴的示意不算有东西；标定 size 键越界只丢图幅不判坏文件；标定走位后补取图幅；读盘那条路把 Q1 v1 标定在内存里迁移。用例新增 12 条，变异 17 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 15:35 - Q8-T6 译文、术语与 ADR 0015
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0015-machine-frame-zero-rotation-center-and-read-only-schematic.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 机台示意新增界面文字英文译文 78 条（另有与别处同文的自动带上），i18n 已译 7102 / 未译 0 / 漏包 0；术语表加「机台系」「机台示意」「工件外形」；ADR 0015 记机台系以零位旋转中心为原点、示意只读标定与引擎变量、图幅存进标定、机台设置越界拒收不钳位
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 15:30 - Q8-T5 阶段板机台页与示意视图
+- **修改文件**: `src/09界面/装配/AsmMachineRows.h/.cpp`、`AsmMachineView.h/.cpp`、`AsmMachinePanel.h/.cpp`（新增）, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/09界面/CMakeLists.txt`, `src/01视觉内核/装配/AsmMachine.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/10应用/AsmMachineWiring.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmMachineRows.cpp`（新增）, `src/tests/TestAsmMachine.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 阶段板提示行右端加「工步 | 机台」切页（叠页，不动窗口格子；向导那块藏掉）；机台页 = 摘要行（悬停坐标、适配）+ QPainter 自画示意（适配让出图例、滚轮以光标为中心缩放、拖动平移、双击回适配、刻度尺、示意没变不重画、外形屏幕点按视口缓存）+ 定宽设置栏（导入 DXF、跟随 / 手动摆放、机械手范围，改了就生效、被拒回到方案值、说明）；示意带回机台设置供回填；组合根接三个钩子；读盘那条路按文件戳缓存（坏文件 .bad 只拷一次）。纯函数 6 条、界面场景 machine 35 项检查、截图；变异纯函数 10 条、界面 10 条全红
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 15:03 - Q8-T4 机台示意组合根接线
+- **修改文件**: `src/10应用/AsmMachineWiring.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`
+- **修改类型**: 新增
+- **修改内容**: 组合根取示意两条路（装配上了取运行时手里的标定与引擎变量快照，没装配上读盘），工件外形按缓存读、设置坏了不去读；改机台设置写方案并记审计（没变不记）；导入 DXF 先核工位、现有设置、大小（≤ 20 MB）与读得出才原子拷进工位数据目录（workpiece.dxf），摆放保持原样（设计随之改），记审计；工位数据目录与装配器同口径（非法字符换全角）。用例 4 条、变异 10 条全红在该红处；「不核工位」一条是等价变异（assemblyDefOf 已拦），删掉了那行重复判断
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 14:55 - Q8-T3 工件外形 DXF 读入与摆放
+- **修改文件**: `src/01视觉内核/装配/AsmDxf.h/.cpp`（新增）, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`
+- **修改类型**: 新增
+- **修改内容**: HALCON read_contour_xld_dxf 读 R12 DXF 成折线（x = 列、y = 行原样取，单点不收，点数上限 20 万，读不出 / 没有轮廓点名文件并带 HALCON 原文）；按「路径 + 大小 + 修改时刻」缓存（读不出的原因也缓存）；摆放先 y 取反、绕 DXF 原点顺时针为正转、再平移到锚点；示意接工件外形（跟随目标 Mark 质心，没有目标落原点并说明；手动摆放；读不出说原因；机台设置坏了不画）。中文目录读写验证通过。用例 5 条、变异 15 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 14:48 - Q8-T2 运控平台、机械手与机台设置
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmMachine.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmMachine.cpp`
+- **修改类型**: 新增
+- **修改内容**: 装配定义加机台设置 `machine`（工件外形文件与摆放、机械手工作范围；只写不是缺省的那一段，类型不对点名完整路径；校验不钳位，不进装配定义校验）与 `setAssemblyMachine`（不动方案的各条路、没变不置脏）；对位库导出 `stageAxisAlongX`；示意画运控平台（XYθ / θXY 原点的轴向箭头与转向、UVW 连接点 y 取反 / 轴名 / 正向按 σ / 台面框）与机械手圆环，设置坏了说明而不画，包围盒收它们。用例 6 条、变异 19 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 14:37 - Q8-T1 机台系几何与图幅入标定
+- **修改文件**: `src/01视觉内核/装配/AsmMachine.h/.cpp`（新增）, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmMachine.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md`、`docs/superpowers/plans/2026-10-12-q8-machine-schematic.md`、`docs/superpowers/research/2026-10-12-q8-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 机台系 = 零位旋转中心为原点的平台坐标（像点按 axisCur = 0 换算，与拍照轴位无关）；示意几何算相机视野四角（像素外沿）、Mark（镜像标定角度取反）、基线（同用途按点号相连，多点首尾相连）、最近拍照时的旋转中心、目标沿用对象只画一个框、缺标定 / 缺图幅逐条点名、包围盒。标定附带信息加图幅（标定走位取到就记），calib.json 可选键 size，坏值整份按坏文件。用例 11 条、变异 14 条全红在该红处
+- **关联功能**: Q8 机台示意（路线 Q8）
+
+### 14:07 - Q7 收尾：闸门与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: Q7 贴后复检闭环全部完成（T1–T6 + 整分支评审修正三批）。收尾闸门（b1fff3a 上）：全目标干净重建 0 警告 0 错误、全量两遍 3118/3118 ×2、i18n 已译 7016 / 未译 0 / 漏包 0（插件显示串 1805 / 0）、节点健康 nodes=8 PASS。取舍记录补上第 2、3 批与闸门；HANDOFF 叠放 Q7 一节（提交链、口径、人工验证要点、合 main 顺序 Q3 → Q7、下一步 Q8 机台示意）。台账与评审原文（git 忽略的 .superpowers/sdd/2026-10-12-q7-recheck-ewma/）与 .tmp_test/ 收尾删除。分支 worktree-q7-recheck-ewma 叠在 Q6 分支尖上、未合 main、未推送
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 13:42 - Q7 评审修正第 2、3 批（界面与文档）
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/09界面/装配/AsmInspectorRows.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmBoardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestAsmEwma.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `CONTEXT.md`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`, `docs/reference/bettervision/差异登记表.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q7-rulings.md`（新增）, `docs/superpowers/screenshots/2026-10-12-q7-aface-ewma.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 B 线全修。界面：散点量程只看门限与残差点，十字出量程钉在画区边上、虚线、旁注「框外」（B-I1，纯函数 asmScatterRange）；检查器补偿 / 复检两处说明写清第⑥步与「复检不扣 B、贴合之后对应一次成功对位的才进」（B-I2）；清零改两步确认（点一下变「再点一次清零」，3 秒内再点才清，不弹框）、忙时灰、灰着悬停说原因（B-I4 / B-M1）；EWMA 一行分没装配上 / 没生成复检段 / 只记了最近一次 E / 到了总量限幅（警示色）/ 上次归零 / 最近更新各有说法（B-M1–M3 / B-M7 / A-M7 / A-Q2），B 与十字坐标一律 µm、十字旁注「不扣 B」（B-M4）；清零结论带时刻、换品种清掉、没存上盘用琥珀色（B-M5）；补偿页最近改动收 EWMA 与补偿量审计（B-M6）；重放差异含 B 时说明（B-M8）；固化提示（B-M9）；两个输出字段名分开为「扣掉的 / 更新后的 EWMA 偏置」（B-M10）；段标题缩短（B-M13）。用例：纯函数 3 条、界面子进程补 9 处缺口（编辑格子时照刷、两步清零、只记了 E、没装配 / 清零失败 / 没存上盘 / 忙、换工步与换品种清结论、重放说明、十字位置口径、还原后消失、窗口实宽）、组合根接线源码扫描、「不扣 B 的十字 = 不扣 B 时复检的输出」端到端；15 处界面变异全红。译文：新增 45 条、改正 3 条（Compensation node / step limit）。文档（第 3 批）：术语表「残差」改成输出版 P_out 并加「复检偏差 E」（B-I3）、ADR 0014 跟上令牌与指纹、D-217 补 PLC 也看到 P、设计 §8 补 XDPY；取舍记录入库
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 13:24 - Q7 评审修正第 1 批（内核）
+- **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`, `src/01视觉内核/装配/AsmCompute.h/.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmInspector.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmEwma.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 整分支评审 A 线三条重要全修。A-I1：瞄准令牌——「计算」的运动输出成了 / 闭环对位收敛时记令牌（这一次扣的 B），计算 / 全流程开跑先作废旧的；贴合之后的复检用掉它、从这一件扣的 B 起学；全流程里的复检紧跟着闭环（贴合之前），缺省不进（补偿节点加专家参数「全流程的复检也学」）；同一件再复检、没瞄准、清零之后都不进（顺带解 A-Q1）。A-I2：施加时 B 逐轴截到当前总量限幅、设置不合法不加。A-I3：失效判据换成标定指纹（每个拍照位置的点号 / 用途 / 相机 / 标定数值与时刻的哈希），局部换一台、位置增删都作废，标定库一份都没有才不判（顺带解 A-Q4）。次要：关着时复检输出零（A-M1）；存标定只对学过的记审计与子步、没学过的只作废令牌（A-M2）；判失效先取改动计数再落盘（A-M3）；清零带品种在同一把锁里核（A-M4 / B-Q1）；computeAssembly 填原始产品偏差（A-M5）；归零留原因与时刻（A-M7）；EWMA 段读坏只丢这一段、时刻先判范围（A-M8）；注释（A-M9）；自动归零审计记在「系统（…）」头上（B-Q2）；引擎变量落盘互斥（B-Q1）。用例新增 13 条、改 9 条；24 处变异 23 处红，存活的一处查明是死代码已删
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 12:21 - Q7-T6 译文、ADR 与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `docs/adr/0014-ewma-bias-incremental-and-recheck-excludes-bias.md`（新增）, `CONTEXT.md`, `docs/reference/bettervision/差异登记表.md`
+- **修改类型**: 新增
+- **修改内容**: 译文 47 条（界面 28 条：看板 / 检查器 EWMA 一行与清零、滤波没进的原因、读入判失效的告警、复检 / 存标定子步；工具显示串 19 条：补偿节点「EWMA 偏置」一组参数、补偿与复检的 bias 输出字段），占位符逐条核；已译 6986 / 未译 0、插件显示串 1800 / 0、漏包 0。ADR 0014（增量写法 + 复检剔 B + B 扣在目标侧；考虑过的三种与代价）。术语表加「EWMA 偏置」。BV 差异登记 D-217（缺省关 = 与 BV 一致，开了 PLC 收到的目标轴位差 B）
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 12:15 - Q7-T5 EWMA 偏置上屏与清零
+- **修改文件**: `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 组合根钩子 fnClearBias（现取运行时 → clearBias：归零、落盘、记审计；没装配上说清楚）。检查器补偿节点页加「EWMA 偏置」段：只读一行（没开 / 开着还没学 / B 与件数；关着但学过说「存着、开了才扣」）+「清零」按钮（装配上了、接上了、有可清的才亮），结论写在下面，换工位 / 换工步清掉。A 面看板：残差散点下的「EWMA 偏置跟踪在 Q7 提供」占位换成真的一行；开着且学过时散点上画 B 的十字（强调色、旁注 B；位置 = 不扣 B 时复检会落的地方，按工位轴向换成残差口径），量程把十字算进去。文字在 AsmDashboardRows::asmEwmaLine（纯函数，两处同一句）。用例：纯函数 1 条（没开 / 开着没学 / 学过画十字且按工位轴向 / 学过但关了）+ 界面子进程两处（检查器：缺省没开、清零灰着、开着显示 B 与件数且不再说没开、清零后归零记审计再灰掉；看板：缺省没开无十字、开着学过有十字与 B 与件数）；8 处变异全红
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 12:08 - Q7-T4 EWMA 偏置清零与切份
+- **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/tests/TestAsmEwma.cpp`
+- **修改类型**: 新增
+- **修改内容**: 手动清零 AsmRuntime::clearBias（整段归零：B、件数、最近一次 E、两个时刻；审计「EWMA 偏置 工位/品种」B 与件数 → 清零；立即落盘；本来是零的不记不落）。存标定时当前品种的 B 归零（审计「清零（重新标定）」、存标定节点下记「EWMA 偏置」子步；内存里的标定已换上，落盘失败也归零）。开机读当前品种、切品种读新品种之后判失效：学过（件数大于零或 B 不是零）且「B 学的时候那份标定的时刻」与标定库里最新的对不上就归零、记审计、立即落盘、告警——只比是不是同一份、不比先后（标定换回旧的、时钟回拨后标过也作废）；标定库是空的（还没标 / 读坏了）先不判。自查修正：复检更新 B 的读改写挪进引擎变量的同一把锁（界面「清零」与复检并发时不写回旧 B），清零的读与清同锁；子步备注的「前」取锁内那份。用例 7 条（手动清零、重新标定归零、切品种判失效含更新的标定与只记了 E、开机判失效含标定库为空、换品种切份且计算加当前品种的 B、学过的判据、子步备注前 → 后）；24 处变异全红
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 11:53 - Q7-T2/T3 计算扣 B、复检学 B
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`, `src/01视觉内核/装配/AsmCompute.h`, `src/01视觉内核/装配/AsmStepCore.h/.cpp`, `src/01视觉内核/装配/AsmToolsCompute.cpp`, `src/01视觉内核/装配/AsmReplay.cpp`, `src/01视觉内核/装配/AsmToolsSteps.cpp`, `src/01视觉内核/装配/AsmRuntime.h/.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmEwma.cpp`
+- **修改类型**: 新增
+- **修改内容**: T2 补偿第⑥步：开着 EWMA 时目标整体做「−B」——绕目标质心转 −B_θ、再平移 −B_xy（主点、辅助点、角度一起），对象落在「理想 − B」；关着时 B 不是零也逐位不变；补偿节点加「EWMA 偏置」一组参数（开关、λ、合理范围、单次 / 总量限幅，缺省关），计算段设置从参数镜像读、B 取引擎变量；补偿工步输出 biasX/Y/D。T3 复检：在「理想」位置上算残差（computeFromVars 新增 bApplyBias，复检传假，只剔 B），判完容差后进滤波（超容差但在合理范围内照进；这一轮闭环没成的不进，只记最近一次 E），进了记下装配标定库里最新的标定时刻；复检下记「EWMA 偏置」子步（E、B 前 → 后、截了说；没进写原因）；输出 biasX/Y/D 与 ewma；关着一个字不写进引擎变量。新增 AsmRuntime::latestCalibTsMs。复检写回引擎变量的轴位 A 不含 B——只给看板显示，再纠偏要重走「计算」，计算照加 B。用例 5 条（落点 = 目标做 −B、参数逐个读进设置、30 件 B 收敛到 d 且残差趋零、复检剔 B 计算瞄准「理想 − B」并记最新标定时刻、闭环没成不进与关着不写）；24 处变异全红（首轮 2 处存活：辅助点只在补偿工步可见——改在那一层直接核；doctest::Approx 缺省 scale 1 对 0.0x mm 的量差 1e-5 也认相等——改逐位相等）
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 11:32 - Q7-T1 EWMA 偏置核心
+- **修改文件**: `src/01视觉内核/装配/AsmEwma.h/.cpp`（新增）, `src/01视觉内核/装配/AsmVars.h/.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/tests/TestAsmEwma.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q7-recheck-ewma.md`（新增）, `docs/superpowers/research/2026-10-12-q7-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q7 贴后复检闭环开工。设计定口径：E = 实际 − 理想 = −P_raw（平台坐标系、BV 标准方向），B 存 E 的口径；增量写法 B_k = B_{k−1} + λ·E_k，复检在不含 B 的理想位置上算残差（只剔 B）——原稿的 (1−λ)B + λE 只收敛到 d/2、不剔 B 则线性发散（裁定 Q7-R1）；B 施加在目标侧、绕目标质心转（Q7-R2）；超出复检容差但在合理范围内的照进滤波（Q7-R3）；缺省关、关着的工位文件逐字节不变（Q7-R4）。本步：滤波核心 AsmEwma（增量更新、合理范围、单次 / 总量逐轴限幅、非有限数与设置不合法不进并说原因、E 与输出版残差口径换算）；引擎变量挂 EWMA 状态（B、件数、最近一次 E、更新时刻、对应标定时刻），JSON 键 ewma 只在有内容时写。用例 4 条：30 件收敛到 d（经典写法对照停在 d/2）、保护、口径、往返；10 处变异全红
+- **关联功能**: Q7 贴后复检闭环（EWMA 偏置）
+
+### 11:16 - Q6 评审修正收尾
+- **修改文件**: `src/01视觉内核/体检/*`, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/精度体检/*`, `src/10应用/PrecisionWiring.h/.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/specs/2026-10-12-quartz-q6-rulings.md`（新增）, `HANDOFF.md`
+- **修改类型**: 修改 / 新增
+- **修改内容**: Q6 评审修正第 2 批 c 段与收尾。① 规范（B-M14 / A-M17）：Q6 新文件的整行注释块首行与行尾注释补「20261012 ZJH」前缀（661 处，i18n 标记与分隔线不动）；接线快照与回传结构的成员补类型前缀（hashRunners / hashCameras / hashCalibFiles / hashHubs / hashRuntimes / hashDefs、mapScalars）。② 译文 41 条（评审修正新增的说明、报告表头、预检与中止提示、看板「占用」「中止巡检」等），占位符逐条核。③ 文档：ADR 0013 写明诊断运行「不发布」的边界、设金样也借中枢、走位预检、离开调机态中止与看板占用、第 2 步占中枢十几到几十秒（A-M12 / A-M15）；术语表补「走位预检」、改「金标巡检」「借用中枢」；设计文档在原处标注评审后的改动；新增取舍记录 `2026-10-12-quartz-q6-rulings.md`（任务记录、开工前与评审后的裁定、两路评审逐条处理）。④ 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3083/3083 ×2；i18n 已译 6958 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS（图源用 Q3 工作树解好的 .tmp_test/q3/nh）
+- **关联功能**: Q6 精度体检（收尾）
+
+### 10:50 - Q6 评审修正第 2 批 b 段
+- **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/09界面/精度体检/PrecisionCheckPage.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/装配/AsmBoardRows.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/PrecisionWiring.h/.cpp`, `src/10应用/main.cpp`, `src/01视觉内核/RecipeManager.h`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审第 2 批 b 段（控制器 / 页面 / 看板 / 运行画面）。① 金标巡检用被巡检工位自己的阈值（读它的 precision.json），页面的工位表是旧的或从没打开过时现取一份找，不动页面选中的工位与阈值（B-I1）；结论带工位名、看板按工位记（B-M9）。② 装配位置上「设为金样」也借中枢、取没取成都还，借不到一帧都不取（B-I2 / A-I4）。③ 控制器记下是谁发起的：离开调机态（自己切、闲置降权、换人、方案上锁强退）或没了「做标定」权限时只中止页面发起的体检、底栏说原因；A 面巡检照跑，看板状态写「精度体检占用」、巡检时按钮变「中止巡检」能停（B-I3）。④ 阈值 / 参数没变不存不记；变了审计写改前 / 改后两栏（只列变了的键与新旧值）；参数改动也记审计；阈值不许 ≤ 0（B-I5 / B-M6），阈值框先定小数位再定范围（下限不被舍成 0）。⑤ 结果按位置工位名记，工位表里没了的、资产目录变了（换方案 / 换型）的工位的旧结果清掉、阈值重读（B-M2）；每条结果记测量人，报告每行带测量时刻与测量人、表头写时间范围与导出人（B-M3）。⑥ 页面：改阈值 / 参数不重建右栏（签名不含它们，结果那一行原地刷，Tab 到下一个框焦点不被换掉，B-M8）；第 9 步跳变没填「录入」灰着、右栏因别的原因重建时敲了一半的不丢（B-M7）。⑦ 没接体检页时点看板「精度体检」底栏说一句（B-M10）；换型的 switchTo 只许在界面线程调写进注释（B-Q2 核过：现有 stopAll / build 全在界面线程）。用例：控制器巡检阈值来源与不动选择、页面 / 巡检两种中止互不误伤、借不到中枢逐个点名、abortAndWait 等收尾；设金样借还；阈值参数审计与拒 0；结果跟位置工位名、随表与方案清理；报告时刻与测量人；界面子进程场景补第 9 步草稿、改阈值不重建且只记一次审计、两位小数框下限、离开调机态中止、看板占用与中止巡检、结论按工位、操作员入口藏与提权被拒、顶栏最坏宽度（40 字向导名 + 体检入口不超 1600），并改掉原来恒真的「一键测开跑了」核对。22 处变异全红、各自红在该红的用例上；Q6 用例 56/56
+- **关联功能**: Q6 精度体检（评审修正）
+
+### 10:33 - Q6 评审修正第 2 批 a 段
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/09界面/精度体检/PrecisionPageController.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审第 2 批 a 段（作业 / 接线）。① 走位前预检（B-S2 严重 / A-M13）：新钩子 fnCheckMove 按装配工位的单次移动防撞限位（def.limits，同生产下发前的 isAxisMoveOverRun，按离起始轴位的增量算）与物理平台转不转得到（UVW / θXY 逆解）核；第 4 步走开那一下、第 7 步 ±θ 带 XY 跟随、第 8 步两根轴最远两处在动第一下之前都核，一处走不了一步都不走、说清要走多少超了哪条该调哪个参数；走位钩子自己也拒超限的那一下（回起点除外）；一下都没发出去不回起点。② 走位等到位的上限取装配定义的 motion.nTimeoutMs（B-M5）；诊断运行只要标量时不留帧（B-M4）；拍 Mark 只在有标定时读轴位、读失败不让这一拍失败，平台坐标为什么没算出来交回给走位步说（A 范围外）。③ 读方案的三个钩子（工位情况、残差键、金样目录）挪到页面钩子，控制器在界面线程算好换成查表，作业钩子里塞了也换掉（B-M13）。④ 装配工位按 isAssemblyStation 认，装配段坏了的不当检测工位列、名下工位一并不列（B-M1）；停线提醒覆盖软触发与共用相机（B-M11）；拆工位键序依赖写在装配组合根键旁（B-M12）。⑤ 删掉没有调用方的三点拟合圆（A-M9）、改正「正反互核能发现符号错」的用例名（A-M10）。用例：作业预检三步各拒一处一下不走、核的就是那几处；没平台坐标第 2 步照测、走位步报原因；控制器只在界面线程调读方案的钩子（作业钩子里塞的不调）；接线超限一下不走、UVW 平台第 7 / 8 步读数近 0 且转角超平台允许动之前就拒、重装之后再跑一次、坏装配工位 / 对位引擎工位不列与软触发 / 共用相机提醒。首跑抓出新用例里一处悬空指针（从临时工位表取对象指针，调试版 QString 断言弹框挂住），已改；改了预期的两处旧用例（异常抛在起点三张之后、软触发工位也带提醒）。16 处变异全红（「拍 Mark 读轴失败照旧失败」首轮存活，补 UVW 四轴读数矛盾的接线用例后红）；Q6 用例 51/51、界面与相关用例 112/112
+- **关联功能**: Q6 精度体检（评审修正）
+
+### 09:58 - Q6 评审修正第 1 批
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/01视觉内核/StationRunner.h`, `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/tests/TestPrecisionCheck.cpp`, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestPrecisionWiring.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: Q6 整分支两路评审（A 线核心 / 引擎 / 作业，B 线接线 / 界面）的第 1 批修正。① 作业兜异常（A-I1）：钩子里抛的 HALCON / 内存异常在步内、作业线程、设金样的活里三层兜住，记「没测成」并带异常原文；走位步照样回起点、还中枢；三个回调先拷出来再调（A-M1，回调里再发起不销毁正在执行的闭包）；回起点失败照还中枢并记错误日志（A-M3）。② 第 3 步不读卡尺阵列的 stdDev（A-I2：那是沿路径读数的几何离散，不是边点抖动）；拟合直线 / 找圆取不到内点时 rms 不给数（A-M14）。③ 装配位置的第 3 步改经位置端口诊断拍（A-I3 / B-I4）：位置请求加「额外回传节点」、结果带回它们的标量；带当前品种，卡槽里的拟合工具按自己的阶段过门——来料预检按角色拍、贴后质检按复检拍，两种都有拍两次合起来；拍 Mark 的几步按标定走位阶段拍、卡槽一个都不跑。④ 适用性三个新判据（B-S1 / A-M7）：目标位置（Mark 不随平台）走位三步不适用并点名改选对象位置；编码棋盘格标定的第 5 步、没存残差（比例标定 / 旧装配标定）的第 6 步不适用。⑤ 报告口径（A-M4）：第 1 / 8 步主测值取超差的那条判据（只有灰度 / 死区超差时报 DN / µm）；图幅不同记「没测成」不记超差。⑥ 金样提示（A-M5）：按边缘宽度有没有跟着变分「散焦 / 对焦被动」与「光源 / 曝光增益」两类原因。⑦ 其余：板描述文件按配方根解析（A-M6）、第 9 步状态改「待手工录入」（A-M8）、第 7 步测法文字与「相对标定」说明（A-M9 / A-M16）、诊断运行副作用的边界写进注释（A-M12）、中枢还的时候认人且借出期间换品种点名借用者（A-M2）。用例新增 12 条（Q6R-）；19 处变异全红（首轮「run 只兜 bad_alloc」被作业线程外层兜底盖住存活，补直接调 run 的用例后红）；Q6 相关 45/45，全量 3072/3072
+- **关联功能**: Q6 精度体检（评审修正）
+
+### 08:40 - Q6-T8 精度体检译文
+- **修改文件**: `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: Q6 新增界面与报告文字的英文译文 259 条（九步目录、阈值与报告表头、金样比对说明、体检作业各步的说明与原始数据行、接线的出错原因、体检页与看板 / 顶栏的按钮和提示）；占位符逐条核对一致；中文标点分隔符（、；，（））包进翻译调用，英文界面换英文标点。合计已译 6928 / 未译 0 / 漏包 0
+- **关联功能**: Q6 精度体检（国际化）
+
+### 08:36 - Q6-T7 精度体检页与接线
+- **修改文件**: `src/09界面/精度体检/PrecisionPageController.h/.cpp`、`src/09界面/精度体检/PrecisionCheckPage.h/.cpp`、`src/10应用/PrecisionWiring.h/.cpp`（新增）, `src/07适配层/PrecisionCheckJob.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/装配/AsmDashboard.h/.cpp`, `src/09界面/编辑器/EditorToolBar.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/TestPrecisionWiring.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`, `src/tests/TestAsmUi.cpp`, `CONTEXT.md`, `docs/adr/0013-precision-check-diagnostic-runs-and-hub-borrow.md`（新增）, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 精度体检接进软件。调机态第四页「精度体检」：左九步清单（状态圆点、测值、阈值，不适用的灰着写原因），右边选中那一步的测法、超差原因、参数与阈值（改了就存 <资产目录>/precision.json）、测这一步 / 设为金样 / 第 9 步手工录入、最近一次结果；顶上工位与对象、一键测纯视觉项、中止、导出报告（写缺省目录、不弹框，Markdown + CSV、记审计）。入口：编辑器顶栏「精度体检」（要「做标定」权限）、A 面装配看板「精度体检」跳过去；看板「金标巡检」就地对全部位置跑第 1 步、结论写在看板上。组合根接线 PrecisionWiring：只取帧 / 诊断运行走装配器的相机控制锁触发并等回复，拍 Mark 走位置端口诊断拍照并按运行同一换算出平台坐标，走平台按闭环输出同一条换算（轴向、直线驱动 D），标定残差读装配标定库 / 检测工位标定文件；运行器与中枢只在界面线程查（开跑前拍快照），拆工位钩子排在装配组合根之前、先停体检并等走回起点还中枢。装配对象上要拍照的第 1/2/3 步也借中枢（裁定 Q6-R10）；第 7 步加「测不准」（Q6-R11：图像级仿真实测粗定位模板按 0° 训练时转 1° 读出 49.7 µm 假偏心）。用例：图像级装配场景端到端走第 2/4/7/8 步（线性误差 0.01%、死区 0.01 µm、偏心远小于符号反了的毫米级）、重装时体检先停（拆工位 123 ms，平台回起点）；界面子进程场景 precision（巡检就地出结论、跳第四页、九步与灰显、一键测纯视觉项、导出、顶栏入口、窗口 ≤ 1600）；A 面场景两颗按钮翻成「接上了」；页面控制器存取与审计。界面用例抓出一处真错：唯一连接接 lambda 槽在调试版断言，改成员函数槽
+- **关联功能**: Q6 精度体检（B 面第四页、A 面金标巡检与跳转、组合根接线）
+
+### 07:36 - Q6-T6 精度体检作业
+- **修改文件**: `src/07适配层/PrecisionCheckJob.h/.cpp`（新增）, `src/tests/TestPrecisionJob.cpp`（新增）, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 体检的执行层。PrecisionRunner 一步在一个对象上怎么测（纯 C++、阻塞、只经钩子碰外界）：不适用的步一个钩子都不碰；第 1 步取帧按金样的 ROI 量指标与金样比；第 2 步装配按位置诊断拍 Mark 的像素、检测按选定特征节点诊断运行，x / y 两个方向的 3σ 取大；第 3 步读工位流程里拟合直线 / 找圆的 rms 与卡尺阵列的 stdDev 取最大（没有这些工具 = 不适用）；第 5 步板标定 + 一张板图算单图重投影（板描述没选时按标定记下的文件名去 HALCON 自带目录找）；第 6 步读上次标定的残差；第 9 步留给手工录入。走位三步固定套路：借中枢（借不到不走）→ 记起始轴位 → 走、拍 → 无论成败（含中止、走位失败）回起点 → 还中枢；第 4 步走开再回来「到位即拍」与停稳再拍之差；第 7 步 ±θ 带 XY 跟随（Mark 留在视野里），按已知转角线性解出真中心相对标定中心的偏移，正反两次取平均并报互核差与估计不确定度；第 8 步先反向退一步预紧，再去 n 步回 n 步，实测 = 命令 + 平台坐标变化，X、Y 两轴各算线性误差与死区。PrecisionCheckJob 自己一条线程按任务表跑，结果、进度、完成都投回界面线程；中止后没跑到的记「没测（已中止）」。用例 10 条：假平台按运行换算口径出平台坐标（真旋转中心与标定中心差 4.47 µm、当量差 1%、间隙 2 µm、到位抖动 2 µm 都按真值量出），首跑全绿，18 处变异全部报红
+- **关联功能**: Q6 精度体检（九步执行）
+
+### 07:16 - Q6-T5 拟合 RMS 与单图重投影
+- **修改文件**: `src/06检测工具/12拟合直线/FitLineTool.cpp`, `src/06检测工具/04找圆/FindCircleTool.cpp`, `src/01视觉内核/CalibSolver.h/.cpp`, `src/tests/TestFitLine.cpp`, `src/tests/TestFindCircle.cpp`, `src/tests/TestCalibHoldout.cpp`, `resources/i18n/tools_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`
+- **修改类型**: 新增 / 重构
+- **修改内容**: 精度体检第 3 步（特征鲁棒性）要的读数：拟合直线、找圆各加输出字段 rms——参与拟合的内点（HALCON used_edges）到拟合线 / 圆心距离、去均值后的均方根（直线至少 3 个内点、圆至少 4 个，否则 NaN）。找圆的圆度口径不变、仍按全部检出点（裁定 Q6-R8：改成内点会让比距离阈值深的缺口从圆度里消失，已有方案的判定会变；推翻设计早先「圆度顺带改用内点」的写法）。第 5 步（畸变与内参）：CalibSolver 加 plateReprojection（工位已有内参 + 一张新板图 → 现解位姿回算的重投影 RMS），与留出法共用从里面抽出来的一段换算，留出法读数抽取前后逐位相同；板描述文件由调用方给全路径（标定只记了文件名），图幅与标定时不同直接说「图幅变了」。tools_en.ts 补 11 条（rms 一条，另 10 条是 Q4 平台运动学漏进的「实轴」字段）。用例 3 条：解析合成边按正弦起伏 A=1 时 rms 实测 0.682 / 0.701（理论 0.707），笔直边 / 正圆 ≈ 0，外点（缺口 / 凸起）不进 rms 而圆度照样看得见凸起（11.7 px）；单图重投影照用内参 0.0154 px、畸变清零 0.152 px。12 处变异全红（首轮「漏开方给方差」两处存活：doctest 的 Approx 容差是 ε×(1+较大值)，0.7 附近放宽到 ±0.26，改成明确上下界后红）；用例里 INFO 惰性求值调带 REQUIRE 的函数在 -s 下让进程崩，已改成先取局部变量
+- **关联功能**: Q6 精度体检第 3 步（特征鲁棒性）、第 5 步（畸变与内参）
+
+### 07:00 - Q6-T3/T4 诊断运行与借用
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort.cpp`, `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/tests/TestStationRunnerRequest.cpp`, `src/tests/TestAlignAssembler.cpp`, `src/tests/TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 精度体检要在不惊动产线数据的前提下拍照、跑流程。单次请求加两种模式：诊断运行（照常跑流程并回复，但不发布——不落库、不出 IO 脉冲、不进 SPC——不进工位统计、不调一轮结束钩子、算子拿不到通信）；只取帧（认领到帧就带帧回复，流程不跑）。两者等帧超时都只回 Timeout，不发布无帧记录、不计超时。位置端口的请求带上诊断标记，转给位置工位且不跑旁路工位。装配触发中枢加借用：体检借走期间 fire 回忙并点名借用者（「装配工位「X」正被「精度体检」占用」），第二个借用者被拒，动作在跑时借不到，没借出时还回去不动别人的忙标志。用例 5 条（Q6-T3 4 条、Q6-T4 1 条）；12 处变异全部报红且红在该红的用例上；相关测试文件 882 条回归全过
+- **关联功能**: Q6 精度体检（诊断拍照、独占装配工位）
+
+### 06:50 - Q6-T1/T2 精度体检核心
+- **修改文件**: `src/01视觉内核/体检/PrecisionCheck.h/.cpp`, `src/01视觉内核/体检/GoldenSample.h/.cpp`, `src/01视觉内核/体检/PrecisionMath.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestPrecisionCheck.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q6-precision-check-design.md`, `docs/superpowers/plans/2026-10-12-q6-precision-check.md`, `docs/superpowers/research/2026-10-12-q6-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: Q6 精度体检开工。核心纯逻辑：九步目录（层、名字、测法、超差原因、走位 / 标定板 / 手工 / 纯视觉标记）、按工位情况（装配有无运动、有无标定、是否板标定、收不收单次请求）判适用并说原因、阈值（缺省照《机器视觉探索》§3，JSON 存取）、结果与报告（Markdown 表格竖线转义 + 原始数据附录；CSV 带 BOM、逗号引号换行转义）；金样指标（灰度均值、σ=1 梯度幅值 99.9 分位、边缘梯度宽度、对比度、削顶压黑）、与金样比（峰值变化双向判、灰度只判衰减、图幅不同直接不过，超差点名常见原因）、金样存取（golden.json + golden.png）；计算：3σ（样本 σ）、拟合圆、已知转角求旋转中心（第 7 步用：比三点自由拟合稳上百倍）、步进线性度与反向死区。用例 9 条（Q6-T1 / Q6-T2），十九处变异全部报红（首轮「装配也认第 5 步」存活，补「装配被标成板标定」用例后报红）
+- **关联功能**: Q6 精度体检（九步精度排查）与金标巡检
+
+### 06:13 - Q5 收尾：译文、取舍记录与交接
+- **修改文件**: `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-12-quartz-q5-rulings.md`（新增）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 评审修正三批新增的界面与报错文字补英文（39 条，含第 1 批算法那几条；已译 6647、未译 0、漏包 0）；Q5 取舍记录入库（任务记录与闸门、取舍 29 条、两位评审员的发现与处理、留到以后的项）；交接叠一节 Q5。收尾闸门：全目标干净重建 0 警告 0 错误、全量两遍 3031/3031、节点健康 nodes=8 PASS。Q5 全部完成，叠在 Q4 分支上、还没合进 main；下一步 Q6 精度体检
+- **关联功能**: Q5 easyTouch 取样与一键调优
+
+### 05:49 - Q5 评审修正：预览条标题行收窄
+- **修改文件**: `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审 B-11（待核）核实为真问题：在真运行画面（1600×900 台架、检测工位调机态 MERLIC 两栏）量中央最小宽度——本地结果态露出「底图 / 输入 / 输出」切换器时 1788，同时框 rect2 时 2100，主窗口被撑到 2296 不缩回（切换器那一态在 Q5 之前就已超出，取样 / 调优又多 94 px）。改：框选期间（数值框或完成 / 取消露着）切换器与取样 / 调优让位、收尾摆回，先藏后露；切换键、缩放键、完成 / 取消按字宽给最小宽度（不再吃 Fusion 按钮 80 px 下限，放得下时照旧按原宽摆）；内层两组露藏之后当场作废外层的尺寸缓存（框选收尾时外层先按「旧的宽内层 + 刚露的切换器」算了一次，把窗口撑到 1670）。修后平时 / 切换器 / 框选 / 收尾四态中央最小宽度 1448 / 1535 / 1474 / 1535，窗口不撑宽；新增界面用例 Q5R-B11（TestAsmUi 场景 previewwidth），三处变异全部报红；全量 3031/3031
+- **关联功能**: Q5 easyTouch 取样与一键调优（评审修正）；检测工位调机态预览条
+
+### 05:48 - Q5 评审修正：向导一键调优一批
+- **修改文件**: `src/01视觉内核/装配/AsmAutoTune.h/.cpp`, `src/07适配层/AsmTuneJob.h/.cpp`（新增）, `src/01视觉内核/NodeRefs.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmAutoTune.cpp`, `src/tests/TestAsmUi.cpp`, `CONTEXT.md`, `docs/adr/0012-touch-sample-writes-tool-keys.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 按整分支评审修装配向导第 4 步一键调优：不再拿各工位最近一帧直接量，改由新作业 AsmTuneJob 用专用本地执行器把各位置 / 记录工位按最近一帧在工作线程上逐个试跑一轮（图像源一律改相机来源、通信不注入），收齐各工位写出的图与各节点看到的输入基准后回界面线程调、写方案；核心按工具 imageFrom 取它真读的那张图（A-4），跟着定位基准走的先把框换到这一帧再量、这一轮没有它的基准就跳过并点名定位（A-5 / B-3）；「谁发基准」挪成视觉内核共用判定 baseProducerOf（停用的定位只接力，编辑器同口径）；汇总交回写了谁，组合根逐个通知编辑器并让设置窗口重读（B-7）；向导一键调优改异步，跑的期间一键调优 / 试跑 / 标定 / 完成都灰着，试跑、标定、装配动作进行中不调（B-8）；新建 / 删除 / 工位没了清掉汇总（B-9）。用例：核心三条（读的图、跟随基准含坏位姿与停用定位、记录工位与一个工位只跑一次与预检被拒）、作业端到端一条（真执行器；文件来源改相机来源、没帧跳过、跑的期间再发被拒、不在发起时同步交回）、向导界面忙态与汇总清掉；十四处变异全部报红；术语表与 ADR 0012 按评审后的做法改写
+- **关联功能**: Q5 easyTouch 取样与一键调优（评审修正）
+
+### 04:57 - Q5 评审修正：编辑器取样一批
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 按整分支评审修编辑器侧：取样 / 一键调优用「工具真读的那张图」——试跑过用结果表里它的输入图（画面换成它，切换器灰着），没试跑只认直接读图像源的、按图像源参数从这一帧现做，读派生图又没试跑的说要先试跑；选中跟到别的工具时图按它重取，不再被换选清回底图（A-4 / B-2）。跟着上游定位基准走的工具要这一帧的基准（试跑时记下的输入基准；Ctrl 追加的新工具沿首前驱借）：取样写进去前把框换回参考系，一键调优先把框换到这一帧再量；没试跑过开不了；取样开着又试跑一次按新的一轮重取，取不到就收掉并说原因（A-5 / B-3 编辑器侧）。多键写参整批进方案（工位只热更新一次、撤销同样整批，B-4）；取样态下双击不适应窗口、不再记按下（B-1）；同一处再点一下不推命令（B-6）；Ctrl 追加先预检、草稿同步不过就不插，插后写不进连插入一起撤回（B-10）；单击后把焦点拉回预览条（B-12）；调过的参数字色规则只管属性面板（工作区页签的字不再被染色、到期不还原，B-5）。界面用例 touch / touchview / tuned 补红用例，十八处变异全部报红；全量 3026/3026
+- **关联功能**: Q5 easyTouch 取样与一键调优（评审修正）
+
+### 04:15 - Q5 评审修正：取样算法一批
+- **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
+- **修改类型**: 修改
+- **修改内容**: 按整分支评审 A 修：阈值封顶在 0.8 × 目标幅值，竞争边抬阈值封顶在中点、分不开就不写并说原因，16 位图噪声大到 255 压不住时说原因（A-1）；单边取样框长与拾取半径脱钩，框里会先被量到的同极性边先收框、收不短再抬阈值，边对把夹在中间的反号弱边压过去（A-2）；一键调优尊重工具当前极性、不翻号，_strongest 后缀保留，极性文字认全六档（A-3）；单边按 edgeSelect（首条 / 末条 / 最强）压竞争边，Ctrl 追加照抄 edgeSelect（A-6）；拟合直线的明暗口径投到固定参考方向，不随 φ 归一跳号（A-7）；大圆缩图按两向实际倍率回算（A-8）；非 8 / 16 位与实数的图只在用到的那一块转类型（A-9）；提边加 0.3 s 取消式超时、接共线段前只留最近 60 段（A-10）；两端带圆角的直边按「够直」认作直线（A-11 用例照出）。新增接口：图像源给工具的那张图（touchSourceImage，与真图像源插件逐像素一致）、ROI 在参考系与这一帧之间换算（touchRoiFromBase / touchRoiToBase）。红用例 14 条（Q5R-*），十五处变异全部报红
+- **关联功能**: Q5 easyTouch 取样与一键调优（评审修正）
+
+### 03:06 - Q5 收尾：译文、术语与 ADR 0012
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0012-touch-sample-writes-tool-keys.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q5 新增 82 条界面 / 报错文字的英文译文（i18n 已译 6610 / 未译 0 / 漏包 0）；术语表「调机」一节加取样、一键调优、边缘极性、边缘完整性；ADR 0012 记取样把建议照工具参数键直接写进工具（不给插件加取样接口）、ROI 与框选同口径、Ctrl 追加的是另一个同类工具
+- **关联功能**: Q5 easyTouch 取样与一键调优（T8）
+
+### 03:20 - Q5-T7 装配向导第 4 步一键调优
+- **修改文件**: `src/01视觉内核/装配/AsmAutoTune.h/.cpp`（新增）, `src/01视觉内核/装配/CMakeLists.txt`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmAutoTune.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 装配库加一键调优核心：装配工位名下的位置工位与记录工位里启用的卡尺 / 找圆 / 拟合直线，按各自工位最近一帧 touchTune（ROI 不动），有变化的经 Solution::setParams 写进方案（整批校验、审计、热更新；一个工具一次），没拍过的工位整个跳过并点名「先拍一次」，汇总一句加逐个工具一行。向导第 4 步「一键调优」从灰（Q5）变可用：钩子数出能调的工具（没接 / 没建 / 一个都没有时灰并说原因，能用时提示点名前三个），按下调钩子、汇总写在按钮下面、页面提示行同步一句。组合根接两个钩子，帧取运行画面记录缓存里各工位最近一条（RunWindow::latestFrame），写了参数后编辑器与运行画面的参数页跟上。翻 Q2e 两处「一键调优灰（Q5）」锚点
+- **关联功能**: Q5 easyTouch 取样与一键调优（T7）
+
+### 02:55 - Q5-T6 调过的参数高亮
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/运行画面/PropertyPanel.h/.cpp`, `src/09界面/主题/Theme.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 取样 / 一键调优写过的键蓝色 3 秒：工作区参数页签强调色描边、属性面板编辑器强调色描边与字（区域行的摘要标签跟着变色）。按「工具」认（属性面板按方案名、工作区按草稿名，群组里按成员），期内重建照亮、换到别的工具不亮、到期摘掉；瞬时状态不进工作区显示模型。编辑器把 paramsTuned 接到两处。「调优」按钮（T5 已接）用例补上：偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令。取样场景的合成帧与取值抽成公用函数
+- **关联功能**: Q5 easyTouch 取样与一键调优（T6）
+
+### 02:46 - Q5-T5 编辑器取样会话接线
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/HalconView.h/.cpp`, `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
+- **修改类型**: 修改
+- **修改内容**: 流程编辑器接上 easyTouch 取样：预览条「取样」开关 → 冻住画面、视图进取样、顶栏挂操作说明；悬停现算建议（拾取半径与窗口按缩放换算），画预览、顶栏写摘要；单击先预检再写参——ROI、极性、阈值一条多键命令「取样「卡尺」」，一步撤销；Ctrl 单击在当前工具后面插一个同类工具、照抄量测设置（卡尺的模式与 σ）再写建议，明暗与上一次相反时顶栏点明（插入与写参各一步撤销，合进一个宏重做时写参找不到工具）；取样跟着选中走，换到不支持的工具、换工位、开框选 / 掩模、Esc 都收尾并只解本流程加的冻结；取样期间画面切换器置灰，不在「输出」图上找边。一键调优入口 tuneCurrent（按钮已接，T6 测）。撤销 / 重做前先把排着的同步做掉（连按两次重做时写参那一步要找得到刚重做出来的工具）。单键改参命令改走多键版。场景用例 touch（真编辑器、合成帧走在线记录进预览）与离屏截图示意
+- **关联功能**: Q5 easyTouch 取样与一键调优（T5）
+
+### 02:15 - Q5-T4 视图取样模式与预览条按钮
+- **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`, `src/09界面/编辑器/PreviewStrip.h/.cpp`, `src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: HalconView 加取样模式：开着时鼠标停手 60 ms 发悬停坐标、单击（位移 < 3 px）发点选并带 Ctrl，拖动照旧平移；预览层三态（候选强调色、确认 OK 色 0.6 s 自清、极性相反 NG 色），先黑色衬边再本色，画在全部叠加之上；与 ROI 编辑 / 拖框 / 画笔互斥（开它们时先收掉取样）。预览条标题行加「取样」开关与「调优」按钮（QToolButton，避开 Fusion 下 QPushButton 的 80 px 下限），不可用时灰并说原因。子进程场景 touchview
+- **关联功能**: Q5 easyTouch 取样与一键调优（T4）
+
+### 02:10 - Q5-T2/T3 找圆、拟合直线取样与一键调优
+- **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/tests/TestTouchSample.cpp`, `src/tests/TestTouchContract.cpp`
+- **修改类型**: 修改
+- **修改内容**: 找圆取样两遍：光标附近提亚像素边、分段，最近那段要是圆弧，拟合初估圆；再在整圆外接框（大圆缩到 1024 见方）里收半径容差内的弧段合起来精估；沿圆 36 个径向量测框取样定极性、对比度、阈值、完整性（最小分数 = 0.7 × 完整性）。拟合直线：最近那段要是直线，共线的接起来拟合，沿线 20 个垂直量测框取样。一键调优：ROI 不动，照工具当前的量测摆法取样，估阈值、极性、最小分数，单边把阈值抬过前面的同极性竞争边，边对在显著边里配对，只交回真变了的键，边太弱不改。合同用例装真找圆 / 拟合直线 / 卡尺：建议与调优后的参数写进去量得准，并实测给 metrology 的量测方向定号（圆由内向外；直线是起点→终点的右侧——拟合直线插件的幅值曲线按左侧重建，口径相反，另起任务核）
+- **关联功能**: Q5 easyTouch 取样与一键调优（T2、T3）
+
+### 01:56 - Q5-T1 取样算法骨架与卡尺
+- **修改文件**: `src/01视觉内核/取样/TouchSample.h/.cpp`（新增）, `src/01视觉内核/CMakeLists.txt`, `src/tests/TestTouchSample.cpp`（新增）, `src/tests/TestTouchContract.cpp`（新增）, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md`（新增）, `docs/superpowers/plans/2026-10-12-q5-easytouch.md`（新增）, `docs/superpowers/research/2026-10-12-q5-code-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: easyTouch 式取样模块（编进 quartz_vision，纯 HALCON、不碰界面）：卡尺在光标处找边——高斯导数取拾取圆里幅值最大的像素，沿暗→亮方向量出亚像素边点；单边模式量测框放在边上、transition = positive；边对模式照 MERLIC 对边口径，光标在边的哪一侧就往哪一侧找极性相反的下一条边，中间亮 / 暗定 positive / negative；阈值 = 0.5 × 幅值、不低于噪声 × 3；找不到说原因。写参前预检（σ ≤ 0.5 × 量测半长、阈值 1–255、边极性、单边不认「最强」）。合同用例装真卡尺：建议写进去跑，单边边位与边对宽度都与真值差 < 0.1 px
+- **关联功能**: Q5 easyTouch 取样与一键调优（T1）
+
+### 01:40 - Q4 收尾：裁定文档与交接
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q4-rulings.md`（新增）, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q4 全部裁定（开工前 Q4-R1…R10 之外的执行中裁定、整分支评审与修正、「不予评判」逐条、延后的次要项）入库；HANDOFF 叠一节「Q4 全部完成」（叠在 Q3 分支上、还没合进 main，合并顺序 Q3 → Q4）。收尾闸门：全目标干净重建 0 警告 0 错误、全量两遍 2986/2986、i18n 6525 / 0 / 0、节点健康 8 PASS
+- **关联功能**: Q4 平台运动学（收尾）
+
+### 01:33 - Q4 整分支评审修正
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/01视觉内核/装配/AsmStageMotion.h/.cpp`, `AsmPipeline.h/.cpp`, `AsmToolsSteps.cpp`, `AsmToolsCompute.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCalib.cpp`, `AsmTriggerHub.cpp`, `AsmPlcPoller.cpp`, `AsmPlcMotion.cpp`, `AsmSimStage.cpp`, `AssemblyDef.cpp`, `AsmCreate.cpp`, `AsmRuntime.h/.cpp`, `src/09界面/装配/AsmDashboard.cpp`, `AsmDashboardRows.cpp`, `AsmWizardModel.h/.cpp`, `AsmWizardPage.h/.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignStage` / `TestAsmMotion` / `TestAsmPipeline` / `TestAsmCalib` / `TestAsmReplay` / `TestAsmTrigger` / `TestAsmDef` / `TestAsmCreate` / `TestAsmWizardModel` / `TestAsmDashboardRows` / `TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 两位评审（数学与引擎 / 接线与界面）共报重要 6（合并后）、次要 13、存疑 6，修 20 处，全部先红后绿：「计算」转不到照样写回引擎变量（看板出转不到那一行）；UVW / θXY 的 NG 回复没有实轴时结果块写零（不把虚拟位姿当实轴）；看板四轴四行；审计写出各轴连接点与 σ、新建带设置；向导三份平台记忆、读回不清；标定走位先逐点核逆解再动平台；正解与读回位姿留 0.01° 余量；四轴门限下限 0.005 mm；唯一性留余量（转折点超过允许转角 + max(允许转角, 5°)）、连接点相距 ≥ 1 mm；四轴矛盾点名两根与差值；第 4 根编不进同前三根报失败；转不到的胶囊照样重放；UVW / θXY 要有运动输出；四轴 PLC 一次读完；闭环收敛在允许转角边上退回最后下发的目标；数值框回车才生效；平台改了提示重标。新增用例 `Q4R-*` 20 条，12 处变异各自报红；翻 4 处旧锚点
+- **关联功能**: Q4 平台运动学（评审修正）
+
+### 00:22 - Q4-T8 译文、术语与 ADR
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0011-logical-xyd-stage-conversion-at-motion-output.md`（新增）, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q4 新增的 57 句界面与报错文字补英文（已译 6518 / 未译 0 / 漏包 0）；术语表加「运控平台构型」「逻辑平台」「实轴」「平台换算」「允许转角」；ADR 0011 记「求解恒在虚拟 XYθ 里做，UVW / θXY 只在运动输出那一层换算」。评审前闸门：全目标干净重建 0 警告 0 错误、全量两遍 2966/2966、节点健康 8 个节点 PASS
+- **关联功能**: Q4 平台运动学（T8 收尾）
+
 ## [2026-10-11]
+
+### 23:55 - Q4-T7 看板运动输出按实轴列
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/tests/TestAsmDashboardRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: UVW / θXY 工位的看板运动输出按实轴列：轴名（X1 / X2 / Y …）· 实轴目标 IK(A) · 本次增量 IK(A) − IK(当前)（两次逆解相减），θXY 的 θ 轴用度；目标转不到一行写原因；脚注说明求解在虚拟 XYθ 里做；XYθ 不变
+- **关联功能**: Q4 平台运动学（T7）
+
+### 23:50 - Q4-T6 向导选 UVW / θXY
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/screenshots/2026-10-11-q4-wizard-uvw.png`（新增）
+- **修改类型**: 修改
+- **修改内容**: 选项目录放开「UVW 模组」「θXY 模组」；改设置的合并 / 比较带物理平台（构型、UVW 参数、θXY 轴向），审计一句话写构型；向导模型选平台（UVW / θXY 逻辑轴向 +1，换回 XYθ 恢复记下的轴向）、UVW 构型 / 滑块 / 各轴连接点与 σ / 允许转角；向导页第 1 步 UVW 参数区（构型、滑块、允许转角、各轴连接点与方向）、θXY 轴向按钮第三根叫 θ；子进程界面场景与截图
+- **关联功能**: Q4 平台运动学（T6）
+
+### 23:36 - Q4-T5 组合根接平台换算与端到端
+- **修改文件**: `src/10应用/AssemblyAssembler.cpp`, `src/tests/AsmTestSupport.h`, `src/tests/AsmImageRig.h`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmAssembler.cpp`
+- **修改类型**: 修改
+- **修改内容**: 组合根：UVW / θXY 工位的仿真平台按虚拟起始位姿逆解出实轴起点、运动输出包平台换算（仿真与 PLC 两种）、到位后实轴正解成虚拟位姿再画场景、PLC 运动与命令字轮询按实轴根数（四轴走扩展字）；XYθ 照旧。夹具加可选物理平台。端到端：UVW 三构型 × 两种滑块与 θXY 的标定（H 与真标定吻合、Q 是虚拟基准）与全流程收敛；读数无解时拍照失败点名；图像级 UVW 四轴与 θXY 全流程收敛、真实残差 0.0013 mm；FakePlc 四轴全流程结果块写实轴
+- **关联功能**: Q4 平台运动学（T5）
+
+### 23:20 - Q4-T4 计算输出与 PLC 回复带实轴
+- **修改文件**: `src/01视觉内核/装配/AsmPipeline.h/.cpp`, `AsmReplay.h/.cpp`, `AsmToolsCompute.cpp`, `AsmToolsSteps.cpp`, `AsmTriggerHub.h/.cpp`, `AsmPlcPoller.h/.cpp`, `src/tests/TestAsmPipeline.cpp`, `src/tests/TestAsmTrigger.cpp`
+- **修改类型**: 修改
+- **修改内容**: 新增 asmStageOut：实轴目标 = IK(A)、实轴增量 = IK(A) − IK(a0)（两次逆解相减，不对偏差直接逆解），转不到判 NG（超限）；运动输出节点加实轴字段（stageAxis1..4、stageInc1..4、stageAxes、stageAxisCount），在线 / 胶囊 / 重放同一套；闭环对位下发前核实轴、输出最后一次的实轴目标；中枢回复取实轴，UVW / θXY 工位回复里没实轴不回 OK；PLC 回复按实轴写 B+20..25，四轴第 4 根写 B+50..51（没结果写零、在状态字之前）。变异发现 MSVC 增量链接的 .ilk 在 build/src/tests/quartz_tests.dir/Debug/，变异脚本改删这个
+- **关联功能**: Q4 平台运动学（T4）
+
+### 23:05 - Q4-T3 运动输出两层与平台换算
+- **修改文件**: `src/01视觉内核/装配/AsmMotion.h`, `AsmSimStage.h/.cpp`, `AsmPlcMotion.h/.cpp`, `AsmPlcCodec.h`, `AsmStageMotion.h/.cpp`（新增）, `AssemblyDef.cpp`, `src/01视觉内核/装配/CMakeLists.txt`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmMotion.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 运动输出分两层：实轴驱动 IAsmAxisDrive（仿真平台 1–4 根实轴、走到率在实轴空间逐轴插值、到位回调交实轴；PLC 3 / 4 根，第 4 根走扩展字 B+48..53，老布局 0..47 不动）+ 平台换算 AsmStageMotion（下发前逆解、读轴后正解，失败点名轴与读数，转不到时平台不动）；XYθ 不经换算、数值逐位不变；四轴 UVW 的 PLC 基址上界按 54 个字算。变异时发现只改静态库源文件 MSVC 增量链接可能不换进测试程序，变异脚本改为每次删 .ilk 整链
+- **关联功能**: Q4 平台运动学（T3）
+
+### 22:48 - Q4-T2 工位定义收 UVW / θXY
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/对位/数学/AlignStage.h/.cpp`, `src/tests/TestAsmDef.cpp`
+- **修改类型**: 修改
+- **修改内容**: 装配工位定义新增物理平台 stage：platform.type 收 XYD / UVW / DXY；UVW 读写构型、滑块、各轴连接点与 σ、允许转角、四轴门限（缺键取那个构型的 BV 缺省），θXY 读写物理轴向；UVW / θXY 读入后逻辑平台 XYD、轴向全 +1、直接驱动，validate 核逻辑轴向、直线驱动与物理参数并点名到轴（σ、连接点重合、正解不唯一、允许转角、四轴门限）；数学库参数校验加问题种类输出；XYθ 平台段照旧四个键
+- **关联功能**: Q4 平台运动学（T2）
+
+### 22:38 - Q4-T1 平台正逆解数学库
+- **修改文件**: `src/01视觉内核/对位/数学/AlignStage.h/.cpp`（新增）, `src/01视觉内核/对位/数学/AlignTypes.h`, `src/01视觉内核/对位/CMakeLists.txt`, `src/01视觉内核/装配/AsmCalibCore.cpp`, `src/01视觉内核/装配/AsmPipeline.cpp`, `src/01视觉内核/对位/引擎/AlignEngineCalib.cpp`, `src/01视觉内核/对位/引擎/AlignEngineAlign.cpp`, `src/01视觉内核/对位/引擎/AlignEngineVirtual.cpp`, `src/tests/TestAlignStage.cpp`（新增）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 运控平台构型的严格正逆解：UVW 三构型（X1X2Y / XY1Y2 / X1X2Y1Y2）× 两种滑块（固定 / 移动），照 BV 方向约定与 π̃；θXY（θ 在下）；XYθ 原样。正解：同类两轴之差定转角（固定滑块数值稳定的一元二次 + 代回原式剔增根），无实根报 NoSolution、超允许转角报 OutOfRange、四轴读数矛盾报 Inconsistent，失败一律不写输出；轴增量两次逆解相减；参数校验含「正解在允许转角内唯一」。BV 10 组测试向量与增量例逐位吻合；AlignStatus 末尾追加两个状态码，五处穷举 switch 补齐
+- **关联功能**: Q4 平台运动学（T1）
+
+### 22:06 - Q3 收尾：闸门与裁定入库
+- **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q3-rulings.md`, `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 裁定文档入库（任务中裁定、整分支评审修正 4 项、不予评判逐条裁定、延后的次要项 9 条）；收尾闸门：补译文后重编 0 警告、全量第三遍 2933/2933、节点健康 8 PASS；HANDOFF 叠放 Q3 全部完成一节。VSCode 会话额度用尽，桌面会话接手；桌面会话写不了主检出，Q3 暂不合进 main，Q4 从 Q3 分支尖开工作树
+- **关联功能**: Q3 生产 A 面（收尾）
+
+### 21:04 - Q3 评审修正
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/布局/LayoutSet.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestLayoutSet.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 严重 1：「改模板」与看板跳 B 面的入口改按值传参、排队连接——原来带的是面板行缓存里的字符串引用，操作员提权登录那一下面板重算、引用悬空，Debug 下必崩；重要 3：流程编辑（加 / 删模板节点）后关注集、「改模板」按钮、两块面板跟上（回生产态也重算一次）；现场改模板开着时来了手动选点请求先收起、选点在等时不开（盖着会静默超时）；升级前存的没改过的旧出厂布局也认作出厂
+- **关联功能**: Q3 生产 A 面（整分支评审修正）
+
+### 20:08 - Q3-T7 译文与术语
+- **修改文件**: `resources/i18n/quartz_en.ts`, `CONTEXT.md`
+- **修改类型**: 修改
+- **修改内容**: Q3 新增界面文字 62 条英文（看板、模板状态、现场改模板、跳 B 面、出厂布局面板名）；术语表加「装配看板」（新「生产」段）、「现场改模板」「模板状态」（「模板」段）；i18n 已译 6461 / 未译 0 / 漏包 0
+- **关联功能**: Q3 生产 A 面（收尾）
+
+### 20:06 - Q3-T6 现场改模板
+- **修改文件**: `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 格子「改模板」按钮（只在有模板条目的工位露）；生产态过改参数权限与方案口令、记审计后，模板制作页精简态盖住第 0–8 列（清单只此工位、只留模型框、图像固定当前帧、「用当前帧重训」、「收起」），右栏照常；切调机 / 换人 / 换型自动收起
+- **关联功能**: Q3 生产 A 面（现场改模板）
+
+### 19:52 - Q3-T5 看板与模板状态接进运行画面
+- **修改文件**: `src/09界面/装配/AsmDashboard.h/.cpp`（新）, `src/09界面/模板制作/TemplateStatusPanel.h/.cpp`（新）, `src/09界面/装配/AsmDashboardRows.h/.cpp`, `src/09界面/装配/AsmTracePanel.h/.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/StationGrid.h`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestAsmDashboardRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestTemplateStatus.cpp`
+- **修改类型**: 新增
+- **修改内容**: 装配看板（运行 / 判定 / 引导量 / 运动输出 / 当前品种的模板 / 残差散点 / 最近触发，双击跳 B 面那一轮）与模板状态面板（连续没找到 3 件整行红）两块内建面板；看板跟左栏；生产网格只摆有图的格（装配工位、记录工位不占格子）；记录工位当前帧退到它跟的位置工位；没改过的出厂布局随方案换；桥的逐件记录喂连续失败计数（计数没变不叫醒面板）
+- **关联功能**: Q3 生产 A 面
+
+### 19:20 - Q3-T4 装配看板行纯函数
+- **修改文件**: `src/09界面/装配/AsmDashboardRows.h/.cpp`（新）, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmDashboardRows.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 本节拍判定（没触发写明、OK 带动作 / 来源 / 请求号 / 闭环次数、NG 带错误码与原因）；世界引导量（产品偏差 P）；运动输出（XYθ 三行目标 A 与增量 A − 当前，没拍过照只写目标，直线驱动 D 按 mm，非 XYθ 平台写出处，脚注按运动输出种类）；残差摘要（门限外件数、最大 |Δ|）；最近触发（最新在前、复用 B 面追踪列表那一行）；单次触发发全流程 / 计算
+- **关联功能**: Q3 生产 A 面（装配看板）
+
+### 19:18 - Q3-T3 两套出厂布局
+- **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`, `src/09界面/布局/LayoutSet.h/.cpp`, `src/09界面/布局/LayoutEditor.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestScreenLayout.cpp`, `src/tests/TestLayoutSet.cpp`
+- **修改类型**: 新增
+- **修改内容**: 新内建面板「装配看板」「模板状态」；检测出厂右下改模板状态（统计隐藏同格）；新装配出厂（看板占满右栏）；没被人改过的出厂布局随方案里有没有装配工位换成对应那套（两套画面各自看、不落盘）；编辑器「恢复出厂布局」按方案类型取
+- **关联功能**: Q3 生产 A 面（界面跟着方案变）
+
+### 19:03 - Q3-T2 模板状态纯函数
+- **修改文件**: `src/09界面/模板制作/TemplateStatus.h/.cpp`（新）, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateStatus.cpp`（新）, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 全方案模板状态行（清单列法同模板制作页；线上版本 vN / 未登记 / 未训练 / 没有模板 / 版本库读不出写明；最近一次回测一句，没过标出、停止不算没过）；连续定位失败计数（只数关注的模板节点，没找到 +1、找到清零、跳过与被停止不动，换关注集丢掉不再关注的）；「训练过没有」的判法提成 isModelTrained，模板制作页控制器改用它
+- **关联功能**: Q3 生产 A 面（模板状态面板、装配看板「当前品种的模板」）
+
+### 18:58 - Q3-T1 中枢残差环
+- **修改文件**: `src/01视觉内核/装配/AsmTriggerHub.h/.cpp`, `src/09界面/装配/AssemblyHooks.h`, `src/10应用/main.cpp`, `src/tests/TestAsmTrigger.cpp`, `src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 触发中枢记最近 50 个残差（只收判定成功、带残差的复检 / 全流程；判 NG 与计算不进；超出丢最旧、最旧在前），看板状态多一项残差序列，组合根与界面台架按同一种取法填
+- **关联功能**: Q3 生产 A 面（装配看板的贴合残差散点）
 
 ### 18:16 - Q2e 收尾：闸门与裁定入库
 - **修改文件**: `docs/superpowers/specs/2026-10-11-quartz-q2e-rulings.md`（新）, `HANDOFF.md`, `DEVLOG.md`

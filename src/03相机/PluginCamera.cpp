@@ -4,10 +4,12 @@
 #include "Clock.h"          // 20260905 ZJH S2-b Task 2 评审修复轮 1（I2）：onFrame() 改记 foundation::nowUs()，需要这个头
 #include "CrashGuard.h"
 #include "FrameBuilder.h"
+#include "LatencyProbe.h"   // 20261014 ZJH Q12a-T1：onFrame 里打「帧到主机」的点
 #include "Logger.h"
 #include "Watchdog.h"
 #include <QByteArray>
 #include <QMetaType>
+#include <QThread>    // 20261014 ZJH Q12a 评审 A-m11：等在途敲门时让出 CPU
 #include <QVariant>
 #include <algorithm>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -41,6 +43,12 @@ PixelFormat pixelFormatFromAbi(unsigned int nCode) {
     }
 }
 
+// 20261014 ZJH Q12a 评审 A-m11 用例钩子（见 PluginCamera::setRingHookForTest）
+std::function<void()>& ringHook() {
+    static std::function<void()> s_fn;   // 20261014 ZJH 空 = 不调
+    return s_fn;
+}
+
 }  // namespace
 
 PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec)
@@ -48,6 +56,7 @@ PluginCamera::PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec
     , m_spec(spec)
     , m_spsc(spscCapacityFor(spec.nPoolBlocks))
     , m_strWatchdogName(QStringLiteral("cam:") + spec.strName)   // 20260904 ZJH 缓存看门狗名（Task 4 评审 M4）：构造时算一次，onFrame() 每帧直接用这个成员，不再每帧现拼 QString
+    , m_strProbeKey(spec.strName)   // 20261014 ZJH Q12a 评审 A-m5 / B-m2：延迟探针的键缓存一份，onFrame 不碰 m_spec
 {
     // 20260929 ZJH M9 C3：插件按哪一版头编译，看它上报的函数表大小（CameraAbi.h 的 QUARTZ_CAMERA_VTABLE_SIZE_V11）
     m_bV11 = m_pVt && m_pVt->nStructSize >= static_cast<unsigned int>(QUARTZ_CAMERA_VTABLE_SIZE_V11);
@@ -304,10 +313,18 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     // 「关闭时 SPSC 残留块全部归还」都靠这条分支继续成立。若空 handler 也起线程去排空，就会跟这些用例的
     // popRaw 抢同一条 SPSC，变成双消费者
     std::unique_ptr<foundation::WorkerHost> pHost;
+    AcquisitionWorker* pAcq = nullptr;   // 20261013 ZJH Q10a-T5b 门铃（对象归 pHost）
     if (handler) {
-        pHost = std::make_unique<foundation::WorkerHost>(
-            std::make_unique<AcquisitionWorker>(this, m_spec.strName + QStringLiteral("-acq"), std::move(handler)),
-            kAcqHeartbeatMs);
+        auto pWorker = std::make_unique<AcquisitionWorker>(this, m_spec.strName + QStringLiteral("-acq"), std::move(handler));
+        // 20261014 ZJH Q12a-T3 C4：门铃事件建不出来（系统句柄耗尽之类）就不起采集线程——没有门铃的线程只能靠一片 50 ms 兜底取帧，宁可当场报错
+        if (!pWorker->doorbellOk()) {
+            // 20261014 ZJH Q12a 评审 B-m8：界面上不说内部用语「门铃」——说系统资源不足
+            if (pErr) *pErr = QCoreApplication::translate("PluginCamera", "相机 %1 没有开始取流：系统资源不足（建不出采集线程要用的事件对象）").arg(m_spec.strName);
+            m_bStarting.store(false);   // 20261014 ZJH 哨兵还回去（同下面 start 失败那一支）
+            return false;
+        }
+        pAcq = pWorker.get();   // 20261013 ZJH 交给宿主之前记下（宿主活着它就活着）
+        pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker), kAcqHeartbeatMs);
         if (!pHost->start()) {
             // 20260904 ZJH WorkerHost::start() 目前只在「已运行/已用过/没有 worker」三种情况下返回 false，
             // pHost 是刚构造的全新对象，理论上不可达；留作防御（Task 5 评审 M8：故意不删）。这里还没调
@@ -318,6 +335,7 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
         }
     }
     { QMutexLocker locker(&m_mutex); m_pHost = std::move(pHost); }   // 20260904 ZJH handler 为空时 pHost 也是空，赋出去等于把 m_pHost 清空——与「没起线程」的状态一致
+    m_pAcqWorker.store(pAcq);   // 20261013 ZJH Q10a-T5b 先登记门铃再开插件：第一帧就能敲门（20261014 ZJH Q12a 评审 A-m11：顺序一致，见 m_pAcqWorker 注释）
 
     // 20260904 ZJH ③最后才调 vtable->startGrab：顺序反了的话，厂商线程可能在 AcquisitionWorker 还没起来之前
     // 就已经开始往 SPSC 推第一批帧，没人排空、SPSC 很快满，白丢（brief 硬约束）
@@ -327,6 +345,9 @@ bool PluginCamera::startGrab(FrameHandler handler, QString* pErr) {
     const int nRc = m_pVt->startGrab(m_h, szErr, kStrBufBytes);
     if (nRc != 0) {
         if (pErr) *pErr = QString::fromUtf8(szErr);
+        // 20261013 ZJH Q10a-T5b 插件已返回失败、不再回调：先摘门铃再停采集线程。
+        // 20261014 ZJH Q12a 评审 A-m11：摘下来之后等在途的敲门走完（插件返回失败之前可能还在回调里）；再叫醒排空循环当场退出（Q12a-T3 C4，下面停宿主不等那一片 50 ms）
+        if (AcquisitionWorker* pAcqQuit = unregisterDoorbell()) pAcqQuit->quitLoop();
         // 20260904 ZJH 插件没能真正开始采集：如果上面已经起了采集线程，必须把它停掉——否则它会对着一台
         // 「自称在采集但插件其实没在采集」的相机永远空转 popRaw。停完之后还要排空 SPSC（Task 5 评审 I3）：
         // 插件可能在真正返回失败码之前已经部分启动、吐出过一两帧（同步产帧型插件尤其可能）——那些帧要么
@@ -355,6 +376,10 @@ void PluginCamera::stopGrab() {
     // 20260904 ZJH ①断源：先停厂商侧产帧线程（假插件 fakeStopGrab 会 join 它自己的产帧线程），这一步返回后
     // 厂商再也不会调 onFrame，SPSC 再也不会有新的 push——下面才能安全地把它当成单生产者已经停止来处理
     if (m_pVt && m_pVt->stopGrab) m_pVt->stopGrab(m_h);
+    // 20261013 ZJH Q10a-T5b 插件不再回调了：摘门铃（下面才停采集线程、释放它）。
+    // 20261014 ZJH Q12a 评审 A-m11：同步产帧的插件可能还有一个回调在调用方线程上拿着门铃——摘下来之后等它敲完。
+    // 20261014 ZJH Q12a-T3 C4：摘下来的那一份叫醒排空循环当场退出（宿主还没停，对象活着；下面停宿主不等那一片 50 ms）
+    if (AcquisitionWorker* pAcqQuit = unregisterDoorbell()) pAcqQuit->quitLoop();
 
     // 20260904 ZJH ②停采集线程：锁内把 m_pHost 搬进局部量再放锁，锁外调 stop()——WorkerHost::stop() 要等
     // 工作线程处理完 onStopping/quit 两个排队事件、最长阻塞到超时，绝不能持锁等它（同 SimCamera::stopGrab
@@ -435,6 +460,16 @@ bool PluginCamera::isConnected() const {
 
 bool PluginCamera::popRaw(RawFrame* pOut) {
     return pOut && m_spsc.pop(*pOut);
+}
+
+void PluginCamera::setRingHookForTest(std::function<void()> fn) { ringHook() = std::move(fn); }   // 20261014 ZJH Q12a 评审 A-m11：只在没有插件回调时设 / 清
+
+AcquisitionWorker* PluginCamera::unregisterDoorbell() {
+    AcquisitionWorker* pOld = m_pAcqWorker.exchange(nullptr);   // 20261014 ZJH 摘门铃（顺序一致：与 onFrame 先记在途、再读门铃两两交叉）
+    // 20261014 ZJH 等在途的敲门走完：onFrame 若在摘之前读到了门铃，它的「在途」一定在摘之前就记上了（顺序一致的全序），这里看得见；
+    // 敲门只是一次原子交换加一次 SetEvent，等的时间是微秒级
+    while (m_nRingInFlight.load() != 0) QThread::yieldCurrentThread();
+    return pOld;   // 20261014 ZJH 交回摘下来的（之后可以安全地叫醒并停采集线程）
 }
 
 int PluginCamera::watchdogPeriodMs() const {
@@ -557,6 +592,18 @@ void PluginCamera::onFrame(const QuartzRawFrameC* pFrame) {
     // 既然是给 S2-b 判据用的，就必须与判据自己取时刻的方式（foundation::nowUs()）同源，不能是厂商自己的计时。
     // 20260929 ZJH M9 C2：帧本身的 nTsUs 如今也是这只钟（上面的 nHostUs），厂商时间戳改走 RawFrame::nDeviceTsUs；这里与帧用同一个取值
     m_nLastFrameUs.store(nHostUs, std::memory_order_relaxed);
+    // 20261014 ZJH Q12a-T1 延迟探针（设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §1，裁定 Q12a-R1）：帧到主机那一刻——
+    // 用帧时刻同一个数（基准的尾巴口径对得上）；推进 SPSC 成功之后才记（被丢的帧不算）。探针恒关时只是一次原子读
+    // 20261014 ZJH Q12a 评审 A-m5 / B-m2：键用构造时缓存的相机名（回调线程不读 m_spec）
+    foundation::LatencyProbe::markAt(m_strProbeKey, foundation::LatencyProbe::Stage::Arrived, nHostUs);
+    // 20261013 ZJH Q10a-T5b 敲门：叫醒采集线程来排空（计数都记完再敲：处理器看到帧时统计已含这一帧）；没起采集线程 = 帧留给 popRaw 的调用方。
+    // 20261014 ZJH Q12a 评审 A-m11：先记「在途」再读门铃、敲完再撤——停取流摘门铃后等在途归零，拿到的门铃对象在敲完之前一定活着（顺序一致，见 m_pAcqWorker 注释）
+    m_nRingInFlight.fetch_add(1);
+    if (AcquisitionWorker* pAcq = m_pAcqWorker.load()) {
+        if (ringHook()) ringHook()();   // 20261014 ZJH 用例在「拿着门铃、还没敲」这一刻插一脚（生产代码不设）
+        pAcq->ring();
+    }
+    m_nRingInFlight.fetch_sub(1);
 }
 
 void PluginCamera::log(int nLevel, const char* szMsg) {

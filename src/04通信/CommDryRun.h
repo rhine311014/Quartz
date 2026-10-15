@@ -54,6 +54,7 @@ private:
         ChannelConfig                 cfg;         // 这一条通道的配置（按值留一份）
         std::unique_ptr<IProtocol>    pProtocol;   // 主站：与通道池同一张映射表造的协议对象
         std::unique_ptr<SlaveChannel> pSlave;      // 从站：不启动的真通道（只用它的映像与文案）
+        bool                          bText = false;   // 20261012 ZJH Q9a：文本通道（protocol.type = text；没有协议对象）
     };
     const Entry* find(const QString& strChannel) const;   // 按名字找；没有返回空
     Entry*       find(const QString& strChannel);

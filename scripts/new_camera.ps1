@@ -1,22 +1,24 @@
 ﻿# 20260930 ZJH P6i（设计 docs/superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md §1 P6i）：相机 / IO 插件脚手架。
-# 相机与 IO 插件是 C 边界（CameraAbi.h / IoAbi.h，不链 Qt、不链 HALCON），假相机 / 假 IO 就是一份能跑的完整实现——
-# 本脚本把它复制成新品牌的插件：改类型名、函数前缀、品牌串，剥掉「1.0 旧 ABI 变体」那几段条件编译（只有假相机自己要验兼容），
-# 写清单（quartz_cam_<名>.json：品牌 + 厂商运行时目录），登记到根 CMakeLists.txt。生成的插件能加载、能枚举出一台模拟设备、能取模拟帧；
-# 之后把模拟的部分（produceOne / 定时器线程 / 枚举那一行）换成厂商 SDK 的调用。
+# 20261014 ZJH Q11b-T6（ADR 0023）：加 -Kind Motion——从假运动插件生成运动控制器插件（MotionAbi.h，产物落 plugins/motion）。
+# 相机、IO 与运动插件都是 C 边界（CameraAbi.h / IoAbi.h / MotionAbi.h，不链 Qt、不链 HALCON），假相机 / 假 IO / 假运动就是一份能跑的完整实现——
+# 本脚本把它复制成新品牌的插件：改类型名、函数前缀、品牌串，剥掉只给用例的条件编译（假相机验 1.0 旧 ABI 的变体；假运动的用例设备与核验变体），
+# 写清单（quartz_cam_<名>.json / quartz_io_<名>.json / quartz_motion_<名>.json：品牌 + 厂商运行时目录），登记到根 CMakeLists.txt。
+# 生成的插件能加载、能列出模拟设备：相机能取模拟帧、IO 能读写模拟线、运动插件能在设备窗口「运动」页点动 / 停止 / 复位；
+# 之后把模拟的部分（相机的 produceOne / 定时器线程 / 枚举那一行；运动插件的设备列表与按时间现算的轴）换成厂商 SDK 的调用。
 #
 # 用法（在仓库根目录）：
-#   powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯勒 [-Kind Camera|Io] [-Brand Basler] [-RuntimeDir "C:\Program Files\Basler\pylon 7\Runtime\x64"] [-DryRun]
+#   powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯勒 [-Kind Camera|Io|Motion] [-Brand Basler] [-RuntimeDir "C:\Program Files\Basler\pylon 7\Runtime\x64"] [-DryRun]
 # 参数：
 #   -Name       插件名（PascalCase，拼进结构体名与函数前缀）
 #   -Display    目录名（src/03相机/插件/<Display>/）
-#   -Kind       Camera（缺省，产物落 plugins/cameras）或 Io（IO / 光源，产物落 plugins/io）
+#   -Kind       Camera（缺省，产物落 plugins/cameras）、Io（IO / 光源，产物落 plugins/io）或 Motion（运动控制器，产物落 plugins/motion）
 #   -Brand      品牌（设备窗口按它分组；同品牌只认先登记的那个插件），缺省同 -Name
 #   -RuntimeDir 厂商运行时目录（清单 runtimeDirs：宿主加载前 SetDllDirectory 到这里，见海康 x64 运行时的坑），多个用分号隔开
 #   -DryRun     只打印要做什么，不写文件
 param(
     [Parameter(Mandatory = $true)][string]$Name,
     [Parameter(Mandatory = $true)][string]$Display,
-    [ValidateSet('Camera', 'Io')][string]$Kind = 'Camera',
+    [ValidateSet('Camera', 'Io', 'Motion')][string]$Kind = 'Camera',
     [string]$Brand = '',
     [string]$RuntimeDir = '',   # 多个用分号隔开（-File 方式下数组参数传不进来，按串收再拆）
     [switch]$DryRun
@@ -74,23 +76,34 @@ if (Test-Path $NewDir) { throw "目录已存在：$NewDir" }
 if ($Kind -eq 'Camera') {
     $SrcFile = Join-Path $PluginsDir '假相机\FakeCamera.cpp'; $Struct = 'FakeCam'; $NewStruct = "${Name}Cam"
     $Target = "quartz_cam_$Lower"; $NewFile = "${Name}Camera.cpp"; $OutDir = ''
-} else {
+} elseif ($Kind -eq 'Io') {
     $SrcFile = Join-Path $PluginsDir '假IO\FakeIo.cpp'; $Struct = 'FakeIo'; $NewStruct = "${Name}Io"
     $Target = "quartz_io_$Lower"; $NewFile = "${Name}Io.cpp"; $OutDir = ' OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/io"'
+} else {
+    # 20261014 ZJH Q11b-T6 运动控制器：从假运动插件生成（设备 sim / sim8、按时间现算的轴）
+    $SrcFile = Join-Path $PluginsDir '假运动\FakeMotion.cpp'; $Struct = 'FakeMotion'; $NewStruct = "${Name}Motion"
+    $Target = "quartz_motion_$Lower"; $NewFile = "${Name}Motion.cpp"; $OutDir = ' OUTPUT_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins/motion"'
 }
 Write-Host "新${Kind}插件 $Name（品牌 $Brand）→ src\03相机\插件\$Display，目标 $Target"
 
 # ---- 2) 源码：复制并改名 ----
 $t = Read-Text $SrcFile
 $t = Remove-MacroBlocks $t 'QUARTZ_FAKE_ABI_V10'
+if ($Kind -eq 'Motion') {
+    # 20261014 ZJH Q11b 评审：假运动插件里只给用例的宏块（用例设备 broken、没有中止 / 没有复位的核验变体）不进骨架
+    foreach ($m in @('QUARTZ_FAKE_MOTION_TEST_DEVICES', 'QUARTZ_FAKE_MOTION_NO_HALT', 'QUARTZ_FAKE_MOTION_NO_RESET', 'QUARTZ_FAKE_MOTION_SHORT_TABLE')) { $t = Remove-MacroBlocks $t $m }
+}
 $t = $t.Replace('QUARTZ_FAKE_IO_VERSION', "QUARTZ_$($Name.ToUpper())_IO_VERSION")
+$t = $t.Replace('QUARTZ_FAKE_MOTION_VERSION', "QUARTZ_$($Name.ToUpper())_MOTION_VERSION")   # 20261014 ZJH Q11b-T6 运动插件的版本宏
 # 枚举那一行先整段换（C 串里的 \t 与后面的型号名之间没有词边界，下面按词换结构体名换不到它）
 $t = $t.Replace('"FAKE-0001\tFakeCam\tFake\n"', """$($Name.ToUpper())-0001\t${Name}Cam\t$Brand\n""")
 $t = [regex]::Replace($t, "\b$Struct\b", $NewStruct)                           # 结构体
 $t = [regex]::Replace($t, '\bfake([A-Z]\w*)', "$LowerFirst`$1")                # 函数前缀
-$t = $t.Replace('return "Fake";', "return ""$Brand"";").Replace('fake IO', "$Brand IO").Replace('"FAKE-0001"', """$($Name.ToUpper())-0001""")   # 读序列号那一处也换
+$t = $t.Replace('return "Fake";', "return ""$Brand"";").Replace('fake IO', "$Brand IO").Replace('fake motion', "$Brand motion").Replace('"FAKE-0001"', """$($Name.ToUpper())-0001""")   # 读序列号那一处也换
 $eol = Get-Eol $t
-$t = "// $Today ZJH 由 scripts/new_camera.ps1 从假${Kind}插件生成（$Brand）：模拟的部分（枚举那一行、产帧 / 定时器线程）换成厂商 SDK 的调用$eol" + $t
+# 20261014 ZJH Q11b-T6 运动插件要换掉的模拟部分不一样（设备列表、按时间现算的轴、软限位故障）
+if ($Kind -eq 'Motion') { $Hint = '设备列表、按时间现算的轴位置 / 到位 / 软限位故障' } else { $Hint = '枚举那一行、产帧 / 定时器线程' }
+$t = "// $Today ZJH 由 scripts/new_camera.ps1 从假${Kind}插件生成（$Brand）：模拟的部分（$Hint）换成厂商 SDK 的调用$eol" + $t
 Write-Text (Join-Path $NewDir $NewFile) $t
 
 # ---- 3) CMake 与清单 ----
@@ -115,8 +128,14 @@ Write-Text $p $t
 
 Write-Host ''
 Write-Host '下一步：'
-Write-Host '  1. cmake --preset vs2026 → cmake --build build --config Debug（产物与清单落 build\Debug\plugins\cameras 或 plugins\io）'
-Write-Host '  2. 设备窗口里应能枚举出一台模拟设备（品牌 ' + $Brand + '），开流能出模拟帧'
-Write-Host '  3. 把枚举 / 打开 / 取流 / 参数读写换成厂商 SDK；约定见 src\03相机\CameraAbi.h（或 IoAbi.h）与 docs\SDK-插件.md 的「相机插件」一节'
+Write-Host '  1. cmake --preset vs2026 → cmake --build build --config Debug（产物与清单落 build\Debug\plugins\cameras、plugins\io 或 plugins\motion）'
+if ($Kind -eq 'Motion') {
+    # 20261014 ZJH Q11b-T6 运动插件：方案里配上设备，在设备窗口「运动」页走一遍
+    Write-Host ('  2. 方案 motion.devices 加一台 {"brand": "' + $Brand + '", "device": "sim"}，设备窗口「运动」页应能看到 4 根轴、能点动 / 停止 / 复位')
+    Write-Host '  3. 把设备列表 / 打开 / 下发 / 读位置 / 状态 / 中止 / 复位换成厂商 SDK；约定见 src\03相机\MotionAbi.h 头注（moveAbs 返回前清到位、全收或全拒、线程安全）与 docs\SDK-插件.md §9'
+} else {
+    Write-Host '  2. 设备窗口里应能枚举出一台模拟设备（品牌 ' + $Brand + '），开流能出模拟帧'
+    Write-Host '  3. 把枚举 / 打开 / 取流 / 参数读写换成厂商 SDK；约定见 src\03相机\CameraAbi.h（或 IoAbi.h）与 docs\SDK-插件.md 的「相机插件」一节'
+}
 Write-Host '  4. 厂商 SDK 的坑先查 CLAUDE.md 的「海康 MVS 已知陷阱」：DLL 枚举后别 FreeLibrary、上电默认触发模式、定长字符数组不保证 \0、x64 运行时目录置前'
 if ($DryRun) { Write-Host '（DryRun：什么都没写）' }

@@ -51,6 +51,22 @@ HalconView::HalconView(QWidget* pParent)
     // 'background_color'（HALCON 26.05 文档写明 clear_window 用它清屏），在 applyThemeBackground 里设。
     // 以本控件为上下文连接：控件先析构时 Qt 自动断开，不会回调到已死对象
     connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens&) { applyThemeBackground(); });
+    // 20261012 ZJH Q5 取样：停手 60 ms 才发一次悬停（移动中只更新坐标，最新的胜）；确认态 600 ms 后自清
+    m_pTouchTimer = new QTimer(this);
+    m_pTouchTimer->setSingleShot(true);
+    m_pTouchTimer->setInterval(60);
+    connect(m_pTouchTimer, &QTimer::timeout, this, [this] {
+        if (m_bTouch) emit touchHover(m_dTouchRow, m_dTouchCol);
+    });
+    m_pTouchFade = new QTimer(this);
+    m_pTouchFade->setSingleShot(true);
+    m_pTouchFade->setInterval(600);
+    connect(m_pTouchFade, &QTimer::timeout, this, [this] {
+        if (m_eTouchShade != TouchShade::Confirmed) return;   // 20261012 ZJH 期间已换成别的预览：不动
+        m_vecTouchPreview.clear();
+        m_eTouchShade = TouchShade::None;
+        redraw();
+    });
 }
 
 void HalconView::applyThemeBackground() {
@@ -309,6 +325,11 @@ HalconCpp::HImage HalconView::displayedImage() const {
     return m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage();
 }
 
+HalconCpp::HImage HalconView::baseImage() const {
+    if (m_bStatic) return m_hoStatic;   // 20261012 ZJH 静态图（ROI 参考图 / 用例）
+    return m_pFrame ? m_pFrame->hoImage : HalconCpp::HImage();   // 20261012 ZJH 当前帧（没有帧 = 未初始化）
+}
+
 void HalconView::adoptDisplayedSize() {
     scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：切了输入 / 输出（替身换了），前缀与值都要重读
     const HalconCpp::HImage hoShow = displayedImage();
@@ -347,6 +368,7 @@ void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString
 void HalconView::clearEditRegion() { m_bEditRegion = false; redraw(); }
 
 void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiInit) {
+    endTouch();   // 20261012 ZJH Q5：与取样互斥（宿主也会先收，这里兜底）
     // 20260904 ZJH 已经在编辑另一个 ROI：先按"取消"结束上一个，不留悬挂的 drawing object，也不让两个 ROI
     // 编辑叠在一起（画面上会出现两套手柄，谁都拖不清楚）
     if (m_pDrawing) endRoiEdit(false);
@@ -604,6 +626,7 @@ void HalconView::endRoiEdit(bool bAccept) {
 // ============================================================================
 
 void HalconView::beginRoiDraw(const QString& strShape) {
+    endTouch();   // 20261012 ZJH Q5：与取样互斥（宿主也会先收，这里兜底）
     if (m_bRoiEditing) endRoiEdit(false);   // 手柄还挂着：先按取消收掉，同一时刻只有一种图上交互
     // ROI 一律画在底图上（训练、算子读的都是它）：画面此刻若是「输入 / 输出」替身，先撤回底图（理由同 beginRoiEdit）
     if (hasDisplayOverride()) {
@@ -915,6 +938,15 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     // 20260925 ZJH B1：读数排在最前——下面画笔、平移两支都会提前 return，放后面就只有"什么都没在做"时才有读数
     emitCursorReadout(pEvent->position().toPoint(), true);
+    // 20261012 ZJH Q5 取样：没按着左键时记下光标的图像坐标，停手 60 ms 才发 touchHover（移动中只更新坐标）
+    if (m_bTouch && !(pEvent->buttons() & Qt::LeftButton)) {
+        double dRow = 0.0, dCol = 0.0;
+        if (imageAt(pEvent->position().toPoint(), &dRow, &dCol)) {
+            m_dTouchRow = dRow;
+            m_dTouchCol = dCol;
+            m_pTouchTimer->start();
+        }
+    }
     // 20260930 ZJH 方案 G 拖拽画框：按住拖的时候跟着画预览框；没按住时什么都不做（也不平移——左键此刻归画框）
     if (m_bRoiDrawing) {
         if (m_bDrawDragging && (pEvent->buttons() & Qt::LeftButton)) {
@@ -996,6 +1028,10 @@ void HalconView::scheduleReadoutRefresh() {
 }
 
 void HalconView::leaveEvent(QEvent* pEvent) {
+    if (m_bTouch) {   // 20261012 ZJH Q5 取样：光标离开，作废还没发的悬停，告诉宿主清预览
+        m_pTouchTimer->stop();
+        emit touchHoverLeft();
+    }
     ++m_nTailGen;   // 20260925 ZJH P3 复查 R10：作废还没补发的尾沿，免得离开之后又补出一个像素值
     emitCursorReadout(QPoint(), false);   // 20260925 ZJH B1：鼠标走了，读数只留尺寸，不挂着最后一个像素的值
     QWidget::leaveEvent(pEvent);
@@ -1116,6 +1152,15 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         // 松手前最后一次 mouseMoveEvent 记录的位置天然紧挨着松手位置，拿它判点击会把每一次拖拽的收尾都误判
         // 成点击，松手后属性抽屉被 viewClicked() 意外收起（头文件里 m_ptPressPos 声明处有详细说明）
         if ((ptNow - m_ptPressPos).manhattanLength() < 3) {
+            if (m_bTouch) {   // 20261012 ZJH Q5 取样：单击发 touchClicked（带 Ctrl），不发下面两条（取样期间它们的订阅者不该响应）
+                double dRow = 0.0, dCol = 0.0;
+                if (imageAt(ptNow, &dRow, &dCol)) {
+                    m_pTouchTimer->stop();
+                    emit touchClicked(dRow, dCol, (pEvent->modifiers() & Qt::ControlModifier) != 0);
+                }
+                QWidget::mouseReleaseEvent(pEvent);
+                return;
+            }
             emit viewClicked();   // 20260904 ZJH 点空白处（类头注释：U1-a 起暂无订阅者，留作以后复用）
             // 20260915 ZJH M5-T2：带图像坐标的那一条。换算与滚轮缩放的锚点同一套（物理像素基准，见 wheelEvent 的注释）
             if (m_pWindow && m_nImgW > 0 && m_nImgH > 0) {
@@ -1131,6 +1176,72 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
     QWidget::mouseReleaseEvent(pEvent);
 }
 
+bool HalconView::imageAt(const QPoint& ptWidget, double* pdRow, double* pdCol) const {
+    if (!m_pWindow || m_nImgW <= 0 || m_nImgH <= 0) return false;   // 20261012 ZJH 没图 / 没开窗
+    const qreal dDpr = devicePixelRatioF();   // 20261012 ZJH 物理像素基准（同点击与滚轮锚点）
+    const QSize szDev = deviceExtent();
+    widgetToImage(m_part, szDev.width(), szDev.height(), static_cast<int>(ptWidget.x() * dDpr), static_cast<int>(ptWidget.y() * dDpr), pdRow, pdCol);
+    return true;
+}
+
+bool HalconView::beginTouch() {
+    if (m_bRoiEditing || m_bRoiDrawing || m_bFreehand) return false;   // 20261012 ZJH 与 ROI 编辑 / 拖框 / 画笔互斥
+    m_bTouch = true;
+    setCursor(Qt::CrossCursor);   // 20261012 ZJH 取样时十字光标
+    return true;
+}
+
+void HalconView::endTouch() {
+    if (!m_bTouch) return;   // 20261012 ZJH 没开：什么都不动（开 ROI 编辑时也会调）
+    m_bTouch = false;
+    m_pTouchTimer->stop();
+    m_pTouchFade->stop();
+    m_vecTouchPreview.clear();
+    m_eTouchShade = TouchShade::None;
+    unsetCursor();
+    redraw();
+}
+
+void HalconView::setTouchPreview(const QVector<abi::OverlayItem>& items, TouchShade eShade) {
+    m_vecTouchPreview = items;
+    m_eTouchShade = items.isEmpty() ? TouchShade::None : eShade;   // 20261012 ZJH 空 = 清掉
+    if (m_eTouchShade == TouchShade::Confirmed) m_pTouchFade->start();   // 20261012 ZJH 确认态闪一下就自清
+    else m_pTouchFade->stop();
+    redraw();
+}
+
+void HalconView::drawTouchPreview() {
+    if (m_vecTouchPreview.isEmpty() || m_eTouchShade == TouchShade::None || !m_pWindow) return;
+    const ThemeTokens& tk = Theme::instance().tokens();   // 20261012 ZJH 三态配色：候选强调色、确认 OK 色、相反 NG 色
+    const QColor color = m_eTouchShade == TouchShade::Confirmed ? tk.colorOk : (m_eTouchShade == TouchShade::Conflict ? tk.colorNg : tk.colorAccent);
+    const int nWidth = m_eTouchShade == TouchShade::Confirmed ? 3 : 2;   // 20261012 ZJH 确认态粗一点
+    try {
+        m_pWindow->SetDraw("margin");
+        for (const bool bHalo : {true, false}) {   // 20261012 ZJH 先黑色衬边、再本色（亮图暗图都看得见，同选点标记）
+            m_pWindow->SetColor(bHalo ? "black" : color.name().toUtf8().constData());
+            m_pWindow->SetLineWidth(bHalo ? nWidth + 2 : nWidth);
+            for (const abi::OverlayItem& item : m_vecTouchPreview) {
+                if (!overlayDrawable(item)) continue;   // 20261012 ZJH 坏坐标不画（HALCON 收到 NaN 会抛）
+                if (item.kind == abi::OverlayKind::Circle) {
+                    m_pWindow->DispCircle(item.dRow, item.dCol, item.dRadius);
+                    continue;
+                }
+                if (item.pts.size() < 2) continue;
+                std::vector<double> vecRow, vecCol;   // 20261012 ZJH pts 是 (列, 行)，HALCON 要行在前
+                for (const QPointF& pt : item.pts) {
+                    vecRow.push_back(pt.y());
+                    vecCol.push_back(pt.x());
+                }
+                m_pWindow->DispPolygon(HalconCpp::HTuple(vecRow.data(), static_cast<Hlong>(vecRow.size())),
+                                       HalconCpp::HTuple(vecCol.data(), static_cast<Hlong>(vecCol.size())));
+            }
+        }
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("取样预览画不出来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261012 ZJH 不拖累这一帧
+    }
+    try { m_pWindow->SetLineWidth(2); } catch (HalconCpp::HException&) {}   // 20261012 ZJH 还回缺省线宽
+}
+
 void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
     m_bPickMarker = bShow;   // 20261007 ZJH P2-5b 开关
     m_dPickRow = dRow;       // 20261007 ZJH 行
@@ -1139,6 +1250,12 @@ void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
 }
 
 void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
+    // 20261012 ZJH Q5 评审 B-1：取样态下双击什么都不做——第一下已经按单击写过了；适应窗口会改缩放，再转调「按下」会让第二次松手
+    // 按新缩放换算出别处的坐标、再写一次（Ctrl 双击会连加两把工具）
+    if (m_bTouch) {
+        pEvent->accept();
+        return;
+    }
     fitToWindow();
     QWidget::mouseDoubleClickEvent(pEvent);
 }
@@ -1451,6 +1568,7 @@ void HalconView::redraw() {
             }
             try { m_pWindow->SetLineWidth(2); } catch (HalconCpp::HException&) {}   // 20261004 ZJH 同画笔预览：衬边的 4 px 不许泄漏
         }
+        drawTouchPreview();         // 20261012 ZJH Q5 取样预览：盖在全部叠加与编辑区域之上
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
         reportZoomIfChanged();      // 20260930 ZJH 方案 G：适配 / 滚轮 / 按钮 / 改尺寸之后都会走到这里，倍率变了才报（缩放按钮旁的百分比）
     } catch (HalconCpp::HException& e) {

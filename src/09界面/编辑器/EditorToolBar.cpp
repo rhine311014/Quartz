@@ -93,6 +93,13 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnNewAsm->setVisible(false);
     connect(m_pBtnNewAsm, &QPushButton::clicked, this, &EditorToolBar::newAssemblyRequested);
     pLayout->addWidget(m_pBtnNewAsm, 0, Qt::AlignVCenter);
+    // 20261012 ZJH Q6-T7：「精度体检」紧跟其后（调机态第四页；运行画面按权限露 / 藏）
+    m_pBtnPrecision = new QPushButton(tr("精度体检"), this);
+    m_pBtnPrecision->setObjectName(QStringLiteral("precisionEntry"));   // i18n: skip（对象名）
+    m_pBtnPrecision->setToolTip(tr("九步精度排查：对金样、重复性、拟合残差、动静态差、内参、手眼残差、旋转中心、当量与间隙、贴合释放；结果导出报告"));
+    m_pBtnPrecision->setVisible(false);
+    connect(m_pBtnPrecision, &QPushButton::clicked, this, &EditorToolBar::precisionCheckRequested);
+    pLayout->addWidget(m_pBtnPrecision, 0, Qt::AlignVCenter);
 
     // 20260907 ZJH 简报只给一处弹簧：左边（标题/方案/工位）贴左，右边（按钮+提示）贴右
     // 20260930 ZJH 用户 09-30「运行图像 UI 界面会变化，按理说不应该变化」：提示区原先是排在最右的普通 QLabel，
@@ -358,6 +365,10 @@ void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume)
     m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台")
                                                  : tr("接着做装配工位「%1」的向导").arg(strResume));
     m_pBtnNewAsm->setVisible(bVisible);
+}
+
+void EditorToolBar::setPrecisionEntry(bool bVisible) {
+    if (m_pBtnPrecision) m_pBtnPrecision->setVisible(bVisible);   // 20261012 ZJH Q6-T7：只动显隐
 }
 
 }

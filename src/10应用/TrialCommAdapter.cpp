@@ -52,6 +52,7 @@ std::shared_ptr<comm::CommPool> openTrialLivePool(const QJsonObject& commSection
     comm::CommConfig live;   // 只收能主动去连的主站
     for (comm::ChannelConfig c : cfg.channels) {
         if (c.bSlave || c.strTransport == QLatin1String("tcpServer")) continue;   // 从站 / 监听型主站：试跑不开监听
+        if (c.strProtocol == QLatin1String("text")) continue;   // 20261012 ZJH Q9a：文本通道的对端是机械手，试跑不连（往它发一行可能让它动）
         c.nConnectTimeoutMs = std::clamp(c.nConnectTimeoutMs, 50, 2000);        // 钳位理由见头文件
         live.channels.push_back(c);
     }

@@ -2,7 +2,8 @@
 // 逻辑从 Q1 的 computeAssembly 原样切开（顺序照 AlignEngine FACO 的 ③⑤⑥⑪⑫）；computeAssembly 改成这五步的组合
 #include "AsmPipeline.h"
 #include "AsmCalibCore.h"          // 20261011 ZJH Q2a-T5 asmCalibMirrored：镜像标定的角度
-#include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一
+#include "AsmStageMotion.h"        // 20261011 ZJH Q4-T4 asmStageInverseError：转不到的说法
+#include "AlignAngle.h"            // align::signedNormDeg：刚体最小二乘的角度归一；rotateShiftDeg：EWMA 偏置绕质心转再平移（Q7）
 #include "AlignOffset.h"           // align::applyOffsetCompensation
 #include "AlignOutput.h"           // align::computeAlignOutputs、isAxisMoveOverRun
 #include "AlignPixelToPlatform.h"  // align::imageToPlatform、targetAxisCorrection
@@ -31,6 +32,8 @@ QString statusText(align::AlignStatus e) {
     case align::AlignStatus::CalibInvalid: return QStringLiteral("CalibInvalid");
     case align::AlignStatus::NonFinite: return QStringLiteral("NonFinite");
     case align::AlignStatus::OutOfRange: return QStringLiteral("OutOfRange");
+    case align::AlignStatus::NoSolution: return QStringLiteral("NoSolution");       // 20261011 ZJH Q4 平台正解无实根
+    case align::AlignStatus::Inconsistent: return QStringLiteral("Inconsistent");   // 20261011 ZJH Q4 四轴读数矛盾
     }
     return QString::number(static_cast<int>(e));   // 20261011 ZJH 越界值：给数字
 }
@@ -96,6 +99,13 @@ align::CoordPos imageForCalib(const AsmPointIn& p) {
     return img;                                             // 20261011 ZJH 交回
 }
 
+// 20261014 ZJH Q10b-T3 这个点换算用的平台：工位平台，相机安装换成这个点的（固定 / 随动 / 眼在手上）
+align::PlatformParam platOf(const align::PlatformParam& plat, const AsmPointIn& p) {
+    align::PlatformParam r = plat;   // 20261014 ZJH 拷一份
+    r.eCam = p.eCam;                 // 20261014 ZJH 换成这个点的相机安装
+    return r;                        // 20261014 ZJH 交回
+}
+
 }   // namespace
 
 AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pDetail) {
@@ -108,9 +118,9 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     if (nN > kAsmMaxPoints) {
         return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "点数 %1 超过 %2").arg(nN).arg(kAsmMaxPoints));
     }
-    // 20261011 ZJH ② 平台：XYD（其它构型的正逆解在 Q4）
+    // 20261011 ZJH ② 逻辑平台：XYD。20261011 ZJH Q4：UVW / θXY 是物理平台（工位定义的 stage），只在运动输出层换算，逻辑平台照样是 XYD
     if (in.plat.eType != align::PlatformType::XYD) {
-        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "平台类型不是 XYD（其它构型在 Q4）"));
+        return fail(pDetail, AsmErr::Config, QCoreApplication::translate("AsmCompute", "逻辑平台类型不是 XYD（UVW / θXY 在工位定义的物理平台里，运动输出层换算）"));
     }
     // 20261011 ZJH ③ 逐点：点号配对、标定有效、定位成功（按点号顺序报第一处）
     for (int i = 0; i < nN; ++i) {
@@ -133,7 +143,8 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     // 20261011 ZJH ④ 对象像素 → 平台（各自标定、对象拍照轴位；不看畸变，标定只有 H）
     for (const AsmPointIn& o : in.vecObjects) {
         align::CoordPos pos;   // 20261011 ZJH 平台坐标
-        const align::AlignStatus e = align::imageToPlatform(o.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
+        // 20261014 ZJH Q10b-T3 按这个点的相机安装换算
+        const align::AlignStatus e = align::imageToPlatform(o.calib, platOf(in.plat, o), align::CalibMarkPatternMode::Traditional, imageForCalib(o), o.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(o.strPosition, statusText(e)));
         }
@@ -150,7 +161,8 @@ AsmErr asmPixelToWorld(const AsmComputeIn& in, AsmWorldPoints* pOut, QString* pD
     for (int i = 0; i < nN; ++i) {
         const AsmPointIn& t = in.vecTargets.at(i);   // 20261011 ZJH 第 i 个目标
         align::CoordPos pos;                          // 20261011 ZJH 平台坐标
-        align::AlignStatus e = align::imageToPlatform(t.calib, in.plat, align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
+        // 20261014 ZJH Q10b-T3 按这个点的相机安装换算（轴修正照旧：换算出的平台坐标总是相对拍照时的旋转中心）
+        align::AlignStatus e = align::imageToPlatform(t.calib, platOf(in.plat, t), align::CalibMarkPatternMode::Traditional, imageForCalib(t), t.axis, &pos);
         if (e != align::AlignStatus::Ok) {
             return fail(pDetail, AsmErr::ComputeFailed, QCoreApplication::translate("AsmCompute", "拍照位置「%1」像素换平台失败（%2）").arg(t.strPosition, statusText(e)));
         }
@@ -233,6 +245,25 @@ AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, As
             for (align::Vec2& a : t.arrAux) a = a + set.vTarget;   // 20261011 ZJH 辅助点同步
         }
     }
+    // 20261012 ZJH Q7 ⑥ EWMA 偏置：目标整体做「−B」——绕目标点质心转 −B_θ、再平移 −B_xy（主点、辅助点、角度一起），
+    // 对象最后落在「理想 − B」。转心取目标质心：对位求解刚体路径以对象质心为转心，对齐后两者一阶一致（裁定 Q7-R2）
+    const bool bBiasNonZero = set.poseBias.dX != 0.0 || set.poseBias.dY != 0.0 || set.poseBias.dDeg != 0.0;   // 20261012 ZJH B 不是零
+    if (set.bBias && bBiasNonZero && !c.vecTar.empty()) {
+        align::Vec2 vCenter{0.0, 0.0};   // 20261012 ZJH 目标点质心（转心）
+        for (const align::CoordPos& t : c.vecTar) vCenter = vCenter + t.vPos;
+        vCenter = vCenter * (1.0 / static_cast<double>(c.vecTar.size()));
+        const align::Vec2 vShift{-set.poseBias.dX, -set.poseBias.dY};   // 20261012 ZJH 平移 −B_xy
+        const double dTurnDeg = -set.poseBias.dDeg;                     // 20261012 ZJH 转 −B_θ
+        for (align::CoordPos& t : c.vecTar) {
+            t.vPos = align::rotateShiftDeg(t.vPos, dTurnDeg, vShift, vCenter);   // 20261012 ZJH 主点
+            t.dAngle += dTurnDeg;                                                // 20261012 ZJH 主点角度跟着转
+            for (std::size_t k = 0; k < t.arrAux.size(); ++k) {                 // 20261012 ZJH 辅助点同步（同⑤）
+                t.arrAux[k] = align::rotateShiftDeg(t.arrAux[k], dTurnDeg, vShift, vCenter);
+                t.arrAuxAngle[k] += dTurnDeg;
+            }
+        }
+        c.poseBiasUsed = set.poseBias;   // 20261012 ZJH 记下这一次加上的 B（补偿工步的输出、胶囊）
+    }
     if (pOut) *pOut = c;   // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功
 }
@@ -306,6 +337,50 @@ AsmErr asmMotionOut(const AsmWorldPoints& world, const AsmSolved& solved, align:
     }
     if (pOut) *pOut = o;   // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, const align::Axis3& a0, AsmStageOut* pOut, QString* pDetail) {
+    // 20261011 ZJH 虚拟轴位就是平台坐标里的位姿（逻辑轴向：XYθ 照 platform.sign，UVW / θXY 固定 +1，裁定 Q4-R2）
+    auto statusErr = [](align::AlignStatus e) { return e == align::AlignStatus::OutOfRange ? AsmErr::OverRun : AsmErr::ComputeFailed; };   // 20261011 ZJH 转不到 = 判 NG
+    const align::Pose poseEnd{axisA.dX, axisA.dY, axisA.dD};   // 20261011 ZJH 终点 = 绝对目标
+    const align::Pose poseStart{a0.dX, a0.dY, a0.dD};          // 20261011 ZJH 起点 = 拍对象时的位姿（= P_end − Δ，直接取免舍入）
+    AsmStageOut out;    // 20261011 ZJH 结果
+    out.stage = stage;
+    align::AlignStatus e = align::stageInverse(stage, poseEnd, &out.target);   // 20261011 ZJH 实轴目标 IK(A)
+    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseEnd, e));
+    align::AxisVec start;   // 20261011 ZJH IK(a0)
+    // 20261012 ZJH Q4 评审 A-3：a0 是读回来的位姿（正解留了余量）——起点的逆解带同样余量，平台停在允许转角边上时照算增量；
+    // A-5：起点转不到时说「拍照时」
+    e = align::stageInverse(stage, poseStart, &start, align::kStageReadSlackDeg);
+    if (e != align::AlignStatus::Ok) return fail(pDetail, statusErr(e), asmStageInverseError(stage, poseStart, e, true));
+    out.inc.nCount = out.target.nCount;   // 20261011 ZJH 两次逆解相减（UVW 非线性，不能对偏差直接逆解）
+    for (int i = 0; i < out.inc.nCount; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        out.inc.arrV[k] = out.target.arrV[k] - start.arrV[k];
+    }
+    if (pOut) *pOut = out;   // 20261011 ZJH 写出
+    return AsmErr::None;     // 20261011 ZJH 成功
+}
+
+AsmLoopReplyAxes asmLoopReplyAxes(const align::StageParam& stage, const align::Axis3& axisLast, bool bConverged, bool bHaveSent, const align::Axis3& axisSent) {
+    AsmLoopReplyAxes r;   // 20261012 ZJH 结果
+    r.axis = axisLast;    // 20261012 ZJH 缺省：最后一次算出的 A（与 XYθ 同口径，裁定 Task 5）
+    QString strWhy;       // 20261012 ZJH 逆解失败的原因（这里只看成没成）
+    AsmStageOut st;       // 20261012 ZJH 实轴目标
+    if (asmStageOut(stage, axisLast, axisLast, &st, &strWhy) == AsmErr::None) {   // 20261012 ZJH 转得到：照旧取 A
+        r.stage = st;
+        r.bHasStage = true;
+        return r;
+    }
+    // 20261012 ZJH Q4 评审 B-11：收敛在允许转角边上——最后算出的 A 比当前多出精度内的量、刚好越过允许转角；平台就停在最后一次下发的目标上（转得到），
+    // 回复取它（虚拟与实轴成对），不报「没给出实轴」的配置错。没收敛（还要走却转不到）或没下发过：照旧不写实轴
+    if (bConverged && bHaveSent && asmStageOut(stage, axisSent, axisSent, &st, &strWhy) == AsmErr::None) {
+        r.axis = axisSent;
+        r.stage = st;
+        r.bHasStage = true;
+        r.bFellBack = true;
+    }
+    return r;   // 20261012 ZJH 交回
 }
 
 }   // namespace quartz::assembly

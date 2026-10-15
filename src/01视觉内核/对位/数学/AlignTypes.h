@@ -40,6 +40,8 @@ inline constexpr int kMaxPosNum = 10;                   // 20261006 ZJH 位置�
 struct Vec2 {
     double dX = 0.0;  // 20261005 ZJH X 分量：图像 u（右）或平台 X（右）
     double dY = 0.0;  // 20261005 ZJH Y 分量：图像 v（下）或平台 Y（下）
+
+    bool operator==(const Vec2&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐分量相等（机台示意整份比较用；仍是聚合）
 };
 
 // 20261005 ZJH 向量加：平台坐标的平移叠加、像素偏移还原等处用
@@ -126,6 +128,10 @@ enum class CamPlatformType : int {
     SepX = 1,      // 20261005 ZJH 独立 X 轴（P6）
     SepXY = 2,     // 20261005 ZJH 独立 XY 轴（P6）
     ShareX = 3,    // 20261005 ZJH 共享平台 X 轴（P6；标定走位 BV 直接返回空）
+    // 20261014 ZJH Q10b-T1（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R1 / R2）：随动相机（末尾追加，数值不是 BV 的）。
+    // 只在 imageToPlatform / platformToImage 认；对位引擎（BV 兼容模式）的其它路径照旧只认 SepFix
+    ShareXY = 4,   // 20261014 ZJH 随动（随 XY）：相机装在 XY 运动部件上、不随转角——P = B + H(u − m)
+    ShareXYD = 5,  // 20261014 ZJH 眼在手上（随 XY 与转角）：P = R(θc)·(B + H(u − m))，θc = s_D·(a_d − Q_d)
 };
 
 // 20261005 ZJH D 轴驱动方式（PlatformDDriveType，ATD.h:376-380）
@@ -285,6 +291,8 @@ enum class AlignStatus : int {
     CalibInvalid = 5,     // 20261005 ZJH 标定结果无效（Valid=false）
     NonFinite = 6,        // 20261005 ZJH 出现 NaN / Inf（如直线驱动 asin 定义域外，BV 无防护，本库拒绝——X-05 原则）
     OutOfRange = 7,       // 20261005 ZJH 数值越界（如整数化超出 int32）
+    NoSolution = 8,       // 20261011 ZJH Q4 运控平台正解无实根：实轴读数与机构参数对不上（BV X-06 静默不写输出，本库报错）
+    Inconsistent = 9,     // 20261011 ZJH Q4 四轴 UVW 读数互相矛盾（超过门限；BV 的 Y2 完全不参与、看不出来）
 };
 
 // ---------------------------------------------------------------------------

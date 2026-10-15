@@ -12,6 +12,9 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include "Audit.h"   // 20260915 ZJH M8-T1：换型记审计
+#include "Logger.h"  // 20261015 ZJH Q13b-T4：「上次配方」写不下只记日志
+
+#include <algorithm>   // 20261015 ZJH std::remove_if
 
 #include <QFileInfo>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -79,7 +82,92 @@ void RecipeManager::setAssembler(StopAllFn fnStop, BuildFn fnBuild, StartAllFn f
 void RecipeManager::rescan(const QString& strDir) {
     m_lstScanErrors.clear();
     m_strRecipeDir = strDir;   // 20260922 ZJH 记下来：删除/另存要用它拼路径，免得调用方再传一遍
-    m_vecRecipes = scanRecipes(strDir, &m_lstScanErrors);
+    // 20261015 ZJH Q13b 评审 A-C1 / B-C1：读本机的号归属记录（撞号时认原件、删掉的号不复用）。读不了就当没有记录（撞号的谁都不留），
+    // 也不回写（不拿一份空的盖掉缺省 / 上次配方，A-M4）
+    RecipeStartup st;              // 20261015 ZJH 本机配方配置（含号归属记录）
+    bool bStoreOk = false;         // 20261015 ZJH 读成了才回写
+    if (!m_strStartupStore.isEmpty()) {   // 20261015 ZJH 有配置文件的位置才读写
+        QString strStErr;          // 20261015 ZJH 读不了的原因
+        bStoreOk = readRecipeStartup(m_strStartupStore, &st, &strStErr);   // 20261015 ZJH 读配置（含号归属记录）
+        if (!bStoreOk) QZ_LOGW("配方", QStringLiteral("配方配置读不了，按没有号归属记录处理、这次不回写：%1").arg(strStErr));   // 20261015 ZJH 读不了：留痕
+    }
+    m_vecRecipes = scanRecipes(strDir, &m_lstScanErrors, st.mapOwners);   // 20261015 ZJH 扫目录、按归属记录定号（撞号说明进扫描错误）
+    // 20261015 ZJH Q13b-T1：自动分到的号当场写死进文件——号跟着文件走，增删改名都不再漂（PLC 按号换型，漂一个号就是换错配方）。
+    // 写不进的那几份不进方案库：它的自动号下次可能变，宁可这一份暂时换不到，也不能让 PLC 按旧号换到别的文件上。撞号的那几份不写（临时号）
+    QStringList lstFailedPaths;   // 20261015 ZJH 写不进的
+    QStringList lstPinned;        // 20261015 ZJH 写成的（审计）
+    QString strPinErr;            // 20261015 ZJH 写不进的说明
+    if (!pinRecipeNumbers(m_vecRecipes, &strPinErr, &lstFailedPaths, &lstPinned)) {   // 20261015 ZJH 有写不进的
+        m_lstScanErrors << tr("%1——这几份暂不进方案库（号没写死，PLC 按号换型会换错）").arg(strPinErr);   // 20261015 ZJH 点名
+        m_vecRecipes.erase(std::remove_if(m_vecRecipes.begin(), m_vecRecipes.end(),   // 20261015 ZJH 剔除写不进的那几份
+                                          [&lstFailedPaths](const RecipeInfo& info) { return lstFailedPaths.contains(info.strPath); }),   // 20261015 ZJH 按路径认
+                           m_vecRecipes.end());   // 20261015 ZJH （续上一行）
+    }
+    for (RecipeInfo& info : m_vecRecipes) {   // 20261015 ZJH 逐条
+        if (!info.bNoConflict) info.bExplicitNo = true;   // 20261015 ZJH 写死了的（留下来的）；撞号的仍是临时号
+    }
+    // 20261015 ZJH Q13b 评审 A-M10 / B-M7：固化编号是系统自己做的——记在「系统」头上（原来记在开机时的「未登录」或刚好在界面上的操作员名下）
+    if (!lstPinned.isEmpty()) foundation::Audit::recordAs(QStringLiteral("系统"), QStringLiteral("配方编号固化"), QString(), lstPinned.join(QStringLiteral("、")));   // i18n: skip（审计）
+    // 20261015 ZJH Q13b 评审 A-C1：更新号归属记录（变了才写；读不了的不写）
+    if (bStoreOk) {
+        const QMap<int, QString> mapOwners = updatedRecipeOwners(st.mapOwners, m_vecRecipes);   // 20261015 ZJH 本次扫描后的归属
+        if (mapOwners != st.mapOwners) {   // 20261015 ZJH 变了才写
+            st.mapOwners = mapOwners;   // 20261015 ZJH 换成新记录
+            QString strWErr;   // 20261015 ZJH 写不下的原因（只记日志：下次扫描再写）
+            if (!writeRecipeStartup(m_strStartupStore, st, &strWErr)) QZ_LOGW("配方", QStringLiteral("号归属记录没写下：%1").arg(strWErr));   // 20261015 ZJH 写不下：留痕
+        }
+    }
+    // 20261015 ZJH Q13b：正在用的那一份刚被写了号，内存里的方案也要带上——老式整份方案存盘是整份重写（Solution::save 从 extra 起头），
+    // 而开机那一份是在扫描写号**之前**读进内存的、extra 里没有 recipeNo：不补的话一存盘就把刚写死的号抹掉，下次扫描重新分号可能分到别的号。
+    // 配方（.recipe.json）存盘先读原文件、保住原文件里的号，用不着补
+    const bool bComposed = !m_solution.extra.value(QStringLiteral("flow")).toString().isEmpty();   // 20261015 ZJH 当前方案是不是配方合成的
+    if (!bComposed && !m_strCurrentPath.isEmpty()) {                                                  // 20261015 ZJH 老式整份方案、且知道是哪个文件
+        const QString strCur = QFileInfo(m_strCurrentPath).canonicalFilePath();                       // 20261015 ZJH 规范化路径（同一文件有多种写法）
+        for (const RecipeInfo& info : m_vecRecipes) {                                                 // 20261015 ZJH 在方案库里找它
+            if (strCur.isEmpty() || QFileInfo(info.strPath).canonicalFilePath() != strCur) continue;  // 20261015 ZJH 不是它（或当前文件已不在）
+            if (info.bNoConflict) break;                                                              // 20261015 ZJH 撞号的临时号不写进内存（存盘会把它写进文件）
+            if (m_solution.extra.value(QStringLiteral("recipeNo")).toInt(0) != info.nRecipeNo) {      // 20261015 ZJH 内存里的号与盘上不同（多半是没有）
+                m_solution.extra.insert(QStringLiteral("recipeNo"), info.nRecipeNo);                  // 20261015 ZJH 补上（不算改动：盘上已经是这个号）
+            }
+            break;                                                                                    // 20261015 ZJH 找到就停
+        }
+    }
+    emit catalogChanged();   // 20261015 ZJH 方案库变了（配方数推给控制块、界面重填）
+}
+
+QString RecipeManager::defaultRecipeFile() const {   // 20261015 ZJH 见头文件
+    if (m_strStartupStore.isEmpty()) return QString();   // 20261015 ZJH 没给配置位置：没设
+    RecipeStartup st;   // 20261015 ZJH 本机配方配置
+    QString strErr;   // 20261015 ZJH 原因
+    if (!readRecipeStartup(m_strStartupStore, &st, &strErr)) return QString();   // 20261015 ZJH 读不了当没设（开机那条路另报）
+    return st.strDefaultFile;   // 20261015 ZJH 缺省配方的文件名（没设 = 空）
+}
+
+bool RecipeManager::setDefaultRecipe(const QString& strPath, QString* pErr) {   // 20261015 ZJH 见头文件
+    if (m_strStartupStore.isEmpty()) {   // 20261015 ZJH 没给配置位置
+        if (pErr) *pErr = tr("本机没有配方启动配置的位置，缺省配方记不下");   // 20261015 ZJH 组合根没给（用例 / 无头）
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
+    RecipeStartup st;   // 20261015 ZJH 现有配置（改缺省这一项，别的原样写回）
+    QString strErr;     // 20261015 ZJH 读不了的原因
+    if (!readRecipeStartup(m_strStartupStore, &st, &strErr)) {   // 20261015 ZJH 读不了
+        // 20261015 ZJH Q13b 评审 A-M4：读不了（坏了、被占用）不改——原来当成没设、只带缺省一项写回，上次配方与号归属记录一起被抹掉
+        if (pErr) *pErr = tr("配方启动配置读不了，没改：%1").arg(strErr);
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
+    const QString strBefore = st.strDefaultFile;   // 20261015 ZJH 原来的缺省（审计的「从」）
+    st.strDefaultFile = strPath.isEmpty() ? QString() : QFileInfo(strPath).fileName();   // 20261015 ZJH 空 = 取消缺省
+    if (!writeRecipeStartup(m_strStartupStore, st, pErr)) return false;   // 20261015 ZJH 写不下：原因已在 pErr
+    foundation::Audit::record(QStringLiteral("设缺省配方"), strBefore, st.strDefaultFile);   // i18n: skip（审计）
+    return true;   // 20261015 ZJH 改成了
+}
+
+int RecipeManager::recipeCount() const {   // 20261015 ZJH 见头文件
+    int nCount = 0;   // 20261015 ZJH PLC 换得到的条数
+    for (const RecipeInfo& info : m_vecRecipes) {   // 20261015 ZJH 逐条
+        if (!info.bNoConflict) ++nCount;   // 20261015 ZJH Q13b 评审 A-C1：撞号的临时号不算
+    }
+    return nCount;   // 20261015 ZJH 报给 PLC 的 NumberOfRecipes
 }
 
 int RecipeManager::currentRecipeNo() const {
@@ -93,9 +181,46 @@ int RecipeManager::currentRecipeNo() const {
     return 0;
 }
 
+int RecipeManager::currentPlcRecipeNo() const {   // 20261015 ZJH 见头文件
+    const int nNo = currentRecipeNo();                     // 20261015 ZJH 界面用的号（撞号的是临时号）
+    return plcRecipeNoUsable(nNo) ? nNo : 0;               // 20261015 ZJH Q13b 评审 A-C1：临时号不报给 PLC
+}
+
+bool RecipeManager::plcRecipeNoUsable(int nRecipeNo) const {   // 20261015 ZJH 见头文件
+    const int nIdx = indexOfRecipeNo(m_vecRecipes, nRecipeNo);   // 20261015 ZJH 在方案库里找
+    return nIdx >= 0 && !m_vecRecipes[nIdx].bNoConflict;         // 20261015 ZJH 在、且不是撞号的临时号
+}
+
+bool RecipeManager::renumberRecipe(const QString& strPath, QString* pErr) {   // 20261015 ZJH 见头文件
+    // 20261015 ZJH 只收撞号的那几份：别的配方改号会让 PLC 型号表对不上
+    const QString strTarget = QFileInfo(strPath).canonicalFilePath();   // 20261015 ZJH 规范化路径
+    const RecipeInfo* pInfo = nullptr;                                  // 20261015 ZJH 方案库里的那一条
+    for (const RecipeInfo& info : m_vecRecipes) {   // 20261015 ZJH 逐条
+        if (!strTarget.isEmpty() && QFileInfo(info.strPath).canonicalFilePath() == strTarget) pInfo = &info;   // 20261015 ZJH 找到那一条
+    }
+    if (!pInfo || !pInfo->bNoConflict) {   // 20261015 ZJH 不在方案库里、或者没撞号
+        if (pErr) *pErr = tr("只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）");   // 20261015 ZJH 写原因（调用方要看）
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
+    const int nClaimed = pInfo->nClaimedNo;   // 20261015 ZJH 它文件里原来写的号（审计的「从」）
+    if (!clearRecipeNumber(strPath, pErr)) return false;   // 20261015 ZJH 去掉文件里的号（失败原因已在 pErr）
+    rescan(m_strRecipeDir);                                 // 20261015 ZJH 重扫：按新文件分号并写死
+    const QString strFile = QFileInfo(strPath).fileName();  // 20261015 ZJH 文件名
+    int nNew = 0;                                           // 20261015 ZJH 分到的新号（写不进就不在方案库里：0）
+    for (const RecipeInfo& info : m_vecRecipes) {   // 20261015 ZJH 逐条
+        if (QString::compare(QFileInfo(info.strPath).fileName(), strFile, Qt::CaseInsensitive) == 0) nNew = info.nRecipeNo;   // 20261015 ZJH 按文件名认（不分大小写）
+    }
+    foundation::Audit::record(QStringLiteral("配方重新分号"), QStringLiteral("%1 号 %2").arg(nClaimed).arg(strFile),   // i18n: skip（审计）
+                              nNew > 0 ? QStringLiteral("%1 号").arg(nNew) : QStringLiteral("（没写进，暂不进方案库）"));   // i18n: skip（审计）
+    return true;   // 20261015 ZJH 改了（写不进的那种已在扫描错误里点名）
+}
+
 bool RecipeManager::switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy) {
+    m_eLastFailure = SwitchFailure::None;   // 20261015 ZJH Q13b-T2：这一次的结论从头算
+    m_bLastRollbackOk = true;   // 20261015 ZJH 没回滚 = 真
     const int nIdx = indexOfRecipeNo(m_vecRecipes, nRecipeNo);
     if (nIdx < 0) {
+        m_eLastFailure = SwitchFailure::Unknown;   // 20261015 ZJH 号不在方案库里
         // 20260914 ZJH 找不到这个号：**就地失败**，一个字都不动。这条是给 PLC 送来一个不存在的型号
         // 留的——那时候机器绝不能"猜一个最接近的"或者退到第一份配方开跑，那是会流出不良品的失败方式
         if (pErr) *pErr = tr("没有 %1 号方案").arg(nRecipeNo);
@@ -109,12 +234,14 @@ bool RecipeManager::openPath(const QString& strPath, QString* pErr, UnsavedPolic
 }
 
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved) {
+                           const QString& strToFlow, bool bUnsaved, bool bRunning) {
     // 20260925 ZJH 第一行说"从哪到哪"：换错配方的代价是拿错参数测一整批件，这一行必须一眼能核对
     QString strText = QCoreApplication::translate("RecipeManager", "从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
     // 流程名只在有的时候写：老的整份方案没有流程这一层，写一个空的「流程「」」只会让人疑惑
     if (!strToFlow.isEmpty()) strText += QCoreApplication::translate("RecipeManager", "（流程「%1」）").arg(strToFlow);
-    strText += QCoreApplication::translate("RecipeManager", "。\n\n切换期间会停线，切完自动重新启动。");
+    // 20261015 ZJH Q13a-T3：换型保持原运行态——在跑的停线换、换完重新启动；停着的换完仍停着（原来停着换也会被拉起来）
+    strText += bRunning ? QCoreApplication::translate("RecipeManager", "。\n\n切换期间会停线，切完自动重新启动。")
+                        : QCoreApplication::translate("RecipeManager", "。\n\n产线停着：切完仍停着，要生产时再点「启动」。");
     // 20260925 ZJH 有未存改动时明说"先存进当前这份"——点名是**当前**这份，
     // 用户才知道改动不会跟着带进新配方、也不会丢
     if (bUnsaved) {
@@ -141,6 +268,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     const QString strName = strNewName.trimmed();
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
     if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = tr("还不知道方案目录在哪（没扫过）"); return false; }
+    // 20261015 ZJH Q13b 评审 A-C2：开机配方装不上时退回的临时空方案不另存（它不是哪一份配方；写进流程文件会把「临时」标记带进去）
+    if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存"); return false; }
 
     const QString strStem = safeFileStem(strName);
     const QString strTargetPath = m_strRecipeDir + QLatin1Char('/') + strStem + QStringLiteral(".recipe.json");
@@ -313,13 +442,9 @@ bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
         return false;
     }
 
-    // 20260922 ZJH ② 先固化编号**再**删。顺序不能反：删完再固化的话，固化用的已经是
-    // 重排过的号了，等于把漂移固化下来——正好是这道闸要防的那件事
-    QString strPinErr;
-    if (!pinRecipeNumbers(m_vecRecipes, &strPinErr)) {
-        if (pErr) *pErr = tr("删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上").arg(strPinErr);
-        return false;   // 固化失败就**不删**：宁可没删掉，也不能删出一堆错号
-    }
+    // 20260922 ZJH ② 先固化编号**再**删（删完再固化的话，固化用的已经是重排过的号）。
+    // 20261015 ZJH Q13b 评审 B-M5：扫描时就把号写死了（rescan），方案库里的每一份都已写着自己的号——删一份不会让别人的号移动，这里不再固化；
+    // 删掉的号留在本机号归属记录里、不再分给新配方（A-Q2）
 
     QFile f(strPath);
     if (!f.remove()) {
@@ -370,7 +495,10 @@ bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewNa
 }
 
 bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedPolicy policy) {
+    m_eLastFailure = SwitchFailure::None;   // 20261015 ZJH Q13b-T2：这一次的结论从头算（按路径换的入口也走这里）
+    m_bLastRollbackOk = true;   // 20261015 ZJH 没回滚 = 真
     if (!m_fnStop || !m_fnBuild || !m_fnStart) {
+        m_eLastFailure = SwitchFailure::NotReady;   // 20261015 ZJH Q13b 评审 A-M11：能力没注全（不是「号不在方案库里」）
         // 20260914 ZJH 三件事没注全就不许换：少任何一个都会让换型半途而废（比如停得下来却装配不了），
         // 而那种半成品状态比干脆不换危险得多
         if (pErr) *pErr = tr("换型能力尚未就绪（装配器未注入）");
@@ -394,6 +522,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     if (policy == UnsavedPolicy::SaveFirst && m_fnSave && m_solution.isDirty()) {
         QString strSaveErr;
         if (!m_fnSave(&strSaveErr)) {
+            m_eLastFailure = SwitchFailure::Save;   // 20261015 ZJH Q13b-T2
             if (pErr) *pErr = tr("换型中止：当前配方有未存的改动，保存失败（%1）。产线未停").arg(strSaveErr);
             return false;
         }
@@ -404,20 +533,10 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     // 20260914 ZJH 快照存的是**内存里这一份**的序列化结果，不是"等会儿重新读原文件"。
     // 两者有实质差别：用户可能已经在界面上改过参数还没存盘，重读文件会把那些改动一起丢掉——
     // 换型失败的代价就从"没换成"变成了"没换成，还把我刚调的参数弄没了"
-    const QJsonObject snapshot = m_solution.toJson();
-    const bool bWasDirty = m_solution.isDirty();   // 20260925 ZJH P1 复查 R2：回滚时要恢复它
-    const QString strPrevPath = m_strCurrentPath;
-
-    QString strStopErr;
-    if (!m_fnStop(&strStopErr)) {
-        // 20260914 ZJH 停不下来就**绝不往下走**。旧流程还在跑，新方案的参数灌进去就是两不像：
-        // 界面显示的是新方案，实际在测的是旧的。此时什么都没动过，不需要回滚
-        if (pErr) *pErr = tr("换型中止：停机失败（%1）").arg(strStopErr);
-        return false;
-    }
-
     // 20260914 ZJH 先读进一份**临时的**再赋值，不直接往 m_solution 上 load()：load 失败时 m_solution
     // 可能已经被改了一半（fromJson 是逐字段填的），那份半成品比原来那份还糟
+    // 20261015 ZJH Q13b-T2（预备配方）：读与合成挪到**停线之前**——它们是纯读，读不进时线照常跑、什么都没动。
+    // 原来先停线再读，读不进也要白停一次线、再回滚起来。顺序仍在「先存」之后：先存会改写共用的流程文件，同一流程的目标配方要在存完之后再合成
     Solution loaded;
     QString strLoadErr;
     // 20260922 ZJH 装载走注入的装载器（配方层）。没注入时就是 Solution::load——也就是今天的行为，
@@ -426,39 +545,64 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
     const bool bLoaded = m_fnLoad ? m_fnLoad(strPath, &loaded, &strLoadErr)
                                   : loaded.load(strPath, &strLoadErr);
     if (!bLoaded) {
-        if (pErr) *pErr = tr("换型失败：读不了 %1（%2）").arg(strWhat, strLoadErr);
-        QString strBackErr;
-        // 20260914 ZJH 方案没动过，但已经停机了——必须把原来那份重新装配启动，否则产线停在那里，
-        // 而界面上看起来只是"换型失败"这么一句话
-        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
-        }
+        m_eLastFailure = SwitchFailure::Load;   // 20261015 ZJH 读不进 / 合成不了
+        if (pErr) *pErr = tr("换型失败：读不了 %1（%2）。产线没停").arg(strWhat, strLoadErr);   // 20261015 ZJH 写原因（调用方要看）
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
+    // 20261015 ZJH Q13b-T2：预检（纯检查）也在停线之前——不过就不停、不换
+    QString strPreErr;
+    if (m_fnPrecheck && !m_fnPrecheck(loaded, &strPreErr)) {   // 20261015 ZJH 预检不过（没注入就不查）
+        m_eLastFailure = SwitchFailure::Precheck;   // 20261015 ZJH 败在预检
+        if (pErr) *pErr = tr("换型失败：%1 装不了（%2）。产线没停").arg(strWhat, strPreErr);   // 20261015 ZJH 写原因（调用方要看）
+        return false;   // 20261015 ZJH 失败（原因已写进出参）
+    }
+
+    const QJsonObject snapshot = m_solution.toJson();   // 20261015 ZJH 回滚用的快照（内存里这一份）
+    const bool bWasDirty = m_solution.isDirty();   // 20260925 ZJH P1 复查 R2：回滚时要恢复它
+    const QString strPrevPath = m_strCurrentPath;   // 20261015 ZJH 换型前是哪一份（回滚目标、审计的「从」）
+
+    QString strStopErr;   // 20261015 ZJH 停不下来的原因
+    if (!m_fnStop(&strStopErr)) {   // 20261015 ZJH 停线
+        // 20260914 ZJH 停不下来就**绝不往下走**。旧流程还在跑，新方案的参数灌进去就是两不像：
+        // 界面显示的是新方案，实际在测的是旧的。此时什么都没动过，不需要回滚
+        m_eLastFailure = SwitchFailure::Stop;
+        if (pErr) *pErr = tr("换型中止：停机失败（%1）").arg(strStopErr);   // 20261015 ZJH 写原因（调用方要看）
         return false;
     }
 
     m_solution = std::move(loaded);
     m_strCurrentPath = strPath;
     m_solution.clearDirty();   // 20260914 ZJH 刚从盘上读进来的，没有未存改动
-    foundation::Audit::record(QStringLiteral("切换方案"), strPrevPath, strPath);   // 20260915 ZJH M8-T1
+    // 20261015 ZJH Q13b-T2：「切换方案」挪到换型真正成功（装上、该起的起了）之后才记——原来这里就记了，之后失败回滚也不补，审计里留一条假的「切换方案」
 
-    QString strBuildErr;
-    if (!m_fnBuild(&strBuildErr)) {
-        if (pErr) *pErr = tr("换型失败：%1 装配不了（%2）").arg(strWhat, strBuildErr);
+    // 20261015 ZJH Q13b-T2：失败回滚之后记一条「换型失败」，写明回滚成没成（原来回滚不留痕）
+    const auto failAndRollBack = [&](SwitchFailure eWhere, const QString& strMsg) {
+        m_eLastFailure = eWhere;   // 20261015 ZJH 败在哪一步
+        if (pErr) *pErr = strMsg;   // 20261015 ZJH 写原因（调用方要看）
         QString strBackErr;
-        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
-        }
+        m_bLastRollbackOk = rollback(snapshot, strPrevPath, &strBackErr, bWasDirty);   // 20261015 ZJH 回滚：内容换回、重新装配启动
+        if (!m_bLastRollbackOk && pErr) *pErr += tr("；且回滚失败：%1").arg(strBackErr);   // 20261015 ZJH 回滚也失败：同时点明
+        foundation::Audit::record(QStringLiteral("换型失败"), QFileInfo(strPath).fileName(),   // 20261015 ZJH 审计：换到哪份没成、回滚成没成
+                                  m_bLastRollbackOk ? QStringLiteral("已回滚到 %1").arg(QFileInfo(strPrevPath).fileName())    // i18n: skip（审计）
+                                                    : QStringLiteral("未能回滚"));                                              // i18n: skip（审计）
         return false;
-    }
-
+    };
+    QString strBuildErr;   // 20261015 ZJH 装配不了的原因
+    if (!m_fnBuild(&strBuildErr)) return failAndRollBack(SwitchFailure::Build, tr("换型失败：%1 装配不了（%2）").arg(strWhat, strBuildErr));   // 20261015 ZJH 装配失败：回滚
     QString strStartErr;
-    if (!m_fnStart(&strStartErr)) {
-        if (pErr) *pErr = tr("换型失败：%1 启动不了（%2）").arg(strWhat, strStartErr);
-        QString strBackErr;
-        if (!rollback(snapshot, strPrevPath, &strBackErr, bWasDirty) && pErr) {
-            *pErr += tr("；且回滚失败：%1").arg(strBackErr);
+    if (!m_fnStart(&strStartErr)) return failAndRollBack(SwitchFailure::Start, tr("换型失败：%1 启动不了（%2）").arg(strWhat, strStartErr));   // 20261015 ZJH 起不来：回滚
+    foundation::Audit::record(QStringLiteral("切换方案"), strPrevPath, strPath);   // 20260915 ZJH M8-T1；20261015 ZJH Q13b-T2 挪到成功之后
+    // 20261015 ZJH Q13b-T4：记下「上次用的配方」（没设缺省时开机装它）；写不下只记日志——换型本身已经成了
+    if (!m_strStartupStore.isEmpty()) {
+        RecipeStartup st;    // 20261015 ZJH 现有配置（改「上次」这一项，别的原样写回）
+        QString strStErr;    // 20261015 ZJH 读 / 写不了的原因
+        if (!readRecipeStartup(m_strStartupStore, &st, &strStErr)) {   // 20261015 ZJH 读不了
+            // 20261015 ZJH Q13b 评审 A-M4 / B-M13：读不了（坏了、被占用）不回写——原来当成没设、只带「上次」写回，缺省配方与号归属记录被悄悄抹掉
+            QZ_LOGW("配方", QStringLiteral("配方配置读不了，上次用的配方这次不记：%1").arg(strStErr));
+        } else {
+            st.strLastFile = QFileInfo(strPath).fileName();   // 20261015 ZJH 上次 = 这一份
+            if (!writeRecipeStartup(m_strStartupStore, st, &strStErr)) QZ_LOGW("配方", QStringLiteral("上次用的配方没记下：%1").arg(strStErr));   // 20261015 ZJH 写不下：只记日志（换型本身已经成了）
         }
-        return false;
     }
 
     // 20260914 ZJH 换成了。名片从表里取（那里才有编号）；表里没有（比如用「打开」选了目录外的文件）

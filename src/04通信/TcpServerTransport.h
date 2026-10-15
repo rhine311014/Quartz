@@ -27,6 +27,10 @@ public:
     bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
     // 20261005 ZJH BV 复刻 S-FRM-05：丢掉当前活动连接上已经到了的字节，返回丢弃的字节数
     qint64    discardInput() override;
+    // 20261012 ZJH Q9a 评审 A-M3：活动连接（含刚断开、缓冲里还有字节的）缓冲里已有的字节读出来；不收新连接、不看连没连
+    qint64    readLeftover(QByteArray* pBuf) override;
+    // 20261012 ZJH Q9a 评审 A-M3：新连接每顶掉 / 接替一次活动连接就加一
+    quint64   linkGeneration() const override { return m_nGeneration; }
 
     bool    isListening() const { return m_server.isListening(); }
     quint16 boundPort() const { return m_server.serverPort(); }
@@ -41,6 +45,7 @@ private:
     const QString m_strName;      // 20260913 ZJH 日志前缀，通道名；空则用端口代替
     QTcpServer    m_server;
     QTcpSocket*   m_pActive = nullptr;   // 归 m_server 所有；踢掉时显式 deleteLater
+    quint64       m_nGeneration = 0;     // 20261012 ZJH Q9a 评审 A-M3：活动连接的代号（换一条加一）
 };
 
 }   // namespace quartz::comm

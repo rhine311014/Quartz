@@ -224,4 +224,16 @@ bool AsmTracePanel::selectRow(int nRow) {
     return true;
 }
 
+bool AsmTracePanel::selectRunSeq(quint64 nRunSeq) {
+    for (int i = 0; i < m_pList->topLevelItemCount(); ++i) {   // 20261011 ZJH Q3-T5 逐行找轮次号对得上的那一次
+        QTreeWidgetItem* pItem = m_pList->topLevelItem(i);
+        const int nIndex = pItem->data(0, Qt::UserRole).toInt();   // 20261011 ZJH 快照下标
+        if (nIndex >= 0 && nIndex < m_vecEntries.size() && m_vecEntries.at(nIndex).nRunSeq == nRunSeq) {
+            m_pList->setCurrentItem(pItem);   // 20261011 ZJH 与用户点行同一条路（之后的刷新按「选回原来那一次」保持）
+            return true;
+        }
+    }
+    return false;   // 20261011 ZJH 列表里没有（追踪环已经滚掉它，或还没取到）
+}
+
 }  // namespace quartz::ui

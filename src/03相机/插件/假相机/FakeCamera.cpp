@@ -3,12 +3,21 @@
 #include "CameraAbi.h"
 #include <atomic>
 #include <chrono>
+#include <condition_variable>   // 20261013 ZJH Q10a-T1：延时产帧线程等「最早一笔到时」或新登记
 #include <cstdio>
+#include <deque>                // 20261013 ZJH Q10a-T1：登记的到时刻（先登记先到）
 #include <cstdlib>   // 20260905 ZJH std::atoi/atof（下面 setFeature 解析 Width/Height/AcquisitionFrameRate 用）；此前一直靠 <string> 传递包含才编得过，显式补上不再赌 STL 实现的间接包含关系
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
+#ifndef NOMINMAX
+#define NOMINMAX              // 20261014 ZJH Q12a-T2：别让 windows.h 的 min / max 宏撞 std::min / std::max
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN   // 20261014 ZJH Q12a-T2：windows.h 只带常用部分（少编译、少宏冲突）
+#endif
+#include <windows.h>          // 20261014 ZJH Q12a-T2：高精度可等待计时器（SimWaitMode=timer）
 
 namespace {
 
@@ -45,6 +54,21 @@ struct FakeCam {
     std::atomic<bool>   bExposureBrightness{false};
     std::atomic<double> dExposureLive{5000.0};
     std::mutex          mutex;                  // 20260904 ZJH 护 api 与三个尺寸字段：产帧线程读，控制线程写
+    // 20261013 ZJH Q10a-T1 时间模型（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R5；缺省 0 = 原行为）：
+    // SimTriggerCallUs = 软触发调用本身阻塞多久（GigE 软触发一次往返）；SimFrameDelayUs > 0 = 软触发只登记、马上返回，
+    // 由延时产帧线程在这么久之后产帧（曝光 + 传输）。触发模式下只有那条线程产帧——单生产者照旧（所以取流时不许改 SimFrameDelayUs）
+    std::atomic<long long>  nSimTriggerCallUs{0};
+    std::atomic<long long>  nSimFrameDelayUs{0};
+    // 20261014 ZJH Q12a-T2（设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §3，裁定 Q12a-R4）：SimWaitMode——
+    // false = spin（缺省，原样：大头睡、最后 2 ms 让出式自旋）；true = timer（高精度可等待计时器等、不自旋：换掉触发调用整段与延时产帧离到时 ≤ 2 ms 的末段，真相机等帧时不占主机核）
+    std::atomic<bool>       bTimerWait{false};
+    std::atomic<bool>       bTimerFallbackLogged{false};   // 20261014 ZJH 计时器建不出来、退回自旋的日志只记一次
+    // 20261014 ZJH Q12a 评审 B-I3：SimFailStartGrab=N（> 0）时 startGrab 先等 N ms 再失败（造宿主起取流失败的回滚路；等那一下让宿主的采集线程先进入等门铃）；0 = 不失败
+    std::atomic<int>        nFailStartGrabMs{0};
+    std::mutex              delayMutex;        // 20261013 ZJH 护 dueQueue
+    std::condition_variable delayCv;           // 20261013 ZJH 新登记 / 停取流时叫醒延时产帧线程
+    std::deque<long long>   dueQueue;          // 20261013 ZJH 登记的到时刻（单调钟微秒；先登记先到）
+    std::thread             delayThread;       // 20261013 ZJH 延时产帧线程（随取流起停）
 };
 
 // 20260904 ZJH 全进程一个标志：让用例不必先拿到实例就能让下一次 open 失败
@@ -59,6 +83,47 @@ long long nowUs() {
 long long epochUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// 20261014 ZJH Q12a-T2（设计 §3）：高精度可等待计时器等 nUs 微秒，不自旋。每条线程一个计时器（第一次用时建、线程退出时关）；
+// 建不出来（系统不支持高精度计时器）或设 / 等失败返回 false，调用方退回自旋。
+// 20261014 ZJH Q12a 评审 A-m7 / B-I2：用到它的是「触发调用」整段与「延时产帧」离到时 ≤ 2 ms 的末段；延时产帧离到时还远时照旧条件变量粗等（要能被新登记 / 停取流叫醒）
+bool timerWaitUs(long long nUs) {
+    // 20261014 ZJH 线程专属的计时器句柄：构造时建、线程退出时析构关掉
+    struct TimerHandle {
+        HANDLE h = nullptr;   // 20261014 ZJH 计时器（空 = 建不出来）
+        // 20261014 ZJH 建高精度计时器（不靠系统计时器分辨率）；失败留空
+        TimerHandle() : h(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {}
+        ~TimerHandle() { if (h) CloseHandle(h); }   // 20261014 ZJH 线程退出时关句柄（插件 DLL 从不卸载，不会悬空）
+        TimerHandle(const TimerHandle&) = delete;              // 20261014 ZJH 句柄不拷
+        TimerHandle& operator=(const TimerHandle&) = delete;   // 20261014 ZJH 句柄不赋值
+    };
+    thread_local TimerHandle s_timer;   // 20261014 ZJH 本线程的计时器
+    if (!s_timer.h) return false;       // 20261014 ZJH 建不出来：退回自旋
+    LARGE_INTEGER due;                  // 20261014 ZJH 到时：负数 = 相对时间，单位 100 ns
+    due.QuadPart = -nUs * 10;
+    if (!SetWaitableTimerEx(s_timer.h, &due, 0, nullptr, nullptr, nullptr, 0)) return false;   // 20261014 ZJH 设不上：退回自旋
+    return WaitForSingleObject(s_timer.h, INFINITE) == WAIT_OBJECT_0;   // 20261014 ZJH 等到点（等的时候不占核）
+}
+
+// 20261013 ZJH Q10a-T1：等够 nUs 微秒——大头 sleep（Windows 计时器粒度 1–15 ms），最后 2 ms 让出 CPU 自旋，免得 1 ms 级的模拟时长被睡成十几毫秒。
+// 20261014 ZJH Q12a-T2：SimWaitMode=timer 时用高精度可等待计时器等、不自旋（建不出来退回自旋，日志只记一次）
+void preciseWaitUs(FakeCam* p, long long nUs) {
+    if (nUs <= 0) return;   // 20261014 ZJH 不用等
+    if (p->bTimerWait.load()) {   // 20261014 ZJH timer 模式
+        const long long nEndTimer = nowUs() + nUs;   // 20261014 ZJH 到点时刻
+        if (timerWaitUs(nUs)) {
+            // 20261014 ZJH Q12a 评审 B-m6：计时器偶尔早到零点几毫秒——差的那一点让出式补足（极少发生、只补零头，不算自旋等待）
+            while (nowUs() < nEndTimer) std::this_thread::yield();
+            return;   // 20261014 ZJH 等够了
+        }
+        // 20261014 ZJH 计时器不可用：记一次日志、本次退回自旋（下面原样）
+        if (!p->bTimerFallbackLogged.exchange(true) && p->api.log) p->api.log(p->api.pUser, 2, "high-resolution waitable timer unavailable, SimWaitMode=timer falls back to spin");
+    }
+    const long long nEnd = nowUs() + nUs;   // 20261013 ZJH 到点时刻
+    const long long nCoarse = nUs - 2000;   // 20261013 ZJH 先睡的那一段
+    if (nCoarse > 0) std::this_thread::sleep_for(std::chrono::microseconds(nCoarse));
+    while (nowUs() < nEnd) std::this_thread::yield();   // 20261013 ZJH 余下的自旋（睡过头时这里一次也不转）
 }
 
 // 20260929 ZJH M9 C3：一帧要多少字节（按当前像素格式；RGB 是三个平面）
@@ -165,8 +230,11 @@ int fakeOpen(void* h, const char* szSerial, const QuartzCameraHostApi* pApi, cha
 void fakeClose(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p) return;
-    p->bGrabbing.store(false);
+    // 20261014 ZJH Q10a 评审 A-M8：置停与通知在延时线程的锁里——它「看完在取流、还没进等待」的那一下不会漏掉这次通知
+    { std::lock_guard<std::mutex> lkDelay(p->delayMutex); p->bGrabbing.store(false); }
+    p->delayCv.notify_all();                          // 20261013 ZJH Q10a-T1：叫醒延时产帧线程退出
     if (p->thread.joinable()) p->thread.join();       // 20260904 ZJH 必须 join：线程还在跑时销毁实例就是访问已释放对象
+    if (p->delayThread.joinable()) p->delayThread.join();   // 20261013 ZJH 同上（没停取流就关的路径）
     p->bOpen.store(false);
     p->bConnected.store(false);
 }
@@ -210,6 +278,23 @@ int fakeSetFeature(void* h, const char* szName, const char* szValue, char* pErr,
     if (strName == "Height") { const int v = std::atoi(szValue); if (v + p->nOffsetY > 4096) { quartzCamCopyStr(pErr, nErrBytes, "Height + OffsetY > 4096"); return 3; } p->nHeight = v; return 0; }
     if (strName == "AcquisitionFrameRate") { p->dFps = std::atof(szValue); return 0; }
     if (strName == "DeviceClock")     { p->bEpochClock.store(strValue == "epoch"); return 0; }   // 20260929 ZJH M9 C2：steady / epoch
+    // 20261013 ZJH Q10a-T1 时间模型：触发调用耗时随时可改；延时产帧取流时不许改（同一时刻会有两个生产者）
+    if (strName == "SimTriggerCallUs") { const long long v = std::atoll(szValue); p->nSimTriggerCallUs.store(v < 0 ? 0 : v); return 0; }
+    if (strName == "SimFrameDelayUs") {
+        if (p->bGrabbing.load()) { quartzCamCopyStr(pErr, nErrBytes, "SimFrameDelayUs not writable while grabbing"); return 3; }
+        const long long v = std::atoll(szValue);
+        p->nSimFrameDelayUs.store(v < 0 ? 0 : v);
+        return 0;
+    }
+    // 20261014 ZJH Q12a-T2：等待方式随时可改（每次等都现读）；只认 spin / timer
+    if (strName == "SimWaitMode") {
+        if (strValue == "spin")  { p->bTimerWait.store(false); return 0; }
+        if (strValue == "timer") { p->bTimerWait.store(true);  return 0; }
+        quartzCamCopyStr(pErr, nErrBytes, "SimWaitMode must be spin or timer");
+        return 3;
+    }
+    // 20261014 ZJH Q12a 评审 B-I3：起取流失败开关（N > 0 = 之后的 startGrab 先等 N ms 再失败，0 = 恢复）
+    if (strName == "SimFailStartGrab") { const int v = std::atoi(szValue); p->nFailStartGrabMs.store(v < 0 ? 0 : v); return 0; }
     quartzCamCopyStr(pErr, nErrBytes, "unknown feature");
     return 3;
 }
@@ -237,6 +322,10 @@ int fakeGetFeature(void* h, const char* szName, char* pOut, int nOutBytes) {
     if (strName == "Model")       { quartzCamCopyStr(pOut, nOutBytes, "FakeCam"); return 0; }
     if (strName == "Serial")      { quartzCamCopyStr(pOut, nOutBytes, "FAKE-0001"); return 0; }
     if (strName == "TriggerMode") { quartzCamCopyStr(pOut, nOutBytes, p->bTriggerMode.load() ? "On" : "Off"); return 0; }
+    // 20261013 ZJH Q10a-T1 时间模型读回
+    if (strName == "SimTriggerCallUs") { std::snprintf(szBuf, sizeof(szBuf), "%lld", p->nSimTriggerCallUs.load()); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "SimFrameDelayUs")  { std::snprintf(szBuf, sizeof(szBuf), "%lld", p->nSimFrameDelayUs.load()); quartzCamCopyStr(pOut, nOutBytes, szBuf); return 0; }
+    if (strName == "SimWaitMode")      { quartzCamCopyStr(pOut, nOutBytes, p->bTimerWait.load() ? "timer" : "spin"); return 0; }   // 20261014 ZJH Q12a-T2
     return 3;
 }
 
@@ -250,6 +339,12 @@ int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p || !p->bOpen.load()) { quartzCamCopyStr(pErr, nErrBytes, "not open"); return 1; }
     if (p->bGrabbing.load()) return 0;
+    // 20261014 ZJH Q12a 评审 B-I3：SimFailStartGrab=N 时等 N ms 再模拟起取流失败（宿主那条回滚路：摘门铃、叫醒并停采集线程、排空 SPSC）
+    if (const int nFailMs = p->nFailStartGrabMs.load(); nFailMs > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(nFailMs));   // 20261014 ZJH 让宿主的采集线程先进入等门铃
+        quartzCamCopyStr(pErr, nErrBytes, "simulated startGrab failure");
+        return 4;   // 20261014 ZJH 失败码（任意非 0）
+    }
     p->bGrabbing.store(true);
     const int nIntervalMs = p->dFps > 0.0 ? static_cast<int>(1000.0 / p->dFps) : 20;
     // 20260904 ZJH C++ 异常不许穿过 extern "C" 边界：std::thread 构造在系统线程句柄耗尽等极端场景可能抛
@@ -262,8 +357,33 @@ int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(nIntervalMs));
             }
         });
+        // 20261013 ZJH Q10a-T1：延时产帧线程——只在配了 SimFrameDelayUs 时起（取流期间它不变）。到时就产一帧（掉线 / 退出触发模式时这一笔作废，
+        // 同 softTrigger 的条件）；停取流时没到时的一律作废
+        if (p->nSimFrameDelayUs.load() > 0) {
+            p->delayThread = std::thread([p] {
+                std::unique_lock<std::mutex> lk(p->delayMutex);
+                while (p->bGrabbing.load()) {
+                    if (p->dueQueue.empty()) {   // 20261013 ZJH 没有登记：等新登记或停取流
+                        p->delayCv.wait_for(lk, std::chrono::milliseconds(50));
+                        continue;
+                    }
+                    const long long nWaitUs = p->dueQueue.front() - nowUs();   // 20261013 ZJH 离最早一笔到时还有多久
+                    if (nWaitUs > 2000) {   // 20261013 ZJH 远：睡到差 1.5 ms（计时器粒度），醒来再看
+                        p->delayCv.wait_for(lk, std::chrono::microseconds(nWaitUs - 1500));
+                        continue;
+                    }
+                    p->dueQueue.pop_front();   // 20261013 ZJH 近：取走这一笔，锁外等够、产帧
+                    lk.unlock();
+                    if (nWaitUs > 0) preciseWaitUs(p, nWaitUs);   // 20261014 ZJH Q12a-T2：按 SimWaitMode 等
+                    if (p->bGrabbing.load() && p->bConnected.load() && p->bTriggerMode.load()) produceOne(p);
+                    lk.lock();
+                }
+                p->dueQueue.clear();   // 20261013 ZJH 停取流：没产的作废
+            });
+        }
     } catch (...) {
         p->bGrabbing.store(false);
+        if (p->thread.joinable()) p->thread.join();   // 20261013 ZJH 延时线程起不来时，定时器线程已经起了：收掉再报
         quartzCamCopyStr(pErr, nErrBytes, "thread start failed");
         return 2;
     }
@@ -273,8 +393,12 @@ int fakeStartGrab(void* h, char* pErr, int nErrBytes) {
 void fakeStopGrab(void* h) {
     FakeCam* p = static_cast<FakeCam*>(h);
     if (!p) return;
-    p->bGrabbing.store(false);
+    { std::lock_guard<std::mutex> lkDelay(p->delayMutex); p->bGrabbing.store(false); }   // 20261014 ZJH Q10a 评审 A-M8：同 fakeClose
+    p->delayCv.notify_all();   // 20261013 ZJH Q10a-T1：叫醒延时产帧线程退出
     if (p->thread.joinable()) p->thread.join();
+    if (p->delayThread.joinable()) p->delayThread.join();
+    std::lock_guard<std::mutex> lk(p->delayMutex);
+    p->dueQueue.clear();       // 20261013 ZJH 停取流之后才登记进来的（与停取流擦肩的软触发）也作废
 }
 
 int fakeSoftTrigger(void* h) {
@@ -282,6 +406,19 @@ int fakeSoftTrigger(void* h) {
     // 20260904 ZJH 真相机在 TriggerMode=Off 时忽略 TriggerSoftware 命令，这里保持一致：否则连续模式下
     // 定时器线程与本次调用线程会同时 produceOne，变成两个生产者同时推 Task 4 的单生产者 SPSC 队列
     if (!p || !p->bGrabbing.load() || !p->bConnected.load() || !p->bTriggerMode.load()) return 0;
+    // 20261013 ZJH Q10a-T1：触发调用本身的耗时（GigE 软触发一次往返）
+    const long long nCallUs = p->nSimTriggerCallUs.load();
+    if (nCallUs > 0) preciseWaitUs(p, nCallUs);   // 20261014 ZJH Q12a-T2：按 SimWaitMode 等
+    // 20261013 ZJH Q10a-T1：延时产帧——只登记、马上返回（真相机的软触发也是发完命令就回），帧由延时产帧线程产
+    const long long nDelayUs = p->nSimFrameDelayUs.load();
+    if (nDelayUs > 0) {
+        {
+            std::lock_guard<std::mutex> lk(p->delayMutex);
+            p->dueQueue.push_back(nowUs() + nDelayUs);
+        }
+        p->delayCv.notify_one();
+        return 1;
+    }
     produceOne(p);
     return 1;
 }
@@ -311,6 +448,13 @@ int fakeGetFeatureInfo(void* h, const char* szName, char* pOut, int nOutBytes) {
         std::snprintf(szBuf, sizeof(szBuf), "type=float\nvalue=%g\nmin=0\nmax=20\naccess=rw\n", p->dGain);
     } else if (strName == "TriggerMode") {
         std::snprintf(szBuf, sizeof(szBuf), "type=enum\nvalue=%s\nentries=Off,On\naccess=rw\n", p->bTriggerMode.load() ? "On" : "Off");
+    } else if (strName == "SimTriggerCallUs" || strName == "SimFrameDelayUs") {
+        // 20261014 ZJH Q10a 评审 A-M16：时间模型两个参数也给描述（取流中改 SimFrameDelayUs 由 setFeature 拒）
+        std::snprintf(szBuf, sizeof(szBuf), "type=int\nvalue=%lld\nmin=0\nmax=10000000\naccess=rw\n",
+                      strName == "SimTriggerCallUs" ? p->nSimTriggerCallUs.load() : p->nSimFrameDelayUs.load());
+    } else if (strName == "SimWaitMode") {
+        // 20261014 ZJH Q12a-T2：等待方式（spin / timer）
+        std::snprintf(szBuf, sizeof(szBuf), "type=enum\nvalue=%s\nentries=spin,timer\naccess=rw\n", p->bTimerWait.load() ? "timer" : "spin");
     } else {
         return 3;   // 没有这个参数
     }

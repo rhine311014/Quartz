@@ -8,6 +8,8 @@
 #include "PluginHost.h"     // 20261005 ZJH 加载 Template 算子插件
 #include "SimCamera.h"      // 20261005 ZJH 软触发出帧的模拟相机
 #include "StationRunner.h"  // 20261005 ZJH 被测对象
+#include "ICommAccess.h"    // 20261012 ZJH Q6-T3：假通信（看诊断运行注不注入）
+#include "RunContext.h"     // 20261012 ZJH Q6-T3：算子从运行上下文取通信
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -26,6 +28,7 @@ namespace {
 // 20261005 ZJH 测试用「定位」算子：可睡（分片看停止标志）、把 dx 加进 x 并写成基准平移——用来观察临时参数到底有没有生效、
 // 有没有被恢复；每次开跑把全局计数加一，用例据此确认「这一轮确实已经在跑流程了」再去取消（不靠固定 sleep 猜时机）
 std::atomic<int> g_nSpyStarted{0};   // 20261005 ZJH 本算子 run() 被调用的累计次数
+std::atomic<ICommAccess*> g_pLastComm{nullptr};   // 20261012 ZJH Q6-T3：最近一次 run() 看到的通信访问（诊断运行应为空）
 
 class RequestSpyTool : public ITool {
 public:
@@ -54,6 +57,7 @@ public:
     }
     ToolStatus run(ToolContext& ctx) override {
         g_nSpyStarted.fetch_add(1);   // 20261005 ZJH 已经进到流程里了
+        g_pLastComm.store(ctx.pRun ? ctx.pRun->pComm : nullptr);   // 20261012 ZJH Q6-T3：记下这一轮拿到的通信
         for (int nLeft = m_nDelayMs; nLeft > 0; nLeft -= 10) {   // 20261005 ZJH 分片睡，停止标志来了立刻退出
             if (ctx.stopRequested()) { ctx.strError = QStringLiteral("stop requested"); return ToolStatus::Aborted; }
             QThread::msleep(static_cast<unsigned long>(nLeft < 10 ? nLeft : 10));
@@ -679,4 +683,213 @@ TEST_CASE("S-RT-02 评审 F3 requestRun 与 stop 交错：「返回真 ⇒ 恰�
     MESSAGE("accepted ", nAccepted.load(), " replies ", nReplies.load());
     CHECK(nAccepted.load() > 0);
     CHECK(nReplies.load() == nAccepted.load());   // 20261006 ZJH 一个不少、一个不多
+}
+
+namespace {
+
+// 20261012 ZJH Q6-T3 假通信：什么都发不出去，只用来看算子拿没拿到它
+class SpyComm : public ICommAccess {
+public:
+    bool readWords(const QString&, int, int, QVector<quint16>*, QString*) override { return false; }
+    bool writeWords(const QString&, int, const QVector<quint16>&, QString*) override { return false; }
+    bool sendBytes(const QString&, const QByteArray&, QString*) override { return false; }
+};
+
+}   // namespace
+
+TEST_CASE("Q6-T3 诊断运行：照常跑流程并回复（标量、可留帧），但不发布、不进工位统计、不调一轮结束钩子、算子拿不到通信；之后的普通请求照旧") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    Collector col;
+    StationRunner runner(requestStation(QStringLiteral("位置D")), requestRegistry(), 1);
+    runner.setPublisher(col.publisher());
+    std::atomic<int> nRunDone{0};   // 20261012 ZJH 一轮结束钩子被调的次数
+    runner.setRunDoneFn([&nRunDone](const RunRecord&) { nRunDone.fetch_add(1); });
+    SpyComm comm;
+    runner.setCommAccess(&comm);
+    std::atomic<int> nNodeStart{0};   // 20261012 ZJH 评审 A-M11：节点开始钩子被调的次数（诊断运行不该调）
+    runner.setNodeStartFn([&nNodeStart](quint64, const QString&) { nNodeStart.fetch_add(1); });
+    CamFeed feed;
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    feed.feed(runner);
+    const int nSpy0 = g_nSpyStarted.load();
+    const quint64 nPart0 = runner.currentPartNo();   // 20261012 ZJH 诊断运行不改本轮件号
+    RunRequest req;
+    req.nReqId = 601;
+    req.nPartNo = 4242;
+    req.bDiagnostic = true;
+    req.bKeepFrame = true;
+    req.lstCaptureNodes = QStringList{QStringLiteral("定位")};
+    REQUIRE_MESSAGE(runner.requestRun(req, box.fn(), &strErr), strErr.toStdString());
+    REQUIRE(waitFor([&] { return box.count() >= 1; }, 3000));
+    {
+        const RunReply r = box.at(0);
+        CHECK(r.outcome == RunOutcome::Done);
+        CHECK(scalarOf(r, "定位.x") == doctest::Approx(10.0));   // 20261012 ZJH 流程照常跑了
+        CHECK(r.rec.pFrame);                                      // 20261012 ZJH 要了帧就留
+    }
+    CHECK(g_nSpyStarted.load() == nSpy0 + 1);
+    CHECK(g_pLastComm.load() == nullptr);   // 20261012 ZJH 通信没注入
+    QThread::msleep(200);                   // 20261012 ZJH 给发布一点时间（不该有）
+    CHECK(col.count() == 0);
+    CHECK(nRunDone.load() == 0);
+    CHECK(runner.stats().nRuns == 0);
+    CHECK(nNodeStart.load() == 0);                    // 20261012 ZJH 评审 A-M11
+    CHECK(runner.currentPartNo() == nPart0);          // 20261012 ZJH 评审 A-M11
+    // 20261012 ZJH 普通请求照旧：发布、计数、钩子、通信
+    RunRequest req2;
+    req2.nReqId = 602;
+    req2.lstCaptureNodes = QStringList{QStringLiteral("定位")};
+    REQUIRE_MESSAGE(runner.requestRun(req2, box.fn(), &strErr), strErr.toStdString());
+    REQUIRE(waitFor([&] { return col.count() >= 1; }, 3000));
+    CHECK(nRunDone.load() == 1);
+    CHECK(runner.stats().nRuns == 1);
+    CHECK(g_pLastComm.load() == &comm);
+    CHECK(nNodeStart.load() > 0);   // 20261012 ZJH 普通请求照常调节点开始钩子（对照：上面的 0 不是钩子没接上）
+    { QMutexLocker l(&box.mutex); box.vec.clear(); }   // 20261012 ZJH 放掉持着的帧，再停相机
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+TEST_CASE("Q6-T3 只取帧：认领到帧就带帧回复（不要 bKeepFrame 也带），流程不跑、不发布、不进统计、不调钩子") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    Collector col;
+    StationRunner runner(requestStation(QStringLiteral("位置G")), requestRegistry(), 1);
+    runner.setPublisher(col.publisher());
+    std::atomic<int> nRunDone{0};
+    runner.setRunDoneFn([&nRunDone](const RunRecord&) { nRunDone.fetch_add(1); });
+    CamFeed feed;
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    feed.feed(runner);
+    const int nSpy0 = g_nSpyStarted.load();
+    RunRequest req;
+    req.nReqId = 611;
+    req.bGrabOnly = true;
+    req.lstCaptureNodes = QStringList{QStringLiteral("定位")};
+    REQUIRE_MESSAGE(runner.requestRun(req, box.fn(), &strErr), strErr.toStdString());
+    REQUIRE(waitFor([&] { return box.count() >= 1; }, 3000));
+    {
+        const RunReply r = box.at(0);
+        CHECK(r.outcome == RunOutcome::Done);
+        REQUIRE(r.rec.pFrame);   // 20261012 ZJH 帧随回复交出来
+        CHECK(r.rec.pFrame->hoImage.Width() == 64);
+        CHECK(r.rec.bHasFrame);
+        CHECK(r.scalars.isEmpty());   // 20261012 ZJH 没跑流程：没有标量
+    }
+    QThread::msleep(200);
+    CHECK(g_nSpyStarted.load() == nSpy0);   // 20261012 ZJH 流程没跑
+    CHECK(col.count() == 0);
+    CHECK(nRunDone.load() == 0);
+    CHECK(runner.stats().nRuns == 0);
+    { QMutexLocker l(&box.mutex); box.vec.clear(); }
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+TEST_CASE("Q6-T3 诊断 / 只取帧请求等帧超时：只回 Timeout，不发布无帧记录、不计超时、不调一轮结束钩子；普通请求超时照旧发布") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    Collector col;
+    StationRunner runner(requestStation(QStringLiteral("位置T")), requestRegistry(), 1);
+    runner.setPublisher(col.publisher());
+    std::atomic<int> nRunDone{0};
+    runner.setRunDoneFn([&nRunDone](const RunRecord&) { nRunDone.fetch_add(1); });
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());   // 20261012 ZJH 不接相机：上膛之后没有帧，只能超时
+    for (const bool bGrab : {false, true}) {
+        RunRequest req = armOnly(bGrab ? 622 : 621);
+        req.nTimeoutMs = 200;
+        req.bDiagnostic = !bGrab;
+        req.bGrabOnly = bGrab;
+        const size_t nBefore = box.count();
+        REQUIRE_MESSAGE(runner.requestRun(req, box.fn(), &strErr), strErr.toStdString());
+        REQUIRE(waitFor([&] { return box.count() >= nBefore + 1; }, 3000));
+        CHECK(box.at(nBefore).outcome == RunOutcome::Timeout);
+    }
+    QThread::msleep(200);
+    CHECK(col.count() == 0);
+    CHECK(runner.stats().nTimeouts == 0);
+    CHECK(nRunDone.load() == 0);
+    RunRequest reqNormal = armOnly(623);   // 20261012 ZJH 对照：普通请求超时照旧发布无帧记录、计超时
+    reqNormal.nTimeoutMs = 200;
+    REQUIRE_MESSAGE(runner.requestRun(reqNormal, box.fn(), &strErr), strErr.toStdString());
+    REQUIRE(waitFor([&] { return col.count() >= 1; }, 3000));
+    CHECK(runner.stats().nTimeouts == 1);
+    CHECK(nRunDone.load() == 1);
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+// 20261013 ZJH Q10a-T5b（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §4、裁定 Q10a-R9）：空闲的软触发工位一上膛就醒——
+// 上膛之后马上推进来的帧约 1 ms 内被认领（只取帧请求：认领即回复，回复里的完成时刻就是认领那一刻）。原来没上膛时每轮 msleep(5)，
+// 上膛落在小睡中间要等它睡完（系统时钟 15.6 ms 一跳时十几毫秒）；快相机几毫秒就出帧，这段直接加进整拍
+TEST_CASE("Q10a-T5b idle software station wakes at once when armed: a frame pushed right after arming is claimed within about a millisecond") {
+    REQUIRE(HalconEngine::init(nullptr));
+    ReplyBox box;
+    StationRunner runner(requestStation(QStringLiteral("位置W")), requestRegistry(), 1);
+    QString strErr;
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    QThread::msleep(50);   // 20261013 ZJH 工作线程进入空闲
+    std::vector<qint64> vecUs;   // 20261013 ZJH 每次：推帧 → 认领（回复的完成时刻）
+    for (int k = 0; k < 30; ++k) {
+        QThread::msleep(1 + k % 4);   // 20261013 ZJH 错开空闲等待的相位
+        RunRequest req = armOnly(900 + static_cast<quint64>(k));
+        req.bGrabOnly = true;   // 20261013 ZJH 认领即回复（不跑流程）
+        const size_t nBefore = box.count();
+        REQUIRE_MESSAGE(runner.requestRun(req, box.fn(), &strErr), strErr.toStdString());
+        const qint64 nPushUs = quartz::foundation::nowUs();
+        REQUIRE(runner.queue().push(makeFrame(900 + static_cast<quint64>(k), nPushUs)));
+        REQUIRE(waitFor([&] { return box.count() > nBefore; }, 3000));
+        const RunReply r = box.at(nBefore);
+        REQUIRE(r.outcome == RunOutcome::Done);
+        vecUs.push_back(r.rec.nDoneTsUs - nPushUs);
+    }
+    { QMutexLocker l(&box.mutex); box.vec.clear(); }   // 20261013 ZJH 放掉回复里带的帧
+    // 20261013 ZJH 第二段：软触发上膛（IO / 通信 / 手动触发走这条）——触发函数里推帧，量「推帧 → 第一个节点开跑」
+    Collector col;
+    runner.setPublisher(col.publisher());
+    std::atomic<qint64> nFirstNodeUs{0};   // 20261013 ZJH 这一轮第一个节点开跑的时刻（0 = 还没开跑）
+    runner.setNodeStartFn([&nFirstNodeUs](quint64, const QString&) {
+        qint64 nExpected = 0;
+        nFirstNodeUs.compare_exchange_strong(nExpected, quartz::foundation::nowUs());
+    });
+    std::atomic<qint64> nPushUs{0};        // 20261013 ZJH 触发函数推帧的时刻
+    std::atomic<quint64> nFrameId{950};
+    runner.setTriggerFn([&runner, &nPushUs, &nFrameId] {
+        const qint64 nNow = quartz::foundation::nowUs();
+        nPushUs.store(nNow);
+        return runner.queue().push(makeFrame(nFrameId.fetch_add(1), nNow));
+    });
+    std::vector<qint64> vecSoftUs;   // 20261013 ZJH 每次：推帧 → 第一个节点开跑
+    for (int k = 0; k < 30; ++k) {
+        QThread::msleep(1 + k % 4);   // 20261013 ZJH 错开空闲等待的相位
+        nFirstNodeUs.store(0);
+        const size_t nBefore = col.count();
+        REQUIRE(runner.softTrigger(0));
+        REQUIRE(waitFor([&] { return col.count() > nBefore; }, 3000));   // 20261013 ZJH 这一轮跑完发布了
+        REQUIRE(nFirstNodeUs.load() > 0);
+        vecSoftUs.push_back(nFirstNodeUs.load() - nPushUs.load());
+    }
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    auto meanMaxMs = [](const std::vector<qint64>& v, double* pMaxMs) {
+        qint64 nSum = 0;
+        qint64 nMax = 0;
+        for (qint64 n : v) {
+            nSum += n;
+            if (n > nMax) nMax = n;
+        }
+        *pMaxMs = static_cast<double>(nMax) / 1000.0;
+        return static_cast<double>(nSum) / static_cast<double>(v.size()) / 1000.0;
+    };
+    double dMaxMs = 0.0;
+    const double dMeanMs = meanMaxMs(vecUs, &dMaxMs);
+    double dSoftMaxMs = 0.0;
+    const double dSoftMeanMs = meanMaxMs(vecSoftUs, &dSoftMaxMs);
+    INFO("request: mean ms = " << dMeanMs << ", max ms = " << dMaxMs << "; soft trigger: mean ms = " << dSoftMeanMs << ", max ms = " << dSoftMaxMs);
+    CHECK(dMeanMs < 1.0);
+    CHECK(dSoftMeanMs < 1.0);
 }

@@ -54,6 +54,10 @@ public:
         // 图像分片大小。256 KiB：单帧载荷上限是 64 MiB，但一片太大就会长时间占住链路，
         // 让心跳与命令排在它后面——取图是最不急的那件事，不该挡住别的
         int nImageChunkBytes    = 256 * 1024;
+        // 20261015 ZJH Q13a 评审 A-C2：工位收下推来的流程时，指纹当场改成推来那份的（HC10 原行为，缺省）。
+        // 应用是异步的（组合根投到主线程重装、忙时还要等）就关掉：由真装上之后的登记来改（LinkAssembler::buildSlave），
+        // 免得旧流程的记录在装上之前盖着新指纹被主机收下
+        bool bFlowVersionOnPush = true;
     };
 
     struct Stats {

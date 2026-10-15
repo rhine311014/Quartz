@@ -24,6 +24,13 @@ struct AsmCalibExtra {
     double                dMaxResidual = 0.0;   // 最大残差（mm）
     qint64                nTsMs = 0;        // 标定时刻（墙钟毫秒）
     QString               strPosition;      // 用哪个拍照位置标的
+    // 20261012 ZJH Q8 图幅（标定走位时取到的图像宽高，像素；0 = 不知道——老标定、取尺寸失败）。机台示意据此画视野四角；
+    // calib.json 可选键 size: [w, h]（h 键已被单应矩阵占了），不知道时不写
+    int                   nImageW = 0;      // 20261012 ZJH 图宽
+    int                   nImageH = 0;      // 20261012 ZJH 图高
+    // 20261014 ZJH Q10b-T3 标定时这台相机的安装方式（裁定 Q10b-R7）：随动标定的 H / B 与固定的换算式不同，取标定时对不上 = 没标。
+    // calib.json 可选键 mount，只在随动时写（固定的老标定文件存一次逐字节不变）；写法认不得按坏文件（读成固定会错得不声不响）
+    AsmMount              eMount = AsmMount::Fixed;
 };
 
 class AsmCalibStore {
@@ -41,7 +48,9 @@ public:
     // 20261011 ZJH 键：「相机/用途」
     static QString keyOf(const QString& strCamera, AsmRole eRole);
     // 20261011 ZJH 取某台相机某个用途的标定（没有返回 false）
-    bool calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut) const;
+    // 20261014 ZJH Q10b-T3 eMount = 这台相机此刻的安装方式：标定记录的安装方式对不上也返回 false（当没标）。
+    // 缺省固定——漏传时随动相机报「没有有效标定」，不会拿随动的标定按固定换算
+    bool calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut, AsmMount eMount = AsmMount::Fixed) const;
     // 20261011 ZJH 写某台相机某个用途的标定（内存里；save 才落盘）
     void setCalibFor(const QString& strCamera, AsmRole eRole, const align::CalibInfo& info, const AsmCalibExtra& extra = AsmCalibExtra());
     // 20261011 ZJH 取附带信息（没有返回 false）

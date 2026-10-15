@@ -26,6 +26,9 @@
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
 #include "FlowGroups.h"    // 20261011 ZJH Q2d-T10：群组规则
+#include "ExposePage.h"   // 20261015 ZJH Q13c-T4：「配方参数和结果」页
+#include "I18n.h"         // 20261015 ZJH Q13c-T3：trTool / trToolField（开放项的缺省名字按界面语言）
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：开放标记的读写、核对、起名、分位号、抄值
 #include "FlowCommands.h"  // 20260916 ZJH M8-T5；20260927 ZJH P4 起骨架连线改走画布 connectWithBind，这里只剩 LiveParamsCommand
 #include "ImageBinding.h"      // 20261011 ZJH Q2b-T3：imageInputIsMultiKey / effectiveImageFrom（工作区改接输入图）
 #include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
@@ -39,6 +42,11 @@
 #include "EditorToolBar.h"
 #include "FlowCanvas.h"
 #include "HalconView.h"
+#include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样与一键调优的算法
+#include "BaseTransform.h" // 20261012 ZJH Q5 评审 A-5：试跑记下的基准六元组 → 矩阵
+#include "CheckItem.h"     // 20261012 ZJH Q5 评审 A-5：abi::kFieldBase（谁发基准）
+#include <algorithm>       // 20261012 ZJH Q5：std::clamp（拾取半径按缩放换算）
+#include <cmath>           // 20261012 ZJH Q5：std::hypot（单击与悬停是不是同一处）
 // 20260909 ZJH U1-d Task 5：本地试跑提示区的三段文案逻辑（isNodeAbnormal / firstAbnormalText / localRunHint）
 // 原本是本文件匿名命名空间里的文件静态函数，现整段搬到 07适配层/LocalRunHint.h/.cpp——Task 5 的独立节点设置
 // 窗口要在自己的提示行里报同一件事，简报要求"与编辑器同口径"，靠复制维持同口径迟早分叉成两句话。
@@ -380,6 +388,25 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSourcePage->setMargin(10);
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_pToolFlow->addPage(m_pSourcePage, tr("图像源"));
+    // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
+    m_pExposePage = new ExposePage(m_pToolFlow);
+    m_pToolFlow->addPage(m_pExposePage, tr("配方参数和结果"));  // 20261015 ZJH 挂成工具流程区的第三个页签
+    connect(m_pExposePage, &ExposePage::addRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef) {  // 20261015 ZJH 页面上「添加」选了一项
+        exposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr);   // 20261015 ZJH 页面列的是方案名：换成草稿名
+    });
+    connect(m_pExposePage, &ExposePage::removeRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem) {  // 20261015 ZJH 页面上删了一项
+        unexposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr, nItem);   // 20261015 ZJH 方案名换成草稿名；带节点内序号（A-M5）
+    });
+    connect(m_pExposePage, &ExposePage::renameRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, const QString& strName) {  // 20261015 ZJH 页面上改了名
+        renameExpose(strLive, bParam, strRef, strName, nullptr, nItem);  // 20261015 ZJH 改名入口直接收方案名（它自己按方案节点找）
+    });
+    connect(m_pExposePage, &ExposePage::slotRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, int nSlot) {  // 20261015 ZJH 页面上改了位号
+        setExposeSlot(strLive, bParam, strRef, nSlot, nullptr, nItem);  // 20261015 ZJH 同改名，收方案名；失败原因走提示栏
+    });
+    connect(m_pExposePage, &ExposePage::typeRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, const QString& strType) {  // 20261015 ZJH Q13c 评审 B-I2：页面上改了类型
+        setExposeType(strLive, bParam, strRef, strType, nullptr, nItem);  // 20261015 ZJH 收方案名与节点内序号；失败原因走提示栏
+    });
+    connect(m_pExposePage, &ExposePage::shown, this, &FlowEditController::refreshExposePage);   // 20261015 ZJH Q13c 评审 A-I2：露出来时按此刻的方案重出（别处改的参数值跟上）
     // 20261011 ZJH Q2b-T4 工具库：双击 / 回车 / 空格 = 插到选中工具下方（没选中插到最后）
     connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
         insertTool(strType, strDisplay, currentNode(), nullptr);
@@ -421,6 +448,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         refreshWorkspace();
     });
     connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
+    connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -640,6 +670,34 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 框选条：常驻（没有可框的参数也在，版面不跳）；点参数按钮 = 开始框它
     m_pPreview->setRoiBarEnabled(true);
     connect(m_pPreview, &PreviewStrip::roiToolClicked, this, &FlowEditController::onRoiToolClicked);
+    // 20261012 ZJH Q5 easyTouch：「取样」开关、「调优」按钮；视图的悬停 / 离开 / 单击；Esc 退出
+    connect(m_pPreview, &PreviewStrip::touchToggled, this, [this](bool bOn) {
+        QString strWhy;          // 20261012 ZJH 开不了的原因（顶栏已写、按钮已摆回）
+        setTouch(bOn, &strWhy);
+    });
+    connect(m_pPreview, &PreviewStrip::tuneClicked, this, [this] {
+        QString strWhy;          // 20261012 ZJH 没调成的原因（顶栏已写）
+        tuneCurrent(&strWhy);
+    });
+    connect(m_pPreview->view(), &HalconView::touchHover, this, &FlowEditController::onTouchHover);
+    connect(m_pPreview->view(), &HalconView::touchHoverLeft, this, [this] {
+        if (!m_touch.bActive) return;                                            // 20261012 ZJH 不是本类开的取样
+        m_touch.last = vision::touch::TouchProposal();                           // 20261012 ZJH 光标离开：建议作废
+        m_pPreview->view()->setTouchPreview({}, HalconView::TouchShade::None);   // 20261012 ZJH 预览清掉
+    });
+    connect(m_pPreview->view(), &HalconView::touchClicked, this, &FlowEditController::onTouchClicked);
+    // 20261012 ZJH Q5-T6：取样 / 一键调优写过的键高亮几秒——工作区页签按草稿名、属性面板按方案名
+    connect(this, &FlowEditController::paramsTuned, this, [this](const QString& strStation, const QString& strNode, const QStringList& lstKeys) {
+        if (m_pWorkspace) m_pWorkspace->setTunedKeys(strNode, lstKeys);
+        const vision::StationDef* pDef = m_solution.station(strStation);   // 20261012 ZJH 方案里这个工位
+        const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();   // 20261012 ZJH 草稿名换方案名
+        if (!strLive.isEmpty()) m_pProps->setTunedKeys(strStation, strLive, lstKeys);
+    });
+    m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), m_pPreview);   // 20261012 ZJH 挂在预览条上：随它进主窗口
+    m_pTouchEsc->setObjectName(QStringLiteral("touchEscShortcut"));          // 20261012 ZJH 用例按名字找
+    m_pTouchEsc->setContext(Qt::WindowShortcut);                             // 20261012 ZJH 焦点在主窗口哪里都算（大图不拿焦点）
+    m_pTouchEsc->setEnabled(false);                                          // 20261012 ZJH 取样开着才启用
+    connect(m_pTouchEsc, &QShortcut::activated, this, [this] { endTouch(tr("已退出取样")); });
     connect(m_pProps, &PropertyPanel::buttonPressed,    this, &FlowEditController::onPropButton);
     // 20260907 ZJH 简报 Step 6：面板只知道"哪个键提交了"，工位/节点要由本类补上——补的是面板此刻的
     // station()/node()，那正是刚被改的那个节点（提交是同步发生的，中间没有机会切换选中）
@@ -825,6 +883,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
 // ============================================================================
 
 void FlowEditController::cancelImageEdits() {
+    endTouch(QString());   // 20261012 ZJH Q5：被打断（换工位 / 关闭 / 切生产态）连取样一起收
     // 20260930 ZJH 方案 G：被打断（换工位 / 关闭 / 切生产态）= 收起，**不退回**——松手就生效，写过的框已经是用户认可的；
     // 只有用户亲手点「取消」才退回开始前的值（onRoiCancelClicked）
     if (m_roiLive.bDrawing) {   // 还在「按住拖出新框」那一步：没有手柄、也还没写过，退出画框态即可
@@ -841,6 +900,7 @@ void FlowEditController::showPanelNode(const QString& strStation, const QString&
     m_pProps->showNode(strStation, strNode);   // 面板换节点（空 = 清空）
     refreshRoiTools();                         // 框选条跟着换成这个节点的区域参数
     refreshBvBar(true);                        // 20261007 ZJH P2-5a：BV 粗定位节点出「BV 模板」条，并把缓冲对齐到它该属于的那一份
+    refreshTouchState();                       // 20261012 ZJH Q5：「取样」「调优」跟着选中摆；取样开着时跟着走
 }
 
 void FlowEditController::refreshRoiTools() {
@@ -926,6 +986,7 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
 }
 
 void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    endTouch(QString());   // 20261012 ZJH Q5：与取样互斥
     // 属性面板「在图上编辑」：不画新框，直接给现有的框挂手柄（同样松手就生效）
     if (m_pSetup->regionSessionActive()) {   // 20260930 ZJH 掩模会话占着 drawing object：挂上去会顶掉正在画的那一笔
         m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"), true);
@@ -957,6 +1018,8 @@ void FlowEditController::lockEditorUiForRoi(bool bLock) {
 }
 
 void FlowEditController::onRoiSessionStateChanged(bool bActive) {
+    if (bActive) endTouch(QString());   // 20261012 ZJH Q5：掩模 / 负区域 / 手柄会话与取样互斥
+    refreshTouchState();                // 20261012 ZJH Q5：掩模会话开着时「取样」灰着，收尾放开
     if (bActive) {
         // 开始时控制器已经把界面收拾好了（冻结、按钮、锁）。20260930 ZJH 掩模 / 负区域会话另要两件：
         // ① ROI 按钮锁住——会话自己占着 drawing object 与静态底图，这时再拖一个框会互相顶掉；
@@ -1008,6 +1071,7 @@ bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
 }
 
 void FlowEditController::startRoiDraw(const QString& strKey) {
+    endTouch(QString());   // 20261012 ZJH Q5：与取样互斥（视图进拖框也会收取样，这里让本类状态不分叉）
     if (!beginRoiLive(strKey, true)) return;
     lockEditorUiForRoi(true);   // 画的时候不许换节点 / 工位（松手要写进钉住的那个节点）
     // 在动的图上画框没法对齐：没冻就冻住（本地结果态本来就冻着，那一份不归本流程解）
@@ -1383,6 +1447,7 @@ void FlowEditController::undoRedo(bool bUndo) {
         m_pToolBar->setHint(bUndo ? tr("没有可撤销的操作") : tr("没有可重做的操作"), false);
         return;
     }
+    flushSync();   // 20261012 ZJH Q5：上一步撤销 / 重做排着的同步当场做掉（连按两次重做时，写参那一步要找得到刚重做出来的工具）
     const QString strText = bUndo ? pStack->undoText() : pStack->redoText();
     if (bUndo) pStack->undo(); else pStack->redo();
     m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
@@ -1395,6 +1460,19 @@ void FlowEditController::undoRedo(bool bUndo) {
             m_pToolBar->setHint(tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
             return;
         }
+        // 20261015 ZJH Q13c-T3：开放标记的重做被核对拒了（撤销之后别处占了那个名字 / 位号）：说原因
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index() - 1));
+        if (pExp && !pExp->refusedReason().isEmpty()) {  // 20261015 ZJH 是开放命令且这次重做被拒
+            m_pToolBar->setHint(tr("没有重做「%1」：%2").arg(strText, pExp->refusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已重做」
+            return;  // 20261015 ZJH 已给提示，不再覆盖
+        }
+    }
+    if (bUndo) {   // 20261015 ZJH Q13c-T3：开放标记的撤销没写回（之后被别处改过 / 写回被核对拒）：说原因。刚撤销的命令在 index()
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index()));  // 20261015 ZJH 不是开放命令则为空
+        if (pExp && !pExp->undoRefusedReason().isEmpty()) {  // 20261015 ZJH 开放命令且撤销没写回
+            m_pToolBar->setHint(tr("「%1」没有撤回：%2").arg(strText, pExp->undoRefusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已撤销」
+            return;  // 20261015 ZJH 已给提示，不再覆盖
+        }
     }
     m_pToolBar->setHint((bUndo ? tr("已撤销：%1") : tr("已重做：%1")).arg(strText), false);
 }
@@ -1406,21 +1484,28 @@ bool FlowEditController::failEdit(const QString& strWhy, QString* pWhy) {
 }
 
 LiveParamsCommand* FlowEditController::makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value) {
+    abi::ParamSet params;   // 20261012 ZJH Q5：只这一个键（多键版的特例）
+    params.set(strKey, value);
+    return makeLiveParamsCommand(strCur, params);   // 20261012 ZJH 同一条路
+}
+
+LiveParamsCommand* FlowEditController::makeLiveParamsCommand(const QString& strCur, const abi::ParamSet& paramsIn) {
+    const QStringList lstKeys = paramsIn.keys();   // 20261012 ZJH Q5：要写的键
     // 20261011 ZJH 规格缺省：方案里没写这个键时，「写之前的值」就是它（撤销要写回它，同粘贴参数 D1-R1）
-    QVariant varDefault;
+    QHash<QString, QVariant> mapDefault;   // 20261012 ZJH Q5：多键各自的缺省
     if (const vision::FlowNode* pDraft = m_model.flow().node(strCur)) {
         for (const abi::ParamSpec& spec : m_registry.paramSpecs(pDraft->strType)) {
-            if (spec.strKey == strKey) varDefault = spec.varDefault;
+            if (lstKeys.contains(spec.strKey)) mapDefault.insert(spec.strKey, spec.varDefault);
         }
     }
     // 20261011 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点（同粘贴参数）
-    auto fnRead = [this, strCur, strKey, varDefault](const QString& strK) -> QVariant {
+    auto fnRead = [this, strCur, mapDefault](const QString& strK) -> QVariant {
         const vision::StationDef* p = m_solution.station(m_strStation);
         const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
         const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);
         if (!pNode) return QVariant();
         if (pNode->params.contains(strK)) return pNode->params.value(strK);
-        return strK == strKey ? varDefault : QVariant();
+        return mapDefault.value(strK);   // 20261012 ZJH Q5：没写的取规格缺省（不是要写的键 = 无效值）
     };
     auto fnWrite = [this, strCur](const QString& strK, const QVariant& v, QString* pErr) -> bool {
         const vision::StationDef* p = m_solution.station(m_strStation);
@@ -1431,9 +1516,21 @@ LiveParamsCommand* FlowEditController::makeLiveParamCommand(const QString& strCu
         emit paramCommitted(m_strStation, strL, strK);
         return true;
     };
-    abi::ParamSet params;           // 20261011 ZJH 只这一个键
-    params.set(strKey, value);
-    auto* pCmd = new LiveParamsCommand(strCur, params, fnRead, fnWrite);
+    auto* pCmd = new LiveParamsCommand(strCur, paramsIn, fnRead, fnWrite);   // 20261012 ZJH Q5：要写的几个键一起
+    // 20261012 ZJH Q5 评审 B-4：多键整批写进方案（整批校验、工位只热更新一次）——逐键写时两键之间工位会拿「新框 + 旧极性」这种
+    // 半新半旧的参数跑一件，σ 夹小的建议中间态还会被引擎整份拒收
+    pCmd->setBatchWrite([this, strCur](const QVariantMap& values, QString* pErr) -> bool {
+        const vision::StationDef* p = m_solution.station(m_strStation);
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();
+        if (strL.isEmpty()) {
+            if (pErr) *pErr = tr("节点不在方案里");
+            return false;
+        }
+        if (!m_solution.setParams(m_strStation, strL, values, m_registry, pErr)) return false;   // 20261012 ZJH 一个不过一个字不写
+        m_pProps->refresh();   // 20261012 ZJH 面板与另外两个窗口跟上（同单键写）
+        for (auto it = values.cbegin(); it != values.cend(); ++it) emit paramCommitted(m_strStation, strL, it.key());
+        return true;
+    });
     // 20261011 ZJH 重做时再核权限（降权之后不许重做出一次改参）
     pCmd->setGuard([]() -> QString {
         return PermGuard::instance().can(Capability::EditParams) ? QString() : QCoreApplication::translate("quartz::ui::FlowEditController", "当前身份不能改参数");
@@ -1979,6 +2076,7 @@ void FlowEditController::leaveLocalResult() {
     // 在这里再解一次会跟调用点的处理打架
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    refreshExposePage();   // 20261015 ZJH Q13c-T4：退出本地结果态：开放结果的值回到产线最近一轮
     dropLastImages();   // 20260926 ZJH B5 后半：实况帧要回来了，画面上不能挂着一张旧输出图
     m_pCanvas->clearBriefs();
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
@@ -1988,6 +2086,7 @@ void FlowEditController::leaveLocalResult() {
 // 20260926 ZJH B5 后半：扔掉上一轮的图，画面回底图、切换器收起。「想看哪张」不清——退出再进本地结果态时按它摆
 void FlowEditController::dropLastImages() {
     m_mapLastImages.clear();
+    m_lastInputBases.clear();   // 20261012 ZJH Q5 评审 A-5：那一轮的基准一并作废
     m_pLastImagesKeep.reset();
     applyImageView();
 }
@@ -2014,6 +2113,15 @@ void FlowEditController::applyImageView() {
     // ROI 编辑期画面归编辑：开关摆「底图」并置灰，画面不碰（20260930 ZJH 大图框选回到本类后这一支是正常路径，不再只是兜底；
     // 收尾时 onRoiSessionStateChanged 会再调一次本函数，按「想看哪张」摆回去）
     const bool bLocked = imageBusy();   // 20260930 ZJH 方案 G：拖着画新框时画面同样归框选；掩模 / 负区域会话同理（画在参考图上）
+    // 20261012 ZJH Q5 评审 A-4 / B-2：取样期间画面就是找边的那张（工具真读的图；与底图同一几何时照旧显示底图），切换器灰着——
+    // 光标坐标要与找边的图同一个坐标系；不跟「想看哪张」走（换选中会把它清回底图）
+    if (m_touch.bActive && !bLocked) {
+        m_pPreview->setImageViewsEnabled(false);
+        m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
+        if (m_touch.frame.bShowOverride) pView->setDisplayOverride(m_touch.frame.hoImage, false, tr("取样图"));
+        else pView->clearDisplayOverride();
+        return;
+    }
     m_pPreview->setImageViewsEnabled(!bLocked);
     if (bLocked) {
         m_pPreview->setImageView(PreviewStrip::ImageView::Base, 0);
@@ -2206,6 +2314,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
 }
 
 bool FlowEditController::reloadStationForNewSolution(const QString& strStation) {
+    m_mapLastExposed.clear();   // 20261015 ZJH Q13c-T4：上一个方案的开放结果值不属于新方案（同名的项会被误认）
     // 20261007 ZJH P2-5a 复审 M-A：还欠着的按品种模板写回属于换型 / 重导入之前的方案——一律作废（审计「未写回」），绝不按同名节点写进新方案。
     // 换型前在调机态已由 settleDraftBeforeRecipeSwitch 了断过；生产态换型（PLC 远程）不走那里，到这里兜底
     if (!m_mapBvDebts.isEmpty()) {
@@ -2223,7 +2332,10 @@ bool FlowEditController::reloadStationForNewSolution(const QString& strStation) 
     // 20261007 ZJH P1-收尾 B7：方案换过，工位表可能整批变了（导入新增位置工位、换型换了一套）——下拉先按新方案重填，
     // 否则下面 setCurrentStation 在下拉里找不到新工位、静默不动，下拉停在旧工位上（B7 的现象）
     refreshStationList();                                                                           // 20261007 ZJH B7：工位表按方案现算
-    if (strStation.isEmpty()) return bDroppedDraft;
+    if (strStation.isEmpty()) {   // 20261015 ZJH 新方案里没有要开的工位
+        refreshExposePage();      // 20261015 ZJH Q13c 评审 A-Q4：页面不留旧方案的可改行（清空的最近值一并生效）
+        return bDroppedDraft;  // 20261015 ZJH 照旧告诉调用方有没有丢掉草稿
+    }
     m_pToolBar->setCurrentStation(strStation);   // 内部挡住 stationChanged，不会被当成用户切工位
     loadStation(strStation);                     // 从（已换过的）方案重读：旧草稿与旧撤销栈一并作废
     return bDroppedDraft;
@@ -2378,18 +2490,25 @@ void FlowEditController::refreshSourcePage() {
     case vision::TriggerMode::Software: strTrigger = tr("软触发"); break;
     case vision::TriggerMode::Comm: strTrigger = tr("通讯触发"); break;
     case vision::TriggerMode::Io: strTrigger = tr("IO 触发"); break;
+    case vision::TriggerMode::HwSync: strTrigger = tr("硬触发同步"); break;   // 20261013 ZJH Q10a-T4
     }
     QStringList lst;   // 20261011 ZJH 逐行
     lst << tr("工位：%1").arg(pDef->strName);
     lst << tr("相机：%1").arg(pDef->lstCameras.isEmpty() ? tr("（没绑相机）") : pDef->lstCameras.join(tr("、")));
     lst << tr("触发：%1").arg(strTrigger);
     lst << tr("等帧超时：%1 毫秒").arg(pDef->nTriggerTimeoutMs);
+    // 20261014 ZJH Q10a 评审 B-M6：硬触发同步带上同步线，并说在装配向导里改
+    if (pDef->trigger == vision::TriggerMode::HwSync) {
+        lst << tr("同步线：IO 设备 %1 · 输出 %2 · 脉宽 %3 毫秒").arg(pDef->strSyncDevice).arg(pDef->nSyncLine).arg(pDef->nSyncPulseMs);
+    }
     lst << QString();
-    lst << tr("相机、触发与超时在顶栏「设备」里改（改了就生效）");
+    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）")
+                                                         : tr("相机、触发与超时在顶栏「设备」里改（改了就生效）"));
     m_pSourcePage->setText(lst.join(QLatin1Char('\n')));
 }
 
 void FlowEditController::refreshWorkspace() {
+    refreshExposePage();   // 20261015 ZJH Q13c 评审 A-I2：「配方参数和结果」页同一时机跟上——改参（工作区步进、面板、粘贴）、连接、编辑、撤销、换工位都经这里；模型没变不重建
     if (!m_pWorkspace) return;
     const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
     const vision::Flow flowEff = m_model.effectiveFlow();
@@ -2420,6 +2539,217 @@ void FlowEditController::refreshWorkspace() {
         if (b.strNode == strNode) pBrief = &b;
     }
     m_pWorkspace->setLastRun(pBrief);
+}
+
+namespace {
+// 20261015 ZJH Q13c-T3：参数 / 结果的显示名（界面语言；开放项的缺省名字就用它——用户在页签上看到的那个）
+QString exposeLabelOf(const vision::ToolRegistry& registry, const QString& strType, const QString& strRef, bool bParam) {
+    if (bParam) {   // 20261015 ZJH 参数：规格里的显示名
+        for (const abi::ParamSpec& s : registry.paramSpecs(strType)) {  // 20261015 ZJH 逐条参数规格找这个键
+            if (s.strKey == strRef) return trTool(s.strLabel.isEmpty() ? s.strKey : s.strLabel);  // 20261015 ZJH 有显示名用显示名（翻成界面语言），没有用键名
+        }
+        return strRef;   // 20261015 ZJH 规格里没有：用键名
+    }
+    for (const abi::FieldDesc& f : registry.outputFields(strType)) {   // 20261015 ZJH 结果：自描述里的显示名
+        if (f.strName == strRef) return trToolField(f.strDisplay.isEmpty() ? f.strName : f.strDisplay);  // 20261015 ZJH 有显示名用显示名，没有用字段名
+    }
+    return strRef;   // 20261015 ZJH 自描述里没有：用字段名
+}
+}   // namespace
+
+// 20261015 ZJH Q13c-T3：所有开放标记写入口的公共守卫——权限够、画布排着的改动已写进方案才放行
+// 返回: true = 可以写; false = 已经 failEdit 报过原因
+bool FlowEditController::exposeGuard(QString* pWhy) {
+    // 20261015 ZJH 开放标记属于流程（随流程文件走、各配方共用），按「编辑流程」权限管
+    if (!PermGuard::instance().can(Capability::EditFlow)) return failEdit(tr("当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）"), pWhy);
+    // 20261015 ZJH 画布排着的改动先写进方案：开放标记直写方案，节点得先在方案里（刚拖进来的新工具也是）
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再开放"), pWhy);
+    return true;   // 20261015 ZJH 放行
+}
+
+// 20261015 ZJH Q13c-T3：把一组开放项作为一条可撤销命令写进方案（经 LiveExposesCommand → Solution::setNodeExposes）
+// 参数: strCur - 草稿名; vecAfter - 这个节点改后的整组; strText - 撤销栈里的说法; pWhy - 被拒原因
+// 返回: true = 写成并留在撤销栈; false = 被拒（命令已撤回、不留空命令）
+bool FlowEditController::pushExposeCommand(const QString& strCur, const QVector<vision::ExposeItem>& vecAfter, const QString& strText, QString* pWhy) {
+    // 20261015 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点（同 LiveParamsCommand）
+    auto fnRead = [this, strCur]() -> QVector<vision::ExposeItem> {
+        const vision::StationDef* p = m_solution.station(m_strStation);                          // 20261015 ZJH 当前工位
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();     // 20261015 ZJH 方案里对应的节点
+        const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);  // 20261015 ZJH 方案节点（找不到为空）
+        return pNode ? vision::readNodeExposes(*pNode) : QVector<vision::ExposeItem>();          // 20261015 ZJH 节点不在 = 空组
+    };
+    auto fnWrite = [this, strCur](const QVector<vision::ExposeItem>& vecItems, QString* pErr) -> bool {  // 20261015 ZJH 写函数：同样按草稿名现找方案节点
+        const vision::StationDef* p = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();  // 20261015 ZJH 方案里对应的节点名
+        if (!PermGuard::instance().can(Capability::EditFlow)) {   // 20261015 ZJH Q13c 评审 A-M8：撤销 / 重做时再核一次权限（降权之后不许重做出一次开放）
+            if (pErr) *pErr = tr("当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）");  // 20261015 ZJH 说清缺哪个权限
+            return false;  // 20261015 ZJH 写不了：命令记为被拒
+        }
+        if (strL.isEmpty()) {   // 20261015 ZJH 方案里没有它（删掉了、改名被占了）
+            if (pErr) *pErr = tr("「%1」不在方案里").arg(strCur);  // 20261015 ZJH 报草稿名（用户眼里看到的那个）
+            return false;  // 20261015 ZJH 写不了：命令记为被拒
+        }
+        return m_solution.setNodeExposes(m_strStation, strL, vecItems, &m_registry, pErr);   // 20261015 ZJH 核对、置脏、审计、热换运行器清单
+    };
+    auto* pCmd = new LiveExposesCommand(strText, vecAfter, fnRead, fnWrite);  // 20261015 ZJH 归撤销栈所有，push 之后不 delete
+    m_model.pushCommand(pCmd);   // 20261015 ZJH push 立刻 redo
+    const QString strRefused = pCmd->refusedReason();   // 20261015 ZJH 被拒的原因（命令还在栈顶，这一句之后不再碰它）
+    if (!strRefused.isEmpty()) {   // 20261015 ZJH 被核对拒了：一个字没写——撤回（undo 无可还原）、清掉重做尾巴，不留一条空命令
+        m_model.undoStack()->undo();  // 20261015 ZJH 撤回这条空命令（它的 undo 什么都不写）
+        dropRedoTail();  // 20261015 ZJH 删掉刚退到重做区的它，免得 Ctrl+Y 又试一次
+        refreshFlowList();  // 20261015 ZJH 撤销栈变了，列表与按钮状态跟上
+        return failEdit(strRefused, pWhy);  // 20261015 ZJH 顶栏红字说核对原因
+    }
+    refreshFlowList();   // 20261015 ZJH 工具流程角标、工作区页签标记、「配方参数和结果」页跟上
+    return true;  // 20261015 ZJH 写成了
+}
+
+// 20261015 ZJH Q13c-T3：开放一个参数 / 结果——缺省类型、缺省名字（显示名撞了加序号）、最小空位号，整组写进方案
+// 参数: strNode - 草稿名（群组里是成员）; strRef - 参数键 / 结果字段; bParam - 参数还是结果; pWhy - 失败原因
+bool FlowEditController::exposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy) {
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261015 ZJH 当前工位
+    const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();   // 20261015 ZJH 方案里对应的节点
+    const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : pDef->flow.node(strLive);  // 20261015 ZJH 方案节点（找不到为空）
+    if (!pLive) return failEdit(tr("「%1」不在方案里，开放不了").arg(strNode), pWhy);  // 20261015 ZJH 节点没进方案：开放标记无处可写
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;   // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);   // 20261015 ZJH 这个节点此刻的一组
+    for (const vision::ExposeItem& it : vecNode) {  // 20261015 ZJH 查同一个键是否已开放
+        if (it.eKind == eKind && it.strRef == strRef) return failEdit(tr("已经开放过了：「%1」").arg(it.strName), pWhy);   // 20261015 ZJH 同一个键不开放两次
+    }
+    QString strWhyNot;   // 20261015 ZJH 不能开放的原因（R4 对应表、引用槽）
+    const QVector<vision::ExposeType> vecTypes = vision::exposeTypesFor(eKind, pLive->strType, strRef, m_registry, &strWhyNot);  // 20261015 ZJH 这个键能开放成哪些 PLC 类型
+    if (vecTypes.isEmpty()) return failEdit(strWhyNot, pWhy);  // 20261015 ZJH 一种都不行：报对应表给的原因
+    const QVector<vision::ExposeItem> vecAll = vision::collectExposes(m_solution);   // 20261015 ZJH 全方案已有的（起名、分位号都按全方案）
+    vision::ExposeItem item;   // 20261015 ZJH 新的一项
+    item.eKind = eKind;  // 20261015 ZJH 参数 / 结果
+    item.strRef = strRef;  // 20261015 ZJH 指向的参数键 / 结果字段
+    item.eType = vecTypes.first();   // 20261015 ZJH 缺省类型（R4：整数 DINT、浮点 REAL……）
+    item.strName = vision::uniqueExposeName(vecAll, exposeLabelOf(m_registry, pLive->strType, strRef, bParam));   // 20261015 ZJH 显示名，撞了加序号
+    item.nSlot = vision::nextFreeSlot(vecAll, eKind, item.eType);   // 20261015 ZJH 这个种类 × 类型最小的空位号
+    vecNode.push_back(item);  // 20261015 ZJH 追加到这个节点的一组末尾
+    const QString strText = bParam ? tr("开放参数「%1」").arg(item.strName) : tr("开放结果「%1」").arg(item.strName);   // 20261015 ZJH 撤销栈里的说法
+    if (!pushExposeCommand(strNode, vecNode, strText, pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
+    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改
+    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")
+                                     .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot))  // 20261015 ZJH 填名字、类型名、位号（一次多参数：名字带「%3」也不被替换）
+                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")  // 20261015 ZJH 结果那一支的说法
+                                     .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot)),  // 20261015 ZJH 结果同样填三项
+                        false);  // 20261015 ZJH 普通提示，不标红
+    return true;  // 20261015 ZJH 开放成了
+}
+
+namespace {
+// 20261015 ZJH Q13c 评审 A-M5：在一个节点的开放项里找要动的那一项——nItem ≥ 0 时按节点内序号（还得种类与引用对得上），否则按种类与引用找第一项；没有 = -1
+int findExposeIndex(const QVector<vision::ExposeItem>& vecNode, vision::ExposeKind eKind, const QString& strRef, int nItem) {
+    if (nItem >= 0) {   // 20261015 ZJH 给了序号：只认这一项
+        if (nItem < vecNode.size() && vecNode[nItem].eKind == eKind && vecNode[nItem].strRef == strRef) return nItem;   // 20261015 ZJH 对得上
+        return -1;   // 20261015 ZJH 对不上（页面落后于方案）：不猜
+    }
+    for (int i = 0; i < vecNode.size(); ++i) {   // 20261015 ZJH 没给序号：第一项
+        if (vecNode[i].eKind == eKind && vecNode[i].strRef == strRef) return i;  // 20261015 ZJH 种类与引用都对上：就是它
+    }
+    return -1;   // 20261015 ZJH 没有
+}
+}   // namespace
+
+// 20261015 ZJH Q13c-T3：取消开放一个参数 / 结果——只删这一项，别的项名字、位号都不动
+bool FlowEditController::unexposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy, int nItem) {
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+    const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();  // 20261015 ZJH 草稿名 → 方案名
+    const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : pDef->flow.node(strLive);  // 20261015 ZJH 方案节点（找不到为空）
+    if (!pLive) return failEdit(tr("「%1」不在方案里").arg(strNode), pWhy);  // 20261015 ZJH 节点不在：无可取消
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;  // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);   // 20261015 ZJH 这个节点此刻的一组
+    const int nAt = findExposeIndex(vecNode, eKind, strRef, nItem);         // 20261015 ZJH 要去掉的那一项
+    if (nAt < 0) return failEdit(tr("「%1」的「%2」没有开放过").arg(strNode, strRef), pWhy);  // 20261015 ZJH 没找到：说清是哪个工具的哪个键
+    const QString strName = vecNode[nAt].strName;   // 20261015 ZJH 先记名字（提示与撤销栈说法用）
+    vecNode.remove(nAt);   // 20261015 ZJH 别的项一个不动（位号不前移）
+    if (!pushExposeCommand(strNode, vecNode, tr("取消开放「%1」").arg(strName), pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
+    m_pToolBar->setHint(tr("已取消开放「%1」：它的位号空出来了，别的项不挪").arg(strName), false);  // 20261015 ZJH 说清位号不前移，免得用户担心 PLC 地址错位
+    return true;  // 20261015 ZJH 取消成了
+}
+
+// 20261015 ZJH Q13c-T4：改一项开放项（改名 / 改位号 / 改类型的公共部分）——页面给方案名与节点内序号，找到那项交 fnEdit 改，没变不压命令
+// 参数: strLiveNode - 方案名; nItem - 节点内序号（-1 = 按种类与引用找第一项）; fnEdit - 就地改那一项; fnText - 按改前改后生成撤销栈说法
+bool FlowEditController::editExposeItem(const QString& strLiveNode, bool bParam, const QString& strRef, int nItem, const std::function<void(vision::ExposeItem&)>& fnEdit,
+                                        const std::function<QString(const vision::ExposeItem&, const vision::ExposeItem&)>& fnText, QString* pWhy) {  // 20261015 ZJH 续行：说法生成函数与失败原因
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+    const vision::FlowNode* pLive = pDef ? pDef->flow.node(strLiveNode) : nullptr;   // 20261015 ZJH 页面给的是方案名
+    if (!pLive) return failEdit(tr("「%1」不在当前工位的方案里（别的工位的开放项到那个工位里改）").arg(strLiveNode), pWhy);  // 20261015 ZJH 页面列全方案，只能改当前工位的
+    const QString strCur = m_model.curNameOf(strLiveNode);   // 20261015 ZJH 草稿名（命令按它现找方案节点）
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;  // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);  // 20261015 ZJH 这个节点此刻的一组
+    const int nAt = findExposeIndex(vecNode, eKind, strRef, nItem);        // 20261015 ZJH 要改的那一项
+    if (nAt < 0) return failEdit(tr("「%1」的「%2」没有开放过").arg(strLiveNode, strRef), pWhy);  // 20261015 ZJH 没找到这一项
+    const vision::ExposeItem before = vecNode[nAt];   // 20261015 ZJH 改前（撤销栈说法）
+    fnEdit(vecNode[nAt]);                             // 20261015 ZJH 改
+    if (vision::exposesToJson({before}) == vision::exposesToJson({vecNode[nAt]})) return true;   // 20261015 ZJH 没变：不压命令
+    return pushExposeCommand(strCur, vecNode, fnText(before, vecNode[nAt]), pWhy);  // 20261015 ZJH 整组写回（核对撞名 / 撞位号在这里拦）
+}
+
+// 20261015 ZJH Q13c-T4：开放项改名（页面上编辑名字列）
+bool FlowEditController::renameExpose(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strName, QString* pWhy, int nItem) {
+    const QString strNew = strName.trimmed();   // 20261015 ZJH 两头空白不算
+    if (strNew.isEmpty()) return failEdit(tr("名字不能为空"), pWhy);  // 20261015 ZJH 空名字 PLC 文档里认不出：拒绝
+    // 20261015 ZJH 改名函数：把名字换成新的；说法函数：写「旧名 → 新名」
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [&strNew](vision::ExposeItem& it) { it.strName = strNew; },
+                          [](const vision::ExposeItem& a, const vision::ExposeItem& b) { return tr("开放项改名「%1」→「%2」").arg(a.strName, b.strName); }, pWhy);  // 20261015 ZJH a = 改前，b = 改后
+}
+
+// 20261015 ZJH Q13c-T4：开放项改位号（页面上编辑位号列）
+bool FlowEditController::setExposeSlot(const QString& strLiveNode, bool bParam, const QString& strRef, int nSlot, QString* pWhy, int nItem) {
+    if (nSlot < 0 || nSlot > vision::kExposeMaxSlot) return failEdit(tr("位号要填 0–%1 的整数").arg(vision::kExposeMaxSlot), pWhy);  // 20261015 ZJH Q13c 评审 A-Q5：0–255
+    // 20261015 ZJH 改位号函数：换成新位号；撞位号由方案核对拦
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [nSlot](vision::ExposeItem& it) { it.nSlot = nSlot; },
+                          [](const vision::ExposeItem& a, const vision::ExposeItem& b) {  // 20261015 ZJH 撤销栈说法：名字 + 旧位号 → 新位号
+                              // 20261015 ZJH Q13c 评审 A-M4：一次多参数 arg（名字带「%2」也不被替换）
+                              return tr("「%1」改位号 %2 → %3").arg(a.strName, QString::number(a.nSlot), QString::number(b.nSlot));
+                          }, pWhy);  // 20261015 ZJH 失败原因透传
+}
+
+// 20261015 ZJH Q13c 评审 B-I2：开放项改类型（页面上类型下拉）——原位号在新类型里被别的项占了就换成新类型的最小空位
+bool FlowEditController::setExposeType(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strType, QString* pWhy, int nItem) {
+    vision::ExposeType eType = vision::ExposeType::Real;   // 20261015 ZJH 新类型
+    if (!vision::exposeTypeFromName(strType, &eType)) return failEdit(tr("认不得的类型：%1").arg(strType), pWhy);   // 20261015 ZJH 写错了
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;   // 20261015 ZJH 种类
+    // 20261015 ZJH 全方案里除这一项之外的（判新类型下原位号撞不撞、取空位都按它们）
+    QVector<vision::ExposeItem> vecOthers;
+    QHash<QString, int> mapNo;   // 20261015 ZJH 「工位 | 节点」→ 已数到第几项（认出这一项）
+    bool bSkipped = false;       // 20261015 ZJH 这一项跳过了没有
+    for (const vision::ExposeItem& it : vision::collectExposes(m_solution)) {  // 20261015 ZJH 全方案逐项（收齐顺序与节点内顺序一致）
+        const int nNo = mapNo[it.strStation + QLatin1Char('|') + it.strNode]++;   // 20261015 ZJH 节点内序号
+        // 20261015 ZJH 是不是要改的这一项：还没跳过过、当前工位、同节点、同种类同引用，给了序号还要序号对上
+        const bool bThis = !bSkipped && it.strStation == m_strStation && it.strNode == strLiveNode && it.eKind == eKind && it.strRef == strRef && (nItem < 0 || nNo == nItem);
+        if (bThis) { bSkipped = true; continue; }   // 20261015 ZJH 这一项本身不算
+        vecOthers.push_back(it);  // 20261015 ZJH 别的项收进「其余」
+    }
+    // 20261015 ZJH 改法：换类型，原位号在新类型里被占就挪到最小空位；说法：旧类型#位号 → 新类型#位号
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [eType, &vecOthers](vision::ExposeItem& it) {
+        it.eType = eType;   // 20261015 ZJH 换类型
+        bool bTaken = false;   // 20261015 ZJH 原位号在新类型里有没有被占
+        for (const vision::ExposeItem& o : vecOthers) bTaken = bTaken || (o.eKind == it.eKind && o.eType == eType && o.nSlot == it.nSlot);  // 20261015 ZJH 同种类、新类型、同位号 = 占了
+        if (bTaken) it.nSlot = vision::nextFreeSlot(vecOthers, it.eKind, eType);   // 20261015 ZJH 被占：取新类型的最小空位
+    }, [](const vision::ExposeItem& a, const vision::ExposeItem& b) {   // 20261015 ZJH 撤销栈说法：名字 + 旧类型 → 新类型（位号变了一并说）
+        return tr("「%1」改类型 %2#%3 → %4#%5").arg(a.strName, vision::exposeTypeName(a.eType), QString::number(a.nSlot), vision::exposeTypeName(b.eType), QString::number(b.nSlot));  // 20261015 ZJH 多参数 arg 一次填完
+    }, pWhy);   // 20261015 ZJH 类型对不上（不在这一项能开放成的类型里）由方案核对拦
+}
+
+// 20261015 ZJH Q13c-T4：按方案与最近一轮的值重建「配方参数和结果」页
+void FlowEditController::refreshExposePage() {
+    if (!m_pExposePage) return;   // 20261015 ZJH 还没建（构造早期）
+    QHash<QString, QVector<vision::ExposedValue>> mapValues = m_mapLastExposed;   // 20261015 ZJH 产线最近一轮
+    if (m_bLocalResult) mapValues.insert(m_strStation, localExposedValues());     // 20261015 ZJH 本地结果态：当前工位按这次试跑
+    m_pExposePage->setModel(buildExposePage(m_solution, m_strStation, &m_registry, mapValues));  // 20261015 ZJH 纯函数建模型，页面只管显示
+}
+
+// 20261015 ZJH Q13c-T4：本地试跑的开放结果值——把试跑记下的标量拼回结果表，再用工位线程同一个抄法抄
+QVector<vision::ExposedValue> FlowEditController::localExposedValues() const {
+    // 20261015 ZJH Q13c 变异 C16：按草稿名抄、交回方案名（原来交回的是草稿名：草稿里改了名还没进方案时，页面按方案名认不出这一项）
+    return localExposedValuesOf(vision::stationResultExposes(m_solution, m_strStation), m_mapLastScalars,
+                                [this](const QString& strLive) { return m_model.curNameOf(strLive); });   // 20261015 ZJH 方案名 → 草稿名
 }
 
 bool FlowEditController::setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy) {
@@ -2542,6 +2872,7 @@ bool FlowEditController::applyTopology() {
     for (const vision::RefIssue& issue : vecNewRefErr) {
         if (!m_model.liveTargetOf(issue.strNode, pLiveDef->flow, nullptr).isEmpty()) ++nBrokenExisting;   // 持有者原来就在方案里
     }
+    const QVector<vision::ExposeItem> vecLostExposes = vision::exposesLostBy(pLiveDef->flow, flowToApply);   // 20261015 ZJH Q13c 评审 B-I4：删掉的工具带走的开放项（替换前算）
     if (!m_solution.replaceFlow(m_strStation, flowToApply, m_registry, &strErr)) {
         // replaceFlow 失败一律不改方案（它的契约）：什么都没发生，原因摆在顶栏，草稿留着
         m_pToolBar->setHint(tr("这次改动没有生效：%1").arg(strErr), true);
@@ -2563,6 +2894,11 @@ bool FlowEditController::applyTopology() {
     if (nBrokenExisting > 0) {
         // 把已有节点的引用弄断了：改动照样生效（编辑不再逐步确认），但必须当场说出来——运行跟上之后它们就读不到了
         m_pToolBar->setHint(tr("改动已生效，但引入了 %1 处引用错误（看卡片右下角的红标 / 日志「引用体检」）").arg(nBrokenExisting), true);
+    }
+    if (!vecLostExposes.isEmpty()) {   // 20261015 ZJH Q13c 评审 B-I4：删掉的工具带走了开放项——点名（PLC 地址表上那几个位号从此空出来；方案层另记了审计）
+        QStringList lstLost;   // 20261015 ZJH 「名字（类型#位号）」
+        for (const vision::ExposeItem& it : vecLostExposes) lstLost << QStringLiteral("%1（%2#%3）").arg(it.strName, vision::exposeTypeName(it.eType), QString::number(it.nSlot));   // i18n: skip（拼名字）
+        m_pToolBar->setHint(tr("删掉的工具带走了 %1 项开放：%2（PLC 地址表上这几个位号空出来了，撤销可找回）").arg(QString::number(vecLostExposes.size()), lstLost.join(tr("、"))), true);  // 20261015 ZJH 红字点名，提醒可撤销找回
     }
     emit topologyApplied(m_strStation);
     return true;
@@ -2595,6 +2931,12 @@ bool FlowEditController::rebuildRuntime(bool bWarnOnFail, QString* pErr) {
         QZ_LOGW("FlowEditController", QStringLiteral("运行没能切到新流程：%1").arg(strErr));
         if (pErr) *pErr = strMsg;
         m_pToolBar->setHint(strMsg, true, true);   // 挂着，直到下一个动作
+        // 20261015 ZJH Q13a 评审 A-M6：被拒而线没停（产线正忙：停止在等 / 换型 / 重装；受 PLC 控制没接管）——不能说「产线已停下」；
+        // 只挂顶栏提示，欠着的这次留给下一笔改动、回生产态或「启动」
+        if (bWarnOnFail && m_fnProductionRunning && m_fnProductionRunning()) {
+            m_pToolBar->setHint(tr("运行仍是旧流程：%1（再改一笔、回生产态或下次启动时再切）").arg(strErr), true, true);
+            return false;
+        }
         if (bWarnOnFail) {
             // 唯一保留的弹框：产线原本在跑、自动重装失败，产线因此停了——这件事必须让人看到，顶栏一行字不够
             QMessageBox::warning(m_pPreview->isVisible() ? m_pPreview->window() : nullptr, QStringLiteral("Quartz"),
@@ -2833,10 +3175,12 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
+    refreshExposePage();   // 20261015 ZJH Q13c-T4：进本地结果态：当前工位的开放结果按这次试跑的值
     // 20260926 ZJH B5 后半：这一轮各节点写出的图连同 view.pFrame 一起留下，按用户想看的那张摆画面。
     // 排在 m_bLocalResult 置真之后：applyImageView 只在本地结果态铺替身
     m_mapLastImages = result.images;
     m_pLastImagesKeep = result.view.pFrame;
+    m_lastInputBases = result.report.inputBases;   // 20261012 ZJH Q5 评审 A-5：取样 / 调优跟随基准的工具要用（执行器试跑时记）
     applyImageView();
     QString strHint = localRunHint(result, m_strLocalNode, vecNodes);
     // 20260918 ZJH 用户 09-18「单个节点运行」：说清这一轮**实际**跑的是什么。strRanOnly 是执行器给的事实
@@ -2847,6 +3191,18 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
     if (bPreviewLocked) strHint += tr("（编辑期预览不刷新，画布已上色）");
     m_pToolBar->setHint(m_strLocalHintPrefix + strHint, false);   // 20260930 ZJH 训练 / 掩模后的自动运行：结论前接上「已保存…；」
+    // 20261012 ZJH Q5 评审 A-4 / A-5：取样开着时又试跑了一次——图与基准按这一轮重取；取不到就收掉取样，原因接在这次结论后面
+    // （排在结论之后：先收再写结论，「取样已退出」那句会被结论盖掉）
+    if (m_touch.bActive) {
+        TouchFrame frame;
+        QString strWhyFrame;
+        if (touchFrameFor(m_touch.strNode, &frame, &strWhyFrame)) {
+            m_touch.frame = frame;
+            applyImageView();   // 20261012 ZJH 画面换成这一轮它读的那张
+        } else {
+            endTouch(m_strLocalHintPrefix + strHint + tr("；取样已退出：%1").arg(strWhyFrame));
+        }
+    }
 }
 
 void FlowEditController::onSaveClicked() {
@@ -2980,6 +3336,10 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 20260907 ZJH 编辑器只关心"正在编辑的这个工位"：别的工位的记录与画布上这张图无关，画上去就是假信息。
     // 与 RunWindow 不同，这里也不缓存别的工位的最新记录——换工位时 loadStation 把预览整个清空，本来就不会
     // 去回放缓存（编辑器的定位是"改配方时顺带看一眼画面"，不是监控台）
+    // 20261015 ZJH Q13c-T4：开放结果的最近值——各工位都记（「配方参数和结果」页列全方案）；就地改值两列、不重建（记录流 100 ms 一条，
+    // 重建会打断正开着的单元格编辑）。本地结果态下当前工位的值以试跑为准，不让产线记录冲掉
+    m_mapLastExposed.insert(strStation, latest.vecExposed);
+    if (m_pExposePage && !(m_bLocalResult && strStation == m_strStation)) m_pExposePage->updateValues(strStation, latest.vecExposed);  // 20261015 ZJH 页面已建、且不是「本地试跑中的当前工位」才就地刷值
     if (strStation != m_strStation) return;
     // 20260909 ZJH U1-d Task 3：本地结果态整条早退。画布上的配色与预览里那一帧都来自用户刚点的那次本地试跑，
     // 实时记录一到就把它们覆盖掉的话，连续模式下用户连看一眼的机会都没有（100 ms 一条）。**整条**早退而不是
@@ -3837,6 +4197,383 @@ void FlowEditController::onBvFineEdited(const QString& strPath, const QJsonValue
     }
     bvMirrorAfterEdit(strStation, strNode);                                      // 20261007 ZJH 写回（或推迟到指令结束）；写不回去顶栏红字
     afterBvWrite(strStation, strNode, tr("已改精定位 %1（点「预览卡尺」看卡尺落在哪）").arg(strPath));  // 20261007 ZJH 说一句、提醒看卡尺
+}
+
+
+// ============================================================================
+// 20261012 ZJH Q5 easyTouch 取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §3）。
+// 取样跟着选中走（裁定 Q5-R10：不锁选中——Ctrl 追加要选中新工具、撤销要能用）；选中换成不支持的工具、换工位、进框选 / 掩模就收掉。
+// 写参一律多键 LiveParamsCommand（命令名「取样「卡尺1」」/「一键调优「卡尺1」」，一步撤销；Q5 评审 B-4：整批写进方案、工位只热更新一次）；
+// Ctrl 追加 = 插入同类工具（一步）+ 写建议（一步）：写参要工具已经进了方案，合进一个宏重做时写参那一步找不到工具（裁定 Q5-R9 修订）。
+// Q5 评审 A-4 / A-5：取样与调优用「工具真读的那张图」——试跑过就用结果表里它的输入图，没试跑只认直接读图像源（相机来源）的、从这一帧现做；
+// 跟着上游基准走（首前驱链上有形状匹配 / 位置修正这类发基准的节点）的工具要这一帧的基准（试跑时记下的）：取样写进去前把框换回参考系，
+// 调优前把框换到这一帧。取样期间画面就是找边的那张（与底图同一几何时照旧显示底图）
+// ============================================================================
+
+QString FlowEditController::touchRefusal(const QString& strNode) const {
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 草稿里的这个工具
+    // 不是卡尺 / 找圆 / 拟合直线（含没选、多选）
+    if (!pNode || vision::touch::touchToolOf(pNode->strType) == vision::touch::TouchTool::None)
+        return tr("只有卡尺、找圆、拟合直线能取样、一键调优：先选中一个");
+    if (!PermGuard::instance().can(Capability::EditParams)) return tr("当前身份不能改参数");   // 降权：建议写不进去
+    // 掩模 / 负区域会话占着大图与参考图（取样画在实况帧上，两者会互相顶掉）
+    if (m_pSetup && m_pSetup->regionSessionActive()) return tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」");
+    return QString();   // 能
+}
+
+QString FlowEditController::touchHint() const {
+    return tr("把鼠标停在边上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出").arg(m_touch.strNode);
+}
+
+bool FlowEditController::baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const {
+    // 20261012 ZJH 沿首前驱链往上找（同引擎的基准接力）：有启用的节点声明了 base 输出（形状匹配、位置修正……），这一帧的基准就可能不是单位阵。
+    // 判定与装配向导一键调优共用（vision::baseProducerOf：停用的定位只接力、不发）
+    return !vision::baseProducerOf(flow, m_registry, strNode).isEmpty();
+}
+
+QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QString& strNode) const {
+    // 20261012 ZJH 试跑记下的这个节点的输入基准；没记（Ctrl 刚追加的新工具不在那一轮里）就沿首前驱往上借——前驱自己不发基准时，
+    // 它看到的输入基准原样接力给了下游，就是这个节点会看到的那个
+    QSet<QString> setSeen;
+    QString strCur = strNode;
+    for (;;) {
+        if (m_lastInputBases.contains(strCur)) return m_lastInputBases.value(strCur);
+        const QStringList lstPred = flow.predecessors(strCur);
+        if (lstPred.isEmpty()) return QVariantList();
+        const vision::FlowNode* pPred = flow.node(lstPred.first());
+        if (!pPred || setSeen.contains(pPred->strName)) return QVariantList();
+        setSeen.insert(pPred->strName);
+        for (const abi::FieldDesc& fd : m_registry.outputFields(pPred->strType)) {
+            // 20261012 ZJH 前驱自己发基准（启用的才发；停用的只接力）：它的输出基准没记，借不到
+            if (pPred->bEnabled && fd.strName == QLatin1String(abi::kFieldBase)) return QVariantList();
+        }
+        strCur = pPred->strName;
+    }
+}
+
+bool FlowEditController::touchFrameFor(const QString& strNode, TouchFrame* pOut, QString* pWhy) const {
+    *pOut = TouchFrame();
+    const vision::Flow flowEff = m_model.effectiveFlow();   // 草稿拓扑 + 方案参数（图键与基准都按它认）
+    const vision::FlowNode* pNode = flowEff.node(strNode);
+    if (!pNode) {
+        if (pWhy) *pWhy = tr("「%1」不在流程里").arg(strNode);
+        return false;
+    }
+    // ① 图：工具读的那个键（一串键时取第一个）
+    const QString strFrom = effectiveImageFrom(m_registry, *pNode).section(QLatin1Char(','), 0, 0).trimmed();
+    if (m_bLocalResult && !strFrom.isEmpty() && m_mapLastImages.contains(strFrom)) {
+        // 试跑过：结果表里就有它真读的那张（预处理、几何校正之后的图都对）
+        pOut->hoImage = m_mapLastImages.value(strFrom);
+        pOut->bShowOverride = strFrom != baseImageKey(flowEff);   // 读的不是底图：画面换成它，坐标才对得上
+    } else {
+        // 没试跑：只有直接读图像源（相机来源）的，能从画面上这一帧现做（同图像源插件：帧组取第 k 帧、转灰度）
+        const QString strSrc = strFrom.section(QLatin1Char('.'), 0, -2);
+        const vision::FlowNode* pSrc = strSrc.isEmpty() ? nullptr : flowEff.node(strSrc);
+        if (!pSrc || pSrc->strType != QLatin1String("ImageSource") || strFrom.section(QLatin1Char('.'), -1) != QLatin1String("image")) {
+            if (pWhy) *pWhy = tr("「%1」读的是「%2」：先试跑一次（顶栏「试跑一帧」）再取样 / 调优").arg(strNode, strFrom);
+            return false;
+        }
+        HalconView* pView = m_pPreview->view();
+        const HalconCpp::HImage hoBaseImg = pView->baseImage();   // 画面上的底图（静态图或当前帧）
+        if (!hoBaseImg.IsInitialized()) {
+            if (pWhy) *pWhy = tr("画面上没有图：等相机来一帧或试跑一次再取样");
+            return false;
+        }
+        const abi::FramePtr pFrame = pView->currentFrame();
+        QString strWhySrc;
+        pOut->hoImage = vision::touch::touchSourceImage(hoBaseImg, pFrame ? pFrame->nGroupFrames : 1, effectiveParamMap(strSrc), &strWhySrc);
+        if (!pOut->hoImage.IsInitialized()) {
+            if (pWhy) *pWhy = strWhySrc;
+            return false;
+        }
+    }
+    // ② 基准：跟着上游基准走、且上游真有发基准的节点时，要这一帧的基准
+    if (vision::followsBase(pNode->strType, pNode->params, &m_registry) && baseProducerUpstream(flowEff, strNode)) {
+        const QVariantList lstBase = m_bLocalResult ? recordedBase(flowEff, strNode) : QVariantList();
+        bool bValid = lstBase.size() == 6;   // 位姿六元组
+        for (const QVariant& v : lstBase) bValid = bValid && std::isfinite(v.toDouble());   // 坏位姿是六个 NaN
+        if (!bValid) {
+            if (pWhy) *pWhy = tr("「%1」跟着上游的基准走：先试跑一次（顶栏「试跑一帧」）再取样 / 调优——要用这一帧的基准换算框").arg(strNode);
+            return false;
+        }
+        pOut->hoBase = abi::homFromTuple(lstBase);
+        pOut->bHasBase = true;
+    }
+    return true;
+}
+
+void FlowEditController::refreshTouchState() {
+    // 视图那边已经不在取样（别的路径开了 ROI 编辑 / 拖框，视图先收掉了取样）：本类跟着收，两边状态不分叉
+    if (m_touch.bActive && !m_pPreview->view()->touchActive()) endTouch(QString());
+    const QString strNode = currentNode();            // 画布单选（草稿名；多选 / 没选 = 空）
+    const QString strWhy = touchRefusal(strNode);     // 空 = 这个工具能取样
+    if (m_touch.bActive) {
+        if (!strWhy.isEmpty() || m_strStation != m_touch.strStation) {
+            // 选中换成了不支持的工具（或没选）、降了权、换了工位：取样收掉，顶栏说一句为什么
+            endTouch(strWhy.isEmpty() ? QString() : tr("取样已退出：%1").arg(strWhy));
+            return;   // endTouch 末尾已经重摆过按钮
+        }
+        if (strNode != m_touch.strNode) {
+            // 换到另一个能取样的工具（或改了名）：取样跟过去——图与基准按它重取（它读的图、跟的基准可能不同），建议作废、预览清掉
+            TouchFrame frame;
+            QString strWhyFrame;
+            if (!touchFrameFor(strNode, &frame, &strWhyFrame)) {
+                endTouch(tr("取样已退出：%1").arg(strWhyFrame));
+                return;
+            }
+            m_touch.strNode = strNode;
+            m_touch.frame = frame;
+            m_touch.last = vision::touch::TouchProposal();
+            m_pPreview->view()->setTouchPreview({}, HalconView::TouchShade::None);
+            applyImageView();   // 画面换成它读的那张
+            m_pToolBar->setHint(touchHint(), false, true);
+        }
+    }
+    m_pPreview->setTouchState(strWhy.isEmpty(), m_touch.bActive, strWhy);   // 按钮：能用 / 按下 / 灰着时的原因
+}
+
+bool FlowEditController::setTouch(bool bOn, QString* pWhy) {
+    if (!bOn) {   // 关：收掉（没开着时只把按钮摆正）
+        if (m_touch.bActive) endTouch(tr("已退出取样"));
+        else refreshTouchState();
+        return true;
+    }
+    if (m_touch.bActive) return true;   // 已经开着
+    const QString strNode = currentNode();       // 写哪个工具（画布单选，草稿名）
+    QString strWhy = touchRefusal(strNode);      // 工具 / 身份 / 会话
+    TouchFrame frame;                            // 找边的图与基准（Q5 评审 A-4 / A-5：拿不到就开不了）
+    if (strWhy.isEmpty()) touchFrameFor(strNode, &frame, &strWhy);
+    if (!strWhy.isEmpty()) {
+        refreshTouchState();   // 按钮摆回弹起（点下去的那一下撤掉）
+        return failEdit(strWhy, pWhy);
+    }
+    wrapUpActiveRoi();   // 手上的框选按「完成」收掉（松手就生效，已经写进去了）：与取样互斥
+    HalconView* pView = m_pPreview->view();
+    if (!pView->beginTouch()) {   // 视图还被别的图上编辑占着（兜底）
+        refreshTouchState();
+        return failEdit(tr("图上正在编辑：先完成或取消再取样"), pWhy);
+    }
+    m_touch = TouchSession();   // 新的一次取样（明暗口径从头记）
+    m_touch.bActive = true;
+    m_touch.strStation = m_strStation;
+    m_touch.strNode = strNode;
+    m_touch.frame = frame;
+    // 在动的图上取样对不齐：没冻就冻住（本地结果态本来就冻着，那一份不归本流程解）
+    if (!m_pPreview->frozen()) {
+        m_pPreview->setFrozen(true);
+        m_touch.bFroze = true;
+    }
+    if (m_pTouchEsc) m_pTouchEsc->setEnabled(true);   // Esc 退出
+    applyImageView();       // 画面换成找边的那张、切换器置灰
+    refreshTouchState();    // 按钮按下
+    m_pToolBar->setHint(touchHint(), false, true);   // 挂着，直到收尾
+    return true;
+}
+
+void FlowEditController::endTouch(const QString& strHint) {
+    if (!m_touch.bActive) return;   // 没开着
+    const bool bFroze = m_touch.bFroze;   // 冻结是不是本流程加的
+    m_touch = TouchSession();   // 先清状态：下面这些调用可能绕回本类（重摆画面、按钮），得看到「已经没在取样」
+    if (m_pTouchEsc) m_pTouchEsc->setEnabled(false);   // Esc 还给别处
+    m_pPreview->view()->endTouch();   // 视图退取样：预览清掉、停计时、光标复原
+    // 只解本流程加的那次冻结；取样期间试跑过（本地结果态接管了冻结）就不解——解了试跑结果就被实况冲掉
+    if (bFroze && !m_bLocalResult && m_pPreview->frozen()) m_pPreview->setFrozen(false);
+    applyImageView();       // 切换器放开、「想看哪张」摆回去（取样那张替身撤掉）
+    refreshTouchState();    // 按钮弹起（不在取样了：只摆按钮，不会再绕回这里）
+    m_pToolBar->setHint(strHint, false);   // 挂着的操作说明撤掉（或换成收尾那一句）
+}
+
+vision::touch::TouchOptions FlowEditController::touchOptionsFor(const QString& strNode) const {
+    HalconView* pView = m_pPreview->view();
+    // 屏幕上约 8 个逻辑像素以内的边算「在光标上」、局部窗口约 160 个逻辑像素：按缩放换成图像像素
+    // （currentZoom 是物理像素 / 图像像素，除以设备像素比得逻辑像素 / 图像像素）
+    const double dZoom = std::max(1e-3, pView->currentZoom() / std::max(1.0, pView->devicePixelRatioF()));
+    return vision::touch::touchOptionsFrom(effectiveParamMap(strNode), std::clamp(8.0 / dZoom, 2.0, 40.0), std::clamp(160.0 / dZoom, 80.0, 400.0));
+}
+
+QVariantMap FlowEditController::effectiveParamMap(const QString& strNode) const {
+    QVariantMap map;   // 键 → 值
+    const vision::FlowNode* pDraft = m_model.flow().node(strNode);   // 草稿里的这个工具
+    if (!pDraft) return map;   // 不在草稿里：空表
+    for (const abi::ParamSpec& spec : m_registry.paramSpecs(pDraft->strType)) map.insert(spec.strKey, spec.varDefault);   // 先铺规格缺省
+    const QVariantMap mapSet = m_model.effectiveParams(strNode).toMap();   // 方案里写了的（草稿名换方案名在模型里做）
+    for (auto it = mapSet.cbegin(); it != mapSet.cend(); ++it) map.insert(it.key(), it.value());   // 写了的盖过缺省
+    return map;
+}
+
+bool FlowEditController::writeTouchParams(const QString& strNode, const QString& strCmdName, const abi::ParamSet& params, QStringList* pKeys, QString* pWhy) {
+    const vision::FlowNode* pNode = m_model.flow().node(strNode);   // 草稿里的工具
+    if (!pNode) return failEdit(tr("「%1」不在流程里").arg(strNode), pWhy);
+    for (const QString& strKey : params.keys()) {   // 锁定的参数一个都不许动（同 setParamValue）
+        if (pNode->paramLocked(strKey)) return failEdit(tr("「%1」的参数「%2」锁定").arg(strNode, strKey), pWhy);
+    }
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再取样"), pWhy);
+    LiveParamsCommand* pCmd = makeLiveParamsCommand(strNode, params);
+    pCmd->setText(strCmdName);    // 撤销栈里认得出是取样 / 一键调优
+    m_model.pushCommand(pCmd);    // push 立刻 redo：整批写方案（校验 / 钳位 / 热更新一次 / 审计），一步撤销
+    if (!pCmd->refusedReason().isEmpty() || !pCmd->failedLines().isEmpty()) {
+        refreshWorkspace();   // 页签回到方案里的值
+        return failEdit(pCmd->refusedReason().isEmpty() ? pCmd->failedLines().join(tr("；")) : pCmd->refusedReason(), pWhy);
+    }
+    if (pKeys) *pKeys = pCmd->writtenKeys();   // 真写了的键（值本来就是它的不算）
+    scheduleAutoRun(strNode);   // 本地结果态下改参自动重跑（同面板）
+    refreshWorkspace();         // 页签显示钳位后的值
+    emit paramsTuned(m_strStation, strNode, pCmd->writtenKeys());   // 调过的键高亮几秒
+    return true;
+}
+
+void FlowEditController::onTouchHover(double dRow, double dCol) {
+    if (!m_touch.bActive) return;   // 不是本类开的取样（兜底）
+    refreshTouchState();            // 选中换了 / 改名 / 视图被别的会话占了：先对齐（可能就此收掉）
+    if (!m_touch.bActive) return;
+    const vision::FlowNode* pNode = m_model.flow().node(m_touch.strNode);
+    if (!pNode) return;   // refreshTouchState 核过，兜底
+    HalconView* pView = m_pPreview->view();
+    m_touch.dLastRow = dRow;   // 单击落在这里就用这次的建议
+    m_touch.dLastCol = dCol;
+    // 在找边的那张图上算（画面显示的就是它，光标坐标与它同一个坐标系）
+    vision::touch::TouchProposal p = vision::touch::touchPropose(m_touch.frame.hoImage, vision::touch::touchToolOf(pNode->strType), dRow, dCol,
+                                                                 touchOptionsFor(m_touch.strNode));
+    if (!p.bOk) {   // 光标附近没有边 / 没有对边……：预览清掉、顶栏说原因
+        m_touch.last = vision::touch::TouchProposal();
+        pView->setTouchPreview({}, HalconView::TouchShade::None);
+        m_pToolBar->setHint(p.strWhy, false, true);
+        return;
+    }
+    // 按着 Ctrl（要追加）且明暗与上一次写进去的相反：先画红（照样能加，MERLIC 口径），顶栏点明
+    const bool bCtrl = QApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+    const bool bFlip = m_touch.nLastPolarity != 0 && p.nPolarity != 0 && p.nPolarity != m_touch.nLastPolarity;
+    pView->setTouchPreview(p.vecPreview, bCtrl && bFlip ? HalconView::TouchShade::Conflict : HalconView::TouchShade::Hover);
+    m_pToolBar->setHint(bCtrl && bFlip ? tr("%1——明暗与上一次相反（照样能加）").arg(p.strSummary)
+                                       : tr("%1——单击写进「%2」，Ctrl 单击再加一个").arg(p.strSummary, m_touch.strNode),
+                        false, true);
+    m_touch.last = std::move(p);   // 记下：单击就写它
+}
+
+void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrl) {
+    if (!m_touch.bActive) return;   // 不是本类开的取样（兜底）
+    refreshTouchState();            // 同悬停：先对齐
+    if (!m_touch.bActive) return;
+    const vision::FlowNode* pNode = m_model.flow().node(m_touch.strNode);
+    if (!pNode) return;
+    const QString strCur = m_touch.strNode;   // 当前工具（Ctrl 追加时接在它后面、照抄它的量测设置）
+    const QString strType = pNode->strType;   // 拷一份：下面插入工具会改草稿，pNode 随之失效
+    const TouchFrame frame = m_touch.frame;   // 找边的图与基准（Ctrl 追加的新工具接在当前工具后面：读同一张图、跟同一个基准）
+    const vision::touch::TouchTool eTool = vision::touch::touchToolOf(strType);
+    // 单击落在最近一次悬停处（停手才算）：用那次的建议——预览里看到的就是写进去的；否则当场算
+    vision::touch::TouchProposal p = m_touch.last;
+    if (!p.bOk || std::hypot(dRow - m_touch.dLastRow, dCol - m_touch.dLastCol) > 1.0) {
+        p = vision::touch::touchPropose(frame.hoImage, eTool, dRow, dCol, touchOptionsFor(strCur));
+    }
+    if (!p.bOk) {   // 这里没有能写的建议：不写，顶栏说原因
+        m_pPreview->view()->setTouchPreview({}, HalconView::TouchShade::None);
+        failEdit(p.strWhy, nullptr);
+        return;
+    }
+    // Q5 评审 A-5：跟随基准的工具，框写在参考系里（预览留在这一帧的坐标）
+    const QVariantMap roiWrite = frame.bHasBase ? vision::touch::touchRoiToBase(eTool, p.roi, frame.hoBase) : p.roi;
+    const bool bFlip = m_touch.nLastPolarity != 0 && p.nPolarity != 0 && p.nPolarity != m_touch.nLastPolarity;   // 明暗与上一次相反
+    const QVariantMap mapCur = effectiveParamMap(strCur);   // 当前工具此刻的参数
+    // 写完之后的共同收尾：记明暗、预览转绿、顶栏一句；Q5 评审 B-12：单击可能把焦点交给了大图里的 HALCON 子窗口（按键进不了 Qt，
+    // Esc 退不出取样）——把焦点拉回预览条
+    auto fnDone = [this, &p, bCtrl, bFlip](const QString& strTarget) {
+        if (p.nPolarity != 0) m_touch.nLastPolarity = p.nPolarity;   // 记下这一次的明暗口径
+        m_touch.last = vision::touch::TouchProposal();               // 用过了：同一处再点重新算
+        if (m_touch.bActive) m_pPreview->view()->setTouchPreview(p.vecPreview, HalconView::TouchShade::Confirmed);   // 转绿，0.6 s 后自清
+        QString strHint = bCtrl ? tr("已加「%1」并写进：%2").arg(strTarget, p.strSummary) : tr("已写进「%1」：%2").arg(strTarget, p.strSummary);
+        if (bCtrl && bFlip) strHint += tr("（明暗与上一次相反）");
+        m_pToolBar->setHint(strHint, false, m_touch.bActive);   // 取样还开着：挂着，下一次悬停换掉
+        m_pPreview->activateWindow();
+        m_pPreview->setFocus(Qt::OtherFocusReason);
+    };
+    QString strWhy;
+    abi::ParamSet params;   // 要写的键
+    if (bCtrl) {
+        // Ctrl：在当前工具后面追加一个同类工具（裁定 Q5-R2），照抄当前工具的量测设置（建议是按它们算的），再叠建议。
+        // Q5 评审 B-10：先按新工具的规格缺省 + 照抄键把建议预检一遍，过了才插——别插进去一个写不进建议的空工具
+        const QVariantMap mapCarry = vision::touch::touchCarryParams(eTool, mapCur);
+        QVariantMap mapNew;   // 新工具插进去之后的参数：规格缺省 + 照抄
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(strType)) mapNew.insert(spec.strKey, spec.varDefault);
+        for (auto it = mapCarry.cbegin(); it != mapCarry.cend(); ++it) mapNew.insert(it.key(), it.value());
+        if (!vision::touch::touchValidate(eTool, roiWrite, p.params, mapNew, &strWhy)) {
+            failEdit(tr("没加：%1").arg(strWhy), nullptr);
+            return;
+        }
+        // 草稿先得能同步进方案：同步不过（草稿里有装不上的节点……）插进去也写不进建议——不插，取样留在当前工具上
+        if (!flushSync()) {
+            failEdit(tr("没加：画布上的改动没能写进方案（看顶栏上一条提示），先处理它再取样"), nullptr);
+            return;
+        }
+        QUndoStack* pStack = m_model.undoStack();
+        const int nIndex0 = pStack->index();   // 插入之前撤销栈在哪（写不进去时退回这里）
+        // 插入会选中新工具 → refreshTouchState 让取样跟过去（同一张图、同一个基准）
+        const QString strNew = insertTool(strType, ToolCatalog::info(strType).strDisplay, strCur, &strWhy);
+        if (strNew.isEmpty()) return;   // 顶栏已说原因（结构锁、身份、没装……）
+        for (auto it = mapCarry.cbegin(); it != mapCarry.cend(); ++it) params.set(it.key(), it.value());
+        params.set(p.strRoiKey, roiWrite);
+        for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) params.set(it.key(), it.value());
+        QStringList lstKeys;
+        if (!writeTouchParams(strNew, tr("取样「%1」").arg(strNew), params, &lstKeys, &strWhy)) {
+            // Q5 评审 B-10：写不进去：把刚插的工具一并撤回（不留一个缺省框的空工具），也不许重做出来
+            while (pStack->index() > nIndex0) pStack->undo();
+            dropRedoTail();
+            m_pCanvas->rebuildScene();
+            refreshFlowList();
+            scheduleSync();
+            failEdit(tr("没加上「%1」：%2").arg(ToolCatalog::info(strType).strDisplay, strWhy), nullptr);
+            return;
+        }
+        fnDone(strNew);
+        return;
+    }
+    // 先核跨键约束（σ ≤ 半长、阈值范围……）：工位整份拒收时只落一条告警，界面看不出来
+    if (!vision::touch::touchValidate(eTool, roiWrite, p.params, mapCur, &strWhy)) {
+        failEdit(tr("没写进「%1」：%2").arg(strCur, strWhy), nullptr);
+        return;
+    }
+    params.set(p.strRoiKey, roiWrite);   // ROI
+    for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) params.set(it.key(), it.value());   // 阈值、极性……
+    // Q5 评审 B-6：建议与工具此刻的值一样（同一处再点一下）——不推命令、不发高亮、不重跑
+    bool bSame = true;
+    for (const QString& strKey : params.keys()) bSame = bSame && mapCur.value(strKey) == params.value(strKey);
+    if (bSame) {
+        m_pPreview->view()->setTouchPreview(p.vecPreview, HalconView::TouchShade::Confirmed);
+        m_pToolBar->setHint(tr("「%1」已是这个值：%2").arg(strCur, p.strSummary), false, true);
+        return;
+    }
+    QStringList lstKeys;   // 真写了的键
+    if (!writeTouchParams(strCur, tr("取样「%1」").arg(strCur), params, &lstKeys, &strWhy)) return;   // 顶栏已说原因
+    fnDone(strCur);
+}
+
+bool FlowEditController::tuneCurrent(QString* pWhy) {
+    const QString strNode = m_touch.bActive ? m_touch.strNode : currentNode();   // 调哪个工具
+    const QString strRefuse = touchRefusal(strNode);   // 工具 / 身份 / 会话
+    if (!strRefuse.isEmpty()) return failEdit(strRefuse, pWhy);
+    TouchFrame frame;   // 找边的图与基准（Q5 评审 A-4 / A-5）
+    QString strWhy;
+    if (m_touch.bActive) frame = m_touch.frame;
+    else if (!touchFrameFor(strNode, &frame, &strWhy)) return failEdit(strWhy, pWhy);
+    const vision::FlowNode* pNode = m_model.flow().node(strNode);
+    const vision::touch::TouchTool eTool = vision::touch::touchToolOf(pNode->strType);
+    const QVariantMap mapCur = effectiveParamMap(strNode);   // 工具此刻的参数（ROI 就在里面，调优不动它）
+    // Q5 评审 A-5：跟随基准的工具，ROI 在参考系里——换到这一帧再量（只拿来量，不写回）
+    const QVariantMap roiHere = frame.bHasBase ? vision::touch::touchRoiFromBase(eTool, mapCur.value(vision::touch::touchRoiKey(eTool)).toMap(), frame.hoBase)
+                                               : QVariantMap();
+    const vision::touch::TouchProposal p = vision::touch::touchTune(frame.hoImage, eTool, roiHere, mapCur);
+    if (!p.bOk) return failEdit(tr("没调「%1」：%2").arg(strNode, p.strWhy), pWhy);   // 框里量不到边 / 边太弱
+    if (p.params.isEmpty()) {   // 已是合适的值：不推空命令
+        m_pToolBar->setHint(tr("「%1」已是合适的值（%2）").arg(strNode, p.strSummary), false);
+        return true;
+    }
+    if (!vision::touch::touchValidate(eTool, QVariantMap(), p.params, mapCur, &strWhy)) return failEdit(tr("没调「%1」：%2").arg(strNode, strWhy), pWhy);
+    abi::ParamSet params;   // 真变了的键
+    for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) params.set(it.key(), it.value());
+    QStringList lstKeys;
+    if (!writeTouchParams(strNode, tr("一键调优「%1」").arg(strNode), params, &lstKeys, pWhy)) return false;   // 顶栏已说原因
+    m_pToolBar->setHint(tr("已调优「%1」：%2").arg(strNode, p.strSummary), false);
+    return true;
 }
 
 }

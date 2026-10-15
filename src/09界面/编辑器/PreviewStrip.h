@@ -101,11 +101,23 @@ public:
     void setRoiFields(const QString& strShape, const QVariantMap& roi);
     void clearRoiFields();                              // 收起数值框，像素读数回来
 
+    // 20261012 ZJH Q5 easyTouch：「取样」开关与「调优」按钮（ROI 按钮右边；只有启用了框选工具的那份预览条才露，见 setRoiBarEnabled）。
+    // bAvailable 假 = 两颗都灰、提示写 strWhy（不是卡尺 / 找圆 / 拟合直线、正在框选……）；bActive = 取样开着（按钮按下）
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy);
+    bool touchButtonEnabled() const;   // 用例读
+    bool touchButtonChecked() const;   // 用例读
+    bool tuneButtonEnabled() const;    // 用例读
+    QString touchButtonTip() const;    // 用例读
+    void clickTouchButton();           // 用例按（与用户点同一条路）
+    void clickTuneButton();            // 用例按
+
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
     void roiFieldsEdited(const QVariantMap& roi); // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
+    void touchToggled(bool bOn);    // 20261012 ZJH Q5：点了「取样」（真开没开由宿主随后 setTouchState 摆正）
+    void tuneClicked();             // 20261012 ZJH Q5：点了「调优」
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -127,6 +139,12 @@ private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
     void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
+    // 20261012 ZJH Q5 评审 B-11：标题行让位。框选期间（数值框或完成 / 取消露着）切换器（框选期间本来灰着、画面固定底图）与取样 / 调优
+    // （框选期间用不了）藏起来，收尾按「有没有可切的图」摆回——两样同时露，检测工位调机态的中央会被撑过 1600、无边框全屏的主窗口不缩回
+    void fitTitleRow();     // 按此刻挤不挤摆这三样
+    void compactTitleButtons();   // 20261012 ZJH Q5 评审 B-11：切换键、缩放键、完成 / 取消按字宽给最小宽度（构造时一次）
+    void yieldTitleRow();   // 只藏：露数值框 / 完成取消之前先调（先藏后露，先露后藏那一下就会把窗口撑宽）
+    void invalidateTitleRow();   // 20261012 ZJH Q5 评审 B-11：内层两组（框选工具、切换器）露藏之后当场作废外层的尺寸缓存
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
     ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
@@ -143,6 +161,7 @@ private:
 
     // 20260925 ZJH B5：「底图 | 输入 | 输出」切换器（标题行，缺省隐藏）
     QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏
+    bool          m_bViewBarWanted = false;   // 20261012 ZJH Q5 评审 B-11：有可切的图（框选期间藏着时记着，收尾按它摆回）
     QButtonGroup* m_pViewGroup   = nullptr;   // 三颗按钮互斥
     QPushButton*  m_pBtnViewBase   = nullptr;
     QPushButton*  m_pBtnViewInput  = nullptr;
@@ -160,6 +179,8 @@ private:
     QMenu*        m_pRoiMenu       = nullptr;   // ▾ 弹出的那张表（setRoiTools 重建）
     QPushButton*  m_pBtnRoiAccept  = nullptr;   // 「完成」（启用框选工具时代替标题行那颗「确定」）
     QPushButton*  m_pBtnRoiCancel  = nullptr;   // 「取消」
+    QToolButton*  m_pBtnTouch      = nullptr;   // 20261012 ZJH Q5「取样」开关（QToolButton：Fusion 下 QPushButton 有 80 px 下限，标题行放不下）
+    QToolButton*  m_pBtnTune       = nullptr;   // 20261012 ZJH Q5「调优」（一键调优）
     QWidget*      m_pRoiNums       = nullptr;   // 数值框的容器（框的时候顶替像素读数）
     QVector<QLabel*>         m_vecRoiNumLabels;   // 数值框前的短名
     QVector<QDoubleSpinBox*> m_vecRoiNumSpins;    // 数值框

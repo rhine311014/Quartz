@@ -28,6 +28,8 @@
 //   noteBaselineFeature 在控制线程（主线程）上调。回复回调在工位线程（或 abortRequest 的调用线程）上跑，只拷数据、唤醒等待方。
 // ============================================================================
 #include "IPositionPort.h"   // align::IPositionPort、PosRequest、PosResult
+#include "AcqSequenceRunner.h"   // 20261014 ZJH Q10c-T3 采集序列执行器与执行模板
+#include <QMap>              // 20261014 ZJH Q10c-T3 序列名 → 执行模板
 #include <QHash>             // 在途请求表、基准表、图像尺寸缓存
 #include <QMutex>            // 护上面几张表
 #include <QReadWriteLock>    // 拆工位门
@@ -117,6 +119,8 @@ struct AlignPortOptions {
     // 20261006 ZJH 评审 F1：关门时等读者退出的总上限（分 ≤50 ms 的片）。读者看到「正在关」旗 ≤ 一片就走，等满它只有一种可能——
     // 某个读者卡在相机 SDK 调用里、或已被强杀（读锁永远不放）。超限不再死等：记 Fatal、端口永久作废，主线程不被拖死
     int nCloseWaitMs = 6000;
+    // 20261013 ZJH Q10a-T3：逐台串行戳（改并行之前的老路，只给基准程序比对改前改后；缺省假 = 一拍的相机一次并行戳，裁定 Q10a-R1）
+    bool bSerialTrigger = false;
 };
 
 class AssemblerPositionPort final : public align::IPositionPort {
@@ -151,6 +155,10 @@ public:
     static bool quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey);
     // 20261006 ZJH 重装之后清掉记下的曝光 / 增益基准与图像尺寸缓存（相机对象整批重建，回到方案值；控制线程）
     void resetBaselines();
+    // 20261014 ZJH Q10c-T3 装配好的采集序列（序列名 → 执行模板：序列 + 参数集 + 方案参数值；组合根 build 时给，控制线程）。
+    // 请求带的序列名不在这里 = 没装配，那一拍拒
+    void setAcqSequences(const QMap<QString, AcqRunInput>& mapSeq);
+    QStringList acqSequenceNames() const;   // 20261014 ZJH 已装配的序列名（用例与诊断）
     // 20261006 ZJH 设备窗口在线改了某台相机的曝光 / 增益（进了重连回放副本）：记下的基准跟着换，免得下一次「回到基准」把工程师改的值盖回去
     void noteBaselineFeature(const QString& strCamera, const QString& strKey, double dValue);
 
@@ -215,6 +223,10 @@ private:
 
     std::atomic<quint64> m_nRequests{0};        // 20261006 ZJH 诊断：发出过的工位请求数
     std::atomic<quint64> m_nAborted{0};         // 20261006 ZJH 诊断：被中止的工位请求数
+
+    mutable QMutex m_mutexAcq;                  // 20261014 ZJH Q10c-T3 护 m_mapAcq
+    QMap<QString, AcqRunInput> m_mapAcq;        // 20261014 ZJH Q10c-T3 序列名 → 执行模板
+    AcqSequenceRunner m_acqRunner;              // 20261014 ZJH Q10c-T3 执行器（专用通道线程池；设备访问每拍按此刻的装配器造）
 };
 
 }  // namespace quartz::app

@@ -96,6 +96,7 @@ QString AsmCompensateTool::displayName() const { return QStringLiteral("补偿")
 const QVector<abi::ParamSpec>& AsmCompensateTool::paramSpecs() const {
     static const QVector<abi::ParamSpec> s_vec = [] {
         const QString strG = QStringLiteral("补偿");   // 20261011 ZJH 分组
+        const QString strE = QStringLiteral("EWMA 偏置");   // 20261012 ZJH Q7 分组
         return QVector<abi::ParamSpec>{
             intSpec("group", QStringLiteral("补偿组"), strG, 0, 0, 24, QString(),
                     QStringLiteral("用引擎变量补偿表里的第几组（0–24）；补偿量本身随品种存，在检查器里改")),
@@ -119,7 +120,25 @@ const QVector<abi::ParamSpec>& AsmCompensateTool::paramSpecs() const {
             dblSpec("tarW", QStringLiteral("目标宽"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿用"), abi::ParamTier::Expert),
             dblSpec("marginX", QStringLiteral("X 边距"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿叠尺寸差时用"), abi::ParamTier::Expert),
             dblSpec("marginY", QStringLiteral("Y 边距"), strG, 0.0, 0.0, 10000.0, 3, QStringLiteral(" mm"), QStringLiteral("对角补偿叠尺寸差时用"), abi::ParamTier::Expert),
-            boolSpec("sizeXY", QStringLiteral("叠尺寸差"), strG, false, QStringLiteral("对角补偿叠加尺寸差平移"), abi::ParamTier::Expert)};
+            boolSpec("sizeXY", QStringLiteral("叠尺寸差"), strG, false, QStringLiteral("对角补偿叠加尺寸差平移"), abi::ParamTier::Expert),
+            // 20261012 ZJH Q7 EWMA 偏置（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md）：复检学到的系统偏差 B 在求解前从目标上扣掉；缺省关
+            boolSpec("ewmaOn", QStringLiteral("EWMA 偏置"), strE, false,
+                     QStringLiteral("开着时：每件复检的残差（实际 − 理想）按 B ← B + λ·E 学系统偏差，求解前目标整体扣掉 B；B 随品种存，在检查器里看与清零")),
+            dblSpec("ewmaLambda", QStringLiteral("λ"), strE, 0.2, 0.01, 1.0, 2, QString(), QStringLiteral("每件学多少（推荐 0.15–0.25；越大越快、越抖）")),
+            dblSpec("ewmaRangeMm", QStringLiteral("合理范围 XY"), strE, 0.5, 0.001, 10.0, 3, QStringLiteral(" mm"),
+                    QStringLiteral("复检残差 X / Y 超过它这一件不进滤波（没放好 / 认错了，不是系统偏差）"), abi::ParamTier::Expert),
+            dblSpec("ewmaRangeDeg", QStringLiteral("合理范围 D"), strE, 0.5, 0.001, 10.0, 3, QStringLiteral(" °"), QStringLiteral("复检残差角度超过它这一件不进滤波"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaStepMm", QStringLiteral("单次限幅 XY"), strE, 0.02, 0.0001, 1.0, 4, QStringLiteral(" mm"), QStringLiteral("B 一次最多变多少"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaStepDeg", QStringLiteral("单次限幅 D"), strE, 0.02, 0.0001, 1.0, 4, QStringLiteral(" °"), QStringLiteral("B 的角度一次最多变多少"),
+                    abi::ParamTier::Expert),
+            dblSpec("ewmaMaxMm", QStringLiteral("总量限幅 XY"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" mm"), QStringLiteral("|B| 的 X / Y 最多多少"), abi::ParamTier::Expert),
+            dblSpec("ewmaMaxDeg", QStringLiteral("总量限幅 D"), strE, 0.1, 0.001, 5.0, 3, QStringLiteral(" °"), QStringLiteral("|B| 的角度最多多少"), abi::ParamTier::Expert),
+            // 20261012 ZJH Q7 评审 A-I1：全流程里的复检紧跟着闭环（贴合之前），量的是闭环停点——缺省不进滤波
+            boolSpec("ewmaFullRecheck", QStringLiteral("全流程的复检也学"), strE, false,
+                     QStringLiteral("缺省关：全流程里的复检紧跟着闭环、在贴合之前，量的是闭环停点，不进滤波；贴合之后单独发「复检」才学。只有全流程里已经贴合的机型才开"),
+                     abi::ParamTier::Expert)};
     }();
     return s_vec;
 }
@@ -133,6 +152,10 @@ QVector<abi::FieldDesc> AsmCompensateTool::outputFields() const {
                       field("offX", QStringLiteral("补偿量 X"), QMetaType::Double, QStringLiteral("mm")),
                       field("offY", QStringLiteral("补偿量 Y"), QMetaType::Double, QStringLiteral("mm")),
                       field("offD", QStringLiteral("补偿量 D"), QMetaType::Double, QStringLiteral("°")),
+                      // 20261012 ZJH Q7：这一次扣掉的 B（Q7 评审 B-M10：与复检输出的「更新后的 B」分开叫）
+                      field("biasX", QStringLiteral("扣掉的 EWMA 偏置 X"), QMetaType::Double, QStringLiteral("mm")),
+                      field("biasY", QStringLiteral("扣掉的 EWMA 偏置 Y"), QMetaType::Double, QStringLiteral("mm")),
+                      field("biasD", QStringLiteral("扣掉的 EWMA 偏置 D"), QMetaType::Double, QStringLiteral("°")),
                       field("group", QStringLiteral("补偿组"), QMetaType::Int)});
 }
 
@@ -276,7 +299,18 @@ QVector<abi::FieldDesc> AsmMotionOutTool::outputFields() const {
                       field("incX", QStringLiteral("增量 X"), QMetaType::Double, QStringLiteral("mm")),
                       field("incY", QStringLiteral("增量 Y"), QMetaType::Double, QStringLiteral("mm")),
                       field("incD", QStringLiteral("增量 D"), QMetaType::Double, QStringLiteral("°")),
-                      field("unitD", QStringLiteral("D 轴单位"), QMetaType::QString)});
+                      field("unitD", QStringLiteral("D 轴单位"), QMetaType::QString),
+                      // 20261011 ZJH Q4-T4 实轴（UVW 的 X1 / X2 / Y …；XYθ 时就是 X / Y / D）：目标 = IK(A)、增量 = IK(A) − IK(a0)
+                      field("stageAxisCount", QStringLiteral("实轴根数"), QMetaType::Int),
+                      field("stageAxes", QStringLiteral("实轴名"), QMetaType::QString),
+                      field("stageAxis1", QStringLiteral("实轴 1 目标"), QMetaType::Double),
+                      field("stageAxis2", QStringLiteral("实轴 2 目标"), QMetaType::Double),
+                      field("stageAxis3", QStringLiteral("实轴 3 目标"), QMetaType::Double),
+                      field("stageAxis4", QStringLiteral("实轴 4 目标"), QMetaType::Double),
+                      field("stageInc1", QStringLiteral("实轴 1 增量"), QMetaType::Double),
+                      field("stageInc2", QStringLiteral("实轴 2 增量"), QMetaType::Double),
+                      field("stageInc3", QStringLiteral("实轴 3 增量"), QMetaType::Double),
+                      field("stageInc4", QStringLiteral("实轴 4 增量"), QMetaType::Double)});
 }
 
 bool AsmMotionOutTool::applyParams(const abi::ParamSet& params, QString* pErr) { return applyChecked(paramSpecs(), params, &m_params, pErr); }
@@ -296,9 +330,23 @@ abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     QString strWhy;
     const AsmErr e = asmMotionOut(r.world, r.solved, &o, &strWhy);
     if (e != AsmErr::None) return fail(ctx, e, strWhy);
-    asmPutFields(ctx, asmMotionFields(r.world, o));   // 20261011 ZJH 输出（D 轴单位按驱动方式）
+    // 20261011 ZJH Q4-T4 实轴：IK(A) 与 IK(A) − IK(a0)。转不到（UVW 转角超出允许）判 NG（同超限，裁定 Q4-R5）：虚拟 A 照样写出（看得见要走到哪），
+    // 实轴字段不写——PLC 看状态 3 就不走（中枢对 UVW / θXY 的结果块写零，评审 B-3）。
+    // 20261012 ZJH Q4 评审 X-1（A-1 / B-2）：照样写回引擎变量的「最近一次输出」——与闭环、与 XYθ 判定超限 NG 同口径；
+    // 不写的话看板、阶段板列的还是上一单的 A 与两单混算的增量，「转不到」那一行出不来
+    AsmStageOut st;
+    const AsmErr eStage = asmStageOut(pRt->def().stage, o.axisAbsolute, r.world.a0, &st, &strWhy);
+    if (eStage != AsmErr::None) {
+        asmPutFields(ctx, asmMotionFieldsVirtual(r.world, o));   // 20261011 ZJH 只要虚拟那几个字段（20261012 ZJH 与重放同一套，评审 A-8）
+        capScope.setReplay(r);
+        noteComputeOutput(*pRt, o);   // 20261012 ZJH Q4 评审 X-1：照样写回引擎变量（界面据此出「转不到」一行）
+        return eStage == AsmErr::OverRun ? done(ctx, eStage, strWhy) : fail(ctx, eStage, strWhy);
+    }
+    asmPutFields(ctx, asmMotionFields(r.world, o, st));   // 20261011 ZJH 输出（D 轴单位按驱动方式；实轴目标与增量）
     capScope.setReplay(r);                                  // 20261011 ZJH 重放从求解结果起算
-    noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（PLC 计算回复、界面都取它）
+    noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（界面与落盘取它；PLC 回复取本节点的字段）
+    // 20261012 ZJH Q7 评审 A-I1：「计算」成了（判定没超限、实轴算得出）= 一次瞄准：开着 EWMA 时记下令牌，贴合之后的复检用一次
+    if (r.bJudged && !r.judged.bOverrun) noteEwmaAim(*pRt, r.comp.poseBiasUsed);
     return done(ctx, AsmErr::None, QString());
 }
 

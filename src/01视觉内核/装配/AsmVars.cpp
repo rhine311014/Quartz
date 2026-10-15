@@ -80,6 +80,57 @@ bool getTriple(const QJsonObject& o, const QString& strKey, const QString& strPa
            && getNum(t, QStringLiteral("d"), strSub, pD, pErr);   // 20261010 ZJH 三个都读成才算
 }
 
+// 20261012 ZJH Q7 评审 A-M8：毫秒时刻（JSON 里是 double）——先判范围再转整数（超出 qint64 的转换是未定义行为）
+bool msOf(double dValue, const QString& strPath, qint64* pOut, QString* pErr) {
+    if (!(dValue >= 0.0 && dValue <= 9007199254740992.0) || dValue != std::floor(dValue)) {   // 20261012 ZJH 0 到 2^53 的整数
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是非负整数毫秒").arg(strPath));
+    }
+    *pOut = static_cast<qint64>(dValue);   // 20261012 ZJH 范围内：精确
+    return true;                           // 20261012 ZJH 成功
+}
+
+// 20261012 ZJH Q7：EWMA 段 JSON → 状态（缺键 = 缺省；读坏返回 false 并点名）
+bool ewmaFromJson(const QJsonObject& oEwma, AsmEwmaState* pOut, QString* pErr) {
+    AsmEwmaState s;   // 20261012 ZJH 缺省起
+    if (!getTriple(oEwma, QStringLiteral("bias"), QStringLiteral("ewma"), &s.poseBias.dX, &s.poseBias.dY, &s.poseBias.dDeg, pErr)) return false;
+    double dN = 0.0;   // 20261012 ZJH 件数（JSON 里是数）
+    if (!getNum(oEwma, QStringLiteral("n"), QStringLiteral("ewma"), &dN, pErr)) return false;
+    if (dN < 0.0 || dN > 2147483647.0 || dN != std::floor(dN)) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「ewma.n」应当是非负整数"));
+    }
+    s.nUpdates = static_cast<int>(dN);   // 20261012 ZJH 范围内：精确
+    if (!getBool(oEwma, QStringLiteral("hasLast"), QStringLiteral("ewma"), &s.bHasLast, pErr)) return false;
+    if (!getTriple(oEwma, QStringLiteral("lastE"), QStringLiteral("ewma"), &s.poseLastE.dX, &s.poseLastE.dY, &s.poseLastE.dDeg, pErr)) return false;
+    double dTs = 0.0;   // 20261012 ZJH 最近更新时刻
+    if (!getNum(oEwma, QStringLiteral("tsMs"), QStringLiteral("ewma"), &dTs, pErr)) return false;
+    if (!msOf(dTs, QStringLiteral("ewma.tsMs"), &s.nUpdatedMs, pErr)) return false;
+    // 20261012 ZJH Q7 评审 A-I3：标定指纹（字符串；缺键 = 空）
+    if (oEwma.contains(QStringLiteral("calibKey"))) {
+        if (!oEwma.value(QStringLiteral("calibKey")).isString()) {
+            return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「ewma.calibKey」应当是字符串"));
+        }
+        s.strCalibKey = oEwma.value(QStringLiteral("calibKey")).toString();   // 20261012 ZJH 指纹
+    }
+    // 20261012 ZJH Q7 评审 A-I1：瞄准令牌（缺键 = 没有）
+    QJsonObject oAim;
+    if (!getObj(oEwma, QStringLiteral("aim"), QStringLiteral("ewma"), &oAim, pErr)) return false;
+    if (!getBool(oAim, QStringLiteral("valid"), QStringLiteral("ewma.aim"), &s.bAimValid, pErr)) return false;
+    if (!getTriple(oAim, QStringLiteral("bias"), QStringLiteral("ewma.aim"), &s.poseAimBias.dX, &s.poseAimBias.dY, &s.poseAimBias.dDeg, pErr)) return false;
+    // 20261012 ZJH Q7 评审 A-M7：最近一次归零（缺键 = 没归零过）
+    QJsonObject oReset;
+    if (!getObj(oEwma, QStringLiteral("reset"), QStringLiteral("ewma"), &oReset, pErr)) return false;
+    double dKind = 0.0, dResetTs = 0.0;   // 20261012 ZJH 原因、时刻
+    if (!getNum(oReset, QStringLiteral("kind"), QStringLiteral("ewma.reset"), &dKind, pErr)) return false;
+    if (!(dKind >= 0.0 && dKind <= 3.0) || dKind != std::floor(dKind)) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「ewma.reset.kind」应当是 0–3 的整数"));
+    }
+    s.nResetKind = static_cast<int>(dKind);   // 20261012 ZJH 范围内：精确
+    if (!getNum(oReset, QStringLiteral("tsMs"), QStringLiteral("ewma.reset"), &dResetTs, pErr)) return false;
+    if (!msOf(dResetTs, QStringLiteral("ewma.reset.tsMs"), &s.nResetMs, pErr)) return false;
+    *pOut = s;     // 20261012 ZJH 全部读成才交出
+    return true;   // 20261012 ZJH 成功
+}
+
 // 20261010 ZJH 一个 Mark ↔ JSON
 bool putMark(QJsonObject* pParent, int nPoint, const AsmMark& m, const QString& strPath, QString* pErr) {
     QJsonObject o;                                                        // 20261010 ZJH 这个 Mark
@@ -142,7 +193,130 @@ bool getMarks(const QJsonObject& o, const QString& strKey, QMap<int, AsmMark>* p
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261013 ZJH Q9c-T3 拾取段 → JSON（示教槽只写示教过的；记下的抓取位、最近一次拾取只在有时写）
+// 20261013 ZJH Q9c 评审 A-M4：拾取段里必填的三元组——缺键、不是对象、少一个分量都算读坏（原来缺了按 0：一槽只剩槽号也读成「示教过」，机械手会被送到按零示教算的位姿）
+bool getTripleRequired(const QJsonObject& o, const QString& strKey, const QString& strPath, double* pX, double* pY, double* pD, QString* pErr) {
+    const QString strSub = strPath + QLatin1Char('.') + strKey;   // 20261013 ZJH 报错路径
+    if (!o.value(strKey).isObject()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺或不是对象").arg(strSub));
+    const QJsonObject t = o.value(strKey).toObject();
+    for (const char* sz : {"x", "y", "d"}) {
+        if (!t.contains(QLatin1String(sz))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺 %2").arg(strSub, QLatin1String(sz)));
+    }
+    return getTriple(o, strKey, strPath, pX, pY, pD, pErr);
+}
+
+bool pickToJson(const AsmPickVars& p, QJsonObject* pOut, QString* pErr) {
+    QJsonObject o;            // 20261013 ZJH 拾取段
+    QJsonArray arrSlots;      // 20261013 ZJH 示教过的槽
+    for (int k = 0; k < p.vecSlots.size(); ++k) {
+        const AsmPickTeach& t = p.vecSlots.at(k);
+        if (!t.bValid) continue;   // 20261013 ZJH 没示教的槽不写
+        const QString strPath = QStringLiteral("pick.slots[%1]").arg(k);   // 20261013 ZJH 报错路径
+        QJsonObject s;   // 20261013 ZJH 这一槽
+        s.insert(QStringLiteral("slot"), k);
+        if (!putTriple(&s, QStringLiteral("origin"), t.frame.vOrigin.dX, t.frame.vOrigin.dY, t.frame.dDeg, strPath, pErr)) return false;   // 20261013 ZJH 料坐标系（d = 朝向）
+        if (!putNum(&s, QStringLiteral("span"), t.frame.dSpanMm, strPath, pErr)) return false;
+        s.insert(QStringLiteral("marks"), t.frame.nMarks);
+        if (!putTriple(&s, QStringLiteral("grip"), t.axisGrip.dX, t.axisGrip.dY, t.axisGrip.dD, strPath, pErr)) return false;   // 20261013 ZJH 抓取位
+        s.insert(QStringLiteral("tsMs"), static_cast<double>(t.nTsMs));
+        if (!t.strKey.isEmpty()) s.insert(QStringLiteral("key"), t.strKey);   // 20261013 ZJH Q9c 评审 A-M1 示教指纹（空不写）
+        arrSlots.append(s);
+    }
+    if (!arrSlots.isEmpty()) o.insert(QStringLiteral("slots"), arrSlots);
+    if (p.bHasGrip) {   // 20261013 ZJH 记下的抓取位
+        if (!putTriple(&o, QStringLiteral("grip"), p.axisGrip.dX, p.axisGrip.dY, p.axisGrip.dD, QStringLiteral("pick"), pErr)) return false;
+        o.insert(QStringLiteral("gripTsMs"), static_cast<double>(p.nGripMs));
+    }
+    if (p.bHasLast) {   // 20261013 ZJH 最近一次拾取
+        QJsonObject l;
+        if (!putTriple(&l, QStringLiteral("axis"), p.axisLast.dX, p.axisLast.dY, p.axisLast.dD, QStringLiteral("pick.last"), pErr)) return false;
+        if (!putTriple(&l, QStringLiteral("dev"), p.poseLastDev.dX, p.poseLastDev.dY, p.poseLastDev.dDeg, QStringLiteral("pick.last"), pErr)) return false;
+        l.insert(QStringLiteral("slot"), p.nLastSlot);
+        l.insert(QStringLiteral("tsMs"), static_cast<double>(p.nLastMs));
+        o.insert(QStringLiteral("last"), l);
+    }
+    *pOut = o;     // 20261013 ZJH 全部写成才交出
+    return true;
+}
+
+// 20261013 ZJH Q9c-T3 读一个 0…nMax 的整数（JSON 里是数）
+bool getIntIn(const QJsonObject& o, const QString& strKey, const QString& strPath, int nMin, int nMax, int* pOut, QString* pErr) {
+    double dV = *pOut;   // 20261013 ZJH 缺键保持原值
+    if (!getNum(o, strKey, strPath, &dV, pErr)) return false;
+    if (!(dV >= nMin && dV <= nMax) || dV != std::floor(dV)) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是 %2–%3 的整数").arg(strPath + QLatin1Char('.') + strKey).arg(nMin).arg(nMax));
+    }
+    *pOut = static_cast<int>(dV);   // 20261013 ZJH 范围内：精确
+    return true;
+}
+
+// 20261013 ZJH Q9c-T3 JSON → 拾取段（缺键 = 缺省；读坏返回 false 并点名）
+bool pickFromJson(const QJsonObject& o, AsmPickVars* pOut, QString* pErr) {
+    AsmPickVars p;   // 20261013 ZJH 缺省起
+    if (o.contains(QStringLiteral("slots"))) {
+        const QJsonValue vSlots = o.value(QStringLiteral("slots"));
+        if (!vSlots.isArray()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「pick.slots」应当是数组"));
+        const QJsonArray arr = vSlots.toArray();
+        for (int i = 0; i < arr.size(); ++i) {
+            const QString strPath = QStringLiteral("pick.slots[%1]").arg(i);   // 20261013 ZJH 报错路径
+            if (!arr.at(i).isObject()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是对象").arg(strPath));
+            const QJsonObject s = arr.at(i).toObject();
+            int nSlot = -1;   // 20261013 ZJH 槽号（必填）
+            if (!s.contains(QStringLiteral("slot"))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺槽号").arg(strPath));
+            if (!getIntIn(s, QStringLiteral("slot"), strPath, 0, kAsmPickSlots - 1, &nSlot, pErr)) return false;
+            if (p.vecSlots.at(nSlot).bValid) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「pick.slots」里槽 %1 出现了两次").arg(nSlot));
+            AsmPickTeach t;   // 20261013 ZJH 这一槽
+            t.bValid = true;
+            // 20261013 ZJH Q9c 评审 A-M4：原点、Mark 个数、抓取位必填（两个 Mark 时间距也必填）
+            if (!getTripleRequired(s, QStringLiteral("origin"), strPath, &t.frame.vOrigin.dX, &t.frame.vOrigin.dY, &t.frame.dDeg, pErr)) return false;
+            if (!s.contains(QStringLiteral("marks"))) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」缺 Mark 个数").arg(strPath));
+            if (!getIntIn(s, QStringLiteral("marks"), strPath, 1, kAsmMaxPartMarks, &t.frame.nMarks, pErr)) return false;
+            if (t.frame.nMarks == 2 && !s.contains(QStringLiteral("span"))) {
+                return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」两个 Mark 却缺间距").arg(strPath));
+            }
+            if (!getNum(s, QStringLiteral("span"), strPath, &t.frame.dSpanMm, pErr)) return false;
+            if (!getTripleRequired(s, QStringLiteral("grip"), strPath, &t.axisGrip.dX, &t.axisGrip.dY, &t.axisGrip.dD, pErr)) return false;
+            if (s.contains(QStringLiteral("key"))) {   // 20261013 ZJH Q9c 评审 A-M1 示教指纹（缺键 = 老数据，空）
+                if (!s.value(QStringLiteral("key")).isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1.key」应当是字符串").arg(strPath));
+                t.strKey = s.value(QStringLiteral("key")).toString();
+            }
+            double dTs = 0.0;
+            if (!getNum(s, QStringLiteral("tsMs"), strPath, &dTs, pErr)) return false;
+            if (!msOf(dTs, strPath + QStringLiteral(".tsMs"), &t.nTsMs, pErr)) return false;
+            p.vecSlots[nSlot] = t;
+        }
+    }
+    if (o.contains(QStringLiteral("grip"))) {   // 20261013 ZJH 记下的抓取位
+        p.bHasGrip = true;
+        // 20261013 ZJH Q9c 评审 A-M4：三个分量必填（"grip":{} 原来读成记下了 (0, 0, 0)）
+        if (!getTripleRequired(o, QStringLiteral("grip"), QStringLiteral("pick"), &p.axisGrip.dX, &p.axisGrip.dY, &p.axisGrip.dD, pErr)) return false;
+        double dTs = 0.0;
+        if (!getNum(o, QStringLiteral("gripTsMs"), QStringLiteral("pick"), &dTs, pErr)) return false;
+        if (!msOf(dTs, QStringLiteral("pick.gripTsMs"), &p.nGripMs, pErr)) return false;
+    }
+    if (o.contains(QStringLiteral("last"))) {   // 20261013 ZJH 最近一次拾取
+        QJsonObject l;
+        if (!getObj(o, QStringLiteral("last"), QStringLiteral("pick"), &l, pErr)) return false;
+        p.bHasLast = true;
+        if (!getTriple(l, QStringLiteral("axis"), QStringLiteral("pick.last"), &p.axisLast.dX, &p.axisLast.dY, &p.axisLast.dD, pErr)) return false;
+        if (!getTriple(l, QStringLiteral("dev"), QStringLiteral("pick.last"), &p.poseLastDev.dX, &p.poseLastDev.dY, &p.poseLastDev.dDeg, pErr)) return false;
+        if (!getIntIn(l, QStringLiteral("slot"), QStringLiteral("pick.last"), 0, kAsmPickSlots - 1, &p.nLastSlot, pErr)) return false;
+        double dTs = 0.0;
+        if (!getNum(l, QStringLiteral("tsMs"), QStringLiteral("pick.last"), &dTs, pErr)) return false;
+        if (!msOf(dTs, QStringLiteral("pick.last.tsMs"), &p.nLastMs, pErr)) return false;
+    }
+    *pOut = p;     // 20261013 ZJH 全部读成才交出
+    return true;
+}
+
 }   // namespace
+
+bool AsmPickVars::isEmpty() const {
+    for (const AsmPickTeach& t : vecSlots) {
+        if (t.bValid) return false;   // 20261013 ZJH 有一槽示教过
+    }
+    return !bHasGrip && !bHasLast;    // 20261013 ZJH 也没记抓取位、没拾取过
+}
 
 align::OffsetEntry AsmVarsData::offsetGroup(int nGroup) const {
     if (nGroup < 0 || nGroup >= vecOffsetGroups.size()) return align::OffsetEntry{};   // 20261011 ZJH 越界：零补偿
@@ -154,6 +328,7 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     o.insert(QStringLiteral("version"), 2);   // 20261010 ZJH 格式版本（20261011 ZJH Q2a-T2 升 2：补偿表 25 组 + 基础 + 目标）
     if (!putMarks(&o, QStringLiteral("targets"), mapTargets, pErr)) return false;
     if (!putMarks(&o, QStringLiteral("objects"), mapObjects, pErr)) return false;
+    if (!mapParts.isEmpty() && !putMarks(&o, QStringLiteral("parts"), mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料：空不写（老文件逐字节不变）
     // 20261011 ZJH Q2a-T2 补偿表：25 组，每组一个 {x, y, d}；旧的单个 offset 键不再写
     QJsonArray arrGroups;   // 20261011 ZJH 补偿表
     for (int i = 0; i < vecOffsetGroups.size(); ++i) {
@@ -175,21 +350,53 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     if (!putTriple(&oRes, QStringLiteral("pose"), poseResidual.dX, poseResidual.dY, poseResidual.dDeg, QStringLiteral("residual"), pErr)) return false;
     o.insert(QStringLiteral("residual"), oRes);
     if (!putTriple(&o, QStringLiteral("axisCurrent"), axisCurrent.dX, axisCurrent.dY, axisCurrent.dD, QString(), pErr)) return false;
+    // 20261012 ZJH Q7：EWMA 偏置段——全零不写（关着、从没进过滤波的工位文件逐字节不变）
+    if (!ewma.isEmpty()) {
+        QJsonObject oEwma;   // 20261012 ZJH EWMA 段
+        if (!putTriple(&oEwma, QStringLiteral("bias"), ewma.poseBias.dX, ewma.poseBias.dY, ewma.poseBias.dDeg, QStringLiteral("ewma"), pErr)) return false;
+        oEwma.insert(QStringLiteral("n"), ewma.nUpdates);                // 20261012 ZJH 进过滤波的件数
+        oEwma.insert(QStringLiteral("hasLast"), ewma.bHasLast);          // 20261012 ZJH 有过一次 E
+        if (!putTriple(&oEwma, QStringLiteral("lastE"), ewma.poseLastE.dX, ewma.poseLastE.dY, ewma.poseLastE.dDeg, QStringLiteral("ewma"), pErr)) return false;
+        oEwma.insert(QStringLiteral("tsMs"), static_cast<double>(ewma.nUpdatedMs));        // 20261012 ZJH 最近更新时刻
+        if (!ewma.strCalibKey.isEmpty()) oEwma.insert(QStringLiteral("calibKey"), ewma.strCalibKey);   // 20261012 ZJH Q7 评审 A-I3：标定指纹
+        if (ewma.bAimValid) {   // 20261012 ZJH Q7 评审 A-I1：瞄准令牌（没有不写）
+            QJsonObject oAim;   // 20261012 ZJH 令牌
+            oAim.insert(QStringLiteral("valid"), true);
+            if (!putTriple(&oAim, QStringLiteral("bias"), ewma.poseAimBias.dX, ewma.poseAimBias.dY, ewma.poseAimBias.dDeg, QStringLiteral("ewma.aim"), pErr)) return false;
+            oEwma.insert(QStringLiteral("aim"), oAim);
+        }
+        if (ewma.nResetKind != 0) {   // 20261012 ZJH Q7 评审 A-M7：最近一次归零（没有不写）
+            QJsonObject oReset;   // 20261012 ZJH 归零说明
+            oReset.insert(QStringLiteral("kind"), ewma.nResetKind);
+            oReset.insert(QStringLiteral("tsMs"), static_cast<double>(ewma.nResetMs));
+            oEwma.insert(QStringLiteral("reset"), oReset);
+        }
+        o.insert(QStringLiteral("ewma"), oEwma);
+    }
+    // 20261013 ZJH Q9c-T3 拾取段：全空不写
+    if (!pick.isEmpty()) {
+        QJsonObject oPick;
+        if (!pickToJson(pick, &oPick, pErr)) return false;
+        o.insert(QStringLiteral("pick"), oPick);
+    }
     *pOut = o;     // 20261010 ZJH 全部写成才交出
     return true;   // 20261010 ZJH 成功
 }
 
-bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pErr) {
+bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pErr, QString* pWarn) {
     AsmVarsData d;   // 20261010 ZJH 缺省起
     // 20261010 ZJH 认识的键；其余进 extra
     static const QStringList s_lstKnown = {QStringLiteral("version"), QStringLiteral("targets"), QStringLiteral("objects"), QStringLiteral("offset"),
                                            QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent"),
-                                           QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset")};
+                                           QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset"),
+                                           QStringLiteral("ewma"),   // 20261012 ZJH Q7
+                                           QStringLiteral("parts"), QStringLiteral("pick")};   // 20261013 ZJH Q9c-T3
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 留着
     }
     if (!getMarks(o, QStringLiteral("targets"), &d.mapTargets, pErr)) return false;
     if (!getMarks(o, QStringLiteral("objects"), &d.mapObjects, pErr)) return false;
+    if (!getMarks(o, QStringLiteral("parts"), &d.mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料（缺键 = 空）
     // 20261011 ZJH Q2a-T2 补偿表：有 offsetGroups 就按它（不足 25 组补零、超过报错）；只有 Q1 的单个 offset 时当第 0 组
     if (o.contains(QStringLiteral("offsetGroups"))) {
         const QJsonValue vGroups = o.value(QStringLiteral("offsetGroups"));   // 20261011 ZJH 原值
@@ -221,6 +428,34 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
     if (!getBool(oRes, QStringLiteral("has"), QStringLiteral("residual"), &d.bHasResidual, pErr)) return false;
     if (!getTriple(oRes, QStringLiteral("pose"), QStringLiteral("residual"), &d.poseResidual.dX, &d.poseResidual.dY, &d.poseResidual.dDeg, pErr)) return false;
     if (!getTriple(o, QStringLiteral("axisCurrent"), QString(), &d.axisCurrent.dX, &d.axisCurrent.dY, &d.axisCurrent.dD, pErr)) return false;
+    // 20261012 ZJH Q7：EWMA 偏置段（没有 = 全零：老文件、没开过的工位）。20261012 ZJH Q7 评审 A-M8：读坏只丢这一段、说一声——
+    // B 是可再学的软数据，不能让它连坐人工补偿表与 Mark（整份按空起会在下一次落盘时把补偿表抹掉）
+    if (o.contains(QStringLiteral("ewma"))) {
+        QString strEwmaErr;   // 20261012 ZJH 这一段的原因
+        const QJsonValue vEwma = o.value(QStringLiteral("ewma"));   // 20261012 ZJH 原值
+        if (!vEwma.isObject()) {
+            strEwmaErr = QCoreApplication::translate("AsmVars", "引擎变量「ewma」应当是对象");
+        } else {
+            ewmaFromJson(vEwma.toObject(), &d.ewma, &strEwmaErr);   // 20261012 ZJH 全部读成才写出：读坏时 d.ewma 留缺省（读了一半的不会漏进来）
+        }
+        if (!strEwmaErr.isEmpty() && pWarn) {
+            *pWarn = QCoreApplication::translate("AsmVars", "引擎变量的 EWMA 偏置段读不进来（%1），这一段按空起（B 重新学），其余照常").arg(strEwmaErr);
+        }
+    }
+    // 20261013 ZJH Q9c-T3 拾取段：读坏只丢这一段、说一声（同 EWMA 段：不能连坐补偿表与 Mark）——示教要重做
+    if (o.contains(QStringLiteral("pick"))) {
+        QString strPickErr;   // 20261013 ZJH 这一段的原因
+        const QJsonValue vPick = o.value(QStringLiteral("pick"));
+        if (!vPick.isObject()) {
+            strPickErr = QCoreApplication::translate("AsmVars", "引擎变量「pick」应当是对象");
+        } else {
+            pickFromJson(vPick.toObject(), &d.pick, &strPickErr);   // 20261013 ZJH 全部读成才写出：读坏时 d.pick 留缺省
+        }
+        if (!strPickErr.isEmpty() && pWarn) {
+            const QString strMsg = QCoreApplication::translate("AsmVars", "引擎变量的拾取段读不进来（%1），这一段按空起（拾取要重新示教），其余照常").arg(strPickErr);
+            *pWarn = pWarn->isEmpty() ? strMsg : *pWarn + QStringLiteral("；") + strMsg;   // i18n: skip（两句原因拼接）
+        }
+    }
     *pOut = d;     // 20261010 ZJH 全部读成才交出
     return true;   // 20261010 ZJH 成功
 }
@@ -283,13 +518,17 @@ QString asmSafeDirName(const QString& strName) {
 AsmVarsStore::AsmVarsStore(const QString& strDir) : m_strDir(strDir) {}
 
 QString AsmVarsStore::fileOf(const QString& strProduct) const {
+    return fileFor(m_strDir, strProduct);   // 20261012 ZJH Q8 同一套命名（静态函数也给组合根用）
+}
+
+QString AsmVarsStore::fileFor(const QString& strDir, const QString& strProduct) {
     QString strName = strProduct.trimmed();   // 20261010 ZJH 品种名
     // 20261010 ZJH Windows 文件名非法字符换下划线（品种名是现场填的，可能带 / : 之类）
     for (QChar& c : strName) {
         if (QStringLiteral("\\/:*?\"<>|").contains(c)) c = QLatin1Char('_');
     }
     if (strName.isEmpty()) strName = QStringLiteral("_");   // 20261010 ZJH 空名兜底
-    return m_strDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
+    return strDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
 }
 
 bool AsmVarsStore::load(const QString& strProduct, QString* pWarn) {
@@ -300,8 +539,11 @@ bool AsmVarsStore::load(const QString& strProduct, QString* pWarn) {
     bool bMissing = false;                        // 20261010 ZJH 文件不存在
     QString strErr;                               // 20261010 ZJH 读 / 解析的原因
     if (asmReadJsonObject(strFile, &o, &bMissing, &strErr)) {
-        // 20261010 ZJH 读到了：字段不对也算坏（不静默取 0）
-        if (!AsmVarsData::fromJson(o, &d, &strErr)) {
+        // 20261010 ZJH 读到了：字段不对也算坏（不静默取 0）；20261012 ZJH Q7 评审 A-M8：EWMA 段读坏只丢这一段，告警照交回
+        QString strEwmaWarn;   // 20261012 ZJH EWMA 段的告警
+        if (AsmVarsData::fromJson(o, &d, &strErr, &strEwmaWarn)) {
+            strWarn = strEwmaWarn;
+        } else {
             d = AsmVarsData();   // 20261010 ZJH 按空起
             strWarn = QCoreApplication::translate("AsmVars", "引擎变量文件「%1」读不进来（%2），按空变量起，原文件另存为 .bad").arg(strFile, strErr);
             asmKeepBadFile(strFile);   // 20261010 ZJH 留证据
@@ -343,7 +585,18 @@ void AsmVarsStore::update(const std::function<void(AsmVarsData&)>& fn) {
     m_nRevision.fetch_add(1);   // 20261010 ZJH 改动计数
 }
 
+bool AsmVarsStore::updateForProduct(const QString& strProduct, const std::function<void(AsmVarsData&)>& fn) {
+    {
+        QMutexLocker lock(&m_mutex);                  // 20261012 ZJH 品种与数据在同一把锁里核
+        if (m_strProduct != strProduct) return false; // 20261012 ZJH 品种刚换了：不改
+        if (fn) fn(m_data);                           // 20261012 ZJH 调用方的改动
+    }
+    m_nRevision.fetch_add(1);   // 20261012 ZJH 改动计数
+    return true;                // 20261012 ZJH 改了
+}
+
 bool AsmVarsStore::save(QString* pErr) {
+    QMutexLocker saveLock(&m_saveMutex);   // 20261012 ZJH Q7 评审 B-Q1：落盘一个一个来——界面线程的立即落盘与工位线程的一轮收尾撞上时，后拷的后写
     QString strProduct;   // 20261010 ZJH 当前品种（锁里取）
     AsmVarsData d;        // 20261010 ZJH 数据（锁里拷）
     {

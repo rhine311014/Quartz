@@ -3,6 +3,7 @@
 
 #include "Expr.h"           // 20260929 ZJH P5c：计算节点规则里的引用（抽取、改名；文字里的花括号不算）
 #include "ToolRegistry.h"   // 20260927 ZJH ②：有效值要取规格缺省
+#include "CheckItem.h"      // 20261012 ZJH Q5 评审 A-5：abi::kFieldBase（会发基准 = 输出声明里有 base）
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -417,6 +418,25 @@ bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, 
     if (!bOk) return false;   // 读不出有效值：不下结论
     if (pnMax) *pnMax = nMax;
     return nMax != 1;         // 灰度 / 形变的 0 = 找全部（形变描述符档会把 0 钳成 1，那一档多报一条提醒，可接受）
+}
+
+QString baseProducerOf(const Flow& flow, const ToolRegistry& registry, const QString& strNode) {
+    QSet<QString> setSeen;   // 20261012 ZJH 环保护（草稿理论上无环，宁可返回空也不在界面线程里转死）
+    QStringList lstPred = flow.predecessors(strNode);
+    QString strCur = lstPred.isEmpty() ? QString() : lstPred.first();   // 20261012 ZJH 从首前驱开始往上
+    while (!strCur.isEmpty() && !setSeen.contains(strCur)) {
+        setSeen.insert(strCur);
+        const FlowNode* p = flow.node(strCur);
+        if (!p) return QString();   // 20261012 ZJH 断链（不会发生）
+        if (p->bEnabled && registry.has(p->strType)) {   // 20261012 ZJH 停用的只接力，不发
+            for (const abi::FieldDesc& fd : registry.outputFields(p->strType)) {
+                if (fd.strName == QLatin1String(abi::kFieldBase)) return strCur;   // 20261012 ZJH 它发基准
+            }
+        }
+        lstPred = flow.predecessors(strCur);
+        strCur = lstPred.isEmpty() ? QString() : lstPred.first();
+    }
+    return QString();   // 20261012 ZJH 到根了：一路没有发基准的
 }
 
 }   // namespace quartz::vision

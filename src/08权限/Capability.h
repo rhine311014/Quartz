@@ -29,6 +29,9 @@ enum class Capability {
     // 20261005 ZJH BetterVision 对位复刻 P1-6a：对位设置——对位窗口里改对位结构配置、品种补偿 / 精度、切品种、导入 BV 配置、起停对位引擎。
     // 同样追加在末尾（理由见上）。不复用 EditDevice / Calibrate：对位参数改错了 PLC 会按错的偏差把平台开走，审计与登录提示要说清是「对位」
     EditAlign,        // 20261005 ZJH 对位设置（对位窗口的全部改动）
+    // 20261015 ZJH Q13a-T5：接管产线（写入权限，设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §5）——
+    // 产线受 PLC 控制时把控制权临时拿回本机界面。同样追加在末尾（理由见上）。照 MERLIC 建议只给选定用户组：工程师、管理员有，操作员没有
+    TakeOverLine,     // 20261015 ZJH 接管产线
 };
 
 QString capabilityName(Capability cap);                 // 中文名（登录框里"需要「XX」权限"）

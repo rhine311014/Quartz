@@ -116,6 +116,7 @@ void LinkAssembler::clearAll() {
         m_flowStats = FlowMatchStats{};
     }
     m_mapFlowExpected.clear();
+    m_mapRemoteFlowJson.clear();   // 20261015 ZJH Q13a：上一代的流程作废
     // 20260922 ZJH 重装配 = 重新开始，上一轮的换型窗口一律作废。
     // 这一句在 build() 的清空段里，链路此刻已经停了，但仍然加锁——**不靠"此刻没有别的线程"这种
     // 时序推理保命**：今天成立不代表明天改了启停顺序还成立，而漏一次就是难复现的崩溃
@@ -144,6 +145,8 @@ bool LinkAssembler::build(const vision::Solution& solution, SolutionAssembler& a
     link::LinkConfig cfg;
     if (!link::LinkConfig::fromJson(solution.link, &cfg, pErr)) return false;
     m_cfg = cfg;
+    // 20261015 ZJH Q13b 评审 A-I3：不再是主机（单机 / 从机）了，欠着的推送作废（没有可推的从机）
+    if (m_cfg.role != link::LinkRole::Master) m_setPushOwed.clear();
     // 20260914 ZJH 单机：什么都不建。这是「单机路径里没有一行网络代码」的最后一步
     if (m_cfg.role == link::LinkRole::Standalone) return true;
 
@@ -231,7 +234,9 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
         // 心跳与记录上报上来，这里比——两边都不需要谁先推一次方案。
         // 记录上对不上就地丢弃（RemoteExecutor 里），丢了一条就走 noteFlowVersion 报一次
         {
-            const quint32 nFp = link::flowFingerprint(QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact));
+            const QByteArray flowJson = QJsonDocument(def.flow.toJson()).toJson(QJsonDocument::Compact);   // 20261015 ZJH 本代方案里这一站的流程
+            m_mapRemoteFlowJson.insert(def.strName, flowJson);   // 20261015 ZJH Q13a：留着上线补推用
+            const quint32 nFp = link::flowFingerprint(flowJson);
             m_mapFlowExpected.insert(def.strName, nFp);
             m_mapFlowMatched.insert(def.strName, true);
             pExec->setExpectedFlowVersion(nFp);
@@ -358,6 +363,10 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
 
     link::SlaveAgent::Config agCfg;
     agCfg.nMaxBufferedRecords = m_cfg.nUplinkBufferRecords;
+    // 20261015 ZJH Q13a 评审 A-C2：注入了「收到推送之后怎么办」时，应用是异步的（投到主线程重装；产线正忙时要等忙完）——
+    // 收下推送的当下不改指纹，等真装上了由下面那段按方案登记（重装就是重新 build）。不然从收下到装上这段，旧流程的记录盖着新指纹，
+    // 主机当成新配方的结果收下
+    agCfg.bFlowVersionOnPush = !m_fnFlowApply;
     m_pAgent = std::make_unique<link::SlaveAgent>(agCfg, *pSlot->pWorker);
     // 20260922 ZJH 配方层 P4：把「收到主机推来的流程之后怎么办」装到每个本机工位上。
     // 没注入时 LocalExecutor::pushFlow 会**明确拒绝**（而不是假装成功），这是它原来就有的行为，
@@ -506,18 +515,52 @@ int LinkAssembler::pushFlowToSlaves(const vision::Solution& solution, QStringLis
             continue;
         }
         ++nOk;
-        // 20260922 ZJH 推出去了**不等于**从机已经换过去了：远程命令没有"等做完"的语义
-        // （RemoteExecutor 的 true 只表示"发出去了"，这是 README 记在案的既有局限）。
-        // 所以这里开一个换型窗口，让接下来若干次"指纹对不上"先不判——见 noteFlowVersion。
-        // 额度按心跳周期估：缺省心跳 500 ms，40 次约 20 秒，够从机停机 + 重装配 + 重算指纹了；
-        // 真要是二十秒还没换过去，那就是没换成，照旧停线才对
-        {
-            // 20260922 ZJH 加锁，理由见 noteFlowVersion 里那段：本函数在主线程，那边在链路线程
-            QMutexLocker locker(&m_alignMutex);
-            m_mapFlowSwitchGrace.insert(def.strName, QDeadlineTimer(m_nFlowSwitchGraceMs));
-        }
+        openFlowSwitchGrace(def.strName);   // 20261015 ZJH 推出去了就开换型窗口（说明在 openFlowSwitchGrace）
     }
     return nOk;
+}
+
+void LinkAssembler::openFlowSwitchGrace(const QString& strStation) {
+    // 20260922 ZJH 推出去了**不等于**从机已经换过去了：远程命令没有"等做完"的语义
+    // （RemoteExecutor 的 true 只表示"发出去了"，这是 README 记在案的既有局限）。
+    // 所以这里开一个换型窗口，让接下来若干次"指纹对不上"先不判——见 noteFlowVersion。
+    // 额度按心跳周期估：缺省心跳 500 ms，40 次约 20 秒，够从机停机 + 重装配 + 重算指纹了；
+    // 真要是二十秒还没换过去，那就是没换成，照旧停线才对
+    // 20260922 ZJH 加锁，理由见 noteFlowVersion 里那段：本函数在主线程，那边在链路线程
+    QMutexLocker locker(&m_alignMutex);
+    m_mapFlowSwitchGrace.insert(strStation, QDeadlineTimer(m_nFlowSwitchGraceMs));
+}
+
+void LinkAssembler::requestFlowPush() {
+    for (auto& pSlot : m_vecLinks) {
+        if (pSlot->vecRemotes.empty()) continue;   // 20261015 ZJH 这条链路上没有派出去的工位
+        // 20261015 ZJH 已经在线（且 tick 已认出过上线那一拍）：等不到下一次上线了，当场推
+        if (pSlot->pWorker && pSlot->lastState == link::SessionState::Online && pSlot->pWorker->state() == link::SessionState::Online) {
+            pushSlotFlows(pSlot.get());
+            continue;
+        }
+        // 20261015 ZJH 上线那一拍推（停着换型之后起线、在跑换型链路重连都走这里）。Q13b 评审 A-I3：记在装配器这一层，重装 / 释放之后还在
+        m_setPushOwed.insert(pSlot->strName);
+        QZ_LOGI("LinkAssembler", QStringLiteral("链路 %1 还没上线：新配方的流程等它上线时下发").arg(pSlot->strName));
+    }
+}
+
+void LinkAssembler::pushSlotFlows(LinkSlot* pSlot) {
+    if (!pSlot) return;
+    m_setPushOwed.remove(pSlot->strName);   // 20261015 ZJH 这一次推了（失败的由报警台账让人看到，不在这里反复重推）
+    for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
+        const QString strStation = pRemote->station();
+        const QByteArray flowJson = m_mapRemoteFlowJson.value(strStation);   // 20261015 ZJH 本代方案里这一站的流程
+        if (flowJson.isEmpty()) continue;
+        QString strErr;   // 20261015 ZJH 推不出去的原因（PLC 算子不许下放、规格不兼容、链路断）
+        if (!pRemote->pushFlow(flowJson, link::flowFingerprint(flowJson), &strErr)) {
+            QZ_LOGW("LinkAssembler", QStringLiteral("上线补推流程失败（%1）：%2——这一站还在按旧配方跑").arg(strStation, strErr));
+            if (m_fnFlowPushFailed) m_fnFlowPushFailed(strStation, strErr);
+            continue;
+        }
+        openFlowSwitchGrace(strStation);
+        QZ_LOGI("LinkAssembler", QStringLiteral("链路 %1 上线：已把工位 %2 的流程下发").arg(pSlot->strName, strStation));
+    }
 }
 
 void LinkAssembler::noteFlowVersion(const QString& strStation, const QString& strLink, quint32 nGot) {
@@ -856,6 +899,10 @@ bool LinkAssembler::start(QString* pErr) {
     return true;
 }
 
+void LinkAssembler::release() {
+    clearAll();   // 20261015 ZJH Q13a-T2 停链路与件号源线程、拆执行器（clearAll 自己先停线程再拆）
+}
+
 void LinkAssembler::stop() {
     // 20260914 ZJH 件号源**最先停**：它每拍都在调执行器的 trigger()，停晚了就是往
     // 正在拆的链路上打。与 start() 的顺序正好相反
@@ -879,6 +926,8 @@ void LinkAssembler::tick(qint64 nNowUs) {
         // 只存在几百毫秒的「握手中」照样会漏，用例 ⑫ 照出来过。
         // 对齐用采样没问题：它只需要知道「已经上线了」，不需要抓瞬态
         if (now != link::SessionState::Online || was == link::SessionState::Online) continue;
+        // 20261015 ZJH Q13a：换型之后欠着的流程推送在这一拍还（主线程，与 requestFlowPush 同一条线程）；Q13b 评审 A-I3：欠推按链路名记、跨重装
+        if (m_setPushOwed.contains(pSlot->strName)) pushSlotFlows(pSlot.get());
         const quint64 nNext = m_nCurrentPartNo.load() + 1;
         for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
             bool bWatched = false;
@@ -927,6 +976,13 @@ void LinkAssembler::setVerdictSink(link::PartAggregator::VerdictFn fn) {
 link::IStationExecutor* LinkAssembler::executor(const QString& strStation) {
     auto it = m_mapExecutors.constFind(strStation);
     return it == m_mapExecutors.constEnd() ? nullptr : it.value();
+}
+
+bool LinkAssembler::hasRemoteStations() const {
+    for (const auto& pSlot : m_vecLinks) {
+        if (!pSlot->vecRemotes.empty()) return true;   // 20261015 ZJH 这台从机上派了工位
+    }
+    return false;   // 20261015 ZJH 没有（从机侧的链路槽不挂远程执行器）
 }
 
 QStringList LinkAssembler::executorNames() const {

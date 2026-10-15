@@ -17,6 +17,7 @@ namespace {
 
 constexpr int kVersion = 2;                                          // 20261011 ZJH 现在写的版本
 constexpr int kImgCount = 2 * align::kCalibMovePointCount;           // 20261011 ZJH 走位像点展平后的个数（12 点 × u、v）
+constexpr double kImageSideMax = 1000000.0;                          // 20261012 ZJH Q8 图幅一边的上限（像素；再大就是写坏了）
 
 // 20261010 ZJH 报错：写进 pErr
 bool fail(QString* pErr, const QString& strWhy) {
@@ -130,6 +131,13 @@ bool entryToJson(const align::CalibInfo& c, const AsmCalibExtra& e, QJsonObject*
     o.insert(QStringLiteral("maxResidual"), e.dMaxResidual);
     o.insert(QStringLiteral("ts"), static_cast<double>(e.nTsMs));   // 20261011 ZJH 毫秒时间戳远小于 2^53，double 存得下
     o.insert(QStringLiteral("position"), e.strPosition);            // 20261011 ZJH 来源位置
+    // 20261012 ZJH Q8 图幅：知道才写 size: [w, h]（不知道不写键，老标定文件存一次不多一个键）。
+    // 20261012 ZJH Q8 评审 A-M2：写、读同一个范围 [1, 1e6]——范围外的不写（读回来当不知道）
+    if (e.nImageW >= 1 && e.nImageH >= 1 && e.nImageW <= kImageSideMax && e.nImageH <= kImageSideMax) {
+        o.insert(QStringLiteral("size"), QJsonArray{e.nImageW, e.nImageH});
+    }
+    // 20261014 ZJH Q10b-T3 安装方式：只在随动时写（固定不写键，老标定文件存一次逐字节不变）
+    if (e.eMount != AsmMount::Fixed) o.insert(QStringLiteral("mount"), asmMountKey(e.eMount));
     *pOut = o;     // 20261011 ZJH 写出
     return true;   // 20261011 ZJH 成功
 }
@@ -153,6 +161,24 @@ bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra*
     e.dMaxResidual = o.value(QStringLiteral("maxResidual")).toDouble();
     e.nTsMs = static_cast<qint64>(o.value(QStringLiteral("ts")).toDouble());
     e.strPosition = o.value(QStringLiteral("position")).toString();
+    // 20261012 ZJH Q8 图幅（可选键）：两个 [1, 1e6] 里的整数才收。
+    // 20261012 ZJH Q8 评审 A-M2：写坏了只当「不知道」（0）——图幅只管画视野框，不能连坐整份标定（同 EWMA 段读坏只丢那一段）
+    if (o.contains(QStringLiteral("size"))) {
+        double arrSize[2] = {0.0, 0.0};   // 20261012 ZJH 宽、高
+        bool bGood = readArray(o, QStringLiteral("size"), 2, arrSize);   // 20261012 ZJH 是两个数
+        for (double d : arrSize) {
+            bGood = bGood && d >= 1.0 && d <= kImageSideMax && d == std::floor(d);   // 20261012 ZJH 在范围里且是整数
+        }
+        if (bGood) {
+            e.nImageW = static_cast<int>(arrSize[0]);
+            e.nImageH = static_cast<int>(arrSize[1]);
+        }
+    }
+    // 20261014 ZJH Q10b-T3 安装方式（可选键，缺 = 固定）：不是字符串或写法认不得按坏——读成固定会拿随动的标定按固定换算
+    if (o.contains(QStringLiteral("mount"))) {
+        const QJsonValue v = o.value(QStringLiteral("mount"));   // 20261014 ZJH 写法
+        if (!v.isString() || !asmMountFromKey(v.toString(), &e.eMount)) return false;
+    }
     *pInfo = c;     // 20261011 ZJH 写出
     *pExtra = e;
     return true;    // 20261011 ZJH 成功
@@ -283,13 +309,17 @@ bool AsmCalibStore::save(QString* pErr) {
 
 QString AsmCalibStore::keyOf(const QString& strCamera, AsmRole eRole) {
     // 20261011 ZJH 用途写法与装配定义的 role 一致（object / target）
+    // 20261012 ZJH Q9b-T2：标定点不单独存（不引入 calib 键：老版本读到不认识的键会把整份判坏）——调用方先经 asmCalibRoleOf
+    // 换成这台相机的生产用途；万一直接传了标定点，按目标那份（与「只拍目标的相机标定点标的存目标」一致）。
+    // 20261013 ZJH Q9c-T2 料同理按目标那份（裁定 Q9c-R19：不引入 part 键）
     return strCamera + QLatin1Char('/') + (eRole == AsmRole::Object ? QStringLiteral("object") : QStringLiteral("target"));
 }
 
-bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut) const {
+bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut, AsmMount eMount) const {
     QMutexLocker lock(&m_mutex);                                    // 20261011 ZJH 锁
     const auto it = m_map.constFind(keyOf(strCamera, eRole));       // 20261011 ZJH 找
     if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有
+    if (it.value().extra.eMount != eMount) return false;            // 20261014 ZJH Q10b-T3 安装方式对不上 = 没标（裁定 Q10b-R7）
     if (pOut) *pOut = it.value().info;                              // 20261011 ZJH 写出
     return true;                                                    // 20261011 ZJH 有
 }
@@ -321,6 +351,7 @@ int AsmCalibStore::migrateLegacy(const AssemblyDef& def, QStringList* pWarnings)
         QSet<QString> setKnown;           // 20261011 ZJH 定义里有的位置名
         // 20261011 ZJH 按位置表顺序走：同一键有几份时「第一份」就是表里靠前的位置，结果不随文件里键的顺序变
         for (const AsmPosition& p : def.vecPositions) {
+            if (p.eRole == AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T2 标定点不单独存标定（v1 里不会有它；同名旧条目照「不在表里」告警）
             setKnown.insert(p.strName);
             const auto it = m_mapLegacy.constFind(p.strName);   // 20261011 ZJH 这个位置的旧条目
             if (it == m_mapLegacy.cend()) continue;             // 20261011 ZJH 旧文件里没有它

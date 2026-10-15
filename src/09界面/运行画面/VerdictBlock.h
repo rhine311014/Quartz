@@ -17,6 +17,7 @@ public:
     void setVerdict(Verdict v, quint64 nPartNo, qint64 nCycleUs);   // None 显示「--」灰底
     void setIdle();                                                 // 已停止：灰底「--」，小字「已停止」
     QSize sizeHint() const override;                                // 高 160；宽度只是个建议值，外层布局通常会横向撑满
+    bool  isIdle() const { return m_bIdle; }                        // 20261015 ZJH 用例：此刻是不是「已停止」
 
 protected:
     void paintEvent(QPaintEvent*) override;   // 20260907 ZJH 自绘：字号 tokens().nVerdictFontPt，底色跟结果，订阅 Theme::changed 重绘

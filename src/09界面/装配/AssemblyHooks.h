@@ -13,6 +13,7 @@
 #include "AsmTrace.h"        // assembly::AsmTraceEntry：工步追踪
 #include "AsmTriggerHub.h"   // assembly::AsmCompletion：最近一次完成
 #include "AsmVars.h"         // assembly::AsmVarsData：引擎变量快照（拍照卡片逐行显示）
+#include "AsmMachine.h"      // 20261012 ZJH Q8 assembly::AsmMachineScene / AsmMachineDef：机台示意
 
 #include <QString>       // 工位名、品种名
 #include <QStringList>   // 品种表
@@ -26,6 +27,7 @@ struct AsmStatusView {
     bool bHasRuntime = false;          // 组合根有这个工位的运行时（假 = 还没装配上：动作条整条灰、说明原因）
     bool bLineRunning = false;         // 20261010 ZJH Q1-15：产线在跑（假 = 装配上了但没启动：动作发不出去，按钮灰、提示先按顶栏「启动」）
     bool bBusy = false;                // 有动作在跑（动作按钮灰）
+    QString strBorrower;               // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（空 = 没借出；忙时状态词写「<它>占用」，不说成动作在跑）
     QString strProduct;                // 当前品种名
     QStringList lstProducts;           // 品种表（品种下拉）
     int nProduct = -1;                 // 当前品种下标（0 起；−1 = 不知道）
@@ -34,6 +36,9 @@ struct AsmStatusView {
     assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
     QStringList lstWarnings;           // 20261011 ZJH Q2a-T8 装配告警（读坏的引擎变量 / 标定、旧标定迁移等；Q1 M2：显示在动作条下）
     QStringList lstLive;               // 20261011 ZJH Q2a-T8 本轮还没收尾时已开跑的节点（开跑顺序；Q1 M5：卡片逐段亮起）
+    QVector<align::Pose> vecResiduals; // 20261011 ZJH Q3-T1 最近成功的复检 / 全流程的残差（最旧在前，至多 50；A 面看板的贴合残差散点）
+    bool bRobotLink = false;           // 20261012 ZJH Q9a-T4 有机械手运动输出或机器人请求（阶段板「机器人」按钮可点）
+    QString strRobotLink;              // 20261012 ZJH Q9a-T4 机械手链路一句话（文本通道连没连、最近一次请求；一段一行）
 };
 
 // 20261010 ZJH 组合根给装配界面的钩子。任何一个为空：对应功能如实提示「没接上」，不崩
@@ -64,6 +69,22 @@ struct AssemblyHooks {
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：改当前品种的一个补偿量（行 = 组号 0–24 / 基础 / 目标，轴 0 X / 1 Y / 2 D）：改引擎变量、落盘、记审计；
     // 当前值从 fnStatus 的引擎变量快照取
     std::function<bool(const QString& strStation, int nRow, int nAxis, double dValue, QString* pErr)> fnSetOffset;
+    // 20261012 ZJH Q7-T5（设计 docs/superpowers/specs/2026-10-12-quartz-q7-recheck-ewma-design.md §6）：清零当前品种的 EWMA 偏置——
+    // 整段归零、落盘、记审计（运行时 clearBias）；当前值从 fnStatus 的引擎变量快照取。
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）
+    std::function<bool(const QString& strStation, const QString& strProduct, QString* pErr)> fnClearBias;
+    // 20261012 ZJH Q8（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.6）机台示意：现算这个装配工位的示意
+    //（视野、Mark、基线、旋转中心、运控平台、机械手范围、工件外形与说明；带回机台设置）。机台页上屏时至多每秒调一次，只读不阻塞
+    std::function<assembly::AsmMachineScene(const QString& strStation)> fnMachine;
+    // 20261012 ZJH Q8 改机台设置（摆放、机械手范围、清掉工件外形）：写方案、置脏、记审计；越界拒收（不钳位，方案不动）
+    std::function<bool(const QString& strStation, const assembly::AsmMachineDef& machine, QString* pErr)> fnSetMachine;
+    // 20261012 ZJH Q8 导入 DXF：读得出才拷进工位数据目录、写方案、记审计；失败方案不动
+    std::function<bool(const QString& strStation, const QString& strSrcPath, QString* pErr)> fnImportDxf;
+    // 20261013 ZJH Q9c-T6 记抓取位（阶段板拾取行；设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.5）：中枢借 → 读运动输出此刻的位姿 →
+    // 写进当前品种的引擎变量（下一次「拾取示教」用它，用掉就清）、落盘、记审计 → 还。忙 / 没装配 / 读不到返回假并写原因；*pOut = 记下的位姿（可空）
+    std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
+    // 20261013 ZJH Q9c-T6 清掉一槽拾取示教（检查器拾取求解页）：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）；越界拒；落盘、记审计
+    std::function<bool(const QString& strStation, const QString& strProduct, int nSlot, QString* pErr)> fnClearPickSlot;
 };
 
 }  // namespace quartz::ui

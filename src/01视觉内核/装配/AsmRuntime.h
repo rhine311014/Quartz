@@ -37,7 +37,9 @@ public:
 
     const QString& station() const { return m_strStation; }
     AssemblyDef def() const;                                  // 定义（拷贝）
-    void setDef(const AssemblyDef& def);                      // 换定义（超限、平台等非结构改动即时生效；拍照位置表改了要重装，组合根负责）
+    // 换定义（超限、品种等非结构改动即时生效）。拍照位置表、运控平台（构型 / UVW 参数 / 逻辑轴向）改了要重装，组合根负责——
+    // 20261012 ZJH Q4 评审 B-13：运动输出层的平台换算、实轴根数、轮询器第 4 根都在装配时定；这里换了 stage 只记一条告警
+    void setDef(const AssemblyDef& def);
     // 切品种：换一份引擎变量；越界拒绝、不改。真换了就通知品种出口（eSource = 谁换的，审计用）
     bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
     // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）
@@ -54,7 +56,10 @@ public:
     IAsmMotion* motion() const;
 
     // 20261010 ZJH 追踪钩子（工位线程上调）
-    void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);       // 动作节点调：这一轮是哪个动作、谁触发的
+    // 动作节点调：这一轮是哪个动作、谁触发的。20261012 ZJH Q7 评审 A-I1：计算 / 全流程开跑时作废 EWMA 的瞄准令牌（这一轮成了再记新的）
+    void noteAction(quint64 nRunSeq, AsmAction eAction, AsmSource eSource);
+    // 20261012 ZJH Q7 评审 A-I1：这一轮是哪个动作（noteAction 记的；一轮收尾后 / 没记过 = None）。复检据此认「全流程里的复检」
+    AsmAction actionOf(quint64 nRunSeq) const;
     void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
     // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
     // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
@@ -83,6 +88,22 @@ public:
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
+    // 20261013 ZJH Q9c-T4 记抓取位：写进当前品种的引擎变量（示教「记下的抓取位」用它，用掉就清）；当场落盘、记审计。非有限数拒。
+    // 20261013 ZJH Q9c 评审 A-M5：没有拾取段拒（*pCode = SectionAbsent；非有限数 Config）
+    bool recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCode = nullptr);
+    // 20261013 ZJH Q9c 评审 A-M1：料位置与它们那份标定（asmCalibRoleOf）的指纹——示教时记进槽，拾取时对不上要重新示教。没有料位置 = 空
+    QString partFingerprint() const;
+    // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）。
+    // 20261013 ZJH Q9c-T6 strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能清掉别的品种的示教）
+    bool clearPickSlot(const QString& strProduct, int nSlot, QString* pErr);
+    // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
+    // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
+    // 这个工位的位置一份标定都没有 = 空（先不判）
+    QString calibFingerprint() const;
+    // 20261012 ZJH Q7-T4 清零当前品种的 EWMA 偏置（检查器「清零」）：整段归零、留「手动清零」的归零说明，记审计、立即落盘。
+    // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种，与运行时当前品种在同一把锁里核，不同就拒（品种刚换了）。
+    // 没学过（B 是零）的不记不落、返回 true。落盘失败时已清零、返回 false 并说明（下一轮收尾再落）。界面线程上调
+    bool clearBias(const QString& strProduct, QString* pErr);
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
@@ -95,6 +116,9 @@ private:
         qint64                                 nFirstUs = -1;                  // 本轮第一个开跑节点的时刻
     };
     Pending& pendingOf(quint64 nRunSeq);   // 取 / 建（锁内调）
+    // 20261012 ZJH Q7-T4（裁定 Q7-R6）刚读进来的品种：EWMA 偏置学过、又不是在现在这份标定下学的 → 整段归零、记审计、立即落盘，
+    // 告警追加进 pWarnings。开机读当前品种、切品种读新品种之后各调一次
+    void dropStaleBias(QStringList* pWarnings);
 
     QString                            m_strStation;   // 工位名
     mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针

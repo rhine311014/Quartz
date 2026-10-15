@@ -4,6 +4,7 @@
 #include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位改动的审计摘要
 #include "Paths.h"
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：setNodeExposes 的读写、核对与清单
 #include "StationFrameSource.h"   // 20260929 ZJH M9 C4：绑定校验要知道工位的图像来源（文件来源不开相机）
 #include "TriggerStationTool.h"   // 20261011 ZJH Q2d：触发工位的类型名（方案检查）
 #include "FlowGroups.h"           // 20261011 ZJH Q2d：版面同步连群组一起抄
@@ -156,7 +157,9 @@ ProductsChange productsChangeSummary(const QString& strOldJson, const QString& s
 namespace {
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
                            QStringLiteral("io"),    // 20260929 ZJH M9 C6b
-                           QStringLiteral("align")};   // 20261005 ZJH BV 对位 P1-3：对位结构配置段
+                           QStringLiteral("align"),   // 20261005 ZJH BV 对位 P1-3：对位结构配置段
+                           QStringLiteral("acquisition"),   // 20261014 ZJH Q10c-T1：采集序列段
+                           QStringLiteral("motion")};   // 20261014 ZJH Q11b-T2：运动设备段
 }
 
 bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
@@ -180,6 +183,8 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     link = o.value(QStringLiteral("link")).toObject();
     io = o.value(QStringLiteral("io")).toObject();   // 20260929 ZJH M9 C6b
     align = o.value(QStringLiteral("align")).toObject();   // 20261005 ZJH BV 对位 P1-3：原样取，解释交给 AlignConfig::fromJson
+    acquisition = o.value(QStringLiteral("acquisition")).toObject();   // 20261014 ZJH Q10c-T1：原样取，解释交给 AcqSequence
+    motion = o.value(QStringLiteral("motion")).toObject();   // 20261014 ZJH Q11b-T2：原样取，解释交给装配器
     assets = o.value(QStringLiteral("assets")).toObject();
     extra = QJsonObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (!kKnown.contains(it.key())) extra.insert(it.key(), it.value());
@@ -206,6 +211,8 @@ QJsonObject Solution::toJson() const {
     if (!link.isEmpty()) o.insert(QStringLiteral("link"), link);
     if (!io.isEmpty()) o.insert(QStringLiteral("io"), io);   // 20260929 ZJH M9 C6b：同 link，空段不写
     if (!align.isEmpty()) o.insert(QStringLiteral("align"), align);   // 20261005 ZJH BV 对位 P1-3：同 link，空段不写（老方案存盘逐字不变）
+    if (!acquisition.isEmpty()) o.insert(QStringLiteral("acquisition"), acquisition);   // 20261014 ZJH Q10c-T1：同 link，空段不写
+    if (!motion.isEmpty()) o.insert(QStringLiteral("motion"), motion);   // 20261014 ZJH Q11b-T2：同 link，空段不写（老方案存盘逐字不变）
     o.insert(QStringLiteral("assets"), assets);
     return o;
 }
@@ -385,6 +392,51 @@ bool Solution::setNodeExtra(const QString& strStation, const QString& strNode, c
     return false;
 }
 
+// 20261015 ZJH 整份替换某节点的开放标记（节点附加键 expose）：规范化 → 副本预演核对 → 写入 + 置脏 + 审计 + 通知装配器
+// 参数: strStation/strNode - 目标工位与节点; vecItems - 改后的全部开放项; pRegistry - 工具登记表（核对类型用，可空）; pErr - 失败原因
+// 返回: true = 写成或本来就一样; false = 被拒，方案不动
+bool Solution::setNodeExposes(const QString& strStation, const QString& strNode, const QVector<ExposeItem>& vecItems,
+                              const ToolRegistry* pRegistry, QString* pErr) {  // 20261015 ZJH 续行：登记表与出错原因出参
+    StationDef* pDef = station(strStation);   // 20261015 ZJH 工位
+    if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }  // 20261015 ZJH 工位不存在：报名字后拒绝
+    FlowNode* pNode = pDef->flow.node(strNode);   // 20261015 ZJH 节点：按名字找，不新建（拼错名字不该凭空多出一个节点）
+    if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("Solution", "节点不存在：%1").arg(strNode); return false; }  // 20261015 ZJH 节点不存在：报名字后拒绝
+    QVector<ExposeItem> vecNew;   // 20261015 ZJH 规范化之后要写的
+    for (ExposeItem item : vecItems) {   // 20261015 ZJH 逐项：去首尾空白、查必填与位号范围
+        item.strName = item.strName.trimmed();   // 20261015 ZJH 名字两头的空白不算（PLC 文档里看不出来）
+        item.strRef = item.strRef.trimmed();     // 20261015 ZJH 引用同理
+        if (item.strName.isEmpty() || item.strRef.isEmpty()) {   // 20261015 ZJH 坏项：读回来会被跳过，不能让它静默丢
+            if (pErr) *pErr = QCoreApplication::translate("Solution", "开放项的名字与引用不能为空");  // 20261015 ZJH 告诉调用方哪条规则没过
+            return false;  // 20261015 ZJH 整批拒绝，一项都不写
+        }
+        if (item.nSlot < 0 || item.nSlot > kExposeMaxSlot) {   // 20261015 ZJH Q13c 评审 A-Q5：位号 0–255（负数读回来会被跳过；太大撑大 PLC 地址区）
+            if (pErr) *pErr = QCoreApplication::translate("Solution", "「%1」的位号要在 0–%2 之间").arg(item.strName, QString::number(kExposeMaxSlot));  // 20261015 ZJH 点名是哪一项、给出允许范围
+            return false;  // 20261015 ZJH 整批拒绝
+        }
+        vecNew.push_back(item);  // 20261015 ZJH 规范化好的一项收进待写清单（工位、节点不写进文件：就是挂在这个节点上）
+    }
+    const QVector<ExposeItem> vecOld = readNodeExposes(*pNode);   // 20261015 ZJH 改前
+    if (exposesToJson(vecOld) == exposesToJson(vecNew)) return true;   // 20261015 ZJH 没变：不置脏、不记审计、不回调
+    // 20261015 ZJH 方案副本上预演，只拦这次改动带进来的问题。Q13c 评审 A-I1 / B-I1：按「类别 + 身份 / 分组人数」比，不按原因文字——
+    // 原因文字里带着名字与撞上的那一项，改名、删掉同组里的一项都会改掉**别的项**的原因文字，按文字比会把只删不加的改动误拒
+    Solution preview = *this;   // 20261015 ZJH 副本（隐式共享，只有改到的那个工位真拷）
+    writeNodeExposes(*preview.station(strStation)->flow.node(strNode), vecNew);   // 20261015 ZJH 副本上换上新的
+    const QVector<ExposeItem> vecAllBefore = collectExposes(*this);     // 20261015 ZJH 改前全方案
+    const QVector<ExposeItem> vecAllAfter = collectExposes(preview);    // 20261015 ZJH 改后全方案
+    const QVector<ExposeProblem> vecNewProblems = newExposeProblems(vecAllBefore, checkExposes(*this, vecAllBefore, pRegistry),  // 20261015 ZJH 改前：全方案清单 + 核对结果
+                                                                    vecAllAfter, checkExposes(preview, vecAllAfter, pRegistry));   // 20261015 ZJH 改后多出来的
+    if (!vecNewProblems.isEmpty()) {   // 20261015 ZJH 这次改动带进来的问题：报第一条（核对顺序，结果稳定）
+        if (pErr) *pErr = vecNewProblems.first().strWhy;  // 20261015 ZJH 交出第一条新问题的原因文字
+        return false;   // 20261015 ZJH 方案一个字节都不动
+    }
+    const QString strBefore = exposesAuditText(vecOld);   // 20261015 ZJH 审计改前一栏
+    writeNodeExposes(*pNode, vecNew);   // 20261015 ZJH 写节点附加键（空 = 删键，老方案逐字节不变）
+    m_bDirty = true;   // 20261015 ZJH 置脏：关窗自动存才会存它
+    foundation::Audit::record(QStringLiteral("开放 %1/%2").arg(strStation, strNode), strBefore, exposesAuditText(vecNew));  // 20261015 ZJH 记审计：谁改了哪个节点的开放项、改前改后
+    if (m_exposesChanged) m_exposesChanged(strStation, stationResultExposes(*this, strStation));   // 20261015 ZJH 通知装配器热换清单（调用线程同步执行）
+    return true;   // 20261015 ZJH 写成了
+}
+
 bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr) {
     StationDef* pDef = station(strStation);   // 20260907 ZJH 未知工位：不是编辑器正常能走到的路径，拒绝并说明
     if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
@@ -407,10 +459,13 @@ bool Solution::replaceFlow(const QString& strStation, const Flow& flow, const To
     // 20260927 ZJH ④（用户 09-27「跳过状态必须纳入审计」）：改后一栏带逐项差异——停用 / 启用、新增条件节点、改名同步改写的引用、
     // 远程推流程，节点数与边数都可能不变，原先只记数量等于什么都没记。差异在替换**之前**算（要拿旧流程比）
     const QString strDiff = flowAuditText(pDef->flow, flow, &registry);
+    const QVector<ExposeItem> vecLost = exposesLostBy(pDef->flow, flow);   // 20261015 ZJH Q13c 评审 B-I4：删掉的节点带走的开放项（替换前算）
     pDef->flow = flow;
     m_bDirty = true;
     foundation::Audit::record(QStringLiteral("流程 %1").arg(strStation), strBefore,
                               QStringLiteral("%1 节点 / %2 边：%3").arg(flow.nodes.size()).arg(flow.edges.size()).arg(strDiff));   // 20260915 ZJH M8-T1
+    // 20261015 ZJH Q13c 评审 B-I4：开放项随节点一起没了也要留痕——PLC 地址表上那几个位号从此空出来，不能只在流程差异里一笔带过
+    if (!vecLost.isEmpty()) foundation::Audit::record(QStringLiteral("开放 %1").arg(strStation), exposesAuditText(vecLost), QStringLiteral("（节点删了，随之取消）"));
     if (m_flowChanged) m_flowChanged(strStation);   // 20260907 ZJH 回调在调用线程同步执行（界面线程）
     return true;
 }
@@ -582,6 +637,10 @@ bool Solution::setFrameSourceKey(const QString& strStation, const QString& strKe
 // 20260929 ZJH M9 C4：见头文件。只看本机装配的工位（executor = local；从机工位 build 本来就跳过）
 QStringList Solution::ioDeviceNames() const {
     return io.value(QStringLiteral("devices")).toObject().keys();   // QJsonObject 的键天然有序
+}
+
+QStringList Solution::motionDeviceNames() const {
+    return motion.value(QStringLiteral("devices")).toObject().keys();   // 20261014 ZJH Q11b-T2：键天然有序
 }
 
 namespace {
@@ -760,6 +819,11 @@ QString Solution::bindingProblem() const {
     if (!strTower.isEmpty() && !lstIo.contains(strTower)) return QCoreApplication::translate("Solution", "塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
+        // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要在方案里
+        // 20261014 ZJH Q10a 评审 B-I8 / A-M4：文件来源的硬触发同步工位与装配同口径——装配按节拍器出帧（同软触发），不拒（离线调试把位置工位换成文件夹很常见；
+        // 原来这里拒、装配不拒，设备窗口改任何一格都被这一条挡住）
+        if (d.trigger == TriggerMode::HwSync && !lstIo.contains(d.strSyncDevice))
+            return QCoreApplication::translate("Solution", "工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strSyncDevice);
         if (d.trigger == TriggerMode::Io && !lstIo.contains(d.strIoDevice))
             return QCoreApplication::translate("Solution", "工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
         if (!d.strOutputDevice.isEmpty() && !lstIo.contains(d.strOutputDevice))
@@ -798,7 +862,8 @@ QString Solution::bindingProblem() const {
                     .arg(strCam, pFirst->strName, QLatin1String(triggerModeName(pFirst->trigger)), d.strName, QLatin1String(triggerModeName(d.trigger)));
             }
             // build 不拦、但相机只有一份的两项：硬触发的边沿、非连续模式的延时
-            const bool bEdgeDiff = d.trigger == TriggerMode::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
+            // 20261014 ZJH Q10a 评审 B-I9 / A-M3：按触发源判——硬触发同步的相机也在硬触发模式、也下发边沿
+            const bool bEdgeDiff = triggerSourceOf(d.trigger) == abi::TriggerSource::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
             const bool bDelayDiff = d.trigger != TriggerMode::Continuous && pFirst->nTriggerDelayUs != d.nTriggerDelayUs;
             if (bEdgeDiff || bDelayDiff) {
                 return QCoreApplication::translate("Solution", "相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置")

@@ -24,6 +24,9 @@ struct CameraSpec {
     int     nPoolBlocks    = 8;                                 // S2 设计 D-S2-4 的缺省档；方案显式给了以方案为准
     double  dExpectedFps   = 0.0;                                // 0 = 未配，S2-b 的掉线判据按 features.AcquisitionFrameRate 再兜底
     QMap<QString, QString> mapFeatures;                          // 打开后按序下发；QMap 天然按键排序，下发顺序可复现、可回归
+    // 20261014 ZJH Q10c-T1 备选参数集（MERLIC 的 AlternativeParameterSet）：集名 → {参数 → 值}，值的转换口径同 mapFeatures。
+    // 打开相机时不下发；采集序列的通道引用它时在通道开头写入、执行完回滚（裁定 Q10c-R2，不做「激活」常驻）
+    QMap<QString, QMap<QString, QString>> mapParamSets;
     // 20260904 ZJH 以下六个字段仅模拟相机用，名字/默认值与 SimCameraConfig（SimCamera.h）逐一对齐，S1 行为不能变
     QString strFolder;                                          // 回放目录，空则退回合成图（缺省行为，S1 §4.1）
     bool    bLoop = true;                                       // 放完是否从头循环；false 则放完只停产帧、folderDone() 转真

@@ -18,7 +18,9 @@
 #include <QJsonObject>
 #include <QVariantMap>
 #include <HalconCpp.h>
+#include <algorithm>   // 20261012 ZJH Q6-T5：std::clamp
 #include <cmath>
+#include <vector>      // 20261012 ZJH Q6-T5：合成图的像素缓冲
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -34,6 +36,23 @@ HImage edgeImage(double dEdgeRow) {
     HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 40.0);
     HRegion lower; lower.GenRectangle1(dEdgeRow, 0.0, 199.0, 199.0);
     return img.PaintRegion(lower, 220.0, "fill");
+}
+// 20261012 ZJH Q6-T5：解析生成的水平边——边所在行随列按正弦起伏 e(c) = 100 + A·sin(2πc/λ)。
+// 边是 2 px 宽的线性斜坡（关于 e(c) 对称，σ=1 平滑后梯度峰值仍落在 e(c)），上暗 40 下亮 220。
+// A = 0 就是一条笔直的亚像素边。返回 200×200 的 byte 图
+HImage waveEdgeImage(double dAmp, double dPeriod) {
+    constexpr int kW = 200, kH = 200;                     // 图幅
+    constexpr double kTwoPi = 6.283185307179586;          // 2π
+    std::vector<unsigned char> buf(static_cast<size_t>(kW) * kH);   // 行优先的像素缓冲
+    for (int c = 0; c < kW; ++c) {
+        const double dEdge = 100.0 + dAmp * std::sin(kTwoPi * c / dPeriod);   // 这一列的边所在行
+        for (int r = 0; r < kH; ++r) {
+            const double t = std::clamp((r - dEdge) / 2.0 + 0.5, 0.0, 1.0);   // 在斜坡里走到哪了：上 0 下 1
+            buf[static_cast<size_t>(r) * kW + c] = static_cast<unsigned char>(std::lround(40.0 + 180.0 * t));
+        }
+    }
+    HImage img; img.GenImage1("byte", kW, kH, buf.data());   // 拷贝缓冲
+    return img;
 }
 }
 TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、随基准系平移、基准系旋转、跨环绕点判定、拟合失败判 NG、无输入图 BadInput、load(save()) 恒等") {
@@ -477,4 +496,59 @@ TEST_CASE("拟合直线 09-23: 量测区中心的分布假设，用 HALCON 实�
     //    这条一旦红，说明"均布含两端"这个假设不成立，曲线图上每条剖面的位置会整体偏移——
     //    那时要改成从这里拿到的真实中心去建量测框
     CHECK_MESSAGE(dMaxDiff < 1.0, "量测区中心的分布假设与 HALCON 实际用的不一致");
+}
+// 20261012 ZJH Q6-T5 精度体检第 3 步（特征鲁棒性）读的就是这个 rms：内点到拟合线的法向残差均方根。
+// 三张解析合成图，各有理论值：笔直边 ≈ 0；边按正弦起伏 A 时，拟合线取走均值与斜率，余下的就是正弦本身，均方根 = A/√2；
+// 再在笔直边上挖一道远超 distanceThreshold 的缺口——那几点是外点，必须不进 rms
+TEST_CASE("Q6-T5 FitLine rms: straight edge ~0, sine edge ~A/sqrt2, outliers excluded") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    // rms 是声明过的输出字段（单位 px）——节点设置窗口、引用拾取器都只认声明过的字段
+    bool bDeclared = false;
+    for (const FieldDesc& f : pTool->outputFields()) {
+        if (f.strName == QLatin1String("rms")) { bDeclared = true; CHECK(f.strUnit == QLatin1String("px")); CHECK(f.nType == QMetaType::Double); }
+    }
+    CHECK(bDeclared);
+    ParamSet ps;
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    // 切向半宽取下限 1：量测框沿线只平均 3 列左右，周期 40 的正弦几乎不被抹平，理论值才好比
+    ps.set("measureWidth", 1.0);
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "拟合线";
+    auto rmsOf = [&](const HImage& img) {
+        table.setImage("图像源", "image", img);
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        const QVariantList lst = table.scalar("拟合线.rms");
+        REQUIRE(lst.size() == 1);   // 先判长度再取：Debug 版 Qt 越界会弹模态框把进程挂住
+        return lst[0].toDouble();
+    };
+    // ① 笔直的亚像素边：只剩斜坡采样的抖动
+    const double dFlat = rmsOf(waveEdgeImage(0.0, 40.0));
+    INFO("straight rms " << dFlat);
+    CHECK(dFlat < 0.05);
+    // ② 正弦起伏 A=1、周期 40：理论 1/√2 ≈ 0.707
+    const double dWave = rmsOf(waveEdgeImage(1.0, 40.0));
+    INFO("sine rms " << dWave);
+    // 明确上下界，不用 Approx(...).epsilon：doctest 的容差是 ε×(1+较大值)，值在 0.7 附近时实际放宽到约 ±0.26，
+    // 「漏开方给方差」的 0.465 也能混过去（变异实测）。实测 0.682
+    CHECK(dWave > 0.60);
+    CHECK(dWave < 0.80);
+    // ③ 外点：笔直边上 95–105 列挖一道缺口，边在那几列落到 110 行（偏 10 px，远超 distanceThreshold 3.5）
+    HImage hoNotch = waveEdgeImage(0.0, 40.0);
+    HRegion notch; notch.GenRectangle1(95.0, 95.0, 109.0, 105.0);
+    hoNotch = hoNotch.PaintRegion(notch, 40.0, "fill");
+    const double dNotch = rmsOf(hoNotch);
+    // 缺口确实被量到了：叠加层的量测点折线画的是全部检出点（含外点），里面有点落在缺口底
+    bool bSawNotch = false;
+    for (const OverlayItem& it : overlaysFromList(table.scalar("拟合线.overlay"))) {
+        if (it.kind != OverlayKind::Polyline || it.pts.size() <= 2) continue;   // 两点的是拟合线段本身
+        for (const QPointF& p : it.pts) if (p.y() > 105.0) bSawNotch = true;
+    }
+    CHECK(bSawNotch);
+    INFO("notch rms " << dNotch);
+    CHECK(dNotch < 0.05);   // 缺口那几点是外点，不进 rms
 }

@@ -161,3 +161,31 @@ TEST_CASE("SignalBridge: nLatencyUs 时钟纪元闸——正常放行，超时/�
     CHECK(vecGot[2].nLatencyUs == 0);               // ③ 负差值：归零
     CHECK(vecGot[3].nLatencyUs == 0);               // ④ 超 60s：归零
 }
+
+// 20261015 ZJH Q13c-T2：开放结果的值随记录原样到界面线程（编辑器「配方参数和结果」页的最近值就读它）
+TEST_CASE("Q13c-T2 SignalBridge: exposed values travel with the record to the UI thread") {
+    quartz::ui::SignalBridge bridge;
+    quartz::ui::RecordView last;   // 20261015 ZJH 收到的最后一条
+    int nCalls = 0;                // 20261015 ZJH 收到几条
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &bridge, [&](const quartz::ui::RecordView& v) { ++nCalls; last = v; });
+    RunRecord rec;
+    rec.strStation = QStringLiteral("工位X");
+    ExposedValue val;              // 20261015 ZJH 一项开放结果的值
+    val.strName = QStringLiteral("半径");
+    val.eType = ExposeType::Real;
+    val.nSlot = 2;
+    val.value = 3.25f;
+    val.nFlags = exposeflag::kValid | exposeflag::kComputed;
+    rec.vecExposed = {val};
+    bridge.publisher()(rec);       // 20261015 ZJH 本线程发布也走排队信号
+    QElapsedTimer timer;
+    timer.start();
+    while (nCalls < 1 && timer.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);   // 20261015 ZJH 泵事件
+    REQUIRE(nCalls == 1);
+    REQUIRE(last.vecExposed.size() == 1);
+    CHECK(last.vecExposed[0].strName == QStringLiteral("半径"));
+    CHECK(last.vecExposed[0].eType == ExposeType::Real);
+    CHECK(last.vecExposed[0].nSlot == 2);
+    CHECK(last.vecExposed[0].value.toFloat() == 3.25f);
+    CHECK(last.vecExposed[0].nFlags == (exposeflag::kValid | exposeflag::kComputed));
+}

@@ -7,11 +7,18 @@
 #include "PermGuard.h"
 #include "PreviewBridge.h"
 #include "RecordView.h"
+#include "MotionAbi.h"        // 20261014 ZJH Q11b-T5 运动页的状态位（QUARTZ_MOTION_ST_*）
 #include "Solution.h"
+#include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
+#include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
+#include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
+#include "Audit.h"                 // 20261014 ZJH Q10c 评审 B-I3a：导入后重装失败、退回原内容记审计
 
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>         // 20261014 ZJH Q10c-T4 读 .seq 文件
+#include <QFileDialog>   // 20261014 ZJH Q10c-T4 选 .seq 文件
 #include <QGridLayout>   // 20260929 ZJH M9 C6d：IO 页的输入灯 / 输出开关 / 光源行
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -32,6 +39,8 @@
 #include <QVBoxLayout>
 #include <algorithm>   // std::max / std::min
 #include <climits>
+#include <cmath>       // 20261014 ZJH Q11b-T5 std::isfinite（位置读不出）
+#include <limits>      // 20261014 ZJH Q11b 评审 quiet_NaN（各轴位置缺省读不出）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -116,15 +125,24 @@ QString featureNote(const DeviceFeatureRow& row) {
 }
 
 // 20260929 ZJH 绑定表里的触发模式下拉（通信触发还没接上：只在方案里本来就是它时列出，便于看清现状）
+// 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
+// 20260929 ZJH M9 C6d：IO 列补上了——方案里有 IO 设备就列出 IO 触发（没有 IO 设备但本来就是它时照上一条列出）
+// 20261013 ZJH Q10a-T6 列哪几项挪进 bindingModeChoices（StationBindingModel，可测）；硬触发同步只在本来就是它时列出（位置工位按装配向导的
+// 「相机同步」生成，不然下拉没有这一项、应用时被改成连续）
 QComboBox* makeModeCombo(vision::TriggerMode mode, bool bOfferIo, QWidget* pParent) {
     auto* pCombo = new QComboBox(pParent);
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "连续"), static_cast<int>(vision::TriggerMode::Continuous));
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "软触发"), static_cast<int>(vision::TriggerMode::Software));
-    pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发"), static_cast<int>(vision::TriggerMode::Hardware));
-    if (mode == vision::TriggerMode::Comm) pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "通信（未接上）"), static_cast<int>(vision::TriggerMode::Comm));
-    // 20260929 ZJH M9 C6b：IO 触发的设备 / 线号 / 沿在方案里配（设备窗口的 IO 页随后补）；本来就是它时列出，便于看清现状、不被改丢
-    // 20260929 ZJH M9 C6d：IO 列补上了——方案里有 IO 设备就列出 IO 触发（没有 IO 设备但本来就是它时照上一条列出）
-    if (bOfferIo || mode == vision::TriggerMode::Io) pCombo->addItem(QCoreApplication::translate("quartz::ui::DeviceWindow", "IO 触发"), static_cast<int>(vision::TriggerMode::Io));
+    for (const vision::TriggerMode m : bindingModeChoices(mode, bOfferIo)) {
+        QString strText;   // 20261013 ZJH 这一项的显示名
+        switch (m) {
+        case vision::TriggerMode::Continuous: strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "连续"); break;
+        case vision::TriggerMode::Software:   strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "软触发"); break;
+        case vision::TriggerMode::Hardware:   strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发"); break;
+        case vision::TriggerMode::Comm:       strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "通信（未接上）"); break;
+        case vision::TriggerMode::Io:         strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "IO 触发"); break;
+        case vision::TriggerMode::HwSync:     strText = QCoreApplication::translate("quartz::ui::DeviceWindow", "硬触发同步（装配向导里改）"); break;
+        }
+        pCombo->addItem(strText, static_cast<int>(m));
+    }
     pCombo->setCurrentIndex(pCombo->findData(static_cast<int>(mode)));
     return pCombo;
 }
@@ -169,6 +187,9 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pTabs->addTab(buildStationPage(), tr("工位"));
     m_pIoPage = buildIoPage();                                // 20260929 ZJH M9 C6d
     m_pTabs->addTab(m_pIoPage, QStringLiteral("IO"));
+    m_pMotionPage = buildMotionPage();                        // 20261014 ZJH Q11b-T5
+    m_pTabs->addTab(m_pMotionPage, tr("运动"));
+    m_pTabs->addTab(buildAcqPage(), tr("采集序列"));         // 20261014 ZJH Q10c-T4
     pLayout->addWidget(m_pTabs);
     // 20260929 ZJH 预览帧：桥在相机线程上投递，这里排队到界面线程取（桥是单消费者：本窗口独占一个，不与运行画面共用）
     if (m_pBridge) connect(m_pBridge, &PreviewBridge::framePosted, this, &DeviceWindow::onPreviewFrame, Qt::QueuedConnection);
@@ -179,6 +200,10 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pIoTimer = new QTimer(this);
     m_pIoTimer->setInterval(300);
     connect(m_pIoTimer, &QTimer::timeout, this, &DeviceWindow::pollIo);
+    // 20261014 ZJH Q11b-T5 运动页同 IO 页：只在看得见时回读
+    m_pMotionTimer = new QTimer(this);
+    m_pMotionTimer->setInterval(300);
+    connect(m_pMotionTimer, &QTimer::timeout, this, &DeviceWindow::pollMotion);
     // 20261004 ZJH 改了就生效（用户 10-04「相机界面改了不实时生效」）的三个单发计时器：
     // 即时参数 0.3 s 防抖；结构参数停手 1.5 s 一次重装；工位表停手 1.5 s 自动应用并重装
     m_pFeatTimer = new QTimer(this);
@@ -196,6 +221,8 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     connect(m_pTabs, &QTabWidget::currentChanged, this, [this] {
         if (m_pTabs->currentWidget() == m_pIoPage) { onIoSelected(); m_pIoTimer->start(); }
         else m_pIoTimer->stop();
+        if (m_pTabs->currentWidget() == m_pMotionPage) { onMotionSelected(); m_pMotionTimer->start(); }   // 20261014 ZJH Q11b-T5
+        else m_pMotionTimer->stop();
     });
 }
 
@@ -207,6 +234,7 @@ void DeviceWindow::open() {
     raise();
     activateWindow();
     if (m_pTabs->currentWidget() == m_pIoPage) m_pIoTimer->start();   // 20260929 ZJH M9 C6d：上次关窗时停在 IO 页
+    if (m_pTabs->currentWidget() == m_pMotionPage) m_pMotionTimer->start();   // 20261014 ZJH Q11b-T5：上次关窗时停在运动页
 }
 
 void DeviceWindow::refresh() {
@@ -219,6 +247,8 @@ void DeviceWindow::refresh() {
     rebuildFeatureTable();
     refreshStationTable();
     refreshIoList();   // 20260929 ZJH M9 C6d
+    refreshMotionList();   // 20261014 ZJH Q11b-T5
+    refreshAcqList();  // 20261014 ZJH Q10c-T4
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
@@ -815,6 +845,8 @@ void DeviceWindow::refreshStationTable() {
         QStringList lstNote;
         if (row.bRemote) lstNote << tr("从机工位：本机不装配，只读");
         if (row.bFileSource) lstNote << tr("图像来源是文件 / 文件夹：不开相机，不能硬触发");
+        // 20261014 ZJH Q10a 评审 B-M6：硬触发同步说清同步线与改的地方
+        if (row.mode == vision::TriggerMode::HwSync) lstNote << tr("硬触发同步：IO 设备 %1 输出 %2（在装配向导「相机同步」里改）").arg(row.strSyncDevice).arg(row.nSyncLine);
         if (row.nCaptureSteps > 0) lstNote << tr("多帧采集 %1 步（步骤在方案 capture 段里配）").arg(row.nCaptureSteps);   // 20260929 ZJH M9 C6d
         m_pStationTable->setItem(i, kBindNote, new QTableWidgetItem(lstNote.join(tr("；"))));
     }
@@ -1034,6 +1066,571 @@ void DeviceWindow::onIoLightSet(const QString& strDevice, int nChannel, int nLev
         return;
     }
     setStatus(m_pLblIo, tr("光源通道 %1 设为 %2").arg(nChannel).arg(nLevel), false);
+}
+
+// ======================= 20261014 ZJH Q11b-T5 运动页 =======================
+// 20261014 ZJH Q11b 评审后：点动异步（界面不阻塞、途中照样能按停止，A-S1 / B-S1）；停止锁住这台设备、「解除停止」才放开（A-S2）；
+// 各轴一行带自己的状态（A-M3）；轴名只在建右栏时取（A-M4）
+namespace {
+// 20261014 ZJH 状态位说成一句：就绪 / 没就绪、到位、运动中、故障（码 N）
+QString motionFlagsText(unsigned int nFlags, int nFaultCode) {
+    QStringList lst;   // 20261014 ZJH 各项
+    lst << ((nFlags & QUARTZ_MOTION_ST_READY) ? QCoreApplication::translate("quartz::ui::DeviceWindow", "就绪") : QCoreApplication::translate("quartz::ui::DeviceWindow", "没就绪"));
+    if (nFlags & QUARTZ_MOTION_ST_INPOS) lst << QCoreApplication::translate("quartz::ui::DeviceWindow", "到位");       // 20261014 ZJH 到位
+    if (nFlags & QUARTZ_MOTION_ST_MOVING) lst << QCoreApplication::translate("quartz::ui::DeviceWindow", "运动中");    // 20261014 ZJH 在走
+    if (nFlags & QUARTZ_MOTION_ST_FAULT) lst << QCoreApplication::translate("quartz::ui::DeviceWindow", "故障（码 %1）").arg(nFaultCode);   // 20261014 ZJH 故障
+    return lst.join(QCoreApplication::translate("quartz::ui::DeviceWindow", "、"));   // 20261014 ZJH 交回
+}
+}   // namespace
+
+QWidget* DeviceWindow::buildMotionPage() {
+    auto* pPage = new QWidget(this);                             // 20261014 ZJH 页
+    auto* pLay = new QHBoxLayout(pPage);                         // 20261014 ZJH 左列表、右详情
+    auto* pLeft = new QVBoxLayout();                             // 20261014 ZJH 左列
+    pLeft->addWidget(new QLabel(tr("方案里的运动设备"), pPage));
+    m_pListMotion = new QListWidget(pPage);                      // 20261014 ZJH 设备列表
+    pLeft->addWidget(m_pListMotion, 1);
+    // 20261014 ZJH 评审 A-I5 / B-M6：页面说明照实写（停止会锁住设备；品牌是运动插件报的品牌名）
+    auto* pHint = new QLabel(tr("运动设备在方案的 motion 段里配（品牌 = 运动插件报的品牌名、设备 = 插件里的设备名）。这里看各轴位置与状态、点动、停止、复位故障。"
+                                "点动经用到这根轴的装配工位的触发中枢借用：工位在跑动作时不能点动。「停止」会锁住这台设备——装配工位、精度体检、点动都不能再动它，"
+                                "按「解除停止」才放开。点动、停止、解除、复位都记审计。"), pPage);
+    pHint->setWordWrap(true);                                    // 20261014 ZJH 折行
+    pLeft->addWidget(pHint);
+    pLay->addLayout(pLeft, 1);
+    auto* pRight = new QVBoxLayout();                            // 20261014 ZJH 右栏
+    m_pMotionPanel = new QWidget(pPage);                         // 20261014 ZJH 右栏容器
+    auto* pPanelLay = new QVBoxLayout(m_pMotionPanel);
+    pPanelLay->setContentsMargins(0, 0, 0, 0);
+    pRight->addWidget(m_pMotionPanel, 1);
+    m_pLblMotion = new QLabel(pPage);                            // 20261014 ZJH 页脚
+    m_pLblMotion->setWordWrap(true);
+    pRight->addWidget(m_pLblMotion);
+    pLay->addLayout(pRight, 3);
+    connect(m_pListMotion, &QListWidget::currentRowChanged, this, [this] { onMotionSelected(); });   // 20261014 ZJH 换设备重建右栏
+    return pPage;   // 20261014 ZJH 交回
+}
+
+void DeviceWindow::refreshMotionList() {
+    const QString strKeep = currentMotionDevice();   // 20261014 ZJH 选回原来那台
+    {
+        QSignalBlocker block(m_pListMotion);         // 20261014 ZJH 重填期间不触发「换了设备」
+        m_pListMotion->clear();
+        const QJsonObject devices = m_solution.motion.value(QStringLiteral("devices")).toObject();   // 20261014 ZJH 方案里的运动设备
+        int nRow = 0;                                 // 20261014 ZJH 选中哪行
+        for (const QString& strName : m_solution.motionDeviceNames()) {   // 20261014 ZJH 逐台
+            const QString strBrand = devices.value(strName).toObject().value(QStringLiteral("brand")).toString();   // 20261014 ZJH 品牌
+            auto* pItem = new QListWidgetItem(QStringLiteral("%1 · %2").arg(strName, strBrand.isEmpty() ? tr("？") : strBrand), m_pListMotion);
+            pItem->setData(Qt::UserRole, strName);    // 20261014 ZJH 设备名
+            if (strName == strKeep) nRow = m_pListMotion->count() - 1;   // 20261014 ZJH 原来那台
+        }
+        if (m_pListMotion->count() > 0) m_pListMotion->setCurrentRow(nRow);   // 20261014 ZJH 选上
+    }
+    onMotionSelected();   // 20261014 ZJH 按选中的重建右栏
+}
+
+QString DeviceWindow::currentMotionDevice() const {
+    const QListWidgetItem* pItem = m_pListMotion ? m_pListMotion->currentItem() : nullptr;   // 20261014 ZJH 选中的那项
+    return pItem ? pItem->data(Qt::UserRole).toString() : QString();   // 20261014 ZJH 设备名（没选 = 空）
+}
+
+void DeviceWindow::onMotionSelected() {
+    // 20261014 ZJH 右栏整块重建：轴数随设备变。直接删旧内容——这里不在右栏控件自己的信号里（按钮的槽要重建时推迟一拍，见 refreshMotion）
+    delete m_pMotionInner;
+    m_pMotionInner = nullptr;
+    m_pLblMotionState = nullptr;   // 20261014 ZJH 跟着右栏内容一起没了
+    m_pMotionStep = nullptr;
+    m_pBtnMotionHalt = nullptr;
+    m_pBtnMotionRelease = nullptr;
+    m_pBtnMotionReset = nullptr;
+    m_vecMotionNames.clear();
+    m_vecMotionPos.clear();
+    m_vecMotionAxisState.clear();
+    m_vecMotionJog.clear();
+    m_strMotionShown.clear();
+    m_bMotionHeldShown = false;
+    m_bMotionCanReset = false;
+    const QString strDev = currentMotionDevice();   // 20261014 ZJH 选中的设备
+    // 20261014 ZJH 没选：方案里没有就说怎么配
+    if (strDev.isEmpty()) {
+        setStatus(m_pLblMotion, m_pListMotion->count() == 0 ? tr("方案里没有运动设备（在方案的 motion.devices 里配）") : QString(), false);
+        return;
+    }
+    MotionSnapshot snap;   // 20261014 ZJH 设备此刻的样子（连轴名）
+    QString strErr;
+    // 20261014 ZJH 读不到（没装配 / 没接钩子）：说清楚、不建右栏
+    if (!m_hooks.fnMotionSnapshot || !m_hooks.fnMotionSnapshot(strDev, true, &snap, &strErr)) {
+        setStatus(m_pLblMotion, tr("%1 读不到：%2").arg(strDev, strErr.isEmpty() ? tr("没接运动钩子") : strErr), true);
+        return;
+    }
+    const bool bCanEdit = canEdit();   // 20261014 ZJH 点动、复位、解除停止要「设备设置」权限
+    m_pMotionInner = new QWidget(m_pMotionPanel);
+    auto* pLay = new QVBoxLayout(m_pMotionInner);
+    m_pLblMotionState = new QLabel(m_pMotionInner);   // 20261014 ZJH 状态行
+    m_pLblMotionState->setWordWrap(true);
+    pLay->addWidget(m_pLblMotionState);
+    auto* pTop = new QHBoxLayout();                   // 20261014 ZJH 步长、停止、解除停止、复位
+    pTop->addWidget(new QLabel(tr("点动步长"), m_pMotionInner));
+    m_pMotionStep = new QDoubleSpinBox(m_pMotionInner);
+    m_pMotionStep->setRange(0.001, 100.0);            // 20261014 ZJH mm 或度
+    m_pMotionStep->setDecimals(3);
+    m_pMotionStep->setValue(0.1);                     // 20261014 ZJH 缺省一小步
+    m_pMotionStep->setToolTip(tr("每按一次 − / + 走多少（直线轴 mm、旋转轴度）"));
+    pTop->addWidget(m_pMotionStep);
+    m_pBtnMotionHalt = new QPushButton(tr("停止"), m_pMotionInner);   // 20261014 ZJH 总能按
+    m_pBtnMotionHalt->setToolTip(tr("中止这台设备全部轴并锁住它（装配工位、精度体检、点动都不能再动，按「解除停止」才放开）"));
+    connect(m_pBtnMotionHalt, &QPushButton::clicked, this, [this, strDev] { onMotionHalt(strDev); });
+    pTop->addWidget(m_pBtnMotionHalt);
+    m_pBtnMotionRelease = new QPushButton(tr("解除停止"), m_pMotionInner);   // 20261014 ZJH 评审 A-S2
+    m_pBtnMotionRelease->setToolTip(tr("放开「停止」的锁，这台设备又能动了（要「设备设置」权限）"));
+    connect(m_pBtnMotionRelease, &QPushButton::clicked, this, [this, strDev] { onMotionRelease(strDev); });
+    pTop->addWidget(m_pBtnMotionRelease);
+    m_pBtnMotionReset = new QPushButton(tr("复位故障"), m_pMotionInner);
+    m_pBtnMotionReset->setToolTip(snap.bCanReset ? tr("复位这台设备报故障的轴") : tr("这个运动插件不支持复位故障（在控制器自己的软件里复位）"));
+    connect(m_pBtnMotionReset, &QPushButton::clicked, this, [this, strDev] { onMotionReset(strDev); });
+    pTop->addWidget(m_pBtnMotionReset);
+    pTop->addStretch(1);
+    pLay->addLayout(pTop);
+    auto* pAxisBox = new QGroupBox(tr("各轴（%1 根）").arg(snap.nAxisCount), m_pMotionInner);   // 20261014 ZJH 一根轴一行
+    auto* pGrid = new QGridLayout(pAxisBox);
+    // 20261014 ZJH 逐根：轴号、轴名、位置、状态、− / +
+    for (int k = 0; k < snap.nAxisCount; ++k) {
+        pGrid->addWidget(new QLabel(tr("轴 %1").arg(k), pAxisBox), k, 0);   // 20261014 ZJH 轴号
+        auto* pName = new QLabel(snap.lstAxisNames.value(k), pAxisBox);     // 20261014 ZJH 轴名（插件不给 = 空）
+        pGrid->addWidget(pName, k, 1);
+        auto* pPos = new QLabel(pAxisBox);                                   // 20261014 ZJH 位置（回读时填）
+        pPos->setMinimumWidth(110);
+        pPos->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        pGrid->addWidget(pPos, k, 2);
+        auto* pState = new QLabel(pAxisBox);                                 // 20261014 ZJH 评审 A-M3 这根轴的状态（回读时填）
+        pGrid->addWidget(pState, k, 3);
+        // 20261014 ZJH − / + 两颗（能不能按由 updateMotionButtons 定）
+        for (const int nSign : {-1, 1}) {
+            auto* pBtn = new QPushButton(nSign < 0 ? QStringLiteral("−") : QStringLiteral("+"), pAxisBox);
+            pBtn->setToolTip(tr("轴 %1 按步长点动").arg(k));
+            connect(pBtn, &QPushButton::clicked, this, [this, strDev, k, nSign] { onMotionJog(strDev, k, nSign); });
+            pGrid->addWidget(pBtn, k, nSign < 0 ? 4 : 5);
+            m_vecMotionJog << pBtn;
+        }
+        m_vecMotionNames << pName;
+        m_vecMotionPos << pPos;
+        m_vecMotionAxisState << pState;
+    }
+    pGrid->setColumnStretch(6, 1);
+    pLay->addWidget(pAxisBox);
+    pLay->addStretch(1);
+    m_pMotionPanel->layout()->addWidget(m_pMotionInner);
+    m_strMotionShown = strDev;               // 20261014 ZJH 右栏按这台建的
+    m_bMotionCanReset = snap.bCanReset;      // 20261014 ZJH 插件能不能复位
+    if (m_hooks.fnMotionJogState) m_nJogSeqSeen = m_hooks.fnMotionJogState().nSeq;   // 20261014 ZJH 换了设备：之前那笔点动的结论不另报
+    applyMotionSnapshot(snap);
+    // 20261014 ZJH 换了设备：上一台的反馈不留；只读时说清楚
+    setStatus(m_pLblMotion, bCanEdit ? QString() : tr("只读：点动、复位故障、解除停止要「设备设置」权限"), false);
+}
+
+void DeviceWindow::applyMotionSnapshot(const MotionSnapshot& snap) {
+    // 20261014 ZJH 各轴位置与状态
+    for (int k = 0; k < m_vecMotionPos.size(); ++k) {
+        const double d = snap.vecPos.value(k, std::numeric_limits<double>::quiet_NaN());   // 20261014 ZJH 这根轴的位置
+        m_vecMotionPos[k]->setText(std::isfinite(d) ? QString::number(d, 'f', 4) : tr("读不出"));
+        const unsigned int nFlags = snap.vecAxisFlags.value(k, 0u);   // 20261014 ZJH 这根轴的状态位
+        // 20261014 ZJH 读不出（有原因、这根轴没读到状态）就说读不出，不当「没就绪」
+        if (k < m_vecMotionAxisState.size()) {
+            m_vecMotionAxisState[k]->setText((!snap.strReadErr.isEmpty() && nFlags == 0u) ? tr("读不出") : motionFlagsText(nFlags, snap.vecAxisFault.value(k)));
+        }
+    }
+    // 20261014 ZJH 状态行：名 · 品牌 · 连接 · 状态位（读不出时说原因，不当「没就绪」）· 锁没锁
+    if (m_pLblMotionState) {
+        const QString strLink = snap.bConnected ? tr("已连接") : tr("断开了");
+        const QString strFlags = snap.strReadErr.isEmpty() ? motionFlagsText(snap.nFlags, snap.nFaultCode) : tr("读不出：%1").arg(snap.strReadErr);
+        QString strLine = QStringLiteral("%1 · %2 · %3 · %4").arg(m_strMotionShown, snap.strBrand, strLink, strFlags);
+        if (snap.bHeld) strLine += tr(" · 已被「停止」锁住（按「解除停止」才能再动）");   // 20261014 ZJH 评审 A-S2
+        setStatus(m_pLblMotionState, strLine,
+                  !snap.bConnected || snap.bHeld || !snap.strReadErr.isEmpty() || (snap.nFlags & QUARTZ_MOTION_ST_FAULT) != 0u);
+    }
+    m_bMotionHeldShown = snap.bHeld;   // 20261014 ZJH 按钮据此灰
+    updateMotionButtons();
+}
+
+void DeviceWindow::updateMotionButtons() {
+    const bool bCanEdit = canEdit();   // 20261014 ZJH 当前用户能不能改设备
+    bool bJogBusy = false;             // 20261014 ZJH 有一笔点动在走
+    if (m_hooks.fnMotionJogState) bJogBusy = m_hooks.fnMotionJogState().bActive;
+    // 20261014 ZJH 点动：要权限、没锁着、没有一笔在走（一次只一笔）
+    for (QPushButton* pBtn : m_vecMotionJog) pBtn->setEnabled(bCanEdit && !m_bMotionHeldShown && !bJogBusy);
+    if (m_pBtnMotionRelease) m_pBtnMotionRelease->setEnabled(bCanEdit && m_bMotionHeldShown);   // 20261014 ZJH 解除：要权限、锁着才有用
+    if (m_pBtnMotionReset) m_pBtnMotionReset->setEnabled(bCanEdit && m_bMotionCanReset);        // 20261014 ZJH 复位：要权限、插件要支持
+    if (m_pBtnMotionHalt) m_pBtnMotionHalt->setEnabled(true);                                   // 20261014 ZJH 停止总能按
+}
+
+void DeviceWindow::absorbJogResult() {
+    if (!m_hooks.fnMotionJogState) return;   // 20261014 ZJH 没接钩子
+    const MotionJogState js = m_hooks.fnMotionJogState();   // 20261014 ZJH 进度
+    // 20261014 ZJH 新收尾了一笔：报结论
+    if (js.nSeq != m_nJogSeqSeen) {
+        m_nJogSeqSeen = js.nSeq;
+        setStatus(m_pLblMotion, js.strLast, !js.bLastOk);
+    }
+}
+
+void DeviceWindow::pollMotion() {
+    refreshMotion(false);   // 20261014 ZJH 定时器那条路：不在右栏的信号里，可以当场重建
+}
+
+void DeviceWindow::refreshMotion(bool bDeferRebuild) {
+    // 20261014 ZJH 评审 A-S1：点动的结论（不论眼下看的是哪台）——收尾了新的一笔就报到页脚；有一笔在走时读快些
+    absorbJogResult();   // 20261014 ZJH 新收尾的一笔报到页脚
+    if (m_hooks.fnMotionJogState) {
+        const int nWantMs = m_hooks.fnMotionJogState().bActive ? 50 : 300;   // 20261014 ZJH 回读间隔（有一笔在走时读快些）
+        if (m_pMotionTimer && m_pMotionTimer->interval() != nWantMs) m_pMotionTimer->setInterval(nWantMs);
+    }
+    if (!isVisible() || m_pTabs->currentWidget() != m_pMotionPage) return;   // 20261014 ZJH 看不见不回读
+    const QString strDev = currentMotionDevice();
+    if (strDev.isEmpty()) return;   // 20261014 ZJH 没选
+    MotionSnapshot snap;
+    QString strErr;
+    // 20261014 ZJH 右栏还是按这台建的、读得到、轴数没变：原地刷（不取轴名）
+    const bool bSame = strDev == m_strMotionShown && m_hooks.fnMotionSnapshot && m_hooks.fnMotionSnapshot(strDev, false, &snap, &strErr)
+                       && snap.nAxisCount == m_vecMotionPos.size();
+    if (bSame) {
+        applyMotionSnapshot(snap);
+        return;
+    }
+    // 20261014 ZJH 先前没装配现在有了、设备没了、轴数变了：重建右栏（收起并说明 / 按新的轴数建）。从右栏按钮来的推迟一拍
+    if (bDeferRebuild) QTimer::singleShot(0, this, [this] { onMotionSelected(); });
+    else onMotionSelected();
+}
+
+void DeviceWindow::onMotionJog(const QString& strDevice, int nAxis, int nSign) {
+    absorbJogResult();   // 20261014 ZJH 上一笔的结论先收（下面写这一笔的）
+    if (!canEdit()) { setStatus(m_pLblMotion, tr("需要「设备设置」权限"), true); return; }   // 20261014 ZJH 点动要权限
+    const double dStep = (m_pMotionStep ? m_pMotionStep->value() : 0.1) * (nSign < 0 ? -1.0 : 1.0);   // 20261014 ZJH 带正负的步长
+    QString strErr;
+    // 20261014 ZJH 起一笔（评审 A-S1：起了就返回，结论由回读报到页脚）
+    if (!m_hooks.fnMotionJog || !m_hooks.fnMotionJog(strDevice, nAxis, dStep, &strErr)) {
+        setStatus(m_pLblMotion, tr("轴 %1 没点动：%2").arg(QString::number(nAxis), strErr.isEmpty() ? tr("没接运动钩子") : strErr), true);
+    } else {
+        setStatus(m_pLblMotion, tr("轴 %1 点动中（步长 %2）…").arg(QString::number(nAxis), QString::number(dStep)), false);
+    }
+    refreshMotion(true);   // 20261014 ZJH 点动钮跟着灰（有一笔在走）、回读
+}
+
+void DeviceWindow::onMotionHalt(const QString& strDevice) {
+    absorbJogResult();   // 20261014 ZJH 已收尾那一笔的结论先收（下面写停止的）
+    QString strErr;   // 20261014 ZJH 页面上不另查权限（裁定 Q11b-R7）
+    const bool bHooked = static_cast<bool>(m_hooks.fnMotionHalt);   // 20261014 ZJH 接了停止钩子（接了就一定先锁住）
+    // 20261014 ZJH 停不住：说清楚（接了钩子的话设备已锁住）
+    if (!bHooked || !m_hooks.fnMotionHalt(strDevice, &strErr)) {
+        setStatus(m_pLblMotion, bHooked ? tr("没停住：%1（这台设备已锁住，按「解除停止」才能再动）").arg(strErr) : tr("没停住：没接运动钩子"), true);
+    } else {
+        setStatus(m_pLblMotion, tr("%1 全部轴已中止并锁住：按「解除停止」才能再动").arg(strDevice), false);
+    }
+    if (m_hooks.fnMotionJogState) m_nJogSeqSeen = m_hooks.fnMotionJogState().nSeq;   // 20261014 ZJH 停止顺带收掉的点动不另报
+    refreshMotion(true);
+}
+
+void DeviceWindow::onMotionRelease(const QString& strDevice) {
+    absorbJogResult();   // 20261014 ZJH 已收尾那一笔的结论先收（下面写解除的）
+    if (!canEdit()) { setStatus(m_pLblMotion, tr("需要「设备设置」权限"), true); return; }   // 20261014 ZJH 解除要权限
+    QString strErr;
+    // 20261014 ZJH 解除停止
+    if (!m_hooks.fnMotionRelease || !m_hooks.fnMotionRelease(strDevice, &strErr)) {
+        setStatus(m_pLblMotion, tr("没解除：%1").arg(strErr.isEmpty() ? tr("没接运动钩子") : strErr), true);
+    } else {
+        setStatus(m_pLblMotion, tr("%1 已解除停止").arg(strDevice), false);
+    }
+    refreshMotion(true);
+}
+
+void DeviceWindow::onMotionReset(const QString& strDevice) {
+    absorbJogResult();   // 20261014 ZJH 已收尾那一笔的结论先收（下面写复位的）
+    if (!canEdit()) { setStatus(m_pLblMotion, tr("需要「设备设置」权限"), true); return; }   // 20261014 ZJH 复位要权限
+    QString strErr;
+    // 20261014 ZJH 复位报故障的轴
+    if (!m_hooks.fnMotionReset || !m_hooks.fnMotionReset(strDevice, &strErr)) {
+        setStatus(m_pLblMotion, tr("没复位：%1").arg(strErr.isEmpty() ? tr("没接运动钩子") : strErr), true);
+    } else {
+        setStatus(m_pLblMotion, tr("%1 已复位故障").arg(strDevice), false);
+    }
+    refreshMotion(true);
+}
+
+bool DeviceWindow::showMotionPageForTest() {
+    if (!m_pMotionPage) return false;
+    m_pTabs->setCurrentWidget(m_pMotionPage);   // 20261014 ZJH 与点页签同一条路（currentChanged 里重建右栏、起回读）
+    return m_pTabs->currentWidget() == m_pMotionPage;
+}
+
+QStringList DeviceWindow::motionDeviceItemsForTest() const {
+    QStringList lst;   // 20261014 ZJH 左列的设备名
+    for (int i = 0; m_pListMotion && i < m_pListMotion->count(); ++i) lst << m_pListMotion->item(i)->data(Qt::UserRole).toString();
+    return lst;
+}
+
+QStringList DeviceWindow::motionAxisRowsForTest() const {
+    QStringList lst;   // 20261014 ZJH 「轴号|轴名|位置」
+    for (int k = 0; k < m_vecMotionPos.size(); ++k) lst << QStringLiteral("%1|%2|%3").arg(QString::number(k), m_vecMotionNames.at(k)->text(), m_vecMotionPos.at(k)->text());
+    return lst;
+}
+
+QStringList DeviceWindow::motionAxisStatesForTest() const {
+    QStringList lst;   // 20261014 ZJH 各轴状态格
+    for (const QLabel* pLbl : m_vecMotionAxisState) lst << pLbl->text();
+    return lst;
+}
+
+QString DeviceWindow::motionStateText() const { return m_pLblMotionState ? m_pLblMotionState->text() : QString(); }   // 20261014 ZJH 状态行
+QString DeviceWindow::motionStatusText() const { return m_pLblMotion ? m_pLblMotion->text() : QString(); }            // 20261014 ZJH 页脚
+
+bool DeviceWindow::selectMotionDeviceForTest(const QString& strDevice) {
+    // 20261014 ZJH 找到那一项就选上（与用户点同一条路：currentRowChanged 重建右栏）
+    for (int i = 0; m_pListMotion && i < m_pListMotion->count(); ++i) {
+        if (m_pListMotion->item(i)->data(Qt::UserRole).toString() != strDevice) continue;
+        m_pListMotion->setCurrentRow(i);
+        return true;
+    }
+    return false;   // 20261014 ZJH 没有这一项
+}
+
+bool DeviceWindow::motionJogActiveForTest() const {
+    return m_hooks.fnMotionJogState && m_hooks.fnMotionJogState().bActive;   // 20261014 ZJH 有没有一笔在走
+}
+
+bool DeviceWindow::jogMotionForTest(int nAxis, int nSign, double dStep) {
+    const int nIdx = 2 * nAxis + (nSign < 0 ? 0 : 1);   // 20261014 ZJH 这颗按钮
+    if (!m_pMotionStep || nAxis < 0 || nIdx >= m_vecMotionJog.size() || !m_vecMotionJog.at(nIdx)->isEnabled()) return false;   // 20261014 ZJH 灰着点不了
+    m_pMotionStep->setValue(dStep);   // 20261014 ZJH 设步长
+    m_vecMotionJog.at(nIdx)->click();  // 20261014 ZJH 与用户点同一条路
+    return true;
+}
+
+bool DeviceWindow::haltMotionForTest() {
+    if (!m_pBtnMotionHalt || !m_pBtnMotionHalt->isEnabled()) return false;   // 20261014 ZJH 没有 / 灰着
+    m_pBtnMotionHalt->click();   // 20261014 ZJH 与用户点同一条路
+    return true;
+}
+
+bool DeviceWindow::releaseMotionForTest() {
+    if (!m_pBtnMotionRelease || !m_pBtnMotionRelease->isEnabled()) return false;   // 20261014 ZJH 灰着点不了
+    m_pBtnMotionRelease->click();
+    return true;
+}
+
+bool DeviceWindow::resetMotionForTest() {
+    if (!m_pBtnMotionReset || !m_pBtnMotionReset->isEnabled()) return false;   // 20261014 ZJH 灰着点不了
+    m_pBtnMotionReset->click();
+    return true;
+}
+
+// ======================= 20261014 ZJH Q10c-T4 采集序列页 =======================
+QWidget* DeviceWindow::buildAcqPage() {
+    auto* pPage = new QWidget(this);                         // 20261014 ZJH 页
+    auto* pLay = new QVBoxLayout(pPage);                     // 20261014 ZJH 竖排：说明、表、按钮行、页脚
+    auto* pHint = new QLabel(tr("采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。"
+                                "同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。"), pPage);
+    pHint->setWordWrap(true);                                // 20261014 ZJH 窄窗口换行
+    pLay->addWidget(pHint);
+    m_pAcqTable = new QTableWidget(0, 4, pPage);             // 20261014 ZJH 名字 / 通道 / 图像 / 状态
+    m_pAcqTable->setHorizontalHeaderLabels({tr("名字"), tr("通道"), tr("图像"), tr("状态")});
+    m_pAcqTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读
+    m_pAcqTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_pAcqTable->verticalHeader()->setVisible(false);
+    m_pAcqTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261014 ZJH 填完量一次（逐项自动列宽是 O(n²)）
+    m_pAcqTable->horizontalHeader()->setStretchLastSection(true);
+    pLay->addWidget(m_pAcqTable, 1);
+    auto* pBtnRow = new QHBoxLayout();                       // 20261014 ZJH 按钮行
+    m_pBtnAcqImport = new QPushButton(tr("导入 .seq 文件…"), pPage);
+    m_pBtnAcqImport->setToolTip(tr("名字取文件名；方案里已有同名的会问是否覆盖。导入后照常校验，被装配工位引用着的序列导入后重装生效"));
+    connect(m_pBtnAcqImport, &QPushButton::clicked, this, &DeviceWindow::onImportAcq);
+    pBtnRow->addWidget(m_pBtnAcqImport);
+    pBtnRow->addStretch(1);
+    pLay->addLayout(pBtnRow);
+    // 20261014 ZJH Q10c 评审 B-I5：相机参数集只读列出——同序列，参数集写在方案文件里（cameras.<相机>.paramSets），这里只看
+    auto* pSetHint = new QLabel(tr("相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.<相机>.paramSets 里，这里只看）"), pPage);
+    pSetHint->setWordWrap(true);                             // 20261014 ZJH 窄窗口换行
+    pLay->addWidget(pSetHint);   // 20261014 ZJH 说明在表上方
+    m_pParamSetTable = new QTableWidget(0, 3, pPage);        // 20261014 ZJH 相机 / 参数集 / 参数
+    m_pParamSetTable->setHorizontalHeaderLabels({tr("相机"), tr("参数集"), tr("参数")});   // 20261014 ZJH 三列表头
+    m_pParamSetTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读
+    m_pParamSetTable->verticalHeader()->setVisible(false);   // 20261014 ZJH 不要行号
+    m_pParamSetTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261014 ZJH 不用自动列宽（逐项 setItem 时每次重量整列）；填完量一次
+    m_pParamSetTable->horizontalHeader()->setStretchLastSection(true);   // 20261014 ZJH 参数列吃掉余宽
+    m_pParamSetTable->setMaximumHeight(160);                 // 20261014 ZJH 参数集一般不多：不挤占序列表
+    pLay->addWidget(m_pParamSetTable);   // 20261014 ZJH 序列表下方
+    m_pLblAcq = new QLabel(pPage);                           // 20261014 ZJH 页脚
+    m_pLblAcq->setWordWrap(true);
+    pLay->addWidget(m_pLblAcq);
+    return pPage;
+}
+
+void DeviceWindow::refreshAcqList() {
+    if (!m_pAcqTable) return;                                // 20261014 ZJH 防御
+    const QVector<AcqSequenceRow> vecRows = acqSequenceRows(m_solution, ioLightCounts());   // 20261014 ZJH 方案里的序列（评审 B-I4 带光源路数）
+    m_pAcqTable->setRowCount(0);                             // 20261014 ZJH 整表重填（序列少，只在打开 / 导入时刷）
+    m_pAcqTable->setRowCount(static_cast<int>(vecRows.size()));
+    for (int i = 0; i < vecRows.size(); ++i) {               // 20261014 ZJH 逐行
+        const AcqSequenceRow& r = vecRows[i];
+        const bool bOk = r.lstProblems.isEmpty();            // 20261014 ZJH 可用
+        // 20261014 ZJH Q10c-T5：状态列直接带上第一条原因（列宽够，现场一眼看得到；全部问题在悬停里）
+        const QString strState = bOk ? tr("可用") : tr("%1 个问题：%2").arg(r.lstProblems.size()).arg(r.lstProblems.first());
+        const QString strTip = bOk ? QString() : r.lstProblems.join(QLatin1Char('\n'));   // 20261014 ZJH 悬停看全部问题
+        const QStringList lstCells = {r.strName, QString::number(r.nLanes), r.lstImages.join(tr("、")), strState};
+        for (int c = 0; c < lstCells.size(); ++c) {
+            auto* pItem = new QTableWidgetItem(lstCells.at(c));
+            pItem->setToolTip(c == 3 ? strTip : lstCells.at(c));
+            if (c == 3 && !bOk) pItem->setForeground(QColor(QStringLiteral("#d9534f")));   // 20261014 ZJH 有问题标红（同页脚出错色）
+            m_pAcqTable->setItem(i, c, pItem);
+        }
+    }
+    m_pAcqTable->resizeColumnsToContents();                  // 20261014 ZJH 填完量一次
+    // 20261014 ZJH Q10c 评审 B-I5：参数集（相机按名字、集按名字；参数写「名=值」）
+    if (m_pParamSetTable) {
+        QVector<QStringList> vecSetRows;                      // 20261014 ZJH 行
+        for (auto it = m_solution.cameras.constBegin(); it != m_solution.cameras.constEnd(); ++it) {   // 20261014 ZJH 逐台相机（按名字）
+            const QJsonObject sets = it.value().toObject().value(QStringLiteral("paramSets")).toObject();   // 20261014 ZJH 这台相机的参数集
+            for (auto s = sets.constBegin(); s != sets.constEnd(); ++s) {   // 20261014 ZJH 逐个参数集（按集名）
+                QStringList lstKv;                            // 20261014 ZJH 名=值
+                const QJsonObject kv = s.value().toObject();   // 20261014 ZJH 集里的参数
+                for (auto p = kv.constBegin(); p != kv.constEnd(); ++p) lstKv << QStringLiteral("%1=%2").arg(p.key(), p.value().toVariant().toString());   // i18n: skip（参数名=值）
+                vecSetRows << QStringList{it.key(), s.key(), lstKv.join(QStringLiteral("  "))};   // 20261014 ZJH 一行：相机、集名、「名=值」
+            }
+        }
+        m_pParamSetTable->setRowCount(0);   // 20261014 ZJH 整表重填（只在打开 / 导入时刷）
+        m_pParamSetTable->setRowCount(static_cast<int>(vecSetRows.size()));   // 20261014 ZJH 行数
+        for (int r = 0; r < vecSetRows.size(); ++r) {   // 20261014 ZJH 逐行
+            for (int c = 0; c < 3; ++c) {   // 20261014 ZJH 逐列
+                auto* pItem = new QTableWidgetItem(vecSetRows[r].at(c));   // 20261014 ZJH 单元格（表接管）
+                pItem->setToolTip(vecSetRows[r].at(c));      // 20261014 ZJH 参数多时悬停看全
+                m_pParamSetTable->setItem(r, c, pItem);   // 20261014 ZJH 放进表
+            }
+        }
+        m_pParamSetTable->resizeColumnsToContents();          // 20261014 ZJH 填完量一次
+    }
+    m_pBtnAcqImport->setEnabled(canEdit());                  // 20261014 ZJH 改方案要「设备设置」权限
+    if (vecRows.isEmpty()) setStatus(m_pLblAcq, tr("方案里还没有采集序列"), false);
+}
+
+void DeviceWindow::onImportAcq() {
+    if (!canEdit()) {                                        // 20261014 ZJH 评审 B-m6：没权限说一声（同窗口其它写操作的口径）
+        setStatus(m_pLblAcq, tr("导入采集序列要「设备设置」权限"), true);   // 20261014 ZJH 页脚说要什么权限
+        return;   // 20261014 ZJH 不弹文件框
+    }
+    const QString strPath = QFileDialog::getOpenFileName(this, tr("导入采集序列"), QString(), tr("采集序列 (*.seq *.json);;全部文件 (*)"));
+    if (strPath.isEmpty()) return;                           // 20261014 ZJH 取消
+    importAcqFile(strPath, [this](const QString& strQuestion) {   // 20261014 ZJH 重名：问一下（问话里点名正在用它的装配工位）
+        return QMessageBox::question(this, tr("覆盖采集序列"), strQuestion) == QMessageBox::Yes;   // 20261014 ZJH 是 = 覆盖
+    });
+}
+
+// 20261014 ZJH 装配好的 IO 设备的光源路数（见头文件）
+QMap<QString, int> DeviceWindow::ioLightCounts() const {
+    return m_hooks.fnIoLightCounts ? m_hooks.fnIoLightCounts() : QMap<QString, int>();   // 20261014 ZJH 没接钩子 = 不知道
+}
+
+QString DeviceWindow::acqStatusText() const { return m_pLblAcq ? m_pLblAcq->text() : QString(); }   // 20261014 ZJH 页脚的字
+
+QStringList DeviceWindow::acqParamSetRowsForTest() const {
+    QStringList lst;                                         // 20261014 ZJH 评审 B-I5：一行拼成「相机|集|参数」
+    if (!m_pParamSetTable) return lst;                       // 20261014 ZJH 页还没建
+    for (int r = 0; r < m_pParamSetTable->rowCount(); ++r) {   // 20261014 ZJH 逐行
+        QStringList lstCells;                                // 20261014 ZJH 三格
+        for (int c = 0; c < 3; ++c) lstCells << (m_pParamSetTable->item(r, c) ? m_pParamSetTable->item(r, c)->text() : QString());   // 20261014 ZJH 空格写空
+        lst << lstCells.join(QLatin1Char('|'));              // 20261014 ZJH 收下
+    }
+    return lst;                                              // 20261014 ZJH 交回
+}
+
+bool DeviceWindow::importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite) {
+    return importAcqFile(strPath, [bConfirmOverwrite](const QString&) { return bConfirmOverwrite; });   // 20261014 ZJH 替人答
+}
+
+bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite) {
+    if (!canEdit()) {                                        // 20261014 ZJH 评审 B-m6：用例口子也查权限
+        setStatus(m_pLblAcq, tr("导入采集序列要「设备设置」权限"), true);   // 20261014 ZJH 页脚说要什么权限
+        return false;   // 20261014 ZJH 不导
+    }
+    QFile f(strPath);                                        // 20261014 ZJH 文件
+    if (!f.open(QIODevice::ReadOnly)) {
+        setStatus(m_pLblAcq, tr("打不开 %1：%2").arg(strPath, f.errorString()), true);
+        return false;
+    }
+    const QByteArray ba = f.readAll();                       // 20261014 ZJH 内容
+    const QString strName = acqSequenceNameOfFile(strPath);  // 20261014 ZJH 名字取文件名
+    const QStringList lstUsers = acqSequenceUsers(m_solution, strName);   // 20261014 ZJH 评审 B-I3：现有拍照阶段引用着它的装配工位
+    const QString strUsers = lstUsers.join(tr("、"));      // 20261014 ZJH 点名用
+    // 20261014 ZJH 评审 B-I3b：被引用着 = 导入要重装；装配动作进行中不导（重装会中止正在做的对位 / 拾取）
+    if (!lstUsers.isEmpty() && m_hooks.fnAsmBusy) {
+        const QString strBusy = m_hooks.fnAsmBusy();         // 20261014 ZJH 动作进行中的装配工位
+        if (!strBusy.isEmpty()) {   // 20261014 ZJH 有装配工位正在做动作
+            setStatus(m_pLblAcq, tr("装配工位「%1」动作进行中：等它做完再导入（采集序列「%2」被装配工位「%3」引用着，导入要重装）").arg(strBusy, strName, strUsers), true);   // 20261014 ZJH 点名忙的工位、序列与引用它的工位
+            return false;   // 20261014 ZJH 不导
+        }
+    }
+    // 20261014 ZJH 评审 B-I3a：被引用着的先核这份文件导入后的问题——有问题就不导（重装会因它失败、全部工位停）。
+    // 不在方案副本上试导入：导入会记审计，每导入一次多一条、不覆盖时还留下一条假的（修正轮自查）
+    if (!lstUsers.isEmpty()) {
+        QStringList lstTry;                                  // 20261014 ZJH 导入后会有的问题
+        QString strTryErr;                                   // 20261014 ZJH 读不进的原因
+        if (!acqImportProblems(m_solution, strName, ba, ioLightCounts(), &lstTry, &strTryErr)) {   // 20261014 ZJH 读不进：点名
+            setStatus(m_pLblAcq, tr("导入失败：%1").arg(strTryErr), true);   // 20261014 ZJH 与不被引用时同一句
+            return false;                                    // 20261014 ZJH 不导
+        }
+        if (!lstTry.isEmpty()) {   // 20261014 ZJH 导入后会有问题
+            setStatus(m_pLblAcq, tr("采集序列「%1」被装配工位「%2」引用着，这份文件有问题：%3——没有导入（先改好文件，或先让装配工位改用别的序列）")   // 20261014 ZJH 点名序列、引用它的工位与第一条问题、给出路
+                                     .arg(strName, strUsers, lstTry.first()), true);   // 20261014 ZJH %1 序列、%2 工位、%3 问题
+            return false;   // 20261014 ZJH 不导
+        }
+    }
+    const QJsonValue jvOld = m_solution.acquisition.value(QStringLiteral("sequences")).toObject().value(strName);   // 20261014 ZJH 原内容（重装失败退回用；没有 = undefined）
+    QString strErr;                                          // 20261014 ZJH 导入失败原因
+    AcqImportResult eRes = importAcqSequence(&m_solution, strName, ba, false, &strErr, strPath);   // 20261014 ZJH 先不覆盖地试（重名才问）；来源路径进审计
+    if (eRes == AcqImportResult::Exists) {                   // 20261014 ZJH 重名：问过才覆盖（被引用着的说清楚会立即重装）
+        const QString strQuestion = lstUsers.isEmpty()   // 20261014 ZJH 问话：没被引用 / 被引用（说清会立即重装）
+            ? tr("方案里已有采集序列「%1」，用这份文件覆盖？").arg(strName)   // 20261014 ZJH 没被引用
+            : tr("方案里已有采集序列「%1」，装配工位「%2」正在用它，覆盖后立即重装（产线会停一下）。用这份文件覆盖？").arg(strName, strUsers);   // 20261014 ZJH 被引用：点名工位
+        if (!fnAskOverwrite || !fnAskOverwrite(strQuestion)) {   // 20261014 ZJH 没问到或答否：不覆盖
+            setStatus(m_pLblAcq, tr("没有覆盖采集序列「%1」").arg(strName), false);
+            return false;
+        }
+        eRes = importAcqSequence(&m_solution, strName, ba, true, &strErr, strPath);   // 20261014 ZJH 答是：覆盖
+    }
+    if (eRes == AcqImportResult::Unchanged) {                // 20261014 ZJH 评审 B-I3c：一模一样——不置脏、不重装
+        setStatus(m_pLblAcq, tr("采集序列「%1」与方案里的一样，没有改动").arg(strName), false);   // 20261014 ZJH 页脚说没改
+        return true;   // 20261014 ZJH 算成功（没什么要做）
+    }
+    if (eRes != AcqImportResult::Ok) {                       // 20261014 ZJH 读不进：点名
+        setStatus(m_pLblAcq, tr("导入失败：%1").arg(strErr), true);
+        return false;
+    }
+    refreshAcqList();                                        // 20261014 ZJH 列表跟上
+    emit solutionEdited();                                   // 20261014 ZJH 别的窗口（向导的候选）跟着刷
+    const QStringList lstProb = vision::acqSequenceProblemsIn(m_solution, strName, ioLightCounts());   // 20261014 ZJH 导入后的问题
+    QString strDone = lstProb.isEmpty() ? tr("已导入采集序列「%1」").arg(strName)   // 20261014 ZJH 页脚：导入了 / 导入了但有问题
+                                        : tr("已导入采集序列「%1」，但有 %2 个问题（悬停状态列看原因）").arg(strName).arg(lstProb.size());   // 20261014 ZJH 有问题：说几个、去哪看
+    if (!lstUsers.isEmpty()) {                               // 20261014 ZJH 被引用着：重装生效（没被引用的不打扰产线）
+        const bool bWasRunning = productionRunning();        // 20261014 ZJH 导入之前产线在不在跑（重装失败会停下，退回后按它起）
+        QString strRbErr;                                    // 20261014 ZJH 重装失败的原因
+        if (!rebuildWith(bWasRunning, false, &strRbErr)) {   // 20261014 ZJH 重装失败
+            // 20261014 ZJH 评审 B-I3a：同「加相机并绑工位」——退回原内容、再按原样重装，让运行回到能跑的样子
+            QJsonObject acq = m_solution.acquisition;        // 20261014 ZJH 采集段
+            QJsonObject seqs = acq.value(QStringLiteral("sequences")).toObject();   // 20261014 ZJH 全部序列
+            if (jvOld.isUndefined()) seqs.remove(strName);   // 20261014 ZJH 原来没有：删掉
+            else seqs.insert(strName, jvOld);                // 20261014 ZJH 原来有：放回
+            acq.insert(QStringLiteral("sequences"), seqs);   // 20261014 ZJH 放回采集段
+            m_solution.acquisition = acq;   // 20261014 ZJH 写回方案
+            m_solution.markDirty();   // 20261014 ZJH 随方案存盘
+            foundation::Audit::record(QStringLiteral("采集序列 %1").arg(strName), QStringLiteral("导入后重装失败"), QStringLiteral("退回原内容"));   // i18n: skip（审计）
+            refreshAcqList();   // 20261014 ZJH 列表跟上
+            emit solutionEdited();   // 20261014 ZJH 向导候选跟上
+            QString strRestoreErr;                           // 20261014 ZJH 退回之后重装的原因
+            const bool bRestored = rebuildWith(bWasRunning, true, &strRestoreErr);   // 20261014 ZJH 按原内容再重装（导入前在跑就接着跑）
+            setStatus(m_pLblAcq, bRestored ? tr("导入采集序列「%1」后重装失败：%2；已退回原内容，运行已恢复").arg(strName, strRbErr)   // 20261014 ZJH 退回后重装成没成，分开说
+                                           : tr("导入采集序列「%1」后重装失败：%2；已退回原内容，但重装也失败了：%3").arg(strName, strRbErr, strRestoreErr), true);   // 20261014 ZJH 退回后也没装上：两个原因都说
+            return false;   // 20261014 ZJH 导入没生效
+        }
+        strDone += tr("；装配工位「%1」已重装").arg(strUsers);   // 20261014 ZJH 页脚补一句已重装
+    }
+    setStatus(m_pLblAcq, strDone, !lstProb.isEmpty());
+    return true;
 }
 
 // ======================= 公用 =======================

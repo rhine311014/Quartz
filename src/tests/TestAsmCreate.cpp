@@ -77,6 +77,15 @@ struct CreateAuditCapture {
         }
         return n;
     }
+    // 20261012 ZJH Q4 评审 B-4：最后一条含 strKey 的审计原文（看改前改后写了什么）
+    QString last(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QString s;
+        for (const QString& l : pMem->snapshot()) {
+            if (l.contains(QStringLiteral("audit")) && l.contains(strKey)) s = l;
+        }
+        return s;
+    }
     QString strDir;
     std::shared_ptr<MemorySink> pMem;
 };
@@ -219,24 +228,29 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     const QVector<AsmChoice> tpl = asmTemplateChoices();
     CHECK(choiceOf(tpl, QStringLiteral("guide")).bAvailable);
     CHECK(choiceOf(tpl, QStringLiteral("recheck")).bAvailable);
+    // 20261013 ZJH Q9c-T6 贴装、拾取能选了（组合规则由向导模型按草稿判，见 TestAsmWizardModel 的 Q9c-T6 用例）
     for (const char* sz : {"pick", "place"}) {
         const AsmChoice c = choiceOf(tpl, QString::fromLatin1(sz));
-        CHECK_FALSE(c.bAvailable);
-        CHECK(c.strWhyNot.contains(QStringLiteral("Q9")));
+        CHECK(c.bAvailable);
+        CHECK(c.strWhyNot.isEmpty());
     }
     const QVector<AsmChoice> plat = asmPlatformChoices();
     CHECK(choiceOf(plat, QStringLiteral("xyd")).bAvailable);
-    CHECK(choiceOf(plat, QStringLiteral("uvw")).strWhyNot.contains(QStringLiteral("Q4")));
-    CHECK(choiceOf(plat, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceOf(plat, QStringLiteral("uvw")).bAvailable);   // 20261011 ZJH Q4-T6：UVW 模组、θXY 模组能选了
+    CHECK(choiceOf(plat, QStringLiteral("dxy")).bAvailable);
+    CHECK(choiceOf(plat, QStringLiteral("robot")).bAvailable);   // 20261012 ZJH Q9a：机械手（平面）能选了
     const QVector<AsmChoice> mount = asmMountChoices();
     CHECK(choiceOf(mount, QStringLiteral("fixed")).bAvailable);
-    CHECK(choiceOf(mount, QStringLiteral("follow")).strWhyNot.contains(QStringLiteral("Q10")));
+    // 20261014 ZJH Q10b-T6 翻锚点：随动、眼在手上能选了（显示名同安装下拉）
+    CHECK(choiceOf(mount, QStringLiteral("follow")).bAvailable);
+    CHECK(choiceOf(mount, QStringLiteral("followRot")).bAvailable);
+    CHECK(choiceOf(mount, QStringLiteral("followRot")).strLabel == mountText(AsmMount::FollowRot));
     const QVector<AsmChoice> trigNo = asmTriggerChoices(false);
     CHECK(choiceOf(trigNo, QStringLiteral("manual")).bAvailable);
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(trigNo, QStringLiteral("plc")).strWhyNot.contains(QStringLiteral("通道")));
     CHECK(choiceOf(trigNo, QStringLiteral("io")).strWhyNot.contains(QStringLiteral("Q13")));
-    CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("Q9")));
+    CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));   // 20261012 ZJH Q9a-T4 接上了：没文本通道时说文本通道
     CHECK(choiceOf(trigNo, QStringLiteral("opcua")).strWhyNot.contains(QStringLiteral("Q15")));
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("bv")).bAvailable);
     CHECK(choiceOf(asmTriggerChoices(true), QStringLiteral("plc")).bAvailable);
@@ -447,4 +461,775 @@ TEST_CASE("Q2e 评审 B-I2 向导管的设置一样就是一样：位置表、�
     CHECK(changed([](AssemblyDef& c) { c.plc.strChannel = QStringLiteral("PLC2"); }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bLoop = false; }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bRecheck = false; }));
+}
+
+// ============================================================================
+// 20261011 ZJH Q4-T6 向导改设置带物理平台（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §3）
+// ============================================================================
+
+TEST_CASE("Q4-T6 向导改设置带物理平台：UVW 构型 / 滑块 / 连接点 / σ / 允许转角、θXY 轴向取向导的；比较认得出任一变化；审计一句话写平台构型") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    // 20261011 ZJH 改成 UVW XY1Y2 移动滑块，X 轴 σ 反向、允许转角 5°
+    AssemblyDef u = wiz;
+    u.stage.eKind = quartz::align::StageKind::Uvw;
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::XY1Y2);
+    u.stage.uvw.eSlider = quartz::align::UvwSlider::Moving;
+    u.stage.uvw.arrAxis[0].nSigma = -1;
+    u.stage.uvw.dMaxDeg = 5.0;
+    u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    CHECK_FALSE(sameAssemblySettings(wiz, u));
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), u, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.stage.eKind == quartz::align::StageKind::Uvw);
+    CHECK(got.stage.uvw.eLayout == quartz::align::UvwLayout::XY1Y2);
+    CHECK(got.stage.uvw.eSlider == quartz::align::UvwSlider::Moving);
+    CHECK(got.stage.uvw.arrAxis[0].nSigma == -1);
+    CHECK(got.stage.uvw.dMaxDeg == 5.0);
+    CHECK(got.platform.sign.nY == 1);
+    CHECK(audit.count(QStringLiteral("UVW(XY1Y2")) == 1);   // 20261011 ZJH 审计写构型
+    CHECK(sameAssemblySettings(got, u));
+    // 20261011 ZJH 比较：物理平台任一字段变了都算变
+    auto changed = [&got](const std::function<void(AssemblyDef&)>& fn) {
+        AssemblyDef c = got;
+        fn(c);
+        return !sameAssemblySettings(got, c);
+    };
+    CHECK(changed([](AssemblyDef& c) { c.stage.eKind = quartz::align::StageKind::Dxy; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.eLayout = quartz::align::UvwLayout::X1X2Y1Y2; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.eSlider = quartz::align::UvwSlider::Fixed; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.arrAxis[2].vLink.dY = 80.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.arrAxis[1].nSigma = -1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.dMaxDeg = 7.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.uvw.dAgreeMm = 0.07; }));
+    // 20261011 ZJH 改成 θXY（物理轴向 θ 反向）
+    AssemblyDef d = got;
+    d.stage.eKind = quartz::align::StageKind::Dxy;
+    d.stage.dxySign = quartz::align::AxisSign{1, -1, 1};
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got2;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got2, &strErr));
+    CHECK(got2.stage.eKind == quartz::align::StageKind::Dxy);
+    CHECK(got2.stage.dxySign.nD == 1);
+    CHECK(audit.count(QStringLiteral("θXY")) >= 1);
+    AssemblyDef d2 = got2;
+    d2.stage.dxySign.nX = -1;
+    CHECK_FALSE(sameAssemblySettings(got2, d2));
+}
+
+// ============================================================================
+// 20261012 ZJH Q4 整分支评审修正（B-4）
+// ============================================================================
+
+TEST_CASE("Q4R-B4 向导改设置：UVW 只改一根轴的方向 σ、只改一个连接点坐标、只改四轴门限——各记一条「装配工位设置」审计并写出各轴；新建 UVW 工位的审计带平台") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef u = wiz;   // 20261012 ZJH 先改成四轴 UVW
+    u.stage.eKind = quartz::align::StageKind::Uvw;
+    u.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y1Y2);
+    u.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), u, &chg, &strErr), strErr.toStdString());
+    const QString strKey = QStringLiteral("装配工位设置/装配1");
+    const int n0 = audit.count(strKey);
+    // 20261012 ZJH ① 只改 X1 的 σ：原来审计一句话只写构型 / 滑块 / 允许转角，改前改后相同就不记
+    AssemblyDef s1 = u;
+    s1.stage.uvw.arrAxis[0].nSigma = -1;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s1, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 1);
+    INFO(audit.last(strKey).toStdString());
+    CHECK(audit.last(strKey).contains(QStringLiteral("X1(")));
+    // 20261012 ZJH ② 只改 Y1 连接点的 y（差 0.0001 mm 也要认得出）
+    AssemblyDef s2 = s1;
+    s2.stage.uvw.arrAxis[2].vLink.dY += 0.0001;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s2, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 2);
+    // 20261012 ZJH ③ 只改四轴门限
+    AssemblyDef s3 = s2;
+    s3.stage.uvw.dAgreeMm = 0.07;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), s3, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == n0 + 3);
+    CHECK(audit.last(strKey).contains(QStringLiteral("门限")));
+    // 20261012 ZJH ④ 新建 UVW 工位：审计带平台（原来只写位置表）
+    Solution sol2 = createSolution();
+    AssemblyDef dn = defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    dn.stage.eKind = quartz::align::StageKind::Uvw;
+    dn.stage.uvw = quartz::align::uvwDefaultParam(quartz::align::UvwLayout::X1X2Y);
+    dn.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    REQUIRE_MESSAGE(createAssemblyStation(&sol2, QStringLiteral("装配9"), dn, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.last(QStringLiteral("新建装配工位/装配9")).contains(QStringLiteral("UVW(")));
+}
+
+// ============================================================================
+// 20261012 ZJH Q9a-T1 向导改设置带机械手平台（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.3）
+// ============================================================================
+
+TEST_CASE("Q9a-T1 settings with a robot stage: signs, base and range come from the wizard; any change counts as changed; the audit line names the robot and its range") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 改成机械手
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.stage.robot.sign = quartz::align::AxisSign{1, 1, -1};
+    r.stage.robot.vBase = quartz::align::Vec2{-300.0, 12.5};
+    r.stage.robot.dRMin = 150.0;
+    r.stage.robot.dRMax = 520.0;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Sim;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.stage.eKind == quartz::align::StageKind::Robot);
+    CHECK(got.stage.robot.sign.nY == 1);
+    CHECK(got.stage.robot.vBase.dY == 12.5);
+    CHECK(got.stage.robot.dRMax == 520.0);
+    CHECK(audit.count(QStringLiteral("机械手 X+ Y+ Rz−")) == 1);   // 20261012 ZJH 审计写控制器方向
+    CHECK(audit.count(QStringLiteral("范围 150–520 mm")) == 1);     // 20261012 ZJH 与工作范围
+    CHECK(sameAssemblySettings(got, r));
+    // 20261012 ZJH 比较：机械手任一字段变了都算变
+    auto changed = [&got](const std::function<void(AssemblyDef&)>& fn) {
+        AssemblyDef c = got;
+        fn(c);
+        return !sameAssemblySettings(got, c);
+    };
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.sign.nX = -1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.sign.nD = 1; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.vBase.dX = -299.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.vBase.dY = 0.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMin = 100.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.stage.robot.dRMax = 600.0; }));
+}
+
+TEST_CASE("Q9a-T2 settings with robot motion: the protocol comes from the wizard and any protocol change counts as changed; settings audit names the robot channel") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 改成机械手平台 + 机械手运动输出
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Robot;
+    r.motion.strChannel = QStringLiteral("arm1");
+    r.motion.robot.strMove = QStringLiteral("P {x} {y} {rz}");
+    r.motion.robot.bWaitDone = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.eKind == AsmMotionKind::Robot);
+    CHECK(got.motion.robot.strMove == QStringLiteral("P {x} {y} {rz}"));
+    CHECK_FALSE(got.motion.robot.bWaitDone);
+    CHECK(audit.count(QStringLiteral("机械手(arm1：模板「P {x} {y} {rz}」 轮询到位")) == 1);   // 20261012 ZJH Q9a 评审 B-I3：审计带协议摘要
+    CHECK(sameAssemblySettings(got, r));
+    AssemblyDef c = got;   // 20261012 ZJH 只改协议里向导管的一项也算变
+    c.motion.robot.dZ = 12.0;
+    CHECK_FALSE(sameAssemblySettings(got, c));
+    // 20261012 ZJH 不走机械手时协议不算（老方案里残留的协议字段不让「没变」判成变了）
+    AssemblyDef p = got;
+    p.motion.eKind = AsmMotionKind::Sim;
+    AssemblyDef q = p;
+    q.motion.robot.dZ = 99.0;
+    CHECK(sameAssemblySettings(p, q));
+}
+
+// 20261012 ZJH Q9a-T3 运动输出目录：机械手（文本协议）要机械手平台 + 文本通道，原因先说平台
+TEST_CASE("Q9a-T3 motion choices: robot (text protocol) needs the robot platform and a text channel; the reason names the platform first, then the channel; PLC still looks only at word channels") {
+    const AsmChoice none = choiceOf(asmMotionChoices(true, false, false), QStringLiteral("robot"));
+    CHECK_FALSE(none.bAvailable);
+    CHECK(none.strWhyNot.contains(QStringLiteral("运控平台")));
+    const AsmChoice noCh = choiceOf(asmMotionChoices(true, false, true), QStringLiteral("robot"));
+    CHECK_FALSE(noCh.bAvailable);
+    CHECK(noCh.strWhyNot.contains(QStringLiteral("文本通道")));
+    const AsmChoice noStage = choiceOf(asmMotionChoices(false, true, false), QStringLiteral("robot"));
+    CHECK_FALSE(noStage.bAvailable);
+    CHECK(noStage.strWhyNot.contains(QStringLiteral("运控平台")));
+    CHECK(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("robot")).bAvailable);
+    CHECK_FALSE(choiceOf(asmMotionChoices(false, true, true), QStringLiteral("plc")).bAvailable);
+    CHECK(choiceOf(asmMotionChoices(true, true, true), QStringLiteral("plc")).bAvailable);
+}
+
+// 20261012 ZJH Q9a-T4 触发目录与建工位设置：机器人请求要文本通道；设置带上通道与模板、改了算变、审计点名
+TEST_CASE("Q9a-T4 trigger choices and settings: robot request needs a text channel; settings carry its channel and templates, the wizard-managed change counts while it is on, and the audit names it") {
+    CHECK_FALSE(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).bAvailable);
+    CHECK(choiceOf(asmTriggerChoices(true, false), QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));
+    CHECK(choiceOf(asmTriggerChoices(false, true), QStringLiteral("robot")).bAvailable);
+    CHECK_FALSE(choiceOf(asmTriggerChoices(false, true), QStringLiteral("plc")).bAvailable);
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;
+    r.robotReq.bEnabled = true;
+    r.robotReq.strChannel = QStringLiteral("arm2");
+    r.robotReq.strOk = QStringLiteral("OK {cmd} {part}");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.robotReq == r.robotReq);
+    CHECK(audit.count(QStringLiteral("机器人请求(arm2：关键字「REQ」 成功「OK {cmd} {part}」")) == 1);   // 20261012 ZJH Q9a 评审 B-I3：审计带模板
+    CHECK(sameAssemblySettings(got, r));
+    AssemblyDef c = got;   // 20261012 ZJH 开着时换通道算变
+    c.robotReq.strChannel = QStringLiteral("arm3");
+    CHECK_FALSE(sameAssemblySettings(got, c));
+    c = got;               // 20261012 ZJH Q9a 评审 B-M3：模板不归向导管（只在方案里改），改了不算向导的改动
+    c.robotReq.strNg = QStringLiteral("NG {cmd}");
+    CHECK(sameAssemblySettings(got, c));
+    AssemblyDef p = got;   // 20261012 ZJH 关着时其余字段不算（JSON 不存）
+    p.robotReq.bEnabled = false;
+    AssemblyDef q = p;
+    q.robotReq.strOk = QStringLiteral("X {cmd}");
+    CHECK(sameAssemblySettings(p, q));
+    CHECK_FALSE(sameAssemblySettings(got, p));   // 20261012 ZJH 开关本身算变
+    CHECK_FALSE(sameAssemblySettings(p, got));   // 20261012 ZJH 反过来也算变（关着的一方不能放过开着的一方）
+}
+
+// 20261012 ZJH Q9a 整分支评审修正（第 1 批）A-I2：文本通道一条只给一个用处——跨装配工位
+TEST_CASE("Q9a review A-I2 text channel claims: across assembly stations every text channel has one use - motion / motion, motion / request and request / request clashes name both uses; distinct channels, closed requests, PLC motion and blank names do not claim") {
+    AssemblyDef a;   // 20261012 ZJH 装配1：机械手运动输出 arm1
+    a.motion.eKind = AsmMotionKind::Robot;
+    a.motion.strChannel = QStringLiteral("arm1");
+    AssemblyDef b;   // 20261012 ZJH 装配2：机械手运动输出 arm2
+    b.motion.eKind = AsmMotionKind::Robot;
+    b.motion.strChannel = QStringLiteral("arm2");
+    QString strErr;   // 20261012 ZJH 原因
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.motion.strChannel = QStringLiteral(" arm1 ");   // 20261012 ZJH 首尾空白同一条
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("arm1")));
+    CHECK(strErr.contains(QStringLiteral("装配1 的机械手运动输出")));
+    CHECK(strErr.contains(QStringLiteral("装配2 的机械手运动输出")));
+    b.motion.eKind = AsmMotionKind::Sim;   // 20261012 ZJH 装配2 的机器人请求用 arm1
+    b.robotReq.bEnabled = true;
+    b.robotReq.strChannel = QStringLiteral("arm1");
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配2 的机器人请求")));
+    AssemblyDef c;   // 20261012 ZJH 两个工位的机器人请求同一条
+    c.robotReq.bEnabled = true;
+    c.robotReq.strChannel = QStringLiteral("arm3");
+    AssemblyDef e = c;
+    CHECK_FALSE(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配4"), e}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配3 的机器人请求")));
+    CHECK(strErr.contains(QStringLiteral("装配4 的机器人请求")));
+    e.robotReq.bEnabled = false;   // 20261012 ZJH 关着的请求不占
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配4"), e}}, &strErr));
+    AssemblyDef p;   // 20261012 ZJH PLC 运动输出不占文本通道（字读写另由组合根核）
+    p.motion.eKind = AsmMotionKind::Plc;
+    p.motion.strChannel = QStringLiteral("arm3");
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("装配3"), c}, {QStringLiteral("装配5"), p}}, &strErr));
+    AssemblyDef blank;   // 20261012 ZJH 空名不算（定义校验另管）
+    blank.motion.eKind = AsmMotionKind::Robot;
+    blank.motion.strChannel = QStringLiteral(" ");
+    CHECK(asmCheckTextChannelClaims({{QStringLiteral("x"), blank}, {QStringLiteral("y"), blank}}, &strErr));
+}
+
+// 20261012 ZJH Q9a 整分支评审修正（第 2 批）B-I3 / B-M3：只改机械手协议也记审计；合并只取向导管的协议字段
+TEST_CASE("Q9a review B-I3 / B-M3 settings with robot motion: a protocol-only change (Z, template, arrival mode) is audited with the new value; fields the wizard does not manage keep the solution's value") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261012 ZJH 机械手平台 + 机械手运动输出 + 机器人请求
+    r.stage.eKind = quartz::align::StageKind::Robot;
+    r.platform.sign = quartz::align::AxisSign{1, 1, 1};
+    r.motion.eKind = AsmMotionKind::Robot;
+    r.motion.strChannel = QStringLiteral("arm1");
+    r.robotReq.bEnabled = true;
+    r.robotReq.strChannel = QStringLiteral("arm2");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    const QString strKey = QStringLiteral("装配工位设置/装配1");   // 20261012 ZJH 设置审计的键
+    const int nAudit0 = audit.count(strKey);
+    // 20261012 ZJH 只改 Z / 只改模板 / 只改到位方式：各记一条，写出新值
+    AssemblyDef z = r;
+    z.motion.robot.dZ = 12.5;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), z, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 1);
+    CHECK(audit.count(QStringLiteral("Z 12.5")) == 1);
+    AssemblyDef t = z;
+    t.motion.robot.strMove = QStringLiteral("MOVEL {x},{y},{rz}");
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), t, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 2);
+    CHECK(audit.count(QStringLiteral("模板「MOVEL {x},{y},{rz}」")) == 1);
+    AssemblyDef w = t;
+    w.motion.robot.bWaitDone = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), w, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(strKey) == nAudit0 + 3);
+    CHECK(audit.count(QStringLiteral("」 轮询到位")) == 1);
+    // 20261012 ZJH 方案里别处改了向导不管的字段（应答关键字、请求模板）；向导手上那份是旧的、只改了 Ry：合并后别处改的留着、Ry 用向导的
+    AssemblyDef ext;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &ext, &strErr));
+    ext.motion.robot.strAck = QStringLiteral("ACK");
+    ext.robotReq.strOk = QStringLiteral("DONE {cmd} {x}");
+    storeAssemblyDef(sol.station(QStringLiteral("装配1")), ext);
+    AssemblyDef stale = w;   // 20261012 ZJH 向导手上那份（应答关键字还是 OK、请求模板还是缺省）
+    stale.motion.robot.dRy = 1.5;
+    CHECK_FALSE(sameAssemblySettings(ext, stale));   // 20261012 ZJH Ry 是向导管的：算变
+    AssemblyDef un = ext;                            // 20261012 ZJH 只差向导不管的字段：不算向导的改动（不重装）
+    un.motion.robot.strAck = QStringLiteral("XYZ");
+    CHECK(sameAssemblySettings(ext, un));
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), stale, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.robot.dRy == 1.5);
+    CHECK(got.motion.robot.strAck == QStringLiteral("ACK"));             // 20261012 ZJH 原来整段覆盖回 OK
+    CHECK(got.robotReq.strOk == QStringLiteral("DONE {cmd} {x}"));       // 20261012 ZJH 原来整段覆盖回缺省
+    // 20261012 ZJH 方案现行不走机械手时整段取向导的（向导记忆里留着上次的关键字，裁定 Q9a-R13）
+    AssemblyDef sim = got;
+    sim.motion.eKind = AsmMotionKind::Sim;
+    sim.robotReq.bEnabled = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), sim, &chg, &strErr), strErr.toStdString());
+    AssemblyDef back = got;   // 20261012 ZJH 向导记忆里那份（带 ACK 与请求模板）切回来
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), back, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.motion.robot.strAck == QStringLiteral("ACK"));
+    CHECK(got.robotReq.strOk == QStringLiteral("DONE {cmd} {x}"));
+}
+
+TEST_CASE("Q9b-T2 拍照位置表审计：标定点写「名(相机,标定点)」、不写点号；用途文字「标定点」") {
+    CHECK(roleText(AsmRole::Calib) == QStringLiteral("标定点"));
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef def = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AsmPosition c = def.vecPositions.at(1);   // 20261012 ZJH 相机1 的标定点
+    c.strName = QStringLiteral("标定1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.strStation.clear();                     // 20261012 ZJH 位置工位按名字起
+    def.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(createAssemblyStation(&sol, QStringLiteral("装配1"), def, &chg, &strErr), strErr.toStdString());
+    const QString strLine = audit.last(QStringLiteral("拍照位置表/装配1"));   // 20261012 ZJH 新建时那一条
+    INFO(strLine.toStdString());
+    CHECK(strLine.contains(QStringLiteral("标定1(相机1,标定点)")));
+    CHECK_FALSE(strLine.contains(QStringLiteral("点0")));
+}
+
+TEST_CASE("Q9b-T3 向导设置比较：只改了标定基准位（设没设、数）也算改了——停手生效不会被当成「和方案里一样」跳过") {
+    AssemblyDef a = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.vecPositions[1].bCalibBase = true;   // 20261012 ZJH 对象位置设上基准位
+    b.vecPositions[1].axisCalibBase = quartz::align::Axis3{1.0, 2.0, 0.5};
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.vecPositions[1].bCalibBase = true;   // 20261012 ZJH 两边都设、数一样
+    a.vecPositions[1].axisCalibBase = quartz::align::Axis3{1.0, 2.0, 0.5};
+    CHECK(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dD = 0.25;   // 20261012 ZJH 数不一样
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dD = 0.5;
+    b.vecPositions[1].axisCalibBase.dY = 2.5;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b.vecPositions[1].axisCalibBase.dY = 2.0;
+    b.vecPositions[1].axisCalibBase.dX = 1.5;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.vecPositions[1].bCalibBase = false;   // 20261012 ZJH 都没设时数不看
+    b.vecPositions[1].bCalibBase = false;
+    CHECK(sameAssemblySettings(a, b));
+}
+
+TEST_CASE("Q9b 评审 B-I5 只改了标定基准位：「拍照位置表」审计记一条（改后那份写着基准）") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    const int nTable = audit.count(QStringLiteral("拍照位置表/装配1"));   // 20261013 ZJH 新建时那一条
+    bool bSet = false;   // 20261013 ZJH 给第一个对象位置设基准位
+    for (AsmPosition& p : wiz.vecPositions) {
+        if (p.eRole != AsmRole::Object) continue;
+        p.bCalibBase = true;
+        p.axisCalibBase = quartz::align::Axis3{1.5, -2.0, 0.5};
+        bSet = true;
+        break;
+    }
+    REQUIRE(bSet);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("拍照位置表/装配1")) == nTable + 1);
+    CHECK(audit.count(QStringLiteral("基准(1.500,-2.000,0.500)")) >= 1);
+}
+
+TEST_CASE("Q9b 评审 B-M2 改表时基准位跟着标定来源走：对象位置上设过基准位、同一台相机加了标定点——方案里基准位在标定点上") {
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AsmPosition* pObj = nullptr;   // 20261013 ZJH 第一个对象位置
+    for (AsmPosition& p : wiz.vecPositions) {
+        if (p.eRole == AsmRole::Object) {
+            pObj = &p;
+            break;
+        }
+    }
+    REQUIRE(pObj != nullptr);
+    pObj->bCalibBase = true;
+    pObj->axisCalibBase = quartz::align::Axis3{3.0, 4.0, 0.25};
+    AsmPosition c;   // 20261013 ZJH 同一台相机的标定点
+    c.strName = QStringLiteral("标定1");
+    c.strCamera = pObj->strCamera;
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    const QString strObj = pObj->strName;   // 20261013 ZJH 对象位置名（下面 push_back 会让指针失效）
+    wiz.vecPositions.push_back(c);
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    const AsmPosition* pCal = got.positionNamed(QStringLiteral("标定1"));
+    const AsmPosition* pObjGot = got.positionNamed(strObj);
+    REQUIRE(pCal != nullptr);
+    REQUIRE(pObjGot != nullptr);
+    CHECK(pCal->bCalibBase);
+    CHECK(pCal->axisCalibBase.dX == 3.0);
+    CHECK_FALSE(pObjGot->bCalibBase);
+}
+
+TEST_CASE("Q9b 评审 B-M4 换回目标 / 对象补缺伴的点号：缺伴的最小点；都配齐给最大点号 + 1（不超过 8）；表里没有点给 1；标定点给 0；正在换的那一行不算") {
+    auto pos = [](const QString& strName, AsmRole eRole, int nPoint) {
+        AsmPosition p;
+        p.strName = strName;
+        p.strCamera = QStringLiteral("相机1");
+        p.eRole = eRole;
+        p.nPoint = nPoint;
+        return p;
+    };
+    AssemblyDef d;
+    d.vecPositions = {pos(QStringLiteral("目标1"), AsmRole::Target, 1), pos(QStringLiteral("对象1"), AsmRole::Object, 1),
+                      pos(QStringLiteral("目标2"), AsmRole::Target, 2), pos(QStringLiteral("标定1"), AsmRole::Calib, 0)};
+    CHECK(asmPairPoint(d, 3, AsmRole::Object) == 2);   // 20261013 ZJH 点 2 有目标没对象
+    CHECK(asmPairPoint(d, 3, AsmRole::Target) == 3);   // 20261013 ZJH 目标都配齐了：新的一点
+    CHECK(asmPairPoint(d, 3, AsmRole::Calib) == 0);    // 20261013 ZJH 标定点不配对
+    CHECK(asmPairPoint(d, 1, AsmRole::Object) == 1);   // 20261013 ZJH 正在换的就是对象1 那一行：它不算，点 1 缺对象
+    AssemblyDef e;
+    e.vecPositions = {pos(QStringLiteral("标定1"), AsmRole::Calib, 0)};
+    CHECK(asmPairPoint(e, 0, AsmRole::Target) == 1);   // 20261013 ZJH 表里还没有点
+    AssemblyDef f;   // 20261013 ZJH 8 点都配齐：不超过上限
+    for (int n = 1; n <= kAsmMaxPoints; ++n) {
+        f.vecPositions << pos(QStringLiteral("目标%1").arg(n), AsmRole::Target, n) << pos(QStringLiteral("对象%1").arg(n), AsmRole::Object, n);
+    }
+    CHECK(asmPairPoint(f, -1, AsmRole::Target) == kAsmMaxPoints);
+}
+
+// ============================================================================
+// 20261013 ZJH Q9c-T2 料的点号伴与审计文字（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §2）
+// ============================================================================
+
+TEST_CASE("Q9c-T2 asmPairPoint for parts gives the first unused Mark number; part rows never count as target / object points") {
+    auto pos = [](const QString& strName, AsmRole eRole, int nPoint) {
+        AsmPosition p;
+        p.strName = strName;
+        p.strCamera = QStringLiteral("相机1");
+        p.eRole = eRole;
+        p.nPoint = nPoint;
+        return p;
+    };
+    AssemblyDef d;   // 20261013 ZJH 点 1 配齐 + 料 2（序号 2）
+    d.vecPositions = {pos(QStringLiteral("目标1"), AsmRole::Target, 1), pos(QStringLiteral("对象1"), AsmRole::Object, 1), pos(QStringLiteral("料2"), AsmRole::Part, 2)};
+    CHECK(asmPairPoint(d, -1, AsmRole::Part) == 1);     // 20261013 ZJH 序号 1 没用
+    CHECK(asmPairPoint(d, -1, AsmRole::Target) == 2);   // 20261013 ZJH 料的序号 2 不算点号：新的一点是 2（原来按最大点号算成 3）
+    d.vecPositions << pos(QStringLiteral("料1"), AsmRole::Part, 1);
+    CHECK(asmPairPoint(d, -1, AsmRole::Part) == 2);     // 20261013 ZJH 两个都用了：给 2（校验点名重了）
+    CHECK(asmPairPoint(d, 2, AsmRole::Part) == 2);      // 20261013 ZJH 正在换的就是料 2 那一行：它不算
+    AssemblyDef e;
+    e.vecPositions = {pos(QStringLiteral("料1"), AsmRole::Part, 1)};
+    CHECK(asmPairPoint(e, -1, AsmRole::Object) == 1);   // 20261013 ZJH 表里只有料：还没有点
+}
+
+TEST_CASE("Q9c-T2 the position-table audit writes a part row as name(camera,料,MarkN)") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    wiz.sections.bPick = true;   // 20261013 ZJH 加拾取段与一个料
+    AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = wiz.vecPositions.first().strCamera;
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    wiz.vecPositions << part;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("料1(") + part.strCamera + QStringLiteral(",料,Mark1)")) >= 1);
+}
+
+// ============================================================================
+// 20261013 ZJH Q9c-T6 模板芯片与改设置（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、§7）
+// ============================================================================
+
+TEST_CASE("Q9c-T6 template choices are all selectable; the template text names the core and what is stacked on it") {
+    const QVector<AsmChoice> vec = asmTemplateChoices();
+    REQUIRE(vec.size() == 4);
+    for (const QString& strId : {QStringLiteral("guide"), QStringLiteral("place"), QStringLiteral("pick"), QStringLiteral("recheck")}) {
+        INFO(strId.toStdString());
+        CHECK(choiceOf(vec, strId).bAvailable);
+    }
+    AssemblyDef d;   // 20261013 ZJH 缺省：引导对位 + 复检
+    CHECK(asmTemplateText(d) == QStringLiteral("引导对位 + 复检"));
+    d.sections.bRecheck = false;
+    CHECK(asmTemplateText(d) == QStringLiteral("引导对位"));
+    d.strTemplate = kAsmTemplatePlace;
+    d.sections.bPick = true;
+    d.sections.bRecheck = true;
+    CHECK(asmTemplateText(d) == QStringLiteral("贴装 + 拾取 + 复检"));
+    d.strTemplate = kAsmTemplatePick;   // 20261013 ZJH 只拾取：复检开关不作数
+    CHECK(asmTemplateText(d) == QStringLiteral("只拾取"));   // 20261013 ZJH Q9c 评审 B-M7：与设计、术语、芯片同一个叫法
+}
+
+TEST_CASE("Q9c-T6 settings from the wizard: the template and the pick section are merged (place drops the loop, pick adds the pick section); sameAssemblySettings sees both; the audit names the template") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    CHECK(sameAssemblySettings(wiz, wiz));
+    AssemblyDef place = wiz;   // 20261013 ZJH 只换模板
+    place.strTemplate = kAsmTemplatePlace;
+    CHECK_FALSE(sameAssemblySettings(wiz, place));
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), place, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.strTemplate == kAsmTemplatePlace);
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kLoop) == nullptr);   // 20261013 ZJH 贴装不生成闭环段
+    const QStringList lstAudit = {audit.last(QStringLiteral("装配工位设置/装配1"))};
+    CHECK(lstAudit.at(0).contains(QStringLiteral("模板 place")));
+    CHECK(lstAudit.at(0).contains(QStringLiteral("闭环段 不生成")));
+    AssemblyDef pick = got;   // 20261013 ZJH 只开拾取段（加一个料）
+    pick.sections.bPick = true;
+    AsmPosition part;
+    part.strName = QStringLiteral("料1");
+    part.strCamera = QStringLiteral("相机2");
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    pick.vecPositions << part;
+    CHECK_FALSE(sameAssemblySettings(got, pick));
+    AssemblyDef pickOnlySwitch = pick;   // 20261013 ZJH 拾取段开关单独一项也比得出
+    pickOnlySwitch.vecPositions = got.vecPositions;
+    CHECK_FALSE(sameAssemblySettings(got, pickOnlySwitch));
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), pick, &chg, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("装配1"))->flow.node(trunk::kPickSolve) != nullptr);
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("拾取段 生成")));
+}
+
+// 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R8）：向导改相机同步——开 IO 硬触发同步后位置工位与记录工位一律硬触发同步、带同一组同步线；
+// 关掉回软触发、同步线的设置清掉；「设置相同」认得出同步的改动
+TEST_CASE("Q10a-T4 wizard settings switch the camera sync: position and record stations follow (hardware sync with the line, then back to software)") {
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmSlot slot;   // 20261013 ZJH 挂一个只记录卡槽：有一个记录工位
+    slot.strName = QStringLiteral("读码");
+    slot.nStage = 1;
+    slot.strPosition = QStringLiteral("对象1");
+    slot.strToolType = QStringLiteral("DataCode");
+    slot.eMode = AsmSlotMode::Record;
+    AsmSlotChange slotChg;
+    REQUIRE_MESSAGE(applySlotTable(&sol, QStringLiteral("装配1"), {slot}, &slotChg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &wiz, &strErr));
+    AssemblyDef on = wiz;
+    on.sync.bIo = true;
+    on.sync.strDevice = QStringLiteral("IO1");
+    on.sync.nLine = 2;
+    on.sync.nPulseMs = 9;
+    CHECK_FALSE(sameAssemblySettings(wiz, on));
+    // 20261014 ZJH Q10a 评审 B-I2：软触发时草稿留着的同步线不算改动（来回切一下不整份重装）
+    AssemblyDef softResidue = wiz;
+    softResidue.sync.strDevice = QStringLiteral("IO1");
+    softResidue.sync.nLine = 3;
+    CHECK(sameAssemblySettings(wiz, softResidue));
+    CreateAuditCapture audit;   // 20261014 ZJH Q10a 评审 A-I5：只切相机同步也记审计
+    AsmTableChange chg;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), on, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("相机同步 IO 硬触发同步(IO1 输出2 9ms)")));
+    int nOwned = 0;   // 20261013 ZJH 装配1 名下的位置工位 + 记录工位
+    for (const StationDef& st : sol.stations) {
+        if (st.extra.value(QStringLiteral("assemblyOwner")).toString() != QStringLiteral("装配1")
+            && st.extra.value(QStringLiteral("assemblyRecordOwner")).toString() != QStringLiteral("装配1")) continue;   // 20261013 ZJH 位置工位 / 记录工位
+        ++nOwned;
+        INFO(st.strName.toStdString());
+        CHECK(st.trigger == quartz::vision::TriggerMode::HwSync);
+        CHECK(st.strSyncDevice == QStringLiteral("IO1"));
+        CHECK(st.nSyncLine == 2);
+        CHECK(st.nSyncPulseMs == 9);
+    }
+    CHECK(nOwned == 3);   // 20261013 ZJH 两个位置工位 + 一个记录工位
+    AssemblyDef off = on;
+    off.sync = AsmSyncDef();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), off, &chg, &strErr), strErr.toStdString());
+    for (const StationDef& st : sol.stations) {
+        if (st.extra.value(QStringLiteral("assemblyOwner")).toString() != QStringLiteral("装配1")
+            && st.extra.value(QStringLiteral("assemblyRecordOwner")).toString() != QStringLiteral("装配1")) continue;   // 20261013 ZJH 位置工位 / 记录工位
+        INFO(st.strName.toStdString());
+        CHECK(st.trigger == quartz::vision::TriggerMode::Software);
+        CHECK(st.strSyncDevice.isEmpty());
+    }
+}
+
+// 20261014 ZJH Q10c 评审 B-S1：向导改采集序列——合并进方案、「设置相同」认得出、审计点名；同一次提交改回基本并切硬触发同步能过；
+// 关掉的工段留下的序列不挡硬触发同步（只核现有阶段）
+TEST_CASE("Q10c review B-S1 wizard settings carry the acquisition sequences: merged, compared, audited; back to basic with hardware sync passes; a closed section's sequence does not block") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withSeq = wiz;                                               // 20261014 ZJH 拍目标、复检用序列
+    withSeq.mapAcqSequences.insert(static_cast<int>(AsmShot::Target), QStringLiteral("双曝光"));
+    withSeq.mapAcqSequences.insert(static_cast<int>(AsmShot::Recheck), QStringLiteral("复检光"));
+    CHECK_FALSE(sameAssemblySettings(wiz, withSeq));                         // 20261014 ZJH 只改序列也算改了
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withSeq, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.acqSequenceOf(AsmShot::Target) == QStringLiteral("双曝光"));   // 20261014 ZJH 进了方案
+    CHECK(got.acqSequenceOf(AsmShot::Recheck) == QStringLiteral("复检光"));
+    CHECK(sameAssemblySettings(got, withSeq));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("采集序列 target=双曝光 recheck=复检光")));
+
+    AssemblyDef closed = got;                                                // 20261014 ZJH 关掉复检段：复检的序列留在定义里，但不算现有阶段
+    closed.sections.bRecheck = false;
+    closed.mapAcqSequences.remove(static_cast<int>(AsmShot::Target));        // 20261014 ZJH 拍目标改回基本
+    closed.sync.bIo = true;                                                  // 20261014 ZJH 同一次提交切硬触发同步
+    closed.sync.strDevice = QStringLiteral("IO1");
+    CHECK(closed.liveAcqSequences().isEmpty());
+    REQUIRE_MESSAGE(closed.validate(&strErr), strErr.toStdString());        // 20261014 ZJH 关掉的工段留下的那一项不挡
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), closed, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.sync.bIo);
+    CHECK(got.acqSequenceOf(AsmShot::Target).isEmpty());
+    CHECK(got.acqSequenceOf(AsmShot::Recheck) == QStringLiteral("复检光"));   // 20261014 ZJH 留着（复检段再开时还在）
+    AssemblyDef reopened = got;                                              // 20261014 ZJH 再开复检段：那一项回到现有阶段，硬触发同步下拒
+    reopened.sections.bRecheck = true;
+    CHECK_FALSE(reopened.validate(&strErr));
+    CHECK(strErr.contains(QStringLiteral("复检光")));
+}
+
+// 20261014 ZJH Q11a-T5（设计 §6）：运动输出目录有周期交换（要字读写通道）；改设置把周期交换的映射带进方案、只改映射也算改了、审计文字带映射
+TEST_CASE("Q11a-T5 motion choices list cyclic exchange (needs a word channel); settings carry the cyclic map: merged, compared only for kind cyclic, audited") {
+    QVector<AsmChoice> vec = asmMotionChoices(true, false, false);
+    const AsmChoice* pCyc = nullptr;
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("cyclic")) pCyc = &c;
+    }
+    REQUIRE(pCyc != nullptr);
+    CHECK(pCyc->bAvailable);
+    vec = asmMotionChoices(false, true, true);                            // 20261014 ZJH 没有字读写通道：灰
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("cyclic")) CHECK_FALSE(c.bAvailable);
+    }
+    AssemblyDef a;
+    a.motion.eKind = AsmMotionKind::Cyclic;
+    a.motion.strChannel = QStringLiteral("gw");
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.motion.cyclic.eOrder = AsmWordOrder::HighFirst;                     // 20261014 ZJH 只改映射
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.motion.eKind = AsmMotionKind::Plc;                                  // 20261014 ZJH 不走周期交换时映射不算
+    b.motion.eKind = AsmMotionKind::Plc;
+    CHECK(sameAssemblySettings(a, b));
+    // 20261014 ZJH 改设置：映射进方案、审计带映射
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withCyc = wiz;
+    withCyc.motion.eKind = AsmMotionKind::Cyclic;
+    withCyc.motion.strChannel = QStringLiteral("gw");
+    withCyc.motion.cyclic.nOutBase = 300;
+    withCyc.motion.cyclic.nInBase = 320;
+    withCyc.motion.cyclic.eFormat = AsmWordFormat::I32k;
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withCyc, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Cyclic);
+    CHECK(got.motion.cyclic == withCyc.motion.cyclic);                    // 20261014 ZJH 映射进了方案
+    CHECK(sameAssemblySettings(got, withCyc));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("周期交换(gw：输出 300 输入 320 i32k lowFirst)")));
+}
+
+// 20261014 ZJH Q11b-T4（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §5）：运动输出目录列「运动插件（厂商驱动）」——
+// 方案里有运动设备才能选（灰着的原因点名 motion.devices）；改设置合并运动设备、只在走运动插件时比、审计带设备与实际用的轴
+TEST_CASE("Q11b-T4 motion choices list the motion plugin (needs a motion device, the reason names motion.devices); settings carry the device: merged, compared only for kind plugin, audited with the axes") {
+    QVector<AsmChoice> vec = asmMotionChoices(true, false, false, true);
+    const AsmChoice* pPl = nullptr;
+    for (const AsmChoice& c : vec) {
+        if (c.strId == QStringLiteral("plugin")) pPl = &c;
+    }
+    REQUIRE(pPl != nullptr);
+    CHECK(pPl->bAvailable);
+    CHECK(pPl->strLabel.contains(QStringLiteral("运动插件")));
+    vec = asmMotionChoices(true, true, true, false);                      // 20261014 ZJH 方案里没有运动设备：灰
+    for (const AsmChoice& c : vec) {
+        if (c.strId != QStringLiteral("plugin")) continue;
+        CHECK_FALSE(c.bAvailable);
+        CHECK(c.strWhyNot.contains(QStringLiteral("motion.devices")));
+    }
+    AssemblyDef a;
+    a.motion.eKind = AsmMotionKind::Plugin;
+    a.motion.strDevice = QStringLiteral("M1");
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.motion.strDevice = QStringLiteral("M2");                            // 20261014 ZJH 只改设备
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    a.motion.eKind = AsmMotionKind::Plc;                                  // 20261014 ZJH 不走运动插件时设备不算
+    b.motion.eKind = AsmMotionKind::Plc;
+    CHECK(sameAssemblySettings(a, b));
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    AssemblyDef withPl = wiz;
+    withPl.motion.eKind = AsmMotionKind::Plugin;
+    withPl.motion.strDevice = QStringLiteral("M1");
+    AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), withPl, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Plugin);
+    CHECK(got.motion.strDevice == QStringLiteral("M1"));                  // 20261014 ZJH 设备进了方案
+    CHECK(sameAssemblySettings(got, withPl));
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("运动插件(M1：轴 0,1,2)")));
+}
+
+// 20261014 ZJH Q11b 评审 A-S3 / B-I4：方案里配了轴映射 {3,0,1}（JSON 里改的，向导不管）——向导改设置不动它；切到仿真生效、再切回运动插件生效，
+// 映射照样是 {3,0,1}（原来切一下就静默回到 0..n−1，改动错的轴）；审计带实际用的轴
+TEST_CASE("Q11b review A-S3 / B-I4 wizard settings keep the solution's axis map: switching the motion output to sim and back to the plugin leaves motion.axisMap as configured; the audit names the axes") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    AssemblyDef wiz = createForSettings(&sol);
+    {
+        AssemblyDef cur;                                                  // 20261014 ZJH 方案里现行的定义：插件 + 轴映射 {3,0,1}
+        REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &cur, nullptr));
+        cur.motion.eKind = AsmMotionKind::Plugin;
+        cur.motion.strDevice = QStringLiteral("M1");
+        cur.motion.vecAxisMap = {3, 0, 1};
+        storeAssemblyDef(sol.station(QStringLiteral("装配1")), cur);
+    }
+    AsmTableChange chg;
+    QString strErr;
+    AssemblyDef toSim = wiz;                                               // 20261014 ZJH 向导：切到仿真（向导的草稿里没有轴映射）
+    toSim.motion.eKind = AsmMotionKind::Sim;
+    toSim.motion.vecAxisMap.clear();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), toSim, &chg, &strErr), strErr.toStdString());
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Sim);
+    CHECK(got.motion.vecAxisMap == QVector<int>{3, 0, 1});                 // 20261014 ZJH 切走了也留着
+    AssemblyDef back = wiz;                                                // 20261014 ZJH 再切回运动插件（草稿里照样没有映射）
+    back.motion.eKind = AsmMotionKind::Plugin;
+    back.motion.strDevice = QStringLiteral("M1");
+    back.motion.vecAxisMap.clear();
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), back, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, nullptr));
+    CHECK(got.motion.eKind == AsmMotionKind::Plugin);
+    CHECK(got.motion.strDevice == QStringLiteral("M1"));
+    CHECK(got.motion.vecAxisMap == QVector<int>{3, 0, 1});                 // 20261014 ZJH 没回到 0 / 1 / 2
+    CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("运动插件(M1：轴 3,0,1)")));
 }
