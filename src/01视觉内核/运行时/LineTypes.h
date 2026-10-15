@@ -73,13 +73,18 @@ inline constexpr quint32 kUnknownCommand = 0x2401;   // 20261015 ZJH 命令码�
 inline constexpr quint32 kNotExecutable = 0x2402;    // 20261015 ZJH 当前状态不能执行这条命令（MERLIC BadNotExecutable）
 inline constexpr quint32 kFrontendAccess = 0x2403;   // 20261015 ZJH 界面已接管，PLC 命令不执行
 inline constexpr quint32 kBusy = 0x2404;             // 20261015 ZJH 忙：另一个生命周期动作在进行
-inline constexpr quint32 kNotSupported = 0x2405;     // 20261015 ZJH 本版不支持（Q13a：2 / 3 / 4 / 10）
+inline constexpr quint32 kNotSupported = 0x2405;     // 20261015 ZJH 本版不支持（Q13b 起：4 / 10）
 inline constexpr quint32 kStaleCommand = 0x2406;     // 20261015 ZJH 遗留命令（控制块起来之前就在），没执行
 inline constexpr quint32 kRemoteControlled = 0x2407; // 20261015 ZJH 产线受 PLC 控制，本机界面没接管（只给界面看，不上 PLC）
 inline constexpr quint32 kStartFailed = 0x2110;      // 20261015 ZJH 启动失败
 inline constexpr quint32 kAssembleFailed = 0x2111;   // 20261015 ZJH 装配失败（开机 / 复位 / 重装）
 inline constexpr quint32 kStopTimeout = 0x4112;      // 20261015 ZJH 警告：优雅停止等不到在跑的动作，已按中止收尾（线已停）
 inline constexpr quint32 kNotRestored = 0x2120;      // 20261015 ZJH 换型后没能恢复运行
+// 20261015 ZJH Q13b：C = 2 方案·配方
+inline constexpr quint32 kRecipeUnknown = 0x2201;    // 20261015 ZJH 配方号不在方案库里（或没给配方号：B+1 = 0）
+inline constexpr quint32 kRecipeLoadFailed = 0x2202; // 20261015 ZJH 配方读不进 / 合成不了 / 预检不过（线没停，原配方照旧）
+inline constexpr quint32 kRecipeSaveFailed = 0x2203; // 20261015 ZJH 当前配方有未存改动，存盘失败（没换）
+inline constexpr quint32 kRecipeOnSlave = 0x2205;    // 20261015 ZJH 从机不收准备 / 卸载配方（配方由主机下发）
 }   // namespace linecode
 
 // 20261015 ZJH 状态位字（设计 §4.2 B+12）：PLC 不用解 MERLIC 的位编码就能判运行 / 出错 / 接管

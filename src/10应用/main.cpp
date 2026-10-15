@@ -431,9 +431,26 @@ int main(int argc, char* argv[]) {
     quartz::app::AssemblyAssembler asmAsm(pAsmDir);
     s_pAsmAsm = &asmAsm;
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
+    // 20261015 ZJH Q13b-T4：中间插进缺省配方与上次配方（本机 config/recipes.json）：--solution → 缺省配方 → 上次配方 → recipes/default.json → 内建缺省
     quartz::vision::Solution solution;
-    const QString strSolutionPath = !opt.strSolution.isEmpty() ? opt.strSolution
-                                  : (QFile::exists(quartz::vision::Solution::defaultPath()) ? quartz::vision::Solution::defaultPath() : QString());
+    const QString strRecipeStartupStore = quartz::foundation::Paths::config() + QStringLiteral("/recipes.json");   // 20261015 ZJH 缺省 / 上次配方
+    quartz::vision::RecipeStartup recipeStartup;   // 20261015 ZJH 本机配方配置（缺省 / 上次 / 号归属）
+    {
+        QString strStErr;   // 20261015 ZJH 读 / 写不了的原因
+        if (!quartz::vision::readRecipeStartup(strRecipeStartupStore, &recipeStartup, &strStErr)) {   // 20261015 ZJH 读不了
+            QZ_LOGW("配方", QStringLiteral("缺省 / 上次配方的配置读不了，按没设处理：%1").arg(strStErr));   // 20261015 ZJH 留痕
+        }
+    }
+    QStringList lstStartupSkipped;   // 20261015 ZJH Q13b 评审 A-M7：缺省 / 上次配方里点名的文件不认的原因（进日志）
+    QString strBootCandidate = !opt.strSolution.isEmpty() ? opt.strSolution   // 20261015 ZJH 开机候选：--solution 优先
+                             : quartz::vision::resolveStartupRecipe(quartz::foundation::Paths::recipes(), recipeStartup, &lstStartupSkipped);   // 20261015 ZJH 其次缺省 → 上次
+    for (const QString& strSkip : lstStartupSkipped) QZ_LOGW("配方", QStringLiteral("开机配方候选不认：%1").arg(strSkip));   // 20261015 ZJH 不认的候选逐条留痕
+    if (strBootCandidate.isEmpty() && QFile::exists(quartz::vision::Solution::defaultPath())) strBootCandidate = quartz::vision::Solution::defaultPath();   // 20261015 ZJH 再其次 recipes/default.json
+    // 20261015 ZJH Q13b-T4：开机配方装不上时**不再退出**（原来弹框、退出码 6，控制块都还没起）：退回空方案、产线进出错态、报警——
+    // PLC 复位后可以准备另一份。不退回内建演示方案：生产线上跑错方案比停着危险。文件在、但装不上时也**不往下一个候选退**（悄悄换一份就是跑错配方）
+    QString strBootProblem;
+    QJsonObject bootLinkForRole;   // 20261015 ZJH Q13b 评审 A-M8：装不上时从候选文件里看一眼的 link 段（认「本机是不是从机」）
+    QString strSolutionPath = strBootCandidate;   // 20261015 ZJH 开机装的那份（装不上清空）
     if (!strSolutionPath.isEmpty()) {
         // 20260922 ZJH **启动这条路也要认配方**（配方层，用户 09-22）。一开始只把装载器接在换型上，
         // 结果 `--headless --solution 某配方.recipe.json` 装出一个 stations=0 的空壳——
@@ -442,10 +459,16 @@ int main(int argc, char* argv[]) {
         QStringList lstWarn;
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
         if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
-            QMessageBox::critical(nullptr, QStringLiteral("Quartz"), QCoreApplication::translate("quartz::app::main", "方案加载失败：%1").arg(strErr));
-            persist.stop();   // 20260927 ZJH ① 先停出口再关日志（修订 v2 R15）
-            shutdownFoundation();
-            return 6;
+            strBootProblem = QCoreApplication::translate("quartz::app::main", "开机配方「%1」装不上：%2").arg(QFileInfo(strSolutionPath).fileName(), strErr);   // 20261015 ZJH 报给运行时与提示框的原因
+            QZ_LOGE("main", QStringLiteral("开机配方装不上，退回空方案、产线进出错态（不退出）：%1").arg(strErr));   // 20261015 ZJH 留痕
+            // 20261015 ZJH Q13b 评审 A-M8：先看一眼候选文件里的 link 段——退回的空方案没有它，从机会被当成单机（给出换型入口、收 PLC 准备配方）
+            bootLinkForRole = quartz::vision::peekSolutionLink(strSolutionPath, strFlowDir);
+            // 20261015 ZJH 空方案的名字上顶栏方案 chip（方案库为空时）：要翻译（B-M15）
+            solution = quartz::vision::Solution::makeEmpty(QCoreApplication::translate("quartz::app::main", "（开机配方装不上）"));
+            // 20261015 ZJH Q13b 评审 A-C2 / B-I2：打上「临时空方案」标记——它一律不存盘（存盘目标会落到 recipes/default.json，那里很可能是一份好配方）
+            quartz::vision::markBootFallback(solution);
+            strSolutionPath.clear();   // 20261015 ZJH 当前不是那份（号 0）
+            lstWarn.clear();   // 20261015 ZJH 退回空方案：告警作废
         }
         // 20260922 ZJH 告警不拦启动（流程加了节点、配方里有已删节点都不该开不了机），但必须留痕
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
@@ -917,7 +940,23 @@ int main(int argc, char* argv[]) {
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线控制"),
                           QCoreApplication::translate("quartz::app::main", "PLC 未连接（产线控制块）"));
     });
-    if (!lineRt.boot(bAutoStart, &strErr)) {
+    // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：一条外部命令没做成、产线没进出错态（PLC 准备配方失败、原配方照旧 / 已回滚）——进报警台账（警告），现场看得到
+    QObject::connect(&lineRt, &quartz::vision::LineRuntime::warningRaised, &alarmCenter, [&alarmCenter](const QString& strWhy) {
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线"), strWhy);   // 20261015 ZJH 报警台账：警告
+    });
+    if (!strBootProblem.isEmpty()) {   // 20261015 ZJH 开机配方装不上
+        // 20261015 ZJH Q13b-T4：开机配方装不上——装上空方案、直接进出错态（来源开机）、报警、窗口起来后提示一次。
+        // Q13b 评审 A-M2：一步进出错（bootIntoError），PLC 读不到中间那一拍「未装配、不忙、没错」
+        lineRt.bootIntoError(strBootProblem, quartz::vision::linecode::kRecipeLoadFailed);
+        QTimer::singleShot(0, &window, [&window, strBootProblem] {   // 20261015 ZJH 窗口起来之后提示一次
+            // 20261015 ZJH Q13b 评审 B-M4：复位只会把空方案再装一遍（复位按内存里的方案装）——要回来得换到那份配方
+            auto* pBox = new QMessageBox(QMessageBox::Warning, QStringLiteral("Quartz"),
+                                         QCoreApplication::translate("quartz::app::main", "%1\n\n已退回临时空方案（不存盘），产线进入「出错」。修好配方后在顶栏换到它；PLC 要先复位、再准备配方。").arg(strBootProblem),   // 20261015 ZJH 提示正文：怎么回来
+                                         QMessageBox::Ok, &window);   // 20261015 ZJH （续上一行）
+            pBox->setAttribute(Qt::WA_DeleteOnClose);   // 20261015 ZJH 关了就删
+            pBox->open();                               // 20261015 ZJH 窗口模态、不阻塞
+        });
+    } else if (!lineRt.boot(bAutoStart, &strErr)) {   // 20261015 ZJH 正常开机；装配 / 启动失败
         QZ_LOGE("main", QStringLiteral("开机装配 / 启动失败，产线进出错态（不退出）：%1").arg(strErr));
         // 20261015 ZJH 窗口起来之后提示一次（非模态：不挡开机，也不挡事件循环里的远程命令）
         QTimer::singleShot(0, &window, [&window, strErr] {
@@ -2227,6 +2266,7 @@ int main(int argc, char* argv[]) {
     // 装配那一步复用 assembleOnly 而不是只调 assembler.build()：build 之后还有 bindSolution/setPublisher/
     // setCameraLinkCallback 三跳，漏掉任何一跳换型之后界面就收不到记录了（那五步的相对顺序见该函数头注）
     quartz::vision::RecipeManager recipeMgr(solution, strSolutionPath);
+    recipeMgr.setStartupStore(strRecipeStartupStore);   // 20261015 ZJH Q13b-T4：换型成功记「上次配方」；配方管理里设缺省
     // 20260925 ZJH B2（Ruling B2）：编辑器改节点名之前，点名同一流程的其它配方里谁存着这个节点的参数。
     // 现扫一遍目录（改名是低频动作，几十毫秒不碍事；清单若是开机时那份，期间新增的配方会漏掉）
     editor.setRecipesHoldingNodeFn([&recipeMgr, &registry](const QString& strStation, const QString& strNode) {
@@ -2257,7 +2297,25 @@ int main(int argc, char* argv[]) {
         return quartz::vision::saveSolutionFile(solution, strSavePath,
                                                 quartz::vision::flowDirOf(quartz::foundation::Paths::recipes()), pErr);
     };
-    recipeMgr.setSaver([fnSaveSolutionTo, &recipeMgr](QString* pErr) { return fnSaveSolutionTo(recipeMgr.currentPath(), pErr); });
+    recipeMgr.setSaver([fnSaveSolutionTo, &recipeMgr, &solution](QString* pErr) {   // 20261015 ZJH 换型前「脏则存」
+        // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存——它不是哪一份配方，改动没有可存的地方（存盘会盖掉 recipes/default.json）；
+        // 算「没有可存的」而不是失败：不然 PLC 准备另一份会因为「存不下」回 0x2203、永远换不走
+        if (quartz::vision::isBootFallback(solution)) {
+            if (solution.isDirty()) QZ_LOGW("配方", QStringLiteral("换型：当前是开机退回的临时空方案，它上面的改动不存（丢弃）"));   // 20261015 ZJH 有改动：留痕说丢弃
+            return true;   // 20261015 ZJH 成功
+        }
+        return fnSaveSolutionTo(recipeMgr.currentPath(), pErr);   // 20261015 ZJH 存回当前这一份
+    });
+    // 20261015 ZJH Q13b-T2：换型预检（读进合成之后、停线之前；纯检查）——触发工位成环 / 目标不对、方案通道与产线控制块抢同一个口。
+    // 不过就不停线、不换（原来要停了线、装配时才炸，再回滚起来）
+    recipeMgr.setPrecheck([&lineCtl](const quartz::vision::Solution& next, QString* pErr) {
+        const QString strTrig = next.stationTriggerProblem();   // 20261015 ZJH 触发工位成环 / 目标不对
+        if (!strTrig.isEmpty()) {   // 20261015 ZJH 有问题
+            if (pErr) *pErr = strTrig;   // 20261015 ZJH 写原因（调用方要看）
+            return false;   // 20261015 ZJH 失败（原因已写进出参）
+        }
+        return lineCtl.checkCommConflict(next.comm, pErr);   // 20261015 ZJH 方案通道与产线控制块抢同一个口
+    });
     {
         // 20261006 ZJH 评审 m8：对位接线声明在 recipeMgr 之前（比它活得久）——捕 QPointer，管理器没了退回启动路径（同 RunWindow::closeEvent）
         QPointer<quartz::vision::RecipeManager> pMgrForAlign(&recipeMgr);
@@ -2272,7 +2330,10 @@ int main(int argc, char* argv[]) {
     // 20261015 ZJH Q13a-T4：控制块报的当前配方号现问换型管理器（QPointer：管理器比控制服务先死，之后问不到就报 0）；换型完成推一次
     {
         const QPointer<quartz::vision::RecipeManager> pMgrForCtl(&recipeMgr);
-        lineCtl.setRecipeNoFn([pMgrForCtl] { return pMgrForCtl ? static_cast<qint32>(pMgrForCtl->currentRecipeNo()) : 0; });
+        // 20261015 ZJH Q13b-T3：报「已准备的配方号」——卸载态报 0
+        lineCtl.setRecipeNoFn([&lineRt] { return static_cast<qint32>(lineRt.preparedRecipeNo()); });
+        lineCtl.setRecipeCountFn([pMgrForCtl] { return pMgrForCtl ? static_cast<qint32>(pMgrForCtl->recipeCount()) : 0; });   // 20261015 ZJH Q13b-T1
+        QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::catalogChanged, &lineCtl, [&lineCtl] { lineCtl.pushStatus(); });   // 20261015 ZJH 扫描后推一次（配方数）
     }
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &lineCtl, [&lineCtl] { lineCtl.pushStatus(); });
     // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
@@ -2283,12 +2344,16 @@ int main(int argc, char* argv[]) {
     // 用户 09-22 要的「从机也要用配方切换」不是这个意思——那是**主机下发、从机跟随**
     // （见上面 recipeChanged 里的 pushFlowToSlaves），从机自己不该有这个按钮。
     // 判据直接读方案的 link.role，与 LinkAssembler::build 用的是同一份配置、同一个解析函数
-    const bool bIsSlave = [&solution] {
+    // 20261015 ZJH Q13b 评审 A-M8：开机配方装不上时方案是退回的空方案（没有 link 段）——角色按候选文件里看到的 link 段认，从机仍是从机
+    const QJsonObject linkForRole = strBootProblem.isEmpty() ? solution.link : bootLinkForRole;
+    const bool bIsSlave = [&linkForRole] {   // 20261015 ZJH 本机是不是从机
         quartz::link::LinkConfig cfg;
         QString strCfgErr;
-        if (!quartz::link::LinkConfig::fromJson(solution.link, &cfg, &strCfgErr)) return false;   // 配置坏了当单机，不多一道故障
+        if (!quartz::link::LinkConfig::fromJson(linkForRole, &cfg, &strCfgErr)) return false;   // 配置坏了当单机，不多一道故障
         return cfg.role == quartz::link::LinkRole::Slave;
     }();
+    // 20261015 ZJH Q13b-T3：从机的控制块收到准备 / 卸载配方回 0x2205（从机没有方案库，配方由主机下发）
+    lineRt.setRecipeCommandsAvailable(!bIsSlave, QCoreApplication::translate("quartz::app::main", "本机是从机：配方由主机下发，不收准备 / 卸载配方"));
     if (bIsSlave) {
         QZ_LOGI("换型", QStringLiteral("本机是从机，按架构 §8.2 不提供换型入口——配方由主机下发"));
     } else {

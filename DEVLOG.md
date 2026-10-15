@@ -2,6 +2,24 @@
 
 ## [2026-10-15]
 
+### 11:56 - Q13b 变异、闸门与本地提交
+- **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 54 处（方案库 16、配方管理 10、配方文档 3、运行时 16、主从 1、界面 4、组合根源码规则 3）：53 处判红、1 处存活。存活的是顶栏方案下拉「当前方案不在方案库」时那句 setCurrentIndex(-1)——等价变异：构造时设了占位字，有占位字时 QComboBox 往空表加项不自动选第 0 项，clear() 已把当前项清成 -1，那句是死代码；删掉，说明挪到占位字那行（它承重），补一处变异（去掉占位字）判红。收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3761 / 3761（10 跳过）；i18n 已译 8074 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。取舍记录 §1 补评审、变异与闸门；HANDOFF 加 Q13b 一节（下一步 Q13c 开放参数与结果：设计、计划、ADR 0029 与方案接口纯逻辑已起草，还没进构建）。本地提交，不推送
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
+### 10:50 - Q13b 整分支评审修正
+- **修改文件**: `src/01视觉内核/RecipeCatalog.{h,cpp}`, `src/01视觉内核/RecipeManager.{h,cpp}`, `src/01视觉内核/RecipeDoc.{h,cpp}`, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/TopBar.cpp`, `src/tests/TestRecipeCatalog.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineStateView.cpp`, `src/tests/TestLinkAssembler.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/reference/line-control-block.md`, `docs/adr/0028-recipe-numbers-pinned-and-plc-prepare-recipe.md`, `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`, `docs/superpowers/plans/2026-10-15-q13b-recipes.md`, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员（A 正确性：严重 2 / 重要 3 / 次要 11 / 疑点 4；B 规格与用例：严重 1 / 重要 6 / 次要 17 / 疑点 7 / 变异推演 61）全部修掉或写成取舍（取舍记录 §3）。撞号（两人都报的严重）：原来按文件名先到先得、把降级那份的新号写死——资源管理器拷出的「X - 副本.json」排在原件前面，拷贝抢走原件的号；改成按本机号归属记录（config/recipes.json 的 owners）认原件，撞号的用临时号、不写文件、PLC 换不到、每次扫描都报，配方管理加「重新分号」，删掉的号不再分给新文件。开机配方装不上退回的空方案打「临时空方案」标记，一律不存盘（原来会落到 recipes/default.json 盖掉好配方），换型前存盘跳过它；开机一步进出错（不再先发一拍未装配）。卸载态里准备别的号失败仍是卸载态（回滚只换内容不装）；出错清卸载标记；停机态 B+18 报 0；欠给从机的流程推送挪到链路装配器这一层（跨重装不丢）。入口：从机 / 没接管理器先于状态判；号不认识先重扫一次方案库；没动产线的拒绝只记日志；PLC 准备没成又没进出错态时进报警台账（警告）。其余：配置读不了不回写、开机候选校验、角色按候选文件 link 认、坏 .recipe.json 报出来、固化审计记「系统」、更新版本的文件不改写、顶栏下拉不在库时不选、删除确认与开机提示文案。用例补 22 条（方案库、换型、运行时、卡片、链路、源码规则、控制服务端到端、界面场景缺省与不在库）；新增生产代码逐行注释补齐；译文补 27 条（8074 / 0 / 漏包 0）；参考文档、ADR 0028、CONTEXT、README、设计 §7、计划差异、取舍记录 §3 跟上
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
+### 09:38 - Q13b 配方编号与远程换型
+- **修改文件**: `src/01视觉内核/RecipeCatalog.{h,cpp}`, `src/01视觉内核/RecipeManager.{h,cpp}`, `src/01视觉内核/运行时/LineTypes.h`, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/10应用/LineControlService.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/运行画面/LineStateView.{h,cpp}`, `src/09界面/运行画面/TopBar.h`, `src/tests/TestRecipeCatalog.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestLineRuntime.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestLineControlService.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/reference/line-control-block.md`, `docs/adr/0028-recipe-numbers-pinned-and-plc-prepare-recipe.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q13b-recipes.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13b T1–T5（对标 MERLIC 26.03 的配方文件、缺省配方、OPC UA 准备 / 取消准备、MELSEC 配方字段）。方案库只认配方（`.recipe.json` 有 flow、整份方案有 stations 数组；界面布局 `.layout.json`、标定表 `.calib.json` 不再被编号），扫描时把自动分到的号写死进文件（写不进的那一份不进方案库、点名；写了记审计「配方编号固化」），配方数报在控制块 B+20..21。换型改成先读后停：存（脏时）→ 读配方、读流程、合成 → 预检（触发成环、方案通道与控制块抢口）→ 停 → 换 → 装 → 起；读不进 / 预检不过时线照常跑；「切换方案」挪到真正成功之后记，失败回滚记「换型失败（已回滚到 X / 未能回滚）」。PLC 命令 2（准备配方，带号）/ 3（卸载配方）接通：经产线运行时，只在未装配 / 就绪收；同号已就绪不重装、卸载 / 未装配按内存里的方案装、别的号经换型管理器换（停着换、换完停着）；卸载放掉相机、IO、通道进卸载态（B+18 报 0），卸载态里重装、欠装补做、主从推送都不装；换型出错随命令报（原因 2）、审计记在 PLC 头上；从机回 0x2205；新错误码 0x2201 / 0x2202 / 0x2203 / 0x2205。开机：本机 `config/recipes.json`（缺省 / 上次，存文件名），顺序 `--solution` → 缺省 → 上次 → `recipes/default.json` → 内建；开机配方装不上不再退出（退回空方案、出错 0x2202、非模态提示）。界面：配方管理「设为缺省 / 取消缺省」与「★ 缺省」标记；顶栏下拉跟远程换型按号重填；卸载态 chip「未装配（已卸载）」。自查补一处：开机那份老式整份方案在扫描写号之前读进内存，存盘整份重写会把刚写死的号抹掉——扫描后把号同步进内存。用例：方案库 / 换型 / 运行时 / 步骤 / 控制服务端到端 / 界面场景 recipes，旧口径 12 条按新口径改；配方用例 75 / 75。R5（配方覆盖采集序列）不做（配方存盘会改写共用流程文件）。i18n 已译 8055 / 未译 0 / 漏包 0
+- **关联功能**: Q13b 配方编号与远程换型（裁定 R1–R7，ADR 0028）
+
 ### 09:06 - Q13a 主从上线补推、变异与闸门
 - **修改文件**: `src/10应用/LinkAssembler.{h,cpp}`, `src/10应用/main.cpp`, `src/tests/TestLinkAssembler.cpp`, `src/tests/TestLineSteps.cpp`, `src/tests/TestLineControlBlock.cpp`, `src/tests/TestSourceRules.cpp`, `resources/i18n/quartz_en.ts`, `docs/adr/0027-line-runtime-and-machine-level-control-block.md`, `docs/superpowers/specs/2026-10-15-quartz-q13a-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

@@ -1376,3 +1376,21 @@ TEST_CASE("Q13a review A-C2: with an asynchronous flow apply the slave keeps rep
     CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
     rig.stop();
 }
+
+TEST_CASE("Q13b review A-I3: an owed flow push survives a release and a rebuild of the master link and goes out when the link comes online") {
+    // 20261015 ZJH 停着换型（链路没起）登记欠推 → 起线之前一次重装 / 释放（卸载、同号准备、复位、编辑器应用、启动前补欠装）→ 起线：
+    // 原来欠推挂在链路槽上、随 clearAll 一起没了，从机还跑旧流程、指纹不一致停线
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.bSlaveAcceptsFlows = true;
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    rig.start();
+    rig.linkMaster.stop();              // 20261015 ZJH 产线停着：链路没起
+    rig.linkMaster.requestFlowPush();   // 20261015 ZJH 停着换型之后登记（tick 从没认出过上线：记成欠推）
+    rig.linkMaster.release();           // 20261015 ZJH 起线之前的一次释放（卸载）
+    QString strErr;
+    REQUIRE_MESSAGE(rig.linkMaster.build(rig.m_solMaster, rig.asmbMaster, &strErr), strErr.toStdString());   // 20261015 ZJH 再装（准备 / 复位）
+    REQUIRE(rig.linkMaster.start(&strErr));   // 20261015 ZJH 起线
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nFlowsApplied.load() >= 1; }, 10000), "欠推随重装丢了：上线那一拍没有推");
+    rig.stop();
+}

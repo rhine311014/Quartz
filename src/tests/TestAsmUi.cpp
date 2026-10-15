@@ -100,6 +100,7 @@
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "LineRuntime.h"          // 20261015 ZJH Q13a-T5：产线运行时（场景 linectl）
+#include "RecipeManager.h"        // 20261015 ZJH Q13b：场景 recipes（远程换型后下拉跟着变）
 #include <QAbstractButton>        // 20261015 ZJH Q13a-T5：点模态框上的按钮
 #include <QMenu>                  // 20261015 ZJH Q13a 评审：看产线菜单里各项可不可点
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
@@ -117,6 +118,7 @@
 #include <HalconCpp.h>   // 20261011 ZJH Q2c-T9：参考图与当前帧
 #include <QApplication>
 #include <QComboBox>     // 20261011 ZJH Q2c-T9：图像来源下拉
+#include <QListWidget>   // 20261015 ZJH Q13b：配方管理的配方列表
 #include <QDir>          // 20261011 ZJH Q2c-T9：建资产目录
 #include <QFileInfo>
 #include <QTreeWidget>   // 20261011 ZJH Q2c-T9：模板清单
@@ -5631,6 +5633,86 @@ int scenarioLineCtl() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261015 ZJH Q13b 场景 recipes：运行画面接上换型管理器——下拉按「号 · 名」列出；换型管理器自己换了型（PLC 准备配方走的就是这条）
+// 之后下拉选中项跟上（原来 setSolutionName 按方案名找、下拉标签是「号 · 名」，永远找不到）
+int scenarioRecipes() {
+    auto* pRig = new AsmUiRig();   // 20261015 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    auto* pDir = new QTemporaryDir;   // 20261015 ZJH 方案目录（不释放：子进程 _Exit）
+    expect(pDir->isValid(), "temp recipe dir");
+    for (const QString& strName : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+        QFile f(pDir->path() + QLatin1Char('/') + strName + QStringLiteral(".json"));
+        if (!f.open(QIODevice::WriteOnly)) return 1;
+        f.write(QStringLiteral("{\"name\":\"%1\",\"stations\":[]}").arg(strName).toUtf8());
+    }
+    auto* pMgr = new qv::RecipeManager(pRig->sol, pDir->path() + QStringLiteral("/a.json"));   // 20261015 ZJH 不释放
+    pMgr->setLoader([](const QString& strPath, qv::Solution* pOut, QString*) {
+        *pOut = qv::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+        return true;
+    });
+    pMgr->setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    pRig->pWin->setRecipeManager(pMgr, pDir->path());
+    pump(150);
+    TopBar* pBar = pRig->pWin->findChild<TopBar*>();
+    expect(pBar != nullptr, "top bar exists");
+    if (!pBar) return 1;
+    QComboBox* pCombo = pBar->recipeCombo();
+    expect(pCombo->count() == 3, "three recipes listed", QString::number(pCombo->count()));
+    expect(pCombo->currentText().startsWith(QStringLiteral("1 ")), "the running recipe is selected", pCombo->currentText());
+    QString strErr;
+    expect(pMgr->switchTo(2, &strErr), "the manager switches to recipe 2 (as a PLC prepare does)", strErr);
+    pump(200);
+    expect(pCombo->currentText().startsWith(QStringLiteral("2 ")), "the combo follows a switch it did not start", pCombo->currentText());
+    expect(pCombo->count() == 3, "still three recipes listed");
+    // 20261015 ZJH Q13b 评审 B-M17：配方管理里选中 b 点「设为缺省」→ 那一项带「★ 缺省」、按钮变「取消缺省」，配置里记下 b.json
+    pMgr->setStartupStore(pDir->path() + QStringLiteral("/config/recipes.json"));
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261015 ZJH 配方管理只在调机态（设置已指到临时目录）
+    pump(100);
+    bool bSawStar = false;     // 20261015 ZJH 设缺省之后列表里那一项带 ★
+    bool bSawCancel = false;   // 20261015 ZJH 按钮变「取消缺省」
+    bool bSawDialog = false;   // 20261015 ZJH 对话框弹出来了
+    QTimer::singleShot(250, [&bSawStar, &bSawCancel, &bSawDialog] {
+        QWidget* pModal = QApplication::activeModalWidget();   // 20261015 ZJH 配方管理对话框
+        if (!pModal) return;
+        bSawDialog = true;
+        auto* pList = pModal->findChild<QListWidget*>();        // 20261015 ZJH 配方列表
+        QPushButton* pBtnDefault = nullptr;                      // 20261015 ZJH 「设为缺省」
+        QPushButton* pBtnClose = nullptr;                        // 20261015 ZJH 「关闭」
+        for (QPushButton* p : pModal->findChildren<QPushButton*>()) {
+            if (p->text() == QStringLiteral("设为缺省")) pBtnDefault = p;
+            if (p->text() == QStringLiteral("关闭")) pBtnClose = p;
+        }
+        if (pList && pBtnDefault && pList->count() >= 2) {
+            pList->setCurrentRow(1);                             // 20261015 ZJH 选中 b
+            pBtnDefault->click();
+            bSawStar = pList->item(1) && pList->item(1)->text().contains(QStringLiteral("★ 缺省"));
+            bSawCancel = pBtnDefault->text() == QStringLiteral("取消缺省");
+        }
+        if (pBtnClose) pBtnClose->click();
+    });
+    emit pBar->recipeManageClicked();   // 20261015 ZJH 打开配方管理（模态：定时器在里面点完再关）
+    pump(100);
+    expect(bSawDialog, "the recipe manager opened");
+    expect(bSawStar, "the recipe manager marks the default recipe with a star");
+    expect(bSawCancel, "the default button turns into clear-default for the default recipe");
+    expect(pMgr->defaultRecipeFile() == QStringLiteral("b.json"), "the default recipe is stored", pMgr->defaultRecipeFile());
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（方案目录外的一份）→ 下拉不选任何一项（原来自动选中第 0 项：显示乙、实际跑甲）
+    QDir().mkpath(pDir->path() + QStringLiteral("/outside"));
+    {
+        QFile f(pDir->path() + QStringLiteral("/outside/x.json"));
+        if (!f.open(QIODevice::WriteOnly)) return 1;
+        f.write("{\"name\":\"x\",\"stations\":[]}");
+    }
+    expect(pMgr->openPath(pDir->path() + QStringLiteral("/outside/x.json"), &strErr), "a solution outside the catalog opens", strErr);
+    pump(200);
+    expect(pCombo->currentIndex() == -1, "the combo selects nothing while the running solution is not in the catalog", QString::number(pCombo->currentIndex()));
+    expect(pCombo->count() == 3, "the catalog is still listed");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -5703,6 +5785,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
+    else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -6047,4 +6130,13 @@ TEST_CASE("Q13a-T5 run window and line runtime: top bar start/stop, remote contr
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS linectl")));
+}
+
+// 20261015 ZJH Q13b 场景 recipes：远程换型后配方下拉跟着变
+TEST_CASE("Q13b run window recipes: the recipe combo lists number and name, follows a switch the window did not start and selects nothing for a solution outside the catalog; the recipe manager marks the default") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("recipes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS recipes")));
 }

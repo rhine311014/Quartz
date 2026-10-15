@@ -82,7 +82,19 @@ LineResult runCmd(LineRuntime& rt, LineCommand eCmd) {
 TEST_CASE("Q13a-T2 line steps: the assembly PLC poller runs again after a recipe switch, a rollback, stop/start and reset") {
     LineRig rig;
     LineRuntime rt;   // 20261015 ZJH 声明在夹具之后：先于装配器析构（步骤里是借用指针）
-    rt.setSteps(makeLineSteps(rig.deps));
+    // 20261015 ZJH Q13b：装配可以强制失败一次（换型的回滚那一步要用；读不进的那条现在不停线、走不到回滚）
+    quartz::vision::LineSteps steps = makeLineSteps(rig.deps);
+    bool bFailAssembleOnce = false;
+    const auto fnAsm = steps.fnAssemble;
+    steps.fnAssemble = [&bFailAssembleOnce, fnAsm](QString* pErr) {
+        if (bFailAssembleOnce) {
+            bFailAssembleOnce = false;
+            if (pErr) *pErr = QStringLiteral("forced assembly failure");
+            return false;
+        }
+        return fnAsm(pErr);
+    };
+    rt.setSteps(steps);
     // 20261015 ZJH 换型：假装载器按换型前的快照读回同一份内容（装载失败开关给回滚那一步用）
     const QJsonObject snapshot = rig.pScene->sol.toJson();
     bool bFailLoad = false;
@@ -112,11 +124,16 @@ TEST_CASE("Q13a-T2 line steps: the assembly PLC poller runs again after a recipe
     CHECK(rig.plc.peek(kBase + plcmap::kEcho, 1).value(0) == 5);
     rig.plc.poke(kBase + plcmap::kCmd, {0});
     CHECK(rig.pollerAlive(5000));
-    // 20261015 ZJH ② 换型失败回滚（读不了新的）：按原方案重装、按换型前的运行态起——轮询同样起来
+    // 20261015 ZJH ② 换型读不了新的（Q13b 先读后停）：线根本没停——照常在跑
     bFailLoad = true;
-    rig.pokeStale();
     CHECK_FALSE(mgr.openPath(QStringLiteral("C.json"), &strErr));
     bFailLoad = false;
+    CHECK(strErr.contains(QStringLiteral("产线没停")));
+    CHECK(rt.state() == LineState::Running);
+    // 20261015 ZJH ②b 新的装不上：回滚按原方案重装、按换型前的运行态起——轮询同样起来
+    bFailAssembleOnce = true;
+    rig.pokeStale();
+    CHECK_FALSE(mgr.openPath(QStringLiteral("C.json"), &strErr));
     CHECK(rt.state() == LineState::Running);
     CHECK(rig.pollerAlive(5000));
     // 20261015 ZJH ③ 顶栏停止 → 启动（停止的拆工位钩子退役了接线，启动按方案重接）

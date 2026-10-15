@@ -12567,8 +12567,24 @@
             <translation>The top level of %1 is not an object</translation>
         </message>
         <message>
+            <source>「%1」写的是 %2 号，这个号归「%3」：这一份暂用临时号 %4（PLC 换不到它）——删掉它，或在配方管理里选中它点「重新分号」</source>
+            <translation>"%1" says number %2, which belongs to "%3": this one uses temporary number %4 for now (the PLC cannot prepare it) — delete it, or select it in the recipe manager and click "Renumber"</translation>
+        </message>
+        <message>
+            <source>%1 都写着 %2 号、认不出哪份是原件：%2 号暂停用（PLC 换不到），这几份暂用临时号——删掉多余的，或在配方管理里给不该用这个号的那份点「重新分号」</source>
+            <translation>%1 all say number %2 and the original cannot be told apart: number %2 is suspended (the PLC cannot prepare it) and these use temporary numbers — delete the extra ones, or click "Renumber" in the recipe manager for the one that should not have this number</translation>
+        </message>
+        <message>
             <source>方案目录不存在：%1</source>
             <translation>Recipe folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>%1 不是能用的配方：没写它用哪条流程（flow）</source>
+            <translation>%1 is not a usable recipe: it does not say which flow it uses (flow)</translation>
+        </message>
+        <message>
+            <source>%1（更新版本的程序存的，不改写）</source>
+            <translation>%1 (saved by a newer version of the program; not rewritten)</translation>
         </message>
         <message>
             <source>%1（读不开）</source>
@@ -12591,8 +12607,40 @@
             <translation>Could not write the numbers into these recipes: %1</translation>
         </message>
         <message>
+            <source>不是方案目录里的文件名</source>
+            <translation>not a file name in the recipe folder</translation>
+        </message>
+        <message>
+            <source>不是配方（流程、界面布局或标定表）</source>
+            <translation>not a recipe (a flow, screen layout or calibration table)</translation>
+        </message>
+        <message>
+            <source>文件不在了</source>
+            <translation>the file is gone</translation>
+        </message>
+        <message>
+            <source>不是配方（既没有流程也没有工位表）</source>
+            <translation>not a recipe (neither a flow nor a station list)</translation>
+        </message>
+        <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 不是合法 JSON</source>
+            <translation>%1 is not valid JSON</translation>
+        </message>
+        <message>
+            <source>%1 不是合法 JSON：%2</source>
+            <translation>%1 is not valid JSON: %2</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>保存 %1 失败：%2</source>
+            <translation>Saving %1 failed: %2</translation>
         </message>
     </context>
     <context>
@@ -12640,6 +12688,10 @@
         <message>
             <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
             <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
+        </message>
+        <message>
+            <source>当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改</source>
+            <translation>This is the temporary empty solution used because the startup recipe could not be loaded; it is not saved (saving would overwrite %1): change to a recipe first, then edit</translation>
         </message>
         <message>
             <source>这份方案说不出自己属于哪条流程，不能按配方存盘（%1）</source>
@@ -15534,10 +15586,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Neither the user table nor its backup can be read: login is unavailable for now and the line keeps running as operator; ask an administrator to fix it (see the log)</translation>
         </message>
         <message>
-            <source>方案加载失败：%1</source>
-            <translation>Failed to load the recipe: %1</translation>
-        </message>
-        <message>
             <source>产线启动</source>
             <translation>line start</translation>
         </message>
@@ -15686,6 +15734,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
+            <source>本机是从机：配方由主机下发，不收准备 / 卸载配方</source>
+            <translation>This machine is a slave: recipes come from the master, so prepare / unprepare recipe commands are not accepted</translation>
+        </message>
+        <message>
             <source>主从</source>
             <translation>Master/Slave</translation>
         </message>
@@ -15698,8 +15750,24 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
         </message>
         <message>
+            <source>开机配方「%1」装不上：%2</source>
+            <translation>Startup recipe "%1" could not be loaded: %2</translation>
+        </message>
+        <message>
+            <source>（开机配方装不上）</source>
+            <translation>(startup recipe could not be loaded)</translation>
+        </message>
+        <message>
             <source>产线</source>
             <translation>Line</translation>
+        </message>
+        <message>
+            <source>%1
+
+已退回临时空方案（不存盘），产线进入「出错」。修好配方后在顶栏换到它；PLC 要先复位、再准备配方。</source>
+            <translation>%1
+
+Fell back to a temporary empty solution (not saved); the line is in "Error". After fixing the recipe, change to it in the top bar; the PLC must reset first, then prepare the recipe.</translation>
         </message>
         <message>
             <source>产线没能起来，已进入「出错」：%1
@@ -25219,6 +25287,10 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Busy</translation>
         </message>
         <message>
+            <source>未装配（已卸载）</source>
+            <translation>Not assembled (unprepared)</translation>
+        </message>
+        <message>
             <source>接管</source>
             <translation>taken over</translation>
         </message>
@@ -25269,6 +25341,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>出错原因：%1</source>
             <translation>Error cause: %1</translation>
+        </message>
+        <message>
+            <source>配方已卸载：准备一份配方或复位</source>
+            <translation>Recipe unprepared: prepare a recipe or reset</translation>
         </message>
         <message>
             <source>停止</source>
@@ -28335,6 +28411,14 @@ Reason: </translation>
             <translation>Delete</translation>
         </message>
         <message>
+            <source>设为缺省</source>
+            <translation>Set as Default</translation>
+        </message>
+        <message>
+            <source>开机先装缺省配方；没设缺省时开机装上次用的那份</source>
+            <translation>The default recipe is loaded at startup; without one, the recipe used last time is loaded</translation>
+        </message>
+        <message>
             <source>与正在跑的对比</source>
             <translation>Compare with Running</translation>
         </message>
@@ -28375,8 +28459,8 @@ Reason: </translation>
             <translation>    ← running</translation>
         </message>
         <message>
-            <source>    ⚠ 编号冲突，已自动改号</source>
-            <translation>    ⚠ number conflict, renumbered automatically</translation>
+            <source>    ★ 缺省</source>
+            <translation>    ★ default</translation>
         </message>
         <message>
             <source>当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。</source>
@@ -28389,6 +28473,14 @@ Reason: </translation>
         <message>
             <source>看没存盘的改动</source>
             <translation>Show Unsaved Changes</translation>
+        </message>
+        <message>
+            <source>取消缺省</source>
+            <translation>Clear Default</translation>
+        </message>
+        <message>
+            <source>缺省配方</source>
+            <translation>Default Recipe</translation>
         </message>
         <message>
             <source>另存为新配方</source>
@@ -28435,18 +28527,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>改名失败</source>
             <translation>Rename Failed</translation>
-        </message>
-        <message>
-            <source>确定删除配方「%1」？
-
-· 这个动作不可逆，删掉之后那个型号要重新调机才能再生产
-· 为了让 PLC 的型号表不受影响，其余配方**当前的编号会被写进各自文件固化下来**（也就是说这一步会改写其它配方文件，只动编号那一个键）
-· 模板、参考图、掩模等资产**不会**被删除——多份配方可能共用同一批文件</source>
-            <translation>Delete recipe "%1"?
-
-· This cannot be undone; that model must be set up again before it can be produced
-· To keep the PLC model table unaffected, the **current numbers of the other recipes are written into their files** (this step rewrites the other recipe files, only the number key)
-· Assets such as templates, reference images and masks are **not** deleted — several recipes may share them</translation>
         </message>
         <message>
             <source>删除配方</source>
@@ -28561,14 +28641,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Acknowledged %1 alarms</translation>
         </message>
         <message>
-            <source>（编号冲突，已自动改号）</source>
-            <translation> (number conflict, renumbered automatically)</translation>
-        </message>
-        <message>
-            <source>方案库有 %1 份读不了：%2</source>
-            <translation>%1 recipes in the library cannot be read: %2</translation>
-        </message>
-        <message>
             <source>回到生产态：已交还 PLC 控制</source>
             <translation>Back in production mode: control returned to the PLC</translation>
         </message>
@@ -28655,6 +28727,42 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>交还 PLC（%1 接管中）</source>
             <translation>Return to PLC (taken over by %1)</translation>
+        </message>
+        <message>
+            <source>重新分号</source>
+            <translation>Renumber</translation>
+        </message>
+        <message>
+            <source>给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动</source>
+            <translation>Give this conflicting copy a new number (written into its file); the original keeps its number</translation>
+        </message>
+        <message>
+            <source>    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）</source>
+            <translation>    ⚠ number conflict: the file says number %1; using a temporary number (the PLC cannot prepare it)</translation>
+        </message>
+        <message>
+            <source>已给 %1 重新分号</source>
+            <translation>Renumbered %1</translation>
+        </message>
+        <message>
+            <source>确定删除配方「%1」？
+
+· 这个动作不可逆，删掉之后那个型号要重新调机才能再生产
+· 其余配方的编号早已写在各自文件里，删这一份不会让它们的号移动；删掉的号也不再分给新配方（PLC 型号表里那一行会回「号不在方案库里」）
+· 模板、参考图、掩模等资产**不会**被删除——多份配方可能共用同一批文件</source>
+            <translation>Delete recipe "%1"?
+
+· This cannot be undone; that model must be set up again before it can be produced
+· The other recipes' numbers are already written in their own files, so deleting this one does not move them; the deleted number is not given to new recipes either (that row of the PLC model table will answer "number not in the recipe library")
+· Assets such as templates, reference images and masks are **not** deleted — several recipes may share them</translation>
+        </message>
+        <message>
+            <source>（编号冲突，临时号）</source>
+            <translation> (number conflict, temporary number)</translation>
+        </message>
+        <message>
+            <source>方案库有 %1 条问题：%2</source>
+            <translation>The recipe library has %1 problem(s): %2</translation>
         </message>
         <message>
             <source>调机态里不能交还：先回生产态（进调机带出的接管会自动交还）</source>
@@ -32571,6 +32679,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Changeover: pick a recipe to switch to</translation>
         </message>
         <message>
+            <source>（不在方案库）</source>
+            <translation>(not in the library)</translation>
+        </message>
+        <message>
             <source>配方…</source>
             <translation>Recipes…</translation>
         </message>
@@ -33250,12 +33362,32 @@ Click → back to Live</translation>
             <translation>The line is in error, reset first (%1)</translation>
         </message>
         <message>
+            <source>产线在运行：先停线再准备配方</source>
+            <translation>The line is running: stop it before preparing a recipe</translation>
+        </message>
+        <message>
             <source>产线停机了：先复位</source>
             <translation>The line is halted: reset first</translation>
         </message>
         <message>
             <source>产线还在启动</source>
             <translation>The line is still starting up</translation>
+        </message>
+        <message>
+            <source>产线在运行：先停线再卸载配方</source>
+            <translation>The line is running: stop it before unpreparing the recipe</translation>
+        </message>
+        <message>
+            <source>配方已经卸载了</source>
+            <translation>The recipe is already unprepared</translation>
+        </message>
+        <message>
+            <source>现在没有准备好的配方</source>
+            <translation>No recipe is prepared</translation>
+        </message>
+        <message>
+            <source>配方已卸载：先准备配方（或复位）</source>
+            <translation>Recipe unprepared: prepare a recipe first (or reset)</translation>
         </message>
         <message>
             <source>产线没在运行</source>
@@ -33292,6 +33424,42 @@ Click → back to Live</translation>
         <message>
             <source>复位中</source>
             <translation>Resetting</translation>
+        </message>
+        <message>
+            <source>本机不收准备配方</source>
+            <translation>This machine does not accept prepare recipe</translation>
+        </message>
+        <message>
+            <source>换型能力没接上</source>
+            <translation>Recipe switching is not wired</translation>
+        </message>
+        <message>
+            <source>准备配方要带配方号（B+1 = 1，号写在 B+2..3）</source>
+            <translation>Prepare recipe needs a recipe number (B+1 = 1, the number in B+2..3)</translation>
+        </message>
+        <message>
+            <source>方案库里没有 %1 号配方</source>
+            <translation>There is no recipe number %1 in the recipe library</translation>
+        </message>
+        <message>
+            <source>准备中</source>
+            <translation>Preparing</translation>
+        </message>
+        <message>
+            <source>本机不收卸载配方</source>
+            <translation>This machine does not accept unprepare recipe</translation>
+        </message>
+        <message>
+            <source>%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号</source>
+            <translation>Number %1 is a temporary number of a conflicting recipe and cannot be prepared by the PLC: resolve the conflict in the recipe manager first</translation>
+        </message>
+        <message>
+            <source>PLC 准备 %1 号配方没成：%2</source>
+            <translation>The PLC could not prepare recipe %1: %2</translation>
+        </message>
+        <message>
+            <source>卸载中</source>
+            <translation>Unpreparing</translation>
         </message>
         <message>
             <source>产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配</source>
@@ -33341,6 +33509,10 @@ Click → back to Live</translation>
             <translation>%1 (saved by a newer version, could not be checked)</translation>
         </message>
         <message>
+            <source>%1——这几份暂不进方案库（号没写死，PLC 按号换型会换错）</source>
+            <translation>%1 — these stay out of the recipe library for now (their numbers are not pinned; a PLC changing over by number would pick the wrong one)</translation>
+        </message>
+        <message>
             <source>没有 %1 号方案</source>
             <translation>No recipe with number %1</translation>
         </message>
@@ -33385,8 +33557,20 @@ Click → back to Live</translation>
             <translation>The recipe file no longer exists: %1</translation>
         </message>
         <message>
-            <source>删除中止：编号没能固化（%1）。不固化就删会让其后所有型号号前移，PLC 型号表会对不上</source>
-            <translation>Deletion aborted: the numbers could not be written into the recipe files (%1). Deleting without that would shift every later model number down by one, and the PLC model table would no longer match</translation>
+            <source>本机没有配方启动配置的位置，缺省配方记不下</source>
+            <translation>No place is set for this machine's recipe startup settings, so the default recipe cannot be stored</translation>
+        </message>
+        <message>
+            <source>配方启动配置读不了，没改：%1</source>
+            <translation>The recipe startup settings cannot be read; nothing was changed: %1</translation>
+        </message>
+        <message>
+            <source>只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）</source>
+            <translation>Only a recipe with a number conflict can be renumbered (renumbering other recipes would break the PLC model table)</translation>
+        </message>
+        <message>
+            <source>当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存</source>
+            <translation>This is the temporary empty solution used because the startup recipe could not be loaded: change to a recipe first, then save as</translation>
         </message>
         <message>
             <source>删不掉 %1：%2</source>
@@ -33417,12 +33601,16 @@ Click → back to Live</translation>
             <translation>Changeover aborted: the current recipe has unsaved changes and saving them failed (%1). The line was not stopped</translation>
         </message>
         <message>
-            <source>换型中止：停机失败（%1）</source>
-            <translation>Changeover aborted: stopping the line failed (%1)</translation>
+            <source>换型失败：读不了 %1（%2）。产线没停</source>
+            <translation>Changeover failed: cannot read %1 (%2). The line was not stopped</translation>
         </message>
         <message>
-            <source>换型失败：读不了 %1（%2）</source>
-            <translation>Changeover failed: cannot read %1 (%2)</translation>
+            <source>换型失败：%1 装不了（%2）。产线没停</source>
+            <translation>Changeover failed: %1 cannot be assembled (%2). The line was not stopped</translation>
+        </message>
+        <message>
+            <source>换型中止：停机失败（%1）</source>
+            <translation>Changeover aborted: stopping the line failed (%1)</translation>
         </message>
         <message>
             <source>；且回滚失败：%1</source>

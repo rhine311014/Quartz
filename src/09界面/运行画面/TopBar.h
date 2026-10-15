@@ -41,6 +41,7 @@ public:
     void setLineView(const LineViewState& view);
     QString runChipText() const;                                 // 20261015 ZJH 用例：运行态 chip 此刻的纯文字（去掉富文本）
     QWidget* runChipWidget() const;                              // 20261015 ZJH RunWindow 在它下面弹菜单
+    QComboBox* recipeCombo() const { return m_pRecipeCombo; }    // 20261015 ZJH Q13b 用例：配方下拉（远程换型后选中项跟上）
     QPushButton* runButton() const { return m_pBtnRun; }         // 20261015 ZJH 用例：启停按钮（字样、可用）
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮

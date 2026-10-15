@@ -34,6 +34,7 @@
 #include <QDeadlineTimer>   // 20260922 ZJH 换型窗口按单调时钟计时
 #include <QHash>
 #include <QMutex>
+#include <QSet>   // 20261015 ZJH Q13b 评审 A-I3：欠推的链路名
 #include <QStringList>
 #include <QString>
 #include <atomic>
@@ -241,7 +242,6 @@ private:
         // 20260914 ZJH HC9：上一拍看到的状态，用来认出「刚上线」这个瞬间——
         // 那是唯一一处自动发件号对齐的地方
         link::SessionState                             lastState = link::SessionState::Offline;
-        bool                                           bPushPending = false;   // 20261015 ZJH Q13a：欠一次流程推送（上线那一拍推）
         std::unique_ptr<link::LinkWorker>              pWorker;
         std::unique_ptr<link::TimeSync>                pTimeSync;
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
@@ -275,6 +275,10 @@ private:
     void checkToolSpecs(LinkSlot* pSlot);
     // 20261015 ZJH Q13a：把这条链路上各远程工位的流程（本代方案里的）推给从机、开换型窗口；失败的回调报出去
     void pushSlotFlows(LinkSlot* pSlot);
+    // 20261015 ZJH Q13b 评审 A-I3：欠着流程推送的链路名（上线那一拍推）。**放在装配器这一层、不随 clearAll 清**——
+    // 原来挂在每一代的链路槽上，停着换型之后、起线之前任何一次重装 / 释放（卸载、同号准备、复位、编辑器应用、启动前补欠装）都把它连槽一起清掉，
+    // 起线后从机还跑旧流程、指纹不一致停线，且没有自动补推。推过了（不论成败）才去掉；换了角色（不再是主机）整个清空
+    QSet<QString>                                       m_setPushOwed;
     // 20261015 ZJH 推出去了就给这一站开换型窗口（pushFlowToSlaves 与上线补推共用）
     void openFlowSwitchGrace(const QString& strStation);
     // 20260914 ZJH 两类「不可信」共用一条推送：方案文件不一致（HC10）与算子规格不一致（HC11）。

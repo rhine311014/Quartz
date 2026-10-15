@@ -59,15 +59,53 @@ public:
     //                    再存一次会把同一份改动**写回旧配方**，违背「保留旧配方、切回去能生产旧型号」
     enum class UnsavedPolicy { SaveFirst, AlreadyForked };
 
+    // 20261015 ZJH Q13b-T2：上一次换型失败在哪一步（PLC 准备配方按它回错误码：读不进 0x2202、存不下 0x2203、装配 0x2111）
+    enum class SwitchFailure {
+        None,       // 20261015 ZJH 成了（或还没换过）
+        Unknown,    // 20261015 ZJH 号不在方案库里
+        NotReady,   // 20261015 ZJH Q13b 评审 A-M11：换型能力没注全（装配器回调没给），与「号不在方案库里」分开报
+        Save,       // 20261015 ZJH 换型前存当前那份没存下（没停线）
+        Load,       // 20261015 ZJH 读不进 / 合成不了（没停线）
+        Precheck,   // 20261015 ZJH 预检不过（触发成环、通道冲突……；没停线）
+        Stop,       // 20261015 ZJH 停不下来（没换）
+        Build,      // 20261015 ZJH 装配失败（已回滚，见 lastRollbackOk）
+        Start,      // 20261015 ZJH 启动失败（已回滚，见 lastRollbackOk）
+    };
+    SwitchFailure lastSwitchFailure() const { return m_eLastFailure; }   // 20261015 ZJH 上一次换型败在哪
+    bool          lastRollbackOk() const { return m_bLastRollbackOk; }   // 20261015 ZJH 上一次回滚成没成（没回滚 = 真）
+
+    // 20261015 ZJH Q13b-T2：换型的预检（读进合成之后、停线之前）：纯检查、没有副作用——触发工位成环、方案通道与产线控制块冲突这类。
+    // 不过就不停线、不换。可空
+    using PrecheckFn = std::function<bool(const Solution& next, QString* pErr)>;
+    void setPrecheck(PrecheckFn fn) { m_fnPrecheck = std::move(fn); }   // 20261015 ZJH 记下预检（可空）
+
+    // 20261015 ZJH Q13b-T4：缺省 / 上次配方的配置文件（config/recipes.json；空 = 不记）。换型成功记「上次」；扫描后记号归属
+    void    setStartupStore(const QString& strPath) { m_strStartupStore = strPath; }
+    QString defaultRecipeFile() const;                                     // 20261015 ZJH 缺省配方的文件名（没设 = 空）
+    // 20261015 ZJH 设缺省配方（strPath 空 = 取消缺省）；记审计「设缺省配方」。Q13b 评审 A-M4：配置读不了时不改（不拿一份空的盖掉别的项）
+    bool    setDefaultRecipe(const QString& strPath, QString* pErr);
+
     // 20260914 ZJH 重扫方案目录。换型前不自动扫——扫盘是几十毫秒的事，摆在换型路径上会让节拍里
     // 多一段与换型本身无关的等待；界面在打开下拉菜单时调它就够了
+    // 20261015 ZJH Q13b-T1：扫完把自动分到的号写死进文件（写不进的点名、那一份不进方案库——宁可少一份，也不让号漂到别的文件上），
+    // 写了就记审计「配方编号固化」（记在「系统」头上）；最后发 catalogChanged（控制块报的配方数跟着变）。
+    // Q13b 评审 A-C1 / B-C1：撞号的按本机号归属记录认原件、拷贝用临时号、不改写任何文件，说明每次扫描都进 scanErrors；扫完更新归属记录
     void rescan(const QString& strDir);
     const QVector<RecipeInfo>& recipes() const { return m_vecRecipes; }
+    // 20261015 ZJH Q13b-T1：方案库里 PLC 换得到的配方数（PLC 的 NumberOfRecipes）——撞号的那几份用的是临时号，不算
+    int recipeCount() const;
     const QStringList& scanErrors() const { return m_lstScanErrors; }
 
     QString currentPath() const { return m_strCurrentPath; }
-    // 20260914 ZJH 当前方案的型号。扫过表才知道（要拿路径去表里查），没扫过或不在表里返回 0
+    // 20260914 ZJH 当前方案的型号。扫过表才知道（要拿路径去表里查），没扫过或不在表里返回 0（界面按它选中下拉，撞号的临时号也算）
     int currentRecipeNo() const;
+    // 20261015 ZJH Q13b 评审 A-C1：PLC 认的当前配方号——当前那份撞了号（用的是临时号）报 0：临时号不写进文件、下次扫描可能变，不能报给 PLC
+    int currentPlcRecipeNo() const;
+    // 20261015 ZJH Q13b 评审 A-C1：这个号 PLC 换不换得到（在方案库里且不是撞号的临时号）
+    bool plcRecipeNoUsable(int nRecipeNo) const;
+    // 20261015 ZJH Q13b 评审 A-C1：给撞号的那一份「重新分号」——去掉它文件里写的号、重扫分一个新号写死；记审计「配方重新分号」。
+    // 只收撞号的那几份（别的配方改号会让 PLC 型号表对不上）
+    bool renumberRecipe(const QString& strPath, QString* pErr);
 
     // 20260914 ZJH 按型号换型。**整个过程要么换成，要么回到换型前的样子**，不留中间态。
     // 失败时 pErr 里是"为什么没换成"；若连回滚也失败，pErr 里会**同时**点明这一点——那是需要人到现场的状况，
@@ -119,6 +157,8 @@ signals:
     // 20260914 ZJH 换型开始/结束。界面接它去灰化并显示「换型中：X」。**结束一定会发**（成败都发），
     // 否则失败时界面会永远灰着——那比换型失败本身更糟，用户连重试按钮都点不了
     void switching(bool bBusy, const QString& strWhat);
+    // 20261015 ZJH Q13b-T1：方案库重扫过（条数、编号可能变了）——控制块报的配方数跟着推
+    void catalogChanged();
 
 private:
     // 20260914 ZJH 换型的公共编排。两个公开入口（按号/按路径）只是找路径的方式不同，编排完全一样，
@@ -138,6 +178,10 @@ private:
     StopAllFn           m_fnStop;
     BuildFn             m_fnBuild;
     StartAllFn          m_fnStart;
+    PrecheckFn          m_fnPrecheck;                              // 20261015 ZJH Q13b-T2：预检（可空）
+    SwitchFailure       m_eLastFailure = SwitchFailure::None;      // 20261015 ZJH 上一次换型败在哪
+    bool                m_bLastRollbackOk = true;                  // 20261015 ZJH 上一次回滚成没成
+    QString             m_strStartupStore;                         // 20261015 ZJH Q13b-T4：config/recipes.json（空 = 不记）
 };
 
 

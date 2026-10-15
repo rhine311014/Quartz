@@ -28,6 +28,8 @@ LineViewState lineViewOf(const LineViewInput& in) {
         v.strDot = QStringLiteral("○");                                           // 20261015 ZJH 空心：停着（就绪 / 未装配 / 停机 / 启动中）
         v.eTone = LineTone::Neutral;
         v.strText = vision::lineStateText(in.eState);
+        // 20261015 ZJH Q13b：卸载了的未装配说清楚（不是方案里没工位）
+        if (in.eState == vision::LineState::Initialized && in.bUnprepared) v.strText = QCoreApplication::translate("quartz::ui::LineStateView", "未装配（已卸载）");
     }
     // 20261015 ZJH 控制方后缀：只在受控（或控制块配置有误）时出现（不受控的现场顶栏宽度一点不变）。
     // Q13a 评审 B-I6（设计 §4.1 / §4.3）：PLC 读写断着写「PLC 未连接」、配置坏了没启用成写「控制配置有误」——原来只在 tooltip 里，顶栏看不出
@@ -54,6 +56,7 @@ LineViewState lineViewOf(const LineViewInput& in) {
     }
     if (!in.strCtlProblem.isEmpty()) lst << QCoreApplication::translate("quartz::ui::LineStateView", "产线控制块没启用：%1").arg(in.strCtlProblem);
     if (in.eState == vision::LineState::Error && !in.strLastError.isEmpty()) lst << QCoreApplication::translate("quartz::ui::LineStateView", "出错原因：%1").arg(in.strLastError);
+    if (in.eState == vision::LineState::Initialized && in.bUnprepared) lst << QCoreApplication::translate("quartz::ui::LineStateView", "配方已卸载：准备一份配方或复位");   // 20261015 ZJH 卸载态：说怎么回来
     v.strTooltip = lst.join(QLatin1Char('\n'));
     // ---- 启停按钮：字样 = 按下去会发生什么 ----
     if (bRunning) {

@@ -210,10 +210,35 @@ bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
         case LineCommand::AcknowledgeError:
             return true;   // 20261015 ZJH 任何状态都收（成功、不动）
         case LineCommand::PrepareRecipe:
+            // 20261015 ZJH Q13b 评审 A-M1 / B-M2：从机先拒（不论状态：配方由主机下发，号对不对、线停没停都没意义）；没接换型管理器回「本版不支持」
+            if (!m_bRecipeCmds) {
+                *pRes = LineResult{false, linecode::kRecipeOnSlave, m_strNoRecipeWhy.isEmpty() ? tr("本机不收准备配方") : m_strNoRecipeWhy};   // 20261015 ZJH 从机：0x2205
+                return false;   // 20261015 ZJH 失败（原因已写进出参）
+            }
+            if (!m_pRecipeMgr) {   // 20261015 ZJH 没接换型管理器
+                *pRes = LineResult{false, linecode::kNotSupported, tr("换型能力没接上")};   // 20261015 ZJH 本版不支持：0x2405
+                return false;   // 20261015 ZJH 失败（原因已写进出参）
+            }
+            // 20261015 ZJH Q13b：只在未装配 / 就绪（照 MERLIC：Initialized →PrepareRecipe→ Ready、Ready → Ready 换配方）；运行中先停
+            if (m_eState == LineState::Initialized || m_eState == LineState::Ready) return true;
+            if (running()) return refuse(tr("产线在运行：先停线再准备配方"));   // 20261015 ZJH 运行中：先停
+            if (m_eState == LineState::Error) return refuse(tr("产线出错了，先复位（%1）").arg(m_strLastError));   // 20261015 ZJH 出错：先复位
+            if (m_eState == LineState::Halted) return refuse(tr("产线停机了：先复位"));   // 20261015 ZJH 停机：先复位
+            return refuse(tr("产线还在启动"));   // 20261015 ZJH 启动中
         case LineCommand::UnprepareRecipe:
+            // 20261015 ZJH Q13b 评审 A-M1 / B-M2：从机先拒（不论状态）
+            if (!m_bRecipeCmds) {
+                *pRes = LineResult{false, linecode::kRecipeOnSlave, m_strNoRecipeWhy.isEmpty() ? tr("本机不收卸载配方") : m_strNoRecipeWhy};   // 20261015 ZJH 从机：0x2205
+                return false;   // 20261015 ZJH 失败（原因已写进出参）
+            }
+            // 20261015 ZJH Q13b：有准备好的配方才能卸（就绪；或装着空方案的未装配）
+            if (m_eState == LineState::Ready || (m_eState == LineState::Initialized && !m_bUnprepared)) return true;
+            if (running()) return refuse(tr("产线在运行：先停线再卸载配方"));   // 20261015 ZJH 运行中：先停
+            if (m_bUnprepared) return refuse(tr("配方已经卸载了"));   // 20261015 ZJH 已经卸了
+            return refuse(tr("现在没有准备好的配方"));   // 20261015 ZJH 别的状态：没有可卸的
         case LineCommand::StartSingleJob:
         case LineCommand::DequeueResult:
-            // 20261015 ZJH Q13b / Q13c 才有
+            // 20261015 ZJH Q13c 才有
             *pRes = LineResult{false, linecode::kNotSupported, tr("本版还不支持这条命令（%1）").arg(static_cast<int>(eCmd))};
             return false;
         case LineCommand::StartContinuous:
@@ -222,7 +247,7 @@ bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
                 case LineState::Ready:           return true;
                 case LineState::Running:
                 case LineState::SingleExecution: return refuse(tr("产线已经在运行"));
-                case LineState::Initialized:     return refuse(tr("没有可运行的工位：先装好方案"));
+                case LineState::Initialized:     return refuse(m_bUnprepared ? tr("配方已卸载：先准备配方（或复位）") : tr("没有可运行的工位：先装好方案"));   // 20261015 ZJH 未装配：卸载态与没工位分开说
                 case LineState::Error:           return refuse(tr("产线出错了，先复位（%1）").arg(m_strLastError));
                 case LineState::Halted:          return refuse(tr("产线停机了：先复位"));
                 case LineState::Preoperational:  return refuse(tr("产线还在启动"));
@@ -244,7 +269,6 @@ bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
 }
 
 void LineRuntime::submit(LineCommand eCmd, const LineCaller& caller, const LineArgs& args, DoneFn fnDone) {
-    Q_UNUSED(args)   // 20261015 ZJH 配方号在 Q13b 用
     // 20261015 ZJH 收尾：回调可空
     const auto finish = [&fnDone](const LineResult& res) {
         if (fnDone) fnDone(res);
@@ -275,10 +299,10 @@ void LineRuntime::submit(LineCommand eCmd, const LineCaller& caller, const LineA
         case LineCommand::Abort:           doStop(caller, false, fnDone); return;    // 20261015 ZJH 中止
         case LineCommand::Halt:            doHalt(caller, fnDone); return;           // 20261015 ZJH 停机
         case LineCommand::Reset:           doReset(caller, fnDone); return;          // 20261015 ZJH 复位
+        case LineCommand::PrepareRecipe:   doPrepare(caller, args, fnDone); return;  // 20261015 ZJH Q13b：准备配方
+        case LineCommand::UnprepareRecipe: doUnprepare(caller, fnDone); return;      // 20261015 ZJH Q13b：卸载配方
         case LineCommand::None:
         case LineCommand::SelectModeAutomatic:
-        case LineCommand::PrepareRecipe:
-        case LineCommand::UnprepareRecipe:
         case LineCommand::StartSingleJob:
         case LineCommand::DequeueResult:
         case LineCommand::AcknowledgeError:
@@ -454,6 +478,119 @@ void LineRuntime::doReset(const LineCaller& caller, const DoneFn& fnDone) {
 }
 
 // ---------------------------------------------------------------------------
+// 配方（Q13b 设计 R2）
+// ---------------------------------------------------------------------------
+
+namespace {   // 20261015 ZJH 本文件内部用
+// 20261015 ZJH 本作用域里的审计记在给定的执行者头上（同 08 层的 ScopedAuditActor；01 不认识那一层，这里照做一份）
+class AuditActorScope {
+public:
+    explicit AuditActorScope(const QString& strActor) : m_strPrev(foundation::Audit::user()) { foundation::Audit::setUser(strActor); }   // 20261015 ZJH 记下原来的、换成给定的执行者
+    ~AuditActorScope() { foundation::Audit::setUser(m_strPrev); }   // 20261015 ZJH 换回原来的
+    AuditActorScope(const AuditActorScope&) = delete;   // 20261015 ZJH 不拷贝
+    AuditActorScope& operator=(const AuditActorScope&) = delete;   // 20261015 ZJH 不赋值
+
+private:
+    QString m_strPrev;   // 20261015 ZJH 进作用域前的审计用户
+};
+}   // namespace
+
+int LineRuntime::preparedRecipeNo() const {   // 20261015 ZJH 见头文件
+    // 20261015 ZJH 卸载了 / 没接换型管理器：0。Q13b 评审 A-Q1：停机态同卸载（相机、IO、通道都放了）也报 0
+    if (m_bUnprepared || m_eState == LineState::Halted || !m_pRecipeMgr) return 0;
+    return m_pRecipeMgr->currentPlcRecipeNo();   // 20261015 ZJH 不在方案库里、撞号的临时号都是 0（Q13b 评审 A-C1）
+}
+
+void LineRuntime::doPrepare(const LineCaller& caller, const LineArgs& args, const DoneFn& fnDone) {   // 20261015 ZJH 见头文件（设计 R2）
+    // 20261015 ZJH 从机（0x2205）与没接换型管理器（0x2405）已在 stateAllows 里先拒（Q13b 评审 A-M1 / B-M2）
+    const LineState eFrom = m_eState;   // 20261015 ZJH 准备之前
+    // 20261015 ZJH 拒的统一写法：只记日志、回错误码。Q13b 评审 B-M8：没动产线的拒绝不记审计（同 submit 里的准拒；原来记「出错：…」，读着像产线进了出错态）
+    const auto refuse = [&](quint32 nCode, const QString& strWhy) {
+        QZ_LOGI("产线", QStringLiteral("准备配方（%1）没做：%2").arg(lineActorOf(caller), strWhy));   // 20261015 ZJH 留痕
+        if (fnDone) fnDone(LineResult{false, nCode, strWhy});   // 20261015 ZJH 回给下命令的一方
+    };
+    if (!args.bRecipeIdInUse) return refuse(linecode::kRecipeUnknown, tr("准备配方要带配方号（B+1 = 1，号写在 B+2..3）"));   // 20261015 ZJH 没给号：0x2201
+    const int nNo = args.nRecipeId;   // 20261015 ZJH 要准备的配方号
+    // 20261015 ZJH Q13b 评审 A-Q3：号不在方案库里先重扫一次（几十毫秒）——上次扫描之后才拷进来的配方，不必等人打开配方管理或重启才换得到
+    if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0 && !m_pRecipeMgr->recipeDir().isEmpty()) m_pRecipeMgr->rescan(m_pRecipeMgr->recipeDir());
+    if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0) return refuse(linecode::kRecipeUnknown, tr("方案库里没有 %1 号配方").arg(nNo));   // 20261015 ZJH 重扫之后仍没有：0x2201
+    // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份用的是临时号（不写进文件、下次扫描可能变）——PLC 不能按它换
+    if (!m_pRecipeMgr->plcRecipeNoUsable(nNo)) return refuse(linecode::kRecipeUnknown, tr("%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号").arg(nNo));
+    const AuditActorScope actor(lineActorOf(caller));   // 20261015 ZJH 换型管理器记的审计（切换方案 / 换型失败）也记在这条命令的执行者头上
+    if (nNo == m_pRecipeMgr->currentRecipeNo()) {   // 20261015 ZJH 就是当前这一份
+        // 20261015 ZJH 就是当前这一份：已经装好（就绪）→ 成功、不重装（照 MERLIC：早已准备好）
+        if (!m_bUnprepared && m_eState == LineState::Ready) {
+            audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), lineStateName(m_eState));   // 20261015 ZJH 审计：从哪个状态到哪个状态
+            if (fnDone) fnDone(LineResult{});   // 20261015 ZJH 成功、什么都没动
+            return;   // 20261015 ZJH 到此结束
+        }
+        // 20261015 ZJH 卸载了 / 未装配：按方案当前内容装（不读盘——内存里那份可能有热改过的参数）
+        bool bOk = true;   // 20261015 ZJH 装没装上
+        QString strErr;    // 20261015 ZJH 装不上的原因
+        {
+            BusyScope scope(this, tr("准备中"));   // 20261015 ZJH 忙：准备中
+            if (m_steps.fnAssemble) bOk = m_steps.fnAssemble(&strErr);   // 20261015 ZJH 按方案装配
+            if (bOk) noteAssembled();   // 20261015 ZJH 卸载态到此结束
+        }
+        if (!bOk) {   // 20261015 ZJH 装不上
+            enterError(strErr, linecode::kAssembleFailed, caller.eSource);   // 20261015 ZJH 装不上：出错（随命令报，不当自发错误）
+            audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), errorTo(strErr));   // 20261015 ZJH 审计：没成，写明原因
+            if (fnDone) fnDone(LineResult{false, linecode::kAssembleFailed, strErr});   // 20261015 ZJH 回给下命令的一方：失败与错误码
+            return;   // 20261015 ZJH 到此结束
+        }
+        settleAssembled();   // 20261015 ZJH 就绪 / 未装配
+        flushBusyEnded();    // 20261015 ZJH 兜底
+        audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), lineStateName(m_eState));   // 20261015 ZJH 审计：从哪个状态到哪个状态
+        if (fnDone) fnDone(LineResult{});   // 20261015 ZJH 成功
+        return;   // 20261015 ZJH 到此结束
+    }
+    // 20261015 ZJH 别的号：经换型管理器换（停着换、换完停着；读不进 / 预检不过不停线）。换型期间的出错算在这条命令头上
+    m_bSwitchByCommand = true;    // 20261015 ZJH onSwitching 按它把出错算在命令头上
+    m_switchCaller = caller;      // 20261015 ZJH 那条命令的调用者
+    QString strErr;               // 20261015 ZJH 没换成的原因
+    const bool bOk = m_pRecipeMgr->switchTo(nNo, &strErr, RecipeManager::UnsavedPolicy::SaveFirst);   // 20261015 ZJH 换型（脏则先存）
+    m_bSwitchByCommand = false;   // 20261015 ZJH 换型结束（switching(false) 已在 switchTo 里发过）
+    if (bOk) {   // 20261015 ZJH 换成了
+        audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), lineStateName(m_eState));   // 20261015 ZJH 审计：从哪个状态到哪个状态
+        if (fnDone) fnDone(LineResult{});   // 20261015 ZJH 换成了
+        return;   // 20261015 ZJH 到此结束
+    }
+    // 20261015 ZJH 按败在哪一步回码：读不进 / 预检不过 0x2202（线没停）、存不下 0x2203、号没了 0x2201、装配 / 起不来 0x2111（已回滚；回滚也败则已进出错态）
+    quint32 nCode = linecode::kAssembleFailed;   // 20261015 ZJH 缺省按装配失败
+    switch (m_pRecipeMgr->lastSwitchFailure()) {   // 20261015 ZJH 败在哪一步
+        case RecipeManager::SwitchFailure::Save:     nCode = linecode::kRecipeSaveFailed; break;   // 20261015 ZJH 存不下
+        case RecipeManager::SwitchFailure::Load:   // 20261015 ZJH 读不进
+        case RecipeManager::SwitchFailure::Precheck: nCode = linecode::kRecipeLoadFailed; break;   // 20261015 ZJH 读不进 / 预检不过
+        case RecipeManager::SwitchFailure::Unknown:  nCode = linecode::kRecipeUnknown; break;      // 20261015 ZJH 号没了
+        case RecipeManager::SwitchFailure::NotReady: nCode = linecode::kNotSupported; break;       // 20261015 ZJH 换型能力没注全
+        case RecipeManager::SwitchFailure::Stop:     nCode = linecode::kNotExecutable; break;      // 20261015 ZJH 停不下来
+        case RecipeManager::SwitchFailure::None:   // 20261015 ZJH （不会走到：失败时总有种类）
+        case RecipeManager::SwitchFailure::Build:   // 20261015 ZJH 装配失败
+        case RecipeManager::SwitchFailure::Start:    nCode = linecode::kAssembleFailed; break;     // 20261015 ZJH 装配 / 起不来
+    }
+    audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), errorTo(strErr));   // 20261015 ZJH 审计：没成，写明原因
+    // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：没进出错态的失败（原配方照旧 / 已回滚）本机也要看得到——进报警台账（警告）；进了出错态的已由 errorRaised 报过
+    if (m_eState != LineState::Error) emit warningRaised(tr("PLC 准备 %1 号配方没成：%2").arg(nNo).arg(strErr));
+    if (fnDone) fnDone(LineResult{false, nCode, strErr});   // 20261015 ZJH 回给下命令的一方
+}
+
+void LineRuntime::doUnprepare(const LineCaller& caller, const DoneFn& fnDone) {   // 20261015 ZJH 见头文件（设计 R2）
+    // 20261015 ZJH 从机（0x2205）已在 stateAllows 里先拒（Q13b 评审 A-M1 / B-M2）
+    const LineState eFrom = m_eState;   // 20261015 ZJH 卸载之前
+    {
+        BusyScope scope(this, tr("卸载中"));   // 20261015 ZJH 忙：卸载中
+        // 20261015 ZJH 同停机的释放：停 + 放掉相机、IO、运动设备、通道（照 MERLIC：Ready →UnprepareRecipe→ Initialized）
+        if (m_steps.fnRelease) m_steps.fnRelease();
+        else if (m_steps.fnStop) m_steps.fnStop();   // 20261015 ZJH 没注入释放就只停
+    }
+    m_bUnprepared = true;                 // 20261015 ZJH 卸载态：重装 / 欠装补做 / 主从推送都不装
+    setState(LineState::Initialized);     // 20261015 ZJH 未装配（状态码 24）
+    flushBusyEnded();                     // 20261015 ZJH 兜底（已经是未装配时 setState 不发）
+    audit(caller, lineCommandName(LineCommand::UnprepareRecipe), lineStateName(eFrom), QStringLiteral("未装配（已卸载）"));   // i18n: skip（审计）
+    if (fnDone) fnDone(LineResult{});     // 20261015 ZJH 成功
+}
+
+// ---------------------------------------------------------------------------
 // 开机与重装（设计 §3.2、§3.4）
 // ---------------------------------------------------------------------------
 
@@ -517,6 +654,11 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     if (m_eState == LineState::Halted) {
         QZ_LOGI("产线", QStringLiteral("停机中：重装（%1）不做，复位时按方案当前内容装配").arg(lineActorOf(effCaller)));
         return true;
+    }
+    // 20261015 ZJH Q13b：卸载态同理——PLC 让视觉放下了配方，改动进方案、不装；准备配方或复位时按它装配
+    if (m_bUnprepared) {
+        QZ_LOGI("产线", QStringLiteral("配方已卸载：重装（%1）不做，准备配方或复位时按方案当前内容装配").arg(lineActorOf(effCaller)));   // 20261015 ZJH 留痕
+        return true;   // 20261015 ZJH 成功
     }
     // 20261015 ZJH Q13a 评审 A-I5：重装会停、起产线——界面来的（编辑器、标定、设备窗口、BV 导入、改表 / 卡槽 / 新建工位）在受 PLC 控制且没接管时不做。
     // 进调机态要先接管，但模态框里被闲置登出交还了（向导关掉后照样调重装）这类路径还能把 PLC 正控制的线停掉、拉起来。
@@ -603,9 +745,9 @@ void LineRuntime::maybeFlushOwed() {
         const bool bAlign = m_bOwedAlign;
         m_bOwed = false;
         m_bOwedAuto = false;
-        if (m_eState == LineState::Halted) {
-            // 20261015 ZJH 停机中：资源都放了，复位时本来就按方案当前内容装配——欠的这次不用补
-            QZ_LOGI("产线", QStringLiteral("停机中：欠的重装（%1）不补，复位时按方案当前内容装配").arg(lineActorOf(caller)));
+        if (m_eState == LineState::Halted || m_bUnprepared) {   // 20261015 ZJH 停机 / 卸载态
+            // 20261015 ZJH 停机中 / 配方已卸载：资源都放了，复位或准备时本来就按方案当前内容装配——欠的这次不用补
+            QZ_LOGI("产线", QStringLiteral("停机中 / 配方已卸载：欠的重装（%1）不补，复位或准备配方时按方案当前内容装配").arg(lineActorOf(caller)));
             return;
         }
         QString strErr;   // 20261015 ZJH 补做失败的原因（已进出错态、报过警，这里只记日志）
@@ -620,6 +762,7 @@ void LineRuntime::maybeFlushOwed() {
 
 void LineRuntime::attachRecipeManager(RecipeManager* pMgr) {
     if (!pMgr) return;   // 20261015 ZJH 没有管理器：不接
+    m_pRecipeMgr = pMgr;  // 20261015 ZJH Q13b：PLC 准备配方经它换型（借用；组合根里管理器比运行时后建先死——所以存 QPointer）
     // 20261015 ZJH 三个回调捕 QPointer：管理器比运行时活得久时（声明顺序反了）退化成「能力没接上」，不悬空
     const QPointer<LineRuntime> pSelf(this);
     pMgr->setAssembler(
@@ -640,6 +783,14 @@ void LineRuntime::attachRecipeManager(RecipeManager* pMgr) {
             if (pSelf->m_eSwitchFrom == LineState::Halted) {
                 pSelf->m_bSwitchBuildOk = true;
                 return true;
+            }
+            ++pSelf->m_nSwitchBuilds;   // 20261015 ZJH 这一次换型里第几次装配（第二次 = 回滚）
+            // 20261015 ZJH Q13b 评审 A-I1 / B-I1：卸载态出发的换型，回滚那次只换回方案内容、不装——卸载态下「原来的样子」就是没装；
+            // 一条失败的准备命令不能把旧配方的相机、IO、通道又占上、变成就绪（换型结束时按卸载态收尾）
+            if (pSelf->m_bSwitchFromUnprepared && pSelf->m_nSwitchBuilds >= 2) {
+                pSelf->m_bSwitchSkippedRollback = true;   // 20261015 ZJH 记下：结束时放掉第一次装配的半截、回卸载态
+                pSelf->m_bSwitchBuildOk = true;           // 20261015 ZJH 回滚本身（换回内容）算成
+                return true;   // 20261015 ZJH 成功
             }
             QString strErr;   // 20261015 ZJH 装不上的原因
             const bool bOk = pSelf->m_steps.fnAssemble ? pSelf->m_steps.fnAssemble(&strErr) : true;
@@ -682,33 +833,57 @@ void LineRuntime::onSwitching(bool bBusy, const QString& strWhat) {
         m_bSwitchTouched = false;
         m_strSwitchErr.clear();
         m_eSwitchFrom = m_eState;
+        m_bSwitchFromUnprepared = m_bUnprepared;   // 20261015 ZJH Q13b 评审 A-I1：从卸载态出发（失败时回卸载态、不装旧配方）
+        m_nSwitchBuilds = 0;                       // 20261015 ZJH 这一次换型的装配次数从头数
+        m_bSwitchSkippedRollback = false;          // 20261015 ZJH 还没跳过回滚装配
         emit stateChanged();   // 20261015 ZJH 忙了（换型中）
         return;
     }
     // 20261015 ZJH 换型结束（成败都发）：按事实定状态
     m_bSwitching = false;
-    const LineCaller caller{LineSource::Recipe, QString()};   // 20261015 ZJH 记在「系统」头上
+    // 20261015 ZJH 记在「系统」头上；Q13b：PLC 准备配方发起的换型，出错与审计算在那条命令头上（随命令报、带原因 2，不再当自发错误报一遍）
+    const LineCaller caller = m_bSwitchByCommand ? m_switchCaller : LineCaller{LineSource::Recipe, QString()};
     if (m_eSwitchFrom == LineState::Halted) {
         // 20261015 ZJH 停机中换型（Q13a 评审 A-M4）：方案换了、没装，仍停机（复位时按新方案装配）
         QZ_LOGI("产线", QStringLiteral("停机中换型：方案已换，复位时按它装配"));
     } else if (!m_bSwitchTouched) {
         // 20261015 ZJH 没动过产线（存盘失败、停机前就退了）：状态原样
+    } else if (m_bSwitchSkippedRollback) {   // 20261015 ZJH 卸载态出发、新配方没装上
+        // 20261015 ZJH Q13b 评审 A-I1 / B-I1：卸载态出发、新配方没装上——方案内容已换回原配方（回滚只换内容），把第一次装配可能留下的半截放掉，仍是卸载态
+        if (m_steps.fnRelease) m_steps.fnRelease();
+        else if (m_steps.fnStop) m_steps.fnStop();   // 20261015 ZJH 没注入释放就只停
+        m_bUnprepared = true;                        // 20261015 ZJH 仍是卸载态（重装 / 欠装补做 / 主从推送都不装）
+        setState(LineState::Initialized);            // 20261015 ZJH 未装配（已卸载）
+        QZ_LOGW("产线", QStringLiteral("卸载态里换型没成（%1）：方案换回原配方、不装，仍是卸载态").arg(m_strSwitchErr));   // 20261015 ZJH 留痕
     } else if (started()) {
         setState(LineState::Running);   // 20261015 ZJH 在跑（换成了且原来在跑，或回滚起来了）
     } else if (!m_bSwitchBuildOk) {
         // 20261015 ZJH 最后一次装配失败（回滚也没装上）：容器是空的
         const QString strWhy = tr("换型后装配失败：%1").arg(m_strSwitchErr);
-        enterError(strWhy, linecode::kAssembleFailed, LineSource::Recipe);
+        enterError(strWhy, linecode::kAssembleFailed, caller.eSource);   // 20261015 ZJH 出错（来源按发起者：命令发起的随命令报）
         audit(caller, QStringLiteral("换型出错"), lineStateName(m_eSwitchFrom), errorTo(strWhy));   // i18n: skip
     } else if (m_bSwitchWasRunning) {
         // 20261015 ZJH 换型前在跑、结束时没在跑：新的起不来、回滚也没起来
         const QString strWhy = tr("换型后没能恢复运行：%1").arg(m_strSwitchErr);
-        enterError(strWhy, linecode::kNotRestored, LineSource::Recipe);
+        enterError(strWhy, linecode::kNotRestored, caller.eSource);   // 20261015 ZJH 出错（来源按发起者）
         audit(caller, QStringLiteral("换型出错"), lineStateName(m_eSwitchFrom), errorTo(strWhy));   // i18n: skip
     } else {
         settleAssembled();   // 20261015 ZJH 换型前停着：就绪 / 未装配
     }
     emit stateChanged();   // 20261015 ZJH 不忙了
+}
+
+void LineRuntime::bootIntoError(const QString& strWhy, quint32 nCode) {   // 20261015 ZJH 见头文件
+    setState(LineState::Preoperational);   // 20261015 ZJH 启动中
+    {
+        // 20261015 ZJH 忙标记盖住装配与进出错态（Q13b 评审 A-M2）：第一次「不忙」的发布就是出错，PLC 读不到一拍「未装配、不忙、没错」
+        BusyScope scope(this, tr("启动中"));
+        QString strErr;   // 20261015 ZJH 装退回空方案的原因（装不上也照样进出错态：原因用开机配方那条）
+        if (m_steps.fnAssemble && m_steps.fnAssemble(&strErr)) noteAssembled();   // 20261015 ZJH 装上退回的空方案（组合根的各出口照常接好）
+    }
+    enterError(strWhy, nCode, LineSource::Boot);   // 20261015 ZJH 自发错误（原因 0）：开机这件事出的错；先报错误再发状态
+    // 20261015 ZJH Q13b 评审 B-M9：只记这一条开机审计（原来先由 boot 记「启动中 → 未装配」，再记一条「启动中 → 出错」，两条互相矛盾）
+    audit(LineCaller{LineSource::Boot, QString()}, QStringLiteral("产线开机"), lineStateName(LineState::Preoperational), errorTo(strWhy));   // i18n: skip
 }
 
 void LineRuntime::shutdown() {
@@ -750,6 +925,7 @@ void LineRuntime::stopForRebuild() {
 
 void LineRuntime::noteAssembled() {
     m_bOwed = false;                                         // 20261015 ZJH 按方案当前内容装上了：欠的重装还了
+    m_bUnprepared = false;                                   // 20261015 ZJH Q13b：装上了就不再是卸载态
     m_bOwedAuto = false;
     if (m_steps.fnAfterAssemble) m_steps.fnAfterAssemble();   // 20261015 ZJH 编辑器欠的重装作废
 }
@@ -757,6 +933,9 @@ void LineRuntime::noteAssembled() {
 void LineRuntime::enterError(const QString& strWhy, quint32 nCode, LineSource eSource) {
     m_strLastError = strWhy;           // 20261015 ZJH 记原因（界面 tooltip、启动被拒时点名）
     m_eState = LineState::Error;       // 20261015 ZJH 出错
+    // 20261015 ZJH Q13b 评审 A-I2 / B-M1：卸载语义到出错为止——出错态有自己的恢复路（复位、改好重新应用、换型），
+    // 卸载标记留着的话「重新应用」走到重装里的卸载闸就静默不装、还报成功，线一直停在出错
+    m_bUnprepared = false;
     m_bBusyEnded = false;              // 20261015 ZJH 下面那一发带着「不忙」
     QZ_LOGE("产线", QStringLiteral("进出错态：%1").arg(strWhy));
     // 20261015 ZJH Q13a 评审 A-M1：先 errorRaised（控制块把错误码入队）再 stateChanged（推状态码 4）——反过来 PLC 可能读到一拍「出错、错误码 1」

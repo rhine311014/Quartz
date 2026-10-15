@@ -145,6 +145,8 @@ bool LinkAssembler::build(const vision::Solution& solution, SolutionAssembler& a
     link::LinkConfig cfg;
     if (!link::LinkConfig::fromJson(solution.link, &cfg, pErr)) return false;
     m_cfg = cfg;
+    // 20261015 ZJH Q13b 评审 A-I3：不再是主机（单机 / 从机）了，欠着的推送作废（没有可推的从机）
+    if (m_cfg.role != link::LinkRole::Master) m_setPushOwed.clear();
     // 20260914 ZJH 单机：什么都不建。这是「单机路径里没有一行网络代码」的最后一步
     if (m_cfg.role == link::LinkRole::Standalone) return true;
 
@@ -537,14 +539,15 @@ void LinkAssembler::requestFlowPush() {
             pushSlotFlows(pSlot.get());
             continue;
         }
-        pSlot->bPushPending = true;   // 20261015 ZJH 上线那一拍推（停着换型之后起线、在跑换型链路重连都走这里）
+        // 20261015 ZJH 上线那一拍推（停着换型之后起线、在跑换型链路重连都走这里）。Q13b 评审 A-I3：记在装配器这一层，重装 / 释放之后还在
+        m_setPushOwed.insert(pSlot->strName);
         QZ_LOGI("LinkAssembler", QStringLiteral("链路 %1 还没上线：新配方的流程等它上线时下发").arg(pSlot->strName));
     }
 }
 
 void LinkAssembler::pushSlotFlows(LinkSlot* pSlot) {
     if (!pSlot) return;
-    pSlot->bPushPending = false;   // 20261015 ZJH 这一次推了（失败的由报警台账让人看到，不在这里反复重推）
+    m_setPushOwed.remove(pSlot->strName);   // 20261015 ZJH 这一次推了（失败的由报警台账让人看到，不在这里反复重推）
     for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
         const QString strStation = pRemote->station();
         const QByteArray flowJson = m_mapRemoteFlowJson.value(strStation);   // 20261015 ZJH 本代方案里这一站的流程
@@ -923,8 +926,8 @@ void LinkAssembler::tick(qint64 nNowUs) {
         // 只存在几百毫秒的「握手中」照样会漏，用例 ⑫ 照出来过。
         // 对齐用采样没问题：它只需要知道「已经上线了」，不需要抓瞬态
         if (now != link::SessionState::Online || was == link::SessionState::Online) continue;
-        // 20261015 ZJH Q13a：换型之后欠着的流程推送在这一拍还（主线程，与 requestFlowPush 同一条线程）
-        if (pSlot->bPushPending) pushSlotFlows(pSlot.get());
+        // 20261015 ZJH Q13a：换型之后欠着的流程推送在这一拍还（主线程，与 requestFlowPush 同一条线程）；Q13b 评审 A-I3：欠推按链路名记、跨重装
+        if (m_setPushOwed.contains(pSlot->strName)) pushSlotFlows(pSlot.get());
         const quint64 nNext = m_nCurrentPartNo.load() + 1;
         for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
             bool bWatched = false;

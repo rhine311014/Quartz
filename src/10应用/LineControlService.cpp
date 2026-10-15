@@ -268,7 +268,7 @@ void LineControlService::pushStatus() {
     st.nStateCode = m_pRuntime->stateCode();                // 20261015 ZJH MERLIC 状态码（接管时 264）
     st.nBits = m_pRuntime->statusBits();                    // 20261015 ZJH 状态位
     st.nRecipeNo = m_fnRecipeNo ? m_fnRecipeNo() : 0;      // 20261015 ZJH 当前配方号
-    st.nRecipeCount = 0;                                    // 20261015 ZJH 配方数：Q13b 填
+    st.nRecipeCount = m_fnRecipeCount ? m_fnRecipeCount() : 0;   // 20261015 ZJH Q13b-T1：方案库里的配方数
     m_pBlock->setStatus(st);
 }
 

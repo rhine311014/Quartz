@@ -22,7 +22,8 @@ namespace {
 void writeRecipe(const QString& strDir, const QString& strFile, const QString& strName, int nRecipeNo = 0) {
     QFile f(strDir + QLatin1Char('/') + strFile);
     REQUIRE(f.open(QIODevice::WriteOnly));
-    QString strJson = QStringLiteral("{\"name\": \"%1\"").arg(strName);
+    // 20261015 ZJH Q13b：带一个空的 stations——方案库只认配方（.recipe.json 或带 stations 的整份方案），旁挂 JSON 不编号
+    QString strJson = QStringLiteral("{\"name\": \"%1\", \"stations\": []").arg(strName);
     if (nRecipeNo > 0) strJson += QStringLiteral(", \"recipeNo\": %1").arg(nRecipeNo);
     strJson += QStringLiteral("}");
     f.write(strJson.toUtf8());
@@ -103,36 +104,96 @@ TEST_CASE("RecipeCatalog: 新增一份方案不许挤走别人的显式号") {
     CHECK(after[nIdxNew].strName == QStringLiteral("新方案"));
 }
 
-TEST_CASE("RecipeCatalog: 撞号时先来的留住，后来的降级并被标记出来") {
+TEST_CASE("RecipeCatalog: two files claiming one number with no owner record - neither keeps it, both are flagged with temporary numbers and reported") {
     // 20260914 ZJH 重号意味着 PLC 送来那个号时**有两份方案都自称是它**。静默挑一个就是在赌，
-    // 赌错了就是拿错配方测错件。所以后来的那条必须被标记，让界面能把它显示出来
+    // 赌错了就是拿错配方测错件。所以撞号的必须被标记，让界面能把它显示出来。
+    // 20261015 ZJH Q13b 评审 A-C1 / B-C1：原来「文件名序在前的留住」——资源管理器拷出的副本排在原件前面，就是拷贝抢走原件的号。
+    // 没有本机号归属记录可依时谁都不留：这个号暂停用，两份都用临时号、每次扫描都报
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     writeRecipe(dir.path(), QStringLiteral("a.json"), QStringLiteral("甲"), 3);
     writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"), 3);   // 撞号
 
-    const auto vec = scanRecipes(dir.path());
+    QStringList lstErr;   // 20261015 ZJH 扫描说明
+    const auto vec = scanRecipes(dir.path(), &lstErr);
     REQUIRE(vec.size() == 2);
-    // 先来的（文件名序在前）留住 3
-    CHECK(vec[0].strName == QStringLiteral("甲"));
-    CHECK(vec[0].nRecipeNo == 3);
-    CHECK(vec[0].bExplicitNo);
-    CHECK_FALSE(vec[0].bNoConflict);
-    // 后来的降级成自动号，且**被标记**
-    CHECK(vec[1].strName == QStringLiteral("乙"));
-    CHECK(vec[1].bNoConflict);
-    CHECK_FALSE(vec[1].bExplicitNo);
-    CHECK(vec[1].nRecipeNo != 3);      // 关键：不再是 3，两份方案不会同时自称 3 号
-    CHECK(vec[1].nRecipeNo == 1);      // 1 是最小的空号（3 被占）
+    for (const auto& info : vec) {
+        CHECK(info.bNoConflict);          // 20261015 ZJH 两份都标出来
+        CHECK_FALSE(info.bExplicitNo);    // 20261015 ZJH 用的不是文件里写的号
+        CHECK(info.nClaimedNo == 3);      // 20261015 ZJH 文件里写的号记着（说明里点名）
+        CHECK(info.nRecipeNo != 3);       // 20261015 ZJH 关键：3 号暂停用，谁都不自称 3 号
+    }
+    CHECK(indexOfRecipeNo(vec, 3) < 0);   // 20261015 ZJH 按 3 号找不到任何一份（PLC 准备 3 号回「号不在方案库里」）
     // 20260914 ZJH 编号在整张表里唯一——这是 D4 对上位机的全部承诺，撞号之后也必须成立
     CHECK(vec[0].nRecipeNo != vec[1].nRecipeNo);
+    REQUIRE(lstErr.size() == 1);          // 20261015 ZJH 一处撞号一条说明，点名两份文件
+    CHECK(lstErr.first().contains(QStringLiteral("a.json")));
+    CHECK(lstErr.first().contains(QStringLiteral("b.json")));
+}
+
+TEST_CASE("RecipeCatalog: with an owner record the original keeps its number even when an Explorer copy sorts first") {
+    // 20261015 ZJH Q13b 评审 A-C1：资源管理器拷出的副本叫「a - 副本.json」，空格（0x20）排在「.」（0x2E）前面——按文件名先到先得就是拷贝抢号。
+    // 本机号归属记录里 3 号归 a.json：它留住 3，拷贝用临时号、被标记、文件不改写
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("a.json"), QStringLiteral("甲"), 3);
+    writeRecipe(dir.path(), QStringLiteral("a - 副本.json"), QStringLiteral("甲"), 3);   // 资源管理器的拷贝：排在原件前面
+    QFile fCopy(dir.path() + QStringLiteral("/a - 副本.json"));                          // 20261015 ZJH 拷贝的原文（核对不被改写）
+    REQUIRE(fCopy.open(QIODevice::ReadOnly));
+    const QByteArray bytesCopy = fCopy.readAll();
+    fCopy.close();
+    QMap<int, QString> mapOwners;          // 20261015 ZJH 上一次扫描的归属
+    mapOwners.insert(3, QStringLiteral("a.json"));
+    QStringList lstErr;                    // 20261015 ZJH 扫描说明
+    const auto vec = scanRecipes(dir.path(), &lstErr, mapOwners);
+    REQUIRE(vec.size() == 2);
+    REQUIRE(vec[0].strPath.endsWith(QStringLiteral("a - 副本.json")));   // 20261015 ZJH 拷贝确实排在前面
+    const int nIdx = indexOfRecipeNo(vec, 3);                          // 20261015 ZJH 3 号是谁
+    REQUIRE(nIdx >= 0);
+    CHECK(vec[nIdx].strPath.endsWith(QStringLiteral("/a.json")));       // 20261015 ZJH 原件留住
+    CHECK_FALSE(vec[nIdx].bNoConflict);
+    CHECK(vec[0].bNoConflict);                                         // 20261015 ZJH 拷贝被标记、用临时号
+    CHECK(vec[0].nClaimedNo == 3);
+    CHECK(vec[0].nRecipeNo != 3);
+    REQUIRE(lstErr.size() == 1);                                       // 20261015 ZJH 说明点名拷贝与原件
+    CHECK(lstErr.first().contains(QStringLiteral("a - 副本.json")));
+    CHECK(lstErr.first().contains(QStringLiteral("a.json")));
+    // 20261015 ZJH 固化编号不写撞号的那一份（原来把临时号写进去、冲突从此看不见）
+    QString strErr;
+    REQUIRE(pinRecipeNumbers(vec, &strErr));
+    REQUIRE(fCopy.open(QIODevice::ReadOnly));
+    CHECK(fCopy.readAll() == bytesCopy);                               // 20261015 ZJH 一个字节都没变
+    const QMap<int, QString> mapAfter = updatedRecipeOwners(mapOwners, vec);   // 20261015 ZJH 扫描后的归属记录
+    CHECK(mapAfter.size() == 1);                                       // 20261015 ZJH 只有 3 号归 a.json：拷贝的临时号不记
+    CHECK(mapAfter.value(3) == QStringLiteral("a.json"));
+}
+
+TEST_CASE("RecipeCatalog: owner record - a deleted recipe's number is not handed to a new file, and a file that lost its number key gets it back") {
+    // 20261015 ZJH Q13b 评审 A-Q2：删掉的配方的号不再分给新文件（PLC 型号表里那一行回「号不在方案库里」，不换到一份不相干的新配方上）；
+    // 号键被别的程序弄丢的那一份按记录还回原号（不漂）
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"));   // 号键丢了（记录里它是 2 号）
+    writeRecipe(dir.path(), QStringLiteral("n.json"), QStringLiteral("新"));   // 新文件
+    QMap<int, QString> mapOwners;          // 20261015 ZJH 记录：1 号 a.json（已删）、2 号 b.json
+    mapOwners.insert(1, QStringLiteral("a.json"));
+    mapOwners.insert(2, QStringLiteral("b.json"));
+    const auto vec = scanRecipes(dir.path(), nullptr, mapOwners);
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].nRecipeNo == 2);          // 20261015 ZJH b.json 还回 2 号
+    CHECK(vec[1].nRecipeNo == 3);          // 20261015 ZJH 新文件不拿删掉的 1 号
+    // 20261015 ZJH 扫描后的记录：删掉的 1 号留着；b.json 2 号；新文件 3 号
+    const QMap<int, QString> mapNew = updatedRecipeOwners(mapOwners, vec);
+    CHECK(mapNew.value(1) == QStringLiteral("a.json"));
+    CHECK(mapNew.value(2) == QStringLiteral("b.json"));
+    CHECK(mapNew.value(3) == QStringLiteral("n.json"));
 }
 
 TEST_CASE("RecipeCatalog: 0 与负数不是合法型号，按「没写」处理") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
-    writeRaw(dir.path(), QStringLiteral("a.json"), R"({"name":"甲","recipeNo":0})");
-    writeRaw(dir.path(), QStringLiteral("b.json"), R"({"name":"乙","recipeNo":-2})");
+    writeRaw(dir.path(), QStringLiteral("a.json"), R"({"name":"甲","recipeNo":0,"stations":[]})");
+    writeRaw(dir.path(), QStringLiteral("b.json"), R"({"name":"乙","recipeNo":-2,"stations":[]})");
 
     const auto vec = scanRecipes(dir.path());
     REQUIRE(vec.size() == 2);
@@ -147,7 +208,7 @@ TEST_CASE("RecipeCatalog: 0 与负数不是合法型号，按「没写」处理"
 TEST_CASE("RecipeCatalog: 没写 name 时退回文件名，不留空条目") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
-    writeRaw(dir.path(), QStringLiteral("刹车盘示例.json"), R"({"recipeNo":7})");
+    writeRaw(dir.path(), QStringLiteral("刹车盘示例.json"), R"({"recipeNo":7,"stations":[]})");
 
     const auto vec = scanRecipes(dir.path());
     REQUIRE(vec.size() == 1);
@@ -247,4 +308,124 @@ TEST_CASE("方案目录: 配方没写 name 时，下拉里不能显示成「xxx.
     REQUIRE(vec.size() == 1);
     CHECK(vec.at(0).strName == QStringLiteral("手工拷的"));
     CHECK_FALSE(vec.at(0).strName.endsWith(QStringLiteral(".recipe")));
+}
+
+TEST_CASE("Q13b catalog: layout, calibration and other sidecar JSON files are not recipes and take no number") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"));
+    writeRaw(dir.path(), QStringLiteral("a.layout.json"), R"({"screens":[]})");          // 20261015 ZJH 界面布局（名字排在前面：原来会把真配方挤成 2 号）
+    writeRaw(dir.path(), QStringLiteral("a.calib.json"), R"({"points":[]})");            // 20261015 ZJH 标定表
+    writeRaw(dir.path(), QStringLiteral("b.calib.json"), R"({"stations":[]})");          // 20261015 ZJH 旁挂文件里碰巧有 stations 数组：按后缀照样不进库
+    writeRaw(dir.path(), QStringLiteral("a0.json"), R"({"name":"别的什么"})");          // 20261015 ZJH 既没有 flow 也没有 stations
+    writeRaw(dir.path(), QStringLiteral("c.recipe.json"), R"({"name":"丙","flow":"F"})");   // 20261015 ZJH 配方格式
+    QStringList lstErr;
+    const auto vec = scanRecipes(dir.path(), &lstErr);
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[0].strName == QStringLiteral("乙"));
+    CHECK(vec[0].nRecipeNo == 1);
+    CHECK(vec[1].strName == QStringLiteral("丙"));
+    CHECK(vec[1].nRecipeNo == 2);
+    CHECK(lstErr.isEmpty());   // 20261015 ZJH 旁挂文件不是坏文件：不报
+}
+
+TEST_CASE("Q13b catalog: pinning reports the files it could not write and what it pinned") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("a.json"), QStringLiteral("甲"));
+    writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"));
+    auto vec = scanRecipes(dir.path());
+    REQUIRE(vec.size() == 2);
+    // 20261015 ZJH 第二份指向一个不存在的目录：写不进
+    vec[1].strPath = dir.path() + QStringLiteral("/nope/b.json");
+    QString strErr;
+    QStringList lstFailed;
+    QStringList lstPinned;
+    CHECK_FALSE(pinRecipeNumbers(vec, &strErr, &lstFailed, &lstPinned));
+    REQUIRE(lstFailed.size() == 1);
+    CHECK(lstFailed.first() == vec[1].strPath);
+    REQUIRE(lstPinned.size() == 1);
+    CHECK(lstPinned.first().contains(QStringLiteral("a.json")));
+    const auto again = scanRecipes(dir.path());
+    REQUIRE(again.size() == 2);
+    CHECK(again[0].bExplicitNo);    // 20261015 ZJH 写进去了
+    CHECK_FALSE(again[1].bExplicitNo);
+}
+
+TEST_CASE("Q13b startup recipes: default first, then last, then nothing; missing files fall through; the store round-trips") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("a.json"), QStringLiteral("甲"));
+    writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"));
+    const QString strStore = dir.path() + QStringLiteral("/config/recipes.json");
+    RecipeStartup st;
+    QString strErr;
+    REQUIRE(readRecipeStartup(strStore, &st, &strErr));   // 20261015 ZJH 没有这份配置：都空
+    CHECK(st.strDefaultFile.isEmpty());
+    CHECK(resolveStartupRecipe(dir.path(), st).isEmpty());
+    st.strLastFile = QStringLiteral("b.json");
+    CHECK(QFileInfo(resolveStartupRecipe(dir.path(), st)).fileName() == QStringLiteral("b.json"));
+    st.strDefaultFile = QStringLiteral("a.json");
+    CHECK(QFileInfo(resolveStartupRecipe(dir.path(), st)).fileName() == QStringLiteral("a.json"));   // 20261015 ZJH 缺省优先
+    st.strDefaultFile = QStringLiteral("gone.json");
+    CHECK(QFileInfo(resolveStartupRecipe(dir.path(), st)).fileName() == QStringLiteral("b.json"));   // 20261015 ZJH 缺省那份不在了：退到上次
+    REQUIRE(writeRecipeStartup(strStore, st, &strErr));   // 20261015 ZJH config 目录不在也能写
+    RecipeStartup back;
+    REQUIRE(readRecipeStartup(strStore, &back, &strErr));
+    CHECK(back.strDefaultFile == QStringLiteral("gone.json"));
+    CHECK(back.strLastFile == QStringLiteral("b.json"));
+    writeRaw(dir.path() + QStringLiteral("/config"), QStringLiteral("recipes.json"), "{ broken");
+    CHECK_FALSE(readRecipeStartup(strStore, &back, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+}
+
+TEST_CASE("Q13b review A-M9: a .recipe.json without flow is reported, not silently dropped; a newer-format file is not rewritten by pinning") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRaw(dir.path(), QStringLiteral("x.recipe.json"), R"({"name":"坏配方"})");          // 20261015 ZJH 名字是配方、却没写流程
+    writeRaw(dir.path(), QStringLiteral("n.json"), R"({"name":"新版本存的","stations":[],"version":99})");   // 20261015 ZJH 更新版本的程序存的
+    QStringList lstErr;
+    auto vec = scanRecipes(dir.path(), &lstErr);
+    REQUIRE(lstErr.size() == 1);
+    CHECK(lstErr.first().contains(QStringLiteral("x.recipe.json")));
+    REQUIRE(vec.size() == 1);
+    QString strErr;
+    QStringList lstFailed;
+    CHECK_FALSE(pinRecipeNumbers(vec, &strErr, &lstFailed));   // 20261015 ZJH B-Q5：更新版本存的不改写（算写不进）
+    REQUIRE(lstFailed.size() == 1);
+    CHECK(lstFailed.first().endsWith(QStringLiteral("n.json")));
+}
+
+TEST_CASE("Q13b review A-M7: startup candidates with path parts, sidecar names, directories or non-recipes fall through; a present but broken file is returned; owners round-trip") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeRecipe(dir.path(), QStringLiteral("b.json"), QStringLiteral("乙"));
+    writeRaw(dir.path(), QStringLiteral("other.json"), R"({"name":"不是配方"})");   // 20261015 ZJH 既没 flow 也没 stations
+    writeRaw(dir.path(), QStringLiteral("bad.json"), "{ broken");                   // 20261015 ZJH 坏文件
+    QDir(dir.path()).mkdir(QStringLiteral("sub.json"));                             // 20261015 ZJH 一个叫 xxx.json 的目录
+    QDir(dir.path()).mkdir(QStringLiteral("nested"));                               // 20261015 ZJH 子目录里真有一份配方
+    writeRecipe(dir.path() + QStringLiteral("/nested"), QStringLiteral("c.json"), QStringLiteral("丙"));
+    writeRaw(dir.path(), QStringLiteral("a.layout.json"), R"({"stations":[]})");   // 20261015 ZJH 真有的旁挂文件（碰巧有 stations）
+    RecipeStartup st;
+    st.strLastFile = QStringLiteral("b.json");
+    QStringList lstSkipped;
+    for (const QString& strBad : {QStringLiteral("../b.json"), QStringLiteral("sub/b.json"), QStringLiteral("nested/c.json"), QStringLiteral("a.layout.json"),
+                                  QStringLiteral("sub.json"), QStringLiteral("other.json"), QStringLiteral("gone.json")}) {
+        INFO("default ", strBad.toStdString());
+        st.strDefaultFile = strBad;
+        lstSkipped.clear();
+        CHECK(QFileInfo(resolveStartupRecipe(dir.path(), st, &lstSkipped)).fileName() == QStringLiteral("b.json"));   // 20261015 ZJH 往下退到上次
+        CHECK(lstSkipped.size() == 1);   // 20261015 ZJH 说了为什么不认
+    }
+    st.strDefaultFile = QStringLiteral("bad.json");   // 20261015 ZJH 在、但坏了：交回去（装载那一步报出错，不悄悄换下一份）
+    CHECK(QFileInfo(resolveStartupRecipe(dir.path(), st)).fileName() == QStringLiteral("bad.json"));
+    // 20261015 ZJH 号归属记录往返
+    st.mapOwners.insert(3, QStringLiteral("b.json"));
+    st.mapOwners.insert(7, QStringLiteral("gone.json"));
+    const QString strStore = dir.path() + QStringLiteral("/config/recipes.json");
+    QString strErr;
+    REQUIRE(writeRecipeStartup(strStore, st, &strErr));
+    RecipeStartup back;
+    REQUIRE(readRecipeStartup(strStore, &back, &strErr));
+    CHECK(back.mapOwners == st.mapOwners);
 }

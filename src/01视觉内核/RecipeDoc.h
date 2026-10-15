@@ -129,6 +129,17 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
 //   · 否则 → 原路 `Solution::save`，老方案一个字都不变
 bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strFlowDir, QString* pErr);
 
+// 20261015 ZJH Q13b 评审 A-C2 / B-I2：**开机配方装不上时退回的临时空方案**。它不是哪一份配方：存盘目标会落到 recipes/default.json，
+// 而那里很可能就是一份好配方（或正是那份没装上的）——盖上去就是用空方案覆盖了它。带这个标记的方案 saveSolutionFile 一律拒存；
+// 标记放在 extra 里，换型失败回滚（toJson / fromJson 往返）也带着。换到一份真配方之后自然没有了
+void markBootFallback(Solution& sol);
+bool isBootFallback(const Solution& sol);
+
+// 20261015 ZJH Q13b 评审 A-M8：不装载、只看一眼方案文件里的 link 段（主从角色）。整份方案读顶层 link；配方读它引用的流程文件里的 link。
+// 开机配方装不上时组合根靠它认「本机是不是从机」——退回的空方案没有 link 段，从机会被当成单机（给出换型入口、收 PLC 准备配方）。
+// 读不出（文件坏了、流程不在）返回空对象
+QJsonObject peekSolutionLink(const QString& strPath, const QString& strFlowDir);
+
 // 20260922 ZJH **反向**：从一份跑着的 Solution 抽出配方（「另存为新配方」与 P5 的迁移按钮都要）。
 // 抽的是全部节点的全量参数；流程名由调用方给（它知道这份 Solution 是照哪个流程装的）
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName);

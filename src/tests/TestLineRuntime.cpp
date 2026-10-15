@@ -6,11 +6,13 @@
 #include "LineRuntime.h"     // 被测
 #include "RecipeManager.h"   // 换型接入
 #include "Solution.h"        // 空方案（换型的假装载器）
+#include "Audit.h"           // 20261015 ZJH Q13b 评审 B-I5：换型期间的审计执行者
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QThread>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <functional>
@@ -274,8 +276,12 @@ TEST_CASE("Q13a-T1 runtime: command x state matrix follows MERLIC (not executabl
                 case LineCommand::None: nWant = linecode::kUnknownCommand; break;
                 case LineCommand::SelectModeAutomatic:
                 case LineCommand::AcknowledgeError: nWant = linecode::kNoError; break;
-                case LineCommand::PrepareRecipe:
+                // 20261015 ZJH Q13b：本矩阵没接换型管理器——准备配方在任何状态都回「本版不支持」（Q13b 评审 A-M1：能力 / 从机先判、再判状态；
+                // 接了管理器之后只在未装配 / 就绪收，见 RecipeRig 那几条）；卸载在就绪 / 装着空方案时收
+                case LineCommand::PrepareRecipe: nWant = linecode::kNotSupported; break;
                 case LineCommand::UnprepareRecipe:
+                    nWant = (eState == LineState::Initialized || eState == LineState::Ready) ? linecode::kNoError : linecode::kNotExecutable;
+                    break;
                 case LineCommand::StartSingleJob:
                 case LineCommand::DequeueResult: nWant = linecode::kNotSupported; break;
                 case LineCommand::StartContinuous: nWant = eState == LineState::Ready ? linecode::kNoError : linecode::kNotExecutable; break;
@@ -980,4 +986,362 @@ TEST_CASE("Q13a review B-V1 / B-V5: a command arriving while a recipe switch sta
         CHECK(rig.rt.state() == LineState::Ready);   // 20261015 ZJH 回滚装上了：回就绪
         CHECK(rig.vecErr.isEmpty());                  // 20261015 ZJH 不报警
     }
+}
+
+namespace {
+// 20261015 ZJH Q13b：方案库夹具——临时目录里写几份配方（带 stations），换型管理器扫过、按文件名造空方案（不碰真装配）
+struct RecipeRig {
+    QTemporaryDir dir;                                   // 20261015 ZJH 方案目录
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("a"));
+    std::unique_ptr<quartz::vision::RecipeManager> pMgr;
+    QStringList lstFailLoad;                             // 20261015 ZJH 读这些文件名时失败
+    explicit RecipeRig(const QStringList& lstNames) {
+        REQUIRE(dir.isValid());
+        for (const QString& strName : lstNames) {
+            QFile f(dir.path() + QLatin1Char('/') + strName + QStringLiteral(".json"));
+            REQUIRE(f.open(QIODevice::WriteOnly));
+            f.write(QStringLiteral("{\"name\":\"%1\",\"stations\":[]}").arg(strName).toUtf8());
+        }
+        pMgr = std::make_unique<quartz::vision::RecipeManager>(sol, dir.path() + QStringLiteral("/a.json"));
+        pMgr->setLoader([this](const QString& strPath, quartz::vision::Solution* pOut, QString* pErr) {
+            const QString strBase = QFileInfo(strPath).completeBaseName();
+            if (lstFailLoad.contains(strBase)) {
+                if (pErr) *pErr = QStringLiteral("broken file");
+                return false;
+            }
+            *pOut = quartz::vision::Solution::makeEmpty(strBase);
+            return true;
+        });
+    }
+};
+}   // namespace
+
+TEST_CASE("Q13b runtime: prepare refuses without a number or with an unknown one, is a no-op for the prepared recipe, and switches to another staying stopped") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    REQUIRE(rig.rt.preparedRecipeNo() == 1);
+    const auto prepare = [&rig](bool bInUse, int nNo) {
+        LineResult res;
+        bool bDone = false;
+        rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{LineSource::Plc, QString()}, LineArgs{bInUse, nNo}, [&](const LineResult& r) {
+            res = r;
+            bDone = true;
+        });
+        REQUIRE(bDone);
+        return res;
+    };
+    CHECK(prepare(false, 2).nError == linecode::kRecipeUnknown);   // 20261015 ZJH 没给号
+    CHECK(prepare(true, 9).nError == linecode::kRecipeUnknown);    // 20261015 ZJH 方案库里没有
+    const int nAsm0 = rig.line.nAssemble;
+    CHECK(prepare(true, 1).bOk);                                   // 20261015 ZJH 就是当前这份：不重装
+    CHECK(rig.line.nAssemble == nAsm0);
+    CHECK(prepare(true, 2).bOk);                                   // 20261015 ZJH 换到 2 号：停着换、换完停着
+    CHECK(rig.rt.preparedRecipeNo() == 2);
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.line.nAssemble == nAsm0 + 1);
+    CHECK(rig.line.nStart == 0);
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("PLC"));
+    // 20261015 ZJH 运行中不收（先停）
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    CHECK(prepare(true, 3).nError == linecode::kNotExecutable);
+    CHECK(rig.rt.preparedRecipeNo() == 2);
+}
+
+TEST_CASE("Q13b runtime: unprepare releases the line and blocks reassembly until a prepare or a reset assembles again") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    REQUIRE(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).bOk);
+    CHECK(rig.rt.state() == LineState::Initialized);
+    CHECK(rig.rt.unprepared());
+    CHECK(rig.rt.stateCode() == 24);
+    CHECK(rig.rt.preparedRecipeNo() == 0);
+    CHECK(rig.line.nRelease == 1);
+    const int nAsm0 = rig.line.nAssemble;
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::Run, true, nullptr));   // 20261015 ZJH 卸载态：不装
+    CHECK(rig.line.nAssemble == nAsm0);
+    CHECK(rig.rt.state() == LineState::Initialized);
+    CHECK(rig.run(LineCommand::StartContinuous, LineSource::Plc, QString()).nError == linecode::kNotExecutable);
+    CHECK(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).nError == linecode::kNotExecutable);   // 20261015 ZJH 已经卸了
+    // 20261015 ZJH 准备同一份：按方案当前内容装回来
+    LineResult res;
+    rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{LineSource::Plc, QString()}, LineArgs{true, 1}, [&res](const LineResult& r) { res = r; });
+    CHECK(res.bOk);
+    CHECK(rig.line.nAssemble == nAsm0 + 1);
+    CHECK_FALSE(rig.rt.unprepared());
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.rt.preparedRecipeNo() == 1);
+    // 20261015 ZJH 再卸，复位也装得回来
+    REQUIRE(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).bOk);
+    REQUIRE(rig.run(LineCommand::Reset, LineSource::Plc, QString()).bOk);
+    CHECK_FALSE(rig.rt.unprepared());
+    CHECK(rig.rt.state() == LineState::Ready);
+}
+
+TEST_CASE("Q13b runtime: a prepare that cannot load answers 0x2202 without stopping; one whose assembly fails and rolls back answers 0x2111 without an error state; a slave refuses 0x2205") {
+    {
+        Rig rig;
+        RecipeRig rr({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        rr.lstFailLoad << QStringLiteral("b");
+        rig.rt.attachRecipeManager(rr.pMgr.get());
+        rr.pMgr->rescan(rr.dir.path());
+        bringTo(rig, LineState::Ready);
+        const int nStop0 = rig.line.nStop;
+        LineResult res;
+        rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{LineSource::Plc, QString()}, LineArgs{true, 2}, [&res](const LineResult& r) { res = r; });
+        CHECK(res.nError == linecode::kRecipeLoadFailed);
+        CHECK(rig.line.nStop == nStop0);                    // 20261015 ZJH 读不进：线没停
+        CHECK(rig.rt.preparedRecipeNo() == 1);
+        CHECK(rig.rt.state() == LineState::Ready);
+        // 20261015 ZJH 3 号装配失败：回滚回 1 号（就绪），只报一次、算在 PLC 头上
+        rig.line.bAssembleOk = false;
+        int nCalls = 0;   // 20261015 ZJH 第一次（新配方）失败，回滚那次成
+        quartz::vision::LineSteps steps = rig.line.steps();
+        steps.fnAssemble = [&rig, &nCalls](QString* pErr) {
+            ++rig.line.nAssemble;
+            if (++nCalls == 1) {
+                if (pErr) *pErr = QStringLiteral("assemble broke");
+                return false;
+            }
+            return true;
+        };
+        rig.rt.setSteps(steps);
+        rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{LineSource::Plc, QString()}, LineArgs{true, 3}, [&res](const LineResult& r) { res = r; });
+        CHECK(res.nError == linecode::kAssembleFailed);
+        CHECK(rig.rt.preparedRecipeNo() == 1);              // 20261015 ZJH 回滚回原配方
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.vecErr.isEmpty());                        // 20261015 ZJH 回滚成了：不进出错态、不当自发错误报
+    }
+    {
+        Rig rig;
+        RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+        rig.rt.attachRecipeManager(rr.pMgr.get());
+        rr.pMgr->rescan(rr.dir.path());
+        rig.rt.setRecipeCommandsAvailable(false, QStringLiteral("slave"));
+        bringTo(rig, LineState::Ready);
+        LineResult res;
+        rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{LineSource::Plc, QString()}, LineArgs{true, 2}, [&res](const LineResult& r) { res = r; });
+        CHECK(res.nError == linecode::kRecipeOnSlave);
+        CHECK(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).nError == linecode::kRecipeOnSlave);
+        CHECK(rig.rt.state() == LineState::Ready);
+    }
+}
+
+namespace {
+// 20261015 ZJH Q13b 评审修正用：带配方号下准备配方命令（同步回调：换型在界面线程上同步做）
+LineResult prepareNo(Rig& rig, int nNo, LineSource eSrc = LineSource::Plc) {
+    LineResult res;      // 20261015 ZJH 结果
+    bool bDone = false;  // 20261015 ZJH 回调来了没有
+    rig.rt.submit(LineCommand::PrepareRecipe, LineCaller{eSrc, QString()}, LineArgs{true, nNo}, [&res, &bDone](const LineResult& r) {
+        res = r;
+        bDone = true;
+    });
+    REQUIRE(bDone);
+    return res;
+}
+// 20261015 ZJH 往夹具的方案目录里多写一份配方（带号或不带号）
+void writeRecipeFile(RecipeRig& rr, const QString& strFile, int nRecipeNo) {
+    QFile f(rr.dir.path() + QLatin1Char('/') + strFile);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    QString strJson = QStringLiteral("{\"name\":\"%1\",\"stations\":[]").arg(QFileInfo(strFile).completeBaseName());
+    if (nRecipeNo > 0) strJson += QStringLiteral(",\"recipeNo\":%1").arg(nRecipeNo);
+    f.write((strJson + QStringLiteral("}")).toUtf8());
+}
+}   // namespace
+
+TEST_CASE("Q13b review A-I1: a prepare of another number that fails to assemble while unprepared stays unprepared without reacquiring the old recipe; one that succeeds clears the flag") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    QStringList lstWarn;   // 20261015 ZJH 本机告警（A-M5）
+    QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+    bringTo(rig, LineState::Ready);
+    REQUIRE(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).bOk);
+    const int nRelease0 = rig.line.nRelease;   // 20261015 ZJH 卸载之后的释放次数
+    const int nAsm0 = rig.line.nAssemble;      // 20261015 ZJH 卸载之后的装配次数
+    rig.line.bAssembleOk = false;              // 20261015 ZJH 2 号装不上（回滚那次若真装也会失败——卸载态回滚不装）
+    const LineResult res = prepareNo(rig, 2);
+    CHECK(res.nError == linecode::kAssembleFailed);
+    CHECK(rig.rt.state() == LineState::Initialized);     // 20261015 ZJH 仍是未装配
+    CHECK(rig.rt.unprepared());                          // 20261015 ZJH 仍是卸载态
+    CHECK(rig.rt.preparedRecipeNo() == 0);
+    CHECK(rig.line.nAssemble == nAsm0 + 1);              // 20261015 ZJH 只装了 2 号那一次；回滚不装 1 号
+    CHECK(rig.line.nRelease == nRelease0 + 1);           // 20261015 ZJH 第一次装配的半截放掉
+    CHECK(rig.vecErr.isEmpty());                         // 20261015 ZJH 不进出错态
+    CHECK(rr.pMgr->currentRecipeNo() == 1);              // 20261015 ZJH 方案内容换回原配方
+    REQUIRE(lstWarn.size() == 1);                        // 20261015 ZJH 本机告警一条（A-M5）
+    CHECK(lstWarn.first().contains(QStringLiteral("准备 2 号")));   // 20261015 ZJH 点名是哪个号没准备成
+    // 20261015 ZJH 成功路径：卸载态里准备别的号——装上、清卸载标记、就绪
+    rig.line.bAssembleOk = true;
+    CHECK(prepareNo(rig, 3).bOk);
+    CHECK_FALSE(rig.rt.unprepared());
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.rt.preparedRecipeNo() == 3);
+}
+
+TEST_CASE("Q13b review A-I2: after an unprepare a failed reset leaves an error without the unprepared flag, and a re-apply recovers") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    REQUIRE(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).bOk);
+    rig.line.bAssembleOk = false;   // 20261015 ZJH 复位时相机被别的进程占着
+    CHECK(rig.run(LineCommand::Reset, LineSource::Plc, QString()).nError == linecode::kAssembleFailed);
+    CHECK(rig.rt.state() == LineState::Error);
+    CHECK_FALSE(rig.rt.unprepared());   // 20261015 ZJH 卸载语义到出错为止
+    rig.line.bAssembleOk = true;        // 20261015 ZJH 修好了
+    const int nAsm0 = rig.line.nAssemble;
+    QString strErr;
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 重新应用
+    CHECK(rig.line.nAssemble == nAsm0 + 1);   // 20261015 ZJH 真装了（原来卸载闸静默不装、还报成功）
+    CHECK(rig.rt.state() == LineState::Ready);
+}
+
+TEST_CASE("Q13b review A-M1: a slave answers 0x2205 to prepare and unprepare in every state") {
+    const LineState arrStates[] = {LineState::Preoperational, LineState::Initialized, LineState::Ready, LineState::Running, LineState::Error, LineState::Halted};
+    for (const LineState eState : arrStates) {
+        INFO("state ", quartz::vision::lineStateName(eState).toStdString());
+        Rig rig;
+        RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+        rig.rt.attachRecipeManager(rr.pMgr.get());
+        rr.pMgr->rescan(rr.dir.path());
+        rig.rt.setRecipeCommandsAvailable(false, QStringLiteral("slave"));
+        bringTo(rig, eState);
+        CHECK(prepareNo(rig, 2).nError == linecode::kRecipeOnSlave);
+        CHECK(rig.run(LineCommand::UnprepareRecipe, LineSource::Plc, QString()).nError == linecode::kRecipeOnSlave);
+        CHECK(rig.rt.state() == eState);   // 20261015 ZJH 什么都没动
+    }
+}
+
+TEST_CASE("Q13b review B-I5: a dirty recipe that cannot be saved answers 0x2203 and a failing precheck answers 0x2202, neither stops the line, and the precheck sees the target") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    const int nStop0 = rig.line.nStop;   // 20261015 ZJH 之前的停线次数
+    rr.sol.markDirty();                  // 20261015 ZJH 当前配方有未存改动
+    rr.pMgr->setSaver([](QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("disk full");
+        return false;
+    });
+    CHECK(prepareNo(rig, 2).nError == linecode::kRecipeSaveFailed);
+    CHECK(rig.line.nStop == nStop0);     // 20261015 ZJH 存不下：没停线
+    CHECK(rig.rt.preparedRecipeNo() == 1);
+    CHECK(rig.rt.state() == LineState::Ready);
+    rr.sol.clearDirty();
+    QString strSeen;                     // 20261015 ZJH 预检看到的方案名
+    rr.pMgr->setPrecheck([&strSeen](const quartz::vision::Solution& next, QString* pErr) {
+        strSeen = next.strName;
+        if (pErr) *pErr = QStringLiteral("trigger loop");
+        return false;
+    });
+    const LineResult res = prepareNo(rig, 3);
+    CHECK(res.nError == linecode::kRecipeLoadFailed);
+    CHECK(res.strWhy.contains(QStringLiteral("trigger loop")));
+    CHECK(strSeen == QStringLiteral("c"));   // 20261015 ZJH 预检拿到的是目标方案
+    CHECK(rig.line.nStop == nStop0);         // 20261015 ZJH 预检不过：没停线
+    CHECK(rig.rt.preparedRecipeNo() == 1);
+    CHECK(rig.vecErr.isEmpty());
+}
+
+TEST_CASE("Q13b review B-I5: when the rollback also fails the error is raised once with the PLC as source and the command answers 0x2111") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    rig.line.bAssembleOk = false;   // 20261015 ZJH 新的装不上，回滚也装不上
+    CHECK(prepareNo(rig, 2).nError == linecode::kAssembleFailed);
+    CHECK(rig.rt.state() == LineState::Error);
+    REQUIRE(rig.vecErr.size() == 1);                        // 20261015 ZJH 只报一次
+    CHECK(rig.vecErr.first().eSource == LineSource::Plc);   // 20261015 ZJH 算在命令头上（控制块不当自发错误再报一遍）
+    CHECK(rig.vecErr.first().nCode == linecode::kAssembleFailed);
+}
+
+TEST_CASE("Q13b review B-I5: a PLC prepare runs the recipe manager's audits under PLC and restores the logged-in user afterwards") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    const QString strPrev = quartz::foundation::Audit::user();   // 20261015 ZJH 用例结束还原
+    quartz::foundation::Audit::setUser(QStringLiteral("tester"));
+    QString strDuring;   // 20261015 ZJH 换型期间的审计用户（管理器的「切换方案」等按它记）
+    rr.pMgr->setPrecheck([&strDuring](const quartz::vision::Solution&, QString*) {
+        strDuring = quartz::foundation::Audit::user();
+        return true;
+    });
+    CHECK(prepareNo(rig, 2).bOk);
+    CHECK(strDuring == QStringLiteral("PLC"));
+    CHECK(quartz::foundation::Audit::user() == QStringLiteral("tester"));   // 20261015 ZJH 换完还原
+    quartz::foundation::Audit::setUser(strPrev);
+}
+
+TEST_CASE("Q13b review A-M2 / B-I6: booting into a startup error enters Error with source Boot and code 0x2202, publishes no idle non-error state first and audits one boot entry") {
+    Rig rig;
+    QVector<QPair<LineState, bool>> vecPub;   // 20261015 ZJH 每次 stateChanged 时的（状态、忙）
+    QObject::connect(&rig.rt, &LineRuntime::stateChanged, &rig.rt, [&rig, &vecPub] { vecPub.append(qMakePair(rig.rt.state(), rig.rt.busy())); });
+    rig.rt.bootIntoError(QStringLiteral("boot recipe broken"), linecode::kRecipeLoadFailed);
+    CHECK(rig.rt.state() == LineState::Error);
+    REQUIRE(rig.vecErr.size() == 1);
+    CHECK(rig.vecErr.first().eSource == LineSource::Boot);
+    CHECK(rig.vecErr.first().nCode == linecode::kRecipeLoadFailed);
+    CHECK(rig.rt.lastError() == QStringLiteral("boot recipe broken"));
+    REQUIRE_FALSE(vecPub.isEmpty());
+    for (const auto& pub : vecPub) {
+        INFO("published ", quartz::vision::lineStateName(pub.first).toStdString(), " busy ", pub.second);
+        CHECK((pub.second || pub.first == LineState::Error || pub.first == LineState::Preoperational));   // 20261015 ZJH 没有「未装配 / 就绪、不忙」那一拍
+    }
+    CHECK(rig.auditCount(QStringLiteral("产线开机")) == 1);   // 20261015 ZJH 只一条开机审计（B-M9）
+    CHECK(rig.vecAudit.last().strTo.startsWith(QStringLiteral("出错")));
+    CHECK(rig.line.nAssemble == 1);   // 20261015 ZJH 空方案照样装（组合根的各出口接好）
+}
+
+TEST_CASE("Q13b review A-Q1: a halted line reports prepared recipe number 0 until reset") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    CHECK(rig.rt.preparedRecipeNo() == 1);
+    REQUIRE(rig.run(LineCommand::Halt, LineSource::Plc, QString()).bOk);
+    CHECK(rig.rt.preparedRecipeNo() == 0);   // 20261015 ZJH 停机：资源都放了（同卸载）
+    REQUIRE(rig.run(LineCommand::Reset, LineSource::Plc, QString()).bOk);
+    CHECK(rig.rt.preparedRecipeNo() == 1);
+}
+
+TEST_CASE("Q13b review A-Q3 / A-C1: a number added after the last scan is found by one rescan; a conflicted temporary number cannot be prepared") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    writeRecipeFile(rr, QStringLiteral("d.json"), 0);   // 20261015 ZJH 扫描之后才拷进来的配方（下一次扫描分到 3 号）
+    CHECK(prepareNo(rig, 3).bOk);                       // 20261015 ZJH 先重扫一次再找
+    CHECK(rig.rt.preparedRecipeNo() == 3);
+    // 20261015 ZJH 两份都写着 7 号、没有归属记录：谁都不留，各用临时号——临时号与 7 号 PLC 都换不到
+    writeRecipeFile(rr, QStringLiteral("x.json"), 7);
+    writeRecipeFile(rr, QStringLiteral("y.json"), 7);
+    rr.pMgr->rescan(rr.dir.path());
+    CHECK(rr.pMgr->recipeCount() == 3);                 // 20261015 ZJH a、b、d（撞号的不算）
+    int nTemp = 0;                                      // 20261015 ZJH 撞号那份的临时号
+    for (const auto& info : rr.pMgr->recipes()) {
+        if (info.bNoConflict) nTemp = info.nRecipeNo;
+    }
+    REQUIRE(nTemp > 0);
+    CHECK(prepareNo(rig, nTemp).nError == linecode::kRecipeUnknown);
+    CHECK(prepareNo(rig, 7).nError == linecode::kRecipeUnknown);
+    CHECK(rig.rt.preparedRecipeNo() == 3);
+    // 20261015 ZJH 正在跑的 d（3 号）也被撞了号（没有归属记录：谁都不留）：B+18 报 0（临时号不报给 PLC）
+    writeRecipeFile(rr, QStringLiteral("0.json"), 3);
+    rr.pMgr->rescan(rr.dir.path());
+    CHECK(rig.rt.preparedRecipeNo() == 0);
 }

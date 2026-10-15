@@ -57,6 +57,8 @@ public:
     QString linkError() const;                                // 20261015 ZJH 最近一次读写失败的原文
     // 20261015 ZJH 当前配方号怎么问（界面线程现问；组合根接 RecipeManager）
     void setRecipeNoFn(std::function<qint32()> fn) { m_fnRecipeNo = std::move(fn); }
+    // 20261015 ZJH Q13b-T1：方案库里的配方数怎么问（B+20..21；界面线程现问，组合根接 RecipeManager::recipeCount）
+    void setRecipeCountFn(std::function<qint32()> fn) { m_fnRecipeCount = std::move(fn); }
     // 20261015 ZJH 把运行时此刻的状态推给控制块（接 stateChanged、换型完成）
     void pushStatus();
     // 20261015 ZJH Q13a 评审 B-I5：方案的 comm 段与控制块的通道抢同一个资源（同一个串口、同一个从站监听端口）就点名拒——
@@ -75,6 +77,7 @@ private:
     std::unique_ptr<BvChannelWordIo>           m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
     std::unique_ptr<vision::LineControlBlock>  m_pBlock;      // 20261015 ZJH 控制块（借适配器）——最后建、最先拆
     std::function<qint32()>                    m_fnRecipeNo;  // 20261015 ZJH 当前配方号
+    std::function<qint32()>                    m_fnRecipeCount;   // 20261015 ZJH Q13b：配方数
     QString                                    m_strSummary;  // 20261015 ZJH 一句话
     LineControlConfig                          m_cfg;         // 20261015 ZJH 起来时的配置（核通道冲突用）
     QTimer*                                    m_pLinkTimer = nullptr;   // 20261015 ZJH 断线监视（界面线程，500 ms）

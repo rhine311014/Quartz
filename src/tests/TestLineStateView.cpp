@@ -105,3 +105,17 @@ TEST_CASE("Q13a review B-V25: a single job counts as running (stop button, good 
     CHECK(v.strDot == QStringLiteral("●"));
     CHECK(v.eButtonCmd == LineCommand::Stop);
 }
+
+TEST_CASE("Q13b review B-M17: an unprepared Initialized line reads 未装配（已卸载） with the prepare-or-reset hint; a plain Initialized line does not") {
+    LineViewInput in;
+    in.eState = LineState::Initialized;
+    in.bUnprepared = true;                 // 20261015 ZJH PLC 发了 3
+    LineViewState v = lineViewOf(in);
+    CHECK(v.strText == QStringLiteral("未装配（已卸载）"));
+    CHECK(v.strTooltip.contains(QStringLiteral("配方已卸载：准备一份配方或复位")));
+    CHECK(v.eButtonCmd == LineCommand::Reset);   // 20261015 ZJH 按钮仍是复位（复位装回来）
+    in.bUnprepared = false;                // 20261015 ZJH 普通的未装配（方案里没工位）
+    v = lineViewOf(in);
+    CHECK(v.strText != QStringLiteral("未装配（已卸载）"));
+    CHECK_FALSE(v.strTooltip.contains(QStringLiteral("配方已卸载")));
+}

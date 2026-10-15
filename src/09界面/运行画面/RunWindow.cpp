@@ -700,7 +700,9 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         QMessageBox box(this);
         box.setWindowTitle(tr("切换配方"));
         box.setIcon(QMessageBox::Question);
-        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow, m_solution.isDirty(), lineRunning()));
+        // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存（组合根的存盘器跳过它）——不能说「会先保存」
+        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow,
+                                               m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning()));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）
         QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);
         QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(pCancel);
@@ -746,6 +748,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 旧方案的工位名在新方案里多半根本不存在，留着就是一堆点了没反应的行
     connect(m_pRecipes, &vision::RecipeManager::recipeChanged, this, [this](const vision::RecipeInfo& info) {
         rebuildForNewSolution();
+        fillRecipeCombo();   // 20261015 ZJH Q13b：PLC 准备配方换的型下拉也跟上（原来 setSolutionName 按方案名找、下拉标签是「号 · 名」，永远找不到）
         QString strHint = tr("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);
         // 20260925 ZJH A3c（阿丘对照时挖出）：**这份配方里有节点在用规格缺省参数跑**——流程后来加的节点，
         // 旧配方里没有它，换型时按缺省补齐。原先只写一行日志，现场没人看得见：换回老型号，
@@ -801,12 +804,20 @@ void RunWindow::showRecipeManager() {
     auto* pBtnRename = new QPushButton(tr("重命名…"), &dlg);
     auto* pBtnDelete = new QPushButton(tr("删除"), &dlg);
     // 20260925 ZJH B7（Ruling B7：只读对比）：选中那份与正在跑的比；选中的就是正在跑的，则比「内存 vs 盘上」= 看没存盘的改动
+    // 20261015 ZJH Q13b-T4：缺省配方（开机先装它；照 MERLIC 的「设为默认配方」）
+    auto* pBtnDefault = new QPushButton(tr("设为缺省"), &dlg);
+    pBtnDefault->setToolTip(tr("开机先装缺省配方；没设缺省时开机装上次用的那份"));   // 20261015 ZJH 说明
+    // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份（资源管理器里拷出来的副本多半是）给它分一个新号、写死——只对撞号的可用
+    auto* pBtnRenumber = new QPushButton(tr("重新分号"), &dlg);
+    pBtnRenumber->setToolTip(tr("给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动"));   // 20261015 ZJH 说明
     auto* pBtnDiff   = new QPushButton(tr("与正在跑的对比"), &dlg);
     pBtnDiff->setToolTip(tr("列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）"));
     auto* pBtnClose  = new QPushButton(tr("关闭"), &dlg);
     pRow->addWidget(pBtnSaveAs);
     pRow->addWidget(pBtnRename);
     pRow->addWidget(pBtnDelete);
+    pRow->addWidget(pBtnDefault);   // 20261015 ZJH 设为缺省 / 取消缺省
+    pRow->addWidget(pBtnRenumber);   // 20261015 ZJH Q13b 评审 A-C1：重新分号
     pRow->addWidget(pBtnDiff);
     // 20261011 ZJH Q2c-T11：方案保护（加密码保护 / 改密码 / 移除保护）。锁在流程上：正在跑的这份与同一流程的配方共用一把
     auto* pBtnProtect = new QPushButton(tr("保护…"), &dlg);
@@ -841,6 +852,7 @@ void RunWindow::showRecipeManager() {
     // 20260922 ZJH 重铺列表。每次增删改之后都要重来：编号可能变了（固化）、当前项可能变了
     auto reload = [&] {
         pList->clear();
+        const QString strDefaultFile = m_pRecipes->defaultRecipeFile();   // 20261015 ZJH Q13b-T4：缺省配方的文件名
         const QString strCurPath = m_pRecipes->currentPath();
         const QString strCurCanon = strCurPath.isEmpty() ? QString() : QFileInfo(strCurPath).canonicalFilePath();
         for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {
@@ -849,10 +861,15 @@ void RunWindow::showRecipeManager() {
             QString strText = QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);
             if (!info.strFlow.isEmpty()) strText += tr("    〔流程 %1〕").arg(info.strFlow);
             if (bCurrent) strText += tr("    ← 正在跑");
-            if (info.bNoConflict) strText += tr("    ⚠ 编号冲突，已自动改号");
+            const bool bDefault = !strDefaultFile.isEmpty() && QFileInfo(info.strPath).fileName() == strDefaultFile;   // 20261015 ZJH 是不是缺省配方
+            if (bDefault) strText += tr("    ★ 缺省");   // 20261015 ZJH 标出来
+            // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份——文件里写的号没给它（归原件，或认不出原件时暂停用），它用的是临时号、PLC 换不到
+            if (info.bNoConflict) strText += tr("    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）").arg(info.nClaimedNo);
             auto* pItem = new QListWidgetItem(strText, pList);
             pItem->setData(Qt::UserRole, info.strPath);
             pItem->setData(Qt::UserRole + 1, bCurrent);
+            pItem->setData(Qt::UserRole + 2, bDefault);   // 20261015 ZJH 是不是缺省
+            pItem->setData(Qt::UserRole + 3, info.bNoConflict);   // 20261015 ZJH Q13b 评审 A-C1：是不是撞号的（「重新分号」只给它）
             // 20260922 ZJH 正在跑的那份**置灰而不是藏起来**：藏起来用户会以为它不见了。
             // 参考软件（华睿 VisionPLUS）也是这么做的——灰掉的是编辑权，不是信息
             if (bCurrent) pItem->setForeground(QBrush(palette().color(QPalette::Disabled, QPalette::Text)));
@@ -883,9 +900,46 @@ void RunWindow::showRecipeManager() {
         // 20260925 ZJH B7：选中正在跑的那份时，「对比」比的是内存与盘上——按钮文字跟着说实话
         pBtnDiff->setEnabled(bAny);
         pBtnDiff->setText(selectedIsCurrent() ? tr("看没存盘的改动") : tr("与正在跑的对比"));
+        // 20261015 ZJH Q13b-T4：选中的是缺省 → 按钮变「取消缺省」
+        QListWidgetItem* pSel = pList->currentItem();
+        const bool bSelDefault = pSel && pSel->data(Qt::UserRole + 2).toBool();   // 20261015 ZJH 选中的是不是缺省
+        pBtnDefault->setEnabled(bAny);   // 20261015 ZJH 选了才可用
+        pBtnDefault->setText(bSelDefault ? tr("取消缺省") : tr("设为缺省"));   // 20261015 ZJH 按选中的那份变字
+        pBtnRenumber->setEnabled(pSel && pSel->data(Qt::UserRole + 3).toBool());   // 20261015 ZJH Q13b 评审 A-C1：只给撞号的
     };
     connect(pList, &QListWidget::currentRowChanged, &dlg, [&](int) { syncButtons(); });
     syncButtons();
+
+    connect(pBtnDefault, &QPushButton::clicked, &dlg, [&] {   // 20261015 ZJH 设 / 取消缺省
+        QListWidgetItem* pSel = pList->currentItem();   // 20261015 ZJH 选中的那一项
+        if (!pSel) return;   // 20261015 ZJH 没选：不做
+        const bool bSelDefault = pSel->data(Qt::UserRole + 2).toBool();   // 20261015 ZJH 选中的是不是缺省
+        QString strErr;   // 20261015 ZJH 原因
+        // 20261015 ZJH 设 / 取消缺省（记审计「设缺省配方」）
+        if (!m_pRecipes->setDefaultRecipe(bSelDefault ? QString() : selectedPath(), &strErr)) {
+            QMessageBox::warning(&dlg, tr("缺省配方"), strErr);   // 20261015 ZJH 说清没成的原因
+            return;   // 20261015 ZJH 到此结束
+        }
+        const int nRow = pList->currentRow();   // 20261015 ZJH 记下选中行（重铺后恢复）
+        reload();   // 20261015 ZJH 列表重铺
+        pList->setCurrentRow(nRow);   // 20261015 ZJH 恢复选中
+        syncButtons();   // 20261015 ZJH 按钮跟着选中项变
+    });
+
+    // 20261015 ZJH Q13b 评审 A-C1：重新分号——去掉这一份文件里写的号、重扫分一个新号写死（记审计「配方重新分号」）
+    connect(pBtnRenumber, &QPushButton::clicked, &dlg, [&] {
+        const QString strPath = selectedPath();   // 20261015 ZJH 选中的那一份
+        if (strPath.isEmpty()) return;   // 20261015 ZJH 没选：不做
+        QString strErr;                           // 20261015 ZJH 没改成的原因
+        if (!m_pRecipes->renumberRecipe(strPath, &strErr)) {   // 20261015 ZJH 重新分号
+            QMessageBox::warning(&dlg, tr("重新分号"), strErr);   // 20261015 ZJH 说清没成的原因
+            return;   // 20261015 ZJH 到此结束
+        }
+        reload();                                 // 20261015 ZJH 号变了：列表重铺
+        syncButtons();   // 20261015 ZJH 按钮跟着选中项变
+        refreshRecipeCombo();                     // 20261015 ZJH 顶栏下拉跟着变
+        m_pFooter->showHint(tr("已给 %1 重新分号").arg(QFileInfo(strPath).fileName()), 5000);   // 20261015 ZJH 底栏说一句
+    });
 
     connect(pBtnSaveAs, &QPushButton::clicked, &dlg, [&] {
         bool bOk = false;
@@ -948,14 +1002,12 @@ void RunWindow::showRecipeManager() {
     connect(pBtnDelete, &QPushButton::clicked, &dlg, [&] {
         const QString strPath = selectedPath();
         if (strPath.isEmpty()) return;
-        // 20260922 ZJH 二次确认里**必须写明编号会被固化**（用户 09-22 就这件事做过裁定）：
-        // 这一步会改写其它配方文件，属于"你以为只删了一个文件、其实动了一批"的动作，
-        // 不预先说清楚就是偷偷改用户的东西
+        // 20260922 ZJH 二次确认里**必须写明编号会被固化**（用户 09-22 就这件事做过裁定）。
+        // 20261015 ZJH Q13b 评审 B-M5：扫描时就把号写死了，删除不再改写其它配方文件——确认框照实说：别人的号不动、删掉的号不再分给新配方
         const QString strAsk = tr(
             "确定删除配方「%1」？\n\n"
             "· 这个动作不可逆，删掉之后那个型号要重新调机才能再生产\n"
-            "· 为了让 PLC 的型号表不受影响，其余配方**当前的编号会被写进各自文件固化下来**"
-            "（也就是说这一步会改写其它配方文件，只动编号那一个键）\n"
+            "· 其余配方的编号早已写在各自文件里，删这一份不会让它们的号移动；删掉的号也不再分给新配方（PLC 型号表里那一行会回「号不在方案库里」）\n"
             "· 模板、参考图、掩模等资产**不会**被删除——多份配方可能共用同一批文件")
             .arg(QFileInfo(strPath).fileName());
         if (QMessageBox::question(&dlg, tr("删除配方"), strAsk,
@@ -1810,6 +1862,11 @@ void RunWindow::setPreviewControl(PreviewFn fn, PreviewBridge* pBridge) {
 void RunWindow::refreshRecipeCombo() {
     if (!m_pRecipes) return;
     m_pRecipes->rescan(m_strRecipeDir);
+    fillRecipeCombo();   // 20261015 ZJH 按扫出的表重灌下拉
+}
+
+void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
+    if (!m_pRecipes) return;   // 20261015 ZJH 没接换型管理器：不做
     const auto& vec = m_pRecipes->recipes();
     const int nCurNo = m_pRecipes->currentRecipeNo();
     QStringList lstLabels;
@@ -1819,15 +1876,19 @@ void RunWindow::refreshRecipeCombo() {
         QString strLabel = QStringLiteral("%1 · %2").arg(vec[i].nRecipeNo).arg(vec[i].strName);
         // 20260914 ZJH 撞过号的那份要在界面上看得见（RecipeCatalog 的 bNoConflict）：它的编号是系统补的，
         // 与方案文件里写的**不一样**，而 PLC 那头照着文件写。不说出来用户永远不知道为什么换型号换错了
-        if (vec[i].bNoConflict) strLabel += tr("（编号冲突，已自动改号）");
+        // 20261015 ZJH Q13b 评审 A-C1：它用的是临时号（不写进文件、PLC 换不到）
+        if (vec[i].bNoConflict) strLabel += tr("（编号冲突，临时号）");
         lstLabels << strLabel;
         if (vec[i].nRecipeNo == nCurNo) nCurIdx = i;
     }
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（开机退回的空方案、写不进号被剔出去的那份）时 nCurIdx = -1——
+    // 顶栏不选任何一项（原来自动选中第 0 项：「下拉显示乙、实际跑甲」）
     m_pTopBar->setRecipes(lstLabels, nCurIdx);
     // 20260914 ZJH 扫描出的错误（坏 JSON 等）摆进底栏：一份坏方案不该让列表打不开，但也不能静默消失，
     // 否则用户会以为文件丢了去翻备份，而其实只是少了一个逗号
+    // 20261015 ZJH Q13b 评审 B-M15：里面还有编号没写进、撞号的说明——不全是「读不了」
     if (!m_pRecipes->scanErrors().isEmpty()) {
-        m_pFooter->showHint(tr("方案库有 %1 份读不了：%2")
+        m_pFooter->showHint(tr("方案库有 %1 条问题：%2")   // 20261015 ZJH 底栏摆第一条
                                 .arg(m_pRecipes->scanErrors().size())
                                 .arg(m_pRecipes->scanErrors().first()), 8000);
     }
@@ -2229,6 +2290,7 @@ void RunWindow::refreshLineState() {
     in.bTakenOver = m_pLine->takenOver();
     in.strTakenBy = m_pLine->takenOverBy();
     in.strLastError = m_pLine->lastError();
+    in.bUnprepared = m_pLine->unprepared();   // 20261015 ZJH Q13b：配方被卸载了
     if (m_fnLineCtlInfo) {
         const LineControlInfo ci = m_fnLineCtlInfo();   // 20261015 ZJH 控制服务的通道与通断（1 秒心跳也会刷到）
         in.strCtlSummary = ci.strSummary;

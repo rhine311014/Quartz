@@ -7,6 +7,7 @@
 #include "FakePlc.h"              // 假 PLC（Modbus TCP）
 #include "LineControlService.h"   // 被测
 #include "LineRuntime.h"          // 产线运行时
+#include "RecipeManager.h"        // 20261015 ZJH Q13b：准备配方经它换型
 
 #include <QCoreApplication>
 #include <QDir>
@@ -19,6 +20,7 @@
 #include <QThread>
 
 #include <functional>
+#include <memory>
 
 using quartz::app::LineControlConfig;
 using quartz::app::LineControlService;
@@ -341,4 +343,88 @@ TEST_CASE("Q13a review B-I5 / B-M3: a slave image too small is refused by name; 
     other.insert(QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpServer")}, {QStringLiteral("port"), static_cast<int>(nPort) + 1}});
     CHECK(svc.checkCommConflict(QJsonObject{{QStringLiteral("channels"), QJsonArray{other}}}, &strErr));
     svc.stop();
+}
+
+TEST_CASE("Q13b service: prepare and unprepare over the PLC — the recipe number and count follow, an unknown number is refused with cause 2") {
+    quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    constexpr int kBase = 400;   // 20261015 ZJH 控制块基址
+    // 20261015 ZJH 方案库：两份配方（带 stations），按文件名造空方案（不碰真装配）
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    for (const QString& strName : {QStringLiteral("a"), QStringLiteral("b")}) {
+        QFile f(dir.path() + QLatin1Char('/') + strName + QStringLiteral(".json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("{\"name\":\"%1\",\"stations\":[]}").arg(strName).toUtf8());
+    }
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("a"));
+    quartz::vision::RecipeManager mgr(sol, dir.path() + QStringLiteral("/a.json"));
+    mgr.setLoader([](const QString& strPath, quartz::vision::Solution* pOut, QString*) {
+        *pOut = quartz::vision::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+        return true;
+    });
+    MiniLine line;
+    LineRuntime rt;
+    rt.setSteps(line.steps());
+    rt.setAuditFn([](const QString&, const QString&, const QString&, const QString&) {});
+    rt.attachRecipeManager(&mgr);
+    mgr.rescan(dir.path());
+    REQUIRE(rt.boot(false, nullptr));
+    LineControlService svc(&rt);
+    svc.setRecipeNoFn([&rt] { return static_cast<qint32>(rt.preparedRecipeNo()); });
+    svc.setRecipeCountFn([&mgr] { return static_cast<qint32>(mgr.recipeCount()); });
+    LineControlConfig cfg;
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(plc.port())},
+                                               {QStringLiteral("base"), kBase}, {QStringLiteral("pollMs"), 5}, {QStringLiteral("heartbeatMs"), 100}}, &cfg, &strErr));
+    REQUIRE_MESSAGE(svc.start(cfg, &strErr), strErr.toStdString());
+    const auto word = [&](int nOff) { return plc.peek(kBase + nOff, 1).value(0); };
+    const auto plcCommand = [&](int nCode, const std::function<bool()>& fnDone) {
+        plc.poke(kBase + lcbmap::kReq, {static_cast<quint16>(nCode)});
+        REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == nCode && fnDone(); }, 3000));
+        plc.poke(kBase + lcbmap::kReq, {0});
+        REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 0; }, 3000));
+    };
+    REQUIRE(pumpWait([&] { return word(lcbmap::kState) == 40 && word(lcbmap::kErrCode) == 1; }, 5000));
+    CHECK(word(lcbmap::kRecipeNo) == 1);
+    CHECK(word(lcbmap::kRecipeCount) == 2);          // 20261015 ZJH 配方数
+    // 20261015 ZJH 准备 2 号：B+1 = 1、B+2..3 = 2
+    plc.poke(kBase + lcbmap::kRecipeInUse, {1});
+    plc.poke(kBase + lcbmap::kRecipeId, {2, 0});
+    plcCommand(2, [&] { return word(lcbmap::kRecipeNo) == 2; });
+    CHECK(word(lcbmap::kState) == 40);
+    CHECK(word(lcbmap::kErrCode) == 1);
+    // 20261015 ZJH 卸载：未装配 24、配方号 0
+    plcCommand(3, [&] { return word(lcbmap::kState) == 24 && word(lcbmap::kRecipeNo) == 0; });
+    CHECK(rt.unprepared());
+    // 20261015 ZJH 准备一个不存在的号：0x2201、原因 2，状态不动
+    plc.poke(kBase + lcbmap::kRecipeId, {9, 0});
+    plcCommand(2, [&] { return word(lcbmap::kErrCode) == linecode::kRecipeUnknown; });
+    CHECK(word(lcbmap::kErrCause) == 2);
+    CHECK(word(lcbmap::kState) == 24);
+    svc.stop();
+    plc.stop();
+}
+
+TEST_CASE("Q13b review B-I6: a startup recipe failure reaches the PLC as spontaneous error 0x2202 with cause 0") {
+    quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);
+    QString strErr;
+    REQUIRE(plc.listen(&strErr));
+    constexpr int kBase = 400;   // 20261015 ZJH 控制块基址
+    MiniLine line;
+    LineRuntime rt;
+    rt.setSteps(line.steps());
+    rt.setAuditFn([](const QString&, const QString&, const QString&, const QString&) {});
+    LineControlService svc(&rt);   // 20261015 ZJH 同组合根：控制块先起，再开机（开机时的错误 PLC 要看得到）
+    LineControlConfig cfg;
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(plc.port())},
+                                               {QStringLiteral("base"), kBase}, {QStringLiteral("pollMs"), 5}, {QStringLiteral("heartbeatMs"), 100}}, &cfg, &strErr));
+    REQUIRE_MESSAGE(svc.start(cfg, &strErr), strErr.toStdString());
+    rt.bootIntoError(QStringLiteral("boot recipe broken"), linecode::kRecipeLoadFailed);   // 20261015 ZJH 开机配方装不上
+    const auto word = [&](int nOff) { return plc.peek(kBase + nOff, 1).value(0); };
+    REQUIRE(pumpWait([&] { return word(lcbmap::kState) == 4 && word(lcbmap::kErrCode) == linecode::kRecipeLoadFailed; }, 5000));
+    CHECK(word(lcbmap::kErrCause) == 0);   // 20261015 ZJH 自发错误：原因 0（不是哪条命令引起的）
+    CHECK(word(lcbmap::kRecipeNo) == 0);   // 20261015 ZJH 没接换型管理器：配方号 0
+    svc.stop();
+    plc.stop();
 }

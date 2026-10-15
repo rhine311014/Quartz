@@ -22,6 +22,7 @@ struct LineViewInput {
     bool    bCtlLinkOk = false;     // 20261015 ZJH 控制块最近一拍读写成没成
     QString strCtlLinkError;        // 20261015 ZJH 控制块最近一次读写失败原文
     QString strCtlProblem;          // 20261015 ZJH 控制块配置坏了 / 起不来的原因（没启用成）
+    bool    bUnprepared = false;    // 20261015 ZJH Q13b：配方被卸载了（PLC 发 3）
 };
 
 // 20261015 ZJH chip 的色调（TopBar 按主题取色）

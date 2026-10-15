@@ -10,6 +10,7 @@
 
 #include <QElapsedTimer>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <functional>
 
@@ -108,16 +109,32 @@ public:
     bool reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr);
     // 20261015 ZJH 欠着一次重装（方案改了、运行还是旧的）：启动命令先补装再起；任何一次装配成功都算还了
     bool reassemblyOwed() const { return m_bOwed; }
+
+    // ---- 配方（Q13b，设计 docs/superpowers/specs/2026-10-15-quartz-q13b-recipes-design.md R2）----
+    // 20261015 ZJH 配方被卸载了（PLC 发 3）：未装配，重装 / 欠装补做 / 主从推送都不装，准备配方或复位才回来
+    bool unprepared() const { return m_bUnprepared; }
+    // 20261015 ZJH 此刻准备好的配方号（PLC 的 B+18；卸载态、没接换型管理器、不在方案库里 = 0）。
+    // Q13b 评审 A-Q1：停机态也报 0（相机、IO、通道都放了，同卸载）；撞号的临时号报 0（不写进文件、下次扫描可能变）
+    int  preparedRecipeNo() const;
+    // 20261015 ZJH 收不收准备 / 卸载配方（从机没有方案库：组合根关掉，2 / 3 回 0x2205）
+    void setRecipeCommandsAvailable(bool bOn, const QString& strWhy) { m_bRecipeCmds = bOn; m_strNoRecipeWhy = strWhy; }
     // 20261015 ZJH 换型接入（设计 §3.3）：把停 / 装 / 起三个回调交给 RecipeManager（起 = 按换型前的运行态），接它的 switching 两头
     void attachRecipeManager(RecipeManager* pMgr);
     // 20261015 ZJH 退出：在等的优雅停止当场按中止收尾、接管自动交还；之后的命令一律拒
     void shutdown();
+    // 20261015 ZJH Q13b-T4：开机配方装不上（文件坏了 / 不在了 / 流程缺了）——组合根退回空方案之后用它开机（代替 boot）：
+    // 装上空方案、直接进出错态、报警（来源开机，PLC 复位后可准备另一份）。Q13b 评审 A-M2：忙标记一直盖到进出错态，
+    // 第一次「不忙」的发布就是出错（原来先开机到未装配、再报出错，PLC 能读到一拍「未装配、不忙、没错」）
+    void bootIntoError(const QString& strWhy, quint32 nCode);
 
 signals:
     void stateChanged();                        // 20261015 ZJH 状态、忙、控制方任一变了（界面统一刷新、控制块推状态字）
     // 20261015 ZJH 进了出错态（组合根转给报警台账）。nCode = linecode 里的码；eSource = 出错的那个动作从哪来——
     // 产线控制块只把「不是它自己下的命令」引起的出错当自发错误报给 PLC（照 MERLIC：别的来源的命令引起的错误不报）
     void errorRaised(const QString& strWhy, quint32 nCode, quartz::vision::LineSource eSource);
+    // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：一条外部命令没做成、但产线没进出错态（PLC 准备配方：读不进、预检不过、存不下、装配失败已回滚）——
+    // 组合根进报警台账（警告级），现场看得到 PLC 报的错是怎么回事（原来只有审计与日志）
+    void warningRaised(const QString& strWhy);
 
 private:
     // 20261015 ZJH 生命周期动作的忙标记（构造置忙、析构清忙，各自发 stateChanged）
@@ -132,6 +149,8 @@ private:
     void doStop(const LineCaller& caller, bool bGraceful, const DoneFn& fnDone);     // 20261015 ZJH 停止（优雅）/ 中止
     void doHalt(const LineCaller& caller, const DoneFn& fnDone);                     // 20261015 ZJH 停机
     void doReset(const LineCaller& caller, const DoneFn& fnDone);                    // 20261015 ZJH 复位
+    void doPrepare(const LineCaller& caller, const LineArgs& args, const DoneFn& fnDone);   // 20261015 ZJH Q13b：准备配方
+    void doUnprepare(const LineCaller& caller, const DoneFn& fnDone);                // 20261015 ZJH Q13b：卸载配方
     void onGracefulTick();                                                           // 20261015 ZJH 优雅停止：查一次动作做完没有
     // 20261015 ZJH 优雅停止收尾（停、记审计、回调）；bByExit = 退出时当场按中止收（Q13a 评审 B-M7：审计写明）
     void finishGracefulStop(bool bTimedOut, bool bByExit = false);
@@ -181,6 +200,19 @@ private:
     LineCaller       m_owedCaller;                        // 20261015 ZJH 欠的那次的调用者
     ReassemblePolicy m_eOwedPolicy = ReassemblePolicy::KeepState;   // 20261015 ZJH 欠的那次的策略（补做那一刻按当时的运行态判）
     bool             m_bOwedAlign = true;                 // 20261015 ZJH 欠的那次起不起对位
+    // ---- 配方（Q13b）----
+    // 20261015 ZJH 换型管理器（借用，attachRecipeManager 记下）。QPointer：组合根里管理器比运行时后建先死，退出途中控制块推状态时问不到就报 0，不悬空
+    QPointer<RecipeManager> m_pRecipeMgr;
+    bool             m_bUnprepared = false;               // 20261015 ZJH 配方被卸载了
+    bool             m_bRecipeCmds = true;                // 20261015 ZJH 收不收 2 / 3（从机 = 假）
+    QString          m_strNoRecipeWhy;                    // 20261015 ZJH 不收时说的原因
+    bool             m_bSwitchByCommand = false;          // 20261015 ZJH 这一次换型是命令（PLC 准备配方）发起的：出错算在命令头上
+    LineCaller       m_switchCaller;                      // 20261015 ZJH 那条命令的调用者
+    // 20261015 ZJH Q13b 评审 A-I1 / B-I1：卸载态里换型（准备别的号、界面换型）——装配失败时回滚只换回方案内容、不装：
+    // 卸载就是 PLC 让视觉放下相机、IO、通道，一条失败的命令不能把旧配方又装回来、变成就绪
+    bool             m_bSwitchFromUnprepared = false;     // 20261015 ZJH 这一次换型是从卸载态出发的
+    int              m_nSwitchBuilds = 0;                 // 20261015 ZJH 这一次换型里装配回调被调了几次（第二次 = 回滚）
+    bool             m_bSwitchSkippedRollback = false;    // 20261015 ZJH 回滚那次没装（换型结束时按卸载态收尾）
     // ---- 换型（设计 §3.3）----
     bool          m_bSwitching = false;                   // 20261015 ZJH 换型进行中
     QString       m_strSwitchWhat;                        // 20261015 ZJH 换成哪一份（忙的说法）

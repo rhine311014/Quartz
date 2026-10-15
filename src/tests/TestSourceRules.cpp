@@ -401,3 +401,36 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     // 20261015 ZJH 出错进报警台账
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));
 }
+
+// 20261015 ZJH Q13b 评审 B-I6：组合根的 Q13b 接线没有用例跑得到，靠源码核——开机候选顺序、装不上退回临时空方案（打标记、清路径、一步进出错 0x2202）、
+// 从机关掉 2 / 3（角色按候选文件认）、B+18 / B+20 的来源与扫描后推送、换型预检与启动配置、本机告警进报警台账、临时空方案换型前不存
+TEST_CASE("source rule Q13b: main resolves the boot recipe in order, falls back to a marked placeholder that boots into error, and wires the recipe commands") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261015 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261015 ZJH 只扫代码（注释、字符串换成空格）
+    // 20261015 ZJH 开机候选：--solution → 缺省 / 上次 → recipes/default.json（按出现顺序）
+    const qsizetype nOpt = strSrc.indexOf(QStringLiteral("!opt.strSolution.isEmpty() ? opt.strSolution"));
+    const qsizetype nResolve = strSrc.indexOf(QStringLiteral("resolveStartupRecipe("));
+    const qsizetype nDefault = strSrc.indexOf(QStringLiteral("strBootCandidate = quartz::vision::Solution::defaultPath()"));
+    REQUIRE(nOpt >= 0);
+    CHECK(nResolve > nOpt);
+    CHECK(nDefault > nResolve);
+    // 20261015 ZJH 装不上：打「临时空方案」标记（A-C2）、清路径（B+18 报 0）、一步进出错（A-M2）
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::markBootFallback(solution)")));
+    CHECK(strSrc.contains(QStringLiteral("strSolutionPath.clear()")));
+    CHECK(strSrc.contains(QStringLiteral("lineRt.bootIntoError(strBootProblem, quartz::vision::linecode::kRecipeLoadFailed)")));
+    CHECK_FALSE(strSrc.contains(QStringLiteral("raiseStartupError")));
+    // 20261015 ZJH 角色按候选文件认（A-M8）；从机关掉 2 / 3（写成 bIsSlave 就是每台主机都回 0x2205）
+    CHECK(strSrc.contains(QStringLiteral("peekSolutionLink(strSolutionPath")));
+    CHECK(strSrc.contains(QStringLiteral("fromJson(linkForRole")));
+    CHECK(strSrc.contains(QStringLiteral("lineRt.setRecipeCommandsAvailable(!bIsSlave")));
+    // 20261015 ZJH B+18 = 已准备的配方号（卸载 / 停机 0）；B+20 = 配方数，每次扫描后推
+    CHECK(strSrc.contains(QStringLiteral("lineRt.preparedRecipeNo()")));
+    CHECK(strSrc.contains(QStringLiteral("pMgrForCtl->recipeCount()")));
+    CHECK(strSrc.contains(QStringLiteral("RecipeManager::catalogChanged, &lineCtl")));
+    // 20261015 ZJH 换型预检与启动配置；PLC 准备没成的本机告警；临时空方案换型前不存
+    CHECK(strSrc.contains(QStringLiteral("recipeMgr.setPrecheck(")));
+    CHECK(strSrc.contains(QStringLiteral("recipeMgr.setStartupStore(strRecipeStartupStore)")));
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::warningRaised, &alarmCenter")));
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::isBootFallback(solution)")));
+}

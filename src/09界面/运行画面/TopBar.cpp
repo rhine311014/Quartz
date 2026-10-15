@@ -61,6 +61,9 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pRecipeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_pRecipeCombo->setMinimumContentsLength(12);
     m_pRecipeCombo->setMaximumWidth(240);
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里时（下拉不选任何一项）显示的占位字——短，不撑宽顶栏。
+    // 这行承重：有占位字时 QComboBox 往空表里加项不自动选第 0 项，setRecipes 靠它在「不在库」时保持不选；删了它「下拉显示乙、实际跑甲」就回来
+    m_pRecipeCombo->setPlaceholderText(tr("（不在方案库）"));
     m_pRecipeCombo->setVisible(false);   // 20260914 ZJH 没有方案库时不占地方，setRecipes 给了才显示
     // 20260914 ZJH 订阅 activated 而不是 currentIndexChanged：前者**只由用户的选择**触发，
     // 程序化 setCurrentIndex 不会走到它。换型是个会停产线的动作，绝不能被一次界面自我同步误触发
@@ -507,6 +510,9 @@ void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
     const QSignalBlocker block(m_pRecipeCombo);
     m_pRecipeCombo->clear();
     m_pRecipeCombo->addItems(lstLabels);
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（-1）就不选任何一项、显示占位字——没有占位字时 QComboBox 往空表里加项会自动选中第 0 项，
+    // 那就是「下拉显示乙、实际跑甲」（开机配方装不上退回空方案时必然出现）。不选靠的是构造时设的占位字（有占位字时加项不自动选），
+    // 上面 clear() 已把当前项清成 -1，所以这里只在给了有效下标时选；变异实测再补一句 setCurrentIndex(-1) 是死代码，已删
     if (nCurrentIndex >= 0 && nCurrentIndex < lstLabels.size()) m_pRecipeCombo->setCurrentIndex(nCurrentIndex);
     // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
     // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来

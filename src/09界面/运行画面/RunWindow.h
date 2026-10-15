@@ -431,6 +431,7 @@ private:
     // 20261006 ZJH 评审 m9：strDropHint = 编辑区强制重读时若丢了一份没生效的草稿，底栏说的那句话（空 = 换型那句「属于换型前的配方」）
     void rebuildForNewSolution(const QString& strDropHint = QString());
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
+    void fillRecipeCombo();      // 20261015 ZJH Q13b：不重扫，按上一次扫出的表把下拉灌满（远程换型之后选中项跟上）
     // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
     // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
     // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
