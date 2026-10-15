@@ -57,6 +57,9 @@ public:
     void bindSolution(vision::Solution& solution);
     bool startAll(QString* pErr);   // 20260903 ZJH 先起工位再起相机取流：帧不会丢进没人消费的队列
     void stopAll();                 // 20260903 ZJH 先停相机（源）再停工位
+    // 20261015 ZJH Q13a-T2 产线停机（MERLIC Halted：资源释放、可安全断电）：停 + 把装配容器整个拆掉——相机、IO、运动设备、通道关掉，
+    // 回到「从未 build 过」。之后只有重新 build（复位）能回来。调用方先让对位 / 主从放手（见 LineSteps 的 lineRelease）
+    void releaseAll();
     // 20260904 ZJH 缺陷 2：界面的「启动/停止」按钮要按当前状态决定按下去做哪件事、按钮上写什么字，得有人能答
     // 「现在跑没跑」。返回的就是 startAll/stopAll 各自维护的那个标志，不另开一套状态。只在控制线程（界面主线程）
     // 读写：startAll/stopAll 本来就要求串行调用（见 ICamera.h 的线程契约），这里不额外加同步

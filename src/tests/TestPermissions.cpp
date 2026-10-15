@@ -28,6 +28,16 @@ TEST_CASE("Capability: 对位设置（BV 对位 P1-6a）") {
     CHECK(static_cast<int>(Capability::EditAlign) == static_cast<int>(Capability::EditDevice) + 1);   // 20261005 ZJH 追加在末尾：已存的角色配置不错位
 }
 
+// 20261015 ZJH Q13a-T5 接管产线（写入权限）：工程师、管理员有，操作员没有（照 MERLIC 建议只给选定用户组）；有中文名、进全量清单、追加在末尾
+TEST_CASE("Capability: take over the line (Q13a-T5)") {
+    CHECK_FALSE(roleHas(Role::Operator, Capability::TakeOverLine));                  // 20261015 ZJH 操作员不能从 PLC 手里拿控制权
+    CHECK(roleHas(Role::Engineer, Capability::TakeOverLine));                        // 20261015 ZJH 工程师能
+    CHECK(roleHas(Role::Admin, Capability::TakeOverLine));                           // 20261015 ZJH 管理员能
+    CHECK(capabilityName(Capability::TakeOverLine) == QStringLiteral("接管产线"));    // 20261015 ZJH 中文名（登录框提示用）
+    CHECK(allCapabilities().contains(Capability::TakeOverLine));                     // 20261015 ZJH 进全量清单
+    CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditAlign) + 1);   // 20261015 ZJH 追加在末尾
+}
+
 namespace {
 // 20260929 ZJH 规范审查 P0-1 用例的两个小工具：原样写 / 原样读一个文件（模拟断电截断、磁盘坏块、手工改坏）
 void writeRaw(const QString& strPath, const QByteArray& baBytes) {

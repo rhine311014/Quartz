@@ -109,12 +109,14 @@ bool RecipeManager::openPath(const QString& strPath, QString* pErr, UnsavedPolic
 }
 
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved) {
+                           const QString& strToFlow, bool bUnsaved, bool bRunning) {
     // 20260925 ZJH 第一行说"从哪到哪"：换错配方的代价是拿错参数测一整批件，这一行必须一眼能核对
     QString strText = QCoreApplication::translate("RecipeManager", "从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
     // 流程名只在有的时候写：老的整份方案没有流程这一层，写一个空的「流程「」」只会让人疑惑
     if (!strToFlow.isEmpty()) strText += QCoreApplication::translate("RecipeManager", "（流程「%1」）").arg(strToFlow);
-    strText += QCoreApplication::translate("RecipeManager", "。\n\n切换期间会停线，切完自动重新启动。");
+    // 20261015 ZJH Q13a-T3：换型保持原运行态——在跑的停线换、换完重新启动；停着的换完仍停着（原来停着换也会被拉起来）
+    strText += bRunning ? QCoreApplication::translate("RecipeManager", "。\n\n切换期间会停线，切完自动重新启动。")
+                        : QCoreApplication::translate("RecipeManager", "。\n\n产线停着：切完仍停着，要生产时再点「启动」。");
     // 20260925 ZJH 有未存改动时明说"先存进当前这份"——点名是**当前**这份，
     // 用户才知道改动不会跟着带进新配方、也不会丢
     if (bUnsaved) {

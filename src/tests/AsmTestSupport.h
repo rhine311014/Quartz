@@ -69,6 +69,12 @@ public:
             for (int i = 0; i < vecWords.size(); ++i) m_vec[nAddr + i] = vecWords.at(i);   // 20261010 ZJH 写入
             m_lstWriteLog.push_back(qMakePair(nAddr, vecWords));                           // 20261010 ZJH 记写序
             hook = m_hook;
+            // 20261015 ZJH Q13a 评审 A-C1：扮「帧送到了、应答超时」——已经写进寄存器，却报失败（主站写超时不等于没送到）
+            if (m_bLandButFail) {
+                if (pError) *pError = quartz::align::BvIoError::Timeout;
+                if (pMsg) *pMsg = QStringLiteral("应答超时（帧其实已送到）");
+                return false;
+            }
         }
         if (pError) *pError = quartz::align::BvIoError::None;
         if (hook) hook(*this, nAddr, vecWords);   // 20261010 ZJH 扮 PLC 的即时反应
@@ -85,6 +91,7 @@ public:
     void setHook(WriteHook hook) { QMutexLocker lock(&m_mutex); m_hook = std::move(hook); }
     void setFailRead(bool b) { QMutexLocker lock(&m_mutex); m_bFailRead = b; }
     void setFailWrite(bool b) { QMutexLocker lock(&m_mutex); m_bFailWrite = b; }
+    void setWriteLandsButFails(bool b) { QMutexLocker lock(&m_mutex); m_bLandButFail = b; }   // 20261015 ZJH 见 writeWords
     QList<QPair<int, QVector<quint16>>> writeLog() { QMutexLocker lock(&m_mutex); return m_lstWriteLog; }
     void clearWriteLog() { QMutexLocker lock(&m_mutex); m_lstWriteLog.clear(); }
     int reads() { QMutexLocker lock(&m_mutex); return m_nReads; }
@@ -95,6 +102,7 @@ private:
     WriteHook                           m_hook;             // 20261010 ZJH 写钩子
     bool                                m_bFailRead = false;
     bool                                m_bFailWrite = false;
+    bool                                m_bLandButFail = false;   // 20261015 ZJH 写进去了却报失败
     QList<QPair<int, QVector<quint16>>> m_lstWriteLog;      // 20261010 ZJH 写序（验「结果字在状态字之前写」）
     int                                 m_nReads = 0;
     int                                 m_nWrites = 0;

@@ -55,6 +55,9 @@ public:
 
     bool start(QString* pErr);
     void stop();
+    // 20261015 ZJH Q13a-T2 产线停机：停并清空（链路线程、件号源、执行器全拆），回到「什么都没建」——装配器随后拆掉工位与通道，
+    // 这里先放手，不留指向它们的指针。之后只有重新 build 能回来
+    void release();
 
     // 20260914 ZJH 推进件号汇总的超时。链路自己有线程，只有这一件要拥有者喂节拍
     void tick(qint64 nNowUs);
@@ -65,6 +68,9 @@ public:
     link::LinkRole          role() const { return m_cfg.role; }
     const link::LinkConfig& config() const { return m_cfg; }
     bool                    isActive() const { return m_cfg.role != link::LinkRole::Standalone; }
+    // 20261015 ZJH Q13a 评审 A-I1：【主机侧】有没有派给从机的工位——本机零工位、工位全派给从机的纯主机，装配器里一个工位都没有，
+    // 产线运行时要据此判「有工位」（否则停在未装配、整条主从线起不来）。从机 / 单机恒假
+    bool                    hasRemoteStations() const;
 
     // ======================= 推送出口（2026-09-14 界面线要的）=======================
     // 20260914 ZJH 为什么不能只给 getter：链路四档里 **`Handshaking` 可能只存在几百毫秒**，
@@ -134,6 +140,13 @@ public:
     // **记录被丢弃**（每一帧都可能一次）。相机 5 fps 跑着的时候，40 次的额度几秒就烧完了，
     // 窗口远短于预期，从机还没换完就被判停线。时间到就是时间到，与帧率无关
     void setFlowSwitchGraceMs(int nMs) { m_nFlowSwitchGraceMs = qMax(0, nMs); }
+    // 20261015 ZJH Q13a：【主机侧】换型之后登记「欠一次推送」——链路下一次上线时（tick 认出那一拍）把这一代方案里各远程工位的流程推给对应从机。
+    // 为什么不在换型后当场推：停着换型时链路没起（Q13a 起停着换完仍停着），当场推必失败；在跑时换型链路刚重启，推送可能在会话上线前被丢。
+    // 已经在线的链路当场推。只在主线程调（与 tick 同一条线程）
+    void requestFlowPush();
+    // 20261015 ZJH 上线补推失败（PLC 算子不许下放、参数规格不兼容、链路断）：那一站还在按旧配方跑——组合根进报警台账（主线程调）
+    using FlowPushFailedFn = std::function<void(const QString& strStation, const QString& strWhy)>;
+    void setFlowPushFailedFn(FlowPushFailedFn fn) { m_fnFlowPushFailed = std::move(fn); }
     int  flowSwitchGraceMs() const { return m_nFlowSwitchGraceMs; }
     // ============================================================================
     QStringList             executorNames() const;
@@ -228,6 +241,7 @@ private:
         // 20260914 ZJH HC9：上一拍看到的状态，用来认出「刚上线」这个瞬间——
         // 那是唯一一处自动发件号对齐的地方
         link::SessionState                             lastState = link::SessionState::Offline;
+        bool                                           bPushPending = false;   // 20261015 ZJH Q13a：欠一次流程推送（上线那一拍推）
         std::unique_ptr<link::LinkWorker>              pWorker;
         std::unique_ptr<link::TimeSync>                pTimeSync;
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
@@ -259,6 +273,10 @@ private:
     // ---- HC11：参数指纹 ----
     // 20260914 ZJH 链路刚上线时，拿对端报的算子签名表与主机自己的比，逐个远程工位判
     void checkToolSpecs(LinkSlot* pSlot);
+    // 20261015 ZJH Q13a：把这条链路上各远程工位的流程（本代方案里的）推给从机、开换型窗口；失败的回调报出去
+    void pushSlotFlows(LinkSlot* pSlot);
+    // 20261015 ZJH 推出去了就给这一站开换型窗口（pushFlowToSlaves 与上线补推共用）
+    void openFlowSwitchGrace(const QString& strStation);
     // 20260914 ZJH 两类「不可信」共用一条推送：方案文件不一致（HC10）与算子规格不一致（HC11）。
     // 各自只在**变化**时报；推给界面的 bMatched 是**合起来**的结论（两者都一致才为真），
     // 否则一边恢复了、另一边还坏着，界面会先看到一句「恢复」
@@ -302,6 +320,8 @@ private:
     // （recipeChanged 那条连接），读改它的 noteFlowVersion 在链路线程（记录丢弃：buildMaster 里的 setStaleRecordSink 回调；心跳：onSlaveHeartbeat），
     // 而旁边同类的 m_mapFlowMatched 一直是加锁的（noteTrust 里）。QHash 上的读写竞争会损坏容器
     QHash<QString, QDeadlineTimer>                      m_mapFlowSwitchGrace;
+    QHash<QString, QByteArray>                          m_mapRemoteFlowJson;   // 20261015 ZJH Q13a：本代方案里各远程工位的流程（紧凑 JSON，上线补推用；主线程读写）
+    FlowPushFailedFn                                    m_fnFlowPushFailed;    // 20261015 ZJH Q13a：上线补推失败
     int                                                 m_nFlowSwitchGraceMs = 20000;   // 20260922 ZJH 见 setFlowSwitchGraceMs
     // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护
     QHash<QString, bool>                                m_mapFlowMatched;

@@ -503,3 +503,31 @@ TEST_CASE("从机 ⑪: 记录盖上本站的方案指纹、心跳按工位上报
     REQUIRE(rig.records().size() == 4);
     CHECK(rig.records()[3].nFlowVersion == nExpect);
 }
+
+TEST_CASE("Q13a review A-C2: with an asynchronous flow apply the agent keeps reporting the running flow's fingerprint after accepting a push") {
+    // 20261015 ZJH 组合根注入了「收到推送之后怎么办」时应用是异步的（投到主线程重装，产线正忙时要等忙完）——收下推送的当下不改指纹，
+    // 等真装上了由 LinkAssembler::buildSlave 按方案登记；不然从收下到装上这段，旧流程的记录盖着新指纹被主机收下
+    SlaveAgent::Config cfg;
+    cfg.bFlowVersionOnPush = false;
+    Rig rig(cfg);
+    rig.handshake();
+    FakeExecutor exA(QStringLiteral("工位A-C2"));
+    rig.pAgent->addStation(exA.strName, &exA);
+    rig.pAgent->setFlowVersion(exA.strName, 0x01D0u);
+    PushFlowMsg pf;
+    pf.strStation = exA.strName;
+    pf.flowJson = QByteArrayLiteral(R"({"nodes":[{"name":"甲","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    pf.nFlowVersion = 99;
+    rig.masterSend(LinkMsgType::PushFlow, pf.toPayload());
+    REQUIRE(exA.nPush == 1);   // 20261015 ZJH 收下了
+    rig.pAgent->onRecord(makeRecord(exA.strName, 1, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    REQUIRE_FALSE(rig.records().empty());
+    CHECK(rig.records().back().nFlowVersion == 0x01D0u);   // 20261015 ZJH 仍是在跑的那份
+    rig.pAgent->setFlowVersion(exA.strName, flowFingerprint(pf.flowJson));   // 20261015 ZJH 真装上了：组合根登记
+    rig.pAgent->onRecord(makeRecord(exA.strName, 2, true));
+    rig.pAgent->poll(0);
+    rig.flush();
+    CHECK(rig.records().back().nFlowVersion == flowFingerprint(pf.flowJson));
+}

@@ -223,3 +223,6 @@ add_subdirectory(对位)
 # 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（装配工位定义、主干生成、引擎变量、运行时、内置工步、触发中枢、运动输出）。
 # 设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md；链 quartz_vision（流程、工位）与 quartz_align（位置端口、字读写接口）
 add_subdirectory(装配)
+# 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（产线状态与命令、产线运行时、产线控制块）。
+# 设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md；链 quartz_vision（RecipeManager、底座）
+add_subdirectory(运行时)

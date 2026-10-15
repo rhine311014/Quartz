@@ -165,7 +165,8 @@ QString solutionSavePath(const QString& strCurrentRecipePath, const QString& str
 //   strFromLabel / strToLabel —— 与顶栏下拉同一格式「编号 · 名称」，操作员对 PLC 型号表认的就是它
 //   strToFlow                 —— 目标配方引用的流程名；老的整份方案没有这一层，传空串
 //   bUnsaved                  —— 当前方案 isDirty()
+// 20261015 ZJH Q13a-T3：bRunning = 产线此刻在不在跑——换型保持原运行态之后，停着时不能再说「切完自动重新启动」
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved);
+                           const QString& strToFlow, bool bUnsaved, bool bRunning = true);
 
 }

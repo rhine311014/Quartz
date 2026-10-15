@@ -935,6 +935,13 @@ void SolutionAssembler::attachSupervisor() {
     }
 }
 
+void SolutionAssembler::releaseAll() {
+    stopAll();           // 20261015 ZJH Q13a-T2 先停（拆工位钩子照跑：对位 / 装配工位先放手）
+    // 20261015 ZJH Q13a 评审 A-M3：守 build 的不变式「析构上一代对象之前代次加一」——对位、设备运动钩子靠代次判断手里的指针还能不能用
+    ++m_nBuildGeneration;
+    resetContainers();   // 20261015 ZJH 再拆：相机、IO、运动设备、通道关掉，回到从未 build 过（之后只有 build 能回来）
+}
+
 void SolutionAssembler::stopAll() {
     // 20261005 ZJH BV 对位 P1-4A：最先调拆工位钩子——对位引擎在相机、工位停下之前中止挂起请求并放掉 StationRunner*，
     // 不让它在停机途中还往工位上膛、戳相机（停下之后工位对象可能随下一次 build 整批换掉）

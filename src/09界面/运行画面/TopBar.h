@@ -1,4 +1,5 @@
 #pragma once
+#include "LineStateView.h"   // 20261015 ZJH Q13a-T5：运行态 chip 与启停按钮的显示（setLineView 的参数类型）
 #include <QString>
 #include "StepGate.h"   // 20260914 ZJH 三态轮换：setViewMode 的参数类型
 #include <QWidget>
@@ -35,6 +36,12 @@ public:
     QString protectedMarkText() const;   // 用例：此刻露面的小标签文字（藏着交回空）
     void setStation(const QString& strStation, const QString& strTriggerMode);
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
+    // 20261015 ZJH Q13a-T5：按产线运行时的状态摆运行态 chip（圆点、文字、控制方后缀、色调、tooltip）与启停按钮（字样、可用、提示）。
+    // 设过之后 setRunning 不再改它们（运行时是唯一事实来源，见 LineStateView）
+    void setLineView(const LineViewState& view);
+    QString runChipText() const;                                 // 20261015 ZJH 用例：运行态 chip 此刻的纯文字（去掉富文本）
+    QWidget* runChipWidget() const;                              // 20261015 ZJH RunWindow 在它下面弹菜单
+    QPushButton* runButton() const { return m_pBtnRun; }         // 20261015 ZJH 用例：启停按钮（字样、可用）
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
     // 20260907 ZJH 简报 §Produces：程序化设置视图模式按钮的外观（09-14 起是一个按钮轮换三态，参数是 StepGate::Mode，见下一段），
@@ -86,6 +93,7 @@ public:
 
 signals:
     void runToggleClicked();
+    void runChipClicked();   // 20261015 ZJH Q13a-T5：点了运行态 chip（RunWindow 弹接管 / 交还 / 复位 / 停机菜单）
     // 20260914 ZJH 用户点了那个轮换按钮。**不带目标态**：切成哪一态由 RunWindow 按 StepGate::nextMode 算，
     // 而且它还要裁决"切得成切不成"（预览要抢相机）。顶栏若自己算好目标态发出来，就等于替它做了一半决定
     void viewModeCycleClicked();
@@ -147,7 +155,7 @@ private:
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控
-    QLabel*      m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止
+    ElidedChip*  m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止（20261015 ZJH Q13a 评审 B-I7：会让路，英文长说法不撑宽顶栏）
     ElidedChip*  m_pCameraChip   = nullptr;  // 相机链路
     ElidedChip*  m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
     // 20260913 ZJH H2：判异提示的自动消失定时器。用成员定时器而不是 QTimer::singleShot：
@@ -183,6 +191,8 @@ private:
     QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
+    bool          m_bHasLineView = false;   // 20261015 ZJH Q13a-T5 设过产线显示（之后按它摆，不按 m_bRunning）
+    LineViewState m_lineView;               // 20261015 ZJH Q13a-T5 产线显示
     bool    m_bCameraOk  = true;    // 20260907 ZJH 缺省 ok：还没收到过相机链路事件时不该显红，"未知"比"假装正常"更接近事实，但显红更容易被误读成"已确认故障"，两权取其轻选缺省不报警
     QString m_strCameraText;
 };

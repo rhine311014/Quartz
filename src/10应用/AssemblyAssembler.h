@@ -49,6 +49,9 @@ public:
     bool rewireForStart(const vision::Solution& sol, SolutionAssembler& sa, QString* pErr);
     // 20261010 ZJH 停 PLC 轮询（运行时保留）
     void stop();
+    // 20261015 ZJH Q13a-T2 产线优雅停止的第一步：PLC 命令字轮询与机器人请求监听不再接新命令（新来的当场回「被中止」），
+    // 在跑的动作照常做完（产线运行时等它做完再停）。随后的停机拆工位照旧（拆工位第一步本来就是这个）
+    void quiesce();
     // 20261010 ZJH 拆工位之前：停轮询、中止在跑的动作并等收尾、运行时出目录、关端口
     void beforeTeardown();
 

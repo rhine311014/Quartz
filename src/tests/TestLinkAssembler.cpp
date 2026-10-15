@@ -14,6 +14,8 @@
 #include "Foundation.h"          // 20260914 ZJH HC11：versionString，裸从机的 Hello 要与主机同一出处
 #include "HalconEngine.h"
 #include "LinkAssembler.h"
+#include "LineRuntime.h"   // 20261015 ZJH Q13a 评审 A-I1：纯主机经产线运行时开机
+#include "LineSteps.h"     // 20261015 ZJH 同上：main 用的那一份步骤
 #include "LinkFrame.h"
 #include "LinkWorker.h"
 #include "ParamSignature.h"
@@ -511,6 +513,11 @@ struct AlignRig {
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    // 20261015 ZJH Q13a：从机收下推来的流程就记一笔（在从机链路线程上调——写入目标同样声明在 LinkAssembler 之前）
+    bool bSlaveAcceptsFlows = false;   // 20261015 ZJH 真 = 从机接了「收到推送之后怎么办」
+    std::atomic<int> nFlowsApplied{0};  // 20261015 ZJH 收下了几次
+    QMutex mutexApplied;
+    QByteArray lastAppliedFlow;         // 20261015 ZJH 最近一次收下的流程
     SolutionAssembler asmbSlave{registry()}, asmbMaster{registry()};
     LinkAssembler linkSlave, linkMaster;
     // 20260922 ZJH 配方层 P4：主机那份方案留成成员——用例要拿它调 pushFlowToSlaves。
@@ -537,6 +544,17 @@ struct AlignRig {
             "link":{"role":"slave","listenPort":%1}
         })").arg(nPort).arg(strTriggerMode).toUtf8().constData());
         REQUIRE_MESSAGE(asmbSlave.build(solSlave, slowCamTemplate(), &strErr), strErr.toStdString());
+        if (bSlaveAcceptsFlows) {
+            // 20261015 ZJH 必须在 build 之前接（build 才装到各工位的执行器上）
+            linkSlave.setFlowApply([this](const QString&, const QByteArray& flowJson, quint32, QString*) {
+                {
+                    QMutexLocker l(&mutexApplied);
+                    lastAppliedFlow = flowJson;
+                }
+                ++nFlowsApplied;
+                return true;
+            });
+        }
         REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
         asmbSlave.setPublisher([this](const RunRecord& rec) { linkSlave.onRecord(rec); });
         REQUIRE_MESSAGE(asmbSlave.startAll(&strErr), strErr.toStdString());
@@ -1247,6 +1265,114 @@ TEST_CASE("配方下发 ②: 换型窗口内先不判停线，窗口耗尽仍不
     //    而它正在按旧配方判良品——那比停线危险得多
     REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }, 20000),
                     "换型窗口耗尽之后仍然对不上，主机必须恢复停线——无限容忍比停线危险得多");
+    CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
+    rig.stop();
+}
+
+// 20261015 ZJH Q13a 评审 A-I1：纯主机（本机零工位、工位全派给从机）——装配器跳过 executor 不是 local 的工位，里面一个工位都没有，
+// 产线运行时原来判成「未装配」：开机停住、启动被拒，链路与件号源永远起不来（改前开机的 assembleAndStart 不查空容器，能跑）
+TEST_CASE("Q13a review A-I1: a pure master with every station on a slave boots to running through the line steps") {
+    const quint16 nPort = freePort();   // 20261015 ZJH 没有从机在听：链路退避重连，不挡开机
+    Solution solMaster = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"主机",
+        "stations":[
+            {"name":"工位甲","executor":"slave:从机A","cameras":[],
+             "trigger":{"mode":"Software"},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master","aggregateWindowMs":3000,
+                "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler sa(registry());
+    LinkAssembler link;
+    const SimCameraConfig cam = camTemplate();
+    quartz::app::LineStepDeps deps;
+    deps.pSa = &sa;
+    deps.pSol = &solMaster;
+    deps.pCamTemplate = &cam;
+    deps.pLink = &link;
+    quartz::vision::LineRuntime rt;   // 20261015 ZJH 声明在装配器 / 主从之后：先析构
+    rt.setSteps(quartz::app::makeLineSteps(deps));
+    QString strErr;
+    REQUIRE_MESSAGE(rt.boot(true, &strErr), strErr.toStdString());
+    CHECK(sa.stationNames().isEmpty());              // 20261015 ZJH 本机确实没有工位
+    CHECK(link.hasRemoteStations());
+    CHECK(rt.state() == quartz::vision::LineState::Running);
+    CHECK(sa.started());
+    rt.shutdown();
+    quartz::app::lineStop(deps);                     // 20261015 ZJH 停链路与装配器（运行时不管析构）
+}
+
+// 20261015 ZJH Q13a：换型之后主机不再当场推流程（停着换型时链路没起，必失败；在跑换型时链路刚重启，可能在会话上线前被丢），
+// 改成登记欠推、链路上线那一拍推；平常的上线（重连）不推，免得打扰从机
+TEST_CASE("Q13a link: a requested flow push goes out on the next online beat; an ordinary online pushes nothing") {
+    REQUIRE(HalconEngine::init(nullptr));
+    {
+        AlignRig rig;
+        rig.bSlaveAcceptsFlows = true;
+        rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+        rig.start();
+        rig.linkMaster.requestFlowPush();   // 20261015 ZJH 换型之后登记（tick 还没认出上线）
+        REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nFlowsApplied.load() >= 1; }, 10000), "上线那一拍没有推");
+        QByteArray got;
+        {
+            QMutexLocker l(&rig.mutexApplied);
+            got = rig.lastAppliedFlow;
+        }
+        const quartz::vision::StationDef* pDef = rig.m_solMaster.station(QStringLiteral("工位甲"));
+        REQUIRE(pDef != nullptr);
+        CHECK(quartz::link::flowFingerprint(got) == quartz::link::flowFingerprint(QJsonDocument(pDef->flow.toJson()).toJson(QJsonDocument::Compact)));
+        for (int i = 0; i < 5; ++i) {   // 20261015 ZJH 只推一次
+            rig.pump();
+            QThread::msleep(50);
+        }
+        CHECK(rig.nFlowsApplied.load() == 1);
+        rig.stop();
+    }
+    {
+        AlignRig rig;   // 20261015 ZJH 没登记：上线不推
+        rig.bSlaveAcceptsFlows = true;
+        rig.start();
+        REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }, 10000));   // 20261015 ZJH tick 认出了上线
+        for (int i = 0; i < 5; ++i) {
+            rig.pump();
+            QThread::msleep(50);
+        }
+        CHECK(rig.nFlowsApplied.load() == 0);
+        rig.stop();
+    }
+}
+
+TEST_CASE("Q13a link: a pending push refused by the master-only tool gate is reported through the failure callback") {
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.bSlaveAcceptsFlows = true;
+    // 20261015 ZJH 远程工位的流程里有只许主机用的算子：推送当场被拒（PLC 是主机全线唯一出口）
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"写PLC","type":"PlcWrite","params":{}}],"edges":[]})");
+    QStringList lstFailed;   // 20261015 ZJH 失败回调（主线程上调）
+    rig.linkMaster.setFlowPushFailedFn([&lstFailed](const QString& strStation, const QString& strWhy) { lstFailed << strStation + QStringLiteral("：") + strWhy; });
+    rig.start();
+    rig.linkMaster.requestFlowPush();
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return !lstFailed.isEmpty(); }, 10000), "推送被拒却没报出来");
+    CHECK(lstFailed.first().contains(QStringLiteral("工位甲")));
+    CHECK(lstFailed.first().contains(QStringLiteral("PlcWrite")));
+    CHECK(rig.nFlowsApplied.load() == 0);
+    rig.stop();
+}
+
+TEST_CASE("Q13a review A-C2: with an asynchronous flow apply the slave keeps reporting its running flow after accepting a push") {
+    // 20261015 ZJH 组合根注入了「收到推送之后怎么办」（应用是异步的）：LinkAssembler 让 SlaveAgent 收下推送时不改指纹，
+    // 等真装上了由 buildSlave 登记。本夹具的应用只记一笔、不真装——从机报的应当一直是在跑的旧流程，窗口过后主机照旧判不一致
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.bSlaveAcceptsFlows = true;
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    rig.linkMaster.setFlowSwitchGraceMs(300);   // 20261015 ZJH 换型窗口压短
+    rig.start();
+    rig.linkMaster.requestFlowPush();
+    REQUIRE(waitFor([&] { rig.pump(); return rig.nFlowsApplied.load() >= 1; }, 10000));
+    // 20261015 ZJH 窗口过后、心跳又来过几拍：主机看到的仍是旧指纹（收下不等于装上）
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }, 10000));
     CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
     rig.stop();
 }

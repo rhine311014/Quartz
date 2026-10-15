@@ -10267,6 +10267,92 @@
         </message>
     </context>
     <context>
+        <name>LineControlBlock</name>
+        <message>
+            <source>产线控制块已经在跑</source>
+            <translation>The line control block is already running</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineControlService</name>
+        <message>
+            <source>产线控制配置：enabled 要是 true / false</source>
+            <translation>Line control config: enabled must be true / false</translation>
+        </message>
+        <message>
+            <source>产线控制配置：缺 channel（通道）</source>
+            <translation>Line control config: channel is missing</translation>
+        </message>
+        <message>
+            <source>产线控制配置的通道有误：%1</source>
+            <translation>Line control config channel is invalid: %1</translation>
+        </message>
+        <message>
+            <source>产线控制配置：channel 读不出一条通道</source>
+            <translation>Line control config: channel does not describe one channel</translation>
+        </message>
+        <message>
+            <source>产线控制的通道要能读写寄存器：协议「%1」不行</source>
+            <translation>The line control channel must read and write registers: protocol "%1" cannot</translation>
+        </message>
+        <message>
+            <source>产线控制配置：base 要是不小于 0 的整数</source>
+            <translation>Line control config: base must be an integer not less than 0</translation>
+        </message>
+        <message>
+            <source>产线控制配置读不了：%1</source>
+            <translation>Cannot read the line control config: %1</translation>
+        </message>
+        <message>
+            <source>产线控制配置不是合法的 JSON 对象：%1</source>
+            <translation>The line control config is not a valid JSON object: %1</translation>
+        </message>
+        <message>
+            <source>产线控制已经在跑</source>
+            <translation>Line control is already running</translation>
+        </message>
+        <message>
+            <source>产线控制的通道建不出来：%1</source>
+            <translation>Cannot create the line control channel: %1</translation>
+        </message>
+        <message>
+            <source>产线控制的通道一帧最多 %1 个字，控制块一次要写 %2 个</source>
+            <translation>The line control channel carries at most %1 words per frame; the control block writes %2 at once</translation>
+        </message>
+        <message>
+            <source>产线控制块放不下：从站寄存器镜像 %1 个字，基址 %2 起要 %3 个字</source>
+            <translation>The line control block does not fit: the slave register image has %1 words, %3 words are needed from base %2</translation>
+        </message>
+        <message>
+            <source>产线控制块越界：Modbus 地址最大 65535，基址 %1 起要 %2 个字</source>
+            <translation>The line control block is out of range: Modbus addresses end at 65535, %2 words are needed from base %1</translation>
+        </message>
+        <message>
+            <source>产线控制的通道起不来：%1</source>
+            <translation>Cannot start the line control channel: %1</translation>
+        </message>
+        <message>
+            <source>PLC 字块：%1（%2 %3 · %4）· 基址 %5</source>
+            <translation>PLC word block: %1 (%2 %3 · %4) · base %5</translation>
+        </message>
+        <message>
+            <source>从站</source>
+            <translation>slave</translation>
+        </message>
+        <message>
+            <source>主站</source>
+            <translation>master</translation>
+        </message>
+        <message>
+            <source>方案的通道「%1」与产线控制块抢同一个串口 %2</source>
+            <translation>The solution channel "%1" uses the same serial port %2 as the line control block</translation>
+        </message>
+        <message>
+            <source>方案的通道「%1」与产线控制块抢同一个监听端口 %2</source>
+            <translation>The solution channel "%1" listens on the same port %2 as the line control block</translation>
+        </message>
+    </context>
+    <context>
         <name>LinkConfig</name>
         <message>
             <source>link.%1 应为数字</source>
@@ -12585,6 +12671,14 @@
             <translation>.
 
 The line stops during the switch and restarts automatically when it is done.</translation>
+        </message>
+        <message>
+            <source>。
+
+产线停着：切完仍停着，要生产时再点「启动」。</source>
+            <translation>.
+
+The line is stopped: it stays stopped after the switch; press "Start" when you want to produce.</translation>
         </message>
         <message>
             <source>
@@ -15396,6 +15490,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Failed to set up the assembly stations: %1</translation>
         </message>
         <message>
+            <source>方案未装配：上一次装配失败，修好原因后复位或重新应用</source>
+            <translation>Solution not assembled: the last assembly failed; fix the cause, then reset or apply again</translation>
+        </message>
+        <message>
             <source>主从链路启动失败：%1</source>
             <translation>Master/slave link failed to start: %1</translation>
         </message>
@@ -15448,8 +15546,16 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The record database is not open (database writing is off in storage settings, or the persistence service did not start)</translation>
         </message>
         <message>
-            <source>方案未装配：上一次「应用到运行」的重建失败，请在编辑器里修好原因后重新应用</source>
-            <translation>Recipe not assembled: the rebuild of the last "Apply to Run" failed; fix the cause in the editor and apply again</translation>
+            <source>产线控制</source>
+            <translation>Line control</translation>
+        </message>
+        <message>
+            <source>产线控制块没启用：%1</source>
+            <translation>Line control block not enabled: %1</translation>
+        </message>
+        <message>
+            <source>PLC 未连接（产线控制块）</source>
+            <translation>PLC not connected (line control block)</translation>
         </message>
         <message>
             <source>落盘出口没有起来：%1</source>
@@ -15548,6 +15654,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>BV import</translation>
         </message>
         <message>
+            <source>产线正忙（%1）：手动动作先不发</source>
+            <translation>The line is busy (%1): the manual action is not sent</translation>
+        </message>
+        <message>
             <source>装配工位「%1」没装配上（启动一次或重装之后再试）</source>
             <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
         </message>
@@ -15576,8 +15686,28 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
+            <source>主从</source>
+            <translation>Master/Slave</translation>
+        </message>
+        <message>
+            <source>工位 %1 没能换配方，仍在按旧配方跑：%2</source>
+            <translation>Station %1 did not change over and still runs the old recipe: %2</translation>
+        </message>
+        <message>
             <source>装配工位「%1」没在运行：先按顶栏「启动」</source>
             <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>产线</source>
+            <translation>Line</translation>
+        </message>
+        <message>
+            <source>产线没能起来，已进入「出错」：%1
+
+修好原因后在顶栏点「复位」。</source>
+            <translation>The line could not start and is in "Error": %1
+
+Fix the cause, then press "Reset" on the top bar.</translation>
         </message>
         <message>
             <source>装配工位「%1」没有运动输出</source>
@@ -15626,18 +15756,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>换型</source>
             <translation>changeover</translation>
-        </message>
-        <message>
-            <source>这些工位没能换配方，仍在按旧配方跑：%1</source>
-            <translation>These stations could not switch recipes and still run the old recipe: %1</translation>
-        </message>
-        <message>
-            <source>、</source>
-            <translation>, </translation>
-        </message>
-        <message>
-            <source>换型未完全生效</source>
-            <translation>Changeover Not Fully Applied</translation>
         </message>
         <message>
             <source>日志没有启动（%1）：本次运行不留日志与审计。</source>
@@ -20983,6 +21101,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <source>对位设置</source>
             <translation>Alignment Settings</translation>
         </message>
+        <message>
+            <source>接管产线</source>
+            <translation>Take Over the Line</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::CavityPage</name>
@@ -23577,6 +23699,10 @@ Rename anyway?</translation>
             <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
         </message>
         <message>
+            <source>运行仍是旧流程：%1（再改一笔、回生产态或下次启动时再切）</source>
+            <translation>The line still runs the old flow: %1 (it switches on the next edit, on returning to production or at the next start)</translation>
+        </message>
+        <message>
             <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑（拍目标 / 拍对象 / 计算 / 复检 / 全流程）</source>
             <translation>Assembly stations are not trial-run in the editor: run them with the action buttons on the stage board (Snap target / Snap object / Compute / Recheck / Full cycle)</translation>
         </message>
@@ -25084,6 +25210,101 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>把这一页改过的限值退回到第一次改之前（逐键写回，审计照记）</source>
             <translation>Restore the limits changed on this page to their values before the first change (written back key by key and audited)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LineStateView</name>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>接管</source>
+            <translation>taken over</translation>
+        </message>
+        <message>
+            <source>PLC 未连接</source>
+            <translation>PLC not connected</translation>
+        </message>
+        <message>
+            <source>PLC</source>
+            <translation>PLC</translation>
+        </message>
+        <message>
+            <source>控制配置有误</source>
+            <translation>control config invalid</translation>
+        </message>
+        <message>
+            <source>产线：%1</source>
+            <translation>Line: %1</translation>
+        </message>
+        <message>
+            <source>控制：本机（没有启用产线控制块）</source>
+            <translation>Control: this station (no line control block enabled)</translation>
+        </message>
+        <message>
+            <source>控制：界面接管（%1）——PLC 的启停、复位命令不执行；用完在这里「交还 PLC」</source>
+            <translation>Control: taken over by the UI (%1) — PLC start, stop and reset commands are not executed; "Return to PLC" here when done</translation>
+        </message>
+        <message>
+            <source>控制：PLC——本机启停、换型、进调机要先「接管产线」（点这里）</source>
+            <translation>Control: PLC — "Take over the line" (click here) before starting, stopping, switching recipes or entering setup here</translation>
+        </message>
+        <message>
+            <source>%1 · 已连接</source>
+            <translation>%1 · connected</translation>
+        </message>
+        <message>
+            <source>%1 · 未连接%2</source>
+            <translation>%1 · not connected%2</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>产线控制块没启用：%1</source>
+            <translation>Line control block not enabled: %1</translation>
+        </message>
+        <message>
+            <source>出错原因：%1</source>
+            <translation>Error cause: %1</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>启动</source>
+            <translation>Start</translation>
+        </message>
+        <message>
+            <source>复位</source>
+            <translation>Reset</translation>
+        </message>
+        <message>
+            <source>忙：%1</source>
+            <translation>Busy: %1</translation>
+        </message>
+        <message>
+            <source>产线由 PLC 控制：接管后才能在本机启停（点左边的运行态打开菜单）</source>
+            <translation>The PLC controls the line: take over before starting or stopping here (click the run state on the left for the menu)</translation>
+        </message>
+        <message>
+            <source>产线还在启动</source>
+            <translation>The line is still starting up</translation>
+        </message>
+        <message>
+            <source>停止产线：在跑的装配动作做完再停</source>
+            <translation>Stop the line: running assembly actions finish first</translation>
+        </message>
+        <message>
+            <source>启动产线</source>
+            <translation>Start the line</translation>
+        </message>
+        <message>
+            <source>复位：按当前方案重新装配，回到就绪（不启动）</source>
+            <translation>Reset: reassemble from the current solution and return to Ready (does not start)</translation>
         </message>
     </context>
     <context>
@@ -28050,6 +28271,10 @@ Reason: </translation>
             <translation>Plugins: %1 loaded, %2 skipped</translation>
         </message>
         <message>
+            <source>已交还 PLC：换成了没有「接管产线」权限的身份</source>
+            <translation>Returned to the PLC: the current user has no "Take over the line" permission</translation>
+        </message>
+        <message>
             <source>手动选点已确认：列 %1 · 行 %2</source>
             <translation>Manual pick confirmed: column %1 · row %2</translation>
         </message>
@@ -28060,6 +28285,10 @@ Reason: </translation>
         <message>
             <source>改对位设置</source>
             <translation>change alignment settings</translation>
+        </message>
+        <message>
+            <source>忙：%1</source>
+            <translation>Busy: %1</translation>
         </message>
         <message>
             <source>切换配方</source>
@@ -28264,6 +28493,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Wrote %1 recipe files, %2 parameters in total (effective at their next changeover)</translation>
         </message>
         <message>
+            <source>另存为已完成，没有切过去：%1（之后在顶栏下拉里选它）</source>
+            <translation>Saved as a new recipe but not switched to it: %1 (pick it in the top bar list later)</translation>
+        </message>
+        <message>
             <source>切换失败</source>
             <translation>Switch Failed</translation>
         </message>
@@ -28336,6 +28569,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>%1 recipes in the library cannot be read: %2</translation>
         </message>
         <message>
+            <source>回到生产态：已交还 PLC 控制</source>
+            <translation>Back in production mode: control returned to the PLC</translation>
+        </message>
+        <message>
             <source>本次调机新停用：%1（生产中不检查）</source>
             <translation>Newly disabled in this setup session: %1 (not inspected in production)</translation>
         </message>
@@ -28398,6 +28635,82 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>当前身份没有「改参数」权限</source>
             <translation>The current user has no "change parameters" permission</translation>
+        </message>
+        <message>
+            <source>产线停机了：先复位再换型</source>
+            <translation>The line is halted: reset before changing over</translation>
+        </message>
+        <message>
+            <source>产线：%1</source>
+            <translation>Line: %1</translation>
+        </message>
+        <message>
+            <source>接管产线（期间 PLC 的启停、复位命令不执行）</source>
+            <translation>Take over the line (PLC start, stop and reset commands are not executed meanwhile)</translation>
+        </message>
+        <message>
+            <source>已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」</source>
+            <translation>Line taken over: PLC start, stop and reset commands are not executed meanwhile; remember to "Return to PLC" when done</translation>
+        </message>
+        <message>
+            <source>交还 PLC（%1 接管中）</source>
+            <translation>Return to PLC (taken over by %1)</translation>
+        </message>
+        <message>
+            <source>调机态里不能交还：先回生产态（进调机带出的接管会自动交还）</source>
+            <translation>Cannot return control in setup: go back to production first (a takeover made by entering setup is returned automatically)</translation>
+        </message>
+        <message>
+            <source>复位（按当前方案重新装配，回到就绪）</source>
+            <translation>Reset (reassemble from the current solution, back to Ready)</translation>
+        </message>
+        <message>
+            <source>停机（停线并关掉相机、IO 与通道）</source>
+            <translation>Halt (stop the line and close cameras, IO and channels)</translation>
+        </message>
+        <message>
+            <source>接管产线需要工程师或管理员登录</source>
+            <translation>Taking over the line requires an engineer or administrator login</translation>
+        </message>
+        <message>
+            <source>已交还 PLC 控制</source>
+            <translation>Control returned to the PLC</translation>
+        </message>
+        <message>
+            <source>停机需要工程师或管理员登录</source>
+            <translation>Halting requires an engineer or administrator login</translation>
+        </message>
+        <message>
+            <source>停机</source>
+            <translation>Halt</translation>
+        </message>
+        <message>
+            <source>停机会停线并关掉相机、IO 与通道，之后要「复位」才能再启动。
+
+停机吗？</source>
+            <translation>Halting stops the line and closes cameras, IO and channels; "Reset" is needed before starting again.
+
+Halt now?</translation>
+        </message>
+        <message>
+            <source>产线命令没做成：%1</source>
+            <translation>Line command failed: %1</translation>
+        </message>
+        <message>
+            <source>接管产线</source>
+            <translation>Take Over the Line</translation>
+        </message>
+        <message>
+            <source>产线现在由 PLC 控制。%1要先接管产线：接管期间 PLC 的启停、复位命令不执行，回到生产态时自动交还。
+
+接管吗？</source>
+            <translation>The PLC controls the line now. To %1 you must take over the line first: while taken over, PLC start, stop and reset commands are not executed; control returns automatically when you go back to production mode.
+
+Take over?</translation>
+        </message>
+        <message>
+            <source>接管</source>
+            <translation>Take Over</translation>
         </message>
         <message>
             <source>无人操作，约 %1 秒后退回操作员——动一下键盘或鼠标即取消</source>
@@ -28500,20 +28813,20 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>File replay (camera not opened)</translation>
         </message>
         <message>
-            <source>停止</source>
-            <translation>stop</translation>
-        </message>
-        <message>
-            <source>启动</source>
-            <translation>start</translation>
-        </message>
-        <message>
-            <source>工位%1失败：%2</source>
-            <translation>Failed to %1 the stations: %2</translation>
-        </message>
-        <message>
             <source>未知原因</source>
             <translation>unknown reason</translation>
+        </message>
+        <message>
+            <source>产线停止失败：%1</source>
+            <translation>Line stop failed: %1</translation>
+        </message>
+        <message>
+            <source>产线复位失败：%1</source>
+            <translation>Line reset failed: %1</translation>
+        </message>
+        <message>
+            <source>产线启动失败：%1</source>
+            <translation>Line start failed: %1</translation>
         </message>
         <message>
             <source>相机 %1 离线（监视器未运行）</source>
@@ -32880,6 +33193,145 @@ Click → back to Live</translation>
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::vision::LineRuntime</name>
+        <message>
+            <source>停止中：等动作做完</source>
+            <translation>Stopping: waiting for the action to finish</translation>
+        </message>
+        <message>
+            <source>换型中：%1</source>
+            <translation>Changing over: %1</translation>
+        </message>
+        <message>
+            <source>停止中</source>
+            <translation>Stopping</translation>
+        </message>
+        <message>
+            <source>换型中</source>
+            <translation>Changing over</translation>
+        </message>
+        <message>
+            <source>产线由 PLC 控制：接管后才能在本机操作</source>
+            <translation>The PLC controls the line: take over before operating it here</translation>
+        </message>
+        <message>
+            <source>没有启用产线控制块：本机直接控制，不需要接管</source>
+            <translation>No line control block is enabled: this station controls the line directly, no takeover needed</translation>
+        </message>
+        <message>
+            <source>忙：%1</source>
+            <translation>Busy: %1</translation>
+        </message>
+        <message>
+            <source>界面已接管（%1）：PLC 命令不执行</source>
+            <translation>Taken over by the UI (%1): PLC commands are not executed</translation>
+        </message>
+        <message>
+            <source>命令码 0 不是命令</source>
+            <translation>Command code 0 is not a command</translation>
+        </message>
+        <message>
+            <source>本版还不支持这条命令（%1）</source>
+            <translation>This version does not support the command yet (%1)</translation>
+        </message>
+        <message>
+            <source>产线已经在运行</source>
+            <translation>The line is already running</translation>
+        </message>
+        <message>
+            <source>没有可运行的工位：先装好方案</source>
+            <translation>No station to run: assemble a solution first</translation>
+        </message>
+        <message>
+            <source>产线出错了，先复位（%1）</source>
+            <translation>The line is in error, reset first (%1)</translation>
+        </message>
+        <message>
+            <source>产线停机了：先复位</source>
+            <translation>The line is halted: reset first</translation>
+        </message>
+        <message>
+            <source>产线还在启动</source>
+            <translation>The line is still starting up</translation>
+        </message>
+        <message>
+            <source>产线没在运行</source>
+            <translation>The line is not running</translation>
+        </message>
+        <message>
+            <source>命令码不认识</source>
+            <translation>Unknown command code</translation>
+        </message>
+        <message>
+            <source>程序正在退出</source>
+            <translation>The program is exiting</translation>
+        </message>
+        <message>
+            <source>启动中</source>
+            <translation>Starting</translation>
+        </message>
+        <message>
+            <source>启动能力没接上</source>
+            <translation>Start is not wired up</translation>
+        </message>
+        <message>
+            <source>等了 %1 ms 动作还没做完：已中止并停线</source>
+            <translation>The action was still running after %1 ms: aborted and stopped the line</translation>
+        </message>
+        <message>
+            <source>程序退出时动作还没做完：已中止并停线</source>
+            <translation>An action was still running when the program exited: aborted and the line stopped</translation>
+        </message>
+        <message>
+            <source>停机中</source>
+            <translation>Halting</translation>
+        </message>
+        <message>
+            <source>复位中</source>
+            <translation>Resetting</translation>
+        </message>
+        <message>
+            <source>产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配</source>
+            <translation>The PLC controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next PLC reset or start</translation>
+        </message>
+        <message>
+            <source>重装中</source>
+            <translation>Reassembling</translation>
+        </message>
+        <message>
+            <source>换型后装配失败：%1</source>
+            <translation>Assembly failed after the recipe switch: %1</translation>
+        </message>
+        <message>
+            <source>换型后没能恢复运行：%1</source>
+            <translation>Could not resume running after the recipe switch: %1</translation>
+        </message>
+        <message>
+            <source>未装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>就绪</source>
+            <translation>Ready</translation>
+        </message>
+        <message>
+            <source>单次运行</source>
+            <translation>Single Run</translation>
+        </message>
+        <message>
+            <source>运行中</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>停机</source>
+            <translation>Halted</translation>
         </message>
     </context>
     <context>

@@ -2670,6 +2670,12 @@ bool FlowEditController::rebuildRuntime(bool bWarnOnFail, QString* pErr) {
         QZ_LOGW("FlowEditController", QStringLiteral("运行没能切到新流程：%1").arg(strErr));
         if (pErr) *pErr = strMsg;
         m_pToolBar->setHint(strMsg, true, true);   // 挂着，直到下一个动作
+        // 20261015 ZJH Q13a 评审 A-M6：被拒而线没停（产线正忙：停止在等 / 换型 / 重装；受 PLC 控制没接管）——不能说「产线已停下」；
+        // 只挂顶栏提示，欠着的这次留给下一笔改动、回生产态或「启动」
+        if (bWarnOnFail && m_fnProductionRunning && m_fnProductionRunning()) {
+            m_pToolBar->setHint(tr("运行仍是旧流程：%1（再改一笔、回生产态或下次启动时再切）").arg(strErr), true, true);
+            return false;
+        }
         if (bWarnOnFail) {
             // 唯一保留的弹框：产线原本在跑、自动重装失败，产线因此停了——这件事必须让人看到，顶栏一行字不够
             QMessageBox::warning(m_pPreview->isVisible() ? m_pPreview->window() : nullptr, QStringLiteral("Quartz"),

@@ -47,6 +47,12 @@ add_executable(quartz
     # 20261012 ZJH Q6-T7 精度体检的组合根接线（取帧 / 诊断运行 / 拍 Mark / 借还中枢 / 走平台 / 标定残差；拆工位前先停体检）
     PrecisionWiring.h
     PrecisionWiring.cpp
+    # 20261015 ZJH Q13a-T2 产线运行时的生命周期步骤：原 main 的 assembleOnly / assembleAndStart 与顶栏、换型两份启动回调收成一份（main 与组合根用例共用）
+    LineSteps.h
+    LineSteps.cpp
+    # 20261015 ZJH Q13a-T4 产线控制服务：机器级配置 config/line_control.json → 自建通道 → 字读写适配器 → 产线控制块（PLC 远程启停复位）
+    LineControlService.h
+    LineControlService.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
     AsmMachineWiring.h
     AsmMachineWiring.cpp
@@ -123,6 +129,8 @@ target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Co
 target_link_libraries(quartz PRIVATE quartz_align)
 # 20261010 ZJH Q1 装配工艺引擎底座：装配库（内置工步、运行时、触发中枢、运动输出、虚拟场景；头文件目录经 PUBLIC 传过来）
 target_link_libraries(quartz PRIVATE quartz_assembly)
+# 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（产线运行时、产线控制块）
+target_link_libraries(quartz PRIVATE quartz_runtime)
 # 20261006 ZJH P1-5b：AlignImport.cpp 要读 BV 101 模板（06检测工具/00公共/BvRoughModel.h，header-only、只用 QtCore）
 # 20261007 ZJH P2-4b 评审 Minor 6：组合根只许包含这里只用 QtCore 的头（BvRoughModel.h、取图变换的参数与几何 BvImageTransferModel.h）；
 # 唯一例外是 BvTemplateWiring.cpp 包含 BvImageTransfer.h（调机态的变换后工作图跑插件同一条 HALCON 管线）——TestSourceRules 按例外清单钉住

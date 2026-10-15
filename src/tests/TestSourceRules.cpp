@@ -380,3 +380,24 @@ TEST_CASE("source rule Q12a-T3: every startup path opts out of Windows power thr
     CHECK(nFirstQos >= 0);
     CHECK(nFirstQos < nHeadless);   // 20261014 ZJH 评估、FFT 优化走的非界面分支在进无头之前就设了
 }
+
+// 20261015 ZJH Q13a 评审 B-V33：产线的生命周期只在产线运行时里改——main 的步骤必须是 makeLineSteps 造的那一份（用例测的就是它），
+// 不得绕过运行时直接起装配器、直接给换型管理器接停 / 装 / 起，各条重装路都按策略表取策略、出错进报警台账。组合根没有用例跑得到，靠源码核
+TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and starts nothing behind the line runtime's back") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261015 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    // 20261015 ZJH 只扫代码：注释里讲历史时会提到旧的 assembleAndStart / ReassemblePolicy::Run（不算违规）
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;
+    CHECK(strSrc.count(QStringLiteral("makeLineSteps(")) == 1);                  // 20261015 ZJH 一份步骤
+    CHECK_FALSE(strSrc.contains(QStringLiteral("assembler.startAll(")));        // 20261015 ZJH 不直接起装配器
+    CHECK_FALSE(strSrc.contains(QStringLiteral("recipeMgr.setAssembler(")));    // 20261015 ZJH 换型的停 / 装 / 起由运行时接（attachRecipeManager）
+    CHECK_FALSE(strSrc.contains(QStringLiteral("assembleAndStart")));           // 20261015 ZJH 旧的启停编排不复活
+    CHECK(strSrc.contains(QStringLiteral("attachRecipeManager(")));
+    // 20261015 ZJH 每条重装路都按策略表（B-V32）取策略
+    const qsizetype nCalls = strSrc.count(QStringLiteral("lineRt.reassemble(")) + strSrc.count(QStringLiteral("lineRt.reassembleWhenIdle("));
+    CHECK(nCalls >= 8);
+    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);
+    CHECK_FALSE(strSrc.contains(QStringLiteral("ReassemblePolicy::")));         // 20261015 ZJH 不在 main 里手写策略
+    // 20261015 ZJH 出错进报警台账
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));
+}

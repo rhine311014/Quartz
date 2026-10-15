@@ -538,6 +538,14 @@ void AssemblyAssembler::stop() {
     }
 }
 
+void AssemblyAssembler::quiesce() {
+    // 20261015 ZJH Q13a-T2 只做拆工位的第一步：不再接新命令（新来的当场回 4 / 中止、机器人回被中止），在跑的动作照常做完
+    for (const auto& p : m_vecSlots) {
+        if (p->pPoller) p->pPoller->quiesce();       // 20261015 ZJH PLC 命令字
+        if (p->pListener) p->pListener->quiesce();   // 20261015 ZJH 机器人请求
+    }
+}
+
 void AssemblyAssembler::beforeTeardown() {
     if (m_vecSlots.empty()) return;   // 20261010 ZJH 没有接线：什么都不做
     // 20261010 ZJH 评审 I1：顺序是「不接新命令 → 中止 → 等收尾 → 停轮询」。原来先停轮询：动作被中止的完成没人写回，

@@ -880,6 +880,12 @@ TEST_CASE("A1 换型确认窗: 正文写清从哪到哪、停线、以及会不�
     // 流程名为空（老的整份方案没有流程这一层）：不写一个空的「流程「」」
     const QString strNoFlow = recipeSwitchPrompt(strFrom, strTo, QString(), false);
     CHECK_FALSE(strNoFlow.contains(QStringLiteral("流程「」")));
+
+    // 20261015 ZJH Q13a-T3：换型保持原运行态——在跑说「切完自动重新启动」，停着说「切完仍停着」，不能对停着的线说会重新启动
+    CHECK(strClean.contains(QStringLiteral("自动重新启动")));
+    const QString strStopped = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false, false);
+    CHECK(strStopped.contains(QStringLiteral("仍停着")));
+    CHECK_FALSE(strStopped.contains(QStringLiteral("自动重新启动")));
 }
 
 // ============================================================================

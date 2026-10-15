@@ -74,6 +74,7 @@
 #include "ProtectionDialogs.h"   // 20261011 ZJH Q2c-T11：方案保护的界面闸与「保护」三件事
 #include "RecipeDoc.h"           // 20261011 ZJH Q2c-T11：立刻存盘（saveSolutionFile / flowDirOf）
 #include <QMenu>                 // 20261011 ZJH Q2c-T11：配方管理「保护…」的菜单
+#include <QCursor>               // 20261015 ZJH Q13a-T5：产线菜单找不到 chip 时在鼠标处弹
 #include <QTabWidget>        // 20261011 ZJH Q2a-T8：编辑器右栏的页签容器
 #include <algorithm>
 
@@ -149,6 +150,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) {
         if (m_pSolutionGate) m_pSolutionGate->clear();   // 20261011 ZJH Q2c-T11：换人 → 方案口令要重输（下面 enforceModeForRole 据此退回生产态）
         closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换人（可能降权）→ 现场改模板收起
+        // 20261015 ZJH Q13a-T5：降回没有「接管产线」能力的身份（登出 / 闲置自动登出）→ 自动交还 PLC——接管「仅供临时使用」，
+        // 人走了控制权必须回到 PLC，否则产线停着没人能启。
+        // Q13a 评审 B-M12 / A-M8：排在 enforceModeForRole 之前——它会把人踢回生产态，先按「回生产态」交还了，审计原因就成了错的
+        if (m_pLine && m_pLine->takenOver() && !PermGuard::instance().can(Capability::TakeOverLine)) {
+            m_pLine->release(vision::ReleaseReason::Logout);
+            m_pFooter->showHint(tr("已交还 PLC：换成了没有「接管产线」权限的身份"), 5000);
+        }
         applyRoleLayout();
         enforceModeForRole();
         refreshWizardEntry();   // 20261011 ZJH Q2e-T6：顶栏第三段按新身份露 / 藏
@@ -334,6 +342,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // ROI 编辑链整体删除后，本类再也不会调 RailBar::setSelectionLocked(true)，这个信号在本类里已是死信号，
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
     connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
+    connect(m_pTopBar, &TopBar::runChipClicked, this, &RunWindow::onRunChipClicked);   // 20261015 ZJH Q13a-T5：产线菜单
     // 20260907 ZJH U1-c Task 3：「实时/单帧」两段开关与「下一帧」。U1-a 期间这里是 TopBar::freezeToggled →
     // 本类 onFreezeToggled（更早的 S1-b/S2-b 期间还是 TopBar → HalconView 单向直连），信号与槽都已随本任务
     // 删除；现在只有 viewModeCycleClicked 这一条线（09-14 两段开关并成一个三态轮换按钮，viewModeToggled 随之删除），它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
@@ -419,6 +428,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         }
         // 20261011 ZJH Q2c-T11：方案受口令保护、本会话没解过 → 先输方案口令；错了 / 取消就退回「生产」
         if (bSetup && !requireSolutionUnlock(tr("进调机态"))) {
+            m_pTopBar->setAppMode(false);
+            return;
+        }
+        // 20261015 ZJH Q13a-T5：产线受 PLC 控制时进调机要先接管（写入权限）；不接管就退回「生产」
+        if (bSetup && AppMode::instance().mode() != AppMode::Mode::Setup && !takeOverLineForSetup(tr("进调机态"))) {
             m_pTopBar->setAppMode(false);
             return;
         }
@@ -516,7 +530,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     auto* pRunStateTimer = new QTimer(this);
     m_uptime.start();   // 20260925 ZJH A8：底栏「已运行」从主窗口建好这一刻算起（开机后几百毫秒，够用）
     connect(pRunStateTimer, &QTimer::timeout, this, [this] {
-        if (m_fnIsRunning) m_pTopBar->setRunning(m_fnIsRunning());
+        refreshLineState();      // 20261015 ZJH Q13a-T3：现问产线运行时（原来现问 m_fnIsRunning）
         refreshFooterHealth();   // 20260925 ZJH A8：同一个 1 秒心跳顺带刷底栏的健康读数与「停用 N」
     });
     pRunStateTimer->start(1000);
@@ -661,6 +675,15 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
             if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) { strFromLabel = labelOf(info); break; }
         }
 
+        // 20261015 ZJH Q13a-T3：受 PLC 控制时界面换型要先接管（写入权限，设计 §5）；产线运行时在忙（优雅停止在等）、停机了也不换
+        {
+            QString strWhy;   // 20261015 ZJH 不能换的原因
+            if (!lineAllowsRecipeSwitch(&strWhy)) {
+                m_pFooter->showHint(strWhy, 6000);
+                refreshRecipeCombo();   // 20261015 ZJH 下拉拨回正在跑的那一份
+                return;
+            }
+        }
         // 20260925 ZJH A1 ④：调机态下编辑器的草稿先有个了断（应用 / 丢弃 / 取消），**放在确认窗之前**：
         // 应用会让方案变脏，确认窗里那句「会先保存」要按应用之后的状态写才是真话。
         // 不处理的话：换型后同名工位不重载，A 配方的草稿会原样留在 B 配方的画布上
@@ -677,7 +700,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         QMessageBox box(this);
         box.setWindowTitle(tr("切换配方"));
         box.setIcon(QMessageBox::Question);
-        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow, m_solution.isDirty()));
+        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow, m_solution.isDirty(), lineRunning()));
         QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);
         QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(pCancel);
@@ -688,6 +711,15 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
             // "下拉显示乙、实际跑甲"（下面失败分支注释里那条原则），那比误换型还难发现
             refreshRecipeCombo();
             return;
+        }
+        // 20261015 ZJH Q13a 评审 A-I5：确认框开着的时候事件循环照转——PLC 的命令（停机、复位）、闲置自动登出（交还）都可能已经发生，复核一次
+        {
+            QString strWhy;   // 20261015 ZJH 不能换的原因
+            if (!lineAllowsRecipeSwitch(&strWhy)) {
+                m_pFooter->showHint(strWhy, 6000);
+                refreshRecipeCombo();
+                return;
+            }
         }
         QString strErr;
         if (!m_pRecipes->switchTo(target.nRecipeNo, &strErr)) {
@@ -1015,6 +1047,12 @@ void RunWindow::showRecipeManager() {
     // recipeChanged 引发的整块重铺不会再发生在模态子窗口底下
     if (nPendingSwitchNo > 0 && m_pRecipes) {
         QString strErr;
+        // 20261015 ZJH Q13a 评审 B-C1 / A-I5：同下拉换型那道门（受控没接管、忙、停机都不换）——另存为已经成了，只是不切过去
+        if (!lineAllowsRecipeSwitch(&strErr)) {
+            m_pFooter->showHint(tr("另存为已完成，没有切过去：%1（之后在顶栏下拉里选它）").arg(strErr), 8000);
+            refreshRecipeCombo();
+            return;
+        }
         // 20260925 ZJH AlreadyForked：改动已随另存为写进了新配方。缺省的「脏则存」在这里会把
         // 同一份改动**写回旧配方的文件**——旧配方被悄悄改掉，切回去就生产不了旧型号了
         if (!m_pRecipes->switchTo(nPendingSwitchNo, &strErr, vision::RecipeManager::UnsavedPolicy::AlreadyForked)) {
@@ -1077,6 +1115,7 @@ void RunWindow::openBvTemplateEditor(const QString& strStation, const QString& s
         return;                                                                                     // 20261007 ZJH 不往下做（没切调机态）
     }
     if (!requireSolutionUnlock(tr("改 BV 模板"))) return;   // 20261011 ZJH Q2c-T11：方案口令（没过不切调机态）
+    if (!bInSetup && !takeOverLineForSetup(tr("改 BV 模板"))) return;   // 20261015 ZJH Q13a-T5：受 PLC 控制时先接管（同顶栏进调机）
     if (m_nSetupPage != 0) setSetupPage(0);   // 20261011 ZJH Q2c 评审 F16：BV 模板条在工作台上——停在模板制作页时先切回来
     if (!bInSetup) {                                                                                // 20261007 ZJH 还在生产态：这时才切
         // 20261007 ZJH 进出调机态一律留痕（与顶栏「调机」同一口径，写明是从「改模板」进来的）
@@ -1324,6 +1363,7 @@ void RunWindow::openPrecisionPage(QString strStation) {
         return;
     }
     if (!bInSetup && !requireSolutionUnlock(tr("做精度体检"))) return;
+    if (!bInSetup && !takeOverLineForSetup(tr("做精度体检"))) return;   // 20261015 ZJH Q13a-T5：受 PLC 控制时先接管
     if (!bInSetup) {
         // 20261012 ZJH 进出调机态一律留痕（写明从看板跳过来的）
         foundation::Audit::record(QStringLiteral("调机态（精度体检）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),   // i18n: skip
@@ -1795,6 +1835,11 @@ void RunWindow::refreshRecipeCombo() {
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
+    // 20261015 ZJH Q13a-T5：回生产态 → 进调机时带出的接管自动交还（菜单里手动接管的不动，照 MERLIC 要显式交还）
+    if (!bSetup && m_pLine && m_pLine->takenOver() && m_pLine->takeOverOrigin() == vision::TakeOverOrigin::Setup) {
+        m_pLine->release(vision::ReleaseReason::LeaveSetup);
+        m_pFooter->showHint(tr("回到生产态：已交还 PLC 控制"), 5000);
+    }
     if (bSetup) closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：切调机态 → 现场改模板收起（模板制作页回到调机那一页的样子）
     if (!bSetup) notifyTemplatesChanged();   // 20261011 ZJH Q3 评审修正 R-1 保险：回生产态时按方案现算关注集与「改模板」按钮（调机态里改的不一定都经 onFlowChanged）
     // 20260925 ZJH A5b：进调机态拍快照，回生产态比增量，**只提醒这次新停用的节点**。
@@ -2161,19 +2206,182 @@ void RunWindow::setImageSetSupport(BatchRunner* pRunner) {
                             [this] { return currentStation(); });
 }
 
-void RunWindow::setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning) {
-    // 20260904 ZJH 缺陷 2：由组合根（main.cpp）在构造之后注入启停能力。std::move 而不是拷贝——三个都是可能捕获
-    // 了引用的闭包对象，拷贝一份没有意义
-    m_fnStart = std::move(fnStart);
-    m_fnStop = std::move(fnStop);
-    m_fnIsRunning = std::move(fnIsRunning);
-    // 20260904 ZJH 三个必须齐全才认这套能力：少任何一个都会让「按下去发生什么」或「按钮该显示什么字」无从判断，
-    // 与其半残地摆一个按钮出来，不如当作没给（TopBar 隐藏启停按钮，也不显示运行态）
-    const bool bReady = m_fnStart && m_fnStop && m_fnIsRunning;
-    m_pTopBar->setRunControlAvailable(bReady);
-    // 20260904 ZJH 字样按此刻的真实运行态定（main.cpp 是在 startAll 成功之后才调过来的，此时应显示「停止」）——
-    // TopBar::setRunning 内部同时刷新按钮文字与运行态 chip，不需要再像旧版 updateRunButton() 那样单独调一次
-    if (bReady) m_pTopBar->setRunning(m_fnIsRunning());
+void RunWindow::setLineRuntime(vision::LineRuntime* pRuntime) {
+    if (m_pLine) disconnect(m_pLine, nullptr, this, nullptr);   // 20261015 ZJH 换一个运行时：断开旧的
+    m_pLine = pRuntime;                                          // 20261015 ZJH 借用
+    m_pTopBar->setRunControlAvailable(m_pLine != nullptr);       // 20261015 ZJH 没给就藏启停按钮与运行态 chip
+    if (!m_pLine) return;
+    // 20261015 ZJH 状态、忙、控制方任一变了都刷（开机、启停、换型、重装、PLC 命令、接管都发这一个信号）
+    connect(m_pLine, &vision::LineRuntime::stateChanged, this, &RunWindow::refreshLineState);
+    m_bLineWasRunning = m_pLine->running();   // 20261015 ZJH Q13a 评审 B-I2：此刻的运行态不算转变
+    refreshLineState();   // 20261015 ZJH 字样按此刻的真实状态定
+}
+
+void RunWindow::refreshLineState() {
+    if (!m_pLine) return;   // 20261015 ZJH 没给运行时
+    // 20261015 ZJH Q13a-T5：运行态 chip 与启停按钮按事实算（纯函数 lineViewOf，用例直接核）
+    LineViewInput in;
+    in.eState = m_pLine->state();
+    in.bBusy = m_pLine->busy();
+    in.strBusyLabel = m_pLine->busyLabel();
+    in.strBusyWhat = m_pLine->busyWhat();
+    in.bRemote = m_pLine->remoteControlled();
+    in.bTakenOver = m_pLine->takenOver();
+    in.strTakenBy = m_pLine->takenOverBy();
+    in.strLastError = m_pLine->lastError();
+    if (m_fnLineCtlInfo) {
+        const LineControlInfo ci = m_fnLineCtlInfo();   // 20261015 ZJH 控制服务的通道与通断（1 秒心跳也会刷到）
+        in.strCtlSummary = ci.strSummary;
+        in.bCtlLinkOk = ci.bLinkOk;
+        in.strCtlLinkError = ci.strLinkError;
+        in.strCtlProblem = ci.strProblem;
+    }
+    m_pTopBar->setLineView(lineViewOf(in));
+    // 20261015 ZJH Q13a 评审 B-I2：运行态转变时收拾面板——原来只在顶栏按钮的回调里做，PLC / 菜单 / 换型 / 重装发起的停与起都漏了
+    //（判定块一直显示最后一件、相机「!」永久残留；PLC 启动后离线相机不挂告警）
+    const bool bRunningNow = m_pLine->running();
+    if (bRunningNow != m_bLineWasRunning) {
+        m_bLineWasRunning = bRunningNow;
+        onLineRunningChanged(bRunningNow);
+    }
+    // 20261015 ZJH 优雅停止在等（异步、最多 10 s）：界面灰。只管自己置的那一份——换型的忙由换型那条连接置与收，不去碰它
+    AppMode& mode = AppMode::instance();
+    if (m_pLine->busy() && !mode.busy()) {
+        mode.setBusy(true, m_pLine->busyWhat());
+        m_bAppBusyByLine = true;
+    } else if (!m_pLine->busy() && m_bAppBusyByLine) {
+        mode.setBusy(false);
+        m_bAppBusyByLine = false;
+    }
+}
+
+bool RunWindow::lineRunning() const {
+    return m_pLine && m_pLine->running();   // 20261015 ZJH 没给运行时 = 不在跑
+}
+
+bool RunWindow::lineAllowsRecipeSwitch(QString* pWhy) const {
+    if (!m_pLine) return true;                         // 20261015 ZJH 没给运行时（用例 / 无头）：不拦
+    if (!m_pLine->uiMayControl(pWhy)) return false;    // 20261015 ZJH 受 PLC 控制且没接管
+    if (m_pLine->busy()) {
+        if (pWhy) *pWhy = tr("忙：%1").arg(m_pLine->busyWhat());   // 20261015 ZJH 优雅停止在等、换型、重装
+        return false;
+    }
+    if (m_pLine->state() == vision::LineState::Halted) {
+        // 20261015 ZJH Q13a 评审 A-M4：停机之后只有复位能回来（照 MERLIC：Halted 时配方页不可用）
+        if (pWhy) *pWhy = tr("产线停机了：先复位再换型");
+        return false;
+    }
+    return true;
+}
+
+void RunWindow::onRunChipClicked() {
+    if (!m_pLine) return;   // 20261015 ZJH 没给运行时
+    QMenu menu(this);
+    // 20261015 ZJH 第一行：此刻的情况（不可点，只看）
+    QAction* pInfo = menu.addAction(tr("产线：%1").arg(m_pLine->busy() ? m_pLine->busyWhat() : vision::lineStateText(m_pLine->state())));
+    pInfo->setEnabled(false);
+    QAction* pTake = nullptr;      // 20261015 ZJH 接管产线
+    QAction* pRelease = nullptr;   // 20261015 ZJH 交还 PLC
+    if (m_pLine->remoteControlled()) {
+        if (!m_pLine->takenOver()) {
+            pTake = menu.addAction(tr("接管产线（期间 PLC 的启停、复位命令不执行）"));
+            pTake->setEnabled(!m_pLine->busy());
+        } else {
+            pRelease = menu.addAction(tr("交还 PLC（%1 接管中）").arg(m_pLine->takenOverBy()));
+            // 20261015 ZJH Q13a 评审 B-C1：调机态里不给交还——交还之后人还在调机态，编辑器自动重装、标定、设备窗口还能停起 PLC 正控制的线
+            if (AppMode::instance().mode() == AppMode::Mode::Setup) {
+                pRelease->setEnabled(false);
+                pRelease->setToolTip(tr("调机态里不能交还：先回生产态（进调机带出的接管会自动交还）"));
+            }
+        }
+        menu.addSeparator();
+    }
+    QString strWhy;   // 20261015 ZJH 界面此刻能不能管生命周期
+    const bool bMay = m_pLine->uiMayControl(&strWhy) && !m_pLine->busy();
+    const vision::LineState eState = m_pLine->state();
+    QAction* pReset = menu.addAction(tr("复位（按当前方案重新装配，回到就绪）"));
+    pReset->setEnabled(bMay && eState != vision::LineState::Preoperational && !m_pLine->running());   // 20261015 ZJH 在跑先停
+    QAction* pHalt = menu.addAction(tr("停机（停线并关掉相机、IO 与通道）"));
+    pHalt->setEnabled(bMay && eState != vision::LineState::Preoperational && eState != vision::LineState::Halted);
+    if (!bMay && !strWhy.isEmpty()) {
+        pReset->setToolTip(strWhy);
+        pHalt->setToolTip(strWhy);
+    }
+    QWidget* pChip = m_pTopBar->runChipWidget();
+    QAction* pChosen = menu.exec(pChip ? pChip->mapToGlobal(QPoint(0, pChip->height())) : QCursor::pos());
+    if (!pChosen || !m_pLine) return;
+    if (pChosen == pTake) {
+        // 20261015 ZJH 接管要「接管产线」能力（工程师 / 管理员；操作员弹登录框提权）
+        if (!PermGuard::instance().require(Capability::TakeOverLine)) {
+            m_pFooter->showHint(tr("接管产线需要工程师或管理员登录"), 4000);
+            return;
+        }
+        QString strErr;   // 20261015 ZJH 接不了的原因
+        if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Manual, &strErr)) m_pFooter->showHint(strErr, 5000);
+        else m_pFooter->showHint(tr("已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」"), 6000);
+    } else if (pChosen == pRelease) {
+        // 20261015 ZJH 菜单开着时可能已进了调机态（键盘快捷）：再核一次
+        if (AppMode::instance().mode() == AppMode::Mode::Setup) {
+            m_pFooter->showHint(tr("调机态里不能交还：先回生产态（进调机带出的接管会自动交还）"), 5000);
+            return;
+        }
+        m_pLine->release(vision::ReleaseReason::Manual);
+        m_pFooter->showHint(tr("已交还 PLC 控制"), 4000);
+    } else if (pChosen == pReset) {
+        // 20261015 ZJH 复位不设能力闸（取舍：出错后操作员要能自己恢复；受控时照样先接管）
+        submitLineCommand(vision::LineCommand::Reset);
+    } else if (pChosen == pHalt) {
+        // 20261015 ZJH Q13a 评审 A-M11 / Q3：停机会关掉相机、IO 与通道——要「接管产线」能力（工程师 / 管理员；操作员弹登录框提权）
+        if (!PermGuard::instance().require(Capability::TakeOverLine)) {
+            m_pFooter->showHint(tr("停机需要工程师或管理员登录"), 4000);
+            return;
+        }
+        // 20261015 ZJH 停机会关掉相机与通道，之后只有复位能回来：问一句（缺省「取消」）
+        QMessageBox box(QMessageBox::Question, tr("停机"), tr("停机会停线并关掉相机、IO 与通道，之后要「复位」才能再启动。\n\n停机吗？"),
+                        QMessageBox::NoButton, this);
+        QPushButton* pGo = box.addButton(tr("停机"), QMessageBox::AcceptRole);
+        QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(pNo);
+        box.setEscapeButton(pNo);
+        box.exec();
+        if (box.clickedButton() == pGo) submitLineCommand(vision::LineCommand::Halt);
+    }
+    refreshLineState();
+}
+
+void RunWindow::submitLineCommand(vision::LineCommand eCmd) {
+    if (!m_pLine) return;
+    const QPointer<RunWindow> pSelf(this);   // 20261015 ZJH 回调可能晚到
+    m_pLine->submit(eCmd, vision::LineCaller{vision::LineSource::Ui, QString()}, vision::LineArgs{}, [pSelf](const vision::LineResult& res) {
+        if (!pSelf) return;
+        if (!res.bOk) QMessageBox::warning(pSelf, QStringLiteral("Quartz"), tr("产线命令没做成：%1").arg(res.strWhy));
+        pSelf->refreshLineState();
+    });
+}
+
+bool RunWindow::takeOverLineForSetup(const QString& strWhat) {
+    // 20261015 ZJH 不受控、或已接管：放行
+    if (!m_pLine || !m_pLine->remoteControlled() || m_pLine->takenOver()) return true;
+    // 20261015 ZJH 问一句（缺省「取消」）：接管会让 PLC 的启停、复位命令暂停执行，进调机的人要知道
+    QMessageBox box(QMessageBox::Question, tr("接管产线"),
+                    tr("产线现在由 PLC 控制。%1要先接管产线：接管期间 PLC 的启停、复位命令不执行，回到生产态时自动交还。\n\n接管吗？").arg(strWhat),
+                    QMessageBox::NoButton, this);
+    QPushButton* pYes = box.addButton(tr("接管"), QMessageBox::AcceptRole);
+    QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);
+    box.setDefaultButton(pNo);
+    box.setEscapeButton(pNo);
+    box.exec();
+    if (box.clickedButton() != pYes) return false;
+    if (!PermGuard::instance().require(Capability::TakeOverLine)) {
+        m_pFooter->showHint(tr("接管产线需要工程师或管理员登录"), 4000);
+        return false;
+    }
+    QString strErr;   // 20261015 ZJH 接不了的原因（忙）
+    if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Setup, &strErr)) {
+        m_pFooter->showHint(strErr, 5000);
+        return false;
+    }
+    return true;
 }
 
 void RunWindow::setStatsProvider(std::function<vision::RuntimeStats()> fn) {
@@ -2252,7 +2460,7 @@ void RunWindow::refreshCommLinks() {
     const QVector<CommLinkInfo> vecLinks = m_fnCommLinks();
     // 20260925 ZJH P3 复查 R9：工位没在跑，通道本来就没开——不记账、不报警，这一格写「已停」。
     // 断开记录一并清掉：否则下次启动时「断开」从停线那一刻算起，一启动就满 10 秒报警
-    if (!m_fnIsRunning || !m_fnIsRunning()) {
+    if (!lineRunning()) {   // 20261015 ZJH Q13a-T3：现问产线运行时
         m_mapCommDownSince.clear();
         m_setCommAlarmed.clear();
         m_pFooter->setCommChip(commChipIdle(vecLinks));
@@ -2690,7 +2898,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // chip 会一直停留在「运行中」——这里趁每条记录到达时顺手用 m_fnIsRunning() 现问一次真实运行态，与显示
     // 同步。放在函数末尾（同 strStation 是否为当前选中工位一个判断域）而不是函数最开头：不需要每工位每条
     // 记录都问一次同一个全局状态，等真正要刷新界面这一刻问一次即可，语义上也更贴近"界面这一帧该显示什么"
-    if (m_fnIsRunning) m_pTopBar->setRunning(m_fnIsRunning());
+    refreshLineState();   // 20261015 ZJH Q13a-T3：现问产线运行时（原来现问 m_fnIsRunning）
 }
 
 void RunWindow::onStationSelected(const QString& strStation) {
@@ -2869,64 +3077,78 @@ void RunWindow::onNodeSelected(const QString& strStation, const QString& strNode
 }
 
 void RunWindow::onToggleRun() {
-    // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。没注入过启停回调时 TopBar 的启停按钮本该是隐藏的，走到这里
-    // 只可能是编程错误（或将来有人改了可见性逻辑）；直接返回，绝不解引用空的 std::function（那是 std::bad_function_call）
-    if (!m_fnStart || !m_fnStop || !m_fnIsRunning) return;
-    // 20260904 ZJH 按「按下这一刻的真实运行态」决定做哪件事：现问 fnIsRunning() 而不是看按钮上写着什么字——
-    // 按钮字样只是上一次刷新的结果，工位可能在这中间自己停了
-    const bool bRunning = m_fnIsRunning();
-    QString strErr;
-    const bool bOk = bRunning ? m_fnStop(&strErr) : m_fnStart(&strErr);
-    if (!bOk) {
+    // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。没给运行时时 TopBar 的启停按钮本该是隐藏的，走到这里只可能是编程错误；直接返回
+    if (!m_pLine) return;
+    // 20260904 ZJH 按「按下这一刻的真实运行态」决定做哪件事：现问而不是看按钮上写着什么字——按钮字样只是上一次刷新的结果
+    // 20261015 ZJH Q13a-T3：命令交给产线运行时——在跑 → 停止（优雅：等在跑的装配动作做完，界面不卡）；否则 → 启动。
+    // 受 PLC 控制没接管、忙、出错 / 停机这些情况由运行时拒并说原因（审计也由它记，这里不再记「工位启停」）
+    // 20261015 ZJH Q13a-T5：按显示同一份规则选命令（在跑 → 停止；就绪 → 启动；出错 / 停机 / 未装配 → 复位），按钮上写的就是它
+    LineViewInput in;
+    in.eState = m_pLine->state();
+    const vision::LineCommand eCmd = lineViewOf(in).eButtonCmd;
+    const QPointer<RunWindow> pSelf(this);   // 20261015 ZJH 优雅停止的回调晚到：窗口可能已经关了
+    m_pLine->submit(eCmd, vision::LineCaller{vision::LineSource::Ui, QString()}, vision::LineArgs{},
+                    [pSelf, eCmd](const vision::LineResult& res) {
+                        if (pSelf) pSelf->onLineCommandDone(eCmd, res);
+                    });
+}
+
+void RunWindow::onLineCommandDone(vision::LineCommand eCmd, const vision::LineResult& res) {
+    // 20261015 ZJH Q13a 评审 B-M6 / A-M9：按发出去的那条命令说（出错 / 停机 / 未装配时按钮发的是复位，原来照样说「工位启动失败」）
+    const bool bStop = eCmd == vision::LineCommand::Stop || eCmd == vision::LineCommand::Abort;   // 20261015 ZJH 停止 / 中止
+    const bool bReset = eCmd == vision::LineCommand::Reset;                                         // 20261015 ZJH 复位
+    if (!res.bOk) {
         // 20260904 ZJH 失败必须弹框（同装配失败的既有处理）：产线软件里「按了没反应」是最坏的反馈，
-        // 操作员会反复按。原因是回调写进 pErr 的那一句；万一回调返回假却没写原因，兜一句通用文案
-        const QString strWhat = bRunning ? tr("停止") : tr("启动");
-        QMessageBox::warning(this, QStringLiteral("Quartz"),
-                             tr("工位%1失败：%2").arg(strWhat, strErr.isEmpty() ? tr("未知原因") : strErr));
-        // 20260930 ZJH P6b：日志不随界面语言变（裁定 P6-g）——动词用中文原词，不用上面界面上的译文
-        QZ_LOGW("RunWindow", QStringLiteral("工位%1失败：%2").arg(bRunning ? QStringLiteral("停止") : QStringLiteral("启动"), strErr));
-    } else {
-        QZ_LOGI("RunWindow", bRunning ? QStringLiteral("用户停止工位") : QStringLiteral("用户启动工位"));
-        // 20260925 ZJH A2 补审计：启停是影响产线的动作，而普通日志不带当前用户、也会轮转掉。
-        // 「谁在几点停的线」要能从审计里一条对上
-        foundation::Audit::record(QStringLiteral("工位启停"),
-                                  bRunning ? QStringLiteral("运行") : QStringLiteral("停止"),
-                                  bRunning ? QStringLiteral("停止") : QStringLiteral("运行"));
-        // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
-        // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
-        // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，
-        // 误导操作员以为还有工位在告警
-        if (bRunning) {
-            if (m_fnStats) {
-                const vision::RuntimeStats stats = m_fnStats();
-                m_mapCameraStations = stats.cameraStations;
-            }
-            for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
-                for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
-            }
-            // 20260907 ZJH 停止成功：判定块回到灰底「--」+ 小字「已停止」——这是本类唯一会调用 VerdictBlock::setIdle()
-            // 的地方，其余场景（切工位没缓存、超时记录）用的都是 setVerdict(None/Ng, ...)，语义不同不能混用
-            // （VerdictBlock.h 类头注释：None 是"跑着但答不出合格与否"，Idle 是"根本没在跑"）
-            m_pVerdict->setIdle();
-        } else if (m_fnStats) {
-            // 20260906 ZJH 修复轮 2（M6）：刚成功启动时，若某台相机的监视器线程没能起来（attachSupervisor()
-            // 的 start() 失败分支，见 SolutionAssembler.cpp），rt.strState 会被直接置 "Offline"——但这条路径
-            // 不经过 CameraSupervisor 的状态回调（CameraLink 枚举只有 Connected/Reconnecting 两个值，
-            // "Offline" 根本不在它的类型系统里，onCameraLinkChanged() 永远收不到这个通知），RailBar 对此
-            // 毫无所知，会一直显示正常，操作员完全看不出监视器没在跑。现问一次 provider，把 strState==
-            // "Offline" 的相机对应的每个工位显式挂上告警——这是 RailBar 唯一能得知"监视器没跑"这件事的入口
+        // 操作员会反复按。原因是运行时给的那一句；万一没写原因，兜一句通用文案
+        const QString strWhy = res.strWhy.isEmpty() ? tr("未知原因") : res.strWhy;
+        if (bStop) QMessageBox::warning(this, QStringLiteral("Quartz"), tr("产线停止失败：%1").arg(strWhy));
+        else if (bReset) QMessageBox::warning(this, QStringLiteral("Quartz"), tr("产线复位失败：%1").arg(strWhy));
+        else QMessageBox::warning(this, QStringLiteral("Quartz"), tr("产线启动失败：%1").arg(strWhy));
+        // 20260930 ZJH P6b：日志不随界面语言变（裁定 P6-g）——命令名用中文原词
+        QZ_LOGW("RunWindow", QStringLiteral("用户发「%1」失败：%2").arg(vision::lineCommandName(eCmd), res.strWhy));
+        refreshLineState();
+        return;
+    }
+    QZ_LOGI("RunWindow", QStringLiteral("用户发「%1」：完成").arg(vision::lineCommandName(eCmd)));
+    // 20261015 ZJH 成功但带警告（优雅停止等动作超时、已中止）：底栏说一句
+    if (!res.strWhy.isEmpty()) m_pFooter->showHint(res.strWhy, 8000);
+    // 20261015 ZJH 收拾面板（清告警与判定块 / 标离线相机）挪到 onLineRunningChanged：不论谁停的线都要做（Q13a 评审 B-I2）
+    refreshLineState();
+}
+
+void RunWindow::onLineRunningChanged(bool bRunning) {
+    const bool bWasRunning = !bRunning;   // 20261015 ZJH 下面沿用原来的分支写法：由跑转停 = 原来在跑
+    // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
+    // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
+    // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，
+    // 误导操作员以为还有工位在告警
+    if (bWasRunning) {
+        if (m_fnStats) {
             const vision::RuntimeStats stats = m_fnStats();
-            for (const vision::CameraStats& cam : stats.cameras) {
-                if (cam.strState != QStringLiteral("Offline")) continue;
-                const QString strAlarm = tr("相机 %1 离线（监视器未运行）").arg(cam.strName);
-                for (const QString& strStation : stats.cameraStations.value(cam.strName))
-                    m_pRail->setStationAlarm(strStation, strAlarm);
-            }
+            m_mapCameraStations = stats.cameraStations;
+        }
+        for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
+            for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
+        }
+        // 20260907 ZJH 停止成功：判定块回到灰底「--」+ 小字「已停止」——这是本类唯一会调用 VerdictBlock::setIdle()
+        // 的地方，其余场景（切工位没缓存、超时记录）用的都是 setVerdict(None/Ng, ...)，语义不同不能混用
+        // （VerdictBlock.h 类头注释：None 是"跑着但答不出合格与否"，Idle 是"根本没在跑"）
+        m_pVerdict->setIdle();
+    } else if (m_fnStats) {
+        // 20260906 ZJH 修复轮 2（M6）：刚成功启动时，若某台相机的监视器线程没能起来（attachSupervisor()
+        // 的 start() 失败分支，见 SolutionAssembler.cpp），rt.strState 会被直接置 "Offline"——但这条路径
+        // 不经过 CameraSupervisor 的状态回调（CameraLink 枚举只有 Connected/Reconnecting 两个值，
+        // "Offline" 根本不在它的类型系统里，onCameraLinkChanged() 永远收不到这个通知），RailBar 对此
+        // 毫无所知，会一直显示正常，操作员完全看不出监视器没在跑。现问一次 provider，把 strState==
+        // "Offline" 的相机对应的每个工位显式挂上告警——这是 RailBar 唯一能得知"监视器没跑"这件事的入口
+        const vision::RuntimeStats stats = m_fnStats();
+        for (const vision::CameraStats& cam : stats.cameras) {
+            if (cam.strState != QStringLiteral("Offline")) continue;
+            const QString strAlarm = tr("相机 %1 离线（监视器未运行）").arg(cam.strName);
+            for (const QString& strStation : stats.cameraStations.value(cam.strName))
+                m_pRail->setStationAlarm(strStation, strAlarm);
         }
     }
-    // 20260904 ZJH 成功失败都要刷：成功时状态变了，失败时也要把 TopBar 拉回与真实状态一致（比如启动失败后
-    // 装配器仍是「已停止」，字样必须还写着「启动」让用户能再试一次）
-    m_pTopBar->setRunning(m_fnIsRunning());
     // 20260904 ZJH 停止之后记录不再到达，各格的 HalconView 会一直显示各自最后一帧——这是有意的（设计上「停了
     // 还能回看最后一张」比涂黑有用得多），所以这里**不**调 m_pGrid->clearStation()。TopBar 的运行态 chip 负责
     // 说清画面为什么不动了
@@ -3471,6 +3693,7 @@ void RunWindow::openAsmTraceRun(QString strStation, quint64 nRunSeq) {
         return;
     }
     if (!bInSetup && !requireSolutionUnlock(tr("看工步追踪"))) return;
+    if (!bInSetup && !takeOverLineForSetup(tr("看工步追踪"))) return;   // 20261015 ZJH Q13a-T5：受 PLC 控制时先接管
     if (m_nSetupPage != 0) setSetupPage(0);   // 20261011 ZJH 工步追踪在工作台上
     if (!bInSetup) {
         // 20261011 ZJH 进出调机态一律留痕（写明从看板跳过来的）

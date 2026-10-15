@@ -99,6 +99,9 @@
 #include "RecipeDoc.h"              // 20261015 ZJH Q12c-T3 vision::assetPrefixOf（版本库目录）
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
+#include "LineRuntime.h"          // 20261015 ZJH Q13a-T5：产线运行时（场景 linectl）
+#include <QAbstractButton>        // 20261015 ZJH Q13a-T5：点模态框上的按钮
+#include <QMenu>                  // 20261015 ZJH Q13a 评审：看产线菜单里各项可不可点
 #include "TemplateList.h"         // 20261011 ZJH Q2c-T10：多模板节点的清单
 #include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
 #include "StatusFooter.h"         // 20261011 ZJH Q2c 评审 F18：底栏提示
@@ -5417,6 +5420,217 @@ int scenarioInspectorPick() {
 }  // namespace
 
 // 20261010 ZJH 子进程入口（TestMain 见到 --asm-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
+
+// 20261015 ZJH Q13a-T5 场景 linectl：产线运行时接上运行画面（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §5、§6）——
+// ① 不受控：启停按钮「启动」可按、chip「就绪」不带后缀；点启动 → 「运行中」、按钮「停止」；点停止 → 「就绪」
+// ② 受 PLC 控制：按钮灰、chip 带「PLC」、tooltip 写控制方与控制块通道
+// ③ 进调机：问「接管」→ 取消留在生产态、仍受控；接管 → 进调机、chip「接管」、按钮可按；回生产态 → 自动交还（按钮又灰）
+// ④ 菜单那条路的手动接管（直接调运行时）→ 进调机（已接管不再问）→ 调机态里菜单「交还 PLC」灰 → 回生产态仍接管 → 换另一个工程师仍接管 →
+//    降回操作员（注销）→ 自动交还、审计原因「降回操作员」（Q13a 评审 B-I10 / B-C1 / B-M12）
+// ④b PLC 停线（不经顶栏按钮）→ 判定块回到「已停止」（Q13a 评审 B-I2）
+// ⑤ 出错：启动失败 → chip「出错」、按钮「复位」；点复位 → 就绪
+// ⑥ 受控 + 接管时顶栏没把窗口撑宽（量窗口实宽与最小宽）
+namespace {
+
+// 20261015 ZJH 过 nMs 毫秒点掉当前模态对话框上写着 strButton 的按钮（应付 QMessageBox::exec）
+void answerModalLater(const QString& strButton, int nMs = 150) {
+    QTimer::singleShot(nMs, [strButton] {
+        QWidget* pModal = QApplication::activeModalWidget();   // 20261015 ZJH 此刻的模态框
+        if (!pModal) {
+            std::printf("info no modal to answer (%s)\n", qPrintable(strButton));
+            return;
+        }
+        for (QAbstractButton* pBtn : pModal->findChildren<QAbstractButton*>()) {
+            if (pBtn->text() == strButton) {
+                pBtn->click();
+                return;
+            }
+        }
+        std::printf("info modal has no button %s\n", qPrintable(strButton));
+    });
+}
+
+// 20261015 ZJH 过 nMs 毫秒拿到此刻弹着的菜单交给 fn 看（看完关掉，不点任何一项）
+void inspectPopupLater(std::function<void(QMenu*)> fn, int nMs = 150) {
+    QTimer::singleShot(nMs, [fn] {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());   // 20261015 ZJH 此刻的弹出菜单
+        if (!pMenu) {
+            std::printf("info no popup menu to inspect\n");
+            fn(nullptr);
+            return;
+        }
+        fn(pMenu);
+        pMenu->close();   // 20261015 ZJH 什么都不选
+    });
+}
+
+// 20261015 ZJH 假产线步骤：起停只改一个布尔；启动可设失败
+struct LineCtlFake {
+    bool bStarted = false;   // 20261015 ZJH 在跑
+    bool bStartOk = true;    // 20261015 ZJH 起不起得来
+    QString strBusy;         // 20261015 ZJH 非空 = 有装配动作在跑（优雅停止要等它）
+    qv::LineSteps steps() {
+        qv::LineSteps s;
+        s.fnAssemble = [this](QString*) { bStarted = false; return true; };
+        s.fnStart = [this](bool, QString* pErr) {
+            if (!bStartOk) {
+                if (pErr) *pErr = QStringLiteral("camera X failed");
+                return false;
+            }
+            bStarted = true;
+            return true;
+        };
+        s.fnStop = [this] { bStarted = false; };
+        s.fnRelease = [this] { bStarted = false; };
+        s.fnStarted = [this] { return bStarted; };
+        s.fnHasStations = [] { return true; };
+        s.fnBusyAction = [this] { return strBusy; };
+        s.fnQuiesce = [] {};
+        return s;
+    }
+};
+
+}   // namespace
+
+int scenarioLineCtl() {
+    auto* pRig = new AsmUiRig();   // 20261015 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261015 ZJH 工程师：能进调机、能接管
+    pump(150);
+    auto* pFake = new LineCtlFake;          // 20261015 ZJH 假产线（不释放）
+    auto* pRt = new qv::LineRuntime;        // 20261015 ZJH 产线运行时（不释放）
+    pRt->setSteps(pFake->steps());
+    auto* pAudit = new QStringList;         // 20261015 ZJH 记下的审计（「做了什么 → 到」，不释放）
+    pRt->setAuditFn([pAudit](const QString&, const QString& w, const QString&, const QString& t) { pAudit->append(w + QStringLiteral(" -> ") + t); });
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pRig->pWin->setLineRuntime(pRt);
+    pRig->pWin->setLineControlInfoFn([] {
+        LineControlInfo ci;
+        ci.strSummary = QStringLiteral("PLC 字块：plc（主站 127.0.0.1:502 · modbusTcp）· 基址 1000");
+        ci.bLinkOk = true;
+        return ci;
+    });
+    TopBar* pBar = pRig->pWin->findChild<TopBar*>();
+    expect(pBar != nullptr, "top bar exists");
+    if (!pBar) return 1;
+    QPushButton* pRun = pBar->runButton();
+    const int nWidth0 = pRig->pWin->width();                       // 20261015 ZJH 窗口实宽（台架 1600）
+    const int nMin0 = pRig->pWin->minimumSizeHint().width();       // 20261015 ZJH 最小宽
+    std::printf("info width0=%d min0=%d chip=%s\n", nWidth0, nMin0, qPrintable(pBar->runChipText()));
+    // ---- ① 不受控 ----
+    expect(pRun->isVisible() && pRun->isEnabled() && pRun->text() == QStringLiteral("启动"), "uncontrolled ready: button says start and is enabled");
+    expect(pBar->runChipText().contains(QStringLiteral("就绪")) && !pBar->runChipText().contains(QStringLiteral("PLC")), "uncontrolled ready: chip says ready without a suffix");
+    pRun->click();
+    pump(100);
+    expect(pRt->state() == qv::LineState::Running, "start from the top bar runs the line");
+    expect(pRun->text() == QStringLiteral("停止") && pBar->runChipText().contains(QStringLiteral("运行中")), "running: button says stop, chip says running");
+    pRun->click();
+    pump(100);
+    expect(pRt->state() == qv::LineState::Ready, "stop from the top bar stops the line");
+    // ---- ② 受 PLC 控制 ----
+    pRt->setRemoteControlled(true);
+    pump(100);
+    expect(!pRun->isEnabled(), "remote: the start button is greyed");
+    expect(pBar->runChipText().contains(QStringLiteral("PLC")), "remote: chip shows the PLC suffix", pBar->runChipText());
+    QWidget* pChip = pBar->runChipWidget();
+    expect(pChip && pChip->toolTip().contains(QStringLiteral("基址 1000")) && pChip->toolTip().contains(QStringLiteral("已连接")),
+           "remote: tooltip names the control block channel and its link", pChip ? pChip->toolTip() : QString());
+    // ---- ③ 进调机：取消 → 留在生产态；接管 → 进调机 ----
+    answerModalLater(QStringLiteral("取消"));
+    emit pBar->appModeToggled(true);
+    pump(400);
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "declining the takeover keeps production mode");
+    expect(!pRt->takenOver(), "declining the takeover keeps PLC control");
+    answerModalLater(QStringLiteral("接管"));
+    emit pBar->appModeToggled(true);
+    pump(400);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "accepting the takeover enters setup");
+    expect(pRt->takenOver() && pRt->takeOverOrigin() == qv::TakeOverOrigin::Setup, "the takeover came from entering setup");
+    expect(pBar->runChipText().contains(QStringLiteral("接管")), "taken over: chip shows the takeover suffix", pBar->runChipText());
+    expect(pRun->isEnabled(), "taken over: the start button is enabled");
+    const int nWidthTaken = pRig->pWin->width();
+    const int nMinTaken = pRig->pWin->minimumSizeHint().width();
+    std::printf("info widthTaken=%d minTaken=%d\n", nWidthTaken, nMinTaken);
+    expect(nWidthTaken == nWidth0, "the takeover suffix did not widen the window");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    expect(!pRt->takenOver(), "back to production releases the setup takeover");
+    expect(!pRun->isEnabled(), "after release the start button is greyed again");
+    // ---- ④ 手动接管 → 进调机 → 回生产态仍接管 → 换工程师仍接管 → 注销（降回操作员）自动交还 ----
+    QString strWhy;
+    expect(pRt->takeOver(QStringLiteral("eng"), qv::TakeOverOrigin::Manual, &strWhy), "manual takeover");
+    emit pBar->appModeToggled(true);   // 20261015 ZJH 已接管：不再问
+    pump(300);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "a manual takeover enters setup without asking again");
+    // 20261015 ZJH 调机态里菜单的「交还 PLC」灰（交还之后人还在调机态，重装会停起 PLC 正控制的线）
+    bool bReleaseSeen = false;     // 20261015 ZJH 菜单里有没有这一项
+    bool bReleaseEnabled = true;   // 20261015 ZJH 它可不可点
+    inspectPopupLater([&bReleaseSeen, &bReleaseEnabled](QMenu* pMenu) {
+        if (!pMenu) return;
+        for (QAction* pAct : pMenu->actions()) {
+            if (!pAct->text().contains(QStringLiteral("交还 PLC"))) continue;
+            bReleaseSeen = true;
+            bReleaseEnabled = pAct->isEnabled();
+        }
+    });
+    emit pBar->runChipClicked();
+    pump(300);
+    expect(bReleaseSeen && !bReleaseEnabled, "in setup the menu offers 'return to PLC' greyed out");
+    emit pBar->appModeToggled(false);   // 20261015 ZJH 回生产态（原来这里直接 setMode(Run)，已是生产态时原值返回、什么都没跑）
+    pump(300);
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "back to production");
+    expect(pRt->takenOver(), "a manual takeover survives going back to production");
+    PermGuard::instance().login(QStringLiteral("eng2"), Role::Engineer);   // 20261015 ZJH 换另一个工程师
+    pump(200);
+    expect(pRt->takenOver(), "another engineer logging in keeps the takeover");
+    PermGuard::instance().logout();
+    pump(200);
+    expect(!pRt->takenOver(), "logging out to operator releases the takeover");
+    expect(!pAudit->isEmpty() && pAudit->last().contains(QStringLiteral("降回操作员")), "the release is audited as a logout", pAudit->isEmpty() ? QString() : pAudit->last());
+    // ---- ④b PLC 停线（不经顶栏按钮）：判定块回到「已停止」 ----
+    pRt->setRemoteControlled(false);
+    pRt->submit(qv::LineCommand::StartContinuous, qv::LineCaller{qv::LineSource::Plc, QString()}, qv::LineArgs{}, nullptr);
+    pump(150);
+    auto* pVerdict = pRig->pWin->findChild<VerdictBlock*>();
+    expect(pVerdict != nullptr, "verdict block exists");
+    if (pVerdict) pVerdict->setVerdict(VerdictBlock::Verdict::Ok, 1, 1000);   // 20261015 ZJH 先显示一件
+    pRt->submit(qv::LineCommand::Abort, qv::LineCaller{qv::LineSource::Plc, QString()}, qv::LineArgs{}, nullptr);
+    pump(150);
+    expect(pRt->state() == qv::LineState::Ready, "an external stop stopped the line");
+    expect(pVerdict && pVerdict->isIdle(), "an external stop puts the verdict block back to stopped");
+    // ---- ④c 优雅停止等动作期间：界面置忙、chip「停止中」、按钮灰；动作做完 → 就绪、不忙（Q13a 评审 B-V31）----
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(150);
+    pRun->click();
+    pump(150);
+    expect(pRt->state() == qv::LineState::Running, "started again for the graceful stop");
+    pFake->strBusy = QStringLiteral("装配1");
+    pRun->click();
+    pump(200);
+    expect(AppMode::instance().busy() && pBar->runChipText().contains(QStringLiteral("停止中")) && !pRun->isEnabled(),
+           "waiting for the running action: app busy, chip says stopping, button greyed", pBar->runChipText());
+    pFake->strBusy.clear();
+    pump(400);
+    expect(pRt->state() == qv::LineState::Ready && !AppMode::instance().busy(), "the action finished: ready and no longer busy");
+    // ---- ⑤ 出错 → 复位 ----
+    pRt->setRemoteControlled(false);
+    pFake->bStartOk = false;
+    answerModalLater(QStringLiteral("OK"), 300);   // 20261015 ZJH 启动失败弹的警告框（标准按钮 OK）
+    pRun->click();
+    pump(600);
+    expect(pRt->state() == qv::LineState::Error, "a failing start enters error");
+    expect(pRun->text() == QStringLiteral("复位") && pBar->runChipText().contains(QStringLiteral("出错")), "error: button says reset, chip says error", pBar->runChipText());
+    expect(pChip && pChip->toolTip().contains(QStringLiteral("camera X failed")), "error: tooltip carries the reason", pChip ? pChip->toolTip() : QString());
+    pFake->bStartOk = true;
+    pRun->click();
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready && pRun->text() == QStringLiteral("启动"), "reset brings the line back to ready");
+    // ---- ⑥ 窗口实宽 ----
+    expect(pRig->pWin->width() == nWidth0, "window width unchanged at the end");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -5488,6 +5702,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
+    else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5822,4 +6037,14 @@ TEST_CASE("Q11b-T5 device window motion page: lists the devices with axis names,
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS devicemotion")));
+}
+
+// 20261015 ZJH Q13a-T5 产线运行时接上运行画面：不受控直接启停；受 PLC 控制时按钮灰、chip 带「PLC」；进调机问接管（取消留在生产态）、
+// 回生产态自动交还；手动接管注销后自动交还；启动失败进出错、按钮「复位」；接管后缀不撑宽窗口
+TEST_CASE("Q13a-T5 run window and line runtime: top bar start/stop, remote control greys it, entering setup asks to take over, leaving setup and logging out release, error offers reset, the suffix does not widen the window") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("linectl"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS linectl")));
 }

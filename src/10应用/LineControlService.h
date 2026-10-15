@@ -1,0 +1,86 @@
+#pragma once
+// 20261015 ZJH Q13a-T4 产线控制服务（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §4.1）。
+// 机器级配置 config/line_control.json → 自建一条通道（通道池里只有这一条）→ 字读写适配器 → 产线控制块。
+// 控制块的命令投回界面线程交给产线运行时；运行时的状态推给控制块；运行时的自发错误（不是 PLC / 界面下的命令引起的）报给 PLC。
+// **配置在本机、不随配方走**（照 MERLIC：通讯插件在 RTE Setup 里配，不在 MVApp 里）——它要在停线时、换型过程中一直在线，
+// PLC 才能下「启动」「换型」；方案里的通道停线时随装配器一起停（SolutionAssembler::stopAll 最后停通道池），接不了这个活
+#include "AlignAssembler.h"     // 20261015 ZJH BvChannelWordIo（04 通道 → 01 字读写）
+#include "CommConfig.h"         // 20261015 ZJH 通道配置（与方案 comm 段同一个格式）
+#include "CommPool.h"           // 20261015 ZJH 通道池
+#include "LineControlBlock.h"   // 20261015 ZJH 产线控制块
+#include "LineRuntime.h"        // 20261015 ZJH 产线运行时
+
+#include <QElapsedTimer>
+#include <QJsonObject>
+#include <QStringList>
+#include <QTimer>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+
+#include <functional>
+#include <memory>
+
+namespace quartz::app {
+
+// 20261015 ZJH 机器级配置（设计 §4.1）
+struct LineControlConfig {
+    bool                bEnabled = false;   // 20261015 ZJH enabled：不启用 = 今天的行为（界面直接控制）
+    comm::ChannelConfig channel;            // 20261015 ZJH channel：与方案 comm 段的通道同一个格式（主站 / 从站、TCP / 串口 / UDP）
+    int                 nBase = 0;          // 20261015 ZJH base：控制块基址（字地址）
+    int                 nPollMs = 20;       // 20261015 ZJH pollMs：轮询周期（钳到 [5, 1000]）
+    int                 nHeartbeatMs = 500; // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
+    // 20261015 ZJH Q13a 评审 B-M3：不拦启用、但现场该知道的事（拼错 / 认不得的键、类型不对用了缺省、被钳过的周期、心跳比轮询还快、缺 enabled）——组合根写进日志
+    QStringList         lstWarnings;
+};
+
+// 20261015 ZJH 解析一段配置；坏配置写原因返回假（键名带上，现场好找）
+bool parseLineControlConfig(const QJsonObject& o, LineControlConfig* pOut, QString* pErr);
+// 20261015 ZJH 读配置文件；文件不在 = 不启用（返回真、bEnabled 假）；读不了 / 坏了返回假
+bool loadLineControlConfig(const QString& strPath, LineControlConfig* pOut, QString* pErr);
+// 20261015 ZJH 配置文件的位置：<root>/config/line_control.json
+QString lineControlConfigPath();
+
+class LineControlService : public QObject {
+    Q_OBJECT
+public:
+    explicit LineControlService(vision::LineRuntime* pRuntime, QObject* pParent = nullptr);
+    ~LineControlService() override;   // 20261015 ZJH 停（同 stop）
+
+    // 20261015 ZJH 按配置起：不启用的配置什么都不做、返回真。起来之后运行时置「受 PLC 控制」（界面启停换型要先接管）
+    bool start(const LineControlConfig& cfg, QString* pErr);
+    // 20261015 ZJH 停：控制块写停机状态、停线程，通道停掉；运行时撤掉「受 PLC 控制」（幂等）
+    void stop();
+    bool    active() const { return m_pBlock != nullptr; }   // 20261015 ZJH 在跑
+    QString summary() const { return m_strSummary; }         // 20261015 ZJH 一句话（界面 tooltip：通道、地址、基址）
+    bool    linkOk() const;                                   // 20261015 ZJH 最近一拍读写成没成
+    QString linkError() const;                                // 20261015 ZJH 最近一次读写失败的原文
+    // 20261015 ZJH 当前配方号怎么问（界面线程现问；组合根接 RecipeManager）
+    void setRecipeNoFn(std::function<qint32()> fn) { m_fnRecipeNo = std::move(fn); }
+    // 20261015 ZJH 把运行时此刻的状态推给控制块（接 stateChanged、换型完成）
+    void pushStatus();
+    // 20261015 ZJH Q13a 评审 B-I5：方案的 comm 段与控制块的通道抢同一个资源（同一个串口、同一个从站监听端口）就点名拒——
+    // 抢串口时两边都只会静默重连，现场看不出原因。没起（没启用）时不核。组合根接成装配前的检查（开机、换型、重装都过）
+    bool checkCommConflict(const QJsonObject& solutionComm, QString* pErr) const;
+    vision::LineControlBlock* blockForTest() { return m_pBlock.get(); }   // 20261015 ZJH 只给用例
+
+signals:
+    // 20261015 ZJH Q13a 评审 B-I6：读写断开连续超过 3 s（PLC 掉线、网线、配置的地址不通）——组合根记一条报警；恢复时撤
+    void linkLost(const QString& strWhy);
+    void linkRestored();
+
+private:
+    QPointer<vision::LineRuntime>              m_pRuntime;    // 20261015 ZJH 产线运行时（借用）
+    std::unique_ptr<comm::CommPool>            m_pPool;       // 20261015 ZJH 自己的通道池（只有一条）——先建后拆
+    std::unique_ptr<BvChannelWordIo>           m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
+    std::unique_ptr<vision::LineControlBlock>  m_pBlock;      // 20261015 ZJH 控制块（借适配器）——最后建、最先拆
+    std::function<qint32()>                    m_fnRecipeNo;  // 20261015 ZJH 当前配方号
+    QString                                    m_strSummary;  // 20261015 ZJH 一句话
+    LineControlConfig                          m_cfg;         // 20261015 ZJH 起来时的配置（核通道冲突用）
+    QTimer*                                    m_pLinkTimer = nullptr;   // 20261015 ZJH 断线监视（界面线程，500 ms）
+    QElapsedTimer                              m_downClock;              // 20261015 ZJH 从什么时候开始断（单调时钟；无效 = 通着）
+    bool                                       m_bLostReported = false;  // 20261015 ZJH 已经报过断线
+    void onLinkTick();                                                    // 20261015 ZJH 断线监视一拍
+};
+
+}   // namespace quartz::app

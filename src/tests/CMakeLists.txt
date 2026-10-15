@@ -541,6 +541,10 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）
     ${CMAKE_SOURCE_DIR}/src/10应用/PrecisionWiring.cpp
+    # 20261015 ZJH Q13a-T2 产线运行时的生命周期步骤（main 与 TestLineSteps 共用一份），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/LineSteps.cpp
+    # 20261015 ZJH Q13a-T4 产线控制服务（机器级配置 + 自建通道 + 控制块），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/LineControlService.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
     ${CMAKE_SOURCE_DIR}/src/10应用/AsmMachineWiring.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
@@ -857,6 +861,16 @@ add_executable(quartz_tests
     TestAsmDashboardRows.cpp
     # 20261012 ZJH Q8-T5 机台示意视图的纯函数（适配 / 缩放锚点不动 / 平移 / 互逆、图例只列有的类、摘要、悬停、刻度尺）
     TestAsmMachineRows.cpp
+    # 20261015 ZJH Q13a-T1 产线运行时（状态机、命令准拒、优雅停止、开机、重装、换型接入、写入权限、审计）
+    TestLineRuntime.cpp
+    # 20261015 ZJH Q13a-T2 生命周期步骤 + 组合根回归（换型 / 回滚 / 停启 / 复位之后装配工位 PLC 轮询照常起来）
+    TestLineSteps.cpp
+    # 20261015 ZJH Q13a-T4 产线控制块（握手、遗留命令、错误队列与确认、心跳、状态写入节流、读写失败、停机状态）
+    TestLineControlBlock.cpp
+    # 20261015 ZJH Q13a-T4 产线控制服务（机器级配置解析、FakePlc 端到端、单帧字数核）
+    TestLineControlService.cpp
+    # 20261015 ZJH Q13a-T5 顶栏运行态 chip 与启停按钮的显示（纯函数）
+    TestLineStateView.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
@@ -877,6 +891,8 @@ target_link_libraries(quartz_tests PRIVATE quartz_align_math)
 target_link_libraries(quartz_tests PRIVATE quartz_align)
 # 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（头文件目录 装配/ 经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_assembly)
+# 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（头文件目录 运行时/ 经 PUBLIC 传过来）
+target_link_libraries(quartz_tests PRIVATE quartz_runtime)
 # 20260921 ZJH TestHeadless 原先拷 exe 旁的 recipes/default.json —— 那是**用户在界面里配好的现场版**
 # （QuartzSeedRecipes.cmake 的头注写明这个目录同时担着种子与现场两个角色）。用户一在软件里改方案，
 # 测试就红。基准必须取仓库里那份不会被现场改动的原件，把它的目录编进来

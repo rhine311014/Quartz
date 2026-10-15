@@ -1,0 +1,108 @@
+// 20261015 ZJH Q13a-T1 产线运行时的公共类型：编码与名字（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §2、§4）
+#include "LineTypes.h"
+
+#include "Audit.h"   // 20261015 ZJH 界面来的命令记在当前登录用户头上
+
+#include <QCoreApplication>
+
+namespace quartz::vision {
+
+int lineStateCode(LineState eState, bool bTakenOver) {
+    // 20261015 ZJH 接管时照 MERLIC 报 OperationalFrontendAccessMode（第 3、8 位），取代自动模式下的子状态
+    if (bTakenOver) return 264;
+    switch (eState) {                                  // 20261015 ZJH 枚举全覆盖、不写 default：漏值时 /w44062 报出来
+        case LineState::Preoperational:  return 1;     // 20261015 ZJH 第 0 位
+        case LineState::Halted:          return 2;     // 20261015 ZJH 第 1 位
+        case LineState::Error:           return 4;     // 20261015 ZJH 第 2 位
+        case LineState::Initialized:     return 24;    // 20261015 ZJH 第 3、4 位（自动模式 + 已初始化）
+        case LineState::Ready:           return 40;    // 20261015 ZJH 第 3、5 位
+        case LineState::SingleExecution: return 72;    // 20261015 ZJH 第 3、6 位
+        case LineState::Running:         return 136;   // 20261015 ZJH 第 3、7 位（连续执行）
+    }
+    return 4;   // 20261015 ZJH 兜底：上面已全覆盖，这行只为消掉「不是所有路径都返回值」
+}
+
+quint16 lineStatusBits(LineState eState, bool bBusy, bool bTakenOver) {
+    quint16 nBits = 0;   // 20261015 ZJH 逐位拼
+    // 20261015 ZJH 就绪位 = 此刻收得下「启动」：就绪、不忙、没被界面接管
+    if (eState == LineState::Ready && !bBusy && !bTakenOver) nBits |= linebits::kReady;
+    // 20261015 ZJH 运行位：连续或单次
+    if (eState == LineState::Running || eState == LineState::SingleExecution) nBits |= linebits::kRunning;
+    if (eState == LineState::Error) nBits |= linebits::kError;                 // 20261015 ZJH 出错
+    if (bTakenOver) nBits |= linebits::kTakenOver;                             // 20261015 ZJH 界面已接管
+    if (bBusy) nBits |= linebits::kBusy;                                       // 20261015 ZJH 生命周期动作进行中
+    if (eState == LineState::Halted) nBits |= linebits::kHalted;               // 20261015 ZJH 停机
+    if (eState == LineState::Initialized) nBits |= linebits::kInitialized;     // 20261015 ZJH 未装配
+    if (eState == LineState::Preoperational) nBits |= linebits::kPreop;        // 20261015 ZJH 启动中
+    return nBits;   // 20261015 ZJH 交回
+}
+
+QString lineStateName(LineState eState) {
+    // 20261015 ZJH 审计与日志用的中文原文（i18n: skip）
+    switch (eState) {
+        case LineState::Preoperational:  return QStringLiteral("启动中");     // i18n: skip
+        case LineState::Initialized:     return QStringLiteral("未装配");     // i18n: skip
+        case LineState::Ready:           return QStringLiteral("就绪");       // i18n: skip
+        case LineState::SingleExecution: return QStringLiteral("单次运行");   // i18n: skip
+        case LineState::Running:         return QStringLiteral("运行中");     // i18n: skip
+        case LineState::Error:           return QStringLiteral("出错");       // i18n: skip
+        case LineState::Halted:          return QStringLiteral("停机");       // i18n: skip
+    }
+    return QStringLiteral("出错");   // 20261015 ZJH 兜底（i18n: skip）
+}
+
+QString lineStateText(LineState eState) {
+    // 20261015 ZJH 界面文字（翻译）
+    switch (eState) {
+        case LineState::Preoperational:  return QCoreApplication::translate("quartz::vision::LineRuntime", "启动中");
+        case LineState::Initialized:     return QCoreApplication::translate("quartz::vision::LineRuntime", "未装配");
+        case LineState::Ready:           return QCoreApplication::translate("quartz::vision::LineRuntime", "就绪");
+        case LineState::SingleExecution: return QCoreApplication::translate("quartz::vision::LineRuntime", "单次运行");
+        case LineState::Running:         return QCoreApplication::translate("quartz::vision::LineRuntime", "运行中");
+        case LineState::Error:           return QCoreApplication::translate("quartz::vision::LineRuntime", "出错");
+        case LineState::Halted:          return QCoreApplication::translate("quartz::vision::LineRuntime", "停机");
+    }
+    return QCoreApplication::translate("quartz::vision::LineRuntime", "出错");   // 20261015 ZJH 兜底
+}
+
+bool lineCommandFromCode(int nCode, LineCommand* pOut) {
+    // 20261015 ZJH 只认 MERLIC 定义的 0..11；其余（含负数）一律不认，交给调用方回「命令码不认识」
+    if (nCode < 0 || nCode > static_cast<int>(LineCommand::AcknowledgeError)) return false;
+    if (pOut) *pOut = static_cast<LineCommand>(nCode);   // 20261015 ZJH 取值连续，直接转
+    return true;   // 20261015 ZJH 认得
+}
+
+QString lineCommandName(LineCommand eCmd) {
+    // 20261015 ZJH 审计与日志用的中文原文（i18n: skip）
+    switch (eCmd) {
+        case LineCommand::None:                return QStringLiteral("无命令");     // i18n: skip
+        case LineCommand::SelectModeAutomatic: return QStringLiteral("选自动模式"); // i18n: skip
+        case LineCommand::PrepareRecipe:       return QStringLiteral("准备配方");   // i18n: skip
+        case LineCommand::UnprepareRecipe:     return QStringLiteral("卸载配方");   // i18n: skip
+        case LineCommand::StartSingleJob:      return QStringLiteral("单次运行");   // i18n: skip
+        case LineCommand::StartContinuous:     return QStringLiteral("产线启动");   // i18n: skip
+        case LineCommand::Halt:                return QStringLiteral("产线停机");   // i18n: skip
+        case LineCommand::Reset:               return QStringLiteral("产线复位");   // i18n: skip
+        case LineCommand::Stop:                return QStringLiteral("产线停止");   // i18n: skip
+        case LineCommand::Abort:               return QStringLiteral("产线中止");   // i18n: skip
+        case LineCommand::DequeueResult:       return QStringLiteral("结果出队");   // i18n: skip
+        case LineCommand::AcknowledgeError:    return QStringLiteral("确认错误");   // i18n: skip
+    }
+    return QStringLiteral("无命令");   // 20261015 ZJH 兜底（i18n: skip）
+}
+
+QString lineActorOf(const LineCaller& caller) {
+    if (!caller.strUser.isEmpty()) return caller.strUser;   // 20261015 ZJH 调用方点了名就用它
+    switch (caller.eSource) {
+        case LineSource::Ui:         return foundation::Audit::user();   // 20261015 ZJH 界面：当前登录用户（空时审计写「未登录」）
+        case LineSource::Plc:        return QStringLiteral("PLC");      // i18n: skip
+        case LineSource::Io:         return QStringLiteral("IO");       // i18n: skip
+        case LineSource::Boot:       return QStringLiteral("系统");     // i18n: skip
+        case LineSource::Recipe:     return QStringLiteral("系统");     // i18n: skip
+        case LineSource::Reassemble: return QStringLiteral("系统");     // i18n: skip
+        case LineSource::Link:       return QStringLiteral("主机");     // i18n: skip
+    }
+    return QStringLiteral("系统");   // 20261015 ZJH 兜底（i18n: skip）
+}
+
+}   // namespace quartz::vision

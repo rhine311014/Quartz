@@ -14,6 +14,8 @@
 // 仍然要 FlowCanvasModel.h：里面的自由函数 shouldReloadFlow 是"要不要重装"的判据（纯函数，有单元用例）
 #include "FlowCanvasModel.h"
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型。setRecipeManager 的参数类型与 RecipeInfo
+#include "LineRuntime.h"     // 20261015 ZJH Q13a-T3：产线运行时（setLineRuntime 的参数类型、QPointer 成员）
+#include "LineStateView.h"   // 20261015 ZJH Q13a-T5：产线控制服务的情况（setLineControlInfoFn 的参数类型）
 #include "SetupNavigator.h"   // 20260914 ZJH M1-T1：Setup 态左栏的五步导航（成员指针 + SetupFacts/SetupStep 要完整类型）
 #include "PluginHost.h"
 #include "PropertyPanel.h"
@@ -181,14 +183,13 @@ public:
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
     const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
-    // 20260904 ZJH 缺陷 2：工位启停控制。返回是否成功，失败原因写进 pErr（成功时不碰 pErr）
-    using RunControlFn = std::function<bool(QString* pErr)>;
-    // 20260904 ZJH 分层（设计 §6.2 / §7）：窗口**不持** SolutionAssembler*/StationRunner*，只收三个回调——
-    // 谁去启停、怎么启停由 main.cpp（组合根）决定，界面只负责「按钮按下时调哪一个」和「按当前状态显示什么字」。
-    // 构造后立刻调（main.cpp 在 startAll 之后、show 之前）；三个都为空时启停按钮自己隐藏（TopBar::setRunControlAvailable(false)），
-    // 绝不摆一个按下去没反应的按钮出来。fnIsRunning 每次要用时现问，窗口不自己缓存运行态——真正的状态在装配器那边，
-    // 缓存一份只会在「启动失败」「工位自己挂了」这类情况下和事实对不上
-    void setRunControl(RunControlFn fnStart, RunControlFn fnStop, std::function<bool()> fnIsRunning);
+    // 20261015 ZJH Q13a-T3：启停交给产线运行时（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §3、§6）。
+    // 原来是组合根注入的三个回调（启动 / 停止 / 在不在跑，20260904 缺陷 2 那一版）；现在窗口只认运行时：按钮下命令、状态随它的
+    // stateChanged 刷新，写入权限（受 PLC 控制时要先接管）、忙、出错都由它裁决。窗口仍**不持**装配器（分层同前）。
+    // 空 = 没给：启停按钮与运行态 chip 隐藏（TopBar::setRunControlAvailable(false)），绝不摆一个按下去没反应的按钮
+    void setLineRuntime(vision::LineRuntime* pRuntime);
+    // 20261015 ZJH Q13a-T5：产线控制服务的情况怎么问（运行态 chip 的 tooltip 写通道与通断；组合根给，界面层不认识控制服务）
+    void setLineControlInfoFn(std::function<LineControlInfo()> fn) { m_fnLineCtlInfo = std::move(fn); refreshLineState(); }
 
     // 20260905 ZJH S2-b Task 4：统计源注入，分层要求同 setRunControl 那三个 lambda——窗口不认识 SolutionAssembler，
     // 只收一个会返回 RuntimeStats 快照的函数。转给 StatsPanel（它自己 1 秒轮询一次，仅「统计」页签可见时才轮询），
@@ -327,6 +328,23 @@ private slots:
     void onNodeSelected(const QString& strStation, const QString& strNode);
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
+    // 20261015 ZJH Q13a-T3：按运行时此刻的状态刷新顶栏（运行态 chip 与启停按钮）、AppMode 忙
+    void refreshLineState();
+    // 20261015 ZJH Q13a-T3：产线此刻在不在跑（没给运行时 = 不在跑）
+    bool lineRunning() const;
+    // 20261015 ZJH Q13a-T3：顶栏启停命令完成（优雅停止的回调晚到）：失败弹框、停止后清告警与判定块、启动后标离线相机
+    // 20261015 ZJH Q13a 评审 B-M6 / A-M9：按发出去的那条命令说失败（启动 / 停止 / 复位），不再按「原来在不在跑」猜
+    void onLineCommandDone(vision::LineCommand eCmd, const vision::LineResult& res);
+    // 20261015 ZJH Q13a 评审 B-I2：产线由停转跑 / 由跑转停（不论谁发起：顶栏、菜单、PLC、换型、重装）——停了清告警与判定块、起了标离线相机
+    void onLineRunningChanged(bool bRunning);
+    // 20261015 ZJH Q13a 评审 B-C1 / A-I5：界面此刻能不能换型（受控没接管、忙、停机都不能）；不能时 *pWhy 写原因
+    bool lineAllowsRecipeSwitch(QString* pWhy) const;
+    // 20261015 ZJH Q13a-T5：点了运行态 chip——弹产线菜单（接管 / 交还 PLC / 复位 / 停机）
+    void onRunChipClicked();
+    // 20261015 ZJH Q13a-T5：下一条复位 / 停机命令（菜单用），失败弹框
+    void submitLineCommand(vision::LineCommand eCmd);
+    // 20261015 ZJH Q13a-T5：进调机之前——受 PLC 控制且没接管时问一句、接管（来源「进调机」，回生产态自动交还）；拒了 / 接不了返回假
+    bool takeOverLineForSetup(const QString& strWhat);
     // 20260914 ZJH 用户 09-14 反馈重做：顶栏由「实时/单帧」两段改成一个按钮轮换三态，本槽接
     // TopBar::viewModeCycleClicked。顶栏只喊"用户要下一态了"，切成哪一态、能不能切在这里裁决——
     // 预览要把相机从检测链上抢走，那是会失败的，失败时按钮必须掰回真实的那一态
@@ -606,11 +624,12 @@ private:
     // 遗留死状态，见 onFlushed 里的详细注释
     // 20260904 ZJH 关窗自动存的目标文件（终审 C1）：空串表示内建缺省方案，存回 Solution::defaultPath()
     QString                        m_strSolutionPath;
-    // 20260904 ZJH 缺陷 2：三个启停回调（setRunControl 注入）。空 = 没人给窗口启停能力，此时 TopBar 隐藏启停按钮、
-    // 也不显示运行态。三个是一套，setRunControl 要么三个都给要么都不给（内部按「三个都非空」判定可用）
-    RunControlFn                   m_fnStart;
-    RunControlFn                   m_fnStop;
-    std::function<bool()>          m_fnIsRunning;
+    // 20261015 ZJH Q13a-T3：产线运行时（setLineRuntime 注入；借用，组合根里它声明在窗口之后、先死——QPointer 兜底）。
+    // 空 = 没人给窗口启停能力，此时 TopBar 隐藏启停按钮、也不显示运行态
+    QPointer<vision::LineRuntime>  m_pLine;
+    std::function<LineControlInfo()> m_fnLineCtlInfo;   // 20261015 ZJH Q13a-T5 产线控制服务的情况（可空）
+    bool                           m_bAppBusyByLine = false;   // 20261015 ZJH Q13a-T3 AppMode 的忙是不是产线运行时（优雅停止在等）置的
+    bool                           m_bLineWasRunning = false;  // 20261015 ZJH Q13a 评审 B-I2 上一次刷新时产线在不在跑（判转变）
     // 20260905 ZJH S2-b Task 4：统计源（setStatsProvider 注入）。空 = 没人给窗口统计能力，onCameraLinkChanged
     // 此时查不到 cameraStations 映射，直接跳过告警标红（同 m_fnStart 一套"三个/一个都为空则功能不可用"的纪律）
     std::function<vision::RuntimeStats()> m_fnStats;

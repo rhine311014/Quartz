@@ -223,6 +223,9 @@ add_library(quartz_ui STATIC
     运行画面/LimitEditDialog.cpp
     运行画面/TopBar.h
     运行画面/TopBar.cpp
+    # 20261015 ZJH Q13a-T5 运行态 chip 与启停按钮显示什么（纯函数：产线状态、控制方、控制块通断 → 文字、色调、tooltip、按钮字样与命令）
+    运行画面/LineStateView.h
+    运行画面/LineStateView.cpp
     运行画面/StatusFooter.h
     运行画面/StatusFooter.cpp
     # 20260907 ZJH U1-b Task 4：触发模式中文映射，从 RunWindow.cpp 抽成头文件，供运行画面与 U1-b 编辑器共用
@@ -611,4 +614,6 @@ target_link_libraries(quartz_ui PUBLIC quartz_align)
 # 20261010 ZJH Q1-13：装配界面要读装配库的数据（主干清单、追踪、引擎变量、触发中枢的完成；01视觉内核/装配，09 可以依赖 01）。
 # PUBLIC：AssemblyHooks.h 在头里就含 AsmTriggerHub.h / AsmTrace.h
 target_link_libraries(quartz_ui PUBLIC quartz_assembly)
+# 20261015 ZJH Q13a-T3：quartz_runtime（产线运行时：运行画面的启停、运行态 chip、写入权限）
+target_link_libraries(quartz_ui PUBLIC quartz_runtime)
 # 20260929 ZJH P5e-2：规则页要调计算规则的解析。20260930 ZJH 合 main：CalcRules 搬进 abi（quartz_abi.dll），经 quartz_vision 的 PUBLIC 链接拿到
