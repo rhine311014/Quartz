@@ -3,7 +3,11 @@
 // 状态、命令码、状态码、错误码的结构照 MERLIC 26.03（手册《MERLIC 状态机》《插件与 PLC 之间的通讯》《用于与 PLC 通讯的字段》《错误处理》，本机安装包核过）：
 // PLC 侧拿 MERLIC 的功能块改改就能用；Quartz 自己的取舍（不照搬的地方）写在设计 §2 与参考文档 docs/reference/line-control-block.md。
 // 01 层（界面层可直接认），只依赖 Qt Core
+#include "ExposeTypes.h"   // 20261015 ZJH Q13d：迭代参数的类型（ExposeType，只依赖 Qt 基础类型的轻头文件）
+
 #include <QString>
+#include <QVariant>   // 20261015 ZJH Q13d：迭代参数的值
+#include <QVector>    // 20261015 ZJH Q13d：一组迭代参数
 #include <QtGlobal>
 
 namespace quartz::vision {
@@ -52,10 +56,21 @@ struct LineCaller {
     QString    strUser;                    // 20261015 ZJH 用户名（审计用；空 = 缺省）
 };
 
-// 20261015 ZJH 命令的附带参数（PrepareRecipe 的配方号，Q13b 用）
+// 20261015 ZJH Q13d：一个迭代参数（设计 2026-10-15-quartz-q13d-single-job-results-design R10）——PLC 在迭代参数区按「类型 + 位号 + 使用位」写的一项，
+// 控制块解码出来（只收使用位为 1 的）；运行时按「参数 × 类型 × 位号」对到开放参数，作为工位的会话覆盖生效（不写方案）
+struct LineIterParam {
+    ExposeType eType = ExposeType::Real;   // 20261015 ZJH 类型（迭代参数区按类型分段）
+    int        nSlot = 0;                  // 20261015 ZJH 类型内位号
+    QVariant   value;                      // 20261015 ZJH 值：bool / qint32 / float / QString
+};
+
+// 20261015 ZJH 命令的附带参数（PrepareRecipe 的配方号，Q13b 用；Q13d：启动 / 单次运行的迭代参数）
 struct LineArgs {
     bool   bRecipeIdInUse = false;   // 20261015 ZJH 配方号字段有没有用（MERLIC gMV_CommandRecipeIdInUse）
     qint32 nRecipeId = 0;            // 20261015 ZJH 配方号（MERLIC gMV_CommandRecipeId）
+    // 20261015 ZJH Q13d：控制块执行 4 / 5 之前读了迭代参数区（没配迭代参数区 = 假）；假时运行时不动会话覆盖的来源（照配方值）
+    bool   bIterRead = false;
+    QVector<LineIterParam> vecIter;  // 20261015 ZJH Q13d：使用位为 1 的迭代参数（空 = 照配方值）
 };
 
 // 20261015 ZJH 命令的结果。nError 取 linecode 里的码；成功时为 linecode::kNoError
@@ -76,6 +91,11 @@ inline constexpr quint32 kBusy = 0x2404;             // 20261015 ZJH 忙：另�
 inline constexpr quint32 kNotSupported = 0x2405;     // 20261015 ZJH 本版不支持（Q13b 起：4 / 10）
 inline constexpr quint32 kStaleCommand = 0x2406;     // 20261015 ZJH 遗留命令（控制块起来之前就在），没执行
 inline constexpr quint32 kRemoteControlled = 0x2407; // 20261015 ZJH 产线受 PLC 控制，本机界面没接管（只给界面看，不上 PLC）
+inline constexpr quint32 kNoSingleStations = 0x2408; // 20261015 ZJH Q13d：没有能单次运行的工位（只有装配 / 对位驱动的工位）
+inline constexpr quint32 kDequeueInFreeRun = 0x2409; // 20261015 ZJH Q13d：自由运行模式不用结果出队
+inline constexpr quint32 kNoResult = 0x4409;         // 20261015 ZJH Q13d 警告：结果出队等到超时还没有结果（结果区不动）
+inline constexpr quint32 kAreaIoFailed = 0x2801;      // 20261015 ZJH Q13d 评审 A-I3：结果区 / 迭代参数区持续读写不成（区尾多半超出 PLC 的寄存器范围），命令没执行 / 结果没写出
+inline constexpr quint32 kIterParamsRejected = 0x4210;   // 20261015 ZJH Q13d 警告：迭代参数不对（对不上开放参数 / 类型不对 / 超范围），整组不用、照配方值跑
 inline constexpr quint32 kStartFailed = 0x2110;      // 20261015 ZJH 启动失败
 inline constexpr quint32 kAssembleFailed = 0x2111;   // 20261015 ZJH 装配失败（开机 / 复位 / 重装）
 inline constexpr quint32 kStopTimeout = 0x4112;      // 20261015 ZJH 警告：优雅停止等不到在跑的动作，已按中止收尾（线已停）

@@ -172,6 +172,9 @@ public:
     // 软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件。
     // 缺省 0 = 不挂号，既有调用方一个字不用改
     bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
+    // 20261015 ZJH Q13d 评审 B-I1：只上膛、不戳（闸门与判忙同 softTrigger）。单次运行先给参与工位全部上膛、再按触发源（同一台相机 / 同一根同步线）
+    // 只让一个工位 fireTrigger 一次：一帧扇给全部已上膛的工位，不多曝光、不在同步线上连打脉冲（第二个会撞最小间隔被拒）
+    bool armTrigger(quint64 nPartNo = 0);
     bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次改一个节点的多个键（Solution::setParams 的下一跳）——同一把锁里改镜像、整批校验，
     // **只入队一份**整套参数（逐键 setParam 会入队 N 份、工作线程两拍之间逐份 applyParams）。一个键不认识 / 校验不过：镜像不动、什么都不入队
@@ -224,10 +227,22 @@ public:
     void setExposedResults(const QVector<ExposeItem>& vecItems);  // 20261015 ZJH 热换开放结果清单（锁内换，下一轮生效）
     QVector<ExposeItem> exposedResults() const;  // 20261015 ZJH 读此刻的开放结果清单（锁内拷贝；用例与装配器核对用）
 
+    // ---------------- 20261015 ZJH Q13d-T1：会话覆盖（设计 2026-10-15-quartz-q13d-single-job-results-design R10 / R13，尾部追加） ----------------
+    // PLC 迭代参数落在这里：一组「节点、键、值」，工位线程下一轮开跑前应用一次，之后一直生效到换掉 / 清掉（空组）——不是每轮应用 + 恢复
+    // （模板类工具改参会重建模型，每轮两次重建拖垮节拍）。不写方案、不写镜像、不进 setParam 的待应用队列、不记审计。
+    // 热更新（setParam）、请求运行的临时参数、重启回放都以「镜像 ⊕ 会话覆盖」为底，不会把覆盖冲掉。
+    // 调用线程同步核（同 requestRun 闸门二：节点在、键是该类型声明过的、合并镜像后过得了规格；**被钳了也算不过**——迭代参数要无损，照 MERLIC）；
+    // 不过返回假、*pErr 写原因、什么都不改。中毒返回假。没在跑时存下，start 时应用
+    bool setSessionOverrides(const QVector<RunOverride>& vecOverrides, QString* pErr);
+    QVector<RunOverride> sessionOverrides() const;   // 20261015 ZJH 此刻的会话覆盖（锁内拷贝；中毒返回空）
+    // 20261015 ZJH 只给用例：会话覆盖累计应用到节点上几次（每个节点算一次；核「设一次只应用一次」）
+    quint64 sessionApplyCountForTest() const { return m_nSessionApplies.load(); }
+
 private:
     class Worker;
     friend class Worker;
     void loopOnce();                                  // 工作线程：一轮
+    bool armImpl(quint64 nPartNo, bool bFire);        // 20261015 ZJH Q13d 评审 B-I1：softTrigger / armTrigger 共用（bFire = 上膛后戳不戳）
     void applyPendingParams();                        // 工作线程
     void runOne(const abi::FramePtr& pFrame);         // 工作线程
     void publishTimeout();                            // 工作线程：软触发超时
@@ -321,6 +336,14 @@ private:
     // 原来 rc.pStop 指向 m_bStop（整个工位的停止），没法只取消一轮
     std::atomic<bool>                          m_bRunAbort{false};
     std::atomic<quint64>                       m_nStaleDropped{0};    // 20261005 ZJH 陈帧丢弃计数（工作线程写、stats() 读进 StationStats::nStaleDropped）
+
+    // ---------------- 20261015 ZJH Q13d-T1：会话覆盖的内部状态（尾部追加） ----------------
+    void applySessionIfDirty();                                   // 20261015 ZJH 工作线程：会话覆盖换过就把涉及的节点按「镜像 ⊕ 会话」应用一次
+    abi::ParamSet effectiveParamsLocked(const QString& strNode) const;   // 20261015 ZJH 镜像 ⊕ 会话覆盖（调用方持 m_mutex）
+    QVector<RunOverride>                       m_vecSession;          // 20261015 ZJH 会话覆盖（m_mutex）
+    bool                                       m_bSessionDirty = false;   // 20261015 ZJH 会话覆盖换过、工位线程还没应用（m_mutex）
+    QStringList                                m_lstSessionApplied;   // 20261015 ZJH 流程实例里此刻带着会话覆盖的节点（工作线程独占；start 时线程没起，调用线程写）
+    std::atomic<quint64>                       m_nSessionApplies{0};  // 20261015 ZJH 会话覆盖累计应用的节点次数（用例看）
 };
 
 }

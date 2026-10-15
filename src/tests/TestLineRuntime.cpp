@@ -7,6 +7,7 @@
 #include "RecipeManager.h"   // 换型接入
 #include "Solution.h"        // 空方案（换型的假装载器）
 #include "Audit.h"           // 20261015 ZJH Q13b 评审 B-I5：换型期间的审计执行者
+#include "LineResults.h"     // 20261015 ZJH Q13d-T3：结果汇集器（单次运行等它说齐了）
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -1344,4 +1345,531 @@ TEST_CASE("Q13b review A-Q3 / A-C1: a number added after the last scan is found 
     writeRecipeFile(rr, QStringLiteral("0.json"), 3);
     rr.pMgr->rescan(rr.dir.path());
     CHECK(rig.rt.preparedRecipeNo() == 0);
+}
+
+// =====================================================================================
+// 20261015 ZJH Q13d-T3 单次运行、作业号、迭代参数（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md R1–R5、R10）
+// =====================================================================================
+namespace {
+
+using quartz::vision::ExposeType;        // 20261015 ZJH 开放参数类型（REAL / INT 等），造迭代参数用
+using quartz::vision::LineIterParam;     // 20261015 ZJH 一条迭代参数（类型 + 位号 + 值）
+using quartz::vision::LineResultHub;     // 20261015 ZJH 结果汇集器：按作业把各工位记录并成一条结果
+using quartz::vision::LineResultInbox;   // 20261015 ZJH 汇集器的收件箱接口
+using quartz::vision::LineResultRecord;  // 20261015 ZJH 汇集器交出的一条结果
+using quartz::vision::LineResultState;   // 20261015 ZJH 结果状态（已完成 / 失败 / 已中止）
+using quartz::vision::RunRecord;         // 20261015 ZJH 工位一次运行的记录（喂给汇集器）
+
+// 20261015 ZJH 收件箱：记下汇集器交出来的结果
+struct HubInbox : LineResultInbox {
+    QVector<LineResultRecord> vec;   // 20261015 ZJH 按交付顺序存下的结果，用例按下标核
+    void deliver(const LineResultRecord& rec) override { vec.push_back(rec); }   // 20261015 ZJH 汇集器交一条就追加一条
+};
+
+// 20261015 ZJH 一套：假产线 + 运行时 + 汇集器；单次运行的步骤也是假的（只记次数、维护「装配器在跑」）
+struct SingleRig : Rig {
+    LineResultHub hub;                                   // 20261015 ZJH 汇集器
+    std::shared_ptr<HubInbox> pInbox = std::make_shared<HubInbox>();   // 20261015 ZJH 收件箱
+    QStringList   lstStations{QStringLiteral("甲"), QStringLiteral("乙")};   // 20261015 ZJH 出结果的工位
+    int           nSingleStart = 0, nSingleStop = 0;     // 20261015 ZJH 次数
+    bool          bSingleStartOk = true;                 // 20261015 ZJH 单次起不起得来
+    bool          bIterOk = true;                        // 20261015 ZJH 迭代参数核不核得过
+    QVector<QVector<LineIterParam>> vecIterCalls;        // 20261015 ZJH 每次设迭代参数的那一组
+    QStringList   lstWarn;                               // 20261015 ZJH warningRaised
+
+    // 20261015 ZJH 构造：装上单次运行的假步骤、接汇集器与收件箱、缩短超时、收警告
+    SingleRig() {
+        LineSteps st = line.steps();   // 20261015 ZJH 在基础假步骤上补单次运行的四步
+        st.fnJobStations = [this] { return lstStations; };   // 20261015 ZJH 参与这一单的工位：用例可改 lstStations（清空测「没有工位」）
+        // 20261015 ZJH 起单次运行：记次数；bSingleStartOk 假时模拟相机起不来
+        st.fnSingleStart = [this](const QStringList&, QString* pErr) {
+            ++nSingleStart;   // 20261015 ZJH 记一次「起单次」
+            // 20261015 ZJH 用例要求起失败：写原因、返回假
+            if (!bSingleStartOk) {
+                if (pErr) *pErr = QStringLiteral("camera B failed");   // 20261015 ZJH 调用方要原因才写
+                return false;   // 20261015 ZJH 假 = 没起来
+            }
+            line.bStarted = true;   // 20261015 ZJH 装配器起了
+            return true;   // 20261015 ZJH 真 = 起来了
+        };
+        st.fnSingleStop = [this] { ++nSingleStop; line.bStarted = false; };   // 20261015 ZJH 停单次：记次数、装配器停
+        // 20261015 ZJH 设迭代参数：每次都记下这一组（空组 = 清回配方值）；bIterOk 假时非空组核不过
+        st.fnSetIterParams = [this](const QVector<LineIterParam>& vec, QString* pWhy) {
+            vecIterCalls.push_back(vec);   // 20261015 ZJH 记下这次设的是哪一组
+            // 20261015 ZJH 非空且用例要求核不过：写原因、返回假（清空永远成功）
+            if (!vec.isEmpty() && !bIterOk) {
+                if (pWhy) *pWhy = QStringLiteral("REAL#9 没有开放参数");   // 20261015 ZJH 原因里带位号，用例按它认警告
+                return false;   // 20261015 ZJH 假 = 核不过
+            }
+            return true;   // 20261015 ZJH 真 = 设上了
+        };
+        rt.setSteps(st);   // 20261015 ZJH 把补好的步骤交给被测运行时
+        hub.addInbox(pInbox);   // 20261015 ZJH 汇集器出的结果送到本收件箱
+        rt.setResultHub(&hub);   // 20261015 ZJH 运行时接上汇集器（没接时单次运行回「本版不支持」）
+        rt.setSingleJobTimeoutMs(1000);   // 20261015 ZJH 最短：超时用例不等太久
+        QObject::connect(&rt, &LineRuntime::warningRaised, &rt, [this](const QString& w) { lstWarn << w; });   // 20261015 ZJH 收下每条警告文字
+    }
+    // 20261015 ZJH 一个工位交来一条有帧的记录
+    void feed(const QString& strStation, bool bOk) {
+        RunRecord r;   // 20261015 ZJH 造一条运行记录
+        r.strStation = strStation;   // 20261015 ZJH 哪个工位交的
+        r.bHasFrame = true;   // 20261015 ZJH 有帧：汇集器才算这个工位交过
+        r.bOk = bOk;   // 20261015 ZJH 这个工位的判定
+        hub.onRecord(r);   // 20261015 ZJH 直接喂给汇集器（同步处理）
+    }
+    // 20261015 ZJH 带参数下一条命令并等它完成
+    LineResult runWith(LineCommand eCmd, LineSource eSrc, const LineArgs& args) {
+        LineResult res;   // 20261015 ZJH 命令结果
+        bool bDone = false;   // 20261015 ZJH 回调来了没有
+        // 20261015 ZJH 下命令：来源由用例指定（PLC 带迭代参数才生效），回调里抄结果
+        rt.submit(eCmd, LineCaller{eSrc, QStringLiteral("tester")}, args, [&res, &bDone](const LineResult& r) {
+            res = r;   // 20261015 ZJH 抄下结果
+            bDone = true;   // 20261015 ZJH 标记已回
+        });
+        REQUIRE(pumpUntil([&bDone] { return bDone; }, 5000));   // 20261015 ZJH 转事件循环等回调，最多 5 s
+        return res;   // 20261015 ZJH 返回这条命令的结果
+    }
+};
+
+// 20261015 ZJH 一组迭代参数：REAL#0 = 1.5
+QVector<LineIterParam> oneIter() {
+    LineIterParam p;   // 20261015 ZJH 唯一一条参数
+    p.eType = ExposeType::Real;   // 20261015 ZJH 实数型
+    p.nSlot = 0;   // 20261015 ZJH 位号 0
+    p.value = 1.5f;   // 20261015 ZJH 临时值
+    return {p};   // 20261015 ZJH 只含这一条的一组
+}
+
+}   // namespace
+
+// 20261015 ZJH 单次运行：就绪下收 → 进 72 当场回命令完成 → 汇集器说齐了 → 停装配器 → 回就绪；作业号分配、结果号、审计
+TEST_CASE("Q13d-T3 runtime: a single job acks on entering 72 and returns to Ready when the hub reports the result") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 先走到就绪（单次运行只在就绪下收）
+    const LineResult res = rig.run(LineCommand::StartSingleJob);   // 20261015 ZJH 界面下单次运行
+    // 20261015 ZJH 这段测：进 72 当场回成功、运行位亮、不算忙、作业号 1、只起单次不起整条线
+    CHECK(res.bOk);
+    CHECK(res.nError == linecode::kNoError);
+    CHECK(rig.rt.state() == LineState::SingleExecution);
+    CHECK(rig.rt.stateCode() == 72);
+    CHECK((rig.rt.statusBits() & linebits::kRunning) != 0);
+    CHECK_FALSE(rig.rt.busy());   // 20261015 ZJH 单次运行不算忙（停止 / 中止要收得进来）
+    CHECK(rig.rt.runningJobId() == 1);
+    CHECK(rig.hub.runningJobId() == 1);
+    CHECK(rig.nSingleStart == 1);
+    CHECK(rig.line.nStart == 0);   // 20261015 ZJH 不走整条线的起（装配工位、对位、主从都不起）
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲先交
+    CHECK(rig.rt.state() == LineState::SingleExecution);   // 20261015 ZJH 乙还没到
+    rig.feed(QStringLiteral("乙"), true);   // 20261015 ZJH 乙交：齐了，汇集器出「已完成」
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));   // 20261015 ZJH 完成回调是排队来的，转事件循环等回就绪
+    // 20261015 ZJH 这段测收尾：装配器停一次、作业号归 0、只出一条「已完成」、审计记一条、迭代参数起前与收尾各清一次
+    CHECK(rig.nSingleStop == 1);
+    CHECK(rig.rt.runningJobId() == 0);
+    CHECK_FALSE(rig.rt.singleRunning());
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].eState == LineResultState::Completed);
+    CHECK(rig.pInbox->vec[0].nJobId == 1);
+    CHECK(rig.auditCount(QStringLiteral("单次运行完成")) == 1);
+    CHECK(rig.vecAudit.last().strTo.contains(QStringLiteral("已完成")));
+    CHECK(rig.vecIterCalls.size() == 2);   // 20261015 ZJH 起之前清一次、收尾清一次（界面来的：配方值）
+    CHECK(rig.vecIterCalls.first().isEmpty());
+    // 20261015 ZJH 第二单：作业号递增
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);
+    CHECK(rig.rt.runningJobId() == 2);
+}
+
+// 20261015 ZJH 停止（8）等这一单做完（期间算忙）；中止（9）立即、补一条「已中止」
+TEST_CASE("Q13d-T3 runtime: Stop waits for the single job, Abort ends it at once with an aborted result") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起第一单
+    bool bStopDone = false;   // 20261015 ZJH 停止的回调到了没有
+    rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Plc, QString()}, LineArgs{}, [&bStopDone](const LineResult&) { bStopDone = true; });   // 20261015 ZJH PLC 下停止，不等回调（它要等这一单做完）
+    // 20261015 ZJH 这段测：停止挂着时算忙、标签「停止中」、再来的命令拒忙
+    CHECK_FALSE(bStopDone);   // 20261015 ZJH 在等这一单
+    CHECK(rig.rt.busy());
+    CHECK(rig.rt.busyLabel() == QStringLiteral("停止中"));
+    CHECK(rig.run(LineCommand::Stop).nError == linecode::kBusy);   // 20261015 ZJH 等的期间别的命令拒「忙」
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲交（合格）
+    rig.feed(QStringLiteral("乙"), false);   // 20261015 ZJH 乙交（不合格）：齐了，这一单做完
+    REQUIRE(pumpUntil([&bStopDone] { return bStopDone; }, 3000));   // 20261015 ZJH 等挂着的停止回来
+    // 20261015 ZJH 这段测：做完才停、回就绪、不再忙、结果是「已完成」、停止审计记一条
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK_FALSE(rig.rt.busy());
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].eState == LineResultState::Completed);   // 20261015 ZJH 做完了才停
+    CHECK(rig.auditCount(QStringLiteral("产线停止")) == 1);   // 20261015 ZJH 停止等完才记
+    // 20261015 ZJH Q13d 评审 A-I2：停止在等这一单时，中止抢在前面——立即收尾（已中止），挂着的停止一并回成功
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起第二单
+    bool bStop2Done = false;   // 20261015 ZJH 第二次停止的回调
+    LineResult stop2;          // 20261015 ZJH 它的结果
+    rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Plc, QString()}, LineArgs{}, [&](const LineResult& r) { bStop2Done = true; stop2 = r; });   // 20261015 ZJH 再挂一个停止，回调里抄结果
+    // 20261015 ZJH 这段测：停止挂着时只挡启动类命令，中止 / 停机 / 复位放行；中止后停止一并回成功、出「已中止」
+    CHECK_FALSE(bStop2Done);   // 20261015 ZJH 在等这一单
+    CHECK(rig.rt.busyBlocks(LineCommand::StartContinuous));   // 20261015 ZJH 别的命令仍算忙
+    CHECK_FALSE(rig.rt.busyBlocks(LineCommand::Abort));       // 20261015 ZJH 中止 / 停机 / 复位不挡
+    CHECK_FALSE(rig.rt.busyBlocks(LineCommand::Halt));
+    CHECK_FALSE(rig.rt.busyBlocks(LineCommand::Reset));
+    CHECK(rig.run(LineCommand::Abort).bOk);   // 20261015 ZJH 中止当场收得进来
+    CHECK(bStop2Done);                        // 20261015 ZJH 挂着的停止一并回
+    CHECK(stop2.bOk);
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK_FALSE(rig.rt.busy());
+    REQUIRE(rig.pInbox->vec.size() == 2);
+    CHECK(rig.pInbox->vec[1].eState == LineResultState::Aborted);
+    // 20261015 ZJH 中止：已到的值照填，状态「已中止」，当场回就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起第三单
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 只到了甲，乙没来
+    CHECK(rig.run(LineCommand::Abort).bOk);   // 20261015 ZJH 中止：当场收尾
+    // 20261015 ZJH 这段测：中止立即回就绪、第三条结果是「已中止」、装配器累计停了三次
+    CHECK(rig.rt.state() == LineState::Ready);
+    REQUIRE(rig.pInbox->vec.size() == 3);
+    CHECK(rig.pInbox->vec[2].eState == LineResultState::Aborted);
+    CHECK(rig.nSingleStop == 3);
+    pumpUntil([] { return false; }, 50);   // 20261015 ZJH 中止补的那条的完成回调晚到：按作业号认出是收过尾的，不管
+    CHECK(rig.rt.state() == LineState::Ready);
+}
+
+// 20261015 ZJH 作业超时：补一条「失败」、回就绪、报警告；不进出错态
+TEST_CASE("Q13d-T3 runtime: a single job that times out yields a failed result and goes back to Ready, not Error") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套（超时已缩到 1 s）
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起一单
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 乙一直不来
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() != LineState::SingleExecution; }, 4000));   // 20261015 ZJH 等超时把它收掉，最多 4 s
+    // 20261015 ZJH 这段测：回就绪不进出错、结果「失败」、一条带「超时」的警告、装配器停了
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.lstErrors.isEmpty());
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].eState == LineResultState::Failed);
+    REQUIRE(rig.lstWarn.size() == 1);
+    CHECK(rig.lstWarn.first().contains(QStringLiteral("超时")));
+    CHECK(rig.nSingleStop == 1);
+}
+
+// 20261015 ZJH 起不来进出错态（同连续运行）；一个参与工位都没有回 0x2408、状态不动；没接汇集器回 0x2405
+TEST_CASE("Q13d-T3 runtime: single job refusals and start failure") {
+    // 20261015 ZJH 第一段测：装配器起不来 → 命令失败（错误码「启动失败」）、进出错态、作业号没留下
+    {
+        SingleRig rig;   // 20261015 ZJH 独立一套
+        bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+        rig.bSingleStartOk = false;   // 20261015 ZJH 让假的「起单次」失败
+        const LineResult res = rig.run(LineCommand::StartSingleJob);   // 20261015 ZJH 下单次运行
+        CHECK_FALSE(res.bOk);
+        CHECK(res.nError == linecode::kStartFailed);
+        CHECK(rig.rt.state() == LineState::Error);
+        CHECK(rig.rt.runningJobId() == 0);
+        CHECK(rig.hub.runningJobId() == 0);
+    }
+    // 20261015 ZJH 第二段测：一个参与工位都没有 → 回「没有工位」、状态不动、根本没去起
+    {
+        SingleRig rig;   // 20261015 ZJH 独立一套
+        bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+        rig.lstStations.clear();   // 20261015 ZJH 清空参与工位
+        const LineResult res = rig.run(LineCommand::StartSingleJob);   // 20261015 ZJH 下单次运行
+        CHECK(res.nError == linecode::kNoSingleStations);
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.nSingleStart == 0);
+    }
+    // 20261015 ZJH 第三段测：没接汇集器 → 回「本版不支持」
+    {
+        SingleRig rig;   // 20261015 ZJH 独立一套
+        rig.rt.setResultHub(nullptr);   // 20261015 ZJH 摘掉汇集器
+        bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+        CHECK(rig.run(LineCommand::StartSingleJob).nError == linecode::kNotSupported);
+    }
+    // 20261015 ZJH 第四段测：运行中下单次运行 → 状态不允许
+    {
+        SingleRig rig;   // 20261015 ZJH 别的状态：同启动（状态不允许）
+        bringTo(rig, LineState::Running);   // 20261015 ZJH 走到运行中
+        CHECK(rig.run(LineCommand::StartSingleJob).nError == linecode::kNotExecutable);
+    }
+}
+
+// 20261015 ZJH 单次运行中：启动连续 / 准备配方状态不允许；重装记成欠装、这一单做完补；复位先中止这一单
+TEST_CASE("Q13d-T3 runtime: during a single job reassembly is owed until it ends and Reset aborts it") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起一单
+    // 20261015 ZJH 这段测：单次中再下启动连续 → 状态不允许
+    CHECK(rig.run(LineCommand::StartContinuous).nError == linecode::kNotExecutable);
+    const int nAsmBefore = rig.line.nAssemble;   // 20261015 ZJH 重装前的装配次数
+    QString strErr;   // 20261015 ZJH 重装失败原因（这里不该失败）
+    // 20261015 ZJH 这段测：单次中重装返回真但只记欠装、不当场装
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.line.nAssemble == nAsmBefore);   // 20261015 ZJH 没当场装
+    CHECK(rig.rt.reassemblyOwed());
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲交
+    rig.feed(QStringLiteral("乙"), true);   // 20261015 ZJH 乙交：这一单做完
+    REQUIRE(pumpUntil([&rig, nAsmBefore] { return rig.line.nAssemble == nAsmBefore + 1; }, 3000));   // 20261015 ZJH 做完补装
+    CHECK(rig.rt.state() == LineState::Ready);   // 20261015 ZJH 保持原运行态：单次不算「在跑」，装完停着
+    CHECK(rig.line.nStart == 0);
+    // 20261015 ZJH 复位：先中止这一单（补一条「已中止」）再重新装配
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 再起一单
+    CHECK(rig.run(LineCommand::Reset).bOk);   // 20261015 ZJH 单次中复位
+    CHECK(rig.rt.state() == LineState::Ready);
+    REQUIRE(rig.pInbox->vec.size() == 2);
+    CHECK(rig.pInbox->vec[1].eState == LineResultState::Aborted);
+    CHECK_FALSE(rig.rt.singleRunning());
+}
+
+// 20261015 ZJH 作业号：进运行中分配（开机自动运行、启动、重装后自动恢复都是新作业），离开归 0；汇集器同步
+TEST_CASE("Q13d-T3 runtime: every entry into Running opens a new continuous job and leaving ends it") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Running);   // 20261015 ZJH 开机自动运行
+    // 20261015 ZJH 这段测：进运行中分到作业 1，运行时与汇集器一致；连续作业每条记录出一条结果、带作业号
+    CHECK(rig.rt.runningJobId() == 1);
+    CHECK(rig.hub.runningJobId() == 1);
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 连续作业：每条记录一条结果
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].nJobId == 1);
+    QString strErr;   // 20261015 ZJH 重装失败原因
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装：保持原运行态，装完自动再起
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.rt.runningJobId() == 2);   // 20261015 ZJH 重装后自动恢复：新作业
+    CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 停线：离开运行中
+    // 20261015 ZJH 这段测：停了作业号归 0、汇集器同步；没作业时的记录不出结果；再启动分到作业 3
+    CHECK(rig.rt.runningJobId() == 0);
+    CHECK(rig.hub.runningJobId() == 0);
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 没有作业：不出结果
+    CHECK(rig.pInbox->vec.size() == 1);
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);   // 20261015 ZJH 界面再启动连续运行
+    CHECK(rig.rt.runningJobId() == 3);
+}
+
+// 20261015 ZJH 迭代参数：PLC 启动带的设到会话覆盖；核不过命令照常成功、带警告码 0x4210 并报警；重装后自动恢复运行沿用；界面启动 = 配方值（清）
+TEST_CASE("Q13d-T3 runtime: iteration parameters follow the PLC start, survive automatic restarts and are cleared by a UI start") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    LineArgs args;   // 20261015 ZJH PLC 启动命令带的参数
+    args.bIterRead = true;   // 20261015 ZJH 声明这次读了迭代参数区
+    args.vecIter = oneIter();   // 20261015 ZJH 带一条 REAL#0 = 1.5
+    LineResult res = rig.runWith(LineCommand::StartContinuous, LineSource::Plc, args);   // 20261015 ZJH PLC 带迭代参数启动连续运行
+    // 20261015 ZJH 这段测：命令成功无警告码，起之前那一组设到了会话覆盖
+    CHECK(res.bOk);
+    CHECK(res.nError == linecode::kNoError);
+    REQUIRE_FALSE(rig.vecIterCalls.isEmpty());
+    CHECK(rig.vecIterCalls.last().size() == 1);   // 20261015 ZJH 起之前设上
+    QString strErr;   // 20261015 ZJH 重装失败原因
+    const qsizetype nCallsBefore = rig.vecIterCalls.size();   // 20261015 ZJH 重装前设过几次
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装：装完自动恢复运行
+    // 20261015 ZJH 这段测：自动恢复时又设了一次，而且还是 PLC 那一组
+    REQUIRE(rig.vecIterCalls.size() == nCallsBefore + 1);
+    CHECK(rig.vecIterCalls.last().size() == 1);   // 20261015 ZJH 自动恢复运行：沿用
+    CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 停线，准备换界面启动
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);   // 20261015 ZJH 界面启动：配方值
+    CHECK(rig.vecIterCalls.last().isEmpty());
+    CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 再停，准备测核不过
+    // 20261015 ZJH 核不过：照常起、带警告码、报警
+    rig.bIterOk = false;   // 20261015 ZJH 让假的「设迭代参数」对非空组返回假
+    res = rig.runWith(LineCommand::StartContinuous, LineSource::Plc, args);   // 20261015 ZJH PLC 再带同一组启动
+    CHECK(res.bOk);
+    CHECK(res.nError == linecode::kIterParamsRejected);
+    CHECK(rig.rt.state() == LineState::Running);
+    REQUIRE_FALSE(rig.lstWarn.isEmpty());
+    CHECK(rig.lstWarn.last().contains(QStringLiteral("REAL#9")));
+    // 20261015 ZJH 作废之后自动恢复运行不再带
+    rig.bIterOk = true;   // 20261015 ZJH 恢复能核过：确认后面清空不是因为核不过
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装、自动恢复
+    CHECK(rig.vecIterCalls.last().isEmpty());
+    CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 停线回就绪，准备测单次
+    // 20261015 ZJH 单次运行：PLC 带的只对这一单（收尾清掉）
+    res = rig.runWith(LineCommand::StartSingleJob, LineSource::Plc, args);   // 20261015 ZJH PLC 带迭代参数下单次运行
+    CHECK(res.bOk);
+    CHECK(rig.vecIterCalls.last().size() == 1);
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲交
+    rig.feed(QStringLiteral("乙"), true);   // 20261015 ZJH 乙交：这一单做完
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));   // 20261015 ZJH 等收尾回就绪
+    CHECK(rig.vecIterCalls.last().isEmpty());   // 20261015 ZJH 收尾时清回配方值
+}
+// 20261015 ZJH Q13d 评审 B-I4：带汇集器与单次步骤的命令 × 状态矩阵（就绪 / 运行中 / 单次运行）。单次运行中：准备 / 卸载配方、两种启动都是「状态不允许」，
+// 停机 / 复位 / 中止先中止这一单再做；结果出队由控制块做（这里回本版不支持）。停止（8）在单次中要等这一单，另有用例
+TEST_CASE("Q13d review runtime: command x state matrix with a result hub covers single execution") {
+    const LineState arrStates[] = {LineState::Ready, LineState::Running, LineState::SingleExecution};   // 20261015 ZJH 要扫的三个状态
+    // 20261015 ZJH 外层：逐个状态
+    for (const LineState eState : arrStates) {
+        // 20261015 ZJH 内层：命令码 0..11 全扫（None 到 DequeueResult）
+        for (int nCode = 0; nCode <= 11; ++nCode) {
+            const auto eCmd = static_cast<LineCommand>(nCode);   // 20261015 ZJH 码转命令枚举
+            if (eState == LineState::SingleExecution && eCmd == LineCommand::Stop) continue;   // 20261015 ZJH 等这一单：见停止用例
+            SingleRig rig;   // 20261015 ZJH 每格一套新的，互不影响
+            bringTo(rig, eState == LineState::SingleExecution ? LineState::Ready : eState);   // 20261015 ZJH 单次运行没法直接走到：先到就绪
+            if (eState == LineState::SingleExecution) REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 要单次运行态：就绪下起一单
+            REQUIRE(rig.rt.state() == eState);   // 20261015 ZJH 确认已在要扫的状态
+            INFO("state ", quartz::vision::lineStateName(eState).toStdString(), " command ", nCode);   // 20261015 ZJH 失败时打出是哪一格
+            quint32 nWant = linecode::kNoError;   // 20261015 ZJH 期望的错误码
+            // 20261015 ZJH 按命令定期望码
+            switch (eCmd) {
+                case LineCommand::None: nWant = linecode::kUnknownCommand; break;   // 20261015 ZJH 0 不是命令
+                case LineCommand::SelectModeAutomatic:
+                case LineCommand::AcknowledgeError: nWant = linecode::kNoError; break;   // 20261015 ZJH 选自动 / 确认错误：任何状态都成功
+                case LineCommand::PrepareRecipe: nWant = linecode::kNotSupported; break;   // 20261015 ZJH 没接换型管理器（接了的见 RecipeRig 用例）
+                case LineCommand::UnprepareRecipe: nWant = eState == LineState::Ready ? linecode::kNoError : linecode::kNotExecutable; break;   // 20261015 ZJH 卸载配方只在就绪下收
+                case LineCommand::StartSingleJob:
+                case LineCommand::StartContinuous: nWant = eState == LineState::Ready ? linecode::kNoError : linecode::kNotExecutable; break;   // 20261015 ZJH 两种启动只在就绪下收
+                case LineCommand::Stop:
+                case LineCommand::Abort: nWant = eState == LineState::Ready ? linecode::kNotExecutable : linecode::kNoError; break;   // 20261015 ZJH 停止 / 中止：就绪下没东西可停
+                case LineCommand::Halt:
+                case LineCommand::Reset: nWant = linecode::kNoError; break;   // 20261015 ZJH 停机 / 复位：任何状态都收
+                case LineCommand::DequeueResult: nWant = linecode::kNotSupported; break;   // 20261015 ZJH 结果出队归控制块，运行时回不支持
+            }
+            const LineResult res = rig.run(eCmd);   // 20261015 ZJH 下这条命令
+            // 20261015 ZJH 这段测：错误码与期望一致，成功与否只看是不是无错
+            CHECK(res.nError == nWant);
+            CHECK(res.bOk == (nWant == linecode::kNoError));
+            // 20261015 ZJH 单次运行中被成功的停机 / 复位 / 中止打断时（选自动、确认错误不打断）：这一单要先中止、补一条「已中止」
+            if (eState == LineState::SingleExecution && res.bOk && eCmd != LineCommand::SelectModeAutomatic && eCmd != LineCommand::AcknowledgeError) {
+                CHECK(rig.rt.state() != LineState::SingleExecution);   // 20261015 ZJH 停机 / 复位 / 中止：这一单先中止
+                CHECK_FALSE(rig.rt.singleRunning());
+                REQUIRE_FALSE(rig.pInbox->vec.isEmpty());
+                CHECK(rig.pInbox->vec.last().eState == LineResultState::Aborted);
+                CHECK(rig.rt.lastSingleOutcome() == LineResultState::Aborted);   // 20261015 ZJH A-M8：界面据此不留判定块
+            }
+        }
+    }
+}
+
+// 20261015 ZJH Q13d 评审 A-C1：运行中换型「没动过产线」就失败（预检不过）——线照跑，连续作业要还在（原来作业被结束了、之后的记录全不出结果）
+TEST_CASE("Q13d review runtime: a recipe switch that fails before touching the line keeps the continuous job") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});   // 20261015 ZJH 两份配方 a / b 的换型夹具
+    rig.rt.attachRecipeManager(rr.pMgr.get());   // 20261015 ZJH 运行时接上换型管理器
+    rr.pMgr->rescan(rr.dir.path());   // 20261015 ZJH 扫一遍方案目录，编号就位
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);   // 20261015 ZJH 起连续运行
+    REQUIRE(rig.rt.runningJobId() != 0);   // 20261015 ZJH 确认有作业
+    // 20261015 ZJH 装预检：一律不过（模拟触发成环），换型在动产线之前就失败
+    rr.pMgr->setPrecheck([](const quartz::vision::Solution&, QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("trigger loop");   // 20261015 ZJH 失败原因
+        return false;   // 20261015 ZJH 假 = 预检不过
+    });
+    QString strErr;   // 20261015 ZJH 换型失败原因
+    // 20261015 ZJH 这段测：换型失败后线还在跑、作业还在、运行时与汇集器作业号一致、之后的记录照出结果
+    CHECK_FALSE(rr.pMgr->switchTo(2, &strErr));   // 20261015 ZJH 界面换型：预检不过，没停线
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.rt.runningJobId() != 0);             // 20261015 ZJH 作业补开了
+    CHECK(rig.hub.runningJobId() == rig.rt.runningJobId());
+    const qsizetype n0 = rig.pInbox->vec.size();   // 20261015 ZJH 喂记录前收件箱里有几条
+    rig.feed(QStringLiteral("甲"), true);            // 20261015 ZJH 之后的记录照常出结果
+    CHECK(rig.pInbox->vec.size() == n0 + 1);
+}
+
+// 20261015 ZJH Q13d 评审 A-M3：单次运行中被换型（入口都拦了，兜底路）——这一单中止、装配器停、状态回就绪；换型没动产线就失败也不会停在 72
+TEST_CASE("Q13d review runtime: a recipe switch during a single job aborts it and stops the assembler") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});   // 20261015 ZJH 两份配方 a / b 的换型夹具
+    rig.rt.attachRecipeManager(rr.pMgr.get());   // 20261015 ZJH 运行时接上换型管理器
+    rr.pMgr->rescan(rr.dir.path());   // 20261015 ZJH 扫一遍方案目录，编号就位
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起一单
+    // 20261015 ZJH 装预检：一律不过，换型在动产线之前就失败
+    rr.pMgr->setPrecheck([](const quartz::vision::Solution&, QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("trigger loop");   // 20261015 ZJH 失败原因
+        return false;   // 20261015 ZJH 假 = 预检不过
+    });
+    QString strErr;   // 20261015 ZJH 换型失败原因
+    CHECK_FALSE(rr.pMgr->switchTo(2, &strErr));   // 20261015 ZJH 直接调管理器换型（绕过入口拦截，走兜底路）
+    // 20261015 ZJH 这段测：换型失败也不停在 72——这一单中止、装配器停、回就绪、出一条「已中止」
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK_FALSE(rig.rt.singleRunning());
+    CHECK(rig.nSingleStop == 1);           // 20261015 ZJH 装配器停了
+    CHECK_FALSE(rig.line.bStarted);
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].eState == LineResultState::Aborted);
+}
+
+// 20261015 ZJH Q13d 评审 A-M1：这一单刚好并好（完成回调还排着）时下中止——按实际出的那条收尾：只有一条结果、审计写「已完成」
+TEST_CASE("Q13d review runtime: Abort racing a just-merged single job records what was actually delivered") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261015 ZJH 起一单
+    rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲交
+    rig.feed(QStringLiteral("乙"), true);   // 20261015 ZJH 齐了：汇集器出「已完成」、完成回调排进事件队列（还没处理）
+    CHECK(rig.run(LineCommand::Abort).bOk);   // 20261015 ZJH submit 同步执行：抢在排着的完成回调前面
+    // 20261015 ZJH 这段测：按实际出的那条收尾——回就绪、只有一条「已完成」、审计写已完成、最近收尾记已完成
+    CHECK(rig.rt.state() == LineState::Ready);
+    REQUIRE(rig.pInbox->vec.size() == 1);     // 20261015 ZJH 没有再补一条「已中止」
+    CHECK(rig.pInbox->vec[0].eState == LineResultState::Completed);
+    bool bAudited = false;   // 20261015 ZJH 「单次运行完成」那条审计写的是已完成
+    // 20261015 ZJH 翻全部审计，找「单次运行完成」那条（有多条以最后一条为准）
+    for (const auto& r : rig.vecAudit) {
+        if (r.strWhat == QStringLiteral("单次运行完成")) bAudited = r.strTo.contains(QStringLiteral("已完成"));   // 20261015 ZJH 命中就看它写的是不是已完成
+    }
+    CHECK(bAudited);
+    CHECK(rig.rt.lastSingleOutcome() == LineResultState::Completed);
+    pumpUntil([] { return false; }, 50);   // 20261015 ZJH 排着的完成回调到了：按作业号认出收过尾、不管
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.pInbox->vec.size() == 1);
+}
+
+// 20261015 ZJH Q13d 评审 B-I4（计划 T3）：单次运行的迭代参数核不过——照常进 72、命令成功带警告 0x4210、报警；超时收尾的那一单记「失败」
+TEST_CASE("Q13d review runtime: a single job with rejected iteration parameters warns 0x4210 and a timed-out one ends as failed") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套（超时 1 s）
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    rig.bIterOk = false;   // 20261015 ZJH 让迭代参数核不过
+    LineArgs args;   // 20261015 ZJH PLC 启动命令带的参数
+    args.bIterRead = true;   // 20261015 ZJH 声明读了迭代参数区
+    args.vecIter = oneIter();   // 20261015 ZJH 带一条 REAL#0 = 1.5
+    const LineResult res = rig.runWith(LineCommand::StartSingleJob, LineSource::Plc, args);   // 20261015 ZJH PLC 带参数下单次运行
+    // 20261015 ZJH 这段测：命令照常成功但带警告码、照常进 72、报一条带位号的警告
+    CHECK(res.bOk);
+    CHECK(res.nError == linecode::kIterParamsRejected);
+    CHECK(rig.rt.state() == LineState::SingleExecution);
+    REQUIRE_FALSE(rig.lstWarn.isEmpty());
+    CHECK(rig.lstWarn.last().contains(QStringLiteral("REAL#9")));
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));   // 20261015 ZJH 没人交记录：1 s 超时
+    CHECK(rig.rt.lastSingleOutcome() == LineResultState::Failed);   // 20261015 ZJH 自己收的尾（界面留判定块）
+}
+
+// 20261015 ZJH Q13d 评审 B-Q1：「装完停着」的重装结束了这一段运行——迭代参数作废，之后「装完就起」的重装不能把它带回来
+TEST_CASE("Q13d review runtime: a rebuild that leaves the line stopped drops the iteration parameters") {
+    SingleRig rig;   // 20261015 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261015 ZJH 走到就绪
+    LineArgs args;   // 20261015 ZJH PLC 启动命令带的参数
+    args.bIterRead = true;   // 20261015 ZJH 声明读了迭代参数区
+    args.vecIter = oneIter();   // 20261015 ZJH 带一条 REAL#0 = 1.5
+    REQUIRE(rig.runWith(LineCommand::StartContinuous, LineSource::Plc, args).bOk);   // 20261015 ZJH PLC 带参数启动连续运行
+    QString strErr;   // 20261015 ZJH 重装失败原因
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Stay, true, &strErr));   // 20261015 ZJH 「装完停着」的重装：结束这一段运行
+    REQUIRE(rig.rt.state() == LineState::Ready);   // 20261015 ZJH 确认停在就绪
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261015 ZJH 「装完就起」的重装
+    REQUIRE(rig.rt.state() == LineState::Running);   // 20261015 ZJH 确认起来了
+    // 20261015 ZJH 这段测：这次起线设的是空组（配方值），不是上一段 PLC 带的
+    REQUIRE_FALSE(rig.vecIterCalls.isEmpty());
+    CHECK(rig.vecIterCalls.last().isEmpty());   // 20261015 ZJH 配方值（原来会把上一段运行的临时值带回来）
+}
+// 20261015 ZJH Q13d 变异 R01 / R02 / R14：界面启动带来的迭代参数区不用；中止之后立刻再起一单，上一单晚到的完成回调认作业号不管；
+// 超时撞上「刚好并好」时不报超时、按实际那一条收尾
+TEST_CASE("Q13d review runtime: UI starts ignore iteration words, late completions are matched by job id, and a timeout racing completion is not reported") {
+    SingleRig rig;
+    bringTo(rig, LineState::Ready);
+    LineArgs args;   // 20261015 ZJH 带迭代参数（来源是界面）
+    args.bIterRead = true;
+    args.vecIter = oneIter();
+    REQUIRE(rig.runWith(LineCommand::StartContinuous, LineSource::Ui, args).bOk);
+    REQUIRE_FALSE(rig.vecIterCalls.isEmpty());
+    CHECK(rig.vecIterCalls.last().isEmpty());   // 20261015 ZJH R01：界面来的不用（配方值）
+    REQUIRE(rig.run(LineCommand::Stop).bOk);
+    // 20261015 ZJH R02：起一单 → 中止（补的那条的完成回调排进事件队列）→ 不处理事件、立刻再起一单
+    const auto submitNow = [&rig](LineCommand eCmd) {   // 20261015 ZJH 直接提交、不泵事件
+        LineResult res;
+        rig.rt.submit(eCmd, LineCaller{LineSource::Ui, QStringLiteral("tester")}, LineArgs{}, [&res](const LineResult& r) { res = r; });
+        return res;
+    };
+    REQUIRE(submitNow(LineCommand::StartSingleJob).bOk);
+    REQUIRE(submitNow(LineCommand::Abort).bOk);
+    REQUIRE(submitNow(LineCommand::StartSingleJob).bOk);
+    const quint32 nJob2 = rig.rt.runningJobId();
+    pumpUntil([] { return false; }, 80);   // 20261015 ZJH 上一单的完成回调到了
+    CHECK(rig.rt.state() == LineState::SingleExecution);   // 20261015 ZJH 不把第二单当成做完了
+    CHECK(rig.rt.runningJobId() == nJob2);
+    // 20261015 ZJH R14：第二单两工位都交了（并好、完成回调还排着）——此刻超时
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    const qsizetype nWarn0 = rig.lstWarn.size();
+    rig.rt.fireSingleTimeoutForTest();
+    CHECK(rig.lstWarn.size() == nWarn0);   // 20261015 ZJH 不报超时
+    CHECK(rig.rt.state() == LineState::Ready);
+    CHECK(rig.rt.lastSingleOutcome() == LineResultState::Completed);
+    CHECK(rig.pInbox->vec.last().eState == LineResultState::Completed);
 }

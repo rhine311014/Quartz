@@ -83,6 +83,7 @@
 #include "LineRuntime.h"     // 20261015 ZJH Q13a-T3：产线运行时（统一启停、开机、重装、换型接入、写入权限）
 #include "LineSteps.h"       // 20261015 ZJH Q13a-T3：产线运行时的生命周期步骤（原 assembleOnly / assembleAndStart 搬到这里）
 #include "LineControlService.h"   // 20261015 ZJH Q13a-T4：产线控制服务（PLC 字块远程启停复位，机器级配置）
+#include "SolutionInterface.h"    // 20261015 ZJH Q13d 评审 B-I2：collectExposes（核迭代参数区预留）
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
@@ -412,6 +413,9 @@ int main(int argc, char* argv[]) {
     }
     quartz::app::PersistService persist(storageCfg, bStorageTrusted, Paths::root());
     persist.start();
+    // 20261015 ZJH Q13d-T4 产线结果汇集器（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §2）：作业的结果、结果号、PLC 结果区清单。
+    // 声明在装配器之前：析构逆序时它后死——工位线程经装配器的发布回调调它的 onRecord，装配器停完工位线程它才没
+    quartz::vision::LineResultHub lineResults;
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
@@ -547,6 +551,11 @@ int main(int argc, char* argv[]) {
     lineDeps.pBridge = &bridge;               // 20261015 ZJH 记录出口
     lineDeps.pAlarmBridge = &alarmBridge;     // 20261015 ZJH 相机链路告警
     lineDeps.pLinkBridge = &linkBridge;       // 20261015 ZJH 主从三个推送出口
+    lineDeps.pResultHub = &lineResults;       // 20261015 ZJH Q13d-T4：结果汇集器（记录扇出、结果区清单）
+    // 20261015 ZJH Q13d-T4：结果区清单去掉了有问题的开放结果时进报警台账（警告）
+    lineDeps.fnWarn = [&alarmCenter](const QString& strWhy) {
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线"), strWhy);   // 20261015 ZJH 记一条警告：来源「产线」，正文是原因
+    };
     // 20261004 ZJH 改了就生效：调机时画布改过结构、运行还按旧流程装着（产线停着时编辑器不重装，免得编辑时卡），
     // 启动前先按新流程重装——否则启动起来跑的是旧流程。失败就不启动，原因随启动失败一起报出来（20261015 ZJH 原在顶栏启动回调里）
     lineDeps.fnBeforeStart = [&editor](QString* pErr) { return editor.flushRuntimeBeforeStart(pErr); };
@@ -557,10 +566,13 @@ int main(int argc, char* argv[]) {
     lineDeps.fnCommCheck = [pCommCheck](const QJsonObject& comm, QString* pErr) { return !*pCommCheck || (*pCommCheck)(comm, pErr); };
     quartz::vision::LineRuntime lineRt;
     lineRt.setSteps(quartz::app::makeLineSteps(lineDeps));
+    lineRt.setResultHub(&lineResults);   // 20261015 ZJH Q13d-T4：作业开关、单次运行等它说齐了
     // 20261015 ZJH Q13a-T4 产线控制服务（设计 §4）：PLC 经一段字块远程启停 / 复位 / 停机，状态码、心跳、错误码照 MERLIC。
     // 机器级配置 config/line_control.json（没有这个文件 = 不启用，今天的行为）。在开机装配之前起：PLC 看得到「启动中」，
     // 开机途中下的命令排在事件循环里、开机完再执行。声明在 lineRt 之后：析构逆序时它先死（先停线程、写停机状态），运行时后死
     quartz::app::LineControlService lineCtl(&lineRt);
+    lineCtl.setResultHub(&lineResults);   // 20261015 ZJH Q13d-T6：控制块的结果收件箱挂到汇集器、按清单核结果区预留
+    lineCtl.setExposesFn([&solution] { return quartz::vision::collectExposes(solution); });   // 20261015 ZJH Q13d 评审 B-I2：核迭代参数区预留（按方案现取）
     QString strLineCtlProblem;   // 20261015 ZJH 配置坏了 / 起不来的原因（日志 + 顶栏 tooltip）
     {
         quartz::app::LineControlConfig lineCtlCfg;   // 20261015 ZJH 读出来的配置
@@ -573,6 +585,7 @@ int main(int argc, char* argv[]) {
             QZ_LOGE("产线控制", QStringLiteral("起不来，不启用：%1").arg(strLcErr));
         }
         for (const QString& strWarn : lineCtlCfg.lstWarnings) QZ_LOGW("产线控制", strWarn);   // 20261015 ZJH Q13a 评审 B-M3
+        lineRt.setSingleJobTimeoutMs(lineCtlCfg.nSingleJobTimeoutMs);   // 20261015 ZJH Q13d-T6：单次运行超时（不启用控制块时也按它）
     }
     *pCommCheck = [&lineCtl](const QJsonObject& comm, QString* pErr) { return lineCtl.checkCommConflict(comm, pErr); };
     // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
@@ -939,6 +952,10 @@ int main(int argc, char* argv[]) {
         QZ_LOGW("产线控制", QStringLiteral("PLC 读写断开超过 3 秒：%1").arg(strWhy));
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线控制"),
                           QCoreApplication::translate("quartz::app::main", "PLC 未连接（产线控制块）"));
+    });
+    // 20261015 ZJH Q13d-T6：开放结果的位号超出 PLC 结果区预留——进报警台账（警告）
+    QObject::connect(&lineCtl, &quartz::app::LineControlService::resultAreaShort, &alarmCenter, [&alarmCenter](const QString& strWhy) {
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线控制"), strWhy);   // 20261015 ZJH 记一条警告：来源「产线控制」，正文说哪些结果放不下
     });
     // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：一条外部命令没做成、产线没进出错态（PLC 准备配方失败、原配方照旧 / 已回滚）——进报警台账（警告），现场看得到
     QObject::connect(&lineRt, &quartz::vision::LineRuntime::warningRaised, &alarmCenter, [&alarmCenter](const QString& strWhy) {

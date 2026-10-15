@@ -610,3 +610,94 @@ TEST_CASE("Q13c review StationRunner: a diagnostic run carries exposed values in
     feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
 }
+
+// 20261015 ZJH Q13d-T1（设计 R13）：会话覆盖（PLC 迭代参数的落点）——设一次只应用一次、一直生效到清掉；热更新别的键不冲掉；
+// 请求的临时参数叠在上面、跑完回到会话值；重启照样带着；键不在 / 越界被钳都拒，什么都不改
+TEST_CASE("Q13d-T1 StationRunner: session overrides apply once and stick through hot updates, requests and restarts; out-of-range values are refused") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261015 ZJH 模板算子要 HALCON，先初始化引擎
+    StationDef def = templateStation("工位S", TriggerMode::Software);   // 20261015 ZJH 软触发的模板工位定义
+    StationRunner runner(def, templateRegistry(), 1);   // 20261015 ZJH 被测工位运行器（1 个工作线程）
+    Collector col;   // 20261015 ZJH 收发布出来的运行记录
+    runner.setPublisher(col.publisher());   // 20261015 ZJH 每轮记录交给收集器
+    CamFeed feed(100.0, true);   // 20261015 ZJH 100 fps、触发模式的模拟相机
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });   // 20261015 ZJH 工位软触发时给模拟相机发一次触发
+    const QString strNode = QStringLiteral("模板");   // 20261015 ZJH 模板算子：simulateFail = 真时这一轮判 NG
+    QString strErr;   // 20261015 ZJH 各调用的失败原因
+    // 20261015 ZJH ① 核不过：键不在、越界（validate 会钳到 1000）都拒，什么都不改
+    CHECK_FALSE(runner.setSessionOverrides({RunOverride{strNode, QStringLiteral("没有这个键"), 1}}, &strErr));
+    CHECK_FALSE(runner.setSessionOverrides({RunOverride{strNode, QStringLiteral("delayMs"), 5000}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("超出范围")));
+    CHECK_FALSE(runner.setSessionOverrides({RunOverride{QStringLiteral("不在"), QStringLiteral("delayMs"), 1}}, &strErr));
+    CHECK(runner.sessionOverrides().isEmpty());
+    // 20261015 ZJH ② 没在跑时设：start 时应用一次
+    REQUIRE(runner.setSessionOverrides({RunOverride{strNode, QStringLiteral("simulateFail"), true}}, &strErr));
+    REQUIRE(runner.start(&strErr));   // 20261015 ZJH 启动工位：此时应用会话覆盖
+    feed.feed(runner);   // 20261015 ZJH 相机开始取流，帧灌进工位队列
+    CHECK(runner.sessionApplyCountForTest() == 1);
+    size_t nSeen = 0;   // 20261015 ZJH 已收到的记录条数
+    const auto runOnce = [&]() -> bool {   // 20261015 ZJH 软触发一轮、等记录、交回这一轮判没判 OK
+        REQUIRE(runner.softTrigger());   // 20261015 ZJH 软触发一次
+        REQUIRE(waitCount(col, ++nSeen, 1500));   // 20261015 ZJH 等收集器多一条记录，最多 1.5 s
+        return col.at(nSeen - 1).bOk;   // 20261015 ZJH 返回最新这一轮的判定
+    };
+    for (int i = 0; i < 3; ++i) CHECK_FALSE(runOnce());   // 20261015 ZJH 三轮都按覆盖值跑（NG）
+    CHECK(runner.sessionApplyCountForTest() == 1);        // 20261015 ZJH 只应用了一次（不是每轮）
+    // 20261015 ZJH ③ 热更新同节点别的键：覆盖还在
+    REQUIRE(runner.setParam(strNode, QStringLiteral("delayMs"), 1, &strErr));   // 20261015 ZJH 运行中热改同节点的 delayMs
+    CHECK_FALSE(runOnce());   // 20261015 ZJH 仍判 NG：simulateFail 覆盖没被冲掉
+    // 20261015 ZJH ④ 请求的临时参数叠在会话之上：这一轮按请求（OK）；跑完回到会话值（NG），不是回到配方值
+    RunRequest req;   // 20261015 ZJH 一次带临时参数的运行请求
+    req.nReqId = 7;   // 20261015 ZJH 请求号（随便取，回复里对得上即可）
+    req.vecOverrides = {RunOverride{strNode, QStringLiteral("simulateFail"), false}};   // 20261015 ZJH 这一轮临时关掉 simulateFail
+    std::atomic<bool> bReplied{false};   // 20261015 ZJH 回复到了没有
+    std::atomic<bool> bReqOk{false};     // 20261015 ZJH 那一轮判没判 OK
+    // 20261015 ZJH 下请求：回复在工位线程里来，所以标志用 atomic
+    REQUIRE(runner.requestRun(req, [&bReplied, &bReqOk](const RunReply& r) {
+        bReqOk = r.outcome == RunOutcome::Done && r.rec.bOk;   // 20261015 ZJH 跑完了且判 OK 才算
+        bReplied = true;   // 20261015 ZJH 标记已回
+    }, &strErr));
+    for (int i = 0; i < 150 && !bReplied.load(); ++i) QThread::msleep(10);   // 20261015 ZJH 轮询等回复，最多约 1.5 s
+    // 20261015 ZJH 这段测：请求那一轮按临时参数判 OK，之后一轮回到会话值判 NG
+    REQUIRE(bReplied.load());
+    CHECK(bReqOk.load());
+    REQUIRE(waitCount(col, ++nSeen, 1500));   // 20261015 ZJH 请求那一轮照常发布
+    CHECK_FALSE(runOnce());
+    // 20261015 ZJH ⑤ 重启：照样带着（start 时再应用一次）
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    REQUIRE(runner.start(&strErr));   // 20261015 ZJH 再启动
+    CHECK(runner.sessionApplyCountForTest() == 2);
+    CHECK_FALSE(runOnce());
+    // 20261015 ZJH ⑥ 清掉：节点回到镜像值（OK）
+    REQUIRE(runner.setSessionOverrides({}, &strErr));   // 20261015 ZJH 空组 = 清掉会话覆盖
+    CHECK(runOnce());
+    CHECK(runner.sessionOverrides().isEmpty());
+    feed.cam.stopGrab();   // 20261015 ZJH 收尾：先停相机取流
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);   // 20261015 ZJH 再停工位，要求干净退出
+}
+// 20261015 ZJH Q13d 变异 S05 / S06：运行中才设的会话覆盖（新节点）由工位线程应用一次；运行中清掉按镜像恢复（不经重启回放那条路）
+TEST_CASE("Q13d review StationRunner: overrides set while running apply to their nodes and clearing them while running restores the recipe value") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261015 ZJH 模板算子要 HALCON
+    StationDef def = templateStation("工位S2", TriggerMode::Software);   // 20261015 ZJH 软触发的模板工位
+    StationRunner runner(def, templateRegistry(), 1);   // 20261015 ZJH 被测
+    Collector col;   // 20261015 ZJH 收记录
+    runner.setPublisher(col.publisher());
+    CamFeed feed(100.0, true);   // 20261015 ZJH 触发模式的模拟相机
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    const QString strNode = QStringLiteral("模板");   // 20261015 ZJH simulateFail = 真时判 NG
+    QString strErr;
+    REQUIRE(runner.start(&strErr));   // 20261015 ZJH 起的时候没有会话覆盖
+    feed.feed(runner);
+    size_t nSeen = 0;   // 20261015 ZJH 已收到几条
+    const auto runOnce = [&]() -> bool {   // 20261015 ZJH 软触发一轮，交回判定
+        REQUIRE(runner.softTrigger());
+        REQUIRE(waitCount(col, ++nSeen, 1500));
+        return col.at(nSeen - 1).bOk;
+    };
+    CHECK(runOnce());   // 20261015 ZJH 配方值：OK
+    REQUIRE(runner.setSessionOverrides({RunOverride{strNode, QStringLiteral("simulateFail"), true}}, &strErr));   // 20261015 ZJH 运行中设
+    CHECK_FALSE(runOnce());   // 20261015 ZJH S05：新会话的节点要应用（原来只按旧会话的节点应用）
+    REQUIRE(runner.setSessionOverrides({}, &strErr));   // 20261015 ZJH 运行中清掉
+    CHECK(runOnce());         // 20261015 ZJH S06：按镜像恢复（要记得此刻带着覆盖的是哪些节点）
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}

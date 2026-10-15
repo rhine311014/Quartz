@@ -11,8 +11,15 @@
 #include "SignalBridge.h"        // 20260903 ZJH 记录出口
 #include "SimCamera.h"           // 20261015 ZJH SimCameraConfig
 #include "SolutionAssembler.h"   // 20261015 ZJH 装配器
+#include "LineResults.h"         // 20261015 ZJH Q13d-T4：结果汇集器、结果区清单
+#include "SolutionInterface.h"   // 20261015 ZJH Q13d-T4：收齐开放参数（迭代参数对位）
+#include "StationRunner.h"       // 20261015 ZJH Q13d-T4：会话覆盖、软触发
+#include "AsmSlots.h"            // 20261015 ZJH Q13d-T4：记录工位的归属键
 
 #include <QCoreApplication>
+#include <QSet>
+#include <charconv>   // 20261015 ZJH Q13d 评审 A-M4：单精度最短十进制（std::to_chars）
+#include <cmath>
 
 namespace quartz::app {
 
@@ -111,15 +118,23 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
     }
     // 20260914 ZJH 记录**扇给两条链**：界面那条照旧，主从这条是新加的。
     // LinkAssembler 刻意不抢这个回调（见它的类注释 ②）——抢过来运行画面就没图了
-    if (bLinkActive) {
-        vision::RecordPublisher uiPublish = deps.pBridge ? deps.pBridge->publisher() : vision::RecordPublisher();   // 20261015 ZJH 用例不接界面时只扇主从
-        LinkAssembler* pLink = deps.pLink;
-        assembler.setPublisher([uiPublish, pLink](const vision::RunRecord& rec) {
+    // 20261015 ZJH Q13d-T4：第三条链——结果汇集器（作业的结果、PLC 结果区）。同主从那条：每次装配重挂，重装之后不丢
+    if (bLinkActive || deps.pResultHub) {
+        vision::RecordPublisher uiPublish = deps.pBridge ? deps.pBridge->publisher() : vision::RecordPublisher();   // 20261015 ZJH 用例不接界面时只扇别的
+        LinkAssembler* pLink = bLinkActive ? deps.pLink : nullptr;   // 20261015 ZJH 没有主从时不扇
+        vision::LineResultHub* pHub = deps.pResultHub;               // 20261015 ZJH Q13d-T4：没接时为空
+        assembler.setPublisher([uiPublish, pLink, pHub](const vision::RunRecord& rec) {   // 20261015 ZJH 一条记录按值捕获的三条链依次扇出
             if (uiPublish) uiPublish(rec);
-            pLink->onRecord(rec);
+            if (pLink) pLink->onRecord(rec);   // 20261015 ZJH 有主从链路才交给主从
+            if (pHub) pHub->onRecord(rec);   // 20261015 ZJH 工位线程上：汇集器锁内归并、锁外交收件人（不阻塞）
         });
     } else if (deps.pBridge) {
         assembler.setPublisher(deps.pBridge->publisher());
+    }
+    // 20261015 ZJH Q13d-T4：结果区清单（全方案本机工位、核对没问题的开放结果）——装配完设一次，开放标记改了经装配器的监听再算
+    if (deps.pResultHub) {   // 20261015 ZJH 接了汇集器才算清单、挂监听
+        lineRefreshResultLayout(deps);   // 20261015 ZJH 装配完当场算一次结果区清单
+        assembler.setExposesListener([deps] { lineRefreshResultLayout(deps); });   // 20261015 ZJH 按值捕依赖（全是借用指针）
     }
     // 20260905 ZJH S2-b Task 3：相机链路变化（掉线进入重连/重连恢复）转发给告警桥。装配器只认回调，不认识
     // alarmBridge 是谁——组合根负责把两层粘起来，两层互相都不认识对方的类型。窗口订阅 alarmBridge 的信号槽接线在 main() 里，
@@ -226,6 +241,203 @@ void lineRelease(const LineStepDeps& deps) {
     if (deps.pSa) deps.pSa->releaseAll();
 }
 
+// ---------------------------------------------------------------------------
+// 20261015 ZJH Q13d-T4 单次运行、迭代参数、结果区清单
+// ---------------------------------------------------------------------------
+
+QStringList lineJobStations(const LineStepDeps& deps) {
+    if (!deps.pSa || !deps.pSol) return {};   // 20261015 ZJH 没接全：没有
+    QSet<QString> setDriven;   // 20261015 ZJH 由别的引擎驱动的工位
+    if (deps.pAsm) {   // 20261015 ZJH 接了装配工位引擎才有拍照位置工位
+        for (const QString& s : deps.pAsm->positionStations()) setDriven.insert(s);   // 20261015 ZJH 装配工位的拍照位置工位
+    }
+    QStringList lst;   // 20261015 ZJH 出结果的工位
+    for (const QString& strName : deps.pSa->stationNames()) {   // 20261015 ZJH 装配器里的本机工位（远程的不在这里）
+        const vision::StationDef* pDef = deps.pSol->station(strName);   // 20261015 ZJH 定义
+        if (!pDef) continue;                                            // 20261015 ZJH 方案里没了（不会：装配器按方案建的）
+        if (vision::isAssemblyStation(*pDef)) continue;                 // 20261015 ZJH 装配工位（节拍器来源，PLC / 机器人命令驱动）
+        if (pDef->extra.contains(QLatin1String(assembly::kRecordOwnerKey))) continue;   // 20261015 ZJH 记录工位（跟着拍照位置）
+        if (setDriven.contains(strName)) continue;                      // 20261015 ZJH 拍照位置工位
+        if (deps.pAlign && deps.pAlign->usesStation(strName)) continue; // 20261015 ZJH 对位位置工位
+        lst << strName;   // 20261015 ZJH 收下
+    }
+    return lst;   // 20261015 ZJH 交回
+}
+
+// 20261015 ZJH 单次运行起：只起装配器，再把软触发 / 硬触发同步的参与工位全部上膛、按触发源各戳一次
+bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, QString* pErr) {
+    if (!deps.pSa || !deps.pSol) {   // 20261015 ZJH 装配器或方案没接：起不了
+        if (pErr) *pErr = QStringLiteral("产线步骤没接全（装配器 / 方案）");   // i18n: skip（组合根接线错）
+        return false;   // 20261015 ZJH 失败（原因已写）
+    }
+    SolutionAssembler& assembler = *deps.pSa;   // 20261015 ZJH 装配器
+    QString strStepErr;                          // 20261015 ZJH 一步的原因
+    // 20261015 ZJH 只起装配器：相机、工位线程、方案通道（装配工位的 PLC 轮询与机器人监听、对位、主从链路都不起——单次运行不用它们，
+    // 它们驱动的工位也不参与）。拆工位钩子在 stopAll 里照常收
+    if (!assembler.startAll(&strStepErr)) {   // 20261015 ZJH 起装配器（相机、工位线程、方案通道）失败
+        QZ_LOGE("main", QStringLiteral("single start: %1").arg(strStepErr));   // 20261015 ZJH 记错误日志
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);   // 20261015 ZJH 给调用方的原因
+        return false;   // 20261015 ZJH startAll 失败自己回滚
+    }
+    // 20261015 ZJH 软触发 / 硬触发同步的参与工位由作业戳；连续 / 硬触发 / IO 的等各自的帧。
+    // Q13d 评审 B-I1（设计 R2「同一台相机只戳一次」）：先全部上膛、再按触发源只戳一次——一帧经扇出进每个已上膛工位的队列。
+    // 原来逐个工位 softTrigger：共用相机多曝光几张，同一根同步线连打脉冲时第二个撞最小间隔被拒、整单进出错态
+    QVector<vision::StationRunner*> vecArmed;   // 20261015 ZJH 上过膛的（按参与顺序）
+    QStringList lstArmedNames;                  // 20261015 ZJH 与 vecArmed 同序的工位名（报错点名用）
+    QStringList lstFireKeys;                    // 20261015 ZJH 与 vecArmed 同序的触发源键（空 = 不用戳：多帧采集工位由工作线程自己按步拍）
+    for (const QString& strName : lstStations) {   // 20261015 ZJH 第一轮：逐个参与工位上膛、算出触发源
+        const vision::StationDef* pDef = deps.pSol->station(strName);   // 20261015 ZJH 定义
+        vision::StationRunner* pRunner = assembler.runner(strName);      // 20261015 ZJH 运行实例
+        if (!pDef || !pRunner) continue;   // 20261015 ZJH 不会：参与工位来自装配器
+        if (pDef->trigger != vision::TriggerMode::Software && pDef->trigger != vision::TriggerMode::HwSync) continue;   // 20261015 ZJH 不由作业戳
+        if (!pRunner->armTrigger(0)) {   // 20261015 ZJH 上不了膛（工位刚起来不该忙）：整条回滚
+            assembler.stopAll();   // 20261015 ZJH 回滚到停着
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "单次运行：工位「%1」触发不出去").arg(strName);   // 20261015 ZJH 点名上不了膛的工位
+            return false;   // 20261015 ZJH 失败（原因已写）
+        }
+        QString strKey;   // 20261015 ZJH 触发源：工位的触发函数戳的是什么（同 SolutionAssembler::build 装的触发函数）
+        if (!pDef->vecCaptureSteps.isEmpty()) {   // 20261015 ZJH 有采集序列（多帧采集）
+            strKey.clear();   // 20261015 ZJH 多帧采集：上膛即登记了一组，工作线程按步改参、触发、收帧——不用戳
+        } else if (pDef->trigger == vision::TriggerMode::HwSync) {   // 20261015 ZJH 硬触发同步：按同步设备 + 线号认源
+            strKey = QStringLiteral("sync:%1/%2").arg(pDef->strSyncDevice).arg(pDef->nSyncLine);   // 20261015 ZJH 同一根同步线一个脉冲触发线上全部相机
+        } else if (!pDef->lstCameras.isEmpty()) {   // 20261015 ZJH 软触发且有相机：按第一台相机认源
+            strKey = QStringLiteral("cam:%1").arg(pDef->lstCameras.first());   // 20261015 ZJH 软触发戳工位的第一台相机
+        } else {
+            strKey = QStringLiteral("station:%1").arg(strName);   // 20261015 ZJH 文件 / 文件夹来源：各工位自己的节拍器，各戳各的
+        }
+        vecArmed.push_back(pRunner);   // 20261015 ZJH 记下
+        lstArmedNames << strName;   // 20261015 ZJH 同序记工位名
+        lstFireKeys << strKey;      // 20261015 ZJH 同序记触发源键
+    }
+    QSet<QString> setFired;   // 20261015 ZJH 已经戳过的触发源
+    for (int i = 0; i < vecArmed.size(); ++i) {   // 20261015 ZJH 全部上膛之后再戳：先戳后上膛的工位会把扇出来的帧当陈帧丢掉
+        const QString& strKey = lstFireKeys[i];   // 20261015 ZJH 这个工位的触发源
+        if (strKey.isEmpty() || setFired.contains(strKey)) continue;   // 20261015 ZJH 不用戳 / 这一源已经戳过（一帧扇给它）
+        setFired.insert(strKey);   // 20261015 ZJH 记下（戳失败也不再换别的工位重戳：整条回滚）
+        if (!vecArmed[i]->fireTrigger()) {   // 20261015 ZJH 戳不出去（相机拒绝 / 同步线打不出）：整条回滚
+            assembler.stopAll();   // 20261015 ZJH 回滚到停着
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "单次运行：工位「%1」触发不出去").arg(lstArmedNames[i]);   // 20261015 ZJH 点名戳不出去的工位
+            return false;   // 20261015 ZJH 失败（原因已写）
+        }
+    }
+    return true;   // 20261015 ZJH 起了、戳了
+}
+
+// 20261015 ZJH 单次运行停：只停装配器
+void lineSingleStop(const LineStepDeps& deps) {
+    if (deps.pSa) deps.pSa->stopAll();   // 20261015 ZJH 停装配器（没有失败这一说；拆工位钩子照常）
+}
+
+namespace {   // 20261015 ZJH 本文件内部用的辅助函数
+// 20261015 ZJH 迭代参数的值换成参数要的类型（按开放类型）；范围在调用方按规格核
+QVariant iterValueFor(const vision::LineIterParam& p) {
+    switch (p.eType) {   // 20261015 ZJH 按开放类型分支转换
+        case vision::ExposeType::Bool:   return QVariant(p.value.toBool());     // 20261015 ZJH 布尔
+        case vision::ExposeType::Int:   // 20261015 ZJH 与 DInt 同走整数
+        case vision::ExposeType::DInt:   return QVariant(p.value.toInt());      // 20261015 ZJH 整数
+        case vision::ExposeType::Real:   return QVariant(iterRealValue(p.value.toFloat()));   // 20261015 ZJH 浮点（参数是 double；Q13d 评审 A-M4：按最短十进制转）
+        case vision::ExposeType::String: return QVariant(p.value.toString());   // 20261015 ZJH 文字
+    }
+    return p.value;   // 20261015 ZJH 兜底
+}
+}   // namespace
+
+// 20261015 ZJH 单精度按最短十进制写法读成 double，避免加宽带出的尾数误差
+double iterRealValue(float f) {
+    char buf[32] = {};   // 20261015 ZJH 最短十进制写法（单精度最多 9 位有效数字 + 指数，32 字节足够）
+    const auto res = std::to_chars(buf, buf + sizeof(buf) - 1, f);   // 20261015 ZJH 不给精度 = 能原样读回这个单精度的最短写法
+    if (res.ec != std::errc()) return static_cast<double>(f);         // 20261015 ZJH 写不出（不会）：退回直接加宽
+    return QByteArray(buf, static_cast<int>(res.ptr - buf)).toDouble();   // 20261015 ZJH 按十进制读回 double（0.3f → "0.3" → 0.3）
+}
+
+// 20261015 ZJH 迭代参数整组核对后设成各工位的会话覆盖；有一项不过就全部清掉
+bool lineSetIterParams(const LineStepDeps& deps, const QVector<vision::LineIterParam>& vecIter, QString* pWhy) {
+    if (!deps.pSa || !deps.pSol) return vecIter.isEmpty();   // 20261015 ZJH 没接全：空组算成，有参数算没用上
+    SolutionAssembler& assembler = *deps.pSa;   // 20261015 ZJH 装配器
+    const auto clearAll = [&assembler] {   // 20261015 ZJH 全部工位的会话覆盖清掉
+        for (const QString& strName : assembler.stationNames()) {   // 20261015 ZJH 遍历装配器里的全部工位
+            if (vision::StationRunner* p = assembler.runner(strName)) p->setSessionOverrides({}, nullptr);   // 20261015 ZJH 设空组 = 清掉覆盖
+        }
+    };
+    const auto fail = [&](const QString& strWhy) {   // 20261015 ZJH 整组不用：清掉、说原因
+        clearAll();   // 20261015 ZJH 先把各工位已设的覆盖清掉
+        if (pWhy) *pWhy = strWhy;   // 20261015 ZJH 写回原因
+        return false;   // 20261015 ZJH 失败
+    };
+    QHash<QString, QVector<vision::RunOverride>> mapByStation;   // 20261015 ZJH 工位 → 它的会话覆盖
+    if (!vecIter.isEmpty()) {   // 20261015 ZJH 有迭代参数才对位核对；空组直接走下面全部清掉
+        const QVector<vision::ExposeItem> vecAll = vision::collectExposes(*deps.pSol);   // 20261015 ZJH 全方案开放项
+        // 20261015 ZJH Q13d 评审 A-M5：核对有问题的开放项（手改文件、删节点再撤销留下的撞位）——同结果区（R7）的口径，迭代参数也不往上落
+        QHash<int, QString> mapBad;   // 20261015 ZJH 有问题的项的下标 → 第一条原因
+        for (const vision::ExposeProblem& pr : vision::checkExposes(*deps.pSol, vecAll, &assembler.registry())) {   // 20261015 ZJH 逐条核对问题
+            if (!mapBad.contains(pr.nIndex)) mapBad.insert(pr.nIndex, pr.strWhy);   // 20261015 ZJH 只留第一条原因
+        }
+        for (const vision::LineIterParam& p : vecIter) {   // 20261015 ZJH 逐项对位
+            const vision::ExposeItem* pItem = nullptr;   // 20261015 ZJH 对上的开放参数
+            int nItem = -1;                               // 20261015 ZJH 它在全方案开放项里的下标
+            int nMatches = 0;                             // 20261015 ZJH 同「参数 × 类型 × 位号」的有几项（撞位 > 1）
+            for (int i = 0; i < vecAll.size(); ++i) {   // 20261015 ZJH 扫全方案开放项，数对上的有几项
+                const vision::ExposeItem& it = vecAll[i];   // 20261015 ZJH 这一项
+                if (it.eKind != vision::ExposeKind::Param || it.eType != p.eType || it.nSlot != p.nSlot) continue;   // 20261015 ZJH 参数 × 类型 × 位号
+                if (++nMatches == 1) {   // 20261015 ZJH 第一个对上的
+                    pItem = &it;   // 20261015 ZJH 记下这一项
+                    nItem = i;     // 20261015 ZJH 记下它的下标（查核对问题用）
+                }
+            }
+            const QString strTag = QStringLiteral("%1#%2").arg(vision::exposeTypeName(p.eType)).arg(p.nSlot);   // i18n: skip（类型#位号）
+            if (p.eType == vision::ExposeType::String && !p.value.isValid())   // 20261015 ZJH Q13d 评审 A-M9：解码时认出不是合法 UTF-8（先于对位：坏值本身就不能用）
+                return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1 不是合法的 UTF-8 文字").arg(strTag));   // 20261015 ZJH 整组拒、点名坏值
+            // 20261015 ZJH NaN / 无穷：不是能用的值（Q13d 变异 P11：先于对位——坏值本身就不能用，同 UTF-8；原来在对上参数之后，夹具没有浮点参数时照不到）
+            if (p.eType == vision::ExposeType::Real && !std::isfinite(p.value.toDouble()))
+                return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1 不是有效的数").arg(strTag));   // 20261015 ZJH 整组拒、点名
+            if (!pItem) return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1 没有对应的开放参数").arg(strTag));   // 20261015 ZJH 对不上任何开放参数：整组拒
+            if (nMatches > 1)   // 20261015 ZJH 撞位（核对可能只标后加的那一项，第一个对上的不一定带问题）：落在哪一项说不准，整组拒、点名
+                return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1 对应的开放参数「%2」有问题：%3")
+                                .arg(strTag, pItem->strName, QCoreApplication::translate("quartz::app::main", "有 %1 项开放参数撞在这个位号上").arg(nMatches)));   // 20261015 ZJH 原因里写撞了几项
+            if (mapBad.contains(nItem))   // 20261015 ZJH 对上的那一项核对有别的问题：整组拒、点名
+                return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1 对应的开放参数「%2」有问题：%3").arg(strTag, pItem->strName, mapBad.value(nItem)));   // 20261015 ZJH 原因取核对的第一条
+            if (!assembler.runner(pItem->strStation))   // 20261015 ZJH 远程工位 / 没装配的工位：改不了
+                return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1（%2）所在的工位「%3」不在本机运行").arg(strTag, pItem->strName, pItem->strStation));   // 20261015 ZJH 点名所在工位
+            const vision::StationDef* pDef = deps.pSol->station(pItem->strStation);   // 20261015 ZJH 工位定义
+            const vision::FlowNode* pNode = pDef ? pDef->flow.node(pItem->strNode) : nullptr;   // 20261015 ZJH 节点
+            if (!pNode) return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1（%2）的节点不在了").arg(strTag, pItem->strName));   // 20261015 ZJH 节点被删了：整组拒
+            const QVariant v = iterValueFor(p);   // 20261015 ZJH 换成参数的类型
+            // 20261015 ZJH 范围：按参数规格核，超了就拒（不钳：照 MERLIC 要无损；ParamSet::validate 是钳位，不能靠它）
+            for (const abi::ParamSpec& sp : assembler.registry().paramSpecs(pNode->strType)) {
+                if (sp.strKey != pItem->strRef) continue;   // 20261015 ZJH 找这个键
+                const bool bNum = p.eType == vision::ExposeType::Int || p.eType == vision::ExposeType::DInt || p.eType == vision::ExposeType::Real;   // 20261015 ZJH 数值类才核范围
+                const double d = v.toDouble();   // 20261015 ZJH 值
+                if (bNum && ((sp.varMin.isValid() && d < sp.varMin.toDouble()) || (sp.varMax.isValid() && d > sp.varMax.toDouble()))) {   // 20261015 ZJH 数值低于下限或高于上限（没设的边不核）
+                    // 20261015 ZJH 超范围：整组拒，原因里带值和上下限
+                    return fail(QCoreApplication::translate("quartz::app::main", "迭代参数 %1（%2）= %3 超出范围 %4–%5")
+                                    .arg(strTag, pItem->strName, v.toString(), sp.varMin.toString(), sp.varMax.toString()));
+                }
+            }
+            mapByStation[pItem->strStation].push_back(vision::RunOverride{pItem->strNode, pItem->strRef, v});   // 20261015 ZJH 记进这个工位的一组
+        }
+    }
+    // 20261015 ZJH 各工位设上（没有的工位清掉）；运行器还会再核一次（规格、被钳）——有一个不过就全部清掉、整组不用
+    for (const QString& strName : assembler.stationNames()) {
+        vision::StationRunner* pRunner = assembler.runner(strName);   // 20261015 ZJH 运行实例
+        if (!pRunner) continue;   // 20261015 ZJH 没有运行实例的跳过
+        QString strErr;   // 20261015 ZJH 不过的原因
+        if (!pRunner->setSessionOverrides(mapByStation.value(strName), &strErr)) return fail(strErr);   // 20261015 ZJH 设这个工位的一组（没有的给空组 = 清掉）；不过就全清、交回原因
+    }
+    return true;   // 20261015 ZJH 设上了
+}
+
+// 20261015 ZJH 重算结果区清单交给汇集器，有问题被去掉的项打警告并点名
+void lineRefreshResultLayout(const LineStepDeps& deps) {
+    if (!deps.pResultHub || !deps.pSa || !deps.pSol) return;   // 20261015 ZJH 没接汇集器
+    QStringList lstDropped;   // 20261015 ZJH 去掉的项与原因
+    deps.pResultHub->setLayout(vision::resultLayoutOf(*deps.pSol, deps.pSa->registry(), &lstDropped));   // 20261015 ZJH 换清单
+    if (lstDropped.isEmpty()) return;   // 20261015 ZJH 都没问题
+    // 20261015 ZJH Q13c 评审 B-Q1 留下的：有问题的开放结果不进结果区（PLC 读不到），点名
+    const QString strWhy = QCoreApplication::translate("quartz::app::main", "这些开放结果有问题，不进 PLC 结果区：%1").arg(lstDropped.join(QCoreApplication::translate("quartz::app::main", "；")));
+    QZ_LOGW("main", strWhy);   // 20261015 ZJH 记警告日志
+    if (deps.fnWarn) deps.fnWarn(strWhy);   // 20261015 ZJH 接了报警台账就报一条警告
+}
+
 vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfter) {
     switch (ePath) {
         case ReassemblePath::ApplyTopology:
@@ -256,6 +468,11 @@ vision::LineSteps makeLineSteps(const LineStepDeps& deps) {
     };
     steps.fnBeforeStart = deps.fnBeforeStart;       // 20261015 ZJH 编辑器欠的重装（可空）
     steps.fnAfterAssemble = deps.fnAfterAssemble;   // 20261015 ZJH 编辑器欠的重装作废（可空）
+    // 20261015 ZJH Q13d-T4：单次运行与迭代参数
+    steps.fnJobStations = [deps] { return lineJobStations(deps); };   // 20261015 ZJH 出结果的工位清单
+    steps.fnSingleStart = [deps](const QStringList& lstStations, QString* pErr) { return lineSingleStart(deps, lstStations, pErr); };   // 20261015 ZJH 单次运行起
+    steps.fnSingleStop = [deps] { lineSingleStop(deps); };   // 20261015 ZJH 单次运行停
+    steps.fnSetIterParams = [deps](const QVector<vision::LineIterParam>& vecIter, QString* pWhy) { return lineSetIterParams(deps, vecIter, pWhy); };   // 20261015 ZJH 迭代参数设成会话覆盖
     return steps;
 }
 

@@ -336,7 +336,8 @@ private slots:
     // 20261015 ZJH Q13a 评审 B-M6 / A-M9：按发出去的那条命令说失败（启动 / 停止 / 复位），不再按「原来在不在跑」猜
     void onLineCommandDone(vision::LineCommand eCmd, const vision::LineResult& res);
     // 20261015 ZJH Q13a 评审 B-I2：产线由停转跑 / 由跑转停（不论谁发起：顶栏、菜单、PLC、换型、重装）——停了清告警与判定块、起了标离线相机
-    void onLineRunningChanged(bool bRunning);
+    // 20261015 ZJH Q13d-T7：bKeepVerdict = 单次运行做完回就绪——判定块留着这一单的结果（不换成「已停止」）
+    void onLineRunningChanged(bool bRunning, bool bKeepVerdict = false);
     // 20261015 ZJH Q13a 评审 B-C1 / A-I5：界面此刻能不能换型（受控没接管、忙、停机都不能）；不能时 *pWhy 写原因
     bool lineAllowsRecipeSwitch(QString* pWhy) const;
     // 20261015 ZJH Q13a-T5：点了运行态 chip——弹产线菜单（接管 / 交还 PLC / 复位 / 停机）
@@ -631,6 +632,7 @@ private:
     std::function<LineControlInfo()> m_fnLineCtlInfo;   // 20261015 ZJH Q13a-T5 产线控制服务的情况（可空）
     bool                           m_bAppBusyByLine = false;   // 20261015 ZJH Q13a-T3 AppMode 的忙是不是产线运行时（优雅停止在等）置的
     bool                           m_bLineWasRunning = false;  // 20261015 ZJH Q13a 评审 B-I2 上一次刷新时产线在不在跑（判转变）
+    bool                           m_bLineWasSingle = false;   // 20261015 ZJH Q13d-T7 上一次刷新时是不是单次运行（单次做完回就绪不清判定块）
     // 20260905 ZJH S2-b Task 4：统计源（setStatsProvider 注入）。空 = 没人给窗口统计能力，onCameraLinkChanged
     // 此时查不到 cameraStations 映射，直接跳过告警标红（同 m_fnStart 一套"三个/一个都为空则功能不可用"的纪律）
     std::function<vision::RuntimeStats()> m_fnStats;

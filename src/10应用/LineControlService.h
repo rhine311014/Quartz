@@ -32,6 +32,11 @@ struct LineControlConfig {
     int                 nHeartbeatMs = 500; // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
     // 20261015 ZJH Q13a 评审 B-M3：不拦启用、但现场该知道的事（拼错 / 认不得的键、类型不对用了缺省、被钳过的周期、心跳比轮询还快、缺 enabled）——组合根写进日志
     QStringList         lstWarnings;
+    // 20261015 ZJH Q13d-T6（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §3）：
+    // singleJobTimeoutMs：单次运行最多等多久（1000–600000，缺省 10000；不启用控制块时也读，界面「运行一次」同样按它）
+    int                 nSingleJobTimeoutMs = 10000;
+    // 20261015 ZJH results / iterParams：结果区与迭代参数区每类型预留几个、结果模式、出队容量与超时（单帧字数在起服务时按通道填）
+    vision::LineResultOptions results;
 };
 
 // 20261015 ZJH 解析一段配置；坏配置写原因返回假（键名带上，现场好找）
@@ -65,11 +70,17 @@ public:
     // 抢串口时两边都只会静默重连，现场看不出原因。没起（没启用）时不核。组合根接成装配前的检查（开机、换型、重装都过）
     bool checkCommConflict(const QJsonObject& solutionComm, QString* pErr) const;
     vision::LineControlBlock* blockForTest() { return m_pBlock.get(); }   // 20261015 ZJH 只给用例
+    // 20261015 ZJH Q13d-T6：结果汇集器（借用；start 之前设）——起来时把控制块的收件箱挂上去、按它的清单核结果区预留够不够
+    void setResultHub(vision::LineResultHub* pHub) { m_pHub = pHub; }
+    // 20261015 ZJH Q13d 评审 B-I2：全方案的开放项（组合根按方案现取）——起来时、清单换过时按它核迭代参数区预留够不够（只看参数）。空 = 不核
+    void setExposesFn(std::function<QVector<vision::ExposeItem>()> fn) { m_fnExposes = std::move(fn); }
 
 signals:
     // 20261015 ZJH Q13a 评审 B-I6：读写断开连续超过 3 s（PLC 掉线、网线、配置的地址不通）——组合根记一条报警；恢复时撤
     void linkLost(const QString& strWhy);
     void linkRestored();
+    // 20261015 ZJH Q13d-T6：有开放结果的位号超出结果区预留（PLC 读不到）——组合根进报警台账；清单变了重核，同一份只报一次
+    void resultAreaShort(const QString& strWhy);
 
 private:
     QPointer<vision::LineRuntime>              m_pRuntime;    // 20261015 ZJH 产线运行时（借用）
@@ -84,6 +95,11 @@ private:
     QElapsedTimer                              m_downClock;              // 20261015 ZJH 从什么时候开始断（单调时钟；无效 = 通着）
     bool                                       m_bLostReported = false;  // 20261015 ZJH 已经报过断线
     void onLinkTick();                                                    // 20261015 ZJH 断线监视一拍
+    // ---- 20261015 ZJH Q13d-T6 ----
+    vision::LineResultHub*                     m_pHub = nullptr;          // 20261015 ZJH 结果汇集器（借用）
+    std::function<QVector<vision::ExposeItem>()> m_fnExposes;             // 20261015 ZJH Q13d 评审 B-I2：全方案开放项（核迭代参数区预留）
+    QString                                    m_strShortReported;        // 20261015 ZJH 上一次报过的「预留不够」（同一份不重报）
+    void checkResultReserve();                                            // 20261015 ZJH 按汇集器的清单核结果区预留
 };
 
 }   // namespace quartz::app

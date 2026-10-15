@@ -7,8 +7,74 @@
 #include <QThread>
 
 #include <algorithm>
+#include <deque>
 
 namespace quartz::vision {
+
+// 20261015 ZJH Q13d-T5：结果收件箱（汇集器在工位线程上投、轮询线程取）。出队模式：有界 FIFO，满了丢最旧、丢弃数加 1；
+// 自由运行：只留最新一条（中间来得太快的被覆盖，丢弃数不计——照 MERLIC）。最近结果号两种模式都记
+class LineControlBlock::ResultQueue : public LineResultInbox {
+public:
+    ResultQueue(bool bDequeue, int nCapacity) : m_bDequeue(bDequeue), m_nCapacity(std::max(1, nCapacity)) {}   // 20261015 ZJH 容量至少 1
+    // 20261015 ZJH 收一条结果（汇集器持着它自己的锁调，这里只拿本箱的短锁、不回调）
+    void deliver(const LineResultRecord& rec) override {
+        QMutexLocker lock(&m_mutex);     // 20261015 ZJH 与轮询线程互斥
+        // 20261015 ZJH Q13d 评审 A-I1 兜底：号比已收过的小 = 投递乱了序（汇集器已改成锁内投，这里再挡一层）——最近结果号不倒退
+        const bool bOlder = m_nLastId != 0 && rec.nResultId < m_nLastId;
+        if (!bOlder) m_nLastId = rec.nResultId;   // 20261015 ZJH 最近结果号
+        if (!m_bDequeue) {               // 20261015 ZJH 自由运行：只留最新
+            if (bOlder) return;          // 20261015 ZJH 更旧的不盖掉更新的
+            m_optLatest = rec;           // 20261015 ZJH 盖掉还没写的那条，只留最新
+            return;                      // 20261015 ZJH 自由运行到此为止
+        }
+        m_deque.push_back(rec);   // 20261015 ZJH 出队模式：进队
+        while (static_cast<int>(m_deque.size()) > m_nCapacity) {   // 20261015 ZJH 满了：丢最旧（也就是下一条该出队的）
+            m_deque.pop_front();   // 20261015 ZJH 丢队头（最旧）
+            ++m_nDropped;          // 20261015 ZJH 丢弃数加 1（报给 PLC）
+        }
+    }
+    bool popOldest(LineResultRecord* pOut) {   // 20261015 ZJH 出队模式：取最旧的一条（没有返回假）
+        QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与工位线程的 deliver 互斥
+        if (m_deque.empty()) return false;   // 20261015 ZJH 队空：没得取
+        *pOut = std::move(m_deque.front());  // 20261015 ZJH 队头移给调用方
+        m_deque.pop_front();                 // 20261015 ZJH 出队
+        return true;                         // 20261015 ZJH 取到了
+    }
+    void pushFront(const LineResultRecord& rec) {   // 20261015 ZJH Q13d 评审 A-I3：出队写不进结果区、放弃时放回队头（下一次出队还是它；满了丢最旧照常计数）
+        QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与工位线程的 deliver 互斥
+        m_deque.push_front(rec);       // 20261015 ZJH 放回队头
+        while (static_cast<int>(m_deque.size()) > m_nCapacity) {   // 20261015 ZJH 放回后超容量：丢最旧（就是它自己——它本来就是最旧的）
+            m_deque.pop_front();   // 20261015 ZJH 丢队头
+            ++m_nDropped;          // 20261015 ZJH 丢弃数加 1
+        }
+    }
+    bool takeLatest(LineResultRecord* pOut) {   // 20261015 ZJH 自由运行：取最新一条（取走；没有新的返回假）
+        QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与工位线程的 deliver 互斥
+        if (!m_optLatest) return false;      // 20261015 ZJH 没有新来的
+        *pOut = std::move(*m_optLatest);     // 20261015 ZJH 移给调用方
+        m_optLatest.reset();                 // 20261015 ZJH 取走后清空（下一条新的才会再有）
+        return true;                         // 20261015 ZJH 取到了
+    }
+    void restoreLatest(const LineResultRecord& rec) {   // 20261015 ZJH 自由运行：没写成的放回去（这期间没来新的才放）
+        QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与工位线程的 deliver 互斥
+        if (!m_optLatest) m_optLatest = rec;   // 20261015 ZJH 期间来了更新的一条就不放回（它会接着写）
+    }
+    void snapshot(quint32* pLastId, quint32* pDropped, int* pQueued) const {   // 20261015 ZJH 状态块要的三个数
+        QMutexLocker lock(&m_mutex);   // 20261015 ZJH 三个数同一把锁里读，彼此一致
+        *pLastId = m_nLastId;          // 20261015 ZJH 最近结果号
+        *pDropped = m_nDropped;        // 20261015 ZJH 丢弃数
+        *pQueued = static_cast<int>(m_deque.size());   // 20261015 ZJH 队里还有几条
+    }
+
+private:
+    mutable QMutex m_mutex;                       // 20261015 ZJH 护下面全部
+    bool           m_bDequeue;                    // 20261015 ZJH 出队模式
+    int            m_nCapacity;                   // 20261015 ZJH 队列容量
+    std::deque<LineResultRecord> m_deque;         // 20261015 ZJH 出队模式的队列
+    std::optional<LineResultRecord> m_optLatest;  // 20261015 ZJH 自由运行的最新一条（还没写）
+    quint32        m_nLastId = 0;                 // 20261015 ZJH 最近结果号
+    quint32        m_nDropped = 0;                // 20261015 ZJH 丢弃数
+};
 
 namespace {
 
@@ -37,14 +103,136 @@ LineControlBlock::LineControlBlock(align::IBvWordIo* pIo, int nBase, int nPollMs
       m_nBase(nBase),
       m_nPollMs(std::clamp(nPollMs, 5, 1000)),            // 20261015 ZJH 轮询周期钳到 [5, 1000] ms
       m_nHeartbeatMs(std::clamp(nHeartbeatMs, 100, 10000)),   // 20261015 ZJH 心跳周期钳到 [100, 10000] ms
-      m_fnExecute(std::move(fnExecute)) {}
+      m_fnExecute(std::move(fnExecute)),   // 20261015 ZJH 命令执行器（接管所有权）
+      m_pQueue(std::make_shared<ResultQueue>(true, 10)) {}   // 20261015 ZJH Q13d-T5：缺省出队模式、容量 10（setResultOptions 换）
 
 LineControlBlock::~LineControlBlock() {
     stop();   // 20261015 ZJH 线程不能带着悬空的 this 跑
 }
 
 int LineControlBlock::requestWords() {
-    return std::max(lcbmap::kReadWords, lcbmap::kWriteWords);   // 20261015 ZJH 一次读 4 个、一次写 12 个
+    return std::max(lcbmap::kReadWords, lcbmap::kWriteWords);   // 20261015 ZJH 一次读 4 个、一次写 20 个（结果区、迭代参数区按通道上限分笔）
+}
+
+// 20261015 ZJH Q13d-T5：换结果区配置，并按新模式 / 容量重建收件箱
+void LineControlBlock::setResultOptions(const LineResultOptions& opt) {
+    m_opt = opt;   // 20261015 ZJH start 之前设（轮询线程还没起）
+    m_pQueue = std::make_shared<ResultQueue>(opt.bDequeue, opt.nCapacity);   // 20261015 ZJH 换一个收件箱（组合根之后再挂到汇集器上）
+}
+
+// 20261015 ZJH Q13d-T5：交出收件箱给组合根挂到汇集器
+std::shared_ptr<LineResultInbox> LineControlBlock::resultInbox() const {
+    return m_pQueue;   // 20261015 ZJH 交出共享指针（汇集器弱持有）
+}
+
+// 20261015 ZJH Q13d-T5：按通道单帧上限分笔写一串字（结果区用）
+bool LineControlBlock::writeWordsChunked(int nAddr, const QVector<quint16>& vecWords) {
+    const int nChunk = m_opt.nMaxWordsPerRequest > 0 ? m_opt.nMaxWordsPerRequest : 120;   // 20261015 ZJH 一笔几个字（没给按 Modbus 的量级）
+    for (int nOff = 0; nOff < vecWords.size(); nOff += nChunk) {   // 20261015 ZJH 一笔一笔写
+        const QVector<quint16> part = vecWords.mid(nOff, nChunk);   // 20261015 ZJH 这一笔
+        align::BvIoError eErr = align::BvIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
+        QString strMsg;                                   // 20261015 ZJH 通道报的错误文字（记日志用）
+        if (!m_pIo->writeWords(nAddr + nOff, part, &eErr, &strMsg)) {   // 20261015 ZJH 失败：记区读写失败、交回假
+            noteAreaIo(false, strMsg);   // 20261015 ZJH 记一次区读写失败（限频写日志）
+            return false;                // 20261015 ZJH 后面几笔不再写
+        }
+    }
+    noteAreaIo(true);   // 20261015 ZJH 成了：复位日志限频
+    return true;   // 20261015 ZJH 全写出去了
+}
+
+// 20261015 ZJH Q13d-T5：按通道单帧上限分笔读一串字（迭代参数区用）
+bool LineControlBlock::readWordsChunked(int nAddr, int nCount, QVector<quint16>* pOut) {
+    const int nChunk = m_opt.nMaxWordsPerRequest > 0 ? m_opt.nMaxWordsPerRequest : 120;   // 20261015 ZJH 一笔几个字
+    pOut->clear();   // 20261015 ZJH 从空开始接
+    for (int nOff = 0; nOff < nCount; nOff += nChunk) {   // 20261015 ZJH 一笔一笔读
+        const int n = std::min(nChunk, nCount - nOff);    // 20261015 ZJH 这一笔几个
+        QVector<quint16> part;                            // 20261015 ZJH 这一笔读回的字
+        align::BvIoError eErr = align::BvIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
+        QString strMsg;                                   // 20261015 ZJH 通道报的错误文字（记日志用）
+        if (!m_pIo->readWords(nAddr + nOff, n, &part, &eErr, &strMsg) || part.size() < n) {   // 20261015 ZJH 失败或少了
+            noteAreaIo(false, strMsg);   // 20261015 ZJH 记一次区读写失败（限频写日志）
+            return false;                // 20261015 ZJH 读不齐就整体算失败
+        }
+        *pOut += part;   // 20261015 ZJH 接上
+    }
+    noteAreaIo(true);   // 20261015 ZJH 成了：复位日志限频
+    return true;   // 20261015 ZJH 读齐了
+}
+
+// 20261015 ZJH Q13d 评审 A-I3：记区读写成败；连续失败只记第一条日志
+void LineControlBlock::noteAreaIo(bool bOk, const QString& strMsg) {
+    if (bOk) {   // 20261015 ZJH 这次成了
+        m_bAreaFailLogged = false;   // 20261015 ZJH 成了一次：下一串失败再记
+        return;                      // 20261015 ZJH 成功不记日志
+    }
+    if (m_bAreaFailLogged) return;   // 20261015 ZJH 这一串已经记过：不刷屏（20 ms 一拍就是每秒 50 条）
+    m_bAreaFailLogged = true;        // 20261015 ZJH 标记这一串已记
+    // 20261015 ZJH 写一条告警：带基址、整块跨度与通道报的原因
+    QZ_LOGW("产线控制块", QStringLiteral("结果区 / 迭代参数区读写失败（基址 %1，跨度 %2 个字；区尾可能超出 PLC 的寄存器范围）：%3")
+                            .arg(m_nBase).arg(m_opt.layout.span()).arg(strMsg));   // i18n: skip（日志）
+}
+
+// 20261015 ZJH Q13d 评审 A-I3：迭代参数区连续读不到多久就放弃
+int LineControlBlock::areaGiveUpMs() const {
+    return std::max(1000, 3 * m_nPollMs);   // 20261015 ZJH 至少重来两三拍，又不至于让 PLC 等太久
+}
+
+// 20261015 ZJH Q13d-T5：把一条结果写进结果区
+bool LineControlBlock::writeResultArea(const LineResultRecord& rec) {
+    const QVector<quint16> vec = m_opt.layout.encodeResult(rec);   // 20261015 ZJH 编码
+    const int nArea = m_nBase + LineControlLayout::kResultArea;    // 20261015 ZJH 结果区起点
+    // 20261015 ZJH 先写值段、最后写记录头：PLC 看到结果号变了时值已就位（分笔写时中途读到的也只是旧记录头 + 部分新值）
+    if (vec.size() > LineControlLayout::kHeaderWords && !writeWordsChunked(nArea + LineControlLayout::kHeaderWords, vec.mid(LineControlLayout::kHeaderWords))) return false;
+    return writeWordsChunked(nArea, vec.mid(0, LineControlLayout::kHeaderWords));   // 20261015 ZJH 记录头
+}
+
+// 20261015 ZJH Q13d-T5：命令做完了，进「已完成」等 PLC 清 Req
+void LineControlBlock::finishDone(int nReq) {
+    m_phase = Phase::Done;   // 20261015 ZJH 已完成
+    if (nReq == 0) {         // 20261015 ZJH PLC 早就清了 Req：同一拍收尾
+        m_nAck = 0;              // 20261015 ZJH 回显清 0
+        m_phase = Phase::Idle;   // 20261015 ZJH 直接回空闲
+    }
+}
+
+// 20261015 ZJH Q13d-T5：结果出队推进一拍（取最旧的写进结果区，或队空等到超时报警告）
+void LineControlBlock::stepDequeue(int nReq) {
+    // 20261015 ZJH 等的期间 PLC 改了命令码 = 违反握手，不理（记一次）
+    if (nReq != 0 && nReq != m_nAck && !m_bViolationLogged) {
+        QZ_LOGW("产线控制块", QStringLiteral("结果出队还在等，PLC 又写了 %1（违反握手）：不理").arg(nReq));   // 20261015 ZJH 记一条违反握手的告警
+        m_bViolationLogged = true;   // 20261015 ZJH 这条命令只记一次
+    }
+    if (!m_optDequeued) {   // 20261015 ZJH 手上没有：从队里取最旧的
+        LineResultRecord rec;   // 20261015 ZJH 接出队的那一条
+        if (m_pQueue->popOldest(&rec)) m_optDequeued = std::move(rec);   // 20261015 ZJH 取到了就拿在手上（写成之前不丢）
+    }
+    if (m_optDequeued) {   // 20261015 ZJH 有一条：写进结果区
+        if (!writeResultArea(*m_optDequeued)) {   // 20261015 ZJH 写失败：留着，下一拍重写（不丢）
+            // 20261015 ZJH Q13d 评审 A-I3：一直写不进时出队超时同样管——到点放回队头（下一次出队还是它）、报 0x2801、命令完成；
+            // 原来永远停在出队相，PLC 之后发什么都不理
+            if (m_dequeueClock.elapsed() >= m_opt.nDequeueTimeoutMs) {   // 20261015 ZJH 写了一整个出队超时还没写成：放弃这次出队
+                m_pQueue->pushFront(*m_optDequeued);   // 20261015 ZJH 放回队头，下次出队还是它
+                m_optDequeued.reset();                 // 20261015 ZJH 手上清空
+                {   // 20261015 ZJH 错误队列归 m_mutex，锁只罩这一句
+                    QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与界面线程读状态互斥
+                    pushErrorLocked(linecode::kAreaIoFailed, static_cast<int>(LineCommand::DequeueResult));   // 20261015 ZJH 报 0x2801（区读写失败），原因 = 出队命令
+                }
+                finishDone(nReq);   // 20261015 ZJH 命令按完成收尾，PLC 可以发下一条
+            }
+            return;   // 20261015 ZJH 没到超时：保持出队相，下一拍重写
+        }
+        m_optDequeued.reset();   // 20261015 ZJH 写成了
+        finishDone(nReq);        // 20261015 ZJH 命令完成
+        return;                  // 20261015 ZJH 这一拍出队做完
+    }
+    if (m_dequeueClock.elapsed() >= m_opt.nDequeueTimeoutMs) {   // 20261015 ZJH 队空等到超时：回警告，结果区不动
+        {   // 20261015 ZJH 错误队列归 m_mutex，锁只罩这一句
+            QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与界面线程读状态互斥
+            pushErrorLocked(linecode::kNoResult, static_cast<int>(LineCommand::DequeueResult));   // 20261015 ZJH 报 0x4409（没有结果），原因 = 出队命令
+        }
+        finishDone(nReq);   // 20261015 ZJH 命令按完成收尾
+    }
 }
 
 bool LineControlBlock::start(QString* pErr) {
@@ -161,7 +349,7 @@ void LineControlBlock::setLink(bool bOk, const QString& strMsg) {
 }
 
 QVector<quint16> LineControlBlock::composeBlock(int nAck, int nState, quint16 nBits, quint16 nHeartbeat) {
-    QVector<quint16> vec(lcbmap::kWriteWords, 0);   // 20261015 ZJH B+10..21
+    QVector<quint16> vec(lcbmap::kWriteWords, 0);   // 20261015 ZJH B+10..29（Q13d 起 20 个字）
     ErrItem shown;                                   // 20261015 ZJH 显示的错误
     LineStatusSnapshot st;                           // 20261015 ZJH 配方号
     {
@@ -179,6 +367,16 @@ QVector<quint16> LineControlBlock::composeBlock(int nAck, int nState, quint16 nB
     vec[lcbmap::kVersion - b] = lcbmap::kBlockVersion;
     putI32(&vec, lcbmap::kRecipeNo - b, st.nRecipeNo);
     putI32(&vec, lcbmap::kRecipeCount - b, st.nRecipeCount);
+    // 20261015 ZJH Q13d：作业号、最近结果号、丢弃数、队列条数
+    quint32 nLastId = 0;     // 20261015 ZJH 收件箱里最近的结果号
+    quint32 nDropped = 0;    // 20261015 ZJH 丢弃数
+    int nQueued = 0;         // 20261015 ZJH 队列条数
+    m_pQueue->snapshot(&nLastId, &nDropped, &nQueued);   // 20261015 ZJH 从收件箱一次取齐三个数
+    putI32(&vec, lcbmap::kJobId - b, static_cast<qint32>(st.nRunningJobId));   // 20261015 ZJH 运行中作业号（2 个字）
+    // 20261015 ZJH 出队模式：最新出的结果（PLC 据此知道有新结果、该发出队）；自由运行：结果区里那一条（写成了才变——先变的话 PLC 会读到旧值）
+    putI32(&vec, lcbmap::kLastResultId - b, static_cast<qint32>(m_opt.bDequeue ? nLastId : m_nLastWrittenId));   // 20261015 ZJH 最近结果号（按模式二选一）
+    putI32(&vec, lcbmap::kDropped - b, static_cast<qint32>(nDropped));   // 20261015 ZJH 丢弃数（2 个字）
+    vec[lcbmap::kQueued - b] = static_cast<quint16>(std::min(nQueued, 65535));   // 20261015 ZJH 队列条数（1 个字，封顶 65535）
     return vec;   // 20261015 ZJH 交回
 }
 
@@ -245,7 +443,10 @@ void LineControlBlock::pollOnce() {
         return;
     }
     case Phase::Idle: {
-        if (nReq == 0) break;   // 20261015 ZJH 没有命令
+        if (nReq == 0) {   // 20261015 ZJH 没有命令
+            m_iterFailClock.invalidate();   // 20261015 ZJH Q13d 评审 A-I3：PLC 放弃了这条（清了 Req）：读迭代参数区失败的计时作废，下一条从头算
+            break;   // 20261015 ZJH 空闲这一拍没事可做
+        }
         // 20261015 ZJH Q13a 评审疑点 Q1：断开之后恢复的第一次读就看到非 0 命令——分不清是断开期间新写的、还是 PLC 重启后保持型寄存器里
         // 留着的旧命令；照起控制块第一拍的口径不执行：回显、报遗留命令、等清 0
         if (bJustRecovered) {
@@ -260,6 +461,30 @@ void LineControlBlock::pollOnce() {
             m_phase = Phase::Done;
             break;
         }
+        // 20261015 ZJH Q13d-T5（设计 R10）：启动 / 单次运行先读一次迭代参数区（PLC 先写参数、再下命令）；读不到这一拍作废（不回显），下一拍重来
+        LineCommand ePre = LineCommand::None;   // 20261015 ZJH 先认一下是不是 4 / 5
+        if (lineCommandFromCode(nReq, &ePre) && (ePre == LineCommand::StartSingleJob || ePre == LineCommand::StartContinuous) && m_opt.layout.iterSpan() > 0) {   // 20261015 ZJH 是启动类命令且配了迭代参数区：先读区
+            QVector<quint16> vecIter;   // 20261015 ZJH 迭代参数区的字
+            if (!readWordsChunked(m_nBase + m_opt.layout.iterBase(), m_opt.layout.iterSpan(), &vecIter)) {   // 20261015 ZJH 分笔读整个迭代参数区；失败走下面的重来 / 放弃
+                // 20261015 ZJH Q13d 评审 A-I3：读不到——这一拍不回显、不执行，但状态块与心跳照写（原来整拍 return，PLC 会判视觉掉线）
+                if (!m_iterFailClock.isValid()) m_iterFailClock.start();   // 20261015 ZJH 这一串失败从现在起算
+                if (m_iterFailClock.elapsed() < areaGiveUpMs()) break;     // 20261015 ZJH 还没到放弃的时候：下一拍重来
+                // 20261015 ZJH 一直读不到：照常回显、命令不执行（不照配方值硬跑——PLC 会以为临时参数生效了），报 0x2801、原因 = 这条命令
+                m_iterFailClock.invalidate();   // 20261015 ZJH 放弃了：计时作废，下一条命令从头算
+                m_nAck = nReq;                  // 20261015 ZJH 回显这条命令（告诉 PLC 收到了）
+                {   // 20261015 ZJH 错误队列归 m_mutex，锁只罩这一句
+                    QMutexLocker lock(&m_mutex);   // 20261015 ZJH 与界面线程读状态互斥
+                    pushErrorLocked(linecode::kAreaIoFailed, nReq);   // 20261015 ZJH 报 0x2801，原因 = 这条命令
+                }
+                writeBlock(true);               // 20261015 ZJH 立即写状态块（回显 + 错误码）
+                m_bViolationLogged = false;     // 20261015 ZJH 新命令：违反握手的日志限频复位
+                m_phase = Phase::Done;          // 20261015 ZJH 进「已完成」，等 PLC 清 Req
+                break;                          // 20261015 ZJH 命令不交给执行器
+            }
+            m_iterFailClock.invalidate();                        // 20261015 ZJH 读成了：这一串失败作废
+            args.bIterRead = true;                               // 20261015 ZJH 读了
+            args.vecIter = m_opt.layout.decodeIter(vecIter);     // 20261015 ZJH 使用位为 1 的
+        }
         // 20261015 ZJH 新命令：先回显（随状态块一起写），照 MERLIC「回显 = 已收到、开始执行」。
         // Q13a 评审 A-C1：回显写失败也照常执行——主站写失败里有应答超时 / 校验错，帧可能已被 PLC 收下（PLC 看到回显、清了 Req，
         // 我们若不执行就成了「没执行却干净完成」：启动没起、停止没停）；真没送到时 PLC 还挂着 Req，下一拍重写回显就是正常握手
@@ -272,6 +497,19 @@ void LineControlBlock::pollOnce() {
             pushErrorLocked(linecode::kUnknownCommand, nReq);   // 20261015 ZJH 不认识：报错，等 PLC 清 0
             m_phase = Phase::Done;
             break;
+        }
+        if (eCmd == LineCommand::DequeueResult) {   // 20261015 ZJH Q13d-T5：结果出队由控制块自己做（同确认错误），不进运行时
+            if (!m_opt.bDequeue) {   // 20261015 ZJH 自由运行模式不用出队
+                QMutexLocker lock(&m_mutex);   // 20261015 ZJH 错误队列归锁
+                pushErrorLocked(linecode::kDequeueInFreeRun, nReq);   // 20261015 ZJH 报 0x2409（自由运行不用出队）
+                m_phase = Phase::Done;         // 20261015 ZJH 进「已完成」，等 PLC 清 Req
+                break;                         // 20261015 ZJH 结果区不动
+            }
+            m_phase = Phase::Dequeue;    // 20261015 ZJH 进出队相
+            m_dequeueClock.start();      // 20261015 ZJH 开始计时
+            m_optDequeued.reset();       // 20261015 ZJH 清手上的
+            stepDequeue(nReq);           // 20261015 ZJH 当拍就试一次（队里有就当拍写完）
+            break;                       // 20261015 ZJH 出队不交给执行器
         }
         if (eCmd == LineCommand::AcknowledgeError) {
             // 20261015 ZJH 确认错误：弹出队头，显示下一条；空了显示 1（照 MERLIC）
@@ -337,6 +575,9 @@ void LineControlBlock::pollOnce() {
         }
         break;
     }
+    case Phase::Dequeue:   // 20261015 ZJH 结果出队相：还在等结果或重写结果区
+        stepDequeue(nReq);   // 20261015 ZJH Q13d-T5：结果出队接着等 / 重写
+        break;               // 20261015 ZJH 出队这一拍做完
     case Phase::Done:
         // 20261015 ZJH 已完成：等 PLC 把 Req 清 0 再清回显（命令完成得比 PLC 清 Req 还快时照 MERLIC 等它，期间不重复执行）
         if (nReq == 0) {
@@ -347,6 +588,14 @@ void LineControlBlock::pollOnce() {
             m_bViolationLogged = true;
         }
         break;
+    }
+    // 20261015 ZJH Q13d-T5：自由运行——收件箱有新结果就写进结果区（写成了最近结果号才变；写失败放回去，下一拍再写）
+    if (!m_opt.bDequeue) {   // 20261015 ZJH 只有自由运行才每拍主动写结果区
+        LineResultRecord rec;   // 20261015 ZJH 接收件箱里最新的一条
+        if (m_pQueue->takeLatest(&rec)) {   // 20261015 ZJH 有新结果才写
+            if (writeResultArea(rec)) m_nLastWrittenId = rec.nResultId;   // 20261015 ZJH 写成了：状态块里的最近结果号跟着变
+            else m_pQueue->restoreLatest(rec);   // 20261015 ZJH 写失败：放回收件箱，下一拍再写
+        }
     }
     writeBlock(false);   // 20261015 ZJH 状态块有变化或心跳到点就写
 }

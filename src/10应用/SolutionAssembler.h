@@ -71,6 +71,8 @@ public:
     void setBeforeStartHook(std::function<void()> fn) { m_fnBeforeStart = std::move(fn); }
     // 20260927 ZJH ① 结果落库：包一层——每条记录先交落盘出口（setPersist 注入了的话，try/catch(...) 兜住），再交这里给的回调
     void setPublisher(vision::RecordPublisher fn);
+    // 20261015 ZJH Q13d-T4：开放标记改了（方案回调热换完运行器清单之后）再调这一个——组合根重算结果区清单。界面线程上调；空 = 不调
+    void setExposesListener(std::function<void()> fn) { m_fnExposesListener = std::move(fn); }
     // 20260927 ZJH ① 结果落库（设计 §1、修订 v2 R6–R10）：落盘出口由组合根注入（不拥有，必须比装配器活得久）。
     // 注入之后：build() 开头等它把写图队列清空、逐个工位与新建的相机告诉它（来源判定）、每台相机多配它要的在途块数，
     // setPublisher 包一层先交它。GUI 与无头都注入；宿主 DLL 不注入 ⇒ 不落盘，也就不背 Qt6Sql。build() 之前调
@@ -336,6 +338,7 @@ private:
     // 20261014 ZJH Q10c-T2：帧到达通知。取帧回调按值捕获这份 shared_ptr（不捕获 this），装配器析构后在途的回调照样摸得到它
     std::shared_ptr<FrameArrivalBoard>                           m_pArrivals = std::make_shared<FrameArrivalBoard>();
     std::function<void()>                                        m_fnBeforeStart;   // 20260927 ZJH ③ P2：真启动之前的钩子（试跑真发复位）
+    std::function<void()>                                        m_fnExposesListener;   // 20261015 ZJH Q13d-T4：开放标记改了之后（重算结果区清单）
     vision::ToolRegistry&                                        m_registry;
     // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。
     // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks

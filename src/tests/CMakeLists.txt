@@ -875,6 +875,10 @@ add_executable(quartz_tests
     TestLineControlService.cpp
     # 20261015 ZJH Q13a-T5 顶栏运行态 chip 与启停按钮的显示（纯函数）
     TestLineStateView.cpp
+    # 20261015 ZJH Q13d-T2 产线结果汇集器（单次归并、连续每条一结果、结果号、清单、收件人）
+    TestLineResults.cpp
+    # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区（布局、结果编码逐字、迭代参数解码、字符串）
+    TestLineControlLayout.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

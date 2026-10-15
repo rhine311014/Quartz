@@ -10300,6 +10300,22 @@
             <translation>Line control config: base must be an integer not less than 0</translation>
         </message>
         <message>
+            <source>产线控制配置：%1.%2 要是整数</source>
+            <translation>Line control config: %1.%2 must be an integer</translation>
+        </message>
+        <message>
+            <source>产线控制配置：results 要是对象</source>
+            <translation>Line control config: results must be an object</translation>
+        </message>
+        <message>
+            <source>产线控制配置：results.mode 只能是 dequeue / freeRun（写的是「%1」）</source>
+            <translation>Line control config: results.mode must be dequeue / freeRun (found "%1")</translation>
+        </message>
+        <message>
+            <source>产线控制配置：iterParams 要是对象</source>
+            <translation>Line control config: iterParams must be an object</translation>
+        </message>
+        <message>
             <source>产线控制配置读不了：%1</source>
             <translation>Cannot read the line control config: %1</translation>
         </message>
@@ -10350,6 +10366,18 @@
         <message>
             <source>方案的通道「%1」与产线控制块抢同一个监听端口 %2</source>
             <translation>The solution channel "%1" listens on the same port %2 as the line control block</translation>
+        </message>
+        <message>
+            <source>这些开放结果的位号超出 PLC 结果区的预留，PLC 读不到（改 line_control.json 的 results 后重启）：%1</source>
+            <translation>These exposed results have slots beyond the PLC result area reservation and cannot be read by the PLC (change results in line_control.json and restart): %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>这些开放参数的位号超出 PLC 迭代参数区的预留，PLC 写不到（改 line_control.json 的 iterParams 后重启）：%1</source>
+            <translation>These exposed parameters have slots beyond the PLC iteration area reservation and cannot be written by the PLC (change iterParams in line_control.json and restart): %1</translation>
         </message>
     </context>
     <context>
@@ -13566,6 +13594,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>节点 %1 的临时参数应用失败：%2</source>
             <translation>Failed to apply transient parameters of node %1: %2</translation>
         </message>
+        <message>
+            <source>节点 %1 的临时参数超出范围：%2</source>
+            <translation>Transient parameters of node %1 are out of range: %2</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
     </context>
     <context>
         <name>StorageConfig</name>
@@ -15639,6 +15675,46 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>对位引擎启动失败：%1</source>
             <translation>Alignment engine failed to start: %1</translation>
+        </message>
+        <message>
+            <source>单次运行：工位「%1」触发不出去</source>
+            <translation>Single job: station "%1" could not be triggered</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1 不是合法的 UTF-8 文字</source>
+            <translation>Iteration parameter %1 is not valid UTF-8 text</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1 不是有效的数</source>
+            <translation>Iteration parameter %1 is not a valid number</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1 没有对应的开放参数</source>
+            <translation>Iteration parameter %1 has no matching exposed parameter</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1 对应的开放参数「%2」有问题：%3</source>
+            <translation>Iteration parameter %1: its exposed parameter "%2" has a problem: %3</translation>
+        </message>
+        <message>
+            <source>有 %1 项开放参数撞在这个位号上</source>
+            <translation>%1 exposed parameters share this slot</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1（%2）所在的工位「%3」不在本机运行</source>
+            <translation>Iteration parameter %1 (%2): its station "%3" does not run on this machine</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1（%2）的节点不在了</source>
+            <translation>Iteration parameter %1 (%2): its node no longer exists</translation>
+        </message>
+        <message>
+            <source>迭代参数 %1（%2）= %3 超出范围 %4–%5</source>
+            <translation>Iteration parameter %1 (%2) = %3 is out of range %4–%5</translation>
+        </message>
+        <message>
+            <source>这些开放结果有问题，不进 PLC 结果区：%1</source>
+            <translation>These exposed results have problems and are left out of the PLC result area: %1</translation>
         </message>
         <message>
             <source>参数错误：%1</source>
@@ -29034,6 +29110,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>The current user has no "change parameters" permission</translation>
         </message>
         <message>
+            <source>单次运行中：等这一单做完再换型</source>
+            <translation>Single job running: switch recipes after it finishes</translation>
+        </message>
+        <message>
             <source>产线停机了：先复位再换型</source>
             <translation>The line is halted: reset before changing over</translation>
         </message>
@@ -29044,6 +29124,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>接管产线（期间 PLC 的启停、复位命令不执行）</source>
             <translation>Take over the line (PLC start, stop and reset commands are not executed meanwhile)</translation>
+        </message>
+        <message>
+            <source>运行一次（参与工位各出一条结果，做完回到就绪）</source>
+            <translation>Run once (each participating station yields one result, then back to Ready)</translation>
         </message>
         <message>
             <source>已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」</source>
@@ -33719,10 +33803,6 @@ Click → back to Live</translation>
             <translation>Command code 0 is not a command</translation>
         </message>
         <message>
-            <source>本版还不支持这条命令（%1）</source>
-            <translation>This version does not support the command yet (%1)</translation>
-        </message>
-        <message>
             <source>产线已经在运行</source>
             <translation>The line is already running</translation>
         </message>
@@ -33733,6 +33813,10 @@ Click → back to Live</translation>
         <message>
             <source>产线出错了，先复位（%1）</source>
             <translation>The line is in error, reset first (%1)</translation>
+        </message>
+        <message>
+            <source>停止中：等这一单做完</source>
+            <translation>Stopping: waiting for the single job to finish</translation>
         </message>
         <message>
             <source>产线在运行：先停线再准备配方</source>
@@ -33759,6 +33843,14 @@ Click → back to Live</translation>
             <translation>No recipe is prepared</translation>
         </message>
         <message>
+            <source>结果出队由产线控制块处理</source>
+            <translation>Result dequeueing is handled by the line control block</translation>
+        </message>
+        <message>
+            <source>单次运行能力没接上</source>
+            <translation>Single job is not wired up</translation>
+        </message>
+        <message>
             <source>配方已卸载：先准备配方（或复位）</source>
             <translation>Recipe unprepared: prepare a recipe first (or reset)</translation>
         </message>
@@ -33781,6 +33873,22 @@ Click → back to Live</translation>
         <message>
             <source>启动能力没接上</source>
             <translation>Start is not wired up</translation>
+        </message>
+        <message>
+            <source>迭代参数没用上，照配方值跑：%1</source>
+            <translation>Iteration parameters not applied, running with recipe values: %1</translation>
+        </message>
+        <message>
+            <source>没有能单次运行的工位（装配工位、拍照位置工位、对位位置工位由各自的引擎驱动，不参与单次运行）</source>
+            <translation>No station can run a single job (assembly, capture-position and alignment-position stations are driven by their own engines and do not take part in single jobs)</translation>
+        </message>
+        <message>
+            <source>单次运行超时：%1 ms 内有工位没出结果（结果记为失败）</source>
+            <translation>Single job timed out: some stations produced no result within %1 ms (result recorded as failed)</translation>
+        </message>
+        <message>
+            <source>迭代参数能力没接上</source>
+            <translation>Iteration parameters are not wired up</translation>
         </message>
         <message>
             <source>等了 %1 ms 动作还没做完：已中止并停线</source>
@@ -33841,6 +33949,14 @@ Click → back to Live</translation>
         <message>
             <source>重装中</source>
             <translation>Reassembling</translation>
+        </message>
+        <message>
+            <source>重装后迭代参数对不上新方案，已作废（照配方值跑）：%1</source>
+            <translation>After the rebuild the iteration parameters no longer match the solution and were discarded (running with recipe values): %1</translation>
+        </message>
+        <message>
+            <source>换型后迭代参数对不上新配方，已作废（照配方值跑）：%1</source>
+            <translation>After the recipe switch the iteration parameters no longer match the new recipe and were discarded (running with recipe values): %1</translation>
         </message>
         <message>
             <source>换型后装配失败：%1</source>

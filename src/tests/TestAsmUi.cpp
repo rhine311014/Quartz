@@ -100,6 +100,7 @@
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "LineRuntime.h"          // 20261015 ZJH Q13a-T5：产线运行时（场景 linectl）
+#include "LineResults.h"          // 20261015 ZJH Q13d-T7：结果汇集器（场景 linectl 的单次运行）
 #include "RecipeManager.h"        // 20261015 ZJH Q13b：场景 recipes（远程换型后下拉跟着变）
 #include <QAbstractButton>        // 20261015 ZJH Q13a-T5：点模态框上的按钮
 #include <QMenu>                  // 20261015 ZJH Q13a 评审：看产线菜单里各项可不可点
@@ -5466,6 +5467,29 @@ void inspectPopupLater(std::function<void(QMenu*)> fn, int nMs = 150) {
     });
 }
 
+// 20261015 ZJH Q13d-T7：过 nMs 毫秒在此刻弹着的菜单里选文字含 strText 的那一项（设为当前项、按回车：QMenu::exec 交回它）
+void choosePopupLater(const QString& strText, int nMs = 150) {
+    // 20261015 ZJH 延时到菜单弹出来之后再动（菜单 exec 期间本函数早已返回，靠定时器插进它的事件循环）
+    QTimer::singleShot(nMs, [strText] {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());   // 20261015 ZJH 此刻的弹出菜单
+        // 20261015 ZJH 没有弹出菜单：打一行提示就走（用例后面的 expect 会照出来）
+        if (!pMenu) {
+            std::printf("info no popup menu to choose from (%s)\n", qPrintable(strText));
+            return;   // 20261015 ZJH 无从可选
+        }
+        // 20261015 ZJH 逐项找文字含 strText 的那一项
+        for (QAction* pAct : pMenu->actions()) {
+            if (!pAct->text().contains(strText)) continue;   // 20261015 ZJH 不是它：看下一项
+            pMenu->setActiveAction(pAct);   // 20261015 ZJH 当前项
+            QKeyEvent ev(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261015 ZJH 合成一个回车按键
+            QApplication::sendEvent(pMenu, &ev);   // 20261015 ZJH 回车 = 选它
+            return;   // 20261015 ZJH 选中了，收工
+        }
+        std::printf("info popup menu has no %s\n", qPrintable(strText));   // 20261015 ZJH 菜单里没有这一项：打提示
+        pMenu->close();   // 20261015 ZJH 关掉菜单，别让 exec 一直挂着
+    });
+}
+
 // 20261015 ZJH 假产线步骤：起停只改一个布尔；启动可设失败
 struct LineCtlFake {
     bool bStarted = false;   // 20261015 ZJH 在跑
@@ -5488,6 +5512,10 @@ struct LineCtlFake {
         s.fnHasStations = [] { return true; };
         s.fnBusyAction = [this] { return strBusy; };
         s.fnQuiesce = [] {};
+        // 20261015 ZJH Q13d-T7：单次运行（一个参与工位「甲」；起停同上）
+        s.fnJobStations = [] { return QStringList{QStringLiteral("甲")}; };   // 20261015 ZJH 参与单次运行的工位只有「甲」
+        s.fnSingleStart = [this](const QStringList&, QString*) { bStarted = true; return true; };   // 20261015 ZJH 单次运行起：置在跑、总成功
+        s.fnSingleStop = [this] { bStarted = false; };   // 20261015 ZJH 单次运行停：清在跑
         return s;
     }
 };
@@ -5503,6 +5531,8 @@ int scenarioLineCtl() {
     auto* pFake = new LineCtlFake;          // 20261015 ZJH 假产线（不释放）
     auto* pRt = new qv::LineRuntime;        // 20261015 ZJH 产线运行时（不释放）
     pRt->setSteps(pFake->steps());
+    auto* pHub = new qv::LineResultHub;     // 20261015 ZJH Q13d-T7：结果汇集器（不释放）
+    pRt->setResultHub(pHub);   // 20261015 ZJH 挂上汇集器：参与工位出齐记录 → 运行时收尾回就绪
     auto* pAudit = new QStringList;         // 20261015 ZJH 记下的审计（「做了什么 → 到」，不释放）
     pRt->setAuditFn([pAudit](const QString&, const QString& w, const QString&, const QString& t) { pAudit->append(w + QStringLiteral(" -> ") + t); });
     expect(pRt->boot(false, nullptr), "runtime boots to ready");
@@ -5615,6 +5645,54 @@ int scenarioLineCtl() {
     pFake->strBusy.clear();
     pump(400);
     expect(pRt->state() == qv::LineState::Ready && !AppMode::instance().busy(), "the action finished: ready and no longer busy");
+    // ---- ④d Q13d-T7：chip 菜单「运行一次」→ 单次运行；结果到了回就绪，判定块留着这一单（不换成「已停止」）----
+    {
+        bool bSeen = false;      // 20261015 ZJH 菜单里有没有「运行一次」
+        bool bEnabled = false;   // 20261015 ZJH 可不可点
+        // 20261015 ZJH 就绪时：菜单弹出后看「运行一次」在不在、可不可点（只看不选，看完由 inspectPopupLater 关菜单）
+        inspectPopupLater([&bSeen, &bEnabled](QMenu* pMenu) {
+            if (!pMenu) return;   // 20261015 ZJH 没弹出菜单：两个标志保持 false
+            // 20261015 ZJH 逐项找「运行一次」
+            for (QAction* pAct : pMenu->actions()) {
+                if (!pAct->text().contains(QStringLiteral("运行一次"))) continue;   // 20261015 ZJH 不是它：看下一项
+                bSeen = true;   // 20261015 ZJH 找到了
+                bEnabled = pAct->isEnabled();   // 20261015 ZJH 记下可不可点
+            }
+        });
+        emit pBar->runChipClicked();   // 20261015 ZJH 点运行 chip 弹出菜单
+        pump(300);   // 20261015 ZJH 转事件循环，让定时器看菜单
+        expect(bSeen && bEnabled, "ready: the chip menu offers 'run once'");   // 20261015 ZJH 就绪时能点「运行一次」
+        choosePopupLater(QStringLiteral("运行一次"));   // 20261015 ZJH 这回菜单弹出后选「运行一次」
+        emit pBar->runChipClicked();   // 20261015 ZJH 再点 chip 弹菜单
+        pump(300);   // 20261015 ZJH 等选中、运行时进单次运行
+        expect(pRt->state() == qv::LineState::SingleExecution, "run once enters single execution", qv::lineStateName(pRt->state()));   // 20261015 ZJH 进了单次运行
+        if (pVerdict) pVerdict->setVerdict(VerdictBlock::Verdict::Ng, 3, 1000);   // 20261015 ZJH 这一单的结果上屏
+        bool bSeenRunning = false;      // 20261015 ZJH 单次运行中菜单里的「运行一次」
+        bool bEnabledRunning = true;    // 20261015 ZJH 单次运行中它可不可点（初值 true：要真读到灰掉才算过）
+        // 20261015 ZJH 单次运行中：再看一遍菜单里的「运行一次」
+        inspectPopupLater([&bSeenRunning, &bEnabledRunning](QMenu* pMenu) {
+            if (!pMenu) return;   // 20261015 ZJH 没弹出菜单：标志保持初值
+            // 20261015 ZJH 逐项找「运行一次」
+            for (QAction* pAct : pMenu->actions()) {
+                if (!pAct->text().contains(QStringLiteral("运行一次"))) continue;   // 20261015 ZJH 不是它：看下一项
+                bSeenRunning = true;   // 20261015 ZJH 找到了
+                bEnabledRunning = pAct->isEnabled();   // 20261015 ZJH 记下可不可点
+            }
+        });
+        emit pBar->runChipClicked();   // 20261015 ZJH 点 chip 弹菜单
+        pump(300);   // 20261015 ZJH 让定时器看菜单
+        expect(bSeenRunning && !bEnabledRunning, "during the job 'run once' is greyed");   // 20261015 ZJH 作业在跑时「运行一次」灰掉
+        qv::RunRecord rec;   // 20261015 ZJH 参与工位出记录 → 汇集器说齐了
+        rec.strStation = QStringLiteral("甲");   // 20261015 ZJH 来自参与工位「甲」
+        rec.bHasFrame = true;   // 20261015 ZJH 有图（算作出了记录）
+        rec.bOk = false;   // 20261015 ZJH 判定 NG（同上屏的结果）
+        pHub->onRecord(rec);   // 20261015 ZJH 交给汇集器：参与工位齐了 → 运行时收尾
+        pump(300);   // 20261015 ZJH 等收尾回就绪、界面刷新
+        // 20261015 ZJH 回就绪；判定块留着这一单（不变空闲）；窗口没被撑宽
+        expect(pRt->state() == qv::LineState::Ready, "the job finished: back to ready", qv::lineStateName(pRt->state()));
+        expect(pVerdict && !pVerdict->isIdle(), "the verdict block keeps the job's result");
+        expect(pRig->pWin->width() == nWidth0, "run once did not widen the window");
+    }
     // ---- ⑤ 出错 → 复位 ----
     pRt->setRemoteControlled(false);
     pFake->bStartOk = false;

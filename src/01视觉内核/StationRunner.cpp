@@ -99,6 +99,26 @@ bool StationRunner::start(QString* pErr) {
         m_vecPending.clear();
         m_nParamAppliedSeq.store(m_nParamQueuedSeq);   // 20261007 ZJH P2 收口 M2：清掉的那些已随镜像回放进新实例，算应用过
     }
+    // 20261015 ZJH Q13d-T1：会话覆盖（PLC 迭代参数）在镜像重建之后应用到新实例——重启不丢；先应用的话 applyParams 会把临时值写回节点快照、混进镜像
+    {
+        QStringList lstSessionNodes;   // 20261015 ZJH 会话覆盖涉及的节点（按首次出现）
+        QHash<QString, abi::ParamSet> mapSessionSets;   // 20261015 ZJH 节点 → 镜像 ⊕ 会话
+        {
+            QMutexLocker locker(&m_mutex);   // 20261015 ZJH 会话与镜像归 m_mutex
+            for (const RunOverride& ov : m_vecSession) {   // 20261015 ZJH 逐条记节点
+                if (!lstSessionNodes.contains(ov.strNode)) lstSessionNodes << ov.strNode;   // 20261015 ZJH 每个节点一份
+            }
+            for (const QString& strNode : lstSessionNodes) mapSessionSets.insert(strNode, effectiveParamsLocked(strNode));   // 20261015 ZJH 合并好的整套值
+            m_bSessionDirty = false;   // 20261015 ZJH 这里就应用了，工位线程不用再应用一遍
+        }
+        for (const QString& strNode : lstSessionNodes) {   // 20261015 ZJH 逐个节点应用到新实例
+            QString strSessErr;   // 20261015 ZJH 应用失败原因
+            if (!FlowEngine::applyParams(*pFlow, strNode, mapSessionSets.value(strNode), &strSessErr))   // 20261015 ZJH 把合并好的整套值应用到新流程实例；失败只记日志
+                QZ_LOGW("StationRunner", QStringLiteral("%1 重启时会话覆盖 %2 应用失败：%3").arg(m_def.strName, strNode, strSessErr));   // 20261015 ZJH 设的时候核过，这里失败只可能是算子自己的问题
+            m_nSessionApplies.fetch_add(1);   // 20261015 ZJH 计一次（用例看）
+        }
+        m_lstSessionApplied = lstSessionNodes;   // 20261015 ZJH 线程还没起：调用线程写
+    }
     m_pFlow = std::move(pFlow);
     m_bStop.store(false);
     m_bWaitingFrame.store(false);
@@ -218,6 +238,16 @@ QVector<ExposeItem> StationRunner::exposedResults() const {
 }
 
 bool StationRunner::softTrigger(quint64 nPartNo) {
+    return armImpl(nPartNo, true);   // 20261015 ZJH Q13d 评审 B-I1：上膛并戳（实现与 armTrigger 共用）
+}
+
+// 20261015 ZJH Q13d：只上膛不戳（单次运行时多个工位先都上膛，再统一戳）
+bool StationRunner::armTrigger(quint64 nPartNo) {
+    return armImpl(nPartNo, false);   // 20261015 ZJH Q13d 评审 B-I1：只上膛（由调用方按触发源统一 fireTrigger）
+}
+
+// 20261015 ZJH Q13d：上膛的共用实现；bFire 为真时上膛后顺手戳一下（softTrigger），为假只上膛（armTrigger）
+bool StationRunner::armImpl(quint64 nPartNo, bool bFire) {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
     // 20260929 ZJH M9 C6b：Io 同 Software（等外部按一下），见 waitsForTrigger
     if (m_bPoisoned.load() || !m_bRunning.load() || !waitsForTrigger(m_def.trigger)) return false;
@@ -239,6 +269,7 @@ bool StationRunner::softTrigger(quint64 nPartNo) {
     // 20260929 ZJH M9 C6c：多帧采集工位——触发只登记「要跑一组」（截止、件号、等帧位上面都写好了），不直接戳相机：
     // 整组的改参 / 触发 / 收帧在工作线程上按步走（runCaptureSequence）
     if (!m_def.vecCaptureSteps.isEmpty()) return true;
+    if (!bFire) return true;   // 20261015 ZJH Q13d 评审 B-I1：只上膛——戳由调用方做
     if (fn && !fn()) {
         QMutexLocker reqLock(&m_reqMutex);   // 20261011 ZJH Q2d 评审 A-C1：回滚也在请求锁里（与认领 / 判超时互斥）
         m_bWaitingFrame.store(false);        // 20261011 ZJH 触发没发出去：放掉等帧位
@@ -338,8 +369,15 @@ void StationRunner::applyPendingParams() {
     // 20261007 ZJH 按入队顺序逐份应用
     for (const PendingParams& pend : vecPending) {
         QString strErr;   // 20261007 ZJH 应用失败的原因
+        abi::ParamSet params = pend.params;   // 20261015 ZJH Q13d-T1：入队的是镜像（纯配方值）——盖上会话覆盖再应用，热更新别的键不冲掉 PLC 的临时值
+        {
+            QMutexLocker locker(&m_mutex);   // 20261015 ZJH 会话归 m_mutex
+            for (const RunOverride& ov : m_vecSession) {   // 20261015 ZJH 这个节点的覆盖键盖上
+                if (ov.strNode == pend.strNode) params.set(ov.strKey, ov.value);   // 20261015 ZJH 只盖本节点的
+            }
+        }
         // 20261007 ZJH 应用到流程实例（校验 / 重训在里面）；失败只记日志，这一份不生效
-        if (!FlowEngine::applyParams(*m_pFlow, pend.strNode, pend.params, &strErr)) {
+        if (!FlowEngine::applyParams(*m_pFlow, pend.strNode, params, &strErr)) {   // 20261015 ZJH Q13d：应用的是盖过会话覆盖的那份 params
             QZ_LOGE("StationRunner", QStringLiteral("%1 applyParams %2: %3").arg(m_def.strName, pend.strNode, strErr));
             // 20261007 ZJH P2 收口 M2：记下哪一份没应用成（品种动作的回执据此回失败，不把「没生效」当成同步好了）
             QMutexLocker locker(&m_mutex);   // 20261007 ZJH 失败记录与查询同一把锁
@@ -352,6 +390,7 @@ void StationRunner::applyPendingParams() {
 
 void StationRunner::loopOnce() {
     applyPendingParams();
+    applySessionIfDirty();   // 20261015 ZJH Q13d-T1：会话覆盖换过就应用一次（改参之后：两者都以「镜像 ⊕ 会话」为底）
     const bool bSoftware = waitsForTrigger(m_def.trigger);   // 20260929 ZJH M9 C6b：Io 同软触发——没触发不取帧、带超时
     // 20260903 ZJH 没触发就不取帧；小睡让出 CPU
     // 20261013 ZJH Q10a-T5b（裁定 Q10a-R9）：小睡改成「等上膛」——上膛 / 停机当场叫醒，最多睡 5 ms（照旧回事件循环看停止、应用改参）。
@@ -772,7 +811,7 @@ bool StationRunner::requestRun(const RunRequest& req, RunReplyFn fnReply, QStrin
         QHash<QString, abi::ParamSet> mapSets;   // 20261005 ZJH 节点名 → 镜像值 + 覆盖键
         // 20261005 ZJH 按节点合并：镜像值打底、覆盖键盖上
         for (const RunOverride& ov : req.vecOverrides) {
-            if (!mapSets.contains(ov.strNode)) mapSets.insert(ov.strNode, m_mapParamMirror.value(ov.strNode, m_def.flow.node(ov.strNode)->params));   // 20261005 ZJH 第一次见这个节点：取镜像
+            if (!mapSets.contains(ov.strNode)) mapSets.insert(ov.strNode, effectiveParamsLocked(ov.strNode));   // 20261005 ZJH 第一次见这个节点：取镜像（20261015 ZJH Q13d-T1：⊕ 会话覆盖）
             mapSets[ov.strNode].set(ov.strKey, ov.value);   // 20261005 ZJH 盖上这一条
         }
         // 20261005 ZJH ParamSet::validate 是纯计算，锁内跑无死锁风险（同 setParam）
@@ -874,8 +913,7 @@ bool StationRunner::applyOverrides(const QVector<RunOverride>& vecOverrides, QSt
         for (const RunOverride& ov : vecOverrides) {
             // 20261005 ZJH 第一次见这个节点：镜像打底、记顺序
             if (!mapSets.contains(ov.strNode)) {
-                const FlowNode* pNode = m_def.flow.node(ov.strNode);   // 20261005 ZJH requestRun 已核过节点在；防御性兜底给空值集
-                mapSets.insert(ov.strNode, m_mapParamMirror.value(ov.strNode, pNode ? pNode->params : abi::ParamSet{}));   // 20261005 ZJH 镜像值
+                mapSets.insert(ov.strNode, effectiveParamsLocked(ov.strNode));   // 20261005 ZJH 镜像值（20261015 ZJH Q13d-T1：⊕ 会话覆盖；节点不在时给空值集）
                 lstNodes << ov.strNode;   // 20261005 ZJH 记顺序
             }
             mapSets[ov.strNode].set(ov.strKey, ov.value);   // 20261005 ZJH 盖上这一条
@@ -894,14 +932,94 @@ bool StationRunner::applyOverrides(const QVector<RunOverride>& vecOverrides, QSt
     return true;   // 20261005 ZJH 全部应用上了
 }
 
+// 20261015 ZJH Q13d-T1：镜像 ⊕ 会话覆盖（调用方持 m_mutex）。镜像里没有时取节点的方案值；节点不在给空值集
+abi::ParamSet StationRunner::effectiveParamsLocked(const QString& strNode) const {
+    const FlowNode* pNode = m_def.flow.node(strNode);   // 20261015 ZJH 节点定义（m_def 构造后只读）
+    abi::ParamSet params = m_mapParamMirror.value(strNode, pNode ? pNode->params : abi::ParamSet{});   // 20261015 ZJH 镜像（纯配方值 + 热更新）
+    for (const RunOverride& ov : m_vecSession) {   // 20261015 ZJH 盖上这个节点的会话覆盖
+        if (ov.strNode == strNode) params.set(ov.strKey, ov.value);   // 20261015 ZJH 只盖本节点的
+    }
+    return params;   // 20261015 ZJH 交回
+}
+
+// 20261015 ZJH Q13d-T1：设会话覆盖——调用线程同步核（节点、键、合并后过规格且不被钳），过了锁内换、置「待应用」
+bool StationRunner::setSessionOverrides(const QVector<RunOverride>& vecOverrides, QString* pErr) {
+    if (m_bPoisoned.load()) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "工位已被强制终止，需重启进程"); return false; }   // 20261015 ZJH 中毒不取锁
+    QHash<QString, QVector<abi::ParamSpec>> mapSpecs;   // 20261015 ZJH 节点名 → 它的参数规格（注册表自带锁，锁外取）
+    for (const RunOverride& ov : vecOverrides) {   // 20261015 ZJH 逐条核节点与键
+        const FlowNode* pNode = m_def.flow.node(ov.strNode);   // 20261015 ZJH m_def 构造后只读
+        if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点不存在：%1").arg(ov.strNode); return false; }   // 20261015 ZJH 节点不在：拒
+        if (!mapSpecs.contains(ov.strNode)) mapSpecs.insert(ov.strNode, m_registry.paramSpecs(pNode->strType));   // 20261015 ZJH 每个节点只查一次
+        bool bKnownKey = false;   // 20261015 ZJH 这个键是不是该类型声明过的
+        for (const abi::ParamSpec& sp : mapSpecs.value(ov.strNode)) bKnownKey = bKnownKey || sp.strKey == ov.strKey;   // 20261015 ZJH 在规格表里找键
+        if (!bKnownKey) { if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 没有参数 %2").arg(ov.strNode, ov.strKey); return false; }   // 20261015 ZJH 键不在：拒
+    }
+    QMutexLocker locker(&m_mutex);   // 20261015 ZJH 镜像与会话归 m_mutex；核与换在同一把锁里（核的底数就是要换上去的那一刻的镜像）
+    QHash<QString, abi::ParamSet> mapSets;   // 20261015 ZJH 节点名 → 镜像 + 新覆盖（不带旧会话：整组替换）
+    for (const RunOverride& ov : vecOverrides) {   // 20261015 ZJH 按节点合并
+        if (!mapSets.contains(ov.strNode)) mapSets.insert(ov.strNode, m_mapParamMirror.value(ov.strNode, m_def.flow.node(ov.strNode)->params));   // 20261015 ZJH 第一次见这个节点：镜像打底
+        mapSets[ov.strNode].set(ov.strKey, ov.value);   // 20261015 ZJH 盖上这一条
+    }
+    for (auto it = mapSets.begin(); it != mapSets.end(); ++it) {   // 20261015 ZJH 逐个节点过规格（validate 是纯计算，锁内跑无死锁风险，同 setParam）
+        QString strValErr;            // 20261015 ZJH 校验失败原因
+        QStringList lstCorrections;   // 20261015 ZJH 被钳的键
+        if (!abi::ParamSet::validate(mapSpecs.value(it.key()), it.value(), &strValErr, &lstCorrections)) {   // 20261015 ZJH 过不了规格：拒
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 的临时参数不合规格：%2").arg(it.key(), strValErr);   // 20261015 ZJH 写拒因
+            return false;   // 20261015 ZJH 整组拒，会话不动
+        }
+        if (!lstCorrections.isEmpty()) {   // 20261015 ZJH validate 是钳位不是拒绝：被钳了也算不过（迭代参数要无损，照 MERLIC）
+            if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 的临时参数超出范围：%2").arg(it.key(), lstCorrections.join(QCoreApplication::translate("StationRunner", "；")));   // 20261015 ZJH 写拒因（列出被钳的键）
+            return false;   // 20261015 ZJH 整组拒，会话不动
+        }
+    }
+    m_vecSession = vecOverrides;   // 20261015 ZJH 整组替换
+    m_bSessionDirty = true;        // 20261015 ZJH 工位线程下一轮开跑前应用（没在跑时 start 应用）
+    return true;                   // 20261015 ZJH 成功
+}
+
+// 20261015 ZJH Q13d-T1：读当前的会话覆盖（用例 / 界面看）
+QVector<RunOverride> StationRunner::sessionOverrides() const {
+    if (m_bPoisoned.load()) return {};   // 20261015 ZJH 中毒不取锁（同 stats）
+    QMutexLocker locker(&m_mutex);       // 20261015 ZJH 会话归 m_mutex
+    return m_vecSession;                 // 20261015 ZJH 交回一份拷贝
+}
+
+// 20261015 ZJH Q13d-T1：工作线程——会话覆盖换过就应用一次：旧会话与新会话涉及的节点都按「镜像 ⊕ 新会话」重设（清掉的节点回到镜像值）
+void StationRunner::applySessionIfDirty() {
+    QStringList lstNodes = m_lstSessionApplied;   // 20261015 ZJH 旧会话涉及的节点（要恢复的也在里面）
+    QStringList lstNew;                           // 20261015 ZJH 新会话涉及的节点
+    {
+        QMutexLocker locker(&m_mutex);   // 20261015 ZJH 会话归 m_mutex
+        if (!m_bSessionDirty) return;    // 20261015 ZJH 没换过：什么都不做（每轮只多一次锁内读）
+        m_bSessionDirty = false;         // 20261015 ZJH 取走
+        for (const RunOverride& ov : m_vecSession) {   // 20261015 ZJH 新会话的节点
+            if (!lstNew.contains(ov.strNode)) lstNew << ov.strNode;   // 20261015 ZJH 去重
+        }
+    }
+    for (const QString& strNode : lstNew) {   // 20261015 ZJH 并进要处理的节点
+        if (!lstNodes.contains(strNode)) lstNodes << strNode;   // 20261015 ZJH 去重
+    }
+    for (const QString& strNode : lstNodes) {   // 20261015 ZJH 逐个节点按此刻的「镜像 ⊕ 会话」应用
+        abi::ParamSet params;   // 20261015 ZJH 要应用的整套值
+        {
+            QMutexLocker locker(&m_mutex);              // 20261015 ZJH 镜像与会话归 m_mutex
+            params = effectiveParamsLocked(strNode);    // 20261015 ZJH 合并（会话又换了的话下一轮再应用一次）
+        }
+        QString strErr;   // 20261015 ZJH 应用失败原因
+        if (!FlowEngine::applyParams(*m_pFlow, strNode, params, &strErr))   // 20261015 ZJH 设的时候核过：失败只可能是算子自己的问题，记错误
+            QZ_LOGE("StationRunner", QStringLiteral("%1 节点 %2 会话覆盖应用失败：%3").arg(m_def.strName, strNode, strErr));   // 20261015 ZJH 记错误日志（工位、节点、原因）
+        m_nSessionApplies.fetch_add(1);   // 20261015 ZJH 计一次（用例看）
+    }
+    m_lstSessionApplied = lstNew;   // 20261015 ZJH 此刻带着覆盖的节点
+}
+
 void StationRunner::restoreOverrides(const QStringList& lstNodes) {
     // 20261005 ZJH 逐个节点按镜像恢复
     for (const QString& strNode : lstNodes) {
         abi::ParamSet params;   // 20261005 ZJH 这个节点的镜像值（= setParam 之后最新的生效值）
         {
             QMutexLocker locker(&m_mutex);   // 20261005 ZJH 镜像归 m_mutex
-            const FlowNode* pNode = m_def.flow.node(strNode);   // 20261005 ZJH 节点定义（镜像里没有时取它的方案值）
-            params = m_mapParamMirror.value(strNode, pNode ? pNode->params : abi::ParamSet{});   // 20261005 ZJH 取镜像
+            params = effectiveParamsLocked(strNode);   // 20261005 ZJH 取镜像（20261015 ZJH Q13d-T1：⊕ 会话覆盖——请求跑完回到 PLC 给的临时值，不回配方值）
         }
         QString strErr;   // 20261005 ZJH 恢复失败原因
         // 20261005 ZJH 恢复失败只记错误：镜像值是上一轮还用得好好的值，这里失败几乎只可能是算子自己出了问题

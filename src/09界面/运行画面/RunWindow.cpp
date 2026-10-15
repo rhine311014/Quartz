@@ -2302,10 +2302,17 @@ void RunWindow::refreshLineState() {
     // 20261015 ZJH Q13a 评审 B-I2：运行态转变时收拾面板——原来只在顶栏按钮的回调里做，PLC / 菜单 / 换型 / 重装发起的停与起都漏了
     //（判定块一直显示最后一件、相机「!」永久残留；PLC 启动后离线相机不挂告警）
     const bool bRunningNow = m_pLine->running();
+    const bool bSingleNow = m_pLine->state() == vision::LineState::SingleExecution;   // 20261015 ZJH Q13d-T7：此刻是不是单次运行
     if (bRunningNow != m_bLineWasRunning) {
         m_bLineWasRunning = bRunningNow;
-        onLineRunningChanged(bRunningNow);
+        // 20261015 ZJH Q13d-T7：单次运行做完回就绪——判定块留着这一单的结果（记录经节流器晚到也不被「已停止」盖掉）
+        // 20261015 ZJH Q13d 评审 A-M8：只在这一单自己收尾（做完 / 超时失败）回就绪时留；被中止、停机、复位打断的照常换成「已停止」
+        const vision::LineResultState eOutcome = m_pLine->lastSingleOutcome();   // 20261015 ZJH 最近一单怎么收的尾
+        const bool bSelfEnded = eOutcome == vision::LineResultState::Completed || eOutcome == vision::LineResultState::Failed;   // 20261015 ZJH 自己收的尾：做完或超时失败（不含中止）
+        // 20261015 ZJH 第二个参数 = 留不留判定块：由跑转停、刚才是单次运行、自己收尾、已回就绪，四条都满足才留
+        onLineRunningChanged(bRunningNow, !bRunningNow && m_bLineWasSingle && bSelfEnded && m_pLine->state() == vision::LineState::Ready);
     }
+    m_bLineWasSingle = bSingleNow;   // 20261015 ZJH 记下
     // 20261015 ZJH 优雅停止在等（异步、最多 10 s）：界面灰。只管自己置的那一份——换型的忙由换型那条连接置与收，不去碰它
     AppMode& mode = AppMode::instance();
     if (m_pLine->busy() && !mode.busy()) {
@@ -2327,6 +2334,11 @@ bool RunWindow::lineAllowsRecipeSwitch(QString* pWhy) const {
     if (m_pLine->busy()) {
         if (pWhy) *pWhy = tr("忙：%1").arg(m_pLine->busyWhat());   // 20261015 ZJH 优雅停止在等、换型、重装
         return false;
+    }
+    if (m_pLine->singleRunning()) {   // 20261015 ZJH 单次运行中：不让换型
+        // 20261015 ZJH Q13d-T7（设计 R5）：单次运行中换型会把这一单打断——等它做完
+        if (pWhy) *pWhy = tr("单次运行中：等这一单做完再换型");   // 20261015 ZJH 写拒因
+        return false;   // 20261015 ZJH 不可换型
     }
     if (m_pLine->state() == vision::LineState::Halted) {
         // 20261015 ZJH Q13a 评审 A-M4：停机之后只有复位能回来（照 MERLIC：Halted 时配方页不可用）
@@ -2361,10 +2373,16 @@ void RunWindow::onRunChipClicked() {
     QString strWhy;   // 20261015 ZJH 界面此刻能不能管生命周期
     const bool bMay = m_pLine->uiMayControl(&strWhy) && !m_pLine->busy();
     const vision::LineState eState = m_pLine->state();
+    // 20261015 ZJH Q13d-T7（设计 R11）：运行一次——就绪、能控制时可点（受控时要先接管，同启停）
+    QAction* pRunOnce = menu.addAction(tr("运行一次（参与工位各出一条结果，做完回到就绪）"));   // 20261015 ZJH 菜单项「运行一次」
+    pRunOnce->setEnabled(bMay && eState == vision::LineState::Ready);   // 20261015 ZJH 只在就绪且界面能控制时可点
+    if (!bMay && !strWhy.isEmpty()) pRunOnce->setToolTip(strWhy);   // 20261015 ZJH 灰掉时悬停说明原因
     QAction* pReset = menu.addAction(tr("复位（按当前方案重新装配，回到就绪）"));
     pReset->setEnabled(bMay && eState != vision::LineState::Preoperational && !m_pLine->running());   // 20261015 ZJH 在跑先停
     QAction* pHalt = menu.addAction(tr("停机（停线并关掉相机、IO 与通道）"));
-    pHalt->setEnabled(bMay && eState != vision::LineState::Preoperational && eState != vision::LineState::Halted);
+    // 20261015 ZJH Q13d 评审 A-I2：单次运行里停止在等这一单时停机照样能点（运行时让它抢先、先中止这一单）
+    const bool bMayHalt = m_pLine->uiMayControl(nullptr) && !m_pLine->busyBlocks(vision::LineCommand::Halt);   // 20261015 ZJH 能控制，且忙不挡停机
+    pHalt->setEnabled(bMayHalt && eState != vision::LineState::Preoperational && eState != vision::LineState::Halted);   // 20261015 ZJH 启动中、已停机时不可点
     if (!bMay && !strWhy.isEmpty()) {
         pReset->setToolTip(strWhy);
         pHalt->setToolTip(strWhy);
@@ -2389,6 +2407,9 @@ void RunWindow::onRunChipClicked() {
         }
         m_pLine->release(vision::ReleaseReason::Manual);
         m_pFooter->showHint(tr("已交还 PLC 控制"), 4000);
+    } else if (pChosen == pRunOnce) {   // 20261015 ZJH 选了「运行一次」
+        // 20261015 ZJH Q13d-T7：单次运行（结果到了自动回就绪；PLC 结果区、配方参数和结果页的值照常跟上）
+        submitLineCommand(vision::LineCommand::StartSingleJob);   // 20261015 ZJH 以界面身份提交单次运行命令
     } else if (pChosen == pReset) {
         // 20261015 ZJH 复位不设能力闸（取舍：出错后操作员要能自己恢复；受控时照样先接管）
         submitLineCommand(vision::LineCommand::Reset);
@@ -3178,7 +3199,8 @@ void RunWindow::onLineCommandDone(vision::LineCommand eCmd, const vision::LineRe
     refreshLineState();
 }
 
-void RunWindow::onLineRunningChanged(bool bRunning) {
+// 20261015 ZJH 运行态转变时收拾面板；Q13d-T7：bKeepVerdict 为真时（单次运行自己做完）判定块不清
+void RunWindow::onLineRunningChanged(bool bRunning, bool bKeepVerdict) {
     const bool bWasRunning = !bRunning;   // 20261015 ZJH 下面沿用原来的分支写法：由跑转停 = 原来在跑
     // 20260905 ZJH S2-b 终审修复波（I2）：停止成功时清全部工位告警——CameraSupervisor 随 SolutionAssembler::
     // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
@@ -3195,7 +3217,7 @@ void RunWindow::onLineRunningChanged(bool bRunning) {
         // 20260907 ZJH 停止成功：判定块回到灰底「--」+ 小字「已停止」——这是本类唯一会调用 VerdictBlock::setIdle()
         // 的地方，其余场景（切工位没缓存、超时记录）用的都是 setVerdict(None/Ng, ...)，语义不同不能混用
         // （VerdictBlock.h 类头注释：None 是"跑着但答不出合格与否"，Idle 是"根本没在跑"）
-        m_pVerdict->setIdle();
+        if (!bKeepVerdict) m_pVerdict->setIdle();   // 20261015 ZJH Q13d-T7：单次运行做完的不清（留着这一单的结果）
     } else if (m_fnStats) {
         // 20260906 ZJH 修复轮 2（M6）：刚成功启动时，若某台相机的监视器线程没能起来（attachSupervisor()
         // 的 start() 失败分支，见 SolutionAssembler.cpp），rt.strState 会被直接置 "Offline"——但这条路径

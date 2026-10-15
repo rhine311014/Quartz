@@ -8,6 +8,7 @@
 #include "LineControlService.h"   // 被测
 #include "LineRuntime.h"          // 产线运行时
 #include "RecipeManager.h"        // 20261015 ZJH Q13b：准备配方经它换型
+#include "LineResults.h"          // 20261015 ZJH Q13d-T6：结果汇集器
 
 #include <QCoreApplication>
 #include <QDir>
@@ -226,13 +227,13 @@ TEST_CASE("Q13a-T4 line control service: a channel whose frame is too small for 
     CHECK(svc.start(LineControlConfig{}, &strErr));
     CHECK_FALSE(svc.active());
     CHECK_FALSE(rt.remoteControlled());
-    // 20261015 ZJH 上位链路 BV 口径一帧只许 8 个字：状态块要 12 个
+    // 20261015 ZJH 上位链路 BV 口径一帧只许 8 个字：状态块要 20 个（Q13d 起 B+10..29）
     QJsonObject ch = channelJson(8501);
     ch.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("pcLinkBv")}, {QStringLiteral("terminator"), QStringLiteral("CR")}, {QStringLiteral("maxWords"), 8}});
     LineControlConfig cfg;
     REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), ch}}, &cfg, &strErr));
     CHECK_FALSE(svc.start(cfg, &strErr));
-    CHECK(strErr.contains(QStringLiteral("12")));
+    CHECK(strErr.contains(QStringLiteral("20")));   // 20261015 ZJH Q13d：状态块 20 个字
     CHECK_FALSE(svc.active());
     CHECK_FALSE(rt.remoteControlled());
 }
@@ -427,4 +428,206 @@ TEST_CASE("Q13b review B-I6: a startup recipe failure reaches the PLC as spontan
     CHECK(word(lcbmap::kRecipeNo) == 0);   // 20261015 ZJH 没接换型管理器：配方号 0
     svc.stop();
     plc.stop();
+}
+
+// =====================================================================================
+// 20261015 ZJH Q13d-T6 控制服务：结果区 / 迭代参数区配置、跨度、端到端单次运行（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §3、R8–R10）
+// =====================================================================================
+
+// 20261015 ZJH 新键：缺省、读值、坏模式与非整数点名拒、超范围钳并说、认不得的子键说；不启用时也读单次运行超时
+TEST_CASE("Q13d-T6 line control config: results, iterParams and singleJobTimeoutMs") {
+    LineControlConfig cfg;   // 20261015 ZJH 解析结果（各段复用同一份）
+    QString strErr;          // 20261015 ZJH 解析失败时的原因
+    // 20261015 ZJH 第一段：不写新键，只给启用与通道 → 看各新键的缺省值
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(502)}}, &cfg, &strErr));
+    // 20261015 ZJH 缺省：单次运行超时 10 s、出队模式、队列容量 10
+    CHECK(cfg.nSingleJobTimeoutMs == 10000);
+    CHECK(cfg.results.bDequeue);
+    CHECK(cfg.results.nCapacity == 10);
+    CHECK(cfg.results.layout.span() == 38);   // 20261015 ZJH 没预留：固定块 + 记录头
+    // 20261015 ZJH 第二段：结果区配置——自由运行、容量 5000（超上限）、出队超时 500、DINT 4 个、REAL 300 个（超上限）、LREAL 认不得
+    const QJsonObject res{{QStringLiteral("mode"), QStringLiteral("freeRun")}, {QStringLiteral("capacity"), 5000}, {QStringLiteral("dequeueTimeoutMs"), 500},
+                          {QStringLiteral("DINT"), 4}, {QStringLiteral("REAL"), 300}, {QStringLiteral("LREAL"), 1}};
+    const QJsonObject iter{{QStringLiteral("BOOL"), 16}};   // 20261015 ZJH 迭代参数区：预留 16 个 BOOL
+    // 20261015 ZJH 带上结果区、迭代参数区与单次运行超时 100 ms（低于下限）一起解析：钳位不拒，解析照样成功
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(502)}, {QStringLiteral("results"), res},
+                                               {QStringLiteral("iterParams"), iter}, {QStringLiteral("singleJobTimeoutMs"), 100}}, &cfg, &strErr));
+    // 20261015 ZJH 读到的值：freeRun = 不出队、容量与 REAL 个数钳到上限、超时钳到下限、两条警告点名
+    CHECK_FALSE(cfg.results.bDequeue);
+    CHECK(cfg.results.nCapacity == 1000);                       // 20261015 ZJH 钳
+    CHECK(cfg.results.nDequeueTimeoutMs == 500);
+    CHECK(cfg.results.layout.results().nDInt == 4);
+    CHECK(cfg.results.layout.results().nReal == 256);           // 20261015 ZJH 钳到 256
+    CHECK(cfg.results.layout.iter().nBool == 16);
+    CHECK(cfg.nSingleJobTimeoutMs == 1000);                      // 20261015 ZJH 钳到 1 s
+    CHECK(cfg.lstWarnings.join(QLatin1Char('|')).contains(QStringLiteral("LREAL")));   // 20261015 ZJH 认不得的类型说出来
+    CHECK(cfg.lstWarnings.join(QLatin1Char('|')).contains(QStringLiteral("results.REAL")));   // 20261015 ZJH 钳过的 REAL 个数也说出来
+    // 20261015 ZJH 第三段：坏的结果区模式（fifo 不认）→ 拒，错误里点名 results.mode
+    CHECK_FALSE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(502)},
+                                                   {QStringLiteral("results"), QJsonObject{{QStringLiteral("mode"), QStringLiteral("fifo")}}}}, &cfg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("results.mode")));
+    // 20261015 ZJH 第四段：迭代参数区个数写成非整数 1.5 → 拒，错误里点名 iterParams.DINT
+    CHECK_FALSE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(502)},
+                                                   {QStringLiteral("iterParams"), QJsonObject{{QStringLiteral("DINT"), 1.5}}}}, &cfg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("iterParams.DINT")));
+    // 20261015 ZJH 第五段：不启用产线控制时，单次运行超时照样读（运行时的单次运行不靠 PLC 也要用）
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), false}, {QStringLiteral("singleJobTimeoutMs"), 30000}}, &cfg, &strErr));
+    CHECK(cfg.nSingleJobTimeoutMs == 30000);                     // 20261015 ZJH 不启用也读
+}
+
+// 20261015 ZJH 跨度按配置算：从站镜像放不下整块（固定块 + 结果区 + 迭代参数区）就点名拒
+TEST_CASE("Q13d-T6 line control service: the span check uses the configured result and iteration areas") {
+    LineRuntime rt;                 // 20261015 ZJH 产线运行时（不起步骤，只给服务挂靠）
+    LineControlService svc(&rt);    // 20261015 ZJH 被测：控制服务
+    quint16 nPort = 0;   // 20261015 ZJH 借一个空闲端口（同 B-I5 那条）
+    {
+        QTcpServer probe;   // 20261015 ZJH 临时监听器：端口传 0 让系统挑一个空闲的
+        REQUIRE(probe.listen(QHostAddress::LocalHost, 0));
+        nPort = probe.serverPort();   // 20261015 ZJH 记下端口；出块时 probe 析构把端口放回
+    }
+    // 20261015 ZJH 从站通道：本机做 Modbus TCP 服务端，寄存器镜像只开 100 个字
+    QJsonObject ch{{QStringLiteral("name"), QStringLiteral("产线控制")}, {QStringLiteral("kind"), QStringLiteral("slave")},
+                   {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpServer")}, {QStringLiteral("port"), static_cast<int>(nPort)}}},
+                   {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}, {QStringLiteral("unitId"), 1}}},
+                   {QStringLiteral("registerSize"), 100}};   // 20261015 ZJH 固定块 30 个字放得下，加上结果区就放不下
+    LineControlConfig cfg;   // 20261015 ZJH 控制服务配置
+    QString strErr;          // 20261015 ZJH 解析 / 启动失败的原因
+    // 20261015 ZJH 基址 10、结果区预留 4 个 STRING：配置本身合法，解析要成功
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), ch}, {QStringLiteral("base"), 10},
+                                               {QStringLiteral("results"), QJsonObject{{QStringLiteral("STRING"), 4}}}}, &cfg, &strErr));
+    const int nSpan = cfg.results.layout.span();   // 20261015 ZJH 30 + 8 + (1 + 64) = 103
+    CHECK(nSpan == 103);   // 20261015 ZJH 跨度按配置算对
+    CHECK_FALSE(svc.start(cfg, &strErr));          // 20261015 ZJH 10 + 103 > 100
+    // 20261015 ZJH 拒的原因里点出整块字数，服务没起来
+    CHECK(strErr.contains(QString::number(nSpan)));
+    CHECK_FALSE(svc.active());
+}
+
+// 20261015 ZJH 端到端（FakePlc Modbus TCP + 假产线步骤 + 汇集器）：PLC 写迭代参数区再写 4 → 回显 4、状态 72、作业号 1 →
+// 参与工位出记录 → 状态 40、最近结果号 1 → PLC 写 10 → 结果区里是这一条、DINT#0 有效；开放结果的位号超出预留时报警
+TEST_CASE("Q13d-T6 line control service: end to end single job with iteration parameters and DequeueResult over Modbus TCP") {
+    quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);   // 20261015 ZJH 假 PLC：Modbus TCP 从站，1024 个字的寄存器
+    QString strErr;   // 20261015 ZJH 各步失败的原因
+    REQUIRE(plc.listen(&strErr));   // 20261015 ZJH 假 PLC 开始监听（端口由它自己挑）
+    constexpr int kBase = 300;   // 20261015 ZJH 控制块基址
+    quartz::vision::LineResultHub hub;   // 20261015 ZJH 汇集器（最先建、最后死）
+    MiniLine line;   // 20261015 ZJH 假产线步骤
+    QVector<QVector<quartz::vision::LineIterParam>> vecIterCalls;   // 20261015 ZJH 设迭代参数的每一组
+    LineSteps st = line.steps();   // 20261015 ZJH 先拿基础步骤，再补单次运行要用的几步
+    st.fnJobStations = [] { return QStringList{QStringLiteral("甲")}; };   // 20261015 ZJH 参与单次运行的只有工位「甲」
+    st.fnSingleStart = [&line](const QStringList&, QString*) { line.bStarted = true; return true; };   // 20261015 ZJH 单次运行起：置在跑、总成功
+    st.fnSingleStop = [&line] { line.bStarted = false; };   // 20261015 ZJH 单次运行停：清在跑
+    st.fnSetIterParams = [&vecIterCalls](const QVector<quartz::vision::LineIterParam>& v, QString*) { vecIterCalls.push_back(v); return true; };   // 20261015 ZJH 设迭代参数：记下这一组、总成功
+    LineRuntime rt;   // 20261015 ZJH 产线运行时
+    rt.setSteps(st);   // 20261015 ZJH 挂上假步骤
+    rt.setResultHub(&hub);   // 20261015 ZJH 挂上汇集器：参与工位出齐记录 → 运行时收尾
+    rt.setAuditFn([](const QString&, const QString&, const QString&, const QString&) {});   // 20261015 ZJH 审计吞掉（不碰真 audit.log）
+    REQUIRE(rt.boot(false, nullptr));   // 20261015 ZJH 开机到就绪
+    quartz::vision::ExposeItem it;   // 20261015 ZJH 结果区清单：甲.测.width（DINT#0）与一项超出预留的（DINT#3）
+    it.eKind = quartz::vision::ExposeKind::Result;   // 20261015 ZJH 开放结果（不是参数）
+    it.strStation = QStringLiteral("甲");   // 20261015 ZJH 所在工位
+    it.strNode = QStringLiteral("测");   // 20261015 ZJH 所在节点
+    it.strRef = QStringLiteral("width");   // 20261015 ZJH 节点里的输出名
+    it.strName = QStringLiteral("宽度");   // 20261015 ZJH 显示名（报警点名用它）
+    it.eType = quartz::vision::ExposeType::DInt;   // 20261015 ZJH 类型 DINT
+    it.nSlot = 0;   // 20261015 ZJH 位号 0
+    hub.setLayout({it});   // 20261015 ZJH 汇集器按这份清单抄值
+    LineControlService svc(&rt);   // 20261015 ZJH 被测：控制服务
+    svc.setResultHub(&hub);   // 20261015 ZJH 服务也挂汇集器：结果进收件箱、清单换了重核预留
+    QStringList lstShort;   // 20261015 ZJH 预留不够的报警
+    QObject::connect(&svc, &LineControlService::resultAreaShort, &svc, [&lstShort](const QString& w) { lstShort << w; });   // 20261015 ZJH 每次报警记下原因
+    LineControlConfig cfg;   // 20261015 ZJH 控制服务配置：基址 300、5 ms 轮询、结果区 DINT 2 个、迭代参数区 REAL 1 个
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(plc.port())}, {QStringLiteral("base"), kBase},
+                                               {QStringLiteral("pollMs"), 5}, {QStringLiteral("heartbeatMs"), 100},
+                                               {QStringLiteral("results"), QJsonObject{{QStringLiteral("DINT"), 2}}},
+                                               {QStringLiteral("iterParams"), QJsonObject{{QStringLiteral("REAL"), 1}}}}, &cfg, &strErr));
+    REQUIRE_MESSAGE(svc.start(cfg, &strErr), strErr.toStdString());   // 20261015 ZJH 起控制服务（失败把原因打出来）
+    CHECK(lstShort.isEmpty());   // 20261015 ZJH DINT#0 在预留之内
+    const auto word = [&](int nOff) { return plc.peek(kBase + nOff, 1).value(0); };   // 20261015 ZJH 读控制块里偏移 nOff 的一个字
+    const auto dword = [&](int nOff) { const QVector<quint16> v = plc.peek(kBase + nOff, 2); return static_cast<quint32>(v.value(0)) | (static_cast<quint32>(v.value(1)) << 16); };   // 20261015 ZJH 读两个字拼成 32 位（低字在前）
+    // 20261015 ZJH 等控制块写出就绪（状态 40）与地址表版本 2
+    REQUIRE(pumpWait([&] { return word(lcbmap::kState) == 40 && word(lcbmap::kVersion) == 2; }, 5000));
+    // 20261015 ZJH PLC 先写迭代参数区：REAL#0 = 2.5（使用位 1），再下单次运行
+    const int nIterAt = cfg.results.layout.iterBase();   // 20261015 ZJH 迭代参数区起点（相对基址）
+    plc.poke(kBase + nIterAt, {0x0001, 0x0000, 0x4020});   // 20261015 ZJH 使用位 1 + 2.5f（0x40200000，低字在前）
+    plc.poke(kBase + lcbmap::kReq, {4});   // 20261015 ZJH 命令码 4 = 单次运行
+    // 20261015 ZJH 等回显 4、状态 72（单次运行中）；作业号 1；迭代参数先设下去、值 2.5
+    REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 4 && word(lcbmap::kState) == 72; }, 3000));
+    CHECK(dword(lcbmap::kJobId) == 1);
+    REQUIRE_FALSE(vecIterCalls.isEmpty());
+    REQUIRE(vecIterCalls.first().size() == 1);
+    CHECK(vecIterCalls.first()[0].value.toFloat() == 2.5f);
+    plc.poke(kBase + lcbmap::kReq, {0});   // 20261015 ZJH PLC 撤命令（握手收尾）
+    REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 0; }, 3000));   // 20261015 ZJH 等回显也清 0
+    // 20261015 ZJH 参与工位出记录：汇集器出结果 → 运行时收尾回就绪；最近结果号 1
+    quartz::vision::RunRecord rec;   // 20261015 ZJH 工位「甲」这一拍的运行记录
+    rec.strStation = QStringLiteral("甲");   // 20261015 ZJH 来自参与工位
+    rec.bHasFrame = true;   // 20261015 ZJH 有图（算作出了记录）
+    rec.bOk = true;   // 20261015 ZJH 判定 OK
+    quartz::vision::ExposedValue v;   // 20261015 ZJH 记录里抄出的开放值：测.width = 64
+    v.strNode = QStringLiteral("测");   // 20261015 ZJH 节点名（对上清单）
+    v.strRef = QStringLiteral("width");   // 20261015 ZJH 输出名（对上清单）
+    v.eType = quartz::vision::ExposeType::DInt;   // 20261015 ZJH 类型 DINT
+    v.value = 64;   // 20261015 ZJH 值
+    v.nFlags = quartz::vision::exposeflag::kValid | quartz::vision::exposeflag::kComputed;   // 20261015 ZJH 有效且本拍算过
+    rec.vecExposed = {v};   // 20261015 ZJH 挂进记录
+    hub.onRecord(rec);   // 20261015 ZJH 交给汇集器：参与工位齐了 → 出一条结果
+    // 20261015 ZJH 等回就绪、最近结果号 1；作业号清 0、队里有 1 条待出队
+    REQUIRE(pumpWait([&] { return word(lcbmap::kState) == 40 && dword(lcbmap::kLastResultId) == 1; }, 3000));
+    CHECK(dword(lcbmap::kJobId) == 0);
+    CHECK(word(lcbmap::kQueued) == 1);
+    // 20261015 ZJH PLC：结果出队 → 结果区里是这一条
+    plc.poke(kBase + lcbmap::kReq, {10});   // 20261015 ZJH 命令码 10 = 结果出队
+    // 20261015 ZJH 回显先写（那时队里还有一条）、结果区写完本拍末尾才写状态块：等到队列条数也落定再读（原来在两次写之间读，偶发 1 ≠ 0）
+    REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 10 && dword(30) == 1 && word(lcbmap::kQueued) == 0; }, 3000));
+    CHECK(dword(32) == 1);       // 20261015 ZJH 作业号
+    CHECK(word(36) == 1);        // 20261015 ZJH 已完成
+    CHECK(word(37) == 1);        // 20261015 ZJH 判定 OK
+    CHECK(word(38) == 0x0001);   // 20261015 ZJH DINT 使用位：位号 0
+    CHECK(dword(39) == 64);      // 20261015 ZJH 值
+    CHECK(word(lcbmap::kQueued) == 0);   // 20261015 ZJH 出队后队空
+    plc.poke(kBase + lcbmap::kReq, {0});   // 20261015 ZJH PLC 撤命令
+    REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 0; }, 3000));   // 20261015 ZJH 等回显清 0
+    CHECK(word(lcbmap::kErrCode) == 1);   // 20261015 ZJH 错误码 1 = 没有错误（整个流程没报错）
+    // 20261015 ZJH 开放结果改了：有一项位号超出预留（DINT#3，预留 2 个）→ 报警一次
+    quartz::vision::ExposeItem it2 = it;   // 20261015 ZJH 照「宽度」复制一项
+    it2.strName = QStringLiteral("越界宽度");   // 20261015 ZJH 换个名字好认
+    it2.nSlot = 3;   // 20261015 ZJH 位号 3：超出 DINT 预留的 2 个
+    hub.setLayout({it, it2});   // 20261015 ZJH 换清单 → 服务的监听重核预留
+    REQUIRE(lstShort.size() == 1);
+    CHECK(lstShort.first().contains(QStringLiteral("越界宽度")));
+    hub.setLayout({it, it2});   // 20261015 ZJH 同一份不重报
+    CHECK(lstShort.size() == 1);   // 20261015 ZJH 还是 1 条
+    // 20261015 ZJH Q13d 评审 B-I2：开放参数的位号超出迭代参数区预留（REAL#1，预留 1 个）也点名——PLC 永远写不到它
+    quartz::vision::ExposeItem par = it;   // 20261015 ZJH 照「宽度」复制，改成开放参数
+    par.eKind = quartz::vision::ExposeKind::Param;   // 20261015 ZJH 开放参数（PLC 经迭代参数区写）
+    par.strRef = QStringLiteral("gain");   // 20261015 ZJH 参数名
+    par.strName = QStringLiteral("越界增益");   // 20261015 ZJH 显示名
+    par.eType = quartz::vision::ExposeType::Real;   // 20261015 ZJH 类型 REAL
+    par.nSlot = 1;   // 20261015 ZJH 位号 1：超出 REAL 预留的 1 个
+    quartz::vision::ExposeItem parOk = par;   // 20261015 ZJH 预留之内的那项（REAL#0）不点名
+    parOk.strName = QStringLiteral("增益");   // 20261015 ZJH 显示名
+    parOk.nSlot = 0;   // 20261015 ZJH 位号 0：在预留之内
+    svc.setExposesFn([&] { return QVector<quartz::vision::ExposeItem>{it, parOk, par}; });   // 20261015 ZJH 全方案开放项：结果 1 项 + 参数 2 项
+    hub.setLayout({it});   // 20261015 ZJH 清单换过：重核（结果区够了，迭代参数区不够）
+    // 20261015 ZJH 第二条报警点名「越界增益」，不点 REAL#0、也不再带结果区的「越界宽度」
+    REQUIRE(lstShort.size() == 2);
+    CHECK(lstShort.last().contains(QStringLiteral("越界增益")));
+    CHECK_FALSE(lstShort.last().contains(QStringLiteral("REAL#0")));   // 20261015 ZJH 预留之内的「增益」（REAL#0）不在点名里（不拿名字子串核：「越界增益」也含「增益」）
+    CHECK_FALSE(lstShort.last().contains(QStringLiteral("越界宽度")));
+    svc.stop();   // 20261015 ZJH 先停服务（摘掉汇集器上的监听）
+    plc.stop();   // 20261015 ZJH 再停假 PLC
+}
+// 20261015 ZJH Q13d 变异 V04：主站 Modbus 的地址上限按整块跨度核（不是固定的 30 个字）
+TEST_CASE("Q13d review line control service: the Modbus address limit checks the whole configured span") {
+    LineRuntime rt;
+    LineControlService svc(&rt);
+    LineControlConfig cfg;
+    QString strErr;
+    // 20261015 ZJH 基址 65500：固定块放得下（65500 + 29 ≤ 65535），加上结果区（4 个 STRING，跨度 103）就超了
+    REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), channelJson(1)}, {QStringLiteral("base"), 65500},
+                                               {QStringLiteral("results"), QJsonObject{{QStringLiteral("STRING"), 4}}}}, &cfg, &strErr));
+    CHECK_FALSE(svc.start(cfg, &strErr));
+    CHECK(strErr.contains(QStringLiteral("65535")));
+    CHECK_FALSE(svc.active());
 }

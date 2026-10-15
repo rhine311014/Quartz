@@ -16,6 +16,7 @@
 namespace quartz::vision {
 class Solution;
 struct SimCameraConfig;
+class LineResultHub;   // 20261015 ZJH Q13d-T4：结果汇集器
 }
 namespace quartz::ui {
 class SignalBridge;
@@ -45,6 +46,9 @@ struct LineStepDeps {
     std::function<void()>          fnAfterAssemble;          // 20261015 ZJH 装配成功之后（编辑器欠的重装作废）；可空
     // 20261015 ZJH Q13a 评审 B-I5：装配前核方案的 comm 段与产线控制块的通道冲不冲突（同一个串口 / 监听端口）；冲突就不装、点名。可空
     std::function<bool(const QJsonObject& comm, QString* pErr)> fnCommCheck;
+    // 20261015 ZJH Q13d-T4：结果汇集器（可空：用例不接）——装配时接进记录扇出、设结果区清单；开放标记改了重算清单
+    vision::LineResultHub*         pResultHub = nullptr;
+    std::function<void(const QString& strWhy)> fnWarn;   // 20261015 ZJH Q13d-T4：报警台账（警告；结果区清单去掉了有问题的项时点名）。可空
 };
 
 // 20261015 ZJH Q13a 评审 B-V32：组合根各条重装路用哪种策略——收成一张表（main 照它调，用例照它核），
@@ -78,5 +82,20 @@ void lineStopForRebuild(const LineStepDeps& deps);
 bool lineHasStations(const LineStepDeps& deps);
 // 停机：停 + 拆掉对位、主从与装配容器（相机、IO、运动设备、通道关掉），回到「从未装配」
 void lineRelease(const LineStepDeps& deps);
+// ---- 20261015 ZJH Q13d-T4（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md R2、R7、R10）----
+// 出结果的工位：本机工位去掉装配工位、拍照位置工位、记录工位、对位位置工位（各有自己的引擎驱动）；按装配器里的顺序
+QStringList lineJobStations(const LineStepDeps& deps);
+// 单次运行起：只起装配器（相机、工位线程、方案通道；装配工位轮询、对位、主从都不起），软触发 / 硬触发同步的参与工位各戳一下
+// （连续 / 硬触发 / IO 触发的等各自的帧）；戳不出去整条回滚到停着
+bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, QString* pErr);
+void lineSingleStop(const LineStepDeps& deps);   // 单次运行停：停装配器（拆工位钩子照常）
+// 迭代参数 → 工位运行器的会话覆盖：按「参数 × 类型 × 位号」对到本机开放参数，类型对上、值换成参数的类型、超出规格范围就拒（不钳）；
+// 整组核过才设（各工位一组，没有的工位清掉）；不过返回假、*pWhy 写第一条原因、全部工位清掉。空组 = 全部清掉
+bool lineSetIterParams(const LineStepDeps& deps, const QVector<vision::LineIterParam>& vecIter, QString* pWhy);
+// 20261015 ZJH Q13d 评审 A-M4：PLC 写来的单精度 → 参数用的 double：取单精度的最短十进制写法再读成 double（0.1f → 0.1，不是加宽出来的 0.10000000149…）。
+// 直接加宽时规格边界正好是 0.3 之类的值，PLC 写 0.3 会被判越界、整组作废
+double iterRealValue(float f);
+// 重算结果区清单交给汇集器（核对有问题的不进，经 fnWarn 点名）；没接汇集器什么都不做
+void lineRefreshResultLayout(const LineStepDeps& deps);
 
 }   // namespace quartz::app

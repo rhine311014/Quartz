@@ -12,6 +12,12 @@ add_library(quartz_runtime STATIC
     # 20261015 ZJH Q13a-T4 产线控制块：PLC 字块握手（MERLIC 命令码、回显、状态码、错误队列与确认、心跳）；只认 align::IBvWordIo
     LineControlBlock.h
     LineControlBlock.cpp
+    # 20261015 ZJH Q13d-T2 产线结果汇集器：作业的结果（单次一单一条、连续每条记录一条）、结果号、结果区清单、收件人
+    LineResults.h
+    LineResults.cpp
+    # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区：按每类型预留个数排、编码结果、解码迭代参数（纯函数）
+    LineControlLayout.h
+    LineControlLayout.cpp
 )
 # 20261015 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
