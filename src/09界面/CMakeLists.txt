@@ -96,6 +96,11 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp
+    # 20261015 ZJH Q13c-T4「配方参数和结果」页：显示模型（纯函数，见 TestExposePageRows.cpp）与部件（两张表、添加 / 删除；只发信号）
+    工具流程/ExposePageRows.h
+    工具流程/ExposePageRows.cpp
+    工具流程/ExposePage.h
+    工具流程/ExposePage.cpp
     # 20261011 ZJH Q2c-T2 模板制作页：训练能力表（工具类型 → 训练方式 + 查找期键 / 建模键，见 TestTrainKinds.cpp）与清单条目（见 TestTemplateEntries.cpp）
     模板制作/TrainKinds.h
     模板制作/TrainKinds.cpp

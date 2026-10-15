@@ -385,3 +385,143 @@ TEST_CASE("D1-R5: LiveParamsCommand 重做先核，不过就一个键都不写")
     CHECK(cmd.refusedReason().isEmpty());
     CHECK(live.map.value(QStringLiteral("gain")).toDouble() == doctest::Approx(2.0));
 }
+
+// 20261015 ZJH Q13c-T3：直写方案的开放命令（读写经宿主的函数，这里用假的）——重做写进、撤销写回；之后被别处改过的撤销不动（后写者胜）；
+// 写回被拒留原样并说原因；重做被拒什么都不写、撤销无可还原
+TEST_CASE("Q13c-T3 LiveExposesCommand: redo writes and undo restores; a later edit elsewhere wins; a refused write-back or redo changes nothing and says why") {
+    QVector<ExposeItem> vecStore;   // 20261015 ZJH 「方案里」那个节点的一组
+    bool bRefuse = false;           // 20261015 ZJH 写函数此刻拒不拒
+    auto fnRead = [&vecStore]() { return vecStore; };
+    auto fnWrite = [&vecStore, &bRefuse](const QVector<ExposeItem>& vec, QString* pErr) {
+        if (bRefuse) {   // 20261015 ZJH 拒：一个字不写
+            if (pErr) *pErr = QStringLiteral("撞名");
+            return false;
+        }
+        vecStore = vec;
+        return true;
+    };
+    ExposeItem a;   // 20261015 ZJH 要开放的一项
+    a.eKind = ExposeKind::Result;
+    a.strRef = QStringLiteral("ok");
+    a.strName = QStringLiteral("找到");
+    a.eType = ExposeType::Bool;
+    QUndoStack stack;
+    stack.push(new LiveExposesCommand(QStringLiteral("开放结果「找到」"), {a}, fnRead, fnWrite));
+    const auto* pCmd = static_cast<const LiveExposesCommand*>(stack.command(0));
+    REQUIRE(vecStore.size() == 1);
+    CHECK(pCmd->refusedReason().isEmpty());
+    CHECK(stack.undoText() == QStringLiteral("开放结果「找到」"));
+    stack.undo();                        // 20261015 ZJH 撤销：写回空组
+    CHECK(vecStore.isEmpty());
+    CHECK(pCmd->undoRefusedReason().isEmpty());
+    stack.redo();
+    REQUIRE(vecStore.size() == 1);
+    ExposeItem b = a;                    // 20261015 ZJH 之后在别处改了名
+    b.strName = QStringLiteral("找到2");
+    vecStore = {b};
+    stack.undo();                        // 20261015 ZJH 后写者胜：不动
+    REQUIRE(vecStore.size() == 1);
+    CHECK(vecStore[0].strName == QStringLiteral("找到2"));
+    CHECK_FALSE(pCmd->undoRefusedReason().isEmpty());
+    vecStore.clear();
+    stack.redo();                        // 20261015 ZJH 再重做：以此刻（空组）为「写之前」
+    REQUIRE(vecStore.size() == 1);
+    bRefuse = true;                      // 20261015 ZJH 写回被拒：留原样、说原因
+    stack.undo();
+    CHECK(vecStore.size() == 1);
+    CHECK(pCmd->undoRefusedReason() == QStringLiteral("撞名"));
+    vecStore.clear();
+    stack.redo();                        // 20261015 ZJH 重做被拒：什么都不写
+    CHECK(vecStore.isEmpty());
+    CHECK(pCmd->refusedReason() == QStringLiteral("撞名"));
+    bRefuse = false;
+    stack.undo();                        // 20261015 ZJH 无可还原
+    CHECK(vecStore.isEmpty());
+}
+
+// 20261015 ZJH Q13c-T3：写之前不是空组时撤销写回的是那一组（重做重拍「写之前」）；数写函数调了几次——被拒的重做之后的撤销、后写者胜的撤销都不写
+TEST_CASE("Q13c-T3 LiveExposesCommand keeps the items that were there before and does not write when there is nothing to restore") {
+    ExposeItem x;   // 20261015 ZJH 节点上本来就有的一项
+    x.eKind = ExposeKind::Param;
+    x.strRef = QStringLiteral("gain");
+    x.strName = QStringLiteral("增益");
+    x.eType = ExposeType::Real;
+    ExposeItem a;   // 20261015 ZJH 要加的一项
+    a.eKind = ExposeKind::Result;
+    a.strRef = QStringLiteral("ok");
+    a.strName = QStringLiteral("找到");
+    a.eType = ExposeType::Bool;
+    QVector<ExposeItem> vecStore{x};   // 20261015 ZJH 「方案里」那个节点的一组
+    bool bRefuse = false;              // 20261015 ZJH 写函数此刻拒不拒
+    int nWrites = 0;                   // 20261015 ZJH 写函数被调了几次（拒的也算）
+    auto fnRead = [&vecStore]() { return vecStore; };
+    auto fnWrite = [&vecStore, &bRefuse, &nWrites](const QVector<ExposeItem>& vec, QString* pErr) {
+        ++nWrites;
+        if (bRefuse) {
+            if (pErr) *pErr = QStringLiteral("撞位");
+            return false;
+        }
+        vecStore = vec;
+        return true;
+    };
+    QUndoStack stack;
+    stack.push(new LiveExposesCommand(QStringLiteral("开放结果「找到」"), {x, a}, fnRead, fnWrite));
+    REQUIRE(vecStore.size() == 2);
+    stack.undo();                              // 20261015 ZJH 写回原来的一组（不是空组）
+    REQUIRE(vecStore.size() == 1);
+    CHECK(vecStore[0].strName == QStringLiteral("增益"));
+    x.strName = QStringLiteral("增益改");      // 20261015 ZJH 撤销之后别处改了它
+    vecStore = {x};
+    stack.redo();                              // 20261015 ZJH 重做重拍「写之前」= 改过的那一组
+    stack.undo();
+    REQUIRE(vecStore.size() == 1);
+    CHECK(vecStore[0].strName == QStringLiteral("增益改"));
+    const int nBefore = nWrites;
+    bRefuse = true;
+    stack.redo();                              // 20261015 ZJH 被拒：调了一次写，什么都没写
+    CHECK(nWrites == nBefore + 1);
+    bRefuse = false;
+    stack.undo();                              // 20261015 ZJH 被拒的重做之后：无可还原，不调写
+    CHECK(nWrites == nBefore + 1);
+    stack.redo();                              // 20261015 ZJH 写成
+    vecStore = {a};                            // 20261015 ZJH 之后被别处改过
+    const int nBefore2 = nWrites;
+    stack.undo();                              // 20261015 ZJH 后写者胜：不调写
+    CHECK(nWrites == nBefore2);
+}
+
+// 20261015 ZJH Q13c 评审 V24 / V25 / V27：重做写成之后上一次的拒绝原因清掉；撤销写回成了清掉上一次没写回的原因；写函数拒了却没给原因 = 缺省原因（不当成功）
+TEST_CASE("Q13c review LiveExposesCommand: reasons are cleared once things succeed, and a refusal without a reason still counts as refused") {
+    QVector<ExposeItem> vecStore;   // 20261015 ZJH 「方案里」那个节点的一组
+    bool bRefuse = false;           // 20261015 ZJH 写函数此刻拒不拒
+    bool bSilent = false;           // 20261015 ZJH 拒的时候给不给原因
+    auto fnRead = [&vecStore]() { return vecStore; };
+    auto fnWrite = [&vecStore, &bRefuse, &bSilent](const QVector<ExposeItem>& vec, QString* pErr) {
+        if (bRefuse) {
+            if (pErr && !bSilent) *pErr = QStringLiteral("撞名");
+            return false;
+        }
+        vecStore = vec;
+        return true;
+    };
+    ExposeItem a;
+    a.eKind = ExposeKind::Result;
+    a.strRef = QStringLiteral("ok");
+    a.strName = QStringLiteral("找到");
+    a.eType = ExposeType::Bool;
+    QUndoStack stack;
+    bRefuse = true;
+    bSilent = true;
+    stack.push(new LiveExposesCommand(QStringLiteral("开放"), {a}, fnRead, fnWrite));   // 20261015 ZJH 拒了且没给原因
+    const auto* pCmd = static_cast<const LiveExposesCommand*>(stack.command(0));
+    CHECK_FALSE(pCmd->refusedReason().isEmpty());                                         // 20261015 ZJH 缺省原因
+    stack.undo();
+    CHECK_FALSE(pCmd->undoRefusedReason().isEmpty());                                     // 20261015 ZJH 没写成：没有可撤回的（B-M4）
+    bRefuse = false;
+    stack.redo();                                                                         // 20261015 ZJH 这回写成
+    CHECK(pCmd->refusedReason().isEmpty());
+    REQUIRE(vecStore.size() == 1);
+    stack.undo();                                                                         // 20261015 ZJH 写回成了
+    CHECK(pCmd->undoRefusedReason().isEmpty());
+    CHECK(vecStore.isEmpty());
+}

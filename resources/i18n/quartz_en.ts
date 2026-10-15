@@ -13190,6 +13190,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Node not found: %1</translation>
         </message>
         <message>
+            <source>开放项的名字与引用不能为空</source>
+            <translation>An exposed item needs a name and a reference</translation>
+        </message>
+        <message>
+            <source>「%1」的位号要在 0–%2 之间</source>
+            <translation>The slot of "%1" must be between 0 and %2</translation>
+        </message>
+        <message>
             <source>方案里没有相机 %1</source>
             <translation>There is no camera %1 in the recipe</translation>
         </message>
@@ -13324,6 +13332,77 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>结果脉冲宽度要大于 0 ms（当前 %1）</source>
             <translation>The result pulse width must be greater than 0 ms (currently %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>SolutionInterface</name>
+        <message>
+            <source>引用别的工具的参数不能开放（改它等于改连线）</source>
+            <translation>Parameters that reference other tools cannot be exposed (changing them rewires the flow)</translation>
+        </message>
+        <message>
+            <source>按钮、区域类参数不能开放</source>
+            <translation>Button and region parameters cannot be exposed</translation>
+        </message>
+        <message>
+            <source>算子 %1 没有参数 %2</source>
+            <translation>Tool %1 has no parameter %2</translation>
+        </message>
+        <message>
+            <source>检查项、位姿这类列表不能开放（只开放数值、文字列表的第一个值）</source>
+            <translation>Lists such as check items or poses cannot be exposed (only the first value of a number or text list can be)</translation>
+        </message>
+        <message>
+            <source>图像、区域这类结果不能开放</source>
+            <translation>Results such as images or regions cannot be exposed</translation>
+        </message>
+        <message>
+            <source>算子 %1 没有输出 %2</source>
+            <translation>Tool %1 has no output %2</translation>
+        </message>
+        <message>
+            <source>节点 %1 的第 %2 个开放项读不了（种类、类型、引用、名字或位号不对，或是新版本写的），跳过</source>
+            <translation>Exposed item %2 of node %1 cannot be read (kind, type, reference, name or slot is invalid, or it was written by a newer version); skipped</translation>
+        </message>
+        <message>
+            <source>「%1」的位号 %2 不在 0–%3 之间</source>
+            <translation>The slot %2 of "%1" is not between 0 and %3</translation>
+        </message>
+        <message>
+            <source>名字「%1」已经用过了（%2 · %3）</source>
+            <translation>The name "%1" is already used (%2 · %3)</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」都是 %3 第 %4 位</source>
+            <translation>"%1" and "%2" are both %3 slot %4</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」开放的是同一个 %3（%4 · %5）</source>
+            <translation>"%1" and "%2" expose the same %3 (%4 · %5)</translation>
+        </message>
+        <message>
+            <source>「%1」引用的节点 %2 · %3 不在了</source>
+            <translation>The node %2 · %3 referenced by "%1" no longer exists</translation>
+        </message>
+        <message>
+            <source>「%1」在远程工位 %2 上：远程工位的结果到不了主机、参数主机也改不了，不能开放</source>
+            <translation>"%1" is on remote station %2: its results do not reach the master and the master cannot change its parameters, so it cannot be exposed</translation>
+        </message>
+        <message>
+            <source>「%1」引用的参数 %2 是锁定的，不能开放</source>
+            <translation>The parameter %2 referenced by "%1" is locked and cannot be exposed</translation>
+        </message>
+        <message>
+            <source>「%1」：%2</source>
+            <translation>"%1": %2</translation>
+        </message>
+        <message>
+            <source>「%1」的类型 %2 对不上（应是 %3）</source>
+            <translation>The type %2 of "%1" does not match (should be %3)</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
         </message>
     </context>
     <context>
@@ -22538,6 +22617,148 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         </message>
     </context>
     <context>
+        <name>quartz::ui::ExposePage</name>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>把本工位某个工具的参数 / 结果开放出去（也可以在工作区页签上右键）</source>
+            <translation>Expose a parameter / result of a tool on this station (you can also right-click a tab in the workspace)</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>取消开放选中的那一项（PLC 地址表里那个位号会空出来，别的项不挪）</source>
+            <translation>Unexpose the selected item (its slot in the PLC address map becomes free; other items do not move)</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>位号</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>引用</source>
+            <translation>Reference</translation>
+        </message>
+        <message>
+            <source>值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>说明</source>
+            <translation>Notes</translation>
+        </message>
+        <message>
+            <source>配方参数（外部写，配方给值）</source>
+            <translation>Recipe parameters (written from outside, values set by recipes)</translation>
+        </message>
+        <message>
+            <source>配方结果（外部读，每轮算出）</source>
+            <translation>Recipe results (read from outside, computed every run)</translation>
+        </message>
+        <message>
+            <source>在工位「%1」的编辑器里改</source>
+            <translation>Change it in the editor of station "%1"</translation>
+        </message>
+        <message>
+            <source>名字不能为空</source>
+            <translation>The name cannot be empty</translation>
+        </message>
+        <message>
+            <source>位号要填 0–%1 的整数</source>
+            <translation>The slot must be an integer between 0 and %1</translation>
+        </message>
+        <message>
+            <source>「%1」只能是：%2</source>
+            <translation>"%1" can only be: %2</translation>
+        </message>
+        <message>
+            <source>；另有 %1 项读不了（新版本写的或手改坏的），原样保留</source>
+            <translation>; %1 more item(s) cannot be read (written by a newer version or edited by hand) and are kept as they are</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>先在表里选一行</source>
+            <translation>Select a row in the table first</translation>
+        </message>
+        <message>
+            <source>「%1」在工位「%2」上：到那个工位的编辑器里删</source>
+            <translation>"%1" is on station "%2": delete it in that station's editor</translation>
+        </message>
+        <message>
+            <source>还没有开放的参数和结果：在工作区的页签上右键「设为配方参数 / 设为配方结果」，或点「添加」。PLC 按「类型 + 位号」对位</source>
+            <translation>Nothing is exposed yet: right-click a tab in the workspace and choose "Expose as recipe parameter / result", or click "Add". The PLC maps items by type + slot</translation>
+        </message>
+        <message>
+            <source>参数 %1 项、结果 %2 项；PLC 按「类型 + 位号」对位，删一项别的不挪</source>
+            <translation>%1 parameter(s), %2 result(s); the PLC maps items by type + slot, removing one does not move the others</translation>
+        </message>
+        <message>
+            <source>；%1 项有问题（标红）</source>
+            <translation>; %1 item(s) have problems (in red)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ExposePageRows</name>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>否</source>
+            <translation>No</translation>
+        </message>
+        <message>
+            <source>本轮没算</source>
+            <translation>Not computed this run</translation>
+        </message>
+        <message>
+            <source>节点没跑成，值不可信</source>
+            <translation>The node did not complete; the value is not reliable</translation>
+        </message>
+        <message>
+            <source>跑了，没有值</source>
+            <translation>Ran, but there is no value</translation>
+        </message>
+        <message>
+            <source>转不成这个类型</source>
+            <translation>Cannot convert to this type</translation>
+        </message>
+        <message>
+            <source>多个值，取了第一个</source>
+            <translation>Several values, the first was taken</translation>
+        </message>
+        <message>
+            <source>超出范围，已钳到边上</source>
+            <translation>Out of range, clamped</translation>
+        </message>
+        <message>
+            <source>文字超长，已截断</source>
+            <translation>Text too long, truncated</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::FieldPicker</name>
         <message>
             <source>（这一个的）</source>
@@ -23087,6 +23308,18 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <source>%1：%2</source>
             <translation>%1: %2</translation>
         </message>
+        <message>
+            <source>开放标记没写进方案</source>
+            <translation>The expose marks were not written to the solution</translation>
+        </message>
+        <message>
+            <source>上一次重做没写成，没有可撤回的</source>
+            <translation>The last redo was not written; there is nothing to undo</translation>
+        </message>
+        <message>
+            <source>开放标记之后又被改过，保留现在的</source>
+            <translation>The expose marks were changed afterwards; keeping the current ones</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::FlowEditController</name>
@@ -23263,6 +23496,10 @@ Rename anyway?</translation>
             <translation>Try again</translation>
         </message>
         <message>
+            <source>位号要填 0–%1 的整数</source>
+            <translation>The slot must be an integer between 0 and %1</translation>
+        </message>
+        <message>
             <source>编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位</source>
             <translation>The editor is on "%1" right now and cannot write the canvas changes for "%2" — switch the editor to that station first</translation>
         </message>
@@ -23305,6 +23542,10 @@ Rename anyway?</translation>
         <message>
             <source>图像源</source>
             <translation>Image Source</translation>
+        </message>
+        <message>
+            <source>配方参数和结果</source>
+            <translation>Recipe parameters and results</translation>
         </message>
         <message>
             <source>已退出取样</source>
@@ -23369,6 +23610,14 @@ Rename anyway?</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>没有重做「%1」：%2</source>
+            <translation>"%1" was not redone: %2</translation>
+        </message>
+        <message>
+            <source>「%1」没有撤回：%2</source>
+            <translation>"%1" was not undone: %2</translation>
         </message>
         <message>
             <source>没有打开工位</source>
@@ -23755,6 +24004,78 @@ Rename anyway?</translation>
             <translation>Change camera, trigger and timeout under "Devices" in the top bar (changes take effect immediately)</translation>
         </message>
         <message>
+            <source>当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）</source>
+            <translation>The current user cannot edit the flow (exposing parameters / results needs the "Edit flow" permission)</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再开放</source>
+            <translation>Changes on the canvas could not be written to the solution (see the previous hint in the top bar): resolve that before exposing</translation>
+        </message>
+        <message>
+            <source>「%1」不在方案里</source>
+            <translation>"%1" is not in the solution</translation>
+        </message>
+        <message>
+            <source>「%1」不在方案里，开放不了</source>
+            <translation>"%1" is not in the solution and cannot be exposed</translation>
+        </message>
+        <message>
+            <source>已经开放过了：「%1」</source>
+            <translation>Already exposed: "%1"</translation>
+        </message>
+        <message>
+            <source>开放参数「%1」</source>
+            <translation>Expose parameter "%1"</translation>
+        </message>
+        <message>
+            <source>开放结果「%1」</source>
+            <translation>Expose result "%1"</translation>
+        </message>
+        <message>
+            <source>已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页</source>
+            <translation>Exposed as recipe parameter "%1" (%2 slot %3): rename it or change its slot on the "Recipe parameters and results" page of the tool flow</translation>
+        </message>
+        <message>
+            <source>已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页</source>
+            <translation>Exposed as recipe result "%1" (%2 slot %3): rename it or change its slot on the "Recipe parameters and results" page of the tool flow</translation>
+        </message>
+        <message>
+            <source>「%1」的「%2」没有开放过</source>
+            <translation>"%2" of "%1" is not exposed</translation>
+        </message>
+        <message>
+            <source>取消开放「%1」</source>
+            <translation>Unexpose "%1"</translation>
+        </message>
+        <message>
+            <source>已取消开放「%1」：它的位号空出来了，别的项不挪</source>
+            <translation>"%1" is no longer exposed: its slot is free now, other items do not move</translation>
+        </message>
+        <message>
+            <source>「%1」不在当前工位的方案里（别的工位的开放项到那个工位里改）</source>
+            <translation>"%1" is not in the current station (change exposed items of other stations in those stations)</translation>
+        </message>
+        <message>
+            <source>名字不能为空</source>
+            <translation>The name cannot be empty</translation>
+        </message>
+        <message>
+            <source>开放项改名「%1」→「%2」</source>
+            <translation>Rename exposed item "%1" → "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」改位号 %2 → %3</source>
+            <translation>Move "%1" from slot %2 to %3</translation>
+        </message>
+        <message>
+            <source>认不得的类型：%1</source>
+            <translation>Unknown type: %1</translation>
+        </message>
+        <message>
+            <source>「%1」改类型 %2#%3 → %4#%5</source>
+            <translation>Change the type of "%1" %2#%3 → %4#%5</translation>
+        </message>
+        <message>
             <source>「%1」的参数「%2」锁定</source>
             <translation>Parameter "%2" of "%1" is locked</translation>
         </message>
@@ -23765,6 +24086,10 @@ Rename anyway?</translation>
         <message>
             <source>这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）</source>
             <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
+        </message>
+        <message>
+            <source>删掉的工具带走了 %1 项开放：%2（PLC 地址表上这几个位号空出来了，撤销可找回）</source>
+            <translation>The deleted tools took %1 exposed item(s) with them: %2 (these slots in the PLC address map are free now; undo brings them back)</translation>
         </message>
         <message>
             <source>运行仍是旧流程：%1（再改一笔、回生产态或下次启动时再切）</source>
@@ -32521,6 +32846,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Condition ✓</translation>
         </message>
         <message>
+            <source>配方参数「%1」（在「配方参数和结果」页改名、改位号）</source>
+            <translation>Recipe parameter "%1" (rename it or change its slot on the "Recipe parameters and results" page)</translation>
+        </message>
+        <message>
             <source>输入图：没连</source>
             <translation>Input image: not connected</translation>
         </message>
@@ -32539,6 +32868,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>点 ‹ › 加减；双击值输入</source>
             <translation>Click ‹ › to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>%1
+配方参数「%2」</source>
+            <translation>%1
+Recipe parameter "%2"</translation>
+        </message>
+        <message>
+            <source>配方结果「%1」（在「配方参数和结果」页改名、改位号）</source>
+            <translation>Recipe result "%1" (rename it or change its slot on the "Recipe parameters and results" page)</translation>
+        </message>
+        <message>
+            <source>%1
+配方结果「%2」</source>
+            <translation>%1
+Recipe result "%2"</translation>
         </message>
         <message>
             <source>按住拖到底下的放置区，或右键「连接至…」接到后面工具的参数上</source>
@@ -32563,6 +32908,34 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>断开「%1」的「%2」</source>
             <translation>Disconnect "%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>取消开放「%1」</source>
+            <translation>Unexpose "%1"</translation>
+        </message>
+        <message>
+            <source>设为配方参数</source>
+            <translation>Expose as recipe parameter</translation>
+        </message>
+        <message>
+            <source>设为配方结果</source>
+            <translation>Expose as recipe result</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>这个页签不在了</source>
+            <translation>This tab no longer exists</translation>
+        </message>
+        <message>
+            <source>工具「%1」不在流程里</source>
+            <translation>Tool "%1" is not in the flow</translation>
+        </message>
+        <message>
+            <source>这个参数锁定，不能开放</source>
+            <translation>This parameter is locked and cannot be exposed</translation>
         </message>
         <message>
             <source>群组不能加触发：要改先取消组合（Ctrl+U）</source>

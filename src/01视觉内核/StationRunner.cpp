@@ -9,6 +9,7 @@
 #include "Logger.h"
 #include "Overlay.h"
 #include "ResultTable.h"
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放结果清单（读流程）与抄值
 #include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
 #include <QSet>        // 20261005 ZJH BV 对位 P1-4A：回传节点集合
 #include <QThread>
@@ -62,6 +63,11 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
                                    .arg(def.strName, strErr));
         }
     }
+    // 20261015 ZJH Q13c-T2（设计 R7）：开放结果清单从本工位流程读出——放构造函数：凡是从工位定义建的运行器都有，不靠装配器每处记得注入；
+    // 之后改开放标记由装配器经方案回调热换（setExposedResults）
+    QStringList lstExposeWarn;   // 20261015 ZJH Q13c 评审 B-I3：读不了的开放项（以后版本写的、手改坏的）——记日志，不再静默
+    m_vecExposes = exposesRunnableOn(flowResultExposes(def.strName, def.flow, &lstExposeWarn), def.flow, registry);  // 20261015 ZJH 从本工位流程读开放结果，再按这份流程与注册表筛掉抄不到的
+    for (const QString& strWarn : lstExposeWarn) QZ_LOGW("Station", QStringLiteral("工位 %1：%2").arg(def.strName, strWarn));   // i18n: skip（日志）
 }
 
 const abi::ICalibView* StationRunner::calibration() const { return m_pCalib.get(); }
@@ -196,6 +202,20 @@ void StationRunner::setCommAccess(abi::ICommAccess* pComm) { if (m_bPoisoned.loa
 // 20261010 ZJH Q1 装配：工步追踪的两个钩子（与 setPublisher 同款：中毒后直接返回，其余锁内换）
 void StationRunner::setNodeStartFn(NodeStartFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_nodeStartFn = std::move(fn); }
 void StationRunner::setRunDoneFn(RunDoneFn fn) { if (m_bPoisoned.load()) return; QMutexLocker locker(&m_mutex); m_runDoneFn = std::move(fn); }
+// 20261015 ZJH Q13c-T2：热换开放结果清单（锁内换，下一轮生效）；中毒后同别的设置直接返回
+// 20261015 ZJH Q13c 评审 A-Q1：按手上的流程筛——重装还没做完时方案里已是新流程，新节点名 / 新类型的项这一份流程抄不到（丢掉，重装时按新流程读）
+void StationRunner::setExposedResults(const QVector<ExposeItem>& vecItems) {
+    if (m_bPoisoned.load()) return;   // 20261015 ZJH 中毒后同别的设置直接返回
+    const QVector<ExposeItem> vecRunnable = exposesRunnableOn(vecItems, m_def.flow, m_registry);   // 20261015 ZJH 锁外筛（只读工位定义与注册表）
+    QMutexLocker locker(&m_mutex);  // 20261015 ZJH 工位线程每轮锁内读清单，换也要在锁内
+    m_vecExposes = vecRunnable;   // 20261015 ZJH 锁内换
+}
+// 20261015 ZJH Q13c-T2：此刻的开放结果清单（锁内拷一份）
+QVector<ExposeItem> StationRunner::exposedResults() const {
+    if (m_bPoisoned.load()) return {};   // 20261015 ZJH Q13c 评审 A-M7：中毒后不取锁（线程可能卡在锁里）
+    QMutexLocker locker(&m_mutex);  // 20261015 ZJH 与热换互斥
+    return m_vecExposes;  // 20261015 ZJH 返回拷贝（隐式共享），出函数即放锁
+}
 
 bool StationRunner::softTrigger(quint64 nPartNo) {
     // 20260903 ZJH 终审建议 4：中毒的工位不再接受触发（下面要取 m_mutex 拿触发函数，可能永远拿不到）
@@ -529,6 +549,18 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
         rec.pFrame = displayFrameFor(table, lstImageSource, pFrame);
         rec.pDisplay = std::move(pPack);
     }
+    // 20261015 ZJH Q13c-T2（设计 R7）：开放结果抄进记录——结果表只活在本函数栈上，回复与发布之前抄；清单锁内拷一份（界面线程可能正热换）。
+    // 没开放就不抄（空清单零开销）；诊断运行也抄（只随回复给请求方，不发布）
+    {
+        QVector<ExposeItem> vecExposes;   // 20261015 ZJH 本轮用的清单
+        { QMutexLocker exposeLock(&m_mutex); vecExposes = m_vecExposes; }  // 20261015 ZJH 锁内只拷清单（隐式共享，很快）就放锁，抄值在锁外做
+        if (!vecExposes.isEmpty()) {   // 20261015 ZJH 有开放结果才抄
+            rec.vecExposed = captureExposedValues(vecExposes, table);   // 20261015 ZJH 逐项抄值（类型转换与标志见 SolutionInterface）
+            QHash<QString, abi::ToolStatus> mapStatus;   // 20261015 ZJH Q13c 评审 A-Q3：这一轮各节点的状态（没跑成的值不可信）
+            for (const NodeReport& nr : rec.report.nodes) mapStatus.insert(nr.strName, nr.status);   // 20261015 ZJH 节点 → 状态
+            markFailedNodeValues(rec.vecExposed, vecExposes, mapStatus);  // 20261015 ZJH 节点没跑成的，它的值摘掉有效位
+        }
+    }
     rec.nDoneTsUs = foundation::nowUs();
     rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20260927 ZJH ① 结果落库：墙钟盖一次，存图文件名与库行共用（RunRecord.h）
     rec.queueStats = m_pQueue->stats();
@@ -604,6 +636,12 @@ void StationRunner::publishTimeout() {
     if (!bQuiet && m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {   // 20261012 ZJH Q6：诊断的不记产线告警
         QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
                     .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
+    }
+    // 20261015 ZJH Q13c-T2：超时记录也带整份开放结果清单、标志全 0（本轮没算）——消费方（PLC 结果区、面板）按清单逐项处理，不必另判「这条没有」
+    {
+        QVector<ExposeItem> vecExposes;   // 20261015 ZJH 清单
+        { QMutexLocker exposeLock(&m_mutex); vecExposes = m_vecExposes; }  // 20261015 ZJH 锁内拷一份（界面线程可能正热换），出块即放锁
+        if (!vecExposes.isEmpty()) rec.vecExposed = captureExposedValues(vecExposes, abi::ResultTable());   // 20261015 ZJH 空表：每项都是「本轮没算」
     }
     if (!bQuiet) notifyRunDone(rec);   // 20261010 ZJH Q1 装配：超时的无帧记录同样报一轮结束（追踪里要看得见「这一下没拍到」）
     // 20261005 ZJH BV 对位 P1-4A：请求的等帧超时——先回 Timeout、再照常发布这条无帧记录（运行画面 / 统计 / NG 脉冲照旧）

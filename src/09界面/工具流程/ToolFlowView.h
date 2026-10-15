@@ -50,6 +50,7 @@ public:
     QString selectedNode() const { return m_strSelected; }
     QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
+    bool exposeMarked(const QString& strShown) const;   // 20261015 ZJH Q13c-T3：这个方框带不带开放标记（开放了参数 / 结果；群组 = 有成员开放了）
     bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
     int edgeKindOf(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2d：画着的这条线是哪种（ToolEdgeKind 的值；没画 = -1）
     // 20261011 ZJH Q2d-T8：本工位被别的工位的「触发工位」触发（工位, 节点），顶上一行写出来、点了切过去

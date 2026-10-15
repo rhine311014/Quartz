@@ -245,6 +245,7 @@ TEST_CASE("Q2a-T3 方案改参经装配器同步进运行时的参数镜像：�
     CHECK(c.bOk);
     rig.sol.setParamChanged({});    // 20261011 ZJH 摘回调：rig 析构时装配器先于方案拆
     rig.sol.setParamsChanged({});
+    rig.sol.setExposesChanged({});  // 20261015 ZJH Q13c 评审 A-Q4：bindSolution 新挂的开放回调同口径摘掉
 }
 
 TEST_CASE("Q2e-T4 新建 / 删除 / 改设置的组合根那一跳：任一装配工位动作进行中三者都拒（点名）、方案不动、不重装；闲时各重装一次、收尾一次，新建的工位装起来有运行时、删掉的没了；重装没成照样进方案并告警") {

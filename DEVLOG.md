@@ -2,6 +2,12 @@
 
 ## [2026-10-15]
 
+### 15:24 - Q13c 开放参数与结果
+- **修改文件**: `src/01视觉内核/ExposeTypes.h`（新增）, `src/01视觉内核/SolutionInterface.{h,cpp}`（新增）, `src/01视觉内核/RunRecord.h`, `src/01视觉内核/Solution.{h,cpp}`, `src/01视觉内核/StationRunner.{h,cpp}`, `src/01视觉内核/CMakeLists.txt`, `src/07适配层/RecordView.h`, `src/07适配层/SignalBridge.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/09界面/工具流程/ExposePageRows.{h,cpp}`（新增）, `src/09界面/工具流程/ExposePage.{h,cpp}`（新增）, `src/09界面/工具流程/ToolWorkspaceRows.{h,cpp}`, `src/09界面/工具流程/ToolWorkspace.{h,cpp}`, `src/09界面/工具流程/ToolFlowView.{h,cpp}`, `src/09界面/编辑器/FlowCommands.{h,cpp}`, `src/09界面/编辑器/FlowEditController.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/TestSolutionInterface.cpp`（新增）, `src/tests/TestExposePageRows.cpp`（新增）, `src/tests/TestStationRunner.cpp`, `src/tests/TestSolutionAssembler.cpp`, `src/tests/TestLinkConfig.cpp`, `src/tests/TestSignalBridge.cpp`, `src/tests/TestFlowCommands.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestAsmAssembler.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `docs/adr/0029-exposed-parameters-and-results-on-nodes-with-pinned-slots.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md`（新增）, `docs/superpowers/plans/2026-10-15-q13c-interface.md`（新增）, `docs/superpowers/specs/2026-10-15-quartz-q13c-rulings.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13c T1–T5（对标 MERLIC 26.03 的 MVApp 参数 / 结果、「MVApp 参数和结果」面板、PLC 字段按类型 + 位置对位）。开放标记挂在节点附加键 expose 上（随流程文件走，改名、删除、撤销、拷贝都带着），一项 = 种类、引用、名字（全方案唯一，不分大小写）、类型（BOOL / INT / DINT / REAL / STRING32）、类型内位号（0–255，写死在项里，删项不让别的前移）。方案接口纯逻辑：读写（本版本读不了的项写回时原样保留）、收齐、核对（撞名、撞位、同节点重复引用、越界、远程工位、锁定参数、引用与类型）、只拦这次改动带进来的新问题（按类别 + 身份 / 分组人数比）、分位号与起名、抄值（有效 / 本轮算出 / 空 / 多值 / 转不了 / 越界 / 截断 / 节点没跑成，NaN 不当真值、无穷钳到 FLT_MAX）。运行时：记录带开放结果的值；运行器构造时读清单、方案回调热换（按运行器手上的流程筛）；超时记录带整份清单。Solution::setNodeExposes 核对、置脏、审计、回调；换流程删节点带走的开放项记审计、编辑器顶栏点名、撤销可找回。编辑器：工作区页签右键开放 / 取消、页签与工具流程方框带标记；「配方参数和结果」页（两张表、添加 ▾、删除、格里改名 / 改位号 / 改类型，值随记录就地更新、露出来时按方案重出）；直写方案的可撤销命令（后写者胜、被拒说原因、撤销重做再核权限）。整分支评审两人（严重 0、重要 A 2 / B 6）全部修掉；变异 124 处全红（存活 8 处补用例，查出本地试跑值在草稿改名时认不出一处缺陷，抽纯函数 localExposedValuesOf 改正）。闸门：全目标干净重建 0 / 0；全量两遍 3799 / 3799（10 跳过）；i18n 已译 8164 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。本地提交，不推送
+- **关联功能**: Q13c 开放参数与结果（裁定 R1–R8，ADR 0029）；下一步 Q13d 单次运行与结果记录（设计 / 计划 / 取舍初稿 / ADR 0030 已起草，不在本提交里）
+
 ### 11:56 - Q13b 变异、闸门与本地提交
 - **修改文件**: `src/09界面/运行画面/TopBar.cpp`, `docs/superpowers/specs/2026-10-15-quartz-q13b-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

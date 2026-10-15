@@ -6,6 +6,7 @@
 #include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
                            // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
+#include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果清单的元素类型
 #include "Station.h"
 #include "ToolRegistry.h"
 #include "WorkerHost.h"
@@ -217,6 +218,12 @@ public:
     void setNodeStartFn(NodeStartFn fn);
     void setRunDoneFn(RunDoneFn fn);
 
+    // ---------------- 20261015 ZJH Q13c-T2：开放结果清单（设计 2026-10-15-quartz-q13c-interface-design R7，尾部追加） ----------------
+    // 构造时从本工位流程读出（凡是从工位定义建的运行器都有，不靠装配器每处记得注入）；改开放标记时装配器经方案回调热换（锁内换，下一轮生效）。
+    // 每轮打完显示包、回复与发布之前按它从结果表抄值进 RunRecord::vecExposed；超时记录带整份清单、标志全 0（本轮没算）
+    void setExposedResults(const QVector<ExposeItem>& vecItems);  // 20261015 ZJH 热换开放结果清单（锁内换，下一轮生效）
+    QVector<ExposeItem> exposedResults() const;  // 20261015 ZJH 读此刻的开放结果清单（锁内拷贝；用例与装配器核对用）
+
 private:
     class Worker;
     friend class Worker;
@@ -244,6 +251,7 @@ private:
     CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
     NodeStartFn                                m_nodeStartFn;     // 20261010 ZJH Q1 装配：节点开始钩子（受 m_mutex 保护，每轮锁内拷一次）
     RunDoneFn                                  m_runDoneFn;       // 20261010 ZJH Q1 装配：一轮结束钩子（同上）
+    QVector<ExposeItem>                        m_vecExposes;      // 20261015 ZJH Q13c-T2：开放结果清单（受 m_mutex 保护，每轮锁内拷一次）
     StationStats                               m_stats;
     // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
     struct PendingParams {

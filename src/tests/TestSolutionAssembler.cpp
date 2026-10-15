@@ -6,6 +6,7 @@
 #include "PluginCamera.h"   // 20260929 ZJH M9 C4：看相机自己的出帧计数（退预览后到底取没取流）
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放标记
 #include <HalconCpp.h>      // 20260929 ZJH M9 C5：给通用 GenICam 相机（文件接口）写一张图
 #include <QCoreApplication>
 #include <QElapsedTimer>   // 20260929 ZJH M9 C4：等预览帧
@@ -781,4 +782,68 @@ TEST_CASE("M9 C5 装配层按品牌建通用 GenICam 相机（文件接口，不
     while (t.elapsed() < 5000 && countOf(col) < nBefore + 3) QThread::msleep(10);
     CHECK(countOf(col) >= nBefore + 3);
     assembler.stopAll();
+}
+
+// 20261015 ZJH Q13c-T2（设计 R7）：组合根同款接法——bindSolution 之后改开放标记，运行器的抄值清单热换、下一轮记录里带值（不重装工位）
+TEST_CASE("Q13c-T2 SolutionAssembler: changing expose marks after bindSolution swaps the runner's list and the next records carry the values") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    Collector col;                                  // 20261015 ZJH 声明顺序同上一条用例：col 先于装配器，方案后于装配器
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();    // 20261015 ZJH 工位1 / Sim1 / Continuous / 模板
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.bindSolution(solution);
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 2, 3000));
+    CHECK(col.at(0).vecExposed.isEmpty());          // 20261015 ZJH 还没开放：记录里没有
+    ExposeItem itWidth;                             // 20261015 ZJH 开放模板算子的 width
+    itWidth.eKind = ExposeKind::Result;
+    itWidth.strRef = QStringLiteral("width");
+    itWidth.strName = QStringLiteral("宽度");
+    itWidth.eType = ExposeType::DInt;
+    const size_t nAtChange = col.count();
+    StationRunner* pRunnerBefore = assembler.runner(QStringLiteral("工位1"));   // 20261015 ZJH Q13c 评审 B-I5：改之前先取，改完比是不是同一个（热换不重装）
+    REQUIRE_MESSAGE(solution.setNodeExposes(QStringLiteral("工位1"), QStringLiteral("模板"), {itWidth}, &templateRegistry(), &strErr), strErr.toStdString());
+    StationRunner* pRunner = assembler.runner(QStringLiteral("工位1"));
+    REQUIRE(pRunner);
+    CHECK(pRunner == pRunnerBefore);
+    REQUIRE(pRunner->exposedResults().size() == 1);   // 20261015 ZJH 热换到了运行器（同一个运行器，没重装）
+    REQUIRE(waitCount(col, nAtChange + 3, 3000));
+    const RunRecord rec = col.at(nAtChange + 1);      // 20261015 ZJH 改后第二条：开跑前清单一定已换
+    REQUIRE(rec.vecExposed.size() == 1);
+    CHECK(rec.vecExposed[0].strName == QStringLiteral("宽度"));
+    CHECK(rec.vecExposed[0].value.toInt() == 64);
+    assembler.stopAll();
+}
+
+// 20261015 ZJH Q13c 评审 V54：远程工位上原有的开放项（手改文件）只删不加——方案放行、回调到装配器、本机没有它的运行器：不崩、什么都不做
+TEST_CASE("Q13c review SolutionAssembler: removing expose marks on a remote station reaches the assembler without a runner and does nothing") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();
+    StationDef remote = makeStation(QStringLiteral("远程工位"), QStringLiteral("Cam9"), TriggerMode::Continuous);
+    remote.strExecutor = QStringLiteral("slave:从机A");
+    ExposeItem it;
+    it.eKind = ExposeKind::Result;
+    it.strRef = QStringLiteral("width");
+    it.strName = QStringLiteral("远程宽度");
+    it.eType = ExposeType::DInt;
+    writeNodeExposes(remote.flow.nodes[0], {it});   // 20261015 ZJH 手改文件留下的
+    solution.stations.push_back(remote);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.bindSolution(solution);
+    CHECK(assembler.runner(QStringLiteral("远程工位")) == nullptr);
+    CHECK_MESSAGE(solution.setNodeExposes(QStringLiteral("远程工位"), QStringLiteral("模板"), {}, &templateRegistry(), &strErr), strErr.toStdString());
+    CHECK(readNodeExposes(*solution.station(QStringLiteral("远程工位"))->flow.node(QStringLiteral("模板"))).isEmpty());
 }

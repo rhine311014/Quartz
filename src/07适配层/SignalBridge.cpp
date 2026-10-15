@@ -38,6 +38,7 @@ vision::RecordPublisher SignalBridge::publisher() {
         v.nLatencyUs = (rec.bHasFrame && nDelta >= 0 && nDelta < 60'000'000) ? nDelta : 0;   // 60 s 以外视为纪元不一致
         v.nQueueDropped = rec.queueStats.nDropped;
         v.pDisplay = rec.pDisplay;
+        v.vecExposed = rec.vecExposed;   // 20261015 ZJH Q13c-T2：开放结果的值（隐式共享，拷贝便宜）
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，
         // 所以「占位后的在途数」= 它 + 1；超过 kMaxInFlight 就不把 pFrame 挂上去，这一条只带计数与显示包。
         // bHasFrame 照留 true：它说的是「这一轮本来有帧」（节流器据此区分超时记录），不是「这条视图带着像素」。

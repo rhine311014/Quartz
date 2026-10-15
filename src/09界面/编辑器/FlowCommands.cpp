@@ -2,6 +2,7 @@
 #include "FlowCommands.h"
 #include "FlowCanvasModel.h"
 #include "NodeRefs.h"   // 20260926 ZJH D1-R1：撤销改名时把保留的输入图键反向换名
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：LiveExposesCommand 比较两组开放项（exposesToJson）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -393,6 +394,46 @@ bool LiveParamsCommand::writeBatch(const QVector<QPair<QString, QVariant>>& vecI
     }
     for (const auto& pr : vecItems) *pFailed << QCoreApplication::translate("quartz::ui::FlowCommands", "%1：%2").arg(pr.first, strErr);   // 20261012 ZJH 一个都没写
     return false;
+}
+
+// ---------------------------------------------------------------- 改节点的开放标记（20261015 Q13c-T3）
+// 20261015 ZJH 构造只记下要写的一组与读写函数，不碰方案（真正写在 push 时 QUndoStack 调的第一次 redo）
+LiveExposesCommand::LiveExposesCommand(const QString& strText, const QVector<vision::ExposeItem>& vecAfter, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent)
+    : QUndoCommand(pParent), m_vecAfter(vecAfter), m_fnRead(std::move(fnRead)), m_fnWrite(std::move(fnWrite)) {  // 20261015 ZJH 读写函数移进来，宿主不必保活原对象
+    setText(strText);   // 20261015 ZJH 撤销栈里的说法（宿主给：「开放结果「半径」」这类）
+}
+
+// 20261015 ZJH 重做（含 push 时的第一次）：拍下写之前的一组，再整组写新的；被拒记原因
+void LiveExposesCommand::redo() {
+    // 20261015 ZJH 每次 redo 都重拍「写之前」：撤销之后面板 / 别处可能又改过，重做要以那一刻为准
+    m_vecBefore = m_fnRead();  // 20261015 ZJH 撤销时要写回的就是它
+    m_vecStored.clear();     // 20261015 ZJH 上一轮写进去的作废
+    m_strRefused.clear();    // 20261015 ZJH 上一轮的拒绝原因作废
+    m_bWritten = false;      // 20261015 ZJH 写成之前都算没写
+    QString strErr;          // 20261015 ZJH 写函数给的原因
+    if (!m_fnWrite(m_vecAfter, &strErr)) {   // 20261015 ZJH 被拒（撞名、撞位号、节点不在……）：一个字都没写
+        m_strRefused = strErr.isEmpty() ? QCoreApplication::translate("quartz::ui::FlowCommands", "开放标记没写进方案") : strErr;  // 20261015 ZJH 写函数没给原因时补一句兜底，宿主据此判被拒
+        return;   // 20261015 ZJH 撤销也就无可还原
+    }
+    m_bWritten = true;            // 20261015 ZJH 写成了
+    m_vecStored = m_fnRead();     // 20261015 ZJH 方案里实际的一组（名字去了首尾空白）：撤销时拿它判「之后有没有被别处改过」
+}
+
+// 20261015 ZJH 撤销：方案里仍是本命令写进去的那组才写回改前的一组；否则或写回被拒都留原样并记原因
+void LiveExposesCommand::undo() {
+    m_strUndoRefused.clear();   // 20261015 ZJH 上一次的作废
+    if (!m_bWritten) {          // 20261015 ZJH redo 被拒：什么都没写，无可还原
+        // 20261015 ZJH Q13c 评审 B-M4：说一句，不然宿主照常报「已撤销」，其实什么都没动
+        m_strUndoRefused = QCoreApplication::translate("quartz::ui::FlowCommands", "上一次重做没写成，没有可撤回的");
+        return;  // 20261015 ZJH 什么都不写，原因已记下
+    }
+    // 20261015 ZJH 此刻方案里的一组不是本命令写进去的那一组：之后被面板 / 别处改过，后写者胜，不动
+    if (vision::exposesToJson(m_fnRead()) != vision::exposesToJson(m_vecStored)) {
+        m_strUndoRefused = QCoreApplication::translate("quartz::ui::FlowCommands", "开放标记之后又被改过，保留现在的");  // 20261015 ZJH 记下没撤回的原因，宿主在提示栏说明
+        return;  // 20261015 ZJH 后写者胜：不覆盖别处的改动
+    }
+    QString strErr;   // 20261015 ZJH 写回被拒的原因
+    if (!m_fnWrite(m_vecBefore, &strErr)) m_strUndoRefused = strErr;   // 20261015 ZJH 写回被拒：留在原样（不写核对不过的一组）
 }
 
 }

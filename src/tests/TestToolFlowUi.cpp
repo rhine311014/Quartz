@@ -36,6 +36,8 @@
 #include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
 #include "AppSettings.h"         // 20261012 ZJH Q5 评审：改参不自动重跑（注入的试跑结果不被真跑冲掉）
 #include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
+#include "ExposePage.h"          // 20261015 ZJH Q13c-T4：「配方参数和结果」页
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：方案里的开放项（readNodeExposes）
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -43,6 +45,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QJsonArray>   // 20261015 ZJH Q13c 评审：锁定参数（lockedParams）
 #include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
 #include <QMouseEvent>  // 20261012 ZJH Q5 评审 B-1：双击序列
 #include <QPainter>   // 20261011 ZJH Q2d-T6：拼截图
@@ -1529,6 +1532,554 @@ int scenarioTuned(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261015 ZJH 场景 expose（Q13c-T3 / T4，设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8）：
+// 工作区页签右键开放 / 取消开放（直写方案、一步可撤销）、页签开放名与工具流程角标、「配方参数和结果」页（改名、加项、撞位拒、改位号、
+// 非法位号、值随记录就地更新不重建）、图像结果不能开放、没有「编辑流程」权限拒
+int scenarioExpose(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261015 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    ToolFlowView* pView = pEd->toolFlowView();
+    ExposePage* pPage = pEd->exposePage();
+    expect(pWs && pView && pPage, "editor owns the workspace, the flow view and the expose page");
+    if (!pWs || !pView || !pPage) return 1;
+    const QString strSt = QString::fromLatin1(kSt);   // 20261015 ZJH 工位名
+    auto liveExposes = [pRig](const QString& strNode) {   // 20261015 ZJH 方案里某节点的开放项
+        const qv::FlowNode* p = pRig->live().node(strNode);
+        return p ? qv::readNodeExposes(*p) : QVector<qv::ExposeItem>();
+    };
+    expect(pPage->model().vecParams.isEmpty() && pPage->model().vecResults.isEmpty(), "page starts empty");
+    // 20261015 ZJH ① 卡尺：第一个数值页签右键「设为配方参数」→ 方案里一项参数、页签带开放名、卡尺方框带角标、页面参数表一行
+    pEd->focusNode(strSt, QStringLiteral("卡尺"));
+    pump(50);
+    QString strNumKey;   // 20261015 ZJH 第一个数值页签
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && strNumKey.isEmpty()) strNumKey = t.tabId();
+    }
+    expect(!strNumKey.isEmpty(), "caliper has a number tab", pWs->paramTabKeys().join(QLatin1Char(',')));
+    expect(pWs->exposeRefusal(strNumKey, true).isEmpty(), "number tab can be exposed", pWs->exposeRefusal(strNumKey, true));
+    pRig->sol.clearDirty();
+    expect(pWs->exposeTab(strNumKey, true), "expose the number tab");
+    pump(100);
+    QVector<qv::ExposeItem> vec = liveExposes(QStringLiteral("卡尺"));
+    expect(vec.size() == 1 && vec.value(0).eKind == qv::ExposeKind::Param && vec.value(0).strRef == strNumKey, "param exposed in the solution",
+           QString::number(vec.size()));
+    expect(pRig->sol.isDirty(), "solution dirty after exposing");
+    expect(!pWs->tabExposedName(strNumKey, true).isEmpty(), "tab carries the exposed name");
+    expect(!pWs->findChildren<QLabel*>(QStringLiteral("wsExposeMark")).isEmpty(), "exposed tab shows its mark");
+    expect(pView->exposeMarked(QStringLiteral("卡尺")) && !pView->exposeMarked(QStringLiteral("斑点")), "caliper box marked, blob not");
+    expect(pPage->model().vecParams.size() == 1 && pPage->model().vecParams.value(0).bEditable, "page lists one editable param row");
+    expect(!pWs->exposeTab(strNumKey, true), "already exposed: no second expose");
+    QString strWhyM;   // 20261015 ZJH 下面两条的被拒原因
+    // 20261015 ZJH Q13c 变异 C02：编辑器自己也拦第二次开放，说「已经开放过了」（不交给方案核对报「开放的是同一个」那句绕的）
+    expect(!pEd->exposeTool(QStringLiteral("卡尺"), strNumKey, true, &strWhyM) && strWhyM.contains(QStringLiteral("已经开放过了")), "controller refuses a second expose of the same parameter", strWhyM);
+    // 20261015 ZJH Q13c 变异 C19：页面给的节点内序号对得上、引用对不上（页面落后于方案）——不猜、不改
+    expect(!pEd->renameExpose(QStringLiteral("卡尺"), true, QStringLiteral("没有这个键"), QStringLiteral("乱改"), &strWhyM, 0) && strWhyM.contains(QStringLiteral("没有开放过")),
+           "an item index whose reference does not match is not edited", strWhyM);
+    {
+        // 20261015 ZJH Q13c 评审 A-I2：在工作区改开放了的参数的值，页面的值列跟上
+        double dNum = 0.0;   // 20261015 ZJH 此刻的值
+        for (const WsParamTab& t : pWs->model().vecParams) if (t.tabId() == strNumKey) dNum = t.dValue;
+        QString strW;        // 20261015 ZJH 原因
+        expect(pEd->setParamValue(QStringLiteral("卡尺"), strNumKey, dNum + 1.0, &strW), "edit the exposed parameter", strW);
+        pump(50);
+        double dNow = 0.0;   // 20261015 ZJH 方案里改后的值
+        for (const WsParamTab& t : pWs->model().vecParams) if (t.tabId() == strNumKey) dNow = t.dValue;
+        expect(pPage->model().vecParams.value(0).strValue == QString::number(dNow, 'g', 6), "page follows a parameter edit",
+               pPage->model().vecParams.value(0).strValue + QStringLiteral(" / ") + QString::number(dNow, 'g', 6));
+    }
+    QString strWhy;   // 20261015 ZJH 拒绝原因
+    expect(!pEd->exposeTool(QStringLiteral("卡尺"), strNumKey, true, &strWhy) && !strWhy.isEmpty(), "controller refuses a second expose of the same key", strWhy);
+    QString strNumLabel;   // 20261015 ZJH 数值页签的显示名（中文界面下即插件原文）
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.tabId() == strNumKey) strNumLabel = t.strLabel;
+    }
+    expect(liveExposes(QStringLiteral("卡尺")).value(0).strName == strNumLabel, "default name is the tab label",
+           liveExposes(QStringLiteral("卡尺")).value(0).strName + QStringLiteral(" / ") + strNumLabel);
+    // 20261015 ZJH ② 结果页签「量测值」右键「设为配方结果」→ 页面结果表一行、REAL 第 0 位
+    expect(pWs->exposeTab(QStringLiteral("value"), false), "expose the value result");
+    pump(100);
+    vec = liveExposes(QStringLiteral("卡尺"));
+    expect(vec.size() == 2 && vec.value(1).eType == qv::ExposeType::Real && vec.value(1).nSlot == 0, "result exposed as REAL slot 0", QString::number(vec.size()));
+    QString strValueLabel;   // 20261015 ZJH 结果页签「量测值」的显示名
+    for (const WsResultTab& r : pWs->model().vecResults) {
+        if (r.strField == QStringLiteral("value")) strValueLabel = r.strLabel;
+    }
+    expect(vec.value(1).strName == strValueLabel, "default result name is the tab label", vec.value(1).strName + QStringLiteral(" / ") + strValueLabel);
+    expect(!pWs->tabExposedName(QStringLiteral("value"), false).isEmpty(), "result tab carries the exposed name");   // 20261015 ZJH Q13c 评审 V38
+    {
+        int nMarks = 0;   // 20261015 ZJH Q13c 评审 V42：参数、结果两个页签都带小菱形（藏着等删的旧页签不算）
+        for (QLabel* pL : pWs->findChildren<QLabel*>(QStringLiteral("wsExposeMark"))) nMarks += pL->isVisibleTo(pWs) ? 1 : 0;   // 20261015 ZJH 连同祖先看（旧页签整块藏着）
+        expect(nMarks == 2, "both exposed tabs show their marks", QString::number(nMarks));
+    }
+    expect(pPage->model().vecResults.size() == 1, "page lists one result row");
+    expect(pPage->cellText(false, 0, ExposePage::ColType) == QStringLiteral("REAL"), "type column", pPage->cellText(false, 0, ExposePage::ColType));
+    // 20261015 ZJH ③ 一步撤销 / 重做（直写方案的命令也在画布撤销栈里）
+    pEd->undoRedo(true);
+    pump(100);
+    expect(liveExposes(QStringLiteral("卡尺")).size() == 1 && pPage->model().vecResults.isEmpty(), "undo removes the result");
+    pEd->undoRedo(false);
+    pump(100);
+    expect(liveExposes(QStringLiteral("卡尺")).size() == 2 && pPage->model().vecResults.size() == 1, "redo brings it back");
+    // 20261015 ZJH ④ 页面格里改名 → 方案跟着改
+    expect(pPage->editName(false, 0, QStringLiteral("量测值X")), "rename in the page");
+    pump(100);
+    expect(pPage->model().vecResults.value(0).strName == QStringLiteral("量测值X"), "renamed on the page", pPage->model().vecResults.value(0).strName);
+    expect(liveExposes(QStringLiteral("卡尺")).value(1).strName == QStringLiteral("量测值X"), "renamed in the solution");
+    // 20261015 ZJH ⑤ 页面「添加」斑点一个 REAL 结果 → 分到 REAL 下一个空位 1；改成 0 撞量测值X 拒、方案不动；改成 5 收
+    int nCand = -1;   // 20261015 ZJH 斑点第一个缺省 REAL 的结果候选
+    for (int i = 0; i < pPage->model().vecCands.size(); ++i) {
+        const ExposeCand& c = pPage->model().vecCands[i];
+        if (nCand >= 0 || c.eKind != qv::ExposeKind::Result || c.strNode != QStringLiteral("斑点")) continue;
+        const QVector<qv::ExposeType> vt = qv::exposeTypesFor(c.eKind, QStringLiteral("Blob"), c.strRef, pRig->registry, nullptr);
+        if (!vt.isEmpty() && vt.first() == qv::ExposeType::Real) nCand = i;
+    }
+    expect(nCand >= 0, "a REAL result candidate on the blob");
+    expect(pPage->addCand(nCand), "add from the page menu");
+    pump(100);
+    const QVector<qv::ExposeItem> vecBlob = liveExposes(QStringLiteral("斑点"));
+    expect(vecBlob.size() == 1 && vecBlob.value(0).eType == qv::ExposeType::Real && vecBlob.value(0).nSlot == 1, "blob result gets the next free REAL slot",
+           QString::number(vecBlob.value(0).nSlot));
+    expect(pView->exposeMarked(QStringLiteral("斑点")), "blob box marked now");
+    const int nIdxBeforeClash = pEd->draftModel().undoStack()->index();   // 20261015 ZJH 撞位拒之前的撤销栈位置
+    expect(!pEd->setExposeSlot(QStringLiteral("斑点"), false, vecBlob.value(0).strRef, 0, &strWhy) && !strWhy.isEmpty(), "slot clash refused", strWhy);
+    expect(liveExposes(QStringLiteral("斑点")).value(0).nSlot == 1, "slot unchanged after the refusal");
+    expect(pEd->draftModel().undoStack()->index() == nIdxBeforeClash && !pEd->draftModel().undoStack()->canRedo(), "a refused edit leaves no command behind",
+           QString::number(pEd->draftModel().undoStack()->index() - nIdxBeforeClash));
+    expect(pEd->setExposeSlot(QStringLiteral("斑点"), false, vecBlob.value(0).strRef, 5, &strWhy), "free slot accepted", strWhy);
+    pump(100);
+    expect(liveExposes(QStringLiteral("斑点")).value(0).nSlot == 5, "slot moved to 5");
+    const int nBlobRow = pPage->rowOf(false, vecBlob.value(0).strName);
+    // 20261015 ZJH Q13c 评审 B-I5：像用户那样在格里敲字（itemChanged → 排到下一拍提交），泵过事件再看
+    expect(pPage->typeIntoCell(false, nBlobRow, ExposePage::ColSlot, QStringLiteral("abc")), "type into the slot cell");
+    pump(50);
+    expect(pPage->hintText().contains(QStringLiteral("位号要填")), "non-numeric slot refused on the page", pPage->hintText());
+    expect(pPage->cellText(false, nBlobRow, ExposePage::ColSlot) == QStringLiteral("5"), "slot cell restored", pPage->cellText(false, nBlobRow, ExposePage::ColSlot));
+    // 20261015 ZJH ⑥ 产线记录到 → 值列就地更新、不重建；记录里没有的那一项写「本轮没算」
+    RecordView view;   // 20261015 ZJH 一条产线记录（只要开放结果的值）
+    view.strStation = strSt;
+    qv::ExposedValue val;
+    val.strName = QStringLiteral("量测值X");
+    val.strNode = QStringLiteral("卡尺");   // 20261015 ZJH Q13c 评审 B-Q4：页面按节点 + 引用认项
+    val.strRef = QStringLiteral("value");
+    val.eType = qv::ExposeType::Real;
+    val.value = 1.5f;
+    val.nFlags = qv::exposeflag::kValid | qv::exposeflag::kComputed;
+    view.vecExposed = {val};
+    const int nRebuilds = pPage->rebuildCount();
+    pEd->onFlushed(strSt, view, StationCounters());
+    pump(50);
+    const int nValRow = pPage->rowOf(false, QStringLiteral("量测值X"));
+    expect(pPage->cellText(false, nValRow, ExposePage::ColValue) == QStringLiteral("1.5"), "value from the record", pPage->cellText(false, nValRow, ExposePage::ColValue));
+    expect(pPage->rebuildCount() == nRebuilds, "record flow does not rebuild the page", QString::number(pPage->rebuildCount() - nRebuilds));
+    expect(pPage->cellText(false, pPage->rowOf(false, vecBlob.value(0).strName), ExposePage::ColNote) == QStringLiteral("本轮没算"), "missing value reads not computed");
+    // 20261015 ZJH ⑥b 页面因编辑重建之后，记录的值还在（编辑器记着各工位最近一轮）；改名改成同一个名字不压命令
+    const int nUndoIdx = pEd->draftModel().undoStack()->index();
+    expect(pEd->renameExpose(QStringLiteral("卡尺"), false, QStringLiteral("value"), QStringLiteral("量测值X"), &strWhy), "rename to the same name is fine", strWhy);
+    expect(pEd->draftModel().undoStack()->index() == nUndoIdx, "same name pushes no command");
+    expect(pEd->setExposeSlot(QStringLiteral("斑点"), false, vecBlob.value(0).strRef, 6, &strWhy), "move the blob slot again", strWhy);
+    pump(100);
+    expect(pPage->rebuildCount() > nRebuilds, "an edit rebuilds the page");
+    expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue) == QStringLiteral("1.5"), "value kept across the rebuild",
+           pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue));
+    // 20261015 ZJH ⑥b2 Q13c 评审 B-I4：删掉挂着开放项的斑点——顶栏点名带走了几项；撤销回来，开放项也回来（设计 §6：回到第一次删除那一刻的样子）
+    {
+        auto* pBarDel = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+        expect(pEd->deleteNodes({QStringLiteral("斑点")}, &strWhy), "delete the blob", strWhy);
+        pump(150);
+        expect(pBarDel && pBarDel->hintText().contains(QStringLiteral("带走了")), "deleting names the exposes it took", pBarDel ? pBarDel->hintText() : QString());
+        expect(pRig->live().node(QStringLiteral("斑点")) == nullptr, "blob gone from the solution");
+        pEd->undoRedo(true);
+        pump(150);
+        expect(liveExposes(QStringLiteral("斑点")).size() == 1, "undo brings the blob back with its expose", QString::number(liveExposes(QStringLiteral("斑点")).size()));
+    }
+    // 20261015 ZJH ⑥c 卡尺与斑点组成群组：群组框带开放标记；撤销组合
+    expect(pEd->groupNodes({QStringLiteral("卡尺"), QStringLiteral("斑点")}, &strWhy), "group caliper and blob", strWhy);
+    pump(100);
+    QString strGroup;   // 20261015 ZJH 新群组的名字（画着的方框里不是工具的那一个）
+    for (const QString& n : pView->shownNodes()) {
+        if (pView->isGroup(n)) strGroup = n;
+    }
+    expect(!strGroup.isEmpty() && pView->exposeMarked(strGroup), "group box carries the mark", strGroup);
+    pEd->undoRedo(true);
+    pump(100);
+    // 20261015 ZJH ⑥c2 Q13c 评审 V29：卡尺、斑点的「通过」先后开放——第二个撞了显示名，加序号；完了收回
+    {
+        expect(pEd->exposeTool(QStringLiteral("卡尺"), QStringLiteral("ok"), false, &strWhy), "expose caliper ok", strWhy);
+        pump(50);
+        expect(pEd->exposeTool(QStringLiteral("斑点"), QStringLiteral("ok"), false, &strWhy), "expose blob ok", strWhy);
+        pump(50);
+        QString strOk1, strOk2;   // 20261015 ZJH 两项的名字
+        for (const qv::ExposeItem& it : liveExposes(QStringLiteral("卡尺"))) if (it.strRef == QStringLiteral("ok")) strOk1 = it.strName;
+        for (const qv::ExposeItem& it : liveExposes(QStringLiteral("斑点"))) if (it.strRef == QStringLiteral("ok")) strOk2 = it.strName;
+        expect(!strOk1.isEmpty() && strOk2 == strOk1 + QStringLiteral(" 2"), "the second same-label expose gets a number", strOk1 + QStringLiteral(" / ") + strOk2);
+        expect(pEd->unexposeTool(QStringLiteral("卡尺"), QStringLiteral("ok"), false, &strWhy) && pEd->unexposeTool(QStringLiteral("斑点"), QStringLiteral("ok"), false, &strWhy),
+               "unexpose both again", strWhy);
+        pump(50);
+        expect(!pEd->unexposeTool(QStringLiteral("卡尺"), QStringLiteral("nope"), true, &strWhy) && !strWhy.isEmpty(), "controller refuses unexposing what is not exposed", strWhy);   // 20261015 ZJH V31
+    }
+    // 20261015 ZJH ⑥d 别的工位的记录不碰本工位的行（同名也不碰）
+    {
+        RecordView other;   // 20261015 ZJH 另一个工位的一条记录，名字恰好同名
+        other.strStation = QStringLiteral("S9");
+        qv::ExposedValue v9 = val;
+        v9.value = 9.5f;
+        other.vecExposed = {v9};
+        pEd->onFlushed(QStringLiteral("S9"), other, StationCounters());
+        pump(50);
+        expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue) == QStringLiteral("1.5"), "another station's record leaves this row alone",
+               pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue));
+    }
+    // 20261015 ZJH ⑥e 选工具不重建页面（模型没变）
+    {
+        const int nRb = pPage->rebuildCount();
+        pEd->focusNode(strSt, QStringLiteral("斑点"));
+        pump(50);
+        pEd->focusNode(strSt, QStringLiteral("卡尺"));
+        pump(50);
+        expect(pPage->rebuildCount() == nRb, "selecting tools does not rebuild the page", QString::number(pPage->rebuildCount() - nRb));
+        // 20261015 ZJH Q13c 评审 B-I5：改一个没开放的参数（会刷页面、模型没变）也不重建
+        pEd->focusNode(strSt, QStringLiteral("斑点"));
+        pump(50);
+        QString strBlobNum;   // 20261015 ZJH 斑点一个数值页签（没开放）
+        double dVal = 0.0;
+        for (const WsParamTab& t : pWs->model().vecParams) {
+            if (t.eKind == WsTabKind::Number && t.strExposed.isEmpty() && strBlobNum.isEmpty()) { strBlobNum = t.strKey; dVal = t.dValue; }
+        }
+        expect(!strBlobNum.isEmpty(), "blob has an unexposed number tab");
+        const int nRb2 = pPage->rebuildCount();
+        expect(pEd->setParamValue(QStringLiteral("斑点"), strBlobNum, dVal + 1.0, &strWhy), "edit an unexposed parameter", strWhy);
+        pump(50);
+        expect(pPage->rebuildCount() == nRb2, "editing an unexposed parameter does not rebuild the page", QString::number(pPage->rebuildCount() - nRb2));
+        pEd->focusNode(strSt, QStringLiteral("卡尺"));
+        pump(50);
+    }
+    // 20261015 ZJH ⑥f 本地试跑：结果态下当前工位的值按试跑（卡尺.value = 2.5），产线记录不冲掉它
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pRunner != nullptr && pBar != nullptr, "runner and tool bar found");
+    if (!pRunner || !pBar) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261015 ZJH 改参不自动重跑（真跑会换掉注入的试跑结果）
+    {
+        QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);
+        emit pBar->trialRunClicked();   // 20261015 ZJH 没帧时点一次：执行器当场回、编辑器记下世代号，后面注入的结果才认
+        for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);
+        expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+        pump(50);
+    }
+    {
+        quartz::ui::LocalRunResult lr;   // 20261015 ZJH 一轮试跑：卡尺的量测值 2.5
+        lr.bOk = true;
+        lr.view.strStation = strSt;
+        lr.view.nRunSeq = 3;
+        lr.view.bOk = true;
+        lr.view.bHasFrame = true;
+        lr.view.pFrame = touchFrame(touchFrameBytes());
+        lr.view.pDisplay = std::make_shared<qv::DisplayPack>();
+        lr.scalars.insert(QStringLiteral("卡尺.value"), QVariantList{2.5});
+        emit pRunner->finished(lr);
+        pump(100);
+    }
+    expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue) == QStringLiteral("2.5"), "local trial value shown",
+           pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue));
+    pEd->onFlushed(strSt, view, StationCounters());   // 20261015 ZJH 本地结果态里来一条产线记录（1.5）
+    pump(50);
+    expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue) == QStringLiteral("2.5"), "line record does not overwrite the trial value",
+           pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue));
+    // 20261015 ZJH ⑥g 重做被核对拒：开放判定的「通过」→ 撤销 → 方案里直接让斑点占了同名同位 → 重做拒、顶栏说
+    expect(pEd->exposeTool(QStringLiteral("判定"), QStringLiteral("ok"), false, &strWhy), "expose the judge result", strWhy);
+    pump(100);
+    const qv::ExposeItem itJudge = liveExposes(QStringLiteral("判定")).value(0);   // 20261015 ZJH 刚开放的那一项
+    pEd->undoRedo(true);
+    pump(100);
+    expect(liveExposes(QStringLiteral("判定")).isEmpty(), "undo removed the judge result");
+    {
+        QVector<qv::ExposeItem> vecB = liveExposes(QStringLiteral("斑点"));
+        qv::ExposeItem clash = itJudge;   // 20261015 ZJH 同名同类型同位
+        clash.strRef = QStringLiteral("ok");
+        vecB.push_back(clash);
+        expect(pRig->sol.setNodeExposes(strSt, QStringLiteral("斑点"), vecB, &pRig->registry, &strWhy), "a direct write takes the name and slot", strWhy);
+    }
+    pEd->undoRedo(false);
+    pump(100);
+    expect(liveExposes(QStringLiteral("判定")).isEmpty() && pBar->hintText().contains(QStringLiteral("没有重做")), "refused redo is explained", pBar->hintText());
+    // 20261015 ZJH ⑥h 撤销没写回：开放卡尺另一个结果 → 方案里直接把它改了名 → 撤销不动、顶栏说
+    {
+        int nIdx = -1;   // 20261015 ZJH 卡尺一个还没开放的结果候选
+        for (int i = 0; i < pPage->model().vecCands.size(); ++i) {
+            const ExposeCand& c = pPage->model().vecCands[i];
+            if (nIdx < 0 && c.eKind == qv::ExposeKind::Result && c.strNode == QStringLiteral("卡尺")) nIdx = i;
+        }
+        expect(nIdx >= 0 && pPage->addCand(nIdx), "add another caliper result");
+        pump(100);
+        QVector<qv::ExposeItem> vecC = liveExposes(QStringLiteral("卡尺"));
+        expect(vecC.size() == 3, "caliper has three exposes now (param, value, the new one)", QString::number(vecC.size()));
+        vecC.last().strName = QStringLiteral("别处改的名");
+        expect(pRig->sol.setNodeExposes(strSt, QStringLiteral("卡尺"), vecC, &pRig->registry, &strWhy), "a direct rename", strWhy);
+        pEd->undoRedo(true);
+        pump(100);
+        expect(liveExposes(QStringLiteral("卡尺")).size() == 3 && pBar->hintText().contains(QStringLiteral("没有撤回")), "refused undo is explained", pBar->hintText());
+    }
+    // 20261015 ZJH ⑦ 工作区取消开放卡尺的参数 → 方案里只剩结果、页面参数表空
+    pEd->focusNode(strSt, QStringLiteral("卡尺"));
+    pump(50);
+    expect(pWs->unexposeTab(strNumKey, true), "unexpose from the tab menu");
+    pump(100);
+    expect(liveExposes(QStringLiteral("卡尺")).size() == 2 && pPage->model().vecParams.isEmpty(), "param unexposed, results kept");
+    expect(!pWs->unexposeTab(strNumKey, true), "not exposed: no unexpose");
+    // 20261015 ZJH ⑧ 图像结果不能开放（菜单项灰着、说原因）
+    pEd->focusNode(strSt, QStringLiteral("图像源"));
+    pump(50);
+    QString strImageTab;   // 20261015 ZJH 图像源的图像结果页签
+    for (const WsResultTab& r : pWs->model().vecResults) {
+        if (r.bImage && strImageTab.isEmpty()) strImageTab = r.tabId();
+    }
+    expect(!strImageTab.isEmpty(), "image source has an image result tab");
+    expect(!pWs->exposeRefusal(strImageTab, false).isEmpty() && !pWs->exposeTab(strImageTab, false), "image result cannot be exposed", pWs->exposeRefusal(strImageTab, false));
+    expect(!pEd->exposeTool(QStringLiteral("图像源"), strImageTab, false, &strWhy) && !strWhy.isEmpty(), "controller refuses exposing an image", strWhy);   // 20261015 ZJH Q13c 评审 V30
+    // 20261015 ZJH ⑨ 操作员没有「编辑流程」：拒，方案不动
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    expect(!pEd->exposeTool(QStringLiteral("判定"), QStringLiteral("ok"), false, &strWhy) && strWhy.contains(QStringLiteral("权限")), "operator refused", strWhy);
+    expect(liveExposes(QStringLiteral("判定")).isEmpty(), "nothing written for the operator");
+    {
+        // 20261015 ZJH Q13c 评审 A-M8：降成操作员之后撤销一条开放命令——写函数再核权限，没写回、顶栏说
+        const qsizetype nBeforeUndo = liveExposes(QStringLiteral("卡尺")).size();   // 20261015 ZJH 撤销前卡尺上的开放项数
+        pEd->undoRedo(true);
+        pump(100);
+        auto* pBarOp = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+        expect(liveExposes(QStringLiteral("卡尺")).size() == nBeforeUndo && pBarOp && pBarOp->hintText().contains(QStringLiteral("没有撤回")),
+               "operator cannot undo an expose", pBarOp ? pBarOp->hintText() : QString());
+    }
+    {
+        // 20261015 ZJH Q13c 变异 C01：画布上排着一个结构改动时操作员点开放——先拦权限（说「权限」），不先去同步草稿（同步会因权限失败、报的是「画布上的改动没能写进方案」）
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+        expect(pEd->deleteNodes({QStringLiteral("斑点")}, &strWhy), "queue a structural draft change", strWhy);   // 20261015 ZJH 不泵事件：0 ms 同步计时器还没跑
+        PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+        expect(!pEd->exposeTool(QStringLiteral("判定"), QStringLiteral("ok"), false, &strWhy) && strWhy.contains(QStringLiteral("权限")),
+               "operator refused before the pending draft is synced", strWhy);
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+        pump(150);              // 20261015 ZJH 工程师身份下草稿同步（斑点删掉）
+        pEd->undoRedo(true);    // 20261015 ZJH 撤销删除：斑点回来
+        pump(150);
+        expect(pRig->live().node(QStringLiteral("斑点")) != nullptr, "blob restored after the draft check");
+        PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);   // 20261015 ZJH 回到 ⑨ 的身份（下面接着换回工程师）
+    }
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    // 20261015 ZJH ⑩ 换型（方案换过之后的强制重载）：上一个方案的最近值清掉
+    pEd->reloadStationForNewSolution(strSt);
+    pump(100);
+    expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue).isEmpty(), "recipe reload clears the last values",
+           pPage->cellText(false, pPage->rowOf(false, QStringLiteral("量测值X")), ExposePage::ColValue));
+    // 20261015 ZJH ⑪ Q13c 变异 C22 / 评审 A-Q4：换成一个没有工位的方案——页面不留旧方案的可改行
+    pRig->sol.stations.clear();
+    pEd->reloadStationForNewSolution(QString());
+    pump(50);
+    expect(pPage->model().vecParams.isEmpty() && pPage->model().vecResults.isEmpty(), "a solution without stations empties the page",
+           QString::number(pPage->model().vecParams.size()) + QStringLiteral(" / ") + QString::number(pPage->model().vecResults.size()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261015 ZJH 场景 expose2（Q13c 评审 B-I6 / B-I2 / B-M9 / V40 / V49–V52）：方案里另有一个本机工位 S2（两项结果撞 REAL 第 3 位，手改文件留下的），斑点锁了一个数值参数。
+// 别的工位的行只读、说明列保留问题全文、它的记录不冲掉问题；锁定参数的页签不给开放；改类型（DINT → INT）；页面删除；在格里改名撞名被拒、格子改回；
+// 非法位号 / 空名提示；窗口不因开放项变宽
+int scenarioExpose2(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261015 ZJH 故意不释放（_Exit 收尾）
+    QString strLockedKey;           // 20261015 ZJH 斑点上锁定的数值参数
+    QStringList lstS2Fields;        // 20261015 ZJH S2 卡尺上两个缺省 REAL 的结果字段
+    expect(pRig->setUp(strRoot, [&strLockedKey, &lstS2Fields, pRig](qv::Solution& sol) {
+        for (const quartz::abi::ParamSpec& sp : pRig->registry.paramSpecs(QStringLiteral("Blob"))) {   // 20261015 ZJH 斑点第一个现场档数值参数
+            const bool bNum = sp.type == quartz::abi::ParamType::Int || sp.type == quartz::abi::ParamType::Double;
+            if (bNum && sp.tier == quartz::abi::ParamTier::Field && strLockedKey.isEmpty()) strLockedKey = sp.strKey;
+        }
+        sol.station(QString::fromLatin1(kSt))->flow.node(QStringLiteral("斑点"))->extra.insert(QLatin1String(qv::kLockedParamsKey), QJsonArray{strLockedKey});
+        for (const quartz::abi::FieldDesc& f : pRig->registry.outputFields(QStringLiteral("Caliper"))) {   // 20261015 ZJH 卡尺两个缺省 REAL 的结果
+            const QVector<qv::ExposeType> vt = qv::exposeTypesFor(qv::ExposeKind::Result, QStringLiteral("Caliper"), f.strName, pRig->registry, nullptr);
+            if (!vt.isEmpty() && vt.first() == qv::ExposeType::Real && lstS2Fields.size() < 2) lstS2Fields << f.strName;
+        }
+        qv::StationDef s2;   // 20261015 ZJH 第二个本机工位
+        s2.strName = QStringLiteral("S2");
+        s2.strExecutor = QStringLiteral("local");
+        s2.flow.nodes << mk(QStringLiteral("卡尺2"), QStringLiteral("Caliper"));
+        QVector<qv::ExposeItem> vec;
+        for (int i = 0; i < lstS2Fields.size(); ++i) {
+            qv::ExposeItem it;
+            it.eKind = qv::ExposeKind::Result;
+            it.strRef = lstS2Fields[i];
+            it.strName = i == 0 ? QStringLiteral("S2值") : QStringLiteral("S2值2");
+            it.eType = qv::ExposeType::Real;
+            it.nSlot = 3;   // 20261015 ZJH 两项撞同一位
+            vec.push_back(it);
+        }
+        qv::writeNodeExposes(s2.flow.nodes[0], vec);
+        sol.stations.push_back(s2);
+        // 20261015 ZJH Q13c 评审 A-M1 / B-Q6：判定上只挂着一项读不了的（以后版本的 LREAL）——不画角标、页面报读不了
+        sol.station(QString::fromLatin1(kSt))->flow.node(QStringLiteral("判定"))->extra.insert(QLatin1String(qv::kExposeKey),
+            QJsonArray{QJsonObject{{QStringLiteral("kind"), QStringLiteral("result")}, {QStringLiteral("ref"), QStringLiteral("ok")},
+                                   {QStringLiteral("name"), QStringLiteral("将来")}, {QStringLiteral("type"), QStringLiteral("LREAL")}, {QStringLiteral("slot"), 0}}});
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    ExposePage* pPage = pEd->exposePage();
+    ToolFlowView* pView = pEd->toolFlowView();
+    expect(pWs && pPage && pView && lstS2Fields.size() == 2 && !strLockedKey.isEmpty(), "fixtures ready", lstS2Fields.join(QLatin1Char(',')));
+    if (!pWs || !pPage || !pView || lstS2Fields.size() != 2) return 1;
+    const QString strSt = QString::fromLatin1(kSt);
+    QString strWhy;
+    const int nMinW0 = pView->minimumSizeHint().width();   // 20261015 ZJH 开放之前工具流程面板的最小宽
+    pEd->refreshStationList();
+    pump(50);
+    pEd->focusNode(strSt, QStringLiteral("卡尺"));   // 20261015 ZJH 触发一次刷新：页面按方案出
+    pump(50);
+    expect(!pView->exposeMarked(QStringLiteral("判定")), "a node with only unreadable items is not marked");
+    expect(pPage->hintText().contains(QStringLiteral("读不了")), "page says some items cannot be read", pPage->hintText());
+    // 20261015 ZJH ① S2 的两行：只读、名字格悬停说去哪改、问题行的说明列悬停是问题全文（B-M9）
+    const int nS2 = pPage->rowOf(false, QStringLiteral("S2值"));
+    const int nS2b = pPage->rowOf(false, QStringLiteral("S2值2"));
+    expect(nS2 >= 0 && nS2b >= 0, "other station's rows listed");
+    expect(!pPage->cellEditable(false, nS2, ExposePage::ColName) && !pPage->cellEditable(false, nS2, ExposePage::ColSlot) && !pPage->cellEditable(false, nS2, ExposePage::ColType),
+           "other station's cells are read-only");
+    expect(pPage->cellTip(false, nS2, ExposePage::ColName).contains(QStringLiteral("S2")), "read-only tip names the station", pPage->cellTip(false, nS2, ExposePage::ColName));
+    expect(pPage->cellTip(false, nS2b, ExposePage::ColNote).contains(QStringLiteral("第 3 位")), "problem tip keeps the full problem", pPage->cellTip(false, nS2b, ExposePage::ColNote));
+    expect(!pPage->removeRowAt(false, nS2) && pPage->hintText().contains(QStringLiteral("那个工位")), "other station's row cannot be removed here", pPage->hintText());   // 20261015 ZJH V50
+    // 20261015 ZJH ② S2 的记录：没问题的行值上来，问题行的说明列仍是问题（V52）
+    {
+        RecordView rec;   // 20261015 ZJH S2 的一条记录
+        rec.strStation = QStringLiteral("S2");
+        for (int i = 0; i < 2; ++i) {
+            qv::ExposedValue v;
+            v.strNode = QStringLiteral("卡尺2");
+            v.strRef = lstS2Fields[i];
+            v.eType = qv::ExposeType::Real;
+            v.value = 2.0f + i;
+            v.nFlags = qv::exposeflag::kValid | qv::exposeflag::kComputed;
+            rec.vecExposed.push_back(v);
+        }
+        pEd->onFlushed(QStringLiteral("S2"), rec, StationCounters());
+        pump(50);
+        expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("S2值")), ExposePage::ColValue) == QStringLiteral("2"), "other station's value shown");
+        expect(pPage->cellText(false, pPage->rowOf(false, QStringLiteral("S2值2")), ExposePage::ColNote).contains(QStringLiteral("第 3 位")), "problem text kept on a record",
+               pPage->cellText(false, pPage->rowOf(false, QStringLiteral("S2值2")), ExposePage::ColNote));
+    }
+    // 20261015 ZJH ③ 锁定的参数：页签上「设为配方参数」灰着、说锁定（V40）
+    pEd->focusNode(strSt, QStringLiteral("斑点"));
+    pump(50);
+    expect(pWs->exposeRefusal(strLockedKey, true).contains(QStringLiteral("锁定")), "locked parameter cannot be exposed", pWs->exposeRefusal(strLockedKey, true));
+    // 20261015 ZJH ④ 改类型（B-I2）：本工位一个整数参数从「添加」开放——缺省 DINT（V28），类型下拉改成 INT；不在可选里的拒
+    int nCand = -1;   // 20261015 ZJH 一个整数参数候选
+    QString strCandType;
+    for (int i = 0; i < pPage->model().vecCands.size(); ++i) {
+        const ExposeCand& c = pPage->model().vecCands[i];
+        if (nCand >= 0 || c.eKind != qv::ExposeKind::Param) continue;
+        const qv::FlowNode* pN = pRig->live().node(c.strNode);
+        if (!pN) continue;
+        const QVector<qv::ExposeType> vt = qv::exposeTypesFor(c.eKind, pN->strType, c.strRef, pRig->registry, nullptr);
+        if (vt.size() == 2) { nCand = i; strCandType = pN->strType; }
+    }
+    expect(nCand >= 0, "an integer parameter candidate");
+    if (nCand < 0) return 1;
+    const ExposeCand cand = pPage->model().vecCands[nCand];
+    expect(pPage->addCand(nCand), "expose the integer parameter");
+    pump(100);
+    int nRow = -1;   // 20261015 ZJH 它在参数表里的行
+    for (int i = 0; i < pPage->model().vecParams.size(); ++i) {
+        if (pPage->model().vecParams[i].strRef == cand.strRef && pPage->model().vecParams[i].strNode == cand.strNode) nRow = i;
+    }
+    expect(nRow >= 0 && pPage->cellText(true, nRow, ExposePage::ColType) == QStringLiteral("DINT"), "integer parameter defaults to DINT");
+    expect(pPage->cellEditable(true, nRow, ExposePage::ColType), "type cell offers a choice");
+    expect(pPage->editType(true, nRow, QStringLiteral("INT")), "choose INT");
+    pump(100);
+    bool bInt = false;   // 20261015 ZJH 方案里成了 INT
+    for (const qv::ExposeItem& it : qv::readNodeExposes(*pRig->live().node(cand.strNode))) bInt = bInt || (it.strRef == cand.strRef && it.eType == qv::ExposeType::Int);
+    expect(bInt, "type changed in the solution");
+    nRow = pPage->rowOf(true, pPage->model().vecParams.value(nRow).strName);
+    expect(pPage->editType(true, nRow, QStringLiteral("REAL")) && pPage->hintText().contains(QStringLiteral("只能是")), "a type outside the choices is refused", pPage->hintText());
+    // 20261015 ZJH ④b 改类型时原位号在新类型里被占：换成新类型的最小空位（N18）。再开放一个整数参数（DINT#0），它改 INT 时 INT#0 已被上一个占了
+    {
+        int nCand2 = -1;   // 20261015 ZJH 另一个整数参数候选
+        for (int i = 0; i < pPage->model().vecCands.size(); ++i) {
+            const ExposeCand& c = pPage->model().vecCands[i];
+            if (nCand2 >= 0 || c.eKind != qv::ExposeKind::Param || (c.strNode == cand.strNode && c.strRef == cand.strRef)) continue;
+            const qv::FlowNode* pN = pRig->live().node(c.strNode);
+            if (pN && qv::exposeTypesFor(c.eKind, pN->strType, c.strRef, pRig->registry, nullptr).size() == 2) nCand2 = i;
+        }
+        expect(nCand2 >= 0, "a second integer parameter candidate");
+        if (nCand2 >= 0) {
+            const ExposeCand cand2 = pPage->model().vecCands[nCand2];
+            expect(pPage->addCand(nCand2), "expose the second integer parameter");
+            pump(100);
+            int nRow2 = -1;   // 20261015 ZJH 它的行
+            for (int i = 0; i < pPage->model().vecParams.size(); ++i) {
+                if (pPage->model().vecParams[i].strRef == cand2.strRef && pPage->model().vecParams[i].strNode == cand2.strNode) nRow2 = i;
+            }
+            expect(nRow2 >= 0 && pPage->cellText(true, nRow2, ExposePage::ColType) == QStringLiteral("DINT") && pPage->cellText(true, nRow2, ExposePage::ColSlot) == QStringLiteral("0"),
+                   "second integer parameter is DINT slot 0");
+            expect(pPage->editType(true, nRow2, QStringLiteral("INT")), "change the second one to INT");
+            pump(100);
+            int nSlot2 = -1;   // 20261015 ZJH 方案里它的位号
+            for (const qv::ExposeItem& it : qv::readNodeExposes(*pRig->live().node(cand2.strNode))) if (it.strRef == cand2.strRef) nSlot2 = it.nSlot;
+            expect(nSlot2 == 1, "taken INT slot moved to the next free one", QString::number(nSlot2));
+            nRow2 = -1;
+            for (int i = 0; i < pPage->model().vecParams.size(); ++i) {
+                if (pPage->model().vecParams[i].strRef == cand2.strRef && pPage->model().vecParams[i].strNode == cand2.strNode) nRow2 = i;
+            }
+            expect(nRow2 >= 0 && pPage->removeRowAt(true, nRow2), "remove the second one again");
+            pump(100);
+        }
+        nRow = -1;   // 20261015 ZJH 第一项的行（表重排过）
+        for (int i = 0; i < pPage->model().vecParams.size(); ++i) {
+            if (pPage->model().vecParams[i].strRef == cand.strRef && pPage->model().vecParams[i].strNode == cand.strNode) nRow = i;
+        }
+    }
+    // 20261015 ZJH ⑤ 页面删除（B-I6）：删掉这一项参数
+    expect(pPage->removeRowAt(true, nRow), "remove from the page");
+    pump(100);
+    expect(pPage->model().vecParams.isEmpty(), "parameter row gone");
+    // 20261015 ZJH ⑥ 格里改名（真实路径）：改成新名收；改成 S2 已有的名字拒、格子改回（B-I6）
+    pEd->focusNode(strSt, QStringLiteral("卡尺"));
+    pump(50);
+    expect(pWs->exposeTab(QStringLiteral("value"), false), "expose the caliper value");
+    pump(100);
+    int nV = -1;   // 20261015 ZJH 它在结果表里的行
+    for (int i = 0; i < pPage->model().vecResults.size(); ++i) if (pPage->model().vecResults[i].strNode == QStringLiteral("卡尺")) nV = i;
+    expect(nV >= 0 && pPage->typeIntoCell(false, nV, ExposePage::ColName, QStringLiteral("量测X")), "type a new name into the cell");
+    pump(100);
+    nV = pPage->rowOf(false, QStringLiteral("量测X"));
+    expect(nV >= 0, "renamed through the real cell path");
+    expect(pPage->typeIntoCell(false, nV, ExposePage::ColName, QStringLiteral("S2值")), "type a taken name into the cell");
+    pump(100);
+    nV = pPage->rowOf(false, QStringLiteral("量测X"));
+    expect(nV >= 0 && pPage->cellText(false, nV, ExposePage::ColName) == QStringLiteral("量测X"), "taken name refused, cell restored",
+           nV >= 0 ? pPage->cellText(false, nV, ExposePage::ColName) : QStringLiteral("<row gone>"));
+    // 20261015 ZJH ⑦ 非法输入提示（V49）
+    expect(pPage->editSlot(false, nV, QStringLiteral("-1")) && pPage->hintText().contains(QStringLiteral("位号要填")), "negative slot hinted", pPage->hintText());
+    expect(pPage->editSlot(false, nV, QStringLiteral("256")) && pPage->hintText().contains(QStringLiteral("位号要填")), "slot above 255 hinted", pPage->hintText());
+    expect(pPage->editName(false, nV, QStringLiteral("   ")) && pPage->hintText().contains(QStringLiteral("名字不能为空")), "blank name hinted", pPage->hintText());
+    // 20261015 ZJH ⑧ 窗口不因开放项变宽（B-I6）
+    expect(pView->minimumSizeHint().width() <= nMinW0, "tool flow panel minimum width unchanged", QString::number(nMinW0) + QStringLiteral(" -> ") + QString::number(pView->minimumSizeHint().width()));
+    // 20261015 ZJH ⑨ 页面露出来时按方案重出（N24 / A-I2）：开放卡尺一个数值参数，绕过编辑器直接改方案里的值，页面露出来那一刻跟上
+    {
+        pEd->focusNode(strSt, QStringLiteral("卡尺"));
+        pump(50);
+        QString strKey;   // 20261015 ZJH 卡尺第一个数值页签
+        double dVal = 0.0;
+        for (const WsParamTab& t : pWs->model().vecParams) if (t.eKind == WsTabKind::Number && strKey.isEmpty()) { strKey = t.tabId(); dVal = t.dValue; }
+        expect(!strKey.isEmpty() && pWs->exposeTab(strKey, true), "expose a caliper number");
+        pump(100);
+        QStringList lstFix;   // 20261015 ZJH 钳位回显（不关心）
+        expect(pRig->sol.setParam(strSt, QStringLiteral("卡尺"), strKey, dVal + 2.0, pRig->registry, &strWhy, &lstFix), "change it behind the editor's back", strWhy);
+        pPage->setParent(nullptr);   // 20261015 ZJH 做成顶层窗口才收得到显示事件（离屏）
+        pPage->show();
+        pump(100);
+        const double dNow = pRig->live().node(QStringLiteral("卡尺"))->params.value(strKey).toDouble();   // 20261015 ZJH 方案里此刻的值
+        int nP = -1;
+        for (int i = 0; i < pPage->model().vecParams.size(); ++i) if (pPage->model().vecParams[i].strNode == QStringLiteral("卡尺")) nP = i;
+        expect(nP >= 0 && pPage->model().vecParams[nP].strValue == QString::number(dNow, 'g', 6), "page refreshes when shown",
+               nP >= 0 ? pPage->model().vecParams[nP].strValue : QStringLiteral("<no row>"));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -1592,6 +2143,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("touchview")) nRc = scenarioTouchView(strRoot);   // 20261012 ZJH Q5-T4 视图取样模式与按钮
     else if (strScenario == QStringLiteral("touch")) nRc = scenarioTouch(strRoot);   // 20261012 ZJH Q5-T5 编辑器取样会话
     else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
+    else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
+    else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1676,4 +2229,20 @@ TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tuned")));
+}
+
+TEST_CASE("Q13c-T3/T4 expose: tab menus expose and unexpose straight into the solution with one undo step; the tab and the tool box are marked; the page renames, adds, refuses slot clashes and bad slots, and updates values in place; images and operators are refused") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("expose"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS expose")));
+}
+
+TEST_CASE("Q13c-T3/T4 expose2: other stations' rows are read-only and keep problem text, locked parameters are refused, types change from DINT to INT, the page removes rows, cell renames go through the queued path, bad inputs are hinted, the panel does not widen") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("expose2"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS expose2")));
 }

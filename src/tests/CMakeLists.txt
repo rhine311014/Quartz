@@ -490,6 +490,8 @@ add_executable(quartz_tests
     TestLimitSheet.cpp
     # 20260914 ZJH M1-T4：Solution::setNodeExtra——写入/置脏/往返不丢、工位节点不存在拒绝不新建
     TestSolutionNodeExtra.cpp
+    # 20261015 ZJH Q13c：方案接口——开放标记读写、收齐、核对、位号、抄值；Solution::setNodeExposes 与运行器清单
+    TestSolutionInterface.cpp
     # 20260914 ZJH M1-T2（D4）：方案库扫描与编号。测到这个密度是因为 recipeNo 是上位机换型号与方案的
     # 一一对应关系——答错一个数产线就拿错配方测错件。重号与"新增方案不许挤走别人的号"这两条尤其要紧，
     # 靠跑一遍看看验不出来（要恰好构造出撞号的目录）
@@ -831,6 +833,8 @@ add_executable(quartz_tests
     TestToolFlowUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
     TestToolWorkspaceRows.cpp
+    # 20261015 ZJH Q13c-T4「配方参数和结果」页的显示模型（分组排序、可改、值、问题、候选）
+    TestExposePageRows.cpp
     # 20261011 ZJH Q2c-T1 形状匹配「参考图路径与建模输入同变先读盘」（模板制作页的候选离线建好，生效时产线不重训）
     TestShapeMatchReuse.cpp
     # 20261011 ZJH Q2c-T2 训练能力表（逐键对插件规格）与模板制作页清单条目（检测 / 装配 / 按品种）

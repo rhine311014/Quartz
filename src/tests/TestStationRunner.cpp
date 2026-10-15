@@ -5,6 +5,7 @@
 #include "PluginHost.h"
 #include "SimCamera.h"
 #include "StationRunner.h"
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放标记写进节点
 #include "CheckItemRows.h"   // 20260914 ZJH M0-T2（U-07）：验收要断言失败原因真的到得了检查项表那一层
 #include "LocalRunHint.h"    // 20260914 ZJH M0-T2（U-07）：以及试跑提示行那一层
 #include <QCoreApplication>
@@ -482,6 +483,130 @@ TEST_CASE("M9 C6b IO 触发工位同软触发：没触发不取帧、触发一�
     REQUIRE(waitCount(col, 2, 1500));
     CHECK_FALSE(col.at(1).bHasFrame);
     CHECK(runner.stats().nTimeouts == 1);
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+// 20261015 ZJH Q13c-T2（设计 R7）：运行器构造时从工位流程读出开放结果清单；每轮把值抄进记录；热换下一轮生效；超时记录带整份清单、标志全 0
+TEST_CASE("Q13c-T2 StationRunner: exposed results are read from the flow, copied into each record, swapped live, and listed as not computed on timeouts") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationDef def = templateStation("工位X", TriggerMode::Software);
+    ExposeItem itWidth;   // 20261015 ZJH 模板算子的输出 width（模拟相机 64 宽）
+    itWidth.eKind = ExposeKind::Result;
+    itWidth.strRef = QStringLiteral("width");
+    itWidth.strName = QStringLiteral("宽度");
+    itWidth.eType = ExposeType::DInt;
+    ExposeItem itOk = itWidth;   // 20261015 ZJH 模板算子的输出 ok
+    itOk.strRef = QStringLiteral("ok");
+    itOk.strName = QStringLiteral("通过");
+    itOk.eType = ExposeType::Bool;
+    ExposeItem itParam = itWidth;   // 20261015 ZJH 开放参数不进抄值清单
+    itParam.eKind = ExposeKind::Param;
+    itParam.strRef = QStringLiteral("delayMs");
+    itParam.strName = QStringLiteral("延时");
+    ExposeItem itGhost = itWidth;   // 20261015 ZJH Q13c 变异 R07：模板算子没有的输出字段（手改文件、算子升级去掉了）——构造时也按流程筛掉
+    itGhost.strRef = QStringLiteral("没有这个字段");
+    itGhost.strName = QStringLiteral("幽灵");
+    itGhost.nSlot = 5;
+    writeNodeExposes(def.flow.nodes[0], {itWidth, itOk, itParam, itGhost});
+    StationRunner runner(def, templateRegistry(), 1);
+    const QVector<ExposeItem> vecList = runner.exposedResults();   // 20261015 ZJH 构造时读出：只有两项结果（参数与抄不到的不在）
+    REQUIRE(vecList.size() == 2);
+    CHECK(vecList[0].strName == QStringLiteral("宽度"));
+    CHECK(vecList[0].strStation == QStringLiteral("工位X"));
+    CHECK(vecList[0].strNode == QStringLiteral("模板"));
+    Collector col;
+    runner.setPublisher(col.publisher());
+    CamFeed feed(100.0, true);
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    feed.feed(runner);
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 1, 1500));
+    const RunRecord r0 = col.at(0);
+    REQUIRE(r0.vecExposed.size() == 2);
+    CHECK(r0.vecExposed[0].strName == QStringLiteral("宽度"));
+    CHECK(r0.vecExposed[0].value.toInt() == 64);
+    CHECK(r0.vecExposed[0].nFlags == (exposeflag::kValid | exposeflag::kComputed));
+    CHECK(r0.vecExposed[1].value.toBool());
+    ExposeItem itStray = itOk;          // 20261015 ZJH Q13c 评审 A-Q1：运行器流程里没有的节点（改了名、重装还没做完）——热换时筛掉
+    itStray.strNode = QStringLiteral("不在");
+    runner.setExposedResults({itStray});
+    CHECK(runner.exposedResults().isEmpty());
+    itOk.strNode = QStringLiteral("模板");   // 20261015 ZJH 从方案来的清单总带着节点
+    runner.setExposedResults({itOk});   // 20261015 ZJH 热换：下一轮只抄一项
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 2, 1500));
+    const RunRecord r1 = col.at(1);
+    REQUIRE(r1.vecExposed.size() == 1);
+    CHECK(r1.vecExposed[0].strName == QStringLiteral("通过"));
+    runner.setTriggerFn([] { return true; });   // 20261015 ZJH 触发「成功」但相机不给帧 → 超时
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 3, 1500));
+    const RunRecord t = col.at(2);
+    CHECK_FALSE(t.bHasFrame);
+    REQUIRE(t.vecExposed.size() == 1);                  // 20261015 ZJH 超时记录照样列出清单
+    CHECK(t.vecExposed[0].nFlags == 0);                 // 20261015 ZJH 本轮没算
+    CHECK_FALSE(t.vecExposed[0].value.isValid());
+    runner.setExposedResults({});   // 20261015 ZJH 清空：不抄
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 4, 1500));
+    CHECK(col.at(3).vecExposed.isEmpty());
+    feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+// 20261015 ZJH Q13c 评审 B-M8 / A-Q3：诊断运行也抄（只随回复，不发布）；节点没跑成时它写出的值摘掉「有效」、标 kNodeFailed
+TEST_CASE("Q13c review StationRunner: a diagnostic run carries exposed values in its reply without publishing; values of a failed node are not valid") {
+    REQUIRE(HalconEngine::init(nullptr));
+    StationDef def = templateStation("工位Y", TriggerMode::Software);
+    ExposeItem itWidth;   // 20261015 ZJH 模板算子的 width 与 ok
+    itWidth.eKind = ExposeKind::Result;
+    itWidth.strRef = QStringLiteral("width");
+    itWidth.strName = QStringLiteral("宽度");
+    itWidth.eType = ExposeType::DInt;
+    ExposeItem itOk = itWidth;
+    itOk.strRef = QStringLiteral("ok");
+    itOk.strName = QStringLiteral("通过");
+    itOk.eType = ExposeType::Bool;
+    writeNodeExposes(def.flow.nodes[0], {itWidth, itOk});
+    StationRunner runner(def, templateRegistry(), 1);
+    Collector col;
+    runner.setPublisher(col.publisher());
+    CamFeed feed(100.0, true);
+    runner.setTriggerFn([&feed] { return feed.cam.softTrigger(); });
+    QString strErr;
+    REQUIRE(runner.start(&strErr));
+    feed.feed(runner);
+    QMutex mtx;                   // 20261015 ZJH 回复在工位线程上来
+    std::vector<RunRecord> vecReply;
+    RunRequest req;
+    req.nReqId = 7;
+    req.bDiagnostic = true;       // 20261015 ZJH 诊断运行：不发布
+    REQUIRE_MESSAGE(runner.requestRun(req, [&](const RunReply& r) { QMutexLocker l(&mtx); vecReply.push_back(r.rec); }, &strErr), strErr.toStdString());
+    for (int i = 0; i < 150; ++i) {   // 20261015 ZJH 最多等 1.5 s
+        { QMutexLocker l(&mtx); if (!vecReply.empty()) break; }
+        QThread::msleep(10);
+    }
+    {
+        QMutexLocker l(&mtx);
+        REQUIRE(vecReply.size() == 1);
+        REQUIRE(vecReply[0].vecExposed.size() == 2);
+        CHECK(vecReply[0].vecExposed[0].value.toInt() == 64);
+    }
+    QThread::msleep(100);
+    CHECK(col.count() == 0);      // 20261015 ZJH 没发布
+    // 20261015 ZJH 节点失败：ok 开跑先写了 false、随后失败——值摘掉「有效」、标 kNodeFailed；width 没写：本轮没算
+    REQUIRE(runner.setParam(QStringLiteral("模板"), QStringLiteral("simulateFail"), true, &strErr));
+    REQUIRE(runner.softTrigger());
+    REQUIRE(waitCount(col, 1, 1500));
+    const RunRecord r = col.at(0);
+    REQUIRE(r.vecExposed.size() == 2);
+    CHECK(r.vecExposed[0].nFlags == exposeflag::kNodeFailed);   // 20261015 ZJH 没写出来、节点又没跑成：说「没跑成」比「本轮没算」更有用
+    CHECK((r.vecExposed[1].nFlags & exposeflag::kNodeFailed) != 0);
+    CHECK((r.vecExposed[1].nFlags & exposeflag::kValid) == 0);
     feed.cam.stopGrab();
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
 }

@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include "CheckItem.h"   // 20261011 ZJH Q2d-T11：abi::kFieldOk
 #include "PluginHost.h"
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记
 #include "ToolRegistry.h"
 #include "ToolWorkspaceRows.h"
 
@@ -273,4 +274,81 @@ TEST_CASE("Q2d-T11 群组的工作区：只露跨边界的（读组外的图 / �
     bool bExtra = false;
     for (const WsResultTab& r : m4.vecResults) bExtra = bExtra || r.tabId() == QStringLiteral("卡尺.") + strExtra;
     CHECK(bExtra);
+}
+
+// 20261015 ZJH Q13c-T3：开放了的数值参数 / 结果一律露成页签（超出缺省个数也露、算「+」加的）、带开放名；没开放的不带；群组里成员开放过的结果照露
+TEST_CASE("Q13c-T3 workspace tabs: exposed numbers and results are always shown with their exposed names, even beyond the default count; groups show members' exposed results") {
+    QString strRich;   // 20261015 ZJH 现场档数值参数多于三个的工具（同上面「+」那条用例的挑法）
+    for (const QString& strType : reg().typeNames()) {
+        Flow g;
+        g.nodes << mk(QStringLiteral("T"), strType);
+        if (!buildWorkspace(g, reg(), QStringLiteral("T"), {}, {}, lastValue).lstMoreParams.isEmpty()) { strRich = strType; break; }
+    }
+    REQUIRE_FALSE(strRich.isEmpty());
+    Flow fr;
+    fr.nodes << mk(QStringLiteral("T"), strRich);
+    const QString strHidden = buildWorkspace(fr, reg(), QStringLiteral("T"), {}, {}, lastValue).lstMoreParams.first();   // 20261015 ZJH 缺省不露的那个
+    ExposeItem ip;   // 20261015 ZJH 开放它
+    ip.eKind = ExposeKind::Param;
+    ip.strRef = strHidden;
+    ip.strName = QStringLiteral("藏着的");
+    ip.eType = ExposeType::Real;
+    writeNodeExposes(fr.nodes[0], {ip});
+    const WsModel me = buildWorkspace(fr, reg(), QStringLiteral("T"), {}, {}, lastValue);
+    bool bShown = false;   // 20261015 ZJH 露成了页签、带开放名、算「+」加的
+    for (const WsParamTab& t : me.vecParams) {
+        if (t.strKey == strHidden) bShown = t.strExposed == QStringLiteral("藏着的") && t.bExtra && t.eKind == WsTabKind::Number;
+        else CHECK(t.strExposed.isEmpty());   // 20261015 ZJH 没开放的不带
+    }
+    CHECK(bShown);
+    CHECK_FALSE(me.lstMoreParams.contains(strHidden));
+    // 20261015 ZJH 结果：卡尺缺省不露的第一个结果开放了也露；露着的「量测值」开放了带开放名
+    Flow f = demo();
+    const QString strHiddenR = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue).lstMoreResults.first();
+    ExposeItem ir;   // 20261015 ZJH 缺省不露的结果
+    ir.eKind = ExposeKind::Result;
+    ir.strRef = strHiddenR;
+    ir.strName = QStringLiteral("藏着的结果");
+    ir.eType = ExposeType::Real;
+    ExposeItem iv = ir;   // 20261015 ZJH 露着的量测值
+    iv.strRef = QStringLiteral("value");
+    iv.strName = QStringLiteral("量测值");
+    iv.nSlot = 1;
+    writeNodeExposes(*f.node(QStringLiteral("卡尺")), {ir, iv});
+    const WsModel mc = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    bool bHiddenShown = false;   // 20261015 ZJH 缺省不露的露了
+    bool bValueNamed = false;    // 20261015 ZJH 露着的带上开放名
+    for (const WsResultTab& r : mc.vecResults) {
+        if (r.strField == strHiddenR) bHiddenShown = r.strExposed == QStringLiteral("藏着的结果") && r.bExtra;
+        if (r.strField == QStringLiteral("value")) bValueNamed = r.strExposed == QStringLiteral("量测值");
+    }
+    CHECK(bHiddenShown);
+    CHECK(bValueNamed);
+    CHECK_FALSE(mc.lstMoreResults.contains(strHiddenR));
+    // 20261015 ZJH 群组（卡尺 + 斑点）：卡尺开放过的结果照露，带成员与开放名
+    const WsModel mg = buildGroupWorkspace(f, reg(), QStringLiteral("组"), {QStringLiteral("卡尺"), QStringLiteral("斑点")}, {}, {}, lastValue);
+    REQUIRE(mg.bValid);
+    bool bGroupShown = false;   // 20261015 ZJH 群组里露着
+    for (const WsResultTab& r : mg.vecResults) {
+        if (r.strOwner == QStringLiteral("卡尺") && r.strField == strHiddenR) bGroupShown = r.strExposed == QStringLiteral("藏着的结果") && r.bExtra;   // 20261015 ZJH Q13c 评审 V37：算「+」加的
+    }
+    CHECK(bGroupShown);
+}
+
+// 20261015 ZJH Q13c 评审 B-M2：专家档的数值参数（模板的 delayMs）从页面开放了，工作区照样露成页签、带开放名
+TEST_CASE("Q13c review workspace: an exposed expert-tier number is shown as a tab") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("模"), QStringLiteral("Template"));
+    ExposeItem it;   // 20261015 ZJH delayMs 是专家档整数参数
+    it.eKind = ExposeKind::Param;
+    it.strRef = QStringLiteral("delayMs");
+    it.strName = QStringLiteral("延时");
+    it.eType = ExposeType::DInt;
+    writeNodeExposes(f.nodes[0], {it});
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("模"), {}, {}, lastValue);
+    bool bShown = false;   // 20261015 ZJH 露了、带开放名
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.strKey == QStringLiteral("delayMs")) bShown = t.eKind == WsTabKind::Number && t.strExposed == QStringLiteral("延时");
+    }
+    CHECK(bShown);
 }

@@ -44,6 +44,7 @@ struct WsParamTab {
     bool bInt = false;                                               // 数值：整数
     bool bExtra = false;                                             // 「+」加出来的
     QString strOwner;                                                // 20261011 ZJH Q2d-T11：群组里这个页签属于哪个成员（空 = 本工具）
+    QString strExposed;                                              // 20261015 ZJH Q13c-T3：开放成配方参数时的名字（空 = 没开放；开放了的数值参数一律露成页签）
     // 20261011 ZJH Q2d-T11：页签的标识——普通工具 = 参数键；群组 = 「成员.参数键」（部件按它认页签、发信号时拆回成员与键）
     QString tabId() const { return strOwner.isEmpty() ? strKey : strOwner + QLatin1Char('.') + strKey; }
 };
@@ -56,6 +57,7 @@ struct WsResultTab {
     QString strValue;      // 上次的值（文字；没有 = 空）
     bool bExtra = false;   // 「+」加出来的
     QString strOwner;      // 20261011 ZJH Q2d-T11：群组里这个结果属于哪个成员（空 = 本工具）
+    QString strExposed;    // 20261015 ZJH Q13c-T3：开放成配方结果时的名字（空 = 没开放；开放了的一律露成页签）
     QString tabId() const { return strOwner.isEmpty() ? strField : strOwner + QLatin1Char('.') + strField; }   // 20261011 ZJH Q2d-T11：同参数页签
 };
 
@@ -94,11 +96,11 @@ struct WsModel {
 inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
     return a.strKey == b.strKey && a.strLabel == b.strLabel && a.eKind == b.eKind && a.format == b.format && a.strValue == b.strValue && a.bUnset == b.bUnset
         && a.dValue == b.dValue && a.dStep == b.dStep && a.bHasRange == b.bHasRange && a.dMin == b.dMin && a.dMax == b.dMax && a.nDecimals == b.nDecimals
-        && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner;
+        && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner && a.strExposed == b.strExposed;   // 20261015 ZJH Q13c-T3：开放了 / 改名要重建
 }
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
     return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
-        && a.strOwner == b.strOwner;
+        && a.strOwner == b.strOwner && a.strExposed == b.strExposed;   // 20261015 ZJH Q13c-T3：同参数页签
 }
 inline bool operator==(const WsCard& a, const WsCard& b) {
     return a.strNode == b.strNode && a.strType == b.strType && a.strLabel == b.strLabel && a.strTabKey == b.strTabKey && a.eKind == b.eKind
@@ -111,7 +113,8 @@ inline bool operator==(const WsModel& a, const WsModel& b) {
         && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers;
 }
 
-// 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）
+// 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
+// 20261015 ZJH Q13c-T3：节点上开放了的数值参数 / 结果一律露成页签（同「+」加的，跨会话也在）并带开放名（flowEff 里已有节点的附加键取方案的）
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
                        const std::function<QString(const QString& strKey)>& fnValue);

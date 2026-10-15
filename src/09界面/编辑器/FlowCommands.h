@@ -11,6 +11,7 @@
 //
 // 命令只碰模型，不碰场景图元：撤销/重做之后由宿主整体 rebuildScene()（自动布局早就是这么走的），少一条平行代码就
 // 少一处会走样的地方。命令对象归 QUndoStack 所有，画布 push 之后只在同一语句里读一次结果（如新节点名）
+#include "ExposeTypes.h"  // 20261015 ZJH Q13c-T3：LiveExposesCommand 的一组开放项
 #include "Flow.h"
 #include "FlowGroups.h"   // 20261011 ZJH Q2d：群组命令
 #include "ParamSet.h"
@@ -282,6 +283,34 @@ private:
     QHash<QString, QVariant> m_mapBefore;   // 写之前方案里的值
     QHash<QString, QVariant> m_mapStored;   // 写之后方案里实际的值（钳位后）
     QStringList              m_lstWritten, m_lstFailed;
+};
+
+// 20261015 ZJH Q13c-T3（设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8，ADR 0029 第 6 条）：改一个**已进方案**的节点的开放标记——
+// 开放 / 取消开放 / 改名 / 改位号 / 删除都归成「这个节点的一组开放项整体换成新的一组」。直写方案（宿主给的写函数走 Solution::setNodeExposes：
+// 核对、置脏、审计、热换运行器清单），但进画布撤销栈——画布草稿不写已有节点的附加键（应用时取方案的），所以不能当草稿命令。
+// 本命令不认识方案：读写都经宿主给的两个函数（宿主每次按草稿名现找方案节点，改名之后也对）。
+//   · redo：先读此刻的一组记下（撤销要写回它），再写新的一组；被拒记下原因（refusedReason），一个字都没写，撤销也就无可还原
+//   · undo：只在「此刻方案里的一组仍等于本命令写进去的」时写回——之后被面板 / 别处改过的，后写者胜，不动；
+//           写回被拒（撤销时那个名字 / 位号已被别的节点占了）就留在原样：不能为了撤销去写一组核对不过的
+class LiveExposesCommand : public QUndoCommand {
+public:
+    using ReadFn  = std::function<QVector<vision::ExposeItem>()>;   // 方案里此刻这个节点的一组（节点不在 = 空组）
+    using WriteFn = std::function<bool(const QVector<vision::ExposeItem>& vecItems, QString* pErr)>;   // 经 Solution::setNodeExposes
+    LiveExposesCommand(const QString& strText, const QVector<vision::ExposeItem>& vecAfter, ReadFn fnRead, WriteFn fnWrite,  // 20261015 ZJH strText = 撤销栈里的说法；vecAfter = 要整组写的开放项
+                       QUndoCommand* pParent = nullptr);  // 20261015 ZJH 可挂在宏命令下
+    void redo() override;  // 20261015 ZJH 重拍改前一组、写新的一组；被拒记原因
+    void undo() override;  // 20261015 ZJH 方案仍是本命令写的那组才写回改前一组
+    QString refusedReason() const { return m_strRefused; }       // 最近一次 redo 被拒的原因；空 = 写成了
+    QString undoRefusedReason() const { return m_strUndoRefused; }   // 最近一次 undo 没写回的原因；空 = 写回了或无须写回
+private:
+    QVector<vision::ExposeItem> m_vecAfter;    // 要写的一组
+    QVector<vision::ExposeItem> m_vecBefore;   // 写之前方案里的一组（每次 redo 重拍）
+    QVector<vision::ExposeItem> m_vecStored;   // 写之后方案里实际的一组（名字去了首尾空白）
+    ReadFn                      m_fnRead;      // 读
+    WriteFn                     m_fnWrite;     // 写
+    QString                     m_strRefused;  // 最近一次 redo 被拒的原因
+    QString                     m_strUndoRefused;   // 最近一次 undo 没写回的原因
+    bool                        m_bWritten = false;   // 最近一次 redo 写成了（undo 才有东西可还原）
 };
 
 }

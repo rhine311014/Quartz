@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2b-T4 工具流程面板（见头文件）
 #include "ToolFlowView.h"
 #include "EditorKeys.h"    // keys::undo / redo：撤销快捷键（画布藏着，挂在这里）
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "FlowCanvas.h"    // FlowCanvas::kMimeToolType：工具库的拖拽负载（两边只共享这一个常量）
 #include "I18n.h"          // trTool：工具显示名按界面语言
 #include "Theme.h"         // 主题令牌
@@ -10,6 +11,7 @@
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
 #include <QHBoxLayout>
+#include <QJsonArray>   // 20261015 ZJH Q13c-T3：读节点的开放标记数组
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -60,6 +62,24 @@ int badgeOf(const vision::NodeBrief& b) {
     case abi::ToolStatus::Skipped: return 0;           // 20261011 ZJH 跳过：斜纹表达，不画角标
     default: return 3;                                 // 20261011 ZJH 输入坏 / 配置错 / 失败 / 超时 / 停止
     }
+}
+
+// 20261015 ZJH Q13c-T3：这个工具开放了参数 / 结果没有（节点附加键 expose 是非空数组；流程里已有节点的附加键取方案的）
+bool hasExposeMark(const vision::Flow& flow, const QString& strNode) {
+    const vision::FlowNode* p = flow.node(strNode);   // 20261015 ZJH 节点
+    return p && !vision::readNodeExposes(*p).isEmpty();   // 20261015 ZJH Q13c 评审 B-Q6：按读得了的项算（全是读不了的坏项不画，与工作区的开放名同口径）
+}
+
+// 20261015 ZJH Q13c-T3：方框右上角画开放标记——主色小菱形（同 MERLIC 工具流程里开放过的工具带标记；右下角留给状态角标）
+void drawExposeMark(QPainter& p, const QRectF& rc, const ThemeTokens& t) {
+    const QPointF ptC(rc.right() - 9.0, rc.top() + 9.0);   // 20261015 ZJH 菱形中心
+    QPainterPath diamond;                                   // 20261015 ZJH 半径 5 的菱形
+    diamond.moveTo(ptC.x(), ptC.y() - 5.0);  // 20261015 ZJH 从上顶点起笔
+    diamond.lineTo(ptC.x() + 5.0, ptC.y());  // 20261015 ZJH 连到右顶点
+    diamond.lineTo(ptC.x(), ptC.y() + 5.0);  // 20261015 ZJH 连到下顶点
+    diamond.lineTo(ptC.x() - 5.0, ptC.y());  // 20261015 ZJH 连到左顶点
+    diamond.closeSubpath();  // 20261015 ZJH 回到上顶点闭合，才能整块填色
+    p.fillPath(diamond, t.colorPrimary);   // 20261015 ZJH 实心主色
 }
 
 }  // namespace
@@ -278,6 +298,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
         const QRectF rcLine2(rc.left() + 24.0, rc.center().y() + 2.0, rc.width() - 40.0, rc.height() / 2.0 - 6.0);
         p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
     }
+    if (hasExposeMark(m_pView->m_flow, strNode)) drawExposeMark(p, rc, t);   // 20261015 ZJH Q13c-T3：开放了参数 / 结果的工具右上角带标记
     // 20261011 ZJH 右下角状态角标
     if (m_pView->m_bHaveRun) {
         const auto it = m_pView->m_mapBriefs.constFind(strNode);
@@ -361,6 +382,7 @@ void ToolFlowCanvas::drawGroupBox(QPainter& p, const QString& strGroup, const Th
                                           : ToolFlowView::tr("群组 · %1 个工具").arg(lstMembers.size());
     const QRectF rcLine2(rcFront.left() + 24.0, rcFront.center().y() + 1.0, rcFront.width() - 40.0, rcFront.height() / 2.0 - 4.0);
     p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
+    if (m_pView->exposeMarked(strGroup)) drawExposeMark(p, rcFront, t);   // 20261015 ZJH Q13c-T3：有成员开放了参数 / 结果，群组框也带标记
     // 20261011 ZJH 右下角：成员里最坏的状态
     if (nWorst != 0) {
         const QColor c = nWorst == 1 ? t.colorOkText : (nWorst == 2 ? t.colorNgText : t.colorWarnText);
@@ -548,6 +570,15 @@ QStringList ToolFlowView::shownNodes() const { return m_layout.lstOrder; }
 QRectF ToolFlowView::boxOf(const QString& strNode) const { return toolBoxRect(m_layout, strNode, m_metrics); }
 
 bool ToolFlowView::notExecuted(const QString& strNode) const { return shownNotExecuted(strNode); }   // 20261011 ZJH Q2d-T10：群组按成员
+
+bool ToolFlowView::exposeMarked(const QString& strShown) const {
+    const QStringList lstMembers = membersOf(strShown);   // 20261015 ZJH Q13c-T3：群组 = 有一个成员开放了就算
+    if (lstMembers.isEmpty()) return hasExposeMark(m_flow, strShown);   // 20261015 ZJH 普通工具：看它自己
+    for (const QString& m : lstMembers) {  // 20261015 ZJH 群组：逐个成员看，碰到一个开放的就停
+        if (hasExposeMark(m_flow, m)) return true;   // 20261015 ZJH 成员开放了
+    }
+    return false;   // 20261015 ZJH 一个都没开放
+}
 
 bool ToolFlowView::hasEdge(const QString& strFrom, const QString& strTo) const {
     for (const RoutedEdge& e : m_vecEdges) {

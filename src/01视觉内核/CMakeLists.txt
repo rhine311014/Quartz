@@ -119,6 +119,10 @@ add_library(quartz_vision STATIC
     RuntimeStats.h
     Solution.h
     Solution.cpp
+    # 20261015 ZJH Q13c 方案接口：开放参数与结果（节点上的开放标记、收齐、核对、位号、运行时抄值；纯逻辑，见 TestSolutionInterface）
+    ExposeTypes.h
+    SolutionInterface.h
+    SolutionInterface.cpp
     # 20261014 ZJH Q10c-T1 采集序列的模型与校验（MERLIC v2 序列文件 + Io / SetLight 扩展；方案 acquisition 段）
     AcqSequence.h
     AcqSequence.cpp

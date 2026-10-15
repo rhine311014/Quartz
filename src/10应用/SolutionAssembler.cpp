@@ -688,6 +688,12 @@ void SolutionAssembler::bindSolution(Solution& solution) {
             if (it.value()) it.value()(strStation, strNode, values);
         }
     });
+    // 20261015 ZJH Q13c-T2（设计 R7）：开放标记改了 → 热换这个工位运行器的抄值清单（下一轮生效；开放标记不改变流程行为，不重装工位）
+    solution.setExposesChanged([this](const QString& strStation, const QVector<ExposeItem>& vecResults) {
+        StationRunner* pRunner = runner(strStation);   // 20261015 ZJH 本机的运行实例
+        if (!pRunner) return;                          // 20261015 ZJH 本机不跑它（远程工位、没装配）：不是错误
+        pRunner->setExposedResults(vecResults);        // 20261015 ZJH 锁内换，下一轮用
+    });
 }
 
 bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pErr) {

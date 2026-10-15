@@ -22,6 +22,7 @@
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
@@ -73,6 +74,12 @@ public:
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
     bool numberEditing() const;                           // 行内输入框还开着
     void cancelNumberEdit();                              // 关掉行内输入框、不提交（Esc）
+    // 20261015 ZJH Q13c-T3（设计 2026-10-15-quartz-q13c-interface-design R8）：开放成配方参数 / 结果（用例口，与页签右键菜单同一条路）。
+    // strTabId = 页签标识（群组里是「成员.键」）；页签不在、不能开放（菜单里灰着）、已开放 / 没开放时返回假
+    bool exposeTab(const QString& strTabId, bool bParam);         // 「设为配方参数 / 设为配方结果」
+    bool unexposeTab(const QString& strTabId, bool bParam);       // 「取消开放」
+    QString tabExposedName(const QString& strTabId, bool bParam) const;   // 页签上的开放名（没开放 / 页签不在 = 空）
+    QString exposeRefusal(const QString& strTabId, bool bParam) const;    // 「设为…」灰着的原因（能开放 = 空；已开放的页签给的是「取消开放」，调用方先判，这里不管）
 
 signals:
     void connectRequested(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField);   // 参数接到 源.字段
@@ -87,6 +94,9 @@ signals:
     void extraParamAdded(const QString& strNode, const QString& strKey);                                                     // 「+」加了一个参数页签
     void extraResultAdded(const QString& strNode, const QString& strField);                                                  // 「+」加了一个结果页签
     void undoRedoRequested(bool bUndo);                                                                                      // Ctrl+Z / Ctrl+Y
+    // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放（strNode = 工具；群组里是成员；strRef = 参数键 / 结果字段）。编辑器起名、分位号、写进方案（可撤销）
+    void exposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「设为配方参数 / 结果」时发；bParam = 参数还是结果
+    void unexposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「取消开放」时发；参数同上
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -102,6 +112,9 @@ private:
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
     void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
+    void showNumberMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261015 ZJH Q13c-T3：数值页签右键菜单（开放 / 取消开放）
+    void addExposeActions(QMenu& menu, const QString& strTabId, bool bParam);   // 20261015 ZJH Q13c-T3：往菜单里加「设为配方参数 / 结果」或「取消开放」
+    bool tabTarget(const QString& strTabId, bool bParam, QString* pNode, QString* pRef) const;   // 20261015 ZJH Q13c-T3：页签 → （工具 / 成员, 键）；页签不在 = 假
     QWidget* tabWidgetFor(const QString& strKey, bool bParam) const;      // 某个页签部件（箭头端点）
     void refreshInfo();                                                   // 快速信息与状态栏
 

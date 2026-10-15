@@ -1,9 +1,11 @@
 #pragma once
 #include "DisplayImage.h"   // 20260913 ZJH HC2-T2：pReduced 的完整类型
 #include "DisplayPack.h"
+#include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：vecExposed 的元素类型（轻头文件）
 #include "Frame.h"
 #include <QMetaType>
 #include <QString>
+#include <QVector>         // 20261015 ZJH Q13c-T2：vecExposed
 #include <memory>
 
 namespace quartz::ui {
@@ -34,6 +36,8 @@ struct RecordView {
     // 出口默认在产出它之后**清掉 pFrame**，那正是这条出口的收益所在：池块当场归还
     std::shared_ptr<const DisplayImage>        pReduced;
     std::shared_ptr<const vision::DisplayPack> pDisplay;
+    // 20261015 ZJH Q13c-T2：开放结果这一轮的值（RunRecord::vecExposed 原样转来，隐式共享）——编辑器「配方参数和结果」页的最近值
+    QVector<vision::ExposedValue>              vecExposed;
 };
 
 // 20260903 ZJH 节流器给界面的计数快照：nPass 判定口径，nNotOk = 有帧、未中止、判定不通过

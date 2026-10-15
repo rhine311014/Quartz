@@ -1,4 +1,5 @@
 #pragma once
+#include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：setNodeExposes 的参数类型
 #include "Station.h"
 #include "ToolRegistry.h"
 #include <QJsonObject>
@@ -84,6 +85,15 @@ public:
     // 与 setParam 同口径：工位/节点不存在就拒绝不新建；成功置脏。**不发 paramChanged 回调**——
     // extra 不是算子参数，工位线程的 applyParams 不需要也不该为它重装；消费方（M4 输出分配表）自己按方案读
     bool setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr);
+    // 20261015 ZJH Q13c-T2（设计 2026-10-15-quartz-q13c-interface-design R1 / R6 / R7）：写一个节点的开放标记（整组替换；空 = 取消这个节点的全部开放）。
+    // 名字去首尾空白；名字 / 引用为空、位号不在 0–kExposeMaxSlot 直接拒。再在方案副本上核对（checkExposes，pRegistry 非空时连引用与类型一起核），
+    // **只拦这次改动带进来的问题**（同 replaceFlow 的触发工位口径：方案原来就有的问题不挡别的修改，否则人连修都修不了）。
+    // 通过才写节点附加键、置脏、记审计「开放 工位/节点」、回调；没变什么都不做、返回真。工位 / 节点不存在返回假（不新建）。
+    // 回调带这个工位此刻的开放结果清单：装配器拿它热换运行器的抄值清单（开放标记不改变流程行为，不重装工位）
+    using ExposesChangedFn = std::function<void(const QString& strStation, const QVector<ExposeItem>& vecResults)>;
+    bool setNodeExposes(const QString& strStation, const QString& strNode, const QVector<ExposeItem>& vecItems,  // 20261015 ZJH 整组替换某节点的开放标记
+                        const ToolRegistry* pRegistry, QString* pErr);  // 20261015 ZJH pRegistry 可空（空则不核引用与类型）；pErr 收被拒原因
+    void setExposesChanged(ExposesChangedFn fn) { m_exposesChanged = std::move(fn); }  // 20261015 ZJH 装配器挂开放结果变化回调（热换运行器抄值清单）
     // 20260915 ZJH M5-T2（标定向导）：写工位的标定文件路径（相对 recipes/ 的 <工位>.calib.json）并置脏。
     // 标定不是热更新对象（StationRunner 构造时一次性加载），调用方保存后要重装工位才生效。工位不存在返回 false
     bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
@@ -134,6 +144,7 @@ private:
     ParamChangedFn m_paramChanged;
     ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
     FlowChangedFn  m_flowChanged;
+    ExposesChangedFn m_exposesChanged;   // 20261015 ZJH Q13c-T2：开放标记改了（见 setNodeExposes）
     bool           m_bDirty = false;
 };
 

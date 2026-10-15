@@ -26,6 +26,9 @@
 #include "ToolCatalog.h"   // 20260914 ZJH 加节点时的中文名来源，与拖放路径同一出处
 #include "ToolWizard.h"    // 20260916 ZJH M8-T5：目的 → 骨架链
 #include "FlowGroups.h"    // 20261011 ZJH Q2d-T10：群组规则
+#include "ExposePage.h"   // 20261015 ZJH Q13c-T4：「配方参数和结果」页
+#include "I18n.h"         // 20261015 ZJH Q13c-T3：trTool / trToolField（开放项的缺省名字按界面语言）
+#include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：开放标记的读写、核对、起名、分位号、抄值
 #include "FlowCommands.h"  // 20260916 ZJH M8-T5；20260927 ZJH P4 起骨架连线改走画布 connectWithBind，这里只剩 LiveParamsCommand
 #include "ImageBinding.h"      // 20261011 ZJH Q2b-T3：imageInputIsMultiKey / effectiveImageFrom（工作区改接输入图）
 #include "ToolConnect.h"       // 20261011 ZJH Q2b-T3：插入计划、连接候选、引用值改写、断开后边的去留
@@ -385,6 +388,25 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSourcePage->setMargin(10);
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_pToolFlow->addPage(m_pSourcePage, tr("图像源"));
+    // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
+    m_pExposePage = new ExposePage(m_pToolFlow);
+    m_pToolFlow->addPage(m_pExposePage, tr("配方参数和结果"));  // 20261015 ZJH 挂成工具流程区的第三个页签
+    connect(m_pExposePage, &ExposePage::addRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef) {  // 20261015 ZJH 页面上「添加」选了一项
+        exposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr);   // 20261015 ZJH 页面列的是方案名：换成草稿名
+    });
+    connect(m_pExposePage, &ExposePage::removeRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem) {  // 20261015 ZJH 页面上删了一项
+        unexposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr, nItem);   // 20261015 ZJH 方案名换成草稿名；带节点内序号（A-M5）
+    });
+    connect(m_pExposePage, &ExposePage::renameRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, const QString& strName) {  // 20261015 ZJH 页面上改了名
+        renameExpose(strLive, bParam, strRef, strName, nullptr, nItem);  // 20261015 ZJH 改名入口直接收方案名（它自己按方案节点找）
+    });
+    connect(m_pExposePage, &ExposePage::slotRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, int nSlot) {  // 20261015 ZJH 页面上改了位号
+        setExposeSlot(strLive, bParam, strRef, nSlot, nullptr, nItem);  // 20261015 ZJH 同改名，收方案名；失败原因走提示栏
+    });
+    connect(m_pExposePage, &ExposePage::typeRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef, int nItem, const QString& strType) {  // 20261015 ZJH Q13c 评审 B-I2：页面上改了类型
+        setExposeType(strLive, bParam, strRef, strType, nullptr, nItem);  // 20261015 ZJH 收方案名与节点内序号；失败原因走提示栏
+    });
+    connect(m_pExposePage, &ExposePage::shown, this, &FlowEditController::refreshExposePage);   // 20261015 ZJH Q13c 评审 A-I2：露出来时按此刻的方案重出（别处改的参数值跟上）
     // 20261011 ZJH Q2b-T4 工具库：双击 / 回车 / 空格 = 插到选中工具下方（没选中插到最后）
     connect(m_pToolBox, &ToolBox::toolActivated, this, [this](const QString& strType, const QString& strDisplay) {
         insertTool(strType, strDisplay, currentNode(), nullptr);
@@ -426,6 +448,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         refreshWorkspace();
     });
     connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
+    connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
+    connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -1435,6 +1460,19 @@ void FlowEditController::undoRedo(bool bUndo) {
             m_pToolBar->setHint(tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
             return;
         }
+        // 20261015 ZJH Q13c-T3：开放标记的重做被核对拒了（撤销之后别处占了那个名字 / 位号）：说原因
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index() - 1));
+        if (pExp && !pExp->refusedReason().isEmpty()) {  // 20261015 ZJH 是开放命令且这次重做被拒
+            m_pToolBar->setHint(tr("没有重做「%1」：%2").arg(strText, pExp->refusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已重做」
+            return;  // 20261015 ZJH 已给提示，不再覆盖
+        }
+    }
+    if (bUndo) {   // 20261015 ZJH Q13c-T3：开放标记的撤销没写回（之后被别处改过 / 写回被核对拒）：说原因。刚撤销的命令在 index()
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index()));  // 20261015 ZJH 不是开放命令则为空
+        if (pExp && !pExp->undoRefusedReason().isEmpty()) {  // 20261015 ZJH 开放命令且撤销没写回
+            m_pToolBar->setHint(tr("「%1」没有撤回：%2").arg(strText, pExp->undoRefusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已撤销」
+            return;  // 20261015 ZJH 已给提示，不再覆盖
+        }
     }
     m_pToolBar->setHint((bUndo ? tr("已撤销：%1") : tr("已重做：%1")).arg(strText), false);
 }
@@ -2038,6 +2076,7 @@ void FlowEditController::leaveLocalResult() {
     // 在这里再解一次会跟调用点的处理打架
     m_bLocalResult = false;
     ++m_nLocalEpoch;
+    refreshExposePage();   // 20261015 ZJH Q13c-T4：退出本地结果态：开放结果的值回到产线最近一轮
     dropLastImages();   // 20260926 ZJH B5 后半：实况帧要回来了，画面上不能挂着一张旧输出图
     m_pCanvas->clearBriefs();
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
@@ -2275,6 +2314,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
 }
 
 bool FlowEditController::reloadStationForNewSolution(const QString& strStation) {
+    m_mapLastExposed.clear();   // 20261015 ZJH Q13c-T4：上一个方案的开放结果值不属于新方案（同名的项会被误认）
     // 20261007 ZJH P2-5a 复审 M-A：还欠着的按品种模板写回属于换型 / 重导入之前的方案——一律作废（审计「未写回」），绝不按同名节点写进新方案。
     // 换型前在调机态已由 settleDraftBeforeRecipeSwitch 了断过；生产态换型（PLC 远程）不走那里，到这里兜底
     if (!m_mapBvDebts.isEmpty()) {
@@ -2292,7 +2332,10 @@ bool FlowEditController::reloadStationForNewSolution(const QString& strStation) 
     // 20261007 ZJH P1-收尾 B7：方案换过，工位表可能整批变了（导入新增位置工位、换型换了一套）——下拉先按新方案重填，
     // 否则下面 setCurrentStation 在下拉里找不到新工位、静默不动，下拉停在旧工位上（B7 的现象）
     refreshStationList();                                                                           // 20261007 ZJH B7：工位表按方案现算
-    if (strStation.isEmpty()) return bDroppedDraft;
+    if (strStation.isEmpty()) {   // 20261015 ZJH 新方案里没有要开的工位
+        refreshExposePage();      // 20261015 ZJH Q13c 评审 A-Q4：页面不留旧方案的可改行（清空的最近值一并生效）
+        return bDroppedDraft;  // 20261015 ZJH 照旧告诉调用方有没有丢掉草稿
+    }
     m_pToolBar->setCurrentStation(strStation);   // 内部挡住 stationChanged，不会被当成用户切工位
     loadStation(strStation);                     // 从（已换过的）方案重读：旧草稿与旧撤销栈一并作废
     return bDroppedDraft;
@@ -2465,6 +2508,7 @@ void FlowEditController::refreshSourcePage() {
 }
 
 void FlowEditController::refreshWorkspace() {
+    refreshExposePage();   // 20261015 ZJH Q13c 评审 A-I2：「配方参数和结果」页同一时机跟上——改参（工作区步进、面板、粘贴）、连接、编辑、撤销、换工位都经这里；模型没变不重建
     if (!m_pWorkspace) return;
     const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
     const vision::Flow flowEff = m_model.effectiveFlow();
@@ -2495,6 +2539,217 @@ void FlowEditController::refreshWorkspace() {
         if (b.strNode == strNode) pBrief = &b;
     }
     m_pWorkspace->setLastRun(pBrief);
+}
+
+namespace {
+// 20261015 ZJH Q13c-T3：参数 / 结果的显示名（界面语言；开放项的缺省名字就用它——用户在页签上看到的那个）
+QString exposeLabelOf(const vision::ToolRegistry& registry, const QString& strType, const QString& strRef, bool bParam) {
+    if (bParam) {   // 20261015 ZJH 参数：规格里的显示名
+        for (const abi::ParamSpec& s : registry.paramSpecs(strType)) {  // 20261015 ZJH 逐条参数规格找这个键
+            if (s.strKey == strRef) return trTool(s.strLabel.isEmpty() ? s.strKey : s.strLabel);  // 20261015 ZJH 有显示名用显示名（翻成界面语言），没有用键名
+        }
+        return strRef;   // 20261015 ZJH 规格里没有：用键名
+    }
+    for (const abi::FieldDesc& f : registry.outputFields(strType)) {   // 20261015 ZJH 结果：自描述里的显示名
+        if (f.strName == strRef) return trToolField(f.strDisplay.isEmpty() ? f.strName : f.strDisplay);  // 20261015 ZJH 有显示名用显示名，没有用字段名
+    }
+    return strRef;   // 20261015 ZJH 自描述里没有：用字段名
+}
+}   // namespace
+
+// 20261015 ZJH Q13c-T3：所有开放标记写入口的公共守卫——权限够、画布排着的改动已写进方案才放行
+// 返回: true = 可以写; false = 已经 failEdit 报过原因
+bool FlowEditController::exposeGuard(QString* pWhy) {
+    // 20261015 ZJH 开放标记属于流程（随流程文件走、各配方共用），按「编辑流程」权限管
+    if (!PermGuard::instance().can(Capability::EditFlow)) return failEdit(tr("当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）"), pWhy);
+    // 20261015 ZJH 画布排着的改动先写进方案：开放标记直写方案，节点得先在方案里（刚拖进来的新工具也是）
+    if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再开放"), pWhy);
+    return true;   // 20261015 ZJH 放行
+}
+
+// 20261015 ZJH Q13c-T3：把一组开放项作为一条可撤销命令写进方案（经 LiveExposesCommand → Solution::setNodeExposes）
+// 参数: strCur - 草稿名; vecAfter - 这个节点改后的整组; strText - 撤销栈里的说法; pWhy - 被拒原因
+// 返回: true = 写成并留在撤销栈; false = 被拒（命令已撤回、不留空命令）
+bool FlowEditController::pushExposeCommand(const QString& strCur, const QVector<vision::ExposeItem>& vecAfter, const QString& strText, QString* pWhy) {
+    // 20261015 ZJH 读写每次按草稿名现找方案节点：之后改名、应用过，撤销 / 重做仍写对节点（同 LiveParamsCommand）
+    auto fnRead = [this, strCur]() -> QVector<vision::ExposeItem> {
+        const vision::StationDef* p = m_solution.station(m_strStation);                          // 20261015 ZJH 当前工位
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();     // 20261015 ZJH 方案里对应的节点
+        const vision::FlowNode* pNode = strL.isEmpty() ? nullptr : p->flow.node(strL);  // 20261015 ZJH 方案节点（找不到为空）
+        return pNode ? vision::readNodeExposes(*pNode) : QVector<vision::ExposeItem>();          // 20261015 ZJH 节点不在 = 空组
+    };
+    auto fnWrite = [this, strCur](const QVector<vision::ExposeItem>& vecItems, QString* pErr) -> bool {  // 20261015 ZJH 写函数：同样按草稿名现找方案节点
+        const vision::StationDef* p = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+        const QString strL = p ? m_model.liveTargetOf(strCur, p->flow, nullptr) : QString();  // 20261015 ZJH 方案里对应的节点名
+        if (!PermGuard::instance().can(Capability::EditFlow)) {   // 20261015 ZJH Q13c 评审 A-M8：撤销 / 重做时再核一次权限（降权之后不许重做出一次开放）
+            if (pErr) *pErr = tr("当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）");  // 20261015 ZJH 说清缺哪个权限
+            return false;  // 20261015 ZJH 写不了：命令记为被拒
+        }
+        if (strL.isEmpty()) {   // 20261015 ZJH 方案里没有它（删掉了、改名被占了）
+            if (pErr) *pErr = tr("「%1」不在方案里").arg(strCur);  // 20261015 ZJH 报草稿名（用户眼里看到的那个）
+            return false;  // 20261015 ZJH 写不了：命令记为被拒
+        }
+        return m_solution.setNodeExposes(m_strStation, strL, vecItems, &m_registry, pErr);   // 20261015 ZJH 核对、置脏、审计、热换运行器清单
+    };
+    auto* pCmd = new LiveExposesCommand(strText, vecAfter, fnRead, fnWrite);  // 20261015 ZJH 归撤销栈所有，push 之后不 delete
+    m_model.pushCommand(pCmd);   // 20261015 ZJH push 立刻 redo
+    const QString strRefused = pCmd->refusedReason();   // 20261015 ZJH 被拒的原因（命令还在栈顶，这一句之后不再碰它）
+    if (!strRefused.isEmpty()) {   // 20261015 ZJH 被核对拒了：一个字没写——撤回（undo 无可还原）、清掉重做尾巴，不留一条空命令
+        m_model.undoStack()->undo();  // 20261015 ZJH 撤回这条空命令（它的 undo 什么都不写）
+        dropRedoTail();  // 20261015 ZJH 删掉刚退到重做区的它，免得 Ctrl+Y 又试一次
+        refreshFlowList();  // 20261015 ZJH 撤销栈变了，列表与按钮状态跟上
+        return failEdit(strRefused, pWhy);  // 20261015 ZJH 顶栏红字说核对原因
+    }
+    refreshFlowList();   // 20261015 ZJH 工具流程角标、工作区页签标记、「配方参数和结果」页跟上
+    return true;  // 20261015 ZJH 写成了
+}
+
+// 20261015 ZJH Q13c-T3：开放一个参数 / 结果——缺省类型、缺省名字（显示名撞了加序号）、最小空位号，整组写进方案
+// 参数: strNode - 草稿名（群组里是成员）; strRef - 参数键 / 结果字段; bParam - 参数还是结果; pWhy - 失败原因
+bool FlowEditController::exposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy) {
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261015 ZJH 当前工位
+    const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();   // 20261015 ZJH 方案里对应的节点
+    const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : pDef->flow.node(strLive);  // 20261015 ZJH 方案节点（找不到为空）
+    if (!pLive) return failEdit(tr("「%1」不在方案里，开放不了").arg(strNode), pWhy);  // 20261015 ZJH 节点没进方案：开放标记无处可写
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;   // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);   // 20261015 ZJH 这个节点此刻的一组
+    for (const vision::ExposeItem& it : vecNode) {  // 20261015 ZJH 查同一个键是否已开放
+        if (it.eKind == eKind && it.strRef == strRef) return failEdit(tr("已经开放过了：「%1」").arg(it.strName), pWhy);   // 20261015 ZJH 同一个键不开放两次
+    }
+    QString strWhyNot;   // 20261015 ZJH 不能开放的原因（R4 对应表、引用槽）
+    const QVector<vision::ExposeType> vecTypes = vision::exposeTypesFor(eKind, pLive->strType, strRef, m_registry, &strWhyNot);  // 20261015 ZJH 这个键能开放成哪些 PLC 类型
+    if (vecTypes.isEmpty()) return failEdit(strWhyNot, pWhy);  // 20261015 ZJH 一种都不行：报对应表给的原因
+    const QVector<vision::ExposeItem> vecAll = vision::collectExposes(m_solution);   // 20261015 ZJH 全方案已有的（起名、分位号都按全方案）
+    vision::ExposeItem item;   // 20261015 ZJH 新的一项
+    item.eKind = eKind;  // 20261015 ZJH 参数 / 结果
+    item.strRef = strRef;  // 20261015 ZJH 指向的参数键 / 结果字段
+    item.eType = vecTypes.first();   // 20261015 ZJH 缺省类型（R4：整数 DINT、浮点 REAL……）
+    item.strName = vision::uniqueExposeName(vecAll, exposeLabelOf(m_registry, pLive->strType, strRef, bParam));   // 20261015 ZJH 显示名，撞了加序号
+    item.nSlot = vision::nextFreeSlot(vecAll, eKind, item.eType);   // 20261015 ZJH 这个种类 × 类型最小的空位号
+    vecNode.push_back(item);  // 20261015 ZJH 追加到这个节点的一组末尾
+    const QString strText = bParam ? tr("开放参数「%1」").arg(item.strName) : tr("开放结果「%1」").arg(item.strName);   // 20261015 ZJH 撤销栈里的说法
+    if (!pushExposeCommand(strNode, vecNode, strText, pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
+    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改
+    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")
+                                     .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot))  // 20261015 ZJH 填名字、类型名、位号（一次多参数：名字带「%3」也不被替换）
+                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")  // 20261015 ZJH 结果那一支的说法
+                                     .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot)),  // 20261015 ZJH 结果同样填三项
+                        false);  // 20261015 ZJH 普通提示，不标红
+    return true;  // 20261015 ZJH 开放成了
+}
+
+namespace {
+// 20261015 ZJH Q13c 评审 A-M5：在一个节点的开放项里找要动的那一项——nItem ≥ 0 时按节点内序号（还得种类与引用对得上），否则按种类与引用找第一项；没有 = -1
+int findExposeIndex(const QVector<vision::ExposeItem>& vecNode, vision::ExposeKind eKind, const QString& strRef, int nItem) {
+    if (nItem >= 0) {   // 20261015 ZJH 给了序号：只认这一项
+        if (nItem < vecNode.size() && vecNode[nItem].eKind == eKind && vecNode[nItem].strRef == strRef) return nItem;   // 20261015 ZJH 对得上
+        return -1;   // 20261015 ZJH 对不上（页面落后于方案）：不猜
+    }
+    for (int i = 0; i < vecNode.size(); ++i) {   // 20261015 ZJH 没给序号：第一项
+        if (vecNode[i].eKind == eKind && vecNode[i].strRef == strRef) return i;  // 20261015 ZJH 种类与引用都对上：就是它
+    }
+    return -1;   // 20261015 ZJH 没有
+}
+}   // namespace
+
+// 20261015 ZJH Q13c-T3：取消开放一个参数 / 结果——只删这一项，别的项名字、位号都不动
+bool FlowEditController::unexposeTool(const QString& strNode, const QString& strRef, bool bParam, QString* pWhy, int nItem) {
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+    const QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();  // 20261015 ZJH 草稿名 → 方案名
+    const vision::FlowNode* pLive = strLive.isEmpty() ? nullptr : pDef->flow.node(strLive);  // 20261015 ZJH 方案节点（找不到为空）
+    if (!pLive) return failEdit(tr("「%1」不在方案里").arg(strNode), pWhy);  // 20261015 ZJH 节点不在：无可取消
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;  // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);   // 20261015 ZJH 这个节点此刻的一组
+    const int nAt = findExposeIndex(vecNode, eKind, strRef, nItem);         // 20261015 ZJH 要去掉的那一项
+    if (nAt < 0) return failEdit(tr("「%1」的「%2」没有开放过").arg(strNode, strRef), pWhy);  // 20261015 ZJH 没找到：说清是哪个工具的哪个键
+    const QString strName = vecNode[nAt].strName;   // 20261015 ZJH 先记名字（提示与撤销栈说法用）
+    vecNode.remove(nAt);   // 20261015 ZJH 别的项一个不动（位号不前移）
+    if (!pushExposeCommand(strNode, vecNode, tr("取消开放「%1」").arg(strName), pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
+    m_pToolBar->setHint(tr("已取消开放「%1」：它的位号空出来了，别的项不挪").arg(strName), false);  // 20261015 ZJH 说清位号不前移，免得用户担心 PLC 地址错位
+    return true;  // 20261015 ZJH 取消成了
+}
+
+// 20261015 ZJH Q13c-T4：改一项开放项（改名 / 改位号 / 改类型的公共部分）——页面给方案名与节点内序号，找到那项交 fnEdit 改，没变不压命令
+// 参数: strLiveNode - 方案名; nItem - 节点内序号（-1 = 按种类与引用找第一项）; fnEdit - 就地改那一项; fnText - 按改前改后生成撤销栈说法
+bool FlowEditController::editExposeItem(const QString& strLiveNode, bool bParam, const QString& strRef, int nItem, const std::function<void(vision::ExposeItem&)>& fnEdit,
+                                        const std::function<QString(const vision::ExposeItem&, const vision::ExposeItem&)>& fnText, QString* pWhy) {  // 20261015 ZJH 续行：说法生成函数与失败原因
+    if (!exposeGuard(pWhy)) return false;   // 20261015 ZJH 权限、草稿进方案
+    const vision::StationDef* pDef = m_solution.station(m_strStation);  // 20261015 ZJH 当前工位
+    const vision::FlowNode* pLive = pDef ? pDef->flow.node(strLiveNode) : nullptr;   // 20261015 ZJH 页面给的是方案名
+    if (!pLive) return failEdit(tr("「%1」不在当前工位的方案里（别的工位的开放项到那个工位里改）").arg(strLiveNode), pWhy);  // 20261015 ZJH 页面列全方案，只能改当前工位的
+    const QString strCur = m_model.curNameOf(strLiveNode);   // 20261015 ZJH 草稿名（命令按它现找方案节点）
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;  // 20261015 ZJH 种类
+    QVector<vision::ExposeItem> vecNode = vision::readNodeExposes(*pLive);  // 20261015 ZJH 这个节点此刻的一组
+    const int nAt = findExposeIndex(vecNode, eKind, strRef, nItem);        // 20261015 ZJH 要改的那一项
+    if (nAt < 0) return failEdit(tr("「%1」的「%2」没有开放过").arg(strLiveNode, strRef), pWhy);  // 20261015 ZJH 没找到这一项
+    const vision::ExposeItem before = vecNode[nAt];   // 20261015 ZJH 改前（撤销栈说法）
+    fnEdit(vecNode[nAt]);                             // 20261015 ZJH 改
+    if (vision::exposesToJson({before}) == vision::exposesToJson({vecNode[nAt]})) return true;   // 20261015 ZJH 没变：不压命令
+    return pushExposeCommand(strCur, vecNode, fnText(before, vecNode[nAt]), pWhy);  // 20261015 ZJH 整组写回（核对撞名 / 撞位号在这里拦）
+}
+
+// 20261015 ZJH Q13c-T4：开放项改名（页面上编辑名字列）
+bool FlowEditController::renameExpose(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strName, QString* pWhy, int nItem) {
+    const QString strNew = strName.trimmed();   // 20261015 ZJH 两头空白不算
+    if (strNew.isEmpty()) return failEdit(tr("名字不能为空"), pWhy);  // 20261015 ZJH 空名字 PLC 文档里认不出：拒绝
+    // 20261015 ZJH 改名函数：把名字换成新的；说法函数：写「旧名 → 新名」
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [&strNew](vision::ExposeItem& it) { it.strName = strNew; },
+                          [](const vision::ExposeItem& a, const vision::ExposeItem& b) { return tr("开放项改名「%1」→「%2」").arg(a.strName, b.strName); }, pWhy);  // 20261015 ZJH a = 改前，b = 改后
+}
+
+// 20261015 ZJH Q13c-T4：开放项改位号（页面上编辑位号列）
+bool FlowEditController::setExposeSlot(const QString& strLiveNode, bool bParam, const QString& strRef, int nSlot, QString* pWhy, int nItem) {
+    if (nSlot < 0 || nSlot > vision::kExposeMaxSlot) return failEdit(tr("位号要填 0–%1 的整数").arg(vision::kExposeMaxSlot), pWhy);  // 20261015 ZJH Q13c 评审 A-Q5：0–255
+    // 20261015 ZJH 改位号函数：换成新位号；撞位号由方案核对拦
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [nSlot](vision::ExposeItem& it) { it.nSlot = nSlot; },
+                          [](const vision::ExposeItem& a, const vision::ExposeItem& b) {  // 20261015 ZJH 撤销栈说法：名字 + 旧位号 → 新位号
+                              // 20261015 ZJH Q13c 评审 A-M4：一次多参数 arg（名字带「%2」也不被替换）
+                              return tr("「%1」改位号 %2 → %3").arg(a.strName, QString::number(a.nSlot), QString::number(b.nSlot));
+                          }, pWhy);  // 20261015 ZJH 失败原因透传
+}
+
+// 20261015 ZJH Q13c 评审 B-I2：开放项改类型（页面上类型下拉）——原位号在新类型里被别的项占了就换成新类型的最小空位
+bool FlowEditController::setExposeType(const QString& strLiveNode, bool bParam, const QString& strRef, const QString& strType, QString* pWhy, int nItem) {
+    vision::ExposeType eType = vision::ExposeType::Real;   // 20261015 ZJH 新类型
+    if (!vision::exposeTypeFromName(strType, &eType)) return failEdit(tr("认不得的类型：%1").arg(strType), pWhy);   // 20261015 ZJH 写错了
+    const vision::ExposeKind eKind = bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result;   // 20261015 ZJH 种类
+    // 20261015 ZJH 全方案里除这一项之外的（判新类型下原位号撞不撞、取空位都按它们）
+    QVector<vision::ExposeItem> vecOthers;
+    QHash<QString, int> mapNo;   // 20261015 ZJH 「工位 | 节点」→ 已数到第几项（认出这一项）
+    bool bSkipped = false;       // 20261015 ZJH 这一项跳过了没有
+    for (const vision::ExposeItem& it : vision::collectExposes(m_solution)) {  // 20261015 ZJH 全方案逐项（收齐顺序与节点内顺序一致）
+        const int nNo = mapNo[it.strStation + QLatin1Char('|') + it.strNode]++;   // 20261015 ZJH 节点内序号
+        // 20261015 ZJH 是不是要改的这一项：还没跳过过、当前工位、同节点、同种类同引用，给了序号还要序号对上
+        const bool bThis = !bSkipped && it.strStation == m_strStation && it.strNode == strLiveNode && it.eKind == eKind && it.strRef == strRef && (nItem < 0 || nNo == nItem);
+        if (bThis) { bSkipped = true; continue; }   // 20261015 ZJH 这一项本身不算
+        vecOthers.push_back(it);  // 20261015 ZJH 别的项收进「其余」
+    }
+    // 20261015 ZJH 改法：换类型，原位号在新类型里被占就挪到最小空位；说法：旧类型#位号 → 新类型#位号
+    return editExposeItem(strLiveNode, bParam, strRef, nItem, [eType, &vecOthers](vision::ExposeItem& it) {
+        it.eType = eType;   // 20261015 ZJH 换类型
+        bool bTaken = false;   // 20261015 ZJH 原位号在新类型里有没有被占
+        for (const vision::ExposeItem& o : vecOthers) bTaken = bTaken || (o.eKind == it.eKind && o.eType == eType && o.nSlot == it.nSlot);  // 20261015 ZJH 同种类、新类型、同位号 = 占了
+        if (bTaken) it.nSlot = vision::nextFreeSlot(vecOthers, it.eKind, eType);   // 20261015 ZJH 被占：取新类型的最小空位
+    }, [](const vision::ExposeItem& a, const vision::ExposeItem& b) {   // 20261015 ZJH 撤销栈说法：名字 + 旧类型 → 新类型（位号变了一并说）
+        return tr("「%1」改类型 %2#%3 → %4#%5").arg(a.strName, vision::exposeTypeName(a.eType), QString::number(a.nSlot), vision::exposeTypeName(b.eType), QString::number(b.nSlot));  // 20261015 ZJH 多参数 arg 一次填完
+    }, pWhy);   // 20261015 ZJH 类型对不上（不在这一项能开放成的类型里）由方案核对拦
+}
+
+// 20261015 ZJH Q13c-T4：按方案与最近一轮的值重建「配方参数和结果」页
+void FlowEditController::refreshExposePage() {
+    if (!m_pExposePage) return;   // 20261015 ZJH 还没建（构造早期）
+    QHash<QString, QVector<vision::ExposedValue>> mapValues = m_mapLastExposed;   // 20261015 ZJH 产线最近一轮
+    if (m_bLocalResult) mapValues.insert(m_strStation, localExposedValues());     // 20261015 ZJH 本地结果态：当前工位按这次试跑
+    m_pExposePage->setModel(buildExposePage(m_solution, m_strStation, &m_registry, mapValues));  // 20261015 ZJH 纯函数建模型，页面只管显示
+}
+
+// 20261015 ZJH Q13c-T4：本地试跑的开放结果值——把试跑记下的标量拼回结果表，再用工位线程同一个抄法抄
+QVector<vision::ExposedValue> FlowEditController::localExposedValues() const {
+    // 20261015 ZJH Q13c 变异 C16：按草稿名抄、交回方案名（原来交回的是草稿名：草稿里改了名还没进方案时，页面按方案名认不出这一项）
+    return localExposedValuesOf(vision::stationResultExposes(m_solution, m_strStation), m_mapLastScalars,
+                                [this](const QString& strLive) { return m_model.curNameOf(strLive); });   // 20261015 ZJH 方案名 → 草稿名
 }
 
 bool FlowEditController::setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy) {
@@ -2617,6 +2872,7 @@ bool FlowEditController::applyTopology() {
     for (const vision::RefIssue& issue : vecNewRefErr) {
         if (!m_model.liveTargetOf(issue.strNode, pLiveDef->flow, nullptr).isEmpty()) ++nBrokenExisting;   // 持有者原来就在方案里
     }
+    const QVector<vision::ExposeItem> vecLostExposes = vision::exposesLostBy(pLiveDef->flow, flowToApply);   // 20261015 ZJH Q13c 评审 B-I4：删掉的工具带走的开放项（替换前算）
     if (!m_solution.replaceFlow(m_strStation, flowToApply, m_registry, &strErr)) {
         // replaceFlow 失败一律不改方案（它的契约）：什么都没发生，原因摆在顶栏，草稿留着
         m_pToolBar->setHint(tr("这次改动没有生效：%1").arg(strErr), true);
@@ -2638,6 +2894,11 @@ bool FlowEditController::applyTopology() {
     if (nBrokenExisting > 0) {
         // 把已有节点的引用弄断了：改动照样生效（编辑不再逐步确认），但必须当场说出来——运行跟上之后它们就读不到了
         m_pToolBar->setHint(tr("改动已生效，但引入了 %1 处引用错误（看卡片右下角的红标 / 日志「引用体检」）").arg(nBrokenExisting), true);
+    }
+    if (!vecLostExposes.isEmpty()) {   // 20261015 ZJH Q13c 评审 B-I4：删掉的工具带走了开放项——点名（PLC 地址表上那几个位号从此空出来；方案层另记了审计）
+        QStringList lstLost;   // 20261015 ZJH 「名字（类型#位号）」
+        for (const vision::ExposeItem& it : vecLostExposes) lstLost << QStringLiteral("%1（%2#%3）").arg(it.strName, vision::exposeTypeName(it.eType), QString::number(it.nSlot));   // i18n: skip（拼名字）
+        m_pToolBar->setHint(tr("删掉的工具带走了 %1 项开放：%2（PLC 地址表上这几个位号空出来了，撤销可找回）").arg(QString::number(vecLostExposes.size()), lstLost.join(tr("、"))), true);  // 20261015 ZJH 红字点名，提醒可撤销找回
     }
     emit topologyApplied(m_strStation);
     return true;
@@ -2914,6 +3175,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
     m_bLocalResult = true;
+    refreshExposePage();   // 20261015 ZJH Q13c-T4：进本地结果态：当前工位的开放结果按这次试跑的值
     // 20260926 ZJH B5 后半：这一轮各节点写出的图连同 view.pFrame 一起留下，按用户想看的那张摆画面。
     // 排在 m_bLocalResult 置真之后：applyImageView 只在本地结果态铺替身
     m_mapLastImages = result.images;
@@ -3074,6 +3336,10 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 20260907 ZJH 编辑器只关心"正在编辑的这个工位"：别的工位的记录与画布上这张图无关，画上去就是假信息。
     // 与 RunWindow 不同，这里也不缓存别的工位的最新记录——换工位时 loadStation 把预览整个清空，本来就不会
     // 去回放缓存（编辑器的定位是"改配方时顺带看一眼画面"，不是监控台）
+    // 20261015 ZJH Q13c-T4：开放结果的最近值——各工位都记（「配方参数和结果」页列全方案）；就地改值两列、不重建（记录流 100 ms 一条，
+    // 重建会打断正开着的单元格编辑）。本地结果态下当前工位的值以试跑为准，不让产线记录冲掉
+    m_mapLastExposed.insert(strStation, latest.vecExposed);
+    if (m_pExposePage && !(m_bLocalResult && strStation == m_strStation)) m_pExposePage->updateValues(strStation, latest.vecExposed);  // 20261015 ZJH 页面已建、且不是「本地试跑中的当前工位」才就地刷值
     if (strStation != m_strStation) return;
     // 20260909 ZJH U1-d Task 3：本地结果态整条早退。画布上的配色与预览里那一帧都来自用户刚点的那次本地试跑，
     // 实时记录一到就把它们覆盖掉的话，连续模式下用户连看一眼的机会都没有（100 ms 一条）。**整条**早退而不是
