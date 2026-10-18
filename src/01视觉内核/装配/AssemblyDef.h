@@ -96,6 +96,28 @@ struct AsmSyncDef {
     bool operator==(const AsmSyncDef&) const = default;   // 20261013 ZJH 逐字段（设置相同的比较）
 };
 
+// 20261018 ZJH Q13e-T4 数字 I/O 触发的一条动作线（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R8）
+struct AsmIoAction {
+    int  nAction = static_cast<int>(AsmAction::Full);   // 20261018 ZJH 动作码（同 PLC 命令字 1–8；记抓取位不收）
+    int  nLine = 0;                                     // 20261018 ZJH 输入线号（0 起；为 1 = 要这个动作）
+    bool operator==(const AsmIoAction&) const = default;   // 20261018 ZJH 逐字段（向导「没变不重装」）
+};
+
+// 20261018 ZJH Q13e-T4 数字 I/O 触发（设计 R8–R10）：照 PLC 命令字的四相握手，动作输入线按电平读（不抢装配器的沿槽）；
+// 握手输出线 -1 = 不接（忙与完成至少接一根）。设备是方案 io.devices 里的名字。JSON 键 io，只在开着时写（老方案存一次不多一个键）
+struct AsmIoDef {
+    bool                 bEnabled = false;   // 20261018 ZJH 开关
+    QString              strDevice;          // 20261018 ZJH 方案 io.devices 里的设备名
+    int                  nPollMs = 10;       // 20261018 ZJH 轮询周期（1–1000 ms）
+    QVector<AsmIoAction> vecActions;         // 20261018 ZJH 动作 → 输入线
+    int                  nBusy = -1;         // 20261018 ZJH 忙（受理到完成）
+    int                  nDone = -1;         // 20261018 ZJH 完成（写好结果之后置 1，动作输入全部回 0 才清）
+    int                  nOk = -1;           // 20261018 ZJH OK（保持到下一单开始）
+    int                  nNg = -1;           // 20261018 ZJH NG：工艺上不合格（超限、没收敛、复检超差、卡槽判 NG）
+    int                  nError = -1;        // 20261018 ZJH 出错：别的失败（中枢拒、拆工位、视觉没做成）
+    bool operator==(const AsmIoDef&) const = default;   // 20261018 ZJH 逐字段（向导「没变不重装」）
+};
+
 // 20261010 ZJH PLC 命令字触发的设置（设计 §5.5）
 struct AsmPlcDef {
     bool    bEnabled = false;   // 开关
@@ -160,6 +182,7 @@ struct AssemblyDef {
     AsmMotionDef           motion;                                     // 运动输出
     AsmPlcDef              plc;                                        // PLC 命令字触发
     AsmRobotReqDef         robotReq;                                   // 20261012 ZJH Q9a-T4 机器人请求（只在开着时写 robotReq 键）
+    AsmIoDef               io;                                         // 20261018 ZJH Q13e-T4 数字 I/O 触发（只在开着时写 io 键）
     AsmSyncDef             sync;                                       // 20261013 ZJH Q10a-T4 相机同步（只在硬触发同步时写 sync 键）
     // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §5、裁定 Q10c-R6 / R7）：
     // 拍照阶段（AsmShot 的整数值）→ 方案 acquisition 段里的序列名；没设 = 基本（并行软触发，每台相机一帧）。JSON 键 acqSequences

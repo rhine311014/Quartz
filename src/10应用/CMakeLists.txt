@@ -53,6 +53,9 @@ add_executable(quartz
     # 20261015 ZJH Q13a-T4 产线控制服务：机器级配置 config/line_control.json → 自建通道 → 字读写适配器 → 产线控制块（PLC 远程启停复位）
     LineControlService.h
     LineControlService.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务：机器级配置 config/line_io.json → 自己开一台 IO 设备（常驻）→ IO 控制线（PLC 经数字 I/O 线启停、准备配方）
+    LineIoService.h
+    LineIoService.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
     AsmMachineWiring.h
     AsmMachineWiring.cpp

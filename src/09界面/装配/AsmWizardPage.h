@@ -142,6 +142,9 @@ public:
     QStringList triggerChannelItems() const;               // 20261012 ZJH 触发通道下拉的项（藏着时返回空）
     bool pickTriggerChannelUi(const QString& strName);     // 20261012 ZJH 选触发通道下拉的一项（按当前来源核那一个字段）
     bool robotReqNoteVisible() const;                      // 20261012 ZJH 机器人请求的口径说明露着没有
+    bool ioLinesVisible() const;                           // 20261018 ZJH Q13e-T5 数字 I/O 一行露着没有
+    // 20261018 ZJH Q13e-T5 照用户改格子那条路写数字 I/O 一整行（输入线、动作码、忙 / 完成 / OK / NG）；藏着返回假，写完按草稿核
+    bool setIoLinesUi(int nIn, int nAction, int nBusy, int nDone, int nOk, int nNg);
     QString robotReqNoteText() const;                      // 20261013 ZJH Q9c 评审 B-M1：那段说明的全文
     // 20261012 ZJH Q9a 评审 B-S1 / B-I1：控件本身（滚轮守卫、正在输入不回填的用例要对它发事件、给焦点）
     QDoubleSpinBox* robotZSpin() const { return m_pRobotZ; }      // 20261012 ZJH 恒定 Z 框
@@ -181,6 +184,7 @@ private:
     void syncTriggerRow();                   // 20261012 ZJH Q9a-T4 触发来源下拉、触发通道（候选按来源种类）、机器人请求说明
     void syncSyncRow();                      // 20261013 ZJH Q10a-T6 相机同步一行（选项、设备 / 线号 / 脉宽只在硬触发同步时露）
     void onSyncEdited();                     // 20261013 ZJH Q10a-T6 相机同步一行任一格改了：写进草稿
+    void onIoEdited();                       // 20261018 ZJH Q13e-T5 数字 I/O 一行任一格改了：整行写进草稿
     void loadIoDevices();                    // 20261014 ZJH Q10a 评审 B-S1 从钩子取 IO 设备名与输出路数给模型（20261014 ZJH Q10c-T4 连采集序列、Q11b-T4 连运动设备一起）
     void syncAcqRow();                       // 20261014 ZJH Q10c-T4 采集序列一行（阶段下拉按工段有的列、序列下拉跟着阶段、一句汇总；硬触发同步整行灰）
     void onAcqEdited();                      // 20261014 ZJH Q10c-T4 选了某阶段的序列：写进草稿
@@ -305,6 +309,15 @@ private:
     void commitCyclic();                     // 20261014 ZJH 四格的当前值写进草稿（改了一格就整份写）
     QLabel* m_pReqLbl = nullptr;             // 20261012 ZJH Q9a-T4 行标签「机器人请求」
     QLabel* m_pReqNote = nullptr;            // 20261012 ZJH Q9a-T4 请求与回复的口径说明（只在触发来源是机器人请求时露）
+    // ---- 20261018 ZJH Q13e-T5 数字 I/O 一行（只在触发来源是数字 I/O 时露）----
+    QLabel* m_pIoLbl = nullptr;              // 20261018 ZJH 行标签「数字 I/O」
+    QWidget* m_pIoBox = nullptr;             // 20261018 ZJH 一行的容器
+    QSpinBox* m_pIoIn = nullptr;             // 20261018 ZJH 第一根动作线的输入线号
+    QComboBox* m_pIoAction = nullptr;        // 20261018 ZJH 它要的动作（按工段：发不了的灰）
+    QSpinBox* m_pIoBusy = nullptr;           // 20261018 ZJH 忙（-1 = 不接）
+    QSpinBox* m_pIoDone = nullptr;           // 20261018 ZJH 完成（-1 = 不接）
+    QSpinBox* m_pIoOk = nullptr;             // 20261018 ZJH OK（-1 = 不接）
+    QSpinBox* m_pIoNg = nullptr;             // 20261018 ZJH NG（-1 = 不接）
     ElidedChip* m_pProblem = nullptr;        // 原因行
     QPushButton* m_pNext1 = nullptr;         // 下一步：生成主干
 

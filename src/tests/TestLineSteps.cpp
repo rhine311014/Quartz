@@ -272,6 +272,25 @@ TEST_CASE("Q13a review B-I5: assembly refuses by name when the comm check report
     CHECK(rig.deps.pSa->stationNames().isEmpty());   // 20261015 ZJH 没装
 }
 
+// 20261018 ZJH Q13e-T3（设计 R1）：方案的 IO 设备是 IO 控制线那一台——不装、点名（开机、换型、重装都经这一步）
+TEST_CASE("Q13e-T3 line steps: assembly refuses by name when the io check reports the IO control line's device") {
+    LineRig rig;
+    LineStepDeps deps = rig.deps;
+    QJsonObject seen;   // 20261018 ZJH 交给检查的是不是方案的 io 段
+    // 20261018 ZJH 组合根接的是 IO 控制线服务的 checkIoConflict；这里注入一个报冲突的
+    deps.fnIoCheck = [&seen](const QJsonObject& io, QString* pErr) {
+        seen = io;
+        if (pErr) *pErr = QStringLiteral("IO1 is the line io device");
+        return false;
+    };
+    deps.pSol->io = QJsonObject{{QStringLiteral("devices"), QJsonObject{{QStringLiteral("IO1"), QJsonObject{}}}}};
+    QString strErr;
+    CHECK_FALSE(quartz::app::lineAssemble(deps, &strErr));
+    CHECK(strErr.contains(QStringLiteral("IO1 is the line io device")));
+    CHECK(seen.contains(QStringLiteral("devices")));
+    CHECK(rig.deps.pSa->stationNames().isEmpty());   // 20261018 ZJH 没装
+}
+
 // =====================================================================================
 // 20261015 ZJH Q13d-T4 单次运行与迭代参数的组合根侧（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md R2、R7、R10）
 // =====================================================================================

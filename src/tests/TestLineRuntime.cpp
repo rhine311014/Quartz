@@ -1873,3 +1873,111 @@ TEST_CASE("Q13d review runtime: UI starts ignore iteration words, late completio
     CHECK(rig.rt.lastSingleOutcome() == LineResultState::Completed);
     CHECK(rig.pInbox->vec.last().eState == LineResultState::Completed);
 }
+
+// ---------------------------------------------------------------------------
+// 20261018 ZJH Q13e-T1：受控按来源合并（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R4）
+// ---------------------------------------------------------------------------
+
+TEST_CASE("Q13e-T1 runtime: remote control is merged per source; withdrawing one source keeps the takeover, withdrawing the last ends it") {
+    Rig rig;
+    bringTo(rig, LineState::Ready);
+    QString strWhy;   // 20261018 ZJH 拒的原因
+    int nChanged = 0;   // 20261018 ZJH stateChanged 发了几次（控制方变了才发）
+    QObject::connect(&rig.rt, &LineRuntime::stateChanged, &rig.rt, [&nChanged] { ++nChanged; });
+    // 20261018 ZJH 一份都没有：不受控、说法为空
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteSourcesText().isEmpty());
+    // 20261018 ZJH 只有 IO：受控、说法「IO」；界面拒的原因写 IO、不写 PLC
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    CHECK(nChanged == 1);
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Io));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Plc));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("IO"));
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("产线由 IO 控制")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("PLC")));
+    // 20261018 ZJH 界面来的重装同样拦（记成欠装），原因写 IO
+    QString strErr;
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::Stay, true, &strErr));
+    CHECK(strErr.contains(QStringLiteral("产线由 IO 控制")));
+    // 20261018 ZJH 同一份再报一次：没变、不发
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    CHECK(nChanged == 1);
+    // 20261018 ZJH 再加 PLC：两份都在
+    rig.rt.setRemoteControlled(LineSource::Plc, true);
+    CHECK(nChanged == 2);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC + IO"));
+    // 20261018 ZJH 接管：审计「从」写此刻的控制方
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    CHECK(rig.vecAudit.last().strWhat == QStringLiteral("接管产线"));
+    CHECK(rig.vecAudit.last().strFrom == QStringLiteral("PLC + IO"));
+    // 20261018 ZJH IO 来的命令被拒，原因写「IO 命令不执行」
+    const LineResult resIo = rig.run(LineCommand::StartContinuous, LineSource::Io, QString());
+    CHECK(resIo.nError == linecode::kFrontendAccess);
+    CHECK(resIo.strWhy.contains(QStringLiteral("IO 命令不执行")));
+    // 20261018 ZJH 撤 PLC 那一份：IO 还在 → 仍受控、接管照旧（原来控制块一停就把接管也结束了）
+    rig.rt.setRemoteControlled(LineSource::Plc, false);
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.takenOver());
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("IO"));
+    // 20261018 ZJH 交还：审计「到」写此刻的控制方
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.vecAudit.last().strWhat == QStringLiteral("交还控制"));
+    CHECK(rig.vecAudit.last().strTo.startsWith(QStringLiteral("IO（")));
+    // 20261018 ZJH 再接管、撤最后一份：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Io, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+    // 20261018 ZJH 别的来源不是控制方：报了也不算、不发
+    const int nBefore = nChanged;   // 20261018 ZJH 此刻发过几次
+    rig.rt.setRemoteControlled(LineSource::Ui, true);
+    rig.rt.setRemoteControlled(LineSource::Link, true);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK(nChanged == nBefore);
+}
+
+TEST_CASE("Q13e-T1 runtime: the bool overload is the PLC share; booting while only the IO line controls does not auto-start") {
+    Rig rig;
+    // 20261018 ZJH 老接口 = PLC 那一份
+    rig.rt.setRemoteControlled(true);
+    CHECK(rig.rt.remoteControlledBy(LineSource::Plc));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Io));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC"));
+    rig.rt.setRemoteControlled(false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    // 20261018 ZJH 只有 IO 线受控：开机停在就绪（等 IO 的启动输入 / 单次运行）
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    REQUIRE(rig.rt.boot(true, nullptr));
+    CHECK(rig.rt.state() == LineState::Ready);
+}
+
+// 20261018 ZJH Q13e 评审 B-I5：IO 来源的准备配方——撞号临时号的拒绝与换型失败的告警写「IO」不写「PLC」
+TEST_CASE("Q13e review runtime: an IO prepare names IO in the conflicted-number refusal and in the failed-switch warning") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rr.lstFailLoad << QStringLiteral("b");
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    QStringList lstWarn;   // 20261018 ZJH warningRaised
+    QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+    const LineResult resLoad = prepareNo(rig, 2, LineSource::Io);   // 20261018 ZJH b 读不进
+    CHECK(resLoad.nError == linecode::kRecipeLoadFailed);
+    REQUIRE(lstWarn.size() == 1);
+    CHECK(lstWarn.first().startsWith(QStringLiteral("IO 准备 2 号配方没成")));
+    writeRecipeFile(rr, QStringLiteral("x.json"), 7);
+    writeRecipeFile(rr, QStringLiteral("y.json"), 7);
+    rr.pMgr->rescan(rr.dir.path());
+    int nTemp = 0;   // 20261018 ZJH 撞号那份的临时号
+    for (const auto& info : rr.pMgr->recipes()) {
+        if (info.bNoConflict) nTemp = info.nRecipeNo;
+    }
+    REQUIRE(nTemp > 0);
+    const LineResult resTemp = prepareNo(rig, nTemp, LineSource::Io);
+    CHECK(resTemp.nError == linecode::kRecipeUnknown);
+    CHECK(resTemp.strWhy.contains(QStringLiteral("IO 不能按它换")));
+    CHECK_FALSE(resTemp.strWhy.contains(QStringLiteral("PLC")));
+}

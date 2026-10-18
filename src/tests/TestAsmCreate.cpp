@@ -19,7 +19,9 @@
 #include <QMutex>
 #include <QUuid>
 #include <algorithm>
+#include <functional>   // 20261018 ZJH Q13e 评审：逐字段改动的用例表
 #include <memory>
+#include <vector>
 
 using namespace quartz::assembly;
 using quartz::vision::Solution;
@@ -249,7 +251,11 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK(choiceOf(trigNo, QStringLiteral("manual")).bAvailable);
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(trigNo, QStringLiteral("plc")).strWhyNot.contains(QStringLiteral("通道")));
-    CHECK(choiceOf(trigNo, QStringLiteral("io")).strWhyNot.contains(QStringLiteral("Q13")));
+    // 20261018 ZJH Q13e-T5 翻锚点：数字 I/O 接上了——方案里没有 IO 设备时灰、说去方案的 io 段配一台；有就能选
+    CHECK_FALSE(choiceOf(trigNo, QStringLiteral("io")).bAvailable);
+    CHECK(choiceOf(trigNo, QStringLiteral("io")).strWhyNot.contains(QStringLiteral("IO 设备")));
+    CHECK_FALSE(choiceOf(trigNo, QStringLiteral("io")).strWhyNot.contains(QStringLiteral("Q13")));
+    CHECK(choiceOf(asmTriggerChoices(false, false, true), QStringLiteral("io")).bAvailable);
     CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));   // 20261012 ZJH Q9a-T4 接上了：没文本通道时说文本通道
     CHECK(choiceOf(trigNo, QStringLiteral("opcua")).strWhyNot.contains(QStringLiteral("Q15")));
     CHECK_FALSE(choiceOf(trigNo, QStringLiteral("bv")).bAvailable);
@@ -1232,4 +1238,192 @@ TEST_CASE("Q11b review A-S3 / B-I4 wizard settings keep the solution's axis map:
     CHECK(got.motion.strDevice == QStringLiteral("M1"));
     CHECK(got.motion.vecAxisMap == QVector<int>{3, 0, 1});                 // 20261014 ZJH 没回到 0 / 1 / 2
     CHECK(audit.last(QStringLiteral("装配工位设置/装配1")).contains(QStringLiteral("运动插件(M1：轴 3,0,1)")));
+}
+
+// 20261018 ZJH Q13e-T5 向导合并清单与「设置相同」：数字 I/O 开着时向导只管开关、设备、第一根动作线、忙 / 完成 / OK / NG（轮询周期、出错线、别的动作线以方案为准）
+TEST_CASE("Q13e-T5 settings merge: with digital I/O on in the solution the wizard takes only its fields; sameAssemblySettings sees the wizard's fields and ignores the rest") {
+    AssemblyDef a = AssemblyDef();
+    a.io.bEnabled = true;
+    a.io.strDevice = QStringLiteral("IO1");
+    a.io.nPollMs = 25;
+    a.io.vecActions = {AsmIoAction{5, 0}, AsmIoAction{6, 7}};
+    a.io.nBusy = 1;
+    a.io.nDone = 2;
+    a.io.nError = 6;
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.io.nPollMs = 50;                       // 20261018 ZJH 向导不管的：不算改动
+    b.io.nError = -1;
+    b.io.vecActions[1].nLine = 8;
+    CHECK(sameAssemblySettings(a, b));
+    b.io.vecActions[0].nLine = 3;            // 20261018 ZJH 向导管的：算
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b = a;
+    b.io.nDone = 4;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b = a;
+    b.io.strDevice = QStringLiteral("IO2");
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b = a;
+    b.io.bEnabled = false;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    // 20261018 ZJH 两边都关：线号怎么不同都不算（草稿记忆里的不进比较）
+    a.io.bEnabled = false;
+    b = a;
+    b.io.nBusy = 9;
+    CHECK(sameAssemblySettings(a, b));
+}
+
+// 20261018 ZJH Q13e-T5 向导改设置带数字 I/O：线号进方案、记审计；方案里数字 I/O 已开着时，轮询周期、出错线、别的动作线以方案为准
+TEST_CASE("Q13e-T5 settings with digital I/O: the wizard's lines go into the solution and are audited; with I/O already on, the period, error line and extra action lines keep the solution's value") {
+    CreateAuditCapture audit;
+    Solution sol = createSolution();
+    const AssemblyDef wiz = createForSettings(&sol);
+    QString strErr;
+    AsmTableChange chg;
+    AssemblyDef r = wiz;   // 20261018 ZJH 向导选了数字 I/O
+    r.io.bEnabled = true;
+    r.io.strDevice = QStringLiteral("IO1");
+    r.io.vecActions = {AsmIoAction{5, 0}};
+    r.io.nBusy = 1;
+    r.io.nDone = 2;
+    r.io.nOk = 3;
+    r.io.nNg = 4;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), r, &chg, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("数字 I/O(IO1：输入0→5 忙1 完成2 OK3 NG4 出错-1)")) == 1);   // 20261018 ZJH 审计写全
+    AssemblyDef got;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.io == r.io);
+    // 20261018 ZJH 方案里别处改了向导不管的字段；向导手上那份是旧的、只改了完成线：合并后别处改的留着、完成线用向导的
+    AssemblyDef ext = got;
+    ext.io.nPollMs = 33;
+    ext.io.nError = 6;
+    ext.io.vecActions.append(AsmIoAction{3, 5});
+    storeAssemblyDef(sol.station(QStringLiteral("装配1")), ext);
+    AssemblyDef stale = r;
+    stale.io.nDone = 7;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), stale, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK(got.io.nDone == 7);
+    CHECK(got.io.nPollMs == 33);
+    CHECK(got.io.nError == 6);
+    REQUIRE(got.io.vecActions.size() == 2);
+    CHECK(got.io.vecActions[1].nAction == 3);
+    CHECK(got.io.vecActions[1].nLine == 5);
+    // 20261018 ZJH 关掉：方案里不留 io 段（再开时向导用自己记忆里的线号）
+    AssemblyDef off = stale;
+    off.io.bEnabled = false;
+    REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), off, &chg, &strErr), strErr.toStdString());
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+    CHECK_FALSE(got.io.bEnabled);
+    CHECK_FALSE(got.toJson().contains(QStringLiteral("io")));
+}
+
+// 20261018 ZJH Q13e 评审 W1 / W2：向导管的每个数字 I/O 字段都算改动、合并时都取向导的
+TEST_CASE("Q13e review settings: every wizard-managed digital I/O field counts as a change and is taken by the merge") {
+    AssemblyDef a = AssemblyDef();
+    a.io.bEnabled = true;
+    a.io.strDevice = QStringLiteral("IO1");
+    a.io.vecActions = {AsmIoAction{5, 0}};
+    a.io.nBusy = 1;
+    a.io.nDone = 2;
+    a.io.nOk = 3;
+    a.io.nNg = 4;
+    const std::vector<std::function<void(AsmIoDef&)>> vecEdits = {
+        [](AsmIoDef& io) { io.vecActions[0].nAction = 3; },
+        [](AsmIoDef& io) { io.vecActions[0].nLine = 6; },
+        [](AsmIoDef& io) { io.nBusy = 7; },
+        [](AsmIoDef& io) { io.nOk = 8; },
+        [](AsmIoDef& io) { io.nNg = 9; },
+        [](AsmIoDef& io) { io.strDevice = QStringLiteral("IO2"); },
+    };
+    for (size_t i = 0; i < vecEdits.size(); ++i) {
+        CAPTURE(i);
+        AssemblyDef b = a;
+        vecEdits[i](b.io);
+        CHECK_FALSE(sameAssemblySettings(a, b));
+        // 20261018 ZJH 合并：方案现行开着（a 写进方案），向导手上那份改了这一项 → 进方案
+        CreateAuditCapture audit;
+        Solution sol = createSolution();
+        AssemblyDef wiz = createForSettings(&sol);
+        wiz.io = a.io;
+        AsmTableChange chg;
+        QString strErr;
+        REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+        wiz.io = b.io;
+        REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
+        AssemblyDef got;
+        REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
+        CHECK(got.io == b.io);
+    }
+}
+
+// 20261018 ZJH Q13e 评审 B-I4 / A-M4：同一台方案 IO 设备上，数字 I/O 的握手线不能与别的写者（另一个装配工位的握手线 / 相机同步线、塔灯、
+// 普通工位的结果输出线）同一根；数字 I/O 的动作线不能与别的读者（另一个装配工位的动作线、普通工位的 IO 触发线）同一根。不涉及数字 I/O 的共用照旧不管
+TEST_CASE("Q13e review io line claims: on one IO device a digital I/O output has one writer and an action input one reader; other devices and sharing without digital I/O are left alone") {
+    Solution sol = createSolution();   // 20261018 ZJH 有一个普通工位「检测A」
+    AssemblyDef a = AssemblyDef();
+    a.io.bEnabled = true;
+    a.io.strDevice = QStringLiteral("IO1");
+    a.io.vecActions = {AsmIoAction{5, 0}};
+    a.io.nBusy = 1;
+    a.io.nDone = 2;
+    a.io.nOk = 3;
+    a.io.nNg = 4;
+    QString strErr;
+    CHECK(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}}, &strErr));
+    // 20261018 ZJH 两个装配工位都用缺省线号：撞，点名双方与设备
+    AssemblyDef b = a;
+    CHECK_FALSE(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配1")));
+    CHECK(strErr.contains(QStringLiteral("装配2")));
+    CHECK(strErr.contains(QStringLiteral("IO1")));
+    // 20261018 ZJH 换一台设备 / 同设备错开号：不撞
+    b.io.strDevice = QStringLiteral("IO2");
+    CHECK(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    b.io.strDevice = QStringLiteral("IO1");
+    b.io.vecActions = {AsmIoAction{5, 5}};
+    b.io.nBusy = 6;
+    b.io.nDone = 7;
+    b.io.nOk = 8;
+    b.io.nNg = 9;
+    CHECK(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
+    // 20261018 ZJH 另一个装配工位的相机同步线压在数字 I/O 的忙线上
+    AssemblyDef c = AssemblyDef();
+    c.sync.bIo = true;
+    c.sync.strDevice = QStringLiteral("IO1");
+    c.sync.nLine = 1;
+    CHECK_FALSE(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}, {QStringLiteral("装配3"), c}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("输出线 1")));
+    // 20261018 ZJH 塔灯压在 OK 线上
+    sol.io.insert(QStringLiteral("tower"), QJsonObject{{QStringLiteral("device"), QStringLiteral("IO1")}, {QStringLiteral("green"), 3}});
+    CHECK_FALSE(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("塔灯")));
+    sol.io.remove(QStringLiteral("tower"));
+    // 20261018 ZJH 普通工位的结果输出压在 NG 线上
+    StationDef* pA = sol.station(QStringLiteral("检测A"));
+    REQUIRE(pA != nullptr);
+    pA->strOutputDevice = QStringLiteral("IO1");
+    pA->nNgLine = 4;
+    CHECK_FALSE(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("检测A")));
+    pA->strOutputDevice.clear();
+    pA->nNgLine = -1;
+    // 20261018 ZJH 普通工位的 IO 触发也读动作线 0
+    pA->trigger = quartz::vision::TriggerMode::Io;
+    pA->strIoDevice = QStringLiteral("IO1");
+    pA->nIoLine = 0;
+    CHECK_FALSE(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), a}}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("输入线 0")));
+    // 20261018 ZJH 没有数字 I/O 时，普通工位之间、塔灯与结果线之间的共用照旧不管（不破坏老方案）
+    StationDef other = *pA;
+    other.strName = QStringLiteral("检测B");
+    sol.stations.push_back(other);   // 20261018 ZJH 两个普通工位共用 IO 触发线 0
+    sol.io.insert(QStringLiteral("tower"), QJsonObject{{QStringLiteral("device"), QStringLiteral("IO1")}, {QStringLiteral("green"), 3}});
+    pA = sol.station(QStringLiteral("检测A"));
+    REQUIRE(pA != nullptr);
+    pA->strOutputDevice = QStringLiteral("IO1");
+    pA->nOkLine = 3;                 // 20261018 ZJH 与塔灯同一根
+    AssemblyDef none = AssemblyDef();
+    CHECK(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), none}}, &strErr));
 }

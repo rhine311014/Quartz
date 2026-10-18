@@ -574,6 +574,50 @@ QWidget* AsmWizardPage::buildStep1() {
     pGrid->addWidget(m_pReqLbl, nRow, 0);
     pGrid->addWidget(m_pReqNote, nRow, 1);
     ++nRow;
+    // ---- 20261018 ZJH Q13e-T5 数字 I/O 一行（设计 R11；只在触发来源是数字 I/O 时露）：PLC 置 1 的那根输入要什么动作、握手输出接哪几根 ----
+    m_pIoLbl = new QLabel(tr("数字 I/O"), pPage);   // 20261018 ZJH 行标签
+    m_pIoLbl->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);   // 20261018 ZJH 左对齐、竖直居中（一行控件高）
+    m_pIoBox = new QWidget(pPage);                 // 20261018 ZJH 一行的容器（整行一起露藏）
+    auto* pIoLay = new QHBoxLayout(m_pIoBox);   // 20261018 ZJH 一行横排
+    pIoLay->setContentsMargins(0, 0, 0, 0);       // 20261018 ZJH 不留边（与上面的下拉对齐）
+    // 20261018 ZJH 一格线号：前缀写信号名；输出可选「不接」（= -1，显示成「X 不接」）；敲完才算改
+    const auto ioSpin = [this](const QString& strName, bool bOptional, const QString& strTip) {
+        auto* p = new QSpinBox(m_pIoBox);   // 20261018 ZJH 线号框
+        p->setRange(bOptional ? -1 : 0, 63);                                   // 20261018 ZJH 缺省上限；知道输出路数时 syncTriggerRow 收紧
+        p->setPrefix(strName + QLatin1Char(' '));                              // 20261018 ZJH 框里写「忙 1」
+        if (bOptional) p->setSpecialValueText(tr("%1 不接").arg(strName));    // 20261018 ZJH -1 显示成「忙 不接」
+        p->setKeyboardTracking(false);   // 20261018 ZJH 敲完才算改（不是每个键提交一次）
+        p->setToolTip(strTip);           // 20261018 ZJH 悬停说这根线的用处
+        connect(p, &QSpinBox::valueChanged, this, &AsmWizardPage::onIoEdited);   // 20261018 ZJH 程序化刷值由 m_bSyncing 挡掉
+        return p;                        // 20261018 ZJH 交回建好的框
+    };
+    // 20261018 ZJH 输入线：必须接（不给「不接」）
+    m_pIoIn = ioSpin(tr("输入"), false, tr("PLC 置 1 要这个动作的那根输入线（0 起；按电平：置 1 → 忙 → 完成，全部撤回 0 才接下一单）。"
+                                         "别的动作的线在方案 io.actions 里加"));
+    m_pIoAction = new QComboBox(m_pIoBox);   // 20261018 ZJH 这根输入线要的动作
+    m_pIoAction->setToolTip(tr("这根输入线要的动作（工段没生成的灰着，悬停看原因）"));   // 20261018 ZJH 悬停提示
+    // 20261018 ZJH 用户选了一项才提交（程序化改当前项不发 activated）
+    connect(m_pIoAction, qOverload<int>(&QComboBox::activated), this, &AsmWizardPage::onIoEdited);
+    m_pIoBusy = ioSpin(tr("忙"), true, tr("受理到做完为 1 的输出线"));   // 20261018 ZJH 忙（可不接）
+    // 20261018 ZJH 完成（可不接；与忙至少接一根由模型核）
+    m_pIoDone = ioSpin(tr("完成"), true, tr("结果写好之后置 1、PLC 撤掉动作输入才清的输出线（忙与完成至少接一根）"));
+    // 20261018 ZJH OK（可不接；信号名不翻译）
+    m_pIoOk = ioSpin(QStringLiteral("OK"), true, tr("这一单合格（保持到下一单开始）"));   // 20261018 ZJH OK 框
+    // 20261018 ZJH NG（可不接）；出错线向导里不显示，在方案里接
+    m_pIoNg = ioSpin(QStringLiteral("NG"), true, tr("这一单工艺上不合格：超限、没收敛、复检超差、卡槽判 NG（保持到下一单开始）；"
+                                                      "出错线在方案 io.outputs.error 里接"));   // 20261018 ZJH NG 框
+    pIoLay->addWidget(m_pIoIn);       // 20261018 ZJH 输入线
+    pIoLay->addWidget(m_pIoAction);   // 20261018 ZJH 它要的动作
+    pIoLay->addWidget(m_pIoBusy);     // 20261018 ZJH 忙
+    pIoLay->addWidget(m_pIoDone);     // 20261018 ZJH 完成
+    pIoLay->addWidget(m_pIoOk);       // 20261018 ZJH OK
+    pIoLay->addWidget(m_pIoNg);       // 20261018 ZJH NG
+    pIoLay->addStretch(1);                        // 20261018 ZJH 靠左
+    pGrid->addWidget(m_pIoLbl, nRow, 0);   // 20261018 ZJH 第 0 列：行标签
+    pGrid->addWidget(m_pIoBox, nRow, 1);   // 20261018 ZJH 第 1 列：这一行
+    ++nRow;                                // 20261018 ZJH 下一行
+    m_pIoLbl->hide();                             // 20261018 ZJH 缺省手动：藏着
+    m_pIoBox->hide();                             // 20261018 ZJH 容器同藏
     // ---- 运动输出 + 通道 ----
     QHBoxLayout* pMotLay = nullptr;
     QWidget* pMot = hbox(&pMotLay);
@@ -1204,6 +1248,8 @@ QString AsmWizardPage::motionChannelFor(const QString& strId) const {
 QString AsmWizardPage::triggerChannelFor(const QString& strId) const {
     const bool bRobot = strId == QStringLiteral("robot");   // 20261012 ZJH Q9a-T4 机器人请求
     const assembly::AssemblyDef& d = m_model.def();
+    // 20261018 ZJH Q13e-T5 数字 I/O：候选是方案里的 IO 设备（草稿里的优先）
+    if (strId == QStringLiteral("io")) return pickChannel(m_model.ioDevices(), d.io.strDevice, QString());
     const QStringList lst = bRobot ? m_model.textChannels() : m_model.channels();   // 20261012 ZJH 这种来源的候选
     const QString strCur = bRobot ? d.robotReq.strChannel : d.plc.strChannel;      // 20261012 ZJH 草稿里的
     const QString strAvoid = (bRobot && d.motion.eKind == assembly::AsmMotionKind::Robot) ? d.motion.strChannel : QString();   // 20261012 ZJH 避开运动那条
@@ -1215,16 +1261,45 @@ void AsmWizardPage::syncTriggerRow() {
     m_bSyncing = true;   // 20261012 ZJH 程序化刷值（不当成用户改动）
     const QString strId = m_model.triggerId();   // 20261012 ZJH manual / plc / robot
     const bool bRobot = strId == QStringLiteral("robot");
+    const bool bIo = strId == QStringLiteral("io");   // 20261018 ZJH Q13e-T5 数字 I/O
+    const assembly::AssemblyDef& d = m_model.def();    // 20261018 ZJH 草稿
     fillChoiceCombo(m_pTrigger, m_model.triggerChoices(), strId);   // 20261012 ZJH 目录变了才重填
-    fillChannelCombo(m_pTrigChannel, bRobot ? m_model.textChannels() : m_model.channels(),
-                     bRobot ? m_model.def().robotReq.strChannel : m_model.def().plc.strChannel);
-    m_pTrigChannel->setToolTip(bRobot ? tr("机械手发请求的文本通道（不能与机械手运动输出同一条）") : tr("PLC 命令字走的通信通道"));
+    // 20261018 ZJH Q13e-T5 候选按来源：文本通道 / IO 设备 / 字读写通道
+    fillChannelCombo(m_pTrigChannel, bRobot ? m_model.textChannels() : (bIo ? m_model.ioDevices() : m_model.channels()),
+                     bRobot ? d.robotReq.strChannel : (bIo ? d.io.strDevice : d.plc.strChannel));
+    // 20261018 ZJH 下拉的悬停提示也按来源（IO 设备不能是 IO 控制线用的那一台）
+    m_pTrigChannel->setToolTip(bRobot ? tr("机械手发请求的文本通道（不能与机械手运动输出同一条）")
+                                      : (bIo ? tr("接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）") : tr("PLC 命令字走的通信通道")));
     // 20261012 ZJH 先藏后露（互相取代的控件先露后藏那一下会把窗口撑开）
     if (!bRobot) {
         m_pReqLbl->setVisible(false);
         m_pReqNote->setVisible(false);
     }
-    m_pTrigChannel->setVisible(strId == QStringLiteral("plc") || bRobot);
+    if (!bIo) {   // 20261018 ZJH Q13e-T5 数字 I/O 一行同理先藏
+        m_pIoLbl->setVisible(false);   // 20261018 ZJH 不是数字 I/O：藏行标签
+        m_pIoBox->setVisible(false);   // 20261018 ZJH 藏这一行
+    }
+    m_pTrigChannel->setVisible(strId == QStringLiteral("plc") || bRobot || bIo);   // 20261018 ZJH 三种外部触发都要选通道 / 设备；手动不要
+    if (bIo) {   // 20261018 ZJH 数字 I/O：按草稿刷这一行，再露出来
+        // 20261018 ZJH Q13e-T5 一行按草稿刷：输入线、动作（目录按工段）、四根输出；知道路数就把框收到「路数 − 1」
+        const assembly::AsmIoAction first = d.io.vecActions.value(0);   // 20261018 ZJH 第一根动作线（没有 = 缺省）
+        const int nOut = m_model.ioOutputCount(d.io.strDevice);          // 20261018 ZJH −1 = 不知道
+        const int nIn = m_model.ioInputCount(d.io.strDevice);            // 20261018 ZJH Q13e 评审 B-M9：输入路数（−1 = 不知道）
+        // 20261018 ZJH 框的上限收到「路数 − 1」（不知道路数用缺省上限 63）；Q13e 评审 A-I6：草稿里已经超出的线号照实显示（不让框把它夹成别的数、
+        // 下次改别的格时把夹过的值写回草稿），由第 1 步的原因行点名
+        const int nOutMax = nOut >= 0 ? nOut - 1 : 63;   // 20261018 ZJH 输出框的上限
+        const QVector<QPair<QSpinBox*, int>> vecOutBoxes = {{m_pIoBusy, d.io.nBusy}, {m_pIoDone, d.io.nDone}, {m_pIoOk, d.io.nOk}, {m_pIoNg, d.io.nNg}};   // 20261018 ZJH 框 → 草稿里的线号
+        for (const auto& pr : vecOutBoxes) pr.first->setMaximum(std::max(nOutMax, pr.second));   // 20261018 ZJH 逐个收上限（不小于草稿值）
+        m_pIoIn->setMaximum(std::max(nIn >= 0 ? nIn - 1 : 63, first.nLine));   // 20261018 ZJH 输入框同理
+        if (!isEditing(m_pIoIn)) m_pIoIn->setValue(first.nLine);   // 20261018 ZJH 正在输入的框不回填（不打断用户）
+        fillChoiceCombo(m_pIoAction, m_model.ioActionChoices(), QString::number(first.nAction));   // 20261018 ZJH 动作目录按工段，选中草稿里的动作
+        if (!isEditing(m_pIoBusy)) m_pIoBusy->setValue(d.io.nBusy);   // 20261018 ZJH 忙
+        if (!isEditing(m_pIoDone)) m_pIoDone->setValue(d.io.nDone);   // 20261018 ZJH 完成
+        if (!isEditing(m_pIoOk)) m_pIoOk->setValue(d.io.nOk);         // 20261018 ZJH OK
+        if (!isEditing(m_pIoNg)) m_pIoNg->setValue(d.io.nNg);         // 20261018 ZJH NG
+        m_pIoLbl->setVisible(true);   // 20261018 ZJH 刷好了再露（先藏后露）
+        m_pIoBox->setVisible(true);   // 20261018 ZJH 这一行露出
+    }
     if (bRobot) {
         const assembly::AsmRobotReqDef& r = m_model.def().robotReq;   // 20261012 ZJH 草稿里的请求设置
         // 20261012 ZJH Q9a 评审 B-M11 / B-1：说清各字段的口径（x / y / rz 只有计算、全流程有意义；偏差与它们同一个坐标系；品种 0 = 不换）
@@ -1254,6 +1329,18 @@ void AsmWizardPage::syncSyncRow() {
     if (!isEditing(m_pSyncPulse)) m_pSyncPulse->setValue(s.nPulseMs);
     m_pSyncFields->setVisible(s.bIo);                                     // 20261013 ZJH 三格只在硬触发同步时露
     m_bSyncing = bWasSyncing;
+}
+
+// 20261018 ZJH Q13e-T5 数字 I/O 一行任一格改了：整行交模型核（被拒提示原因），再按模型刷回
+void AsmWizardPage::onIoEdited() {
+    if (m_bSyncing) return;   // 20261018 ZJH 程序化刷值不算用户改动
+    QString strWhy;           // 20261018 ZJH 被拒的原因
+    // 20261018 ZJH 六格整行写进草稿（输入线、动作码、忙、完成、OK、NG）；被拒：
+    if (!m_model.setIoLines(m_pIoIn->value(), m_pIoAction->currentData().toInt(), m_pIoBusy->value(), m_pIoDone->value(), m_pIoOk->value(), m_pIoNg->value(), &strWhy)) {
+        showMessage(strWhy, 3);   // 20261018 ZJH 提示行按错误级别（3）写原因
+    }
+    syncTriggerRow();   // 20261018 ZJH 显示按模型复位（被拒时回到草稿的值）
+    onDraftChanged();   // 20261018 ZJH 草稿改了：原因行跟上；建过就停手后写进方案
 }
 
 void AsmWizardPage::onSyncEdited() {
@@ -1301,6 +1388,7 @@ void AsmWizardPage::onAcqEdited() {
 void AsmWizardPage::loadIoDevices() {
     m_model.setIoDevices(m_hooks.fnIoDevices ? m_hooks.fnIoDevices() : QStringList());                        // 20261013 ZJH 方案里的 IO 设备名
     m_model.setIoOutputCounts(m_hooks.fnIoOutputCounts ? m_hooks.fnIoOutputCounts() : QHash<QString, int>());   // 20261014 ZJH 输出路数（不知道 = 空）
+    m_model.setIoInputCounts(m_hooks.fnIoInputCounts ? m_hooks.fnIoInputCounts() : QHash<QString, int>());      // 20261018 ZJH Q13e 评审 B-M9：输入路数（不知道 = 空）
     m_model.setAcqSequences(m_hooks.fnAcqSequences ? m_hooks.fnAcqSequences() : QMap<QString, QStringList>());   // 20261014 ZJH Q10c-T4 采集序列与问题
     m_model.setMotionDevices(m_hooks.fnMotionDevices ? m_hooks.fnMotionDevices() : QStringList());   // 20261014 ZJH Q11b-T4 运动设备（运动插件的候选）
 }
@@ -2625,7 +2713,37 @@ bool AsmWizardPage::pickTriggerChannelUi(const QString& strName) {
     m_pTrigChannel->setCurrentIndex(nIdx);   // 20261012 ZJH 与用户选下拉同一条路
     emit m_pTrigChannel->activated(nIdx);
     // 20261012 ZJH Q9a 评审 B-M12：按当前来源只比那一个字段（原来两个字段任一相等就算，PLC 与机器人请求分不清）
-    return m_model.triggerId() == QStringLiteral("robot") ? m_model.def().robotReq.strChannel == strName : m_model.def().plc.strChannel == strName;
+    // 20261018 ZJH Q13e-T5 数字 I/O 比设备名
+    const QString strId = m_model.triggerId();   // 20261018 ZJH 此刻的触发来源
+    if (strId == QStringLiteral("io")) return m_model.def().io.strDevice == strName;   // 20261018 ZJH 返回真 = 草稿里的设备就是选的那台
+    // 20261018 ZJH 机器人请求比文本通道，PLC 比字读写通道
+    return strId == QStringLiteral("robot") ? m_model.def().robotReq.strChannel == strName : m_model.def().plc.strChannel == strName;
+}
+
+// 20261018 ZJH 数字 I/O 一行露着没有（用例核）
+bool AsmWizardPage::ioLinesVisible() const { return !m_pIoBox->isHidden(); }   // 20261018 ZJH Q13e-T5
+
+// 20261018 ZJH Q13e-T5 照用户改格子那条路写数字 I/O 一整行（见头文件）：藏着返回假，写完按草稿核
+bool AsmWizardPage::setIoLinesUi(int nIn, int nAction, int nBusy, int nDone, int nOk, int nNg) {
+    if (m_pIoBox->isHidden()) return false;   // 20261018 ZJH Q13e-T5 不是数字 I/O：没有这一行
+    const int nIdx = m_pIoAction->findData(QString::number(nAction));   // 20261018 ZJH 动作那一项
+    if (nIdx < 0) return false;   // 20261018 ZJH 目录里没有这个动作：写不了
+    {
+        const bool bWas = m_bSyncing;   // 20261018 ZJH 先把六格都摆好（中途不提交半行）
+        m_bSyncing = true;                    // 20261018 ZJH 挡住每格的 valueChanged（不逐格提交）
+        m_pIoIn->setValue(nIn);               // 20261018 ZJH 输入线
+        m_pIoAction->setCurrentIndex(nIdx);   // 20261018 ZJH 动作
+        m_pIoBusy->setValue(nBusy);           // 20261018 ZJH 忙
+        m_pIoDone->setValue(nDone);           // 20261018 ZJH 完成
+        m_pIoOk->setValue(nOk);               // 20261018 ZJH OK
+        m_pIoNg->setValue(nNg);               // 20261018 ZJH NG
+        m_bSyncing = bWas;                    // 20261018 ZJH 还原
+    }
+    onIoEdited();   // 20261018 ZJH 与用户改完一格同一条路：整行交模型
+    const assembly::AsmIoDef& io = m_model.def().io;   // 20261018 ZJH 核草稿
+    const assembly::AsmIoAction first = io.vecActions.value(0);   // 20261018 ZJH 草稿里的第一根动作线
+    // 20261018 ZJH 返回真 = 六格都进了草稿（被模型拒了就对不上）
+    return first.nLine == nIn && first.nAction == nAction && io.nBusy == nBusy && io.nDone == nDone && io.nOk == nOk && io.nNg == nNg;
 }
 
 bool AsmWizardPage::robotReqNoteVisible() const { return !m_pReqNote->isHidden(); }   // 20261012 ZJH Q9a-T4

@@ -2525,6 +2525,10 @@
             <translation>Robot</translation>
         </message>
         <message>
+            <source>方案里没有 IO 设备：先在方案的 io 段配一台（PLC 的输出线接它的输入线，它的输出线接回 PLC）</source>
+            <translation>The solution has no IO device: configure one in the solution's io section first (the PLC output lines go to its inputs, its outputs go back to the PLC)</translation>
+        </message>
+        <message>
             <source>并行软触发</source>
             <translation>Parallel software trigger</translation>
         </message>
@@ -2581,10 +2585,6 @@
             <translation>Digital I/O</translation>
         </message>
         <message>
-            <source>数字 I/O 触发</source>
-            <translation>Digital I/O triggering</translation>
-        </message>
-        <message>
             <source>机器人请求</source>
             <translation>Robot request</translation>
         </message>
@@ -2611,6 +2611,70 @@
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O「%2」</source>
+            <translation>digital I/O "%2" of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 动作 %2</source>
+            <translation>digital I/O action %2 of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的相机同步线</source>
+            <translation>camera sync line of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>绿</source>
+            <translation>green</translation>
+        </message>
+        <message>
+            <source>黄</source>
+            <translation>yellow</translation>
+        </message>
+        <message>
+            <source>红</source>
+            <translation>red</translation>
+        </message>
+        <message>
+            <source>蜂鸣</source>
+            <translation>buzzer</translation>
+        </message>
+        <message>
+            <source>塔灯（%1）</source>
+            <translation>tower light (%1)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 OK 输出</source>
+            <translation>OK output of station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 NG 输出</source>
+            <translation>NG output of station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 IO 触发</source>
+            <translation>IO trigger of station "%1"</translation>
+        </message>
+        <message>
+            <source>IO 设备「%1」的输出线 %2 同时给了「%3」与「%4」：一根输出线只能有一个写者</source>
+            <translation>Output line %2 of IO device "%1" is given to both %3 and %4: an output line can have only one writer</translation>
+        </message>
+        <message>
+            <source>IO 设备「%1」的输入线 %2 同时给了「%3」与「%4」：数字 I/O 的动作线只能有一个读者</source>
+            <translation>Input line %2 of IO device "%1" is given to both %3 and %4: a digital I/O action line can have only one reader</translation>
         </message>
         <message>
             <source>运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz</source>
@@ -3148,6 +3212,17 @@
         <message>
             <source>第 %1 轮 · %2 · %3</source>
             <translation>Run %1 · %2 · %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmIoListener</name>
+        <message>
+            <source>数字 I/O 触发已经在跑</source>
+            <translation>The digital I/O trigger is already running</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的 IO 设备没有打开</source>
+            <translation>The IO device of the digital I/O trigger is not open</translation>
         </message>
     </context>
     <context>
@@ -5267,6 +5342,50 @@
             <translation>Motion device "%1" is not in the solution</translation>
         </message>
         <message>
+            <source>触发来源不是数字 I/O</source>
+            <translation>The trigger source is not digital I/O</translation>
+        </message>
+        <message>
+            <source>输入线号不得为负</source>
+            <translation>The input line number must not be negative</translation>
+        </message>
+        <message>
+            <source>输入线 %1 超出 IO 设备「%2」的输入路数 %3（线号从 0 起）</source>
+            <translation>Input line %1 exceeds the %3 inputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>动作码 %1 不认（1–%2）</source>
+            <translation>Action code %1 is not recognized (1–%2)</translation>
+        </message>
+        <message>
+            <source>输入线 %1 已经分给了方案 io.actions 里的另一个动作</source>
+            <translation>Input line %1 is already used by another action in the solution's io.actions</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>「%1」的输出线 %2 不合法（-1 = 不接）</source>
+            <translation>Output line %2 of "%1" is invalid (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>输出线 %1 同时分给了「%2」和「%3」</source>
+            <translation>Output line %1 is assigned to both "%2" and "%3"</translation>
+        </message>
+        <message>
+            <source>「忙」与「完成」至少要接一根：PLC 靠它们知道这一单做完了</source>
+            <translation>Connect at least one of "busy" and "done": the PLC uses them to know the job is finished</translation>
+        </message>
+        <message>
             <source>方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本</source>
             <translation>The solution has no acquisition sequence "%1": import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
         </message>
@@ -5333,6 +5452,18 @@
         <message>
             <source>硬触发同步的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）</source>
             <translation>Hardware sync output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台</source>
+            <translation>IO device "%1" for digital I/O is not in the solution: configure it in the solution's io section, or pick another one</translation>
+        </message>
+        <message>
+            <source>数字 I/O 的输入线 %1 超出 IO 设备「%2」的输入路数 %3（线号从 0 起）</source>
+            <translation>Digital I/O input line %1 exceeds the %3 inputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）</source>
+            <translation>Digital I/O output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
         </message>
         <message>
             <source>先按「下一步：生成主干」把工位建出来</source>
@@ -5466,6 +5597,10 @@
             <translation>The trunk of assembly station "%1" does not match its position table: %2 (edit the position table on the assembly page to regenerate it)</translation>
         </message>
         <message>
+            <source>装配工位「%1」的工位触发设成了 IO：那条路绕过触发中枢（不报忙、不回完成、不带动作）——把工位触发改回软触发，到装配工位的触发来源里选「数字 I/O」</source>
+            <translation>The station trigger of assembly station "%1" is set to IO: that path bypasses the trigger hub (no busy, no completion, no action) — set the station trigger back to software and choose "Digital I/O" in the assembly station's trigger source</translation>
+        </message>
+        <message>
             <source>装配工位「%1」没有运行器（不在本机执行？）</source>
             <translation>Assembly station "%1" has no runner (is it not run on this machine?)</translation>
         </message>
@@ -5552,6 +5687,18 @@
         <message>
             <source>装配工位「%1」的机器人请求：%2</source>
             <translation>Robot requests of assembly station "%1": %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发指的 IO 设备「%2」没装配（方案 io.devices 里没有）</source>
+            <translation>The IO device "%2" of the digital I/O trigger of assembly station "%1" is not assembled (it is not in the solution's io.devices)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发用输入线 %2，可 IO 设备「%3」只有 %4 路输入</source>
+            <translation>The digital I/O trigger of assembly station "%1" uses input line %2, but IO device "%3" has only %4 inputs</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发用输出线 %2，可 IO 设备「%3」只有 %4 路输出</source>
+            <translation>The digital I/O trigger of assembly station "%1" uses output line %2, but IO device "%3" has only %4 outputs</translation>
         </message>
         <message>
             <source>装配工位「%1」的运动输出（周期交换）：预置停止位写不进从站映像：%2</source>
@@ -5893,6 +6040,10 @@
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
         </message>
         <message>
+            <source>对象数组</source>
+            <translation>an array of objects</translation>
+        </message>
+        <message>
             <source>acqSequences 的键只认 target / object / recheck / calib / pick：「%1」</source>
             <translation>acqSequences keys can only be target / object / recheck / calib / pick: "%1"</translation>
         </message>
@@ -6063,6 +6214,62 @@
         <message>
             <source>机器人请求开着却没选文本通道</source>
             <translation>Robot requests are on but no text channel is selected</translation>
+        </message>
+        <message>
+            <source>PLC 命令字、机器人请求、数字 I/O 三种外部触发只能开一种：一个装配工位只认一个外部触发来源（界面上的按钮不算）</source>
+            <translation>Only one of the three external triggers (PLC command word, robot request, digital I/O) can be on: an assembly station takes one external trigger source (buttons in the UI do not count)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发开着却没选 IO 设备</source>
+            <translation>The digital I/O trigger is on but no IO device is chosen</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的轮询周期 %1 ms 不合法（1–1000）</source>
+            <translation>The polling period %1 ms of the digital I/O trigger is invalid (1–1000)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发开着却一个动作都没接</source>
+            <translation>The digital I/O trigger is on but no action is connected</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的第 %1 个动作码 %2 不认（1–%3）</source>
+            <translation>Action code %2 of action %1 of the digital I/O trigger is not recognized (1–%3)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的第 %1 个动作的输入线 %2 不合法</source>
+            <translation>Input line %2 of action %1 of the digital I/O trigger is invalid</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输入线 %1 接了两个动作</source>
+            <translation>Input line %1 of the digital I/O trigger is connected to two actions</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的「%1」输出线 %2 不合法（-1 = 不接）</source>
+            <translation>Output line %2 of "%1" of the digital I/O trigger is invalid (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输出线 %1 同时分给了「%2」和「%3」</source>
+            <translation>Output line %1 of the digital I/O trigger is assigned to both "%2" and "%3"</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输出线 %1 也是相机同步线（同一台设备「%2」）：一根输出线只能有一个写者</source>
+            <translation>Output line %1 of the digital I/O trigger is also the camera sync line (same device "%2"): an output line can have only one writer</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的「忙」与「完成」至少要接一根：PLC 靠它们知道这一单做完了</source>
+            <translation>Connect at least one of "busy" and "done" of the digital I/O trigger: the PLC uses them to know the job is finished</translation>
         </message>
         <message>
             <source>第 %1 个卡槽没有名字</source>
@@ -10378,6 +10585,128 @@
         <message>
             <source>这些开放参数的位号超出 PLC 迭代参数区的预留，PLC 写不到（改 line_control.json 的 iterParams 后重启）：%1</source>
             <translation>These exposed parameters have slots beyond the PLC iteration area reservation and cannot be written by the PLC (change iterParams in line_control.json and restart): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineIoControl</name>
+        <message>
+            <source>IO 控制线已经在跑</source>
+            <translation>The IO control line is already running</translation>
+        </message>
+        <message>
+            <source>IO 控制线的设备没有打开</source>
+            <translation>The device of the IO control line is not open</translation>
+        </message>
+        <message>
+            <source>准备配方的号位全是 0：配方号从 1 起</source>
+            <translation>All recipe bits of Prepare Recipe are 0: recipe numbers start at 1</translation>
+        </message>
+        <message>
+            <source>IO 控制线没有接上产线运行时</source>
+            <translation>The IO control line is not connected to the line runtime</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineIoService</name>
+        <message>
+            <source>IO 控制配置：%1.%2 要是不小于 -1 的整数（-1 = 不接）</source>
+            <translation>IO control config: %1.%2 must be an integer not less than -1 (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2 要是线号数组</source>
+            <translation>IO control config: %1.%2 must be an array of line numbers</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2 最多 %3 根（写了 %4 根）</source>
+            <translation>IO control config: %1.%2 has at most %3 lines (%4 given)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2[%3] 要是不小于 0 的整数</source>
+            <translation>IO control config: %1.%2[%3] must be an integer not less than 0</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1 的 %2 号线同时分给了「%3」和「%4」</source>
+            <translation>IO control config: line %2 of %1 is assigned to both "%3" and "%4"</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：enabled 要是 true / false</source>
+            <translation>IO control config: enabled must be true / false</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 device（品牌与设备名）</source>
+            <translation>IO control config: device is missing (brand and device name)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：device.brand（IO 插件品牌）没写</source>
+            <translation>IO control config: device.brand (IO plugin brand) is not set</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：device.device（设备名）没写</source>
+            <translation>IO control config: device.device (device name) is not set</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 inputs（输入线）</source>
+            <translation>IO control config: inputs is missing (input lines)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：inputs 一根命令输入都没接</source>
+            <translation>IO control config: inputs connects no command input</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：接了 inputs.prepareRecipe 却没有 inputs.recipeBits（配方号位）</source>
+            <translation>IO control config: inputs.prepareRecipe is connected but inputs.recipeBits (recipe number bits) is not</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 outputs（输出线）</source>
+            <translation>IO control config: outputs is missing (output lines)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.ready（Ready）必须接</source>
+            <translation>IO control config: outputs.ready (Ready) must be connected</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.error（Error）必须接</source>
+            <translation>IO control config: outputs.error (Error) must be connected</translation>
+        </message>
+        <message>
+            <source>IO 控制配置读不了：%1</source>
+            <translation>IO control config cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制配置不是合法的 JSON 对象：%1</source>
+            <translation>IO control config is not a valid JSON object: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线已经在跑</source>
+            <translation>The IO control line is already running</translation>
+        </message>
+        <message>
+            <source>IO 控制线（品牌 %1）需要 IO 插件，但没有加载 IO 插件宿主</source>
+            <translation>The IO control line (brand %1) needs an IO plugin, but no IO plugin host is loaded</translation>
+        </message>
+        <message>
+            <source>找不到品牌 %1 的 IO 插件（IO 控制线），已加载的品牌：%2</source>
+            <translation>No IO plugin for brand %1 (IO control line); loaded brands: %2</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：inputs.%1 = %2 超出设备的输入路数 %3</source>
+            <translation>IO control config: inputs.%1 = %2 exceeds the %3 inputs of the device</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.%1 = %2 超出设备的输出路数 %3</source>
+            <translation>IO control config: outputs.%1 = %2 exceeds the %3 outputs of the device</translation>
+        </message>
+        <message>
+            <source>IO 控制线的「%1」没做成：%2</source>
+            <translation>"%1" of the IO control line did not succeed: %2</translation>
+        </message>
+        <message>
+            <source>IO 控制线：%1 / %2（%3 入 %4 出）</source>
+            <translation>IO control line: %1 / %2 (%3 in, %4 out)</translation>
+        </message>
+        <message>
+            <source>方案的 IO 设备「%1」与 IO 控制线是同一台（%2 / %3）：一张卡只能给一边用——方案里换一台，或改 line_io.json</source>
+            <translation>IO device "%1" of the solution is the IO control line's device (%2 / %3): one card serves only one side — use another device in the solution, or change line_io.json</translation>
         </message>
     </context>
     <context>
@@ -15917,6 +16246,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Line</translation>
         </message>
         <message>
+            <source>IO 控制线</source>
+            <translation>IO control line</translation>
+        </message>
+        <message>
+            <source>IO 控制线没启用：%1</source>
+            <translation>IO control line not enabled: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线未连接</source>
+            <translation>IO control line not connected</translation>
+        </message>
+        <message>
             <source>%1
 
 已退回临时空方案（不存盘），产线进入「出错」。修好配方后在顶栏换到它；PLC 要先复位、再准备配方。</source>
@@ -19601,6 +19942,50 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Acquisition sequence</translation>
         </message>
         <message>
+            <source>数字 I/O</source>
+            <translation>Digital I/O</translation>
+        </message>
+        <message>
+            <source>%1 不接</source>
+            <translation>%1 not connected</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>PLC 置 1 要这个动作的那根输入线（0 起；按电平：置 1 → 忙 → 完成，全部撤回 0 才接下一单）。别的动作的线在方案 io.actions 里加</source>
+            <translation>The input line the PLC sets to 1 for this action (from 0; level: set 1 → busy → done, the next job is taken only after all inputs are back at 0). Lines for other actions are added in the solution's io.actions</translation>
+        </message>
+        <message>
+            <source>这根输入线要的动作（工段没生成的灰着，悬停看原因）</source>
+            <translation>The action this input line asks for (greyed when its section is not generated; hover for the reason)</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>受理到做完为 1 的输出线</source>
+            <translation>Output line that is 1 from acceptance until the job is done</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>结果写好之后置 1、PLC 撤掉动作输入才清的输出线（忙与完成至少接一根）</source>
+            <translation>Output line set to 1 after the results are written and cleared when the PLC drops the action inputs (connect at least one of busy and done)</translation>
+        </message>
+        <message>
+            <source>这一单合格（保持到下一单开始）</source>
+            <translation>This job passed (held until the next job starts)</translation>
+        </message>
+        <message>
+            <source>这一单工艺上不合格：超限、没收敛、复检超差、卡槽判 NG（保持到下一单开始）；出错线在方案 io.outputs.error 里接</source>
+            <translation>This job failed the process: over range, not converged, recheck out of tolerance, slot NG (held until the next job starts); the error line is connected in the solution's io.outputs.error</translation>
+        </message>
+        <message>
             <source>机械手文本协议</source>
             <translation>Robot text protocol</translation>
         </message>
@@ -19699,6 +20084,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>装配工位名（方案里唯一）</source>
             <translation>Assembly station name (unique in the solution)</translation>
+        </message>
+        <message>
+            <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
+            <translation>The IO device wired to the PLC (from the solution's io section; not the one used by the IO control line in line_io.json)</translation>
         </message>
         <message>
             <source>%1：%2</source>
@@ -25700,10 +26089,6 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>PLC not connected</translation>
         </message>
         <message>
-            <source>PLC</source>
-            <translation>PLC</translation>
-        </message>
-        <message>
             <source>控制配置有误</source>
             <translation>control config invalid</translation>
         </message>
@@ -25712,16 +26097,20 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Line: %1</translation>
         </message>
         <message>
-            <source>控制：本机（没有启用产线控制块）</source>
-            <translation>Control: this station (no line control block enabled)</translation>
+            <source>IO 未连接</source>
+            <translation>IO not connected</translation>
         </message>
         <message>
-            <source>控制：界面接管（%1）——PLC 的启停、复位命令不执行；用完在这里「交还 PLC」</source>
-            <translation>Control: taken over by the UI (%1) — PLC start, stop and reset commands are not executed; "Return to PLC" here when done</translation>
+            <source>控制：本机（没有启用产线控制块与 IO 控制线）</source>
+            <translation>Control: this station (no line control block or IO control line enabled)</translation>
         </message>
         <message>
-            <source>控制：PLC——本机启停、换型、进调机要先「接管产线」（点这里）</source>
-            <translation>Control: PLC — "Take over the line" (click here) before starting, stopping, switching recipes or entering setup here</translation>
+            <source>控制：界面接管（%1）——%2 的启停、复位命令不执行；用完在这里「交还 %2」</source>
+            <translation>Control: taken over by the UI (%1) — %2 start, stop and reset commands are not executed; "Return to %2" here when done</translation>
+        </message>
+        <message>
+            <source>控制：%1——本机启停、换型、进调机要先「接管产线」（点这里）</source>
+            <translation>Control: %1 — "Take over the line" (click here) before starting, stopping, switching recipes or entering setup here</translation>
         </message>
         <message>
             <source>%1 · 已连接</source>
@@ -25738,6 +26127,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>产线控制块没启用：%1</source>
             <translation>Line control block not enabled: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线没启用：%1</source>
+            <translation>IO control line not enabled: %1</translation>
         </message>
         <message>
             <source>出错原因：%1</source>
@@ -25764,8 +26157,8 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Busy: %1</translation>
         </message>
         <message>
-            <source>产线由 PLC 控制：接管后才能在本机启停（点左边的运行态打开菜单）</source>
-            <translation>The PLC controls the line: take over before starting or stopping here (click the run state on the left for the menu)</translation>
+            <source>产线由 %1 控制：接管后才能在本机启停（点左边的运行态打开菜单）</source>
+            <translation>%1 controls the line: take over before starting or stopping here (click the run state on the left for the menu)</translation>
         </message>
         <message>
             <source>产线还在启动</source>
@@ -28736,6 +29129,10 @@ Reason: </translation>
             <translation>Editing templates requires setup mode and parameter editing: log in as engineer or administrator</translation>
         </message>
         <message>
+            <source>回到生产态：已交还 %1 控制</source>
+            <translation>Back in production mode: control returned to %1</translation>
+        </message>
+        <message>
             <source>先在画布上点一个节点，再点「模板设置」</source>
             <translation>First click a node on the canvas, then click "Template Setup"</translation>
         </message>
@@ -28746,10 +29143,6 @@ Reason: </translation>
         <message>
             <source>插件 已加载 %1 跳过 %2</source>
             <translation>Plugins: %1 loaded, %2 skipped</translation>
-        </message>
-        <message>
-            <source>已交还 PLC：换成了没有「接管产线」权限的身份</source>
-            <translation>Returned to the PLC: the current user has no "Take over the line" permission</translation>
         </message>
         <message>
             <source>手动选点已确认：列 %1 · 行 %2</source>
@@ -28770,6 +29163,10 @@ Reason: </translation>
         <message>
             <source>切换配方</source>
             <translation>Switch Recipe</translation>
+        </message>
+        <message>
+            <source>已交还 %1：换成了没有「接管产线」权限的身份</source>
+            <translation>Returned to %1: the current user has no "Take over the line" permission</translation>
         </message>
         <message>
             <source>切换</source>
@@ -29042,8 +29439,20 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Acknowledged %1 alarms</translation>
         </message>
         <message>
-            <source>回到生产态：已交还 PLC 控制</source>
-            <translation>Back in production mode: control returned to the PLC</translation>
+            <source>已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」</source>
+            <translation>Line taken over: %1 start, stop and reset commands are not executed meanwhile; remember to "Return to %1" when done</translation>
+        </message>
+        <message>
+            <source>已交还 %1 控制</source>
+            <translation>Control returned to %1</translation>
+        </message>
+        <message>
+            <source>产线现在由 %1 控制。%2要先接管产线：接管期间 %1 的启停、复位命令不执行，回到生产态时自动交还。
+
+接管吗？</source>
+            <translation>%1 controls the line now. To %2 you must take over the line first: while taken over, %1 start, stop and reset commands are not executed; control returns automatically when you go back to production mode.
+
+Take over?</translation>
         </message>
         <message>
             <source>本次调机新停用：%1（生产中不检查）</source>
@@ -29122,20 +29531,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Line: %1</translation>
         </message>
         <message>
-            <source>接管产线（期间 PLC 的启停、复位命令不执行）</source>
-            <translation>Take over the line (PLC start, stop and reset commands are not executed meanwhile)</translation>
-        </message>
-        <message>
             <source>运行一次（参与工位各出一条结果，做完回到就绪）</source>
             <translation>Run once (each participating station yields one result, then back to Ready)</translation>
-        </message>
-        <message>
-            <source>已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」</source>
-            <translation>Line taken over: PLC start, stop and reset commands are not executed meanwhile; remember to "Return to PLC" when done</translation>
-        </message>
-        <message>
-            <source>交还 PLC（%1 接管中）</source>
-            <translation>Return to PLC (taken over by %1)</translation>
         </message>
         <message>
             <source>重新分号</source>
@@ -29174,6 +29571,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>The recipe library has %1 problem(s): %2</translation>
         </message>
         <message>
+            <source>接管产线（期间 %1 的启停、复位命令不执行）</source>
+            <translation>Take over the line (%1 start, stop and reset commands are not executed meanwhile)</translation>
+        </message>
+        <message>
+            <source>交还 %1（%2 接管中）</source>
+            <translation>Return to %1 (taken over by %2)</translation>
+        </message>
+        <message>
             <source>调机态里不能交还：先回生产态（进调机带出的接管会自动交还）</source>
             <translation>Cannot return control in setup: go back to production first (a takeover made by entering setup is returned automatically)</translation>
         </message>
@@ -29188,10 +29593,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>接管产线需要工程师或管理员登录</source>
             <translation>Taking over the line requires an engineer or administrator login</translation>
-        </message>
-        <message>
-            <source>已交还 PLC 控制</source>
-            <translation>Control returned to the PLC</translation>
         </message>
         <message>
             <source>停机需要工程师或管理员登录</source>
@@ -29216,14 +29617,6 @@ Halt now?</translation>
         <message>
             <source>接管产线</source>
             <translation>Take Over the Line</translation>
-        </message>
-        <message>
-            <source>产线现在由 PLC 控制。%1要先接管产线：接管期间 PLC 的启停、复位命令不执行，回到生产态时自动交还。
-
-接管吗？</source>
-            <translation>The PLC controls the line now. To %1 you must take over the line first: while taken over, PLC start, stop and reset commands are not executed; control returns automatically when you go back to production mode.
-
-Take over?</translation>
         </message>
         <message>
             <source>接管</source>
@@ -33783,20 +34176,8 @@ Click → back to Live</translation>
             <translation>Changing over</translation>
         </message>
         <message>
-            <source>产线由 PLC 控制：接管后才能在本机操作</source>
-            <translation>The PLC controls the line: take over before operating it here</translation>
-        </message>
-        <message>
-            <source>没有启用产线控制块：本机直接控制，不需要接管</source>
-            <translation>No line control block is enabled: this station controls the line directly, no takeover needed</translation>
-        </message>
-        <message>
             <source>忙：%1</source>
             <translation>Busy: %1</translation>
-        </message>
-        <message>
-            <source>界面已接管（%1）：PLC 命令不执行</source>
-            <translation>Taken over by the UI (%1): PLC commands are not executed</translation>
         </message>
         <message>
             <source>命令码 0 不是命令</source>
@@ -33817,6 +34198,18 @@ Click → back to Live</translation>
         <message>
             <source>停止中：等这一单做完</source>
             <translation>Stopping: waiting for the single job to finish</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：接管后才能在本机操作</source>
+            <translation>%1 controls the line: take over before operating it here</translation>
+        </message>
+        <message>
+            <source>没有启用产线控制块或 IO 控制线：本机直接控制，不需要接管</source>
+            <translation>No line control block or IO control line is enabled: this station controls the line directly, no takeover needed</translation>
+        </message>
+        <message>
+            <source>界面已接管（%1）：%2 命令不执行</source>
+            <translation>Taken over by the UI (%1): %2 commands are not executed</translation>
         </message>
         <message>
             <source>产线在运行：先停线再准备配方</source>
@@ -33907,6 +34300,14 @@ Click → back to Live</translation>
             <translation>Resetting</translation>
         </message>
         <message>
+            <source>%1 准备 %2 号配方没成：%3</source>
+            <translation>%1 could not prepare recipe %2: %3</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 %1 复位 / 启动时按它装配</source>
+            <translation>%1 controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next %1 reset or start</translation>
+        </message>
+        <message>
             <source>本机不收准备配方</source>
             <translation>This machine does not accept prepare recipe</translation>
         </message>
@@ -33923,6 +34324,10 @@ Click → back to Live</translation>
             <translation>There is no recipe number %1 in the recipe library</translation>
         </message>
         <message>
+            <source>%1 号是撞号配方的临时号，%2 不能按它换：先在配方管理里处理撞号</source>
+            <translation>Number %1 is a temporary number of a conflicting recipe and cannot be prepared by %2: resolve the conflict in the recipe manager first</translation>
+        </message>
+        <message>
             <source>准备中</source>
             <translation>Preparing</translation>
         </message>
@@ -33931,20 +34336,8 @@ Click → back to Live</translation>
             <translation>This machine does not accept unprepare recipe</translation>
         </message>
         <message>
-            <source>%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号</source>
-            <translation>Number %1 is a temporary number of a conflicting recipe and cannot be prepared by the PLC: resolve the conflict in the recipe manager first</translation>
-        </message>
-        <message>
-            <source>PLC 准备 %1 号配方没成：%2</source>
-            <translation>The PLC could not prepare recipe %1: %2</translation>
-        </message>
-        <message>
             <source>卸载中</source>
             <translation>Unpreparing</translation>
-        </message>
-        <message>
-            <source>产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配</source>
-            <translation>The PLC controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next PLC reset or start</translation>
         </message>
         <message>
             <source>重装中</source>

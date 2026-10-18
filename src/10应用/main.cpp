@@ -83,6 +83,7 @@
 #include "LineRuntime.h"     // 20261015 ZJH Q13a-T3：产线运行时（统一启停、开机、重装、换型接入、写入权限）
 #include "LineSteps.h"       // 20261015 ZJH Q13a-T3：产线运行时的生命周期步骤（原 assembleOnly / assembleAndStart 搬到这里）
 #include "LineControlService.h"   // 20261015 ZJH Q13a-T4：产线控制服务（PLC 字块远程启停复位，机器级配置）
+#include "LineIoService.h"        // 20261018 ZJH Q13e-T3：IO 控制线服务（PLC 经数字 I/O 线启停、准备配方，机器级配置）
 #include "SolutionInterface.h"    // 20261015 ZJH Q13d 评审 B-I2：collectExposes（核迭代参数区预留）
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
@@ -564,6 +565,10 @@ int main(int argc, char* argv[]) {
     // 20261015 ZJH Q13a 评审 B-I5：装配前核方案通道与产线控制块冲不冲突。控制服务在运行时之后才建，这里先挂一个转发，建好再填
     auto pCommCheck = std::make_shared<std::function<bool(const QJsonObject&, QString*)>>();
     lineDeps.fnCommCheck = [pCommCheck](const QJsonObject& comm, QString* pErr) { return !*pCommCheck || (*pCommCheck)(comm, pErr); };
+    // 20261018 ZJH Q13e-T3（设计 R1）：装配前核方案的 IO 设备是不是 IO 控制线那一台。控制线服务同样在运行时之后才建：先挂转发，建好再填
+    auto pIoCheck = std::make_shared<std::function<bool(const QJsonObject&, QString*)>>();
+    // 20261018 ZJH 转发：还没填（服务没建）= 放行；填了就按服务核
+    lineDeps.fnIoCheck = [pIoCheck](const QJsonObject& io, QString* pErr) { return !*pIoCheck || (*pIoCheck)(io, pErr); };
     quartz::vision::LineRuntime lineRt;
     lineRt.setSteps(quartz::app::makeLineSteps(lineDeps));
     lineRt.setResultHub(&lineResults);   // 20261015 ZJH Q13d-T4：作业开关、单次运行等它说齐了
@@ -588,6 +593,26 @@ int main(int argc, char* argv[]) {
         lineRt.setSingleJobTimeoutMs(lineCtlCfg.nSingleJobTimeoutMs);   // 20261015 ZJH Q13d-T6：单次运行超时（不启用控制块时也按它）
     }
     *pCommCheck = [&lineCtl](const QJsonObject& comm, QString* pErr) { return lineCtl.checkCommConflict(comm, pErr); };
+    // 20261018 ZJH Q13e-T3 IO 控制线服务（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R1–R7）：PLC 经数字 I/O 线
+    // 单次运行 / 准备配方 / 复位 / 启停，Ready / Error / 结果线照 MERLIC 数字 I/O 插件。机器级配置 config/line_io.json（没有这个文件 = 不启用）；
+    // 设备由服务自己经 IO 插件宿主开、全程常驻。同控制块：在开机装配之前起（受控时开机不自动运行）；声明在 lineCtl 之后（先死），ioHost 比它活得久
+    quartz::app::LineIoService lineIo(&lineRt, &ioHost);
+    lineIo.setResultHub(&lineResults);   // 20261018 ZJH 控制线的结果收件箱挂到汇集器（结果线、ResultState、OK）
+    QString strLineIoProblem;   // 20261018 ZJH 配置坏了 / 起不来的原因（日志 + 报警 + 顶栏 tooltip）
+    {
+        quartz::app::LineIoConfig lineIoCfg;   // 20261018 ZJH 读出来的配置
+        QString strLioErr;                     // 20261018 ZJH 原因
+        // 20261018 ZJH 读机器级配置（文件不在 = 不启用、返回真）；读坏了走这一支
+        if (!quartz::app::loadLineIoConfig(quartz::app::lineIoConfigPath(), &lineIoCfg, &strLioErr)) {
+            strLineIoProblem = strLioErr;      // 20261018 ZJH 配置坏了：不启用（不拦开机）
+            QZ_LOGE("IO控制线", QStringLiteral("配置读坏了，不启用：%1").arg(strLioErr));   // 20261018 ZJH 日志记原因
+        } else if (lineIoCfg.bEnabled && !lineIo.start(lineIoCfg, &strLioErr)) {   // 20261018 ZJH 读成了且启用就起服务；起不来走这一支
+            strLineIoProblem = strLioErr;      // 20261018 ZJH 起不来：不启用
+            QZ_LOGE("IO控制线", QStringLiteral("起不来，不启用：%1").arg(strLioErr));   // 20261018 ZJH 日志记原因
+        }
+        for (const QString& strWarn : lineIoCfg.lstWarnings) QZ_LOGW("IO控制线", strWarn);   // 20261018 ZJH 不拦启用的提醒
+    }
+    *pIoCheck = [&lineIo](const QJsonObject& io, QString* pErr) { return lineIo.checkIoConflict(io, pErr); };   // 20261018 ZJH 服务建好了：填上转发的实际检查
     // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
     // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
     // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。
@@ -953,6 +978,23 @@ int main(int argc, char* argv[]) {
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线控制"),
                           QCoreApplication::translate("quartz::app::main", "PLC 未连接（产线控制块）"));
     });
+    // 20261018 ZJH Q13e-T3：IO 控制线配置坏了 / 起不来、读写断开超过 3 s、一条 IO 命令没做成（IO 线没有错误码，原因只在这里）——进报警台账（警告）
+    if (!strLineIoProblem.isEmpty()) {   // 20261018 ZJH 开机时记下了没启用成的原因：报一条
+        // 20261018 ZJH 警告：来源「IO 控制线」，正文写没启用的原因
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "IO 控制线"),
+                          QCoreApplication::translate("quartz::app::main", "IO 控制线没启用：%1").arg(strLineIoProblem));
+    }
+    // 20261018 ZJH 读写断开连续超过 3 s：日志写原文，报警台账记「未连接」
+    QObject::connect(&lineIo, &quartz::app::LineIoService::linkLost, &alarmCenter, [&alarmCenter](const QString& strWhy) {
+        QZ_LOGW("IO控制线", QStringLiteral("IO 控制线读写断开超过 3 秒：%1").arg(strWhy));   // 20261018 ZJH 原文进日志（报警正文只写未连接）
+        // 20261018 ZJH 记一条警告
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "IO 控制线"),
+                          QCoreApplication::translate("quartz::app::main", "IO 控制线未连接"));
+    });
+    // 20261018 ZJH 一条 IO 命令没做成：原因只在这里，进报警台账
+    QObject::connect(&lineIo, &quartz::app::LineIoService::commandFailed, &alarmCenter, [&alarmCenter](const QString& strWhy) {
+        alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "IO 控制线"), strWhy);   // 20261018 ZJH 正文写哪条命令、为什么
+    });
     // 20261015 ZJH Q13d-T6：开放结果的位号超出 PLC 结果区预留——进报警台账（警告）
     QObject::connect(&lineCtl, &quartz::app::LineControlService::resultAreaShort, &alarmCenter, [&alarmCenter](const QString& strWhy) {
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线控制"), strWhy);   // 20261015 ZJH 记一条警告：来源「产线控制」，正文说哪些结果放不下
@@ -990,7 +1032,8 @@ int main(int argc, char* argv[]) {
     // 20261015 ZJH Q13a-T5：运行态 chip 的 tooltip 写控制块的通道与通断（QPointer：控制服务比窗口先死，之后问不到就当没启用）
     {
         const QPointer<quartz::app::LineControlService> pCtlForUi(&lineCtl);
-        window.setLineControlInfoFn([pCtlForUi, strLineCtlProblem] {
+        const QPointer<quartz::app::LineIoService> pIoForUi(&lineIo);   // 20261018 ZJH Q13e-T3：IO 控制线同理
+        window.setLineControlInfoFn([pCtlForUi, strLineCtlProblem, pIoForUi, strLineIoProblem] {   // 20261018 ZJH 多捕 IO 控制线的服务与开机时记下的问题
             quartz::ui::LineControlInfo ci;   // 20261015 ZJH 此刻的情况
             if (pCtlForUi && pCtlForUi->active()) {
                 ci.strSummary = pCtlForUi->summary();
@@ -998,6 +1041,13 @@ int main(int argc, char* argv[]) {
                 ci.strLinkError = pCtlForUi->linkError();
             }
             ci.strProblem = strLineCtlProblem;   // 20261015 ZJH 配置坏了 / 起不来（开机时记下的原因）
+            // 20261018 ZJH Q13e-T3：IO 控制线的设备与通断、配置问题
+            if (pIoForUi && pIoForUi->active()) {
+                ci.strIoSummary = pIoForUi->summary();         // 20261018 ZJH 一句话（品牌、设备、路数）
+                ci.bIoLinkOk = pIoForUi->linkOk();             // 20261018 ZJH 最近一拍读写成没成
+                ci.strIoLinkError = pIoForUi->linkError();     // 20261018 ZJH 最近一次读写失败的原文
+            }
+            ci.strIoProblem = strLineIoProblem;   // 20261018 ZJH 配置坏了 / 起不来（开机时记下的原因）
             return ci;
         });
     }
@@ -1922,6 +1972,15 @@ int main(int argc, char* argv[]) {
             }
             return map;
         };
+        // 20261018 ZJH Q13e 评审 B-M9：装配好的 IO 设备的输入路数（向导当场核数字 I/O 的动作线；没装配上的给 −1 = 不知道）
+        wizHooks.fnIoInputCounts = [&solution, &assembler] {
+            QHash<QString, int> map;   // 20261018 ZJH 设备 → 输入路数
+            for (const QString& strDev : solution.ioDeviceNames()) {   // 20261018 ZJH 方案里的 IO 设备
+                quartz::vision::IoDevice* pIo = assembler.ioDevice(strDev);   // 20261018 ZJH 装配好的那台
+                map.insert(strDev, pIo ? pIo->inputCount() : -1);   // 20261018 ZJH 没装配上 = −1
+            }
+            return map;   // 20261018 ZJH 交给向导
+        };
         // 20261011 ZJH 标定、试跑的拍目标 / 拍对象 / 计算（来源 = 手动）：同阶段板的发法，另交回请求号（向导按它认完成）
         wizHooks.fnFire = [](const QString& strSt, quartz::assembly::AsmAction eAction, quint64* pReqId, QString* pErr) {
             quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261011 ZJH 这个工位的中枢
@@ -2325,13 +2384,14 @@ int main(int argc, char* argv[]) {
     });
     // 20261015 ZJH Q13b-T2：换型预检（读进合成之后、停线之前；纯检查）——触发工位成环 / 目标不对、方案通道与产线控制块抢同一个口。
     // 不过就不停线、不换（原来要停了线、装配时才炸，再回滚起来）
-    recipeMgr.setPrecheck([&lineCtl](const quartz::vision::Solution& next, QString* pErr) {
+    recipeMgr.setPrecheck([&lineCtl, &lineIo](const quartz::vision::Solution& next, QString* pErr) {   // 20261018 ZJH 多捕 lineIo：预检也核 IO 设备冲突
         const QString strTrig = next.stationTriggerProblem();   // 20261015 ZJH 触发工位成环 / 目标不对
         if (!strTrig.isEmpty()) {   // 20261015 ZJH 有问题
             if (pErr) *pErr = strTrig;   // 20261015 ZJH 写原因（调用方要看）
             return false;   // 20261015 ZJH 失败（原因已写进出参）
         }
-        return lineCtl.checkCommConflict(next.comm, pErr);   // 20261015 ZJH 方案通道与产线控制块抢同一个口
+        if (!lineCtl.checkCommConflict(next.comm, pErr)) return false;   // 20261015 ZJH 方案通道与产线控制块抢同一个口
+        return lineIo.checkIoConflict(next.io, pErr);   // 20261018 ZJH Q13e-T3：方案的 IO 设备与 IO 控制线是同一台
     });
     {
         // 20261006 ZJH 评审 m8：对位接线声明在 recipeMgr 之前（比它活得久）——捕 QPointer，管理器没了退回启动路径（同 RunWindow::closeEvent）
@@ -2634,6 +2694,9 @@ int main(int argc, char* argv[]) {
     }
     const int nExit = app.exec();
     lineRt.shutdown();   // 20261015 ZJH Q13a：产线运行时收尾（在等的优雅停止当场收、接管交还、之后的命令一律拒）
+    // 20261018 ZJH Q13e-T3：IO 控制线全部输出写 0（Ready 先落）、停线程、关设备。Q13e 评审 A-M1：排在控制块之前——控制块停线程与通道可能要等，
+    // 这期间 IO 线上的 Ready 不能还挂着让 PLC 以为视觉还能接活（用例 source rule Q13e 守着这个顺序）
+    lineIo.stop();
     lineCtl.stop();      // 20261015 ZJH Q13a-T4：控制块写停机状态（状态码 2、心跳 0）、停线程与通道——PLC 先知道视觉走了，再停产线
     // 20260927 ZJH ③ P3：事件循环已停——关掉「试跑真发」并等在途的真发调用做完（最多 3 s），真发的审计要赶在
     // shutdownFoundation 停日志之前写出去；排在停产线之前，与「先收试跑池、再动产线」同一个次序

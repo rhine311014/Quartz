@@ -3974,6 +3974,106 @@ int scenarioWizardRobotReq() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261018 ZJH Q13e-T5 场景 wizardio：触发「数字 I/O」——通道下拉只列 IO 设备、线号一行露出（缺省输入 0 → 全流程、忙 1 完成 2 OK 3 NG 4）；
+// 改线号整行进草稿、撞号被拒且草稿不动；切回手动行与下拉都藏；窗口实宽不变；再切回来线号还在；生成之后方案里有 io 段
+int scenarioWizardIo() {
+    auto* pRig = new AsmUiRig();   // 20261018 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261018 ZJH 同 scenarioWizardRobotReq 的口径：一条字读写通道、一台 IO 设备（8 路输出）
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList{QStringLiteral("PLC1")}; };
+    wh.fnTextChannels = [] { return QStringList(); };
+    wh.fnIoDevices = [] { return QStringList{QStringLiteral("IO1")}; };
+    wh.fnIoOutputCounts = [] { return QHash<QString, int>{{QStringLiteral("IO1"), 8}}; };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard at step 1");
+    const int nW0 = pRig->pWin->width();   // 20261018 ZJH 窗口实宽（一行露出前）
+    expect(!pWiz->ioLinesVisible(), "io row hidden before picking io");
+    // 20261018 ZJH ① 选数字 I/O：下拉只列 IO 设备、行露出、草稿缺省
+    expect(pWiz->pickTriggerUi(QStringLiteral("io")), "io picked", pWiz->messageText());
+    pump(100);
+    expect(pWiz->triggerChannelItems() == QStringList{QStringLiteral("IO1")}, "trigger channels are the io devices", pWiz->triggerChannelItems().join(QLatin1Char(',')));
+    expect(pWiz->ioLinesVisible(), "io row shown");
+    {
+        const qa::AsmIoDef& io = pWiz->model().def().io;
+        expect(io.bEnabled && io.strDevice == QStringLiteral("IO1") && io.vecActions.size() == 1 && io.vecActions[0].nLine == 0
+                   && io.vecActions[0].nAction == static_cast<int>(qa::AsmAction::Full) && io.nBusy == 1 && io.nDone == 2 && io.nOk == 3 && io.nNg == 4,
+               "draft io defaults");
+    }
+    expect(pRig->pWin->width() == nW0, "window not widened by the io row", QString::number(pRig->pWin->width()));
+    // 20261018 ZJH ② 改一整行：计算在输入 6，忙 5 完成 6、OK 不接、NG 7
+    expect(pWiz->setIoLinesUi(6, static_cast<int>(qa::AsmAction::Compute), 5, 6, -1, 7), "io row set", pWiz->messageText());
+    pump(100);
+    // 20261018 ZJH ③ 撞号（忙与完成同一根）：被拒、草稿不动、显示回到草稿
+    expect(!pWiz->setIoLinesUi(6, static_cast<int>(qa::AsmAction::Compute), 5, 5, -1, 7), "duplicate output refused");
+    pump(100);
+    expect(pWiz->model().def().io.nDone == 6, "draft unchanged after the refusal", QString::number(pWiz->model().def().io.nDone));
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261018 ZJH 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pRig->pWin->grab().save(strShotDir + QStringLiteral("/q13e-wizard-io.png"));   // 20261018 ZJH 向导第 1 步：触发来源 = 数字 I/O
+        }
+    }
+    expect(pWiz->nextEnabled(), "next enabled with io", pWiz->problemText());
+    // 20261018 ZJH ④ 切回手动：行与下拉都藏；窗口宽不变；再切回来线号还在
+    expect(pWiz->pickTriggerUi(QStringLiteral("manual")), "manual picked");
+    pump(100);
+    expect(!pWiz->ioLinesVisible() && pWiz->triggerChannelItems().isEmpty(), "io row and channel combo hidden on manual");
+    expect(!pWiz->model().def().io.bEnabled, "draft io off");
+    expect(pRig->pWin->width() == nW0, "window not widened after switching", QString::number(pRig->pWin->width()));
+    expect(pWiz->pickTriggerUi(QStringLiteral("io")), "io picked again");
+    pump(100);
+    expect(pWiz->model().def().io.vecActions.value(0).nLine == 6 && pWiz->model().def().io.nDone == 6, "lines kept in memory");
+    // 20261018 ZJH ⑤ 生成：方案里有 io 段
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew != nullptr, "station created");
+    if (!pNew) return 1;
+    qa::AssemblyDef dNew;
+    QString strWhy;
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy), "def readable", strWhy);
+    expect(dNew.io.bEnabled && dNew.io.strDevice == QStringLiteral("IO1") && dNew.io.vecActions.value(0).nLine == 6 && dNew.io.nNg == 7 && !dNew.plc.bEnabled,
+           "solution has the io trigger");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261012 ZJH Q9a-T4 场景 boardrobot：阶段板「机器人」按钮——没有机械手链路时灰、悬停说原因；有链路时亮、悬停是链路一句话、点一下写进提示行
 int scenarioBoardRobot() {
     auto* pRig = new AsmUiRig();   // 20261012 ZJH 故意不释放
@@ -5845,6 +5945,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardrobot")) nRc = scenarioWizardRobot();   // 20261012 ZJH Q9a-T1
     else if (strScenario == QStringLiteral("wizardrobotmotion")) nRc = scenarioWizardRobotMotion();   // 20261012 ZJH Q9a-T3
     else if (strScenario == QStringLiteral("wizardrobotreq")) nRc = scenarioWizardRobotReq();   // 20261012 ZJH Q9a-T4
+    else if (strScenario == QStringLiteral("wizardio")) nRc = scenarioWizardIo();               // 20261018 ZJH Q13e-T5
     else if (strScenario == QStringLiteral("boardrobot")) nRc = scenarioBoardRobot();   // 20261012 ZJH Q9a-T4
     else if (strScenario == QStringLiteral("wizardrobotchan")) nRc = scenarioWizardRobotChan();   // 20261012 ZJH Q9a 评审 B-M1
     else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
@@ -6058,6 +6159,15 @@ TEST_CASE("Q9a-T4 wizard robot request: trigger channels are the text channels w
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardrobotreq")));
+}
+
+// 20261018 ZJH Q13e-T5 向导的触发「数字 I/O」
+TEST_CASE("Q13e-T5 wizard digital I/O: the channel combo lists the IO devices, the line row shows with defaults, a whole-row edit goes into the draft and a clash is refused; manual hides it; the window does not widen; the created station has the io section") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardio"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardio")));
 }
 
 TEST_CASE("Q9a-T4 board robot button: greyed with a reason without a robot link; lit with the link text as tooltip, and a click writes it into the hint line") {

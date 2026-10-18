@@ -108,8 +108,14 @@ public:
     quint16   statusBits() const;                               // 20261015 ZJH 状态位字
 
     // ---- 写入权限（设计 §5）----
-    void    setRemoteControlled(bool bOn);                      // 20261015 ZJH 产线控制块启用 = 受 PLC 控制（关掉时一并结束接管）
-    bool    remoteControlled() const { return m_bRemote; }      // 20261015 ZJH 受不受 PLC 控制
+    // 20261018 ZJH Q13e-T1（设计 R4）：受控按来源合并——产线控制块（PLC）、IO 控制线（IO）各报各的；任何一份在就受控、界面要先接管。
+    // 一份撤了只撤自己那份；一份都不剩时接管随之结束（没有可交还的一方，本机直接控制）。只认 PLC / IO，别的来源不理
+    void    setRemoteControlled(LineSource eSource, bool bOn);
+    void    setRemoteControlled(bool bOn) { setRemoteControlled(LineSource::Plc, bOn); }   // 20261015 ZJH 产线控制块启用 = 受 PLC 控制（Q13e：= PLC 那一份）
+    bool    remoteControlled() const { return m_nRemoteMask != 0; }   // 20261015 ZJH 受不受远程控制（Q13e：任何一份在就算）
+    bool    remoteControlledBy(LineSource eSource) const;              // 20261018 ZJH Q13e：这一份在不在
+    // 20261018 ZJH Q13e：此刻受谁控制（「PLC」「IO」「PLC + IO」；不受控 = 空）——界面与审计里原来写死的「PLC」按它写
+    QString remoteSourcesText() const;
     bool    takenOver() const { return m_bTakenOver; }          // 20261015 ZJH 界面接管着
     QString takenOverBy() const { return m_strTakenBy; }        // 20261015 ZJH 谁接管的
     TakeOverOrigin takeOverOrigin() const { return m_eOrigin; } // 20261015 ZJH 接管从哪来
@@ -213,7 +219,7 @@ private:
     // 20261015 ZJH Q13a 评审 A-M1：同步动作刚结束、「不忙」还没发——与随后的最终状态合成一发（不让控制块写出一拍「就绪、不忙」的瞬态）
     bool          m_bBusyEnded = false;
     QString       m_strLastError;                         // 20261015 ZJH 最近一次进出错态的原因
-    bool          m_bRemote = false;                      // 20261015 ZJH 受 PLC 控制
+    quint8        m_nRemoteMask = 0;                      // 20261018 ZJH Q13e-T1：受控来源的位（PLC = 1、IO = 2；原来是一个「受 PLC 控制」布尔）
     bool          m_bTakenOver = false;                   // 20261015 ZJH 界面接管着
     QString       m_strTakenBy;                           // 20261015 ZJH 接管人
     TakeOverOrigin m_eOrigin = TakeOverOrigin::Manual;    // 20261015 ZJH 接管从哪来

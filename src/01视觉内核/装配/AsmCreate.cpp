@@ -5,6 +5,7 @@
 #include "Audit.h"      // 新建 / 删除记审计
 #include "Solution.h"
 #include "Station.h"    // isAssemblyStation
+#include "TowerLight.h"   // 20261018 ZJH Q13e 评审 B-I4：塔灯的线（IO 线占用核对）
 #include <QCoreApplication>
 #include <QHash>        // 20261012 ZJH Q9a 评审 A-I2：文本通道 → 占用方
 
@@ -124,6 +125,40 @@ bool sameWizardRobotFields(const AsmRobotMotionDef& a, const AsmRobotMotionDef& 
     return a.strMove == b.strMove && a.bWaitDone == b.bWaitDone && a.dZ == b.dZ && a.dRx == b.dRx && a.dRy == b.dRy;
 }
 
+// 20261018 ZJH Q13e-T5 数字 I/O 触发的一句（审计）：动作线与握手输出线
+QString ioText(const AsmIoDef& io) {
+    QStringList lst;   // 20261018 ZJH 各段
+    // 20261018 ZJH 每条动作线一段「输入线→动作码」
+    for (const AsmIoAction& a : io.vecActions) lst << QStringLiteral("输入%1→%2").arg(a.nLine).arg(a.nAction);   // i18n: skip（审计照旧中文）
+    // 20261018 ZJH 最后一段：五根握手输出的线号（-1 = 不接）
+    lst << QStringLiteral("忙%1 完成%2 OK%3 NG%4 出错%5").arg(io.nBusy).arg(io.nDone).arg(io.nOk).arg(io.nNg).arg(io.nError);   // i18n: skip（审计照旧中文）
+    return lst.join(QLatin1Char(' '));   // 20261018 ZJH 空格连成一句
+}
+
+// 20261018 ZJH Q13e-T5 数字 I/O 触发里向导管的那几项：开关、设备、第一根动作线（动作 + 线号）、忙 / 完成 / OK / NG。
+// 轮询周期、出错线、别的动作线在方案 io 段里改（向导不显示它们，合并时以方案为准）
+void takeWizardIoFields(AsmIoDef* pDst, const AsmIoDef& src) {
+    pDst->bEnabled = src.bEnabled;     // 20261018 ZJH 开关
+    pDst->strDevice = src.strDevice;   // 20261018 ZJH 设备
+    if (!src.vecActions.isEmpty()) {   // 20261018 ZJH 第一根动作线
+        if (pDst->vecActions.isEmpty()) pDst->vecActions.append(src.vecActions.first());   // 20261018 ZJH 方案里还没有：加成第一根
+        else pDst->vecActions[0] = src.vecActions.first();   // 20261018 ZJH 已有：只换第一根（别的动作线以方案为准）
+    }
+    pDst->nBusy = src.nBusy;   // 20261018 ZJH 握手输出
+    pDst->nDone = src.nDone;   // 20261018 ZJH 完成
+    pDst->nOk = src.nOk;       // 20261018 ZJH OK
+    pDst->nNg = src.nNg;       // 20261018 ZJH NG（出错线向导不管，以方案为准）
+}
+
+// 20261018 ZJH Q13e-T5 向导管的那几项一样不一样（与 takeWizardIoFields 一一对应）
+bool sameWizardIoFields(const AsmIoDef& a, const AsmIoDef& b) {
+    const AsmIoAction a0 = a.vecActions.value(0);   // 20261018 ZJH 没有 = 缺省值（两边都没有时相等）
+    const AsmIoAction b0 = b.vecActions.value(0);   // 20261018 ZJH 同上（b 的第一根）
+    // 20261018 ZJH 返回真 = 开关、设备、有没有动作线、第一根动作线、四根握手输出全一样
+    return a.bEnabled == b.bEnabled && a.strDevice == b.strDevice && a.vecActions.isEmpty() == b.vecActions.isEmpty() && a0 == b0
+           && a.nBusy == b.nBusy && a.nDone == b.nDone && a.nOk == b.nOk && a.nNg == b.nNg;
+}
+
 // 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
 QString settingsText(const AssemblyDef& def) {
     QString strMotion;   // 20261011 ZJH 运动输出
@@ -151,6 +186,8 @@ QString settingsText(const AssemblyDef& def) {
     QStringList lstTrigger;   // 20261012 ZJH 开着的触发来源
     if (def.plc.bEnabled) lstTrigger << QStringLiteral("PLC(%1)").arg(def.plc.strChannel);                         // i18n: skip（审计照旧中文）
     if (def.robotReq.bEnabled) lstTrigger << QStringLiteral("机器人请求(%1：%2)").arg(def.robotReq.strChannel, robotReqText(def.robotReq));   // 20261012 ZJH Q9a 评审 B-I3   // i18n: skip（审计照旧中文）
+    // 20261018 ZJH 数字 I/O 开着：触发来源里记上设备与线号（只改线号也进得了审计）
+    if (def.io.bEnabled) lstTrigger << QStringLiteral("数字 I/O(%1：%2)").arg(def.io.strDevice, ioText(def.io));   // 20261018 ZJH Q13e-T5   // i18n: skip（审计照旧中文）
     const QString strTrigger = lstTrigger.isEmpty() ? QStringLiteral("手动") : lstTrigger.join(QLatin1Char('+'));   // i18n: skip（审计照旧中文）
     auto gen = [](bool b) { return b ? QStringLiteral("生成") : QStringLiteral("不生成"); };   // i18n: skip（审计照旧中文）
     // 20261014 ZJH Q10a 评审 A-I5 / B-I7：带相机同步（改了才记得进审计；原来只切同步时前后文字一样，一条都不记）
@@ -328,6 +365,10 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     } else {
         merged.robotReq = def.robotReq;                        // 20261012 ZJH 整段
     }
+    // 20261018 ZJH Q13e-T5 数字 I/O 触发——同机器人请求：方案现行开着时只取向导管的那几项（轮询周期、出错线、别的动作线以方案为准）；
+    // 关着（JSON 里没有）时整段取向导的（向导记忆里留着上次的线号）
+    if (cur.io.bEnabled) takeWizardIoFields(&merged.io, def.io);   // 20261018 ZJH 方案里开着：只取向导管的那几项
+    else merged.io = def.io;                                        // 20261018 ZJH 方案里关着：整段取向导的
     merged.sections = def.sections;                            // 20261011 ZJH 可选工段（20261013 ZJH Q9c-T6 含拾取段）
     merged.sync = def.sync;                                    // 20261013 ZJH Q10a-T4 相机同步（向导第 1 步「相机同步」一行）
     merged.strTemplate = def.strTemplate;                      // 20261013 ZJH Q9c-T6 工艺模板（向导第 1 步的芯片；原来取方案现行那份，建好后改模板不生效）
@@ -371,6 +412,7 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.sync.bIo == b.sync.bIo && (!a.sync.bIo || a.sync == b.sync)
            && a.robotReq.bEnabled == b.robotReq.bEnabled
            && (!a.robotReq.bEnabled || a.robotReq.strChannel == b.robotReq.strChannel)   // 20261012 ZJH Q9a 评审 B-M3：开着时向导只管通道
+           && a.io.bEnabled == b.io.bEnabled && (!a.io.bEnabled || sameWizardIoFields(a.io, b.io))   // 20261018 ZJH Q13e-T5 数字 I/O 只在开着时比向导管的那几项
            && a.sections.bLoop == b.sections.bLoop && a.sections.bRecheck == b.sections.bRecheck
            && a.sections.bPick == b.sections.bPick && a.strTemplate == b.strTemplate    // 20261013 ZJH Q9c-T6 拾取段与模板（只改它们的提交原来会被当成没改）
            && a.mapAcqSequences == b.mapAcqSequences;                                     // 20261014 ZJH Q10c 评审 B-S1：采集序列（只改它的提交原来被当成没改）
@@ -451,20 +493,31 @@ QVector<AsmChoice> asmMountChoices() {
     };
 }
 
-QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels) {
+// 20261018 ZJH 触发来源的选项（见头文件）；Q13e-T5 加 bHasIoDevices：方案里有 IO 设备才放开「数字 I/O」
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels, bool bHasIoDevices) {
     // 20261011 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；BV 兼容是并行的另一条线；其余按路线表
     return {
         choice(QStringLiteral("manual"), QCoreApplication::translate("AsmCreate", "手动（阶段板按钮）"), true, QString()),
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC · 通用映射"), bHasChannels, noChannelText()),
         choice(QStringLiteral("bv"), QCoreApplication::translate("AsmCreate", "PLC · BV 兼容"), false,
                QCoreApplication::translate("AsmCreate", "BV 兼容是并行的另一条线（顶栏「对位」），装配工位不走它")),
-        choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "数字 I/O"), false,
-               laterText(QCoreApplication::translate("AsmCreate", "数字 I/O 触发"), QStringLiteral("Q13"))),
+        // 20261018 ZJH Q13e-T5 数字 I/O：PLC 的输出线接到方案里一台 IO 设备的输入线，握手线接回 PLC——要方案里有 IO 设备
+        choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "数字 I/O"), bHasIoDevices,
+               QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在方案的 io 段配一台（PLC 的输出线接它的输入线，它的输出线接回 PLC）")),
         // 20261012 ZJH Q9a-T4 机器人请求：机械手经文本通道发「REQ <动作> …」，要方案里有文本通道
         choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机器人请求"), bHasTextChannels, noTextChannelText()),
         choice(QStringLiteral("opcua"), QCoreApplication::translate("AsmCreate", "OPC UA"), false,
                laterText(QCoreApplication::translate("AsmCreate", "OPC UA 触发"), QStringLiteral("Q15"))),
     };
+}
+
+// 20261018 ZJH Q13e-T5 数字 I/O 第一根动作线的缺省动作码（见头文件）
+int asmIoDefaultAction(const AssemblyDef& def) {
+    // 20261018 ZJH 按工段挑：全流程（要闭环段）→ 计算（要核心段）→ 拾取（要拾取段）；都没有（不会发生：至少有标定段）给拍目标
+    for (const AsmAction e : {AsmAction::Full, AsmAction::Compute, AsmAction::Pick}) {
+        if (actionAvailable(def, e, nullptr)) return static_cast<int>(e);   // 20261018 ZJH 这一版发得了：就用它
+    }
+    return static_cast<int>(AsmAction::Target);   // 20261018 ZJH 兜底：拍目标
 }
 
 QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
@@ -525,6 +578,79 @@ bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDe
         if (d.robotReq.bEnabled && !claim(d.robotReq.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机器人请求").arg(p.first))) return false;
     }
     return true;   // 20261012 ZJH 两两不同
+}
+
+bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    // 20261018 ZJH 一根线上的一个占用：谁、是不是数字 I/O 的线（只核涉及数字 I/O 的共用：别的共用是老方案里就有的写法）
+    struct Claim {
+        QString strWho;      // 20261018 ZJH 给人看的占用方
+        bool    bIo = false; // 20261018 ZJH 是数字 I/O 的线
+    };
+    QHash<QString, QVector<Claim>> mapOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
+    QHash<QString, QVector<Claim>> mapIn;    // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
+    const QChar chSep(0x1F);                 // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）
+    // 20261018 ZJH 记一个占用：没有设备 / 线号小于 0（不接）不算
+    const auto add = [&chSep](QHash<QString, QVector<Claim>>* pMap, const QString& strDev, int nLine, const QString& strWho, bool bIo) {
+        if (strDev.isEmpty() || nLine < 0) return;   // 20261018 ZJH 没接
+        const QString strKey = strDev + chSep + QString::number(nLine);   // 20261018 ZJH 这根线的键
+        (*pMap)[strKey].append(Claim{strWho, bIo});   // 20261018 ZJH 记下
+    };
+    // 20261018 ZJH ① 装配工位：数字 I/O 的握手线（写）与动作线（读）、相机同步线（写）
+    for (const auto& p : vecDefs) {
+        const AssemblyDef& d = p.second;   // 20261018 ZJH 这个装配工位
+        if (d.io.bEnabled) {               // 20261018 ZJH 开着数字 I/O
+            const QVector<QPair<QString, int>> vecOuts = {   // 20261018 ZJH 五根握手线
+                {QCoreApplication::translate("AsmCreate", "忙"), d.io.nBusy}, {QCoreApplication::translate("AsmCreate", "完成"), d.io.nDone},
+                {QStringLiteral("OK"), d.io.nOk}, {QStringLiteral("NG"), d.io.nNg}, {QCoreApplication::translate("AsmCreate", "出错"), d.io.nError}};
+            for (const auto& pr : vecOuts) {   // 20261018 ZJH 逐根记写者
+                add(&mapOut, d.io.strDevice, pr.second, QCoreApplication::translate("AsmCreate", "装配工位「%1」的数字 I/O「%2」").arg(p.first, pr.first), true);
+            }
+            for (const AsmIoAction& a : d.io.vecActions) {   // 20261018 ZJH 逐根记读者
+                add(&mapIn, d.io.strDevice, a.nLine, QCoreApplication::translate("AsmCreate", "装配工位「%1」的数字 I/O 动作 %2").arg(p.first, QString::number(a.nAction)), true);
+            }
+        }
+        if (d.sync.bIo) add(&mapOut, d.sync.strDevice, d.sync.nLine, QCoreApplication::translate("AsmCreate", "装配工位「%1」的相机同步线").arg(p.first), false);   // 20261018 ZJH 同步脉冲线
+    }
+    // 20261018 ZJH ② 塔灯的四根线（写）——段坏了由装配器自己报，这里不重复
+    vision::TowerLightConfig tower;   // 20261018 ZJH 方案 io.tower
+    if (vision::TowerLightConfig::fromJson(sol.io.value(QStringLiteral("tower")).toObject(), &tower, nullptr) && !tower.strDevice.isEmpty()) {
+        const QVector<QPair<QString, int>> vecTower = {   // 20261018 ZJH 绿 / 黄 / 红 / 蜂鸣
+            {QCoreApplication::translate("AsmCreate", "绿"), tower.nGreen}, {QCoreApplication::translate("AsmCreate", "黄"), tower.nYellow},
+            {QCoreApplication::translate("AsmCreate", "红"), tower.nRed}, {QCoreApplication::translate("AsmCreate", "蜂鸣"), tower.nBuzzer}};
+        for (const auto& pr : vecTower) add(&mapOut, tower.strDevice, pr.second, QCoreApplication::translate("AsmCreate", "塔灯（%1）").arg(pr.first), false);   // 20261018 ZJH 逐根记写者
+    }
+    // 20261018 ZJH ③ 普通工位：结果输出线（写）、IO 触发线（读）。装配工位自己的工位触发设成 IO 已在装配期另拒
+    for (const vision::StationDef& st : sol.stations) {
+        if (!st.strOutputDevice.isEmpty()) {   // 20261018 ZJH 出结果信号
+            add(&mapOut, st.strOutputDevice, st.nOkLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 OK 输出").arg(st.strName), false);
+            add(&mapOut, st.strOutputDevice, st.nNgLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 NG 输出").arg(st.strName), false);
+        }
+        if (st.trigger == vision::TriggerMode::Io) {   // 20261018 ZJH IO 沿触发
+            add(&mapIn, st.strIoDevice, st.nIoLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 IO 触发").arg(st.strName), false);
+        }
+    }
+    // 20261018 ZJH 核：一根线上有两个以上占用、且其中至少一个是数字 I/O 的——撞，点名设备、线号与两方（按键排序，报哪一处不随哈希顺序变）
+    const auto check = [pErr, &chSep](const QHash<QString, QVector<Claim>>& map, bool bOutput) {
+        QStringList lstKeys = map.keys();   // 20261018 ZJH 全部线
+        lstKeys.sort();                     // 20261018 ZJH 固定顺序
+        for (const QString& strKey : lstKeys) {
+            const QVector<Claim>& vec = map.value(strKey);   // 20261018 ZJH 这根线上的占用
+            if (vec.size() < 2) continue;                     // 20261018 ZJH 只有一方：不撞
+            int nIo = -1;                                     // 20261018 ZJH 数字 I/O 那一方
+            for (int i = 0; i < vec.size() && nIo < 0; ++i) {
+                if (vec.at(i).bIo) nIo = i;                    // 20261018 ZJH 找到
+            }
+            if (nIo < 0) continue;                            // 20261018 ZJH 不涉及数字 I/O：照旧不管
+            const int nOther = nIo == 0 ? 1 : 0;              // 20261018 ZJH 另一方
+            const QStringList lstPart = strKey.split(chSep);  // 20261018 ZJH 设备名、线号
+            const QString strWhy = bOutput
+                ? QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输出线 %2 同时给了「%3」与「%4」：一根输出线只能有一个写者")
+                : QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输入线 %2 同时给了「%3」与「%4」：数字 I/O 的动作线只能有一个读者");
+            return fail(pErr, strWhy.arg(lstPart.value(0), lstPart.value(1), vec.at(nIo).strWho, vec.at(nOther).strWho));
+        }
+        return true;   // 20261018 ZJH 这一类线没有撞的
+    };
+    return check(mapOut, true) && check(mapIn, false);   // 20261018 ZJH 输出线、输入线都不撞
 }
 
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bool bRobotStage, bool bHasMotionDevices) {

@@ -285,8 +285,8 @@ TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 眼在手上可用（Q4、
     QString strWhy;
     CHECK_FALSE(m.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));   // 20261011 ZJH 方案里没有通道
     CHECK(strWhy.contains(QStringLiteral("通道")));
-    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QString(), &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("Q13")));
+    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QString(), &strWhy));   // 20261018 ZJH Q13e-T5 翻锚点：方案里没有 IO 设备（不再写「Q13 提供」）
+    CHECK(strWhy.contains(QStringLiteral("IO 设备")));
     CHECK(m.triggerId() == QStringLiteral("manual"));
     // 20261011 ZJH 有通道的方案：PLC 触发与运动都能选，写进草稿；换回手动 / 仿真关掉
     AsmWizardModel p;
@@ -1357,4 +1357,187 @@ TEST_CASE("Q11b-T4 wizard model: the motion plugin needs a motion device of the 
     m.setMotionDevices({QStringLiteral("M1")});                            // 20261014 ZJH M2 从方案里没了
     CHECK_FALSE(m.canAdvance(1, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("M2")));
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13e-T5 向导的数字 I/O（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R11）
+// =====================================================================================
+TEST_CASE("Q13e-T5 wizard model: digital I/O needs an IO device; picking it fills the default lines and action; the line row is checked; switching away keeps the lines in memory") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    CHECK(choiceIn(m.triggerChoices(), QStringLiteral("io")).bAvailable);
+    QString strWhy;
+    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO9"), &strWhy));   // 20261018 ZJH 方案里没有这台
+    CHECK(strWhy.contains(QStringLiteral("IO9")));
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.triggerId() == QStringLiteral("io"));
+    {
+        const AsmIoDef& io = m.def().io;
+        CHECK(io.bEnabled);
+        CHECK(io.strDevice == QStringLiteral("IO1"));
+        REQUIRE(io.vecActions.size() == 1);
+        CHECK(io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));   // 20261018 ZJH 引导对位有闭环段：全流程
+        CHECK(io.vecActions[0].nLine == 0);
+        CHECK(io.nBusy == 1);   // 20261018 ZJH 缺省输出 1 / 2 / 3 / 4 = 忙 / 完成 / OK / NG（输入输出不同号）
+        CHECK(io.nDone == 2);
+        CHECK(io.nOk == 3);
+        CHECK(io.nNg == 4);
+        CHECK(io.nError == -1);
+        CHECK_FALSE(m.def().plc.bEnabled);
+        CHECK_FALSE(m.def().robotReq.bEnabled);
+    }
+    // 20261018 ZJH 一行线号：计算在输入 6，忙 7、完成 8、OK 不接、NG 9
+    REQUIRE(m.setIoLines(6, static_cast<int>(AsmAction::Compute), 7, 8, -1, 9, &strWhy));
+    CHECK(m.def().io.vecActions[0].nLine == 6);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    CHECK(m.def().io.nBusy == 7);
+    CHECK(m.def().io.nOk == -1);
+    // 20261018 ZJH 被拒的各条
+    CHECK_FALSE(m.setIoLines(-1, 3, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输入线")));
+    CHECK_FALSE(m.setIoLines(6, kAsmCmdRecordGrip, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("动作码 9")));
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 7, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出线 7")));
+    CHECK_FALSE(m.setIoLines(6, 3, -1, -1, 1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("至少要接一根")));
+    CHECK_FALSE(m.setIoLines(6, 3, -2, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("-2")));
+    CHECK(m.def().io.vecActions[0].nLine == 6);   // 20261018 ZJH 拒了草稿不动
+    // 20261018 ZJH 知道这台卡 8 路输出：NG 9 超出
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 8}});
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 8")));
+    REQUIRE(m.setIoLines(6, 3, 7, 5, -1, 4, &strWhy));
+    // 20261018 ZJH 换走：数字 I/O 关；换回来线号还在
+    REQUIRE(m.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK_FALSE(m.def().io.bEnabled);
+    CHECK(m.triggerId() == QStringLiteral("manual"));
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.vecActions[0].nLine == 6);
+    CHECK(m.def().io.nDone == 5);
+    // 20261018 ZJH 触发来源不是数字 I/O 时一行拒
+    REQUIRE(m.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 5, -1, 4, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("数字 I/O")));
+}
+
+TEST_CASE("Q13e-T5 wizard model: the I/O action follows the template and sections; an action still available is kept; the catalog greys what the sections lack") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+    // 20261018 ZJH 关了闭环：全流程发不了 → 计算
+    m.setLoop(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("5")).bAvailable);
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("5")).strWhyNot.isEmpty());
+    CHECK_FALSE(m.setIoLines(0, static_cast<int>(AsmAction::Full), 1, 2, 3, 4, &strWhy));   // 20261018 ZJH 选不了
+    CHECK_FALSE(strWhy.isEmpty());
+    // 20261018 ZJH 加回闭环：计算仍能发，留着（不自作主张换回全流程）
+    m.setLoop(true);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    // 20261018 ZJH 只拾取：计算发不了 → 拾取
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Pick));
+    CHECK(choiceIn(m.ioActionChoices(), QStringLiteral("8")).bAvailable);
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("3")).bAvailable);
+    // 20261018 ZJH 换到 PLC 命令字：数字 I/O 关（一个来源）
+    AsmWizardModel p;
+    p.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});
+    p.setIoDevices({QStringLiteral("IO1")});
+    REQUIRE(p.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(p.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    CHECK_FALSE(p.def().io.bEnabled);
+    CHECK(p.def().plc.bEnabled);
+    CHECK(p.triggerId() == QStringLiteral("plc"));
+}
+
+// 20261018 ZJH Q13e 评审修正（review-a / review-b）：缺省线号按已知路数、第 1 步核设备与路数、输入路数、与别的动作线撞号、选机器人请求关数字 I/O、工段跟着动作
+TEST_CASE("Q13e review wizard model: defaults fit a small device, step 1 checks the device and line counts, input counts are checked, extra action lines and the robot request interact") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 4}});   // 20261018 ZJH 4 路输出：0–3
+    m.setIoInputCounts({{QStringLiteral("IO1"), 4}});    // 20261018 ZJH 4 路输入：0–3
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.nNg == -1);                         // 20261018 ZJH A-I6：缺省 4 超出路数：不接
+    CHECK(m.def().io.nOk == 3);
+    CHECK(m.canAdvance(1, &strWhy));
+    // 20261018 ZJH B-M9 / M3：输入线、输出线正好等于路数被拒
+    CHECK_FALSE(m.setIoLines(4, 5, 1, 2, 3, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 4")));
+    CHECK_FALSE(m.setIoLines(0, 5, 1, 2, 4, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 4")));
+    // 20261018 ZJH A-I6：方案里读回的草稿越界（别处改过）、设备不在了——第 1 步走不下去并点名
+    qa::AssemblyDef d = m.def();
+    d.io.nNg = 7;
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("7")));
+    d.io.nNg = -1;
+    d.io.strDevice = QStringLiteral("IO9");
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("IO9")));
+    // 20261018 ZJH M2：方案里第二根动作线在 2，第一根改到 2 被拒
+    d.io.strDevice = QStringLiteral("IO1");
+    d.io.vecActions = {qa::AsmIoAction{5, 0}, qa::AsmIoAction{6, 2}};
+    m.setDef(d);
+    CHECK_FALSE(m.setIoLines(2, 5, 1, -1, 3, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("io.actions")));
+    // 20261018 ZJH M1：选机器人请求关数字 I/O
+    AsmWizardModel p;
+    p.reset({}, {QStringLiteral("相机1")}, {});
+    p.setTextChannels({QStringLiteral("arm1")});
+    p.setIoDevices({QStringLiteral("IO1")});
+    REQUIRE(p.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(p.setTrigger(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK_FALSE(p.def().io.bEnabled);
+    CHECK(p.triggerId() == QStringLiteral("robot"));
+}
+
+TEST_CASE("Q13e review wizard model: an action chosen for the recheck or the pick section moves to the default when that section is turned off (M5)") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(m.setIoLines(0, static_cast<int>(AsmAction::Recheck), 1, 2, 3, 4, &strWhy));
+    m.setRecheck(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+    m.setPick(true);
+    REQUIRE(m.setIoLines(0, static_cast<int>(AsmAction::Pick), 1, 2, 3, 4, &strWhy));
+    m.setPick(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+}
+
+// 20261018 ZJH Q13e 变异 M6b / M7b / M7d：只有 1 路输出的卡上缺省「完成」放在输出 0；第 1 步核方案里多的动作线超输入路数、握手线正好等于输出路数
+TEST_CASE("Q13e review wizard model: on a one-output device the default done goes to output 0; step 1 refuses an extra action line beyond the inputs and an output equal to the count") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 1}});   // 20261018 ZJH 只有输出 0
+    m.setIoInputCounts({{QStringLiteral("IO1"), 4}});    // 20261018 ZJH 输入 0–3
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.nBusy == -1);
+    CHECK(m.def().io.nDone == 0);   // 20261018 ZJH 忙、OK、NG 都超出路数不接：完成放在 0（PLC 总得知道做完了）
+    CHECK(m.def().io.nOk == -1);
+    CHECK(m.def().io.nNg == -1);
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    // 20261018 ZJH 换成 4 路输出：方案里读回的 NG 正好在 4（= 路数）——第 1 步拒并点名
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 4}});
+    qa::AssemblyDef d = m.def();
+    d.io.nBusy = 1;
+    d.io.nDone = 2;
+    d.io.nNg = 4;
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出线 4")));
+    // 20261018 ZJH 方案里多的那根动作线在输入 4（= 路数）——第 1 步拒并点名
+    d.io.nNg = -1;
+    d.io.vecActions = {qa::AsmIoAction{5, 0}, qa::AsmIoAction{6, 4}};
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输入线 4")));
 }

@@ -1390,3 +1390,145 @@ TEST_CASE("Q11b-T3 motion axis claims across stations: the same device axis in t
     b.motion.strDevice = QStringLiteral("M8");
     CHECK(asmCheckMotionAxisClaims({{QStringLiteral("装配1"), a}, {QStringLiteral("装配2"), b}}, &strErr));
 }
+
+// 20261018 ZJH Q13e-T4 数字 I/O 触发（方案 io 段；设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R8、R10）
+TEST_CASE("Q13e-T4 assembly def: io is written only when enabled and round-trips; one external trigger per station; device, period, action codes, lines and outputs are checked; wrong types are named") {
+    AssemblyDef d = twoPointDef();   // 20261018 ZJH 合法位置表
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("io")));   // 20261018 ZJH 关着不写（老方案存一次不多一个键）
+    d.io.bEnabled = true;
+    d.io.strDevice = QStringLiteral("IO1");
+    d.io.nPollMs = 7;
+    d.io.vecActions = {AsmIoAction{5, 0}, AsmIoAction{3, 4}};
+    d.io.nBusy = 1;
+    d.io.nDone = 2;
+    d.io.nOk = 3;
+    d.io.nNg = 4;
+    REQUIRE(why(d).isEmpty());
+    const QJsonObject o = d.toJson();
+    REQUIRE(o.contains(QStringLiteral("io")));
+    const QJsonObject oIo = o.value(QStringLiteral("io")).toObject();
+    CHECK(oIo.size() == 5);   // 20261018 ZJH 开着就全写：enabled / device / pollMs / actions / outputs
+    CHECK(oIo.value(QStringLiteral("outputs")).toObject().size() == 5);
+    CHECK(oIo.value(QStringLiteral("outputs")).toObject().value(QStringLiteral("error")).toInt() == -1);   // 20261018 ZJH 不接的也写（现场照着接线）
+    {
+        AssemblyDef r;   // 20261018 ZJH 读回开着的 → 关掉 → 存：io 键不能从 extra 原样写回，否则下次读又开了
+        QString strReadErr;
+        REQUIRE(AssemblyDef::fromJson(o, &r, &strReadErr));
+        CHECK_FALSE(r.extra.contains(QStringLiteral("io")));
+        r.io.bEnabled = false;
+        CHECK_FALSE(r.toJson().contains(QStringLiteral("io")));
+    }
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE(AssemblyDef::fromJson(o, &back, &strErr));
+    CHECK(back.io == d.io);
+    // 20261018 ZJH 三种外部触发只能开一种（设计 R10）
+    AssemblyDef e = d;
+    e.plc.bEnabled = true;
+    e.plc.strChannel = QStringLiteral("PLC1");
+    CHECK(why(e).contains(QStringLiteral("三种外部触发只能开一种")));
+    e = d;
+    e.robotReq.bEnabled = true;
+    e.robotReq.strChannel = QStringLiteral("arm2");
+    CHECK(why(e).contains(QStringLiteral("三种外部触发只能开一种")));
+    // 20261018 ZJH 设备、周期、动作表
+    e = d;
+    e.io.strDevice = QStringLiteral(" ");
+    CHECK(why(e).contains(QStringLiteral("IO 设备")));
+    e = d;
+    e.io.nPollMs = 0;
+    CHECK(why(e).contains(QStringLiteral("轮询周期 0")));
+    e.io.nPollMs = 1001;
+    CHECK(why(e).contains(QStringLiteral("轮询周期 1001")));
+    e = d;
+    e.io.vecActions.clear();
+    CHECK(why(e).contains(QStringLiteral("一个动作都没接")));
+    e = d;
+    e.io.vecActions[1].nAction = kAsmCmdRecordGrip;   // 20261018 ZJH 9 = 记抓取位：不是主干动作
+    CHECK(why(e).contains(QStringLiteral("动作码 9")));
+    e.io.vecActions[1].nAction = 0;   // 20261018 ZJH 0 = 无
+    CHECK(why(e).contains(QStringLiteral("动作码 0")));
+    e = d;
+    e.io.vecActions[1].nLine = -1;
+    CHECK(why(e).contains(QStringLiteral("输入线 -1")));
+    e.io.vecActions[1].nLine = 0;   // 20261018 ZJH 与第一条同一根
+    CHECK(why(e).contains(QStringLiteral("输入线 0 接了两个动作")));
+    // 20261018 ZJH 握手输出：不小于 -1、不重、忙与完成至少一根
+    e = d;
+    e.io.nOk = -2;
+    CHECK(why(e).contains(QStringLiteral("-2")));
+    e = d;
+    e.io.nNg = 3;   // 20261018 ZJH 与 OK 同一根
+    CHECK(why(e).contains(QStringLiteral("输出线 3")));
+    e = d;
+    e.io.nBusy = -1;
+    e.io.nDone = -1;
+    CHECK(why(e).contains(QStringLiteral("至少要接一根")));
+    e.io.nDone = 2;   // 20261018 ZJH 只接完成也行
+    CHECK(why(e).isEmpty());
+    // 20261018 ZJH 类型不对点名完整路径
+    QJsonObject bad = o;
+    bad.insert(QStringLiteral("io"), QJsonObject{{QStringLiteral("enabled"), QStringLiteral("yes")}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io.enabled")));
+    bad.insert(QStringLiteral("io"), QJsonObject{{QStringLiteral("actions"), 5}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io.actions")));
+    bad.insert(QStringLiteral("io"), QJsonObject{{QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("action"), 5}}, 7}}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io.actions[1]")));
+    bad.insert(QStringLiteral("io"), QJsonObject{{QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("line"), 1.5}}}}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io.actions[0].line")));
+    bad.insert(QStringLiteral("io"), QJsonObject{{QStringLiteral("outputs"), QJsonObject{{QStringLiteral("busy"), QStringLiteral("x")}}}});
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io.outputs.busy")));
+    bad.insert(QStringLiteral("io"), 5);
+    CHECK_FALSE(AssemblyDef::fromJson(bad, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("io")));
+}
+
+// 20261018 ZJH Q13e 评审修正：io 周期的边（D3）、各键名的报错路径（D5）、同一份定义里 io 握手线与相机同步线撞线（A-M4）
+TEST_CASE("Q13e review assembly def: io pollMs edges, wrong-type paths for every io key, and an io output on the camera sync line is refused") {
+    AssemblyDef d = twoPointDef();
+    d.io.bEnabled = true;
+    d.io.strDevice = QStringLiteral("IO1");
+    d.io.vecActions = {AsmIoAction{5, 0}};
+    d.io.nBusy = 1;
+    d.io.nDone = 2;
+    for (const int n : {1, 1000}) {
+        d.io.nPollMs = n;
+        CHECK(why(d).isEmpty());
+    }
+    d.io.nPollMs = 10;
+    const QJsonObject o = d.toJson();
+    AssemblyDef back;
+    QString strErr;
+    const auto badIo = [&](const QJsonObject& oIo) {
+        QJsonObject bad = o;
+        bad.insert(QStringLiteral("io"), oIo);
+        return !AssemblyDef::fromJson(bad, &back, &strErr);
+    };
+    CHECK(badIo(QJsonObject{{QStringLiteral("device"), 3}}));
+    CHECK(strErr.contains(QStringLiteral("io.device")));
+    CHECK(badIo(QJsonObject{{QStringLiteral("pollMs"), 2.5}}));
+    CHECK(strErr.contains(QStringLiteral("io.pollMs")));
+    CHECK(badIo(QJsonObject{{QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("action"), QStringLiteral("x")}}}}}));
+    CHECK(strErr.contains(QStringLiteral("io.actions[0].action")));
+    for (const char* sz : {"done", "ok", "ng", "error"}) {
+        CAPTURE(sz);
+        CHECK(badIo(QJsonObject{{QStringLiteral("outputs"), QJsonObject{{QString::fromLatin1(sz), QStringLiteral("x")}}}}));
+        CHECK(strErr.contains(QStringLiteral("io.outputs.%1").arg(QString::fromLatin1(sz))));
+    }
+    // 20261018 ZJH 同一台设备上：相机同步线不能也是数字 I/O 的握手线
+    AssemblyDef s = d;
+    s.sync.bIo = true;
+    s.sync.strDevice = QStringLiteral("IO1");
+    s.sync.nLine = 2;
+    CHECK(why(s).contains(QStringLiteral("输出线 2")));
+    s.sync.nLine = 6;
+    CHECK(why(s).isEmpty());
+    s.sync.strDevice = QStringLiteral("IO2");   // 20261018 ZJH 别的设备上同号：不撞
+    s.sync.nLine = 2;
+    CHECK(why(s).isEmpty());
+}

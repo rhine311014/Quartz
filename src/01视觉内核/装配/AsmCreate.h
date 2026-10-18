@@ -54,8 +54,10 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole);
 QString asmTemplateText(const AssemblyDef& def);
 QVector<AsmChoice> asmPlatformChoices();                       // 运控平台
 QVector<AsmChoice> asmMountChoices();                          // 安装方式
-// 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道
-QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = false);
+// 触发来源（PLC 要有字读写通道）；20261012 ZJH Q9a-T4 机器人请求要有文本通道；20261018 ZJH Q13e-T5 数字 I/O 要方案里有 IO 设备
+QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels = false, bool bHasIoDevices = false);
+// 20261018 ZJH Q13e-T5 向导启用数字 I/O 时第一根动作线的缺省动作：有闭环段 = 全流程；没有（贴装 / 闭环关了）= 计算；只拾取 = 拾取
+int asmIoDefaultAction(const AssemblyDef& def);
 // 20261013 ZJH Q10a-T6 相机同步的选项（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：soft 软触发并行总能选；
 // io IO 硬触发同步要方案里有 IO 设备（没有就灰并说去设备窗口 IO 页加一台）
 QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices);
@@ -71,5 +73,10 @@ QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels = f
 // 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处（裁定 Q9a-R5 推广到跨工位）——各装配工位（工位名, 定义）的机械手运动输出、
 // 机器人请求用到的文本通道两两不同。一问一答发前要丢旧、对端主动来的行要被取走，两个用处共用一条就互相抢。重复了返回 false 并点名两个用处
 bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+
+// 20261018 ZJH Q13e 评审 B-I4 / A-M4（设计 §7 R10）：同一台方案 IO 设备上——数字 I/O 的握手输出线只许一个写者（不能与别的装配工位的握手线 / 相机同步线、
+// 塔灯、普通工位的结果输出线同一根）；数字 I/O 的动作输入线只许一个读者（不能与别的装配工位的动作线、普通工位的 IO 触发线同一根）。
+// 不涉及数字 I/O 的共用（普通工位之间、塔灯与结果线之间）照旧不管——那是老方案里就有的写法。撞了返回 false 并点名设备、线号与双方
+bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
 
 }   // namespace quartz::assembly

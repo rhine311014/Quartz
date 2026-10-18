@@ -434,3 +434,29 @@ TEST_CASE("source rule Q13b: main resolves the boot recipe in order, falls back 
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::warningRaised, &alarmCenter")));
     CHECK(strSrc.contains(QStringLiteral("quartz::vision::isBootFallback(solution)")));
 }
+
+// 20261018 ZJH Q13e 评审 P2：组合根的 IO 控制线接线没有用例跑得到，靠源码核——换型预检与装配前都核 IO 冲突、报警台账接上、
+// 开机前起（受控时开机不自动运行）、退出顺序（运行时 shutdown → IO 控制线停 → 产线控制块停：控制块停可能等通道超时数秒，Ready 不能还亮着）
+TEST_CASE("source rule Q13e: main checks the IO conflict in the recipe precheck and before assembly, wires the alarms, starts before boot and stops the IO line before the control block") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK(strSrc.contains(QStringLiteral("lineIo.checkIoConflict(next.io")));   // 20261018 ZJH 换型预检
+    CHECK(strSrc.contains(QStringLiteral("lineDeps.fnIoCheck")));               // 20261018 ZJH 装配前（开机、换型、重装）
+    CHECK(strSrc.contains(QStringLiteral("lineIo.checkIoConflict(io")));
+    CHECK(strSrc.contains(QStringLiteral("LineIoService::commandFailed, &alarmCenter")));
+    CHECK(strSrc.contains(QStringLiteral("LineIoService::linkLost, &alarmCenter")));
+    const qsizetype nStart = strSrc.indexOf(QStringLiteral("lineIo.start("));    // 20261018 ZJH 起 IO 控制线
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));      // 20261018 ZJH 开机
+    REQUIRE(nStart >= 0);
+    REQUIRE(nBoot >= 0);
+    CHECK(nStart < nBoot);
+    const qsizetype nShutdown = strSrc.indexOf(QStringLiteral("lineRt.shutdown()"));
+    const qsizetype nIoStop = strSrc.indexOf(QStringLiteral("lineIo.stop()"));
+    const qsizetype nCtlStop = strSrc.indexOf(QStringLiteral("lineCtl.stop()"));
+    REQUIRE(nShutdown >= 0);
+    REQUIRE(nIoStop >= 0);
+    REQUIRE(nCtlStop >= 0);
+    CHECK(nShutdown < nIoStop);
+    CHECK(nIoStop < nCtlStop);
+}

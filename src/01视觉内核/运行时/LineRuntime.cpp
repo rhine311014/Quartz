@@ -29,6 +29,13 @@ QString errorTo(const QString& strWhy) {
     return QStringLiteral("出错：") + strWhy;   // i18n: skip
 }
 
+// 20261018 ZJH Q13e-T1：受控来源 → 位（只认 PLC / IO；别的来源回 0 = 不是控制方）
+quint8 remoteBitOf(LineSource eSource) {
+    if (eSource == LineSource::Plc) return 0x01;   // 20261018 ZJH 产线控制块
+    if (eSource == LineSource::Io) return 0x02;    // 20261018 ZJH IO 控制线
+    return 0;                                      // 20261018 ZJH 别的来源：不算
+}
+
 }   // namespace
 
 // 20261015 ZJH 生命周期动作的忙标记：构造置忙并发 stateChanged（界面灰、控制块推「忙」位）；析构清忙但**不发**——
@@ -168,11 +175,16 @@ quint16 LineRuntime::statusBits() const {
 // 写入权限（设计 §5）
 // ---------------------------------------------------------------------------
 
-void LineRuntime::setRemoteControlled(bool bOn) {
-    if (m_bRemote == bOn) return;   // 20261015 ZJH 没变
-    m_bRemote = bOn;                // 20261015 ZJH 受不受 PLC 控制
-    // 20261015 ZJH 控制块停用了：接管随之结束（没有 PLC 可交还，本机直接控制）
-    if (!bOn && m_bTakenOver) {
+// 20261018 ZJH Q13e-T1：按来源置 / 撤受控的那一份（见头文件）；一份都不剩时接管随之结束
+void LineRuntime::setRemoteControlled(LineSource eSource, bool bOn) {
+    const quint8 nBit = remoteBitOf(eSource);   // 20261018 ZJH Q13e-T1：这一份的位
+    if (nBit == 0) return;                      // 20261018 ZJH 只认 PLC / IO
+    const quint8 nMask = bOn ? quint8(m_nRemoteMask | nBit) : quint8(m_nRemoteMask & ~nBit);   // 20261018 ZJH 只动自己那一份
+    if (nMask == m_nRemoteMask) return;   // 20261015 ZJH 没变
+    m_nRemoteMask = nMask;                // 20261018 ZJH 记下此刻的受控来源
+    // 20261015 ZJH 控制块停用了：接管随之结束（没有 PLC 可交还，本机直接控制）。
+    // Q13e-T1：要一份都不剩才结束——PLC 控制块停了、IO 控制线还在，接管照旧（原来一停就把整条线的受控与接管都撤了）
+    if (m_nRemoteMask == 0 && m_bTakenOver) {
         m_bTakenOver = false;
         m_strTakenBy.clear();
         m_eOrigin = TakeOverOrigin::Manual;
@@ -180,10 +192,26 @@ void LineRuntime::setRemoteControlled(bool bOn) {
     emit stateChanged();   // 20261015 ZJH 控制方变了
 }
 
+// 20261018 ZJH Q13e-T1：这一份受控在不在
+bool LineRuntime::remoteControlledBy(LineSource eSource) const {
+    const quint8 nBit = remoteBitOf(eSource);           // 20261018 ZJH Q13e-T1：这一份的位
+    return nBit != 0 && (m_nRemoteMask & nBit) != 0;    // 20261018 ZJH 只认 PLC / IO，且这一份在
+}
+
+// 20261018 ZJH Q13e-T1：此刻受谁控制的说法（界面与审计里原来写死的「PLC」按它写）
+QString LineRuntime::remoteSourcesText() const {
+    const bool bPlc = (m_nRemoteMask & remoteBitOf(LineSource::Plc)) != 0;   // 20261018 ZJH Q13e-T1：产线控制块那一份在
+    const bool bIo = (m_nRemoteMask & remoteBitOf(LineSource::Io)) != 0;     // 20261018 ZJH IO 控制线那一份在
+    if (bPlc && bIo) return QStringLiteral("PLC + IO");   // 20261018 ZJH 两份都在（信号源名，不翻译；i18n: skip）
+    if (bPlc) return QStringLiteral("PLC");               // 20261018 ZJH 只有控制块（i18n: skip）
+    if (bIo) return QStringLiteral("IO");                 // 20261018 ZJH 只有 IO 线（i18n: skip）
+    return QString();                                       // 20261018 ZJH 不受控
+}
+
 bool LineRuntime::uiMayControl(QString* pWhy) const {
-    // 20261015 ZJH 受 PLC 控制且没接管：界面不能管生命周期
-    if (m_bRemote && !m_bTakenOver) {
-        if (pWhy) *pWhy = tr("产线由 PLC 控制：接管后才能在本机操作");
+    // 20261015 ZJH 受 PLC 控制且没接管：界面不能管生命周期（Q13e-T1：受控方按此刻的来源写）
+    if (remoteControlled() && !m_bTakenOver) {
+        if (pWhy) *pWhy = tr("产线由 %1 控制：接管后才能在本机操作").arg(remoteSourcesText());   // 20261018 ZJH 原因里写此刻的控制方
         return false;
     }
     return true;   // 20261015 ZJH 不受控，或已接管
@@ -191,8 +219,8 @@ bool LineRuntime::uiMayControl(QString* pWhy) const {
 
 bool LineRuntime::takeOver(const QString& strUser, TakeOverOrigin eOrigin, QString* pWhy) {
     // 20261015 ZJH 不受控就没有「接管」这回事
-    if (!m_bRemote) {
-        if (pWhy) *pWhy = tr("没有启用产线控制块：本机直接控制，不需要接管");
+    if (!remoteControlled()) {
+        if (pWhy) *pWhy = tr("没有启用产线控制块或 IO 控制线：本机直接控制，不需要接管");   // 20261018 ZJH Q13e-T1：两种控制方都没有
         return false;
     }
     if (m_bTakenOver) return true;   // 20261015 ZJH 已接管：不改接管人与来源
@@ -204,8 +232,8 @@ bool LineRuntime::takeOver(const QString& strUser, TakeOverOrigin eOrigin, QStri
     m_bTakenOver = true;      // 20261015 ZJH 接管
     m_strTakenBy = strUser;   // 20261015 ZJH 谁
     m_eOrigin = eOrigin;      // 20261015 ZJH 从哪来
-    // 20261015 ZJH 审计：从 PLC 到接管人
-    audit(LineCaller{LineSource::Ui, strUser}, QStringLiteral("接管产线"), QStringLiteral("PLC"), strUser);   // i18n: skip
+    // 20261015 ZJH 审计：从 PLC 到接管人（Q13e-T1：从此刻的控制方——PLC / IO / PLC + IO）
+    audit(LineCaller{LineSource::Ui, strUser}, QStringLiteral("接管产线"), remoteSourcesText(), strUser);   // i18n: skip
     QZ_LOGI("产线", QStringLiteral("界面接管产线：%1").arg(strUser));
     emit stateChanged();   // 20261015 ZJH 控制方变了
     return true;
@@ -217,10 +245,10 @@ void LineRuntime::release(ReleaseReason eWhy) {
     m_bTakenOver = false;
     m_strTakenBy.clear();
     m_eOrigin = TakeOverOrigin::Manual;
-    // 20261015 ZJH 审计：从接管人交还给 PLC，写明原因
+    // 20261015 ZJH 审计：从接管人交还给 PLC，写明原因（Q13e-T1：交还给此刻的控制方）
     audit(LineCaller{LineSource::Ui, strBy}, QStringLiteral("交还控制"), strBy,
-          QStringLiteral("PLC（%1）").arg(releaseReasonName(eWhy)));   // i18n: skip
-    QZ_LOGI("产线", QStringLiteral("交还 PLC 控制（%1）").arg(releaseReasonName(eWhy)));
+          QStringLiteral("%1（%2）").arg(remoteSourcesText(), releaseReasonName(eWhy)));   // i18n: skip
+    QZ_LOGI("产线", QStringLiteral("交还 %1 控制（%2）").arg(remoteSourcesText(), releaseReasonName(eWhy)));   // 20261018 ZJH 日志写明交还给哪一方、为什么
     emit stateChanged();   // 20261015 ZJH 控制方变了
 }
 
@@ -232,7 +260,8 @@ bool LineRuntime::accessAllows(const LineCaller& caller, LineResult* pRes) const
     // 20261015 ZJH PLC / IO 来的：界面接管着就不执行
     if (caller.eSource == LineSource::Plc || caller.eSource == LineSource::Io) {
         if (m_bTakenOver) {
-            *pRes = LineResult{false, linecode::kFrontendAccess, tr("界面已接管（%1）：PLC 命令不执行").arg(m_strTakenBy)};
+            // 20261018 ZJH Q13e-T1：说清是哪一方的命令（PLC / IO）
+            *pRes = LineResult{false, linecode::kFrontendAccess, tr("界面已接管（%1）：%2 命令不执行").arg(m_strTakenBy, lineActorOf(LineCaller{caller.eSource, QString()}))};
             return false;
         }
         return true;
@@ -775,7 +804,8 @@ void LineRuntime::doPrepare(const LineCaller& caller, const LineArgs& args, cons
     if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0 && !m_pRecipeMgr->recipeDir().isEmpty()) m_pRecipeMgr->rescan(m_pRecipeMgr->recipeDir());
     if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0) return refuse(linecode::kRecipeUnknown, tr("方案库里没有 %1 号配方").arg(nNo));   // 20261015 ZJH 重扫之后仍没有：0x2201
     // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份用的是临时号（不写进文件、下次扫描可能变）——PLC 不能按它换
-    if (!m_pRecipeMgr->plcRecipeNoUsable(nNo)) return refuse(linecode::kRecipeUnknown, tr("%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号").arg(nNo));
+    // 20261018 ZJH Q13e-T1：PLC / IO 都只按号换，说法跟着来源
+    if (!m_pRecipeMgr->plcRecipeNoUsable(nNo)) return refuse(linecode::kRecipeUnknown, tr("%1 号是撞号配方的临时号，%2 不能按它换：先在配方管理里处理撞号").arg(nNo).arg(lineActorOf(LineCaller{caller.eSource, QString()})));
     const AuditActorScope actor(lineActorOf(caller));   // 20261015 ZJH 换型管理器记的审计（切换方案 / 换型失败）也记在这条命令的执行者头上
     if (nNo == m_pRecipeMgr->currentRecipeNo()) {   // 20261015 ZJH 就是当前这一份
         // 20261015 ZJH 就是当前这一份：已经装好（就绪）→ 成功、不重装（照 MERLIC：早已准备好）
@@ -830,7 +860,8 @@ void LineRuntime::doPrepare(const LineCaller& caller, const LineArgs& args, cons
     }
     audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), errorTo(strErr));   // 20261015 ZJH 审计：没成，写明原因
     // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：没进出错态的失败（原配方照旧 / 已回滚）本机也要看得到——进报警台账（警告）；进了出错态的已由 errorRaised 报过
-    if (m_eState != LineState::Error) emit warningRaised(tr("PLC 准备 %1 号配方没成：%2").arg(nNo).arg(strErr));
+    // 20261018 ZJH Q13e-T1：PLC / IO 都会发准备配方，告警写明是谁
+    if (m_eState != LineState::Error) emit warningRaised(tr("%1 准备 %2 号配方没成：%3").arg(lineActorOf(LineCaller{caller.eSource, QString()})).arg(nNo).arg(strErr));
     if (fnDone) fnDone(LineResult{false, nCode, strErr});   // 20261015 ZJH 回给下命令的一方
 }
 
@@ -858,8 +889,9 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
     const LineCaller caller{LineSource::Boot, QString()};   // 20261015 ZJH 记在「系统」头上
     // 20261015 ZJH Q13a 评审疑点 Q2：受 PLC 控制时开机停在就绪、等 PLC 下启动（照 MERLIC：RTE 开机准备好配方停在 Ready）——
     // 不然 PLC 开机第一条「启动」会收 0x2402（已经在跑）。「启动后自动运行」设置只管本机直接控制的现场
-    if (bAutoStart && m_bRemote) {
-        QZ_LOGI("产线", QStringLiteral("受 PLC 控制：开机不自动运行（等 PLC 的启动命令）"));
+    // 20261018 ZJH Q13e-T1：IO 控制线同理（只用 IO 线的现场用「启动」输入或单次运行起线）
+    if (bAutoStart && remoteControlled()) {
+        QZ_LOGI("产线", QStringLiteral("受 %1 控制：开机不自动运行（等 %1 的启动命令）").arg(remoteSourcesText()));   // 20261018 ZJH 日志写明此刻的控制方
         bAutoStart = false;
     }
     setState(LineState::Preoperational);                   // 20261015 ZJH 启动中
@@ -925,8 +957,10 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     // 改动已在方案里：记成欠装（只在启动前补，不自己补——那就又绕过了 PLC），复位或下一次启动时按它装配
     if ((effCaller.eSource == LineSource::Ui || effCaller.eSource == LineSource::Reassemble) && !uiMayControl(nullptr)) {
         owe(effCaller, ePolicy, bStartAlign, false);
-        QZ_LOGW("产线", QStringLiteral("产线受 PLC 控制、界面没接管：重装不做，记成欠装（复位或下一次启动时按方案装配）"));
-        if (pErr) *pErr = tr("产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配");
+        // 20261018 ZJH 日志写明此刻的控制方（PLC / IO / PLC + IO）
+        QZ_LOGW("产线", QStringLiteral("产线受 %1 控制、界面没接管：重装不做，记成欠装（复位或下一次启动时按方案装配）").arg(remoteSourcesText()));
+        // 20261018 ZJH Q13e-T1：控制方按此刻的来源写
+        if (pErr) *pErr = tr("产线由 %1 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 %1 复位 / 启动时按它装配").arg(remoteSourcesText());
         return false;
     }
     // 20261015 ZJH Q13d：单次运行中不重装（会把这一单打断）——记成欠装，这一单做完补（同优雅停止在等时）

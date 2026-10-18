@@ -119,3 +119,51 @@ TEST_CASE("Q13b review B-M17: an unprepared Initialized line reads 未装配（�
     CHECK(v.strText != QStringLiteral("未装配（已卸载）"));
     CHECK_FALSE(v.strTooltip.contains(QStringLiteral("配方已卸载")));
 }
+
+// 20261018 ZJH Q13e-T1：后缀、tooltip、按钮提示写此刻的控制方；IO 控制线断着写「IO 未连接」；IO 配置坏了同控制块
+TEST_CASE("Q13e-T1 line view: the remote suffix and tooltip name the controlling sources; an IO line that lost its device says so") {
+    LineViewInput in;
+    in.eState = LineState::Ready;
+    in.bRemote = true;
+    in.strRemoteBy = QStringLiteral("IO");
+    LineViewState v = lineViewOf(in);
+    CHECK(v.strSuffix == QStringLiteral("IO"));
+    CHECK(v.strTooltip.contains(QStringLiteral("控制：IO——")));
+    CHECK(v.strButtonTip.contains(QStringLiteral("产线由 IO 控制")));
+    CHECK_FALSE(v.bButtonEnabled);
+    // 20261018 ZJH 两份都在
+    in.strRemoteBy = QStringLiteral("PLC + IO");
+    CHECK(lineViewOf(in).strSuffix == QStringLiteral("PLC + IO"));
+    // 20261018 ZJH IO 控制线读写断着：顶栏直接看得出
+    in.strIoSummary = QStringLiteral("IO 控制线：Fake / sim");
+    in.bIoLinkOk = false;
+    in.strIoLinkError = QStringLiteral("read failed");
+    v = lineViewOf(in);
+    CHECK(v.strSuffix == QStringLiteral("IO 未连接"));
+    CHECK(v.strTooltip.contains(QStringLiteral("IO 控制线：Fake / sim · 未连接（read failed）")));
+    // 20261018 ZJH 通着：只写控制方
+    in.bIoLinkOk = true;
+    v = lineViewOf(in);
+    CHECK(v.strSuffix == QStringLiteral("PLC + IO"));
+    CHECK(v.strTooltip.contains(QStringLiteral("IO 控制线：Fake / sim · 已连接")));
+    // 20261018 ZJH 控制块与 IO 线都断着：先说 PLC（它的命令带错误码，断了影响更大）
+    in.strCtlSummary = QStringLiteral("PLC 字块：plc · 基址 1000");
+    in.bCtlLinkOk = false;
+    in.bIoLinkOk = false;
+    CHECK(lineViewOf(in).strSuffix == QStringLiteral("PLC 未连接"));
+    // 20261018 ZJH 接管：tooltip 写交还给谁
+    in.bTakenOver = true;
+    in.strTakenBy = QStringLiteral("eng");
+    v = lineViewOf(in);
+    CHECK(v.strSuffix == QStringLiteral("接管"));
+    CHECK(v.strTooltip.contains(QStringLiteral("「交还 PLC + IO」")));
+    // 20261018 ZJH 不受控、IO 配置坏了：后缀「控制配置有误」、tooltip 写原因
+    LineViewInput in2;
+    in2.eState = LineState::Ready;
+    in2.strIoProblem = QStringLiteral("line 9 out of range");
+    v = lineViewOf(in2);
+    CHECK(v.strSuffix == QStringLiteral("控制配置有误"));
+    CHECK(v.strTooltip.contains(QStringLiteral("IO 控制线没启用：line 9 out of range")));
+    CHECK(v.strTooltip.contains(QStringLiteral("控制：本机")));
+    CHECK(v.bButtonEnabled);   // 20261018 ZJH 没启用成 = 本机直接控制
+}

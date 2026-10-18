@@ -18,6 +18,9 @@ add_library(quartz_runtime STATIC
     # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区：按每类型预留个数排、编码结果、解码迭代参数（纯函数）
     LineControlLayout.h
     LineControlLayout.cpp
+    # 20261018 ZJH Q13e-T2 IO 控制线：PLC 经数字 I/O 线控制产线（照 MERLIC 数字 I/O 插件：单次运行电平、准备配方号位；多给复位、启停）
+    LineIoControl.h
+    LineIoControl.cpp
 )
 # 20261015 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

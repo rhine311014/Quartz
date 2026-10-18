@@ -1,5 +1,25 @@
 # 开发记录
 
+## [2026-10-18]
+
+### 22:27 - Q13e 变异、闸门与本地提交
+- **修改文件**: `src/01视觉内核/运行时/LineIoControl.{h,cpp}`（只给用例的 statusForTest）, 用例 `TestLineIoControl` / `TestLineIoService` / `TestAsmTrigger` / `TestAsmIoAssembler` / `TestAsmWizardModel`, `docs/superpowers/specs/2026-10-18-quartz-q13e-rulings.md`, `docs/superpowers/plans/2026-10-18-q13e-io-control.md`, `docs/reference/line-io.md`, `docs/adr/0031-machine-level-io-control-line-and-assembly-io-trigger.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 117 条（评审员 B 清单的 ✗ 项、评审修正新代码、✓ 抽样）：第一批 112 红、存活 4、超时 1；补用例三条（读失败那拍不凭旧电平出命令、失败回调当钩子钉住「先收在途再取状态」、同一个监听器停了再起第一拍清掉上一单的 OK）、K9 换不崩的写法后合计 116 红，1 条（拆工位钩子里 quiesce 监听器那一行，窗口毫秒级造不出）写成取舍；开跑前另按清单预判补了 6 条用例。参考文档与 ADR 的 IO 线占用口径改成与实现一致（只核涉及数字 I/O 的共用）。闸门：全目标干净重建 0 / 0；全量两遍 3922 / 3922（10 跳过）；i18n 已译 8289 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。本地提交，不推送
+- **关联功能**: Q13e 数字 I/O 控制线与装配工位 IO 触发；下一步 Q13f 主从统一启停
+
+### 20:44 - Q13e 整分支评审修正
+- **修改文件**: `src/01视觉内核/运行时/LineIoControl.{h,cpp}`, `src/10应用/LineIoService.{h,cpp}`, `src/01视觉内核/装配/AsmIoListener.{h,cpp}`, `src/01视觉内核/装配/AssemblyDef.cpp`, `src/01视觉内核/装配/AsmCreate.{h,cpp}`, `src/10应用/AssemblyAssembler.cpp`, `src/09界面/装配/AsmWizardModel.{h,cpp}`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.cpp`, `src/10应用/main.cpp`, `src/tests/MemIo.h`, 用例 `TestLineIoControl` / `TestLineIoService` / `TestLineRuntime` / `TestAsmTrigger` / `TestAsmDef` / `TestAsmIoAssembler` / `TestAsmCreate` / `TestAsmWizardModel` / `TestSourceRules`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-18-quartz-q13e-{io-control-design,rulings}.md`, `docs/adr/0031-machine-level-io-control-line-and-assembly-io-trigger.md`, `docs/reference/line-io.md`, `CONTEXT.md`
+- **修改类型**: 修改
+- **修改内容**: 两位评审员（A 正确性：严重 0 / 重要 6 / 次要 7；B 规格与用例：严重 0 / 重要 6 / 次要 13 / 变异推演约 90）全部修掉或写成取舍。控制线：Ready 两个方向的写序（落先写、升最后写）、定基准前不就绪、输入久读不到才落 Ready、拉低期加去抖并保底一拍、作业号变了算新的一单、已在目标状态的停止 / 启动连续当做成；服务：启动代次（停过之后排着的命令回拒）、时间参数要整数、换算抽成纯函数 lineIoStatusOf；装配监听器：在跑那一单的完成先收先写、第一拍先清握手输出、拆工位窗口里交出的一单当场中止；IO 线占用核对 asmCheckIoLineClaims（同一台设备上数字 I/O 的握手线只许一个写者、动作线只许一个读者，含塔灯、相机同步线与普通工位的线）；向导缺省线按已知路数、第 1 步核设备与输入输出路数、输入路数钩子；退出顺序 IO 线先于控制块。相关 11 个文件 308 / 308；i18n 已译 8289 / 未译 0
+- **关联功能**: Q13e 数字 I/O 控制线与装配工位 IO 触发（设计 R1–R12，ADR 0031）
+
+### 19:53 - Q13e 数字 I/O 控制线与装配工位 IO 触发
+- **修改文件**: `src/01视觉内核/运行时/LineIoControl.{h,cpp}`（新增）, `src/10应用/LineIoService.{h,cpp}`（新增）, `src/01视觉内核/装配/AsmIoListener.{h,cpp}`（新增）, `src/tests/MemIo.h`（新增）, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/09界面/运行画面/LineStateView.{h,cpp}`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/LineControlService.cpp`, `src/10应用/LineSteps.{h,cpp}`, `src/10应用/main.cpp`, `src/01视觉内核/装配/AssemblyDef.{h,cpp}`, `src/01视觉内核/装配/AsmTypes.{h,cpp}`, `src/01视觉内核/装配/AsmPlcPoller.cpp`, `src/01视觉内核/装配/AsmCreate.{h,cpp}`, `src/10应用/AssemblyAssembler.{h,cpp}`, `src/09界面/装配/AsmWizard{Model,Page}.{h,cpp}`, `src/09界面/装配/AsmWizardHooks.h`, 各段 `CMakeLists.txt`, 用例 `TestLineIoControl` / `TestLineIoService` / `TestAsmIoAssembler`（新增）及 `TestLineRuntime` / `TestLineStateView` / `TestLineSteps` / `TestAsmDef` / `TestAsmTrigger` / `TestAsmCreate` / `TestAsmWizardModel` / `TestAsmUi` / `TestSourceRules`, `docs/reference/line-io.md`（新增）, `docs/adr/0031-machine-level-io-control-line-and-assembly-io-trigger.md`（新增）, 设计 / 计划 / 取舍, `CONTEXT.md`, `README.md`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13e T1–T6（对标 MERLIC 26.03 数字 I/O 插件）。机器级 IO 控制线（`config/line_io.json`，设备常驻、方案不能用同一台）：单次运行按电平、准备配方 / 复位 / 启停连续按上升沿，Ready / Error（出错态或上一条 IO 命令没做成）/ ResultState / OK / 结果线 / 忙 / 运行中；受控按来源合并（PLC / IO，撤完才结束接管）；装配工位数字 I/O 触发（照 PLC 命令字的四相握手、来源 IO、与 PLC 命令字 / 机器人请求三选一）；向导放开「数字 I/O」（第一根动作线带动作下拉）。全量 3888 / 3888（10 跳过）
+- **关联功能**: Q13e（主从统一启停拆到 Q13f）
+
 ## [2026-10-15]
 
 ### 23:20 - Q13d 单次运行与结果记录

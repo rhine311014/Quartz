@@ -155,7 +155,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         // Q13a 评审 B-M12 / A-M8：排在 enforceModeForRole 之前——它会把人踢回生产态，先按「回生产态」交还了，审计原因就成了错的
         if (m_pLine && m_pLine->takenOver() && !PermGuard::instance().can(Capability::TakeOverLine)) {
             m_pLine->release(vision::ReleaseReason::Logout);
-            m_pFooter->showHint(tr("已交还 PLC：换成了没有「接管产线」权限的身份"), 5000);
+            m_pFooter->showHint(tr("已交还 %1：换成了没有「接管产线」权限的身份").arg(m_pLine->remoteSourcesText()), 5000);   // 20261018 ZJH Q13e-T1：控制方按来源
         }
         applyRoleLayout();
         enforceModeForRole();
@@ -1899,7 +1899,7 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     // 20261015 ZJH Q13a-T5：回生产态 → 进调机时带出的接管自动交还（菜单里手动接管的不动，照 MERLIC 要显式交还）
     if (!bSetup && m_pLine && m_pLine->takenOver() && m_pLine->takeOverOrigin() == vision::TakeOverOrigin::Setup) {
         m_pLine->release(vision::ReleaseReason::LeaveSetup);
-        m_pFooter->showHint(tr("回到生产态：已交还 PLC 控制"), 5000);
+        m_pFooter->showHint(tr("回到生产态：已交还 %1 控制").arg(m_pLine->remoteSourcesText()), 5000);   // 20261018 ZJH Q13e-T1：控制方按来源
     }
     if (bSetup) closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：切调机态 → 现场改模板收起（模板制作页回到调机那一页的样子）
     if (!bSetup) notifyTemplatesChanged();   // 20261011 ZJH Q3 评审修正 R-1 保险：回生产态时按方案现算关注集与「改模板」按钮（调机态里改的不一定都经 onFlowChanged）
@@ -2287,6 +2287,7 @@ void RunWindow::refreshLineState() {
     in.strBusyLabel = m_pLine->busyLabel();
     in.strBusyWhat = m_pLine->busyWhat();
     in.bRemote = m_pLine->remoteControlled();
+    in.strRemoteBy = m_pLine->remoteSourcesText();   // 20261018 ZJH Q13e-T1：受谁控制（PLC / IO / PLC + IO）
     in.bTakenOver = m_pLine->takenOver();
     in.strTakenBy = m_pLine->takenOverBy();
     in.strLastError = m_pLine->lastError();
@@ -2297,6 +2298,10 @@ void RunWindow::refreshLineState() {
         in.bCtlLinkOk = ci.bLinkOk;
         in.strCtlLinkError = ci.strLinkError;
         in.strCtlProblem = ci.strProblem;
+        in.strIoSummary = ci.strIoSummary;       // 20261018 ZJH Q13e-T1：IO 控制线的设备与通断
+        in.bIoLinkOk = ci.bIoLinkOk;             // 20261018 ZJH IO 控制线最近一拍读写成没成
+        in.strIoLinkError = ci.strIoLinkError;   // 20261018 ZJH 最近一次读写失败的原文（tooltip 用）
+        in.strIoProblem = ci.strIoProblem;       // 20261018 ZJH 没启用成的原因（配置坏了 / 起不来）
     }
     m_pTopBar->setLineView(lineViewOf(in));
     // 20261015 ZJH Q13a 评审 B-I2：运行态转变时收拾面板——原来只在顶栏按钮的回调里做，PLC / 菜单 / 换型 / 重装发起的停与起都漏了
@@ -2358,10 +2363,10 @@ void RunWindow::onRunChipClicked() {
     QAction* pRelease = nullptr;   // 20261015 ZJH 交还 PLC
     if (m_pLine->remoteControlled()) {
         if (!m_pLine->takenOver()) {
-            pTake = menu.addAction(tr("接管产线（期间 PLC 的启停、复位命令不执行）"));
+            pTake = menu.addAction(tr("接管产线（期间 %1 的启停、复位命令不执行）").arg(m_pLine->remoteSourcesText()));   // 20261018 ZJH Q13e-T1：控制方按来源
             pTake->setEnabled(!m_pLine->busy());
         } else {
-            pRelease = menu.addAction(tr("交还 PLC（%1 接管中）").arg(m_pLine->takenOverBy()));
+            pRelease = menu.addAction(tr("交还 %1（%2 接管中）").arg(m_pLine->remoteSourcesText(), m_pLine->takenOverBy()));   // 20261018 ZJH Q13e-T1：控制方按来源
             // 20261015 ZJH Q13a 评审 B-C1：调机态里不给交还——交还之后人还在调机态，编辑器自动重装、标定、设备窗口还能停起 PLC 正控制的线
             if (AppMode::instance().mode() == AppMode::Mode::Setup) {
                 pRelease->setEnabled(false);
@@ -2398,7 +2403,8 @@ void RunWindow::onRunChipClicked() {
         }
         QString strErr;   // 20261015 ZJH 接不了的原因
         if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Manual, &strErr)) m_pFooter->showHint(strErr, 5000);
-        else m_pFooter->showHint(tr("已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」"), 6000);
+        // 20261018 ZJH 接管成了：提示里写明暂停的是哪一方（PLC / IO / PLC + IO）的命令、用完交还给谁
+        else m_pFooter->showHint(tr("已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」").arg(m_pLine->remoteSourcesText()), 6000);   // 20261018 ZJH Q13e-T1
     } else if (pChosen == pRelease) {
         // 20261015 ZJH 菜单开着时可能已进了调机态（键盘快捷）：再核一次
         if (AppMode::instance().mode() == AppMode::Mode::Setup) {
@@ -2406,7 +2412,7 @@ void RunWindow::onRunChipClicked() {
             return;
         }
         m_pLine->release(vision::ReleaseReason::Manual);
-        m_pFooter->showHint(tr("已交还 PLC 控制"), 4000);
+        m_pFooter->showHint(tr("已交还 %1 控制").arg(m_pLine->remoteSourcesText()), 4000);   // 20261018 ZJH Q13e-T1：控制方按来源
     } else if (pChosen == pRunOnce) {   // 20261015 ZJH 选了「运行一次」
         // 20261015 ZJH Q13d-T7：单次运行（结果到了自动回就绪；PLC 结果区、配方参数和结果页的值照常跟上）
         submitLineCommand(vision::LineCommand::StartSingleJob);   // 20261015 ZJH 以界面身份提交单次运行命令
@@ -2447,7 +2453,8 @@ bool RunWindow::takeOverLineForSetup(const QString& strWhat) {
     if (!m_pLine || !m_pLine->remoteControlled() || m_pLine->takenOver()) return true;
     // 20261015 ZJH 问一句（缺省「取消」）：接管会让 PLC 的启停、复位命令暂停执行，进调机的人要知道
     QMessageBox box(QMessageBox::Question, tr("接管产线"),
-                    tr("产线现在由 PLC 控制。%1要先接管产线：接管期间 PLC 的启停、复位命令不执行，回到生产态时自动交还。\n\n接管吗？").arg(strWhat),
+                    // 20261018 ZJH Q13e-T1：控制方按来源（多参数 arg 一次替换，工位名里的 % 不会被二次替换）
+                    tr("产线现在由 %1 控制。%2要先接管产线：接管期间 %1 的启停、复位命令不执行，回到生产态时自动交还。\n\n接管吗？").arg(m_pLine->remoteSourcesText(), strWhat),
                     QMessageBox::NoButton, this);
     QPushButton* pYes = box.addButton(tr("接管"), QMessageBox::AcceptRole);
     QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);

@@ -148,6 +148,11 @@ QString roleText(AsmRole eRole) {
     return QString::number(static_cast<int>(eRole));   // 20261010 ZJH 越界整数
 }
 
+bool asmIsNgError(AsmErr eErr) {   // 20261018 ZJH 见头文件（原在 AsmPlcPoller.cpp 里，Q2a 评审 I4 加了卡槽判 NG）
+    // 20261018 ZJH 返回真 = 工艺上不合格的四种（超限、闭环没收敛、复检超差、卡槽判 NG）；其余失败算出错
+    return eErr == AsmErr::OverRun || eErr == AsmErr::NotConverged || eErr == AsmErr::RecheckOutOfTol || eErr == AsmErr::SlotNg;
+}
+
 bool actionFromInt(int nValue, AsmAction* pOut) {
     // 20261010 ZJH 只认 1–5：0 是「无」、不是一个可以下发的动作；越界是 PLC 写错了。20261011 ZJH Q2a-T5 加 6 标定
     if (nValue < static_cast<int>(AsmAction::Target) || nValue > kAsmMaxAction) {   // 20261013 ZJH Q9c-T3 上限一处定

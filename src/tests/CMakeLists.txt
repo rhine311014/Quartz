@@ -547,6 +547,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/LineSteps.cpp
     # 20261015 ZJH Q13a-T4 产线控制服务（机器级配置 + 自建通道 + 控制块），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/LineControlService.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务（机器级配置 + 自开 IO 设备 + 控制线），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/LineIoService.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
     ${CMAKE_SOURCE_DIR}/src/10应用/AsmMachineWiring.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
@@ -879,6 +881,14 @@ add_executable(quartz_tests
     TestLineResults.cpp
     # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区（布局、结果编码逐字、迭代参数解码、字符串）
     TestLineControlLayout.cpp
+    # 20261018 ZJH Q13e-T2 IO 控制线（单次运行电平重复、Ready 拉低期、准备配方号位与号 0、出错锁存、沿与优先级、去抖、清零、写序、读写失败）
+    TestLineIoControl.cpp
+    # 20261018 ZJH Q13e-T4 装配工位数字 I/O 触发的组合根（设备不在 / 线号超路数拒、工位触发设成 IO 拒、经假 IO 回环端到端）
+    TestAsmIoAssembler.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务（配置各条、线号对路数、与方案同一台设备拒、端到端：运行时 + 汇集器 + 内存 IO）
+    TestLineIoService.cpp
+    # 20261018 ZJH Q13e-T2 用例专用的内存 IO 函数表（按设备名共享、直接设输入、不回环、注入失败、记写序）
+    MemIo.h
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列

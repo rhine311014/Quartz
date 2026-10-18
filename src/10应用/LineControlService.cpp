@@ -260,7 +260,7 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
         stop();
         return fail(pErr, strErr);
     }
-    m_pRuntime->setRemoteControlled(true);   // 20261015 ZJH 受 PLC 控制：界面启停换型要先接管
+    m_pRuntime->setRemoteControlled(vision::LineSource::Plc, true);   // 20261015 ZJH 受 PLC 控制：界面启停换型要先接管（Q13e：只报 PLC 那一份）
     m_cfg = cfg;                             // 20261015 ZJH 记下配置（核通道冲突用）
     m_downClock.invalidate();                // 20261015 ZJH 当通着算（开机连上之前那一下由 3 s 门槛吸收）
     m_bLostReported = false;
@@ -296,7 +296,8 @@ void LineControlService::stop() {
         m_pPool->stopAll();
         m_pPool.reset();
     }
-    if (bWasActive && m_pRuntime) m_pRuntime->setRemoteControlled(false);   // 20261015 ZJH 没有 PLC 了：本机直接控制
+    // 20261015 ZJH 没有 PLC 了：本机直接控制。Q13e-T1：只撤 PLC 那一份（IO 控制线还在就照旧受控、接管照旧）
+    if (bWasActive && m_pRuntime) m_pRuntime->setRemoteControlled(vision::LineSource::Plc, false);
     if (bWasActive) QZ_LOGI("产线控制", QStringLiteral("产线控制块已停"));
 }
 

@@ -39,6 +39,13 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案装配失败：%1").arg(strStepErr);
         return false;
     }
+    // 20261018 ZJH Q13e-T3（设计 R1）：方案的 IO 设备与 IO 控制线是同一台——不装、点名（两个句柄开同一张卡的行为取决于插件）。
+    // 开机、换型、重装都经这里
+    if (deps.fnIoCheck && !deps.fnIoCheck(solution.io, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("io conflict: %1").arg(strStepErr));   // 20261018 ZJH 日志点名冲突的设备
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案装配失败：%1").arg(strStepErr);   // 20261018 ZJH 原因交回调用方
+        return false;   // 20261018 ZJH 不装
+    }
     // 20261011 ZJH Q2a-T5 旧版本存的装配工位主干先升级（少了新段时装配器会拒装）：同名节点参数照留、方案置脏
     if (deps.pAsm) deps.pAsm->upgradeTrunks(&solution);
     // 20261010 ZJH Q1 装配：虚拟场景要在装配器开相机之前画好参考图与首帧（模拟相机打开时扫文件夹、粗定位实例化时读参考图）

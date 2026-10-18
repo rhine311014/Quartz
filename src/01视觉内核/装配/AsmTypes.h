@@ -119,6 +119,8 @@ QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬
 
 // 20261010 ZJH 整数 → 动作：只认 1–kAsmMaxAction（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 / 8）
 bool actionFromInt(int nValue, AsmAction* pOut);
+// 20261018 ZJH Q13e-T4 判 NG 的错误码（工艺上不合格：超限、没收敛、复检超差、卡槽判 NG）——PLC 命令字回 3、数字 I/O 写 NG 线共用一处；其余失败是出错
+bool asmIsNgError(AsmErr eErr);
 // 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
 bool sourceFromInt(int nValue, AsmSource* pOut);
 // 20261014 ZJH Q10b-T3 安装方式的 JSON 写法（装配定义与标定记录共用）：fixed / follow / followRot

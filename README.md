@@ -100,6 +100,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 
 产线控制块（PLC 远程启停、复位、停机，Q13a 起）：本机配置 `config/line_control.json`（不随配方走），没有这个文件就不启用、界面照常直接控制；启用后界面的启停、换型、进调机要先「接管产线」。字段、命令码、握手、错误码与和 MERLIC 的差异见 [`docs/reference/line-control-block.md`](docs/reference/line-control-block.md)。
 
+IO 控制线（PLC 经数字 I/O 线单次运行、准备配方、复位、启停，Q13e 起）：本机配置 `config/line_io.json`，没有这个文件就不启用；设备由 Quartz 自己开、全程常驻，方案的 `io.devices` 不能再用同一台。可与产线控制块同时启用。信号、时序、Ready / Error 的口径与和 MERLIC 数字 I/O 插件的差异，以及装配工位的数字 I/O 触发（向导「触发来源」选「数字 I/O」），见 [`docs/reference/line-io.md`](docs/reference/line-io.md)。
+
 缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。
 
 生成本机 FFT 优化数据：`build\Debug\quartz.exe --optimize-fft=宽x高[,宽x高] [--root <目录>]`，逐个图幅跑 `optimize_rft_speed`（每个图幅几秒），写进 `<root>/config/halcon_fft_optimization.dat` 后退出（0 = 成功；1 = 参数错或生成失败）。之后每次启动自动读，表面纹理节点的 FFT 模式在大图上快 16–20%。每台机器生成一次，换机器或升级 HALCON 后重新生成。部署前必读 [`docs/部署红线-HALCON.md`](docs/部署红线-HALCON.md)（加密狗机器必须装 CodeMeter Runtime、任何 HALCON 线程不许实时优先级、授权到期提示等）；29 门讲义精读的结论与落地情况见 [`docs/HALCON讲义精读汇总-2026-09-29.md`](docs/HALCON讲义精读汇总-2026-09-29.md)。
