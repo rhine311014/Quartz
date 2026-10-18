@@ -99,5 +99,8 @@ bool lineSetIterParams(const LineStepDeps& deps, const QVector<vision::LineIterP
 double iterRealValue(float f);
 // 重算结果区清单交给汇集器（核对有问题的不进，经 fnWarn 点名）；没接汇集器什么都不做
 void lineRefreshResultLayout(const LineStepDeps& deps);
+// 20261019 ZJH Q13f 评审 B-I5：【从机侧】主机经链路发来的控制动作 → 本机产线命令（组合根的 setControl 回调用；原来写在 main 里，没有用例）。
+// Start = 连续运行、Stop = 优雅停止；SwitchProduct 与别的一律拒（*pWhy 是回给主机的应答，走网络、照旧中文）
+bool slaveControlCommand(const QString& strAction, vision::LineCommand* pCmd, QString* pWhy);
 
 }   // namespace quartz::app

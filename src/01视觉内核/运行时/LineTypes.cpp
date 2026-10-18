@@ -37,6 +37,19 @@ quint16 lineStatusBits(LineState eState, bool bBusy, bool bTakenOver) {
     return nBits;   // 20261015 ZJH 交回
 }
 
+// 20261018 ZJH Q13f-T4：状态位字 → 一个词（见头文件）
+QString lineBitsWord(quint16 nBits) {
+    if (nBits & linebits::kError) return QCoreApplication::translate("LineTypes", "出错");            // 20261018 ZJH 出错态
+    if (nBits & linebits::kTakenOver) return QCoreApplication::translate("LineTypes", "已接管");      // 20261018 ZJH 界面接管着（那台机本机在操作）
+    if (nBits & linebits::kHalted) return QCoreApplication::translate("LineTypes", "停机");           // 20261018 ZJH 停机（要复位）
+    if (nBits & linebits::kInitialized) return QCoreApplication::translate("LineTypes", "未装配");   // 20261018 ZJH 没有可运行的工位 / 已卸载
+    if (nBits & linebits::kPreop) return QCoreApplication::translate("LineTypes", "启动中");          // 20261018 ZJH 开机 / 复位途中
+    if (nBits & linebits::kBusy) return QCoreApplication::translate("LineTypes", "忙");               // 20261018 ZJH 生命周期动作进行中
+    if (nBits & linebits::kRunning) return QCoreApplication::translate("LineTypes", "运行中");        // 20261018 ZJH 连续或单次运行
+    if (nBits & linebits::kReady) return QCoreApplication::translate("LineTypes", "就绪");            // 20261018 ZJH 停着、能起
+    return QCoreApplication::translate("LineTypes", "状态未知");                                       // 20261018 ZJH 一位都没有（不该出现）
+}
+
 QString lineStateName(LineState eState) {
     // 20261015 ZJH 审计与日志用的中文原文（i18n: skip）
     switch (eState) {

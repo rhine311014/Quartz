@@ -460,3 +460,97 @@ TEST_CASE("source rule Q13e: main checks the IO conflict in the recipe precheck 
     CHECK(nShutdown < nIoStop);
     CHECK(nIoStop < nCtlStop);
 }
+
+// 20261018 ZJH Q13f-T3（设计 R3 / R4）：组合根的从机接线没有用例跑得到，靠源码核——开机之前置受主机控制（开机不自动运行、等主机发启动）、
+// 主机的 Control 投到运行时（来源 Link）、产线状态一变写进心跳快照
+TEST_CASE("source rule Q13f: main makes a slave controlled by the master before boot, posts the master's control to the runtime and pushes the line status") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    const qsizetype nRemote = strSrc.indexOf(QStringLiteral("if (bIsSlave) lineRt.setRemoteControlled(quartz::vision::LineSource::Link, true)"));
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));
+    const qsizetype nBootErr = strSrc.indexOf(QStringLiteral("lineRt.bootIntoError("));
+    REQUIRE(nRemote >= 0);
+    REQUIRE(nBoot >= 0);
+    REQUIRE(nBootErr >= 0);
+    CHECK(nRemote < nBoot);      // 20261018 ZJH 开机之前（不然开机就自动运行了）
+    CHECK(nRemote < nBootErr);
+    CHECK(strSrc.contains(QStringLiteral("linkAsm.setControl(")));
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::LineCaller{quartz::vision::LineSource::Link, QString()}, quartz::vision::LineArgs{}")));
+    // 20261019 ZJH Q13f 评审 A-M3：状态码报不含接管的那一份
+    CHECK(strSrc.contains(QStringLiteral("linkAsm.setLineStatus(quartz::vision::lineStateCode(lineRt.state(), false), lineRt.statusBits()")));
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::stateChanged, &lineRt, pushLineStatus")));
+    // 20261019 ZJH Q13f 评审 B-I5：Control 回调——映射走 slaveControlCommand（有用例）、投递到界面线程再交运行时（链路线程绝不直接调 submit）
+    const qsizetype nCtl = strSrc.indexOf(QStringLiteral("linkAsm.setControl("));
+    const qsizetype nCtlEnd = strSrc.indexOf(QStringLiteral("const auto pushLineStatus"), nCtl);
+    REQUIRE(nCtl >= 0);
+    REQUIRE(nCtlEnd > nCtl);
+    const QString strCtl = strSrc.mid(nCtl, nCtlEnd - nCtl);   // 20261019 ZJH 回调那一段
+    CHECK(strCtl.contains(QStringLiteral("quartz::app::slaveControlCommand(strAction, &eCmd, pErr)")));
+    const qsizetype nPost = strCtl.indexOf(QStringLiteral("QMetaObject::invokeMethod(&lineRt"));
+    const qsizetype nSubmit = strCtl.indexOf(QStringLiteral("lineRt.submit(eCmd"));
+    REQUIRE(nPost >= 0);
+    REQUIRE(nSubmit >= 0);
+    CHECK(nPost < nSubmit);   // 20261019 ZJH submit 在投递的那个 lambda 里
+    CHECK(strCtl.contains(QStringLiteral("Qt::QueuedConnection")));
+    // 20261019 ZJH Q13f 评审 A-M6 / B-M4：受主机控制跟着装上的方案的角色走（状态一变对一次）
+    CHECK(strSrc.contains(QStringLiteral("lineRt.setRemoteControlled(quartz::vision::LineSource::Link, linkAsm.role() == quartz::link::LinkRole::Slave)")));
+}
+
+// 20261018 ZJH Q13f-T4（设计 R6 / R8）：主机退出时停链路之前给从机发 Stop；tick 定时器无条件建
+TEST_CASE("source rule Q13f: main sends Stop to the slaves before stopping the links on exit, and always runs the link tick timer") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    const qsizetype nSend = strSrc.indexOf(QStringLiteral("linkAsm.sendControlToSlaves("));
+    const qsizetype nStop = strSrc.indexOf(QStringLiteral("linkAsm.stop()"));
+    REQUIRE(nSend >= 0);
+    REQUIRE(nStop >= 0);
+    CHECK(nSend < nStop);
+    const qsizetype nTimer = strSrc.indexOf(QStringLiteral("QObject::connect(&aggregateTimer"));
+    REQUIRE(nTimer >= 0);
+    CHECK_FALSE(strSrc.mid(qMax<qsizetype>(0, nTimer - 200), 200).contains(QStringLiteral("isActive")));   // 20261018 ZJH 不再包在 isActive 里
+    // 20261019 ZJH Q13f 评审 B-I5：start 本身也不许带条件（原来只扫 connect 之前 200 个字，`if (...) aggregateTimer.start(100);` 照不出）
+    const qsizetype nDecl = strSrc.indexOf(QStringLiteral("QTimer aggregateTimer;"));
+    const qsizetype nTimerStart = strSrc.indexOf(QStringLiteral("aggregateTimer.start(100);"));
+    REQUIRE(nDecl >= 0);
+    REQUIRE(nTimerStart > nDecl);
+    CHECK_FALSE(strSrc.mid(nDecl, nTimerStart - nDecl).contains(QStringLiteral("if (")));
+    // 20261019 ZJH Q13f 评审 B-I5：退出时发的是 Stop（字符串在 codeNoStrings 里被抹成空格——这一句按留字符串的那一份核）
+    QFile f2(srcRoot() + QStringLiteral("/10应用/main.cpp"));
+    REQUIRE(f2.open(QIODevice::ReadOnly));
+    const QString strKeep = lex(QString::fromUtf8(f2.readAll())).codeKeepStrings;   // 20261019 ZJH 注释换成空格、字符串照留
+    const qsizetype nStopSend = strKeep.indexOf(QStringLiteral("linkAsm.sendControlToSlaves(QStringLiteral(\"Stop\"), 300);"));
+    const qsizetype nLinkStop = strKeep.indexOf(QStringLiteral("linkAsm.stop()"));
+    REQUIRE(nStopSend >= 0);
+    REQUIRE(nLinkStop >= 0);
+    CHECK(nStopSend < nLinkStop);
+}
+
+// 20261019 ZJH Q13f 评审 A-M4 / B-M3：无头主机的 tick 也对账带起从机——两处退出都要先给从机发 Stop 再停链路
+TEST_CASE("source rule Q13f: the headless runner sends Stop to the slaves before stopping the links at both exits") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/HeadlessRunner.cpp"));
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeKeepStrings;   // 20261019 ZJH 注释换成空格、字符串照留
+    const QRegularExpression re(QStringLiteral(R"re(linkAsm\.sendControlToSlaves\(QStringLiteral\("Stop"\), 300\);\s*linkAsm\.stop\(\);)re"));
+    int nPairs = 0;   // 20261019 ZJH 「发 Stop 紧跟停链路」出现几处
+    QRegularExpressionMatchIterator it = re.globalMatch(strSrc);
+    while (it.hasNext()) {
+        it.next();
+        ++nPairs;
+    }
+    CHECK(nPairs == 2);
+}
+
+// 20261018 ZJH Q13f-T5（设计 R9）：主机侧从机出错 / 停机进报警台账、运行画面与产线步骤接上从机产线状态
+TEST_CASE("source rule Q13f: the slave line status reaches the alarm list, the run window and the line steps") {
+    const auto codeOf = [](const QString& strRel) {
+        QFile f(srcRoot() + strRel);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        return lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码
+    };
+    CHECK(codeOf(QStringLiteral("/10应用/main.cpp")).contains(QStringLiteral("LinkBridge::slaveLineChanged, &alarmCenter")));
+    CHECK(codeOf(QStringLiteral("/10应用/main.cpp")).contains(QStringLiteral("alarms.raiseOnChange(strLink, bKnown, nBits)")));   // 20261019 ZJH Q13f 评审 B-I5：去重走 SlaveLineAlarms（有用例）
+    CHECK(codeOf(QStringLiteral("/09界面/运行画面/RunWindow.cpp")).contains(QStringLiteral("LinkBridge::slaveLineChanged, m_pLinkStrip, &LinkStatusStrip::setSlaveLine")));
+    CHECK(codeOf(QStringLiteral("/10应用/LineSteps.cpp")).contains(QStringLiteral("deps.pLink->setSlaveLineFn(")));
+}

@@ -22,6 +22,7 @@
 #include "PluginHost.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QElapsedTimer>   // 20261018 ZJH Q13f-T4：对账限频的用例计时
 #include <QTcpServer>
 #include <QThread>
 #include <atomic>
@@ -513,6 +514,7 @@ struct AlignRig {
     std::atomic<int> nVerdicts{0};
     quartz::link::PartVerdict verdict;
     QMutex mutexVerdict;
+    quint64 nFirstPartKey = 0;   // 20261019 ZJH Q13f 评审：第一份判定的件号（受 mutexVerdict 护；verdict 会被后面的判定盖掉）
     // 20261015 ZJH Q13a：从机收下推来的流程就记一笔（在从机链路线程上调——写入目标同样声明在 LinkAssembler 之前）
     bool bSlaveAcceptsFlows = false;   // 20261015 ZJH 真 = 从机接了「收到推送之后怎么办」
     std::atomic<int> nFlowsApplied{0};  // 20261015 ZJH 收下了几次
@@ -579,6 +581,7 @@ struct AlignRig {
         linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
             QMutexLocker l(&mutexVerdict);
             verdict = v;
+            if (nVerdicts.load() == 0) nFirstPartKey = v.nPartKey;   // 20261019 ZJH Q13f 评审：记下第一份
             ++nVerdicts;
         });
         REQUIRE(linkMaster.start(&strErr));
@@ -586,6 +589,7 @@ struct AlignRig {
 
     // 20260914 ZJH 替组合根喂节拍（生产上是无头主循环 / 界面定时器）。
     // 首次件号对齐就是在 tick 里认出「链路刚上线」发出去的
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：件号基准改在收心跳的链路线程上立（从机开始出帧那一拍），tick 只还欠推的流程
     void pump() { linkMaster.tick(foundation::nowUs()); }
 
     void stop() {
@@ -610,6 +614,7 @@ TEST_CASE("接线 ⑩: 链路上线时自动对齐件号，从机的结果从此
     REQUIRE_MESSAGE(waitFor([pRemote] { return pRemote->isReady(); }), "主从没能握手上线");
 
     // 20260914 ZJH 上线之后 tick 会认出那个瞬间并发一次对齐。基准 = 主机当前件号 + 1 = 1
+    // 20261019 ZJH Q13f 评审：现在是上线后的第一拍心跳立（这个夹具的从机不报产线状态：照旧当「上线时就在跑」）
     REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
     CHECK(rig.linkMaster.partAligned(QStringLiteral("工位甲")));
 
@@ -1333,7 +1338,7 @@ TEST_CASE("Q13a link: a requested flow push goes out on the next online beat; an
         AlignRig rig;   // 20261015 ZJH 没登记：上线不推
         rig.bSlaveAcceptsFlows = true;
         rig.start();
-        REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }, 10000));   // 20261015 ZJH tick 认出了上线
+        REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }, 10000));   // 20261015 ZJH tick 认出了上线（20261019 ZJH Q13f 评审：基准改在第一拍心跳立，那时 tick 早已认出上线）
         for (int i = 0; i < 5; ++i) {
             rig.pump();
             QThread::msleep(50);
@@ -1393,4 +1398,506 @@ TEST_CASE("Q13b review A-I3: an owed flow push survives a release and a rebuild 
     REQUIRE(rig.linkMaster.start(&strErr));   // 20261015 ZJH 起线
     REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nFlowsApplied.load() >= 1; }, 10000), "欠推随重装丢了：上线那一拍没有推");
     rig.stop();
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13f-T3 从机链路随装配起（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R1、R2）
+// =====================================================================================
+TEST_CASE("Q13f-T3 link assembler: a slave whose line is stopped is reachable and takes a push; start opens the station gate, stopLine closes it and keeps the link") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const quint16 nPort = freePort();
+    Solution solSlave = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"从机",
+        "cameras":{"Sim1":{}},
+        "stations":[
+            {"name":"工位甲","executor":"local","cameras":["Sim1"],
+             "trigger":{"mode":"Software","timeoutMs":500},
+             "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"slave","listenPort":%1}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbSlave(registry());
+    QString strErr;
+    REQUIRE_MESSAGE(asmbSlave.build(solSlave, camTemplate(), &strErr), strErr.toStdString());
+    std::atomic<int> nPushed{0};   // 20261018 ZJH 从机收下了几次推送（声明在链路之前：链路线程停了它才死）
+    LinkAssembler linkSlave;
+    linkSlave.setFlowApply([&nPushed](const QString&, const QByteArray&, quint32, QString*) {
+        ++nPushed;
+        return true;
+    });
+    REQUIRE_MESSAGE(linkSlave.build(solSlave, asmbSlave, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(linkSlave.startEndpoint(&strErr), strErr.toStdString());   // 20261018 ZJH 产线停着：只起链路
+    CHECK(linkSlave.endpointRunning());
+    CHECK_FALSE(linkSlave.stationsOpen());   // 20261018 ZJH 门关着
+    Solution solMaster = solutionFrom(QStringLiteral(R"({
+        "version":1, "name":"主机",
+        "stations":[
+            {"name":"工位甲","executor":"slave:从机A","cameras":[],
+             "trigger":{"mode":"Software"},
+             "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+        ],
+        "link":{"role":"master","aggregateWindowMs":3000,
+                "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+    })").arg(nPort).toUtf8().constData());
+    SolutionAssembler asmbMaster(registry());
+    REQUIRE_MESSAGE(asmbMaster.build(solMaster, camTemplate(), &strErr), strErr.toStdString());
+    LinkAssembler linkMaster;
+    REQUIRE_MESSAGE(linkMaster.build(solMaster, asmbMaster, &strErr), strErr.toStdString());
+    REQUIRE(linkMaster.start(&strErr));
+    quartz::link::IStationExecutor* pRemote = linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE_MESSAGE(waitFor([pRemote] { return pRemote->isReady(); }), "停着的从机连不上");
+    // 20261018 ZJH 停着照样推得下流程
+    QStringList lstFailed;
+    CHECK(linkMaster.pushFlowToSlaves(solMaster, &lstFailed) == 1);
+    CHECK(waitFor([&nPushed] { return nPushed.load() == 1; }));
+    // 20261018 ZJH 起线开门；只停线关门、链路照旧（主机那头仍在线）
+    REQUIRE(linkSlave.start(&strErr));
+    CHECK(linkSlave.stationsOpen());
+    linkSlave.stopLine();
+    CHECK_FALSE(linkSlave.stationsOpen());
+    CHECK(linkSlave.endpointRunning());
+    QThread::msleep(100);
+    CHECK(pRemote->isReady());
+    linkMaster.stop();
+    linkSlave.stop();
+    CHECK_FALSE(linkSlave.endpointRunning());
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13f-T4 主机带从机起停（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R5–R7）
+// =====================================================================================
+namespace {
+
+// 20261018 ZJH 一对真回环 TCP 上的主从：从机停着（只起链路）、主机在跑；从机把收到的 Control 记下来（链路线程上调）
+struct CtlPair {
+    quint16                          nPort = 0;
+    std::atomic<int>                 nStart{0};    // 20261018 ZJH 从机收到几次 Start（声明在链路之前：链路线程停了它才死）
+    std::atomic<int>                 nStop{0};     // 20261018 ZJH 从机收到几次 Stop
+    std::atomic<int>                 nControlDelayMs{0};   // 20261019 ZJH Q13f 评审：从机收到控制后睡多久再应答（慢应答的用例置上）
+    std::unique_ptr<SolutionAssembler> pAsmSlave, pAsmMaster;
+    std::unique_ptr<LinkAssembler>   pSlave, pMaster;
+    Solution                         solSlave, solMaster;
+
+    // 20261019 ZJH Q13f 评审：nHeartbeatMs = 两边的心跳周期（重连用例要拉长，留出第一拍心跳之前的窗口）
+    explicit CtlPair(int nHeartbeatMs = 500) {
+        REQUIRE(HalconEngine::init(nullptr));
+        nPort = freePort();
+        solSlave = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"从机",
+            "cameras":{"Sim1":{}},
+            "stations":[
+                {"name":"工位甲","executor":"local","cameras":["Sim1"],
+                 "trigger":{"mode":"Software","timeoutMs":500},
+                 "queue":{"capacity":4,"policy":"DropOldest","maxAgeMs":500},
+                 "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+            ],
+            "link":{"role":"slave","listenPort":%1,"heartbeatMs":%2}
+        })").arg(nPort).arg(nHeartbeatMs).toUtf8().constData());
+        QString strErr;
+        pAsmSlave = std::make_unique<SolutionAssembler>(registry());
+        REQUIRE_MESSAGE(pAsmSlave->build(solSlave, camTemplate(), &strErr), strErr.toStdString());
+        pSlave = std::make_unique<LinkAssembler>();
+        pSlave->setControl([this](const QString& strAction, const QString&, QString*) {
+            const int nDelay = nControlDelayMs.load();   // 20261019 ZJH Q13f 评审：慢应答（从机链路线程上睡，应答跟着晚）
+            if (nDelay > 0) QThread::msleep(static_cast<unsigned long>(nDelay));
+            if (strAction == QStringLiteral("Start")) ++nStart;
+            else if (strAction == QStringLiteral("Stop")) ++nStop;
+            return true;
+        });
+        REQUIRE_MESSAGE(pSlave->build(solSlave, *pAsmSlave, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pSlave->startEndpoint(&strErr), strErr.toStdString());
+        solMaster = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"主机",
+            "stations":[
+                {"name":"工位甲","executor":"slave:从机A","cameras":[],
+                 "trigger":{"mode":"Software"},
+                 "flow":{"nodes":[{"name":"模板","type":"Template","params":{}}],"edges":[]}}
+            ],
+            "link":{"role":"master","aggregateWindowMs":3000,"heartbeatMs":%2,
+                    "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+        })").arg(nPort).arg(nHeartbeatMs).toUtf8().constData());
+        pAsmMaster = std::make_unique<SolutionAssembler>(registry());
+        REQUIRE_MESSAGE(pAsmMaster->build(solMaster, camTemplate(), &strErr), strErr.toStdString());
+        pMaster = std::make_unique<LinkAssembler>();
+        REQUIRE_MESSAGE(pMaster->build(solMaster, *pAsmMaster, &strErr), strErr.toStdString());
+    }
+    // 20261018 ZJH 先停主机、再停从机（链路线程先于回调目标停：析构体先于成员析构跑）
+    ~CtlPair() {
+        if (pMaster) pMaster->stop();
+        if (pSlave) pSlave->stop();
+    }
+    // 20261018 ZJH 替组合根喂节拍等一个条件
+    template <class Fn>
+    bool pumpFor(Fn fn, int nMaxMs) {
+        return waitFor([&] {
+            pMaster->tick(foundation::nowUs());
+            return fn();
+        }, nMaxMs);
+    }
+    // 20261018 ZJH 主机看到的这台从机状态位（不知道 = -1）
+    int slaveBits() const {
+        const auto map = pMaster->slaveLines();
+        const auto it = map.constFind(QStringLiteral("从机A"));
+        return (it == map.constEnd() || !it.value().bKnown) ? -1 : static_cast<int>(it.value().nBits);
+    }
+};
+
+}   // namespace
+
+TEST_CASE("Q13f-T4 link assembler: a running master starts a slave that reports ready, resends only after the retry interval, and leaves a taken-over or failed slave alone") {
+    CtlPair p;
+    p.pSlave->setLineStatus(40, vision::linebits::kReady, QString());   // 20261018 ZJH 从机就绪
+    p.pMaster->setStartRetryMs(400);
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));   // 20261018 ZJH 主机在跑
+    REQUIRE_MESSAGE(p.pumpFor([&p] { return p.nStart.load() >= 1; }, 5000), "从机报就绪、主机没发启动");
+    QElapsedTimer t;
+    t.start();
+    REQUIRE(p.pumpFor([&p] { return p.nStart.load() >= 2; }, 5000));   // 20261018 ZJH 从机一直报就绪：过了间隔再发
+    CHECK(t.elapsed() >= 300);
+    // 20261018 ZJH 从机本机接管：等主机看到之后不再发
+    p.pSlave->setLineStatus(264, vision::linebits::kTakenOver, QString());
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kTakenOver); }, 5000));
+    const int nAfterTake = p.nStart.load();
+    p.pumpFor([] { return false; }, 900);
+    CHECK(p.nStart.load() == nAfterTake);
+    // 20261018 ZJH 从机出错：同样不发
+    p.pSlave->setLineStatus(4, vision::linebits::kError, QStringLiteral("装不上"));
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kError); }, 5000));
+    p.pumpFor([] { return false; }, 900);
+    CHECK(p.nStart.load() == nAfterTake);
+    CHECK(p.pMaster->slaveLines().value(QStringLiteral("从机A")).strError == QStringLiteral("装不上"));
+}
+
+TEST_CASE("Q13f-T4 link assembler: a trigger to a slave that is not running continuously fails by name, to a continuously running or unknown one it is sent") {
+    CtlPair p;
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    quartz::link::IStationExecutor* pRemote = p.pMaster->executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    CHECK(pRemote->trigger(1, 0, &strErr));   // 20261018 ZJH 还不知道（从机没报过）：照发
+    p.pSlave->setLineStatus(40, vision::linebits::kReady, QString());   // 20261018 ZJH 停着（就绪）
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kReady); }, 5000));
+    CHECK_FALSE(pRemote->trigger(2, 0, &strErr));
+    CHECK(strErr.contains(QStringLiteral("从机A")));
+    CHECK(strErr.contains(QStringLiteral("没有在连续运行")));
+    p.pSlave->setLineStatus(136, vision::linebits::kRunning, QString());   // 20261018 ZJH 在跑
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kRunning); }, 5000));
+    CHECK(pRemote->trigger(3, 0, &strErr));
+    // 20261019 ZJH Q13f 评审 A-M3 / B-M1：单次运行（运行位同样是 1）不发——从机单次运行时工位门关着，发过去被拒、主机却计成功
+    p.pSlave->setLineStatus(72, vision::linebits::kRunning, QString());
+    REQUIRE(p.pumpFor([&p] { return p.pMaster->slaveLines().value(QStringLiteral("从机A")).nCode == 72; }, 5000));
+    CHECK_FALSE(pRemote->trigger(4, 0, &strErr));
+    CHECK(strErr.contains(QStringLiteral("单次运行")));
+    // 20261019 ZJH 接管着连续运行（状态码报不含接管的 136）：照发——从机工位门开着
+    p.pSlave->setLineStatus(136, vision::linebits::kRunning | vision::linebits::kTakenOver, QString());
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kRunning | vision::linebits::kTakenOver); }, 5000));
+    CHECK(pRemote->trigger(5, 0, &strErr));
+}
+
+TEST_CASE("Q13f-T4 link assembler: Stop sent to the online slaves gets there before the master stops its links; with no slave online nothing is sent") {
+    CtlPair p;
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    quartz::link::IStationExecutor* pRemote = p.pMaster->executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    // 20261018 ZJH 不是主机：什么都不发（20261019 ZJH Q13f 评审 B-I6：挪到链路在线时核——原来调用时从机已经离线，删了角色判断照样过）
+    QElapsedTimer t;
+    t.start();
+    CHECK(p.pSlave->sendControlToSlaves(QStringLiteral("Stop"), 300) == 0);
+    CHECK(t.elapsed() < 100);   // 20261019 ZJH 当场回（删了角色判断：从机会往主机发、白等 300 ms 的应答）
+    t.restart();
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 1);   // 20261019 ZJH 应答了一台
+    // 20261019 ZJH Q13f 评审 B-I6：返回时从机已经收下（当场核，不用 waitFor：只等队列不等应答的变异要靠 RST 抢先才红）；
+    // 等到应答就回、不等满时限（不记应答、序号差一都只是多等 300 ms，原来照不出）
+    CHECK(p.nStop.load() == 1);
+    CHECK(t.elapsed() < 250);
+    // 20261019 ZJH B 变异 #36：链路线程起着、从机掉线了——不发，也不白等
+    p.pSlave->stop();
+    REQUIRE(waitFor([&p] { return p.pMaster->linkStates().value(QStringLiteral("从机A")) != quartz::link::SessionState::Online; }));
+    t.restart();
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 0);
+    CHECK(t.elapsed() < 100);
+    p.pMaster->stop();
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 0);   // 20261018 ZJH 链路停了：一台都不在线
+}
+
+// =====================================================================================
+// 20261019 ZJH Q13f 评审修正（两份评审原文在执行台账目录 review-a.md / review-b.md，要点在取舍记录 §3）
+// =====================================================================================
+TEST_CASE("Q13f review link assembler: after Stop has gone out the master no longer starts a slave that reports ready, until it is started again") {
+    // 20261019 ZJH A-C1 / B-C2：主机优雅停止要等装配动作做完（最长 10 s），这期间链路还在、tick 照跑——原来从机停下报就绪就又被发 Start
+    CtlPair p;
+    p.pMaster->setStartRetryMs(200);
+    p.pSlave->setLineStatus(136, vision::linebits::kRunning, QString());   // 20261019 ZJH 从机在连续运行
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kRunning); }, 5000));
+    // 20261019 ZJH B 变异 #18：这一会话多发几条命令，把记着的应答序号推高（下面主机停 → 起之后，新会话 Stop 的序号比它小）
+    quartz::link::IStationExecutor* pRemote = p.pMaster->executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    for (int i = 0; i < 20; ++i) CHECK(pRemote->trigger(static_cast<quint64>(i + 1), 0, &strErr));   // 20261019 ZJH 从机门关着：逐条回拒，应答照回
+    REQUIRE(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 1);   // 20261019 ZJH 主机要离开运行：带从机停
+    CHECK(p.nStop.load() == 1);
+    p.pSlave->setLineStatus(40, vision::linebits::kReady, QString());   // 20261019 ZJH 从机停下、报就绪（主机还在等动作：链路在、tick 照跑）
+    REQUIRE(p.pumpFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kReady); }, 5000));
+    p.pumpFor([] { return false; }, 800);   // 20261019 ZJH 远超重试间隔
+    CHECK(p.nStart.load() == 0);            // 20261019 ZJH 没被拉起来
+    // 20261019 ZJH 主机重新起线：对账照常把就绪的从机带起来
+    p.pMaster->stop();
+    p.pMaster->setStartRetryMs(5000);       // 20261019 ZJH 下面紧跟着发 Stop：要落在「刚发过 Start」的窗口里
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(p.pumpFor([&p] { return p.nStart.load() >= 1; }, 5000));
+    // 20261019 ZJH B 变异 #18：主机停 → 起之后再发 Stop，返回时从机已经收下（应答与出站序号都按新会话算）——从机晚 200 ms 才回应答：
+    // 旧会话记着的应答序号没清零的话它比这一帧的序号大，主机一次都不等就回，那一刻从机还在睡、没收下
+    p.nControlDelayMs.store(200);
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 1);
+    CHECK(p.nStop.load() == 2);
+}
+
+TEST_CASE("Q13f review link assembler: Stop is not sent to a slave known to be stopped, unless a start went to it moments ago") {
+    // 20261019 ZJH B-M9：停着的从机每次都会记一条「产线没在运行」；对账刚发过 Start 的（心跳还没跟上）照发
+    CtlPair p;
+    p.pMaster->setStartRetryMs(5000);
+    p.pSlave->setLineStatus(40, vision::linebits::kReady, QString());   // 20261019 ZJH 停着（就绪）
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(waitFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kReady); }));   // 20261019 ZJH 不喂节拍（不对账）：只等心跳带上来
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 0);   // 20261019 ZJH 已知停着：不发
+    QThread::msleep(100);
+    CHECK(p.nStop.load() == 0);
+    p.pMaster->stop();
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(p.pumpFor([&p] { return p.nStart.load() >= 1; }, 5000));   // 20261019 ZJH 对账刚发过 Start
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 1);
+    CHECK(p.nStop.load() == 1);
+}
+
+TEST_CASE("Q13f review link assembler: a slave that does not acknowledge in time costs at most the wait limit and is not counted") {
+    // 20261019 ZJH B 变异 #38：等应答有截止（从机收到控制后 700 ms 才回）；没等到的不算「送到」
+    CtlPair p;
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    quartz::link::IStationExecutor* pRemote = p.pMaster->executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    p.nControlDelayMs.store(700);
+    QElapsedTimer t;
+    t.start();
+    CHECK(p.pMaster->sendControlToSlaves(QStringLiteral("Stop"), 300) == 0);   // 20261019 ZJH 没等到应答：不算
+    CHECK(t.elapsed() >= 290);
+    CHECK(t.elapsed() < 650);                                                  // 20261019 ZJH 到时限就回，不等从机
+    CHECK(waitFor([&p] { return p.nStop.load() == 1; }, 3000));               // 20261019 ZJH 从机终究收下了（链路还在）
+}
+
+TEST_CASE("Q13f review link assembler: stopping the master pushes offline and forgets the slave line state; a state that does not change is pushed once") {
+    // 20261019 ZJH A-I2 / B-I3：原来主机停线后状态条一直是「从机A：已上线 · 运行中」；B 变异 #33：状态没变不推
+    QMutex mutexPush;                              // 20261019 ZJH 回调写入的东西声明在夹具之前（停链路时推进来，它们后死）
+    QList<quartz::link::SessionState> lstStates;   // 20261019 ZJH 推过的链路状态
+    QList<bool> lstKnown;                          // 20261019 ZJH 推过的从机产线状态（知不知道）
+    CtlPair p;
+    p.pMaster->setLinkStateFn([&mutexPush, &lstStates](const QString&, quartz::link::SessionState st) {
+        QMutexLocker l(&mutexPush);
+        lstStates << st;
+    });
+    p.pMaster->setSlaveLineFn([&mutexPush, &lstKnown](const QString&, const LinkAssembler::SlaveLine& sl) {
+        QMutexLocker l(&mutexPush);
+        lstKnown << sl.bKnown;
+    });
+    p.pSlave->setLineStatus(136, vision::linebits::kRunning, QString());
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(waitFor([&p] { return p.slaveBits() == static_cast<int>(vision::linebits::kRunning); }));
+    int nPushed = 0;   // 20261019 ZJH 看到「在跑」时推过几次
+    {
+        QMutexLocker l(&mutexPush);
+        nPushed = static_cast<int>(lstKnown.size());
+    }
+    QThread::msleep(1200);   // 20261019 ZJH 又来两拍心跳，状态没变
+    {
+        QMutexLocker l(&mutexPush);
+        CHECK(lstKnown.size() == nPushed);   // 20261019 ZJH 没变不推
+    }
+    p.pMaster->stop();
+    int nStates = 0;   // 20261019 ZJH 停完推过几次链路状态
+    {
+        QMutexLocker l(&mutexPush);
+        REQUIRE_FALSE(lstStates.isEmpty());
+        CHECK(lstStates.last() == quartz::link::SessionState::Offline);   // 20261019 ZJH 停了推「离线」
+        REQUIRE_FALSE(lstKnown.isEmpty());
+        CHECK_FALSE(lstKnown.last());                                     // 20261019 ZJH 从机产线状态清成不知道
+        nStates = static_cast<int>(lstStates.size());
+    }
+    CHECK(p.slaveBits() == -1);
+    p.pMaster->stop();   // 20261019 ZJH 已经停着再停：不再推
+    QMutexLocker l(&mutexPush);
+    CHECK(lstStates.size() == nStates);
+}
+
+TEST_CASE("Q13f review link assembler: after a reconnect the slave line state is unknown until the new session's first heartbeat, so no start goes out on the old state") {
+    // 20261019 ZJH B 变异 #17：链路状态一变就把那条链路记的从机产线状态清成不知道——心跳调成 2 s，留出重连之后第一拍心跳之前的窗口
+    CtlPair p(2000);
+    p.pMaster->setStartRetryMs(100);
+    p.pSlave->setLineStatus(40, vision::linebits::kReady, QString());   // 20261019 ZJH 从机停着（就绪）
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    REQUIRE(p.pumpFor([&p] { return p.nStart.load() >= 1; }, 8000));   // 20261019 ZJH 第一会话：就绪 → 发了 Start
+    // 20261019 ZJH 从机链路断一下再起（从机重装时就是这样）：主机这头掉线、重连
+    p.pSlave->stop();
+    REQUIRE(waitFor([&p] { return p.pMaster->linkStates().value(QStringLiteral("从机A")) != quartz::link::SessionState::Online; }));
+    REQUIRE(p.pSlave->startEndpoint(&strErr));
+    REQUIRE(waitFor([&p] { return p.pMaster->linkStates().value(QStringLiteral("从机A")) == quartz::link::SessionState::Online; }, 8000));
+    const int nStartAtOnline = p.nStart.load();   // 20261019 ZJH 重连上线那一刻
+    CHECK(p.slaveBits() == -1);                   // 20261019 ZJH 新会话还没心跳：不知道
+    p.pumpFor([] { return false; }, 300);         // 20261019 ZJH 喂几拍（远超重试间隔）
+    CHECK(p.nStart.load() == nStartAtOnline);     // 20261019 ZJH 不拿上一会话的「就绪」发 Start
+}
+
+TEST_CASE("Q13f review line steps: the leave-running hook sends Stop to the running master's slaves and returns once the slave has it") {
+    // 20261019 ZJH B-I5 / B 变异 #48：原来只核钩子非空——钩子体删空、发成 Start、等 0 ms 都照不出
+    CtlPair p;
+    QString strErr;
+    REQUIRE(p.pMaster->start(&strErr));
+    quartz::link::IStationExecutor* pRemote = p.pMaster->executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    LineStepDeps deps;              // 20261019 ZJH 只接主从（这个钩子只碰它）
+    deps.pLink = p.pMaster.get();
+    const LineSteps steps = makeLineSteps(deps);
+    REQUIRE(static_cast<bool>(steps.fnLeaveRunning));
+    steps.fnLeaveRunning();
+    CHECK(p.nStop.load() == 1);     // 20261019 ZJH 返回时从机已经收下
+    CHECK(p.nStart.load() == 0);    // 20261019 ZJH 发的是 Stop
+}
+
+TEST_CASE("Q13f review link assembler: the part base waits until the slave reports continuous running and carries the master's part number at that moment") {
+    // 20261019 ZJH A-C2 / B-C1：从机链路常驻之后，主机上线时从机多半停着——原来上线那一拍就立基准，从机起来时已经晚了好几件
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.linkSlave.setLineStatus(40, vision::linebits::kReady, QString());   // 20261019 ZJH 从机产线停着（build 之前设：代理第一拍心跳就带）
+    rig.start();
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    REQUIRE(waitFor([pRemote] { return pRemote->isReady(); }));
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.slaveLines().value(QStringLiteral("从机A")).bKnown; }));   // 20261019 ZJH 主机看到从机停着
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {5}, &strErr));   // 20261019 ZJH 主机走到第 5 件
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.partStats().nLastPartNo == 5; }));
+    for (int i = 0; i < 20; ++i) {   // 20261019 ZJH 1 s：又来两拍心跳
+        rig.pump();
+        QThread::msleep(50);
+    }
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 0);   // 20261019 ZJH 从机停着：不立
+    CHECK_FALSE(rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")));   // 20261019 ZJH 从机发号器没对齐（这个夹具的相机照样出帧：盖 0）
+    rig.linkSlave.setLineStatus(136, vision::linebits::kRunning, QString());   // 20261019 ZJH 从机开始连续运行
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    REQUIRE(waitFor([&] { return rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")); }, 3000));
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {6}, &strErr));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nVerdicts.load() >= 1; }, 10000), "立了基准之后从机的结果没能凑成全线判定");
+    QMutexLocker l(&rig.mutexVerdict);
+    CHECK(rig.nFirstPartKey == 6u);   // 20261019 ZJH 基准 = 从机报运行那一刻主机件号 + 1
+}
+
+TEST_CASE("Q13f review link assembler: a slave that stops has its numbering withdrawn and gets no drift alarm; when it runs again the base is set anew") {
+    // 20261019 ZJH A-C2 触发 ②：从机停一下再起（本机接管 → 停 → 交还后对账带起）——原来链路不断、基准不重发，偏差 = 停着期间经过的件数
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.linkSlave.setLineStatus(136, vision::linebits::kRunning, QString());   // 20261019 ZJH 从机一上来就在连续运行
+    rig.start();
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));   // 20261019 ZJH 第一拍心跳：在跑 → 立基准
+    REQUIRE(waitFor([&] { return rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")); }, 3000));
+    QThread::msleep(1000);      // 20261019 ZJH 让相机按基准盖几件号（从机代理记下最后件号，下面要它被清掉）
+    rig.linkSlave.stopLine();   // 20261019 ZJH 从机停线：关门、件号作废
+    CHECK_FALSE(rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")));
+    rig.asmbSlave.stopAll();    // 20261019 ZJH 相机也停：之后一帧都不出（硬触发线停着没件就是这样）——心跳里只剩代理记着的旧件号
+    rig.linkSlave.setLineStatus(40, vision::linebits::kReady, QString());
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.slaveLines().value(QStringLiteral("从机A")).nCode == 40; }));
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {30}, &strErr));   // 20261019 ZJH 主机照常往前走
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.partStats().nLastPartNo == 30; }));
+    for (int i = 0; i < 20; ++i) {   // 20261019 ZJH 1 s：又来两拍心跳
+        rig.pump();
+        QThread::msleep(50);
+    }
+    CHECK(rig.linkMaster.alignStats().nDriftAlarms == 0);
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 1);
+    // 20261019 ZJH 主机这时按了「复位对齐」：基准发给了停着的从机（发号器对齐了）——从机起线时要再作废一次，不然起线到重立基准之间的帧盖的是这个早了的号
+    rig.linkMaster.realignParts();
+    REQUIRE(waitFor([&] { return rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")); }, 3000));
+    REQUIRE(rig.linkSlave.start(&strErr));   // 20261019 ZJH 从机再起（只起链路这一层：相机还停着）
+    CHECK_FALSE(rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")));   // 20261019 ZJH 起线作废
+    rig.linkSlave.setLineStatus(136, vision::linebits::kRunning, QString());   // 20261019 ZJH 报连续运行那一拍主机重立基准
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 3; }));
+    REQUIRE(waitFor([&] { return rig.linkSlave.slavePartNumbering().value(QStringLiteral("Sim1")); }, 3000));
+    for (int i = 0; i < 24; ++i) {   // 20261019 ZJH 1.2 s：又来两拍心跳（相机停着，一件新号都没有）
+        rig.pump();
+        QThread::msleep(50);
+    }
+    // 20261019 ZJH 从机停线时代理清掉了记着的最后件号：心跳不带旧号，主机不拿停线前的号（落后主机 20 多件）去比
+    CHECK(rig.linkMaster.alignStats().nDriftAlarms == 0);
+}
+
+TEST_CASE("Q13f review link assembler: a slave that does not report its line state stays unknown: the base is set on the first heartbeat and triggers still go out") {
+    // 20261019 ZJH B 变异 #23 / A5 / A6：无头从机不报产线状态（心跳没有 line 段）——主机当「不知道」：照旧在上线后第一拍心跳立基准、只立一次，触发照发
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;   // 20261019 ZJH 这个夹具的从机不调 setLineStatus
+    rig.start();
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));   // 20261019 ZJH 第一拍心跳到了、立了基准
+    CHECK_FALSE(rig.linkMaster.slaveLines().value(QStringLiteral("从机A")).bKnown);              // 20261019 ZJH 不知道
+    quartz::link::IStationExecutor* pRemote = rig.linkMaster.executor(QStringLiteral("工位甲"));
+    REQUIRE(pRemote != nullptr);
+    QString strErr;
+    CHECK(pRemote->trigger(1, 0, &strErr));   // 20261019 ZJH 不知道：照发
+    for (int i = 0; i < 24; ++i) {            // 20261019 ZJH 1.2 s：又来两拍心跳
+        rig.pump();
+        QThread::msleep(50);
+    }
+    CHECK_FALSE(rig.linkMaster.slaveLines().value(QStringLiteral("从机A")).bKnown);
+    CHECK(rig.linkMaster.alignStats().nBasesSent == 1);   // 20261019 ZJH 只在这一会话的第一拍立一次
+}
+
+TEST_CASE("Q13f review link assembler: a master that stops and starts again between two ticks still pushes the owed flow on the new session") {
+    // 20261019 ZJH A-I2 附带：停链路时把「上一拍看到的状态」清回离线——原来停了马上又起（两拍 tick 之间），tick 看到的是「上线 → 上线」，
+    // 认不出新会话上线那一拍，欠着的流程推送就一直欠着
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.bSlaveAcceptsFlows = true;
+    rig.strMasterFlow = QStringLiteral(R"({"nodes":[{"name":"模板","type":"Template","params":{"delayMs":7}}],"edges":[]})");
+    rig.start();
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.linkStates().value(QStringLiteral("从机A")) == quartz::link::SessionState::Online; }));
+    rig.pump();                          // 20261019 ZJH tick 认出上线（上一拍 = 已上线）
+    rig.linkMaster.stop();               // 20261019 ZJH 主机停线
+    rig.linkMaster.requestFlowPush();    // 20261019 ZJH 停着换型：欠着
+    QString strErr;
+    REQUIRE(rig.linkMaster.start(&strErr));   // 20261019 ZJH 起线（中间不喂节拍：tick 看不到离线那一档）
+    REQUIRE(waitFor([&] { return rig.linkMaster.linkStates().value(QStringLiteral("从机A")) == quartz::link::SessionState::Online; }));
+    REQUIRE_MESSAGE(waitFor([&] { rig.pump(); return rig.nFlowsApplied.load() >= 1; }, 10000), "两拍之间停了又起：欠着的流程没推");
+}
+
+TEST_CASE("Q13f review link assembler: part numbers from a slave that reports it is not running are not compared, and the comparison resumes once it runs again") {
+    // 20261019 ZJH 自查（评审之外）：从机停着时它报的件号是上一轮的——原来照比，从机停着、主机在跑时几拍之后就报错位并停线。
+    // 这个夹具的从机只改报的状态、不停线：相机照样按基准盖号，件号一路冲到主机前面——不跳过就报错位
+    REQUIRE(HalconEngine::init(nullptr));
+    AlignRig rig;
+    rig.linkSlave.setLineStatus(136, vision::linebits::kRunning, QString());
+    rig.start();
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 1; }));
+    rig.linkSlave.setLineStatus(40, vision::linebits::kReady, QString());   // 20261019 ZJH 报停着
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.slaveLines().value(QStringLiteral("从机A")).nCode == 40; }));
+    QString strErr;
+    REQUIRE(rig.asmbMaster.commPool().writeWords(QStringLiteral("PLC1"), 10, {1}, &strErr));   // 20261019 ZJH 主机停在第 1 件
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.partStats().nLastPartNo == 1; }));
+    for (int i = 0; i < 30; ++i) {   // 20261019 ZJH 1.5 s：三拍心跳
+        rig.pump();
+        QThread::msleep(50);
+    }
+    CHECK(rig.linkMaster.alignStats().nDriftAlarms == 0);   // 20261019 ZJH 报停着的不比
+    // 20261019 ZJH 对照：报回连续运行 → 重立基准（第 2 件起），之后照比——相机冲到主机前面，报错位
+    rig.linkSlave.setLineStatus(136, vision::linebits::kRunning, QString());
+    REQUIRE(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nBasesSent >= 2; }));
+    CHECK(waitFor([&] { rig.pump(); return rig.linkMaster.alignStats().nDriftAlarms >= 1; }, 15000));
 }

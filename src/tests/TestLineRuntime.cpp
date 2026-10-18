@@ -67,6 +67,7 @@ struct FakeLine {
     QString strBusyAction;                                   // 20261015 ZJH 非空 = 有动作在跑
     int     nAssemble = 0, nStart = 0, nStop = 0, nRelease = 0, nQuiesce = 0, nBefore = 0, nAfter = 0;   // 20261015 ZJH 次数
     int     nStopRebuild = 0;                                // 20261015 ZJH 重装 / 复位前的停（Q13a 评审 A-I4）
+    int     nLeave = 0;                                      // 20261018 ZJH Q13f-T2：离开连续运行之前的钩子调了几次
     bool    bLastAlign = true;                               // 20261015 ZJH 最近一次起要不要起对位
     std::function<void()> fnDuringStart;                     // 20261015 ZJH 起的时候顺手做的事（嵌套事件循环）
     std::function<void()> fnDuringBefore;                    // 20261015 ZJH 启动前钩子里做的事（重装）
@@ -110,6 +111,7 @@ struct FakeLine {
             return true;
         };
         s.fnAfterAssemble = [this] { ++nAfter; };
+        s.fnLeaveRunning = [this] { ++nLeave; };   // 20261018 ZJH Q13f-T2：记次数
         return s;
     }
 };
@@ -1931,10 +1933,10 @@ TEST_CASE("Q13e-T1 runtime: remote control is merged per source; withdrawing one
     CHECK_FALSE(rig.rt.remoteControlled());
     CHECK_FALSE(rig.rt.takenOver());
     CHECK(rig.rt.uiMayControl(&strWhy));
-    // 20261018 ZJH 别的来源不是控制方：报了也不算、不发
+    // 20261018 ZJH 别的来源不是控制方：报了也不算、不发（Q13f 起主机 Link 是控制方，见 Q13f-T2 的用例）
     const int nBefore = nChanged;   // 20261018 ZJH 此刻发过几次
     rig.rt.setRemoteControlled(LineSource::Ui, true);
-    rig.rt.setRemoteControlled(LineSource::Link, true);
+    rig.rt.setRemoteControlled(LineSource::Boot, true);
     CHECK_FALSE(rig.rt.remoteControlled());
     CHECK(nChanged == nBefore);
 }
@@ -1980,4 +1982,135 @@ TEST_CASE("Q13e review runtime: an IO prepare names IO in the conflicted-number 
     CHECK(resTemp.nError == linecode::kRecipeUnknown);
     CHECK(resTemp.strWhy.contains(QStringLiteral("IO 不能按它换")));
     CHECK_FALSE(resTemp.strWhy.contains(QStringLiteral("PLC")));
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13f-T2 主从统一启停（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R4、R6）
+// =====================================================================================
+TEST_CASE("Q13f-T2 runtime: the master (Link) is a controlled source: text, UI refused until takeover, master commands refused while taken over, the last share ends the takeover") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    rig.rt.setRemoteControlled(LineSource::Link, true);   // 20261018 ZJH 本机是从机
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Link));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("主机"));
+    QString strWhy;
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));            // 20261018 ZJH 本机界面要先接管
+    CHECK(strWhy.contains(QStringLiteral("主机")));
+    CHECK(rig.run(LineCommand::StartContinuous).nError == linecode::kRemoteControlled);
+    rig.rt.setRemoteControlled(LineSource::Plc, true);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC + 主机"));
+    rig.rt.setRemoteControlled(LineSource::Plc, false);
+    // 20261018 ZJH 主机的启动照做，审计记在「主机」头上
+    CHECK(rig.run(LineCommand::StartContinuous, LineSource::Link, QString()).bOk);
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("主机"));
+    // 20261018 ZJH 本机接管：主机的停止被拒、说清是谁的命令
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    const LineResult res = rig.run(LineCommand::Stop, LineSource::Link, QString());
+    CHECK_FALSE(res.bOk);
+    CHECK(res.nError == linecode::kFrontendAccess);
+    CHECK(res.strWhy.contains(QStringLiteral("主机")));
+    CHECK(rig.rt.state() == LineState::Running);
+    // 20261018 ZJH 推送重装不经写入权限：接管着照样装（现状，设计 R4 写明）
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    // 20261018 ZJH 交还后主机的停止照做
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.run(LineCommand::Stop, LineSource::Link, QString()).bOk);
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261018 ZJH 撤了主机那一份（不再是从机）：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Link, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+}
+
+TEST_CASE("Q13f-T2 runtime: the leave-running hook runs before stop, abort, halt and reset only while running continuously; reassembly does not run it") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    // 20261018 ZJH 不在运行：停机不调
+    CHECK(rig.run(LineCommand::Halt).bOk);
+    CHECK(rig.line.nLeave == 0);
+    CHECK(rig.run(LineCommand::Reset).bOk);   // 20261018 ZJH 停机态复位：不在运行，不调
+    CHECK(rig.line.nLeave == 0);
+    // 20261018 ZJH 在运行：停止、中止、停机、复位各调一次，且在停线之前（停的那一刻钩子已经调过）
+    int nStopAtLeave = -1;   // 20261018 ZJH 钩子被调时停线调过几次
+    LineSteps s = rig.line.steps();
+    s.fnLeaveRunning = [&rig, &nStopAtLeave] {
+        ++rig.line.nLeave;
+        nStopAtLeave = rig.line.nStop + rig.line.nRelease + rig.line.nStopRebuild;
+    };
+    rig.rt.setSteps(s);
+    const auto stopsNow = [&rig] { return rig.line.nStop + rig.line.nRelease + rig.line.nStopRebuild; };
+    for (const LineCommand eCmd : {LineCommand::Stop, LineCommand::Abort, LineCommand::Halt, LineCommand::Reset}) {
+        CAPTURE(static_cast<int>(eCmd));
+        if (rig.rt.state() == LineState::Halted) REQUIRE(rig.run(LineCommand::Reset).bOk);   // 20261018 ZJH 停机之后先复位回就绪
+        REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+        REQUIRE(rig.rt.state() == LineState::Running);
+        const int nLeaveBefore = rig.line.nLeave;
+        const int nStopsBefore = stopsNow();
+        CHECK(rig.run(eCmd).bOk);
+        CHECK(rig.line.nLeave == nLeaveBefore + 1);
+        CHECK(nStopAtLeave == nStopsBefore);   // 20261018 ZJH 钩子在停线之前
+    }
+    // 20261018 ZJH 重装（保持运行态）不调：主机马上又起，从机不必跟着停
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    const int nLeaveBefore = rig.line.nLeave;
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.line.nLeave == nLeaveBefore);
+}
+
+// 20261019 ZJH Q13f 评审 A-M7 / B 变异 #44：优雅停止有动作在跑——先让装配工位不接新命令、再带从机停，钩子在等之前调一次；换型不调
+TEST_CASE("Q13f review runtime: a graceful stop with an action running quiesces first, runs the leave-running hook once before waiting; a recipe switch does not run it") {
+    Rig rig;
+    QStringList lstOrder;   // 20261019 ZJH 调用次序
+    LineSteps s = rig.line.steps();
+    s.fnQuiesce = [&rig, &lstOrder] {
+        ++rig.line.nQuiesce;
+        lstOrder << QStringLiteral("quiesce");
+    };
+    s.fnLeaveRunning = [&rig, &lstOrder] {
+        ++rig.line.nLeave;
+        lstOrder << QStringLiteral("leave");
+    };
+    rig.rt.setSteps(s);
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("A"));
+    quartz::vision::RecipeManager mgr(sol, QStringLiteral("A.json"));
+    mgr.setLoader([](const QString& strPath, quartz::vision::Solution* pOut, QString*) {   // 20261019 ZJH 假装载器：按文件名造一份空方案
+        *pOut = quartz::vision::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+        return true;
+    });
+    rig.rt.attachRecipeManager(&mgr);
+    bringTo(rig, LineState::Running);
+    rig.line.strBusyAction = QStringLiteral("装配甲");   // 20261019 ZJH 有动作在跑
+    bool bDone = false;   // 20261019 ZJH 停止回了没有
+    rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Ui, QStringLiteral("tester")}, LineArgs{}, [&bDone](const LineResult&) { bDone = true; });
+    CHECK(lstOrder == QStringList{QStringLiteral("quiesce"), QStringLiteral("leave")});   // 20261019 ZJH 先关装配工位、再带从机停
+    CHECK_FALSE(bDone);                    // 20261019 ZJH 还在等动作
+    rig.line.strBusyAction.clear();        // 20261019 ZJH 动作做完
+    REQUIRE(pumpUntil([&bDone] { return bDone; }, 5000));
+    CHECK(rig.line.nLeave == 1);           // 20261019 ZJH 收尾不再调
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261019 ZJH 换型（在跑时换：停 → 装 → 起）不带从机停（R6：主机马上又起）
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    QString strErr;
+    REQUIRE(mgr.openPath(QStringLiteral("B.json"), &strErr));
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.line.nLeave == 1);           // 20261019 ZJH 换型没调
+}
+
+// 20261019 ZJH Q13f 评审 B 变异 #43：单次运行中停机 / 复位 / 中止不带从机停——单次运行不起主从链路（Q13d），从机本来就没被带起来
+TEST_CASE("Q13f review runtime: halt, reset and abort during a single job do not run the leave-running hook") {
+    SingleRig rig;
+    bringTo(rig, LineState::Ready);
+    for (const LineCommand eCmd : {LineCommand::Halt, LineCommand::Reset, LineCommand::Abort}) {
+        CAPTURE(static_cast<int>(eCmd));
+        if (rig.rt.state() == LineState::Halted) REQUIRE(rig.run(LineCommand::Reset).bOk);   // 20261019 ZJH 停机之后先复位回就绪
+        REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261019 ZJH 起一单
+        REQUIRE(rig.rt.state() == LineState::SingleExecution);
+        CHECK(rig.run(eCmd).bOk);
+        CHECK(rig.line.nLeave == 0);   // 20261019 ZJH 不调
+    }
 }

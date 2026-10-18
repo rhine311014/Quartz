@@ -10710,6 +10710,45 @@
         </message>
     </context>
     <context>
+        <name>LineTypes</name>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>已接管</source>
+            <translation>taken over</translation>
+        </message>
+        <message>
+            <source>停机</source>
+            <translation>Halt</translation>
+        </message>
+        <message>
+            <source>未装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>启动中</source>
+            <translation>Starting</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>运行中</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>就绪</source>
+            <translation>Ready</translation>
+        </message>
+        <message>
+            <source>状态未知</source>
+            <translation>state unknown</translation>
+        </message>
+    </context>
+    <context>
         <name>LinkConfig</name>
         <message>
             <source>link.%1 应为数字</source>
@@ -13445,6 +13484,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>This slave has no station %1</translation>
         </message>
         <message>
+            <source>从机产线没有在跑：不改工位 %1 的参数</source>
+            <translation>The slave line is not running: parameters of station %1 are not changed</translation>
+        </message>
+        <message>
+            <source>从机产线没有在跑：工位 %1 不收触发</source>
+            <translation>The slave line is not running: station %1 does not take triggers</translation>
+        </message>
+        <message>
             <source>不认识的控制动作 %1</source>
             <translation>Unknown control action %1</translation>
         </message>
@@ -15531,6 +15578,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>件号源线程启动失败</source>
             <translation>The part-number source thread failed to start</translation>
         </message>
+        <message>
+            <source>从机「%1」的产线没有在连续运行（%2）</source>
+            <translation>The line of slave "%1" is not running continuously (%2)</translation>
+        </message>
     </context>
     <context>
         <name>quartz::app::ManualPickBroker</name>
@@ -16320,6 +16371,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>换型</source>
             <translation>changeover</translation>
+        </message>
+        <message>
+            <source>从机「%1」出错：%2</source>
+            <translation>Slave "%1" is in error: %2</translation>
         </message>
         <message>
             <source>日志没有启动（%1）：本次运行不留日志与审计。</source>
@@ -26197,6 +26252,14 @@ Data from the earlier stretch is still suspect; trace back by part number</trans
             <source>【%1 个工位件号错位】</source>
             <translation>[%1 stations with misaligned part numbers]</translation>
         </message>
+        <message>
+            <source>从机产线：%1</source>
+            <translation>Slave line: %1</translation>
+        </message>
+        <message>
+            <source>原因：%1</source>
+            <translation>Reason: %1</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::LinkStatusText</name>
@@ -26237,6 +26300,10 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>未知</source>
             <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>状态未知</source>
+            <translation>state unknown</translation>
         </message>
         <message>
             <source>工位「%1」件号错位</source>
@@ -34176,6 +34243,14 @@ Click → back to Live</translation>
             <translation>Changing over</translation>
         </message>
         <message>
+            <source>主机</source>
+            <translation>master</translation>
+        </message>
+        <message>
+            <source>没有启用产线控制块或 IO 控制线、也不受主机控制：本机直接控制，不需要接管</source>
+            <translation>No line control block or IO control line is enabled and the line is not controlled by a master: it is controlled locally, no takeover needed</translation>
+        </message>
+        <message>
             <source>忙：%1</source>
             <translation>Busy: %1</translation>
         </message>
@@ -34202,10 +34277,6 @@ Click → back to Live</translation>
         <message>
             <source>产线由 %1 控制：接管后才能在本机操作</source>
             <translation>%1 controls the line: take over before operating it here</translation>
-        </message>
-        <message>
-            <source>没有启用产线控制块或 IO 控制线：本机直接控制，不需要接管</source>
-            <translation>No line control block or IO control line is enabled: this station controls the line directly, no takeover needed</translation>
         </message>
         <message>
             <source>界面已接管（%1）：%2 命令不执行</source>

@@ -52,6 +52,11 @@ public:
     // 返回 false 时 pErr 已写明原因，本类原样往外传
     using PushGate = std::function<bool(const QByteArray& flowJson, QString* pErr)>;
     void    setPushGate(PushGate fn) { m_pushGate = std::move(fn); }
+    // 20261018 ZJH Q13f-T4（设计 R7）：触发前的闸——这台从机此刻收不收触发（从机心跳报了产线没在跑就不收）。怎么判由拥有者定（它手里有心跳）；
+    // 返回 false 时 pErr 已写明原因，trigger 不发、原样往外传（件号源计入触发失败，原来是照发、被从机拒、主机不看 Ack）。没设 = 照发。
+    // trigger 在件号源线程上调，闸要线程安全
+    using TriggerGate = std::function<bool(QString* pErr)>;
+    void    setTriggerGate(TriggerGate fn) { m_triggerGate = std::move(fn); }  // 20261019 ZJH 装配期接（主机侧装配器按链路名判）
 
 private:
     QString                  m_strStation;
@@ -61,6 +66,7 @@ private:
     StaleRecordFn            m_stale;
     std::atomic<quint64>     m_nStale{0};
     PushGate                 m_pushGate;
+    TriggerGate              m_triggerGate;   // 20261018 ZJH Q13f-T4：触发前的闸（见 setTriggerGate）
 };
 
 }

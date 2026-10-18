@@ -5,9 +5,11 @@
 #include "Clock.h"
 #include "Foundation.h"
 #include "HalconEngine.h"
+#include "LineTypes.h"     // 20261018 ZJH Q13f-T4：从机心跳里的状态位（linebits）与状态词
 #include "LogThrottle.h"
 #include "Logger.h"
 #include "ParamSignature.h"   // 20260914 ZJH HC11：abi 那一份签名实现，两端共用
+#include <QElapsedTimer>   // 20261018 ZJH Q13f-T4：sendControlToSlaves 的共用截止
 #include <QJsonDocument>
 #include <QThread>
 #include <QTimer>
@@ -22,6 +24,12 @@ namespace {
 // 取 5 是「心跳周期 × 失联门限 × 常见节拍」的量级，宁可晚报一点也不要天天假报警——
 // 假报警多了之后，真报警也没人看
 constexpr quint64 kBehindTolerance = 5;
+
+// 20261019 ZJH Q13f 评审 A-M3 / B-M1：从机此刻在不在**连续运行**。状态码按不含接管的那一份报（组合根），单次运行（72）不算——
+// 从机单次运行时工位门关着（不收主机的触发），发号器也撤回了没对齐（帧盖 0 = 未知）
+bool slaveRunsContinuous(int nCode) {
+    return nCode == vision::lineStateCode(vision::LineState::Running, false);   // 20261019 ZJH 136
+}
 
 // 20260914 ZJH 本端的自我介绍。三个版本号**都从唯一出处取**，不在这里写死字面量——
 // 握手的规则是「任一不同即拒」，而一个写死的版本号在升级那天必然与真实情况脱节，
@@ -90,12 +98,17 @@ private:
 };
 
 LinkAssembler::LinkAssembler() = default;
-LinkAssembler::~LinkAssembler() { stop(); }
+LinkAssembler::~LinkAssembler() {  // 20261019 ZJH 析构：停的时候不推
+    // 20261019 ZJH Q13f 评审 A-I2：析构时停链路不推状态——回调抓着的对象（界面桥、用例里的局部变量）可能已经先析构了。
+    // 只置一个主线程上的标志、不清回调：链路线程此刻可能正在调它，跨线程改 std::function 是数据竞争（线程停完之后回调随成员一起析构）
+    m_bQuietStop = true;  // 20261019 ZJH 下面这次停不推
+    stop();  // 20261019 ZJH 停件号源与链路线程
+}
 
 void LinkAssembler::clearAll() {
     // 20260914 ZJH 顺序要紧：先停链路线程，再拆它们指向的东西。
     // 反过来的话，一条还在跑的链路线程下一拍就会去调已经析构的远程执行器
-    for (auto& pSlot : m_vecLinks) if (pSlot->pWorker) pSlot->pWorker->stop();
+    stopLinkWorkers();   // 20261019 ZJH Q13f 评审 A-I2：停之前在跑的推一次离线（停机 / 重装之后状态条不留旧状态）
     m_vecLinks.clear();
     // 20260914 ZJH 件号源那条线程也要先停：它每拍都在调各家执行器的 trigger()，
     // 停晚了就是往已经析构的执行器上打
@@ -138,6 +151,7 @@ void LinkAssembler::clearAll() {
     m_pAggregator.reset();
     m_cfg = link::LinkConfig{};
     m_bStarted = false;
+    m_bReconcile = false;   // 20261019 ZJH Q13f 评审 A-C1：拆了就不对账
 }
 
 bool LinkAssembler::build(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr) {
@@ -254,6 +268,8 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
                 return link::toolSpecsCompatible(m_mapLocalToolSpecs, pSlot->pWorker->remoteToolSpecs(),
                                                  link::toolTypesOf(flowJson), pErr);
             });
+            // 20261018 ZJH Q13f-T4（设计 R7）：这台从机报了产线没在跑——触发不发、计入触发失败（件号源线程上判，读锁护的快照）
+            pExec->setTriggerGate([this, strLink](QString* pErr) { return remoteMayTrigger(strLink, pErr); });
         }
         pSlot->vecRemotes.push_back(pExec.get());
         m_mapExecutors.insert(def.strName, pExec.get());
@@ -314,16 +330,31 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
     for (auto& pSlot : m_vecLinks) {
         LinkSlot* pRaw = pSlot.get();
         const QString strLink = pSlot->strName;
-        pSlot->pWorker->setHeartbeatSink([this, strLink](const link::HeartbeatMsg& hb) { onSlaveHeartbeat(strLink, hb); });
+        pSlot->pWorker->setHeartbeatSink([this, pRaw](const link::HeartbeatMsg& hb) { onSlaveHeartbeat(pRaw, hb); });   // 20261019 ZJH Q13f 评审：带链路槽
         // 20260914 ZJH 状态推送接在**链路线程那一端**，不在 tick 里采样。
         // 采样会漏掉只存在几百毫秒的「握手中」——用例 ⑫ 当场照出来过一次
         pSlot->pWorker->setStateFn([this, strLink, pRaw](link::SessionState st) {
             // 20260914 ZJH HC11：刚上线先比算子规格，再把状态推给界面——界面看到「已上线」时
             // 这一站可不可信已经定了，不会先绿一下再红
             if (st == link::SessionState::Online) checkToolSpecs(pRaw);
+            // 20261018 ZJH Q13f-T4：链路状态一变（断开、重连、刚上线），这条链路记的从机产线状态都作废——等这一会话的第一拍心跳
+            //（链路线程上，心跳也在这条线程上到：不会把这一会话的新状态冲掉）
+            noteSlaveLine(strLink, SlaveLine{});
+            pRaw->nLastAckSeq.store(0);   // 20261018 ZJH Q13f-T4：新会话序号从头数，旧会话的应答作废
+            // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：刚上线——等这一会话的第一拍心跳再定要不要立件号基准（上线时从机多半停着）；别的档位不等。
+            // 认上升沿用的「上一拍在不在连续运行」也作废（同上面清成不知道）
+            pRaw->bBaseAwait = (st == link::SessionState::Online);  // 20261019 ZJH 只有刚上线这一档等第一拍心跳
+            pRaw->bSlaveRunning = false;  // 20261019 ZJH 上一会话的作废
             if (m_linkStateFn) m_linkStateFn(strLink, st);
         });
         pSlot->pWorker->setFrameSink([pRaw](const link::LinkFrame& f) {
+            // 20261018 ZJH Q13f-T4：应答只记最大序号（停线前发 Stop 要等它）；原来主机不看应答，这里也不判成败（对账看心跳）
+            if (f.type == link::LinkMsgType::Ack) {
+                link::AckMsg a;   // 20261018 ZJH 应答
+                QString strIgnored;   // 20261018 ZJH 解不出来就算了
+                if (link::AckMsg::fromPayload(f.payload, &a, &strIgnored) && a.nAckSeq > pRaw->nLastAckSeq.load()) pRaw->nLastAckSeq.store(a.nAckSeq);  // 20261019 ZJH 只往大里记（链路线程独写）
+                return;   // 20261018 ZJH 应答不给执行器与对时
+            }
             // 20260914 ZJH 逐个问过去：一条链路上挂着这台从机的全部工位。
             // 对时放最后——它只认 TimeSyncAck，被前面的执行器问过也不会误收
             for (link::RemoteExecutor* pEx : pRaw->vecRemotes) if (pEx->dispatch(f)) return;
@@ -368,6 +399,14 @@ bool LinkAssembler::buildSlave(const vision::Solution& solution, SolutionAssembl
     // 主机当成新配方的结果收下
     agCfg.bFlowVersionOnPush = !m_fnFlowApply;
     m_pAgent = std::make_unique<link::SlaveAgent>(agCfg, *pSlot->pWorker);
+    // 20261018 ZJH Q13f-T3（设计 R2）：工位门先关着——链路随装配就起（startEndpoint），起线（start）才开门
+    m_pAgent->setStationsOpen(false);
+    if (m_fnControl) m_pAgent->setControl(m_fnControl);   // 20261018 ZJH Q13f-T3（设计 R4）：主机的启动 / 停止交给组合根（投递到界面线程）
+    {
+        QMutexLocker locker(&m_lineMutex);   // 20261018 ZJH 与 setLineStatus 互斥
+        // 20261018 ZJH Q13f-T3（设计 R3）：这一代代理补上记着的产线状态（心跳第一拍就带）
+        if (m_bHasLineStatus) m_pAgent->setLineStatus(m_nLineCode, m_nLineBits, m_strLineError);
+    }
     // 20260922 ZJH 配方层 P4：把「收到主机推来的流程之后怎么办」装到每个本机工位上。
     // 没注入时 LocalExecutor::pushFlow 会**明确拒绝**（而不是假装成功），这是它原来就有的行为，
     // 一个字没改——所以不注入的部署与今天完全一样
@@ -483,9 +522,20 @@ void LinkAssembler::sendPartBase(const QString& strStation, quint64 nNextPartNo)
     }
 }
 
+// 20261019 ZJH Q13f 评审 A-C2 / B-C1：给这条链路上要盯件号的远程工位立基准（原来在 tick 里链路上线那一拍做，挪到收心跳的链路线程上）
+void LinkAssembler::sendSlotPartBases(LinkSlot* pSlot) {
+    const quint64 nNext = m_nCurrentPartNo.load() + 1;   // 20261019 ZJH 下一件 = 主机此刻件号 + 1
+    for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {   // 20261019 ZJH 这台从机上的远程工位
+        bool bWatched = false;   // 20261019 ZJH 要不要盯件号（硬触发 / 连续的远程工位）
+        { QMutexLocker locker(&m_alignMutex); bWatched = m_mapPartAligned.contains(pRemote->station()); }  // 20261019 ZJH 盯件号的名单（锁护）
+        if (bWatched) sendPartBase(pRemote->station(), nNext);   // 20261019 ZJH 链路线程上调：直发
+    }
+}
+
 void LinkAssembler::realignParts() {
     // 20260914 ZJH 显式复位：把每个要盯的工位重新对齐到「下一件」。
     // 只有这一处与「链路首次上线」会发对齐——偏差超限时**绝不**自动发，见头文件那段
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：「链路首次上线」改为「这一会话里从机开始出帧」那一拍（见 onSlaveHeartbeat）
     const quint64 nNext = m_nCurrentPartNo.load() + 1;
     QStringList lstStations;
     { QMutexLocker locker(&m_alignMutex); lstStations = m_mapPartAligned.keys(); }
@@ -780,11 +830,43 @@ LinkAssembler::HoldStats LinkAssembler::holdStats() const {
     return m_holdStats;
 }
 
-void LinkAssembler::onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb) {
+void LinkAssembler::onSlaveHeartbeat(LinkSlot* pSlot, const link::HeartbeatMsg& hb) {  // 20261019 ZJH 那条链路的线程上调
+    const QString& strLink = pSlot->strName;   // 20261019 ZJH Q13f 评审：链路名（下面沿用原来的名字）
+    // 20261018 ZJH Q13f-T4（设计 R3 / R5）：从机报的产线状态先记下（对账、触发闸、界面都看它）；老版本从机不带 = 不知道
+    SlaveLine line;   // 20261018 ZJH 这一拍的
+    if (hb.bHasLine) {  // 20261019 ZJH 带了 line 段才算知道
+        line.bKnown = true;                 // 20261018 ZJH 知道了
+        line.nCode = hb.nLineCode;          // 20261018 ZJH 状态码
+        line.nBits = hb.nLineBits;          // 20261018 ZJH 状态位
+        line.strError = hb.strLineError;    // 20261018 ZJH 出错原因
+    }
+    noteSlaveLine(strLink, line);  // 20261019 ZJH 记下；变了就推
     // 20260914 ZJH HC10：方案指纹比对**先于**件号比对，而且不依赖件号源——
     // 两台机方案不一致这件事与有没有 PLC 无关
     for (auto it = hb.mapFlowVersion.constBegin(); it != hb.mapFlowVersion.constEnd(); ++it)
         noteFlowVersion(it.key(), strLink, it.value());
+
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：件号基准改在「这一会话里从机开始出帧」那一拍立——从机链路常驻之后，主机上线时从机多半停着
+    //（相机不取流），那一拍立的基准等从机起来已经晚了好几件，从机的第 N+k 件盖成 N+1。要立的两种情形：
+    //   ① 上线后的第一拍心跳：从机在连续运行，或没报产线状态（无头从机：照旧当「上线时就在跑」）；
+    //   ② 从机报的产线从「不在连续运行」变成「在连续运行」（主机对账带起来的、本机接管后自己起的都算）。
+    // 从机起线 / 停线时自己把发号器撤回没对齐（帧盖 0 = 未知，主机不收），所以它起线到收到基准之间的帧不会盖错号
+    const bool bRunsNow = line.bKnown && slaveRunsContinuous(line.nCode);   // 20261019 ZJH 这一拍从机在不在连续运行
+    bool bBaseDue = false;                                                  // 20261019 ZJH 这一拍要不要立基准
+    if (pSlot->bBaseAwait) {                                                // 20261019 ZJH ① 这一会话的第一拍心跳
+        pSlot->bBaseAwait = false;                                          // 20261019 ZJH 只认第一拍
+        bBaseDue = !line.bKnown || bRunsNow;                                // 20261019 ZJH 没报产线状态，或在连续运行
+    } else if (bRunsNow && !pSlot->bSlaveRunning) {                         // 20261019 ZJH ② 刚开始连续运行
+        bBaseDue = true;                                                    // 20261019 ZJH 要立
+    }
+    pSlot->bSlaveRunning = bRunsNow;   // 20261019 ZJH 记下（认下一次上升沿）
+    if (bBaseDue) {                    // 20261019 ZJH 立基准
+        sendSlotPartBases(pSlot);      // 20261019 ZJH 链路线程上：直发
+        return;                        // 20261019 ZJH 这一拍报的件号是基准之前的：不比
+    }
+    // 20261019 ZJH 从机报了不在连续运行（停着、单次运行、出错、启动中）：它报的件号是上一轮留下的，与主机此刻的件号比没有意义——
+    // 原来这里照比，从机停着、主机在跑时几拍之后就报「落后太多」并停线
+    if (line.bKnown && !bRunsNow) return;
 
     // 20260914 ZJH 跑在那条链路的线程上。没有件号源时不比对——没有主机件号就没有基准，
     // 拿 0 去比会把每一拍都判成偏差
@@ -875,12 +957,13 @@ bool LinkAssembler::drivesStation(const QString& strStation) const {
     return false;
 }
 
-bool LinkAssembler::start(QString* pErr) {
+bool LinkAssembler::start(QString* pErr, bool bOpenStations) {  // 20261019 ZJH 起线（见头文件）
     if (!isActive()) return true;
     for (auto& pSlot : m_vecLinks) {
+        if (pSlot->pWorker->isRunning()) continue;   // 20261018 ZJH Q13f-T3：从机链路随装配已经起了（startEndpoint）：不重起
         if (!pSlot->pWorker->start()) {
             if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "链路 %1 启动失败").arg(pSlot->strName);
-            stop();
+            stopLine();   // 20261019 ZJH Q13f 评审 A-M9：从机只关门（起来了的链路照旧在，同 T3 的取舍）；主机整个停（= 原来的 stop）
             return false;
         }
     }
@@ -891,12 +974,75 @@ bool LinkAssembler::start(QString* pErr) {
             std::make_unique<PartWorker>(m_pPartSource.get(), m_cfg.partSource.nPollMs, [this] { flushHoldOutput(); }));
         if (!m_pPartHost->start()) {
             if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "件号源线程启动失败");
-            stop();
+            stopLine();   // 20261019 ZJH Q13f 评审 A-M9：件号源只有主机有——等于原来的 stop
             return false;
         }
     }
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：【从机侧】工位起来之前把件号作废——上一轮的号不能盖到这一轮的帧上；主机看到「在连续运行」那一拍重立基准
+    if (m_cfg.role == link::LinkRole::Slave) resetSlavePartNumbering();
+    if (bOpenStations) openStations();   // 20261019 ZJH Q13f 评审 B-I2：产线起线传假，全部起来之后再开
     m_bStarted = true;
+    m_bReconcile = m_cfg.role == link::LinkRole::Master;   // 20261019 ZJH Q13f 评审 A-C1 / B-C2：主机起线开对账（发过 Stop 就关）
     return true;
+}
+
+// 20261018 ZJH Q13f-T3：从机链路随装配起（见头文件）
+bool LinkAssembler::startEndpoint(QString* pErr) {
+    if (m_cfg.role != link::LinkRole::Slave) return true;   // 20261018 ZJH 主机 / 单机：链路跟着产线起（start）
+    for (auto& pSlot : m_vecLinks) {  // 20261019 ZJH 从机只有一条（连主机的那条）
+        if (pSlot->pWorker->isRunning()) continue;   // 20261018 ZJH 已经在跑：幂等
+        if (!pSlot->pWorker->start()) {              // 20261018 ZJH 起不来（端口被占……）
+            // 20261018 ZJH 拒：点名链路（与 start 同一句）
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "链路 %1 启动失败").arg(pSlot->strName);
+            return false;  // 20261019 ZJH 起不来（装配失败，产线进出错态）
+        }
+    }
+    return true;   // 20261018 ZJH 监听着（门关着）
+}
+
+// 20261018 ZJH Q13f-T3：产线停（见头文件）——从机只关门、链路照旧；主机整个停
+void LinkAssembler::stopLine() {
+    if (m_cfg.role != link::LinkRole::Slave) {   // 20261018 ZJH 主机（单机时 stop 也什么都不做）
+        stop();                                  // 20261018 ZJH 链路跟着产线停（HC9：上线那一拍才是件号基准点）
+        // 20261019 ZJH Q13f 评审：上面那句的理由改成——件号基准取主机此刻的件号，主机停着时件号源不跑、那个数是上一轮的
+        return;  // 20261019 ZJH 主机：停完了
+    }
+    if (m_pAgent) m_pAgent->setStationsOpen(false);   // 20261018 ZJH 关门：等正在派的那一条派完（调用方随后停工位）
+    resetSlavePartNumbering();                         // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：停线之后出的帧（本机单次运行）盖 0、心跳不带上一轮的件号
+    m_bStarted = false;                                // 20261018 ZJH 产线不在跑了（链路还在）
+}
+
+// 20261019 ZJH Q13f 评审 B-I2：开从机的工位门（见头文件）
+void LinkAssembler::openStations() {
+    if (m_pAgent) m_pAgent->setStationsOpen(true);   // 20261018 ZJH Q13f-T3（设计 R2）：从机起线：开工位门（主机来的触发、改参照收）
+}
+
+bool LinkAssembler::stationsOpen() const {  // 20261019 ZJH 工位门开没开（见头文件）
+    return m_pAgent && m_pAgent->stationsOpen();   // 20261018 ZJH 只有从机有门
+}
+
+bool LinkAssembler::endpointRunning() const {  // 20261019 ZJH 有没有链路线程在跑（见头文件）
+    for (const auto& pSlot : m_vecLinks) {  // 20261019 ZJH 逐条看
+        if (pSlot->pWorker && pSlot->pWorker->isRunning()) return true;   // 20261018 ZJH 有一条在跑
+    }
+    return false;   // 20261018 ZJH 一条都没起
+}
+
+// 20261019 ZJH Q13f 评审 A-C2 / B-C1：【从机侧】各相机的发号器对齐着没有（见头文件）
+QHash<QString, bool> LinkAssembler::slavePartNumbering() const {
+    QHash<QString, bool> map;   // 20261019 ZJH 相机名 → 对齐着
+    for (auto it = m_mapSequencers.constBegin(); it != m_mapSequencers.constEnd(); ++it) map.insert(it.key(), it.value()->hasBase());   // 20261019 ZJH 逐台问
+    return map;   // 20261019 ZJH 主机 / 单机没有发号器：空
+}
+
+// 20261018 ZJH Q13f-T3：记下本机产线状态、交给这一代的从机代理（见头文件）
+void LinkAssembler::setLineStatus(int nCode, quint16 nBits, const QString& strError) {
+    QMutexLocker locker(&m_lineMutex);   // 20261018 ZJH 与装配时补上互斥
+    m_bHasLineStatus = true;             // 20261018 ZJH 设过了
+    m_nLineCode = nCode;                 // 20261018 ZJH 状态码
+    m_nLineBits = nBits;                 // 20261018 ZJH 状态位
+    m_strLineError = strError;           // 20261018 ZJH 出错原因
+    if (m_pAgent) m_pAgent->setLineStatus(nCode, nBits, strError);   // 20261018 ZJH 从机：随下一拍心跳报给主机（代理内部锁护）
 }
 
 void LinkAssembler::release() {
@@ -907,15 +1053,60 @@ void LinkAssembler::stop() {
     // 20260914 ZJH 件号源**最先停**：它每拍都在调执行器的 trigger()，停晚了就是往
     // 正在拆的链路上打。与 start() 的顺序正好相反
     if (m_pPartHost) { m_pPartHost->stop(); m_pPartHost.reset(); }
-    for (auto& pSlot : m_vecLinks) if (pSlot->pWorker) pSlot->pWorker->stop();
+    stopLinkWorkers();      // 20261019 ZJH Q13f 评审 A-I2：停之前在跑的推一次离线（原来主机停线后状态条一直是「已上线 · 运行中」）
     m_bStarted = false;
+    m_bReconcile = false;   // 20261019 ZJH Q13f 评审 A-C1：链路停了，不对账
+}
+
+// 20261019 ZJH Q13f 评审 A-I2 / B-I3：停各链路线程（见头文件）
+void LinkAssembler::stopLinkWorkers() {
+    for (auto& pSlot : m_vecLinks) {  // 20261019 ZJH 逐条停
+        if (!pSlot->pWorker) continue;                          // 20261019 ZJH 没有链路线程对象（不会：装配时都建了）
+        const bool bWasRunning = pSlot->pWorker->isRunning();   // 20261019 ZJH 停之前在不在跑
+        pSlot->pWorker->stop();                                 // 20261019 ZJH 停（等线程退出；会话与 socket 在那条线程上析构）
+        pSlot->lastState = link::SessionState::Offline;         // 20261019 ZJH tick 从离线认起上线那一拍（停了马上又起时欠推不漏）
+        if (!bWasRunning || m_bQuietStop) continue;             // 20261019 ZJH 本来就没在跑：没有要撤的；析构里停：不推
+        if (m_cfg.role == link::LinkRole::Master) noteSlaveLine(pSlot->strName, SlaveLine{});   // 20261019 ZJH 主机：那头从机的产线状态作废
+        if (m_linkStateFn) m_linkStateFn(pSlot->strName, link::SessionState::Offline);           // 20261019 ZJH 推「离线」（界面那头转投主线程）
+    }
+}
+
+// 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：【从机侧】件号作废（见头文件）
+void LinkAssembler::resetSlavePartNumbering() {
+    for (auto it = m_mapSequencers.constBegin(); it != m_mapSequencers.constEnd(); ++it) it.value()->setBase(0);   // 20261019 ZJH 撤回没对齐：之后的帧盖 0（主机当未知）
+    if (m_pAgent) m_pAgent->resetPartTracking();   // 20261019 ZJH 心跳不再带上一轮的最后件号
 }
 
 void LinkAssembler::tick(qint64 nNowUs) {
     if (m_pAggregator) m_pAggregator->tick(nNowUs);
+    // 20261018 ZJH Q13f-T4（设计 R5）：主机在连续运行（链路起着）——按从机心跳对账：在线、报了就绪（就绪、不忙、没接管）、
+    // 距上次发 Start 够 m_nStartRetryMs → 发 Start。上线那一拍不拿旧状态（链路状态一变就清成不知道，等这一会话的第一拍心跳）
+    // 20261019 ZJH Q13f 评审 A-C1 / B-C2：判对账开关（m_bReconcile）而不判 m_bStarted——优雅停止等动作的那几秒链路还在、m_bStarted 还真，
+    // 发过 Stop 之后从机停下报就绪，原来这里会再发一次 Start 把它拉起来，主机随后停链路、不再发 Stop
+    if (m_cfg.role == link::LinkRole::Master && m_bReconcile) {
+        for (auto& pSlot : m_vecLinks) {  // 20261019 ZJH 逐台从机对账
+            if (!pSlot->pWorker || pSlot->pWorker->state() != link::SessionState::Online) continue;   // 20261018 ZJH 离线：等上线
+            SlaveLine sl;   // 20261018 ZJH 这台从机的状态（锁护拷一份）
+            {
+                QMutexLocker locker(&m_slaveMutex);  // 20261019 ZJH 与链路线程的写互斥
+                sl = m_mapSlaveLines.value(pSlot->strName);  // 20261019 ZJH 拷一份（没有 = 不知道）
+            }
+            if (!sl.bKnown || !(sl.nBits & vision::linebits::kReady)) continue;   // 20261018 ZJH 不知道 / 不是就绪（在跑、出错、接管、忙…）：不发
+            const auto it = m_mapLastStartUs.constFind(pSlot->strName);   // 20261018 ZJH 上次发 Start
+            if (it != m_mapLastStartUs.constEnd() && nNowUs - it.value() < static_cast<qint64>(m_nStartRetryMs) * 1000) continue;   // 20261018 ZJH 刚发过：等
+            QString strErr;   // 20261018 ZJH 发不出去的原因
+            if (sendControl(pSlot.get(), QStringLiteral("Start"), &strErr)) {  // 20261019 ZJH 入出站队列（链路线程代发）
+                m_mapLastStartUs.insert(pSlot->strName, nNowUs);   // 20261018 ZJH 记下（限频）
+                QZ_LOGI("LinkAssembler", QStringLiteral("从机 %1 报就绪：发启动").arg(pSlot->strName));   // i18n: skip（日志）
+            } else {
+                QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 发启动没发出去：%2").arg(pSlot->strName, strErr));   // i18n: skip（日志）
+            }
+        }
+    }
     // 20260914 ZJH HC9：认出「链路刚上线」这个瞬间并建立件号基准。这是**唯一**一处自动
     // 发对齐的地方——偏差超限时绝不自动重发（见头文件 realignParts 那段）。
     // 放在 tick 里而不是心跳回调里：刚上线的那一刻还没有心跳，而基准要在第一件之前立好
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：这一拍现在只还欠推的流程——件号基准挪到收心跳那条线程上（onSlaveHeartbeat）
     for (auto& pSlot : m_vecLinks) {
         if (!pSlot->pWorker) continue;
         const link::SessionState now = pSlot->pWorker->state();
@@ -928,12 +1119,7 @@ void LinkAssembler::tick(qint64 nNowUs) {
         if (now != link::SessionState::Online || was == link::SessionState::Online) continue;
         // 20261015 ZJH Q13a：换型之后欠着的流程推送在这一拍还（主线程，与 requestFlowPush 同一条线程）；Q13b 评审 A-I3：欠推按链路名记、跨重装
         if (m_setPushOwed.contains(pSlot->strName)) pushSlotFlows(pSlot.get());
-        const quint64 nNext = m_nCurrentPartNo.load() + 1;
-        for (link::RemoteExecutor* pRemote : pSlot->vecRemotes) {
-            bool bWatched = false;
-            { QMutexLocker locker(&m_alignMutex); bWatched = m_mapPartAligned.contains(pRemote->station()); }
-            if (bWatched) sendPartBase(pRemote->station(), nNext);
-        }
+        // 20261019 ZJH Q13f 评审 A-C2 / B-C1：件号基准不再在这一拍立——上线时从机多半停着；等它报「在连续运行」那一拍（onSlaveHeartbeat）
     }
 }
 
@@ -990,6 +1176,102 @@ QStringList LinkAssembler::executorNames() const {
     for (auto it = m_mapExecutors.constBegin(); it != m_mapExecutors.constEnd(); ++it) lst << it.key();
     lst.sort();   // 稳定顺序：日志与界面列表不该每次重排
     return lst;
+}
+
+// 20261018 ZJH Q13f-T4：从机产线状态快照（见头文件）
+QHash<QString, LinkAssembler::SlaveLine> LinkAssembler::slaveLines() const {
+    QMutexLocker locker(&m_slaveMutex);   // 20261018 ZJH 与链路线程的写互斥
+    return m_mapSlaveLines;               // 20261018 ZJH 拷一份
+}
+
+// 20261018 ZJH Q13f-T4：记下这条链路的从机产线状态；变了就推（链路线程上调）
+void LinkAssembler::noteSlaveLine(const QString& strLink, const SlaveLine& line) {
+    {
+        QMutexLocker locker(&m_slaveMutex);   // 20261018 ZJH 与读者互斥
+        const auto it = m_mapSlaveLines.constFind(strLink);   // 20261018 ZJH 上一份
+        if (it != m_mapSlaveLines.constEnd() && it.value() == line) return;   // 20261018 ZJH 没变：不推
+        m_mapSlaveLines.insert(strLink, line);   // 20261018 ZJH 记下
+    }
+    if (m_fnSlaveLine) m_fnSlaveLine(strLink, line);   // 20261018 ZJH 出了锁再推（回调会一路跑到界面那条桥上）
+}
+
+// 20261018 ZJH Q13f-T4（设计 R7）：远程工位的触发闸——从机报了产线没在跑就不发（不知道 = 照发）
+bool LinkAssembler::remoteMayTrigger(const QString& strLink, QString* pErr) const {
+    SlaveLine sl;   // 20261018 ZJH 这台从机的状态
+    {
+        QMutexLocker locker(&m_slaveMutex);   // 20261018 ZJH 件号源线程上读
+        sl = m_mapSlaveLines.value(strLink);  // 20261019 ZJH 拷一份（没有 = 不知道）
+    }
+    if (!sl.bKnown) return true;                              // 20261018 ZJH 不知道（老版本从机、刚上线还没心跳）：照发
+    // 20261019 ZJH Q13f 评审 A-M3 / B-M1：只认连续运行——原来认运行位（连续或单次），从机单次运行时工位门关着，发过去被拒、主机却计成功
+    if (slaveRunsContinuous(sl.nCode)) return true;
+    // 20261018 ZJH 不发：点名从机与它此刻的状态（单次运行与连续运行的运行位是同一个词，这里另说）
+    const bool bSingle = sl.nCode == vision::lineStateCode(vision::LineState::SingleExecution, false);   // 20261019 ZJH 单次运行中
+    const QString strWord = bSingle ? vision::lineStateText(vision::LineState::SingleExecution) : vision::lineBitsWord(sl.nBits);   // 20261019 ZJH 此刻的状态词
+    if (pErr) *pErr = QCoreApplication::translate("quartz::app::LinkAssembler", "从机「%1」的产线没有在连续运行（%2）").arg(strLink, strWord);  // 20261019 ZJH 点名从机与状态
+    return false;  // 20261019 ZJH 不发
+}
+
+// 20261018 ZJH Q13f-T4：往这条链路发一条 Control（入出站队列；链路线程代发）
+bool LinkAssembler::sendControl(LinkSlot* pSlot, const QString& strAction, QString* pErr) {
+    link::ControlMsg m;           // 20261018 ZJH 控制消息
+    m.strAction = strAction;      // 20261018 ZJH 动作名（"Start" / "Stop"）
+    return pSlot->pWorker && pSlot->pWorker->send(link::LinkMsgType::Control, m.toPayload(), pErr);  // 20261019 ZJH 入队成败（队列满 / 链路没起回假）
+}
+
+// 20261018 ZJH Q13f-T4（设计 R6）：给在线的从机发 Control、等送出（见头文件）
+int LinkAssembler::sendControlToSlaves(const QString& strAction, int nMaxWaitMs) {
+    if (m_cfg.role != link::LinkRole::Master) return 0;   // 20261018 ZJH 只有主机有从机
+    const bool bStop = strAction == QStringLiteral("Stop");   // 20261019 ZJH 是不是停
+    // 20261019 ZJH Q13f 评审 A-C1 / B-C2：发 Stop = 要离开运行——先关对账：优雅停止等动作的那几秒 tick 照跑，从机停下报就绪就又会被发 Start
+    if (bStop) m_bReconcile = false;
+    const qint64 nNowUs = foundation::nowUs();   // 20261019 ZJH Q13f 评审 B-M9：判「刚发过 Start」（与 tick 同一个时钟）
+    std::vector<LinkSlot*> vecSent;               // 20261019 ZJH Q13f 评审 A-M8：发给了哪几条（第二轮只等它们，不再重判在线）
+    for (auto& pSlot : m_vecLinks) {   // 20261018 ZJH 先全部入队（各链路线程并行送）
+        if (!pSlot->pWorker || pSlot->pWorker->state() != link::SessionState::Online) continue;   // 20261018 ZJH 离线的不发（不补）
+        if (bStop && slaveKnownIdle(pSlot->strName, nNowUs)) continue;   // 20261019 ZJH Q13f 评审 B-M9：已知停着、近来没发过 Start：不发
+        QString strErr;   // 20261018 ZJH 发不出去的原因
+        if (sendControl(pSlot.get(), strAction, &strErr)) vecSent.push_back(pSlot.get());   // 20261018 ZJH 入队了
+        else QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 发 %2 没发出去：%3").arg(pSlot->strName, strAction, strErr));   // i18n: skip（日志）
+    }
+    if (vecSent.empty()) return 0;   // 20261018 ZJH 一台都没发：不用等
+    QElapsedTimer t;            // 20261018 ZJH 共用一个截止
+    t.start();  // 20261019 ZJH 从现在算
+    int nAcked = 0;             // 20261019 ZJH 应答了几台
+    // 20261018 ZJH 再等各链路：出站队列送完、从机的应答追上最后发出去的那一帧（应答按序回，追上就说明 Stop 已经被收下）——
+    // 只等到出站队列空还不够：停链路用 abort，对端还没读走的数据会被 RST 冲掉
+    for (LinkSlot* pSlot : vecSent) {   // 20261019 ZJH Q13f 评审 A-M8：只等第一轮发给了的
+        const int nLeft = qMax(0, nMaxWaitMs - static_cast<int>(t.elapsed()));   // 20261018 ZJH 还剩多少
+        bool bDone = pSlot->pWorker->waitOutboxEmpty(nLeft);   // 20261018 ZJH 先等送出（Q13f 评审 A-I1：发完、序号记好才出队）
+        const quint32 nSeq = pSlot->pWorker->lastQueuedSeq();   // 20261018 ZJH 最后发出去的那一帧（Stop 或排在它后面的命令）
+        while (bDone && pSlot->nLastAckSeq.load() < nSeq) {      // 20261018 ZJH 再等应答追上
+            if (t.elapsed() >= nMaxWaitMs) {                     // 20261018 ZJH 到时限了
+                bDone = false;  // 20261019 ZJH 没等到
+                break;  // 20261019 ZJH 不再等
+            }
+            QThread::msleep(2);                                  // 20261018 ZJH 睡一片再看
+        }
+        if (bDone) ++nAcked;   // 20261019 ZJH 送到了
+        // 20261018 ZJH 没等到：记一句（之后停链路时它可能丢；从机按自治照跑，下次主机起线对账再管）
+        else QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 的 %2 在 %3 ms 内没等到应答").arg(pSlot->strName, strAction).arg(nMaxWaitMs));   // i18n: skip（日志）
+    }
+    QZ_LOGI("LinkAssembler", QStringLiteral("给 %1 台从机发了 %2，%3 台应答").arg(static_cast<int>(vecSent.size())).arg(strAction).arg(nAcked));   // i18n: skip（日志）
+    return nAcked;   // 20261019 ZJH 应答了几台
+}
+
+// 20261019 ZJH Q13f 评审 B-M9：这台从机已知停着、最近没发过 Start（见头文件）
+bool LinkAssembler::slaveKnownIdle(const QString& strLink, qint64 nNowUs) const {
+    SlaveLine sl;   // 20261019 ZJH 这台从机的状态（锁护拷一份）
+    {
+        QMutexLocker locker(&m_slaveMutex);  // 20261019 ZJH 与链路线程的写互斥
+        sl = m_mapSlaveLines.value(strLink);  // 20261019 ZJH 拷一份（没有 = 不知道）
+    }
+    if (!sl.bKnown) return false;   // 20261019 ZJH 不知道：照发
+    if (sl.nBits & (vision::linebits::kRunning | vision::linebits::kBusy)) return false;   // 20261019 ZJH 在跑 / 忙（可能正在起）：照发
+    const auto it = m_mapLastStartUs.constFind(strLink);   // 20261019 ZJH 上次对账发 Start
+    // 20261019 ZJH 刚发过 Start、心跳还没跟上（从机可能马上就起）：照发
+    if (it != m_mapLastStartUs.constEnd() && nNowUs - it.value() < static_cast<qint64>(m_nStartRetryMs) * 1000) return false;
+    return true;   // 20261019 ZJH 停着：不用发
 }
 
 QHash<QString, link::SessionState> LinkAssembler::linkStates() const {

@@ -1,6 +1,26 @@
 # 开发记录
 
+## [2026-10-19]
+
+### 02:22 - Q13f 变异、闸门与本地提交
+- **修改文件**: `src/10应用/{LinkAssembler.{h,cpp},LineSteps.cpp}`, 用例 `TestLinkAssembler`, `docs/superpowers/specs/2026-10-18-quartz-q13f-{master-slave-design,rulings}.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 自查：析构里不再跨线程清回调（链路线程可能正在调），改主线程上的「静默停」标志；起线两条成功出口合成一条（开从机工位门只写一次）。变异 76 处 74 红、2 处等价（W4 起线清残留待发、A9 立基准那一拍也比件号）；为照出 B18 / B23 / L3 补用例（第一段推高应答序号 + 第二段晚应答、无头从机当不知道）。闸门：全目标干净重建 0 / 0、全量两遍 3960 / 3960、i18n 8306 / 0 / 0、节点健康 PASS、脚手架演练只列文件。本地提交，未合 main、不推送
+- **关联功能**: Q13f 主从统一启停收尾；Q13 六段全部完成
+
+### 00:43 - Q13f 评审修正
+- **修改文件**: `src/05主从/{LinkWorker,SlaveAgent}.{h,cpp}`, `src/05主从/{LinkMessage.cpp,RemoteExecutor.h,README.md}`, `src/01视觉内核/运行时/LineRuntime.{h,cpp}`, `src/07适配层/LinkBridge.cpp`, `src/09界面/主从/{LinkStatusText.{h,cpp},LinkStatusStrip.{h,cpp}}`, `src/10应用/{LinkAssembler.{h,cpp},LineSteps.{h,cpp},main.cpp,HeadlessRunner.cpp}`, 用例 `TestLinkMessage` / `TestSlaveAgent` / `TestLinkWorker` / `TestLinkAssembler` / `TestLineSteps` / `TestLineRuntime` / `TestLinkStatusText` / `TestSourceRules`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-18-quartz-q13f-{master-slave-design,rulings}.md`, `docs/superpowers/plans/2026-10-18-q13f-master-slave.md`, `docs/adr/0032-slave-link-follows-assembly-and-master-reconciles-slave-runs.md`, `CONTEXT.md`, `README.md`
+- **修改类型**: 修改
+- **修改内容**: 按两份整分支评审改（A 严重 2 / 重要 2 / 次要 9，B 严重 2 / 重要 7 / 次要 10）。对账加开关（发 Stop 就关：优雅停止等动作时不再把刚停下的从机拉起来）；件号基准改在从机开始出帧那一拍立（新 R12：上线后第一拍心跳在连续运行或没报状态、或变成连续运行），从机起线 / 停线把件号作废，报停着的从机不比件号；出站队列先看不摘（等应答不再读到旧序号）、起线清序号与残留待发；停链路推离线、清从机产线状态与上一拍状态；工位门在起线全部成功之后才开、回滚先关门；触发闸只认连续运行、心跳状态码不含接管；已知停着的从机不发 Stop、返回应答台数；无头两处退出发 Stop；受主机控制跟着装上的方案的角色；审计里「主机」用原文；优雅停止先关装配工位再带从机停；删卸载钩子与停机报警（死分支）；控制映射 / 报警去重抽成 slaveControlCommand / SlaveLineAlarms；心跳 line 段核整数。用例按评审补齐（真回环：Stop 当场送到、慢应答按时限、停着不发、重连不用旧状态、件号基准时机与作废、停了又起照样补推；单次运行中停机不带从机停等）；新增代码逐行注释补齐
+- **关联功能**: Q13f 主从统一启停（设计 R1–R12，ADR 0032）
+
 ## [2026-10-18]
+
+### 23:20 - Q13f 主从统一启停
+- **修改文件**: `src/05主从/{LinkMessage,LinkWorker,RemoteExecutor,SlaveAgent}.{h,cpp}`, `src/05主从/LinkSession.h`, `src/05主从/README.md`, `src/01视觉内核/运行时/{LineRuntime,LineTypes}.{h,cpp}`, `src/07适配层/LinkBridge.{h,cpp}`, `src/09界面/主从/{LinkStatusStrip,LinkStatusText}.{h,cpp}`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/{LinkAssembler.{h,cpp},LineSteps.cpp,main.cpp}`, 用例 `TestLinkMessage` / `TestSlaveAgent` / `TestLinkWorker` / `TestLineRuntime` / `TestLinkAssembler` / `TestLineSteps` / `TestLinkStatusText` / `TestLinkBridge` / `TestSourceRules`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-18-quartz-q13f-{master-slave-design,rulings}.md`（新增）, `docs/superpowers/plans/2026-10-18-q13f-master-slave.md`（新增）, `docs/adr/0032-slave-link-follows-assembly-and-master-reconciles-slave-runs.md`（新增）, `CONTEXT.md`, `README.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q13f T1–T6（Q13e 设计 §6 拆来）。从机链路随装配起、随停机 / 卸载拆（产线停只关工位门：触发、改参拒，推送、件号基准、启停照收），停着的从机主机也连得上；心跳加 line 段（状态码、状态位、出错原因）；从机受主机控制（受控来源加「主机」，开机不自动运行，Control 投递到运行时）；主机在连续运行时按从机心跳对账发 Start（就绪才发、2 s 限频），停止 / 中止 / 停机 / 复位 / 卸载与退出之前给在线从机发 Stop 并等应答（链路关连接是 abort，只等出站队列空会被 RST 冲掉）；远程工位的触发认从机产线状态（没在跑不发、计入触发失败）；主机 tick 定时器无条件；主从状态条显示从机产线状态、从机出错 / 停机进主机报警台账。主机链路仍跟着主机产线（HC9 件号基准）
+- **关联功能**: Q13f 主从统一启停（设计 R1–R11，ADR 0032）
 
 ### 22:27 - Q13e 变异、闸门与本地提交
 - **修改文件**: `src/01视觉内核/运行时/LineIoControl.{h,cpp}`（只给用例的 statusForTest）, 用例 `TestLineIoControl` / `TestLineIoService` / `TestAsmTrigger` / `TestAsmIoAssembler` / `TestAsmWizardModel`, `docs/superpowers/specs/2026-10-18-quartz-q13e-rulings.md`, `docs/superpowers/plans/2026-10-18-q13e-io-control.md`, `docs/reference/line-io.md`, `docs/adr/0031-machine-level-io-control-line-and-assembly-io-trigger.md`, `HANDOFF.md`

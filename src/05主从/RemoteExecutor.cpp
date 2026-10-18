@@ -45,6 +45,7 @@ bool RemoteExecutor::setParam(const QString& strNode, const QString& strKey, con
 }
 
 bool RemoteExecutor::trigger(quint64 nPartNo, qint64 nMasterTsUs, QString* pErr) {
+    if (m_triggerGate && !m_triggerGate(pErr)) return false;   // 20261018 ZJH Q13f-T4（设计 R7）：从机报了产线没在跑：不发（原因已写）
     TriggerMsg m;
     m.strStation = m_strStation;
     m.nPartNo = nPartNo;

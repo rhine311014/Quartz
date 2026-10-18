@@ -437,6 +437,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             QThread::msleep(1000);
         }
         alignAsm.stop(true);   // 20261006 ZJH BV 对位 P1-4D：引擎最先停，写一次「软件退出」（通道此刻还在）
+        // 20261019 ZJH Q13f 评审 A-M4 / B-M3：无头主机的 tick 也会对账带起从机——退出时停链路之前同样给在线的从机发 Stop、等应答（同界面）
+        linkAsm.sendControlToSlaves(QStringLiteral("Stop"), 300);
         linkAsm.stop();
         assembler.stopAll();
         persist.stop();   // 20260927 ZJH ① 工位停了再停出口
@@ -475,6 +477,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         QThread::msleep(static_cast<unsigned long>(nPeriodMs));
     }
     alignAsm.stop(true);   // 20261006 ZJH BV 对位 P1-4D：引擎最先停，写一次「软件退出」（通道此刻还在）
+    linkAsm.sendControlToSlaves(QStringLiteral("Stop"), 300);   // 20261019 ZJH Q13f 评审 A-M4 / B-M3：停链路之前给在线的从机发 Stop（同上）
     linkAsm.stop();
     assembler.stopAll();
     persist.stop();   // 20260927 ZJH ① 工位停了再停出口

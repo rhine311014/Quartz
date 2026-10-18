@@ -103,6 +103,8 @@ public:
     // 20260913 ZJH 发一条业务消息。**Online 之前一律拒**——还没确认对端是谁就把方案推过去，
     // 万一接错了机器，推过去的是别条线的方案
     bool send(LinkMsgType type, const QByteArray& payload, QString* pErr) override;
+    // 20261018 ZJH Q13f-T4：最近发出去的那一帧的序号（还没发过 = 0）。会话只属于链路线程，只在那条线程上读
+    quint32 lastSentSeq() const { return m_nNextSeq - 1; }
 
     void setFrameSink(FrameFn fn) { m_sink = std::move(fn); }
 

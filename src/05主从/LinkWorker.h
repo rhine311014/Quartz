@@ -88,6 +88,16 @@ public:
     SessionState state() const override { return m_state.load(); }
 
     Stats stats() const;
+    // 20261018 ZJH Q13f-T1（设计 R6）：等待发队列被链路线程取空（发出去或因没上线丢掉），最多 nMaxMs。**任意线程，不能在链路线程上调**（会等自己）。
+    // 没在跑 / 本来就空：立即回真；超时回假。主机停线前给从机发 Stop、等它送出再停链路用
+    // 20261019 ZJH Q13f 评审 A-I1 / B-I1：一条发完、序号记好才摘出队列——等到空的那一刻，lastQueuedSeq 已经是排在最后那一条的
+    bool waitOutboxEmpty(int nMaxMs) const;
+    // 20261018 ZJH Q13f-T4：从待发队列发出去的最后一帧的序号（任意线程；没发过 = 0）。等它的应答就知道对端收下了排在它前面的全部命令
+    // 20261019 ZJH Q13f 评审 A-I1：每次 start() 清零（链路线程重起时会话序号从 1 数）
+    quint32 lastQueuedSeq() const { return m_nLastQueuedSeq.load(); }
+    // 20261019 ZJH Q13f 评审 B-I1：**只给用例**——链路线程从待发队列发完一条（发成没发成都算）、把它摘出队列之前调一下，好在那个窗口里造时序。
+    // start() 之前接好；生产代码不接
+    void setAfterSendHookForTest(std::function<void()> fn) { m_fnAfterSendForTest = std::move(fn); }
     // 20260914 ZJH 用例与诊断用：链路线程当前那条会话的统计快照（未启动时全零）
     LinkSession::Stats sessionStats() const;
     // 20260914 ZJH HC11：对端上线时报的算子参数签名表的**快照**，任意线程可读（推方案前比对、
@@ -120,6 +130,8 @@ private:
     // 而 LinkSession 的统计没有锁——它本来就只打算被一条线程碰
     LinkSession::Stats               m_sessionStats;
     ToolSpecMap                      m_mapRemoteToolSpecs;   // 受 m_statsMutex 保护
+    std::atomic<quint32>             m_nLastQueuedSeq{0};    // 20261018 ZJH Q13f-T4：见 lastQueuedSeq（链路线程写）
+    std::function<void()>            m_fnAfterSendForTest;   // 20261019 ZJH Q13f 评审 B-I1：见 setAfterSendHookForTest（链路线程上调）
 };
 
 }

@@ -18,8 +18,11 @@
 #include "StationRunner.h"      // 20261015 ZJH Q13d-T4：会话覆盖
 
 #include "AsmSlots.h"   // 20261015 ZJH Q13d 变异 P02：记录工位的归属键
+#include "LinkAssembler.h"   // 20261018 ZJH Q13f-T3：从机链路随装配起
 #include <QJsonDocument>   // 20261015 ZJH Q13d-T4：工位定义
+#include <QTcpServer>      // 20261018 ZJH Q13f-T3：要一个空闲端口
 #include <QJsonObject>
+#include <QJsonArray>     // 20261019 ZJH Q13f 评审：方案通道段 / 主机的从机表
 
 #include <limits>   // 20261015 ZJH Q13d 变异 P11：NaN
 #include <memory>
@@ -596,4 +599,115 @@ TEST_CASE("Q13d review line steps: record stations do not take part and a NaN RE
     CHECK_FALSE(quartz::app::lineSetIterParams(rig.deps, {p}, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("不是有效的数")));   // 20261015 ZJH P11
     rig.assembler.stopAll();
+}
+
+// 20261018 ZJH Q13f-T3（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R1、R2）：从机链路随装配起、停线只关门、停机拆掉
+TEST_CASE("Q13f-T3 line steps: a slave's link comes up with the assembly, stays up through a stop with the gate closed, opens the gate on start and goes down on release") {
+    LineRig rig;
+    quartz::app::LinkAssembler link;   // 20261018 ZJH 被测的主从接线（声明在步骤依赖之后、先死：链路线程先停）
+    LineStepDeps deps = rig.deps;
+    deps.pLink = &link;
+    quint16 nPort = 0;   // 20261018 ZJH 空闲端口（绑 0 问出来再放掉）
+    {
+        QTcpServer srv;
+        REQUIRE(srv.listen(QHostAddress::LocalHost, 0));
+        nPort = srv.serverPort();
+    }
+    deps.pSol->link = QJsonObject{{QStringLiteral("role"), QStringLiteral("slave")}, {QStringLiteral("listenPort"), static_cast<int>(nPort)}};
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
+    CHECK(link.endpointRunning());        // 20261018 ZJH 装配上就在（停着的从机主机也连得上）
+    CHECK_FALSE(link.stationsOpen());     // 20261018 ZJH 门关着
+    // 20261019 ZJH Q13f 评审 B-I2：装配器起来的那一刻门还关着（全部起来才开）——原来起链路那一步就开了门
+    int nOpenAtStartAll = -1;             // 20261019 ZJH 装配器起的那一刻门开没开（-1 = 钩子没被调）
+    deps.pSa->setBeforeStartHook([&link, &nOpenAtStartAll] { nOpenAtStartAll = link.stationsOpen() ? 1 : 0; });
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    deps.pSa->setBeforeStartHook({});     // 20261019 ZJH 摘掉（捕获的是本用例的局部变量）
+    CHECK(nOpenAtStartAll == 0);
+    CHECK(link.stationsOpen());           // 20261018 ZJH 起线开门
+    quartz::app::lineStop(deps);
+    CHECK(link.endpointRunning());        // 20261018 ZJH 停止不停链路
+    CHECK_FALSE(link.stationsOpen());
+    quartz::app::lineRelease(deps);
+    CHECK_FALSE(link.endpointRunning());  // 20261018 ZJH 停机拆掉
+}
+
+// 20261018 ZJH Q13f-T4（设计 R6）：组合根的步骤接上了「离开连续运行之前带从机停」
+TEST_CASE("Q13f-T4 line steps: the leave-running hook is wired") {
+    LineRig rig;
+    const quartz::vision::LineSteps steps = makeLineSteps(rig.deps);
+    CHECK(static_cast<bool>(steps.fnLeaveRunning));
+    steps.fnLeaveRunning();   // 20261018 ZJH 没有主从链路：什么都不做、不崩
+}
+
+// 20261019 ZJH Q13f 评审 B-I2：从机起线失败（方案通道的端口被占，装配器起不来）——门一直关着、链路还在（取舍 T3 原来没有用例）
+TEST_CASE("Q13f review line steps: a slave whose start fails keeps the station gate closed and its link up") {
+    LineRig rig;
+    quartz::app::LinkAssembler link;   // 20261019 ZJH 被测（声明在夹具之后、先死：链路线程先停）
+    LineStepDeps deps = rig.deps;
+    deps.pLink = &link;
+    quint16 nPort = 0;   // 20261019 ZJH 主从监听端口
+    {
+        QTcpServer srv;
+        REQUIRE(srv.listen(QHostAddress::LocalHost, 0));
+        nPort = srv.serverPort();
+    }
+    QTcpServer blocker;   // 20261019 ZJH 占住一个端口：方案里的从站通道监听不上 → 装配器起线失败
+    REQUIRE(blocker.listen(QHostAddress::Any, 0));
+    QJsonObject comm = deps.pSol->comm;   // 20261019 ZJH 方案通道段加一条从站通道
+    QJsonArray arrChannels = comm.value(QStringLiteral("channels")).toArray();
+    arrChannels.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("占口")},
+        {QStringLiteral("kind"), QStringLiteral("slave")},
+        {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpServer")}, {QStringLiteral("port"), static_cast<int>(blocker.serverPort())}}},
+        {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}, {QStringLiteral("unitId"), 1}}},
+        {QStringLiteral("registerSize"), 16}});
+    comm.insert(QStringLiteral("channels"), arrChannels);
+    deps.pSol->comm = comm;
+    deps.pSol->link = QJsonObject{{QStringLiteral("role"), QStringLiteral("slave")}, {QStringLiteral("listenPort"), static_cast<int>(nPort)}};
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
+    CHECK_FALSE(quartz::app::lineStart(deps, true, &strErr));
+    CHECK_FALSE(link.stationsOpen());   // 20261019 ZJH 门一直关着
+    CHECK(link.endpointRunning());      // 20261019 ZJH 链路还在（停着的从机主机照样连得上）
+    quartz::app::lineRelease(deps);
+}
+
+// 20261019 ZJH Q13f 评审 B 变异 #26 / #27（设计 R1）：主机链路照旧跟着主机产线——装配时不起、起线起、停线停
+TEST_CASE("Q13f review line steps: a master's link is not up after assembly, comes up on start and goes down on stop") {
+    LineRig rig;
+    quartz::app::LinkAssembler link;   // 20261019 ZJH 被测
+    LineStepDeps deps = rig.deps;
+    deps.pLink = &link;
+    quint16 nPort = 0;   // 20261019 ZJH 一台不在听的从机（主机链路退避重连，不挡起线）
+    {
+        QTcpServer srv;
+        REQUIRE(srv.listen(QHostAddress::LocalHost, 0));
+        nPort = srv.serverPort();
+    }
+    const QJsonObject slave{{QStringLiteral("name"), QStringLiteral("从机A")}, {QStringLiteral("host"), QStringLiteral("127.0.0.1")}, {QStringLiteral("port"), static_cast<int>(nPort)}};
+    deps.pSol->link = QJsonObject{{QStringLiteral("role"), QStringLiteral("master")}, {QStringLiteral("slaves"), QJsonArray{slave}}};
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
+    CHECK_FALSE(link.endpointRunning());   // 20261019 ZJH 装配时不起（主机链路常驻的话，HC9 件号基准会取到上一轮的件号）
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    CHECK(link.endpointRunning());         // 20261019 ZJH 起线起
+    quartz::app::lineStop(deps);
+    CHECK_FALSE(link.endpointRunning());   // 20261019 ZJH 停线停
+}
+
+// 20261019 ZJH Q13f 评审 B-I5：主机的控制动作 → 本机产线命令（原来写在 main 里，Stop 映射成 Abort、SwitchProduct 回成功都照不出）
+TEST_CASE("Q13f review line steps: the master's Start and Stop map to a continuous start and a graceful stop; SwitchProduct and unknown actions are refused") {
+    LineCommand eCmd = LineCommand::None;   // 20261019 ZJH 映射出来的命令
+    QString strWhy;                         // 20261019 ZJH 拒的原因
+    CHECK(quartz::app::slaveControlCommand(QStringLiteral("Start"), &eCmd, &strWhy));
+    CHECK(eCmd == LineCommand::StartContinuous);
+    CHECK(quartz::app::slaveControlCommand(QStringLiteral("Stop"), &eCmd, &strWhy));
+    CHECK(eCmd == LineCommand::Stop);       // 20261019 ZJH 优雅停止，不是中止
+    eCmd = LineCommand::None;
+    CHECK_FALSE(quartz::app::slaveControlCommand(QStringLiteral("SwitchProduct"), &eCmd, &strWhy));
+    CHECK(eCmd == LineCommand::None);       // 20261019 ZJH 拒的不动命令
+    CHECK(strWhy.contains(QStringLiteral("配方")));
+    CHECK_FALSE(quartz::app::slaveControlCommand(QStringLiteral("Bogus"), &eCmd, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("Bogus")));
 }

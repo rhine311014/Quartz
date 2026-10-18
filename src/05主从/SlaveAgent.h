@@ -80,6 +80,16 @@ public:
     void setImageProvider(ImageFn fn) { m_image = std::move(fn); }
     void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }
     void setStatusProvider(StatusFn fn);
+    // 20261018 ZJH Q13f-T1（设计 R3）：本机产线此刻的状态（状态码、状态位、出错原因），随每拍心跳报给主机。**任意线程**（组合根在 stateChanged 时调）；
+    // 没调过 = 心跳不带 line 段（主机当「不知道」）
+    void setLineStatus(int nCode, quint16 nBits, const QString& strError);
+    // 20261018 ZJH Q13f-T1（设计 R2）：工位门。关着时主机发来的触发、改参一律拒（「从机产线没有在跑」），推送、件号基准、控制、对时、取图照收。
+    // **任意线程**；关门时取派发同一把锁——返回时正在派的那一条已经派完（调用方随后停工位，链路线程不会在工位正在停的时候碰它）。缺省开着
+    void setStationsOpen(bool bOpen);
+    bool stationsOpen() const;   // 20261018 ZJH Q13f-T1：工位门开没开（任意线程）
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：清掉各工位记的「最后一次出结果的件号」（心跳从此不带，直到下一条带件号的记录）。
+    // 组合根在从机起线 / 停线时调（同时把发号器撤回没对齐）：上一轮的件号不能留到主机重立基准之后拿去比对。任意线程
+    void resetPartTracking();
     // 20260914 ZJH HC10：登记这个工位**现在跑的那份方案**的指纹（`flowFingerprint`）。
     // 之后这一站的每条记录都盖上它、每拍心跳都报它。拥有者在装配时从本机方案算一次；
     // 主机推方案成功时本类自己从推来的那份重算——**报的永远是实际在跑的，不是被告知的**。
@@ -135,6 +145,14 @@ private:
     // 装配期或链路线程（推方案）上写，onRecord 在工位线程上读，heartbeatPayload 在链路线程上读
     QHash<QString, quint32>            m_mapFlowVersion;
     StatusFn                           m_status;
+    // 20261018 ZJH Q13f-T1：产线状态快照（受 m_mutex 保护：setLineStatus 在界面线程写，heartbeatPayload 在链路线程读）
+    bool                               m_bHasLine = false;   // 20261018 ZJH 设过没有
+    int                                m_nLineCode = 0;      // 20261018 ZJH 状态码
+    quint16                            m_nLineBits = 0;      // 20261018 ZJH 状态位
+    QString                            m_strLineError;       // 20261018 ZJH 出错原因
+    // 20261018 ZJH Q13f-T1：工位门。触发 / 改参派发期间一直持着它（关门的人等在途那一条派完）；与 m_mutex 分开——派发里的应答要取 m_mutex 记统计
+    mutable QMutex                     m_gateMutex;
+    bool                               m_bStationsOpen = true;   // 20261018 ZJH 门开着（缺省开：不经装配器的用法与原来一样）
     mutable QMutex                     m_mutex;    // 护缓冲与统计（onRecord 任意线程）
     QList<QByteArray>                  m_lstBuffer;
     Stats                              m_stats;

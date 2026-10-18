@@ -74,6 +74,7 @@
 #include "AboutInfo.h"   // 20260916 ZJH M8-T5：诊断包里的关于信息
 #include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：PanelCatalog
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
+#include "LinkStatusText.h"   // 20261019 ZJH Q13f 评审 B-I5：从机出错进报警台账的去重（SlaveLineAlarms）
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
 #include "RecipeManager.h"   // 20260914 ZJH M1-T2（D4）：换型；main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
 #include "LinkConfig.h"   // 20260922 ZJH 配方层 P4：按 §8.2 判从机、关掉换型入口
@@ -869,6 +870,33 @@ int main(int argc, char* argv[]) {
         }, Qt::QueuedConnection);
         return true;   // 语义是「收下了，稍后应用」——见上面那段关于指纹时机的说明
     });
+    // 20261018 ZJH Q13f-T3（设计 R4）：【从机侧】主机经链路发来的启动 / 停止。本回调在**链路线程**上被调：只投递、不等（链路线程绝不等主线程——
+    // 上面推送那条路踩过自己停自己的死锁），到界面线程交运行时（来源「主机」：受主机控制、本机接管时拒）。Ack 只表示收下了，做没做成看下一拍心跳
+    linkAsm.setControl([&lineRt](const QString& strAction, const QString& /*strArg*/, QString* pErr) {
+        quartz::vision::LineCommand eCmd = quartz::vision::LineCommand::None;   // 20261018 ZJH 对应的产线命令
+        // 20261019 ZJH Q13f 评审 B-I5：映射抽成 slaveControlCommand（有用例）——Start = 连续运行、Stop = 优雅停止，SwitchProduct 拒（流程随主机推送）
+        if (!quartz::app::slaveControlCommand(strAction, &eCmd, pErr)) return false;
+        // 20261018 ZJH 投到界面线程（上下文是运行时：退出途中它先没了，排着的调用 Qt 自己丢掉）
+        QMetaObject::invokeMethod(&lineRt, [&lineRt, eCmd, strAction] {
+            lineRt.submit(eCmd, quartz::vision::LineCaller{quartz::vision::LineSource::Link, QString()}, quartz::vision::LineArgs{},  // 20261019 ZJH 来源主机（受控来源，接管时拒）
+                          [strAction](const quartz::vision::LineResult& res) {   // 20261018 ZJH 没做成只记日志（主机看心跳）
+                              if (!res.bOk) QZ_LOGW("主从", QStringLiteral("主机的 %1 没做成（0x%2）：%3").arg(strAction).arg(res.nError, 4, 16, QLatin1Char('0')).arg(res.strWhy));   // i18n: skip（日志）
+                          });
+        }, Qt::QueuedConnection);
+        return true;   // 20261018 ZJH 收下了（排到界面线程）
+    });
+    // 20261018 ZJH Q13f-T3（设计 R3）：【从机侧】本机产线状态随心跳报给主机——状态一变写一份快照（锁护；心跳在链路线程上读），开机前先写一次。
+    // 主机 / 单机也照写（只记不发）
+    const auto pushLineStatus = [&lineRt, &linkAsm] {
+        // 20261019 ZJH Q13f 评审 A-M6 / B-M4：受主机控制跟着此刻装上的方案走——原来只在开机前按开机方案置一次，换型进出从机方案、开机配方装不上
+        // 退回空方案（没有链路，主机连不上）都不跟着变。每次装配都经 stateChanged，这里对一次；开机之前那一次照旧按候选方案置（开机不自动运行要它）
+        lineRt.setRemoteControlled(quartz::vision::LineSource::Link, linkAsm.role() == quartz::link::LinkRole::Slave);
+        const bool bError = lineRt.state() == quartz::vision::LineState::Error;   // 20261018 ZJH 出错态才带原因
+        // 20261019 ZJH Q13f 评审 A-M3 / B-M1：状态码报不含接管的那一份（接管看状态位）——主机靠它分清连续运行与单次运行
+        linkAsm.setLineStatus(quartz::vision::lineStateCode(lineRt.state(), false), lineRt.statusBits(), bError ? lineRt.lastError() : QString());
+    };
+    QObject::connect(&lineRt, &quartz::vision::LineRuntime::stateChanged, &lineRt, pushLineStatus);   // 20261018 ZJH 状态变了写一份
+    pushLineStatus();   // 20261018 ZJH 开机前先写一次（启动中）
     // ============================================================================
 
     editor.setApplyTopology([&](const QString&, QString* pErr) {
@@ -1003,6 +1031,18 @@ int main(int argc, char* argv[]) {
     QObject::connect(&lineRt, &quartz::vision::LineRuntime::warningRaised, &alarmCenter, [&alarmCenter](const QString& strWhy) {
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线"), strWhy);   // 20261015 ZJH 报警台账：警告
     });
+    // 20261018 ZJH Q13f-T3：判「本机是不是从机」挪到开机之前（原在窗口接线之后）——受主机控制要在开机之前置上
+    // 判据直接读方案的 link.role，与 LinkAssembler::build 用的是同一份配置、同一个解析函数
+    // 20261015 ZJH Q13b 评审 A-M8：开机配方装不上时方案是退回的空方案（没有 link 段）——角色按候选文件里看到的 link 段认，从机仍是从机
+    const QJsonObject linkForRole = strBootProblem.isEmpty() ? solution.link : bootLinkForRole;
+    const bool bIsSlave = [&linkForRole] {   // 20261015 ZJH 本机是不是从机
+        quartz::link::LinkConfig cfg;  // 20261019 ZJH 解出来的 link 段
+        QString strCfgErr;  // 20261019 ZJH 解析错误（不用）
+        if (!quartz::link::LinkConfig::fromJson(linkForRole, &cfg, &strCfgErr)) return false;   // 配置坏了当单机，不多一道故障
+        return cfg.role == quartz::link::LinkRole::Slave;  // 20261019 ZJH 角色是从机
+    }();
+    // 20261018 ZJH Q13f-T3（设计 R4）：从机受主机控制——开机不自动运行、等主机发启动；本机界面起停换型要先接管（同 PLC / IO）
+    if (bIsSlave) lineRt.setRemoteControlled(quartz::vision::LineSource::Link, true);
     if (!strBootProblem.isEmpty()) {   // 20261015 ZJH 开机配方装不上
         // 20261015 ZJH Q13b-T4：开机配方装不上——装上空方案、直接进出错态（来源开机）、报警、窗口起来后提示一次。
         // Q13b 评审 A-M2：一步进出错（bootIntoError），PLC 读不到中间那一拍「未装配、不忙、没错」
@@ -2420,15 +2460,7 @@ int main(int argc, char* argv[]) {
     // 那是 §8.2 明文禁止的局面，一并关掉。
     // 用户 09-22 要的「从机也要用配方切换」不是这个意思——那是**主机下发、从机跟随**
     // （见上面 recipeChanged 里的 pushFlowToSlaves），从机自己不该有这个按钮。
-    // 判据直接读方案的 link.role，与 LinkAssembler::build 用的是同一份配置、同一个解析函数
-    // 20261015 ZJH Q13b 评审 A-M8：开机配方装不上时方案是退回的空方案（没有 link 段）——角色按候选文件里看到的 link 段认，从机仍是从机
-    const QJsonObject linkForRole = strBootProblem.isEmpty() ? solution.link : bootLinkForRole;
-    const bool bIsSlave = [&linkForRole] {   // 20261015 ZJH 本机是不是从机
-        quartz::link::LinkConfig cfg;
-        QString strCfgErr;
-        if (!quartz::link::LinkConfig::fromJson(linkForRole, &cfg, &strCfgErr)) return false;   // 配置坏了当单机，不多一道故障
-        return cfg.role == quartz::link::LinkRole::Slave;
-    }();
+    // 20261018 ZJH Q13f-T3：「本机是不是从机」（bIsSlave）已挪到开机之前算好（受主机控制要在开机之前置上）
     // 20261015 ZJH Q13b-T3：从机的控制块收到准备 / 卸载配方回 0x2205（从机没有方案库，配方由主机下发）
     lineRt.setRecipeCommandsAvailable(!bIsSlave, QCoreApplication::translate("quartz::app::main", "本机是从机：配方由主机下发，不收准备 / 卸载配方"));
     if (bIsSlave) {
@@ -2632,6 +2664,15 @@ int main(int argc, char* argv[]) {
     window.setLinkBridge(&linkBridge,
                          [&linkAsm] { linkAsm.realignParts(); },
                          [&linkAsm] { return linkAsm.partStats().nMissed; });
+    // 20261018 ZJH Q13f-T5（设计 R9）：【主机侧】从机进出错态 / 停机——进报警台账（每次进入只报一次；回到就绪 / 运行不撤：台账没有撤销接口）。
+    // 不知道（离线、刚上线）不判、也不改记着的：重连后同一个出错态不重报
+    // 20261019 ZJH Q13f 评审 B-I5 / A-M2：去重抽成 SlaveLineAlarms（有用例）；停机不报——从机停机时链路随之拆掉，主机只看得到离线（原来那条是死分支）
+    QObject::connect(&linkBridge, &quartz::ui::LinkBridge::slaveLineChanged, &alarmCenter,
+                     [&alarmCenter, alarms = quartz::ui::SlaveLineAlarms()](const QString& strLink, bool bKnown, int nBits, const QString& strError) mutable {  // 20261019 ZJH 去重表按值放在槽里
+                         if (!alarms.raiseOnChange(strLink, bKnown, nBits)) return;   // 20261019 ZJH 不是刚进出错态：不报
+                         alarmCenter.raise(quartz::ui::AlarmLevel::Error, QCoreApplication::translate("quartz::app::main", "主从"),  // 20261019 ZJH 出错级，模块「主从」
+                                           QCoreApplication::translate("quartz::app::main", "从机「%1」出错：%2").arg(strLink, strError));   // 20261018 ZJH 刚进出错态：报一条
+                     });
 
     // 20260916 ZJH 用户要求：主窗口不要系统标题栏（那条白条），开机就全屏；退出走顶栏「退出」按钮（TopBar::exitClicked）。
     // 无边框 + showFullScreen 盖住任务栏，是产线 HMI 的标准姿态；编辑器 / 节点设置 / 弹窗仍是带标题栏的普通窗口
@@ -2684,14 +2725,12 @@ int main(int argc, char* argv[]) {
     // 这段保存检查在当前切片形同防御性剩余逻辑，为将来（U1-b 编辑器接回写入路径、或方案支持外部热加载）
     // 预留，不删。stopAll() 仍然紧跟在 app.exec() 之后，先停工位与相机、再停底座这个顺序不变（架构 §9），
     // 关窗保存与停机顺序是两件独立的事，不能因为都在这一段就以为谁依赖谁
-    // 20260914 ZJH HC7：件号汇总的超时靠这一拍推进（链路自己有线程，只有汇总要拥有者喂节拍）。
-    // 100 ms 足够：汇总窗口缺省 2 s，判定最多晚这一拍。只在真是主从时起——单机方案下
-    // 连这一个定时器都不该存在
+    // 20260914 ZJH HC7：件号汇总的超时靠这一拍推进（链路自己有线程，只有汇总要拥有者喂节拍）。100 ms 足够：汇总窗口缺省 2 s，判定最多晚这一拍。
+    // 20261018 ZJH Q13f-T4（设计 R8）：改成无条件建——原来只在开机方案是主从时才建，换型换成主机方案就没有节拍（欠推、件号基准、汇总超时、
+    // 从机对账都不走）。不是主从时 tick 里什么都不做（单机路径照旧一行网络代码都不跑）
     QTimer aggregateTimer;
-    if (linkAsm.isActive()) {
-        QObject::connect(&aggregateTimer, &QTimer::timeout, [&linkAsm] { linkAsm.tick(quartz::foundation::nowUs()); });
-        aggregateTimer.start(100);
-    }
+    QObject::connect(&aggregateTimer, &QTimer::timeout, [&linkAsm] { linkAsm.tick(quartz::foundation::nowUs()); });  // 20261019 ZJH 每拍推进主从（汇总超时、欠推、对账）
+    aggregateTimer.start(100);  // 20261019 ZJH 100 ms 一拍，无条件
     const int nExit = app.exec();
     lineRt.shutdown();   // 20261015 ZJH Q13a：产线运行时收尾（在等的优雅停止当场收、接管交还、之后的命令一律拒）
     // 20261018 ZJH Q13e-T3：IO 控制线全部输出写 0（Ready 先落）、停线程、关设备。Q13e 评审 A-M1：排在控制块之前——控制块停线程与通道可能要等，
@@ -2706,6 +2745,8 @@ int main(int argc, char* argv[]) {
     // StationRunner::stop 首句 `m_bRunning.exchange(false)` 为假返回 NotRunning，两者都不会重复 join 已回收的线程。
     // 所以这一句无论如何都要留着：界面没停过时它是唯一的停机点
     alignAsm.stop(true);      // 20261006 ZJH BV 对位 P1-4D：引擎最先停，按「软件退出」写一次视觉状态 3（S-HSK-08）——此刻 PLC 通道还在
+    // 20261018 ZJH Q13f-T4（设计 R6）：主机退出——停链路之前给在线的从机发 Stop、等送出（不是主机 / 链路没起：什么都不做）
+    linkAsm.sendControlToSlaves(QStringLiteral("Stop"), 300);
     linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     persist.stop();           // 20260927 ZJH ① 工位停了再停出口：写图排空 → 清盘 → 写库提交，然后才关日志（修订 v2 R15）

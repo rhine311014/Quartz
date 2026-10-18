@@ -45,6 +45,10 @@ struct LineSteps {
     std::function<void()>                               fnSingleStop;     // 单次运行停：停装配器（拆工位钩子照常）
     // 迭代参数 → 工位的会话覆盖（空 = 清）：整组核过才设（对上开放参数、类型对、不超规格），不过返回假、*pWhy 写第一条原因、并清掉旧的
     std::function<bool(const QVector<LineIterParam>& vecIter, QString* pWhy)> fnSetIterParams;
+    // ---- 20261018 ZJH Q13f（设计 2026-10-18-quartz-q13f-master-slave-design R6）----
+    // 要离开连续运行之前：停止 / 中止 / 停机 / 复位 / 卸载，且此刻在连续运行时调（单次运行、重装、换型不调）。
+    // 组合根接「给在线的从机发 Stop、等送出」；可空
+    std::function<void()>                               fnLeaveRunning;
 };
 
 // 20261015 ZJH 重装之后起不起（设计 §3.2）
@@ -109,12 +113,13 @@ public:
 
     // ---- 写入权限（设计 §5）----
     // 20261018 ZJH Q13e-T1（设计 R4）：受控按来源合并——产线控制块（PLC）、IO 控制线（IO）各报各的；任何一份在就受控、界面要先接管。
-    // 一份撤了只撤自己那份；一份都不剩时接管随之结束（没有可交还的一方，本机直接控制）。只认 PLC / IO，别的来源不理
+    // 一份撤了只撤自己那份；一份都不剩时接管随之结束（没有可交还的一方，本机直接控制）。只认 PLC / IO / 主机（Q13f：从机受主机控制，来源 Link），别的来源不理
     void    setRemoteControlled(LineSource eSource, bool bOn);
     void    setRemoteControlled(bool bOn) { setRemoteControlled(LineSource::Plc, bOn); }   // 20261015 ZJH 产线控制块启用 = 受 PLC 控制（Q13e：= PLC 那一份）
     bool    remoteControlled() const { return m_nRemoteMask != 0; }   // 20261015 ZJH 受不受远程控制（Q13e：任何一份在就算）
     bool    remoteControlledBy(LineSource eSource) const;              // 20261018 ZJH Q13e：这一份在不在
-    // 20261018 ZJH Q13e：此刻受谁控制（「PLC」「IO」「PLC + IO」；不受控 = 空）——界面与审计里原来写死的「PLC」按它写
+    // 20261018 ZJH Q13e：此刻受谁控制（「PLC」「IO」「PLC + IO」；Q13f 加「主机」，如「PLC + 主机」；不受控 = 空）——界面与审计里原来写死的「PLC」按它写
+    // 20261019 ZJH Q13f 评审 A-M5：这一份给界面（「主机」随界面语言翻译）；审计与日志在实现里取原文那一份
     QString remoteSourcesText() const;
     bool    takenOver() const { return m_bTakenOver; }          // 20261015 ZJH 界面接管着
     QString takenOverBy() const { return m_strTakenBy; }        // 20261015 ZJH 谁接管的
@@ -204,6 +209,7 @@ private:
     void enterError(const QString& strWhy, quint32 nCode, LineSource eSource);       // 20261015 ZJH 进出错态：记原因、先发 errorRaised 再发 stateChanged
     void flushBusyEnded();                                                           // 20261015 ZJH 忙刚结束而还没发过：补发一次（各入口收尾的兜底）
     void stopForRebuild();                                                           // 20261015 ZJH 重装 / 复位前的停（没注入用 fnStop）
+    void leaveRunning();                                                             // 20261018 ZJH Q13f-T2：此刻在连续运行就调 fnLeaveRunning（停的命令在停线之前调）
     void noteAssembled();                                                            // 20261015 ZJH 装配成功之后：编辑器欠的重装作废、运行时欠的也还了
     // 20261015 ZJH 记下欠一次重装（bAuto = 忙完自动补；假 = 只在启动前补）
     void owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, bool bAuto);
@@ -219,7 +225,7 @@ private:
     // 20261015 ZJH Q13a 评审 A-M1：同步动作刚结束、「不忙」还没发——与随后的最终状态合成一发（不让控制块写出一拍「就绪、不忙」的瞬态）
     bool          m_bBusyEnded = false;
     QString       m_strLastError;                         // 20261015 ZJH 最近一次进出错态的原因
-    quint8        m_nRemoteMask = 0;                      // 20261018 ZJH Q13e-T1：受控来源的位（PLC = 1、IO = 2；原来是一个「受 PLC 控制」布尔）
+    quint8        m_nRemoteMask = 0;                      // 20261018 ZJH Q13e-T1：受控来源的位（PLC = 1、IO = 2；原来是一个「受 PLC 控制」布尔；20261019 ZJH Q13f 评审 B-M7：主机 = 4）
     bool          m_bTakenOver = false;                   // 20261015 ZJH 界面接管着
     QString       m_strTakenBy;                           // 20261015 ZJH 接管人
     TakeOverOrigin m_eOrigin = TakeOverOrigin::Manual;    // 20261015 ZJH 接管从哪来

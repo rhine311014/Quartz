@@ -100,6 +100,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 
 产线控制块（PLC 远程启停、复位、停机，Q13a 起）：本机配置 `config/line_control.json`（不随配方走），没有这个文件就不启用、界面照常直接控制；启用后界面的启停、换型、进调机要先「接管产线」。字段、命令码、握手、错误码与和 MERLIC 的差异见 [`docs/reference/line-control-block.md`](docs/reference/line-control-block.md)。
 
+主从统一启停（Q13f 起）：从机受主机控制——开机不自动运行，主机在连续运行时按从机心跳里的产线状态带它起，主机停止 / 中止 / 停机 / 复位与退出时带它停（等从机应答再停链路）；从机的链路随装配起，停着也连得上；硬触发 / 连续触发的远程工位，件号基准在从机开始连续运行那一拍立；主机主从状态条显示每台从机的产线状态，从机出错进主机报警台账（从机停机时链路随之拆掉，主机看到离线）。细节见 [`src/05主从/README.md`](src/05主从/README.md)「主从统一启停」一节。
+
 IO 控制线（PLC 经数字 I/O 线单次运行、准备配方、复位、启停，Q13e 起）：本机配置 `config/line_io.json`，没有这个文件就不启用；设备由 Quartz 自己开、全程常驻，方案的 `io.devices` 不能再用同一台。可与产线控制块同时启用。信号、时序、Ready / Error 的口径与和 MERLIC 数字 I/O 插件的差异，以及装配工位的数字 I/O 触发（向导「触发来源」选「数字 I/O」），见 [`docs/reference/line-io.md`](docs/reference/line-io.md)。
 
 缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。

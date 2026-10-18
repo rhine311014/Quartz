@@ -1734,6 +1734,8 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
     // 主从有没有配在这一刻未必知道——autoStart 关着时装配还没发生，而用户之后手点「启动」才装配出主从
     // 20260914 ZJH 三条信号都已在主线程（桥内部 QueuedConnection 投递过），这里直连即可
     connect(pBridge, &LinkBridge::linkStateChanged, m_pLinkStrip, &LinkStatusStrip::setLinkState);
+    // 20261018 ZJH Q13f-T5（设计 R9）：那头从机的产线状态接在链路状态后面（桥已在主线程发出，直连即可）
+    connect(pBridge, &LinkBridge::slaveLineChanged, m_pLinkStrip, &LinkStatusStrip::setSlaveLine);
     connect(pBridge, &LinkBridge::partAlignChanged, this, [this](const QString& strStation, bool bAligned, const QString& strWhy) {
         m_pLinkStrip->setPartAligned(strStation, bAligned, strWhy);
         // 20260914 ZJH 件号错位同时打到底栏提示：横栏在屏幕最下方，操作员的视线通常在判定块与画面上。

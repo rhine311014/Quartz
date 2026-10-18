@@ -54,8 +54,31 @@ public:
     // 要从它那里取。失败时内部回到「什么都没建」的状态，与 SolutionAssembler 的回滚同款
     bool build(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
 
-    bool start(QString* pErr);
+    // 20261019 ZJH Q13f 评审 B-I2：bOpenStations = 起完就开从机的工位门（缺省；无头、用例）。产线起线（lineStart）传假、全部起来之后再 openStations()——
+    // 门在装配器、装配工位、对位起来之前就开，主机的触发、改参会派到正在起（起不来时正在停）的工位上
+    bool start(QString* pErr, bool bOpenStations = true);
     void stop();
+    // ======================= 20261018 ZJH Q13f-T3（设计 2026-10-18-quartz-q13f-master-slave-design R1、R2）=======================
+    // 【从机侧】链路随装配起、随拆停：build() 之后调——起链路线程（监听），工位门关着（起线 start() 才开）。主机 / 单机什么都不做、回真。
+    // 已经在跑的不重起（幂等）
+    bool startEndpoint(QString* pErr);
+    // 产线停（不重装）：从机只关工位门（等在途的触发 / 改参派完），链路照旧在——停着的从机主机也连得上；主机 = stop()。
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：从机停线还把件号作废（发号器撤回没对齐、代理记的最后件号清掉）
+    // 重装（拆了重建）、退出、无头仍用 stop()
+    void stopLine();
+    // 20261019 ZJH Q13f 评审 B-I2：【从机侧】开工位门——产线起线全部成功之后调（主机 / 单机什么都不做）
+    void openStations();
+    bool stationsOpen() const;     // 20261018 ZJH 【从机侧】工位门开没开（主机 / 单机恒假）
+    bool endpointRunning() const;  // 20261018 ZJH 有没有链路线程在跑（从机 = 监听着 / 在线；主机 = 链路起着）
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：【从机侧】各相机的发号器对齐着没有（相机名 → 对齐着；诊断与用例用，主机 / 单机为空）
+    QHash<QString, bool> slavePartNumbering() const;
+    // 20261018 ZJH Q13f-T3（设计 R3）：【从机侧】本机产线此刻的状态（状态码、状态位、出错原因），随心跳报给主机。主线程调（组合根在 stateChanged 时）；
+    // 记下来跨重装保留，每一代的从机代理装好时补上。主机 / 单机只记不发
+    void setLineStatus(int nCode, quint16 nBits, const QString& strError);
+    // 20261018 ZJH Q13f-T3（设计 R4）：【从机侧】主机发来的 Control（Start / Stop / SwitchProduct）怎么办——**链路线程上调**，只许投递、不许等主线程。
+    // build() 之前调（每一代的从机代理装好时接上）
+    using ControlFn = link::SlaveAgent::ControlFn;
+    void setControl(ControlFn fn) { m_fnControl = std::move(fn); }  // 20261019 ZJH 记下（跨重装保留）
     // 20261015 ZJH Q13a-T2 产线停机：停并清空（链路线程、件号源、执行器全拆），回到「什么都没建」——装配器随后拆掉工位与通道，
     // 这里先放手，不留指向它们的指针。之后只有重新 build 能回来
     void release();
@@ -172,6 +195,8 @@ public:
     // **偏差超限时本类绝不自动重发对齐**——那会把一次真故障（相机多打了一下或漏打了一下）
     // 悄悄抹平，而抹平之后每条记录看着都正常、汇总照样「凑齐」，只是凑的是别的件的数据。
     // 那是这一整套里最安静也最贵的一种错。自动做的只有一处：链路**首次上线**时建立基准
+    // 20261019 ZJH Q13f 评审 A-C2 / B-C1：从机链路常驻之后改为「这一会话里从机开始出帧」那一拍——上线后的第一拍心跳（从机在连续运行，或没报产线状态），
+    // 以及从机报的产线变成连续运行的那一拍（见 .cpp 的 onSlaveHeartbeat）。偏差超限时照旧绝不自动重发
     void realignParts();
 
     struct PartAlignStats {
@@ -219,6 +244,28 @@ public:
     // 20260914 ZJH 停线 / 放行时推。任意线程（收心跳的链路线程、件号源线程、调 resetLine 的那条线程）
     using LineHoldFn = std::function<void(bool bHeld, const QString& strWhy)>;
     void setLineHoldFn(LineHoldFn fn) { m_lineHoldFn = std::move(fn); }
+    // ======================= 20261018 ZJH Q13f-T4（设计 2026-10-18-quartz-q13f-master-slave-design R5–R7、R9）=======================
+    // 【主机侧】从机最近一份心跳里的产线状态。老版本从机不带、离线、刚上线还没心跳 = 不知道
+    struct SlaveLine {
+        bool    bKnown = false;   // 20261018 ZJH 知道没有
+        int     nCode = 0;        // 20261018 ZJH 状态码（lineStateCode）；20261019 ZJH Q13f 评审 A-M3：组合根报不含接管的那一份（接管看状态位）
+        quint16 nBits = 0;        // 20261018 ZJH 状态位（lineStatusBits）
+        QString strError;         // 20261018 ZJH 出错原因
+        bool operator==(const SlaveLine&) const = default;   // 20261018 ZJH 逐字段（变了才推）
+    };
+    QHash<QString, SlaveLine> slaveLines() const;   // 20261018 ZJH 链路名 → 从机产线状态（快照，任意线程）
+    // 20261018 ZJH 从机产线状态变了就推（链路线程上调——收心跳、链路状态变化时；值语义，回调里别做耗时的事）
+    // 20261019 ZJH Q13f 评审 A-I2：停链路时（stop / 重装 / 停机）在调用的那条线程上再推一次「不知道」——链路线程停了不会再推
+    using SlaveLineFn = std::function<void(const QString& strLink, const SlaveLine& line)>;
+    void setSlaveLineFn(SlaveLineFn fn) { m_fnSlaveLine = std::move(fn); }  // 20261019 ZJH start() 之前接
+    // 20261018 ZJH 【主机侧】给在线的从机发一条 Control（"Stop" 等），等各链路出站队列送完（最多 nMaxWaitMs），返回发给了几台。
+    // **主线程调**（停线之前、退出之前）；不是主机 / 链路没起 / 都离线：0（离线的不补，下次主机起线时对账把它带起来）
+    // 20261019 ZJH Q13f 评审 B-I7 / A-M8 / B-M9：实际等的是各台从机的应答追上（出站队列空还不够：停链路用 abort，对端没读走的会被 RST 冲掉），返回**应答了**的台数；
+    // Stop 不发给已知停着（不在跑、不忙）且近 setStartRetryMs 内没发过 Start 的从机（发了只是让它记一条「没在运行」）。发 "Stop" 同时关掉对账，直到下一次 start()
+    int  sendControlToSlaves(const QString& strAction, int nMaxWaitMs);
+    // 20261018 ZJH 【主机侧】对账时同一台从机两次 Start 至少隔多久（缺省 2000 ms；从机起相机要时间，起到一半的心跳可能还是就绪）。用例压短
+    void setStartRetryMs(int nMs) { m_nStartRetryMs = qMax(0, nMs); }
+
     // 20260914 ZJH 手工停线（界面的「停线」按钮，或上位机要求）。不受 stopLineOnError 开关管——
     // 那个开关管的是「机器自己发现错数据要不要停」，人按下去的一定要停。同样要 resetLine 才放行
     void holdLine(const QString& strWhy);
@@ -245,6 +292,13 @@ private:
         std::unique_ptr<link::LinkWorker>              pWorker;
         std::unique_ptr<link::TimeSync>                pTimeSync;
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
+        // 20261018 ZJH Q13f-T4：从机回来的应答里最大的序号（链路线程写；链路状态一变清零——新会话序号从头数）。
+        // 主机停线前发 Stop 要等它追上 Stop 那一帧的序号：链路关连接用 abort，对端还没读走的数据会被 RST 冲掉
+        // 20261019 ZJH Q13f 评审 B-M7：序号只在链路线程重起时从 1 数，同一线程里断线重连是接着数的——清零照样无害（新会话的应答只会更大）
+        std::atomic<quint32>                           nLastAckSeq{0};
+        // 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：下面两个只在这条链路的线程上读写（链路状态回调、收心跳都在那条线程上），不用锁
+        bool                                           bBaseAwait = false;      // 20261019 ZJH 刚上线：等这一会话的第一拍心跳再定要不要立件号基准
+        bool                                           bSlaveRunning = false;   // 20261019 ZJH 上一拍心跳里从机在不在连续运行（认上升沿）
     };
 
     // 20260914 ZJH HC8：一个件号到了，驱动谁。**只驱动 Software / Comm 触发的工位**——
@@ -264,7 +318,22 @@ private:
     std::atomic<quint64>                                m_nTriggerFailures{0};
 
     // ---- HC9：硬触发件号对齐 ----
-    void onSlaveHeartbeat(const QString& strLink, const link::HeartbeatMsg& hb);
+    void onSlaveHeartbeat(LinkSlot* pSlot, const link::HeartbeatMsg& hb);   // 20261019 ZJH Q13f 评审：带链路槽（件号基准认这条链路的上升沿）
+    // ---- 20261018 ZJH Q13f-T4：从机产线状态与对账 ----
+    void noteSlaveLine(const QString& strLink, const SlaveLine& line);   // 20261018 ZJH 记下；变了就推（链路线程）
+    bool remoteMayTrigger(const QString& strLink, QString* pErr) const;  // 20261018 ZJH 远程工位的触发闸（件号源线程；不知道 = 照发）
+    bool sendControl(LinkSlot* pSlot, const QString& strAction, QString* pErr);   // 20261018 ZJH 往这条链路发一条 Control（入出站队列）
+    bool slaveKnownIdle(const QString& strLink, qint64 nNowUs) const;   // 20261019 ZJH Q13f 评审 B-M9：已知停着、最近没发过 Start（Stop 不用发；主线程）
+    void sendSlotPartBases(LinkSlot* pSlot);   // 20261019 ZJH Q13f 评审 A-C2 / B-C1：给这条链路上要盯件号的远程工位立基准（链路线程上调：直发）
+    void resetSlavePartNumbering();            // 20261019 ZJH Q13f 评审 A-C2 / B-C1：【从机侧】发号器撤回没对齐（之后的帧盖 0 = 未知）、代理记的最后件号清掉
+    // 20261019 ZJH Q13f 评审 A-I2 / B-I3：停各链路线程；停之前在跑的推一次「离线」（主机再把那头从机的产线状态清成不知道）——
+    // 链路线程停了不会再推，状态条会一直停在「已上线 · 运行中」
+    void stopLinkWorkers();
+    mutable QMutex                                      m_slaveMutex;      // 20261018 ZJH 护 m_mapSlaveLines
+    QHash<QString, SlaveLine>                           m_mapSlaveLines;   // 20261018 ZJH 链路名 → 从机产线状态（按名跨重装；链路状态一变就清成不知道）
+    QHash<QString, qint64>                              m_mapLastStartUs;  // 20261018 ZJH 链路名 → 上次对账发 Start 的时刻（主线程）
+    SlaveLineFn                                         m_fnSlaveLine;     // 20261018 ZJH 见 setSlaveLineFn
+    int                                                 m_nStartRetryMs = 2000;   // 20261018 ZJH 见 setStartRetryMs
     void sendPartBase(const QString& strStation, quint64 nNextPartNo);
     // ---- HC10：方案版本戳 ----
     // 20260914 ZJH 从机报来（心跳或记录上）某工位的方案指纹，与主机自己那份比，
@@ -344,6 +413,13 @@ private:
     LinkStateFn                                         m_linkStateFn;
     PartAlignFn                                         m_partAlignFn;
     std::unique_ptr<link::SlaveAgent>                   m_pAgent;        // 只有从机侧有
+    // ---- 20261018 ZJH Q13f-T3：从机侧跨重装保留的东西（不随 clearAll 清）----
+    ControlFn                                           m_fnControl;     // 20261018 ZJH 主机的 Control 怎么办（见 setControl）
+    mutable QMutex                                      m_lineMutex;     // 20261018 ZJH 护下面四个（主线程写；装配时读）
+    bool                                                m_bHasLineStatus = false;   // 20261018 ZJH 设过没有
+    int                                                 m_nLineCode = 0;            // 20261018 ZJH 状态码
+    quint16                                             m_nLineBits = 0;            // 20261018 ZJH 状态位
+    QString                                             m_strLineError;             // 20261018 ZJH 出错原因
     std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;
     QHash<QString, link::IStationExecutor*>             m_mapExecutors;  // 工位名 → 执行器
     // 20260914 ZJH 本机那些单独再存一份：onRecord 要把记录喂回给它们，而那是
@@ -351,6 +427,10 @@ private:
     QHash<QString, link::LocalExecutor*>               m_mapLocals;
     std::vector<std::unique_ptr<LinkSlot>>              m_vecLinks;
     bool                                                m_bStarted = false;
+    // 20261019 ZJH Q13f 评审 A-C1 / B-C2：【主机侧】对账开着没有——起线开；发过 Stop、停链路、重装就关，直到下一次 start()。
+    // 不能只看 m_bStarted：优雅停止等动作的那几秒链路还在、m_bStarted 还真，从机停下报就绪就又被对账拉起来
+    bool                                                m_bReconcile = false;
+    bool                                                m_bQuietStop = false;   // 20261019 ZJH Q13f 评审：析构里停链路时不推状态（只在主线程读写）
 };
 
 }

@@ -1,4 +1,5 @@
 #include "LinkStatusText.h"
+#include "LineTypes.h"        // 20261018 ZJH Q13f-T5：状态位（linebits）与状态词（lineBitsWord）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -49,6 +50,28 @@ QString linkChipText(const QString& strLink, link::SessionState state) {
     // linkStatusStyle。这么写是为了让"状态显示成哪个词"只有一处定义
     const LinkStatusStyle style = linkStatusStyle(state, darkTokens());
     return QStringLiteral("%1 · %2").arg(strLink, style.strText);
+}
+
+// 20261018 ZJH Q13f-T5：从机产线状态那一截（见头文件）
+QString slaveLineText(link::SessionState state, bool bKnown, quint16 nBits) {
+    if (state != link::SessionState::Online) return QString();   // 20261018 ZJH 不在线：链路状态已经说了
+    if (!bKnown) return QCoreApplication::translate("quartz::ui::LinkStatusText", "状态未知");   // 20261018 ZJH 在线但还没报（或老版本从机）
+    return vision::lineBitsWord(nBits);   // 20261018 ZJH 状态位的那个词（与运行时同一处定义）
+}
+
+// 20261018 ZJH Q13f-T5：从机产线要不要人去看（见头文件）
+bool slaveLineAlarming(link::SessionState state, bool bKnown, quint16 nBits) {
+    // 20261019 ZJH Q13f 评审 A-M2：只认出错（停机报不到主机，见头文件）
+    return state == link::SessionState::Online && bKnown && (nBits & vision::linebits::kError) != 0;
+}
+
+// 20261019 ZJH Q13f 评审 B-I5：从机出错进报警台账的去重（见头文件）
+bool SlaveLineAlarms::raiseOnChange(const QString& strLink, bool bKnown, int nBits) {
+    if (!bKnown) return false;                       // 20261018 ZJH 不知道：不判、也不改记着的
+    const int nWas = m_mapLast.value(strLink, 0);    // 20261018 ZJH 上一份状态位（没有 = 0）
+    m_mapLast.insert(strLink, nBits);                // 20261018 ZJH 记下这一份
+    const int nErr = vision::linebits::kError;       // 20261018 ZJH 出错位
+    return (nBits & nErr) != 0 && (nWas & nErr) == 0;   // 20261018 ZJH 刚进出错态才报
 }
 
 QString partMisalignedText(const QString& strStation, const QString& strWhy) {

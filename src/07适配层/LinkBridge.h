@@ -30,6 +30,9 @@ public:
     void postPartAlign(const QString& strStation, bool bAligned, const QString& strWhy);
     // 20260914 ZJH 全线判定。**在汇总线程**上被调（架构线文档明确点名的唯一例外）
     void postVerdict(const link::PartVerdict& verdict);
+    // 20261018 ZJH Q13f-T5（设计 R9）：那头从机的产线状态（知不知道、状态位、出错原因）。在收心跳 / 链路状态变化的那条链路线程上被调。
+    // 只传内建类型（bool / int / QString）：不再多注册一个元类型
+    void postSlaveLine(const QString& strLink, bool bKnown, int nBits, const QString& strError);
 
 signals:
     // 20260914 ZJH 以下全部在主线程发。
@@ -40,6 +43,8 @@ signals:
     void linkStateChanged(const QString& strLink, quartz::link::SessionState state);
     void partAlignChanged(const QString& strStation, bool bAligned, const QString& strWhy);
     void verdictReady(const quartz::link::PartVerdict& verdict);
+    // 20261018 ZJH Q13f-T5：在主线程发——从机产线状态变了（bKnown = 假：离线 / 刚上线 / 老版本从机）
+    void slaveLineChanged(const QString& strLink, bool bKnown, int nBits, const QString& strError);
 };
 
 }

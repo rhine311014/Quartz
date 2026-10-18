@@ -9,6 +9,7 @@
 //    不点一次「复位对齐」失准状态永远清不掉；这句话若只说"错位了"，操作员无从知道要做什么。
 #include <doctest/doctest.h>
 
+#include "LineTypes.h"   // 20261018 ZJH Q13f-T5：状态位
 #include "LinkStatusText.h"
 
 #include <QSet>   // 20260914 ZJH 「四档文案两两不同」那条用例要它去重
@@ -136,4 +137,45 @@ TEST_CASE("LinkStatusText: 全线 OK 时不出现「超时」「未到」「不�
         CHECK_FALSE(t.strChip.contains(strBad));
         CHECK_FALSE(t.strTip.contains(strBad));
     }
+}
+
+// 20261018 ZJH Q13f-T5（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R9）：从机产线状态那一截
+TEST_CASE("Q13f-T5 link status text: the slave line part shows only when online, says unknown before the first report, and alarms only on error") {
+    namespace lb = quartz::vision::linebits;
+    CHECK(slaveLineText(SessionState::Offline, true, lb::kRunning).isEmpty());      // 20261018 ZJH 不在线：链路状态已经说了
+    CHECK(slaveLineText(SessionState::Connecting, true, lb::kRunning).isEmpty());
+    CHECK(slaveLineText(SessionState::Online, false, 0) == QStringLiteral("状态未知"));
+    CHECK(slaveLineText(SessionState::Online, true, lb::kRunning) == QStringLiteral("运行中"));
+    CHECK(slaveLineText(SessionState::Online, true, lb::kReady) == QStringLiteral("就绪"));
+    CHECK(slaveLineText(SessionState::Online, true, lb::kError | lb::kRunning) == QStringLiteral("出错"));       // 20261018 ZJH 出错压过运行
+    CHECK(slaveLineText(SessionState::Online, true, lb::kTakenOver | lb::kRunning) == QStringLiteral("已接管"));  // 20261018 ZJH 接管压过运行
+    CHECK(slaveLineText(SessionState::Online, true, lb::kHalted) == QStringLiteral("停机"));
+    CHECK(slaveLineText(SessionState::Online, true, lb::kBusy | lb::kRunning) == QStringLiteral("忙"));
+    // 20261019 ZJH Q13f 评审 B 变异 #60：未装配、启动中、状态未知的次序与字
+    CHECK(slaveLineText(SessionState::Online, true, lb::kInitialized) == QStringLiteral("未装配"));
+    CHECK(slaveLineText(SessionState::Online, true, lb::kPreop | lb::kBusy) == QStringLiteral("启动中"));        // 20261019 ZJH 启动中压过忙
+    CHECK(slaveLineText(SessionState::Online, true, lb::kHalted | lb::kInitialized) == QStringLiteral("停机"));   // 20261019 ZJH 停机压过未装配
+    CHECK(slaveLineText(SessionState::Online, true, 0) == QStringLiteral("状态未知"));                             // 20261019 ZJH 一位都没有
+    CHECK(slaveLineAlarming(SessionState::Online, true, lb::kError));
+    CHECK_FALSE(slaveLineAlarming(SessionState::Online, true, lb::kHalted));   // 20261019 ZJH Q13f 评审 A-M2：停机报不到主机（从机停机时链路随之拆掉），只按出错
+    CHECK_FALSE(slaveLineAlarming(SessionState::Online, true, lb::kTakenOver));   // 20261018 ZJH 接管是有人在操作，不是故障
+    CHECK_FALSE(slaveLineAlarming(SessionState::Online, false, lb::kError));      // 20261018 ZJH 不知道不报
+    CHECK_FALSE(slaveLineAlarming(SessionState::Offline, true, lb::kError));      // 20261018 ZJH 不在线不报（那是链路的事）
+}
+
+// 20261019 ZJH Q13f 评审 B-I5：主机报警台账「从机出错」的去重（原来写在 main 的 lambda 里，没有用例）
+TEST_CASE("Q13f review link status text: a slave error goes to the alarm list once on entry, not again after a reconnect, and again after a recovery") {
+    namespace lb = quartz::vision::linebits;
+    SlaveLineAlarms alarms;
+    const QString strA = QStringLiteral("从机A");
+    CHECK_FALSE(alarms.raiseOnChange(strA, true, lb::kReady));                  // 20261019 ZJH 就绪：不报
+    CHECK(alarms.raiseOnChange(strA, true, lb::kError));                        // 20261019 ZJH 刚进出错态：报
+    CHECK_FALSE(alarms.raiseOnChange(strA, true, lb::kError));                  // 20261019 ZJH 一直出错：不重报
+    CHECK_FALSE(alarms.raiseOnChange(strA, false, 0));                          // 20261019 ZJH 断线（不知道）：不判、也不改记着的
+    CHECK_FALSE(alarms.raiseOnChange(strA, true, lb::kError));                  // 20261019 ZJH 重连后同一个出错态：不重报
+    CHECK(alarms.raiseOnChange(QStringLiteral("从机B"), true, lb::kError));     // 20261019 ZJH 按链路分开记
+    CHECK_FALSE(alarms.raiseOnChange(strA, true, lb::kReady));                  // 20261019 ZJH 复位回就绪：不报（台账没有撤销）
+    CHECK(alarms.raiseOnChange(strA, true, lb::kError | lb::kBusy));            // 20261019 ZJH 恢复之后再出错：再报
+    CHECK_FALSE(alarms.raiseOnChange(QStringLiteral("从机C"), true, lb::kHalted));      // 20261019 ZJH 停机不报（报不到主机）
+    CHECK_FALSE(alarms.raiseOnChange(QStringLiteral("从机C"), true, lb::kTakenOver));   // 20261019 ZJH 接管不是故障
 }
