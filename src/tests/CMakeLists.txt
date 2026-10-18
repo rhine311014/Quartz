@@ -397,6 +397,11 @@ add_executable(quartz_tests
     # 拖坏的后果不是"不好看"——判定块被压住，操作员就看不到 OK/NG，而他只会报"软件显示不全"
     TestScreenLayout.cpp
     TestLayoutSet.cpp
+    # 20261019 ZJH Q14a 设计器文档模型：旧布局逐像素换算（老用户的屏一个像素不变）、version 2 往返不丢东西、读坏能修就修且说出来、出厂随方案换
+    TestUiDoc.cpp
+    # 20261019 ZJH Q14a 设计器几何（吸网格、映射相邻边仍相邻、对齐、手柄、整群挪、遮挡）与编辑会话（拖到哪行不行、粘贴编号、撤销回到哪）
+    TestUiGeometry.cpp
+    TestUiEditSession.cpp
     TestBoundLookup.cpp
     TestAboutInfo.cpp
     TestDiagBundle.cpp
@@ -833,6 +838,8 @@ add_executable(quartz_tests
     TestToolConnect.cpp
     # 20261011 ZJH Q2b 检测工位两栏编辑的界面子进程用例（--toolflow-ui-child：编辑器写入口、工具流程、工作区、版面）
     TestToolFlowUi.cpp
+    # 20261019 ZJH Q14a 操作员界面设计器的界面子进程用例（--uidesign-ui-child）：生产态自由摆放、设计页
+    TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
     TestToolWorkspaceRows.cpp
     # 20261015 ZJH Q13c-T4「配方参数和结果」页的显示模型（分组排序、可改、值、问题、候选）

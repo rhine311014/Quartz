@@ -2,6 +2,24 @@
 
 ## [2026-10-19]
 
+### 07:12 - Q14a 变异、闸门与本地提交
+- **修改文件**: 用例 `TestUiDesignerUi` / `TestUiEditSession`（为照出存活变异补的用例）, `src/09界面/运行画面/RunWindow.cpp`（自查：回生产态交文档前先交没交的输入）, `docs/superpowers/specs/2026-10-19-quartz-q14a-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 148 处（评审修正的新代码、两份评审点名的分支、抽样）：第一轮 147 处 135 红、12 处存活——11 处是用例缺口（补用例后红）、1 处是变异本身写错（重写后红）；自查补的 R23（交文档前先交没交的输入）红。闸门：全目标干净重建 0 / 0；全量两遍 4008 / 4008（10 跳过）；i18n 已译 8422 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。本地提交，叠在 Q13f 之上、未合 main、不推送
+- **关联功能**: Q14a 操作员界面设计器底座收尾；下一步 Q14b 产线控制控件
+
+### 06:37 - Q14a 评审修正
+- **修改文件**: `src/09界面/布局/{UiCatalog,UiDoc,UiEditSession,UiDesignCanvas,UiPropertyPanel,UiDesignerPage,UiGeometry,LayoutSet,ScreenLayout}.{h,cpp}`, `src/09界面/运行画面/{RunWindow,StationTile}.{h,cpp}`, `src/10应用/main.cpp`, 用例 `TestUiDoc` / `TestUiGeometry` / `TestUiEditSession` / `TestUiDesignerUi` / `TestAsmUi`, `resources/i18n/quartz_en.ts`, `docs/superpowers/{specs/2026-10-19-quartz-q14a-designer-design.md,specs/2026-10-19-quartz-q14a-rulings.md,plans/2026-10-19-q14a-designer.md}`, ADR 0033, `CONTEXT.md`, `README.md`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 按两份评审改（A 严重 1 / 重要 3 / 次要 15；B 偏差 9 / 用例缺口 24 / 文档 19）。页签就地改名闪退（先摘指针再藏、按视图编号交、关页先交再存）；右键菜单拿着会话裸指针（现取判空、会话换了关菜单、闲置降权先关弹出菜单）；属性面板读了改之前的视图引用；没回车的输入落到换上来的视图 / 控件（动作前先交、重建前挡信号）；被拒的值留在框里。撤销重做按视图编号落地；实例编号占内建名字 / 写法不对重发、旧格式迁移也修复；种类最小尺寸取部件下限；现场改模板的模板页也自由摆；藏着的图像显示不喂、上屏补喂；方案重铺重建实例；存不到方案旁不再改存全局（说出来、下次重试）；读存与换型先后抽成可测函数（uiLoadDocFor / uiDocSaverFor / reloadUiDoc）；属性面板改 X / Y 不撑大旧控件、颜色写错拒；多选对齐按钮、状态行选中说明、复制后粘贴可点、主视图关闭叉不漏。文档「逐像素一致」等更正。新增界面场景 runplace2 / designer3，补用例约 60 处。
+- **关联功能**: Q14a 操作员界面设计器底座（取舍 §3 T6-a … T6-q）
+
+### 03:47 - Q14a 操作员界面设计器底座
+- **修改文件**: 新增 `src/09界面/布局/{UiCatalog,UiDoc,UiGeometry,UiEditSession,UiDesignCanvas,UiPropertyPanel,UiDesignerPage}.{h,cpp}`、`src/09界面/运行画面/{FreePlacer,DesignWidgets}.{h,cpp}`；修改 `src/09界面/运行画面/{RunWindow.{h,cpp},TopBar.cpp}`、`src/09界面/布局/{ScreenLayout,LayoutSet}.{h,cpp}`、`src/10应用/main.cpp`、`src/09界面/CMakeLists.txt`；删除 `src/09界面/布局/{LayoutEditor,PanelConfigDialog}.{h,cpp}`；用例新增 `TestUiDoc` / `TestUiGeometry` / `TestUiEditSession` / `TestUiDesignerUi`，修改 `TestScreenLayout` / `TestLayoutSet` / `TestAsmUi` / `TestMain`；`resources/i18n/quartz_en.ts`；设计 / 取舍 / 计划、ADR 0033、`CONTEXT.md`、`README.md`、`src/09界面/README.md`
+- **修改类型**: 新增 / 修改 / 删除
+- **修改内容**: Q14a T1–T6。操作员画面改成像素视图文档（`<方案>.layout.json` version 2；读到 12 × 8 格旧文件自动换算、读坏能修就修）；种类表（唯一出处）、几何纯函数、编辑会话（整份快照撤销）；调机态第 4 号子页「界面设计」照 MERLIC Designer（控件库 / 属性面板 / 视图页签 / 工作区 / 工具条），改了就生效、停手 0.5 s 存到打开时的方案旁边；每种角色一个运行视图，生产态按比例自由摆放（不进网格、先后定 Z 顺序）；新增标签、矩形两种样式控件；删旧「界面编辑」对话框与添加控件小窗。
+- **关联功能**: Q14 操作员界面设计器第一段（设计 R1–R15，ADR 0033）
+
 ### 02:22 - Q13f 变异、闸门与本地提交
 - **修改文件**: `src/10应用/{LinkAssembler.{h,cpp},LineSteps.cpp}`, 用例 `TestLinkAssembler`, `docs/superpowers/specs/2026-10-18-quartz-q13f-{master-slave-design,rulings}.md`, `HANDOFF.md`
 - **修改类型**: 修改

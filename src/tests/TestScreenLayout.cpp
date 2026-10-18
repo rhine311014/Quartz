@@ -4,6 +4,9 @@
 // 而拖坏的后果不是"不好看"——判定块被别的面板压住，操作员就看不到 OK/NG 了，他不会想到
 // "是我自己拖的"，只会报"软件显示不全"。所以"什么样的摆放是非法的"必须由用例逐条钉死，
 // 而不是靠编辑器那边写得小心。
+//
+// 20261019 ZJH Q14a：画面改成像素布局（UiDoc），本层只剩旧格式读入与出厂（迁移用）；拖拽判定（canPlace / place / showAnywhere / addPanel /
+// removePanel / setConfig / snapToCell）随旧编辑器删了，它们的用例一并删掉。读入、校验、补新面板、出厂、窗口最小尺寸兜底的用例留着——迁移就靠它们
 #include <doctest/doctest.h>
 
 #include "ScreenLayout.h"
@@ -54,70 +57,16 @@ TEST_CASE("ScreenLayout: 边挨着不算重叠——严丝合缝的左右分栏�
     CHECK(a.overlaps(e));
 }
 
-TEST_CASE("ScreenLayout: 拖到别的面板身上被拒，且一个字都不改") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    const PanelPlacement before = *layout.find(QLatin1String(PanelId::kVerdict));
-
-    QString strWhy;
-    // 把判定块拖到画面身上
-    const PanelPlacement* pImage = layout.find(QLatin1String(PanelId::kImage));
-    REQUIRE(pImage);
-    CHECK_FALSE(layout.place(QLatin1String(PanelId::kVerdict), pImage->nCol, pImage->nRow, 3, 2, &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("重叠")));
-    // 20260914 ZJH 拒了就**一个字都不改**：面板弹回原位。这比"尽量摆一个差不多的位置"可预测得多——
-    // 现场最怕的是"我拖了一下，结果别的地方也变了"
-    CHECK(*layout.find(QLatin1String(PanelId::kVerdict)) == before);
-    // 报错里要点名撞上了谁，不能只说"不行"：用户得知道该先挪哪一块
-    CHECK(strWhy.contains(QStringLiteral("工位画面")));
-}
-
-TEST_CASE("ScreenLayout: 拖出屏幕、拖成零尺寸都被拒") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    QString strWhy;
-    // 20260914 ZJH 越界：拖出去的那部分永远看不到
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kVerdict), 10, 0, 3, 2, &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("超出")));
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kVerdict), 0, 7, 3, 2, &strWhy));
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kVerdict), -1, 0, 3, 2, &strWhy));
-    // 20260914 ZJH 零尺寸：面板会**消失**，而用户不知道它去哪了
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kVerdict), 0, 0, 0, 2, &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("1 × 1")));
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kVerdict), 0, 0, 3, -1, &strWhy));
-}
-
-TEST_CASE("ScreenLayout: 与自己不算重叠——原地改大小要能成") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    const PanelPlacement* pVerdict = layout.find(QLatin1String(PanelId::kVerdict));
-    REQUIRE(pVerdict);
-    // 20260914 ZJH 判定块原地从 2 行变 1 行。若 canPlace 把"自己"也算进重叠检查，用户就**永远改不了
-    // 任何一块的大小**——一块面板总是和自己重叠的
-    QString strWhy;
-    CHECK(layout.place(QLatin1String(PanelId::kVerdict), pVerdict->nCol, pVerdict->nRow, 3, 1, &strWhy));
-    CHECK(layout.find(QLatin1String(PanelId::kVerdict))->nRowSpan == 1);
-}
-
-TEST_CASE("ScreenLayout: 隐藏的面板不占地方") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    // 20261011 ZJH Q3-T3：检测出厂右下那格上屏的是模板状态（统计隐藏在同格），拿它当「占着格子的那块」
-    const PanelPlacement* pTpl = layout.find(QLatin1String(PanelId::kTplStatus));
-    REQUIRE(pTpl);
-    REQUIRE(pTpl->bVisible);
-    const int nCol = pTpl->nCol, nRow = pTpl->nRow;
-    QString strWhy;
-    // 模板状态还在那儿时，别的面板摆不过去
-    CHECK_FALSE(layout.canPlace(QLatin1String(PanelId::kSpc), nCol, nRow, 3, 2, &strWhy));
-    // 20260914 ZJH 把它关掉之后那块地方就空出来了。这正是"隐藏而不是删除"这条设计要的效果：
-    // 现场关掉一块面板，腾出的位置立刻可用，而那块面板还在表里、随时勾得回来
-    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
-    CHECK(layout.canPlace(QLatin1String(PanelId::kSpc), nCol, nRow, 3, 2, &strWhy));
-}
-
 TEST_CASE("ScreenLayout: 存取往返不丢东西") {
     ScreenLayout layout = ScreenLayout::defaultLayout();
     // 20260914 ZJH 改成**缩小**判定块（2 行 → 1 行）。最初这里写的是加高到 3 行，用例当场红了——
     // 出厂布局里检查项就在它下面第 2 行起，加高必然压住它。红得对：产品拒绝得没错，是我这条用例
     // 挑了一个真的非法的摆放。记一笔，免得后来的人以为这里是在"将就实现"
-    REQUIRE(layout.place(QLatin1String(PanelId::kVerdict), 9, 0, 3, 1));
+    // 20261019 ZJH Q14a：place 随旧编辑器删了，直接改字段（find 返回布局内部的可写指针）
+    PanelPlacement* pVerdict = layout.find(QLatin1String(PanelId::kVerdict));
+    REQUIRE(pVerdict);
+    pVerdict->nRowSpan = 1;
+    REQUIRE(layout.validate(nullptr));
     layout.setVisible(QLatin1String(PanelId::kStats), false);
 
     QString strErr;
@@ -169,23 +118,6 @@ TEST_CASE("ScreenLayout: 空布局也回落出厂，不是留一片空白") {
     CHECK(layout.panels().size() == ScreenLayout::defaultLayout().panels().size());
 }
 
-TEST_CASE("ScreenLayout: 像素吸附到格子，越界的夹住") {
-    int nCol = -1, nRow = -1;
-    // 20260914 ZJH 1200 × 800 的画布、12 × 8 的格 ⇒ 每格 100 × 100
-    ScreenLayout::snapToCell(0, 0, 1200, 800, &nCol, &nRow);
-    CHECK(nCol == 0); CHECK(nRow == 0);
-    ScreenLayout::snapToCell(250, 350, 1200, 800, &nCol, &nRow);
-    CHECK(nCol == 2); CHECK(nRow == 3);
-    // 20260914 ZJH 鼠标拖出画布外：夹在合法范围内，不返回越界格号（夹在这里比让每个调用方各夹各的稳）
-    ScreenLayout::snapToCell(99999, 99999, 1200, 800, &nCol, &nRow);
-    CHECK(nCol == kLayoutCols - 1); CHECK(nRow == kLayoutRows - 1);
-    ScreenLayout::snapToCell(-50, -50, 1200, 800, &nCol, &nRow);
-    CHECK(nCol == 0); CHECK(nRow == 0);
-    // 20260914 ZJH 画布尺寸为零（部件还没 show 过）：不许除零
-    ScreenLayout::snapToCell(10, 10, 0, 0, &nCol, &nRow);
-    CHECK(nCol == 0); CHECK(nRow == 0);
-}
-
 // 20260915 ZJH M3-T5 实测暴露：旧布局文件里没有本版新增的面板（报警/日志），编辑器清单按布局表列，新面板永远勾不到
 TEST_CASE("ScreenLayout: 旧布局文件缺本版新增的面板——按出厂位置补进来且不上屏，用户摆好的不动") {
     ScreenLayout layout = ScreenLayout::defaultLayout();
@@ -217,90 +149,6 @@ TEST_CASE("ScreenLayout: 旧布局文件缺本版新增的面板——按出厂�
     const PanelPlacement* pChecks = back.find(QLatin1String(PanelId::kChecks));
     REQUIRE(pChecks);
     CHECK(pChecks->bVisible);
-}
-
-// 20260915 ZJH 真机实测暴露：隐藏面板的格子被占后勾不回来（"先拖到空处"可它没上屏拖不了），SPC 图就这样丢了
-TEST_CASE("ScreenLayout: showAnywhere——原位空着就原位；被占就找空地（必要时缩小）；整屏没空地才拒绝") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    // 出厂：SPC 隐藏在 (9,6,3,2)，与可见的模板状态同格（20261011 ZJH Q3-T3：检测出厂右下由统计改成模板状态）。勾 SPC → 原位被占 → 该找别处
-    QString strWhy;
-    bool bMoved = false;
-    // 先腾一块空地：把工位节点栏缩到 1 列宽（0,0,1,8），列 1 空出 8 格
-    REQUIRE(layout.place(QLatin1String(PanelId::kRail), 0, 0, 1, 8, &strWhy));
-    REQUIRE(layout.showAnywhere(QLatin1String(PanelId::kSpc), &strWhy, &bMoved));
-    const PanelPlacement* pSpc = layout.find(QLatin1String(PanelId::kSpc));
-    REQUIRE(pSpc);
-    CHECK(pSpc->bVisible);
-    CHECK(bMoved);
-    CHECK(pSpc->nCol == 1);          // 列 1 那条空地，行优先靠上
-    CHECK(pSpc->nRow == 0);
-    CHECK(pSpc->nColSpan == 1);      // 3 列宽放不下，缩到 1 列
-    CHECK(pSpc->nRowSpan == 2);      // 行高保住
-    CHECK(layout.validate(&strWhy));
-    // 原位空着：一个像素不动。把模板状态藏掉再勾参数（它也在 9,6,3,2）
-    layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
-    bMoved = true;
-    REQUIRE(layout.showAnywhere(QLatin1String(PanelId::kProps), &strWhy, &bMoved));
-    CHECK_FALSE(bMoved);
-    const PanelPlacement* pProps = layout.find(QLatin1String(PanelId::kProps));
-    REQUIRE(pProps);
-    CHECK(pProps->nCol == 9); CHECK(pProps->nRow == 6); CHECK(pProps->nColSpan == 3);
-    // 整屏没空地：把画面撑满全屏、其余全部隐藏，再勾报警 → 拒绝并说明
-    ScreenLayout full = ScreenLayout::defaultLayout();
-    for (const PanelPlacement& p : full.panels()) if (p.strId != QLatin1String(PanelId::kImage)) full.setVisible(p.strId, false);
-    REQUIRE(full.place(QLatin1String(PanelId::kImage), 0, 0, 12, 8, &strWhy));
-    CHECK_FALSE(full.showAnywhere(QLatin1String(PanelId::kAlarm), &strWhy, &bMoved));
-    CHECK(strWhy.contains("空地"));
-    CHECK_FALSE(full.find(QLatin1String(PanelId::kAlarm))->bVisible);
-    CHECK_FALSE(full.showAnywhere(QStringLiteral("nope"), &strWhy));
-}
-
-TEST_CASE("ScreenLayout: 控件实例——加一个分配 种类#序号 并摆到空地；存取往返带种类与绑定；内建面板不能删；显示名带绑定") {
-    ScreenLayout layout = ScreenLayout::defaultLayout();
-    QString strWhy;
-    REQUIRE(layout.place(QLatin1String(PanelId::kRail), 0, 0, 1, 8, &strWhy));   // 腾出列 1
-    QVariantMap cfg;
-    cfg.insert(QStringLiteral("station"), QStringLiteral("工位1"));
-    cfg.insert(QStringLiteral("source"), QStringLiteral("找圆.diameter"));
-    const QString strId1 = layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 3, 2, &strWhy);
-    REQUIRE(strId1 == QStringLiteral("numeric#1"));
-    const QString strId2 = layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 3, 2, &strWhy);
-    REQUIRE(strId2 == QStringLiteral("numeric#2"));
-    CHECK(layout.validate(&strWhy));
-    const PanelPlacement* p1 = layout.find(strId1);
-    REQUIRE(p1);
-    CHECK(p1->bVisible);
-    CHECK(p1->strKind == "numeric");
-    CHECK(panelTitleOf(*p1) == QStringLiteral("数值 · 工位1/找圆.diameter"));
-    CHECK(kindOf(strId1) == "numeric");
-    CHECK(isInstanceId(strId1));
-    CHECK_FALSE(isInstanceId(QLatin1String(PanelId::kImage)));
-    CHECK(layout.addPanel(QStringLiteral("gadget"), cfg, 1, 1, &strWhy).isEmpty());   // 没有这种控件
-    // 往返
-    QString strErr;
-    const ScreenLayout back = ScreenLayout::fromJson(layout.toJson(), &strErr);
-    CHECK(strErr.isEmpty());
-    const PanelPlacement* pBack = back.find(strId2);
-    REQUIRE(pBack);
-    CHECK(pBack->strKind == "numeric");
-    CHECK(pBack->config.value(QStringLiteral("source")).toString() == "找圆.diameter");
-    CHECK(*pBack == *layout.find(strId2));
-    // 删：内建拒绝、实例可以；删掉 #1 再加一个是 #3（号不复用）
-    CHECK_FALSE(layout.removePanel(QLatin1String(PanelId::kImage), &strWhy));
-    CHECK(strWhy.contains("内建"));
-    CHECK(layout.removePanel(strId1, &strWhy));
-    CHECK(layout.find(strId1) == nullptr);
-    CHECK(layout.addPanel(QLatin1String(PanelId::kNumeric), cfg, 1, 1, &strWhy) == QStringLiteral("numeric#3"));
-    // 按钮的显示名用动作键；改绑定
-    QVariantMap cfgBtn;
-    cfgBtn.insert(QStringLiteral("action"), QStringLiteral("toggleRun"));
-    const QString strBtn = layout.addPanel(QLatin1String(PanelId::kButton), cfgBtn, 1, 1, &strWhy);
-    REQUIRE(!strBtn.isEmpty());
-    CHECK(panelTitleOf(*layout.find(strBtn)) == QStringLiteral("按钮 · toggleRun"));
-    cfgBtn.insert(QStringLiteral("label"), QStringLiteral("开机"));
-    CHECK(layout.setConfig(strBtn, cfgBtn));
-    CHECK(panelTitleOf(*layout.find(strBtn)) == QStringLiteral("按钮 · 开机"));
-    CHECK_FALSE(layout.setConfig(QLatin1String(PanelId::kImage), cfgBtn));
 }
 
 // 20260922 ZJH **窗口最小尺寸的兜底**（用户 09-22：「整体画面又变了，退出按钮不见了」）。

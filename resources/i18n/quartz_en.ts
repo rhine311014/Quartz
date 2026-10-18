@@ -25743,93 +25743,6 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
-        <name>quartz::ui::LayoutEditor</name>
-        <message>
-            <source>界面编辑</source>
-            <translation>Layout Editing</translation>
-        </message>
-        <message>
-            <source>正在编辑</source>
-            <translation>Editing</translation>
-        </message>
-        <message>
-            <source>操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套</source>
-            <translation>Operator screen: shown when nobody is logged in; Engineer screen: switched to automatically when an engineer / administrator logs in</translation>
-        </message>
-        <message>
-            <source>从另一套复制</source>
-            <translation>Copy from the Other</translation>
-        </message>
-        <message>
-            <source>把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）</source>
-            <translation>Copy the whole arrangement of the other screen into this one (this screen's arrangement is overwritten)</translation>
-        </message>
-        <message>
-            <source>已把「%1」的摆法复制到「%2」</source>
-            <translation>Copied the arrangement of "%1" to "%2"</translation>
-        </message>
-        <message>
-            <source>显示哪些面板</source>
-            <translation>Panels to show</translation>
-        </message>
-        <message>
-            <source>恢复出厂布局</source>
-            <translation>Restore Factory Layout</translation>
-        </message>
-        <message>
-            <source>已恢复出厂布局</source>
-            <translation>Factory layout restored</translation>
-        </message>
-        <message>
-            <source>添加控件…</source>
-            <translation>Add Widget…</translation>
-        </message>
-        <message>
-            <source>删除控件</source>
-            <translation>Delete Widget</translation>
-        </message>
-        <message>
-            <source>加不进去：%1</source>
-            <translation>Cannot add: %1</translation>
-        </message>
-        <message>
-            <source>已添加「%1」，拖它调整位置与大小</source>
-            <translation>Added "%1"; drag it to adjust position and size</translation>
-        </message>
-        <message>
-            <source>已删除控件</source>
-            <translation>Widget deleted</translation>
-        </message>
-        <message>
-            <source>拖动方块摆位置，拖右下角改大小；落点会吸到格子上</source>
-            <translation>Drag a block to move it, drag its lower-right corner to resize; it snaps to the grid</translation>
-        </message>
-        <message>
-            <source>确定</source>
-            <translation>OK</translation>
-        </message>
-        <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
-        </message>
-        <message>
-            <source>放不下：%1</source>
-            <translation>Does not fit: %1</translation>
-        </message>
-        <message>
-            <source>「%1」勾不出来：%2</source>
-            <translation>"%1" cannot be shown: %2</translation>
-        </message>
-        <message>
-            <source>「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置</source>
-            <translation>The old place of "%1" is taken, so it was put in free space — drag it to adjust size and position</translation>
-        </message>
-        <message>
-            <source>正在编辑「%1」</source>
-            <translation>Editing "%1"</translation>
-        </message>
-    </context>
-    <context>
         <name>quartz::ui::LayoutSet</name>
         <message>
             <source>操作员画面</source>
@@ -27592,49 +27505,6 @@ Reference warning: %1</translation>
         <message>
             <source>已保存 %1 个输出字段（输出分配接通后生效）</source>
             <translation>Saved %1 output fields (effective once output assignment is connected)</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::PanelConfigDialog</name>
-        <message>
-            <source>添加控件</source>
-            <translation>Add Widget</translation>
-        </message>
-        <message>
-            <source>种类</source>
-            <translation>Kind</translation>
-        </message>
-        <message>
-            <source>工位</source>
-            <translation>Station</translation>
-        </message>
-        <message>
-            <source>结果键</source>
-            <translation>Result key</translation>
-        </message>
-        <message>
-            <source>动作</source>
-            <translation>Action</translation>
-        </message>
-        <message>
-            <source>留空按「工位 · 结果键」/ 动作名</source>
-            <translation>Leave empty to use "station · result key" / the action name</translation>
-        </message>
-        <message>
-            <source>标题</source>
-            <translation>Title</translation>
-        </message>
-        <message>
-            <source>添加</source>
-            <translation>Add</translation>
-        </message>
-        <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
-        </message>
-        <message>
-            <source>（整个工位的判定）</source>
-            <translation>(verdict of the whole station)</translation>
         </message>
     </context>
     <context>
@@ -29530,10 +29400,6 @@ Take over?</translation>
             <translation>Left setup mode: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
         </message>
         <message>
-            <source>生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点</source>
-            <translation>The run screen has no station bar: tick it in "Layout" in setup mode, then click a node</translation>
-        </message>
-        <message>
             <source>装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮</source>
             <translation>Assembly trunk steps have no Template Setup: change parameters in the property panel on the right, and run with the action buttons on the stage board</translation>
         </message>
@@ -29636,6 +29502,10 @@ Take over?</translation>
         <message>
             <source>方案库有 %1 条问题：%2</source>
             <translation>The recipe library has %1 problem(s): %2</translation>
+        </message>
+        <message>
+            <source>生产画面上没有摆工位栏：到调机态的「界面」里从控件库把「工位节点栏」放进运行视图，再点一个节点</source>
+            <translation>The production screen has no station rail: in setup, open "UI" and put the "Station node rail" from the library into the run view, then click a node</translation>
         </message>
         <message>
             <source>接管产线（期间 %1 的启停、复位命令不执行）</source>
@@ -29979,34 +29849,6 @@ Halt now?</translation>
         <message>
             <source>单工位画面</source>
             <translation>Single Station View</translation>
-        </message>
-        <message>
-            <source>面板至少要占 1 × 1 格</source>
-            <translation>A panel must take at least 1 × 1 cell</translation>
-        </message>
-        <message>
-            <source>超出屏幕范围（%1 × %2 格）</source>
-            <translation>Outside the screen (%1 × %2 cells)</translation>
-        </message>
-        <message>
-            <source>与「%1」重叠了</source>
-            <translation>Overlaps "%1"</translation>
-        </message>
-        <message>
-            <source>没有「%1」这块面板</source>
-            <translation>No panel "%1"</translation>
-        </message>
-        <message>
-            <source>屏幕上一格空地都没有了，先把别的面板缩小或隐藏</source>
-            <translation>No free cell left on the screen; shrink or hide other panels first</translation>
-        </message>
-        <message>
-            <source>没有「%1」这种控件</source>
-            <translation>No widget kind "%1"</translation>
-        </message>
-        <message>
-            <source>「%1」是内建面板，只能隐藏不能删</source>
-            <translation>"%1" is a built-in panel; it can only be hidden, not deleted</translation>
         </message>
     </context>
     <context>
@@ -33640,8 +33482,8 @@ Recipe result "%2"</translation>
             <translation>Layout</translation>
         </message>
         <message>
-            <source>界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局</source>
-            <translation>Layout editing: drag to arrange panel positions and sizes; save different layouts per product</translation>
+            <source>界面设计：从控件库拖控件进来、改位置大小与属性、加视图；改了就生效，随方案存</source>
+            <translation>UI designer: drag widgets in from the library, change position, size and properties, add views; changes apply at once and are saved with the recipe</translation>
         </message>
         <message>
             <source>标定</source>
@@ -33939,6 +33781,640 @@ Click → back to Live</translation>
         <message>
             <source>硬触发同步</source>
             <translation>Hardware sync</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiCatalog</name>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>绑定</source>
+            <translation>Binding</translation>
+        </message>
+        <message>
+            <source>标题</source>
+            <translation>Title</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>样式</source>
+            <translation>Style</translation>
+        </message>
+        <message>
+            <source>工位画面</source>
+            <translation>Station Views</translation>
+        </message>
+        <message>
+            <source>判定块</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>检查项</source>
+            <translation>Check item</translation>
+        </message>
+        <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>SPC 图</source>
+            <translation>SPC Chart</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>工位节点栏</source>
+            <translation>Station Nodes</translation>
+        </message>
+        <message>
+            <source>报警</source>
+            <translation>Alarms</translation>
+        </message>
+        <message>
+            <source>日志</source>
+            <translation>Log</translation>
+        </message>
+        <message>
+            <source>历史</source>
+            <translation>History</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>装配看板</source>
+            <translation>Assembly board</translation>
+        </message>
+        <message>
+            <source>模板状态</source>
+            <translation>Template status</translation>
+        </message>
+        <message>
+            <source>数值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>结果键</source>
+            <translation>Result key</translation>
+        </message>
+        <message>
+            <source>正常 / 异常</source>
+            <translation>OK / NOK</translation>
+        </message>
+        <message>
+            <source>图像显示</source>
+            <translation>Image display</translation>
+        </message>
+        <message>
+            <source>标签</source>
+            <translation>Label</translation>
+        </message>
+        <message>
+            <source>加粗</source>
+            <translation>Bold</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>靠左</source>
+            <translation>Left</translation>
+        </message>
+        <message>
+            <source>居中</source>
+            <translation>Center</translation>
+        </message>
+        <message>
+            <source>靠右</source>
+            <translation>Right</translation>
+        </message>
+        <message>
+            <source>字号</source>
+            <translation>Font size</translation>
+        </message>
+        <message>
+            <source>文字色</source>
+            <translation>Text color</translation>
+        </message>
+        <message>
+            <source>背景色</source>
+            <translation>Background color</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>按钮</source>
+            <translation>Button</translation>
+        </message>
+        <message>
+            <source>矩形</source>
+            <translation>Rectangle</translation>
+        </message>
+        <message>
+            <source>填充色</source>
+            <translation>Fill color</translation>
+        </message>
+        <message>
+            <source>边框色</source>
+            <translation>Border color</translation>
+        </message>
+        <message>
+            <source>边框宽</source>
+            <translation>Border width</translation>
+        </message>
+        <message>
+            <source>圆角</source>
+            <translation>Corner radius</translation>
+        </message>
+        <message>
+            <source>运行面板</source>
+            <translation>Run panels</translation>
+        </message>
+        <message>
+            <source>数据可视化</source>
+            <translation>Data visualization</translation>
+        </message>
+        <message>
+            <source>交互</source>
+            <translation>Interaction</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDesignCanvas</name>
+        <message>
+            <source>本版不认识的控件「%1」（运行时不显示）</source>
+            <translation>Widget "%1" is unknown to this version (not shown at run time)</translation>
+        </message>
+        <message>
+            <source>已复制 %1 个控件</source>
+            <translation>Copied %1 widget(s)</translation>
+        </message>
+        <message>
+            <source>剪切</source>
+            <translation>Cut</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>粘贴</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>上移一层</source>
+            <translation>Bring forward</translation>
+        </message>
+        <message>
+            <source>下移一层</source>
+            <translation>Send backward</translation>
+        </message>
+        <message>
+            <source>置于顶层</source>
+            <translation>Bring to front</translation>
+        </message>
+        <message>
+            <source>置于底层</source>
+            <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDesignerPage</name>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>撤销上一步（Ctrl+Z）</source>
+            <translation>Undo the last step (Ctrl+Z)</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>重做（Ctrl+Y）</source>
+            <translation>Redo (Ctrl+Y)</translation>
+        </message>
+        <message>
+            <source>剪切</source>
+            <translation>Cut</translation>
+        </message>
+        <message>
+            <source>剪切选中的控件（Ctrl+X）</source>
+            <translation>Cut the selected widgets (Ctrl+X)</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>复制选中的控件（Ctrl+C）</source>
+            <translation>Copy the selected widgets (Ctrl+C)</translation>
+        </message>
+        <message>
+            <source>粘贴</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>粘贴到当前视图，比上一次错开一格（Ctrl+V）</source>
+            <translation>Paste into the current view, one grid step further than last time (Ctrl+V)</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>删除选中的控件（Del）</source>
+            <translation>Delete the selected widgets (Del)</translation>
+        </message>
+        <message>
+            <source>显示网格</source>
+            <translation>Show grid</translation>
+        </message>
+        <message>
+            <source>吸附网格</source>
+            <translation>Snap to grid</translation>
+        </message>
+        <message>
+            <source>拖动、改大小时吸到网格上；方向键照旧按 1 像素挪（Shift + 方向键挪一格）</source>
+            <translation>Snap to the grid while dragging and resizing; arrow keys still move by 1 pixel (Shift + arrow moves one grid step)</translation>
+        </message>
+        <message>
+            <source>网格</source>
+            <translation>Grid</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>群组对齐：以最后选中的控件为准（至少选两个）</source>
+            <translation>Group alignment: relative to the last selected widget (select at least two)</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+        <message>
+            <source>层次</source>
+            <translation>Order</translation>
+        </message>
+        <message>
+            <source>改重叠顺序（右键菜单也有）</source>
+            <translation>Change the stacking order (also in the context menu)</translation>
+        </message>
+        <message>
+            <source>上移一层</source>
+            <translation>Bring forward</translation>
+        </message>
+        <message>
+            <source>下移一层</source>
+            <translation>Send backward</translation>
+        </message>
+        <message>
+            <source>置于顶层</source>
+            <translation>Bring to front</translation>
+        </message>
+        <message>
+            <source>置于底层</source>
+            <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>恢复出厂</source>
+            <translation>Restore factory</translation>
+        </message>
+        <message>
+            <source>把当前视图换成出厂布局（可撤销）</source>
+            <translation>Replace the current view with the factory layout (can be undone)</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>回到工作台；改动已随改随存，回生产态看实际效果</source>
+            <translation>Back to the workbench; changes are already saved as you go, switch to production to see the result</translation>
+        </message>
+        <message>
+            <source>小组件库</source>
+            <translation>Widget library</translation>
+        </message>
+        <message>
+            <source>属性</source>
+            <translation>Properties</translation>
+        </message>
+        <message>
+            <source>新建视图（同当前工作区尺寸）</source>
+            <translation>New view (same workspace size as the current one)</translation>
+        </message>
+        <message>
+            <source>界面布局没存上：%1（这次的改动只在此刻的运行画面上，重启后看不到）</source>
+            <translation>The screen layout was not saved: %1 (these changes exist only on the current run screen and will be gone after a restart)</translation>
+        </message>
+        <message>
+            <source>界面布局没存上：%1（改动还在设计页里，再改一处或点「完成」会重试）</source>
+            <translation>The screen layout was not saved: %1 (the changes are still in the designer; the next edit or "Done" retries)</translation>
+        </message>
+        <message>
+            <source>已复制 %1 个控件</source>
+            <translation>Copied %1 widget(s)</translation>
+        </message>
+        <message>
+            <source>当前视图已恢复出厂布局（可撤销）</source>
+            <translation>The current view now has the factory layout (can be undone)</translation>
+        </message>
+        <message>
+            <source>%1（%2的运行视图）</source>
+            <translation>%1 (run view of %2)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>拖进工作区，或双击插到左上角</source>
+            <translation>Drag into the workspace, or double-click to insert at the top left</translation>
+        </message>
+        <message>
+            <source>选中「%1」：X %2  Y %3  %4 × %5</source>
+            <translation>Selected "%1": X %2  Y %3  %4 × %5</translation>
+        </message>
+        <message>
+            <source>选中 %1 个控件</source>
+            <translation>%1 widgets selected</translation>
+        </message>
+        <message>
+            <source>提示：%1</source>
+            <translation>Note: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效</source>
+            <translation>Drag widgets from the left into the workspace, or double-click to insert at the top left; drag to move, drag a handle to resize, right-click to change the order; changes apply at once</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDoc</name>
+        <message>
+            <source>视图 %1</source>
+            <translation>View %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiEditSession</name>
+        <message>
+            <source>颜色要写成 #rrggbb（如 #1e88e5），或留空跟主题</source>
+            <translation>Write the colour as #rrggbb (e.g. #1e88e5), or leave it empty to follow the theme</translation>
+        </message>
+        <message>
+            <source>没有「%1」这种控件</source>
+            <translation>There is no widget type "%1"</translation>
+        </message>
+        <message>
+            <source>本视图已经有「%1」了（内建面板每个视图只能放一个）</source>
+            <translation>This view already has "%1" (each built-in panel can appear once per view)</translation>
+        </message>
+        <message>
+            <source>没有选中的控件</source>
+            <translation>No widget selected</translation>
+        </message>
+        <message>
+            <source>还没有复制过控件</source>
+            <translation>Nothing has been copied yet</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>「%1」本视图已经有了，没有可粘贴的</source>
+            <translation>"%1" is already in this view; nothing to paste</translation>
+        </message>
+        <message>
+            <source>「%1」本视图已经有了，没有粘贴</source>
+            <translation>"%1" is already in this view and was not pasted</translation>
+        </message>
+        <message>
+            <source>视图 %1</source>
+            <translation>View %1</translation>
+        </message>
+        <message>
+            <source>视图名不能为空</source>
+            <translation>The view name cannot be empty</translation>
+        </message>
+        <message>
+            <source>已经有叫「%1」的视图了</source>
+            <translation>There is already a view named "%1"</translation>
+        </message>
+        <message>
+            <source>主视图不能删</source>
+            <translation>The main view cannot be deleted</translation>
+        </message>
+        <message>
+            <source>「%1」盖在「%2」上：运行时会被图像挡住</source>
+            <translation>"%1" lies over "%2": at run time the image will hide it</translation>
+        </message>
+        <message>
+            <source>「%1」被上面的控件压住了 %2%</source>
+            <translation>"%1" is %2% covered by widgets above it</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiPropertyPanel</name>
+        <message>
+            <source>（整个工位的判定）</source>
+            <translation>(verdict of the whole station)</translation>
+        </message>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>工作区</source>
+            <translation>Workspace</translation>
+        </message>
+        <message>
+            <source>宽</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>高</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>背景色</source>
+            <translation>Background color</translation>
+        </message>
+        <message>
+            <source>运行视图</source>
+            <translation>Run view</translation>
+        </message>
+        <message>
+            <source>选中</source>
+            <translation>Selection</translation>
+        </message>
+        <message>
+            <source>%1 个控件（以最后选中的为准对齐；改层次用右键菜单）</source>
+            <translation>%1 widgets (aligned to the last selected one; change the order with the context menu)</translation>
+        </message>
+        <message>
+            <source>数目</source>
+            <translation>Count</translation>
+        </message>
+        <message>
+            <source>左</source>
+            <translation>Left</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>横中</source>
+            <translation>H-Ctr</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右</source>
+            <translation>Right</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶</source>
+            <translation>Top</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>竖中</source>
+            <translation>V-Ctr</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底</source>
+            <translation>Bottom</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>控件</source>
+            <translation>Widget</translation>
+        </message>
+        <message>
+            <source>种类</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>编号</source>
+            <translation>Numbering</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>Z 顺序</source>
+            <translation>Z order</translation>
+        </message>
+        <message>
+            <source>跟主题</source>
+            <translation>Follow theme</translation>
+        </message>
+        <message>
+            <source>选颜色</source>
+            <translation>Choose color</translation>
+        </message>
+        <message>
+            <source>回到跟主题</source>
+            <translation>Back to the theme color</translation>
         </message>
     </context>
     <context>

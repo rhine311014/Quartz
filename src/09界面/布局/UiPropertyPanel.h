@@ -1,0 +1,70 @@
+#pragma once
+// 20261019 ZJH Q14a 操作员界面设计器（设计 R10）的属性面板：名称 / 值两列、分组（MERLIC 属性面板）。
+//   - 没选中：当前视图的工作区（名称、宽、高、背景色）+ 文档级「运行视图」（操作员 / 工程师 / 管理员各选一个视图）；
+//   - 选中一个：控件（种类、编号，只读）+ 位置（X / Y / 宽 / 高 / Z 顺序）+ 该种类的属性（按 UiCatalog 规格建编辑器）；
+//   - 选中多个：选了几个（对齐用工具条）。
+// 改值即生效（用户 10-04「不要应用按钮」）：编辑器的值一变就交编辑会话（判据、钳位、撤销都在会话里），发 changed 让设计页刷其余部分。
+// **值变原地刷、结构变推迟一拍重建**（Q2c F2：编辑器自己的信号里重建面板会把发信号的那个编辑器删掉）：结构键 = 视图 + 选中 + 种类 +（结果键下拉要的）工位。
+// 有焦点的文字框不被刷新覆盖（正在打的字不被拖动之类的改动冲掉）。
+#include <QHash>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QWidget>
+
+class QTreeWidget;
+class QTreeWidgetItem;
+
+namespace quartz::ui {
+
+class UiEditSession;
+struct UiPropSpec;
+
+class UiPropertyPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit UiPropertyPanel(QWidget* pParent = nullptr);   // 20261019 ZJH 建两列属性表
+
+    void setSession(UiEditSession* pSession);   // 20261019 ZJH 接上编辑会话（不持有）
+    // 20261019 ZJH 工位与结果键目录（组合根给：本机工位 + 各工位见过的结果键；下拉都可手填）
+    void setCatalog(const QStringList& lstStations, const QHash<QString, QStringList>& mapSources);
+    // 20261019 ZJH 会话变了：结构没变原地刷值；结构变了推迟一拍重建
+    void syncFromSession();
+
+    // 20261019 ZJH 用例：按键拿编辑器。键："geom:x/y/w/h/z"、"prop:<属性键>"、"view:name/w/h/bg"、"run:operator/engineer/admin"
+    QWidget* editorFor(const QString& strKey) const { return m_mapEditors.value(strKey, nullptr); }
+    QTreeWidget* tree() const { return m_pTree; }   // 20261019 ZJH 属性表（用例看）
+    void rebuildNow();   // 20261019 ZJH 用例与设计页：立刻重建（不等那一拍）
+    // 20261019 ZJH 有编辑器拿着焦点、打了没交的字：清焦点让它交给此刻的目标（设计页在换视图 / 改选中之前调，评审 A-I3）
+    void commitPending();
+
+signals:
+    void changed();                               // 20261019 ZJH 改了会话（设计页刷画布 / 页签 / 控件库、排存盘）
+    void statusMessage(const QString& strText);   // 20261019 ZJH 被拒原因（重名、颜色格式不对…）
+
+private:
+    QString structureKey() const;      // 20261019 ZJH 决定要不要重建的那几样
+    void rebuild();                    // 20261019 ZJH 按此刻的选中整棵重建
+    void refreshValues();              // 20261019 ZJH 结构不变：只把值写回编辑器（挡信号；有焦点的不冲掉）
+    // 20261019 ZJH 会话里此刻的值写回一个编辑器（挡信号）；bForce = 有焦点也写（被拒时把框里没生效的字换回来，评审 A-M9）
+    void writeBack(const QString& strKey, QWidget* pEd, bool bForce);
+    QTreeWidgetItem* addGroup(const QString& strTitle);   // 20261019 ZJH 加一个分组行
+    void addRow(QTreeWidgetItem* pGroup, const QString& strTitle, const QString& strKey, QWidget* pEditor);   // 20261019 ZJH 加一行：名称 + 编辑器（键非空时记进编辑器表）
+    QWidget* makeEditor(const QString& strKey, const UiPropSpec* pSpec, const QString& strKind);   // 20261019 ZJH 按类型建编辑器并接信号
+    QWidget* makeIntEditor(const QString& strKey, int nMin, int nMax);   // 20261019 ZJH 整数编辑器（数值框，不按键跟踪、滚轮守卫）
+    QWidget* makeColorEditor(const QString& strKey);   // 20261019 ZJH 颜色编辑器（文字框 +「…」取色 +「×」回到跟主题）
+    QVariant currentValue(const QString& strKey) const;   // 20261019 ZJH 会话里此刻的值
+    void apply(const QString& strKey, const QVariant& v); // 20261019 ZJH 交会话；改成了发 changed
+    void scheduleRebuild();   // 20261019 ZJH 推迟一拍重建（排着就不重复排）
+
+    UiEditSession*               m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有）
+    QStringList                  m_lstStations;   // 20261019 ZJH 工位下拉的候选
+    QHash<QString, QStringList>  m_mapSources;   // 20261019 ZJH 工位 → 结果键候选
+    QTreeWidget*                 m_pTree = nullptr;   // 20261019 ZJH 属性表
+    QHash<QString, QWidget*>     m_mapEditors;   // 20261019 ZJH 键 → 编辑器
+    QHash<QString, QString>      m_mapKind;      // 20261019 ZJH 「prop:…」键 → 那个属性的种类（取规格用）
+    QString                      m_strBuiltKey;  // 20261019 ZJH 上一次重建时的结构键
+    bool                         m_bRebuildQueued = false;   // 20261019 ZJH 重建已排着
+};
+
+}

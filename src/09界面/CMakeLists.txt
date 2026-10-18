@@ -257,6 +257,11 @@ add_library(quartz_ui STATIC
     运行画面/BoundLookup.cpp
     运行画面/BoundWidgets.h
     运行画面/BoundWidgets.cpp
+    # 20261019 ZJH Q14a：标签 / 矩形两种样式控件（运行画面与设计页预览同一个类）、生产态自由摆放（按设计矩形 setGeometry，中央区改尺寸重算）
+    运行画面/DesignWidgets.h
+    运行画面/DesignWidgets.cpp
+    运行画面/FreePlacer.h
+    运行画面/FreePlacer.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
@@ -455,18 +460,32 @@ add_library(quartz_ui STATIC
     # 20260914 ZJH 用户 09-14 要求的「界面编辑」（自由拖拽布局）的纯逻辑层：有哪些面板、各占屏幕哪一块、
     # 怎么落点、怎么存取。**拖拽自由、落点在网格**，且绝不允许重叠——布局是现场自己拖出来的，
     # 判定块被压住时操作员看不到 OK/NG，他不会想到是自己拖的（见 TestScreenLayout.cpp）
+    # 20261019 ZJH Q14a：画面改成像素布局（UiDoc），本层只剩旧格式读入与出厂（迁移用）；旧「界面编辑」对话框与添加控件小窗随之删除
     布局/ScreenLayout.h
     布局/ScreenLayout.cpp
-    # 20260914 ZJH 界面编辑对话框。含 Q_OBJECT。所有判据都在 ScreenLayout 那一层，本类只做三件事：
-    # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
-    布局/LayoutEditor.h
-    布局/LayoutEditor.cpp
     # 20260915 ZJH M8-T3（U-01）：两套画面（操作员/工程师）+ 随方案存（<方案>.layout.json）。纯逻辑，见 TestLayoutSet.cpp
+    # 20261019 ZJH Q14a：只剩读入（version 1 / 单份旧格式经它读成两套再换算成视图）
     布局/LayoutSet.h
     布局/LayoutSet.cpp
-    # 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加控件小窗（含 Q_OBJECT）
-    布局/PanelConfigDialog.h
-    布局/PanelConfigDialog.cpp
+    # 20261019 ZJH Q14a 操作员界面设计器的纯逻辑层：控件种类表（分类 / 尺寸 / 单例 / 属性规格）、文档模型（视图 / 运行视图 / 网格，
+    # version 2 读写、旧 12 × 8 布局逐像素换算、读坏能修就修、出厂随方案换）、几何纯函数（吸网格 / 映射 / 对齐 / 手柄 / 遮挡），
+    # 见 TestUiDoc.cpp / TestUiGeometry.cpp
+    布局/UiCatalog.h
+    布局/UiCatalog.cpp
+    布局/UiDoc.h
+    布局/UiDoc.cpp
+    布局/UiGeometry.h
+    布局/UiGeometry.cpp
+    # 20261019 ZJH Q14a 设计页的编辑会话（选中 / 插入 / 拖动 / 层次 / 对齐 / 剪贴 / 视图 / 整份快照撤销），设计页只做翻译，见 TestUiEditSession.cpp
+    布局/UiEditSession.h
+    布局/UiEditSession.cpp
+    # 20261019 ZJH Q14a 设计页（调机态第 4 号子页，含 Q_OBJECT）：工作区（预览 + 选择层 + 鼠标键盘翻译）、属性面板（改了就生效）、设计页本体（工具条 / 控件库 / 页签 / 状态行 / 停手存盘）
+    布局/UiDesignCanvas.h
+    布局/UiDesignCanvas.cpp
+    布局/UiPropertyPanel.h
+    布局/UiPropertyPanel.cpp
+    布局/UiDesignerPage.h
+    布局/UiDesignerPage.cpp
 
     # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
     # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，

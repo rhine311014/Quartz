@@ -27,6 +27,10 @@
 #include "FlowCanvasModel.h"  // 20260922 ZJH shouldReloadFlow（装载判据，纯函数）
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
+#include "DesignWidgets.h"   // 20261019 ZJH Q14a：标签 / 矩形两种样式控件
+#include "FreePlacer.h"      // 20261019 ZJH Q14a：生产态自由摆放
+#include "UiCatalog.h"       // 20261019 ZJH Q14a：种类规格（单例 = 内建面板）
+#include "UiDesignerPage.h"  // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
 #include "JudgeMath.h"        // 20260915 ZJH M8-T2：limitKeysFor / fieldOfSource——上下限存在哪两个键
 #include "LimitEditDialog.h"  // 20260915 ZJH M8-T2：运行画面直改上下限的小窗
 #include "LinkStatusText.h"   // 20260914 ZJH 件号错位那句话（底栏提示与横幅共用同一份文案）
@@ -135,7 +139,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 页签的本质是"这几块东西共用一块地方，一次只看得见一个"，而现场要的恰恰相反：他们想同时看到
     // 判定与统计，或者把 SPC 拉到整屏。既然要能自由摆，就不能再有一个把它们焊在一起的页签容器。
     // 代价：不再有"页签"这个省地方的机制，四块面板缺省只显示两块（检查项 + 统计），SPC 与参数
-    // 缺省不上屏，现场要就自己在界面编辑器里勾出来（ScreenLayout::defaultLayout 的既定安排）
+    // 缺省不上屏，现场要就自己在界面编辑器里勾出来（ScreenLayout::defaultLayout 的既定安排）（20261019 ZJH Q14a：改成从设计页控件库放进运行视图）
     m_pVerdict = new VerdictBlock(this);
     // 20260914 ZJH 判定块不再钉死 160 高：它现在按格子分到多少就是多少（12×8 的格子里缺省占 3 列 2 行）。
     // 原来那句 setFixedHeight(160) 是"右栏竖直堆叠"那个布局下的硬指标，在网格里会让它无视自己那几行的高度
@@ -157,7 +161,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
             m_pLine->release(vision::ReleaseReason::Logout);
             m_pFooter->showHint(tr("已交还 %1：换成了没有「接管产线」权限的身份").arg(m_pLine->remoteSourcesText()), 5000);   // 20261018 ZJH Q13e-T1：控制方按来源
         }
-        applyRoleLayout();
+        // 20261019 ZJH Q14a：换成了没有「改界面」能力的人 → 设计页存完关掉（不留一个别人改了一半的会话）
+        if (m_pUiDesigner && m_pUiDesigner->isOpen() && !PermGuard::instance().can(Capability::EditLayout)) closeUiDesigner();
+        applyRoleView();   // 20261019 ZJH Q14a：换人换运行视图（原 applyRoleLayout）
         enforceModeForRole();
         refreshWizardEntry();   // 20261011 ZJH Q2e-T6：顶栏第三段按新身份露 / 藏
         refreshPrecisionEntry();   // 20261012 ZJH Q6-T7：体检入口按新身份露 / 藏
@@ -169,7 +175,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pSpcStore = new SpcStore(50, 2000, this);
     m_pSpcPanel = new SpcPanel(m_pSpcStore, this);
     // 20260915 ZJH M3-T5：报警与日志两块布局面板。缺省不上屏（ScreenLayout::defaultLayout 里 bVisible=false），
-    // 现场在「界面」编辑器里勾出来才摆进网格；这里只建对象，摆放在 applyPanels
+    // 现场在「界面」编辑器里勾出来才摆进网格；这里只建对象，摆放在 applyPanels（20261019 ZJH Q14a：改成从设计页控件库放进运行视图、自由摆）
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
@@ -282,6 +288,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 分配，12 格里放着画面与工位栏，宽度会被内容拽歪，用户在编辑器里量出来的比例到了真屏幕上就不算数
     for (int c = 0; c < kLayoutCols; ++c) m_pPanelGrid->setColumnStretch(c, 1);
     for (int r = 0; r < kLayoutRows; ++r) m_pPanelGrid->setRowStretch(r, 1);
+    // 20261019 ZJH Q14a（设计 R13）：生产态不再往网格里摆——按运行视图的设计矩形逐个 setGeometry，中央区改尺寸时它重算。
+    // 调机态照旧用上面这张网格（固定排法）；两态共用同一个宿主，部件不换父
+    m_pFreePlacer = new FreePlacer(m_pPanelHost);
     // 20261011 ZJH Q3-T5：装配看板与模板状态两块内建面板（摆不摆、摆哪按布局）。认 m_pPanelHost 作父、先藏起——漏了会浮在窗口左上角
     m_pAsmDashboard = new AsmDashboard(m_pPanelHost);
     m_pAsmDashboard->hide();
@@ -629,11 +638,13 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     m_pTopBar->setSolutionName(m_solution.strName, m_strPluginSummary);
     refreshProtectionMarks();   // 20261011 ZJH Q2c-T11：「已保护」与编辑器顶栏方案名
     // 20261011 ZJH Q3-T5：没被人改过的出厂布局随方案里有没有装配工位换成对应那套（不落盘；人改过的不动）
-    const LayoutSet layoutAdapted = adaptLayoutSetToSolution(m_layoutSet, solutionHasAssembly());
-    if (layoutAdapted.toJson() != m_layoutSet.toJson()) {
-        m_layoutSet = layoutAdapted;
-        applyRoleLayout();
-    }
+    // 20261019 ZJH Q14a：同一条规则搬到画面文档上（某个视图与某套出厂一模一样才换）
+    m_uiDoc = adaptUiDocToSolution(m_uiDoc, solutionHasAssembly());   // 20261019 ZJH 换成适配后的文档（没被人改过的出厂随方案换；人改过的原样）
+    // 20261019 ZJH 评审 A-M11：方案重铺了，实例一律拆掉重建——图像显示的抬头（触发方式）与绑的工位要按新方案；原来文档没变就不重建，抬头停在旧方案
+    dropBoundWidgets();
+    // 20261019 ZJH 生产态：实例刚拆掉，当场按当前角色重摆（重建实例）。调机态：实例本来就藏着，进生产态时 applyPanels 再建——
+    // 这里重摆会把调机态整套重排、抢走正在打字的编辑框的焦点（装配向导「打着字时回读」两组用例跑出来的）
+    if (AppMode::instance().mode() == AppMode::Mode::Run) applyRoleView();
     m_tplFails.clear();         // 20261011 ZJH Q3-T5 换型 / 重铺：连续定位失败从头数
     refreshTemplateWatch();     // 20261011 ZJH Q3-T5 关注的节点按新方案的模板条目
     if (m_pTplService) m_pTplService->invalidate();   // 20261015 ZJH Q12c-T3 换型 / 重铺：在读的那次是旧方案的快照，到了也丢，按新方案补读
@@ -1355,7 +1366,47 @@ QWidget* RunWindow::setupCoverPage() const {
     if (m_nSetupPage == 1 && m_pTemplatePage) return m_pTemplatePage.data();   // 20261011 ZJH 模板制作
     if (m_nSetupPage == 2 && m_pAsmWizard) return m_pAsmWizard.data();          // 20261011 ZJH Q2e-T6：新建装配工位
     if (m_nSetupPage == 3 && m_pPrecisionPage) return m_pPrecisionPage.data();  // 20261012 ZJH Q6-T7：精度体检
+    if (m_nSetupPage == 4 && m_pUiDesigner) return m_pUiDesigner.data();        // 20261019 ZJH Q14a：界面设计
     return nullptr;                                                            // 20261011 ZJH 工作台
+}
+UiDesignerPage* RunWindow::uiDesigner() const { return m_pUiDesigner.data(); }   // 20261019 ZJH Q14a：设计页（用例核对）
+
+// 20261019 ZJH 打开调机态第 4 号子页「界面设计」（见头文件）
+void RunWindow::openUiDesigner(const UiDesignContext& ctx) {
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261019 ZJH 只在调机态（入口也只在调机态露）
+    if (!PermGuard::instance().can(Capability::EditLayout)) return;   // 20261019 ZJH 第二道闸（入口处 require 过，这里再核一次）
+    if (!m_pUiDesigner) {   // 20261019 ZJH 第一次：建页、认中央区作父、藏起来（之后切页只做 removeWidget + hide / addWidget + show）
+        m_pUiDesigner = new UiDesignerPage(m_pPanelHost);   // 20261019 ZJH 认中央区作父（同别的盖页，之后不换父）
+        m_pUiDesigner->hide();   // 20261019 ZJH 先藏起来（切页时由 placeSetupLayout 摆上）
+        connect(m_pUiDesigner, &UiDesignerPage::finishRequested, this, [this] { setSetupPage(0); }, Qt::QueuedConnection);   // 20261019 ZJH 「完成」= 回工作台（离开第 4 页时交文档、关会话）；排队：不在按钮自己的信号里重摆它
+        connect(m_pUiDesigner, &UiDesignerPage::pageMessage, this, [this](const QString& strText) { m_pFooter->showHint(strText, 6000); });   // 20261019 ZJH 页面提示也进底栏
+    }
+    if (!m_pUiDesigner->isOpen()) m_pUiDesigner->open(ctx);   // 20261019 ZJH 已开着：只切过去（撤销历史还在）
+    setSetupPage(4);   // 20261019 ZJH 切到第 4 页（调机态里 applyPanels 按盖页摆）
+}
+
+// 20261019 ZJH 存完关掉设计页（见头文件）
+void RunWindow::closeUiDesigner() {
+    if (!m_pUiDesigner || !m_pUiDesigner->isOpen()) return;   // 20261019 ZJH 没开着
+    // 20261019 ZJH 设计页开着就一定停在第 4 页（离开第 4 页必先交文档、关会话；回生产态也还停在第 4 页），离开它即收尾（交文档、存完、关会话）。
+    // 评审 B-12：原来的「不在第 4 页就直接交文档」分支走不到，删
+    setSetupPage(0);
+}
+
+// 20261019 ZJH 换型时重读画面（见头文件）
+void RunWindow::reloadUiDoc(const std::function<UiDoc()>& fnLoad) {
+    closeUiDesigner();                       // 20261019 ZJH 先存到打开时的方案旁边再关（R7）
+    setUiDoc(fnLoad ? fnLoad() : UiDoc());   // 20261019 ZJH 再读新方案的画面（没给读法：出厂）
+}
+
+// 20261019 ZJH 设计页的文档交给运行画面（见头文件）
+void RunWindow::applyDesignerDoc(bool bClose) {
+    if (!m_pUiDesigner || !m_pUiDesigner->isOpen()) return;   // 20261019 ZJH 没开着：无事可做
+    m_pUiDesigner->commitEdits();                  // 20261019 ZJH 打了没交的字、开着的改名框先交（回生产态时页面藏起来编辑器才失焦交值，那时文档已经拷走了）
+    m_pUiDesigner->flushSave(bClose);              // 20261019 ZJH 没存的先存（存到打开时的方案旁边）
+    const UiDoc doc = m_pUiDesigner->doc();        // 20261019 ZJH 先拷出来再关会话
+    if (bClose) m_pUiDesigner->close();   // 20261019 ZJH 顺带关会话（「完成」/ 换型 / 换人）
+    setUiDoc(doc);                                 // 20261019 ZJH 运行画面换成这份（没被人改过的出厂照旧随方案换）
 }
 AsmWizardPage* RunWindow::asmWizardPage() const { return m_pAsmWizard.data(); }   // 20261011 ZJH Q2e-T6：向导页（用例与截图核对）
 PrecisionCheckPage* RunWindow::precisionPage() const { return m_pPrecisionPage.data(); }   // 20261012 ZJH Q6-T7：体检页（用例核对）
@@ -1498,9 +1549,12 @@ void RunWindow::setSetupPage(int nPage) {
     if (nPage == 1 && m_pTemplatePage) nNew = 1;           // 20261011 ZJH 模板制作
     else if (nPage == 2 && m_pAsmWizard) nNew = 2;         // 20261011 ZJH Q2e-T6：新建装配工位
     else if (nPage == 3 && m_pPrecisionPage) nNew = 3;     // 20261012 ZJH Q6-T7：精度体检
+    else if (nPage == 4 && m_pUiDesigner && m_pUiDesigner->isOpen()) nNew = 4;   // 20261019 ZJH Q14a：界面设计（开着才去得了）
     if (m_pTopBar) m_pTopBar->setSetupPage(nNew);
     if (nNew == m_nSetupPage) return;
+    const bool bLeaveDesigner = (m_nSetupPage == 4);   // 20261019 ZJH Q14a：从设计页离开
     m_nSetupPage = nNew;
+    if (bLeaveDesigner) applyDesignerDoc(true);   // 20261019 ZJH Q14a：离开设计页 = 完成：交文档、存完、关会话（R7）
     if (nNew == 2) m_pAsmWizard->enter(false);   // 20261011 ZJH Q2e-T6：有进行中的接着做，没有开一张空白（摆上屏之前刷好）
     if (nNew == 3) m_pPrecisionPage->activate();   // 20261012 ZJH Q6-T7：重列工位（方案可能换过）
     if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
@@ -1569,7 +1623,7 @@ void RunWindow::syncFlowEditorStation(bool bForce, const QString& strDropHint) {
     // 20260922 ZJH 生产态早退：编辑区此刻不在屏上，喊了也白喊，还会平白弹出草稿三选一
     // 20260925 ZJH P1 复查 R1：早退可以，但**强制要求不能丢**——记下来，进调机态时兑现（理由见 m_bFlowReloadPending）
     // 20260922 ZJH 判据是纯函数（有单元用例）。同一个工位、没强制就一声不吭——
-    // applyPanels 会被 applyRoleLayout 调（挂 PermGuard::userChanged，每次登录/注销都触发），
+    // applyPanels 会被 applyRoleView（原 applyRoleLayout）调（挂 PermGuard::userChanged，每次登录/注销都触发），
     // 而 openStation 在草稿干净时会重载一次、顺手清掉整个撤销栈
     // 20260925 ZJH P1 复查 R1：外面再包一层「生产态 + 欠账」，判据同样是纯函数 decideFlowSync（有用例）
     const bool bSetup = (AppMode::instance().mode() == AppMode::Mode::Setup);
@@ -1622,13 +1676,15 @@ void RunWindow::applyPanels() {
                                       m_pTemplatePage,                              // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
                                       m_pAsmWizard,                                 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
                                       m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
+                                      m_pUiDesigner,                                // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
                                       m_pAsmDashboard, m_pTplStatus};               // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
+    m_pFreePlacer->clear();   // 20261019 ZJH Q14a：自由摆放先放手（调机态网格接手；生产态下面重摆）
     for (QWidget* w : vecAll) {
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
         w->hide();
     }
-    for (QWidget* w : m_mapBound) { m_pPanelGrid->removeWidget(w); w->hide(); }   // 20260915 ZJH M8-T3 第三刀：控件实例也先摘下
+    for (QWidget* w : m_mapBound) w->hide();   // 20260915 ZJH M8-T3 第三刀：控件实例也先藏起（20261019 ZJH Q14a：实例不进网格，只藏）
 
     if (AppMode::instance().mode() == AppMode::Mode::Setup) {
         // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
@@ -1712,19 +1768,27 @@ void RunWindow::applyPanels() {
 
     // ---- 生产态：按用户那份布局摆 ----
     // 20261011 ZJH Q3-T6 现场改模板：模板制作页（精简态）盖住第 0–8 列（网格与左栏所在），第 9 列起的面板照常摆、照常刷新
-    const bool bInPlace = !m_strTplInPlace.isEmpty() && m_pTemplatePage;
-    if (bInPlace) {
-        m_pPanelGrid->addWidget(m_pTemplatePage, 0, 0, kLayoutRows, kInPlaceTemplateCols);
-        m_pTemplatePage->show();
+    const bool bInPlace = !m_strTplInPlace.isEmpty() && m_pTemplatePage;   // 20261011 ZJH 现场改模板开着（模板页在下面与别的控件一起自由摆）
+    // 20261019 ZJH Q14a（设计 R13）：按当前角色的运行视图自由摆放——逐个 setGeometry（不进网格：子部件的最小尺寸不再往上顶窗口），
+    // 先后 = Z 顺序（后面的在上），中央区改尺寸时 FreePlacer 按比例重算
+    const UiView& view = m_uiDoc.runViewFor(PermGuard::instance().role());
+    m_strRunView = view.strId;   // 20261019 ZJH 记下此刻上屏的视图
+    const int nCoverW = view.sz.width() * kInPlaceTemplateCols / kLayoutCols;   // 20261019 ZJH 模板制作页盖住的设计宽度（左 9 / 12）
+    QVector<FreePlacer::Item> vecItems;   // 20261019 ZJH 要摆的部件（按先后）
+    // 20261019 ZJH 评审 A-M8：模板制作页也按设计矩形自由摆（左 9 / 12 通高、垫在最下面）——原来放进网格，而网格别的列都空着，
+    // QGridLayout 对空列不加间距，模板页右边缘比右栏控件的左边缘多出约 5 px、被它们盖住
+    if (bInPlace) vecItems << FreePlacer::Item{m_pTemplatePage.data(), QRect(0, 0, nCoverW, view.sz.height())};
+    for (const UiWidget& w : view.vecWidgets) {   // 20261019 ZJH 运行视图的每个控件（先后 = Z 顺序）
+        if (bInPlace && w.rc.x() < nCoverW) continue;   // 20261011 ZJH Q3-T6 被模板制作页盖住的不摆（左边缘落在盖住的范围里，同旧口径）
+        const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261019 ZJH 种类规格
+        if (!pSpec) continue;   // 本版不认识的种类：跳过，不因为一条陌生记录就把整屏摆坏
+        QWidget* pW = pSpec->bSingleton ? panelWidget(w.strKind) : boundWidget(view.strId, w);   // 20261019 ZJH 内建面板是那一个实例；实例按需建
+        if (!pW) continue;   // 20261019 ZJH 建不出来（种类认得但缺部件）：跳过
+        vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 要摆的部件与它的设计矩形
     }
-    for (const PanelPlacement& p : m_screenLayout.panels()) {
-        if (!p.bVisible) continue;   // 没勾的不上屏（它仍在布局表里，随时勾得回来）
-        if (bInPlace && p.nCol < kInPlaceTemplateCols) continue;   // 20261011 ZJH Q3-T6 被模板制作页盖住的不摆
-        QWidget* w = isInstanceId(p.strId) ? boundWidget(p) : panelWidget(p.strId);
-        if (!w) continue;            // 本版不认识的面板：跳过，不因为一条陌生记录就把整屏摆坏
-        m_pPanelGrid->addWidget(w, p.nRow, p.nCol, p.nRowSpan, p.nColSpan);
-        w->show();
-    }
+    m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
+    // 20261019 ZJH 上屏的实例补喂各工位最近一件（藏着时不喂，见 feedBound——评审 A-M12；新建的实例也靠这一下拿到最近一件）
+    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
 }
 
 void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed) {
@@ -1754,57 +1818,65 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
     });
 }
 
-void RunWindow::setScreenLayout(const ScreenLayout& layout) {
-    m_screenLayout = layout;
+// 20261019 ZJH 收整份画面文档（见头文件，R3 / R13）
+void RunWindow::setUiDoc(const UiDoc& doc) {
+    m_uiDoc = adaptUiDocToSolution(doc, solutionHasAssembly());   // 20261011 ZJH Q3-T5：没被人改过的出厂随方案换（不落盘；20261019 ZJH Q14a 搬到画面文档上）
+    dropBoundWidgets();   // 20260915 ZJH M8-T3 第三刀：文档换了，控件实例的绑定可能变了，整批重建
+    applyRoleView();   // 20261019 ZJH 按当前角色挑运行视图上屏
+}
+
+// 20261019 ZJH 按 PermGuard 当前角色挑运行视图上屏（见头文件）
+void RunWindow::applyRoleView() {
+    // 20260915 ZJH M8-T3：登录/注销那一刻换屏——工程师登入是为了看更多（统计 / SPC / 参数 / 日志），注销后回到操作员那张干净屏。
+    // 20261019 ZJH Q14a：每种角色指定一个运行视图（R3），applyPanels 按此刻的角色挑。**不再整批重建控件实例**：
+    // 实例按「视图/控件」编号缓存，两个视图的实例互不相撞，换回来还是原来那个（单工位画面里的 HALCON 窗口不用重开）
     applyPanels();
 }
 
-void RunWindow::setLayoutSet(const LayoutSet& set) {
-    m_layoutSet = adaptLayoutSetToSolution(set, solutionHasAssembly());   // 20261011 ZJH Q3-T5：没被人改过的出厂布局随方案换（不落盘）
-    dropBoundWidgets();   // 20260915 ZJH M8-T3 第三刀：布局换了，控件实例的绑定可能变了，整批重建
-    applyRoleLayout();
-}
-
-void RunWindow::applyRoleLayout() {
-    // 20260915 ZJH M8-T3：操作员看操作员屏，工程师/管理员看工程师屏。登录/注销那一刻换屏——工程师登入是为了看更多
-    // （统计 / SPC / 参数 / 日志），注销后回到操作员那张只有判定与画面的干净屏
-    m_screenLayout = m_layoutSet.layoutFor(screenForRole(PermGuard::instance().role()));
-    dropBoundWidgets();   // 20260915 ZJH 两套画面各有各的控件实例
-    applyPanels();
-}
-
-QWidget* RunWindow::boundWidget(const PanelPlacement& p) {
-    if (QWidget* w = m_mapBound.value(p.strId, nullptr)) return w;
-    const QString strKind = p.strKind.isEmpty() ? kindOf(p.strId) : p.strKind;
+// 20261019 ZJH 控件实例按需建、按「视图/控件」缓存（见头文件）
+QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
+    const QString strKey = strViewId + QLatin1Char('/') + wd.strId;   // 20261019 ZJH Q14a：「视图/控件」——两个视图里同号的实例是两个部件
+    if (QWidget* w = m_mapBound.value(strKey, nullptr)) return w;   // 20261019 ZJH 已建过：直接用
+    const QString& strKind = wd.strKind;   // 20261019 ZJH 种类
+    // 20261019 ZJH Q14a：一律以中央区为父新建——生产态不进网格，没有 addWidget 替它换父（原来以窗口为父、靠 addWidget 换父；
+    // 单工位画面里是原生 HALCON 窗口，第一次显示之前父已定好，之后不再换）
     QWidget* w = nullptr;
     if (strKind == QLatin1String(PanelId::kNumeric)) {
-        auto* pPanel = new NumericPanel(this);
-        pPanel->configure(p.config);
+        auto* pPanel = new NumericPanel(m_pPanelHost);   // 20261019 ZJH 数值面板
+        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kIndicator)) {
-        auto* pPanel = new IndicatorPanel(this);
-        pPanel->configure(p.config);
+        auto* pPanel = new IndicatorPanel(m_pPanelHost);   // 20261019 ZJH 正常 / 异常灯
+        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kButton)) {
-        auto* pPanel = new ButtonPanel(this);
-        pPanel->configure(p.config);
+        auto* pPanel = new ButtonPanel(m_pPanelHost);   // 20261019 ZJH 按钮
+        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键 action / label
         connect(pPanel, &ButtonPanel::actionRequested, this, &RunWindow::onBoundAction);
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kView)) {
         // 20260915 ZJH 单工位画面 = 一个 StationTile（与网格里那一格同款），绑死一个工位；喂法同独立弹窗
-        const QString strStation = p.config.value(QStringLiteral("station")).toString();
-        auto* pTile = new StationTile(strStation, this);
+        const QString strStation = wd.mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
+        auto* pTile = new StationTile(strStation, m_pPanelHost);   // 20261019 ZJH 单工位画面（里面是原生 HALCON 窗口）
         QString strTrigger;
         if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
         pTile->setHeader(strTrigger);
-        m_mapBoundStation.insert(p.strId, strStation);
+        m_mapBoundStation.insert(strKey, strStation);   // 20261019 ZJH 记下它绑的工位（feedBound 按工位喂）
         w = pTile;
+    } else if (strKind == QLatin1String("label")) {   // 20261019 ZJH Q14a：标签
+        auto* pLabel = new LabelWidget(m_pPanelHost);   // 20261019 ZJH 标签
+        pLabel->configure(wd.mapProps);   // 20261019 ZJH 按属性配
+        w = pLabel;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("rect")) {    // 20261019 ZJH Q14a：矩形
+        auto* pRect = new RectWidget(m_pPanelHost);   // 20261019 ZJH 矩形
+        pRect->configure(wd.mapProps);   // 20261019 ZJH 按属性配
+        w = pRect;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
     w->hide();
-    m_mapBound.insert(p.strId, w);
-    // 20260915 ZJH 建出来先把缓存里最近一条喂上，不等下一件
-    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
+    m_mapBound.insert(strKey, w);   // 20261019 ZJH 按「视图/控件」缓存
+    // 20260915 ZJH 建出来先把缓存里最近一条喂上，不等下一件——20261019 ZJH 评审 A-M12：改由 applyPanels 摆完之后统一补喂
+    // （原来每建一个就把全部实例喂一遍：N 个实例 N² 次渲染；此刻它还藏着，按新规矩也喂不进去）
     return w;
 }
 
@@ -1814,6 +1886,7 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
         if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) { pInd->feed(v); continue; }
         if (auto* pTile = qobject_cast<StationTile*>(it.value())) {
             if (m_mapBoundStation.value(it.key()) != strStation) continue;
+            if (!pTile->isVisibleTo(m_pPanelHost)) continue;   // 20261019 ZJH 评审 A-M12：别的视图里藏着的不白喂（HALCON 渲染不便宜）；换回来上屏时 applyPanels 补喂最近一件
             pTile->view()->showRecord(v);
             pTile->setVerdict(tileVerdict(v));
             pTile->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
@@ -1823,8 +1896,7 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
 
 void RunWindow::dropBoundWidgets() {
     for (QWidget* w : m_mapBound) {
-        m_pPanelGrid->removeWidget(w);
-        w->hide();
+        w->hide();          // 20261019 ZJH Q14a：实例不进网格，不必摘（FreePlacer 拿的是 QPointer，删了自动跳过）
         w->deleteLater();   // 单工位画面里有 HALCON 窗口：藏起来后排到事件循环下一轮再销毁，不在布局回调里当场拆
     }
     m_mapBound.clear();
@@ -1898,6 +1970,8 @@ void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
+    // 20261019 ZJH Q14a：设计页开着回生产态 → 先把改动交给运行画面（存一次；页面与撤销历史留着，切回调机接着改——回生产态看效果就是 MERLIC「启动 Frontend」）
+    if (!bSetup && m_nSetupPage == 4) applyDesignerDoc(false);
     // 20261015 ZJH Q13a-T5：回生产态 → 进调机时带出的接管自动交还（菜单里手动接管的不动，照 MERLIC 要显式交还）
     if (!bSetup && m_pLine && m_pLine->takenOver() && m_pLine->takeOverOrigin() == vision::TakeOverOrigin::Setup) {
         m_pLine->release(vision::ReleaseReason::LeaveSetup);
@@ -1952,7 +2026,7 @@ void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNo
         QString strHint;
         if (m_pFlowEditor && bSetup) strHint = tr("先在画布上点一个节点，再点「模板设置」");
         else if (m_pRail->isVisible()) strHint = tr("先在左栏点一个节点，再点「模板设置」");
-        else strHint = tr("生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点");
+        else strHint = tr("生产画面上没有摆工位栏：到调机态的「界面」里从控件库把「工位节点栏」放进运行视图，再点一个节点");   // 20261019 ZJH 评审 A-8：没有「勾」了
         m_pFooter->showHint(strHint, 3000);
         return;
     }
@@ -2089,7 +2163,7 @@ void RunWindow::placeSetupLayout() {
     // 20261011 ZJH Q2c-T9：子页「模板制作」——工作台的部件统统摘下藏起，模板制作页占满整块（12 × kLayoutRows）；
     // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
     for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data()),
-                       static_cast<QWidget*>(m_pPrecisionPage.data())}) {   // 20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页
+                       static_cast<QWidget*>(m_pPrecisionPage.data()), static_cast<QWidget*>(m_pUiDesigner.data())}) {   // 20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页；20261019 ZJH Q14a 加界面设计页
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
         w->hide();
@@ -2497,8 +2571,14 @@ void RunWindow::checkIdle() {
     }
     // 20260925 ZJH 到点。有模态框开着（系统设置、用户管理、布局编辑……）：**先按「取消」把它关掉，这一次不降权**，
     // 下一次检查（10 秒后，人还没回来闲置只会更长）再降。不在嵌套事件循环里降权：降权会重排面板、删掉绑定控件，
-    // 而 exec() 下面的调用方可能还拿着它们（登录框 exec 期间引用悬空、真机闪退过，见 applyRoleLayout 那段注释）。
+    // 而 exec() 下面的调用方可能还拿着它们（登录框 exec 期间引用悬空、真机闪退过，见 applyRoleView（原 applyRoleLayout）那段注释）。
     // 不关框只等它：人走开时开着的设置框会一直开着，操作员照样能在里面改——那等于没降
+    // 20261019 ZJH 评审 A-I1：弹出菜单（设计页右键菜单等）同理——它不是模态框，原来照样降权，菜单里的动作拿着已删的会话
+    if (QWidget* pPopup = QApplication::activePopupWidget()) {
+        QZ_LOGI("RunWindow", QStringLiteral("闲置到点：先关掉开着的弹出菜单，下次检查再退回操作员"));   // 20261019 ZJH 记一笔（只进日志）
+        pPopup->close();   // 20261019 ZJH 关掉（不触发菜单项）
+        return;   // 20261019 ZJH 这一次不降权
+    }
     if (QWidget* pModal = QApplication::activeModalWidget()) {
         QZ_LOGI("RunWindow", QStringLiteral("闲置到点：先关掉开着的对话框「%1」，下次检查再退回操作员").arg(pModal->windowTitle()));
         if (auto* pDlg = qobject_cast<QDialog*>(pModal)) pDlg->reject();   // reject = 「取消」语义：框里没确定的改动不生效
@@ -3675,6 +3755,7 @@ void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString&
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {
+    if (m_pUiDesigner) m_pUiDesigner->flushSave(true);   // 20261019 ZJH Q14a：设计页停手还没到 0.5 s 的改动先存（关窗之后没人再存它）
     // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
     // 存回**这份方案实际读进来的那个文件**（终审 C1）——原实现无条件写 Solution::defaultPath()，于是
     // `quartz.exe --solution recipes/产线A.json` 改完关窗，改动一个字都没进产线A.json（丢改动），

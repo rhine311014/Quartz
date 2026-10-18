@@ -206,7 +206,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 因而与「编辑流程」「模板设置」一样只在调机态出现（setEditEntriesVisible 一并管）——
     // 改界面是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnUiEdit = new QPushButton(tr("界面"), this);
-    m_pBtnUiEdit->setToolTip(tr("界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局"));
+    m_pBtnUiEdit->setToolTip(tr("界面设计：从控件库拖控件进来、改位置大小与属性、加视图；改了就生效，随方案存"));   // 20261019 ZJH Q14a：打开调机态的界面设计页
     connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);
     pLayout->addWidget(m_pBtnUiEdit, 0, Qt::AlignVCenter);
     // 20260915 ZJH M5-T2：「标定」——为当前工位开标定向导（比例 / 九点 / 标定板）。摆在「界面」与「模板设置」之间：

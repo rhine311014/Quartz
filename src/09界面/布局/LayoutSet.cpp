@@ -1,11 +1,6 @@
 // 20260915 ZJH M8-T3：见 LayoutSet.h 头注
 #include "LayoutSet.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonDocument>
-#include <QSaveFile>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -72,81 +67,14 @@ QString LayoutSet::pathForRecipe(const QString& strRecipePath) {
     return strBase + QStringLiteral(".layout.json");
 }
 
-bool LayoutSet::load(const QString& strPath, QString* pErr) {
-    if (pErr) pErr->clear();
-    QFile file(strPath);
-    if (!file.exists()) return false;   // 这份方案还没自己的画面：不是错误
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QStringLiteral("打不开 %1：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
-        return false;
-    }
-    QJsonParseError parseErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (pErr) *pErr = QStringLiteral("%1 不是合法的 JSON：%2").arg(strPath, parseErr.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
-        return false;
-    }
-    QString strErr;
-    *this = fromJson(doc.object(), &strErr);
-    // 20260915 ZJH 某一套坏了已各自回落出厂，文件本身算读到了（返回真）；原因带出去让调用方记日志
-    if (pErr) *pErr = strErr;
-    return true;
-}
-
-bool LayoutSet::save(const QString& strPath, QString* pErr) const {
-    if (pErr) pErr->clear();
-    QDir().mkpath(QFileInfo(strPath).absolutePath());
-    // 20260915 ZJH QSaveFile：写到临时文件再原子改名，断电不会留下半份布局（半份布局 fromJson 会整份拒绝回落出厂，
-    // 现场看到的是"我拖的画面没了"）
-    QSaveFile file(strPath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QStringLiteral("写不了 %1：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
-        return false;
-    }
-    file.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        if (pErr) *pErr = QStringLiteral("写 %1 失败：%2").arg(strPath, file.errorString());   // 20260930 ZJH P6e：只进日志（i18n: skip）
-        return false;
-    }
-    return true;
-}
-
-namespace {
-
-// 20261011 ZJH Q3-T3：一份布局与某套出厂一模一样——面板一样多、每块逐字段相同（位置、尺寸、显隐、种类、绑定）；
-// 面板顺序不论（读回时补齐的面板排在末尾，顺序不同不算人改过）
-bool sameAsFactory(const ScreenLayout& layout, const ScreenLayout& factory) {
-    if (layout.panels().size() != factory.panels().size()) return false;   // 20261011 ZJH 多了控件实例 / 少了面板：改过
-    for (const PanelPlacement& p : factory.panels()) {   // 20261011 ZJH 出厂的每一块都要原样在
-        const PanelPlacement* pMine = layout.find(p.strId);
-        if (!pMine || !(*pMine == p)) return false;   // 20261011 ZJH 没有它 / 挪过 / 改过显隐：改过
-    }
-    return true;   // 20261011 ZJH 一块不差
-}
-
 // 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂（统计在右下可见；模板状态、装配看板那时没有，读回时按出厂位置补成隐藏）。
 // 升级前在「界面」里没动过就点了确定的现场，文件读回来就是这一份——它也是「没被人改过的出厂」
-ScreenLayout legacyFactoryLayout() {
+// 20261019 ZJH Q14a：从匿名命名空间挪出、改名 legacyInspectionFactoryLayout（UiDoc 的 adaptUiDocToSolution 同用）
+ScreenLayout legacyInspectionFactoryLayout() {
     ScreenLayout layout = ScreenLayout::defaultLayout();
     layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
     layout.setVisible(QLatin1String(PanelId::kStats), true);
     return layout;
-}
-
-}   // namespace
-
-LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly) {
-    const ScreenLayout insp = ScreenLayout::defaultLayout();           // 20261011 ZJH 检测出厂
-    const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();   // 20261011 ZJH 装配出厂
-    const ScreenLayout legacy = legacyFactoryLayout();                // 20261011 ZJH Q3 评审修正 M-3：Q3 之前的检测出厂
-    const ScreenLayout& to = bAssembly ? asmL : insp;                 // 20261011 ZJH 换成的那套
-    LayoutSet out = set;   // 20261011 ZJH 人改过的原样
-    for (const Screen s : {Screen::Operator, Screen::Engineer}) {   // 20261011 ZJH 两套画面各自看
-        const ScreenLayout& cur = set.layoutFor(s);
-        // 20261011 ZJH 三套出厂（检测 / 装配 / Q3 之前的检测）任一套一模一样 = 没被人改过 → 换成方案对应的那套
-        if (sameAsFactory(cur, insp) || sameAsFactory(cur, asmL) || sameAsFactory(cur, legacy)) out.setLayout(s, to);
-    }
-    return out;
 }
 
 }

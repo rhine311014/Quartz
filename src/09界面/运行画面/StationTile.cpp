@@ -115,6 +115,11 @@ void StationTile::setPartNo(quint64 nPartNo) {
     m_pLblPartNo->setText(nPartNo == 0 ? QStringLiteral("—") : QString::number(nPartNo));
 }
 
+// 20261019 ZJH 件号那一格此刻的字（见头文件）
+QString StationTile::partNoText() const {
+    return m_pLblPartNo->text();   // 20261019 ZJH 返回件号文字
+}
+
 void StationTile::setVerdict(VerdictBlock::Verdict verdict) {
     m_verdict = verdict;
     refreshVerdictStyle();

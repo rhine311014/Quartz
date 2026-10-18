@@ -9,6 +9,7 @@
 #include "PreviewBridge.h"
 #include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
+#include "UiDoc.h"          // 20261019 ZJH Q14a：画面文档（视图 / 运行视图，取代两套 12 × 8 画面），成员按值持一份
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由 FlowEditController 交过来（见 setFlowEditor），
 // 本窗口只按 QWidget* 摆它们，不需要认识 FlowCanvas / FlowListView 的具体类型。
 // 仍然要 FlowCanvasModel.h：里面的自由函数 shouldReloadFlow 是"要不要重装"的判据（纯函数，有单元用例）
@@ -64,6 +65,9 @@ namespace quartz::ui {
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
+class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
+class UiDesignerPage;   // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」（本窗口建、只摆）
+struct UiDesignContext; // 20261019 ZJH Q14a：打开设计页时组合根给的东西
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
@@ -124,7 +128,7 @@ public:
     void setFlowEditor(FlowEditController* pEditor);
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
-    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作）。切页只换摆法，不换父
+    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
     void setSetupPage(int nPage);
     // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」4 步向导（组合根建、本窗口只摆；顶栏第三段进出）
     void setAsmWizardPage(AsmWizardPage* pPage);
@@ -134,6 +138,16 @@ public:
     PrecisionCheckPage* precisionPage() const;
     void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }
+    // 20261019 ZJH Q14a（设计 R6 / R7）：调机态第 4 号子页「界面设计」——就地盖满中央区（同模板制作页的盖页做法，不弹窗）。
+    // 组合根在「界面」被点之后交上下文（文档、工位目录、方案类型、存盘函数——路径在打开时已绑定）；已开着就只切过去（不重开，撤销历史还在）。
+    // 「完成」/ 切到别的子页 → 把文档交给运行画面（setUiDoc）、存完、关会话；回生产态 → 先把文档交过去（页面留着，切回调机接着改，等于 MERLIC「启动 Frontend」）；
+    // 换型 / 换成没有改界面权限的人 → closeUiDesigner（存到打开时的方案旁边再关）。关窗前存完
+    void openUiDesigner(const UiDesignContext& ctx);
+    void closeUiDesigner();   // 20261019 ZJH 存完关掉（换型 / 换人时组合根调；正停在设计页时先离开它）
+    // 20261019 ZJH 换型时组合根调（评审 B-3）：设计页开着先存到打开时的方案旁边再关（R7），再按 fnLoad 读新方案的画面上屏。
+    // 先关后读：重读同一份方案时也读到刚存的那份
+    void reloadUiDoc(const std::function<UiDoc()>& fnLoad);
+    UiDesignerPage* uiDesigner() const;   // 20261019 ZJH 设计页（用例核对；没打开过为空）
     // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
     // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
     void setSolutionGate(SolutionGate* pGate);
@@ -151,11 +165,14 @@ public:
 
     // 20260914 ZJH 用户 09-14 要求的「界面编辑」：换一份布局并立刻生效。
     // **只作用于生产态那一屏**——调机态用固定排法（理由见 applyPanels）。本类不存盘，存哪儿是调用方的事
-    void setScreenLayout(const ScreenLayout& layout);
-    // 20260915 ZJH M8-T3（U-01）：两套画面。收整套，按 PermGuard 当前角色挑一套上屏；之后角色变了（登录/注销）自动换屏。
-    // setScreenLayout 保留给"只换当前这一屏"的场合（用例 / 预览），生产接线走这里
-    void setLayoutSet(const LayoutSet& set);
-    const LayoutSet& layoutSet() const { return m_layoutSet; }
+    // 20261019 ZJH Q14a（设计 docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md R3 / R13）：收整份画面文档（取代 M8-T3 的两套 12 × 8 画面
+    // setScreenLayout / setLayoutSet），先让没被人改过的出厂随方案类型换（adaptUiDocToSolution，不落盘），再按 PermGuard 当前角色挑它的运行视图上屏；
+    // 之后角色变了（登录 / 注销）自动换运行视图
+    void setUiDoc(const UiDoc& doc);
+    const UiDoc& uiDoc() const { return m_uiDoc; }   // 20261019 ZJH 此刻的画面文档（用例核对）
+    QString runViewId() const { return m_strRunView; }   // 20261019 ZJH Q14a：此刻上屏的运行视图编号（用例核）
+    QWidget* panelHost() const { return m_pPanelHost; }  // 20261019 ZJH Q14a：中央区（用例核自由摆放的几何）
+    QWidget* panelWidgetOf(const QString& strKind) const { return panelWidget(strKind); }   // 20261019 ZJH 内建面板的部件（用例核种类表最小尺寸不小于部件下限，评审 A-5）
 
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从状态上屏。组合根把桥递进来，本窗口只接信号、摆状态条。
     // fnRealign 是「复位对齐」按下去要做的事（LinkAssembler::realignParts），fnMissed 是漏件累计的取数口
@@ -181,7 +198,6 @@ public:
     // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来，与节点设置窗口判定页同一份）。
     // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
-    const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20261015 ZJH Q13a-T3：启停交给产线运行时（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §3、§6）。
     // 原来是组合根注入的三个回调（启动 / 停止 / 在不在跑，20260904 缺陷 2 那一版）；现在窗口只认运行时：按钮下命令、状态随它的
@@ -364,7 +380,8 @@ private slots:
     void onLimitEditRequested(const quartz::abi::CheckItem& item);
 
 private:
-    void applyRoleLayout();   // 20260915 ZJH M8-T3：按 PermGuard 当前角色从 m_layoutSet 挑一套摆上屏
+    void applyRoleView();   // 20260915 ZJH M8-T3：按 PermGuard 当前角色挑画面上屏（20261019 ZJH Q14a：原 applyRoleLayout 从两套里挑一套，改成挑运行视图）
+    void applyDesignerDoc(bool bClose);   // 20261019 ZJH Q14a：设计页的文档交给运行画面（先存）；bClose = 顺带关掉会话
     // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）
     // 都汇到这一个槽，界面才不会出现"从某一条路进来时少刷了一半"的分岔
     void applyAppMode(AppMode::Mode mode);
@@ -375,7 +392,7 @@ private:
     // 同工位不重载、空工位与从机工位各自的处理）。本窗口只负责告诉它"用户现在要看哪个工位"，
     // 自己再判一遍必然与那边分叉。
     //
-    // 但**要不要喊这一嗓子**得本窗口判：applyPanels 会被 applyRoleLayout 调（挂在
+    // 但**要不要喊这一嗓子**得本窗口判：applyPanels 会被 applyRoleView（原 applyRoleLayout）调（挂在
     // PermGuard::userChanged 上，每次登录/注销都触发），而 openStation 在草稿干净时会重载一次、
     // 顺手清掉撤销栈。所以走 shouldReloadFlow 的判据：同一个工位、没强制，就一声都不吭。
     //
@@ -480,7 +497,8 @@ private:
     void popOutStation(const QString& strStation);
     // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：布局里的控件实例按需建（种类 + 绑定）、随记录喂、换布局时整批丢；
     // 按钮的动作在这里落地（启停 / 下一帧 / 确认报警）。knownSources 给编辑器的「添加控件」下拉：这个工位见过的结果键
-    QWidget* boundWidget(const PanelPlacement& p);
+    // 20261019 ZJH Q14a：按「视图/控件」编号缓存（两个视图里同号的实例是两个部件；换运行视图不重建，单工位画面里的 HALCON 窗口不用重开）
+    QWidget* boundWidget(const QString& strViewId, const UiWidget& w);
     void     feedBound(const QString& strStation, const RecordView& v);
     void     dropBoundWidgets();
     void     onBoundAction(const QString& strActionKey);
@@ -504,8 +522,9 @@ private:
     // 那正是"切回来是一片黑"最直接的成因，设计 §3.4 要守的就是这条）
     QWidget*                       m_pPanelHost = nullptr;
     QGridLayout*                   m_pPanelGrid = nullptr;
-    ScreenLayout                   m_screenLayout = ScreenLayout::defaultLayout();
-    LayoutSet                      m_layoutSet;   // 20260915 ZJH M8-T3：两套画面；m_screenLayout 是其中按角色选出的那一套
+    UiDoc                          m_uiDoc;                   // 20261019 ZJH Q14a：画面文档（缺省 = 检测出厂；取代 m_screenLayout / m_layoutSet 两套画面）
+    QString                        m_strRunView;              // 20261019 ZJH Q14a：此刻上屏的运行视图编号（applyPanels 按登录角色挑）
+    FreePlacer*                    m_pFreePlacer = nullptr;   // 20261019 ZJH Q14a：生产态自由摆放（中央区改尺寸时重算，R13）
     SetupNavigator*                m_pNav = nullptr;
     // 20260922 ZJH 窗口收敛第①步：调机态的流程画布与流程清单。
     // **本步只读不改**——把流程显示出来，编辑动作（加/删/连/重命名/应用到运行）仍然只在
@@ -538,7 +557,8 @@ private:
     QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
     QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）
     QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页
-    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检
+    QPointer<UiDesignerPage>             m_pUiDesigner;              // 20261019 ZJH Q14a：界面设计页（本窗口第一次打开时建、认 m_pPanelHost 作父）；第 4 号子页
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检；20261019 ZJH Q14a：4 界面设计
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——
@@ -601,7 +621,7 @@ private:
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     QHash<QString, StationPopOut*> m_mapPopOuts;   // 20260915 ZJH M8-T3 第二刀：已弹出的工位窗口（关了自己从表里摘掉）
-    QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件）
+    QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件；20261019 ZJH Q14a：键是「视图/控件」）
     QHash<QString, QString>        m_mapBoundStation;   // 20260915 ZJH 单工位画面控件绑的工位（StationTile 自己不带）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）

@@ -66,13 +66,12 @@
 #include "AcqSequence.h"   // 20261014 ZJH Q10c-T4 向导「采集序列」一行的候选与问题
 #include "SpcStore.h"   // 20260913 ZJH H2 P2：window.spcStore() 的返回类型，connect 处要见到完整定义
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
-#include "LayoutEditor.h"
+#include "UiDesignerPage.h"   // 20261019 ZJH Q14a：调机态「界面设计」页的上下文（UiDesignContext；取代旧「界面编辑」对话框 LayoutEditor）
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
 #include "DiagBundle.h"   // 20260916 ZJH M8-T5：诊断包
 #include "LogViewerDialog.h"   // 20260916 ZJH M8-T5：日志查看器
 #include "FirstRunGuide.h"   // 20260916 ZJH M8-T5：首次运行引导
 #include "AboutInfo.h"   // 20260916 ZJH M8-T5：诊断包里的关于信息
-#include "PanelConfigDialog.h"   // 20260915 ZJH M8-T3 第三刀：PanelCatalog
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
 #include "LinkStatusText.h"   // 20261019 ZJH Q13f 评审 B-I5：从机出错进报警台账的去重（SlaveLineAlarms）
 #include "PreviewBridge.h"   // 20260914 ZJH 用户 09-14 要求的「预览」态：相机线程 → 界面线程的帧桥
@@ -2567,19 +2566,16 @@ int main(int argc, char* argv[]) {
     // 而不同方案的画面确实不同（尺寸方案要看 SPC，有无方案只要判定块），总体计划也定的是随方案存。
     // 没有方案文件（内建缺省方案）或方案还没自己的画面时退回全局那份（老用户升级后拖好的屏不丢：单份旧格式两套都取它）。
     // 坏布局由 LayoutSet/ScreenLayout 整份拒绝并回落出厂，这里只把它说出来
-    auto loadLayoutSet = [&window, &recipeMgr] {
-        quartz::ui::LayoutSet set;
-        QString strErr;
-        const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
-        const bool bLoaded = !strPath.isEmpty() && set.load(strPath, &strErr);
-        if (!bLoaded && strErr.isEmpty()) {
-            const QString strSaved = quartz::ui::AppSettings::screenLayoutJson();
-            if (!strSaved.isEmpty()) set = quartz::ui::LayoutSet::fromJson(QJsonDocument::fromJson(strSaved.toUtf8()).object(), &strErr);
-        }
-        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strErr));
-        window.setLayoutSet(set);
+    // 20261019 ZJH Q14a（设计 R11）：读成画面文档（视图 / 运行视图）。两处都认 version 1 / 09-14 单份旧格式（读时换算成像素视图，下次保存写 version 2）
+    // 20261019 ZJH 评审 B-3：读法抽成 uiLoadDocFor（方案旁那份 → 没有才全局那份 → 都没有出厂，可测），这里只给两个来源
+    auto loadUiDoc = [&recipeMgr] {
+        QString strNote;   // 20261019 ZJH 修过 / 换算过 / 读坏了的说明
+        const quartz::ui::UiDoc doc = quartz::ui::uiLoadDocFor(quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath()),   // 20261019 ZJH 方案旁那份的路径
+                                                               quartz::ui::AppSettings::screenLayoutJson(), &strNote);   // 20261019 ZJH 按此刻的方案读
+        if (!strNote.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局：%1").arg(strNote));   // 20261019 ZJH 只进日志
+        return doc;   // 20261019 ZJH 交给调用方（运行画面 setUiDoc 时再随方案类型适配）
     };
-    loadLayoutSet();
+    window.setUiDoc(loadUiDoc());   // 20261019 ZJH 开机先读一次
     // 20260925 ZJH P1 复查 R3：换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）。
     // 不接这一条，窗口里存的还是旧配方的快照，换型后点「取消」会把旧配方的值写进新配方的同名节点。
     // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow
@@ -2612,8 +2608,8 @@ int main(int argc, char* argv[]) {
     });
     // 20260915 ZJH 换型后画面跟着方案换；recipeChanged 在切换成功那一刻由 RecipeManager 发（主线程）
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &window,
-                     [loadLayoutSet, &linkAsm, &solution, &window] {
-        loadLayoutSet();
+                     [loadUiDoc, &linkAsm, &solution, &window] {   // 20261019 ZJH 换型后重读画面
+        window.reloadUiDoc(loadUiDoc);   // 20261019 ZJH Q14a：设计页开着先存到旧方案旁边再关（R7），再读新方案的画面（评审 B-3：先后收进运行画面，可测）
         // 20260922 ZJH 配方层 P4：**换完配方下发给各从机**（用户 09-22「从机也要用配方切换」）。
         // 为什么非下发不可：换配方时主机的 build() 会按新配方重算这一站的期望指纹，而从机还跑着
         // 自己那份旧的——不下发的话指纹对不上，记录逐条丢弃 + 停线。
@@ -2628,33 +2624,28 @@ int main(int argc, char* argv[]) {
                           QCoreApplication::translate("quartz::app::main", "工位 %1 没能换配方，仍在按旧配方跑：%2").arg(strStation, strWhy));
     });
     QObject::connect(&window, &quartz::ui::RunWindow::uiEditRequested, &window, [&] {   // 20260915 ZJH 第三刀起还要读 solution 的工位表
-        // 20260915 ZJH 一打开先编辑当前登录角色看的那一套——工程师打开编辑器多半是想改自己这屏
-        quartz::ui::LayoutEditor dlg(window.layoutSet(), quartz::ui::screenForRole(quartz::ui::PermGuard::instance().role()), &window);
-        // 20260915 ZJH M8-T3 第三刀：「添加控件」的目录——本机跑的工位 + 各工位见过的结果键（运行画面缓存里的）
-        quartz::ui::PanelCatalog catalog;
-        for (const quartz::vision::StationDef& st : solution.stations) {
+        // 20261019 ZJH Q14a（设计 R6 / R7）：打开调机态第 4 号子页「界面设计」。上下文：此刻的画面文档、本机工位与见过的结果键、方案类型、存盘函数
+        quartz::ui::UiDesignContext ctx;
+        ctx.doc = window.uiDoc();   // 20261019 ZJH 此刻的画面文档
+        ctx.bAssembly = std::any_of(solution.stations.cbegin(), solution.stations.cend(),   // 20261019 ZJH 方案有没有装配工位
+                                    [](const quartz::vision::StationDef& st) { return quartz::vision::isAssemblyStation(st); });   // 20261011 ZJH Q3-T3：「恢复出厂」按方案类型取那一套
+        for (const quartz::vision::StationDef& st : solution.stations) {   // 20260915 ZJH M8-T3 第三刀：本机跑的工位 + 各工位见过的结果键
             if (st.strExecutor != QStringLiteral("local")) continue;
-            catalog.stations << st.strName;
-            catalog.sources.insert(st.strName, window.knownSources(st.strName));
+            ctx.lstStations << st.strName;   // 20261019 ZJH 本机工位
+            ctx.mapSources.insert(st.strName, window.knownSources(st.strName));   // 20261019 ZJH 这个工位见过的结果键
         }
-        dlg.setCatalog(catalog);
-        // 20261011 ZJH Q3-T3：「恢复出厂布局」按方案类型取那一套
-        dlg.setAssemblyDefault(std::any_of(solution.stations.cbegin(), solution.stations.cend(),
-                                           [](const quartz::vision::StationDef& st) { return quartz::vision::isAssemblyStation(st); }));
-        if (dlg.exec() != QDialog::Accepted) return;   // 取消：一个字都不改
-        const quartz::ui::LayoutSet set = dlg.result();
-        window.setLayoutSet(set);
-        // 20260914 ZJH 立刻落盘：现场拖完就该记住，别指望他还会去点一次"保存"
-        // 20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置
+        // 20261019 ZJH 存盘路径在打开这一刻定下（R7）：换型之后设计页的最后一次存盘仍写回打开时那份方案旁边，不会写进换上来的方案。
+        // 20260914 ZJH 立刻落盘：现场拖完就该记住；20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置。
+        // 20261019 ZJH 评审 A-7：有方案文件的存不到就说出来（设计页不记成已存、下次再试），不再改存全局设置（全局那份会被别的方案读走）
         const QString strPath = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
-        QString strErr;
-        if (!strPath.isEmpty() && set.save(strPath, &strErr)) {
-            QZ_LOGI("main", QStringLiteral("界面布局已存到 %1").arg(strPath));
-            return;
-        }
-        if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局存不到方案旁边（%1），改存全局设置").arg(strErr));
-        quartz::ui::AppSettings::setScreenLayoutJson(
-            QString::fromUtf8(QJsonDocument(set.toJson()).toJson(QJsonDocument::Compact)));
+        const quartz::ui::UiDocSaveFn fnStore = quartz::ui::uiDocSaverFor(strPath, [](const QString& strJson) { quartz::ui::AppSettings::setScreenLayoutJson(strJson); });   // 20261019 ZJH 路径已绑定
+        ctx.fnSave = [fnStore, strPath](const quartz::ui::UiDoc& doc, bool bFinal) {   // 20261019 ZJH 外面包一层日志
+            const QString strErr = fnStore(doc, bFinal);   // 20261019 ZJH 存
+            if (!strErr.isEmpty()) QZ_LOGW("main", QStringLiteral("界面布局没存上：%1").arg(strErr));   // 20261019 ZJH 存不到：记原因
+            else if (bFinal) QZ_LOGI("main", QStringLiteral("界面布局已存到 %1").arg(strPath.isEmpty() ? QStringLiteral("全局设置") : strPath));   // 20261019 ZJH 停手存盘很频繁：只在收尾那次记日志
+            return strErr;   // 20261019 ZJH 原因交给设计页
+        };
+        window.openUiDesigner(ctx);   // 20261019 ZJH 打开设计页（调机态第 4 号子页）
     });
 
     // 20260914 ZJH 跨线协调：把桥接到运行画面。三条推送在 assembleOnly 里（build 之后、start 之前）挂上，

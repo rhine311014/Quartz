@@ -98,6 +98,7 @@
 #include "TemplateVersions.h"       // 20261015 ZJH Q12c-T3 看板模板段场景：写一条最近回测
 #include "RecipeDoc.h"              // 20261015 ZJH Q12c-T3 vision::assetPrefixOf（版本库目录）
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
+#include "UiDoc.h"                  // 20261019 ZJH Q14a：画面文档（出厂随方案换改看它）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "LineRuntime.h"          // 20261015 ZJH Q13a-T5：产线运行时（场景 linectl）
 #include "LineResults.h"          // 20261015 ZJH Q13d-T7：结果汇集器（场景 linectl 的单次运行）
@@ -2528,9 +2529,9 @@ int scenarioAFace() {
     if (!pDash || !pTpl) return 1;
     expect(AppMode::instance().mode() == AppMode::Mode::Run, "starts in production");
     // 20261011 ZJH 出厂布局按方案换：两套画面都是没改过的检测出厂 → 换成装配出厂（不落盘）
-    const QJsonObject jsAsm = ScreenLayout::defaultAssemblyLayout().toJson();
-    expect(pRig->pWin->layoutSet().layoutFor(Screen::Operator).toJson() == jsAsm, "operator screen swapped to the assembly factory layout");
-    expect(pRig->pWin->layoutSet().layoutFor(Screen::Engineer).toJson() == jsAsm, "engineer screen swapped to the assembly factory layout");
+    const UiDoc docAsm = UiDoc::factoryDoc(true);   // 20261019 ZJH Q14a：改看画面文档（两个视图都换成装配出厂）
+    expect(pRig->pWin->uiDoc().vecViews.at(0).vecWidgets == docAsm.vecViews.at(0).vecWidgets, "operator view swapped to the assembly factory layout");
+    expect(pRig->pWin->uiDoc().vecViews.at(1).vecWidgets == docAsm.vecViews.at(1).vecWidgets, "engineer view swapped to the assembly factory layout");
     expect(pDash->isVisible(), "dashboard on screen");
     expect(!pTpl->isVisible(), "template status panel not on the assembly factory screen");
     // 20261011 ZJH 生产网格只摆有图的格
@@ -3039,7 +3040,7 @@ int scenarioTplStatus() {
     AsmDashboard* pDash = pRig->pWin->asmDashboard();
     expect(pTpl != nullptr && pDash != nullptr, "panels exist");
     if (!pTpl || !pDash) return 1;
-    expect(pRig->pWin->layoutSet().layoutFor(Screen::Operator).toJson() == ScreenLayout::defaultLayout().toJson(), "pure inspection keeps the inspection factory layout");
+    expect(pRig->pWin->uiDoc().vecViews.at(0).vecWidgets == UiDoc::factoryDoc(false).vecViews.at(0).vecWidgets, "pure inspection keeps the inspection factory layout");   // 20261019 ZJH Q14a：改看画面文档
     expect(pTpl->isVisible() && !pDash->isVisible(), "template status on screen, dashboard not");
     expect(pDash->station().isEmpty(), "no assembly station: dashboard follows nothing", pDash->station());
     expect(pRig->strHintAtShow.contains(QStringLiteral("读取中")), "panel says reading until the first background result", pRig->strHintAtShow);   // 20261015 ZJH Q12c 评审 B-M2
@@ -3289,14 +3290,14 @@ int scenarioAFace2() {
     AsmDashboard* pDash = pRig->pWin->asmDashboard();
     expect(pDash && pDash->isVisible(), "dashboard still on the right");
     expect(!pGrid->isVisible(), "grid covered by the template page");
-    int nRow = -1, nCol = -1, nRowSpan = 0, nColSpan = 0;   // 20261011 ZJH 页面在面板网格里的位置
-    auto* pLay = qobject_cast<QGridLayout*>(pPage->parentWidget() ? pPage->parentWidget()->layout() : nullptr);
-    if (pLay) {
-        const int nIdx = pLay->indexOf(pPage);
-        if (nIdx >= 0) pLay->getItemPosition(nIdx, &nRow, &nCol, &nRowSpan, &nColSpan);
-    }
-    expect(nRow == 0 && nCol == 0 && nRowSpan == kLayoutRows && nColSpan == 9, "page covers columns 0-8",
-           QStringLiteral("%1,%2 %3x%4").arg(nRow).arg(nCol).arg(nRowSpan).arg(nColSpan));
+    // 20261019 ZJH Q14a 评审 A-M8：模板页改成与别的控件一起自由摆（左 9 / 12 通高），右栏的控件不盖它
+    QWidget* pHostW = pPage->parentWidget();   // 20261019 ZJH 中央区
+    const QRect rcPage = pPage->geometry();
+    const int nCoverW = pHostW ? qRound(pHostW->width() * 9.0 / kLayoutCols) : -1;
+    expect(pHostW && rcPage.topLeft() == QPoint(0, 0) && rcPage.height() == pHostW->height() && std::abs(rcPage.width() - nCoverW) <= 1, "page covers columns 0-8",
+           QStringLiteral("%1,%2 %3x%4 / %5").arg(rcPage.x()).arg(rcPage.y()).arg(rcPage.width()).arg(rcPage.height()).arg(nCoverW));
+    expect(pDash && pDash->geometry().x() >= rcPage.x() + rcPage.width(), "the right column does not cover the page",
+           pDash ? QStringLiteral("%1 vs %2").arg(pDash->geometry().x()).arg(rcPage.x() + rcPage.width()) : QString());
     // 20261011 ZJH 清单只有这个工位的条目
     QStringList lstKeys;
     QTreeWidget* pTree = pPage->listWidget();

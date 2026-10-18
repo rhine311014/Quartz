@@ -1,0 +1,581 @@
+// 20261019 ZJH Q14a 操作员界面设计器的文档模型（设计 docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md R3 / R4 / R11 / R12）。
+// 钉死的是四件事：① 旧布局（12 × 8 格的两套画面 / 09-14 的单份）换算成像素视图：一格 100 px、相邻各缩 2 px、贴边不缩（与旧网格显示差 1–2 px，见评审 C-1）；
+// ② version 2 往返不丢东西，比本版新的种类与属性键原样写回；③ 读坏文件能修就修、修了什么说出来，不整视图回落；
+// ④ 没被人改过的出厂随方案类型换、改过的不动。种类表的尺寸 / 单例 / 属性收拾也在这里钉（UiCatalog 是这四件事的地基）
+#include <doctest/doctest.h>
+
+#include "UiCatalog.h"
+#include "UiDoc.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+
+#include <algorithm>   // 20261019 ZJH std::reverse（倒过来的先后也认出厂）
+
+using namespace quartz::ui;
+
+namespace {
+
+// 20261019 ZJH 按编号取视图里的控件矩形（没有返回空矩形——REQUIRE 前先判在不在）
+QRect rectOf(const UiView& v, const char* szId) {
+    const UiWidget* w = v.find(QLatin1String(szId));   // 20261019 ZJH 找控件
+    return w ? w->rc : QRect();                         // 20261019 ZJH 返回它的设计矩形
+}
+
+// 20261019 ZJH 一套旧布局的 JSON（只写给出的几块；ScreenLayout::fromJson 会把出厂里有、这里没有的补成隐藏）
+QJsonObject legacyScreen(const QJsonArray& arrPanels) {
+    QJsonObject o;
+    o.insert(QStringLiteral("cols"), kLayoutCols);
+    o.insert(QStringLiteral("rows"), kLayoutRows);
+    o.insert(QStringLiteral("panels"), arrPanels);
+    return o;   // 20261019 ZJH 返回旧格式的一套
+}
+
+QJsonObject legacyPanel(const char* szId, int nCol, int nRow, int nColSpan, int nRowSpan, const QVariantMap& cfg = {}) {
+    QJsonObject o;   // 20261019 ZJH 旧格式的一块
+    o.insert(QStringLiteral("id"), QLatin1String(szId));
+    o.insert(QStringLiteral("col"), nCol);
+    o.insert(QStringLiteral("row"), nRow);
+    o.insert(QStringLiteral("colSpan"), nColSpan);
+    o.insert(QStringLiteral("rowSpan"), nRowSpan);
+    o.insert(QStringLiteral("visible"), true);
+    if (!cfg.isEmpty()) o.insert(QStringLiteral("config"), QJsonObject::fromVariantMap(cfg));
+    return o;
+}
+
+QJsonObject v2Widget(const char* szId, const char* szKind, int nX, int nY, int nW, int nH, const QVariantMap& props = {}) {
+    QJsonObject o;   // 20261019 ZJH version 2 的一个控件
+    o.insert(QStringLiteral("id"), QLatin1String(szId));
+    o.insert(QStringLiteral("kind"), QLatin1String(szKind));
+    o.insert(QStringLiteral("x"), nX);
+    o.insert(QStringLiteral("y"), nY);
+    o.insert(QStringLiteral("w"), nW);
+    o.insert(QStringLiteral("h"), nH);
+    if (!props.isEmpty()) o.insert(QStringLiteral("props"), QJsonObject::fromVariantMap(props));
+    return o;
+}
+
+QJsonObject v2Doc(const QJsonArray& arrViews, const QJsonObject& oRun = {}) {
+    QJsonObject o;   // 20261019 ZJH version 2 的整份
+    o.insert(QStringLiteral("version"), 2);
+    o.insert(QStringLiteral("views"), arrViews);
+    if (!oRun.isEmpty()) o.insert(QStringLiteral("runViews"), oRun);
+    return o;
+}
+
+QJsonObject v2View(const char* szId, const char* szName, int nW, int nH, const QJsonArray& arrWidgets) {
+    QJsonObject o;   // 20261019 ZJH version 2 的一个视图
+    o.insert(QStringLiteral("id"), QLatin1String(szId));
+    o.insert(QStringLiteral("name"), QString::fromUtf8(szName));
+    o.insert(QStringLiteral("width"), nW);
+    o.insert(QStringLiteral("height"), nH);
+    o.insert(QStringLiteral("widgets"), arrWidgets);
+    return o;
+}
+
+}   // namespace
+
+TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, image kinds are the two HALCON ones, categories in library order") {
+    for (const UiKindSpec& k : uiKinds()) {
+        INFO(k.strKind.toStdString());
+        CHECK(k.szMin.width() >= 1);
+        CHECK(k.szMin.height() >= 1);
+        CHECK(k.szDefault.width() >= k.szMin.width());     // 20261019 ZJH 缺省不小于下限（插进来就违规不行）
+        CHECK(k.szDefault.height() >= k.szMin.height());
+        CHECK(k.szDefault.width() <= kUiDefaultViewW);     // 20261019 ZJH 缺省放得进缺省工作区
+        CHECK(k.szDefault.height() <= kUiDefaultViewH);
+        CHECK(k.bSingleton == (k.eCategory == UiCategory::Panels));   // 20261019 ZJH 运行面板一类全是单例，别的类全是实例
+        CHECK(k.bImage == (k.strKind == QLatin1String(PanelId::kImage) || k.strKind == QLatin1String(PanelId::kView)));   // 20261019 ZJH 原生窗口只在这两种里
+        CHECK(uiKindSpec(k.strKind) == &k);
+        for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
+    }
+    CHECK(uiKinds().size() == 19);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形
+    CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
+    CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
+    CHECK(uiCategories() == QVector<UiCategory>{UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style});
+    CHECK(uiCategoryTitle(UiCategory::Panels) == QStringLiteral("运行面板"));
+    CHECK(uiKindTitle(QLatin1String(PanelId::kIndicator)) == QStringLiteral("正常 / 异常"));   // 20261019 ZJH MERLIC 的叫法
+    CHECK(uiKindTitle(QLatin1String(PanelId::kView)) == QStringLiteral("图像显示"));
+}
+
+TEST_CASE("Q14a UiCatalog: props are normalized by type and unknown keys survive") {
+    const UiPropSpec* pFont = uiPropSpec(QStringLiteral("label"), QStringLiteral("fontPt"));
+    REQUIRE(pFont);
+    CHECK(uiNormalizeProp(*pFont, 200).toInt() == 72);        // 20261019 ZJH 钳到上限
+    CHECK(uiNormalizeProp(*pFont, 1).toInt() == 6);           // 20261019 ZJH 钳到下限
+    CHECK(uiNormalizeProp(*pFont, 9.6).toInt() == 10);        // 20261019 ZJH JSON 读回的 double 四舍五入
+    CHECK(uiNormalizeProp(*pFont, QStringLiteral("14")).toInt() == 12);   // 20261019 ZJH 字符串不当数：取缺省
+    const UiPropSpec* pBold = uiPropSpec(QStringLiteral("label"), QStringLiteral("bold"));
+    REQUIRE(pBold);
+    CHECK(uiNormalizeProp(*pBold, QStringLiteral("true")).toBool() == false);   // 20261019 ZJH 字符串不当布尔
+    CHECK(uiNormalizeProp(*pBold, true).toBool() == true);
+    const UiPropSpec* pColor = uiPropSpec(QStringLiteral("label"), QStringLiteral("color"));
+    REQUIRE(pColor);
+    CHECK(uiNormalizeProp(*pColor, QStringLiteral(" #ABCDEF ")).toString() == QStringLiteral("#abcdef"));   // 20261019 ZJH 去空白、统一小写
+    CHECK(uiNormalizeProp(*pColor, QStringLiteral("red")).toString().isEmpty());    // 20261019 ZJH 不是 #rrggbb：跟主题
+    CHECK(uiNormalizeProp(*pColor, QStringLiteral("#12345")).toString().isEmpty());
+    const UiPropSpec* pAlign = uiPropSpec(QStringLiteral("label"), QStringLiteral("align"));
+    REQUIRE(pAlign);
+    CHECK(uiNormalizeProp(*pAlign, QStringLiteral("middle")).toString() == QStringLiteral("left"));   // 20261019 ZJH 不在枚举表里：缺省
+    CHECK(uiNormalizeProp(*pAlign, QStringLiteral("right")).toString() == QStringLiteral("right"));
+    CHECK(uiEnumTitle(*pAlign, 1) == QStringLiteral("居中"));
+    CHECK(uiEnumTitle(*pAlign, 3).isEmpty());
+    const UiPropSpec* pAction = uiPropSpec(QLatin1String(PanelId::kButton), QStringLiteral("action"));
+    REQUIRE(pAction);
+    CHECK(uiNormalizeProp(*pAction, QStringLiteral("explode")).toString() == QStringLiteral("toggleRun"));   // 20261019 ZJH 认不出的动作：缺省启停
+    CHECK(uiNormalizeProp(*pAction, QStringLiteral("ackAlarms")).toString() == QStringLiteral("ackAlarms"));
+
+    const QVariantMap mapIn{{QStringLiteral("text"), QStringLiteral("直径")}, {QStringLiteral("future"), 7}};
+    const QVariantMap mapOut = uiNormalizeProps(QStringLiteral("label"), mapIn);
+    CHECK(mapOut.value(QStringLiteral("text")).toString() == QStringLiteral("直径"));
+    CHECK(mapOut.value(QStringLiteral("future")).toInt() == 7);            // 20261019 ZJH 规格外的键原样保留
+    CHECK(mapOut.value(QStringLiteral("fontPt")).toInt() == 12);           // 20261019 ZJH 缺的补缺省
+    CHECK(mapOut.value(QStringLiteral("align")).toString() == QStringLiteral("left"));
+    CHECK(uiNormalizeProps(QStringLiteral("gauge"), mapIn) == mapIn);     // 20261019 ZJH 未知种类整份原样
+    CHECK(uiDefaultProps(QLatin1String(PanelId::kVerdict)).isEmpty());    // 20261019 ZJH 内建面板没有种类属性
+    CHECK(uiDefaultProps(QStringLiteral("label")).value(QStringLiteral("text")).toString() == QStringLiteral("标签"));
+}
+
+TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)") {
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kVerdict), {}) == QStringLiteral("判定块"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kNumeric), {}) == QStringLiteral("数值"));   // 20261019 ZJH 什么都没绑：只叫种类名
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kNumeric), {{QStringLiteral("station"), QStringLiteral("工位1")},
+                                                          {QStringLiteral("source"), QStringLiteral("找圆.diameter")}})
+          == QStringLiteral("数值 · 工位1/找圆.diameter"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kIndicator), {{QStringLiteral("station"), QStringLiteral("工位1")}}) == QStringLiteral("正常 / 异常 · 工位1"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kButton), {{QStringLiteral("action"), QStringLiteral("toggleRun")}}) == QStringLiteral("按钮 · 启动 / 停止"));
+    CHECK(uiWidgetTitle(QStringLiteral("label"), {{QStringLiteral("text"), QStringLiteral("一号线")}}) == QStringLiteral("标签 · 一号线"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kNumeric), {{QStringLiteral("label"), QStringLiteral("直径")},
+                                                          {QStringLiteral("station"), QStringLiteral("工位1")}}) == QStringLiteral("数值 · 直径"));   // 20261019 ZJH 有标题用标题
+    CHECK(uiWidgetTitle(QStringLiteral("gauge"), {}) == QStringLiteral("gauge"));
+}
+
+TEST_CASE("Q14a UiDoc: a legacy two-screen file becomes two views with pixel-exact rects and the same run views") {
+    QJsonObject legacy;   // 20261019 ZJH M8-T3 的两套画面格式
+    legacy.insert(QStringLiteral("version"), 1);
+    legacy.insert(QStringLiteral("operator"), ScreenLayout::defaultLayout().toJson());
+    const QVariantMap cfg{{QStringLiteral("station"), QStringLiteral("工位1")}, {QStringLiteral("source"), QStringLiteral("找圆.diameter")}};
+    legacy.insert(QStringLiteral("engineer"), legacyScreen({legacyPanel("rail", 0, 0, 2, 8), legacyPanel("image", 2, 0, 7, 4),
+                                                            legacyPanel("spc", 2, 4, 7, 4), legacyPanel("verdict", 9, 0, 3, 4),
+                                                            legacyPanel("numeric#2", 9, 4, 3, 4, cfg)}));
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(legacy, &strErr);
+    CHECK(strErr.contains(QStringLiteral("已换算成像素布局")));   // 20261019 ZJH 换算进日志
+    REQUIRE(doc.vecViews.size() == 2);
+    const UiView& op = doc.vecViews.at(0);
+    const UiView& eng = doc.vecViews.at(1);
+    CHECK(op.strId == QStringLiteral("view1"));
+    CHECK(op.strName == QStringLiteral("操作员画面"));
+    CHECK(eng.strId == QStringLiteral("view2"));
+    CHECK(eng.strName == QStringLiteral("工程师画面"));
+    CHECK(op.sz == QSize(1200, 800));
+    // 20261019 ZJH 检测出厂：工位栏 0–1 列通高、画面 2–8 列通高、判定 9–11 列 0–1 行、检查项 2–5 行、模板状态 6–7 行；贴边不缩、相邻各缩 2 px
+    CHECK(op.vecWidgets.size() == 5);   // 20261019 ZJH 隐藏的 8 块丢掉
+    CHECK(rectOf(op, "rail") == QRect(0, 0, 198, 800));
+    CHECK(rectOf(op, "image") == QRect(202, 0, 696, 800));
+    CHECK(rectOf(op, "verdict") == QRect(902, 0, 298, 198));
+    CHECK(rectOf(op, "checks") == QRect(902, 202, 298, 396));
+    CHECK(rectOf(op, "tplStatus") == QRect(902, 602, 298, 198));
+    CHECK_FALSE(op.find(QStringLiteral("stats")));   // 20261019 ZJH 隐藏的统计不在
+    CHECK(rectOf(eng, "image") == QRect(202, 0, 696, 398));
+    CHECK(rectOf(eng, "spc") == QRect(202, 402, 696, 398));
+    const UiWidget* pNum = eng.find(QStringLiteral("numeric#2"));
+    REQUIRE(pNum);
+    CHECK(pNum->strKind == QStringLiteral("numeric"));
+    CHECK(pNum->rc == QRect(902, 402, 298, 398));
+    CHECK(pNum->mapProps.value(QStringLiteral("station")).toString() == QStringLiteral("工位1"));   // 20261019 ZJH 绑定原样带过来
+    CHECK(pNum->mapProps.value(QStringLiteral("source")).toString() == QStringLiteral("找圆.diameter"));
+    CHECK(pNum->mapProps.contains(QStringLiteral("label")));   // 20261019 ZJH 规格里的键补齐
+    // 20261019 ZJH 运行视图与旧 screenForRole 一致：操作员看第一套，工程师、管理员看第二套
+    CHECK(doc.runViewId(Role::Operator) == QStringLiteral("view1"));
+    CHECK(doc.runViewId(Role::Engineer) == QStringLiteral("view2"));
+    CHECK(doc.runViewId(Role::Admin) == QStringLiteral("view2"));
+    CHECK(&doc.runViewFor(Role::Admin) == &doc.vecViews.at(1));
+}
+
+TEST_CASE("Q14a UiDoc: the 09-14 single-screen file migrates to identical operator and engineer views") {
+    ScreenLayout single = ScreenLayout::defaultLayout();
+    single.setVisible(QLatin1String(PanelId::kTplStatus), false);   // 20261019 ZJH 关掉一块：两视图都不该有它
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(single.toJson(), &strErr);   // 20261019 ZJH 顶层直接是 panels
+    REQUIRE(doc.vecViews.size() == 2);
+    CHECK(doc.vecViews.at(0).vecWidgets == doc.vecViews.at(1).vecWidgets);
+    CHECK_FALSE(doc.vecViews.at(0).find(QStringLiteral("tplStatus")));
+    CHECK(doc.vecViews.at(0).vecWidgets.size() == 4);
+}
+
+TEST_CASE("Q14a UiDoc: version 2 round trip keeps views, widgets, props, z order, run views and grid") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    UiView extra;   // 20261019 ZJH 第三个视图：标签叠在矩形上（先矩形后标签 = 标签在上）
+    extra.strId = doc.newViewId();
+    extra.strName = QStringLiteral("检查页");
+    extra.sz = QSize(1600, 900);
+    extra.strBg = QStringLiteral("#112233");
+    extra.vecWidgets << UiWidget{QStringLiteral("rect#1"), QStringLiteral("rect"), QRect(10, 10, 400, 200), uiDefaultProps(QStringLiteral("rect"))};
+    QVariantMap mapLabel = uiDefaultProps(QStringLiteral("label"));
+    mapLabel.insert(QStringLiteral("text"), QStringLiteral("一号线"));
+    mapLabel.insert(QStringLiteral("bold"), true);
+    extra.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(20, 20, 200, 40), mapLabel};
+    doc.vecViews << extra;
+    doc.setRunView(Role::Admin, extra.strId);
+    doc.grid = UiGrid{20, false, true};
+    CHECK(extra.strId == QStringLiteral("view3"));
+
+    const QJsonObject js = doc.toJson();
+    CHECK(js.value(QStringLiteral("version")).toInt() == 2);
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(QJsonDocument::fromJson(QJsonDocument(js).toJson()).object(), &strErr);   // 20261019 ZJH 过一遍文本（数字变 double）
+    CHECK(strErr.isEmpty());   // 20261019 ZJH 合法文件：一处不修
+    CHECK(back == doc);
+    CHECK(back.vecViews.at(2).vecWidgets.at(1).strId == QStringLiteral("label#1"));   // 20261019 ZJH Z 顺序（先后）原样
+    CHECK(back.runViewId(Role::Admin) == QStringLiteral("view3"));
+}
+
+TEST_CASE("Q14a UiDoc: reading version 2 repairs out-of-bounds, zero-size, duplicate and kindless widgets and says what it fixed") {
+    const QJsonArray arrWidgets{
+        v2Widget("verdict", "verdict", 0, 0, 300, 200),
+        v2Widget("verdict", "verdict", 300, 0, 300, 200),     // 20261019 ZJH 单例重复：丢后来那个
+        v2Widget("numeric#1", "numeric", 0, 300, 200, 100),
+        v2Widget("numeric#1", "numeric", 0, 400, 200, 100),   // 20261019 ZJH 编号重复：丢后来那个
+        v2Widget("rect#1", "rect", 1150, 790, 100, 100),      // 20261019 ZJH 越界：夹回 (1100, 700)
+        v2Widget("numeric#3", "numeric", 1100, 0, 0, 0),      // 20261019 ZJH 零尺寸：取缺省 300 × 200 再夹回
+        v2Widget("x", "", 0, 0, 10, 10),                      // 20261019 ZJH 没种类：丢掉
+        v2Widget("foo", "checks", 0, 600, 300, 100),          // 20261019 ZJH 单例编号对不上：改成 checks
+        v2Widget("", "label", 500, 500, 100, 30),             // 20261019 ZJH 实例没编号：补 label#1
+        v2Widget("rect#9", "rect", -50, -50, 5000, 5000)};    // 20261019 ZJH 比工作区还大：缩到工作区
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(v2Doc({v2View("view1", "主", 1200, 800, arrWidgets)}), &strErr);
+    REQUIRE(doc.vecViews.size() == 1);
+    const UiView& v = doc.vecViews.at(0);
+    CHECK(v.vecWidgets.size() == 7);
+    CHECK(rectOf(v, "verdict") == QRect(0, 0, 300, 200));           // 20261019 ZJH 先来的那个留下
+    CHECK(rectOf(v, "numeric#1") == QRect(0, 300, 200, 100));
+    CHECK(rectOf(v, "rect#1") == QRect(1100, 700, 100, 100));
+    CHECK(rectOf(v, "numeric#3") == QRect(900, 0, 300, 200));
+    CHECK(rectOf(v, "checks") == QRect(0, 600, 300, 100));
+    CHECK_FALSE(v.find(QStringLiteral("foo")));
+    CHECK(rectOf(v, "label#1") == QRect(500, 500, 100, 30));
+    CHECK(rectOf(v, "rect#9") == QRect(0, 0, 1200, 800));
+    for (const char* szWhat : {"出现了不止一次", "超出工作区", "尺寸 0 × 0 不合", "没写种类", "改成「checks」", "补成「label#1」"}) {
+        INFO(szWhat);
+        CHECK(strErr.contains(QString::fromUtf8(szWhat)));   // 20261019 ZJH 每一处修都说出来
+    }
+}
+
+TEST_CASE("Q14a UiDoc: bad run views fall back to the main view, view ids and sizes are fixed, no views means factory") {
+    QJsonObject oRun;
+    oRun.insert(QStringLiteral("operator"), QStringLiteral("nope"));   // 20261019 ZJH 指空了：改主视图并说
+    oRun.insert(QStringLiteral("admin"), QStringLiteral("view1"));     // 20261019 ZJH 合法；工程师没写：静默退主视图
+    QJsonObject vBad = v2View("view1", "B", 0, 0, {});                 // 20261019 ZJH 编号重复 + 尺寸没写
+    vBad.insert(QStringLiteral("background"), QStringLiteral("blue"));
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(v2Doc({v2View("view1", "A", 100, 9000, {}), vBad, v2View("view7", "", 1200, 800, {})}, oRun), &strErr);
+    REQUIRE(doc.vecViews.size() == 3);
+    CHECK(doc.vecViews.at(0).sz == QSize(kUiViewMinW, kUiViewMaxH));       // 20261019 ZJH 写了但越界：钳进范围
+    CHECK(doc.vecViews.at(1).strId == QStringLiteral("view8"));             // 20261019 ZJH 重复的换新号（最大 + 1，不与 view7 撞）
+    CHECK(doc.vecViews.at(1).sz == QSize(kUiDefaultViewW, kUiDefaultViewH));   // 20261019 ZJH 没写：缺省
+    CHECK(doc.vecViews.at(1).strBg.isEmpty());                              // 20261019 ZJH 不认得的颜色：跟主题
+    CHECK(doc.vecViews.at(2).strName == QStringLiteral("视图 3"));           // 20261019 ZJH 没名字：视图 N
+    CHECK(doc.runViewId(Role::Operator) == QStringLiteral("view1"));
+    CHECK(doc.runViewId(Role::Engineer) == QStringLiteral("view1"));
+    CHECK(doc.runViewId(Role::Admin) == QStringLiteral("view1"));
+    CHECK(strErr.contains(QStringLiteral("运行视图「nope」不存在")));
+    CHECK(doc.toJson().value(QStringLiteral("runViews")).toObject().value(QStringLiteral("operator")).toString() == QStringLiteral("view1"));   // 20261019 ZJH 存下来的就是改过的（变异 D23）
+    CHECK_FALSE(strErr.contains(QStringLiteral("工程师的运行视图")));   // 20261019 ZJH 没写的不报
+    CHECK(strErr.contains(QStringLiteral("改成「view8」")));
+
+    QString strErr2;
+    CHECK(UiDoc::fromJson(v2Doc({}), &strErr2) == UiDoc());   // 20261019 ZJH 一个视图都没有：整份出厂
+    CHECK(strErr2.contains(QStringLiteral("回落出厂")));
+    QJsonObject oGrid;
+    oGrid.insert(QStringLiteral("size"), 1000);
+    QJsonObject withGrid = v2Doc({v2View("view1", "A", 1200, 800, {})});
+    withGrid.insert(QStringLiteral("grid"), oGrid);
+    CHECK(UiDoc::fromJson(withGrid).grid.nSize == kUiGridMax);   // 20261019 ZJH 网格钳进范围
+}
+
+TEST_CASE("Q14a UiDoc: hand-edited fractional numbers are rounded, non-numbers and huge values take the default") {
+    QJsonObject w1 = v2Widget("rect#1", "rect", 0, 0, 0, 0);
+    w1.insert(QStringLiteral("x"), 10.5);   // 20261019 ZJH 小数：四舍五入成 11（toInt 会给 0）
+    w1.insert(QStringLiteral("y"), 20.4);   // 20261019 ZJH 小数：20
+    w1.insert(QStringLiteral("w"), 99.6);   // 20261019 ZJH 小数：100
+    w1.insert(QStringLiteral("h"), 40.5);   // 20261019 ZJH 小数：41
+    QJsonObject w2 = v2Widget("rect#2", "rect", 0, 300, 50, 0);
+    w2.insert(QStringLiteral("x"), 1e300);                  // 20261019 ZJH 大得离谱：取 0（不让 qRound 溢出）
+    w2.insert(QStringLiteral("h"), QStringLiteral("40"));   // 20261019 ZJH 写成字符串：不当数读，取 0 → 修复时整个取种类缺省尺寸
+    QJsonObject v = v2View("view1", "A", 0, 0, {w1, w2});
+    v.insert(QStringLiteral("width"), 1000.4);   // 20261019 ZJH 工作区宽 1000
+    v.insert(QStringLiteral("height"), 700.6);   // 20261019 ZJH 工作区高 701
+    QJsonObject js = v2Doc({v});
+    QJsonObject oGrid;
+    oGrid.insert(QStringLiteral("size"), 12.5);   // 20261019 ZJH 网格大小小数：13（四舍五入远离 0）
+    js.insert(QStringLiteral("grid"), oGrid);
+    const UiDoc doc = UiDoc::fromJson(js);
+    REQUIRE(doc.vecViews.size() == 1);
+    const UiView& view = doc.vecViews.at(0);
+    CHECK(view.sz == QSize(1000, 701));
+    CHECK(rectOf(view, "rect#1") == QRect(11, 20, 100, 41));
+    const UiKindSpec* pSpec = uiKindSpec(QStringLiteral("rect"));
+    REQUIRE(pSpec);
+    CHECK(rectOf(view, "rect#2") == QRect(QPoint(0, 300), pSpec->szDefault));   // 20261019 ZJH 字符串不当数读
+    CHECK(doc.grid.nSize == 13);
+}
+
+TEST_CASE("Q14a UiDoc: unknown kinds and unknown prop keys survive a round trip; a newer version is read as version 2") {
+    const QVariantMap mapGauge{{QStringLiteral("needle"), 3}};
+    const QVariantMap mapLabel{{QStringLiteral("text"), QStringLiteral("x")}, {QStringLiteral("future"), QStringLiteral("y")}};
+    QJsonObject js = v2Doc({v2View("view1", "A", 1200, 800, {v2Widget("gauge#1", "gauge", 10, 10, 50, 50, mapGauge),
+                                                             v2Widget("label#1", "label", 100, 10, 50, 20, mapLabel)})});
+    js.insert(QStringLiteral("version"), 3);
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(js, &strErr);
+    CHECK(strErr.contains(QStringLiteral("version 3")));
+    REQUIRE(doc.vecViews.at(0).vecWidgets.size() == 2);
+    CHECK(doc.vecViews.at(0).vecWidgets.at(0).mapProps == mapGauge);   // 20261019 ZJH 未知种类的属性整份原样
+    CHECK(doc.vecViews.at(0).vecWidgets.at(1).mapProps.value(QStringLiteral("future")).toString() == QStringLiteral("y"));
+    QString strErr2;
+    CHECK(UiDoc::fromJson(doc.toJson(), &strErr2) == doc);   // 20261019 ZJH 写回去再读一样
+    CHECK(strErr2.isEmpty());
+}
+
+TEST_CASE("Q14a UiDoc: factory docs are the old factory layouts converted; the default doc is the inspection factory") {
+    const UiDoc insp = UiDoc::factoryDoc(false);
+    const UiDoc asmDoc = UiDoc::factoryDoc(true);
+    CHECK(UiDoc() == insp);
+    REQUIRE(insp.vecViews.size() == 2);
+    CHECK(insp.vecViews.at(0).vecWidgets == uiViewFromLegacy(ScreenLayout::defaultLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets);
+    CHECK(insp.vecViews.at(0).vecWidgets == insp.vecViews.at(1).vecWidgets);   // 20261019 ZJH 两个视图出厂一样（同旧两套）
+    REQUIRE(asmDoc.vecViews.size() == 2);
+    const UiView& a = asmDoc.vecViews.at(0);
+    CHECK(rectOf(a, "asmBoard") == QRect(902, 0, 298, 800));   // 20261019 ZJH 看板占满右栏
+    CHECK_FALSE(a.find(QStringLiteral("verdict")));
+    CHECK_FALSE(a.find(QStringLiteral("checks")));
+    CHECK(rectOf(a, "image") == QRect(202, 0, 696, 800));
+}
+
+TEST_CASE("Q14a UiDoc: untouched factory views follow the solution type, edited views stay, widget order does not matter") {
+    const UiDoc insp = UiDoc::factoryDoc(false);
+    const UiDoc asmDoc = UiDoc::factoryDoc(true);
+    CHECK(adaptUiDocToSolution(insp, true) == asmDoc);    // 20261019 ZJH 检测出厂 + 有装配工位 → 装配出厂
+    CHECK(adaptUiDocToSolution(asmDoc, false) == insp);   // 20261019 ZJH 反过来
+    CHECK(adaptUiDocToSolution(insp, false) == insp);     // 20261019 ZJH 类型没变：不动
+
+    LayoutSet legacySet;   // 20261019 ZJH Q3 之前的检测出厂（统计可见）也认作没改过
+    legacySet.setLayout(Screen::Operator, legacyInspectionFactoryLayout());
+    legacySet.setLayout(Screen::Engineer, legacyInspectionFactoryLayout());
+    const UiDoc legacy = UiDoc::fromLegacy(legacySet);
+    CHECK(legacy.vecViews.at(0).find(QStringLiteral("stats")));
+    CHECK(adaptUiDocToSolution(legacy, false).vecViews.at(0).vecWidgets == insp.vecViews.at(0).vecWidgets);
+
+    UiDoc edited = insp;   // 20261019 ZJH 第一个视图挪过一块：留着；第二个视图没动：跟着换
+    edited.vecViews[0].vecWidgets[0].rc.translate(10, 0);
+    const UiDoc out = adaptUiDocToSolution(edited, true);
+    CHECK(out.vecViews.at(0) == edited.vecViews.at(0));
+    CHECK(out.vecViews.at(1).vecWidgets == asmDoc.vecViews.at(1).vecWidgets);
+
+    UiDoc reversed = insp;   // 20261019 ZJH 先后倒过来（Z 顺序不同）也认出厂
+    std::reverse(reversed.vecViews[0].vecWidgets.begin(), reversed.vecViews[0].vecWidgets.end());
+    CHECK(adaptUiDocToSolution(reversed, true).vecViews.at(0).vecWidgets == asmDoc.vecViews.at(0).vecWidgets);
+}
+
+TEST_CASE("Q14a UiDoc: load and save through a file; a missing file is not an error, invalid JSON is") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.filePath(QStringLiteral("sub/t1.layout.json"));
+    UiDoc doc = UiDoc::factoryDoc(true);
+    doc.vecViews[0].strName = QStringLiteral("主画面");
+    QString strErr;
+    REQUIRE(doc.save(strPath, &strErr));   // 20261019 ZJH 目录不在也能存
+    UiDoc back;
+    CHECK(back.load(strPath, &strErr));
+    CHECK(strErr.isEmpty());
+    CHECK(back == doc);
+
+    UiDoc none;
+    CHECK_FALSE(none.load(dir.filePath(QStringLiteral("nope.layout.json")), &strErr));
+    CHECK(strErr.isEmpty());   // 20261019 ZJH 文件不存在：不是错误
+    const QString strBad = dir.filePath(QStringLiteral("bad.layout.json"));
+    {
+        QFile f(strBad);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{not json");
+    }
+    CHECK_FALSE(none.load(strBad, &strErr));
+    CHECK(strErr.contains(QStringLiteral("不是合法的 JSON")));
+}
+
+TEST_CASE("Q14a UiDoc: run views by role and id allocation takes the largest number plus one") {
+    UiDoc doc;
+    doc.setRunView(Role::Engineer, QStringLiteral("view1"));
+    CHECK(doc.runViewId(Role::Engineer) == QStringLiteral("view1"));
+    doc.setRunView(Role::Operator, QStringLiteral("gone"));            // 20261019 ZJH 指向不存在的视图
+    CHECK(doc.runViewId(Role::Operator) == QStringLiteral("view1"));   // 20261019 ZJH 退主视图
+    doc.vecViews[1].strId = QStringLiteral("view5");
+    CHECK(doc.newViewId() == QStringLiteral("view6"));                  // 20261019 ZJH 最大 + 1
+
+    UiView v;
+    CHECK(uiNewInstanceId(v, QStringLiteral("numeric")) == QStringLiteral("numeric#1"));
+    v.vecWidgets << UiWidget{QStringLiteral("numeric#1"), QStringLiteral("numeric"), QRect(0, 0, 10, 10), {}}
+                 << UiWidget{QStringLiteral("numeric#4"), QStringLiteral("numeric"), QRect(0, 0, 10, 10), {}}
+                 << UiWidget{QStringLiteral("numeric#x"), QStringLiteral("numeric"), QRect(0, 0, 10, 10), {}}
+                 << UiWidget{QStringLiteral("label#9"), QStringLiteral("label"), QRect(0, 0, 10, 10), {}};
+    CHECK(uiNewInstanceId(v, QStringLiteral("numeric")) == QStringLiteral("numeric#5"));   // 20261019 ZJH 中间空着的 2、3 不补（最大 + 1）；#x 不算
+    CHECK(uiNewInstanceId(v, QStringLiteral("label")) == QStringLiteral("label#10"));
+    v.vecWidgets.removeAt(1);   // 20261019 ZJH 删掉最大的 #4：下一个是 #2（最大 + 1 会复用删掉的最大号——见 UiDoc.h 的说明，评审 C-9）
+    CHECK(uiNewInstanceId(v, QStringLiteral("numeric")) == QStringLiteral("numeric#2"));
+}
+
+TEST_CASE("Q14a UiDoc: a factory view with one widget added is an edited view and keeps its widgets when the solution type changes") {
+    UiDoc d = UiDoc::factoryDoc(false);   // 20261019 ZJH 评审 B-1：出厂 + 多一个控件不是出厂
+    d.vecViews[0].vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 160, 40), uiDefaultProps(QStringLiteral("label"))};
+    const UiDoc out = adaptUiDocToSolution(d, true);
+    CHECK(out.vecViews.at(0) == d.vecViews.at(0));   // 20261019 ZJH 加过东西的留着
+    CHECK(out.vecViews.at(1).vecWidgets == UiDoc::factoryDoc(true).vecViews.at(1).vecWidgets);   // 20261019 ZJH 没动的那个照样换
+    UiDoc fewer = UiDoc::factoryDoc(false);   // 20261019 ZJH 出厂少一个也不是出厂
+    fewer.vecViews[0].vecWidgets.removeLast();
+    CHECK(adaptUiDocToSolution(fewer, true).vecViews.at(0) == fewer.vecViews.at(0));
+}
+
+TEST_CASE("Q14a UiDoc: repair details — sizes with one bad side, background case and spaces, trimmed ids, unknown kinds, non-object views, grid round trip") {
+    QJsonArray arrWidgets{
+        v2Widget("numeric#1", "numeric", 0, 0, 0, 50),        // 20261019 ZJH 只有宽是 0：整个取缺省 300 × 200（评审 B-19：|| 不是 &&）
+        v2Widget("  label#1 ", " label ", 400, 0, 160, 40),   // 20261019 ZJH 编号、种类带空白：去掉
+        v2Widget("gauge#1", "gauge", 600, 0, 0, 0)};          // 20261019 ZJH 认不出的种类零尺寸：100 × 100
+    QJsonObject v1 = v2View("view1", "A", 0, 800, arrWidgets);   // 20261019 ZJH 工作区只有宽是 0：整个取缺省
+    v1.insert(QStringLiteral("background"), QStringLiteral(" #AABBCC "));   // 20261019 ZJH 大写带空白：合法，存成小写去空白
+    QJsonArray arrViews{v1, QJsonValue(5)};   // 20261019 ZJH 视图表里塞一个数：丢掉（R11）
+    QJsonObject js;
+    js.insert(QStringLiteral("version"), 2);
+    js.insert(QStringLiteral("views"), arrViews);
+    QJsonObject oGrid;
+    oGrid.insert(QStringLiteral("size"), 1);       // 20261019 ZJH 钳到下限 4
+    oGrid.insert(QStringLiteral("snap"), false);   // 20261019 ZJH 关着的原样
+    oGrid.insert(QStringLiteral("show"), false);
+    js.insert(QStringLiteral("grid"), oGrid);
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(js, &strErr);
+    REQUIRE(doc.vecViews.size() == 1);
+    const UiView& v = doc.vecViews.at(0);
+    CHECK(v.sz == QSize(kUiDefaultViewW, kUiDefaultViewH));
+    CHECK(v.strBg == QStringLiteral("#aabbcc"));
+    CHECK(rectOf(v, "numeric#1") == QRect(0, 0, 300, 200));
+    REQUIRE(v.find(QStringLiteral("label#1")));
+    CHECK(v.find(QStringLiteral("label#1"))->strKind == QStringLiteral("label"));
+    CHECK(rectOf(v, "gauge#1") == QRect(600, 0, 100, 100));
+    CHECK(strErr.contains(QStringLiteral("不是对象")));
+    CHECK(doc.grid == UiGrid{kUiGridMin, false, false});
+    CHECK(UiDoc::fromJson(doc.toJson()).grid == UiGrid{kUiGridMin, false, false});   // 20261019 ZJH 关着的开关写回去再读还是关着
+}
+
+TEST_CASE("Q14a UiDoc: instance ids that take a built-in name or break the kind#n form are reissued and the real built-in stays") {
+    const QJsonArray arrWidgets{
+        v2Widget("verdict", "numeric", 0, 0, 300, 200),     // 20261019 ZJH 评审 A-M6：实例占了判定块的名字
+        v2Widget("verdict", "verdict", 300, 0, 300, 200),   // 20261019 ZJH 真的判定块（不该被当成重复丢掉）
+        v2Widget("foo", "label", 0, 300, 160, 40),          // 20261019 ZJH 写法不对
+        v2Widget("x#7", "gauge", 0, 400, 50, 50),           // 20261019 ZJH 认不出的种类：编号规则不知道，原样
+        v2Widget("checks", "gauge", 0, 500, 50, 50),        // 20261019 ZJH 认不出的种类占了检查项的名字：照样重发（变异 D13：只靠「占名字」那一条）
+        v2Widget("checks", "checks", 600, 300, 300, 100)};  // 20261019 ZJH 真的检查项（不该被当成重复丢掉）
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(v2Doc({v2View("view1", "A", 1200, 800, arrWidgets)}), &strErr);
+    REQUIRE(doc.vecViews.size() == 1);
+    const UiView& v = doc.vecViews.at(0);
+    CHECK(v.vecWidgets.size() == 6);
+    REQUIRE(v.find(QStringLiteral("checks")));
+    CHECK(v.find(QStringLiteral("checks"))->strKind == QStringLiteral("checks"));
+    CHECK(v.find(QStringLiteral("gauge#1")));
+    REQUIRE(v.find(QStringLiteral("verdict")));
+    CHECK(v.find(QStringLiteral("verdict"))->strKind == QStringLiteral("verdict"));
+    CHECK(rectOf(v, "verdict") == QRect(300, 0, 300, 200));
+    REQUIRE(v.find(QStringLiteral("numeric#1")));
+    CHECK(v.find(QStringLiteral("numeric#1"))->rc == QRect(0, 0, 300, 200));
+    CHECK(v.find(QStringLiteral("label#1")));
+    CHECK(v.find(QStringLiteral("x#7")));
+    CHECK(strErr.contains(QStringLiteral("重新发号")));
+}
+
+TEST_CASE("Q14a UiDoc: legacy reading rules are kept and migrated views are repaired") {
+    // 20261019 ZJH 评审 B-24：version 1 缺 engineer 键 → 工程师一套取操作员那套（LayoutSet 的老规矩，换算后两个视图一样）
+    QJsonObject onlyOp;
+    onlyOp.insert(QStringLiteral("version"), 1);
+    onlyOp.insert(QStringLiteral("operator"), legacyScreen({legacyPanel("image", 0, 0, 9, 8), legacyPanel("verdict", 9, 0, 3, 2)}));
+    const UiDoc d1 = UiDoc::fromJson(onlyOp);
+    REQUIRE(d1.vecViews.size() == 2);
+    CHECK(d1.vecViews.at(0).vecWidgets == d1.vecViews.at(1).vecWidgets);
+    // 20261019 ZJH 一套坏了（工程师那套两块重叠）只回落那一套出厂，另一套原样
+    QJsonObject badEng;
+    badEng.insert(QStringLiteral("version"), 1);
+    badEng.insert(QStringLiteral("operator"), legacyScreen({legacyPanel("image", 0, 0, 9, 8), legacyPanel("verdict", 9, 0, 3, 2)}));
+    badEng.insert(QStringLiteral("engineer"), legacyScreen({legacyPanel("image", 0, 0, 9, 8), legacyPanel("verdict", 8, 0, 3, 2)}));
+    QString strErr;
+    const UiDoc d2 = UiDoc::fromJson(badEng, &strErr);
+    REQUIRE(d2.vecViews.size() == 2);
+    CHECK(d2.vecViews.at(0).vecWidgets == d1.vecViews.at(0).vecWidgets);
+    CHECK(d2.vecViews.at(1).vecWidgets == UiDoc::factoryDoc(false).vecViews.at(1).vecWidgets);
+    // 20261019 ZJH 评审 A-M5：手改过的旧文件里同一块内建面板出现两次——换算后只留先来的那块
+    QJsonObject dup;
+    dup.insert(QStringLiteral("version"), 1);
+    dup.insert(QStringLiteral("operator"), legacyScreen({legacyPanel("image", 0, 0, 6, 8), legacyPanel("verdict", 6, 0, 3, 2), legacyPanel("verdict", 9, 0, 3, 2)}));
+    QString strErr3;
+    const UiDoc d3 = UiDoc::fromJson(dup, &strErr3);
+    REQUIRE(d3.vecViews.size() == 2);
+    int nVerdicts = 0;
+    for (const UiWidget& w : d3.vecViews.at(0).vecWidgets) if (w.strKind == QStringLiteral("verdict")) ++nVerdicts;
+    CHECK(nVerdicts == 1);
+}
+
+TEST_CASE("Q14a UiDoc: loading for a solution prefers the file beside it, falls back to the global copy, and a broken file means factory") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    UiDoc mine = UiDoc::factoryDoc(false);
+    mine.vecViews[0].strName = QStringLiteral("方案旁");
+    UiDoc global = UiDoc::factoryDoc(false);
+    global.vecViews[0].strName = QStringLiteral("全局");
+    const QString strGlobal = QString::fromUtf8(QJsonDocument(global.toJson()).toJson(QJsonDocument::Compact));
+    const QString strPath = dir.filePath(QStringLiteral("a.layout.json"));
+    REQUIRE(mine.save(strPath, nullptr));
+    QString strNote;
+    CHECK(uiLoadDocFor(strPath, strGlobal, &strNote).vecViews.at(0).strName == QStringLiteral("方案旁"));   // 20261019 ZJH 方案旁那份在：只认它
+    CHECK(uiLoadDocFor(dir.filePath(QStringLiteral("none.layout.json")), strGlobal).vecViews.at(0).strName == QStringLiteral("全局"));   // 20261019 ZJH 不在：全局那份
+    CHECK(uiLoadDocFor(QString(), strGlobal).vecViews.at(0).strName == QStringLiteral("全局"));   // 20261019 ZJH 内建缺省方案：全局那份
+    CHECK(uiLoadDocFor(QString(), QString()) == UiDoc());   // 20261019 ZJH 都没有：出厂
+    const QString strBad = dir.filePath(QStringLiteral("bad.layout.json"));
+    {
+        QFile f(strBad);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{not json");
+    }
+    CHECK(uiLoadDocFor(strBad, strGlobal, &strNote) == UiDoc());   // 20261019 ZJH 方案旁那份坏了：出厂，不拿全局那份顶替
+    CHECK(strNote.contains(QStringLiteral("不是合法的 JSON")));
+    CHECK(uiLoadDocFor(QString(), QStringLiteral("{oops"), &strNote) == UiDoc());   // 20261019 ZJH 全局那份坏了：出厂
+    CHECK(strNote.contains(QStringLiteral("全局设置")));
+}
+
+TEST_CASE("Q14a UiDoc: the saver binds its path when made, reports failures and never falls back to the global copy for a solution file") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    int nGlobal = 0;
+    QString strLastGlobal;
+    const auto fnGlobal = [&](const QString& strJson) { ++nGlobal; strLastGlobal = strJson; };
+    const QString strPathA = dir.filePath(QStringLiteral("a.layout.json"));
+    const UiDocSaveFn fnSaveA = uiDocSaverFor(strPathA, fnGlobal);   // 20261019 ZJH 打开时定下 A
+    UiDoc doc = UiDoc::factoryDoc(false);
+    doc.vecViews[0].strName = QStringLiteral("改过");
+    CHECK(fnSaveA(doc, false).isEmpty());
+    UiDoc back;
+    CHECK(back.load(strPathA, nullptr));
+    CHECK(back == doc);
+    CHECK(nGlobal == 0);
+    // 20261019 ZJH 存不到（目标是个目录）：返回原因、不改存全局设置（评审 A-7）
+    const QString strDirPath = dir.filePath(QStringLiteral("adir.layout.json"));
+    REQUIRE(QDir().mkpath(strDirPath));
+    const QString strErr = uiDocSaverFor(strDirPath, fnGlobal)(doc, true);
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK(nGlobal == 0);
+    // 20261019 ZJH 内建缺省方案（路径空）：存全局设置
+    CHECK(uiDocSaverFor(QString(), fnGlobal)(doc, true).isEmpty());
+    CHECK(nGlobal == 1);
+    CHECK(UiDoc::fromJson(QJsonDocument::fromJson(strLastGlobal.toUtf8()).object()) == doc);
+}

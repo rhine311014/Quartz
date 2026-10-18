@@ -32,6 +32,7 @@ public:
     ImageViewPort* view() { return m_pPort.get(); }
     void setHeader(const QString& strTriggerText);      // 顶部条「工位名 · 触发模式」
     void setPartNo(quint64 nPartNo);                    // 0 显示「—」（与 VerdictBlock 件号 0 的既有约定一致）
+    QString partNoText() const;                         // 20261019 ZJH 件号那一格此刻的字（用例核喂没喂到，评审 A-M12）
     void setVerdict(VerdictBlock::Verdict verdict);      // 迷你判定块：Ok 绿 / Ng 红 / None「--」灰（colorTextDim 底）
     void setSelected(bool bSelected);                    // 2 px colorSelected 外框，否则 1 px colorBorder
     // 20261011 ZJH Q3-T6 现场改模板：标题条右侧一颗「改模板」（QToolButton，没有 80 px 下限）；这个工位有模板条目时宿主让它露
