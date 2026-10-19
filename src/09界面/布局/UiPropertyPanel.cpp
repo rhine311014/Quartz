@@ -13,6 +13,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>   // 20261019 ZJH Q14d：视图清单编辑器
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
@@ -76,7 +77,7 @@ void UiPropertyPanel::setCatalog(const QStringList& lstStations, const QHash<QSt
     m_strBuiltKey.clear();   // 20261019 ZJH 目录变了：下一次同步一定重建
 }
 
-// 20261019 ZJH 结构键：视图、尺寸、控件数、选中、种类、绑的工位、（没选中时）各视图名
+// 20261019 ZJH 结构键：视图、尺寸、控件数、选中、种类、绑的工位、各视图名与访问权限
 QString UiPropertyPanel::structureKey() const {
     if (!m_pSession) return QString();   // 20261019 ZJH 没会话：空键
     const UiView& v = m_pSession->currentView();   // 20261019 ZJH 当前视图
@@ -87,8 +88,10 @@ QString UiPropertyPanel::structureKey() const {
     for (const QString& strId : m_pSession->selection()) {   // 20261019 ZJH 种类与工位（结果键下拉的列表跟工位走）
         if (const UiWidget* w = v.find(strId)) lst << w->strKind << w->mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 每个选中的种类与工位
     }
-    if (m_pSession->selection().isEmpty()) {   // 20261019 ZJH 没选中：运行视图下拉要列全部视图的名字
-        for (const UiView& vw : m_pSession->doc().vecViews) lst << vw.strId + QLatin1Char('=') + vw.strName;   // 20261019 ZJH 编号=名字
+    // 20261019 ZJH 视图表：没选中时运行视图下拉、选中时目标视图下拉 / 视图清单都列视图名（评审 A-M1：原来只在没选中时带，选着对话框按钮改名 / 删视图下拉不重建）
+    for (const UiView& vw : m_pSession->doc().vecViews) {   // 20261019 ZJH 编号=名字:访问权限（Q14d：运行视图下拉按访问权限列，权限变了要重建）
+        lst << vw.strId + QLatin1Char('=') + vw.strName + QLatin1Char(':') + uiAccessKey(vw.access(Role::Operator)) + uiAccessKey(vw.access(Role::Engineer))   // 20261019 ZJH 一段
+                   + uiAccessKey(vw.access(Role::Admin));   // 20261019 ZJH 续行：管理员
     }
     return lst.join(QLatin1Char('|'));   // 20261019 ZJH 连成一串
 }
@@ -173,10 +176,22 @@ void UiPropertyPanel::rebuild() {
         for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色各选一个视图（R3）
             auto* pCombo = new QComboBox(m_pTree);   // 20261019 ZJH 这个角色的运行视图下拉
             guardWheel(pCombo);   // 20261019 ZJH 没焦点不吃滚轮
-            for (const UiView& vw : m_pSession->doc().vecViews) pCombo->addItem(vw.strName, vw.strId);   // 20261019 ZJH 列全部视图（显示名字，数据是编号）
+            for (const UiView& vw : m_pSession->doc().vecViews) {   // 20261019 ZJH 列视图（显示名字，数据是编号）
+                if (vw.access(r) != UiAccess::None) pCombo->addItem(vw.strName, vw.strId);   // 20261019 ZJH Q14d（R10）：只列这个角色能访问的
+            }
             const QString strKey = QStringLiteral("run:") + roleKey(r);   // 20261019 ZJH 编辑器键 run:<角色键>
             connect(pCombo, &QComboBox::currentIndexChanged, this, [this, pCombo, strKey](int) { apply(strKey, pCombo->currentData()); });   // 20261019 ZJH 选了就交
             addRow(pRun, roleDisplayName(r), strKey, pCombo);   // 20261019 ZJH 一行：角色名 + 下拉
+        }
+        // 20261019 ZJH Q14d（设计 R1 / R10）：这个视图对三种角色的访问权限（照 MERLIC 用户管理里每个视图一行的三档）
+        QTreeWidgetItem* pAccess = addGroup(tr("访问权限"));   // 20261019 ZJH 访问权限分组
+        for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色各一行
+            auto* pCombo = new QComboBox(m_pTree);   // 20261019 ZJH 三档下拉
+            guardWheel(pCombo);   // 20261019 ZJH 没焦点不吃滚轮
+            for (UiAccess a : {UiAccess::None, UiAccess::Read, UiAccess::Write}) pCombo->addItem(uiAccessTitle(a), uiAccessKey(a));   // 20261019 ZJH 不能访问 / 只读 / 读写
+            const QString strKey = QStringLiteral("access:") + roleKey(r);   // 20261019 ZJH 编辑器键 access:<角色键>
+            connect(pCombo, &QComboBox::currentIndexChanged, this, [this, pCombo, strKey](int) { apply(strKey, pCombo->currentData()); });   // 20261019 ZJH 选了就交
+            addRow(pAccess, roleDisplayName(r), strKey, pCombo);   // 20261019 ZJH 一行：角色名 + 下拉
         }
     } else if (lstSel.size() > 1) {
         // 20261019 ZJH 多选：选了几个 + 一排对齐按钮（设计 R10；评审 A-1：原来只有一句话）
@@ -339,8 +354,101 @@ QWidget* UiPropertyPanel::makeEditor(const QString& strKey, const UiPropSpec* pS
         });
         return pEdit;   // 20261019 ZJH 交出去
     }
+    case UiPropType::View: {   // 20261019 ZJH Q14d（设计 R5）：对话框按钮的目标视图
+        auto* pCombo = new QComboBox(m_pTree);   // 20261019 ZJH 固定下拉
+        guardWheel(pCombo);   // 20261019 ZJH 没焦点不吃滚轮
+        pCombo->addItem(tr("（关闭本对话框）"), QString());   // 20261019 ZJH 第一项：目标空 = 关闭它所在的对话框
+        const QString strHere = m_pSession->currentView().strId;   // 20261019 ZJH 按钮所在的视图（不列：自己弹自己没意义）
+        for (const UiView& vw : m_pSession->doc().vecViews) {   // 20261019 ZJH 文档里的视图
+            if (vw.strId != strHere) pCombo->addItem(vw.strName, vw.strId);   // 20261019 ZJH 显示名字、存编号
+        }
+        const QString strNow = currentValue(strKey).toString();   // 20261019 ZJH 此刻的目标
+        if (!strNow.isEmpty() && pCombo->findData(strNow) < 0) {   // 20261019 ZJH 评审 A-M1 / B-10：目标不在列表里（删掉了 / 指着自己）——另列一项，不显示成「关闭」
+            const UiView* pV = m_pSession->doc().view(strNow);   // 20261019 ZJH 还在（指着自己）就用名字
+            pCombo->addItem(pV ? pV->strName : tr("（找不到「%1」）").arg(strNow), strNow);   // 20261019 ZJH 与视图清单同一个写法
+        }
+        connect(pCombo, &QComboBox::currentIndexChanged, this, [this, pCombo, strKey](int) { apply(strKey, pCombo->currentData()); });   // 20261019 ZJH 选了就交
+        return pCombo;   // 20261019 ZJH 交出去
+    }
+    case UiPropType::ViewList:   // 20261019 ZJH Q14d（设计 R6）：选项卡视图的选定的视图
+        return makeViewListEditor(strKey);   // 20261019 ZJH 勾选列表 + 上下移
     }
     return new QLabel(m_pTree);   // 20261019 ZJH 不会到这里（枚举已穷举）
+}
+
+// 20261019 ZJH Q14d：视图清单编辑器（见头文件）
+QWidget* UiPropertyPanel::makeViewListEditor(const QString& strKey) {
+    auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 列表 + 一列按钮
+    auto* pLay = new QHBoxLayout(pBox);   // 20261019 ZJH 横排
+    pLay->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
+    auto* pList = new QListWidget(pBox);   // 20261019 ZJH 勾选列表
+    pList->setObjectName(QStringLiteral("viewList"));   // 20261019 ZJH writeBack 按名字认
+    pList->setMaximumHeight(110);   // 20261019 ZJH 属性栏里不占太高（多了滚）
+    pLay->addWidget(pList, 1);   // 20261019 ZJH 列表占满
+    auto* pBtns = new QVBoxLayout();   // 20261019 ZJH 上移 / 下移
+    auto* pUp = new QToolButton(pBox);   // 20261019 ZJH 上移
+    pUp->setText(QStringLiteral("↑"));   // 20261019 ZJH 箭头（符号，i18n: skip）
+    pUp->setToolTip(tr("上移（页签往前）"));   // 20261019 ZJH 悬停
+    pUp->setObjectName(QStringLiteral("viewListUp"));   // 20261019 ZJH 用例认
+    auto* pDown = new QToolButton(pBox);   // 20261019 ZJH 下移
+    pDown->setText(QStringLiteral("↓"));   // 20261019 ZJH 箭头（符号，i18n: skip）
+    pDown->setToolTip(tr("下移（页签往后）"));   // 20261019 ZJH 悬停
+    pDown->setObjectName(QStringLiteral("viewListDown"));   // 20261019 ZJH 用例认
+    pBtns->addWidget(pUp);   // 20261019 ZJH 上
+    pBtns->addWidget(pDown);   // 20261019 ZJH 下
+    pBtns->addStretch(1);   // 20261019 ZJH 顶上对齐
+    pLay->addLayout(pBtns);   // 20261019 ZJH 放进横排
+    // 20261019 ZJH 交此刻勾上的（按列表里的先后）
+    const auto fnCommit = [this, pList, strKey] {
+        QStringList lst;   // 20261019 ZJH 勾上的编号
+        for (int i = 0; i < pList->count(); ++i) {   // 20261019 ZJH 按先后
+            if (pList->item(i)->checkState() == Qt::Checked) lst << pList->item(i)->data(Qt::UserRole).toString();   // 20261019 ZJH 勾上的才收
+        }
+        if (lst != currentValue(strKey).toStringList()) apply(strKey, lst);   // 20261019 ZJH 变了才交
+    };
+    connect(pList, &QListWidget::itemChanged, this, [fnCommit](QListWidgetItem*) { fnCommit(); });   // 20261019 ZJH 勾了 / 去勾就交
+    const auto fnMove = [pList, fnCommit](int nDelta) {   // 20261019 ZJH 把当前行挪一格再交
+        const int nRow = pList->currentRow();   // 20261019 ZJH 当前行
+        const int nTo = nRow + nDelta;   // 20261019 ZJH 目标行
+        if (nRow < 0 || nTo < 0 || nTo >= pList->count()) return;   // 20261019 ZJH 挪不动
+        const QSignalBlocker blk(pList);   // 20261019 ZJH 挪的时候不发勾选变了
+        QListWidgetItem* pItem = pList->takeItem(nRow);   // 20261019 ZJH 摘下
+        pList->insertItem(nTo, pItem);   // 20261019 ZJH 放到目标行
+        pList->setCurrentRow(nTo);   // 20261019 ZJH 跟着选中
+        fnCommit();   // 20261019 ZJH 交（只有勾上的先后算数）
+    };
+    connect(pUp, &QToolButton::clicked, this, [fnMove] { fnMove(-1); });   // 20261019 ZJH 上移
+    connect(pDown, &QToolButton::clicked, this, [fnMove] { fnMove(1); });   // 20261019 ZJH 下移
+    return pBox;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14d：按选定的重填视图清单（见头文件）
+void UiPropertyPanel::fillViewList(QListWidget* pList, const QStringList& lstSelected) {
+    QStringList lstShown;   // 20261019 ZJH 列表此刻勾着的（按先后）
+    for (int i = 0; i < pList->count(); ++i) {   // 20261019 ZJH 逐行
+        if (pList->item(i)->checkState() == Qt::Checked) lstShown << pList->item(i)->data(Qt::UserRole).toString();   // 20261019 ZJH 勾着的才收
+    }
+    // 20261019 ZJH 评审 A-M3：列表已经是这个值（用户刚勾 / 挪完交上去的）——不重填：不在它自己的 itemChanged 里删正在发信号的那一项；去勾的行留在原处
+    if (pList->count() > 0 && lstShown == lstSelected) return;
+    const QSignalBlocker blk(pList);   // 20261019 ZJH 重填不当成用户改
+    const QString strCurrent = pList->currentItem() ? pList->currentItem()->data(Qt::UserRole).toString() : QString();   // 20261019 ZJH 原来选中的那一行
+    pList->clear();   // 20261019 ZJH 清空
+    const UiDoc& doc = m_pSession->doc();   // 20261019 ZJH 文档（会话改动之后才调，引用不跨过会话改动）
+    const QString strHere = m_pSession->currentView().strId;   // 20261019 ZJH 选项卡所在的视图（不列：不嵌套自己）
+    const auto fnAdd = [pList, &strCurrent](const QString& strId, const QString& strName, bool bChecked) {   // 20261019 ZJH 加一行
+        auto* pItem = new QListWidgetItem(strName, pList);   // 20261019 ZJH 显示名字
+        pItem->setData(Qt::UserRole, strId);   // 20261019 ZJH 数据是编号
+        pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);   // 20261019 ZJH 可勾
+        pItem->setCheckState(bChecked ? Qt::Checked : Qt::Unchecked);   // 20261019 ZJH 勾不勾
+        if (strId == strCurrent) pList->setCurrentItem(pItem);   // 20261019 ZJH 选中留着（上下移连着点）
+    };
+    for (const QString& strId : lstSelected) {   // 20261019 ZJH 先：选定的（按先后、勾上）
+        if (const UiView* pV = doc.view(strId)) fnAdd(strId, pV->strName, true);   // 20261019 ZJH 视图还在才列
+        else fnAdd(strId, tr("（找不到「%1」）").arg(strId), true);   // 20261019 ZJH 删掉了：照样列出来（去勾就清掉）
+    }
+    for (const UiView& vw : doc.vecViews) {   // 20261019 ZJH 后：别的视图（不勾）
+        if (vw.strId != strHere && !lstSelected.contains(vw.strId)) fnAdd(vw.strId, vw.strName, false);   // 20261019 ZJH 不是自己、没选
+    }
 }
 
 // 20261019 ZJH 会话里此刻的值（按编辑器键）
@@ -354,6 +462,11 @@ QVariant UiPropertyPanel::currentValue(const QString& strKey) const {
     if (strKey.startsWith(QLatin1String("run:"))) {   // 20261019 ZJH 运行视图：按角色键
         Role r;   // 20261019 ZJH 角色
         if (roleFromKey(strKey.mid(4), &r)) return m_pSession->doc().runViewId(r);   // 20261019 ZJH 那个角色的运行视图编号
+        return QVariant();   // 20261019 ZJH 认不出的角色键
+    }
+    if (strKey.startsWith(QLatin1String("access:"))) {   // 20261019 ZJH Q14d：当前视图的访问权限，按角色键
+        Role r;   // 20261019 ZJH 角色
+        if (roleFromKey(strKey.mid(7), &r)) return uiAccessKey(v.access(r));   // 20261019 ZJH 存盘键（下拉的数据）
         return QVariant();   // 20261019 ZJH 认不出的角色键
     }
     const UiWidget* w = v.find(m_pSession->primary());   // 20261019 ZJH 其余都是选中那一个的
@@ -396,6 +509,8 @@ void UiPropertyPanel::writeBack(const QString& strKey, QWidget* pEd, bool bForce
         if (!bForce && pEdit->hasFocus()) return;   // 20261019 ZJH 正在打字：不冲掉
         const QSignalBlocker block(pEdit);   // 20261019 ZJH 挡信号
         pEdit->setText(v.toString());   // 20261019 ZJH 写回
+    } else if (QListWidget* pList = pEd->findChild<QListWidget*>(QStringLiteral("viewList"))) {   // 20261019 ZJH Q14d：视图清单
+        fillViewList(pList, v.toStringList());   // 20261019 ZJH 按此刻的值重填（挡着信号）
     } else if (QLineEdit* pColor = pEd->findChild<QLineEdit*>(QStringLiteral("colorEdit"))) {
         if (!bForce && pColor->hasFocus()) return;   // 20261019 ZJH 正在打字：不冲掉
         const QSignalBlocker block(pColor);   // 20261019 ZJH 挡信号
@@ -422,7 +537,11 @@ void UiPropertyPanel::apply(const QString& strKey, const QVariant& v) {
         bChanged = m_pSession->setViewBackground(v.toString(), &strWhy);   // 20261019 ZJH 背景色：格式不对拒并说怎么写，没变不说（原来在这里拿改之前的 vw 比，评审 A-I2）
     } else if (strKey.startsWith(QLatin1String("run:"))) {
         Role r;   // 20261019 ZJH 角色
-        if (roleFromKey(strKey.mid(4), &r)) bChanged = m_pSession->setRunView(r, v.toString());   // 20261019 ZJH 改那个角色的运行视图
+        if (roleFromKey(strKey.mid(4), &r)) bChanged = m_pSession->setRunView(r, v.toString(), &strWhy);   // 20261019 ZJH 改那个角色的运行视图（Q14d：不能访问的拒）
+    } else if (strKey.startsWith(QLatin1String("access:"))) {   // 20261019 ZJH Q14d：当前视图对某角色的访问权限
+        Role r;   // 20261019 ZJH 角色
+        UiAccess eAccess = UiAccess::Write;   // 20261019 ZJH 选的那一档
+        if (roleFromKey(strKey.mid(7), &r) && uiAccessFromKey(v.toString(), &eAccess)) bChanged = m_pSession->setViewAccess(r, eAccess, &strWhy);   // 20261019 ZJH 运行视图不能设成不能访问（拒并说原因）
     } else if (w && strKey.startsWith(QLatin1String("geom:"))) {
         QRect rc = w->rc;   // 20261019 ZJH 改一条边：其余照旧
         if (strKey == QLatin1String("geom:x")) rc.moveLeft(v.toInt());   // 20261019 ZJH 改 X

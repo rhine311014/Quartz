@@ -6,6 +6,7 @@
 #include "DesignWidgets.h"   // 20261019 ZJH 预览用的真控件：标签 / 矩形
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：预览用的真控件：执行控制 / 执行状态 / 接管开关
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：预览用的真控件：数字调整框 / 复选框 / 组合框
+#include "ViewWidgets.h"     // 20261019 ZJH Q14d：预览用的真控件：对话框按钮 / 选项卡视图
 #include "Theme.h"
 
 #include <QApplication>      // 20261019 ZJH startDragDistance（点一下不算拖）
@@ -166,11 +167,28 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
     if (strKind == QLatin1String("paramSpin")) return new ParamSpinWidget(pParent);     // 20261019 ZJH 数字调整框
     if (strKind == QLatin1String("paramCheck")) return new ParamCheckWidget(pParent);   // 20261019 ZJH 复选框
     if (strKind == QLatin1String("paramCombo")) return new ParamComboWidget(pParent);   // 20261019 ZJH 组合框
+    // 20261019 ZJH Q14d（设计 R10）：视图选择两种也用运行时同一个类（按钮画成可点；选项卡画页签名 + 空白页）
+    if (strKind == QLatin1String("dialogButton")) return new DialogButtonWidget(pParent);   // 20261019 ZJH 对话框按钮
+    if (strKind == QLatin1String("tabView")) return new TabViewWidget(pParent);   // 20261019 ZJH 选项卡视图
     return new UiSkeletonPreview(strKind, pParent);   // 20261019 ZJH 内建面板 / 图像显示 / 认不出的
 }
 
 // 20261019 ZJH 按属性重配预览（每次会话变了都配一遍：便宜，且不必判哪个属性变了）
-void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStations) {
+void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStations, const UiDoc& doc, const QString& strViewId) {   // 20261019 ZJH Q14d：再给文档与所在视图（选项卡的页签名）
+    if (auto* pDlg = dynamic_cast<DialogButtonWidget*>(p)) {   // 20261019 ZJH Q14d：对话框按钮——画成可点
+        pDlg->configure(w.mapProps);   // 20261019 ZJH 文字、颜色
+        UiDialogTarget t;   // 20261019 ZJH 示意状态
+        t.bEnabled = true;   // 20261019 ZJH 可点的样子
+        pDlg->setTargetState(t);   // 20261019 ZJH 交
+        return;   // 20261019 ZJH 完
+    }
+    if (auto* pTab = dynamic_cast<TabViewWidget*>(p)) {   // 20261019 ZJH Q14d：选项卡视图——页签名 + 空白页
+        pTab->configure(w.mapProps);   // 20261019 ZJH 选定的视图、字号、活动色
+        QVector<QPair<QString, QString>> vecPages;   // 20261019 ZJH 页（按管理员过滤：设计时看管理员看得到的，T2-d）
+        for (const QString& strId : uiTabViews(doc, pTab->selectedViews(), Role::Admin, strViewId)) vecPages << qMakePair(strId, doc.view(strId)->strName);   // 20261019 ZJH 去掉不存在 / 自己 / 重复
+        pTab->setPages(vecPages);   // 20261019 ZJH 交
+        return;   // 20261019 ZJH 完
+    }
     if (auto* pNum = dynamic_cast<NumericPanel*>(p)) { pNum->configure(w.mapProps); return; }   // 20261019 ZJH 数值：按属性配
     if (auto* pInd = dynamic_cast<IndicatorPanel*>(p)) { pInd->configure(w.mapProps); return; }   // 20261019 ZJH 灯：按属性配
     if (auto* pBtn = dynamic_cast<ButtonPanel*>(p)) { pBtn->configure(w.mapProps); return; }   // 20261019 ZJH 按钮：按属性配
@@ -330,7 +348,7 @@ void UiDesignCanvas::syncFromSession() {
             m_mapPreviewKey.insert(w.strId, w.strKind);   // 20261019 ZJH 记下建它时的种类
             p->show();   // 20261019 ZJH 显示
         }
-        configurePreview(p, w, m_lstStations);   // 20261019 ZJH 属性可能改过：重配
+        configurePreview(p, w, m_lstStations, m_pSession->doc(), m_pSession->currentView().strId);   // 20261019 ZJH 属性可能改过：重配（Q14d：带文档与所在视图）
     }
     for (auto it = m_mapPreviews.begin(); it != m_mapPreviews.end();) {   // 20261019 ZJH 不在当前视图里的（删掉的 / 换了视图）：拆掉
         if (setIds.contains(it.key())) { ++it; continue; }   // 20261019 ZJH 还在：留着

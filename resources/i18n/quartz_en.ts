@@ -29523,12 +29523,20 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Reset/align sent, waiting for slaves to confirm…</translation>
         </message>
         <message>
+            <source>选项卡页里的选项卡视图不展开（只一层）</source>
+            <translation>A tab view inside a tab page is not expanded (one level only)</translation>
+        </message>
+        <message>
             <source>当前用户不能确认报警：换一个有「确认报警」权限的用户登录</source>
             <translation>The current user cannot acknowledge alarms: log in as a user with the "Acknowledge alarms" permission</translation>
         </message>
         <message>
             <source>已确认 %1 条报警</source>
             <translation>Acknowledged %1 alarms</translation>
+        </message>
+        <message>
+            <source>这个视图对「%1」只读</source>
+            <translation>This view is read-only for "%1"</translation>
         </message>
         <message>
             <source>开放结果「%1」（%2 · %3）</source>
@@ -34189,6 +34197,34 @@ Click → back to Live</translation>
             <translation>Read-only</translation>
         </message>
         <message>
+            <source>对话框</source>
+            <translation>Dialog</translation>
+        </message>
+        <message>
+            <source>对话框按钮</source>
+            <translation>Dialog button</translation>
+        </message>
+        <message>
+            <source>目标视图</source>
+            <translation>Target view</translation>
+        </message>
+        <message>
+            <source>模态</source>
+            <translation>Modal</translation>
+        </message>
+        <message>
+            <source>选项卡视图</source>
+            <translation>Tab view</translation>
+        </message>
+        <message>
+            <source>选定的视图</source>
+            <translation>Selected views</translation>
+        </message>
+        <message>
+            <source>活动页签色</source>
+            <translation>Active tab color</translation>
+        </message>
+        <message>
             <source>矩形</source>
             <translation>Rectangle</translation>
         </message>
@@ -34271,6 +34307,10 @@ Click → back to Live</translation>
         <message>
             <source>交互</source>
             <translation>Interaction</translation>
+        </message>
+        <message>
+            <source>视图选择</source>
+            <translation>View selection</translation>
         </message>
     </context>
     <context>
@@ -34549,6 +34589,50 @@ Click → back to Live</translation>
             <source>视图 %1</source>
             <translation>View %1</translation>
         </message>
+        <message>
+            <source>不能访问</source>
+            <translation>No access</translation>
+        </message>
+        <message>
+            <source>只读</source>
+            <translation>Read-only</translation>
+        </message>
+        <message>
+            <source>读写</source>
+            <translation>Read / write</translation>
+        </message>
+        <message>
+            <source>关闭这个对话框</source>
+            <translation>Close this dialog</translation>
+        </message>
+        <message>
+            <source>这个按钮关闭它所在的对话框：放在主画面里不起作用</source>
+            <translation>This button closes the dialog it is in; it has no effect on the main screen</translation>
+        </message>
+        <message>
+            <source>找不到视图「%1」</source>
+            <translation>View "%1" not found</translation>
+        </message>
+        <message>
+            <source>没有权限打开「%1」</source>
+            <translation>No permission to open "%1"</translation>
+        </message>
+        <message>
+            <source>打开「%1」</source>
+            <translation>Open "%1"</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>「%1」在对话框 / 选项卡里打开时不显示内建面板（%2）：内建面板只在主窗口</source>
+            <translation>"%1" shows no built-in panels (%2) when opened in a dialog or tab: built-in panels appear only in the main window</translation>
+        </message>
+        <message>
+            <source>内建面板（%1）不受只读限制：它们的改动入口按角色权限把关</source>
+            <translation>Built-in panels (%1) are not limited by read-only: their edits are guarded by role permissions</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::UiEditSession</name>
@@ -34601,6 +34685,18 @@ Click → back to Live</translation>
             <translation>The main view cannot be deleted</translation>
         </message>
         <message>
+            <source>「%1」是%2的运行视图，别的视图%2都不能访问：先给%2放开一个视图</source>
+            <translation>"%1" is %2's run view and %2 cannot access any other view: give %2 access to another view first</translation>
+        </message>
+        <message>
+            <source>「%1」对%2不能访问，不能做%2的运行视图</source>
+            <translation>"%1" is not accessible to %2, so it cannot be %2's run view</translation>
+        </message>
+        <message>
+            <source>「%1」是%2的运行视图，不能设成不能访问（先给%2换一个运行视图）</source>
+            <translation>"%1" is %2's run view and cannot be made inaccessible (give %2 another run view first)</translation>
+        </message>
+        <message>
             <source>「%1」盖在「%2」上：运行时会被图像挡住</source>
             <translation>"%1" lies over "%2": at run time the image will hide it</translation>
         </message>
@@ -34646,6 +34742,10 @@ Click → back to Live</translation>
         <message>
             <source>运行视图</source>
             <translation>Run view</translation>
+        </message>
+        <message>
+            <source>访问权限</source>
+            <translation>Access rights</translation>
         </message>
         <message>
             <source>选中</source>
@@ -34742,6 +34842,22 @@ Click → back to Live</translation>
         <message>
             <source>回到跟主题</source>
             <translation>Back to the theme color</translation>
+        </message>
+        <message>
+            <source>（关闭本对话框）</source>
+            <translation>(close the dialog it is in)</translation>
+        </message>
+        <message>
+            <source>上移（页签往前）</source>
+            <translation>Move up (tab earlier)</translation>
+        </message>
+        <message>
+            <source>下移（页签往后）</source>
+            <translation>Move down (tab later)</translation>
+        </message>
+        <message>
+            <source>（找不到「%1」）</source>
+            <translation>("%1" not found)</translation>
         </message>
     </context>
     <context>

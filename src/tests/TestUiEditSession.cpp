@@ -220,6 +220,54 @@ TEST_CASE("Q14a UiEditSession: props go through the catalog and keys outside the
     CHECK_FALSE(s.setProp(QStringLiteral("nope"), QStringLiteral("text"), QStringLiteral("x")));
 }
 
+TEST_CASE("Q14d UiEditSession: view access per role is undoable; a role's run view cannot be made inaccessible and an inaccessible view cannot become a run view") {
+    UiEditSession s(UiDoc::factoryDoc(false));   // 20261019 ZJH view1（操作员的运行视图）、view2（工程师 / 管理员的）
+    QString strWhy;
+    REQUIRE(s.setCurrentView(1));   // 20261019 ZJH view2
+    CHECK(s.setViewAccess(Role::Operator, UiAccess::None, &strWhy));   // 20261019 ZJH 不是操作员的运行视图：行
+    CHECK(s.doc().vecViews[1].access(Role::Operator) == UiAccess::None);
+    CHECK_FALSE(s.setViewAccess(Role::Operator, UiAccess::None));   // 20261019 ZJH 没变：不留空步
+    CHECK_FALSE(s.setViewAccess(Role::Engineer, UiAccess::None, &strWhy));   // 20261019 ZJH 工程师的运行视图：拒
+    CHECK(strWhy.contains(QStringLiteral("运行视图")));
+    CHECK(s.doc().vecViews[1].access(Role::Engineer) == UiAccess::Write);
+    CHECK(s.setViewAccess(Role::Engineer, UiAccess::Read, &strWhy));   // 20261019 ZJH 只读可以
+    strWhy.clear();
+    CHECK_FALSE(s.setRunView(Role::Operator, QStringLiteral("view2"), &strWhy));   // 20261019 ZJH 操作员不能访问 view2：不能做操作员的运行视图
+    CHECK(strWhy.contains(QStringLiteral("不能访问")));
+    CHECK(s.doc().runViewId(Role::Operator) == QStringLiteral("view1"));
+    CHECK(s.undo());   // 20261019 ZJH 撤销「工程师只读」
+    CHECK(s.doc().vecViews[1].access(Role::Engineer) == UiAccess::Write);
+    CHECK(s.undo());   // 20261019 ZJH 撤销「操作员不能访问」
+    CHECK(s.doc().vecViews[1].access(Role::Operator) == UiAccess::Write);
+    CHECK(s.setRunView(Role::Operator, QStringLiteral("view2")));   // 20261019 ZJH 现在能
+}
+
+TEST_CASE("Q14d UiEditSession review: removing a role's run view falls back to the first view that role can access, or is refused when there is none") {
+    UiEditSession s(UiDoc::factoryDoc(false));   // 20261019 ZJH view1（操作员）、view2（工程师 / 管理员）
+    QString strWhy;
+    REQUIRE(s.addView() == QStringLiteral("view3"));
+    REQUIRE(s.setRunView(Role::Admin, QStringLiteral("view3")));
+    REQUIRE(s.setCurrentView(0));
+    REQUIRE(s.setViewAccess(Role::Admin, UiAccess::None, &strWhy));   // 20261019 ZJH 主视图对管理员不能访问（不是管理员的运行视图：行）
+    REQUIRE(s.removeView(2, &strWhy));
+    CHECK(s.doc().runViewId(Role::Admin) == QStringLiteral("view2"));   // 20261019 ZJH 跳过不能访问的主视图（评审 A-I3）
+    CHECK(s.doc().runViewId(Role::Operator) == QStringLiteral("view1"));   // 20261019 ZJH 别的角色不动
+    CHECK(s.doc().runViewId(Role::Engineer) == QStringLiteral("view2"));   // 20261019 ZJH Q14d 变异 S04：工程师的运行视图不是删的那个，不重挑（重挑会落到能访问的第一个 view1）
+    CHECK(s.undo());
+    CHECK(s.doc().runViewId(Role::Admin) == QStringLiteral("view3"));
+    REQUIRE(s.setCurrentView(1));
+    REQUIRE(s.setViewAccess(Role::Admin, UiAccess::None, &strWhy));   // 20261019 ZJH view2 对管理员也不能访问
+    strWhy.clear();
+    CHECK_FALSE(s.removeView(2, &strWhy));   // 20261019 ZJH 删了 view3 管理员就没有能访问的视图：拒
+    CHECK(strWhy.contains(QStringLiteral("运行视图")));
+    CHECK(strWhy.contains(QStringLiteral("放开")));
+    CHECK(s.doc().vecViews.size() == 3);
+    CHECK(s.doc().runViewId(Role::Admin) == QStringLiteral("view3"));
+    REQUIRE(s.setViewAccess(Role::Admin, UiAccess::Read, &strWhy));   // 20261019 ZJH 只读也算看得到
+    CHECK(s.removeView(2, &strWhy));
+    CHECK(s.doc().runViewId(Role::Admin) == QStringLiteral("view2"));
+}
+
 TEST_CASE("Q14a UiEditSession: views — add switches to it, rename refuses empty and duplicates, the main view stays, run views follow a removed view") {
     UiEditSession s(UiDoc::factoryDoc(false));
     QString strWhy;

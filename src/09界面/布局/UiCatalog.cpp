@@ -59,6 +59,28 @@ UiPropSpec exposeProp() {
     return s;                                                       // 20261019 ZJH 返回开放项属性规格
 }
 
+// 20261019 ZJH Q14d（设计 R5）：对话框按钮的目标视图（空 = 关闭本对话框）
+UiPropSpec viewProp(const char* szKey, const char* szTitle) {
+    UiPropSpec s;                                                   // 20261019 ZJH 视图下拉
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::View;   // 20261019 ZJH 类型：视图
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
+    s.defVal = QString();                                           // 20261019 ZJH 缺省空：关闭本对话框
+    return s;                                                       // 20261019 ZJH 返回视图属性规格
+}
+
+// 20261019 ZJH Q14d（设计 R6）：选项卡视图的选定的视图（有序）
+UiPropSpec viewListProp(const char* szKey, const char* szTitle) {
+    UiPropSpec s;                                                   // 20261019 ZJH 视图清单
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::ViewList;   // 20261019 ZJH 类型：视图清单
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
+    s.defVal = QStringList();                                       // 20261019 ZJH 缺省空：一页都没有
+    return s;                                                       // 20261019 ZJH 返回视图清单属性规格
+}
+
 // 20261019 ZJH 整数属性（带范围）
 UiPropSpec intProp(const char* szKey, const char* szTitle, int nDef, int nMin, int nMax) {
     UiPropSpec s;                                                   // 20261019 ZJH 整数属性（字号、边框宽、圆角）
@@ -269,6 +291,26 @@ QVector<UiKindSpec> buildKinds() {
                      boolProp("readOnly", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "只读"), false),   // 20261019 ZJH 只读（缺省可选）
                      intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72)});   // 20261019 ZJH 字号 6–72，缺省 12
 
+    // ---- 视图选择（Q14d，设计 docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md R5 / R6，照 MERLIC）----
+    // 20261019 ZJH 对话框按钮：把另一个视图弹成对话框（标题 = 视图名、尺寸 = 视图工作区）；目标空 = 关闭它所在的对话框
+    {
+        UiPropSpec text = textProp("text", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字"));   // 20261019 ZJH 按钮上的字
+        text.defVal = QCoreApplication::translate("quartz::ui::UiCatalog", "对话框");   // 20261019 ZJH 新插入的先写「对话框」（空白按钮找不着）
+        vec << instance("dialogButton", UiCategory::ViewSelect, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "对话框按钮"),   // 20261019 ZJH 对话框按钮：视图选择一类
+                        QSize(150, 50), QSize(20, 20), false, false,   // 20261019 ZJH 缺省 150 × 50、最小 20 × 20（同 MERLIC）
+                        {text, viewProp("target", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "目标视图")),   // 20261019 ZJH 文字、目标视图（空 = 关闭本对话框）
+                         boolProp("modal", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "模态"), true),   // 20261019 ZJH 模态（缺省是，同 MERLIC）
+                         intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 14, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 14
+                         colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 文字色（空 = 主题）
+                         colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色"))});   // 20261019 ZJH 背景色（空 = 跟主题的按钮样式）
+    }
+    // 20261019 ZJH 选项卡视图：几个视图做成页签（页签名 = 视图名，不能访问的不显示，启动显示第一个）
+    vec << instance("tabView", UiCategory::ViewSelect, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "选项卡视图"),
+                    QSize(600, 400), QSize(60, 20), false, false,   // 20261019 ZJH 缺省 600 × 400、最小 60 × 20（MERLIC 最小同）
+                    {viewListProp("views", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "选定的视图")),   // 20261019 ZJH 选定的视图（有序）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 页签字号
+                     colorProp("activeColor", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "活动页签色"))});   // 20261019 ZJH 活动页签底色（空 = 主题主色）
+
     // ---- 样式 ----
     // 20261019 ZJH 矩形：当底框 / 分区用（叠放在其它控件下面，R2）。填充、边框空 = 跟主题（面板色 / 边框色）
     vec << instance("rect", UiCategory::Style, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "矩形"),
@@ -326,7 +368,7 @@ const QVector<UiKindSpec>& uiKinds() {
 
 // 20261019 ZJH 按种类键找规格（见头文件）
 const UiKindSpec* uiKindSpec(const QString& strKind) {
-    for (const UiKindSpec& k : uiKinds()) {   // 20261019 ZJH 种类不到 20 个，线性找足够
+    for (const UiKindSpec& k : uiKinds()) {   // 20261019 ZJH 种类二三十个，线性找足够
         if (k.strKind == strKind) return &k;  // 20261019 ZJH 找到：返回规格
     }
     return nullptr;   // 20261019 ZJH 认不出：未知种类
@@ -346,7 +388,8 @@ const UiPropSpec* uiPropSpec(const QString& strKind, const QString& strKey) {
 QVector<UiCategory> uiCategories() {
     QVector<UiCategory> vec;   // 20261019 ZJH 有控件的类目
     // 20261019 ZJH 控件库顺序（Q14b 设计 R1：系统排第一，同 MERLIC；枚举值追加在末尾，顺序在这里另定）
-    for (UiCategory c : {UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style}) {
+    // 20261019 ZJH Q14d：视图选择排在交互之后、样式之前（同 MERLIC）
+    for (UiCategory c : {UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::ViewSelect, UiCategory::Style}) {
         for (const UiKindSpec& k : uiKinds()) {   // 20261019 ZJH 这一类有没有控件
             if (k.eCategory != c) continue;   // 20261019 ZJH 不是这一类
             vec << c;                         // 20261019 ZJH 这一类至少有一个控件：列出来
@@ -364,12 +407,13 @@ QString uiKindTitle(const QString& strKind) {
 
 // 20261019 ZJH 类目显示名（见头文件）
 QString uiCategoryTitle(UiCategory eCategory) {
-    switch (eCategory) {   // 20261019 ZJH 五个类目的显示名
+    switch (eCategory) {   // 20261019 ZJH 六个类目的显示名
     case UiCategory::System:   return QCoreApplication::translate("quartz::ui::UiCatalog", "系统");   // 20261019 ZJH Q14b：系统（执行控制、执行状态）
     case UiCategory::Panels:   return QCoreApplication::translate("quartz::ui::UiCatalog", "运行面板");   // 20261019 ZJH 运行面板
     case UiCategory::DataViz:  return QCoreApplication::translate("quartz::ui::UiCatalog", "数据可视化");   // 20261019 ZJH 数据可视化
     case UiCategory::Interact: return QCoreApplication::translate("quartz::ui::UiCatalog", "交互");   // 20261019 ZJH 交互
     case UiCategory::Style:    return QCoreApplication::translate("quartz::ui::UiCatalog", "样式");   // 20261019 ZJH 样式
+    case UiCategory::ViewSelect: return QCoreApplication::translate("quartz::ui::UiCatalog", "视图选择");   // 20261019 ZJH Q14d：视图选择（对话框按钮、选项卡视图）
     }
     return QString();   // 20261019 ZJH 不会到这里（枚举已穷举）
 }
@@ -426,8 +470,19 @@ QVariant uiNormalizeProp(const UiPropSpec& spec, const QVariant& v) {
     case UiPropType::Station:   // 20261019 ZJH 工位
     case UiPropType::Source:   // 20261019 ZJH 结果键
     case UiPropType::Expose:   // 20261019 ZJH Q14c：开放项名
+    case UiPropType::View:     // 20261019 ZJH Q14d：视图编号（指向不存在的视图时运行画面灰着说找不到）
         if (v.typeId() != QMetaType::QString) return spec.defVal;   // 20261019 ZJH 文字类：不是字符串取缺省
         return v.toString();                                        // 20261019 ZJH 原样（工位 / 结果键可以是手填的任意字）
+    case UiPropType::ViewList: {   // 20261019 ZJH Q14d：视图清单——只留字符串、去空白、去空、去重（先后不动）
+        if (v.typeId() != QMetaType::QStringList && v.typeId() != QMetaType::QVariantList) return spec.defVal;   // 20261019 ZJH 不是列表取缺省
+        QStringList lst;   // 20261019 ZJH 收拾好的
+        for (const QVariant& e : v.toList()) {   // 20261019 ZJH 逐项（JSON 读回来是 QVariantList）
+            if (e.typeId() != QMetaType::QString) continue;   // 20261019 ZJH 不是字符串：丢
+            const QString str = e.toString().trimmed();   // 20261019 ZJH 去空白
+            if (!str.isEmpty() && !lst.contains(str)) lst << str;   // 20261019 ZJH 非空且第一次出现才收
+        }
+        return lst;   // 20261019 ZJH 交回
+    }
     }
     return spec.defVal;   // 20261019 ZJH 不会到这里（枚举已穷举）
 }
@@ -455,7 +510,8 @@ QString uiWidgetTitle(const QString& strKind, const QVariantMap& mapProps) {
     const QString strKindTitle = uiKindTitle(strKind);   // 20261019 ZJH 种类显示名（认不出 = 键本身）
     if (!pKind || pKind->bSingleton) return strKindTitle;   // 20261019 ZJH 内建面板与未知种类：就叫种类名
     QString strBind = mapProps.value(QStringLiteral("label")).toString();   // 20261019 ZJH 有标题用标题
-    if (strBind.isEmpty() && strKind == QLatin1String("label")) strBind = mapProps.value(QStringLiteral("text")).toString();   // 20261019 ZJH 标签用它的文字
+    if (strBind.isEmpty() && (strKind == QLatin1String("label") || strKind == QLatin1String("dialogButton")))   // 20261019 ZJH 标签、Q14d 对话框按钮用它的文字
+        strBind = mapProps.value(QStringLiteral("text")).toString();   // 20261019 ZJH 续行：用它的文字
     const QString strExpose = mapProps.value(QStringLiteral("expose")).toString();   // 20261019 ZJH Q14c：连的开放项
     // 20261019 ZJH Q14c：连了开放项的用开放项名（标签连了就不显示文字；有标题的灯照旧用标题）
     if (!strExpose.isEmpty() && (strBind.isEmpty() || strKind == QLatin1String("label"))) strBind = strExpose;

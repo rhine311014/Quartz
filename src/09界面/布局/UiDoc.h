@@ -46,6 +46,16 @@ struct UiWidget {
     bool operator==(const UiWidget& o) const;   // 20261019 ZJH 逐字段相等
 };
 
+// 20261019 ZJH Q14d（设计 docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md R1–R3）：视图对一种角色的访问权限
+// （照 MERLIC「群组 × 视图」三档；Quartz 用三种固定角色代替群组）
+//   None  —— 不能访问：选项卡里不显示、对话框按钮灰、不能是该角色的运行视图
+//   Read  —— 只读：控件照样显示与刷新，改参数 / 控制执行的灰（确认报警、对话框按钮、选项卡照常）
+//   Write —— 读写（缺省：老文件读出来行为不变）
+enum class UiAccess { None, Read, Write };
+QString uiAccessKey(UiAccess eAccess);   // 20261019 ZJH 存盘键：none / read / write
+bool uiAccessFromKey(const QString& strKey, UiAccess* pAccess);   // 20261019 ZJH 认不出返回假
+QString uiAccessTitle(UiAccess eAccess);   // 20261019 ZJH 显示名：不能访问 / 只读 / 读写（按界面语言）
+
 // 20261019 ZJH 一个视图（MERLIC「视图」：每个视图一块工作区，R3）
 struct UiView {
     QString strId;                  // 20261019 ZJH 文档内唯一：view<n>
@@ -53,7 +63,10 @@ struct UiView {
     QSize   sz{kUiDefaultViewW, kUiDefaultViewH};   // 20261019 ZJH 工作区尺寸（设计像素）
     QString strBg;                  // 20261019 ZJH 背景色 "#rrggbb"；空 = 跟主题
     QVector<UiWidget> vecWidgets;   // 20261019 ZJH 先后 = Z 顺序（后面的在上，R2）
+    // 20261019 ZJH Q14d（R1）：按 Role 下标（操作员 / 工程师 / 管理员）的访问权限；缺省都是读写
+    std::array<UiAccess, 3> arrAccess{UiAccess::Write, UiAccess::Write, UiAccess::Write};
 
+    UiAccess access(Role role) const;   // 20261019 ZJH Q14d：某角色对这个视图的访问权限
     int indexOf(const QString& strWidgetId) const;   // 20261019 ZJH 按编号找下标；没有返回 -1
     const UiWidget* find(const QString& strWidgetId) const;   // 20261019 ZJH 按编号找控件（只读）；没有返回空指针
     UiWidget* find(const QString& strWidgetId);   // 20261019 ZJH 按编号找控件（可写）
@@ -134,5 +147,27 @@ UiDoc uiLoadDocFor(const QString& strLayoutPath, const QString& strGlobalJson, Q
 // 存不到就返回原因——**不改存全局**：全局那份会被别的没有自己画面的方案读走，而本方案下次照样读它旁边的旧文件，改动等于丢了（评审 A-7）。
 // 内建缺省方案（路径空）存全局（fnSaveGlobal 收 version 2 的紧凑 JSON 字）
 UiDocSaveFn uiDocSaverFor(const QString& strLayoutPath, std::function<void(const QString& strJson)> fnSaveGlobal);
+
+// ---------------------------------------------------------------------------- Q14d 视图组织的纯判据（设计 R2 / R5 / R6）
+
+// 20261019 ZJH 某角色对某视图的访问权限；视图不存在 = 不能访问
+UiAccess uiViewAccess(const UiDoc& doc, const QString& strViewId, Role role);
+// 20261019 ZJH 选项卡视图此刻显示哪些页（按「选定的视图」的先后）：去掉不存在的、重复的、它自己所在的视图（strHostViewId）、该角色不能访问的
+QStringList uiTabViews(const UiDoc& doc, const QStringList& lstViews, Role role, const QString& strHostViewId);
+// 20261019 ZJH 对话框按钮此刻的样子与点了做什么
+struct UiDialogTarget {
+    bool    bEnabled = false;   // 20261019 ZJH 可点
+    bool    bClose = false;     // 20261019 ZJH 点了关闭它所在的对话框（目标空）
+    QString strViewId;          // 20261019 ZJH 点了打开的视图（bClose 时空）
+    QString strTip;             // 20261019 ZJH 悬停：做什么 / 为什么不能点
+    bool operator==(const UiDialogTarget&) const = default;   // 20261019 ZJH 逐项比（没变不重设）
+};
+// 20261019 ZJH strTarget = 属性「目标视图」（空 = 关闭本对话框）；bInDialog = 按钮在不在对话框里
+UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog);
+// 20261019 ZJH Q14d 评审 A-M5 / A-I2（R7）：视图里有内建面板时的提醒（设计页状态行）——
+//   ① 被对话框按钮 / 选项卡视图引用：在那里打开时不显示内建面板（内建面板只在主窗口）
+//   ② 对某角色只读：内建面板不受只读限制（它们的改动入口按角色权限把关）
+// 没有内建面板 / 视图不存在：空
+QStringList uiViewHints(const UiDoc& doc, const QString& strViewId);
 
 }

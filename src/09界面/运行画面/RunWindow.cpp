@@ -30,6 +30,8 @@
 #include "DesignWidgets.h"   // 20261019 ZJH Q14a：标签 / 矩形两种样式控件
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：数字调整框 / 复选框 / 组合框
+#include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
+#include <QScreen>           // 20261019 ZJH Q14d：对话框按屏幕可用区域缩
 #include "ExposePageRows.h"  // 20261019 ZJH Q14c：exposedValueNote（结果值的标志说明，同配方参数和结果页）
 #include <QScopedValueRollback>   // 20261019 ZJH Q14c 评审 A-1：写开放参数防重入
 #include "FreePlacer.h"      // 20261019 ZJH Q14a：生产态自由摆放
@@ -1701,9 +1703,13 @@ void RunWindow::applyPanels() {
         m_pPanelGrid->removeWidget(w);
         w->hide();
     }
-    for (QWidget* w : m_mapBound) w->hide();   // 20260915 ZJH M8-T3 第三刀：控件实例也先藏起（20261019 ZJH Q14a：实例不进网格，只藏）
+    for (auto itB = m_mapBound.constBegin(); itB != m_mapBound.constEnd(); ++itB) {   // 20260915 ZJH M8-T3 第三刀：控件实例也先藏起（20261019 ZJH Q14a：实例不进网格，只藏）
+        if (!dialogViewOfKey(itB.key()).isEmpty()) continue;   // 20261019 ZJH Q14d：对话框里的不藏（开着的对话框照常显示；调机态 / 换角色另由 closeViewDialogs 关）
+        itB.value()->hide();   // 20261019 ZJH 藏起（主窗口与选项卡页的，下面重摆）
+    }
 
     if (AppMode::instance().mode() == AppMode::Mode::Setup) {
+        closeViewDialogs(false);   // 20261019 ZJH Q14d：进调机态——生产态开着的对话框全关（显示的是生产画面）
         // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
         // 「界面编辑」要定制的是**操作员那一屏**——工程师在调机态走的是五步固定流程，
         // 把导航条也做成可拖的只会让"第 ① 步在哪"这件事因机而异，那正好砸掉 D1「永远知道在哪」的前提
@@ -1804,6 +1810,8 @@ void RunWindow::applyPanels() {
         vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 要摆的部件与它的设计矩形
     }
     m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
+    refreshTabPages();   // 20261019 ZJH Q14d（R6 / R9）：选项卡视图按此刻的角色交页、页里摆控件
+    closeViewDialogs(true);   // 20261019 ZJH Q14d（R9）：换了角色——新角色不能访问的对话框关掉
     m_mapPatrolBlock.clear();   // 20261019 ZJH Q14b 评审 A-S1：回生产态（调机里可能改了触发方式 / 相机）——巡不巡得了重算
     // 20261019 ZJH Q14c：开放项重新找——回生产态（调机里可能改了开放项、锁定、节点）、换型、换文档都经过这里（评审 B-G5：只留这一处清，另两处冗余删了）
     m_mapExposeBinding.clear();
@@ -1856,22 +1864,27 @@ void RunWindow::applyRoleView() {
 
 // 20261019 ZJH 控件实例按需建、按「视图/控件」缓存（见头文件）
 QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
-    const QString strKey = strViewId + QLatin1Char('/') + wd.strId;   // 20261019 ZJH Q14a：「视图/控件」——两个视图里同号的实例是两个部件
+    return boundWidgetIn(QString(), strViewId, wd, m_pPanelHost);   // 20261019 ZJH Q14d：主窗口——键照旧「视图/控件」、以中央区为父
+}
+
+// 20261019 ZJH Q14d（设计 R8）：实例按「宿主前缀 | 视图/控件」缓存（主窗口前缀空；选项卡页「tab:<选项卡键>」；对话框「dlg:<视图>#<序号>」），以宿主为父新建
+QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strViewId, const UiWidget& wd, QWidget* pHost) {
+    const QString strKey = (strPrefix.isEmpty() ? QString() : strPrefix + QLatin1Char('|')) + strViewId + QLatin1Char('/') + wd.strId;   // 20261019 ZJH Q14a：「视图/控件」——两个视图里同号的实例是两个部件
     if (QWidget* w = m_mapBound.value(strKey, nullptr)) return w;   // 20261019 ZJH 已建过：直接用
     const QString& strKind = wd.strKind;   // 20261019 ZJH 种类
     // 20261019 ZJH Q14a：一律以中央区为父新建——生产态不进网格，没有 addWidget 替它换父（原来以窗口为父、靠 addWidget 换父；
     // 单工位画面里是原生 HALCON 窗口，第一次显示之前父已定好，之后不再换）
     QWidget* w = nullptr;
     if (strKind == QLatin1String(PanelId::kNumeric)) {
-        auto* pPanel = new NumericPanel(m_pPanelHost);   // 20261019 ZJH 数值面板
+        auto* pPanel = new NumericPanel(pHost);   // 20261019 ZJH 数值面板
         pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kIndicator)) {
-        auto* pPanel = new IndicatorPanel(m_pPanelHost);   // 20261019 ZJH 正常 / 异常灯
+        auto* pPanel = new IndicatorPanel(pHost);   // 20261019 ZJH 正常 / 异常灯
         pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kButton)) {
-        auto* pPanel = new ButtonPanel(m_pPanelHost);   // 20261019 ZJH 按钮
+        auto* pPanel = new ButtonPanel(pHost);   // 20261019 ZJH 按钮
         pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键 action / label / station（Q14b：金标巡检的工位）
         // 20261019 ZJH Q14b：排队连接——动作里可能开登录框 / 弹框（嵌套事件循环），其间换人、换型会删掉这颗按钮；
         // 排到事件循环里再做，按钮自己的 clicked 已经返回，删了也不会回到已删的部件里
@@ -1880,22 +1893,22 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
     } else if (strKind == QLatin1String(PanelId::kView)) {
         // 20260915 ZJH 单工位画面 = 一个 StationTile（与网格里那一格同款），绑死一个工位；喂法同独立弹窗
         const QString strStation = wd.mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
-        auto* pTile = new StationTile(strStation, m_pPanelHost);   // 20261019 ZJH 单工位画面（里面是原生 HALCON 窗口）
+        auto* pTile = new StationTile(strStation, pHost);   // 20261019 ZJH 单工位画面（里面是原生 HALCON 窗口）
         QString strTrigger;
         if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
         pTile->setHeader(strTrigger);
         m_mapBoundStation.insert(strKey, strStation);   // 20261019 ZJH 记下它绑的工位（feedBound 按工位喂）
         w = pTile;
     } else if (strKind == QLatin1String("label")) {   // 20261019 ZJH Q14a：标签
-        auto* pLabel = new LabelWidget(m_pPanelHost);   // 20261019 ZJH 标签
+        auto* pLabel = new LabelWidget(pHost);   // 20261019 ZJH 标签
         pLabel->configure(wd.mapProps);   // 20261019 ZJH 按属性配
         w = pLabel;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("rect")) {    // 20261019 ZJH Q14a：矩形
-        auto* pRect = new RectWidget(m_pPanelHost);   // 20261019 ZJH 矩形
+        auto* pRect = new RectWidget(pHost);   // 20261019 ZJH 矩形
         pRect->configure(wd.mapProps);   // 20261019 ZJH 按属性配
         w = pRect;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("runControl")) {   // 20261019 ZJH Q14b：执行控制
-        auto* pRun = new RunControlWidget(m_pPanelHost);   // 20261019 ZJH 两颗圆按钮
+        auto* pRun = new RunControlWidget(pHost);   // 20261019 ZJH 两颗圆按钮
         pRun->configure(wd.mapProps);   // 20261019 ZJH 排列 / 显示运行一次 / 背景色
         // 20261019 ZJH 排队连接（同按钮：命令没做成会弹框，弹框期间这颗控件可能被删）
         // 20261019 ZJH 启动 / 停止 / 复位（同顶栏）；评审 A-I1：先核点的那一刻看到的命令与此刻一致
@@ -1903,30 +1916,51 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
         connect(pRun, &RunControlWidget::singleClicked, this, &RunWindow::requestSingleRun, Qt::QueuedConnection);   // 20261019 ZJH 运行一次（同运行态菜单）
         w = pRun;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("lineState")) {   // 20261019 ZJH Q14b：执行状态
-        auto* pState = new LineStateWidget(m_pPanelHost);   // 20261019 ZJH 圆角字块
+        auto* pState = new LineStateWidget(pHost);   // 20261019 ZJH 圆角字块
         pState->configure(wd.mapProps);   // 20261019 ZJH 两套字与底色、字体、对齐
         w = pState;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("takeOver")) {   // 20261019 ZJH Q14b：接管开关
-        auto* pTake = new TakeOverWidget(m_pPanelHost);   // 20261019 ZJH 拨动开关
+        auto* pTake = new TakeOverWidget(pHost);   // 20261019 ZJH 拨动开关
         pTake->configure(wd.mapProps);   // 20261019 ZJH 开 / 关底色、句柄色
         connect(pTake, &TakeOverWidget::toggleRequested, this, &RunWindow::onTakeOverToggled, Qt::QueuedConnection);   // 20261019 ZJH 接管要过能力闸（可能开登录框）
         w = pTake;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH Q14c：数字调整框
-        auto* pSpin = new ParamSpinWidget(m_pPanelHost);   // 20261019 ZJH 调整框
+        auto* pSpin = new ParamSpinWidget(pHost);   // 20261019 ZJH 调整框
         pSpin->configure(wd.mapProps);   // 20261019 ZJH 开放项、小数位、字号、颜色
         // 20261019 ZJH 排队连接（同按钮：写之前要过能力闸，可能开登录框，其间这个控件可能被删）
         connect(pSpin, &ParamSpinWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);
         w = pSpin;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramCheck")) {   // 20261019 ZJH Q14c：复选框
-        auto* pCheck = new ParamCheckWidget(m_pPanelHost);   // 20261019 ZJH 复选框
+        auto* pCheck = new ParamCheckWidget(pHost);   // 20261019 ZJH 复选框
         pCheck->configure(wd.mapProps);   // 20261019 ZJH 开放项、文字、字号、颜色
         connect(pCheck, &ParamCheckWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
         w = pCheck;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH Q14c：组合框
-        auto* pCombo = new ParamComboWidget(m_pPanelHost);   // 20261019 ZJH 组合框
+        auto* pCombo = new ParamComboWidget(pHost);   // 20261019 ZJH 组合框
         pCombo->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、只读、字号
         connect(pCombo, &ParamComboWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
         w = pCombo;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("dialogButton")) {   // 20261019 ZJH Q14d（R5）：对话框按钮
+        auto* pDlgBtn = new DialogButtonWidget(pHost);   // 20261019 ZJH 按钮
+        pDlgBtn->configure(wd.mapProps);   // 20261019 ZJH 文字、目标视图、模态、颜色
+        // 20261019 ZJH 排队连接：点了之后它所在的对话框可能被关、按钮跟着拆；按键找回按钮（找不到就算了）
+        connect(pDlgBtn, &DialogButtonWidget::clicked, this, [this, strKey] { onDialogButton(strKey); }, Qt::QueuedConnection);
+        w = pDlgBtn;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("tabView")) {   // 20261019 ZJH Q14d（R6）：选项卡视图
+        auto* pTab = new TabViewWidget(pHost);   // 20261019 ZJH 页签条 + 页面堆
+        pTab->configure(wd.mapProps);   // 20261019 ZJH 选定的视图、字号、活动色
+        if (!strPrefix.startsWith(QLatin1String("tab:"))) {   // 20261019 ZJH 不在选项卡页里：登记，页由 refreshTabPages 按角色交
+            m_mapTabs.insert(strKey, TabHost{pTab, strViewId, {}});   // 20261019 ZJH 记下它所在的视图（页里不放自己）
+            // 20261019 ZJH 评审 A-I1：切页——那一页藏着时单工位画面没喂（feedBound 跳过藏着的），切到时补喂最近一件
+            connect(pTab, &TabViewWidget::currentPageChanged, this, [this, strKey](const QString& strPage) {
+                feedLatestUnder(QStringLiteral("tab:") + strKey + QLatin1Char('|') + strPage + QLatin1Char('/'));   // 20261019 ZJH 那一页的实例键开头
+            });
+        } else {   // 20261019 ZJH 页里的选项卡视图不展开（只一层，R6）
+            pTab->setToolTip(tr("选项卡页里的选项卡视图不展开（只一层）"));   // 20261019 ZJH 悬停说为什么是空的
+        }
+        w = pTab;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
     w->hide();
@@ -1936,8 +1970,10 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
     return w;
 }
 
-void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
+void RunWindow::feedBound(const QString& strStation, const RecordView& v, const QString& strHead) {
+    const QString strTabHead = QStringLiteral("tab:") + strHead;   // 20261019 ZJH Q14d：那个宿主里选项卡页的实例键开头
     for (auto it = m_mapBound.constBegin(); it != m_mapBound.constEnd(); ++it) {
+        if (!strHead.isEmpty() && !it.key().startsWith(strHead) && !it.key().startsWith(strTabHead)) continue;   // 20261019 ZJH Q14d 评审 A-I1：只喂指定宿主里的（不白渲主窗口的 HALCON 画面）
         if (auto* pNum = qobject_cast<NumericPanel*>(it.value())) { pNum->feed(v); continue; }
         if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) {   // 20261019 ZJH 正常 / 异常灯
             if (pInd->exposeName().isEmpty()) { pInd->feed(v); continue; }   // 20261019 ZJH 没连开放项：按工位 / 结果键（原样）
@@ -1963,7 +1999,13 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
     }
 }
 
+// 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂一个宿主里的实例（见头文件）
+void RunWindow::feedLatestUnder(const QString& strHead) {
+    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value(), strHead);   // 20261019 ZJH 每个工位最近一件
+}
+
 void RunWindow::dropBoundWidgets() {
+    closeViewDialogs(false);   // 20261019 ZJH Q14d：换文档——开着的对话框全关（窗口排到下一轮删，里面的实例跟着删）
     for (QWidget* w : m_mapBound) {
         // 20261019 ZJH Q14c 评审 A-12：拆之前挡住信号——有焦点的调整框藏起来时失焦交值，排到换型 / 换文档之后会写进新配方的同名项
         w->blockSignals(true);
@@ -1972,6 +2014,139 @@ void RunWindow::dropBoundWidgets() {
     }
     m_mapBound.clear();
     m_mapBoundStation.clear();
+    m_mapTabs.clear();   // 20261019 ZJH Q14d：选项卡视图的页（实例都拆了）
+}
+
+// 20261019 ZJH Q14d：把一个视图的控件摆进一个宿主（见头文件）
+void RunWindow::placeViewInto(const QString& strPrefix, const UiView& view, FreePlacer* pPlacer, QWidget* pHost) {
+    QVector<FreePlacer::Item> vecItems;   // 20261019 ZJH 要摆的部件（按先后 = Z 顺序）
+    for (const UiWidget& w : view.vecWidgets) {   // 20261019 ZJH 视图里的每个控件
+        const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261019 ZJH 种类规格
+        if (!pSpec || pSpec->bSingleton) continue;   // 20261019 ZJH 认不出的、内建面板（只在主窗口，R7）：跳过
+        QWidget* pW = boundWidgetIn(strPrefix, view.strId, w, pHost);   // 20261019 ZJH 这个宿主里的那一个实例（按需建）
+        if (pW) vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 建得出来才摆
+    }
+    pPlacer->place(vecItems, view.sz);   // 20261019 ZJH 按宿主尺寸映射、显示、按先后 raise
+}
+
+// 20261019 ZJH Q14d：各选项卡视图交页、摆页里的控件（见头文件）
+void RunWindow::refreshTabPages() {
+    const Role role = PermGuard::instance().role();   // 20261019 ZJH 此刻的角色
+    const QStringList lstKeys = m_mapTabs.keys();   // 20261019 ZJH 先拷键（摆的时候不改这张表，防御）
+    for (const QString& strKey : lstKeys) {   // 20261019 ZJH 每个登记的选项卡视图
+        TabHost& th = m_mapTabs[strKey];   // 20261019 ZJH 它的页
+        if (!th.pTab) continue;   // 20261019 ZJH 实例没了（拆的途中）
+        QVector<QPair<QString, QString>> vecPages;   // 20261019 ZJH 页（编号、页签名 = 视图名）
+        for (const QString& strId : uiTabViews(m_uiDoc, th.pTab->selectedViews(), role, th.strHostViewId)) vecPages << qMakePair(strId, m_uiDoc.view(strId)->strName);   // 20261019 ZJH 按角色过滤（R6）
+        const QString strPrefix = QStringLiteral("tab:") + strKey;   // 20261019 ZJH 页里实例的键前缀
+        const QPointer<TabViewWidget> pTab = th.pTab;   // 20261019 ZJH 拷出来（下面摘实例会改这张表：Qt 6 QHash 删元素会挪别的元素，引用可能失效）
+        if (pTab->setPages(vecPages)) {   // 20261019 ZJH 页变了：页宿主重建（旧宿主排到下一轮删，里面的实例跟着删）
+            dropInstances(strPrefix);   // 20261019 ZJH 先摘表（不留指向要删部件的键）
+            m_mapTabs[strKey].mapPlacers.clear();   // 20261019 ZJH 摆放器以旧宿主为父，跟着删（重新取引用）
+        }
+        for (const auto& pr : vecPages) {   // 20261019 ZJH 每页摆一遍（摆面板时实例都先藏了；新页第一次建实例）
+            QWidget* pPage = pTab->pageHost(pr.first);   // 20261019 ZJH 页宿主
+            const UiView* pView = m_uiDoc.view(pr.first);   // 20261019 ZJH 页的视图
+            if (!pPage || !pView) continue;   // 20261019 ZJH 防御
+            FreePlacer*& pPlacer = m_mapTabs[strKey].mapPlacers[pr.first];   // 20261019 ZJH 这一页的摆放器（每次重新取：页里摆控件不改这张表，防御）
+            if (!pPlacer) pPlacer = new FreePlacer(pPage);   // 20261019 ZJH 第一次：以页宿主为父
+            placeViewInto(strPrefix, *pView, pPlacer, pPage);   // 20261019 ZJH 摆进去
+        }
+    }
+}
+
+// 20261019 ZJH Q14d：按键前缀摘实例（见头文件）
+void RunWindow::dropInstances(const QString& strPrefix) {
+    const QString strHead = strPrefix + QLatin1Char('|');   // 20261019 ZJH 这个宿主里的实例键开头
+    const QString strTabHead = QStringLiteral("tab:") + strHead;   // 20261019 ZJH 它们里面选项卡页的实例键开头
+    for (auto it = m_mapBound.begin(); it != m_mapBound.end();) {   // 20261019 ZJH 逐个看
+        if (it.key().startsWith(strHead) || it.key().startsWith(strTabHead)) {   // 20261019 ZJH 是这个宿主的（或它里面选项卡页的）
+            m_mapBoundStation.remove(it.key());   // 20261019 ZJH 单工位画面的工位
+            m_mapTabs.remove(it.key());   // 20261019 ZJH 选项卡视图的页
+            it = m_mapBound.erase(it);   // 20261019 ZJH 摘下
+        } else {
+            ++it;   // 20261019 ZJH 下一个
+        }
+    }
+}
+
+// 20261019 ZJH Q14d：实例所在的对话框视图（见头文件）
+QString RunWindow::dialogViewOfKey(const QString& strKey) {
+    return dialogPrefixOfKey(strKey).mid(4).section(QLatin1Char('#'), 0, 0);   // 20261019 ZJH 「dlg:<视图>#<序号>」→ 视图（不在对话框里：空）
+}
+
+// 20261019 ZJH Q14d 评审 A-M2：实例所在对话框的键前缀（见头文件）
+QString RunWindow::dialogPrefixOfKey(const QString& strKey) {
+    QString str = strKey;   // 20261019 ZJH 去掉选项卡页的前缀（对话框里的选项卡页：tab:dlg:…）
+    while (str.startsWith(QLatin1String("tab:"))) str = str.mid(4);   // 20261019 ZJH 剥掉
+    if (!str.startsWith(QLatin1String("dlg:"))) return QString();   // 20261019 ZJH 不在对话框里
+    return str.section(QLatin1Char('|'), 0, 0);   // 20261019 ZJH 「dlg:<视图>#<序号>|…」→「dlg:<视图>#<序号>」
+}
+
+// 20261019 ZJH Q14d：实例所在的视图对当前角色只读（见头文件）
+bool RunWindow::readOnlyKey(const QString& strKey) const {
+    const QString strViewId = strKey.section(QLatin1Char('|'), -1).section(QLatin1Char('/'), 0, 0);   // 20261019 ZJH 最后一段「视图/控件」的视图
+    return uiViewAccess(m_uiDoc, strViewId, PermGuard::instance().role()) == UiAccess::Read;   // 20261019 ZJH 只读
+}
+
+// 20261019 ZJH Q14d：对话框按钮点了（见头文件）
+void RunWindow::onDialogButton(const QString& strKey) {
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) return;   // 20261019 ZJH 评审 A-M2：排队期间切进了调机态——生产画面的对话框不开
+    auto* pBtn = qobject_cast<DialogButtonWidget*>(m_mapBound.value(strKey, nullptr));   // 20261019 ZJH 按键找回按钮
+    if (!pBtn) return;   // 20261019 ZJH 排队期间拆了（换了文档、关了它所在的对话框）
+    const QString strHereDialog = dialogViewOfKey(strKey);   // 20261019 ZJH 按钮所在的对话框（空 = 主窗口 / 主窗口的选项卡）
+    const UiDialogTarget t = uiDialogTargetOf(m_uiDoc, pBtn->target(), PermGuard::instance().role(), !strHereDialog.isEmpty());   // 20261019 ZJH 此刻能做什么（纯函数）
+    if (!t.bEnabled) {   // 20261019 ZJH 不能点（排队期间换了角色）
+        m_pFooter->showHint(t.strTip, 4000);   // 20261019 ZJH 底栏说为什么
+        return;   // 20261019 ZJH 不做
+    }
+    if (t.bClose) {   // 20261019 ZJH 关它所在的对话框
+        ViewDialog* pDlg = m_mapDialogs.value(strHereDialog);   // 20261019 ZJH 这个视图此刻开着的对话框
+        // 20261019 ZJH 评审 A-M2：是按钮所在的那一个才关——旧窗口关了排着删时，里面排队的点击不能关掉同一视图新开的那个
+        if (pDlg && pDlg->keyPrefix() == dialogPrefixOfKey(strKey)) pDlg->close();   // 20261019 ZJH 关（窗口排到下一轮删）
+        return;   // 20261019 ZJH 完
+    }
+    openViewDialog(t.strViewId, pBtn->modal(), strHereDialog);   // 20261019 ZJH 开（或提到前面）
+}
+
+// 20261019 ZJH Q14d：开一个视图的对话框（见头文件）
+void RunWindow::openViewDialog(const QString& strViewId, bool bModal, const QString& strParentView) {
+    if (ViewDialog* pOpen = m_mapDialogs.value(strViewId)) {   // 20261019 ZJH 已经开着：提到前面（同一视图只开一个，R5）
+        pOpen->raise();   // 20261019 ZJH 提到前面
+        pOpen->activateWindow();   // 20261019 ZJH 激活
+        return;   // 20261019 ZJH 完
+    }
+    const UiView* pView = m_uiDoc.view(strViewId);   // 20261019 ZJH 要开的视图
+    if (!pView) return;   // 20261019 ZJH 防御（纯函数已判过）
+    QWidget* pParent = this;   // 20261019 ZJH 缺省叠在主窗口上
+    if (ViewDialog* pOwner = m_mapDialogs.value(strParentView)) pParent = pOwner;   // 20261019 ZJH 对话框里开的：叠在那个对话框上（嵌套；父窗口删了它跟着删）
+    const QSize szAvail = screen() ? screen()->availableGeometry().size() : QSize(1920, 1080);   // 20261019 ZJH 屏幕可用区域
+    auto* pDlg = new ViewDialog(strViewId, pView->strName, ViewDialog::fitContent(pView->sz, szAvail), bModal, pParent);   // 20261019 ZJH 标题 = 视图名
+    const QString strPrefix = QStringLiteral("dlg:%1#%2").arg(strViewId).arg(++m_nDialogSeq);   // 20261019 ZJH 这个窗口的实例键前缀（序号：关了又开不撞）
+    pDlg->setKeyPrefix(strPrefix);   // 20261019 ZJH 评审 A-M2：记下（关闭按钮核对是不是自己所在的那一个）
+    m_mapDialogs.insert(strViewId, pDlg);   // 20261019 ZJH 记下（同一视图只开一个）
+    connect(pDlg, &QDialog::finished, this, [this, strViewId, pDlg] {   // 20261019 ZJH 关了：不再算开着（再点就开新的）
+        if (m_mapDialogs.value(strViewId) == pDlg) m_mapDialogs.remove(strViewId);   // 20261019 ZJH 是这一个才摘
+    });
+    connect(pDlg, &QObject::destroyed, this, [this, strPrefix] { dropInstances(strPrefix); });   // 20261019 ZJH 删了：摘掉它里面的实例（部件已跟着窗口删；嵌套的子对话框各自摘自己的）
+    auto* pPlacer = new FreePlacer(pDlg->host());   // 20261019 ZJH 以宿主为父的摆放器（窗口改尺寸时按比例重算）
+    placeViewInto(strPrefix, *pView, pPlacer, pDlg->host());   // 20261019 ZJH 摆控件（内建面板跳过，R7）
+    refreshTabPages();   // 20261019 ZJH 对话框里的选项卡视图交页
+    refreshLineWidgets();   // 20261019 ZJH 系统控件、按钮、开放项控件、对话框按钮的状态
+    pDlg->show();   // 20261019 ZJH 显示（模态靠窗口模态性，不开嵌套事件循环）
+    // 20261019 ZJH 评审 A-I1：显示之后才喂——藏着的单工位画面 feedBound 跳过；只喂这个对话框里的（主窗口的画面不白渲一遍）
+    feedLatestUnder(strPrefix + QLatin1Char('|'));
+}
+
+// 20261019 ZJH Q14d：关对话框（见头文件）
+void RunWindow::closeViewDialogs(bool bOnlyInaccessible) {
+    const Role role = PermGuard::instance().role();   // 20261019 ZJH 此刻的角色
+    const QList<QPointer<ViewDialog>> lstOpen = m_mapDialogs.values();   // 20261019 ZJH 先拷（关的时候 finished 会改表）
+    for (const QPointer<ViewDialog>& pDlg : lstOpen) {   // 20261019 ZJH 每个开着的
+        if (!pDlg) continue;   // 20261019 ZJH 已经没了
+        if (bOnlyInaccessible && uiViewAccess(m_uiDoc, pDlg->viewId(), role) != UiAccess::None) continue;   // 20261019 ZJH 只关不能访问的：这个还能访问
+        pDlg->close();   // 20261019 ZJH 关（窗口排到下一轮删）
+    }
 }
 
 // 20261019 ZJH 绑定按钮的动作落地（Q14b：带上巡检工位；按钮经排队连接进来）
@@ -2025,16 +2200,37 @@ void RunWindow::refreshLineWidgets() {
 
 // 20261019 ZJH Q14b 评审 A-M3：拿算好的状态刷（见头文件）
 void RunWindow::refreshLineWidgetsFrom(const LineWidgetState& stLine) {
-    for (QWidget* w : m_mapBound) {   // 20261019 ZJH 每个实例（别的视图里藏着的也配：换上屏时就是对的；一样的控件自己不重画）
-        if (auto* pRun = qobject_cast<RunControlWidget*>(w)) { pRun->setLineState(stLine); continue; }        // 20261019 ZJH 执行控制
-        if (auto* pState = qobject_cast<LineStateWidget*>(w)) { pState->setLineState(stLine); continue; }     // 20261019 ZJH 执行状态
-        if (auto* pTake = qobject_cast<TakeOverWidget*>(w)) { pTake->setLineState(stLine); continue; }        // 20261019 ZJH 接管开关
+    const Role role = PermGuard::instance().role();   // 20261019 ZJH Q14d：此刻的角色
+    const QString strRoTip = tr("这个视图对「%1」只读").arg(roleDisplayName(role));   // 20261019 ZJH Q14d（R3）：只读视图里压灰的悬停
+    LineWidgetState stRo = stLine;   // 20261019 ZJH Q14d：只读视图里的执行控制两颗、接管开关都灰（字与样子照旧）
+    stRo.bRunEnabled = false;   // 20261019 ZJH 连续那颗灰
+    stRo.strRunTip = strRoTip;   // 20261019 ZJH 说只读
+    stRo.bSingleEnabled = false;   // 20261019 ZJH 单次那颗灰
+    stRo.strSingleTip = strRoTip;   // 20261019 ZJH 说只读
+    stRo.bTakeOverEnabled = false;   // 20261019 ZJH 接管开关灰
+    stRo.strTakeOverTip = strRoTip;   // 20261019 ZJH 说只读
+    for (auto itW = m_mapBound.constBegin(); itW != m_mapBound.constEnd(); ++itW) {   // 20261019 ZJH 每个实例（别的视图里藏着的也配：换上屏时就是对的；一样的控件自己不重画）
+        QWidget* w = itW.value();   // 20261019 ZJH 实例
+        const bool bRo = readOnlyKey(itW.key());   // 20261019 ZJH Q14d：它所在的视图对当前角色只读
+        const LineWidgetState& stHere = bRo ? stRo : stLine;   // 20261019 ZJH 只读的用压灰那份
+        if (auto* pRun = qobject_cast<RunControlWidget*>(w)) { pRun->setLineState(stHere); continue; }        // 20261019 ZJH 执行控制
+        if (auto* pState = qobject_cast<LineStateWidget*>(w)) { pState->setLineState(stLine); continue; }     // 20261019 ZJH 执行状态（只看，不压）
+        if (auto* pTake = qobject_cast<TakeOverWidget*>(w)) { pTake->setLineState(stHere); continue; }        // 20261019 ZJH 接管开关
+        if (auto* pDlgBtn = qobject_cast<DialogButtonWidget*>(w)) {   // 20261019 ZJH Q14d：对话框按钮——按角色与它在不在对话框里（只读也能开：看）
+            pDlgBtn->setTargetState(uiDialogTargetOf(m_uiDoc, pDlgBtn->target(), role, !dialogViewOfKey(itW.key()).isEmpty()));   // 20261019 ZJH 纯函数
+            continue;   // 20261019 ZJH 下一个
+        }
         auto* pBtn = qobject_cast<ButtonPanel*>(w);   // 20261019 ZJH 按钮：只有启停与金标巡检是动态的
         BoundAction a = BoundAction::NextFrame;   // 20261019 ZJH 按钮的动作（先给一个不动态的值：认出来才用它）
         if (!pBtn || !actionFromKey(pBtn->actionKey(), &a)) continue;   // 20261019 ZJH 不是按钮 / 动作认不出（保持灰）
+        if (bRo && a != BoundAction::AckAlarms) {   // 20261019 ZJH Q14d（R3）：只读视图里启停 / 下一帧 / 金标巡检灰（确认报警不改设置，照常）
+            pBtn->setActionState(ActionButtonState{false, a == BoundAction::ToggleRun ? stLine.strRunText : QString(), strRoTip, false});   // 20261019 ZJH 启停照样换字
+            continue;   // 20261019 ZJH 下一个
+        }
         // 20261019 ZJH 启停（R5）：字与可点同顶栏按钮（启动 / 停止 / 复位）
         if (a == BoundAction::ToggleRun) pBtn->setActionState(ActionButtonState{stLine.bRunEnabled, stLine.strRunText, stLine.strRunTip, false});
         else if (a == BoundAction::GoldenPatrol) pBtn->setActionState(patrolButtonStateFor(pBtn->station()));   // 20261019 ZJH 金标巡检（R6；逐颗按它的工位，评审 A-S1）
+        else pBtn->setActionState(ActionButtonState{true, QString(), QString(), false});   // 20261019 ZJH Q14d：下一帧 / 确认报警照常可点（从只读回到读写时恢复）
     }
     refreshExposeWidgets();   // 20261019 ZJH Q14c：参数控件的可改跟着产线受控与否（同一轮刷）
 }
@@ -2071,21 +2267,26 @@ void RunWindow::refreshExposeWidgets() {
     if (m_mapBound.isEmpty()) return;   // 20261019 ZJH 没有实例：不算
     QString strCtlWhy;   // 20261019 ZJH 受控没接管的原因
     const bool bMay = !m_pLine || m_pLine->uiMayControl(&strCtlWhy);   // 20261019 ZJH 此刻界面能不能改（没给运行时 = 能：同属性面板）
-    for (QWidget* w : std::as_const(m_mapBound)) {   // 20261019 ZJH 每个实例（藏着的也刷：换上屏时就是对的；一样的不重画）
+    const QString strRoTip = tr("这个视图对「%1」只读").arg(roleDisplayName(PermGuard::instance().role()));   // 20261019 ZJH Q14d（R3）：只读视图里的参数控件
+    for (auto itW = m_mapBound.constBegin(); itW != m_mapBound.constEnd(); ++itW) {   // 20261019 ZJH 每个实例（藏着的也刷：换上屏时就是对的；一样的不重画）
+        QWidget* w = itW.value();   // 20261019 ZJH 实例
+        const bool bRo = readOnlyKey(itW.key());   // 20261019 ZJH Q14d：它所在的视图对当前角色只读
+        const bool bMayHere = bMay && !bRo;   // 20261019 ZJH 只读视图里不能改
+        const QString strWhyHere = bRo ? strRoTip : strCtlWhy;   // 20261019 ZJH 说只读（压过受控的原因：先说改了也没用的）
         // 20261019 ZJH 三种参数控件：按种类算状态（纯函数 exposeParamStateOf，用例直接核）
         if (auto* pSpin = qobject_cast<ParamSpinWidget*>(w)) {   // 20261019 ZJH 数字调整框
             const ExposeBinding b = exposeBindingFor(pSpin->exposeName());   // 20261019 ZJH 连到的项
-            pSpin->setExposeState(exposeParamStateOf(QStringLiteral("paramSpin"), pSpin->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            pSpin->setExposeState(exposeParamStateOf(QStringLiteral("paramSpin"), pSpin->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
             continue;   // 20261019 ZJH 下一个
         }
         if (auto* pCheck = qobject_cast<ParamCheckWidget*>(w)) {   // 20261019 ZJH 复选框
             const ExposeBinding b = exposeBindingFor(pCheck->exposeName());   // 20261019 ZJH 连到的项
-            pCheck->setExposeState(exposeParamStateOf(QStringLiteral("paramCheck"), pCheck->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            pCheck->setExposeState(exposeParamStateOf(QStringLiteral("paramCheck"), pCheck->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
             continue;   // 20261019 ZJH 下一个
         }
         if (auto* pCombo = qobject_cast<ParamComboWidget*>(w)) {   // 20261019 ZJH 组合框
             const ExposeBinding b = exposeBindingFor(pCombo->exposeName());   // 20261019 ZJH 连到的项
-            pCombo->setExposeState(exposeParamStateOf(QStringLiteral("paramCombo"), pCombo->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            pCombo->setExposeState(exposeParamStateOf(QStringLiteral("paramCombo"), pCombo->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
             continue;   // 20261019 ZJH 下一个
         }
         // 20261019 ZJH 标签 / 灯：连了开放项的才管
@@ -4097,6 +4298,12 @@ void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString&
         m_pRail->selectStation(lstOnly.first());
         if (m_pRail->currentStation() == lstOnly.first()) onStationSelected(lstOnly.first());
     }
+}
+
+// 20261019 ZJH Q14d 评审 A-S1：成员（实例表、选项卡表）先于 ~QWidget 删子窗口就析构了；还开着的、已关排着删的对话框
+// 要到 ~QWidget 里才删，它们的 destroyed 回调（摘实例）会去改已析构的表。成员还活着时先断开它们连到本窗口的信号
+RunWindow::~RunWindow() {
+    for (ViewDialog* pDlg : findChildren<ViewDialog*>()) pDlg->disconnect(this);   // 20261019 ZJH 递归找：嵌套的、排着删的都在
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

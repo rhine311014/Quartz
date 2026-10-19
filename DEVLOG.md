@@ -2,6 +2,24 @@
 
 ## [2026-10-19]
 
+### 16:37 - Q14d 变异、闸门与本地提交
+- **修改文件**: 用例 `TestUiEditSession`（删运行视图时别的角色不动）/ `TestUiDesignerUi`（views 场景：跨换角色一直开着的对话框里核下一帧的恢复）, `docs/superpowers/specs/2026-10-19-quartz-q14d-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 90 处：第一轮 84 红、6 处存活——S04 / R19 补用例、C01 换过滤补跑（三条全红），V09 / R23 等价、R22（析构断开信号）照不出写成取舍。闸门：干净重建 0 警告、全量两遍各 4036 例全绿、i18n 0 处 / 未译 0、节点健康 PASS、脚手架演练 rc=0
+- **关联功能**: Q14d 视图组织收尾；下一步 Q14e 数据可视化与图片（Q14e 重切 e / f / g）
+
+### 15:12 - Q14d 评审修正
+- **修改文件**: `src/09界面/运行画面/{RunWindow,ViewWidgets}.{h,cpp}`, `src/09界面/布局/UiDoc.{h,cpp}`, `src/09界面/布局/{UiEditSession,UiPropertyPanel,UiDesignCanvas,UiDesignerPage,UiCatalog}.cpp`, 用例 `TestUiDoc` / `TestUiEditSession` / `TestUiDesignerUi`（views 场景补 ⑨–⑮ 与 ⑦ ⑧ 几条、designer2 / system / expose 场景补只读与提醒）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, 文档 设计 / 计划 / 取舍 / ADR 0036
+- **修改类型**: 修改
+- **修改内容**: 按两份评审改（A 严重 1 / 重要 3 / 次要 5；B 偏差 13 / 用例缺口 18 / 文档 11）。运行画面析构先断开对话框信号（退出时开着对话框会改已析构的表）；对话框显示之后、选项卡切页之后才补喂最近一件且只喂那个宿主；删运行视图改指该角色能访问的视图、没有就拒；对话框改窗口模态（WindowModal）；调机态里排队的点击不开对话框、「关闭」只关自己所在的那一个；目标下拉选中时也随视图增删改名重建、删掉的目标列「找不到」；视图清单同值不重填；视图编号含 `| / # :` 读盘重新发号；补 R7 的设计页提醒（`uiViewHints`：内建面板在对话框 / 选项卡里不显示、不受只读限制）；访问权限写法不对也记说明；选项卡活动色接主题信号；三条英文译法
+- **关联功能**: Q14d 视图组织（取舍 §2 T1-e … T4-c、§3）
+
+### 14:32 - Q14d 视图组织
+- **修改文件**: 新增 `src/09界面/运行画面/ViewWidgets.{h,cpp}`；修改 `src/09界面/布局/{UiDoc,UiEditSession,UiCatalog,UiPropertyPanel}.{h,cpp}`, `src/09界面/布局/{UiDesignCanvas,UiDesignerPage}.cpp`, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/CMakeLists.txt`, 用例 `TestUiDoc` / `TestUiEditSession` / `TestUiDesignerUi`（新场景 views）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, 文档 设计 / 计划 / 取舍 / ADR 0036
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14d T1–T5。视图按角色三档访问权限（不能访问 / 只读 / 读写，存在视图上、缺省读写；运行视图不能设成不能访问）；控件库加「视图选择」：对话框按钮（把另一个视图弹成对话框，标题 = 视图名、窗口模态、同一视图只开一个、可嵌套、目标空 = 关闭所在的对话框）、选项卡视图（选定的视图做成页签，按角色滤掉不能访问的、不放自己、只展开一层）；实例按「宿主前缀 | 视图/控件」各一套，对话框关了按前缀摘；只读视图里执行控制 / 接管 / 按钮 / 开放参数控件灰；设计页没选控件时设访问权限、运行视图下拉按角色过滤、目标视图下拉、视图清单勾选与上下移
+- **关联功能**: Q14 操作员界面设计器第四段（设计 R1–R12，ADR 0036）
+
 ### 14:23 - Q14c 变异、闸门与本地提交
 - **修改文件**: `src/09界面/运行画面/{ExposeWidgets,ExposeBinding}.cpp`, 用例 `TestExposeBinding` / `TestUiDesignerUi`（expose 场景补 ⑧ 刷新、⑨ 焦点、⑩ 选当前项、⑩d 滚轮两个方向、⑩f 大字号、⑩g 拆控件）, `docs/superpowers/specs/2026-10-19-quartz-q14c-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

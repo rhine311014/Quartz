@@ -443,12 +443,24 @@ bool UiEditSession::removeView(int nIndex, QString* pWhy) {
         return false;   // 20261019 ZJH 不删
     }
     if (nIndex < 0 || nIndex >= m_doc.vecViews.size()) return false;   // 20261019 ZJH 越界
-    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
     const QString strId = m_doc.vecViews.at(nIndex).strId;   // 20261019 ZJH 要删的视图
-    m_doc.vecViews.removeAt(nIndex);   // 20261019 ZJH 删掉
-    for (QString& strRun : m_doc.arrRunViews) {               // 20261019 ZJH 是谁的运行视图就改指主视图
-        if (strRun == strId) strRun = m_doc.vecViews.first().strId;   // 20261019 ZJH 指着它的改指主视图
+    // 20261019 ZJH Q14d 评审 A-I3 / B-2：谁的运行视图是它，就改指该角色第一个能访问的别的视图（运行视图要看得到，R2）；一个都没有就拒
+    std::array<QString, 3> arrRunNew = m_doc.arrRunViews;   // 20261019 ZJH 删之后各角色的运行视图（先算好：拒的话文档不动）
+    for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色
+        QString& strRun = arrRunNew[static_cast<int>(r)];   // 20261019 ZJH 这个角色的运行视图
+        if (strRun != strId) continue;   // 20261019 ZJH 不是要删的这个：不动
+        strRun.clear();   // 20261019 ZJH 先清，下面找替身
+        for (int i = 0; i < m_doc.vecViews.size(); ++i) {   // 20261019 ZJH 按先后找（主视图在最前）
+            if (i != nIndex && m_doc.vecViews.at(i).access(r) != UiAccess::None) { strRun = m_doc.vecViews.at(i).strId; break; }   // 20261019 ZJH 别的、能访问的：就它
+        }
+        if (strRun.isEmpty()) {   // 20261019 ZJH 一个都没有
+            if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UiEditSession", "「%1」是%2的运行视图，别的视图%2都不能访问：先给%2放开一个视图").arg(m_doc.vecViews.at(nIndex).strName, roleDisplayName(r));   // 20261019 ZJH 说怎么办
+            return false;   // 20261019 ZJH 不删
+        }
     }
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    m_doc.vecViews.removeAt(nIndex);   // 20261019 ZJH 删掉
+    m_doc.arrRunViews = arrRunNew;   // 20261019 ZJH 指着它的改指替身
     if (m_nView == nIndex) {          // 20261019 ZJH 删的就是当前视图：停到它前一个（主视图不能删，前一个一定在）
         m_nView = nIndex - 1;   // 20261019 ZJH 停到前一个
         m_lstSel.clear();             // 20261019 ZJH 选中属于删掉的视图
@@ -481,10 +493,26 @@ bool UiEditSession::setViewBackground(const QString& strColor, QString* pWhy) {
 }
 
 // 20261019 ZJH 改运行视图（见头文件）
-bool UiEditSession::setRunView(Role role, const QString& strViewId) {
+bool UiEditSession::setRunView(Role role, const QString& strViewId, QString* pWhy) {
     if (m_doc.viewIndex(strViewId) < 0) return false;   // 20261019 ZJH 视图不存在
+    if (uiViewAccess(m_doc, strViewId, role) == UiAccess::None) {   // 20261019 ZJH Q14d（R10）：这个角色不能访问它
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UiEditSession", "「%1」对%2不能访问，不能做%2的运行视图").arg(m_doc.view(strViewId)->strName, roleDisplayName(role));   // 20261019 ZJH 说原因
+        return false;   // 20261019 ZJH 拒
+    }
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
     m_doc.setRunView(role, strViewId);   // 20261019 ZJH 记下
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// 20261019 ZJH Q14d：当前视图对某角色的访问权限（见头文件）
+bool UiEditSession::setViewAccess(Role role, UiAccess eAccess, QString* pWhy) {
+    const QString strViewId = currentView().strId;   // 20261019 ZJH 当前视图（快照之前读编号：值拷贝）
+    if (eAccess == UiAccess::None && m_doc.runViewId(role) == strViewId) {   // 20261019 ZJH 是这个角色的运行视图（R2：运行视图要看得到）
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UiEditSession", "「%1」是%2的运行视图，不能设成不能访问（先给%2换一个运行视图）").arg(currentView().strName, roleDisplayName(role));   // 20261019 ZJH 说怎么办
+        return false;   // 20261019 ZJH 拒
+    }
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    view().arrAccess[static_cast<int>(role)] = eAccess;   // 20261019 ZJH 可写引用在快照之后拿（隐式共享）
     return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
 }
 

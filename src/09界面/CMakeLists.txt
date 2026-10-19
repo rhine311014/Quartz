@@ -270,6 +270,9 @@ add_library(quartz_ui STATIC
     运行画面/ExposeBinding.cpp
     运行画面/ExposeWidgets.h
     运行画面/ExposeWidgets.cpp
+    # 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
+    运行画面/ViewWidgets.h
+    运行画面/ViewWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

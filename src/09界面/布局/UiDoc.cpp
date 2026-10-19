@@ -109,7 +109,44 @@ UiWidget* UiView::find(const QString& strWidgetId) {
 
 // 20261019 ZJH 视图逐字段相等
 bool UiView::operator==(const UiView& o) const {
-    return strId == o.strId && strName == o.strName && sz == o.sz && strBg == o.strBg && vecWidgets == o.vecWidgets;   // 20261019 ZJH 逐字段（控件按先后比：Z 顺序也是内容）
+    return strId == o.strId && strName == o.strName && sz == o.sz && strBg == o.strBg && vecWidgets == o.vecWidgets   // 20261019 ZJH 逐字段（控件按先后比：Z 顺序也是内容）
+        && arrAccess == o.arrAccess;   // 20261019 ZJH Q14d：访问权限也是内容
+}
+
+// 20261019 ZJH Q14d：某角色对这个视图的访问权限
+UiAccess UiView::access(Role role) const {
+    return arrAccess.at(roleIndex(role));   // 20261019 ZJH 按角色下标取
+}
+
+// 20261019 ZJH Q14d：访问权限的存盘键（见头文件）
+QString uiAccessKey(UiAccess eAccess) {
+    switch (eAccess) {   // 20261019 ZJH 三档
+    case UiAccess::None:  return QStringLiteral("none");    // 20261019 ZJH 不能访问
+    case UiAccess::Read:  return QStringLiteral("read");    // 20261019 ZJH 只读
+    case UiAccess::Write: return QStringLiteral("write");   // 20261019 ZJH 读写
+    }
+    return QStringLiteral("write");   // 20261019 ZJH 走不到（枚举全覆盖）
+}
+
+// 20261019 ZJH Q14d：存盘键 → 访问权限（见头文件）
+bool uiAccessFromKey(const QString& strKey, UiAccess* pAccess) {
+    for (UiAccess a : {UiAccess::None, UiAccess::Read, UiAccess::Write}) {   // 20261019 ZJH 逐档比
+        if (strKey == uiAccessKey(a)) {   // 20261019 ZJH 对上
+            *pAccess = a;   // 20261019 ZJH 交出
+            return true;   // 20261019 ZJH 认得
+        }
+    }
+    return false;   // 20261019 ZJH 认不出
+}
+
+// 20261019 ZJH Q14d：访问权限的显示名（见头文件）
+QString uiAccessTitle(UiAccess eAccess) {
+    switch (eAccess) {   // 20261019 ZJH 三档
+    case UiAccess::None:  return QCoreApplication::translate("quartz::ui::UiDoc", "不能访问");   // 20261019 ZJH 同 MERLIC
+    case UiAccess::Read:  return QCoreApplication::translate("quartz::ui::UiDoc", "只读");       // 20261019 ZJH 看得见、不能改
+    case UiAccess::Write: return QCoreApplication::translate("quartz::ui::UiDoc", "读写");       // 20261019 ZJH 缺省
+    }
+    return QString();   // 20261019 ZJH 走不到（枚举全覆盖）
 }
 
 // ============================================================================ 自由函数
@@ -314,6 +351,9 @@ QJsonObject UiDoc::toJson() const {
         ov.insert(QStringLiteral("width"), v.sz.width());   // 20261019 ZJH 工作区宽
         ov.insert(QStringLiteral("height"), v.sz.height());   // 20261019 ZJH 工作区高
         ov.insert(QStringLiteral("background"), v.strBg);   // 20261019 ZJH 背景色（空 = 跟主题）
+        QJsonObject oAccess;   // 20261019 ZJH Q14d：访问权限（按角色键）
+        for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) oAccess.insert(roleKey(r), uiAccessKey(v.access(r)));   // 20261019 ZJH 三种角色各一个
+        ov.insert(QStringLiteral("access"), oAccess);   // 20261019 ZJH 写进视图
         ov.insert(QStringLiteral("widgets"), arrWidgets);   // 20261019 ZJH 控件表
         arrViews.append(ov);   // 20261019 ZJH 收进视图表
     }
@@ -362,6 +402,19 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
         v.strName = ov.value(QStringLiteral("name")).toString();   // 20261019 ZJH 名字（空的下面补「视图 N」）
         v.sz = QSize(jsonInt(ov.value(QStringLiteral("width")), 0), jsonInt(ov.value(QStringLiteral("height")), 0));   // 20261019 ZJH 没写 = 0，修复时取缺省
         v.strBg = ov.value(QStringLiteral("background")).toString();   // 20261019 ZJH 背景色（格式不对的修复时改回跟主题）
+        const QJsonValue jAccess = ov.value(QStringLiteral("access"));   // 20261019 ZJH Q14d：访问权限（没写 = 都读写，老文件行为不变）
+        if (!jAccess.isUndefined() && !jAccess.isObject()) lstNotes << QStringLiteral("视图「%1」的访问权限不是对象，按读写算").arg(v.strName);   // 20261019 ZJH 评审 B：写了但不是对象（只进日志，i18n: skip）
+        const QJsonObject oAccess = jAccess.toObject();   // 20261019 ZJH 不是对象 = 空（都读写）
+        for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色各看一次
+            const QJsonValue jv = oAccess.value(roleKey(r));   // 20261019 ZJH 文件里写的
+            const QString strKey = jv.isString() ? jv.toString() : QStringLiteral("?");   // 20261019 ZJH 评审 B：写了但不是文字记成「?」（认不出）
+            UiAccess eAccess = UiAccess::Write;   // 20261019 ZJH 缺省读写
+            if (!jv.isUndefined() && !strKey.isEmpty() && !uiAccessFromKey(strKey, &eAccess)) {   // 20261019 ZJH 写了但认不出
+                eAccess = UiAccess::Write;   // 20261019 ZJH 回读写
+                lstNotes << QStringLiteral("视图「%1」%2的访问权限「%3」认不出，改成读写").arg(v.strName, roleName(r), strKey);   // 20261019 ZJH 只进日志（i18n: skip）
+            }
+            v.arrAccess[roleIndex(r)] = eAccess;   // 20261019 ZJH 记下
+        }
         for (const QJsonValue& wv : ov.value(QStringLiteral("widgets")).toArray()) {   // 20261019 ZJH 每个控件
             if (!wv.isObject()) {   // 20261019 ZJH 不是对象：无从读起
                 lstNotes << QStringLiteral("视图「%1」里有一个控件不是对象，已丢掉").arg(v.strName);   // 20261019 ZJH 只进日志（i18n: skip）
@@ -383,7 +436,8 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
     QVector<int> vecNeedId;     // 20261019 ZJH 要换号的视图下标
     for (int i = 0; i < doc.vecViews.size(); ++i) {   // 20261019 ZJH 先收合法且不重复的
         const QString& strId = doc.vecViews.at(i).strId;   // 20261019 ZJH 这个视图的编号
-        if (strId.isEmpty() || setViewIds.contains(strId)) { vecNeedId << i; continue; }   // 20261019 ZJH 空 / 重复：记下要换号
+        // 20261019 ZJH 空 / 重复 / 含 | / # :（Q14d 评审 A-M4：运行画面的实例键「dlg:<视图>#<序号>|<视图>/<控件>」按这几个字符切）：记下要换号
+        if (strId.isEmpty() || setViewIds.contains(strId) || strId.contains(QRegularExpression(QStringLiteral("[|/#:]")))) { vecNeedId << i; continue; }
         setViewIds.insert(strId);   // 20261019 ZJH 收下
     }
     for (int i : vecNeedId) {   // 20261019 ZJH 再给要换号的发号
@@ -391,7 +445,7 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
         const QString strOld = v.strId;   // 20261019 ZJH 原编号（日志用）
         v.strId.clear();                  // 20261019 ZJH 先清空，newViewId 才不把它自己算进去
         v.strId = doc.newViewId();   // 20261019 ZJH 最大 + 1
-        lstNotes << QStringLiteral("视图「%1」的编号「%2」空或重复，改成「%3」").arg(v.strName, strOld, v.strId);   // 20261019 ZJH 只进日志（i18n: skip）
+        lstNotes << QStringLiteral("视图「%1」的编号「%2」空、重复或含 | / # :，改成「%3」").arg(v.strName, strOld, v.strId);   // 20261019 ZJH 只进日志（i18n: skip）
     }
     for (int i = 0; i < doc.vecViews.size(); ++i) {   // 20261019 ZJH 每个视图收拾成合法的
         UiView& v = doc.vecViews[i];   // 20261019 ZJH 要收拾的视图（引用：就地改）
@@ -411,6 +465,12 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
                 strId = doc.vecViews.first().strId;   // 20261019 ZJH 退主视图
             }
             doc.arrRunViews[roleIndex(r)] = strId;   // 20261019 ZJH 记下
+            // 20261019 ZJH Q14d（R2）：运行视图对这个角色不能访问——改成读写（打开就看得到；不改运行视图：那是用户指定的）
+            UiView* pRun = doc.view(strId);   // 20261019 ZJH 运行视图本身
+            if (pRun && pRun->access(r) == UiAccess::None) {   // 20261019 ZJH 不能访问
+                pRun->arrAccess[roleIndex(r)] = UiAccess::Write;   // 20261019 ZJH 改成读写
+                lstNotes << QStringLiteral("%1的运行视图「%2」对该角色不能访问，改成读写").arg(roleName(r), pRun->strName);   // 20261019 ZJH 只进日志（i18n: skip）
+            }
         }
     }
     const QJsonObject oGrid = obj.value(QStringLiteral("grid")).toObject();   // 20261019 ZJH 网格（没写取缺省）
@@ -519,6 +579,78 @@ UiDocSaveFn uiDocSaverFor(const QString& strLayoutPath, std::function<void(const
         if (doc.save(strLayoutPath, &strErr)) return QString();   // 20261019 ZJH 存到方案旁边了
         return strErr.isEmpty() ? QStringLiteral("写不了 %1").arg(strLayoutPath) : strErr;   // 20261019 ZJH 返回原因（i18n: skip，同 save 的说明）
     };
+}
+
+// ---------------------------------------------------------------------------- Q14d 视图组织的纯判据
+
+// 20261019 ZJH 某角色对某视图的访问权限（见头文件）
+UiAccess uiViewAccess(const UiDoc& doc, const QString& strViewId, Role role) {
+    const UiView* pView = doc.view(strViewId);   // 20261019 ZJH 找视图
+    return pView ? pView->access(role) : UiAccess::None;   // 20261019 ZJH 不存在 = 不能访问
+}
+
+// 20261019 ZJH 选项卡视图此刻的页（见头文件）
+QStringList uiTabViews(const UiDoc& doc, const QStringList& lstViews, Role role, const QString& strHostViewId) {
+    QStringList lst;   // 20261019 ZJH 结果（按选定的先后）
+    for (const QString& strId : lstViews) {   // 20261019 ZJH 逐个选定的视图
+        if (strId == strHostViewId) continue;   // 20261019 ZJH 自己所在的视图：不嵌套自己
+        if (lst.contains(strId)) continue;   // 20261019 ZJH 重复的：只留第一次
+        if (uiViewAccess(doc, strId, role) == UiAccess::None) continue;   // 20261019 ZJH 不存在 / 不能访问：不显示（同 MERLIC）
+        lst << strId;   // 20261019 ZJH 收下
+    }
+    return lst;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH 对话框按钮此刻的样子（见头文件）
+UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog) {
+    UiDialogTarget t;   // 20261019 ZJH 结果
+    const QString strId = strTarget.trimmed();   // 20261019 ZJH 目标视图编号
+    if (strId.isEmpty()) {   // 20261019 ZJH 目标空：关闭它所在的对话框
+        t.bClose = true;   // 20261019 ZJH 点了关闭
+        t.bEnabled = bInDialog;   // 20261019 ZJH 只在对话框里有用
+        t.strTip = bInDialog ? QCoreApplication::translate("quartz::ui::UiDoc", "关闭这个对话框")   // 20261019 ZJH 在对话框里：说关哪个
+                             : QCoreApplication::translate("quartz::ui::UiDoc", "这个按钮关闭它所在的对话框：放在主画面里不起作用");   // 20261019 ZJH 说清楚
+        return t;   // 20261019 ZJH 交回
+    }
+    t.strViewId = strId;   // 20261019 ZJH 要开的视图
+    const UiView* pView = doc.view(strId);   // 20261019 ZJH 找视图
+    if (!pView) {   // 20261019 ZJH 视图删掉了
+        t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "找不到视图「%1」").arg(strId);   // 20261019 ZJH 点名
+        return t;   // 20261019 ZJH 灰
+    }
+    if (pView->access(role) == UiAccess::None) {   // 20261019 ZJH 这个角色不能访问：灰（同 MERLIC 的「非活动」，不藏）
+        t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "没有权限打开「%1」").arg(pView->strName);   // 20261019 ZJH 说原因
+        return t;   // 20261019 ZJH 灰
+    }
+    t.bEnabled = true;   // 20261019 ZJH 能开
+    t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "打开「%1」").arg(pView->strName);   // 20261019 ZJH 说开哪个
+    return t;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH 视图里内建面板的提醒（见头文件）
+QStringList uiViewHints(const UiDoc& doc, const QString& strViewId) {
+    QStringList lst;   // 20261019 ZJH 结果
+    const UiView* pView = doc.view(strViewId);   // 20261019 ZJH 找视图
+    if (!pView) return lst;   // 20261019 ZJH 不存在：没有提醒
+    QStringList lstPanels;   // 20261019 ZJH 视图里内建面板的显示名
+    for (const UiWidget& w : pView->vecWidgets) {   // 20261019 ZJH 逐个控件
+        const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261019 ZJH 种类规格
+        if (pSpec && pSpec->bSingleton) lstPanels << uiWidgetTitle(w.strKind, w.mapProps);   // 20261019 ZJH 内建面板：收名字
+    }
+    if (lstPanels.isEmpty()) return lst;   // 20261019 ZJH 没有内建面板：没有提醒
+    const QString strPanels = lstPanels.join(QCoreApplication::translate("quartz::ui::UiDoc", "、"));   // 20261019 ZJH 名字连起来
+    bool bReferenced = false;   // 20261019 ZJH 有没有对话框按钮 / 选项卡视图引用它
+    for (const UiView& vw : doc.vecViews) {   // 20261019 ZJH 每个视图
+        for (const UiWidget& w : vw.vecWidgets) {   // 20261019 ZJH 每个控件
+            if (w.strKind == QLatin1String("dialogButton") && w.mapProps.value(QStringLiteral("target")).toString().trimmed() == strViewId) bReferenced = true;   // 20261019 ZJH 对话框按钮开它
+            if (w.strKind == QLatin1String("tabView") && vw.strId != strViewId && w.mapProps.value(QStringLiteral("views")).toStringList().contains(strViewId)) bReferenced = true;   // 20261019 ZJH 别的视图的选项卡放它（自己的不展开）
+        }
+    }
+    if (bReferenced) lst << QCoreApplication::translate("quartz::ui::UiDoc", "「%1」在对话框 / 选项卡里打开时不显示内建面板（%2）：内建面板只在主窗口").arg(pView->strName, strPanels);   // 20261019 ZJH ①
+    bool bReadOnly = false;   // 20261019 ZJH 有没有角色只读
+    for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) bReadOnly = bReadOnly || pView->access(r) == UiAccess::Read;   // 20261019 ZJH 三种角色各看一次
+    if (bReadOnly) lst << QCoreApplication::translate("quartz::ui::UiDoc", "内建面板（%1）不受只读限制：它们的改动入口按角色权限把关").arg(strPanels);   // 20261019 ZJH ②
+    return lst;   // 20261019 ZJH 交回
 }
 
 }

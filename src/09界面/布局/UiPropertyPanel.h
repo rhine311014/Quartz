@@ -16,6 +16,7 @@
 #include <QWidget>
 
 class QTreeWidget;
+class QListWidget;   // 20261019 ZJH Q14d：视图清单编辑器
 class QTreeWidgetItem;
 
 namespace quartz::ui {
@@ -58,6 +59,9 @@ private:
     QWidget* makeEditor(const QString& strKey, const UiPropSpec* pSpec, const QString& strKind);   // 20261019 ZJH 按类型建编辑器并接信号
     QWidget* makeIntEditor(const QString& strKey, int nMin, int nMax);   // 20261019 ZJH 整数编辑器（数值框，不按键跟踪、滚轮守卫）
     QWidget* makeColorEditor(const QString& strKey);   // 20261019 ZJH 颜色编辑器（文字框 +「…」取色 +「×」回到跟主题）
+    // 20261019 ZJH Q14d（设计 R6）：视图清单编辑器——勾选列表（别的视图）+ 上移 / 下移；勾的先后 = 选项卡的先后，改了就交
+    QWidget* makeViewListEditor(const QString& strKey);
+    void fillViewList(QListWidget* pList, const QStringList& lstSelected);   // 20261019 ZJH Q14d：按选定的（先、勾上）+ 其余（后、不勾）重填
     QVariant currentValue(const QString& strKey) const;   // 20261019 ZJH 会话里此刻的值
     void apply(const QString& strKey, const QVariant& v); // 20261019 ZJH 交会话；改成了发 changed
     void scheduleRebuild();   // 20261019 ZJH 推迟一拍重建（排着就不重复排）

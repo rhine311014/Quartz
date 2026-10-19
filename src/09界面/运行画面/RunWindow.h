@@ -5,6 +5,7 @@
 #include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
 #include "BoundWidgets.h"   // 20260915 ZJH M8-T3 第三刀（U-01）：数值 / 指示灯 / 按钮控件
 #include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项连接（成员缓存的值类型）
+#include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口（成员里的 QPointer 要完整类型）
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
@@ -117,6 +118,8 @@ public:
     RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
               const QVector<vision::PluginRecord>& records, const QString& strSolutionPath = QString(),
               QWidget* pParent = nullptr);
+    // 20261019 ZJH Q14d 评审 A-S1：析构——先断开对话框连到本窗口的信号（见定义处）
+    ~RunWindow() override;
 
     // 20260914 ZJH M1-T2（D4）：由组合根注入换型能力。**不在构造函数里收**，同 setRunControl 的既有做法——
     // RecipeManager 要先拿到装配器的三个回调才可用，而装配器在 main.cpp 里建得比窗口晚。
@@ -500,7 +503,30 @@ private:
     // 按钮的动作在这里落地（启停 / 下一帧 / 确认报警）。knownSources 给编辑器的「添加控件」下拉：这个工位见过的结果键
     // 20261019 ZJH Q14a：按「视图/控件」编号缓存（两个视图里同号的实例是两个部件；换运行视图不重建，单工位画面里的 HALCON 窗口不用重开）
     QWidget* boundWidget(const QString& strViewId, const UiWidget& w);
-    void     feedBound(const QString& strStation, const RecordView& v);
+    // 20261019 ZJH Q14d（设计 R8）：同上，指定宿主与键前缀（选项卡页、对话框里各一套实例）
+    QWidget* boundWidgetIn(const QString& strPrefix, const QString& strViewId, const UiWidget& w, QWidget* pHost);
+    // 20261019 ZJH Q14d：把一个视图的控件摆进一个宿主（选项卡页、对话框；内建面板只在主窗口，这里跳过——R7）
+    void     placeViewInto(const QString& strPrefix, const UiView& view, FreePlacer* pPlacer, QWidget* pHost);
+    // 20261019 ZJH Q14d（R6 / R9）：各选项卡视图按当前角色交页、页里摆控件（页变了先摘旧页的实例）
+    void     refreshTabPages();
+    // 20261019 ZJH Q14d：按键前缀摘掉实例（只摘表，不删部件：宿主删的时候它们跟着删）；连同它们里面选项卡页的实例
+    void     dropInstances(const QString& strPrefix);
+    // 20261019 ZJH Q14d：实例所在的对话框视图（不在对话框里返回空）
+    static QString dialogViewOfKey(const QString& strKey);
+    // 20261019 ZJH Q14d 评审 A-M2：实例所在对话框的键前缀「dlg:<视图>#<序号>」（不在对话框里返回空）
+    static QString dialogPrefixOfKey(const QString& strKey);
+    // 20261019 ZJH Q14d（R3）：实例所在的视图对当前角色只读
+    bool     readOnlyKey(const QString& strKey) const;
+    // 20261019 ZJH Q14d（R5）：对话框按钮点了（按键找回按钮：排队期间可能拆了）——开 / 提前 / 关对话框
+    void     onDialogButton(const QString& strKey);
+    // 20261019 ZJH Q14d（R5）：开一个视图的对话框（已开着就提到前面；在对话框里开的叠在那个对话框上）
+    void     openViewDialog(const QString& strViewId, bool bModal, const QString& strParentView);
+    // 20261019 ZJH Q14d（R9）：关对话框——bOnlyInaccessible = 只关当前角色不能访问的（换角色时），否则全关（调机态、换文档）
+    void     closeViewDialogs(bool bOnlyInaccessible);
+    // 20261019 ZJH Q14d 评审 A-I1：strHead 非空 = 只喂键以它开头的实例（连同它们里面选项卡页的：「tab:」+ strHead）
+    void     feedBound(const QString& strStation, const RecordView& v, const QString& strHead = QString());
+    // 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂键以 strHead 开头的实例（新开的对话框显示之后、选项卡切到的那一页）
+    void     feedLatestUnder(const QString& strHead);
     void     dropBoundWidgets();
     // 20261019 ZJH Q14b：再带巡检工位（金标巡检巡哪个；别的动作不看它）。按钮经排队连接接进来（动作里可能开登录框 / 弹框）
     void     onBoundAction(const QString& strActionKey, const QString& strStation);
@@ -659,6 +685,15 @@ private:
     QHash<QString, StationPopOut*> m_mapPopOuts;   // 20260915 ZJH M8-T3 第二刀：已弹出的工位窗口（关了自己从表里摘掉）
     QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件；20261019 ZJH Q14a：键是「视图/控件」）
     QHash<QString, QString>        m_mapBoundStation;   // 20260915 ZJH 单工位画面控件绑的工位（StationTile 自己不带）
+    // 20261019 ZJH Q14d：一个选项卡视图实例的页
+    struct TabHost {
+        QPointer<TabViewWidget> pTab;               // 20261019 ZJH 选项卡视图实例
+        QString                 strHostViewId;      // 20261019 ZJH 它所在的视图（页里不放自己）
+        QHash<QString, FreePlacer*> mapPlacers;     // 20261019 ZJH 页视图编号 → 页宿主上的自由摆放器（以宿主为父，宿主删了跟着删）
+    };
+    QHash<QString, TabHost>        m_mapTabs;           // 20261019 ZJH Q14d：选项卡视图实例键 → 页（页里的选项卡视图不登记：只一层）
+    QHash<QString, QPointer<ViewDialog>> m_mapDialogs;  // 20261019 ZJH Q14d：开着的对话框：视图编号 → 窗口（同一视图只开一个）
+    int                            m_nDialogSeq = 0;    // 20261019 ZJH Q14d：对话框序号（同一视图关了又开，新旧窗口的实例键不撞）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
     QString                        m_strLastPatrol;            // 20261019 ZJH Q14b：绑定按钮发起的上一次金标巡检的结论（控制器给的原文，写进按钮悬停；换型清掉）
     QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清

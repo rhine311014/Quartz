@@ -53,6 +53,7 @@ QIcon kindIcon(const UiKindSpec& k) {
     else if (k.eCategory == UiCategory::Interact) col = t.colorOk;   // 20261019 ZJH 交互
     else if (k.eCategory == UiCategory::Style) col = t.colorTextDim;   // 20261019 ZJH 样式
     else if (k.eCategory == UiCategory::System) col = t.colorNodeJudge;   // 20261019 ZJH Q14b：系统（橙，与另外四类都分得开）
+    else if (k.eCategory == UiCategory::ViewSelect) col = t.colorNodeCode;   // 20261019 ZJH Q14d：视图选择
     QPixmap pm(18, 18);   // 20261019 ZJH 18 × 18 的小图
     pm.fill(Qt::transparent);   // 20261019 ZJH 透明底
     QPainter p(&pm);   // 20261019 ZJH 画在小图上
@@ -606,7 +607,8 @@ void UiDesignerPage::refreshStatusLine() {
         } else if (lstSel.size() > 1) {   // 20261019 ZJH 多选：几个
             lstParts << tr("选中 %1 个控件").arg(lstSel.size());   // 20261019 ZJH 数目
         }
-        const QStringList lstWarn = m_pSession->coverageWarnings();   // 20261019 ZJH 当前视图的遮挡提示（R2）
+        QStringList lstWarn = m_pSession->coverageWarnings();   // 20261019 ZJH 当前视图的遮挡提示（R2）
+        lstWarn << uiViewHints(m_pSession->doc(), m_pSession->currentView().strId);   // 20261019 ZJH Q14d 评审 A-M5 / A-I2（R7）：内建面板在对话框 / 选项卡里不显示、不受只读限制
         if (!lstWarn.isEmpty()) lstParts << tr("提示：%1").arg(lstWarn.join(tr("；")));   // 20261019 ZJH 有提示：连起来
         strText = lstParts.join(QStringLiteral("　｜　"));   // 20261019 ZJH 几段连成一行（分隔符，i18n: skip）
     }

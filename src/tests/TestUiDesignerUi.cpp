@@ -24,6 +24,10 @@
 //             按住期间变灰或换命令、灰着按下、双击只算一次、按住时藏起来）；悬停提示事件；取像素核图标随命令、灰掉、按下压暗；
 //             字块（没有运行时只画破折号、出错 / 忙不用自定义字、三套字色、清空底色回落主题、字体与对齐）；开关（句柄位置与颜色、拨的判据、
 //             高大于宽不出轨道）；认不出的动作永远灰、按钮不抢焦点；报警面板两条确认路
+//   views     Q14d 视图组织（设计 docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md）：选项卡页按角色过滤（不放自己）、页里摆控件；
+//             对话框按钮开对话框（标题 = 视图名、模态、同一视图只开一个、对话框里再开、关闭按钮关它所在的、嵌套的跟着关、换角色关掉无权的）；
+//             只读视图里执行控制 / 启停按钮灰、确认报警照常；主画面里的「关闭」按钮灰；设计页访问权限三行（运行视图拒）、运行视图下拉按角色、
+//             目标视图下拉、视图清单勾选与上下移、两种预览；对话框尺寸按屏幕缩
 //   expose    Q14c 开放参数与结果控件（设计 docs/superpowers/specs/2026-10-19-quartz-q14c-expose-widgets-design.md）：
 //             三种参数控件显示方案值、范围、单位；箭头停下 / 回车写进方案（审计一条、通知编辑器、底栏说一句、连同一项的都跟上）；
 //             同值不写；四舍五入后同值不写；正在改时刷新不覆盖；被拒（锁定）回显方案值；复选框、组合框（选项表、自定义清单）；
@@ -43,6 +47,9 @@
 #include "DesignWidgets.h"      // 被测：标签 / 矩形
 #include "ExposeBinding.h"      // 20261019 ZJH Q14c：开放项下拉的项
 #include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
+#include "ViewWidgets.h"        // 20261019 ZJH Q14d 被测：对话框按钮 / 选项卡视图 / 对话框窗口
+#include <QListWidget>          // 20261019 ZJH Q14d：视图清单编辑器
+#include <QTabBar>              // 20261019 ZJH Q14d：选项卡视图的页签
 #include "SolutionInterface.h"  // 20261019 ZJH Q14c：节点上写开放项
 #include "abi/ITool.h"          // 20261019 ZJH Q14c：假算子
 #include "LineResults.h"        // 20261019 ZJH Q14b：结果汇集器（单次运行收尾）
@@ -380,7 +387,7 @@ int scenarioDesigner(const QString& strRoot) {
 
     QTreeWidget* pLib = pPage->library();
     // 20261019 ZJH Q14b：五类（系统 / 运行面板 / 数据可视化 / 交互 / 样式），系统排第一（同 MERLIC）
-    expect(pLib->topLevelItemCount() == 5, "library lists five categories", QString::number(pLib->topLevelItemCount()));
+    expect(pLib->topLevelItemCount() == 6, "library lists six categories (Q14d: view selection)", QString::number(pLib->topLevelItemCount()));
     expect(pLib->topLevelItemCount() > 0 && pLib->topLevelItem(0)->text(0) == QStringLiteral("系统"), "the system category comes first",
            pLib->topLevelItemCount() > 0 ? pLib->topLevelItem(0)->text(0) : QString());
     expect(libraryItem(pLib, QStringLiteral("runControl")) && libraryItem(pLib, QStringLiteral("lineState")) && libraryItem(pLib, QStringLiteral("takeOver")),
@@ -569,6 +576,18 @@ int scenarioDesigner2(const QString& strRoot) {
     expect(pPage->session()->currentView().strBg == QStringLiteral("#1e88e5"), "picking a colour sets the view background", pPage->session()->currentView().strBg);
     pickColor(QStringLiteral("#1e88e5"));   // 20261019 ZJH 再选同一个：不改、不报格式不对
     expect(!pPage->statusText().contains(QStringLiteral("#rrggbb")), "picking the same colour again is not reported as a bad format", pPage->statusText());
+    // 20261019 ZJH Q14d 评审 A-I2 / A-M5（R7）：视图里有内建面板、对操作员只读——状态行说内建面板不受只读限制；改回读写就不说
+    if (auto* pAcc = qobject_cast<QComboBox*>(pPage->properties()->editorFor(QStringLiteral("access:operator")))) {
+        pAcc->setCurrentIndex(pAcc->findData(QStringLiteral("read")));
+        pump(80);
+        expect(pPage->statusText().contains(QStringLiteral("不受只读限制")), "a read-only view with built-in panels says they are not limited by it", pPage->statusText());
+        pAcc = qobject_cast<QComboBox*>(pPage->properties()->editorFor(QStringLiteral("access:operator")));   // 20261019 ZJH 结构键变了：编辑器重建过
+        if (pAcc) pAcc->setCurrentIndex(pAcc->findData(QStringLiteral("write")));
+        pump(80);
+        expect(!pPage->statusText().contains(QStringLiteral("不受只读限制")), "back to read/write the hint is gone", pPage->statusText());
+    } else {
+        expect(false, "the view access editor is there");
+    }
     pPage->flushSave(false);   // 20261019 ZJH 取色那一处先存掉、记录清零：下面的存盘次数从这里数（不受停手存盘的计时影响）
     pLog->vecDocs.clear();
     pLog->vecFinal.clear();
@@ -726,6 +745,8 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("paramSpin")) pOwn.reset(new ParamSpinWidget());     // 20261019 ZJH Q14c
             else if (k.strKind == QLatin1String("paramCheck")) pOwn.reset(new ParamCheckWidget());   // 20261019 ZJH Q14c
             else if (k.strKind == QLatin1String("paramCombo")) pOwn.reset(new ParamComboWidget());   // 20261019 ZJH Q14c
+            else if (k.strKind == QLatin1String("dialogButton")) pOwn.reset(new DialogButtonWidget());   // 20261019 ZJH Q14d
+            else if (k.strKind == QLatin1String("tabView")) pOwn.reset(new TabViewWidget());   // 20261019 ZJH Q14d
             w = pOwn.get();
         }
         const std::string strWhat = "kind minimum covers the widget's own minimum: " + k.strKind.toStdString();
@@ -1458,6 +1479,462 @@ void clickButton(ButtonPanel* p) {
     if (QPushButton* pBtn = p ? p->findChild<QPushButton*>() : nullptr) pBtn->click();
 }
 
+// ============================================================================ Q14d 场景 views
+
+// 20261019 ZJH 视图组织的文档：主（运行视图）= 三颗对话框按钮（开阈值、开工程、关闭）+ 选项卡视图（阈值、工程、主）；
+// 阈值（操作员只读）= 执行控制 + 启停 + 确认报警 + 关闭 + 开工程；工程（操作员不能访问）= 一个标签
+UiDoc viewsDoc() {
+    const auto dlgBtn = [](const char* szText, const char* szTarget) {   // 20261019 ZJH 对话框按钮的属性
+        QVariantMap m = uiDefaultProps(QStringLiteral("dialogButton"));
+        m.insert(QStringLiteral("text"), QString::fromUtf8(szText));
+        m.insert(QStringLiteral("target"), QString::fromLatin1(szTarget));
+        return m;
+    };
+    UiDoc doc;
+    UiView v1;
+    v1.strId = QStringLiteral("view1");
+    v1.strName = QStringLiteral("主");
+    QVariantMap mapTab = uiDefaultProps(QStringLiteral("tabView"));
+    mapTab.insert(QStringLiteral("views"), QStringList({QStringLiteral("view2"), QStringLiteral("view3"), QStringLiteral("view1")}));
+    v1.vecWidgets << UiWidget{QStringLiteral("dialogButton#1"), QStringLiteral("dialogButton"), QRect(0, 0, 150, 50), dlgBtn("阈值", "view2")}
+                  << UiWidget{QStringLiteral("dialogButton#2"), QStringLiteral("dialogButton"), QRect(200, 0, 150, 50), dlgBtn("工程", "view3")}
+                  << UiWidget{QStringLiteral("dialogButton#3"), QStringLiteral("dialogButton"), QRect(400, 0, 150, 50), dlgBtn("关闭", "")}
+                  << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 100, 1100, 650), mapTab};
+    QVariantMap mapNonModal = dlgBtn("非模态", "view3");   // 20261019 ZJH 评审 B：非模态开工程
+    mapNonModal.insert(QStringLiteral("modal"), false);
+    v1.vecWidgets << UiWidget{QStringLiteral("dialogButton#4"), QStringLiteral("dialogButton"), QRect(600, 0, 150, 50), mapNonModal};
+    UiView v2;
+    v2.strId = QStringLiteral("view2");
+    v2.strName = QStringLiteral("阈值");
+    v2.sz = QSize(600, 400);
+    v2.arrAccess = {UiAccess::Read, UiAccess::Write, UiAccess::Write};   // 20261019 ZJH 操作员只读
+    QVariantMap mapToggle = uiDefaultProps(QStringLiteral("button"));
+    QVariantMap mapAck = uiDefaultProps(QStringLiteral("button"));
+    mapAck.insert(QStringLiteral("action"), QStringLiteral("ackAlarms"));
+    QVariantMap mapNext = uiDefaultProps(QStringLiteral("button"));   // 20261019 ZJH 评审 B：下一帧（只读里灰、读写里可点）
+    mapNext.insert(QStringLiteral("action"), QStringLiteral("nextFrame"));
+    v2.vecWidgets << UiWidget{QStringLiteral("runControl#1"), QStringLiteral("runControl"), QRect(0, 0, 180, 80), uiDefaultProps(QStringLiteral("runControl"))}
+                  << UiWidget{QStringLiteral("button#1"), QStringLiteral("button"), QRect(0, 100, 200, 80), mapToggle}
+                  << UiWidget{QStringLiteral("button#2"), QStringLiteral("button"), QRect(220, 100, 200, 80), mapAck}
+                  << UiWidget{QStringLiteral("button#3"), QStringLiteral("button"), QRect(440, 100, 140, 80), mapNext}
+                  << UiWidget{QStringLiteral("dialogButton#1"), QStringLiteral("dialogButton"), QRect(0, 220, 150, 50), dlgBtn("关闭", "")}
+                  << UiWidget{QStringLiteral("dialogButton#2"), QStringLiteral("dialogButton"), QRect(200, 220, 150, 50), dlgBtn("工程", "view3")};
+    UiView v3;
+    v3.strId = QStringLiteral("view3");
+    v3.strName = QStringLiteral("工程");
+    v3.sz = QSize(500, 300);
+    v3.arrAccess = {UiAccess::None, UiAccess::Write, UiAccess::Write};   // 20261019 ZJH 操作员不能访问
+    QVariantMap mapLbl = uiDefaultProps(QStringLiteral("label"));
+    mapLbl.insert(QStringLiteral("text"), QStringLiteral("工程页"));
+    v3.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 200, 40), mapLbl};
+    QVariantMap mapTab3 = uiDefaultProps(QStringLiteral("tabView"));   // 20261019 ZJH 评审 B：工程里的选项卡（放阈值）——对话框里展开、选项卡页里不展开
+    mapTab3.insert(QStringLiteral("views"), QStringList({QStringLiteral("view2")}));
+    QVariantMap mapTile = uiDefaultProps(QString::fromLatin1(PanelId::kView));   // 20261019 ZJH 评审 A-I1：图像显示（S1）
+    mapTile.insert(QStringLiteral("station"), QStringLiteral("S1"));
+    v3.vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 50, 290, 250), mapTab3}
+                  << UiWidget{QStringLiteral("view#1"), QString::fromLatin1(PanelId::kView), QRect(300, 50, 190, 240), mapTile};
+    doc.vecViews = {v1, v2, v3};
+    doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+    return doc;   // 20261019 ZJH 返回文档
+}
+
+// 20261019 ZJH 按文字找对话框按钮：在某个宿主（主窗口中央区 / 对话框 / 选项卡页）里
+DialogButtonWidget* dialogButtonIn(QWidget* pRoot, const char* szText) {
+    for (DialogButtonWidget* p : pRoot->findChildren<DialogButtonWidget*>()) {
+        if (p->text() == QString::fromUtf8(szText)) return p;
+    }
+    return nullptr;   // 20261019 ZJH 没有
+}
+
+// 20261019 ZJH 开着的对话框（按标题）
+ViewDialog* openDialog(const char* szTitle) {
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        auto* pDlg = qobject_cast<ViewDialog*>(w);
+        if (pDlg && pDlg->isVisible() && pDlg->windowTitle() == QString::fromUtf8(szTitle)) return pDlg;
+    }
+    return nullptr;   // 20261019 ZJH 没有
+}
+
+// 20261019 ZJH 场景 views（Q14d）
+int scenarioViews() {
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    QWidget* pHost = pWin->panelHost();
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pWin->setUiDoc(viewsDoc());
+    pump(250);
+
+    // ---- ① 选项卡：页 = 选定的视图里能访问的（不放自己），页签名 = 视图名，启动显示第一页，页里摆着那个视图的控件 ----
+    auto* pTab = pHost->findChild<TabViewWidget*>();
+    expect(pTab != nullptr, "the tab view is built");
+    if (!pTab) return 1;
+    expect(pTab->pageIds() == QStringList({QStringLiteral("view2"), QStringLiteral("view3")}), "pages are the selected views except its own", pTab->pageIds().join(QLatin1Char(',')));
+    expect(pTab->tabBar()->count() == 2 && pTab->tabBar()->tabText(0) == QStringLiteral("阈值") && pTab->tabBar()->tabText(1) == QStringLiteral("工程"),
+           "tab titles are the view names", pTab->tabBar()->tabText(0));
+    expect(pTab->currentViewId() == QStringLiteral("view2"), "the first page is shown first");
+    QWidget* pPage2 = pTab->pageHost(QStringLiteral("view2"));
+    expect(pPage2 && pPage2->findChild<RunControlWidget*>() != nullptr && pPage2->findChild<ButtonPanel*>() != nullptr, "the page holds its view's widgets");
+    expect(pTab->setCurrentViewId(QStringLiteral("view3")) && pTab->pageHost(QStringLiteral("view3"))->findChild<LabelWidget*>() != nullptr, "switching pages shows the other view");
+    pTab->setCurrentViewId(QStringLiteral("view2"));
+
+    // ---- ② 主画面的对话框按钮：开阈值可点、关闭灰（不在对话框里）----
+    DialogButtonWidget* pOpen2 = nullptr;   // 20261019 ZJH 主画面的「阈值」
+    DialogButtonWidget* pOpen3 = nullptr;   // 20261019 ZJH 主画面的「工程」
+    DialogButtonWidget* pCloseMain = nullptr;   // 20261019 ZJH 主画面的「关闭」
+    for (DialogButtonWidget* p : pHost->findChildren<DialogButtonWidget*>()) {   // 20261019 ZJH 只要直接摆在中央区上的（选项卡页里也有同名按钮）
+        if (p->parentWidget() != pHost) continue;
+        if (p->text() == QStringLiteral("阈值")) pOpen2 = p;
+        else if (p->text() == QStringLiteral("工程")) pOpen3 = p;
+        else if (p->text() == QStringLiteral("关闭")) pCloseMain = p;
+    }
+    expect(pOpen2 && pOpen3 && pCloseMain, "the three dialog buttons are on the main screen");
+    if (!pOpen2 || !pOpen3 || !pCloseMain) return 1;
+    expect(pOpen2->button()->isEnabled() && pOpen2->toolTip() == QStringLiteral("打开「阈值」"), "a dialog button that opens a view is enabled", pOpen2->toolTip());
+    expect(!pCloseMain->button()->isEnabled() && pCloseMain->toolTip() == QStringLiteral("这个按钮关闭它所在的对话框：放在主画面里不起作用"),
+           "a close button on the main screen is grey and says why", pCloseMain->toolTip());
+
+    // ---- ③ 开对话框：标题 = 视图名、模态、里面是那个视图的控件；再点不开第二个 ----
+    const int nRunBefore = static_cast<int>(pWin->findChildren<RunControlWidget*>().size());   // 20261019 ZJH 选项卡页里那一个
+    pOpen2->button()->click();
+    pump(200);
+    ViewDialog* pDlg2 = openDialog("阈值");
+    expect(pDlg2 != nullptr, "clicking opens a dialog titled with the view name");
+    if (!pDlg2) return 1;
+    expect(pDlg2->windowModality() == Qt::WindowModal, "the dialog is window-modal by default (blocks its parent, as in MERLIC)");
+    expect(pDlg2->host()->findChild<RunControlWidget*>() != nullptr && pDlg2->host()->findChild<LabelWidget*>() == nullptr, "the dialog holds that view's widgets");
+    expect(pWin->findChildren<RunControlWidget*>().size() == nRunBefore + 1, "the dialog has its own instances", QString::number(pWin->findChildren<RunControlWidget*>().size()));
+    pOpen2->button()->click();
+    pump(150);
+    int nDialogs = 0;   // 20261019 ZJH 「阈值」对话框有几个
+    for (QWidget* w : QApplication::topLevelWidgets()) nDialogs += (qobject_cast<ViewDialog*>(w) && w->isVisible() && w->windowTitle() == QStringLiteral("阈值")) ? 1 : 0;
+    expect(nDialogs == 1, "clicking again does not open a second dialog for the same view", QString::number(nDialogs));
+    // ---- ④ 对话框里开对话框（嵌套）；关闭按钮关它所在的那个，嵌套的跟着关；之后喂一件不出事 ----
+    DialogButtonWidget* pOpen3InDlg = dialogButtonIn(pDlg2->host(), "工程");
+    DialogButtonWidget* pCloseInDlg = dialogButtonIn(pDlg2->host(), "关闭");
+    expect(pOpen3InDlg && pCloseInDlg && pCloseInDlg->button()->isEnabled() && pCloseInDlg->toolTip() == QStringLiteral("关闭这个对话框"), "inside a dialog the close button is enabled");
+    if (!pOpen3InDlg || !pCloseInDlg) return 1;
+    pOpen3InDlg->button()->click();
+    pump(200);
+    ViewDialog* pDlg3 = openDialog("工程");
+    expect(pDlg3 && pDlg3->parentWidget() == pDlg2, "a dialog opened from a dialog stacks on it");
+    pCloseInDlg->button()->click();
+    pump(300);
+    expect(!openDialog("阈值") && !openDialog("工程"), "closing a dialog closes the dialogs opened from it");
+    expect(pWin->findChildren<RunControlWidget*>().size() == nRunBefore, "the dialog's instances are gone", QString::number(pWin->findChildren<RunControlWidget*>().size()));
+    feedPart(pWin, "S1", 7);   // 20261019 ZJH 实例表里不能留指向已删部件的键
+    pump(50);
+    expect(true, "feeding after the dialogs closed does not crash");
+    // ---- ⑤ 开着「工程」对话框时换成操作员（不能访问工程）：对话框关掉；页只剩阈值；开工程的按钮灰 ----
+    pOpen3->button()->click();
+    pump(200);
+    expect(openDialog("工程") != nullptr, "the engineering dialog is open for the engineer");
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    expect(!openDialog("工程"), "switching to a role without access closes the dialog");
+    pTab = pHost->findChild<TabViewWidget*>();
+    expect(pTab && pTab->pageIds() == QStringList({QStringLiteral("view2")}), "the operator sees only the pages the operator may access", pTab ? pTab->pageIds().join(QLatin1Char(',')) : QString());
+    DialogButtonWidget* pOpen3Op = nullptr;   // 20261019 ZJH 主画面的「工程」（同一个实例）
+    for (DialogButtonWidget* p : pHost->findChildren<DialogButtonWidget*>()) if (p->parentWidget() == pHost && p->text() == QStringLiteral("工程")) pOpen3Op = p;
+    expect(pOpen3Op && !pOpen3Op->button()->isEnabled() && pOpen3Op->toolTip() == QStringLiteral("没有权限打开「工程」"), "a button to an inaccessible view is grey and says why",
+           pOpen3Op ? pOpen3Op->toolTip() : QString());
+    // ---- ⑥ 只读视图（阈值对操作员只读）：执行控制、启停按钮灰、说只读；确认报警照常 ----
+    QWidget* pPageOp = pTab ? pTab->pageHost(QStringLiteral("view2")) : nullptr;
+    auto* pRunRo = pPageOp ? pPageOp->findChild<RunControlWidget*>() : nullptr;
+    expect(pRunRo && !pRunRo->runEnabled() && !pRunRo->singleEnabled() && pRunRo->tipAt(pRunRo->runRect().center()) == QStringLiteral("这个视图对「操作员」只读"),
+           "in a read-only view the run control is grey and says read-only", pRunRo ? pRunRo->tipAt(pRunRo->runRect().center()) : QString());
+    ButtonPanel* pToggleRo = nullptr;   // 20261019 ZJH 页里的启停
+    ButtonPanel* pAckRo = nullptr;      // 20261019 ZJH 页里的确认报警
+    ButtonPanel* pNextRo = nullptr;     // 20261019 ZJH 页里的下一帧
+    if (pPageOp) {
+        for (ButtonPanel* p : pPageOp->findChildren<ButtonPanel*>()) {
+            if (p->actionKey() == QLatin1String("toggleRun")) pToggleRo = p;
+            else if (p->actionKey() == QLatin1String("ackAlarms")) pAckRo = p;
+            else if (p->actionKey() == QLatin1String("nextFrame")) pNextRo = p;
+        }
+    }
+    expect(pNextRo && !pNextRo->buttonEnabled() && pNextRo->tip() == QStringLiteral("这个视图对「操作员」只读"), "in a read-only view the next-frame button is grey",
+           pNextRo ? pNextRo->tip() : QString());
+    expect(pToggleRo && !pToggleRo->buttonEnabled() && pToggleRo->tip() == QStringLiteral("这个视图对「操作员」只读"), "in a read-only view the start/stop button is grey",
+           pToggleRo ? pToggleRo->tip() : QString());
+    expect(pAckRo && pAckRo->buttonEnabled(), "in a read-only view the ack button still works");
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(300);
+    pTab = pHost->findChild<TabViewWidget*>();
+    pPageOp = pTab ? pTab->pageHost(QStringLiteral("view2")) : nullptr;
+    pRunRo = pPageOp ? pPageOp->findChild<RunControlWidget*>() : nullptr;
+    expect(pRunRo && pRunRo->tipAt(pRunRo->runRect().center()) != QStringLiteral("这个视图对「工程师」只读"), "back to the engineer the view is writable again",
+           pRunRo ? pRunRo->tipAt(pRunRo->runRect().center()) : QString());
+    ButtonPanel* pNextRw = nullptr;   // 20261019 ZJH 同一页（换角色不重建实例）里的下一帧：回到读写可点（变异：恢复那一支删掉就一直灰）
+    if (pPageOp) {
+        for (ButtonPanel* p : pPageOp->findChildren<ButtonPanel*>()) if (p->actionKey() == QLatin1String("nextFrame")) pNextRw = p;
+    }
+    expect(pNextRw && pNextRw->buttonEnabled(), "back to read/write the next-frame button works again");
+    expect(pTab && pTab->pageIds().size() == 2, "and the engineering page is back");
+
+    // ---- ⑨ 评审 A-I1：藏着的页里的图像显示不喂；切到那一页、新开的对话框里的图像显示拿到最近一件 ----
+    feedPart(pWin, "S1", 21);
+    pump(80);
+    QWidget* pPage3 = pTab ? pTab->pageHost(QStringLiteral("view3")) : nullptr;
+    auto* pTilePage = pPage3 ? pPage3->findChild<StationTile*>() : nullptr;
+    expect(pTilePage && pTilePage->partNoText() != QStringLiteral("21"), "an image display on a hidden page is not fed", pTilePage ? pTilePage->partNoText() : QString());
+    if (pTab) pTab->tabBar()->setCurrentIndex(1);   // 20261019 ZJH 用户点第二个页签（发切页）
+    pump(80);
+    expect(pTilePage && pTilePage->partNoText() == QStringLiteral("21"), "switching to the page feeds its image display the latest part", pTilePage ? pTilePage->partNoText() : QString());
+    auto* pNested = pPage3 ? pPage3->findChild<TabViewWidget*>() : nullptr;   // 20261019 ZJH 页里的选项卡视图：不展开
+    expect(pNested && pNested->pageIds().isEmpty() && pNested->toolTip() == QStringLiteral("选项卡页里的选项卡视图不展开（只一层）"), "a tab view on a tab page is not expanded",
+           pNested ? pNested->toolTip() : QString());
+    if (pTab) pTab->tabBar()->setCurrentIndex(0);
+    pump(50);
+    QWidget* pPageGeo = pTab ? pTab->pageHost(QStringLiteral("view2")) : nullptr;   // 20261019 ZJH 页里控件的几何：设计矩形按视图尺寸映射到页宿主
+    auto* pRunGeo = pPageGeo ? pPageGeo->findChild<RunControlWidget*>() : nullptr;
+    expect(pRunGeo && pRunGeo->geometry() == uiMapRect(QRect(0, 0, 180, 80), QSize(600, 400), pPageGeo->size()), "widgets on a page are mapped from the view size to the page size",
+           pRunGeo ? rectText(pRunGeo->geometry()) : QString());
+    pOpen3->button()->click();
+    pump(200);
+    ViewDialog* pDlgE = openDialog("工程");
+    auto* pTileDlg = pDlgE ? pDlgE->host()->findChild<StationTile*>() : nullptr;
+    expect(pTileDlg && pTileDlg->partNoText() == QStringLiteral("21"), "an image display in a newly opened dialog gets the latest part", pTileDlg ? pTileDlg->partNoText() : QString());
+
+    // ---- ⑩ 对话框里的选项卡视图展开；页里的「关闭」关这个对话框；之后喂一件不出事 ----
+    auto* pTabInDlg = pDlgE ? pDlgE->host()->findChild<TabViewWidget*>() : nullptr;
+    expect(pTabInDlg && pTabInDlg->pageIds() == QStringList({QStringLiteral("view2")}), "a tab view inside a dialog shows its pages",
+           pTabInDlg ? pTabInDlg->pageIds().join(QLatin1Char(',')) : QString());
+    DialogButtonWidget* pCloseInPage = pTabInDlg ? dialogButtonIn(pTabInDlg->pageHost(QStringLiteral("view2")), "关闭") : nullptr;
+    expect(pCloseInPage && pCloseInPage->button()->isEnabled(), "a close button on a tab page inside a dialog is enabled");
+    if (pCloseInPage) pCloseInPage->button()->click();
+    pump(250);
+    expect(!openDialog("工程"), "the close button on its page closes that dialog");
+    feedPart(pWin, "S1", 22);
+    pump(50);
+    expect(true, "feeding after that does not crash");
+
+    // ---- ⑪ 非模态：不挡别的窗口 ----
+    DialogButtonWidget* pNonModal = dialogButtonIn(pHost, "非模态");
+    expect(pNonModal && pNonModal->button()->isEnabled(), "the non-modal button is there");
+    if (pNonModal) pNonModal->button()->click();
+    pump(200);
+    ViewDialog* pDlgN = openDialog("工程");
+    expect(pDlgN && pDlgN->windowModality() == Qt::NonModal && QApplication::activeModalWidget() == nullptr, "modal = false opens a non-modal dialog");
+    if (pDlgN) pDlgN->close();
+    pump(200);
+
+    // ---- ⑫ 评审 A-M2：同一视图关了马上又开——旧窗口里排队的「关闭」不关新开的那个 ----
+    pOpen2->button()->click();
+    pump(200);
+    ViewDialog* pD1 = openDialog("阈值");
+    DialogButtonWidget* pOldClose = pD1 ? dialogButtonIn(pD1->host(), "关闭") : nullptr;
+    expect(pD1 && pOldClose, "the threshold dialog is open with its close button");
+    if (pD1 && pOldClose) {
+        pD1->close();   // 20261019 ZJH 关（窗口排着删，里面的实例还在表里）
+        pOpen2->button()->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);   // 20261019 ZJH 只送排队的点击，不处理延迟删除
+        ViewDialog* pD2 = openDialog("阈值");
+        expect(pD2 && pD2 != pD1, "the same view opens again right after closing");
+        pOldClose->button()->click();   // 20261019 ZJH 旧窗口里的「关闭」（排队）
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        expect(pD2 && openDialog("阈值") == pD2, "a queued close click from the old dialog does not close the new one");
+        pump(200);   // 20261019 ZJH 旧窗口真删（按它的前缀摘实例：不能摘到新窗口的）
+        DialogButtonWidget* pNewClose = pD2 ? dialogButtonIn(pD2->host(), "关闭") : nullptr;
+        if (pNewClose) pNewClose->button()->click();
+        pump(200);
+        expect(pNewClose && !openDialog("阈值"), "after the old window is gone the new window's close button still works");
+    }
+
+    // ---- ⑬ 评审 B-41 / A-M2：进调机态关掉全部对话框；调机态里送到的排队点击不开对话框 ----
+    pOpen2->button()->click();
+    pump(200);
+    expect(openDialog("阈值") != nullptr, "the threshold dialog is open before setup");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(250);
+    expect(!openDialog("阈值"), "entering setup closes the dialogs");
+    pOpen2->button()->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    expect(!openDialog("阈值"), "a click queued into setup does not open a dialog");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(250);
+
+    // ---- ⑭ 换角色：新角色能访问的对话框留着（只读压灰；「关闭」照常、开无权视图的灰），不能访问的关掉 ----
+    pOpen2->button()->click();
+    pump(200);
+    pOpen3->button()->click();
+    pump(200);
+    expect(openDialog("阈值") && openDialog("工程"), "two dialogs are open");
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    ViewDialog* pKeep = openDialog("阈值");
+    expect(pKeep && !openDialog("工程"), "switching role keeps the dialog the new role may access and closes the other");
+    auto* pRunKeep = pKeep ? pKeep->host()->findChild<RunControlWidget*>() : nullptr;
+    expect(pRunKeep && pRunKeep->isVisible() && !pRunKeep->runEnabled(), "its widgets stay visible and turn read-only");
+    DialogButtonWidget* pCloseKeep = pKeep ? dialogButtonIn(pKeep->host(), "关闭") : nullptr;
+    DialogButtonWidget* p3Keep = pKeep ? dialogButtonIn(pKeep->host(), "工程") : nullptr;
+    expect(pCloseKeep && pCloseKeep->button()->isEnabled() && p3Keep && !p3Keep->button()->isEnabled(),
+           "in a read-only dialog the close button works and the button to an inaccessible view is grey");
+    ButtonPanel* pNextKeep = nullptr;   // 20261019 ZJH Q14d 变异 R19：对话框跨换角色一直开着（实例不重建）——下一帧只读灰、回到读写恢复
+    if (pKeep) for (ButtonPanel* p : pKeep->host()->findChildren<ButtonPanel*>()) if (p->actionKey() == QLatin1String("nextFrame")) pNextKeep = p;
+    expect(pNextKeep && !pNextKeep->buttonEnabled(), "in the read-only dialog the next-frame button is grey");
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(300);
+    expect(pNextKeep && pNextKeep->buttonEnabled(), "back to read/write the same next-frame button works again");
+
+    // ---- ⑮ 换文档：开着的对话框全关（之后实例都重建，上面的指针不再用）----
+    expect(openDialog("阈值") != nullptr, "the threshold dialog is still open for the engineer");
+    pWin->setUiDoc(viewsDoc());
+    pump(300);
+    expect(!openDialog("阈值"), "replacing the layout closes the dialogs");
+
+    // ---- ⑦ 设计页：访问权限三行（运行视图拒）、运行视图下拉按角色、目标视图下拉、视图清单；预览 ----
+    {
+        UiEditSession session(viewsDoc());
+        auto* pProps = new UiPropertyPanel;   // 20261019 ZJH 顶层属性面板（不释放）
+        QString strStatus;   // 20261019 ZJH 状态行最近一句
+        QObject::connect(pProps, &UiPropertyPanel::statusMessage, [&strStatus](const QString& s) { strStatus = s; });
+        pProps->setCatalog({QStringLiteral("S1"), QStringLiteral("S2")}, {});
+        pProps->setSession(&session);
+        pProps->show();
+        session.clearSelection();
+        pProps->syncFromSession();
+        pump(80);
+        auto* pAccOp = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("access:operator")));
+        expect(pAccOp && pAccOp->count() == 3 && pAccOp->currentData().toString() == QStringLiteral("write"), "the main view shows three access rows; operator can write");
+        if (pAccOp) {
+            pAccOp->setCurrentIndex(pAccOp->findData(QStringLiteral("none")));   // 20261019 ZJH 主视图是操作员的运行视图：拒
+            pump(80);
+            expect(session.doc().vecViews[0].access(Role::Operator) == UiAccess::Write && strStatus.contains(QStringLiteral("运行视图")),
+                   "making the operator's run view inaccessible is refused with a reason", strStatus);
+            pAccOp = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("access:operator")));
+            expect(pAccOp && pAccOp->currentData().toString() == QStringLiteral("write"), "the refused choice snaps back");
+        }
+        session.setCurrentView(2);   // 20261019 ZJH 工程
+        pProps->syncFromSession();
+        pump(80);
+        auto* pRunOp = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("run:operator")));
+        expect(pRunOp && pRunOp->count() == 2 && pRunOp->findData(QStringLiteral("view3")) < 0, "the operator's run view list leaves out views the operator cannot access",
+               pRunOp ? QString::number(pRunOp->count()) : QString());
+        session.setCurrentView(1);   // 20261019 ZJH 阈值：对操作员改成不能访问——运行视图下拉跟着少一项（结构键带访问权限）
+        pProps->syncFromSession();
+        pump(80);
+        if (auto* pAcc2 = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("access:operator")))) pAcc2->setCurrentIndex(pAcc2->findData(QStringLiteral("none")));
+        pump(80);
+        pProps->syncFromSession();
+        pump(80);
+        pRunOp = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("run:operator")));
+        expect(pRunOp && pRunOp->count() == 1, "the run view list is rebuilt when an access changes", pRunOp ? QString::number(pRunOp->count()) : QString());
+        session.setViewAccess(Role::Operator, UiAccess::Read);   // 20261019 ZJH 还原（只读）
+        session.setCurrentView(0);
+        session.selectOnly({QStringLiteral("dialogButton#1")});
+        pProps->syncFromSession();
+        pump(80);
+        auto* pTarget = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("prop:target")));
+        expect(pTarget && pTarget->count() == 3 && pTarget->itemData(0).toString().isEmpty() && pTarget->findData(QStringLiteral("view1")) < 0
+                   && pTarget->currentData().toString() == QStringLiteral("view2"), "the target list: close + other views, current target selected",
+               pTarget ? QString::number(pTarget->count()) : QString());
+        session.selectOnly({QStringLiteral("tabView#1")});
+        pProps->syncFromSession();
+        pump(80);
+        QWidget* pViewsEd = pProps->editorFor(QStringLiteral("prop:views"));
+        auto* pList = pViewsEd ? pViewsEd->findChild<QListWidget*>(QStringLiteral("viewList")) : nullptr;
+        expect(pList && pList->count() == 3 && pList->item(0)->data(Qt::UserRole).toString() == QStringLiteral("view2") && pList->item(0)->checkState() == Qt::Checked,
+               "the view list shows the selected views first, checked", pList ? QString::number(pList->count()) : QString());
+        if (pList) {
+            pList->item(1)->setCheckState(Qt::Unchecked);   // 20261019 ZJH 去勾「工程」
+            pump(80);
+            const UiWidget* pW = session.currentView().find(QStringLiteral("tabView#1"));
+            expect(pW && pW->mapProps.value(QStringLiteral("views")).toStringList() == QStringList({QStringLiteral("view2"), QStringLiteral("view1")}),
+                   "unchecking removes it from the selection", pW ? pW->mapProps.value(QStringLiteral("views")).toStringList().join(QLatin1Char(',')) : QString());
+            QListWidget* pListBefore = pList;   // 20261019 ZJH 评审 A-M3：列表已经是这个值——设计页同步时不重填（不在它自己的 itemChanged 里删项）
+            pProps->syncFromSession();   // 20261019 ZJH 设计页每次改完都同步
+            pump(80);
+            pViewsEd = pProps->editorFor(QStringLiteral("prop:views"));   // 20261019 ZJH 改完可能重建
+            pList = pViewsEd ? pViewsEd->findChild<QListWidget*>(QStringLiteral("viewList")) : nullptr;
+            expect(pList == pListBefore && pList && pList->count() == 3 && pList->item(1)->data(Qt::UserRole).toString() == QStringLiteral("view3")
+                       && pList->item(1)->checkState() == Qt::Unchecked, "the list is not refilled with the value it already shows (the unchecked row stays put)");
+            auto* pUp = pViewsEd ? pViewsEd->findChild<QToolButton*>(QStringLiteral("viewListUp")) : nullptr;
+            auto* pDown = pViewsEd ? pViewsEd->findChild<QToolButton*>(QStringLiteral("viewListDown")) : nullptr;
+            if (pList && pUp && pDown) {
+                pList->setCurrentRow(2);   // 20261019 ZJH 主（第三行，勾着）
+                pUp->click();   // 20261019 ZJH 挪过没勾的那一行：勾着的先后没变
+                pump(80);
+                pUp->click();   // 20261019 ZJH 再挪到最前
+                pump(80);
+                pW = session.currentView().find(QStringLiteral("tabView#1"));
+                expect(pW && pW->mapProps.value(QStringLiteral("views")).toStringList() == QStringList({QStringLiteral("view1"), QStringLiteral("view2")}),
+                       "moving up reorders the selection", pW ? pW->mapProps.value(QStringLiteral("views")).toStringList().join(QLatin1Char(',')) : QString());
+                pList->setCurrentRow(pList->count() - 1);   // 20261019 ZJH 末行再下移：不动
+                pDown->click();
+                pump(80);
+                pW = session.currentView().find(QStringLiteral("tabView#1"));
+                expect(pList->currentRow() == pList->count() - 1 && pW
+                           && pW->mapProps.value(QStringLiteral("views")).toStringList() == QStringList({QStringLiteral("view1"), QStringLiteral("view2")}),
+                       "moving the last row down does nothing", QString::number(pList->currentRow()));
+            }
+        }
+        auto* pCanvas = new UiDesignCanvas;   // 20261019 ZJH 顶层工作区（不释放）
+        pCanvas->resize(1200, 800);
+        pCanvas->setSession(&session);
+        pCanvas->show();
+        pump(200);
+        auto* pPrevTab = qobject_cast<TabViewWidget*>(pCanvas->previewOf(QStringLiteral("tabView#1")));
+        auto* pPrevBtn = qobject_cast<DialogButtonWidget*>(pCanvas->previewOf(QStringLiteral("dialogButton#1")));
+        expect(pPrevTab && pPrevTab->tabBar()->count() == 1 && pPrevTab->tabBar()->tabText(0) == QStringLiteral("阈值"), "the tab preview shows tab names (not its own view)",
+               pPrevTab ? QString::number(pPrevTab->tabBar()->count()) : QString());
+        expect(pPrevBtn && pPrevBtn->button()->isEnabled() && pPrevBtn->text() == QStringLiteral("阈值"), "the dialog button preview looks clickable");
+        // 20261019 ZJH 预览按管理员过滤（T2-d）：阈值对管理员不能访问——页签不显示它
+        session.setCurrentView(1);
+        session.setViewAccess(Role::Admin, UiAccess::None);
+        session.setCurrentView(0);
+        pCanvas->syncFromSession();
+        pump(80);
+        pPrevTab = qobject_cast<TabViewWidget*>(pCanvas->previewOf(QStringLiteral("tabView#1")));
+        expect(pPrevTab && pPrevTab->tabBar()->count() == 0, "the tab preview leaves out views the admin cannot access",
+               pPrevTab ? QString::number(pPrevTab->tabBar()->count()) : QString());
+        // 20261019 ZJH 评审 A-M1 / B-10：删掉目标视图——目标下拉列「找不到」而不是「关闭」；视图清单列「找不到」、去勾即清掉
+        session.setProp(QStringLiteral("tabView#1"), QStringLiteral("views"), QStringList({QStringLiteral("view2"), QStringLiteral("view3")}));
+        session.selectOnly({QStringLiteral("dialogButton#2")});   // 20261019 ZJH 目标 view3
+        pProps->syncFromSession();
+        pump(80);
+        QString strWhyRm;
+        expect(session.removeView(2, &strWhyRm), "the engineering view is removed", strWhyRm);
+        pProps->syncFromSession();
+        pump(80);
+        auto* pTarget2 = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("prop:target")));
+        expect(pTarget2 && pTarget2->count() == 3 && pTarget2->currentData().toString() == QStringLiteral("view3")
+                   && pTarget2->currentText() == QStringLiteral("（找不到「view3」）"), "a target pointing at a removed view is listed as missing, not as close",
+               pTarget2 ? pTarget2->currentText() : QString());
+        session.selectOnly({QStringLiteral("tabView#1")});
+        pProps->syncFromSession();
+        pump(80);
+        QWidget* pViewsEd3 = pProps->editorFor(QStringLiteral("prop:views"));
+        auto* pList3 = pViewsEd3 ? pViewsEd3->findChild<QListWidget*>(QStringLiteral("viewList")) : nullptr;
+        expect(pList3 && pList3->count() == 2 && pList3->item(1)->text() == QStringLiteral("（找不到「view3」）") && pList3->item(1)->checkState() == Qt::Checked,
+               "a removed view in the list is shown as missing", pList3 && pList3->count() > 1 ? pList3->item(1)->text() : QString());
+        if (pList3 && pList3->count() == 2) {
+            pList3->item(1)->setCheckState(Qt::Unchecked);
+            pump(80);
+            const UiWidget* pW3 = session.currentView().find(QStringLiteral("tabView#1"));
+            expect(pW3 && pW3->mapProps.value(QStringLiteral("views")).toStringList() == QStringList({QStringLiteral("view2")}), "unchecking it clears it");
+        }
+    }
+    // ---- ⑧ 对话框尺寸：放得下原样、放不下按同一比例缩到可用区域的 90% ----
+    expect(ViewDialog::fitContent(QSize(600, 400), QSize(1920, 1080)) == QSize(600, 400), "a dialog that fits keeps its design size");
+    expect(ViewDialog::fitContent(QSize(2000, 500), QSize(1000, 1000)) == QSize(900, 225), "only the width too big still scales both sides");
+    expect(ViewDialog::fitContent(QSize(600, 400), QSize(0, 0)) == QSize(600, 400), "no available area: the design size");
+    // ---- 选项卡换页：原来的当前页还在就留在它上面；页一样不重建（页宿主不换）----
+    {
+        auto* pTabPages = new TabViewWidget;   // 20261019 ZJH 顶层（不释放）
+        pTabPages->setPages({qMakePair(QStringLiteral("a"), QStringLiteral("A")), qMakePair(QStringLiteral("b"), QStringLiteral("B"))});
+        pTabPages->setCurrentViewId(QStringLiteral("b"));
+        QWidget* pHostB = pTabPages->pageHost(QStringLiteral("b"));
+        expect(!pTabPages->setPages({qMakePair(QStringLiteral("a"), QStringLiteral("A")), qMakePair(QStringLiteral("b"), QStringLiteral("B"))})
+                   && pTabPages->pageHost(QStringLiteral("b")) == pHostB, "the same pages are not rebuilt");
+        expect(pTabPages->setPages({qMakePair(QStringLiteral("c"), QStringLiteral("C")), qMakePair(QStringLiteral("b"), QStringLiteral("B"))})
+                   && pTabPages->currentViewId() == QStringLiteral("b"), "new pages keep the current page when it is still there", pTabPages->currentViewId());
+    }
+    expect(ViewDialog::fitContent(QSize(3000, 2000), QSize(1000, 800)) == QSize(900, 600), "a dialog too big for the screen is scaled down",
+           QStringLiteral("%1 x %2").arg(ViewDialog::fitContent(QSize(3000, 2000), QSize(1000, 800)).width()).arg(ViewDialog::fitContent(QSize(3000, 2000), QSize(1000, 800)).height()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================ Q14c 场景 expose
 
 // 20261019 ZJH 假算子：计数 count（整数 0–100 ms）、增益 gain（小数 0.5–2、3 位）、开关 flag、模式 mode（选项 1 一 / 2 二）；输出 ok / score
@@ -2064,6 +2541,25 @@ int scenarioExpose(const QString& strRoot) {
         expect(pPrevLabel && pPrevLabel->text() == QStringLiteral("〈分数〉"), "a linked label preview shows the expose name", pPrevLabel ? pPrevLabel->text() : QString());
         expect(pPrevSpin && pPrevSpin->testAttribute(Qt::WA_TransparentForMouseEvents) && pPrevSpin->spinBox()->focusPolicy() == Qt::NoFocus, "previews take no mouse and no focus");
     }
+    // ---- 20261019 ZJH Q14d 评审 B：视图对工程师只读——参数控件灰、悬停说只读（先核读写时可改：此刻不受控）----
+    {
+        const auto spinCount = [pWin] {   // 20261019 ZJH 上屏的「计数」调整框
+            ParamSpinWidget* pFound = nullptr;
+            for (ParamSpinWidget* p : pWin->findChildren<ParamSpinWidget*>()) if (p->isVisible() && p->exposeName() == QStringLiteral("计数")) pFound = p;
+            return pFound;
+        };
+        pWin->setUiDoc(exposeDoc());
+        pump(250);
+        ParamSpinWidget* pSpinRw = spinCount();
+        expect(pSpinRw && pSpinRw->spinBox()->isEnabled(), "read/write view: the spin can be edited", pSpinRw ? pSpinRw->toolTip() : QString());
+        UiDoc dRo = exposeDoc();
+        for (UiView& v : dRo.vecViews) v.arrAccess[static_cast<int>(Role::Engineer)] = UiAccess::Read;
+        pWin->setUiDoc(dRo);
+        pump(250);
+        ParamSpinWidget* pSpinRo = spinCount();
+        expect(pSpinRo && !pSpinRo->spinBox()->isEnabled() && pSpinRo->toolTip() == QStringLiteral("这个视图对「工程师」只读"), "read-only view: a parameter spin is grey and says so",
+               pSpinRo ? pSpinRo->toolTip() : QString());
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2193,6 +2689,30 @@ int scenarioSystem() {
     expect(pState->shownText() == QStringLiteral("就绪") && pState->toolTip().contains(QStringLiteral("PLC")),
            "remote: the block shows only the state, the tooltip names the controller", pState->shownText());
     expect(pTake->switchEnabled() && !pTake->isOn() && pTake->trackColor() == QColor(QStringLiteral("#3c3c3c")), "remote: the switch can be flipped and is off");
+    // ---- 20261019 ZJH Q14d 评审 B：视图对工程师只读——接管开关、金标巡检灰，悬停说只读（之后换回读写的文档，指针重取）----
+    {
+        UiDoc dRo = systemDoc();
+        dRo.vecViews[0].arrAccess[static_cast<int>(Role::Engineer)] = UiAccess::Read;
+        pWin->setUiDoc(dRo);
+        pump(250);
+        auto* pTakeRo = pWin->findChild<TakeOverWidget*>();
+        ButtonPanel* pPatrolRo = findButton(pWin, "goldenPatrol", false);
+        expect(pTakeRo && !pTakeRo->switchEnabled() && pTakeRo->toolTip() == QStringLiteral("这个视图对「工程师」只读"), "read-only view: the takeover switch is grey and says so",
+               pTakeRo ? pTakeRo->toolTip() : QString());
+        expect(pPatrolRo && !pPatrolRo->buttonEnabled() && pPatrolRo->tip() == QStringLiteral("这个视图对「工程师」只读"), "read-only view: the patrol button is grey",
+               pPatrolRo ? pPatrolRo->tip() : QString());
+        pWin->setUiDoc(systemDoc());
+        pump(250);
+        pRun = pWin->findChild<RunControlWidget*>();
+        pState = pWin->findChild<LineStateWidget*>();
+        pTake = pWin->findChild<TakeOverWidget*>();
+        pToggle = findButton(pWin, "toggleRun", false);
+        pToggleLabeled = findButton(pWin, "toggleRun", true);
+        pPatrol = findButton(pWin, "goldenPatrol", false);
+        pAck = findButton(pWin, "ackAlarms", false);
+        if (!pRun || !pState || !pTake || !pToggle || !pToggleLabeled || !pPatrol || !pAck) return 1;
+        expect(pTake->switchEnabled(), "back to read/write the switch can be flipped again");
+    }
     expect(!pToggle->buttonEnabled(), "remote: the start/stop button is grey");
     tapAt(pRun, pRun->runRect().center());   // 20261019 ZJH 灰的连续那颗点了不算
     pump(150);
@@ -2763,6 +3283,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("system")) nRc = scenarioSystem();                // 20261019 ZJH Q14b
     else if (strScenario == QStringLiteral("syswidgets")) nRc = scenarioSysWidgets();        // 20261019 ZJH Q14b 评审补
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);         // 20261019 ZJH Q14c
+    else if (strScenario == QStringLiteral("views")) nRc = scenarioViews();                  // 20261019 ZJH Q14d
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2807,6 +3328,13 @@ TEST_CASE("Q14a review designer3: renaming, pending input, refused values, short
 TEST_CASE("Q14b system: run control, line state and take-over follow the line runtime; bound buttons follow it too; previews are the real widgets") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("system"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14d views: tab pages follow role access, dialog buttons open one dialog per view, nest, close and close with role changes, read-only views grey controls, the designer edits access and view targets") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("views"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

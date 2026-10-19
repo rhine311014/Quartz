@@ -20,7 +20,7 @@ namespace quartz::ui {
 // 20261019 ZJH 控件库的类目（R5）。MERLIC 是五类（系统 / 数据可视化 / 交互 / 视图选择 / 样式）。
 // **枚举值只追加在末尾**（Q14b 加「系统」）；控件库里的顺序由 uiCategories() 另定（Q14b 设计 R1：系统排第一，同 MERLIC）——
 // 存盘不存类目，顺序随时可改、不破坏文件
-enum class UiCategory { Panels, DataViz, Interact, Style, System };
+enum class UiCategory { Panels, DataViz, Interact, Style, System, ViewSelect };   // 20261019 ZJH Q14d：视图选择（对话框按钮、选项卡视图），追加在末尾
 
 // 20261019 ZJH 属性的类型，决定属性面板给什么编辑器、读文件时怎么钳位：
 //   Int     —— 数值框（nMin..nMax）
@@ -32,7 +32,9 @@ enum class UiCategory { Panels, DataViz, Interact, Style, System };
 //   Source  —— 结果键下拉（按同一控件的 station 属性换列表，可手填）
 //   Action  —— 按钮动作（BoundAction 的键）
 //   Expose  —— 开放项（20261019 ZJH Q14c：方案里开放参数 / 结果的名字；下拉按控件种类过滤，可手填）
-enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action, Expose };
+//   View     —— 视图（20261019 ZJH Q14d：文档里的一个视图编号；对话框按钮的目标，空 = 关闭本对话框）
+//   ViewList —— 视图清单（20261019 ZJH Q14d：有序的视图编号；选项卡视图的选定的视图）
+enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action, Expose, View, ViewList };
 
 // 20261019 ZJH 一条属性的规格。显示名与分组存原文（取时现翻，见文件头注）
 struct UiPropSpec {

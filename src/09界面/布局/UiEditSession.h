@@ -95,7 +95,9 @@ public:
     bool removeView(int nIndex, QString* pWhy = nullptr);                 // 20261019 ZJH 主视图拒；是谁的运行视图就改指主视图
     bool setViewSize(const QSize& sz);                                    // 20261019 ZJH 钳进合法范围；控件夹进新尺寸
     bool setViewBackground(const QString& strColor, QString* pWhy = nullptr);   // 20261019 ZJH #rrggbb 或空（跟主题）；格式不对拒（pWhy 说怎么写）
-    bool setRunView(Role role, const QString& strViewId);                 // 20261019 ZJH 视图不存在拒
+    bool setRunView(Role role, const QString& strViewId, QString* pWhy = nullptr);   // 20261019 ZJH 视图不存在拒；Q14d：该角色不能访问的拒（R10）
+    // 20261019 ZJH Q14d（R1 / R10）：当前视图对某角色的访问权限；是该角色的运行视图时不能设成「不能访问」（拒并说原因）
+    bool setViewAccess(Role role, UiAccess eAccess, QString* pWhy = nullptr);
     bool restoreFactory();                                                // 20261019 ZJH 当前视图换成出厂（按方案类型）：一步撤销
 
     // ---- 网格（不进撤销，计改动）----

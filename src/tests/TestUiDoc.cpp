@@ -92,11 +92,12 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 25);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 27);   // 20261019 ZJH Q14d 再加对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
-    CHECK(uiCategories() == QVector<UiCategory>{UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style});
+    CHECK(uiCategories() == QVector<UiCategory>{UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::ViewSelect, UiCategory::Style});   // 20261019 ZJH Q14d：视图选择在交互之后
+    CHECK(uiCategoryTitle(UiCategory::ViewSelect) == QStringLiteral("视图选择"));
     CHECK(uiCategoryTitle(UiCategory::Panels) == QStringLiteral("运行面板"));
     CHECK(uiCategoryTitle(UiCategory::System) == QStringLiteral("系统"));
     CHECK(uiKindTitle(QLatin1String(PanelId::kIndicator)) == QStringLiteral("正常 / 异常"));   // 20261019 ZJH MERLIC 的叫法
@@ -326,6 +327,212 @@ TEST_CASE("Q14c UiCatalog: param spin, check and combo specs; label and indicato
     CHECK(uiWidgetTitle(QStringLiteral("label"), {{QStringLiteral("text"), QStringLiteral("标签")}, {QStringLiteral("expose"), QStringLiteral("分数")}}) == QStringLiteral("标签 · 分数"));
     CHECK(uiWidgetTitle(QLatin1String(PanelId::kIndicator), {{QStringLiteral("label"), QStringLiteral("好坏")}, {QStringLiteral("expose"), QStringLiteral("合格")}}) == QStringLiteral("正常 / 异常 · 好坏"));
     CHECK(uiWidgetTitle(QLatin1String(PanelId::kIndicator), {{QStringLiteral("station"), QStringLiteral("S1")}, {QStringLiteral("expose"), QStringLiteral("合格")}}) == QStringLiteral("正常 / 异常 · 合格"));
+}
+
+TEST_CASE("Q14d UiCatalog: dialog button and tab view specs; View and ViewList props are normalized") {
+    const UiKindSpec* pDlg = uiKindSpec(QStringLiteral("dialogButton"));
+    REQUIRE(pDlg);
+    CHECK(pDlg->eCategory == UiCategory::ViewSelect);
+    CHECK(pDlg->szDefault == QSize(150, 50));
+    CHECK(pDlg->szMin == QSize(20, 20));
+    CHECK_FALSE(pDlg->bSingleton);
+    CHECK_FALSE(pDlg->bData);
+    const QVariantMap mapDlg = uiDefaultProps(QStringLiteral("dialogButton"));
+    CHECK(mapDlg.value(QStringLiteral("text")).toString() == QStringLiteral("对话框"));
+    CHECK(mapDlg.value(QStringLiteral("target")).toString().isEmpty());   // 20261019 ZJH 空 = 关闭本对话框
+    CHECK(mapDlg.value(QStringLiteral("modal")).toBool() == true);
+    CHECK(mapDlg.value(QStringLiteral("fontPt")).toInt() == 14);
+    const UiPropSpec* pTarget = uiPropSpec(QStringLiteral("dialogButton"), QStringLiteral("target"));
+    REQUIRE(pTarget);
+    CHECK(pTarget->eType == UiPropType::View);
+    CHECK(uiNormalizeProp(*pTarget, QStringLiteral("view2")).toString() == QStringLiteral("view2"));
+    CHECK(uiNormalizeProp(*pTarget, 3).toString().isEmpty());
+    CHECK(uiWidgetTitle(QStringLiteral("dialogButton"), mapDlg) == QStringLiteral("对话框按钮 · 对话框"));
+    const UiKindSpec* pTab = uiKindSpec(QStringLiteral("tabView"));
+    REQUIRE(pTab);
+    CHECK(pTab->eCategory == UiCategory::ViewSelect);
+    CHECK(pTab->szDefault == QSize(600, 400));
+    CHECK(pTab->szMin == QSize(60, 20));
+    const QVariantMap mapTab = uiDefaultProps(QStringLiteral("tabView"));
+    CHECK(mapTab.value(QStringLiteral("views")).toStringList().isEmpty());
+    CHECK(mapTab.value(QStringLiteral("fontPt")).toInt() == 12);
+    CHECK(mapTab.value(QStringLiteral("activeColor")).toString().isEmpty());
+    const UiPropSpec* pViews = uiPropSpec(QStringLiteral("tabView"), QStringLiteral("views"));
+    REQUIRE(pViews);
+    CHECK(pViews->eType == UiPropType::ViewList);
+    // 20261019 ZJH 收拾：JSON 读回来是 QVariantList；去空白、去空、去重、丢非字符串，先后不动
+    const QVariant vRaw = QVariantList{QStringLiteral(" view2 "), QString(), 7, QStringLiteral("view3"), QStringLiteral("view2")};
+    CHECK(uiNormalizeProp(*pViews, vRaw).toStringList() == QStringList({QStringLiteral("view2"), QStringLiteral("view3")}));
+    CHECK(uiNormalizeProp(*pViews, QStringLiteral("view2")).toStringList().isEmpty());   // 20261019 ZJH 不是列表：缺省
+    // 20261019 ZJH 文档往返：视图清单写成 JSON 数组、读回来照样
+    UiDoc doc;
+    UiView v = doc.vecViews.first();
+    QVariantMap mapT = uiDefaultProps(QStringLiteral("tabView"));
+    mapT.insert(QStringLiteral("views"), QStringList({QStringLiteral("view2"), QStringLiteral("view1")}));
+    v.vecWidgets = {UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 0, 600, 400), mapT}};
+    doc.vecViews[0] = v;
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(doc.toJson(), &strErr);
+    INFO(strErr.toStdString());
+    REQUIRE(back.vecViews.size() == doc.vecViews.size());
+    const UiWidget* pW = back.vecViews.first().find(QStringLiteral("tabView#1"));
+    REQUIRE(pW);
+    CHECK(pW->mapProps.value(QStringLiteral("views")).toStringList() == QStringList({QStringLiteral("view2"), QStringLiteral("view1")}));
+}
+
+TEST_CASE("Q14d UiDoc: view access per role round-trips, defaults to write, repairs bad keys and a run view its role cannot access") {
+    UiDoc doc = UiDoc::factoryDoc(false);   // 20261019 ZJH view1（操作员）、view2（工程师、管理员）
+    for (const UiView& v : doc.vecViews) {
+        for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) CHECK(v.access(r) == UiAccess::Write);   // 20261019 ZJH 缺省读写
+    }
+    doc.vecViews[1].arrAccess = {UiAccess::None, UiAccess::Read, UiAccess::Write};
+    const QJsonObject js = doc.toJson();
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(js, &strErr);
+    CHECK(strErr.isEmpty());
+    CHECK(back == doc);
+    CHECK(back.vecViews[1].access(Role::Operator) == UiAccess::None);
+    CHECK(back.vecViews[1].access(Role::Engineer) == UiAccess::Read);
+    CHECK(js.value(QStringLiteral("views")).toArray().at(1).toObject().value(QStringLiteral("access")).toObject().value(QStringLiteral("operator")).toString() == QStringLiteral("none"));
+    // 20261019 ZJH 老文件（没有 access 键）：都读写、不说
+    QJsonObject jsOld = js;
+    QJsonArray arrViews = jsOld.value(QStringLiteral("views")).toArray();
+    QJsonObject ov = arrViews.at(1).toObject();
+    ov.remove(QStringLiteral("access"));
+    arrViews[1] = ov;
+    jsOld.insert(QStringLiteral("views"), arrViews);
+    const UiDoc old = UiDoc::fromJson(jsOld, &strErr);
+    CHECK(strErr.isEmpty());
+    CHECK(old.vecViews[1].access(Role::Operator) == UiAccess::Write);
+    // 20261019 ZJH 认不出的键：读写 + 说明
+    QJsonObject oAcc = ov;
+    oAcc.insert(QStringLiteral("access"), QJsonObject{{QStringLiteral("operator"), QStringLiteral("maybe")}});
+    arrViews[1] = oAcc;
+    jsOld.insert(QStringLiteral("views"), arrViews);
+    const UiDoc bad = UiDoc::fromJson(jsOld, &strErr);
+    CHECK(bad.vecViews[1].access(Role::Operator) == UiAccess::Write);
+    CHECK(strErr.contains(QStringLiteral("认不出")));
+    // 20261019 ZJH 运行视图对自己不能访问（手改文件）：改成读写 + 说明
+    UiDoc lock = UiDoc::factoryDoc(false);
+    lock.vecViews[0].arrAccess[0] = UiAccess::None;   // 20261019 ZJH 操作员的运行视图 view1
+    const UiDoc fixed = UiDoc::fromJson(lock.toJson(), &strErr);
+    CHECK(fixed.vecViews[0].access(Role::Operator) == UiAccess::Write);
+    CHECK(strErr.contains(QStringLiteral("运行视图")));
+    CHECK(uiAccessKey(UiAccess::Read) == QStringLiteral("read"));
+    UiAccess a = UiAccess::None;
+    CHECK(uiAccessFromKey(QStringLiteral("write"), &a));
+    CHECK(a == UiAccess::Write);
+    CHECK_FALSE(uiAccessFromKey(QStringLiteral("Write"), &a));
+    CHECK(uiAccessTitle(UiAccess::None) == QStringLiteral("不能访问"));
+}
+
+TEST_CASE("Q14d UiDoc: tab pages skip missing, duplicate, own and inaccessible views; dialog buttons know close, missing, no access and open") {
+    UiDoc doc = UiDoc::factoryDoc(false);   // 20261019 ZJH view1、view2
+    UiView v3;
+    v3.strId = QStringLiteral("view3");
+    v3.strName = QStringLiteral("阈值");
+    v3.arrAccess = {UiAccess::None, UiAccess::Read, UiAccess::Write};
+    doc.vecViews << v3;
+    const QStringList lstSel{QStringLiteral("view3"), QStringLiteral("nope"), QStringLiteral("view1"), QStringLiteral("view3"), QStringLiteral("view2")};
+    CHECK(uiTabViews(doc, lstSel, Role::Admin, QStringLiteral("view1")) == QStringList({QStringLiteral("view3"), QStringLiteral("view2")}));
+    CHECK(uiTabViews(doc, lstSel, Role::Operator, QStringLiteral("view1")) == QStringList({QStringLiteral("view2")}));   // 20261019 ZJH 操作员看不到 view3
+    CHECK(uiTabViews(doc, lstSel, Role::Engineer, QString()) == QStringList({QStringLiteral("view3"), QStringLiteral("view1"), QStringLiteral("view2")}));
+    CHECK(uiViewAccess(doc, QStringLiteral("nope"), Role::Admin) == UiAccess::None);
+    CHECK(uiViewAccess(doc, QStringLiteral("view3"), Role::Engineer) == UiAccess::Read);
+
+    UiDialogTarget t = uiDialogTargetOf(doc, QString(), Role::Admin, true);
+    CHECK(t.bClose);
+    CHECK(t.bEnabled);
+    CHECK(t.strTip == QStringLiteral("关闭这个对话框"));
+    t = uiDialogTargetOf(doc, QStringLiteral("  "), Role::Admin, false);
+    CHECK(t.bClose);
+    CHECK_FALSE(t.bEnabled);
+    CHECK(t.strTip == QStringLiteral("这个按钮关闭它所在的对话框：放在主画面里不起作用"));
+    t = uiDialogTargetOf(doc, QStringLiteral("nope"), Role::Admin, false);
+    CHECK_FALSE(t.bEnabled);
+    CHECK_FALSE(t.bClose);
+    CHECK(t.strTip == QStringLiteral("找不到视图「nope」"));
+    t = uiDialogTargetOf(doc, QStringLiteral("view3"), Role::Operator, false);
+    CHECK_FALSE(t.bEnabled);
+    CHECK(t.strTip == QStringLiteral("没有权限打开「阈值」"));
+    t = uiDialogTargetOf(doc, QStringLiteral(" view3 "), Role::Engineer, true);   // 20261019 ZJH 只读也能开（看）
+    CHECK(t.bEnabled);
+    CHECK(t.strViewId == QStringLiteral("view3"));
+    CHECK(t.strTip == QStringLiteral("打开「阈值」"));
+}
+
+TEST_CASE("Q14d UiDoc review: view ids with key separators get new ids; non-object or non-text access is noted; the fallback run view is made accessible") {
+    QString strErr;
+    for (const char* sz : {"a|b", "a/b", "a#1", "dlg:x"}) {   // 20261019 ZJH 运行画面的实例键按 | / # : 切（评审 A-M4）
+        INFO(std::string(sz));
+        UiDoc d = UiDoc::factoryDoc(false);
+        d.vecViews[1].strId = QString::fromLatin1(sz);
+        d.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+        const UiDoc back = UiDoc::fromJson(d.toJson(), &strErr);
+        CHECK(back.vecViews[1].strId == QStringLiteral("view2"));
+        CHECK(strErr.contains(QString::fromLatin1(sz)));
+    }
+    QJsonObject js = UiDoc::factoryDoc(false).toJson();
+    QJsonArray arr = js.value(QStringLiteral("views")).toArray();
+    QJsonObject ov = arr.at(1).toObject();
+    ov.insert(QStringLiteral("access"), QStringLiteral("none"));   // 20261019 ZJH 不是对象
+    arr[1] = ov;
+    js.insert(QStringLiteral("views"), arr);
+    UiDoc d2 = UiDoc::fromJson(js, &strErr);
+    CHECK(d2.vecViews[1].access(Role::Operator) == UiAccess::Write);
+    CHECK(strErr.contains(QStringLiteral("不是对象")));
+    ov.insert(QStringLiteral("access"), QJsonObject{{QStringLiteral("engineer"), 3}});   // 20261019 ZJH 值不是文字
+    arr[1] = ov;
+    js.insert(QStringLiteral("views"), arr);
+    d2 = UiDoc::fromJson(js, &strErr);
+    CHECK(d2.vecViews[1].access(Role::Engineer) == UiAccess::Write);
+    CHECK(strErr.contains(QStringLiteral("认不出")));
+    // 20261019 ZJH 运行视图指向不存在的视图、退回的主视图对该角色又不能访问：主视图改成读写
+    UiDoc lock = UiDoc::factoryDoc(false);
+    lock.vecViews[0].arrAccess[1] = UiAccess::None;   // 20261019 ZJH 工程师不能访问主视图
+    lock.arrRunViews[1] = QStringLiteral("gone");
+    const UiDoc fixed = UiDoc::fromJson(lock.toJson(), &strErr);
+    CHECK(fixed.runViewId(Role::Engineer) == QStringLiteral("view1"));
+    CHECK(fixed.vecViews[0].access(Role::Engineer) == UiAccess::Write);
+    CHECK(uiAccessTitle(UiAccess::Read) == QStringLiteral("只读"));
+    CHECK(uiAccessTitle(UiAccess::Write) == QStringLiteral("读写"));
+}
+
+TEST_CASE("Q14d UiDoc review: hints for built-in panels in a view opened as a dialog or tab page, or read-only for a role") {
+    UiDoc h;
+    UiView a;
+    a.strId = QStringLiteral("view1");
+    a.strName = QStringLiteral("主");
+    a.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 200, 40), uiDefaultProps(QStringLiteral("label"))};
+    UiView b;
+    b.strId = QStringLiteral("view2");
+    b.strName = QStringLiteral("详情");
+    b.vecWidgets << UiWidget{QStringLiteral("verdict"), QStringLiteral("verdict"), QRect(0, 0, 300, 200), {}};
+    h.vecViews = {a, b};
+    CHECK(uiViewHints(h, QStringLiteral("view2")).isEmpty());   // 20261019 ZJH 有内建面板，但没人引用、没有只读
+    CHECK(uiViewHints(h, QStringLiteral("view1")).isEmpty());   // 20261019 ZJH 没有内建面板
+    h.vecViews[0].arrAccess[0] = UiAccess::Read;
+    CHECK(uiViewHints(h, QStringLiteral("view1")).isEmpty());   // 20261019 ZJH 只读但没有内建面板：也不说
+    h.vecViews[0].arrAccess[0] = UiAccess::Write;
+    CHECK(uiViewHints(h, QStringLiteral("nope")).isEmpty());
+    QVariantMap mBtn = uiDefaultProps(QStringLiteral("dialogButton"));
+    mBtn.insert(QStringLiteral("target"), QStringLiteral(" view2 "));
+    h.vecViews[0].vecWidgets << UiWidget{QStringLiteral("dialogButton#1"), QStringLiteral("dialogButton"), QRect(0, 100, 150, 50), mBtn};
+    QStringList lst = uiViewHints(h, QStringLiteral("view2"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first() == QStringLiteral("「详情」在对话框 / 选项卡里打开时不显示内建面板（判定块）：内建面板只在主窗口"));
+    h.vecViews[1].arrAccess[0] = UiAccess::Read;   // 20261019 ZJH 操作员只读
+    lst = uiViewHints(h, QStringLiteral("view2"));
+    REQUIRE(lst.size() == 2);
+    CHECK(lst.at(1) == QStringLiteral("内建面板（判定块）不受只读限制：它们的改动入口按角色权限把关"));
+    h.vecViews[0].vecWidgets.removeLast();   // 20261019 ZJH 去掉对话框按钮
+    h.vecViews[1].arrAccess[0] = UiAccess::Write;
+    QVariantMap mTab = uiDefaultProps(QStringLiteral("tabView"));
+    mTab.insert(QStringLiteral("views"), QStringList{QStringLiteral("view2")});
+    h.vecViews[1].vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(300, 0, 600, 400), mTab};
+    CHECK(uiViewHints(h, QStringLiteral("view2")).isEmpty());   // 20261019 ZJH 自己的选项卡放自己：不展开、不算
+    h.vecViews[0].vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 100, 600, 400), mTab};
+    CHECK(uiViewHints(h, QStringLiteral("view2")).size() == 1);   // 20261019 ZJH 别的视图的选项卡放它
 }
 
 TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)") {
