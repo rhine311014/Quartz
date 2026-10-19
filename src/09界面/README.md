@@ -25,7 +25,9 @@
 | `StationGrid.h/.cpp` | 按 `gridShape` 把 N 个 `StationTile` 排进 `QGridLayout`；`setStations`/`showRecord`/`setVerdict`/`setPartNo`/`setSelected`/`setFrozen`/`clearStation`/`setZoomed`（双击放大只显示选中格，其余 `setVisible(false)` 不 delete）/`view(name)`；`tileClicked`/`tileDoubleClicked`/`overflow` 转发信号，本类不认识 `Solution`/引擎，只管格子怎么摆 | U1-c Task 2 |
 | `FreePlacer.h/.cpp` | 生产态自由摆放（Q14a R13）：按运行视图的设计矩形逐个 setGeometry、按先后 raise；自己在中央区上装事件过滤器，改尺寸时按比例重算；调机态 `clear()` 放手（网格接手） | Q14a |
 | `DesignWidgets.h/.cpp` | 标签 `LabelWidget` / 矩形 `RectWidget`（Q14a 新加的两种样式控件）：运行画面与设计页预览同一个类，属性键同 `UiCatalog`，颜色空 = 跟主题 | Q14a |
+| `SystemWidgets.h/.cpp` | 产线控制控件（Q14b，ADR 0034）：执行控制 `RunControlWidget`（两颗自画圆按钮：单次 / 连续——连续那颗启动 / 停止 / 复位）、执行状态 `LineStateWidget`（圆角字块，运行 / 停止两套可配，出错 / 停机 / 忙用主题色）、接管开关 `TakeOverWidget`（拨动开关 + 锁）；只管画与发信号，状态由 `LineStateView` 的 `lineWidgetStateOf` 算好交进来（与顶栏同一份规则）；设计页预览同一个类、画示意状态 | Q14b |
 | `RunWindow.h/.cpp`（Q14a 接线） | `setUiDoc`（先随方案类型换套）/ `applyRoleView`（按角色挑运行视图上屏）/ 实例按「视图/控件」缓存 / `openUiDesigner`（调机态第 4 号子页）/ `closeUiDesigner` / `reloadUiDoc`（换型先关后读）/ 关窗先存 | Q14a |
+| `RunWindow.h/.cpp`（Q14b 接线） | `refreshLineWidgets` / `refreshLineWidgetsFrom`（`refreshLineState` 用同一份事实、摆完、体检忙闲变了、接体检页、摘掉运行时把产线状态交给系统控件与动态按钮）/ `onRunControlClicked`（核看到的命令再启停）/ `requestSingleRun` · `requestTakeOver` · `requestRelease`（从运行态菜单抽出来与控件共用）/ 绑定按钮「金标巡检」`onBoundGoldenPatrol`（生产中只巡安全的工位：`patrolBlockOf` 缓存体检控制器 `productionPatrolEntry` 的判断）/ 看板被拒撤回 / 确认报警先过「确认报警」能力闸；控件与按钮的信号一律排队连接 | Q14b |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyPanel.h/.cpp` | 属性面板（从 S1-b 悬浮属性抽屉抽取）：`setReadOnly(true)` 后只显示不可编辑，运行画面右栏「参数」页签用只读模式，U1-b 流程编辑器复用可编辑模式 | 已落地（U1-a Task 3） |
 | `RailBar.h/.cpp` | 工位节点栏，最小宽 140；颜色跟主题令牌，`Theme::changed` 时重画；09-30 P2：节点行激活（双击 / 回车）发 `nodeActivated`，运行画面据此直接开模板设置（`RunWindow::requestNodeSetup`） | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`）；U1-a Task 4 主题接线 |

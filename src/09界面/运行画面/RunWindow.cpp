@@ -28,6 +28,7 @@
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
 #include "DesignWidgets.h"   // 20261019 ZJH Q14a：标签 / 矩形两种样式控件
+#include "SystemWidgets.h"   // 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关
 #include "FreePlacer.h"      // 20261019 ZJH Q14a：生产态自由摆放
 #include "UiCatalog.h"       // 20261019 ZJH Q14a：种类规格（单例 = 内建面板）
 #include "UiDesignerPage.h"  // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
@@ -576,6 +577,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 
 void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换型 / 重铺 → 现场改模板收起
+    m_strLastPatrol.clear();   // 20261019 ZJH Q14b 评审 A-M1：上一次巡检的结论是旧方案的工位，不留在按钮悬停里
+    m_mapPatrolBlock.clear();  // 20261019 ZJH Q14b 评审 A-S1：工位表变了，巡不巡得了重算
     // 20260925 ZJH A8：离线名单里**不在新方案里**的相机删掉——它们不会再发恢复事件，留着顶栏就永远红；
     // 仍在新方案里的保留：换型不等于相机恢复了，它的新监视者还会接着报
     for (auto it = m_mapCamOffline.begin(); it != m_mapCamOffline.end();) {
@@ -1418,6 +1421,10 @@ void RunWindow::setPrecisionPage(PrecisionCheckPage* pPage) {
     pPage->setParent(m_pPanelHost);
     pPage->hide();
     connect(pPage, &PrecisionCheckPage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });   // 提示也进底栏
+    // 20261019 ZJH Q14b（设计 R6）：体检忙闲变了（巡检开跑 / 跑完）→ 绑定按钮「金标巡检」换字、可点
+    if (PrecisionPageController* pCtl = pPage->controller()) connect(pCtl, &PrecisionPageController::busyChanged, this, &RunWindow::refreshLineWidgets, Qt::UniqueConnection);
+    m_mapPatrolBlock.clear();   // 20261019 ZJH Q14b 评审 A-S1：换了体检页，巡不巡得了重算
+    refreshLineWidgets();       // 20261019 ZJH Q14b 评审 A-M6：接上体检页当场刷（不等下一次刷新才不说「没接上精度体检」）
     if (m_pTopBar) connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage, Qt::UniqueConnection);
     wirePrecisionEntry();
     refreshPrecisionEntry();
@@ -1483,6 +1490,13 @@ void RunWindow::onGoldenPatrolRequested(QString strStation) {
     if (!pCtl) {
         if (pDash) pDash->showGoldenResult(strStation, tr("没接上精度体检"), false);
         return;
+    }
+    // 20261019 ZJH Q14b 评审 A-M5：体检在跑别的（画面里的绑定巡检按钮发起的、页面上的单步）——看板不知道，按钮还亮着；
+    // 不交给控制器（被拒的那句会按 NG 色记成这个装配工位的上一次结论），底栏说一句就好
+    if (pCtl->busy()) {
+        if (pDash) pDash->cancelGoldenRequest(strStation);   // 20261019 ZJH 看板撤回「巡检中」、结论回到点之前（它点的时候已经置成巡检中了）
+        m_pFooter->showHint(tr("精度体检在跑别的：等它做完再巡检"), 5000);   // 20261019 ZJH 底栏说为什么
+        return;   // 20261019 ZJH 不巡、不记结论
     }
     QString strErr;
     // 20261012 ZJH 结论回看板（不跳页）、按工位交回（评审 B-M9）；控制器在跑别的体检时直接说
@@ -1787,8 +1801,10 @@ void RunWindow::applyPanels() {
         vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 要摆的部件与它的设计矩形
     }
     m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
+    m_mapPatrolBlock.clear();   // 20261019 ZJH Q14b 评审 A-S1：回生产态（调机里可能改了触发方式 / 相机）——巡不巡得了重算
     // 20261019 ZJH 上屏的实例补喂各工位最近一件（藏着时不喂，见 feedBound——评审 A-M12；新建的实例也靠这一下拿到最近一件）
     for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
+    refreshLineWidgets();   // 20261019 ZJH Q14b（设计 R8）：新建 / 换上屏的系统控件与动态按钮先按此刻的产线状态配一次
 }
 
 void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed) {
@@ -1851,8 +1867,10 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kButton)) {
         auto* pPanel = new ButtonPanel(m_pPanelHost);   // 20261019 ZJH 按钮
-        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键 action / label
-        connect(pPanel, &ButtonPanel::actionRequested, this, &RunWindow::onBoundAction);
+        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键 action / label / station（Q14b：金标巡检的工位）
+        // 20261019 ZJH Q14b：排队连接——动作里可能开登录框 / 弹框（嵌套事件循环），其间换人、换型会删掉这颗按钮；
+        // 排到事件循环里再做，按钮自己的 clicked 已经返回，删了也不会回到已删的部件里
+        connect(pPanel, &ButtonPanel::actionRequested, this, &RunWindow::onBoundAction, Qt::QueuedConnection);
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kView)) {
         // 20260915 ZJH 单工位画面 = 一个 StationTile（与网格里那一格同款），绑死一个工位；喂法同独立弹窗
@@ -1871,6 +1889,23 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
         auto* pRect = new RectWidget(m_pPanelHost);   // 20261019 ZJH 矩形
         pRect->configure(wd.mapProps);   // 20261019 ZJH 按属性配
         w = pRect;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("runControl")) {   // 20261019 ZJH Q14b：执行控制
+        auto* pRun = new RunControlWidget(m_pPanelHost);   // 20261019 ZJH 两颗圆按钮
+        pRun->configure(wd.mapProps);   // 20261019 ZJH 排列 / 显示运行一次 / 背景色
+        // 20261019 ZJH 排队连接（同按钮：命令没做成会弹框，弹框期间这颗控件可能被删）
+        // 20261019 ZJH 启动 / 停止 / 复位（同顶栏）；评审 A-I1：先核点的那一刻看到的命令与此刻一致
+        connect(pRun, &RunControlWidget::runClicked, this, &RunWindow::onRunControlClicked, Qt::QueuedConnection);
+        connect(pRun, &RunControlWidget::singleClicked, this, &RunWindow::requestSingleRun, Qt::QueuedConnection);   // 20261019 ZJH 运行一次（同运行态菜单）
+        w = pRun;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("lineState")) {   // 20261019 ZJH Q14b：执行状态
+        auto* pState = new LineStateWidget(m_pPanelHost);   // 20261019 ZJH 圆角字块
+        pState->configure(wd.mapProps);   // 20261019 ZJH 两套字与底色、字体、对齐
+        w = pState;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("takeOver")) {   // 20261019 ZJH Q14b：接管开关
+        auto* pTake = new TakeOverWidget(m_pPanelHost);   // 20261019 ZJH 拨动开关
+        pTake->configure(wd.mapProps);   // 20261019 ZJH 开 / 关底色、句柄色
+        connect(pTake, &TakeOverWidget::toggleRequested, this, &RunWindow::onTakeOverToggled, Qt::QueuedConnection);   // 20261019 ZJH 接管要过能力闸（可能开登录框）
+        w = pTake;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
     w->hide();
@@ -1903,16 +1938,109 @@ void RunWindow::dropBoundWidgets() {
     m_mapBoundStation.clear();
 }
 
-void RunWindow::onBoundAction(const QString& strActionKey) {
+// 20261019 ZJH 绑定按钮的动作落地（Q14b：带上巡检工位；按钮经排队连接进来）
+void RunWindow::onBoundAction(const QString& strActionKey, const QString& strStation) {
     BoundAction action;
     if (!actionFromKey(strActionKey, &action)) return;
     switch (action) {
     case BoundAction::ToggleRun: onToggleRun(); break;
     case BoundAction::NextFrame: onNextFrame(); break;
     case BoundAction::AckAlarms:
+        // 20261019 ZJH Q14b（设计 R7）：确认报警先过能力闸——三种角色现在都有、等于不拦；角色表以后可配时不用再改这里
+        if (!PermGuard::instance().require(Capability::AckAlarm)) {
+            m_pFooter->showHint(tr("当前用户不能确认报警：换一个有「确认报警」权限的用户登录"), 4000);   // 20261019 ZJH 登录框里取消了 / 登的人也没有
+            break;   // 20261019 ZJH 不确认
+        }
         if (m_pAlarmCenter) m_pFooter->showHint(tr("已确认 %1 条报警").arg(m_pAlarmCenter->ackAll()), 3000);
-        break;
+        break;   // 20261019 ZJH 确认完了
+    case BoundAction::GoldenPatrol: onBoundGoldenPatrol(strStation); break;   // 20261019 ZJH Q14b（设计 R6）：金标巡检
     }
+}
+
+// 20261019 ZJH Q14b：系统控件此刻要的状态（见头文件）
+LineWidgetState RunWindow::lineWidgetState() const {
+    if (!m_pLine) return lineWidgetStateWithoutLine();   // 20261019 ZJH 没给运行时（无头 / 测试宿主）：全灰、说清楚
+    return lineWidgetStateOf(lineViewInput());   // 20261019 ZJH 与顶栏同一份事实、同一份规则
+}
+
+// 20261019 ZJH Q14b 评审 A-S1：这颗巡检按钮的工位在生产中巡不巡得了（见头文件）
+QString RunWindow::patrolBlockOf(const QString& strStation) {
+    const auto it = m_mapPatrolBlock.constFind(strStation);   // 20261019 ZJH 先看缓存
+    if (it != m_mapPatrolBlock.constEnd()) return it.value();  // 20261019 ZJH 算过：直接用
+    QString strWhy;   // 20261019 ZJH 巡不了的原因（空 = 能巡）
+    if (PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr) pCtl->productionPatrolEntry(strStation, &strWhy);   // 20261019 ZJH 现取工位表判
+    m_mapPatrolBlock.insert(strStation, strWhy);   // 20261019 ZJH 记下（方案重铺 / 摆面板 / 接体检页时清）
+    return strWhy;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14b：一颗金标巡检按钮此刻的样子（见头文件）
+ActionButtonState RunWindow::patrolButtonStateFor(const QString& strStation) {
+    const PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr;   // 20261019 ZJH 体检控制器（组合根建的体检页里）
+    const QString strBlock = pCtl ? patrolBlockOf(strStation) : QString();   // 20261019 ZJH 这颗按钮的工位巡不巡得了（没接体检页时不问）
+    // 20261019 ZJH 纯判据（用例直接核）
+    return patrolButtonOf(pCtl != nullptr, pCtl && pCtl->patrolRunning(), pCtl && pCtl->busy(), strBlock, lineRunning(), m_strLastPatrol);
+}
+
+// 20261019 ZJH Q14b：把产线此刻的状态交给系统控件与动态按钮（见头文件）
+void RunWindow::refreshLineWidgets() {
+    if (m_mapBound.isEmpty()) return;   // 20261019 ZJH 没有实例（1 秒心跳也会来）：不算
+    refreshLineWidgetsFrom(lineWidgetState());   // 20261019 ZJH 此刻的状态
+}
+
+// 20261019 ZJH Q14b 评审 A-M3：拿算好的状态刷（见头文件）
+void RunWindow::refreshLineWidgetsFrom(const LineWidgetState& stLine) {
+    for (QWidget* w : m_mapBound) {   // 20261019 ZJH 每个实例（别的视图里藏着的也配：换上屏时就是对的；一样的控件自己不重画）
+        if (auto* pRun = qobject_cast<RunControlWidget*>(w)) { pRun->setLineState(stLine); continue; }        // 20261019 ZJH 执行控制
+        if (auto* pState = qobject_cast<LineStateWidget*>(w)) { pState->setLineState(stLine); continue; }     // 20261019 ZJH 执行状态
+        if (auto* pTake = qobject_cast<TakeOverWidget*>(w)) { pTake->setLineState(stLine); continue; }        // 20261019 ZJH 接管开关
+        auto* pBtn = qobject_cast<ButtonPanel*>(w);   // 20261019 ZJH 按钮：只有启停与金标巡检是动态的
+        BoundAction a = BoundAction::NextFrame;   // 20261019 ZJH 按钮的动作（先给一个不动态的值：认出来才用它）
+        if (!pBtn || !actionFromKey(pBtn->actionKey(), &a)) continue;   // 20261019 ZJH 不是按钮 / 动作认不出（保持灰）
+        // 20261019 ZJH 启停（R5）：字与可点同顶栏按钮（启动 / 停止 / 复位）
+        if (a == BoundAction::ToggleRun) pBtn->setActionState(ActionButtonState{stLine.bRunEnabled, stLine.strRunText, stLine.strRunTip, false});
+        else if (a == BoundAction::GoldenPatrol) pBtn->setActionState(patrolButtonStateFor(pBtn->station()));   // 20261019 ZJH 金标巡检（R6；逐颗按它的工位，评审 A-S1）
+    }
+}
+
+// 20261019 ZJH Q14b：绑定按钮「金标巡检」（见头文件）
+void RunWindow::onBoundGoldenPatrol(const QString& strStation) {
+    PrecisionPageController* pCtl = m_pPrecisionPage ? m_pPrecisionPage->controller() : nullptr;   // 20261019 ZJH 体检控制器
+    if (!pCtl) {   // 20261019 ZJH 没接上精度体检（无头、测试宿主；按钮本来就灰）
+        m_pFooter->showHint(tr("没接上精度体检"), 4000);   // 20261019 ZJH 底栏说一句
+        return;   // 20261019 ZJH 什么都不做
+    }
+    if (pCtl->patrolRunning()) {   // 20261019 ZJH 巡检中再点 = 中止（同装配看板「中止巡检」）
+        pCtl->abortPatrol();   // 20261019 ZJH 中止（作业线程收尾后照常交回结论：「已中止」；按钮在体检控制器 busyChanged 时换回）
+        // 20261019 ZJH 评审 A-M1：中止只是请求——作业可能还在走位回起点，结论回来才算停了；这里说「正在中止」
+        m_pFooter->showHint(tr("正在中止金标巡检…"), 4000);
+        return;   // 20261019 ZJH 中止完了
+    }
+    if (!lineRunning()) {   // 20261019 ZJH 线没在跑：巡检要拍照（同装配看板；按钮本来就灰，点下去之后状态变了再拦一次）
+        m_pFooter->showHint(tr("产线在跑时才能金标巡检"), 4000);   // 20261019 ZJH 底栏说为什么
+        return;   // 20261019 ZJH 不巡
+    }
+    // 20261019 ZJH 巡哪个、巡不巡得了：现取工位表（评审 B-D1：不读体检页刷过的表）；空 = 第一个能巡的；
+    // 评审 A-S1：带停线提醒的检测工位（IO / 软触发 / 硬触发同步、共用相机）在跑时巡会吞掉或串掉生产帧——不巡，底栏写那句提醒
+    QString strWhy;   // 20261019 ZJH 巡不了的原因
+    const QString strTarget = pCtl->productionPatrolEntry(strStation, &strWhy).strName;   // 20261019 ZJH 实际巡的工位（空 = 巡不了）
+    if (strTarget.isEmpty()) {   // 20261019 ZJH 巡不了（按钮本来就灰；点下去之后方案变了再拦一次）
+        m_pFooter->showHint(strWhy, 6000);   // 20261019 ZJH 底栏说为什么
+        return;   // 20261019 ZJH 不巡
+    }
+    const QPointer<RunWindow> pSelf(this);   // 20261019 ZJH 结论晚到（作业线程跑完回界面线程）：窗口可能已经关了
+    QString strErr;   // 20261019 ZJH 开不了跑的原因（体检在跑别的、工位没有金样……）
+    // 20261019 ZJH 开跑：结论在作业线程跑完后回界面线程交给下面的回调（第二个参数是通过与否，结论字里已写）
+    const bool bStarted = pCtl->runGoldenPatrol(strTarget, [pSelf](const QString& strText, bool) {
+        if (!pSelf) return;   // 20261019 ZJH 窗口没了
+        // 20261019 ZJH 记下（按钮悬停「上一次」）。评审 A-M1：控制器的结论原文已带工位名与「金标巡检」，直接存，不再套一层
+        pSelf->m_strLastPatrol = strText;
+        // 20261019 ZJH 结论进底栏 6 s（R6）——推迟一拍：体检控制器交回结论之后紧接着发「体检测完」（体检页把它也打到底栏），不推迟就被它盖掉
+        QTimer::singleShot(0, pSelf.data(), [pSelf] { if (pSelf) pSelf->m_pFooter->showHint(pSelf->m_strLastPatrol, 6000); });
+        // 20261019 ZJH 悬停带上这次的结论。体检控制器先发 busyChanged(false)（按钮那时已换回「金标巡检」）再交结论：「上一次」只有这一下刷得上（Q14b 变异 R20）
+        pSelf->refreshLineWidgets();
+    }, &strErr);
+    if (!bStarted) m_pFooter->showHint(strErr, 5000);   // 20261019 ZJH 开不了跑：说原因
+    // 20261019 ZJH 开跑了不用另刷（评审 B-T3）：体检控制器开跑时同步发 busyChanged(true) → refreshLineWidgets，按钮已是「中止巡检」
 }
 
 QStringList RunWindow::knownSources(const QString& strStation) const {
@@ -2347,9 +2475,15 @@ void RunWindow::setLineRuntime(vision::LineRuntime* pRuntime) {
     if (m_pLine) disconnect(m_pLine, nullptr, this, nullptr);   // 20261015 ZJH 换一个运行时：断开旧的
     m_pLine = pRuntime;                                          // 20261015 ZJH 借用
     m_pTopBar->setRunControlAvailable(m_pLine != nullptr);       // 20261015 ZJH 没给就藏启停按钮与运行态 chip
-    if (!m_pLine) return;
+    if (!m_pLine) {   // 20261019 ZJH 摘掉了运行时（或从来没给）
+        refreshLineWidgets();   // 20261019 ZJH Q14b：摘掉了运行时——系统控件与动态按钮换成「没有产线运行时」（不留着上一个运行时的样子）
+        return;   // 20261019 ZJH 不接信号
+    }
     // 20261015 ZJH 状态、忙、控制方任一变了都刷（开机、启停、换型、重装、PLC 命令、接管都发这一个信号）
     connect(m_pLine, &vision::LineRuntime::stateChanged, this, &RunWindow::refreshLineState);
+    // 20261019 ZJH Q14b 评审 A-M6：运行时被析构（没走 setLineRuntime(nullptr)，只在退出途中）——推迟一拍再刷，系统控件换成「没有产线运行时」
+    //（析构信号发出时运行时已拆了一半，不能当场问它；推迟一拍时 QPointer 已清空，lineWidgetState 走「没有运行时」）
+    connect(m_pLine, &QObject::destroyed, this, [this] { QTimer::singleShot(0, this, [this] { refreshLineWidgets(); }); });
     m_bLineWasRunning = m_pLine->running();   // 20261015 ZJH Q13a 评审 B-I2：此刻的运行态不算转变
     refreshLineState();   // 20261015 ZJH 字样按此刻的真实状态定
 }
@@ -2357,29 +2491,9 @@ void RunWindow::setLineRuntime(vision::LineRuntime* pRuntime) {
 void RunWindow::refreshLineState() {
     if (!m_pLine) return;   // 20261015 ZJH 没给运行时
     // 20261015 ZJH Q13a-T5：运行态 chip 与启停按钮按事实算（纯函数 lineViewOf，用例直接核）
-    LineViewInput in;
-    in.eState = m_pLine->state();
-    in.bBusy = m_pLine->busy();
-    in.strBusyLabel = m_pLine->busyLabel();
-    in.strBusyWhat = m_pLine->busyWhat();
-    in.bRemote = m_pLine->remoteControlled();
-    in.strRemoteBy = m_pLine->remoteSourcesText();   // 20261018 ZJH Q13e-T1：受谁控制（PLC / IO / PLC + IO）
-    in.bTakenOver = m_pLine->takenOver();
-    in.strTakenBy = m_pLine->takenOverBy();
-    in.strLastError = m_pLine->lastError();
-    in.bUnprepared = m_pLine->unprepared();   // 20261015 ZJH Q13b：配方被卸载了
-    if (m_fnLineCtlInfo) {
-        const LineControlInfo ci = m_fnLineCtlInfo();   // 20261015 ZJH 控制服务的通道与通断（1 秒心跳也会刷到）
-        in.strCtlSummary = ci.strSummary;
-        in.bCtlLinkOk = ci.bLinkOk;
-        in.strCtlLinkError = ci.strLinkError;
-        in.strCtlProblem = ci.strProblem;
-        in.strIoSummary = ci.strIoSummary;       // 20261018 ZJH Q13e-T1：IO 控制线的设备与通断
-        in.bIoLinkOk = ci.bIoLinkOk;             // 20261018 ZJH IO 控制线最近一拍读写成没成
-        in.strIoLinkError = ci.strIoLinkError;   // 20261018 ZJH 最近一次读写失败的原文（tooltip 用）
-        in.strIoProblem = ci.strIoProblem;       // 20261018 ZJH 没启用成的原因（配置坏了 / 起不来）
-    }
-    m_pTopBar->setLineView(lineViewOf(in));
+    // 20261019 ZJH Q14b：事实的收集抽成 lineViewInput()——系统控件用同一份（评审 A-M3：只收集一遍，控制服务的情况不问两次）
+    const LineViewInput in = lineViewInput();   // 20261019 ZJH 此刻的事实
+    m_pTopBar->setLineView(lineViewOf(in));     // 20261019 ZJH 顶栏
     // 20261015 ZJH Q13a 评审 B-I2：运行态转变时收拾面板——原来只在顶栏按钮的回调里做，PLC / 菜单 / 换型 / 重装发起的停与起都漏了
     //（判定块一直显示最后一件、相机「!」永久残留；PLC 启动后离线相机不挂告警）
     const bool bRunningNow = m_pLine->running();
@@ -2403,6 +2517,36 @@ void RunWindow::refreshLineState() {
         mode.setBusy(false);
         m_bAppBusyByLine = false;
     }
+    // 20261019 ZJH Q14b（设计 R8）：生产态的系统控件与动态按钮跟着刷（状态变、1 秒心跳、每次刷新都到这里）；没有实例不算（评审 A-M3）
+    if (!m_mapBound.isEmpty()) refreshLineWidgetsFrom(lineWidgetStateOf(in));
+}
+
+// 20261019 ZJH Q14b：refreshLineState 收集的那一份事实（见头文件）
+LineViewInput RunWindow::lineViewInput() const {
+    LineViewInput in;   // 20261019 ZJH 此刻的事实（缺省 = 启动中、不忙、不受控）
+    if (!m_pLine) return in;   // 20261019 ZJH 没给运行时：缺省（调用方先判，这里只兜底）
+    in.eState = m_pLine->state();   // 20261015 ZJH 产线状态
+    in.bBusy = m_pLine->busy();   // 20261015 ZJH 生命周期动作进行中
+    in.strBusyLabel = m_pLine->busyLabel();   // 20261015 ZJH 忙的短说法（停止中 / 换型中…）
+    in.strBusyWhat = m_pLine->busyWhat();   // 20261015 ZJH 忙的全文（悬停）
+    in.bRemote = m_pLine->remoteControlled();   // 20261015 ZJH 受不受控
+    in.strRemoteBy = m_pLine->remoteSourcesText();   // 20261018 ZJH Q13e-T1：受谁控制（PLC / IO / PLC + IO）
+    in.bTakenOver = m_pLine->takenOver();   // 20261015 ZJH 界面接管着没有
+    in.strTakenBy = m_pLine->takenOverBy();   // 20261015 ZJH 接管人
+    in.strLastError = m_pLine->lastError();   // 20261015 ZJH 最近一次进出错态的原因
+    in.bUnprepared = m_pLine->unprepared();   // 20261015 ZJH Q13b：配方被卸载了
+    if (m_fnLineCtlInfo) {   // 20261015 ZJH 组合根给了控制服务的情况
+        const LineControlInfo ci = m_fnLineCtlInfo();   // 20261015 ZJH 控制服务的通道与通断（1 秒心跳也会刷到）
+        in.strCtlSummary = ci.strSummary;   // 20261015 ZJH 控制块一句话
+        in.bCtlLinkOk = ci.bLinkOk;   // 20261015 ZJH 控制块最近一拍读写成没成
+        in.strCtlLinkError = ci.strLinkError;   // 20261015 ZJH 最近一次读写失败原文
+        in.strCtlProblem = ci.strProblem;   // 20261015 ZJH 配置坏了 / 起不来的原因
+        in.strIoSummary = ci.strIoSummary;       // 20261018 ZJH Q13e-T1：IO 控制线的设备与通断
+        in.bIoLinkOk = ci.bIoLinkOk;             // 20261018 ZJH IO 控制线最近一拍读写成没成
+        in.strIoLinkError = ci.strIoLinkError;   // 20261018 ZJH 最近一次读写失败的原文（tooltip 用）
+        in.strIoProblem = ci.strIoProblem;       // 20261018 ZJH 没启用成的原因（配置坏了 / 起不来）
+    }
+    return in;   // 20261019 ZJH 交回此刻的事实
 }
 
 bool RunWindow::lineRunning() const {
@@ -2472,26 +2616,11 @@ void RunWindow::onRunChipClicked() {
     QAction* pChosen = menu.exec(pChip ? pChip->mapToGlobal(QPoint(0, pChip->height())) : QCursor::pos());
     if (!pChosen || !m_pLine) return;
     if (pChosen == pTake) {
-        // 20261015 ZJH 接管要「接管产线」能力（工程师 / 管理员；操作员弹登录框提权）
-        if (!PermGuard::instance().require(Capability::TakeOverLine)) {
-            m_pFooter->showHint(tr("接管产线需要工程师或管理员登录"), 4000);
-            return;
-        }
-        QString strErr;   // 20261015 ZJH 接不了的原因
-        if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Manual, &strErr)) m_pFooter->showHint(strErr, 5000);
-        // 20261018 ZJH 接管成了：提示里写明暂停的是哪一方（PLC / IO / PLC + IO）的命令、用完交还给谁
-        else m_pFooter->showHint(tr("已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」").arg(m_pLine->remoteSourcesText()), 6000);   // 20261018 ZJH Q13e-T1
+        requestTakeOver();    // 20261019 ZJH Q14b：与接管开关同一条路（能力闸、接管、底栏说明）
     } else if (pChosen == pRelease) {
-        // 20261015 ZJH 菜单开着时可能已进了调机态（键盘快捷）：再核一次
-        if (AppMode::instance().mode() == AppMode::Mode::Setup) {
-            m_pFooter->showHint(tr("调机态里不能交还：先回生产态（进调机带出的接管会自动交还）"), 5000);
-            return;
-        }
-        m_pLine->release(vision::ReleaseReason::Manual);
-        m_pFooter->showHint(tr("已交还 %1 控制").arg(m_pLine->remoteSourcesText()), 4000);   // 20261018 ZJH Q13e-T1：控制方按来源
+        requestRelease();     // 20261019 ZJH Q14b：与接管开关同一条路（调机态里不交还）
     } else if (pChosen == pRunOnce) {   // 20261015 ZJH 选了「运行一次」
-        // 20261015 ZJH Q13d-T7：单次运行（结果到了自动回就绪；PLC 结果区、配方参数和结果页的值照常跟上）
-        submitLineCommand(vision::LineCommand::StartSingleJob);   // 20261015 ZJH 以界面身份提交单次运行命令
+        requestSingleRun();   // 20261019 ZJH Q14b：与执行控制「单次」那颗同一条路
     } else if (pChosen == pReset) {
         // 20261015 ZJH 复位不设能力闸（取舍：出错后操作员要能自己恢复；受控时照样先接管）
         submitLineCommand(vision::LineCommand::Reset);
@@ -2522,6 +2651,64 @@ void RunWindow::submitLineCommand(vision::LineCommand eCmd) {
         if (!res.bOk) QMessageBox::warning(pSelf, QStringLiteral("Quartz"), tr("产线命令没做成：%1").arg(res.strWhy));
         pSelf->refreshLineState();
     });
+}
+
+// 20261019 ZJH Q14b 评审 A-I1：执行控制「连续」那颗（见头文件）
+void RunWindow::onRunControlClicked(int nSeenCmd) {
+    if (!m_pLine) return;   // 20261019 ZJH 没给运行时（那颗本来就灰）
+    LineViewInput in;   // 20261019 ZJH 与 onToggleRun 选命令同一份规则（只看此刻的状态）
+    in.eState = m_pLine->state();   // 20261019 ZJH 此刻的产线状态
+    const vision::LineCommand eNow = lineViewOf(in).eButtonCmd;   // 20261019 ZJH 此刻按下去会发的命令
+    if (static_cast<int>(eNow) != nSeenCmd) {   // 20261019 ZJH 点下去之后状态变了（松开与执行之间、排队那一拍）：不发与人看到的相反的命令
+        m_pFooter->showHint(tr("产线状态刚变了（此刻：%1），这一下没有执行").arg(vision::lineStateText(m_pLine->state())), 5000);   // 20261019 ZJH 底栏说一句
+        return;   // 20261019 ZJH 不做
+    }
+    onToggleRun();   // 20261019 ZJH 一致：同顶栏启停（按此刻的状态选命令、被拒弹框）
+}
+
+// 20261019 ZJH Q14b：运行一次（见头文件）
+void RunWindow::requestSingleRun() {
+    // 20261015 ZJH Q13d-T7：单次运行（结果到了自动回就绪；PLC 结果区、配方参数和结果页的值照常跟上）
+    submitLineCommand(vision::LineCommand::StartSingleJob);   // 20261015 ZJH 以界面身份提交单次运行命令（不能做时运行时拒、弹框说原因）
+}
+
+// 20261019 ZJH Q14b：接管（见头文件；原在运行态菜单里，抽出来与接管开关共用）
+void RunWindow::requestTakeOver() {
+    if (!m_pLine) return;   // 20261019 ZJH 没给运行时
+    // 20261019 ZJH Q14b 评审 B-D9：已经接管着（开关连拨两下排成两次「想接管」、菜单开着时状态变了）：什么都不做、不再说一遍（同交还的 T3-d）
+    if (m_pLine->takenOver()) return;
+    // 20261015 ZJH 接管要「接管产线」能力（工程师 / 管理员；操作员弹登录框提权）
+    if (!PermGuard::instance().require(Capability::TakeOverLine)) {   // 20261015 ZJH 没这个能力（登录框里取消了 / 登的人也没有）
+        m_pFooter->showHint(tr("接管产线需要工程师或管理员登录"), 4000);   // 20261015 ZJH 底栏说要谁
+        return;   // 20261015 ZJH 不接管
+    }
+    if (!m_pLine) return;   // 20261019 ZJH 登录框是嵌套事件循环：回来时运行时可能已经没了
+    QString strErr;   // 20261015 ZJH 接不了的原因
+    // 20261015 ZJH 接管（记在此刻的审计执行者头上、来源「手动」）；接不了（不受控、忙）底栏说原因
+    if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Manual, &strErr)) m_pFooter->showHint(strErr, 5000);
+    // 20261018 ZJH 接管成了：提示里写明暂停的是哪一方（PLC / IO / PLC + IO）的命令、用完交还给谁
+    else m_pFooter->showHint(tr("已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」").arg(m_pLine->remoteSourcesText()), 6000);   // 20261018 ZJH Q13e-T1
+}
+
+// 20261019 ZJH Q14b：交还（见头文件；原在运行态菜单里，抽出来与接管开关共用）
+void RunWindow::requestRelease() {
+    if (!m_pLine) return;   // 20261019 ZJH 没给运行时
+    // 20261015 ZJH 菜单开着时可能已进了调机态（键盘快捷）：再核一次
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) {   // 20261015 ZJH 调机态：不交还（Q13a 评审 B-C1）
+        m_pFooter->showHint(tr("调机态里不能交还：先回生产态（进调机带出的接管会自动交还）"), 5000);   // 20261015 ZJH 底栏说为什么、怎么办
+        return;   // 20261015 ZJH 不交还
+    }
+    if (!m_pLine->takenOver()) return;   // 20261019 ZJH Q14b：已经交还了（拨开关 / 开菜单之后状态变了）：不说「已交还」
+    m_pLine->release(vision::ReleaseReason::Manual);   // 20261015 ZJH 交还（原因「手动」，记审计）
+    m_pFooter->showHint(tr("已交还 %1 控制").arg(m_pLine->remoteSourcesText()), 4000);   // 20261018 ZJH Q13e-T1：控制方按来源
+}
+
+// 20261019 ZJH Q14b：接管开关拨了（见头文件）
+void RunWindow::onTakeOverToggled(bool bWantOn) {
+    if (!m_pLine) return;   // 20261019 ZJH 没给运行时（开关本来就灰）
+    if (bWantOn) requestTakeOver();   // 20261019 ZJH 关 → 开：接管（能力闸，可能开登录框）
+    else requestRelease();            // 20261019 ZJH 开 → 关：交还
+    // 20261019 ZJH 不用另刷（评审 B-T3）：成了运行时发 stateChanged → refreshLineState 已刷；被拒什么都没变（开关不自己动，T2-b）
 }
 
 bool RunWindow::takeOverLineForSetup(const QString& strWhat) {

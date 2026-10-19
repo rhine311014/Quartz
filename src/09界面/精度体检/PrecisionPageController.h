@@ -90,6 +90,11 @@ public:
     // 20261012 ZJH 评审 B-I1：用被巡检工位自己的阈值（读它的 precision.json），不动页面当前选中的工位与阈值
     using PatrolDoneFn = std::function<void(const QString& strSummary, bool bAllPass)>;
     bool runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr);
+    // 20261019 ZJH Q14b 评审 B-D1 / A-S1：生产中（线在跑）巡哪个工位、巡不巡得了——画面里的绑定巡检按钮用。
+    // 现取工位表（接了钩子问钩子，没接用页面的表；页面的表只在体检页露面时刷，开机没进过第 4 页时是空的、换型后是旧的），不动页面的表与选择。
+    // strStation 空 = 第一个能巡的。能巡 = 有对象，且不是带停线提醒的检测工位（IO / 软触发 / 硬触发同步、共用相机：线在跑时巡检会
+    // 吞掉或串掉生产帧，体检页提醒「先停线再测」；装配工位借中枢，同看板）。返回那个工位的条目；巡不了返回空条目、*pWhy 写原因
+    PrecisionStationEntry productionPatrolEntry(const QString& strStation, QString* pWhy) const;
     void abort();                                                          // 20261012 ZJH 中止（走位步照样回起点、还中枢）
     // 20261012 ZJH 评审 B-I3：这一次在跑的是谁发起的。离开调机态（闲置降权、换人、方案上锁强退）、没了「做标定」权限时
     // 只中止 B 面页面发起的；A 面巡检在生产态本来就合法，看板上有自己的「中止巡检」

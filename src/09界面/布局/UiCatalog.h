@@ -17,9 +17,10 @@
 
 namespace quartz::ui {
 
-// 20261019 ZJH 控件库的类目（R5）。MERLIC 是五类（系统 / 数据可视化 / 交互 / 视图选择 / 样式）；本段有控件的四类，
-// 「系统」「视图选择」在 Q14b 有了控件再追加——**新类目只能追加在末尾**（类目顺序就是控件库里的顺序，存盘不存类目，追加不破坏文件）
-enum class UiCategory { Panels, DataViz, Interact, Style };
+// 20261019 ZJH 控件库的类目（R5）。MERLIC 是五类（系统 / 数据可视化 / 交互 / 视图选择 / 样式）。
+// **枚举值只追加在末尾**（Q14b 加「系统」）；控件库里的顺序由 uiCategories() 另定（Q14b 设计 R1：系统排第一，同 MERLIC）——
+// 存盘不存类目，顺序随时可改、不破坏文件
+enum class UiCategory { Panels, DataViz, Interact, Style, System };
 
 // 20261019 ZJH 属性的类型，决定属性面板给什么编辑器、读文件时怎么钳位：
 //   Int     —— 数值框（nMin..nMax）

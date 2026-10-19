@@ -288,7 +288,7 @@ QWidget* UiPropertyPanel::makeEditor(const QString& strKey, const UiPropSpec* pS
     case UiPropType::Action: {   // 20261019 ZJH 按钮动作
         auto* pCombo = new QComboBox(m_pTree);   // 20261019 ZJH 动作下拉
         guardWheel(pCombo);   // 20261019 ZJH 没焦点不吃滚轮
-        for (BoundAction a : allActions()) pCombo->addItem(actionTitle(a), actionKey(a));   // 20261019 ZJH 三个动作
+        for (BoundAction a : allActions()) pCombo->addItem(actionTitle(a), actionKey(a));   // 20261019 ZJH 全部动作（Q14b 起四个：加了金标巡检）
         connect(pCombo, &QComboBox::currentIndexChanged, this, [this, pCombo, strKey](int) { apply(strKey, pCombo->currentData()); });   // 20261019 ZJH 选了就交
         return pCombo;   // 20261019 ZJH 交出去
     }

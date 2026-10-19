@@ -501,7 +501,32 @@ private:
     QWidget* boundWidget(const QString& strViewId, const UiWidget& w);
     void     feedBound(const QString& strStation, const RecordView& v);
     void     dropBoundWidgets();
-    void     onBoundAction(const QString& strActionKey);
+    // 20261019 ZJH Q14b：再带巡检工位（金标巡检巡哪个；别的动作不看它）。按钮经排队连接接进来（动作里可能开登录框 / 弹框）
+    void     onBoundAction(const QString& strActionKey, const QString& strStation);
+    // 20261019 ZJH Q14b（设计 R8）：把产线此刻的状态交给生产态的系统控件（执行控制 / 执行状态 / 接管开关）与动态按钮（启停、金标巡检）。
+    // refreshLineState 末尾、applyPanels 摆完、精度体检忙闲变了时跑；没有实例时什么都不做
+    void     refreshLineWidgets();
+    // 20261019 ZJH Q14b：refreshLineState 收集的那一份事实（顶栏与系统控件同一份；没给运行时返回缺省）
+    LineViewInput lineViewInput() const;
+    // 20261019 ZJH Q14b 评审 A-M3：拿已经算好的状态刷（refreshLineState 用同一份事实，不再收集第二遍）
+    void     refreshLineWidgetsFrom(const LineWidgetState& stLine);
+    // 20261019 ZJH Q14b：系统控件此刻要的状态（没给运行时 = 全灰、说清楚）
+    LineWidgetState lineWidgetState() const;
+    // 20261019 ZJH Q14b（R6）：一颗金标巡检按钮此刻的样子（体检控制器的忙闲 + 这颗按钮的工位巡不巡得了 + 线在不在跑 + 上一次的结论）
+    ActionButtonState patrolButtonStateFor(const QString& strStation);
+    // 20261019 ZJH Q14b 评审 A-S1：这颗巡检按钮的工位在生产中巡不巡得了（空 = 能巡；缓存：工位表要解析方案，而运行画面刷得很勤）
+    QString  patrolBlockOf(const QString& strStation);
+    // 20261019 ZJH Q14b 评审 A-I1：执行控制「连续」那颗点了——nSeenCmd = 点的那一刻画的命令；与此刻的规则不同就不做、底栏说一句
+    void     onRunControlClicked(int nSeenCmd);
+    // 20261019 ZJH Q14b（R6）：绑定按钮「金标巡检」——巡检中再点 = 中止；工位空 = 精度体检工位表里的第一个；结论进底栏与按钮悬停
+    void     onBoundGoldenPatrol(const QString& strStation);
+    // 20261019 ZJH Q14b（R2）：执行控制「单次」那颗与运行态菜单「运行一次」共用
+    void     requestSingleRun();
+    // 20261019 ZJH Q14b（R4）：接管开关与运行态菜单共用的接管（要「接管产线」能力，操作员弹登录框）与交还（调机态里不交还）
+    void     requestTakeOver();
+    void     requestRelease();   // 20261019 ZJH 交还（与上一行接管成对）
+    // 20261019 ZJH Q14b：接管开关拨了（真 = 想接管、假 = 想交还）；做完按运行时此刻的状态让开关回位（被拒就弹回）
+    void     onTakeOverToggled(bool bWantOn);
 public:
     QStringList knownSources(const QString& strStation) const;
 private:
@@ -624,6 +649,8 @@ private:
     QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件；20261019 ZJH Q14a：键是「视图/控件」）
     QHash<QString, QString>        m_mapBoundStation;   // 20260915 ZJH 单工位画面控件绑的工位（StationTile 自己不带）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
+    QString                        m_strLastPatrol;            // 20261019 ZJH Q14b：绑定按钮发起的上一次金标巡检的结论（控制器给的原文，写进按钮悬停；换型清掉）
+    QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;

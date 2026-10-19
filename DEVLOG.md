@@ -2,6 +2,24 @@
 
 ## [2026-10-19]
 
+### 11:58 - Q14b 变异、闸门与本地提交
+- **修改文件**: `src/09界面/运行画面/{SystemWidgets,RunWindow}.cpp`, 用例 `TestUiDesignerUi`（syswidgets 补两条、system 补卸载配方）/ `TestAsmUi`（precision 补再点中止、「上一次」、线停后的请求）, `docs/superpowers/specs/2026-10-19-quartz-q14b-rulings.md`, `docs/superpowers/plans/2026-10-19-q14b-line-control.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 142 处：第一轮 129 红、3 处变异写法拆断 if/else 链编译不过（改成换条件补跑全红）、10 处存活——灰着按下后变可按（补两条用例）、松开时再核可按 / 可拨是死代码（删）、再点中止与「上一次」原用例等太久被巡检自己做完 / 1 秒心跳盖住（改成当场核）、线停后才执行的巡检请求与卸载配方（补用例）、确认报警的能力闸（等价）；补跑 9 处全红。闸门：干净重建 0 警告、全量两遍各 4020 例全绿、i18n 0 处 / 未译 0、节点健康 PASS、脚手架演练 rc=0
+- **关联功能**: Q14b 产线控制控件收尾；下一步 Q14c 开放参数与结果控件
+
+### 09:44 - Q14b 评审修正
+- **修改文件**: `src/09界面/运行画面/{SystemWidgets,BoundWidgets,RunWindow,LineStateView}.{h,cpp}`, `src/09界面/运行画面/AlarmPanel.cpp`, `src/09界面/精度体检/PrecisionPageController.{h,cpp}`, `src/09界面/装配/AsmDashboard.{h,cpp}`, `src/09界面/布局/UiCatalog.cpp`, 用例 `TestLineStateView` / `TestPrecisionJob` / `TestUiDesignerUi`（新场景 syswidgets、system 补撞车）/ `TestAsmUi`（precision 场景补绑定巡检）/ `TestUiDoc`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-19-quartz-q14b-{line-control-design,rulings}.md`, `docs/superpowers/plans/2026-10-19-q14b-line-control.md`, `docs/adr/0034-line-control-widgets-share-the-top-bar-rule.md`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`
+- **修改类型**: 修改
+- **修改内容**: 按两份评审改（A 严重 1 / 重要 2 / 次要 7；B 偏差 10 / 用例缺口 12 / 文档 10）。生产中只巡装配工位与没有「先停线再测」提醒的检测工位（`productionPatrolEntry`，其余按钮灰、悬停写提醒）；「连续」那颗带上点的那一刻看到的命令，执行前与此刻规则比、不同不做；按住期间变灰 / 换命令取消按下、双击只算一次、藏起来清按下；小尺寸按比例画；看板在体检忙时被拒就撤回（`cancelGoldenRequest`）；巡检先现取工位表；状态没变不重画、同一份事实只收集一遍；绑定按钮不抢焦点；两处漏刷补上、冗余刷新删掉。全量 4020 例全绿
+- **关联功能**: Q14b 产线控制控件（取舍 §2 T3-j … T3-v、§3）
+
+### 07:45 - Q14b 产线控制控件
+- **修改文件**: 新增 `src/09界面/运行画面/SystemWidgets.{h,cpp}`；修改 `src/09界面/布局/{UiCatalog,UiDesignCanvas,UiDesignerPage,UiPropertyPanel}`, `src/09界面/运行画面/{BoundLookup,BoundWidgets,LineStateView,RunWindow}.{h,cpp}`, `src/09界面/运行画面/AlarmPanel.cpp`, `src/09界面/CMakeLists.txt`, 用例 `TestUiDoc` / `TestBoundLookup` / `TestLineStateView` / `TestUiDesignerUi`（新场景 system）, 文档 设计 / 计划 / 取舍 / ADR 0034
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14b T1–T4。控件库加「系统」类（排第一）：执行控制（单次 ▶|、连续 启动 / 停止 / 复位）、执行状态（运行 / 停止两套字与底色可配，出错 / 停机 NG 色、忙警示色）；「交互」加接管开关。纯判据 `lineWidgetStateOf` 直接用顶栏的 `lineViewOf`，两处同一份规则；控件只画与发信号，运行画面交状态。绑定按钮「启动 / 停止」跟着变字与可点；新动作「金标巡检」+ 属性「巡检工位」。运行态菜单的接管 / 交还 / 运行一次抽成共用函数；确认报警三条路先过能力闸；控件与按钮信号一律排队连接
+- **关联功能**: Q14 操作员界面设计器第二段（设计 R1–R10，ADR 0034）
+
 ### 07:12 - Q14a 变异、闸门与本地提交
 - **修改文件**: 用例 `TestUiDesignerUi` / `TestUiEditSession`（为照出存活变异补的用例）, `src/09界面/运行画面/RunWindow.cpp`（自查：回生产态交文档前先交没交的输入）, `docs/superpowers/specs/2026-10-19-quartz-q14a-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

@@ -415,15 +415,49 @@ bool PrecisionPageController::runPureVision(QString* pErr) {
     return startTasks(vecTasks, m_thr, RunOrigin::Page, nullptr, pErr);   // 20261012 ZJH 返回开没开跑
 }
 
+// 20261019 ZJH Q14b 评审 B-D1 / A-S1：生产中巡哪个工位、巡不巡得了（见头文件）
+PrecisionStationEntry PrecisionPageController::productionPatrolEntry(const QString& strStation, QString* pWhy) const {
+    // 20261019 ZJH 现取一份（接了钩子就问钩子：方案此刻的工位；没接用页面的表）——不动页面的表与选择
+    const QVector<PrecisionStationEntry> vecStations = m_hooks.fnStations ? m_hooks.fnStations() : m_vecStations;
+    // 20261019 ZJH 线在跑时能不能巡：装配工位借中枢（同看板）；检测工位没有停线提醒才能巡（有提醒 = 会吞掉或串掉生产帧）
+    const auto safeInProduction = [](const PrecisionStationEntry& e) {
+        return e.eKind == vision::precision::PrecisionStationKind::Assembly || e.strNote.isEmpty();   // 20261019 ZJH 装配，或没有停线提醒的检测工位
+    };
+    if (strStation.isEmpty()) {   // 20261019 ZJH 没指名：第一个能巡的
+        for (const PrecisionStationEntry& e : vecStations) {   // 20261019 ZJH 按工位表的顺序
+            if (!e.vecTargets.isEmpty() && safeInProduction(e)) return e;   // 20261019 ZJH 有对象、在跑时巡得了
+        }
+        // 20261019 ZJH 一个都没有：说清楚检测工位要停线后在体检页里测
+        if (pWhy) *pWhy = QCoreApplication::translate("PrecisionPageController", "没有能在生产中巡检的工位（检测工位要停线后在精度体检页里测）");
+        return PrecisionStationEntry();   // 20261019 ZJH 空条目 = 巡不了
+    }
+    for (const PrecisionStationEntry& e : vecStations) {   // 20261019 ZJH 指名的：按名字找
+        if (e.strName != strStation) continue;   // 20261019 ZJH 不是它
+        if (e.vecTargets.isEmpty()) {   // 20261019 ZJH 没有对象：巡了也是空跑
+            if (pWhy) *pWhy = QCoreApplication::translate("PrecisionPageController", "「%1」没有可巡检的对象").arg(strStation);   // 20261019 ZJH 写原因
+            return PrecisionStationEntry();   // 20261019 ZJH 巡不了
+        }
+        if (!safeInProduction(e)) {   // 20261019 ZJH 带停线提醒的检测工位：在跑时巡会吞掉或串掉生产帧
+            if (pWhy) *pWhy = QCoreApplication::translate("PrecisionPageController", "「%1」不能在生产中巡检：%2").arg(strStation, e.strNote);   // 20261019 ZJH 原因带那句停线提醒
+            return PrecisionStationEntry();   // 20261019 ZJH 巡不了
+        }
+        return e;   // 20261019 ZJH 巡得了
+    }
+    if (pWhy) *pWhy = QCoreApplication::translate("PrecisionPageController", "没有工位「%1」").arg(strStation);   // 20261019 ZJH 找不到
+    return PrecisionStationEntry();   // 20261019 ZJH 巡不了
+}
+
 bool PrecisionPageController::runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr) {
     QVector<PrecisionTarget> vecTargets;   // 20261012 ZJH 这个工位的全部对象
-    for (const PrecisionStationEntry& e : m_vecStations) {
-        if (e.strName == strStation) vecTargets = e.vecTargets;
-    }
-    // 20261012 ZJH 评审 B-I1：页面的工位表可能是旧的（或体检页从没打开过）：现取一份找，不动页面的表与选择
-    if (vecTargets.isEmpty() && m_hooks.fnStations) {
+    // 20261019 ZJH Q14b 评审 A-M1：先现取（接了钩子就问钩子）——页面的表在换型后是旧的，同名工位会拿到旧方案的对象；
+    // 没接钩子才用页面的表（20261012 ZJH 评审 B-I1：页面的表可能是旧的或从没打开过，不动页面的表与选择）
+    if (m_hooks.fnStations) {   // 20261019 ZJH 接了钩子：方案此刻的工位
         for (const PrecisionStationEntry& e : m_hooks.fnStations()) {
-            if (e.strName == strStation) vecTargets = e.vecTargets;
+            if (e.strName == strStation) vecTargets = e.vecTargets;   // 20261019 ZJH 找到：它的对象
+        }
+    } else {   // 20261019 ZJH 没接钩子（用例）：页面的表
+        for (const PrecisionStationEntry& e : m_vecStations) {   // 20261019 ZJH 逐个工位
+            if (e.strName == strStation) vecTargets = e.vecTargets;   // 20261019 ZJH 找到：它的对象
         }
     }
     if (vecTargets.isEmpty()) {

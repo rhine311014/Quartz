@@ -12691,6 +12691,18 @@
             <translation>This station has no applicable pure-vision items</translation>
         </message>
         <message>
+            <source>没有能在生产中巡检的工位（检测工位要停线后在精度体检页里测）</source>
+            <translation>No station can be checked during production (inspection stations are checked on the precision page with the line stopped)</translation>
+        </message>
+        <message>
+            <source>「%1」没有可巡检的对象</source>
+            <translation>"%1" has nothing to check</translation>
+        </message>
+        <message>
+            <source>「%1」不能在生产中巡检：%2</source>
+            <translation>"%1" cannot be checked during production: %2</translation>
+        </message>
+        <message>
             <source>没有工位「%1」</source>
             <translation>No station "%1"</translation>
         </message>
@@ -18807,7 +18819,7 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
         <message>
             <source>金标巡检中…</source>
-            <translation>Golden patrol running…</translation>
+            <translation>Golden sample check running…</translation>
         </message>
         <message>
             <source>本节拍判定</source>
@@ -20532,6 +20544,10 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>确认全部报警</source>
             <translation>Acknowledge All Alarms</translation>
+        </message>
+        <message>
+            <source>金标巡检</source>
+            <translation>Golden sample check</translation>
         </message>
     </context>
     <context>
@@ -26144,6 +26160,62 @@ Min %3  Max %4  Mean %5%6</translation>
             <source>复位：按当前方案重新装配，回到就绪（不启动）</source>
             <translation>Reset: reassemble from the current solution and return to Ready (does not start)</translation>
         </message>
+        <message>
+            <source>产线由 %1 控制：接管后才能在本机运行一次</source>
+            <translation>The line is controlled by %1: take it over before running once from this station</translation>
+        </message>
+        <message>
+            <source>就绪时才能运行一次（此刻：%1）</source>
+            <translation>Run once is only possible when ready (now: %1)</translation>
+        </message>
+        <message>
+            <source>运行一次：参与工位各出一条结果，做完回到就绪</source>
+            <translation>Run once: each participating station delivers one result, then the line returns to ready</translation>
+        </message>
+        <message>
+            <source>产线没有被 PLC / IO / 主机控制，不用接管</source>
+            <translation>The line is not controlled by a PLC, IO or a master; no takeover needed</translation>
+        </message>
+        <message>
+            <source>已接管（%1）：期间 %2 的启停、复位命令不执行；拨回去交还 %2</source>
+            <translation>Taken over (%1): start, stop and reset commands from %2 are not executed meanwhile; flip back to return control to %2</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：拨开接管（要工程师或管理员登录）</source>
+            <translation>The line is controlled by %1: flip to take over (needs an engineer or administrator login)</translation>
+        </message>
+        <message>
+            <source>没有产线运行时</source>
+            <translation>No line runtime</translation>
+        </message>
+        <message>
+            <source>没接上精度体检</source>
+            <translation>The precision check is not wired up</translation>
+        </message>
+        <message>
+            <source>中止巡检</source>
+            <translation>Abort check</translation>
+        </message>
+        <message>
+            <source>金标巡检进行中：点了中止</source>
+            <translation>Golden sample check in progress: click to abort</translation>
+        </message>
+        <message>
+            <source>精度体检在跑别的：等它做完再巡检</source>
+            <translation>The precision check is running something else: wait for it before patrolling</translation>
+        </message>
+        <message>
+            <source>产线在跑时才能金标巡检（巡检要拍照）</source>
+            <translation>Golden sample check only while the line runs (it needs images)</translation>
+        </message>
+        <message>
+            <source>金标巡检：拍金样、与设金样时的指标比对（不改任何东西）</source>
+            <translation>Golden sample check: image the golden sample and compare with the metrics recorded when it was set (changes nothing)</translation>
+        </message>
+        <message>
+            <source>上一次：%1</source>
+            <translation>Last: %1</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::LinkStatusStrip</name>
@@ -29352,6 +29424,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>The precision check is not wired up</translation>
         </message>
         <message>
+            <source>精度体检在跑别的：等它做完再巡检</source>
+            <translation>The precision check is running something else: wait for it before patrolling</translation>
+        </message>
+        <message>
             <source>%1（已保护）</source>
             <translation>%1 (protected)</translation>
         </message>
@@ -29372,8 +29448,16 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Reset/align sent, waiting for slaves to confirm…</translation>
         </message>
         <message>
+            <source>当前用户不能确认报警：换一个有「确认报警」权限的用户登录</source>
+            <translation>The current user cannot acknowledge alarms: log in as a user with the "Acknowledge alarms" permission</translation>
+        </message>
+        <message>
             <source>已确认 %1 条报警</source>
             <translation>Acknowledged %1 alarms</translation>
+        </message>
+        <message>
+            <source>产线在跑时才能金标巡检</source>
+            <translation>Golden sample check only while the line runs</translation>
         </message>
         <message>
             <source>已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」</source>
@@ -29536,6 +29620,10 @@ Take over?</translation>
             <translation>Halting requires an engineer or administrator login</translation>
         </message>
         <message>
+            <source>正在中止金标巡检…</source>
+            <translation>Aborting the golden sample check…</translation>
+        </message>
+        <message>
             <source>停机</source>
             <translation>Halt</translation>
         </message>
@@ -29550,6 +29638,10 @@ Halt now?</translation>
         <message>
             <source>产线命令没做成：%1</source>
             <translation>Line command failed: %1</translation>
+        </message>
+        <message>
+            <source>产线状态刚变了（此刻：%1），这一下没有执行</source>
+            <translation>The line state just changed (now: %1); this click was not executed</translation>
         </message>
         <message>
             <source>接管产线</source>
@@ -33806,6 +33898,14 @@ Click → back to Live</translation>
             <translation>Style</translation>
         </message>
         <message>
+            <source>靠上</source>
+            <translation>Top</translation>
+        </message>
+        <message>
+            <source>靠下</source>
+            <translation>Bottom</translation>
+        </message>
+        <message>
             <source>工位画面</source>
             <translation>Station Views</translation>
         </message>
@@ -33914,8 +34014,28 @@ Click → back to Live</translation>
             <translation>Action</translation>
         </message>
         <message>
+            <source>巡检工位</source>
+            <translation>Check station</translation>
+        </message>
+        <message>
             <source>按钮</source>
             <translation>Button</translation>
+        </message>
+        <message>
+            <source>接管</source>
+            <translation>Take over</translation>
+        </message>
+        <message>
+            <source>接管时底色</source>
+            <translation>Background when taken over</translation>
+        </message>
+        <message>
+            <source>未接管时底色</source>
+            <translation>Background when not taken over</translation>
+        </message>
+        <message>
+            <source>句柄色</source>
+            <translation>Handle colour</translation>
         </message>
         <message>
             <source>矩形</source>
@@ -33936,6 +34056,58 @@ Click → back to Live</translation>
         <message>
             <source>圆角</source>
             <translation>Corner radius</translation>
+        </message>
+        <message>
+            <source>排列</source>
+            <translation>Arrangement</translation>
+        </message>
+        <message>
+            <source>水平</source>
+            <translation>Horizontal</translation>
+        </message>
+        <message>
+            <source>垂直</source>
+            <translation>Vertical</translation>
+        </message>
+        <message>
+            <source>执行控制</source>
+            <translation>Execution control</translation>
+        </message>
+        <message>
+            <source>显示运行一次</source>
+            <translation>Show run once</translation>
+        </message>
+        <message>
+            <source>执行状态</source>
+            <translation>Execution state</translation>
+        </message>
+        <message>
+            <source>运行时文字</source>
+            <translation>Text when running</translation>
+        </message>
+        <message>
+            <source>停止时文字</source>
+            <translation>Text when stopped</translation>
+        </message>
+        <message>
+            <source>运行时底色</source>
+            <translation>Background when running</translation>
+        </message>
+        <message>
+            <source>停止时底色</source>
+            <translation>Background when stopped</translation>
+        </message>
+        <message>
+            <source>水平对齐</source>
+            <translation>Horizontal alignment</translation>
+        </message>
+        <message>
+            <source>垂直对齐</source>
+            <translation>Vertical alignment</translation>
+        </message>
+        <message>
+            <source>系统</source>
+            <translation>System</translation>
         </message>
         <message>
             <source>运行面板</source>

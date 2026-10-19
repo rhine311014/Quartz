@@ -262,6 +262,9 @@ add_library(quartz_ui STATIC
     运行画面/DesignWidgets.cpp
     运行画面/FreePlacer.h
     运行画面/FreePlacer.cpp
+    # 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关（运行画面与设计页预览同一个类）
+    运行画面/SystemWidgets.h
+    运行画面/SystemWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

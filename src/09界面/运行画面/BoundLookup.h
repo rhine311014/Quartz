@@ -39,11 +39,13 @@ QString boundWorstSuffix(const BoundGroup& g);
 QString formatBoundValue(const abi::CheckItem& ci);
 
 // 20260915 ZJH 按钮控件能绑的动作。故意只有三个：都是操作员本来就在顶栏点的事，只是现场想把它放大摆到画面里
-enum class BoundAction { ToggleRun, NextFrame, AckAlarms };
+// 20261019 ZJH Q14b（设计 R6）：追加「金标巡检」（装配看板上本来就有的那颗，纯检测工位也能巡）——只追加在末尾（键存进布局）。
+// 上一行「故意只有三个、都是顶栏的事」从 Q14b 起不成立：现在四个，金标巡检原在装配看板
+enum class BoundAction { ToggleRun, NextFrame, AckAlarms, GoldenPatrol };
 
-QString actionKey(BoundAction a);                             // 存进布局的键："toggleRun" / "nextFrame" / "ackAlarms"
+QString actionKey(BoundAction a);                             // 存进布局的键："toggleRun" / "nextFrame" / "ackAlarms" / "goldenPatrol"
 bool    actionFromKey(const QString& strKey, BoundAction* pOut);   // 认不出返回假
-QString actionTitle(BoundAction a);                           // 按钮缺省文字：「启动 / 停止」「下一帧」「确认全部报警」
+QString actionTitle(BoundAction a);                           // 按钮缺省文字：「启动 / 停止」「下一帧」「确认全部报警」「金标巡检」
 QVector<BoundAction> allActions();
 
 }

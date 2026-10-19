@@ -16,6 +16,14 @@
 //             快捷键覆盖真的接住（B-5）、工作区交互（抖动点击、整群拖按抓的那个吸、Ctrl 拉框、右键先选中、守最小尺寸、拖放插入，B-20）、
 //             推迟重建（B-4）、属性编辑器各分支（B-21）、多选对齐按钮（A-1）、复制后粘贴可点（A-3）、状态行选中说明（A-2）、
 //             主视图页签不漏关闭叉（A-M2）、网格开关（B-22）、存不到要说并重试（A-7）、关页关掉开着的右键菜单（A-I1）、关窗先存（B-8）
+//   system    Q14b 产线控制控件（设计 docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md）：没给运行时全灰；
+//             执行控制启停 / 单次、按钮启停跟着变字（填了标题的不变）、执行状态两套配色、受控时灰、拨接管开关接管 / 交还（操作员拨不动）、
+//             出错时连续那颗是复位、忙时全灰、确认报警按钮、设计页预览是真控件、属性重配（不显示单次、自定义字）；
+//             评审补：点了排在事件循环里（点完当场还没执行）、悬停全等、交还撞车不说「已交还」、预览跟着属性重配
+//   syswidgets Q14b 评审补（控件本身，不接运行画面）：横排单次在左 / 竖排单次在上、50 × 20 也按得中、背景；按下松开的判据（滑到另一颗、
+//             按住期间变灰或换命令、灰着按下、双击只算一次、按住时藏起来）；悬停提示事件；取像素核图标随命令、灰掉、按下压暗；
+//             字块（没有运行时只画破折号、出错 / 忙不用自定义字、三套字色、清空底色回落主题、字体与对齐）；开关（句柄位置与颜色、拨的判据、
+//             高大于宽不出轨道）；认不出的动作永远灰、按钮不抢焦点；报警面板两条确认路
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -26,7 +34,12 @@
 #include "UiDesignerPage.h"     // 被测：设计页
 #include "UiPropertyPanel.h"    // 被测：属性面板
 #include "AppSettings.h"        // 设置作用域（子进程写临时目录）
+#include "Audit.h"              // 20261019 ZJH Q14b：审计执行者（接管人记在它头上）
 #include "DesignWidgets.h"      // 被测：标签 / 矩形
+#include "LineResults.h"        // 20261019 ZJH Q14b：结果汇集器（单次运行收尾）
+#include "LineRuntime.h"        // 20261019 ZJH Q14b：产线运行时（场景 system）
+#include "SystemWidgets.h"      // 20261019 ZJH Q14b 被测：执行控制 / 执行状态 / 接管开关
+#include "UiEditSession.h"      // 20261019 ZJH Q14b：设计页预览（工作区 + 会话）
 #include "BoundWidgets.h"       // 被测：数值
 #include "Logger.h"             // 子进程日志写临时目录
 #include "Paths.h"              // 子进程根目录
@@ -66,6 +79,9 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHelpEvent>          // 20261019 ZJH Q14b 评审补：合成悬停提示事件
+#include <QTableWidget>        // 20261019 ZJH Q14b 评审补：报警面板的确认格
+#include <QToolTip>            // 20261019 ZJH Q14b 评审补：核悬停提示的字
 #include <QPointer>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -349,7 +365,12 @@ int scenarioDesigner(const QString& strRoot) {
     expect(pWin->width() == 1600, "window keeps its width with the designer open", QString::number(pWin->width()));
 
     QTreeWidget* pLib = pPage->library();
-    expect(pLib->topLevelItemCount() == 4, "library lists four categories", QString::number(pLib->topLevelItemCount()));
+    // 20261019 ZJH Q14b：五类（系统 / 运行面板 / 数据可视化 / 交互 / 样式），系统排第一（同 MERLIC）
+    expect(pLib->topLevelItemCount() == 5, "library lists five categories", QString::number(pLib->topLevelItemCount()));
+    expect(pLib->topLevelItemCount() > 0 && pLib->topLevelItem(0)->text(0) == QStringLiteral("系统"), "the system category comes first",
+           pLib->topLevelItemCount() > 0 ? pLib->topLevelItem(0)->text(0) : QString());
+    expect(libraryItem(pLib, QStringLiteral("runControl")) && libraryItem(pLib, QStringLiteral("lineState")) && libraryItem(pLib, QStringLiteral("takeOver")),
+           "the library offers run control, line state and take-over");
     QTreeWidgetItem* pItVerdict = libraryItem(pLib, QStringLiteral("verdict"));
     QTreeWidgetItem* pItStats = libraryItem(pLib, QStringLiteral("stats"));
     expect(pItVerdict && !(pItVerdict->flags() & Qt::ItemIsEnabled), "a built-in already in the view is greyed out");
@@ -685,6 +706,9 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("view")) pOwn.reset(new StationTile(QStringLiteral("S1")));
             else if (k.strKind == QLatin1String("label")) pOwn.reset(new LabelWidget());
             else if (k.strKind == QLatin1String("rect")) pOwn.reset(new RectWidget());
+            else if (k.strKind == QLatin1String("runControl")) pOwn.reset(new RunControlWidget());   // 20261019 ZJH Q14b
+            else if (k.strKind == QLatin1String("lineState")) pOwn.reset(new LineStateWidget());     // 20261019 ZJH Q14b
+            else if (k.strKind == QLatin1String("takeOver")) pOwn.reset(new TakeOverWidget());       // 20261019 ZJH Q14b
             w = pOwn.get();
         }
         const std::string strWhat = "kind minimum covers the widget's own minimum: " + k.strKind.toStdString();
@@ -1287,6 +1311,795 @@ int runDesignUiChildProcess(const QString& strScenario, QString* pOut) {
     return proc.exitCode();
 }
 
+
+// ============================================================================
+// 20261019 ZJH Q14b 场景 system：产线控制控件（设计 docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md R2–R9）
+// ============================================================================
+
+// 20261019 ZJH 假产线（同 TestAsmUi 场景 linectl 的造法）：起停只改「在跑」；单次运行总成功；strBusy 非空 = 有装配动作在跑（优雅停止要等它）
+struct SystemLineFake {
+    bool    bStarted = false;   // 20261019 ZJH 装配器在跑
+    bool    bStartOk = true;    // 20261019 ZJH 起不起得来
+    QString strBusy;            // 20261019 ZJH 非空 = 有动作在跑
+
+    qv::LineSteps steps() {
+        qv::LineSteps s;
+        s.fnAssemble = [this](QString*) { bStarted = false; return true; };   // 20261019 ZJH 装配总成功（装之前总是停着的）
+        s.fnStart = [this](bool, QString* pErr) {   // 20261019 ZJH 起：可设失败
+            if (!bStartOk) {
+                if (pErr) *pErr = QStringLiteral("camera X failed");
+                return false;
+            }
+            bStarted = true;
+            return true;
+        };
+        s.fnStop = [this] { bStarted = false; };       // 20261019 ZJH 停
+        s.fnRelease = [this] { bStarted = false; };    // 20261019 ZJH 拆
+        s.fnStarted = [this] { return bStarted; };     // 20261019 ZJH 在不在跑
+        s.fnHasStations = [] { return true; };         // 20261019 ZJH 有工位
+        s.fnBusyAction = [this] { return strBusy; };   // 20261019 ZJH 有没有动作在跑
+        s.fnQuiesce = [] {};
+        s.fnJobStations = [] { return QStringList{QStringLiteral("S1")}; };   // 20261019 ZJH 参与单次运行的工位只有 S1
+        s.fnSingleStart = [this](const QStringList&, QString*) { bStarted = true; return true; };   // 20261019 ZJH 单次运行起：总成功
+        s.fnSingleStop = [this] { bStarted = false; };   // 20261019 ZJH 单次运行停
+        return s;
+    }
+};
+
+// 20261019 ZJH 在部件上一点合成一次左键单击（按下 + 松开同一点：与用户点它同一条路）
+void tapAt(QWidget* w, const QPoint& pt) {
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(pt), w->mapToGlobal(QPointF(pt)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(w, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pt), w->mapToGlobal(QPointF(pt)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(w, &release);
+}
+
+// 20261019 ZJH 过 nMs 毫秒点掉此刻弹着的模态框里字为 strButton 的按钮（同 TestAsmUi 的做法）
+void answerModalLater(const QString& strButton, int nMs = 150) {
+    QTimer::singleShot(nMs, [strButton] {
+        QWidget* pModal = QApplication::activeModalWidget();   // 20261019 ZJH 此刻的模态框
+        if (!pModal) {
+            std::printf("info no modal to answer (%s)\n", qPrintable(strButton));
+            return;
+        }
+        for (QAbstractButton* pBtn : pModal->findChildren<QAbstractButton*>()) {
+            if (pBtn->text() == strButton) {
+                pBtn->click();
+                return;
+            }
+        }
+        std::printf("info modal has no button %s\n", qPrintable(strButton));
+    });
+}
+
+// 20261019 ZJH 过 nMs 毫秒在此刻弹着的菜单里选文字含 strText 的那一项（设为当前项、按回车：QMenu::exec 交回它；同 TestAsmUi 的做法）
+void choosePopupLater(const QString& strText, int nMs = 150) {
+    QTimer::singleShot(nMs, [strText] {
+        auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());   // 20261019 ZJH 此刻的弹出菜单
+        if (!pMenu) {
+            std::printf("info no popup menu to choose from (%s)\n", qPrintable(strText));
+            return;
+        }
+        for (QAction* pAct : pMenu->actions()) {   // 20261019 ZJH 逐项找
+            if (!pAct->text().contains(strText)) continue;
+            pMenu->setActiveAction(pAct);   // 20261019 ZJH 当前项
+            QKeyEvent ev(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261019 ZJH 回车 = 选它
+            QApplication::sendEvent(pMenu, &ev);
+            return;
+        }
+        std::printf("info popup menu has no %s\n", qPrintable(strText));
+        pMenu->close();   // 20261019 ZJH 没有这一项：关掉菜单（不卡住场景）
+    });
+}
+
+// 20261019 ZJH 系统控件的文档：一个视图（三种角色都看它）= 执行控制 / 执行状态 / 接管 + 四颗按钮（启停没标题、启停有标题、金标巡检、确认报警）。
+// bCustom：执行控制竖排、不显示单次；执行状态自定义两套字
+UiDoc systemDoc(bool bCustom = false) {
+    UiDoc doc;
+    UiView v;
+    v.strId = QStringLiteral("sys");
+    v.strName = QStringLiteral("产线控制");
+    QVariantMap mapRun = uiDefaultProps(QStringLiteral("runControl"));
+    QVariantMap mapState = uiDefaultProps(QStringLiteral("lineState"));
+    if (bCustom) {
+        mapRun.insert(QStringLiteral("layout"), QStringLiteral("vertical"));
+        mapRun.insert(QStringLiteral("showSingle"), false);
+        mapState.insert(QStringLiteral("textRunning"), QStringLiteral("生产中"));
+        mapState.insert(QStringLiteral("textStopped"), QStringLiteral("待机"));
+    }
+    QVariantMap mapToggle = uiDefaultProps(QStringLiteral("button"));   // 20261019 ZJH 缺省动作 = 启停、没标题
+    QVariantMap mapToggleLabeled = mapToggle;
+    mapToggleLabeled.insert(QStringLiteral("label"), QStringLiteral("开关"));
+    QVariantMap mapPatrol = uiDefaultProps(QStringLiteral("button"));
+    mapPatrol.insert(QStringLiteral("action"), QStringLiteral("goldenPatrol"));
+    QVariantMap mapAck = uiDefaultProps(QStringLiteral("button"));
+    mapAck.insert(QStringLiteral("action"), QStringLiteral("ackAlarms"));
+    v.vecWidgets << UiWidget{QStringLiteral("runControl#1"), QStringLiteral("runControl"), QRect(0, 0, 360, 160), mapRun}
+                  << UiWidget{QStringLiteral("lineState#1"), QStringLiteral("lineState"), QRect(400, 0, 360, 110), mapState}
+                  << UiWidget{QStringLiteral("takeOver#1"), QStringLiteral("takeOver"), QRect(800, 0, 160, 80), uiDefaultProps(QStringLiteral("takeOver"))}
+                  << UiWidget{QStringLiteral("button#1"), QStringLiteral("button"), QRect(0, 300, 280, 100), mapToggle}
+                  << UiWidget{QStringLiteral("button#2"), QStringLiteral("button"), QRect(300, 300, 280, 100), mapToggleLabeled}
+                  << UiWidget{QStringLiteral("button#3"), QStringLiteral("button"), QRect(600, 300, 280, 100), mapPatrol}
+                  << UiWidget{QStringLiteral("button#4"), QStringLiteral("button"), QRect(900, 300, 280, 100), mapAck};
+    doc.vecViews = {v};
+    doc.arrRunViews = {QStringLiteral("sys"), QStringLiteral("sys"), QStringLiteral("sys")};
+    return doc;   // 20261019 ZJH 返回文档
+}
+
+// 20261019 ZJH 按动作与有没有标题找按钮（视图里每种只摆一颗）
+ButtonPanel* findButton(RunWindow* pWin, const char* szAction, bool bLabeled) {
+    for (ButtonPanel* p : pWin->findChildren<ButtonPanel*>()) {
+        if (p->actionKey() != QLatin1String(szAction)) continue;   // 20261019 ZJH 动作不对
+        const bool bHasLabel = p->text() == QStringLiteral("开关");   // 20261019 ZJH 有标题的那颗写着「开关」
+        if (bHasLabel == bLabeled) return p;
+    }
+    return nullptr;   // 20261019 ZJH 没有
+}
+
+// 20261019 ZJH 点按钮里那颗真 QPushButton（与用户点它同一条路；按钮经排队连接进运行画面，点完要转事件循环）
+void clickButton(ButtonPanel* p) {
+    if (QPushButton* pBtn = p ? p->findChild<QPushButton*>() : nullptr) pBtn->click();
+}
+
+// 20261019 ZJH 场景 system（Q14b）
+int scenarioSystem() {
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261019 ZJH 工程师：能接管
+    quartz::foundation::Audit::setUser(QStringLiteral("eng"));   // 20261019 ZJH 换人时组合根设审计执行者（接管人记在它头上）；子进程里自己设
+    pump(150);
+    // ---- ① 没给运行时：全灰、说清楚 ----
+    pWin->setUiDoc(systemDoc());
+    pump(200);
+    QPointer<RunControlWidget> pRun = pWin->findChild<RunControlWidget*>();
+    QPointer<LineStateWidget> pState = pWin->findChild<LineStateWidget*>();
+    QPointer<TakeOverWidget> pTake = pWin->findChild<TakeOverWidget*>();
+    ButtonPanel* pToggle = findButton(pWin, "toggleRun", false);
+    ButtonPanel* pToggleLabeled = findButton(pWin, "toggleRun", true);
+    ButtonPanel* pPatrol = findButton(pWin, "goldenPatrol", false);
+    ButtonPanel* pAck = findButton(pWin, "ackAlarms", false);
+    expect(pRun && pState && pTake && pToggle && pToggleLabeled && pPatrol && pAck, "system widgets and the four buttons are built");
+    if (!pRun || !pState || !pTake || !pToggle || !pToggleLabeled || !pPatrol || !pAck) return 1;
+    expect(pRun->isVisible() && pState->isVisible() && pTake->isVisible(), "system widgets are on screen");
+    expect(pRun->geometry() == pRig->mapped(QRect(0, 0, 360, 160)), "the run control is placed by its design rect", rectText(pRun->geometry()));
+    const QString strNoLine = QStringLiteral("没有产线运行时");
+    expect(!pRun->runEnabled() && !pRun->singleEnabled() && pRun->tipAt(pRun->runRect().center()) == strNoLine,
+           "without a runtime the run control is grey and says why", pRun->tipAt(pRun->runRect().center()));
+    expect(pState->shownText() == QStringLiteral("—") && pState->toolTip() == strNoLine, "without a runtime the state block shows a dash", pState->shownText());
+    expect(!pTake->switchEnabled() && pTake->toolTip() == strNoLine, "without a runtime the switch is grey");
+    expect(!pToggle->buttonEnabled() && pToggle->tip() == strNoLine, "without a runtime the start/stop button is grey", pToggle->tip());
+    expect(pAck->buttonEnabled(), "the ack button does not need the line");
+
+    // ---- ② 接上运行时（不受控、就绪）----
+    auto* pFake = new SystemLineFake;   // 20261019 ZJH 假产线（不释放）
+    auto* pRt = new qv::LineRuntime;    // 20261019 ZJH 产线运行时（不释放）
+    pRt->setSteps(pFake->steps());
+    auto* pHub = new qv::LineResultHub;   // 20261019 ZJH 结果汇集器（单次运行收尾要它；不释放）
+    pRt->setResultHub(pHub);
+    auto* pAudit = new QStringList;   // 20261019 ZJH 记下的审计（「做了什么 -> 到」，不释放）
+    pRt->setAuditFn([pAudit](const QString&, const QString& w, const QString&, const QString& t) { pAudit->append(w + QStringLiteral(" -> ") + t); });
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pWin->setLineRuntime(pRt);
+    pump(150);
+    expect(pRun->runCommand() == qv::LineCommand::StartContinuous && pRun->runEnabled() && pRun->singleEnabled(), "ready: start and run-once are enabled");
+    expect(pRun->tipAt(pRun->runRect().center()) == QStringLiteral("启动产线"), "ready: the run button tip is the top bar's", pRun->tipAt(pRun->runRect().center()));
+    expect(pRun->tipAt(QPoint(1, 1)).isEmpty(), "no tip outside the two buttons");
+    expect(pState->shownText() == QStringLiteral("就绪") && pState->shownBackground() == QColor(QStringLiteral("#7f7f7f")),
+           "ready: the state block uses the stopped look", pState->shownText() + QLatin1Char(' ') + pState->shownBackground().name());
+    expect(!pTake->switchEnabled() && !pTake->isOn() && pTake->toolTip().contains(QStringLiteral("不用接管")), "uncontrolled: the switch is grey and says no takeover is needed");
+    expect(pToggle->text() == QStringLiteral("启动") && pToggle->buttonEnabled(), "ready: the unlabeled start/stop button says start", pToggle->text());
+    expect(pToggleLabeled->text() == QStringLiteral("开关") && pToggleLabeled->buttonEnabled(), "a labeled start/stop button keeps its label", pToggleLabeled->text());
+    expect(!pPatrol->buttonEnabled() && pPatrol->tip().contains(QStringLiteral("没接上精度体检")), "no precision page: the patrol button is grey and says why", pPatrol->tip());
+    expect(pPatrol->text() == QStringLiteral("金标巡检"), "a grey patrol button keeps its title (no text to change to)", pPatrol->text());   // 20261019 ZJH 变异表 M15
+    // 20261019 ZJH 评审 B-T9：就绪时单次那颗的悬停全等（三条不能按的分支也都带「运行一次」几个字）
+    expect(pRun->tipAt(pRun->singleRect().center()) == QStringLiteral("运行一次：参与工位各出一条结果，做完回到就绪"), "ready: the run-once tip is exact",
+           pRun->tipAt(pRun->singleRect().center()));
+    devShot(pWin, "sys_ready");   // 20261019 ZJH 开发看样子：就绪
+
+    // ---- ③ 执行控制「连续」：启动 → 运行中 ----
+    tapAt(pRun, pRun->runRect().center());
+    // 20261019 ZJH 评审 B-T2：点了排在事件循环里——点完当场还没执行（控件自己的鼠标处理先返回；直连时这里已经在跑了）
+    expect(pRt->state() == qv::LineState::Ready, "the click is queued: nothing has run before the event loop turns", qv::lineStateName(pRt->state()));
+    pump(200);
+    expect(pRt->state() == qv::LineState::Running, "the run control starts the line", qv::lineStateName(pRt->state()));
+    expect(pRun->runCommand() == qv::LineCommand::Stop && pRun->runEnabled() && !pRun->singleEnabled(), "running: the run button stops and run-once is grey");
+    expect(pState->shownText() == QStringLiteral("运行中") && pState->shownBackground() == QColor(QStringLiteral("#008000")),
+           "running: the state block uses the running look", pState->shownText());
+    expect(pToggle->text() == QStringLiteral("停止") && pToggleLabeled->text() == QStringLiteral("开关"),
+           "running: the unlabeled button says stop, the labeled one keeps its label", pToggle->text());
+    devShot(pWin, "sys_running");   // 20261019 ZJH 开发看样子：运行中
+    // ---- ④ 再点：停止；绑定按钮启停同一条路 ----
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready, "the run control stops the line", qv::lineStateName(pRt->state()));
+    tapAt(pRun, QPoint(1, 1));   // 20261019 ZJH 点在两颗按钮外面：什么都不做
+    pump(150);
+    expect(pRt->state() == qv::LineState::Ready, "a click outside the buttons does nothing");
+    clickButton(pToggle);
+    expect(pRt->state() == qv::LineState::Ready, "the bound button is queued too: nothing has run yet");   // 20261019 ZJH 评审 B-T2
+    pump(200);
+    expect(pRt->state() == qv::LineState::Running, "the bound start/stop button starts the line");
+    clickButton(pToggleLabeled);
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready, "the labeled start/stop button stops it");
+    // ---- ④b 点了之后、排队那一拍之前产线已经起了（评审 A-I1）：「连续」那颗点的时候画的是「启动」，此刻按下去是「停止」——不执行、底栏说一句 ----
+    {
+        tapAt(pRun, pRun->runRect().center());   // 20261019 ZJH 看到的是「启动」（排队）
+        pRt->submit(qv::LineCommand::StartContinuous, qv::LineCaller{qv::LineSource::Ui, QString()}, qv::LineArgs{}, [](const qv::LineResult&) {});   // 20261019 ZJH 别处先起了线
+        expect(pRt->state() == qv::LineState::Running, "the line was started elsewhere before the queued click ran");
+        pump(200);
+        auto* pFooterRace = pWin->findChild<StatusFooter*>();   // 20261019 ZJH 底栏
+        expect(pRt->state() == qv::LineState::Running, "the queued click does not stop a line it saw as stopped", qv::lineStateName(pRt->state()));
+        expect(pFooterRace && pFooterRace->hintText().contains(QStringLiteral("刚变了")), "the footer says the state just changed",
+               pFooterRace ? pFooterRace->hintText() : QString());
+        tapAt(pRun, pRun->runRect().center());   // 20261019 ZJH 这回看到的是「停止」
+        pump(200);
+        expect(pRt->state() == qv::LineState::Ready, "a fresh click stops it");
+    }
+
+    // ---- ⑤ 单次运行 ----
+    tapAt(pRun, pRun->singleRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::SingleExecution, "run-once enters single execution", qv::lineStateName(pRt->state()));
+    expect(pState->shownText() == QStringLiteral("单次运行") && pState->shownBackground() == QColor(QStringLiteral("#008000")),
+           "a single job uses the running look", pState->shownText());
+    expect(!pRun->singleEnabled() && pRun->runCommand() == qv::LineCommand::Stop, "during the job run-once is grey and the run button stops");
+    tapAt(pRun, pRun->singleRect().center());   // 20261019 ZJH 灰的那颗点了不算
+    pump(150);
+    expect(pRt->state() == qv::LineState::SingleExecution, "a grey run-once button does nothing");
+    qv::RunRecord rec;   // 20261019 ZJH 参与工位出记录 → 汇集器说齐了
+    rec.strStation = QStringLiteral("S1");
+    rec.bHasFrame = true;
+    rec.bOk = true;
+    pHub->onRecord(rec);
+    pump(300);
+    expect(pRt->state() == qv::LineState::Ready, "the job finished: back to ready", qv::lineStateName(pRt->state()));
+    expect(pRun->singleEnabled() && pState->shownText() == QStringLiteral("就绪"), "after the job the run control and the block are back to ready");
+
+    // ---- ⑥ 受 PLC 控制：灰；拨开关接管 → 能控制；拨回交还 ----
+    pRt->setRemoteControlled(true);
+    pump(150);
+    expect(!pRun->runEnabled() && !pRun->singleEnabled(), "remote: the run control is grey");
+    // 20261019 ZJH 评审 B-T9：全等（连续那颗的悬停也带「PLC」）
+    expect(pRun->tipAt(pRun->singleRect().center()) == QStringLiteral("产线由 PLC 控制：接管后才能在本机运行一次"), "remote: the run-once tip names the controller",
+           pRun->tipAt(pRun->singleRect().center()));
+    expect(pState->shownText() == QStringLiteral("就绪") && pState->toolTip().contains(QStringLiteral("PLC")),
+           "remote: the block shows only the state, the tooltip names the controller", pState->shownText());
+    expect(pTake->switchEnabled() && !pTake->isOn() && pTake->trackColor() == QColor(QStringLiteral("#3c3c3c")), "remote: the switch can be flipped and is off");
+    expect(!pToggle->buttonEnabled(), "remote: the start/stop button is grey");
+    tapAt(pRun, pRun->runRect().center());   // 20261019 ZJH 灰的连续那颗点了不算
+    pump(150);
+    expect(pRt->state() == qv::LineState::Ready, "a grey run button does nothing");
+    tapAt(pTake, pTake->trackRect().center());
+    pump(200);
+    expect(pRt->takenOver(), "flipping the switch takes the line over");
+    expect(pTake->isOn() && pTake->trackColor() == QColor(QStringLiteral("#78cc00")), "taken over: the switch is on", pTake->trackColor().name());
+    expect(pTake->toolTip().contains(QStringLiteral("eng")), "taken over: the tooltip names who took over", pTake->toolTip());
+    expect(pRun->runEnabled() && pRun->singleEnabled() && pToggle->buttonEnabled(), "taken over: the run control and the button are enabled again");
+    devShot(pWin, "sys_taken");   // 20261019 ZJH 开发看样子：接管
+    expect(pAudit->join(QLatin1Char('|')).contains(QStringLiteral("接管产线")), "the takeover is audited", pAudit->join(QLatin1Char('|')));
+    tapAt(pTake, pTake->trackRect().center());
+    pump(200);
+    expect(!pRt->takenOver() && !pTake->isOn(), "flipping back releases the line");
+    expect(pAudit->join(QLatin1Char('|')).contains(QStringLiteral("交还控制")), "the release is audited");
+    // ---- ⑥b 运行态菜单的「接管产线 / 交还」与开关是同一条路：菜单接管、开关跟着开；菜单交还、开关跟着关 ----
+    if (auto* pBar = pWin->findChild<TopBar*>()) {
+        choosePopupLater(QStringLiteral("接管产线"));
+        emit pBar->runChipClicked();
+        pump(300);
+        expect(pRt->takenOver() && pTake->isOn(), "the chip menu takes over and the switch follows");
+        choosePopupLater(QStringLiteral("交还"));
+        emit pBar->runChipClicked();
+        pump(300);
+        expect(!pRt->takenOver() && !pTake->isOn(), "the chip menu returns control and the switch follows");
+    } else {
+        expect(false, "top bar exists");
+    }
+    // ---- ⑥b2 拨开关想接管、排队那一拍之前已经接管了（评审 B-D9）：什么都不做、不再说一遍「已接管」----
+    {
+        auto* pFooterTake = pWin->findChild<StatusFooter*>();   // 20261019 ZJH 底栏
+        if (pFooterTake) pFooterTake->showHint(QStringLiteral("marker"), 0);   // 20261019 ZJH 先打一个记号
+        tapAt(pTake, pTake->trackRect().center());   // 20261019 ZJH 想接管（排队）
+        QString strWhy;   // 20261019 ZJH 排队那一拍执行之前，别处已经接管了
+        expect(pRt->takeOver(QStringLiteral("eng"), qv::TakeOverOrigin::Manual, &strWhy), "taken over elsewhere before the queued flip ran", strWhy);
+        pump(200);
+        expect(pRt->takenOver() && pTake->isOn(), "still taken over");
+        expect(pFooterTake && pFooterTake->hintText() == QStringLiteral("marker"), "a queued take-over of a line already taken over says nothing",
+               pFooterTake ? pFooterTake->hintText() : QString());
+        pRt->release(qv::ReleaseReason::Manual);   // 20261019 ZJH 收回（下一段从没接管开始）
+        pump(100);
+    }
+    // ---- ⑥c 拨开关与状态变化撞车（评审 B-T10）：「想交还」排在事件循环里时产线已经交还了——什么都不做、不说「已交还」----
+    {
+        QString strWhy;   // 20261019 ZJH 先接管回来
+        expect(pRt->takeOver(QStringLiteral("eng"), qv::TakeOverOrigin::Manual, &strWhy) && pTake && pTake->isOn(), "taken over again for the race", strWhy);
+        pump(100);
+        auto* pFooterRace = pWin->findChild<StatusFooter*>();   // 20261019 ZJH 底栏
+        if (pFooterRace) pFooterRace->showHint(QStringLiteral("marker"), 0);   // 20261019 ZJH 先打一个记号
+        tapAt(pTake, pTake->trackRect().center());   // 20261019 ZJH 想交还（排队）
+        pRt->release(qv::ReleaseReason::Manual);      // 20261019 ZJH 排队那一拍执行之前，产线已经交还了
+        pump(200);
+        expect(!pRt->takenOver(), "released");
+        expect(pFooterRace && pFooterRace->hintText() == QStringLiteral("marker"), "a queued release after the line was already released says nothing",
+               pFooterRace ? pFooterRace->hintText() : QString());
+    }
+    // ---- ⑦ 操作员没有接管能力：拨不动（没有提权函数时 require 直接拒），底栏说要谁 ----
+    PermGuard::instance().logout();
+    pump(200);
+    expect(pTake && pTake->switchEnabled(), "the operator sees the same switch (flipping asks for a login)");
+    tapAt(pTake, pTake->trackRect().center());
+    pump(200);
+    expect(!pRt->takenOver() && !pTake->isOn(), "an operator cannot take over: the switch stays off");
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("工程师或管理员")), "the footer says who may take over", pFooter ? pFooter->hintText() : QString());
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(200);
+    pRt->setRemoteControlled(false);
+    pump(150);
+
+    // ---- ⑧ 出错：连续那颗是复位、字块用主题 NG 色 ----
+    pFake->bStartOk = false;
+    answerModalLater(QStringLiteral("OK"), 300);   // 20261019 ZJH 启动失败弹的警告框（标准按钮 OK）
+    tapAt(pRun, pRun->runRect().center());
+    pump(700);
+    expect(pRt->state() == qv::LineState::Error, "a failing start enters error", qv::lineStateName(pRt->state()));
+    expect(pRun->runCommand() == qv::LineCommand::Reset && pRun->runEnabled(), "error: the run button resets");
+    expect(pState->shownText() == QStringLiteral("出错") && pState->shownBackground() == Theme::instance().tokens().colorNg,
+           "error: the state block uses the theme NG colour", pState->shownText() + QLatin1Char(' ') + pState->shownBackground().name());
+    expect(pState->toolTip().contains(QStringLiteral("camera X failed")), "error: the reason is in the tooltip", pState->toolTip());
+    expect(pToggle->text() == QStringLiteral("复位"), "error: the start/stop button says reset", pToggle->text());
+    devShot(pWin, "sys_error");   // 20261019 ZJH 开发看样子：出错
+    pFake->bStartOk = true;
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready, "reset from the run control brings the line back to ready", qv::lineStateName(pRt->state()));
+    // ---- ⑧b 卸载配方（Q14b 变异 R24：系统控件的事实里要带「已卸载」）：字块写「未装配（已卸载）」，复位装回来 ----
+    pRt->submit(qv::LineCommand::UnprepareRecipe, qv::LineCaller{qv::LineSource::Ui, QString()}, qv::LineArgs{}, [](const qv::LineResult&) {});
+    pump(150);
+    expect(pRt->unprepared() && pState->shownText() == QStringLiteral("未装配（已卸载）"), "unprepared: the state block says the recipe was unloaded", pState->shownText());
+    pRt->submit(qv::LineCommand::Reset, qv::LineCaller{qv::LineSource::Ui, QString()}, qv::LineArgs{}, [](const qv::LineResult&) {});
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready && !pRt->unprepared(), "a reset assembles again", qv::lineStateName(pRt->state()));
+
+    // ---- ⑨ 忙（优雅停止在等装配动作）：全灰、字块用主题警示色 ----
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::Running, "started again");
+    pFake->strBusy = QStringLiteral("取料");
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->busy(), "the graceful stop waits for the action");
+    expect(!pRun->runEnabled() && !pRun->singleEnabled() && !pToggle->buttonEnabled(), "busy: the run control and the button are grey");
+    expect(pState->shownBackground() == Theme::instance().tokens().colorWarnFill && pState->shownTextColor() == Theme::instance().tokens().colorOnWarn,
+           "busy: the state block uses the warning colours", pState->shownText());
+    devShot(pWin, "sys_busy");   // 20261019 ZJH 开发看样子：忙
+    pFake->strBusy.clear();
+    const bool bStopped = [pRt] {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 3000 && (pRt->busy() || pRt->state() != qv::LineState::Ready)) pump(50);
+        return !pRt->busy() && pRt->state() == qv::LineState::Ready;
+    }();
+    expect(bStopped, "the stop completes once the action is done");
+    expect(pRun->runEnabled() && pRun->runCommand() == qv::LineCommand::StartContinuous, "after the stop the run control can start again");
+
+    // ---- ⑩ 确认报警按钮 ----
+    auto* pAlarms = new AlarmCenter;   // 20261019 ZJH 报警台账（不释放）
+    pWin->setAlarmCenter(pAlarms);
+    pAlarms->raise(AlarmLevel::Warn, QStringLiteral("S1"), QStringLiteral("a"));
+    pAlarms->raise(AlarmLevel::Error, QStringLiteral("S2"), QStringLiteral("b"));
+    clickButton(pAck);
+    pump(150);
+    expect(pAlarms->activeCount() == 0, "the ack button acknowledges all alarms", QString::number(pAlarms->activeCount()));
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("已确认 2 条报警")), "the footer says how many", pFooter ? pFooter->hintText() : QString());
+
+    // ---- ⑪ 属性重配：竖排、不显示单次；执行状态自定义两套字 ----
+    pWin->setUiDoc(systemDoc(true));
+    pump(200);
+    pRun = pWin->findChild<RunControlWidget*>();
+    pState = pWin->findChild<LineStateWidget*>();
+    expect(pRun && pState, "the custom document rebuilds the widgets");
+    if (!pRun || !pState) return 1;
+    expect(!pRun->singleShown() && pRun->singleRect().isEmpty(), "showSingle off hides the run-once button");
+    devShot(pWin, "sys_custom");   // 20261019 ZJH 开发看样子：竖排、不显示单次、自定义字
+    expect(pState->shownText() == QStringLiteral("待机"), "the stopped look uses its own text", pState->shownText());
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::Running && pState->shownText() == QStringLiteral("生产中"), "the running look uses its own text", pState->shownText());
+    tapAt(pRun, pRun->runRect().center());
+    pump(200);
+    expect(pRt->state() == qv::LineState::Ready, "stopped again");
+
+    // ---- ⑫ 设计页预览：三种都是真控件、画示意状态（就绪、能启动、能单次、可拨的关）、不收鼠标；
+    //      评审 B-T8：用自定义的那份——预览按属性配（不显示单次、停止那套的字），会话里改了属性预览跟着变 ----
+    {
+        UiEditSession session(systemDoc(true));   // 20261019 ZJH 编辑会话（只给预览用）
+        auto* pCanvas = new UiDesignCanvas;   // 20261019 ZJH 顶层工作区
+        pCanvas->resize(1200, 800);
+        pCanvas->setSession(&session);
+        pCanvas->show();
+        pump(200);
+        auto* pPrevRun = qobject_cast<RunControlWidget*>(pCanvas->previewOf(QStringLiteral("runControl#1")));
+        auto* pPrevState = qobject_cast<LineStateWidget*>(pCanvas->previewOf(QStringLiteral("lineState#1")));
+        auto* pPrevTake = qobject_cast<TakeOverWidget*>(pCanvas->previewOf(QStringLiteral("takeOver#1")));
+        expect(pPrevRun && pPrevState && pPrevTake, "the designer previews the three kinds with the real widgets");
+        if (pPrevRun && pPrevState && pPrevTake) {
+            expect(pPrevRun->runCommand() == qv::LineCommand::StartContinuous && pPrevRun->runEnabled() && pPrevRun->singleEnabled(), "preview: a ready line");
+            expect(!pPrevRun->singleShown(), "preview: configured from the props (run-once hidden)");
+            expect(pPrevState->shownText() == QStringLiteral("待机"), "preview: the stopped look with its own text", pPrevState->shownText());
+            expect(!pPrevTake->isOn() && pPrevTake->switchEnabled(), "preview: a switch that could be flipped");
+            expect(pPrevRun->testAttribute(Qt::WA_TransparentForMouseEvents) && pPrevTake->testAttribute(Qt::WA_TransparentForMouseEvents), "previews do not take the mouse");
+            QString strWhy;   // 20261019 ZJH 会话里改属性：未接管时底色
+            expect(session.setProp(QStringLiteral("takeOver#1"), QStringLiteral("bgOff"), QStringLiteral("#00ff00"), &strWhy), "set the off colour", strWhy);
+            pCanvas->syncFromSession();   // 20261019 ZJH 工作区不自己接会话：设计页每次改完调它（UiDesignerPage），这里照做
+            pump(150);
+            auto* pPrevTake2 = qobject_cast<TakeOverWidget*>(pCanvas->previewOf(QStringLiteral("takeOver#1")));   // 20261019 ZJH 重建了就取新的
+            expect(pPrevTake2 && pPrevTake2->trackColor() == QColor(QStringLiteral("#00ff00")), "the preview follows the edited prop",
+                   pPrevTake2 ? pPrevTake2->trackColor().name() : QString());
+        }
+        pCanvas->setSession(nullptr);   // 20261019 ZJH 会话先于工作区析构：先摘
+        delete pCanvas;
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 20261019 ZJH Q14b 评审补 场景 syswidgets：控件本身（不接运行画面）
+// ============================================================================
+
+// 20261019 ZJH 在部件上一点合成一次按下 / 松开 / 双击（分开发：造「按下之后状态变了再松开」的时序）
+void mouseAt(QWidget* w, QEvent::Type eType, const QPoint& pt) {
+    const Qt::MouseButtons eButtons = eType == QEvent::MouseButtonRelease ? Qt::MouseButtons() : Qt::MouseButtons(Qt::LeftButton);   // 20261019 ZJH 松开时没有按着的键
+    QMouseEvent ev(eType, QPointF(pt), w->mapToGlobal(QPointF(pt)), Qt::LeftButton, eButtons, Qt::NoModifier);
+    QApplication::sendEvent(w, &ev);
+}
+
+// 20261019 ZJH 两个颜色是否近似（抗锯齿、透明度合成之后取像素）
+bool nearColor(const QColor& a, const QColor& b, int nTol) {
+    return std::abs(a.red() - b.red()) <= nTol && std::abs(a.green() - b.green()) <= nTol && std::abs(a.blue() - b.blue()) <= nTol;
+}
+
+// 20261019 ZJH 部件某一点此刻画出来的颜色（grab 整个部件再取像素；按设备像素比换算）
+QColor pixelAt(QWidget* w, const QPoint& pt) {
+    const QImage img = w->grab().toImage();
+    const qreal dDpr = img.devicePixelRatio();
+    return img.pixelColor(QPoint(qRound(pt.x() * dDpr), qRound(pt.y() * dDpr)));
+}
+
+// 20261019 ZJH 场景 syswidgets（Q14b 评审补）
+int scenarioSysWidgets() {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261019 ZJH 主题令牌
+    const LineWidgetState stReady = lineWidgetStatePreview();   // 20261019 ZJH 就绪、能启动、能单次、可拨的关
+    // ---- 执行控制：布局（B-T4）、小尺寸（A-M4）、背景（B-T6）----
+    RunControlWidget run;
+    run.resize(200, 80);
+    run.configure(uiDefaultProps(QStringLiteral("runControl")));
+    run.setLineState(stReady);
+    run.show();
+    pump(50);
+    const QPoint ptSingle = run.singleRect().center();
+    const QPoint ptRun = run.runRect().center();
+    expect(ptSingle.x() < ptRun.x() && std::abs(ptSingle.y() - ptRun.y()) <= 1, "horizontal: run-once on the left of run",
+           rectText(run.singleRect()) + QLatin1Char(' ') + rectText(run.runRect()));
+    QVariantMap mapV = uiDefaultProps(QStringLiteral("runControl"));
+    mapV.insert(QStringLiteral("layout"), QStringLiteral("vertical"));
+    RunControlWidget runV;
+    runV.resize(80, 200);
+    runV.configure(mapV);
+    expect(runV.singleRect().center().y() < runV.runRect().center().y() && std::abs(runV.singleRect().center().x() - runV.runRect().center().x()) <= 1,
+           "vertical: run-once above run", rectText(runV.singleRect()) + QLatin1Char(' ') + rectText(runV.runRect()));
+    RunControlWidget runSmall;
+    runSmall.resize(50, 20);
+    runSmall.configure(uiDefaultProps(QStringLiteral("runControl")));
+    expect(runSmall.singleRect().width() >= 12 && runSmall.runRect().width() >= 12, "50 x 20: both circles are big enough to hit",
+           rectText(runSmall.singleRect()) + QLatin1Char(' ') + rectText(runSmall.runRect()));
+    expect(run.shownBackground() == t.colorPanel, "an empty background follows the theme panel colour", run.shownBackground().name());
+    QVariantMap mapBg = uiDefaultProps(QStringLiteral("runControl"));
+    mapBg.insert(QStringLiteral("background"), QStringLiteral("#123456"));
+    runSmall.configure(mapBg);
+    expect(runSmall.shownBackground() == QColor(QStringLiteral("#123456")), "a configured background is used", runSmall.shownBackground().name());
+
+    // ---- 按下 / 松开 / 双击（B-T5、A-I1、A-I2、A-M4）----
+    int nRun = 0;      // 20261019 ZJH 连续那颗发了几次
+    int nSingle = 0;   // 20261019 ZJH 单次那颗发了几次
+    int nSeen = -1;    // 20261019 ZJH 最近一次带出来的命令
+    QObject::connect(&run, &RunControlWidget::runClicked, [&nRun, &nSeen](int nCmd) { ++nRun; nSeen = nCmd; });
+    QObject::connect(&run, &RunControlWidget::singleClicked, [&nSingle] { ++nSingle; });
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 1 && nSeen == static_cast<int>(qv::LineCommand::StartContinuous), "a click on run emits once with the command it showed", QString::number(nSeen));
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptSingle);
+    expect(nRun == 1 && nSingle == 0, "pressing one button and releasing on the other does nothing");
+    mouseAt(&run, QEvent::MouseButtonPress, ptSingle);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptSingle);
+    expect(nSingle == 1, "a click on run-once emits once");
+    LineWidgetState stStop = stReady;   // 20261019 ZJH 在跑：连续那颗是停止
+    stStop.eRunCmd = qv::LineCommand::Stop;
+    stStop.strRunText = QStringLiteral("停止");
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);
+    run.setLineState(stStop);   // 20261019 ZJH 评审 A-I1：按住期间命令换了
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 1, "the command changed while pressed: releasing does nothing");
+    LineWidgetState stGrey = stReady;   // 20261019 ZJH 连续那颗灰
+    stGrey.bRunEnabled = false;
+    run.setLineState(stReady);
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);
+    run.setLineState(stGrey);    // 20261019 ZJH 按住期间变灰
+    run.setLineState(stReady);   // 20261019 ZJH 松开前又可按（同一条命令）
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 1, "greyed while pressed cancels the press even if it is enabled again before release");
+    run.setLineState(stGrey);
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);   // 20261019 ZJH 灰着按下
+    run.setLineState(stReady);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 1, "pressed while grey: enabling before release does not make it a click");
+    LineWidgetState stSingleGrey = stReady;   // 20261019 ZJH Q14b 变异 W05：单次那颗灰着按下、松开前变可按——同样不算
+    stSingleGrey.bSingleEnabled = false;
+    run.setLineState(stSingleGrey);
+    mouseAt(&run, QEvent::MouseButtonPress, ptSingle);
+    run.setLineState(stReady);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptSingle);
+    expect(nSingle == 1, "run-once pressed while grey: enabling before release does not make it a click", QString::number(nSingle));
+    LineWidgetState stNoSingle = stReady;   // 20261019 ZJH 单次那颗灰
+    stNoSingle.bSingleEnabled = false;
+    mouseAt(&run, QEvent::MouseButtonPress, ptSingle);
+    run.setLineState(stNoSingle);
+    run.setLineState(stReady);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptSingle);
+    expect(nSingle == 1, "run-once greyed while pressed: nothing");
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);         // 20261019 ZJH 评审 A-I2：双击 = 按下、松开、双击、松开
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    mouseAt(&run, QEvent::MouseButtonDblClick, ptRun);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 2, "a double click counts as one click", QString::number(nRun));
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);         // 20261019 ZJH 评审 A-M4：按住时被藏起来
+    run.hide();
+    run.show();
+    pump(30);
+    mouseAt(&run, QEvent::MouseButtonRelease, ptRun);
+    expect(nRun == 2, "hidden while pressed: the press is dropped");
+
+    // ---- 悬停提示事件（变异表 M30）----
+    {
+        QHelpEvent ev(QEvent::ToolTip, ptSingle, run.mapToGlobal(ptSingle));   // 20261019 ZJH 停在单次那颗上
+        QApplication::sendEvent(&run, &ev);
+        pump(30);
+        expect(QToolTip::text() == stReady.strSingleTip, "hovering run-once shows its own tip", QToolTip::text());
+        QHelpEvent evRun(QEvent::ToolTip, ptRun, run.mapToGlobal(ptRun));      // 20261019 ZJH 停在连续那颗上
+        QApplication::sendEvent(&run, &evRun);
+        pump(30);
+        expect(QToolTip::text() == stReady.strRunTip, "hovering run shows the top bar's tip", QToolTip::text());
+        QHelpEvent evOut(QEvent::ToolTip, QPoint(1, 1), run.mapToGlobal(QPoint(1, 1)));   // 20261019 ZJH 两颗外面
+        QApplication::sendEvent(&run, &evOut);
+        pump(500);   // 20261019 ZJH QToolTip::hideText 过约 300 ms 才真正收起
+        expect(!QToolTip::isVisible() || QToolTip::text().isEmpty(), "hovering outside the buttons hides the tip", QToolTip::text());
+    }
+
+    // ---- 画法：图标随命令、灰掉、按下压暗（B-T6 取像素）----
+    run.setLineState(stReady);
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRun), t.colorOnAccent, 40), "start: the centre of the run button is the white play icon", pixelAt(&run, ptRun).name());
+    LineWidgetState stReset = stReady;   // 20261019 ZJH 复位：只画一圈箭头，中心是按钮色
+    stReset.eRunCmd = qv::LineCommand::Reset;
+    run.setLineState(stReset);
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRun), t.colorPrimary, 12), "reset: the centre is the button colour (only the ring is drawn)", pixelAt(&run, ptRun).name());
+    run.setLineState(stStop);
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRun), t.colorOnAccent, 40), "stop: the centre is the white square", pixelAt(&run, ptRun).name());
+    LineWidgetState stStopGrey = stStop;   // 20261019 ZJH 灰掉：降透明度
+    stStopGrey.bRunEnabled = false;
+    run.setLineState(stStopGrey);
+    pump(20);
+    expect(!nearColor(pixelAt(&run, ptRun), t.colorOnAccent, 40), "grey: the icon is faded", pixelAt(&run, ptRun).name());
+    run.setLineState(stReady);
+    const QPoint ptRing = ptRun + QPoint(qRound(run.runRect().width() * 0.42), 0);   // 20261019 ZJH 圆里、图标外的一点（启动图标的环在 0.33 直径处）
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRing), t.colorPrimary, 12), "idle: the button colour", pixelAt(&run, ptRing).name());
+    mouseAt(&run, QEvent::MouseButtonPress, ptRun);   // 20261019 ZJH 按住
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRing), t.colorPrimary.darker(130), 12), "pressed: the button is darker", pixelAt(&run, ptRing).name());
+    mouseAt(&run, QEvent::MouseButtonRelease, QPoint(1, 1));   // 20261019 ZJH 松在外面（不算点）
+    pump(20);
+    expect(nearColor(pixelAt(&run, ptRing), t.colorPrimary, 12) && nRun == 2, "released outside: back to the button colour, no click", pixelAt(&run, ptRing).name());
+
+    // ---- 执行状态字块（B-T6 / B-T7）----
+    LineStateWidget blk;
+    blk.resize(180, 55);
+    QVariantMap mapS = uiDefaultProps(QStringLiteral("lineState"));
+    mapS.insert(QStringLiteral("textStopped"), QStringLiteral("待机"));
+    mapS.insert(QStringLiteral("textRunning"), QStringLiteral("生产中"));
+    blk.configure(mapS);
+    blk.setLineState(lineWidgetStateWithoutLine());
+    expect(blk.shownText() == QStringLiteral("—"), "no runtime: a dash even with a custom stopped text", blk.shownText());
+    LineViewInput in;
+    in.eState = qv::LineState::Error;
+    in.strLastError = QStringLiteral("x");
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownText() == QStringLiteral("出错") && blk.shownTextColor() == t.colorOnAccent, "error: the state text in white, custom texts not used", blk.shownText());
+    in.eState = qv::LineState::Running;
+    in.bBusy = true;
+    in.strBusyLabel = QStringLiteral("停止中");
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownText() == QStringLiteral("停止中"), "busy: the busy label, custom texts not used", blk.shownText());
+    in.bBusy = false;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownText() == QStringLiteral("生产中") && blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == QColor(QStringLiteral("#008000")),
+           "running: its own text, white on the running colour", blk.shownText());
+    in.eState = qv::LineState::Ready;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownText() == QStringLiteral("待机") && blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == QColor(QStringLiteral("#7f7f7f")),
+           "stopped: its own text, white on the stopped colour", blk.shownText());
+    QVariantMap mapClr = mapS;   // 20261019 ZJH 清空两套底色：运行回落主题 OK 色、停止回落面板色 + 主题字色（T1-b）
+    mapClr.insert(QStringLiteral("bgRunning"), QString());
+    mapClr.insert(QStringLiteral("bgStopped"), QString());
+    blk.configure(mapClr);
+    expect(blk.shownBackground() == t.colorPanel && blk.shownTextColor() == t.colorText, "cleared stopped colour: panel background, theme text colour",
+           blk.shownBackground().name() + QLatin1Char(' ') + blk.shownTextColor().name());
+    in.eState = qv::LineState::Running;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownBackground() == t.colorOk && blk.shownTextColor() == t.colorOnAccent, "cleared running colour: the theme OK colour", blk.shownBackground().name());
+    mapClr.insert(QStringLiteral("color"), QStringLiteral("#ff0000"));   // 20261019 ZJH 配了字色：运行 / 停止两套用它，出错不用
+    blk.configure(mapClr);
+    expect(blk.shownTextColor() == QColor(QStringLiteral("#ff0000")), "running: the configured text colour");
+    in.eState = qv::LineState::Ready;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownTextColor() == QColor(QStringLiteral("#ff0000")), "stopped: the configured text colour");
+    in.eState = qv::LineState::Halted;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == t.colorNg, "halted: NG background, white text (the configured colour is not used)");
+    expect(blk.shownFont().pointSize() == 20 && !blk.shownFont().bold() && blk.shownFont().family() == t.strFontFamily, "default font: theme family, 20 pt, not bold",
+           blk.shownFont().family());
+    expect(blk.shownAlignment() == (Qt::AlignHCenter | Qt::AlignVCenter), "default alignment: centred");
+    QVariantMap mapF = mapS;
+    mapF.insert(QStringLiteral("fontPt"), 30);
+    mapF.insert(QStringLiteral("bold"), true);
+    mapF.insert(QStringLiteral("align"), QStringLiteral("left"));
+    mapF.insert(QStringLiteral("valign"), QStringLiteral("bottom"));
+    blk.configure(mapF);
+    expect(blk.shownFont().pointSize() == 30 && blk.shownFont().bold(), "configured font size and bold");
+    expect(blk.shownAlignment() == (Qt::AlignLeft | Qt::AlignBottom), "configured alignment: left, bottom");
+    mapF.insert(QStringLiteral("align"), QStringLiteral("right"));
+    mapF.insert(QStringLiteral("valign"), QStringLiteral("top"));
+    blk.configure(mapF);
+    expect(blk.shownAlignment() == (Qt::AlignRight | Qt::AlignTop), "configured alignment: right, top");
+
+    // ---- 接管开关（B-T5 / B-T6 / A-I1 / A-I2 / A-M4）----
+    TakeOverWidget sw;
+    sw.resize(80, 40);
+    sw.configure(uiDefaultProps(QStringLiteral("takeOver")));
+    sw.show();
+    LineViewInput inR;   // 20261019 ZJH 受控没接管：可拨的关
+    inR.eState = qv::LineState::Ready;
+    inR.bRemote = true;
+    const LineWidgetState stOff = lineWidgetStateOf(inR);
+    inR.bTakenOver = true;   // 20261019 ZJH 已接管：开
+    inR.strTakenBy = QStringLiteral("eng");
+    const LineWidgetState stOn = lineWidgetStateOf(inR);
+    LineViewInput inFree;   // 20261019 ZJH 不受控：灰
+    inFree.eState = qv::LineState::Ready;
+    const LineWidgetState stFree = lineWidgetStateOf(inFree);
+    sw.setLineState(stOff);
+    expect(sw.handleRect().center().x() < QRectF(sw.trackRect()).center().x(), "off: the handle is on the left");
+    expect(sw.trackColor() == QColor(QStringLiteral("#3c3c3c")) && sw.handleColor() == QColor(QStringLiteral("#ffffff")), "off: the default colours");
+    sw.setLineState(stOn);
+    expect(sw.handleRect().center().x() > QRectF(sw.trackRect()).center().x(), "on: the handle is on the right");
+    expect(sw.trackColor() == QColor(QStringLiteral("#78cc00")), "on: the default on colour");
+    QVariantMap mapC = uiDefaultProps(QStringLiteral("takeOver"));   // 20261019 ZJH 清空两种底色、句柄配绿
+    mapC.insert(QStringLiteral("bgOn"), QString());
+    mapC.insert(QStringLiteral("bgOff"), QString());
+    mapC.insert(QStringLiteral("handle"), QStringLiteral("#00ff00"));
+    sw.configure(mapC);
+    expect(sw.trackColor() == t.colorOk && sw.handleColor() == QColor(QStringLiteral("#00ff00")), "cleared on colour follows the theme; configured handle colour");
+    sw.setLineState(stOff);
+    expect(sw.trackColor() == t.colorTextDim, "cleared off colour follows the theme");
+    mapC.insert(QStringLiteral("handle"), QString());
+    sw.configure(mapC);
+    expect(sw.handleColor() == t.colorOnAccent, "cleared handle colour follows the theme");
+    int nWant = 0;           // 20261019 ZJH 发了几次「想要的开合」
+    bool bLastWant = false;  // 20261019 ZJH 最近一次想要的
+    QObject::connect(&sw, &TakeOverWidget::toggleRequested, [&nWant, &bLastWant](bool b) { ++nWant; bLastWant = b; });
+    const QPoint ptT = sw.trackRect().center();
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 1 && bLastWant, "flipping an off switch asks to take over");
+    sw.setLineState(stFree);
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 1, "a grey switch does nothing");
+    sw.setLineState(stOff);
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    mouseAt(&sw, QEvent::MouseButtonRelease, QPoint(0, 0));   // 20261019 ZJH 松在轨道外（轨道四周留 2 px）
+    expect(nWant == 1, "releasing outside the track does nothing");
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    sw.setLineState(stFree);   // 20261019 ZJH 评审 A-I1：按住期间变得不可拨
+    sw.setLineState(stOff);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 1, "greyed while pressed: nothing");
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    sw.setLineState(stOn);     // 20261019 ZJH 评审 A-I1：按住期间开合变了
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 1, "flipped by someone else while pressed: nothing");
+    sw.setLineState(stFree);   // 20261019 ZJH Q14b 变异 W20：灰着按下、松开前变得可拨——不算
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);
+    sw.setLineState(stOff);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 1, "pressed while grey: becoming flippable before release does nothing", QString::number(nWant));
+    sw.setLineState(stOff);
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);    // 20261019 ZJH 评审 A-I2：双击只算一次
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    mouseAt(&sw, QEvent::MouseButtonDblClick, ptT);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 2, "a double click flips once", QString::number(nWant));
+    mouseAt(&sw, QEvent::MouseButtonPress, ptT);    // 20261019 ZJH 评审 A-M4：按住时被藏起来
+    sw.hide();
+    sw.show();
+    pump(30);
+    mouseAt(&sw, QEvent::MouseButtonRelease, ptT);
+    expect(nWant == 2, "hidden while pressed: the press is dropped");
+    TakeOverWidget swTall;   // 20261019 ZJH 评审 A-M4：高大于宽——句柄不出轨道、开关两个位置不重叠
+    swTall.resize(40, 80);
+    swTall.setLineState(stOff);
+    const QRectF rcHandleOff = swTall.handleRect();
+    swTall.setLineState(stOn);
+    const QRectF rcHandleOn = swTall.handleRect();
+    const QRectF rcTrackTall(swTall.trackRect());
+    expect(rcTrackTall.contains(rcHandleOff) && rcTrackTall.contains(rcHandleOn) && !rcHandleOff.intersects(rcHandleOn), "a tall switch keeps the handle inside the track");
+
+    // ---- 绑定按钮：认不出的动作永远灰（变异表 M16）、不抢焦点（A-M2）----
+    ButtonPanel btn;
+    btn.configure({{QStringLiteral("action"), QStringLiteral("explode")}});
+    btn.setActionState(ActionButtonState{true, QStringLiteral("X"), QStringLiteral("tip"), false});
+    expect(!btn.buttonEnabled(), "an unknown action stays grey even when told it may be pressed");
+    QPushButton* pInner = btn.findChild<QPushButton*>();
+    expect(pInner && pInner->focusPolicy() == Qt::NoFocus, "bound buttons do not take focus");
+
+    // ---- 报警面板两条确认路（B-T11）----
+    {
+        AlarmCenter center;   // 20261019 ZJH 报警台账
+        AlarmPanel panel;
+        panel.setCenter(&center);
+        panel.resize(700, 300);
+        panel.show();
+        center.raise(AlarmLevel::Warn, QStringLiteral("S1"), QStringLiteral("a"));
+        center.raise(AlarmLevel::Error, QStringLiteral("S2"), QStringLiteral("b"));
+        pump(350);
+        QPushButton* pAll = nullptr;   // 20261019 ZJH 「确认全部」
+        for (QPushButton* p : panel.findChildren<QPushButton*>()) if (p->text().contains(QStringLiteral("确认"))) pAll = p;
+        expect(pAll != nullptr, "the panel has an ack-all button");
+        if (pAll) pAll->click();
+        pump(350);
+        expect(center.activeCount() == 0, "ack all acknowledges every alarm", QString::number(center.activeCount()));
+        center.raise(AlarmLevel::Warn, QStringLiteral("S3"), QStringLiteral("c"));
+        center.raise(AlarmLevel::Warn, QStringLiteral("S4"), QStringLiteral("d"));
+        pump(350);
+        auto* pTable = panel.findChild<QTableWidget*>();
+        const auto findRow = [pTable](bool bAcked) {   // 20261019 ZJH 找一行：没确认的（格子写「确认」）/ 已确认的（「已确认 …」）
+            if (!pTable) return -1;
+            for (int r = 0; r < pTable->rowCount(); ++r) {
+                const QTableWidgetItem* pCell = pTable->item(r, 4);
+                if (!pCell) continue;
+                if (!bAcked && pCell->text() == QStringLiteral("确认")) return r;
+                if (bAcked && pCell->text().startsWith(QStringLiteral("已确认"))) return r;
+            }
+            return -1;
+        };
+        const int nRowOpen = findRow(false);
+        expect(pTable && nRowOpen >= 0, "an open alarm row is listed");
+        if (pTable && nRowOpen >= 0) emit pTable->cellClicked(nRowOpen, 4);
+        pump(350);
+        expect(center.activeCount() == 1, "clicking a row's ack cell acknowledges that alarm", QString::number(center.activeCount()));
+        const int nRowDone = findRow(true);
+        expect(nRowDone >= 0, "an acknowledged row is listed");
+        if (pTable && nRowDone >= 0) emit pTable->cellClicked(nRowDone, 4);
+        pump(150);
+        expect(center.activeCount() == 1, "clicking an acknowledged row changes nothing", QString::number(center.activeCount()));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -1321,6 +2134,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("designer2")) nRc = scenarioDesigner2(strRoot);   // 20261019 ZJH Q14a-T4
     else if (strScenario == QStringLiteral("runplace2")) nRc = scenarioRunPlace2();          // 20261019 ZJH Q14a 评审修正
     else if (strScenario == QStringLiteral("designer3")) nRc = scenarioDesigner3(strRoot);   // 20261019 ZJH Q14a 评审修正
+    else if (strScenario == QStringLiteral("system")) nRc = scenarioSystem();                // 20261019 ZJH Q14b
+    else if (strScenario == QStringLiteral("syswidgets")) nRc = scenarioSysWidgets();        // 20261019 ZJH Q14b 评审补
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -1358,6 +2173,20 @@ TEST_CASE("Q14a review runplace2: same-numbered instances in two views are two w
 TEST_CASE("Q14a review designer3: renaming, pending input, refused values, shortcut override, canvas gestures, property editors, align buttons, save failures, open menus and window close") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("designer3"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14b system: run control, line state and take-over follow the line runtime; bound buttons follow it too; previews are the real widgets") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("system"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14b syswidgets: layout, press and release rules, double click, hover, pixels, state block branches, switch handle and rules, unknown actions, alarm panel acks") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("syswidgets"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

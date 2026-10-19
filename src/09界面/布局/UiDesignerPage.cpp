@@ -52,6 +52,7 @@ QIcon kindIcon(const UiKindSpec& k) {
     if (k.eCategory == UiCategory::DataViz) col = t.colorAccent;   // 20261019 ZJH 数据可视化
     else if (k.eCategory == UiCategory::Interact) col = t.colorOk;   // 20261019 ZJH 交互
     else if (k.eCategory == UiCategory::Style) col = t.colorTextDim;   // 20261019 ZJH 样式
+    else if (k.eCategory == UiCategory::System) col = t.colorNodeJudge;   // 20261019 ZJH Q14b：系统（橙，与另外四类都分得开）
     QPixmap pm(18, 18);   // 20261019 ZJH 18 × 18 的小图
     pm.fill(Qt::transparent);   // 20261019 ZJH 透明底
     QPainter p(&pm);   // 20261019 ZJH 画在小图上

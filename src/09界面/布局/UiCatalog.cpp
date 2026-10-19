@@ -72,6 +72,55 @@ UiPropSpec colorProp(const char* szKey, const char* szTitle) {
     return s;                                                       // 20261019 ZJH 返回颜色属性规格
 }
 
+// 20261019 ZJH Q14b：带缺省颜色的颜色属性（执行状态、接管开关照 MERLIC 的缺省色；清空 = 跟主题）
+UiPropSpec colorPropDef(const char* szKey, const char* szTitle, const char* szDef) {
+    UiPropSpec s = colorProp(szKey, szTitle);   // 20261019 ZJH 同普通颜色属性（归「样式」组）
+    s.defVal = QString::fromLatin1(szDef);      // 20261019 ZJH 缺省色（#rrggbb 小写）
+    return s;                                   // 20261019 ZJH 返回颜色属性规格
+}
+
+// 20261019 ZJH Q14b：文字属性（缺省空——执行状态里空 = 用状态字）
+UiPropSpec textProp(const char* szKey, const char* szTitle) {
+    UiPropSpec s;                                                   // 20261019 ZJH 单行文字
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Text;   // 20261019 ZJH 类型：单行文字
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字");   // 20261019 ZJH 归「文字」组
+    s.defVal = QString();                                           // 20261019 ZJH 缺省空
+    return s;                                                       // 20261019 ZJH 返回文字属性规格
+}
+
+// 20261019 ZJH Q14b：勾选属性
+UiPropSpec boolProp(const char* szKey, const char* szTitle, bool bDef) {
+    UiPropSpec s;                                                   // 20261019 ZJH 勾选
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Bool;   // 20261019 ZJH 类型：勾选
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "样式");   // 20261019 ZJH 归「样式」组
+    s.defVal = bDef;                                                // 20261019 ZJH 缺省值
+    return s;                                                       // 20261019 ZJH 返回勾选属性规格
+}
+
+// 20261019 ZJH Q14b：对齐属性（三项枚举，缺省居中——同 MERLIC 执行状态）。水平：left / center / right；垂直：top / center / bottom
+UiPropSpec alignProp(const char* szKey, const char* szTitle, bool bVertical) {
+    UiPropSpec s;                                                   // 20261019 ZJH 对齐
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Enum;   // 20261019 ZJH 类型：枚举
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "样式");   // 20261019 ZJH 归「样式」组
+    s.defVal = QStringLiteral("center");                            // 20261019 ZJH 缺省居中
+    if (bVertical) {   // 20261019 ZJH 垂直对齐：上 / 中 / 下
+        s.lstEnumKeys = {QStringLiteral("top"), QStringLiteral("center"), QStringLiteral("bottom")};   // 20261019 ZJH 存盘值
+        s.vecEnumTitles = {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "靠上"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "居中"),   // 20261019 ZJH 显示名
+                           QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "靠下")};   // 20261019 ZJH 第三项：靠下
+    } else {   // 20261019 ZJH 水平对齐：左 / 中 / 右（显示名与标签的对齐同一套）
+        s.lstEnumKeys = {QStringLiteral("left"), QStringLiteral("center"), QStringLiteral("right")};   // 20261019 ZJH 存盘值
+        s.vecEnumTitles = {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "靠左"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "居中"),   // 20261019 ZJH 显示名
+                           QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "靠右")};   // 20261019 ZJH 第三项：靠右
+    }
+    return s;                                                       // 20261019 ZJH 返回对齐属性规格
+}
+
 // 20261019 ZJH 一种内建面板：单例、没有种类属性（只有位置）。尺寸是从控件库拖进来时的缺省与编辑下限
 UiKindSpec builtin(const char* szKind, const char* szTitle, QSize szDef, QSize szMin, bool bImage, bool bData) {
     UiKindSpec k;   // 20261019 ZJH 这一种内建面板的规格
@@ -173,9 +222,18 @@ QVector<UiKindSpec> buildKinds() {
         action.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "动作");   // 20261019 ZJH 显示名「动作」
         action.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
         action.defVal = actionKey(BoundAction::ToggleRun);          // 20261019 ZJH 缺省启停（现场最常放大的那个）
+        // 20261019 ZJH Q14b（设计 R6）：金标巡检巡哪个工位——只有动作是「金标巡检」时用；空 = 精度体检工位表里的第一个
+        UiPropSpec patrol = stationProp();   // 20261019 ZJH 工位下拉（与数值 / 灯的工位同一种编辑器，同键 station）
+        patrol.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "巡检工位");   // 20261019 ZJH 显示名写明只给巡检用
         vec << instance(PanelId::kButton, UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "按钮"),   // 20261019 ZJH 按钮：交互一类
-                        QSize(200, 80), QSize(60, 30), false, false, {action, labelProp()});   // 20261019 ZJH 缺省 200 × 80、最小 60 × 30；属性：动作、标题
+                        QSize(200, 80), QSize(60, 30), false, false, {action, labelProp(), patrol});   // 20261019 ZJH 缺省 200 × 80、最小 60 × 30；属性：动作、标题、巡检工位
     }
+    // 20261019 ZJH Q14b（设计 R4）：接管开关——拨动开关，开 = 已接管（照 MERLIC「写入权限」；产线受控时才能拨）
+    vec << instance("takeOver", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管"),
+                    QSize(80, 40), QSize(40, 20), false, false,   // 20261019 ZJH 缺省 80 × 40、最小 40 × 20（同 MERLIC）
+                    {colorPropDef("bgOn", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管时底色"), "#78cc00"),   // 20261019 ZJH 开（已接管）的底色
+                     colorPropDef("bgOff", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "未接管时底色"), "#3c3c3c"),   // 20261019 ZJH 关的底色
+                     colorPropDef("handle", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "句柄色"), "#ffffff")});   // 20261019 ZJH 句柄色
 
     // ---- 样式 ----
     // 20261019 ZJH 矩形：当底框 / 分区用（叠放在其它控件下面，R2）。填充、边框空 = 跟主题（面板色 / 边框色）
@@ -185,6 +243,35 @@ QVector<UiKindSpec> buildKinds() {
                      colorProp("border", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "边框色")),   // 20261019 ZJH 边框色（空 = 主题边框色）
                      intProp("borderPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "边框宽"), 1, 0, 20),   // 20261019 ZJH 边框宽 0–20，缺省 1
                      intProp("radiusPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "圆角"), 6, 0, 100)});   // 20261019 ZJH 圆角 0–100，缺省 6
+
+    // ---- 系统（Q14b，设计 docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md R1–R3）：产线运行时的控制与状态 ----
+    // 20261019 ZJH 执行控制：两颗圆按钮——单次运行、连续运行（运行中变停止、出错 / 停机变复位，与顶栏启停同一份规则）
+    {
+        UiPropSpec layout;                                          // 20261019 ZJH 两颗按钮怎么排
+        layout.szKey = "layout";   // 20261019 ZJH 存盘键
+        layout.eType = UiPropType::Enum;   // 20261019 ZJH 类型：枚举
+        layout.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "排列");   // 20261019 ZJH 显示名「排列」
+        layout.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "样式");   // 20261019 ZJH 归「样式」组
+        layout.defVal = QStringLiteral("horizontal");               // 20261019 ZJH 缺省水平（同 MERLIC）
+        layout.lstEnumKeys = {QStringLiteral("horizontal"), QStringLiteral("vertical")};   // 20261019 ZJH 存盘值：水平 / 垂直
+        layout.vecEnumTitles = {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "水平"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "垂直")};   // 20261019 ZJH 显示名
+        vec << instance("runControl", UiCategory::System, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "执行控制"),   // 20261019 ZJH 执行控制：系统一类
+                        QSize(180, 80), QSize(50, 20), false, false,   // 20261019 ZJH 缺省 180 × 80、最小 50 × 20（同 MERLIC）
+                        {layout, boolProp("showSingle", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "显示运行一次"), true),   // 20261019 ZJH 属性：排列、显示运行一次（缺省显示）
+                         colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色"))});   // 20261019 ZJH 背景色（空 = 主题面板色）
+    }
+    // 20261019 ZJH 执行状态：圆角字块。运行 / 停止两套字与底色可配；出错 / 停机 / 忙用主题色、不给配（R3：配了可能把出错配成绿色）
+    vec << instance("lineState", UiCategory::System, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "执行状态"),
+                    QSize(180, 55), QSize(60, 40), false, false,   // 20261019 ZJH 缺省 180 × 55、最小 60 × 40（同 MERLIC）
+                    {textProp("textRunning", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "运行时文字")),   // 20261019 ZJH 运行中 / 单次运行时显示的字（空 = 状态字）
+                     textProp("textStopped", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "停止时文字")),   // 20261019 ZJH 就绪 / 未装配时显示的字（空 = 状态字）
+                     colorPropDef("bgRunning", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "运行时底色"), "#008000"),   // 20261019 ZJH 运行那套的底色（MERLIC 缺省绿）
+                     colorPropDef("bgStopped", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "停止时底色"), "#7f7f7f"),   // 20261019 ZJH 停止那套的底色（MERLIC 缺省灰）
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 运行 / 停止两套的字色（空 = 跟底色：彩底白字、面板底主题字色）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 20, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 20（同 MERLIC）
+                     boolProp("bold", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "加粗"), false),   // 20261019 ZJH 加粗（缺省不加粗）
+                     alignProp("align", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "水平对齐"), false),   // 20261019 ZJH 水平对齐（缺省居中）
+                     alignProp("valign", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "垂直对齐"), true)});   // 20261019 ZJH 垂直对齐（缺省居中）
     return vec;   // 20261019 ZJH 返回整张种类表
 }
 
@@ -224,7 +311,8 @@ const UiPropSpec* uiPropSpec(const QString& strKind, const QString& strKey) {
 // 20261019 ZJH 有控件的类目（见头文件）
 QVector<UiCategory> uiCategories() {
     QVector<UiCategory> vec;   // 20261019 ZJH 有控件的类目
-    for (UiCategory c : {UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style}) {   // 20261019 ZJH 按枚举顺序（即控件库顺序）
+    // 20261019 ZJH 控件库顺序（Q14b 设计 R1：系统排第一，同 MERLIC；枚举值追加在末尾，顺序在这里另定）
+    for (UiCategory c : {UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style}) {
         for (const UiKindSpec& k : uiKinds()) {   // 20261019 ZJH 这一类有没有控件
             if (k.eCategory != c) continue;   // 20261019 ZJH 不是这一类
             vec << c;                         // 20261019 ZJH 这一类至少有一个控件：列出来
@@ -242,7 +330,8 @@ QString uiKindTitle(const QString& strKind) {
 
 // 20261019 ZJH 类目显示名（见头文件）
 QString uiCategoryTitle(UiCategory eCategory) {
-    switch (eCategory) {   // 20261019 ZJH 四个类目的显示名
+    switch (eCategory) {   // 20261019 ZJH 五个类目的显示名
+    case UiCategory::System:   return QCoreApplication::translate("quartz::ui::UiCatalog", "系统");   // 20261019 ZJH Q14b：系统（执行控制、执行状态）
     case UiCategory::Panels:   return QCoreApplication::translate("quartz::ui::UiCatalog", "运行面板");   // 20261019 ZJH 运行面板
     case UiCategory::DataViz:  return QCoreApplication::translate("quartz::ui::UiCatalog", "数据可视化");   // 20261019 ZJH 数据可视化
     case UiCategory::Interact: return QCoreApplication::translate("quartz::ui::UiCatalog", "交互");   // 20261019 ZJH 交互

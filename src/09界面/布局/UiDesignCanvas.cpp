@@ -4,6 +4,7 @@
 #include "UiEditSession.h"   // 20261019 ZJH 编辑会话（全部判据）
 #include "BoundWidgets.h"    // 20261019 ZJH 预览用的真控件：数值 / 正常异常 / 按钮
 #include "DesignWidgets.h"   // 20261019 ZJH 预览用的真控件：标签 / 矩形
+#include "SystemWidgets.h"   // 20261019 ZJH Q14b：预览用的真控件：执行控制 / 执行状态 / 接管开关
 #include "Theme.h"
 
 #include <QApplication>      // 20261019 ZJH startDragDistance（点一下不算拖）
@@ -144,6 +145,22 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
     if (strKind == QLatin1String(PanelId::kButton)) return new ButtonPanel(pParent);   // 20261019 ZJH 按钮
     if (strKind == QLatin1String("label")) return new LabelWidget(pParent);   // 20261019 ZJH 标签
     if (strKind == QLatin1String("rect")) return new RectWidget(pParent);   // 20261019 ZJH 矩形
+    // 20261019 ZJH Q14b（设计 R9）：三种系统控件也用运行时同一个类，不接产线、画一份示意状态（就绪、能启动、能单次、没接管）
+    if (strKind == QLatin1String("runControl")) {   // 20261019 ZJH 执行控制
+        auto* pRun = new RunControlWidget(pParent);   // 20261019 ZJH 真控件
+        pRun->setLineState(lineWidgetStatePreview());   // 20261019 ZJH 示意状态
+        return pRun;   // 20261019 ZJH 交出去
+    }
+    if (strKind == QLatin1String("lineState")) {   // 20261019 ZJH 执行状态
+        auto* pState = new LineStateWidget(pParent);   // 20261019 ZJH 真控件
+        pState->setLineState(lineWidgetStatePreview());   // 20261019 ZJH 示意状态（停止那套）
+        return pState;   // 20261019 ZJH 交出去
+    }
+    if (strKind == QLatin1String("takeOver")) {   // 20261019 ZJH 接管开关
+        auto* pTake = new TakeOverWidget(pParent);   // 20261019 ZJH 真控件
+        pTake->setLineState(lineWidgetStatePreview());   // 20261019 ZJH 示意状态（可拨的关）
+        return pTake;   // 20261019 ZJH 交出去
+    }
     return new UiSkeletonPreview(strKind, pParent);   // 20261019 ZJH 内建面板 / 图像显示 / 认不出的
 }
 
@@ -154,6 +171,9 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
     if (auto* pBtn = dynamic_cast<ButtonPanel*>(p)) { pBtn->configure(w.mapProps); return; }   // 20261019 ZJH 按钮：按属性配
     if (auto* pLabel = dynamic_cast<LabelWidget*>(p)) { pLabel->configure(w.mapProps); return; }   // 20261019 ZJH 标签：按属性配
     if (auto* pRect = dynamic_cast<RectWidget*>(p)) { pRect->configure(w.mapProps); return; }   // 20261019 ZJH 矩形：按属性配
+    if (auto* pRun = dynamic_cast<RunControlWidget*>(p)) { pRun->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 执行控制：按属性配
+    if (auto* pState = dynamic_cast<LineStateWidget*>(p)) { pState->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 执行状态：按属性配
+    if (auto* pTake = dynamic_cast<TakeOverWidget*>(p)) { pTake->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 接管开关：按属性配
     if (auto* pSk = dynamic_cast<UiSkeletonPreview*>(p)) pSk->setInfo(w.mapProps, lstStations);   // 20261019 ZJH 骨架：属性与工位表
 }
 

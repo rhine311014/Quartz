@@ -99,6 +99,7 @@
 #include "RecipeDoc.h"              // 20261015 ZJH Q12c-T3 vision::assetPrefixOf（版本库目录）
 #include "LayoutSet.h"              // 20261011 ZJH Q3-T5：两套画面（出厂布局按方案换）
 #include "UiDoc.h"                  // 20261019 ZJH Q14a：画面文档（出厂随方案换改看它）
+#include "UiCatalog.h"              // 20261019 ZJH Q14b：缺省属性（场景 precision 里的绑定巡检按钮）
 #include "TopBar.h"               // 20261011 ZJH Q2c-T9：顶栏两段「工作台 | 模板制作」
 #include "LineRuntime.h"          // 20261015 ZJH Q13a-T5：产线运行时（场景 linectl）
 #include "LineResults.h"          // 20261015 ZJH Q13d-T7：结果汇集器（场景 linectl 的单次运行）
@@ -2638,7 +2639,9 @@ int scenarioAFace() {
 // 20261012 ZJH Q6-T7 场景 precision：精度体检页接进运行画面（假作业钩子驱动真控制器与真页面，核的是界面这一层）——
 // A 面：巡检 / 体检两颗按钮亮；还没设金样时巡检逐个点名「没测成」、设了之后「通过」，结论留在看板上（不跳页）、记审计；
 // 体检 → 调机态第四页、选中这个装配工位；编辑器顶栏「精度体检」入口露面；九步清单九行、装配位置上第 5 步灰着写原因；
-// 一键测纯视觉项跑完各行出结果；导出报告两份文件（CSV 带 BOM）、记审计；窗口实宽不超过 1600
+// 一键测纯视觉项跑完各行出结果；导出报告两份文件（CSV 带 BOM）、记审计；窗口实宽不超过 1600。
+// 20261019 ZJH Q14b：画面里的绑定按钮「金标巡检」——没有在跑的产线灰；工位空巡体检第一个工位、巡检中「中止巡检」压过标题、再点中止；
+// 指名检测工位也能巡；结论进按钮悬停与底栏（推迟一拍，不被「体检测完」盖掉）；摘掉运行时又灰
 int scenarioPrecision() {
     using namespace quartz::vision::precision;   // 20261012 ZJH 体检的类型与状态
     auto* pRig = new AsmUiRig(true);   // 故意不释放（_Exit 退出，不走析构）
@@ -2948,6 +2951,132 @@ int scenarioPrecision() {
         expect(pDash->goldenResultText() == QStringLiteral("装配X 的结论"), "switching shows that station's verdict", pDash->goldenResultText());
         pDash->setStation(kAsm, def);
         expect(pDash->goldenResultText() == strNow, "back on the station, its verdict is back", pDash->goldenResultText());
+    }
+    // ---- Q14b（设计 R6）：绑定按钮「金标巡检」——工位空巡体检工位表里的第一个；巡检中变「中止巡检」（压过用户标题）、再点中止；
+    //      指名纯检测工位也能巡；结论进底栏与按钮悬停（「上一次」）。两颗按钮共用一个体检控制器：一颗在巡，两颗都是「中止巡检」 ----
+    {
+        const UiDoc docOld = pRig->pWin->uiDoc();   // 20261019 ZJH 做完换回来（后面几段还用装配看板）
+        const int nAuditBefore = auditCount(QStringLiteral("精度体检/金标巡检"));   // 20261019 ZJH 之前看板巡过几次
+        UiDoc doc;
+        UiView v;
+        v.strId = QStringLiteral("patrol");
+        v.strName = QStringLiteral("巡检");
+        QVariantMap mapA = uiDefaultProps(QStringLiteral("button"));   // 20261019 ZJH 工位空、有标题
+        mapA.insert(QStringLiteral("action"), QStringLiteral("goldenPatrol"));
+        mapA.insert(QStringLiteral("label"), QStringLiteral("巡检"));
+        QVariantMap mapB = uiDefaultProps(QStringLiteral("button"));   // 20261019 ZJH 指名纯检测工位、没标题
+        mapB.insert(QStringLiteral("action"), QStringLiteral("goldenPatrol"));
+        mapB.insert(QStringLiteral("station"), kPlain);
+        QVariantMap mapC = uiDefaultProps(QStringLiteral("button"));   // 20261019 ZJH 指名一个不存在的工位（评审 A-S1 的接线 / 变异表 M9）
+        mapC.insert(QStringLiteral("action"), QStringLiteral("goldenPatrol"));
+        mapC.insert(QStringLiteral("station"), QStringLiteral("不存在"));
+        v.vecWidgets << UiWidget{QStringLiteral("button#1"), QStringLiteral("button"), QRect(0, 0, 300, 100), mapA}
+                      << UiWidget{QStringLiteral("button#2"), QStringLiteral("button"), QRect(400, 0, 300, 100), mapB}
+                      << UiWidget{QStringLiteral("button#3"), QStringLiteral("button"), QRect(800, 0, 300, 100), mapC};
+        doc.vecViews = {v};
+        doc.arrRunViews = {QStringLiteral("patrol"), QStringLiteral("patrol"), QStringLiteral("patrol")};
+        pRig->pWin->setUiDoc(doc);
+        pump(300);
+        // 20261019 ZJH 台架没有产线运行时：绑定按钮按「线在跑」判（同顶栏），先灰；挂一个在跑的假产线（起停只改「在跑」），做完摘掉
+        ButtonPanel* pFirst = nullptr;   // 20261019 ZJH 工位空的那颗巡检按钮（看没运行时时灰不灰；指名不存在的那颗先说找不到）
+        for (ButtonPanel* p : pRig->pWin->findChildren<ButtonPanel*>()) if (p->actionKey() == QLatin1String("goldenPatrol") && p->station().isEmpty()) pFirst = p;
+        expect(pFirst && !pFirst->buttonEnabled() && pFirst->tip().contains(QStringLiteral("产线在跑时")), "without a running line the bound patrol is grey",
+               pFirst ? pFirst->tip() : QString());
+        auto pStarted = std::make_shared<bool>(false);   // 20261019 ZJH 假产线：装配器在不在跑
+        qv::LineSteps steps;
+        steps.fnAssemble = [pStarted](QString*) { *pStarted = false; return true; };
+        steps.fnStart = [pStarted](bool, QString*) { *pStarted = true; return true; };
+        steps.fnStop = [pStarted] { *pStarted = false; };
+        steps.fnRelease = [pStarted] { *pStarted = false; };
+        steps.fnStarted = [pStarted] { return *pStarted; };
+        steps.fnHasStations = [] { return true; };
+        steps.fnBusyAction = [] { return QString(); };
+        steps.fnQuiesce = [] {};
+        auto* pRt = new qv::LineRuntime;   // 20261019 ZJH 产线运行时（不释放）
+        pRt->setSteps(steps);
+        expect(pRt->boot(true, nullptr) && pRt->running(), "a running line for the bound patrol");
+        pRig->pWin->setLineRuntime(pRt);
+        pump(150);
+        ButtonPanel* pA = nullptr;   // 20261019 ZJH 工位空的那颗
+        ButtonPanel* pB = nullptr;   // 20261019 ZJH 指名检测工位的那颗
+        ButtonPanel* pC = nullptr;   // 20261019 ZJH 指名不存在的工位的那颗
+        for (ButtonPanel* p : pRig->pWin->findChildren<ButtonPanel*>()) {
+            if (p->actionKey() != QLatin1String("goldenPatrol")) continue;
+            if (p->station().isEmpty()) pA = p;
+            else if (p->station() == kPlain) pB = p;
+            else pC = p;
+        }
+        expect(pA && pB && pC, "three bound patrol buttons built");
+        // 20261019 ZJH 评审 A-S1 的接线：指名的工位在生产中巡不了（这里是找不到）→ 灰、悬停写体检控制器给的原因
+        expect(pC && !pC->buttonEnabled() && pC->tip().contains(QStringLiteral("没有工位")), "a patrol button naming a missing station is grey and says why",
+               pC ? pC->tip() : QString());
+        auto* pFooter = pRig->pWin->findChild<StatusFooter*>();
+        if (pA && pB && pFooter) {
+            expect(pumpUntil([pA] { return pA->buttonEnabled(); }, 3000), "the patrol button is enabled while the line runs", pA->tip());
+            expect(pA->text() == QStringLiteral("巡检") && pB->text() == QStringLiteral("金标巡检"), "idle: the user label / the action title",
+                   pA->text() + QLatin1Char('|') + pB->text());
+            pSlow->store(true);   // 20261019 ZJH 取帧变慢：巡检要跑一阵
+            pA->findChild<QPushButton*>()->click();
+            expect(pumpUntil([pA] { return pA->text() == QStringLiteral("中止巡检"); }, 2000), "patrolling: the button says abort over the user label", pA->text());
+            expect(pCtl->patrolRunning(), "the empty station patrols the first precision station");
+            expect(pB->text() == QStringLiteral("中止巡检") && pB->buttonEnabled(), "the other patrol button offers abort too (one patrol at a time)", pB->text());
+            pA->findChild<QPushButton*>()->click();   // 20261019 ZJH 再点 = 中止
+            // 20261019 ZJH Q14b 变异 R16：当场核走的是中止那条路（底栏「正在中止」）——巡检几秒内也会自己做完，只等它停照不出
+            expect(pumpUntil([pFooter] { return pFooter->hintText().contains(QStringLiteral("正在中止")); }, 300), "clicking again asks to abort", pFooter->hintText());
+            expect(pumpUntil([pCtl] { return !pCtl->patrolRunning(); }, 5000), "clicking again aborts the patrol");
+            expect(pumpUntil([pA] { return pA->text() == QStringLiteral("巡检"); }, 3000), "aborted: the button is back to its label", pA->text());
+            // 20261019 ZJH Q14b 变异 R20：按钮换回字的那一刻悬停里就有「上一次」——体检控制器先发「闲了」（按钮换字）再交结论，
+            // 只有结论回调里那次刷新救得了（不等 1 秒心跳）
+            expect(pA->tip().contains(QStringLiteral("上一次")) && pA->tip().contains(kAsm), "the aborted patrol's verdict is in the tooltip at once with the station", pA->tip());
+            pSlow->store(false);
+            expect(pumpUntil([pRig] { return !pRig->pHub->busy(); }, 3000), "hub returned after the bound abort");
+            expect(pumpUntil([pB] { return pB->buttonEnabled() && pB->text() == QStringLiteral("金标巡检"); }, 3000), "the named button is ready again", pB->text());
+            pB->findChild<QPushButton*>()->click();
+            expect(pumpUntil([pB] { return pB->tip().contains(QStringLiteral("上一次")) && pB->tip().contains(kPlain); }, 10000),
+                   "the inspection station patrols too; its verdict goes into the tooltip", pB->tip());
+            expect(pFooter->hintText().contains(QStringLiteral("金标巡检")) && pFooter->hintText().contains(kPlain), "the footer reports the patrol", pFooter->hintText());
+            expect(auditCount(QStringLiteral("精度体检/金标巡检")) > nAuditBefore, "bound patrols are audited like the board's", QString::number(auditCount(QStringLiteral("精度体检/金标巡检"))));
+            // ---- 评审 B-T3：体检忙闲一变按钮当场刷——页面那边开跑（生产态里直接调），50 ms 内巡检按钮就灰、写「在跑别的」
+            //      （只有体检控制器 busyChanged 那条连接救得了：产线运行时的 1 秒心跳赶不上）----
+            pSlow->store(true);   // 20261019 ZJH 取帧变慢：页面那一跑要跑一阵
+            QString strErrPv;     // 20261019 ZJH 开不了跑的原因
+            expect(pCtl->runPureVision(&strErrPv), "a page run starts in production", strErrPv);
+            pump(50);
+            expect(!pA->buttonEnabled() && pA->tip().contains(QStringLiteral("跑别的")), "a page run greys the bound patrol at once", pA->tip());
+            pCtl->abortPageRuns(QStringLiteral("test"));   // 20261019 ZJH 停掉页面那一跑
+            expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 5000), "the page run stopped");
+            expect(pumpUntil([pRig] { return !pRig->pHub->busy(); }, 3000), "hub returned after the page run");
+            expect(pumpUntil([pA] { return pA->buttonEnabled(); }, 3000), "the bound patrol is enabled again", pA->tip());
+            // ---- 评审 A-M5：体检在检测工位上跑（不借中枢）时看板那颗还亮——点了不交给控制器、看板撤回「巡检中」、结论不按 NG 记 ----
+            expect(pCtl->selectStation(kPlain), "the page selects the inspection station");
+            QString strErrStep;   // 20261019 ZJH 开不了跑的原因
+            // 20261019 ZJH 在检测工位上设金样：取帧慢 300 ms（pSlow）、不借中枢——这段时间体检忙着、看板那颗还亮
+            expect(pCtl->setGolden(quartz::vision::precision::GoldenRoi(), &strErrStep), "a slow golden capture on the inspection station", strErrStep);
+            expect(pCtl->busy(), "the precision check is busy (no hub borrowed)");
+            pDash->refreshNow();
+            const QString strDashBefore = pDash->goldenResultText();   // 20261019 ZJH 看板上原来的结论
+            expect(pDash->clickGolden(), "the board button is still clickable while the inspection step runs");
+            pump(200);
+            expect(pFooter->hintText().contains(QStringLiteral("跑别的")), "the board's refused patrol is told in the footer", pFooter->hintText());
+            expect(pDash->goldenResultText() == strDashBefore, "the board keeps its verdict (no NG for a refused patrol)", pDash->goldenResultText());
+            expect(pDash->goldenButtonText() == QStringLiteral("金标巡检"), "the board button is back to golden check (not stuck at abort)", pDash->goldenButtonText());
+            expect(pumpUntil([pCtl] { return !pCtl->busy(); }, 5000), "the golden capture finished");   // 20261019 ZJH 等它做完
+            expect(pCtl->selectStation(kAsm), "the page back on the assembly station");
+            pSlow->store(false);
+        }
+        pRig->pWin->setLineRuntime(nullptr);   // 20261019 ZJH 摘掉假产线（后面几段照旧没有产线运行时）
+        // 20261019 ZJH Q14b 变异 R22：线停了之后才执行的巡检请求（按钮灰之前点的，排在事件循环里）——不巡、底栏说为什么
+        if (pA && pFooter) {
+            emit pA->actionRequested(QStringLiteral("goldenPatrol"), QString());
+            pump(150);
+            expect(!pCtl->patrolRunning() && pFooter->hintText() == QStringLiteral("产线在跑时才能金标巡检"), "a queued patrol request after the line stopped is refused",
+                   pFooter->hintText());
+        }
+        pump(100);
+        expect(!pA || (!pA->buttonEnabled() && pA->tip().contains(QStringLiteral("产线在跑时"))), "removing the runtime greys the bound patrol again",
+               pA ? pA->tip() : QString());
+        pRig->pWin->setUiDoc(docOld);   // 20261019 ZJH 换回装配看板那份
+        pump(300);
     }
     // ---- 权限：操作员——入口藏；点看板「精度体检」提权被拒就不进调机 ----
     PermGuard::instance().login(QStringLiteral("op"), Role::Operator);

@@ -92,11 +92,13 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 19);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形
+    CHECK(uiKinds().size() == 22);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
-    CHECK(uiCategories() == QVector<UiCategory>{UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style});
+    // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
+    CHECK(uiCategories() == QVector<UiCategory>{UiCategory::System, UiCategory::Panels, UiCategory::DataViz, UiCategory::Interact, UiCategory::Style});
     CHECK(uiCategoryTitle(UiCategory::Panels) == QStringLiteral("运行面板"));
+    CHECK(uiCategoryTitle(UiCategory::System) == QStringLiteral("系统"));
     CHECK(uiKindTitle(QLatin1String(PanelId::kIndicator)) == QStringLiteral("正常 / 异常"));   // 20261019 ZJH MERLIC 的叫法
     CHECK(uiKindTitle(QLatin1String(PanelId::kView)) == QStringLiteral("图像显示"));
 }
@@ -137,6 +139,128 @@ TEST_CASE("Q14a UiCatalog: props are normalized by type and unknown keys survive
     CHECK(uiNormalizeProps(QStringLiteral("gauge"), mapIn) == mapIn);     // 20261019 ZJH 未知种类整份原样
     CHECK(uiDefaultProps(QLatin1String(PanelId::kVerdict)).isEmpty());    // 20261019 ZJH 内建面板没有种类属性
     CHECK(uiDefaultProps(QStringLiteral("label")).value(QStringLiteral("text")).toString() == QStringLiteral("标签"));
+}
+
+TEST_CASE("Q14b UiCatalog: run control, line state and take-over specs, defaults and normalization") {
+    // 20261019 ZJH 执行控制：系统类、180 × 80 / 50 × 20、排列缺省水平、缺省显示运行一次、背景空（跟主题）
+    const UiKindSpec* pRun = uiKindSpec(QStringLiteral("runControl"));
+    REQUIRE(pRun);
+    CHECK(pRun->eCategory == UiCategory::System);
+    CHECK(pRun->szDefault == QSize(180, 80));
+    CHECK(pRun->szMin == QSize(50, 20));
+    CHECK_FALSE(pRun->bSingleton);
+    CHECK_FALSE(pRun->bImage);
+    CHECK_FALSE(pRun->bData);   // 20261019 ZJH 不评遮挡（设计 §3）
+    const QVariantMap mapRun = uiDefaultProps(QStringLiteral("runControl"));
+    CHECK(mapRun.value(QStringLiteral("layout")).toString() == QStringLiteral("horizontal"));
+    CHECK(mapRun.value(QStringLiteral("showSingle")).toBool() == true);
+    CHECK(mapRun.value(QStringLiteral("background")).toString().isEmpty());
+    const UiPropSpec* pLayout = uiPropSpec(QStringLiteral("runControl"), QStringLiteral("layout"));
+    REQUIRE(pLayout);
+    CHECK(uiNormalizeProp(*pLayout, QStringLiteral("vertical")).toString() == QStringLiteral("vertical"));
+    CHECK(uiNormalizeProp(*pLayout, QStringLiteral("diagonal")).toString() == QStringLiteral("horizontal"));   // 20261019 ZJH 不在表里：缺省水平
+    CHECK(uiEnumTitle(*pLayout, 1) == QStringLiteral("垂直"));
+    CHECK(uiKindTitle(QStringLiteral("runControl")) == QStringLiteral("执行控制"));
+    CHECK(uiWidgetTitle(QStringLiteral("runControl"), mapRun) == QStringLiteral("执行控制"));   // 20261019 ZJH 没有绑定：只叫种类名
+
+    // 20261019 ZJH 执行状态：系统类、180 × 55 / 60 × 40、MERLIC 的缺省色与字号、对齐缺省居中
+    const UiKindSpec* pState = uiKindSpec(QStringLiteral("lineState"));
+    REQUIRE(pState);
+    CHECK(pState->eCategory == UiCategory::System);
+    CHECK(pState->szDefault == QSize(180, 55));
+    CHECK(pState->szMin == QSize(60, 40));
+    const QVariantMap mapState = uiDefaultProps(QStringLiteral("lineState"));
+    CHECK(mapState.value(QStringLiteral("textRunning")).toString().isEmpty());   // 20261019 ZJH 空 = 用状态字
+    CHECK(mapState.value(QStringLiteral("textStopped")).toString().isEmpty());
+    CHECK(mapState.value(QStringLiteral("bgRunning")).toString() == QStringLiteral("#008000"));
+    CHECK(mapState.value(QStringLiteral("bgStopped")).toString() == QStringLiteral("#7f7f7f"));
+    CHECK(mapState.value(QStringLiteral("color")).toString().isEmpty());          // 20261019 ZJH 空 = 跟底色
+    CHECK(mapState.value(QStringLiteral("fontPt")).toInt() == 20);
+    CHECK(mapState.value(QStringLiteral("bold")).toBool() == false);
+    CHECK(mapState.value(QStringLiteral("align")).toString() == QStringLiteral("center"));
+    CHECK(mapState.value(QStringLiteral("valign")).toString() == QStringLiteral("center"));
+    const UiPropSpec* pValign = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("valign"));
+    REQUIRE(pValign);
+    CHECK(pValign->lstEnumKeys == QStringList{QStringLiteral("top"), QStringLiteral("center"), QStringLiteral("bottom")});
+    CHECK(uiNormalizeProp(*pValign, QStringLiteral("bottom")).toString() == QStringLiteral("bottom"));
+    CHECK(uiNormalizeProp(*pValign, QStringLiteral("middle")).toString() == QStringLiteral("center"));   // 20261019 ZJH 不在表里：缺省居中
+    CHECK(uiEnumTitle(*pValign, 0) == QStringLiteral("靠上"));
+    const UiPropSpec* pAlign = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("align"));
+    REQUIRE(pAlign);
+    CHECK(uiNormalizeProp(*pAlign, QStringLiteral("top")).toString() == QStringLiteral("center"));   // 20261019 ZJH 垂直的键不算水平对齐
+    const UiPropSpec* pBgRun = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("bgRunning"));
+    REQUIRE(pBgRun);
+    CHECK(uiNormalizeProp(*pBgRun, QString()).toString().isEmpty());                                    // 20261019 ZJH 清空 = 跟主题（不回落成绿）
+    CHECK(uiNormalizeProp(*pBgRun, QStringLiteral("green")).toString() == QStringLiteral("#008000"));   // 20261019 ZJH 写坏：取缺省
+    CHECK(uiNormalizeProp(*pBgRun, QVariant()).toString() == QStringLiteral("#008000"));               // 20261019 ZJH 缺键：取缺省
+    const UiPropSpec* pFont = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("fontPt"));
+    REQUIRE(pFont);
+    CHECK(uiNormalizeProp(*pFont, 100).toInt() == 72);   // 20261019 ZJH 钳到上限
+    CHECK(uiNormalizeProp(*pFont, 2).toInt() == 6);      // 20261019 ZJH 钳到下限
+
+    // 20261019 ZJH 接管开关：交互类、80 × 40 / 40 × 20、MERLIC 的三个缺省色
+    const UiKindSpec* pTake = uiKindSpec(QStringLiteral("takeOver"));
+    REQUIRE(pTake);
+    CHECK(pTake->eCategory == UiCategory::Interact);
+    CHECK(pTake->szDefault == QSize(80, 40));
+    CHECK(pTake->szMin == QSize(40, 20));
+    // 20261019 ZJH 评审 B-T12：三种都是普通的可多实例控件——不是单例、不是图像类、不是数据类（遮挡提示不评它们，设计 §3）
+    for (const UiKindSpec* pK : {pRun, pState, pTake}) {
+        INFO(pK->strKind.toStdString());
+        CHECK_FALSE(pK->bSingleton);
+        CHECK_FALSE(pK->bImage);
+        CHECK_FALSE(pK->bData);
+    }
+    // 20261019 ZJH 评审 B-T12：对齐的显示名（水平靠左 / 居中 / 靠右，垂直靠上 / 居中 / 靠下）
+    CHECK(uiEnumTitle(*pAlign, 0) == QStringLiteral("靠左"));
+    CHECK(uiEnumTitle(*pAlign, 1) == QStringLiteral("居中"));
+    CHECK(uiEnumTitle(*pAlign, 2) == QStringLiteral("靠右"));
+    CHECK(uiEnumTitle(*pValign, 2) == QStringLiteral("靠下"));
+    const QVariantMap mapTake = uiDefaultProps(QStringLiteral("takeOver"));
+    CHECK(mapTake.value(QStringLiteral("bgOn")).toString() == QStringLiteral("#78cc00"));
+    CHECK(mapTake.value(QStringLiteral("bgOff")).toString() == QStringLiteral("#3c3c3c"));
+    CHECK(mapTake.value(QStringLiteral("handle")).toString() == QStringLiteral("#ffffff"));
+    CHECK(uiKindTitle(QStringLiteral("takeOver")) == QStringLiteral("接管"));
+}
+
+TEST_CASE("Q14b UiCatalog: the button gains the golden patrol action and a patrol station; old buttons read the same") {
+    const UiPropSpec* pAction = uiPropSpec(QLatin1String(PanelId::kButton), QStringLiteral("action"));
+    REQUIRE(pAction);
+    CHECK(uiNormalizeProp(*pAction, QStringLiteral("goldenPatrol")).toString() == QStringLiteral("goldenPatrol"));   // 20261019 ZJH 新动作认得
+    const UiPropSpec* pStation = uiPropSpec(QLatin1String(PanelId::kButton), QStringLiteral("station"));
+    REQUIRE(pStation);
+    CHECK(pStation->eType == UiPropType::Station);
+    CHECK(uiPropTitle(*pStation) == QStringLiteral("巡检工位"));   // 20261019 ZJH 写明只给巡检用
+    CHECK(uiDefaultProps(QLatin1String(PanelId::kButton)).value(QStringLiteral("station")).toString().isEmpty());   // 20261019 ZJH 缺省空 = 第一个工位
+    // 20261019 ZJH 旧文件里的按钮（只有动作与标题）：照读，补一个空的巡检工位，动作与标题不动
+    const QVariantMap mapOld{{QStringLiteral("action"), QStringLiteral("ackAlarms")}, {QStringLiteral("label"), QStringLiteral("确认")}};
+    const QVariantMap mapNorm = uiNormalizeProps(QLatin1String(PanelId::kButton), mapOld);
+    CHECK(mapNorm.value(QStringLiteral("action")).toString() == QStringLiteral("ackAlarms"));
+    CHECK(mapNorm.value(QStringLiteral("label")).toString() == QStringLiteral("确认"));
+    CHECK(mapNorm.contains(QStringLiteral("station")));
+    CHECK(mapNorm.value(QStringLiteral("station")).toString().isEmpty());
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kButton), {{QStringLiteral("action"), QStringLiteral("goldenPatrol")}, {QStringLiteral("station"), QStringLiteral("S1")}})
+          == QStringLiteral("按钮 · 金标巡检"));   // 20261019 ZJH 按钮照旧按动作起名
+    // 20261019 ZJH 新种类在文档里往返不丢属性
+    UiDoc doc;
+    UiView v;
+    v.strId = QStringLiteral("view1");
+    v.strName = QStringLiteral("画面");
+    QVariantMap mapRun = uiDefaultProps(QStringLiteral("runControl"));
+    mapRun.insert(QStringLiteral("layout"), QStringLiteral("vertical"));
+    mapRun.insert(QStringLiteral("showSingle"), false);
+    v.vecWidgets << UiWidget{QStringLiteral("runControl#1"), QStringLiteral("runControl"), QRect(10, 10, 180, 80), mapRun};
+    doc.vecViews = {v};
+    doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(doc.toJson(), &strErr);
+    INFO(strErr.toStdString());
+    REQUIRE(back.vecViews.size() == 1);
+    const UiWidget* pW = back.vecViews.first().find(QStringLiteral("runControl#1"));
+    REQUIRE(pW);
+    CHECK(pW->strKind == QStringLiteral("runControl"));
+    CHECK(pW->mapProps.value(QStringLiteral("layout")).toString() == QStringLiteral("vertical"));
+    CHECK(pW->mapProps.value(QStringLiteral("showSingle")).toBool() == false);
 }
 
 TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)") {
