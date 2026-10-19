@@ -278,6 +278,9 @@ add_library(quartz_ui STATIC
     运行画面/DataVizModel.cpp
     运行画面/DataVizWidgets.h
     运行画面/DataVizWidgets.cpp
+    # 20261019 ZJH Q14f：交互补齐的三种参数控件（滑动条 / 单选按钮组 / 文本框）
+    运行画面/InteractWidgets.h
+    运行画面/InteractWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

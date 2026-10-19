@@ -93,7 +93,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 30);   // 20261019 ZJH Q14e 再加表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 33);   // 20261019 ZJH Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -534,6 +534,51 @@ TEST_CASE("Q14d UiDoc review: hints for built-in panels in a view opened as a di
     CHECK(uiViewHints(h, QStringLiteral("view2")).isEmpty());   // 20261019 ZJH 自己的选项卡放自己：不展开、不算
     h.vecViews[0].vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 100, 600, 400), mTab};
     CHECK(uiViewHints(h, QStringLiteral("view2")).size() == 1);   // 20261019 ZJH 别的视图的选项卡放它
+}
+
+TEST_CASE("Q14f UiCatalog: slider, radio group and text box specs in the interact category with MERLIC sizes and defaults") {
+    const UiKindSpec* pSlider = uiKindSpec(QStringLiteral("paramSlider"));
+    const UiKindSpec* pRadio = uiKindSpec(QStringLiteral("paramRadio"));
+    const UiKindSpec* pText = uiKindSpec(QStringLiteral("paramText"));
+    REQUIRE(pSlider);
+    REQUIRE(pRadio);
+    REQUIRE(pText);
+    CHECK(pSlider->eCategory == UiCategory::Interact);
+    CHECK(pRadio->eCategory == UiCategory::Interact);
+    CHECK(pText->eCategory == UiCategory::Interact);
+    CHECK(pSlider->szDefault == QSize(240, 28));
+    CHECK(pSlider->szMin == QSize(40, 20));
+    CHECK(pRadio->szDefault == QSize(200, 78));
+    CHECK(pRadio->szMin == QSize(38, 38));
+    CHECK(pText->szDefault == QSize(200, 40));
+    CHECK(pText->szMin == QSize(30, 30));
+    const QVariantMap mapR = uiDefaultProps(QStringLiteral("paramRadio"));
+    CHECK(mapR.value(QStringLiteral("rowPx")).toInt() == 30);
+    CHECK(mapR.value(QStringLiteral("gapPx")).toInt() == 10);
+    CHECK(mapR.value(QStringLiteral("align")).toString() == QStringLiteral("left"));
+    const QVariantMap mapT = uiDefaultProps(QStringLiteral("paramText"));
+    CHECK(mapT.value(QStringLiteral("decimals")).toInt() == 4);
+    CHECK(mapT.contains(QStringLiteral("activeBackground")));
+    CHECK(uiDefaultProps(QStringLiteral("paramSlider")).contains(QStringLiteral("handleColor")));
+    CHECK(uiKindTitle(QStringLiteral("paramRadio")) == QStringLiteral("单选按钮组"));
+    // 20261019 ZJH 评审 B-G9 / D9：显示名、几个键；交互类里的先后同 MERLIC（单选组在滑动条前，文本框在后）
+    CHECK(uiKindTitle(QStringLiteral("paramSlider")) == QStringLiteral("滑动条"));
+    CHECK(uiKindTitle(QStringLiteral("paramText")) == QStringLiteral("文本框"));
+    CHECK(uiDefaultProps(QStringLiteral("paramSlider")).contains(QStringLiteral("background")));
+    CHECK(mapT.contains(QStringLiteral("background")));
+    CHECK(mapT.value(QStringLiteral("fontPt")).toInt() == 12);
+    CHECK(mapR.value(QStringLiteral("fontPt")).toInt() == 12);
+    int nRadio = -1;   // 20261019 ZJH 种类表里的下标
+    int nSlider = -1;
+    int nText = -1;
+    for (int i = 0; i < uiKinds().size(); ++i) {
+        if (uiKinds().at(i).strKind == QLatin1String("paramRadio")) nRadio = i;
+        if (uiKinds().at(i).strKind == QLatin1String("paramSlider")) nSlider = i;
+        if (uiKinds().at(i).strKind == QLatin1String("paramText")) nText = i;
+    }
+    CHECK(nRadio >= 0);
+    CHECK(nRadio < nSlider);
+    CHECK(nSlider < nText);
 }
 
 TEST_CASE("Q14e UiCatalog: table, function plot and picture box specs; Real, Image and Cells props are normalized") {

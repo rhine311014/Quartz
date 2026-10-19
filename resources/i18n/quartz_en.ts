@@ -23254,6 +23254,10 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>This combo box is set to read-only</translation>
         </message>
         <message>
+            <source>「%1」的规格没有上下限：滑动条要量程（用数字调整框）</source>
+            <translation>"%1" has no range in its spec: a slider needs one (use a numeric spin box)</translation>
+        </message>
+        <message>
             <source>没有值清单：在属性「值清单」里填（值=显示;值=显示）</source>
             <translation>No value list: fill in the "Value list" property (value=text;value=text)</translation>
         </message>
@@ -23268,6 +23272,26 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>开放项</source>
             <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>没有参数规格</source>
+            <translation>No parameter spec</translation>
+        </message>
+        <message>
+            <source>「%1」不是数</source>
+            <translation>"%1" is not a number</translation>
+        </message>
+        <message>
+            <source>「%1」不是整数</source>
+            <translation>"%1" is not an integer</translation>
+        </message>
+        <message>
+            <source>「%1」超出范围（%2 – %3）</source>
+            <translation>"%1" is out of range (%2 – %3)</translation>
+        </message>
+        <message>
+            <source>这个参数不能在文本框里改</source>
+            <translation>This parameter cannot be changed in a text box</translation>
         </message>
     </context>
     <context>
@@ -25647,6 +25671,10 @@ Connection status appears here after starting</translation>
         <message>
             <source>此刻 %1%2（%3–%4）</source>
             <translation>Now %1%2 (%3–%4)</translation>
+        </message>
+        <message>
+            <source>将改为 %1%2</source>
+            <translation>Will change to %1%2</translation>
         </message>
         <message>
             <source>还有 %1 项没显示：把控件拉高</source>
@@ -34395,6 +34423,30 @@ Click → back to Live</translation>
             <translation>Read-only</translation>
         </message>
         <message>
+            <source>滑动条</source>
+            <translation>Slider</translation>
+        </message>
+        <message>
+            <source>单选按钮组</source>
+            <translation>Radio Button Group</translation>
+        </message>
+        <message>
+            <source>行高</source>
+            <translation>Row Height</translation>
+        </message>
+        <message>
+            <source>行间隔</source>
+            <translation>Row Spacing</translation>
+        </message>
+        <message>
+            <source>文本框</source>
+            <translation>Text Box</translation>
+        </message>
+        <message>
+            <source>编辑时底色</source>
+            <translation>Editing Background</translation>
+        </message>
+        <message>
             <source>对话框</source>
             <translation>Dialog</translation>
         </message>
@@ -34925,6 +34977,13 @@ Click → back to Live</translation>
         <message>
             <source>「%1」被上面的控件压住了 %2%</source>
             <translation>"%1" is %2% covered by widgets above it</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiI18n</name>
+        <message>
+            <source>读不出翻译文件（不是 Qt 的 .ts）</source>
+            <translation>Cannot read the translation file (not a Qt .ts file)</translation>
         </message>
     </context>
     <context>

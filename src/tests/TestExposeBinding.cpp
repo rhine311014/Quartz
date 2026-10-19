@@ -10,7 +10,10 @@
 #include <QJsonArray>
 #include <QMetaType>
 
+#include <cmath>    // 20261019 ZJH Q14f 评审：std::nan
+#include <limits>   // 20261019 ZJH Q14f 评审：无穷
 #include <memory>
+#include <string>   // 20261019 ZJH Q14f 评审：INFO 里的字
 
 using namespace quartz::vision;
 using namespace quartz::abi;
@@ -48,7 +51,12 @@ public:
             ParamSpec free = spec("free", ParamType::Int, 7);   // 20261019 ZJH 整数、没写范围
             ParamSpec ratio = spec("ratio", ParamType::Double, 0.5);   // 20261019 ZJH 小数、没写范围（评审 B-G9：±1e9）
             ParamSpec nodef = spec("nodef", ParamType::Int, QVariant());   // 20261019 ZJH 整数、没有缺省（评审 A-2：没有值不可改）
-            return QVector<ParamSpec>{spec("flag", ParamType::Bool, false), count, gain, mode, spec("name", ParamType::Text, QStringLiteral("abc")), free, ratio, nodef};
+            ParamSpec half = spec("half", ParamType::Int, 3);   // 20261019 ZJH Q14f 评审 B-E06：只写了下限
+            half.varMin = 0;
+            ParamSpec shape = spec("shape", ParamType::Enum, QStringLiteral("circle"));   // 20261019 ZJH Q14f 评审 A-M1：值是文字的选项（对外是 STRING）
+            shape.lstEnumText = {QStringLiteral("圆"), QStringLiteral("方")};
+            shape.lstEnumValue = {QVariant(QStringLiteral("circle")), QVariant(QStringLiteral("square"))};
+            return QVector<ParamSpec>{spec("flag", ParamType::Bool, false), count, gain, mode, spec("name", ParamType::Text, QStringLiteral("abc")), free, ratio, nodef, shape, half};
         }();
         return s_vec;
     }
@@ -135,6 +143,148 @@ UiExposeEntry entryNamed(const QVector<UiExposeEntry>& vec, const QString& strNa
 }
 
 }   // namespace
+
+TEST_CASE("Q14f expose binding: slider, radio group and text box filter params; slider needs a spec range; radio uses the combo list; text box decimals; previews") {
+    const Solution sol = bindSolution();
+    const QVector<UiExposeEntry> vec = uiExposeEntriesOf(sol, bindRegistry());
+    CHECK(exposeFitsKind(QStringLiteral("paramSlider"), entryNamed(vec, QStringLiteral("计数"))));
+    CHECK(exposeFitsKind(QStringLiteral("paramSlider"), entryNamed(vec, QStringLiteral("增益"))));
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramSlider"), entryNamed(vec, QStringLiteral("模式"))));   // 20261019 ZJH 选项型：用组合框 / 单选组
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramSlider"), entryNamed(vec, QStringLiteral("名字"))));   // 20261019 ZJH 文字
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramSlider"), entryNamed(vec, QStringLiteral("分数"))));   // 20261019 ZJH 结果
+    CHECK(exposeFitsKind(QStringLiteral("paramRadio"), entryNamed(vec, QStringLiteral("模式"))));
+    CHECK(exposeFitsKind(QStringLiteral("paramRadio"), entryNamed(vec, QStringLiteral("名字"))));
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramRadio"), entryNamed(vec, QStringLiteral("开关"))));   // 20261019 ZJH 布尔：用复选框
+    CHECK(exposeFitsKind(QStringLiteral("paramText"), entryNamed(vec, QStringLiteral("名字"))));
+    CHECK(exposeFitsKind(QStringLiteral("paramText"), entryNamed(vec, QStringLiteral("计数"))));
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramText"), entryNamed(vec, QStringLiteral("模式"))));   // 20261019 ZJH 选项型打不出选项
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramText"), entryNamed(vec, QStringLiteral("开关"))));
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramText"), entryNamed(vec, QStringLiteral("说明"))));   // 20261019 ZJH 结果
+    const auto stateOf = [&sol](const char* szKind, const char* szName, const QVariantMap& mapProps) {   // 20261019 ZJH 算一个状态
+        const ExposeBinding b = exposeBindingOf(sol, bindRegistry(), QString::fromUtf8(szName));
+        return exposeParamStateOf(QString::fromLatin1(szKind), mapProps, b, exposeParamValue(sol, b), true, QString());
+    };
+    ExposeWidgetState s = stateOf("paramSlider", "计数", {});
+    CHECK(s.bEditable);
+    CHECK(s.dMin == 0.0);
+    CHECK(s.dMax == 100.0);
+    CHECK(s.nDecimals == 0);
+    CHECK(s.value.toInt() == 42);
+    s = stateOf("paramSlider", "短整", {});   // 20261019 ZJH 规格没写上下限
+    CHECK(s.bBound);
+    CHECK_FALSE(s.bEditable);
+    CHECK(s.strTip == QStringLiteral("「短整」的规格没有上下限：滑动条要量程（用数字调整框）"));
+    s = stateOf("paramSpin", "短整", {});   // 20261019 ZJH 调整框照样能改（±范围）
+    CHECK(s.bEditable);
+    s = stateOf("paramRadio", "模式", {});
+    CHECK(s.bEditable);
+    CHECK(s.vecItems.size() == 2);
+    s = stateOf("paramRadio", "名字", {});   // 20261019 ZJH 文字参数没有选项、也没填值清单
+    CHECK_FALSE(s.bEditable);
+    CHECK(s.strTip.contains(QStringLiteral("值清单")));
+    s = stateOf("paramRadio", "名字", {{QStringLiteral("items"), QStringLiteral("a=甲;b=乙")}});   // 20261019 ZJH 自定义值清单优先
+    CHECK(s.bEditable);
+    CHECK(s.vecItems.size() == 2);
+    s = stateOf("paramText", "增益", {{QStringLiteral("decimals"), 2}});
+    CHECK(s.bEditable);
+    CHECK(s.nDecimals == 2);
+    s = stateOf("paramText", "计数", {{QStringLiteral("decimals"), 3}});
+    CHECK(s.nDecimals == -1);   // 20261019 ZJH 整数参数原样显示（评审 A-M3：-1 = 不按小数位）
+    CHECK(stateOf("paramText", "名字", {}).nDecimals == -1);   // 20261019 ZJH 文字原样
+    CHECK(exposePreviewState(QStringLiteral("paramSlider"), {{QStringLiteral("expose"), QStringLiteral("计数")}}).value.toInt() == 50);
+    CHECK(exposePreviewState(QStringLiteral("paramRadio"), {{QStringLiteral("expose"), QStringLiteral("模式")}}).vecItems.size() == 1);
+    // 20261019 ZJH 评审 B-D5：单选组预览按自定义值清单（设计时看得出几行）；组合框照旧一项
+    const ExposeWidgetState sPrev = exposePreviewState(QStringLiteral("paramRadio"), {{QStringLiteral("expose"), QStringLiteral("模式")}, {QStringLiteral("items"), QStringLiteral("1=甲;2=乙;3=丙")}});
+    REQUIRE(sPrev.vecItems.size() == 3);   // 20261019 ZJH 先判长度再取（Q14f 变异 E10：越界断言弹框会挂住）
+    CHECK(sPrev.vecItems.at(2).strText == QStringLiteral("丙"));
+    CHECK(exposePreviewState(QStringLiteral("paramCombo"), {{QStringLiteral("expose"), QStringLiteral("模式")}, {QStringLiteral("items"), QStringLiteral("1=甲;2=乙")}}).vecItems.size() == 1);
+    CHECK(exposePreviewState(QStringLiteral("paramText"), {{QStringLiteral("expose"), QStringLiteral("名字")}}).value.toString() == QStringLiteral("〈名字〉"));
+}
+
+TEST_CASE("Q14f review expose binding: text box input is converted strictly (not a number, not an integer, nan, inf, type range) while spec ranges are left to the write") {
+    const Solution sol = bindSolution();
+    const auto conv = [&sol](const char* szName, const char* szText, QString* pWhy) {   // 20261019 ZJH 一项开放 + 打的字 → 值
+        pWhy->clear();
+        return exposeValueFromText(exposeBindingOf(sol, bindRegistry(), QString::fromUtf8(szName)), QString::fromUtf8(szText), pWhy);
+    };
+    QString strWhy;
+    QVariant v = conv("计数", " 70 ", &strWhy);
+    CHECK(v.typeId() == QMetaType::Int);
+    CHECK(v.toInt() == 70);   // 20261019 ZJH 去空白
+    CHECK(conv("计数", "1e2", &strWhy).toInt() == 100);   // 20261019 ZJH 科学记数是整数也收
+    CHECK(conv("计数", "150", &strWhy).toInt() == 150);   // 20261019 ZJH 规格范围外不拒：写的时候钳并说改正
+    CHECK_FALSE(conv("计数", "3.7", &strWhy).isValid());
+    CHECK(strWhy == QStringLiteral("「3.7」不是整数"));
+    CHECK_FALSE(conv("计数", "abc", &strWhy).isValid());
+    CHECK(strWhy == QStringLiteral("「abc」不是数"));
+    CHECK_FALSE(conv("计数", "", &strWhy).isValid());
+    CHECK_FALSE(strWhy.isEmpty());
+    for (const char* sz : {"nan", "inf", "-inf", "infinity"}) {   // 20261019 ZJH 评审 A-I1：Qt 认这几个、但不是有限数
+        INFO(std::string(sz));
+        CHECK_FALSE(conv("计数", sz, &strWhy).isValid());
+        CHECK_FALSE(conv("增益", sz, &strWhy).isValid());
+        CHECK(strWhy.endsWith(QStringLiteral("不是数")));
+    }
+    v = conv("增益", "1.25", &strWhy);
+    CHECK(v.typeId() == QMetaType::Double);
+    CHECK(v.toDouble() == 1.25);
+    // 20261019 ZJH 评审 B-D2：没写范围的 16 位整数按 ±32767（同调整框）；小数按 ±10 亿
+    CHECK(conv("短整", "-32768", &strWhy).toInt() == -32768);
+    CHECK_FALSE(conv("短整", "70000", &strWhy).isValid());
+    CHECK(strWhy.contains(QStringLiteral("超出范围")));
+    CHECK(strWhy.contains(QStringLiteral("32767")));
+    CHECK(conv("比例", "1e8", &strWhy).toDouble() == 1e8);
+    CHECK_FALSE(conv("比例", "2e9", &strWhy).isValid());
+    CHECK(conv("名字", "  x y ", &strWhy).toString() == QStringLiteral("  x y "));   // 20261019 ZJH 文字原样（不去空白）
+    CHECK_FALSE(conv("模式", "1", &strWhy).isValid());   // 20261019 ZJH 选项：文本框不连（防御）
+    CHECK_FALSE(strWhy.isEmpty());
+    // 20261019 ZJH 评审 A-I1：调整框那条路也不放 nan / inf
+    const ExposeBinding bCount = exposeBindingOf(sol, bindRegistry(), QStringLiteral("计数"));
+    const ExposeBinding bGain = exposeBindingOf(sol, bindRegistry(), QStringLiteral("增益"));
+    CHECK_FALSE(exposeWriteValue(bCount, QVariant(std::nan(""))).isValid());
+    CHECK_FALSE(exposeWriteValue(bCount, QVariant(QStringLiteral("nan"))).isValid());
+    CHECK_FALSE(exposeWriteValue(bGain, QVariant(std::numeric_limits<double>::infinity())).isValid());
+    CHECK_FALSE(exposeWriteValue(bGain, QVariant(QStringLiteral("nan"))).isValid());
+    CHECK(exposeWriteValue(bGain, QVariant(1.5)).toDouble() == 1.5);
+}
+
+TEST_CASE("Q14f review expose binding: a choice param whose values are text is not offered to the text box; the slider keeps the spec range while the spin box widens") {
+    Solution sol = bindSolution();
+    StationDef c;   // 20261019 ZJH 丙：开放一个值是文字的选项（对外是 STRING）
+    c.strName = QStringLiteral("丙");
+    FlowNode nc;
+    nc.strName = QStringLiteral("形");
+    nc.strType = QStringLiteral("BindSpy");
+    writeNodeExposes(nc, {item(ExposeKind::Param, "shape", QStringLiteral("形状"), ExposeType::String, 0),
+                          item(ExposeKind::Param, "half", QStringLiteral("半边"), ExposeType::DInt, 0)});
+    c.flow.nodes.push_back(nc);
+    sol.stations.push_back(c);
+    const UiExposeEntry e = entryNamed(uiExposeEntriesOf(sol, bindRegistry()), QStringLiteral("形状"));
+    CHECK(e.bChoiceSpec);
+    CHECK(e.eType == ExposeType::String);
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("paramText"), e));   // 20261019 ZJH 评审 A-M1：打显示名会被参数拒
+    CHECK(exposeFitsKind(QStringLiteral("paramRadio"), e));
+    CHECK(exposeFitsKind(QStringLiteral("paramCombo"), e));
+    CHECK(exposeEntryOf(exposeBindingOf(sol, bindRegistry(), QStringLiteral("形状"))).bChoiceSpec);   // 20261019 ZJH 运行时同一个判据
+    // 20261019 ZJH 评审 B-D3：方案值 150 超出规格 0–100——滑动条量程照规格、调整框撑开照原样显示
+    sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 150);
+    const ExposeBinding b = exposeBindingOf(sol, bindRegistry(), QStringLiteral("计数"));
+    const ExposeWidgetState sSlider = exposeParamStateOf(QStringLiteral("paramSlider"), {}, b, exposeParamValue(sol, b), true, QString());
+    CHECK(sSlider.dMax == 100.0);
+    CHECK(sSlider.value.toInt() == 150);
+    const ExposeWidgetState sSpin = exposeParamStateOf(QStringLiteral("paramSpin"), {}, b, exposeParamValue(sol, b), true, QString());
+    CHECK(sSpin.dMax == 150.0);
+    // 20261019 ZJH 评审 B-E06：规格只写了下限——滑动条也要量程（两头都要有）
+    const ExposeBinding bHalf = exposeBindingOf(sol, bindRegistry(), QStringLiteral("半边"));
+    const ExposeWidgetState sHalf = exposeParamStateOf(QStringLiteral("paramSlider"), {}, bHalf, exposeParamValue(sol, bHalf), true, QString());
+    CHECK(sHalf.bBound);
+    CHECK_FALSE(sHalf.bEditable);
+    CHECK(sHalf.strTip.contains(QStringLiteral("滑动条要量程")));
+    // 20261019 ZJH 评审 B-E05：文本框的小数位 0–8（属性 9 钳成 8）
+    const ExposeBinding bGain = exposeBindingOf(sol, bindRegistry(), QStringLiteral("增益"));
+    CHECK(exposeParamStateOf(QStringLiteral("paramText"), {{QStringLiteral("decimals"), 8}}, bGain, exposeParamValue(sol, bGain), true, QString()).nDecimals == 8);
+    CHECK(exposeParamStateOf(QStringLiteral("paramText"), {{QStringLiteral("decimals"), 9}}, bGain, exposeParamValue(sol, bGain), true, QString()).nDecimals == 8);
+}
 
 TEST_CASE("Q14e expose binding: tables take any expose, function plots take numeric results only") {
     UiExposeEntry e;

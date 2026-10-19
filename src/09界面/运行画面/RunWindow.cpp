@@ -32,6 +32,7 @@
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
 #include "DataVizWidgets.h"  // 20261019 ZJH Q14e：表格 / 函数图 / 图片框 / 视图背景层
+#include "InteractWidgets.h"  // 20261019 ZJH Q14f：滑动条 / 单选按钮组 / 文本框
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
 #include <cmath>             // 20261019 ZJH Q14e：std::nan（曲线断线）
 #include <QScreen>           // 20261019 ZJH Q14d：对话框按屏幕可用区域缩
@@ -1948,6 +1949,21 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
         pCheck->configure(wd.mapProps);   // 20261019 ZJH 开放项、文字、字号、颜色
         connect(pCheck, &ParamCheckWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
         w = pCheck;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramSlider")) {   // 20261019 ZJH Q14f：滑动条
+        auto* pSlider = new ParamSliderWidget(pHost);   // 20261019 ZJH 滑动条
+        pSlider->configure(wd.mapProps);   // 20261019 ZJH 开放项、颜色
+        connect(pSlider, &ParamSliderWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同 Q14c）
+        w = pSlider;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramRadio")) {   // 20261019 ZJH Q14f：单选按钮组
+        auto* pRadio = new ParamRadioWidget(pHost);   // 20261019 ZJH 单选组
+        pRadio->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、字号、颜色、行高
+        connect(pRadio, &ParamRadioWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接
+        w = pRadio;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramText")) {   // 20261019 ZJH Q14f：文本框
+        auto* pText = new ParamTextWidget(pHost);   // 20261019 ZJH 文本框
+        pText->configure(wd.mapProps);   // 20261019 ZJH 开放项、小数位、字号、颜色
+        connect(pText, &ParamTextWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（交的是打的字：onExposeEdited 按参数类型换，换不了拒并说）
+        w = pText;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH Q14c：组合框
         auto* pCombo = new ParamComboWidget(pHost);   // 20261019 ZJH 组合框
         pCombo->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、只读、字号
@@ -2459,6 +2475,21 @@ void RunWindow::refreshExposeWidgets() {
             pCombo->setExposeState(exposeParamStateOf(QStringLiteral("paramCombo"), pCombo->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
             continue;   // 20261019 ZJH 下一个
         }
+        if (auto* pSlider = qobject_cast<ParamSliderWidget*>(w)) {   // 20261019 ZJH Q14f 滑动条
+            const ExposeBinding b = exposeBindingFor(pSlider->exposeName());   // 20261019 ZJH 连到的项
+            pSlider->setExposeState(exposeParamStateOf(QStringLiteral("paramSlider"), pSlider->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
+        if (auto* pRadio = qobject_cast<ParamRadioWidget*>(w)) {   // 20261019 ZJH Q14f 单选按钮组
+            const ExposeBinding b = exposeBindingFor(pRadio->exposeName());   // 20261019 ZJH 连到的项
+            pRadio->setExposeState(exposeParamStateOf(QStringLiteral("paramRadio"), pRadio->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
+        if (auto* pText = qobject_cast<ParamTextWidget*>(w)) {   // 20261019 ZJH Q14f 文本框
+            const ExposeBinding b = exposeBindingFor(pText->exposeName());   // 20261019 ZJH 连到的项
+            pText->setExposeState(exposeParamStateOf(QStringLiteral("paramText"), pText->props(), b, exposeParamValue(m_solution, b), bMayHere, strWhyHere));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
         // 20261019 ZJH 标签 / 灯：连了开放项的才管
         auto* pLabel = qobject_cast<LabelWidget*>(w);   // 20261019 ZJH 标签
         auto* pInd = qobject_cast<IndicatorPanel*>(w);   // 20261019 ZJH 灯
@@ -2500,7 +2531,13 @@ void RunWindow::onExposeEdited(const QString& strName, const QVariant& value) {
     QString strWhy = b.strBlock;   // 20261019 ZJH 改不了的原因：找不到 / 从机 / 锁定 / 没规格
     if (strWhy.isEmpty() && b.item.eKind != vision::ExposeKind::Param) strWhy = tr("是开放结果，只能看");   // 20261019 ZJH 结果（防御：控件只连参数）
     if (strWhy.isEmpty() && m_pLine) m_pLine->uiMayControl(&strWhy);   // 20261019 ZJH 受控没接管（登录框期间 PLC 可能接回去了）
-    const QVariant varNew = strWhy.isEmpty() ? exposeWriteValue(b, varEdited) : QVariant();   // 20261019 ZJH 按参数类型换值
+    QVariant varNew;   // 20261019 ZJH 要写进去的值
+    if (strWhy.isEmpty() && varEdited.typeId() == QMetaType::QString && b.bHasSpec   // 20261019 ZJH Q14f（设计 R6，评审 A-I1 / B-D1）：文本框交的是打的字——数字严格换算、说清原因
+        && (b.spec.type == abi::ParamType::Int || b.spec.type == abi::ParamType::Double || b.spec.type == abi::ParamType::Text)) {
+        varNew = exposeValueFromText(b, varEdited.toString(), &strWhy);   // 20261019 ZJH 「x」不是数 / 不是整数 / 超出范围
+    } else if (strWhy.isEmpty()) {
+        varNew = exposeWriteValue(b, varEdited);   // 20261019 ZJH 按参数类型换值
+    }
     if (strWhy.isEmpty() && !varNew.isValid()) strWhy = tr("值「%1」不是这个参数要的类型").arg(varEdited.toString());   // 20261019 ZJH 换不了
     if (!strWhy.isEmpty()) {   // 20261019 ZJH 不能写
         // 20261019 ZJH 评审 B-D8：找到了就用方案里的写法（与写成功 / setParam 拒绝时同一个名字），找不到用填的（去掉首尾空白）

@@ -392,6 +392,30 @@ QVector<UiKindSpec> buildKinds() {
                     {exposeProp(), textProp("items", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "值清单")),   // 20261019 ZJH 开放项、自定义值清单
                      boolProp("readOnly", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "只读"), false),   // 20261019 ZJH 只读（缺省可选）
                      intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72)});   // 20261019 ZJH 字号 6–72，缺省 12
+    // ---- Q14f（设计 docs/superpowers/specs/2026-10-19-quartz-q14f-interact-design.md R1–R6，照 MERLIC 同名控件）----
+    // 20261019 ZJH 单选按钮组：开放参数（BOOL 以外）；值清单同组合框（自定义优先）；一项一行
+    vec << instance("paramRadio", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "单选按钮组"),
+                    QSize(200, 78), QSize(38, 38), false, false,   // 20261019 ZJH 缺省 200 × 78、最小 38 × 38（同 MERLIC）
+                    {exposeProp(), textProp("items", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "值清单")),   // 20261019 ZJH 开放项、自定义值清单
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 字号
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 文字色（空 = 主题）
+                     intProp("rowPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "行高"), 30, 10, 200),   // 20261019 ZJH 一项的高（同 MERLIC 标签高 30）
+                     intProp("gapPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "行间隔"), 10, 0, 100),   // 20261019 ZJH 项之间（同 MERLIC 10）
+                     [] { UiPropSpec a = alignProp("align", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "对齐"), false); a.defVal = QStringLiteral("left"); return a; }()});   // 20261019 ZJH 对齐（缺省靠左）
+    // 20261019 ZJH 滑动条：开放参数（同调整框：数字、规格有上下限）；量程取规格
+    vec << instance("paramSlider", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "滑动条"),
+                    QSize(240, 28), QSize(40, 20), false, false,   // 20261019 ZJH 缺省 240 × 28、最小 40 × 20（同 MERLIC）
+                    {exposeProp(), colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色")),   // 20261019 ZJH 开放项、槽的底色（空 = 主题）
+                     colorProp("handleColor", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "句柄色"))});   // 20261019 ZJH 句柄色（空 = 主题）
+    // 20261019 ZJH 文本框：开放参数（文字、或数字）；显示方案值、打字回车 / 离开交；编辑时活动底色
+    vec << instance("paramText", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文本框"),
+                    QSize(200, 40), QSize(30, 30), false, false,   // 20261019 ZJH 缺省 200 × 40、最小 30 × 30（同 MERLIC）
+                    {exposeProp(), intProp("decimals", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "小数位数"), 4, 0, 8),   // 20261019 ZJH 开放项、小数位（缺省 4，同 MERLIC）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 字号
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 文字色
+                     colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色")),   // 20261019 ZJH 平时的底色
+                     colorProp("activeBackground", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "编辑时底色")),   // 20261019 ZJH 编辑时的底色（同 MERLIC 活动背景色）
+                     [] { UiPropSpec a = alignProp("align", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "对齐"), false); a.defVal = QStringLiteral("left"); return a; }()});   // 20261019 ZJH 对齐（缺省靠左）
 
     // ---- 视图选择（Q14d，设计 docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md R5 / R6，照 MERLIC）----
     // 20261019 ZJH 对话框按钮：把另一个视图弹成对话框（标题 = 视图名、尺寸 = 视图工作区）；目标空 = 关闭它所在的对话框

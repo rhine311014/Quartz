@@ -54,7 +54,9 @@ QVector<UiExposeEntry> uiExposeEntriesOf(const vision::Solution& sol, const visi
             const vision::StationDef* pDef = sol.station(it.strStation);   // 20261019 ZJH 工位
             const vision::FlowNode* pNode = pDef ? pDef->flow.node(it.strNode) : nullptr;   // 20261019 ZJH 节点
             abi::ParamSpec spec;   // 20261019 ZJH 规格
-            e.bNumberSpec = pNode && findSpec(registry, pNode->strType, it.strRef, &spec) && isNumberSpec(spec);   // 20261019 ZJH 找得到且是数字
+            const bool bSpec = pNode && findSpec(registry, pNode->strType, it.strRef, &spec);   // 20261019 ZJH 找得到规格
+            e.bNumberSpec = bSpec && isNumberSpec(spec);   // 20261019 ZJH 是数字
+            e.bChoiceSpec = bSpec && spec.type == abi::ParamType::Enum;   // 20261019 ZJH Q14f 评审 A-M1：是选项型
         }
         vec << e;   // 20261019 ZJH 收下
     }
@@ -64,12 +66,15 @@ QVector<UiExposeEntry> uiExposeEntriesOf(const vision::Solution& sol, const visi
 // 20261019 ZJH 这个种类的控件能不能连这一项（见头文件，R1）
 bool exposeFitsKind(const QString& strKind, const UiExposeEntry& e) {
     const bool bParam = e.eKind == vision::ExposeKind::Param;   // 20261019 ZJH 是参数
-    if (strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH 调整框：数字参数（INT / DINT / REAL 且规格是整数 / 小数）
+    if (strKind == QLatin1String("paramSpin") || strKind == QLatin1String("paramSlider")) {   // 20261019 ZJH 调整框 / Q14f 滑动条：数字参数（INT / DINT / REAL 且规格是整数 / 小数）
         const bool bNumType = e.eType == vision::ExposeType::Int || e.eType == vision::ExposeType::DInt || e.eType == vision::ExposeType::Real;   // 20261019 ZJH 对外类型是数
         return bParam && bNumType && e.bNumberSpec;   // 20261019 ZJH 选项型参数（DINT 的选项）不列：用组合框
     }
     if (strKind == QLatin1String("paramCheck")) return bParam && e.eType == vision::ExposeType::Bool;   // 20261019 ZJH 复选框：BOOL 参数
-    if (strKind == QLatin1String("paramCombo")) return bParam && e.eType != vision::ExposeType::Bool;   // 20261019 ZJH 组合框：BOOL 以外的参数
+    if (strKind == QLatin1String("paramCombo") || strKind == QLatin1String("paramRadio")) return bParam && e.eType != vision::ExposeType::Bool;   // 20261019 ZJH 组合框 / Q14f 单选组：BOOL 以外的参数
+    // 20261019 ZJH Q14f 文本框：文字参数、或数字参数（选项型用组合框 / 单选组：打字打不出选项）
+    // 20261019 ZJH 评审 A-M1：值是文字的选项型参数对外也是 STRING——按规格排除（打显示名会被参数拒、打内部值没人知道）
+    if (strKind == QLatin1String("paramText")) return bParam && !e.bChoiceSpec && (e.eType == vision::ExposeType::String || (e.eType != vision::ExposeType::Bool && e.bNumberSpec));
     if (strKind == QLatin1String("label")) return true;   // 20261019 ZJH 标签：参数结果都能显示
     if (strKind == QLatin1String("indicator")) return e.eType != vision::ExposeType::String;   // 20261019 ZJH 灯：文字判不了好坏
     if (strKind == QLatin1String("table")) return true;   // 20261019 ZJH Q14e（R11）：表格——参数结果都能显示
@@ -123,6 +128,19 @@ ExposeBinding exposeBindingOf(const vision::Solution& sol, const vision::ToolReg
     return b;   // 20261019 ZJH 连上了
 }
 
+// 20261019 ZJH Q14f 评审 B-D2：规格没写范围时数字参数的类型范围（调整框 / 滑动条 / 文本框同一份）：16 位 INT ±32767、DINT 32 位、小数 ±10 亿
+static void typeRangeOf(const ExposeBinding& b, double* pMin, double* pMax) {
+    *pMin = -1e9;   // 20261019 ZJH 小数下限
+    *pMax = 1e9;    // 20261019 ZJH 小数上限
+    if (b.item.eType == vision::ExposeType::Int) {   // 20261019 ZJH 16 位整数：PLC 那边只放得下这些
+        *pMin = std::numeric_limits<qint16>::min();   // 20261019 ZJH -32768
+        *pMax = std::numeric_limits<qint16>::max();   // 20261019 ZJH 32767
+    } else if (b.item.eType == vision::ExposeType::DInt) {   // 20261019 ZJH 32 位整数
+        *pMin = std::numeric_limits<qint32>::min();   // 20261019 ZJH 下限
+        *pMax = std::numeric_limits<qint32>::max();   // 20261019 ZJH 上限
+    }
+}
+
 // 20261019 ZJH 由连接反推下拉项（见头文件）
 UiExposeEntry exposeEntryOf(const ExposeBinding& b) {
     UiExposeEntry e;   // 20261019 ZJH 结果
@@ -132,6 +150,7 @@ UiExposeEntry exposeEntryOf(const ExposeBinding& b) {
     e.strStation = b.item.strStation;   // 20261019 ZJH 工位
     e.strNode = b.item.strNode;   // 20261019 ZJH 节点
     e.bNumberSpec = b.bHasSpec && isNumberSpec(b.spec);   // 20261019 ZJH 与 uiExposeEntriesOf 同一个判据
+    e.bChoiceSpec = b.bHasSpec && b.spec.type == abi::ParamType::Enum;   // 20261019 ZJH Q14f 评审 A-M1：同上
     return e;   // 20261019 ZJH 交出
 }
 
@@ -288,29 +307,27 @@ ExposeWidgetState exposeParamStateOf(const QString& strKind, const QVariantMap& 
         return s;   // 20261019 ZJH 画「—」
     }
     s.bBound = true;   // 20261019 ZJH 连上了
-    if (strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH 调整框：范围、小数、单位
+    if (strKind == QLatin1String("paramSpin") || strKind == QLatin1String("paramSlider")) {   // 20261019 ZJH 调整框 / Q14f 滑动条：范围、小数、单位（滑动条同一份量程）
         const bool bInt = b.spec.type == abi::ParamType::Int;   // 20261019 ZJH 整数参数（INT / DINT）
         s.nDecimals = bInt ? 0 : qBound(0, mapProps.value(QStringLiteral("decimals"), 4).toInt(), 8);   // 20261019 ZJH 整数 0 位；小数按属性（缺省 4，同 MERLIC）
-        double dTypeMin = -1e9;   // 20261019 ZJH 规格没写范围时的下限（小数）
+        double dTypeMin = -1e9;   // 20261019 ZJH 规格没写范围时的下限
         double dTypeMax = 1e9;    // 20261019 ZJH 上限
-        if (b.item.eType == vision::ExposeType::Int) {   // 20261019 ZJH 16 位整数：PLC 那边只放得下这些
-            dTypeMin = std::numeric_limits<qint16>::min();   // 20261019 ZJH -32768
-            dTypeMax = std::numeric_limits<qint16>::max();   // 20261019 ZJH 32767
-        } else if (b.item.eType == vision::ExposeType::DInt) {   // 20261019 ZJH 32 位整数
-            dTypeMin = std::numeric_limits<qint32>::min();   // 20261019 ZJH 下限
-            dTypeMax = std::numeric_limits<qint32>::max();   // 20261019 ZJH 上限
-        }
+        typeRangeOf(b, &dTypeMin, &dTypeMax);   // 20261019 ZJH Q14f 评审 B-D2：按对外类型（16 位 / 32 位 / 小数），文本框同一份
         s.dMin = b.spec.varMin.isValid() ? b.spec.varMin.toDouble() : dTypeMin;   // 20261019 ZJH 规格的下限优先（setParam 按它钳）
         s.dMax = b.spec.varMax.isValid() ? b.spec.varMax.toDouble() : dTypeMax;   // 20261019 ZJH 规格的上限优先
-        if (value.isValid()) {   // 20261019 ZJH 评审 A-2：范围包进方案此刻的值（插件把范围收窄、老值越界时照原样显示，不被钳成别的数、同一项的控件显示同一个值）
+        // 20261019 ZJH Q14f 评审 B-D3：滑动条不撑——量程就是规格（范围外的值句柄贴边、悬停照实说），只有调整框要把越界的老值照原样显示
+        if (value.isValid() && strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH 评审 A-2：范围包进方案此刻的值（插件把范围收窄、老值越界时照原样显示，不被钳成别的数、同一项的控件显示同一个值）
             s.dMin = std::min(s.dMin, value.toDouble());   // 20261019 ZJH 下限
             s.dMax = std::max(s.dMax, value.toDouble());   // 20261019 ZJH 上限
         }
         // 20261019 ZJH 评审 A-10：箭头一步——整数 1；小数 0.01（小数位少于 2 时按小数位）。缺省 1.0 在 0–1 的阈值上点一下就到头
         s.dStep = bInt ? 1.0 : std::pow(10.0, -std::min(s.nDecimals, 2));
         if (!b.spec.strSuffix.isEmpty()) s.strSuffix = QStringLiteral(" ") + trTool(b.spec.strSuffix);   // 20261019 ZJH 单位（空一格，调整框后缀照原样贴）
-    } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH 组合框：值清单
+    } else if (strKind == QLatin1String("paramCombo") || strKind == QLatin1String("paramRadio")) {   // 20261019 ZJH 组合框 / Q14f 单选组：值清单
         s.vecItems = exposeComboItems(mapProps.value(QStringLiteral("items")).toString(), b);   // 20261019 ZJH 自定义优先、否则选项表
+    } else if (strKind == QLatin1String("paramText")) {   // 20261019 ZJH Q14f 文本框：数字按小数位显示（整数 0 位；文字不看）
+        // 20261019 ZJH 评审 A-M3：只有小数参数按小数位（整数 / 文字 -1 = 原样；不看值的存储类型：JSON 把 2.0 读成整数）
+        s.nDecimals = b.spec.type == abi::ParamType::Double ? qBound(0, mapProps.value(QStringLiteral("decimals"), 4).toInt(), 8) : -1;   // 20261019 ZJH 缺省 4（同 MERLIC）
     }
     QString strWhy = b.strBlock;   // 20261019 ZJH 改不了的原因：结构上的（从机 / 锁定 / 没规格）先说
     // 20261019 ZJH 评审 A-2：没有值（节点没写过、规格也没给缺省）——调整框是「—」，点进点出不能写个 0 进去
@@ -318,7 +335,10 @@ ExposeWidgetState exposeParamStateOf(const QString& strKind, const QVariantMap& 
         strWhy = QCoreApplication::translate("quartz::ui::ExposeBinding", "「%1」此刻没有值（节点没写过、规格也没给缺省）").arg(b.item.strName);   // 20261019 ZJH 说原因
     if (strWhy.isEmpty() && strKind == QLatin1String("paramCombo") && mapProps.value(QStringLiteral("readOnly")).toBool())   // 20261019 ZJH 组合框勾了只读
         strWhy = QCoreApplication::translate("quartz::ui::ExposeBinding", "这个组合框设成了只读");   // 20261019 ZJH 说原因
-    if (strWhy.isEmpty() && strKind == QLatin1String("paramCombo") && s.vecItems.isEmpty())   // 20261019 ZJH 组合框没有值可选
+    // 20261019 ZJH Q14f（设计 R4）：滑动条要量程——规格没写上下限的连不了（拖到头就是 ±10 亿），说用调整框
+    if (strWhy.isEmpty() && strKind == QLatin1String("paramSlider") && (!b.spec.varMin.isValid() || !b.spec.varMax.isValid()))
+        strWhy = QCoreApplication::translate("quartz::ui::ExposeBinding", "「%1」的规格没有上下限：滑动条要量程（用数字调整框）").arg(b.item.strName);   // 20261019 ZJH 说怎么办
+    if (strWhy.isEmpty() && (strKind == QLatin1String("paramCombo") || strKind == QLatin1String("paramRadio")) && s.vecItems.isEmpty())   // 20261019 ZJH 组合框 / 单选组没有值可选
         strWhy = QCoreApplication::translate("quartz::ui::ExposeBinding", "没有值清单：在属性「值清单」里填（值=显示;值=显示）");   // 20261019 ZJH 说怎么填
     if (strWhy.isEmpty() && !bMayControl)   // 20261019 ZJH 受控没接管（同 MERLIC 写入权限）
         strWhy = strControlWhy.isEmpty() ? QCoreApplication::translate("quartz::ui::ExposeBinding", "产线受控：接管后才能改") : strControlWhy;   // 20261019 ZJH 控制方给的原因优先
@@ -344,11 +364,54 @@ ExposeWidgetState exposePreviewState(const QString& strKind, const QVariantMap& 
         s.dStep = std::pow(10.0, -std::min(s.nDecimals, 2));   // 20261019 ZJH 箭头一步（同生产态）
     } else if (strKind == QLatin1String("paramCheck")) {   // 20261019 ZJH 复选框：关
         s.value = false;   // 20261019 ZJH 示意值
-    } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH 组合框：一项示意
+    } else if (strKind == QLatin1String("paramCombo") || strKind == QLatin1String("paramRadio")) {   // 20261019 ZJH 组合框 / Q14f 单选组：一项示意
         s.vecItems = {ExposeChoice{QVariant(0), strShown}};   // 20261019 ZJH 「〈名字〉」
         s.value = 0;   // 20261019 ZJH 选中那一项
+        if (strKind == QLatin1String("paramRadio")) {   // 20261019 ZJH Q14f 评审 B-D5：单选组按自定义值清单示意（设计时看得出要几行高）
+            ExposeBinding bPrev;   // 20261019 ZJH 设计页没有方案：给一个示意的文字规格（值按写的原样收，没规格时一项都不出）
+            bPrev.bHasSpec = true;   // 20261019 ZJH 有规格
+            bPrev.spec.type = abi::ParamType::Text;   // 20261019 ZJH 文字：不换类型
+            const QVector<ExposeChoice> vecCustom = exposeComboItems(mapProps.value(QStringLiteral("items")).toString(), bPrev);   // 20261019 ZJH 自定义值清单
+            if (!vecCustom.isEmpty()) { s.vecItems = vecCustom; s.value = vecCustom.first().value; }   // 20261019 ZJH 有：照它、选第一项
+        }
+    } else if (strKind == QLatin1String("paramSlider")) {   // 20261019 ZJH Q14f 滑动条：0–100 的中间
+        s.value = 50;   // 20261019 ZJH 示意值
+        s.dMax = 100.0;   // 20261019 ZJH 示意量程
+    } else if (strKind == QLatin1String("paramText")) {   // 20261019 ZJH Q14f 文本框：「〈名字〉」
+        s.value = strShown;   // 20261019 ZJH 示意字
+        s.nDecimals = -1;   // 20261019 ZJH 原样显示（不按小数位当数格式化）
     }
     return s;   // 20261019 ZJH 示意状态
+}
+
+// 20261019 ZJH Q14f：文本框打的字换成写进参数的值（见头文件）
+QVariant exposeValueFromText(const ExposeBinding& b, const QString& strText, QString* pWhy) {
+    const auto refuse = [pWhy](const QString& strWhy) {   // 20261019 ZJH 拒：说原因、交无效
+        if (pWhy) *pWhy = strWhy;   // 20261019 ZJH 原因
+        return QVariant();   // 20261019 ZJH 无效
+    };
+    if (!b.bHasSpec) return refuse(QCoreApplication::translate("quartz::ui::ExposeBinding", "没有参数规格"));   // 20261019 ZJH 防御：连接时已拦
+    const QString str = strText.trimmed();   // 20261019 ZJH 数字去首尾空白
+    switch (b.spec.type) {   // 20261019 ZJH 按参数类型
+        case abi::ParamType::Int:
+        case abi::ParamType::Double: {   // 20261019 ZJH 数字
+            bool bOk = false;   // 20261019 ZJH 能不能当数
+            const double d = str.toDouble(&bOk);   // 20261019 ZJH C 区域（小数点是点；认 1e2）
+            if (!bOk || !std::isfinite(d)) return refuse(QCoreApplication::translate("quartz::ui::ExposeBinding", "「%1」不是数").arg(str));   // 20261019 ZJH 转不成 / nan / inf
+            const bool bInt = b.spec.type == abi::ParamType::Int;   // 20261019 ZJH 整数参数
+            if (bInt && d != std::floor(d)) return refuse(QCoreApplication::translate("quartz::ui::ExposeBinding", "「%1」不是整数").arg(str));   // 20261019 ZJH 整数打了小数：不偷偷四舍五入
+            double dMin = 0;   // 20261019 ZJH 类型下限
+            double dMax = 0;   // 20261019 ZJH 类型上限
+            typeRangeOf(b, &dMin, &dMax);   // 20261019 ZJH 同调整框（规格范围之内的越界由写参数时钳并说改正）
+            if (d < dMin || d > dMax)   // 20261019 ZJH 类型放不下（PLC 16 位等）
+                return refuse(QCoreApplication::translate("quartz::ui::ExposeBinding", "「%1」超出范围（%2 – %3）").arg(str, QString::number(dMin, 'g', 12), QString::number(dMax, 'g', 12)));
+            return bInt ? QVariant(static_cast<int>(d)) : QVariant(d);   // 20261019 ZJH 整数交 int、小数交 double
+        }
+        case abi::ParamType::Text:   // 20261019 ZJH 文字：原样（不去空白：文字参数可能就要空格）
+            return QVariant(strText);
+        default:   // 20261019 ZJH 选项、布尔：文本框不连（防御）
+            return refuse(QCoreApplication::translate("quartz::ui::ExposeBinding", "这个参数不能在文本框里改"));
+    }
 }
 
 // 20261019 ZJH 控件交上来的值换成写进参数的值（见头文件）
@@ -358,13 +421,14 @@ QVariant exposeWriteValue(const ExposeBinding& b, const QVariant& value) {
         case abi::ParamType::Int: {   // 20261019 ZJH 整数：调整框交的是 double
             bool bOk = false;   // 20261019 ZJH 能不能当数
             const double d = value.toDouble(&bOk);   // 20261019 ZJH 取数
-            if (!bOk || d < std::numeric_limits<int>::min() || d > std::numeric_limits<int>::max()) return QVariant();   // 20261019 ZJH 不是数 / 超 int：不写（先在 double 上判范围）
+            // 20261019 ZJH 不是数 / 不是有限数（Q14f 评审 A-I1：nan 过得了范围判、llround 成 0）/ 超 int：不写（先在 double 上判范围）
+            if (!bOk || !std::isfinite(d) || d < std::numeric_limits<int>::min() || d > std::numeric_limits<int>::max()) return QVariant();
             return QVariant(static_cast<int>(std::llround(d)));   // 20261019 ZJH 四舍五入
         }
         case abi::ParamType::Double: {   // 20261019 ZJH 小数
             bool bOk = false;   // 20261019 ZJH 能不能当数
             const double d = value.toDouble(&bOk);   // 20261019 ZJH 取数
-            return bOk ? QVariant(d) : QVariant();   // 20261019 ZJH 不是数不写
+            return (bOk && std::isfinite(d)) ? QVariant(d) : QVariant();   // 20261019 ZJH 不是数 / 不是有限数不写（Q14f 评审 A-I1：nan 钳不住、会进方案）
         }
         case abi::ParamType::Bool:   // 20261019 ZJH 布尔
             return QVariant(value.toBool());   // 20261019 ZJH 复选框交的是 bool

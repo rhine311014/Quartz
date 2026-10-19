@@ -2,6 +2,12 @@
 
 ## [2026-10-19]
 
+### 23:22 - Q14f 交互补齐
+- **修改文件**: 新增 `src/09界面/运行画面/InteractWidgets.{h,cpp}`；修改 `src/09界面/运行画面/{ExposeBinding,RunWindow}.{h,cpp}`, `src/09界面/布局/{UiCatalog,UiDesignCanvas}.cpp`, `src/09界面/CMakeLists.txt`, 用例 `TestExposeBinding` / `TestUiDoc` / `TestUiDesignerUi`（interact 场景）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, `docs/superpowers/{specs,plans}/2026-10-19-*q14f*`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14f T1–T4 + 两份评审修正。「交互」补单选按钮组、滑动条、文本框（连开放参数，改了走「修改参数」）；文本框打的字严格换算（不是数 / nan / inf / 整数打小数 / 超出类型范围拒并说），调整框那条路也不放 nan / inf；类型范围三种控件同一份；文本框不连文字值的选项型；滑动条不撑量程、按住时待写作废、小数取整；变异 91 处 90 照出；闸门全过；本地提交（不推送）
+- **关联功能**: Q14 操作员界面设计器第六段（设计 R1–R12）
+
 ### 19:23 - Q14e 变异、闸门与本地提交
 - **修改文件**: `src/09界面/运行画面/DataVizModel.cpp`（删刻度夹零的死代码）, `src/09界面/运行画面/DataVizWidgets.{h,cpp}`（函数图记下横轴刻度 `xTicks()`，只给用例）, `src/09界面/布局/UiDesignCanvas.{h,cpp}`（背景图位置抽成 `backgroundImageRect()`）, 用例 `TestDataVizModel`（常数量程）/ `TestUiDesignerUi`（dataviz 场景：图后到位再读、横轴整数刻度、改流程后趋势跟新节点、曲线连参数说原因、设计页背景图偏移）, `docs/superpowers/specs/2026-10-19-quartz-q14e-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

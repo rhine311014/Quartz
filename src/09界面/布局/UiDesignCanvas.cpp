@@ -8,6 +8,7 @@
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：预览用的真控件：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：预览用的真控件：对话框按钮 / 选项卡视图
 #include "DataVizWidgets.h"  // 20261019 ZJH Q14e：预览用的真控件：表格 / 函数图 / 图片框
+#include "InteractWidgets.h"  // 20261019 ZJH Q14f：预览用的真控件：滑动条 / 单选按钮组 / 文本框
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
 #include "Theme.h"
 
@@ -169,6 +170,9 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
     if (strKind == QLatin1String("paramSpin")) return new ParamSpinWidget(pParent);     // 20261019 ZJH 数字调整框
     if (strKind == QLatin1String("paramCheck")) return new ParamCheckWidget(pParent);   // 20261019 ZJH 复选框
     if (strKind == QLatin1String("paramCombo")) return new ParamComboWidget(pParent);   // 20261019 ZJH 组合框
+    if (strKind == QLatin1String("paramSlider")) return new ParamSliderWidget(pParent);   // 20261019 ZJH Q14f 滑动条
+    if (strKind == QLatin1String("paramRadio")) return new ParamRadioWidget(pParent);   // 20261019 ZJH Q14f 单选按钮组
+    if (strKind == QLatin1String("paramText")) return new ParamTextWidget(pParent);   // 20261019 ZJH Q14f 文本框
     // 20261019 ZJH Q14d（设计 R10）：视图选择两种也用运行时同一个类（按钮画成可点；选项卡画页签名 + 空白页）
     if (strKind == QLatin1String("dialogButton")) return new DialogButtonWidget(pParent);   // 20261019 ZJH 对话框按钮
     if (strKind == QLatin1String("tabView")) return new TabViewWidget(pParent);   // 20261019 ZJH 选项卡视图
@@ -219,6 +223,9 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
     if (auto* pSpin = dynamic_cast<ParamSpinWidget*>(p)) { pSpin->configure(w.mapProps); pSpin->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 数字调整框
     if (auto* pCheck = dynamic_cast<ParamCheckWidget*>(p)) { pCheck->configure(w.mapProps); pCheck->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 复选框
     if (auto* pCombo = dynamic_cast<ParamComboWidget*>(p)) { pCombo->configure(w.mapProps); pCombo->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 组合框
+    if (auto* pSlider = dynamic_cast<ParamSliderWidget*>(p)) { pSlider->configure(w.mapProps); pSlider->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 滑动条
+    if (auto* pRadio = dynamic_cast<ParamRadioWidget*>(p)) { pRadio->configure(w.mapProps); pRadio->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 单选按钮组
+    if (auto* pText = dynamic_cast<ParamTextWidget*>(p)) { pText->configure(w.mapProps); pText->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 文本框
     if (auto* pSk = dynamic_cast<UiSkeletonPreview*>(p)) pSk->setInfo(w.mapProps, lstStations);   // 20261019 ZJH 骨架：属性与工位表
 }
 

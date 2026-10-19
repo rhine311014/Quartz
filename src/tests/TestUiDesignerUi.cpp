@@ -49,6 +49,9 @@
 #include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"        // 20261019 ZJH Q14d 被测：对话框按钮 / 选项卡视图 / 对话框窗口
 #include "DataVizWidgets.h"     // 20261019 ZJH Q14e 被测：表格 / 函数图 / 图片框 / 视图背景层
+#include "InteractWidgets.h"    // 20261019 ZJH Q14f 被测：滑动条 / 单选按钮组 / 文本框
+#include <QRadioButton>         // 20261019 ZJH Q14f：单选组的按钮
+#include <QSlider>              // 20261019 ZJH Q14f：滑动条
 #include <QDoubleSpinBox>       // 20261019 ZJH Q14e：小数编辑器
 #include <QImage>               // 20261019 ZJH Q14e：造图
 #include <QTableWidget>         // 20261019 ZJH Q14e：单元格编辑器的小表
@@ -87,6 +90,8 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QKeyEvent>
+#include <QFocusEvent>   // 20261019 ZJH Q14f 评审 A-M9：造窗口失活的失焦
+#include <QSignalSpy>    // 20261019 ZJH Q14f 评审 B-G4：控件发没发信号
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -754,6 +759,9 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("table")) pOwn.reset(new TableWidget());   // 20261019 ZJH Q14e
             else if (k.strKind == QLatin1String("functionPlot")) pOwn.reset(new FunctionPlotWidget());   // 20261019 ZJH Q14e
             else if (k.strKind == QLatin1String("pictureBox")) pOwn.reset(new PictureBoxWidget());   // 20261019 ZJH Q14e
+            else if (k.strKind == QLatin1String("paramSlider")) pOwn.reset(new ParamSliderWidget());   // 20261019 ZJH Q14f
+            else if (k.strKind == QLatin1String("paramRadio")) pOwn.reset(new ParamRadioWidget());   // 20261019 ZJH Q14f
+            else if (k.strKind == QLatin1String("paramText")) pOwn.reset(new ParamTextWidget());   // 20261019 ZJH Q14f
             w = pOwn.get();
         }
         const std::string strWhat = "kind minimum covers the widget's own minimum: " + k.strKind.toStdString();
@@ -1971,7 +1979,9 @@ public:
             quartz::abi::ParamSpec mode = spec("mode", quartz::abi::ParamType::Enum, 1);
             mode.lstEnumText = {QStringLiteral("一"), QStringLiteral("二")};
             mode.lstEnumValue = {QVariant(1), QVariant(2)};
-            return QVector<quartz::abi::ParamSpec>{count, gain, spec("flag", quartz::abi::ParamType::Bool, false), mode};
+            return QVector<quartz::abi::ParamSpec>{count, gain, spec("flag", quartz::abi::ParamType::Bool, false), mode,
+                                                   spec("name", quartz::abi::ParamType::Text, QStringLiteral("abc")),   // 20261019 ZJH Q14f：文字参数（文本框）
+                                                   spec("ratio", quartz::abi::ParamType::Double, 0.5)};   // 20261019 ZJH Q14f 评审 B-G10：没写范围的小数（滑动条灰）
         }();
         return s_vec;
     }
@@ -2081,6 +2091,450 @@ struct ExposeMemSink : quartz::foundation::ILogSink {
     QMutex mutex;        // 20261019 ZJH 护 lines
     QStringList lines;   // 20261019 ZJH 收到的行
 };
+
+// ============================================================================ Q14f 场景 interact（用上面 Q14c 的假算子与造值函数）
+
+// 20261019 ZJH 交互补齐的文档：两个滑动条（计数 / 增益）、两个单选组（模式 / 计数的自定义清单，矮）、三个文本框（计数 / 增益 / 名字）
+UiDoc interactDoc() {
+    UiDoc doc;
+    UiView v;
+    v.strId = QStringLiteral("view1");
+    v.strName = QStringLiteral("交互");
+    const auto props = [](const char* szKind, const char* szExpose, const QVariantMap& mapMore = QVariantMap()) {   // 20261019 ZJH 缺省属性 + 开放项 + 其它
+        QVariantMap m = uiDefaultProps(QLatin1String(szKind));
+        m.insert(QStringLiteral("expose"), QString::fromUtf8(szExpose));
+        for (auto it = mapMore.constBegin(); it != mapMore.constEnd(); ++it) m.insert(it.key(), it.value());
+        return m;
+    };
+    v.vecWidgets << UiWidget{QStringLiteral("paramSlider#1"), QStringLiteral("paramSlider"), QRect(0, 0, 400, 40), props("paramSlider", "计数")}
+                  << UiWidget{QStringLiteral("paramSlider#2"), QStringLiteral("paramSlider"), QRect(0, 60, 400, 40), props("paramSlider", "增益")}
+                  << UiWidget{QStringLiteral("paramRadio#1"), QStringLiteral("paramRadio"), QRect(450, 0, 200, 78), props("paramRadio", "模式")}
+                  << UiWidget{QStringLiteral("paramRadio#2"), QStringLiteral("paramRadio"), QRect(450, 100, 200, 60), props("paramRadio", "计数", {{QStringLiteral("items"), QStringLiteral("10=慢;50=中;90=快")}})}
+                  << UiWidget{QStringLiteral("paramText#1"), QStringLiteral("paramText"), QRect(0, 200, 200, 40), props("paramText", "计数")}
+                  << UiWidget{QStringLiteral("paramText#2"), QStringLiteral("paramText"), QRect(0, 260, 200, 40),
+                              props("paramText", "增益", {{QStringLiteral("decimals"), 2}, {QStringLiteral("activeBackground"), QStringLiteral("#ffff00")}})}
+                  << UiWidget{QStringLiteral("paramText#3"), QStringLiteral("paramText"), QRect(0, 320, 200, 40), props("paramText", "名字")}
+                  << UiWidget{QStringLiteral("paramSlider#3"), QStringLiteral("paramSlider"), QRect(0, 130, 400, 40), props("paramSlider", "比例")};   // 20261019 ZJH 评审 B-G10：没写范围
+    doc.vecViews = {v};
+    doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+    return doc;   // 20261019 ZJH 返回文档
+}
+
+// 20261019 ZJH 场景 interact（Q14f）
+int scenarioInteract() {
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    QString strErr;
+    pRig->registry.registerTool(QStringLiteral("ExpoUi"), [] { return std::unique_ptr<quartz::abi::ITool>(new ExposeUiTool); }, &strErr);
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    {   // 20261019 ZJH S1 加一个假算子节点：开放计数、增益、模式、名字（参数）
+        qv::FlowNode node;
+        node.strName = QStringLiteral("测");
+        node.strType = QStringLiteral("ExpoUi");
+        node.params.set(QStringLiteral("count"), 42);
+        qv::writeNodeExposes(node, {exposeItem(qv::ExposeKind::Param, "count", QStringLiteral("计数"), qv::ExposeType::DInt, 0),
+                                    exposeItem(qv::ExposeKind::Param, "gain", QStringLiteral("增益"), qv::ExposeType::Real, 0),
+                                    exposeItem(qv::ExposeKind::Param, "mode", QStringLiteral("模式"), qv::ExposeType::DInt, 1),
+                                    exposeItem(qv::ExposeKind::Param, "name", QStringLiteral("名字"), qv::ExposeType::String, 0),
+                                    exposeItem(qv::ExposeKind::Param, "ratio", QStringLiteral("比例"), qv::ExposeType::Real, 1)});   // 20261019 ZJH 评审 B-G10
+        pRig->sol.stations[0].flow.nodes.push_back(node);
+    }
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261019 ZJH 工程师：有「修改参数」
+    int nCommitted = 0;   // 20261019 ZJH paramCommitted 发了几次
+    QObject::connect(pWin, &RunWindow::paramCommitted, [&nCommitted](const QString&, const QString&, const QString&) { ++nCommitted; });
+    const auto paramOf = [pRig](const char* szKey) { return pRig->sol.stations[0].flow.nodes[0].params.value(QString::fromLatin1(szKey)); };   // 20261019 ZJH 方案里此刻的值
+    pWin->setUiDoc(interactDoc());
+    pump(300);
+    pWin->activateWindow();   // 20261019 ZJH 要焦点的几步先激活窗口（offscreen 子进程里不激活拿不到焦点）
+    pump(50);
+
+    // ---- ① 滑动条：句柄在方案值；拖动中不交、松手交一次；键盘停 400 ms 交一次；没焦点不吃滚轮 ----
+    auto* pSlider = exposeWidget<ParamSliderWidget>(pWin, "计数");
+    auto* pSliderGain = exposeWidget<ParamSliderWidget>(pWin, "增益");
+    expect(pSlider && pSliderGain, "both sliders are built");
+    if (!pSlider || !pSliderGain) return 1;
+    expect(pSlider->slider()->value() == 42 && pSlider->shownValue() == 42.0 && pSlider->slider()->isEnabled(), "the slider handle sits at the solution value",
+           QString::number(pSlider->slider()->value()));
+    expect(pSlider->toolTip().contains(QStringLiteral("此刻 42 ms（0–100）")), "the slider tooltip tells the value and range", pSlider->toolTip());
+    pSlider->slider()->setSliderDown(true);   // 20261019 ZJH 按住
+    pSlider->slider()->setValue(60);   // 20261019 ZJH 拖
+    pump(500);
+    expect(nCommitted == 0 && paramOf("count").toInt() == 42, "dragging does not write", QString::number(nCommitted));
+    pSlider->slider()->setSliderDown(false);   // 20261019 ZJH 松手
+    pump(100);
+    expect(nCommitted == 1 && paramOf("count").toInt() == 60, "releasing writes once", paramOf("count").toString());
+    pSlider->slider()->setFocus();
+    pump(30);
+    for (int i = 0; i < 3; ++i) sendKey(pSlider->slider(), Qt::Key_Right);   // 20261019 ZJH 键盘挪 3 格
+    pump(200);
+    expect(nCommitted == 1, "arrow keys wait before writing", QString::number(nCommitted));
+    pump(400);
+    expect(nCommitted == 2 && paramOf("count").toInt() == 63, "arrow keys write once after they stop", paramOf("count").toString());
+    pSlider->slider()->clearFocus();
+    pump(30);
+    // 20261019 ZJH 评审 B-G1：只滚一次（原来上下各一次正好抵消，拆了滚轮守卫也绿）
+    QWheelEvent wheelUp(QPointF(10, 10), pSlider->slider()->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(pSlider->slider(), &wheelUp);
+    pump(600);
+    expect(pSlider->slider()->value() == 63 && nCommitted == 2, "the wheel does nothing without focus", QString::number(pSlider->slider()->value()));
+    {   // 20261019 ZJH 评审 B-G1：有焦点时滚轮挪、停 400 ms 交一次（R4）；之后放回 63
+        pSlider->slider()->setFocus();
+        pump(30);
+        QWheelEvent wheelFocus(QPointF(10, 10), pSlider->slider()->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pSlider->slider(), &wheelFocus);
+        pump(150);
+        expect(nCommitted == 2 && pSlider->slider()->value() != 63, "with focus the wheel moves the handle and waits", QString::number(pSlider->slider()->value()));
+        pump(450);
+        expect(nCommitted == 3 && paramOf("count").toInt() == pSlider->slider()->value(), "and writes once after it stops", paramOf("count").toString());
+        pSlider->slider()->clearFocus();
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 63);   // 20261019 ZJH 放回（下面按 63 核）
+        pWin->refreshParams();
+        pump(30);
+        nCommitted = 2;   // 20261019 ZJH 计数也放回（下面按 2 往上数）
+    }
+    {   // 20261019 ZJH 评审 A-I2 / B-D6：键盘挪了还没到 400 ms 就抓住句柄——拖动中不交；松手交一次
+        pSlider->slider()->setFocus();
+        pump(30);
+        sendKey(pSlider->slider(), Qt::Key_Right);   // 20261019 ZJH 键盘挪一格（开始计时）
+        expect(pSlider->toolTip().contains(QStringLiteral("将改为 64 ms")), "the tooltip follows the handle before it is written (review B-D4)", pSlider->toolTip());
+        pump(100);
+        pSlider->slider()->setSliderDown(true);   // 20261019 ZJH 抓住
+        pSlider->slider()->setValue(66);   // 20261019 ZJH 拖
+        pWin->refreshParams();   // 20261019 ZJH 拖动中刷新：句柄不回跳（评审 B-G5 / W08）
+        pump(500);
+        expect(nCommitted == 2 && pSlider->slider()->value() == 66, "grabbing the handle cancels the pending key write and a refresh does not move it",
+               QString::number(nCommitted) + QStringLiteral(" / ") + QString::number(pSlider->slider()->value()));
+        pSlider->slider()->setSliderDown(false);   // 20261019 ZJH 松手
+        pump(100);
+        expect(nCommitted == 3 && paramOf("count").toInt() == 66, "releasing writes once", paramOf("count").toString());
+        expect(!pSlider->toolTip().contains(QStringLiteral("将改为")), "after the write the tooltip shows the value only", pSlider->toolTip());
+        pSlider->slider()->clearFocus();
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 63);   // 20261019 ZJH 放回
+        pWin->refreshParams();
+        pump(30);
+        nCommitted = 2;
+    }
+    {   // 20261019 ZJH 评审 B-D3：方案值在规格外——句柄贴边、悬停照实说（不撑量程）
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 150);
+        pWin->refreshParams();
+        pump(30);
+        expect(pSlider->slider()->value() == pSlider->slider()->maximum() && pSlider->slider()->maximum() == 100 && pSlider->toolTip().contains(QStringLiteral("此刻 150 ms（0–100）")),
+               "a value outside the spec range puts the handle at the edge and the tooltip says the real value", pSlider->toolTip());
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 63);   // 20261019 ZJH 放回
+        pWin->refreshParams();
+        pump(30);
+    }
+    {   // 20261019 ZJH 评审 B-G4 / W16：原位按下松手不交（控件就不发信号，不靠运行画面的同值判断）
+        QSignalSpy spySlider(pSlider, &ParamSliderWidget::valueEdited);
+        pSlider->slider()->setSliderDown(true);
+        pSlider->slider()->setSliderDown(false);
+        pump(50);
+        expect(spySlider.count() == 0, "pressing and releasing in place emits nothing", QString::number(spySlider.count()));
+    }
+    {   // 20261019 ZJH 评审 B-G10：没写范围的小数——滑动条灰、悬停说用调整框（按 paramSlider 算状态）
+        auto* pSliderRatio = exposeWidget<ParamSliderWidget>(pWin, "比例");
+        expect(pSliderRatio && !pSliderRatio->slider()->isEnabled() && pSliderRatio->toolTip().contains(QStringLiteral("滑动条要量程")),
+               "a slider on a param without a range is grey and says why", pSliderRatio ? pSliderRatio->toolTip() : QString());
+    }
+    expect(pSliderGain->slider()->maximum() == ParamSliderWidget::kRealSteps && pSliderGain->slider()->value() == 333, "a decimal param uses 1000 steps",
+           QString::number(pSliderGain->slider()->value()));
+    pSliderGain->slider()->setSliderDown(true);
+    pSliderGain->slider()->setValue(ParamSliderWidget::kRealSteps);
+    pSliderGain->slider()->setSliderDown(false);
+    pump(100);
+    expect(paramOf("gain").toDouble() == 2.0, "dragging a decimal slider to the end writes the top of the range", paramOf("gain").toString());
+    // 20261019 ZJH 评审 A-M7 / B-D10 / W17：拖到中间某格——交的是按小数位取整的小数（0.5 + 1.5 × 44 / 1000 = 0.5660000000000001 → 0.566）
+    pSliderGain->slider()->setSliderDown(true);
+    pSliderGain->slider()->setValue(44);
+    pSliderGain->slider()->setSliderDown(false);
+    pump(100);
+    expect(paramOf("gain").toDouble() == 0.566, "a decimal slider writes the value rounded to its decimals", QString::number(paramOf("gain").toDouble(), 'g', 17));
+    pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("gain"), 2.0);   // 20261019 ZJH 放回（下面按 2.00 核）
+    pWin->refreshParams();
+    pump(30);
+
+    // ---- ② 单选按钮组：一项一行、点了就交；自定义清单优先；放不下的藏起并悬停说 ----
+    auto* pRadio = exposeWidget<ParamRadioWidget>(pWin, "模式");
+    auto* pRadioCount = exposeWidget<ParamRadioWidget>(pWin, "计数");
+    expect(pRadio && pRadioCount, "both radio groups are built");
+    if (!pRadio || !pRadioCount) return 1;
+    expect(pRadio->buttons().size() == 2 && pRadio->buttons().at(0)->text() == QStringLiteral("一") && pRadio->checkedIndex() == 0, "the option list with the current one checked",
+           QString::number(pRadio->checkedIndex()));
+    const int nBefore = nCommitted;
+    pRadio->buttons().at(1)->click();
+    pump(100);
+    expect(paramOf("mode").toInt() == 2 && pRadio->checkedIndex() == 1 && nCommitted == nBefore + 1, "clicking an option writes it", paramOf("mode").toString());
+    pRadio->buttons().at(1)->click();   // 20261019 ZJH 点已选的那项：不交
+    pump(100);
+    expect(nCommitted == nBefore + 1, "clicking the current option writes nothing");
+    expect(pRadioCount->buttons().size() == 3 && pRadioCount->buttons().at(1)->text() == QStringLiteral("中"), "the custom list wins");
+    expect(pRadioCount->hiddenCount() == 2 && pRadioCount->toolTip().contains(QStringLiteral("还有 2 项没显示")), "rows that do not fit are hidden and named",
+           QString::number(pRadioCount->hiddenCount()));
+    expect(pRadioCount->checkedIndex() == -1, "a value not in the list checks nothing");
+    {   // 20261019 ZJH 评审 B-G6：同一个控件从「在清单里」变成「不在」——一项都不选（W30）
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 50);
+        pWin->refreshParams();
+        pump(30);
+        expect(pRadioCount->checkedIndex() == 1, "a value in the list checks it");
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 63);
+        pWin->refreshParams();
+        pump(30);
+        expect(pRadioCount->checkedIndex() == -1, "and when it leaves the list nothing stays checked", QString::number(pRadioCount->checkedIndex()));
+        QSignalSpy spyRadio(pRadio, &ParamRadioWidget::valueEdited);   // 20261019 ZJH 评审 B-G4 / W19：点当前项控件就不发
+        pRadio->buttons().at(pRadio->checkedIndex())->click();
+        pump(30);
+        expect(spyRadio.count() == 0, "clicking the checked option emits nothing");
+    }
+    {   // 20261019 ZJH 评审 B-G6：正好放下 / 正好藏一项 / 比一行还矮（W24 / W29 / W25）
+        const QSize szOld = pRadioCount->size();
+        pRadioCount->resize(szOld.width(), 70);   // 20261019 ZJH 30 + 10 + 30 = 70：第二项正好放下
+        pump(30);
+        expect(pRadioCount->hiddenCount() == 1 && pRadioCount->toolTip().contains(QStringLiteral("还有 1 项没显示")), "a row that fits exactly is shown and one hidden row is named",
+               QString::number(pRadioCount->hiddenCount()));
+        pRadioCount->resize(szOld.width(), 20);   // 20261019 ZJH 比一行矮：第一项照样显示
+        pump(30);
+        expect(pRadioCount->hiddenCount() == 2 && pRadioCount->buttons().at(0)->isVisible(), "the first row always shows");
+        pRadioCount->resize(szOld);
+        pump(30);
+    }
+    {   // 20261019 ZJH 评审 B-G6 / A-M4 / A-M5 / A-M8：独立的单选组——靠右、行高与间隔、& 照显、空清单一项灰「—」、外观没变不重建
+        auto* pR = new ParamRadioWidget;   // 20261019 ZJH 顶层（不释放）
+        pR->resize(300, 200);
+        QVariantMap m = uiDefaultProps(QStringLiteral("paramRadio"));
+        m.insert(QStringLiteral("expose"), QStringLiteral("x"));
+        m.insert(QStringLiteral("align"), QStringLiteral("right"));
+        m.insert(QStringLiteral("rowPx"), 20);
+        m.insert(QStringLiteral("gapPx"), 5);
+        pR->configure(m);
+        ExposeWidgetState st;
+        st.bBound = true;
+        st.bEditable = true;
+        st.vecItems = {ExposeChoice{QVariant(1), QStringLiteral("R&D")}, ExposeChoice{QVariant(2), QStringLiteral("二")}};
+        st.value = 1;
+        pR->setExposeState(st);   // 20261019 ZJH 不 show：顶层窗口会抢走活动窗口，后面的焦点用例落空（几何照样按尺寸摆）
+        expect(pR->buttons().size() == 2 && pR->buttons().at(1)->y() == 25, "row height and gap place the rows", pR->buttons().size() == 2 ? QString::number(pR->buttons().at(1)->y()) : QString());
+        expect(pR->buttons().at(0)->geometry().right() == 299, "right alignment", rectText(pR->buttons().at(0)->geometry()));
+        expect(pR->buttons().at(0)->text() == QStringLiteral("R&&D"), "an ampersand is shown, not a mnemonic", pR->buttons().at(0)->text());
+        QRadioButton* pFirst = pR->buttons().at(0);
+        pR->configure(m);   // 20261019 ZJH 同样的属性再配一次（设计页每一步都配）
+        expect(pR->buttons().at(0) == pFirst, "configuring with the same look does not rebuild the buttons");
+        st.vecItems.clear();
+        pR->setExposeState(st);
+        expect(pR->buttons().size() == 1 && pR->buttons().at(0)->text() == QStringLiteral("—") && !pR->buttons().at(0)->isEnabled(), "an empty list shows one grey dash");
+        m.insert(QStringLiteral("color"), QStringLiteral("#ff0000"));   // 20261019 ZJH 评审 B-W32：字色
+        pR->configure(m);
+        expect(pR->buttons().at(0)->styleSheet().contains(QStringLiteral("#ff0000")), "the radio text color is applied", pR->buttons().at(0)->styleSheet());
+    }
+    {   // 20261019 ZJH 评审 B-W18 / W34 / W35 / A-M3：滑动条的槽色与句柄色、文本框对齐、小数位按规格（不看值的存储类型）、上限 8
+        auto* pS = new ParamSliderWidget;   // 20261019 ZJH 顶层（不释放）
+        QVariantMap mS = uiDefaultProps(QStringLiteral("paramSlider"));
+        mS.insert(QStringLiteral("background"), QStringLiteral("#112233"));
+        mS.insert(QStringLiteral("handleColor"), QStringLiteral("#445566"));
+        pS->configure(mS);
+        const QString strCss = pS->slider()->styleSheet();
+        expect(strCss.contains(QStringLiteral("groove:horizontal{background:#112233")) && strCss.contains(QStringLiteral("handle:horizontal{background:#445566")),
+               "the slider groove and handle colors go to their parts", strCss);
+        auto* pT = new ParamTextWidget;   // 20261019 ZJH 顶层（不释放）
+        QVariantMap mT = uiDefaultProps(QStringLiteral("paramText"));
+        mT.insert(QStringLiteral("align"), QStringLiteral("right"));
+        pT->configure(mT);
+        expect(pT->edit()->alignment() & Qt::AlignRight, "the text box alignment is applied");
+        expect(ParamTextWidget::valueText(QVariant(1.234567891), 8) == QStringLiteral("1.23456789"), "eight decimals are allowed", ParamTextWidget::valueText(QVariant(1.234567891), 8));
+        expect(ParamTextWidget::valueText(QVariant(qlonglong(2)), 3) == QStringLiteral("2.000"), "a decimal param read back as an integer still shows its decimals (review A-M3)");
+        expect(ParamTextWidget::valueText(QVariant(7), -1) == QStringLiteral("7"), "integers show as they are");
+    }
+    {   // 20261019 ZJH Q14f 变异 W06 / W10 / W08b / W09：独立滑动条——格数与翻页、量程变了待交作废、交了还没回显时又抓住
+        auto* pS = new ParamSliderWidget;   // 20261019 ZJH 顶层（不释放、不 show：不抢活动窗口）
+        pS->configure(uiDefaultProps(QStringLiteral("paramSlider")));
+        ExposeWidgetState st;
+        st.bBound = true;
+        st.bEditable = true;
+        st.value = 500;
+        st.dMin = 0;
+        st.dMax = 1000;
+        pS->setExposeState(st);
+        expect(pS->slider()->maximum() == 1000 && pS->slider()->pageStep() == 100, "an integer slider has one step per unit and pages a tenth",
+               QString::number(pS->slider()->maximum()) + QStringLiteral(" / ") + QString::number(pS->slider()->pageStep()));
+        st.dMax = 1e6;
+        pS->setExposeState(st);
+        expect(pS->slider()->maximum() == 100000, "very wide integer ranges are capped at 100000 steps (ruling T1-i)", QString::number(pS->slider()->maximum()));
+        st.value = 50;
+        st.dMax = 100;
+        pS->setExposeState(st);
+        QSignalSpy spyS(pS, &ParamSliderWidget::valueEdited);
+        pS->slider()->setValue(60);   // 20261019 ZJH 用户挪（计时起）
+        st.dMax = 200;   // 20261019 ZJH 量程变了（别处改了规格 / 换型）
+        pS->setExposeState(st);
+        pump(500);
+        expect(spyS.count() == 0 && pS->slider()->value() == 50, "a range change drops the pending write and shows the solution value (review A-M6)",
+               QString::number(spyS.count()) + QStringLiteral(" / ") + QString::number(pS->slider()->value()));
+        pS->slider()->setValue(60);   // 20261019 ZJH 挪
+        pump(500);   // 20261019 ZJH 停 400 ms：交了（等回显）
+        expect(spyS.count() == 1, "a key move writes after it stops", QString::number(spyS.count()));
+        pS->slider()->setSliderDown(true);   // 20261019 ZJH 回显之前又抓住
+        pS->slider()->setValue(70);
+        st.value = 60;   // 20261019 ZJH 运行画面交回写进去的值
+        pS->setExposeState(st);
+        expect(pS->slider()->value() == 70, "while the handle is held the write-back does not move it (review A-I2)", QString::number(pS->slider()->value()));
+        pS->slider()->setSliderDown(false);   // 20261019 ZJH 松手：交 70
+        pump(50);
+        expect(spyS.count() == 2 && spyS.last().at(1).toInt() == 70, "releasing writes the held position", QString::number(spyS.count()));
+    }
+    pWin->activateWindow();   // 20261019 ZJH 下面要焦点：主窗口确保是活动窗口
+    pump(50);
+
+    // ---- ③ 文本框：显示方案值（数字按小数位）；回车交；转不成数拒并回显；打字时刷新不冲掉；编辑时活动底色 ----
+    auto* pText = exposeWidget<ParamTextWidget>(pWin, "计数");
+    auto* pTextGain = exposeWidget<ParamTextWidget>(pWin, "增益");
+    auto* pTextName = exposeWidget<ParamTextWidget>(pWin, "名字");
+    expect(pText && pTextGain && pTextName, "the three text boxes are built");
+    if (!pText || !pTextGain || !pTextName) return 1;
+    expect(pText->shownText() == QStringLiteral("63") && pTextGain->shownText() == QStringLiteral("2.00") && pTextName->shownText() == QStringLiteral("abc"),
+           "text boxes show the solution values", pTextGain->shownText());
+    pText->edit()->setFocus();
+    pump(30);
+    expect(pText->activeLook() == true, "an edited text box uses the active background");
+    pText->edit()->setText(QStringLiteral("abc"));
+    sendKey(pText->edit(), Qt::Key_Return);
+    pump(150);
+    expect(paramOf("count").toInt() == 63 && pText->shownText() == QStringLiteral("63"), "text that is not a number is refused and the value comes back", pText->shownText());
+    pText->edit()->setText(QStringLiteral("70"));
+    sendKey(pText->edit(), Qt::Key_Return);
+    pump(150);
+    expect(paramOf("count").toInt() == 70 && pText->shownText() == QStringLiteral("70"), "a number typed and returned is written", paramOf("count").toString());
+    pText->edit()->setText(QStringLiteral("8"));   // 20261019 ZJH 打字中（还没回车）
+    pWin->refreshParams();
+    pump(30);
+    expect(pText->shownText() == QStringLiteral("8"), "a refresh does not wipe what is being typed", pText->shownText());
+    pTextName->edit()->setFocus();   // 20261019 ZJH 换焦点：计数那个失焦交「8」
+    pump(150);
+    expect(paramOf("count").toInt() == 8 && !pText->activeLook(), "leaving the box writes it and drops the active background", paramOf("count").toString());
+    pTextName->edit()->setText(QStringLiteral("xyz"));
+    sendKey(pTextName->edit(), Qt::Key_Return);
+    pump(150);
+    expect(paramOf("name").toString() == QStringLiteral("xyz"), "a text param takes the typed text", paramOf("name").toString());
+    auto* pFooter = pWin->findChild<StatusFooter*>();   // 20261019 ZJH 底栏
+    {   // 20261019 ZJH 评审 A-S1：有焦点、全选了还没打字——刷新不冲掉选区（全选后重打才不会接在后面）
+        pText->edit()->setFocus();
+        pump(30);
+        pText->edit()->selectAll();
+        pWin->refreshParams();
+        pump(30);
+        expect(pText->edit()->hasSelectedText(), "a refresh keeps the selection of a focused box");
+        // 20261019 ZJH 评审 B-G2 / A-I1 / D8：「nan」不是数（不写、底栏照说）；150 被规格钳成 100 并说改正
+        pText->edit()->setText(QStringLiteral("nan"));
+        sendKey(pText->edit(), Qt::Key_Return);
+        pump(150);
+        expect(paramOf("count").toInt() == 8 && pFooter && pFooter->hintText() == QStringLiteral("「计数」没改：「nan」不是数"), "nan is refused with the reason",
+               pFooter ? pFooter->hintText() : QString());
+        pText->edit()->setText(QStringLiteral("150"));
+        sendKey(pText->edit(), Qt::Key_Return);
+        pump(150);
+        expect(paramOf("count").toInt() == 100 && pText->shownText() == QStringLiteral("100") && pFooter && pFooter->hintText().startsWith(QStringLiteral("「计数」已改为 100 ms（")),
+               "a value outside the spec range is clamped and the footer says so", pFooter ? pFooter->hintText() : QString());
+        // 20261019 ZJH 评审 A-M9：窗口失活抢走焦点——打了半截的字不交、留着
+        pText->edit()->setText(QStringLiteral("7"));
+        QFocusEvent evOut(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+        QApplication::sendEvent(pText->edit(), &evOut);
+        pump(50);
+        expect(paramOf("count").toInt() == 100 && pText->shownText() == QStringLiteral("7"), "losing the window does not write a half-typed value", paramOf("count").toString());
+        QFocusEvent evIn(QEvent::FocusIn, Qt::ActiveWindowFocusReason);   // 20261019 ZJH 窗口回来
+        QApplication::sendEvent(pText->edit(), &evIn);
+        sendKey(pText->edit(), Qt::Key_Return);   // 20261019 ZJH 接着打完回车
+        pump(150);
+        expect(paramOf("count").toInt() == 7, "returning to it and pressing Return writes it", paramOf("count").toString());
+    }
+    {   // 20261019 ZJH 评审 B-G7：「增益」框获焦用编辑底色、失焦回平时的（子框样式表）
+        pTextGain->edit()->setFocus();
+        pump(30);
+        expect(pTextGain->edit()->styleSheet().contains(QStringLiteral("#ffff00")), "the edited box uses the active background", pTextGain->edit()->styleSheet());
+        pTextName->edit()->setFocus();
+        pump(150);
+        expect(!pTextGain->edit()->styleSheet().contains(QStringLiteral("#ffff00")), "and drops it on leaving", pTextGain->edit()->styleSheet());
+    }
+    {   // 20261019 ZJH 评审 B-G4 / W41：1.2345 按 2 位显示 1.23——不改直接回车，控件不发、参数不变（不被写成 1.23）
+        pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("gain"), 1.2345);
+        pWin->refreshParams();
+        pump(30);
+        expect(pTextGain->shownText() == QStringLiteral("1.23"), "a decimal shows its decimals", pTextGain->shownText());
+        QSignalSpy spyText(pTextGain, &ParamTextWidget::valueEdited);
+        pTextGain->edit()->setFocus();
+        pump(30);
+        sendKey(pTextGain->edit(), Qt::Key_Return);
+        pump(100);
+        expect(spyText.count() == 0 && paramOf("gain").toDouble() == 1.2345, "returning without a change writes nothing", paramOf("gain").toString());
+        pTextName->edit()->setFocus();
+        pump(100);
+    }
+    {   // 20261019 ZJH 评审 B-G3：锁定「增益」（同受控：改不了）——打到一半的框变灰、回显方案值、清焦点；滑动条也灰；解锁复原
+        pTextGain->edit()->setFocus();
+        pump(30);
+        pTextGain->edit()->setText(QStringLiteral("1.9"));   // 20261019 ZJH 打到一半
+        const QString strHintBefore = pFooter ? pFooter->hintText() : QString();   // 20261019 ZJH 变灰时不该有「没改」的说法（没交）
+        pRig->sol.stations[0].flow.nodes[0].extra.insert(QLatin1String(qv::kLockedParamsKey), QJsonArray{QStringLiteral("gain"), QStringLiteral("mode")});
+        pWin->onFlowChanged(QStringLiteral("S1"));   // 20261019 ZJH 流程换了（锁定跟着流程走）：重找、当场刷
+        pump(100);
+        expect(QApplication::focusWidget() == nullptr, "greying clears the focus instead of moving it to another box",
+               QApplication::focusWidget() ? QString::fromLatin1(QApplication::focusWidget()->metaObject()->className()) : QString());
+        Q_UNUSED(strHintBefore);   // 20261019 ZJH 换流程自己会在底栏说「流程已更新」：改核没有「增益没改」的说法
+        expect(!pFooter || !pFooter->hintText().contains(QStringLiteral("「增益」没改")), "greying does not submit the half-typed text", pFooter ? pFooter->hintText() : QString());
+        expect(!pRadio->buttons().at(0)->isEnabled(), "a locked param greys the radio group too");
+        pRig->sol.stations[0].flow.nodes[0].extra.remove(QLatin1String(qv::kLockedParamsKey));   // 20261019 ZJH Q14f 变异 W12：滑动条有焦点时变灰——清焦点、不推给别的控件
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(100);
+        pSliderGain->slider()->setFocus();
+        pump(30);
+        pRig->sol.stations[0].flow.nodes[0].extra.insert(QLatin1String(qv::kLockedParamsKey), QJsonArray{QStringLiteral("gain"), QStringLiteral("mode")});
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(100);
+        expect(QApplication::focusWidget() == nullptr, "greying a focused slider clears the focus instead of moving it",
+               QApplication::focusWidget() ? QString::fromLatin1(QApplication::focusWidget()->metaObject()->className()) : QString());
+        expect(!pTextGain->edit()->isEnabled() && pTextGain->shownText() == QStringLiteral("1.23") && !pTextGain->edit()->hasFocus(), "locking greys a box being typed in and shows the solution value",
+               pTextGain->shownText());
+        expect(!pSliderGain->slider()->isEnabled(), "and greys the slider");
+        expect(paramOf("gain").toDouble() == 1.2345, "nothing is written while greying");
+        pRig->sol.stations[0].flow.nodes[0].extra.remove(QLatin1String(qv::kLockedParamsKey));
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(100);
+        expect(pTextGain->edit()->isEnabled() && pSliderGain->slider()->isEnabled(), "unlocking brings them back");
+    }
+
+    // ---- ④ 只读视图：三种都灰、悬停说只读 ----
+    {
+        UiDoc dRo = interactDoc();
+        dRo.vecViews[0].arrAccess[static_cast<int>(Role::Engineer)] = UiAccess::Read;
+        pWin->setUiDoc(dRo);
+        pump(300);
+        auto* pS = exposeWidget<ParamSliderWidget>(pWin, "计数");
+        auto* pR = exposeWidget<ParamRadioWidget>(pWin, "模式");
+        auto* pT = exposeWidget<ParamTextWidget>(pWin, "名字");
+        const QString strRo = QStringLiteral("这个视图对「工程师」只读");
+        expect(pS && !pS->slider()->isEnabled() && pS->toolTip().startsWith(strRo), "read-only view: the slider is grey", pS ? pS->toolTip() : QString());
+        expect(pR && !pR->buttons().isEmpty() && !pR->buttons().at(0)->isEnabled() && pR->toolTip().startsWith(strRo), "read-only view: the radio group is grey");
+        expect(pT && !pT->edit()->isEnabled() && pT->toolTip() == strRo, "read-only view: the text box is grey", pT ? pT->toolTip() : QString());
+    }
+
+    // ---- ⑤ 设计页预览：运行时同一个类、示意状态 ----
+    {
+        UiEditSession session(interactDoc());
+        auto* pCanvas = new UiDesignCanvas;   // 20261019 ZJH 顶层工作区（不释放）
+        pCanvas->resize(1200, 800);
+        pCanvas->setSession(&session);
+        pCanvas->show();
+        pump(200);
+        auto* pPS = qobject_cast<ParamSliderWidget*>(pCanvas->previewOf(QStringLiteral("paramSlider#1")));
+        auto* pPR = qobject_cast<ParamRadioWidget*>(pCanvas->previewOf(QStringLiteral("paramRadio#1")));
+        auto* pPT = qobject_cast<ParamTextWidget*>(pCanvas->previewOf(QStringLiteral("paramText#3")));
+        expect(pPS && pPS->slider()->value() == 50, "the slider preview sits in the middle");
+        expect(pPR && pPR->buttons().size() == 1 && pPR->buttons().at(0)->text() == QStringLiteral("〈模式〉"), "the radio preview shows the expose name");
+        auto* pPR2 = qobject_cast<ParamRadioWidget*>(pCanvas->previewOf(QStringLiteral("paramRadio#2")));
+        expect(pPR2 && pPR2->buttons().size() == 3 && pPR2->checkedIndex() == 0, "a radio preview with a custom list shows its rows (review B-D5)");
+        expect(pPS && pPS->slider()->maximum() == 100, "the slider preview range is 0-100");
+        expect(pPT && pPT->shownText() == QStringLiteral("〈名字〉"), "the text preview shows the expose name", pPT ? pPT->shownText() : QString());
+        pCanvas->setSession(nullptr);   // 20261019 ZJH 会话先于工作区析构：先摘
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
 
 // ============================================================================ Q14e 场景 dataviz（用上面 Q14c 的假算子与造值函数）
 
@@ -2855,7 +3309,11 @@ int scenarioExpose(const QString& strRoot) {
     expect(paramOf("mode").toInt() == 2 && pFooter->hintText().startsWith(QStringLiteral("「模式」没改：")), "setParam refusing a value outside the choices", pFooter->hintText());
     emit pSpinCount->valueEdited(QStringLiteral(" 计数 "), QVariant(QStringLiteral("x")));   // 20261019 ZJH Q14c 变异 R23：名字带空白——底栏用方案里的写法
     pump(80);
-    expect(pFooter->hintText() == QStringLiteral("「计数」没改：值「x」不是这个参数要的类型"), "a value of the wrong type is refused", pFooter->hintText());
+    expect(pFooter->hintText() == QStringLiteral("「计数」没改：「x」不是数"), "text that is not a number is refused (Q14f: strict text conversion)", pFooter->hintText());
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(QVariantList{1, 2}));   // 20261019 ZJH Q14f：类型不对的那条路（不是字、也转不成数）
+    pump(80);
+    expect(pFooter->hintText().startsWith(QStringLiteral("「计数」没改：值「")) && pFooter->hintText().endsWith(QStringLiteral("」不是这个参数要的类型")), "a value of the wrong type is refused",
+           pFooter->hintText());
     emit pSpinCount->valueEdited(QStringLiteral("合格"), QVariant(true));
     pump(80);
     expect(pFooter->hintText() == QStringLiteral("「合格」没改：是开放结果，只能看"), "an exposed result is refused", pFooter->hintText());
@@ -3807,6 +4265,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);         // 20261019 ZJH Q14c
     else if (strScenario == QStringLiteral("views")) nRc = scenarioViews();                  // 20261019 ZJH Q14d
     else if (strScenario == QStringLiteral("dataviz")) nRc = scenarioDataViz(strRoot);       // 20261019 ZJH Q14e
+    else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3858,6 +4317,13 @@ TEST_CASE("Q14b system: run control, line state and take-over follow the line ru
 TEST_CASE("Q14d views: tab pages follow role access, dialog buttons open one dialog per view, nest, close and close with role changes, read-only views grey controls, the designer edits access and view targets") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("views"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14f interact: sliders write on release or after keys stop and ignore the wheel without focus, radio groups write on click and hide rows that do not fit, text boxes write on return and refuse text that is not a number, all grey in read-only views, previews are the real widgets") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("interact"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }
