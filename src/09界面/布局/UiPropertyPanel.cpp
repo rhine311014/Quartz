@@ -4,10 +4,17 @@
 #include "UiEditSession.h"   // 20261019 ZJH 编辑会话（判据、钳位、撤销）
 #include "BoundLookup.h"     // 20261019 ZJH 按钮动作表（allActions / actionKey / actionTitle）
 #include "WheelGuard.h"      // 20261019 ZJH 数值框、下拉没焦点不吃滚轮（滚属性表经过时不改值）
+#include "DataVizModel.h"    // 20261019 ZJH Q14e：表格单元格属性、拷图
+#include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片拷进方案资产目录）
 
 #include <QApplication>   // 20261019 ZJH focusWidget（交挂着的值）
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QDoubleSpinBox>   // 20261019 ZJH Q14e：小数编辑器
+#include <QFileDialog>      // 20261019 ZJH Q14e：选图
+#include <QFileInfo>        // 20261019 ZJH Q14e：图片文件名
+#include <QFormLayout>      // 20261019 ZJH Q14e：单元格编辑器下面两行
+#include <QTableWidget>     // 20261019 ZJH Q14e：单元格编辑器的小表
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -23,6 +30,7 @@
 
 #include <algorithm>   // 20261019 ZJH std::max
 #include <utility>     // 20261019 ZJH std::as_const
+#include <functional>  // 20261019 ZJH Q14e：用例的选图钩子
 
 namespace quartz::ui {
 
@@ -172,6 +180,9 @@ void UiPropertyPanel::rebuild() {
         addRow(pWs, tr("宽"), QStringLiteral("view:w"), makeIntEditor(QStringLiteral("view:w"), kUiViewMinW, kUiViewMaxW));   // 20261019 ZJH 工作区宽（200–7680）
         addRow(pWs, tr("高"), QStringLiteral("view:h"), makeIntEditor(QStringLiteral("view:h"), kUiViewMinH, kUiViewMaxH));   // 20261019 ZJH 工作区高（150–4320）
         addRow(pWs, tr("背景色"), QStringLiteral("view:bg"), makeColorEditor(QStringLiteral("view:bg")));   // 20261019 ZJH 背景色（空 = 跟主题）
+        addRow(pWs, tr("背景图"), QStringLiteral("view:bgImage"), makeImageEditor(QStringLiteral("view:bgImage")));   // 20261019 ZJH Q14e（R7）：背景图
+        addRow(pWs, tr("背景图 X"), QStringLiteral("view:bgX"), makeIntEditor(QStringLiteral("view:bgX"), -kUiViewMaxW, kUiViewMaxW));   // 20261019 ZJH Q14e：偏移 X（设计像素）
+        addRow(pWs, tr("背景图 Y"), QStringLiteral("view:bgY"), makeIntEditor(QStringLiteral("view:bgY"), -kUiViewMaxH, kUiViewMaxH));   // 20261019 ZJH Q14e：偏移 Y
         QTreeWidgetItem* pRun = addGroup(tr("运行视图"));   // 20261019 ZJH 运行视图分组
         for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色各选一个视图（R3）
             auto* pCombo = new QComboBox(m_pTree);   // 20261019 ZJH 这个角色的运行视图下拉
@@ -372,6 +383,12 @@ QWidget* UiPropertyPanel::makeEditor(const QString& strKey, const UiPropSpec* pS
     }
     case UiPropType::ViewList:   // 20261019 ZJH Q14d（设计 R6）：选项卡视图的选定的视图
         return makeViewListEditor(strKey);   // 20261019 ZJH 勾选列表 + 上下移
+    case UiPropType::Real:   // 20261019 ZJH Q14e：小数
+        return makeRealEditor(strKey, *pSpec);   // 20261019 ZJH 数字框
+    case UiPropType::Image:   // 20261019 ZJH Q14e：图片
+        return makeImageEditor(strKey);   // 20261019 ZJH 文件名 + 选图 + 去掉
+    case UiPropType::Cells:   // 20261019 ZJH Q14e：表格单元格
+        return makeCellsEditor(strKey, strKind);   // 20261019 ZJH 小表 + 文字 + 开放项
     }
     return new QLabel(m_pTree);   // 20261019 ZJH 不会到这里（枚举已穷举）
 }
@@ -422,6 +439,154 @@ QWidget* UiPropertyPanel::makeViewListEditor(const QString& strKey) {
     return pBox;   // 20261019 ZJH 交出去
 }
 
+// 20261019 ZJH Q14e：用例的选图钩子（空 = 弹文件框）
+static std::function<QString(QWidget*)>& imagePicker() {
+    static std::function<QString(QWidget*)> s_fn;   // 20261019 ZJH 只有用例设
+    return s_fn;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14e：设选图钩子（见头文件）
+void UiPropertyPanel::setImagePickerForTests(std::function<QString(QWidget*)> fn) {
+    imagePicker() = std::move(fn);   // 20261019 ZJH 记下
+}
+
+// 20261019 ZJH Q14e：小数编辑器（见头文件）
+QWidget* UiPropertyPanel::makeRealEditor(const QString& strKey, const UiPropSpec& spec) {
+    auto* pSpin = new QDoubleSpinBox(m_pTree);   // 20261019 ZJH 数字框
+    pSpin->setDecimals(std::clamp(spec.nDecimals, 0, 6));   // 20261019 ZJH 小数位（先设：setRange 按它取整）
+    pSpin->setRange(spec.dMin, std::max(spec.dMin, spec.dMax));   // 20261019 ZJH 范围
+    pSpin->setKeyboardTracking(false);   // 20261019 ZJH 打字时不逐位生效（回车 / 离开才交）
+    guardWheel(pSpin);   // 20261019 ZJH 没焦点不吃滚轮
+    connect(pSpin, &QDoubleSpinBox::valueChanged, this, [this, strKey](double d) { apply(strKey, d); });   // 20261019 ZJH 值一变就交
+    return pSpin;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14e：图片编辑器（见头文件）
+QWidget* UiPropertyPanel::makeImageEditor(const QString& strKey) {
+    auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 一行：文件名 + 两颗按钮
+    auto* pLay = new QHBoxLayout(pBox);   // 20261019 ZJH 横排
+    pLay->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
+    pLay->setSpacing(2);   // 20261019 ZJH 间距 2
+    auto* pName = new QLabel(pBox);   // 20261019 ZJH 文件名（悬停看相对路径）
+    pName->setObjectName(QStringLiteral("imagePath"));   // 20261019 ZJH writeBack 按名字认
+    pName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261019 ZJH 长文件名不把属性栏撑宽
+    auto* pPick = new QToolButton(pBox);   // 20261019 ZJH 选图
+    pPick->setText(tr("选图…"));   // 20261019 ZJH 按钮字
+    pPick->setObjectName(QStringLiteral("imagePick"));   // 20261019 ZJH 用例认
+    auto* pClear = new QToolButton(pBox);   // 20261019 ZJH 去掉
+    pClear->setText(QStringLiteral("×"));   // 20261019 ZJH 符号（i18n: skip）
+    pClear->setToolTip(tr("去掉图片"));   // 20261019 ZJH 悬停
+    pClear->setObjectName(QStringLiteral("imageClear"));   // 20261019 ZJH 用例认
+    pLay->addWidget(pName, 1);   // 20261019 ZJH 文件名占满
+    pLay->addWidget(pPick);   // 20261019 ZJH 选图
+    pLay->addWidget(pClear);   // 20261019 ZJH 去掉
+    connect(pPick, &QToolButton::clicked, this, [this, strKey, pBox] {   // 20261019 ZJH 选图：拷进方案资产目录、交相对路径
+        const QString strSrc = imagePicker() ? imagePicker()(pBox)   // 20261019 ZJH 用例：钩子给路径
+                                             : QFileDialog::getOpenFileName(this, tr("选图片"), QString(), tr("图片 (*.png *.bmp *.jpg *.jpeg)"));   // 20261019 ZJH 弹文件框（评审 A：父窗口用属性面板——文件框开着时编辑器可能被重建删掉，连带删掉栈上的文件框）
+        if (strSrc.isEmpty()) return;   // 20261019 ZJH 取消了
+        QString strWhy;   // 20261019 ZJH 拷不了的原因
+        const QString strRel = uiImportImage(strSrc, m_strAssetPrefix, foundation::Paths::recipes(), &strWhy);   // 20261019 ZJH 按内容命名拷进去
+        if (strRel.isEmpty()) { emit statusMessage(strWhy); return; }   // 20261019 ZJH 拷不了：状态行说
+        apply(strKey, strRel);   // 20261019 ZJH 交相对路径
+    });
+    connect(pClear, &QToolButton::clicked, this, [this, strKey] { apply(strKey, QString()); });   // 20261019 ZJH 去掉（文件留在资产目录：别的控件可能也用）
+    return pBox;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14e：表格单元格编辑器（见头文件）
+QWidget* UiPropertyPanel::makeCellsEditor(const QString& strKey, const QString& strKind) {
+    auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 小表 + 两行
+    auto* pLay = new QVBoxLayout(pBox);   // 20261019 ZJH 竖排
+    pLay->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
+    pLay->setSpacing(2);   // 20261019 ZJH 间距 2
+    auto* pGrid = new QTableWidget(pBox);   // 20261019 ZJH 行 × 列的小表（只看、点选格子）
+    pGrid->setObjectName(QStringLiteral("cellsGrid"));   // 20261019 ZJH writeBack 按名字认
+    pGrid->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261019 ZJH 不在格子里改（下面两行改）
+    pGrid->setSelectionMode(QAbstractItemView::SingleSelection);   // 20261019 ZJH 一次一格
+    pGrid->setMaximumHeight(150);   // 20261019 ZJH 属性栏里不占太高（多了滚）
+    pGrid->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261019 ZJH 不按内容量列宽（逐格量是 O(n²)）
+    pGrid->horizontalHeader()->setDefaultSectionSize(56);   // 20261019 ZJH 列宽
+    pGrid->verticalHeader()->setDefaultSectionSize(22);   // 20261019 ZJH 行高
+    pLay->addWidget(pGrid);   // 20261019 ZJH 放进竖排
+    auto* pForm = new QFormLayout();   // 20261019 ZJH 选中格的两行
+    pForm->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
+    auto* pText = new QLineEdit(pBox);   // 20261019 ZJH 这一格的文字
+    pText->setObjectName(QStringLiteral("cellText"));   // 20261019 ZJH 用例认
+    auto* pExpose = new QComboBox(pBox);   // 20261019 ZJH 这一格连的开放项（可手填，同开放项编辑器）
+    pExpose->setObjectName(QStringLiteral("cellExpose"));   // 20261019 ZJH 用例认
+    pExpose->setEditable(true);   // 20261019 ZJH 可手填
+    pExpose->setInsertPolicy(QComboBox::NoInsert);   // 20261019 ZJH 手填的不加进列表
+    pExpose->setCompleter(nullptr);   // 20261019 ZJH 不就地补全（同 Q14c 评审 A-11）
+    guardWheel(pExpose);   // 20261019 ZJH 没焦点不吃滚轮
+    pExpose->addItem(noExposeText(), QString());   // 20261019 ZJH 第一项：不连
+    for (const UiExposeEntry& e : m_vecExposes) {   // 20261019 ZJH 合用的开放项
+        if (exposeFitsKind(strKind, e)) pExpose->addItem(uiExposeEntryText(e), e.strName);   // 20261019 ZJH 显示「名字 — 工位 · 种类 类型」、存名字
+    }
+    pForm->addRow(tr("文字"), pText);   // 20261019 ZJH 一行：文字
+    pForm->addRow(tr("开放项"), pExpose);   // 20261019 ZJH 一行：开放项
+    pLay->addLayout(pForm);   // 20261019 ZJH 放进竖排
+    // 20261019 ZJH 交选中那一格（改一格 = 整份单元格清单换掉一项；没变不交）
+    const auto fnCommit = [this, strKey, pGrid, pText, pExpose] {
+        const int r = pGrid->currentRow();   // 20261019 ZJH 选中格的行
+        const int c = pGrid->currentColumn();   // 20261019 ZJH 列
+        if (r < 0 || c < 0) return;   // 20261019 ZJH 没选格子
+        const QString strText = pExpose->currentText().trimmed();   // 20261019 ZJH 开放项框里的字
+        const int nIdx = pExpose->findText(strText);   // 20261019 ZJH 是不是下拉里的一项
+        const QString strExpose = nIdx >= 0 ? pExpose->itemData(nIdx).toString() : strText;   // 20261019 ZJH 是：那一项的数据（「不连」= 空）；不是：字本身
+        QVector<UiTableCell> vec = uiTableCellsFromProp(currentValue(strKey), 1000, 1000);   // 20261019 ZJH 此刻的单元格
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [r, c](const UiTableCell& x) { return x.nRow == r && x.nCol == c; }), vec.end());   // 20261019 ZJH 去掉这一格旧的
+        vec << UiTableCell{r, c, pText->text(), strExpose};   // 20261019 ZJH 换上（两样都空的收拾时丢掉）
+        const QVariantList lst = uiTableCellsToProp(uiTableCellsFromProp(uiTableCellsToProp(vec), 1000, 1000));   // 20261019 ZJH 收拾成存盘的样子（排序、丢空格）
+        if (lst != currentValue(strKey).toList()) apply(strKey, lst);   // 20261019 ZJH 变了才交
+    };
+    connect(pText, &QLineEdit::editingFinished, this, fnCommit);   // 20261019 ZJH 文字：回车 / 离开时交
+    connect(pExpose, &QComboBox::activated, this, [fnCommit](int) { fnCommit(); });   // 20261019 ZJH 开放项：选了就交
+    connect(pExpose->lineEdit(), &QLineEdit::editingFinished, this, fnCommit);   // 20261019 ZJH 开放项：手填完回车 / 离开时交
+    connect(pGrid, &QTableWidget::currentCellChanged, this, [this, pBox, strKey] { fillCellsEditor(pBox, strKey, true); });   // 20261019 ZJH 换格子：两行跟着换
+    return pBox;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14e：按此刻的行列与单元格重填（见头文件）
+void UiPropertyPanel::fillCellsEditor(QWidget* pBox, const QString& strKey, bool bForce) {
+    auto* pGrid = pBox->findChild<QTableWidget*>(QStringLiteral("cellsGrid"));   // 20261019 ZJH 小表
+    auto* pText = pBox->findChild<QLineEdit*>(QStringLiteral("cellText"));   // 20261019 ZJH 文字框
+    auto* pExpose = pBox->findChild<QComboBox*>(QStringLiteral("cellExpose"));   // 20261019 ZJH 开放项框
+    const UiWidget* w = m_pSession ? m_pSession->currentView().find(m_pSession->primary()) : nullptr;   // 20261019 ZJH 选中的表格
+    if (!pGrid || !pText || !pExpose || !w) return;   // 20261019 ZJH 防御
+    const int nRows = w->mapProps.value(QStringLiteral("rows"), 1).toInt();   // 20261019 ZJH 行数
+    const int nCols = w->mapProps.value(QStringLiteral("cols"), 1).toInt();   // 20261019 ZJH 列数
+    const QVector<UiTableCell> vec = uiTableCellsFromProp(currentValue(strKey), nRows, nCols);   // 20261019 ZJH 单元格
+    {
+        const QSignalBlocker blk(pGrid);   // 20261019 ZJH 重填不当成换格子
+        const int nCurR = std::clamp(pGrid->currentRow(), 0, nRows - 1);   // 20261019 ZJH 原来选中的格（夹进新行列；没选时 0）
+        const int nCurC = std::clamp(pGrid->currentColumn(), 0, nCols - 1);   // 20261019 ZJH 同上
+        if (pGrid->rowCount() != nRows) pGrid->setRowCount(nRows);   // 20261019 ZJH 行列跟着属性
+        if (pGrid->columnCount() != nCols) pGrid->setColumnCount(nCols);   // 20261019 ZJH 同上
+        for (int r = 0; r < nRows; ++r) {   // 20261019 ZJH 逐格
+            for (int c = 0; c < nCols; ++c) {   // 20261019 ZJH 同上
+                QString str;   // 20261019 ZJH 这一格显示的
+                for (const UiTableCell& x : vec) if (x.nRow == r && x.nCol == c) str = x.strExpose.isEmpty() ? x.strText : QStringLiteral("〈%1〉").arg(x.strExpose);   // 20261019 ZJH 连了显示〈名字〉（符号，i18n: skip）
+                QTableWidgetItem* pItem = pGrid->item(r, c);   // 20261019 ZJH 已有的格子项
+                if (!pItem) { pItem = new QTableWidgetItem(); pGrid->setItem(r, c, pItem); }   // 20261019 ZJH 没有就建
+                if (pItem->text() != str) pItem->setText(str);   // 20261019 ZJH 变了才设
+            }
+        }
+        pGrid->setCurrentCell(nCurR, nCurC);   // 20261019 ZJH 留在原来那格
+    }
+    UiTableCell cur{pGrid->currentRow(), pGrid->currentColumn(), QString(), QString()};   // 20261019 ZJH 选中格此刻的设置
+    for (const UiTableCell& x : vec) if (x.nRow == cur.nRow && x.nCol == cur.nCol) cur = x;   // 20261019 ZJH 找到就用它
+    if (bForce || !pText->hasFocus()) {   // 20261019 ZJH 正在打字不冲掉
+        const QSignalBlocker blk(pText);   // 20261019 ZJH 挡信号
+        pText->setText(cur.strText);   // 20261019 ZJH 文字
+    }
+    if (bForce || !pExpose->lineEdit()->hasFocus()) {   // 20261019 ZJH 正在手填不冲掉
+        const QSignalBlocker blk(pExpose);   // 20261019 ZJH 挡信号
+        const int nIdx = pExpose->findData(cur.strExpose);   // 20261019 ZJH 是不是下拉里的一项
+        if (nIdx >= 0) pExpose->setCurrentIndex(nIdx);   // 20261019 ZJH 是：选中它（空 =「不连」）
+        else pExpose->setEditText(cur.strExpose);   // 20261019 ZJH 不是（手填的）：显示原字
+    }
+}
+
 // 20261019 ZJH Q14d：按选定的重填视图清单（见头文件）
 void UiPropertyPanel::fillViewList(QListWidget* pList, const QStringList& lstSelected) {
     QStringList lstShown;   // 20261019 ZJH 列表此刻勾着的（按先后）
@@ -459,6 +624,9 @@ QVariant UiPropertyPanel::currentValue(const QString& strKey) const {
     if (strKey == QLatin1String("view:w")) return v.sz.width();   // 20261019 ZJH 工作区宽
     if (strKey == QLatin1String("view:h")) return v.sz.height();   // 20261019 ZJH 工作区高
     if (strKey == QLatin1String("view:bg")) return v.strBg;   // 20261019 ZJH 背景色
+    if (strKey == QLatin1String("view:bgImage")) return v.strBgImage;   // 20261019 ZJH Q14e：背景图
+    if (strKey == QLatin1String("view:bgX")) return v.ptBgOffset.x();   // 20261019 ZJH Q14e：背景图偏移 X
+    if (strKey == QLatin1String("view:bgY")) return v.ptBgOffset.y();   // 20261019 ZJH Q14e：背景图偏移 Y
     if (strKey.startsWith(QLatin1String("run:"))) {   // 20261019 ZJH 运行视图：按角色键
         Role r;   // 20261019 ZJH 角色
         if (roleFromKey(strKey.mid(4), &r)) return m_pSession->doc().runViewId(r);   // 20261019 ZJH 那个角色的运行视图编号
@@ -509,6 +677,16 @@ void UiPropertyPanel::writeBack(const QString& strKey, QWidget* pEd, bool bForce
         if (!bForce && pEdit->hasFocus()) return;   // 20261019 ZJH 正在打字：不冲掉
         const QSignalBlocker block(pEdit);   // 20261019 ZJH 挡信号
         pEdit->setText(v.toString());   // 20261019 ZJH 写回
+    } else if (auto* pDbl = qobject_cast<QDoubleSpinBox*>(pEd)) {   // 20261019 ZJH Q14e：小数
+        if (!bForce && pDbl->hasFocus()) return;   // 20261019 ZJH 正在打字：不冲掉
+        const QSignalBlocker block(pDbl);   // 20261019 ZJH 挡信号
+        pDbl->setValue(v.toDouble());   // 20261019 ZJH 写回
+    } else if (QLabel* pImg = pEd->findChild<QLabel*>(QStringLiteral("imagePath"))) {   // 20261019 ZJH Q14e：图片
+        const QString strRel = v.toString();   // 20261019 ZJH 相对路径
+        pImg->setText(strRel.isEmpty() ? tr("（没有）") : QFileInfo(strRel).fileName());   // 20261019 ZJH 只显示文件名
+        pImg->setToolTip(strRel);   // 20261019 ZJH 悬停看相对路径
+    } else if (pEd->findChild<QTableWidget*>(QStringLiteral("cellsGrid"))) {   // 20261019 ZJH Q14e：表格单元格
+        fillCellsEditor(pEd, strKey, bForce);   // 20261019 ZJH 行列与格子跟着属性
     } else if (QListWidget* pList = pEd->findChild<QListWidget*>(QStringLiteral("viewList"))) {   // 20261019 ZJH Q14d：视图清单
         fillViewList(pList, v.toStringList());   // 20261019 ZJH 按此刻的值重填（挡着信号）
     } else if (QLineEdit* pColor = pEd->findChild<QLineEdit*>(QStringLiteral("colorEdit"))) {
@@ -535,6 +713,12 @@ void UiPropertyPanel::apply(const QString& strKey, const QVariant& v) {
         bChanged = m_pSession->setViewSize(QSize(vw.sz.width(), v.toInt()));   // 20261019 ZJH 只改高
     } else if (strKey == QLatin1String("view:bg")) {
         bChanged = m_pSession->setViewBackground(v.toString(), &strWhy);   // 20261019 ZJH 背景色：格式不对拒并说怎么写，没变不说（原来在这里拿改之前的 vw 比，评审 A-I2）
+    } else if (strKey == QLatin1String("view:bgImage")) {   // 20261019 ZJH Q14e：背景图
+        bChanged = m_pSession->setViewBackgroundImage(v.toString());   // 20261019 ZJH 相对路径（空 = 去掉）
+    } else if (strKey == QLatin1String("view:bgX")) {   // 20261019 ZJH Q14e：偏移 X
+        bChanged = m_pSession->setViewBackgroundOffset(QPoint(v.toInt(), vw.ptBgOffset.y()));   // 20261019 ZJH 只改 X
+    } else if (strKey == QLatin1String("view:bgY")) {   // 20261019 ZJH Q14e：偏移 Y
+        bChanged = m_pSession->setViewBackgroundOffset(QPoint(vw.ptBgOffset.x(), v.toInt()));   // 20261019 ZJH 只改 Y
     } else if (strKey.startsWith(QLatin1String("run:"))) {
         Role r;   // 20261019 ZJH 角色
         if (roleFromKey(strKey.mid(4), &r)) bChanged = m_pSession->setRunView(r, v.toString(), &strWhy);   // 20261019 ZJH 改那个角色的运行视图（Q14d：不能访问的拒）

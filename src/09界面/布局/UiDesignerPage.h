@@ -39,6 +39,7 @@ struct UiDesignContext {
     QStringList lstStations;                      // 20261019 ZJH 本机工位（工位下拉、工位画面骨架的抬头）
     QHash<QString, QStringList> mapSources;       // 20261019 ZJH 工位 → 见过的结果键（结果键下拉）
     QVector<UiExposeEntry> vecExposes;            // 20261019 ZJH Q14c：本机工位的开放项（开放项下拉，组合根按 uiExposeEntriesOf 给）
+    QString strAssetPrefix;                       // 20261019 ZJH Q14e：方案资产前缀（选的图拷到 <recipes>/<前缀>/ui/；空 = assets）
     // 20261019 ZJH 存盘（路径在打开时已绑定：换型之后也写回打开时的方案旁边）。bFinal = 完成 / 关页那一次（组合根据此记一条日志）；
     // 返回空 = 存好，非空 = 存不到的原因（设计页在状态行与底栏说出来、不记成已存，下一次改动 / 收尾再试——评审 A-7）
     UiDocSaveFn fnSave;

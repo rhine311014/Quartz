@@ -3,6 +3,7 @@
 #include "UiCatalog.h"   // 20261019 ZJH 种类规格（单例、缺省尺寸、最小尺寸、属性规格、显示名）
 
 #include <QCoreApplication>     // 20261019 ZJH 提示文字的翻译（本类不是 QObject）
+#include <QDir>                 // 20261019 ZJH Q14e：背景图路径统一正斜杠
 
 #include <algorithm>   // 20261019 ZJH std::max / std::stable_partition
 
@@ -391,6 +392,8 @@ bool UiEditSession::setProp(const QString& strId, const QString& strKey, const Q
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子（快照之后才拿可写引用）
     UiView& vw = view();   // 20261019 ZJH 当前视图（可写）
     vw.vecWidgets[n].mapProps.insert(strKey, uiNormalizeProp(*pSpec, v));   // 20261019 ZJH 按规格收拾后写入
+    // 20261019 ZJH Q14e 评审 A-I4 / B-D8：跨键的收拾（表格单元格按行列丢出界的）——改行列 / 单元格之后整份再收拾一遍（各键收拾是幂等的）
+    vw.vecWidgets[n].mapProps = uiNormalizeProps(vw.vecWidgets[n].strKind, vw.vecWidgets[n].mapProps);
     return finishEdit(before);   // 20261019 ZJH 收拾后与原值一样：不留空步
 }
 
@@ -489,6 +492,21 @@ bool UiEditSession::setViewBackground(const QString& strColor, QString* pWhy) {
     }
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
     view().strBg = str;   // 20261019 ZJH 空 = 跟主题
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// 20261019 ZJH Q14e：改背景图（见头文件）
+bool UiEditSession::setViewBackgroundImage(const QString& strRelPath) {
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    view().strBgImage = QDir::fromNativeSeparators(strRelPath.trimmed());   // 20261019 ZJH 可写引用在快照之后拿（隐式共享）
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// 20261019 ZJH Q14e：改背景图偏移（见头文件）
+bool UiEditSession::setViewBackgroundOffset(const QPoint& pt) {
+    const QPoint ptNew(qBound(-kUiViewMaxW, pt.x(), kUiViewMaxW), qBound(-kUiViewMaxH, pt.y(), kUiViewMaxH));   // 20261019 ZJH 钳进 ±工作区上限（同读盘修复）
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    view().ptBgOffset = ptNew;   // 20261019 ZJH 可写引用在快照之后拿
     return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
 }
 

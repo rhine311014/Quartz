@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>   // 20261019 ZJH std::reverse（倒过来的先后也认出厂）
+#include <cmath>       // 20261019 ZJH Q14e：std::nan（小数属性收拾）
 
 using namespace quartz::ui;
 
@@ -92,7 +93,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 27);   // 20261019 ZJH Q14d 再加对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 30);   // 20261019 ZJH Q14e 再加表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -533,6 +534,111 @@ TEST_CASE("Q14d UiDoc review: hints for built-in panels in a view opened as a di
     CHECK(uiViewHints(h, QStringLiteral("view2")).isEmpty());   // 20261019 ZJH 自己的选项卡放自己：不展开、不算
     h.vecViews[0].vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(0, 100, 600, 400), mTab};
     CHECK(uiViewHints(h, QStringLiteral("view2")).size() == 1);   // 20261019 ZJH 别的视图的选项卡放它
+}
+
+TEST_CASE("Q14e UiCatalog: table, function plot and picture box specs; Real, Image and Cells props are normalized") {
+    const UiKindSpec* pTable = uiKindSpec(QStringLiteral("table"));
+    const UiKindSpec* pPlot = uiKindSpec(QStringLiteral("functionPlot"));
+    const UiKindSpec* pPic = uiKindSpec(QStringLiteral("pictureBox"));
+    REQUIRE(pTable);
+    REQUIRE(pPlot);
+    REQUIRE(pPic);
+    CHECK(pTable->eCategory == UiCategory::DataViz);
+    CHECK(pPlot->eCategory == UiCategory::DataViz);
+    CHECK(pPic->eCategory == UiCategory::Style);   // 20261019 ZJH 同 MERLIC：图片框是样式类
+    CHECK(pTable->szDefault == QSize(360, 100));
+    CHECK(pTable->szMin == QSize(60, 20));
+    CHECK(pPlot->szDefault == QSize(500, 250));
+    CHECK(pPlot->szMin == QSize(280, 180));
+    CHECK(pPic->szDefault == QSize(150, 150));
+    CHECK(pPic->szMin == QSize(1, 1));
+    CHECK(uiKindTitle(QStringLiteral("functionPlot")) == QStringLiteral("函数图"));
+    const QVariantMap mapT = uiDefaultProps(QStringLiteral("table"));
+    CHECK(mapT.value(QStringLiteral("rows")).toInt() == 2);
+    CHECK(mapT.value(QStringLiteral("cols")).toInt() == 3);
+    CHECK(mapT.value(QStringLiteral("decimals")).toInt() == 2);
+    CHECK(mapT.value(QStringLiteral("header")).toBool());
+    CHECK(mapT.value(QStringLiteral("align")).toString() == QStringLiteral("left"));
+    CHECK(mapT.value(QStringLiteral("orientation")).toString() == QStringLiteral("horizontal"));
+    CHECK(mapT.value(QStringLiteral("cells")).toList().isEmpty());
+    const QVariantMap mapP = uiDefaultProps(QStringLiteral("functionPlot"));
+    CHECK(mapP.value(QStringLiteral("source")).toString() == QStringLiteral("history"));
+    CHECK(mapP.value(QStringLiteral("count")).toInt() == 100);
+    CHECK(mapP.value(QStringLiteral("autoY")).toBool());
+    CHECK_FALSE(mapP.value(QStringLiteral("limits")).toBool());
+    CHECK(mapP.value(QStringLiteral("yMax")).toDouble() == 100.0);
+    CHECK(uiDefaultProps(QStringLiteral("pictureBox")).value(QStringLiteral("fit")).toString() == QStringLiteral("keep"));
+    // 20261019 ZJH Real：数才收、钳进范围、文字 / NaN 回缺省
+    const UiPropSpec* pYMin = uiPropSpec(QStringLiteral("functionPlot"), QStringLiteral("yMin"));
+    REQUIRE(pYMin);
+    CHECK(pYMin->eType == UiPropType::Real);
+    CHECK(uiNormalizeProp(*pYMin, 2.5).toDouble() == 2.5);
+    CHECK(uiNormalizeProp(*pYMin, 7).toDouble() == 7.0);
+    CHECK(uiNormalizeProp(*pYMin, 1e12).toDouble() == 1e9);
+    CHECK(uiNormalizeProp(*pYMin, QStringLiteral("3")).toDouble() == 0.0);
+    CHECK(uiNormalizeProp(*pYMin, std::nan("")).toDouble() == 0.0);
+    CHECK(uiNormalizeProp(*pYMin, QVariant(static_cast<qlonglong>(7))).toDouble() == 7.0);   // 20261019 ZJH JSON 读回的整数是 qlonglong
+    // 20261019 ZJH 评审 A-I5 / B-D1：函数图的标题——没有「/history」；有标题用标题、没有用第一条曲线
+    QVariantMap mapPlot = uiDefaultProps(QStringLiteral("functionPlot"));
+    CHECK(uiWidgetTitle(QStringLiteral("functionPlot"), mapPlot) == QStringLiteral("函数图"));
+    mapPlot.insert(QStringLiteral("curve1"), QStringLiteral("分数"));
+    CHECK(uiWidgetTitle(QStringLiteral("functionPlot"), mapPlot) == QStringLiteral("函数图 · 分数"));
+    mapPlot.insert(QStringLiteral("title"), QStringLiteral("趋势"));
+    CHECK(uiWidgetTitle(QStringLiteral("functionPlot"), mapPlot) == QStringLiteral("函数图 · 趋势"));
+    // 20261019 ZJH Image：字符串、去空白、正斜杠
+    const UiPropSpec* pImg = uiPropSpec(QStringLiteral("pictureBox"), QStringLiteral("image"));
+    REQUIRE(pImg);
+    CHECK(uiNormalizeProp(*pImg, QStringLiteral(" assets\\ui\\a.png ")).toString() == QStringLiteral("assets/ui/a.png"));
+    CHECK(uiNormalizeProp(*pImg, 5).toString().isEmpty());
+    // 20261019 ZJH Cells：按同一控件的行列丢出界的
+    QVariantMap m;
+    m.insert(QStringLiteral("rows"), 2);
+    m.insert(QStringLiteral("cols"), 2);
+    m.insert(QStringLiteral("cells"), QVariantList{QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 1}, {QStringLiteral("text"), QStringLiteral("a")}},
+                                                   QVariantMap{{QStringLiteral("r"), 3}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("出界")}}});
+    const QVariantMap mN = uiNormalizeProps(QStringLiteral("table"), m);
+    CHECK(mN.value(QStringLiteral("cells")).toList().size() == 1);
+    m.insert(QStringLiteral("cells"), QStringLiteral("不是列表"));
+    CHECK(uiNormalizeProps(QStringLiteral("table"), m).value(QStringLiteral("cells")).toList().isEmpty());
+    m.insert(QStringLiteral("rows"), 99);   // 20261019 ZJH 行数钳到 50
+    CHECK(uiNormalizeProps(QStringLiteral("table"), m).value(QStringLiteral("rows")).toInt() == 50);
+}
+
+TEST_CASE("Q14e UiDoc: the view background image and offset round-trip, are omitted when unset, and the offset is clamped on load") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    CHECK(doc.toJson().value(QStringLiteral("views")).toArray().at(0).toObject().contains(QStringLiteral("backgroundImage")) == false);   // 20261019 ZJH 没设不写
+    doc.vecViews[0].strBgImage = QStringLiteral("assets/ui/abc.png");
+    doc.vecViews[0].ptBgOffset = QPoint(10, -20);
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(doc.toJson(), &strErr);
+    CHECK(strErr.isEmpty());
+    CHECK(back == doc);
+    CHECK(back.vecViews[0].strBgImage == QStringLiteral("assets/ui/abc.png"));
+    CHECK(back.vecViews[0].ptBgOffset == QPoint(10, -20));
+    UiDoc zero = doc;   // 20261019 ZJH 评审 B-G20：偏移 (0, 0) 不写；反斜杠统一；负的超界钳
+    zero.vecViews[0].ptBgOffset = QPoint(0, 0);
+    CHECK_FALSE(zero.toJson().value(QStringLiteral("views")).toArray().at(0).toObject().contains(QStringLiteral("backgroundX")));
+    QJsonObject jsSlash = doc.toJson();
+    QJsonArray arrS = jsSlash.value(QStringLiteral("views")).toArray();
+    QJsonObject ovS = arrS.at(0).toObject();
+    ovS.insert(QStringLiteral("backgroundImage"), QStringLiteral(" assets\\ui\\b.png "));
+    ovS.insert(QStringLiteral("backgroundY"), -999999);
+    arrS[0] = ovS;
+    jsSlash.insert(QStringLiteral("views"), arrS);
+    const UiDoc slash = UiDoc::fromJson(jsSlash, &strErr);
+    CHECK(slash.vecViews[0].strBgImage == QStringLiteral("assets/ui/b.png"));
+    CHECK(slash.vecViews[0].ptBgOffset.y() == -kUiViewMaxH);
+    UiDoc moved = doc;
+    moved.vecViews[0].ptBgOffset = QPoint(999999, 0);
+    const UiDoc fixed = UiDoc::fromJson(moved.toJson(), &strErr);
+    CHECK(fixed.vecViews[0].ptBgOffset.x() == kUiViewMaxW);
+    CHECK(strErr.contains(QStringLiteral("背景图偏移")));
+    UiDoc other = doc;
+    other.vecViews[0].strBgImage = QStringLiteral("assets/ui/x.png");
+    CHECK_FALSE(other == doc);   // 20261019 ZJH 背景图也是内容（撤销判没变用它）
+    other = doc;
+    other.vecViews[0].ptBgOffset = QPoint(0, 0);
+    CHECK_FALSE(other == doc);
 }
 
 TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)") {

@@ -12,6 +12,7 @@
 #include "UiGeometry.h"   // 20261019 ZJH UiHandle
 
 #include <QHash>
+#include <QPixmap>   // 20261019 ZJH Q14e：背景图
 #include <QPoint>
 #include <QPointer>
 #include <QRect>
@@ -44,6 +45,7 @@ public:
     QRect toScreen(const QRect& rcDesign) const;   // 20261019 ZJH 设计矩形 → 本部件像素（按边映射）
     QPoint toDesign(const QPoint& ptScreen) const;   // 20261019 ZJH 本部件像素 → 设计坐标
     QRect workspaceRect() const;   // 20261019 ZJH 工作区在本部件里的矩形
+    QRectF backgroundImageRect() const;   // 20261019 ZJH Q14e 变异 V01：背景图此刻画在哪（按原尺寸贴在偏移处 × 缩放；没读到图是空——图在画的时候读）
 
     // 20261019 ZJH 编号 → 预览部件（用例核预览的几何与种类）
     QWidget* previewOf(const QString& strWidgetId) const { return m_mapPreviews.value(strWidgetId); }
@@ -83,6 +85,8 @@ private:
 
     UiEditSession*            m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有，设计页持有）
     QStringList               m_lstStations;   // 20261019 ZJH 方案里的本机工位
+    QString                   m_strBgPath;     // 20261019 ZJH Q14e：读进来的背景图路径（同一个不重读）
+    QPixmap                   m_pixBg;         // 20261019 ZJH Q14e：背景图
     double                    m_dScale = 1.0;   // 20261019 ZJH 设计像素 → 本部件像素
     QPoint                    m_ptOrigin;       // 20261019 ZJH 工作区左上角在本部件里的位置
     QHash<QString, QWidget*>  m_mapPreviews;    // 20261019 ZJH 编号 → 预览部件

@@ -62,6 +62,8 @@ struct UiView {
     QString strName;                // 20261019 ZJH 页签上的名字（用户起的，是数据、不翻译）
     QSize   sz{kUiDefaultViewW, kUiDefaultViewH};   // 20261019 ZJH 工作区尺寸（设计像素）
     QString strBg;                  // 20261019 ZJH 背景色 "#rrggbb"；空 = 跟主题
+    QString strBgImage;             // 20261019 ZJH Q14e（R7）：背景图（相对 recipes 根的路径；空 = 没有）
+    QPoint  ptBgOffset;             // 20261019 ZJH Q14e（R7）：背景图偏移（设计像素，背景图按原尺寸贴在这里）
     QVector<UiWidget> vecWidgets;   // 20261019 ZJH 先后 = Z 顺序（后面的在上，R2）
     // 20261019 ZJH Q14d（R1）：按 Role 下标（操作员 / 工程师 / 管理员）的访问权限；缺省都是读写
     std::array<UiAccess, 3> arrAccess{UiAccess::Write, UiAccess::Write, UiAccess::Write};

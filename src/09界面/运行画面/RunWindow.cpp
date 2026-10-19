@@ -31,6 +31,9 @@
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
+#include "DataVizWidgets.h"  // 20261019 ZJH Q14e：表格 / 函数图 / 图片框 / 视图背景层
+#include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
+#include <cmath>             // 20261019 ZJH Q14e：std::nan（曲线断线）
 #include <QScreen>           // 20261019 ZJH Q14d：对话框按屏幕可用区域缩
 #include "ExposePageRows.h"  // 20261019 ZJH Q14c：exposedValueNote（结果值的标志说明，同配方参数和结果页）
 #include <QScopedValueRollback>   // 20261019 ZJH Q14c 评审 A-1：写开放参数防重入
@@ -297,6 +300,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261019 ZJH Q14a（设计 R13）：生产态不再往网格里摆——按运行视图的设计矩形逐个 setGeometry，中央区改尺寸时它重算。
     // 调机态照旧用上面这张网格（固定排法）；两态共用同一个宿主，部件不换父
     m_pFreePlacer = new FreePlacer(m_pPanelHost);
+    // 20261019 ZJH Q14e（R3）：趋势图合并重画——全速记录每件都来（线速可到几十件 / 秒），画只按 100 ms 一次（单发，来件时没排着才排）
+    m_pTrendTimer = new QTimer(this);
+    m_pTrendTimer->setSingleShot(true);   // 20261019 ZJH 单发
+    m_pTrendTimer->setInterval(100);   // 20261019 ZJH 100 ms
+    connect(m_pTrendTimer, &QTimer::timeout, this, &RunWindow::refreshTrendPlots);   // 20261019 ZJH 到点重画
     // 20261011 ZJH Q3-T5：装配看板与模板状态两块内建面板（摆不摆、摆哪按布局）。认 m_pPanelHost 作父、先藏起——漏了会浮在窗口左上角
     m_pAsmDashboard = new AsmDashboard(m_pPanelHost);
     m_pAsmDashboard->hide();
@@ -604,6 +612,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 留着就是一堆点了没反应的行；更糟的是同名不同义的工位会拿旧记录去画新流程的画面
     m_mapLatest.clear();
     m_mapCounter.clear();
+    m_trends.clear();   // 20261019 ZJH Q14e：趋势缓存也属于旧方案（登记留着：摆面板时按新方案重登）
     // 20260925 ZJH P3 复查 R8：图集统计、产线实测快照、总表的撤回记录都属于旧配方——同名工位同名节点照样对得上，
     // 不清的话总表拿别的产品的实测给新配方定限、「撤回本页改动」把旧配方的原值写进新配方
     m_mapImageSetStats.clear();
@@ -1710,6 +1719,7 @@ void RunWindow::applyPanels() {
 
     if (AppMode::instance().mode() == AppMode::Mode::Setup) {
         closeViewDialogs(false);   // 20261019 ZJH Q14d：进调机态——生产态开着的对话框全关（显示的是生产画面）
+        applyViewBackdrop(m_pPanelHost, nullptr);   // 20261019 ZJH Q14e（R7）：调机态不画视图背景（同一个宿主摆网格）
         // 20260914 ZJH 调机态用**固定**排法，不吃用户那份布局（设计裁定）：
         // 「界面编辑」要定制的是**操作员那一屏**——工程师在调机态走的是五步固定流程，
         // 把导航条也做成可拖的只会让"第 ① 步在哪"这件事因机而异，那正好砸掉 D1「永远知道在哪」的前提
@@ -1810,14 +1820,17 @@ void RunWindow::applyPanels() {
         vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 要摆的部件与它的设计矩形
     }
     m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
+    applyViewBackdrop(m_pPanelHost, &view);   // 20261019 ZJH Q14e（R7）：运行视图的背景色与背景图（最底下一层）
     refreshTabPages();   // 20261019 ZJH Q14d（R6 / R9）：选项卡视图按此刻的角色交页、页里摆控件
     closeViewDialogs(true);   // 20261019 ZJH Q14d（R9）：换了角色——新角色不能访问的对话框关掉
     m_mapPatrolBlock.clear();   // 20261019 ZJH Q14b 评审 A-S1：回生产态（调机里可能改了触发方式 / 相机）——巡不巡得了重算
     // 20261019 ZJH Q14c：开放项重新找——回生产态（调机里可能改了开放项、锁定、节点）、换型、换文档都经过这里（评审 B-G5：只留这一处清，另两处冗余删了）
     m_mapExposeBinding.clear();
+    registerTrends();   // 20261019 ZJH Q14e（R5）：按此刻的函数图重登趋势缓存（开放项刚重新找过）
     // 20261019 ZJH 上屏的实例补喂各工位最近一件（藏着时不喂，见 feedBound——评审 A-M12；新建的实例也靠这一下拿到最近一件）
     for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
     refreshLineWidgets();   // 20261019 ZJH Q14b（设计 R8）：新建 / 换上屏的系统控件与动态按钮先按此刻的产线状态配一次
+    refreshTrendPlots();   // 20261019 ZJH Q14e：趋势图按缓存画一次（换上屏的不等下一件）
 }
 
 void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed) {
@@ -1956,11 +1969,27 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
             // 20261019 ZJH 评审 A-I1：切页——那一页藏着时单工位画面没喂（feedBound 跳过藏着的），切到时补喂最近一件
             connect(pTab, &TabViewWidget::currentPageChanged, this, [this, strKey](const QString& strPage) {
                 feedLatestUnder(QStringLiteral("tab:") + strKey + QLatin1Char('|') + strPage + QLatin1Char('/'));   // 20261019 ZJH 那一页的实例键开头
+                refreshTrendPlots();   // 20261019 ZJH Q14e 评审 A-I3：那一页的「最近 N 件」藏着时没画，切到时按缓存画（停线时也看得到历史）
             });
         } else {   // 20261019 ZJH 页里的选项卡视图不展开（只一层，R6）
             pTab->setToolTip(tr("选项卡页里的选项卡视图不展开（只一层）"));   // 20261019 ZJH 悬停说为什么是空的
         }
         w = pTab;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("table")) {   // 20261019 ZJH Q14e（R2）：表格
+        auto* pTable = new TableWidget(pHost);   // 20261019 ZJH 表格
+        pTable->configure(wd.mapProps);   // 20261019 ZJH 行列、单元格、样式（值在喂 / 刷时现算）
+        w = pTable;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("functionPlot")) {   // 20261019 ZJH Q14e（R3）：函数图
+        auto* pPlot = new FunctionPlotWidget(pHost);   // 20261019 ZJH 函数图
+        pPlot->configure(wd.mapProps);   // 20261019 ZJH 曲线、来源、量程、边界、标签
+        w = pPlot;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("pictureBox")) {   // 20261019 ZJH Q14e（R6）：图片框
+        auto* pPic = new PictureBoxWidget(pHost);   // 20261019 ZJH 图片框
+        pPic->configure(wd.mapProps, foundation::Paths::recipes());   // 20261019 ZJH 图（相对 recipes 根）、缩放方式
+        w = pPic;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
     w->hide();
@@ -1974,6 +2003,11 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v, const 
     const QString strTabHead = QStringLiteral("tab:") + strHead;   // 20261019 ZJH Q14d：那个宿主里选项卡页的实例键开头
     for (auto it = m_mapBound.constBegin(); it != m_mapBound.constEnd(); ++it) {
         if (!strHead.isEmpty() && !it.key().startsWith(strHead) && !it.key().startsWith(strTabHead)) continue;   // 20261019 ZJH Q14d 评审 A-I1：只喂指定宿主里的（不白渲主窗口的 HALCON 画面）
+        if (auto* pTable = qobject_cast<TableWidget*>(it.value())) { refreshTable(pTable); continue; }   // 20261019 ZJH Q14e：表格按各格连的项现算（没变不重画）
+        if (auto* pPlot = qobject_cast<FunctionPlotWidget*>(it.value())) {   // 20261019 ZJH Q14e：函数图
+            if (pPlot->source() == FunctionPlotWidget::Source::Values) refreshPlotValues(pPlot);   // 20261019 ZJH 「本件的多个值」随最近一件（「最近 N 件」走全速记录与合并重画）
+            continue;   // 20261019 ZJH 下一个
+        }
         if (auto* pNum = qobject_cast<NumericPanel*>(it.value())) { pNum->feed(v); continue; }
         if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) {   // 20261019 ZJH 正常 / 异常灯
             if (pInd->exposeName().isEmpty()) { pInd->feed(v); continue; }   // 20261019 ZJH 没连开放项：按工位 / 结果键（原样）
@@ -1997,6 +2031,138 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v, const 
             pTile->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
         }
     }
+}
+
+// 20261019 ZJH Q14e：一格连的开放项此刻的字与悬停（见头文件）
+UiTableCellValue RunWindow::tableCellValue(const QString& strExpose, int nDecimals) {
+    UiTableCellValue out;   // 20261019 ZJH 结果（字空 = 没有有效值）
+    const ExposeBinding b = exposeBindingFor(strExpose);   // 20261019 ZJH 连到的项（缓存）
+    const bool bParam = b.bFound && b.item.eKind == vision::ExposeKind::Param;   // 20261019 ZJH 是参数
+    // 20261019 ZJH 评审 A-I1 / B-D2：参数的 strBlock 只说「改不了」（锁定 / 从机 / 没规格）——看照样看（同 Q14c 标签）；结果的 strBlock 才是到不了（从机工位）
+    if (!b.bFound || (!bParam && !b.strBlock.isEmpty())) {   // 20261019 ZJH 找不到 / 结果到不了
+        out.strTip = b.strBlock.isEmpty() ? tr("找不到开放项「%1」").arg(strExpose) : b.strBlock;   // 20261019 ZJH 说原因
+        return out;   // 20261019 ZJH 没有值
+    }
+    if (bParam) {   // 20261019 ZJH 参数：方案里的值
+        const QVariant v = exposeParamValue(m_solution, b);   // 20261019 ZJH 方案值（没写取缺省）
+        if (v.isValid()) out.lstTexts << exposeParamText(b, v, nDecimals);   // 20261019 ZJH 评审 A-I1 / B-D3：选项型显示选项文字、带单位（同标签）
+        out.strTip = tr("开放参数「%1」（%2 · %3）").arg(b.item.strName, b.item.strStation, b.item.strNode);   // 20261019 ZJH 来源
+        return out;   // 20261019 ZJH 交回
+    }
+    const auto it = m_mapLatest.constFind(b.item.strStation);   // 20261019 ZJH 这个工位最近一件
+    const RecordView* pRec = it != m_mapLatest.constEnd() ? &it.value() : nullptr;   // 20261019 ZJH 没跑过：空
+    const vision::ExposedValue* pV = pRec ? exposedValueOf(pRec->vecExposed, b) : nullptr;   // 20261019 ZJH 这一件里的那一项（按节点 + 键认）
+    const bool bMulti = pV && exposedValuesUsable(*pV);   // 20261019 ZJH 评审 A-I6：多值整串能用（首值转不了也算：转不了的那个显示「—」）
+    if (pV && (bMulti || exposedValueUsable(*pV))) {   // 20261019 ZJH 有有效值
+        if (!bMulti) out.lstTexts << exposeDisplayText(pV->value, b.item.eType, nDecimals, QString());   // 20261019 ZJH 一个值
+        else for (const QVariant& x : pV->lstValues) out.lstTexts << (x.isValid() ? exposeDisplayText(x, b.item.eType, nDecimals, QString()) : QStringLiteral("—"));   // 20261019 ZJH 多值：每个（转不了的「—」，符号）
+        out.strTip = tr("开放结果「%1」（%2 · %3）").arg(b.item.strName, b.item.strStation, b.item.strNode);   // 20261019 ZJH 来源
+    } else if (pV) {
+        out.strTip = tr("「%1」这一件没有有效值：%2").arg(b.item.strName, exposedValueNote(pV->nFlags));   // 20261019 ZJH 有这一项但无效
+    } else if (pRec) {
+        out.strTip = tr("「%1」这一件没有算（节点没跑到）").arg(b.item.strName);   // 20261019 ZJH 这一件里没有这一项
+    } else {
+        out.strTip = tr("「%1」还没有结果：工位「%2」还没跑过").arg(b.item.strName, b.item.strStation);   // 20261019 ZJH 这个工位还没有记录
+    }
+    return out;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14e：表格每格现算（见头文件）
+void RunWindow::refreshTable(TableWidget* pTable) {
+    QHash<QPair<int, int>, UiTableCellValue> hashValues;   // 20261019 ZJH 连了开放项的格子 → 值
+    for (const UiTableCell& c : pTable->cells()) {   // 20261019 ZJH 每个格子
+        if (!c.strExpose.isEmpty()) hashValues.insert(qMakePair(c.nRow, c.nCol), tableCellValue(c.strExpose, pTable->decimals()));   // 20261019 ZJH 连了：现算
+    }
+    pTable->setShown(uiTableFill(pTable->rows(), pTable->cols(), pTable->vertical(), pTable->cells(), hashValues));   // 20261019 ZJH 纯函数排好交给控件（没变不重画）
+}
+
+// 20261019 ZJH Q14e：函数图「本件的多个值」（见头文件）
+void RunWindow::refreshPlotValues(FunctionPlotWidget* pPlot) {
+    QVector<QVector<double>> vecCurves(FunctionPlotWidget::kMaxCurves);   // 20261019 ZJH 4 条曲线
+    QStringList lstNotes;   // 20261019 ZJH 评审 B-D7：画不了的曲线说原因（悬停）
+    for (int i = 0; i < FunctionPlotWidget::kMaxCurves; ++i) {   // 20261019 ZJH 每条
+        const QString strName = pPlot->curveExposes().at(i);   // 20261019 ZJH 连的开放项
+        if (strName.isEmpty()) continue;   // 20261019 ZJH 没连
+        const ExposeBinding b = exposeBindingFor(strName);   // 20261019 ZJH 连到的项
+        const QString strWhy = plotCurveBlock(b, strName);   // 20261019 ZJH 连不了的原因（找不到 / 到不了 / 不是数值结果）
+        if (!strWhy.isEmpty()) { lstNotes << tr("曲线 %1：%2").arg(i + 1).arg(strWhy); continue; }   // 20261019 ZJH 画不了：说
+        const auto it = m_mapLatest.constFind(b.item.strStation);   // 20261019 ZJH 这个工位最近一件
+        if (it == m_mapLatest.constEnd()) continue;   // 20261019 ZJH 没跑过
+        const vision::ExposedValue* pV = exposedValueOf(it.value().vecExposed, b);   // 20261019 ZJH 这一件里的那一项
+        if (pV && exposedValuesUsable(*pV)) {   // 20261019 ZJH 评审 A-I6：多值整串（首值转不了也算）
+            for (const QVariant& x : pV->lstValues) vecCurves[i] << (x.isValid() ? x.toDouble() : std::nan(""));   // 20261019 ZJH 每个（转不了的断线）
+        } else if (pV && exposedValueUsable(*pV)) {   // 20261019 ZJH 一个值：一个点
+            vecCurves[i] << pV->value.toDouble();   // 20261019 ZJH 一个点
+        }
+    }
+    pPlot->setSeries(vecCurves);   // 20261019 ZJH 交（没变不重画）
+    pPlot->setNote(lstNotes.join(QLatin1Char('\n')));   // 20261019 ZJH 悬停（没有原因清空）
+}
+
+// 20261019 ZJH Q14e 评审 B-D7：函数图一条曲线连不了的原因（与设计页下拉同一个判据；空 = 能画）
+QString RunWindow::plotCurveBlock(const ExposeBinding& b, const QString& strName) {
+    if (!b.bFound) return b.strBlock.isEmpty() ? tr("找不到开放项「%1」").arg(strName) : b.strBlock;   // 20261019 ZJH 找不到
+    if (!b.strBlock.isEmpty()) return b.strBlock;   // 20261019 ZJH 到不了（从机工位的结果）
+    if (!exposeFitsKind(QStringLiteral("functionPlot"), exposeEntryOf(b))) return tr("「%1」不是数值结果：函数图画不了").arg(b.item.strName);   // 20261019 ZJH 参数 / 文字结果
+    return QString();   // 20261019 ZJH 能画
+}
+
+// 20261019 ZJH Q14e：趋势图按缓存重画（见头文件）
+void RunWindow::refreshTrendPlots() {
+    for (QWidget* w : std::as_const(m_mapBound)) {   // 20261019 ZJH 每个实例
+        auto* pPlot = qobject_cast<FunctionPlotWidget*>(w);   // 20261019 ZJH 函数图
+        if (!pPlot || pPlot->source() != FunctionPlotWidget::Source::History || !pPlot->isVisible()) continue;   // 20261019 ZJH 只画看得见的「最近 N 件」
+        QVector<QVector<double>> vecCurves(FunctionPlotWidget::kMaxCurves);   // 20261019 ZJH 4 条曲线
+        QStringList lstNotes;   // 20261019 ZJH 画不了的曲线说原因
+        for (int i = 0; i < FunctionPlotWidget::kMaxCurves; ++i) {   // 20261019 ZJH 每条
+            const QString strName = pPlot->curveExposes().at(i);   // 20261019 ZJH 连的开放项
+            if (strName.isEmpty()) continue;   // 20261019 ZJH 没连
+            const ExposeBinding b = exposeBindingFor(strName);   // 20261019 ZJH 连到的项
+            const QString strWhy = plotCurveBlock(b, strName);   // 20261019 ZJH 评审 B-D7：连不了的原因（与「本件的多个值」同一个判据）
+            if (!strWhy.isEmpty()) { lstNotes << tr("曲线 %1：%2").arg(i + 1).arg(strWhy); continue; }   // 20261019 ZJH 画不了：说
+            const QVector<TrendPoint> vecPts = m_trends.series(b.item.strStation, b.item.strNode, b.item.strRef);   // 20261019 ZJH 缓存里的序列
+            const int nFrom = std::max(0, static_cast<int>(vecPts.size()) - pPlot->count());   // 20261019 ZJH 只取这张图的 N 件（同一项别的图可能要得多）
+            for (int k = nFrom; k < vecPts.size(); ++k) vecCurves[i] << (vecPts.at(k).bValid ? vecPts.at(k).dValue : std::nan(""));   // 20261019 ZJH 无效 = 断线
+        }
+        pPlot->setSeries(vecCurves);   // 20261019 ZJH 交（没变不重画）
+        pPlot->setNote(lstNotes.join(QLatin1Char('\n')));   // 20261019 ZJH 悬停
+    }
+}
+
+// 20261019 ZJH Q14e：登记要记的项（见头文件）
+void RunWindow::registerTrends() {
+    QVector<TrendReg> vecRegs;   // 20261019 ZJH 登记
+    for (QWidget* w : std::as_const(m_mapBound)) {   // 20261019 ZJH 每个实例（藏着的也登：换上屏时已经有数据）
+        auto* pPlot = qobject_cast<FunctionPlotWidget*>(w);   // 20261019 ZJH 函数图
+        if (!pPlot || pPlot->source() != FunctionPlotWidget::Source::History) continue;   // 20261019 ZJH 只有「最近 N 件」要记
+        for (const QString& strName : pPlot->curveExposes()) {   // 20261019 ZJH 每条曲线
+            if (strName.isEmpty()) continue;   // 20261019 ZJH 没连
+            const ExposeBinding b = exposeBindingFor(strName);   // 20261019 ZJH 连到的项
+            if (!plotCurveBlock(b, strName).isEmpty()) continue;   // 20261019 ZJH 找不到 / 到不了 / 不是数值结果：不记（评审 B-D7：与画同一个判据）
+            vecRegs << TrendReg{b.item.strStation, b.item.strNode, b.item.strRef, pPlot->count()};   // 20261019 ZJH 记它（同一项取最大 N）
+        }
+    }
+    m_trends.setRegistrations(vecRegs);   // 20261019 ZJH 换登记（不再登记的丢）
+}
+
+// 20261019 ZJH Q14e：每件记录记进趋势缓存（见头文件）
+void RunWindow::noteTrendRecord(const quartz::ui::RecordView& v) {
+    if (v.strStation.isEmpty() || v.vecExposed.isEmpty()) return;   // 20261019 ZJH 没有开放值：不记
+    // 20261019 ZJH 评审 A：件号取运行序号（显示出口缺省清掉帧、在途超限也不带帧，帧里的件号几乎总是 0）；只记值不囤记录
+    const quint64 nPartNo = v.pFrame ? v.pFrame->nPartNo : v.nRunSeq;
+    const bool bRecorded = m_trends.record(v.strStation, nPartNo, v.vecExposed);   // 20261019 ZJH 只记登记了的项（这个工位一项都没登记：没记）
+    if (bRecorded && !m_pTrendTimer->isActive()) m_pTrendTimer->start();   // 20261019 ZJH 记了才排一次合并重画（排着就不重排：连续来件也按 100 ms 画）
+}
+
+// 20261019 ZJH Q14e：宿主底下的视图背景层（见头文件）
+void RunWindow::applyViewBackdrop(QWidget* pHost, const UiView* pView) {
+    auto* pBack = pHost->findChild<ViewBackdrop*>(QString(), Qt::FindDirectChildrenOnly);   // 20261019 ZJH 这个宿主的背景层（没有就建）
+    if (!pView) {   // 20261019 ZJH 藏起（调机态）
+        if (pBack) pBack->hide();   // 20261019 ZJH 有才藏
+        return;   // 20261019 ZJH 完
+    }
+    if (!pBack) pBack = new ViewBackdrop(pHost);   // 20261019 ZJH 第一次：建（铺满、最底下）
+    pBack->setBackground(pView->strBg, uiImagePath(pView->strBgImage, foundation::Paths::recipes()), pView->ptBgOffset, pView->sz);   // 20261019 ZJH 颜色、图、偏移、视图尺寸（都没有时自己藏起）
 }
 
 // 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂一个宿主里的实例（见头文件）
@@ -2027,6 +2193,7 @@ void RunWindow::placeViewInto(const QString& strPrefix, const UiView& view, Free
         if (pW) vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 建得出来才摆
     }
     pPlacer->place(vecItems, view.sz);   // 20261019 ZJH 按宿主尺寸映射、显示、按先后 raise
+    applyViewBackdrop(pHost, &view);   // 20261019 ZJH Q14e（R7）：这个视图的背景色与背景图（选项卡页、对话框各一层）
 }
 
 // 20261019 ZJH Q14d：各选项卡视图交页、摆页里的控件（见头文件）
@@ -2128,14 +2295,16 @@ void RunWindow::openViewDialog(const QString& strViewId, bool bModal, const QStr
     connect(pDlg, &QDialog::finished, this, [this, strViewId, pDlg] {   // 20261019 ZJH 关了：不再算开着（再点就开新的）
         if (m_mapDialogs.value(strViewId) == pDlg) m_mapDialogs.remove(strViewId);   // 20261019 ZJH 是这一个才摘
     });
-    connect(pDlg, &QObject::destroyed, this, [this, strPrefix] { dropInstances(strPrefix); });   // 20261019 ZJH 删了：摘掉它里面的实例（部件已跟着窗口删；嵌套的子对话框各自摘自己的）
+    connect(pDlg, &QObject::destroyed, this, [this, strPrefix] { dropInstances(strPrefix); registerTrends(); });   // 20261019 ZJH 删了：摘掉它里面的实例（部件已跟着窗口删；嵌套的子对话框各自摘自己的）
     auto* pPlacer = new FreePlacer(pDlg->host());   // 20261019 ZJH 以宿主为父的摆放器（窗口改尺寸时按比例重算）
     placeViewInto(strPrefix, *pView, pPlacer, pDlg->host());   // 20261019 ZJH 摆控件（内建面板跳过，R7）
     refreshTabPages();   // 20261019 ZJH 对话框里的选项卡视图交页
+    registerTrends();   // 20261019 ZJH Q14e：对话框里的函数图也登记趋势
     refreshLineWidgets();   // 20261019 ZJH 系统控件、按钮、开放项控件、对话框按钮的状态
     pDlg->show();   // 20261019 ZJH 显示（模态靠窗口模态性，不开嵌套事件循环）
     // 20261019 ZJH 评审 A-I1：显示之后才喂——藏着的单工位画面 feedBound 跳过；只喂这个对话框里的（主窗口的画面不白渲一遍）
     feedLatestUnder(strPrefix + QLatin1Char('|'));
+    refreshTrendPlots();   // 20261019 ZJH Q14e：对话框里的趋势图按缓存画一次
 }
 
 // 20261019 ZJH Q14d：关对话框（见头文件）
@@ -2273,6 +2442,7 @@ void RunWindow::refreshExposeWidgets() {
         const bool bRo = readOnlyKey(itW.key());   // 20261019 ZJH Q14d：它所在的视图对当前角色只读
         const bool bMayHere = bMay && !bRo;   // 20261019 ZJH 只读视图里不能改
         const QString strWhyHere = bRo ? strRoTip : strCtlWhy;   // 20261019 ZJH 说只读（压过受控的原因：先说改了也没用的）
+        if (auto* pTable = qobject_cast<TableWidget*>(w)) { refreshTable(pTable); continue; }   // 20261019 ZJH Q14e：表格里的参数值跟着方案值（结果照旧是最近一件）
         // 20261019 ZJH 三种参数控件：按种类算状态（纯函数 exposeParamStateOf，用例直接核）
         if (auto* pSpin = qobject_cast<ParamSpinWidget*>(w)) {   // 20261019 ZJH 数字调整框
             const ExposeBinding b = exposeBindingFor(pSpin->exposeName());   // 20261019 ZJH 连到的项
@@ -3251,6 +3421,8 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 20261019 ZJH Q14c 评审 A-6：流程整段替换（生产态里节点设置窗「一键应用草稿」也走这里）——节点可能改了名，开放项重新找、当场刷
     m_mapExposeBinding.clear();   // 20261019 ZJH 清缓存
     refreshExposeWidgets();       // 20261019 ZJH 当场刷
+    registerTrends();             // 20261019 ZJH Q14e 评审 A-I2：节点改名 / 开放项挪了节点——趋势按新的节点 + 引用重登（不然静默停更）
+    refreshTrendPlots();          // 20261019 ZJH 当场画
     // 20260907 ZJH 按新 flow 重播种左栏节点表：用 Flow::topoOrder 而不是像构造函数/onStationSelected 那样直接
     // 按 flow.nodes 的存储顺序取——那两处读的是"从 JSON 载入、从未被改过"的方案，存储顺序本就是拓扑序；这里的
     // flow 刚被编辑器的草稿整段替换过，画布上拖节点/连线不保证 nodes 数组的物理顺序等于执行顺序，topoOrder 是

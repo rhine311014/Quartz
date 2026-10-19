@@ -273,6 +273,11 @@ add_library(quartz_ui STATIC
     # 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
     运行画面/ViewWidgets.h
     运行画面/ViewWidgets.cpp
+    # 20261019 ZJH Q14e：数据可视化的纯逻辑（趋势缓存、表格填格、量程、拷图）与控件（表格、函数图、图片框、视图背景层）
+    运行画面/DataVizModel.h
+    运行画面/DataVizModel.cpp
+    运行画面/DataVizWidgets.h
+    运行画面/DataVizWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

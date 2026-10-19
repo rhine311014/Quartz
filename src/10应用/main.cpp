@@ -635,6 +635,8 @@ int main(int argc, char* argv[]) {
                      window.spcStore(), &quartz::ui::SpcStore::onRecord);
     // 20261011 ZJH Q3-T5：模板节点的连续定位失败也接**桥**（每件都到；节流器每工位只留最新一条，漏一件计数就错）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &window, &quartz::ui::RunWindow::noteTemplateRecord);
+    // 20261019 ZJH Q14e（设计 R3 / R5）：函数图「最近 N 件」也接**桥**（每件都到；节流器每工位只留最新一条会漏件）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &window, &quartz::ui::RunWindow::noteTrendRecord);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::FlowEditController::onFlushed);
     // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进
@@ -2636,6 +2638,7 @@ int main(int argc, char* argv[]) {
         }
         // 20261019 ZJH Q14c（设计 R8、取舍 T3-i）：开放项下拉——从机工位的不列（参数改了不下发、结果到不了本机；手填照样认、运行时悬停说原因）
         ctx.vecExposes = quartz::ui::uiExposeEntriesOf(solution, registry);
+        ctx.strAssetPrefix = quartz::vision::assetPrefixOf(solution);   // 20261019 ZJH Q14e（R6）：选的图拷到这份方案的资产目录
         // 20261019 ZJH 存盘路径在打开这一刻定下（R7）：换型之后设计页的最后一次存盘仍写回打开时那份方案旁边，不会写进换上来的方案。
         // 20260914 ZJH 立刻落盘：现场拖完就该记住；20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置。
         // 20261019 ZJH 评审 A-7：有方案文件的存不到就说出来（设计页不记成已存、下次再试），不再改存全局设置（全局那份会被别的方案读走）

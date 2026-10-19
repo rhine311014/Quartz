@@ -110,7 +110,8 @@ UiWidget* UiView::find(const QString& strWidgetId) {
 // 20261019 ZJH 视图逐字段相等
 bool UiView::operator==(const UiView& o) const {
     return strId == o.strId && strName == o.strName && sz == o.sz && strBg == o.strBg && vecWidgets == o.vecWidgets   // 20261019 ZJH 逐字段（控件按先后比：Z 顺序也是内容）
-        && arrAccess == o.arrAccess;   // 20261019 ZJH Q14d：访问权限也是内容
+        && arrAccess == o.arrAccess   // 20261019 ZJH Q14d：访问权限也是内容
+        && strBgImage == o.strBgImage && ptBgOffset == o.ptBgOffset;   // 20261019 ZJH Q14e：背景图与偏移
 }
 
 // 20261019 ZJH Q14d：某角色对这个视图的访问权限
@@ -203,6 +204,12 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
         v.strBg.clear();   // 20261019 ZJH 清空 = 跟主题
     }
     v.strBg = v.strBg.trimmed().toLower();   // 20261019 ZJH 去空白、统一小写（存盘稳定）
+    v.strBgImage = QDir::fromNativeSeparators(v.strBgImage.trimmed());   // 20261019 ZJH Q14e：背景图路径去空白、统一正斜杠
+    const QPoint ptOff(qBound(-kUiViewMaxW, v.ptBgOffset.x(), kUiViewMaxW), qBound(-kUiViewMaxH, v.ptBgOffset.y(), kUiViewMaxH));   // 20261019 ZJH 偏移钳进 ±工作区上限
+    if (ptOff != v.ptBgOffset) {   // 20261019 ZJH 钳了
+        note(QStringLiteral("视图「%1」的背景图偏移超出范围，已夹回").arg(v.strName));   // 20261019 ZJH 只进日志（i18n: skip）
+        v.ptBgOffset = ptOff;   // 20261019 ZJH 夹回
+    }
     QSet<QString> setIds;          // 20261019 ZJH 已收下的编号
     QVector<UiWidget> vecOut;      // 20261019 ZJH 收下的控件（先后不变）
     for (UiWidget w : v.vecWidgets) {   // 20261019 ZJH 拷贝着收拾（丢掉的不进 vecOut）
@@ -351,6 +358,11 @@ QJsonObject UiDoc::toJson() const {
         ov.insert(QStringLiteral("width"), v.sz.width());   // 20261019 ZJH 工作区宽
         ov.insert(QStringLiteral("height"), v.sz.height());   // 20261019 ZJH 工作区高
         ov.insert(QStringLiteral("background"), v.strBg);   // 20261019 ZJH 背景色（空 = 跟主题）
+        if (!v.strBgImage.isEmpty()) ov.insert(QStringLiteral("backgroundImage"), v.strBgImage);   // 20261019 ZJH Q14e：背景图（没有不写）
+        if (!v.ptBgOffset.isNull()) {   // 20261019 ZJH Q14e：偏移（0, 0 不写）
+            ov.insert(QStringLiteral("backgroundX"), v.ptBgOffset.x());   // 20261019 ZJH X
+            ov.insert(QStringLiteral("backgroundY"), v.ptBgOffset.y());   // 20261019 ZJH Y
+        }
         QJsonObject oAccess;   // 20261019 ZJH Q14d：访问权限（按角色键）
         for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) oAccess.insert(roleKey(r), uiAccessKey(v.access(r)));   // 20261019 ZJH 三种角色各一个
         ov.insert(QStringLiteral("access"), oAccess);   // 20261019 ZJH 写进视图
@@ -402,6 +414,8 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
         v.strName = ov.value(QStringLiteral("name")).toString();   // 20261019 ZJH 名字（空的下面补「视图 N」）
         v.sz = QSize(jsonInt(ov.value(QStringLiteral("width")), 0), jsonInt(ov.value(QStringLiteral("height")), 0));   // 20261019 ZJH 没写 = 0，修复时取缺省
         v.strBg = ov.value(QStringLiteral("background")).toString();   // 20261019 ZJH 背景色（格式不对的修复时改回跟主题）
+        v.strBgImage = ov.value(QStringLiteral("backgroundImage")).toString();   // 20261019 ZJH Q14e：背景图（没写 = 没有）
+        v.ptBgOffset = QPoint(jsonInt(ov.value(QStringLiteral("backgroundX")), 0), jsonInt(ov.value(QStringLiteral("backgroundY")), 0));   // 20261019 ZJH Q14e：偏移（没写 = 0；修复时夹回）
         const QJsonValue jAccess = ov.value(QStringLiteral("access"));   // 20261019 ZJH Q14d：访问权限（没写 = 都读写，老文件行为不变）
         if (!jAccess.isUndefined() && !jAccess.isObject()) lstNotes << QStringLiteral("视图「%1」的访问权限不是对象，按读写算").arg(v.strName);   // 20261019 ZJH 评审 B：写了但不是对象（只进日志，i18n: skip）
         const QJsonObject oAccess = jAccess.toObject();   // 20261019 ZJH 不是对象 = 空（都读写）

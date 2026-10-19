@@ -6,6 +6,7 @@
 #include "BoundWidgets.h"   // 20260915 ZJH M8-T3 第三刀（U-01）：数值 / 指示灯 / 按钮控件
 #include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项连接（成员缓存的值类型）
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口（成员里的 QPointer 要完整类型）
+#include "DataVizModel.h"    // 20261019 ZJH Q14e：趋势缓存（成员按值持一份）、表格每格的值
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
@@ -68,6 +69,8 @@ namespace quartz::ui {
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
 class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
+class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
+class FunctionPlotWidget;   // 20261019 ZJH Q14e：函数图（只在 .cpp 里 new）
 class UiDesignerPage;   // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」（本窗口建、只摆）
 struct UiDesignContext; // 20261019 ZJH Q14a：打开设计页时组合根给的东西
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
@@ -323,6 +326,9 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     TemplateStatusService* templateStatusService() const { return m_pTplService; }   // 20261015 ZJH 用例等它读完（没接快照来源 = 空）
     // 20261011 ZJH 每件记录（桥的 recordReady，不经节流——节流每工位只留最新一条会漏件）：数模板节点的连续定位失败
     void noteTemplateRecord(const quartz::ui::RecordView& v);
+    // 20261019 ZJH Q14e（设计 R3 / R5）：每件记录（桥的 recordReady，不经节流）记进函数图「最近 N 件」的趋势缓存；可见的函数图 100 ms 合并重画
+    void noteTrendRecord(const quartz::ui::RecordView& v);
+    const ExposeTrendStore& trendStore() const { return m_trends; }   // 20261019 ZJH Q14e：用例核登记与记录
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
     // ---- 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产态才接；过改参数权限与方案口令、记审计，模板制作页精简态盖住第 0–8 列 ----
     // 20261011 ZJH Q3 评审修正 X-1：按值传——入口信号带的是面板行缓存 / 格子成员里的字符串，过权限时（提权登录 → 换人 → 面板重摆、行缓存换新）引用会悬空
@@ -525,6 +531,17 @@ private:
     void     closeViewDialogs(bool bOnlyInaccessible);
     // 20261019 ZJH Q14d 评审 A-I1：strHead 非空 = 只喂键以它开头的实例（连同它们里面选项卡页的：「tab:」+ strHead）
     void     feedBound(const QString& strStation, const RecordView& v, const QString& strHead = QString());
+    // 20261019 ZJH Q14e（R2）：表格每格现算（参数取方案值、结果取那个工位最近一件；多值铺开）并交给控件
+    void     refreshTable(TableWidget* pTable);
+    UiTableCellValue tableCellValue(const QString& strExpose, int nDecimals);   // 20261019 ZJH Q14e：一格连的开放项此刻的字与悬停
+    // 20261019 ZJH Q14e（R3）：函数图「本件的多个值」——每条曲线取那个工位最近一件这一项的那一串值
+    void     refreshPlotValues(FunctionPlotWidget* pPlot);
+    QString  plotCurveBlock(const ExposeBinding& b, const QString& strName);   // 20261019 ZJH Q14e 评审 B-D7：一条曲线连不了的原因（空 = 能画）
+    // 20261019 ZJH Q14e（R3 / R5）：函数图「最近 N 件」——按趋势缓存重画（只画看得见的）；登记要记的项（摆面板、开对话框之后）
+    void     refreshTrendPlots();
+    void     registerTrends();
+    // 20261019 ZJH Q14e（R7）：宿主底下的视图背景层（颜色与背景图）；pView 空 = 藏起（调机态）
+    void     applyViewBackdrop(QWidget* pHost, const UiView* pView);
     // 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂键以 strHead 开头的实例（新开的对话框显示之后、选项卡切到的那一页）
     void     feedLatestUnder(const QString& strHead);
     void     dropBoundWidgets();
@@ -694,6 +711,8 @@ private:
     QHash<QString, TabHost>        m_mapTabs;           // 20261019 ZJH Q14d：选项卡视图实例键 → 页（页里的选项卡视图不登记：只一层）
     QHash<QString, QPointer<ViewDialog>> m_mapDialogs;  // 20261019 ZJH Q14d：开着的对话框：视图编号 → 窗口（同一视图只开一个）
     int                            m_nDialogSeq = 0;    // 20261019 ZJH Q14d：对话框序号（同一视图关了又开，新旧窗口的实例键不撞）
+    ExposeTrendStore               m_trends;            // 20261019 ZJH Q14e：函数图「最近 N 件」的趋势缓存（全速记、只记登记了的项）
+    QTimer*                        m_pTrendTimer = nullptr;   // 20261019 ZJH Q14e：趋势图合并重画（100 ms 一次，单发）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
     QString                        m_strLastPatrol;            // 20261019 ZJH Q14b：绑定按钮发起的上一次金标巡检的结论（控制器给的原文，写进按钮悬停；换型清掉）
     QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清

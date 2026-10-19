@@ -2,12 +2,16 @@
 #include "UiCatalog.h"
 #include "BoundLookup.h"    // 20261019 ZJH 按钮动作的键与显示名（actionFromKey / actionTitle）
 #include "ScreenLayout.h"   // 20261019 ZJH 内建面板与旧实例种类的键（PanelId），与旧布局同名、迁移不用换算
+#include "DataVizModel.h"   // 20261019 ZJH Q14e：表格单元格属性的收拾（uiTableCellsFromProp / uiTableCellsToProp；纯逻辑、无部件）
 
 #include <QCoreApplication>     // 20261019 ZJH 显示名现翻（QCoreApplication::translate）
 #include <QMetaType>            // 20261019 ZJH 判属性值的类型（typeId）
 #include <QRegularExpression>   // 20261019 ZJH 颜色值 #rrggbb 的格式
 
 #include <utility>   // 20261019 ZJH std::move（属性表移进种类规格）
+#include <QDir>        // 20261019 ZJH Q14e：图片路径统一正斜杠
+#include <algorithm>   // 20261019 ZJH Q14e：std::clamp（小数属性钳位）
+#include <cmath>       // 20261019 ZJH Q14e：std::isfinite
 
 namespace quartz::ui {
 
@@ -154,6 +158,41 @@ UiPropSpec alignProp(const char* szKey, const char* szTitle, bool bVertical) {
     return s;                                                       // 20261019 ZJH 返回对齐属性规格
 }
 
+// 20261019 ZJH Q14e：小数属性（带范围与小数位）
+UiPropSpec realProp(const char* szKey, const char* szTitle, const char* szGroup, double dDef, double dMin, double dMax, int nDecimals) {
+    UiPropSpec s;   // 20261019 ZJH 小数属性（函数图的量程、边界）
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Real;   // 20261019 ZJH 类型：小数
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = szGroup;   // 20261019 ZJH 分组（原文）
+    s.defVal = dDef;   // 20261019 ZJH 缺省值
+    s.dMin = dMin;   // 20261019 ZJH 下限
+    s.dMax = dMax;   // 20261019 ZJH 上限
+    s.nDecimals = nDecimals;   // 20261019 ZJH 小数位
+    return s;   // 20261019 ZJH 返回小数属性规格
+}
+
+// 20261019 ZJH Q14e：枚举属性（存盘值与显示名原文一一对应；缺省取第一项）
+UiPropSpec enumProp(const char* szKey, const char* szTitle, const char* szGroup, const QStringList& lstKeys, const QVector<const char*>& vecTitles) {
+    UiPropSpec s;   // 20261019 ZJH 枚举属性
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Enum;   // 20261019 ZJH 类型：枚举
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    s.szGroup = szGroup;   // 20261019 ZJH 分组（原文）
+    s.defVal = lstKeys.value(0);   // 20261019 ZJH 缺省第一项
+    s.lstEnumKeys = lstKeys;   // 20261019 ZJH 存盘值
+    s.vecEnumTitles = vecTitles;   // 20261019 ZJH 显示名原文
+    return s;   // 20261019 ZJH 返回枚举属性规格
+}
+
+// 20261019 ZJH Q14e：开放项属性（指定键与显示名：函数图的曲线 1–4）
+UiPropSpec exposePropAs(const char* szKey, const char* szTitle) {
+    UiPropSpec s = exposeProp();   // 20261019 ZJH 同开放项（归「绑定」组）
+    s.szKey = szKey;   // 20261019 ZJH 存盘键
+    s.szTitle = szTitle;   // 20261019 ZJH 显示名
+    return s;   // 20261019 ZJH 返回开放项属性规格
+}
+
 // 20261019 ZJH 一种内建面板：单例、没有种类属性（只有位置）。尺寸是从控件库拖进来时的缺省与编辑下限
 UiKindSpec builtin(const char* szKind, const char* szTitle, QSize szDef, QSize szMin, bool bImage, bool bData) {
     UiKindSpec k;   // 20261019 ZJH 这一种内建面板的规格
@@ -217,6 +256,69 @@ QVector<UiKindSpec> buildKinds() {
     // 20261019 ZJH 图像显示：只盯一个工位的画面（旧「单工位画面」，里面是一个 StationTile——原生 HALCON 窗口）
     vec << instance(PanelId::kView, UiCategory::DataViz, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "图像显示"),
                     QSize(400, 300), QSize(120, 90), true, true, {stationProp()});   // 20261019 ZJH 缺省 400 × 300、最小 120 × 90；图像类 + 数据类；属性：工位
+    // ---- Q14e（设计 docs/superpowers/specs/2026-10-19-quartz-q14e-dataviz-design.md R2 / R3，照 MERLIC）----
+    // 20261019 ZJH 表格：行 × 列；每格可写固定文字、可连开放项（多值从这一格起往后铺）；首行表头一套色
+    {
+        UiPropSpec cells;   // 20261019 ZJH 单元格清单
+        cells.szKey = "cells";   // 20261019 ZJH 存盘键
+        cells.eType = UiPropType::Cells;   // 20261019 ZJH 类型：表格单元格
+        cells.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "单元格");   // 20261019 ZJH 显示名
+        cells.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
+        cells.defVal = QVariantList();   // 20261019 ZJH 缺省一格都没写
+        UiPropSpec rows = intProp("rows", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "行数"), 2, 1, 50);   // 20261019 ZJH 行数 1–50，缺省 2
+        rows.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 行列跟单元格放一组
+        UiPropSpec cols = intProp("cols", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "列数"), 3, 1, 20);   // 20261019 ZJH 列数 1–20，缺省 3
+        cols.szGroup = rows.szGroup;   // 20261019 ZJH 同上
+        vec << instance("table", UiCategory::DataViz, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "表格"),   // 20261019 ZJH 表格：数据可视化一类
+                        QSize(360, 100), QSize(60, 20), false, true,   // 20261019 ZJH 缺省 360 × 100、最小 60 × 20（同 MERLIC）；数据类
+                        {rows, cols, cells,   // 20261019 ZJH 行数、列数、单元格（单元格按行列收拾，行列要排在前面）
+                         enumProp("orientation", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "排列"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定"),   // 20261019 ZJH 多值往哪铺
+                                  {QStringLiteral("horizontal"), QStringLiteral("vertical")},   // 20261019 ZJH 存盘值
+                                  {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "水平"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "垂直")}),   // 20261019 ZJH 显示名（同执行控制的排列）
+                         intProp("decimals", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "小数位数"), 2, 0, 6),   // 20261019 ZJH 小数位 0–6，缺省 2（同 MERLIC 固定两位）
+                         boolProp("header", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "首行为表头"), true),   // 20261019 ZJH 首行表头（缺省是）
+                         intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 12
+                         [] { UiPropSpec a = alignProp("align", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "对齐"), false); a.defVal = QStringLiteral("left"); return a; }(),   // 20261019 ZJH 对齐（缺省靠左，同 MERLIC）
+                         colorProp("headerBg", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "表头底色")),   // 20261019 ZJH 表头底色（空 = 主题主色）
+                         colorProp("headerColor", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "表头字色")),   // 20261019 ZJH 表头字色（空 = 主色上的字色）
+                         colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色")),   // 20261019 ZJH 表体底色（空 = 主题面板色）
+                         colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 表体字色（空 = 主题文字色）
+                         colorProp("gridColor", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "格线色"))});   // 20261019 ZJH 格线色（空 = 主题边框色）
+    }
+    // 20261019 ZJH 函数图：最多 4 条曲线（开放结果）；数据来源最近 N 件 / 本件的多个值；Y 自动 / 固定；上下边界
+    {
+        const char* szData = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "数据");   // 20261019 ZJH 「数据」组
+        const char* szAxis = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "坐标");   // 20261019 ZJH 「坐标」组
+        UiPropSpec count = intProp("count", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "件数"), 100, 10, 2000);   // 20261019 ZJH 最近 N 件的 N
+        count.szGroup = szData;   // 20261019 ZJH 归「数据」组
+        UiPropSpec autoY = boolProp("autoY", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "自动量程"), true);   // 20261019 ZJH 自动量程（缺省是）
+        autoY.szGroup = szAxis;   // 20261019 ZJH 归「坐标」组
+        UiPropSpec limits = boolProp("limits", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "显示边界"), false);   // 20261019 ZJH 显示上下边界（缺省否）
+        limits.szGroup = szAxis;   // 20261019 ZJH 归「坐标」组
+        UiPropSpec title = textProp("title", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "标题"));   // 20261019 ZJH 标题
+        UiPropSpec xLabel = textProp("xLabel", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "X 轴标签"));   // 20261019 ZJH X 轴标签
+        UiPropSpec yLabel = textProp("yLabel", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "Y 轴标签"));   // 20261019 ZJH Y 轴标签
+        UiPropSpec lowerLabel = textProp("lowerLabel", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "下边界标签"));   // 20261019 ZJH 下边界标签
+        UiPropSpec upperLabel = textProp("upperLabel", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "上边界标签"));   // 20261019 ZJH 上边界标签
+        lowerLabel.szGroup = upperLabel.szGroup = szAxis;   // 20261019 ZJH 边界标签归「坐标」组
+        vec << instance("functionPlot", UiCategory::DataViz, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "函数图"),   // 20261019 ZJH 函数图：数据可视化一类
+                        QSize(500, 250), QSize(280, 180), false, true,   // 20261019 ZJH 缺省 500 × 250、最小 280 × 180（同 MERLIC）；数据类
+                        {exposePropAs("curve1", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 1")), colorProp("color1", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 1 颜色")),
+                         exposePropAs("curve2", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 2")), colorProp("color2", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 2 颜色")),
+                         exposePropAs("curve3", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 3")), colorProp("color3", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 3 颜色")),
+                         exposePropAs("curve4", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 4")), colorProp("color4", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "曲线 4 颜色")),
+                         enumProp("source", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "数据来源"), szData,   // 20261019 ZJH 数据来源
+                                  {QStringLiteral("history"), QStringLiteral("values")},   // 20261019 ZJH 存盘值
+                                  {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "最近 N 件"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "本件的多个值")}),   // 20261019 ZJH 显示名
+                         count, autoY,   // 20261019 ZJH 件数、自动量程
+                         realProp("yMin", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "Y 下限"), szAxis, 0.0, -1e9, 1e9, 3),   // 20261019 ZJH 固定量程下
+                         realProp("yMax", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "Y 上限"), szAxis, 100.0, -1e9, 1e9, 3),   // 20261019 ZJH 固定量程上
+                         limits,   // 20261019 ZJH 显示边界
+                         realProp("lower", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "下边界"), szAxis, 0.0, -1e9, 1e9, 3),   // 20261019 ZJH 下边界
+                         realProp("upper", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "上边界"), szAxis, 100.0, -1e9, 1e9, 3),   // 20261019 ZJH 上边界
+                         lowerLabel, upperLabel, title, xLabel, yLabel,   // 20261019 ZJH 标签与标题
+                         intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 10, 6, 40)});   // 20261019 ZJH 字号 6–40，缺省 10
+    }
     // 20261019 ZJH 标签：一段静态文字（标注、分区标题）。背景空 = 透明（不像矩形那样跟主题填面板色：标签多半是叠在矩形或面板上的字）
     {
         UiPropSpec text;                                            // 20261019 ZJH 显示的文字
@@ -319,6 +421,21 @@ QVector<UiKindSpec> buildKinds() {
                      colorProp("border", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "边框色")),   // 20261019 ZJH 边框色（空 = 主题边框色）
                      intProp("borderPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "边框宽"), 1, 0, 20),   // 20261019 ZJH 边框宽 0–20，缺省 1
                      intProp("radiusPx", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "圆角"), 6, 0, 100)});   // 20261019 ZJH 圆角 0–100，缺省 6
+    // 20261019 ZJH Q14e（R6）：图片框——一张静态图（徽标等）；图拷进方案资产目录、存相对路径
+    {
+        UiPropSpec image;   // 20261019 ZJH 图片
+        image.szKey = "image";   // 20261019 ZJH 存盘键
+        image.eType = UiPropType::Image;   // 20261019 ZJH 类型：图片
+        image.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "图片");   // 20261019 ZJH 显示名
+        image.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
+        image.defVal = QString();   // 20261019 ZJH 缺省没有图
+        vec << instance("pictureBox", UiCategory::Style, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "图片框"),   // 20261019 ZJH 图片框：样式一类（同 MERLIC）
+                        QSize(150, 150), QSize(1, 1), false, false,   // 20261019 ZJH 缺省 150 × 150、最小 1 × 1（同 MERLIC）
+                        {image, enumProp("fit", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "缩放方式"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "样式"),   // 20261019 ZJH 缩放方式
+                                         {QStringLiteral("keep"), QStringLiteral("stretch"), QStringLiteral("original")},   // 20261019 ZJH 存盘值
+                                         {QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "保持比例"), QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "拉伸"),   // 20261019 ZJH 显示名
+                                          QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "原尺寸")})});   // 20261019 ZJH 第三项：原尺寸
+    }
 
     // ---- 系统（Q14b，设计 docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md R1–R3）：产线运行时的控制与状态 ----
     // 20261019 ZJH 执行控制：两颗圆按钮——单次运行、连续运行（运行中变停止、出错 / 停机变复位，与顶栏启停同一份规则）
@@ -473,6 +590,21 @@ QVariant uiNormalizeProp(const UiPropSpec& spec, const QVariant& v) {
     case UiPropType::View:     // 20261019 ZJH Q14d：视图编号（指向不存在的视图时运行画面灰着说找不到）
         if (v.typeId() != QMetaType::QString) return spec.defVal;   // 20261019 ZJH 文字类：不是字符串取缺省
         return v.toString();                                        // 20261019 ZJH 原样（工位 / 结果键可以是手填的任意字）
+    case UiPropType::Real: {   // 20261019 ZJH Q14e：小数——数值、有限才收，钳进范围
+        bool bOk = false;   // 20261019 ZJH 转得成数
+        const double d = v.toDouble(&bOk);   // 20261019 ZJH 转
+        const bool bNumber = v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Int || v.typeId() == QMetaType::LongLong || v.typeId() == QMetaType::Float;   // 20261019 ZJH 是数（不收文字里的数）
+        if (!bNumber || !bOk || !std::isfinite(d)) return spec.defVal;   // 20261019 ZJH 不是数 / 非有限：取缺省
+        return std::clamp(d, spec.dMin, spec.dMax);   // 20261019 ZJH 钳进范围
+    }
+    case UiPropType::Image: {   // 20261019 ZJH Q14e：图片路径——字符串、去空白、统一正斜杠
+        if (v.typeId() != QMetaType::QString) return spec.defVal;   // 20261019 ZJH 不是字符串取缺省
+        return QDir::fromNativeSeparators(v.toString().trimmed());   // 20261019 ZJH 收拾
+    }
+    case UiPropType::Cells: {   // 20261019 ZJH Q14e：表格单元格——这里只认列表；行列范围在 uiNormalizeProps 里按同一控件的 rows / cols 收拾
+        if (v.typeId() != QMetaType::QVariantList) return spec.defVal;   // 20261019 ZJH 不是列表取缺省
+        return uiTableCellsToProp(uiTableCellsFromProp(v, 1000, 1000));   // 20261019 ZJH 先按大范围收拾（丢读不出 / 重复 / 空格）
+    }
     case UiPropType::ViewList: {   // 20261019 ZJH Q14d：视图清单——只留字符串、去空白、去空、去重（先后不动）
         if (v.typeId() != QMetaType::QStringList && v.typeId() != QMetaType::QVariantList) return spec.defVal;   // 20261019 ZJH 不是列表取缺省
         QStringList lst;   // 20261019 ZJH 收拾好的
@@ -496,6 +628,11 @@ QVariantMap uiNormalizeProps(const QString& strKind, const QVariantMap& mapProps
         const QString strKey = QLatin1String(p.szKey);   // 20261019 ZJH 存盘键
         out.insert(strKey, uiNormalizeProp(p, mapProps.value(strKey)));   // 20261019 ZJH 缺键时 value() 是无效值 → 取缺省
     }
+    for (const UiPropSpec& p : pKind->vecProps) {   // 20261019 ZJH Q14e：跨键收拾——表格单元格按同一控件的行列丢出界的
+        if (p.eType != UiPropType::Cells) continue;   // 20261019 ZJH 只有单元格
+        const QString strKey = QLatin1String(p.szKey);   // 20261019 ZJH 存盘键
+        out.insert(strKey, uiTableCellsToProp(uiTableCellsFromProp(out.value(strKey), out.value(QStringLiteral("rows"), 1).toInt(), out.value(QStringLiteral("cols"), 1).toInt())));   // 20261019 ZJH 行列已收拾过
+    }
     return out;   // 20261019 ZJH 返回收拾好的属性
 }
 
@@ -515,9 +652,15 @@ QString uiWidgetTitle(const QString& strKind, const QVariantMap& mapProps) {
     const QString strExpose = mapProps.value(QStringLiteral("expose")).toString();   // 20261019 ZJH Q14c：连的开放项
     // 20261019 ZJH Q14c：连了开放项的用开放项名（标签连了就不显示文字；有标题的灯照旧用标题）
     if (!strExpose.isEmpty() && (strBind.isEmpty() || strKind == QLatin1String("label"))) strBind = strExpose;
+    if (strBind.isEmpty() && strKind == QLatin1String("functionPlot")) {   // 20261019 ZJH Q14e 评审 A-I5 / B-D1：函数图有标题用标题、没有用第一条曲线
+        const QString strTitle = mapProps.value(QStringLiteral("title")).toString();   // 20261019 ZJH 标题
+        strBind = strTitle.isEmpty() ? mapProps.value(QStringLiteral("curve1")).toString() : strTitle;   // 20261019 ZJH 标题 / 第一条曲线
+    }
     if (strBind.isEmpty()) {   // 20261019 ZJH 没标题也没文字：按绑定起名
         const QString strStation = mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
-        const QString strSource = mapProps.value(QStringLiteral("source")).toString();     // 20261019 ZJH 绑的结果键
+        // 20261019 ZJH 绑的结果键——Q14e 评审 A-I5 / B-D1：只有规格里 source 是「结果键」的才算（函数图的 source 是数据来源枚举，拼出来是「/history」）
+        const UiPropSpec* pSourceSpec = uiPropSpec(strKind, QStringLiteral("source"));   // 20261019 ZJH 这个种类 source 键的规格
+        const QString strSource = (pSourceSpec && pSourceSpec->eType == UiPropType::Source) ? mapProps.value(QStringLiteral("source")).toString() : QString();   // 20261019 ZJH 是结果键才用
         const QString strAction = mapProps.value(QStringLiteral("action")).toString();     // 20261019 ZJH 绑的动作
         BoundAction a;   // 20261019 ZJH 动作键解出来的值
         if (!strAction.isEmpty() && actionFromKey(strAction, &a)) strBind = actionTitle(a);     // 20261019 ZJH 按钮：动作名

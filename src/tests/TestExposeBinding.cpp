@@ -136,6 +136,21 @@ UiExposeEntry entryNamed(const QVector<UiExposeEntry>& vec, const QString& strNa
 
 }   // namespace
 
+TEST_CASE("Q14e expose binding: tables take any expose, function plots take numeric results only") {
+    UiExposeEntry e;
+    e.eKind = ExposeKind::Result;
+    e.eType = ExposeType::String;
+    CHECK(exposeFitsKind(QStringLiteral("table"), e));
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("functionPlot"), e));   // 20261019 ZJH 文字结果画不了
+    e.eType = ExposeType::Bool;
+    CHECK(exposeFitsKind(QStringLiteral("functionPlot"), e));   // 20261019 ZJH 布尔结果画成 0 / 1
+    e.eType = ExposeType::Real;
+    CHECK(exposeFitsKind(QStringLiteral("functionPlot"), e));
+    e.eKind = ExposeKind::Param;
+    CHECK_FALSE(exposeFitsKind(QStringLiteral("functionPlot"), e));   // 20261019 ZJH 参数的值不随件变
+    CHECK(exposeFitsKind(QStringLiteral("table"), e));
+}
+
 TEST_CASE("Q14c expose binding: entries list every expose with kind, type and whether the param spec is a number; widget kinds filter them") {
     const Solution sol = bindSolution();
     const QVector<UiExposeEntry> vec = uiExposeEntriesOf(sol, bindRegistry());

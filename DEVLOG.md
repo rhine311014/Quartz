@@ -2,6 +2,18 @@
 
 ## [2026-10-19]
 
+### 19:23 - Q14e 变异、闸门与本地提交
+- **修改文件**: `src/09界面/运行画面/DataVizModel.cpp`（删刻度夹零的死代码）, `src/09界面/运行画面/DataVizWidgets.{h,cpp}`（函数图记下横轴刻度 `xTicks()`，只给用例）, `src/09界面/布局/UiDesignCanvas.{h,cpp}`（背景图位置抽成 `backgroundImageRect()`）, 用例 `TestDataVizModel`（常数量程）/ `TestUiDesignerUi`（dataviz 场景：图后到位再读、横轴整数刻度、改流程后趋势跟新节点、曲线连参数说原因、设计页背景图偏移）, `docs/superpowers/specs/2026-10-19-quartz-q14e-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 87 处（中途 cmake 启动失败，后 16 处核对还原后补跑），存活 8 处：6 处补用例后复核全红、M23 死代码删、M08 等价；闸门：干净重建 0 警告、全量两遍 4050 例全过、i18n 0 漏 / 0 未译、节点健康 PASS、脚手架演练通过；本地提交（不推送）
+- **关联功能**: Q14 操作员界面设计器第五段收尾
+
+### 16:44 - Q14e 数据可视化与图片
+- **修改文件**: 新增 `src/09界面/运行画面/{DataVizModel,DataVizWidgets}.{h,cpp}`、用例 `TestDataVizModel`；修改 `src/01视觉内核/ExposeTypes.h`, `src/01视觉内核/SolutionInterface.cpp`, `src/09界面/布局/{UiCatalog,UiDoc,UiEditSession,UiPropertyPanel,UiDesignCanvas,UiDesignerPage}.{h,cpp}`, `src/09界面/运行画面/RunWindow.{h,cpp}`, `src/09界面/运行画面/ExposeBinding.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, 用例 `TestSolutionInterface` / `TestUiDoc` / `TestUiEditSession` / `TestUiDesignerUi`（新场景 dataviz）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, 文档 设计 / 计划 / 取舍 / ADR 0037
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14e T1–T6（原 Q14e「数据可视化与翻译」重切 e / f / g）。开放结果多抄一串（列表输出前 256 个，只给界面）；「数据可视化」加表格（格子连参数 / 结果、多值往后铺、首行表头）与函数图（最多 4 条曲线：最近 N 件全速攒、或本件的多个值；Y 自动 / 固定；上下边界带；2 条以上画图例），「样式」加图片框（图拷进方案资产目录、按内容命名）；视图加背景图与偏移，运行画面三处宿主画视图背景色与背景图（Q14a 漏的背景色一并补上）、调机态不画；属性面板加小数 / 图片 / 单元格编辑器；部署 qjpeg
+- **关联功能**: Q14 操作员界面设计器第五段（设计 R1–R12，ADR 0037）
+
 ### 16:37 - Q14d 变异、闸门与本地提交
 - **修改文件**: 用例 `TestUiEditSession`（删运行视图时别的角色不动）/ `TestUiDesignerUi`（views 场景：跨换角色一直开着的对话框里核下一帧的恢复）, `docs/superpowers/specs/2026-10-19-quartz-q14d-rulings.md`, `HANDOFF.md`
 - **修改类型**: 修改

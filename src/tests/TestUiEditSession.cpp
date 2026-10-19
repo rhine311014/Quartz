@@ -268,6 +268,40 @@ TEST_CASE("Q14d UiEditSession review: removing a role's run view falls back to t
     CHECK(s.doc().runViewId(Role::Admin) == QStringLiteral("view2"));
 }
 
+TEST_CASE("Q14e UiEditSession: the view background image and offset are undoable edits, clamped, and unchanged values leave no step") {
+    UiEditSession s(UiDoc::factoryDoc(false));
+    CHECK(s.setViewBackgroundImage(QStringLiteral(" assets\\ui\\a.png ")));
+    CHECK(s.currentView().strBgImage == QStringLiteral("assets/ui/a.png"));
+    CHECK_FALSE(s.setViewBackgroundImage(QStringLiteral("assets/ui/a.png")));   // 20261019 ZJH 没变：不留空步
+    CHECK(s.setViewBackgroundOffset(QPoint(-999999, 30)));
+    CHECK(s.currentView().ptBgOffset == QPoint(-kUiViewMaxW, 30));
+    CHECK(s.setViewBackgroundOffset(QPoint(-kUiViewMaxW, 999999)));   // 20261019 ZJH Y 也钳
+    CHECK(s.currentView().ptBgOffset == QPoint(-kUiViewMaxW, kUiViewMaxH));
+    CHECK(s.undo());
+    CHECK_FALSE(s.setViewBackgroundOffset(QPoint(-kUiViewMaxW, 30)));
+    CHECK(s.undo());
+    CHECK(s.currentView().ptBgOffset == QPoint(0, 0));
+    CHECK(s.undo());
+    CHECK(s.currentView().strBgImage.isEmpty());
+}
+
+TEST_CASE("Q14e UiEditSession review: shrinking a table drops the cells that fall outside, so growing it again does not bring them back") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    QVariantMap m = uiDefaultProps(QStringLiteral("table"));
+    m.insert(QStringLiteral("rows"), 3);
+    m.insert(QStringLiteral("cells"), QVariantList{QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("头")}},
+                                                   QVariantMap{{QStringLiteral("r"), 2}, {QStringLiteral("c"), 1}, {QStringLiteral("text"), QStringLiteral("底")}}});
+    doc.vecViews[0].vecWidgets << UiWidget{QStringLiteral("table#1"), QStringLiteral("table"), QRect(0, 0, 360, 100), uiNormalizeProps(QStringLiteral("table"), m)};
+    UiEditSession s(doc);
+    CHECK(s.setProp(QStringLiteral("table#1"), QStringLiteral("rows"), 1));
+    CHECK(s.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")).toList().size() == 1);   // 20261019 ZJH 出界的那格丢了
+    CHECK(s.setProp(QStringLiteral("table#1"), QStringLiteral("rows"), 3));
+    CHECK(s.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")).toList().size() == 1);   // 20261019 ZJH 放大不复活
+    CHECK(s.undo());
+    CHECK(s.undo());
+    CHECK(s.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")).toList().size() == 2);   // 20261019 ZJH 撤销回来
+}
+
 TEST_CASE("Q14a UiEditSession: views — add switches to it, rename refuses empty and duplicates, the main view stays, run views follow a removed view") {
     UiEditSession s(UiDoc::factoryDoc(false));
     QString strWhy;

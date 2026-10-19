@@ -9,6 +9,7 @@
 #include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项下拉的项（UiExposeEntry）与按种类过滤
 
 #include <QHash>
+#include <functional>   // 20261019 ZJH Q14e：用例的选图钩子
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -36,6 +37,10 @@ public:
                     const QVector<UiExposeEntry>& vecExposes = QVector<UiExposeEntry>());   // 20261019 ZJH Q14c：开放项目录（缺省空）
     // 20261019 ZJH 会话变了：结构没变原地刷值；结构变了推迟一拍重建
     void syncFromSession();
+    // 20261019 ZJH Q14e：方案资产前缀（选图时拷到 <recipes 根>/<前缀>/ui/；空 = assets）
+    void setAssetPrefix(const QString& strPrefix) { m_strAssetPrefix = strPrefix; }
+    // 20261019 ZJH Q14e：只给用例——「选图…」不弹文件框，改调它拿源文件路径（空函数 = 恢复弹框）
+    static void setImagePickerForTests(std::function<QString(QWidget*)> fn);
 
     // 20261019 ZJH 用例：按键拿编辑器。键："geom:x/y/w/h/z"、"prop:<属性键>"、"view:name/w/h/bg"、"run:operator/engineer/admin"
     QWidget* editorFor(const QString& strKey) const { return m_mapEditors.value(strKey, nullptr); }
@@ -61,6 +66,13 @@ private:
     QWidget* makeColorEditor(const QString& strKey);   // 20261019 ZJH 颜色编辑器（文字框 +「…」取色 +「×」回到跟主题）
     // 20261019 ZJH Q14d（设计 R6）：视图清单编辑器——勾选列表（别的视图）+ 上移 / 下移；勾的先后 = 选项卡的先后，改了就交
     QWidget* makeViewListEditor(const QString& strKey);
+    // 20261019 ZJH Q14e：小数编辑器（数字框，范围与小数位按规格）
+    QWidget* makeRealEditor(const QString& strKey, const UiPropSpec& spec);
+    // 20261019 ZJH Q14e：图片编辑器（文件名 +「选图…」拷进方案资产目录 +「×」去掉）；键 prop:<属性> 或 view:bgImage
+    QWidget* makeImageEditor(const QString& strKey);
+    // 20261019 ZJH Q14e：表格单元格编辑器（行 × 列的小表 + 选中格的「文字」「开放项」）
+    QWidget* makeCellsEditor(const QString& strKey, const QString& strKind);
+    void fillCellsEditor(QWidget* pBox, const QString& strKey, bool bForce);   // 20261019 ZJH Q14e：按此刻的行列与单元格重填（挡着信号；有焦点的编辑框不冲掉）
     void fillViewList(QListWidget* pList, const QStringList& lstSelected);   // 20261019 ZJH Q14d：按选定的（先、勾上）+ 其余（后、不勾）重填
     QVariant currentValue(const QString& strKey) const;   // 20261019 ZJH 会话里此刻的值
     void apply(const QString& strKey, const QVariant& v); // 20261019 ZJH 交会话；改成了发 changed
@@ -70,6 +82,7 @@ private:
     QStringList                  m_lstStations;   // 20261019 ZJH 工位下拉的候选
     QHash<QString, QStringList>  m_mapSources;   // 20261019 ZJH 工位 → 结果键候选
     QVector<UiExposeEntry>       m_vecExposes;   // 20261019 ZJH Q14c：开放项候选（本机工位的，工位顺序）
+    QString                      m_strAssetPrefix;   // 20261019 ZJH Q14e：方案资产前缀（选的图拷到 <recipes>/<前缀>/ui/）
     QTreeWidget*                 m_pTree = nullptr;   // 20261019 ZJH 属性表
     QHash<QString, QWidget*>     m_mapEditors;   // 20261019 ZJH 键 → 编辑器
     QHash<QString, QString>      m_mapKind;      // 20261019 ZJH 「prop:…」键 → 那个属性的种类（取规格用）

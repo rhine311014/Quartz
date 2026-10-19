@@ -7,6 +7,8 @@
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：预览用的真控件：执行控制 / 执行状态 / 接管开关
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：预览用的真控件：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：预览用的真控件：对话框按钮 / 选项卡视图
+#include "DataVizWidgets.h"  // 20261019 ZJH Q14e：预览用的真控件：表格 / 函数图 / 图片框
+#include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
 #include "Theme.h"
 
 #include <QApplication>      // 20261019 ZJH startDragDistance（点一下不算拖）
@@ -170,6 +172,10 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
     // 20261019 ZJH Q14d（设计 R10）：视图选择两种也用运行时同一个类（按钮画成可点；选项卡画页签名 + 空白页）
     if (strKind == QLatin1String("dialogButton")) return new DialogButtonWidget(pParent);   // 20261019 ZJH 对话框按钮
     if (strKind == QLatin1String("tabView")) return new TabViewWidget(pParent);   // 20261019 ZJH 选项卡视图
+    // 20261019 ZJH Q14e（设计 R9）：表格 / 函数图 / 图片框也用运行时同一个类（表格显示文字与〈开放项〉、函数图画示意曲线、图片框画图）
+    if (strKind == QLatin1String("table")) return new TableWidget(pParent);   // 20261019 ZJH 表格
+    if (strKind == QLatin1String("functionPlot")) return new FunctionPlotWidget(pParent);   // 20261019 ZJH 函数图
+    if (strKind == QLatin1String("pictureBox")) return new PictureBoxWidget(pParent);   // 20261019 ZJH 图片框
     return new UiSkeletonPreview(strKind, pParent);   // 20261019 ZJH 内建面板 / 图像显示 / 认不出的
 }
 
@@ -189,6 +195,18 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
         pTab->setPages(vecPages);   // 20261019 ZJH 交
         return;   // 20261019 ZJH 完
     }
+    if (auto* pTable = dynamic_cast<TableWidget*>(p)) { pTable->configure(w.mapProps); return; }   // 20261019 ZJH Q14e 表格：文字与〈开放项〉
+    if (auto* pPlot = dynamic_cast<FunctionPlotWidget*>(p)) {   // 20261019 ZJH Q14e 函数图：示意曲线（连了几条画几条，一条都没连画一条）
+        pPlot->configure(w.mapProps);   // 20261019 ZJH 按属性配
+        QVector<QVector<double>> vecCurves(FunctionPlotWidget::kMaxCurves);   // 20261019 ZJH 示意数据
+        for (int i = 0; i < FunctionPlotWidget::kMaxCurves; ++i) {   // 20261019 ZJH 每条
+            if (pPlot->curveExposes().at(i).isEmpty() && !(i == 0 && pPlot->curveExposes().join(QString()).isEmpty())) continue;   // 20261019 ZJH 没连的不画（全没连时画第一条）
+            for (int k = 0; k < 30; ++k) vecCurves[i] << 50.0 + 30.0 * std::sin(k / 5.0 + i);   // 20261019 ZJH 正弦示意
+        }
+        pPlot->setSeries(vecCurves);   // 20261019 ZJH 交
+        return;   // 20261019 ZJH 完
+    }
+    if (auto* pPic = dynamic_cast<PictureBoxWidget*>(p)) { pPic->configure(w.mapProps, foundation::Paths::recipes()); return; }   // 20261019 ZJH Q14e 图片框：画图
     if (auto* pNum = dynamic_cast<NumericPanel*>(p)) { pNum->configure(w.mapProps); return; }   // 20261019 ZJH 数值：按属性配
     if (auto* pInd = dynamic_cast<IndicatorPanel*>(p)) { pInd->configure(w.mapProps); return; }   // 20261019 ZJH 灯：按属性配
     if (auto* pBtn = dynamic_cast<ButtonPanel*>(p)) { pBtn->configure(w.mapProps); return; }   // 20261019 ZJH 按钮：按属性配
@@ -318,6 +336,14 @@ QPoint UiDesignCanvas::toDesign(const QPoint& ptScreen) const {
     return QPoint(qRound((ptScreen.x() - m_ptOrigin.x()) / dS), qRound((ptScreen.y() - m_ptOrigin.y()) / dS));   // 20261019 ZJH 减原点、除缩放、四舍五入
 }
 
+// 20261019 ZJH 背景图此刻画在哪（见头文件）
+QRectF UiDesignCanvas::backgroundImageRect() const {
+    if (!m_pSession || m_pixBg.isNull()) return QRectF();   // 20261019 ZJH 没会话 / 没图：空
+    const UiView& v = m_pSession->currentView();   // 20261019 ZJH 当前视图
+    const QSizeF szPix = m_pixBg.deviceIndependentSize();   // 20261019 ZJH 图的设计像素尺寸
+    return QRectF(m_ptOrigin.x() + v.ptBgOffset.x() * m_dScale, m_ptOrigin.y() + v.ptBgOffset.y() * m_dScale, szPix.width() * m_dScale, szPix.height() * m_dScale);   // 20261019 ZJH 偏移 × 缩放
+}
+
 // 20261019 ZJH 工作区在本部件里的矩形（见头文件）
 QRect UiDesignCanvas::workspaceRect() const {
     if (!m_pSession) return QRect();   // 20261019 ZJH 没会话：空
@@ -407,6 +433,18 @@ void UiDesignCanvas::paintEvent(QPaintEvent*) {
     const QRect rcWs = workspaceRect();   // 20261019 ZJH 工作区矩形
     const QColor colBg(v.strBg);   // 20261019 ZJH 视图背景色（空 = 主题底色）
     p.fillRect(rcWs, (!v.strBg.isEmpty() && colBg.isValid()) ? colBg : t.colorBg);   // 20261019 ZJH 工作区底色
+    const QString strBgPath = uiImagePath(v.strBgImage, foundation::Paths::recipes());   // 20261019 ZJH Q14e（R7）：背景图
+    if (strBgPath != m_strBgPath || (m_pixBg.isNull() && !strBgPath.isEmpty())) {   // 20261019 ZJH 换了图才重读；评审 A：上次读不出的再试
+        m_strBgPath = strBgPath;   // 20261019 ZJH 记下
+        m_pixBg = strBgPath.isEmpty() ? QPixmap() : QPixmap(strBgPath);   // 20261019 ZJH 读（读不出是空）
+    }
+    if (!m_pixBg.isNull()) {   // 20261019 ZJH 按原尺寸贴在偏移处（设计像素 × 缩放）、裁在工作区里
+        p.save();   // 20261019 ZJH 存状态
+        p.setClipRect(rcWs);   // 20261019 ZJH 只画在工作区里
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);   // 20261019 ZJH 缩放平滑
+        p.drawPixmap(backgroundImageRect(), m_pixBg, QRectF(QPointF(0, 0), m_pixBg.size()));   // 20261019 ZJH 画（位置同用例核的那个）
+        p.restore();   // 20261019 ZJH 还原
+    }
     const UiGrid& g = m_pSession->doc().grid;   // 20261019 ZJH 网格设置
     if (g.bShow && g.nSize > 0) {   // 20261019 ZJH 点阵网格
         int nStep = g.nSize;        // 20261019 ZJH 设计像素的步长；缩得太密时隔几格画一个点

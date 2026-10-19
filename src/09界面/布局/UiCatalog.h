@@ -34,7 +34,10 @@ enum class UiCategory { Panels, DataViz, Interact, Style, System, ViewSelect }; 
 //   Expose  —— 开放项（20261019 ZJH Q14c：方案里开放参数 / 结果的名字；下拉按控件种类过滤，可手填）
 //   View     —— 视图（20261019 ZJH Q14d：文档里的一个视图编号；对话框按钮的目标，空 = 关闭本对话框）
 //   ViewList —— 视图清单（20261019 ZJH Q14d：有序的视图编号；选项卡视图的选定的视图）
-enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action, Expose, View, ViewList };
+//   Real     —— 小数（20261019 ZJH Q14e：dMin..dMax、nDecimals 位；函数图的量程与边界）
+//   Image    —— 图片（20261019 ZJH Q14e：相对 recipes 根的路径；设计页「选图…」拷进方案资产目录）
+//   Cells    —— 表格单元格（20261019 ZJH Q14e：[{r, c, text, expose}]，按同一控件的 rows / cols 收拾）
+enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action, Expose, View, ViewList, Real, Image, Cells };
 
 // 20261019 ZJH 一条属性的规格。显示名与分组存原文（取时现翻，见文件头注）
 struct UiPropSpec {
@@ -47,6 +50,9 @@ struct UiPropSpec {
     int         nMax = 0;           // 20261019 ZJH Int 的上限
     QStringList lstEnumKeys;        // 20261019 ZJH Enum 的存盘值
     QVector<const char*> vecEnumTitles;   // 20261019 ZJH Enum 的显示名原文（与 lstEnumKeys 一一对应）
+    double      dMin = 0;           // 20261019 ZJH Q14e：Real 的下限
+    double      dMax = 0;           // 20261019 ZJH Q14e：Real 的上限
+    int         nDecimals = 2;      // 20261019 ZJH Q14e：Real 的小数位（属性面板的数字框）
 };
 
 // 20261019 ZJH 一种控件的规格

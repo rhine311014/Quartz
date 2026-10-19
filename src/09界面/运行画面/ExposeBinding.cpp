@@ -72,6 +72,8 @@ bool exposeFitsKind(const QString& strKind, const UiExposeEntry& e) {
     if (strKind == QLatin1String("paramCombo")) return bParam && e.eType != vision::ExposeType::Bool;   // 20261019 ZJH 组合框：BOOL 以外的参数
     if (strKind == QLatin1String("label")) return true;   // 20261019 ZJH 标签：参数结果都能显示
     if (strKind == QLatin1String("indicator")) return e.eType != vision::ExposeType::String;   // 20261019 ZJH 灯：文字判不了好坏
+    if (strKind == QLatin1String("table")) return true;   // 20261019 ZJH Q14e（R11）：表格——参数结果都能显示
+    if (strKind == QLatin1String("functionPlot")) return !bParam && e.eType != vision::ExposeType::String;   // 20261019 ZJH Q14e（R11）：函数图——数值结果（参数的值不随件变）
     return false;   // 20261019 ZJH 别的种类不连开放项
 }
 

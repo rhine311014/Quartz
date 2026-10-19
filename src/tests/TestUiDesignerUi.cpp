@@ -48,6 +48,10 @@
 #include "ExposeBinding.h"      // 20261019 ZJH Q14c：开放项下拉的项
 #include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"        // 20261019 ZJH Q14d 被测：对话框按钮 / 选项卡视图 / 对话框窗口
+#include "DataVizWidgets.h"     // 20261019 ZJH Q14e 被测：表格 / 函数图 / 图片框 / 视图背景层
+#include <QDoubleSpinBox>       // 20261019 ZJH Q14e：小数编辑器
+#include <QImage>               // 20261019 ZJH Q14e：造图
+#include <QTableWidget>         // 20261019 ZJH Q14e：单元格编辑器的小表
 #include <QListWidget>          // 20261019 ZJH Q14d：视图清单编辑器
 #include <QTabBar>              // 20261019 ZJH Q14d：选项卡视图的页签
 #include "SolutionInterface.h"  // 20261019 ZJH Q14c：节点上写开放项
@@ -747,6 +751,9 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("paramCombo")) pOwn.reset(new ParamComboWidget());   // 20261019 ZJH Q14c
             else if (k.strKind == QLatin1String("dialogButton")) pOwn.reset(new DialogButtonWidget());   // 20261019 ZJH Q14d
             else if (k.strKind == QLatin1String("tabView")) pOwn.reset(new TabViewWidget());   // 20261019 ZJH Q14d
+            else if (k.strKind == QLatin1String("table")) pOwn.reset(new TableWidget());   // 20261019 ZJH Q14e
+            else if (k.strKind == QLatin1String("functionPlot")) pOwn.reset(new FunctionPlotWidget());   // 20261019 ZJH Q14e
+            else if (k.strKind == QLatin1String("pictureBox")) pOwn.reset(new PictureBoxWidget());   // 20261019 ZJH Q14e
             w = pOwn.get();
         }
         const std::string strWhat = "kind minimum covers the widget's own minimum: " + k.strKind.toStdString();
@@ -1978,7 +1985,11 @@ public:
         quartz::abi::FieldDesc text;   // 20261019 ZJH 评审 B-G10：文字结果（灯连不了）
         text.strName = QStringLiteral("text");
         text.nType = QMetaType::QString;
-        return {ok, score, text};
+        quartz::abi::FieldDesc dists;   // 20261019 ZJH Q14e：一串小数（表格多值铺开、函数图「本件的多个值」）
+        dists.strName = QStringLiteral("dists");
+        dists.nType = QMetaType::QVariantList;
+        dists.nElemType = QMetaType::Double;
+        return {ok, score, text, dists};
     }
     bool applyParams(const quartz::abi::ParamSet&, QString*) override { return true; }
     quartz::abi::ToolStatus run(quartz::abi::ToolContext&) override { return quartz::abi::ToolStatus::Ok; }
@@ -2070,6 +2081,517 @@ struct ExposeMemSink : quartz::foundation::ILogSink {
     QMutex mutex;        // 20261019 ZJH 护 lines
     QStringList lines;   // 20261019 ZJH 收到的行
 };
+
+// ============================================================================ Q14e 场景 dataviz（用上面 Q14c 的假算子与造值函数）
+
+// 20261019 ZJH 数据可视化的文档：主视图（背景色 + 背景图）= 表格 + 两张函数图 + 两个图片框（一个找不到）+ 开「明细」的对话框按钮；明细（背景色）= 一个标签
+UiDoc datavizDoc(const QString& strImg) {
+    UiDoc doc;
+    UiView v1;
+    v1.strId = QStringLiteral("view1");
+    v1.strName = QStringLiteral("数据");
+    v1.strBg = QStringLiteral("#203040");
+    v1.strBgImage = strImg;
+    v1.ptBgOffset = QPoint(100, 410);   // 20261019 ZJH 评审 B-G15：背景图放在没有控件的空白处（预览取像素看得到它）
+    QVariantMap mapTable = uiDefaultProps(QStringLiteral("table"));
+    mapTable.insert(QStringLiteral("rows"), 2);
+    mapTable.insert(QStringLiteral("cols"), 5);
+    mapTable.insert(QStringLiteral("decimals"), 3);   // 20261019 ZJH 评审 B 变异 28：小数位按属性
+    mapTable.insert(QStringLiteral("cells"), QVariantList{
+        QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("项目")}},
+        QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 1}, {QStringLiteral("text"), QStringLiteral("计数")}},
+        QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 2}, {QStringLiteral("expose"), QStringLiteral("模式")}},   // 20261019 ZJH 评审 B-G2：选项型参数显示选项文字
+        QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("值")}},
+        QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 1}, {QStringLiteral("expose"), QStringLiteral("计数")}},
+        QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 2}, {QStringLiteral("expose"), QStringLiteral("分数")}},
+        QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 3}, {QStringLiteral("expose"), QStringLiteral("距离")}}});
+    QVariantMap mapHist = uiDefaultProps(QStringLiteral("functionPlot"));
+    mapHist.insert(QStringLiteral("curve1"), QStringLiteral("分数"));
+    mapHist.insert(QStringLiteral("count"), 10);
+    QVariantMap mapVals = uiDefaultProps(QStringLiteral("functionPlot"));
+    mapVals.insert(QStringLiteral("curve1"), QStringLiteral("距离"));
+    mapVals.insert(QStringLiteral("curve2"), QStringLiteral("分数"));
+    mapVals.insert(QStringLiteral("curve3"), QStringLiteral("模式"));   // 20261019 ZJH Q14e 变异 R17：连了参数（设计页下拉不列；手改的文档才有。计数锁着，先报锁定）
+    mapVals.insert(QStringLiteral("source"), QStringLiteral("values"));
+    QVariantMap mapPic = uiDefaultProps(QStringLiteral("pictureBox"));
+    mapPic.insert(QStringLiteral("image"), strImg);
+    QVariantMap mapMiss = uiDefaultProps(QStringLiteral("pictureBox"));
+    mapMiss.insert(QStringLiteral("image"), QStringLiteral("assets/ui/nope.png"));
+    QVariantMap mapBtn = uiDefaultProps(QStringLiteral("dialogButton"));
+    mapBtn.insert(QStringLiteral("text"), QStringLiteral("明细"));
+    mapBtn.insert(QStringLiteral("target"), QStringLiteral("view2"));
+    v1.vecWidgets << UiWidget{QStringLiteral("table#1"), QStringLiteral("table"), QRect(0, 0, 700, 100), mapTable}
+                  << UiWidget{QStringLiteral("functionPlot#1"), QStringLiteral("functionPlot"), QRect(0, 150, 500, 250), mapHist}
+                  << UiWidget{QStringLiteral("functionPlot#2"), QStringLiteral("functionPlot"), QRect(520, 150, 500, 250), mapVals}
+                  << UiWidget{QStringLiteral("pictureBox#1"), QStringLiteral("pictureBox"), QRect(0, 450, 150, 150), mapPic}
+                  << UiWidget{QStringLiteral("pictureBox#2"), QStringLiteral("pictureBox"), QRect(200, 450, 150, 150), mapMiss}
+                  << UiWidget{QStringLiteral("dialogButton#1"), QStringLiteral("dialogButton"), QRect(400, 450, 150, 50), mapBtn};
+    QVariantMap mapTabs = uiDefaultProps(QStringLiteral("tabView"));   // 20261019 ZJH 评审 B-G1：选项卡（空页 + 趋势页）
+    mapTabs.insert(QStringLiteral("views"), QStringList({QStringLiteral("view4"), QStringLiteral("view3")}));
+    v1.vecWidgets << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(560, 420, 600, 360), mapTabs};
+    UiView v2;
+    v2.strId = QStringLiteral("view2");
+    v2.strName = QStringLiteral("明细");
+    v2.sz = QSize(400, 300);
+    v2.strBg = QStringLiteral("#405060");
+    QVariantMap mapLbl = uiDefaultProps(QStringLiteral("label"));
+    mapLbl.insert(QStringLiteral("text"), QStringLiteral("明细页"));
+    QVariantMap mapDlgPlot = uiDefaultProps(QStringLiteral("functionPlot"));   // 20261019 ZJH 评审 B-G5：对话框里的趋势图（N = 30）
+    mapDlgPlot.insert(QStringLiteral("curve1"), QStringLiteral("分数"));
+    mapDlgPlot.insert(QStringLiteral("count"), 30);
+    v2.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 200, 40), mapLbl}
+                  << UiWidget{QStringLiteral("functionPlot#1"), QStringLiteral("functionPlot"), QRect(0, 40, 400, 260), mapDlgPlot};
+    UiView v3;   // 20261019 ZJH 趋势页（选项卡第二页）：N = 20 的趋势图
+    v3.strId = QStringLiteral("view3");
+    v3.strName = QStringLiteral("趋势");
+    v3.sz = QSize(600, 330);
+    v3.strBg = QStringLiteral("#304050");
+    QVariantMap mapPagePlot = uiDefaultProps(QStringLiteral("functionPlot"));
+    mapPagePlot.insert(QStringLiteral("curve1"), QStringLiteral("分数"));
+    mapPagePlot.insert(QStringLiteral("count"), 20);
+    v3.vecWidgets << UiWidget{QStringLiteral("functionPlot#1"), QStringLiteral("functionPlot"), QRect(0, 0, 600, 330), mapPagePlot};
+    UiView v4;   // 20261019 ZJH 空页（选项卡第一页）
+    v4.strId = QStringLiteral("view4");
+    v4.strName = QStringLiteral("空");
+    v4.sz = QSize(600, 330);
+    doc.vecViews = {v1, v2, v3, v4};
+    doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+    return doc;   // 20261019 ZJH 返回文档
+}
+
+// 20261019 ZJH 一件 S1 的记录：分数（可无效）+ 距离（一串）
+RecordView datavizRecord(double dScore, bool bValid, const QVariantList& lstDists) {
+    RecordView rv;
+    rv.strStation = QStringLiteral("S1");
+    rv.bHasFrame = true;
+    rv.bOk = true;
+    rv.vecExposed << exposedValue("score", QStringLiteral("分数"), qv::ExposeType::Real, QVariant::fromValue(static_cast<float>(dScore)),
+                                  bValid ? (qv::exposeflag::kComputed | qv::exposeflag::kValid) : qv::exposeflag::kComputed);
+    qv::ExposedValue d = exposedValue("dists", QStringLiteral("距离"), qv::ExposeType::Real, lstDists.value(0), qv::exposeflag::kComputed | qv::exposeflag::kValid | qv::exposeflag::kMulti);
+    d.lstValues = lstDists;
+    rv.vecExposed << d;
+    return rv;
+}
+
+// 20261019 ZJH 曲线写成字（失败时看得清）
+QString curveText(const QVector<double>& vec) {
+    QStringList lst;
+    for (double d : vec) lst << (std::isnan(d) ? QStringLiteral("x") : QString::number(d));
+    return lst.join(QLatin1Char(','));
+}
+
+// 20261019 ZJH 场景 dataviz（Q14e）
+int scenarioDataViz(const QString& strRoot) {
+    Q_UNUSED(strRoot);
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    QString strErr;
+    pRig->registry.registerTool(QStringLiteral("ExpoUi"), [] { return std::unique_ptr<quartz::abi::ITool>(new ExposeUiTool); }, &strErr);
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    QWidget* pHost = pWin->panelHost();
+    {   // 20261019 ZJH S1 加一个假算子节点：开放计数（参数）、分数、距离（结果）
+        qv::FlowNode node;
+        node.strName = QStringLiteral("测");
+        node.strType = QStringLiteral("ExpoUi");
+        node.params.set(QStringLiteral("count"), 42);
+        qv::writeNodeExposes(node, {exposeItem(qv::ExposeKind::Param, "count", QStringLiteral("计数"), qv::ExposeType::DInt, 0),
+                                    exposeItem(qv::ExposeKind::Result, "score", QStringLiteral("分数"), qv::ExposeType::Real, 0),
+                                    exposeItem(qv::ExposeKind::Result, "dists", QStringLiteral("距离"), qv::ExposeType::Real, 1),
+                                    exposeItem(qv::ExposeKind::Param, "mode", QStringLiteral("模式"), qv::ExposeType::DInt, 1)});
+        node.extra.insert(QLatin1String(qv::kLockedParamsKey), QJsonArray{QStringLiteral("count")});   // 20261019 ZJH 评审 A-I1 / B-G2：计数锁定——表格照样显示
+        pRig->sol.stations[0].flow.nodes.push_back(node);
+    }
+    // 20261019 ZJH 造一张 80 × 40 的图、拷进方案资产目录（同设计页选图）
+    QTemporaryDir tmp;
+    QImage img(80, 40, QImage::Format_RGB32);
+    img.fill(Qt::green);
+    const QString strSrc = tmp.filePath(QStringLiteral("logo.png"));
+    expect(img.save(strSrc, "PNG"), "made a png");
+    QString strWhyImg;
+    const QString strImg = uiImportImage(strSrc, QStringLiteral("assets"), quartz::foundation::Paths::recipes(), &strWhyImg);
+    expect(!strImg.isEmpty(), "imported the png", strWhyImg);
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pWin->setUiDoc(datavizDoc(strImg));
+    pump(300);
+
+    // ---- ① 表格：表头与固定文字、参数值、结果还没跑过 ----
+    auto* pTable = pHost->findChild<TableWidget*>();
+    expect(pTable != nullptr, "the table is built");
+    if (!pTable) return 1;
+    expect(pTable->shownAt(0, 0).strText == QStringLiteral("项目") && pTable->shownAt(1, 0).strText == QStringLiteral("值"), "fixed texts are shown");
+    expect(pTable->shownAt(1, 1).strText == QStringLiteral("42 ms") && pTable->shownAt(1, 1).bValue, "a locked parameter cell still shows the solution value with its unit (review A-I1)",
+           pTable->shownAt(1, 1).strText);
+    expect(pTable->shownAt(0, 2).strText == QStringLiteral("一"), "an option parameter shows the option text (review B-D3)", pTable->shownAt(0, 2).strText);
+    expect(pTable->shownAt(1, 2).strText == QStringLiteral("—") && pTable->shownAt(1, 2).strTip.contains(QStringLiteral("还没跑过")), "a result cell before any part shows a dash and says why",
+           pTable->shownAt(1, 2).strTip);
+    // ---- ② 来一件：分数按两位小数、距离多值往右铺、截掉的说一声 ----
+    pWin->onFlushed(QStringLiteral("S1"), datavizRecord(0.875, true, {1.0, 2.0, 3.0, 4.0, 5.0}), StationCounters());
+    pump(80);
+    expect(pTable->shownAt(1, 2).strText == QStringLiteral("0.875"), "a result cell shows the latest part with the decimals", pTable->shownAt(1, 2).strText);
+    expect(pTable->shownAt(1, 3).strText == QStringLiteral("1.000") && pTable->shownAt(1, 4).strText == QStringLiteral("2.000"), "multi-values spill to the right",
+           pTable->shownAt(1, 4).strText);
+    expect(pTable->shownAt(1, 4).strTip.startsWith(QStringLiteral("2.000\n")), "a value cell's tooltip starts with the full value (review B-D12)", pTable->shownAt(1, 4).strTip);
+    expect(pTable->shownAt(1, 3).strTip.contains(QStringLiteral("还有 3 个没显示")), "the cut values are reported", pTable->shownAt(1, 3).strTip);
+    pRig->sol.stations[0].flow.nodes[0].params.set(QStringLiteral("count"), 7);   // 20261019 ZJH 别处改了参数
+    pWin->refreshParams();
+    pump(30);
+    expect(pTable->shownAt(1, 1).strText == QStringLiteral("7 ms"), "a parameter cell follows the solution", pTable->shownAt(1, 1).strText);
+
+    // ---- ③ 函数图「本件的多个值」：距离那一串、分数一个点 ----
+    FunctionPlotWidget* pHist = nullptr;   // 20261019 ZJH 最近 N 件
+    FunctionPlotWidget* pVals = nullptr;   // 20261019 ZJH 本件的多个值
+    for (FunctionPlotWidget* p : pHost->findChildren<FunctionPlotWidget*>(QString(), Qt::FindDirectChildrenOnly)) (p->source() == FunctionPlotWidget::Source::History ? pHist : pVals) = p;   // 20261019 ZJH 选项卡页里那张不算
+    expect(pHist && pVals, "both plots are built");
+    if (!pHist || !pVals) return 1;
+    expect(pVals->series().value(0) == QVector<double>({1, 2, 3, 4, 5}), "the values plot draws the list of the latest part", curveText(pVals->series().value(0)));
+    expect(pVals->series().value(1).size() == 1 && pVals->legendShown(), "a single value is one point; two curves show a legend");
+    expect(!pHist->legendShown(), "one curve shows no legend");
+    expect(pVals->series().value(2).isEmpty() && pVals->toolTip().contains(QStringLiteral("「模式」不是数值结果")), "a curve bound to a parameter is not drawn and the tip says why (review B-D7)",
+           pVals->toolTip());
+    {   // 20261019 ZJH 评审 A-I6 / B-G19：首值转不了（整项没有有效位）——整串照样显示，转不了的那个断线 / 「—」
+        RecordView rv = datavizRecord(0.5, true, {});
+        qv::ExposedValue d = exposedValue("dists", QStringLiteral("距离"), qv::ExposeType::Real, QVariant(), qv::exposeflag::kComputed | qv::exposeflag::kNotConvertible | qv::exposeflag::kMulti);
+        d.lstValues = {QVariant(), 2.0f, 3.0f};
+        rv.vecExposed[1] = d;
+        pWin->onFlushed(QStringLiteral("S1"), rv, StationCounters());
+        pump(80);
+        const QVector<double> vecV = pVals->series().value(0);
+        expect(vecV.size() == 3 && std::isnan(vecV.at(0)) && vecV.at(1) == 2, "a list whose first value failed still plots, with a gap", curveText(vecV));
+        expect(pTable->shownAt(1, 3).strText == QStringLiteral("—") && pTable->shownAt(1, 4).strText == QStringLiteral("2.000"), "and the table shows the rest",
+               pTable->shownAt(1, 4).strText);
+    }
+    // ---- ④ 函数图「最近 N 件」：全速记录逐件进、无效断线、只留最新 N；节流后的那条路不记 ----
+    expect(pWin->trendStore().registeredCount() == 1, "the history plot registers its result", QString::number(pWin->trendStore().registeredCount()));
+    for (int i = 1; i <= 12; ++i) pWin->noteTrendRecord(datavizRecord(i, i != 11, {}));   // 20261019 ZJH 12 件，第 11 件无效
+    pump(250);   // 20261019 ZJH 合并重画（100 ms）
+    const QVector<double> vecHist = pHist->series().value(0);
+    expect(vecHist.size() == 10 && vecHist.first() == 3 && std::isnan(vecHist.at(8)) && vecHist.last() == 12, "the history plot keeps the newest N parts with a gap for the invalid one",
+           curveText(vecHist));
+    pWin->onFlushed(QStringLiteral("S1"), datavizRecord(99, true, {}), StationCounters());   // 20261019 ZJH 节流那条路：不进趋势
+    pump(250);
+    expect(pHist->series().value(0).last() == 12, "the throttled feed does not add trend points", curveText(pHist->series().value(0)));
+    expect(pHist->range().dMin < 3 && pHist->range().dMax > 12, "the auto range covers the data");
+    // ---- ④b 评审 A-I3 / B-G1 / G19 / G10：选项卡第二页的趋势图藏着时没画，切过去按缓存画（停线也看得到）；各取各的 N；页宿主画页视图的背景 ----
+    auto* pTabs = pHost->findChild<TabViewWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    QWidget* pTrendPage = pTabs ? pTabs->pageHost(QStringLiteral("view3")) : nullptr;
+    auto* pPagePlot = pTrendPage ? pTrendPage->findChild<FunctionPlotWidget*>() : nullptr;
+    expect(pPagePlot && pPagePlot->series().value(0).isEmpty(), "a trend plot on a hidden page is not drawn yet");
+    if (pTabs) pTabs->tabBar()->setCurrentIndex(1);   // 20261019 ZJH 用户点第二个页签
+    pump(30);
+    expect(pPagePlot && pPagePlot->series().value(0).size() == 12, "switching to the page draws its trend from the store (own N = 20)",
+           pPagePlot ? curveText(pPagePlot->series().value(0)) : QString());
+    auto* pPageBack = pTrendPage ? pTrendPage->findChild<ViewBackdrop*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    expect(pPageBack && pPageBack->color() == QStringLiteral("#304050"), "a tab page paints its view background");
+    // ---- ④c 评审 B-G18：连续来件（每 50 ms 一件）时也按 100 ms 画（定时器不被每件重启）----
+    QSet<double> setSeen;   // 20261019 ZJH 来件途中画出来的最后一个值
+    for (int i = 0; i < 12; ++i) {
+        pWin->noteTrendRecord(datavizRecord(100 + i, true, {}));
+        pump(50);
+        if (!pHist->series().value(0).isEmpty()) setSeen.insert(pHist->series().value(0).last());
+    }
+    expect(setSeen.size() >= 3, "the trend is redrawn while parts keep coming", QString::number(setSeen.size()));
+    // ---- ④d 评审 B-G5：对话框里的趋势图也登记（N = 30）；关掉之后登记回到 20、缓存截到 20 ----
+    if (DialogButtonWidget* pOpenD = dialogButtonIn(pHost, "明细")) pOpenD->button()->click();
+    pump(250);
+    for (int i = 0; i < 25; ++i) pWin->noteTrendRecord(datavizRecord(200 + i, true, {}));
+    pump(250);
+    ViewDialog* pDlgT = openDialog("明细");
+    auto* pDlgPlot = pDlgT ? pDlgT->host()->findChild<FunctionPlotWidget*>() : nullptr;
+    expect(pDlgPlot && pDlgPlot->series().value(0).size() == 30 && pHist->series().value(0).size() == 10, "each plot takes its own N from one store (dialog 30, main 10)",
+           pDlgPlot ? QString::number(pDlgPlot->series().value(0).size()) : QString());
+    if (pDlgT) pDlgT->close();
+    pump(250);
+    expect(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).size() == 20, "closing the dialog re-registers and trims the store (review B-D5)",
+           QString::number(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).size()));
+    // ---- ④e 评审 B-G4：换型 / 重铺清掉趋势（登记留着），再来一件只有一个点 ----
+    pWin->reloadStations();
+    pump(250);
+    expect(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).isEmpty() && pWin->trendStore().registeredCount() == 1,
+           "reloading the stations clears the trend but keeps the registration");
+    pWin->noteTrendRecord(datavizRecord(5, true, {}));
+    expect(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).size() == 1, "and the next part starts a new trend");
+    {   // 20261019 ZJH Q14e 变异 R16（评审 A-I2）：流程整段替换、节点改了名——趋势按新节点重登，改名后来的件照样记
+        pRig->sol.stations[0].flow.nodes[0].strName = QStringLiteral("测二");
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        RecordView rvRenamed = datavizRecord(6, true, {});
+        for (qv::ExposedValue& e : rvRenamed.vecExposed) e.strNode = QStringLiteral("测二");   // 20261019 ZJH 新流程出的件带新节点名
+        pWin->noteTrendRecord(rvRenamed);
+        expect(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测二"), QStringLiteral("score")).size() == 1, "after the node is renamed the trend follows the new node",
+               QString::number(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测二"), QStringLiteral("score")).size()));
+        pRig->sol.stations[0].flow.nodes[0].strName = QStringLiteral("测");
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(30);
+    }
+    pTable = pHost->findChild<TableWidget*>();   // 20261019 ZJH 重铺之后实例可能重建：重取
+    if (!pTable) return 1;
+
+    // ---- ⑤ 图片框：保持比例居中；找不到的画虚线框、悬停给路径 ----
+    PictureBoxWidget* pPic = nullptr;   // 20261019 ZJH 有图的
+    PictureBoxWidget* pMiss = nullptr;   // 20261019 ZJH 找不到的
+    for (PictureBoxWidget* p : pHost->findChildren<PictureBoxWidget*>()) (p->missing() ? pMiss : pPic) = p;
+    expect(pPic && pMiss, "both picture boxes are built");
+    if (pPic) {
+        const QSize szExp = QSize(80, 40).scaled(pPic->size(), Qt::KeepAspectRatio);
+        expect(pPic->imageRect() == QRect(QPoint((pPic->width() - szExp.width()) / 2, (pPic->height() - szExp.height()) / 2), szExp), "keep-aspect pictures are centred",
+               rectText(pPic->imageRect()));
+    }
+    expect(pMiss && pMiss->toolTip().contains(QStringLiteral("nope.png")), "a missing picture names its path", pMiss ? pMiss->toolTip() : QString());
+    {   // 20261019 ZJH 评审 B-G9：拉伸 / 原尺寸；没设图的不算找不到
+        auto* pFit = new PictureBoxWidget;   // 20261019 ZJH 顶层（不释放）
+        pFit->resize(150, 150);
+        QVariantMap mapFit = uiDefaultProps(QStringLiteral("pictureBox"));
+        mapFit.insert(QStringLiteral("image"), strImg);
+        mapFit.insert(QStringLiteral("fit"), QStringLiteral("stretch"));
+        pFit->configure(mapFit, quartz::foundation::Paths::recipes());
+        expect(pFit->imageRect() == QRect(0, 0, 150, 150), "stretch fills the box", rectText(pFit->imageRect()));
+        mapFit.insert(QStringLiteral("fit"), QStringLiteral("original"));
+        pFit->configure(mapFit, quartz::foundation::Paths::recipes());
+        expect(pFit->imageRect() == QRect(35, 55, 80, 40), "original size is centred", rectText(pFit->imageRect()));
+        pFit->resize(40, 20);
+        expect(pFit->imageRect() == QRect(-20, -10, 80, 40), "original size larger than the box is centred and clipped", rectText(pFit->imageRect()));
+        auto* pNone = new PictureBoxWidget;   // 20261019 ZJH 没设图
+        pNone->configure(uiDefaultProps(QStringLiteral("pictureBox")), quartz::foundation::Paths::recipes());
+        expect(!pNone->missing() && pNone->imageRect().isEmpty(), "a box without an image is not reported missing");
+        // 20261019 ZJH Q14e 变异 W10：先配（文件还没到位 → 找不到），拷到位后同属性再配一次——重读（不停在「找不到」）
+        auto* pLate = new PictureBoxWidget;   // 20261019 ZJH 顶层（不释放）
+        pLate->resize(150, 150);
+        QVariantMap mapLate = uiDefaultProps(QStringLiteral("pictureBox"));
+        mapLate.insert(QStringLiteral("image"), QStringLiteral("assets/ui/late.png"));
+        const QString strLate = quartz::foundation::Paths::recipes() + QStringLiteral("/assets/ui/late.png");
+        QFile::remove(strLate);
+        pLate->configure(mapLate, quartz::foundation::Paths::recipes());
+        expect(pLate->missing(), "a picture that is not there yet is missing");
+        expect(QFile::copy(strSrc, strLate), "the picture arrives later");
+        pLate->configure(mapLate, quartz::foundation::Paths::recipes());
+        expect(!pLate->missing() && !pLate->imageRect().isEmpty(), "configuring again reads a picture that arrived later");
+        QFile::remove(strLate);
+    }
+    {   // 20261019 ZJH 评审 B-G8：固定量程与边界带（控件层：带里带外像素不同）
+        auto* pBand = new FunctionPlotWidget;   // 20261019 ZJH 顶层（不释放）
+        pBand->resize(400, 250);
+        QVariantMap mapBand = uiDefaultProps(QStringLiteral("functionPlot"));
+        mapBand.insert(QStringLiteral("autoY"), false);
+        mapBand.insert(QStringLiteral("yMin"), -5.0);
+        mapBand.insert(QStringLiteral("yMax"), 5.0);
+        mapBand.insert(QStringLiteral("limits"), true);
+        mapBand.insert(QStringLiteral("lower"), -1.0);
+        mapBand.insert(QStringLiteral("upper"), 1.0);
+        pBand->configure(mapBand);
+        expect(pBand->range().dMin == -5.0 && pBand->range().dMax == 5.0, "a fixed range uses yMin / yMax");
+        const QImage imgBand = pBand->grab().toImage();
+        const int x = imgBand.width() / 2 + 7;   // 20261019 ZJH 避开竖网格线
+        const QColor colIn = imgBand.pixelColor(x, imgBand.height() / 2 - 12);   // 20261019 ZJH 带里（值约 0.5，不在刻度线上）
+        const QColor colOut = imgBand.pixelColor(x, imgBand.height() / 6);   // 20261019 ZJH 带外（值约 3.5）
+        expect(colIn != colOut, "the band between the limits is shaded", colIn.name() + QStringLiteral(" ") + colOut.name());
+        mapBand.insert(QStringLiteral("autoY"), true);
+        mapBand.insert(QStringLiteral("lower"), -40.0);
+        pBand->configure(mapBand);
+        pBand->setSeries({{0.0, 1.0}});
+        expect(pBand->range().dMin < -40.0, "an auto range includes the shown limits");
+        // 20261019 ZJH Q14e 变异 W12：本件两个值——横轴刻度只落在整下标上（按 80 px 一格会想要 0.5 的步长：0、0.5、1）
+        mapBand.insert(QStringLiteral("source"), QStringLiteral("values"));
+        pBand->configure(mapBand);
+        pBand->setSeries({{1.0, 2.0}});
+        pBand->grab();
+        bool bInt = !pBand->xTicks().isEmpty();
+        QStringList lstTicks;
+        for (double d : pBand->xTicks()) { bInt = bInt && d == std::floor(d); lstTicks << QString::number(d); }
+        expect(bInt, "x ticks fall on whole indexes", lstTicks.join(QLatin1Char(',')));
+    }
+
+    // ---- ⑥ 视图背景：主窗口画背景色与背景图（随视图比例缩）；调机态藏；对话框里各画各的 ----
+    auto* pBack = pHost->findChild<ViewBackdrop*>(QString(), Qt::FindDirectChildrenOnly);
+    expect(pBack && pBack->isVisible() && pBack->color() == QStringLiteral("#203040") && pBack->hasImage(), "the main host paints the view background");
+    if (pBack) {
+        expect(pBack->geometry() == pHost->rect(), "the backdrop covers the host", rectText(pBack->geometry()));
+        expect(pBack->imageRect() == uiMapRect(QRect(QPoint(100, 410), QSize(80, 40)), QSize(1200, 800), pHost->size()), "the background image is mapped like the widgets",
+               rectText(pBack->imageRect()));
+        expect(pHost->children().indexOf(pBack) == 0 || pHost->children().indexOf(pBack) < pHost->children().indexOf(pTable), "the backdrop is under the widgets");
+    }
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(250);
+    expect(pBack && !pBack->isVisible(), "setup mode does not paint the view background");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(250);
+    expect(pBack && pBack->isVisible(), "back in production it is painted again");
+    DialogButtonWidget* pOpen = dialogButtonIn(pHost, "明细");
+    if (pOpen) pOpen->button()->click();
+    pump(250);
+    ViewDialog* pDlg = openDialog("明细");
+    auto* pDlgBack = pDlg ? pDlg->host()->findChild<ViewBackdrop*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    expect(pDlgBack && pDlgBack->color() == QStringLiteral("#405060") && !pDlgBack->hasImage(), "a dialog paints its own view background");
+    if (pDlg) pDlg->close();
+    pump(200);
+    {   // 20261019 ZJH 评审 B-G10：换文档——背景跟着变；运行视图没有背景色与背景图时背景层藏起
+        UiDoc dOther = datavizDoc(strImg);
+        dOther.vecViews[0].strBg = QStringLiteral("#112233");
+        dOther.vecViews[0].ptBgOffset = QPoint(0, 0);
+        pWin->setUiDoc(dOther);
+        pump(250);
+        expect(pBack && pBack->color() == QStringLiteral("#112233") && pBack->imageRect() == uiMapRect(QRect(QPoint(0, 0), QSize(80, 40)), QSize(1200, 800), pHost->size()),
+               "a new layout updates the background", pBack ? rectText(pBack->imageRect()) : QString());
+        dOther.vecViews[0].strBg.clear();
+        dOther.vecViews[0].strBgImage.clear();
+        pWin->setUiDoc(dOther);
+        pump(250);
+        expect(pBack && !pBack->isVisible(), "a view without background colour or image hides the backdrop");
+    }
+
+    // ---- ⑦ 设计页：单元格编辑器、选图、背景图、小数编辑器、预览 ----
+    {
+        UiEditSession session(datavizDoc(strImg));
+        auto* pProps = new UiPropertyPanel;   // 20261019 ZJH 顶层属性面板（不释放）
+        QString strStatus;   // 20261019 ZJH 状态行最近一句
+        QObject::connect(pProps, &UiPropertyPanel::statusMessage, [&strStatus](const QString& s) { strStatus = s; });
+        pProps->setCatalog({QStringLiteral("S1"), QStringLiteral("S2")}, {}, uiExposeEntriesOf(pRig->sol, pRig->registry));
+        pProps->setSession(&session);
+        pProps->show();
+        session.selectOnly({QStringLiteral("table#1")});
+        pProps->syncFromSession();
+        pump(80);
+        QWidget* pCellsEd = pProps->editorFor(QStringLiteral("prop:cells"));
+        auto* pGrid = pCellsEd ? pCellsEd->findChild<QTableWidget*>(QStringLiteral("cellsGrid")) : nullptr;
+        auto* pText = pCellsEd ? pCellsEd->findChild<QLineEdit*>(QStringLiteral("cellText")) : nullptr;
+        auto* pExp = pCellsEd ? pCellsEd->findChild<QComboBox*>(QStringLiteral("cellExpose")) : nullptr;
+        expect(pGrid && pText && pExp && pGrid->rowCount() == 2 && pGrid->columnCount() == 5, "the cells editor shows the table's rows and columns");
+        if (pGrid && pText && pExp) {
+            expect(pGrid->item(1, 2) && pGrid->item(1, 2)->text() == QStringLiteral("〈分数〉"), "a bound cell shows the expose name", pGrid->item(1, 2) ? pGrid->item(1, 2)->text() : QString());
+            expect(pExp->findData(QStringLiteral("计数")) > 0 && pExp->findData(QStringLiteral("距离")) > 0, "the cell expose list has parameters and results");
+            pGrid->setCurrentCell(0, 4);   // 20261019 ZJH 选右上角那格
+            pump(30);
+            pText->setText(QStringLiteral("备注"));
+            emit pText->editingFinished();
+            pump(30);
+            const QVector<UiTableCell> vecCells = uiTableCellsFromProp(session.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")), 2, 5);
+            bool bHas = false;
+            for (const UiTableCell& c : vecCells) bHas = bHas || (c.nRow == 0 && c.nCol == 4 && c.strText == QStringLiteral("备注"));
+            expect(bHas, "typing in the cell text sets that cell");
+            pGrid->setCurrentCell(1, 2);   // 20261019 ZJH 换到分数那格：两行跟着换
+            pump(30);
+            expect(pText->text().isEmpty() && pExp->currentData().toString() == QStringLiteral("分数"), "switching cells fills the two rows", pExp->currentText());
+            // 20261019 ZJH 评审 B-G12：开放项框——选一项交数据、手填交字、「不连」且没文字这一格清掉
+            pGrid->setCurrentCell(0, 3);
+            pump(30);
+            const auto cellAt = [&session](int r, int c) {   // 20261019 ZJH 会话里那一格
+                for (const UiTableCell& x : uiTableCellsFromProp(session.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")), 50, 20))
+                    if (x.nRow == r && x.nCol == c) return x;
+                return UiTableCell{r, c, QString(), QString()};
+            };
+            const int nScore = pExp->findData(QStringLiteral("分数"));
+            pExp->setCurrentIndex(nScore);
+            emit pExp->activated(nScore);
+            pump(30);
+            expect(cellAt(0, 3).strExpose == QStringLiteral("分数"), "choosing an expose binds the cell");
+            pExp->setEditText(QStringLiteral("新项"));
+            emit pExp->lineEdit()->editingFinished();
+            pump(30);
+            expect(cellAt(0, 3).strExpose == QStringLiteral("新项"), "a typed expose name is stored as typed", cellAt(0, 3).strExpose);
+            pExp->setCurrentIndex(0);   // 20261019 ZJH 「不连」
+            emit pExp->activated(0);
+            pump(30);
+            bool bGone = true;
+            for (const UiTableCell& c : uiTableCellsFromProp(session.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")), 50, 20)) bGone = bGone && !(c.nRow == 0 && c.nCol == 3);
+            expect(bGone, "no expose and no text removes the cell");
+        }
+        session.setProp(QStringLiteral("table#1"), QStringLiteral("rows"), 3);
+        pProps->syncFromSession();
+        pump(50);
+        pGrid = pCellsEd ? pCellsEd->findChild<QTableWidget*>(QStringLiteral("cellsGrid")) : nullptr;
+        expect(pGrid && pGrid->rowCount() == 3, "the grid follows the row count", pGrid ? QString::number(pGrid->rowCount()) : QString());
+        // 20261019 ZJH 选图：钩子给源文件——拷进资产目录、存相对路径；不认的格式说原因
+        session.selectOnly({QStringLiteral("pictureBox#2")});
+        pProps->syncFromSession();
+        pump(50);
+        QWidget* pImgEd = pProps->editorFor(QStringLiteral("prop:image"));
+        auto* pPick = pImgEd ? pImgEd->findChild<QToolButton*>(QStringLiteral("imagePick")) : nullptr;
+        UiPropertyPanel::setImagePickerForTests([strSrc](QWidget*) { return strSrc; });
+        if (pPick) pPick->click();
+        pump(50);
+        expect(session.currentView().find(QStringLiteral("pictureBox#2"))->mapProps.value(QStringLiteral("image")).toString() == strImg, "picking an image stores the relative asset path");
+        pProps->setAssetPrefix(QStringLiteral("assets/配方A"));   // 20261019 ZJH 评审 B-G14：资产前缀接得上
+        pImgEd = pProps->editorFor(QStringLiteral("prop:image"));
+        pPick = pImgEd ? pImgEd->findChild<QToolButton*>(QStringLiteral("imagePick")) : nullptr;
+        if (pPick) pPick->click();
+        pump(50);
+        expect(session.currentView().find(QStringLiteral("pictureBox#2"))->mapProps.value(QStringLiteral("image")).toString().startsWith(QStringLiteral("assets/配方A/ui/")),
+               "the image goes into the solution's asset folder");
+        pProps->setAssetPrefix(QStringLiteral("assets"));
+        const QString strGif = tmp.filePath(QStringLiteral("a.gif"));
+        QFile fGif(strGif);
+        if (fGif.open(QIODevice::WriteOnly)) { fGif.write("GIF89a"); fGif.close(); }
+        UiPropertyPanel::setImagePickerForTests([strGif](QWidget*) { return strGif; });
+        pImgEd = pProps->editorFor(QStringLiteral("prop:image"));
+        pPick = pImgEd ? pImgEd->findChild<QToolButton*>(QStringLiteral("imagePick")) : nullptr;
+        if (pPick) pPick->click();
+        pump(50);
+        expect(strStatus == QStringLiteral("只认 png / bmp / jpg 图片"), "an unknown format is refused with a reason", strStatus);
+        auto* pClear = pImgEd ? pImgEd->findChild<QToolButton*>(QStringLiteral("imageClear")) : nullptr;
+        if (pClear) pClear->click();
+        pump(50);
+        expect(session.currentView().find(QStringLiteral("pictureBox#2"))->mapProps.value(QStringLiteral("image")).toString().isEmpty(), "the clear button removes the image");
+        UiPropertyPanel::setImagePickerForTests({});
+        // 20261019 ZJH 视图背景图偏移、函数图的小数
+        session.clearSelection();
+        pProps->syncFromSession();
+        pump(50);
+        auto* pBgX = qobject_cast<QSpinBox*>(pProps->editorFor(QStringLiteral("view:bgX")));
+        if (pBgX) pBgX->setValue(30);
+        pump(30);
+        expect(session.currentView().ptBgOffset == QPoint(30, 410), "the background offset is edited in the view properties");
+        auto* pBgY = qobject_cast<QSpinBox*>(pProps->editorFor(QStringLiteral("view:bgY")));
+        if (pBgY) pBgY->setValue(420);
+        pump(30);
+        expect(session.currentView().ptBgOffset == QPoint(30, 420), "and the Y offset");
+        // 20261019 ZJH 评审 B-G13：视图背景图——选图、去掉、再选回来
+        QWidget* pBgImgEd = pProps->editorFor(QStringLiteral("view:bgImage"));
+        expect(pBgImgEd != nullptr, "the view properties have a background image row");
+        UiPropertyPanel::setImagePickerForTests([strSrc](QWidget*) { return strSrc; });
+        if (auto* pClearBg = pBgImgEd ? pBgImgEd->findChild<QToolButton*>(QStringLiteral("imageClear")) : nullptr) pClearBg->click();
+        pump(30);
+        expect(session.currentView().strBgImage.isEmpty(), "the background image can be removed");
+        pBgImgEd = pProps->editorFor(QStringLiteral("view:bgImage"));
+        if (auto* pPickBg = pBgImgEd ? pBgImgEd->findChild<QToolButton*>(QStringLiteral("imagePick")) : nullptr) pPickBg->click();
+        pump(30);
+        expect(session.currentView().strBgImage == strImg, "and picked again", session.currentView().strBgImage);
+        UiPropertyPanel::setImagePickerForTests({});
+        session.selectOnly({QStringLiteral("functionPlot#1")});
+        pProps->syncFromSession();
+        pump(50);
+        auto* pYMin = qobject_cast<QDoubleSpinBox*>(pProps->editorFor(QStringLiteral("prop:yMin")));
+        expect(pYMin && pYMin->decimals() == 3, "a real property uses a decimal box");
+        if (pYMin) pYMin->setValue(-2.5);
+        pump(30);
+        expect(session.currentView().find(QStringLiteral("functionPlot#1"))->mapProps.value(QStringLiteral("yMin")).toDouble() == -2.5, "the decimal box writes the value");
+        auto* pCurve = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("prop:curve1")));
+        expect(pCurve && pCurve->findData(QStringLiteral("分数")) > 0 && pCurve->findData(QStringLiteral("计数")) < 0, "the curve list has numeric results only");
+        auto* pCanvas = new UiDesignCanvas;   // 20261019 ZJH 顶层工作区（不释放）
+        pCanvas->resize(1200, 800);
+        pCanvas->setSession(&session);
+        pCanvas->show();
+        pump(200);
+        auto* pPrevTable = qobject_cast<TableWidget*>(pCanvas->previewOf(QStringLiteral("table#1")));
+        auto* pPrevPic = qobject_cast<PictureBoxWidget*>(pCanvas->previewOf(QStringLiteral("pictureBox#1")));
+        auto* pPrevPlot = qobject_cast<FunctionPlotWidget*>(pCanvas->previewOf(QStringLiteral("functionPlot#1")));
+        expect(pPrevTable && pPrevTable->shownAt(1, 1).strText == QStringLiteral("〈计数〉"), "the table preview shows the expose names");
+        expect(pPrevPic && !pPrevPic->missing() && !pPrevPic->imageRect().isEmpty(), "the picture preview draws the image");
+        expect(pPrevPlot && !pPrevPlot->series().value(0).isEmpty(), "the plot preview draws a sample curve");
+        pCanvas->grab();   // 20261019 ZJH Q14e 变异 V01：画一次（背景图在画的时候读）
+        const QRect rcWsBg = pCanvas->workspaceRect();   // 20261019 ZJH 工作区
+        const double dSBg = pCanvas->scale();   // 20261019 ZJH 缩放
+        const QRectF rcBgExp(rcWsBg.x() + 30 * dSBg, rcWsBg.y() + 420 * dSBg, 80 * dSBg, 40 * dSBg);   // 20261019 ZJH 偏移 (30, 420)、图 80 × 40
+        expect(pCanvas->backgroundImageRect() == rcBgExp, "the designer paints the background image at its offset",
+               QStringLiteral("%1,%2 %3x%4").arg(pCanvas->backgroundImageRect().x()).arg(pCanvas->backgroundImageRect().y()).arg(pCanvas->backgroundImageRect().width()).arg(pCanvas->backgroundImageRect().height()));
+        // 20261019 ZJH 评审 B-G15：工作区画背景图（偏移 (30, 420)、80 × 40 绿图）：图里是绿、图外是背景色
+        const QRect rcWs = pCanvas->workspaceRect();
+        const double dScale = rcWs.width() / 1200.0;
+        const QImage imgCv = pCanvas->grab().toImage();
+        const QColor colImg = imgCv.pixelColor(rcWs.left() + qRound(63 * dScale), rcWs.top() + qRound(443 * dScale));
+        const QColor colBg = imgCv.pixelColor(rcWs.left() + qRound(303 * dScale), rcWs.top() + qRound(443 * dScale));
+        expect(colImg == QColor(Qt::green), "the designer paints the background image at its offset", colImg.name());
+        expect(colBg == QColor(QStringLiteral("#203040")), "and the background colour around it", colBg.name());
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
 
 // 20261019 ZJH 场景 expose（Q14c）
 int scenarioExpose(const QString& strRoot) {
@@ -3284,6 +3806,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("syswidgets")) nRc = scenarioSysWidgets();        // 20261019 ZJH Q14b 评审补
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);         // 20261019 ZJH Q14c
     else if (strScenario == QStringLiteral("views")) nRc = scenarioViews();                  // 20261019 ZJH Q14d
+    else if (strScenario == QStringLiteral("dataviz")) nRc = scenarioDataViz(strRoot);       // 20261019 ZJH Q14e
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3335,6 +3858,13 @@ TEST_CASE("Q14b system: run control, line state and take-over follow the line ru
 TEST_CASE("Q14d views: tab pages follow role access, dialog buttons open one dialog per view, nest, close and close with role changes, read-only views grey controls, the designer edits access and view targets") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("views"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14e dataviz: tables show parameters and results with spilled multi-values, plots draw the newest N parts from every record and the values of the latest part, pictures keep their aspect, views paint background colour and image, the designer edits cells, picks images and decimals") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("dataviz"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

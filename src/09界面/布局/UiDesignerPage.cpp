@@ -285,6 +285,7 @@ void UiDesignerPage::open(const UiDesignContext& ctx) {
     m_pCanvas->setStations(ctx.lstStations);   // 20261019 ZJH 工位画面骨架画抬头用
     m_pCanvas->setSession(m_pSession.get());   // 20261019 ZJH 工作区接上会话
     m_pProps->setCatalog(ctx.lstStations, ctx.mapSources, ctx.vecExposes);   // 20261019 ZJH 属性面板的工位、结果键与开放项（Q14c）目录
+    m_pProps->setAssetPrefix(ctx.strAssetPrefix);   // 20261019 ZJH Q14e：选图拷到哪
     m_pProps->setSession(m_pSession.get());   // 20261019 ZJH 属性面板接上会话
     syncAll();   // 20261019 ZJH 全部跟上
 }

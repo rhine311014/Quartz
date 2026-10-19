@@ -22157,6 +22157,49 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::DataViz</name>
+        <message>
+            <source>（还有 %1 个没显示：格子不够）</source>
+            <translation> (%1 more not shown: not enough cells)</translation>
+        </message>
+        <message>
+            <source>只认 png / bmp / jpg 图片</source>
+            <translation>Only png / bmp / jpg images are accepted</translation>
+        </message>
+        <message>
+            <source>读不了「%1」</source>
+            <translation>Cannot read "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」太大（超过 50 MB）</source>
+            <translation>"%1" is too large (over 50 MB)</translation>
+        </message>
+        <message>
+            <source>这台机器读不了 jpg（缺图片格式插件 qjpeg）：换成 png</source>
+            <translation>This machine cannot read jpg (the qjpeg image format plugin is missing): use png</translation>
+        </message>
+        <message>
+            <source>「%1」不是能读的图片</source>
+            <translation>"%1" is not a readable image</translation>
+        </message>
+        <message>
+            <source>建不了目录「%1」</source>
+            <translation>Cannot create the folder "%1"</translation>
+        </message>
+        <message>
+            <source>写不了「%1」</source>
+            <translation>Cannot write "%1"</translation>
+        </message>
+        <message>
+            <source>找不到图片「%1」</source>
+            <translation>Image not found: "%1"</translation>
+        </message>
+        <message>
+            <source>找不到图片</source>
+            <translation>Image not found</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::DeviceFeatureModel</name>
         <message>
             <source>曝光时间（µs）</source>
@@ -25597,6 +25640,17 @@ Connection status appears here after starting</translation>
         <message>
             <source>停止</source>
             <translation>Stop</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::InteractWidgets</name>
+        <message>
+            <source>此刻 %1%2（%3–%4）</source>
+            <translation>Now %1%2 (%3–%4)</translation>
+        </message>
+        <message>
+            <source>还有 %1 项没显示：把控件拉高</source>
+            <translation>%1 more items not shown: make the widget taller</translation>
         </message>
     </context>
     <context>
@@ -29525,6 +29579,18 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>选项卡页里的选项卡视图不展开（只一层）</source>
             <translation>A tab view inside a tab page is not expanded (one level only)</translation>
+        </message>
+        <message>
+            <source>找不到开放项「%1」</source>
+            <translation>Exposed item "%1" not found</translation>
+        </message>
+        <message>
+            <source>曲线 %1：%2</source>
+            <translation>Curve %1: %2</translation>
+        </message>
+        <message>
+            <source>「%1」不是数值结果：函数图画不了</source>
+            <translation>"%1" is not a numeric result: the function plot cannot draw it</translation>
         </message>
         <message>
             <source>当前用户不能确认报警：换一个有「确认报警」权限的用户登录</source>
@@ -34105,6 +34171,138 @@ Click → back to Live</translation>
             <translation>Image display</translation>
         </message>
         <message>
+            <source>单元格</source>
+            <translation>Cells</translation>
+        </message>
+        <message>
+            <source>行数</source>
+            <translation>Rows</translation>
+        </message>
+        <message>
+            <source>列数</source>
+            <translation>Columns</translation>
+        </message>
+        <message>
+            <source>表格</source>
+            <translation>Table</translation>
+        </message>
+        <message>
+            <source>首行为表头</source>
+            <translation>First row as header</translation>
+        </message>
+        <message>
+            <source>表头底色</source>
+            <translation>Header background</translation>
+        </message>
+        <message>
+            <source>表头字色</source>
+            <translation>Header text color</translation>
+        </message>
+        <message>
+            <source>格线色</source>
+            <translation>Grid line color</translation>
+        </message>
+        <message>
+            <source>数据</source>
+            <translation>Data</translation>
+        </message>
+        <message>
+            <source>坐标</source>
+            <translation>Axes</translation>
+        </message>
+        <message>
+            <source>件数</source>
+            <translation>Part count</translation>
+        </message>
+        <message>
+            <source>自动量程</source>
+            <translation>Auto range</translation>
+        </message>
+        <message>
+            <source>显示边界</source>
+            <translation>Show limits</translation>
+        </message>
+        <message>
+            <source>X 轴标签</source>
+            <translation>X axis label</translation>
+        </message>
+        <message>
+            <source>Y 轴标签</source>
+            <translation>Y axis label</translation>
+        </message>
+        <message>
+            <source>下边界标签</source>
+            <translation>Lower limit label</translation>
+        </message>
+        <message>
+            <source>上边界标签</source>
+            <translation>Upper limit label</translation>
+        </message>
+        <message>
+            <source>函数图</source>
+            <translation>Function plot</translation>
+        </message>
+        <message>
+            <source>曲线 1</source>
+            <translation>Curve 1</translation>
+        </message>
+        <message>
+            <source>曲线 1 颜色</source>
+            <translation>Curve 1 color</translation>
+        </message>
+        <message>
+            <source>曲线 2</source>
+            <translation>Curve 2</translation>
+        </message>
+        <message>
+            <source>曲线 2 颜色</source>
+            <translation>Curve 2 color</translation>
+        </message>
+        <message>
+            <source>曲线 3</source>
+            <translation>Curve 3</translation>
+        </message>
+        <message>
+            <source>曲线 3 颜色</source>
+            <translation>Curve 3 color</translation>
+        </message>
+        <message>
+            <source>曲线 4</source>
+            <translation>Curve 4</translation>
+        </message>
+        <message>
+            <source>曲线 4 颜色</source>
+            <translation>Curve 4 color</translation>
+        </message>
+        <message>
+            <source>数据来源</source>
+            <translation>Data source</translation>
+        </message>
+        <message>
+            <source>最近 N 件</source>
+            <translation>Last N parts</translation>
+        </message>
+        <message>
+            <source>本件的多个值</source>
+            <translation>Values of the latest part</translation>
+        </message>
+        <message>
+            <source>Y 下限</source>
+            <translation>Y minimum</translation>
+        </message>
+        <message>
+            <source>Y 上限</source>
+            <translation>Y maximum</translation>
+        </message>
+        <message>
+            <source>下边界</source>
+            <translation>Lower limit</translation>
+        </message>
+        <message>
+            <source>上边界</source>
+            <translation>Upper limit</translation>
+        </message>
+        <message>
             <source>标签</source>
             <translation>Label</translation>
         </message>
@@ -34255,6 +34453,30 @@ Click → back to Live</translation>
         <message>
             <source>垂直</source>
             <translation>Vertical</translation>
+        </message>
+        <message>
+            <source>图片</source>
+            <translation>Image</translation>
+        </message>
+        <message>
+            <source>图片框</source>
+            <translation>Picture box</translation>
+        </message>
+        <message>
+            <source>缩放方式</source>
+            <translation>Scaling</translation>
+        </message>
+        <message>
+            <source>保持比例</source>
+            <translation>Keep aspect ratio</translation>
+        </message>
+        <message>
+            <source>拉伸</source>
+            <translation>Stretch</translation>
+        </message>
+        <message>
+            <source>原尺寸</source>
+            <translation>Original size</translation>
         </message>
         <message>
             <source>执行控制</source>
@@ -34740,6 +34962,18 @@ Click → back to Live</translation>
             <translation>Background color</translation>
         </message>
         <message>
+            <source>背景图</source>
+            <translation>Background image</translation>
+        </message>
+        <message>
+            <source>背景图 X</source>
+            <translation>Background image X</translation>
+        </message>
+        <message>
+            <source>背景图 Y</source>
+            <translation>Background image Y</translation>
+        </message>
+        <message>
             <source>运行视图</source>
             <translation>Run view</translation>
         </message>
@@ -34854,6 +35088,34 @@ Click → back to Live</translation>
         <message>
             <source>下移（页签往后）</source>
             <translation>Move down (tab later)</translation>
+        </message>
+        <message>
+            <source>选图…</source>
+            <translation>Pick image…</translation>
+        </message>
+        <message>
+            <source>去掉图片</source>
+            <translation>Remove image</translation>
+        </message>
+        <message>
+            <source>选图片</source>
+            <translation>Pick an image</translation>
+        </message>
+        <message>
+            <source>图片 (*.png *.bmp *.jpg *.jpeg)</source>
+            <translation>Images (*.png *.bmp *.jpg *.jpeg)</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>（没有）</source>
+            <translation>(none)</translation>
         </message>
         <message>
             <source>（找不到「%1」）</source>

@@ -16,6 +16,7 @@ enum class ExposeType { Bool, Int, DInt, Real, String };
 
 inline constexpr const char* kExposeKey = "expose";   // 20261015 ZJH 节点附加键
 inline constexpr int kExposeStringBytes = 32;          // 20261015 ZJH STRING 的字节数（UTF-8，截断不劈字）
+inline constexpr int kExposeMaxValues = 256;           // 20261019 ZJH Q14e（设计 R4）：多值最多抄几个（界面的表格 / 函数图用）
 // 20261015 ZJH Q13c 评审 A-Q5：位号上限（每个种类 × 类型 0–255）——PLC 结果区按「类型 + 位号」排，打错一个 10000 会把地址区撑得很大
 inline constexpr int kExposeMaxSlot = 255;
 
@@ -54,6 +55,9 @@ struct ExposedValue {
     int        nSlot = 0;                  // 20261015 ZJH 位号
     QVariant   value;                      // 20261015 ZJH 转换之后的值：bool / qint32 / float / QString；无效时为空
     quint8     nFlags = 0;                 // 20261015 ZJH exposeflag 的位
+    // 20261019 ZJH Q14e（设计 R4）：多值——连的输出这一轮写了多个值时，前 kExposeMaxValues 个按同一类型转好放这里（转不了的那个是空 QVariant）；
+    // 只有一个值时留空（看 value）。只给界面的表格 / 函数图用：PLC 结果区、结果汇集器、审计不看它
+    QVariantList lstValues;
 };
 
 }   // namespace quartz::vision
