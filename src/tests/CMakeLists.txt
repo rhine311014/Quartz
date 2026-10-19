@@ -554,6 +554,10 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/LineControlService.cpp
     # 20261018 ZJH Q13e-T3 IO 控制线服务（机器级配置 + 自开 IO 设备 + 控制线），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/LineIoService.cpp
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑，同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主，同理编进测试目标（TestCommPluginHost 接假通讯插件真 DLL 测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommPluginHost.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
     ${CMAKE_SOURCE_DIR}/src/10应用/AsmMachineWiring.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
@@ -902,10 +906,16 @@ add_executable(quartz_tests
     TestLineIoService.cpp
     # 20261018 ZJH Q13e-T2 用例专用的内存 IO 函数表（按设备名共享、直接设输入、不回环、注入失败、记写序）
     MemIo.h
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（配置修复、参数收拾、校验、动作解析、事件 / 结果 / 快照 JSON、事件队列、结果仓库）
+    TestCommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主（发现、起停与 Shutdown、事件扇出、动作与 ActionDone、受控位与接管、查询、日志、失败与崩溃隔离）
+    TestCommPluginHost.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
 target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测 ${CMAKE_SOURCE_DIR}/src/10应用/存储)
+# 20261020 ZJH Q15a：通讯插件的 C 边界（CommAbi.h）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
 # 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/

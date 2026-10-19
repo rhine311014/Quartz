@@ -286,6 +286,7 @@ private:
     quint32         m_nJobId = 0;                         // 20261015 ZJH 此刻的作业号（没有 = 0）
     bool            m_bContJob = false;                   // 20261015 ZJH 连续作业开着
     QVector<LineIterParam> m_vecIter;                     // 20261015 ZJH 这一段运行的迭代参数（PLC 启动带来的；自动恢复运行时沿用）
+    LineJobTag      m_pendingTag;                         // 20261020 ZJH Q15a：启动命令带的测量号 / 零件号（进运行中开连续作业时交汇集器、用过就清）
 };
 
 }   // namespace quartz::vision

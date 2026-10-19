@@ -182,6 +182,7 @@ TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的�
         {QStringLiteral("07"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("02"), QStringLiteral("03"), QStringLiteral("05")}},
         {QStringLiteral("08"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01")}},
         {QStringLiteral("09"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("03"), QStringLiteral("07"), QStringLiteral("08")}},
+        {QStringLiteral("12"), {}},   // 20261020 ZJH Q15a：通讯插件的 C 边界（纯 C，什么都不依赖；插件与组合根包含它）
     };
     static const QRegularExpression reInclude(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*"([^"]+)")re"),
                                               QRegularExpression::MultilineOption);
@@ -459,6 +460,34 @@ TEST_CASE("source rule Q13e: main checks the IO conflict in the recipe precheck 
     REQUIRE(nCtlStop >= 0);
     CHECK(nShutdown < nIoStop);
     CHECK(nIoStop < nCtlStop);
+}
+
+// 20261020 ZJH Q15a-T4：组合根的通讯插件接线没有用例跑得到，靠源码核——开机之前起启用的实例（运行着的 control 实例算受控来源、开机不自动运行）、
+// 配方表接换型管理器、退出顺序（运行时 shutdown → 通讯插件停 → IO 控制线停）
+TEST_CASE("source rule Q15a: main starts the communication plugins before boot, feeds them the recipe list and stops them after the runtime and before the IO line") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261020 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261020 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK(strSrc.contains(QStringLiteral("commHost(&lineRt, &lineResults)")));   // 20261020 ZJH 接运行时与汇集器
+    CHECK(strSrc.contains(QStringLiteral("commHost.loadAll(Paths::pluginsComm())")));
+    CHECK(strSrc.contains(QStringLiteral("commHost.setRecipeSource(")));
+    CHECK(strSrc.contains(QStringLiteral("commHost.refreshRecipes()")));
+    const qsizetype nStart = strSrc.indexOf(QStringLiteral("commHost.startEnabled()"));   // 20261020 ZJH 起实例
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));               // 20261020 ZJH 开机
+    const qsizetype nBootErr = strSrc.indexOf(QStringLiteral("lineRt.bootIntoError("));   // 20261020 ZJH 开机配方装不上的那条
+    REQUIRE(nStart >= 0);
+    REQUIRE(nBoot >= 0);
+    REQUIRE(nBootErr >= 0);
+    CHECK(nStart < nBoot);
+    CHECK(nStart < nBootErr);
+    const qsizetype nShutdown = strSrc.indexOf(QStringLiteral("lineRt.shutdown()"));
+    const qsizetype nCommStop = strSrc.indexOf(QStringLiteral("commHost.stopAll()"));
+    const qsizetype nIoStop = strSrc.indexOf(QStringLiteral("lineIo.stop()"));
+    REQUIRE(nShutdown >= 0);
+    REQUIRE(nCommStop >= 0);
+    REQUIRE(nIoStop >= 0);
+    CHECK(nShutdown < nCommStop);
+    CHECK(nCommStop < nIoStop);
 }
 
 // 20261018 ZJH Q13f-T3（设计 R3 / R4）：组合根的从机接线没有用例跑得到，靠源码核——开机之前置受主机控制（开机不自动运行、等主机发启动）、

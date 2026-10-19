@@ -56,6 +56,12 @@ add_executable(quartz
     # 20261018 ZJH Q13e-T3 IO 控制线服务：机器级配置 config/line_io.json → 自己开一台 IO 设备（常驻）→ IO 控制线（PLC 经数字 I/O 线启停、准备配方）
     LineIoService.h
     LineIoService.cpp
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）
+    CommPluginModel.h
+    CommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主（发现加载、实例起停、事件扇出、动作排到界面线程、查询快照、受控位）
+    CommPluginHost.h
+    CommPluginHost.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
     AsmMachineWiring.h
     AsmMachineWiring.cpp
@@ -120,6 +126,8 @@ endif()
 # （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响
 # 20260927 ZJH ① 结果落库：加本目录——存储/ 下的 PersistService.h 要 #include "IRunPersist.h"（在本目录，不在存储/ 里）
 target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/评测 ${CMAKE_CURRENT_SOURCE_DIR}/存储)
+# 20261020 ZJH Q15a：通讯插件的 C 边界（src/12通讯插件/CommAbi.h，纯 C、header-only）
+target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
 # 20260913 ZJH M4-P4：加链 quartz_comm。SolutionAssembler 按值持有 CommPool（RunContext::pComm 的来源）。

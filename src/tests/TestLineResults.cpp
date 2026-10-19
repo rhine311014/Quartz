@@ -9,6 +9,7 @@
 #include "ToolRegistry.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QMutex>
 
 #include <thread>
@@ -345,4 +346,72 @@ TEST_CASE("Q13d review result hub: the first record per station wins, a timeout 
     REQUIRE(pInbox->vec.size() == 2);
     CHECK(pInbox->vec[1].eState == LineResultState::Failed);
     CHECK(pInbox->vec[1].nJudge == linejudge::kUnknown);   // 20261015 ZJH H09：不是 NG
+}
+
+// =====================================================================================
+// 20261020 ZJH Q15a-T1 作业标签（设计 docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md R7，照 MERLIC MEAS_ID / PART_ID；作业开始墙钟是作业级的）
+// =====================================================================================
+TEST_CASE("Q15a-T1 result hub: the job tag and the job start wall clock travel with every result of a single job, including an aborted one") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    hub.setLayout(threeItems());  // 20261020 ZJH 装上三项结果区清单
+    auto pInbox = std::make_shared<Inbox>();  // 20261020 ZJH 收件箱
+    hub.addInbox(pInbox);  // 20261020 ZJH 登记收件人
+    const qint64 nBefore = QDateTime::currentMSecsSinceEpoch();   // 20261020 ZJH 开单之前的墙钟
+    // 20261020 ZJH 第 1 单带测量号 / 零件号：两工位齐了并一条
+    hub.beginSingle(1, 3, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("M-1"), QStringLiteral("P-9")});
+    const qint64 nAfter = QDateTime::currentMSecsSinceEpoch();    // 20261020 ZJH 开单之后的墙钟
+    CHECK(hub.runningJobTag().strMeasId == QStringLiteral("M-1"));   // 20261020 ZJH 作业进行中：标签可查（通讯插件的 JobStarted 用）
+    CHECK(hub.runningJobTag().strPartId == QStringLiteral("P-9"));
+    hub.onRecord(record("甲", true, {val("测", "width", 5)}));  // 20261020 ZJH 甲交
+    hub.onRecord(record("乙", true, {val("判", "ok", true)}));  // 20261020 ZJH 乙交：齐了
+    REQUIRE(pInbox->vec.size() == 1);
+    CHECK(hub.runningJobTag().strMeasId.isEmpty());   // 20261020 ZJH 出过结果、作业结束：没有标签
+    const LineResultRecord& r = pInbox->vec[0];  // 20261020 ZJH 并出来的那条
+    CHECK(r.strMeasId == QStringLiteral("M-1"));
+    CHECK(r.strPartId == QStringLiteral("P-9"));
+    // 20261020 ZJH 作业开始的墙钟取在开单那一刻（不是出结果那一刻）
+    CHECK(r.nJobStartMs >= nBefore);
+    CHECK(r.nJobStartMs <= nAfter);
+    CHECK(r.nJobStartMs <= r.nWallMs);
+    // 20261020 ZJH 第 2 单换了标签、没齐就中止：补的那条也带这一单的标签
+    hub.beginSingle(2, 3, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("M-2"), QString()});
+    hub.onRecord(record("甲", true, {}));  // 20261020 ZJH 只到甲
+    REQUIRE(hub.abortSingle(LineResultState::Aborted));
+    REQUIRE(pInbox->vec.size() == 2);
+    CHECK(pInbox->vec[1].strMeasId == QStringLiteral("M-2"));
+    CHECK(pInbox->vec[1].strPartId.isEmpty());
+    CHECK(pInbox->vec[1].nJobStartMs >= r.nJobStartMs);
+    // 20261020 ZJH 第 3 单不带标签：上一单的号不残留
+    hub.beginSingle(3, 3, {QStringLiteral("甲")});
+    hub.onRecord(record("甲", true, {}));
+    REQUIRE(pInbox->vec.size() == 3);
+    CHECK(pInbox->vec[2].strMeasId.isEmpty());
+    CHECK(pInbox->vec[2].strPartId.isEmpty());
+    CHECK(pInbox->vec[2].nJobStartMs > 0);   // 20261020 ZJH 不带标签也有作业开始的墙钟
+}
+
+TEST_CASE("Q15a-T1 result hub: every result of a continuous job carries the job tag and one start wall clock; the next job starts clean") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    hub.setLayout(threeItems());  // 20261020 ZJH 装上三项结果区清单
+    auto pInbox = std::make_shared<Inbox>();  // 20261020 ZJH 收件箱
+    hub.addInbox(pInbox);  // 20261020 ZJH 登记收件人
+    // 20261020 ZJH 带标签的连续作业：每条记录一条结果、都带同一个标签与同一个开始墙钟
+    hub.beginContinuous(9, 5, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("LOT-7"), QStringLiteral("SN-1")});
+    hub.onRecord(record("甲", true, {}));
+    hub.onRecord(record("乙", false, {}));
+    REQUIRE(pInbox->vec.size() == 2);
+    CHECK(pInbox->vec[0].strMeasId == QStringLiteral("LOT-7"));
+    CHECK(pInbox->vec[1].strMeasId == QStringLiteral("LOT-7"));
+    CHECK(pInbox->vec[0].strPartId == QStringLiteral("SN-1"));
+    CHECK(pInbox->vec[1].strPartId == QStringLiteral("SN-1"));
+    CHECK(pInbox->vec[0].nJobStartMs > 0);
+    CHECK(pInbox->vec[0].nJobStartMs == pInbox->vec[1].nJobStartMs);   // 20261020 ZJH 同一个作业：开始墙钟一样
+    hub.endJob();  // 20261020 ZJH 结束
+    // 20261020 ZJH 下一个连续作业不带标签：干净
+    hub.beginContinuous(10, 5, {QStringLiteral("甲")});
+    hub.onRecord(record("甲", true, {}));
+    REQUIRE(pInbox->vec.size() == 3);
+    CHECK(pInbox->vec[2].strMeasId.isEmpty());
+    CHECK(pInbox->vec[2].strPartId.isEmpty());
+    CHECK(pInbox->vec[2].nJobStartMs >= pInbox->vec[0].nJobStartMs);
 }

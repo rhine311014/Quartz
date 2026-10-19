@@ -253,7 +253,8 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
         if (!m_pBlock) return;
         // 20261015 ZJH 照 MERLIC：只报本控制块下的命令引起的错误（那些随命令结果报、带原因命令码）与自发错误；
         // PLC 自己的命令在这里跳过免得报两遍，界面 / IO 下的命令引起的不报（状态字里看得到出错）
-        if (eSource == vision::LineSource::Plc || eSource == vision::LineSource::Ui || eSource == vision::LineSource::Io) return;
+        // 20261020 ZJH Q15a：通讯插件下的命令同理（插件自己收 Error / ActionDone 事件）
+        if (eSource == vision::LineSource::Plc || eSource == vision::LineSource::Ui || eSource == vision::LineSource::Io || eSource == vision::LineSource::Plugin) return;
         m_pBlock->raiseError(nCode);
     });
     if (!m_pBlock->start(&strErr)) {

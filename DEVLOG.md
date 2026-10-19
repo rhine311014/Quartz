@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 05:57 - Q15a 通讯插件底座
+- **修改文件**: 新增 `src/12通讯插件/{CommAbi.h,README.md}`、`src/10应用/{CommPluginModel,CommPluginHost}.{h,cpp}`、`src/tests/{TestCommPluginModel,TestCommPluginHost}.cpp`、`src/tests/plugins/假通讯/{FakeComm,NoExport}.cpp`、ADR 0039、`docs/superpowers/{specs,plans}/2026-10-20-*q15*`；修改 `src/01视觉内核/运行时/{LineTypes,LineRuntime,LineResults}.{h,cpp}`, `src/10应用/{LineControlService,main}.cpp`, `src/00工程底座/Paths.{h,cpp}`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, 用例 `TestLineRuntime` / `TestLineResults` / `TestLineControlService` / `TestSourceRules`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/SDK-插件.md`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15a T1–T4 + 两份评审修正。通讯插件进程内 C ABI（函数表 + 宿主表、事件 9 种与动作 9 种走 JSON、声明式参数与校验）；宿主（发现加载与核验、实例起停与 Shutdown、事件扇出与有界队列丢最旧计数、动作排到界面线程以来源 Plugin 交运行时并回 ActionDone 带作业号、查询快照与结果仓库、SEH 崩溃拉黑与坟场、在途上限、日志与通知合并、受控位 0x08）；运行时作业带测量号 / 零件号与作业开始墙钟；机器级配置 `config/comm_plugins.json`（修复式读、读坏先备份）；组合根开机前起实例、退出在运行时后停；变异 143 处全抓到；闸门全过；本地提交（不推送）
+- **关联功能**: Q15 通讯插件第一段（设计 R1–R12，取舍 T1-a…T1-x，ADR 0039）
+
 ### 01:47 - Q14g 翻译与缩放（Q14 完成）
 - **修改文件**: 新增 `src/09界面/布局/UiI18n.{h,cpp}`、用例 `TestUiI18n`、ADR 0038；修改 `src/09界面/布局/{UiDoc,UiCatalog,UiEditSession,UiPropertyPanel,UiDesignCanvas,UiDesignerPage}.{h,cpp}`, `src/09界面/运行画面/{RunWindow,ViewWidgets,DataVizWidgets}.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, 用例 `TestUiDoc` / `TestUiEditSession` / `TestUiDesignerUi`（i18n 场景）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, `docs/superpowers/{specs,plans}/2026-10-19-*q14g*`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

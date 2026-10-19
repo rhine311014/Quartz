@@ -39,6 +39,12 @@ inline constexpr quint16 kOk = 1;        // 20261015 ZJH OK
 inline constexpr quint16 kNg = 2;        // 20261015 ZJH NG
 }   // namespace linejudge
 
+// 20261020 ZJH Q15a（R7，照 MERLIC MEAS_ID / PART_ID）：作业的标签——启动 / 单次运行命令带来的测量号与零件号，原样随这个作业的每条结果走
+struct LineJobTag {
+    QString strMeasId;   // 20261020 ZJH 测量号（空 = 没带）
+    QString strPartId;   // 20261020 ZJH 零件号（空 = 没带）
+};
+
 // 20261015 ZJH 一条结果
 struct LineResultRecord {
     quint32         nResultId = 0;                    // 20261015 ZJH 结果号（进程内从 1 起递增）
@@ -49,6 +55,9 @@ struct LineResultRecord {
     QString         strStation;                       // 20261015 ZJH 连续运行：出这条的工位；单次运行：空（并了几个工位）
     qint64          nWallMs = 0;                      // 20261015 ZJH 出结果那一刻的墙钟（UTC 毫秒）
     QVector<ExposedValue> vecValues;                  // 20261015 ZJH 按结果区清单的顺序（名字、类型、位号、值、标志；这条没算到的项标志 0）
+    QString         strMeasId;                        // 20261020 ZJH Q15a：作业带的测量号（空 = 没带）
+    QString         strPartId;                        // 20261020 ZJH Q15a：作业带的零件号
+    qint64          nJobStartMs = 0;                 // 20261020 ZJH Q15a：作业开始那一刻的墙钟（UTC 毫秒；作业级：连续运行里每条都是这一段的起点；MERLIC 每次迭代的 EXEC_START / END 与耗时留给 Q15f）
 };
 
 // 20261015 ZJH 收件人（产线控制块的收件箱实现它）。deliver 在任意线程上调（工位线程、调 abortSingle 的线程）：必须线程安全、不得阻塞
@@ -73,9 +82,9 @@ public:
     void setSingleDone(SingleDoneFn fn);                    // 20261015 ZJH 单次运行的完成回调
 
     // 20261015 ZJH 开一个单次作业：参与的工位（各要一条记录）、作业号、配方号。之前的作业（连续的或没出结果的单次）作废
-    void beginSingle(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants);
+    void beginSingle(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants, const LineJobTag& tag = LineJobTag());   // 20261020 ZJH Q15a：带作业标签
     // 20261015 ZJH 开一个连续作业：参与工位每出一条记录就是一条结果
-    void beginContinuous(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants);
+    void beginContinuous(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants, const LineJobTag& tag = LineJobTag());   // 20261020 ZJH Q15a：带作业标签
     // 20261015 ZJH 结束当前作业（不出结果：单次没齐就结束 = 作废，调用方要出结果先调 abortSingle）
     void endJob();
     // 20261015 ZJH 单次作业还没齐：按已到的工位并一条（没到的工位算 eState），出结果、调完成回调；返回真。没有在等的单次返回假
@@ -85,6 +94,7 @@ public:
 
     quint32 lastResultId() const;    // 20261015 ZJH 最近一条结果的号（0 = 还没有）
     quint32 runningJobId() const;    // 20261015 ZJH 此刻的作业号（没有作业 = 0）
+    LineJobTag runningJobTag() const;   // 20261020 ZJH Q15a：此刻作业的标签（没有作业 = 空；通讯插件的 JobStarted 事件带它）
     bool    singlePending() const;   // 20261015 ZJH 有单次作业在等记录
     // 20261015 ZJH Q13d 评审 A-M1：最近一单单次运行出的结果（号与状态；还没有 = 0 / None）。abortSingle 返回假（这一单刚好已经并好）时，
     // 运行时按它收尾与审计——不再把「已完成」写成「失败 / 已中止」
@@ -114,6 +124,8 @@ private:
     quint32                    m_nJobId = 0;               // 20261015 ZJH 当前作业号
     qint32                     m_nRecipeNo = 0;            // 20261015 ZJH 当前作业的配方号
     QStringList                m_lstParticipants;          // 20261015 ZJH 参与工位
+    LineJobTag                 m_tag;                      // 20261020 ZJH Q15a：当前作业的标签
+    qint64                     m_nJobStartMs = 0;         // 20261020 ZJH Q15a：当前作业开始的墙钟
     QHash<QString, Arrived>    m_mapArrived;               // 20261015 ZJH 单次作业里已到的工位
     quint32                    m_nLastResultId = 0;        // 20261015 ZJH 最近一条结果的号
     quint32                    m_nLastSingleId = 0;        // 20261015 ZJH Q13d 评审 A-M1：最近一单单次结果的号

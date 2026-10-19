@@ -8810,6 +8810,124 @@
         </message>
     </context>
     <context>
+        <name>CommPluginHost</name>
+        <message>
+            <source>插件的校验结果过大（%1 字节）</source>
+            <translation>The plugin's validation result is too large (%1 bytes)</translation>
+        </message>
+        <message>
+            <source>插件的校验结果两次不一致</source>
+            <translation>The plugin's validation result changed between two calls</translation>
+        </message>
+        <message>
+            <source>参数「%1」不合</source>
+            <translation>Parameter "%1" is invalid</translation>
+        </message>
+        <message>
+            <source>原配置读坏过，备份成 %1 没成，先不写</source>
+            <translation>The original configuration could not be read and backing it up as %1 failed; not writing</translation>
+        </message>
+        <message>
+            <source>没选插件</source>
+            <translation>No plugin selected</translation>
+        </message>
+        <message>
+            <source>编号 %1 已有实例</source>
+            <translation>An instance with ID %1 already exists</translation>
+        </message>
+        <message>
+            <source>访问等级或日志级别不对</source>
+            <translation>Invalid access level or log level</translation>
+        </message>
+        <message>
+            <source>实例名「%1」已有</source>
+            <translation>An instance named "%1" already exists</translation>
+        </message>
+        <message>
+            <source>没有编号 %1 的实例</source>
+            <translation>No instance with ID %1</translation>
+        </message>
+        <message>
+            <source>实例的插件不能改：删了重新添加</source>
+            <translation>The plugin of an instance cannot be changed: delete it and add a new one</translation>
+        </message>
+        <message>
+            <source>插件出过异常，重启程序之后才能再起</source>
+            <translation>The plugin crashed; restart the program before starting it again</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>插件异常（paramSpecs）</source>
+            <translation>Plugin crashed (paramSpecs)</translation>
+        </message>
+        <message>
+            <source>插件异常（capabilities）</source>
+            <translation>Plugin crashed (capabilities)</translation>
+        </message>
+        <message>
+            <source>插件不支持所要的访问等级（插件能做：%1；要：%2）</source>
+            <translation>The plugin does not support the requested access level (plugin offers: %1; requested: %2)</translation>
+        </message>
+        <message>
+            <source>插件异常（validate）</source>
+            <translation>Plugin crashed (validate)</translation>
+        </message>
+        <message>
+            <source>配置没通过插件校验：%1</source>
+            <translation>The configuration failed plugin validation: %1</translation>
+        </message>
+        <message>
+            <source>插件异常（create）</source>
+            <translation>Plugin crashed (create)</translation>
+        </message>
+        <message>
+            <source>插件没建出实例</source>
+            <translation>The plugin did not create an instance</translation>
+        </message>
+        <message>
+            <source>插件异常（start）</source>
+            <translation>Plugin crashed (start)</translation>
+        </message>
+        <message>
+            <source>插件没起来：%1</source>
+            <translation>The plugin failed to start: %1</translation>
+        </message>
+        <message>
+            <source>（销毁时插件异常）</source>
+            <translation> (the plugin crashed while being destroyed)</translation>
+        </message>
+        <message>
+            <source>插件异常（destroy）</source>
+            <translation>Plugin crashed (destroy)</translation>
+        </message>
+        <message>
+            <source>插件异常（stop）</source>
+            <translation>Plugin crashed (stop)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommPluginModel</name>
+        <message>
+            <source>通讯插件配置的 instances 不是数组</source>
+            <translation>"instances" in the communication plugin configuration is not an array</translation>
+        </message>
+        <message>
+            <source>通讯插件配置读不了：%1</source>
+            <translation>Cannot read the communication plugin configuration: %1</translation>
+        </message>
+        <message>
+            <source>通讯插件配置不是合法的 JSON 对象：%1</source>
+            <translation>The communication plugin configuration is not a valid JSON object: %1</translation>
+        </message>
+        <message>
+            <source>通讯插件配置写不了：%1</source>
+            <translation>Cannot write the communication plugin configuration: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>CommPool</name>
         <message>
             <source>通道 %1 不存在：本方案的 comm 段没有定义任何通道</source>
@@ -35609,6 +35727,10 @@ Click → back to Live</translation>
         <message>
             <source>产线出错了，先复位（%1）</source>
             <translation>The line is in error, reset first (%1)</translation>
+        </message>
+        <message>
+            <source>通讯插件</source>
+            <translation>communication plugin</translation>
         </message>
         <message>
             <source>停止中：等这一单做完</source>

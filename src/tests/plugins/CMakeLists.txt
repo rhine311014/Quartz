@@ -61,6 +61,28 @@ add_dependencies(quartz_tests quartz_cam_fake quartz_cam_fake10)   # 20260929 ZJ
 add_dependencies(quartz_tests quartz_motion_fake quartz_motion_fake_major2 quartz_motion_fake_minor9 quartz_motion_fake_dup)   # 20261014 ZJH Q11b-T1：假运动插件及三个核验变体
 add_dependencies(quartz_tests quartz_motion_fake_nohalt quartz_motion_fake_noreset quartz_motion_fake_short)   # 20261014 ZJH Q11b 评审：没有中止（该拒）/ 没有复位故障（照收）/ 表太短（该拒）三个核验变体
 add_dependencies(quartz_tests quartz_io_fake quartz_io_fake_major2 quartz_io_fake_minor9 quartz_io_fake_dup)   # 20260929 ZJH M9 C6a：假 IO / 光源插件及三个核验变体（干净克隆上只建测试目标也要有它们）
+# 20261020 ZJH Q15a-T3：假通讯插件与核验变体（主版本 2、次版本 9、重名、start 里崩；评审 B-I7 加表太短、没名字、不导出、缺 stop）。借相机插件宏（C 边界、不链 Qt）；
+# 落 testroot/plugins/comm——主程序的真目录 plugins/comm 只放出厂插件（假插件出现在通讯页里会误导现场）。
+# 文件名排序：quartz_comm_fake.dll 排在各变体之前（'.' < '_' < 'c'），合格的那个总是先登记
+set(QZ_TESTROOT_COMM "${CMAKE_BINARY_DIR}/$<CONFIG>/testroot/plugins/comm")
+set(QZ_COMM_ABI_DIR "${CMAKE_SOURCE_DIR}/src/12通讯插件")
+quartz_add_camera_plugin(quartz_comm_fake SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+quartz_add_camera_plugin(quartz_comm_fake_dup SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+quartz_add_camera_plugin(quartz_comm_fake_major2 SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_major2 PRIVATE "QUARTZ_FAKE_COMM_VERSION=((2u << 16) | 0u)" QUARTZ_FAKE_COMM_NAME="fake_major2")
+quartz_add_camera_plugin(quartz_comm_fake_minor9 SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_minor9 PRIVATE "QUARTZ_FAKE_COMM_VERSION=((1u << 16) | 9u)" QUARTZ_FAKE_COMM_NAME="fake_minor9")
+quartz_add_camera_plugin(quartz_comm_fakecrash SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fakecrash PRIVATE QUARTZ_FAKE_COMM_CRASH=1 QUARTZ_FAKE_COMM_NAME="fakecrash")
+quartz_add_camera_plugin(quartz_comm_fake_short SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_short PRIVATE QUARTZ_FAKE_COMM_SHORT=1 QUARTZ_FAKE_COMM_NAME="fake_short")
+quartz_add_camera_plugin(quartz_comm_fake_noname SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_noname PRIVATE QUARTZ_FAKE_COMM_NONAME=1)
+quartz_add_camera_plugin(quartz_comm_fake_noexport SOURCES 假通讯/NoExport.cpp OUTPUT_DIR ${QZ_TESTROOT_COMM})
+quartz_add_camera_plugin(quartz_comm_fake_nostop SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_nostop PRIVATE QUARTZ_FAKE_COMM_NOSTOP=1 QUARTZ_FAKE_COMM_NAME="fake_nostop")
+add_dependencies(quartz_tests quartz_comm_fake quartz_comm_fake_dup quartz_comm_fake_major2 quartz_comm_fake_minor9 quartz_comm_fakecrash
+                              quartz_comm_fake_short quartz_comm_fake_noname quartz_comm_fake_noexport quartz_comm_fake_nostop)
 if(TARGET quartz_cam_hik)
     add_dependencies(quartz_tests quartz_cam_hik)
 endif()

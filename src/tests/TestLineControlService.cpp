@@ -294,6 +294,17 @@ TEST_CASE("Q13a review B-I11: over the PLC a failing start and a failing hook re
     rt.release(quartz::vision::ReleaseReason::Manual);
     line.bAssembleOk = true;
     plcCommand(7, [&] { return word(lcbmap::kState) == 40; });   // 20261015 ZJH PLC 复位回就绪
+    // 20261020 ZJH Q15a-T1：通讯插件下的启动起不来——插件自己收 ActionDone / Error 事件，不报 PLC（错误码仍 1、错误队列空）
+    line.bStartOk = false;
+    bool bPlugDone = false;   // 20261020 ZJH 插件命令回了失败
+    rt.submit(LineCommand::StartContinuous, LineCaller{LineSource::Plugin, QStringLiteral("插件:甲")}, LineArgs{}, [&bPlugDone](const LineResult& r) { bPlugDone = !r.bOk; });
+    REQUIRE(pumpWait([&] { return bPlugDone; }, 3000));
+    REQUIRE(pumpWait([&] { return word(lcbmap::kState) == 4; }, 3000));   // 20261020 ZJH 运行时确实出错了
+    pumpWait([] { return false; }, 60);
+    CHECK(word(lcbmap::kErrCode) == 1);
+    CHECK(svc.blockForTest()->pendingErrors() == 0);
+    line.bStartOk = true;
+    plcCommand(7, [&] { return word(lcbmap::kState) == 40; });   // 20261020 ZJH PLC 复位回就绪
     // 20261015 ZJH ③ PLC 启动前的钩子（编辑器欠的重装）失败：只报一次、原因 5（评审 B-I3：原来先以「重装」来源报一遍原因 0）
     line.fnBefore = [&rt, &line](QString* pErr) {
         line.bAssembleOk = false;

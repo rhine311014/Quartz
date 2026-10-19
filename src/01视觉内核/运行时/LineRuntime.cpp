@@ -35,6 +35,7 @@ quint8 remoteBitOf(LineSource eSource) {
     if (eSource == LineSource::Plc) return 0x01;   // 20261018 ZJH 产线控制块
     if (eSource == LineSource::Io) return 0x02;    // 20261018 ZJH IO 控制线
     if (eSource == LineSource::Link) return 0x04;  // 20261018 ZJH Q13f-T2（设计 R4）：主机（本机是从机）
+    if (eSource == LineSource::Plugin) return 0x08;   // 20261020 ZJH Q15a（R6）：运行着的 control 通讯插件实例
     return 0;                                      // 20261018 ZJH 别的来源：不算
 }
 
@@ -46,6 +47,10 @@ QString remoteSourcesOf(quint8 nMask, bool bUi) {
     if (nMask & remoteBitOf(LineSource::Link)) {   // 20261018 ZJH Q13f-T2：主机那一份在（本机是从机）
         if (bUi) lst << QCoreApplication::translate("quartz::vision::LineRuntime", "主机");   // 20261019 ZJH 界面：翻译
         else lst << QStringLiteral("主机");   // 20261019 ZJH 审计 / 日志：原文（i18n: skip）
+    }
+    if (nMask & remoteBitOf(LineSource::Plugin)) {   // 20261020 ZJH Q15a：通讯插件那一份在
+        if (bUi) lst << QCoreApplication::translate("quartz::vision::LineRuntime", "通讯插件");   // 20261020 ZJH 界面：翻译
+        else lst << QStringLiteral("通讯插件");   // 20261020 ZJH 审计 / 日志：原文（i18n: skip）
     }
     return lst.join(QStringLiteral(" + "));   // 20261018 ZJH 「PLC + IO」「主机」…；不受控 = 空
 }
@@ -268,7 +273,8 @@ void LineRuntime::release(ReleaseReason eWhy) {
 
 bool LineRuntime::accessAllows(const LineCaller& caller, LineResult* pRes) const {
     // 20261015 ZJH PLC / IO 来的：界面接管着就不执行（20261018 ZJH Q13f-T2：主机经链路发来的启动 / 停止同理；推送重装不经这里，见 reassemble）
-    if (caller.eSource == LineSource::Plc || caller.eSource == LineSource::Io || caller.eSource == LineSource::Link) {
+    // 20261020 ZJH Q15a（R6）：通讯插件同口径（照 MERLIC：Frontend 写权限期间通讯设备的执行命令被拒）
+    if (caller.eSource == LineSource::Plc || caller.eSource == LineSource::Io || caller.eSource == LineSource::Link || caller.eSource == LineSource::Plugin) {
         if (m_bTakenOver) {
             // 20261018 ZJH Q13e-T1：说清是哪一方的命令（PLC / IO）
             *pRes = LineResult{false, linecode::kFrontendAccess, tr("界面已接管（%1）：%2 命令不执行").arg(m_strTakenBy, lineActorOf(LineCaller{caller.eSource, QString()}))};
@@ -475,6 +481,8 @@ void LineRuntime::doStart(const LineCaller& caller, const LineArgs& args, const 
         if (fnDone) fnDone(LineResult{false, linecode::kStartFailed, strErr});
         return;
     }
+    // 20261020 ZJH Q15a（R7）：这条启动带的测量号 / 零件号——进运行中那一刻 syncJob 开连续作业时交汇集器、用过就清（起不来的走不到这里）
+    m_pendingTag = LineJobTag{args.strMeasId, args.strPartId};
     setState(LineState::Running);   // 20261015 ZJH 起来了
     flushBusyEnded();               // 20261015 ZJH 兜底（状态本来就是运行中时 setState 不发）
     audit(caller, lineCommandName(LineCommand::StartContinuous), lineStateName(eFrom), lineStateName(m_eState));
@@ -509,7 +517,7 @@ void LineRuntime::doSingleJob(const LineCaller& caller, const LineArgs& args, co
     m_bSingle = true;                      // 20261015 ZJH 单次运行进行中（状态推导不按「装配器在跑」推成运行中）
     m_nJobId = nJob;                       // 20261015 ZJH 运行中作业号
     m_singleCaller = caller;               // 20261015 ZJH 审计用
-    m_pResultHub->beginSingle(nJob, preparedRecipeNo(), lstStations);   // 20261015 ZJH 汇集器开单次作业（之后到的记录归它）
+    m_pResultHub->beginSingle(nJob, preparedRecipeNo(), lstStations, LineJobTag{args.strMeasId, args.strPartId});   // 20261015 ZJH 汇集器开单次作业（之后到的记录归它；Q15a：带测量号 / 零件号）
     bool bOk = false;   // 20261015 ZJH 起没起来
     QString strErr;     // 20261015 ZJH 起不来的原因
     {
@@ -637,7 +645,8 @@ void LineRuntime::syncJob() {
     if (bRunning && !m_bContJob) {   // 20261015 ZJH 进运行中：开一个连续作业（不论谁起的：界面、PLC、开机、重装 / 换型后自动恢复）
         m_bContJob = true;   // 20261015 ZJH 连续作业已开
         m_nJobId = m_nNextJobId++;   // 20261015 ZJH 分作业号（进程内递增）
-        if (m_pResultHub) m_pResultHub->beginContinuous(m_nJobId, preparedRecipeNo(), m_steps.fnJobStations ? m_steps.fnJobStations() : QStringList());   // 20261015 ZJH 汇集器开连续作业（带配方号与参与工位）
+        if (m_pResultHub) m_pResultHub->beginContinuous(m_nJobId, preparedRecipeNo(), m_steps.fnJobStations ? m_steps.fnJobStations() : QStringList(), m_pendingTag);   // 20261015 ZJH 汇集器开连续作业（带配方号与参与工位；Q15a：启动命令带的测量号 / 零件号）
+        m_pendingTag = LineJobTag();   // 20261020 ZJH Q15a：用过就清（自动恢复 / 开机起的连续作业不带上一次的号）
     } else if (!bRunning && m_bContJob) {   // 20261015 ZJH 离开运行中：结束这个作业
         m_bContJob = false;   // 20261015 ZJH 连续作业已关
         if (!m_bSingle) m_nJobId = 0;   // 20261015 ZJH （单次运行有自己的作业号，不动）

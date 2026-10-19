@@ -1,18 +1,18 @@
-# Quartz 插件 SDK（检测工具 / 相机 / IO / 运动）
+# Quartz 插件 SDK（检测工具 / 相机 / IO / 运动 / 通讯）
 
-> 这份讲**往 Quartz 里加东西**：新的检测算子、新品牌的相机、IO 设备或运动控制器。**上位机调用 Quartz** 的接口（quartz_host.dll）见 [`SDK.md`](SDK.md)。
+> 这份讲**往 Quartz 里加东西**：新的检测算子、新品牌的相机、IO 设备、运动控制器或对外通讯方式（通讯插件，§10）。**上位机调用 Quartz** 的接口（quartz_host.dll）见 [`SDK.md`](SDK.md)。
 > 设计依据：[`superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md`](superpowers/specs/2026-09-29-quartz-p6-i18n-sdk-design.md)（P6i、国际化裁定 P6-a … P6-n）、
 > 架构 [`superpowers/specs/2026-09-02-quartz-architecture-design.md`](superpowers/specs/2026-09-02-quartz-architecture-design.md) §5.7（插件 ABI）。
 
 ## 0. 两种插件，边界完全不同
 
-| | 检测工具插件 | 相机 / IO / 运动插件 |
+| | 检测工具插件 | 相机 / IO / 运动 / 通讯插件 |
 |---|---|---|
-| 边界 | **C++ 对象**（`ITool` 虚接口，`src/01视觉内核/abi/`） | **C 函数表**（`src/03相机/CameraAbi.h` / `IoAbi.h` / `MotionAbi.h`） |
+| 边界 | **C++ 对象**（`ITool` 虚接口，`src/01视觉内核/abi/`） | **C 函数表**（`src/03相机/CameraAbi.h` / `IoAbi.h` / `MotionAbi.h`、`src/12通讯插件/CommAbi.h`） |
 | 版本校验 | 指纹**逐字段严格相等**：同工具链、同 Qt、同 HALCON、同 Debug/Release、同 `kAbiVersion` | 只比一个版本号：主版本相等、次版本 ≤ 宿主 |
 | 能用什么 | Qt Core、HALCON（经 `quartz_abi` 传递），`src/06检测工具/00公共/` 的头文件 | 只有 C / C++ 标准库与厂商 SDK——**不链 Qt、不链 HALCON** |
-| 产物 | `build/<配置>/plugins/tools/quartz_tool_<名>.dll` | `plugins/cameras/quartz_cam_<名>.dll`、`plugins/io/quartz_io_<名>.dll` 或 `plugins/motion/quartz_motion_<名>.dll`，旁边一份同名 `.json` 清单 |
-| 起步 | `scripts/new_tool.ps1` | `scripts/new_camera.ps1` |
+| 产物 | `build/<配置>/plugins/tools/quartz_tool_<名>.dll` | `plugins/cameras/quartz_cam_<名>.dll`、`plugins/io/quartz_io_<名>.dll`、`plugins/motion/quartz_motion_<名>.dll` 或 `plugins/comm/quartz_comm_<名>.dll`，旁边一份同名 `.json` 清单 |
+| 起步 | `scripts/new_tool.ps1` | `scripts/new_camera.ps1`（通讯插件暂时照抄 `src/tests/plugins/假通讯/`，脚手架 Q15c 起有） |
 
 指纹不符的工具插件会被跳过，原因写在系统页与日志里；相机插件主版本不符同理。改一个算子只编它自己的 target，重启 `quartz.exe` 即生效。
 
@@ -170,12 +170,45 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 厂商 SDK 的已知坑（海康 MVS 踩过、别的品牌多半也有）：枚举后**绝不 `FreeLibrary`**（后台发现线程会异步访问已卸载的代码页）；上电默认可能是硬触发（连续采集要先关触发）；
 定长字符数组不保证 `'\0'` 结尾（按字段大小有界转换）；曝光 / 增益在自动模式下只读（先关 Auto 再写）；x64 进程要把 x64 运行时目录置前（PATH 上常先命中 32 位版）。
 
-## 10. 交付清单
+## 10. 通讯插件
+
+对外通讯的一种方式（MQTT、REST、OPC UA、TCP 文本、存结果……），照 MERLIC 通讯插件：**收事件、发动作、自己声明参数**（设计 `docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md`，ADR 0039）。
+边界是 `src/12通讯插件/CommAbi.h`（纯 C）：导出 `quartzCommAbiVersion()` 与 `quartzCommVTable()`，函数表
+`name / version / description / capabilities / paramSpecs / validate / create / destroy / start / stop`。一个插件可以开多个**实例**（各自一份参数，配在 `config/comm_plugins.json`）。
+
+- **生命周期**：宿主起实例 = `create` → `start(h, 配置 JSON, 宿主表, …)`（在里面起自己的线程、立即返回 0）；停 = 宿主先往该实例的队列放一个 `Shutdown` 事件、再调 `stop`（在里面 join，返回时线程必须已停，之后不许再碰宿主表）→ `destroy`。
+  `stop` 要很快返回（在界面线程上调，卡住就是整个程序无响应）；Shutdown 之后队列空了 `waitEvent` 立即返回 NULL。每次起都是新句柄，状态要跨起停就自己写盘。
+  宿主调进插件的每一次都包 SEH：起实例时（paramSpecs / capabilities / validate / create / start）或停时崩了，这个实例拉黑，重启程序前不再碰它；只校验时崩了只报一条 error。
+- **线程**：`name / version / description / capabilities / paramSpecs / validate / create / destroy / start / stop` 都在界面线程上调；`validate` 可能在本插件的实例正在运行时被调到，要与自己的线程线程安全。
+  `start` / `validate` 收到的配置字符串只在这一次调用期间有效，要留就自己拷。
+- **演进**：宿主只在末尾追加事件类型、在 JSON 里加字段——**不认识的事件类型与字段一律忽略**。新起的实例不补发当前状态，起来先 `getStatus` 对齐。
+- **配置 JSON**：`{"id", "name", "access", "logLevel", "params": {…}}`，`params` 已按 `paramSpecs()` 收拾过（只留声明过的键、缺的补缺省、类型不符取缺省、越界钳）。
+- **参数声明** `paramSpecs()`：`[{key, title, category, type: int|real|bool|text|password|enum, default, min, max, step, items: [{value, title}], suffix, hint}]`——宿主按它收拾配置、界面按它生成配置页；
+  `validate(配置, 输出, 字节)` 写 `{messages: [{level, text}], fields: {key: level}, disabled: [key]}`（有 error 的配置不让启动）。
+- **事件**：插件线程循环调宿主表的 `waitEvent(ctx, 超时, &类型)`（只许一条线程调，返回的指针有效到下一次）。类型 `QUARTZ_COMM_EVENT_*`：
+  `STATE_CHANGED {from, to, stateCode, busy, takenOver}`（状态名照 MERLIC：`Preoperational / Initialized / Ready / SingleExecution / ContinuousExecution / Error / Halted`；状态码变了也发：接管 / 交还时 from = to、状态码 264 进出）、
+  `READY {jobId}`（每次进就绪都发；jobId = 刚结束的作业，开机 / 复位 / 准备配方之后 = 0）、`RECIPE_PREPARED / RECIPE_UNPREPARED {recipeNo}`、
+  `JOB_STARTED {jobId, recipeNo, continuous, measId, partId}`（进了运行中 / 单次运行之后才发）、`RESULT_READY`（结果记录：`resultId, jobId, recipeNo, state, judge, station, timestamp, jobStart, measId, partId, values: [{name, type, slot, valid, value, values?}]`，
+  时间是 ISO 8601 UTC；`jobStart` 是作业开始的墙钟，连续运行里每条都一样，每件计时 Q15f 起有）、
+  `ERROR {code, why, source}`（source = `Ui / Plc / Io / Boot / Recipe / Reassemble / Link / Plugin`；自己动作出的错看 ActionDone）、`ACTION_DONE {actionId, userId, action, ok, code, why, jobId}`（只回给发动作的实例）、`SHUTDOWN`。
+  事件发给全部运行着的实例（control 级也收）。每个实例一条有界队列（256）：插件太慢时丢最旧的，下一个事件带 `dropped` 字段说丢了几个——**插件必须容忍丢事件**。
+- **动作**（访问等级有 control 才收）：`queueAction(ctx, JSON, &动作号, 原因, 字节)`，JSON `{"action": "SelectModeAutomatic|PrepareRecipe|UnprepareRecipe|StartSingleJob|StartContinuous|Halt|Reset|Stop|Abort", "recipeId": n, "measId": "…", "partId": "…", "userId": 任意}`。
+  入队即回 0 和动作号（每次起实例从 1 起）；宿主排到界面线程交产线运行时（审计记「插件:<实例名>」），做完以 `ACTION_DONE` 带动作号、`userId` 与它起的作业号回给发的那个实例（停了的实例不再收）。
+  产线忙时照旧拒（`code` = 0x2404），要重试插件自己重试；界面接管时拒（0x2403）。`recipeId` 只有 PrepareRecipe 用。
+  当场被拒返回非 0（只看是不是 0）：1 只有监视权限、2 实例正在停、3 JSON / 动作 / 字段不对、4 宿主已退出、5 在途动作超过 64 个。
+- **查询**（任何线程）：`getStatus`（`{state, stateName, stateCode, busy, takenOver, remote, recipeNo, jobId, lastResultId}`，`stateName` 是中文原文）、`getRecipes`（`[{recipeNo, name, prepared}]`）、`getResult(号)`（0 = 最近一条）、`getResults(n)`（最近 n 条，旧的在前，宿主留 100 条；没有运行着的实例时结果不进仓库）。
+  查询类返回需要的字节数（含结尾 0），缓冲不够只写一个结尾 0；内容在两次调用之间会变，所以**循环**：返回值 > 缓冲就按返回值开够了再调（`quartzCommPutStr` 是这个写法）。
+- **日志**：`log(ctx, 级别, 文字)` 进实例日志（界面看最近 200 条）与程序日志（模块「通讯插件」），低于实例日志级别的不记（宿主自己写的行也按这个级别）。
+- **访问等级**：`capabilities()` 声明能做什么（`QUARTZ_COMM_ACCESS_MONITOR / CONTROL`），实际授予 = 声明 ∩ 实例配置，`start` 时宿主表的 `nAccess` 告诉插件。运行着的 control 实例算受控来源：界面启停与重装要先接管，**开机也不自动运行**。
+- 起步：照 `src/tests/plugins/假通讯/FakeComm.cpp`（宿主用例用的假插件，事件线程 + 计数）；CMake 用 `quartz_add_camera_plugin(<名> SOURCES … INCLUDES ${CMAKE_SOURCE_DIR}/src/12通讯插件 OUTPUT_DIR …/plugins/comm)`（同样不链 Qt）。
+
+## 11. 交付清单
 
 - [ ] `new_tool.ps1` / `new_camera.ps1`（`-Kind Camera|Io|Motion`）生成，六处（或根 CMake）登记齐，`cmake --preset` 重配
 - [ ] 算法写进 `run()`，全部 HALCON 调用 try/catch，业务 NG 与真失败分开
 - [ ] 参数：层级、分组、提示、上下限（判定档）、依赖键；跨键约束写在 `applyParams`
 - [ ] 输出字段声明齐（列表带元素类型与轴）；检查项名固定中文
 - [ ] 引用别的节点的参数在 `NodeRefs.cpp` 登记
+- [ ] 通讯插件（§10）：不认识的事件 / 字段忽略、容忍丢事件、`stop` 很快返回、查询循环到放得下、配置字符串要留就拷、自己的线程里不许崩（宿主只接得住它调进去的那几次）
 - [ ] 报错在产生处 `translate`；`scripts/i18n.py check` 0 处漏包；`update` / `tools-update` 后把新串翻完（`TestI18n` 查两份译文表没有未译条目、工具目录全英文）
 - [ ] 用例先红后绿；全目标构建 0 警告；全量测试 0 失败

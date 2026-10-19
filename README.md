@@ -49,6 +49,7 @@
 | `src/09界面/` | `quartz_ui` | 运行画面（视图几何、HALCON 窗口、属性表模型、属性抽屉、窄栏、检查项面板）、工位页、设备页、标定页、系统页、向导、登录 |
 | `src/10应用/` | `quartz.exe` | main（组合根）、方案与主从装配、无头与长跑、评测、结果落库与存图 |
 | `src/11宿主/` | `quartz_host.dll` | 给上位机加载的纯 C 接口：在上位机进程里装配一套内核，取结果与图像（说明见 `docs/SDK.md`） |
+| `src/12通讯插件/` | （只有头文件） | 通讯插件的 C 边界 `CommAbi.h`（纯 C、header-only；宿主在 `10应用/CommPluginHost`）；插件产物 `quartz_comm_<名>.dll` 放 `plugins/comm/`（说明见 `docs/SDK-插件.md` §10） |
 | `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
 | `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
 | `docs/superpowers/plans/` | | 实施计划 |
@@ -115,6 +116,9 @@ Q14g 起设计页里写的界面文字可以翻译（属性面板直接填，或
 主从统一启停（Q13f 起）：从机受主机控制——开机不自动运行，主机在连续运行时按从机心跳里的产线状态带它起，主机停止 / 中止 / 停机 / 复位与退出时带它停（等从机应答再停链路）；从机的链路随装配起，停着也连得上；硬触发 / 连续触发的远程工位，件号基准在从机开始连续运行那一拍立；主机主从状态条显示每台从机的产线状态，从机出错进主机报警台账（从机停机时链路随之拆掉，主机看到离线）。细节见 [`src/05主从/README.md`](src/05主从/README.md)「主从统一启停」一节。
 
 IO 控制线（PLC 经数字 I/O 线单次运行、准备配方、复位、启停，Q13e 起）：本机配置 `config/line_io.json`，没有这个文件就不启用；设备由 Quartz 自己开、全程常驻，方案的 `io.devices` 不能再用同一台。可与产线控制块同时启用。信号、时序、Ready / Error 的口径与和 MERLIC 数字 I/O 插件的差异，以及装配工位的数字 I/O 触发（向导「触发来源」选「数字 I/O」），见 [`docs/reference/line-io.md`](docs/reference/line-io.md)。
+
+通讯插件（MQTT / REST / OPC UA / TCP 文本 / 存结果……，Q15 起，照 MERLIC 通讯插件）：插件放 `plugins/comm/`，实例配在本机 `config/comm_plugins.json`（编号、插件、名字、启用、访问等级 monitor / control / both、日志级别、参数；没有这个文件就没有实例），启用的开机就起。
+插件收事件（状态、就绪、配方、作业开始、结果、错误、动作做完）、发动作（码同 PLC 命令码，来源记「插件:<实例名>」）；运行着的 control 实例算受控来源：界面启停与重装要先接管，**开机也不自动运行**（等插件的启动动作）。写插件见 [`docs/SDK-插件.md`](docs/SDK-插件.md) §10。
 
 缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。
 

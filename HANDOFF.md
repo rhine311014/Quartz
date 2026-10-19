@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 01:47
+> 保存时间: 2026-10-20 05:57
+> 触发原因（最新）: 里程碑——Q15a 通讯插件底座全部完成（T1–T4 + 两份评审修正：A 重要 2 / 次要 11、B 重要 9 / 次要 12，严重都是 0；变异 143 处全抓到），收尾提交即本节所在提交，在新工作树 worktree-q15-comm（从 Q14g 319600b 开）、未合 main、不推送；下一步 Q15b 通讯页（设计初稿已写、不在本提交里）。见第 00000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q14g 翻译与缩放全部完成、**Q14 操作员界面设计器七段（a–g）全部完成**（Q14g：T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 4、B 偏差 9 / 用例缺口 12 / 文档 7 + 变异与闸门），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14f 之上）、未合 main、不推送；Q14 台账 .superpowers/sdd/2026-10-19-q14-designer 已删。下一步 Q15 通讯插件（摸底在会话 scratchpad carry_q15/）。见第 0000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q14f 交互补齐全部完成（T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 9、B 偏差 10 / 用例缺口 10 / 文档 12 + 变异与闸门，见取舍 §1），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14e 之上）、未合 main、不推送；下一步 Q14g 翻译与缩放（Q14 最后一段；UiI18n 与用例、补丁脚本 .tmp_test/q14/k01–k07、设计 / 计划 / 取舍 / ADR 0038 已备，未进构建、不在本提交里）。见第 000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q14e 数据可视化与图片全部完成（T1–T6 + 两份评审修正：A 重要 6 / 次要十几条、B 偏差 16 / 用例缺口 21 + 变异 87 处 85 照出、M08 等价、M23 死代码已删），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14d 之上）、未合 main、不推送；下一步 Q14f 交互补齐（滑动条 / 单选按钮组 / 文本框；设计 / 计划 / 取舍初稿、InteractWidgets 新文件、补丁脚本 .tmp_test/q14/g01–g03 已备，未进构建、不在本提交里；Q14g 翻译与缩放的设计 / 计划 / 取舍 / ADR 0038 / UiI18n 与用例草稿也在工作树）。见第 00000000000000000000000000000000000000000000000 节。
@@ -81,6 +82,23 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000000000000000000000000. Q15a 通讯插件底座——**全部完成**；本地提交在 `worktree-q15-comm`（从 Q14g `319600b` 开）、未合 main、不推送；下一步 Q15b 通讯页
+
+- 工作树 `.claude/worktrees/q15-comm`、分支 `worktree-q15-comm`。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（git 忽略；摸底 survey-merlic-q15 / survey-quartz-comm / survey-q15a-api / survey-q15b-ui、两份评审报告；Q15 收尾时删）。
+  总体切段 `docs/superpowers/specs/2026-10-20-quartz-q15-comm-plugins-overview.md`（Q15a–g；§3 是评审转给后面几段的事）；
+  设计 `2026-10-20-quartz-q15a-comm-plugin-host-design.md`（R1–R12）、取舍 `2026-10-20-quartz-q15a-rulings.md`（T1-a…T1-x）、计划 `docs/superpowers/plans/2026-10-20-q15a-comm-plugin-host.md`（含实际差异）、ADR 0039。
+- 做了什么：
+  - 运行时：命令来源加 `Plugin`（受控位 0x08、接管时拒、执行者「插件:<实例名>」、控制块不替它报错）；`LineArgs` 带测量号 / 零件号，随这个作业的每条结果走（`LineJobTag`），结果另带作业开始墙钟 `jobStart`（作业级）。
+  - `src/12通讯插件/CommAbi.h`（纯 C）：函数表 name / version / description / capabilities / paramSpecs / validate / create / destroy / start / stop，宿主表 waitEvent / queueAction / getStatus / getRecipes / getResult / getResults / log；事件 9 种、载荷 JSON。
+  - `10应用/CommPluginModel`（配置读写与修复、声明式参数收拾、校验、动作解析、事件 / 结果 / 快照 JSON、有界事件队列、结果仓库）、`10应用/CommPluginHost`（发现加载、实例起停、事件扇出、动作排到界面线程、SEH 崩溃拉黑与坟场、在途上限、日志与通知合并）。
+  - 组合根：开机前起启用的实例（运行着的 control 实例 = 受控来源：开机不自动运行、界面启停 / 重装要先接管），配方表接换型管理器，退出在运行时之后、IO 控制线之前停；`Paths::pluginsComm()`。
+  - 假通讯插件 `src/tests/plugins/假通讯/`（落 testroot/plugins/comm）及变体 major2 / minor9 / dup / crash / short / noname / noexport / nostop。
+- 收尾闸门：干净重建 0 警告、全量两遍 4110 / 4110、i18n 0 漏包 0 未译、节点健康 PASS、脚手架演练正常；变异 143 处全抓到（140 红、3 处挂死超时）。
+- 已知代价 / 没做：插件自己线程里的崩照样带走主程序（T1-a）；stop 不设超时（T1-h）；每件计时（Q15f）、图像结果（Q15d）、RecipesChanged 事件、结果布局查询都没做（总体 §3）；Error 事件不带动作号（T1-t）。
+- 人工验证要点（Q16 时）：Q15a 没有界面；Q15b 通讯页做完之后一起看。
+- 下一步：**Q15b 通讯页**。设计初稿 `docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md`（R1–R12：设备窗口第六页、照 MERLIC 截图布局、改了就生效、运行中改停手 1.5 s 重起、能力「通讯设置」、审计打码密码）；
+  接着写 Q15b 取舍、计划，按 P1（模型 + 钩子）/ P2（页面）/ P3（场景 + 文档）做；MERLIC 帮助截图在会话 scratchpad `merlic_comm_shots/`（没了就从 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip` 重抽）。
 
 ## 0000000000000000000000000000000000000000000000000. Q14g 翻译与缩放——**全部完成；Q14 七段全部完成**；本地提交在 `worktree-q14-designer`（叠在 Q14f 之上）、未合 main、不推送；下一步 Q15 通讯插件
 

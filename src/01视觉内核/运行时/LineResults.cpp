@@ -84,8 +84,10 @@ void LineResultHub::setSingleDone(SingleDoneFn fn) {
 }
 
 // 20261015 ZJH 开单次作业：记下作业号、配方号、参与工位，清掉已到
-void LineResultHub::beginSingle(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants) {
+void LineResultHub::beginSingle(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants, const LineJobTag& tag) {
     QMutexLocker locker(&m_mutex);        // 20261015 ZJH 与 onRecord 互斥
+    m_tag = tag;                          // 20261020 ZJH Q15a：单次作业的标签
+    m_nJobStartMs = QDateTime::currentMSecsSinceEpoch();   // 20261020 ZJH Q15a：单次作业开始的墙钟
     m_eKind = JobKind::Single;            // 20261015 ZJH 单次作业
     m_nJobId = nJobId;                    // 20261015 ZJH 作业号
     m_nRecipeNo = nRecipeNo;              // 20261015 ZJH 配方号
@@ -94,8 +96,10 @@ void LineResultHub::beginSingle(quint32 nJobId, qint32 nRecipeNo, const QStringL
 }
 
 // 20261015 ZJH 开连续作业：记下作业号、配方号、参与工位
-void LineResultHub::beginContinuous(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants) {
+void LineResultHub::beginContinuous(quint32 nJobId, qint32 nRecipeNo, const QStringList& lstParticipants, const LineJobTag& tag) {
     QMutexLocker locker(&m_mutex);        // 20261015 ZJH 与 onRecord 互斥
+    m_tag = tag;                          // 20261020 ZJH Q15a：连续作业的标签
+    m_nJobStartMs = QDateTime::currentMSecsSinceEpoch();   // 20261020 ZJH Q15a：连续作业开始的墙钟
     m_eKind = JobKind::Continuous;        // 20261015 ZJH 连续作业
     m_nJobId = nJobId;                    // 20261015 ZJH 作业号
     m_nRecipeNo = nRecipeNo;              // 20261015 ZJH 配方号
@@ -157,6 +161,9 @@ void LineResultHub::onRecord(const RunRecord& rec) {
             out.strStation = rec.strStation;            // 20261015 ZJH 出这条的工位
             out.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20261015 ZJH 墙钟
             out.vecValues = arrangeLocked({{rec.strStation, rec.vecExposed}});   // 20261015 ZJH 按清单排（别的工位的项标志 0）
+            out.strMeasId = m_tag.strMeasId;            // 20261020 ZJH Q15a：作业标签随结果
+            out.strPartId = m_tag.strPartId;            // 20261020 ZJH 同上
+            out.nJobStartMs = m_nJobStartMs;          // 20261020 ZJH 作业开始的墙钟
         }
         // 20261015 ZJH Q13d 评审 A-I1：原来出锁再投——两个工位线程交叉时 6 号先进箱、5 号后进：最近结果号倒退、出队顺序颠倒、
         // 自由运行把更新的那条丢掉。收件箱 deliver 按契约不阻塞（只拿它自己的短锁），锁序只有「汇集器 → 收件箱」一个方向
@@ -175,6 +182,12 @@ quint32 LineResultHub::lastResultId() const {
 quint32 LineResultHub::runningJobId() const {
     QMutexLocker locker(&m_mutex);   // 20261015 ZJH 锁内读
     return m_eKind == JobKind::None ? 0 : m_nJobId;   // 20261015 ZJH 没有作业 = 0（单次出过结果之后也是 0）
+}
+
+// 20261020 ZJH Q15a：此刻作业的标签（与作业号同一口径：没有作业 = 空）
+LineJobTag LineResultHub::runningJobTag() const {
+    QMutexLocker locker(&m_mutex);   // 20261020 ZJH 锁内读
+    return m_eKind == JobKind::None ? LineJobTag() : m_tag;   // 20261020 ZJH 没有作业：空
 }
 
 // 20261015 ZJH 有没有单次作业在等记录
@@ -216,6 +229,9 @@ LineResultRecord LineResultHub::mergeSingleLocked(LineResultState eMissing) {
     rec.nJobId = m_nJobId;                      // 20261015 ZJH 作业号
     rec.nRecipeNo = m_nRecipeNo;                // 20261015 ZJH 配方号
     rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20261015 ZJH 墙钟
+    rec.strMeasId = m_tag.strMeasId;            // 20261020 ZJH Q15a：作业标签随结果
+    rec.strPartId = m_tag.strPartId;            // 20261020 ZJH 同上
+    rec.nJobStartMs = m_nJobStartMs;          // 20261020 ZJH 作业开始的墙钟
     LineResultState eState = LineResultState::Completed;   // 20261015 ZJH 合起来的状态（取最差）
     bool bAllOk = true;                                    // 20261015 ZJH 各工位判定都 OK
     QHash<QString, QVector<ExposedValue>> mapValues;       // 20261015 ZJH 工位 → 值

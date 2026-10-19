@@ -2114,3 +2114,95 @@ TEST_CASE("Q13f review runtime: halt, reset and abort during a single job do not
         CHECK(rig.line.nLeave == 0);   // 20261019 ZJH 不调
     }
 }
+
+// =====================================================================================
+// 20261020 ZJH Q15a-T1 通讯插件来源（设计 docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md R5–R7）
+// =====================================================================================
+TEST_CASE("Q15a-T1 runtime: a communication plugin (Plugin) is a controlled source: text, UI refused until takeover, plugin commands refused while taken over") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    rig.rt.setRemoteControlled(LineSource::Plugin, true);   // 20261020 ZJH 运行着一个 control 插件实例
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Plugin));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Link));   // 20261020 ZJH 自己一位，不占主机那一位
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("通讯插件"));
+    QString strWhy;
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));            // 20261020 ZJH 界面要先接管
+    CHECK(strWhy.contains(QStringLiteral("通讯插件")));
+    CHECK(rig.run(LineCommand::StartContinuous).nError == linecode::kRemoteControlled);
+    rig.rt.setRemoteControlled(LineSource::Link, true);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("主机 + 通讯插件"));
+    rig.rt.setRemoteControlled(LineSource::Link, false);
+    // 20261020 ZJH 插件的启动照做，审计记在宿主点的名头上（「插件:<实例名>」）；没点名时记「通讯插件」
+    CHECK(rig.run(LineCommand::StartContinuous, LineSource::Plugin, QStringLiteral("插件:产线 MQTT")).bOk);
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("插件:产线 MQTT"));
+    CHECK(lineActorOf(LineCaller{LineSource::Plugin, QString()}) == QStringLiteral("通讯插件"));
+    // 20261020 ZJH 界面接管：插件的停止被拒（写入权限，照 MERLIC），说清是谁的命令
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    const LineResult res = rig.run(LineCommand::Stop, LineSource::Plugin, QStringLiteral("插件:产线 MQTT"));
+    CHECK_FALSE(res.bOk);
+    CHECK(res.nError == linecode::kFrontendAccess);
+    CHECK(res.strWhy.contains(QStringLiteral("通讯插件")));
+    CHECK(rig.rt.state() == LineState::Running);
+    // 20261020 ZJH 交还后插件的停止照做
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.run(LineCommand::Stop, LineSource::Plugin, QStringLiteral("插件:产线 MQTT")).bOk);
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261020 ZJH 插件那一份撤了（实例停了）：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Plugin, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+}
+
+TEST_CASE("Q15a-T1 runtime: measurement and part ids of a start or single-job command go with that job's results only") {
+    SingleRig rig;   // 20261020 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);
+    LineArgs args;   // 20261020 ZJH 插件动作带的号
+    args.strMeasId = QStringLiteral("M-17");
+    args.strPartId = QStringLiteral("P-3");
+    // 20261020 ZJH 单次运行带号：这一单的结果带号
+    REQUIRE(rig.runWith(LineCommand::StartSingleJob, LineSource::Plugin, args).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].strMeasId == QStringLiteral("M-17"));
+    CHECK(rig.pInbox->vec[0].strPartId == QStringLiteral("P-3"));
+    CHECK(rig.pInbox->vec[0].nJobStartMs > 0);
+    // 20261020 ZJH 下一单不带：干净
+    REQUIRE(rig.runWith(LineCommand::StartSingleJob, LineSource::Ui, LineArgs{}).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));
+    REQUIRE(rig.pInbox->vec.size() == 2);
+    CHECK(rig.pInbox->vec[1].strMeasId.isEmpty());
+    CHECK(rig.pInbox->vec[1].strPartId.isEmpty());
+    // 20261020 ZJH 连续启动带号：这一段的每条结果带号
+    args.strMeasId = QStringLiteral("LOT-2");
+    args.strPartId.clear();
+    REQUIRE(rig.runWith(LineCommand::StartContinuous, LineSource::Plugin, args).bOk);
+    REQUIRE(rig.rt.state() == LineState::Running);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(rig.pInbox->vec.size() == 4);
+    CHECK(rig.pInbox->vec[2].strMeasId == QStringLiteral("LOT-2"));
+    CHECK(rig.pInbox->vec[3].strMeasId == QStringLiteral("LOT-2"));
+    CHECK(rig.pInbox->vec[3].strPartId.isEmpty());
+    // 20261020 ZJH 运行中重装（保持原运行态）：停 → 装 → 自动再起，开的是新作业、不是那条启动命令起的——不带它的号
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    REQUIRE(rig.rt.state() == LineState::Running);
+    rig.feed(QStringLiteral("甲"), true);
+    REQUIRE(rig.pInbox->vec.size() == 5);
+    CHECK(rig.pInbox->vec[4].nJobId != rig.pInbox->vec[3].nJobId);   // 20261020 ZJH 确实是新作业
+    CHECK(rig.pInbox->vec[4].strMeasId.isEmpty());
+    rig.pInbox->vec.removeLast();   // 20261020 ZJH 后面按原来的条数核
+    // 20261020 ZJH 停了再起（界面、不带号）：上一段的号不残留
+    REQUIRE(rig.run(LineCommand::Stop).bOk);
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    REQUIRE(rig.pInbox->vec.size() == 5);
+    CHECK(rig.pInbox->vec[4].strMeasId.isEmpty());
+}

@@ -84,6 +84,7 @@
 #include "LineSteps.h"       // 20261015 ZJH Q13a-T3：产线运行时的生命周期步骤（原 assembleOnly / assembleAndStart 搬到这里）
 #include "LineControlService.h"   // 20261015 ZJH Q13a-T4：产线控制服务（PLC 字块远程启停复位，机器级配置）
 #include "LineIoService.h"        // 20261018 ZJH Q13e-T3：IO 控制线服务（PLC 经数字 I/O 线启停、准备配方，机器级配置）
+#include "CommPluginHost.h"       // 20261020 ZJH Q15a：通讯插件宿主（plugins/comm + 机器级配置 config/comm_plugins.json）
 #include "SolutionInterface.h"    // 20261015 ZJH Q13d 评审 B-I2：collectExposes（核迭代参数区预留）
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
@@ -613,6 +614,18 @@ int main(int argc, char* argv[]) {
         for (const QString& strWarn : lineIoCfg.lstWarnings) QZ_LOGW("IO控制线", strWarn);   // 20261018 ZJH 不拦启用的提醒
     }
     *pIoCheck = [&lineIo](const QJsonObject& io, QString* pErr) { return lineIo.checkIoConflict(io, pErr); };   // 20261018 ZJH 服务建好了：填上转发的实际检查
+    // 20261020 ZJH Q15a（设计 docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md §2、ADR 0039）：通讯插件宿主——
+    // plugins/comm 里的插件 + 机器级配置 config/comm_plugins.json 里的实例（没有这个文件 = 没有实例）。插件收事件（状态、作业、结果、错误）、
+    // 发动作（来源 Plugin，调用者「插件:<实例名>」）。同控制块与 IO 控制线：在开机装配之前起（运行着的 control 实例算受控来源，开机不自动运行）；
+    // 声明在 lineIo 之后（先死），运行时与汇集器比它活得久
+    quartz::app::CommPluginHost commHost(&lineRt, &lineResults);
+    commHost.loadAll(Paths::pluginsComm());   // 20261020 ZJH 扫一次插件目录（目录不在 = 没部署通讯插件）
+    {
+        QString strCommErr;   // 20261020 ZJH 配置读不了的原因
+        // 20261020 ZJH 配置读坏了：一个实例都不起（不拦开机）；读成了起全部启用的（起不来的进实例日志与程序日志）
+        if (!commHost.loadConfig(quartz::app::commPluginsConfigPath(), &strCommErr)) QZ_LOGE("通讯插件", QStringLiteral("配置读坏了，不起实例：%1").arg(strCommErr));
+        else commHost.startEnabled();
+    }
     // 20260927 ZJH ③ P3（试跑真发）：每一次**真的**启动产线之前，先收掉试跑自有的真通道池。开机、运行画面启动、换型启动、
     // 应用到运行、标定重装、从机收推送流程全都经 startAll，挂这一处一次盖住（评审指出逐个启动回调去挂会漏掉应用与标定两条路：
     // 试跑池会与产线池对同一台 PLC 各连一条，串口主站则被试跑池占着 COM 口、产线那条一直重连）。
@@ -2454,6 +2467,18 @@ int main(int argc, char* argv[]) {
         QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::catalogChanged, &lineCtl, [&lineCtl] { lineCtl.pushStatus(); });   // 20261015 ZJH 扫描后推一次（配方数）
     }
     QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &lineCtl, [&lineCtl] { lineCtl.pushStatus(); });
+    // 20261020 ZJH Q15a：通讯插件的配方表（号与名字；准备着的由运行时判）——扫描后、换型后刷新快照。QPointer：管理器比宿主先死，之后给空表
+    {
+        const QPointer<quartz::vision::RecipeManager> pMgrForComm(&recipeMgr);
+        commHost.setRecipeSource([pMgrForComm] {
+            QVector<quartz::app::CommRecipeEntry> vec;   // 20261020 ZJH 配方表
+            if (!pMgrForComm) return vec;                // 20261020 ZJH 管理器没了
+            for (const quartz::vision::RecipeInfo& r : pMgrForComm->recipes()) vec.push_back(quartz::app::CommRecipeEntry{r.nRecipeNo, r.strName, false});
+            return vec;
+        });
+        QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::catalogChanged, &commHost, [&commHost] { commHost.refreshRecipes(); });
+        QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &commHost, [&commHost] { commHost.refreshRecipes(); });
+    }
     // 20260922 ZJH **从机不给换型入口**（配方层 P4；架构设计 §8.2 的既有裁定：
     // 「运行画面与换型：主机**有**、从机**无，只有诊断页**」）。
     // 在此之前 main() 对主从不分岔，从机进程照样建了 RecipeManager、顶栏照样有换型下拉——
@@ -2729,6 +2754,9 @@ int main(int argc, char* argv[]) {
     aggregateTimer.start(100);  // 20261019 ZJH 100 ms 一拍，无条件
     const int nExit = app.exec();
     lineRt.shutdown();   // 20261015 ZJH Q13a：产线运行时收尾（在等的优雅停止当场收、接管交还、之后的命令一律拒）
+    // 20261020 ZJH Q15a：通讯插件全部停（各发 Shutdown 再 stop、插件线程 join）——在运行时收尾之后（在等的动作已经回了 ActionDone），
+    // 在 IO 控制线与控制块之前（插件停得快，不让外部系统比 PLC 晚知道视觉走了；用例 source rule Q15a 守着这个顺序）
+    commHost.stopAll();
     // 20261018 ZJH Q13e-T3：IO 控制线全部输出写 0（Ready 先落）、停线程、关设备。Q13e 评审 A-M1：排在控制块之前——控制块停线程与通道可能要等，
     // 这期间 IO 线上的 Ready 不能还挂着让 PLC 以为视觉还能接活（用例 source rule Q13e 守着这个顺序）
     lineIo.stop();

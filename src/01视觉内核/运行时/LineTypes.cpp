@@ -114,6 +114,7 @@ QString lineActorOf(const LineCaller& caller) {
         case LineSource::Recipe:     return QStringLiteral("系统");     // i18n: skip
         case LineSource::Reassemble: return QStringLiteral("系统");     // i18n: skip
         case LineSource::Link:       return QStringLiteral("主机");     // i18n: skip
+        case LineSource::Plugin:     return QStringLiteral("通讯插件"); // 20261020 ZJH Q15a：没点名的插件命令（宿主都会点名「插件:<实例名>」；i18n: skip）
     }
     return QStringLiteral("系统");   // 20261015 ZJH 兜底（i18n: skip）
 }
