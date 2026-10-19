@@ -85,6 +85,8 @@ void IndicatorPanel::configure(const QVariantMap& cfg) {
     m_strStation = cfg.value(QStringLiteral("station")).toString();
     m_strSource = cfg.value(QStringLiteral("source")).toString();
     m_strLabel = cfg.value(QStringLiteral("label")).toString();
+    m_strExpose = cfg.value(QStringLiteral("expose")).toString().trimmed();   // 20261019 ZJH Q14c：连的开放项
+    if (m_strLabel.isEmpty() && !m_strExpose.isEmpty()) m_strLabel = m_strExpose;   // 20261019 ZJH Q14c：标题空 = 开放项名
     if (m_strLabel.isEmpty()) m_strLabel = m_strSource.isEmpty() ? m_strStation : QStringLiteral("%1 · %2").arg(m_strStation, m_strSource);
     m_state = State::None;
     update();
@@ -120,6 +122,15 @@ void IndicatorPanel::feed(const RecordView& v) {
     m_state = s;
     m_strCount = strCount;
     update();
+}
+
+// 20261019 ZJH Q14c：连了开放项时由运行画面交灯与悬停
+void IndicatorPanel::setExposeLight(State s, const QString& strTip) {
+    if (s == m_state && m_strCount.isEmpty() && strTip == toolTip()) return;   // 20261019 ZJH 没变：不重画
+    m_state = s;   // 20261019 ZJH 换灯
+    m_strCount.clear();   // 20261019 ZJH 开放项没有「几个里的几个」
+    setToolTip(strTip);   // 20261019 ZJH 换悬停
+    update();   // 20261019 ZJH 重画
 }
 
 void IndicatorPanel::paintEvent(QPaintEvent*) {

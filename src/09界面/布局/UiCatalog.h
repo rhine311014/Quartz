@@ -31,7 +31,8 @@ enum class UiCategory { Panels, DataViz, Interact, Style, System };
 //   Station —— 工位下拉（组合根喂的工位表，可手填）
 //   Source  —— 结果键下拉（按同一控件的 station 属性换列表，可手填）
 //   Action  —— 按钮动作（BoundAction 的键）
-enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action };
+//   Expose  —— 开放项（20261019 ZJH Q14c：方案里开放参数 / 结果的名字；下拉按控件种类过滤，可手填）
+enum class UiPropType { Int, Text, Color, Enum, Bool, Station, Source, Action, Expose };
 
 // 20261019 ZJH 一条属性的规格。显示名与分组存原文（取时现翻，见文件头注）
 struct UiPropSpec {

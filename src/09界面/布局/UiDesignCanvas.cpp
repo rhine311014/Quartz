@@ -5,6 +5,7 @@
 #include "BoundWidgets.h"    // 20261019 ZJH 预览用的真控件：数值 / 正常异常 / 按钮
 #include "DesignWidgets.h"   // 20261019 ZJH 预览用的真控件：标签 / 矩形
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：预览用的真控件：执行控制 / 执行状态 / 接管开关
+#include "ExposeWidgets.h"   // 20261019 ZJH Q14c：预览用的真控件：数字调整框 / 复选框 / 组合框
 #include "Theme.h"
 
 #include <QApplication>      // 20261019 ZJH startDragDistance（点一下不算拖）
@@ -161,6 +162,10 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
         pTake->setLineState(lineWidgetStatePreview());   // 20261019 ZJH 示意状态（可拨的关）
         return pTake;   // 20261019 ZJH 交出去
     }
+    // 20261019 ZJH Q14c（设计 R9）：三种参数控件也用运行时同一个类，画示意状态（configurePreview 按属性交）
+    if (strKind == QLatin1String("paramSpin")) return new ParamSpinWidget(pParent);     // 20261019 ZJH 数字调整框
+    if (strKind == QLatin1String("paramCheck")) return new ParamCheckWidget(pParent);   // 20261019 ZJH 复选框
+    if (strKind == QLatin1String("paramCombo")) return new ParamComboWidget(pParent);   // 20261019 ZJH 组合框
     return new UiSkeletonPreview(strKind, pParent);   // 20261019 ZJH 内建面板 / 图像显示 / 认不出的
 }
 
@@ -174,6 +179,10 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
     if (auto* pRun = dynamic_cast<RunControlWidget*>(p)) { pRun->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 执行控制：按属性配
     if (auto* pState = dynamic_cast<LineStateWidget*>(p)) { pState->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 执行状态：按属性配
     if (auto* pTake = dynamic_cast<TakeOverWidget*>(p)) { pTake->configure(w.mapProps); return; }   // 20261019 ZJH Q14b 接管开关：按属性配
+    // 20261019 ZJH Q14c：参数控件按属性配、交示意状态（小数位、文字、连的名字改了预览跟着变）
+    if (auto* pSpin = dynamic_cast<ParamSpinWidget*>(p)) { pSpin->configure(w.mapProps); pSpin->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 数字调整框
+    if (auto* pCheck = dynamic_cast<ParamCheckWidget*>(p)) { pCheck->configure(w.mapProps); pCheck->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 复选框
+    if (auto* pCombo = dynamic_cast<ParamComboWidget*>(p)) { pCombo->configure(w.mapProps); pCombo->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH 组合框
     if (auto* pSk = dynamic_cast<UiSkeletonPreview*>(p)) pSk->setInfo(w.mapProps, lstStations);   // 20261019 ZJH 骨架：属性与工位表
 }
 

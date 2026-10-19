@@ -48,6 +48,17 @@ UiPropSpec labelProp() {
     return s;                                                       // 20261019 ZJH 返回标题属性规格
 }
 
+// 20261019 ZJH Q14c（设计 R1 / R8）：开放项属性——连方案里的一项开放参数 / 结果（存名字：全方案唯一、节点改名不断）
+UiPropSpec exposeProp() {
+    UiPropSpec s;                                                   // 20261019 ZJH 开放项（下拉按控件种类过滤 + 可手填）
+    s.szKey = "expose";                                             // 20261019 ZJH 存盘键
+    s.eType = UiPropType::Expose;   // 20261019 ZJH 类型：开放项下拉
+    s.szTitle = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "开放项");   // 20261019 ZJH 显示名「开放项」
+    s.szGroup = QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "绑定");   // 20261019 ZJH 归「绑定」组
+    s.defVal = QString();                                           // 20261019 ZJH 缺省空：不连
+    return s;                                                       // 20261019 ZJH 返回开放项属性规格
+}
+
 // 20261019 ZJH 整数属性（带范围）
 UiPropSpec intProp(const char* szKey, const char* szTitle, int nDef, int nMin, int nMax) {
     UiPropSpec s;                                                   // 20261019 ZJH 整数属性（字号、边框宽、圆角）
@@ -179,7 +190,8 @@ QVector<UiKindSpec> buildKinds() {
     // 20261019 ZJH 正常 / 异常：工位或某一项的 OK / NG 大灯（旧「指示灯」，MERLIC 叫「正常 / 异常」；结果键空 = 整个工位的判定）
     vec << instance(PanelId::kIndicator, UiCategory::DataViz, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "正常 / 异常"),
                     QSize(200, 200), QSize(60, 60), false, true,   // 20261019 ZJH 缺省 200 × 200、最小 60 × 60（= IndicatorPanel 自己的下限，评审 A-5）；数据类
-                    {stationProp(), sourceProp(QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "结果键")), labelProp()});   // 20261019 ZJH 属性：工位、结果键（空 = 整个工位）、标题
+                    {stationProp(), sourceProp(QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "结果键")), labelProp(),   // 20261019 ZJH 属性：工位、结果键（空 = 整个工位）、标题
+                     exposeProp()});   // 20261019 ZJH Q14c：开放项（非空时盖过工位 / 结果键：真 / 非 0 绿、假 / 0 红）
     // 20261019 ZJH 图像显示：只盯一个工位的画面（旧「单工位画面」，里面是一个 StationTile——原生 HALCON 窗口）
     vec << instance(PanelId::kView, UiCategory::DataViz, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "图像显示"),
                     QSize(400, 300), QSize(120, 90), true, true, {stationProp()});   // 20261019 ZJH 缺省 400 × 300、最小 120 × 90；图像类 + 数据类；属性：工位
@@ -210,7 +222,9 @@ QVector<UiKindSpec> buildKinds() {
                         QSize(160, 40), QSize(16, 12), false, false,   // 20261019 ZJH 缺省 160 × 40、最小 16 × 12
                         {text, intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72), bold,   // 20261019 ZJH 属性：文字、字号（6–72，缺省 12）、加粗
                          colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")), align,   // 20261019 ZJH 文字色、对齐
-                         colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色"))});   // 20261019 ZJH 背景色（空 = 透明）
+                         colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色")),   // 20261019 ZJH 背景色（空 = 透明）
+                         exposeProp(),   // 20261019 ZJH Q14c：连开放项（空 = 静态文字；连了显示此刻的值）
+                         intProp("decimals", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "小数位数"), 3, 0, 8)});   // 20261019 ZJH Q14c：小数的位数 0–8（缺省 3）
     }
 
     // ---- 交互 ----
@@ -234,6 +248,26 @@ QVector<UiKindSpec> buildKinds() {
                     {colorPropDef("bgOn", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管时底色"), "#78cc00"),   // 20261019 ZJH 开（已接管）的底色
                      colorPropDef("bgOff", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "未接管时底色"), "#3c3c3c"),   // 20261019 ZJH 关的底色
                      colorPropDef("handle", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "句柄色"), "#ffffff")});   // 20261019 ZJH 句柄色
+    // 20261019 ZJH Q14c（设计 R1 / §2，照 MERLIC 同名控件）：改开放参数的三种控件
+    // 20261019 ZJH 数字调整框：开放参数（INT / DINT / REAL 且规格是数）；范围取参数规格
+    vec << instance("paramSpin", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "数字调整框"),
+                    QSize(200, 50), QSize(80, 40), false, false,   // 20261019 ZJH 缺省 200 × 50、最小 80 × 40（同 MERLIC）
+                    {exposeProp(), intProp("decimals", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "小数位数"), 4, 0, 8),   // 20261019 ZJH 开放项、小数位数（只对小数，缺省 4）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 14, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 14
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 文字色（空 = 主题）
+                     colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色"))});   // 20261019 ZJH 背景色（空 = 主题）
+    // 20261019 ZJH 复选框：开放参数 BOOL；文字空 = 开放项名
+    vec << instance("paramCheck", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "复选框"),
+                    QSize(180, 40), QSize(32, 32), false, false,   // 20261019 ZJH 缺省 180 × 40、最小 32 × 32（同 MERLIC）
+                    {exposeProp(), textProp("text", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字")),   // 20261019 ZJH 开放项、文字（空 = 开放项名）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 12
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色"))});   // 20261019 ZJH 文字色（空 = 主题）
+    // 20261019 ZJH 组合框：开放参数（BOOL 以外）；值清单 = 自定义（值=显示;…）优先、空 = 参数的选项表
+    vec << instance("paramCombo", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "组合框"),
+                    QSize(180, 50), QSize(80, 40), false, false,   // 20261019 ZJH 缺省 180 × 50、最小 80 × 40（同 MERLIC）
+                    {exposeProp(), textProp("items", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "值清单")),   // 20261019 ZJH 开放项、自定义值清单
+                     boolProp("readOnly", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "只读"), false),   // 20261019 ZJH 只读（缺省可选）
+                     intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72)});   // 20261019 ZJH 字号 6–72，缺省 12
 
     // ---- 样式 ----
     // 20261019 ZJH 矩形：当底框 / 分区用（叠放在其它控件下面，R2）。填充、边框空 = 跟主题（面板色 / 边框色）
@@ -391,6 +425,7 @@ QVariant uiNormalizeProp(const UiPropSpec& spec, const QVariant& v) {
     case UiPropType::Text:   // 20261019 ZJH 文字
     case UiPropType::Station:   // 20261019 ZJH 工位
     case UiPropType::Source:   // 20261019 ZJH 结果键
+    case UiPropType::Expose:   // 20261019 ZJH Q14c：开放项名
         if (v.typeId() != QMetaType::QString) return spec.defVal;   // 20261019 ZJH 文字类：不是字符串取缺省
         return v.toString();                                        // 20261019 ZJH 原样（工位 / 结果键可以是手填的任意字）
     }
@@ -421,6 +456,9 @@ QString uiWidgetTitle(const QString& strKind, const QVariantMap& mapProps) {
     if (!pKind || pKind->bSingleton) return strKindTitle;   // 20261019 ZJH 内建面板与未知种类：就叫种类名
     QString strBind = mapProps.value(QStringLiteral("label")).toString();   // 20261019 ZJH 有标题用标题
     if (strBind.isEmpty() && strKind == QLatin1String("label")) strBind = mapProps.value(QStringLiteral("text")).toString();   // 20261019 ZJH 标签用它的文字
+    const QString strExpose = mapProps.value(QStringLiteral("expose")).toString();   // 20261019 ZJH Q14c：连的开放项
+    // 20261019 ZJH Q14c：连了开放项的用开放项名（标签连了就不显示文字；有标题的灯照旧用标题）
+    if (!strExpose.isEmpty() && (strBind.isEmpty() || strKind == QLatin1String("label"))) strBind = strExpose;
     if (strBind.isEmpty()) {   // 20261019 ZJH 没标题也没文字：按绑定起名
         const QString strStation = mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
         const QString strSource = mapProps.value(QStringLiteral("source")).toString();     // 20261019 ZJH 绑的结果键

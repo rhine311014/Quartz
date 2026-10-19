@@ -265,6 +265,11 @@ add_library(quartz_ui STATIC
     # 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关（运行画面与设计页预览同一个类）
     运行画面/SystemWidgets.h
     运行画面/SystemWidgets.cpp
+    # 20261019 ZJH Q14c：控件连开放项的纯逻辑、改开放参数的三种控件（运行画面与设计页预览同一个类）
+    运行画面/ExposeBinding.h
+    运行画面/ExposeBinding.cpp
+    运行画面/ExposeWidgets.h
+    运行画面/ExposeWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp

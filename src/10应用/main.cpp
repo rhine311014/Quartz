@@ -2634,6 +2634,8 @@ int main(int argc, char* argv[]) {
             ctx.lstStations << st.strName;   // 20261019 ZJH 本机工位
             ctx.mapSources.insert(st.strName, window.knownSources(st.strName));   // 20261019 ZJH 这个工位见过的结果键
         }
+        // 20261019 ZJH Q14c（设计 R8、取舍 T3-i）：开放项下拉——从机工位的不列（参数改了不下发、结果到不了本机；手填照样认、运行时悬停说原因）
+        ctx.vecExposes = quartz::ui::uiExposeEntriesOf(solution, registry);
         // 20261019 ZJH 存盘路径在打开这一刻定下（R7）：换型之后设计页的最后一次存盘仍写回打开时那份方案旁边，不会写进换上来的方案。
         // 20260914 ZJH 立刻落盘：现场拖完就该记住；20260915 ZJH 有方案文件就存到它旁边的 .layout.json；没有（内建缺省方案）才存全局设置。
         // 20261019 ZJH 评审 A-7：有方案文件的存不到就说出来（设计页不记成已存、下次再试），不再改存全局设置（全局那份会被别的方案读走）

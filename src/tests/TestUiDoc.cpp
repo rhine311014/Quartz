@@ -92,7 +92,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 22);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管
+    CHECK(uiKinds().size() == 25);   // 20261019 ZJH 13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -261,6 +261,71 @@ TEST_CASE("Q14b UiCatalog: the button gains the golden patrol action and a patro
     CHECK(pW->strKind == QStringLiteral("runControl"));
     CHECK(pW->mapProps.value(QStringLiteral("layout")).toString() == QStringLiteral("vertical"));
     CHECK(pW->mapProps.value(QStringLiteral("showSingle")).toBool() == false);
+}
+
+TEST_CASE("Q14c UiCatalog: param spin, check and combo specs; label and indicator gain an expose; the expose prop is text-like; titles use the expose name") {
+    struct KindRow { const char* szKind; QSize szDef; QSize szMin; const char* szTitle; };
+    const KindRow rows[] = {
+        {"paramSpin", QSize(200, 50), QSize(80, 40), "数字调整框"},   // 20261019 ZJH 同 MERLIC
+        {"paramCheck", QSize(180, 40), QSize(32, 32), "复选框"},
+        {"paramCombo", QSize(180, 50), QSize(80, 40), "组合框"},
+    };
+    for (const KindRow& r : rows) {
+        const UiKindSpec* pK = uiKindSpec(QLatin1String(r.szKind));
+        INFO(std::string(r.szKind));
+        REQUIRE(pK);
+        CHECK(pK->eCategory == UiCategory::Interact);
+        CHECK(pK->szDefault == r.szDef);
+        CHECK(pK->szMin == r.szMin);
+        CHECK_FALSE(pK->bSingleton);
+        CHECK_FALSE(pK->bImage);
+        CHECK_FALSE(pK->bData);
+        CHECK(uiKindTitle(QLatin1String(r.szKind)) == QString::fromUtf8(r.szTitle));
+        const UiPropSpec* pExpose = uiPropSpec(QLatin1String(r.szKind), QStringLiteral("expose"));
+        REQUIRE(pExpose);
+        CHECK(pExpose->eType == UiPropType::Expose);
+        CHECK(uiPropTitle(*pExpose) == QStringLiteral("开放项"));
+        CHECK(uiPropGroupTitle(*pExpose) == QStringLiteral("绑定"));
+        CHECK(uiDefaultProps(QLatin1String(r.szKind)).value(QStringLiteral("expose")).toString().isEmpty());   // 20261019 ZJH 缺省不连
+    }
+    const QVariantMap mapSpin = uiDefaultProps(QStringLiteral("paramSpin"));
+    CHECK(mapSpin.value(QStringLiteral("decimals")).toInt() == 4);
+    CHECK(mapSpin.value(QStringLiteral("fontPt")).toInt() == 14);
+    CHECK(mapSpin.value(QStringLiteral("color")).toString().isEmpty());
+    CHECK(mapSpin.value(QStringLiteral("background")).toString().isEmpty());
+    const UiPropSpec* pDec = uiPropSpec(QStringLiteral("paramSpin"), QStringLiteral("decimals"));
+    REQUIRE(pDec);
+    CHECK(uiNormalizeProp(*pDec, 12).toInt() == 8);   // 20261019 ZJH 钳到 8
+    CHECK(uiNormalizeProp(*pDec, -1).toInt() == 0);
+    const QVariantMap mapCheck = uiDefaultProps(QStringLiteral("paramCheck"));
+    CHECK(mapCheck.value(QStringLiteral("text")).toString().isEmpty());   // 20261019 ZJH 空 = 开放项名
+    CHECK(mapCheck.value(QStringLiteral("fontPt")).toInt() == 12);
+    const QVariantMap mapCombo = uiDefaultProps(QStringLiteral("paramCombo"));
+    CHECK(mapCombo.value(QStringLiteral("items")).toString().isEmpty());   // 20261019 ZJH 空 = 参数的选项表
+    CHECK(mapCombo.value(QStringLiteral("readOnly")).toBool() == false);
+    CHECK(mapCombo.value(QStringLiteral("fontPt")).toInt() == 12);
+    // 20261019 ZJH 标签加开放项与小数位数；灯加开放项（工位 / 结果键照旧）
+    const QVariantMap mapLabel = uiDefaultProps(QStringLiteral("label"));
+    CHECK(mapLabel.value(QStringLiteral("expose")).toString().isEmpty());
+    CHECK(mapLabel.value(QStringLiteral("decimals")).toInt() == 3);
+    CHECK(uiDefaultProps(QLatin1String(PanelId::kIndicator)).contains(QStringLiteral("expose")));
+    CHECK(uiDefaultProps(QLatin1String(PanelId::kIndicator)).contains(QStringLiteral("station")));
+    CHECK_FALSE(uiDefaultProps(QLatin1String(PanelId::kNumeric)).contains(QStringLiteral("expose")));   // 20261019 ZJH 数值不连（本段不做）
+    // 20261019 ZJH 开放项属性同文字收拾：字符串原样（手填的名字也收）、不是字符串取缺省
+    const UiPropSpec* pExpose = uiPropSpec(QStringLiteral("label"), QStringLiteral("expose"));
+    REQUIRE(pExpose);
+    CHECK(uiNormalizeProp(*pExpose, QStringLiteral(" 计数 ")).toString() == QStringLiteral(" 计数 "));
+    CHECK(uiNormalizeProp(*pExpose, 7).toString().isEmpty());
+    // 20261019 ZJH 老文件里的标签 / 灯（没有开放项）：照读，补空的开放项
+    const QVariantMap mapOld = uiNormalizeProps(QStringLiteral("label"), {{QStringLiteral("text"), QStringLiteral("一号线")}});
+    CHECK(mapOld.value(QStringLiteral("text")).toString() == QStringLiteral("一号线"));
+    CHECK(mapOld.value(QStringLiteral("expose")).toString().isEmpty());
+    // 20261019 ZJH 显示名：连了开放项用开放项名（标签连了不再用文字；灯有标题照旧用标题）
+    CHECK(uiWidgetTitle(QStringLiteral("paramSpin"), {{QStringLiteral("expose"), QStringLiteral("计数")}}) == QStringLiteral("数字调整框 · 计数"));
+    CHECK(uiWidgetTitle(QStringLiteral("paramSpin"), {}) == QStringLiteral("数字调整框"));
+    CHECK(uiWidgetTitle(QStringLiteral("label"), {{QStringLiteral("text"), QStringLiteral("标签")}, {QStringLiteral("expose"), QStringLiteral("分数")}}) == QStringLiteral("标签 · 分数"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kIndicator), {{QStringLiteral("label"), QStringLiteral("好坏")}, {QStringLiteral("expose"), QStringLiteral("合格")}}) == QStringLiteral("正常 / 异常 · 好坏"));
+    CHECK(uiWidgetTitle(QLatin1String(PanelId::kIndicator), {{QStringLiteral("station"), QStringLiteral("S1")}, {QStringLiteral("expose"), QStringLiteral("合格")}}) == QStringLiteral("正常 / 异常 · 合格"));
 }
 
 TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)") {

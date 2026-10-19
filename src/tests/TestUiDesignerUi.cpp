@@ -24,6 +24,11 @@
 //             按住期间变灰或换命令、灰着按下、双击只算一次、按住时藏起来）；悬停提示事件；取像素核图标随命令、灰掉、按下压暗；
 //             字块（没有运行时只画破折号、出错 / 忙不用自定义字、三套字色、清空底色回落主题、字体与对齐）；开关（句柄位置与颜色、拨的判据、
 //             高大于宽不出轨道）；认不出的动作永远灰、按钮不抢焦点；报警面板两条确认路
+//   expose    Q14c 开放参数与结果控件（设计 docs/superpowers/specs/2026-10-19-quartz-q14c-expose-widgets-design.md）：
+//             三种参数控件显示方案值、范围、单位；箭头停下 / 回车写进方案（审计一条、通知编辑器、底栏说一句、连同一项的都跟上）；
+//             同值不写；四舍五入后同值不写；正在改时刷新不覆盖；被拒（锁定）回显方案值；复选框、组合框（选项表、自定义清单）；
+//             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
+//             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -36,6 +41,10 @@
 #include "AppSettings.h"        // 设置作用域（子进程写临时目录）
 #include "Audit.h"              // 20261019 ZJH Q14b：审计执行者（接管人记在它头上）
 #include "DesignWidgets.h"      // 被测：标签 / 矩形
+#include "ExposeBinding.h"      // 20261019 ZJH Q14c：开放项下拉的项
+#include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
+#include "SolutionInterface.h"  // 20261019 ZJH Q14c：节点上写开放项
+#include "abi/ITool.h"          // 20261019 ZJH Q14c：假算子
 #include "LineResults.h"        // 20261019 ZJH Q14b：结果汇集器（单次运行收尾）
 #include "LineRuntime.h"        // 20261019 ZJH Q14b：产线运行时（场景 system）
 #include "SystemWidgets.h"      // 20261019 ZJH Q14b 被测：执行控制 / 执行状态 / 接管开关
@@ -91,6 +100,11 @@
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
+#include <QDoubleSpinBox>      // 20261019 ZJH Q14c：数字调整框里面的框
+#include <QMutex>              // 20261019 ZJH Q14c：内存日志槽的锁
+#include <QJsonArray>          // 20261019 ZJH Q14c：锁定参数的清单
+#include <QDialog>             // 20261019 ZJH Q14c 评审 A-1：数弹了几个登录框
+#include <QWheelEvent>         // 20261019 ZJH Q14c 评审 A-3：组合框不吃滚轮
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -709,6 +723,9 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("runControl")) pOwn.reset(new RunControlWidget());   // 20261019 ZJH Q14b
             else if (k.strKind == QLatin1String("lineState")) pOwn.reset(new LineStateWidget());     // 20261019 ZJH Q14b
             else if (k.strKind == QLatin1String("takeOver")) pOwn.reset(new TakeOverWidget());       // 20261019 ZJH Q14b
+            else if (k.strKind == QLatin1String("paramSpin")) pOwn.reset(new ParamSpinWidget());     // 20261019 ZJH Q14c
+            else if (k.strKind == QLatin1String("paramCheck")) pOwn.reset(new ParamCheckWidget());   // 20261019 ZJH Q14c
+            else if (k.strKind == QLatin1String("paramCombo")) pOwn.reset(new ParamComboWidget());   // 20261019 ZJH Q14c
             w = pOwn.get();
         }
         const std::string strWhat = "kind minimum covers the widget's own minimum: " + k.strKind.toStdString();
@@ -1441,6 +1458,615 @@ void clickButton(ButtonPanel* p) {
     if (QPushButton* pBtn = p ? p->findChild<QPushButton*>() : nullptr) pBtn->click();
 }
 
+// ============================================================================ Q14c 场景 expose
+
+// 20261019 ZJH 假算子：计数 count（整数 0–100 ms）、增益 gain（小数 0.5–2、3 位）、开关 flag、模式 mode（选项 1 一 / 2 二）；输出 ok / score
+class ExposeUiTool : public quartz::abi::ITool {
+public:
+    QString typeName() const override { return QStringLiteral("ExpoUi"); }
+    QString displayName() const override { return QStringLiteral("开放界面"); }
+    QString category() const override { return QStringLiteral("测试"); }
+    const QVector<quartz::abi::ParamSpec>& paramSpecs() const override {
+        static const QVector<quartz::abi::ParamSpec> s_vec = [] {
+            const auto spec = [](const char* szKey, quartz::abi::ParamType eType, const QVariant& def) {   // 20261019 ZJH 造一条规格
+                quartz::abi::ParamSpec p;
+                p.strKey = QString::fromLatin1(szKey);
+                p.strLabel = p.strKey;
+                p.type = eType;
+                p.varDefault = def;
+                return p;
+            };
+            quartz::abi::ParamSpec count = spec("count", quartz::abi::ParamType::Int, 5);
+            count.varMin = 0;
+            count.varMax = 100;
+            count.strSuffix = QStringLiteral("ms");
+            quartz::abi::ParamSpec gain = spec("gain", quartz::abi::ParamType::Double, 1.0);
+            gain.varMin = 0.5;
+            gain.varMax = 2.0;
+            gain.nDecimals = 3;
+            quartz::abi::ParamSpec mode = spec("mode", quartz::abi::ParamType::Enum, 1);
+            mode.lstEnumText = {QStringLiteral("一"), QStringLiteral("二")};
+            mode.lstEnumValue = {QVariant(1), QVariant(2)};
+            return QVector<quartz::abi::ParamSpec>{count, gain, spec("flag", quartz::abi::ParamType::Bool, false), mode};
+        }();
+        return s_vec;
+    }
+    QVector<quartz::abi::FieldDesc> outputFields() const override {
+        quartz::abi::FieldDesc ok;
+        ok.strName = QStringLiteral("ok");
+        ok.nType = QMetaType::Bool;
+        quartz::abi::FieldDesc score;
+        score.strName = QStringLiteral("score");
+        score.nType = QMetaType::Double;
+        quartz::abi::FieldDesc text;   // 20261019 ZJH 评审 B-G10：文字结果（灯连不了）
+        text.strName = QStringLiteral("text");
+        text.nType = QMetaType::QString;
+        return {ok, score, text};
+    }
+    bool applyParams(const quartz::abi::ParamSet&, QString*) override { return true; }
+    quartz::abi::ToolStatus run(quartz::abi::ToolContext&) override { return quartz::abi::ToolStatus::Ok; }
+    void save(QJsonObject&) const override {}
+    void load(const QJsonObject&) override {}
+};
+
+// 20261019 ZJH 一项开放
+qv::ExposeItem exposeItem(qv::ExposeKind eKind, const char* szRef, const QString& strName, qv::ExposeType eType, int nSlot) {
+    qv::ExposeItem it;
+    it.eKind = eKind;
+    it.strRef = QString::fromLatin1(szRef);
+    it.strName = strName;
+    it.eType = eType;
+    it.nSlot = nSlot;
+    return it;
+}
+
+// 20261019 ZJH 一轮结果里的一项
+qv::ExposedValue exposedValue(const char* szRef, const QString& strName, qv::ExposeType eType, const QVariant& value, quint8 nFlags) {
+    qv::ExposedValue v;
+    v.strName = strName;
+    v.strNode = QStringLiteral("测");
+    v.strRef = QString::fromLatin1(szRef);
+    v.eType = eType;
+    v.value = value;
+    v.nFlags = nFlags;
+    return v;
+}
+
+// 20261019 ZJH 开放项控件的文档：一个视图（三种角色都看它）
+UiDoc exposeDoc() {
+    UiDoc doc;
+    UiView v;
+    v.strId = QStringLiteral("exp");
+    v.strName = QStringLiteral("开放项");
+    const auto props = [](const char* szKind, const QString& strExpose, const QVariantMap& mapMore = QVariantMap()) {   // 20261019 ZJH 缺省属性 + 开放项 + 其它
+        QVariantMap m = uiDefaultProps(QLatin1String(szKind));
+        m.insert(QStringLiteral("expose"), strExpose);
+        for (auto it = mapMore.constBegin(); it != mapMore.constEnd(); ++it) m.insert(it.key(), it.value());
+        return m;
+    };
+    v.vecWidgets << UiWidget{QStringLiteral("spin#1"), QStringLiteral("paramSpin"), QRect(0, 0, 300, 60), props("paramSpin", QStringLiteral("计数"))}
+                  << UiWidget{QStringLiteral("spin#2"), QStringLiteral("paramSpin"), QRect(320, 0, 300, 60), props("paramSpin", QStringLiteral("增益"), {{QStringLiteral("decimals"), 2}})}
+                  << UiWidget{QStringLiteral("spin#3"), QStringLiteral("paramSpin"), QRect(640, 0, 300, 60), props("paramSpin", QStringLiteral("没这个"))}
+                  << UiWidget{QStringLiteral("check#1"), QStringLiteral("paramCheck"), QRect(0, 100, 300, 50), props("paramCheck", QStringLiteral("开关"))}
+                  << UiWidget{QStringLiteral("combo#1"), QStringLiteral("paramCombo"), QRect(320, 100, 300, 60), props("paramCombo", QStringLiteral("模式"))}
+                  << UiWidget{QStringLiteral("combo#2"), QStringLiteral("paramCombo"), QRect(640, 100, 300, 60),
+                              props("paramCombo", QStringLiteral("计数"), {{QStringLiteral("items"), QStringLiteral("10=慢;50=中")}})}
+                  << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 200, 300, 50), props("label", QStringLiteral("计数"))}
+                  << UiWidget{QStringLiteral("label#2"), QStringLiteral("label"), QRect(320, 200, 300, 50), props("label", QStringLiteral("分数"), {{QStringLiteral("decimals"), 2}})}
+                  << UiWidget{QStringLiteral("ind#1"), QStringLiteral("indicator"), QRect(640, 200, 200, 200), props("indicator", QStringLiteral("合格"))}
+                  << UiWidget{QStringLiteral("ind#2"), QStringLiteral("indicator"), QRect(900, 200, 200, 200), props("indicator", QStringLiteral("增益"))}
+                  << UiWidget{QStringLiteral("ind#3"), QStringLiteral("indicator"), QRect(900, 450, 200, 200), props("indicator", QStringLiteral("说明"))};   // 20261019 ZJH 评审 B-G10：灯连文字
+    doc.vecViews = {v};
+    doc.arrRunViews = {QStringLiteral("exp"), QStringLiteral("exp"), QStringLiteral("exp")};
+    return doc;   // 20261019 ZJH 返回文档
+}
+
+// 20261019 ZJH 按种类与开放项名找控件（每种每个名字只摆一个）
+template <class W>
+W* exposeWidget(RunWindow* pWin, const char* szName) {
+    for (W* p : pWin->findChildren<W*>()) {
+        if (p->exposeName() == QString::fromUtf8(szName)) return p;
+    }
+    return nullptr;   // 20261019 ZJH 没有
+}
+
+// 20261019 ZJH 给 S1 喂一件只带开放结果的记录（走节流器交来的同一条路）
+void feedExposed(RunWindow* pWin, const QVector<qv::ExposedValue>& vec) {
+    RecordView rv;
+    rv.strStation = QStringLiteral("S1");
+    rv.bHasFrame = true;
+    rv.bOk = true;
+    rv.vecExposed = vec;
+    pWin->onFlushed(rv.strStation, rv, StationCounters());
+}
+
+// 20261019 ZJH 收审计行的内存日志槽（日志已在子进程入口起好，再挂一个）
+struct ExposeMemSink : quartz::foundation::ILogSink {
+    void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+    int count(const QString& strWhat) {   // 20261019 ZJH 带 strWhat 的审计行数（先等写线程写完）
+        quartz::foundation::Logger::instance().flush();
+        QMutexLocker l(&mutex);
+        int n = 0;
+        for (const QString& line : lines) n += (line.contains(QStringLiteral("audit")) && line.contains(strWhat)) ? 1 : 0;
+        return n;
+    }
+    QMutex mutex;        // 20261019 ZJH 护 lines
+    QStringList lines;   // 20261019 ZJH 收到的行
+};
+
+// 20261019 ZJH 场景 expose（Q14c）
+int scenarioExpose(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    QString strErr;
+    pRig->registry.registerTool(QStringLiteral("ExpoUi"), [] { return std::unique_ptr<quartz::abi::ITool>(new ExposeUiTool); }, &strErr);
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    {   // 20261019 ZJH S1 加一个假算子节点，开放 4 个参数、2 个结果（运行画面拿的是方案的引用，之后改的它都看得见）
+        qv::FlowNode node;
+        node.strName = QStringLiteral("测");
+        node.strType = QStringLiteral("ExpoUi");
+        node.params.set(QStringLiteral("count"), 42);
+        qv::writeNodeExposes(node, {exposeItem(qv::ExposeKind::Param, "count", QStringLiteral("计数"), qv::ExposeType::DInt, 0),
+                                    exposeItem(qv::ExposeKind::Param, "gain", QStringLiteral("增益"), qv::ExposeType::Real, 0),
+                                    exposeItem(qv::ExposeKind::Param, "flag", QStringLiteral("开关"), qv::ExposeType::Bool, 0),
+                                    exposeItem(qv::ExposeKind::Param, "mode", QStringLiteral("模式"), qv::ExposeType::DInt, 1),
+                                    exposeItem(qv::ExposeKind::Result, "ok", QStringLiteral("合格"), qv::ExposeType::Bool, 0),
+                                    exposeItem(qv::ExposeKind::Result, "score", QStringLiteral("分数"), qv::ExposeType::Real, 0),
+                                    exposeItem(qv::ExposeKind::Result, "text", QStringLiteral("说明"), qv::ExposeType::String, 0)});
+        pRig->sol.stations[0].flow.nodes.push_back(node);
+    }
+    auto pMem = std::make_shared<ExposeMemSink>();   // 20261019 ZJH 收审计（接收槽只能在日志没跑时挂：停了重起，照旧写临时根）
+    quartz::foundation::Logger::instance().resetForTests();
+    quartz::foundation::Logger::instance().addSink(pMem);
+    quartz::foundation::LoggerConfig logCfg;
+    logCfg.strDir = strRoot + QStringLiteral("/logs");
+    expect(quartz::foundation::Logger::instance().start(logCfg), "logger restarted with the memory sink");
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261019 ZJH 工程师：有「修改参数」
+    quartz::foundation::Audit::setUser(QStringLiteral("eng"));
+    int nCommitted = 0;   // 20261019 ZJH paramCommitted 发了几次
+    QString strCommitted;   // 20261019 ZJH 最近一次「工位/节点.键」
+    QObject::connect(pWin, &RunWindow::paramCommitted, [&nCommitted, &strCommitted](const QString& s, const QString& n, const QString& k) {
+        ++nCommitted;
+        strCommitted = s + QLatin1Char('/') + n + QLatin1Char('.') + k;
+    });
+    const auto paramOf = [pRig](const char* szKey) { return pRig->sol.stations[0].flow.nodes[0].params.value(QString::fromLatin1(szKey)); };   // 20261019 ZJH 方案里此刻的值
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    const QString strAuditCount = QStringLiteral("参数 S1/测.count");
+    pWin->setUiDoc(exposeDoc());
+    pump(250);
+    auto* pSpinCount = exposeWidget<ParamSpinWidget>(pWin, "计数");
+    auto* pSpinGain = exposeWidget<ParamSpinWidget>(pWin, "增益");
+    auto* pSpinNone = exposeWidget<ParamSpinWidget>(pWin, "没这个");
+    auto* pCheck = exposeWidget<ParamCheckWidget>(pWin, "开关");
+    auto* pComboMode = exposeWidget<ParamComboWidget>(pWin, "模式");
+    auto* pComboCount = exposeWidget<ParamComboWidget>(pWin, "计数");
+    auto* pLabelCount = exposeWidget<LabelWidget>(pWin, "计数");
+    auto* pLabelScore = exposeWidget<LabelWidget>(pWin, "分数");
+    auto* pIndOk = exposeWidget<IndicatorPanel>(pWin, "合格");
+    auto* pIndGain = exposeWidget<IndicatorPanel>(pWin, "增益");
+    expect(pSpinCount && pSpinGain && pSpinNone && pCheck && pComboMode && pComboCount && pLabelCount && pLabelScore && pIndOk && pIndGain && pFooter,
+           "all expose widgets are built");
+    if (!pSpinCount || !pSpinGain || !pSpinNone || !pCheck || !pComboMode || !pComboCount || !pLabelCount || !pLabelScore || !pIndOk || !pIndGain || !pFooter) return 1;
+
+    // ---- ① 一上屏就显示方案里的值、范围、单位、悬停 ----
+    QDoubleSpinBox* pBoxCount = pSpinCount->spinBox();
+    expect(pSpinCount->isVisible() && pSpinCount->geometry() == pRig->mapped(QRect(0, 0, 300, 60)), "the spin box is placed by its design rect", rectText(pSpinCount->geometry()));
+    expect(pSpinCount->shownText() == QStringLiteral("42") && pBoxCount->isEnabled(), "the spin box shows the solution value", pSpinCount->shownText());
+    expect(pBoxCount->minimum() == 0.0 && pBoxCount->maximum() == 100.0 && pBoxCount->suffix() == QStringLiteral(" ms") && pBoxCount->decimals() == 0,
+           "range, unit and decimals come from the param spec", pBoxCount->suffix());
+    expect(pSpinCount->toolTip() == QStringLiteral("开放参数「计数」（S1 · 测）：改了记审计、下一件起生效"), "the spin tip names what it changes", pSpinCount->toolTip());
+    expect(pSpinGain->shownText() == QStringLiteral("1.00"), "a real param uses the widget's decimals and falls back to the spec default", pSpinGain->shownText());
+    expect(pSpinNone->shownText() == QStringLiteral("—") && !pSpinNone->spinBox()->isEnabled() && pSpinNone->toolTip() == QStringLiteral("找不到开放项「没这个」"),
+           "an unknown expose shows a dash, is grey and says why", pSpinNone->shownText() + QLatin1Char(' ') + pSpinNone->toolTip());
+    expect(!pCheck->checkBox()->isChecked() && pCheck->checkBox()->isEnabled() && pCheck->checkBox()->text() == QStringLiteral("开关"), "the check box shows the bool and the expose name");
+    expect(pComboMode->comboBox()->count() == 2 && pComboMode->comboBox()->currentText() == QStringLiteral("一"), "the combo lists the param's choices and shows the current one",
+           pComboMode->comboBox()->currentText());
+    expect(pComboCount->comboBox()->count() == 2 && pComboCount->comboBox()->itemText(0) == QStringLiteral("慢") && pComboCount->comboBox()->currentIndex() == -1,
+           "a custom list wins; a value outside it shows blank", QString::number(pComboCount->comboBox()->currentIndex()));
+    expect(pLabelCount->text() == QStringLiteral("42 ms") && pLabelCount->toolTip() == QStringLiteral("开放参数「计数」（S1 · 测）"), "a label on a param shows its value with the unit",
+           pLabelCount->text());
+    expect(pLabelScore->text() == QStringLiteral("—") && pLabelScore->toolTip() == QStringLiteral("「分数」还没有结果：工位「S1」还没跑过"), "a label on a result with no record shows a dash",
+           pLabelScore->text() + QLatin1Char(' ') + pLabelScore->toolTip());
+    expect(pIndOk->state() == IndicatorPanel::State::None, "a light on a result with no record is grey");
+    expect(pIndGain->state() == IndicatorPanel::State::Ok, "a light on a non-zero param is green");
+    expect(pSpinGain->spinBox()->singleStep() == 0.01, "a real spin box steps by 0.01 (review A-10)", QString::number(pSpinGain->spinBox()->singleStep()));
+    auto* pIndText = exposeWidget<IndicatorPanel>(pWin, "说明");   // 20261019 ZJH 评审 B-G10：灯连文字结果
+    expect(pIndText && pIndText->state() == IndicatorPanel::State::None && pIndText->toolTip() == QStringLiteral("「说明」是文字，正常 / 异常判不了"),
+           "a light on a text result is grey and says why", pIndText ? pIndText->toolTip() : QString());
+
+    // ---- ② 点箭头（值变了）停 400 ms 才写：审计一条、通知编辑器、底栏、连同一项的都跟上 ----
+    pBoxCount->setValue(60);
+    pump(150);
+    expect(paramOf("count").toInt() == 42, "an arrow step is not written at once");
+    pump(500);
+    expect(paramOf("count").toInt() == 60, "the settled value is written", paramOf("count").toString());
+    expect(pMem->count(strAuditCount) == 1, "one audit line for the write", QString::number(pMem->count(strAuditCount)));
+    expect(nCommitted == 1 && strCommitted == QStringLiteral("S1/测.count"), "the editor is notified", strCommitted);
+    expect(pFooter->hintText() == QStringLiteral("「计数」已改为 60 ms，下一件起生效"), "the footer says what changed", pFooter->hintText());
+    expect(pLabelCount->text() == QStringLiteral("60 ms") && pSpinCount->shownText() == QStringLiteral("60"), "widgets on the same expose follow", pLabelCount->text());
+    // ---- ③ 回车立刻写；再回车（没改）不写 ----
+    pBoxCount->setValue(61);
+    sendKey(pBoxCount, Qt::Key_Return);
+    pump(80);
+    expect(paramOf("count").toInt() == 61 && pMem->count(strAuditCount) == 2, "return writes at once", paramOf("count").toString());
+    sendKey(pBoxCount, Qt::Key_Return);
+    pump(500);
+    expect(pMem->count(strAuditCount) == 2 && nCommitted == 2, "return on an unchanged value writes nothing", QString::number(nCommitted));
+    // ---- ④ 交上来的值四舍五入后同方案值：不写；不同：写 ----
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(61.4));
+    pump(80);
+    expect(pMem->count(strAuditCount) == 2, "a value that rounds to the current one writes nothing");
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(61.6));
+    expect(paramOf("count").toInt() == 61, "an edit is queued, not run inside the widget's signal");   // 20261019 ZJH 排队连接（登录框的嵌套事件循环不回到发信号的控件里）
+    pump(80);
+    expect(paramOf("count").toInt() == 62 && pMem->count(strAuditCount) == 3, "a value that rounds up is written as an int", paramOf("count").toString());
+    expect(paramOf("count").typeId() == QMetaType::Int, "the written value is an int");
+
+    // ---- ⑤ 正在改（箭头没停）时别处改了、画面刷新：不覆盖正在改的值；停下后照写 ----
+    QDoubleSpinBox* pBoxGain = pSpinGain->spinBox();
+    pBoxGain->setValue(1.5);   // 20261019 ZJH 用户正在点箭头
+    QString strWhyGain;
+    expect(pRig->sol.setParam(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("gain"), 0.8, pRig->registry, &strWhyGain), "gain changed elsewhere", strWhyGain);
+    pWin->setLineRuntime(nullptr);   // 20261019 ZJH 刷一遍控件（摘运行时 = refreshLineWidgets）
+    pump(50);
+    expect(pSpinGain->shownText() == QStringLiteral("1.50"), "a refresh while the user is changing the value does not overwrite it", pSpinGain->shownText());
+    pump(500);
+    expect(qAbs(paramOf("gain").toDouble() - 1.5) < 1e-9 && pSpinGain->shownText() == QStringLiteral("1.50"), "the settled value is then written", paramOf("gain").toString());
+    pRig->sol.setParam(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("gain"), 0.7, pRig->registry, &strWhyGain);   // 20261019 ZJH 别处又改了，这回没人在改
+    pWin->setLineRuntime(nullptr);
+    pump(50);
+    expect(pSpinGain->shownText() == QStringLiteral("0.70"), "a refresh with nobody typing shows the new solution value", pSpinGain->shownText());
+    // ---- ⑥ 被拒（参数刚被锁定）：底栏说原因、回显方案值 ----
+    pRig->sol.stations[0].flow.nodes[0].extra.insert(QLatin1String(qv::kLockedParamsKey), QJsonArray{QStringLiteral("gain")});
+    pBoxGain->setValue(1.8);
+    sendKey(pBoxGain, Qt::Key_Return);
+    pump(100);
+    expect(qAbs(paramOf("gain").toDouble() - 0.7) < 1e-9, "a locked param is not written");
+    expect(pFooter->hintText() == QStringLiteral("「增益」没改：参数「gain」已锁定"), "the footer says it is locked", pFooter->hintText());
+    expect(pSpinGain->shownText() == QStringLiteral("0.70"), "the refused value is reverted", pSpinGain->shownText());
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261019 ZJH 评审 B-G5：调机再回生产（不换文档）——摆面板时开放项重新找
+    pump(150);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(250);
+    expect(pSpinGain && !pSpinGain->spinBox()->isEnabled() && pSpinGain->toolTip() == QStringLiteral("参数「gain」已锁定"), "after setup and back a locked param is grey and says why",
+           pSpinGain ? pSpinGain->toolTip() : QString());
+    pRig->sol.stations[0].flow.nodes[0].extra.remove(QLatin1String(qv::kLockedParamsKey));
+    pWin->setUiDoc(exposeDoc());
+    pump(250);
+    pSpinCount = exposeWidget<ParamSpinWidget>(pWin, "计数");
+    pSpinGain = exposeWidget<ParamSpinWidget>(pWin, "增益");
+    pCheck = exposeWidget<ParamCheckWidget>(pWin, "开关");
+    pComboMode = exposeWidget<ParamComboWidget>(pWin, "模式");
+    pComboCount = exposeWidget<ParamComboWidget>(pWin, "计数");
+    pLabelCount = exposeWidget<LabelWidget>(pWin, "计数");
+    pLabelScore = exposeWidget<LabelWidget>(pWin, "分数");
+    pIndOk = exposeWidget<IndicatorPanel>(pWin, "合格");
+    if (!pSpinCount || !pSpinGain || !pCheck || !pComboMode || !pComboCount || !pLabelCount || !pLabelScore || !pIndOk) return 1;
+
+    // ---- ⑦ 复选框、组合框（选项表、自定义清单）----
+    pCheck->checkBox()->click();
+    pump(80);
+    expect(paramOf("flag").toBool() && pCheck->checkBox()->isChecked(), "a click on the check box writes true");
+    expect(pFooter->hintText() == QStringLiteral("「开关」已改为 是，下一件起生效"), "the footer names the bool as yes", pFooter->hintText());
+    emit pComboMode->comboBox()->activated(1);
+    pump(80);
+    expect(paramOf("mode").toInt() == 2 && pComboMode->comboBox()->currentText() == QStringLiteral("二"), "choosing in the combo writes the choice value", paramOf("mode").toString());
+    expect(pFooter->hintText() == QStringLiteral("「模式」已改为 二，下一件起生效"), "the footer names the choice", pFooter->hintText());
+    const int nModeAudits = pMem->count(QStringLiteral("参数 S1/测.mode"));
+    emit pComboMode->comboBox()->activated(1);
+    pump(80);
+    expect(pMem->count(QStringLiteral("参数 S1/测.mode")) == nModeAudits, "choosing the current item writes nothing");
+    emit pComboCount->comboBox()->activated(0);
+    pump(80);
+    expect(paramOf("count").toInt() == 10 && pComboCount->comboBox()->currentIndex() == 0, "a custom item writes its value", paramOf("count").toString());
+    expect(pSpinCount->shownText() == QStringLiteral("10") && pLabelCount->text() == QStringLiteral("10 ms"), "the spin box and label on the same expose follow the combo",
+           pSpinCount->shownText());
+
+    // ---- ⑧ 连了结果的标签 / 灯随记录变 ----
+    using namespace qv::exposeflag;
+    feedExposed(pWin, {exposedValue("ok", QStringLiteral("合格"), qv::ExposeType::Bool, false, kValid | kComputed),
+                       exposedValue("score", QStringLiteral("分数"), qv::ExposeType::Real, 0.123f, kValid | kComputed)});
+    pump(50);
+    expect(pLabelScore->text() == QStringLiteral("0.12") && pLabelScore->toolTip() == QStringLiteral("开放结果「分数」（S1 · 测）"), "a result label shows the value with its decimals",
+           pLabelScore->text());
+    expect(pIndOk->state() == IndicatorPanel::State::Ng && pIndOk->toolTip() == QStringLiteral("开放结果「合格」（S1 · 测）"), "a false result lights red");
+    expect(pLabelCount->text() == QStringLiteral("10 ms"), "a record does not touch a label on a param (only results are fed)", pLabelCount->text());
+    pWin->refreshParams();   // 20261019 ZJH Q14c 变异 R05：刷一遍（别处改了参数）——连结果的标签照样按这个工位最近一件显示，不变成「还没有结果」
+    pump(30);
+    expect(pLabelScore->text() == QStringLiteral("0.12"), "a refresh shows results from the station's latest record", pLabelScore->text() + QLatin1Char(' ') + pLabelScore->toolTip());
+    if (auto* pIndText2 = exposeWidget<IndicatorPanel>(pWin, "说明")) {   // 20261019 ZJH 评审 A-7 / B-D4：喂的那条路也不让灯连文字
+        feedExposed(pWin, {exposedValue("text", QStringLiteral("说明"), qv::ExposeType::String, QStringLiteral("好"), kValid | kComputed)});
+        pump(30);
+        expect(pIndText2->toolTip() == QStringLiteral("「说明」是文字，正常 / 异常判不了"), "feeding a text result keeps the light's reason", pIndText2->toolTip());
+        feedExposed(pWin, {exposedValue("ok", QStringLiteral("合格"), qv::ExposeType::Bool, false, kValid | kComputed),
+                           exposedValue("score", QStringLiteral("分数"), qv::ExposeType::Real, 0.123f, kValid | kComputed)});
+        pump(30);
+    }
+    feedExposed(pWin, {exposedValue("ok", QStringLiteral("合格"), qv::ExposeType::Bool, true, kValid | kComputed),
+                       exposedValue("score", QStringLiteral("分数"), qv::ExposeType::Real, QVariant(), kComputed | kNodeFailed)});
+    pump(50);
+    expect(pIndOk->state() == IndicatorPanel::State::Ok, "a true result lights green");
+    expect(pLabelScore->text() == QStringLiteral("—") && pLabelScore->toolTip() == QStringLiteral("「分数」这一件没有有效值：节点没跑成，值不可信"),
+           "an invalid result shows a dash and the flag note", pLabelScore->toolTip());
+    feedExposed(pWin, {});
+    pump(50);
+    expect(pIndOk->state() == IndicatorPanel::State::None && pIndOk->toolTip() == QStringLiteral("「合格」这一件没有算（节点没跑到）"), "a record without the item greys the light",
+           pIndOk->toolTip());
+    RecordView rvOther;   // 20261019 ZJH 别的工位的记录不碰它
+    rvOther.strStation = QStringLiteral("S2");
+    rvOther.vecExposed = {exposedValue("ok", QStringLiteral("合格"), qv::ExposeType::Bool, true, kValid | kComputed)};
+    pWin->onFlushed(rvOther.strStation, rvOther, StationCounters());
+    pump(50);
+    expect(pIndOk->state() == IndicatorPanel::State::None, "another station's record does not drive it");
+
+    // ---- ⑨ 受控没接管：参数控件灰、悬停说控制方；交上来的值拒写；接管后可改 ----
+    auto* pFake = new SystemLineFake;   // 20261019 ZJH 假产线（不释放）
+    auto* pRt = new qv::LineRuntime;    // 20261019 ZJH 产线运行时（不释放）
+    pRt->setSteps(pFake->steps());
+    pRt->setResultHub(new qv::LineResultHub);
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pWin->setLineRuntime(pRt);
+    pump(50);
+    pWin->activateWindow();   // 20261019 ZJH 要真焦点（offscreen 下激活窗口才有 focusWidget）
+    pSpinCount->spinBox()->setFocus();   // 20261019 ZJH Q14c 变异 W11：有焦点时变灰——焦点不能被推给焦点链上的下一个数字框
+    pump(30);
+    const bool bHadFocus = pSpinCount->spinBox()->hasFocus();   // 20261019 ZJH 子进程里拿得到焦点才核
+    pSpinCount->spinBox()->setValue(70);   // 20261019 ZJH 评审 A-4 / B-D1：用户点了箭头（400 ms 后才交），还没交产线就被 PLC 接回去
+    pRt->setRemoteControlled(true);
+    pump(100);
+    if (bHadFocus) {
+        // 20261019 ZJH 清了焦点就没有焦点控件；不清的话 Qt 把焦点推给焦点链上的下一个（之后的键盘 / 扫码输入落到那里）
+        expect(QApplication::focusWidget() == nullptr, "greying a focused spin box clears focus instead of pushing it down the focus chain",
+               QApplication::focusWidget() ? QString::fromLatin1(QApplication::focusWidget()->metaObject()->className()) : QStringLiteral("none"));
+    } else {
+        std::printf("info spin box did not get focus; W11 check skipped\n");
+    }
+    const QString strCtl = QStringLiteral("产线由 PLC 控制：接管后才能在本机操作");
+    expect(!pSpinCount->spinBox()->isEnabled() && pSpinCount->toolTip() == strCtl, "remote: the spin box is grey and names the controller", pSpinCount->toolTip());
+    expect(!pCheck->checkBox()->isEnabled() && !pComboMode->comboBox()->isEnabled(), "remote: the check box and combo are grey");
+    expect(pSpinCount->shownText() == QStringLiteral("10") && pLabelCount->text() == QStringLiteral("10 ms"),
+           "remote: values are still shown; the unsent arrow value is dropped (review A-4 / B-D1)", pSpinCount->shownText());
+    pump(500);
+    expect(paramOf("count").toInt() == 10, "remote: the arrow timer writes nothing", paramOf("count").toString());
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(20.0));   // 20261019 ZJH 灰之前就交上来的值（排在事件循环里）
+    pump(80);
+    expect(paramOf("count").toInt() == 10 && pFooter->hintText() == QStringLiteral("「计数」没改：") + strCtl, "remote: a queued edit is refused", pFooter->hintText());
+    QString strWhyTake;
+    expect(pRt->takeOver(QStringLiteral("eng"), qv::TakeOverOrigin::Manual, &strWhyTake), "taken over", strWhyTake);
+    pump(100);
+    expect(pSpinCount->spinBox()->isEnabled() && pCheck->checkBox()->isEnabled(), "taken over: editable again");
+    {   // 20261019 ZJH 评审 A-2 / B-G1：点进点出（没改）不写
+        const int nBefore = pMem->count(strAuditCount);
+        pSpinCount->spinBox()->setFocus();
+        pump(30);
+        pSpinCount->spinBox()->clearFocus();
+        pump(100);
+        expect(pMem->count(strAuditCount) == nBefore && paramOf("count").toInt() == 10, "focus in and out without a change writes nothing", paramOf("count").toString());
+    }
+    // 20261019 ZJH 评审 B-G2：钳位改正——写进去的是规格上限、底栏说改正、调整框回显 100
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(150.0));
+    pump(80);
+    expect(paramOf("count").toInt() == 100, "an out-of-range value is clamped by setParam", paramOf("count").toString());
+    expect(pFooter->hintText().startsWith(QStringLiteral("「计数」已改为 100 ms（")) && pFooter->hintText().endsWith(QStringLiteral("），下一件起生效")),
+           "the footer names the correction", pFooter->hintText());
+    expect(pSpinCount->shownText() == QStringLiteral("100"), "the spin box shows the corrected value", pSpinCount->shownText());
+    // 20261019 ZJH 评审 B-G3：三条拒写——setParam 拒（选项表外）、值的类型不对、是开放结果
+    emit pComboMode->valueEdited(QStringLiteral("模式"), QVariant(9));
+    pump(80);
+    expect(paramOf("mode").toInt() == 2 && pFooter->hintText().startsWith(QStringLiteral("「模式」没改：")), "setParam refusing a value outside the choices", pFooter->hintText());
+    emit pSpinCount->valueEdited(QStringLiteral(" 计数 "), QVariant(QStringLiteral("x")));   // 20261019 ZJH Q14c 变异 R23：名字带空白——底栏用方案里的写法
+    pump(80);
+    expect(pFooter->hintText() == QStringLiteral("「计数」没改：值「x」不是这个参数要的类型"), "a value of the wrong type is refused", pFooter->hintText());
+    emit pSpinCount->valueEdited(QStringLiteral("合格"), QVariant(true));
+    pump(80);
+    expect(pFooter->hintText() == QStringLiteral("「合格」没改：是开放结果，只能看"), "an exposed result is refused", pFooter->hintText());
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(20.0));
+    pump(80);
+    expect(paramOf("count").toInt() == 20, "taken over: the edit is written");
+    pRt->release(qv::ReleaseReason::Manual);
+    pRt->setRemoteControlled(false);
+    pump(100);
+
+    // ---- ⑩ 操作员没有「修改参数」：弹登录框，取消就不写、回显 ----
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(100);
+    answerModalLater(QStringLiteral("取消"), 300);
+    emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(30.0));
+    pump(800);
+    expect(paramOf("count").toInt() == 20, "an operator who cancels the login writes nothing", paramOf("count").toString());
+    expect(pFooter->hintText() == QStringLiteral("当前用户不能改参数：换一个有「修改参数」权限的用户登录"), "the footer says the user cannot change params", pFooter->hintText());
+    expect(pSpinCount->shownText() == QStringLiteral("20"), "the spin box shows the solution value", pSpinCount->shownText());
+    answerModalLater(QStringLiteral("取消"), 300);   // 20261019 ZJH 评审 B-G4：复选框被拒弹回
+    pCheck->checkBox()->click();
+    pump(800);
+    expect(pCheck->checkBox()->isChecked() && paramOf("flag").toBool(), "a refused check box click flips back", QString::number(pCheck->checkBox()->isChecked()));
+    answerModalLater(QStringLiteral("取消"), 300);   // 20261019 ZJH 组合框被拒弹回
+    pComboMode->comboBox()->setCurrentIndex(0);
+    emit pComboMode->comboBox()->activated(0);
+    pump(800);
+    expect(pComboMode->comboBox()->currentText() == QStringLiteral("二") && paramOf("mode").toInt() == 2, "a refused combo choice flips back", pComboMode->comboBox()->currentText());
+    {   // 20261019 ZJH 评审 A-1：登录框开着时（嵌套事件循环）又交上来一个值——丢掉，不再叠一个登录框
+        struct DialogCounter : QObject {
+            int nShown = 0;   // 20261019 ZJH 弹出过几个对话框
+            bool eventFilter(QObject* pObj, QEvent* pEv) override {
+                if (pEv->type() == QEvent::Show && qobject_cast<QDialog*>(pObj)) ++nShown;
+                return false;
+            }
+        };
+        auto* pCounter = new DialogCounter;   // 20261019 ZJH 不释放（_Exit 收尾）
+        qApp->installEventFilter(pCounter);
+        // 20261019 ZJH 子进程没接登录框（require 没有提权函数就直接返回假）：注入一个会弹模态框的提权函数，「取消」拒绝——同真登录框的嵌套事件循环
+        PermGuard::instance().setElevateFn([](Capability) {
+            QDialog dlg;
+            auto* pCancel = new QPushButton(QStringLiteral("取消"), &dlg);
+            QObject::connect(pCancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+            return dlg.exec() == QDialog::Accepted;
+        });
+        QPointer<ParamSpinWidget> pSpinSafe(pSpinCount);
+        QTimer::singleShot(200, [pSpinSafe] { if (pSpinSafe) emit pSpinSafe->valueEdited(QStringLiteral("计数"), QVariant(31.0)); });
+        answerModalLater(QStringLiteral("取消"), 500);
+        answerModalLater(QStringLiteral("取消"), 900);   // 20261019 ZJH 万一叠了第二个也关掉（不卡住场景）
+        emit pSpinCount->valueEdited(QStringLiteral("计数"), QVariant(30.0));
+        pump(1300);
+        qApp->removeEventFilter(pCounter);
+        PermGuard::instance().setElevateFn(nullptr);   // 20261019 ZJH 恢复：没有提权函数
+        expect(pCounter->nShown == 1, "a value arriving while the login dialog is open does not stack a second dialog", QString::number(pCounter->nShown));
+        expect(paramOf("count").toInt() == 20, "nothing written after cancelling", paramOf("count").toString());
+        pFooter->showHint(QStringLiteral("marker"), 0);   // 20261019 ZJH Q14c 变异 W21：操作员在组合框里选当前那一项——不交、不提权（底栏不说「不能改参数」）
+        emit pComboMode->comboBox()->activated(pComboMode->comboBox()->currentIndex());
+        pump(100);
+        expect(pFooter->hintText() == QStringLiteral("marker"), "choosing the current combo item sends nothing (no login prompt)", pFooter->hintText());
+    }
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(50);
+
+    // ---- ⑩b 评审 A-1：交过、还没回显时再回车同一个值——不再交 ----
+    {
+        int nEmits = 0;   // 20261019 ZJH 调整框交了几次
+        const auto conn = QObject::connect(pSpinCount, &ParamSpinWidget::valueEdited, [&nEmits](const QString&, const QVariant&) { ++nEmits; });
+        pSpinCount->spinBox()->setValue(44);
+        sendKey(pSpinCount->spinBox(), Qt::Key_Return);
+        sendKey(pSpinCount->spinBox(), Qt::Key_Return);   // 20261019 ZJH 运行画面还没处理（排队）、没回显
+        expect(nEmits == 1, "a second return before the echo does not send the same value again", QString::number(nEmits));
+        QObject::disconnect(conn);
+        pump(100);
+        expect(paramOf("count").toInt() == 44, "the value is written once", paramOf("count").toString());
+    }
+    // ---- ⑩c 评审 A-8 / A-5 / B-D2 / B-G6：点完箭头接着打字——停掉箭头计时；打字时别处改了值、画面刷新——打的字不被冲掉；回车写打的字 ----
+    {
+        QDoubleSpinBox* pBox = pSpinCount->spinBox();
+        pBox->setValue(46);   // 20261019 ZJH 点了箭头（400 ms 计时开始）
+        pBox->selectAll();
+        QKeyEvent key7(QEvent::KeyPress, Qt::Key_7, Qt::NoModifier, QStringLiteral("7"));   // 20261019 ZJH 接着打「7」
+        QApplication::sendEvent(pBox, &key7);
+        pump(500);
+        expect(paramOf("count").toInt() == 44, "typing after an arrow stops the arrow timer", paramOf("count").toString());
+        QString strWhyElse;
+        pRig->sol.setParam(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("count"), 12, pRig->registry, &strWhyElse);   // 20261019 ZJH 别处改了
+        pWin->refreshParams();   // 20261019 ZJH 别处改参数的那条路（节点设置窗 / 编辑器 / 改判定限都走它）
+        pump(30);
+        expect(pSpinCount->shownText() == QStringLiteral("7"), "the typed text survives a refresh with a new solution value", pSpinCount->shownText());
+        expect(pLabelCount->text() == QStringLiteral("12 ms"), "other widgets follow the change at once (review A-6)", pLabelCount->text());
+        sendKey(pBox, Qt::Key_Return);
+        pump(100);
+        expect(paramOf("count").toInt() == 7 && pSpinCount->shownText() == QStringLiteral("7"), "return writes the typed value", paramOf("count").toString());
+    }
+    // ---- ⑩d 评审 A-3：组合框没焦点也不吃滚轮 ----
+    {
+        QComboBox* pCombo = pComboMode->comboBox();
+        const int nIdx = pCombo->currentIndex();
+        // 20261019 ZJH 两个方向都滚（Q14c 变异 W20：此刻选中的是最后一项，只往下滚本来就不动）
+        QWheelEvent wheelDown(QPointF(10, 10), pCombo->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pCombo, &wheelDown);
+        QWheelEvent wheelUp(QPointF(10, 10), pCombo->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pCombo, &wheelUp);
+        pump(100);
+        expect(pCombo->currentIndex() == nIdx && paramOf("mode").toInt() == 2, "the wheel does not change the combo", QString::number(pCombo->currentIndex()));
+    }
+    // ---- ⑩e 评审 A-6：流程整段替换（节点改了名）——开放项重新找，照样显示、照样能改 ----
+    {
+        pRig->sol.stations[0].flow.nodes[0].strName = QStringLiteral("测二");
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(30);
+        expect(pSpinCount->shownText() == QStringLiteral("7") && pSpinCount->spinBox()->isEnabled(), "after the flow is replaced the renamed node is found again",
+               pSpinCount->shownText());
+        expect(pSpinCount->toolTip() == QStringLiteral("开放参数「计数」（S1 · 测二）：改了记审计、下一件起生效"), "the tip names the new node", pSpinCount->toolTip());
+        pRig->sol.stations[0].flow.nodes[0].strName = QStringLiteral("测");
+        pWin->onFlowChanged(QStringLiteral("S1"));
+        pump(30);
+    }
+    // ---- ⑩f 取舍 T3-d（评审 B-G7）：外框不按里面数字框的最小尺寸撑（DINT 的范围要一百多像素）----
+    {
+        auto* pBig = new ParamSpinWidget;   // 20261019 ZJH 顶层（不释放）
+        pBig->configure(QVariantMap{{QStringLiteral("fontPt"), 28}});   // 20261019 ZJH 大字号：数字框的最小建议尺寸一定超过 80 × 40（Q14c 变异 W23）
+        ExposeWidgetState stBig;
+        stBig.bBound = true;
+        stBig.bEditable = true;
+        stBig.value = 1;
+        stBig.dMin = -2147483648.0;
+        stBig.dMax = 2147483647.0;
+        stBig.strSuffix = QStringLiteral(" ms");
+        pBig->setExposeState(stBig);
+        pBig->resize(80, 40);
+        pBig->show();
+        pump(50);
+        expect(pBig->minimumSize().width() <= 80 && pBig->minimumSize().height() <= 40 && pBig->size() == QSize(80, 40) && pBig->spinBox()->width() <= 80,
+               "a wide-range spin box does not push its frame wider than the kind minimum",
+               QStringLiteral("%1 x %2, box %3").arg(pBig->minimumSize().width()).arg(pBig->minimumSize().height()).arg(pBig->spinBox()->width()));
+        pBig->hide();
+    }
+
+    // ---- ⑩g 评审 A-12（Q14c 变异 R20）：有焦点、正在改的调整框跟着文档换掉——藏起来时失焦交值要挡住（不写进新文档 / 新配方的同名项）----
+    {
+        const int nCountBefore = paramOf("count").toInt();
+        pWin->activateWindow();   // 20261019 ZJH 要真焦点（⑩f 的顶层调整框显示过）
+        pSpinCount->spinBox()->setFocus();
+        pump(30);
+        if (pSpinCount->spinBox()->hasFocus()) {
+            pSpinCount->spinBox()->setValue(nCountBefore + 3);   // 20261019 ZJH 正在改（还没交）
+            pWin->setUiDoc(exposeDoc());   // 20261019 ZJH 换文档：旧实例藏起来（失焦）、排到下一轮拆
+            pump(600);
+            expect(paramOf("count").toInt() == nCountBefore, "a focused spin box torn down with its document does not write", paramOf("count").toString());
+        } else {
+            std::printf("info spin box did not get focus; R20 check skipped\n");
+        }
+    }
+
+    // ---- ⑪ 设计页：属性面板的开放项下拉按种类过滤；预览是真控件、画示意值 ----
+    {
+        UiEditSession session(exposeDoc());   // 20261019 ZJH 编辑会话
+        auto* pProps = new UiPropertyPanel;   // 20261019 ZJH 顶层属性面板
+        QVector<UiExposeEntry> vecEntries = uiExposeEntriesOf(pRig->sol, pRig->registry);   // 20261019 ZJH 组合根同一个函数
+        pProps->setCatalog({QStringLiteral("S1"), QStringLiteral("S2")}, {}, vecEntries);
+        pProps->setSession(&session);
+        pProps->show();
+        const auto exposeChoices = [&session, pProps](const char* szId) {   // 20261019 ZJH 选中一个控件，取开放项下拉的全部数据
+            session.selectOnly({QLatin1String(szId)});
+            pProps->syncFromSession();
+            pump(80);
+            QStringList lst;
+            if (auto* pCombo = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("prop:expose")))) {
+                for (int i = 0; i < pCombo->count(); ++i) lst << pCombo->itemData(i).toString();
+            }
+            return lst;
+        };
+        expect(exposeChoices("spin#1") == QStringList({QString(), QStringLiteral("计数"), QStringLiteral("增益")}), "spin box: not linked + number params",
+               exposeChoices("spin#1").join(QLatin1Char(',')));
+        expect(exposeChoices("check#1") == QStringList({QString(), QStringLiteral("开关")}), "check box: not linked + bool params");
+        expect(exposeChoices("combo#1") == QStringList({QString(), QStringLiteral("计数"), QStringLiteral("增益"), QStringLiteral("模式")}), "combo: params other than bool",
+               exposeChoices("combo#1").join(QLatin1Char(',')));
+        expect(exposeChoices("label#1").size() == 8, "label: every expose", exposeChoices("label#1").join(QLatin1Char(',')));
+        expect(exposeChoices("ind#1").size() == 7 && !exposeChoices("ind#1").contains(QStringLiteral("说明")), "indicator: no text exposes",
+               exposeChoices("ind#1").join(QLatin1Char(',')));
+        exposeChoices("label#1");   // 20261019 ZJH 选回标签（下面几条核它的编辑器）
+        auto* pComboEd = qobject_cast<QComboBox*>(pProps->editorFor(QStringLiteral("prop:expose")));
+        expect(pComboEd && pComboEd->completer() == nullptr, "the expose editor does not autocomplete (review A-11)");
+        expect(pComboEd && pComboEd->itemText(1) == QStringLiteral("计数 — S1 · 参数 DINT") && pComboEd->currentText().startsWith(QStringLiteral("计数")),
+               "items show name, station, kind and type; the current one is selected", pComboEd ? pComboEd->currentText() : QString());
+        if (pComboEd) {   // 20261019 ZJH 在下拉里选「分数」：会话里存名字
+            emit pComboEd->activated(pComboEd->findData(QStringLiteral("分数")));
+            pump(80);
+            const UiWidget* pW = session.currentView().find(QStringLiteral("label#1"));
+            expect(pW && pW->mapProps.value(QStringLiteral("expose")).toString() == QStringLiteral("分数"), "choosing an item stores the name");
+        }
+        auto* pCanvas = new UiDesignCanvas;   // 20261019 ZJH 顶层工作区
+        pCanvas->resize(1200, 800);
+        pCanvas->setSession(&session);
+        pCanvas->show();
+        pump(200);
+        auto* pPrevSpin = qobject_cast<ParamSpinWidget*>(pCanvas->previewOf(QStringLiteral("spin#2")));
+        auto* pPrevCombo = qobject_cast<ParamComboWidget*>(pCanvas->previewOf(QStringLiteral("combo#1")));
+        auto* pPrevLabel = qobject_cast<LabelWidget*>(pCanvas->previewOf(QStringLiteral("label#1")));
+        expect(pPrevSpin && pPrevSpin->shownText() == QStringLiteral("0.00"), "the spin preview is the real widget with a sample value and the decimals",
+               pPrevSpin ? pPrevSpin->shownText() : QString());
+        expect(pPrevCombo && pPrevCombo->comboBox()->currentText() == QStringLiteral("〈模式〉"), "the combo preview shows the expose name",
+               pPrevCombo ? pPrevCombo->comboBox()->currentText() : QString());
+        expect(pPrevLabel && pPrevLabel->text() == QStringLiteral("〈分数〉"), "a linked label preview shows the expose name", pPrevLabel ? pPrevLabel->text() : QString());
+        expect(pPrevSpin && pPrevSpin->testAttribute(Qt::WA_TransparentForMouseEvents) && pPrevSpin->spinBox()->focusPolicy() == Qt::NoFocus, "previews take no mouse and no focus");
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261019 ZJH 场景 system（Q14b）
 int scenarioSystem() {
     auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
@@ -2136,6 +2762,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("designer3")) nRc = scenarioDesigner3(strRoot);   // 20261019 ZJH Q14a 评审修正
     else if (strScenario == QStringLiteral("system")) nRc = scenarioSystem();                // 20261019 ZJH Q14b
     else if (strScenario == QStringLiteral("syswidgets")) nRc = scenarioSysWidgets();        // 20261019 ZJH Q14b 评审补
+    else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);         // 20261019 ZJH Q14c
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2180,6 +2807,13 @@ TEST_CASE("Q14a review designer3: renaming, pending input, refused values, short
 TEST_CASE("Q14b system: run control, line state and take-over follow the line runtime; bound buttons follow it too; previews are the real widgets") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("system"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14c expose: param widgets show and write solution values (audit, notify, footer), skip same values, keep typing, revert refusals, results drive labels and lights, remote control greys them, operators must log in, the designer filters exposes by kind") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("expose"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

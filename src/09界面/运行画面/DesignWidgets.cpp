@@ -38,8 +38,19 @@ void LabelWidget::configure(const QVariantMap& mapProps) {
     if (strAlign == QLatin1String("center")) m_align = Qt::AlignHCenter | Qt::AlignVCenter;      // 20261019 ZJH 居中
     else if (strAlign == QLatin1String("right")) m_align = Qt::AlignRight | Qt::AlignVCenter;    // 20261019 ZJH 靠右
     else m_align = Qt::AlignLeft | Qt::AlignVCenter;                                             // 20261019 ZJH 靠左（缺省）
+    m_strExpose = mapProps.value(QStringLiteral("expose")).toString().trimmed();   // 20261019 ZJH Q14c：连的开放项
+    m_nDecimals = qBound(0, mapProps.value(QStringLiteral("decimals"), 3).toInt(), 8);   // 20261019 ZJH Q14c：小数位数
+    if (!m_strExpose.isEmpty()) m_strText = QStringLiteral("〈%1〉").arg(m_strExpose);   // 20261019 ZJH Q14c：连了——值来之前（与设计页预览）显示「〈名字〉」   // i18n: skip（符号，不是给人看的字）
     setToolTip(m_strText);   // 20261019 ZJH 省略了也看得到全文
     update();                // 20261019 ZJH 重画
+}
+
+// 20261019 ZJH Q14c：连了开放项时由运行画面交文字（值）与悬停（来源 / 为什么没有值）
+void LabelWidget::setExposeText(const QString& strText, const QString& strTip) {
+    if (strText == m_strText && strTip == toolTip()) return;   // 20261019 ZJH 没变：不重画（每件都会交）
+    m_strText = strText;   // 20261019 ZJH 换字
+    setToolTip(strTip);    // 20261019 ZJH 换悬停
+    update();              // 20261019 ZJH 重画
 }
 
 // 20261019 ZJH 标签：背景 + 按宽省略的文字

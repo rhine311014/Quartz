@@ -6,6 +6,7 @@
 // 本页持有一次打开期间的编辑会话（UiEditSession）；改了就生效（R7）：每次改动之后停手 0.5 s 调组合根给的存盘函数（路径在打开时已绑定），
 // 「完成」/ 回生产态 / 换型 / 关窗之前先把没存的存完。不认识方案、不认识存盘路径——组合根经 UiDesignContext 交进来。
 #include "UiDoc.h"
+#include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项下拉的项（UiExposeEntry）
 #include "UiEditSession.h"   // 20261019 ZJH UiZOrder / UiAlign
 
 #include <QHash>
@@ -37,6 +38,7 @@ struct UiDesignContext {
     bool  bAssembly = false;                      // 20261019 ZJH 方案有没有装配工位（「恢复出厂」取哪一套）
     QStringList lstStations;                      // 20261019 ZJH 本机工位（工位下拉、工位画面骨架的抬头）
     QHash<QString, QStringList> mapSources;       // 20261019 ZJH 工位 → 见过的结果键（结果键下拉）
+    QVector<UiExposeEntry> vecExposes;            // 20261019 ZJH Q14c：本机工位的开放项（开放项下拉，组合根按 uiExposeEntriesOf 给）
     // 20261019 ZJH 存盘（路径在打开时已绑定：换型之后也写回打开时的方案旁边）。bFinal = 完成 / 关页那一次（组合根据此记一条日志）；
     // 返回空 = 存好，非空 = 存不到的原因（设计页在状态行与底栏说出来、不记成已存，下一次改动 / 收尾再试——评审 A-7）
     UiDocSaveFn fnSave;

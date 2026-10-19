@@ -23153,6 +23153,81 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         </message>
     </context>
     <context>
+        <name>quartz::ui::ExposeBinding</name>
+        <message>
+            <source>参数</source>
+            <translation>parameter</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>result</translation>
+        </message>
+        <message>
+            <source>没有连开放项：在属性「开放项」里选</source>
+            <translation>Not linked to an exposed item: choose one in the "Exposed item" property</translation>
+        </message>
+        <message>
+            <source>找不到开放项「%1」</source>
+            <translation>Exposed item "%1" not found</translation>
+        </message>
+        <message>
+            <source>「%1」在从机工位「%2」上：开放结果到不了本机，请在从机上看</source>
+            <translation>"%1" is on slave station "%2": exposed results do not reach this station; view it on the slave</translation>
+        </message>
+        <message>
+            <source>「%1」在从机工位「%2」上：这里改的不会下发到从机——请到从机上改</source>
+            <translation>"%1" is on slave station "%2": changes made here are not sent to the slave; change it on the slave</translation>
+        </message>
+        <message>
+            <source>找不到节点「%1」</source>
+            <translation>Node "%1" not found</translation>
+        </message>
+        <message>
+            <source>找不到参数「%1」的规格（节点类型 %2）</source>
+            <translation>No spec for parameter "%1" (node type %2)</translation>
+        </message>
+        <message>
+            <source>参数「%1」已锁定</source>
+            <translation>Parameter "%1" is locked</translation>
+        </message>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>否</source>
+            <translation>No</translation>
+        </message>
+        <message>
+            <source>「%1」是%2 %3：这个控件连不了</source>
+            <translation>"%1" is a %3 %2: this widget cannot link to it</translation>
+        </message>
+        <message>
+            <source>「%1」此刻没有值（节点没写过、规格也没给缺省）</source>
+            <translation>"%1" has no value right now (the node never set it and the spec has no default)</translation>
+        </message>
+        <message>
+            <source>这个组合框设成了只读</source>
+            <translation>This combo box is set to read-only</translation>
+        </message>
+        <message>
+            <source>没有值清单：在属性「值清单」里填（值=显示;值=显示）</source>
+            <translation>No value list: fill in the "Value list" property (value=text;value=text)</translation>
+        </message>
+        <message>
+            <source>产线受控：接管后才能改</source>
+            <translation>The line is remotely controlled: take it over to change this</translation>
+        </message>
+        <message>
+            <source>开放参数「%1」（%2 · %3）：改了记审计、下一件起生效</source>
+            <translation>Exposed parameter "%1" (%2 · %3): changes are audited and take effect from the next part</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ExposePage</name>
         <message>
             <source>添加</source>
@@ -29456,6 +29531,50 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Acknowledged %1 alarms</translation>
         </message>
         <message>
+            <source>开放结果「%1」（%2 · %3）</source>
+            <translation>Exposed result "%1" (%2 · %3)</translation>
+        </message>
+        <message>
+            <source>「%1」这一件没有有效值：%2</source>
+            <translation>"%1" has no valid value for this part: %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一件没有算（节点没跑到）</source>
+            <translation>"%1" was not computed for this part (the node did not run)</translation>
+        </message>
+        <message>
+            <source>「%1」还没有结果：工位「%2」还没跑过</source>
+            <translation>"%1" has no result yet: station "%2" has not run</translation>
+        </message>
+        <message>
+            <source>「%1」是文字，正常 / 异常判不了</source>
+            <translation>"%1" is text and cannot drive an OK / NOK light</translation>
+        </message>
+        <message>
+            <source>开放参数「%1」（%2 · %3）</source>
+            <translation>Exposed parameter "%1" (%2 · %3)</translation>
+        </message>
+        <message>
+            <source>是开放结果，只能看</source>
+            <translation>It is an exposed result and can only be viewed</translation>
+        </message>
+        <message>
+            <source>值「%1」不是这个参数要的类型</source>
+            <translation>Value "%1" does not match this parameter's type</translation>
+        </message>
+        <message>
+            <source>「%1」没改：%2</source>
+            <translation>"%1" not changed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」已改为 %2，下一件起生效</source>
+            <translation>"%1" changed to %2, effective from the next part</translation>
+        </message>
+        <message>
+            <source>「%1」已改为 %2（%3），下一件起生效</source>
+            <translation>"%1" changed to %2 (%3), effective from the next part</translation>
+        </message>
+        <message>
             <source>产线在跑时才能金标巡检</source>
             <translation>Golden sample check only while the line runs</translation>
         </message>
@@ -29530,10 +29649,6 @@ Take over?</translation>
         <message>
             <source>这个工位在从机上跑，这里改的限值不会下发到从机——请到从机上改</source>
             <translation>This station runs on a slave; limits changed here are not sent to the slave — change them on the slave</translation>
-        </message>
-        <message>
-            <source>当前身份没有「改参数」权限</source>
-            <translation>The current user has no "change parameters" permission</translation>
         </message>
         <message>
             <source>单次运行中：等这一单做完再换型</source>
@@ -29620,8 +29735,16 @@ Take over?</translation>
             <translation>Halting requires an engineer or administrator login</translation>
         </message>
         <message>
+            <source>当前用户不能改参数：换一个有「修改参数」权限的用户登录</source>
+            <translation>The current user cannot change parameters: log in as a user with the "Change Parameters" permission</translation>
+        </message>
+        <message>
             <source>正在中止金标巡检…</source>
             <translation>Aborting the golden sample check…</translation>
+        </message>
+        <message>
+            <source>当前身份没有「修改参数」权限</source>
+            <translation>The current user has no "Change Parameters" permission</translation>
         </message>
         <message>
             <source>停机</source>
@@ -33990,6 +34113,10 @@ Click → back to Live</translation>
             <translation>Left</translation>
         </message>
         <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+        <message>
             <source>居中</source>
             <translation>Center</translation>
         </message>
@@ -34008,6 +34135,10 @@ Click → back to Live</translation>
         <message>
             <source>背景色</source>
             <translation>Background color</translation>
+        </message>
+        <message>
+            <source>小数位数</source>
+            <translation>Decimal places</translation>
         </message>
         <message>
             <source>动作</source>
@@ -34036,6 +34167,26 @@ Click → back to Live</translation>
         <message>
             <source>句柄色</source>
             <translation>Handle colour</translation>
+        </message>
+        <message>
+            <source>数字调整框</source>
+            <translation>Spin box</translation>
+        </message>
+        <message>
+            <source>复选框</source>
+            <translation>Check box</translation>
+        </message>
+        <message>
+            <source>组合框</source>
+            <translation>Combo box</translation>
+        </message>
+        <message>
+            <source>值清单</source>
+            <translation>Value list</translation>
+        </message>
+        <message>
+            <source>只读</source>
+            <translation>Read-only</translation>
         </message>
         <message>
             <source>矩形</source>
@@ -34463,6 +34614,10 @@ Click → back to Live</translation>
         <message>
             <source>（整个工位的判定）</source>
             <translation>(verdict of the whole station)</translation>
+        </message>
+        <message>
+            <source>（不连）</source>
+            <translation>(not linked)</translation>
         </message>
         <message>
             <source>名称</source>

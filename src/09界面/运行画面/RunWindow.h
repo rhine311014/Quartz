@@ -4,6 +4,7 @@
 #include "CheckItemTable.h"
 #include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
 #include "BoundWidgets.h"   // 20260915 ZJH M8-T3 第三刀（U-01）：数值 / 指示灯 / 按钮控件
+#include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项连接（成员缓存的值类型）
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
@@ -518,6 +519,16 @@ private:
     QString  patrolBlockOf(const QString& strStation);
     // 20261019 ZJH Q14b 评审 A-I1：执行控制「连续」那颗点了——nSeenCmd = 点的那一刻画的命令；与此刻的规则不同就不做、底栏说一句
     void     onRunControlClicked(int nSeenCmd);
+    // 20261019 ZJH Q14c（设计 R7）：把方案此刻的开放参数（值、范围、可改、悬停）交给参数控件，连了开放参数的标签 / 灯跟着刷，
+    // 连了开放结果的按各工位最近一件刷。接在 refreshLineWidgetsFrom 末尾（产线状态变、每件、心跳、摆完都到）；没有实例时什么都不做
+    void     refreshExposeWidgets();
+    // 20261019 ZJH Q14c：一个开放项名连到的项（缓存：要解析全方案的开放项；摆面板 / 换型 / 换文档时清）
+    ExposeBinding exposeBindingFor(const QString& strName);
+    // 20261019 ZJH Q14c：连了开放结果的标签 / 灯按一件的记录显示（pRec 空 = 这个工位还没有结果）
+    void     showExposeResult(QWidget* pWidget, const ExposeBinding& b, const RecordView* pRec);
+    // 20261019 ZJH Q14c（R2 / R3 / R5）：参数控件交上来的值——过「修改参数」能力（操作员弹登录框）、再核一次（找得到、没锁、不是从机、可控），
+    // 与方案值一样不写，写进方案（审计、热更新「下一件起生效」）、读回改正后的值、底栏说一句、通知编辑器。参数控件经排队连接接进来
+    void     onExposeEdited(const QString& strName, const QVariant& value);
     // 20261019 ZJH Q14b（R6）：绑定按钮「金标巡检」——巡检中再点 = 中止；工位空 = 精度体检工位表里的第一个；结论进底栏与按钮悬停
     void     onBoundGoldenPatrol(const QString& strStation);
     // 20261019 ZJH Q14b（R2）：执行控制「单次」那颗与运行态菜单「运行一次」共用
@@ -651,6 +662,8 @@ private:
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
     QString                        m_strLastPatrol;            // 20261019 ZJH Q14b：绑定按钮发起的上一次金标巡检的结论（控制器给的原文，写进按钮悬停；换型清掉）
     QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清
+    QHash<QString, ExposeBinding>  m_mapExposeBinding;         // 20261019 ZJH Q14c：开放项名（折叠大小写）→ 连到的项；摆面板时清（回生产态、换型、换文档都经过它；开放项只在调机态改）、流程整段替换时清
+    bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     CheckItemTable*                m_pChecks = nullptr;

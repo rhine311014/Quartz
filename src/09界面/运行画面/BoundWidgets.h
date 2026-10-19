@@ -41,10 +41,12 @@ class IndicatorPanel : public QWidget {
 public:
     enum class State { None, Ok, Ng, Warn };   // 20260929 ZJH P5d：Warn = 提示（琥珀灯）
     explicit IndicatorPanel(QWidget* pParent = nullptr);
-    void configure(const QVariantMap& cfg);   // station / source（空 = 整个工位的判定）/ label
+    void configure(const QVariantMap& cfg);   // station / source（空 = 整个工位的判定）/ label；20261019 ZJH Q14c：expose（非空时盖过工位 / 结果键）
     QString station() const { return m_strStation; }
-    void feed(const RecordView& v);
+    void feed(const RecordView& v);   // 20261019 ZJH 按工位 / 结果键（连了开放项的灯运行画面不调它，改由 setExposeLight 交）
     State state() const { return m_state; }
+    QString exposeName() const { return m_strExpose; }   // 20261019 ZJH Q14c：连的开放项名（空 = 按工位 / 结果键）
+    void setExposeLight(State s, const QString& strTip);   // 20261019 ZJH Q14c：交此刻的灯与悬停（没变不重画）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 大圆灯 + 下方文字
@@ -53,6 +55,7 @@ private:
     QString m_strStation, m_strSource, m_strLabel;
     QString m_strCount;   // 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」（逐个检测时才有）
     State   m_state = State::None;
+    QString m_strExpose;   // 20261019 ZJH Q14c：连的开放项名
 };
 
 class ButtonPanel : public QWidget {

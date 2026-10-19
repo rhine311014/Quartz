@@ -32,6 +32,11 @@ QString wholeStationText() {
     return QCoreApplication::translate("quartz::ui::UiPropertyPanel", "（整个工位的判定）");   // 20261019 ZJH 下拉第一项的字
 }
 
+// 20261019 ZJH Q14c：开放项下拉的第一项「（不连）」（存成空名：标签显示静态文字、灯按工位 / 结果键、参数控件画「—」）
+QString noExposeText() {
+    return QCoreApplication::translate("quartz::ui::UiPropertyPanel", "（不连）");   // 20261019 ZJH 下拉第一项的字
+}
+
 // 20261019 ZJH 编辑器装滚轮守卫（先改焦点策略：缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它）
 void guardWheel(QWidget* w) {
     w->setFocusPolicy(Qt::StrongFocus);   // 20261019 ZJH 先改焦点策略（缺省 WheelFocus 时守卫拦不住）
@@ -63,9 +68,11 @@ void UiPropertyPanel::setSession(UiEditSession* pSession) {
 }
 
 // 20261019 ZJH 工位与结果键目录（见头文件）
-void UiPropertyPanel::setCatalog(const QStringList& lstStations, const QHash<QString, QStringList>& mapSources) {
+void UiPropertyPanel::setCatalog(const QStringList& lstStations, const QHash<QString, QStringList>& mapSources,   // 20261019 ZJH 工位、结果键
+                                 const QVector<UiExposeEntry>& vecExposes) {   // 20261019 ZJH 续行：Q14c 开放项目录
     m_lstStations = lstStations;   // 20261019 ZJH 工位下拉
     m_mapSources = mapSources;     // 20261019 ZJH 结果键下拉（按工位）
+    m_vecExposes = vecExposes;     // 20261019 ZJH Q14c：开放项下拉
     m_strBuiltKey.clear();   // 20261019 ZJH 目录变了：下一次同步一定重建
 }
 
@@ -293,7 +300,8 @@ QWidget* UiPropertyPanel::makeEditor(const QString& strKey, const UiPropSpec* pS
         return pCombo;   // 20261019 ZJH 交出去
     }
     case UiPropType::Station:   // 20261019 ZJH 工位
-    case UiPropType::Source: {   // 20261019 ZJH 结果键
+    case UiPropType::Source:   // 20261019 ZJH 结果键
+    case UiPropType::Expose: {   // 20261019 ZJH Q14c：开放项（同一种可手填下拉）
         // 20261019 ZJH 工位 / 结果键：可手填的下拉（方案还没跑过时结果键列表是空的，现场照样能先填上）
         auto* pCombo = new QComboBox(m_pTree);
         pCombo->setEditable(true);   // 20261019 ZJH 可手填
@@ -301,6 +309,13 @@ QWidget* UiPropertyPanel::makeEditor(const QString& strKey, const UiPropSpec* pS
         guardWheel(pCombo);   // 20261019 ZJH 没焦点不吃滚轮
         if (pSpec->eType == UiPropType::Station) {   // 20261019 ZJH 工位下拉
             for (const QString& s : m_lstStations) pCombo->addItem(s, s);   // 20261019 ZJH 本机工位
+        } else if (pSpec->eType == UiPropType::Expose) {   // 20261019 ZJH Q14c：开放项下拉——只列这个种类能连的（设计 R1）
+            // 20261019 ZJH 评审 A-11：不就地补全——开放项还没建时手填「Gain」，下拉里有「Gain2 — …」会被补成后者、回车就连错
+            pCombo->setCompleter(nullptr);
+            pCombo->addItem(noExposeText(), QString());   // 20261019 ZJH 第一项：不连
+            for (const UiExposeEntry& e : m_vecExposes) {   // 20261019 ZJH 本机工位的开放项（工位顺序）
+                if (exposeFitsKind(strKind, e)) pCombo->addItem(uiExposeEntryText(e), e.strName);   // 20261019 ZJH 合用的才列：显示「名字 — 工位 · 种类 类型」、存名字
+            }
         } else {
             if (strKind == QLatin1String(PanelId::kIndicator)) pCombo->addItem(wholeStationText(), QString());   // 20261019 ZJH 灯：空键 = 整个工位
             const UiWidget* w = m_pSession->currentView().find(m_pSession->primary());   // 20261019 ZJH 选中的那个控件

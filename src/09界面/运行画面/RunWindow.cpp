@@ -29,6 +29,9 @@
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
 #include "DesignWidgets.h"   // 20261019 ZJH Q14a：标签 / 矩形两种样式控件
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关
+#include "ExposeWidgets.h"   // 20261019 ZJH Q14c：数字调整框 / 复选框 / 组合框
+#include "ExposePageRows.h"  // 20261019 ZJH Q14c：exposedValueNote（结果值的标志说明，同配方参数和结果页）
+#include <QScopedValueRollback>   // 20261019 ZJH Q14c 评审 A-1：写开放参数防重入
 #include "FreePlacer.h"      // 20261019 ZJH Q14a：生产态自由摆放
 #include "UiCatalog.h"       // 20261019 ZJH Q14a：种类规格（单例 = 内建面板）
 #include "UiDesignerPage.h"  // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
@@ -1802,6 +1805,8 @@ void RunWindow::applyPanels() {
     }
     m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
     m_mapPatrolBlock.clear();   // 20261019 ZJH Q14b 评审 A-S1：回生产态（调机里可能改了触发方式 / 相机）——巡不巡得了重算
+    // 20261019 ZJH Q14c：开放项重新找——回生产态（调机里可能改了开放项、锁定、节点）、换型、换文档都经过这里（评审 B-G5：只留这一处清，另两处冗余删了）
+    m_mapExposeBinding.clear();
     // 20261019 ZJH 上屏的实例补喂各工位最近一件（藏着时不喂，见 feedBound——评审 A-M12；新建的实例也靠这一下拿到最近一件）
     for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
     refreshLineWidgets();   // 20261019 ZJH Q14b（设计 R8）：新建 / 换上屏的系统控件与动态按钮先按此刻的产线状态配一次
@@ -1906,6 +1911,22 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
         pTake->configure(wd.mapProps);   // 20261019 ZJH 开 / 关底色、句柄色
         connect(pTake, &TakeOverWidget::toggleRequested, this, &RunWindow::onTakeOverToggled, Qt::QueuedConnection);   // 20261019 ZJH 接管要过能力闸（可能开登录框）
         w = pTake;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH Q14c：数字调整框
+        auto* pSpin = new ParamSpinWidget(m_pPanelHost);   // 20261019 ZJH 调整框
+        pSpin->configure(wd.mapProps);   // 20261019 ZJH 开放项、小数位、字号、颜色
+        // 20261019 ZJH 排队连接（同按钮：写之前要过能力闸，可能开登录框，其间这个控件可能被删）
+        connect(pSpin, &ParamSpinWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);
+        w = pSpin;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramCheck")) {   // 20261019 ZJH Q14c：复选框
+        auto* pCheck = new ParamCheckWidget(m_pPanelHost);   // 20261019 ZJH 复选框
+        pCheck->configure(wd.mapProps);   // 20261019 ZJH 开放项、文字、字号、颜色
+        connect(pCheck, &ParamCheckWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
+        w = pCheck;   // 20261019 ZJH 交出去
+    } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH Q14c：组合框
+        auto* pCombo = new ParamComboWidget(m_pPanelHost);   // 20261019 ZJH 组合框
+        pCombo->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、只读、字号
+        connect(pCombo, &ParamComboWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
+        w = pCombo;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
     w->hide();
@@ -1918,7 +1939,20 @@ QWidget* RunWindow::boundWidget(const QString& strViewId, const UiWidget& wd) {
 void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
     for (auto it = m_mapBound.constBegin(); it != m_mapBound.constEnd(); ++it) {
         if (auto* pNum = qobject_cast<NumericPanel*>(it.value())) { pNum->feed(v); continue; }
-        if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) { pInd->feed(v); continue; }
+        if (auto* pInd = qobject_cast<IndicatorPanel*>(it.value())) {   // 20261019 ZJH 正常 / 异常灯
+            if (pInd->exposeName().isEmpty()) { pInd->feed(v); continue; }   // 20261019 ZJH 没连开放项：按工位 / 结果键（原样）
+            const ExposeBinding b = exposeBindingFor(pInd->exposeName());   // 20261019 ZJH Q14c：连了开放项
+            // 20261019 ZJH 连的是这个工位的开放结果：按这一件显示（参数在 refreshExposeWidgets 里刷）。评审 B-D4：灯不连文字、从机的结果不喂（与刷新同一个判据）
+            if (b.bFound && b.item.eKind == vision::ExposeKind::Result && b.item.strStation == strStation && b.strBlock.isEmpty()
+                && exposeFitsKind(QStringLiteral("indicator"), exposeEntryOf(b))) showExposeResult(pInd, b, &v);   // 20261019 ZJH 续行：灯能连才喂
+            continue;   // 20261019 ZJH 下一个
+        }
+        if (auto* pLabel = qobject_cast<LabelWidget*>(it.value())) {   // 20261019 ZJH Q14c：标签
+            if (pLabel->exposeName().isEmpty()) continue;   // 20261019 ZJH 静态文字：不喂
+            const ExposeBinding b = exposeBindingFor(pLabel->exposeName());   // 20261019 ZJH 连到的项
+            if (b.bFound && b.item.eKind == vision::ExposeKind::Result && b.item.strStation == strStation && b.strBlock.isEmpty()) showExposeResult(pLabel, b, &v);   // 20261019 ZJH 同上
+            continue;   // 20261019 ZJH 下一个
+        }
         if (auto* pTile = qobject_cast<StationTile*>(it.value())) {
             if (m_mapBoundStation.value(it.key()) != strStation) continue;
             if (!pTile->isVisibleTo(m_pPanelHost)) continue;   // 20261019 ZJH 评审 A-M12：别的视图里藏着的不白喂（HALCON 渲染不便宜）；换回来上屏时 applyPanels 补喂最近一件
@@ -1931,6 +1965,8 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v) {
 
 void RunWindow::dropBoundWidgets() {
     for (QWidget* w : m_mapBound) {
+        // 20261019 ZJH Q14c 评审 A-12：拆之前挡住信号——有焦点的调整框藏起来时失焦交值，排到换型 / 换文档之后会写进新配方的同名项
+        w->blockSignals(true);
         w->hide();          // 20261019 ZJH Q14a：实例不进网格，不必摘（FreePlacer 拿的是 QPointer，删了自动跳过）
         w->deleteLater();   // 单工位画面里有 HALCON 窗口：藏起来后排到事件循环下一轮再销毁，不在布局回调里当场拆
     }
@@ -2000,6 +2036,123 @@ void RunWindow::refreshLineWidgetsFrom(const LineWidgetState& stLine) {
         if (a == BoundAction::ToggleRun) pBtn->setActionState(ActionButtonState{stLine.bRunEnabled, stLine.strRunText, stLine.strRunTip, false});
         else if (a == BoundAction::GoldenPatrol) pBtn->setActionState(patrolButtonStateFor(pBtn->station()));   // 20261019 ZJH 金标巡检（R6；逐颗按它的工位，评审 A-S1）
     }
+    refreshExposeWidgets();   // 20261019 ZJH Q14c：参数控件的可改跟着产线受控与否（同一轮刷）
+}
+
+// 20261019 ZJH Q14c：一个开放项名连到的项（见头文件）
+ExposeBinding RunWindow::exposeBindingFor(const QString& strName) {
+    const QString strKey = strName.trimmed().toCaseFolded();   // 20261019 ZJH 缓存键：名字不分大小写
+    const auto it = m_mapExposeBinding.constFind(strKey);   // 20261019 ZJH 先看缓存
+    if (it != m_mapExposeBinding.constEnd()) return it.value();   // 20261019 ZJH 找过：直接用
+    const ExposeBinding b = exposeBindingOf(m_solution, m_registry, strName);   // 20261019 ZJH 解析全方案的开放项找
+    m_mapExposeBinding.insert(strKey, b);   // 20261019 ZJH 记下（找不到也记：每件都来问）
+    return b;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14c：连了开放结果的标签 / 灯按一件的记录显示（见头文件）
+void RunWindow::showExposeResult(QWidget* pWidget, const ExposeBinding& b, const RecordView* pRec) {
+    const vision::ExposedValue* pV = pRec ? exposedValueOf(pRec->vecExposed, b) : nullptr;   // 20261019 ZJH 这一件里的那一项（按节点 + 键认）
+    const bool bUsable = pV && exposedValueUsable(*pV);   // 20261019 ZJH 有有效值
+    QString strTip;   // 20261019 ZJH 悬停
+    if (bUsable) strTip = tr("开放结果「%1」（%2 · %3）").arg(b.item.strName, b.item.strStation, b.item.strNode);   // 20261019 ZJH 有值：说来源
+    else if (pV) strTip = tr("「%1」这一件没有有效值：%2").arg(b.item.strName, exposedValueNote(pV->nFlags));   // 20261019 ZJH 有这一项但无效：说标志（同配方参数和结果页）
+    else if (pRec) strTip = tr("「%1」这一件没有算（节点没跑到）").arg(b.item.strName);   // 20261019 ZJH 这一件里没有这一项
+    else strTip = tr("「%1」还没有结果：工位「%2」还没跑过").arg(b.item.strName, b.item.strStation);   // 20261019 ZJH 这个工位还没有记录
+    if (auto* pLabel = qobject_cast<LabelWidget*>(pWidget)) {   // 20261019 ZJH 标签：值文字
+        pLabel->setExposeText(bUsable ? exposeDisplayText(pV->value, pV->eType, pLabel->decimals(), QString()) : QStringLiteral("—"), strTip);   // 20261019 ZJH 没有有效值写「—」
+    } else if (auto* pInd = qobject_cast<IndicatorPanel*>(pWidget)) {   // 20261019 ZJH 灯：真 / 非 0 绿、假 / 0 红、没有灰
+        const ExposeLight eLight = bUsable ? exposeLightOf(pV->value) : ExposeLight::None;   // 20261019 ZJH 纯函数
+        pInd->setExposeLight(eLight == ExposeLight::Ok ? IndicatorPanel::State::Ok : eLight == ExposeLight::Ng ? IndicatorPanel::State::Ng : IndicatorPanel::State::None, strTip);   // 20261019 ZJH 换成灯的状态
+    }
+}
+
+// 20261019 ZJH Q14c：把开放参数与结果交给控件（见头文件）
+void RunWindow::refreshExposeWidgets() {
+    if (m_mapBound.isEmpty()) return;   // 20261019 ZJH 没有实例：不算
+    QString strCtlWhy;   // 20261019 ZJH 受控没接管的原因
+    const bool bMay = !m_pLine || m_pLine->uiMayControl(&strCtlWhy);   // 20261019 ZJH 此刻界面能不能改（没给运行时 = 能：同属性面板）
+    for (QWidget* w : std::as_const(m_mapBound)) {   // 20261019 ZJH 每个实例（藏着的也刷：换上屏时就是对的；一样的不重画）
+        // 20261019 ZJH 三种参数控件：按种类算状态（纯函数 exposeParamStateOf，用例直接核）
+        if (auto* pSpin = qobject_cast<ParamSpinWidget*>(w)) {   // 20261019 ZJH 数字调整框
+            const ExposeBinding b = exposeBindingFor(pSpin->exposeName());   // 20261019 ZJH 连到的项
+            pSpin->setExposeState(exposeParamStateOf(QStringLiteral("paramSpin"), pSpin->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
+        if (auto* pCheck = qobject_cast<ParamCheckWidget*>(w)) {   // 20261019 ZJH 复选框
+            const ExposeBinding b = exposeBindingFor(pCheck->exposeName());   // 20261019 ZJH 连到的项
+            pCheck->setExposeState(exposeParamStateOf(QStringLiteral("paramCheck"), pCheck->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
+        if (auto* pCombo = qobject_cast<ParamComboWidget*>(w)) {   // 20261019 ZJH 组合框
+            const ExposeBinding b = exposeBindingFor(pCombo->exposeName());   // 20261019 ZJH 连到的项
+            pCombo->setExposeState(exposeParamStateOf(QStringLiteral("paramCombo"), pCombo->props(), b, exposeParamValue(m_solution, b), bMay, strCtlWhy));   // 20261019 ZJH 交状态
+            continue;   // 20261019 ZJH 下一个
+        }
+        // 20261019 ZJH 标签 / 灯：连了开放项的才管
+        auto* pLabel = qobject_cast<LabelWidget*>(w);   // 20261019 ZJH 标签
+        auto* pInd = qobject_cast<IndicatorPanel*>(w);   // 20261019 ZJH 灯
+        const QString strName = pLabel ? pLabel->exposeName() : pInd ? pInd->exposeName() : QString();   // 20261019 ZJH 连的名字
+        if (strName.isEmpty()) continue;   // 20261019 ZJH 不是 / 没连
+        const ExposeBinding b = exposeBindingFor(strName);   // 20261019 ZJH 连到的项
+        const bool bFits = b.bFound && exposeFitsKind(pLabel ? QStringLiteral("label") : QStringLiteral("indicator"), exposeEntryOf(b));   // 20261019 ZJH 这个控件能连（灯不连文字）
+        if (bFits && b.item.eKind == vision::ExposeKind::Result && b.strBlock.isEmpty()) {   // 20261019 ZJH 开放结果：按这个工位最近一件（从机的到不了本机，走下面写「—」）
+            const auto itRec = m_mapLatest.constFind(b.item.strStation);   // 20261019 ZJH 最近一件
+            showExposeResult(w, b, itRec != m_mapLatest.constEnd() ? &itRec.value() : nullptr);   // 20261019 ZJH 没有记录 = 还没跑过
+            continue;   // 20261019 ZJH 下一个
+        }
+        QString strTip = b.strBlock;   // 20261019 ZJH 找不到 / 从机结果到不了的原因（参数的从机 / 锁定只影响改，见下）
+        if (b.bFound && !bFits) strTip = tr("「%1」是文字，正常 / 异常判不了").arg(b.item.strName);   // 20261019 ZJH 灯连了 STRING
+        const bool bParam = bFits && b.item.eKind == vision::ExposeKind::Param;   // 20261019 ZJH 开放参数：显示方案里的值
+        const QVariant v = bParam ? exposeParamValue(m_solution, b) : QVariant();   // 20261019 ZJH 方案里此刻的值
+        if (bParam) strTip = tr("开放参数「%1」（%2 · %3）").arg(b.item.strName, b.item.strStation, b.item.strNode);   // 20261019 ZJH 说来源（从机 / 锁定只影响改，不影响看）
+        if (pLabel) pLabel->setExposeText(bParam ? exposeParamText(b, v, pLabel->decimals()) : QStringLiteral("—"), strTip);   // 20261019 ZJH 标签：值文字（选项显示选项名）
+        else {   // 20261019 ZJH 灯：真 / 非 0 绿
+            const ExposeLight eLight = bParam ? exposeLightOf(v) : ExposeLight::None;   // 20261019 ZJH 纯函数
+            pInd->setExposeLight(eLight == ExposeLight::Ok ? IndicatorPanel::State::Ok : eLight == ExposeLight::Ng ? IndicatorPanel::State::Ng : IndicatorPanel::State::None, strTip);   // 20261019 ZJH 换成灯的状态
+        }
+    }
+}
+
+// 20261019 ZJH Q14c：参数控件交上来的值（见头文件）
+void RunWindow::onExposeEdited(const QString& strName, const QVariant& value) {
+    // 20261019 ZJH 评审 A-1：上一次还在弹登录框（嵌套事件循环里调整框失焦又交上来一个）——丢掉；上一次收尾时控件按方案值回显
+    if (m_bExposeEditing) return;
+    const QScopedValueRollback<bool> guard(m_bExposeEditing, true);   // 20261019 ZJH 这一次进行中
+    const QString strNameCopy = strName;   // 20261019 ZJH 先拷（require 可能开登录框：嵌套事件循环里控件可能被删，引用不能跨过去）
+    const QVariant varEdited = value;      // 20261019 ZJH 同上
+    if (!PermGuard::instance().require(Capability::EditParams)) {   // 20261019 ZJH R3：沿用「修改参数」（操作员弹登录框提权）
+        m_pFooter->showHint(tr("当前用户不能改参数：换一个有「修改参数」权限的用户登录"), 4000);   // 20261019 ZJH 登录框里取消了 / 登的人也没有
+        refreshExposeWidgets();   // 20261019 ZJH 控件回显方案里的值
+        return;   // 20261019 ZJH 不写
+    }
+    const ExposeBinding b = exposeBindingOf(m_solution, m_registry, strNameCopy);   // 20261019 ZJH 再核一次：现找（不用缓存——登录框期间可能换了型）
+    QString strWhy = b.strBlock;   // 20261019 ZJH 改不了的原因：找不到 / 从机 / 锁定 / 没规格
+    if (strWhy.isEmpty() && b.item.eKind != vision::ExposeKind::Param) strWhy = tr("是开放结果，只能看");   // 20261019 ZJH 结果（防御：控件只连参数）
+    if (strWhy.isEmpty() && m_pLine) m_pLine->uiMayControl(&strWhy);   // 20261019 ZJH 受控没接管（登录框期间 PLC 可能接回去了）
+    const QVariant varNew = strWhy.isEmpty() ? exposeWriteValue(b, varEdited) : QVariant();   // 20261019 ZJH 按参数类型换值
+    if (strWhy.isEmpty() && !varNew.isValid()) strWhy = tr("值「%1」不是这个参数要的类型").arg(varEdited.toString());   // 20261019 ZJH 换不了
+    if (!strWhy.isEmpty()) {   // 20261019 ZJH 不能写
+        // 20261019 ZJH 评审 B-D8：找到了就用方案里的写法（与写成功 / setParam 拒绝时同一个名字），找不到用填的（去掉首尾空白）
+        m_pFooter->showHint(tr("「%1」没改：%2").arg(b.bFound ? b.item.strName : strNameCopy.trimmed(), strWhy), 5000);
+        refreshExposeWidgets();   // 20261019 ZJH 控件回显方案里的值
+        return;   // 20261019 ZJH 不写
+    }
+    if (exposeSameValue(exposeParamValue(m_solution, b), varNew)) {   // 20261019 ZJH 与方案值一样（四舍五入后没变）：不写、不记空审计
+        refreshExposeWidgets();   // 20261019 ZJH 回显（调整框里可能是 41.6 → 42）
+        return;   // 20261019 ZJH 完
+    }
+    QString strErr;          // 20261019 ZJH 被拒原因
+    QStringList lstFixes;    // 20261019 ZJH 改正（钳位 / 奇数）
+    if (!m_solution.setParam(b.item.strStation, b.item.strNode, b.item.strRef, varNew, m_registry, &strErr, &lstFixes)) {   // 20261019 ZJH R2：锁定拒、校验、审计、热更新
+        m_pFooter->showHint(tr("「%1」没改：%2").arg(b.item.strName, strErr), 5000);   // 20261019 ZJH 底栏说原因
+        refreshExposeWidgets();   // 20261019 ZJH 控件回显方案里的值
+        return;   // 20261019 ZJH 完
+    }
+    const QString strShown = exposeParamText(b, exposeParamValue(m_solution, b), -1);   // 20261019 ZJH 读回写进去的值（可能被钳）
+    if (lstFixes.isEmpty()) m_pFooter->showHint(tr("「%1」已改为 %2，下一件起生效").arg(b.item.strName, strShown), 4000);   // 20261019 ZJH 照写
+    else m_pFooter->showHint(tr("「%1」已改为 %2（%3），下一件起生效").arg(b.item.strName, strShown, lstFixes.join(tr("；"))), 6000);   // 20261019 ZJH 有改正：说改成了什么
+    refreshParams();   // 20261019 ZJH 本窗口的只读参数页签；连同一项的控件都跟上（R11：refreshParams 里刷开放项控件）
+    emit paramCommitted(b.item.strStation, b.item.strNode, b.item.strRef);   // 20261019 ZJH 编辑器、节点设置窗同步（同改判定限）
 }
 
 // 20261019 ZJH Q14b：绑定按钮「金标巡检」（见头文件）
@@ -2457,7 +2610,7 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     if (pDef->strExecutor.startsWith(QStringLiteral("slave:"))) {
         strNote = tr("这个工位在从机上跑，这里改的限值不会下发到从机——请到从机上改");
     } else if (!PermGuard::instance().can(Capability::EditParams)) {
-        strNote = tr("当前身份没有「改参数」权限");
+        strNote = tr("当前身份没有「修改参数」权限");   // 20261019 ZJH Q14c 评审 B：能力名与能力表一致（同开放参数的被拒提示）
     }
     m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine), strNote);
 }
@@ -2894,6 +3047,9 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 接线）。旧缓存是按旧拓扑产生的，节点集合、检查项、参数键都可能已经对不上新流程，先丢掉——下一条 onFlushed
     // 到达前，这个工位没有"最近一条"可回放，切过去看会退到全灰初始态（同 onStationSelected 缓存未命中分支）
     m_mapLatest.remove(strStation);
+    // 20261019 ZJH Q14c 评审 A-6：流程整段替换（生产态里节点设置窗「一键应用草稿」也走这里）——节点可能改了名，开放项重新找、当场刷
+    m_mapExposeBinding.clear();   // 20261019 ZJH 清缓存
+    refreshExposeWidgets();       // 20261019 ZJH 当场刷
     // 20260907 ZJH 按新 flow 重播种左栏节点表：用 Flow::topoOrder 而不是像构造函数/onStationSelected 那样直接
     // 按 flow.nodes 的存储顺序取——那两处读的是"从 JSON 载入、从未被改过"的方案，存储顺序本就是拓扑序；这里的
     // flow 刚被编辑器的草稿整段替换过，画布上拖节点/连线不保证 nodes 数组的物理顺序等于执行顺序，topoOrder 是
@@ -2987,6 +3143,8 @@ void RunWindow::refreshParams() {
     // 不需要知道编辑器改的是哪个 station/node——PropertyPanel::refresh() 自己认它当前 showNode() 定住的是哪一个，
     // 重读一份其实没变的值代价可以忽略，比对"是不是同一个节点"反而多一处可能漏判的分支
     m_pProps->refresh();
+    // 20261019 ZJH Q14c 评审 A-6：参数被别处改了（节点设置窗、编辑器、改判定限、开放参数控件自己）——连了开放参数的控件当场跟上（不等 1 秒心跳）
+    refreshExposeWidgets();
     // 20260925 ZJH P3 复查 R8：参数被别处改了（节点设置窗口判定页、编辑器属性表、运行画面直改上下限、本表自己），
     // 停在第 ④ 步时总表按方案现值重建——否则表上显示旧值，「没改」的判断会吞掉用户的输入，上下限校验对着旧值做。
     // **延后一拍**：本函数可能正处在总表自己 writeLimit 发出的信号里，当场重建会抽走它手里那一行

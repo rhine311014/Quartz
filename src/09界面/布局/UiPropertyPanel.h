@@ -6,10 +6,13 @@
 // 改值即生效（用户 10-04「不要应用按钮」）：编辑器的值一变就交编辑会话（判据、钳位、撤销都在会话里），发 changed 让设计页刷其余部分。
 // **值变原地刷、结构变推迟一拍重建**（Q2c F2：编辑器自己的信号里重建面板会把发信号的那个编辑器删掉）：结构键 = 视图 + 选中 + 种类 +（结果键下拉要的）工位。
 // 有焦点的文字框不被刷新覆盖（正在打的字不被拖动之类的改动冲掉）。
+#include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项下拉的项（UiExposeEntry）与按种类过滤
+
 #include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QVector>
 #include <QWidget>
 
 class QTreeWidget;
@@ -26,8 +29,10 @@ public:
     explicit UiPropertyPanel(QWidget* pParent = nullptr);   // 20261019 ZJH 建两列属性表
 
     void setSession(UiEditSession* pSession);   // 20261019 ZJH 接上编辑会话（不持有）
-    // 20261019 ZJH 工位与结果键目录（组合根给：本机工位 + 各工位见过的结果键；下拉都可手填）
-    void setCatalog(const QStringList& lstStations, const QHash<QString, QStringList>& mapSources);
+    // 20261019 ZJH 工位与结果键目录（组合根给：本机工位 + 各工位见过的结果键；下拉都可手填）。
+    // 20261019 ZJH Q14c：再给本机工位的开放项（开放项下拉按控件种类过滤）
+    void setCatalog(const QStringList& lstStations, const QHash<QString, QStringList>& mapSources,
+                    const QVector<UiExposeEntry>& vecExposes = QVector<UiExposeEntry>());   // 20261019 ZJH Q14c：开放项目录（缺省空）
     // 20261019 ZJH 会话变了：结构没变原地刷值；结构变了推迟一拍重建
     void syncFromSession();
 
@@ -60,6 +65,7 @@ private:
     UiEditSession*               m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有）
     QStringList                  m_lstStations;   // 20261019 ZJH 工位下拉的候选
     QHash<QString, QStringList>  m_mapSources;   // 20261019 ZJH 工位 → 结果键候选
+    QVector<UiExposeEntry>       m_vecExposes;   // 20261019 ZJH Q14c：开放项候选（本机工位的，工位顺序）
     QTreeWidget*                 m_pTree = nullptr;   // 20261019 ZJH 属性表
     QHash<QString, QWidget*>     m_mapEditors;   // 20261019 ZJH 键 → 编辑器
     QHash<QString, QString>      m_mapKind;      // 20261019 ZJH 「prop:…」键 → 那个属性的种类（取规格用）

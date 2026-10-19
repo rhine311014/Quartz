@@ -11,7 +11,7 @@
 | `系统页/` | 账号、审计、诊断包、主从状态 | S4 / S5 |
 | `向导/` | 四步：图从哪来、加检查项、判定、发给设备 | S5 |
 | `登录/` | 登录框 | S5 |
-| `布局/` | 操作员画面与界面设计页（Q14a，设计 `docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md`、ADR 0033）：画面文档 `UiDoc`（视图 / 运行视图 / 网格，`<方案>.layout.json` version 2；读到 12 × 8 格的旧文件按格换算（与原屏差 1–2 px），读坏能修就修；组合根的读存 `uiLoadDocFor` / `uiDocSaverFor`）、控件种类表 `UiCatalog`（分类 / 尺寸 / 单例 / 属性规格，唯一出处）、几何纯函数 `UiGeometry`（吸网格、按比例映射、对齐、手柄、遮挡）、编辑会话 `UiEditSession`（全部编辑判据与整份快照撤销）、调机态第 4 号子页 `UiDesignerPage`（工具条 / 控件库 / 视图页签 / 状态行 / 停手 0.5 s 存盘）+ 工作区 `UiDesignCanvas`（预览 + 只画的选择层，鼠标与按键由它本身收；手势判据见设计 §4）+ 属性面板 `UiPropertyPanel`（改了就生效、值变原地刷）。旧格式读入 `ScreenLayout` / `LayoutSet` 留作迁移；生产态的自由摆放在 `运行画面/FreePlacer`，标签 / 矩形两种样式控件在 `运行画面/DesignWidgets` | Q14a |
+| `布局/` | 操作员画面与界面设计页（Q14a，设计 `docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md`、ADR 0033）：画面文档 `UiDoc`（视图 / 运行视图 / 网格，`<方案>.layout.json` version 2；读到 12 × 8 格的旧文件按格换算（与原屏差 1–2 px），读坏能修就修；组合根的读存 `uiLoadDocFor` / `uiDocSaverFor`）、控件种类表 `UiCatalog`（分类 / 尺寸 / 单例 / 属性规格，唯一出处）、几何纯函数 `UiGeometry`（吸网格、按比例映射、对齐、手柄、遮挡）、编辑会话 `UiEditSession`（全部编辑判据与整份快照撤销）、调机态第 4 号子页 `UiDesignerPage`（工具条 / 控件库 / 视图页签 / 状态行 / 停手 0.5 s 存盘）+ 工作区 `UiDesignCanvas`（预览 + 只画的选择层，鼠标与按键由它本身收；手势判据见设计 §4）+ 属性面板 `UiPropertyPanel`（改了就生效、值变原地刷）。旧格式读入 `ScreenLayout` / `LayoutSet` 留作迁移；生产态的自由摆放在 `运行画面/FreePlacer`，标签 / 矩形两种样式控件在 `运行画面/DesignWidgets`。Q14c：属性类型 `UiPropType::Expose`（开放项下拉按控件种类过滤、可手填、不就地补全；`setCatalog` 多一个开放项表、设计页上下文 `vecExposes`），预览三种参数控件 | Q14a / Q14c |
 
 | 运行画面组件 | 放什么 | 切片 |
 |---|---|---|
@@ -24,9 +24,12 @@
 | `StationTile.h/.cpp` | 多工位网格里的一格：顶部条 22 px（工位名·触发模式·件号·迷你判定块）+ 内嵌 `HalconView`（`HalconView` 是原生 HWND，普通 Qt 子部件叠不上去，选中外框由本类自绘在其外围内缩 2 px 处，点击/双击靠 `eventFilter` 捕获 `HalconView` 的鼠标事件转发）；`clicked`/`doubleClicked` 信号 | U1-c Task 2 |
 | `StationGrid.h/.cpp` | 按 `gridShape` 把 N 个 `StationTile` 排进 `QGridLayout`；`setStations`/`showRecord`/`setVerdict`/`setPartNo`/`setSelected`/`setFrozen`/`clearStation`/`setZoomed`（双击放大只显示选中格，其余 `setVisible(false)` 不 delete）/`view(name)`；`tileClicked`/`tileDoubleClicked`/`overflow` 转发信号，本类不认识 `Solution`/引擎，只管格子怎么摆 | U1-c Task 2 |
 | `FreePlacer.h/.cpp` | 生产态自由摆放（Q14a R13）：按运行视图的设计矩形逐个 setGeometry、按先后 raise；自己在中央区上装事件过滤器，改尺寸时按比例重算；调机态 `clear()` 放手（网格接手） | Q14a |
-| `DesignWidgets.h/.cpp` | 标签 `LabelWidget` / 矩形 `RectWidget`（Q14a 新加的两种样式控件）：运行画面与设计页预览同一个类，属性键同 `UiCatalog`，颜色空 = 跟主题 | Q14a |
+| `DesignWidgets.h/.cpp` | 标签 `LabelWidget`（Q14c：可连开放项，`setExposeText` / `decimals`，值来之前显示「〈名字〉」）/ 矩形 `RectWidget`（Q14a 新加的两种样式控件）：运行画面与设计页预览同一个类，属性键同 `UiCatalog`，颜色空 = 跟主题 | Q14a |
 | `SystemWidgets.h/.cpp` | 产线控制控件（Q14b，ADR 0034）：执行控制 `RunControlWidget`（两颗自画圆按钮：单次 / 连续——连续那颗启动 / 停止 / 复位）、执行状态 `LineStateWidget`（圆角字块，运行 / 停止两套可配，出错 / 停机 / 忙用主题色）、接管开关 `TakeOverWidget`（拨动开关 + 锁）；只管画与发信号，状态由 `LineStateView` 的 `lineWidgetStateOf` 算好交进来（与顶栏同一份规则）；设计页预览同一个类、画示意状态 | Q14b |
 | `RunWindow.h/.cpp`（Q14a 接线） | `setUiDoc`（先随方案类型换套）/ `applyRoleView`（按角色挑运行视图上屏）/ 实例按「视图/控件」缓存 / `openUiDesigner`（调机态第 4 号子页）/ `closeUiDesigner` / `reloadUiDoc`（换型先关后读）/ 关窗先存 | Q14a |
+| `ExposeBinding.h/.cpp` | 控件连开放项的纯逻辑（Q14c，ADR 0035）：设计页下拉的项与按种类过滤（`uiExposeEntriesOf` / `exposeFitsKind`）、按名字找（不分大小写，`exposeBindingOf`：结构上改不了的原因——找不到 / 从机 / 没规格 / 锁定）、参数值（缺省回落）与显示文字、组合框值清单（自定义「值=显示;…」优先）、灯、参数控件的状态（`exposeParamStateOf`：范围、小数、单位、只读原因的先后）、写之前换值与同值判断 | Q14c |
+| `ExposeWidgets.h/.cpp` | 改开放参数的三种控件（Q14c）：数字调整框 `ParamSpinWidget`（回车 / 失焦立刻交、箭头停 400 ms 再交、正在改时刷新不覆盖、交过之后必回显）、复选框 `ParamCheckWidget`、组合框 `ParamComboWidget`；只管画与发 `valueEdited(名字, 值)`，状态由运行画面交；外框不按子控件最小尺寸撑；设计页预览同一个类 | Q14c |
+| `RunWindow.h/.cpp`（Q14c 接线） | 三种参数控件的实例（排队连 `onExposeEdited`）；`refreshExposeWidgets`（接在 `refreshLineWidgetsFrom` 末尾：参数值、可改与否跟着受控）；`feedBound` 给连了开放结果的标签 / 灯喂这一件；`onExposeEdited`（过「修改参数」、现找再核、同值不写、`setParam`、读回、底栏、`paramCommitted`）；开放项连接按名字缓存（摆面板 / 换型 / 换文档清） | Q14c |
 | `RunWindow.h/.cpp`（Q14b 接线） | `refreshLineWidgets` / `refreshLineWidgetsFrom`（`refreshLineState` 用同一份事实、摆完、体检忙闲变了、接体检页、摘掉运行时把产线状态交给系统控件与动态按钮）/ `onRunControlClicked`（核看到的命令再启停）/ `requestSingleRun` · `requestTakeOver` · `requestRelease`（从运行态菜单抽出来与控件共用）/ 绑定按钮「金标巡检」`onBoundGoldenPatrol`（生产中只巡安全的工位：`patrolBlockOf` 缓存体检控制器 `productionPatrolEntry` 的判断）/ 看板被拒撤回 / 确认报警先过「确认报警」能力闸；控件与按钮的信号一律排队连接 | Q14b |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyPanel.h/.cpp` | 属性面板（从 S1-b 悬浮属性抽屉抽取）：`setReadOnly(true)` 后只显示不可编辑，运行画面右栏「参数」页签用只读模式，U1-b 流程编辑器复用可编辑模式 | 已落地（U1-a Task 3） |

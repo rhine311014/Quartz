@@ -2,6 +2,24 @@
 
 ## [2026-10-19]
 
+### 14:23 - Q14c 变异、闸门与本地提交
+- **修改文件**: `src/09界面/运行画面/{ExposeWidgets,ExposeBinding}.cpp`, 用例 `TestExposeBinding` / `TestUiDesignerUi`（expose 场景补 ⑧ 刷新、⑨ 焦点、⑩ 选当前项、⑩d 滚轮两个方向、⑩f 大字号、⑩g 拆控件）, `docs/superpowers/specs/2026-10-19-quartz-q14c-rulings.md`, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: 变异 96 处：第一轮 85 红、11 处存活——6 处补用例（低于下限的方案值、滚轮方向、选当前项不提权、大字号外框、刷新用最近一件、名字带空白），2 处原用例要焦点而子进程没激活窗口（补 activateWindow，变灰清焦点改核「没有焦点控件」），3 处死代码删（设范围不判变没变、「没动过不交」被同值判断盖住、外框 SetNoConstraint 被子控件最小尺寸盖住）；补跑全红。闸门：干净重建 0 警告、全量两遍各 4028 例全绿、i18n 0 处 / 未译 0、节点健康 PASS、脚手架演练 rc=0
+- **关联功能**: Q14c 开放参数与结果控件收尾；下一步 Q14d 视图组织
+
+### 12:45 - Q14c 评审修正
+- **修改文件**: `src/09界面/运行画面/{ExposeBinding,ExposeWidgets,RunWindow,BoundWidgets}.{h,cpp}`, `src/09界面/布局/UiPropertyPanel.cpp`, `src/10应用/main.cpp`, 用例 `TestExposeBinding` / `TestUiDesignerUi`（expose 场景补 ⑨–⑩f）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `src/09界面/README.md`, 文档 设计 / 计划 / 取舍 / ADR 0035
+- **修改类型**: 修改
+- **修改内容**: 按两份评审改（A 严重 1 / 重要 3 / 次要 8；B 偏差 9 / 用例缺口 11 / 文档 9）。调整框提交逻辑重写：登录框期间失焦不再重交（控件记待回显的值 + 运行画面防重入，原来会叠两个登录框）、没动过不交、箭头没停就变灰时回显作废、状态变了只重设真变了的字段（打的字不被冲掉）、打字停箭头计时；没有值不可改、范围包进方案值、小数步长 0.01；组合框装滚轮守卫；缓存只在摆面板 / 流程整段替换时清、refreshParams 里刷开放项控件；拆控件前挡信号；下拉不补全、不列从机工位；从机结果 / 没规格 / 灯连文字说对原因；「参数 / 结果」英文改单数小写；改判定限那句能力名统一「修改参数」
+- **关联功能**: Q14c 开放参数与结果控件（取舍 §2 T3-k … T3-x、§3）
+
+### 12:10 - Q14c 开放参数与结果控件
+- **修改文件**: 新增 `src/09界面/运行画面/{ExposeBinding,ExposeWidgets}.{h,cpp}`、用例 `TestExposeBinding`；修改 `src/09界面/布局/{UiCatalog,UiPropertyPanel,UiDesignerPage}.{h,cpp}`, `src/09界面/布局/UiDesignCanvas.cpp`, `src/09界面/运行画面/{DesignWidgets,BoundWidgets,RunWindow}.{h,cpp}`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, 用例 `TestUiDoc` / `TestUiDesignerUi`（新场景 expose）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, 文档 设计 / 计划 / 取舍 / ADR 0035
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14c T1–T4。「交互」加数字调整框、复选框、组合框，按名字连开放参数（属性面板的开放项下拉按控件能改的类型过滤，可手填）；标签、正常 / 异常灯可连开放参数或结果。改了走 setParam（要「修改参数」、记审计、下一件起生效、读回改正、通知编辑器），写前现找再核、同值不写；受控没接管、从机工位、锁定、组合框只读或没清单时灰并说原因。调整框回车 / 失焦立刻交、箭头停 400 ms 再交，正在改时刷新不覆盖、交过必回显；结果随记录喂（无效 / 没算到说原因）
+- **关联功能**: Q14 操作员界面设计器第三段（设计 R1–R12，ADR 0035）
+
 ### 11:58 - Q14b 变异、闸门与本地提交
 - **修改文件**: `src/09界面/运行画面/{SystemWidgets,RunWindow}.cpp`, 用例 `TestUiDesignerUi`（syswidgets 补两条、system 补卸载配方）/ `TestAsmUi`（precision 补再点中止、「上一次」、线停后的请求）, `docs/superpowers/specs/2026-10-19-quartz-q14b-rulings.md`, `docs/superpowers/plans/2026-10-19-q14b-line-control.md`, `HANDOFF.md`
 - **修改类型**: 修改
