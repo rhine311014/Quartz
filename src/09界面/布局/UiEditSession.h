@@ -102,6 +102,16 @@ public:
     bool setViewAccess(Role role, UiAccess eAccess, QString* pWhy = nullptr);
     bool restoreFactory();                                                // 20261019 ZJH 当前视图换成出厂（按方案类型）：一步撤销
 
+    // ---- 翻译（Q14g，设计 docs/superpowers/specs/2026-10-19-quartz-q14g-translate-zoom-design.md R4 / R5）----
+    // 20261019 ZJH 当前视图里某控件某键某语言的译文（去空白后空 = 去掉）；键此刻不可翻 / 源语言 / 没这个控件拒；没变不留空步
+    bool setTranslation(const QString& strId, const QString& strKey, const QString& strLang, const QString& strText);
+    // 20261019 ZJH 当前视图名某语言的译文（空 = 去掉）；源语言拒；没变不留空步
+    bool setViewNameTranslation(const QString& strLang, const QString& strText);
+    // 20261019 ZJH 导入 .ts：按对号写进整份文档，一步撤销；读不出 / 文件是别的语言的 / 语言不认得或是源语言：拒（pWhy 说原因、计数 0）；
+    // *pnApplied / *pnUnmatched / *pnStale 写进 / 对不上 / 源文字变了没套的条数（评审 B-D6 / A-I1）。按字节的给设计页（XML 自己认编码）
+    bool importTranslations(const QByteArray& baXml, const QString& strLang, int* pnApplied, int* pnUnmatched, QString* pWhy = nullptr, int* pnStale = nullptr);
+    bool importTranslations(const QString& strXml, const QString& strLang, int* pnApplied, int* pnUnmatched, QString* pWhy = nullptr, int* pnStale = nullptr);
+
     // ---- 网格（不进撤销，计改动）----
     bool setGrid(const UiGrid& grid);   // 20261019 ZJH 大小钳进 4–100
 

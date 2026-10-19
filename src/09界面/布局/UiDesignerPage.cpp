@@ -6,6 +6,15 @@
 #include "ElidedChip.h"        // 20261019 ZJH 状态行（运行时文字一律省略，不顶宽窗口）
 #include "Theme.h"
 #include "WheelGuard.h"        // 20261019 ZJH 网格大小数值框没焦点不吃滚轮
+#include "UiI18n.h"            // 20261019 ZJH Q14g：导出 / 导入 .ts
+#include "I18n.h"              // 20261019 ZJH Q14g：语言代码
+#include "Paths.h"             // 20261019 ZJH Q14g：导出时缺省放 recipes 根
+
+#include <QDir>                // 20261019 ZJH Q14g：缺省文件名、路径给人看
+#include <QFile>               // 20261019 ZJH Q14g：读 .ts
+#include <QFileDialog>         // 20261019 ZJH Q14g：选 .ts
+#include <QSaveFile>           // 20261019 ZJH Q14g：原子写 .ts
+#include <QScrollArea>         // 20261019 ZJH Q14g：100% 时工作区比窗口大，套滚动区
 
 #include <QCheckBox>
 #include <QFrame>
@@ -138,6 +147,11 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnZ->setMenu(pZMenu);   // 20261019 ZJH 挂上菜单
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
     m_pBtnFactory = mkBtn(tr("恢复出厂"), tr("把当前视图换成出厂布局（可撤销）"));   // 20261019 ZJH 恢复出厂
+    pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
+    m_pBtnZoom = mkBtn(tr("100%"), tr("按设计像素 1:1 显示（放不下出滚动条）；再点回到适应窗口（工作区里按 Ctrl+0 也行）"));   // 20261019 ZJH Q14g（R8）：缩放档位
+    m_pBtnZoom->setCheckable(true);   // 20261019 ZJH 按下 = 100%
+    m_pBtnExportTr = mkBtn(tr("导出翻译…"), tr("把界面上写的文字导出成 Qt 的翻译文件（.ts），可用 Qt Linguist 翻"));   // 20261019 ZJH Q14g（R5）
+    m_pBtnImportTr = mkBtn(tr("导入翻译…"), tr("读回翻好的 .ts，按对号写进界面（可撤销）"));   // 20261019 ZJH Q14g（R5）
     pBar->addStretch(1);   // 20261019 ZJH 把「完成」推到最右
     m_pBtnFinish = new QPushButton(tr("完成"), this);   // 20261019 ZJH 完成
     m_pBtnFinish->setProperty("primary", true);   // 20261019 ZJH 主按钮样式（QSS QPushButton[primary="true"]）
@@ -192,7 +206,12 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     pTabRow->addStretch(1);   // 20261019 ZJH 剩下的空白
     pRight->addLayout(pTabRow);   // 20261019 ZJH 页签行放进右边
     m_pCanvas = new UiDesignCanvas(this);   // 20261019 ZJH 工作区
-    pRight->addWidget(m_pCanvas, 1);   // 20261019 ZJH 吃满剩下的高
+    // 20261019 ZJH Q14g（R8）：工作区套滚动区——适应窗口时工作区跟视口一样大（不出滚动条，同原来）；100% 时工作区按设计像素撑大、出滚动条
+    auto* pScroll = new QScrollArea(this);   // 20261019 ZJH 滚动区
+    pScroll->setFrameShape(QFrame::NoFrame);   // 20261019 ZJH 不加框（外观同原来）
+    pScroll->setWidgetResizable(true);   // 20261019 ZJH 工作区跟视口一样大（下限以上）
+    pScroll->setWidget(m_pCanvas);   // 20261019 ZJH 放进去
+    pRight->addWidget(pScroll, 1);   // 20261019 ZJH 吃满剩下的高
     m_pStatus = new ElidedChip(this);   // 20261019 ZJH 状态行（省略、悬停看全文）
     pRight->addWidget(m_pStatus);   // 20261019 ZJH 放在工作区下面
     pBody->addLayout(pRight, 1);   // 20261019 ZJH 右边放进主体（吃满剩下的宽）
@@ -206,6 +225,13 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnPaste, &QToolButton::clicked, this, &UiDesignerPage::paste);   // 20261019 ZJH 粘贴
     connect(m_pBtnDelete, &QToolButton::clicked, this, &UiDesignerPage::removeSelected);   // 20261019 ZJH 删除
     connect(m_pBtnFactory, &QToolButton::clicked, this, &UiDesignerPage::restoreFactory);   // 20261019 ZJH 恢复出厂
+    connect(m_pBtnZoom, &QToolButton::toggled, this, &UiDesignerPage::setActualSize);   // 20261019 ZJH Q14g：100% 档位
+    connect(m_pCanvas, &UiDesignCanvas::zoomChanged, this, [this](bool bActual) {   // 20261019 ZJH Q14g：Ctrl+0 换了档位，按钮跟上
+        const QSignalBlocker block(m_pBtnZoom);   // 20261019 ZJH 跟上不当成又点了一下
+        m_pBtnZoom->setChecked(bActual);   // 20261019 ZJH 跟上
+    });
+    connect(m_pBtnExportTr, &QToolButton::clicked, this, &UiDesignerPage::exportTranslations);   // 20261019 ZJH Q14g：导出翻译
+    connect(m_pBtnImportTr, &QToolButton::clicked, this, &UiDesignerPage::importTranslations);   // 20261019 ZJH Q14g：导入翻译
     connect(m_pBtnFinish, &QPushButton::clicked, this, &UiDesignerPage::finishRequested);   // 20261019 ZJH 完成 → 交给运行画面收页
     connect(m_pChkGrid, &QCheckBox::toggled, this, &UiDesignerPage::setGridShown);   // 20261019 ZJH 显示网格开关
     connect(m_pChkSnap, &QCheckBox::toggled, this, &UiDesignerPage::setGridSnap);   // 20261019 ZJH 吸附网格开关
@@ -247,6 +273,75 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     refreshStatusLine();   // 20261019 ZJH 缺省提示
 }
 
+// 20261019 ZJH Q14g：用例的 .ts 选文件钩子（空 = 弹文件框）
+static std::function<QString(QWidget*, bool, const QString&)>& tsFilePicker() {
+    static std::function<QString(QWidget*, bool, const QString&)> s_fn;   // 20261019 ZJH 只有用例设
+    return s_fn;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14g：设钩子（见头文件）
+void UiDesignerPage::setTsFilePickerForTests(std::function<QString(QWidget*, bool, const QString&)> fn) {
+    tsFilePicker() = std::move(fn);   // 20261019 ZJH 记下
+}
+
+// 20261019 ZJH Q14g：要翻成的语言（本版只有一种非源语言：en；将来多了再给选）
+static QString targetTrLanguage() {
+    for (const QString& strLang : i18n::languageCodes()) if (strLang != uiSourceLanguage()) return strLang;   // 20261019 ZJH 第一个非源语言
+    return QString();   // 20261019 ZJH 没有（不该发生）
+}
+
+// 20261019 ZJH Q14g：导出翻译（见头文件）
+void UiDesignerPage::exportTranslations() {
+    if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
+    commitPending();   // 20261019 ZJH 属性面板里打了没交的字先交（导出的是交过的那一份）
+    if (!m_pSession) return;   // 20261019 ZJH 交值时会话没了（不该发生）
+    const QString strLang = targetTrLanguage();   // 20261019 ZJH 目标语言
+    const QString strSuggested = QDir(foundation::Paths::recipes()).filePath(QStringLiteral("Frontend@_%1.ts").arg(strLang));   // 20261019 ZJH 缺省文件名（同 MERLIC）
+    const quint64 nSerial = m_nSessionSerial;   // 20261019 ZJH 评审 A-S1：文件框是嵌套事件循环（闲置降权 / 换型会关页）
+    const QString strPath = tsFilePicker() ? tsFilePicker()(this, true, strSuggested)   // 20261019 ZJH 用例：钩子给路径
+                                           : QFileDialog::getSaveFileName(this, tr("导出翻译"), strSuggested, tr("Qt 翻译文件 (*.ts)"));   // 20261019 ZJH 平时：存文件框
+    if (strPath.isEmpty() || !m_pSession || nSerial != m_nSessionSerial) return;   // 20261019 ZJH 取消 / 文件框开着时页关了（或关了又开）：不动
+    QSaveFile f(strPath);   // 20261019 ZJH 原子写（写一半失败不留半截文件）
+    if (!f.open(QIODevice::WriteOnly) || f.write(uiExportTs(m_pSession->doc(), strLang).toUtf8()) < 0 || !f.commit()) {   // 20261019 ZJH 写不进去
+        showStatus(tr("导出翻译失败：%1").arg(f.errorString()));   // 20261019 ZJH 说原因
+        return;   // 20261019 ZJH 不动
+    }
+    showStatus(tr("已导出翻译：%1").arg(QDir::toNativeSeparators(strPath)));   // 20261019 ZJH 说一声放哪了
+}
+
+// 20261019 ZJH Q14g：导入翻译（见头文件）
+void UiDesignerPage::importTranslations() {
+    if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
+    commitPending();   // 20261019 ZJH 打了没交的字先交（导入盖在交过的那一份上）
+    if (!m_pSession) return;   // 20261019 ZJH 交值时会话没了（不该发生）
+    const QString strLang = targetTrLanguage();   // 20261019 ZJH 目标语言
+    const QString strSuggested = QDir(foundation::Paths::recipes()).filePath(QStringLiteral("Frontend@_%1.ts").arg(strLang));   // 20261019 ZJH 缺省位置
+    const quint64 nSerial = m_nSessionSerial;   // 20261019 ZJH 评审 A-S1：文件框期间会话可能被关（或关了又开：导入写进另一份会话）
+    const QString strPath = tsFilePicker() ? tsFilePicker()(this, false, strSuggested)   // 20261019 ZJH 用例：钩子给路径
+                                           : QFileDialog::getOpenFileName(this, tr("导入翻译"), strSuggested, tr("Qt 翻译文件 (*.ts)"));   // 20261019 ZJH 平时：开文件框
+    if (strPath.isEmpty() || !m_pSession || nSerial != m_nSessionSerial) return;   // 20261019 ZJH 取消 / 页关了：不动
+    QFile f(strPath);   // 20261019 ZJH 读
+    if (!f.open(QIODevice::ReadOnly)) { showStatus(tr("读不了「%1」：%2").arg(QDir::toNativeSeparators(strPath), f.errorString())); return; }   // 20261019 ZJH 打不开：说
+    if (f.size() > 32LL * 1024 * 1024) { showStatus(tr("翻译文件太大（超过 32 MB）")); return; }   // 20261019 ZJH 防误选大文件卡住界面
+    int nApplied = 0;   // 20261019 ZJH 写进的条数
+    int nUnmatched = 0;   // 20261019 ZJH 对不上的条数
+    int nStale = 0;   // 20261019 ZJH 源文字变了的条数
+    QString strWhy;   // 20261019 ZJH 读不出的原因
+    // 20261019 ZJH 评审 A-M4：字节直接交 XML（认编码声明与 UTF-16 BOM），不自己按 UTF-8 解
+    const bool bChanged = m_pSession->importTranslations(f.readAll(), strLang, &nApplied, &nUnmatched, &strWhy, &nStale);   // 20261019 ZJH 一步撤销
+    if (!strWhy.isEmpty()) { showStatus(strWhy); return; }   // 20261019 ZJH 不是 .ts / 别的语言的：说原因
+    if (bChanged) onEdited();   // 20261019 ZJH 改成了：全部跟上、排存盘
+    QStringList lstParts{tr("导入 %1 条译文").arg(nApplied)};   // 20261019 ZJH 状态行的几段
+    if (nUnmatched > 0) lstParts << tr("%1 条对不上（控件或视图删了、文字清空了）").arg(nUnmatched);   // 20261019 ZJH 有对不上的：说
+    if (nStale > 0) lstParts << tr("%1 条的原文导出之后改过，没套上（再导出一份翻）").arg(nStale);   // 20261019 ZJH 评审 A-I1：源文字变了的：说
+    showStatus(lstParts.join(tr("；")));   // 20261019 ZJH 连成一句
+}
+
+// 20261019 ZJH Q14g：缩放档位（见头文件）
+void UiDesignerPage::setActualSize(bool bActual) {
+    if (m_pCanvas) m_pCanvas->setActualSize(bActual);   // 20261019 ZJH 交给工作区（它发 zoomChanged 让按钮跟上）
+}
+
 // 20261019 ZJH 析构（见头文件）
 UiDesignerPage::~UiDesignerPage() {
     m_pCanvas->setSession(nullptr);   // 20261019 ZJH 工作区放手（它拿的是裸指针）
@@ -280,6 +375,12 @@ void UiDesignerPage::open(const UiDesignContext& ctx) {
     if (m_pSession) close();   // 20261019 ZJH 上一次还开着：先收尾（交改名、存完、两块部件放手——评审 A-M15）
     m_ctx = ctx;   // 20261019 ZJH 记下上下文（存盘函数在这里）
     m_pSession = std::make_unique<UiEditSession>(ctx.doc, ctx.bAssembly);   // 20261019 ZJH 新会话：撤销历史从这里起
+    ++m_nSessionSerial;   // 20261019 ZJH Q14g 评审 A-S1：新的一次
+    m_pCanvas->setActualSize(false);   // 20261019 ZJH Q14g（R8，评审 A-M1）：打开回到适应窗口（档位不存盘）
+    {
+        const QSignalBlocker block(m_pBtnZoom);   // 20261019 ZJH 跟上不当成又点了一下
+        m_pBtnZoom->setChecked(false);   // 20261019 ZJH 按钮跟上（档位本来就是适应窗口时不发 zoomChanged）
+    }
     m_nSavedChanges = m_pSession->changeCount();   // 20261019 ZJH 从会话此刻的改动计数起算
     m_strStatus.clear();   // 20261019 ZJH 新会话：没有说明
     m_pCanvas->setStations(ctx.lstStations);   // 20261019 ZJH 工位画面骨架画抬头用
@@ -299,7 +400,7 @@ void UiDesignerPage::close() {
     m_pCanvas->setSession(nullptr);  // 20261019 ZJH 先让两块部件放手（它们拿的是裸指针），再丢会话
     m_pProps->setSession(nullptr);   // 20261019 ZJH 属性面板放手
     m_pSession.reset();   // 20261019 ZJH 丢掉会话（撤销历史随之没了）
-    syncToolbar();   // 20261019 ZJH 按钮全灰
+    syncToolbar();   // 20261019 ZJH 按钮全灰（要会话的那些）
 }
 
 // 20261019 ZJH 会话此刻的文档（见头文件）
@@ -579,6 +680,9 @@ void UiDesignerPage::syncToolbar() {
     m_pBtnZ->setEnabled(nSel > 0);   // 20261019 ZJH 有选中才能改层次
     m_pBtnFactory->setEnabled(bOpen);   // 20261019 ZJH 开着才能恢复出厂
     m_pBtnAddView->setEnabled(bOpen);   // 20261019 ZJH 开着才能加视图
+    m_pBtnZoom->setEnabled(bOpen);   // 20261019 ZJH Q14g：开着才能换档位
+    m_pBtnExportTr->setEnabled(bOpen);   // 20261019 ZJH Q14g：开着才能导出
+    m_pBtnImportTr->setEnabled(bOpen);   // 20261019 ZJH Q14g：开着才能导入
     if (bOpen) {   // 20261019 ZJH 网格三件跟文档（挡信号：不当成用户改的）
         const UiGrid& g = m_pSession->doc().grid;   // 20261019 ZJH 文档里的网格设置
         const QSignalBlocker b1(m_pChkGrid), b2(m_pChkSnap), b3(m_pSpinGrid);   // 20261019 ZJH 挡信号：写回值不当成用户改的

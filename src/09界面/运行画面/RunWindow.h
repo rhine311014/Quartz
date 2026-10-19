@@ -329,6 +329,11 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     // 20261019 ZJH Q14e（设计 R3 / R5）：每件记录（桥的 recordReady，不经节流）记进函数图「最近 N 件」的趋势缓存；可见的函数图 100 ms 合并重画
     void noteTrendRecord(const quartz::ui::RecordView& v);
     const ExposeTrendStore& trendStore() const { return m_trends; }   // 20261019 ZJH Q14e：用例核登记与记录
+    // 20261019 ZJH Q14g（R7）：用户界面文字此刻用哪种语言（启动时 = 程序装上的那一种；语言选择控件改它；换文档 / 换角色不变）
+    const QString& uiLanguage() const { return m_strUiLang; }
+    // 20261019 ZJH Q14g（R6）：换用户文字语言——写设置 ui/language（同系统设置那一项，程序文字下次启动换）、记审计、整批重建实例（开着的对话框关掉）；
+    // 同一种不动。语言选择控件排队连到这里，用例直接调
+    void setUiLanguage(const QString& strCode);
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
     // ---- 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产态才接；过改参数权限与方案口令、记审计，模板制作页精简态盖住第 0–8 列 ----
     // 20261011 ZJH Q3 评审修正 X-1：按值传——入口信号带的是面板行缓存 / 格子成员里的字符串，过权限时（提权登录 → 换人 → 面板重摆、行缓存换新）引用会悬空
@@ -711,6 +716,7 @@ private:
     QHash<QString, TabHost>        m_mapTabs;           // 20261019 ZJH Q14d：选项卡视图实例键 → 页（页里的选项卡视图不登记：只一层）
     QHash<QString, QPointer<ViewDialog>> m_mapDialogs;  // 20261019 ZJH Q14d：开着的对话框：视图编号 → 窗口（同一视图只开一个）
     int                            m_nDialogSeq = 0;    // 20261019 ZJH Q14d：对话框序号（同一视图关了又开，新旧窗口的实例键不撞）
+    QString                        m_strUiLang;         // 20261019 ZJH Q14g（R7）：用户界面文字的语言（构造时取 i18n::current()）
     ExposeTrendStore               m_trends;            // 20261019 ZJH Q14e：函数图「最近 N 件」的趋势缓存（全速记、只记登记了的项）
     QTimer*                        m_pTrendTimer = nullptr;   // 20261019 ZJH Q14e：趋势图合并重画（100 ms 一次，单发）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用

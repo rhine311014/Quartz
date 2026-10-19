@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-20]
+
+### 01:47 - Q14g 翻译与缩放（Q14 完成）
+- **修改文件**: 新增 `src/09界面/布局/UiI18n.{h,cpp}`、用例 `TestUiI18n`、ADR 0038；修改 `src/09界面/布局/{UiDoc,UiCatalog,UiEditSession,UiPropertyPanel,UiDesignCanvas,UiDesignerPage}.{h,cpp}`, `src/09界面/运行画面/{RunWindow,ViewWidgets,DataVizWidgets}.{h,cpp}`, `src/09界面/CMakeLists.txt`, `src/tests/CMakeLists.txt`, 用例 `TestUiDoc` / `TestUiEditSession` / `TestUiDesignerUi`（i18n 场景）, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `src/09界面/README.md`, `docs/superpowers/{specs,plans}/2026-10-19-*q14g*`, `HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q14g T1–T4 + 两份评审修正。用户在设计页写的文字可翻（译文存在画面文档里；属性面板翻译组、单元格编辑器译文行、视图名译文；导出 / 导入 Qt `.ts`，导入核源文字、别的语言整份不收）；「语言选择」控件当场切用户文字（写同一个设置、记审计、整批重建、对话框关掉），对话框按钮悬停按语言；设计页「100%」档位（滚动区、Ctrl+0、重开回到适应窗口）；变异 84 处 81 照出（2 处照不出、1 处死代码删）；闸门全过；本地提交（不推送）；Q14 七段全部完成
+- **关联功能**: Q14 操作员界面设计器第七段（设计 R1–R12，ADR 0038）
+
 ## [2026-10-19]
 
 ### 23:22 - Q14f 交互补齐

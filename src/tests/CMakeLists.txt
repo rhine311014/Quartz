@@ -888,6 +888,8 @@ add_executable(quartz_tests
     TestExposeBinding.cpp
     # 20261019 ZJH Q14e-T1 数据可视化的纯逻辑（趋势缓存、表格单元格与填格、函数图量程与刻度、拷图）
     TestDataVizModel.cpp
+    # 20261019 ZJH Q14g-T1 用户界面文字的多语言（可翻的键、套译文、视图名、收拾、导出 / 导入 .ts）
+    TestUiI18n.cpp
     # 20261015 ZJH Q13d-T2 产线结果汇集器（单次归并、连续每条一结果、结果号、清单、收件人）
     TestLineResults.cpp
     # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区（布局、结果编码逐字、迭代参数解码、字符串）

@@ -495,6 +495,9 @@ add_library(quartz_ui STATIC
     布局/UiDoc.cpp
     布局/UiGeometry.h
     布局/UiGeometry.cpp
+    # 20261019 ZJH Q14g-T1 用户界面文字的多语言（可翻的键、套译文、视图名、收拾、导出 / 导入 .ts），见 TestUiI18n.cpp
+    布局/UiI18n.h
+    布局/UiI18n.cpp
     # 20261019 ZJH Q14a 设计页的编辑会话（选中 / 插入 / 拖动 / 层次 / 对齐 / 剪贴 / 视图 / 整份快照撤销），设计页只做翻译，见 TestUiEditSession.cpp
     布局/UiEditSession.h
     布局/UiEditSession.cpp

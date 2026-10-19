@@ -6,6 +6,7 @@
 
 #include "UiCatalog.h"
 #include "UiDoc.h"
+#include "UiI18n.h"   // 20261019 ZJH Q14g：视图名译文、控件译文
 
 #include <QDir>
 #include <QFile>
@@ -93,7 +94,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 33);   // 20261019 ZJH Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 34);   // 20261019 ZJH Q14g 再加语言选择；Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -1125,4 +1126,61 @@ TEST_CASE("Q14a UiDoc: the saver binds its path when made, reports failures and 
     CHECK(uiDocSaverFor(QString(), fnGlobal)(doc, true).isEmpty());
     CHECK(nGlobal == 1);
     CHECK(UiDoc::fromJson(QJsonDocument::fromJson(strLastGlobal.toUtf8()).object()) == doc);
+}
+
+TEST_CASE("Q14g UiDoc: view name translations round-trip as names, unknown languages, the source language, blanks and non-strings are repaired away; widget translations survive a save") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    doc.vecViews[0].mapNames.insert(QStringLiteral("en"), QStringLiteral("Operator"));
+    QVariantMap mLbl = uiDefaultProps(QStringLiteral("label"));
+    mLbl.insert(QStringLiteral("text"), QStringLiteral("良率"));
+    mLbl = uiWithTranslation(mLbl, QStringLiteral("en"), QStringLiteral("text"), QStringLiteral("Yield"));
+    doc.vecViews[0].vecWidgets << UiWidget{QStringLiteral("label#9"), QStringLiteral("label"), QRect(0, 0, 200, 40), uiNormalizeProps(QStringLiteral("label"), mLbl)};
+    const QJsonObject obj = doc.toJson();
+    const QJsonObject ov0 = obj.value(QStringLiteral("views")).toArray().at(0).toObject();
+    CHECK(ov0.value(QStringLiteral("names")).toObject().value(QStringLiteral("en")).toString() == QStringLiteral("Operator"));
+    CHECK_FALSE(obj.value(QStringLiteral("views")).toArray().at(1).toObject().contains(QStringLiteral("names")));   // 20261019 ZJH 没有不写
+    QString strErr;
+    const UiDoc back = UiDoc::fromJson(obj, &strErr);
+    CHECK(back == doc);
+    CHECK(back.vecViews.at(0).mapNames.value(QStringLiteral("en")) == QStringLiteral("Operator"));
+    CHECK(uiTranslation(back.vecViews.at(0).find(QStringLiteral("label#9"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield"));
+    // 20261019 ZJH 修复：只留认得的非源语言、非空字符串
+    QJsonObject bad = obj;
+    QJsonArray arr = bad.value(QStringLiteral("views")).toArray();
+    QJsonObject ov = arr.at(0).toObject();
+    ov.insert(QStringLiteral("names"), QJsonObject{{QStringLiteral("en"), QStringLiteral("  Op  ")}, {QStringLiteral("zh"), QStringLiteral("操作")},
+                                                   {QStringLiteral("fr"), QStringLiteral("Opérateur")}, {QStringLiteral("de"), 5}});
+    arr.replace(0, ov);
+    QJsonObject ov1 = arr.at(1).toObject();
+    ov1.insert(QStringLiteral("names"), QStringLiteral("junk"));   // 20261019 ZJH 不是对象：当没有
+    arr.replace(1, ov1);
+    bad.insert(QStringLiteral("views"), arr);
+    const UiDoc fixed = UiDoc::fromJson(bad, &strErr);
+    CHECK(fixed.vecViews.at(0).mapNames == QMap<QString, QString>{{QStringLiteral("en"), QStringLiteral("Op")}});
+    CHECK(fixed.vecViews.at(1).mapNames.isEmpty());
+    // 20261019 ZJH 相等要比译名
+    UiDoc other = doc;
+    other.vecViews[0].mapNames.insert(QStringLiteral("en"), QStringLiteral("Other"));
+    CHECK_FALSE(other == doc);
+}
+
+TEST_CASE("Q14g UiCatalog: the language select is a view-select kind with MERLIC sizes and no translatable text") {
+    const UiKindSpec* p = uiKindSpec(QStringLiteral("languageSelect"));
+    REQUIRE(p != nullptr);
+    CHECK(p->eCategory == UiCategory::ViewSelect);
+    CHECK(p->szDefault == QSize(180, 50));
+    CHECK(p->szMin == QSize(80, 40));
+    CHECK(uiDefaultProps(QStringLiteral("languageSelect")).value(QStringLiteral("fontPt")).toInt() == 14);
+    CHECK(uiPropSpec(QStringLiteral("languageSelect"), QStringLiteral("align")) == nullptr);   // 20261019 ZJH 取舍 T1-h：不做对齐
+    CHECK(uiTranslatableKeys(QStringLiteral("languageSelect"), uiDefaultProps(QStringLiteral("languageSelect"))).isEmpty());
+}
+
+TEST_CASE("Q14g review UiDoc: dialog button tips name the view in the screen text language") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    doc.vecViews[1].mapNames.insert(QStringLiteral("en"), QStringLiteral("Engineer"));
+    const QString strId = doc.vecViews.at(1).strId;
+    CHECK(uiDialogTargetOf(doc, strId, Role::Admin, false, QStringLiteral("en")).strTip.contains(QStringLiteral("Engineer")));
+    CHECK(uiDialogTargetOf(doc, strId, Role::Admin, false).strTip.contains(doc.vecViews.at(1).strName));   // 20261019 ZJH 缺省源文字
+    doc.vecViews[1].arrAccess[static_cast<int>(Role::Operator)] = UiAccess::None;
+    CHECK(uiDialogTargetOf(doc, strId, Role::Operator, false, QStringLiteral("en")).strTip.contains(QStringLiteral("Engineer")));
 }

@@ -7,6 +7,7 @@
 
 #include "UiCatalog.h"
 #include "UiEditSession.h"
+#include "UiI18n.h"   // 20261019 ZJH Q14g：译文
 
 using namespace quartz::ui;
 
@@ -300,6 +301,130 @@ TEST_CASE("Q14e UiEditSession review: shrinking a table drops the cells that fal
     CHECK(s.undo());
     CHECK(s.undo());
     CHECK(s.currentView().find(QStringLiteral("table#1"))->mapProps.value(QStringLiteral("cells")).toList().size() == 2);   // 20261019 ZJH 撤销回来
+}
+
+TEST_CASE("Q14g UiEditSession: translations are undoable edits; source language, untranslatable keys and unknown widgets are refused; copy and paste keep them; shrinking a table drops them") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    QVariantMap mLbl = uiDefaultProps(QStringLiteral("label"));
+    mLbl.insert(QStringLiteral("text"), QStringLiteral("良率"));
+    QVariantMap mTbl = uiDefaultProps(QStringLiteral("table"));
+    mTbl.insert(QStringLiteral("rows"), 2);
+    mTbl.insert(QStringLiteral("cells"), QVariantList{QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("宽度")}}});
+    doc.vecViews[0].vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 200, 40), uiNormalizeProps(QStringLiteral("label"), mLbl)}
+                               << UiWidget{QStringLiteral("table#1"), QStringLiteral("table"), QRect(0, 100, 360, 100), uiNormalizeProps(QStringLiteral("table"), mTbl)}
+                               << UiWidget{QStringLiteral("paramCombo#1"), QStringLiteral("paramCombo"), QRect(0, 300, 200, 40), uiDefaultProps(QStringLiteral("paramCombo"))};
+    UiEditSession s(doc);
+    const auto tr = [&s](const char* szId, const char* szKey) {   // 20261019 ZJH 此刻那条英文译文
+        const UiWidget* w = s.currentView().find(QLatin1String(szId));
+        return w ? uiTranslation(w->mapProps, QStringLiteral("en"), QLatin1String(szKey)) : QStringLiteral("<no widget>");
+    };
+    CHECK(s.setTranslation(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("en"), QStringLiteral(" Yield ")));
+    CHECK(tr("label#1", "text") == QStringLiteral("Yield"));
+    CHECK_FALSE(s.setTranslation(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("en"), QStringLiteral("Yield")));   // 20261019 ZJH 没变：不留空步
+    CHECK_FALSE(s.setTranslation(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("zh"), QStringLiteral("良")));   // 20261019 ZJH 源语言：拒
+    CHECK_FALSE(s.setTranslation(QStringLiteral("label#1"), QStringLiteral("color"), QStringLiteral("en"), QStringLiteral("red")));   // 20261019 ZJH 颜色不可翻
+    CHECK_FALSE(s.setTranslation(QStringLiteral("paramCombo#1"), QStringLiteral("items"), QStringLiteral("en"), QStringLiteral("fast")));   // 20261019 ZJH 值清单不翻
+    CHECK_FALSE(s.setTranslation(QStringLiteral("table#1"), QStringLiteral("cells:0,0"), QStringLiteral("en"), QStringLiteral("x")));   // 20261019 ZJH 没文字的格
+    CHECK_FALSE(s.setTranslation(QStringLiteral("nope#1"), QStringLiteral("text"), QStringLiteral("en"), QStringLiteral("x")));   // 20261019 ZJH 没这个控件
+    CHECK(s.setTranslation(QStringLiteral("table#1"), QStringLiteral("cells:1,0"), QStringLiteral("en"), QStringLiteral("Width")));
+    // 20261019 ZJH 视图名
+    CHECK(s.setViewNameTranslation(QStringLiteral("en"), QStringLiteral(" Main ")));
+    CHECK(s.currentView().mapNames.value(QStringLiteral("en")) == QStringLiteral("Main"));
+    CHECK_FALSE(s.setViewNameTranslation(QStringLiteral("zh"), QStringLiteral("主")));
+    CHECK(s.setViewNameTranslation(QStringLiteral("en"), QStringLiteral("  ")));   // 20261019 ZJH 空 = 去掉
+    CHECK(s.currentView().mapNames.isEmpty());
+    // 20261019 ZJH 撤销：视图名去掉 → 视图名设 → 单元格 → 标签
+    CHECK(s.undo());
+    CHECK(s.currentView().mapNames.value(QStringLiteral("en")) == QStringLiteral("Main"));
+    CHECK(s.undo());
+    CHECK(s.undo());
+    CHECK(tr("table#1", "cells:1,0").isEmpty());
+    CHECK(s.redo());
+    CHECK(tr("table#1", "cells:1,0") == QStringLiteral("Width"));
+    // 20261019 ZJH 复制粘贴带着译文（R11）
+    s.selectOnly({QStringLiteral("label#1")});
+    s.copySelected();
+    QString strWhy;
+    CHECK(s.paste(&strWhy));
+    REQUIRE(s.selection().size() == 1);
+    const UiWidget* pPasted = s.currentView().find(s.selection().first());
+    REQUIRE(pPasted != nullptr);
+    CHECK(pPasted->strId != QStringLiteral("label#1"));
+    CHECK(uiTranslation(pPasted->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield"));
+    // 20261019 ZJH 表格缩到一行：第 2 行那格连同译文一起丢（R11）
+    CHECK(s.setProp(QStringLiteral("table#1"), QStringLiteral("rows"), 1));
+    CHECK(tr("table#1", "cells:1,0").isEmpty());
+    CHECK_FALSE(s.currentView().find(QStringLiteral("table#1"))->mapProps.contains(QLatin1String(kUiI18nKey)));
+    // 20261019 ZJH 源文字改了译文还在（键没变）
+    CHECK(s.setProp(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("合格率")));
+    CHECK(tr("label#1", "text") == QStringLiteral("Yield"));
+}
+
+TEST_CASE("Q14g review UiEditSession: only languages the program knows are accepted; importing as the source language is refused with a reason and zero counts; an empty source text can be translated") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    QVariantMap mBtn = uiDefaultProps(QStringLiteral("button"));
+    mBtn.insert(QStringLiteral("label"), QString());   // 20261019 ZJH 标题空（按绑定起名）
+    doc.vecViews[0].vecWidgets << UiWidget{QStringLiteral("button#9"), QStringLiteral("button"), QRect(0, 0, 200, 80), uiNormalizeProps(QStringLiteral("button"), mBtn)};
+    UiEditSession s(doc);
+    CHECK_FALSE(s.setTranslation(QStringLiteral("button#9"), QStringLiteral("label"), QStringLiteral("fr"), QStringLiteral("Démarrer")));   // 20261019 ZJH 程序不认得
+    CHECK_FALSE(s.setViewNameTranslation(QStringLiteral("fr"), QStringLiteral("Principal")));
+    CHECK(s.setTranslation(QStringLiteral("button#9"), QStringLiteral("label"), QStringLiteral("en"), QStringLiteral("Start")));   // 20261019 ZJH 取舍 T1-c
+    int nApplied = -1;
+    int nUnmatched = -1;
+    int nStale = -1;
+    QString strWhy;
+    const QString strXml = uiExportTs(s.doc(), QStringLiteral("en"));
+    CHECK_FALSE(s.importTranslations(strXml, QStringLiteral("zh"), &nApplied, &nUnmatched, &strWhy, &nStale));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(nApplied == 0);
+    CHECK(nUnmatched == 0);
+    CHECK(nStale == 0);
+    strWhy.clear();
+    CHECK_FALSE(s.importTranslations(strXml, QStringLiteral("fr"), &nApplied, &nUnmatched, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    // 20261019 ZJH Q14g 变异 S06：文件没写语言（文件层核不出来）——会话层照样拒源语言
+    QString strNoLang = strXml;
+    strNoLang.replace(QLatin1String(" language=\"en\""), QString());
+    REQUIRE_FALSE(strNoLang.contains(QLatin1String(" language=")));
+    const UiDoc before = s.doc();
+    strWhy.clear();
+    CHECK_FALSE(s.importTranslations(strNoLang, QStringLiteral("zh"), &nApplied, &nUnmatched, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(s.doc() == before);
+}
+
+TEST_CASE("Q14g UiEditSession: importing a ts file is one undo step; files that are not ts are refused and change nothing") {
+    UiDoc doc = UiDoc::factoryDoc(false);
+    QVariantMap mLbl = uiDefaultProps(QStringLiteral("label"));
+    mLbl.insert(QStringLiteral("text"), QStringLiteral("良率"));
+    doc.vecViews[0].vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(0, 0, 200, 40), uiNormalizeProps(QStringLiteral("label"), mLbl)};
+    UiEditSession s(doc);
+    QString strXml = uiExportTs(s.doc(), QStringLiteral("en"));
+    const QString strViewId = s.doc().vecViews.at(0).strId;
+    const QString strNeedle = QStringLiteral("<comment>%1/label#1/text</comment>").arg(strViewId);
+    REQUIRE(strXml.contains(strNeedle));
+    const qsizetype nTr = strXml.indexOf(QLatin1String("<translation"), strXml.indexOf(strNeedle));
+    const qsizetype nEnd = strXml.indexOf(QLatin1String("</translation>"), nTr);
+    strXml.replace(nTr, nEnd - nTr, QStringLiteral("<translation>Yield"));
+    int nApplied = -1;
+    int nUnmatched = -1;
+    QString strWhy;
+    CHECK(s.importTranslations(strXml, QStringLiteral("en"), &nApplied, &nUnmatched, &strWhy));
+    CHECK(nApplied == 1);
+    CHECK(nUnmatched == 0);
+    CHECK(strWhy.isEmpty());
+    CHECK(uiTranslation(s.currentView().find(QStringLiteral("label#1"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield"));
+    CHECK_FALSE(s.importTranslations(strXml, QStringLiteral("en"), &nApplied, &nUnmatched));   // 20261019 ZJH 再导一次：没变、不留空步
+    CHECK(nApplied == 1);
+    CHECK(s.undo());   // 20261019 ZJH 一步撤销
+    CHECK_FALSE(s.currentView().find(QStringLiteral("label#1"))->mapProps.contains(QLatin1String(kUiI18nKey)));
+    const UiDoc before = s.doc();
+    CHECK_FALSE(s.importTranslations(QStringLiteral("not xml"), QStringLiteral("en"), &nApplied, &nUnmatched, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(s.doc() == before);
+    strWhy.clear();
+    CHECK_FALSE(s.importTranslations(strXml, QStringLiteral("zh"), &nApplied, &nUnmatched, &strWhy));   // 20261019 ZJH 源语言：拒
+    CHECK(s.doc() == before);
 }
 
 TEST_CASE("Q14a UiEditSession: views — add switches to it, rename refuses empty and duplicates, the main view stays, run views follow a removed view") {

@@ -1,6 +1,8 @@
 // 20261019 ZJH Q14a：见 UiEditSession.h 头注
 #include "UiEditSession.h"
 #include "UiCatalog.h"   // 20261019 ZJH 种类规格（单例、缺省尺寸、最小尺寸、属性规格、显示名）
+#include "UiI18n.h"      // 20261019 ZJH Q14g：可翻的键、设译文、导入 .ts
+#include "I18n.h"        // 20261019 ZJH Q14g 评审 B-D6：程序认得的语言
 
 #include <QCoreApplication>     // 20261019 ZJH 提示文字的翻译（本类不是 QObject）
 #include <QDir>                 // 20261019 ZJH Q14e：背景图路径统一正斜杠
@@ -500,6 +502,70 @@ bool UiEditSession::setViewBackgroundImage(const QString& strRelPath) {
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
     view().strBgImage = QDir::fromNativeSeparators(strRelPath.trimmed());   // 20261019 ZJH 可写引用在快照之后拿（隐式共享）
     return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// ============================================================================ 翻译（Q14g）
+
+// 20261019 ZJH Q14g 评审 B-D6：译文的语言只认程序认得的非源语言（"fr" 写进去下次读盘才丢、导出导入出不认识的东西）
+static bool isTargetLanguage(const QString& strLang) {
+    return strLang != uiSourceLanguage() && i18n::languageCodes().contains(strLang);   // 20261019 ZJH 认得、且不是源语言
+}
+
+// 20261019 ZJH 设一个控件的译文（见头文件）
+bool UiEditSession::setTranslation(const QString& strId, const QString& strKey, const QString& strLang, const QString& strText) {
+    if (!isTargetLanguage(strLang)) return false;   // 20261019 ZJH 源语言就是属性本身、不认得的语言：拒
+    const int n = currentView().indexOf(strId);   // 20261019 ZJH 只读找下标，快照之后再拿可写引用
+    if (n < 0) return false;   // 20261019 ZJH 不在本视图
+    {
+        const UiWidget& wd = currentView().vecWidgets.at(n);   // 20261019 ZJH 只读（快照之前用完）
+        if (!uiTranslatableKeys(wd.strKind, wd.mapProps).contains(strKey)) return false;   // 20261019 ZJH 此刻不可翻（值清单、没文字的格、认不出的键）
+    }
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子（快照之后才拿可写引用）
+    UiWidget& w = view().vecWidgets[n];   // 20261019 ZJH 控件（可写）
+    w.mapProps = uiWithTranslation(w.mapProps, strLang, strKey, strText);   // 20261019 ZJH 设 / 去掉
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// 20261019 ZJH 设视图名的译文（见头文件）
+bool UiEditSession::setViewNameTranslation(const QString& strLang, const QString& strText) {
+    if (!isTargetLanguage(strLang)) return false;   // 20261019 ZJH 源语言就是名字本身、不认得的语言：拒
+    const QString str = strText.trimmed();   // 20261019 ZJH 去空白
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    UiView& v = view();   // 20261019 ZJH 当前视图（可写）
+    if (str.isEmpty()) v.mapNames.remove(strLang);   // 20261019 ZJH 空 = 去掉
+    else v.mapNames.insert(strLang, str);   // 20261019 ZJH 设
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（没变不留空步）
+}
+
+// 20261019 ZJH 导入 .ts：按字（见头文件；转成 UTF-8 字节走同一条路）
+bool UiEditSession::importTranslations(const QString& strXml, const QString& strLang, int* pnApplied, int* pnUnmatched, QString* pWhy, int* pnStale) {
+    return importTranslations(strXml.toUtf8(), strLang, pnApplied, pnUnmatched, pWhy, pnStale);   // 20261019 ZJH 同一条路
+}
+
+// 20261019 ZJH 导入 .ts：按字节（见头文件）
+bool UiEditSession::importTranslations(const QByteArray& baXml, const QString& strLang, int* pnApplied, int* pnUnmatched, QString* pWhy, int* pnStale) {
+    if (pnApplied) *pnApplied = 0;   // 20261019 ZJH 先清零（拒时计数是 0，评审 B-D6）
+    if (pnUnmatched) *pnUnmatched = 0;   // 20261019 ZJH 同上
+    if (pnStale) *pnStale = 0;   // 20261019 ZJH 同上
+    if (!isTargetLanguage(strLang)) {   // 20261019 ZJH 源语言 / 不认得的语言：拒并说原因
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UiEditSession", "不能导入成「%1」的译文").arg(strLang);   // 20261019 ZJH 说原因
+        return false;   // 20261019 ZJH 不改
+    }
+    int nApplied = 0;   // 20261019 ZJH 写进的条数
+    int nUnmatched = 0;   // 20261019 ZJH 对不上的条数
+    int nStale = 0;   // 20261019 ZJH 源文字变了的条数
+    QString strWhy;   // 20261019 ZJH 读不出的原因
+    UiDoc docNew = uiImportTs(m_doc, baXml, strLang, &nApplied, &nUnmatched, &strWhy, &nStale);   // 20261019 ZJH 纯函数：算出写进译文的文档
+    if (!strWhy.isEmpty()) {   // 20261019 ZJH 读不出 / 别的语言的：拒
+        if (pWhy) *pWhy = strWhy;   // 20261019 ZJH 说原因
+        return false;   // 20261019 ZJH 不改
+    }
+    if (pnApplied) *pnApplied = nApplied;   // 20261019 ZJH 交回条数
+    if (pnUnmatched) *pnUnmatched = nUnmatched;   // 20261019 ZJH 同上
+    if (pnStale) *pnStale = nStale;   // 20261019 ZJH 同上
+    const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
+    m_doc = std::move(docNew);   // 20261019 ZJH 整份换（只多了译文：视图、控件、选中都还在）
+    return finishEdit(before);   // 20261019 ZJH 一步撤销（一条都没写进去：不留空步）
 }
 
 // 20261019 ZJH Q14e：改背景图偏移（见头文件）

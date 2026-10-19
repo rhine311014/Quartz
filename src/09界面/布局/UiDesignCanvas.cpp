@@ -7,6 +7,7 @@
 #include "SystemWidgets.h"   // 20261019 ZJH Q14b：预览用的真控件：执行控制 / 执行状态 / 接管开关
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：预览用的真控件：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：预览用的真控件：对话框按钮 / 选项卡视图
+#include "I18n.h"            // 20261019 ZJH Q14g：语言选择预览的当前项
 #include "DataVizWidgets.h"  // 20261019 ZJH Q14e：预览用的真控件：表格 / 函数图 / 图片框
 #include "InteractWidgets.h"  // 20261019 ZJH Q14f：预览用的真控件：滑动条 / 单选按钮组 / 文本框
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
@@ -176,6 +177,7 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
     // 20261019 ZJH Q14d（设计 R10）：视图选择两种也用运行时同一个类（按钮画成可点；选项卡画页签名 + 空白页）
     if (strKind == QLatin1String("dialogButton")) return new DialogButtonWidget(pParent);   // 20261019 ZJH 对话框按钮
     if (strKind == QLatin1String("tabView")) return new TabViewWidget(pParent);   // 20261019 ZJH 选项卡视图
+    if (strKind == QLatin1String("languageSelect")) return new LanguageSelectWidget(pParent);   // 20261019 ZJH Q14g 语言选择
     // 20261019 ZJH Q14e（设计 R9）：表格 / 函数图 / 图片框也用运行时同一个类（表格显示文字与〈开放项〉、函数图画示意曲线、图片框画图）
     if (strKind == QLatin1String("table")) return new TableWidget(pParent);   // 20261019 ZJH 表格
     if (strKind == QLatin1String("functionPlot")) return new FunctionPlotWidget(pParent);   // 20261019 ZJH 函数图
@@ -190,6 +192,11 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
         UiDialogTarget t;   // 20261019 ZJH 示意状态
         t.bEnabled = true;   // 20261019 ZJH 可点的样子
         pDlg->setTargetState(t);   // 20261019 ZJH 交
+        return;   // 20261019 ZJH 完
+    }
+    if (auto* pLang = dynamic_cast<LanguageSelectWidget*>(p)) {   // 20261019 ZJH Q14g：语言选择——当前项是程序此刻的语言
+        pLang->configure(w.mapProps);   // 20261019 ZJH 字号、颜色
+        pLang->setCurrentLanguage(i18n::current());   // 20261019 ZJH 示意
         return;   // 20261019 ZJH 完
     }
     if (auto* pTab = dynamic_cast<TabViewWidget*>(p)) {   // 20261019 ZJH Q14d：选项卡视图——页签名 + 空白页
@@ -321,10 +328,32 @@ void UiDesignCanvas::recomputeScale() {
     if (!m_pSession) return;   // 20261019 ZJH 没会话：不算
     const QSize szView = m_pSession->currentView().sz;   // 20261019 ZJH 工作区尺寸（设计像素）
     const QSize szArea(std::max(1, width() - 2 * kMarginPx), std::max(1, height() - 2 * kMarginPx));   // 20261019 ZJH 四周留白后的可用区
-    m_dScale = uiFitScale(szView, szArea);   // 20261019 ZJH 等比、不放大
+    // 20261019 ZJH 等比、不放大。Q14g：100% 档位不在这里写死 1——下限已把本部件撑到视图 + 四周留白，算出来恰好是 1、原点恰好在留白处（Q14g 变异 C03 / C04 两处等价删掉）
+    m_dScale = uiFitScale(szView, szArea);
     const int nW = qRound(szView.width() * m_dScale);   // 20261019 ZJH 缩放后的工作区宽
     const int nH = qRound(szView.height() * m_dScale);   // 20261019 ZJH 缩放后的工作区高
     m_ptOrigin = QPoint((width() - nW) / 2, (height() - nH) / 2);   // 20261019 ZJH 居中
+}
+
+// 20261019 ZJH Q14g：缩放档位（见头文件）
+void UiDesignCanvas::setActualSize(bool bActual) {
+    if (bActual == m_bActualSize) return;   // 20261019 ZJH 没变
+    m_bActualSize = bActual;   // 20261019 ZJH 记下
+    syncMinimumForZoom();   // 20261019 ZJH 撑大 / 收回下限（外面的滚动区跟着出 / 收滚动条）
+    recomputeScale();   // 20261019 ZJH 重算缩放与原点
+    placePreviews();   // 20261019 ZJH 重摆预览与选择层
+    update();   // 20261019 ZJH 重画
+    emit zoomChanged(m_bActualSize);   // 20261019 ZJH 设计页让按钮跟上
+}
+
+// 20261019 ZJH Q14g：按档位设下限（见头文件）
+void UiDesignCanvas::syncMinimumForZoom() {
+    if (m_bActualSize && m_pSession) {   // 20261019 ZJH 100%：工作区 + 四周留白
+        const QSize szView = m_pSession->currentView().sz;   // 20261019 ZJH 工作区尺寸
+        setMinimumSize(szView.width() + 2 * kMarginPx, szView.height() + 2 * kMarginPx);   // 20261019 ZJH 撑大
+    } else {
+        setMinimumSize(160, 120);   // 20261019 ZJH 同构造：很小的下限，不往上顶窗口
+    }
 }
 
 // 20261019 ZJH 设计矩形 → 本部件像素（见头文件）
@@ -361,6 +390,7 @@ QRect UiDesignCanvas::workspaceRect() const {
 // 20261019 ZJH 会话变了：对齐预览（见头文件）
 void UiDesignCanvas::syncFromSession() {
     if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
+    syncMinimumForZoom();   // 20261019 ZJH Q14g：100% 时工作区尺寸 / 视图换了，下限跟着换
     recomputeScale();   // 20261019 ZJH 先重算缩放（工作区尺寸可能改了）
     const UiView& v = m_pSession->currentView();   // 20261019 ZJH 当前视图
     QSet<QString> setIds;   // 20261019 ZJH 当前视图里的编号
@@ -488,7 +518,7 @@ bool UiDesignCanvas::event(QEvent* pEvent) {
         const bool bMine = nKey == Qt::Key_Left || nKey == Qt::Key_Right || nKey == Qt::Key_Up || nKey == Qt::Key_Down   // 20261019 ZJH 方向键
                         || nKey == Qt::Key_Delete || nKey == Qt::Key_Backspace || nKey == Qt::Key_Escape   // 20261019 ZJH Del / 退格 / Esc
                         || (bCtrl && (nKey == Qt::Key_Z || nKey == Qt::Key_Y || nKey == Qt::Key_X || nKey == Qt::Key_C   // 20261019 ZJH Ctrl + Z / Y / X / C
-                                      || nKey == Qt::Key_V || nKey == Qt::Key_A));   // 20261019 ZJH Ctrl + V / A
+                                      || nKey == Qt::Key_V || nKey == Qt::Key_A || nKey == Qt::Key_0));   // 20261019 ZJH Ctrl + V / A；Q14g：Ctrl+0 切缩放档位
         if (bMine) {   // 20261019 ZJH 是本部件要处理的键
             pEvent->accept();   // 20261019 ZJH 接住：当普通按键送来（不触发窗口快捷键）
             return true;   // 20261019 ZJH 处理了
@@ -522,6 +552,7 @@ bool UiDesignCanvas::handleKey(QKeyEvent* pEvent) {
         return true;   // 20261019 ZJH 处理了
     }
     if (!bCtrl) return false;   // 20261019 ZJH 下面全是 Ctrl 组合
+    if (nKey == Qt::Key_0) { setActualSize(!m_bActualSize); return true; }   // 20261019 ZJH Q14g（R8）：适应窗口 ⇄ 100%
     if (nKey == Qt::Key_Z && !bShift) { emitEdited(m_pSession->undo()); return true; }                          // 20261019 ZJH 撤销
     if (nKey == Qt::Key_Y || (nKey == Qt::Key_Z && bShift)) { emitEdited(m_pSession->redo()); return true; }    // 20261019 ZJH 重做
     if (nKey == Qt::Key_X) { emitEdited(m_pSession->cutSelected(&strWhy), strWhy); return true; }               // 20261019 ZJH 剪切

@@ -42,7 +42,8 @@ public:
     // 20261019 ZJH Q14e：只给用例——「选图…」不弹文件框，改调它拿源文件路径（空函数 = 恢复弹框）
     static void setImagePickerForTests(std::function<QString(QWidget*)> fn);
 
-    // 20261019 ZJH 用例：按键拿编辑器。键："geom:x/y/w/h/z"、"prop:<属性键>"、"view:name/w/h/bg"、"run:operator/engineer/admin"
+    // 20261019 ZJH 用例：按键拿编辑器。键："geom:x/y/w/h/z"、"prop:<属性键>"、"view:name/w/h/bg"、"run:operator/engineer/admin"；
+    // Q14g："tr:<语言>:<文字类属性键>"（控件译文；单元格的在单元格编辑器的 cellTr:<语言> 框里）、"viewtr:<语言>"（视图名译文）
     QWidget* editorFor(const QString& strKey) const { return m_mapEditors.value(strKey, nullptr); }
     QTreeWidget* tree() const { return m_pTree; }   // 20261019 ZJH 属性表（用例看）
     void rebuildNow();   // 20261019 ZJH 用例与设计页：立刻重建（不等那一拍）
@@ -70,7 +71,10 @@ private:
     QWidget* makeRealEditor(const QString& strKey, const UiPropSpec& spec);
     // 20261019 ZJH Q14e：图片编辑器（文件名 +「选图…」拷进方案资产目录 +「×」去掉）；键 prop:<属性> 或 view:bgImage
     QWidget* makeImageEditor(const QString& strKey);
-    // 20261019 ZJH Q14e：表格单元格编辑器（行 × 列的小表 + 选中格的「文字」「开放项」）
+    QWidget* makeTrEditor(const QString& strKey);   // 20261019 ZJH Q14g：译文编辑器（tr:<语言>:<键> / viewtr:<语言>；占位字 = 源文字）
+    QString trSourceText(const QString& strKey) const;   // 20261019 ZJH Q14g：译文行的源文字
+    QString trRowTitle(const QString& strKind, const QString& strTrKey, const QString& strLang) const;   // 20261019 ZJH Q14g：译文行的名字
+    // 20261019 ZJH Q14e：表格单元格编辑器（行 × 列的小表 + 选中格的「文字」「开放项」；Q14g：再加每种非源语言一行「文字（English）」）
     QWidget* makeCellsEditor(const QString& strKey, const QString& strKind);
     void fillCellsEditor(QWidget* pBox, const QString& strKey, bool bForce);   // 20261019 ZJH Q14e：按此刻的行列与单元格重填（挡着信号；有焦点的编辑框不冲掉）
     void fillViewList(QListWidget* pList, const QStringList& lstSelected);   // 20261019 ZJH Q14d：按选定的（先、勾上）+ 其余（后、不勾）重填

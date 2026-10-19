@@ -42,6 +42,9 @@ public:
 
     // ---- 坐标换算（设计像素 ⇄ 本部件像素）；用例与设计页都用 ----
     double scale() const { return m_dScale; }
+    // 20261019 ZJH Q14g（R8）：缩放档位——假 = 适应窗口（只缩不放）；真 = 100%（设计像素 1:1，本部件按工作区撑大、放不下由外面的滚动区出滚动条）
+    void setActualSize(bool bActual);
+    bool actualSize() const { return m_bActualSize; }
     QRect toScreen(const QRect& rcDesign) const;   // 20261019 ZJH 设计矩形 → 本部件像素（按边映射）
     QPoint toDesign(const QPoint& ptScreen) const;   // 20261019 ZJH 本部件像素 → 设计坐标
     QRect workspaceRect() const;   // 20261019 ZJH 工作区在本部件里的矩形
@@ -57,6 +60,7 @@ signals:
     void selectionChanged();                   // 20261019 ZJH 只改了选中
     void statusMessage(const QString& strText);   // 20261019 ZJH 被拒原因等，设计页放进状态行
     void copied();                                // 20261019 ZJH 复制成了（设计页让「粘贴」可点，评审 A-3）
+    void zoomChanged(bool bActual);               // 20261019 ZJH Q14g：缩放档位换了（Ctrl+0 / setActualSize；设计页让「100%」按钮跟上）
 
 protected:
     bool event(QEvent* pEvent) override;              // 20261019 ZJH 接住快捷键覆盖（方向键 / Del 等先给本部件）
@@ -77,6 +81,7 @@ private:
     enum class Drag { None, Move, Resize, Band };   // 20261019 ZJH 正在做的拖动
 
     void recomputeScale();                 // 20261019 ZJH 按本部件尺寸与工作区尺寸重算缩放与原点
+    void syncMinimumForZoom();             // 20261019 ZJH Q14g：100% 时下限 = 工作区 + 留白（滚动区据此出滚动条）；适应窗口时回到很小的下限
     void placePreviews();                  // 20261019 ZJH 按会话里的设计矩形摆预览部件、按先后叠放
     void applyLiveRects(const QHash<QString, QRect>& mapRects);   // 20261019 ZJH 拖动中：只动预览部件（不进会话）
     bool handleKey(QKeyEvent* pEvent);     // 20261019 ZJH 快捷键与方向键；处理了返回真
@@ -88,6 +93,7 @@ private:
     QString                   m_strBgPath;     // 20261019 ZJH Q14e：读进来的背景图路径（同一个不重读）
     QPixmap                   m_pixBg;         // 20261019 ZJH Q14e：背景图
     double                    m_dScale = 1.0;   // 20261019 ZJH 设计像素 → 本部件像素
+    bool                      m_bActualSize = false;   // 20261019 ZJH Q14g：100% 档位（缺省适应窗口；不存盘）
     QPoint                    m_ptOrigin;       // 20261019 ZJH 工作区左上角在本部件里的位置
     QHash<QString, QWidget*>  m_mapPreviews;    // 20261019 ZJH 编号 → 预览部件
     QHash<QString, QString>   m_mapPreviewKey;  // 20261019 ZJH 编号 → 建它时的种类（种类变了要重建）

@@ -48,6 +48,10 @@
 #include "ExposeBinding.h"      // 20261019 ZJH Q14c：开放项下拉的项
 #include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"        // 20261019 ZJH Q14d 被测：对话框按钮 / 选项卡视图 / 对话框窗口
+#include "UiI18n.h"             // 20261019 ZJH Q14g：译文
+#include "I18n.h"               // 20261019 ZJH Q14g：程序装上的语言
+#include <QScrollArea>          // 20261019 ZJH Q14g：100% 时的滚动区
+#include <QScrollBar>           // 20261019 ZJH Q14g：滚动条
 #include "DataVizWidgets.h"     // 20261019 ZJH Q14e 被测：表格 / 函数图 / 图片框 / 视图背景层
 #include "InteractWidgets.h"    // 20261019 ZJH Q14f 被测：滑动条 / 单选按钮组 / 文本框
 #include <QRadioButton>         // 20261019 ZJH Q14f：单选组的按钮
@@ -101,6 +105,7 @@
 #include <QSpinBox>
 #include <QTabBar>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>   // 20261019 ZJH Q14g 评审：找属性面板的行名
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -756,6 +761,7 @@ int scenarioRunPlace2() {
             else if (k.strKind == QLatin1String("paramCombo")) pOwn.reset(new ParamComboWidget());   // 20261019 ZJH Q14c
             else if (k.strKind == QLatin1String("dialogButton")) pOwn.reset(new DialogButtonWidget());   // 20261019 ZJH Q14d
             else if (k.strKind == QLatin1String("tabView")) pOwn.reset(new TabViewWidget());   // 20261019 ZJH Q14d
+            else if (k.strKind == QLatin1String("languageSelect")) pOwn.reset(new LanguageSelectWidget());   // 20261019 ZJH Q14g
             else if (k.strKind == QLatin1String("table")) pOwn.reset(new TableWidget());   // 20261019 ZJH Q14e
             else if (k.strKind == QLatin1String("functionPlot")) pOwn.reset(new FunctionPlotWidget());   // 20261019 ZJH Q14e
             else if (k.strKind == QLatin1String("pictureBox")) pOwn.reset(new PictureBoxWidget());   // 20261019 ZJH Q14e
@@ -2536,6 +2542,414 @@ int scenarioInteract() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261019 ZJH Q14g：三个视图——view1「主画面」（译名 Main）：标签（译文 Yield）、对话框按钮（开 view2，译文 Params）、语言选择、选项卡（view2 + view3）；
+// view2「参数」（译名 Parameters）里一个标签「阈值」（没译文）；view3「明细」（没译名）
+UiDoc i18nDoc() {
+    UiDoc doc;
+    doc.vecViews.clear();
+    UiView v1;
+    v1.strId = QStringLiteral("view1");
+    v1.strName = QStringLiteral("主画面");
+    v1.mapNames.insert(QStringLiteral("en"), QStringLiteral("Main"));
+    QVariantMap mLbl = uiDefaultProps(QStringLiteral("label"));
+    mLbl.insert(QStringLiteral("text"), QStringLiteral("良率"));
+    mLbl = uiWithTranslation(mLbl, QStringLiteral("en"), QStringLiteral("text"), QStringLiteral("Yield"));
+    QVariantMap mBtn = uiDefaultProps(QStringLiteral("dialogButton"));
+    mBtn.insert(QStringLiteral("text"), QStringLiteral("参数"));
+    mBtn.insert(QStringLiteral("target"), QStringLiteral("view2"));
+    mBtn = uiWithTranslation(mBtn, QStringLiteral("en"), QStringLiteral("text"), QStringLiteral("Params"));
+    QVariantMap mTab = uiDefaultProps(QStringLiteral("tabView"));
+    mTab.insert(QStringLiteral("views"), QStringList{QStringLiteral("view2"), QStringLiteral("view3")});
+    QVariantMap mLang = uiDefaultProps(QStringLiteral("languageSelect"));
+    mLang.insert(QStringLiteral("fontPt"), 20);   // 20261019 ZJH 评审 B-G9：字号
+    // 20261019 ZJH 评审 B-G1：表格固定文字、函数图标题、按钮标题也换
+    QVariantMap mTbl = uiDefaultProps(QStringLiteral("table"));
+    mTbl.insert(QStringLiteral("rows"), 1);
+    mTbl.insert(QStringLiteral("cols"), 2);
+    mTbl.insert(QStringLiteral("cells"), QVariantList{QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("长度")}}});
+    mTbl = uiWithTranslation(uiNormalizeProps(QStringLiteral("table"), mTbl), QStringLiteral("en"), QStringLiteral("cells:0,0"), QStringLiteral("Length"));
+    QVariantMap mPlot = uiDefaultProps(QStringLiteral("functionPlot"));
+    mPlot.insert(QStringLiteral("title"), QStringLiteral("曲线"));
+    mPlot = uiWithTranslation(mPlot, QStringLiteral("en"), QStringLiteral("title"), QStringLiteral("Curve"));
+    QVariantMap mPush = uiDefaultProps(QStringLiteral("button"));
+    mPush.insert(QStringLiteral("action"), QStringLiteral("ackAlarms"));
+    mPush.insert(QStringLiteral("label"), QStringLiteral("复位报警"));
+    mPush = uiWithTranslation(mPush, QStringLiteral("en"), QStringLiteral("label"), QStringLiteral("Reset alarms"));
+    v1.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(20, 20, 300, 40), uiNormalizeProps(QStringLiteral("label"), mLbl)}
+                  << UiWidget{QStringLiteral("dialogButton#1"), QStringLiteral("dialogButton"), QRect(20, 80, 150, 50), uiNormalizeProps(QStringLiteral("dialogButton"), mBtn)}
+                  << UiWidget{QStringLiteral("languageSelect#1"), QStringLiteral("languageSelect"), QRect(200, 80, 180, 50), uiNormalizeProps(QStringLiteral("languageSelect"), mLang)}
+                  << UiWidget{QStringLiteral("tabView#1"), QStringLiteral("tabView"), QRect(20, 160, 600, 400), uiNormalizeProps(QStringLiteral("tabView"), mTab)}
+                  << UiWidget{QStringLiteral("table#1"), QStringLiteral("table"), QRect(650, 20, 300, 60), uiNormalizeProps(QStringLiteral("table"), mTbl)}
+                  << UiWidget{QStringLiteral("functionPlot#1"), QStringLiteral("functionPlot"), QRect(650, 100, 400, 200), uiNormalizeProps(QStringLiteral("functionPlot"), mPlot)}
+                  << UiWidget{QStringLiteral("button#1"), QStringLiteral("button"), QRect(650, 320, 200, 80), uiNormalizeProps(QStringLiteral("button"), mPush)};
+    UiView v2;
+    v2.strId = QStringLiteral("view2");
+    v2.strName = QStringLiteral("参数");
+    v2.sz = QSize(400, 300);
+    v2.mapNames.insert(QStringLiteral("en"), QStringLiteral("Parameters"));
+    QVariantMap mLbl2 = uiDefaultProps(QStringLiteral("label"));
+    mLbl2.insert(QStringLiteral("text"), QStringLiteral("阈值"));
+    v2.vecWidgets << UiWidget{QStringLiteral("label#1"), QStringLiteral("label"), QRect(10, 10, 200, 40), uiNormalizeProps(QStringLiteral("label"), mLbl2)};
+    UiView v3;
+    v3.strId = QStringLiteral("view3");
+    v3.strName = QStringLiteral("明细");
+    v3.sz = QSize(400, 300);
+    doc.vecViews << v1 << v2 << v3;
+    for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) doc.setRunView(r, QStringLiteral("view1"));
+    return doc;
+}
+
+// 20261019 ZJH 场景 i18n（Q14g）
+int scenarioI18n(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    QWidget* pHost = pWin->panelHost();
+    auto pMem = std::make_shared<ExposeMemSink>();   // 20261019 ZJH 收审计（接收槽只能在日志没跑时挂：停了重起，照旧写临时根）
+    quartz::foundation::Logger::instance().resetForTests();
+    quartz::foundation::Logger::instance().addSink(pMem);
+    quartz::foundation::LoggerConfig logCfg;
+    logCfg.strDir = strRoot + QStringLiteral("/logs");
+    expect(quartz::foundation::Logger::instance().start(logCfg), "logger restarted with the memory sink");
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);   // 20261019 ZJH 操作员：语言选择不要能力
+    quartz::foundation::Audit::setUser(QStringLiteral("op"));
+    pWin->setUiDoc(i18nDoc());
+    pump(300);
+    const auto mainLabel = [pHost]() -> LabelWidget* {   // 20261019 ZJH 主窗口里那个标签（选项卡页里的不算）
+        const auto lst = pHost->findChildren<LabelWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        return lst.isEmpty() ? nullptr : lst.first();
+    };
+    const auto langSelect = [pHost]() { return pHost->findChild<LanguageSelectWidget*>(QString(), Qt::FindDirectChildrenOnly); };
+    const auto tabs = [pHost]() { return pHost->findChild<TabViewWidget*>(QString(), Qt::FindDirectChildrenOnly); };
+    const auto choose = [&](const char* szCode) {   // 20261019 ZJH 用户在下拉里选一种语言（activated：同真点选；排队到运行画面）
+        LanguageSelectWidget* p = langSelect();
+        if (!p) return false;
+        const int n = p->comboBox()->findData(QString::fromLatin1(szCode));
+        if (n < 0) return false;
+        p->comboBox()->setCurrentIndex(n);
+        emit p->comboBox()->activated(n);
+        pump(300);
+        return true;
+    };
+
+    // ---- ① 起步：用户文字语言 = 程序装上的（中文），源文字 ----
+    expect(pWin->uiLanguage() == quartz::ui::i18n::current() && pWin->uiLanguage() == QStringLiteral("zh"), "the user text language starts as the installed language", pWin->uiLanguage());
+    expect(mainLabel() && mainLabel()->text() == QStringLiteral("良率"), "the label shows its source text", mainLabel() ? mainLabel()->text() : QString());
+    expect(tabs() && tabs()->tabBar()->tabText(0) == QStringLiteral("参数"), "tab names are the view names");
+    expect(langSelect() && langSelect()->currentLanguage() == QStringLiteral("zh"), "the language select shows the current language");
+    if (!langSelect() || !tabs()) return 1;
+    const int nEn = langSelect()->comboBox()->findData(QStringLiteral("en"));
+    expect(nEn >= 0 && langSelect()->comboBox()->itemText(nEn) == QStringLiteral("English (en)"), "items read native name and code",
+           nEn >= 0 ? langSelect()->comboBox()->itemText(nEn) : QString());
+    {   // 20261019 ZJH 评审 B-G9：不抢焦点、没焦点不吃滚轮（滚过去一下就换语言、整个画面重建）、字号按属性
+        QComboBox* pCombo = langSelect()->comboBox();
+        expect(pCombo->focusPolicy() == Qt::NoFocus && pCombo->font().pointSize() == 20, "the language select takes no focus and uses its font size", QString::number(pCombo->font().pointSize()));
+        QWheelEvent wheel(QPointF(10, 10), pCombo->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pCombo, &wheel);
+        pump(100);
+        expect(pCombo->currentIndex() == pCombo->findData(QStringLiteral("zh")) && pWin->uiLanguage() == QStringLiteral("zh"), "the wheel does not switch the language");
+    }
+    {   // 20261019 ZJH 评审 A-I2 / B-G12：系统设置里已改成 en（重启才生效），操作员选回中文——设置写回 zh、记审计，界面文字本来就是中文：不重建
+        AppSettings::setLanguage(QStringLiteral("en"));
+        QPointer<LabelWidget> pL0 = mainLabel();
+        expect(choose("zh"), "chose Chinese while the setting says English");
+        expect(AppSettings::language() == QStringLiteral("zh"), "the setting is written back to zh", AppSettings::language());
+        expect(pMem->count(QStringLiteral("界面/语言选择")) == 1, "and audited", QString::number(pMem->count(QStringLiteral("界面/语言选择"))));
+        expect(!pL0.isNull() && mainLabel() == pL0.data(), "without rebuilding the screen");
+    }
+
+    // ---- ② 选 English：标签 / 按钮 / 页签 / 对话框标题换英文（没译的照源文字）、写设置、记审计、底栏说程序文字重启后换 ----
+    expect(choose("en"), "chose English");
+    expect(pWin->uiLanguage() == QStringLiteral("en"), "choosing English switches the user text language", pWin->uiLanguage());
+    expect(AppSettings::language() == QStringLiteral("en"), "and writes the same setting as the settings dialog", AppSettings::language());
+    expect(pMem->count(QStringLiteral("界面/语言选择")) == 2, "the switch is audited once", QString::number(pMem->count(QStringLiteral("界面/语言选择"))));
+    {   // 20261019 ZJH 评审 B-G4：审计说从哪种换到哪种（中文 → English）
+        quartz::foundation::Logger::instance().flush();
+        QMutexLocker l(&pMem->mutex);
+        QString strLine;   // 20261019 ZJH 最后一条语言选择的审计
+        for (const QString& s : pMem->lines) if (s.contains(QStringLiteral("界面/语言选择"))) strLine = s;
+        const qsizetype nZh = strLine.indexOf(QStringLiteral("中文"));
+        const qsizetype nEnPos = strLine.indexOf(QStringLiteral("English"));
+        expect(nZh >= 0 && nEnPos > nZh, "the audit says from Chinese to English", strLine);
+    }
+    expect(mainLabel() && mainLabel()->text() == QStringLiteral("Yield"), "the label shows its English translation", mainLabel() ? mainLabel()->text() : QString());
+    {   // 20261019 ZJH 评审 B-G1：表格固定文字、函数图标题、按钮标题
+        auto* pTbl = pHost->findChild<TableWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* pPlot = pHost->findChild<FunctionPlotWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* pPush = pHost->findChild<ButtonPanel*>(QString(), Qt::FindDirectChildrenOnly);
+        expect(pTbl && pTbl->shownAt(0, 0).strText == QStringLiteral("Length"), "a table cell shows its translation", pTbl ? pTbl->shownAt(0, 0).strText : QString());
+        expect(pPlot && pPlot->title() == QStringLiteral("Curve"), "a plot title shows its translation", pPlot ? pPlot->title() : QString());
+        expect(pPush && pPush->text() == QStringLiteral("Reset alarms"), "a button label shows its translation", pPush ? pPush->text() : QString());
+    }
+    expect(tabs() && tabs()->tabBar()->tabText(0) == QStringLiteral("Parameters") && tabs()->tabBar()->tabText(1) == QStringLiteral("明细"),
+           "tab names use translated view names; untranslated ones keep the source", tabs() ? tabs()->tabBar()->tabText(0) + QStringLiteral(" / ") + tabs()->tabBar()->tabText(1) : QString());
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("下次启动")), "the footer says program text changes after a restart", pFooter ? pFooter->hintText() : QString());
+    expect(langSelect() && langSelect()->currentLanguage() == QStringLiteral("en"), "the rebuilt select shows English");
+    DialogButtonWidget* pBtn = dialogButtonIn(pHost, "Params");
+    expect(pBtn != nullptr, "the dialog button shows its English text");
+    expect(pBtn && pBtn->button()->toolTip().contains(QStringLiteral("Parameters")), "and its tip names the translated view (review A-M2)", pBtn ? pBtn->button()->toolTip() : QString());
+    if (pBtn) pBtn->button()->click();
+    pump(250);
+    QPointer<ViewDialog> pDlg = openDialog("Parameters");
+    expect(!pDlg.isNull(), "the dialog title is the translated view name");
+
+    // ---- ③ 再选同一种：不重建（标签还是那一个、对话框开着）、不记审计 ----
+    QPointer<LabelWidget> pLblBefore = mainLabel();
+    expect(choose("en"), "chose English again");
+    expect(!pLblBefore.isNull() && mainLabel() == pLblBefore.data(), "choosing the same language does not rebuild");
+    expect(!pDlg.isNull() && pDlg->isVisible(), "and the dialog stays open");
+    expect(pMem->count(QStringLiteral("界面/语言选择")) == 2, "and nothing more is audited", QString::number(pMem->count(QStringLiteral("界面/语言选择"))));
+    {   // 20261019 ZJH 评审 B-G4（R7）：换文档、换角色——界面文字语言不变
+        pWin->setUiDoc(i18nDoc());
+        pump(300);
+        PermGuard::instance().login(QStringLiteral("eng2"), Role::Engineer);
+        pump(300);
+        expect(pWin->uiLanguage() == QStringLiteral("en") && mainLabel() && mainLabel()->text() == QStringLiteral("Yield"), "a new document or role keeps the screen text language",
+               mainLabel() ? mainLabel()->text() : QString());
+        PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+        pump(300);
+        if (DialogButtonWidget* pB2 = dialogButtonIn(pHost, "Params")) pB2->button()->click();   // 20261019 ZJH 换文档时对话框已关：再开一次（④ 核换语言关掉它）
+        pump(250);
+        pDlg = openDialog("Parameters");
+        expect(!pDlg.isNull(), "the dialog opens again after the document change");
+    }
+
+    // ---- ④ 切回中文：文字回来、设置回 zh、对话框关掉（整批重建，取舍 T3-a）、底栏不说重启 ----
+    pWin->setUiLanguage(QStringLiteral("fr"));   // 20261019 ZJH 评审 B-G4：认不出的代码回落缺省（中文）
+    pump(300);
+    expect(pWin->uiLanguage() == QStringLiteral("zh"), "an unknown code falls back to Chinese", pWin->uiLanguage());
+    expect(mainLabel() && mainLabel()->text() == QStringLiteral("良率"), "back to the source text", mainLabel() ? mainLabel()->text() : QString());
+    expect(tabs() && tabs()->tabBar()->tabText(0) == QStringLiteral("参数"), "and the source tab names");
+    expect(AppSettings::language() == QStringLiteral("zh"), "the setting is back to zh", AppSettings::language());
+    expect(pDlg.isNull() || !pDlg->isVisible(), "switching closes open dialogs (ruling T3-a)");
+    expect(pFooter && !pFooter->hintText().contains(QStringLiteral("下次启动")), "switching back to the installed language does not ask for a restart", pFooter ? pFooter->hintText() : QString());
+
+    // ---- ⑤ 设计页：翻译组改控件译文与视图名译文、导出 / 导入、100% 档位 ----
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261019 ZJH 调机态
+    pump(300);
+    auto* pLog = new SaveLog();
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(300);
+    UiDesignerPage* pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen(), "designer opened");
+    if (!pPage || !pPage->isOpen()) return 1;
+    UiEditSession* pSession = pPage->session();
+    UiPropertyPanel* pProps = pPage->properties();
+    pSession->selectOnly({QStringLiteral("label#1")});
+    pProps->syncFromSession();
+    pump(100);
+    auto* pTrEdit = qobject_cast<QLineEdit*>(pProps->editorFor(QStringLiteral("tr:en:text")));
+    expect(pTrEdit && pTrEdit->text() == QStringLiteral("Yield") && pTrEdit->placeholderText() == QStringLiteral("良率"), "the translation row shows the translation with the source as placeholder",
+           pTrEdit ? pTrEdit->text() + QStringLiteral(" / ") + pTrEdit->placeholderText() : QString());
+    if (pTrEdit) {
+        pTrEdit->setFocus();
+        pTrEdit->setText(QStringLiteral("Yield rate"));
+        emit pTrEdit->editingFinished();
+    }
+    pump(100);
+    expect(uiTranslation(pSession->currentView().find(QStringLiteral("label#1"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield rate"),
+           "editing the translation row writes the translation");
+    expect(pProps->editorFor(QStringLiteral("tr:en:color")) == nullptr, "colors have no translation row");
+    pSession->setProp(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("合格率"));   // 20261019 ZJH 评审 B-G8：源文字改了占位字跟着换
+    pProps->syncFromSession();
+    pump(50);
+    pTrEdit = qobject_cast<QLineEdit*>(pProps->editorFor(QStringLiteral("tr:en:text")));
+    expect(pTrEdit && pTrEdit->placeholderText() == QStringLiteral("合格率"), "the placeholder follows the source text", pTrEdit ? pTrEdit->placeholderText() : QString());
+    {   // 20261019 ZJH 评审 B-G8：函数图五行文字属性各一行译文、行名「标题（English）」、没有源语言那一行
+        pSession->selectOnly({QStringLiteral("functionPlot#1")});
+        pProps->syncFromSession();
+        pump(100);
+        int nRows = 0;
+        for (const char* sz : {"title", "xLabel", "yLabel", "lowerLabel", "upperLabel"}) nRows += pProps->editorFor(QStringLiteral("tr:en:") + QLatin1String(sz)) ? 1 : 0;
+        expect(nRows == 5 && pProps->editorFor(QStringLiteral("tr:zh:title")) == nullptr, "a plot has five translation rows and none for the source language", QString::number(nRows));
+        bool bTitleRow = false;
+        auto* pTree = pProps->findChild<QTreeWidget*>();
+        for (QTreeWidgetItemIterator it(pTree); *it; ++it) bTitleRow = bTitleRow || (*it)->text(0) == QStringLiteral("标题（English）");
+        expect(bTitleRow, "the row is named after the property and the language");
+        pSession->selectOnly({QStringLiteral("label#1")});
+        pProps->syncFromSession();
+        pump(100);
+    }
+    pSession->clearSelection();
+    pProps->syncFromSession();
+    pump(100);
+    auto* pNameTr = qobject_cast<QLineEdit*>(pProps->editorFor(QStringLiteral("viewtr:en")));
+    expect(pNameTr && pNameTr->text() == QStringLiteral("Main") && pNameTr->placeholderText() == QStringLiteral("主画面"), "the view properties have a translated name row");
+    if (pNameTr) {
+        pNameTr->setFocus();
+        pNameTr->setText(QStringLiteral("Home"));
+        emit pNameTr->editingFinished();
+    }
+    pump(100);
+    expect(pSession->currentView().mapNames.value(QStringLiteral("en")) == QStringLiteral("Home"), "editing it writes the view name translation");
+    pWin->activateWindow();   // 20261019 ZJH 评审 B-G10：下面要焦点——打了不交的字，导出时先交
+    pump(50);
+    pNameTr = qobject_cast<QLineEdit*>(pProps->editorFor(QStringLiteral("viewtr:en")));
+    if (pNameTr) {
+        pNameTr->setFocus();
+        pump(30);
+        pNameTr->setText(QStringLiteral("Home page"));   // 20261019 ZJH 打了、没回车
+    }
+    {   // 20261019 ZJH 表格单元格的译文在单元格编辑器下面一行（跟着选中的格子；没写文字的格灰；翻译组里不列单元格）
+        UiDoc dT = i18nDoc();
+        QVariantMap mT = uiDefaultProps(QStringLiteral("table"));
+        mT.insert(QStringLiteral("rows"), 2);
+        mT.insert(QStringLiteral("cols"), 2);
+        mT.insert(QStringLiteral("cells"), QVariantList{QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("长度")}},
+                                                       QVariantMap{{QStringLiteral("r"), 1}, {QStringLiteral("c"), 0}, {QStringLiteral("text"), QStringLiteral("宽度")}},   // 20261019 ZJH 评审 B-G5：不在对角线上
+                                                       QVariantMap{{QStringLiteral("r"), 0}, {QStringLiteral("c"), 1}, {QStringLiteral("text"), QStringLiteral("高度")}, {QStringLiteral("expose"), QStringLiteral("计数")}}});   // 20261019 ZJH 评审 B-D1
+        dT.vecViews[0].vecWidgets.removeIf([](const UiWidget& x) { return x.strId == QLatin1String("table#1"); });   // 20261019 ZJH 文档里已有一张：换成这一张
+        dT.vecViews[0].vecWidgets << UiWidget{QStringLiteral("table#1"), QStringLiteral("table"), QRect(650, 20, 360, 100), uiNormalizeProps(QStringLiteral("table"), mT)};
+        auto* pSessT = new UiEditSession(dT);   // 20261019 ZJH 不释放（面板一直拿着它）
+        auto* pPropsT = new UiPropertyPanel;   // 20261019 ZJH 顶层（不释放、不 show）
+        pPropsT->setSession(pSessT);
+        pSessT->selectOnly({QStringLiteral("table#1")});
+        pPropsT->syncFromSession();
+        pump(50);
+        QWidget* pCells = pPropsT->editorFor(QStringLiteral("prop:cells"));
+        auto* pGridC = pCells ? pCells->findChild<QTableWidget*>(QStringLiteral("cellsGrid")) : nullptr;
+        auto* pTrC = pCells ? pCells->findChild<QLineEdit*>(QStringLiteral("cellTr:en")) : nullptr;
+        expect(pGridC && pTrC, "the cells editor has a translation row");
+        if (pGridC && pTrC) {
+            pGridC->setCurrentCell(0, 0);
+            pump(30);
+            expect(pTrC->isEnabled() && pTrC->placeholderText() == QStringLiteral("长度"), "the row shows the cell text as placeholder", pTrC->placeholderText());
+            pTrC->setText(QStringLiteral("Length"));
+            emit pTrC->editingFinished();
+            pump(50);
+            expect(uiTranslation(pSessT->currentView().find(QStringLiteral("table#1"))->mapProps, QStringLiteral("en"), QStringLiteral("cells:0,0")) == QStringLiteral("Length"),
+                   "editing it writes the cell translation");
+            pGridC->setCurrentCell(1, 1);
+            pump(30);
+            expect(!pTrC->isEnabled() && pTrC->text().isEmpty(), "a cell without text has nothing to translate");
+            pGridC->setCurrentCell(0, 0);
+            pump(30);
+            expect(pTrC->text() == QStringLiteral("Length"), "going back shows its translation", pTrC->text());
+            pGridC->setCurrentCell(1, 0);   // 20261019 ZJH 评审 B-G5：（1,0）——行列写反就落到（0,1）
+            pump(30);
+            expect(pTrC->isEnabled() && pTrC->placeholderText() == QStringLiteral("宽度"), "row 1 column 0 is that cell", pTrC->placeholderText());
+            pTrC->setText(QStringLiteral("Width"));
+            emit pTrC->editingFinished();
+            pump(50);
+            expect(uiTranslation(pSessT->currentView().find(QStringLiteral("table#1"))->mapProps, QStringLiteral("en"), QStringLiteral("cells:1,0")) == QStringLiteral("Width"),
+                   "and its translation goes to that cell");
+            pSessT->setTranslation(QStringLiteral("table#1"), QStringLiteral("cells:1,0"), QStringLiteral("en"), QStringLiteral("Width2"));   // 20261019 ZJH 别处改了（撤销 / 导入）
+            pPropsT->syncFromSession();   // 20261019 ZJH 不强制的刷新
+            pump(30);
+            expect(pTrC->text() == QStringLiteral("Width2"), "a refresh shows a translation changed elsewhere", pTrC->text());
+            pGridC->setCurrentCell(0, 1);   // 20261019 ZJH 评审 B-D1：连了开放项的格（运行时显示值）——不可翻
+            pump(30);
+            expect(!pTrC->isEnabled(), "a cell bound to an expose has nothing to translate");
+        }
+        expect(pPropsT->editorFor(QStringLiteral("tr:en:cells:0,0")) == nullptr, "cells are not listed in the translation group");
+    }
+    // 20261019 ZJH 导出：钩子给路径，写出来的是 .ts、带刚改的译文
+    const QString strTs = strRoot + QStringLiteral("/Frontend@_en.ts");
+    QString strSuggested;   // 20261019 ZJH 页面建议的文件名
+    UiDesignerPage::setTsFilePickerForTests([&strSuggested, strTs](QWidget*, bool, const QString& strSug) { strSuggested = strSug; return strTs; });
+    if (QToolButton* pExp = toolButton(pPage, QStringLiteral("导出翻译…"))) pExp->click();
+    pump(100);
+    QFile fTs(strTs);
+    expect(fTs.open(QIODevice::ReadOnly), "the ts file is written", pPage->statusText());
+    const QString strXml = QString::fromUtf8(fTs.readAll());
+    fTs.close();
+    expect(strSuggested.endsWith(QStringLiteral("Frontend@_en.ts")), "the suggested name follows MERLIC", strSuggested);
+    expect(strXml.contains(QStringLiteral("<translation>Yield rate</translation>")) && strXml.contains(QStringLiteral("<translation>Home page</translation>")),
+           "the export carries the translations, including one typed but not yet entered", strXml.left(400));
+    // 20261019 ZJH 导入：改一条译文再读回，一步撤销
+    QString strXml2 = strXml;
+    strXml2.replace(QStringLiteral("<translation>Yield rate</translation>"), QStringLiteral("<translation>Pass rate</translation>"));
+    expect(fTs.open(QIODevice::WriteOnly | QIODevice::Truncate) && fTs.write(strXml2.toUtf8()) > 0, "rewrote the ts file");
+    fTs.close();
+    pSession->selectOnly({QStringLiteral("label#1")});   // 20261019 ZJH Q14g 变异 C13：先选中标签（导入后看面板自己跟上）
+    pProps->syncFromSession();
+    pump(800);   // 20261019 ZJH 导出时交值排的存盘先落地（别让它冒充导入的那一次）
+    const int nSavedBefore = pPage->savedChangeCount();   // 20261019 ZJH 导入前存到第几次
+    if (QToolButton* pImp = toolButton(pPage, QStringLiteral("导入翻译…"))) pImp->click();
+    pump(100);
+    expect(uiTranslation(pSession->currentView().find(QStringLiteral("label#1"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Pass rate"),
+           "importing writes the translations back", pPage->statusText());
+    expect(pPage->statusText().contains(QStringLiteral("导入")), "the status line counts the import", pPage->statusText());
+    {   // 20261019 ZJH 评审 B-G10：导入后属性面板自己跟上（不手动刷）、排一次存盘
+        pump(800);   // 20261019 ZJH 停手 0.5 s 存
+        auto* pTrNow = qobject_cast<QLineEdit*>(pProps->editorFor(QStringLiteral("tr:en:text")));
+        expect(pTrNow && pTrNow->text() == QStringLiteral("Pass rate"), "the translation row shows the imported text", pTrNow ? pTrNow->text() : QString());
+        expect(pPage->savedChangeCount() > nSavedBefore, "the import is saved", QString::number(pPage->savedChangeCount()));
+    }
+    pPage->undo();
+    pump(50);
+    {   // 20261019 ZJH 评审 A-I1：导出之后改了标签的字——再导入这一条不套、状态行说原文改过
+        pSession->setProp(QStringLiteral("label#1"), QStringLiteral("text"), QStringLiteral("不良数"));
+        pump(50);
+        if (QToolButton* pImp = toolButton(pPage, QStringLiteral("导入翻译…"))) pImp->click();
+        pump(100);
+        expect(uiTranslation(pSession->currentView().find(QStringLiteral("label#1"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield rate"),
+               "a stale translation is not applied");
+        expect(pPage->statusText().contains(QStringLiteral("改过")), "the status line says the source changed", pPage->statusText());
+        pPage->undo();   // 20261019 ZJH 撤销改字（这次导入没写进东西：没有撤销步）
+        pump(50);
+    }
+    expect(uiTranslation(pSession->currentView().find(QStringLiteral("label#1"))->mapProps, QStringLiteral("en"), QStringLiteral("text")) == QStringLiteral("Yield rate"),
+           "the import is one undo step");
+    // 20261019 ZJH 不是 .ts：拒并说原因、文档不动
+    expect(fTs.open(QIODevice::WriteOnly | QIODevice::Truncate) && fTs.write("<html/>") > 0, "wrote a non-ts file");
+    fTs.close();
+    const UiDoc docBefore = pSession->doc();
+    if (QToolButton* pImp = toolButton(pPage, QStringLiteral("导入翻译…"))) pImp->click();
+    pump(100);
+    expect(pSession->doc() == docBefore && pPage->statusText().contains(QStringLiteral(".ts")), "a file that is not ts is refused", pPage->statusText());
+    UiDesignerPage::setTsFilePickerForTests({});
+    // 20261019 ZJH 100%：1:1、比窗口大出滚动条、点选位置对；Ctrl+0 回到适应窗口
+    UiDesignCanvas* pCanvas = pPage->canvas();
+    pWin->resize(1000, 700);   // 20261019 ZJH 窗口比工作区（1200 × 800）小
+    pump(200);
+    const double dFit = pCanvas->scale();
+    expect(dFit < 1.0, "fit-to-window shrinks the workspace", QString::number(dFit));
+    QToolButton* pZoom = toolButton(pPage, QStringLiteral("100%"));
+    expect(pZoom && pZoom->isCheckable() && !pZoom->isChecked(), "the toolbar has a 100% toggle");
+    if (pZoom) pZoom->click();
+    pump(200);
+    expect(pCanvas->actualSize() && pCanvas->scale() == 1.0, "100% draws the workspace one to one", QString::number(pCanvas->scale()));
+    expect(pCanvas->width() >= 1200 + 16 && pCanvas->height() >= 800 + 16, "the workspace grows past the window", QStringLiteral("%1x%2").arg(pCanvas->width()).arg(pCanvas->height()));
+    auto* pScroll = qobject_cast<QScrollArea*>(pCanvas->parentWidget() ? pCanvas->parentWidget()->parentWidget() : nullptr);
+    expect(pScroll && pScroll->horizontalScrollBar()->maximum() > 0, "and the scroll area scrolls");
+    pSession->clearSelection();
+    clickAt(pCanvas, QPoint(30, 30));   // 20261019 ZJH 标签里的一点（设计坐标）
+    pump(50);
+    expect(pSession->selection() == QStringList{QStringLiteral("label#1")}, "clicking at 100% picks the widget under the point", pSession->selection().join(QLatin1Char(',')));
+    pCanvas->setFocus();
+    sendKey(pCanvas, Qt::Key_0, Qt::ControlModifier);
+    pump(200);
+    expect(!pCanvas->actualSize() && pCanvas->scale() < 1.0 && pZoom && !pZoom->isChecked(), "Ctrl+0 goes back to fit and the toggle follows", QString::number(pCanvas->scale()));
+    sendKey(pCanvas, Qt::Key_0, Qt::ControlModifier);
+    pump(200);
+    expect(pCanvas->actualSize() && pZoom && pZoom->isChecked(), "Ctrl+0 again goes to 100%");
+    pSession->setViewSize(QSize(1500, 800));   // 20261019 ZJH 评审 B-G3：100% 下改工作区尺寸——下限跟着撑
+    pCanvas->syncFromSession();
+    pump(100);
+    expect(pCanvas->width() >= 1500 + 16, "at 100% the workspace follows a new view width", QString::number(pCanvas->width()));
+    auto* pPrevLang = qobject_cast<LanguageSelectWidget*>(pCanvas->previewOf(QStringLiteral("languageSelect#1")));   // 20261019 ZJH 评审 B-G9：预览是语言选择本身
+    expect(pPrevLang && pPrevLang->currentLanguage() == quartz::ui::i18n::current(), "the designer previews the language select with the installed language");
+    pWin->closeUiDesigner();   // 20261019 ZJH 评审 A-M1 / B-G3：关页再开——回到适应窗口
+    pump(200);
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(300);
+    expect(pPage->canvas() && !pPage->canvas()->actualSize() && pZoom && !pZoom->isChecked(), "reopening the designer goes back to fit-to-window");
+    {   // 20261019 ZJH 评审 A-S1：文件框开着时页被关了（闲置降权 / 换型）——回来不动（不闪退、不写文件），三颗按钮跟着灰
+        const QString strLate = strRoot + QStringLiteral("/late.ts");
+        UiDesignerPage::setTsFilePickerForTests([pWin, strLate](QWidget*, bool, const QString&) { pWin->closeUiDesigner(); return strLate; });
+        if (QToolButton* pExp = toolButton(pPage, QStringLiteral("导出翻译…"))) pExp->click();
+        pump(100);
+        expect(!QFile::exists(strLate), "a page closed while the file dialog was open writes nothing");
+        expect(pZoom && !pZoom->isEnabled() && toolButton(pPage, QStringLiteral("导出翻译…")) && !toolButton(pPage, QStringLiteral("导出翻译…"))->isEnabled(),
+               "and its translation and zoom buttons are grey");
+        UiDesignerPage::setTsFilePickerForTests({});
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================ Q14e 场景 dataviz（用上面 Q14c 的假算子与造值函数）
 
 // 20261019 ZJH 数据可视化的文档：主视图（背景色 + 背景图）= 表格 + 两张函数图 + 两个图片框（一个找不到）+ 开「明细」的对话框按钮；明细（背景色）= 一个标签
@@ -4265,6 +4679,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);         // 20261019 ZJH Q14c
     else if (strScenario == QStringLiteral("views")) nRc = scenarioViews();                  // 20261019 ZJH Q14d
     else if (strScenario == QStringLiteral("dataviz")) nRc = scenarioDataViz(strRoot);       // 20261019 ZJH Q14e
+    else if (strScenario == QStringLiteral("i18n")) nRc = scenarioI18n(strRoot);             // 20261019 ZJH Q14g
     else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
@@ -4345,6 +4760,13 @@ TEST_CASE("Q14c expose: param widgets show and write solution values (audit, not
 TEST_CASE("Q14b syswidgets: layout, press and release rules, double click, hover, pixels, state block branches, switch handle and rules, unknown actions, alarm panel acks") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("syswidgets"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Q14g i18n: the language select switches user texts, tab names and dialog titles live, writes and audits the setting, ignores the same language; the designer edits, exports and imports translations; 100% zoom") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("i18n"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

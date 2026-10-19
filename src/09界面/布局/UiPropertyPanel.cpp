@@ -6,6 +6,8 @@
 #include "WheelGuard.h"      // 20261019 ZJH 数值框、下拉没焦点不吃滚轮（滚属性表经过时不改值）
 #include "DataVizModel.h"    // 20261019 ZJH Q14e：表格单元格属性、拷图
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片拷进方案资产目录）
+#include "UiI18n.h"          // 20261019 ZJH Q14g：可翻的键、译文
+#include "I18n.h"            // 20261019 ZJH Q14g：语言代码与给人看的名字
 
 #include <QApplication>   // 20261019 ZJH focusWidget（交挂着的值）
 #include <QCheckBox>
@@ -177,6 +179,11 @@ void UiPropertyPanel::rebuild() {
             if (pName->text().trimmed() != currentValue(QStringLiteral("view:name")).toString()) apply(QStringLiteral("view:name"), pName->text());   // 20261019 ZJH 变了才交
         });
         addRow(pWs, tr("名称"), QStringLiteral("view:name"), pName);   // 20261019 ZJH 名称行
+        for (const QString& strLang : i18n::languageCodes()) {   // 20261019 ZJH Q14g（R4）：视图名的译文（每种非源语言一行）
+            if (strLang == uiSourceLanguage()) continue;   // 20261019 ZJH 源语言就是上面那一行
+            const QString strKey = QStringLiteral("viewtr:") + strLang;   // 20261019 ZJH 编辑器键 viewtr:<语言>
+            addRow(pWs, tr("名称（%1）").arg(i18n::languageName(strLang)), strKey, makeTrEditor(strKey));   // 20261019 ZJH 一行：名称（English）
+        }
         addRow(pWs, tr("宽"), QStringLiteral("view:w"), makeIntEditor(QStringLiteral("view:w"), kUiViewMinW, kUiViewMaxW));   // 20261019 ZJH 工作区宽（200–7680）
         addRow(pWs, tr("高"), QStringLiteral("view:h"), makeIntEditor(QStringLiteral("view:h"), kUiViewMinH, kUiViewMaxH));   // 20261019 ZJH 工作区高（150–4320）
         addRow(pWs, tr("背景色"), QStringLiteral("view:bg"), makeColorEditor(QStringLiteral("view:bg")));   // 20261019 ZJH 背景色（空 = 跟主题）
@@ -254,6 +261,19 @@ void UiPropertyPanel::rebuild() {
                 const QString strKey = QStringLiteral("prop:") + QLatin1String(p.szKey);   // 20261019 ZJH 编辑器键 prop:<属性键>
                 m_mapKind.insert(strKey, w->strKind);   // 20261019 ZJH 记下种类（取规格用）
                 addRow(pG, uiPropTitle(p), strKey, makeEditor(strKey, &p, w->strKind));   // 20261019 ZJH 一行：属性名 + 编辑器
+            }
+        }
+        QStringList lstTrKeys = uiTranslatableKeys(w->strKind, w->mapProps);   // 20261019 ZJH Q14g（R4）：此刻可翻的键
+        // 20261019 ZJH 单元格的译文在单元格编辑器里（跟着选中的格子）；这里只列文字属性——它们跟种类走、不随编辑增减，结构不变
+        lstTrKeys.erase(std::remove_if(lstTrKeys.begin(), lstTrKeys.end(), [](const QString& s) { return s.startsWith(QLatin1String("cells:")); }), lstTrKeys.end());
+        if (!lstTrKeys.isEmpty()) {   // 20261019 ZJH 有可翻的：「翻译」组（每种非源语言 × 每个键一行）
+            QTreeWidgetItem* pTr = addGroup(tr("翻译"));   // 20261019 ZJH 翻译分组
+            for (const QString& strLang : i18n::languageCodes()) {   // 20261019 ZJH 每种非源语言
+                if (strLang == uiSourceLanguage()) continue;   // 20261019 ZJH 源语言就是上面的属性
+                for (const QString& strTrKey : lstTrKeys) {   // 20261019 ZJH 每个可翻的键
+                    const QString strKey = QStringLiteral("tr:") + strLang + QLatin1Char(':') + strTrKey;   // 20261019 ZJH 编辑器键 tr:<语言>:<键>
+                    addRow(pTr, trRowTitle(w->strKind, strTrKey, strLang), strKey, makeTrEditor(strKey));   // 20261019 ZJH 一行：「文字（English）」
+                }
             }
         }
     }
@@ -439,6 +459,33 @@ QWidget* UiPropertyPanel::makeViewListEditor(const QString& strKey) {
     return pBox;   // 20261019 ZJH 交出去
 }
 
+// 20261019 ZJH Q14g：译文编辑器——单行文字框，占位字 = 源文字（空着就照源文字显示）；打完回车 / 离开时交
+QWidget* UiPropertyPanel::makeTrEditor(const QString& strKey) {
+    auto* pEdit = new QLineEdit(m_pTree);   // 20261019 ZJH 单行文字框
+    pEdit->setPlaceholderText(trSourceText(strKey));   // 20261019 ZJH 占位字：源文字
+    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strKey] {   // 20261019 ZJH 打完回车 / 离开时交
+        if (pEdit->text().trimmed() != currentValue(strKey).toString()) apply(strKey, pEdit->text());   // 20261019 ZJH 变了才交
+    });
+    return pEdit;   // 20261019 ZJH 交出去
+}
+
+// 20261019 ZJH Q14g：译文行的源文字（占位字用）
+QString UiPropertyPanel::trSourceText(const QString& strKey) const {
+    if (!m_pSession) return QString();   // 20261019 ZJH 没会话：空
+    const UiView& v = m_pSession->currentView();   // 20261019 ZJH 当前视图
+    if (strKey.startsWith(QLatin1String("viewtr:"))) return v.strName;   // 20261019 ZJH 视图名
+    const UiWidget* w = v.find(m_pSession->primary());   // 20261019 ZJH 选中那一个
+    if (!w || !strKey.startsWith(QLatin1String("tr:"))) return QString();   // 20261019 ZJH 不是译文行
+    return w->mapProps.value(strKey.section(QLatin1Char(':'), 2)).toString();   // 20261019 ZJH 属性的文字（第二个冒号之后是属性键；单元格的译文在单元格编辑器里）
+}
+
+// 20261019 ZJH Q14g：译文行的名字——「<属性名>（English）」（单元格的译文在单元格编辑器里，不走这里）
+QString UiPropertyPanel::trRowTitle(const QString& strKind, const QString& strTrKey, const QString& strLang) const {
+    const QString strLangName = i18n::languageName(strLang);   // 20261019 ZJH 语言的名字（本族语写）
+    const UiPropSpec* pSpec = uiPropSpec(strKind, strTrKey);   // 20261019 ZJH 属性规格
+    return tr("%1（%2）").arg(pSpec ? uiPropTitle(*pSpec) : strTrKey, strLangName);   // 20261019 ZJH 属性名 + 语言
+}
+
 // 20261019 ZJH Q14e：用例的选图钩子（空 = 弹文件框）
 static std::function<QString(QWidget*)>& imagePicker() {
     static std::function<QString(QWidget*)> s_fn;   // 20261019 ZJH 只有用例设
@@ -524,6 +571,20 @@ QWidget* UiPropertyPanel::makeCellsEditor(const QString& strKey, const QString& 
     }
     pForm->addRow(tr("文字"), pText);   // 20261019 ZJH 一行：文字
     pForm->addRow(tr("开放项"), pExpose);   // 20261019 ZJH 一行：开放项
+    // 20261019 ZJH Q14g（R4）：选中格的固定文字的译文——每种非源语言一行「文字（English）」（格子没写文字时灰：没有可翻的）
+    for (const QString& strLang : i18n::languageCodes()) {   // 20261019 ZJH 每种非源语言
+        if (strLang == uiSourceLanguage()) continue;   // 20261019 ZJH 源语言就是上面那一行
+        auto* pTr = new QLineEdit(pBox);   // 20261019 ZJH 译文框
+        pTr->setObjectName(QStringLiteral("cellTr:") + strLang);   // 20261019 ZJH 用例认（fillCellsEditor 也按它找）
+        pForm->addRow(tr("文字（%1）").arg(i18n::languageName(strLang)), pTr);   // 20261019 ZJH 一行
+        connect(pTr, &QLineEdit::editingFinished, this, [this, pGrid, pTr, strLang] {   // 20261019 ZJH 回车 / 离开时交
+            const int r = pGrid->currentRow();   // 20261019 ZJH 选中格
+            const int c = pGrid->currentColumn();   // 20261019 ZJH 同上
+            if (r < 0 || c < 0 || !pTr->isEnabled()) return;   // 20261019 ZJH 没选格 / 这格没文字
+            const QString strKey = QStringLiteral("tr:%1:cells:%2,%3").arg(strLang).arg(r).arg(c);   // 20261019 ZJH 同翻译组的键
+            if (pTr->text().trimmed() != currentValue(strKey).toString()) apply(strKey, pTr->text());   // 20261019 ZJH 变了才交
+        });
+    }
     pLay->addLayout(pForm);   // 20261019 ZJH 放进竖排
     // 20261019 ZJH 交选中那一格（改一格 = 整份单元格清单换掉一项；没变不交）
     const auto fnCommit = [this, strKey, pGrid, pText, pExpose] {
@@ -585,6 +646,17 @@ void UiPropertyPanel::fillCellsEditor(QWidget* pBox, const QString& strKey, bool
         if (nIdx >= 0) pExpose->setCurrentIndex(nIdx);   // 20261019 ZJH 是：选中它（空 =「不连」）
         else pExpose->setEditText(cur.strExpose);   // 20261019 ZJH 不是（手填的）：显示原字
     }
+    // 20261019 ZJH Q14g（R4）：选中格的译文框——占位字是这格的文字，没文字时灰（没有可翻的）
+    for (QLineEdit* pTr : pBox->findChildren<QLineEdit*>()) {   // 20261019 ZJH 各语言的译文框
+        if (!pTr->objectName().startsWith(QLatin1String("cellTr:"))) continue;   // 20261019 ZJH 别的框（开放项下拉的手填框等）
+        const QString strLang = pTr->objectName().mid(7);   // 20261019 ZJH 语言
+        pTr->setPlaceholderText(cur.strText);   // 20261019 ZJH 源文字
+        pTr->setEnabled(!cur.strText.isEmpty() && cur.strExpose.isEmpty());   // 20261019 ZJH 有文字才可翻；评审 B-D1：连了开放项的格运行时显示值，不可翻
+        if (bForce || !pTr->hasFocus()) {   // 20261019 ZJH 正在打字不冲掉
+            const QSignalBlocker blk(pTr);   // 20261019 ZJH 挡信号
+            pTr->setText(uiTranslation(w->mapProps, strLang, QStringLiteral("cells:%1,%2").arg(cur.nRow).arg(cur.nCol)));   // 20261019 ZJH 这格的译文
+        }
+    }
 }
 
 // 20261019 ZJH Q14d：按选定的重填视图清单（见头文件）
@@ -627,6 +699,7 @@ QVariant UiPropertyPanel::currentValue(const QString& strKey) const {
     if (strKey == QLatin1String("view:bgImage")) return v.strBgImage;   // 20261019 ZJH Q14e：背景图
     if (strKey == QLatin1String("view:bgX")) return v.ptBgOffset.x();   // 20261019 ZJH Q14e：背景图偏移 X
     if (strKey == QLatin1String("view:bgY")) return v.ptBgOffset.y();   // 20261019 ZJH Q14e：背景图偏移 Y
+    if (strKey.startsWith(QLatin1String("viewtr:"))) return v.mapNames.value(strKey.mid(7));   // 20261019 ZJH Q14g：视图名译文
     if (strKey.startsWith(QLatin1String("run:"))) {   // 20261019 ZJH 运行视图：按角色键
         Role r;   // 20261019 ZJH 角色
         if (roleFromKey(strKey.mid(4), &r)) return m_pSession->doc().runViewId(r);   // 20261019 ZJH 那个角色的运行视图编号
@@ -645,6 +718,7 @@ QVariant UiPropertyPanel::currentValue(const QString& strKey) const {
     if (strKey == QLatin1String("geom:h")) return w->rc.height();   // 20261019 ZJH 高
     if (strKey == QLatin1String("geom:z")) return v.indexOf(w->strId);   // 20261019 ZJH Z 顺序 = 在视图里的下标
     if (strKey.startsWith(QLatin1String("prop:"))) return w->mapProps.value(strKey.mid(5));   // 20261019 ZJH 种类属性
+    if (strKey.startsWith(QLatin1String("tr:"))) return uiTranslation(w->mapProps, strKey.section(QLatin1Char(':'), 1, 1), strKey.section(QLatin1Char(':'), 2));   // 20261019 ZJH Q14g：控件译文
     return QVariant();   // 20261019 ZJH 认不出的键
 }
 
@@ -674,6 +748,7 @@ void UiPropertyPanel::writeBack(const QString& strKey, QWidget* pEd, bool bForce
             pCombo->setCurrentIndex(nIdx >= 0 ? nIdx : 0);   // 20261019 ZJH 找不到选第一项
         }
     } else if (auto* pEdit = qobject_cast<QLineEdit*>(pEd)) {
+        if (strKey.startsWith(QLatin1String("tr:")) || strKey.startsWith(QLatin1String("viewtr:"))) pEdit->setPlaceholderText(trSourceText(strKey));   // 20261019 ZJH Q14g：源文字改了占位字跟着换
         if (!bForce && pEdit->hasFocus()) return;   // 20261019 ZJH 正在打字：不冲掉
         const QSignalBlocker block(pEdit);   // 20261019 ZJH 挡信号
         pEdit->setText(v.toString());   // 20261019 ZJH 写回
@@ -719,6 +794,8 @@ void UiPropertyPanel::apply(const QString& strKey, const QVariant& v) {
         bChanged = m_pSession->setViewBackgroundOffset(QPoint(v.toInt(), vw.ptBgOffset.y()));   // 20261019 ZJH 只改 X
     } else if (strKey == QLatin1String("view:bgY")) {   // 20261019 ZJH Q14e：偏移 Y
         bChanged = m_pSession->setViewBackgroundOffset(QPoint(vw.ptBgOffset.x(), v.toInt()));   // 20261019 ZJH 只改 Y
+    } else if (strKey.startsWith(QLatin1String("viewtr:"))) {   // 20261019 ZJH Q14g：视图名译文
+        bChanged = m_pSession->setViewNameTranslation(strKey.mid(7), v.toString());   // 20261019 ZJH 空 = 去掉
     } else if (strKey.startsWith(QLatin1String("run:"))) {
         Role r;   // 20261019 ZJH 角色
         if (roleFromKey(strKey.mid(4), &r)) bChanged = m_pSession->setRunView(r, v.toString(), &strWhy);   // 20261019 ZJH 改那个角色的运行视图（Q14d：不能访问的拒）
@@ -736,6 +813,8 @@ void UiPropertyPanel::apply(const QString& strKey, const QVariant& v) {
         else bChanged = m_pSession->setWidgetRect(strId, rc);   // 20261019 ZJH 会话钳最小尺寸、夹进工作区
     } else if (w && strKey.startsWith(QLatin1String("prop:"))) {
         bChanged = m_pSession->setProp(strId, strKey.mid(5), v, &strWhy);   // 20261019 ZJH 会话按规格收拾；颜色写错拒并说怎么写（评审 A-4）
+    } else if (w && strKey.startsWith(QLatin1String("tr:"))) {   // 20261019 ZJH Q14g：控件译文
+        bChanged = m_pSession->setTranslation(strId, strKey.section(QLatin1Char(':'), 2), strKey.section(QLatin1Char(':'), 1, 1), v.toString());   // 20261019 ZJH 键、语言、译文
     }
     if (bChanged) {   // 20261019 ZJH 改成了
         emit changed();   // 20261019 ZJH 设计页刷其余部分；本面板由设计页回调 syncFromSession（值被钳了也写回编辑器）

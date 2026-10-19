@@ -1,8 +1,11 @@
 // 20261019 ZJH Q14d-T3：见 ViewWidgets.h 头注
 #include "ViewWidgets.h"
 #include "Theme.h"   // 20261019 ZJH 空颜色跟主题
+#include "I18n.h"    // 20261019 ZJH Q14g：语言代码与给人看的名字
+#include "WheelGuard.h"   // 20261019 ZJH Q14g：语言下拉没焦点不吃滚轮（滚过去一下就换语言、重建整个画面）
 
 #include <QColor>
+#include <QComboBox>   // 20261019 ZJH Q14g：语言选择
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -41,7 +44,7 @@ DialogButtonWidget::DialogButtonWidget(QWidget* pParent) : QWidget(pParent) {
 
 // 20261019 ZJH 对话框按钮按属性配
 void DialogButtonWidget::configure(const QVariantMap& mapProps) {
-    m_pButton->setText(mapProps.value(QStringLiteral("text")).toString());   // 20261019 ZJH 文字（用户填的，是数据、不翻译）
+    m_pButton->setText(mapProps.value(QStringLiteral("text")).toString());   // 20261019 ZJH 文字（用户填的；Q14g：运行画面交进来的已按界面文字语言套过译文）
     m_strTarget = mapProps.value(QStringLiteral("target")).toString().trimmed();   // 20261019 ZJH 目标视图
     m_bModal = mapProps.value(QStringLiteral("modal"), true).toBool();   // 20261019 ZJH 模态（缺省是）
     QFont font = m_pButton->font();   // 20261019 ZJH 在原字体上改
@@ -173,7 +176,7 @@ bool TabViewWidget::setCurrentViewId(const QString& strViewId) {
 // ---------------- 对话框窗口 ----------------
 ViewDialog::ViewDialog(const QString& strViewId, const QString& strTitle, const QSize& szContent, bool bModal, QWidget* pParent)
     : QDialog(pParent), m_strViewId(strViewId) {   // 20261019 ZJH 续行：记下视图编号
-    setWindowTitle(strTitle);   // 20261019 ZJH 标题 = 视图名（用户起的，是数据、不翻译）
+    setWindowTitle(strTitle);   // 20261019 ZJH 标题 = 视图名（用户起的；Q14g：运行画面按界面文字语言取译名）
     // 20261019 ZJH 模态：父窗口（及其上各层）不可操作（同 MERLIC「父窗口非活动」）——评审 B-7：原用应用模态，连无关的顶层窗口也挡
     setWindowModality(bModal ? Qt::WindowModal : Qt::NonModal);
     setAttribute(Qt::WA_DeleteOnClose);   // 20261019 ZJH 关了就删（运行画面在 destroyed 里摘掉里面的控件实例；finished 只把窗口从对话框表摘掉）
@@ -194,6 +197,48 @@ QSize ViewDialog::fitContent(const QSize& szView, const QSize& szAvailable) {
     if (szView.width() <= dW && szView.height() <= dH) return szView;   // 20261019 ZJH 放得下：原样（设计像素 1:1）
     const double dScale = std::min(dW / szView.width(), dH / szView.height());   // 20261019 ZJH 同一个比例缩
     return QSize(static_cast<int>(std::lround(szView.width() * dScale)), static_cast<int>(std::lround(szView.height() * dScale)));   // 20261019 ZJH 四舍五入
+}
+
+// ---------------- 语言选择（Q14g） ----------------
+LanguageSelectWidget::LanguageSelectWidget(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);   // 20261019 ZJH 下拉撑满格子
+    pLayout->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
+    m_pCombo = new QComboBox(this);   // 20261019 ZJH 下拉
+    m_pCombo->setFocusPolicy(Qt::NoFocus);   // 20261019 ZJH 不抢焦点（键盘搜索会换掉选择）
+    m_pCombo->installEventFilter(new WheelGuard(m_pCombo));   // 20261019 ZJH 没焦点不吃滚轮（NoFocus 就永远不吃）
+    m_pCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);   // 20261019 ZJH 撑满
+    m_pCombo->setMinimumSize(1, 1);   // 20261019 ZJH 显式最小：不按建议尺寸把外框顶大（同对话框按钮）
+    for (const QString& strCode : i18n::languageCodes())   // 20261019 ZJH 每种认得的语言
+        m_pCombo->addItem(QStringLiteral("%1 (%2)").arg(i18n::languageName(strCode), strCode), strCode);   // 20261019 ZJH 「本族语名 (代码)」，数据 = 代码
+    pLayout->addWidget(m_pCombo);   // 20261019 ZJH 放进布局
+    connect(m_pCombo, &QComboBox::activated, this, [this](int nIndex) {   // 20261019 ZJH 用户选了（程序换当前项不发 activated）
+        emit languageChosen(m_pCombo->itemData(nIndex).toString());   // 20261019 ZJH 交代码（选的就是当前那一种由运行画面判，不重建）
+    });
+}
+
+// 20261019 ZJH 语言选择按属性配
+void LanguageSelectWidget::configure(const QVariantMap& mapProps) {
+    QFont font = m_pCombo->font();   // 20261019 ZJH 在原字体上改
+    font.setPointSize(qBound(6, mapProps.value(QStringLiteral("fontPt"), 14).toInt(), 72));   // 20261019 ZJH 字号
+    m_pCombo->setFont(font);   // 20261019 ZJH 设回去
+    const QString strColor = colorText(mapProps, "color");   // 20261019 ZJH 字色（空 = 主题）
+    const QString strBg = colorText(mapProps, "background");   // 20261019 ZJH 底色（空 = 主题）
+    QString strCss;   // 20261019 ZJH 声明体
+    if (!strColor.isEmpty()) strCss += QStringLiteral("color:%1;").arg(strColor);   // 20261019 ZJH 字色
+    if (!strBg.isEmpty()) strCss += QStringLiteral("background-color:%1;").arg(strBg);   // 20261019 ZJH 底色
+    m_pCombo->setStyleSheet(strCss.isEmpty() ? QString() : QStringLiteral("QComboBox{%1}").arg(strCss));   // 20261019 ZJH 都空 = 跟主题（清掉旧样式）
+}
+
+// 20261019 ZJH 设当前项（见头文件）
+void LanguageSelectWidget::setCurrentLanguage(const QString& strCode) {
+    const QSignalBlocker block(m_pCombo);   // 20261019 ZJH 程序设的不当成用户选的
+    const int nIdx = m_pCombo->findData(i18n::normalized(strCode));   // 20261019 ZJH 认不出的回落缺省
+    m_pCombo->setCurrentIndex(nIdx >= 0 ? nIdx : 0);   // 20261019 ZJH 设
+}
+
+// 20261019 ZJH 当前项的代码（见头文件）
+QString LanguageSelectWidget::currentLanguage() const {
+    return m_pCombo->currentData().toString();   // 20261019 ZJH 数据 = 代码
 }
 
 }  // namespace quartz::ui

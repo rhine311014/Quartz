@@ -32,6 +32,7 @@
 #include "ExposeWidgets.h"   // 20261019 ZJH Q14c：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
 #include "DataVizWidgets.h"  // 20261019 ZJH Q14e：表格 / 函数图 / 图片框 / 视图背景层
+#include "UiI18n.h"          // 20261019 ZJH Q14g：用户界面文字的译文（套译文、视图名）
 #include "InteractWidgets.h"  // 20261019 ZJH Q14f：滑动条 / 单选按钮组 / 文本框
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片相对它）
 #include <cmath>             // 20261019 ZJH Q14e：std::nan（曲线断线）
@@ -127,6 +128,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // main.cpp 现有的 window.show() 调用本就不是 showMaximized()，这里不新加
     setWindowTitle(tr("Quartz 运行画面"));
     resize(1600, 900);
+    m_strUiLang = i18n::current();   // 20261019 ZJH Q14g（R7）：用户界面文字先跟程序装上的语言（语言选择控件再改）
 
     // ============================================================================
     // 五区固定布局（设计 §6.1，简报 Task 4）：TopBar（固定高 44）/ 水平分割器（RailBar | StationGrid 图像区 | 右栏）/
@@ -1886,27 +1888,29 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
     const QString strKey = (strPrefix.isEmpty() ? QString() : strPrefix + QLatin1Char('|')) + strViewId + QLatin1Char('/') + wd.strId;   // 20261019 ZJH Q14a：「视图/控件」——两个视图里同号的实例是两个部件
     if (QWidget* w = m_mapBound.value(strKey, nullptr)) return w;   // 20261019 ZJH 已建过：直接用
     const QString& strKind = wd.strKind;   // 20261019 ZJH 种类
+    // 20261019 ZJH Q14g（R3）：控件拿的是按此刻用户文字语言套过译文的属性（没有译文的照源文字；i18n 键不给控件）
+    const QVariantMap mapP = uiTranslatedProps(strKind, wd.mapProps, m_strUiLang);
     // 20261019 ZJH Q14a：一律以中央区为父新建——生产态不进网格，没有 addWidget 替它换父（原来以窗口为父、靠 addWidget 换父；
     // 单工位画面里是原生 HALCON 窗口，第一次显示之前父已定好，之后不再换）
     QWidget* w = nullptr;
     if (strKind == QLatin1String(PanelId::kNumeric)) {
         auto* pPanel = new NumericPanel(pHost);   // 20261019 ZJH 数值面板
-        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
+        pPanel->configure(mapP);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kIndicator)) {
         auto* pPanel = new IndicatorPanel(pHost);   // 20261019 ZJH 正常 / 异常灯
-        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
+        pPanel->configure(mapP);   // 20261019 ZJH 属性键与旧 config 同名（station / source / label）
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kButton)) {
         auto* pPanel = new ButtonPanel(pHost);   // 20261019 ZJH 按钮
-        pPanel->configure(wd.mapProps);   // 20261019 ZJH 属性键 action / label / station（Q14b：金标巡检的工位）
+        pPanel->configure(mapP);   // 20261019 ZJH 属性键 action / label / station（Q14b：金标巡检的工位）
         // 20261019 ZJH Q14b：排队连接——动作里可能开登录框 / 弹框（嵌套事件循环），其间换人、换型会删掉这颗按钮；
         // 排到事件循环里再做，按钮自己的 clicked 已经返回，删了也不会回到已删的部件里
         connect(pPanel, &ButtonPanel::actionRequested, this, &RunWindow::onBoundAction, Qt::QueuedConnection);
         w = pPanel;
     } else if (strKind == QLatin1String(PanelId::kView)) {
         // 20260915 ZJH 单工位画面 = 一个 StationTile（与网格里那一格同款），绑死一个工位；喂法同独立弹窗
-        const QString strStation = wd.mapProps.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
+        const QString strStation = mapP.value(QStringLiteral("station")).toString();   // 20261019 ZJH 绑的工位
         auto* pTile = new StationTile(strStation, pHost);   // 20261019 ZJH 单工位画面（里面是原生 HALCON 窗口）
         QString strTrigger;
         if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
@@ -1915,15 +1919,15 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
         w = pTile;
     } else if (strKind == QLatin1String("label")) {   // 20261019 ZJH Q14a：标签
         auto* pLabel = new LabelWidget(pHost);   // 20261019 ZJH 标签
-        pLabel->configure(wd.mapProps);   // 20261019 ZJH 按属性配
+        pLabel->configure(mapP);   // 20261019 ZJH 按属性配
         w = pLabel;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("rect")) {    // 20261019 ZJH Q14a：矩形
         auto* pRect = new RectWidget(pHost);   // 20261019 ZJH 矩形
-        pRect->configure(wd.mapProps);   // 20261019 ZJH 按属性配
+        pRect->configure(mapP);   // 20261019 ZJH 按属性配
         w = pRect;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("runControl")) {   // 20261019 ZJH Q14b：执行控制
         auto* pRun = new RunControlWidget(pHost);   // 20261019 ZJH 两颗圆按钮
-        pRun->configure(wd.mapProps);   // 20261019 ZJH 排列 / 显示运行一次 / 背景色
+        pRun->configure(mapP);   // 20261019 ZJH 排列 / 显示运行一次 / 背景色
         // 20261019 ZJH 排队连接（同按钮：命令没做成会弹框，弹框期间这颗控件可能被删）
         // 20261019 ZJH 启动 / 停止 / 复位（同顶栏）；评审 A-I1：先核点的那一刻看到的命令与此刻一致
         connect(pRun, &RunControlWidget::runClicked, this, &RunWindow::onRunControlClicked, Qt::QueuedConnection);
@@ -1931,55 +1935,55 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
         w = pRun;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("lineState")) {   // 20261019 ZJH Q14b：执行状态
         auto* pState = new LineStateWidget(pHost);   // 20261019 ZJH 圆角字块
-        pState->configure(wd.mapProps);   // 20261019 ZJH 两套字与底色、字体、对齐
+        pState->configure(mapP);   // 20261019 ZJH 两套字与底色、字体、对齐
         w = pState;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("takeOver")) {   // 20261019 ZJH Q14b：接管开关
         auto* pTake = new TakeOverWidget(pHost);   // 20261019 ZJH 拨动开关
-        pTake->configure(wd.mapProps);   // 20261019 ZJH 开 / 关底色、句柄色
+        pTake->configure(mapP);   // 20261019 ZJH 开 / 关底色、句柄色
         connect(pTake, &TakeOverWidget::toggleRequested, this, &RunWindow::onTakeOverToggled, Qt::QueuedConnection);   // 20261019 ZJH 接管要过能力闸（可能开登录框）
         w = pTake;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramSpin")) {   // 20261019 ZJH Q14c：数字调整框
         auto* pSpin = new ParamSpinWidget(pHost);   // 20261019 ZJH 调整框
-        pSpin->configure(wd.mapProps);   // 20261019 ZJH 开放项、小数位、字号、颜色
+        pSpin->configure(mapP);   // 20261019 ZJH 开放项、小数位、字号、颜色
         // 20261019 ZJH 排队连接（同按钮：写之前要过能力闸，可能开登录框，其间这个控件可能被删）
         connect(pSpin, &ParamSpinWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);
         w = pSpin;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramCheck")) {   // 20261019 ZJH Q14c：复选框
         auto* pCheck = new ParamCheckWidget(pHost);   // 20261019 ZJH 复选框
-        pCheck->configure(wd.mapProps);   // 20261019 ZJH 开放项、文字、字号、颜色
+        pCheck->configure(mapP);   // 20261019 ZJH 开放项、文字、字号、颜色
         connect(pCheck, &ParamCheckWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
         w = pCheck;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramSlider")) {   // 20261019 ZJH Q14f：滑动条
         auto* pSlider = new ParamSliderWidget(pHost);   // 20261019 ZJH 滑动条
-        pSlider->configure(wd.mapProps);   // 20261019 ZJH 开放项、颜色
+        pSlider->configure(mapP);   // 20261019 ZJH 开放项、颜色
         connect(pSlider, &ParamSliderWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同 Q14c）
         w = pSlider;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramRadio")) {   // 20261019 ZJH Q14f：单选按钮组
         auto* pRadio = new ParamRadioWidget(pHost);   // 20261019 ZJH 单选组
-        pRadio->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、字号、颜色、行高
+        pRadio->configure(mapP);   // 20261019 ZJH 开放项、值清单、字号、颜色、行高
         connect(pRadio, &ParamRadioWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接
         w = pRadio;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramText")) {   // 20261019 ZJH Q14f：文本框
         auto* pText = new ParamTextWidget(pHost);   // 20261019 ZJH 文本框
-        pText->configure(wd.mapProps);   // 20261019 ZJH 开放项、小数位、字号、颜色
+        pText->configure(mapP);   // 20261019 ZJH 开放项、小数位、字号、颜色
         connect(pText, &ParamTextWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（交的是打的字：onExposeEdited 按参数类型换，换不了拒并说）
         w = pText;   // 20261019 ZJH 交出去
     } else if (strKind == QLatin1String("paramCombo")) {   // 20261019 ZJH Q14c：组合框
         auto* pCombo = new ParamComboWidget(pHost);   // 20261019 ZJH 组合框
-        pCombo->configure(wd.mapProps);   // 20261019 ZJH 开放项、值清单、只读、字号
+        pCombo->configure(mapP);   // 20261019 ZJH 开放项、值清单、只读、字号
         connect(pCombo, &ParamComboWidget::valueEdited, this, &RunWindow::onExposeEdited, Qt::QueuedConnection);   // 20261019 ZJH 排队连接（同上）
         w = pCombo;   // 20261019 ZJH 交出去
     }
     if (!w && strKind == QLatin1String("dialogButton")) {   // 20261019 ZJH Q14d（R5）：对话框按钮
         auto* pDlgBtn = new DialogButtonWidget(pHost);   // 20261019 ZJH 按钮
-        pDlgBtn->configure(wd.mapProps);   // 20261019 ZJH 文字、目标视图、模态、颜色
+        pDlgBtn->configure(mapP);   // 20261019 ZJH 文字、目标视图、模态、颜色
         // 20261019 ZJH 排队连接：点了之后它所在的对话框可能被关、按钮跟着拆；按键找回按钮（找不到就算了）
         connect(pDlgBtn, &DialogButtonWidget::clicked, this, [this, strKey] { onDialogButton(strKey); }, Qt::QueuedConnection);
         w = pDlgBtn;   // 20261019 ZJH 交出去
     }
     if (!w && strKind == QLatin1String("tabView")) {   // 20261019 ZJH Q14d（R6）：选项卡视图
         auto* pTab = new TabViewWidget(pHost);   // 20261019 ZJH 页签条 + 页面堆
-        pTab->configure(wd.mapProps);   // 20261019 ZJH 选定的视图、字号、活动色
+        pTab->configure(mapP);   // 20261019 ZJH 选定的视图、字号、活动色
         if (!strPrefix.startsWith(QLatin1String("tab:"))) {   // 20261019 ZJH 不在选项卡页里：登记，页由 refreshTabPages 按角色交
             m_mapTabs.insert(strKey, TabHost{pTab, strViewId, {}});   // 20261019 ZJH 记下它所在的视图（页里不放自己）
             // 20261019 ZJH 评审 A-I1：切页——那一页藏着时单工位画面没喂（feedBound 跳过藏着的），切到时补喂最近一件
@@ -1994,17 +1998,25 @@ QWidget* RunWindow::boundWidgetIn(const QString& strPrefix, const QString& strVi
     }
     if (!w && strKind == QLatin1String("table")) {   // 20261019 ZJH Q14e（R2）：表格
         auto* pTable = new TableWidget(pHost);   // 20261019 ZJH 表格
-        pTable->configure(wd.mapProps);   // 20261019 ZJH 行列、单元格、样式（值在喂 / 刷时现算）
+        pTable->configure(mapP);   // 20261019 ZJH 行列、单元格、样式（值在喂 / 刷时现算）
         w = pTable;   // 20261019 ZJH 交出去
     }
     if (!w && strKind == QLatin1String("functionPlot")) {   // 20261019 ZJH Q14e（R3）：函数图
         auto* pPlot = new FunctionPlotWidget(pHost);   // 20261019 ZJH 函数图
-        pPlot->configure(wd.mapProps);   // 20261019 ZJH 曲线、来源、量程、边界、标签
+        pPlot->configure(mapP);   // 20261019 ZJH 曲线、来源、量程、边界、标签
         w = pPlot;   // 20261019 ZJH 交出去
+    }
+    if (!w && strKind == QLatin1String("languageSelect")) {   // 20261019 ZJH Q14g（R6）：语言选择
+        auto* pLang = new LanguageSelectWidget(pHost);   // 20261019 ZJH 下拉
+        pLang->configure(mapP);   // 20261019 ZJH 字号、颜色
+        pLang->setCurrentLanguage(m_strUiLang);   // 20261019 ZJH 当前项 = 此刻的用户文字语言
+        // 20261019 ZJH 排队连接：换语言会整批重建实例（这个下拉自己也删），在它自己的信号里同步删会回到已删的部件里
+        connect(pLang, &LanguageSelectWidget::languageChosen, this, &RunWindow::setUiLanguage, Qt::QueuedConnection);
+        w = pLang;   // 20261019 ZJH 交出去
     }
     if (!w && strKind == QLatin1String("pictureBox")) {   // 20261019 ZJH Q14e（R6）：图片框
         auto* pPic = new PictureBoxWidget(pHost);   // 20261019 ZJH 图片框
-        pPic->configure(wd.mapProps, foundation::Paths::recipes());   // 20261019 ZJH 图（相对 recipes 根）、缩放方式
+        pPic->configure(mapP, foundation::Paths::recipes());   // 20261019 ZJH 图（相对 recipes 根）、缩放方式
         w = pPic;   // 20261019 ZJH 交出去
     }
     if (!w) return nullptr;   // 本版不认识的种类：跳过
@@ -2123,6 +2135,28 @@ QString RunWindow::plotCurveBlock(const ExposeBinding& b, const QString& strName
     return QString();   // 20261019 ZJH 能画
 }
 
+// 20261019 ZJH Q14g：换用户文字语言（见头文件）
+void RunWindow::setUiLanguage(const QString& strCode) {
+    const QString strNew = i18n::normalized(strCode);   // 20261019 ZJH 认不出的回落缺省
+    const QString strSaved = i18n::normalized(AppSettings::language());   // 20261019 ZJH 设置里存的（系统设置改过、还没重启时与此刻的不同）
+    // 20261019 ZJH 评审 A-I2 / B-D5：此刻的与设置里的都已是这一种：不动（不记空审计、不重建）——只比此刻的会把「设置已改成 en、操作员选回中文」丢掉
+    if (strNew == m_strUiLang && strNew == strSaved) return;
+    const QString strOld = strNew != m_strUiLang ? m_strUiLang : strSaved;   // 20261019 ZJH 从什么换过来（界面文字没变时是设置里的）
+    if (strNew != strSaved) AppSettings::setLanguage(strNew);   // 20261019 ZJH 写同一个设置（系统设置里的「界面语言」跟着变；程序文字下次启动按它装）
+    foundation::Audit::record(QStringLiteral("界面/语言选择"), i18n::languageName(strOld), i18n::languageName(strNew));   // 20261019 ZJH 记审计（同系统设置改语言）
+    if (strNew != m_strUiLang) {   // 20261019 ZJH 界面文字要换
+        // 20261019 ZJH 评审 A-M3：拿焦点的编辑框先交（打了没交的值按名字排队交，不随重建静默丢掉；换语言不换文档，按名字认得上）
+        QWidget* pFocus = QApplication::focusWidget();   // 20261019 ZJH 此刻的焦点
+        if (pFocus && (pFocus->window() == this || qobject_cast<ViewDialog*>(pFocus->window()))) pFocus->clearFocus();   // 20261019 ZJH 主窗口 / 视图对话框里的：清焦点 = 交
+        m_strUiLang = strNew;   // 20261019 ZJH 换
+        dropBoundWidgets();   // 20261019 ZJH 实例整批重建（同换文档：建的时候套新语言的译文；开着的对话框关掉）
+        applyRoleView();   // 20261019 ZJH 按当前角色重摆（页签名、对话框标题跟着新语言）
+    }
+    // 20261019 ZJH 底栏说一声：程序自己的文字（菜单、顶栏、对话框）要重启才换（P6-b）
+    if (strNew != i18n::current()) footerHint(tr("界面文字已换成 %1；程序自己的文字下次启动换").arg(i18n::languageName(strNew)), 6000);
+    else footerHint(tr("界面文字已换成 %1").arg(i18n::languageName(strNew)), 4000);
+}
+
 // 20261019 ZJH Q14e：趋势图按缓存重画（见头文件）
 void RunWindow::refreshTrendPlots() {
     for (QWidget* w : std::as_const(m_mapBound)) {   // 20261019 ZJH 每个实例
@@ -2220,7 +2254,7 @@ void RunWindow::refreshTabPages() {
         TabHost& th = m_mapTabs[strKey];   // 20261019 ZJH 它的页
         if (!th.pTab) continue;   // 20261019 ZJH 实例没了（拆的途中）
         QVector<QPair<QString, QString>> vecPages;   // 20261019 ZJH 页（编号、页签名 = 视图名）
-        for (const QString& strId : uiTabViews(m_uiDoc, th.pTab->selectedViews(), role, th.strHostViewId)) vecPages << qMakePair(strId, m_uiDoc.view(strId)->strName);   // 20261019 ZJH 按角色过滤（R6）
+        for (const QString& strId : uiTabViews(m_uiDoc, th.pTab->selectedViews(), role, th.strHostViewId)) vecPages << qMakePair(strId, uiViewName(*m_uiDoc.view(strId), m_strUiLang));   // 20261019 ZJH 按角色过滤（R6）；Q14g：页签名按用户文字语言
         const QString strPrefix = QStringLiteral("tab:") + strKey;   // 20261019 ZJH 页里实例的键前缀
         const QPointer<TabViewWidget> pTab = th.pTab;   // 20261019 ZJH 拷出来（下面摘实例会改这张表：Qt 6 QHash 删元素会挪别的元素，引用可能失效）
         if (pTab->setPages(vecPages)) {   // 20261019 ZJH 页变了：页宿主重建（旧宿主排到下一轮删，里面的实例跟着删）
@@ -2278,7 +2312,7 @@ void RunWindow::onDialogButton(const QString& strKey) {
     auto* pBtn = qobject_cast<DialogButtonWidget*>(m_mapBound.value(strKey, nullptr));   // 20261019 ZJH 按键找回按钮
     if (!pBtn) return;   // 20261019 ZJH 排队期间拆了（换了文档、关了它所在的对话框）
     const QString strHereDialog = dialogViewOfKey(strKey);   // 20261019 ZJH 按钮所在的对话框（空 = 主窗口 / 主窗口的选项卡）
-    const UiDialogTarget t = uiDialogTargetOf(m_uiDoc, pBtn->target(), PermGuard::instance().role(), !strHereDialog.isEmpty());   // 20261019 ZJH 此刻能做什么（纯函数）
+    const UiDialogTarget t = uiDialogTargetOf(m_uiDoc, pBtn->target(), PermGuard::instance().role(), !strHereDialog.isEmpty(), m_strUiLang);   // 20261019 ZJH 此刻能做什么（纯函数）
     if (!t.bEnabled) {   // 20261019 ZJH 不能点（排队期间换了角色）
         m_pFooter->showHint(t.strTip, 4000);   // 20261019 ZJH 底栏说为什么
         return;   // 20261019 ZJH 不做
@@ -2304,7 +2338,7 @@ void RunWindow::openViewDialog(const QString& strViewId, bool bModal, const QStr
     QWidget* pParent = this;   // 20261019 ZJH 缺省叠在主窗口上
     if (ViewDialog* pOwner = m_mapDialogs.value(strParentView)) pParent = pOwner;   // 20261019 ZJH 对话框里开的：叠在那个对话框上（嵌套；父窗口删了它跟着删）
     const QSize szAvail = screen() ? screen()->availableGeometry().size() : QSize(1920, 1080);   // 20261019 ZJH 屏幕可用区域
-    auto* pDlg = new ViewDialog(strViewId, pView->strName, ViewDialog::fitContent(pView->sz, szAvail), bModal, pParent);   // 20261019 ZJH 标题 = 视图名
+    auto* pDlg = new ViewDialog(strViewId, uiViewName(*pView, m_strUiLang), ViewDialog::fitContent(pView->sz, szAvail), bModal, pParent);   // 20261019 ZJH 标题 = 视图名（Q14g：按用户文字语言）
     const QString strPrefix = QStringLiteral("dlg:%1#%2").arg(strViewId).arg(++m_nDialogSeq);   // 20261019 ZJH 这个窗口的实例键前缀（序号：关了又开不撞）
     pDlg->setKeyPrefix(strPrefix);   // 20261019 ZJH 评审 A-M2：记下（关闭按钮核对是不是自己所在的那一个）
     m_mapDialogs.insert(strViewId, pDlg);   // 20261019 ZJH 记下（同一视图只开一个）
@@ -2402,7 +2436,7 @@ void RunWindow::refreshLineWidgetsFrom(const LineWidgetState& stLine) {
         if (auto* pState = qobject_cast<LineStateWidget*>(w)) { pState->setLineState(stLine); continue; }     // 20261019 ZJH 执行状态（只看，不压）
         if (auto* pTake = qobject_cast<TakeOverWidget*>(w)) { pTake->setLineState(stHere); continue; }        // 20261019 ZJH 接管开关
         if (auto* pDlgBtn = qobject_cast<DialogButtonWidget*>(w)) {   // 20261019 ZJH Q14d：对话框按钮——按角色与它在不在对话框里（只读也能开：看）
-            pDlgBtn->setTargetState(uiDialogTargetOf(m_uiDoc, pDlgBtn->target(), role, !dialogViewOfKey(itW.key()).isEmpty()));   // 20261019 ZJH 纯函数
+            pDlgBtn->setTargetState(uiDialogTargetOf(m_uiDoc, pDlgBtn->target(), role, !dialogViewOfKey(itW.key()).isEmpty(), m_strUiLang));   // 20261019 ZJH 纯函数
             continue;   // 20261019 ZJH 下一个
         }
         auto* pBtn = qobject_cast<ButtonPanel*>(w);   // 20261019 ZJH 按钮：只有启停与金标巡检是动态的

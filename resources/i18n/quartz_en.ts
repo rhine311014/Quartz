@@ -29621,6 +29621,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>"%1" is not a numeric result: the function plot cannot draw it</translation>
         </message>
         <message>
+            <source>界面文字已换成 %1；程序自己的文字下次启动换</source>
+            <translation>Screen texts are now in %1; the program's own texts change at the next start</translation>
+        </message>
+        <message>
+            <source>界面文字已换成 %1</source>
+            <translation>Screen texts are now in %1</translation>
+        </message>
+        <message>
             <source>当前用户不能确认报警：换一个有「确认报警」权限的用户登录</source>
             <translation>The current user cannot acknowledge alarms: log in as a user with the "Acknowledge alarms" permission</translation>
         </message>
@@ -34507,6 +34515,10 @@ Click → back to Live</translation>
             <translation>Vertical</translation>
         </message>
         <message>
+            <source>语言选择</source>
+            <translation>Language Selection</translation>
+        </message>
+        <message>
             <source>图片</source>
             <translation>Image</translation>
         </message>
@@ -34789,6 +34801,26 @@ Click → back to Live</translation>
             <translation>Replace the current view with the factory layout (can be undone)</translation>
         </message>
         <message>
+            <source>100%</source>
+            <translation>100%</translation>
+        </message>
+        <message>
+            <source>导出翻译…</source>
+            <translation>Export Translations…</translation>
+        </message>
+        <message>
+            <source>把界面上写的文字导出成 Qt 的翻译文件（.ts），可用 Qt Linguist 翻</source>
+            <translation>Export the texts written on the screens as a Qt translation file (.ts) to translate in Qt Linguist</translation>
+        </message>
+        <message>
+            <source>导入翻译…</source>
+            <translation>Import Translations…</translation>
+        </message>
+        <message>
+            <source>读回翻好的 .ts，按对号写进界面（可撤销）</source>
+            <translation>Read back a translated .ts and write it into the screens by its references (undoable)</translation>
+        </message>
+        <message>
             <source>完成</source>
             <translation>Done</translation>
         </message>
@@ -34807,6 +34839,46 @@ Click → back to Live</translation>
         <message>
             <source>新建视图（同当前工作区尺寸）</source>
             <translation>New view (same workspace size as the current one)</translation>
+        </message>
+        <message>
+            <source>导出翻译</source>
+            <translation>Export Translations</translation>
+        </message>
+        <message>
+            <source>Qt 翻译文件 (*.ts)</source>
+            <translation>Qt translation files (*.ts)</translation>
+        </message>
+        <message>
+            <source>导出翻译失败：%1</source>
+            <translation>Exporting translations failed: %1</translation>
+        </message>
+        <message>
+            <source>已导出翻译：%1</source>
+            <translation>Translations exported: %1</translation>
+        </message>
+        <message>
+            <source>导入翻译</source>
+            <translation>Import Translations</translation>
+        </message>
+        <message>
+            <source>读不了「%1」：%2</source>
+            <translation>Cannot read "%1": %2</translation>
+        </message>
+        <message>
+            <source>翻译文件太大（超过 32 MB）</source>
+            <translation>The translation file is too large (over 32 MB)</translation>
+        </message>
+        <message>
+            <source>导入 %1 条译文</source>
+            <translation>Imported %1 translations</translation>
+        </message>
+        <message>
+            <source>%1 条对不上（控件或视图删了、文字清空了）</source>
+            <translation>%1 did not match (widget or view removed, text cleared)</translation>
+        </message>
+        <message>
+            <source>%1 条的原文导出之后改过，没套上（再导出一份翻）</source>
+            <translation>%1 had their source text changed after the export and were not applied (export again to translate)</translation>
         </message>
         <message>
             <source>界面布局没存上：%1（这次的改动只在此刻的运行画面上，重启后看不到）</source>
@@ -34851,6 +34923,10 @@ Click → back to Live</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>按设计像素 1:1 显示（放不下出滚动条）；再点回到适应窗口（工作区里按 Ctrl+0 也行）</source>
+            <translation>Show design pixels 1:1 (scroll bars when it does not fit); click again to fit the window (or press Ctrl+0 in the workspace)</translation>
         </message>
         <message>
             <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效</source>
@@ -34963,6 +35039,10 @@ Click → back to Live</translation>
             <translation>"%1" is %2's run view and %2 cannot access any other view: give %2 access to another view first</translation>
         </message>
         <message>
+            <source>不能导入成「%1」的译文</source>
+            <translation>Cannot import translations as "%1"</translation>
+        </message>
+        <message>
             <source>「%1」对%2不能访问，不能做%2的运行视图</source>
             <translation>"%1" is not accessible to %2, so it cannot be %2's run view</translation>
         </message>
@@ -34984,6 +35064,10 @@ Click → back to Live</translation>
         <message>
             <source>读不出翻译文件（不是 Qt 的 .ts）</source>
             <translation>Cannot read the translation file (not a Qt .ts file)</translation>
+        </message>
+        <message>
+            <source>这份翻译文件是「%1」的，不是「%2」</source>
+            <translation>This translation file is for "%1", not "%2"</translation>
         </message>
     </context>
     <context>
@@ -35007,6 +35091,10 @@ Click → back to Live</translation>
         <message>
             <source>工作区</source>
             <translation>Workspace</translation>
+        </message>
+        <message>
+            <source>名称（%1）</source>
+            <translation>Name (%1)</translation>
         </message>
         <message>
             <source>宽</source>
@@ -35125,6 +35213,10 @@ Click → back to Live</translation>
             <translation>Z order</translation>
         </message>
         <message>
+            <source>翻译</source>
+            <translation>Translation</translation>
+        </message>
+        <message>
             <source>跟主题</source>
             <translation>Follow theme</translation>
         </message>
@@ -35149,6 +35241,10 @@ Click → back to Live</translation>
             <translation>Move down (tab later)</translation>
         </message>
         <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
             <source>选图…</source>
             <translation>Pick image…</translation>
         </message>
@@ -35171,6 +35267,10 @@ Click → back to Live</translation>
         <message>
             <source>开放项</source>
             <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>文字（%1）</source>
+            <translation>Text (%1)</translation>
         </message>
         <message>
             <source>（没有）</source>

@@ -3,6 +3,7 @@
 #include "BoundLookup.h"    // 20261019 ZJH 按钮动作的键与显示名（actionFromKey / actionTitle）
 #include "ScreenLayout.h"   // 20261019 ZJH 内建面板与旧实例种类的键（PanelId），与旧布局同名、迁移不用换算
 #include "DataVizModel.h"   // 20261019 ZJH Q14e：表格单元格属性的收拾（uiTableCellsFromProp / uiTableCellsToProp；纯逻辑、无部件）
+#include "UiI18n.h"         // 20261019 ZJH Q14g：控件译文 i18n 跟着收拾（uiNormalizeI18n）
 
 #include <QCoreApplication>     // 20261019 ZJH 显示名现翻（QCoreApplication::translate）
 #include <QMetaType>            // 20261019 ZJH 判属性值的类型（typeId）
@@ -436,6 +437,12 @@ QVector<UiKindSpec> buildKinds() {
                     {viewListProp("views", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "选定的视图")),   // 20261019 ZJH 选定的视图（有序）
                      intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 12, 6, 72),   // 20261019 ZJH 页签字号
                      colorProp("activeColor", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "活动页签色"))});   // 20261019 ZJH 活动页签底色（空 = 主题主色）
+    // 20261019 ZJH Q14g（R6）：语言选择——一个下拉列程序认得的语言；选了用户文字当场换、程序文字下次启动换（同 MERLIC 视图选择类）
+    vec << instance("languageSelect", UiCategory::ViewSelect, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "语言选择"),
+                    QSize(180, 50), QSize(80, 40), false, false,   // 20261019 ZJH 缺省 180 × 50、最小 80 × 40（同 MERLIC）
+                    {intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 14, 6, 72),   // 20261019 ZJH 字号
+                     colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 文字色（空 = 主题）
+                     colorProp("background", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "背景色"))});   // 20261019 ZJH 背景色（空 = 主题）；不做对齐（取舍 T1-h）
 
     // ---- 样式 ----
     // 20261019 ZJH 矩形：当底框 / 分区用（叠放在其它控件下面，R2）。填充、边框空 = 跟主题（面板色 / 边框色）
@@ -657,6 +664,7 @@ QVariantMap uiNormalizeProps(const QString& strKind, const QVariantMap& mapProps
         const QString strKey = QLatin1String(p.szKey);   // 20261019 ZJH 存盘键
         out.insert(strKey, uiTableCellsToProp(uiTableCellsFromProp(out.value(strKey), out.value(QStringLiteral("rows"), 1).toInt(), out.value(QStringLiteral("cols"), 1).toInt())));   // 20261019 ZJH 行列已收拾过
     }
+    out = uiNormalizeI18n(strKind, out);   // 20261019 ZJH Q14g（R2 / R11）：译文只留认得的语言与此刻可翻的键（出界单元格、改没了的属性的译文跟着丢）
     return out;   // 20261019 ZJH 返回收拾好的属性
 }
 

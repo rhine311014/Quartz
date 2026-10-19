@@ -59,11 +59,12 @@ QString uiAccessTitle(UiAccess eAccess);   // 20261019 ZJH 显示名：不能访
 // 20261019 ZJH 一个视图（MERLIC「视图」：每个视图一块工作区，R3）
 struct UiView {
     QString strId;                  // 20261019 ZJH 文档内唯一：view<n>
-    QString strName;                // 20261019 ZJH 页签上的名字（用户起的，是数据、不翻译）
+    QString strName;                // 20261019 ZJH 页签上的名字（用户起的、源语言那一份；20261019 ZJH Q14g：别的语言的在 mapNames）
     QSize   sz{kUiDefaultViewW, kUiDefaultViewH};   // 20261019 ZJH 工作区尺寸（设计像素）
     QString strBg;                  // 20261019 ZJH 背景色 "#rrggbb"；空 = 跟主题
     QString strBgImage;             // 20261019 ZJH Q14e（R7）：背景图（相对 recipes 根的路径；空 = 没有）
     QPoint  ptBgOffset;             // 20261019 ZJH Q14e（R7）：背景图偏移（设计像素，背景图按原尺寸贴在这里）
+    QMap<QString, QString> mapNames;   // 20261019 ZJH Q14g（R2）：视图名的译文（语言代码 → 名字；空 = 没译，用 strName）
     QVector<UiWidget> vecWidgets;   // 20261019 ZJH 先后 = Z 顺序（后面的在上，R2）
     // 20261019 ZJH Q14d（R1）：按 Role 下标（操作员 / 工程师 / 管理员）的访问权限；缺省都是读写
     std::array<UiAccess, 3> arrAccess{UiAccess::Write, UiAccess::Write, UiAccess::Write};
@@ -165,7 +166,8 @@ struct UiDialogTarget {
     bool operator==(const UiDialogTarget&) const = default;   // 20261019 ZJH 逐项比（没变不重设）
 };
 // 20261019 ZJH strTarget = 属性「目标视图」（空 = 关闭本对话框）；bInDialog = 按钮在不在对话框里
-UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog);
+// 20261019 ZJH Q14g 评审 A-M2：strLang = 界面文字语言（悬停里的视图名按它取译名；空 = 源文字）
+UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog, const QString& strLang = QString());
 // 20261019 ZJH Q14d 评审 A-M5 / A-I2（R7）：视图里有内建面板时的提醒（设计页状态行）——
 //   ① 被对话框按钮 / 选项卡视图引用：在那里打开时不显示内建面板（内建面板只在主窗口）
 //   ② 对某角色只读：内建面板不受只读限制（它们的改动入口按角色权限把关）

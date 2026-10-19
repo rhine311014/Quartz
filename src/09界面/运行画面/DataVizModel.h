@@ -70,7 +70,7 @@ bool exposedValuesUsable(const vision::ExposedValue& v);
 struct UiTableCell {
     int     nRow = 0;        // 20261019 ZJH 行（0 起）
     int     nCol = 0;        // 20261019 ZJH 列（0 起）
-    QString strText;         // 20261019 ZJH 固定文字（用户写的，是数据、不翻译）
+    QString strText;         // 20261019 ZJH 固定文字（用户写的；Q14g：译文在控件属性的 i18n 里，运行画面套过再交进来）
     QString strExpose;       // 20261019 ZJH 开放项名（空 = 不连）
     bool operator==(const UiTableCell&) const = default;   // 20261019 ZJH 逐项比
 };

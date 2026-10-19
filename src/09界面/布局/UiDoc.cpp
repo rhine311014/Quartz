@@ -2,6 +2,7 @@
 #include "UiDoc.h"
 #include "UiCatalog.h"    // 20261019 ZJH 种类规格（单例、缺省尺寸、属性收拾）
 #include "UiGeometry.h"   // 20261019 ZJH 夹进工作区（uiClampInto）
+#include "UiI18n.h"       // 20261019 ZJH Q14g：视图名译文的收拾
 
 #include <QCoreApplication>     // 20261019 ZJH 视图缺省名的翻译
 #include <QDir>
@@ -111,7 +112,8 @@ UiWidget* UiView::find(const QString& strWidgetId) {
 bool UiView::operator==(const UiView& o) const {
     return strId == o.strId && strName == o.strName && sz == o.sz && strBg == o.strBg && vecWidgets == o.vecWidgets   // 20261019 ZJH 逐字段（控件按先后比：Z 顺序也是内容）
         && arrAccess == o.arrAccess   // 20261019 ZJH Q14d：访问权限也是内容
-        && strBgImage == o.strBgImage && ptBgOffset == o.ptBgOffset;   // 20261019 ZJH Q14e：背景图与偏移
+        && strBgImage == o.strBgImage && ptBgOffset == o.ptBgOffset   // 20261019 ZJH Q14e：背景图与偏移
+        && mapNames == o.mapNames;   // 20261019 ZJH Q14g：视图名译文也是内容
 }
 
 // 20261019 ZJH Q14d：某角色对这个视图的访问权限
@@ -205,6 +207,7 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
     }
     v.strBg = v.strBg.trimmed().toLower();   // 20261019 ZJH 去空白、统一小写（存盘稳定）
     v.strBgImage = QDir::fromNativeSeparators(v.strBgImage.trimmed());   // 20261019 ZJH Q14e：背景图路径去空白、统一正斜杠
+    v.mapNames = uiNormalizeViewNames(v.mapNames);   // 20261019 ZJH Q14g：视图名译文只留认得的语言、非空的
     const QPoint ptOff(qBound(-kUiViewMaxW, v.ptBgOffset.x(), kUiViewMaxW), qBound(-kUiViewMaxH, v.ptBgOffset.y(), kUiViewMaxH));   // 20261019 ZJH 偏移钳进 ±工作区上限
     if (ptOff != v.ptBgOffset) {   // 20261019 ZJH 钳了
         note(QStringLiteral("视图「%1」的背景图偏移超出范围，已夹回").arg(v.strName));   // 20261019 ZJH 只进日志（i18n: skip）
@@ -363,6 +366,11 @@ QJsonObject UiDoc::toJson() const {
             ov.insert(QStringLiteral("backgroundX"), v.ptBgOffset.x());   // 20261019 ZJH X
             ov.insert(QStringLiteral("backgroundY"), v.ptBgOffset.y());   // 20261019 ZJH Y
         }
+        if (!v.mapNames.isEmpty()) {   // 20261019 ZJH Q14g（R2）：视图名译文（没有不写）
+            QJsonObject oNames;   // 20261019 ZJH 语言 → 名字
+            for (auto it = v.mapNames.constBegin(); it != v.mapNames.constEnd(); ++it) oNames.insert(it.key(), it.value());   // 20261019 ZJH 每种语言
+            ov.insert(QStringLiteral("names"), oNames);   // 20261019 ZJH 写进视图
+        }
         QJsonObject oAccess;   // 20261019 ZJH Q14d：访问权限（按角色键）
         for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) oAccess.insert(roleKey(r), uiAccessKey(v.access(r)));   // 20261019 ZJH 三种角色各一个
         ov.insert(QStringLiteral("access"), oAccess);   // 20261019 ZJH 写进视图
@@ -416,6 +424,10 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
         v.strBg = ov.value(QStringLiteral("background")).toString();   // 20261019 ZJH 背景色（格式不对的修复时改回跟主题）
         v.strBgImage = ov.value(QStringLiteral("backgroundImage")).toString();   // 20261019 ZJH Q14e：背景图（没写 = 没有）
         v.ptBgOffset = QPoint(jsonInt(ov.value(QStringLiteral("backgroundX")), 0), jsonInt(ov.value(QStringLiteral("backgroundY")), 0));   // 20261019 ZJH Q14e：偏移（没写 = 0；修复时夹回）
+        const QJsonObject oNames = ov.value(QStringLiteral("names")).toObject();   // 20261019 ZJH Q14g：视图名译文（没写 / 不是对象 = 没有）
+        for (auto it = oNames.constBegin(); it != oNames.constEnd(); ++it) {   // 20261019 ZJH 每种语言
+            if (it.value().isString()) v.mapNames.insert(it.key(), it.value().toString());   // 20261019 ZJH 字符串才收（认不认得语言修复时再收拾）
+        }
         const QJsonValue jAccess = ov.value(QStringLiteral("access"));   // 20261019 ZJH Q14d：访问权限（没写 = 都读写，老文件行为不变）
         if (!jAccess.isUndefined() && !jAccess.isObject()) lstNotes << QStringLiteral("视图「%1」的访问权限不是对象，按读写算").arg(v.strName);   // 20261019 ZJH 评审 B：写了但不是对象（只进日志，i18n: skip）
         const QJsonObject oAccess = jAccess.toObject();   // 20261019 ZJH 不是对象 = 空（都读写）
@@ -616,7 +628,7 @@ QStringList uiTabViews(const UiDoc& doc, const QStringList& lstViews, Role role,
 }
 
 // 20261019 ZJH 对话框按钮此刻的样子（见头文件）
-UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog) {
+UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role role, bool bInDialog, const QString& strLang) {
     UiDialogTarget t;   // 20261019 ZJH 结果
     const QString strId = strTarget.trimmed();   // 20261019 ZJH 目标视图编号
     if (strId.isEmpty()) {   // 20261019 ZJH 目标空：关闭它所在的对话框
@@ -633,11 +645,11 @@ UiDialogTarget uiDialogTargetOf(const UiDoc& doc, const QString& strTarget, Role
         return t;   // 20261019 ZJH 灰
     }
     if (pView->access(role) == UiAccess::None) {   // 20261019 ZJH 这个角色不能访问：灰（同 MERLIC 的「非活动」，不藏）
-        t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "没有权限打开「%1」").arg(pView->strName);   // 20261019 ZJH 说原因
+        t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "没有权限打开「%1」").arg(uiViewName(*pView, strLang));   // 20261019 ZJH 说原因（Q14g：视图名按语言）
         return t;   // 20261019 ZJH 灰
     }
     t.bEnabled = true;   // 20261019 ZJH 能开
-    t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "打开「%1」").arg(pView->strName);   // 20261019 ZJH 说开哪个
+    t.strTip = QCoreApplication::translate("quartz::ui::UiDoc", "打开「%1」").arg(uiViewName(*pView, strLang));   // 20261019 ZJH 说开哪个（Q14g：视图名按语言）
     return t;   // 20261019 ZJH 交回
 }
 

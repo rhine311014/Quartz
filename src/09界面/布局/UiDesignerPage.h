@@ -81,6 +81,11 @@ public:
     void addView();   // 20261019 ZJH 「+」新视图
     void insertFromLibrary(const QString& strKind);   // 20261019 ZJH 双击控件库：插到工作区左上角
     void beginRenameView(int nIndex);                 // 20261019 ZJH 双击页签：就地改名（页签上盖一个文字框）
+    void exportTranslations();   // 20261019 ZJH Q14g（R5）：「导出翻译…」——整份文档可翻的文字写成 Qt 的 .ts（每种非源语言一份：本版只有 en）
+    void importTranslations();   // 20261019 ZJH Q14g（R5）：「导入翻译…」——读 .ts 按对号写进文档（一步撤销），对不上的计数说一声
+    void setActualSize(bool bActual);   // 20261019 ZJH Q14g（R8）：工作区缩放档位（假 = 适应窗口、真 = 100%）
+    // 20261019 ZJH Q14g：只给用例——导出 / 导入不弹文件框，改调它拿路径（bSave 真 = 导出；空函数 = 恢复弹框；返回空 = 取消）
+    static void setTsFilePickerForTests(std::function<QString(QWidget*, bool bSave, const QString& strSuggested)> fn);
 
     // ---- 用例看 ----
     UiEditSession* session() const { return m_pSession.get(); }
@@ -130,6 +135,10 @@ private:
     QToolButton*      m_pBtnAlign = nullptr;   // 20261019 ZJH 对齐 ▾
     QToolButton*      m_pBtnZ = nullptr;   // 20261019 ZJH 层次 ▾
     QToolButton*      m_pBtnFactory = nullptr;   // 20261019 ZJH 恢复出厂
+    QToolButton*      m_pBtnZoom = nullptr;   // 20261019 ZJH Q14g：100%（按下 = 1:1）
+    QToolButton*      m_pBtnExportTr = nullptr;   // 20261019 ZJH Q14g：导出翻译…
+    QToolButton*      m_pBtnImportTr = nullptr;   // 20261019 ZJH Q14g：导入翻译…
+    quint64           m_nSessionSerial = 0;   // 20261019 ZJH Q14g 评审 A-S1：第几次打开（文件框开着时会话可能被关了又开：回来核序号，不拿指针地址比）
     QPushButton*      m_pBtnFinish = nullptr;   // 20261019 ZJH 完成
     QTreeWidget*      m_pLibrary = nullptr;   // 20261019 ZJH 控件库
     UiPropertyPanel*  m_pProps = nullptr;   // 20261019 ZJH 属性面板

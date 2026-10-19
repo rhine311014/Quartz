@@ -173,7 +173,7 @@ void FunctionPlotWidget::configure(const QVariantMap& mapProps) {
     m_bLimits = mapProps.value(QStringLiteral("limits"), false).toBool();   // 20261019 ZJH 显示边界
     m_dLower = mapProps.value(QStringLiteral("lower"), 0.0).toDouble();   // 20261019 ZJH 下边界
     m_dUpper = mapProps.value(QStringLiteral("upper"), 100.0).toDouble();   // 20261019 ZJH 上边界
-    m_strLowerLabel = mapProps.value(QStringLiteral("lowerLabel")).toString();   // 20261019 ZJH 下边界标签（用户写的，是数据、不翻译）
+    m_strLowerLabel = mapProps.value(QStringLiteral("lowerLabel")).toString();   // 20261019 ZJH 下边界标签（用户写的；Q14g：运行画面交进来的已套过译文）
     m_strUpperLabel = mapProps.value(QStringLiteral("upperLabel")).toString();   // 20261019 ZJH 上边界标签
     m_strTitle = mapProps.value(QStringLiteral("title")).toString();   // 20261019 ZJH 标题
     m_strXLabel = mapProps.value(QStringLiteral("xLabel")).toString();   // 20261019 ZJH X 轴标签

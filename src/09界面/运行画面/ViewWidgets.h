@@ -17,6 +17,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QComboBox;
 class QPushButton;
 class QStackedWidget;
 class QTabBar;
@@ -92,6 +93,24 @@ private:
     QString  m_strViewId;          // 20261019 ZJH 视图编号
     QWidget* m_pHost = nullptr;    // 20261019 ZJH 宿主
     QString  m_strKeyPrefix;       // 20261019 ZJH 实例键前缀（运行画面设）
+};
+
+// 20261019 ZJH Q14g（设计 docs/superpowers/specs/2026-10-19-quartz-q14g-translate-zoom-design.md R6，照 MERLIC「语言选择」）：
+// 一个下拉列程序认得的语言（「本族语名 (代码)」）；用户选了发 languageChosen（程序设当前项不发）。不要能力（MERLIC 操作员就能切）
+class LanguageSelectWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit LanguageSelectWidget(QWidget* pParent = nullptr);   // 20261019 ZJH 建下拉（列 i18n::languageCodes()）
+    void configure(const QVariantMap& mapProps);   // 20261019 ZJH fontPt / color / background
+    void setCurrentLanguage(const QString& strCode);   // 20261019 ZJH 设当前项（不发信号；认不出的代码回落第一项）
+    QString currentLanguage() const;   // 20261019 ZJH 当前项的代码
+    QComboBox* comboBox() const { return m_pCombo; }   // 20261019 ZJH 里面的下拉（用例点）
+
+signals:
+    void languageChosen(const QString& strCode);   // 20261019 ZJH 用户选了一种语言（代码）
+
+private:
+    QComboBox* m_pCombo = nullptr;   // 20261019 ZJH 下拉
 };
 
 }  // namespace quartz::ui

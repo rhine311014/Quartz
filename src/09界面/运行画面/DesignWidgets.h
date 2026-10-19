@@ -24,7 +24,7 @@ protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 20261019 ZJH 背景（有就填）+ 按宽省略的文字
 
 private:
-    QString m_strText;              // 20261019 ZJH 显示的文字（用户填的，是数据、不翻译）
+    QString m_strText;              // 20261019 ZJH 显示的文字（用户填的；Q14g：运行画面交进来的已套过译文）
     int     m_nFontPt = 12;         // 20261019 ZJH 字号
     bool    m_bBold = false;        // 20261019 ZJH 加粗
     QString m_strColor;             // 20261019 ZJH 文字色（空 = 主题文字色）

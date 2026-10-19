@@ -72,6 +72,7 @@ public:
     const QVector<QVector<double>>& series() const { return m_vecCurves; }   // 20261019 ZJH 此刻的值（用例核对）
     UiPlotRange range() const;   // 20261019 ZJH 此刻的 Y 量程（用例核对；画的时候用同一个）
     bool legendShown() const;   // 20261019 ZJH 画不画图例（连了开放项的曲线 2 条以上）
+    QString title() const { return m_strTitle; }   // 20261019 ZJH Q14g 评审 B-G1：此刻的标题（用例核译文）
     void setNote(const QString& strNote);   // 20261019 ZJH Q14e 评审 B-D7：悬停（画不了的曲线说原因；空 = 没有）
     const QVector<double>& xTicks() const { return m_vecXTicks; }   // 20261019 ZJH Q14e 变异 W12：最近一次画的横轴刻度（只给用例核：件序 / 下标按整数走）
 
