@@ -4212,9 +4212,13 @@ void FlowEditController::onBvFineEdited(const QString& strPath, const QJsonValue
 
 QString FlowEditController::touchRefusal(const QString& strNode) const {
     const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 草稿里的这个工具
-    // 不是卡尺 / 找圆 / 拟合直线（含没选、多选）
-    if (!pNode || vision::touch::touchToolOf(pNode->strType) == vision::touch::TouchTool::None)
-        return tr("只有卡尺、找圆、拟合直线能取样、一键调优：先选中一个");
+    // 20261021 ZJH Q16b：这个工具的取样类别（没选 / 多选 / 不支持 = None）
+    const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
+    // 不支持取样的工具（含没选、多选）；20261021 ZJH Q16b 评审 B-12：一句里只留一个冒号
+    if (eTool == vision::touch::TouchTool::None)
+        return tr("能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR（匹配在「模板制作」页）——先选中一个");
+    // 20261021 ZJH Q16b 取舍 B-b：匹配的模型框走模板制作页（候选 → 回测 → 写入），编辑器里不另开一条取样即训练的路
+    if (vision::touch::touchTraits(eTool).bModelBox) return tr("匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」");
     if (!PermGuard::instance().can(Capability::EditParams)) return tr("当前身份不能改参数");   // 降权：建议写不进去
     // 掩模 / 负区域会话占着大图与参考图（取样画在实况帧上，两者会互相顶掉）
     if (m_pSetup && m_pSetup->regionSessionActive()) return tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」");
@@ -4222,7 +4226,35 @@ QString FlowEditController::touchRefusal(const QString& strNode) const {
 }
 
 QString FlowEditController::touchHint() const {
+    const vision::FlowNode* pNode = m_model.flow().node(m_touch.strNode);   // 20261021 ZJH 取样写的那个工具
+    const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
+    // 20261021 ZJH Q16b：斑点的 Ctrl 是放宽本工具（Q16-R2），别的是追加同类工具；Q16b 评审 B-3：停在哪按类别说（件 / 码 / 一行字 / 边）
+    if (vision::touch::touchTraits(eTool).bCtrlWidens) {
+        return tr("把鼠标停在件上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点「取样」退出").arg(m_touch.strNode);
+    }
+    if (eTool == vision::touch::TouchTool::BarCode || eTool == vision::touch::TouchTool::DataCode) {
+        return tr("把鼠标停在码上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出").arg(m_touch.strNode);
+    }
+    if (eTool == vision::touch::TouchTool::Ocr) {
+        return tr("把鼠标停在一行字上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出").arg(m_touch.strNode);
+    }
     return tr("把鼠标停在边上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出").arg(m_touch.strNode);
+}
+
+QString FlowEditController::touchButtonTip(const QString& strNode) const {
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261021 ZJH 选中的工具
+    const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
+    // 20261021 ZJH Q16b：取样按钮提示按类别说清停在哪、Ctrl 做什么；卡尺 / 找圆 / 拟合直线用预览条的缺省句（返回空）
+    if (vision::touch::touchTraits(eTool).bCtrlWidens) {
+        return tr("取样：鼠标停在件上看建议（浅蓝），单击按它定灰度与面积范围；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点一下退出");
+    }
+    if (eTool == vision::touch::TouchTool::BarCode || eTool == vision::touch::TouchTool::DataCode) {
+        return tr("取样：鼠标停在码上看建议（浅蓝），单击写进读码框与码的参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出");
+    }
+    if (eTool == vision::touch::TouchTool::Ocr) {
+        return tr("取样：鼠标停在一行字上看建议（浅蓝），单击写进识别框与分割参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出");
+    }
+    return QString();   // 20261021 ZJH 预览条缺省句
 }
 
 bool FlowEditController::baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const {
@@ -4288,7 +4320,9 @@ bool FlowEditController::touchFrameFor(const QString& strNode, TouchFrame* pOut,
         }
     }
     // ② 基准：跟着上游基准走、且上游真有发基准的节点时，要这一帧的基准
-    if (vision::followsBase(pNode->strType, pNode->params, &m_registry) && baseProducerUpstream(flowEff, strNode)) {
+    // 20261021 ZJH Q16b 评审 A-8：建议不含 ROI 的类别（斑点）用不上基准，不为它要求先试跑
+    if (vision::touch::touchTraits(vision::touch::touchToolOf(pNode->strType)).bWritesRoi && vision::followsBase(pNode->strType, pNode->params, &m_registry)
+        && baseProducerUpstream(flowEff, strNode)) {
         const QVariantList lstBase = m_bLocalResult ? recordedBase(flowEff, strNode) : QVariantList();
         bool bValid = lstBase.size() == 6;   // 位姿六元组
         for (const QVariant& v : lstBase) bValid = bValid && std::isfinite(v.toDouble());   // 坏位姿是六个 NaN
@@ -4329,7 +4363,10 @@ void FlowEditController::refreshTouchState() {
             m_pToolBar->setHint(touchHint(), false, true);
         }
     }
-    m_pPreview->setTouchState(strWhy.isEmpty(), m_touch.bActive, strWhy);   // 按钮：能用 / 按下 / 灰着时的原因
+    // 按钮：能用 / 按下 / 灰着时的原因；20261021 ZJH Q16b：调优只给有一键调优的类别，取样提示按工具写
+    const vision::FlowNode* pSel = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261021 ZJH 选中的工具
+    const bool bTunable = pSel && vision::touch::touchTraits(vision::touch::touchToolOf(pSel->strType)).bTunable;   // 20261021 ZJH 有没有一键调优
+    m_pPreview->setTouchState(strWhy.isEmpty(), m_touch.bActive, strWhy, bTunable, touchButtonTip(strNode));
 }
 
 bool FlowEditController::setTouch(bool bOn, QString* pWhy) {
@@ -4387,8 +4424,8 @@ vision::touch::TouchOptions FlowEditController::touchOptionsFor(const QString& s
     HalconView* pView = m_pPreview->view();
     // 屏幕上约 8 个逻辑像素以内的边算「在光标上」、局部窗口约 160 个逻辑像素：按缩放换成图像像素
     // （currentZoom 是物理像素 / 图像像素，除以设备像素比得逻辑像素 / 图像像素）
-    const double dZoom = std::max(1e-3, pView->currentZoom() / std::max(1.0, pView->devicePixelRatioF()));
-    return vision::touch::touchOptionsFrom(effectiveParamMap(strNode), std::clamp(8.0 / dZoom, 2.0, 40.0), std::clamp(160.0 / dZoom, 80.0, 400.0));
+    // 20261021 ZJH Q16b 评审 B-11：换算挪进取样模块（模板页同一份）
+    return vision::touch::touchOptionsAtZoom(effectiveParamMap(strNode), pView->currentZoom() / std::max(1.0, pView->devicePixelRatioF()));
 }
 
 QVariantMap FlowEditController::effectiveParamMap(const QString& strNode) const {
@@ -4443,7 +4480,23 @@ void FlowEditController::onTouchHover(double dRow, double dCol) {
     }
     // 按着 Ctrl（要追加）且明暗与上一次写进去的相反：先画红（照样能加，MERLIC 口径），顶栏点明
     const bool bCtrl = QApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+    const vision::touch::TouchTraits traits = vision::touch::touchTraits(p.eTool);   // 20261021 ZJH 这一类的特性（斑点的 Ctrl 是放宽）
+    if (traits.bCtrlWidens) {
+        // 20261021 ZJH Q16b 斑点：Ctrl 是放宽本工具——按着 Ctrl 时先试一下放宽，放不了（明暗相反）画红说原因
+        QString strWhyWiden;   // 20261021 ZJH 放宽不了的原因（空 = 能放宽 / 没按 Ctrl）
+        if (bCtrl) {
+            const vision::touch::TouchProposal w = vision::touch::touchWiden(p, effectiveParamMap(m_touch.strNode));
+            if (!w.bOk) strWhyWiden = w.strWhy;
+        }
+        pView->setTouchPreview(p.vecPreview, !strWhyWiden.isEmpty() ? HalconView::TouchShade::Conflict : HalconView::TouchShade::Hover);
+        m_pToolBar->setHint(!strWhyWiden.isEmpty() ? tr("%1——%2").arg(p.strSummary, strWhyWiden)
+                                                   : tr("%1——单击写进「%2」，Ctrl 单击把它也包进来").arg(p.strSummary, m_touch.strNode),
+                            false, true);
+        m_touch.last = std::move(p);   // 记下：单击就写它
+        return;
+    }
     const bool bFlip = m_touch.nLastPolarity != 0 && p.nPolarity != 0 && p.nPolarity != m_touch.nLastPolarity;
+    // 20261021 ZJH Q16b 评审 B-7h：bPoor 只出在匹配（模板页画红），编辑器里能取样的类别不产生它，这里不判
     pView->setTouchPreview(p.vecPreview, bCtrl && bFlip ? HalconView::TouchShade::Conflict : HalconView::TouchShade::Hover);
     m_pToolBar->setHint(bCtrl && bFlip ? tr("%1——明暗与上一次相反（照样能加）").arg(p.strSummary)
                                        : tr("%1——单击写进「%2」，Ctrl 单击再加一个").arg(p.strSummary, m_touch.strNode),
@@ -4451,7 +4504,7 @@ void FlowEditController::onTouchHover(double dRow, double dCol) {
     m_touch.last = std::move(p);   // 记下：单击就写它
 }
 
-void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrl) {
+void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrlIn) {
     if (!m_touch.bActive) return;   // 不是本类开的取样（兜底）
     refreshTouchState();            // 同悬停：先对齐
     if (!m_touch.bActive) return;
@@ -4471,17 +4524,29 @@ void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrl) {
         failEdit(p.strWhy, nullptr);
         return;
     }
-    // Q5 评审 A-5：跟随基准的工具，框写在参考系里（预览留在这一帧的坐标）
-    const QVariantMap roiWrite = frame.bHasBase ? vision::touch::touchRoiToBase(eTool, p.roi, frame.hoBase) : p.roi;
+    const QVariantMap mapCur = effectiveParamMap(strCur);   // 当前工具此刻的参数（20261021 ZJH 挪到这里：放宽要用）
+    // 20261021 ZJH Q16b（Q16-R2）：斑点的 Ctrl 单击是放宽本工具——建议换成与当前参数的并集，下面按普通单击写回本工具（不插新工具）
+    const bool bWiden = bCtrlIn && vision::touch::touchTraits(eTool).bCtrlWidens;
+    const bool bCtrl = bCtrlIn && !bWiden;   // 追加同类工具（Q5-R2）
+    if (bWiden) {
+        p = vision::touch::touchWiden(p, mapCur);
+        if (!p.bOk) {   // 明暗相反（取舍 B-i）：不写，顶栏说原因
+            m_pPreview->view()->setTouchPreview({}, HalconView::TouchShade::None);
+            failEdit(tr("没放宽「%1」：%2").arg(strCur, p.strWhy), nullptr);
+            return;
+        }
+    }
+    // Q5 评审 A-5：跟随基准的工具，框写在参考系里（预览留在这一帧的坐标）；20261021 ZJH Q16b：斑点建议不含 ROI
+    const QVariantMap roiWrite = p.strRoiKey.isEmpty() ? QVariantMap() : (frame.bHasBase ? vision::touch::touchRoiToBase(eTool, p.roi, frame.hoBase) : p.roi);
     const bool bFlip = m_touch.nLastPolarity != 0 && p.nPolarity != 0 && p.nPolarity != m_touch.nLastPolarity;   // 明暗与上一次相反
-    const QVariantMap mapCur = effectiveParamMap(strCur);   // 当前工具此刻的参数
     // 写完之后的共同收尾：记明暗、预览转绿、顶栏一句；Q5 评审 B-12：单击可能把焦点交给了大图里的 HALCON 子窗口（按键进不了 Qt，
     // Esc 退不出取样）——把焦点拉回预览条
-    auto fnDone = [this, &p, bCtrl, bFlip](const QString& strTarget) {
+    auto fnDone = [this, &p, bCtrl, bFlip, bWiden](const QString& strTarget) {
         if (p.nPolarity != 0) m_touch.nLastPolarity = p.nPolarity;   // 记下这一次的明暗口径
         m_touch.last = vision::touch::TouchProposal();               // 用过了：同一处再点重新算
         if (m_touch.bActive) m_pPreview->view()->setTouchPreview(p.vecPreview, HalconView::TouchShade::Confirmed);   // 转绿，0.6 s 后自清
-        QString strHint = bCtrl ? tr("已加「%1」并写进：%2").arg(strTarget, p.strSummary) : tr("已写进「%1」：%2").arg(strTarget, p.strSummary);
+        QString strHint = bCtrl ? tr("已加「%1」并写进：%2").arg(strTarget, p.strSummary)
+                                : (bWiden ? tr("已放宽「%1」：%2").arg(strTarget, p.strSummary) : tr("已写进「%1」：%2").arg(strTarget, p.strSummary));
         if (bCtrl && bFlip) strHint += tr("（明暗与上一次相反）");
         m_pToolBar->setHint(strHint, false, m_touch.bActive);   // 取样还开着：挂着，下一次悬停换掉
         m_pPreview->activateWindow();
@@ -4511,7 +4576,7 @@ void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrl) {
         const QString strNew = insertTool(strType, ToolCatalog::info(strType).strDisplay, strCur, &strWhy);
         if (strNew.isEmpty()) return;   // 顶栏已说原因（结构锁、身份、没装……）
         for (auto it = mapCarry.cbegin(); it != mapCarry.cend(); ++it) params.set(it.key(), it.value());
-        params.set(p.strRoiKey, roiWrite);
+        if (!p.strRoiKey.isEmpty()) params.set(p.strRoiKey, roiWrite);   // 20261021 ZJH Q16b：建议含 ROI 才写
         for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) params.set(it.key(), it.value());
         QStringList lstKeys;
         if (!writeTouchParams(strNew, tr("取样「%1」").arg(strNew), params, &lstKeys, &strWhy)) {
@@ -4532,7 +4597,7 @@ void FlowEditController::onTouchClicked(double dRow, double dCol, bool bCtrl) {
         failEdit(tr("没写进「%1」：%2").arg(strCur, strWhy), nullptr);
         return;
     }
-    params.set(p.strRoiKey, roiWrite);   // ROI
+    if (!p.strRoiKey.isEmpty()) params.set(p.strRoiKey, roiWrite);   // ROI（20261021 ZJH Q16b：斑点不写区域）
     for (auto it = p.params.cbegin(); it != p.params.cend(); ++it) params.set(it.key(), it.value());   // 阈值、极性……
     // Q5 评审 B-6：建议与工具此刻的值一样（同一处再点一下）——不推命令、不发高亮、不重跑
     bool bSame = true;
@@ -4557,6 +4622,8 @@ bool FlowEditController::tuneCurrent(QString* pWhy) {
     else if (!touchFrameFor(strNode, &frame, &strWhy)) return failEdit(strWhy, pWhy);
     const vision::FlowNode* pNode = m_model.flow().node(strNode);
     const vision::touch::TouchTool eTool = vision::touch::touchToolOf(pNode->strType);
+    // 20261021 ZJH Q16b 取舍 B-c：一键调优只给卡尺 / 找圆 / 拟合直线（按钮本来就灰着，这里兜底：用例 / 快捷入口）
+    if (!vision::touch::touchTraits(eTool).bTunable) return failEdit(tr("「%1」没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参").arg(strNode), pWhy);
     const QVariantMap mapCur = effectiveParamMap(strNode);   // 工具此刻的参数（ROI 就在里面，调优不动它）
     // Q5 评审 A-5：跟随基准的工具，ROI 在参考系里——换到这一帧再量（只拿来量，不写回）
     const QVariantMap roiHere = frame.bHasBase ? vision::touch::touchRoiFromBase(eTool, mapCur.value(vision::touch::touchRoiKey(eTool)).toMap(), frame.hoBase)

@@ -135,6 +135,7 @@
 #include <QCheckBox>      // 20261012 ZJH Q8 评审 B-I4：机台页的勾选（点真控件）
 #include <QToolButton>    // 20261012 ZJH Q8 评审 B-I4：阶段板「工步 | 机台」切页按钮
 #include <QSettings>
+#include <QShortcut>   // 20261021 ZJH Q16b-P3：模板页取样的 Esc
 #include <QSignalSpy>
 #include <QPointer>   // 20261011 ZJH Q2e 评审修正：核表格部件没被重摆删掉
 #include <QTimer>   // 20261011 ZJH Q2e 评审修正：假产线 50 ms 后回完成
@@ -1959,6 +1960,152 @@ int scenarioTplPage() {
     expect(!pBtnOld || pBtnOld->isVisible(), "old node-setup key back in run mode");
     pRig->enterSetup();
     expect(pPage->isVisible() && pBtnTpl->isChecked() && fnPos(pPage) == QStringLiteral("0,0,8,12"), "sub-page kept across a run/setup round trip", fnPos(pPage));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261021 ZJH Q16b-P3：模板制作页的匹配取样（设计 §3、取舍 B-b）——悬停出模型框建议、单击当草稿框（「已改未训练」、手柄挂上、取样退出）；
+// Ctrl 单击同单击；工具换成掩模时取样灰、开着的取样随之收掉。参考图：暗底上一个亮十字（中心 (240, 320)、臂长 2 × 60、臂宽 2 × 12）
+HalconCpp::HImage tplCrossImage() {
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(640) * 480, 40);   // 20261021 ZJH 暗底
+    for (int r = 0; r < 480; ++r) {
+        for (int c = 0; c < 640; ++c) {
+            const bool bH = std::abs(r - 240) <= 12 && std::abs(c - 320) <= 60;   // 20261021 ZJH 横臂
+            const bool bV = std::abs(c - 320) <= 12 && std::abs(r - 240) <= 60;   // 20261021 ZJH 竖臂
+            if (bH || bV) vecBuf[static_cast<std::size_t>(r) * 640 + static_cast<std::size_t>(c)] = 200;
+        }
+    }
+    return HalconCpp::HImage("byte", 640, 480, vecBuf.data());
+}
+
+int scenarioTplTouch() {
+    auto* pRig = new AsmUiRig();   // 20261021 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    // 20261021 ZJH 检测工位搭「图像源 → 形状匹配」，参考图是亮十字、模型框随便一个（训过的样子）
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    pump(200);
+    expect(!strShape.isEmpty(), "shape match inserted", strWhy);
+    if (strShape.isEmpty()) return 1;
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());
+    tplCrossImage().WriteImage("png", 0, strAbs.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roi0{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 10.0}, {QStringLiteral("r2"), 60.0}, {QStringLiteral("c2"), 60.0}};
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi0, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    const QString strKey = kPlain + QLatin1Char('/') + strShape;
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplCrossImage();
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261021 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pPage);
+    pump(150);
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    expect(pBtnTpl != nullptr, "template segment found");
+    if (!pBtnTpl) return 1;
+    pBtnTpl->click();
+    pump(300);
+    // 20261021 ZJH 选中形状匹配那一条（清单按签名重建，条目每次重新找）
+    auto fnEntry = [pPage, strKey]() -> QTreeWidgetItem* {
+        QTreeWidget* pTree = pPage->listWidget();
+        for (int i = 0; i < pTree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem* pG = pTree->topLevelItem(i);
+            for (int j = 0; j < pG->childCount(); ++j) {
+                if (pG->child(j)->data(0, Qt::UserRole).toString() == strKey) return pG->child(j);
+            }
+        }
+        return nullptr;
+    };
+    pumpUntil([&] { return fnEntry() != nullptr; }, 3000);
+    if (!fnEntry()) return 1;
+    pPage->listWidget()->setCurrentItem(fnEntry());
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "entry selected: image loaded");
+    pump(100);
+    HalconView* pView = pPage->strip()->view();
+    // 20261021 ZJH ① 模型框工具下「取样」可点；点下：视图进取样、手柄收起、按钮按下
+    QPushButton* pBtnTouch = pPage->touchButton();
+    expect(pBtnTouch != nullptr && pBtnTouch->isEnabled(), "touch available on a shape-match entry with the box tool");
+    if (!pBtnTouch) return 1;
+    pBtnTouch->click();
+    pump(50);
+    expect(pPage->touchActive() && pView->touchActive() && !pView->roiEditing() && pBtnTouch->isChecked(), "touch on: view touching, handles down, button pressed");
+    // 20261021 ZJH ② 悬停十字：件轮廓 + 模型框预览
+    emit pView->touchHover(240.0, 320.0);
+    pump(50);
+    expect(pView->touchPreviewCount() == 2 && pView->touchShade() == HalconView::TouchShade::Hover, "hover previews the part and the model box",
+           QString::number(pView->touchPreviewCount()));
+    // 20261021 ZJH ③ 单击：建议进草稿（已改未训练）、取样退出；线上参数不动（训练才写）
+    emit pView->touchClicked(240.0, 320.0, false);
+    pump(200);
+    const QVariantMap roiDraft = pCtl->displayRoi();
+    std::printf("info draft roi r1=%s c1=%s r2=%s c2=%s\n", qPrintable(roiDraft.value(QStringLiteral("r1")).toString()), qPrintable(roiDraft.value(QStringLiteral("c1")).toString()),
+                qPrintable(roiDraft.value(QStringLiteral("r2")).toString()), qPrintable(roiDraft.value(QStringLiteral("c2")).toString()));
+    expect(pCtl->draft().dirty() && roiDraft.value(QStringLiteral("r1")).toDouble() < 180.0 && roiDraft.value(QStringLiteral("r1")).toDouble() > 160.0
+               && roiDraft.value(QStringLiteral("c2")).toDouble() > 380.0 && roiDraft.value(QStringLiteral("c2")).toDouble() < 400.0,
+           "the box goes into the draft around the cross");
+    expect(fnEntry() && fnEntry()->text(1) == QStringLiteral("已改未训练"), "entry says changed, not trained", fnEntry() ? fnEntry()->text(1) : QString());
+    // 20261021 ZJH 离屏没有 HALCON 原生窗口，视图挂不了手柄（beginRoiEdit 当场取消）：这里只核取样退出、按钮弹起（挂手柄走的是 applyTool 那条老路）
+    expect(!pPage->touchActive() && !pView->touchActive() && !pBtnTouch->isChecked(), "touch ends after the click",
+           QStringLiteral("page %1 view %2 checked %3").arg(pPage->touchActive()).arg(pView->touchActive()).arg(pBtnTouch->isChecked()));
+    expect(pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap() == roi0, "online modelRoi untouched until training");
+    // 20261021 ZJH ④ Ctrl 单击同单击（本页一次框一个模型）。Q16b 评审 B-7c：先放弃草稿（框回到线上的那个），Ctrl 单击要把建议重新写进草稿
+    pPage->discardButton()->click();
+    pump(200);
+    expect(!pCtl->draft().dirty() && pCtl->displayRoi() == roi0, "draft discarded before the ctrl-click");
+    pBtnTouch->click();
+    pump(50);
+    emit pView->touchHover(240.0, 320.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 320.0, true);
+    pump(200);
+    expect(!pPage->touchActive() && pCtl->draft().dirty() && pCtl->displayRoi() == roiDraft, "ctrl-click works like a click");
+    // 20261021 ZJH ④b Esc 收取样（Q16b 评审 B-7f）
+    pBtnTouch->click();
+    pump(50);
+    QShortcut* pEsc = nullptr;   // 20261021 ZJH 本页的 Esc（只在取样时启用）
+    for (QShortcut* pS : pPage->findChildren<QShortcut*>()) {
+        if (pS->key() == QKeySequence(Qt::Key_Escape)) pEsc = pS;
+    }
+    expect(pEsc != nullptr && pEsc->isEnabled() && pPage->touchActive(), "esc armed while touching");
+    if (pEsc) emit pEsc->activated();
+    pump(50);
+    expect(!pPage->touchActive() && !pView->touchActive() && pEsc != nullptr && !pEsc->isEnabled(), "esc ends touch");
+    // 20261021 ZJH ④c 离页收取样（Q16b 评审 A-9 / B-6）：开着取样点「工作台」，回来不在取样
+    pBtnTouch->click();
+    pump(50);
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));
+    expect(pBtnWork != nullptr && pPage->touchActive(), "touch on before leaving the page");
+    if (pBtnWork) pBtnWork->click();
+    pump(200);
+    expect(!pPage->touchActive() && !pView->touchActive(), "leaving the page ends touch");
+    pBtnTpl->click();
+    pump(300);
+    // 20261021 ZJH ⑤ 取样开着时换成掩模工具：取样收掉、按钮灰
+    pBtnTouch->click();
+    pump(50);
+    expect(pPage->touchActive(), "touch on again");
+    // 20261021 ZJH 与用户点「掩模」同一条路（工具按钮组 → setTool → applyTool）
+    QPushButton* pBtnMask = nullptr;
+    for (QPushButton* pB : pPage->findChildren<QPushButton*>()) {
+        if (pB->text() == QStringLiteral("掩模")) pBtnMask = pB;
+    }
+    expect(pBtnMask != nullptr && pBtnMask->isEnabled(), "mask tool button found");
+    if (pBtnMask) pBtnMask->click();
+    pump(100);
+    expect(!pPage->touchActive() && !pView->touchActive() && !pBtnTouch->isEnabled(), "switching to the mask tool ends touch and greys the button");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -6422,6 +6569,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
+    else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
@@ -6537,6 +6685,14 @@ TEST_CASE("Q2c-T10 训练统一入口：工作台的训练 / 编辑掩模 / 编�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplentry")));
+}
+
+TEST_CASE("Q16b-P3 template page touch: hovering a part previews the model box, a click puts it into the draft and ends touch, ctrl-click is the same, the mask tool ends touch") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tpltouch"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tpltouch")));
 }
 
 TEST_CASE("Q2c-T11 方案保护：受保护方案点「调机」问口令——错了留在生产态、对了进调机态且本会话不再问；换人退回生产态要重输；锁着停在调机态时接上闸退回；生产态开模板设置要口令；审计不记口令") {

@@ -102,8 +102,10 @@ public:
     void clearRoiFields();                              // 收起数值框，像素读数回来
 
     // 20261012 ZJH Q5 easyTouch：「取样」开关与「调优」按钮（ROI 按钮右边；只有启用了框选工具的那份预览条才露，见 setRoiBarEnabled）。
-    // bAvailable 假 = 两颗都灰、提示写 strWhy（不是卡尺 / 找圆 / 拟合直线、正在框选……）；bActive = 取样开着（按钮按下）
-    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy);
+    // bAvailable 假 = 两颗都灰、提示写 strWhy（工具不支持取样、正在编辑掩模……）；bActive = 取样开着（按钮按下）
+    // 20261021 ZJH Q16b：bTunable 假 = 「调优」单独灰（斑点 / 读码 / OCR 能取样、没有一键调优，取舍 B-c）；strTouchTip 非空 = 取样按钮按工具写的提示
+    //（斑点的 Ctrl 是放宽）。两个参数有缺省，老调用方不变
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString());
     bool touchButtonEnabled() const;   // 用例读
     bool touchButtonChecked() const;   // 用例读
     bool tuneButtonEnabled() const;    // 用例读

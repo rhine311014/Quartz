@@ -1128,12 +1128,12 @@ int scenarioTouch(const QString& strRoot) {
     const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
     pump(100);
     expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper under the image source", strCal + QStringLiteral(" ") + strWhy);
-    // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了
-    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了（20261021 ZJH Q16b：斑点能取样了，换成判定）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
     pump(100);
-    expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch greyed on a blob");
+    expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch greyed on a judge");
     expect(pStrip->touchButtonTip().contains(QStringLiteral("卡尺")), "tip says which tools", pStrip->touchButtonTip());
-    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive(), "touch refused on a blob", strWhy);
+    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive(), "touch refused on a judge", strWhy);
     // 20261012 ZJH ①b Q5 评审 A-5：跟着上游基准走的卡尺（接在位置修正下）没试跑过——这一帧的基准不知道，框换算不了：开不了取样、调不了，说要先试跑
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
     pump(100);
@@ -1248,10 +1248,10 @@ int scenarioTouch(const QString& strRoot) {
         pump(150);
         expect(pEd->draftModel().flow().node(QStringLiteral("坏")) == nullptr, "the broken node is undone");
     }
-    // 20261012 ZJH ⑨ 换到不支持的工具：取样收掉、解冻、按钮灰
-    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    // 20261012 ZJH ⑨ 换到不支持的工具：取样收掉、解冻、按钮灰（20261021 ZJH Q16b：换成判定）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
     pump(100);
-    expect(!pEd->touchActive() && !pView->touchActive() && !pStrip->frozen() && !pStrip->touchButtonEnabled(), "selecting a blob ends touch and unfreezes");
+    expect(!pEd->touchActive() && !pView->touchActive() && !pStrip->frozen() && !pStrip->touchButtonEnabled(), "selecting a judge ends touch and unfreezes");
     // 20261012 ZJH ⑩ Esc 收尾
     pEd->focusNode(QString::fromLatin1(kSt), strCal);
     pump(100);
@@ -1423,6 +1423,154 @@ int scenarioTouch(const QString& strRoot) {
 // 20261012 ZJH Q5-T6 场景 tuned：调过的参数高亮（工作区页签与属性面板 3 秒、期内重建照亮、别的工具不亮、到期清）与「调优」按钮
 // （偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令）。
 // Q5 评审 B-5：工作区页签里的字不跟着变色（全局规则原来也命中页签本体，子标签按重建时的父属性上色、到期不还原），属性面板区域行的摘要标签照旧变色
+// 20261021 ZJH Q16b-P2 场景 touchq16b：斑点取样（单击写灰度 / 面积、Ctrl 单击放宽本工具不加工具、明暗相反拒绝）、匹配取样指去模板页、斑点的「调优」灰着。
+// 合成帧：暗底（40）上两个大亮盘（半径 20）与一个小亮盘（半径 10）；斑点接在图像源下（不跟基准，没试跑也能取样）
+std::vector<unsigned char> discFrameBytes() {
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(kTouchW) * kTouchH, 40);   // 20261021 ZJH 暗底
+    struct D { double dRow, dCol, dR; };
+    const D arr[] = {{120.0, 120.0, 20.0}, {120.0, 320.0, 20.0}, {300.0, 200.0, 10.0}};   // 20261021 ZJH 两大一小
+    for (int r = 0; r < kTouchH; ++r) {
+        for (int c = 0; c < kTouchW; ++c) {
+            for (const D& d : arr) {
+                if ((r - d.dRow) * (r - d.dRow) + (c - d.dCol) * (c - d.dCol) <= d.dR * d.dR) vecBuf[static_cast<std::size_t>(r) * kTouchW + c] = 200;   // 20261021 ZJH 亮盘
+            }
+        }
+    }
+    return vecBuf;
+}
+
+int scenarioTouchQ16b(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pStrip != nullptr && pBar != nullptr, "preview strip and tool bar found");
+    if (!pStrip || !pBar) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261021 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261021 ZJH 预览条露面：大图要有窗口尺寸与缩放（拾取半径按缩放换算）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    feedTouchFrame(pEd, touchFrame(discFrameBytes()));
+    pump(150);
+    expect(pView->baseImage().IsInitialized(), "the disc frame is on the preview");
+    auto fnEff = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey); };
+    QString strWhy;
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strBlob.isEmpty() && pRig->live().node(strBlob) != nullptr, "a blob under the image source", strBlob + QStringLiteral(" ") + strWhy);
+    // 20261021 ZJH ① 形状匹配：取样灰着、指去模板制作页（取舍 B-b）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("形状匹配"));
+    pump(100);
+    expect(!pStrip->touchButtonEnabled() && pStrip->touchButtonTip().contains(QStringLiteral("模板制作")), "match touch points to the template page", pStrip->touchButtonTip());
+    expect(!pEd->setTouch(true, &strWhy) && strWhy.contains(QStringLiteral("模板制作")), "match touch refused", strWhy);
+    // 20261021 ZJH ② 斑点：取样可用、调优灰着（取舍 B-c）；点调优说没有
+    pEd->focusNode(QString::fromLatin1(kSt), strBlob);
+    pump(100);
+    expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "blob: touch available, tune greyed");
+    expect(pStrip->touchButtonTip().contains(QStringLiteral("放宽")), "blob touch tip explains ctrl widens", pStrip->touchButtonTip());
+    expect(!pEd->tuneCurrent(&strWhy) && strWhy.contains(QStringLiteral("一键调优")), "tuning a blob is refused", strWhy);
+    expect(pEd->setTouch(true, &strWhy), "touch on the blob", strWhy);
+    pump(50);
+    expect(pBar->hintText().contains(QStringLiteral("放宽")), "hint explains the blob ctrl gesture", pBar->hintText());
+    // 20261021 ZJH ③ 悬停大盘：预览 + 摘要；单击写进灰度区间与面积范围（一步命令），区域不动
+    const QVariant varRoi0 = fnEff(strBlob, "roiRect1");
+    emit pView->touchHover(120.0, 120.0);
+    pump(50);
+    expect(pView->touchPreviewCount() > 0 && pView->touchShade() == HalconView::TouchShade::Hover, "hover shows the part outline");
+    expect(pBar->hintText().contains(QStringLiteral("亮斑")), "hint carries the summary", pBar->hintText());
+    emit pView->touchClicked(120.0, 120.0, false);
+    pump(100);
+    const double dAreaMin1 = fnEff(strBlob, "areaMin").toDouble();
+    std::printf("info blob gray=[%s, %s] area=[%s, %s]\n", qPrintable(fnEff(strBlob, "grayMin").toString()), qPrintable(fnEff(strBlob, "grayMax").toString()),
+                qPrintable(fnEff(strBlob, "areaMin").toString()), qPrintable(fnEff(strBlob, "areaMax").toString()));
+    expect(fnEff(strBlob, "grayMin").toDouble() > 40.0 && fnEff(strBlob, "grayMin").toDouble() < 200.0 && fnEff(strBlob, "grayMax").toDouble() == 255.0, "gray range written");
+    expect(dAreaMin1 > 500.0 && dAreaMin1 < 700.0, "area min about half the big disc", QString::number(dAreaMin1));
+    expect(fnEff(strBlob, "roiRect1") == varRoi0, "the blob region is untouched");
+    expect(pEd->draftModel().undoStack()->undoText().contains(QStringLiteral("取样")), "one named undo step", pEd->draftModel().undoStack()->undoText());
+    // 20261021 ZJH ④ Ctrl 单击小盘：放宽本工具（不加工具），面积下限降到小盘那一档
+    const qsizetype nNodes0 = pRig->live().nodes.size();
+    emit pView->touchHover(300.0, 200.0);
+    pump(50);
+    emit pView->touchClicked(300.0, 200.0, true);
+    pump(150);
+    expect(pRig->live().nodes.size() == nNodes0 && pEd->touchNode() == strBlob, "ctrl-click on a blob adds no tool");
+    expect(fnEff(strBlob, "areaMin").toDouble() < 200.0, "area min widened to the small disc", fnEff(strBlob, "areaMin").toString());
+    expect(fnEff(strBlob, "areaMax").toDouble() > 1500.0, "area max kept for the big discs", fnEff(strBlob, "areaMax").toString());
+    expect(pBar->hintText().contains(QStringLiteral("放宽")), "hint says widened", pBar->hintText());
+    // 20261021 ZJH ⑤ 改成暗件口径 [0, 100]，Ctrl 单击亮盘：明暗相反拒绝，参数不动
+    expect(pEd->setParamValue(strBlob, QStringLiteral("grayMax"), 100.0, &strWhy) && pEd->setParamValue(strBlob, QStringLiteral("grayMin"), 0.0, &strWhy), "dark range set", strWhy);
+    pump(50);
+    const int nIdx = pEd->draftModel().undoStack()->index();
+    emit pView->touchHover(120.0, 320.0);
+    pump(50);
+    emit pView->touchClicked(120.0, 320.0, true);
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIdx && fnEff(strBlob, "grayMax").toDouble() == 100.0, "opposite polarity widen writes nothing");
+    expect(pBar->hintText().contains(QStringLiteral("相反")), "hint says opposite polarity", pBar->hintText());
+    // 20261021 ZJH ⑥ 换到不支持的工具（判定）：取样收掉
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(100);
+    expect(!pEd->touchActive() && !pStrip->touchButtonEnabled(), "selecting the judge ends touch");
+    // 20261021 ZJH ⑦ Q16b 评审 B-7d：读码 / OCR 在编辑器里——单击写框、Ctrl 追加的新工具照抄解码 / 分割口径（漏抄过 codeTypes、闭运算核）
+    auto fnExample = [](const char* szRel) {   // 20261021 ZJH HALCON 例图当一帧喂给预览（640 × 480 灰度，同合成帧尺寸）
+        HalconCpp::HImage img;
+        img.ReadImage((QString::fromLocal8Bit(qgetenv("HALCONEXAMPLES")) + QStringLiteral("/images/") + QString::fromLatin1(szRel)).toStdString().c_str());
+        auto pF = std::make_shared<quartz::abi::Frame>();
+        pF->hoImage = img;
+        return pF;
+    };
+    struct Reader {
+        const char* szType;      // 20261021 ZJH 工具类型
+        const char* szName;      // 20261021 ZJH 插入时的名字
+        const char* szImage;     // 20261021 ZJH 例图
+        double dRow, dCol;       // 20261021 ZJH 光标
+        const char* szCarryKey;  // 20261021 ZJH 要被照抄的键
+        QVariant varCarry;       // 20261021 ZJH 它的值
+    };
+    const Reader arrReaders[] = {
+        {"DataCode", "二维码", "datacode/ecc200/ecc200_cpu_001.png", 280.0, 200.0, "codeTypes", QStringLiteral("QR Code,Data Matrix ECC 200")},
+        {"Ocr", "OCR", "ocr/dot_print_01.png", 200.0, 60.0, "closeWidth", 7},
+    };
+    for (const Reader& rd : arrReaders) {
+        feedTouchFrame(pEd, fnExample(rd.szImage));
+        pump(150);
+        const QString strTool = pEd->insertTool(QString::fromLatin1(rd.szType), QString::fromUtf8(rd.szName), QStringLiteral("图像源"), &strWhy);
+        pump(100);
+        expect(!strTool.isEmpty(), "reader inserted under the image source", strWhy);
+        if (strTool.isEmpty()) continue;
+        expect(pEd->setParamValue(strTool, QString::fromLatin1(rd.szCarryKey), rd.varCarry, &strWhy), "carry key set", strWhy);
+        if (QString::fromLatin1(rd.szType) == QStringLiteral("Ocr")) expect(pEd->setParamValue(strTool, QStringLiteral("closeHeight"), 7, &strWhy), "close height set", strWhy);
+        pump(50);
+        pEd->focusNode(QString::fromLatin1(kSt), strTool);
+        pump(100);
+        expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "reader: touch available, tune greyed", strTool);
+        expect(pEd->setTouch(true, &strWhy), "touch on the reader", strWhy);
+        pump(50);
+        emit pView->touchHover(rd.dRow, rd.dCol);
+        pump(50);
+        emit pView->touchClicked(rd.dRow, rd.dCol, false);
+        pump(100);
+        const QVariantMap roi = fnEff(strTool, "roi").toMap();
+        expect(roi.value(QStringLiteral("r1")).toDouble() < rd.dRow && roi.value(QStringLiteral("r2")).toDouble() > rd.dRow, "read box written around the cursor",
+               QString::number(roi.value(QStringLiteral("r1")).toDouble()) + QStringLiteral("–") + QString::number(roi.value(QStringLiteral("r2")).toDouble()));
+        const QStringList lstBefore = nodeNames(pRig->live());
+        emit pView->touchHover(rd.dRow, rd.dCol);
+        pump(50);
+        emit pView->touchClicked(rd.dRow, rd.dCol, true);
+        pump(200);
+        const QString strNew = addedNode(pRig->live(), lstBefore);   // 20261021 ZJH 追加出来的同类工具
+        expect(!strNew.isEmpty() && fnEff(strNew, rd.szCarryKey) == rd.varCarry, "ctrl-click appends a reader that copies the decoding / segmentation setting",
+               strNew + QStringLiteral(" ") + fnEff(strNew, rd.szCarryKey).toString());
+        expect(!fnEff(strNew, "roi").toMap().isEmpty() && fnEff(strNew, "roi") == fnEff(strTool, "roi"), "the appended reader got the same box");
+        pEd->setTouch(false, &strWhy);
+        pump(50);
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioTuned(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
     expect(pRig->setUp(strRoot), "rig set up");
@@ -2143,6 +2291,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("touchview")) nRc = scenarioTouchView(strRoot);   // 20261012 ZJH Q5-T4 视图取样模式与按钮
     else if (strScenario == QStringLiteral("touch")) nRc = scenarioTouch(strRoot);   // 20261012 ZJH Q5-T5 编辑器取样会话
     else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
+    else if (strScenario == QStringLiteral("touchq16b")) nRc = scenarioTouchQ16b(strRoot);   // 20261021 ZJH Q16b-P2 斑点取样、放宽、匹配指去模板页
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else std::printf("FAIL unknown scenario\n");
@@ -2229,6 +2378,14 @@ TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tuned")));
+}
+
+TEST_CASE("Q16b-P2 editor touch: blob sampling writes gray and area ranges without the region, ctrl-click widens the same tool, opposite polarity is refused, matching points to the template page, tune is greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("touchq16b"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS touchq16b")));
 }
 
 TEST_CASE("Q13c-T3/T4 expose: tab menus expose and unexpose straight into the solution with one undo step; the tab and the tool box are marked; the page renames, adds, refuses slot clashes and bad slots, and updates values in place; images and operators are refused") {

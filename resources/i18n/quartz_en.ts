@@ -14417,6 +14417,106 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The cursor is outside the image</translation>
         </message>
         <message>
+            <source>这里灰度太平，分不出件和背景</source>
+            <translation>Gray values too flat here to tell the part from the background</translation>
+        </message>
+        <message>
+            <source>光标下的件太小（%1 px²），像噪点</source>
+            <translation>The part under the cursor is too small (%1 px²), looks like noise</translation>
+        </message>
+        <message>
+            <source>光标下的件贴着图边（或光标停在背景上）：换一个完整的件</source>
+            <translation>The part under the cursor touches the image border (or the cursor rests on the background): pick a complete part</translation>
+        </message>
+        <message>
+            <source>光标下没有完整的件：停在件上（特别大的件取样取不到，手调参数）</source>
+            <translation>No complete part under the cursor: rest on a part (very large parts cannot be sampled, set the parameters by hand)</translation>
+        </message>
+        <message>
+            <source>斑点取样只认 8 位图</source>
+            <translation>Blob sampling needs an 8-bit image</translation>
+        </message>
+        <message>
+            <source>灰度 ≥ %1</source>
+            <translation>gray ≥ %1</translation>
+        </message>
+        <message>
+            <source>灰度 ≤ %1</source>
+            <translation>gray ≤ %1</translation>
+        </message>
+        <message>
+            <source>亮斑</source>
+            <translation>Light blob</translation>
+        </message>
+        <message>
+            <source>暗斑</source>
+            <translation>Dark blob</translation>
+        </message>
+        <message>
+            <source>面积 %1 px² → %2–%3</source>
+            <translation>area %1 px² → %2–%3</translation>
+        </message>
+        <message>
+            <source>明暗与本工具相反，包不进来——另加一个斑点工具</source>
+            <translation>Opposite polarity to this tool, cannot include it — add another blob tool</translation>
+        </message>
+        <message>
+            <source>面积 ≥ %1</source>
+            <translation>area ≥ %1</translation>
+        </message>
+        <message>
+            <source>面积 %1–%2</source>
+            <translation>area %1–%2</translation>
+        </message>
+        <message>
+            <source>放宽：灰度 %1–%2 · %3</source>
+            <translation>Widened: gray %1–%2 · %3</translation>
+        </message>
+        <message>
+            <source>放宽：%1</source>
+            <translation>Widened: %1</translation>
+        </message>
+        <message>
+            <source>件太小（模型框不到 %1 px）：换一个大一点的件</source>
+            <translation>Part too small (model box under %1 px): pick a larger part</translation>
+        </message>
+        <message>
+            <source>模型框 %1 × %2</source>
+            <translation>Model box %1 × %2</translation>
+        </message>
+        <message>
+            <source>%1 · 纹理太弱（σ %2），灰度匹配可能不稳</source>
+            <translation>%1 · weak texture (σ %2), gray-value matching may be unstable</translation>
+        </message>
+        <message>
+            <source>%1 · 纹理 σ %2</source>
+            <translation>%1 · texture σ %2</translation>
+        </message>
+        <message>
+            <source>%1 · 边太少（%2 点），模型可能不稳</source>
+            <translation>%1 · too few edges (%2 points), the model may be unstable</translation>
+        </message>
+        <message>
+            <source>%1 · 边 %2 点</source>
+            <translation>%1 · %2 edge points</translation>
+        </message>
+        <message>
+            <source>灰度下限大于上限</source>
+            <translation>Minimum gray is above the maximum</translation>
+        </message>
+        <message>
+            <source>面积下限大于上限</source>
+            <translation>Minimum area is above the maximum</translation>
+        </message>
+        <message>
+            <source>掩码尺寸 %1 要是 3–201 的奇数</source>
+            <translation>Mask size %1 must be an odd number from 3 to 201</translation>
+        </message>
+        <message>
+            <source>模型框要有面积</source>
+            <translation>The model box needs an area</translation>
+        </message>
+        <message>
             <source>光标附近没有边（把鼠标移到明暗交界上）</source>
             <translation>No edge near the cursor (move onto a light/dark boundary)</translation>
         </message>
@@ -14589,10 +14689,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Cannot get the image source's image: %1</translation>
         </message>
         <message>
-            <source>这个工具不支持取样（只有卡尺、找圆、拟合直线）</source>
-            <translation>This tool does not support sampling (only caliper, find circle and fit line)</translation>
-        </message>
-        <message>
             <source>没有图</source>
             <translation>No image</translation>
         </message>
@@ -14605,6 +14701,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The edge is too weak: contrast %1, not measurable even at the lowest threshold 1</translation>
         </message>
         <message>
+            <source>这个工具不支持取样</source>
+            <translation>This tool does not support sampling</translation>
+        </message>
+        <message>
             <source>这里的边太多太乱，放大一点再取</source>
             <translation>Too many cluttered edges here, zoom in a little and sample again</translation>
         </message>
@@ -14613,8 +14713,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Sampling failed: %1</translation>
         </message>
         <message>
-            <source>这个工具不支持一键调优（只有卡尺、找圆、拟合直线）</source>
-            <translation>This tool does not support auto tune (only caliper, find circle and fit line)</translation>
+            <source>这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>This tool has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
         </message>
         <message>
             <source>一键调优算不成：%1</source>
@@ -14647,6 +14747,62 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>最小分数 %1 不在 0–1 之间</source>
             <translation>Min score %1 is not within 0–1</translation>
+        </message>
+        <message>
+            <source>光标附近没读到一维码（码制「%1」）</source>
+            <translation>No bar code read near the cursor (code type “%1”)</translation>
+        </message>
+        <message>
+            <source>光标不在读到的码上：停在码上再取</source>
+            <translation>The cursor is not on a code that was read: rest on the code and try again</translation>
+        </message>
+        <message>
+            <source>%1 ·「%2」</source>
+            <translation>%1 · “%2”</translation>
+        </message>
+        <message>
+            <source>光标附近没读到「%1」：类型不对先在参数里换</source>
+            <translation>No “%1” read near the cursor: if the type is wrong, change it in the parameters first</translation>
+        </message>
+        <message>
+            <source>OCR 取样只认 8 位图</source>
+            <translation>OCR sampling needs an 8-bit image</translation>
+        </message>
+        <message>
+            <source>这里灰度太平，没有字</source>
+            <translation>Gray values too flat here, no text</translation>
+        </message>
+        <message>
+            <source>光标处没认出字：停在一行字上</source>
+            <translation>No characters recognized at the cursor: rest on a line of text</translation>
+        </message>
+        <message>
+            <source>一行 %1 个字符 · %2 · 字高 %3 px</source>
+            <translation>One line of %1 characters · %2 · character height %3 px</translation>
+        </message>
+        <message>
+            <source>暗字</source>
+            <translation>dark text</translation>
+        </message>
+        <message>
+            <source>亮字</source>
+            <translation>light text</translation>
+        </message>
+        <message>
+            <source>识别框要有面积</source>
+            <translation>The read box needs an area</translation>
+        </message>
+        <message>
+            <source>读码框要有面积</source>
+            <translation>The read box needs an area</translation>
+        </message>
+        <message>
+            <source>字符最小宽大于最大宽</source>
+            <translation>Minimum character width is above the maximum</translation>
+        </message>
+        <message>
+            <source>字符最小高大于最大高</source>
+            <translation>Minimum character height is above the maximum</translation>
         </message>
     </context>
     <context>
@@ -25678,12 +25834,28 @@ Turn it on?</translation>
             <translation>Fine-locate %1 changed (click "Preview calipers" to see where the calipers land)</translation>
         </message>
         <message>
-            <source>只有卡尺、找圆、拟合直线能取样、一键调优：先选中一个</source>
-            <translation>Only caliper, find circle and fit line support sampling and auto tune: select one first</translation>
+            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR（匹配在「模板制作」页）——先选中一个</source>
+            <translation>Tools that support sampling: caliper, find circle, fit line, blob, bar code, data code, OCR (matching on the Template page) — select one first</translation>
+        </message>
+        <message>
+            <source>把鼠标停在码上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a code to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to add another tool of the same type; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>把鼠标停在一行字上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a line of text to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to add another tool of the same type; Esc or click Sample again to exit</translation>
         </message>
         <message>
             <source>把鼠标停在边上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on an edge to see the suggestion (light blue), click to write it into "%1"; Ctrl+click adds another tool of the same kind; Esc or click "Sample" again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在码上看建议（浅蓝），单击写进读码框与码的参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a code to see a suggestion (light blue), click to write the read box and code settings; Ctrl+click to add another tool of the same type; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在一行字上看建议（浅蓝），单击写进识别框与分割参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a line of text to see a suggestion (light blue), click to write the read box and segmentation settings; Ctrl+click to add another tool of the same type; Esc or click again to exit</translation>
         </message>
         <message>
             <source>「%1」读的是「%2」：先试跑一次（顶栏「试跑一帧」）再取样 / 调优</source>
@@ -25702,8 +25874,24 @@ Turn it on?</translation>
             <translation>"%1" already has this value: %2</translation>
         </message>
         <message>
+            <source>「%1」没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>“%1” has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
+        </message>
+        <message>
             <source>画面上没有图：等相机来一帧或试跑一次再取样</source>
             <translation>No image on screen: wait for a camera frame or run a trial before sampling</translation>
+        </message>
+        <message>
+            <source>匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」</source>
+            <translation>Matching model boxes are sampled on the Template page: click Train on the right to go there, then Sample while boxing the model</translation>
+        </message>
+        <message>
+            <source>把鼠标停在件上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a part to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to include it too (widen the ranges); Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在件上看建议（浅蓝），单击按它定灰度与面积范围；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a part to see a suggestion (light blue), click to set the gray and area ranges from it; Ctrl+click to include it too (widen the ranges); Esc or click again to exit</translation>
         </message>
         <message>
             <source>图上正在编辑：先完成或取消再取样</source>
@@ -25714,12 +25902,28 @@ Turn it on?</translation>
             <translation>The canvas change could not be written into the solution (see the previous hint): resolve it before sampling</translation>
         </message>
         <message>
+            <source>%1——%2</source>
+            <translation>%1 — %2</translation>
+        </message>
+        <message>
+            <source>%1——单击写进「%2」，Ctrl 单击把它也包进来</source>
+            <translation>%1 — click to write into “%2”, Ctrl+click to include it too</translation>
+        </message>
+        <message>
             <source>%1——明暗与上一次相反（照样能加）</source>
             <translation>%1 — polarity opposite to the last one (can still be added)</translation>
         </message>
         <message>
             <source>%1——单击写进「%2」，Ctrl 单击再加一个</source>
             <translation>%1 — click to write into "%2", Ctrl+click to add another</translation>
+        </message>
+        <message>
+            <source>没放宽「%1」：%2</source>
+            <translation>“%1” not widened: %2</translation>
+        </message>
+        <message>
+            <source>已放宽「%1」：%2</source>
+            <translation>Widened “%1”: %2</translation>
         </message>
         <message>
             <source>没加：%1</source>
@@ -28983,6 +29187,10 @@ Reference warning: %1</translation>
             <translation>Fit</translation>
         </message>
         <message>
+            <source>这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>This tool has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
+        </message>
+        <message>
             <source>椭圆</source>
             <translation>ellipse</translation>
         </message>
@@ -32100,6 +32308,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Press and drag on the image to draw a new model box</translation>
         </message>
         <message>
+            <source>取样</source>
+            <translation>Sample</translation>
+        </message>
+        <message>
             <source>图像</source>
             <translation>image</translation>
         </message>
@@ -32208,8 +32420,40 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Retrain with the current frame: backtests automatically on recent production images and goes live only if it passes (from the next part on); otherwise the online version stays and the reason is shown</translation>
         </message>
         <message>
+            <source>这一条现在不能取样：选一条匹配模板、工具选「模型框」，有图且不在训练</source>
+            <translation>This entry cannot be sampled now: select a matching template, choose the Model box tool, with an image and no training running</translation>
+        </message>
+        <message>
+            <source>图上正在编辑：先完成或取消再取样</source>
+            <translation>The image is being edited: finish or cancel before sampling</translation>
+        </message>
+        <message>
+            <source>%1——照样能当模型框（单击）</source>
+            <translation>%1 — still usable as the model box (click)</translation>
+        </message>
+        <message>
+            <source>%1——单击当模型框，再点「训练」</source>
+            <translation>%1 — click to use it as the model box, then click Train</translation>
+        </message>
+        <message>
+            <source>已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）</source>
+            <translation>Model boxed: %1 — click Train to apply (this page boxes one model at a time, Ctrl+click works like a click)</translation>
+        </message>
+        <message>
+            <source>已框模型：%1——点「训练」生效</source>
+            <translation>Model boxed: %1 — click Train to apply</translation>
+        </message>
+        <message>
             <source>—</source>
             <translation>—</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在件上看模型框建议（浅蓝；红 = 边太少 / 纹理太弱，照样能用），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a part to see a model box suggestion (light blue; red = too few edges / weak texture, still usable), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>取样只给匹配条目（形状 / 灰度 / 形变匹配）的模型框：工具选「模型框」，有图且不在训练时可用</source>
+            <translation>Sampling is only for the model box of matching entries (shape / gray-value / deformable matching): choose the Model box tool, with an image and no training running</translation>
         </message>
         <message>
             <source>参数（改了就生效，记审计）</source>
@@ -32338,6 +32582,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>区域运算失败：%1</source>
             <translation>Region operation failed: %1</translation>
+        </message>
+        <message>
+            <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
         </message>
     </context>
     <context>

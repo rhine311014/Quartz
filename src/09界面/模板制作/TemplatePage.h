@@ -8,6 +8,7 @@
 // ============================================================================
 #include "RegionEditSession.h"        // 掩模会话（纯状态机）
 #include "TemplatePageController.h"   // TplTool / TplImageSource
+#include "TouchSample.h"              // 20261021 ZJH Q16b-P3：匹配的模型框取样建议
 
 #include <QHash>
 #include <QPointer>
@@ -21,6 +22,7 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
+class QShortcut;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QVBoxLayout;
@@ -61,10 +63,15 @@ public:
     QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
     QPushButton* removeButton() const { return m_pBtnRemove; }   // 20261011 ZJH Q2c 评审 F22
     RegionEditSession::Kind regionSessionKind() const { return m_session.kind(); }   // 20261011 ZJH Q2c-T10 此刻的区域会话（掩模 / 负区域 / 没有）
+    QPushButton* touchButton() const { return m_pBtnTouch; }   // 20261021 ZJH Q16b-P3「取样」开关
+    bool touchActive() const { return m_bTouch; }              // 20261021 ZJH 取样开着
 
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）
     void collapseRequested();   // 20261011 ZJH Q3-T6 精简态点了「收起」（宿主收回生产画面）
+
+protected:
+    void hideEvent(QHideEvent* pEvent) override;   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样
 
 private:
     void buildUi();
@@ -88,6 +95,13 @@ private:
     void onRegionStroke(RegionEditSession::StrokeMode eMode);
     void onRegionFinish();
     void onRoiEdited(const QVariantMap& roi);
+    // 20261021 ZJH Q16b-P3 取样（设计 §3、取舍 B-b）：匹配条目、模型框工具下，鼠标停在件上看模型框建议，单击 = 手拖了一个草稿框（训练仍由用户点）
+    bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙）
+    void startTouch();                                        // 开取样（先收模型框手柄：视图的取样与 ROI 编辑互斥）
+    void endTouch();                                          // 退取样（预览清掉、按钮弹起、Esc 还回去）
+    vision::touch::TouchProposal touchProposeAt(double dRow, double dCol) const;   // 在这条条目的图上按光标算建议（拾取半径按缩放）
+    void onTouchHover(double dRow, double dCol);              // 视图停手：算建议、画预览
+    void onTouchClicked(double dRow, double dCol, bool bCtrl);   // 视图单击：建议进草稿、退取样、挂手柄
 
     QPointer<TemplatePageController> m_pCtl;   // 控制器（宿主持有）
     // 左栏
@@ -106,6 +120,13 @@ private:
     QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
     QPushButton*  m_pBtnOrigin = nullptr;
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
+    QPushButton*  m_pBtnTouch = nullptr;   // 20261021 ZJH Q16b-P3「取样」开关（匹配条目才可点）
+    QShortcut*    m_pTouchEsc = nullptr;   // 20261021 ZJH 取样时 Esc 退出（平时关着，不抢别处的 Esc）
+    bool          m_bTouch = false;        // 20261021 ZJH 取样开着
+    QString       m_strTouchKey;           // 20261021 ZJH 开取样时选中的条目键（换了条目就收）
+    vision::touch::TouchProposal m_touchLast;   // 20261021 ZJH 最近一次悬停的建议（单击落在那里就用它：预览里看到的就是写进去的）
+    double        m_dTouchRow = 0.0;       // 20261021 ZJH 最近一次悬停的行
+    double        m_dTouchCol = 0.0;       // 20261021 ZJH 列
     QComboBox*    m_pSource = nullptr;     // 图像来源
     QPushButton*  m_pBtnTrain = nullptr;
     QPushButton*  m_pBtnDiscard = nullptr;

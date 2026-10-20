@@ -22,20 +22,20 @@
 |---|---|---|---|---|
 | `00模板` | `Template` | `quartz_tool_template` | 输出 | S0-b2 |
 | `01图像源` | `ImageSource` | `quartz_tool_imagesource` | 采集 | 已落地（S1-a） |
-| `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | 已落地（S1-a） |
+| `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | 已落地（S1-a）+ Q16b 取样（模板制作页，见文末「Q16b」） |
 | `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | 已落地（S1-a）+T2 P1 + Q16a 行间距（gaps / pitches，见文末「Q16a」） |
 | `04找圆` | `FindCircle` | `quartz_tool_findcircle` | 测量 | 已落地（S1-a）+T2 P1 |
 | `05像素转物理` | `PixelToPhysical` | `quartz_tool_pixeltophysical` | 测量 | S5 |
 | `06判定` | `Judge` | `quartz_tool_judge` | 判定 | 已落地（S1-a） |
 | `07PLC读` | `PlcRead` | `quartz_tool_plcread` | 通信 | S3 |
 | `08PLC写` | `PlcWrite` | `quartz_tool_plcwrite` | 通信 | S3 |
-| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1）+ Q16a 逐斑列表与排序（rows / cols / areas，见文末「Q16a」） |
+| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1）+ Q16a 逐斑列表与排序（rows / cols / areas，见文末「Q16a」）+ Q16b 取样 / 放宽（见文末「Q16b」） |
 | `11浓淡检测` | `Gray` | `quartz_tool_gray` | 检测 | 已落地（T1） |
 | `12拟合直线` | `FitLine` | `quartz_tool_fitline` | 测量 | 已落地（T1） |
 | `13几何运算` | `GeoCalc` | `quartz_tool_geocalc` | 测量 | 已落地（T1） |
-| `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1）+T2 P1+M6d |
-| `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d |
-| `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」） |
+| `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
+| `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
+| `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」）+ Q16b 取样 |
 | `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
 | `18计算` | `Calc` | `quartz_tool_calc` | 判定 | P5（09-29）：按表达式算上游的值并判上下限；引擎在 `01视觉内核/abi/Expr.*`（09-30 合 main 时从 `00公共` 搬来，编进 `quartz_abi.dll`；设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`） |
 | `20发送结果` | `SendResult` | `quartz_tool_sendresult` | 通信 | 已落地（M4-P5） |
@@ -50,8 +50,8 @@
 | `30成像质量` | `ImageQuality` | `quartz_tool_imagequality` | 检测 | 已落地（A-46） |
 | `31表面纹理` | `SurfaceTexture` | `quartz_tool_surfacetexture` | 采集 | 已落地（M6e） |
 | `32划痕` | `ScratchLines` | `quartz_tool_scratchlines` | 检测 | 已落地（M6e） |
-| `33灰度匹配` | `NccMatch` | `quartz_tool_nccmatch` | 定位 | 已落地（M6e P4） |
-| `34形变匹配` | `DeformableMatch` | `quartz_tool_deformablematch` | 定位 | 已落地（M6e P5） |
+| `33灰度匹配` | `NccMatch` | `quartz_tool_nccmatch` | 定位 | 已落地（M6e P4）+ Q16b 取样（模板制作页） |
+| `34形变匹配` | `DeformableMatch` | `quartz_tool_deformablematch` | 定位 | 已落地（M6e P5）+ Q16b 取样（模板制作页） |
 | `35二值化` | `Binarize` | `quartz_tool_binarize` | 采集 | 已落地（P3） |
 | `36图像运算` | `ImageMath` | `quartz_tool_imagemath` | 采集 | 已落地（P3） |
 | `37图像变换` | `ImageTransform` | `quartz_tool_imagetransform` | 采集 | 已落地（P3） |
@@ -110,6 +110,9 @@
     - `TestFieldDecl` 遍历全部算子钉住这几条（还钉了算子总数，加算子要改那个数）。
 12. **每轮开头先把自己声明的输出清成缺省**（列表清成空、标量清成空列表或 NaN），尤其是提前返回的失败路径——
     单跑会沿用上一轮的结果表，不清就会读到上一轮的值（`FindCircleTool` / `FitLineTool` 有没清全的先例，见 ⑤a 评审）。
+13. **改「能取样」的算子的键名、取值或缺省时，同步改取样模块**（`src/01视觉内核/取样/`；能取样的有卡尺、找圆、拟合直线、斑点、
+    三个匹配、一维码、二维码、OCR）：取样照工具键写建议，还按这些工具的缺省（斑点灰度 [0, 128] / 面积下限 20、OCR 字宽高下限 3 / 5、
+    匹配对比度 20……）判断口径。合同用例（`TestTouchContract` / `TestTouchObjects` / `TestTouchReaders`）只钉住键名与「写进去能用」，钉不住缺省值（20261021 ZJH Q16b 评审 B-14）。
 13. **读 `ctx.hoBase`（ROI / 搜索框 / 摆正跟随上游基准）的，必须到 `src/01视觉内核/NodeRefs.cpp` 的 `baseFollowerSpecs()` 登记**
     （类型 + 依赖键 + 取值集：只在某个模式下才读的写上条件，一直读的留空）。基准是隐式通道，不写在任何参数里——
     上游能找到多个时，跟随它的节点只量排第 1 的那个，体检靠这张表提醒。`TestFieldDecl` 扫源码对账，漏登记会红。
@@ -1392,3 +1395,19 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
 - `50数据历史`（DataHistory）：`valueFrom` = `节点.字段`（单值，必填）；`bufferSize` 2–100000；读不到 / NaN / Inf 不算样本，同一帧重跑不重复入样；`resetRequest`（现场档「清空历史」）只在**变大**时清空（可开放给 PLC，每次加 1）；输出 `value / count / mean / median / min / max / stddev（n−1）/ goodRatio / badRatio / buffer`（最新的在前、最多 5000）；判定均值范围、`stddevMax`（至少 2 个样本）、良率下限（0–1），攒够 min(`minSamples`, `bufferSize`) 才判，没判的项写备注；缓冲只在内存，装配即清空。逐个检测 Consumer。
 - 列表给谁用：判定的多值取法、计算（按下标取）、点集拟合、开放结果（首值 + 前 256 个）；发送结果模板、PLC 写只收单值；像素转物理只换算单值（节距统计能换，gaps / pitches 列表不能）。
 - 与 MERLIC 的差别（取舍 A-m）：排序没有降序、没有独立排序工具；行间距没有参考物宽 / 宽度容差、没有全部边对坐标；拟合出 rms 不出 Score；数据历史没有平滑 / 样本上限，良率是 0–1 比值，Reset 是只增计数。
+
+## Q16b 取样补齐（2026-10-21，MERLIC easyTouch）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md`，取舍 `…-q16b-rulings.md`（B-a…B-m）。取样逻辑不在插件里，在 `src/01视觉内核/取样/`：照这些工具的参数键写建议（ADR 0012）。
+
+| 工具 | 在哪取样 | 单击写什么 | Ctrl 单击 |
+|---|---|---|---|
+| `10斑点` | 编辑器 | 灰度区间（fixed）或极性；dyn / var 档另写掩码，dyn 写偏移、var 写最小灰度差、block 写格子灰度差；面积 0.5–1.5 倍。不动检测区域 | **放宽**本工具：灰度 / 面积取并集；明暗相反不放宽 |
+| `02形状匹配` / `33灰度匹配` / `34形变匹配` | 模板制作页（模型框工具旁「取样」） | 件的外接框外扩 10% 当草稿模型框；边太少 / 纹理太弱画红、照样能用；训练仍要点 | 同单击 |
+| `14一维码` | 编辑器 | 读码框（符号外扩 15%）；码制是 auto 且没用清单时写成解出的码制 | 追加同类工具，照抄码制 / 清单 / 模块宽 |
+| `15二维码` | 编辑器 | 读码框、极性、镜像（只按工具当前类型 / 清单找） | 追加，照抄类型 / 清单 / 档位 |
+| `16OCR` | 编辑器 | 识别框（整行）、极性；手动档写阈值（字的均值往背景走四分之一）、字宽高上限，下限只降不升；自动档写最小字符高 | 追加，照抄分割方式 / 字体 / 闭运算核 / 字宽高下限 |
+
+- 一键调优仍只给卡尺 / 找圆 / 拟合直线（取舍 B-c）；新几类的「调优」按钮灰着，装配向导的批量调优跳过它们。
+- 读码 / OCR 跟随基准时，框按这一帧的基准换回参考系写：取旋转系里的外接框（B-g）。斑点不写框，跟随基准也不要求先试跑。
+- 不做（B-h / B-m）：读码的图集训练，二维码模块尺寸 / 一维码条宽与方向，匹配的搜索区域与自相似检查，Evaluate Regions 的特征筛选。

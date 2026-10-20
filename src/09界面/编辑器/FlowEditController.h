@@ -610,6 +610,7 @@ private:
     QShortcut*   m_pTouchEsc = nullptr;   // 20261012 ZJH Esc 退出取样（只在取样开着时启用，不跟画布等别处的 Esc 抢）
     QString touchRefusal(const QString& strNode) const;           // 这个工具此刻能不能取样 / 调优：能 = 空串，否则是原因
     QString touchHint() const;                                    // 取样开着时顶栏挂的那句操作说明
+    QString touchButtonTip(const QString& strNode) const;         // 20261021 ZJH Q16b：取样按钮按工具写的提示（斑点说 Ctrl 放宽；空 = 用预览条缺省句）
     // 20261012 ZJH Q5 评审 A-4 / A-5：工具真读的图与这一帧的基准；拿不到（读派生图又没试跑、跟基准又没记下）返回假并说原因
     bool touchFrameFor(const QString& strNode, TouchFrame* pOut, QString* pWhy) const;
     bool baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const;   // 首前驱链上有没有发基准的节点

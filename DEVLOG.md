@@ -2,6 +2,22 @@
 
 ## [2026-10-21]
 
+### 05:23 - Q16b 取样补齐
+- **修改文件**:
+  - 新增 `src/01视觉内核/取样/{TouchInternal.h,TouchObjects.cpp,TouchReaders.cpp}`、`src/tests/{TestTouchObjects,TestTouchReaders}.cpp`、`docs/superpowers/{specs/2026-10-21-quartz-q16b-easytouch-design.md,specs/2026-10-21-quartz-q16b-rulings.md,plans/2026-10-21-q16b-easytouch.md}`
+  - 修改 `src/01视觉内核/取样/{TouchSample.h,TouchSample.cpp}`、`src/01视觉内核/{CMakeLists.txt,装配/AsmAutoTune.cpp}`、`src/09界面/编辑器/{FlowEditController.h,FlowEditController.cpp,PreviewStrip.h,PreviewStrip.cpp}`、`src/09界面/模板制作/{TemplatePage.h,TemplatePage.cpp}`
+  - 修改用例 `src/tests/{CMakeLists.txt,TestTouchSample,TestToolFlowUi,TestAsmUi,TestAsmAutoTune}.cpp`
+  - 修改文档 `src/06检测工具/README.md`、`CONTEXT.md`、`docs/adr/0012-touch-sample-writes-tool-keys.md`、`docs/superpowers/specs/2026-10-20-quartz-q16-tools-overview.md`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q16b P1–P3，两份评审都已修正（A 重要 4 / 次要 7、B 重要 8 / 次要 6）。easyTouch 从卡尺 / 找圆 / 拟合直线扩到七类。
+  - 斑点：定灰度 / 极性 / 面积与对比度键；Ctrl 放宽本工具。
+  - 三个匹配：按件定模型框、判适用度；只在模板制作页取样，单击当草稿框。
+  - 一维码 / 二维码：写读码框与码制 / 极性 / 镜像。
+  - OCR：串整行，写识别框与分割参数。
+  - 调优只给 Q5 那三类。追加工具时照抄码制 / 清单 / 闭运算核。
+  - 变异 60 处 54 红；存活 6 处里 4 处补跑或补用例后变红、2 处等价；补跑中还查出 OCR 缺「两类均值差」判断，已补。
+- **关联功能**: Q16 工具库对照补齐第二段（设计 R1–R5，取舍 B-a…B-m）
+
 ### 03:21 - Q16a 多目标与测量
 - **修改文件**: 新增 `src/06检测工具/49点集拟合/`、`src/06检测工具/50数据历史/`（各 Params / Tool / Plugin / CMakeLists）、`src/tests/{TestFitPoints,TestDataHistory}.cpp`、`docs/superpowers/{specs/2026-10-21-quartz-q16a-multi-target-design.md,specs/2026-10-21-quartz-q16a-rulings.md,plans/2026-10-21-q16a-multi-target.md}`；修改 `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`、`src/06检测工具/03卡尺/{CaliperParams.h,CaliperParams.cpp,CaliperTool.cpp}`、`src/01视觉内核/{InstanceRegions,NodeRefs,NodeRefCheck}.cpp`、`src/06检测工具/{CMakeLists.txt,README.md}`、`src/09界面/主题/ToolCatalog.cpp`、`src/tests/{CMakeLists.txt,plugins/CMakeLists.txt,TestBlob,TestCaliper,TestFieldDecl,TestInstanceRegions,TestNodeRefs}.cpp`、`resources/i18n/{quartz_en,tools_en}.ts`
 - **修改类型**: 新增 / 修改

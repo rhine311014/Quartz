@@ -339,14 +339,18 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     m_pBtnCancel->setVisible(bVisible);
 }
 
-void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy) {
+void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable, const QString& strTouchTip) {
     const QSignalBlocker blk(m_pBtnTouch);   // 20261012 ZJH 摆状态不发信号
     m_pBtnTouch->setEnabled(bAvailable);
     m_pBtnTouch->setChecked(bAvailable && bActive);
-    m_pBtnTouch->setToolTip(bAvailable ? tr("取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出")
-                                       : strWhy);
-    m_pBtnTune->setEnabled(bAvailable);
-    m_pBtnTune->setToolTip(bAvailable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）") : strWhy);
+    // 20261021 ZJH Q16b：能用时提示按工具写（宿主给了就用它），没给用 Q5 那句
+    const QString strTip = !strTouchTip.isEmpty() ? strTouchTip
+                                                  : tr("取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出");
+    m_pBtnTouch->setToolTip(bAvailable ? strTip : strWhy);
+    m_pBtnTune->setEnabled(bAvailable && bTunable);   // 20261021 ZJH 取舍 B-c：新几类能取样、没有一键调优
+    m_pBtnTune->setToolTip(!bAvailable ? strWhy
+                                       : (bTunable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）")
+                                                   : tr("这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参")));
 }
 
 bool PreviewStrip::touchButtonEnabled() const { return m_pBtnTouch->isEnabled(); }

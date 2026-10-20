@@ -21,6 +21,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>   // 20261021 ZJH Q16b-P3：取样时 Esc 退出
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTreeWidget>
@@ -64,6 +65,13 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         disarmRemove();
     });
     connect(m_pCtl, &TemplatePageController::imageReady, this, &TemplatePage::showImage);
+    // 20261021 ZJH Q16b 评审 A-9：图换了 / 被清了而取样已不成立（没图、忙）：当场收掉取样、把手柄挂回去（不等下一次悬停才发现）
+    connect(m_pCtl, &TemplatePageController::imageReady, this, [this] {
+        if (m_bTouch && !touchable()) {
+            endTouch();
+            applyTool();
+        }
+    });
     connect(m_pCtl, &TemplatePageController::progress, this, [this](int nDone, int nTotal) {
         m_pProgress->setVisible(nTotal > 0);
         m_pProgress->setRange(0, std::max(1, nTotal));
@@ -163,6 +171,13 @@ void TemplatePage::buildUi() {
     m_pBtnRedraw = new QPushButton(tr("重新框"), pCenter);
     m_pBtnRedraw->setToolTip(tr("在图上按住拖出一个新的模型框"));
     pBar->addWidget(m_pBtnRedraw);
+    // 20261021 ZJH Q16b-P3「取样」：匹配条目的模型框，鼠标停在件上看建议、单击当草稿框（训练仍由用户点，取舍 B-b）
+    m_pBtnTouch = new QPushButton(tr("取样"), pCenter);
+    m_pBtnTouch->setCheckable(true);
+    pBar->addWidget(m_pBtnTouch);
+    m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), this);   // 20261021 ZJH 取样时 Esc 退出
+    m_pTouchEsc->setContext(Qt::WidgetWithChildrenShortcut);
+    m_pTouchEsc->setEnabled(false);                                     // 20261021 ZJH 平时关着
     pBar->addStretch(1);
     pBar->addWidget(new QLabel(tr("图像"), pCenter));
     m_pSource = new QComboBox(pCenter);
@@ -226,8 +241,23 @@ void TemplatePage::buildUi() {
         m_pCtl->setTool(static_cast<TplTool>(nTool));
         applyTool();
     });
+    // 20261021 ZJH Q16b-P3：取样开关——按下开取样；弹起收取样并把模型框手柄挂回去
+    connect(m_pBtnTouch, &QPushButton::clicked, this, [this](bool bOn) {
+        if (bOn) {   // 20261021 ZJH 按下：开
+            startTouch();
+            return;
+        }
+        endTouch();   // 20261021 ZJH 弹起：收
+        applyTool();
+    });
+    // 20261021 ZJH Esc（只在取样时启用）：同弹起
+    connect(m_pTouchEsc, &QShortcut::activated, this, [this] {
+        endTouch();
+        applyTool();
+    });
     connect(m_pBtnRedraw, &QPushButton::clicked, this, [this] {
         if (!m_pCtl || !m_pCtl->current()) return;
+        endTouch();   // 20261021 ZJH Q16b-P3：重新框与取样互斥
         endRegionSession();
         endRoiUi();
         m_pCtl->setTool(TplTool::Box);
@@ -242,6 +272,7 @@ void TemplatePage::buildUi() {
         applyTool();
     });
     connect(m_pBtnTrain, &QPushButton::clicked, this, [this] {
+        endTouch();   // 20261021 ZJH Q16b 评审 A-9：开训练先收取样（训练期间不该还按着「取样」）
         if (m_pCtl) m_pCtl->train();
     });
     connect(m_pBtnDiscard, &QPushButton::clicked, this, [this] {
@@ -294,6 +325,12 @@ void TemplatePage::buildUi() {
         if (pE && m_strRoiKey == pE->key()) m_pCtl->onRoiDrawn(roi);   // 20261011 ZJH 停住 / 松手：进草稿
     });
     connect(pView, &HalconView::roiEdited, this, &TemplatePage::onRoiEdited);
+    // 20261021 ZJH Q16b-P3：视图的取样信号（只在本页开了取样时有）
+    connect(pView, &HalconView::touchHover, this, &TemplatePage::onTouchHover);
+    connect(pView, &HalconView::touchHoverLeft, this, [this] {
+        if (m_bTouch) m_pStrip->view()->setTouchPreview({}, HalconView::TouchShade::None);   // 光标离开大图：预览清掉
+    });
+    connect(pView, &HalconView::touchClicked, this, &TemplatePage::onTouchClicked);
     connect(pView, &HalconView::pixelClicked, this, [this](double dRow, double dCol) {
         if (m_pCtl && m_pCtl->tool() == TplTool::Origin && !m_session.active()) m_pCtl->onOriginClicked(dRow, dCol);
     });
@@ -456,6 +493,16 @@ void TemplatePage::syncCenter() {
     if (QAbstractButton* p = m_pToolGroup->button(static_cast<int>(m_pCtl->tool()))) p->setChecked(true);
     m_pBtnBox->setEnabled(bModel && !bBusy);
     m_pBtnRedraw->setEnabled(bModel && !bBusy);
+    const bool bTouchable = touchable();                  // 20261021 ZJH Q16b-P3：匹配条目、模型框工具、有图不忙才可点
+    m_pBtnTouch->setEnabled(m_bTouch || bTouchable);
+    // 20261021 ZJH Q16b 评审 B-11：灰着时提示说为什么（同编辑器的取样按钮）
+    m_pBtnTouch->setToolTip(m_bTouch || bTouchable
+                                ? tr("取样：鼠标停在件上看模型框建议（浅蓝；红 = 边太少 / 纹理太弱，照样能用），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点一下退出")
+                                : tr("取样只给匹配条目（形状 / 灰度 / 形变匹配）的模型框：工具选「模型框」，有图且不在训练时可用"));
+    {
+        const QSignalBlocker blockTouch(m_pBtnTouch);
+        m_pBtnTouch->setChecked(m_bTouch);
+    }
     m_pBtnMask->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strMaskKey.isEmpty()));
     // 20261011 ZJH Q2c-T10 负区域：单份看能力表有没有这个键；多模板那一份（形状匹配）每份都有
     m_pBtnClutter->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strClutterKey.isEmpty()));
@@ -746,6 +793,8 @@ void TemplatePage::applyTool() {
     if (!m_pCtl) return;
     const TemplateEntry* pE = m_pCtl->current();
     const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();   // 20261011 ZJH Q2c-T10 变换锁：不编辑
+    // 20261021 ZJH Q16b-P3：取样开着但条目换了 / 工具换了 / 忙了 / 没图了：先收掉取样
+    if (m_bTouch && (!touchable() || !pE || pE->key() != m_strTouchKey)) endTouch();
     if (!bModel || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();
         endRegionSession();
@@ -755,6 +804,7 @@ void TemplatePage::applyTool() {
     switch (m_pCtl->tool()) {
     case TplTool::Box: {
         endRegionSession();
+        if (m_bTouch) break;   // 20261021 ZJH Q16b-P3：取样开着不挂手柄（视图的取样与 ROI 编辑互斥）
         HalconView* pView = m_pStrip->view();
         if (m_strRoiKey == pE->key() && pView->roiEditing()) break;   // 20261011 ZJH 手柄已挂在这一条上：不重挂（会丢掉正在拖的状态）
         endRoiUi();
@@ -952,6 +1002,128 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
 bool TemplatePage::toolButtonShown(TplTool eTool) const {
     const QAbstractButton* p = m_pToolGroup->button(static_cast<int>(eTool));   // 20261011 ZJH 这颗工具按钮
     return p && !p->isHidden();                                                  // 20261011 ZJH 显式藏没藏（不看父部件露没露）
+}
+
+// ============================================================================
+// 20261021 ZJH Q16b-P3 取样（设计 docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md §3、取舍 B-b）：
+// 匹配的模型框在本页拖草稿框、点训练才出候选 → 回测 → 写入；取样接在「拖框」这一步——单击 = 手拖了一个草稿框，训练仍由用户点。
+// Ctrl 单击同单击（本页一次只框一个模型；要第二个匹配工具回编辑器加）
+// ============================================================================
+
+bool TemplatePage::touchable() const {
+    // 20261021 ZJH 有控制器、不忙、没被取图变换锁、有图、页面露着
+    if (!m_pCtl || m_pCtl->busy() || m_pCtl->transferLocked() || !m_pCtl->image().IsInitialized() || !isVisible()) return false;
+    const TemplateEntry* pE = m_pCtl->current();   // 20261021 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || m_pCtl->tool() != TplTool::Box) return false;   // 20261021 ZJH 模板类条目、工具是模型框
+    // 20261021 ZJH 三个匹配（BV 粗定位不做，设计 §0）；框是 rect1 的 modelRoi
+    if (!vision::touch::touchTraits(vision::touch::touchToolOf(pE->strToolType)).bModelBox) return false;
+    return m_pCtl->currentKeys().strRoiKey == QStringLiteral("modelRoi") && roiShapeOf() == QStringLiteral("rect1");
+}
+
+void TemplatePage::startTouch() {
+    if (m_bTouch) return;   // 20261021 ZJH 已经开着
+    if (!touchable()) {     // 20261021 ZJH 按钮本来灰着（兜底：用例 / 状态刚变）
+        syncCenter();
+        m_pHint->setText(tr("这一条现在不能取样：选一条匹配模板、工具选「模型框」，有图且不在训练"));
+        return;
+    }
+    endRegionSession();
+    endRoiUi();   // 20261021 ZJH 收起模型框手柄 / 拖框：视图的取样与 ROI 编辑互斥
+    if (!m_pStrip->view()->beginTouch()) {   // 20261021 ZJH 视图还被别的图上编辑占着（兜底）
+        applyTool();   // 20261021 ZJH Q16b 评审 A-9：上面已收了手柄，开不成要挂回去
+        m_pHint->setText(tr("图上正在编辑：先完成或取消再取样"));
+        return;
+    }
+    m_bTouch = true;
+    m_strTouchKey = m_pCtl->current()->key();          // 20261021 ZJH 记下条目：换了就收
+    m_touchLast = vision::touch::TouchProposal();       // 20261021 ZJH 新的一次
+    m_pTouchEsc->setEnabled(true);                      // 20261021 ZJH Esc 退出
+    m_pHint->setText(tr("把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出"));
+    syncCenter();   // 20261021 ZJH 按钮按下
+}
+
+void TemplatePage::hideEvent(QHideEvent* pEvent) {
+    endTouch();                   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样（回来是普通的模型框工具）
+    QWidget::hideEvent(pEvent);   // 20261021 ZJH 照常
+}
+
+void TemplatePage::endTouch() {
+    if (!m_bTouch) {   // 20261021 ZJH 没开着：只把按钮摆正
+        if (m_pBtnTouch) {
+            const QSignalBlocker block(m_pBtnTouch);
+            m_pBtnTouch->setChecked(false);
+        }
+        return;
+    }
+    m_bTouch = false;   // 20261021 ZJH 先清状态：下面的调用可能绕回本类
+    m_strTouchKey.clear();
+    m_touchLast = vision::touch::TouchProposal();
+    if (m_pTouchEsc) m_pTouchEsc->setEnabled(false);   // 20261021 ZJH Esc 还给别处
+    m_pStrip->view()->endTouch();                       // 20261021 ZJH 视图退取样：预览清掉、光标复原
+    const QSignalBlocker block(m_pBtnTouch);
+    m_pBtnTouch->setChecked(false);
+}
+
+vision::touch::TouchProposal TemplatePage::touchProposeAt(double dRow, double dCol) const {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;
+    if (!pE) return vision::touch::TouchProposal();   // 20261021 ZJH 没选条目（调用方已核过，兜底）
+    // 20261021 ZJH 工具当前参数：线上建模键（对比度……）叠查找期键
+    QVariantMap mapCur = m_pCtl->onlineModel();
+    const QVariantMap mapLive = m_pCtl->liveParams();
+    for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) mapCur.insert(it.key(), it.value());
+    // 20261021 ZJH 拾取半径与窗口半宽按缩放换成图像像素（与编辑器共用取样模块的同一份换算）
+    const HalconView* pView = m_pStrip->view();
+    const vision::touch::TouchOptions opt = vision::touch::touchOptionsAtZoom(mapCur, pView->currentZoom() / std::max(1.0, pView->devicePixelRatioF()));
+    return vision::touch::touchPropose(m_pCtl->image(), vision::touch::touchToolOf(pE->strToolType), dRow, dCol, opt);
+}
+
+void TemplatePage::onTouchHover(double dRow, double dCol) {
+    if (!m_bTouch) return;   // 20261021 ZJH 不是本页开的取样
+    HalconView* pView = m_pStrip->view();
+    // 20261021 ZJH 视图被别的会话收了取样、条目换了、忙了：跟着收
+    if (!pView->touchActive() || !touchable() || m_pCtl->current()->key() != m_strTouchKey) {
+        endTouch();
+        applyTool();
+        return;
+    }
+    m_dTouchRow = dRow;   // 20261021 ZJH 单击落在这里就用这次的建议
+    m_dTouchCol = dCol;
+    vision::touch::TouchProposal p = touchProposeAt(dRow, dCol);
+    if (!p.bOk) {   // 20261021 ZJH 光标下没有完整的件 / 太小……：预览清掉、说原因
+        m_touchLast = vision::touch::TouchProposal();
+        pView->setTouchPreview({}, HalconView::TouchShade::None);
+        m_pHint->setText(p.strWhy);
+        return;
+    }
+    // 20261021 ZJH 不理想（边太少 / 纹理太弱）画红、照样能用（MERLIC 用颜色表示适用度）
+    pView->setTouchPreview(p.vecPreview, p.bPoor ? HalconView::TouchShade::Conflict : HalconView::TouchShade::Hover);
+    m_pHint->setText(p.bPoor ? tr("%1——照样能当模型框（单击）").arg(p.strSummary) : tr("%1——单击当模型框，再点「训练」").arg(p.strSummary));
+    m_touchLast = std::move(p);   // 20261021 ZJH 记下：单击就用它
+}
+
+void TemplatePage::onTouchClicked(double dRow, double dCol, bool bCtrl) {
+    if (!m_bTouch) return;   // 20261021 ZJH 不是本页开的取样
+    if (!m_pStrip->view()->touchActive() || !touchable() || m_pCtl->current()->key() != m_strTouchKey) {   // 20261021 ZJH 同悬停：先对齐
+        endTouch();
+        applyTool();
+        return;
+    }
+    // 20261021 ZJH 单击落在最近一次悬停处：用那次的建议（预览里看到的就是写进去的）；否则当场算
+    vision::touch::TouchProposal p = m_touchLast;
+    if (!p.bOk || std::hypot(dRow - m_dTouchRow, dCol - m_dTouchCol) > 1.0) p = touchProposeAt(dRow, dCol);
+    if (!p.bOk) {   // 20261021 ZJH 这里没有能用的框：不写，说原因（取样留着）
+        m_pStrip->view()->setTouchPreview({}, HalconView::TouchShade::None);
+        m_pHint->setText(p.strWhy);
+        m_pStrip->setFocus(Qt::OtherFocusReason);   // 20261021 ZJH Q16b 评审 B-11：单击可能把焦点交给了原生 HALCON 子窗口，拉回来 Esc 才管用
+        return;
+    }
+    const QString strSummary = p.strSummary;   // 20261021 ZJH 收尾会清建议：一句话先拷出来
+    m_pCtl->onRoiDrawn(p.roi);   // 20261021 ZJH 与手拖一个框同一条路：进草稿「已改未训练」
+    endTouch();                  // 20261021 ZJH 退取样
+    m_strRoiKey.clear();
+    applyTool();                 // 20261021 ZJH 新框带手柄挂出来（可再微调）
+    m_pHint->setText(bCtrl ? tr("已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）").arg(strSummary)
+                           : tr("已框模型：%1——点「训练」生效").arg(strSummary));
 }
 
 }   // namespace quartz::ui
