@@ -29,6 +29,9 @@ public:
     bool    outputProfile() const { return m_bOutputProfile; }
     double  min() const { return m_dMin; }
     double  max() const { return m_dMax; }
+    // 20261021 ZJH Q16a-P2：节距判定（最小节距 ≥ pitchMinMin、最大节距 ≤ pitchMaxMax；缺省 ∓1e9 = 不判）
+    double  pitchMinMin() const { return m_dPitchMinMin; }
+    double  pitchMaxMax() const { return m_dPitchMaxMax; }
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
     Rect2   m_roi;
@@ -40,5 +43,6 @@ private:
     QString m_strInterpolation = QStringLiteral("bilinear");
     bool    m_bOutputProfile = false;   // 20260913 ZJH U-06：缺省关，产线上没人看、白占结果表
     double  m_dMin = -1e9, m_dMax = 1e9;
+    double  m_dPitchMinMin = -1e9, m_dPitchMaxMax = 1e9;   // 20261021 ZJH Q16a-P2：与 specs() 缺省一致（不判）
 };
 }

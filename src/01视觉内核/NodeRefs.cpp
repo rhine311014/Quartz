@@ -157,6 +157,9 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QStringLiteral("Calc"), QStringLiteral("rules"), NodeRefFormat::JsonRowsExpr},   // 20260929 ZJH P5c：计算节点的规则
         // 20260927 ZJH ④ 条件跳过：条件节点的条件源「节点.字段」（改名同步、「选…」按钮、引擎的条件源检查都靠这一行）
         {QStringLiteral("Condition"), QStringLiteral("source"), NodeRefFormat::FieldRef},
+        // 20261021 ZJH Q16a-P3：点集拟合读上游节点的 rows / cols（裸节点名）；Q16a-P4：数据历史读一个「节点.字段」
+        {QStringLiteral("FitPoints"), QStringLiteral("pointsFrom"), NodeRefFormat::BareName},
+        {QStringLiteral("DataHistory"), QStringLiteral("valueFrom"), NodeRefFormat::FieldRef},
     };
     return s_vec;
 }

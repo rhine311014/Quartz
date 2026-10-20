@@ -793,3 +793,201 @@ TEST_CASE("斑点: 大斑的叠加层轮廓按上限抽稀，首尾点仍在、�
     }
     CHECK(nPolyline == 1);
 }
+
+namespace {
+// 20261021 ZJH Q16a-P1：两行三列的暗方块（大小各异、行略有错落），给逐斑列表与四种排序用。
+// 中心（行, 列）与边长：A(39,150) 12、B(42,30) 10、C(37,90) 8 | D(100,90) 14、E(103,150) 6、F(98,30) 16
+HImage gridScene() {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 200.0);
+    const double aR[] = {39.0, 42.0, 37.0, 100.0, 103.0, 98.0};      // 20261021 ZJH 中心行
+    const double aC[] = {150.0, 30.0, 90.0, 90.0, 150.0, 30.0};      // 20261021 ZJH 中心列
+    const double aS[] = {12.0, 10.0, 8.0, 14.0, 6.0, 16.0};          // 20261021 ZJH 边长
+    HRegion all;
+    all.GenEmptyRegion();
+    for (int i = 0; i < 6; ++i) {
+        HRegion sq;
+        sq.GenRectangle1(aR[i] - aS[i] / 2.0, aC[i] - aS[i] / 2.0, aR[i] + aS[i] / 2.0 - 1.0, aC[i] + aS[i] / 2.0 - 1.0);
+        all = all.Union2(sq);
+    }
+    return img.PaintRegion(all, 20.0, "fill");
+}
+// 20261021 ZJH Q16a-P1：列表转 std::vector<double>（doctest 打得出来）
+std::vector<double> listOf(const ResultTable& table, const char* szKey) {
+    std::vector<double> v;
+    for (const QVariant& x : table.scalar(QString::fromUtf8(szKey))) v.push_back(x.toDouble());
+    return v;
+}
+// 20261021 ZJH Q16a-P1：按 10 px 取整（中心有半像素偏移，排序只看大致位置）
+std::vector<int> rounded(const std::vector<double>& v) {
+    std::vector<int> out;
+    for (double d : v) out.push_back(static_cast<int>(std::lround(d / 10.0) * 10));
+    return out;
+}
+}
+
+TEST_CASE("Q16a-P1 blob: per-blob rows / cols / areas lists follow the chosen order, stay parallel and are capped at 5000") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    // 20261021 ZJH 输出声明：三个列表同轴 blob（不是 instance：斑点不是逐个检测的实例源，Q16-R3）
+    int nBlobAxis = 0;
+    for (const FieldDesc& fd : pTool->outputFields()) {
+        if (fd.strName == QLatin1String("rows") || fd.strName == QLatin1String("cols") || fd.strName == QLatin1String("areas")) {
+            CHECK(fd.strAxis == QStringLiteral("blob"));
+            CHECK(fd.bMultiRow);
+            ++nBlobAxis;
+        }
+    }
+    CHECK(nBlobAxis == 3);
+    auto runWith = [&](const char* szSort, ResultTable& table) {   // 20261021 ZJH 按某种排序跑一帧
+        ParamSet ps;
+        ps.set("shape", QStringLiteral("rect1"));
+        ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 199.0}, {"c2", 199.0}});
+        ps.set("grayMin", 0.0); ps.set("grayMax", 128.0);
+        ps.set("sortBy", QString::fromLatin1(szSort));
+        QString strErr;
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        table.setImage("图像源", "image", gridScene());
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "斑点";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        REQUIRE(scalarAt0(table, "斑点.count") == doctest::Approx(6.0));
+        REQUIRE(table.scalar("斑点.rows").size() == 6);
+        REQUIRE(table.scalar("斑点.cols").size() == 6);
+        REQUIRE(table.scalar("斑点.areas").size() == 6);
+    };
+    {   // 20261021 ZJH 面积从大到小：F 256、D 196、A 144、B 100、C 64、E 36
+        ResultTable table;
+        runWith("areaDesc", table);
+        CHECK(listOf(table, "斑点.areas") == std::vector<double>{256.0, 196.0, 144.0, 100.0, 64.0, 36.0});
+        CHECK(rounded(listOf(table, "斑点.cols")) == std::vector<int>{30, 90, 150, 30, 90, 150});
+        // 20261021 ZJH 老字段不变：row / col 仍是最大斑（F）
+        CHECK(scalarAt0(table, "斑点.row") == doctest::Approx(97.5));
+        CHECK(scalarAt0(table, "斑点.col") == doctest::Approx(29.5));
+    }
+    {   // 20261021 ZJH 阅读顺序：行差 ≤ 中位斑高一半（12 / 2 = 6）的归一行——上排 B C A、下排 F D E
+        ResultTable table;
+        runWith("rowCol", table);
+        CHECK(rounded(listOf(table, "斑点.cols")) == std::vector<int>{30, 90, 150, 30, 90, 150});
+        CHECK(listOf(table, "斑点.areas") == std::vector<double>{100.0, 64.0, 144.0, 256.0, 196.0, 36.0});
+    }
+    {   // 20261021 ZJH 先列后行：左列 B F、中列 C D、右列 A E
+        ResultTable table;
+        runWith("colRow", table);
+        CHECK(listOf(table, "斑点.areas") == std::vector<double>{100.0, 256.0, 64.0, 196.0, 144.0, 36.0});
+    }
+    {   // 20261021 ZJH 不排：连通域原序——三个列表的第 i 项是同一个斑
+        ResultTable table;
+        runWith("none", table);
+        const std::vector<double> vecA = listOf(table, "斑点.areas"), vecC = listOf(table, "斑点.cols");
+        for (std::size_t i = 0; i < vecA.size(); ++i) {
+            if (vecA[i] == 256.0) CHECK(std::lround(vecC[i]) == 30);    // 20261021 ZJH F 在左列
+            if (vecA[i] == 36.0) CHECK(std::lround(vecC[i]) == 150);    // 20261021 ZJH E 在右列
+        }
+    }
+    {   // 20261021 ZJH 参数往返：sortBy 落盘、老配方缺键回落 none
+        QJsonObject o; pTool->save(o);
+        CHECK(o.value(QStringLiteral("sortBy")).toString() == QStringLiteral("none"));
+        o.remove(QStringLiteral("sortBy"));
+        std::unique_ptr<ITool> pOld = registry.create("Blob");
+        pOld->load(o);
+        QJsonObject o2; pOld->save(o2);
+        CHECK(o2.value(QStringLiteral("sortBy")).toString() == QStringLiteral("none"));
+    }
+    {   // 20261021 ZJH 上限（取舍 A-b）：300×300 每隔 3 px 一个孤点 = 10000 个斑——个数照报全数、列表只给 5000
+        HImage img; img.GenImageConst("byte", 300, 300); img = img.ScaleImage(0.0, 200.0);
+        HTuple htR, htC;
+        for (int r = 0; r < 300; r += 3) {
+            for (int c = 0; c < 300; c += 3) { htR.Append(r); htC.Append(c); }
+        }
+        HRegion dots;
+        dots.GenRegionPoints(htR, htC);
+        ParamSet ps;
+        ps.set("shape", QStringLiteral("rect1"));
+        ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 299.0}, {"c2", 299.0}});
+        ps.set("grayMin", 0.0); ps.set("grayMax", 128.0);
+        ps.set("areaMin", 1.0);
+        ps.set("sortBy", QStringLiteral("rowCol"));
+        QString strErr;
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        table.setImage("图像源", "image", img.PaintRegion(dots, 20.0, "fill"));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "斑点";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(10000.0));
+        CHECK(table.scalar("斑点.rows").size() == 5000);
+        CHECK(table.scalar("斑点.areas").size() == 5000);
+        CHECK(table.scalar("斑点.rows").front().toDouble() == doctest::Approx(0.0));   // 20261021 ZJH 阅读顺序：从左上角起
+        CHECK(table.scalar("斑点.cols").at(1).toDouble() == doctest::Approx(3.0));
+    }
+}
+
+TEST_CASE("Q16a review blob: a slanted row stays one row in reading order, the cap applies after sorting, and the lists clear on a failed run") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadBlob(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    {   // 20261021 ZJH 评审 A-A5：两行各三个 16×16 的方块、每行往右上斜（行 50 / 45 / 40、列 30 / 130 / 230）——锚定带首会把 c30 切到下一行
+        HImage img; img.GenImageConst("byte", 260, 260); img = img.ScaleImage(0.0, 200.0);
+        HRegion all; all.GenEmptyRegion();
+        const double aR[] = {50.0, 45.0, 40.0, 150.0, 145.0, 140.0};
+        const double aC[] = {30.0, 130.0, 230.0, 30.0, 130.0, 230.0};
+        for (int i = 0; i < 6; ++i) {
+            HRegion sq; sq.GenRectangle1(aR[i] - 8.0, aC[i] - 8.0, aR[i] + 7.0, aC[i] + 7.0);
+            all = all.Union2(sq);
+        }
+        ParamSet ps;
+        ps.set("shape", QStringLiteral("rect1"));
+        ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 259.0}, {"c2", 259.0}});
+        ps.set("grayMin", 0.0); ps.set("grayMax", 128.0);
+        ps.set("sortBy", QStringLiteral("rowCol"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        table.setImage("图像源", "image", img.PaintRegion(all, 20.0, "fill"));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "斑点";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(rounded(listOf(table, "斑点.cols")) == std::vector<int>{30, 130, 230, 30, 130, 230});
+        // 20261021 ZJH 评审 B §2：先跑出斑、再跑一帧没有输入图——三个列表清空（不留上一帧的斑）
+        ResultTable table2 = table;
+        table2.setImage("别的", "image", img);
+        ps.set("imageFrom", QStringLiteral("没有这个.image"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        RunContext rc2; rc2.pTable = &table2;
+        ToolContext ctx2(rc2); ctx2.strNode = "斑点";
+        CHECK(pTool->run(ctx2) == ToolStatus::BadInput);
+        CHECK(table2.scalar("斑点.rows").isEmpty());
+        CHECK(table2.scalar("斑点.areas").isEmpty());
+    }
+    {   // 20261021 ZJH 评审 B §2：先排序再截 5000——10000 个孤点，最下面一行改成 2×2（面积 4）；面积从大到小时它们排在最前（先截再排就截没了）
+        HImage img; img.GenImageConst("byte", 300, 300); img = img.ScaleImage(0.0, 200.0);
+        HTuple htR, htC;
+        for (int r = 0; r < 297; r += 3) {
+            for (int c = 0; c < 300; c += 3) { htR.Append(r); htC.Append(c); }
+        }
+        HRegion dots; dots.GenRegionPoints(htR, htC);
+        for (int c = 0; c < 300; c += 3) {   // 20261021 ZJH 最下面一行：2×2
+            HRegion sq; sq.GenRectangle1(297.0, c, 298.0, c + 1.0);
+            dots = dots.Union2(sq);
+        }
+        ParamSet ps;
+        ps.set("shape", QStringLiteral("rect1"));
+        ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 299.0}, {"c2", 299.0}});
+        ps.set("grayMin", 0.0); ps.set("grayMax", 128.0);
+        ps.set("areaMin", 1.0);
+        ps.set("sortBy", QStringLiteral("areaDesc"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        table.setImage("图像源", "image", img.PaintRegion(dots, 20.0, "fill"));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "斑点";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        CHECK(scalarAt0(table, "斑点.count") == doctest::Approx(10000.0));
+        REQUIRE(table.scalar("斑点.areas").size() == 5000);
+        CHECK(table.scalar("斑点.areas").front().toDouble() == doctest::Approx(4.0));
+        CHECK(table.scalar("斑点.areas").at(99).toDouble() == doctest::Approx(4.0));
+        CHECK(table.scalar("斑点.areas").at(100).toDouble() == doctest::Approx(1.0));
+        CHECK(table.scalar("斑点.rows").front().toDouble() == doctest::Approx(297.5));
+    }
+}

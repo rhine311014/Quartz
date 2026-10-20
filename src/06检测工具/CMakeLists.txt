@@ -76,3 +76,7 @@ add_subdirectory(46深度学习分割)
 add_subdirectory(47趋势边缘)
 # 20261005 ZJH BV 粗定位（BvRoughLocate，BetterVision 101 复刻，对位 P1-5a）：scripts/new_tool.ps1 生成
 add_subdirectory(48粗定位)
+# 20261021 ZJH 点集拟合（FitPoints）：scripts/new_tool.ps1 生成
+add_subdirectory(49点集拟合)
+# 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 生成
+add_subdirectory(50数据历史)

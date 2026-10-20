@@ -17,6 +17,54 @@ namespace {
 // 而「ROI 怎么过基准系」从此只有一处实现——A1-T4 给半长补尺度那种改动不会再漏文件
 using PlacedRoi = PlacedShape;
 inline PlacedRoi placeRoi(const ShapeRoi& roi, const HalconCpp::HHomMat2D& hoBase) { return placeShapeRoi(roi, hoBase); }
+
+// 20261021 ZJH Q16a-P1（设计 R1，取舍 A-a / A-b）：逐斑列表最多几项（噪声图连通域能上万，整份进结果表会拖垮显示与外发）
+constexpr int kMaxBlobList = 5000;
+
+// 20261021 ZJH Q16a-P1：中位数（空 = 0）；排行 / 排列时用中位斑高 / 斑宽定「同一行 / 同一列」的容差
+double medianOf(std::vector<double> v) {
+    if (v.empty()) return 0.0;                                        // 20261021 ZJH 没有斑
+    const std::size_t n = v.size() / 2;                               // 20261021 ZJH 中间那个的下标
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(n), v.end());
+    return v[n];                                                      // 20261021 ZJH 偶数个取上中位（只当容差用，不求精确）
+}
+
+// 20261021 ZJH Q16a-P1：按 sortBy 给出逐斑的次序（下标）。
+//   none     = 连通域原序（老行为）；areaDesc = 面积从大到小（同面积按原序，稳定）；
+//   rowCol   = 阅读顺序：按行排，与**上一个**斑的行差 ≤ 中位斑高一半的归同一行（单链：Q16a 评审 A-A5——原先以带首为锚，
+//              零件转了个小角度、一行往右上斜时同一行会被切开），行内从左到右；
+//   colRow   = 同理先列后行（按中位斑宽）。
+// vecMajor / vecMinor 两个方向分开传，rowCol 与 colRow 共用一套分带逻辑
+std::vector<int> bandOrder(const std::vector<double>& vecMajor, const std::vector<double>& vecMinor, double dTol) {
+    std::vector<int> idx(vecMajor.size());   // 20261021 ZJH 下标
+    for (std::size_t i = 0; i < idx.size(); ++i) idx[i] = static_cast<int>(i);
+    std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) { return vecMajor[static_cast<std::size_t>(a)] < vecMajor[static_cast<std::size_t>(b)]; });   // 20261021 ZJH 先按主方向
+    std::vector<int> out;                    // 20261021 ZJH 结果
+    out.reserve(idx.size());
+    std::size_t nBand = 0;                   // 20261021 ZJH 当前这一带的起点（在 idx 里）
+    while (nBand < idx.size()) {             // 20261021 ZJH 逐带
+        std::size_t nEnd = nBand + 1;        // 20261021 ZJH 这一带的终点（不含）
+        // 20261021 ZJH 单链：与上一个（排好序的前一个）主坐标差在容差内就归这一带——倾斜一行里相邻斑的差小，整行连得起来
+        while (nEnd < idx.size() && vecMajor[static_cast<std::size_t>(idx[nEnd])] - vecMajor[static_cast<std::size_t>(idx[nEnd - 1])] <= dTol) ++nEnd;
+        std::stable_sort(idx.begin() + static_cast<std::ptrdiff_t>(nBand), idx.begin() + static_cast<std::ptrdiff_t>(nEnd),
+                         [&](int a, int b) { return vecMinor[static_cast<std::size_t>(a)] < vecMinor[static_cast<std::size_t>(b)]; });   // 20261021 ZJH 带内按次方向
+        out.insert(out.end(), idx.begin() + static_cast<std::ptrdiff_t>(nBand), idx.begin() + static_cast<std::ptrdiff_t>(nEnd));
+        nBand = nEnd;                        // 20261021 ZJH 下一带
+    }
+    return out;   // 20261021 ZJH 交回
+}
+
+std::vector<int> blobOrder(const QString& strSort, const std::vector<double>& vecRow, const std::vector<double>& vecCol, const std::vector<double>& vecArea,
+                           const std::vector<double>& vecHeight, const std::vector<double>& vecWidth) {
+    if (strSort == QLatin1String("rowCol")) return bandOrder(vecRow, vecCol, medianOf(vecHeight) * 0.5);   // 20261021 ZJH 阅读顺序
+    if (strSort == QLatin1String("colRow")) return bandOrder(vecCol, vecRow, medianOf(vecWidth) * 0.5);    // 20261021 ZJH 先列后行
+    std::vector<int> idx(vecArea.size());   // 20261021 ZJH 原序
+    for (std::size_t i = 0; i < idx.size(); ++i) idx[i] = static_cast<int>(i);
+    if (strSort == QLatin1String("areaDesc")) {   // 20261021 ZJH 面积从大到小（稳定：同面积按原序）
+        std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) { return vecArea[static_cast<std::size_t>(a)] > vecArea[static_cast<std::size_t>(b)]; });
+    }
+    return idx;   // 20261021 ZJH none（与认不出的值）= 原序
+}
 // 20260910 ZJH T2 P1（设计 §5.3）四种分割方式收在一个出口：入参是已经 ReduceDomain 过的 ROI 图，
 // 出参是二值区域。pdUsedThreshold 只有自动阈值那一支会写——另外三支的「实际阈值」本来就不存在
 // （固定阈值是用户自己填的区间，动态/方差阈值是逐像素各不相同的阈值面），写任何数都是假读数。
@@ -208,6 +256,10 @@ QVector<abi::FieldDesc> BlobTool::outputFields() const {
             // 20260913 ZJH M6c / A-23：面积占比 = 斑点总面积 ÷ ROI 区域的真实面积。
             // 「有无判定」最直接的形态——占比低于下限即"没装上"
             field("areaRatio", "面积占比", QMetaType::Double),
+            // 20261021 ZJH Q16a-P1（设计 R1）：逐斑列表，同轴 blob 等长同序（次序见参数「逐斑排序」，最多 5000 项）；
+            // 给点集拟合 / 计算 / 外发用。轴不叫 instance：斑点不是逐个检测的实例源（Q16-R3）
+            listField("rows", "各斑行", QMetaType::Double, "px", "blob"), listField("cols", "各斑列", QMetaType::Double, "px", "blob"),
+            listField("areas", "各斑面积", QMetaType::Double, "px2", "blob"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
@@ -227,6 +279,10 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dNaN});
     // 20260913 ZJH M6c：占比同样每轮开头预写 NaN（出图分支与异常路径都停在这里）
     table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dNaN});
+    // 20261021 ZJH Q16a-P1：逐斑列表每轮开头清空（出图 / 没有输入图 / 异常路径都停在空列表，不留上一帧的斑）
+    table.setScalar(ctx.strNode, QStringLiteral("rows"), {});
+    table.setScalar(ctx.strNode, QStringLiteral("cols"), {});
+    table.setScalar(ctx.strNode, QStringLiteral("areas"), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("BlobTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
@@ -244,6 +300,7 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         // 20260906 ZJH Minor 2：提到这里声明——出图分支（bOutside）保持 false，NaN 判 inRange 天然不合格，
         // 不需要另写；扫了的分支在下面算出真实值后立即赋值，供轮廓叠加取色与最终 bOk 共用，不重复调用
         bool bCountOk = false, bAreaOk = false, bAreaMaxOk = false, bRatioOk = false;
+        QVariantList lstRows, lstCols, lstAreas;   // 20261021 ZJH Q16a-P1：逐斑列表（出图分支留空）
         if (!bOutside) {
             const HalconCpp::HRegion reg = roiRegion(p);
             const HalconCpp::HImage roiImg = img.ReduceDomain(reg);
@@ -274,6 +331,38 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
             // nMax 停在 -1 正确留了 NaN，dAreaMax 必须补上同一条契约（Global Constraint 4：无数据→NaN）；
             // dAreaSum 不受影响——零个斑的总面积确实是 0，是有意义的读数，不是「未定义」
             if (nMax >= 0) { dMaxRow = htRow[nMax].D(); dMaxCol = htCol[nMax].D(); } else { dAreaMax = dNaN; }
+            // 20261021 ZJH Q16a-P1（设计 R1）：逐斑列表。按「逐斑排序」排好、最多 kMaxBlobList 项（个数 count 照报全数，取舍 A-b）
+            if (htArea.Length() > 0) {
+                const std::size_t n = static_cast<std::size_t>(htArea.Length());   // 20261021 ZJH 斑数
+                std::vector<double> vecRow(n), vecCol(n), vecArea(n), vecH, vecW;  // 20261021 ZJH 各斑的行 / 列 / 面积；高宽只在按行 / 列排时取
+                for (std::size_t i = 0; i < n; ++i) {
+                    vecRow[i] = htRow[static_cast<Hlong>(i)].D();
+                    vecCol[i] = htCol[static_cast<Hlong>(i)].D();
+                    vecArea[i] = htArea[static_cast<Hlong>(i)].D();
+                }
+                const QString strSort = m_params.sortBy();   // 20261021 ZJH 次序
+                if (strSort == QLatin1String("rowCol") || strSort == QLatin1String("colRow")) {   // 20261021 ZJH 分带要中位斑高 / 斑宽
+                    HalconCpp::HTuple htR1, htC1, htR2, htC2;   // 20261021 ZJH 各斑外接框
+                    blobs.SmallestRectangle1(&htR1, &htC1, &htR2, &htC2);
+                    vecH.resize(n);
+                    vecW.resize(n);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        vecH[i] = htR2[static_cast<Hlong>(i)].D() - htR1[static_cast<Hlong>(i)].D() + 1.0;   // 20261021 ZJH 像素数（含两端）
+                        vecW[i] = htC2[static_cast<Hlong>(i)].D() - htC1[static_cast<Hlong>(i)].D() + 1.0;
+                    }
+                }
+                const std::vector<int> order = blobOrder(strSort, vecRow, vecCol, vecArea, vecH, vecW);   // 20261021 ZJH 次序
+                const std::size_t nOut = std::min<std::size_t>(order.size(), static_cast<std::size_t>(kMaxBlobList));   // 20261021 ZJH 截到上限
+                lstRows.reserve(static_cast<qsizetype>(nOut));
+                lstCols.reserve(static_cast<qsizetype>(nOut));
+                lstAreas.reserve(static_cast<qsizetype>(nOut));
+                for (std::size_t k = 0; k < nOut; ++k) {
+                    const std::size_t i = static_cast<std::size_t>(order[k]);   // 20261021 ZJH 第 k 个是哪个斑
+                    lstRows << vecRow[i];
+                    lstCols << vecCol[i];
+                    lstAreas << vecArea[i];
+                }
+            }
             // 20260906 ZJH Minor 2：轮廓叠加色要随整体判定走——spec §5.1 写「Ok/Ng 配色」，一维码/二维码/OCR
             // 三个追溯类算子的符号框都是这个取舍（bSymbolOk 之类的命名），斑点这里之前恒为 Ok 色，个数超上限
             // 判 NG 时轮廓还是绿的，跟整体判定不一致。dCount/dAreaSum 到这里已经是本轮最终值，提前算出
@@ -337,6 +426,9 @@ abi::ToolStatus BlobTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("col"), {dMaxCol});
         table.setScalar(ctx.strNode, QStringLiteral("usedThreshold"), {dUsedThreshold});
         table.setScalar(ctx.strNode, QStringLiteral("areaRatio"), {dAreaRatio});
+        table.setScalar(ctx.strNode, QStringLiteral("rows"), lstRows);     // 20261021 ZJH Q16a-P1：逐斑列表（同轴等长）
+        table.setScalar(ctx.strNode, QStringLiteral("cols"), lstCols);
+        table.setScalar(ctx.strNode, QStringLiteral("areas"), lstAreas);
         abi::CheckItem itCount;
         itCount.strName = QStringLiteral("个数"); itCount.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("count"));
         itCount.dValue = dCount; itCount.dMin = m_params.countMin(); itCount.dMax = m_params.countMax(); itCount.bOk = bCountOk;

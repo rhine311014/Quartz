@@ -9070,6 +9070,21 @@
         </message>
     </context>
     <context>
+        <name>DataHistoryTool</name>
+        <message>
+            <source>「统计哪个值」要写成 节点.字段：%1</source>
+            <translation>"Value to track" must be written as node.field: %1</translation>
+        </message>
+        <message>
+            <source>未判：样本 %1 个，攒够 %2 个才判</source>
+            <translation>Not judged: %1 samples, judging starts at %2</translation>
+        </message>
+        <message>
+            <source>未判：标准差至少要 2 个样本</source>
+            <translation>Not judged: the standard deviation needs at least 2 samples</translation>
+        </message>
+    </context>
+    <context>
         <name>DeblurTool</name>
         <message>
             <source>没有输入图：%1</source>
@@ -9771,6 +9786,41 @@
         <message>
             <source>直线拟合失败（minScore=%1）</source>
             <translation>Line fit failed (minScore=%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FitPointsTool</name>
+        <message>
+            <source>没填「点来自」（上游节点名）</source>
+            <translation>"Points from" (upstream node name) is empty</translation>
+        </message>
+        <message>
+            <source>上游缺点列表：%1 / %2（要接斑点、匹配、卡尺阵列这类出 rows / cols 的节点）</source>
+            <translation>Upstream point lists missing: %1 / %2 (connect a node that outputs rows / cols, such as a blob, a matcher or a caliper array)</translation>
+        </message>
+        <message>
+            <source>上游的行、列列表不等长（%1 对 %2）</source>
+            <translation>The upstream row and column lists differ in length (%1 vs %2)</translation>
+        </message>
+        <message>
+            <source>上游点列表第 %1 项不是数值</source>
+            <translation>Entry %1 of the upstream point list is not a number</translation>
+        </message>
+        <message>
+            <source>点不够：%1 个（至少 %2 个）</source>
+            <translation>Too few points: %1 (at least %2)</translation>
+        </message>
+        <message>
+            <source>点全重合在一处，拟合不了</source>
+            <translation>All points coincide, no fit possible</translation>
+        </message>
+        <message>
+            <source>点全在一条直线上，拟合不了圆</source>
+            <translation>All points lie on one straight line, no circle fit possible</translation>
+        </message>
+        <message>
+            <source>内点只有 %1 个（圆要 4 个、线要 3 个才算残差）</source>
+            <translation>Only %1 inliers (a circle needs 4 and a line 3 for the residual)</translation>
         </message>
     </context>
     <context>
@@ -33774,6 +33824,46 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>Mark</source>
             <translation>Mark</translation>
+        </message>
+        <message>
+            <source>点集拟合</source>
+            <translation>Fit points</translation>
+        </message>
+        <message>
+            <source>把上游的一组点（斑点 / 匹配的各点行列）拟合成圆或直线：孔位分布圆、多点定基准</source>
+            <translation>Fits a set of upstream points (blob centers / matched instance rows and columns) to a circle or a line: pitch circle, datum from several points</translation>
+        </message>
+        <message>
+            <source>拟合圆</source>
+            <translation>fit circle</translation>
+        </message>
+        <message>
+            <source>PCD</source>
+            <translation>PCD</translation>
+        </message>
+        <message>
+            <source>多点拟合</source>
+            <translation>multi-point fit</translation>
+        </message>
+        <message>
+            <source>数据历史</source>
+            <translation>Data history</translation>
+        </message>
+        <message>
+            <source>对一个上游数值做滑窗统计：均值 / 中位 / 最值 / 标准差 / 良率，看漂移、按趋势报警</source>
+            <translation>Sliding-window statistics of one upstream value: mean / median / min / max / std. dev. / good ratio, to watch drift and alarm on trends</translation>
+        </message>
+        <message>
+            <source>滑窗统计</source>
+            <translation>sliding statistics</translation>
+        </message>
+        <message>
+            <source>历史</source>
+            <translation>History</translation>
+        </message>
+        <message>
+            <source>SPC</source>
+            <translation>SPC</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>

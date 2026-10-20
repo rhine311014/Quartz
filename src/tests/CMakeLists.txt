@@ -161,6 +161,8 @@ add_executable(quartz_tests
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestDataHistory.cpp
+    TestFitPoints.cpp
     TestBvRoughLocate.cpp
     TestBvFineLocate.cpp           # 20261007 ZJH BV 对位 P2-4a：粗定位节点的卡尺精定位段（102 / 103 / 104 / 105 / 302）
     TestBvImageTransfer.cpp        # 20261007 ZJH BV 对位 P2-4b：位置级取图变换（旋转 / 镜像 / Bayer / 形态学）与端到端标定对位

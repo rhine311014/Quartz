@@ -108,6 +108,10 @@
             <translation>0 = estimated by the software from the reference image; this is the upper hysteresis threshold. The default 20 was set by the user on site on 09-21</translation>
         </message>
         <message>
+            <source>0–1 的比值（0.95 = 95%）；缓冲里「好」的样本占比低于它报警；0 = 不判</source>
+            <translation>A ratio from 0 to 1 (0.95 = 95%); alarms when the share of "good" samples in the buffer falls below it; 0 = not judged</translation>
+        </message>
+        <message>
             <source>1 = 关。≥2 时攒够这么多帧出一张平均图，噪声按约 √N 下降（A2 实测重复性随噪声线性变差，这一段直接买精度）。两个前提：场景必须**静止**（动的东西会被抹成拖影），且输出比输入**滞后最多 N 帧**（攒满一组才换一张）。单次触发一帧一件的产线用不上它——那种场合一次运行只有一帧</source>
             <translation>1 = off. At ≥2, frames are accumulated until this many are collected and one averaged image is output; noise drops by about √N (A2 tests: repeatability worsens linearly with noise, so this step buys precision directly). Two preconditions: the scene must be **static** (anything moving is smeared into a trail), and the output **lags the input by up to N frames** (a new image comes only once a full batch is collected). It is of no use on lines with one trigger, one frame, one part — there each run has only one frame</translation>
         </message>
@@ -876,12 +880,20 @@
             <translation>Flip vertical</translation>
         </message>
         <message>
+            <source>上游一个单值字段「节点.字段」，例如 卡尺.value；读不到（上游跳过 / 出错 / NaN）不算一个样本</source>
+            <translation>One single-value upstream field "node.field", e.g. Caliper.value; when it cannot be read (upstream skipped / failed / NaN) it is not a sample</translation>
+        </message>
+        <message>
             <source>上游某个节点的输出，写成「节点.字段」，例如「形状匹配.templateName」「PLC读.values」「形状匹配.found」。条件源节点这一件没跑成或被跳过时不判断、这一支不跑</source>
             <translation>An output of an upstream node, written as "node.field", e.g. "Shape Match.templateName", "PLC Read.values", "Shape Match.found". If the condition source node did not run successfully for this part or was skipped, nothing is evaluated and this branch does not run</translation>
         </message>
         <message>
             <source>上游节点</source>
             <translation>Upstream node</translation>
+        </message>
+        <message>
+            <source>上游节点名：读它的 rows / cols 两个列表（斑点的各斑行列、形状 / 灰度 / 形变匹配的各实例行列）</source>
+            <translation>Upstream node name: its rows / cols lists are read (blob centers per blob, instance rows/cols of shape / gray / deformable matching)</translation>
         </message>
         <message>
             <source>上游节点失败时结果表里没有该字段。缺省整条失败——补零会让 PLC 收到一个看着正常的 0</source>
@@ -904,12 +916,20 @@
             <translation>Lower limit</translation>
         </message>
         <message>
+            <source>不排（原序）</source>
+            <translation>None (original order)</translation>
+        </message>
+        <message>
             <source>不用光向（免标定）</source>
             <translation>Ignore light directions (uncalibrated)</translation>
         </message>
         <message>
             <source>不缩放</source>
             <translation>No scaling</translation>
+        </message>
+        <message>
+            <source>不良率</source>
+            <translation>Bad ratio</translation>
         </message>
         <message>
             <source>不解</source>
@@ -1042,6 +1062,14 @@
         <message>
             <source>中心行</source>
             <translation>Center row</translation>
+        </message>
+        <message>
+            <source>中心距</source>
+            <translation>Center distances</translation>
+        </message>
+        <message>
+            <source>中心距里最大的那个不得高于它</source>
+            <translation>The largest center distance must not exceed this</translation>
         </message>
         <message>
             <source>中点</source>
@@ -1194,6 +1222,18 @@
         <message>
             <source>从轮廓（先提边缘再筛）</source>
             <translation>From contours (extract edges, then filter)</translation>
+        </message>
+        <message>
+            <source>代数</source>
+            <translation>Algebraic</translation>
+        </message>
+        <message>
+            <source>代数·Huber</source>
+            <translation>Algebraic · Huber</translation>
+        </message>
+        <message>
+            <source>代数·Tukey</source>
+            <translation>Algebraic · Tukey</translation>
         </message>
         <message>
             <source>件中心离穴位多远以内算归这一穴（参考系像素）。0 = 自动：相邻穴最小间距的一半；大于半间距时按半间距算</source>
@@ -1400,12 +1440,20 @@
             <translation>Y then X = first group into rows by y (|Δy| &lt; gap from the row head means the same row), then sort by x within a row; BV's clustering rule is closed source, implemented by inference</translation>
         </message>
         <message>
+            <source>先列后行</source>
+            <translation>Column, then row</translation>
+        </message>
+        <message>
             <source>先腐蚀后膨胀：去掉比它小的孤立点。0 = 不做</source>
             <translation>Erosion then dilation: removes isolated points smaller than this. 0 = off</translation>
         </message>
         <message>
             <source>先膨胀后腐蚀：填掉比它小的孔洞、连上细断口。0 = 不做</source>
             <translation>Dilation then erosion: fills holes smaller than this and bridges thin breaks. 0 = off</translation>
+        </message>
+        <message>
+            <source>先行后列（阅读顺序）</source>
+            <translation>Row, then column (reading order)</translation>
         </message>
         <message>
             <source>光在物平面内的方位：0 度 = 光从右边来，90 度 = 从上，180 度 = 从左，270 度 = 从下。四向环形光就是 0/90/180/270。**不能让所有光向落在同一个平面内**，否则方程组无解、算子会报错</source>
@@ -1536,6 +1584,10 @@
             <translation>All edge-pair widths</translation>
         </message>
         <message>
+            <source>全部（测行间距）</source>
+            <translation>All (row spacing)</translation>
+        </message>
+        <message>
             <source>八字方向</source>
             <translation>Eight-shape direction</translation>
         </message>
@@ -1588,6 +1640,14 @@
             <translation>Content</translation>
         </message>
         <message>
+            <source>内点到拟合圆 / 线的有符号距离去均值后的均方根（同找圆、拟合直线：鲁棒法剔掉的点不算；圆内点不到 4 个、线不到 3 个时不算）；点位偏离（孔位置度）时变大</source>
+            <translation>Root mean square of the inliers' signed distances to the fitted circle / line after removing the mean (as in Find Circle and Fit Line: points dropped by robust methods do not count; not computed with fewer than 4 inliers for a circle or 3 for a line); grows when points are off position (hole position tolerance)</translation>
+        </message>
+        <message>
+            <source>内点数</source>
+            <translation>Inliers</translation>
+        </message>
+        <message>
             <source>再从筛剩的里只留最长的 N 条。0 = 不限。注意：只留一条外轮廓时，旋转对称的件（圆、正方形）角度会变得不可分，外形相同内部不同的两种件也会分不开——内部特征正是打破对称、区分型号的东西</source>
             <translation>From the contours left after filtering, keep only the longest N. 0 = no limit. Note: if only one outer contour is kept, the angle of rotationally symmetric parts (circles, squares) becomes ambiguous, and two parts with the same outline but different interiors can no longer be told apart — interior features are exactly what break the symmetry and distinguish part types.</translation>
         </message>
@@ -1598,6 +1658,18 @@
         <message>
             <source>几何</source>
             <translation>Geometry</translation>
+        </message>
+        <message>
+            <source>几何 = 最小化点到圆的距离（准）；代数更快；Huber / Tukey 是鲁棒法：有离群点（漏检、多检的孔）时用，Tukey 直接剔除</source>
+            <translation>Geometric = minimizes the point-to-circle distance (accurate); algebraic is faster; Huber / Tukey are robust: use them with outliers (missed or extra holes), Tukey removes them</translation>
+        </message>
+        <message>
+            <source>几何·Huber</source>
+            <translation>Geometric · Huber</translation>
+        </message>
+        <message>
+            <source>几何·Tukey</source>
+            <translation>Geometric · Tukey</translation>
         </message>
         <message>
             <source>几何方式的模板区域（BV QuickTrainAffineRect；角度按 HALCON 逆时针为正存，BV 的 XRotation 取反）</source>
@@ -1820,8 +1892,16 @@
             <translation>Foreground area ÷ image area, 0–1. Use it where a single number settles the verdict, such as glue coverage or print presence.</translation>
         </message>
         <message>
+            <source>剔除系数</source>
+            <translation>Clipping factor</translation>
+        </message>
+        <message>
             <source>剔除贴边区域</source>
             <translation>Remove border regions</translation>
+        </message>
+        <message>
+            <source>剔除（drop）</source>
+            <translation>Drop</translation>
         </message>
         <message>
             <source>加权融合</source>
@@ -2276,6 +2356,22 @@
             <translation>Max anisometry</translation>
         </message>
         <message>
+            <source>各斑列</source>
+            <translation>Blob columns</translation>
+        </message>
+        <message>
+            <source>各斑行</source>
+            <translation>Blob rows</translation>
+        </message>
+        <message>
+            <source>各斑行 / 列 / 面积三个列表的次序。先行后列：按行排好后，与上一个斑的行差不超过中位斑高一半的算同一行（一行斜着也连得起来）、行内从左到右；先列后行同理按中位斑宽。列表最多 5000 项（排序后取前 5000），个数照报全数</source>
+            <translation>Order of the three per-blob lists (rows / columns / areas). Row then column: after sorting by row, a blob whose row differs from the previous one by at most half the median blob height stays in the same row (a slanted row still holds together), left to right within a row; column then row likewise by median blob width. At most 5000 entries (first 5000 after sorting); the count still reports all</translation>
+        </message>
+        <message>
+            <source>各斑面积</source>
+            <translation>Blob areas</translation>
+        </message>
+        <message>
             <source>各条中心列</source>
             <translation>Center column per scratch</translation>
         </message>
@@ -2556,6 +2652,10 @@
             <translation>Circle diameter (exact)</translation>
         </message>
         <message>
+            <source>圆：至少 3 个点（孔位分布圆 PCD）；直线：至少 2 个点（多点定基准边）</source>
+            <translation>Circle: at least 3 points (pitch circle diameter); line: at least 2 points (datum edge from several points)</translation>
+        </message>
+        <message>
             <source>在参考图上画不该出现东西的区域；找到的实例若此处有杂波则按 maxClutter 剔除</source>
             <translation>Draw the region on the reference image where nothing should appear; found instances with clutter there are rejected according to maxClutter.</translation>
         </message>
@@ -2574,6 +2674,14 @@
         <message>
             <source>均值</source>
             <translation>Mean</translation>
+        </message>
+        <message>
+            <source>均值上限</source>
+            <translation>Mean max</translation>
+        </message>
+        <message>
+            <source>均值下限</source>
+            <translation>Mean min</translation>
         </message>
         <message>
             <source>均值最快但最糊边；中值专治椒盐/孤立坏点、保边好；高斯折中，是测量前最常用的一档。注意去噪会让边缘变缓，卡尺的平滑 σ 要相应下调，别两处重复平滑</source>
@@ -3216,6 +3324,10 @@
             <translation>Platform coordinates</translation>
         </message>
         <message>
+            <source>平均节距</source>
+            <translation>Mean pitch</translation>
+        </message>
+        <message>
             <source>平方和开方（准）</source>
             <translation>Root of sum of squares (accurate)</translation>
         </message>
@@ -3664,6 +3776,14 @@
             <translation>Fit</translation>
         </message>
         <message>
+            <source>拟合成</source>
+            <translation>Fit as</translation>
+        </message>
+        <message>
+            <source>拟合方法</source>
+            <translation>Fitting method</translation>
+        </message>
+        <message>
             <source>拟合残差</source>
             <translation>Fit residual</translation>
         </message>
@@ -3872,8 +3992,16 @@
             <translation>Align (by base)</translation>
         </message>
         <message>
+            <source>攒够几个才判</source>
+            <translation>Samples before judging</translation>
+        </message>
+        <message>
             <source>收敛</source>
             <translation>Converged</translation>
+        </message>
+        <message>
+            <source>改成比以往都大的数就清空一次缓冲（每次加 1）；改小不清。可开放给 PLC：换批 / 调机后加 1</source>
+            <translation>Setting a number larger than any before clears the buffer once (add 1 each time); lowering it does not clear. Can be exposed to the PLC: add 1 after a batch change / setup</translation>
         </message>
         <message>
             <source>放大、旋转用双线性即可；**只要有缩小（比例 &lt; 1）**，双线性不做平滑、可能严重混叠（HALCON 文档原话），选加权——否则细线会被采样漏掉。二值图 / 标签图要保持灰度不被插出中间值时选最近邻。四点透视只支持双线性 / 最近邻</source>
@@ -3890,6 +4018,10 @@
         <message>
             <source>数值格式</source>
             <translation>Number format</translation>
+        </message>
+        <message>
+            <source>数据历史</source>
+            <translation>Data history</translation>
         </message>
         <message>
             <source>数据格式</source>
@@ -4156,6 +4288,10 @@
             <translation>How many to find at most; at most 50 results (BV MAXRESNUM). With several, x / y / angle / score are the first one; all are in the list fields</translation>
         </message>
         <message>
+            <source>最多留最近几个样本（满了丢最旧）；改小时保留最新的</source>
+            <translation>Keeps at most this many recent samples (oldest dropped when full); shrinking keeps the newest</translation>
+        </message>
+        <message>
             <source>最大</source>
             <translation>Max</translation>
         </message>
@@ -4244,6 +4380,14 @@
             <translation>Max scale</translation>
         </message>
         <message>
+            <source>最大节距</source>
+            <translation>Max pitch</translation>
+        </message>
+        <message>
+            <source>最大节距上限</source>
+            <translation>Max pitch upper limit</translation>
+        </message>
+        <message>
             <source>最大读数减最小读数的上限——**均匀性本身**。上下限都合格但极差超了，说明这一条/这一圈不齐</source>
             <translation>Upper limit of the largest reading minus the smallest reading — **the uniformity itself**. If the upper and lower limits pass but the range is exceeded, this line / ring is uneven</translation>
         </message>
@@ -4278,6 +4422,10 @@
         <message>
             <source>最小二乘</source>
             <translation>Least squares</translation>
+        </message>
+        <message>
+            <source>最小二乘最快；其余是鲁棒法，有离群点时用</source>
+            <translation>Least squares is fastest; the others are robust methods for data with outliers</translation>
         </message>
         <message>
             <source>最小二乘（极高）</source>
@@ -4322,6 +4470,18 @@
         <message>
             <source>最小缩放</source>
             <translation>Min scale</translation>
+        </message>
+        <message>
+            <source>最小节距</source>
+            <translation>Min pitch</translation>
+        </message>
+        <message>
+            <source>最小节距下限</source>
+            <translation>Min pitch lower limit</translation>
+        </message>
+        <message>
+            <source>最少点数</source>
+            <translation>Min points</translation>
         </message>
         <message>
             <source>最强</source>
@@ -4406,6 +4566,10 @@
         <message>
             <source>本格均值与邻域中位数相差超过它就算缺陷。下限由照明渐变定——相邻格子之间本来就有的灰度差，要比它小</source>
             <translation>A cell counts as a defect when its mean differs from the neighborhood median by more than this. The lower bound is set by the lighting gradient: the gray-level difference that naturally exists between adjacent cells must be smaller than this value</translation>
+        </message>
+        <message>
+            <source>本次值</source>
+            <translation>Current value</translation>
         </message>
         <message>
             <source>本节点做的是**装机时定一次、之后不再动**的几何：相机装歪了转回来、装反了镜像回来、整幅缩小提速、斜着拍的梯形拉成矩形。要跟着零件走的几何（摆正、圆环展开、跟随基准的裁剪）请用「几何校正」</source>
@@ -4544,6 +4708,10 @@
             <translation>Std dev</translation>
         </message>
         <message>
+            <source>标准差上限</source>
+            <translation>Std. dev. max</translation>
+        </message>
+        <message>
             <source>标准差系数</source>
             <translation>Std dev factor</translation>
         </message>
@@ -4582,6 +4750,22 @@
         <message>
             <source>校正方式</source>
             <translation>Rectify mode</translation>
+        </message>
+        <message>
+            <source>样本数</source>
+            <translation>Sample count</translation>
+        </message>
+        <message>
+            <source>样本数不到这个数时不判（ok 为真），免得刚开机一两个样本就报警</source>
+            <translation>Below this sample count nothing is judged (ok is true), so one or two samples after start-up do not alarm</translation>
+        </message>
+        <message>
+            <source>样本标准差（n−1）超过它报警：工艺不稳；至少 2 个样本才判</source>
+            <translation>Alarms when the sample standard deviation (n−1) exceeds this: unstable process; judged from 2 samples on</translation>
+        </message>
+        <message>
+            <source>样本落在 [良品下限, 良品上限] 里算「好」，用来算良率</source>
+            <translation>A sample within [good min, good max] counts as "good"; used for the good ratio</translation>
         </message>
         <message>
             <source>格子列数</source>
@@ -4754,6 +4938,14 @@
         <message>
             <source>残差 D</source>
             <translation>Residual D</translation>
+        </message>
+        <message>
+            <source>残差 RMS</source>
+            <translation>Residual RMS</translation>
+        </message>
+        <message>
+            <source>残差 RMS 上限</source>
+            <translation>Residual RMS max</translation>
         </message>
         <message>
             <source>残差 X</source>
@@ -5036,6 +5228,10 @@
             <translation>Sharpness threshold</translation>
         </message>
         <message>
+            <source>清空历史（数字加 1 即清空）</source>
+            <translation>Clear history (add 1 to clear)</translation>
+        </message>
+        <message>
             <source>清空训练计数</source>
             <translation>Clear training counter</translation>
         </message>
@@ -5156,6 +5352,10 @@
             <translation>Point + angle: its angle field is used; Two points: its row/col is used as the second point</translation>
         </message>
         <message>
+            <source>点不够就不拟合（业务 NG）；圆至少按 3 算、直线至少按 2 算</source>
+            <translation>With too few points there is no fit (business NG); a circle needs at least 3, a line at least 2</translation>
+        </message>
+        <message>
             <source>点半宽</source>
             <translation>Point half-width</translation>
         </message>
@@ -5168,8 +5368,20 @@
             <translation>Points</translation>
         </message>
         <message>
+            <source>点数上限</source>
+            <translation>Point count max</translation>
+        </message>
+        <message>
+            <source>点数下限</source>
+            <translation>Point count min</translation>
+        </message>
+        <message>
             <source>点数超过它就不画每个量测框（只画路径、边的走势与缺陷段）</source>
             <translation>Above this many points the individual measure boxes are not drawn (only the path, the edge trend and the defects)</translation>
+        </message>
+        <message>
+            <source>点来自</source>
+            <translation>Points from</translation>
         </message>
         <message>
             <source>点落在这个半径上、沿径向找边——半径取边的大致位置，搜索半长罩住边可能偏到的范围</source>
@@ -5182,6 +5394,10 @@
         <message>
             <source>点阵/喷码字体设 5~9 把点连成字符；连续印刷字体保持 1</source>
             <translation>For dot-matrix / inkjet fonts set 5~9 to join the dots into characters; keep 1 for continuously printed fonts</translation>
+        </message>
+        <message>
+            <source>点集拟合</source>
+            <translation>Fit points</translation>
         </message>
         <message>
             <source>照度均匀化</source>
@@ -5470,6 +5686,10 @@
         <message>
             <source>相邻两块灰度差小于它就长成一片（书缺省 6）。**它管的是邻居之间的差，不是与背景的差**——目标内部从 60 缓变到 110 也能整块长出来，只要相邻像素差不过它</source>
             <translation>Adjacent patches whose gray difference is below this grow into one region (book default 6). **It governs the difference between neighbors, not the difference from the background** — a target whose interior ramps gradually from 60 to 110 still grows as one piece, as long as adjacent pixels differ by no more than this</translation>
+        </message>
+        <message>
+            <source>相邻两对中点的距离（中心距）里最小的那个不得低于它；取对选「最宽」或「全部」、拿到两对以上才有节距</source>
+            <translation>The smallest distance between the midpoints of neighboring pairs (center distance) must not fall below this; pitches need pair selection "widest" or "all" and at least two pairs</translation>
         </message>
         <message>
             <source>相邻像素对取哪个方向。缺省四向平均，方向性纹理（拉丝、织物）可指定一个方向看差异</source>
@@ -5888,12 +6108,24 @@
             <translation>Statistic value</translation>
         </message>
         <message>
+            <source>统计哪个值</source>
+            <translation>Value to track</translation>
+        </message>
+        <message>
             <source>统计量</source>
             <translation>Statistic</translation>
         </message>
         <message>
             <source>维纳滤波靠它估噪声强度。噪声大的图放大这个值，否则反卷积会把噪点放大成麻点</source>
             <translation>Wiener filtering uses it to estimate the noise strength. Increase it for noisy images, otherwise deconvolution amplifies the noise into speckles</translation>
+        </message>
+        <message>
+            <source>缓冲长度</source>
+            <translation>Buffer size</translation>
+        </message>
+        <message>
+            <source>缓冲（最新的在前）</source>
+            <translation>Buffer (newest first)</translation>
         </message>
         <message>
             <source>编辑中的模板</source>
@@ -6090,6 +6322,22 @@
         <message>
             <source>自定义核高</source>
             <translation>Custom kernel height</translation>
+        </message>
+        <message>
+            <source>良品上限</source>
+            <translation>Good max</translation>
+        </message>
+        <message>
+            <source>良品下限</source>
+            <translation>Good min</translation>
+        </message>
+        <message>
+            <source>良率</source>
+            <translation>Good ratio</translation>
+        </message>
+        <message>
+            <source>良率下限</source>
+            <translation>Good ratio min</translation>
         </message>
         <message>
             <source>落空也算合格</source>
@@ -6916,6 +7164,10 @@
             <translation>Per-char differences</translation>
         </message>
         <message>
+            <source>逐斑排序</source>
+            <translation>Blob order</translation>
+        </message>
+        <message>
             <source>逐行文本</source>
             <translation>Text per line</translation>
         </message>
@@ -7206,6 +7458,10 @@
             <translation>Spacing tolerance</translation>
         </message>
         <message>
+            <source>间隙宽</source>
+            <translation>Gap widths</translation>
+        </message>
+        <message>
             <source>阈值</source>
             <translation>Threshold</translation>
         </message>
@@ -7252,6 +7508,10 @@
         <message>
             <source>面积</source>
             <translation>Area</translation>
+        </message>
+        <message>
+            <source>面积从大到小</source>
+            <translation>Area, largest first</translation>
         </message>
         <message>
             <source>面积值（近似）</source>
@@ -7346,6 +7606,10 @@
             <translation>First pair</translation>
         </message>
         <message>
+            <source>首对 / 末对 / 最宽：量测值取那一对的宽度；全部：量测值取全部宽度的均值。最宽与全部都会取回所有边对，拿到两对以上时另出间隙宽（gaps）、中心距（pitches）与节距统计</source>
+            <translation>First / last / widest: the measured value is that pair's width; all: the measured value is the mean of all widths. Widest and all both fetch every pair and, with two pairs or more, also output gap widths (gaps), center distances (pitches) and pitch statistics</translation>
+        </message>
+        <message>
             <source>首边</source>
             <translation>First edge</translation>
         </message>
@@ -7392,6 +7656,10 @@
         <message>
             <source>高（抗反光）</source>
             <translation>High (glare-resistant)</translation>
+        </message>
+        <message>
+            <source>鲁棒法的 ClippingFactor：离群判据 = 系数 × 残差的标准差，越小剔得越狠</source>
+            <translation>ClippingFactor of the robust methods: outlier threshold = factor × standard deviation of the residuals; smaller removes more</translation>
         </message>
         <message>
             <source>黑顶帽</source>

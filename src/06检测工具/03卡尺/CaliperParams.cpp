@@ -22,7 +22,12 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         tr.lstEnumValue = {QStringLiteral("all"), QStringLiteral("positive"), QStringLiteral("negative"), QStringLiteral("all_strongest"), QStringLiteral("positive_strongest"), QStringLiteral("negative_strongest")};
         tr.strTip = QStringLiteral("measure_pairs 的 Transition；*_strongest：连续同极性的边只取幅值最强的一条参与配对（不是只出一对），仅边对模式可用"); v.push_back(tr);
         abi::ParamSpec sel = spec("pairSelect", "取对", T::Field, "边提取", P::Enum, QStringLiteral("widest"));
-        sel.lstEnumText = {QStringLiteral("首对"), QStringLiteral("末对"), QStringLiteral("最宽")}; sel.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("widest")};
+        // 20261021 ZJH Q16a-P2（设计 R2，取舍 A-d）：加一档「全部」——测一排等距物的行间距（MERLIC Measure Row Spacing）：
+        // 量测值 = 全部宽度的均值，另出间隙宽 gaps、中心距 pitches。「最宽」的语义不变（它本来也取全部、量测值取最宽）
+        sel.lstEnumText = {QStringLiteral("首对"), QStringLiteral("末对"), QStringLiteral("最宽"), QStringLiteral("全部（测行间距）")};
+        sel.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("widest"), QStringLiteral("all")};
+        sel.strTip = QStringLiteral("首对 / 末对 / 最宽：量测值取那一对的宽度；全部：量测值取全部宽度的均值。"
+                                    "最宽与全部都会取回所有边对，拿到两对以上时另出间隙宽（gaps）、中心距（pitches）与节距统计");
         // 20260910 ZJH 取对只在边对模式下有意义，单边模式由 edgeSelect 说了算：给依赖键，界面切到 pos 时这一行自动收起
         sel.strDependKey = QStringLiteral("mode"); sel.lstShowWhen = {QStringLiteral("pairs")}; v.push_back(sel);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
@@ -64,6 +69,21 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         op.strTip = QStringLiteral("输出沿量测方向的灰度剖面（profile）与全部边候选（edgePos/edgeAmp），"
                                    "供设置窗口画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看");
         v.push_back(op);
+        // 20261021 ZJH Q16a-P2（设计 R2，取舍 A-c）：节距判定。缺省 ∓1e9 = 不判（老配方不变 NG）；
+        // 下限管「最小节距」、上限管「最大节距」——一排里有一个间距不对就判不过。
+        // Q16a 评审 B-S1：键按「检查项来源字段 + Min / Max」起名（来源是 pitchMin / pitchMax），判定页与运行画面的「改限」才找得到——
+        // 原先叫 pitchLow / pitchHigh，改限找不到精确键就回落到裸 min / max（宽度限），改的是宽度。
+        // 评审 A-A12 / B-M3：只在「最宽 / 全部」档显示（首对 / 末对只有一对，设了就恒 NG）
+        abi::ParamSpec pl = spec("pitchMinMin", "最小节距下限", T::Judge, "判定", P::Double, -1e9);
+        pl.varMin = -1e9; pl.varMax = 1e9; pl.strSuffix = QStringLiteral("px"); pl.nDecimals = 3;
+        pl.strTip = QStringLiteral("相邻两对中点的距离（中心距）里最小的那个不得低于它；取对选「最宽」或「全部」、拿到两对以上才有节距");
+        pl.strDependKey = QStringLiteral("pairSelect"); pl.lstShowWhen = {QStringLiteral("widest"), QStringLiteral("all")};
+        v.push_back(pl);
+        abi::ParamSpec ph = spec("pitchMaxMax", "最大节距上限", T::Judge, "判定", P::Double, 1e9);
+        ph.varMin = -1e9; ph.varMax = 1e9; ph.strSuffix = QStringLiteral("px"); ph.nDecimals = 3;
+        ph.strTip = QStringLiteral("中心距里最大的那个不得高于它");
+        ph.strDependKey = QStringLiteral("pairSelect"); ph.lstShowWhen = {QStringLiteral("widest"), QStringLiteral("all")};
+        v.push_back(ph);
         return v;
     }();
     return s_vecSpecs;
@@ -103,6 +123,8 @@ bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_bOutputProfile = c.value(QStringLiteral("outputProfile")).toBool();   // 20260913 ZJH U-06
     m_dMin = c.value(QStringLiteral("min")).toDouble();
     m_dMax = c.value(QStringLiteral("max")).toDouble();
+    m_dPitchMinMin = c.value(QStringLiteral("pitchMinMin")).toDouble();     // 20261021 ZJH Q16a-P2：节距判定
+    m_dPitchMaxMax = c.value(QStringLiteral("pitchMaxMax")).toDouble();
     return true;
 }
 void CaliperParams::toJson(QJsonObject& o) const {
@@ -114,6 +136,7 @@ void CaliperParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("mode"), m_strMode); o.insert(QStringLiteral("edgeSelect"), m_strEdgeSelect); o.insert(QStringLiteral("interpolation"), m_strInterpolation);
     o.insert(QStringLiteral("outputProfile"), m_bOutputProfile);   // 20260913 ZJH U-06
     o.insert(QStringLiteral("min"), m_dMin); o.insert(QStringLiteral("max"), m_dMax);
+    o.insert(QStringLiteral("pitchMinMin"), m_dPitchMinMin); o.insert(QStringLiteral("pitchMaxMax"), m_dPitchMaxMax);   // 20261021 ZJH Q16a-P2
 }
 void CaliperParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

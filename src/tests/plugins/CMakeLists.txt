@@ -103,3 +103,7 @@ add_dependencies(quartz_tests quartz_tool_dlsegment)
 add_dependencies(quartz_tests quartz_tool_trendedge)
 # 20261005 ZJH BV 粗定位（BvRoughLocate）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_bvroughlocate)
+# 20261021 ZJH 点集拟合（FitPoints）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_fitpoints)
+# 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 登记
+add_dependencies(quartz_tests quartz_tool_datahistory)

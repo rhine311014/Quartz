@@ -2,6 +2,17 @@
 
 ## [2026-10-21]
 
+### 03:21 - Q16a 多目标与测量
+- **修改文件**: 新增 `src/06检测工具/49点集拟合/`、`src/06检测工具/50数据历史/`（各 Params / Tool / Plugin / CMakeLists）、`src/tests/{TestFitPoints,TestDataHistory}.cpp`、`docs/superpowers/{specs/2026-10-21-quartz-q16a-multi-target-design.md,specs/2026-10-21-quartz-q16a-rulings.md,plans/2026-10-21-q16a-multi-target.md}`；修改 `src/06检测工具/10斑点/{BlobParams.h,BlobParams.cpp,BlobTool.cpp}`、`src/06检测工具/03卡尺/{CaliperParams.h,CaliperParams.cpp,CaliperTool.cpp}`、`src/01视觉内核/{InstanceRegions,NodeRefs,NodeRefCheck}.cpp`、`src/06检测工具/{CMakeLists.txt,README.md}`、`src/09界面/主题/ToolCatalog.cpp`、`src/tests/{CMakeLists.txt,plugins/CMakeLists.txt,TestBlob,TestCaliper,TestFieldDecl,TestInstanceRegions,TestNodeRefs}.cpp`、`resources/i18n/{quartz_en,tools_en}.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q16a P1–P4，两份整分支评审都已修正（A 重要 5 / 次要 9、B 严重 1 / 重要 9 / 次要 10）。
+  - 斑点：出逐斑列表 rows / cols / areas（轴 `blob`，列表最多 5000 项），可按面积 / 先行后列 / 先列后行排序，分带用单链。
+  - 卡尺：边对加「全部」档，出间隙宽、节距与节距的均值 / 最小 / 最大；设了节距限才判节距。
+  - 新工具「点集拟合」：吃上游的 rows / cols，拟合圆 / 线，四种鲁棒法，rms 与找圆同口径，判直径。
+  - 新工具「数据历史」：滑窗统计（均值 / 中位 / 最值 / σ / 良率），清空用计数器，同帧去重。
+  - 变异 45 处：43 红、1 处超时照出、1 处存活；存活那处补用例后变红。
+- **关联功能**: Q16 工具库对照补齐第一段（设计 R1–R6，取舍 A-a…A-m）
+
 ### 01:05 - Q15g OPC UA 插件与结果布局
 - **修改文件**: 新增 `src/12通讯插件/插件/OPCUA/{OpcUaModel.h,OpcUaSpace.h,OpcUa.cpp,CMakeLists.txt}`、`src/tests/{TestOpcUaModel,TestOpcUaPlugin}.cpp`、`docs/通讯插件-OPCUA.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15g-opcua-design.md,specs/2026-10-20-quartz-q15g-rulings.md,plans/2026-10-20-q15g-opcua.md,specs/2026-10-20-quartz-q16-tools-overview.md}`；修改根 `CMakeLists.txt`、`src/01视觉内核/运行时/LineResults.{h,cpp}`、`src/10应用/CommPlugin{Host,Model}.{h,cpp}`、`src/12通讯插件/{CommAbi.h,CommPluginKit.h,README.md}`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp,TestLineResults.cpp,TestMqttCodec.cpp,TestAsmUi.cpp,plugins/CMakeLists.txt,plugins/假通讯/FakeComm.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

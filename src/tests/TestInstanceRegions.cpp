@@ -101,6 +101,24 @@ TEST_CASE("⑤b 逐个检测区: 典型流程——跟随基准的卡尺 / 找�
     CHECK(r.regionOf(QStringLiteral("卡尺")) == nullptr);
 }
 
+TEST_CASE("Q16a review A1 instance regions: fit points reading the source's whole point lists stays outside; reading an in-region blob joins the region") {
+    // 20261021 ZJH 图像源 → 形状匹配（逐个）→ 斑点（跟随基准，区内）→ 点集拟合·区内（读斑点）；形状匹配 → 点集拟合·PCD（读源的 rows / cols 整份）
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src())
+            << mk(QStringLiteral("斑点"), QStringLiteral("Blob"))
+            << mk(QStringLiteral("点集拟合区内"), QStringLiteral("FitPoints"), {{QStringLiteral("pointsFrom"), QStringLiteral("斑点")}})
+            << mk(QStringLiteral("点集拟合PCD"), QStringLiteral("FitPoints"), {{QStringLiteral("pointsFrom"), QStringLiteral("形状匹配")}});
+    link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("斑点"), QStringLiteral("点集拟合区内"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("点集拟合PCD"));
+    const InstanceRegions r = regionsOf(f);
+    REQUIRE(r.vecRegions.size() == 1);
+    CHECK(r.vecRegions.first().lstMembers == QStringList({QStringLiteral("斑点"), QStringLiteral("点集拟合区内")}));
+    CHECK_FALSE(r.mapRegionOf.contains(QStringLiteral("点集拟合PCD")));   // 20261021 ZJH 直接读源的整份列表：不逐个跑（逐个跑会拟合 N 遍同一个圆）
+    CHECK_MESSAGE(r.vecRegions.first().bValid, dump(r).toStdString());
+}
+
 TEST_CASE("⑤b 逐个检测区: 源与区之间夹着不发基准的节点（整图预处理），跟随基准的节点照样进区；预处理自己不进") {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src())

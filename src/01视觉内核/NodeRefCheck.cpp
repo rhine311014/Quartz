@@ -62,7 +62,9 @@ bool isRequired(const QString& strType, const QString& strKey) {
         QStringLiteral("PixelToPhysical/nodeA"),
         QStringLiteral("ImageMath/imageFromB"),                                           // 图像运算第二张图
         // 20260927 ZJH ④：条件源只在比较类写法下可见（「总是执行」时藏起来，先过 slotActive），可见就必读——空着运行期报配置错
-        QStringLiteral("Condition/source")
+        QStringLiteral("Condition/source"),
+        // 20261021 ZJH Q16a 评审 B-I8：点集拟合的点来源、数据历史统计的值——空着每帧都是接线错误
+        QStringLiteral("FitPoints/pointsFrom"), QStringLiteral("DataHistory/valueFrom")
     };
     return s_set.contains(strType + QLatin1Char('/') + strKey);
 }

@@ -148,6 +148,12 @@ const QVector<ToolInfo>& catalogTable() {
         // 20261005 ZJH scripts/new_tool.ps1 登记：BV 粗定位（BvRoughLocate；脚手架按「粗定位」起目录 48粗定位，显示名再改成「BV 粗定位」——显示名带空格会让目录名带空格、父 CMake 的 add_subdirectory 拆成两个参数）
         { QStringLiteral("BvRoughLocate"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BV 粗定位")), ToolCategory::Locate, false,
           {ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "复刻 BetterVision 基础粗定位工具（101）：区域 / 几何 / 固定点三选一，带第二参考点与候补模板，给对位用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BV")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BetterVision")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "基础粗定位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "对位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "Mark"))} },
+        // 20261021 ZJH scripts/new_tool.ps1 登记：点集拟合（FitPoints）
+        { QStringLiteral("FitPoints"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "点集拟合")), ToolCategory::Measure, false,
+          {ToolPurpose::Dimension, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把上游的一组点（斑点 / 匹配的各点行列）拟合成圆或直线：孔位分布圆、多点定基准")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "拟合圆")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "拟合直线")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "PCD")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "多点拟合"))} },
+        // 20261021 ZJH scripts/new_tool.ps1 登记：数据历史（DataHistory）
+        { QStringLiteral("DataHistory"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "数据历史")), ToolCategory::Judge, false,
+          {ToolPurpose::Logic}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "对一个上游数值做滑窗统计：均值 / 中位 / 最值 / 标准差 / 良率，看漂移、按趋势报警")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "滑窗统计")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "历史")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "SPC"))} },
         // 20260906 ZJH Template 缺省隐藏：模板算子给「录制模板」这类内部流程用，不进正常工具箱面板
         { QStringLiteral("Template"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")),     ToolCategory::Template, true,
           {}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "内部用的示例算子，一般不用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "示例")), QStringLiteral("demo")} },

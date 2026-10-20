@@ -23,13 +23,13 @@
 | `00模板` | `Template` | `quartz_tool_template` | 输出 | S0-b2 |
 | `01图像源` | `ImageSource` | `quartz_tool_imagesource` | 采集 | 已落地（S1-a） |
 | `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | 已落地（S1-a） |
-| `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | 已落地（S1-a）+T2 P1 |
+| `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | 已落地（S1-a）+T2 P1 + Q16a 行间距（gaps / pitches，见文末「Q16a」） |
 | `04找圆` | `FindCircle` | `quartz_tool_findcircle` | 测量 | 已落地（S1-a）+T2 P1 |
 | `05像素转物理` | `PixelToPhysical` | `quartz_tool_pixeltophysical` | 测量 | S5 |
 | `06判定` | `Judge` | `quartz_tool_judge` | 判定 | 已落地（S1-a） |
 | `07PLC读` | `PlcRead` | `quartz_tool_plcread` | 通信 | S3 |
 | `08PLC写` | `PlcWrite` | `quartz_tool_plcwrite` | 通信 | S3 |
-| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1） |
+| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1）+ Q16a 逐斑列表与排序（rows / cols / areas，见文末「Q16a」） |
 | `11浓淡检测` | `Gray` | `quartz_tool_gray` | 检测 | 已落地（T1） |
 | `12拟合直线` | `FitLine` | `quartz_tool_fitline` | 测量 | 已落地（T1） |
 | `13几何运算` | `GeoCalc` | `quartz_tool_geocalc` | 测量 | 已落地（T1） |
@@ -66,6 +66,8 @@
 | `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
 | `47趋势边缘` | `TrendEdge` | `quartz_tool_trendedge` | 检测 | P8a（09-30，A-16）：沿线 / 圆弧逐点找边看走势——缺陷段、突变；路径与量测与卡尺阵列共用 `00公共/CaliperPath.h`，走势分析在 `00公共/TrendAnalysis.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`） |
 | `48粗定位` | `BvRoughLocate` | `quartz_tool_bvroughlocate` | 定位 | 对位 P1-5a（10-05）：BetterVision「101 基础粗定位工具」复刻（显示名「BV 粗定位」）——区域 NCC / 几何形状模型（近似）/ 固定点三选一 + 第二参考点 + 候补模板 0..4；BV 模板数据与 Model.xml 读取在 `00公共/BvRoughModel.h`、彩色转灰与清晰度量在 `00公共/BvRoughImage.h`（见文末「对位 P1-5a」） |
+| `49点集拟合` | `FitPoints` | `quartz_tool_fitpoints` | 测量 | Q16a-P3（10-21，MERLIC Fit Circle / Fit Segment）：读上游节点的 `rows / cols`（斑点各斑、三个匹配各实例）拟合圆或直线，输出与找圆 / 拟合直线同名（见文末「Q16a」） |
+| `50数据历史` | `DataHistory` | `quartz_tool_datahistory` | 判定 | Q16a-P4（10-21，MERLIC Determine Data History）：一个上游数值进环形缓冲，出均值 / 中位 / 最值 / 标准差 / 良率并判定（见文末「Q16a」） |
 
 分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
 
@@ -366,6 +368,8 @@ Ruling 26：界面有「NaN 永远不能显示绿」的交叉验证不变量，�
 
 两者都不是往 `measure` 枚举里加一项就能了事的，得先改节点的输入/输出形状（多结果槽、N 元素输入），
 那是一次独立的设计改动。
+
+> 20261021 ZJH Q16a：其中「多点拟合线 / 圆」已由独立的 `49点集拟合` 补上（吃上游的 rows / cols 列表，见文末「Q16a」）；圆-线交点、最小外接圆矩形、凸包仍未做。
 
 ### 卡尺：单边找位的符号修复 + 幅值曲线输出（M6b）
 
@@ -1377,3 +1381,14 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
   用该品种的那一套（没有 → 未训练 −12、ConfigError），−1 或 `products` 为空用顶层；输出 `product` = 这一拍用的模板集。品种模板**懒训练**：某个模板第一次在某一帧里
   要用时才训（计入单帧上限），按训练输入摘要缓存（摘要与已训好的模型相同就共用、不另训；改参数只让变了的失效；点「训练」全部作废）；缓存最多
   `productCacheMax`（Expert，缺省 8——P1-7 复核由 16 调小，多位置 × 三类节点的总量见 R-036；1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。
+
+## Q16a 多目标与测量（2026-10-21，MERLIC 工具对照补齐）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q16a-multi-target-design.md`（R1–R6），取舍 `…-q16a-rulings.md`（A-a…A-m）。
+
+- `10斑点`：新输出 `rows / cols / areas`（各斑行、列、面积，同轴 `blob`，最多 5000 项、`count` 照报全数），新参数 `sortBy`（不排 / 面积从大到小 / 先行后列 / 先列后行；分带按单链：与上一个斑的差 ≤ 中位斑高〔宽〕一半归同一带，斜的一行也连得起来）。`row / col` 仍是最大斑。斑点**不是**逐个检测的实例源（轴叫 blob，Q16-R3）。
+- `03卡尺`：`pairSelect` 加 `all`（量测值 = 全部宽度均值、叠加画全部边对）；拿到两对以上（`widest` / `all`）另出 `gaps`（间隙宽 = InterDistance）、`pitches`（相邻两对中点沿量测方向的距离，同轴 `gap`）、`pitchMean / pitchMin / pitchMax`；判定 `pitchMinMin / pitchMaxMax`（只在最宽 / 全部档显示）——设了范围才追加「最小节距」「最大节距」两条检查项（老配方清单不变）。
+- `49点集拟合`（FitPoints）：`pointsFrom` = 上游节点名（读 `<节点>.rows / cols`：斑点、三个匹配、卡尺阵列、趋势边缘都行；必填）；`shape` 圆 / 直线；方法即 HALCON `fit_circle_contour_xld` / `fit_line_contour_xld` 的 Algorithm；圆先按绕质心角度排点（不排鲁棒法会 #3263）、直线先按主方向投影排点（端点 = 两端点的投影）；输出 `row / col / radius / diameter`、`row1…col2 / phi / length`、`rms`（同找圆口径：只算内点、去均值，内点不够 NaN）/ `maxDist` / `count` / `inliers`；判点数、直径、`rmsMax`；点不够 / 重合 / 共线是业务 NG，缺字段 / 不等长 / 非数值是接线错误。直接读开了逐个检测的匹配时不入区（整份拟合一次）。
+- `50数据历史`（DataHistory）：`valueFrom` = `节点.字段`（单值，必填）；`bufferSize` 2–100000；读不到 / NaN / Inf 不算样本，同一帧重跑不重复入样；`resetRequest`（现场档「清空历史」）只在**变大**时清空（可开放给 PLC，每次加 1）；输出 `value / count / mean / median / min / max / stddev（n−1）/ goodRatio / badRatio / buffer`（最新的在前、最多 5000）；判定均值范围、`stddevMax`（至少 2 个样本）、良率下限（0–1），攒够 min(`minSamples`, `bufferSize`) 才判，没判的项写备注；缓冲只在内存，装配即清空。逐个检测 Consumer。
+- 列表给谁用：判定的多值取法、计算（按下标取）、点集拟合、开放结果（首值 + 前 256 个）；发送结果模板、PLC 写只收单值；像素转物理只换算单值（节距统计能换，gaps / pitches 列表不能）。
+- 与 MERLIC 的差别（取舍 A-m）：排序没有降序、没有独立排序工具；行间距没有参考物宽 / 宽度容差、没有全部边对坐标；拟合出 rms 不出 Score；数据历史没有平滑 / 样本上限，良率是 0–1 比值，Reset 是只增计数。

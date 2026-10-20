@@ -41,6 +41,12 @@ QVector<abi::FieldDesc> CaliperTool::outputFields() const {
             listField("profile", "灰度剖面", QMetaType::Double, "", ""),
             listField("edgePos", "边候选位置", QMetaType::Double, "", ""),
             listField("edgeAmp", "边候选幅值", QMetaType::Double, "", ""),
+            // 20261021 ZJH Q16a-P2（设计 R2，MERLIC Measure Row Spacing）：一排等距物的间隙宽与中心距，同轴 gap（比边对少一个）；
+            // 拿到两对以上（取对 = 最宽 / 全部）才有，否则空表与 NaN
+            listField("gaps", "间隙宽", QMetaType::Double, "px", "gap"),
+            listField("pitches", "中心距", QMetaType::Double, "px", "gap"),
+            field("pitchMean", "平均节距", QMetaType::Double, "px"), field("pitchMin", "最小节距", QMetaType::Double, "px"),
+            field("pitchMax", "最大节距", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool), listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap), listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
 }
 abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
@@ -63,6 +69,10 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     // 结果表里被下游当成本帧的边——比 value 残留更隐蔽，因为 value/ok 看着都对，只有边坐标是上一帧的
     table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {dNaN});
+    // 20261021 ZJH Q16a-P2：行间距每轮开头同样预写成「没有」（空表 / NaN），不留上一帧的节距
+    table.setScalar(ctx.strNode, QStringLiteral("gaps"), {});
+    table.setScalar(ctx.strNode, QStringLiteral("pitches"), {});
+    for (const char* szKey : {"pitchMean", "pitchMin", "pitchMax"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     const bool bPos = m_params.mode() == QStringLiteral("pos");   // 20260910 ZJH 单边找位（measure_pos）还是边对量宽（measure_pairs）
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("CaliperTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
@@ -97,6 +107,7 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         // posDist 是 measure_pos 的 Distance 出参（相邻边间距），本算子不用它，但 HALCON 要求给个接收处
         HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter, posDist;
         double dValue = dNaN;
+        double dPitchMin = dNaN, dPitchMax = dNaN;   // 20261021 ZJH Q16a-P2：节距最小 / 最大（不足两对 NaN）
         Hlong nPick = -1;
         if (!bOutside) {
             // 20260910 ZJH T2 P1：插值档位改成参数（原来写死 nearest_neighbor）。量测框一带旋转角，取样点就落在
@@ -160,6 +171,32 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
                     nPick = 0;
                     if (m_params.pairSelect() == QStringLiteral("widest")) { for (Hlong i = 1; i < intra.Length(); ++i) if (intra[i].D() > intra[nPick].D()) nPick = i; }   // 20260903 ZJH 「最宽」HALCON 没有，从 all 里挑
                     dValue = intra[nPick].D();
+                    if (m_params.pairSelect() == QStringLiteral("all")) {   // 20261021 ZJH Q16a-P2（取舍 A-d）：「全部」的量测值 = 全部宽度的均值（边坐标仍报第一对）
+                        double dSum = 0.0;
+                        for (Hlong i = 0; i < intra.Length(); ++i) dSum += intra[i].D();
+                        dValue = dSum / static_cast<double>(intra.Length());
+                    }
+                }
+                // 20261021 ZJH Q16a-P2（设计 R2）：两对以上出行间距——间隙宽 = HALCON 的 InterDistance（第 i 对第二条边到第 i+1 对第一条边），
+                // 中心距 = 相邻两对中点沿量测方向的投影差（与单边找位同一条投影公式：Δcol·cosφ − Δrow·sinφ）
+                if (intra.Length() >= 2) {
+                    QVariantList lstGaps, lstPitches;   // 20261021 ZJH 同轴 gap，比边对少一个
+                    double dSum = 0.0;                  // 20261021 ZJH 节距之和（求均值）
+                    for (Hlong i = 0; i + 1 < intra.Length(); ++i) {
+                        if (i < inter.Length()) lstGaps.push_back(inter[i].D());   // 20261021 ZJH HALCON 给的就是 N−1 个
+                        const double dRowA = 0.5 * (r1[i].D() + r2[i].D()), dColA = 0.5 * (c1[i].D() + c2[i].D());           // 20261021 ZJH 第 i 对中点
+                        const double dRowB = 0.5 * (r1[i + 1].D() + r2[i + 1].D()), dColB = 0.5 * (c1[i + 1].D() + c2[i + 1].D());   // 20261021 ZJH 第 i+1 对中点
+                        const double dPitch = (dColB - dColA) * std::cos(dPhi) - (dRowB - dRowA) * std::sin(dPhi);   // 20261021 ZJH 沿量测方向（HALCON 按量测方向出对，为正）
+                        lstPitches.push_back(dPitch);
+                        dSum += dPitch;
+                        dPitchMin = std::isnan(dPitchMin) ? dPitch : std::min(dPitchMin, dPitch);
+                        dPitchMax = std::isnan(dPitchMax) ? dPitch : std::max(dPitchMax, dPitch);
+                    }
+                    table.setScalar(ctx.strNode, QStringLiteral("gaps"), lstGaps);
+                    table.setScalar(ctx.strNode, QStringLiteral("pitches"), lstPitches);
+                    table.setScalar(ctx.strNode, QStringLiteral("pitchMean"), {dSum / static_cast<double>(lstPitches.size())});
+                    table.setScalar(ctx.strNode, QStringLiteral("pitchMin"), {dPitchMin});
+                    table.setScalar(ctx.strNode, QStringLiteral("pitchMax"), {dPitchMax});
                 }
             }
             // 20260913 ZJH M6b / U-06 调参辅助：灰度剖面 + 全部边候选。只在开关打开时算——
@@ -193,7 +230,11 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
                 table.setScalar(ctx.strNode, QStringLiteral("edgeAmp"), lstAmp);
             }
         }
-        const bool bOk = abi::CheckItem::inRange(dValue, m_params.min(), m_params.max());
+        const bool bValueOk = abi::CheckItem::inRange(dValue, m_params.min(), m_params.max());   // 20261021 ZJH 量测值那一项
+        // 20261021 ZJH Q16a-P2（取舍 A-c）：节距两项——没有节距（不足两对）时缺省范围判过、设了范围才判不过
+        const bool bLowOk = std::isnan(dPitchMin) ? m_params.pitchMinMin() <= -1e9 : dPitchMin >= m_params.pitchMinMin();
+        const bool bHighOk = std::isnan(dPitchMax) ? m_params.pitchMaxMax() >= 1e9 : dPitchMax <= m_params.pitchMaxMax();
+        const bool bOk = bValueOk && (bPos || (bLowOk && bHighOk));   // 20261021 ZJH 单边模式没有节距
         if (nPick >= 0) {
             const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {r1[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {c1[nPick].D()});
@@ -205,6 +246,14 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
             } else {
                 table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {r2[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {c2[nPick].D()});
                 ov.push_back(edgeOverlay(r2[nPick].D(), c2[nPick].D(), dPhi, dLen2, color));
+                // 20261021 ZJH Q16a 评审 A-A12 / B-M4：「全部」档测的是一排——其余各对的边也画出来（最多 200 对），节距判 NG 时一眼看出是哪两对；
+                //「最宽」档照旧只画选中的那一对（老配方的叠加不变）
+                if (m_params.pairSelect() == QStringLiteral("all")) {
+                    for (Hlong i = 1; i < intra.Length() && i < 200; ++i) {   // 20261021 ZJH 第 0 对上面画过了
+                        ov.push_back(edgeOverlay(r1[i].D(), c1[i].D(), dPhi, dLen2, color));
+                        ov.push_back(edgeOverlay(r2[i].D(), c2[i].D(), dPhi, dLen2, color));
+                    }
+                }
             }
         } else if (bOutside) {
             // 20260904 ZJH 报文点名中心坐标与图幅：现场据此判断是「零件没来」还是「定位跑飞了」，不用再去翻日志里的错误码
@@ -219,8 +268,20 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         abi::CheckItem item;
         // 20260910 ZJH 检查项名跟着模式走：单边量的是位置不是宽度，清单/报表上必须一眼看出量的是哪一种
         item.strName = bPos ? QStringLiteral("边位置") : QStringLiteral("宽度"); item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("value"));
-        item.dValue = dValue; item.dMin = m_params.min(); item.dMax = m_params.max(); item.strUnit = QStringLiteral("px"); item.bOk = bOk;
-        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList({item}));
+        item.dValue = dValue; item.dMin = m_params.min(); item.dMax = m_params.max(); item.strUnit = QStringLiteral("px"); item.bOk = bValueOk;
+        QVector<abi::CheckItem> vecItems{item};   // 20261021 ZJH 检查项
+        // 20261021 ZJH Q16a-P2（取舍 A-c）：边对模式且设了节距范围才追加这两条（追加在「宽度」之后）——老配方的检查清单一行不变，
+        // 设了的配方行数与顺序也稳定（范围是配方参数）
+        if (!bPos && (m_params.pitchMinMin() > -1e9 || m_params.pitchMaxMax() < 1e9)) {
+            abi::CheckItem itLow;
+            itLow.strName = QStringLiteral("最小节距"); itLow.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("pitchMin"));
+            itLow.dValue = dPitchMin; itLow.dMin = m_params.pitchMinMin(); itLow.dMax = 1e9; itLow.strUnit = QStringLiteral("px"); itLow.bOk = bLowOk;
+            abi::CheckItem itHigh;
+            itHigh.strName = QStringLiteral("最大节距"); itHigh.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("pitchMax"));
+            itHigh.dValue = dPitchMax; itHigh.dMin = -1e9; itHigh.dMax = m_params.pitchMaxMax(); itHigh.strUnit = QStringLiteral("px"); itHigh.bOk = bHighOk;
+            vecItems << itLow << itHigh;
+        }
+        table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {bOk});
         return abi::ToolStatus::Ok;   // 20260903 ZJH 量不到是业务结果：ok=false、value=NaN、状态 Ok
