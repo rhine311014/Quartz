@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 19:20 - Q15e REST 插件
+- **修改文件**: 新增 `src/12通讯插件/插件/REST/{RestHttp.h,RestStore.h,RestApi.h,RestAssets.h,Rest.cpp,CMakeLists.txt}`、`src/tests/{TestRestHttp,TestRestApi,TestRestPlugin}.cpp`、`docs/通讯插件-REST.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15e-rest-design.md,specs/2026-10-20-quartz-q15e-rulings.md,plans/2026-10-20-q15e-rest.md}`；修改 `src/10应用/CommPluginHost.cpp`、`src/12通讯插件/{CommAbi.h,README.md}`、`src/12通讯插件/插件/TCP文本/TcpText.cpp`、根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15e P1–P4 + 两份评审修正（A 重要 4 / 次要 12、B 重要 6 / 次要 14）。Winsock 自写 HTTP/1.1 服务端（不链 Qt），端点 / 字段 / 分页 / 错误体照 MERLIC REST 插件的 OpenAPI（从 pMVREST.dll 内嵌资源抽的规格）：状态机、动作与状态、配方、作业、事件、结果、错误五个内存库（按字节容量、保留率回收、会话 UUID）；开始作业等结论带 job_id；内置单页网页与生成的 OpenAPI JSON；挡浏览器发起的请求（Content-Type / Host / 跨站）、慢连接与背压、错误按码定组件与严重级并去重、0 号配方、起实例对齐快照。宿主卸载配方也核配方号；TCP 文本插件关连接排空加上限。端到端连跑抓到并修好一处时刻相减的无符号下溢（刚活动的连接被当空闲关掉）。收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4212 / 4213（挂的都是 TestDisplayOutletGain 按耗时比的断言，单独连跑 3 遍、全量排在它前面的 A–D 段复跑都过，判为机器被占、与本段无关）；i18n 漏包 0 / 未译 0；节点健康 8 节点 PASS。变异 74 处：65 红 + 崩溃 / 超时各 1 + 改写后变红 1，存活 6 处补 4 处用例、删 1 处重复判断、1 处记为防御性代码（取舍 E-p）。
+- **关联功能**: Q15 通讯插件第五段（设计 R1–R12，取舍 E-a…E-p）
+
 ### 15:26 - Q15d MQTT 插件
 - **修改文件**: 新增 `src/12通讯插件/插件/MQTT/{MqttCodec.h,MqttProtocol.h,Mqtt.cpp,CMakeLists.txt}`、`src/tests/{TestMqttCodec,TestMqttPlugin}.cpp`、`docs/通讯插件-MQTT.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15d-mqtt-design.md,specs/2026-10-20-quartz-q15d-rulings.md,plans/2026-10-20-q15d-mqtt.md}`；修改 `src/12通讯插件/{CommAbi.h,CommPluginKit.h,README.md}`、`src/12通讯插件/插件/TCP文本/TcpTextProtocol.h`、`src/10应用/CommPluginHost.{h,cpp}`、根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

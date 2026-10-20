@@ -69,7 +69,7 @@ typedef struct QuartzCommHostApi {
     // JSON 里的 dropped 字段 = 这个事件之前因队列满丢掉的事件数（插件必须容忍丢事件，同 MERLIC）
     const char* (*waitEvent)(void* pCtx, int nTimeoutMs, int* pType);
     // 下一个动作（JSON：{"action": "StartContinuous", "recipeId": 3, "measId": "…", "partId": "…", "userId": 任意}；recipeId：PrepareRecipe 必带；
-    // 1.1 起 StartSingleJob / StartContinuous 也可带，宿主在执行那一刻核对是不是准备着的那个，不是就不执行、ActionDone 带 0x2402 与原因）。
+    // 1.1 起 StartSingleJob / StartContinuous / UnprepareRecipe 也可带，宿主在执行那一刻核对是不是准备着的那个，不是就不执行、ActionDone 带 0x2402 与原因）。
     // 入队即返回 0 并写 *pActionId；做完宿主发 ActionDone 事件带这个号。被拒返回非 0 + 原因：1 只有监视权限、2 实例正在停、
     // 3 JSON 读不出 / 动作认不出 / 字段不对、4 宿主已退出、5 在途动作太多（排着还没执行的超过 64 个）
     int (*queueAction)(void* pCtx, const char* szJson, unsigned int* pActionId, char* pErr, int nErrBytes);

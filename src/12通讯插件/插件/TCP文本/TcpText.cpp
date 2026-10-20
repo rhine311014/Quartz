@@ -340,9 +340,13 @@ void reapClosing(TcpInst* p) {
     const ULONGLONG nNow = GetTickCount64();
     for (size_t i = p->vecClosing.size(); i > 0; --i) {
         Closing& x = p->vecClosing[i - 1];
-        char buf[256];   // 20261020 ZJH 对端发来的一律丢掉
+        char buf[4096];   // 20261020 ZJH 对端发来的一律丢掉
         int n = 0;
-        do { n = recv(x.hSock, buf, static_cast<int>(sizeof(buf)), 0); } while (n > 0);
+        // 20261020 ZJH Q15e 评审 A-I3（同款）：一轮最多读 8 次——对端一直灌时原来的「读到没有为止」出不来，插件线程卡住、停实例 join 挂死
+        for (int k = 0; k < 8; ++k) {
+            n = recv(x.hSock, buf, static_cast<int>(sizeof(buf)), 0);
+            if (n <= 0) break;
+        }
         const bool bPeerGone = n == 0 || (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK);   // 20261020 ZJH 对端关了 / 断了
         if (!bPeerGone && nNow < x.nDeadlineMs) continue;
         if (bPeerGone) closesocket(x.hSock);   // 20261020 ZJH 对端先关：我方被动关闭，不留 TIME_WAIT

@@ -1153,8 +1153,10 @@ void CommPluginHost::runAction(const std::shared_ptr<Live>& pLive, const CommAct
     const QPointer<vision::LineRuntime> pRt(m_pRuntime);   // 20261020 ZJH 回调里取作业号
     const bool bStarts = act.eCmd == vision::LineCommand::StartSingleJob || act.eCmd == vision::LineCommand::StartContinuous;   // 20261020 ZJH 起作业的动作
     // 20261020 ZJH Q15d 评审 A-I4 / B-I1：起作业时带了配方号就要是此刻准备着的那个（照 MERLIC：不一致报错，不偷偷按当前的跑）；
-    // 在执行这一刻核（界面线程、按动作次序），前面排着的「准备配方」已经先做了
-    if (bStarts && act.bRecipeIdInUse && act.nRecipeId != m_pRuntime->preparedRecipeNo()) {
+    // 在执行这一刻核（界面线程、按动作次序），前面排着的「准备配方」已经先做了。
+    // Q15e（设计 R10）：卸载配方带了配方号也照这样核（MERLIC 的「卸载指定配方」；Quartz 同时只准备一个，号不对就不是它）
+    const bool bChecksRecipe = bStarts || act.eCmd == vision::LineCommand::UnprepareRecipe;   // 20261020 ZJH 要核配方号的动作
+    if (bChecksRecipe && act.bRecipeIdInUse && act.nRecipeId != m_pRuntime->preparedRecipeNo()) {
         const QString strWhy = QStringLiteral("配方 %1 没准备（准备着的是 %2）").arg(act.nRecipeId).arg(m_pRuntime->preparedRecipeNo());   // i18n: skip（给插件）
         pLive->queue.push(QUARTZ_COMM_EVENT_ACTION_DONE, commEventActionDone(nActionId, act.userId, act.strAction, false, vision::linecode::kNotExecutable, strWhy, 0));
         return;

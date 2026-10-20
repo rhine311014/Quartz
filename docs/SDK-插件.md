@@ -197,7 +197,7 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
   事件发给全部运行着的实例（control 级也收）。每个实例一条有界队列（256）：插件太慢时丢最旧的，下一个事件带 `dropped` 字段说丢了几个——**插件必须容忍丢事件**。
 - **动作**（访问等级有 control 才收）：`queueAction(ctx, JSON, &动作号, 原因, 字节)`，JSON `{"action": "SelectModeAutomatic|PrepareRecipe|UnprepareRecipe|StartSingleJob|StartContinuous|Halt|Reset|Stop|Abort", "recipeId": n, "measId": "…", "partId": "…", "userId": 任意}`。
   入队即回 0 和动作号（每次起实例从 1 起）；宿主排到界面线程交产线运行时（审计记「插件:<实例名>」），做完以 `ACTION_DONE` 带动作号、`userId` 与它起的作业号回给发的那个实例（停了的实例不再收）。
-  产线忙时照旧拒（`code` = 0x2404），要重试插件自己重试；界面接管时拒（0x2403）。`recipeId`：PrepareRecipe 必带；StartSingleJob / StartContinuous 带了的话（1.1 起），宿主在**执行那一刻**核对是不是准备着的那个，不是就不执行、ActionDone 带 0x2402「配方 N 没准备（准备着的是 M）」——先发 PrepareRecipe 紧跟着发开始也行（按次序执行）。
+  产线忙时照旧拒（`code` = 0x2404），要重试插件自己重试；界面接管时拒（0x2403）。`recipeId`：PrepareRecipe 必带；StartSingleJob / StartContinuous / UnprepareRecipe 带了的话（1.1 起；UnprepareRecipe 自 Q15e），宿主在**执行那一刻**核对是不是准备着的那个，不是就不执行、ActionDone 带 0x2402「配方 N 没准备（准备着的是 M）」——先发 PrepareRecipe 紧跟着发开始也行（按次序执行）。
   当场被拒返回非 0（只看是不是 0）：1 只有监视权限、2 实例正在停、3 JSON / 动作 / 字段不对、4 宿主已退出、5 在途动作超过 64 个。
 - **查询**（任何线程）：`getStatus`（`{state, stateName, stateCode, busy, takenOver, remote, recipeNo, jobId, lastResultId}`，`stateName` 是中文原文）、`getRecipes`（`[{recipeNo, name, prepared}]`）、`getResult(号)`（0 = 最近一条）、`getResults(n)`（最近 n 条，旧的在前，宿主留 100 条；没有运行着的实例时结果不进仓库）。
   查询类返回需要的字节数（含结尾 0），缓冲不够只写一个结尾 0；内容在两次调用之间会变，所以**循环**：返回值 > 缓冲就按返回值开够了再调（`quartzCommPutStr` 是这个写法）。
@@ -210,7 +210,7 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - **工具头** `src/12通讯插件/CommPluginKit.h`（C++17、header-only、只用标准库，可以不用）：`parseJson` / `JsonValue`（严格解析、`\uXXXX` 与代理对、深度上限、数照原文留一份）、
   `jsonQuote` / `JsonObjectWriter` / `jsonDump`（写；`jsonDump` 可缩进）、`hostStatus` / `hostRecipes` / `hostResult` / `hostResults`（查询循环已写好）、`hostLog`、`parseInstanceConfig`（取 `id / name / access / logLevel / params.*`）、`eventName`、`isValidUtf8`（对端发来的原文拼进 JSON 前先核，Q15d）。
 - **出厂插件**：`eventlogger`（事件记录，只要监视；示例兼脚手架模板）、`tcptext`（TCP 文本行协议，监视 + 控制；对接方看 `docs/通讯插件-TCP文本.md`）、
-  `mqtt`（Q15d：自写 MQTT 3.1.1 客户端，主题与 JSON 照 MERLIC MQTT 插件；对接方看 `docs/通讯插件-MQTT.md`；编解码 `插件/MQTT/MqttCodec.h` 可以照着用）。
+  `mqtt`（Q15d：自写 MQTT 3.1.1 客户端，主题与 JSON 照 MERLIC MQTT 插件；对接方看 `docs/通讯插件-MQTT.md`；编解码 `插件/MQTT/MqttCodec.h` 可以照着用）、`rest`（Q15e：内嵌最小 HTTP/1.1 服务端，路径与 JSON 照 MERLIC REST 插件的 OpenAPI；对接方看 `docs/通讯插件-REST.md`；HTTP 拆包 `插件/REST/RestHttp.h`、内存数据库 `RestStore.h` 可以照着用）。
   写网络插件可以照 `src/12通讯插件/插件/TCP文本/`：Winsock 非阻塞 + `select`，一个插件线程轮流处理网络与事件（`waitEvent` 超时 0 取空队列），纯逻辑单独放 header-only 文件让用例直接测。
 - 用例里的假插件 `src/tests/plugins/假通讯/FakeComm.cpp` 全是测试开关（崩溃、短函数表、没名字……），不要照它写。
 

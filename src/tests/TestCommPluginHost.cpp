@@ -652,9 +652,14 @@ TEST_CASE("Q15d review comm host: a start action carrying a recipe id runs only 
     const std::string strWhy = vecDone[2].value(QStringLiteral("why")).toString().toStdString();   // 20261020 ZJH 先拼好：doctest 的消息参数里不能写 a + b
     CHECK_MESSAGE(vecDone[2].value(QStringLiteral("ok")).toBool(), strWhy);
     CHECK(rig.rt.state() == LineState::Running);
+    // 20261020 ZJH Q15e（设计 R10）：卸载配方带的号不是准备着的那个：同样不执行、说清楚
+    REQUIRE(fc.queue("rec", R"({"action": "UnprepareRecipe", "recipeId": 1})").first == 0);
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 4; }, 3000));
+    CHECK(fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).last().value(QStringLiteral("why")).toString() == QStringLiteral("配方 1 没准备（准备着的是 2）"));
+    CHECK(rig.rt.preparedRecipeNo() == 2);
     // 20261020 ZJH 停机收尾（不带配方号的起作业照旧按准备着的跑，Q15a 的用例已覆盖）
     REQUIRE(fc.queue("rec", R"({"action": "Halt"})").first == 0);
-    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 4; }, 3000));
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 5; }, 3000));
     rig.pHost->stopAll();   // 20261020 ZJH 换型管理器比宿主先死（同组合根）：先停实例
 }
 

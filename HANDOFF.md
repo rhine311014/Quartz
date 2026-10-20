@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 15:26
+> 保存时间: 2026-10-20 19:20
+> 触发原因（最新）: 里程碑——Q15e 出厂通讯插件「REST」全部完成（P1–P4 + 两份评审修正：A 重要 4 / 次要 12、B 重要 6 / 次要 14；变异 74 处全部处理（65 红、崩溃 / 超时各 1、改写后变红 1；存活 6 处：补用例 4、删重复判断 1、防御性 1）），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15d dcde62c 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时。见第 000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15d 出厂通讯插件「MQTT」全部完成（P1–P3 + 两份评审修正：严重 1、重要 8、次要 22；变异 74 处 72 红、2 处改后再变都红），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15c c19bf62 之上）、未合 main、不推送；下一步 Q15e REST 插件。见第 00000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15c 出厂通讯插件「TCP 文本」、示例「事件记录」、插件工具头与脚手架全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 1 / 次要 10、B 重要 9 / 次要 15；变异 75 处 71 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15b a42dc89 之上）、未合 main、不推送；下一步 Q15d MQTT 插件。见第 0000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15b 设备窗口「通讯」页全部完成（P1–P3 + 两份评审修正：A 重要 4 / 次要 13、B 重要 7 / 次要 17，严重都是 0；变异 92 处 88 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15a d5fea7c 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件（设计、取舍、计划与大部分源码已写、不在本提交里）。见第 000000000000000000000000000000000000000000000000000 节。
@@ -85,6 +86,21 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000000000000000000000000000000000000000000000000. Q15e REST 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15d `dcde62c` 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15e-rest-design.md`（R1–R12）、取舍 `2026-10-20-quartz-q15e-rulings.md`（E-a…E-p）、计划 `docs/superpowers/plans/2026-10-20-q15e-rest.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-REST.md`。MERLIC 依据：pMVREST.dll 内嵌的 OpenAPI 3.1（scratchpad `carry_q15/merlic_rest/openapi.yaml`，台账 survey-merlic-rest.md；Q15 收尾时台账删）。
+- 做了什么：
+  - `插件/REST/`：`quartz_comm_rest.dll`（Winsock HTTP/1.1，不链 Qt）。`RestHttp.h` 拆包（Content-Length、管线化、411 / 100-continue / absolute-form、上限）、`RestStore.h` 五个内存库（按字节容量 + 保留率回收、分页、会话 UUID）、
+    `RestApi.h` 端点（照 MERLIC 的路径与 snake_case 字段；Host / Content-Type / 跨站检查；错误按码定组件与严重级并去重；0 号配方）、`RestAssets.h` 内置网页与生成的 OpenAPI JSON、`Rest.cpp` 连接与时限（408 / 发送停滞 / 满员先踢空闲 / 背压 / 页字节预算）。
+  - 宿主：UnprepareRecipe 带 recipeId 也在执行那一刻核对。TCP 文本插件：关连接排空每轮有上限（评审 A-I3 同款）。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4212 / 4213（都挂 TestDisplayOutletGain 按耗时比的断言；单独 3 遍、A–D 段按原顺序复跑都过，判为机器被占）；i18n 0 / 0；节点健康 8 节点 PASS；脚手架演练正常。
+- 已知代价 / 没做：没有 TLS / 认证（加了跨站防护）；只 IPv4；图像端点 404；迭代参数不支持；事件 cause 恒为视觉系统；按 IP 限连接数没做；请求 10 s / 发送 30 s 时限没有端到端用例（见取舍 E-o）。
+- 人工验证要点（Q16 时）：设备窗口「通讯」页加 rest 实例（监视和控制）、启动；浏览器开 `http://127.0.0.1:8040/` 点「连续运行 / 停止」看结果表与错误表；
+  `curl -H "Content-Type: application/json" -d "{\"action\":\"Halt\"}" http://127.0.0.1:8040/api/v1/state_machine/actions`；`/api/v1/openapi.json` 丢进任意 OpenAPI 查看器。
+- 下一步：**Q15f 存结果 + 每件计时**（设计初稿已写：`docs/superpowers/specs/2026-10-20-quartz-q15f-save-results-design.md`，MERLIC save-results 的表头 / 行格式串从 DLL 抽的，台账 survey-merlic-save-results.md）：
+  宿主结果记录加执行起止 / 采集 / 处理耗时 → MQTT / REST 填 processingTimes；出厂插件 saveresults（CSV，照 MERLIC 的参数与格式）。之后 Q15g OPC UA（open62541），然后 Q16。
 
 ## 00000000000000000000000000000000000000000000000000000. Q15d MQTT 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15c `c19bf62` 之上）、未合 main、不推送；下一步 Q15e REST
 
