@@ -148,6 +148,8 @@ private:
     vision::LineResultHub*        m_pHub = nullptr;          // 20261020 ZJH 汇集器（借用）
     std::shared_ptr<Shared>       m_pShared;                 // 20261020 ZJH 跨线程共享
     std::shared_ptr<Inbox>        m_pInbox;                  // 20261020 ZJH 挂在汇集器上（汇集器只弱持有）
+    // 20261020 ZJH Q15g-P1：汇集器清单监听的令牌（析构时摘）。约束：汇集器要比宿主活得久（或同时没）——宿主析构时还要回头摘监听（评审 A）
+    int                           m_nLayoutToken = 0;
     QVector<CommPluginRecord>     m_vecRecords;              // 20261020 ZJH 每个 DLL 的结论
     QHash<QString, const QuartzCommVTable*> m_mapVt;         // 20261020 ZJH 名字 → 函数表
     std::deque<QuartzCommVTable>  m_dqVtCopies;              // 20261020 ZJH Q15a 评审 A-M8：插件函数表的宿主副本（SEH 里拷；之后只读副本）

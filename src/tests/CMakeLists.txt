@@ -357,6 +357,7 @@ add_executable(quartz_tests
     TestMqttPlugin.cpp        # 20261020 ZJH Q15d-P2：MQTT 插件端到端（用例当 broker：连接订阅、retained、动作 QoS 1 / 2、结果与错误、重连、拒绝、只监视、配方表变了）
     TestSaveResultsCsv.cpp    # 20261020 ZJH Q15f-P2：存结果插件纯逻辑（参数、校验、环境变量、三种文件名、照 MERLIC 的表头与行）
     TestSaveResultsPlugin.cpp # 20261020 ZJH Q15f-P3：存结果插件端到端（真宿主 + 假产线 + 真 DLL、临时目录：开关文件、另开、按日追加、按配方号覆盖）
+    TestOpcUaModel.cpp        # 20261020 ZJH Q15g-P2：OPC UA 插件纯逻辑（参数、校验、状态映射、方法可调表、类型、结果拆值、环形与队列）
     TestLatencyProbe.cpp      # 20261014 ZJH Q12a-T1：延迟探针（开关、按键打点、清零、换表、并发；经真链路每一段都打上且先后不减）
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
@@ -936,6 +937,14 @@ target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通�
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/REST")
 # 20261020 ZJH Q15f：存结果插件的纯逻辑头（SaveResultsCsv.h，header-only，插件与用例共用）
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/存结果")
+# 20261020 ZJH Q15g：OPC UA 插件的纯逻辑头（OpcUaModel.h）；装了 open62541 才编端到端（用例当客户端：UA_Client 与插件同一个 DLL）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/OPCUA")
+find_package(open62541 CONFIG QUIET)
+if(TARGET open62541::open62541 AND TARGET quartz_comm_opcua)
+    target_sources(quartz_tests PRIVATE TestOpcUaPlugin.cpp)   # 20261020 ZJH Q15g-P2…P4：OPC UA 插件端到端
+    target_link_libraries(quartz_tests PRIVATE open62541::open62541)
+    add_dependencies(quartz_tests quartz_comm_opcua)   # 20261020 ZJH 插件 DLL 与 open62541.dll（构建后拷到 exe 旁）先就位
+endif()
 # 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/

@@ -90,6 +90,7 @@ add_subdirectory(src/12通讯插件/插件/事件记录)
 add_subdirectory(src/12通讯插件/插件/MQTT)   # 20261020 ZJH Q15d：出厂通讯插件「MQTT」
 add_subdirectory(src/12通讯插件/插件/REST)   # 20261020 ZJH Q15e：出厂通讯插件「REST」
 add_subdirectory(src/12通讯插件/插件/存结果)   # 20261020 ZJH Q15f：出厂通讯插件「存结果」（每条结果一行 CSV）
+add_subdirectory(src/12通讯插件/插件/OPCUA)    # 20261020 ZJH Q15g：出厂通讯插件「OPC UA」（open62541；没装就不建）
 add_subdirectory(src/12通讯插件/插件/TCP文本)
 add_subdirectory(src/09界面)
 # 20260913 ZJH 宿主接口：C ABI 的 DLL，供上位机加载。排在应用之前——它编入 SolutionAssembler.cpp

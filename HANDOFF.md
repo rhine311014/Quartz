@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 21:33
+> 保存时间: 2026-10-21 01:05
+> 触发原因（最新）: 里程碑——Q15g 出厂通讯插件「OPC UA」与结果布局查询（通讯 ABI 1.2）全部完成（P1–P4 + 两份评审修正：严重 3、重要 12；变异 54 处 51 红、3 处等价写进取舍），**Q15 七段全部完成**；收尾提交即本节所在提交，叠在 Q15f `7002a2e` 之上、未合 main、不推送；下一步 Q16 工具库对照补齐（新工作树 `worktree-q16-tools`）。见第 00000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15f 出厂通讯插件「存结果」与每件计时全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 4 / 次要 12、B 严重 1 / 重要 5 / 次要 12；变异 60 处 57 红、1 等价、2 处写成取舍），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15e 8d3d633 之上）、未合 main、不推送；下一步 Q15g OPC UA（设计 / 取舍 / 计划 / 纯逻辑 / 插件主体草稿已写、未进构建）。见第 0000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15e 出厂通讯插件「REST」全部完成（P1–P4 + 两份评审修正：A 重要 4 / 次要 12、B 重要 6 / 次要 14；变异 74 处全部处理（65 红、崩溃 / 超时各 1、改写后变红 1；存活 6 处：补用例 4、删重复判断 1、防御性 1）），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15d dcde62c 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时。见第 000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15d 出厂通讯插件「MQTT」全部完成（P1–P3 + 两份评审修正：严重 1、重要 8、次要 22；变异 74 处 72 红、2 处改后再变都红），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15c c19bf62 之上）、未合 main、不推送；下一步 Q15e REST 插件。见第 00000000000000000000000000000000000000000000000000000 节。
@@ -87,6 +88,22 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000000000000000000000000000000. Q15g OPC UA 插件——**全部完成；Q15 七段全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15f `7002a2e` 之上）、未合 main、不推送；下一步 Q16 工具库对照补齐
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15g-opcua-design.md`（R1–R7）、取舍 `2026-10-20-quartz-q15g-rulings.md`（G-a…G-u，含评审后改正的 G-e / G-l）、计划 `docs/superpowers/plans/2026-10-20-q15g-opcua.md`（含实际差异与评审修正）；
+  对接方说明 `docs/通讯插件-OPCUA.md`（码表 §3、与 MERLIC 的差别 §7）。MERLIC 依据：OPC UA 插件手册与截图（台账 survey-merlic-opcua.md）；库行为一律对过 open62541 1.4.14 源码（`vcpkg/buildtrees/open62541/...`）。
+- 做了什么：
+  - 宿主通讯 ABI 1.2：宿主表末尾加 `getLayout`、事件 `LAYOUT_CHANGED = 11`；汇集器清单监听可挂多个（`addLayoutListener / removeLayoutListener / layoutListenerCount`）；宿主先挂监听再填快照、先换快照再发事件、同一份清单不再发；工具头 `eventName` 认 LayoutChanged、加 `hostLayout`。
+  - 出厂插件 `opcua`（`插件/OPCUA/`，链 vcpkg 的 open62541，DLL 拷到 exe 旁、关 applocal）：只 None + 匿名、不许增删节点；三个状态机与方法、配方管理与 Recipes 文件夹、结果管理与 Results 文件夹、
+    VisionCompanion 的 SystemInfo 与 JobExecutor（Deque / FreeRunning / Sync）、七种事件；方法异步（改库的异步结果发送周期 1 s → 5 ms）、插件当唯一的超时裁判、入参照声明核、0 号配方、清单就地更新、丢事件重读、状态按快照。
+- 收尾闸门：干净重建 0 警告 0 错误；全量 4252 例三遍（偶发两处：Q6-T7 精度页底栏读早一拍——Q14b 起的用例竞态，改成等底栏换过来、连跑 20 遍全过；TestDisplayOutletGain 性能比例环境偶发、单跑 5 遍全过）；i18n 0 / 0；节点健康 8 节点 PASS（方案副本）；通讯插件脚手架演练正常；变异 54 处 51 红、3 处等价；OPC UA 端到端连跑 10 遍全过。
+- 已知代价 / 没做：不加密（本机库没编 mbedtls，G-b）；没有官方类型系统与结构型数据（G-c）；客户端 Cancel / 系统时间前跳 1 h 时调用最多再挂 130 s（G-l）；界面接管时事件照发（G-n）；丢事件的端到端没有用例（同 MQTT 的机制）。
+- 人工验证要点（Q16 后一次测）：通讯页加 opcua 实例启动，UaExpert 连 `opc.tcp://127.0.0.1:48010`（安全策略选 None、匿名），浏览 Objects/VisionSystem 与 VisionCompanion；调 `StartSingleJob` 看 JobId、订阅 VisionSystem 看 ResultReady；
+  JobExecutor.<号> 调 `DequeueResult` 看 LatestResult；换配方看 IsActive / PreparedRecipeIds 跟着变；改开放结果后 LatestResult 的显示名跟着变。
+- 下一步：**Q16 工具库对照补齐**（总体规划 `docs/superpowers/specs/2026-10-20-quartz-q16-tools-overview.md`：Q16a 多目标与测量 → Q16b 取样补齐 → Q16c 颜色与图像，裁定 Q16-R1…R3：条件不加表达式、Ctrl 单击斑点放宽 / 其余追加工具、斑点先不当实例源）。
+  从本分支尖 `git worktree add .claude/worktrees/q16-tools -b worktree-q16-tools` 开新工作树、`EnterWorktree` 切过去、`cmake --preset vs2026` 全目标构建；
+  摸底台账（MERLIC 工具全表与对照、代码地图）在会话草稿区 `carry_q16/ledger/`，拷进新工作树的 `.superpowers/sdd/2026-10-20-q16-tools/`。Q16c 之后一次交用户测。
 
 ## 0000000000000000000000000000000000000000000000000000000. Q15f 存结果 + 每件计时——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15e `8d3d633` 之上）、未合 main、不推送；下一步 Q15g OPC UA
 

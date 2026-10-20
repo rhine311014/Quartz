@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-21]
+
+### 01:05 - Q15g OPC UA 插件与结果布局
+- **修改文件**: 新增 `src/12通讯插件/插件/OPCUA/{OpcUaModel.h,OpcUaSpace.h,OpcUa.cpp,CMakeLists.txt}`、`src/tests/{TestOpcUaModel,TestOpcUaPlugin}.cpp`、`docs/通讯插件-OPCUA.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15g-opcua-design.md,specs/2026-10-20-quartz-q15g-rulings.md,plans/2026-10-20-q15g-opcua.md,specs/2026-10-20-quartz-q16-tools-overview.md}`；修改根 `CMakeLists.txt`、`src/01视觉内核/运行时/LineResults.{h,cpp}`、`src/10应用/CommPlugin{Host,Model}.{h,cpp}`、`src/12通讯插件/{CommAbi.h,CommPluginKit.h,README.md}`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp,TestLineResults.cpp,TestMqttCodec.cpp,TestAsmUi.cpp,plugins/CMakeLists.txt,plugins/假通讯/FakeComm.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15g P1–P4 + 两份评审修正（严重 3、重要 12，A-S1 / A-S2 / B-S1 与库行为都对过 open62541 1.4.14 源码）。宿主通讯 ABI 1.2：宿主表末尾加 getLayout（此刻的结果区清单）、事件 LayoutChanged = 11（汇集器清单监听可挂多个，宿主先换快照再发、同一份清单去重）；出厂插件 opcua（open62541 服务器，只 None + 匿名、不许增删节点）：Machine Vision 三个状态机与方法、配方管理、结果管理与 Results 文件夹、VisionCompanion 的 SystemInfo 与 JobExecutor（Deque / FreeRunning / Sync）、七种事件；方法异步、结果 5 ms 内发出（改库的异步结果发送周期）、插件当唯一的超时裁判（动作 30 s、等结果两段计时、时限钳到 100 s）、入参照声明核、0 号配方、清单就地更新 / 配方表增量同步 / 按名字对位、丢事件重读、状态按快照、真转换才发 StateChanged。变异 54 处 51 红、3 处等价；闸门：干净重建 0 警告、全量 4252 例（偶发两处：Q6-T7 精度页底栏读早一拍的用例竞态已修、TestDisplayOutletGain 性能比例环境偶发）、i18n 0 / 0、节点健康 PASS、脚手架演练正常。
+- **关联功能**: Q15 通讯插件第七段（设计 R1–R7，取舍 G-a…G-u）；Q16 总体规划草稿
+
 ## [2026-10-20]
 
 ### 21:33 - Q15f 存结果与每件计时

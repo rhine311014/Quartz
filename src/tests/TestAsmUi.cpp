@@ -3037,7 +3037,9 @@ int scenarioPrecision() {
             pB->findChild<QPushButton*>()->click();
             expect(pumpUntil([pB] { return pB->tip().contains(QStringLiteral("上一次")) && pB->tip().contains(kPlain); }, 10000),
                    "the inspection station patrols too; its verdict goes into the tooltip", pB->tip());
-            expect(pFooter->hintText().contains(QStringLiteral("金标巡检")) && pFooter->hintText().contains(kPlain), "the footer reports the patrol", pFooter->hintText());
+            // 20261021 ZJH Q15g 闸门撞到的偶发（孤立连跑 10 遍 2 遍红）：底栏那句是推迟一拍写的（先让「体检测完」过去再盖上），悬停一出「上一次」就读底栏可能早了这一拍——等它换过来
+            expect(pumpUntil([&] { return pFooter->hintText().contains(QStringLiteral("金标巡检")) && pFooter->hintText().contains(kPlain); }, 2000),
+                   "the footer reports the patrol", pFooter->hintText());
             expect(auditCount(QStringLiteral("精度体检/金标巡检")) > nAuditBefore, "bound patrols are audited like the board's", QString::number(auditCount(QStringLiteral("精度体检/金标巡检"))));
             // ---- 评审 B-T3：体检忙闲一变按钮当场刷——页面那边开跑（生产态里直接调），50 ms 内巡检按钮就灰、写「在跑别的」
             //      （只有体检控制器 busyChanged 那条连接救得了：产线运行时的 1 秒心跳赶不上）----

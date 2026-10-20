@@ -418,6 +418,10 @@ inline std::string hostStatus(const QuartzCommHostApi* p) {
 inline std::string hostRecipes(const QuartzCommHostApi* p) {
     return hostQuery([p](char* pOut, int n) { return p->getRecipes(p->pCtx, pOut, n); });
 }
+// 20261020 ZJH Q15g（ABI 1.2）：结果区清单 [{name, type, slot}]（只有按 1.2 编的插件能用：宿主表才有 getLayout）
+inline std::string hostLayout(const QuartzCommHostApi* p) {
+    return hostQuery([p](char* pOut, int n) { return p->getLayout(p->pCtx, pOut, n); });
+}
 inline std::string hostResult(const QuartzCommHostApi* p, unsigned nResultId) {
     return hostQuery([p, nResultId](char* pOut, int n) { return p->getResult(p->pCtx, nResultId, pOut, n); });
 }
@@ -468,6 +472,7 @@ inline const char* eventName(int nType) {
         case QUARTZ_COMM_EVENT_ACTION_DONE: return "ActionDone";
         case QUARTZ_COMM_EVENT_SHUTDOWN: return "Shutdown";
         case QUARTZ_COMM_EVENT_RECIPES_CHANGED: return "RecipesChanged";   // 20261020 ZJH Q15d
+        case QUARTZ_COMM_EVENT_LAYOUT_CHANGED: return "LayoutChanged";     // 20261020 ZJH Q15g（ABI 1.2；评审 B-I6）
         default: return "Unknown";
     }
 }

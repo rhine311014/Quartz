@@ -12,7 +12,7 @@
 //     （宿主表只在 start 到 stop 返回之间有效）。validate 可能在本插件的实例正在运行时被调到：它与插件自己的线程之间要线程安全。
 //   · start / validate 收到的 szConfig 只在这一次调用期间有效：要留就自己拷。
 //   · waitEvent 同一实例只许一条线程调（返回的指针有效到这一实例下一次 waitEvent）；queueAction / getStatus / getRecipes / getResult /
-//     getResults / log 任何线程都能调（宿主加锁）。
+//     getResults / log / getLayout（1.2）任何线程都能调（宿主加锁）。
 //   · 宿主停实例时先往它的队列放一个 Shutdown 事件、再调 stop：插件的事件循环收到 Shutdown 就该收尾退出；Shutdown 之后队列空了 waitEvent 立即返回 NULL。
 // 演进约定：宿主只会在末尾追加事件类型、在 JSON 里加字段——**不认识的事件类型与字段一律忽略**（不升主版本全靠这一条）。
 // 事件发给全部运行着的实例（control 级也收）；新起的实例不补发当前状态，起来先 getStatus 对齐。动作号每次起实例从 1 起；作业号、结果号重启程序归零
@@ -25,7 +25,8 @@ extern "C" {
 // 20261020 ZJH 版本号 = (主 << 16) | 次。主版本必须相等才加载；次版本插件可小于等于宿主
 // 20261020 ZJH 1.1（Q15d）：追加事件 RecipesChanged、起作业的动作可带 recipeId（宿主核对）。按 1.1 编的插件在 1.0 宿主上被拒载——
 // 靠新事件的插件不会在旧宿主上永远等不到（评审 A-M12，取舍 D-w）；1.0 的插件照常加载
-#define QUARTZ_COMM_ABI_VERSION  ((1u << 16) | 1u)
+// 20261020 ZJH 1.2（Q15g）：宿主表末尾追加 getLayout（此刻的结果区清单）、追加事件 LayoutChanged。按 1.2 编的插件在 1.1 宿主上被拒载（宿主表没有 getLayout）；1.0 / 1.1 的插件照常加载
+#define QUARTZ_COMM_ABI_VERSION  ((1u << 16) | 2u)
 #define QUARTZ_COMM_ABI_MAJOR(v) ((v) >> 16)
 #define QUARTZ_COMM_ABI_MINOR(v) ((v) & 0xFFFFu)
 
@@ -51,6 +52,7 @@ extern "C" {
 #define QUARTZ_COMM_EVENT_ACTION_DONE       8   // {actionId, userId, action, ok, code, why, jobId}：只回给发动作的那个实例；jobId = 这个动作起的作业
 #define QUARTZ_COMM_EVENT_SHUTDOWN          9   // {}：宿主要停这个实例了（之后马上调 stop）
 #define QUARTZ_COMM_EVENT_RECIPES_CHANGED  10   // {}：配方表变了（加 / 删方案、改名；准备着的变了另发 RecipePrepared / Unprepared）——Q15d 追加，旧插件忽略即可
+#define QUARTZ_COMM_EVENT_LAYOUT_CHANGED   11   // {}：结果区清单换了（装配完、开放标记改了、换型）；之后的结果按新清单排，getLayout 取新的——Q15g 追加（1.2）
 
 // 20261020 ZJH 日志级别（宿主表 log 的 nLevel，同 IO / 运动插件）
 #define QUARTZ_COMM_LOG_DEBUG 0
@@ -59,7 +61,7 @@ extern "C" {
 #define QUARTZ_COMM_LOG_ERROR 3
 
 // 20261020 ZJH 宿主给插件的表（每个实例一份，start 时给）。
-// 查询类（getStatus / getRecipes / getResult / getResults）返回「需要的字节数（含结尾 0）」：nOutBytes 不够就只写一个结尾 0（不写半份 JSON）；
+// 查询类（getStatus / getRecipes / getResult / getResults / getLayout）返回「需要的字节数（含结尾 0）」：nOutBytes 不够就只写一个结尾 0（不写半份 JSON）；
 // 内容在两次调用之间会变，所以要**循环**：返回值 > 缓冲就按返回值开够了再调，直到返回值 ≤ 缓冲。查不到返回 0。
 // 返回 int 的动作类一律 0 = 成功、非 0 = 被拒（原因写进 pErr，UTF-8；只看是不是 0，具体值见 queueAction）
 typedef struct QuartzCommHostApi {
@@ -78,6 +80,9 @@ typedef struct QuartzCommHostApi {
     int (*getResult)(void* pCtx, unsigned int nResultId, char* pOut, int nOutBytes);       // 按结果号取一条（0 = 最近一条）；宿主只留最近 N 条
     int (*getResults)(void* pCtx, int nMax, char* pOut, int nOutBytes);                    // 最近 nMax 条（JSON 数组，旧的在前）
     void (*log)(void* pCtx, int nLevel, const char* szText);                               // 进实例日志与程序日志（模块「通讯插件」）
+    // 20261020 ZJH 1.2（Q15g）：此刻的结果区清单 JSON 数组 [{name, type, slot}]（次序 = RESULT_READY 里 values 的次序；type 同 values 的 type）。
+    // 同查询类的循环约定；清单换了宿主发 LayoutChanged。只有按 1.2 及以上编的插件能用（旧宿主拒载这样的插件）
+    int (*getLayout)(void* pCtx, char* pOut, int nOutBytes);
 } QuartzCommHostApi;
 
 // 20261020 ZJH 函数表

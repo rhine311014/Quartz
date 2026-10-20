@@ -115,18 +115,45 @@ LineTiming singleJobTiming(const LineTiming& merged, qint64 nJobStartMs, qint64 
 // 20261015 ZJH 换结果区清单，换完锁外通知监听
 void LineResultHub::setLayout(const QVector<ExposeItem>& vecLayout) {
     std::function<void()> fn;   // 20261015 ZJH Q13d-T6：锁外调的监听
+    std::vector<std::function<void()>> vecMore;   // 20261020 ZJH Q15g-P1：挂着的其余监听（通讯宿主）
     {
         QMutexLocker locker(&m_mutex);   // 20261015 ZJH 与工位线程的 onRecord 互斥
         m_vecLayout = vecLayout;         // 20261015 ZJH 下一条结果起按它排
         fn = m_fnLayoutListener;         // 20261015 ZJH 拷一份
+        for (const auto& pr : m_vecLayoutListeners) vecMore.push_back(pr.second);   // 20261020 ZJH 拷一份（锁外调时别人可能摘）
     }
     if (fn) fn();   // 20261015 ZJH 锁外调（监听里会回头读 layout）
+    for (const auto& f : vecMore) {   // 20261020 ZJH Q15g-P1：同上，挨个调
+        if (f) f();   // 20261020 ZJH Q15g 评审 A：空的不调（挂的时候没判空）
+    }
 }
 
 // 20261015 ZJH 设清单换了的监听
 void LineResultHub::setLayoutListener(std::function<void()> fn) {
     QMutexLocker locker(&m_mutex);     // 20261015 ZJH 监听归锁
     m_fnLayoutListener = std::move(fn);   // 20261015 ZJH 换上（空 = 摘掉）
+}
+
+// 20261020 ZJH Q15g-P1（设计 2026-10-20-quartz-q15g-opcua-design R1）：再挂一个清单监听，返回摘的令牌
+int LineResultHub::addLayoutListener(std::function<void()> fn) {
+    QMutexLocker locker(&m_mutex);   // 20261020 ZJH 监听归锁
+    const int nToken = m_nNextLayoutToken++;   // 20261020 ZJH 新令牌（从 1 起，不复用）
+    m_vecLayoutListeners.emplace_back(nToken, std::move(fn));
+    return nToken;   // 20261020 ZJH 交回
+}
+
+// 20261020 ZJH Q15g 评审 A-I6：挂着几个（setLayoutListener 那个不算；用例核「宿主析构时摘了」）
+int LineResultHub::layoutListenerCount() const {
+    QMutexLocker locker(&m_mutex);   // 20261020 ZJH 锁内读
+    return static_cast<int>(m_vecLayoutListeners.size());
+}
+
+// 20261020 ZJH Q15g-P1：按令牌摘掉（不在了不算错）
+void LineResultHub::removeLayoutListener(int nToken) {
+    QMutexLocker locker(&m_mutex);   // 20261020 ZJH 监听归锁
+    for (auto it = m_vecLayoutListeners.begin(); it != m_vecLayoutListeners.end(); ++it) {
+        if (it->first == nToken) { m_vecLayoutListeners.erase(it); return; }   // 20261020 ZJH 摘掉就走
+    }
 }
 
 // 20261015 ZJH 取此刻的结果区清单

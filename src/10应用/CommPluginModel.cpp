@@ -834,6 +834,17 @@ QByteArray commRecipesJson(const QVector<CommRecipeEntry>& vec) {
     return QJsonDocument(arr).toJson(QJsonDocument::Compact);   // 20261020 ZJH 紧凑写法
 }
 
+// 20261020 ZJH Q15g-P1：结果区清单 → [{name, type, slot}]
+QByteArray commLayoutJson(const QVector<vision::ExposeItem>& vecLayout) {
+    QJsonArray arr;   // 20261020 ZJH 清单
+    for (const vision::ExposeItem& it : vecLayout) {   // 20261020 ZJH 按次序逐项（= 结果 values 的次序）
+        arr.append(QJsonObject{{QStringLiteral("name"), it.strName},
+                               {QStringLiteral("type"), vision::exposeTypeName(it.eType)},
+                               {QStringLiteral("slot"), it.nSlot}});
+    }
+    return QJsonDocument(arr).toJson(QJsonDocument::Compact);   // 20261020 ZJH 紧凑写法
+}
+
 // ===========================================================================
 // 事件队列
 // ===========================================================================

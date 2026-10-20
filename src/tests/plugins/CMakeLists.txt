@@ -72,6 +72,9 @@ quartz_add_camera_plugin(quartz_comm_fake_major2 SOURCES 假通讯/FakeComm.cpp 
 target_compile_definitions(quartz_comm_fake_major2 PRIVATE "QUARTZ_FAKE_COMM_VERSION=((2u << 16) | 0u)" QUARTZ_FAKE_COMM_NAME="fake_major2")
 quartz_add_camera_plugin(quartz_comm_fake_minor9 SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
 target_compile_definitions(quartz_comm_fake_minor9 PRIVATE "QUARTZ_FAKE_COMM_VERSION=((1u << 16) | 9u)" QUARTZ_FAKE_COMM_NAME="fake_minor9")
+# 20261020 ZJH Q15g 评审 B-M7：按 1.1 编的插件（不知道 getLayout、不认 LayoutChanged）照常加载、收到 11 号事件不出事
+quartz_add_camera_plugin(quartz_comm_fake_minor1 SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fake_minor1 PRIVATE "QUARTZ_FAKE_COMM_VERSION=((1u << 16) | 1u)" QUARTZ_FAKE_COMM_NAME="fake_minor1")
 quartz_add_camera_plugin(quartz_comm_fakecrash SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
 target_compile_definitions(quartz_comm_fakecrash PRIVATE QUARTZ_FAKE_COMM_CRASH=1 QUARTZ_FAKE_COMM_NAME="fakecrash")
 quartz_add_camera_plugin(quartz_comm_fake_short SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
@@ -85,7 +88,8 @@ target_compile_definitions(quartz_comm_fake_nostop PRIVATE QUARTZ_FAKE_COMM_NOST
 quartz_add_camera_plugin(quartz_comm_fakeui SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
 target_compile_definitions(quartz_comm_fakeui PRIVATE QUARTZ_FAKE_COMM_UI=1 QUARTZ_FAKE_COMM_NAME="fakeui")
 add_dependencies(quartz_tests quartz_comm_fake quartz_comm_fake_dup quartz_comm_fake_major2 quartz_comm_fake_minor9 quartz_comm_fakecrash
-                              quartz_comm_fake_short quartz_comm_fake_noname quartz_comm_fake_noexport quartz_comm_fake_nostop quartz_comm_fakeui)
+                              quartz_comm_fake_short quartz_comm_fake_noname quartz_comm_fake_noexport quartz_comm_fake_nostop quartz_comm_fakeui
+                              quartz_comm_fake_minor1)
 if(TARGET quartz_cam_hik)
     add_dependencies(quartz_tests quartz_cam_hik)
 endif()

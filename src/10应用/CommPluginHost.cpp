@@ -227,6 +227,7 @@ struct CommPluginHost::Shared {
     CommStatusSnapshot             snap;               // 20261020 ZJH 状态快照
     QByteArray                     strStatus = commStatusJson(CommStatusSnapshot{});   // 20261020 ZJH 状态 JSON
     QByteArray                     strRecipes = QByteArrayLiteral("[]");              // 20261020 ZJH 配方 JSON
+    QByteArray                     strLayout = QByteArrayLiteral("[]");               // 20261020 ZJH Q15g-P1：结果区清单 JSON（getLayout）
     QMutex                         mutexLog;           // 20261020 ZJH 护 mapLog 与 setLogPending
     QHash<int, std::deque<QString>> mapLog;            // 20261020 ZJH 每实例的日志尾巴
     QSet<int>                      setLogPending;      // 20261020 ZJH 已排了 instanceLogChanged、还没发的实例（合并）
@@ -263,6 +264,7 @@ struct CommPluginHost::Live {
     static int  apiResult(void* pCtx, unsigned int nResultId, char* pOut, int nOutBytes);
     static int  apiResults(void* pCtx, int nMax, char* pOut, int nOutBytes);
     static void apiLog(void* pCtx, int nLevel, const char* szText);
+    static int  apiLayout(void* pCtx, char* pOut, int nOutBytes);   // 20261020 ZJH Q15g-P1（通讯 ABI 1.2）：结果区清单
 };
 
 // ===========================================================================
@@ -387,6 +389,13 @@ int CommPluginHost::Live::apiRecipes(void* pCtx, char* pOut, int nOutBytes) {
     return quartzCommPutStr(pOut, nOutBytes, p->pShared->strRecipes.constData());
 }
 
+// 20261020 ZJH Q15g-P1：结果区清单（快照：清单换了宿主先换快照再发 LayoutChanged）
+int CommPluginHost::Live::apiLayout(void* pCtx, char* pOut, int nOutBytes) {
+    Live* p = static_cast<Live*>(pCtx);               // 20261020 ZJH 这个实例
+    QMutexLocker locker(&p->pShared->mutexSnap);      // 20261020 ZJH 与清单监听更新快照互斥
+    return quartzCommPutStr(pOut, nOutBytes, p->pShared->strLayout.constData());
+}
+
 int CommPluginHost::Live::apiResult(void* pCtx, unsigned int nResultId, char* pOut, int nOutBytes) {
     Live* p = static_cast<Live*>(pCtx);                       // 20261020 ZJH 这个实例
     const QByteArray json = p->pShared->store.get(nResultId);  // 20261020 ZJH 仓库自己加锁
@@ -417,6 +426,24 @@ CommPluginHost::CommPluginHost(vision::LineRuntime* pRuntime, vision::LineResult
         m_pInbox = std::make_shared<Inbox>();
         m_pInbox->pShared = m_pShared;
         m_pHub->addInbox(m_pInbox);
+        // 20261020 ZJH Q15g-P1（设计 2026-10-20-quartz-q15g-opcua-design R1）：结果区清单——换了先换快照、再发 LayoutChanged。
+        // 评审 A：先挂监听再填快照（反过来中间换的那一次会漏）；评审 A-I2 / B-I3：内容没变不发（每次装配都会 setLayout，插件每次重建节点会让订阅失效）
+        std::weak_ptr<Shared> wShared = m_pShared;   // 20261020 ZJH 弱引用（宿主先没了也不悬空；析构时也会摘掉）
+        vision::LineResultHub* pHubRaw = m_pHub;     // 20261020 ZJH 回调里回头读清单（宿主析构时摘监听，汇集器在回调期间一定活着）
+        m_nLayoutToken = m_pHub->addLayoutListener([wShared, pHubRaw] {
+            const std::shared_ptr<Shared> p = wShared.lock();   // 20261020 ZJH 宿主还在
+            if (!p) return;
+            const QByteArray json = commLayoutJson(pHubRaw->layout());   // 20261020 ZJH 锁外算（监听在汇集器锁外调）
+            {
+                QMutexLocker locker(&p->mutexSnap);
+                if (p->strLayout == json) return;   // 20261020 ZJH 没变：不发（同 RecipesChanged 去重）
+                p->strLayout = json;   // 20261020 ZJH 先换快照（插件收到事件就查，读到的是新的）
+            }
+            if (p->nLive.load() > 0) p->broadcast(QUARTZ_COMM_EVENT_LAYOUT_CHANGED, QByteArrayLiteral("{}"));   // 20261020 ZJH 再发事件
+        });
+        const QByteArray jsonNow = commLayoutJson(m_pHub->layout());   // 20261020 ZJH 挂上之后再填此刻的
+        QMutexLocker locker(&m_pShared->mutexSnap);
+        m_pShared->strLayout = jsonNow;
     }
     // 20261020 ZJH 运行时：状态 / 错误 → 事件；起点照此刻（不为构造前的变化补事件）
     if (m_pRuntime) {
@@ -430,6 +457,7 @@ CommPluginHost::CommPluginHost(vision::LineRuntime* pRuntime, vision::LineResult
 }
 
 CommPluginHost::~CommPluginHost() {
+    if (m_pHub && m_nLayoutToken) m_pHub->removeLayoutListener(m_nLayoutToken);   // 20261020 ZJH Q15g-P1：摘掉清单监听（汇集器可能比宿主活得久）
     stopAll();   // 20261020 ZJH 停全部实例（插件线程都 join 了）
     QMutexLocker locker(&m_pShared->mutexLive);   // 20261020 ZJH 之后再到的日志 / 动作不排过来
     m_pShared->pReceiver = nullptr;
@@ -839,6 +867,7 @@ bool CommPluginHost::startInstance(int nId, QString* pErr) {
     pLive->api.getResult = &Live::apiResult;
     pLive->api.getResults = &Live::apiResults;
     pLive->api.log = &Live::apiLog;
+    pLive->api.getLayout = &Live::apiLayout;   // 20261020 ZJH Q15g-P1（通讯 ABI 1.2）
     {
         QMutexLocker locker(&m_pShared->mutexLive);   // 20261020 ZJH 先挂上事件扇出（插件线程起来就能等到事件）
         m_pShared->vecLive.push_back(pLive);

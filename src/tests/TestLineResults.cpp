@@ -596,3 +596,24 @@ TEST_CASE("Q15f-P1 result hub: results carry timing ending at their timestamp; a
     REQUIRE(pInbox->vec.size() == 5);
     CHECK_FALSE(pInbox->vec[4].timing.bValid);
 }
+
+TEST_CASE("Q15g-P1 result hub: several layout listeners coexist with the single one, each sees the new layout, and a removed one is not called") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    int nSingle = 0, nA = 0, nB = 0;   // 20261020 ZJH 各监听被调了几次
+    qsizetype nSeenByA = -1;           // 20261020 ZJH 监听 A 回头读到的清单长度
+    hub.setLayoutListener([&] { ++nSingle; });   // 20261020 ZJH 原来那一个（产线控制服务）
+    const int nTokA = hub.addLayoutListener([&] { ++nA; nSeenByA = hub.layout().size(); });   // 20261020 ZJH 回头读不死锁（锁外调）
+    const int nTokB = hub.addLayoutListener([&] { ++nB; });
+    CHECK(nTokA != nTokB);
+    hub.setLayout(threeItems());
+    CHECK(nSingle == 1);
+    CHECK(nA == 1);
+    CHECK(nB == 1);
+    CHECK(nSeenByA == 3);   // 20261020 ZJH 先换清单再调监听
+    hub.removeLayoutListener(nTokA);   // 20261020 ZJH 摘 A
+    hub.removeLayoutListener(9999);    // 20261020 ZJH 不在的：不算错
+    hub.setLayout({});
+    CHECK(nSingle == 2);
+    CHECK(nA == 1);   // 20261020 ZJH 摘了不再调
+    CHECK(nB == 2);
+}

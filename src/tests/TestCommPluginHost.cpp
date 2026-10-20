@@ -292,7 +292,7 @@ TEST_CASE("Q15a-T3 comm host: discovery loads the good plugin and refuses a newe
     CommPluginHost host(nullptr, nullptr);   // 20261020 ZJH 不接运行时也能发现
     CHECK(host.loadAll(commDir() + QStringLiteral("/none")) == 0);   // 20261020 ZJH 目录不在：0
     const int nLoaded = host.loadAll(commDir());
-    CHECK(nLoaded == 3);   // 20261020 ZJH fake、fakecrash（崩在 start 里，加载时好好的）与 fakeui（Q15b 通讯页用例用）
+    CHECK(nLoaded == 4);   // 20261020 ZJH fake、fakecrash（崩在 start 里，加载时好好的）、fakeui（Q15b 通讯页用例用）与 fake_minor1（Q15g：按 1.1 编的照常加载）
     const QVector<CommPluginRecord> vec = host.plugins();
     const CommPluginRecord* pGood = recordByFile(vec, QStringLiteral("quartz_comm_fake.dll"));
     REQUIRE(pGood);
@@ -300,7 +300,7 @@ TEST_CASE("Q15a-T3 comm host: discovery loads the good plugin and refuses a newe
     CHECK(pGood->strName == QStringLiteral("fake"));
     CHECK(pGood->strVersion == QStringLiteral("0.9.1"));
     CHECK(pGood->strDescription == QStringLiteral("test plugin"));
-    CHECK(pGood->strAbiVersion == QStringLiteral("1.1"));   // 20261020 ZJH Q15d 升到 1.1（追加 RecipesChanged，评审 A-M12）
+    CHECK(pGood->strAbiVersion == QStringLiteral("1.2"));   // 20261020 ZJH Q15d 升到 1.1（追加 RecipesChanged，评审 A-M12）；Q15g 升到 1.2（宿主表加 getLayout、追加 LayoutChanged）
     CHECK(pGood->nCapabilities == kCommAccessBoth);
     // 20261020 ZJH 各种拒因：(文件, 原因里该有的话)
     const std::pair<const char*, const char*> aRefused[] = {
@@ -408,6 +408,83 @@ TEST_CASE("Q15a-T3 comm host: instances start with tidied params, a control-only
 // ===========================================================================
 // 事件
 // ===========================================================================
+TEST_CASE("Q15g-P1 comm host: getLayout returns the result area list; a layout change swaps the snapshot before LayoutChanged goes out; the host unhooks its listener when destroyed") {
+    auto item = [](const char* szName, quartz::vision::ExposeType eType, int nSlot) {   // 20261020 ZJH 一项结果开放
+        quartz::vision::ExposeItem it;
+        it.eKind = quartz::vision::ExposeKind::Result;
+        it.strStation = QStringLiteral("甲");
+        it.strNode = QStringLiteral("测");
+        it.strRef = QString::fromUtf8(szName);
+        it.strName = QString::fromUtf8(szName);
+        it.eType = eType;
+        it.nSlot = nSlot;
+        return it;
+    };
+    quartz::vision::LineResultHub hubOuter;   // 20261020 ZJH 比宿主活得久的汇集器（析构摘监听的用例）
+    {
+        HostRig rig;
+        rig.hub.setLayout({item("宽", quartz::vision::ExposeType::Real, 0)});   // 20261020 ZJH 起实例之前就有清单
+        FakeComm& fc = FakeComm::get();
+        CommPluginsConfig cfg;
+        cfg.vecInstances << HostRig::inst(1, "lay", kCommAccessMonitor);
+        rig.pHost->setConfig(cfg);
+        rig.pHost->startEnabled();
+        REQUIRE(rig.rt.boot(false, nullptr));
+        CHECK(fc.query("lay", 4, 0) == QByteArray(R"([{"name":"宽","slot":0,"type":"REAL"}])"));   // 20261020 ZJH 起来就能查（快照）
+        // 20261020 ZJH 清单换了：先换快照、再发 LayoutChanged——插件在自己线程上收到事件的那一刻查（假插件当场记下），读到的是新的
+        //（Q15g 评审 A-I6：原来在用例线程上事后查，次序反过来也绿）
+        rig.hub.setLayout({item("宽", quartz::vision::ExposeType::Real, 0), item("码", quartz::vision::ExposeType::String, 0)});
+        REQUIRE(pumpUntil([&] { return !fc.snapsOf("lay", QUARTZ_COMM_EVENT_LAYOUT_CHANGED).isEmpty(); }, 3000));
+        const QJsonArray arr = fc.snapsOf("lay", QUARTZ_COMM_EVENT_LAYOUT_CHANGED).front().second;   // 20261020 ZJH 收到事件那一刻的清单
+        REQUIRE(arr.size() == 2);
+        CHECK(arr[1].toObject().value(QStringLiteral("type")).toString() == QStringLiteral("STRING"));
+        // 20261020 ZJH Q15g 评审 A-I2 / B-I3：同一份清单再设一次（每次装配都会设）不再发 LayoutChanged
+        rig.hub.setLayout({item("宽", quartz::vision::ExposeType::Real, 0), item("码", quartz::vision::ExposeType::String, 0)});
+        pumpFor(200);
+        CHECK(fc.eventsOf("lay", QUARTZ_COMM_EVENT_LAYOUT_CHANGED).size() == 1);
+        // 20261020 ZJH 另一个宿主挂在外面的汇集器上，宿主没了监听要摘掉（Q15g 评审 A-I6：数监听个数，不靠「没崩」——监听里 weak_ptr 失效本来也不崩）
+        auto pOther = std::make_unique<CommPluginHost>(nullptr, &hubOuter);
+        CHECK(hubOuter.layoutListenerCount() == 1);
+        pOther.reset();
+        CHECK(hubOuter.layoutListenerCount() == 0);
+    }
+    hubOuter.setLayout({item("x", quartz::vision::ExposeType::DInt, 0)});   // 20261020 ZJH 不崩：监听已摘
+    CHECK(hubOuter.layout().size() == 1);
+}
+
+TEST_CASE("Q15g-P1 comm host: a plugin built against ABI 1.1 still loads, runs and simply sees event 11 as an unknown type") {
+    HostRig rig;
+    const QVector<CommPluginRecord> vec = rig.pHost->plugins();
+    const CommPluginRecord* pOld = recordByFile(vec, QStringLiteral("quartz_comm_fake_minor1.dll"));
+    REQUIRE(pOld);
+    CHECK(pOld->bLoaded);                                        // 20261020 ZJH 次版本比宿主低：照收（宿主表只在末尾追加）
+    CHECK(pOld->strAbiVersion == QStringLiteral("1.1"));
+    static QLibrary s_lib(commDir() + QStringLiteral("/quartz_comm_fake_minor1.dll"));   // 20261020 ZJH 这个变体自己的导出（宿主已加载，只加引用计数）
+    REQUIRE(s_lib.load());
+    const auto fnEvents = reinterpret_cast<FakeComm::EventsFn>(s_lib.resolve("fakeCommEvents"));
+    const auto fnSnaps = reinterpret_cast<FakeComm::EventsFn>(s_lib.resolve("fakeCommSnaps"));
+    REQUIRE(fnEvents);
+    REQUIRE(fnSnaps);
+    CommPluginsConfig cfg;
+    CommInstanceConfig c = HostRig::inst(1, "old", kCommAccessMonitor);
+    c.strPlugin = QStringLiteral("fake_minor1");
+    cfg.vecInstances << c;
+    rig.pHost->setConfig(cfg);
+    rig.pHost->startEnabled();
+    REQUIRE(rig.info(1).eState == CommInstanceState::Running);
+    quartz::vision::ExposeItem it;   // 20261020 ZJH 一项结果开放
+    it.eKind = quartz::vision::ExposeKind::Result;
+    it.strStation = QStringLiteral("甲");
+    it.strNode = QStringLiteral("测");
+    it.strRef = QStringLiteral("w");
+    it.strName = QStringLiteral("w");
+    it.eType = quartz::vision::ExposeType::DInt;
+    rig.hub.setLayout({it});   // 20261020 ZJH 清单换了：宿主照发 11 号（插件按约定跳过不认识的）
+    REQUIRE(pumpUntil([&] { return FakeComm::textOf(fnEvents, "old").startsWith("11\t") || FakeComm::textOf(fnEvents, "old").contains("\n11\t"); }, 3000));
+    CHECK_FALSE(FakeComm::textOf(fnSnaps, "old").contains("11\t"));   // 20261020 ZJH 1.1 的插件不查清单
+    CHECK(rig.info(1).eState == CommInstanceState::Running);         // 20261020 ZJH 照常跑着
+}
+
 TEST_CASE("Q15a-T3 comm host: every running instance gets state, ready, job, result and error events; queries return snapshots that are current when an event arrives") {
     HostRig rig;
     FakeComm& fc = FakeComm::get();

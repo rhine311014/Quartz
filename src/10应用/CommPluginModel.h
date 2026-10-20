@@ -197,6 +197,8 @@ struct CommRecipeEntry {
 };
 // 20261020 ZJH [{recipeNo, name, prepared}]
 QByteArray commRecipesJson(const QVector<CommRecipeEntry>& vec);
+// 20261020 ZJH Q15g-P1（设计 2026-10-20-quartz-q15g-opcua-design R1）：结果区清单 → [{name, type, slot}]（getLayout 的载荷；type 同结果 values 的写法）
+QByteArray commLayoutJson(const QVector<vision::ExposeItem>& vecLayout);
 
 // ---------------------------------------------------------------------------
 // 每实例的事件队列（设计 R4，取舍 T1-c）

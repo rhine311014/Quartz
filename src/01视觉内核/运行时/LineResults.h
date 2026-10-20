@@ -100,6 +100,11 @@ public:
     QVector<ExposeItem> layout() const;                     // 20261015 ZJH 此刻的结果区清单
     // 20261015 ZJH Q13d-T6：清单换了之后调（锁外、在调 setLayout 的线程上；产线控制服务据此核预留够不够）。空 = 不调
     void setLayoutListener(std::function<void()> fn);
+    // 20261020 ZJH Q15g-P1（设计 2026-10-20-quartz-q15g-opcua-design R1）：再挂一个清单监听（与上面那个并存；通讯宿主用），返回令牌；
+    // 摘用 removeLayoutListener。调用时机同上（锁外、调 setLayout 的线程上）：监听里不得阻塞，可以回头调 layout()
+    int  addLayoutListener(std::function<void()> fn);
+    void removeLayoutListener(int nToken);
+    int  layoutListenerCount() const;   // 20261020 ZJH Q15g 评审 A-I6：挂着几个（不含 setLayoutListener 那个）
     void addInbox(const std::shared_ptr<LineResultInbox>& pInbox);   // 20261015 ZJH 加一个收件人（弱持有；同一个加两次只记一次）
     void setSingleDone(SingleDoneFn fn);                    // 20261015 ZJH 单次运行的完成回调
 
@@ -144,6 +149,8 @@ private:
     std::vector<std::weak_ptr<LineResultInbox>> m_vecInboxes;   // 20261015 ZJH 收件人（弱持有）
     SingleDoneFn               m_fnSingleDone;             // 20261015 ZJH 单次完成回调
     std::function<void()>      m_fnLayoutListener;         // 20261015 ZJH Q13d-T6：清单换了的监听
+    std::vector<std::pair<int, std::function<void()>>> m_vecLayoutListeners;   // 20261020 ZJH Q15g-P1：其余监听（令牌, 回调）
+    int                        m_nNextLayoutToken = 1;     // 20261020 ZJH Q15g-P1：下一个令牌
     JobKind                    m_eKind = JobKind::None;    // 20261015 ZJH 当前作业种类
     quint32                    m_nJobId = 0;               // 20261015 ZJH 当前作业号
     qint32                     m_nRecipeNo = 0;            // 20261015 ZJH 当前作业的配方号

@@ -431,11 +431,12 @@ TEST_CASE("Q15d review mqtt plugin: actions that are not UTF-8 or have mistyped 
     CHECK_FALSE(kit::isValidUtf8("\xED\xA0\x80"));      // 20261020 ZJH 代理区
     CHECK_FALSE(kit::isValidUtf8("\xE4\xB8"));          // 20261020 ZJH 截断
     CHECK_FALSE(kit::isValidUtf8("\xF4\x90\x80\x80"));  // 20261020 ZJH 超过 U+10FFFF
-    // 20261020 ZJH 事件名：新加的 RecipesChanged 认得（评审 A-M11 / B-I4）；没有的类型 Unknown
+    // 20261020 ZJH 事件名：新加的 RecipesChanged / LayoutChanged 认得（评审 A-M11 / B-I4；Q15g 评审 B-I6）；没有的类型 Unknown
     CHECK(std::string(kit::eventName(QUARTZ_COMM_EVENT_RECIPES_CHANGED)) == "RecipesChanged");
-    for (int n = QUARTZ_COMM_EVENT_STATE_CHANGED; n <= QUARTZ_COMM_EVENT_RECIPES_CHANGED; ++n) {
+    CHECK(std::string(kit::eventName(QUARTZ_COMM_EVENT_LAYOUT_CHANGED)) == "LayoutChanged");
+    for (int n = QUARTZ_COMM_EVENT_STATE_CHANGED; n <= QUARTZ_COMM_EVENT_LAYOUT_CHANGED; ++n) {
         INFO(n);
         CHECK(std::string(kit::eventName(n)) != "Unknown");
     }
-    CHECK(std::string(kit::eventName(QUARTZ_COMM_EVENT_RECIPES_CHANGED + 1)) == "Unknown");
+    CHECK(std::string(kit::eventName(QUARTZ_COMM_EVENT_LAYOUT_CHANGED + 1)) == "Unknown");
 }

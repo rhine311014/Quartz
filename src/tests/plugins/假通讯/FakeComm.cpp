@@ -3,6 +3,7 @@
 // 每个实例起一条线程：循环 waitEvent，把收到的事件按「类型\tJSON\n」记下；收到 Shutdown 就退出。收到 Error / 配方 / 作业开始时顺手查一次
 // 状态与配方表记下（核「事件晚于快照」）。用例经额外导出的几个函数（按实例名）发动作、取事件、查快照、写日志、暂停读、上膛崩溃、看计数——
 // 都是宿主表的「任何线程都能调」那一类，直接在用例线程上调。
+// 20261020 ZJH Q15g 评审 A-I6：收到 LayoutChanged 也当场查一次（状态 + 结果区清单，按 1.2 及以上编的才查：1.1 的插件不知道 getLayout）。
 // 编译开关：QUARTZ_FAKE_COMM_VERSION（ABI 版本变体）、QUARTZ_FAKE_COMM_NAME（插件名）、QUARTZ_FAKE_COMM_CRASH（start 里空指针写）、
 // QUARTZ_FAKE_COMM_SHORT（函数表报得比 1.0 还短）、QUARTZ_FAKE_COMM_NONAME（name 返回空串）、
 // QUARTZ_FAKE_COMM_UI（20261020 ZJH Q15b：通讯页用例用的参数齐全变体——类别、实数、密码、枚举、后缀、提示；校验按参数出 warning / 单项 error / 压灰）
@@ -74,7 +75,10 @@ std::string fieldOf(const std::string& strJson, const char* szKey) {
 std::string queryOf(const QuartzCommHostApi* a, int nWhat) {
     std::string buf(64, '\0');   // 20261020 ZJH 故意从小缓冲起，走一遍「不够再开」
     for (int i = 0; i < 8; ++i) {
-        const int nNeed = nWhat == 0 ? a->getStatus(a->pCtx, &buf[0], static_cast<int>(buf.size())) : a->getRecipes(a->pCtx, &buf[0], static_cast<int>(buf.size()));
+        int nNeed = 0;   // 20261020 ZJH 要多大（0 状态、1 配方、4 结果区清单）
+        if (nWhat == 0) nNeed = a->getStatus(a->pCtx, &buf[0], static_cast<int>(buf.size()));
+        else if (nWhat == 1) nNeed = a->getRecipes(a->pCtx, &buf[0], static_cast<int>(buf.size()));
+        else nNeed = a->getLayout(a->pCtx, &buf[0], static_cast<int>(buf.size()));   // 20261020 ZJH Q15g（ABI 1.2）
         if (nNeed <= static_cast<int>(buf.size())) return std::string(buf.c_str());
         buf.assign(static_cast<size_t>(nNeed), '\0');
     }
@@ -97,6 +101,10 @@ void loop(FakeInst* p) {
             nType == QUARTZ_COMM_EVENT_JOB_STARTED) {
             strSnap = std::to_string(nType) + "\t" + queryOf(p->pApi, 0) + "\t" + queryOf(p->pApi, 1) + "\n";
         }
+#if QUARTZ_FAKE_COMM_VERSION >= ((1u << 16) | 2u)
+        // 20261020 ZJH Q15g 评审 A-I6：清单换了——在插件线程上收到事件的这一刻查，核「先换快照再发事件」（第三段是清单）
+        if (nType == QUARTZ_COMM_EVENT_LAYOUT_CHANGED) strSnap = std::to_string(nType) + "\t" + queryOf(p->pApi, 0) + "\t" + queryOf(p->pApi, 4) + "\n";
+#endif
         {
             std::lock_guard<std::mutex> lk(p->mtx);
             p->strEvents += std::to_string(nType) + "\t" + strJson + "\n";
@@ -322,7 +330,7 @@ QUARTZ_COMM_EXPORT int fakeCommSnaps(const char* szName, char* pOut, int nOutByt
     return quartzCommPutStr(pOut, nOutBytes, p->strSnaps.c_str());
 }
 
-// 20261020 ZJH 只给用例：按实例名查（0 状态、1 配方、2 按号取结果、3 最近 N 条）；没有这个实例返回 -1
+// 20261020 ZJH 只给用例：按实例名查（0 状态、1 配方、2 按号取结果、3 最近 N 条、4 结果区清单〔Q15g，ABI 1.2〕）；没有这个实例返回 -1
 QUARTZ_COMM_EXPORT int fakeCommQuery(const char* szName, int nWhat, unsigned int nArg, char* pOut, int nOutBytes) {
     std::lock_guard<std::mutex> lk(g_mtx);
     FakeInst* p = findLive(szName);
@@ -331,6 +339,7 @@ QUARTZ_COMM_EXPORT int fakeCommQuery(const char* szName, int nWhat, unsigned int
     if (nWhat == 0) return a->getStatus(a->pCtx, pOut, nOutBytes);
     if (nWhat == 1) return a->getRecipes(a->pCtx, pOut, nOutBytes);
     if (nWhat == 2) return a->getResult(a->pCtx, nArg, pOut, nOutBytes);
+    if (nWhat == 4) return a->getLayout(a->pCtx, pOut, nOutBytes);   // 20261020 ZJH Q15g-P1
     return a->getResults(a->pCtx, static_cast<int>(nArg), pOut, nOutBytes);
 }
 
