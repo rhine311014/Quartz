@@ -81,8 +81,11 @@ target_compile_definitions(quartz_comm_fake_noname PRIVATE QUARTZ_FAKE_COMM_NONA
 quartz_add_camera_plugin(quartz_comm_fake_noexport SOURCES 假通讯/NoExport.cpp OUTPUT_DIR ${QZ_TESTROOT_COMM})
 quartz_add_camera_plugin(quartz_comm_fake_nostop SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
 target_compile_definitions(quartz_comm_fake_nostop PRIVATE QUARTZ_FAKE_COMM_NOSTOP=1 QUARTZ_FAKE_COMM_NAME="fake_nostop")
+# 20261020 ZJH Q15b：通讯页用例用的参数齐全变体（插件名 fakeui）
+quartz_add_camera_plugin(quartz_comm_fakeui SOURCES 假通讯/FakeComm.cpp INCLUDES ${QZ_COMM_ABI_DIR} OUTPUT_DIR ${QZ_TESTROOT_COMM})
+target_compile_definitions(quartz_comm_fakeui PRIVATE QUARTZ_FAKE_COMM_UI=1 QUARTZ_FAKE_COMM_NAME="fakeui")
 add_dependencies(quartz_tests quartz_comm_fake quartz_comm_fake_dup quartz_comm_fake_major2 quartz_comm_fake_minor9 quartz_comm_fakecrash
-                              quartz_comm_fake_short quartz_comm_fake_noname quartz_comm_fake_noexport quartz_comm_fake_nostop)
+                              quartz_comm_fake_short quartz_comm_fake_noname quartz_comm_fake_noexport quartz_comm_fake_nostop quartz_comm_fakeui)
 if(TARGET quartz_cam_hik)
     add_dependencies(quartz_tests quartz_cam_hik)
 endif()

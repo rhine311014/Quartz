@@ -589,8 +589,11 @@ bool CommPluginHost::loadConfig(const QString& strPath, QString* pErr) {
     CommPluginsConfig cfg;   // 20261020 ZJH 读出来的
     m_strConfigPath = strPath;   // 20261020 ZJH 写回用（读坏了也记下：存盘前先备份它）
     // 20261020 ZJH 读不了：实例表不变；标记读坏过（Q15a 评审 B-M6：之后存盘不直接盖掉现场还能修的文件）
-    if (!loadCommPluginsConfig(strPath, &cfg, pErr)) {
+    QString strErr;   // 20261020 ZJH 读坏的原因（也交给调用方）
+    if (!loadCommPluginsConfig(strPath, &cfg, &strErr)) {
         m_bConfigBroken = true;
+        m_strConfigError = strErr;   // 20261020 ZJH Q15b 评审 B-I4：界面要说
+        if (pErr) *pErr = strErr;
         return false;
     }
     m_bConfigBroken = false;     // 20261020 ZJH 读成了
@@ -757,6 +760,15 @@ bool CommPluginHost::removeInstance(int nId, QString* pErr) {
     QZ_LOGI(kLogTag, QStringLiteral("实例「%1」已删除").arg(strName));   // i18n: skip
     updateRemoteBit();   // 20261020 ZJH 受控位跟着
     notifyChanged();     // 20261020 ZJH 界面刷新
+    return true;
+}
+
+bool CommPluginHost::setInstanceEnabled(int nId, bool bOn) {
+    Instance* pInst = findInstance(nId);   // 20261020 ZJH 要改的
+    if (!pInst) return false;              // 20261020 ZJH 没有
+    if (pInst->cfg.bEnabled == bOn) return true;   // 20261020 ZJH 没变
+    pInst->cfg.bEnabled = bOn;             // 20261020 ZJH 只改这一项（运行中的不重起）
+    notifyChanged();                       // 20261020 ZJH 界面刷新
     return true;
 }
 

@@ -185,6 +185,9 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - **配置 JSON**：`{"id", "name", "access", "logLevel", "params": {…}}`，`params` 已按 `paramSpecs()` 收拾过（只留声明过的键、缺的补缺省、类型不符取缺省、越界钳）。
 - **参数声明** `paramSpecs()`：`[{key, title, category, type: int|real|bool|text|password|enum, default, min, max, step, items: [{value, title}], suffix, hint}]`——宿主按它收拾配置、界面按它生成配置页；
   `validate(配置, 输出, 字节)` 写 `{messages: [{level, text}], fields: {key: level}, disabled: [key]}`（有 error 的配置不让启动）。
+  设备窗口「通讯」页（Q15b）怎么用这两样：类别空的归「常规」，分组按类别第一次出现的次序；实数框的小数位按 `step`（0.5 → 1 位，没写 `step` 是 3 位），`suffix` 前面自动补一个空格；`password` 用不回显的框，审计里写 `****`。
+  界面上**每改一项就调一次 `validate`**（停着、运行中都调，所以它要快、不连对端）：`fields` 的级别给那一项着色（error 红、warning 琥珀），`disabled` 的项压灰，`messages` 进右栏底部的消息条；
+  有 error 的改动不存盘、不重起，实例照旧跑；没有 error 的：停着的停手 0.3 s 存盘，运行中的停手 1.5 s 按新参数停了再起（断开重连一次）。
 - **事件**：插件线程循环调宿主表的 `waitEvent(ctx, 超时, &类型)`（只许一条线程调，返回的指针有效到下一次）。类型 `QUARTZ_COMM_EVENT_*`：
   `STATE_CHANGED {from, to, stateCode, busy, takenOver}`（状态名照 MERLIC：`Preoperational / Initialized / Ready / SingleExecution / ContinuousExecution / Error / Halted`；状态码变了也发：接管 / 交还时 from = to、状态码 264 进出）、
   `READY {jobId}`（每次进就绪都发；jobId = 刚结束的作业，开机 / 复位 / 准备配方之后 = 0）、`RECIPE_PREPARED / RECIPE_UNPREPARED {recipeNo}`、

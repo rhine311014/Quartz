@@ -346,6 +346,8 @@ add_executable(quartz_tests
     TestAsmPluginMotion.cpp   # 20261014 ZJH Q11b-T3：运动插件实轴驱动（进程内可编排的假函数表）
     TestAsmPluginAssembly.cpp # 20261014 ZJH Q11b-T3：运动插件的组合根（假插件 DLL 端到端、点名、跨工位轴独占）
     TestDeviceMotionHooks.cpp # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（快照、点动经借用、忙时拒并点名、超时 / 故障中止、停止中止动作、复位、审计）
+    TestCommPage.cpp          # 20261020 ZJH Q15b-P1：通讯页的纯模型（状态、访问等级、分组、编辑器值、消息条、能不能、改动摘要打码、内置条目）
+    TestDeviceCommHooks.cpp   # 20261020 ZJH Q15b-P1：通讯页的钩子（真宿主 + 假通讯插件：添加取缺省并存盘、改参数、启停与开机启动、删除、审计打码）
     TestLatencyProbe.cpp      # 20261014 ZJH Q12a-T1：延迟探针（开关、按键打点、清零、换表、并发；经真链路每一段都打上且先后不减）
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
@@ -535,6 +537,7 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceMotionHooks.cpp   # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（TestDeviceMotionHooks、界面场景 devicemotion 接真装配器测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/DeviceCommHooks.cpp     # 20261020 ZJH Q15b-P1：设备窗口通讯页的钩子（TestDeviceCommHooks、界面场景 devicecomm 接真宿主测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）

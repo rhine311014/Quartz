@@ -488,6 +488,11 @@ TEST_CASE("source rule Q15a: main starts the communication plugins before boot, 
     REQUIRE(nIoStop >= 0);
     CHECK(nShutdown < nCommStop);
     CHECK(nCommStop < nIoStop);
+    // 20261020 ZJH Q15b：设备窗口的通讯页接上钩子与两条推送，内置条目与运行画面同一份
+    CHECK(strSrc.contains(QStringLiteral("installCommHooks(&devHooks.comm, &commHost, fnLineInfo")));
+    CHECK(strSrc.contains(QStringLiteral("CommPluginHost::instancesChanged, &deviceWin")));
+    CHECK(strSrc.contains(QStringLiteral("CommPluginHost::instanceLogChanged, &deviceWin")));
+    CHECK(strSrc.contains(QStringLiteral("window.setLineControlInfoFn(fnLineInfo)")));
 }
 
 // 20261018 ZJH Q13f-T3（设计 R3 / R4）：组合根的从机接线没有用例跑得到，靠源码核——开机之前置受主机控制（开机不自动运行、等主机发启动）、

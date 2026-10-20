@@ -32,6 +32,9 @@ enum class Capability {
     // 20261015 ZJH Q13a-T5：接管产线（写入权限，设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §5）——
     // 产线受 PLC 控制时把控制权临时拿回本机界面。同样追加在末尾（理由见上）。照 MERLIC 建议只给选定用户组：工程师、管理员有，操作员没有
     TakeOverLine,     // 20261015 ZJH 接管产线
+    // 20261020 ZJH Q15b（取舍 B-e）：通讯设置——设备窗口「通讯」页里增删通讯插件实例、改参数、启停。同样追加在末尾（理由见上）。
+    // 不复用 EditDevice：通讯配置改错了外部系统收不到结果、或者能远程启停产线，影响面与相机参数不同
+    EditComm,         // 20261020 ZJH 通讯设置
 };
 
 QString capabilityName(Capability cap);                 // 中文名（登录框里"需要「XX」权限"）

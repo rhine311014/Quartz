@@ -4,12 +4,14 @@
 // 状态与配方表记下（核「事件晚于快照」）。用例经额外导出的几个函数（按实例名）发动作、取事件、查快照、写日志、暂停读、上膛崩溃、看计数——
 // 都是宿主表的「任何线程都能调」那一类，直接在用例线程上调。
 // 编译开关：QUARTZ_FAKE_COMM_VERSION（ABI 版本变体）、QUARTZ_FAKE_COMM_NAME（插件名）、QUARTZ_FAKE_COMM_CRASH（start 里空指针写）、
-// QUARTZ_FAKE_COMM_SHORT（函数表报得比 1.0 还短）、QUARTZ_FAKE_COMM_NONAME（name 返回空串）
+// QUARTZ_FAKE_COMM_SHORT（函数表报得比 1.0 还短）、QUARTZ_FAKE_COMM_NONAME（name 返回空串）、
+// QUARTZ_FAKE_COMM_UI（20261020 ZJH Q15b：通讯页用例用的参数齐全变体——类别、实数、密码、枚举、后缀、提示；校验按参数出 warning / 单项 error / 压灰）
 #include "CommAbi.h"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -134,15 +136,50 @@ unsigned int fakeCaps() {
 // bigValidate（0 正常、1 校验输出超过宿主的初始缓冲、2 报一个过大的字节数）、port（整数 1–100）
 const char* fakeSpecs() {
     maybeCrash(kSpecs);
+#ifdef QUARTZ_FAKE_COMM_UI
+    // 20261020 ZJH Q15b 界面变体：三个类别 + 一项没类别（归「常规」）；照 MERLIC MQTT 的样子
+    return R"([{"key":"host","title":"Hostname","category":"Connection","type":"text","default":"localhost","hint":"broker address"},)"
+           R"({"key":"port","title":"Port","category":"Connection","type":"int","default":1883,"min":1,"max":65535},)"
+           R"({"key":"auth","title":"Authenticate","category":"Authentication","type":"bool","default":false},)"
+           R"({"key":"user","title":"Username","category":"Authentication","type":"text","default":""},)"
+           R"({"key":"password","title":"Password","category":"Authentication","type":"password","default":""},)"
+           R"({"key":"qos","title":"QoS","category":"QoS","type":"enum","default":1,"items":[{"value":0,"title":"at most once"},{"value":1,"title":"at least once"},{"value":2,"title":"exactly once"}]},)"
+           R"({"key":"rate","title":"Rate","type":"real","default":0.5,"min":0,"max":10,"step":0.5,"suffix":"Hz"}])";
+#else
     return R"([{"key":"greeting","type":"text","default":"hi"},{"key":"failStart","type":"bool","default":false},{"key":"ignoreShutdown","type":"bool","default":false},)"
            R"({"key":"badValidate","type":"bool","default":false},{"key":"badField","type":"bool","default":false},)"
            R"({"key":"bigValidate","type":"int","default":0,"min":0,"max":2},{"key":"port","type":"int","default":10,"min":1,"max":100}])";
+#endif
 }
 
 // 20261020 ZJH 校验：按参数报整体 error / 单项 error / 很长的 error / 过大，别的时候一条 info
 int fakeValidate(const char* szConfig, char* pOut, int nOutBytes) {
     maybeCrash(kValidate);
     const std::string s = szConfig ? szConfig : "";
+#ifdef QUARTZ_FAKE_COMM_UI
+    // 20261020 ZJH Q15b 界面变体：不认证 → 用户名 / 密码压灰；认证但用户名空 → 单项 error + 整体 error；端口 < 1024 → 单项 warning + 整体 warning
+    {
+        const bool bAuth = s.find("\"auth\":true") != std::string::npos;
+        const bool bUserEmpty = s.find("\"user\":\"\"") != std::string::npos;
+        int nPort = 1883;
+        const size_t nPos = s.find("\"port\":");
+        if (nPos != std::string::npos) nPort = std::atoi(s.c_str() + nPos + 7);
+        std::string strMsgs, strFields;
+        if (bAuth && bUserEmpty) {
+            strMsgs += R"({"level":"error","text":"username required"})";
+            strFields += R"("user":"error")";
+        }
+        if (nPort < 1024) {
+            if (!strMsgs.empty()) strMsgs += ",";
+            strMsgs += R"({"level":"warning","text":"privileged port"})";
+            if (!strFields.empty()) strFields += ",";
+            strFields += R"("port":"warning")";
+        }
+        static thread_local std::string s_strOut;
+        s_strOut = "{\"messages\":[" + strMsgs + "],\"fields\":{" + strFields + "},\"disabled\":" + (bAuth ? "[]" : R"(["user","password"])") + "}";
+        return quartzCommPutStr(pOut, nOutBytes, s_strOut.c_str());
+    }
+#else
     if (s.find("\"bigValidate\":2") != std::string::npos) return 3 << 20;   // 20261020 ZJH 报 3 MB：宿主该当错
     if (s.find("\"bigValidate\":1") != std::string::npos) {
         static const std::string s_strBig = R"({"messages":[{"level":"error","text":"big )" + std::string(10000, 'x') + R"("}]})";   // 20261020 ZJH 超过 8 KB
@@ -152,6 +189,7 @@ int fakeValidate(const char* szConfig, char* pOut, int nOutBytes) {
     const char* szRes = s.find("\"badValidate\":true") != std::string::npos ? R"({"messages":[{"level":"error","text":"bad config"}],"fields":{"badValidate":"error"}})"
                                                                             : R"({"messages":[{"level":"info","text":"looks fine"}]})";
     return quartzCommPutStr(pOut, nOutBytes, szRes);
+#endif
 }
 
 void* fakeCreate() {

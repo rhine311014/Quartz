@@ -38,6 +38,16 @@ TEST_CASE("Capability: take over the line (Q13a-T5)") {
     CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditAlign) + 1);   // 20261015 ZJH 追加在末尾
 }
 
+// 20261020 ZJH Q15b 通讯设置（取舍 B-e）：工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾
+TEST_CASE("Capability: communication settings (Q15b)") {
+    CHECK_FALSE(roleHas(Role::Operator, Capability::EditComm));                      // 20261020 ZJH 操作员不能改通讯插件实例
+    CHECK(roleHas(Role::Engineer, Capability::EditComm));                            // 20261020 ZJH 工程师能
+    CHECK(roleHas(Role::Admin, Capability::EditComm));                               // 20261020 ZJH 管理员能
+    CHECK(capabilityName(Capability::EditComm) == QStringLiteral("通讯设置"));        // 20261020 ZJH 中文名（登录框提示用）
+    CHECK(allCapabilities().contains(Capability::EditComm));                         // 20261020 ZJH 进全量清单
+    CHECK(static_cast<int>(Capability::EditComm) == static_cast<int>(Capability::TakeOverLine) + 1);   // 20261020 ZJH 追加在末尾
+}
+
 namespace {
 // 20260929 ZJH 规范审查 P0-1 用例的两个小工具：原样写 / 原样读一个文件（模拟断电截断、磁盘坏块、手工改坏）
 void writeRaw(const QString& strPath, const QByteArray& baBytes) {

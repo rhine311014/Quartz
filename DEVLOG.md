@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 10:18 - Q15b 设备窗口「通讯」页
+- **修改文件**: 新增 `src/09界面/设备页/{CommUiTypes.h,CommPageModel.{h,cpp},CommPage.{h,cpp}}`、`src/10应用/DeviceCommHooks.{h,cpp}`、`src/tests/{TestCommPage,TestDeviceCommHooks}.cpp`、`docs/superpowers/{specs/2026-10-20-quartz-q15b-comm-page-design.md,specs/2026-10-20-quartz-q15b-rulings.md,plans/2026-10-20-q15b-comm-page.md}`；修改 `src/08权限/Capability.{h,cpp}`、`src/09界面/设备页/DeviceWindow.{h,cpp}`、`src/09界面/主题/Theme.cpp`、`src/10应用/{CommPluginHost.{h,cpp},main.cpp}`、`src/tests/{TestAsmUi,TestCommPluginHost,TestPermissions,TestSourceRules,TestTheme,TestI18n}.cpp`、`src/tests/plugins/{CMakeLists.txt,假通讯/FakeComm.cpp}`、各 CMakeLists、`resources/i18n/quartz_en.ts`、`docs/SDK-插件.md`、`docs/superpowers/specs/2026-10-20-quartz-q15-comm-plugins-overview.md`、`CONTEXT.md`、`README.md`、`src/09界面/README.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15b P1–P3 + 两份评审修正。设备窗口第六页「通讯」：左栏内置条目 + 插件实例表 + 添加菜单；右栏插件参数（访问等级只列插件支持的、含控制常驻提示、状态带计数）与按类别折叠的用户参数（按声明出编辑器、单项着色、压灰），底部固定消息条 / 提示 / 启停删 / 实例日志。改了就生效（停着 0.3 s、运行中 1.5 s 按新参数重起；有错不生效且之前在等的先生效；改回原样不生效；切页 / 关窗 / 换选中先交）。钩子按宿主实际改没改存盘与审计（密码打码、没声明的键只写已改）；宿主加 setInstanceEnabled / configProblem；能力「通讯设置」。变异 92 处：88 红、4 等价。收尾闸门：干净重建 0 警告、全量两遍 4132/4132、i18n 漏包 0 未译 0、节点健康 PASS。
+- **关联功能**: Q15 通讯插件第二段（设计 R1–R12，取舍 B-a…B-x）
+
 ### 05:57 - Q15a 通讯插件底座
 - **修改文件**: 新增 `src/12通讯插件/{CommAbi.h,README.md}`、`src/10应用/{CommPluginModel,CommPluginHost}.{h,cpp}`、`src/tests/{TestCommPluginModel,TestCommPluginHost}.cpp`、`src/tests/plugins/假通讯/{FakeComm,NoExport}.cpp`、ADR 0039、`docs/superpowers/{specs,plans}/2026-10-20-*q15*`；修改 `src/01视觉内核/运行时/{LineTypes,LineRuntime,LineResults}.{h,cpp}`, `src/10应用/{LineControlService,main}.cpp`, `src/00工程底座/Paths.{h,cpp}`, `src/10应用/CMakeLists.txt`, `src/tests/CMakeLists.txt`, `src/tests/plugins/CMakeLists.txt`, 用例 `TestLineRuntime` / `TestLineResults` / `TestLineControlService` / `TestSourceRules`, `resources/i18n/quartz_en.ts`, `CONTEXT.md`, `README.md`, `docs/SDK-插件.md`, `HANDOFF.md`
 - **修改类型**: 新增 / 修改

@@ -1,4 +1,5 @@
 #include "DeviceWindow.h"
+#include "CommPage.h"   // 20261020 ZJH Q15b-P2 通讯页
 #include "AppSettings.h"      // 预览视图引擎按系统设置（与运行画面的工位格同一口径）
 #include "ButtonTone.h"
 #include "CameraSpec.h"       // vision::isStructuralFeature
@@ -190,6 +191,8 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     m_pMotionPage = buildMotionPage();                        // 20261014 ZJH Q11b-T5
     m_pTabs->addTab(m_pMotionPage, tr("运动"));
     m_pTabs->addTab(buildAcqPage(), tr("采集序列"));         // 20261014 ZJH Q10c-T4
+    m_pCommPage = new CommPage(m_hooks.comm, this);           // 20261020 ZJH Q15b-P2：通讯插件实例（钩子是组合根的 installCommHooks 装的）
+    m_pTabs->addTab(m_pCommPage, tr("通讯"));
     pLayout->addWidget(m_pTabs);
     // 20260929 ZJH 预览帧：桥在相机线程上投递，这里排队到界面线程取（桥是单消费者：本窗口独占一个，不与运行画面共用）
     if (m_pBridge) connect(m_pBridge, &PreviewBridge::framePosted, this, &DeviceWindow::onPreviewFrame, Qt::QueuedConnection);
@@ -223,6 +226,7 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
         else m_pIoTimer->stop();
         if (m_pTabs->currentWidget() == m_pMotionPage) { onMotionSelected(); m_pMotionTimer->start(); }   // 20261014 ZJH Q11b-T5
         else m_pMotionTimer->stop();
+        m_pCommPage->setActive(m_pTabs->currentWidget() == m_pCommPage);   // 20261020 ZJH Q15b：切进来刷、切走先交改动
     });
 }
 
@@ -235,6 +239,7 @@ void DeviceWindow::open() {
     activateWindow();
     if (m_pTabs->currentWidget() == m_pIoPage) m_pIoTimer->start();   // 20260929 ZJH M9 C6d：上次关窗时停在 IO 页
     if (m_pTabs->currentWidget() == m_pMotionPage) m_pMotionTimer->start();   // 20261014 ZJH Q11b-T5：上次关窗时停在运动页
+    if (m_pTabs->currentWidget() == m_pCommPage) m_pCommPage->setActive(true);   // 20261020 ZJH Q15b：上次关窗时停在通讯页
 }
 
 void DeviceWindow::refresh() {
@@ -249,6 +254,21 @@ void DeviceWindow::refresh() {
     refreshIoList();   // 20260929 ZJH M9 C6d
     refreshMotionList();   // 20261014 ZJH Q11b-T5
     refreshAcqList();  // 20261014 ZJH Q10c-T4
+    // 20261020 ZJH Q15b 评审 A-M2：通讯页不在这里刷——它在切进来（setActive）、宿主推送（onInstancesChanged）时自己刷；
+    // 这里刷会交掉防抖中的改动、重建右栏（别处的操作调 refresh 会打断正在通讯页上编辑的人）
+}
+
+void DeviceWindow::commInstancesChanged() {
+    m_pCommPage->onInstancesChanged();   // 20261020 ZJH Q15b：宿主说实例变了
+}
+
+void DeviceWindow::commLogChanged(int nId) {
+    m_pCommPage->onLogChanged(nId);   // 20261020 ZJH Q15b：宿主说某实例日志多了
+}
+
+bool DeviceWindow::showCommPageForTest() {
+    m_pTabs->setCurrentWidget(m_pCommPage);   // 20261020 ZJH 与点页签同一条路（currentChanged 里刷、起计数）
+    return m_pTabs->currentWidget() == m_pCommPage;
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
@@ -258,6 +278,7 @@ void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
     if (m_pStationTimer && m_pStationTimer->isActive()) { m_pStationTimer->stop(); onApplyStations(); }
     stopPreviewIfAny();   // 20260929 ZJH 别把相机丢在预览里：那台相机的检测会一直停着
     m_pIoTimer->stop();   // 20260929 ZJH M9 C6d：关窗不再回读 IO
+    m_pCommPage->setActive(false);   // 20261020 ZJH Q15b：关窗先交通讯页防抖中的改动、停计数
     QWidget::closeEvent(pEvent);
 }
 

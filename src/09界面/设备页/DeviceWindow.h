@@ -8,8 +8,11 @@
 //   · IO（M9 C6d）：方案里的 IO 设备；右栏看各路输入、点按钮开关输出、调光源亮度（手动写入由组合根记审计）。IO 页可见时每 300 ms 回读一次。
 //   · 运动（Q11b-T5）：方案里的运动设备；右栏看连接、状态位、各轴位置，按步长点动、停止全部轴、复位故障（点动经装配工位的触发中枢借用，
 //     点动 / 停止 / 复位由组合根记审计；停止不要权限）。运动页可见时每 300 ms 回读一次。
+//   · 通讯（Q15b）：通讯插件实例（CommPage：增删、改参数、启停、看日志）与两条内置条目的状态；走组合根给的 CommHooks（10应用/DeviceCommHooks），
+//     要「通讯设置」权限（EditComm）。页可见时每 1 s 刷一次计数。
 // 形态同节点设置窗口：非模态顶层窗口、关窗只隐藏（组合根栈上单例）。**不认识装配层**——参数描述、在线改参、预览、重建、枚举、相机状态
 // 都走组合根给的钩子（main.cpp 接），本类只读写方案（Solution 的写回接口自己置脏、记审计）。改参要「设备设置」权限（EditDevice），提交时再查一次
+#include "CommUiTypes.h"   // 20261020 ZJH Q15b：通讯页的界面侧类型与钩子
 #include "DeviceFeatureModel.h"
 #include "StationBindingModel.h"
 
@@ -33,6 +36,7 @@ class QTimer;
 
 namespace quartz::ui {
 
+class CommPage;   // 20261020 ZJH Q15b-P2 通讯页
 class ImageViewPort;
 class PreviewBridge;
 
@@ -101,6 +105,8 @@ struct DeviceHooks {
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionHalt;
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionRelease;
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionReset;
+    // 20261020 ZJH Q15b-P1：「通讯」页的钩子（组合根的 installCommHooks 装；各成员为空 = 对应功能做不了）
+    CommHooks comm;
 };
 
 class DeviceWindow : public QWidget {
@@ -111,6 +117,11 @@ public:
 
     void open();      // 两页都按方案现况刷新，显示并置前
     void refresh();   // 只刷新不弹窗（换型之后窗口开着时用）
+    // 20261020 ZJH Q15b-P2：通讯插件宿主的两条推送（09 收不到 10 的信号类型，组合根 connect 过来）——实例变了 / 某实例日志多了
+    void commInstancesChanged();
+    void commLogChanged(int nId);
+    CommPage* commPageForTest() const { return m_pCommPage; }   // 20261020 ZJH 只给用例：通讯页本身
+    bool showCommPageForTest();                                 // 20261020 ZJH 只给用例：切到通讯页（与点页签同一条路）
 
 signals:
     void solutionEdited();   // 方案被改了（已置脏）：组合根据此让别的窗口跟着刷新
@@ -265,6 +276,7 @@ private:
     QLabel*                      m_pLblMotion = nullptr;       // 20261014 ZJH 运动页页脚（操作反馈、出错；轮询不覆盖）
     QTimer*                      m_pMotionTimer = nullptr;     // 20261014 ZJH 运动页可见时 300 ms 一次 pollMotion
     QString                      m_strMotionShown;             // 20261014 ZJH 右栏当前按哪台设备建的（空 = 没建）
+    CommPage*                    m_pCommPage = nullptr;        // 20261020 ZJH Q15b-P2 通讯页
 };
 
 }

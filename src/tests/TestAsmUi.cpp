@@ -57,6 +57,9 @@
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
+#include "CommPage.h"            // 20261020 ZJH Q15b-P3 被测：设备窗口「通讯」页
+#include "CommPluginHost.h"      // 20261020 ZJH Q15b-P3 真宿主（假通讯插件）
+#include "DeviceCommHooks.h"     // 20261020 ZJH Q15b-P3 通讯页的真钩子
 #include "MotionDevice.h"        // 20261014 ZJH Q11b-T5 外部走一笔（回读跟上）
 #include "MotionPluginHost.h"    // 20261014 ZJH Q11b-T5 假运动插件
 #include "SimCamera.h"           // 20261014 ZJH Q11b-T5 SimCameraConfig（装配器 build）
@@ -6021,6 +6024,355 @@ int scenarioRecipes() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// =====================================================================================
+// 20261020 ZJH Q15b-P3 设备窗口「通讯」页（设计 docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md R3–R11，取舍 B-a…B-i）：
+// 真宿主 + 假通讯插件（testroot/plugins/comm 的 fakeui 变体）+ 真钩子；配置落在子进程的临时根下
+// =====================================================================================
+namespace {
+
+// 20261020 ZJH 读回临时根下的通讯插件配置（整份；读不成 = 假）
+bool savedCommCfg(quartz::app::CommPluginsConfig* pCfg) {
+    QString strErr;
+    return quartz::app::loadCommPluginsConfig(quartz::app::commPluginsConfigPath(), pCfg, &strErr);
+}
+
+// 20261020 ZJH 读回临时根下编号为 nId 的那个实例
+quartz::app::CommInstanceConfig savedComm(int nId, bool* pFound) {
+    quartz::app::CommPluginsConfig cfg;
+    *pFound = false;
+    if (!savedCommCfg(&cfg)) return quartz::app::CommInstanceConfig{};
+    for (const quartz::app::CommInstanceConfig& c : cfg.vecInstances) {
+        if (c.nId == nId) {
+            *pFound = true;
+            return c;
+        }
+    }
+    return quartz::app::CommInstanceConfig{};
+}
+
+// 20261020 ZJH 通讯页日志框里含 strKey 的行数（宿主推送刷进来的）
+int commLogCount(const CommPage* pPage, const QString& strKey) {
+    int n = 0;
+    for (const QString& s : pPage->logLinesForTest()) {
+        if (s.contains(strKey)) ++n;
+    }
+    return n;
+}
+
+}   // namespace
+
+int scenarioDeviceComm() {
+    auto* pSol = new qv::Solution();   // 20261020 ZJH 故意不释放（窗口引用它）
+    QString strErr;
+    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "comm", "stations": []})").object(), &strErr), "solution loaded", strErr);
+    const QString strCommDir = QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/comm");
+    const QString strCfgPath = quartz::app::commPluginsConfigPath();   // 20261020 ZJH 子进程临时根下
+    // 20261020 ZJH Q15b 评审 B-I4：先放一份读坏的配置——页上要说「下一次存盘前备份成 .bad」，第一次存盘后提示消失
+    QDir().mkpath(QFileInfo(strCfgPath).absolutePath());
+    {
+        QFile f(strCfgPath);
+        if (!f.open(QIODevice::WriteOnly)) return 1;
+        f.write("{ broken");
+    }
+    auto* pHost = new quartz::app::CommPluginHost(nullptr, nullptr);   // 20261020 ZJH 故意不释放（钩子引用它；子进程 _Exit 退出）
+    pHost->loadAll(strCommDir);
+    expect(!pHost->loadConfig(strCfgPath, &strErr), "a broken comm config is reported", strErr);
+    auto* pLineInfo = new LineControlInfo();   // 20261020 ZJH 内置条目的来源（故意不释放）
+    pLineInfo->strSummary = QStringLiteral("Modbus 10.0.0.2:502");
+    pLineInfo->bLinkOk = true;
+    DeviceHooks dh;
+    quartz::app::installCommHooks(&dh.comm, pHost, [pLineInfo] { return *pLineInfo; }, strCommDir);   // 20261020 ZJH 被测钩子
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);
+    QObject::connect(pHost, &quartz::app::CommPluginHost::instancesChanged, pWin, [pWin] { pWin->commInstancesChanged(); });
+    QObject::connect(pHost, &quartz::app::CommPluginHost::instanceLogChanged, pWin, [pWin](int nId) { pWin->commLogChanged(nId); });
+    pWin->open();
+    pump(200);
+    expect(pWin->showCommPageForTest(), "device window has the comm page");
+    CommPage* pPage = pWin->commPageForTest();
+    pump(100);
+    expect(pPage->configNoteForTest().contains(QStringLiteral(".bad")), "broken config note shown", pPage->configNoteForTest());
+    // 20261020 ZJH 内置条目（R11）
+    QStringList rows = pPage->rowsForTest();
+    expect(rows.size() == 2, "two built-in rows", rows.join(QStringLiteral("; ")));
+    expect(rows.value(0) == QStringLiteral("启用 · 连着||产线控制块"), "line control block row", rows.value(0));
+    expect(rows.value(1) == QStringLiteral("没启用||IO 控制线"), "io control line row", rows.value(1));
+    expect(pPage->selectBuiltinForTest(0), "select the line control block");
+    expect(pPage->builtinTextForTest().contains(QStringLiteral("line_control.json")) && pPage->builtinTextForTest().contains(QStringLiteral("Modbus")),
+           "built-in panel shows the summary and the config file", pPage->builtinTextForTest());
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("start")) && !pPage->buttonEnabledForTest(QStringLiteral("remove")), "built-in: no instance buttons");
+    // 20261020 ZJH 添加菜单：加载了的能点，没加载的灰着
+    const QString strMenu = pPage->addMenuForTest().join(QLatin1Char('\n'));
+    expect(strMenu.contains(QStringLiteral("fakeui  (0.9.1)|1")), "add menu lists fakeui", strMenu);
+    expect(strMenu.contains(QStringLiteral("quartz_comm_fake_major2.dll|0")), "add menu greys an unloaded plugin", strMenu);
+    // 20261020 ZJH 添加（R5）：选中、参数按类别分组（照声明次序，没类别的归「常规」）、缺省监视、不认证时用户名 / 密码压灰
+    const int nId = pPage->addInstanceForTest(QStringLiteral("fakeui"));
+    expect(nId == 1, "added a fakeui instance", QString::number(nId));
+    pump(50);
+    expect(QFile::exists(strCfgPath + QStringLiteral(".bad")), "the broken config was backed up on the first save");
+    expect(pPage->configNoteForTest().isEmpty(), "config note gone after the first save", pPage->configNoteForTest());
+    expect(pPage->groupTitlesForTest() == QStringList{QStringLiteral("Connection"), QStringLiteral("Authentication"), QStringLiteral("QoS"), QStringLiteral("常规")},
+           "groups in declared order", pPage->groupTitlesForTest().join(QLatin1Char(',')));
+    expect(pPage->paramRowsForTest().contains(QStringLiteral("Connection|Hostname|host")), "rows carry title and key", pPage->paramRowsForTest().join(QLatin1Char(';')));
+    // 20261020 ZJH 编辑器按类型（评审 B-M12）：实数框小数位跟步长、后缀前补空格；密码框不回显；整数框用声明的范围；枚举显示标题
+    expect(pPage->editorTraitsForTest(QStringLiteral("rate")) == QStringLiteral("real| Hz|1|0.5"), "rate editor: one decimal, spaced suffix", pPage->editorTraitsForTest(QStringLiteral("rate")));
+    expect(pPage->editorTraitsForTest(QStringLiteral("password")) == QStringLiteral("password"), "password editor hides its text", pPage->editorTraitsForTest(QStringLiteral("password")));
+    expect(pPage->editorTraitsForTest(QStringLiteral("port")) == QStringLiteral("int||1..65535"), "port editor uses the declared range", pPage->editorTraitsForTest(QStringLiteral("port")));
+    expect(pPage->editorTraitsForTest(QStringLiteral("qos")) == QStringLiteral("enum|at most once,at least once,exactly once"), "qos editor shows titles",
+           pPage->editorTraitsForTest(QStringLiteral("qos")));
+    expect(QApplication::focusWidget() && QApplication::focusWidget()->objectName() == QStringLiteral("commName"), "the name box has focus after adding (R5)");
+    expect(pPage->accessChoicesForTest() == QStringList{QStringLiteral("监视"), QStringLiteral("控制"), QStringLiteral("监视和控制")}, "access choices",
+           pPage->accessChoicesForTest().join(QLatin1Char(',')));
+    expect(pPage->accessWarningForTest().isEmpty(), "monitor shows no warning");
+    expect(!pPage->fieldEnabledForTest(QStringLiteral("user")) && !pPage->fieldEnabledForTest(QStringLiteral("password")), "user and password greyed while auth is off");
+    expect(pPage->rowsForTest().value(2) == QStringLiteral("停着|1|fakeui 1"), "instance row", pPage->rowsForTest().value(2));
+    expect(pPage->buttonEnabledForTest(QStringLiteral("start")) && !pPage->buttonEnabledForTest(QStringLiteral("stop")), "stopped: start on, stop off");
+    expect(pPage->buttonEnabledForTest(QStringLiteral("rescan")), "engineer can rescan");
+    // 20261020 ZJH 停着改一项：停手 0.3 s 存盘、审计（取舍 B-a；评审 A-M6）
+    bool bFound = false;
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2000), "set the port");
+    expect(pPage->pendingForTest(), "a stopped instance waits a moment");
+    pump(100);   // 20261020 ZJH 变异 U01：停手 0.3 s——0.1 s 时还在等
+    expect(pPage->pendingForTest(), "still waiting after 0.1 s");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "a stopped instance applies after a short pause");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == 2000 && bFound, "port saved");
+    expect(auditCount(QStringLiteral("通讯实例改参数")) == 1, "param change audited", QString::number(auditCount(QStringLiteral("通讯实例改参数"))));
+    // 20261020 ZJH 数值框连点：一次存盘、一条审计
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2001), "a quick port edit");
+    pump(100);   // 20261020 ZJH 变异 U01：两次点击隔 0.1 s，防抖重新计时
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2002), "another quick port edit");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "quick edits applied");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == 2002, "last value saved");
+    expect(auditCount(QStringLiteral("通讯实例改参数")) == 2, "quick edits audited once", QString::number(auditCount(QStringLiteral("通讯实例改参数"))));
+    // 20261020 ZJH 警告（端口 < 1024）：那一项琥珀、消息条警告，照样生效
+    expect(pPage->setParamForTest(QStringLiteral("port"), 80), "set a privileged port");
+    expect(pPage->fieldLevelForTest(QStringLiteral("port")) == QStringLiteral("warning"), "port coloured as warning", pPage->fieldLevelForTest(QStringLiteral("port")));
+    expect(pPage->bannerLevelForTest() == QStringLiteral("warning") && pPage->bannerTextForTest().contains(QStringLiteral("privileged port")), "warning banner", pPage->bannerTextForTest());
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "warning edit applied");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == 80, "a warning still applies");
+    // 20261020 ZJH 错误（认证但没用户名）：那一项红、消息条错误、不生效（取舍 B-c）；之前通过校验还在等的改动当场生效（评审 A-I2）
+    expect(pPage->setParamForTest(QStringLiteral("port"), 81), "set port 81");
+    expect(pPage->pendingForTest(), "port 81 waits");
+    expect(pPage->setParamForTest(QStringLiteral("auth"), true), "turn auth on");
+    expect(pPage->fieldLevelForTest(QStringLiteral("user")) == QStringLiteral("error"), "user coloured as error", pPage->fieldLevelForTest(QStringLiteral("user")));
+    expect(pPage->bannerLevelForTest() == QStringLiteral("error") && pPage->bannerTextForTest().contains(QStringLiteral("username required")), "error banner", pPage->bannerTextForTest());
+    expect(pPage->statusTextForTest().contains(QStringLiteral("之前的改动已生效")), "footer says the earlier edit applied", pPage->statusTextForTest());
+    expect(!pPage->pendingForTest(), "nothing left waiting");
+    {
+        const quartz::app::CommInstanceConfig c = savedComm(nId, &bFound);
+        expect(c.objParams.value(QStringLiteral("port")).toInt() == 81 && !c.objParams.value(QStringLiteral("auth")).toBool(), "the earlier edit saved, the error not");
+    }
+    expect(pPage->fieldEnabledForTest(QStringLiteral("user")), "user enabled once auth is on");
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("start")), "start disabled while an edit has an error");
+    expect(pPage->runningHintForTest().contains(QStringLiteral("改好之后才能启动")), "hint says fix it first", pPage->runningHintForTest());
+    // 20261020 ZJH 改好：填用户名 → 两项一起生效
+    expect(pPage->setParamForTest(QStringLiteral("user"), QStringLiteral("op")), "fill the user");
+    expect(pPage->bannerLevelForTest() != QStringLiteral("error"), "error gone", pPage->bannerTextForTest());
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "fixed config applied");
+    {
+        const quartz::app::CommInstanceConfig c = savedComm(nId, &bFound);
+        expect(c.objParams.value(QStringLiteral("auth")).toBool() && c.objParams.value(QStringLiteral("user")).toString() == QStringLiteral("op"), "fixed config applied together");
+    }
+    expect(pPage->buttonEnabledForTest(QStringLiteral("start")), "start enabled again");
+    // 20261020 ZJH 访问等级选含控制的：常驻提示（取舍 B-f）
+    expect(pPage->setAccessForTest(quartz::ui::kCommUiMonitor | quartz::ui::kCommUiControl), "choose monitor and control");
+    expect(pPage->accessWarningForTest().contains(QStringLiteral("开机也不自动运行")), "control warning shown", pPage->accessWarningForTest());
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "access applied");
+    expect(savedComm(nId, &bFound).nAccess == (quartz::ui::kCommUiMonitor | quartz::ui::kCommUiControl), "access saved");
+    expect(pPage->setNameForTest(QStringLiteral("产线 MQTT")), "rename");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "rename applied");
+    expect(savedComm(nId, &bFound).strName == QStringLiteral("产线 MQTT"), "name saved");
+    // 20261020 ZJH 第二个实例：重名被拒（消息条第一行、页脚）；起不来照样记开机启动，「停止」能按、清掉开机启动（评审 A-I4 / B-I1）
+    const int nId2 = pPage->addInstanceForTest(QStringLiteral("fake"));
+    expect(nId2 > nId, "added a second instance", QString::number(nId2));
+    expect(pPage->setNameForTest(QStringLiteral("产线 mqtt")), "rename to a taken name");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "duplicate rename tried");
+    expect(pPage->bannerTextForTest().section(QLatin1Char('\n'), 0, 0).contains(QStringLiteral("已有")) && pPage->bannerLevelForTest() == QStringLiteral("error"),
+           "duplicate refusal on the banner's first line", pPage->bannerTextForTest());
+    expect(pPage->statusTextForTest().startsWith(QStringLiteral("没生效")), "footer says not applied", pPage->statusTextForTest());
+    expect(savedComm(nId2, &bFound).strName == QStringLiteral("fake %1").arg(nId2), "refused name not saved", savedComm(nId2, &bFound).strName);
+    // 20261020 ZJH 变异 U11（评审 A-M3）：拒因不带到别的实例上
+    expect(pPage->selectInstanceForTest(nId), "look at the first instance");
+    expect(!pPage->bannerTextForTest().contains(QStringLiteral("已有")), "the refusal stays with its instance", pPage->bannerTextForTest());
+    expect(pPage->selectInstanceForTest(nId2), "back to the second instance");
+    // 20261020 ZJH 变异 U19（评审 A-M4）：名字清空——宿主补「插件 编号」，生效后名字框跟上宿主（编辑中的那一份不留空名）
+    expect(pPage->setNameForTest(QString()), "clear the name");
+    pPage->flushPending();   // 20261020 ZJH 当场交、不转事件循环：宿主的推送（会重建右栏）还没来
+    expect(pPage->nameTextForTest() == QStringLiteral("fake %1").arg(nId2), "the name box follows the host's default name at once", pPage->nameTextForTest());
+    expect(pPage->setNameForTest(QStringLiteral("备用")), "rename to a free name");
+    expect(pPage->setParamForTest(QStringLiteral("failStart"), true), "make it fail to start");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "second instance edits applied");
+    expect(savedComm(nId2, &bFound).strName == QStringLiteral("备用"), "free name saved");
+    // 20261020 ZJH 拒绝的原因不留着（fake 的校验另有一条 info「looks fine」，消息条照常显示它）
+    expect(!pPage->bannerTextForTest().contains(QStringLiteral("已有")) && pPage->bannerLevelForTest() != QStringLiteral("error"), "refusal cleared after a good apply",
+           pPage->bannerTextForTest());
+    expect(pPage->startForTest(), "press start on the failing instance");
+    pump(50);
+    expect(pPage->statusTextForTest().startsWith(QStringLiteral("起不来")), "footer says it cannot start", pPage->statusTextForTest());
+    expect(pPage->stateTextForTest().startsWith(QStringLiteral("出错")), "state shows the error", pPage->stateTextForTest());
+    expect(savedComm(nId2, &bFound).bEnabled, "a failed start still records boot");
+    expect(pPage->buttonEnabledForTest(QStringLiteral("stop")), "stop enabled on a failed instance that boots");
+    expect(pPage->stopForTest(), "press stop on the failed instance");
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("stop")), "stop greys at once, before the host push");   // 20261020 ZJH 变异 U28
+    pump(50);
+    expect(!savedComm(nId2, &bFound).bEnabled, "stop clears boot on a failed instance");
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("stop")), "stop disabled once boot is cleared");
+    expect(pPage->removeForTest(), "remove the second instance");
+    pump(100);
+    expect(pPage->rowsForTest().size() == 3, "second instance gone", pPage->rowsForTest().join(QStringLiteral("; ")));
+    // 20261020 ZJH 启动：运行中（直接带上在排 / 丢弃：评审 B-I3）、开机也起；运行中改的提示
+    expect(pPage->selectInstanceForTest(nId), "select the first instance again");
+    expect(pPage->startForTest(), "press start");
+    pump(100);
+    expect(pPage->stateTextForTest().startsWith(QStringLiteral("运行中")) && pPage->stateTextForTest().contains(QStringLiteral("事件在排")), "running with counts",
+           pPage->stateTextForTest());
+    expect(pPage->rowsForTest().value(2).startsWith(QStringLiteral("运行中|1|产线 MQTT")), "row shows running", pPage->rowsForTest().value(2));
+    expect(savedComm(nId, &bFound).bEnabled, "start records boot");
+    expect(pPage->runningHintForTest().contains(QStringLiteral("停手 1.5 秒")), "running hint", pPage->runningHintForTest());
+    expect(auditCount(QStringLiteral("通讯实例启动")) == 2, "start audited", QString::number(auditCount(QStringLiteral("通讯实例启动"))));
+    expect(pumpUntil([pPage] { return commLogCount(pPage, QStringLiteral("已启动")) >= 1; }, 3000), "log shows the start",
+           pPage->logLinesForTest().join(QLatin1Char('\n')));
+    const int nStarts = commLogCount(pPage, QStringLiteral("已启动"));   // 20261020 ZJH 此刻起过几次
+    // 20261020 ZJH 运行中连着改两项：停手 1.5 s 再生效，只重起一次（取舍 B-b）
+    expect(pPage->setParamForTest(QStringLiteral("rate"), 2.5), "change the rate while running");
+    expect(pPage->pendingForTest(), "running: waits before applying");
+    pump(600);   // 20261020 ZJH 变异 U12：运行中停手 1.5 s，不是停着的 0.3 s
+    expect(pPage->pendingForTest(), "running: still waiting after 0.6 s");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("rate")).toDouble() == 0.5, "not applied yet");
+    expect(pPage->setParamForTest(QStringLiteral("host"), QStringLiteral("broker2")), "change the host too");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 4000), "applied after the pause");
+    {
+        const quartz::app::CommInstanceConfig c = savedComm(nId, &bFound);
+        expect(c.objParams.value(QStringLiteral("rate")).toDouble() == 2.5 && c.objParams.value(QStringLiteral("host")).toString() == QStringLiteral("broker2"),
+               "both edits saved after the pause");
+    }
+    expect(pPage->statusTextForTest().contains(QStringLiteral("重起")), "footer says restarted", pPage->statusTextForTest());
+    expect(pPage->stateTextForTest().startsWith(QStringLiteral("运行中")), "still running after the restart", pPage->stateTextForTest());
+    expect(pumpUntil([pPage, nStarts] { return commLogCount(pPage, QStringLiteral("已启动")) == nStarts + 1; }, 3000), "the log shows a restart");
+    pump(300);
+    expect(commLogCount(pPage, QStringLiteral("已启动")) == nStarts + 1, "two edits restarted once", QString::number(commLogCount(pPage, QStringLiteral("已启动")) - nStarts));
+    // 20261020 ZJH 运行中改出错：不生效、不重起；改回原样：也不重起
+    expect(pPage->setParamForTest(QStringLiteral("user"), QString()), "clear the user while running");
+    expect(pPage->bannerLevelForTest() == QStringLiteral("error") && !pPage->pendingForTest(), "running error: banner, nothing waits");
+    pump(300);
+    expect(commLogCount(pPage, QStringLiteral("已启动")) == nStarts + 1 && pPage->stateTextForTest().startsWith(QStringLiteral("运行中")), "running error: no restart");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("user")).toString() == QStringLiteral("op"), "running error not saved");
+    expect(pPage->setParamForTest(QStringLiteral("user"), QStringLiteral("op")), "put the user back");
+    expect(!pPage->pendingForTest() && pPage->statusTextForTest().contains(QStringLiteral("改回了原样")), "reverting needs no apply", pPage->statusTextForTest());
+    pump(300);
+    expect(commLogCount(pPage, QStringLiteral("已启动")) == nStarts + 1, "reverting does not restart");
+    // 20261020 ZJH 宿主自己停（不是页上的按钮）：状态与日志跟着推送刷（评审 B-I7）
+    pHost->stopInstance(nId);
+    expect(pumpUntil([pPage] { return pPage->stateTextForTest() == QStringLiteral("停着"); }, 3000), "state follows a host-side stop", pPage->stateTextForTest());
+    expect(pumpUntil([pPage] { return commLogCount(pPage, QStringLiteral("已停止")) >= 1; }, 3000), "log follows a host-side stop",
+           pPage->logLinesForTest().join(QLatin1Char('\n')));
+    expect(pPage->startForTest(), "start again");
+    pump(100);
+    // 20261020 ZJH 等着生效时宿主推送：不冲掉正在等的改动（评审 A-M1）
+    expect(pPage->setParamForTest(QStringLiteral("rate"), 3.0), "change the rate again");
+    pWin->commInstancesChanged();   // 20261020 ZJH 同宿主推送那一条路
+    pump(50);
+    expect(pPage->pendingForTest() && pPage->fieldValueForTest(QStringLiteral("rate")).toDouble() == 3.0, "a host push keeps the waiting edit",
+           pPage->fieldValueForTest(QStringLiteral("rate")).toString());
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 4000), "waiting edit applied");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("rate")).toDouble() == 3.0, "waiting edit saved");
+    // 20261020 ZJH 打了字没交：切页、关窗都当场交（不靠防抖）
+    auto* pTabs = qobject_cast<QTabWidget*>(pPage->parentWidget() ? pPage->parentWidget()->parentWidget() : nullptr);   // 20261020 ZJH 页 → 叠放部件 → 选项卡
+    expect(pTabs != nullptr, "comm page sits in the device tabs");
+    expect(pPage->typeParamForTest(QStringLiteral("host"), QStringLiteral("broker3")), "type a host without committing");
+    if (pTabs) pTabs->setCurrentIndex(0);
+    pump(50);
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("host")).toString() == QStringLiteral("broker3"), "switching tabs commits the typed host",
+           savedComm(nId, &bFound).objParams.value(QStringLiteral("host")).toString());
+    expect(pWin->showCommPageForTest(), "back to the comm page");
+    pump(100);
+    expect(pPage->typeParamForTest(QStringLiteral("host"), QStringLiteral("broker4")), "type another host");
+    pWin->close();
+    pump(50);
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("host")).toString() == QStringLiteral("broker4"), "closing commits the typed host",
+           savedComm(nId, &bFound).objParams.value(QStringLiteral("host")).toString());
+    pWin->open();
+    pump(200);
+    {
+        const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261020 ZJH 设了就存截图（用例本身不依赖）
+        if (!strShotDir.isEmpty()) {
+            QDir().mkpath(strShotDir);
+            pWin->resize(1400, 900);
+            pump(1200);   // 20261020 ZJH 等一拍计数刷新
+            pWin->grab().save(strShotDir + QStringLiteral("/q15b-device-comm.png"));   // 20261020 ZJH 通讯页：内置条目、运行中的实例、分组参数、底部固定区、日志
+        }
+    }
+    // 20261020 ZJH 交值那一刻再查权限（评审 B-M12）：页开着时换成操作员，改一项 → 不存、页脚说没权限、编辑器换回宿主的值
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    expect(pPage->setParamForTest(QStringLiteral("rate"), 4.0), "an editor still open after the role changed");
+    expect(pPage->statusTextForTest().contains(QStringLiteral("没改")), "a demoted edit is refused", pPage->statusTextForTest());
+    expect(!pPage->pendingForTest(), "a demoted edit does not wait");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("rate")).toDouble() == 3.0, "a demoted edit is not saved");
+    expect(pumpUntil([pPage] { return pPage->fieldValueForTest(QStringLiteral("rate")).toDouble() == 3.0 && !pPage->fieldEnabledForTest(QStringLiteral("rate")); }, 2000),
+           "the editor goes back to the saved value, read-only", pPage->fieldValueForTest(QStringLiteral("rate")).toString());
+    // 20261020 ZJH 操作员：整页只读（取舍 B-e）；页脚说原因
+    pWin->open();
+    pump(100);
+    expect(pPage->selectInstanceForTest(nId), "operator selects the instance");
+    expect(!pPage->fieldEnabledForTest(QStringLiteral("host")), "operator cannot edit params");
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("stop")) && !pPage->buttonEnabledForTest(QStringLiteral("remove")), "operator cannot stop or remove");
+    expect(!pPage->buttonEnabledForTest(QStringLiteral("add")) && !pPage->buttonEnabledForTest(QStringLiteral("rescan")), "operator cannot add or rescan");
+    expect(pPage->runningHintForTest().contains(QStringLiteral("通讯设置")), "read-only reason", pPage->runningHintForTest());
+    expect(pPage->statusTextForTest().contains(QStringLiteral("只读")), "footer says read-only", pPage->statusTextForTest());
+    expect(!pPage->setParamForTest(QStringLiteral("host"), QStringLiteral("x")), "operator edit refused");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pWin->open();
+    pump(100);
+    // 20261020 ZJH 变异 U23（评审 A-M11）：有等着生效的改动时点内置条目——交改动时宿主那边多了一个实例（推送还排着），列表重建；选中的仍是刚点的内置条目
+    {
+        expect(pPage->selectInstanceForTest(nId) && pPage->setParamForTest(QStringLiteral("rate"), 4.0) && pPage->pendingForTest(), "an edit waits on the first instance");
+        quartz::app::CommInstanceConfig cExtra;   // 20261020 ZJH 宿主直接加的（页面还没收到推送）
+        cExtra.strPlugin = QStringLiteral("fake");
+        cExtra.strName = QStringLiteral("旁路");
+        cExtra.nAccess = quartz::ui::kCommUiMonitor;
+        const int nExtra = pHost->addInstance(cExtra, &strErr);
+        expect(nExtra > 0, "host adds an instance behind the page", strErr);
+        expect(pPage->selectBuiltinForTest(0), "click the line control block");
+        expect(pPage->builtinTextForTest().contains(QStringLiteral("Modbus")) && pPage->stateTextForTest().isEmpty(), "the clicked built-in stays selected",
+               pPage->stateTextForTest());
+        expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("rate")).toDouble() == 4.0, "the waiting edit was committed by the click");
+        // 20261020 ZJH 左栏的选中也在内置条目上：再点那个实例，右栏换得过去（选中停在旧行上的话这一下没反应）——推送重建列表之前看
+        expect(pPage->selectInstanceForTest(nId) && !pPage->stateTextForTest().isEmpty(), "clicking the instance again shows it", pPage->builtinTextForTest());
+        expect(pHost->removeInstance(nExtra, &strErr), "host removes it again", strErr);
+        pump(100);
+    }
+    // 20261020 ZJH 别处删了选中的实例：右栏不留着它（评审 A-M1 / B-I5）
+    const int nId3 = pPage->addInstanceForTest(QStringLiteral("fake"));
+    expect(nId3 > nId, "added a third instance", QString::number(nId3));
+    expect(pHost->removeInstance(nId3, &strErr), "host removes it behind the page", strErr);
+    expect(pumpUntil([pPage] { return pPage->stateTextForTest().isEmpty() && !pPage->buttonEnabledForTest(QStringLiteral("remove")); }, 3000),
+           "right column leaves a removed instance", pPage->stateTextForTest());
+    expect(pPage->rowsForTest().size() == 3, "list follows the removal", pPage->rowsForTest().join(QStringLiteral("; ")));
+    // 20261020 ZJH 停止：开机不起；删除：列表只剩内置条目、配置清空、审计
+    expect(pPage->selectInstanceForTest(nId), "engineer selects the instance");
+    // 20261020 ZJH 变异 U05（评审 A-M7）：运行中改了还在等 1.5 s 时按停止——先停、再交，交的时候不重起
+    const int nStartsBeforeStop = commLogCount(pPage, QStringLiteral("已启动"));
+    expect(pPage->setParamForTest(QStringLiteral("rate"), 3.5) && pPage->pendingForTest(), "an edit waits while running");
+    expect(pPage->stopForTest(), "press stop");
+    pump(50);
+    expect(!pPage->pendingForTest(), "stop commits the waiting edit");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("rate")).toDouble() == 3.5, "the waiting edit is saved on stop");
+    pump(300);
+    expect(commLogCount(pPage, QStringLiteral("已启动")) == nStartsBeforeStop, "stopping with a waiting edit does not restart",
+           QString::number(commLogCount(pPage, QStringLiteral("已启动")) - nStartsBeforeStop));
+    expect(pPage->stateTextForTest() == QStringLiteral("停着"), "stopped", pPage->stateTextForTest());
+    expect(!savedComm(nId, &bFound).bEnabled, "stop records no boot");
+    expect(pPage->removeForTest(), "press remove");
+    pump(100);
+    expect(pPage->rowsForTest().size() == 2, "only built-ins left", pPage->rowsForTest().join(QStringLiteral("; ")));
+    {
+        quartz::app::CommPluginsConfig cfg;
+        expect(savedCommCfg(&cfg) && cfg.vecInstances.isEmpty(), "config has no instance");
+    }
+    expect(auditCount(QStringLiteral("通讯实例删除")) == 2, "remove audited", QString::number(auditCount(QStringLiteral("通讯实例删除"))));
+    pHost->stopAll();
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -6093,6 +6445,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
+    else if (strScenario == QStringLiteral("devicecomm")) nRc = scenarioDeviceComm();       // 20261020 ZJH Q15b-P3
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else std::printf("FAIL unknown scenario\n");
@@ -6457,4 +6810,13 @@ TEST_CASE("Q13b run window recipes: the recipe combo lists number and name, foll
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS recipes")));
+}
+
+// 20261020 ZJH Q15b-P3 设备窗口「通讯」页
+TEST_CASE("Q15b-P3 device window comm page: built-ins, adding an instance with grouped params, live edits that save at once when stopped and after a pause when running, warnings apply and errors do not, control warning, start and stop record boot, read-only for operators, remove") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("devicecomm"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS devicecomm")));
 }

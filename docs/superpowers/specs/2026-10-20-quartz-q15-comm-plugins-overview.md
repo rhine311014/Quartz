@@ -17,8 +17,10 @@ Quartz 已有 MERLIC 式状态机（LineRuntime）与两个固定的内置控制
 - Q15-R4 **事件 = 统一事件流**：StateChanged / RecipePrepared / RecipeUnprepared / JobStarted / AcquisitionDone / ResultReady / Ready / Error / Shutdown，每个实例一条有界队列、全广播、队满丢最旧并计数（插件必须容忍丢事件）；ResultReady 带结果号、作业号、配方号、状态、判定、开放结果值（名字 + 类型 + 值）、`measId` / `partId`、时间（墙钟、执行起止、采集 / 处理耗时）、可选图像引用。（Q15a 定稿：AcquisitionDone 不做；时间只有墙钟与作业开始 `jobStart`，每件的执行起止与耗时留给 Q15f，图像留给 Q15d——取舍 T1-f、T1-r。）
 - Q15-R5 **访问等级**：插件声明 monitor / control，用户添加实例时可收窄；control 实例发的动作在「界面接管」时被拒（同 MERLIC FrontendAccess）；没有独占控制（同 MERLIC），来源记进审计。
 - Q15-R6 **配置**：机器级 `config/comm_plugins.json`（实例：编号、插件、名字、访问等级、日志级别、用户参数）；插件 `expose` 声明参数（键、显示名、类别、单位、首选控件、范围 / 值列表、缺省），`validate` 回消息 / 单项错误 / 禁用；运行中不可改、有未保存改动不能启动；**热加载**：保存后停起该实例，不重启程序。
+  （Q15b 定稿改掉了一部分：改了就生效、没有保存 / 放弃，运行中也能改、停手 1.5 s 按新参数重起；有 error 的改动不生效、此时「启动」灰着——取舍 B-a / B-b / B-c / B-n。）
 - Q15-R7 **界面**：设备窗口加「通讯」页（照 MERLIC RTE Setup「通讯」选项卡）：左实例列表（状态 / 编号 / 名字、添加 / 删除 / 启停）、右只读插件参数 + 按类别折叠的用户参数（复用 Q14 属性面板的编辑器思路）、底部启动 / 删除 / 放弃 / 保存；实例日志（最近 N 条）；能力 `EditComm`（工程师以上）。
   现有两个内置控制面（产线控制块、IO 控制线）在列表里作为「内置」条目显示状态与入口（配置照旧在各自 JSON，本段不搬）。
+  （Q15b 定稿：底部是消息条、提示、启动 / 停止 / 删除与实例日志，固定在右栏底部不随参数滚动；没有保存 / 放弃——取舍 B-a、B-k。）
 - Q15-R8 **出厂插件**：TCP 文本（行协议：`START` / `STOP` / `PREPARE <id>` … → `OK` / `ERR`；结果行模板；monitor+control）、MQTT（自写 3.1.1 客户端：action 主题 JSON、retained 状态、结果 JSON、可选图像 base64；不做 TLS）、REST（Qt6::HttpServer：状态机 / 动作 / 结果 / 事件，最小内置网页）、结果保存（CSV：每件一行，作业号 / 结果号 / measId / partId / 计时 / 开放结果值；对标 save-results，收 Q13d R12）。
 - Q15-R9 **OPC UA**：本机无 Qt OPC UA；但 vcpkg（工程预设已接 `vcpkg.cmake`）里**已装 open62541 1.4.14**（`installed/x64-windows/bin/open62541.dll` 在，C 库、MPL 2.0）→ Q15g 用它做服务器插件（只做插件 DLL 依赖，主程序不链）。
   MQTT：vcpkg 有 mosquitto 的 share 目录但 bin 里没有 DLL，paho 只有 port 没装——MQTT 3.1.1 客户端自写（QTcpSocket 之上，CONNECT / PUBLISH / SUBSCRIBE / PINGREQ，QoS 0/1）。
@@ -29,7 +31,7 @@ Quartz 已有 MERLIC 式状态机（LineRuntime）与两个固定的内置控制
 | 段 | 内容 | 依赖 |
 |---|---|---|
 | Q15a | 通讯插件 ABI（`CommAbi.h`）、宿主 `CommPluginHost`（发现、加载、实例、线程、SEH）、动作入口（LineSource::Plugin + 动作号 + 事件回执）、事件流（广播队列、丢事件计数）、结果记录补字段、配置文件读写与校验；用例用测试插件 DLL（fake comm plugin） | — |
-| Q15b | 设备窗口「通讯」页（实例列表、添加 / 删除 / 启停、声明式参数界面、校验消息与禁用、保存 / 放弃、热加载）、实例日志、能力 `EditComm`、内置控制面条目 | Q15a |
+| Q15b | 设备窗口「通讯」页（实例列表、添加 / 删除 / 启停、声明式参数界面、校验消息与禁用、改了就生效（定稿不设保存 / 放弃，取舍 B-a）、热加载）、实例日志、能力 `EditComm`、内置控制面条目 | Q15a |
 | Q15c | TCP 文本插件（控制 + 监视、结果行模板）+ SDK 文档与 `scripts/new_comm_plugin.ps1` 脚手架 + event-logger 示例 | Q15a |
 | Q15d | MQTT 插件（自写 3.1.1 客户端、动作主题、retained 状态、结果 JSON、图像） | Q15a |
 | Q15e | REST 插件（Qt6::HttpServer、内置网页）+ 部署 HttpServer DLL | Q15a |

@@ -292,7 +292,7 @@ TEST_CASE("Q15a-T3 comm host: discovery loads the good plugin and refuses a newe
     CommPluginHost host(nullptr, nullptr);   // 20261020 ZJH 不接运行时也能发现
     CHECK(host.loadAll(commDir() + QStringLiteral("/none")) == 0);   // 20261020 ZJH 目录不在：0
     const int nLoaded = host.loadAll(commDir());
-    CHECK(nLoaded == 2);   // 20261020 ZJH fake 与 fakecrash（崩在 start 里，加载时好好的）
+    CHECK(nLoaded == 3);   // 20261020 ZJH fake、fakecrash（崩在 start 里，加载时好好的）与 fakeui（Q15b 通讯页用例用）
     const QVector<CommPluginRecord> vec = host.plugins();
     const CommPluginRecord* pGood = recordByFile(vec, QStringLiteral("quartz_comm_fake.dll"));
     REQUIRE(pGood);

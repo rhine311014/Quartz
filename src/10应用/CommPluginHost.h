@@ -84,6 +84,9 @@ public:
     // 20261020 ZJH 写回 loadConfig 读的那个文件（没读过 = commPluginsConfigPath()）。Q15a 评审 B-M6：那个文件读坏过就先备份成 <文件>.bad 再写
     bool saveConfig(QString* pErr);
     CommPluginsConfig config() const;   // 20261020 ZJH 此刻的配置（按编号排）
+    // 20261020 ZJH Q15b 评审 B-I4：配置文件读坏过的原因（没读坏 / 已经存过一次 = 空）——界面要说「第一次存盘前会备份成 .bad」
+    QString configProblem() const { return m_bConfigBroken ? m_strConfigError : QString(); }
+    QString configPath() const { return m_strConfigPath; }   // 20261020 ZJH 读的那个文件
 
     // ---- 实例 ----
     // 20261020 ZJH 加一个实例（编号 0 = 自动给；名字空 = 「插件 编号」；重名拒）；返回编号，失败返回 0。加了不起（要起调 startInstance）
@@ -91,6 +94,7 @@ public:
     // 20261020 ZJH 改一个实例（按编号；插件名不许改）：运行着的先停、改完照原样再起（受控位只在最后算一次：接管不会被这一停一起撤掉）
     bool updateInstance(const CommInstanceConfig& cfg, QString* pErr);
     bool removeInstance(int nId, QString* pErr);      // 20261020 ZJH 删（运行着的先停）
+    bool setInstanceEnabled(int nId, bool bOn);       // 20261020 ZJH Q15b（取舍 B-d）：只改「开机启动」（不停不起）；没有这个编号返回假
     bool startInstance(int nId, QString* pErr);       // 20261020 ZJH 起：收拾参数 → 校验 → create → start；起不来实例置出错
     void stopInstance(int nId);                       // 20261020 ZJH 停：放 Shutdown 事件 → stop → destroy（没在跑什么都不做）
     void startEnabled();                              // 20261020 ZJH 起全部启用的（开机用；起不来的记日志）
@@ -151,6 +155,7 @@ private:
     QVector<Instance>             m_vecInst;                 // 20261020 ZJH 实例表（按编号排）
     QString                       m_strConfigPath;           // 20261020 ZJH 读的配置文件（写回用）
     bool                          m_bConfigBroken = false;   // 20261020 ZJH 那个文件读坏过（存盘前先备份）
+    QString                       m_strConfigError;          // 20261020 ZJH 读坏的原因
     std::function<QVector<CommRecipeEntry>()> m_fnRecipes;   // 20261020 ZJH 配方表来源
     vision::LineState             m_eLastState = vision::LineState::Preoperational;   // 20261020 ZJH 上一次看到的状态（发 StateChanged 用）
     int                           m_nLastStateCode = 0;      // 20261020 ZJH 上一次看到的状态码（接管 / 交还也发 StateChanged）

@@ -7,6 +7,12 @@ add_library(quartz_ui STATIC
     设备页/StationBindingModel.h
     设备页/StationBindingModel.cpp
     设备页/AcqSequenceListModel.cpp   # 20261014 ZJH Q10c-T4 设备窗口「采集序列」页的纯逻辑（列表行、导入 .seq）
+    # 20261020 ZJH Q15b-P1 设备窗口「通讯」页：界面侧类型与钩子、纯模型（见 TestCommPage.cpp）
+    设备页/CommUiTypes.h
+    设备页/CommPageModel.h
+    设备页/CommPageModel.cpp
+    设备页/CommPage.h                 # 20261020 ZJH Q15b-P2 设备窗口「通讯」页（界面子进程场景 devicecomm 测）
+    设备页/CommPage.cpp
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp

@@ -15506,6 +15506,45 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>quartz::app::DeviceCommHooks</name>
+        <message>
+            <source>存盘没成：%1</source>
+            <translation>Saving failed: %1</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>取参数声明时插件异常</source>
+            <translation>The plugin crashed while reporting its parameter specs</translation>
+        </message>
+        <message>
+            <source>没有编号 %1 的实例</source>
+            <translation>No instance with ID %1</translation>
+        </message>
+        <message>
+            <source>取参数声明时插件异常：没改</source>
+            <translation>The plugin crashed while reporting its parameter specs: not changed</translation>
+        </message>
+        <message>
+            <source>已改，但按新参数起不来：%1</source>
+            <translation>Changed, but it cannot start with the new parameters: %1</translation>
+        </message>
+        <message>
+            <source>通讯插件配置 %1 读坏了（%2）：下一次改动存盘前会把原文件备份成 .bad</source>
+            <translation>The communication plugin configuration %1 could not be read (%2): the original file is backed up as .bad before the next change is saved</translation>
+        </message>
+        <message>
+            <source>产线控制块</source>
+            <translation>Line control block</translation>
+        </message>
+        <message>
+            <source>IO 控制线</source>
+            <translation>IO control line</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::DeviceIoHooks</name>
         <message>
             <source>装配层里没有这台设备（方案改了还没重建，或设备打不开）</source>
@@ -21906,6 +21945,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <source>接管产线</source>
             <translation>Take Over the Line</translation>
         </message>
+        <message>
+            <source>通讯设置</source>
+            <translation>Communication Settings</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::CavityPage</name>
@@ -22275,6 +22318,391 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CommPage</name>
+        <message>
+            <source>插件实例</source>
+            <translation>Plugin instances</translation>
+        </message>
+        <message>
+            <source>刷新</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>再扫一遍插件目录（新放进 plugins/comm 的插件），刷新实例</source>
+            <translation>Scan the plugin folder again (plugins newly put into plugins/comm) and refresh the instances</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>编号</source>
+            <translation>ID</translation>
+        </message>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>＋ 添加插件实例</source>
+            <translation>+ Add plugin instance</translation>
+        </message>
+        <message>
+            <source>已刷新</source>
+            <translation>Refreshed</translation>
+        </message>
+        <message>
+            <source>内置：配置在本机的配置文件里，这里只看状态</source>
+            <translation>Built-in: configured in this machine's configuration file; only the status is shown here</translation>
+        </message>
+        <message>
+            <source>启动</source>
+            <translation>Start</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Remove</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没刷新</source>
+            <translation>No "Communication Settings" permission: not refreshed</translation>
+        </message>
+        <message>
+            <source>没有可用的插件（放进 plugins/comm 后按「刷新」）</source>
+            <translation>No plugins available (put them into plugins/comm, then press "Refresh")</translation>
+        </message>
+        <message>
+            <source>在左边选一项；还没有实例就按「＋ 添加插件实例」。</source>
+            <translation>Select an item on the left; if there is no instance yet, press "+ Add plugin instance".</translation>
+        </message>
+        <message>
+            <source>状态：%1</source>
+            <translation>Status: %1</translation>
+        </message>
+        <message>
+            <source>设置：%1</source>
+            <translation>Settings: %1</translation>
+        </message>
+        <message>
+            <source>配置文件：%1</source>
+            <translation>Configuration file: %1</translation>
+        </message>
+        <message>
+            <source>这一条是内置的：在本机的配置文件里配，改了重启生效；这里只看状态。</source>
+            <translation>This entry is built-in: it is configured in this machine's configuration file and changes take effect after a restart; only the status is shown here.</translation>
+        </message>
+        <message>
+            <source>插件参数</source>
+            <translation>Plugin parameters</translation>
+        </message>
+        <message>
+            <source>插件</source>
+            <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>访问等级</source>
+            <translation>Access level</translation>
+        </message>
+        <message>
+            <source>日志级别</source>
+            <translation>Log level</translation>
+        </message>
+        <message>
+            <source>用户参数</source>
+            <translation>User parameters</translation>
+        </message>
+        <message>
+            <source>（没有参数）</source>
+            <translation>(no parameters)</translation>
+        </message>
+        <message>
+            <source>这个插件没有参数。</source>
+            <translation>This plugin has no parameters.</translation>
+        </message>
+        <message>
+            <source>起这个实例，开机也起</source>
+            <translation>Start this instance; it also starts at boot</translation>
+        </message>
+        <message>
+            <source>停这个实例，开机不起</source>
+            <translation>Stop this instance; it does not start at boot</translation>
+        </message>
+        <message>
+            <source>实例日志（最近 200 条）</source>
+            <translation>Instance log (last 200 lines)</translation>
+        </message>
+        <message>
+            <source>插件 %1
+右键：启动 / 停止 / 删除</source>
+            <translation>Plugin %1
+Right-click: Start / Stop / Remove</translation>
+        </message>
+        <message>
+            <source>可用插件</source>
+            <translation>Available plugins</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没改</source>
+            <translation>No "Communication Settings" permission: not changed</translation>
+        </message>
+        <message>
+            <source>有错：这次改动没生效（实例照旧）</source>
+            <translation>Errors: this change was not applied (the instance is unchanged)</translation>
+        </message>
+        <message>
+            <source>有错：这一项没生效（之前的改动已生效）</source>
+            <translation>Error: this change was not applied (the earlier changes were applied)</translation>
+        </message>
+        <message>
+            <source>改回了原样：不用生效</source>
+            <translation>Changed back to the current settings: nothing to apply</translation>
+        </message>
+        <message>
+            <source>运行中：停手 1.5 秒后按新参数重起</source>
+            <translation>Running: restarts with the new parameters 1.5 s after you stop editing</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：改动没生效</source>
+            <translation>Communication hooks not connected: the change was not applied</translation>
+        </message>
+        <message>
+            <source>没生效：%1</source>
+            <translation>Not applied: %1</translation>
+        </message>
+        <message>
+            <source>已生效，但%1</source>
+            <translation>Applied, but %1</translation>
+        </message>
+        <message>
+            <source>已生效：按新参数重起了</source>
+            <translation>Applied: restarted with the new parameters</translation>
+        </message>
+        <message>
+            <source>已生效（已存盘）</source>
+            <translation>Applied (saved)</translation>
+        </message>
+        <message>
+            <source>（事件在排 %1 · 丢弃 %2）</source>
+            <translation> (events queued %1 · dropped %2)</translation>
+        </message>
+        <message>
+            <source>有错的改动没生效：改好之后才能启动</source>
+            <translation>A change with an error was not applied: fix it before starting</translation>
+        </message>
+        <message>
+            <source>运行中：改完停手 1.5 秒按新参数重起（断开重连一次）</source>
+            <translation>Running: 1.5 s after you stop editing it restarts with the new parameters (disconnects and reconnects once)</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没启动</source>
+            <translation>No "Communication Settings" permission: not started</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没启动</source>
+            <translation>Communication hooks not connected: not started</translation>
+        </message>
+        <message>
+            <source>已启动，但%1</source>
+            <translation>Started, but %1</translation>
+        </message>
+        <message>
+            <source>已启动（开机也起）</source>
+            <translation>Started (also starts at boot)</translation>
+        </message>
+        <message>
+            <source>起不来：%1</source>
+            <translation>Could not start: %1</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没停止</source>
+            <translation>No "Communication Settings" permission: not stopped</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没停止</source>
+            <translation>Communication hooks not connected: not stopped</translation>
+        </message>
+        <message>
+            <source>没停成：%1</source>
+            <translation>Stop failed: %1</translation>
+        </message>
+        <message>
+            <source>已停止（开机不起）</source>
+            <translation>Stopped (does not start at boot)</translation>
+        </message>
+        <message>
+            <source>已停止，但%1</source>
+            <translation>Stopped, but %1</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没删除</source>
+            <translation>No "Communication Settings" permission: not removed</translation>
+        </message>
+        <message>
+            <source>删除实例</source>
+            <translation>Remove instance</translation>
+        </message>
+        <message>
+            <source>删除实例「%1」？它的参数一起删掉；运行中的先停。</source>
+            <translation>Remove instance "%1"? Its parameters are removed too; a running instance is stopped first.</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没删除</source>
+            <translation>Communication hooks not connected: not removed</translation>
+        </message>
+        <message>
+            <source>没删除：%1</source>
+            <translation>Not removed: %1</translation>
+        </message>
+        <message>
+            <source>已删除「%1」</source>
+            <translation>Removed "%1"</translation>
+        </message>
+        <message>
+            <source>已删除「%1」，但%2</source>
+            <translation>Removed "%1", but %2</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没添加</source>
+            <translation>No "Communication Settings" permission: not added</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没添加</source>
+            <translation>Communication hooks not connected: not added</translation>
+        </message>
+        <message>
+            <source>没添加：%1</source>
+            <translation>Not added: %1</translation>
+        </message>
+        <message>
+            <source>已添加「%1」（停着；按「启动」起）</source>
+            <translation>Added "%1" (stopped; press "Start" to start it)</translation>
+        </message>
+        <message>
+            <source>已添加，但%1</source>
+            <translation>Added, but %1</translation>
+        </message>
+        <message>
+            <source>开机启动</source>
+            <translation>Starts at boot</translation>
+        </message>
+        <message>
+            <source>开机不起</source>
+            <translation>Does not start at boot</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>插件异常过：重启程序之后才能再起</source>
+            <translation>The plugin crashed: restart the program before starting it again</translation>
+        </message>
+        <message>
+            <source>运行中</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>事件在排 %1 · 丢弃 %2</source>
+            <translation>Events queued %1 · dropped %2</translation>
+        </message>
+        <message>
+            <source>出错：%1</source>
+            <translation>Error: %1</translation>
+        </message>
+        <message>
+            <source>停着</source>
+            <translation>Stopped</translation>
+        </message>
+        <message>
+            <source>监视和控制</source>
+            <translation>Monitor and control</translation>
+        </message>
+        <message>
+            <source>控制</source>
+            <translation>Control</translation>
+        </message>
+        <message>
+            <source>监视</source>
+            <translation>Monitor</translation>
+        </message>
+        <message>
+            <source>无</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>运行时产线受它控制：界面启停、重装要先接管，开机也不自动运行</source>
+            <translation>While it runs the line is controlled by it: starting, stopping and reassembling from the UI require a takeover, and the line does not start automatically at boot</translation>
+        </message>
+        <message>
+            <source>调试</source>
+            <translation>Debug</translation>
+        </message>
+        <message>
+            <source>警告</source>
+            <translation>Warning</translation>
+        </message>
+        <message>
+            <source>错误</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>信息</source>
+            <translation>Info</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
+        </message>
+        <message>
+            <source>缺省 %1</source>
+            <translation>Default %1</translation>
+        </message>
+        <message>
+            <source>参数「%1」不合</source>
+            <translation>Parameter "%1" is invalid</translation>
+        </message>
+        <message>
+            <source>只读：要「通讯设置」权限</source>
+            <translation>Read-only: requires the "Communication Settings" permission</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载：只能删除</source>
+            <translation>Plugin "%1" is not loaded: it can only be removed</translation>
+        </message>
+        <message>
+            <source>插件异常过：重启程序之后才能再起（改的配置照样存）</source>
+            <translation>The plugin crashed: restart the program before starting it again (configuration changes are still saved)</translation>
+        </message>
+        <message>
+            <source>配置：%1（改了重启生效）</source>
+            <translation>Configuration: %1 (changes take effect after a restart)</translation>
+        </message>
+        <message>
+            <source>没启用</source>
+            <translation>Not enabled</translation>
+        </message>
+        <message>
+            <source>没启用成：%1</source>
+            <translation>Could not be enabled: %1</translation>
+        </message>
+        <message>
+            <source>启用 · 连着</source>
+            <translation>Enabled · connected</translation>
+        </message>
+        <message>
+            <source>启用 · 断开</source>
+            <translation>Enabled · disconnected</translation>
+        </message>
+        <message>
+            <source>启用 · 断开：%1</source>
+            <translation>Enabled · disconnected: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::DataViz</name>
         <message>
             <source>（还有 %1 个没显示：格子不够）</source>
@@ -22465,6 +22893,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>采集序列</source>
             <translation>Acquisition sequences</translation>
+        </message>
+        <message>
+            <source>通讯</source>
+            <translation>Communication</translation>
         </message>
         <message>
             <source>方案里的相机</source>

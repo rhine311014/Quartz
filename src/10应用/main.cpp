@@ -10,6 +10,7 @@
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5：设备窗口运动页的钩子
+#include "DeviceCommHooks.h"     // 20261020 ZJH Q15b：设备窗口通讯页的钩子
 #include "DeviceWindow.h"  // 20260929 ZJH M9 C4b：设备窗口
 #include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：设备窗口「发现的相机」并入通用 GenICam 枚举
@@ -1084,10 +1085,12 @@ int main(int argc, char* argv[]) {
     // 按钮下命令、状态随 stateChanged 刷新；受 PLC 控制时要先接管、忙、出错都由运行时裁决。运行时声明在窗口之后（先死），窗口持 QPointer
     window.setLineRuntime(&lineRt);
     // 20261015 ZJH Q13a-T5：运行态 chip 的 tooltip 写控制块的通道与通断（QPointer：控制服务比窗口先死，之后问不到就当没启用）
+    // 20261020 ZJH Q15b：抽成局部变量——设备窗口通讯页的内置条目（产线控制块、IO 控制线）用同一份
+    std::function<quartz::ui::LineControlInfo()> fnLineInfo;
     {
         const QPointer<quartz::app::LineControlService> pCtlForUi(&lineCtl);
         const QPointer<quartz::app::LineIoService> pIoForUi(&lineIo);   // 20261018 ZJH Q13e-T3：IO 控制线同理
-        window.setLineControlInfoFn([pCtlForUi, strLineCtlProblem, pIoForUi, strLineIoProblem] {   // 20261018 ZJH 多捕 IO 控制线的服务与开机时记下的问题
+        fnLineInfo = [pCtlForUi, strLineCtlProblem, pIoForUi, strLineIoProblem] {   // 20261018 ZJH 多捕 IO 控制线的服务与开机时记下的问题
             quartz::ui::LineControlInfo ci;   // 20261015 ZJH 此刻的情况
             if (pCtlForUi && pCtlForUi->active()) {
                 ci.strSummary = pCtlForUi->summary();
@@ -1103,7 +1106,8 @@ int main(int argc, char* argv[]) {
             }
             ci.strIoProblem = strLineIoProblem;   // 20261018 ZJH 配置坏了 / 起不来（开机时记下的原因）
             return ci;
-        });
+        };
+        window.setLineControlInfoFn(fnLineInfo);
     }
     // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
     // 它构造完再填；填之前导出用启动时的方案路径
@@ -1682,6 +1686,9 @@ int main(int argc, char* argv[]) {
     // 20261014 ZJH Q11b-T5：运动页的四个钩子（读状态、点动经装配工位的中枢借用、停止并中止在跑的动作、复位故障；点动 / 停止 / 复位记审计），
     // 实现在 DeviceMotionHooks.cpp（抽出来好测）。asmAsm 在 deviceWin 之前建、之后拆
     quartz::app::installMotionHooks(&devHooks, &assembler, &asmAsm);
+    // 20261020 ZJH Q15b：通讯页的钩子（插件、实例、参数声明、校验、增删改、启停、日志、内置条目；写类存盘并记审计），实现在 DeviceCommHooks.cpp。
+    // commHost 在 deviceWin 之前建、之后拆
+    quartz::app::installCommHooks(&devHooks.comm, &commHost, fnLineInfo, Paths::pluginsComm());
     // 20261014 ZJH Q11b 评审 A-S2：设备窗口「停止」顺带中止精度体检——体检借着中枢走位时中枢的中止管不到它（停止已锁住设备，它之后的下发、
     // 回起点都会被拒；这里让它这一拍做完就收，不接着跑任务表的下一项）。体检控制器在后面建，建好再接上（QPointer：控制器先析构时自动变空）
     QPointer<quartz::ui::PrecisionPageController> pPrecisionForHalt;
@@ -1692,6 +1699,9 @@ int main(int argc, char* argv[]) {
     };
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
+    // 20261020 ZJH Q15b：通讯插件宿主的两条推送（排队发、合并）接到设备窗口的通讯页（09 收不到 10 的信号类型，在这里接）
+    QObject::connect(&commHost, &quartz::app::CommPluginHost::instancesChanged, &deviceWin, [&deviceWin] { deviceWin.commInstancesChanged(); });
+    QObject::connect(&commHost, &quartz::app::CommPluginHost::instanceLogChanged, &deviceWin, [&deviceWin](int nId) { deviceWin.commLogChanged(nId); });
     // 20261004 ZJH 设备窗口改了方案（加相机并绑工位时会把图像源改成相机取图）→ 编辑器与运行画面的参数面板重读方案。
     // 这条信号原来没人接：设备窗口改的值要等重新选中节点才显示出来
     QObject::connect(&deviceWin, &quartz::ui::DeviceWindow::solutionEdited, &editor, [&editor, &window] {
