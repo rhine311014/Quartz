@@ -191,8 +191,8 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - **事件**：插件线程循环调宿主表的 `waitEvent(ctx, 超时, &类型)`（只许一条线程调，返回的指针有效到下一次）。类型 `QUARTZ_COMM_EVENT_*`：
   `STATE_CHANGED {from, to, stateCode, busy, takenOver}`（状态名照 MERLIC：`Preoperational / Initialized / Ready / SingleExecution / ContinuousExecution / Error / Halted`；状态码变了也发：接管 / 交还时 from = to、状态码 264 进出）、
   `READY {jobId}`（每次进就绪都发；jobId = 刚结束的作业，开机 / 复位 / 准备配方之后 = 0）、`RECIPE_PREPARED / RECIPE_UNPREPARED {recipeNo}`、
-  `JOB_STARTED {jobId, recipeNo, continuous, measId, partId}`（进了运行中 / 单次运行之后才发）、`RESULT_READY`（结果记录：`resultId, jobId, recipeNo, state, judge, station, timestamp, jobStart, measId, partId, values: [{name, type, slot, valid, value, values?}]`，
-  时间是 ISO 8601 UTC；`jobStart` 是作业开始的墙钟，连续运行里每条都一样，每件计时 Q15f 起有）、
+  `JOB_STARTED {jobId, recipeNo, continuous, measId, partId}`（进了运行中 / 单次运行之后才发）、`RESULT_READY`（结果记录：`resultId, jobId, recipeNo, state, judge, station, timestamp, jobStart, measId, partId, timing, values: [{name, type, slot, valid, value, values?}]`，
+  时间是 ISO 8601 UTC；`jobStart` 是作业开始的墙钟，连续运行里每条都一样；`timing` 是这一件的计时 `{execStart, execEnd, acqMs, procMs}`（Q15f 起：执行起止 ISO——连续运行从帧到达、单次运行从作业开始算，结束恒等于 `timestamp`；采集耗时 = 执行跨度里不在流程里的毫秒、处理耗时 = 流程总耗时毫秒（单次运行多工位求和）；没有计时为 null，口径见 `docs/通讯插件-存结果.md` §4））、
   `RECIPES_CHANGED {}`（Q15d、ABI 1.1：配方表的号与名字变了；旧插件忽略；靠它的插件按 1.1 编，在 1.0 宿主上会被拒载而不是永远等不到）、`ERROR {code, why, source}`（source = `Ui / Plc / Io / Boot / Recipe / Reassemble / Link / Plugin`；自己动作出的错看 ActionDone）、`ACTION_DONE {actionId, userId, action, ok, code, why, jobId}`（只回给发动作的实例）、`SHUTDOWN`。
   事件发给全部运行着的实例（control 级也收）。每个实例一条有界队列（256）：插件太慢时丢最旧的，下一个事件带 `dropped` 字段说丢了几个——**插件必须容忍丢事件**。
 - **动作**（访问等级有 control 才收）：`queueAction(ctx, JSON, &动作号, 原因, 字节)`，JSON `{"action": "SelectModeAutomatic|PrepareRecipe|UnprepareRecipe|StartSingleJob|StartContinuous|Halt|Reset|Stop|Abort", "recipeId": n, "measId": "…", "partId": "…", "userId": 任意}`。
@@ -210,7 +210,7 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - **工具头** `src/12通讯插件/CommPluginKit.h`（C++17、header-only、只用标准库，可以不用）：`parseJson` / `JsonValue`（严格解析、`\uXXXX` 与代理对、深度上限、数照原文留一份）、
   `jsonQuote` / `JsonObjectWriter` / `jsonDump`（写；`jsonDump` 可缩进）、`hostStatus` / `hostRecipes` / `hostResult` / `hostResults`（查询循环已写好）、`hostLog`、`parseInstanceConfig`（取 `id / name / access / logLevel / params.*`）、`eventName`、`isValidUtf8`（对端发来的原文拼进 JSON 前先核，Q15d）。
 - **出厂插件**：`eventlogger`（事件记录，只要监视；示例兼脚手架模板）、`tcptext`（TCP 文本行协议，监视 + 控制；对接方看 `docs/通讯插件-TCP文本.md`）、
-  `mqtt`（Q15d：自写 MQTT 3.1.1 客户端，主题与 JSON 照 MERLIC MQTT 插件；对接方看 `docs/通讯插件-MQTT.md`；编解码 `插件/MQTT/MqttCodec.h` 可以照着用）、`rest`（Q15e：内嵌最小 HTTP/1.1 服务端，路径与 JSON 照 MERLIC REST 插件的 OpenAPI；对接方看 `docs/通讯插件-REST.md`；HTTP 拆包 `插件/REST/RestHttp.h`、内存数据库 `RestStore.h` 可以照着用）。
+  `mqtt`（Q15d：自写 MQTT 3.1.1 客户端，主题与 JSON 照 MERLIC MQTT 插件；对接方看 `docs/通讯插件-MQTT.md`；编解码 `插件/MQTT/MqttCodec.h` 可以照着用）、`rest`（Q15e：内嵌最小 HTTP/1.1 服务端，路径与 JSON 照 MERLIC REST 插件的 OpenAPI；对接方看 `docs/通讯插件-REST.md`；HTTP 拆包 `插件/REST/RestHttp.h`、内存数据库 `RestStore.h` 可以照着用；OpenAPI 由 `scripts/gen_rest_openapi.py` 生成，别手改）、`saveresults`（Q15f：只监视，每条结果写一行 CSV，表头与行照 MERLIC save-results；对接方看 `docs/通讯插件-存结果.md`；纯逻辑 `插件/存结果/SaveResultsCsv.h`）。
   写网络插件可以照 `src/12通讯插件/插件/TCP文本/`：Winsock 非阻塞 + `select`，一个插件线程轮流处理网络与事件（`waitEvent` 超时 0 取空队列），纯逻辑单独放 header-only 文件让用例直接测。
 - 用例里的假插件 `src/tests/plugins/假通讯/FakeComm.cpp` 全是测试开关（崩溃、短函数表、没名字……），不要照它写。
 

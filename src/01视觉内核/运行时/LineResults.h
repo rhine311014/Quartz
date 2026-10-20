@@ -45,6 +45,27 @@ struct LineJobTag {
     QString strPartId;   // 20261020 ZJH 零件号（空 = 没带）
 };
 
+// 20261020 ZJH Q15f-P1（设计 docs/superpowers/specs/2026-10-20-quartz-q15f-save-results-design.md R1，取舍 F-a / F-b / F-l）：一条结果的每件计时
+// （照 MERLIC 的 processingTimes：执行起止、采集耗时、处理耗时）。起止是墙钟（UTC 毫秒）；两个耗时按整数微秒存（Q15f 评审 A-M3：
+// 合并时整数累加，写 JSON 时才除 1000，不出 90.30000000000001 这种浮点尾巴）。恒有：结束 = 这条结果的出结果墙钟（Timestamp）
+struct LineTiming {
+    bool   bValid = false;    // 20261020 ZJH 有没有计时（没有帧的超时记录、单次运行一个带帧的工位都没到 = 没有）
+    qint64 nStartMs = 0;      // 20261020 ZJH 执行开始：连续运行 = 帧到达那一刻；单次运行 = 作业开始（MERLIC 的口径，取舍 F-l）
+    qint64 nEndMs = 0;        // 20261020 ZJH 执行结束 = 出结果那一刻（中止 / 超时补的那一条 = 中止那一刻）
+    qint64 nAcqUs = 0;        // 20261020 ZJH 采集耗时（微秒）：执行跨度里不在流程里的时间（连续运行 = 帧到了排队等处理 + 收尾；单次运行另含触发、曝光、传输）
+    qint64 nProcUs = 0;       // 20261020 ZJH 处理耗时（微秒）：流程总耗时（单次运行并多个工位 = 求和，取舍 F-b）
+};
+
+// 20261020 ZJH Q15f-P1：一条工位记录的计时。nNowMs = 交到汇集器那一刻的墙钟（= 结束）；帧到达 → 跑完的跨度按同一单调钟相减，
+// 不可信（帧时刻没有、倒退、比流程耗时还短、超过 1 小时）时按流程耗时算。开始 = 工位线程跑完时盖的墙钟（rec.nWallMs；没有 / 不可信用 nNowMs）− 跨度
+// （评审 A-M4：不让发布链的耗时把开始推后）；交到汇集器之前那一段算进采集耗时。没有帧、流程耗时超过 1 小时、开始不是正数 = 没有计时
+LineTiming timingOfRecord(const RunRecord& rec, qint64 nNowMs);
+// 20261020 ZJH Q15f-P1：单次运行并多个工位的计时：开始取最早、结束取最晚、处理求和、采集 = max(0, 跨度 − 处理)；只有一个有效的原样交回；全无效 = 没有
+LineTiming mergeTimings(const QVector<LineTiming>& vecTimings);
+// 20261020 ZJH Q15f 评审 B-I1 / B-I2（取舍 F-l）：单次运行的口径——结束拉到出结果那一刻 nResultMs（中止 / 超时补的那条 = 中止那一刻），
+// 开始提前到作业开始 nJobStartMs（照 MERLIC：单次运行的执行从作业开始算，采集耗时含触发、曝光、传输）；延长的部分都算进采集耗时。没有计时原样交回
+LineTiming singleJobTiming(const LineTiming& merged, qint64 nJobStartMs, qint64 nResultMs);
+
 // 20261015 ZJH 一条结果
 struct LineResultRecord {
     quint32         nResultId = 0;                    // 20261015 ZJH 结果号（进程内从 1 起递增）
@@ -58,6 +79,7 @@ struct LineResultRecord {
     QString         strMeasId;                        // 20261020 ZJH Q15a：作业带的测量号（空 = 没带）
     QString         strPartId;                        // 20261020 ZJH Q15a：作业带的零件号
     qint64          nJobStartMs = 0;                 // 20261020 ZJH Q15a：作业开始那一刻的墙钟（UTC 毫秒；作业级：连续运行里每条都是这一段的起点；MERLIC 每次迭代的 EXEC_START / END 与耗时留给 Q15f）
+    LineTiming      timing;                          // 20261020 ZJH Q15f-P1：这一件的计时（每次迭代的执行起止与耗时；没有 = bValid 假）
 };
 
 // 20261015 ZJH 收件人（产线控制块的收件箱实现它）。deliver 在任意线程上调（工位线程、调 abortSingle 的线程）：必须线程安全、不得阻塞
@@ -107,11 +129,13 @@ private:
         LineResultState eState = LineResultState::Completed;   // 20261015 ZJH 这一条的状态
         bool            bOk = false;                          // 20261015 ZJH 工位判定
         QVector<ExposedValue> vecValues;                      // 20261015 ZJH 记录里的开放结果值
+        LineTiming      timing;                               // 20261020 ZJH Q15f-P1：这个工位这一件的计时（并的时候合起来）
     };
     // 20261015 ZJH 按清单排值（调用方持锁）：mapStations = 工位 → 它交来的值；不在里面的工位的项标志 0
     QVector<ExposedValue> arrangeLocked(const QHash<QString, QVector<ExposedValue>>& mapStations) const;
     // 20261015 ZJH 并单次作业（调用方持锁）：缺席的工位按 eMissing 算
-    LineResultRecord mergeSingleLocked(LineResultState eMissing);
+    // 20261020 ZJH Q15f 评审 A-M1 / A-M2：nNowMs = 调用方在锁里取的墙钟（出结果那一刻；号序即时序）
+    LineResultRecord mergeSingleLocked(LineResultState eMissing, qint64 nNowMs);
     void deliverLocked(const LineResultRecord& rec);      // 20261015 ZJH Q13d 评审 A-I1：持锁投收件箱（分号与进箱同一把锁）
     void notifySingleDone(const LineResultRecord& rec);   // 20261015 ZJH 锁外调单次完成回调
 

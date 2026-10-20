@@ -46,7 +46,7 @@ extern "C" {
 #define QUARTZ_COMM_EVENT_RECIPE_PREPARED   3   // {recipeNo}
 #define QUARTZ_COMM_EVENT_RECIPE_UNPREPARED 4   // {recipeNo}
 #define QUARTZ_COMM_EVENT_JOB_STARTED       5   // {jobId, recipeNo, continuous, measId, partId}
-#define QUARTZ_COMM_EVENT_RESULT_READY      6   // 结果记录全文（设计 R7）
+#define QUARTZ_COMM_EVENT_RESULT_READY      6   // 结果记录全文（设计 R7）；Q15f 起多一个 timing {execStart, execEnd, acqMs, procMs} 或 null（只加字段，旧插件不看即可）
 #define QUARTZ_COMM_EVENT_ERROR             7   // {code, why, source}：source = Ui / Plc / Io / Boot / Recipe / Reassemble / Link / Plugin（自己动作出的错看 ActionDone）
 #define QUARTZ_COMM_EVENT_ACTION_DONE       8   // {actionId, userId, action, ok, code, why, jobId}：只回给发动作的那个实例；jobId = 这个动作起的作业
 #define QUARTZ_COMM_EVENT_SHUTDOWN          9   // {}：宿主要停这个实例了（之后马上调 stop）

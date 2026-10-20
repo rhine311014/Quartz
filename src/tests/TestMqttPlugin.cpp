@@ -314,6 +314,9 @@ TEST_CASE("Q15d-P2 mqtt plugin: actions arrive on the action topic, results and 
     CHECK(pRes->nQos == 0);
     CHECK(pRes->strPayload.find(R"("id":1,"recipeId":"0","jobId":1,"measId":"M-1","partId":null)") != std::string::npos);
     CHECK(pRes->strPayload.find(R"("resultState":"Completed")") != std::string::npos);
+    // 20261020 ZJH Q15f 评审 B-M10：有帧的结果带宿主算的计时（这条记录没给帧时刻与流程耗时：按兜底，采集 0、处理 0）
+    CHECK(pRes->strPayload.find(R"("acquisitionDurationMillis":0,"processingDurationMillis":0})") != std::string::npos);
+    CHECK(pRes->strPayload.find(R"("processingTimes":{"executionStartTime":")") != std::string::npos);
     // 20261020 ZJH 动作做不成（已在跑再启动）：error 主题，cause = 动作名，QoS 2
     broker.send(mq::encodePublish("quartz/action", R"({"actionType":"StartContinuous"})", 0, false, false, 0));
     REQUIRE(broker.waitTopic("quartz/error"));

@@ -8,7 +8,8 @@
 | `CommPluginKit.h` | Q15c：给插件用的 C++17 工具头（只用标准库，header-only）：JSON 读写、宿主表查询循环、日志、实例配置取值 |
 | `插件/事件记录/` | Q15c：出厂示例插件 `eventlogger`（只要监视；每个事件进实例日志、可选按日写文件）——也是脚手架 `scripts/new_comm_plugin.ps1` 的模板 |
 | `插件/MQTT/` | Q15d：出厂插件 `mqtt`（自写 MQTT 3.1.1 客户端：订阅动作主题、发 retained 状态 / 配方、结果、错误，照 MERLIC 主题表）；编解码 `MqttCodec.h`、主题与载荷 `MqttProtocol.h`（插件与用例共用） |
-| `插件/REST/` | Q15e：出厂插件 `rest`（内嵌 HTTP/1.1 服务端，照 MERLIC REST 插件的端点；带内置网页与 OpenAPI）；HTTP 拆包 `RestHttp.h`、内存数据库 `RestStore.h`、端点 `RestApi.h`、网页与规格 `RestAssets.h`（插件与用例共用） |
+| `插件/REST/` | Q15e：出厂插件 `rest`（内嵌 HTTP/1.1 服务端，照 MERLIC REST 插件的端点；带内置网页与 OpenAPI）；HTTP 拆包 `RestHttp.h`、内存数据库 `RestStore.h`、端点 `RestApi.h`、网页与规格 `RestAssets.h`（插件与用例共用；其中的 OpenAPI 由 `scripts/gen_rest_openapi.py` 生成） |
+| `插件/存结果/` | Q15f：出厂插件 `saveresults`（只要监视；每条结果写一行 CSV，表头与行照 MERLIC save-results，可加测量号 / 零件号 / 计时；三种文件名）；纯逻辑 `SaveResultsCsv.h`（插件与用例共用） |
 | `插件/TCP文本/` | Q15c：出厂插件 `tcptext`（Winsock 行协议：命令 → OK / ERR、按模板推结果；服务端 / 客户端）；纯逻辑在 `TcpTextProtocol.h`（插件与用例共用） |
 
 约束：

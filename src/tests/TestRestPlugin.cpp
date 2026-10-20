@@ -100,6 +100,9 @@ struct RsRig {
         r.strStation = QStringLiteral("甲");
         r.bHasFrame = true;
         r.bOk = bOk;
+        r.nFrameTsUs = 1000000;        // 20261020 ZJH Q15f-P1：帧到 → 跑完 12 ms、流程 9 ms（采集 3 ms）
+        r.nDoneTsUs = 1012000;
+        r.report.nTotalUs = 9000;
         hub.onRecord(r);
     }
     QString log(int nId) const { return pHost->instanceLog(nId).join(QLatin1Char('\n')); }
@@ -262,7 +265,12 @@ TEST_CASE("Q15e-P3 rest plugin: a start action answers with its job id once it r
     CHECK(oRes.value(QStringLiteral("job_id")).toInt() == nJob);
     CHECK(oRes.value(QStringLiteral("meas_id")).toString() == QStringLiteral("LOT-1"));
     CHECK(oRes.value(QStringLiteral("result_state")).toString() == QStringLiteral("Completed"));
-    CHECK(oRes.value(QStringLiteral("processing_times")).isNull());
+    // 20261020 ZJH Q15f-P1：宿主算的每件计时经 RESULT_READY 到了插件（tracer：汇集器 → 宿主 JSON → REST）
+    const QJsonObject oPt = oRes.value(QStringLiteral("processing_times")).toObject();
+    CHECK(oPt.value(QStringLiteral("acquisition_duration_ms")).toDouble() == 3.0);
+    CHECK(oPt.value(QStringLiteral("processing_duration_ms")).toDouble() == 9.0);
+    CHECK(oPt.value(QStringLiteral("execution_end_date_rfc3339")).toString() == oRes.value(QStringLiteral("creation_date_rfc3339")).toString());   // 20261020 ZJH 连续：结束 = 出结果
+    CHECK(oPt.value(QStringLiteral("execution_start_date_rfc3339")).toString() < oPt.value(QStringLiteral("execution_end_date_rfc3339")).toString());   // 20261020 ZJH ISO 同格式：字典序 = 时间序
     // 20261020 ZJH 再开始（已在跑）：动作 Failed，错误进库、status 里列着
     r = cli.call("POST", "/api/v1/recipes/actions", R"({"action":"StartContinuous","recipe_id":0})");
     CHECK(r.json().object().value(QStringLiteral("job_id")).isNull());

@@ -5,11 +5,16 @@
 #include "PermGuard.h"    // 20261020 ZJH 权限
 #include "WheelGuard.h"   // 20261020 ZJH 没焦点的编辑器不吃滚轮
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
+#include <QFileDialog>   // 20261020 ZJH Q15f 评审 B-I3：参数的「选目录 / 选文件」
 #include <QFileInfo>
+#include <QPointer>
+#include <QRegularExpression>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -34,6 +39,22 @@
 namespace quartz::ui {
 
 namespace {   // 20261020 ZJH 本文件私有
+
+// 20261020 ZJH Q15f 评审 B-I3：选目录 / 选文件对话框从哪里开——把输入框里的 %名字% 按本进程的环境变量展开（找不到的原样），存在就从它开，否则从用户目录开
+QString browseStartOf(const QString& strText) {
+    QString strOut = strText;   // 20261020 ZJH 展开后的
+    static const QRegularExpression s_reVar(QStringLiteral("%([^%]+)%"));   // 20261020 ZJH %名字%
+    QRegularExpressionMatchIterator it = s_reVar.globalMatch(strText);   // 20261020 ZJH 逐个变量
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();   // 20261020 ZJH 一个变量
+        const QString strValue = qEnvironmentVariable(m.captured(1).toUtf8().constData());   // 20261020 ZJH 它的值
+        if (!strValue.isEmpty()) strOut.replace(m.captured(0), strValue);   // 20261020 ZJH 有：换掉（没有：原样，下面判不存在）
+    }
+    const QFileInfo fi(strOut);   // 20261020 ZJH 看存不存在
+    if (fi.isDir()) return fi.absoluteFilePath();   // 20261020 ZJH 是目录：从它开
+    if (fi.exists() || fi.dir().exists()) return fi.dir().absolutePath();   // 20261020 ZJH 是文件 / 文件还没有但目录在：从所在目录开
+    return QDir::homePath();   // 20261020 ZJH 都不在：用户目录
+}
 
 constexpr int kRoleKind = Qt::UserRole;          // 20261020 ZJH 左栏行：1 内置条目、2 实例
 constexpr int kRoleId = Qt::UserRole + 1;        // 20261020 ZJH 左栏行：内置条目下标 / 实例编号
@@ -667,6 +688,24 @@ QWidget* CommPage::buildEditor(const CommUiParamSpec& spec, bool bEditable) {
             if (spec.eType == CommUiParamType::Password) p->setEchoMode(QLineEdit::Password);
             // 20261020 ZJH 失焦无条件发：交值处按新旧比（没变不算改）
             connect(p, &QLineEdit::editingFinished, this, [this, strKey, p] { onParamCommitted(strKey, p->text()); });
+            // 20261020 ZJH Q15f 评审 B-I3：控件提示 directory / file——输入框尾部一个「选目录 / 选文件」按钮（编辑器仍是这个输入框：着色、压灰、用例按名字找都不变）
+            if (spec.eType == CommUiParamType::Text && (spec.strWidget == QStringLiteral("directory") || spec.strWidget == QStringLiteral("file"))) {
+                const bool bDir = spec.strWidget == QStringLiteral("directory");   // 20261020 ZJH 选目录还是选文件
+                QAction* pBrowse = p->addAction(style()->standardIcon(bDir ? QStyle::SP_DirOpenIcon : QStyle::SP_FileIcon), QLineEdit::TrailingPosition);   // 20261020 ZJH 尾部按钮
+                pBrowse->setObjectName(QStringLiteral("commParamBrowse_") + strKey);   // 20261020 ZJH 用例按名字找
+                pBrowse->setProperty("widget", spec.strWidget);                        // 20261020 ZJH 用例读是哪种（不靠提示文字：会翻译）
+                pBrowse->setToolTip(bDir ? tr("选目录…") : tr("选文件…"));
+                QPointer<QLineEdit> pGuard(p);   // 20261020 ZJH 对话框开着时右栏可能被重建（状态变了），输入框会被删：回来先看还在不在
+                connect(pBrowse, &QAction::triggered, this, [this, strKey, pGuard, bDir] {
+                    if (!pGuard || !pGuard->isEnabled()) return;   // 20261020 ZJH 没了 / 压灰（没权限）
+                    const QString strStart = browseStartOf(pGuard->text());   // 20261020 ZJH 从哪里开
+                    const QString strPicked = bDir ? QFileDialog::getExistingDirectory(this, tr("选目录"), strStart)
+                                                   : QFileDialog::getOpenFileName(this, tr("选文件"), strStart);   // 20261020 ZJH 模态选
+                    if (strPicked.isEmpty() || !pGuard) return;   // 20261020 ZJH 取消了 / 对话框开着时输入框被删了
+                    pGuard->setText(QDir::toNativeSeparators(strPicked));   // 20261020 ZJH 写回（Windows 写法的反斜杠）
+                    onParamCommitted(strKey, pGuard->text());   // 20261020 ZJH 同失焦：交值（交值处再查一次权限）
+                });
+            }
             pEditor = p;
             break;
         }
@@ -1199,7 +1238,16 @@ QString CommPage::editorTraitsForTest(const QString& strKey) const {
         for (int i = 0; i < p4->count(); ++i) lst << p4->itemText(i);
         return QStringLiteral("enum|") + lst.join(QLatin1Char(','));
     }
-    if (auto* p5 = qobject_cast<QLineEdit*>(pEditor)) return p5->echoMode() == QLineEdit::Password ? QStringLiteral("password") : QStringLiteral("text");
+    if (auto* p5 = qobject_cast<QLineEdit*>(pEditor)) {
+        if (p5->echoMode() == QLineEdit::Password) return QStringLiteral("password");   // 20261020 ZJH 密码框
+        // 20261020 ZJH Q15f 评审 B-I3：带「选目录 / 选文件」按钮的写成 text|<提示>|<按钮可用>
+        for (QAction* pAct : p5->actions()) {
+            if (pAct->objectName() == QStringLiteral("commParamBrowse_") + strKey) {
+                return QStringLiteral("text|%1|%2").arg(pAct->property("widget").toString()).arg(p5->isEnabled() ? 1 : 0);
+            }
+        }
+        return QStringLiteral("text");   // 20261020 ZJH 普通文字框
+    }
     return QString();
 }
 

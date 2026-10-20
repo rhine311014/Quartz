@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 21:33 - Q15f 存结果与每件计时
+- **修改文件**: 新增 `src/12通讯插件/插件/存结果/{SaveResultsCsv.h,SaveResults.cpp,CMakeLists.txt}`、`src/tests/{TestSaveResultsCsv,TestSaveResultsPlugin}.cpp`、`scripts/gen_rest_openapi.py`、`docs/通讯插件-存结果.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15f-save-results-design.md,specs/2026-10-20-quartz-q15f-rulings.md,plans/2026-10-20-q15f-save-results.md}`；修改 `src/01视觉内核/运行时/LineResults.{h,cpp}`、`src/10应用/{CommPluginModel.h,CommPluginModel.cpp,DeviceCommHooks.cpp}`、`src/09界面/设备页/{CommPage.cpp,CommUiTypes.h}`、`src/12通讯插件/{CommAbi.h,README.md}`、`src/12通讯插件/插件/MQTT/MqttProtocol.h`、`src/12通讯插件/插件/REST/{RestApi.h,RestAssets.h}`、`resources/i18n/quartz_en.ts`、根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestLineResults.cpp,TestCommPluginModel.cpp,TestMqttCodec.cpp,TestMqttPlugin.cpp,TestRestApi.cpp,TestRestPlugin.cpp,TestDeviceCommHooks.cpp,TestAsmUi.cpp}`、`src/tests/plugins/假通讯/FakeComm.cpp`、`docs/{通讯插件-MQTT.md,通讯插件-REST.md,SDK-插件.md}`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15f P1–P3 + 两份评审修正（A 严重 1 / 重要 4 / 次要 12、B 严重 1 / 重要 5 / 次要 12）。宿主每件计时（执行起止、采集 / 处理耗时；整数微秒、锚在工位线程的墙钟、单次运行按 MERLIC 口径）进结果 JSON，MQTT / REST 填上；出厂插件 saveresults：每条结果一行 CSV，表头 / 行 / 文件名照 MERLIC，配方号格式按准备期清空（评审抓到原来停一次机就清空这一轮的结果），写不了计数节流、约每秒提交到盘、半行补换行、共享冲突换后缀、停时写完排着的；通讯页参数控件提示「选目录」。收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4231 / 4231；i18n 漏包 0 / 未译 0；节点健康 8 节点 PASS。变异 60 处：57 红、1 处等价、2 处（停时写完排着的、写失败后歇）用例造不出写成取舍 F-q。
+- **关联功能**: Q15 通讯插件第六段（设计 R1–R7，取舍 F-a…F-q）
+
 ### 19:20 - Q15e REST 插件
 - **修改文件**: 新增 `src/12通讯插件/插件/REST/{RestHttp.h,RestStore.h,RestApi.h,RestAssets.h,Rest.cpp,CMakeLists.txt}`、`src/tests/{TestRestHttp,TestRestApi,TestRestPlugin}.cpp`、`docs/通讯插件-REST.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15e-rest-design.md,specs/2026-10-20-quartz-q15e-rulings.md,plans/2026-10-20-q15e-rest.md}`；修改 `src/10应用/CommPluginHost.cpp`、`src/12通讯插件/{CommAbi.h,README.md}`、`src/12通讯插件/插件/TCP文本/TcpText.cpp`、根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

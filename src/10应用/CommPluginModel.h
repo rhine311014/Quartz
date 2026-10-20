@@ -97,6 +97,9 @@ struct CommParamSpec {
     QVector<CommParamItem> vecItems;                       // 20261020 ZJH 枚举的选项（enum 必须至少一个）
     QString                strSuffix;                      // 20261020 ZJH 单位后缀（如「ms」）
     QString                strHint;                        // 20261020 ZJH 提示（tooltip）
+    // 20261020 ZJH Q15f 评审 B-I3（Q15b R12 推下来的）：控件提示——text 参数写 "directory" / "file" 时通讯页在输入框尾部加「选目录 / 选文件」按钮；
+    // 别的类型或认不出的提示忽略（只提醒），ABI 不变（旧宿主不认这个键也照常用）
+    QString                strWidget;
 };
 
 // 20261020 ZJH 类型的写法："int" / "real" / "bool" / "text" / "password" / "enum"

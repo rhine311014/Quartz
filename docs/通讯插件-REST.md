@@ -63,12 +63,14 @@
 
 ```json
 {"result_id": 41, "recipe_id": 3, "job_id": 12, "result_state": "Completed", "meas_id": "LOT-7", "part_id": null,
- "processing_times": null, "creation_date_rfc3339": "2026-10-20T01:02:03.004Z",
+ "processing_times": {"execution_start_date_rfc3339": "2026-10-20T01:02:02.900Z", "execution_end_date_rfc3339": "2026-10-20T01:02:03.004Z",
+                      "acquisition_duration_ms": 0.368, "processing_duration_ms": 103.5},
+ "creation_date_rfc3339": "2026-10-20T01:02:03.004Z",
  "content": {"宽": 2.5, "多值": [1, 2]}, "data_components": {}}
 ```
 
 - `content` 按开放结果的名字；**无效的值、有效但为空 / NaN 的值都不出现**（看「这个名字不在 content 里」）；一项写了多个值时是数组（数组里可能有 null）；同名的第二个起名字后加 `#2`、`#3`。
-- `recipe_id` 0 = 没准备配方时跑出来的；`processing_times` 暂时是 null（每件计时以后加）；没有图像（`data_components` 恒为 `{}`，图像端点 404）。
+- `recipe_id` 0 = 没准备配方时跑出来的；`processing_times` = 这一件的执行起止（UTC；连续运行从帧到达算、单次运行从作业开始算，结束 = 出结果）、采集耗时（执行跨度里不在流程里的时间）、处理耗时（流程总耗时；单次运行多个工位求和），口径见 [存结果说明 §4](通讯插件-存结果.md)，没有计时的结果（等帧超时补的）为 null；没有图像（`data_components` 恒为 `{}`，图像端点 404）。
 
 ## 5. 事件
 
@@ -99,7 +101,7 @@
 
 - 只认 IPv4；没有 HTTP/2、分块传输、CORS；POST 要 `Content-Type: application/json`、Host 要是 IPv4 / localhost（§1）；多出来的状态码 403 / 405 / 408 / 411 / 413 / 414 / 415 / 421 / 431 / 501 / 503 / 505。
 - 没有图像结果（图像端点 404、`data_components` 为 `{}`）；`parameters`（迭代参数）不支持；配方的 `inputs` / `outputs` / `output_data` 是空数组、`acquisition_sequence` 为 null。
-- `processing_times` 为 null；`content` 里无效的值不写、多值写数组（MERLIC 的规格只允许标量）。
+- `processing_times` 的采集耗时口径与 MERLIC 不同：连续运行时 MERLIC 从「开始等图」算（含等图与传输，处理跟不上时趋近 0），Quartz 从帧到达算（排队等处理，处理跟不上时变大）——两者趋势相反，不能横比；单次运行一致；`content` 里无效的值不写、多值写数组（MERLIC 的规格只允许标量）。
 - 事件的 `cause` 一律 `{action_id: null, origin: {kind: VisionSystem, origin_id: null}}`（MERLIC 规格要求整数 action_id）；`StateChanged.action_cause` 为 null；不发 `AcquisitionDone`。
 - 开始作业的应答最多等 3 s，`job_id` 可能是 null（MERLIC 总会给）。
 - `running_job` 可能指向 `/jobs` 里没有的作业（作业在实例起来之前开始、又没被起实例时的快照补上的情况极少）；在设备窗口改任何参数都会重起实例、库清空。

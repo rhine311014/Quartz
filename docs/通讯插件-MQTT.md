@@ -67,11 +67,14 @@
 
 ```json
 {"id": 41, "recipeId": "3", "jobId": 12, "measId": "LOT-7", "partId": null,
- "timestamp": "2026-10-20T01:02:03.004Z", "processingTimes": null, "resultState": "Completed",
+ "timestamp": "2026-10-20T01:02:03.004Z",
+ "processingTimes": {"executionStartTime": "2026-10-20T01:02:02.900Z", "executionEndTime": "2026-10-20T01:02:03.004Z",
+                     "acquisitionDurationMillis": 0.368, "processingDurationMillis": 103.5},
+ "resultState": "Completed",
  "content": [{"name": "宽", "value": 2.5}, {"name": "多值", "value": [1, 2]}, {"name": "无效", "value": null}]}
 ```
 
-- `id` = 结果号；`resultState` = `Completed / Processing / Aborted / Failed`；无效的开放结果 `value` 为 null；`processingTimes` 暂时是 null（每件计时以后加）。
+- `id` = 结果号；`resultState` = `Completed / Processing / Aborted / Failed`；无效的开放结果 `value` 为 null；`processingTimes` = 这一件的执行起止（UTC；连续运行从帧到达算、单次运行从作业开始算，结束 = 出结果）、采集耗时（执行跨度里不在流程里的时间）、处理耗时（流程总耗时；单次运行多个工位求和），口径见 [存结果说明 §4](通讯插件-存结果.md)；没有计时的结果（等帧超时补的）写 null。
 
 ## 5. 错误 JSON（`{prefix}/error`）
 
@@ -108,4 +111,4 @@
 - MERLIC 手册自己前后有两种写法：`runningJobId` / `status/runningJobId`、`preparedRecipeId` / `preparedRecipeIds`——Quartz 用 **`status/runningJobId`** 与 **`preparedRecipeIds`**。
 - 只有控制权限时什么都不发（§1）。
 - 动作主题上 retained 的消息不执行（§3）；断线期间的结果 / 错误不补发（§2）。
-- `processingTimes` 暂为 null。
+- `processingTimes` 的采集耗时口径与 MERLIC 不同：连续运行时 MERLIC 从「开始等图」算（含等图与传输，处理跟不上时趋近 0），Quartz 从帧到达算（排队等处理，处理跟不上时变大）——两者趋势相反，不能横比；单次运行一致。

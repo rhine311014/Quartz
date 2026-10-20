@@ -22446,6 +22446,22 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Available plugins</translation>
         </message>
         <message>
+            <source>选目录…</source>
+            <translation>Choose Folder…</translation>
+        </message>
+        <message>
+            <source>选文件…</source>
+            <translation>Choose File…</translation>
+        </message>
+        <message>
+            <source>选目录</source>
+            <translation>Choose Folder</translation>
+        </message>
+        <message>
+            <source>选文件</source>
+            <translation>Choose File</translation>
+        </message>
+        <message>
             <source>没有「通讯设置」权限：没改</source>
             <translation>No "Communication Settings" permission: not changed</translation>
         </message>

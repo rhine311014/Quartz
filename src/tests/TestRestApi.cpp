@@ -180,6 +180,12 @@ TEST_CASE("Q15e-P2 rest api: host events become jobs, results, errors and events
     r = m.handle(request("GET", "/api/v1/results/41"), host.port(), true, true);
     CHECK(r.strBody == R"({"result_id":41,"recipe_id":1,"job_id":7,"result_state":"Completed","meas_id":"M-1","part_id":null,"processing_times":null,)"
                        R"("creation_date_rfc3339":"2026-10-20T01:02:03.004Z","content":{"宽":2.50,"多":[1,2],"宽#2":"x"},"data_components":{}})");
+    // 20261020 ZJH Q15f-P1：宿主带了计时 → processing_times 照 MERLIC 的四个键（数照原文）
+    CHECK(ra::visionResultJson(parsed(R"({"resultId":42,"jobId":7,"recipeNo":1,"state":"Completed","timestamp":"t","measId":"","partId":"",)"
+                                      R"("timing":{"execStart":"2026-10-20T01:02:02.900Z","execEnd":"2026-10-20T01:02:03.004Z","acqMs":0.368,"procMs":103.5},"values":[]})"))
+              .find(R"("processing_times":{"execution_start_date_rfc3339":"2026-10-20T01:02:02.900Z","execution_end_date_rfc3339":"2026-10-20T01:02:03.004Z",)"
+                    R"("acquisition_duration_ms":0.368,"processing_duration_ms":103.5})") != std::string::npos);
+    CHECK(ra::processingTimesJson(parsed("null")) == "null");
     // 20261020 ZJH 错误：组件按码（评审 A-M3 / B-I6）、brief 到第一个冒号、cause / action_id 为 null
     r = m.handle(request("GET", "/api/v1/errors/1"), host.port(), true, true);
     CHECK(r.strBody == R"({"error_id":1,"severity":"Error","component":"Communicator","code":10241,"cause":null,"action_id":null,"brief":"区域读写不成","message":"区域读写不成：重连中"})");
@@ -424,6 +430,13 @@ TEST_CASE("Q15e-P2 rest api: the web app and OpenAPI document are served; the we
             for (std::size_t j = 0; j < resp.size(); ++j) CHECK((resp.at(j).has("description") || resp.at(j).has("$ref")));
         }
     }
+    // 20261020 ZJH Q15f-P1：VisionResult 的 processing_times 是 null 或 ProcessingTimes（四个键都必填），引用的模式在
+    const kit::JsonValue& schemas = spec["components"]["schemas"];   // 20261020 ZJH 全部模式
+    const kit::JsonValue& pt = schemas["VisionResult"]["properties"]["processing_times"]["oneOf"];   // 20261020 ZJH 两种取值
+    REQUIRE(pt.size() == 2);
+    CHECK(pt.at(0)["type"].toStr() == "null");
+    CHECK(pt.at(1)["$ref"].toStr() == "#/components/schemas/ProcessingTimes");
+    CHECK(schemas["ProcessingTimes"]["required"].size() == 4);
 }
 
 TEST_CASE("Q15e-P2 rest api: settings default like MERLIC and validation flags the address") {

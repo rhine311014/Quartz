@@ -317,6 +317,17 @@ inline std::string rawJson(const kit::JsonValue& v) {
     }
 }
 
+// 20261020 ZJH Q15f-P1（设计 2026-10-20-quartz-q15f-save-results-design R6）：宿主结果记录的 timing → MERLIC 的 processingTimes；没有计时 = null
+inline std::string processingTimesJson(const kit::JsonValue& t) {
+    if (!t.isObject()) return "null";   // 20261020 ZJH 没有计时（超时补的、旧宿主）：同原来写 null
+    return kit::JsonObjectWriter()
+        .raw("executionStartTime", rawJson(t["execStart"]))          // 20261020 ZJH 执行开始（RFC 3339 串）
+        .raw("executionEndTime", rawJson(t["execEnd"]))              // 20261020 ZJH 执行结束
+        .raw("acquisitionDurationMillis", rawJson(t["acqMs"]))       // 20261020 ZJH 采集耗时（毫秒，数照原文）
+        .raw("processingDurationMillis", rawJson(t["procMs"]))       // 20261020 ZJH 处理耗时
+        .text();   // 20261020 ZJH 交回紧凑 JSON
+}
+
 // 20261020 ZJH 一条结果的主题与载荷：{prefix}/recipes/{配方号}/result 与每个值的 /result/content/{序号}/value
 struct ResultTopics {
     std::string strRecipeId;                                    // 20261020 ZJH 配方号（主题里用）
@@ -349,7 +360,7 @@ inline ResultTopics resultTopics(const kit::JsonValue& rec) {
                       .raw("measId", strOrNull("measId"))
                       .raw("partId", strOrNull("partId"))
                       .raw("timestamp", rawJson(rec["timestamp"]))
-                      .raw("processingTimes", "null")   // 20261020 ZJH 每件计时 Q15f 才有
+                      .raw("processingTimes", processingTimesJson(rec["timing"]))   // 20261020 ZJH Q15f-P1：每件计时（没有 = null）
                       .str("resultState", rec["state"].toStr())
                       .raw("content", strContent)
                       .text();

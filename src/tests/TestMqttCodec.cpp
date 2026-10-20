@@ -260,6 +260,13 @@ TEST_CASE("Q15d-P2 mqtt plugin: recipes, results and errors take MERLIC's JSON s
     CHECK(r.vecValues[0] == std::pair<std::string, std::string>{"result/content/0/value", "2.50"});
     CHECK(r.vecValues[1].second == "null");
     CHECK(r.vecValues[2].second == "[1,2]");
+    // 20261020 ZJH Q15f-P1：宿主带了计时 → processingTimes 照 MERLIC 的四个键（数照原文）；timing 为 null 时仍写 null（上面那条）
+    const mp::ResultTopics rt = mp::resultTopics(parsed(
+        R"({"resultId":8,"jobId":12,"recipeNo":3,"state":"Completed","timestamp":"2026-10-20T01:02:03.004Z","measId":"","partId":"",)"
+        R"("timing":{"execStart":"2026-10-20T01:02:02.900Z","execEnd":"2026-10-20T01:02:03.004Z","acqMs":0.368,"procMs":103.5},"values":[]})"));
+    CHECK(rt.strResult.find(R"("processingTimes":{"executionStartTime":"2026-10-20T01:02:02.900Z","executionEndTime":"2026-10-20T01:02:03.004Z",)"
+                            R"("acquisitionDurationMillis":0.368,"processingDurationMillis":103.5})") != std::string::npos);
+    CHECK(mp::processingTimesJson(parsed("null")) == "null");
     // 20261020 ZJH 错误：brief 到第一个「：」/「。」/ 换行，最多 80 字符；code 钳到 0–65535；cause 空 = null
     CHECK(mp::briefOf("产线由 PLC 控制：接管后才能在本机操作") == "产线由 PLC 控制");
     CHECK(mp::briefOf("相机掉线。重连中") == "相机掉线");

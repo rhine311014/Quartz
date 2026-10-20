@@ -499,6 +499,15 @@ bool parseCommParamSpecs(const QByteArray& json, QVector<CommParamSpec>* pOut, Q
         s.strCategory = e.value(QStringLiteral("category")).toString();
         s.strSuffix = e.value(QStringLiteral("suffix")).toString();
         s.strHint = e.value(QStringLiteral("hint")).toString();
+        // 20261020 ZJH Q15f 评审 B-I3：控件提示（只认 text 的 directory / file；别的提醒后忽略，参数照常可用）
+        const QString strWidget = e.value(QStringLiteral("widget")).toString().trimmed().toLower();   // 20261020 ZJH 写的提示
+        if (!strWidget.isEmpty()) {   // 20261020 ZJH 写了
+            if (s.eType == CommParamType::Text && (strWidget == QStringLiteral("directory") || strWidget == QStringLiteral("file"))) {
+                s.strWidget = strWidget;   // 20261020 ZJH 认得
+            } else if (pWarnings) {   // 20261020 ZJH 认不出 / 类型不对：提醒（不跳过这一项）
+                *pWarnings << strWhere + QStringLiteral("「%1」的 widget「%2」认不出（只有 text 的 directory / file），忽略").arg(s.strKey, strWidget);   // i18n: skip
+            }
+        }
         // 20261020 ZJH 数值类型的范围与步长
         if (s.eType == CommParamType::Int || s.eType == CommParamType::Real) {
             const QJsonValue vMin = e.value(QStringLiteral("min"));   // 20261020 ZJH 下限
@@ -771,6 +780,15 @@ QJsonObject commResultJson(const vision::LineResultRecord& rec) {
         }
         arrValues.append(o);   // 20261020 ZJH 收下
     }
+    // 20261020 ZJH Q15f-P1（设计 R1）：每件计时——{execStart, execEnd, acqMs, procMs}，没有 = null（ABI 只加字段）
+    QJsonValue timing(QJsonValue::Null);   // 20261020 ZJH 缺省没有
+    if (rec.timing.bValid) {   // 20261020 ZJH 有：起止写 ISO（同 timestamp），两个耗时写毫秒数
+        // 20261020 ZJH 评审 A-M3：耗时按整数微秒存，这里才除 1000——一次除法的结果按最短写法输出是干净的（90.3，不是 90.30000000000001）
+        timing = QJsonObject{{QStringLiteral("execStart"), isoOf(rec.timing.nStartMs)},
+                             {QStringLiteral("execEnd"), isoOf(rec.timing.nEndMs)},
+                             {QStringLiteral("acqMs"), static_cast<double>(rec.timing.nAcqUs) / 1000.0},
+                             {QStringLiteral("procMs"), static_cast<double>(rec.timing.nProcUs) / 1000.0}};
+    }
     return QJsonObject{{QStringLiteral("resultId"), static_cast<qint64>(rec.nResultId)},
                        {QStringLiteral("jobId"), static_cast<qint64>(rec.nJobId)},
                        {QStringLiteral("recipeNo"), rec.nRecipeNo},
@@ -781,6 +799,7 @@ QJsonObject commResultJson(const vision::LineResultRecord& rec) {
                        {QStringLiteral("jobStart"), isoOf(rec.nJobStartMs)},
                        {QStringLiteral("measId"), rec.strMeasId},
                        {QStringLiteral("partId"), rec.strPartId},
+                       {QStringLiteral("timing"), timing},   // 20261020 ZJH Q15f-P1
                        {QStringLiteral("values"), arrValues}};
 }
 

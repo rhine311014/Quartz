@@ -194,6 +194,17 @@ inline std::string errorJson(unsigned long long nId, long long nCode, const std:
 // 20261020 ZJH 串或 null（空串写 null：照 MERLIC，没给就是 null）
 inline std::string strOrNull(const std::string& s) { return s.empty() ? std::string("null") : kit::jsonQuote(s); }
 
+// 20261020 ZJH Q15f-P1（设计 2026-10-20-quartz-q15f-save-results-design R6）：宿主结果记录的 timing → MERLIC 的 ProcessingTimes；没有计时 = null
+inline std::string processingTimesJson(const kit::JsonValue& t) {
+    if (!t.isObject()) return "null";   // 20261020 ZJH 没有计时（超时补的、旧宿主）：同原来写 null
+    return kit::JsonObjectWriter()
+        .raw("execution_start_date_rfc3339", rawJson(t["execStart"]))   // 20261020 ZJH 执行开始（RFC 3339 串）
+        .raw("execution_end_date_rfc3339", rawJson(t["execEnd"]))       // 20261020 ZJH 执行结束
+        .raw("acquisition_duration_ms", rawJson(t["acqMs"]))            // 20261020 ZJH 采集耗时（毫秒，数照原文）
+        .raw("processing_duration_ms", rawJson(t["procMs"]))            // 20261020 ZJH 处理耗时
+        .text();   // 20261020 ZJH 交回紧凑 JSON
+}
+
 // 20261020 ZJH 一条结果记录（宿主 RESULT_READY 的全文）→ MERLIC 的 VisionResult（取舍 E-f：无效的不写、多值写数组；同名的第二个起加 #2、#3）
 inline std::string visionResultJson(const kit::JsonValue& rec) {
     kit::JsonObjectWriter content;        // 20261020 ZJH content 对象
@@ -217,7 +228,7 @@ inline std::string visionResultJson(const kit::JsonValue& rec) {
         .str("result_state", rec["state"].toStr())
         .raw("meas_id", strOrNull(rec["measId"].toStr()))
         .raw("part_id", strOrNull(rec["partId"].toStr()))
-        .raw("processing_times", "null")   // 20261020 ZJH 每件计时 Q15f 才有
+        .raw("processing_times", processingTimesJson(rec["timing"]))   // 20261020 ZJH Q15f-P1：每件计时（没有 = null）
         .raw("creation_date_rfc3339", rawJson(rec["timestamp"]))
         .raw("content", content.text())
         .raw("data_components", "{}")      // 20261020 ZJH 图像不做（取舍 E-g）

@@ -144,7 +144,8 @@ const char* fakeSpecs() {
            R"({"key":"user","title":"Username","category":"Authentication","type":"text","default":""},)"
            R"({"key":"password","title":"Password","category":"Authentication","type":"password","default":""},)"
            R"({"key":"qos","title":"QoS","category":"QoS","type":"enum","default":1,"items":[{"value":0,"title":"at most once"},{"value":1,"title":"at least once"},{"value":2,"title":"exactly once"}]},)"
-           R"({"key":"rate","title":"Rate","type":"real","default":0.5,"min":0,"max":10,"step":0.5,"suffix":"Hz"}])";
+           R"({"key":"rate","title":"Rate","type":"real","default":0.5,"min":0,"max":10,"step":0.5,"suffix":"Hz"},)"
+           R"({"key":"logDir","title":"Log folder","category":"Connection","type":"text","widget":"directory","default":""}])";   // 20261020 ZJH Q15f 评审 B-I3：选目录的控件提示
 #else
     return R"([{"key":"greeting","type":"text","default":"hi"},{"key":"failStart","type":"bool","default":false},{"key":"ignoreShutdown","type":"bool","default":false},)"
            R"({"key":"badValidate","type":"bool","default":false},{"key":"badField","type":"bool","default":false},)"

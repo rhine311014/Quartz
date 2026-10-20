@@ -136,8 +136,10 @@ TEST_CASE("Q15b-P1 comm hooks: plugins and parameter specs are converted; adding
     CHECK(std::any_of(plugins.cbegin(), plugins.cend(), [](const quartz::ui::CommUiPlugin& p) { return !p.bLoaded && !p.strReason.isEmpty(); }));   // 20261020 ZJH 没加载的也列（带原因）
     // 20261020 ZJH 参数声明
     const QVector<quartz::ui::CommUiParamSpec> specs = rig.hooks.fnParamSpecs(QStringLiteral("fakeui"));
-    REQUIRE(specs.size() == 7);
+    REQUIRE(specs.size() == 8);
     CHECK(specs[0].strKey == QStringLiteral("host"));
+    CHECK(specs[0].strWidget.isEmpty());   // 20261020 ZJH Q15f 评审 B-I3：没写控件提示 = 普通输入框
+    CHECK(specs[7].strWidget == QStringLiteral("directory"));   // 20261020 ZJH 写了 directory：带到界面
     CHECK(specs[0].strCategory == QStringLiteral("Connection"));
     CHECK(specs[0].strHint == QStringLiteral("broker address"));
     CHECK(specs[1].eType == quartz::ui::CommUiParamType::Int);
@@ -162,7 +164,7 @@ TEST_CASE("Q15b-P1 comm hooks: plugins and parameter specs are converted; adding
     CHECK(i.objParams.value(QStringLiteral("host")).toString() == QStringLiteral("localhost"));
     CHECK(i.objParams.value(QStringLiteral("port")).toInt() == 1883);
     CHECK(i.objParams.value(QStringLiteral("qos")).toInt() == 1);
-    CHECK(i.objParams.size() == 7);
+    CHECK(i.objParams.size() == 8);   // 20261020 ZJH Q15f 评审 B-I3：fakeui 多了 logDir（带选目录提示）
     const CommPluginsConfig saved = rig.saved();
     REQUIRE(saved.vecInstances.size() == 1);
     CHECK(saved.vecInstances[0].objParams.value(QStringLiteral("rate")).toDouble() == 0.5);

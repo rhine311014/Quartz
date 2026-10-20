@@ -289,6 +289,18 @@ TEST_CASE("Q15a-T2 comm model: bad parameter specs are skipped with a warning; d
     CHECK(vec.isEmpty());
     CHECK_FALSE(parseCommParamSpecs(QByteArray(R"({"key": "a"})"), &vec, &w, &strErr));
     CHECK(strErr.contains(QStringLiteral("数组")));
+    // 20261020 ZJH Q15f 评审 B-I3：控件提示——text 的 directory / file 收下（大小写不论）；别的类型、认不出的提醒后忽略，参数照常收
+    w.clear();
+    REQUIRE(parseCommParamSpecs(QByteArray(R"([{"key":"dir","type":"text","widget":"Directory"},{"key":"f","type":"text","widget":"file"},)"
+                                           R"({"key":"n","type":"int","default":1,"widget":"directory"},{"key":"t","type":"text","widget":"color"}])"),
+                                &vec, &w, &strErr));
+    REQUIRE(vec.size() == 4);
+    CHECK(vec[0].strWidget == QStringLiteral("directory"));
+    CHECK(vec[1].strWidget == QStringLiteral("file"));
+    CHECK(vec[2].strWidget.isEmpty());
+    CHECK(vec[3].strWidget.isEmpty());
+    CHECK(hasWarning(w, QStringLiteral("「n」的 widget「directory」认不出")));
+    CHECK(hasWarning(w, QStringLiteral("「t」的 widget「color」认不出")));
 }
 
 TEST_CASE("Q15a-T2 comm model: tidying parameters keeps declared keys only, fills defaults, replaces mistyped values, clamps ranges, and never logs a value") {
@@ -538,6 +550,25 @@ TEST_CASE("Q15a-T2 comm model: a result record becomes JSON with ISO timestamps,
     CHECK(o2.value(QStringLiteral("state")).toString() == QStringLiteral("Aborted"));
     CHECK(o2.value(QStringLiteral("judge")).toString() == QStringLiteral("Unknown"));
     CHECK(o2.value(QStringLiteral("jobStart")).toString() == QStringLiteral("2026-10-20T01:02:02.456Z"));
+    // 20261020 ZJH Q15f-P1：计时——没有写 null（上面那条），有就写起止 ISO 与两个毫秒数
+    CHECK(o.contains(QStringLiteral("timing")));
+    CHECK(o.value(QStringLiteral("timing")).isNull());
+    rec.timing.bValid = true;
+    rec.timing.nStartMs = rec.nWallMs - 104;
+    rec.timing.nEndMs = rec.nWallMs;
+    rec.timing.nAcqUs = 368;      // 20261020 ZJH 0.368 ms
+    rec.timing.nProcUs = 103500;  // 20261020 ZJH 103.5 ms
+    const QJsonObject oTiming = parsed(commEventResult(rec)).value(QStringLiteral("timing")).toObject();   // 20261020 ZJH 经紧凑写法再读回
+    CHECK(oTiming.value(QStringLiteral("execStart")).toString() == QStringLiteral("2026-10-20T01:02:03.352Z"));
+    CHECK(oTiming.value(QStringLiteral("execEnd")).toString() == QStringLiteral("2026-10-20T01:02:03.456Z"));
+    CHECK(oTiming.value(QStringLiteral("acqMs")).toDouble() == 0.368);
+    CHECK(oTiming.value(QStringLiteral("procMs")).toDouble() == 103.5);
+    CHECK(commEventResult(rec).contains(R"("acqMs":0.368)"));   // 20261020 ZJH 最短写法（插件按原文写进 CSV）
+    // 20261020 ZJH 评审 A-M3：两工位求和 50.1 + 40.2 ms 若按 double 累加会写成 90.30000000000001；整数微秒累加后一次除法是干净的
+    rec.timing.nProcUs = 50100 + 40200;
+    CHECK(commEventResult(rec).contains(R"("procMs":90.3)"));
+    CHECK_FALSE(commEventResult(rec).contains(R"("procMs":90.30000)"));
+    rec.timing = quartz::vision::LineTiming();   // 20261020 ZJH 还原：下面的用例不看计时
     rec.eState = quartz::vision::LineResultState::Failed;
     rec.nJudge = quartz::vision::linejudge::kOk;
     CHECK(commResultJson(rec).value(QStringLiteral("state")).toString() == QStringLiteral("Failed"));

@@ -51,6 +51,7 @@ struct CommUiParamSpec {
     QVector<CommUiItem>    vecItems;                        // 20261020 ZJH 枚举的选项
     QString                strSuffix;                       // 20261020 ZJH 单位后缀
     QString                strHint;                         // 20261020 ZJH 提示
+    QString                strWidget;                       // 20261020 ZJH Q15f 评审 B-I3：控件提示（"directory" / "file" = 输入框尾部加选择按钮；空 = 普通输入框）
 };
 
 // 20261020 ZJH 实例的运行状态

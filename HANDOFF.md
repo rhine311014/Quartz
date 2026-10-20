@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 19:20
+> 保存时间: 2026-10-20 21:33
+> 触发原因（最新）: 里程碑——Q15f 出厂通讯插件「存结果」与每件计时全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 4 / 次要 12、B 严重 1 / 重要 5 / 次要 12；变异 60 处 57 红、1 等价、2 处写成取舍），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15e 8d3d633 之上）、未合 main、不推送；下一步 Q15g OPC UA（设计 / 取舍 / 计划 / 纯逻辑 / 插件主体草稿已写、未进构建）。见第 0000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15e 出厂通讯插件「REST」全部完成（P1–P4 + 两份评审修正：A 重要 4 / 次要 12、B 重要 6 / 次要 14；变异 74 处全部处理（65 红、崩溃 / 超时各 1、改写后变红 1；存活 6 处：补用例 4、删重复判断 1、防御性 1）），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15d dcde62c 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时。见第 000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15d 出厂通讯插件「MQTT」全部完成（P1–P3 + 两份评审修正：严重 1、重要 8、次要 22；变异 74 处 72 红、2 处改后再变都红），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15c c19bf62 之上）、未合 main、不推送；下一步 Q15e REST 插件。见第 00000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15c 出厂通讯插件「TCP 文本」、示例「事件记录」、插件工具头与脚手架全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 1 / 次要 10、B 重要 9 / 次要 15；变异 75 处 71 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15b a42dc89 之上）、未合 main、不推送；下一步 Q15d MQTT 插件。见第 0000000000000000000000000000000000000000000000000000 节。
@@ -86,6 +87,21 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000000000000000000000000000000000000000000000000000. Q15f 存结果 + 每件计时——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15e `8d3d633` 之上）、未合 main、不推送；下一步 Q15g OPC UA
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15f-save-results-design.md`（R1–R7）、取舍 `2026-10-20-quartz-q15f-rulings.md`（F-a…F-q）、计划 `docs/superpowers/plans/2026-10-20-q15f-save-results.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-存结果.md`（计时口径 §4、与 MERLIC 的差别 §5）。MERLIC 依据：save-results 手册与 `pMVsave-results.dll` 的格式串（台账 survey-merlic-save-results.md）。
+- 做了什么：
+  - 宿主每件计时：`LineResults` 的 `LineTiming`（整数微秒）+ `timingOfRecord` / `mergeTimings` / `singleJobTiming`；结果 JSON 加 `timing`；MQTT `processingTimes`、REST `processing_times` 填上（OpenAPI 生成脚本挪进 `scripts/gen_rest_openapi.py`）。
+  - 出厂插件 `saveresults`（`插件/存结果/`）：每条结果一行 CSV（表头 / 行照 MERLIC），三种文件名，配方号格式按准备期清空，写不了计数节流，约每秒提交到盘，半行补换行，共享冲突换后缀，停时写完排着的。
+  - 通讯页参数的控件提示 `widget: directory / file`（输入框尾部的选目录按钮，Q15b R12 推下来的）。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4231 / 4231；i18n 0 / 0；节点健康 8 节点 PASS；脚手架演练正常；存结果 / REST 端到端各连跑 10 遍。
+- 已知代价 / 没做：连续运行的采集耗时口径与 MERLIC 相反（文档写明）；网络目录掉线时停实例会等到系统超时（F-m）；CSV 公式注入只在文档提醒（F-p）；写失败路径没有用例（F-q）。
+- 人工验证要点（Q16 时）：通讯页加 saveresults 实例、目录点文件夹按钮选、勾「加计时」，跑几件看 `%LOCALAPPDATA%\Quartz\results` 下的 CSV（Excel 打开中文不乱码）；停机再跑、换配方各看一次文件的开关。
+- 下一步：**Q15g OPC UA**：设计 / 取舍 G-a…G-k / 计划 `2026-10-20-q15g-opcua.md`、对接说明草稿 `docs/通讯插件-OPCUA.md`、纯逻辑 `插件/OPCUA/OpcUaModel.h`、地址空间 `OpcUaSpace.h`、插件主体 `OpcUa.cpp`、
+  用例 `src/tests/TestOpcUaModel.cpp` 都已写、**没进 CMake、没编过**。先做 P1 宿主「结果区清单」查询（通讯 ABI 1.2：宿主表末尾加 getLayout、事件 LayoutChanged = 11、汇集器清单监听可挂多个、假插件 fakeCommQuery 加 4 = 查布局），
+  再把 OPCUA 目录与用例接进 CMake（根 CMakeLists 在 存结果 后面加 add_subdirectory；tests 加 include 目录与 add_dependencies quartz_comm_opcua），编译修错，写端到端（UA_Client 放到 std::thread 里调、主线程泵 Qt 事件）。摸底台账 survey-merlic-opcua.md。
 
 ## 000000000000000000000000000000000000000000000000000000. Q15e REST 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15d `dcde62c` 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时
 

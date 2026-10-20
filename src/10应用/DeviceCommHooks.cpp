@@ -45,6 +45,7 @@ QVector<ui::CommUiParamSpec> uiSpecsOf(const QVector<CommParamSpec>& vec) {
         for (const CommParamItem& it : s.vecItems) u.vecItems.push_back(ui::CommUiItem{it.value, it.strTitle});   // 20261020 ZJH 枚举选项
         u.strSuffix = s.strSuffix;
         u.strHint = s.strHint;
+        u.strWidget = s.strWidget;   // 20261020 ZJH Q15f 评审 B-I3：控件提示
         out.push_back(u);
     }
     return out;

@@ -6119,6 +6119,10 @@ int scenarioDeviceComm() {
     expect(pPage->editorTraitsForTest(QStringLiteral("port")) == QStringLiteral("int||1..65535"), "port editor uses the declared range", pPage->editorTraitsForTest(QStringLiteral("port")));
     expect(pPage->editorTraitsForTest(QStringLiteral("qos")) == QStringLiteral("enum|at most once,at least once,exactly once"), "qos editor shows titles",
            pPage->editorTraitsForTest(QStringLiteral("qos")));
+    // 20261020 ZJH Q15f 评审 B-I3：声明了 widget directory 的文字参数带「选目录」按钮，没声明的不带
+    expect(pPage->editorTraitsForTest(QStringLiteral("logDir")) == QStringLiteral("text|directory|1"), "logDir editor has a folder button",
+           pPage->editorTraitsForTest(QStringLiteral("logDir")));
+    expect(pPage->editorTraitsForTest(QStringLiteral("host")) == QStringLiteral("text"), "host editor has no button", pPage->editorTraitsForTest(QStringLiteral("host")));
     expect(QApplication::focusWidget() && QApplication::focusWidget()->objectName() == QStringLiteral("commName"), "the name box has focus after adding (R5)");
     expect(pPage->accessChoicesForTest() == QStringList{QStringLiteral("监视"), QStringLiteral("控制"), QStringLiteral("监视和控制")}, "access choices",
            pPage->accessChoicesForTest().join(QLatin1Char(',')));
