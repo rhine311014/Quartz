@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 12:55 - Q15c TCP 文本插件与脚手架
+- **修改文件**: 新增 `cmake/QuartzCommPlugin.cmake`、`src/12通讯插件/CommPluginKit.h`、`src/12通讯插件/插件/事件记录/{EventLogger.cpp,CMakeLists.txt}`、`src/12通讯插件/插件/TCP文本/{TcpTextProtocol.h,TcpText.cpp,CMakeLists.txt}`、`scripts/new_comm_plugin.ps1`、`src/tests/{TestCommPluginKit,TestShippedCommPlugins}.cpp`、`docs/通讯插件-TCP文本.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15c-tcp-text-design.md,specs/2026-10-20-quartz-q15c-rulings.md,plans/2026-10-20-q15c-tcp-text.md}`；修改根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestSourceRules.cpp}`、`src/12通讯插件/README.md`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15c P1–P3 + 两份评审修正。插件工具头（标准库 JSON 读写、查询循环、实例配置）；通讯插件构建宏（不链 Qt、落 plugins/comm）；出厂插件 tcptext（Winsock 行协议，服务端 / 客户端，命令 → OK / ERR、动作等 ActionDone 再回且只回发命令的连接、结果 / 状态 / FAULT / DROPPED 推送、TCP 保活、半关照样回完、积压 1 MiB 断开、满员拒绝、行长与 UTF-8 校验）与示例 eventlogger；脚手架 new_comm_plugin.ps1（用例钉住模板锚点与 DryRun）；对接方协议说明、SDK §10。变异 75 处 71 红 4 等价；收尾闸门：干净重建 0 警告、全量三遍（第一遍 Q6-T7 精度体检页场景偶发 1 例、与本段无关，另两遍 4160/4160）、i18n 漏包 0 未译 0、节点健康 PASS。
+- **关联功能**: Q15 通讯插件第三段（设计 R1–R8，取舍 C-a…C-u）
+
 ### 10:18 - Q15b 设备窗口「通讯」页
 - **修改文件**: 新增 `src/09界面/设备页/{CommUiTypes.h,CommPageModel.{h,cpp},CommPage.{h,cpp}}`、`src/10应用/DeviceCommHooks.{h,cpp}`、`src/tests/{TestCommPage,TestDeviceCommHooks}.cpp`、`docs/superpowers/{specs/2026-10-20-quartz-q15b-comm-page-design.md,specs/2026-10-20-quartz-q15b-rulings.md,plans/2026-10-20-q15b-comm-page.md}`；修改 `src/08权限/Capability.{h,cpp}`、`src/09界面/设备页/DeviceWindow.{h,cpp}`、`src/09界面/主题/Theme.cpp`、`src/10应用/{CommPluginHost.{h,cpp},main.cpp}`、`src/tests/{TestAsmUi,TestCommPluginHost,TestPermissions,TestSourceRules,TestTheme,TestI18n}.cpp`、`src/tests/plugins/{CMakeLists.txt,假通讯/FakeComm.cpp}`、各 CMakeLists、`resources/i18n/quartz_en.ts`、`docs/SDK-插件.md`、`docs/superpowers/specs/2026-10-20-quartz-q15-comm-plugins-overview.md`、`CONTEXT.md`、`README.md`、`src/09界面/README.md`、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

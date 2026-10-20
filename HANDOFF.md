@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 10:18
+> 保存时间: 2026-10-20 12:55
+> 触发原因（最新）: 里程碑——Q15c 出厂通讯插件「TCP 文本」、示例「事件记录」、插件工具头与脚手架全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 1 / 次要 10、B 重要 9 / 次要 15；变异 75 处 71 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15b a42dc89 之上）、未合 main、不推送；下一步 Q15d MQTT 插件。见第 0000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15b 设备窗口「通讯」页全部完成（P1–P3 + 两份评审修正：A 重要 4 / 次要 13、B 重要 7 / 次要 17，严重都是 0；变异 92 处 88 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15a d5fea7c 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件（设计、取舍、计划与大部分源码已写、不在本提交里）。见第 000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15a 通讯插件底座全部完成（T1–T4 + 两份评审修正：A 重要 2 / 次要 11、B 重要 9 / 次要 12，严重都是 0；变异 143 处全抓到），收尾提交即本节所在提交，在新工作树 worktree-q15-comm（从 Q14g 319600b 开）、未合 main、不推送；下一步 Q15b 通讯页（设计初稿已写、不在本提交里）。见第 00000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q14g 翻译与缩放全部完成、**Q14 操作员界面设计器七段（a–g）全部完成**（Q14g：T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 4、B 偏差 9 / 用例缺口 12 / 文档 7 + 变异与闸门），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14f 之上）、未合 main、不推送；Q14 台账 .superpowers/sdd/2026-10-19-q14-designer 已删。下一步 Q15 通讯插件（摸底在会话 scratchpad carry_q15/）。见第 0000000000000000000000000000000000000000000000000 节。
@@ -83,6 +84,22 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000000000000000000000000000000000000000000000000. Q15c TCP 文本插件、事件记录示例、工具头、脚手架——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15b `a42dc89` 之上）、未合 main、不推送；下一步 Q15d MQTT
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15c-tcp-text-design.md`（R1–R8）、取舍 `2026-10-20-quartz-q15c-rulings.md`（C-a…C-u）、计划 `docs/superpowers/plans/2026-10-20-q15c-tcp-text.md`（含实际差异）；
+  对接方协议说明 `docs/通讯插件-TCP文本.md`。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（review-q15c-A / B；Q15 收尾时删）。
+- 做了什么：
+  - `src/12通讯插件/CommPluginKit.h`：插件用的 C++17 工具头（只用标准库）：严格 JSON 解析 / 写、宿主表查询循环、日志、实例配置取值。`cmake/QuartzCommPlugin.cmake`：`quartz_add_comm_plugin`（不链 Qt，落 plugins/comm）。
+  - 出厂插件 `tcptext`（`插件/TCP文本/`：Winsock 非阻塞 + select，服务端 / 客户端；命令 → OK / ERR（动作等 ActionDone 再回、只回发命令的连接），结果 / 状态 / FAULT / DROPPED 推送；
+    TCP 保活、半关照样回完、积压 1 MiB 断开、满员拒绝、行长上限、UTF-8 校验；纯逻辑在 `TcpTextProtocol.h`）与示例 `eventlogger`（`插件/事件记录/`，也是脚手架模板）。
+  - `scripts/new_comm_plugin.ps1`：从事件记录生成新插件、登记根 CMake（用例钉住模板锚点与 DryRun）。SDK §0 / §10 / §11、12 README、根 README、CONTEXT 跟上。
+- 收尾闸门：干净重建 0 警告；全量三遍：第一遍 4159 / 4160（Q6-T7 精度体检页界面场景全量负载下偶发，与本段无关，已另立任务），第二、三遍 4160 / 4160；i18n 漏包 0、未译 0；节点健康 8 节点 PASS。
+- 已知代价 / 没做：没有 TLS / 认证（明文，放可信网段）；不解析主机名（客户端只认 IPv4 / localhost）；保活与 DROPPED 推送没有用例（要拔线 / 要宿主丢事件）；插件文字不翻译；MERLIC 支持库的动作控制器 / 参数构建器没做（C-u）。
+- 人工验证要点（Q16 时）：设备窗口「通讯」页加一个 tcptext 实例（访问等级改成含控制）、启动；`telnet 127.0.0.1 23000` 敲 PING / STATUS / START / STOP，看结果行推送；拔网线看 15 s 内断开；改参数看重起后能再连。
+- 下一步：**Q15d MQTT 插件**（总体设计 Q15-R8：自写 3.1.1 客户端（插件不链 Qt → Winsock）、动作主题、retained 状态、结果 JSON、可选图像；不做 TLS）。照 Q15c 的套路：设计 → 取舍 → 计划 → P1–P3 → 两份评审 → 变异 → 闸门 → 提交；
+  网络框架可以照 `插件/TCP文本/TcpText.cpp`（保活、半关、积压、入口接异常），共用的部分（连接管理）写第二个插件时再考虑抽进工具头（C-u）。
+  **已起草、不在本提交里**：设计 `2026-10-20-quartz-q15d-mqtt-design.md`、取舍 `…-q15d-rulings.md`（D-a…D-n）、计划 `plans/2026-10-20-q15d-mqtt.md`、`src/12通讯插件/插件/MQTT/{MqttCodec.h,MqttProtocol.h,Mqtt.cpp}`、`src/tests/{TestMqttCodec,TestMqttPlugin}.cpp`、`docs/通讯插件-MQTT.md`；还没做：CMake、工具头 `jsonDump`、ABI 事件 10 RecipesChanged 与宿主发它。
 
 ## 000000000000000000000000000000000000000000000000000. Q15b 设备窗口「通讯」页——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15a `d5fea7c` 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件
 

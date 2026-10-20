@@ -182,7 +182,7 @@ TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的�
         {QStringLiteral("07"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("02"), QStringLiteral("03"), QStringLiteral("05")}},
         {QStringLiteral("08"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01")}},
         {QStringLiteral("09"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("03"), QStringLiteral("07"), QStringLiteral("08")}},
-        {QStringLiteral("12"), {}},   // 20261020 ZJH Q15a：通讯插件的 C 边界（纯 C，什么都不依赖；插件与组合根包含它）
+        {QStringLiteral("12"), {}},   // 20261020 ZJH Q15a：通讯插件的 C 边界（纯 C，什么都不依赖；插件与组合根包含它）；Q15c：插件工具头与出厂插件也在这里，只用标准库与 Win32
     };
     static const QRegularExpression reInclude(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*"([^"]+)")re"),
                                               QRegularExpression::MultilineOption);

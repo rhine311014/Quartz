@@ -348,6 +348,8 @@ add_executable(quartz_tests
     TestDeviceMotionHooks.cpp # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（快照、点动经借用、忙时拒并点名、超时 / 故障中止、停止中止动作、复位、审计）
     TestCommPage.cpp          # 20261020 ZJH Q15b-P1：通讯页的纯模型（状态、访问等级、分组、编辑器值、消息条、能不能、改动摘要打码、内置条目）
     TestDeviceCommHooks.cpp   # 20261020 ZJH Q15b-P1：通讯页的钩子（真宿主 + 假通讯插件：添加取缺省并存盘、改参数、启停与开机启动、删除、审计打码）
+    TestCommPluginKit.cpp     # 20261020 ZJH Q15c-P1 / P2：通讯插件工具头（JSON 读写、查询循环、实例配置）与 TCP 文本协议纯逻辑（命令、应答、模板、校验）
+    TestShippedCommPlugins.cpp   # 20261020 ZJH Q15c-P1 / P2：出厂通讯插件端到端（真宿主 + 假产线 + plugins/comm 的真 DLL；事件记录、TCP 文本服务端 / 客户端）
     TestLatencyProbe.cpp      # 20261014 ZJH Q12a-T1：延迟探针（开关、按键打点、清零、换表、并发；经真链路每一段都打上且先后不减）
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
@@ -919,6 +921,8 @@ add_executable(quartz_tests
 target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测 ${CMAKE_SOURCE_DIR}/src/10应用/存储)
 # 20261020 ZJH Q15a：通讯插件的 C 边界（CommAbi.h）
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
+# 20261020 ZJH Q15c-P2：TCP 文本插件的纯逻辑头（TcpTextProtocol.h，header-only，插件与用例共用）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/TCP文本")
 # 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
@@ -993,6 +997,10 @@ add_dependencies(quartz_tests quartz_host)
 # 20260913 ZJH 探针是子进程用例的被测对象。不加这条，单独编 quartz_tests 时探针还没生成，
 # TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
 add_dependencies(quartz_tests quartz_host_probe)
+# 20261020 ZJH Q15c：出厂通讯插件要先于用例构建完成（TestShippedCommPlugins 从 <exe 目录>/plugins/comm 加载真 DLL）
+add_dependencies(quartz_tests quartz_comm_eventlogger quartz_comm_tcptext)
+# 20261020 ZJH Q15c 评审修正：出厂插件用例里对端半关要直接调 Winsock 的 shutdown（QTcpSocket 没有半关）
+target_link_libraries(quartz_tests PRIVATE ws2_32)
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

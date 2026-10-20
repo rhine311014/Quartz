@@ -49,7 +49,7 @@
 | `src/09界面/` | `quartz_ui` | 运行画面（视图几何、HALCON 窗口、属性表模型、属性抽屉、窄栏、检查项面板）、工位页、设备页、标定页、系统页、向导、登录 |
 | `src/10应用/` | `quartz.exe` | main（组合根）、方案与主从装配、无头与长跑、评测、结果落库与存图 |
 | `src/11宿主/` | `quartz_host.dll` | 给上位机加载的纯 C 接口：在上位机进程里装配一套内核，取结果与图像（说明见 `docs/SDK.md`） |
-| `src/12通讯插件/` | （只有头文件） | 通讯插件的 C 边界 `CommAbi.h`（纯 C、header-only；宿主在 `10应用/CommPluginHost`）；插件产物 `quartz_comm_<名>.dll` 放 `plugins/comm/`（说明见 `docs/SDK-插件.md` §10） |
+| `src/12通讯插件/` | `quartz_comm_eventlogger` / `quartz_comm_tcptext`（出厂插件 DLL） | 通讯插件的 C 边界 `CommAbi.h`（纯 C、header-only；宿主在 `10应用/CommPluginHost`）、插件工具头 `CommPluginKit.h`（Q15c）、出厂插件 `插件/事件记录`、`插件/TCP文本`；插件产物 `quartz_comm_<名>.dll` 放 `plugins/comm/`（说明见 `docs/SDK-插件.md` §10） |
 | `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
 | `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
 | `docs/superpowers/plans/` | | 实施计划 |
@@ -119,6 +119,8 @@ IO 控制线（PLC 经数字 I/O 线单次运行、准备配方、复位、启�
 
 通讯插件（MQTT / REST / OPC UA / TCP 文本 / 存结果……，Q15 起，照 MERLIC 通讯插件）：插件放 `plugins/comm/`，实例配在本机 `config/comm_plugins.json`（编号、插件、名字、启用、访问等级 monitor / control / both、日志级别、参数；没有这个文件就没有实例），启用的开机就起。
 插件收事件（状态、就绪、配方、作业开始、结果、错误、动作做完）、发动作（码同 PLC 命令码，来源记「插件:<实例名>」）；运行着的 control 实例算受控来源：界面启停与重装要先接管，**开机也不自动运行**（等插件的启动动作）。写插件见 [`docs/SDK-插件.md`](docs/SDK-插件.md) §10。
+出厂插件（Q15c 起）：`tcptext`（TCP 文本行协议：PLC / 机器人 / 上位机发 `START` / `STOP` / `PREPARE <号>` / `STATUS`…，回 `OK` / `ERR`，结果按模板推一行；服务端或客户端；对接方看 [`docs/通讯插件-TCP文本.md`](docs/通讯插件-TCP文本.md)）、
+`eventlogger`（事件记录示例：每个事件写进实例日志、可选按日写文件）。新插件用 `scripts/new_comm_plugin.ps1` 起步。
 现场在设备窗口「通讯」页（Q15b 起，照 MERLIC「通讯」选项卡）加实例、按插件声明的参数分组改、启停、看实例日志；改了就生效（运行中的停手 1.5 秒重起一次），校验有错的不生效；增删改启停要「通讯设置」权限、记审计（密码打码）。产线控制块、IO 控制线作为内置条目只看状态。
 
 缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。

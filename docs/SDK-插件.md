@@ -12,7 +12,7 @@
 | 版本校验 | 指纹**逐字段严格相等**：同工具链、同 Qt、同 HALCON、同 Debug/Release、同 `kAbiVersion` | 只比一个版本号：主版本相等、次版本 ≤ 宿主 |
 | 能用什么 | Qt Core、HALCON（经 `quartz_abi` 传递），`src/06检测工具/00公共/` 的头文件 | 只有 C / C++ 标准库与厂商 SDK——**不链 Qt、不链 HALCON** |
 | 产物 | `build/<配置>/plugins/tools/quartz_tool_<名>.dll` | `plugins/cameras/quartz_cam_<名>.dll`、`plugins/io/quartz_io_<名>.dll`、`plugins/motion/quartz_motion_<名>.dll` 或 `plugins/comm/quartz_comm_<名>.dll`，旁边一份同名 `.json` 清单 |
-| 起步 | `scripts/new_tool.ps1` | `scripts/new_camera.ps1`（通讯插件暂时照抄 `src/tests/plugins/假通讯/`，脚手架 Q15c 起有） |
+| 起步 | `scripts/new_tool.ps1` | `scripts/new_camera.ps1`；通讯插件 `scripts/new_comm_plugin.ps1`（§10） |
 
 指纹不符的工具插件会被跳过，原因写在系统页与日志里；相机插件主版本不符同理。改一个算子只编它自己的 target，重启 `quartz.exe` 即生效。
 
@@ -203,7 +203,15 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
   查询类返回需要的字节数（含结尾 0），缓冲不够只写一个结尾 0；内容在两次调用之间会变，所以**循环**：返回值 > 缓冲就按返回值开够了再调（`quartzCommPutStr` 是这个写法）。
 - **日志**：`log(ctx, 级别, 文字)` 进实例日志（界面看最近 200 条）与程序日志（模块「通讯插件」），低于实例日志级别的不记（宿主自己写的行也按这个级别）。
 - **访问等级**：`capabilities()` 声明能做什么（`QUARTZ_COMM_ACCESS_MONITOR / CONTROL`），实际授予 = 声明 ∩ 实例配置，`start` 时宿主表的 `nAccess` 告诉插件。运行着的 control 实例算受控来源：界面启停与重装要先接管，**开机也不自动运行**。
-- 起步：照 `src/tests/plugins/假通讯/FakeComm.cpp`（宿主用例用的假插件，事件线程 + 计数）；CMake 用 `quartz_add_camera_plugin(<名> SOURCES … INCLUDES ${CMAKE_SOURCE_DIR}/src/12通讯插件 OUTPUT_DIR …/plugins/comm)`（同样不链 Qt）。
+- **起步**（Q15c）：`powershell -NoProfile -File scripts/new_comm_plugin.ps1 -Name LineMes -Display 产线MES [-PluginName linemes] [-Control] [-DryRun]`——
+  拷出厂示例「事件记录」（`src/12通讯插件/插件/事件记录/EventLogger.cpp`）成新插件、改插件名 / 版本 / 说明 / 结构体名，`-Control` 时能力加控制；生成 `CMakeLists.txt`；登记根 `CMakeLists.txt`。
+  生成的插件编得过、能加载、起来就把事件写进实例日志；之后改源码里标了【改这里】的几处（参数声明、校验、事件处理；发动作的示范在事件循环里那段注释）。
+- **构建**：`quartz_add_comm_plugin(<目标> SOURCES … [LIBS ws2_32 …])`（`cmake/QuartzCommPlugin.cmake`）：共享库、带 `src/12通讯插件` 的头、**不链 Qt / HALCON**、产物落 `build/<配置>/plugins/comm`。
+- **工具头** `src/12通讯插件/CommPluginKit.h`（C++17、header-only、只用标准库，可以不用）：`parseJson` / `JsonValue`（严格解析、`\uXXXX` 与代理对、深度上限、数照原文留一份）、
+  `jsonQuote` / `JsonObjectWriter`（写）、`hostStatus` / `hostRecipes` / `hostResult` / `hostResults`（查询循环已写好）、`hostLog`、`parseInstanceConfig`（取 `id / name / access / logLevel / params.*`）、`eventName`。
+- **出厂插件**：`eventlogger`（事件记录，只要监视；示例兼脚手架模板）、`tcptext`（TCP 文本行协议，监视 + 控制；对接方看 `docs/通讯插件-TCP文本.md`）。
+  写网络插件可以照 `src/12通讯插件/插件/TCP文本/`：Winsock 非阻塞 + `select`，一个插件线程轮流处理网络与事件（`waitEvent` 超时 0 取空队列），纯逻辑单独放 header-only 文件让用例直接测。
+- 用例里的假插件 `src/tests/plugins/假通讯/FakeComm.cpp` 全是测试开关（崩溃、短函数表、没名字……），不要照它写。
 
 ## 11. 交付清单
 
@@ -212,6 +220,6 @@ powershell -NoProfile -File scripts/new_camera.ps1 -Name Basler -Display 巴斯�
 - [ ] 参数：层级、分组、提示、上下限（判定档）、依赖键；跨键约束写在 `applyParams`
 - [ ] 输出字段声明齐（列表带元素类型与轴）；检查项名固定中文
 - [ ] 引用别的节点的参数在 `NodeRefs.cpp` 登记
-- [ ] 通讯插件（§10）：不认识的事件 / 字段忽略、容忍丢事件、`stop` 很快返回、查询循环到放得下、配置字符串要留就拷、自己的线程里不许崩（宿主只接得住它调进去的那几次）
+- [ ] 通讯插件（§10）：用 `new_comm_plugin.ps1` 起步、自己补用例（脚手架不登记用例）；不认识的事件 / 字段忽略、容忍丢事件、`stop` 很快返回、查询循环到放得下、配置字符串要留就拷、自己的线程里不许崩（宿主只接得住它调进去的那几次）
 - [ ] 报错在产生处 `translate`；`scripts/i18n.py check` 0 处漏包；`update` / `tools-update` 后把新串翻完（`TestI18n` 查两份译文表没有未译条目、工具目录全英文）
 - [ ] 用例先红后绿；全目标构建 0 警告；全量测试 0 失败
