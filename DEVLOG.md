@@ -2,6 +2,12 @@
 
 ## [2026-10-20]
 
+### 15:26 - Q15d MQTT 插件
+- **修改文件**: 新增 `src/12通讯插件/插件/MQTT/{MqttCodec.h,MqttProtocol.h,Mqtt.cpp,CMakeLists.txt}`、`src/tests/{TestMqttCodec,TestMqttPlugin}.cpp`、`docs/通讯插件-MQTT.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15d-mqtt-design.md,specs/2026-10-20-quartz-q15d-rulings.md,plans/2026-10-20-q15d-mqtt.md}`；修改 `src/12通讯插件/{CommAbi.h,CommPluginKit.h,README.md}`、`src/12通讯插件/插件/TCP文本/TcpTextProtocol.h`、`src/10应用/CommPluginHost.{h,cpp}`、根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestCommPluginHost.cpp}`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q15d P1–P3 + 两份评审修正（严重 1、重要 8、次要 22）。自写 MQTT 3.1.1 客户端（Winsock，不链 Qt；编解码按标准字节钉住），主题与 JSON 照 MERLIC：订阅 action 收动作，发 retained 状态 / 配方、结果与 content 值、错误四主题；QoS 0 / 1 / 2（在途 64、排队 1024、状态只留最新值）；保活按「发了 PINGREQ 等回应」判；retained / 零字节动作不执行；断线不补发事件类；删配方清 isPrepared；缺省客户端 ID 带计算机名、闪断提示；错误码 0x2Dxx。宿主：配方表变了发 RecipesChanged（ABI 升 1.1）、起作业带的配方号在执行那一刻核对；工具头 jsonDump / isValidUtf8。收尾闸门：干净重建零警告、全量两遍 4182 例全绿、i18n 0 漏、节点健康 PASS；变异 74 处 72 红、2 处改后再变都红。
+- **关联功能**: Q15 通讯插件第四段（设计 R1–R10，取舍 D-a…D-x）
+
 ### 12:55 - Q15c TCP 文本插件与脚手架
 - **修改文件**: 新增 `cmake/QuartzCommPlugin.cmake`、`src/12通讯插件/CommPluginKit.h`、`src/12通讯插件/插件/事件记录/{EventLogger.cpp,CMakeLists.txt}`、`src/12通讯插件/插件/TCP文本/{TcpTextProtocol.h,TcpText.cpp,CMakeLists.txt}`、`scripts/new_comm_plugin.ps1`、`src/tests/{TestCommPluginKit,TestShippedCommPlugins}.cpp`、`docs/通讯插件-TCP文本.md`、`docs/superpowers/{specs/2026-10-20-quartz-q15c-tcp-text-design.md,specs/2026-10-20-quartz-q15c-rulings.md,plans/2026-10-20-q15c-tcp-text.md}`；修改根 `CMakeLists.txt`、`src/tests/{CMakeLists.txt,TestSourceRules.cpp}`、`src/12通讯插件/README.md`、`docs/SDK-插件.md`、`README.md`、`CONTEXT.md`、`HANDOFF.md`
 - **修改类型**: 新增 / 修改

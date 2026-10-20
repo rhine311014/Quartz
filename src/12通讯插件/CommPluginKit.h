@@ -356,6 +356,46 @@ private:
     std::string m_str;   // 20261020 ZJH 已写的成员（不含花括号）
 };
 
+// 20261020 ZJH Q15d：把一个 JSON 值写回文字（成员按次序、数照原文、字符串转义）；nIndent 0 = 紧凑，> 0 = 每层缩进 nIndent 个空格（MERLIC 的 JSON indentation level）
+inline void jsonDumpTo(const JsonValue& v, int nIndent, int nLevel, std::string* pOut) {
+    switch (v.type()) {
+        case JsonValue::Type::Null: *pOut += "null"; return;
+        case JsonValue::Type::Bool: *pOut += v.toBool() ? "true" : "false"; return;
+        case JsonValue::Type::Number: *pOut += v.numberText(); return;
+        case JsonValue::Type::String: *pOut += jsonQuote(v.toStr()); return;
+        case JsonValue::Type::Array:
+        case JsonValue::Type::Object: break;
+    }
+    const bool bObject = v.isObject();   // 20261020 ZJH 对象还是数组
+    if (v.size() == 0) {                 // 20261020 ZJH 空的写在一行
+        *pOut += bObject ? "{}" : "[]";
+        return;
+    }
+    pOut->push_back(bObject ? '{' : '[');
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (i) pOut->push_back(',');
+        if (nIndent > 0) {   // 20261020 ZJH 换行 + 下一层的缩进
+            pOut->push_back('\n');
+            pOut->append(static_cast<size_t>((nLevel + 1) * nIndent), ' ');
+        }
+        if (bObject) {
+            *pOut += jsonQuote(v.keyAt(i));
+            *pOut += nIndent > 0 ? ": " : ":";
+        }
+        jsonDumpTo(v.at(i), nIndent, nLevel + 1, pOut);
+    }
+    if (nIndent > 0) {   // 20261020 ZJH 收尾：换行 + 本层的缩进
+        pOut->push_back('\n');
+        pOut->append(static_cast<size_t>(nLevel * nIndent), ' ');
+    }
+    pOut->push_back(bObject ? '}' : ']');
+}
+inline std::string jsonDump(const JsonValue& v, int nIndent = 0) {
+    std::string strOut;   // 20261020 ZJH 结果
+    jsonDumpTo(v, nIndent < 0 ? 0 : nIndent, 0, &strOut);   // 20261020 ZJH 负的缩进当紧凑
+    return strOut;
+}
+
 // ===========================================================================
 // 宿主表
 // ===========================================================================
@@ -389,6 +429,32 @@ inline void hostLog(const QuartzCommHostApi* p, int nLevel, const std::string& s
     if (p && p->log) p->log(p->pCtx, nLevel, strText.c_str());
 }
 
+// 20261020 ZJH Q15d 评审 A-M7：是不是合法 UTF-8（宿主的 JSON 只收 UTF-8；对端发来的原文拼进 JSON 之前先核，GBK 现场常见）。
+// 不许孤立续字节、截断、过长编码、代理区、超出 U+10FFFF
+inline bool isValidUtf8(std::string_view s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        int nMore = 0;          // 20261020 ZJH 后续字节数
+        unsigned cpMin = 0;     // 20261020 ZJH 这个长度最小的码点（防过长编码）
+        if (c < 0x80) { ++i; continue; }
+        if ((c & 0xE0) == 0xC0) { nMore = 1; cpMin = 0x80; }
+        else if ((c & 0xF0) == 0xE0) { nMore = 2; cpMin = 0x800; }
+        else if ((c & 0xF8) == 0xF0) { nMore = 3; cpMin = 0x10000; }
+        else return false;
+        if (i + static_cast<size_t>(nMore) >= s.size()) return false;   // 20261020 ZJH 截断（后续字节不够）
+        unsigned cp = c & (0x3F >> nMore);
+        for (int k = 1; k <= nMore; ++k) {
+            const unsigned char cc = static_cast<unsigned char>(s[i + static_cast<size_t>(k)]);
+            if ((cc & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (cp < cpMin || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;   // 20261020 ZJH 过长编码 / 超范围 / 代理区
+        i += static_cast<size_t>(nMore) + 1;
+    }
+    return true;
+}
+
 // 20261020 ZJH 事件类型 → 名字（日志、示例用；认不出 = "Unknown"）
 inline const char* eventName(int nType) {
     switch (nType) {
@@ -401,6 +467,7 @@ inline const char* eventName(int nType) {
         case QUARTZ_COMM_EVENT_ERROR: return "Error";
         case QUARTZ_COMM_EVENT_ACTION_DONE: return "ActionDone";
         case QUARTZ_COMM_EVENT_SHUTDOWN: return "Shutdown";
+        case QUARTZ_COMM_EVENT_RECIPES_CHANGED: return "RecipesChanged";   // 20261020 ZJH Q15d
         default: return "Unknown";
     }
 }

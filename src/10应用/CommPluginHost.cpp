@@ -1045,6 +1045,13 @@ void CommPluginHost::refreshRecipes() {
         QMutexLocker locker(&m_pShared->mutexSnap);   // 20261020 ZJH 与插件读互斥
         m_pShared->strRecipes = json;                 // 20261020 ZJH 配方表变了：换上
     }
+    // 20261020 ZJH Q15d（设计 R8）：配方号与名字的集合变了（加 / 删方案、改名）：发 RecipesChanged，MQTT / REST 不用轮询配方表
+    QString strKey;   // 20261020 ZJH 「号:名字」连起来
+    for (const CommRecipeEntry& e : m_fnRecipes ? m_fnRecipes() : QVector<CommRecipeEntry>()) strKey += QString::number(e.nRecipeNo) + QLatin1Char(':') + e.strName + QLatin1Char('\n');
+    if (strKey != m_strRecipeKey) {
+        m_strRecipeKey = strKey;
+        broadcast(QUARTZ_COMM_EVENT_RECIPES_CHANGED, commEventEmpty());
+    }
     // 20261020 ZJH Q15a 评审 B-I2：开机早于接换型管理器、接上时运行时不发状态变化——在这里补：快照的配方号与 Prepared 事件
     updateSnapshot();   // 20261020 ZJH 快照的配方号跟上
     syncRecipe();       // 20261020 ZJH 准备着的配方号变了：发事件
@@ -1145,6 +1152,13 @@ void CommPluginHost::runAction(const std::shared_ptr<Live>& pLive, const CommAct
     const std::shared_ptr<Live> pKeep = pLive;   // 20261020 ZJH 回调持有
     const QPointer<vision::LineRuntime> pRt(m_pRuntime);   // 20261020 ZJH 回调里取作业号
     const bool bStarts = act.eCmd == vision::LineCommand::StartSingleJob || act.eCmd == vision::LineCommand::StartContinuous;   // 20261020 ZJH 起作业的动作
+    // 20261020 ZJH Q15d 评审 A-I4 / B-I1：起作业时带了配方号就要是此刻准备着的那个（照 MERLIC：不一致报错，不偷偷按当前的跑）；
+    // 在执行这一刻核（界面线程、按动作次序），前面排着的「准备配方」已经先做了
+    if (bStarts && act.bRecipeIdInUse && act.nRecipeId != m_pRuntime->preparedRecipeNo()) {
+        const QString strWhy = QStringLiteral("配方 %1 没准备（准备着的是 %2）").arg(act.nRecipeId).arg(m_pRuntime->preparedRecipeNo());   // i18n: skip（给插件）
+        pLive->queue.push(QUARTZ_COMM_EVENT_ACTION_DONE, commEventActionDone(nActionId, act.userId, act.strAction, false, vision::linecode::kNotExecutable, strWhy, 0));
+        return;
+    }
     m_pRuntime->submit(act.eCmd, vision::LineCaller{vision::LineSource::Plugin, pLive->strCaller}, args,
                        [pKeep, act, nActionId, pRt, bStarts](const vision::LineResult& r) {
                            // 20261020 ZJH 实例在这期间停了也照推：它的队列已关、插件线程已 join，推进去没人读（Shutdown 仍是插件收到的最后一个事件）

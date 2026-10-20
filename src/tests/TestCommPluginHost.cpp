@@ -300,7 +300,7 @@ TEST_CASE("Q15a-T3 comm host: discovery loads the good plugin and refuses a newe
     CHECK(pGood->strName == QStringLiteral("fake"));
     CHECK(pGood->strVersion == QStringLiteral("0.9.1"));
     CHECK(pGood->strDescription == QStringLiteral("test plugin"));
-    CHECK(pGood->strAbiVersion == QStringLiteral("1.0"));
+    CHECK(pGood->strAbiVersion == QStringLiteral("1.1"));   // 20261020 ZJH Q15d 升到 1.1（追加 RecipesChanged，评审 A-M12）
     CHECK(pGood->nCapabilities == kCommAccessBoth);
     // 20261020 ZJH 各种拒因：(文件, 原因里该有的话)
     const std::pair<const char*, const char*> aRefused[] = {
@@ -539,6 +539,33 @@ TEST_CASE("Q15a review comm host: a single job reports JobStarted after entering
     CHECK(fc.eventsOf("single", QUARTZ_COMM_EVENT_ACTION_DONE).last().value(QStringLiteral("jobId")).toInt() == 0);
 }
 
+TEST_CASE("Q15d-P1 comm host: a change in recipe numbers or names sends RecipesChanged; refreshing an unchanged list does not") {
+    HostRig rig;
+    FakeComm& fc = FakeComm::get();
+    CommPluginsConfig cfg;
+    cfg.vecInstances << HostRig::inst(1, "rc", kCommAccessMonitor);
+    rig.pHost->setConfig(cfg);
+    rig.pHost->startEnabled();
+    REQUIRE(rig.rt.boot(false, nullptr));
+    QVector<CommRecipeEntry> vec{{1, QStringLiteral("a"), false}};   // 20261020 ZJH 配方表来源（用例改它）
+    rig.pHost->setRecipeSource([&vec] { return vec; });
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).size() == 1; }, 3000));   // 20261020 ZJH 第一次接上：变了
+    rig.pHost->refreshRecipes();   // 20261020 ZJH 没变：不发
+    pumpFor(200);
+    CHECK(fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).size() == 1);
+    vec.push_back(CommRecipeEntry{2, QStringLiteral("b"), false});   // 20261020 ZJH 加了一个
+    rig.pHost->refreshRecipes();
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).size() == 2; }, 3000));
+    vec[1].strName = QStringLiteral("b2");   // 20261020 ZJH 改名
+    rig.pHost->refreshRecipes();
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).size() == 3; }, 3000));
+    vec[0].bPrepared = true;   // 20261020 ZJH 准备着没有由运行时判、不算配方表变了
+    rig.pHost->refreshRecipes();
+    pumpFor(200);
+    CHECK(fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).size() == 3);
+    CHECK(fc.eventsOf("rc", QUARTZ_COMM_EVENT_RECIPES_CHANGED).last().isEmpty());   // 20261020 ZJH 载荷 {}
+}
+
 TEST_CASE("Q15a review comm host: the prepared recipe shows up after the recipe manager is attached late, and preparing another one sends Unprepared then Prepared with current snapshots") {
     HostRig rig;
     FakeComm& fc = FakeComm::get();
@@ -593,6 +620,42 @@ TEST_CASE("Q15a review comm host: the prepared recipe shows up after the recipe 
     CHECK(fc.eventsOf("rec", QUARTZ_COMM_EVENT_RECIPE_UNPREPARED).last().value(QStringLiteral("recipeNo")).toInt() == 2);
     rig.pHost->stopAll();   // 20261020 ZJH 换型管理器比宿主先死（同组合根）：先停实例
     rig.pHost->setRecipeSource(nullptr);
+}
+
+TEST_CASE("Q15d review comm host: a start action carrying a recipe id runs only if that recipe is prepared when it executes; a PrepareRecipe queued just before it counts") {
+    HostRig rig;
+    FakeComm& fc = FakeComm::get();
+    CommPluginsConfig cfg;
+    cfg.vecInstances << HostRig::inst(1, "rec", kCommAccessBoth);
+    rig.pHost->setConfig(cfg);
+    rig.pHost->startEnabled();
+    REQUIRE(rig.rt.boot(false, nullptr));
+    CommRecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    REQUIRE(rig.rt.preparedRecipeNo() == 1);
+    // 20261020 ZJH 带的是 2 号、准备着的是 1 号：不执行，ActionDone 带 kNotExecutable 与原因（评审 A-I4 / B-I1：照 MERLIC 报错，不偷偷按 1 号跑）
+    REQUIRE(fc.queue("rec", R"({"action": "StartSingleJob", "recipeId": 2})").first == 0);
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 1; }, 3000));
+    const QJsonObject oRefused = fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).last();   // 20261020 ZJH 被拒的那一条
+    CHECK_FALSE(oRefused.value(QStringLiteral("ok")).toBool());
+    CHECK(oRefused.value(QStringLiteral("code")).toInteger() == quartz::vision::linecode::kNotExecutable);
+    CHECK(oRefused.value(QStringLiteral("why")).toString() == QStringLiteral("配方 2 没准备（准备着的是 1）"));
+    CHECK(oRefused.value(QStringLiteral("jobId")).toInt() == 0);
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261020 ZJH 先准备 2 号、紧跟着起作业带 2 号（不等 ActionDone）：按次序在界面线程上执行，起作业那一刻准备着的已是 2 号
+    REQUIRE(fc.queue("rec", R"({"action": "PrepareRecipe", "recipeId": 2})").first == 0);
+    REQUIRE(fc.queue("rec", R"({"action": "StartContinuous", "recipeId": 2})").first == 0);
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 3; }, 3000));
+    const auto vecDone = fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE);   // 20261020 ZJH 三条 ActionDone
+    CHECK(vecDone[1].value(QStringLiteral("ok")).toBool());
+    const std::string strWhy = vecDone[2].value(QStringLiteral("why")).toString().toStdString();   // 20261020 ZJH 先拼好：doctest 的消息参数里不能写 a + b
+    CHECK_MESSAGE(vecDone[2].value(QStringLiteral("ok")).toBool(), strWhy);
+    CHECK(rig.rt.state() == LineState::Running);
+    // 20261020 ZJH 停机收尾（不带配方号的起作业照旧按准备着的跑，Q15a 的用例已覆盖）
+    REQUIRE(fc.queue("rec", R"({"action": "Halt"})").first == 0);
+    REQUIRE(pumpUntil([&] { return fc.eventsOf("rec", QUARTZ_COMM_EVENT_ACTION_DONE).size() == 4; }, 3000));
+    rig.pHost->stopAll();   // 20261020 ZJH 换型管理器比宿主先死（同组合根）：先停实例
 }
 
 TEST_CASE("Q15a review comm host: a slow plugin loses the oldest events and is told how many on the next one") {

@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-20 12:55
+> 保存时间: 2026-10-20 15:26
+> 触发原因（最新）: 里程碑——Q15d 出厂通讯插件「MQTT」全部完成（P1–P3 + 两份评审修正：严重 1、重要 8、次要 22；变异 74 处 72 红、2 处改后再变都红），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15c c19bf62 之上）、未合 main、不推送；下一步 Q15e REST 插件。见第 00000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15c 出厂通讯插件「TCP 文本」、示例「事件记录」、插件工具头与脚手架全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 1 / 次要 10、B 重要 9 / 次要 15；变异 75 处 71 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15b a42dc89 之上）、未合 main、不推送；下一步 Q15d MQTT 插件。见第 0000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15b 设备窗口「通讯」页全部完成（P1–P3 + 两份评审修正：A 重要 4 / 次要 13、B 重要 7 / 次要 17，严重都是 0；变异 92 处 88 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15a d5fea7c 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件（设计、取舍、计划与大部分源码已写、不在本提交里）。见第 000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q15a 通讯插件底座全部完成（T1–T4 + 两份评审修正：A 重要 2 / 次要 11、B 重要 9 / 次要 12，严重都是 0；变异 143 处全抓到），收尾提交即本节所在提交，在新工作树 worktree-q15-comm（从 Q14g 319600b 开）、未合 main、不推送；下一步 Q15b 通讯页（设计初稿已写、不在本提交里）。见第 00000000000000000000000000000000000000000000000000 节。
@@ -84,6 +85,24 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000000000000000000000000000. Q15d MQTT 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15c `c19bf62` 之上）、未合 main、不推送；下一步 Q15e REST
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15d-mqtt-design.md`（R1–R10）、取舍 `2026-10-20-quartz-q15d-rulings.md`（D-a…D-x）、计划 `docs/superpowers/plans/2026-10-20-q15d-mqtt.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-MQTT.md`（主题表、动作、结果 / 错误 JSON、错误码表、与 MERLIC 的差别）。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（review-q15d-A / B；Q15 收尾时删）。
+- 做了什么：
+  - `插件/MQTT/`：自写 MQTT 3.1.1 客户端 `quartz_comm_mqtt.dll`（Winsock 非阻塞 + select，不链 Qt）。`MqttCodec.h` 编解码（按标准字节钉住）、`MqttProtocol.h` 主题与载荷、`Mqtt.cpp` 插件主体。
+    订阅 `{prefix}/action` 收 MERLIC 的动作 JSON；发 retained 状态（state / mode / status/runningJobId / preparedRecipeIds / recipes / recipes/{id}/isPrepared）、结果与 content/{i}/value、错误四主题；
+    QoS 0 / 1 / 2（在途 64、排队 1024、状态只留最新值、QoS 2 收发四步）；保活按「发了 PINGREQ 等回应」判；retained / 零字节动作不执行；断线不补发结果 / 错误、retained 连上整批发；
+    删配方清 isPrepared；缺省客户端 ID `quartz-<计算机名>-<编号>`、闪断提示与退避；错误码 0x2D01 / 0x2D1x / 0x2D20；debug 级记每条发布。
+  - 宿主：配方表的号与名字变了发 `RecipesChanged`（事件 10，通讯 ABI 升 1.1）；起作业的动作带 recipeId 时在执行那一刻核对是不是准备着的（不是 → 0x2402）。工具头 `jsonDump`（可缩进）、`isValidUtf8`。
+- 收尾闸门：干净重建零警告、全量两遍 4182 例全绿（10 跳过）、i18n 0 漏 / 8770 已译、节点健康 PASS、脚手架演练正常。
+- 已知代价 / 没做：没有 TLS；不解析主机名（IPv4 / localhost）；图像结果、作业参数覆盖 parameters、配方输入输出清单不做；断线时的结果不补发（D-o）；只控制时什么都不发（D-u）；
+  端到端没测：队列溢出 1024、动作 30 s 超时、宿主当场拒、经 MQTT 准备配方后的 isPrepared（见取舍 D-w 末尾与 D-x）。
+- 人工验证要点（Q16 时）：本机起一个 mosquitto（或任意 broker），设备窗口「通讯」页加 mqtt 实例（监视和控制）、启动；`mosquitto_sub -t "quartz/#" -v` 看 retained 状态；
+  `mosquitto_pub -t quartz/action -m "{\"actionType\":\"StartContinuous\"}"` 看状态变 ContinuousExecution 与结果主题；停 broker 看日志与重连。
+- 下一步：**Q15e REST 插件**（总体 Q15-R8：HTTP 服务端，照 MERLIC REST 插件的端点）。插件不链 Qt → 不能用 Qt6::HttpServer，照 Q15c / Q15d 用 Winsock 自写最小 HTTP/1.1 服务端（只要 GET / POST、Content-Length、keep-alive）；
+  照 Q15d 的套路：设计 → 取舍 → 计划 → P1–P3 → 两份评审 → 变异 → 闸门 → 提交。之后 Q15f 存结果（CSV + 每件计时）、Q15g OPC UA（open62541），然后 Q16。
 
 ## 0000000000000000000000000000000000000000000000000000. Q15c TCP 文本插件、事件记录示例、工具头、脚手架——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15b `a42dc89` 之上）、未合 main、不推送；下一步 Q15d MQTT
 

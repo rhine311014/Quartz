@@ -350,6 +350,8 @@ add_executable(quartz_tests
     TestDeviceCommHooks.cpp   # 20261020 ZJH Q15b-P1：通讯页的钩子（真宿主 + 假通讯插件：添加取缺省并存盘、改参数、启停与开机启动、删除、审计打码）
     TestCommPluginKit.cpp     # 20261020 ZJH Q15c-P1 / P2：通讯插件工具头（JSON 读写、查询循环、实例配置）与 TCP 文本协议纯逻辑（命令、应答、模板、校验）
     TestShippedCommPlugins.cpp   # 20261020 ZJH Q15c-P1 / P2：出厂通讯插件端到端（真宿主 + 假产线 + plugins/comm 的真 DLL；事件记录、TCP 文本服务端 / 客户端）
+    TestMqttCodec.cpp         # 20261020 ZJH Q15d-P1 / P2：MQTT 3.1.1 编解码（标准字节）、jsonDump、MQTT 插件纯逻辑（动作、状态 / 配方 / 结果 / 错误载荷、校验）
+    TestMqttPlugin.cpp        # 20261020 ZJH Q15d-P2：MQTT 插件端到端（用例当 broker：连接订阅、retained、动作 QoS 1 / 2、结果与错误、重连、拒绝、只监视、配方表变了）
     TestLatencyProbe.cpp      # 20261014 ZJH Q12a-T1：延迟探针（开关、按键打点、清零、换表、并发；经真链路每一段都打上且先后不减）
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
@@ -923,6 +925,8 @@ target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
 # 20261020 ZJH Q15c-P2：TCP 文本插件的纯逻辑头（TcpTextProtocol.h，header-only，插件与用例共用）
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/TCP文本")
+# 20261020 ZJH Q15d：MQTT 插件的编解码与纯逻辑头（header-only，插件与用例共用；用例当 broker 也用编解码）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/MQTT")
 # 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
@@ -998,7 +1002,7 @@ add_dependencies(quartz_tests quartz_host)
 # TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
 add_dependencies(quartz_tests quartz_host_probe)
 # 20261020 ZJH Q15c：出厂通讯插件要先于用例构建完成（TestShippedCommPlugins 从 <exe 目录>/plugins/comm 加载真 DLL）
-add_dependencies(quartz_tests quartz_comm_eventlogger quartz_comm_tcptext)
+add_dependencies(quartz_tests quartz_comm_eventlogger quartz_comm_tcptext quartz_comm_mqtt)
 # 20261020 ZJH Q15c 评审修正：出厂插件用例里对端半关要直接调 Winsock 的 shutdown（QTcpSocket 没有半关）
 target_link_libraries(quartz_tests PRIVATE ws2_32)
 

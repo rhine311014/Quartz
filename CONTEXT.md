@@ -477,7 +477,7 @@ _Avoid_: IO 触发（那是工位按一根输入线的沿跑一轮）、数字 I
 
 **通讯插件**：
 对外通讯的一种方式（MQTT、REST、OPC UA、TCP 文本、存结果……），一个 DLL 放在 plugins/comm，照 MERLIC 通讯插件：收事件、发动作、自己声明参数。与相机 / IO / 运动插件同一套约定（C 函数表、只比版本号、绝不卸载）。
-出厂的有 tcptext（TCP 文本行协议）与 eventlogger（事件记录示例）；插件不链 Qt。
+出厂的有 tcptext（TCP 文本行协议）、mqtt（MQTT 3.1.1 客户端，照 MERLIC 的主题与 JSON）与 eventlogger（事件记录示例）；插件不链 Qt。
 _Avoid_: 通信节点（那是流程里的 PLC 读写 / 发送结果节点）、通道（那是 04 通信的一条连接）
 
 **插件实例**：

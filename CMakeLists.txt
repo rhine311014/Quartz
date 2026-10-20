@@ -87,6 +87,7 @@ add_subdirectory(src/03相机/插件/海康)
 # 20261020 ZJH Q15c：出厂通讯插件——事件记录（示例，也是脚手架 new_comm_plugin.ps1 的模板）、TCP 文本（Winsock 行协议）。产物落 plugins/comm。
 # new_comm_plugin.ps1 按行首找 TCP文本那一行、在它后面登记新插件（那一行别改写、别删）
 add_subdirectory(src/12通讯插件/插件/事件记录)
+add_subdirectory(src/12通讯插件/插件/MQTT)   # 20261020 ZJH Q15d：出厂通讯插件「MQTT」
 add_subdirectory(src/12通讯插件/插件/TCP文本)
 add_subdirectory(src/09界面)
 # 20260913 ZJH 宿主接口：C ABI 的 DLL，供上位机加载。排在应用之前——它编入 SolutionAssembler.cpp

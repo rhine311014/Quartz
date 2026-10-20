@@ -50,30 +50,9 @@ inline bool parseUnsigned(std::string_view s, long long nMax, long long* pOut) {
     return res.ec == std::errc() && res.ptr == s.data() + s.size() && *pOut <= nMax;   // 20261020 ZJH Q15c 评审 A-M4：RESULT 4294967297 不回绕成 1 号
 }
 
-// 20261020 ZJH Q15c 评审 A-M6：是不是合法 UTF-8（宿主的动作 JSON 只收 UTF-8；GBK 现场常见，当场说清楚比回 JSON 错误原文好）
-inline bool isValidUtf8(std::string_view s) {
-    size_t i = 0;
-    while (i < s.size()) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        int nMore = 0;          // 20261020 ZJH 后续字节数
-        unsigned cpMin = 0;     // 20261020 ZJH 这个长度最小的码点（防过长编码）
-        if (c < 0x80) { ++i; continue; }
-        if ((c & 0xE0) == 0xC0) { nMore = 1; cpMin = 0x80; }
-        else if ((c & 0xF0) == 0xE0) { nMore = 2; cpMin = 0x800; }
-        else if ((c & 0xF8) == 0xF0) { nMore = 3; cpMin = 0x10000; }
-        else return false;
-        if (i + static_cast<size_t>(nMore) >= s.size()) return false;   // 20261020 ZJH 截断（后续字节不够）
-        unsigned cp = c & (0x3F >> nMore);
-        for (int k = 1; k <= nMore; ++k) {
-            const unsigned char cc = static_cast<unsigned char>(s[i + static_cast<size_t>(k)]);
-            if ((cc & 0xC0) != 0x80) return false;
-            cp = (cp << 6) | (cc & 0x3F);
-        }
-        if (cp < cpMin || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;   // 20261020 ZJH 过长编码 / 超范围 / 代理区
-        i += static_cast<size_t>(nMore) + 1;
-    }
-    return true;
-}
+// 20261020 ZJH Q15c 评审 A-M6：是不是合法 UTF-8（宿主的动作 JSON 只收 UTF-8；GBK 现场常见，当场说清楚比回 JSON 错误原文好）。
+// Q15d 起实现挪进工具头（MQTT 插件也要），这里转一下
+inline bool isValidUtf8(std::string_view s) { return kit::isValidUtf8(s); }
 
 // 20261020 ZJH 解析一行（不含行结束符）
 inline Command parseCommand(std::string_view line) {

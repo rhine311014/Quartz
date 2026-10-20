@@ -4,9 +4,10 @@
 
 | 文件 | 放什么 |
 |---|---|
-| `CommAbi.h` | 纯 C 的函数表与宿主表、事件类型、访问等级位、日志级别；`quartzCommCopyStr` / `quartzCommPutStr` 两个 static inline 助手 |
+| `CommAbi.h` | 纯 C 的函数表与宿主表、事件类型、访问等级位、日志级别；`quartzCommCopyStr` / `quartzCommPutStr` 两个 static inline 助手。版本 1.1（Q15d：追加事件 RecipesChanged、起作业的动作可带 recipeId 由宿主核对） |
 | `CommPluginKit.h` | Q15c：给插件用的 C++17 工具头（只用标准库，header-only）：JSON 读写、宿主表查询循环、日志、实例配置取值 |
 | `插件/事件记录/` | Q15c：出厂示例插件 `eventlogger`（只要监视；每个事件进实例日志、可选按日写文件）——也是脚手架 `scripts/new_comm_plugin.ps1` 的模板 |
+| `插件/MQTT/` | Q15d：出厂插件 `mqtt`（自写 MQTT 3.1.1 客户端：订阅动作主题、发 retained 状态 / 配方、结果、错误，照 MERLIC 主题表）；编解码 `MqttCodec.h`、主题与载荷 `MqttProtocol.h`（插件与用例共用） |
 | `插件/TCP文本/` | Q15c：出厂插件 `tcptext`（Winsock 行协议：命令 → OK / ERR、按模板推结果；服务端 / 客户端）；纯逻辑在 `TcpTextProtocol.h`（插件与用例共用） |
 
 约束：

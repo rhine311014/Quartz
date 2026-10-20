@@ -23,7 +23,9 @@ extern "C" {
 #endif
 
 // 20261020 ZJH 版本号 = (主 << 16) | 次。主版本必须相等才加载；次版本插件可小于等于宿主
-#define QUARTZ_COMM_ABI_VERSION  ((1u << 16) | 0u)
+// 20261020 ZJH 1.1（Q15d）：追加事件 RecipesChanged、起作业的动作可带 recipeId（宿主核对）。按 1.1 编的插件在 1.0 宿主上被拒载——
+// 靠新事件的插件不会在旧宿主上永远等不到（评审 A-M12，取舍 D-w）；1.0 的插件照常加载
+#define QUARTZ_COMM_ABI_VERSION  ((1u << 16) | 1u)
 #define QUARTZ_COMM_ABI_MAJOR(v) ((v) >> 16)
 #define QUARTZ_COMM_ABI_MINOR(v) ((v) & 0xFFFFu)
 
@@ -48,6 +50,7 @@ extern "C" {
 #define QUARTZ_COMM_EVENT_ERROR             7   // {code, why, source}：source = Ui / Plc / Io / Boot / Recipe / Reassemble / Link / Plugin（自己动作出的错看 ActionDone）
 #define QUARTZ_COMM_EVENT_ACTION_DONE       8   // {actionId, userId, action, ok, code, why, jobId}：只回给发动作的那个实例；jobId = 这个动作起的作业
 #define QUARTZ_COMM_EVENT_SHUTDOWN          9   // {}：宿主要停这个实例了（之后马上调 stop）
+#define QUARTZ_COMM_EVENT_RECIPES_CHANGED  10   // {}：配方表变了（加 / 删方案、改名；准备着的变了另发 RecipePrepared / Unprepared）——Q15d 追加，旧插件忽略即可
 
 // 20261020 ZJH 日志级别（宿主表 log 的 nLevel，同 IO / 运动插件）
 #define QUARTZ_COMM_LOG_DEBUG 0
@@ -65,7 +68,8 @@ typedef struct QuartzCommHostApi {
     // 等下一个事件，最多 nTimeoutMs 毫秒（< 0 = 一直等）。返回事件的 JSON（UTF-8）、*pType = 类型；超时返回 NULL、*pType = 0。
     // JSON 里的 dropped 字段 = 这个事件之前因队列满丢掉的事件数（插件必须容忍丢事件，同 MERLIC）
     const char* (*waitEvent)(void* pCtx, int nTimeoutMs, int* pType);
-    // 下一个动作（JSON：{"action": "StartContinuous", "recipeId": 3, "measId": "…", "partId": "…", "userId": 任意}；recipeId 只有 PrepareRecipe 用）。
+    // 下一个动作（JSON：{"action": "StartContinuous", "recipeId": 3, "measId": "…", "partId": "…", "userId": 任意}；recipeId：PrepareRecipe 必带；
+    // 1.1 起 StartSingleJob / StartContinuous 也可带，宿主在执行那一刻核对是不是准备着的那个，不是就不执行、ActionDone 带 0x2402 与原因）。
     // 入队即返回 0 并写 *pActionId；做完宿主发 ActionDone 事件带这个号。被拒返回非 0 + 原因：1 只有监视权限、2 实例正在停、
     // 3 JSON 读不出 / 动作认不出 / 字段不对、4 宿主已退出、5 在途动作太多（排着还没执行的超过 64 个）
     int (*queueAction)(void* pCtx, const char* szJson, unsigned int* pActionId, char* pErr, int nErrBytes);
