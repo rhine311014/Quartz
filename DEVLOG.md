@@ -2,6 +2,20 @@
 
 ## [2026-10-21]
 
+### 21:51 - 示教用例改按收场状态等
+- **修改文件**: `src/tests/TestAlignUi.cpp`、`src/09界面/对位页/AlignWindow.h`
+- **修改类型**: 修改（只动用例；产品头只加一个只读访问器 `teachWaiting()`，行为不变）
+- **修改内容**: 全量偶发红 `P2-5b 评审 M2 示教等待中切工位`（teach-ws，exit 6，首条 `compute on WS0 posted`）。
+  - 根因：示教页每步要等 150 ms 一跳的 `pollTeach` 才收场（清 `m_bTeachWaiting`、置本页「已搜到」标志）；`WinRig::snapAll()` 每步只固定 `pump(300)` 且吞返回值。
+    全量负载下子进程被抢 CPU、某一跳没落进窗口 → 下一步被「上一步还没做完」拒掉 → 标志没置 → 「计算」被前置校验拦下，之后连锁红
+    （全量日志里「等待中下拉灰着」也红 = 计算那刻已不在等，佐证是前置校验拦的、不是重入）。产品无 bug：等待中拒绝重入、按钮灰着是设计行为。
+  - 复现回路：子进程与高优先级忙循环钉同一核（忙 300 ms / 让 30 ms）——原二进制 teach-ws 6/6 红、输出与全量那次逐行一致；teach-flags 2/2、teach-audit 2/2、teach-late 1/2 同根因红。
+  - 修法：加 `pumpUntil`、`WinRig::waitTeachSettled()`（等 `!teachWaiting()`，10 s 只防挂死）、`stepAndSettle()`；`snapAll` 每步核「投出 / 收场 / 完成」；
+    teach-ws 在 WS1 页上先等下拉被放开（poll 真看到 WS0 做完）再核「没套用」，并新增「WS0 那一步在 WS1 页上不收场」，切回后等收场再核原四条；
+    teach / teach-flags / teach-audit 的固定 pump 换成等收场；teach-late 第一步超时改等收场、第二步投前把上限调回 60 s（只核迟到完成不被认领）。
+    负向窗口（「不错认 WS1」「迟到的完成不认领」）保留固定时长——负载下最多漏报、不会误红，注释写明。
+- **关联功能**: 对位虚拟对象示教页（P2-5b 评审 M2 / m1 / m2 / m3 用例）
+
 ### 19:35 - Q17 调机界面工具面板化
 - **修改文件**:
   - 新增 `docs/superpowers/{specs/2026-10-21-quartz-q17-toolboard-design.md,specs/2026-10-21-quartz-q17-rulings.md,plans/2026-10-21-q17-toolboard.md}`

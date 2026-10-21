@@ -66,6 +66,8 @@ public:
     bool workstationComboEnabled() const;
     bool teachSaveEnabled() const;
     void setTeachWaitLimitForTest(qint64 nMs) { m_nTeachWaitLimitForTestMs = nMs; }
+    // 20261021 ZJH 用例：示教页是否还在等投出去的那一步（真 = pollTeach 还没收场）；用例按它等收场，不靠固定时长赌 150 ms 那一跳
+    bool teachWaiting() const { return m_bTeachWaiting; }
     QString productCellText(int nRow, int nCol) const;           // 20261007 ZJH 补偿表一格的显示文字（μm 显示用例）
     QStringList offsetHeaders() const;                            // 20261007 ZJH 补偿表表头（μm 显示用例）
     bool importOwnTransferChecked() const;                        // 20261007 ZJH 导入页「各位置用自己的取图变换」勾没勾（缺省不勾）

@@ -80,6 +80,19 @@ void pump(int nMs) {
     }
 }
 
+// 20261021 ZJH 推事件循环直到条件成立或超时；返回最终条件。正向断言按真实状态等（示教页的收场要等 150 ms 一跳的 pollTeach），
+// 不用固定时长赌那一跳落进窗口——全量负载下子进程被抢走 CPU，固定窗口会漏掉（teach-ws 偶发红的根因）
+bool pumpUntil(const std::function<bool()>& fnDone, int nMaxMs) {
+    QElapsedTimer t;   // 20261021 ZJH 计时
+    t.start();         // 20261021 ZJH 开始
+    // 20261021 ZJH 条件没成立且没超时：处理一轮事件（定时器槽在这里跑）
+    while (!fnDone() && t.elapsed() < nMaxMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);           // 20261021 ZJH 跑到点的定时器与投递来的事件
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);  // 20261021 ZJH 与 pump 一致：处理 deleteLater
+    }
+    return fnDone();   // 20261021 ZJH 最终结果（超时也再看一次）
+}
+
 // 20261007 ZJH 一帧 64×48 的灰图（采集时刻 nTs）
 quartz::abi::FramePtr makeFrame(qint64 nTs) {
     auto pFrame = std::make_shared<quartz::abi::Frame>();   // 20261007 ZJH 帧
@@ -449,13 +462,25 @@ struct WinRig {
         pump(100);
         return true;
     }
+    // 20261021 ZJH 等投出去的这一步收场（teachWaiting 变假）。引擎做完之后要等 150 ms 一跳的 pollTeach 看到才收场；
+    // 原来固定 pump(300)，全量负载下可能一跳都没赶上 → 下一步被「上一步还没做完」拒掉、本页标志没置上 → 「计算」被前置校验拦下
+    bool waitTeachSettled(int nMaxMs = 10000) {
+        return pumpUntil([this] { return !pWin->teachWaiting(); }, nMaxMs);   // 20261021 ZJH 上限只防挂死，不是时序假设
+    }
+    // 20261021 ZJH 投一步并等它收场（引擎自动做完时用）：真 = 投出去了且收了场
+    bool stepAndSettle(AlignTeachStep eStep, int nPos) {
+        // 20261021 ZJH 被前置校验或重入拦下：没投出去
+        if (!pWin->teachStepForTest(static_cast<int>(eStep), nPos).isEmpty()) return false;
+        return waitTeachSettled();   // 20261021 ZJH 投出去了：等收场
+    }
     // 20261007 ZJH 本页把四步搜索都做一遍（自动做完）
+    // 20261021 ZJH 每一步都核「投出去、收了场、完成」——原来吞掉返回值，一步被拒要到三步之后的「计算」才露出来
     void snapAll() {
-        for (int k = 0; k < 2; ++k) {
-            pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k);
-            pump(300);
-            pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k);
-            pump(300);
+        for (int k = 0; k < 2; ++k) {   // 20261021 ZJH 两个位置，每个先对象后虚拟对象（与原顺序一致）
+            expect(stepAndSettle(AlignTeachStep::SnapObject, k), "snapAll: snap object posted and settled");
+            expect(pWin->teachStatusText().contains(QStringLiteral("完成")), "snapAll: snap object finished");
+            expect(stepAndSettle(AlignTeachStep::SnapVirtual, k), "snapAll: snap virtual posted and settled");
+            expect(pWin->teachStatusText().contains(QStringLiteral("完成")), "snapAll: snap virtual finished");
         }
     }
     int teachAudits() const {
@@ -475,19 +500,20 @@ int scenarioTeach(const QString& strRoot) {
     expect(strBlocked.contains(QStringLiteral("对象位置 1")), "compute blocked until objects found");
     expect(rig.fake.vecPosted.empty(), "nothing posted when blocked");
     // 20261007 ZJH 搜对象 1、2，搜虚拟对象 1、2
+    // 20261021 ZJH 每步投出后等收场再核结果（原来固定 pump(400)，同 teach-ws 的时序赌注）
     for (int k = 0; k < 2; ++k) {
         expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k).isEmpty(), "snap object posted");
-        pump(400);
+        expect(rig.waitTeachSettled(), "snap object settled");
         expect(rig.pWin->teachStatusText().contains(QStringLiteral("完成")), "snap object finished");
         expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k).isEmpty(), "snap virtual posted");
-        pump(400);
+        expect(rig.waitTeachSettled(), "snap virtual settled");
     }
     expect(rig.fake.vecPosted.size() == 4, "four snaps posted");
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).isEmpty(), "compute posted");
-    pump(400);
+    expect(rig.waitTeachSettled(), "compute settled");
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "offsets computed");
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
-    pump(400);
+    expect(rig.waitTeachSettled(), "save settled");
     expect(!rig.fake.vecPosted.empty() && rig.fake.vecPosted.back().eStep == AlignTeachStep::Save && rig.fake.vecPosted.back().vecOffsets.size() == 2
                && rig.fake.vecPosted.back().vecOffsets.at(0) == QPointF(-8.2015, -8.3179), "save carries the computed offsets");
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("已写进当前品种")), "save finished");
@@ -511,20 +537,25 @@ int scenarioTeachWs(const QString& strRoot) {
     pump(50);
     expect(!rig.pWin->workstationComboEnabled(), "workstation combo disabled while a step is pending");
     rig.pWin->selectWorkstationForTest(1);                                              // 20261007 ZJH 硬换到 WS1
+    // 20261021 ZJH 负向窗口：给 pollTeach 几跳机会去「错认」WS1。「看过一跳但什么都没变」没有信号可等，只能固定时长；
+    // 负载下最多漏报（一跳没跑就核了），不会误红
     pump(400);
     expect(!rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "WS1 state is not taken as the WS0 compute result");
     expect(!rig.pWin->teachSaveEnabled(), "no offsets taken from WS1");
     rig.fake.completeNext();                                                            // 20261007 ZJH WS0 的计算做完（页上是 WS1）
-    pump(400);
+    // 20261021 ZJH 等 pollTeach 真看到 WS0 做完：页上是 WS1 → 不收场、只放开下拉让人切回。原来固定 pump(400)，
+    // 负载下可能还没看到就核了「没套用」——那样的通过不算数
+    expect(pumpUntil([&rig] { return rig.pWin->workstationComboEnabled(); }, 10000), "WS0 completion seen while WS1 is shown (combo released)");
+    expect(rig.pWin->teachWaiting(), "WS0 step not settled on the WS1 page");
     expect(!rig.pWin->teachSaveEnabled(), "WS0 result not applied while WS1 is shown");
     rig.pWin->selectWorkstationForTest(0);                                              // 20261007 ZJH 切回 WS0
-    pump(400);
+    expect(rig.waitTeachSettled(), "WS0 step settled after switching back");           // 20261021 ZJH 等下一跳 pollTeach 按 WS0 的结果收场
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("偏移算好了")), "settled with the WS0 result after switching back");
     expect(rig.pWin->teachSaveEnabled(), "save enabled with WS0 offsets");
     expect(rig.pWin->workstationComboEnabled(), "combo enabled again");
     rig.fake.bAuto = true;
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
-    pump(400);
+    expect(rig.waitTeachSettled(), "save settled");                                     // 20261021 ZJH 等保存收场（原来固定 pump(400)）
     expect(!rig.fake.vecPosted.empty() && rig.fake.vecPosted.back().eStep == AlignTeachStep::Save && rig.fake.vecPosted.back().vecOffsets.size() == 2
                && rig.fake.vecPosted.back().vecOffsets.at(0) == QPointF(-8.2015, -8.3179), "save carries the WS0 offsets, not WS1's");
     return g_nFails;
@@ -539,15 +570,17 @@ int scenarioTeachLate(const QString& strRoot) {
     rig.fake.bAuto = false;
     rig.pWin->setTeachWaitLimitForTest(300);                                            // 20261007 ZJH 0.3 s 没回应按超时
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), 0).isEmpty(), "first step posted");
-    pump(800);
+    expect(rig.waitTeachSettled(), "first step gave up waiting");                       // 20261021 ZJH 等 pollTeach 按 0.3 s 上限收场（原来固定 pump(800)）
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("没有回应")), "first step timed out");
+    // 20261021 ZJH 第二步不按 0.3 s 超时：本段核的是「迟到的完成不被认领」，第二步自己若在负载下也超时，下面「正在」那条会误红
+    rig.pWin->setTeachWaitLimitForTest(60000);
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), 1).isEmpty(), "second step posted");
     rig.fake.completeNext();                                                            // 20261007 ZJH 第一步迟到的完成
-    pump(200);
+    pump(200);                                                                          // 20261021 ZJH 负向窗口：给 pollTeach 机会错认；负载下最多漏报、不会误红
     expect(!rig.pWin->teachStatusText().contains(QStringLiteral("完成")), "late completion of the timed-out step is not claimed");
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("正在")), "still waiting for the second step");
     rig.fake.completeNext();                                                            // 20261007 ZJH 第二步做完
-    pump(400);
+    expect(rig.waitTeachSettled(), "second step settled");                             // 20261021 ZJH 等收场（原来固定 pump(400)）
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("搜对象位置 2 完成")), "second step settles with its own id");
     return g_nFails;
 }
@@ -564,15 +597,14 @@ int scenarioTeachFlags(const QString& strRoot) {
     const QString strWhy = rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0);
     expect(strWhy.contains(QStringLiteral("先「搜对象」")), "compute blocked: this page has not searched the objects");
     expect(rig.fake.vecPosted.empty(), "nothing posted");
+    // 20261021 ZJH 每步投出后等收场（原来固定 pump(300) 且不看返回值：一步被拒，下面的「先搜虚拟对象」会因为对象没搜全而误红）
     for (int k = 0; k < 2; ++k) {                                                       // 20261007 ZJH 本页搜两个对象
-        rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapObject), k);
-        pump(300);
+        expect(rig.stepAndSettle(AlignTeachStep::SnapObject, k), "snap object posted and settled");
     }
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0).contains(QStringLiteral("先「搜虚拟对象」")),
            "compute blocked: this page has not searched the virtual objects");
-    for (int k = 0; k < 2; ++k) {
-        rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::SnapVirtual), k);
-        pump(300);
+    for (int k = 0; k < 2; ++k) {   // 20261021 ZJH 本页搜两个虚拟对象
+        expect(rig.stepAndSettle(AlignTeachStep::SnapVirtual, k), "snap virtual posted and settled");
     }
     // 20261007 ZJH 换当前品种：本页的标志清零
     QString strErr;
@@ -593,16 +625,15 @@ int scenarioTeachAudit(const QString& strRoot) {
     rig.pWin->showPage(5);
     pump(50);
     rig.snapAll();
-    rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Compute), 0);
-    pump(300);
+    expect(rig.stepAndSettle(AlignTeachStep::Compute, 0), "compute posted and settled");   // 20261021 ZJH 原来固定 pump(300) 且不看返回值
     rig.fake.bFailSave = true;                                                          // 20261007 ZJH 保存回失败
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted");
-    pump(400);
+    expect(rig.waitTeachSettled(), "save settled");                                     // 20261021 ZJH 等收场（原来固定 pump(400)）
     expect(rig.pWin->teachStatusText().contains(QStringLiteral("失败")), "save failure shown");
     expect(rig.teachAudits() == 0, "no audit when the engine failed to save");
     rig.fake.bFailSave = false;
     expect(rig.pWin->teachStepForTest(static_cast<int>(AlignTeachStep::Save), 0).isEmpty(), "save posted again");
-    pump(400);
+    expect(rig.waitTeachSettled(), "second save settled");                              // 20261021 ZJH 等收场（原来固定 pump(400)）
     expect(rig.teachAudits() == 1, "one audit after the engine saved");
     return g_nFails;
 }
