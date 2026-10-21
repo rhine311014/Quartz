@@ -102,6 +102,9 @@ public:
     // 开着：按钮按下 + 红色芯片「真发已开 · 主站 N 条 / 已连 M 条」+ 试跑按钮字样「试跑一帧（真发）」；关着：全部收起。
     // 芯片用 ElidedChip（运行时文字会变长，普通 QLabel 会把全屏主窗口撑出屏幕——项目已踩过两次）
     void setLiveState(bool bOn, const QString& strStatus);
+    // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区不试跑——藏掉「试跑一帧」「试跑真发」（真发开着时的红色芯片照常显示：那是警告）
+    void setTrialButtonsVisible(bool bVisible);
+    bool trialButtonsShown() const;   // 20261021 ZJH 用例看
     // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（调机态的工位清单就是这个下拉——设计 §4.1「左栏工位清单底下」在调机态的落点）。
     // bVisible = 接了向导页且有「编辑流程」能力；strResume 非空 = 有进行中的向导（字改成「装配向导：<名>」，点了接着做）
     void setNewAssemblyEntry(bool bVisible, const QString& strResume);

@@ -3041,6 +3041,7 @@ void RunWindow::setAsmNodeView(bool bOn) {
     if (!pDefNow || !vision::isAssemblyStation(*pDefNow) || m_pFlowEditor->currentNode().isEmpty()) return;
     m_bAsmNodeView = true;
     pWs->setAssemblyMode(true);                                   // 20261021 ZJH 主干结构锁定的样子
+    m_pFlowEditor->setAssemblyNodeView(true);                     // 20261021 ZJH Q17 交测后用户 21:31：藏掉用不着的 ROI / 取样 / 调优与试跑按钮
     pWs->setBackButton(tr("‹ 阶段板"));
     if (m_pAsmInspector && pWs->sidePageShown(m_pAsmInspector)) pWs->showSidePage(m_pAsmInspector);   // 20261021 ZJH 说明栏翻到检查器
     placeSetupCenter(true);   // 20261021 ZJH 中间换成工作区
@@ -3057,6 +3058,7 @@ void RunWindow::resetAsmNodeView() {
         pWs->setExtraInfo({});
     }
     if (m_pFlowEditor) m_pFlowEditor->unpinPreview();   // 20261021 ZJH 预览条收回
+    if (m_pFlowEditor) m_pFlowEditor->setAssemblyNodeView(false);   // 20261021 ZJH Q17 交测后：ROI / 取样 / 调优与试跑按钮回来
 }
 
 void RunWindow::refreshAsmNodeExtras() {

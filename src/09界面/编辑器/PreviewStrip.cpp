@@ -360,6 +360,16 @@ QString PreviewStrip::touchButtonTip() const { return m_pBtnTouch->toolTip(); }
 void PreviewStrip::clickTouchButton() { m_pBtnTouch->click(); }
 void PreviewStrip::clickTuneButton() { m_pBtnTune->click(); }
 
+void PreviewStrip::setEditToolsHidden(bool bHidden) {
+    m_bEditToolsHidden = bHidden;          // 20261021 ZJH 记下：fitTitleRow 摆回取样 / 调优时认它
+    m_pBtnRoi->setVisible(!bHidden);       // 20261021 ZJH ROI（含 ▾）
+    m_pBtnTouch->setVisible(!bHidden);     // 20261021 ZJH 取样
+    m_pBtnTune->setVisible(!bHidden);      // 20261021 ZJH 调优
+    invalidateTitleRow();                  // 20261021 ZJH 标题行宽度当场重算
+}
+
+bool PreviewStrip::editToolsShown() const { return !m_pBtnRoi->isHidden() && !m_pBtnTouch->isHidden() && !m_pBtnTune->isHidden(); }
+
 void PreviewStrip::setRoiBarEnabled(bool bEnabled) {
     m_bRoiBarEnabled = bEnabled;   // 记下：此后确定 / 取消由框选工具出（见 setRoiButtonsVisible）
     m_pRoiTools->setVisible(bEnabled);
@@ -506,8 +516,8 @@ void PreviewStrip::fitTitleRow() {
     if (bCrowded) {
         yieldTitleRow();
     } else {
-        m_pBtnTouch->setVisible(true);             // 20261012 ZJH 取样 / 调优回来（可不可用由宿主 setTouchState 定）
-        m_pBtnTune->setVisible(true);
+        m_pBtnTouch->setVisible(!m_bEditToolsHidden);   // 20261012 ZJH 取样 / 调优回来（可不可用由宿主 setTouchState 定）；20261021 ZJH Q17：装配节点工作区藏着
+        m_pBtnTune->setVisible(!m_bEditToolsHidden);
         m_pViewBar->setVisible(m_bViewBarWanted);  // 20261012 ZJH 有可切的图才露
     }
     refreshTitle();   // 20261012 ZJH 标题后缀按切换器露不露写

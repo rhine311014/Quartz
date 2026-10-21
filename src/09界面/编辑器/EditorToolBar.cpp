@@ -358,6 +358,13 @@ QString EditorToolBar::hintActionText() const {
     return m_fnHintAction ? m_pHintAction->text() : QString();
 }
 
+void EditorToolBar::setTrialButtonsVisible(bool bVisible) {
+    m_pBtnTrial->setVisible(bVisible);   // 20261021 ZJH 试跑一帧（藏着时快捷键也不触发）
+    m_pBtnLive->setVisible(bVisible);    // 20261021 ZJH 试跑真发开关
+}
+
+bool EditorToolBar::trialButtonsShown() const { return !m_pBtnTrial->isHidden() && !m_pBtnLive->isHidden(); }
+
 void EditorToolBar::clearHintAction() {
     m_fnHintAction = nullptr;   // 20261021 ZJH 摘掉闭包（它捕获的是旧工位 / 旧方案的东西）
     m_pHintAction->hide();

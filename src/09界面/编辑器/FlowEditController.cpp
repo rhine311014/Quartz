@@ -4211,6 +4211,11 @@ void FlowEditController::pinPreview(const RecordView& v, const QString& strNodeF
     if (!imageBusy()) m_pPreview->showRecord(v, strNodeFilter);    // 20261021 ZJH 图上编辑会话占着画面时不换（同记录流）
 }
 
+void FlowEditController::setAssemblyNodeView(bool bOn) {
+    m_pPreview->setEditToolsHidden(bOn);        // 20261021 ZJH 装配工步不在图上框、不取样、不调优
+    m_pToolBar->setTrialButtonsVisible(!bOn);   // 20261021 ZJH 装配工步在生产轮里跑、不试跑
+}
+
 void FlowEditController::unpinPreview() {
     if (!m_bPreviewPinned) return;   // 20261021 ZJH 没钉
     m_bPreviewPinned = false;

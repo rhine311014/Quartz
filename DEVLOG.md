@@ -2,6 +2,13 @@
 
 ## [2026-10-21]
 
+### 22:15 - Q17 交测后三处界面优化
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.cpp`、`src/09界面/编辑器/{PreviewStrip,EditorToolBar,FlowEditController}.{h,cpp}`、`src/09界面/运行画面/RunWindow.cpp`、用例 `src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户看节点工作区截图后「上面三点都优化」——①「‹ 阶段板」挪进工具面板参数行最左（不再单独占一行）；②名字签在节点名已带工具显示名时只写节点名（不再「拍照定位 · 拍照定位·目标」）；
+  ③装配节点工作区藏掉预览条的 ROI / 取样 / 调优与顶栏「试跑一帧」「试跑真发」（缩放留着、真发红芯片照常），退回阶段板恢复。全目标构建 0 警告；全量 4317/4319，两条红是 TestAcquisitionWorker 停止耗时计时（单跑 3/3 绿，负载偶发，与本改动无关）
+- **关联功能**: 调机界面 / 装配节点工作区
+
 ### 19:35 - Q17 调机界面工具面板化
 - **修改文件**:
   - 新增 `docs/superpowers/{specs/2026-10-21-quartz-q17-toolboard-design.md,specs/2026-10-21-quartz-q17-rulings.md,plans/2026-10-21-q17-toolboard.md}`

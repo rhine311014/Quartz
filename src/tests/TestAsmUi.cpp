@@ -1103,6 +1103,14 @@ int scenarioInspector() {
     expect(!pWsA->chooseSource(QStringLiteral("timeoutMs"), QStringLiteral("x"), QStringLiteral("y")) && !pWsA->chooseDisconnect(QStringLiteral("timeoutMs"), QStringLiteral("x")),
            "no connection calls in assembly mode");
     expect(!pWsA->nameText().contains(QStringLiteral("AsmCapture")), "name chip uses the tool display name", pWsA->nameText());
+    // 20261021 ZJH Q17 交测后用户 21:31 三处优化：名字签不重复工具名；返回钮在面板里；ROI / 取样 / 调优与试跑按钮藏着
+    expect(pWsA->nameText() == qa::trunk::kCapTarget, "name chip shows the node name once", pWsA->nameText());
+    QWidget* pBackA = pWsA->findChild<QWidget*>(QStringLiteral("wsBack"));
+    QWidget* pPanelA = pWsA->findChild<QWidget*>(QStringLiteral("wsPanel"));
+    expect(pBackA && pPanelA && pPanelA->isAncestorOf(pBackA) && pBackA->isVisible(), "back button sits inside the panel's top row");
+    auto* pStripA = qobject_cast<PreviewStrip*>(pRig->pEditor->previewWidget());
+    auto* pBarA = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
+    expect(pStripA && !pStripA->editToolsShown() && pBarA && !pBarA->trialButtonsShown(), "ROI / touch / tune and trial buttons hidden in the node workspace");
     expect(pWsA->imageChoices().size() == 2 && pWsA->imageChoice() == 0 && pRig->pEditor->previewPinned(), "capture step lists its two positions and pins the image",
            pWsA->imageChoices().join(QLatin1Char(',')));
     expect(pWsA->chooseImage(1) && pWsA->imageChoice() == 1 && pRig->pEditor->previewPinned(), "choose the second position");
@@ -1120,6 +1128,11 @@ int scenarioInspector() {
     pump(200);
     expect(!pRig->pWin->asmNodeView() && pBoard->isVisible() && !pWsA->isVisible() && !pWsA->assemblyMode() && !pRig->pEditor->previewPinned(),
            "back on the stage board, workspace reset and preview released");
+    {
+        auto* pStripB = qobject_cast<PreviewStrip*>(pRig->pEditor->previewWidget());
+        auto* pBarB = qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget());
+        expect(pStripB && pStripB->editToolsShown() && pBarB && pBarB->trialButtonsShown(), "edit tools and trial buttons come back after leaving the node workspace");   // 20261021 ZJH Q17 交测后
+    }
     if (const QString strShotQ17 = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShotQ17.isEmpty()) {
         pRig->pWin->grab().save(strShotQ17 + QStringLiteral("/q17-asm-board.png"));   // 20261021 ZJH 装配阶段板：整宽、无右栏
     }

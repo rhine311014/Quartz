@@ -112,6 +112,9 @@ public:
     QString touchButtonTip() const;    // 用例读
     void clickTouchButton();           // 用例按（与用户点同一条路）
     void clickTuneButton();            // 用例按
+    // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区用不着图上编辑——藏掉 ROI、取样、调优（缩放留着）；假 = 照常
+    void setEditToolsHidden(bool bHidden);
+    bool editToolsShown() const;       // 20261021 ZJH 用例看：三颗都露着（不管灰不灰）
 
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
@@ -183,6 +186,7 @@ private:
     QPushButton*  m_pBtnRoiCancel  = nullptr;   // 「取消」
     QToolButton*  m_pBtnTouch      = nullptr;   // 20261012 ZJH Q5「取样」开关（QToolButton：Fusion 下 QPushButton 有 80 px 下限，标题行放不下）
     QToolButton*  m_pBtnTune       = nullptr;   // 20261012 ZJH Q5「调优」（一键调优）
+    bool          m_bEditToolsHidden = false;   // 20261021 ZJH Q17：装配节点工作区藏掉 ROI / 取样 / 调优
     QWidget*      m_pRoiNums       = nullptr;   // 数值框的容器（框的时候顶替像素读数）
     QVector<QLabel*>         m_vecRoiNumLabels;   // 数值框前的短名
     QVector<QDoubleSpinBox*> m_vecRoiNumSpins;    // 数值框

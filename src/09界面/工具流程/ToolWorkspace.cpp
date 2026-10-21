@@ -239,12 +239,6 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pV->setContentsMargins(10, 8, 10, 6);
     pV->setSpacing(kRowGap);
     // 20261021 ZJH Q17-P4：装配工位左上「‹ 阶段板」（缺省不露；宿主 setBackButton 给字才露）
-    m_pBtnBack = new QToolButton(this);
-    m_pBtnBack->setObjectName(QStringLiteral("wsBack"));
-    m_pBtnBack->setAutoRaise(true);
-    m_pBtnBack->hide();
-    connect(m_pBtnBack, &QToolButton::clicked, this, &ToolWorkspace::backRequested);
-    pV->addWidget(m_pBtnBack, 0, Qt::AlignLeft);
     m_pEmptyHint = new QLabel(tr("在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里"), this);
     m_pEmptyHint->setWordWrap(true);
     pV->addWidget(m_pEmptyHint);
@@ -273,6 +267,14 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pGrid->addWidget(pName, 0, 0, 3, 1);
     // 20261011 ZJH 上沿：参数页签 + 「+」 + … + 「⚡ 触发器」 + ×
     auto* pTop = new QHBoxLayout();
+    // 20261021 ZJH Q17-P4：装配工位左上「‹ 阶段板」（缺省不露；宿主 setBackButton 给字才露）。
+    // 20261021 ZJH Q17 交测后用户 21:31：放进参数行最左（原来单独占一行，面板上面空出一条）
+    m_pBtnBack = new QToolButton(m_pPanel);
+    m_pBtnBack->setObjectName(QStringLiteral("wsBack"));
+    m_pBtnBack->setAutoRaise(true);
+    m_pBtnBack->hide();
+    connect(m_pBtnBack, &QToolButton::clicked, this, &ToolWorkspace::backRequested);
+    pTop->addWidget(m_pBtnBack, 0, Qt::AlignTop);
     auto* pParamBox = new QWidget(m_pPanel);   // 20261011 ZJH Q2b 评审 C3：参数页签 + 「+」一起装进横向滚动区
     auto* pParamBoxL = new QHBoxLayout(pParamBox);
     pParamBoxL->setContentsMargins(0, 0, 0, 0);
@@ -572,7 +574,9 @@ void ToolWorkspace::rebuild() {
         if (bValid && !m_model.bGroup && m_pRegistry && ToolCatalog::info(m_model.strType).strDisplay == m_model.strType) {
             if (const std::unique_ptr<abi::ITool> pTool = m_pRegistry->create(m_model.strType)) strDisplay = trTool(pTool->displayName());
         }
-        pName->setText(bValid ? (strDisplay == m_model.strNode ? strDisplay : strDisplay + QStringLiteral(" · ") + m_model.strNode) : QString());   // i18n: skip（拼名字）
+        // 20261021 ZJH Q17 交测后用户 21:31：节点名里已经带着显示名（「拍照定位·目标」「形状匹配1」）时只写节点名，不写成「拍照定位 · 拍照定位·目标」
+        const bool bNameHasDisplay = !strDisplay.isEmpty() && m_model.strNode.startsWith(strDisplay);
+        pName->setText(bValid ? (bNameHasDisplay ? m_model.strNode : strDisplay + QStringLiteral(" · ") + m_model.strNode) : QString());   // i18n: skip（拼名字）
         pName->setVisible(bValid);
     }
     if (bValid) {

@@ -195,6 +195,8 @@ public:
     void pinPreview(const RecordView& v, const QString& strNodeFilter);
     void unpinPreview();
     bool previewPinned() const { return m_bPreviewPinned; }
+    // 20261021 ZJH Q17 交测后用户 21:31：宿主进 / 出装配节点工作区——预览条藏掉 ROI / 取样 / 调优，顶栏藏掉两颗试跑按钮（出来恢复）
+    void setAssemblyNodeView(bool bOn);
     // 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）：宿主接了模板制作页时开（RunWindow::setTemplatePage）。开着时模板类 / BV 节点的
     // 「训练 / 编辑掩模 / 编辑负区域」与没训练卡片的双击转给模板页（发 templatePageRequested），工作台框选条不再列模型框类区域；
     // 没开（无头 / 测试宿主）照旧就地做。BV 开了取图变换的节点照旧就地做（训练图要存变换后的图，模板页暂不支持）
