@@ -16,6 +16,9 @@ class QTimer;   // 20261012 ZJH Q5-T6
 
 namespace quartz::ui {
 
+// 20261021 ZJH Q17：多键的有序选择器（勾选 + 上移 / 下移，从上到下就是层序）；取消返回假、*pStrOut 不动。属性面板与工作区共用
+bool pickOrderedKeys(QWidget* pParent, const QString& strLabel, const QString& strTip, const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut);
+
 // 20260907 ZJH 属性面板（U1-a Task 3，从 S1-b 那版悬浮属性抽屉抽取）：只认 PropertyModel 的行，不认识任何
 // 具体算子；编辑完成（回车/失焦/选中变化）才提交，提交结果回显钳制后的值——这一整套逻辑与旧版抽屉完全一致，
 // 逐函数原样迁入（showNode/refresh/applyRoi/rebuild/makeEditor/commitFromEditor/showCorrections）。
@@ -88,6 +91,8 @@ signals:
     void buttonPressed(const QString& strKey);
     // 20260907 ZJH 一个键提交成功：只读模式下 commitFromEditor 直接短路，永不发出
     void paramCommitted(const QString& strKey);
+    // 20261021 ZJH Q17 评审 B-F8：提示条写了一句（拒绝 / 修正 / 被引用闸拦下）——面板不上屏时宿主转到顶栏；bCanForce = 挂着「仍然写入」
+    void hintShown(const QString& strText, bool bError, bool bCanForce);
 
 private:
     void rebuild();                                    // 按行模型重建整棵树
@@ -134,6 +139,7 @@ public:
     // 20260927 ZJH ② 复查 C12：作废被引用闸拦下的那次提交（收起「仍然写入」、清掉那句红字）。
     // 面板自己在换节点 / 切只读时调；关窗、换型前由宿主窗口调——只按工位名 / 节点名核对挡不住「换了配方、名字相同」
     void discardPendingForce();
+    bool clickForceWrite();   // 20261021 ZJH Q17 评审 B-F8：点「仍然写入」（宿主顶栏那颗转过来；没挂着 = 假）
 private:
     PendingForce                 m_pendingForce;            // 被拦下的那一次提交（点「仍然写入」时核对仍是同一工位 / 节点 / 键）
     std::function<bool(const QString&, const QString&)> m_fnDraftHasName;   // 20260927 ZJH ②：见 setDraftNameProbe

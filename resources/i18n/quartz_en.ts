@@ -3142,6 +3142,230 @@
             <translation>Adds the offsets of the offset group plus the base offset to the object points (and optionally the target points): 2–5 points as in BV, 1 point and 6–8 points the same way; direction switches negate first, then swap. With "EWMA bias" on, the targets are finally moved by −B as a whole (rotated by −B_θ about the target centroid, then shifted by −B_xy), so the object lands at "ideal − B"</translation>
         </message>
         <message>
+            <source>点号</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>走位点数</source>
+            <translation>Walk points</translation>
+        </message>
+        <message>
+            <source>求精次数</source>
+            <translation>Refinements</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 X</source>
+            <translation>Walk base axis X</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 Y</source>
+            <translation>Walk base axis Y</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 D</source>
+            <translation>Walk base axis D</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 X</source>
+            <translation>Camera calibration base X</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 Y</source>
+            <translation>Camera calibration base Y</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 D</source>
+            <translation>Camera calibration base D</translation>
+        </message>
+        <message>
+            <source>分辨率</source>
+            <translation>Resolution</translation>
+        </message>
+        <message>
+            <source>图像到平台夹角</source>
+            <translation>Image-to-platform angle</translation>
+        </message>
+        <message>
+            <source>最大残差</source>
+            <translation>Max residual</translation>
+        </message>
+        <message>
+            <source>基准点平台坐标 X</source>
+            <translation>Bench point platform X</translation>
+        </message>
+        <message>
+            <source>基准点平台坐标 Y</source>
+            <translation>Bench point platform Y</translation>
+        </message>
+        <message>
+            <source>评价合格</source>
+            <translation>Evaluation passed</translation>
+        </message>
+        <message>
+            <source>镜像</source>
+            <translation>mirror</translation>
+        </message>
+        <message>
+            <source>拟合口径</source>
+            <translation>Fit method</translation>
+        </message>
+        <message>
+            <source>标定可用</source>
+            <translation>Calibration usable</translation>
+        </message>
+        <message>
+            <source>目标位置</source>
+            <translation>Target position</translation>
+        </message>
+        <message>
+            <source>目标像素 u</source>
+            <translation>Target pixel u</translation>
+        </message>
+        <message>
+            <source>目标像素 v</source>
+            <translation>Target pixel v</translation>
+        </message>
+        <message>
+            <source>目标角度</source>
+            <translation>Target angle</translation>
+        </message>
+        <message>
+            <source>对象位置</source>
+            <translation>Object position</translation>
+        </message>
+        <message>
+            <source>对象像素 u</source>
+            <translation>Object pixel u</translation>
+        </message>
+        <message>
+            <source>对象像素 v</source>
+            <translation>Object pixel v</translation>
+        </message>
+        <message>
+            <source>对象角度</source>
+            <translation>Object angle</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 X</source>
+            <translation>Object shot axis X</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 Y</source>
+            <translation>Object shot axis Y</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 D</source>
+            <translation>Object shot axis D</translation>
+        </message>
+        <message>
+            <source>对象 X</source>
+            <translation>Object X</translation>
+        </message>
+        <message>
+            <source>对象 Y</source>
+            <translation>Object Y</translation>
+        </message>
+        <message>
+            <source>对象角度 D</source>
+            <translation>Object angle D</translation>
+        </message>
+        <message>
+            <source>目标 X</source>
+            <translation>Target X</translation>
+        </message>
+        <message>
+            <source>目标 Y</source>
+            <translation>Target Y</translation>
+        </message>
+        <message>
+            <source>目标角度 D</source>
+            <translation>Target angle D</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 X</source>
+            <translation>Output base axis X</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 Y</source>
+            <translation>Output base axis Y</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 D</source>
+            <translation>Output base axis D</translation>
+        </message>
+        <message>
+            <source>产品位姿 X</source>
+            <translation>Product pose X</translation>
+        </message>
+        <message>
+            <source>产品位姿 Y</source>
+            <translation>Product pose Y</translation>
+        </message>
+        <message>
+            <source>产品位姿 D</source>
+            <translation>Product pose D</translation>
+        </message>
+        <message>
+            <source>平台位姿 X</source>
+            <translation>Platform pose X</translation>
+        </message>
+        <message>
+            <source>平台位姿 Y</source>
+            <translation>Platform pose Y</translation>
+        </message>
+        <message>
+            <source>平台位姿 D</source>
+            <translation>Platform pose D</translation>
+        </message>
+        <message>
+            <source>求解分支</source>
+            <translation>Solve branch</translation>
+        </message>
+        <message>
+            <source>参与点数</source>
+            <translation>Points used</translation>
+        </message>
+        <message>
+            <source>料坐标系原点 X</source>
+            <translation>Part frame origin X</translation>
+        </message>
+        <message>
+            <source>料坐标系原点 Y</source>
+            <translation>Part frame origin Y</translation>
+        </message>
+        <message>
+            <source>料坐标系角度</source>
+            <translation>Part frame angle</translation>
+        </message>
+        <message>
+            <source>Mark 间距</source>
+            <translation>Mark spacing</translation>
+        </message>
+        <message>
+            <source>拍照轴位 X</source>
+            <translation>Shot axis X</translation>
+        </message>
+        <message>
+            <source>拍照轴位 Y</source>
+            <translation>Shot axis Y</translation>
+        </message>
+        <message>
+            <source>拍照轴位 D</source>
+            <translation>Shot axis D</translation>
+        </message>
+        <message>
+            <source>槽</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
             <source>头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定 / 拾取示教 / 拾取），由触发中枢临时下发，各段的门按它放行</source>
             <translation>Head node: which action this run performs (Snap target / Snap object / Calculate / Recheck / Full cycle / Calibration / Pick teach / Pick), set temporarily by the trigger hub; the gates of each section open according to it</translation>
         </message>
@@ -3170,8 +3394,8 @@
             <translation>Converts the part Marks with the part positions' calibration into platform coordinates whose origin is the rotation center, and builds the part frame (one Mark: its angle; two: the line between them); teach (action 7) stores the part frame and the grip pose in the slot of that orientation, pick (action 8) calculates the new grip pose from the taught relation — calculated, not moved: the robot / PLC moves, grips and lifts on its own; NG for an untaught slot (no fallback to slot 0)</translation>
         </message>
         <message>
-            <source>这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看</source>
-            <translation>This node is not a trunk step: edit its parameters on the "Parameters" tab and view its results on the "Results" tab</translation>
+            <source>这个节点不是主干工步：参数在面板上沿的页签改，结果在「全部结果」页看</source>
+            <translation>This node is not a trunk step: edit its parameters on the tabs along the top of the panel; see results on the "All results" page</translation>
         </message>
         <message>
             <source>（整批）</source>
@@ -19485,8 +19709,8 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Clear this slot</translation>
         </message>
         <message>
-            <source>上次用的参数（在「参数」页改，改了就生效）</source>
-            <translation>Parameters used last time (edit on the "Parameters" tab; changes take effect immediately)</translation>
+            <source>上次用的参数（在面板上沿的页签改，改了就生效）</source>
+            <translation>Parameters used last time (edit them on the tabs along the top of the panel; changes take effect immediately)</translation>
         </message>
         <message>
             <source>上次输入</source>
@@ -19819,8 +20043,8 @@ Not available now: %1</translation>
             <translation>Not connected: the composition root provided no table-edit entry</translation>
         </message>
         <message>
-            <source>主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>
-            <translation>The trunk is generated and locked by process template "%1": its structure follows the position table, nodes only take parameters — click a card and edit in the right column; changes take effect at once</translation>
+            <source>主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效</source>
+            <translation>The trunk is generated from process template "%1" and locked: its structure follows the shot position table and only parameters can be changed. Click a card to edit them on its panel; changes take effect immediately</translation>
         </message>
         <message>
             <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
@@ -24510,12 +24734,6 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>① Choose the image source</translation>
         </message>
         <message>
-            <source>顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
-想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
-            <translation>Click "Setup" on the top bar; step ② "Image" in the left column tells you where images come from: a real camera is set by the recipe's camera section; without a camera you can replay a folder of images.
-To look through a batch of images: set the image set folder in "System Settings"; the image set panel in setup mode pages through them one by one or runs the whole batch.</translation>
-        </message>
-        <message>
             <source>② 选目的，加工具</source>
             <translation>② Choose a purpose, add tools</translation>
         </message>
@@ -24528,6 +24746,12 @@ To look through a batch of images: set the image set folder in "System Settings"
 不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
             <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
 Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
+        </message>
+        <message>
+            <source>顶栏点「调机」，工具流程区的「图像源 · 图集」页告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
+想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
+            <translation>Press "Setup" on the top bar; the "Image source · Image set" page of the tool flow area tells you where images come from: real cameras come from the cameras section of the solution; without a camera you can replay a folder of images.
+To look at a batch of images: set the image set folder in "System settings", and the image set panel in setup mode can step through them one by one or run the whole batch.</translation>
         </message>
         <message>
             <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
@@ -25075,6 +25299,10 @@ Rename anyway?</translation>
             <translation>Saved the %1 and submitted retraining; </translation>
         </message>
         <message>
+            <source>「%1」要多张输入图：在输入图页签上右键「按顺序选输入图…」</source>
+            <translation>"%1" needs several input images: right-click its input image tab and choose "Pick input images in order…"</translation>
+        </message>
+        <message>
             <source>「%1」不能触发「%2」（已连着、是它的下游、会成环，或它是条件——从条件连出去是门不是触发）</source>
             <translation>"%1" cannot trigger "%2" (already connected, downstream of it, would create a cycle, or it is a condition — a connection out of a condition is a gate, not a trigger)</translation>
         </message>
@@ -25097,6 +25325,30 @@ Rename anyway?</translation>
         <message>
             <source>位号要填 0–%1 的整数</source>
             <translation>The slot must be an integer between 0 and %1</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2</source>
+            <translation>This change would break the references of "%1": %2</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2（要坚持就点「仍然写入」）</source>
+            <translation>This change would break the references of "%1": %2 (press "Write anyway" to insist)</translation>
+        </message>
+        <message>
+            <source>仍然写入</source>
+            <translation>Write Anyway</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它</source>
+            <translation>The canvas change could not be written to the solution (see the previous hint on the top bar): handle that first</translation>
+        </message>
+        <message>
+            <source>「%1」%2 超出范围（%3 – %4），已改成 %5</source>
+            <translation>"%1" %2 is out of range (%3 – %4); changed to %5</translation>
+        </message>
+        <message>
+            <source>「%1」%2 不合规则，已改成 %3</source>
+            <translation>"%1" %2 breaks a rule; changed to %3</translation>
         </message>
         <message>
             <source>编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位</source>
@@ -25147,8 +25399,20 @@ Rename anyway?</translation>
             <translation>Recipe parameters and results</translation>
         </message>
         <message>
+            <source>全部结果</source>
+            <translation>All results</translation>
+        </message>
+        <message>
+            <source>那次被拦下的改动已作废（工位或方案变过）：要改请重新操作</source>
+            <translation>That blocked change is no longer valid (the station or solution changed): make the change again</translation>
+        </message>
+        <message>
             <source>已退出取样</source>
             <translation>Sampling ended</translation>
+        </message>
+        <message>
+            <source>BV 模板</source>
+            <translation>BV template</translation>
         </message>
         <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
@@ -25261,10 +25525,6 @@ Rename anyway?</translation>
         <message>
             <source>「%1」没有能在这里连的参数「%2」</source>
             <translation>"%1" has no parameter "%2" that can be connected here</translation>
-        </message>
-        <message>
-            <source>「%1」要多张输入图：在右栏参数里按顺序选</source>
-            <translation>"%1" needs several input images: pick them in order in the parameter panel on the right</translation>
         </message>
         <message>
             <source>「%1」接不到「%2」的「%3」上（类型不符或会成环）</source>
@@ -25683,8 +25943,8 @@ Rename anyway?</translation>
             <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before changing parameters</translation>
         </message>
         <message>
-            <source>这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）</source>
-            <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
+            <source>「%1」只能取奇数，%2 已改成 %3</source>
+            <translation>"%1" only takes odd numbers; %2 changed to %3</translation>
         </message>
         <message>
             <source>删掉的工具带走了 %1 项开放：%2（PLC 地址表上这几个位号空出来了，撤销可找回）</source>
@@ -26816,8 +27076,8 @@ Connection status appears here after starting</translation>
             <translation>Set limits to this item's image-set extremes ± margin</translation>
         </message>
         <message>
-            <source>先在调机态第 ② 步对图集「模拟运行」，才有统计可用</source>
-            <translation>First run "Simulate" on the image set in step ② of setup mode to get statistics</translation>
+            <source>先在调机态「图像源 · 图集」页对图集「模拟运行」，才有统计可用</source>
+            <translation>Run "Simulate" on an image set on the "Image source · Image set" page in setup mode first to get statistics</translation>
         </message>
         <message>
             <source>按图集定限：%1</source>
@@ -27068,8 +27328,8 @@ Connection status appears here after starting</translation>
             <translation>Double-click Min / Max to edit; changes take effect immediately (from the next part). Clear the cell or type "Unlimited" to open that side. Not saved separately: use "Save" or Ctrl+S. After a limit change, production SPC for this item restarts counting.</translation>
         </message>
         <message>
-            <source>工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮</source>
-            <translation>Station "%1" has no editable judge items yet — run "Simulate" on the image set in step ②, or let the flow run once</translation>
+            <source>工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮</source>
+            <translation>Station "%1" has no editable judgement items yet: run "Simulate" on an image set on the "Image source · Image set" page, or let the flow run once</translation>
         </message>
         <message>
             <source>工位「%1」 · %2 项判定限，%3 项有图集统计</source>
@@ -30538,6 +30798,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Alarm: %1 — %2</translation>
         </message>
         <message>
+            <source>图像源 · 图集</source>
+            <translation>Image source · Image set</translation>
+        </message>
+        <message>
             <source>当前身份没有「做标定」权限：精度体检已中止（走位步回起始轴位、还装配工位）</source>
             <translation>The current user has no "Calibrate" permission: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
         </message>
@@ -30692,10 +30956,6 @@ Take over?</translation>
         <message>
             <source>离开调机态：精度体检已中止（走位步回起始轴位、还装配工位）</source>
             <translation>Left setup mode: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
-        </message>
-        <message>
-            <source>装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮</source>
-            <translation>Assembly trunk steps have no Template Setup: change parameters in the property panel on the right, and run with the action buttons on the stage board</translation>
         </message>
         <message>
             <source>生产态打开模板设置</source>
@@ -30936,6 +31196,14 @@ Halt now?</translation>
         <message>
             <source>上下限</source>
             <translation>Limits</translation>
+        </message>
+        <message>
+            <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
+            <translation>Assembly trunk steps have no template settings: click a card on the stage board to edit its parameters on its panel, and use the action buttons on the stage board to run</translation>
+        </message>
+        <message>
+            <source>‹ 阶段板</source>
+            <translation>‹ Stage board</translation>
         </message>
         <message>
             <source>下限</source>
@@ -34666,10 +34934,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Click a tool in the tool flow on the left: its parameters, results and connections show up here</translation>
         </message>
         <message>
-            <source>把其余数值参数加成页签</source>
-            <translation>Add the remaining numeric parameters as tabs</translation>
-        </message>
-        <message>
             <source>⚡ 触发器</source>
             <translation>⚡ Trigger</translation>
         </message>
@@ -34684,10 +34948,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（图像）</source>
             <translation>(image)</translation>
-        </message>
-        <message>
-            <source>收起 / 展开快速信息</source>
-            <translation>Collapse / expand quick info</translation>
         </message>
         <message>
             <source>把其余结果加成页签</source>
@@ -34712,10 +34972,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>放在此处以创建连接（把结果页签上的 ▼ 拖进来）</source>
             <translation>Drop here to create a connection (drag the ▼ of a result tab here)</translation>
-        </message>
-        <message>
-            <source>（没有别的数值参数）</source>
-            <translation>(no other numeric parameters)</translation>
         </message>
         <message>
             <source>（没有别的结果）</source>
@@ -34750,12 +35006,48 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(not connected)</translation>
         </message>
         <message>
+            <source>点 ‹ › 换一项；点值选</source>
+            <translation>Click ‹ › to step; click the value to choose</translation>
+        </message>
+        <message>
+            <source>点一下切换开 / 关</source>
+            <translation>Click to toggle on / off</translation>
+        </message>
+        <message>
+            <source>（空）</source>
+            <translation> (empty)</translation>
+        </message>
+        <message>
             <source>双击输入</source>
             <translation>Double-click to type</translation>
         </message>
         <message>
+            <source>双击打开编辑框</source>
+            <translation>Double-click to edit</translation>
+        </message>
+        <message>
+            <source>右键「选引用…」从上游工具里选</source>
+            <translation>Right-click "Pick reference…" to choose from upstream tools</translation>
+        </message>
+        <message>
+            <source>（没选）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>点值选择；右键可手输或清空</source>
+            <translation>Click the value to choose; right-click to type or clear</translation>
+        </message>
+        <message>
+            <source>在图上画</source>
+            <translation>Draw on the image</translation>
+        </message>
+        <message>
             <source>点 ‹ › 加减；双击值输入</source>
             <translation>Click ‹ › to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>训练参数</source>
+            <translation>Training parameters</translation>
         </message>
         <message>
             <source>%1
@@ -34782,6 +35074,10 @@ Recipe result "%2"</translation>
             <translation>Double-click to switch to "%1"</translation>
         </message>
         <message>
+            <source>按顺序选输入图…</source>
+            <translation>Pick input images in order…</translation>
+        </message>
+        <message>
             <source>连接自…</source>
             <translation>Connect from…</translation>
         </message>
@@ -34796,6 +35092,58 @@ Recipe result "%2"</translation>
         <message>
             <source>断开「%1」的「%2」</source>
             <translation>Disconnect "%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>收起这个页签</source>
+            <translation>Collapse this tab</translation>
+        </message>
+        <message>
+            <source>输入路径…</source>
+            <translation>Type a path…</translation>
+        </message>
+        <message>
+            <source>清空</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>选引用…</source>
+            <translation>Pick reference…</translation>
+        </message>
+        <message>
+            <source>现场</source>
+            <translation>Field</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>专家</source>
+            <translation>Expert</translation>
+        </message>
+        <message>
+            <source>显示</source>
+            <translation>Show</translation>
+        </message>
+        <message>
+            <source>（没有别的参数）</source>
+            <translation>(no other parameters)</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>选择%1</source>
+            <translation>Select %1</translation>
+        </message>
+        <message>
+            <source>路径（可写 ${变量}；相对路径按方案目录解释）</source>
+            <translation>Path (${VARIABLES} allowed; relative paths are resolved against the solution directory)</translation>
         </message>
         <message>
             <source>取消开放「%1」</source>
@@ -34858,6 +35206,14 @@ Recipe result "%2"</translation>
             <translation>Quick info</translation>
         </message>
         <message>
+            <source>把其余参数加成页签（按现场 / 判定 / 专家分组）</source>
+            <translation>Add other parameters as tabs (grouped by field / judge / expert)</translation>
+        </message>
+        <message>
+            <source>收起 / 展开说明栏</source>
+            <translation>Collapse / expand the side panel</translation>
+        </message>
+        <message>
             <source>群组「%1」：%2 个工具（%3）</source>
             <translation>Group "%1": %2 tools (%3)</translation>
         </message>
@@ -34908,6 +35264,18 @@ Recipe result "%2"</translation>
     </context>
     <context>
         <name>quartz::ui::ToolWorkspaceRows</name>
+        <message>
+            <source>开</source>
+            <translation>on</translation>
+        </message>
+        <message>
+            <source>关</source>
+            <translation>off</translation>
+        </message>
+        <message>
+            <source>区域</source>
+            <translation>Regions</translation>
+        </message>
         <message>
             <source>整个工具</source>
             <translation>Whole tool</translation>
@@ -34964,8 +35332,8 @@ Recipe result "%2"</translation>
             <translation>Setup</translation>
         </message>
         <message>
-            <source>调机态：左侧五步导航，可改方案与参数</source>
-            <translation>Setup mode: five-step navigation on the left; recipes and parameters can be changed</translation>
+            <source>调机态：在工具面板上改参数、在工具流程里搭流程</source>
+            <translation>Setup mode: edit parameters on the tool board and build the flow in the tool flow</translation>
         </message>
         <message>
             <source>启动</source>

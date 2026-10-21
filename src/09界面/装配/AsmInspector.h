@@ -22,6 +22,10 @@ class QTableWidget;
 class QTableWidgetItem;
 class QTimer;
 
+namespace quartz::vision {
+class ToolRegistry;   // 20261021 ZJH Q17-P4：键名换中文（只用指针）
+}
+
 namespace quartz::ui {
 
 class AsmInspector : public QWidget {
@@ -31,6 +35,8 @@ public:
     void setHooks(const AssemblyHooks& hooks);                                     // 组合根的钩子（为空的段如实说「没接上」）
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);  // 换装配工位（定义给附加内容的超限值）
     void setNode(const QString& strNode);                                          // 换工步（空 = 没选）
+    void setRegistry(const vision::ToolRegistry* pRegistry);                       // 20261021 ZJH Q17-P4：参数 / 输出的显示名、单位、枚举文字从这里查（不给 = 原键）
+    QStringList shownKeys(int nTable) const;                                       // 20261021 ZJH Q17-P4 用例：一张表第 0 列的字（0 参数 / 1 输入 / 2 输出）
     QString node() const { return m_strNode; }
     void refresh();                                                                // 立刻重取（胶囊、参数、审计）
 
@@ -89,6 +95,8 @@ private:
     void disarmClearPickSlot();                     // 退出「再点一次」的状态（按钮文字复原）
 
     AssemblyHooks m_hooks;                 // 组合根的钩子
+    const vision::ToolRegistry* m_pRegistry = nullptr;   // 20261021 ZJH Q17-P4：注册表（不拥有；空 = 键名不换）
+    void labelRows(QVector<AsmFieldRow>* pRows, int nTable) const;   // 20261021 ZJH Q17-P4：按此刻胶囊的工具类型贴显示名（0 参数 / 1 输入 / 2 输出）
     QString m_strStation;                  // 当前装配工位
     assembly::AssemblyDef m_def;           // 它的定义
     QString m_strNode;                     // 当前工步

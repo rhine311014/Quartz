@@ -17,6 +17,8 @@
 //   m2-stations    评审 m2：方案换了、编辑区载着的工位没了——工位下拉刷新只重填，不发 stationSwitched
 //   m10-width      评审 m10：「BV 模板」条 / 编辑区的 minimumSizeHint 对本机逻辑屏宽（实测值打进输出）
 #include <doctest/doctest.h>
+#include "ToolWorkspace.h"   // 20261021 ZJH Q17：说明栏的「BV 模板」页
+#include <QTabWidget>
 
 #include "AlignConfig.h"         // quartz::align::AlignConfig：节点 → BV 工位
 #include "AlignDataStore.h"      // quartz::align::AlignDataStore：当前品种
@@ -242,6 +244,39 @@ int scenarioC2(UiRig& rig) {
     UiRig::pump(300);                                                                    // 20261007 ZJH 跑掉
     v.check(rig.productText(0).contains(QStringLiteral("\\\"dualEdge\\\":false")), "product 0 fine has dualEdge false");
     return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261021 ZJH Q17 评审 B-F1：工作区那条写口（setParamValue → LiveParamsCommand）同面板——BV 模板级键先过跨键闸、写了写回品种模板、撤销也写回
+int scenarioQ17Workspace(UiRig& rig) {
+    Verdict v;                                                                           // 20261021 ZJH 结论
+    const QString strP0Before = rig.productText(0), strP1 = rig.productText(1);         // 20261021 ZJH 两个品种的原文
+    QString strWhy;                                                                      // 20261021 ZJH 原因
+    v.check(!rig.pEditor->setParamValue(nodeName(), QStringLiteral("trainAngleLow"), 20.0, &strWhy) && strWhy.contains(QStringLiteral("训练角")),
+            "cross-key rule refuses through the workspace path");                          // 20261021 ZJH 下限 20 > 上限 5
+    UiRig::pump(300);
+    v.check(rig.productText(0) == strP0Before, "refused edit not mirrored");
+    v.check(rig.pEditor->setParamValue(nodeName(), QStringLiteral("acceptScore"), 0.73, &strWhy), "valid edit written");
+    UiRig::pump(400);                                                                    // 20261021 ZJH 写回排着的跑掉
+    v.check(rig.productText(0).contains(QStringLiteral("0.73")), "valid edit mirrored into product 0");
+    v.check(rig.productText(1) == strP1, "product 1 untouched");
+    rig.pEditor->undoRedo(true);                                                         // 20261021 ZJH 撤销：旧值写回方案、也写回品种
+    UiRig::pump(400);
+    v.check(!rig.productText(0).contains(QStringLiteral("0.73")), "undo mirrored back into product 0");
+    // 20261021 ZJH Q17 变异 E14（设计 D-h）：交出去之后条住工作区说明栏「BV 模板」页；这一页刚露出来时翻过去
+    rig.pEditor->setPanelsDetached(true);                                                // 20261021 ZJH 同运行画面接管
+    UiRig::pump(100);
+    ToolWorkspace* pWsB = rig.pEditor->toolWorkspace();
+    QWidget* pBvPage = pWsB ? pWsB->findChild<QWidget*>(QStringLiteral("wsBvPage")) : nullptr;
+    auto* pSideTabs = pWsB ? pWsB->findChild<QTabWidget*>(QStringLiteral("wsSideTabs")) : nullptr;
+    v.check(pBvPage && pSideTabs && pBvPage->isAncestorOf(rig.pEditor->bvTemplateBar()), "BV bar moved into the side panel page");
+    if (pWsB && pBvPage && pSideTabs) {
+        pWsB->setSidePageShown(pBvPage, false);                                          // 20261021 ZJH 先藏（模拟刚从非 BV 节点换过来）
+        pSideTabs->setCurrentIndex(0);
+        rig.pEditor->focusNode(QString::fromLatin1(kSt), nodeB());                       // 20261021 ZJH 换到另一个 BV 节点：条重摆、页露出来
+        UiRig::pump(200);
+        v.check(pWsB->sidePageShown(pBvPage) && pSideTabs->currentWidget() == pBvPage, "the BV page turns up and is brought to front");
+    }
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261021 ZJH 0 = 全过
 }
 
 // 20261007 ZJH 场景 C1：键名为空的外部提交不写回；PLC 切品种之后带键的写回只进缓冲载入的那一份
@@ -554,6 +589,7 @@ const QHash<QString, ScenarioFn>& scenarios() {
     static const QHash<QString, ScenarioFn> s_map{                                       // 20261007 ZJH 只建一次
         {QStringLiteral("c2-bool"), scenarioC2},                                         // 20261007 ZJH C2
         {QStringLiteral("c1-empty-key"), scenarioC1},                                    // 20261007 ZJH C1
+        {QStringLiteral("q17-ws"), scenarioQ17Workspace},                                // 20261021 ZJH Q17 评审 B-F1
         {QStringLiteral("m7-inplace"), scenarioM7},                                      // 20261007 ZJH m7
         {QStringLiteral("m9-busy"), scenarioM9},                                         // 20261007 ZJH m9
         {QStringLiteral("m2-stations"), scenarioM2},                                     // 20261007 ZJH m2
@@ -640,6 +676,14 @@ TEST_CASE("P2-5a 评审 C2 精定位表勾布尔格（dualEdge）不崩、值写
     INFO(strOut.toStdString());
     CHECK(nRc == 0);                                                                     // 20261007 ZJH 正常退出且全过
     CHECK(strOut.contains(QStringLiteral("PASS c2-bool")));
+}
+
+TEST_CASE("Q17 review B-F1: the workspace write path checks BV cross-key rules, mirrors template keys into the product template, and undo mirrors back") {
+    QString strOut;                                                                      // 20261021 ZJH 子进程输出
+    const int nRc = runUiChildProcess(QStringLiteral("q17-ws"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS q17-ws")));
 }
 
 TEST_CASE("P2-5a 评审 C1 编辑器：PLC 切品种之后键名为空的外部提交不写回任何品种，带键的只写回缓冲载入的那一份") {

@@ -2,6 +2,24 @@
 
 ## [2026-10-21]
 
+### 19:35 - Q17 调机界面工具面板化
+- **修改文件**:
+  - 新增 `docs/superpowers/{specs/2026-10-21-quartz-q17-toolboard-design.md,specs/2026-10-21-quartz-q17-rulings.md,plans/2026-10-21-q17-toolboard.md}`
+  - 修改 `src/09界面/工具流程/{ToolWorkspace,ToolWorkspaceRows,ToolFlowView}.{h,cpp}`、`src/09界面/编辑器/{FlowEditController,EditorToolBar}.{h,cpp}`、
+    `src/09界面/运行画面/{RunWindow,VerdictBlock,PropertyPanel}.{h,cpp}`、`src/09界面/运行画面/{LimitSheetPanel,TopBar}.cpp`、
+    `src/09界面/装配/{AsmInspector,AsmInspectorRows}.{h,cpp}`、`src/09界面/装配/AsmStageBoard.cpp`、`src/09界面/节点设置/JudgePage.cpp`、`src/09界面/系统页/FirstRunGuide.cpp`、
+    `src/01视觉内核/{Solution,SolutionInterface}.{h,cpp}`
+  - 修改用例 `src/tests/{TestToolWorkspaceRows,TestToolFlowUi,TestAsmUi,TestAsmBoardRows,TestBvTemplateUi}.cpp`
+  - 修改文档 `src/09界面/README.md`、`CONTEXT.md`、`docs/验收清单-Q2-Q16.md`（第 17 节）、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q17 P1–P4 + 两份评审修正（A：重要 4〔含崩溃 1〕/ 次要 9；B：严重 1 / 重要 10 / 次要 13）。用户 10-21 看原型后选方案 A。
+  - 检测工位调机态拿掉右栏：参数全在工具面板上沿的页签上改（数值 / 下拉 / 开关 / 文字 / 路径，区域与按钮进右上训练区），「+」按档分组、加出的页签存节点 `extra.wsTabs`；
+    说明栏（快速信息 / 全部结果 / BV 模板）；工具流程框写本轮耗时、底部写试跑合计；判定小块进编辑器顶栏；图集 / 上下限进工具流程区页签；五步与大判定块不摆。
+  - 装配工位方案 A：工具库 + 整宽阶段板与追踪；点卡片换成节点工作区（结构锁定、「‹ 阶段板」），拍照工步列各拍照位置并钉位置工位的图，检查器进说明栏、键名中文。
+  - 自查与评审补：多张输入图有序选择器、工作区写口补 BV 跨键闸与写后善后（`afterParamWritten`）、引用槽写前过闸 + 「选引用…」、悬停说明与单位、奇数步长 2、
+    模型框转模板页、面板反馈转顶栏、「仍然写入」按载入代号作废、路径 / 多行对话框悬空引用（崩溃）、上下限页切页才重建。
+  - 变异 52 处 47 红（首轮 37 红，补用例 10 处后复跑全红；余下 5 处等价 / 防御性 / 夹具造不出，见取舍「变异」）；闸门：干净重建 0 警告 0 错误、全量两遍各 4319 / 4319、i18n 漏包 0 未译 0（插件显示串未译 0）、节点健康 PASS（8 个节点）。
+
 ### 10:10 - Q16c 颜色与图像
 - **修改文件**:
   - 新增 `src/06检测工具/51颜色识别/`（Params / Tool / Plugin / CMakeLists）、`src/01视觉内核/abi/ColorClasses.h`、`src/01视觉内核/取样/TouchColor.cpp`、`src/tests/{TestColorRecognize,TestTouchColor,TestRectifyCalib}.cpp`、

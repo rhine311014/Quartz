@@ -530,7 +530,7 @@ void AsmStageBoard::rebuildColumns() {
     m_lstCardOrder << assembly::trunk::kAction;
     pHead->addWidget(pHeadCard);
     // 20261013 ZJH Q9c-T6 模板名按定义说（原来写死「引导贴装」：贴装、只拾取、叠了拾取段的都说错）
-    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效")
+    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效")
                                  .arg(assembly::asmTemplateText(m_def)), pInner);
     pNote->setWordWrap(true);
     pNote->setStyleSheet(colorCss(t.colorTextDim));

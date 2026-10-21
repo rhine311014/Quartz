@@ -39,6 +39,7 @@
 #include "ExposePage.h"          // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：方案里的开放项（readNodeExposes）
 #include "ColorClasses.h"        // 20261021 ZJH Q16c-P2：读教出来的颜色类
+#include "NodeResultView.h"      // 20261021 ZJH Q17-P2：说明栏「全部结果」
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -56,6 +57,9 @@
 #include <QSignalSpy>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTabWidget>     // 20261021 ZJH Q17-P2：说明栏
+#include <QToolButton>    // 20261021 ZJH Q17-P2：说明栏收起钮
+#include <QTreeWidget>    // 20261021 ZJH Q17-P2：全部结果的表
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -291,8 +295,20 @@ int scenarioFlow(const QString& strRoot) {
     b.bOk = true;
     pView->setBriefs({b}, true);
     expect(pView->notExecuted(QStringLiteral("卡尺")) && !pView->notExecuted(QStringLiteral("图像源")), "hatch tools that did not run");
+    // 20261021 ZJH Q17-P2：跑了的框写本轮耗时（< 1 s 写毫秒、否则写秒）；没跑 / 跳过的不写
+    b.nUs = 1234;
+    qv::NodeBrief bSkip;
+    bSkip.strNode = QStringLiteral("卡尺");
+    bSkip.status = quartz::abi::ToolStatus::Skipped;
+    pView->setBriefs({b, bSkip}, true);
+    expect(pView->timeText(QStringLiteral("图像源")) == QStringLiteral("1.2 ms"), "box shows the run time", pView->timeText(QStringLiteral("图像源")));
+    expect(pView->timeText(QStringLiteral("卡尺")).isEmpty(), "skipped box shows no time", pView->timeText(QStringLiteral("卡尺")));
+    b.nUs = 2345678;
+    pView->setBriefs({b}, true);
+    expect(pView->timeText(QStringLiteral("图像源")) == QStringLiteral("2.35 s"), "long run time in seconds", pView->timeText(QStringLiteral("图像源")));
     pView->setBriefs({}, false);
     expect(!pView->notExecuted(QStringLiteral("卡尺")), "no hatch before any run");
+    expect(pView->timeText(QStringLiteral("图像源")).isEmpty(), "no time before any run");
     // 20261011 ZJH ⑧ Del 键删除选中的工具（走编辑器带锁的删除），撤销快捷键挂在视图上
     expect(pView->clickNode(strNew3), "select the appended tool");
     pump(50);
@@ -1768,6 +1784,248 @@ int scenarioTuned(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261021 ZJH Q17-P1 场景 toolboard（设计 2026-10-21-quartz-q17-toolboard-design R1）：工作区页签是编辑参数的地方
+int scenarioToolboard(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    // 20261021 ZJH 颜色识别接在图像源下面（下拉 / 文字 / 开关 / 区域参数都有）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef* pSt = sol.station(QString::fromLatin1(kSt));
+        pSt->flow.nodes << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+        pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("颜色")};
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pWs != nullptr && pBar != nullptr, "workspace and tool bar found");
+    if (!pWs || !pBar) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261021 ZJH 改值不触发自动重跑（没有图）
+    const QString strColor = QStringLiteral("颜色");
+    pEd->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    // 20261021 ZJH ① 缺省露出的三个可编辑页签与训练区
+    const QStringList lstTabs = pWs->paramTabKeys();
+    expect(lstTabs.contains(QStringLiteral("cells")) && lstTabs.contains(QStringLiteral("cellAxis")) && lstTabs.contains(QStringLiteral("teachName")),
+           "basic editable tabs shown", lstTabs.join(QLatin1Char(',')));
+    expect(pWs->trainingTabKeys() == QStringList{QStringLiteral("roi")}, "region in the training area", pWs->trainingTabKeys().join(QLatin1Char(',')));
+    // 20261021 ZJH ② 下拉：› 换成「竖排」写进方案；选项之外的值不收；一步撤销回去
+    expect(pWs->stepParam(QStringLiteral("cellAxis"), 1), "step the enum");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cellAxis")) == QStringLiteral("rows"), "enum written", pRig->liveParam(strColor, QStringLiteral("cellAxis")));
+    expect(!pWs->setParam(QStringLiteral("cellAxis"), QStringLiteral("diagonal")), "value outside the options refused");
+    pEd->undoRedo(true);
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cellAxis")) == QStringLiteral("cols"), "enum undone", pRig->liveParam(strColor, QStringLiteral("cellAxis")));
+    // 20261021 ZJH ③ 文字：输入「红」写进方案
+    expect(pWs->setParam(QStringLiteral("teachName"), QStringLiteral("红")), "type a text value");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("teachName")) == QStringLiteral("红"), "text written");
+    expect(pWs->paramTabText(QStringLiteral("teachName")) == QStringLiteral("红"), "tab shows the new text", pWs->paramTabText(QStringLiteral("teachName")));
+    // 20261021 ZJH ④ 钳位：格数输 999 → 方案里 64，顶栏说改成了多少
+    expect(pWs->editNumber(QStringLiteral("cells"), 999.0), "type a number out of range");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cells")) == QStringLiteral("64"), "number clamped", pRig->liveParam(strColor, QStringLiteral("cells")));
+    expect(pBar->hintText().contains(QStringLiteral("64")), "tool bar says what it became", pBar->hintText());
+    // 20261021 ZJH ⑤ 「+」：开关在候选里（现场组）；加上 → 成了页签、存进方案的节点附加键
+    bool bOffered = false;
+    for (const WsMoreItem& it : pWs->model().vecMoreParams) bOffered = bOffered || (it.strKey == QStringLiteral("showName") && it.strTier == QStringLiteral("现场"));
+    expect(bOffered, "switch offered under the field group");
+    pRig->sol.clearDirty();   // 20261021 ZJH 前面改值已置脏：清掉再看加页签会不会置脏
+    expect(pWs->addParamTab(QStringLiteral("showName")), "add a tab from +");
+    pump(80);
+    expect(pWs->paramTabKeys().contains(QStringLiteral("showName")), "switch tab shown");
+    QStringList lstSavedP, lstSavedR;
+    qv::readNodeWsTabs(*pRig->live().node(strColor), &lstSavedP, &lstSavedR);
+    expect(lstSavedP == QStringList{QStringLiteral("showName")}, "added tab saved on the node", lstSavedP.join(QLatin1Char(',')));
+    expect(pRig->sol.isDirty(), "solution marked dirty by adding a tab");
+    // 20261021 ZJH ⑥ 开关：点一下关掉
+    expect(pWs->setParam(QStringLiteral("showName"), false), "toggle the switch");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("showName")) == QStringLiteral("false"), "switch written", pRig->liveParam(strColor, QStringLiteral("showName")));
+    // 20261021 ZJH ⑦ 另一个编辑器打开同一份方案：加过的页签还在（存在方案里，不是会话）
+    expect(pWs->addParamTab(QStringLiteral("minRatio")), "add a second tab");
+    pump(80);
+    auto pEd2 = std::make_unique<FlowEditController>(pRig->sol, pRig->registry, strRoot + QStringLiteral("/sol2.json"));
+    pEd2->openStation(QString::fromLatin1(kSt));
+    pump(50);
+    pEd2->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    const QStringList lstTabs2 = pEd2->toolWorkspace()->paramTabKeys();
+    expect(lstTabs2.contains(QStringLiteral("showName")) && lstTabs2.contains(QStringLiteral("minRatio")), "tabs read back by another editor", lstTabs2.join(QLatin1Char(',')));
+    pEd2.release();   // 20261021 ZJH 不析构（_Exit 收尾，同主编辑器）
+    // 20261021 ZJH ⑧ 收起：去掉页签、节点上也去掉；缺省露的收不了
+    expect(pWs->collapseTab(QStringLiteral("showName"), true), "collapse an added tab");
+    pump(80);
+    expect(!pWs->paramTabKeys().contains(QStringLiteral("showName")), "collapsed tab gone");
+    qv::readNodeWsTabs(*pRig->live().node(strColor), &lstSavedP, &lstSavedR);
+    expect(lstSavedP == QStringList{QStringLiteral("minRatio")}, "collapsed tab removed from the node", lstSavedP.join(QLatin1Char(',')));
+    expect(!pWs->collapseTab(QStringLiteral("cells"), true), "basic tab cannot be collapsed");
+    // 20261021 ZJH Q17-P2 说明栏：快速信息 + 全部结果（选中工具的输出字段都列着，没跑也列）；收起后要看全部结果会先展开
+    expect(pWs->sidePageTitles() == QStringList({QStringLiteral("快速信息"), QStringLiteral("全部结果")}), "side panel pages", pWs->sidePageTitles().join(QLatin1Char(',')));
+    auto* pAll = pWs->findChild<NodeResultView*>(QStringLiteral("wsAllResults"));
+    QTreeWidget* pAllTree = pAll ? pAll->findChild<QTreeWidget*>() : nullptr;
+    expect(pAllTree != nullptr && pAllTree->topLevelItemCount() > 0, "all results lists the outputs",
+           pAllTree ? QString::number(pAllTree->topLevelItemCount()) : QStringLiteral("<none>"));
+    auto* pToggle = pWs->findChild<QToolButton*>(QStringLiteral("wsSideToggle"));
+    auto* pSide = pWs->findChild<QTabWidget*>(QStringLiteral("wsSideTabs"));
+    expect(pToggle != nullptr && pSide != nullptr, "side toggle and tabs found");
+    if (pToggle && pSide) {
+        pToggle->click();
+        pump(30);
+        expect(!pWs->sideOpen() && pSide->isHidden(), "side panel collapsed");
+        pWs->showSidePage(pAll);
+        pump(30);
+        expect(pWs->sideOpen() && !pSide->isHidden() && pSide->currentWidget() == pAll, "showing a page opens the panel on it");
+        pSide->setCurrentIndex(0);
+    }
+    // 20261021 ZJH Q17：多张输入图（景深融合）——右栏拿掉之后入口在输入图页签上：页签认得是多图；按顺序写进方案、一步撤销；
+    // 「连接自…」那条路拒并说去哪
+    {
+        QString strWhyM;   // 20261021 ZJH 插入失败的原因
+        const QString strEdof = pEd->insertTool(QStringLiteral("DepthOfFieldFusion"), QStringLiteral("景深融合"), QStringLiteral("图像源"), &strWhyM);
+        pump(80);
+        expect(!strEdof.isEmpty(), "insert a depth-of-field fusion tool", strWhyM);
+        pEd->focusNode(QString::fromLatin1(kSt), strEdof);
+        pump(80);
+        bool bMultiTab = false;   // 20261021 ZJH 输入图页签是不是多图
+        for (const WsParamTab& t : pWs->model().vecParams) bMultiTab = bMultiTab || (t.strKey == QStringLiteral("imageFrom") && t.eKind == WsTabKind::Image && t.bMultiKey);
+        expect(bMultiTab, "image tab knows the tool takes several images");
+        const QString strBefore = pRig->liveParam(strEdof, QStringLiteral("imageFrom"));
+        expect(pWs->setMultiImages(QStringLiteral("imageFrom"), {QStringLiteral("图像源.image"), QStringLiteral("图像源.image")}), "pick the images in order");
+        pump(80);
+        expect(pRig->liveParam(strEdof, QStringLiteral("imageFrom")) == QStringLiteral("图像源.image,图像源.image"), "ordered images written",
+               pRig->liveParam(strEdof, QStringLiteral("imageFrom")));
+        pEd->undoRedo(true);
+        pump(80);
+        expect(pRig->liveParam(strEdof, QStringLiteral("imageFrom")) == strBefore, "one undo restores the images", pRig->liveParam(strEdof, QStringLiteral("imageFrom")));
+        QString strWhyC;   // 20261021 ZJH 一项项连的拒绝原因
+        expect(!pEd->connectParam(strEdof, QStringLiteral("imageFrom"), QStringLiteral("图像源"), QStringLiteral("image"), &strWhyC) && strWhyC.contains(QStringLiteral("按顺序选输入图")),
+               "connect menu refuses and points to the ordered picker", strWhyC);
+        expect(!pWs->setMultiImages(QStringLiteral("cells"), {}), "not a multi-image tab: refused");
+    }
+    // 20261021 ZJH Q17 评审 A-6：行内输入按 Esc 不提交（之后失焦也不提交）
+    {
+        const QString strCellsBefore = pRig->liveParam(strColor, QStringLiteral("cells"));
+        pEd->focusNode(QString::fromLatin1(kSt), strColor);
+        pump(80);
+        expect(pWs->beginNumberEdit(QStringLiteral("cells"), QStringLiteral("7")), "open the inline editor");
+        QWidget* pInline = pWs->inlineEditor();
+        expect(pInline != nullptr, "inline editor found");
+        if (pInline) {
+            QKeyEvent evEsc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(pInline, &evEsc);
+        }
+        pump(80);
+        expect(pWs->inlineEditor() == nullptr && pRig->liveParam(strColor, QStringLiteral("cells")) == strCellsBefore, "Esc closes without writing",   // 20261021 ZJH 变异 W11：查输入框没了（numberEditing 按可见算，夹具不上屏恒假）
+               pRig->liveParam(strColor, QStringLiteral("cells")));
+    }
+    // 20261021 ZJH Q17 评审 B-F6：只收奇数的参数：按 2 步进；偶数被拨成奇数时顶栏说「只能取奇数」（不说超出范围）
+    {
+        QString strWhyB;
+        const QString strBin = pEd->insertTool(QStringLiteral("Binarize"), QStringLiteral("二值化"), QStringLiteral("图像源"), &strWhyB);
+        pump(80);
+        expect(!strBin.isEmpty(), "insert a binarize tool", strWhyB);
+        pEd->focusNode(QString::fromLatin1(kSt), strBin);
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("method"), QStringLiteral("dynamic")), "switch to dynamic threshold");
+        pump(80);
+        expect(pWs->paramTabKeys().contains(QStringLiteral("maskSize")), "neighbourhood size tab shown", pWs->paramTabKeys().join(QLatin1Char(',')));
+        expect(pWs->tabHover(QStringLiteral("maskSize")).contains(QStringLiteral("只能取奇数")), "hover says odd only", pWs->tabHover(QStringLiteral("maskSize")));
+        expect(pWs->stepParam(QStringLiteral("maskSize"), -1), "step down");
+        pump(80);
+        expect(pRig->liveParam(strBin, QStringLiteral("maskSize")) == QStringLiteral("13"), "15 steps down to 13", pRig->liveParam(strBin, QStringLiteral("maskSize")));
+        expect(pWs->editNumber(QStringLiteral("maskSize"), 20.0), "type an even number");
+        pump(80);
+        expect(pBar->hintText().contains(QStringLiteral("只能取奇数")) && !pBar->hintText().contains(QStringLiteral("超出范围")), "hint names the odd rule", pBar->hintText());
+    }
+    // 20261021 ZJH Q17 评审 B-F3 / A-4：发送模板写进不存在的引用——引用闸拦下、挂「仍然写入」；撤销之后那颗按钮作废摘掉；写对的照写
+    {
+        QString strWhyS;
+        const QString strSend = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), QStringLiteral("卡尺"), &strWhyS);
+        pump(80);
+        expect(!strSend.isEmpty(), "insert a send-result tool", strWhyS);
+        pEd->focusNode(QString::fromLatin1(kSt), strSend);
+        pump(80);
+        if (!pWs->paramTabKeys().contains(QStringLiteral("template"))) pWs->addParamTab(QStringLiteral("template"));
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("template"), QStringLiteral("R,{没有这个.value}")), "type a template with a missing reference");
+        pump(80);
+        expect(pRig->liveParam(strSend, QStringLiteral("template")).isEmpty(), "reference gate kept the template", pRig->liveParam(strSend, QStringLiteral("template")));
+        expect(pBar->hintActionText() == QStringLiteral("仍然写入"), "write anyway offered", pBar->hintText());
+        pEd->undoRedo(true);   // 20261021 ZJH 撤销一步（撤的是插入）：之前拦下的那次不再对得上
+        pump(80);
+        expect(pBar->hintActionText().isEmpty(), "undo drops the stale write-anyway button");
+        pEd->undoRedo(false);
+        pump(80);
+        pEd->focusNode(QString::fromLatin1(kSt), strSend);
+        pump(80);
+        if (!pWs->paramTabKeys().contains(QStringLiteral("template"))) pWs->addParamTab(QStringLiteral("template"));
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("template"), QStringLiteral("R,{卡尺.value}")), "type a valid template");
+        pump(80);
+        expect(pRig->liveParam(strSend, QStringLiteral("template")) == QStringLiteral("R,{卡尺.value}"), "valid template written", pRig->liveParam(strSend, QStringLiteral("template")));
+    }
+    // 20261021 ZJH Q17 变异 W9 / W10：装配模式下连接口子一律拒（拿真候选试）；单图的输入图页签不收「按顺序」那一串
+    {
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+        pump(80);
+        pWs->setAssemblyMode(true);
+        expect(!pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("卡尺"), QStringLiteral("ok")), "assembly mode refuses a real connection");   // 20261021 ZJH 变异 W9：用确定在候选里的那一项
+        pWs->setAssemblyMode(false);
+        pump(80);
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+        pump(80);
+        expect(!pWs->setMultiImages(QStringLiteral("imageFrom"), {QStringLiteral("图像源.image")}), "single-image input refuses an ordered list");
+    }
+    // 20261021 ZJH Q17 评审 B-F7：接了模板页时，训练区点模型框转模板页（同训练按钮），不在实时帧上就地框
+    {
+        pEd->setTemplatePageRouting(true);
+        QSignalSpy spyTpl(pEd, &FlowEditController::templatePageRequested);
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("形状匹配"));
+        pump(80);
+        expect(pWs->trainingTabKeys().contains(QStringLiteral("modelRoi")), "model region in the training area", pWs->trainingTabKeys().join(QLatin1Char(',')));
+        expect(pWs->pressTraining(QStringLiteral("modelRoi")), "press the model region");
+        pump(80);
+        expect(spyTpl.count() == 1 && spyTpl.at(0).at(2).toInt() == 0, "routed to the template page's model box", QString::number(spyTpl.count()));
+        pEd->setTemplatePageRouting(false);
+    }
+    // 20261021 ZJH ⑨ 引用闸：位置修正断开必填的「形状匹配」被拦下，顶栏挂「仍然写入」；点了才断开
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("位置修正"));
+    pump(80);
+    pWs->chooseDisconnect(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));
+    pump(80);
+    expect(pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")) == QStringLiteral("形状匹配"), "ref gate kept the required source");
+    expect(pBar->hintActionText() == QStringLiteral("仍然写入"), "tool bar offers to write anyway", pBar->hintText() + QStringLiteral(" | ") + pBar->hintActionText());
+    pump(5400);   // 20261021 ZJH 变异 T1：挂着按钮的提示不 5 秒自清（人要读完再决定点不点）
+    expect(pBar->hintActionText() == QStringLiteral("仍然写入") && pBar->hintText().contains(QStringLiteral("引用")), "the hint with an action stays past 5 s", pBar->hintText());   // 20261021 ZJH 变异 T1：到期清的是字，按钮另算——两样都要在
+    expect(pBar->triggerHintAction(), "press write anyway");
+    pump(80);
+    expect(pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")).isEmpty(), "written anyway", pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")));
+    expect(pBar->hintActionText().isEmpty(), "action gone after use");
+    // 20261021 ZJH ⑩ 训练区（放最后：点了区域就进图上框选、框选期间锁着选中）：点区域 → 属性面板（承载者）对准颜色识别
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(80);
+    pEd->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    expect(pWs->pressTraining(QStringLiteral("roi")), "press the region tab");
+    pump(80);
+    auto* pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pPanel != nullptr && pPanel->node() == strColor, "property panel carries the node", pPanel ? pPanel->node() : QStringLiteral("<none>"));
+    // 20261021 ZJH Q17 评审 B-F8：面板交出去（不上屏）时，它提示条上的话转到顶栏；被引用闸拦下的挂「仍然写入」
+    pEd->setPanelsDetached(true);
+    if (pPanel) {
+        emit pPanel->hintShown(QStringLiteral("已修正：测试"), false, false);
+        pump(30);
+        expect(pBar->hintText().contains(QStringLiteral("已修正：测试")), "panel feedback relayed to the tool bar", pBar->hintText());
+        emit pPanel->hintShown(QStringLiteral("没有写入——测试\n第二行"), true, true);
+        pump(30);
+        expect(pBar->hintActionText() == QStringLiteral("仍然写入") && !pBar->hintText().contains(QLatin1Char('\n')), "blocked panel commit offers write anyway on one line", pBar->hintText());
+        expect(pBar->triggerHintAction(), "press it");
+        pump(30);
+        expect(pBar->hintText().contains(QStringLiteral("作废")), "nothing pending in the panel: says it is stale", pBar->hintText());
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261015 ZJH 场景 expose（Q13c-T3 / T4，设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8）：
 // 工作区页签右键开放 / 取消开放（直写方案、一步可撤销）、页签开放名与工具流程角标、「配方参数和结果」页（改名、加项、撞位拒、改位号、
 // 非法位号、值随记录就地更新不重建）、图像结果不能开放、没有「编辑流程」权限拒
@@ -2381,6 +2639,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
     else if (strScenario == QStringLiteral("touchq16b")) nRc = scenarioTouchQ16b(strRoot);   // 20261021 ZJH Q16b-P2 斑点取样、放宽、匹配指去模板页
     else if (strScenario == QStringLiteral("touchcolor")) nRc = scenarioTouchColor(strRoot);   // 20261021 ZJH Q16c-P2 编辑器里教颜色
+    else if (strScenario == QStringLiteral("toolboard")) nRc = scenarioToolboard(strRoot);   // 20261021 ZJH Q17-P1 工作区页签编辑
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else std::printf("FAIL unknown scenario\n");
@@ -2483,6 +2742,14 @@ TEST_CASE("Q16c-P2 editor color teach: the image source keeps color, a click tea
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS touchcolor")));
+}
+
+TEST_CASE("Q17-P1 tool board: enum / text / switch tabs edit the solution with undo, clamping is reported, tabs added with + are saved on the node and read back, collapse removes them, the training area aims the property panel, the reference gate offers write anyway") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("toolboard"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS toolboard")));
 }
 
 TEST_CASE("Q13c-T3/T4 expose: tab menus expose and unexpose straight into the solution with one undo step; the tab and the tool box are marked; the page renames, adds, refuses slot clashes and bad slots, and updates values in place; images and operators are refused") {

@@ -188,6 +188,13 @@ public:
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
     void setPanelsDetached(bool bDetached);
+    // 20261021 ZJH Q17-P3（设计 R3）：工具流程区「图像源」页下面挂宿主的面板（图集），页签改成 strTitle；挂过的再挂只改字
+    void addSourcePanel(QWidget* pPanel, const QString& strTitle);
+    // 20261021 ZJH Q17-P4（设计 R4）：宿主把一条外来记录钉在预览条上（装配拍照工步：某个拍照位置这一轮的图，strNodeFilter = 它的 Mark 节点）；
+    // 钉着时产线记录流不换画面。unpinPreview 收回并清空（下一条记录照常上屏）
+    void pinPreview(const RecordView& v, const QString& strNodeFilter);
+    void unpinPreview();
+    bool previewPinned() const { return m_bPreviewPinned; }
     // 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）：宿主接了模板制作页时开（RunWindow::setTemplatePage）。开着时模板类 / BV 节点的
     // 「训练 / 编辑掩模 / 编辑负区域」与没训练卡片的双击转给模板页（发 templatePageRequested），工作台框选条不再列模型框类区域；
     // 没开（无头 / 测试宿主）照旧就地做。BV 开了取图变换的节点照旧就地做（训练图要存变换后的图，模板页暂不支持）
@@ -308,6 +315,9 @@ public:
     // 20261007 ZJH P2 收口 M4：节点的取图变换键（rotation / mirror / …）改了之后同步到同一位置工位里登记的其余定位节点（BvTemplateEditor::syncTransfer），
     // 同步了就让别处重读那几个节点、工具条说一句；不是变换键 / 节点没映射在对位配置里什么都不做
     void bvSyncTransfer(const QString& strStation, const QString& strNode, const QString& strKey);
+    // 20261021 ZJH Q17：一个键写进方案之后的善后（面板提交与工作区 / 取样 / 调优的写口同一份）：输入图键撤画布的待应用绑定、角标、
+    // 取图变换同步、框选工具、BV 模板级键写回品种模板（别的键只重摆条）。strNode 是方案名
+    void afterParamWritten(const QString& strStation, const QString& strNode, const QString& strKey);
 
 signals:
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
@@ -409,7 +419,10 @@ private:
     void scheduleSync();                                  // 画布改了：排一次同步（0 ms 单发，同一轮事件里的几次改动合成一次）
     bool flushSync();                                     // 排着的同步当场做掉（换工位 / 换型 / 关窗 / 启动 / 面板要显示新节点之前）；20261011 ZJH Q2b 评审 I7：交回成没成（失败 = 草稿没进方案）
     void dropRedoTail();                                  // 20261011 ZJH Q2b 评审 I6：清掉撤销栈的重做尾巴（失败的宏撤回之后不许被重做出半截）
-    bool refGateRefuses(const vision::Flow& flowCheck, const QString& strNode, const QString& strKey, const QString& strValue, QString* pWhy);   // 20261011 ZJH Q2b 评审 I5：工作区写引用前过体检（同属性面板的引用闸）
+    // 20261011 ZJH Q2b 评审 I5：工作区写引用前过体检（同属性面板的引用闸）。20261021 ZJH Q17-P1：给了 fnRetry 时拦下后顶栏挂「仍然写入」，
+    // 点了在 m_bGateBypass 下把同一个改动再做一遍（属性面板拿掉之后工作区是唯一的入口）
+    bool refGateRefuses(const vision::Flow& flowCheck, const QString& strNode, const QString& strKey, const QString& strValue, QString* pWhy,
+                        std::function<void()> fnRetry = {});
     std::function<bool()> stillReadsFn(const QString& strNode, const QString& strSrc) const;   // 20261011 ZJH Q2b 评审 I6：撤销连接时「方案里 strNode 还读 strSrc 吗」
     // 运行跟上（停全部工位、按方案重装、原来在跑就接着跑）。产线在跑：停手 1.5 s 后自动做；停着：等「启动」
     void scheduleRuntimeFollow();
@@ -550,8 +563,21 @@ private:
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
+    // ---- 20261021 ZJH Q17-P1（设计 R1）----
+    bool m_bGateBypass = false;   // 20261021 ZJH 「仍然写入」那一次：引用闸放行
+    quint64 m_nGateGen = 0;       // 20261021 ZJH Q17 评审 A-4：载入代号（换工位 / 换型重载 / 撤销重做 +1）——顶栏「仍然写入」认它，变了就作废
+    bool routeRoiToTemplatePage(const QString& strKey);   // 20261021 ZJH Q17 评审 B-F7：训练区点的是模型框类区域、接了模板页——转过去（真 = 已转 / 已说原因）
+    NodeResultView* m_pWsResult = nullptr;   // 20261021 ZJH Q17-P2（设计 R2）：工作区说明栏的「全部结果」（与右栏那份同一份数据）
+    void changeWsTabs(const QString& strNode, const QString& strParam, const QString& strResult, bool bAdd);   // 「+」加 / 收起页签：节点在方案里就存进方案（取舍 D-b），否则记会话
+    bool ensurePanelOn(const QString& strNode);   // 训练区要的「当前节点」= 属性面板承载的那个（取舍 D-c）：没对上就让面板换过去；节点不在方案 = 假（已报原因）
+    void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
+    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下宿主挂的图集）
+    bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
+    QWidget* m_pBvHost = nullptr;             // 20261021 ZJH Q17-P3：工作区说明栏的「BV 模板」页（交出去之后条住这里）
+    QSplitter* m_pParamSplit = nullptr;       // 20261021 ZJH Q17-P3：「参数」页签的竖向分割器（收回来时条放回它顶上）
+    void syncBvPage();                        // 20261021 ZJH Q17-P3：条露不露 → 说明栏那一页露不露（刚露出来时翻过去）
     void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
@@ -659,6 +685,7 @@ private:
     bool m_bBvBusy = false;                        // 20261007 ZJH 正在写回 / 对齐（写方案会绕回刷新：挡重入）
     // 20261007 ZJH 按面板此刻的节点重摆条；bSyncFlat = 先把缓冲对齐到它该属于的那一份（换了节点时做，只是刷新时不做）
     void refreshBvBar(bool bSyncFlat);
+    void refreshBvBarState(bool bSyncFlat);   // 20261021 ZJH Q17-P3：原 refreshBvBar 的身子（外层包一道 syncBvPage）
     void bvMirrorAfterEdit(const QString& strStation, const QString& strNode);   // 20261007 ZJH 缓冲改过之后写回品种模板；写不回去顶栏红字
     void syncInlineEdits(const QString& strStation, const QString& strNode, int nTplIndex);   // 20261007 ZJH 就地改完：多模板镜像 + BV 写回
     void afterBvWrite(const QString& strStation, const QString& strNode, const QString& strHint);   // 20261007 ZJH 条上的操作写过方案：面板 / 别处 / 条跟上

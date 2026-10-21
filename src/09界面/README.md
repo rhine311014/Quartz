@@ -211,3 +211,14 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 读侧攥着句柄不放，工位线程那边的重训就写不进去，用户看到的是一句莫名其妙的「写训练摘要失败」。
 所以 `HShapeModel` 的作用域括到最小，出了花括号就析构。读不到（没模型/正在重训）返回空表，
 窗格把滑块整个藏掉——少一个诊断工具而已，不该为此在窗格上留一行报错。
+
+## 调机界面工具面板化（2026-10-21，Q17，用户「右边属性栏编辑，MERLIC 不是这样的」）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q17-toolboard-design.md`，取舍 `…-q17-rulings.md`。
+
+- **参数只在工具面板（`工具流程/ToolWorkspace`）上改**：全部种类做成上沿页签（数值 / 下拉 / 开关 / 文字 / 路径；区域与按钮进右上训练区），「+」按档分组，加出来的页签存在节点 `extra.wsTabs`。
+  写一律走 `FlowEditController::setParamValue`（`LiveParamsCommand`：校验、钳位、热更新、审计、可撤销），写后善后（BV 模板级键写回、取图变换同步、框选工具）在 `afterParamWritten`，与属性面板提交同一份。
+- **属性面板不上屏但还在**：图上框选、训练按钮、BV 模板条都以它的「当前节点」为承载（取舍 D-c）；它提示条上的话经 `PropertyPanel::hintShown` 转到编辑器顶栏。
+- **说明栏**：工作区右侧的 `QTabWidget`（快速信息 / 全部结果 / BV 模板 / 检查器），宿主用 `addSidePage` / `setSidePageShown` 挂页。
+- **运行画面的调机排法**（`RunWindow::placeSetupLayout`）：检测工位两栏、装配工位工具库 + 整宽阶段板；五步导航与步骤面板只剩无头 / 测试宿主的老排法用。
+  装配工位点卡片 → `setAsmNodeView(true)` 换成节点工作区（`ToolWorkspace::setAssemblyMode`），拍照工步经 `FlowEditController::pinPreview` 钉位置工位的图。

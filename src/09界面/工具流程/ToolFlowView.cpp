@@ -54,6 +54,12 @@ QPainterPath hexagonPath(const QRectF& rc) {
     return path;
 }
 
+// 20261021 ZJH Q17-P2：工具框上的耗时文字（< 1 s 写毫秒一位小数，否则秒两位小数）
+QString toolFlowTimeText(qint64 nUs) {
+    if (nUs < 1000000) return QStringLiteral("%1 ms").arg(static_cast<double>(nUs) / 1000.0, 0, 'f', 1);   // i18n: skip（单位）
+    return QStringLiteral("%1 s").arg(static_cast<double>(nUs) / 1e6, 0, 'f', 2);                          // i18n: skip（单位）
+}
+
 // 20261011 ZJH 状态角标：0 = 不画、1 = 通过、2 = 不通过、3 = 出错 / 超时
 int badgeOf(const vision::NodeBrief& b) {
     switch (b.status) {
@@ -290,15 +296,26 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     const QRectF rcLine1(rc.left() + 24.0, rc.top() + 4.0, rc.width() - 30.0, strLine2.isEmpty() ? rc.height() - 8.0 : rc.height() / 2.0 - 2.0);
     p.drawText(rcLine1, Qt::AlignLeft | (strLine2.isEmpty() ? Qt::AlignVCenter : Qt::AlignBottom),
                fmBold.elidedText(strDisplay, Qt::ElideRight, rcLine1.width()));
+    // 20261021 ZJH Q17-P2（设计 R3）：本轮耗时写在框右下、角标左边（原右栏「流程」页的耗时列；没跑 / 跳过的不写）
+    const QString strTime = m_pView->timeText(strNode);   // 20261021 ZJH 空 = 不写
+    QFont fontTime = font();   // 20261021 ZJH 耗时用小一号的字
+    fontTime.setPointSizeF(std::max(6.0, fontTime.pointSizeF() * 0.8));
+    const double dTimeW = strTime.isEmpty() ? 0.0 : QFontMetricsF(fontTime).horizontalAdvance(strTime) + 6.0;   // 20261021 ZJH 第二行给它让出的宽
     if (!strLine2.isEmpty()) {
         QFont fNorm = font();
         p.setFont(fNorm);
         p.setPen(t.colorTextDim);
         const QFontMetricsF fm(fNorm);
-        const QRectF rcLine2(rc.left() + 24.0, rc.center().y() + 2.0, rc.width() - 40.0, rc.height() / 2.0 - 6.0);
+        const QRectF rcLine2(rc.left() + 24.0, rc.center().y() + 2.0, std::max(20.0, rc.width() - 40.0 - dTimeW), rc.height() / 2.0 - 6.0);
         p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
     }
     if (hasExposeMark(m_pView->m_flow, strNode)) drawExposeMark(p, rc, t);   // 20261015 ZJH Q13c-T3：开放了参数 / 结果的工具右上角带标记
+    if (!strTime.isEmpty()) {
+        p.setFont(fontTime);
+        p.setPen(t.colorTextDim);
+        const QRectF rcT(rc.left() + 24.0, rc.bottom() - 15.0, rc.width() - 42.0, 13.0);   // 20261021 ZJH 右边留给状态角标
+        p.drawText(rcT, Qt::AlignRight | Qt::AlignVCenter, strTime);
+    }
     // 20261011 ZJH 右下角状态角标
     if (m_pView->m_bHaveRun) {
         const auto it = m_pView->m_mapBriefs.constFind(strNode);
@@ -470,6 +487,9 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     m_pZoomBar = new QWidget(this);
     auto* pZoomL = new QHBoxLayout(m_pZoomBar);
     pZoomL->setContentsMargins(6, 2, 6, 2);
+    m_pRunFooter = new QLabel(m_pZoomBar);   // 20261021 ZJH Q17 评审 B-F9：试跑合计（缺省空）
+    m_pRunFooter->setObjectName(QStringLiteral("tfRunFooter"));
+    pZoomL->addWidget(m_pRunFooter, 1);
     pZoomL->addStretch(1);
     pZoomL->addWidget(new QLabel(tr("缩放"), m_pZoomBar));
     m_pZoomSlider = new QSlider(Qt::Horizontal, m_pZoomBar);
@@ -490,6 +510,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     // 20261011 ZJH 接线
     connect(m_pTabs, &QTabBar::currentChanged, this, [this](int nIdx) {
         m_pStack->setCurrentIndex(nIdx);
+        emit pageShown(m_pStack->widget(nIdx));   // 20261021 ZJH Q17 评审 A-2：宿主挂的页（上下限）切到时重建
         m_pZoomBar->setVisible(nIdx == 0);   // 20261011 ZJH 缩放条只属于工具流程页
         m_pBtnFind->setVisible(nIdx == 0);
         if (nIdx != 0) openFindBar(false);
@@ -565,11 +586,44 @@ void ToolFlowView::addPage(QWidget* pPage, const QString& strTitle) {
     m_pTabs->addTab(strTitle);    // 20261011 ZJH 页签
 }
 
+void ToolFlowView::setRunFooter(const QString& strText, const QColor& color) {
+    m_pRunFooter->setText(m_pRunFooter->fontMetrics().elidedText(strText, Qt::ElideRight, 360));   // 20261021 ZJH 长了省略
+    m_pRunFooter->setToolTip(strText);
+    m_pRunFooter->setStyleSheet(strText.isEmpty() ? QString() : QStringLiteral("color:%1;").arg(color.name()));   // i18n: skip（样式）
+}
+
+QString ToolFlowView::runFooterText() const { return m_pRunFooter->toolTip(); }
+
+void ToolFlowView::setPageTitle(QWidget* pPage, const QString& strTitle) {
+    const int nIdx = pPage ? m_pStack->indexOf(pPage) : -1;   // 20261021 ZJH 页签与内容同序
+    if (nIdx >= 0) m_pTabs->setTabText(nIdx, strTitle);
+}
+
+QStringList ToolFlowView::pageTitles() const {
+    QStringList lst;
+    for (int i = 0; i < m_pTabs->count(); ++i) lst << m_pTabs->tabText(i);
+    return lst;
+}
+
+bool ToolFlowView::showPage(QWidget* pPage) {
+    const int nIdx = pPage ? m_pStack->indexOf(pPage) : -1;
+    if (nIdx < 0) return false;   // 20261021 ZJH 不是本区的页
+    m_pTabs->setCurrentIndex(nIdx);
+    return true;
+}
+
 QStringList ToolFlowView::shownNodes() const { return m_layout.lstOrder; }
 
 QRectF ToolFlowView::boxOf(const QString& strNode) const { return toolBoxRect(m_layout, strNode, m_metrics); }
 
 bool ToolFlowView::notExecuted(const QString& strNode) const { return shownNotExecuted(strNode); }   // 20261011 ZJH Q2d-T10：群组按成员
+
+QString ToolFlowView::timeText(const QString& strNode) const {
+    if (!m_bHaveRun || isGroup(strNode)) return QString();   // 20261021 ZJH 没跑过 / 群组框：不写
+    const auto it = m_mapBriefs.constFind(strNode);
+    if (it == m_mapBriefs.cend() || it->status == abi::ToolStatus::Skipped) return QString();   // 20261021 ZJH 本轮没执行
+    return toolFlowTimeText(it->nUs);
+}
 
 bool ToolFlowView::exposeMarked(const QString& strShown) const {
     const QStringList lstMembers = membersOf(strShown);   // 20261015 ZJH Q13c-T3：群组 = 有一个成员开放了就算

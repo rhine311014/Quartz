@@ -86,6 +86,10 @@
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
+#include "ImageSetPanel.h"       // 20261021 ZJH Q17-P3：图集挪进工具流程页签
+#include "LimitSheetPanel.h"     // 20261021 ZJH Q17-P3：上下限挪进工具流程页签
+#include "BvTemplateBar.h"       // 20261021 ZJH Q17-P3：BV 模板条住进工作区说明栏
+#include "ToolWorkspace.h"       // 20261021 ZJH Q17-P3：说明栏的页
 #include "HalconView.h"           // 20261011 ZJH Q2c-T9：模板制作页图上拖框（发它的 roiDrawn，与鼠标拖出新框同一条路）
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7 被测：调机态第四页「精度体检」
 #include "Audit.h"                // 20261012 ZJH Q6-T7：假审计钩子写真审计（auditCount 读）
@@ -545,6 +549,11 @@ int scenarioBoard() {
     PropertyPanel* pProps = pRig->pEditor->propsWidget()->findChild<PropertyPanel*>();
     expect(pProps && pProps->node() == qa::trunk::kAlignSolve && pProps->station() == kAsm, "property panel shows the clicked node");
     expect(pBoard->selectedNode() == qa::trunk::kAlignSolve, "board highlights the clicked card");
+    // 20261021 ZJH Q17-P4（设计 R4，方案 A）：点卡片中间换成节点工作区；动作按钮在阶段板上——按「‹ 阶段板」回去再按（取舍 D-j）
+    expect(pRig->pWin->asmNodeView() && !pBoard->isVisible(), "card opens the node workspace");
+    expect(pRig->pEditor->toolWorkspace() && pRig->pEditor->toolWorkspace()->clickBack(), "back to the stage board");
+    pump(150);
+    expect(!pRig->pWin->asmNodeView() && pBoard->isVisible() && pTrace->isVisible(), "board and trace shown again");
     // 20261010 ZJH 按「全流程」：发出去之后动作按钮灰（忙），跑完追踪出一条
     pump(300);   // 20261010 ZJH 让阶段板先取一次状态
     expect(pBoard->actionEnabled(qa::AsmAction::Full), "full action enabled when idle");
@@ -1054,12 +1063,11 @@ int scenarioInspector() {
     expect(pBoard != nullptr && pInsp != nullptr, "board and inspector exist");
     if (!pBoard || !pInsp) return 1;
     // 20261011 ZJH 右栏页签多一页「检查器」
-    QTabWidget* pTabs = qobject_cast<QTabWidget*>(pRig->pEditor->propsWidget());
-    int nInspTab = -1;
-    for (int i = 0; pTabs && i < pTabs->count(); ++i) {
-        if (pTabs->widget(i) == pInsp) nInspTab = i;
-    }
-    expect(nInspTab >= 0, "props tabs have an inspector page on the assembly station");
+    // 20261021 ZJH Q17-P4（设计 R4）：右栏不上屏了——检查器在工作区说明栏的「检查器」页（装配工位才露）
+    ToolWorkspace* pWsA = pRig->pEditor->toolWorkspace();
+    expect(pWsA && pWsA->isAncestorOf(pInsp) && pWsA->sidePageTitles().contains(QStringLiteral("检查器")), "inspector page in the workspace side panel on the assembly station",
+           pWsA ? pWsA->sidePageTitles().join(QLatin1Char(',')) : QStringLiteral("<none>"));
+    if (!pWsA) return 1;
     // 20261011 ZJH Q1 M2：装配告警显示在动作条下
     pump(400);
     expect(pBoard->warningText().contains(QStringLiteral("演示告警")), "assembly warnings shown under the action bar");
@@ -1083,14 +1091,78 @@ int scenarioInspector() {
     }
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Object), "object captured");
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Compute), "computed");
-    // 20261011 ZJH 点「补偿」卡片 → 检查器跟上
+    // 20261021 ZJH Q17-P4（设计 R4，方案 A）：点「拍照定位·目标」卡片——中间换成它的工作区（装配模式：不画前后卡片、不出放置区），
+    // 图位上方列它拍的两个目标位置、预览条钉上所选位置工位这一轮的图；快速信息带卡片同款的摘要；说明栏翻到检查器；「‹ 阶段板」回来
+    expect(pBoard->clickCard(qa::trunk::kCapTarget), "click capture-target card");
+    pump(300);
+    std::printf("info nodeview ws=%d board=%d choices=%s name=%s side=%s\n", pWsA->isVisible() ? 1 : 0, pBoard->isVisible() ? 1 : 0,
+                qPrintable(pWsA->imageChoices().join(QLatin1Char(','))), qPrintable(pWsA->nameText()), qPrintable(pWsA->sidePageTitles().join(QLatin1Char(','))));
+    expect(pRig->pWin->asmNodeView() && pWsA->isVisible() && !pBoard->isVisible() && pWsA->assemblyMode(), "card opens the node workspace in assembly mode");
+    QWidget* pDropA = pWsA->findChild<QWidget*>(QStringLiteral("wsDrop"));
+    expect(pDropA && !pDropA->isVisible(), "no drop zone in assembly mode");
+    expect(!pWsA->chooseSource(QStringLiteral("timeoutMs"), QStringLiteral("x"), QStringLiteral("y")) && !pWsA->chooseDisconnect(QStringLiteral("timeoutMs"), QStringLiteral("x")),
+           "no connection calls in assembly mode");
+    expect(!pWsA->nameText().contains(QStringLiteral("AsmCapture")), "name chip uses the tool display name", pWsA->nameText());
+    expect(pWsA->imageChoices().size() == 2 && pWsA->imageChoice() == 0 && pRig->pEditor->previewPinned(), "capture step lists its two positions and pins the image",
+           pWsA->imageChoices().join(QLatin1Char(',')));
+    expect(pWsA->chooseImage(1) && pWsA->imageChoice() == 1 && pRig->pEditor->previewPinned(), "choose the second position");
+    expect(!pWsA->chooseImage(2) && pWsA->imageChoice() == 1, "a choice past the end is refused");   // 20261021 ZJH 变异 W7
+    expect(pWsA->imageChoices() == QStringList({QStringLiteral("目标1"), QStringLiteral("目标2")}), "capture-target lists the target positions only",   // 20261021 ZJH 变异 G4：按用途筛
+           pWsA->imageChoices().join(QLatin1Char(',')));
+    if (const QString strShotQ17 = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShotQ17.isEmpty()) {   // 20261021 ZJH 设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShotQ17);
+        pRig->pWin->grab().save(strShotQ17 + QStringLiteral("/q17-asm-node.png"));   // 20261021 ZJH 装配节点工作区：拍照工步、位置选择、检查器
+    }
+    expect(pWsA->infoPlainText().contains(QStringLiteral("目标1")) && !pWsA->infoPlainText().contains(QStringLiteral("试跑")),
+           "quick info carries the card summary, not the trial-run hint", pWsA->infoPlainText());
+    expect(pInsp->isVisible() && pInsp->node() == qa::trunk::kCapTarget, "side panel opens on the inspector");
+    expect(pWsA->clickBack(), "press back to the stage board");
+    pump(200);
+    expect(!pRig->pWin->asmNodeView() && pBoard->isVisible() && !pWsA->isVisible() && !pWsA->assemblyMode() && !pRig->pEditor->previewPinned(),
+           "back on the stage board, workspace reset and preview released");
+    if (const QString strShotQ17 = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShotQ17.isEmpty()) {
+        pRig->pWin->grab().save(strShotQ17 + QStringLiteral("/q17-asm-board.png"));   // 20261021 ZJH 装配阶段板：整宽、无右栏
+    }
+    // 20261011 ZJH 点「补偿」卡片 → 检查器跟上（20261021 ZJH Q17-P4：同时进它的节点工作区，说明栏露检查器）
     expect(pBoard->clickCard(qa::trunk::kCompensate), "click compensate card");
     pump(300);
-    if (pTabs && nInspTab >= 0) pTabs->setCurrentIndex(nInspTab);
+    expect(pRig->pWin->asmNodeView() && pInsp->isVisible() && pWsA->imageChoices().isEmpty() && !pRig->pEditor->previewPinned(), "compensate step: node workspace, no position images");
+    // 20261021 ZJH Q17 变异 W12（评审 A-5）：整数枚举（补偿 · 坐标系）按规格原值写——方案里存整数，不是字符串；撤销还原
+    if (!pWsA->paramTabKeys().contains(QStringLiteral("coord"))) pWsA->addParamTab(QStringLiteral("coord"));
+    pump(150);
+    expect(pWsA->stepParam(QStringLiteral("coord"), 1), "step the coordinate-system enum", pWsA->paramTabKeys().join(QLatin1Char(',')));
+    pump(200);
+    {
+        const qv::StationDef* pStA = pRig->sol.station(kAsm);
+        const qv::FlowNode* pComp = pStA ? pStA->flow.node(qa::trunk::kCompensate) : nullptr;
+        const QVariant varCoord = pComp ? pComp->params.value(QStringLiteral("coord")) : QVariant();
+        expect(varCoord.isValid() && varCoord.typeId() != QMetaType::QString, "integer enum written as a number", QString::fromLatin1(varCoord.typeName()));
+    }
+    pRig->pEditor->undoRedo(true);
+    pump(200);
+    // 20261021 ZJH 变异 W12：点值选项那条路（setParam）同样写整数
+    expect(pWsA->setParam(QStringLiteral("coord"), QStringLiteral("2")), "choose the third coordinate system");
+    pump(200);
+    {
+        const qv::StationDef* pStA = pRig->sol.station(kAsm);
+        const qv::FlowNode* pComp = pStA ? pStA->flow.node(qa::trunk::kCompensate) : nullptr;
+        const QVariant varCoord = pComp ? pComp->params.value(QStringLiteral("coord")) : QVariant();
+        expect(varCoord.isValid() && varCoord.typeId() != QMetaType::QString && varCoord.toInt() == 2, "chosen integer enum written as a number", QString::fromLatin1(varCoord.typeName()));
+    }
+    pRig->pEditor->undoRedo(true);
+    pump(200);
     pump(200);
     std::printf("info inspNode=%s in=%d out=%d head=%s\n", qPrintable(pInsp->node()), pInsp->inputRowCount(), pInsp->outputRowCount(), qPrintable(pInsp->headText()));
     expect(pInsp->node() == qa::trunk::kCompensate, "inspector follows the clicked card");
     expect(pInsp->inputRowCount() > 0 && pInsp->outputRowCount() > 0, "inspector shows last inputs and outputs");
+    // 20261021 ZJH Q17-P4（取舍 D-e）：键名换中文——参数与输出按注册表的显示名（带单位），输入按对照表；悬停仍是原键
+    std::printf("info keys params=%s | in=%s | out=%s\n", qPrintable(pInsp->shownKeys(0).join(QLatin1Char(','))), qPrintable(pInsp->shownKeys(1).join(QLatin1Char(','))),
+                qPrintable(pInsp->shownKeys(2).join(QLatin1Char(','))));
+    expect(pInsp->shownKeys(0).contains(QStringLiteral("补偿组")) && !pInsp->shownKeys(0).contains(QStringLiteral("group")), "param keys in Chinese",
+           pInsp->shownKeys(0).join(QLatin1Char(',')));
+    expect(pInsp->shownKeys(1).contains(QStringLiteral("点号")) && pInsp->shownKeys(1).contains(QStringLiteral("对象 X")), "input keys in Chinese",
+           pInsp->shownKeys(1).join(QLatin1Char(',')));
+    expect(pInsp->shownKeys(2).contains(QStringLiteral("补偿量 X（mm）")), "output keys in Chinese with units", pInsp->shownKeys(2).join(QLatin1Char(',')));
     // 20261011 ZJH 参数不变重放：差异为空
     expect(pInsp->clickReplay(), "replay clicked");
     expect(pInsp->replayOk() && pInsp->changedKeys().isEmpty(), "replay with unchanged params: no diff");
@@ -1104,7 +1176,11 @@ int scenarioInspector() {
     // 20261012 ZJH Q7 评审 B-M8：开着 EWMA、在线之后 B 又变了——重放差异里有 biasX，结论说明重放用的是此刻的 B
     pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), true);
     pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma.poseBias = quartz::align::Pose{0.004, 0.0, 0.0}; d.ewma.nUpdates = 1; });
+    expect(pWsA->clickBack(), "back to the board to run");   // 20261021 ZJH Q17-P4：动作按钮在阶段板上——先回去
+    pump(100);
     expect(fireAndWait(pRig, pBoard, qa::AsmAction::Compute), "computed with EWMA on");
+    expect(pBoard->clickCard(qa::trunk::kCompensate), "reopen the compensate step");   // 20261021 ZJH 再进补偿的节点工作区（检查器露着才每秒刷）
+    pump(200);
     pump(1200);   // 20261012 ZJH 检查器每秒看一次胶囊
     pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma.poseBias = quartz::align::Pose{0.006, 0.0, 0.0}; });
     expect(pInsp->clickReplay(), "replay with a changed B");
@@ -1220,6 +1296,8 @@ int scenarioInspector() {
     expect(pRig->pWin->width() <= 1600, "window not widened by the EWMA section", QString::number(pRig->pWin->width()));   // 20261012 ZJH Q7 评审 B-T9
     pRig->pRt->setNodeParam(qa::trunk::kCompensate, QStringLiteral("ewmaOn"), false);   // 20261012 ZJH 后面的步骤照缺省（关）跑
     // 20261011 ZJH Q1 M8：真鼠标点卡片——节点激活排到鼠标事件处理完之后（激活里可能重建卡片，处理函数里不能再碰卡片）
+    expect(pWsA->clickBack(), "back to the board for the mouse click");   // 20261021 ZJH Q17-P4：卡片在阶段板上
+    pump(100);
     QSignalSpy spy(pBoard, &AsmStageBoard::nodeActivated);
     expect(pBoard->pressCard(qa::trunk::kJudge), "mouse press delivered to the judge card");
     expect(spy.count() == 0, "card activation is queued, not emitted inside the mouse handler");
@@ -1660,22 +1738,52 @@ int scenarioLayout2b() {
         return QString::number(r) + QLatin1Char(',') + QString::number(c) + QLatin1Char(',') + QString::number(rs) + QLatin1Char(',') + QString::number(cs);
     };
     auto* pNav = pRig->pWin->findChild<SetupNavigator*>();
-    auto* pVerdict = pRig->pWin->findChild<VerdictBlock*>();
+    auto* pVerdict = pRig->pWin->findChild<VerdictBlock*>(QStringLiteral("verdictBlock"));
+    auto* pChip = pRig->pWin->findChild<VerdictBlock*>(QStringLiteral("verdictChip"));   // 20261021 ZJH Q17-P3：顶栏判定小块
+    const QString strNone = QStringLiteral("-1,-1,-1,-1");                                // 20261021 ZJH 不在网格里
     auto fnCheckInspection = [&](const char* szWhen) {
         std::printf("info %s flow=%s lib=%s ws=%s bar=%s nav=%s verdict=%s props=%s\n", szWhen, qPrintable(fnPos(pFlow)), qPrintable(fnPos(pRig->pEditor->toolBoxWidget())),
                     qPrintable(fnPos(pWs)), qPrintable(fnPos(pRig->pEditor->toolBarWidget())), qPrintable(fnPos(pNav)), qPrintable(fnPos(pVerdict)),
                     qPrintable(fnPos(pRig->pEditor->propsWidget())));
         expect(fnPos(pFlow) == QStringLiteral("0,0,5,3"), "tool flow at left top (3 cols, rows 0-4)", fnPos(pFlow));
         expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("5,0,3,3"), "tool library at left bottom");
-        expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,6"), "editor bar on top of the workspace");
-        expect(fnPos(pWs) == QStringLiteral("1,3,7,6"), "workspace in the middle (6 cols, rows 1-7)", fnPos(pWs));
-        expect(fnPos(pNav) == QStringLiteral("0,9,1,3"), "compact steps at right top", fnPos(pNav));
-        expect(fnPos(pVerdict) == QStringLiteral("1,9,2,3"), "verdict below the steps", fnPos(pVerdict));
-        expect(fnPos(pRig->pEditor->propsWidget()) == QStringLiteral("3,9,5,3"), "props tabs below the verdict", fnPos(pRig->pEditor->propsWidget()));
-        expect(pNav && pNav->compact() && pNav->height() <= 44, "steps are compact (44 px)");
+        // 20261021 ZJH Q17-P3（设计 R3）：右栏拿掉——顶栏与工作区通到右边；五步、大判定块、属性页签都不在网格里、不露
+        expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,9"), "editor bar spans to the right edge", fnPos(pRig->pEditor->toolBarWidget()));
+        expect(fnPos(pWs) == QStringLiteral("1,3,7,9"), "workspace takes the rest (9 cols, rows 1-7)", fnPos(pWs));
+        expect(fnPos(pNav) == strNone && pNav && !pNav->isVisible(), "no step navigator", fnPos(pNav));
+        expect(fnPos(pVerdict) == strNone && pVerdict && !pVerdict->isVisible(), "no big verdict block", fnPos(pVerdict));
+        expect(fnPos(pRig->pEditor->propsWidget()) == strNone && !pRig->pEditor->propsWidget()->isVisible(), "no right column", fnPos(pRig->pEditor->propsWidget()));
+        expect(pChip && pChip->compact() && pChip->isVisible() && pRig->pEditor->toolBarWidget()->isAncestorOf(pChip) && pChip->height() <= 44,
+               "verdict chip in the editor bar");
         expect(pFlow->isVisible() && pWs->isVisible() && !pRig->pEditor->canvasWidget()->isVisible(), "two columns shown, free canvas hidden");
+        expect(!pRig->pEditor->toolWorkspace()->sidePageTitles().contains(QStringLiteral("检查器")), "no inspector page on an inspection station");   // 20261021 ZJH 变异 G5
     };
     fnCheckInspection("first");
+    // 20261021 ZJH Q17-P3：顶栏小块是大判定块的镜像（喂一处、两处一样）
+    if (pVerdict && pChip) {
+        pVerdict->setVerdict(VerdictBlock::Verdict::Ng, 7, 12345);
+        expect(pChip->bigText() == QStringLiteral("NG") && pChip->smallText().contains(QStringLiteral("7")) && pChip->smallText().contains(QStringLiteral("12 ms")),
+               "chip mirrors the verdict", pChip->bigText() + QStringLiteral(" | ") + pChip->smallText());
+        pVerdict->setIdle();
+        expect(pChip->isIdle() && pChip->bigText() == QStringLiteral("--"), "chip mirrors stopped");
+    }
+    // 20261021 ZJH Q17-P3：②图集并进「图像源 · 图集」、④上下限总表单开「上下限」——都在工具流程区页签里；翻到上下限就露
+    if (auto* pView = qobject_cast<ToolFlowView*>(pFlow)) {
+        expect(pView->pageTitles() == QStringList({QStringLiteral("工具流程"), QStringLiteral("图像源 · 图集"), QStringLiteral("配方参数和结果"), QStringLiteral("上下限")}),
+               "tool flow pages", pView->pageTitles().join(QLatin1Char(',')));
+        auto* pImageSet = pRig->pWin->findChild<ImageSetPanel*>();
+        auto* pLimits = pRig->pWin->findChild<LimitSheetPanel*>();
+        expect(pImageSet && pLimits && pFlow->isAncestorOf(pImageSet) && pFlow->isAncestorOf(pLimits), "image set and limit sheet live in the tool flow pages");
+        expect(pLimits && pLimits->isHidden(), "limit sheet hidden until its page is shown (Q17 review A-2)");
+        expect(pView->showPage(pLimits) && pLimits && pLimits->isVisible(), "limit sheet page shows");
+        pView->showPage(pImageSet ? pImageSet->parentWidget() : nullptr);
+        expect(pImageSet && pImageSet->isVisible() && !pLimits->isVisible(), "image set page shows");
+        expect(!pView->showPage(nullptr), "unknown page refused");
+    }
+    // 20261021 ZJH Q17-P3：BV 模板条住进工作区说明栏（不是 BV 节点时那一页藏着）
+    BvTemplateBar* pBvBar = pRig->pEditor->bvTemplateBar();
+    auto* pTool = pRig->pEditor->toolWorkspace();
+    expect(pBvBar && pTool && pTool->isAncestorOf(pBvBar) && !pTool->sidePageTitles().contains(QStringLiteral("BV 模板")), "BV bar lives in the side panel, hidden for non-BV");
     const int nItems = pGrid->count();   // 20261011 ZJH 网格项数（反复摆不许叠出多余项）
     // 20261011 ZJH 生产 ⇄ 调机来回两趟：位置不变、项数不变
     for (int i = 0; i < 2; ++i) {
@@ -1687,12 +1795,22 @@ int scenarioLayout2b() {
     fnCheckInspection("after-toggle");
     expect(pGrid->count() == nItems, "no duplicated grid items after re-layout", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
     // 20261011 ZJH 切到装配工位：回原样（五步竖排在左、阶段板在中）；再切回来又是两栏
+    // 20261021 ZJH Q17-P4（设计 R4，方案 A）：装配工位也没有右栏——工具库通高在左，顶栏与阶段板 + 追踪通到右边；没有五步、大判定块
     pRig->selectStation(kAsm);
-    expect(fnPos(pNav) == QStringLiteral("2,0,3,2") && pNav && !pNav->compact(), "steps back to the left column on assembly station", fnPos(pNav));
+    expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("0,0,8,2"), "tool library full height on the left on assembly station", fnPos(pRig->pEditor->toolBoxWidget()));
+    expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,2,1,10"), "editor bar spans to the right edge on assembly station", fnPos(pRig->pEditor->toolBarWidget()));
+    expect(fnPos(pRig->pWin->asmBoard()) == QStringLiteral("1,2,4,10") && fnPos(pRig->pWin->asmTracePanel()) == QStringLiteral("5,2,3,10"),
+           "stage board and trace span to the right edge", fnPos(pRig->pWin->asmBoard()) + QStringLiteral(" / ") + fnPos(pRig->pWin->asmTracePanel()));
+    expect(fnPos(pNav) == strNone && fnPos(pVerdict) == strNone && fnPos(pRig->pEditor->propsWidget()) == strNone, "no steps, big verdict or right column on assembly station");
+    expect(pChip && pChip->isVisible(), "verdict chip still in the editor bar on assembly station");
     expect(pRig->pWin->asmBoard() && pRig->pWin->asmBoard()->isVisible(), "stage board on assembly station");
-    expect(fnPos(pRig->pEditor->propsWidget()) == QStringLiteral("0,9,8,3"), "props tabs full height on assembly station");
+    // 20261021 ZJH Q17 评审 A-8 / T13：点卡片进节点工作区；切回检测工位时复位（工作区不留在装配样子）
+    expect(pRig->pWin->asmBoard() && pRig->pWin->asmBoard()->clickCard(qa::trunk::kAlignSolve), "click a card on the board");
+    pump(200);
+    expect(pRig->pWin->asmNodeView() && pRig->pEditor->toolWorkspace()->assemblyMode(), "node workspace opened");
     pRig->selectStation(kPlain);
     fnCheckInspection("back");
+    expect(!pRig->pWin->asmNodeView() && !pRig->pEditor->toolWorkspace()->assemblyMode(), "switching to an inspection station resets the node workspace");
     // 20261011 ZJH 预览条一直住在工作区里（只在启动时换父那一次）
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "preview never leaves the workspace");
     // 20261011 ZJH Q2b 评审 C3 / I8：一个图像源下面挂 12 个吃图工具，选中图像源（后续卡片 12 张），窗口最小尺寸仍不超过台架窗口（1600×900）
@@ -1948,7 +2066,7 @@ int scenarioTplPage() {
     pBtnWork->click();
     pump(300);
     expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
-    expect(fnPos(pFlow) == QStringLiteral("0,0,5,3") && fnPos(pWs) == QStringLiteral("1,3,7,6"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));
+    expect(fnPos(pFlow) == QStringLiteral("0,0,5,3") && fnPos(pWs) == QStringLiteral("1,3,7,9"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));
     expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "editor preview never left the workspace");
     // 20261011 ZJH 再进模板制作 → 生产态：页与两段都藏、「模板设置」回来；回调机态：子页还是模板制作
@@ -6640,7 +6758,7 @@ TEST_CASE("Q1-13 装配工位主干锁定：流程清单删除 / 移动 / 停用
     CHECK(strOut.contains(QStringLiteral("PASS lock")));
 }
 
-TEST_CASE("Q2a-T8 检查器：右栏多一页；点卡片后显示上次输入输出；参数不变重放无差异、改补偿组后重放点名差异且参数表标出改过的键；装配告警在动作条下（M2）；真鼠标点卡片排队激活（M8）") {
+TEST_CASE("Q17-P4 (was Q2a-T8) inspector: lives in the workspace side panel; a card opens the node workspace (assembly mode, position images pinned, card summary, back to the board); keys in Chinese; replay diffs; assembly warnings (M2); queued mouse activation (M8)") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("inspector"), &strOut);
     INFO(strOut.toStdString());
@@ -6664,7 +6782,7 @@ TEST_CASE("Q2a-T11 拍照位置表（Q1 M10）：中枢忙被拒后改动留着�
     CHECK(strOut.contains(QStringLiteral("PASS tablem10")));
 }
 
-TEST_CASE("Q2b-T6 检测工位调机态照 MERLIC 两栏：工具流程 + 工具库在左、工作区在中、五步紧凑条 + 判定块 + 页签在右；生产调机来回不叠；切装配工位回原样再切回来") {
+TEST_CASE("Q17-P3 (was Q2b-T6) inspection setup layout: tool flow and library on the left, editor bar and workspace span the rest with no steps, big verdict or right column; the verdict chip mirrors; image set and limits sit in tool flow pages; run/setup round trips do not stack; Q17-P4 assembly layout round trip") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("layout2b"), &strOut);
     INFO(strOut.toStdString());

@@ -7,11 +7,13 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <functional>   // 20261021 ZJH Q17-P1：提示区的动作按钮
 
 class QComboBox;
 class QLabel;
 class QPushButton;
 class QTimer;
+class QToolButton;   // 20261021 ZJH Q17-P1：提示区动作按钮
 
 namespace quartz::ui {
 
@@ -76,6 +78,13 @@ public:
     bool hintSticky() const { return m_bHintSticky; }
     // 20261010 ZJH Q1-13：提示区此刻的全文（用例核对「装配主干锁定」那句用；没有提示时为空）
     QString hintText() const;
+    // 20261021 ZJH Q17-P1（设计 R1）：提示区右边挂一个动作按钮（如引用闸拦下后的「仍然写入」）。挂上的这条提示不再 5 秒自清；
+    // 任何一次 setHint 都会摘掉按钮（按钮只属于它旁边那句话）。点了先摘按钮再调 fn
+    void setHintAction(const QString& strText, std::function<void()> fn);
+    QString hintActionText() const;    // 20261021 ZJH 用例看：此刻挂着的动作按钮文字（没有 = 空）
+    bool triggerHintAction();          // 20261021 ZJH 用例口：点动作按钮（没有 = 假）
+    void clearHintAction();            // 20261021 ZJH Q17 评审 A-4：只摘动作按钮（提示字留着）——换工位 / 换型 / 撤销时作废
+    void addTrailingWidget(QWidget* pWidget);   // 20261021 ZJH Q17-P3：行尾（主题按钮左边）挂宿主的部件（调机态的判定小块）；换父到本条
 
     // 20260922 ZJH **嵌入模式**（窗口收敛 D1 第②步）：本工具栏不再是一个独立窗口的顶栏，
     // 而是摆在运行画面调机态中央区的一条。此时两样东西是重复的，要收掉：
@@ -136,6 +145,8 @@ private:
     QPushButton* m_pBtnTheme     = nullptr;
     ElidedChip*  m_pHint         = nullptr;   // 20260930 ZJH 提示区：住在工位下拉与按钮之间吃伸缩空间，长句省略，不撑宽工具条
     QTimer*      m_pHintTimer    = nullptr;   // 提示区 5 秒自清（单次触发）
+    QToolButton* m_pHintAction = nullptr;   // 20261021 ZJH Q17-P1：提示区右边的动作按钮（没有动作时藏着）
+    std::function<void()> m_fnHintAction;         // 20261021 ZJH Q17-P1：动作
     bool         m_bHintError    = false;
     bool         m_bHintSticky   = false;   // 20260926 ZJH R16：当前提示是 sticky 版写的（见 hintSticky）
     QPushButton* m_pBtnLive      = nullptr;   // 20260927 ZJH ③ P3：「试跑真发」开关（可按下，按下态只由 setLiveState 改）

@@ -6,6 +6,7 @@
 #include "AsmBoardRows.h"   // 被测
 #include "AsmInspectorRows.h"   // 20261011 ZJH Q2a-T8 被测：检查器的显示文字
 #include "AsmTrunk.h"       // trunk::k…：主干节点名
+#include "AsmReplay.h"      // 20261021 ZJH Q17 评审 T23：各工步写胶囊输入的字段构造函数（对照表防漂移）
 
 #include <QDateTime>        // 20261013 ZJH Q9c-T6 抓取位的时刻
 
@@ -791,4 +792,59 @@ TEST_CASE("Q9cR-B empty board columns say why they are empty: only stage 1 offer
     CHECK_FALSE(colsPick[1].vecItems.isEmpty());
     CHECK(colsPick[2].strSlotNote.contains(QStringLiteral("只拾取")));
     CHECK(colsPick[3].strSlotNote.contains(QStringLiteral("只拾取")));
+}
+
+// 20261021 ZJH Q17-P4（设计 R4、取舍 D-e）：检查器键名换中文的纯函数
+TEST_CASE("Q17-P4 inspector labels: inputs fall back to the lookup table, registry labels win, enum values are replaced on both sides of old -> new, unknown keys keep no label") {
+    // 20261021 ZJH 输入对照表：认得的给中文，不认得的空
+    CHECK(asmInputLabel(QStringLiteral("objX")) == QStringLiteral("对象 X"));
+    CHECK(asmInputLabel(QStringLiteral("tarU")) == QStringLiteral("目标像素 u"));
+    CHECK(asmInputLabel(QStringLiteral("calibOk")) == QStringLiteral("标定可用"));
+    CHECK(asmInputLabel(QStringLiteral("noSuchKey")).isEmpty());
+    // 20261021 ZJH 贴名：注册表的显示名优先；输入表才查对照表；都没有就空（界面写原键）
+    const QVector<AsmFieldRow> rows{AsmFieldRow{QStringLiteral("objX"), QStringLiteral("1.0000"), false},
+                                    AsmFieldRow{QStringLiteral("coord"), QStringLiteral("0 → 1"), true},
+                                    AsmFieldRow{QStringLiteral("mystery"), QStringLiteral("7"), false}};
+    const QHash<QString, QString> mapLabels{{QStringLiteral("coord"), QStringLiteral("坐标系")}, {QStringLiteral("objX"), QStringLiteral("补偿后对象 X（mm）")}};
+    QHash<QString, QHash<QString, QString>> mapEnums;   // 20261021 ZJH coord：0 平台、1 产品
+    mapEnums[QStringLiteral("coord")].insert(QStringLiteral("0"), QStringLiteral("平台"));
+    mapEnums[QStringLiteral("coord")].insert(QStringLiteral("1"), QStringLiteral("产品"));
+    QVector<AsmFieldRow> rowsIn = rows;
+    asmLabelRows(&rowsIn, {}, mapEnums, true);
+    CHECK(rowsIn[0].strLabel == QStringLiteral("对象 X"));      // 20261021 ZJH 输入：对照表
+    CHECK(rowsIn[1].strLabel.isEmpty());                       // 20261021 ZJH 对照表里没有 coord
+    CHECK(rowsIn[1].strValue == QStringLiteral("平台 → 产品"));   // 20261021 ZJH 「旧 → 新」两头都换
+    CHECK(rowsIn[2].strLabel.isEmpty());
+    CHECK(rowsIn[2].strValue == QStringLiteral("7"));           // 20261021 ZJH 不是枚举：值不动
+    QVector<AsmFieldRow> rowsOut = rows;
+    asmLabelRows(&rowsOut, mapLabels, {}, false);
+    CHECK(rowsOut[0].strLabel == QStringLiteral("补偿后对象 X（mm）"));   // 20261021 ZJH 注册表优先
+    CHECK(rowsOut[1].strLabel == QStringLiteral("坐标系"));
+    CHECK(rowsOut[1].strValue == QStringLiteral("0 → 1"));              // 20261021 ZJH 没给枚举表：值不动
+    CHECK(rowsOut[1].strKey == QStringLiteral("coord"));                // 20261021 ZJH 原键留着（改过的键、悬停都读它）
+    QVector<AsmFieldRow> rowsUnknownEnum{AsmFieldRow{QStringLiteral("coord"), QStringLiteral("5"), false}};
+    asmLabelRows(&rowsUnknownEnum, {}, mapEnums, false);
+    CHECK(rowsUnknownEnum[0].strValue == QStringLiteral("5"));          // 20261021 ZJH 枚举表里没有的值：原样
+    asmLabelRows(nullptr, mapLabels, mapEnums, true);                   // 20261021 ZJH 空指针：不崩
+}
+
+// 20261021 ZJH Q17 评审 T23：输入对照表不漂移——各工步写胶囊输入的字段构造函数出的每个键都有中文（新加键忘了补对照表，这里先红）
+TEST_CASE("Q17 review: every key the capsule input builders emit has a Chinese label") {
+    QStringList lstKeys;   // 20261021 ZJH 全部输入键
+    for (const QString& strK : qa::asmComputeInFields(qa::AsmComputeIn()).keys()) lstKeys << strK;
+    for (const QString& strK : qa::asmWorldFields(qa::AsmWorldPoints()).keys()) lstKeys << strK;
+    for (const QString& strK : qa::asmCompInFields(qa::AsmWorldPoints(), qa::AsmCompensated()).keys()) lstKeys << strK;
+    for (const QString& strK : qa::asmSolveFields(qa::AsmSolved()).keys()) lstKeys << strK;
+    for (const QString& strK : qa::asmCalibWalkFields(qa::AsmCalibWalk()).keys()) lstKeys << strK;
+    for (const QString& strK : qa::asmCalibSolveFields(QVector<qa::AsmCalibCamResult>{qa::AsmCalibCamResult()}).keys()) lstKeys << strK;
+    // 20261021 ZJH 拾取求解直接 insert 的那几个（AsmToolsPick.cpp）
+    lstKeys << QStringLiteral("originX") << QStringLiteral("originY") << QStringLiteral("originDeg") << QStringLiteral("span")
+            << QStringLiteral("shotX") << QStringLiteral("shotY") << QStringLiteral("shotD") << QStringLiteral("slot");
+    REQUIRE(lstKeys.size() > 20);
+    QStringList lstMissing;   // 20261021 ZJH 没有中文的
+    for (const QString& strK : lstKeys) {
+        if (asmInputLabel(strK).isEmpty()) lstMissing << strK;
+    }
+    INFO(lstMissing.join(QLatin1Char(',')).toStdString());
+    CHECK(lstMissing.isEmpty());
 }

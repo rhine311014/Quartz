@@ -1,4 +1,5 @@
 #include "EditorToolBar.h"
+#include <QToolButton>   // 20261021 ZJH Q17-P1：提示区动作按钮
 
 #include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：入口上的长工位名中间省略
 
@@ -113,6 +114,11 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pHint->setTextFormat(Qt::PlainText);
     m_pHint->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);   // 贴着工位下拉往右写，读起来顺
     pLayout->addWidget(m_pHint, 1);                            // 吃掉原先弹簧那份伸缩空间
+    m_pHintAction = new QToolButton(this);                     // 20261021 ZJH Q17-P1：提示区的动作按钮（「仍然写入」）
+    m_pHintAction->setObjectName(QStringLiteral("hintAction"));
+    m_pHintAction->hide();
+    pLayout->addWidget(m_pHintAction, 0, Qt::AlignVCenter);
+    connect(m_pHintAction, &QToolButton::clicked, this, [this] { triggerHintAction(); });
 
     // ---- 右侧：四个动作按钮 + 提示区 ----
     // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：摆在动作组的最左——它是"往流程里放东西"，
@@ -317,6 +323,8 @@ QString EditorToolBar::hintText() const {
 }
 
 void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
+    m_fnHintAction = nullptr;          // 20261021 ZJH Q17-P1：新的提示摘掉上一句的动作按钮
+    if (m_pHintAction) m_pHintAction->hide();
     m_bHintError = bError;
     m_bHintSticky = bSticky;   // 20260926 ZJH R16：任何一次 setHint 都会换掉上一条，sticky 与否以最后这次为准
     m_pHint->setChipText(strText);   // 20260930 ZJH 走 ElidedChip：放不下就省略，全文进悬停提示
@@ -330,6 +338,38 @@ void EditorToolBar::setHint(const QString& strText, bool bError, bool bSticky) {
     // 20260907 ZJH 每次调用重置计时：连续两条提示之间不足 5 秒时，清空时间点相应往后推，符合"最近一条提示
     // 5 秒后消失"的直觉，不会出现"第一条提示还没到 5 秒、第二条提示却先被第一条的计时器清掉"的错乱
     m_pHintTimer->start(kHintTimeoutMs);
+}
+
+void EditorToolBar::setHintAction(const QString& strText, std::function<void()> fn) {
+    m_fnHintAction = std::move(fn);
+    m_pHintAction->setText(strText);
+    m_pHintAction->setVisible(static_cast<bool>(m_fnHintAction));
+    m_pHintTimer->stop();   // 20261021 ZJH 挂着按钮的提示不自清（人要读完再决定点不点）
+}
+
+void EditorToolBar::addTrailingWidget(QWidget* pWidget) {
+    auto* pLayout = qobject_cast<QHBoxLayout*>(layout());   // 20261021 ZJH 构造时那条横排
+    if (!pWidget || !pLayout) return;
+    const int nAt = pLayout->indexOf(m_pBtnTheme);           // 20261021 ZJH 主题按钮之前（嵌进主窗口时主题按钮藏着：等于行尾）
+    pLayout->insertWidget(nAt < 0 ? pLayout->count() : nAt, pWidget, 0, Qt::AlignVCenter);
+}
+
+QString EditorToolBar::hintActionText() const {
+    return m_fnHintAction ? m_pHintAction->text() : QString();
+}
+
+void EditorToolBar::clearHintAction() {
+    m_fnHintAction = nullptr;   // 20261021 ZJH 摘掉闭包（它捕获的是旧工位 / 旧方案的东西）
+    m_pHintAction->hide();
+}
+
+bool EditorToolBar::triggerHintAction() {
+    if (!m_fnHintAction) return false;
+    std::function<void()> fn = std::move(m_fnHintAction);   // 20261021 ZJH 先摘再调：fn 里多半会 setHint
+    m_fnHintAction = nullptr;
+    m_pHintAction->hide();
+    fn();
+    return true;
 }
 
 void EditorToolBar::refreshTitleColor() {

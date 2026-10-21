@@ -17,12 +17,15 @@
 #include <QSet>             // 20261012 ZJH Q5-T6：高亮的键
 #include <QString>
 #include <QStringList>
+#include <QVariant>   // 20261021 ZJH Q17-P1：paramEdited 的值
+#include <QVector>    // 20261021 ZJH Q17-P4：选择排按钮
 #include <QWidget>
 
 class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
+class QTabWidget;   // 20261021 ZJH Q17-P2：说明栏
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
@@ -80,6 +83,35 @@ public:
     bool unexposeTab(const QString& strTabId, bool bParam);       // 「取消开放」
     QString tabExposedName(const QString& strTabId, bool bParam) const;   // 页签上的开放名（没开放 / 页签不在 = 空）
     QString exposeRefusal(const QString& strTabId, bool bParam) const;    // 「设为…」灰着的原因（能开放 = 空；已开放的页签给的是「取消开放」，调用方先判，这里不管）
+    // ---- 20261021 ZJH Q17-P1（设计 R1）：新种类页签的用例口（与点 / 选 / 输入同一条路）----
+    bool stepParam(const QString& strKey, int nDir);                 // 数值 / 下拉页签点 ‹（-1）/ ›（+1）；别的种类 = 假
+    bool setParam(const QString& strKey, const QVariant& value);     // 下拉选一项 / 开关切到 / 文字输入 / 路径选好（数值走 editNumber）；种类不对 = 假
+    bool pressTraining(const QString& strKey);                       // 右上训练区点区域 / 按钮页签
+    bool collapseTab(const QString& strKey, bool bParam);            // 页签右键「收起」（只有「+」加的能收）
+    QStringList trainingTabKeys() const;                             // 训练区的页签键（顺序）
+    bool setMultiImages(const QString& strKey, const QStringList& lstKeys);   // 20261021 ZJH Q17 用例口：多张输入图按这个顺序（与选择器点「确定」同一条路；不是多图页签 = 假）
+    QString tabHover(const QString& strKey) const;                   // 20261021 ZJH Q17 评审 用例口：参数页签的悬停全文（没有这个页签 = 空）
+    QWidget* inlineEditor() const;                                   // 20261021 ZJH Q17 评审 用例口：开着的行内输入框（没有 = 空；按 Esc 用）
+    QString paramTabText(const QString& strKey) const;               // 页签上显示的值文字（用例看）
+    // ---- 20261021 ZJH Q17-P2（设计 R2）：右侧说明栏是页签框——第一页「快速信息」，宿主再挂别的页（全部结果、检查器）----
+    void addSidePage(QWidget* pPage, const QString& strTitle);       // 挂一页（换父到说明栏；挂过的再挂只改标题）
+    void setSidePageShown(QWidget* pPage, bool bShown);              // 这一页露不露（装配工位才露「检查器」）
+    void showSidePage(QWidget* pPage);                               // 切到这一页（说明栏收着就先展开）
+    QStringList sidePageTitles() const;                              // 露着的页的标题（顺序；用例看）
+    bool sidePageShown(QWidget* pPage) const;                        // 这一页露着没有（没挂 = 假）
+    // ---- 20261021 ZJH Q17-P4（设计 R4，方案 A）：装配工位的节点面板 ----
+    void setAssemblyMode(bool bOn);                                  // 主干结构锁定：不画前序 / 后续 / 触发卡片、不出 × / 放置区 / 连接菜单
+    bool assemblyMode() const { return m_bAsmMode; }
+    void setBackButton(const QString& strText);                      // 左上返回按钮（空 = 不露；装配工位写「‹ 阶段板」）
+    bool clickBack();                                                // 用例口：点返回（不露 = 假）
+    void setImageChoices(const QStringList& lstChoices, int nCurrent);   // 图位上方一排选择（拍照工步：它拍的各拍照位置）；空 = 不露
+    QStringList imageChoices() const { return m_lstImageChoices; }   // 用例看
+    int imageChoice() const { return m_nImageChoice; }               // 用例看：选中的（没有 = -1）
+    bool chooseImage(int nIndex);                                    // 用例口：点一项（越界 = 假）
+    void setExtraInfo(const QStringList& lstLines);                  // 快速信息末尾加几行（装配工步：卡片同款的本轮摘要）；空 = 不加
+    QString infoPlainText() const;                                   // 用例看：快速信息的纯文字
+    QString nameText() const;                                        // 用例看：左缘名称签的字
+    bool sideOpen() const { return m_bInfoOpen; }                    // 说明栏展开着没有
 
 signals:
     void connectRequested(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField);   // 参数接到 源.字段
@@ -97,6 +129,14 @@ signals:
     // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放（strNode = 工具；群组里是成员；strRef = 参数键 / 结果字段）。编辑器起名、分位号、写进方案（可撤销）
     void exposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「设为配方参数 / 结果」时发；bParam = 参数还是结果
     void unexposeRequested(const QString& strNode, const QString& strRef, bool bParam);  // 20261015 ZJH 点了「取消开放」时发；参数同上
+    // ---- 20261021 ZJH Q17-P1 ----
+    void paramEdited(const QString& strNode, const QString& strKey, const QVariant& value);   // 下拉 / 开关 / 文字 / 路径页签改了值（编辑器经 setParamValue 写，可撤销）
+    void roiRequested(const QString& strNode, const QString& strKey);      // 训练区点了区域页签：进图上框选
+    void buttonRequested(const QString& strNode, const QString& strKey);   // 训练区点了按钮页签：训练、编辑掩模……
+    void extraParamRemoved(const QString& strNode, const QString& strKey);   // 「+」加出来的参数页签右键「收起」
+    void extraResultRemoved(const QString& strNode, const QString& strField);   // 「+」加出来的结果页签右键「收起」
+    void backRequested();                                            // 20261021 ZJH Q17-P4：点了左上返回（宿主切回阶段板）
+    void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -112,7 +152,14 @@ private:
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
     void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
-    void showNumberMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261015 ZJH Q13c-T3：数值页签右键菜单（开放 / 取消开放）
+    void showNumberMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261015 ZJH Q13c-T3：数值页签右键菜单（开放 / 取消开放）；20261021 ZJH Q17-P1：可编辑页签共用（加「收起」）
+    void showMoreParamsMenu(const QPoint& ptGlobal);                      // 20261021 ZJH Q17-P1：参数「+」菜单（按档分组、中文名、此刻的值）
+    void editTextValue(const WsParamTab& t, QWidget* pAnchor);            // 20261021 ZJH Q17-P1：文字页签的输入（单行就地、多行弹框）
+    void choosePath(const WsParamTab& t);                                 // 20261021 ZJH Q17-P1：路径页签弹选择框
+    void pickMultiImages(const QString& strTabId);                        // 20261021 ZJH Q17：多张输入图的有序选择器
+    void pickRef(const QString& strTabId);                                // 20261021 ZJH Q17 评审 B-F3：文字页签的引用选择器（同属性面板「选…」）
+    void typePath(const QString& strTabId);                               // 20261021 ZJH Q17 评审 B-F19：路径页签手输（能写 ${变量}）
+    const WsParamTab* paramTab(const QString& strTabId) const;            // 20261021 ZJH Q17-P1：按标识找参数页签（没有 = 空）
     void addExposeActions(QMenu& menu, const QString& strTabId, bool bParam);   // 20261015 ZJH Q13c-T3：往菜单里加「设为配方参数 / 结果」或「取消开放」
     bool tabTarget(const QString& strTabId, bool bParam, QString* pNode, QString* pRef) const;   // 20261015 ZJH Q13c-T3：页签 → （工具 / 成员, 键）；页签不在 = 假
     QWidget* tabWidgetFor(const QString& strKey, bool bParam) const;      // 某个页签部件（箭头端点）
@@ -131,6 +178,7 @@ private:
     QFrame* m_pPanel = nullptr;             // 面板（深蓝边框）
     QWidget* m_pNameTab = nullptr;          // 左缘竖排名称签（内部类 WsVertLabel）
     QHBoxLayout* m_pParamL = nullptr;       // 参数页签行
+    QHBoxLayout* m_pTrainL = nullptr;       // 20261021 ZJH Q17-P1：右上训练区（区域 / 按钮页签）
     QToolButton* m_pBtnAddParam = nullptr;  // 参数「+」
     QWidget* m_pTrigInTab = nullptr;        // 「⚡ 触发器」
     QToolButton* m_pBtnDelete = nullptr;    // × 删除
@@ -138,6 +186,16 @@ private:
     QPointer<QWidget> m_pImage;             // 放进来的图像部件（预览条）
     QLabel* m_pImageHint = nullptr;         // 没放图像时的提示
     QLabel* m_pInfo = nullptr;              // 快速信息
+    QTabWidget* m_pSideTabs = nullptr;   // 20261021 ZJH Q17-P2：说明栏（页签框：快速信息 / 全部结果 / 检查器）
+    bool m_bAsmMode = false;                 // 20261021 ZJH Q17-P4：装配模式
+    QToolButton* m_pBtnBack = nullptr;       // 20261021 ZJH Q17-P4：左上返回
+    QWidget* m_pPredWrap = nullptr;          // 20261021 ZJH Q17-P4：前序卡片行的滚动外壳（装配模式藏）
+    QWidget* m_pSuccWrap = nullptr;          // 20261021 ZJH Q17-P4：后续卡片行的滚动外壳（装配模式藏）
+    QWidget* m_pChoiceRow = nullptr;         // 20261021 ZJH Q17-P4：图位上方的选择排
+    QVector<QPointer<QToolButton>> m_vecChoiceBtns;   // 20261021 ZJH Q17-P4：选择排里的按钮（与 m_lstImageChoices 同序）
+    QStringList m_lstImageChoices;           // 20261021 ZJH Q17-P4：选择项
+    int m_nImageChoice = -1;                 // 20261021 ZJH Q17-P4：选中项（没有 = -1）
+    QStringList m_lstExtraInfo;              // 20261021 ZJH Q17-P4：快速信息末尾的几行
     QToolButton* m_pBtnInfo = nullptr;      // 快速信息 › / ‹
     QHBoxLayout* m_pResultL = nullptr;      // 结果页签行
     QToolButton* m_pBtnAddResult = nullptr; // 结果「+」

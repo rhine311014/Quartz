@@ -85,6 +85,9 @@ public:
     // 与 setParam 同口径：工位/节点不存在就拒绝不新建；成功置脏。**不发 paramChanged 回调**——
     // extra 不是算子参数，工位线程的 applyParams 不需要也不该为它重装；消费方（M4 输出分配表）自己按方案读
     bool setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr);
+    // 20261021 ZJH Q17-P1（取舍 D-b）：写节点上工具面板「+」加出来的页签（附加键 wsTabs；两组都空删键）。界面摆法：变了才置脏，
+    // 不记审计、不回调工位（不改流程行为）。工位 / 节点不存在返回假（不新建）
+    bool setNodeWsTabs(const QString& strStation, const QString& strNode, const QStringList& lstParams, const QStringList& lstResults, QString* pErr);
     // 20261015 ZJH Q13c-T2（设计 2026-10-15-quartz-q13c-interface-design R1 / R6 / R7）：写一个节点的开放标记（整组替换；空 = 取消这个节点的全部开放）。
     // 名字去首尾空白；名字 / 引用为空、位号不在 0–kExposeMaxSlot 直接拒。再在方案副本上核对（checkExposes，pRegistry 非空时连引用与类型一起核），
     // **只拦这次改动带进来的问题**（同 replaceFlow 的触发工位口径：方案原来就有的问题不挡别的修改，否则人连修都修不了）。

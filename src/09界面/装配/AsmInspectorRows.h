@@ -11,6 +11,7 @@
 #include "FlowListRows.h"    // ResultTone
 #include "ParamSet.h"        // abi::ParamSet
 
+#include <QHash>     // 20261021 ZJH Q17-P4：显示名表
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -22,6 +23,7 @@ struct AsmFieldRow {
     QString strKey;          // 字段名 / 参数键
     QString strValue;        // 值文字（参数改过的写「旧 → 新」）
     bool    bChanged = false;   // 变了（重放差异 / 参数改过）：高亮
+    QString strLabel;        // 20261021 ZJH Q17-P4：显示名（中文；空 = 界面写原键）
 };
 
 // 20261011 ZJH 值文字：浮点四位小数、布尔「是 / 否」、整数与字符串原样；多个值逗号分隔；空列表「—」
@@ -30,6 +32,12 @@ QString asmValueText(const QVariantList& lst);
 QVector<AsmFieldRow> asmFieldRows(const assembly::AsmFields& f, const QStringList& lstChanged = QStringList());
 // 20261011 ZJH 参数表的行（键升序）：上次用的值；现在（镜像）改过的写「旧 → 新」并标出来；现在多出来的键也列
 QVector<AsmFieldRow> asmParamRows(const abi::ParamSet& used, const abi::ParamSet& now);
+// 20261021 ZJH Q17-P4（设计 R4、取舍 D-e）：检查器键名换中文。输入字段（胶囊「给人看的输入」）按对照表；查不到 = 空
+QString asmInputLabel(const QString& strKey);
+// 20261021 ZJH 给一张表的行贴显示名与枚举文字：mapLabels 有的用它，bInputs 时再查输入对照表，都没有就空着（界面写原键）；
+// mapEnumTexts 是「键 → (值文字 → 枚举文字)」，值文字是「旧 → 新」时两头分别换
+void asmLabelRows(QVector<AsmFieldRow>* pRows, const QHash<QString, QString>& mapLabels,
+                  const QHash<QString, QHash<QString, QString>>& mapEnumTexts, bool bInputs);
 // 20261011 ZJH 实现说明：主干每个工步（含门与头节点）一句；不认识的节点给通用说明
 QString asmNodeDescription(const QString& strNode);
 // 20261011 ZJH 最近改动：从审计行里挑「参数 <工位>/<节点>.键」与「参数 <工位>/<节点>」（整批）那些，最新在前、最多 nMax 条；

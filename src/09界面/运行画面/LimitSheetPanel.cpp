@@ -92,7 +92,7 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     int nImageSet = 0;
     for (const LimitSheetRow& row : m_vecRows) if (row.bHasImageSet) ++nImageSet;
     QString strHead = m_vecRows.isEmpty()
-        ? tr("工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮").arg(strStation)
+        ? tr("工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮").arg(strStation)
         : tr("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(m_vecRows.size()).arg(nImageSet);
     if (m_bReadOnly) strHead += tr("\n只读：%1").arg(strReadOnlyNote);
     m_pHead->setText(strHead);

@@ -113,7 +113,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
 
     m_pBtnSetupMode = new QPushButton(tr("调机"), this);
     m_pBtnSetupMode->setCheckable(true);
-    m_pBtnSetupMode->setToolTip(tr("调机态：左侧五步导航，可改方案与参数"));
+    m_pBtnSetupMode->setToolTip(tr("调机态：在工具面板上改参数、在工具流程里搭流程"));
     pLayout->addWidget(m_pBtnSetupMode, 0, Qt::AlignVCenter);
 
     m_pAppModeGroup = new QButtonGroup(this);

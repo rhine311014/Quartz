@@ -164,6 +164,43 @@ void writeNodeExposes(FlowNode& node, const QVector<ExposeItem>& vecItems) {
     else node.extra.insert(QLatin1String(kExposeKey), arr);                      // 20261015 ZJH 写数组
 }
 
+// 20261021 ZJH Q17-P1：读节点上存的工具面板附加页签（键不在 / 不是对象 = 两张空表；数组里不是字符串的项跳过）
+void readNodeWsTabs(const FlowNode& node, QStringList* pParams, QStringList* pResults) {
+    const QJsonObject o = node.extra.value(QLatin1String(kWsTabsKey)).toObject();   // 20261021 ZJH 没有这个键 = 空对象
+    auto fnList = [&o](const char* szKey) {   // 20261021 ZJH 取一个数组里的字符串项
+        QStringList lst;
+        for (const QJsonValue& v : o.value(QLatin1String(szKey)).toArray()) {
+            if (v.isString() && !v.toString().isEmpty() && !lst.contains(v.toString())) lst << v.toString();   // 20261021 ZJH 去空、去重
+        }
+        return lst;
+    };
+    if (pParams) *pParams = fnList("params");     // 20261021 ZJH 参数页签的键
+    if (pResults) *pResults = fnList("results");  // 20261021 ZJH 结果页签的字段
+}
+
+// 20261021 ZJH Q17-P1：写回（去重保序）；两组都空就删键——没加过页签的节点逐字节不变
+void writeNodeWsTabs(FlowNode& node, const QStringList& lstParams, const QStringList& lstResults) {
+    auto fnArr = [](const QStringList& lst) {   // 20261021 ZJH 去空去重后的数组
+        QJsonArray arr;
+        QStringList lstSeen;
+        for (const QString& s : lst) {
+            if (s.isEmpty() || lstSeen.contains(s)) continue;
+            lstSeen << s;
+            arr.push_back(s);
+        }
+        return arr;
+    };
+    const QJsonArray arrP = fnArr(lstParams), arrR = fnArr(lstResults);
+    if (arrP.isEmpty() && arrR.isEmpty()) {   // 20261021 ZJH 两组都空：删键
+        node.extra.remove(QLatin1String(kWsTabsKey));
+        return;
+    }
+    QJsonObject o;   // 20261021 ZJH 只写非空的那组
+    if (!arrP.isEmpty()) o.insert(QStringLiteral("params"), arrP);
+    if (!arrR.isEmpty()) o.insert(QStringLiteral("results"), arrR);
+    node.extra.insert(QLatin1String(kWsTabsKey), o);
+}
+
 // 20261015 ZJH Q13c 评审 B-I4：换流程丢掉的开放项（按名字不分大小写比：删节点带走的；改名的节点附加键跟着走，名字还在）
 QVector<ExposeItem> exposesLostBy(const Flow& before, const Flow& after) {
     QSet<QString> setAfter;   // 20261015 ZJH 换后还在的名字

@@ -392,6 +392,18 @@ bool Solution::setNodeExtra(const QString& strStation, const QString& strNode, c
     return false;
 }
 
+// 20261021 ZJH Q17-P1：写节点上工具面板加出来的页签（附加键 wsTabs）；变了才置脏，不审计、不回调
+bool Solution::setNodeWsTabs(const QString& strStation, const QString& strNode, const QStringList& lstParams, const QStringList& lstResults, QString* pErr) {
+    StationDef* pDef = station(strStation);   // 20261021 ZJH 工位
+    if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
+    FlowNode* pNode = pDef->flow.node(strNode);   // 20261021 ZJH 节点：不新建
+    if (!pNode) { if (pErr) *pErr = QCoreApplication::translate("Solution", "节点不存在：%1").arg(strNode); return false; }
+    const QJsonValue jsonBefore = pNode->extra.value(QLatin1String(kWsTabsKey));   // 20261021 ZJH 改前
+    writeNodeWsTabs(*pNode, lstParams, lstResults);
+    if (pNode->extra.value(QLatin1String(kWsTabsKey)) != jsonBefore) m_bDirty = true;   // 20261021 ZJH 变了才置脏（关窗自动存才存它）
+    return true;
+}
+
 // 20261015 ZJH 整份替换某节点的开放标记（节点附加键 expose）：规范化 → 副本预演核对 → 写入 + 置脏 + 审计 + 通知装配器
 // 参数: strStation/strNode - 目标工位与节点; vecItems - 改后的全部开放项; pRegistry - 工具登记表（核对类型用，可空）; pErr - 失败原因
 // 返回: true = 写成或本来就一样; false = 被拒，方案不动

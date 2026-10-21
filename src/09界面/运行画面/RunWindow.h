@@ -315,6 +315,7 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     AsmStageBoard* asmBoard() const { return m_pAsmBoard; }          // 20261010 ZJH 阶段板（用例与截图核对）
     AsmTracePanel* asmTracePanel() const { return m_pAsmTrace; }     // 20261010 ZJH 工步追踪面板（同上）
     AsmInspector* asmInspector() const;   // 20261011 ZJH Q2a-T8 检查器（同上；QPointer 取裸指针要完整类型，定义在 cpp）
+    bool asmNodeView() const { return m_bAsmNodeView; }   // 20261021 ZJH Q17-P4 用例：装配工位中间此刻是不是节点工作区
     // ---- 20261011 ZJH Q3-T5 生产 A 面（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2）----
     AsmDashboard* asmDashboard() const { return m_pAsmDashboard; }               // 20261011 ZJH 装配看板（用例与截图核对）
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
@@ -726,6 +727,8 @@ private:
     bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
+    VerdictBlock*                  m_pVerdictChip = nullptr;   // 20261021 ZJH Q17-P3：编辑器顶栏右侧的判定小块（m_pVerdict 的镜像；没接编辑器 = 空）
+    bool                           m_bStepPagesInTabs = false; // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）
     CheckItemTable*                m_pChecks = nullptr;
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改
@@ -858,6 +861,14 @@ private:
     // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉
     void syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def);
     bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板
+    // ---- 20261021 ZJH Q17-P4（设计 R4，方案 A）：点卡片 → 中间换成这个节点的工作区，「‹ 阶段板」回来 ----
+    bool m_bAsmNodeView = false;                             // 20261021 ZJH 中间此刻是节点工作区（否则阶段板 + 追踪）
+    QVector<assembly::AsmPosition> m_vecAsmShotPositions;    // 20261021 ZJH 图位此刻列的拍照位置（拍照工步才有）
+    int m_nAsmShotChoice = 0;                                // 20261021 ZJH 选中的那个位置
+    bool m_bInspectorInSide = false;                         // 20261021 ZJH 检查器已挂进工作区说明栏
+    void setAsmNodeView(bool bOn);                           // 20261021 ZJH 切节点工作区 / 回阶段板（重摆中间）
+    void resetAsmNodeView();                                 // 20261021 ZJH 只清状态与工作区的装配样子（不重摆；换工位 / 换布局时用）
+    void refreshAsmNodeExtras();                             // 20261021 ZJH 节点工作区的图位选择、钉图与快速信息摘要
     QString m_strAsmPlaced;      // 20261010 ZJH 阶段板此刻显示的装配工位（没摆为空）
 };
 

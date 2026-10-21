@@ -12,19 +12,27 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QVariant>   // 20261021 ZJH Q17-P1：下拉 / 开关 / 文字 / 路径页签的值
 #include <QVector>
 #include <functional>
 
 namespace quartz::ui {
 
-inline constexpr int kWsBasicNumbers = 3;   // 20261011 ZJH 缺省露出的数值参数个数（其余用「+」加）
+inline constexpr int kWsBasicParams = 3;    // 20261021 ZJH Q17-P1（取舍 D-d）：缺省露出的可编辑参数个数（数值 / 下拉 / 开关 / 文字 / 路径；其余用「+」加）
+inline constexpr int kWsBasicNumbers = kWsBasicParams;   // 20261011 ZJH 老名字（Q2b 用例在用）
 inline constexpr int kWsBasicResults = 4;   // 20261011 ZJH 缺省露出的结果个数（其余用「+」加）
 
 // 20261011 ZJH 参数页签的种类
 enum class WsTabKind {
     Image,    // 输入图（图标页签）
     Ref,      // 引用（整节点 / 点名 / 单字段）
-    Number    // 数值（「↳ ‹ 值 ›」步进）
+    Number,   // 数值（「↳ ‹ 值 ›」步进）
+    Enum,     // 20261021 ZJH Q17-P1 下拉（‹ › 步过选项，点值弹选项）
+    Bool,     // 20261021 ZJH Q17-P1 开关（点一下切换）
+    Text,     // 20261021 ZJH Q17-P1 文字（点值行内输入；多行 / JSON 弹编辑框）
+    Path,     // 20261021 ZJH Q17-P1 文件 / 文件夹（点值弹选择框）
+    Roi,      // 20261021 ZJH Q17-P1 区域（右上训练区：点了进图上框选）
+    Button    // 20261021 ZJH Q17-P1 按钮（右上训练区：训练、编辑掩模……）
 };
 
 // 20261011 ZJH 一个参数页签
@@ -45,9 +53,36 @@ struct WsParamTab {
     bool bExtra = false;                                             // 「+」加出来的
     QString strOwner;                                                // 20261011 ZJH Q2d-T11：群组里这个页签属于哪个成员（空 = 本工具）
     QString strExposed;                                              // 20261015 ZJH Q13c-T3：开放成配方参数时的名字（空 = 没开放；开放了的数值参数一律露成页签）
+    // ---- 20261021 ZJH Q17-P1：新种类页签的内容 ----
+    QVariant varValue;                                               // 下拉 / 开关 / 文字 / 路径 / 区域：此刻的有效值（写了取写的，没写取缺省）
+    QStringList lstEnumValues;                                       // 下拉：取值（按规格顺序）
+    QStringList lstEnumTexts;                                        // 下拉：显示文字（插件原文；部件按界面语言翻）
+    bool bFolder = false;                                            // 路径：选文件夹（假 = 选文件）
+    QString strFileFilter;                                           // 路径：文件框的过滤器
+    bool bMultiLine = false;                                         // 文字：多行 / JSON 表（弹编辑框，不行内输入）
+    bool bMultiKey = false;                                          // 20261021 ZJH Q17：输入图要多张（景深融合、光度立体）——右键按顺序选，不一项项连
+    QVariantList lstEnumRaw;                                         // 20261021 ZJH Q17 评审 A-5：下拉的规格原值（与 lstEnumValues 同序；写回用它，整数枚举不写成字符串）
+    QString strHover;                                                // 20261021 ZJH Q17 评审 B-F5：悬停全文（说明 + 键名 · 范围 · 缺省，同属性面板）
+    int nRefFormat = -1;                                             // 20261021 ZJH Q17 评审 B-F3：文字页签是引用（发送模板等）时的格式（vision::NodeRefFormat；-1 = 不是）
+    bool bOddOnly = false;                                           // 20261021 ZJH Q17 评审 B-F6：只收奇数（步长 2）
+    bool bTraining = false;                                          // 区域 / 按钮：画在右上训练区（不在左边参数行）
+    QString strTier;                                                 // 档：现场 / 判定 / 专家 / 显示（插件原文写法；悬停与「+」分组用）
+    QString strTip;                                                  // 悬停提示（插件原文）
+    QString strSuffix;                                               // 数值单位后缀（°、px、% ……）
     // 20261011 ZJH Q2d-T11：页签的标识——普通工具 = 参数键；群组 = 「成员.参数键」（部件按它认页签、发信号时拆回成员与键）
     QString tabId() const { return strOwner.isEmpty() ? strKey : strOwner + QLatin1Char('.') + strKey; }
 };
+
+// 20261021 ZJH Q17-P1：「+」里的一项（还能加成页签的参数）
+struct WsMoreItem {
+    QString strKey;     // 参数键
+    QString strLabel;   // 显示名（插件原文；部件按界面语言翻）
+    QString strTier;    // 档：现场 / 判定 / 专家 / 显示（分组）
+    QString strValue;   // 此刻的值（文字；菜单里写在名字右边）
+};
+inline bool operator==(const WsMoreItem& a, const WsMoreItem& b) {
+    return a.strKey == b.strKey && a.strLabel == b.strLabel && a.strTier == b.strTier && a.strValue == b.strValue;
+}
 
 // 20261011 ZJH 一个结果页签
 struct WsResultTab {
@@ -86,7 +121,8 @@ struct WsModel {
     QVector<WsCard> vecTrigIn;        // 输入触发（触发 / 条件门连进来的）
     QVector<WsCard> vecTrigOut;       // 输出触发（它触发的 / 它门控的；条件节点 = 「条件」支）
     QVector<WsCard> vecElseOut;       // 20261011 ZJH Q2d：条件节点的「默认」支（不是条件 = 空）
-    QStringList lstMoreParams;        // 「+」还能加的数值参数键
+    QStringList lstMoreParams;        // 「+」还能加的参数键（20261021 ZJH Q17-P1：不只数值，按档分组顺序；与 vecMoreParams 同序同数）
+    QVector<WsMoreItem> vecMoreParams;   // 20261021 ZJH Q17-P1：「+」的候选项（带档、显示名、此刻的值）
     QStringList lstMoreResults;       // 「+」还能加的结果字段
     bool bGroup = false;              // 20261011 ZJH Q2d-T11：这是一个群组（strNode = 群组名；不能加触发、不能加参数、不显示耗时）
     QStringList lstMembers;           // 20261011 ZJH Q2d-T11：群组的成员（流程顺序；不是群组 = 空）
@@ -96,7 +132,11 @@ struct WsModel {
 inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
     return a.strKey == b.strKey && a.strLabel == b.strLabel && a.eKind == b.eKind && a.format == b.format && a.strValue == b.strValue && a.bUnset == b.bUnset
         && a.dValue == b.dValue && a.dStep == b.dStep && a.bHasRange == b.bHasRange && a.dMin == b.dMin && a.dMax == b.dMax && a.nDecimals == b.nDecimals
-        && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner && a.strExposed == b.strExposed;   // 20261015 ZJH Q13c-T3：开放了 / 改名要重建
+        && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner && a.strExposed == b.strExposed   // 20261015 ZJH Q13c-T3：开放了 / 改名要重建
+        && a.varValue == b.varValue && a.lstEnumValues == b.lstEnumValues && a.lstEnumTexts == b.lstEnumTexts && a.bFolder == b.bFolder   // 20261021 ZJH Q17-P1
+        && a.strFileFilter == b.strFileFilter && a.bMultiLine == b.bMultiLine && a.bTraining == b.bTraining && a.strTier == b.strTier
+        && a.strTip == b.strTip && a.strSuffix == b.strSuffix && a.bMultiKey == b.bMultiKey
+        && a.lstEnumRaw == b.lstEnumRaw && a.strHover == b.strHover && a.nRefFormat == b.nRefFormat && a.bOddOnly == b.bOddOnly;   // 20261021 ZJH Q17 评审
 }
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
     return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
@@ -110,10 +150,16 @@ inline bool operator==(const WsModel& a, const WsModel& b) {
     return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
         && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults
-        && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers;
+        && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers && a.vecMoreParams == b.vecMoreParams;   // 20261021 ZJH Q17-P1
 }
 
+// 20261021 ZJH Q17-P1：参数此刻显不显示——沿依赖链往上走（依赖键那一行自己藏了，它也藏；限深 8 防规格写成环）。与属性面板同一口径
+bool wsParamVisible(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& filled);
+// 20261021 ZJH Q17-P1：档的写法（插件原文：现场 / 判定 / 专家 / 显示 / 隐藏）
+QString wsTierName(abi::ParamTier eTier);
+
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
+// 20261021 ZJH Q17-P1：节点附加键 wsTabs 里存的页签（取舍 D-b）与 lstExtra* 合起来算（存的在前）
 // 20261015 ZJH Q13c-T3：节点上开放了的数值参数 / 结果一律露成页签（同「+」加的，跨会话也在）并带开放名（flowEff 里已有节点的附加键取方案的）
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
