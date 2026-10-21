@@ -17,6 +17,7 @@
 #include <QVector>      // 20261005 ZJH BV 对位 P1-4A：RunRequest::vecOverrides
 #include <QWaitCondition>   // 20261013 ZJH Q10a-T5b 空闲时等上膛
 #include <atomic>
+#include <deque>        // 20261021 ZJH HC13-P3：待发的漏检
 #include <functional>
 #include <memory>
 #include <optional>     // 20261005 ZJH BV 对位 P1-4A：上膛中 / 正在跑的那一个请求
@@ -62,6 +63,8 @@ struct StationStats {
     // 20261006 ZJH 评审 F4：真相机的帧时刻是回调到达主机的时刻，「上一轮超时之后、本次上膛之后才到的迟到帧」不会被计在这里、会被收下（同 BV，S-RT-03）。
     // 现场「请求老是超时」时先看它：涨个不停说明相机出帧的时刻总在上膛之前（连续模式、或触发线被别人抢先按了）。尾部追加
     quint64 nStaleDropped = 0;
+    // 20261021 ZJH HC13-P3（设计 R3-2）：发出的漏检记录条数（硬触发工位的帧在队列里被挤掉 / 过期丢掉，一帧一件 = 这一件没检）。尾部追加
+    quint64 nMissed = 0;
 };
 
 // ======================= 20261005 ZJH BV 对位 P1-4A：按请求跑一轮 =======================
@@ -148,6 +151,10 @@ public:
 
     bool start(QString* pErr);                        // 20260903 ZJH 实例化流程失败返回 false；已在跑返回 false
     foundation::StopResult stop(int nTimeoutMs = 3000);
+    // 20261021 ZJH HC13-P2（设计 R2-2）：只喊停、不等——置停止与本轮中止标志、叫醒等上膛的工作线程、停队列（之后的 stop() 才 join）。
+    // 幂等；没在跑什么都不做。装配器停线时先给全部工位喊一遍、再逐个 stop：各工位同时收手，总等待 ≈ 最慢那一帧，
+    // 不再是「前一个停完后一个才收到停止、期间还在排空自己的队列」的总和。同 stop 不得在工作线程上调
+    void requestStop();
     bool isRunning() const;
     // 20261011 ZJH Q2d：正在跑（或刚跑完）的这一轮的件号——帧上有号以帧为准，没有就是软触发挂的号（与 RunRecord::nPartNo 同一个数）。
     // 「触发工位」按它把件号带给目标工位：RunContext 不带件号（ABI 冻结），帧又是几个工位共享的只读对象，算子自己拿不到软触发挂的号
@@ -237,6 +244,20 @@ public:
     QVector<RunOverride> sessionOverrides() const;   // 20261015 ZJH 此刻的会话覆盖（锁内拷贝；中毒返回空）
     // 20261015 ZJH 只给用例：会话覆盖累计应用到节点上几次（每个节点算一次；核「设一次只应用一次」）
     quint64 sessionApplyCountForTest() const { return m_nSessionApplies.load(); }
+
+    // ---- 20261021 ZJH HC13-P3（设计 docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md R3-1 / R3-2）：漏检记录 ----
+    // 硬触发工位（相机触发线来一个信号出一帧，**一帧就是一件**、没有人在等它）：帧在本工位队列里被挤掉（满了丢最旧）或过期丢掉，
+    // 这一件就没检——原来只是队列计数加 1，PLC 那头等不到这一件的结果。打开后：每丢一帧，工作线程在下一轮取帧之前按件序补发一条
+    // **漏检记录**（bMissed、无帧、NG、带被丢那一帧的件号），走全部既有出口（界面判 NG、PLC 结果区 NG、落库一行、主从）。
+    // 只对硬触发、单帧（没有采集序列）的工位生效，别的触发方式传真也当假（软触发 / IO / 同步触发每次都在等帧，丢了有超时记录）。
+    // 20261021 ZJH 评审 B-I4：IO 触发工位也开——它的「丢」不在队列里，而在触发被拒（IO 沿来时上一件还没检完，softTrigger 回假，这一件没拍），
+    // 见 noteTriggerRejected；IO 工位不装队列观察者（帧都是被接下的触发拍的，有人在等）。
+    // 组合根在装配之后按「出结果的工位」打开；缺省关（无头、用例行为不变）。任意时刻可调
+    void setMissedPartRecords(bool bOn);
+    bool missedPartRecords() const { return m_bMissedRecords.load(); }
+    // 20261021 ZJH HC13-P3（评审 B-I4）：IO 触发被拒（装配器的 IO 沿处理里 softTrigger 回假、而工位在跑）——记一条待发的漏检（原因「触发被拒」），
+    // 工作线程下一轮开头发。任意线程可调（IO 插件线程）；没打开 / 不是 IO 触发工位时什么都不做。nPartNo = 这一下挂的件号（不知道 = 0）
+    void noteTriggerRejected(quint64 nPartNo);
 
 private:
     class Worker;
@@ -344,6 +365,24 @@ private:
     bool                                       m_bSessionDirty = false;   // 20261015 ZJH 会话覆盖换过、工位线程还没应用（m_mutex）
     QStringList                                m_lstSessionApplied;   // 20261015 ZJH 流程实例里此刻带着会话覆盖的节点（工作线程独占；start 时线程没起，调用线程写）
     std::atomic<quint64>                       m_nSessionApplies{0};  // 20261015 ZJH 会话覆盖累计应用的节点次数（用例看）
+
+    // ---------------- 20261021 ZJH HC13-P3：漏检记录的内部状态（尾部追加） ----------------
+    // 20261021 ZJH 一帧被丢时记下的身份（帧本身不留：池块当场还回去）
+    struct MissedFrame {
+        quint64            nFrameId = 0;   // 20261021 ZJH 帧号
+        quint64            nPartNo = 0;    // 20261021 ZJH 件号（帧上的；0 = 未知）
+        qint64             nTsUs = 0;      // 20261021 ZJH 帧时刻
+        abi::TriggerSource source = abi::TriggerSource::Hardware;   // 20261021 ZJH 触发源
+        bool               bExpired = false;   // 20261021 ZJH 过期丢的（假 = 满了挤掉的）
+        int                nKind = 1;          // 20261021 ZJH 原因（RunRecord::nMissedKind：1 队列丢、2 触发被拒）
+    };
+    void noteMissed(const abi::FramePtr& pFrame, bool bExpired);   // 20261021 ZJH 推帧线程（相机采集线程）：记一笔
+    void publishMissed();                                           // 20261021 ZJH 工作线程：把记下的逐条发成漏检记录
+    static constexpr int                       kMaxPendingMissed = 256;   // 20261021 ZJH 待发上限（超了只计数：采集侧在洪水里，不让它攒内存）
+    QMutex                                     m_missedMutex;         // 20261021 ZJH 护下面两项（推帧线程写、工作线程取）
+    std::deque<MissedFrame>                    m_deqMissed;           // 20261021 ZJH 待发的漏检
+    quint64                                    m_nMissedOverflow = 0; // 20261021 ZJH 超了上限没记下身份的条数
+    std::atomic<bool>                          m_bMissedRecords{false};   // 20261021 ZJH 漏检记录开没开（已按触发方式过滤）
 };
 
 }

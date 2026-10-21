@@ -1,5 +1,31 @@
 # 开发记录
 
+## [2026-10-22]
+
+### 01:05 - HC13 审计缺口五条加固
+- **修改文件**:
+  - 新增 `src/00工程底座/{AtomicFile,ResponsiveWait}.{h,cpp}`、`src/07适配层/AlarmJournal.{h,cpp}`、`scripts/run_soak.ps1`、
+    `docs/{长跑-HC13.md,验收记录-HC13.md}`、`docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md`、
+    用例 `src/tests/TestHc13{AtomicSave,Lifecycle,Missed,AlarmJournal,Logging,Csv}.cpp`
+  - 修改 `src/00工程底座/{BoundedQueue.h,Logger.h,Logger.cpp,CMakeLists.txt}`、`src/01视觉内核/{Solution,RecipeDoc,StationRunner}.{h,cpp}`、`src/01视觉内核/{RecipeCatalog.cpp,RunRecord.h}`、
+    `src/01视觉内核/运行时/{LineRuntime,LineResults}.{h,cpp}`、`src/01视觉内核/体检/PrecisionCheck.cpp`、`src/03相机/HalconAcqCamera.cpp`、
+    `src/07适配层/{AlarmCenter.h,AlarmCenter.cpp,DiagBundle.cpp,DisplayThrottle.cpp,RecordView.h,SignalBridge.cpp}`、`src/09界面/{CMakeLists.txt,系统页/StorageSettingsDialog.{h,cpp},运行画面/RunWindow.cpp}`、
+    `src/10应用/{CommandLine,HeadlessRunner,SoakVerdict,SolutionAssembler}.{h,cpp}`、`src/10应用/{LineSteps.cpp,main.cpp,存储/PersistService.cpp,存储/RecordExport.cpp}`、
+    `src/12通讯插件/插件/MQTT/{Mqtt.cpp,MqttProtocol.h}`、`src/12通讯插件/插件/存结果/SaveResultsCsv.h`、
+    用例 `src/tests/{CMakeLists.txt,TestMqttCodec.cpp,TestMqttPlugin.cpp,TestSoakVerdict.cpp}`、`resources/i18n/quartz_en.ts`、`scripts/run_bench.ps1`、`.gitignore`、
+    `docs/superpowers/specs/2026-10-20-quartz-q15d-rulings.md`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照公众号文章审计出的五条缺口（用户 10-21 22:09「全部修修完之后我来找工控运行」）：
+  ① 方案 / 配方 / 共用流程原子写 + `.bak`，开机 / 换型 / 无头读坏了退备份并报警；
+  ② 停线 / 装配的慢等待离开界面线程（`ResponsiveWait`：临时线程 + 排除输入的局部循环），各工位先全部喊停再 join、多台相机并行停；
+  ③ 硬触发 / IO 触发工位丢帧按件序补发「漏检」记录（结果区判 NG、带件号），报警去重、不进连续 NG，采集侧丢帧按增量报；
+  ④ soak 判据补 SPSC 丢帧、泄漏改看私有提交，HalconAcqCamera 取图线程装崩溃守卫，工控机 24 h 长跑脚本与说明；
+  ⑤ CSV 防公式注入（三处同口径）、导出后台做、MQTT 断线补发结果（缺省 1000 条）、`--log-level` 与日志按天归档、报警落盘 + 开机恢复 + 确认记审计。
+  两份整分支评审（A 重要 5 / 次要 11；B 严重 1 / 重要 9 / 次要 13）严重与重要全部处理；变异 40 处 39 红（C2b 防御性保留）；
+  闸门：全目标构建 0 警告、全量两遍各 4362 / 4362、i18n 漏包 0 未译 0、节点健康 PASS（8 个节点）、无头冒烟 pass=20、soak 脚本冒烟 PASS
+  （冒烟抓到一处：`run_soak.ps1` 内部 `$root` 与参数 `-Root` 撞名——PowerShell 变量不分大小写，已改名）。界面冒烟要关沙箱起真窗口，留到工控机上做。
+- **关联功能**: 方案存盘 / 生命周期 / 漏检 / 长跑 / 日志与报警
+
 ## [2026-10-21]
 
 ### 22:15 - Q17 交测后三处界面优化

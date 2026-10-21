@@ -3,6 +3,7 @@
 // 已在 U1-a Task 4 改成 RunWindow，见 src/09界面/运行画面/RunWindow.h 类头注释）
 #include "AlarmBridge.h"   // 20260905 ZJH S2-b Task 3：看门狗/相机链路告警投递主线程的桥
 #include "AlarmCenter.h"   // 20260915 ZJH M3-T5：报警台账（相机/看门狗/SPC/连续 NG/良率）
+#include "AlarmJournal.h"  // 20261021 ZJH HC13-P5：报警台账落盘
 #include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
@@ -15,6 +16,7 @@
 #include "PluginCamera.h"  // 20260929 ZJH M9 C4b：设备窗口「发现的相机」借它调插件枚举
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：设备窗口「发现的相机」并入通用 GenICam 枚举
 #include "Audit.h"            // 20260915 ZJH M8-T1：审计上下文（当前用户）
+#include "ResponsiveWait.h"   // 20261021 ZJH HC13-P2：界面模式下停线 / 装配的慢等待离开界面线程
 #include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
 #include "ScopedAuditActor.h" // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
@@ -229,7 +231,8 @@ int main(int argc, char* argv[]) {
         }
         // 20260905 ZJH S2-b Task 5：追加 opt.nSoakMinutes——聚合初始化按 HeadlessOptions 成员声明顺序位置对应，
         // 新字段加在结构体末尾，这里的实参列表也补在末尾，两边顺序必须一起改，见 HeadlessRunner.h 的字段顺序
-        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution, opt.nSoakMinutes}, out);
+        // 20261021 ZJH HC13-P5：末尾补 --log-level（同上：两边顺序一起改）
+        return quartz::app::HeadlessRunner::run({opt.nFrames, opt.dFps, opt.nWidth, opt.nHeight, opt.strRoot, opt.strSolution, opt.nSoakMinutes, opt.strLogLevel}, out);
     }
     // 20260908 ZJH 用户实测：拖编辑器预览分割条留下整排「预览/冻结」重影 + 白块。HalconView 是原生窗口（WA_NativeWindow +
     // WA_PaintOnScreen），Qt 缺省会把原生部件的**兄弟**也全部提升成原生 HWND（标题标签、按钮、乃至画布），分割条一动，
@@ -270,9 +273,14 @@ int main(int argc, char* argv[]) {
     }
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
+    // 20261021 ZJH HC13-P5（设计 R5-4）：日志级别可配（原来写死 Info）——命令行 --log-level 优先、其次环境变量 QUARTZ_LOG_LEVEL、再缺省 Info
+    QString strLogLevelFrom;   // 20261021 ZJH 级别从哪来（进日志）
+    logCfg.minLevel = quartz::app::resolveLogLevel(opt.strLogLevel, qEnvironmentVariable("QUARTZ_LOG_LEVEL"), &strLogLevelFrom);
     // 20260929 ZJH ③ 修复（TRIAL-PA-2）：返回值原来直接丢掉。起不来照旧不拦（产线照样能跑），窗口起来后当面说（见 showFullScreen 之后）
     const bool bLoggerOk = Logger::instance().start(logCfg, &strErr);
     const QString strLoggerErr = bLoggerOk ? QString() : strErr;   // strErr 后面还要复用，先抄下来
+    // 20261021 ZJH HC13-P5：记一行用的是哪一级——按「Info 与所设级别取高」记（评审 B-m10：固定 Warn 级的话调到 error 时这一行被滤掉）
+    QZ_LOG(std::max(logCfg.minLevel, LogLevel::Info), "main", QStringLiteral("日志级别：%1（来自 %2）").arg(QString::fromLatin1(logLevelName(logCfg.minLevel)).trimmed(), strLogLevelFrom));
     if (!bI18nOk) QZ_LOGW("main", strI18nErr);   // 20260929 ZJH P6a：界面译文没装上（程序照常用中文）
     else QZ_LOGI("main", QStringLiteral("界面语言：%1").arg(quartz::ui::i18n::current()));
     {
@@ -343,9 +351,31 @@ int main(int argc, char* argv[]) {
     quartz::ui::SignalBridge bridge;
     quartz::ui::DisplayThrottle throttle;   // 20260903 ZJH 桥 → 节流器 → 窗口；与桥同寿命，声明在装配器之前
     quartz::ui::AlarmBridge alarmBridge;    // 20260905 ZJH S2-b Task 3：告警桥，见上方追加注释
+    // 20261021 ZJH HC13-P5（设计 R5-5）：报警台账落盘（<logs>/alarms/alarms-<日期>.jsonl，留 90 天）。**声明在报警中心之前**：
+    // 报警中心的落盘出口捕获它的引用，逆序析构时报警中心先死
+    const QString strAlarmsDir = quartz::foundation::Paths::logs() + QStringLiteral("/alarms");   // 20261021 ZJH 报警台账文件目录（评审 B-m9：只写一处）
+    quartz::ui::AlarmJournal alarmJournal(strAlarmsDir);
     // 20260915 ZJH M3-T5：报警中心。声明在 window 之前（window 持它的指针，逆序析构时 window 先死）；
     // 来源全是主线程信号（桥已投递），本身不加锁
     quartz::ui::AlarmCenter alarmCenter;
+    {
+        QString strJournalErr;   // 20261021 ZJH 落盘起不来的原因
+        constexpr int kRestoreDays = 2;   // 20261021 ZJH 开机回读最近几天的台账文件（恢复的会重写进今天的文件，所以一直没人确认的不会过几天就消失）
+        if (alarmJournal.start(&strJournalErr)) {
+            // 20261021 ZJH 上一次运行留下的未确认报警恢复进台账：夜里报的、没人确认就关了程序的，早班一开机还看得到
+            const QVector<quartz::ui::AlarmRecord> vecUnacked = quartz::ui::AlarmJournal::loadUnacked(strAlarmsDir, kRestoreDays, QDateTime::currentMSecsSinceEpoch());
+            const int nRestored = alarmCenter.restore(vecUnacked);
+            // 20261021 ZJH 评审 A-N7 / B-m1：恢复的往今天的文件里重写一行「新增」（同一身份号）——否则只回读两天，连着几天重启后一直没人确认的会静默消失
+            for (const quartz::ui::AlarmRecord& rec : vecUnacked) alarmJournal.record(QStringLiteral("raise"), rec);
+            if (nRestored > 0) QZ_LOGI("main", QStringLiteral("报警台账：恢复上次运行未确认的报警 %1 条").arg(nRestored));
+        } else {
+            QZ_LOGW("main", QStringLiteral("报警台账不落盘（只在内存里）：%1").arg(strJournalErr));   // 20261021 ZJH 报警照常，只是重启就没了
+        }
+        // 20261021 ZJH 评审 B-m1：确认事件带上确认人（审计上下文里的当前用户）——台账文件里就看得到「谁确认的」
+        alarmCenter.setJournal([&alarmJournal](const QString& strEvent, const quartz::ui::AlarmRecord& rec) {
+            alarmJournal.record(strEvent, rec, strEvent == QStringLiteral("ack") ? quartz::foundation::Audit::user() : QString());
+        });
+    }
     // 20260929 ZJH 规范审查 P0-5：应用类接住的事件处理异常进报警中心（同源同文去重，不会刷屏）。
     // 捕获 QPointer 而不是引用：alarmCenter 声明在 app 之后、**先于** app 析构，窗口析构期间仍有事件同步走 notify，
     // 那时报警中心已经没了——QPointer 自动置空，这条出口就只记日志
@@ -464,8 +494,20 @@ int main(int argc, char* argv[]) {
         // 端到端一跑就现形了。配方文件既然是一等公民，双击启动/命令行指定/换型三条路
         // 必须用**同一个**装载器，不能各走各的
         QStringList lstWarn;
+        QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：方案 / 流程读坏了、退了备份的说明（报警 + 审计）
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
-        if (!quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn)) {
+        const bool bBootLoaded = quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn, &lstRecovered);
+        // 20261021 ZJH 退了备份：产线照常开机（备份是上一次存成功的那一版），但现场必须知道——报警台账（警告）+ 审计
+        for (const QString& strRec : lstRecovered) {
+            quartz::foundation::Audit::record(QStringLiteral("方案从备份载入"), strSolutionPath, strRec);   // 20261021 ZJH 审计：哪份、为什么
+        }
+        // 20261021 ZJH 评审 B-m2：报警排到事件循环起来之后再报——此刻窗口还没建、底栏没接上「新增报警」信号，当场报只进台账、底栏不提示
+        if (!lstRecovered.isEmpty()) {
+            QTimer::singleShot(0, &alarmCenter, [&alarmCenter, lstRecovered] {
+                for (const QString& strRec : lstRecovered) alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "方案文件"), strRec);   // 20261021 ZJH 来源「方案文件」
+            });
+        }
+        if (!bBootLoaded) {
             strBootProblem = QCoreApplication::translate("quartz::app::main", "开机配方「%1」装不上：%2").arg(QFileInfo(strSolutionPath).fileName(), strErr);   // 20261015 ZJH 报给运行时与提示框的原因
             QZ_LOGE("main", QStringLiteral("开机配方装不上，退回空方案、产线进出错态（不退出）：%1").arg(strErr));   // 20261015 ZJH 留痕
             // 20261015 ZJH Q13b 评审 A-M8：先看一眼候选文件里的 link 段——退回的空方案没有它，从机会被当成单机（给出换型入口、收 PLC 准备配方）
@@ -685,6 +727,22 @@ int main(int argc, char* argv[]) {
     // 20260915 ZJH M3-T5：报警中心的四路来源 + 交给窗口（面板订阅、底栏提示）。记录流接**桥**（与 SPC 同一条理由：
     // 节流器会漏件，连续 NG 计数漏一件就错）；SPC 违规的 SpcKey 在这里拆成三段字符串，适配层不反向依赖 09界面/统计
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &alarmCenter, &quartz::ui::AlarmCenter::onRecord);
+    // 20261021 ZJH HC13-P3（设计 R3-3）：相机采集侧丢帧（池借不到 / 采集队列满）帧根本没建出来，工位看不见、出不了漏检记录——
+    // 每秒看一次各相机这两项的累计数，有增量就报。重装之后计数从 0 起（比上一次小）：只换基准、不报
+    static QHash<QString, quint64> s_mapCamLost;   // 20261021 ZJH 相机名 → 上一次看到的「池借不到 + 采集队列满」累计数（只在界面线程读写）
+    QTimer cameraLossTimer;                         // 20261021 ZJH 每秒一次（比 assembler、alarmCenter 晚声明：先析构）
+    QObject::connect(&cameraLossTimer, &QTimer::timeout, [&assembler, &alarmCenter] {
+        const quartz::vision::RuntimeStats rs = assembler.collectStats();   // 20261021 ZJH 生命周期动作中回快照（增量为 0，不误报）
+        QHash<QString, quint64> mapNow;                                     // 20261021 ZJH 这一次的
+        for (const quartz::vision::CameraStats& cs : rs.cameras) {
+            const quint64 nLost = cs.nPoolStarved + cs.nSpscDropped;        // 20261021 ZJH 采集侧丢的
+            mapNow.insert(cs.strName, nLost);
+            const auto it = s_mapCamLost.constFind(cs.strName);            // 20261021 ZJH 上一次
+            if (it != s_mapCamLost.constEnd() && nLost > it.value()) alarmCenter.onCameraLoss(cs.strName, nLost - it.value());   // 20261021 ZJH 有增量才报
+        }
+        s_mapCamLost = mapNow;   // 20261021 ZJH 换基准（新相机 / 重装后归零的都从这一次起算）
+    });
+    cameraLossTimer.start(1000);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::cameraLinkChanged, &alarmCenter, &quartz::ui::AlarmCenter::onCameraLink);
     QObject::connect(&alarmBridge, &quartz::ui::AlarmBridge::watchdogAlarm, &alarmCenter, &quartz::ui::AlarmCenter::onWatchdog);
     QObject::connect(window.spcStore(), &quartz::ui::SpcStore::violation, &alarmCenter,
@@ -2417,13 +2475,19 @@ int main(int argc, char* argv[]) {
     // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：
     // `.recipe.json` 先读配方再按 flow 名读流程然后合成，老的整份 `.json` 原路不动。
     // registry 在这里是长命对象（main 的栈上，比 recipeMgr 活得久），捕引用安全
-    recipeMgr.setLoader([&registry](const QString& strPath, quartz::vision::Solution* pOut, QString* pErr) {
+    recipeMgr.setLoader([&registry, &alarmCenter](const QString& strPath, quartz::vision::Solution* pOut, QString* pErr) {
         QStringList lstWarn;
+        QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：换型读的配方 / 流程坏了、退了备份的说明
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
-        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn);
+        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn, &lstRecovered);
         // 20260922 ZJH 告警不拦装载（流程加了节点、配方里有已删节点，都不该让换型失败），
         // 但**必须留痕**：不然用户看到的是"换成功了"，而某个节点其实跑的是缺省参数
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
+        // 20261021 ZJH 退了备份：换型照常（备份是上一次存成功的那一版），报警台账（警告）+ 审计
+        for (const QString& strRec : lstRecovered) {
+            alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "方案文件"), strRec);   // 20261021 ZJH 来源「方案文件」
+            quartz::foundation::Audit::record(QStringLiteral("方案从备份载入"), strPath, strRec);   // 20261021 ZJH 审计：哪份、为什么
+        }
         return bOk;
     });
     // 20260925 ZJH A1：换型前「脏则存」。目标路径与 RunWindow::closeEvent **逐字同一口径**
@@ -2762,7 +2826,12 @@ int main(int argc, char* argv[]) {
     QTimer aggregateTimer;
     QObject::connect(&aggregateTimer, &QTimer::timeout, [&linkAsm] { linkAsm.tick(quartz::foundation::nowUs()); });  // 20261019 ZJH 每拍推进主从（汇总超时、欠推、对账）
     aggregateTimer.start(100);  // 20261019 ZJH 100 ms 一拍，无条件
+    // 20261021 ZJH HC13-P2（设计 R2-4）：事件循环跑起来之后，停线 / 装配里的慢等待（工位收尾、相机监视器收尾、开真相机）放临时线程、
+    // 界面线程在排除用户输入的局部循环里等——窗口不「未响应」、顶栏的「停止中」画得出来、PLC 排进来的命令按「忙」回。
+    // 开机那一次装配在 exec 之前，照旧同步（窗口那时还不接输入）；exec 返回后关掉，退出收尾照旧同步
+    quartz::foundation::ResponsiveWait::setEnabled(true);
     const int nExit = app.exec();
+    quartz::foundation::ResponsiveWait::setEnabled(false);   // 20261021 ZJH 退出收尾（stopAll、停出口）照旧同步
     lineRt.shutdown();   // 20261015 ZJH Q13a：产线运行时收尾（在等的优雅停止当场收、接管交还、之后的命令一律拒）
     // 20261020 ZJH Q15a：通讯插件全部停（各发 Shutdown 再 stop、插件线程 join）——在运行时收尾之后（在等的动作已经回了 ActionDone），
     // 在 IO 控制线与控制块之前（插件停得快，不让外部系统比 PLC 晚知道视觉走了；用例 source rule Q15a 守着这个顺序）
@@ -2784,6 +2853,7 @@ int main(int argc, char* argv[]) {
     linkAsm.stop();           // 20260914 ZJH HC7：链路线程先停，再停工位与相机
     assembler.stopAll();      // 20260903 ZJH 先停工位与相机，再停底座
     persist.stop();           // 20260927 ZJH ① 工位停了再停出口：写图排空 → 清盘 → 写库提交，然后才关日志（修订 v2 R15）
+    alarmJournal.stop();      // 20261021 ZJH HC13-P5：报警台账排空写完（最多 3 s），赶在关日志之前
     // 20260905 ZJH S2-b Task 3：清空看门狗回调，抢在 shutdownFoundation()（内部才真正调 Watchdog::instance().stop()
     // 去 join 巡检线程，见 Foundation.cpp「先停看门狗，再停日志」那句注释）之前显式做一次。stopAll() 与
     // shutdownFoundation() 之间巡检线程理论上仍在跑，不清掉的话，回调仍然裸引用着 alarmBridge——虽然眼下这两行

@@ -5,6 +5,8 @@
 #include "CommAbi.h"
 #include "CommPluginKit.h"
 
+#include <cstddef>
+#include <deque>      // 20261021 ZJH HC13-P5：断线补发缓冲
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,7 +38,52 @@ struct Settings {
     int         nQosErrors = 2;          // 20261020 ZJH 错误的 QoS
     int         nQosRecipes = 2;         // 20261020 ZJH 配方的 QoS
     int         nQosResults = 0;         // 20261020 ZJH 结果的 QoS
+    // 20261021 ZJH HC13-P5（设计 docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md R5-3）：断线期间最多攒几条结果、连上后补发（0 = 不补，照 MERLIC）。
+    // 只补 result 整条（content/{i}/value 是「当前值」主题，补了只是闪一遍旧值）；错误不补（那是当时的状态）。取舍 D-o 的后续：MES 靠 MQTT 收结果时断网就是丢件
+    int         nOfflineResults = 1000;
 };
+
+// 20261021 ZJH HC13-P5：断线补发结果的有界缓冲（纯逻辑，用例可测）。满了丢最旧并计数（这一段断线只警告一次由调用方管）。
+// 评审 A-I5 / B-I8：另有字节上限（载荷大的结果按条数攒会吃掉几百 MB 宿主内存）；断线时在途 / 排队的那批比缓冲里的更早，按原先后插到最前
+struct OfflineResults {
+    static constexpr std::size_t kMaxBytes = 64u * 1024u * 1024u;   // 20261021 ZJH 字节上限 64 MiB（主题 + 载荷）
+    std::size_t nCap = 0;                                       // 20261021 ZJH 最多几条（0 = 不攒）
+    std::deque<std::pair<std::string, std::string>> deq;        // 20261021 ZJH (主题, 载荷)，按先后
+    std::size_t nBytes = 0;                                     // 20261021 ZJH 此刻攒着的字节数
+    unsigned long long nDropped = 0;                            // 20261021 ZJH 这一段断线里因满了丢掉的
+    // 20261021 ZJH 攒一条（最新的，排到最后）；不攒（上限 0）返回假。满了（条数或字节）丢最旧——最新的结果更要紧
+    bool push(const std::string& strTopic, const std::string& strPayload) {
+        if (nCap == 0) return false;
+        const std::size_t nLen = strTopic.size() + strPayload.size();   // 20261021 ZJH 这一条的字节
+        while (!deq.empty() && (deq.size() >= nCap || nBytes + nLen > kMaxBytes)) { nBytes -= deq.front().first.size() + deq.front().second.size(); deq.pop_front(); ++nDropped; }
+        deq.emplace_back(strTopic, strPayload);
+        nBytes += nLen;
+        return true;
+    }
+    // 20261021 ZJH 插一条到最前（比缓冲里的都早：断线那一刻还在途 / 排队的）。满了的话它就是最旧的那一条：不收、计数
+    bool pushFront(const std::string& strTopic, const std::string& strPayload) {
+        if (nCap == 0) return false;
+        const std::size_t nLen = strTopic.size() + strPayload.size();
+        if (deq.size() >= nCap || nBytes + nLen > kMaxBytes) { ++nDropped; return true; }   // 20261021 ZJH 收下了（按「满了丢最旧」丢的正是它）
+        deq.emplace_front(strTopic, strPayload);
+        nBytes += nLen;
+        return true;
+    }
+    // 20261021 ZJH 取最前一条（补发）
+    std::pair<std::string, std::string> popFront() {
+        std::pair<std::string, std::string> pr = std::move(deq.front());
+        deq.pop_front();
+        nBytes -= pr.first.size() + pr.second.size();
+        return pr;
+    }
+    void clear() { deq.clear(); nBytes = 0; nDropped = 0; }
+};
+
+// 20261021 ZJH HC13-P5：这是不是一条结果整条的主题（…/recipes/<号>/result）——断线时在途 / 排队的消息里只有它们进补发缓冲
+inline bool isResultTopic(std::string_view strTopic) {
+    constexpr std::string_view kTail = "/result";
+    return strTopic.size() > kTail.size() && strTopic.substr(strTopic.size() - kTail.size()) == kTail;
+}
 
 // 20261020 ZJH QoS 参数（枚举值是数 0 / 1 / 2）钳到 0–2
 inline int qosOf(const kit::InstanceConfig& cfg, std::string_view key, int nDef) {
@@ -66,6 +113,8 @@ inline Settings settingsOf(const kit::InstanceConfig& cfg, const std::string& st
     s.nQosErrors = qosOf(cfg, "qosErrors", 2);
     s.nQosRecipes = qosOf(cfg, "qosRecipes", 2);
     s.nQosResults = qosOf(cfg, "qosResults", 0);
+    const long long nOffline = cfg.paramInt("offlineResults", 1000);   // 20261021 ZJH HC13-P5：断线补发条数
+    s.nOfflineResults = nOffline < 0 ? 0 : (nOffline > 100000 ? 100000 : static_cast<int>(nOffline));   // 20261021 ZJH 钳到 [0, 100000]
     return s;
 }
 
@@ -85,6 +134,7 @@ inline const char* paramSpecsJson() {
            R"({"key":"publishErrors","title":"发布错误","category":"主题与消息","type":"bool","default":true},)"
            R"({"key":"publishRecipes","title":"发布配方数据","category":"主题与消息","type":"bool","default":true},)"
            R"({"key":"publishResults","title":"发布结果","category":"主题与消息","type":"bool","default":true},)"
+           R"({"key":"offlineResults","title":"断线补发结果","category":"主题与消息","type":"int","default":1000,"min":0,"max":100000,"suffix":"条","hint":"和 broker 断开期间的结果先攒着、连上后按先后补发（只补 result 整条）；0 = 不补"},)"
            R"({"key":"qosStatus","title":"状态的 QoS","category":"QoS","type":"enum","default":1,"items":[{"value":0},{"value":1},{"value":2}]},)"
            R"({"key":"qosErrors","title":"错误的 QoS","category":"QoS","type":"enum","default":2,"items":[{"value":0},{"value":1},{"value":2}]},)"
            R"({"key":"qosRecipes","title":"配方的 QoS","category":"QoS","type":"enum","default":2,"items":[{"value":0},{"value":1},{"value":2}]},)"
@@ -150,7 +200,7 @@ inline std::string validateJson(const kit::InstanceConfig& cfg) {
     // 20261020 ZJH 发布开关关着：对应的 QoS 不起作用（照 MERLIC：只在开着时适用；评审 B-M3）
     if (!s.bPublishErrors) strDisabled += std::string(strDisabled.empty() ? "" : ",") + R"("qosErrors")";
     if (!s.bPublishRecipes) strDisabled += std::string(strDisabled.empty() ? "" : ",") + R"("qosRecipes")";
-    if (!s.bPublishResults) strDisabled += std::string(strDisabled.empty() ? "" : ",") + R"("qosResults")";
+    if (!s.bPublishResults) strDisabled += std::string(strDisabled.empty() ? "" : ",") + R"("qosResults","offlineResults")";   // 20261021 ZJH HC13-P5：补发条数同样只在发结果时适用
     return kit::JsonObjectWriter().raw("messages", "[" + strMsgs + "]").raw("fields", fields.text()).raw("disabled", "[" + strDisabled + "]").text();
 }
 

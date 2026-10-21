@@ -2096,7 +2096,7 @@ void RunWindow::feedBound(const QString& strStation, const RecordView& v, const 
             if (!pTile->isVisibleTo(m_pPanelHost)) continue;   // 20261019 ZJH 评审 A-M12：别的视图里藏着的不白喂（HALCON 渲染不便宜）；换回来上屏时 applyPanels 补喂最近一件
             pTile->view()->showRecord(v);
             pTile->setVerdict(tileVerdict(v));
-            pTile->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
+            pTile->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3（评审 B-I3）：无帧记录（漏检 / 超时）用记录自带的件号
         }
     }
 }
@@ -3956,7 +3956,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
 
     // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 的既有约定
     // "nPartNo==0 表示未知"处理，VerdictBlock 会把 0 渲染成「件号 —」，不是显示一个会被误读成"第 0 件"的数字
-    const quint64 nPartNo = latest.pFrame ? latest.pFrame->nPartNo : 0;
+    const quint64 nPartNo = latest.pFrame ? latest.pFrame->nPartNo : latest.nPartNo;   // 20261021 ZJH HC13-P3（评审 B-I3）：无帧记录用记录自带的件号（原来写「—」）
     // 20260907 ZJH 判定块：bHasFrame 为假（超时，没有帧也没有判定）一律 Ng，不看 latest.bOk 里可能残留的值——
     // 控制端裁定：宁可保守报"不合格"，也不信任一条本就没跑完的记录里的判定字段
     // 20260907 ZJH T5 终审 m3（D10）：耗时改用端到端时延 nLatencyUs（=完成时刻-取帧时刻，SignalBridge.cpp 填），
@@ -4137,7 +4137,7 @@ bool RunWindow::replayStationFromCache(const QString& strStation) {
     if (it->pDisplay && nodesKnown(strStation, it->pDisplay.get())) {
         m_pRail->setNodes(strStation, it->pDisplay->nodes);
     }
-    const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : 0;
+    const quint64 nPartNo = it->pFrame ? it->pFrame->nPartNo : it->nPartNo;   // 20261021 ZJH HC13-P3：同上
     // 20260907 ZJH T5 终审 m3（D10）：判定块耗时同 onFlushed，改用端到端时延 nLatencyUs
     m_pVerdict->setVerdict(it->bHasFrame ? (it->bOk ? VerdictBlock::Verdict::Ok : VerdictBlock::Verdict::Ng)
                                           : VerdictBlock::Verdict::Ng,
@@ -4410,7 +4410,7 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bT
     if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {
         pPop->tile()->view()->showRecord(v);
         pPop->tile()->setVerdict(tileVerdict(v));
-        pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : 0);
+        pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：同上
     }
     // 20260907 ZJH U1-c Task 3：图像 + 迷你判定块 + 件号三件一起摊到这个工位那一格上。为什么绑在一起：
     // 格子顶部条的判定块与件号讲的就是"格里这张图判成什么、是第几件"，图冻住了它们还在跳，就是 HalconView
@@ -4428,7 +4428,7 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bT
     m_pGrid->setVerdict(strStation, tileVerdict(v));
     // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 既有约定
     // "nPartNo==0 表示未知"，StationTile::setPartNo 会渲染成「—」，同右栏大判定块那处的处理
-    m_pGrid->setPartNo(strStation, v.pFrame ? v.pFrame->nPartNo : 0);
+    m_pGrid->setPartNo(strStation, v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：同上
 }
 
 void RunWindow::setTileNodeFilter(const QString& strStation, const QString& strNode) {

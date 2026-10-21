@@ -159,6 +159,11 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
                 pAlarm->postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
             });
     }
+    // 20261021 ZJH HC13-P3（设计 R3-1 / R3-2）：出结果的工位打开漏检记录（运行器自己只认硬触发单帧工位：一帧一件、丢了就是这一件没检）。
+    // 装配工位 / 拍照位置 / 记录 / 对位位置工位不在出结果工位里（它们由引擎按请求驱动，丢帧由请求超时兜）
+    for (const QString& strJob : lineJobStations(deps)) {
+        if (vision::StationRunner* pJob = assembler.runner(strJob)) pJob->setMissedPartRecords(true);
+    }
     // 20261018 ZJH Q13f-T3（设计 R1）：从机链路随装配起（不随运行 / 停止）——停着的从机主机也连得上、推得下流程、发得下启动；
     // 工位门关着（起线才开）。主机 / 单机什么都不做。排在全部接线之后：链路一起来主机就可能推流程、发命令
     if (bLinkActive && !deps.pLink->startEndpoint(&strStepErr)) {

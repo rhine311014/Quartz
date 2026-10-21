@@ -147,6 +147,8 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     # 20260915 ZJH M3-T5：报警台账 + 两条按记录流算的规则（连续 NG / 良率），QObject，见 TestAlarmCenter.cpp
     ${QZ_ADAPTER_DIR}/AlarmCenter.cpp
+    # 20261021 ZJH HC13-P5：报警台账落盘（按天的 JSON 行文件、开机恢复未确认的），只依赖 QtCore，见 TestHc13AlarmJournal.cpp
+    ${QZ_ADAPTER_DIR}/AlarmJournal.cpp
     # 20260916 ZJH M8-T5（O-15）：诊断包的纯逻辑（挑文件 / 环境文本 / 落盘），见 TestDiagBundle.cpp
     ${QZ_ADAPTER_DIR}/DiagBundle.h
     ${QZ_ADAPTER_DIR}/DiagBundle.cpp

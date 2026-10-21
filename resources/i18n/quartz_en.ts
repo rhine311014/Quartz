@@ -13488,6 +13488,10 @@
             <translation>Recipe folder does not exist: %1</translation>
         </message>
         <message>
+            <source>%1（按备份列出，换型时从备份载入）</source>
+            <translation>%1 (listed from its backup; loaded from the backup on changeover)</translation>
+        </message>
+        <message>
             <source>%1 不是能用的配方：没写它用哪条流程（flow）</source>
             <translation>%1 is not a usable recipe: it does not say which flow it uses (flow)</translation>
         </message>
@@ -13575,14 +13579,6 @@
             <translation>The top level of the recipe file is not an object: %1</translation>
         </message>
         <message>
-            <source>写不了配方文件：%1（%2）</source>
-            <translation>Cannot write recipe file: %1 (%2)</translation>
-        </message>
-        <message>
-            <source>配方保存失败：%1（%2）</source>
-            <translation>Failed to save recipe: %1 (%2)</translation>
-        </message>
-        <message>
             <source>composeSolution: 输出指针为空</source>
             <translation>composeSolution: the output pointer is null</translation>
         </message>
@@ -13597,6 +13593,14 @@
         <message>
             <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
             <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
+        </message>
+        <message>
+            <source>流程文件「%1」读不了（%2），已从备份载入</source>
+            <translation>Flow file "%1" could not be read (%2); loaded from its backup</translation>
+        </message>
+        <message>
+            <source>方案文件「%1」读不了（%2），已从备份载入</source>
+            <translation>Solution file "%1" could not be read (%2); loaded from its backup</translation>
         </message>
         <message>
             <source>当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改</source>
@@ -14069,18 +14073,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>方案 JSON 无效：%1 @%2</source>
             <translation>Invalid recipe JSON: %1 @%2</translation>
-        </message>
-        <message>
-            <source>写不了方案文件：%1（%2）</source>
-            <translation>Cannot write recipe file: %1 (%2)</translation>
-        </message>
-        <message>
-            <source>方案文件写入不完整：%1</source>
-            <translation>The recipe file was only partly written: %1</translation>
-        </message>
-        <message>
-            <source>方案文件落盘失败：%1（%2）</source>
-            <translation>Failed to write the recipe file to disk: %1 (%2)</translation>
         </message>
         <message>
             <source>工位不存在：%1</source>
@@ -16528,6 +16520,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Camera %1 does not exist</translation>
         </message>
         <message>
+            <source>装配器正在停线或装配，稍后再试</source>
+            <translation>The assembler is stopping or assembling the line; try again shortly</translation>
+        </message>
+        <message>
             <source>方案 comm 段有误：%1</source>
             <translation>The recipe's comm section is wrong: %1</translation>
         </message>
@@ -17033,6 +17029,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
         </message>
         <message>
+            <source>方案文件</source>
+            <translation>Solution file</translation>
+        </message>
+        <message>
             <source>开机配方「%1」装不上：%2</source>
             <translation>Startup recipe "%1" could not be loaded: %2</translation>
         </message>
@@ -17222,6 +17222,14 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Station %1</translation>
         </message>
         <message>
+            <source>漏检：触发来时上一件还没检完，这一件没拍（已按 NG 出）</source>
+            <translation>Missed part: the trigger arrived while the previous part was still being inspected, so this part was not captured (reported as NG)</translation>
+        </message>
+        <message>
+            <source>漏检：帧在队列里被丢弃，这一件没检（已按 NG 出）</source>
+            <translation>Missed part: the frame was dropped from the queue, this part was not inspected (reported as NG)</translation>
+        </message>
+        <message>
             <source>连续 NG %1 件</source>
             <translation>%1 NG parts in a row</translation>
         </message>
@@ -17242,6 +17250,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Link down: %1 (reconnect attempt %2)</translation>
         </message>
         <message>
+            <source>采集侧丢帧（池借不到 / 采集队列满）</source>
+            <translation>Frames lost at acquisition (pool exhausted / acquisition queue full)</translation>
+        </message>
+        <message>
             <source>看门狗 %1</source>
             <translation>Watchdog %1</translation>
         </message>
@@ -17252,6 +17264,13 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>触发规则 %1</source>
             <translation>Rule %1 triggered</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlarmJournal</name>
+        <message>
+            <source>报警台账目录建不了：%1</source>
+            <translation>Cannot create the alarm journal folder: %1</translation>
         </message>
     </context>
     <context>
@@ -32245,6 +32264,18 @@ Halt now?</translation>
             <translation>Export Inspection Records</translation>
         </message>
         <message>
+            <source>正在导出，导完再关</source>
+            <translation>Exporting; close after it finishes</translation>
+        </message>
+        <message>
+            <source>正在导出…</source>
+            <translation>Exporting…</translation>
+        </message>
+        <message>
+            <source>导出时出了异常</source>
+            <translation>An exception occurred during export</translation>
+        </message>
+        <message>
             <source>已导出 %1 行：%2</source>
             <translation>Exported %1 rows: %2</translation>
         </message>
@@ -37162,6 +37193,10 @@ Click → back to Live</translation>
         <message>
             <source>停止中：等这一单做完</source>
             <translation>Stopping: waiting for the single job to finish</translation>
+        </message>
+        <message>
+            <source>等设备收尾</source>
+            <translation>Waiting for devices to finish</translation>
         </message>
         <message>
             <source>产线由 %1 控制：接管后才能在本机操作</source>

@@ -483,7 +483,8 @@ TEST_CASE("Q15d review mqtt plugin: values go to content/{i}/value; QoS 1 result
     it.nSlot = 0;
     rig.hub.setLayout({it});
     FakeBroker broker;
-    rig.add(1, kCommAccessBoth, broker.port(), QJsonObject{{QStringLiteral("qosResults"), 1}, {QStringLiteral("publishErrors"), false}});
+    // 20261021 ZJH HC13-P5：断线补发结果缺省开（1000 条）；这一条钉的是 MERLIC 原样的「不补发」，所以显式关掉（offlineResults = 0）
+    rig.add(1, kCommAccessBoth, broker.port(), QJsonObject{{QStringLiteral("qosResults"), 1}, {QStringLiteral("publishErrors"), false}, {QStringLiteral("offlineResults"), 0}});
     REQUIRE(broker.waitConnected());
     REQUIRE(broker.waitValue("quartz/state", "\"Ready\""));
     broker.send(mq::encodePublish("quartz/action", R"({"actionType":"StartContinuous"})", 1, false, false, 5));
@@ -571,4 +572,27 @@ TEST_CASE("Q15d review mqtt plugin: keep-alive pings while results stream out an
     REQUIRE(pumpUntil([&] { broker.poll(); return rig.log(1).contains(QStringLiteral("保活超时")); }, 6000));
     broker.bAnswerPings = true;
     REQUIRE(pumpUntil([&] { broker.poll(); return broker.nConnects >= 2; }, 5000));
+}
+
+// 20261021 ZJH HC13-P5（设计 docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md R5-3）：断线补发结果——
+// broker 断开期间的结果整条先攒着（有上限、满了丢最旧），重连后按先后补发；补发上限之外丢掉的有一句提示
+TEST_CASE("HC13-mqtt-offline-results: results produced while the broker is gone are buffered and replayed after the reconnect") {
+    MqRig rig;
+    FakeBroker broker;
+    rig.add(1, kCommAccessBoth, broker.port(), QJsonObject{{QStringLiteral("offlineResults"), 3}});   // 20261021 ZJH 上限 3：多出来的丢最旧
+    REQUIRE(broker.waitConnected());
+    REQUIRE(broker.waitValue("quartz/state", "\"Ready\""));
+    broker.send(mq::encodePublish("quartz/action", R"({"actionType":"StartContinuous"})", 0, false, false, 0));
+    REQUIRE(broker.waitValue("quartz/state", "\"ContinuousExecution\""));
+    rig.feed(true);                                                   // 20261021 ZJH 连着时的一条：照常发
+    REQUIRE(pumpUntil([&] { broker.poll(); return broker.count("quartz/recipes/0/result") == 1; }, 5000));
+    broker.pSock->abort();                                            // 20261021 ZJH 断开
+    REQUIRE(pumpUntil([&] { broker.poll(); return rig.log(1).contains(QStringLiteral("和 broker 断开")); }, 5000));
+    for (int k = 0; k < 5; ++k) rig.feed(k % 2 == 0);                 // 20261021 ZJH 断开期间来了 5 条结果（重连要等 0.5 s）
+    REQUIRE(pumpUntil([&] { broker.poll(); return rig.log(1).contains(QStringLiteral("结果先攒着")); }, 5000));
+    REQUIRE(pumpUntil([&] { broker.poll(); return broker.nConnects >= 2 && broker.count("quartz/recipes/0/result") >= 4; }, 8000));
+    broker.pumpFor(300);
+    CHECK(broker.count("quartz/recipes/0/result") == 4);              // 20261021 ZJH 1 条连着时的 + 补发 3 条（上限）
+    CHECK(rig.log(1).contains(QStringLiteral("补发断线期间的结果 3 条")));
+    CHECK(rig.log(1).contains(QStringLiteral("没能留住")));             // 20261021 ZJH 最旧的 2 条超了上限
 }

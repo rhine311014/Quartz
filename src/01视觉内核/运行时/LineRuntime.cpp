@@ -4,6 +4,7 @@
 #include "Audit.h"           // 20261015 ZJH 缺省审计出口
 #include "Logger.h"          // 20261015 ZJH QZ_LOGx
 #include "RecipeManager.h"   // 20261015 ZJH 换型接入
+#include "ResponsiveWait.h"  // 20261021 ZJH HC13-P2：界面线程在局部循环里等装配器时也算忙
 
 #include <QCoreApplication>   // 20261019 ZJH Q13f 评审 A-M5：受控来源的界面说法（translate）
 #include <QMutex>     // 20261015 ZJH Q13d：交接箱的锁
@@ -153,14 +154,17 @@ bool LineRuntime::running() const {
 bool LineRuntime::busy() const {
     // 20261015 ZJH 同步动作在做、优雅停止在等、换型在进行，都算忙
     // 20261015 ZJH Q13d：停止在等这一单做完也算忙（单次运行本身不算：停止 / 中止要收得进来）
-    return !m_strBusyWhat.isEmpty() || m_bGraceful || m_bSwitching || m_bSingleStopping;
+    // 20261021 ZJH HC13-P2（设计 R2-5）：界面线程正在局部循环里等装配器收尾 / 开相机（ResponsiveWait）也算忙——不在 BusyScope 里的那几条路
+    //（单次运行收尾、从机收推送补装）进去的等待，局部循环里排进来的命令照样挡住，不让 startAll / build 重入一个正在停的装配器
+    return !m_strBusyWhat.isEmpty() || m_bGraceful || m_bSwitching || m_bSingleStopping || foundation::ResponsiveWait::active();
 }
 
 // 20261015 ZJH Q13d：忙时这条命令该不该被挡（停止在等单次运行时，中止 / 停机 / 复位放行）
 bool LineRuntime::busyBlocks(LineCommand eCmd) const {
     if (!busy()) return false;   // 20261015 ZJH 不忙：不挡
     // 20261015 ZJH 唯一的忙是停止在等单次运行做完（没有同步动作、优雅停止、换型）
-    const bool bOnlySingleStop = m_bSingleStopping && m_strBusyWhat.isEmpty() && !m_bGraceful && !m_bSwitching;
+    // 20261021 ZJH HC13-P2（评审 A-N9）：局部循环里等装配器时不算「只是停止在等单次」——那时中止 / 停机 / 复位进来同样要挡
+    const bool bOnlySingleStop = m_bSingleStopping && m_strBusyWhat.isEmpty() && !m_bGraceful && !m_bSwitching && !foundation::ResponsiveWait::active();
     // 20261015 ZJH 这几条要能抢在停止前面：中止立即收尾；停机 / 复位先中止这一单（挂着的停止一并回成功）
     if (bOnlySingleStop && (eCmd == LineCommand::Abort || eCmd == LineCommand::Halt || eCmd == LineCommand::Reset)) return false;
     return true;   // 20261015 ZJH 其余照挡
@@ -171,6 +175,7 @@ QString LineRuntime::busyWhat() const {
     if (m_bGraceful) return tr("停止中：等动作做完");                    // 20261015 ZJH 优雅停止在等
     if (m_bSwitching) return tr("换型中：%1").arg(m_strSwitchWhat);      // 20261015 ZJH 换型
     if (m_bSingleStopping) return tr("停止中：等这一单做完");            // 20261015 ZJH Q13d：停止在等单次运行做完
+    if (foundation::ResponsiveWait::active()) return tr("等设备收尾");   // 20261021 ZJH HC13-P2：局部循环里等装配器
     return QString();                                                    // 20261015 ZJH 不忙
 }
 
@@ -179,6 +184,7 @@ QString LineRuntime::busyLabel() const {
     if (m_bGraceful) return tr("停止中");                   // 20261015 ZJH 优雅停止在等
     if (m_bSwitching) return tr("换型中");                  // 20261015 ZJH 换型
     if (m_bSingleStopping) return tr("停止中");             // 20261015 ZJH Q13d：停止在等单次运行做完
+    if (foundation::ResponsiveWait::active()) return tr("等设备收尾");   // 20261021 ZJH HC13-P2：局部循环里等装配器
     return QString();                                       // 20261015 ZJH 不忙
 }
 
@@ -554,12 +560,15 @@ void LineRuntime::doSingleJob(const LineCaller& caller, const LineArgs& args, co
 // 20261015 ZJH Q13d：汇集器说这一单并完了（经交接箱排到界面线程）
 void LineRuntime::onSingleDone(quint32 nJobId, quint32 nResultId, int nState) {
     if (!m_bSingle || nJobId != m_nJobId) return;   // 20261015 ZJH 不是这一单（超时 / 中止已收过尾，晚到的投递）：不管
+    // 20261021 ZJH HC13-P2（评审 A-I2）：这一单正在收尾（超时那条路停装配器时界面线程在局部循环里等，排着的完成回调被投递进来）——不再收第二遍
+    if (m_bSingleFinishing) return;
     finishSingle(nResultId, nState);                // 20261015 ZJH 收尾
 }
 
 // 20261015 ZJH Q13d：作业超时到点——补「失败」记录后当场收尾
 void LineRuntime::onSingleTimeout() {
     if (!m_bSingle || !m_pResultHub) return;   // 20261015 ZJH 已收尾
+    if (m_bSingleFinishing) return;            // 20261021 ZJH HC13-P2（评审 A-I2）：正在收尾（同 onSingleDone）
     // 20261015 ZJH 有参与工位没出记录：补一条「失败」（已到的值照填）；不进出错态、不报 PLC 错误码（设计 R4：照 MERLIC 丢帧发「失败」结果）
     // 20261015 ZJH Q13d 评审 A-M1：汇集器说没有在等的单次 = 最后一个工位刚好并完、完成回调已排进界面线程——不报超时，按它实际出的那一条当场收尾
     //（排着的完成回调到时按作业号认出收过尾、不管；不依赖它：回调万一没接上也不会卡在 72）
@@ -574,6 +583,14 @@ void LineRuntime::onSingleTimeout() {
 
 // 20261015 ZJH Q13d：单次运行正常收尾（做完 / 超时 / 中止）——停装配器、清作业与迭代参数、回就绪，停止在等就一并回它
 void LineRuntime::finishSingle(quint32 nResultId, int nState) {
+    // 20261021 ZJH HC13-P2（评审 A-I2）：收尾期间（下面停装配器时界面线程在 ResponsiveWait 的局部循环里等）排进来的完成回调 / 超时 / 别的收尾一律不重入——
+    // 原来界面线程被阻塞、回调晚到时 m_bSingle 已经是假；现在局部循环会把它投递进来，第二遍收尾会提前发「就绪」、审计记两条
+    if (m_bSingleFinishing) return;
+    struct FinishingScope {   // 20261021 ZJH 不论怎么出去都清
+        bool& b;
+        explicit FinishingScope(bool& r) : b(r) { b = true; }
+        ~FinishingScope() { b = false; }
+    } finishing(m_bSingleFinishing);
     m_pSingleTimer->stop();               // 20261015 ZJH 不再等
     m_eLastSingleOutcome = static_cast<LineResultState>(nState);   // 20261015 ZJH Q13d 评审 A-M8：记下怎么收的尾（发状态之前记好：界面刷新时读得到）
     const LineState eFrom = m_eState;     // 20261015 ZJH 之前（单次运行）

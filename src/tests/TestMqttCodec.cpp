@@ -315,7 +315,7 @@ TEST_CASE("Q15d-P2 mqtt plugin: settings default like MERLIC, and validation fla
     v = parsed(mp::validateJson(configOf(R"({"compactJson":false})")));
     CHECK(v["disabled"].size() == 2);
     const kit::JsonValue specs = parsed(mp::paramSpecsJson());
-    CHECK(specs.size() == 18);
+    CHECK(specs.size() == 19);   // 20261021 ZJH HC13-P5：多了「断线补发结果」（18 → 19）
 }
 
 // ===========================================================================
@@ -373,13 +373,46 @@ TEST_CASE("Q15d review mqtt plugin: the default client id carries the machine na
     CHECK_FALSE(parsed(mp::validateJson(cfgDefault))["fields"].has("clientId"));
     // 20261020 ZJH 发布开关关着：对应的 QoS 压灰（评审 B-M3）
     kit::JsonValue v = parsed(mp::validateJson(configOf(R"({"publishErrors":false,"publishRecipes":false,"publishResults":false})")));
-    REQUIRE(v["disabled"].size() == 6);
+    REQUIRE(v["disabled"].size() == 7);   // 20261021 ZJH HC13-P5：发结果关着时「断线补发结果」也压灰（6 → 7）
     CHECK(v["disabled"].at(3).toStr() == "qosErrors");
     CHECK(v["disabled"].at(4).toStr() == "qosRecipes");
     CHECK(v["disabled"].at(5).toStr() == "qosResults");
+    CHECK(v["disabled"].at(6).toStr() == "offlineResults");
     v = parsed(mp::validateJson(configOf(R"({"publishResults":false})")));
-    REQUIRE(v["disabled"].size() == 4);
+    REQUIRE(v["disabled"].size() == 5);   // 20261021 ZJH HC13-P5：4 → 5（同上）
     CHECK(v["disabled"].at(3).toStr() == "qosResults");
+    CHECK(v["disabled"].at(4).toStr() == "offlineResults");
+    CHECK(mp::settingsOf(configOf("{}")).nOfflineResults == 1000);                                   // 20261021 ZJH HC13-P5：缺省攒 1000 条
+    CHECK(mp::settingsOf(configOf(R"({"offlineResults":-5})")).nOfflineResults == 0);                // 20261021 ZJH 负数钳到 0（不补）
+    CHECK(mp::settingsOf(configOf(R"({"offlineResults":999999})")).nOfflineResults == 100000);       // 20261021 ZJH 钳到上限
+    mp::OfflineResults buf;                                                                          // 20261021 ZJH 补发缓冲：满了丢最旧并计数
+    buf.nCap = 2;
+    CHECK(buf.push("a/result", "1"));
+    CHECK(buf.push("a/result", "2"));
+    CHECK(buf.push("a/result", "3"));
+    REQUIRE(buf.deq.size() == 2);
+    CHECK(buf.deq.front().second == "2");
+    CHECK(buf.nDropped == 1);
+    CHECK(buf.nBytes == std::string("a/result").size() * 2 + 2);                                    // 20261021 ZJH 字节数随丢最旧一并扣
+    const auto prFirst = buf.popFront();                                                             // 20261021 ZJH 补发取最早
+    CHECK(prFirst.second == "2");
+    CHECK(buf.nBytes == std::string("a/result").size() + 1);
+    mp::OfflineResults front;                                                                        // 20261021 ZJH 评审 A-I5 b：断线时在途的那批插到最前
+    front.nCap = 3;
+    front.push("a/result", "later");
+    front.pushFront("a/result", "earlier");
+    REQUIRE(front.deq.size() == 2);
+    CHECK(front.deq.front().second == "earlier");
+    front.push("a/result", "x");
+    CHECK(front.pushFront("a/result", "oldest"));                                                    // 20261021 ZJH 满了：它就是最旧的，按丢最旧不收
+    CHECK(front.deq.size() == 3);
+    CHECK(front.deq.front().second == "earlier");
+    CHECK(front.nDropped == 1);
+    mp::OfflineResults off;                                                                          // 20261021 ZJH 上限 0 = 不攒
+    CHECK_FALSE(off.push("a/result", "1"));
+    CHECK(mp::isResultTopic("quartz/recipes/3/result"));
+    CHECK_FALSE(mp::isResultTopic("quartz/recipes/3/result/content/0/value"));
+    CHECK_FALSE(mp::isResultTopic("/result"));
     // 20261020 ZJH broker 地址：四段 0–255 的 IPv4
     CHECK(mp::isIpv4("10.0.0.255"));
     CHECK_FALSE(mp::isIpv4("10.0.0.256"));

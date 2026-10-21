@@ -13,6 +13,7 @@ struct HeadlessOptions {
     QString strSolution;   // 20260903 ZJH 空 = recipes/default.json（存在时）或内建空方案
     // 20260905 ZJH S2-b Task 5：0 = 未给，走既有的 nFrames 计数退出路径；>0 = soak 连跑分钟数，忽略 nFrames
     int     nSoakMinutes = 0;
+    QString strLogLevel;   // 20261021 ZJH HC13-P5：--log-level（空 = 按环境变量 QUARTZ_LOG_LEVEL，再缺省 info）
 };
 
 // 20260903 ZJH 无头模式（spec §2 原则 1：运行时不依赖界面）。顺序就是 main 的顺序：崩溃守卫 → abi 指纹 → 日志 →

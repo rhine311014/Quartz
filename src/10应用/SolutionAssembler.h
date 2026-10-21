@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QThreadPool>          // 20261013 ZJH Q10a-T2：并行软触发的专用触发线程池（线程常驻）
 #include <QVector>
+#include <atomic>               // 20261021 ZJH HC13-P2：m_nLifecycleDepth
 #include <functional>
 #include <map>
 #include <memory>
@@ -282,6 +283,22 @@ private:
     bool startPreviewLocked(const QString& strCamera, QString* pErr);   // 20260929 ZJH M9 C4：按 m_mapPreview 里的回调起预览取流（TriggerMode=Off）
     void stopCameraLocked(const QString& strCamera);
     void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
+    // 20261021 ZJH HC13-P2（设计 R2-2 / R2-4）：stopAll 里的纯等待段——停节拍器、停监视器、停相机（各台并行）、工位全部先喊停再逐个 join。
+    // 只做等待、不改任何容器的结构，所以可以经 ResponsiveWait 放到临时线程上跑（界面线程在局部循环里等）；监视器对象的销毁留给调用线程
+    void stopSourcesAndStations();
+    // 20261021 ZJH HC13-P2（设计 R2-5）：生命周期动作（build / stopAll / releaseAll）进行中的层数。局部循环里有人来要统计时
+    // （运行画面的统计定时器），collectStats 回上一份快照、不碰正在停 / 正在开的对象。原子：collectStats 任意线程可调
+    struct LifecycleScope {
+        explicit LifecycleScope(SolutionAssembler* p) : pSa(p) { ++pSa->m_nLifecycleDepth; }
+        ~LifecycleScope() { --pSa->m_nLifecycleDepth; }
+        SolutionAssembler* pSa;
+    };
+    // 20261021 ZJH HC13-P2（设计 R2-5）：这一调是不是从「本装配器正在等」的局部循环里重入进来的（排队的命令、定时器）。
+    // 是 = build / startAll 拒、stopAll / releaseAll 什么都不做（外层那一次正在停）——不让容器在临时线程遍历它的时候被拆
+    bool reenteredDuringWait() const;
+    std::atomic<int>     m_nLifecycleDepth{0};
+    vision::RuntimeStats m_lastStats;        // 20261021 ZJH 上一份统计（生命周期动作中回它）
+    QMutex               m_lastStatsMutex;   // 20261021 ZJH 护 m_lastStats
     // 20261013 ZJH Q10a-T2：triggerCamera / triggerCameras 共用的预检（调用方已持控制锁）：相机在、不在预览、有消费工位、是等触发的模式。
     // 通过返回相机指针；不通过返回空并写 *pErr（已翻译）
     vision::ICamera* triggerableLocked(const QString& strCamera, QString* pErr);

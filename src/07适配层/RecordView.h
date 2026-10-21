@@ -38,12 +38,18 @@ struct RecordView {
     std::shared_ptr<const vision::DisplayPack> pDisplay;
     // 20261015 ZJH Q13c-T2：开放结果这一轮的值（RunRecord::vecExposed 原样转来，隐式共享）——编辑器「配方参数和结果」页的最近值
     QVector<vision::ExposedValue>              vecExposed;
+    // 20261021 ZJH HC13-P3：漏检记录（RunRecord::bMissed 原样转来）——硬触发工位丢帧，这一件没检、按 NG。尾部追加
+    bool                                       bMissed = false;
+    int                                        nMissedKind = 0;   // 20261021 ZJH HC13-P3：漏检原因（RunRecord::nMissedKind 原样：1 队列丢、2 触发被拒）
+    quint64                                    nPartNo = 0;       // 20261021 ZJH HC13-P3（评审 B-I3）：件号（RunRecord::nPartNo）——无帧记录（漏检 / 超时）没有 pFrame，判定块原来只能写「—」
 };
 
 // 20260903 ZJH 节流器给界面的计数快照：nPass 判定口径，nNotOk = 有帧、未中止、判定不通过
+// 20261021 ZJH HC13-P3：漏检记录（没有帧）也算进 nNotOk——PLC 那头按 NG 剔掉了它，底栏的 NG 数要与剔掉的件数对得上；另单独计 nMissed
 struct StationCounters {
     quint64 nRuns = 0, nPass = 0, nNotOk = 0, nAborted = 0, nTimeouts = 0, nDropped = 0;
     qint64  nLastUs = 0;
+    quint64 nMissed = 0;   // 20261021 ZJH HC13-P3：漏检件数（尾部追加）
 };
 
 }

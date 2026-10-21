@@ -243,6 +243,7 @@ void LineResultHub::onRecord(const RunRecord& rec) {
             a.bOk = rec.bOk;                   // 20261015 ZJH 判定
             a.vecValues = rec.vecExposed;      // 20261015 ZJH 开放结果值
             a.timing = timingOfRecord(rec, nNowMs);   // 20261020 ZJH Q15f-P1：这个工位这一件的计时（结束 = 它交来的那一刻）
+            a.bMissed = rec.bMissed;                  // 20261021 ZJH HC13-P3：漏检（并出来的判定按 NG）
             m_mapArrived.insert(rec.strStation, a);   // 20261015 ZJH 记下
             for (const QString& s : m_lstParticipants) {   // 20261015 ZJH 都到了没有
                 if (!m_mapArrived.contains(s)) return;   // 20261015 ZJH 还差：接着等
@@ -257,6 +258,9 @@ void LineResultHub::onRecord(const RunRecord& rec) {
             out.nRecipeNo = m_nRecipeNo;                // 20261015 ZJH 配方号
             out.eState = stateOfRecord(rec);            // 20261015 ZJH 状态
             out.nJudge = out.eState == LineResultState::Completed ? (rec.bOk ? linejudge::kOk : linejudge::kNg) : linejudge::kUnknown;   // 20261015 ZJH 跑完了才有判定
+            // 20261021 ZJH HC13-P3（评审 B-I2）：漏检记录状态照旧是「失败」（这一件确实没跑），但判定给 NG——PLC 按判定剔件，
+            // 给「未知」的话现场 PLC 程序多半当成「没结果」再等，等不到就按它自己的超时处理，宁可剔掉一件好的、不放过一件没检的
+            if (rec.bMissed) out.nJudge = linejudge::kNg;
             out.strStation = rec.strStation;            // 20261015 ZJH 出这条的工位
             out.nWallMs = nNowMs;                       // 20261015 ZJH 墙钟（20261020 ZJH Q15f-P1：与计时的结束同一个数）
             out.timing = timingOfRecord(rec, nNowMs);   // 20261020 ZJH Q15f-P1：这一件的计时（没有帧 = 没有）
@@ -336,6 +340,7 @@ LineResultRecord LineResultHub::mergeSingleLocked(LineResultState eMissing, qint
     bool bAllOk = true;                                    // 20261015 ZJH 各工位判定都 OK
     QHash<QString, QVector<ExposedValue>> mapValues;       // 20261015 ZJH 工位 → 值
     QVector<LineTiming> vecTimings;                        // 20261020 ZJH Q15f-P1：已到工位各自的计时
+    bool bAnyMissed = false;                               // 20261021 ZJH HC13-P3：有工位交来的是漏检记录
     for (const QString& s : m_lstParticipants) {   // 20261015 ZJH 按参与工位逐个
         const auto it = m_mapArrived.constFind(s);   // 20261015 ZJH 它交来的
         if (it == m_mapArrived.cend()) {   // 20261015 ZJH 没到：按调用方给的状态算（超时 = 失败、中止 = 已中止）
@@ -345,6 +350,7 @@ LineResultRecord LineResultHub::mergeSingleLocked(LineResultState eMissing, qint
         }
         eState = worseOf(eState, it.value().eState);   // 20261015 ZJH 取更差的
         bAllOk = bAllOk && it.value().bOk;             // 20261015 ZJH 判定与
+        bAnyMissed = bAnyMissed || it.value().bMissed; // 20261021 ZJH HC13-P3：漏检
         mapValues.insert(s, it.value().vecValues);     // 20261015 ZJH 它的值
         vecTimings.push_back(it.value().timing);       // 20261020 ZJH Q15f-P1：它的计时
     }
@@ -353,6 +359,7 @@ LineResultRecord LineResultHub::mergeSingleLocked(LineResultState eMissing, qint
     rec.timing = singleJobTiming(mergeTimings(vecTimings), m_nJobStartMs, nNowMs);
     rec.eState = eState;   // 20261015 ZJH 状态
     rec.nJudge = eState == LineResultState::Completed ? (bAllOk ? linejudge::kOk : linejudge::kNg) : linejudge::kUnknown;   // 20261015 ZJH 都跑完了才有判定
+    if (bAnyMissed) rec.nJudge = linejudge::kNg;   // 20261021 ZJH HC13-P3（评审 B-I2）：有工位漏检——判定按 NG（同连续那一路）
     rec.vecValues = arrangeLocked(mapValues);   // 20261015 ZJH 按清单排
     m_nLastSingleId = rec.nResultId;   // 20261015 ZJH Q13d 评审 A-M1：记下这一单的号
     m_eLastSingle = rec.eState;        // 20261015 ZJH 与状态

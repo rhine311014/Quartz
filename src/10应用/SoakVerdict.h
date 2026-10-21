@@ -23,6 +23,11 @@ struct SoakSample {
     quint64 nRssBytes = 0;
     int     nWatchdogAlarms = 0;  // 累计
     int     nCrashDirs = 0;       // logs/crash 目录数
+    // 20261021 ZJH HC13-P4（设计 R4-1）：判据⑤改看**私有提交**（工作集会被系统回收，长跑时看着像「内存自己回落了」，其实一分没放；
+    // RuntimeStats.h 早就写了「判泄漏看 nPrivateBytes」，判据却一直用工作集）。为 0（采不到）时退回工作集。尾部追加
+    quint64 nPrivateBytes = 0;
+    // 20261021 ZJH HC13-P4：全部相机累计的采集队列满丢帧（SPSC）。判据②原来只看池借不到，SPSC 满了丢的帧同样是「该给下游的帧没给到」。尾部追加
+    quint64 nSpscDropped = 0;
 };
 
 struct SoakVerdict {

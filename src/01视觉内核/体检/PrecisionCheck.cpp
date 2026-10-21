@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonValue>
+#include <QRegularExpression>   // 20261021 ZJH HC13-P5：CSV 防公式注入判普通数字
 #include <QSaveFile>
 #include <cmath>
 
@@ -49,9 +50,19 @@ QString mdCell(const QString& s) {
 
 // 20261012 ZJH CSV 字段：带逗号、引号、换行的整格包进引号，引号双写（RFC 4180）
 QString csvCell(const QString& s) {
-    if (!s.contains(QLatin1Char(',')) && !s.contains(QLatin1Char('"')) && !s.contains(QLatin1Char('\n')) && !s.contains(QLatin1Char('\r'))) return s;
+    // 20261021 ZJH HC13-P5（评审 B-m7）：防公式注入——对象名、说明、测量人都是现场文字；以 = + - @ 制表符 回车开头又不是普通数字的格，
+    // 前面加 ' 并加引号（同 RecordExport::csvField 的口径，负数照常是数字）
+    static const QRegularExpression s_reNumber(QStringLiteral(R"re(^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$)re"));   // 20261021 ZJH 普通数字
+    bool bFormula = false;   // 20261021 ZJH 像不像公式
+    if (!s.isEmpty()) {
+        const QChar c0 = s.front();   // 20261021 ZJH 首字符
+        bFormula = (c0 == QLatin1Char('=') || c0 == QLatin1Char('+') || c0 == QLatin1Char('-') || c0 == QLatin1Char('@') || c0 == QLatin1Char('\t') || c0 == QLatin1Char('\r'))
+                   && !s_reNumber.match(s).hasMatch();
+    }
+    if (!bFormula && !s.contains(QLatin1Char(',')) && !s.contains(QLatin1Char('"')) && !s.contains(QLatin1Char('\n')) && !s.contains(QLatin1Char('\r'))) return s;
     QString t = s;
     t.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    if (bFormula) t.prepend(QLatin1Char('\''));   // 20261021 ZJH 公式：前面加 '
     return QLatin1Char('"') + t + QLatin1Char('"');
 }
 

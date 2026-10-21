@@ -3,7 +3,11 @@
 #include "Paths.h"
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>             // 20261021 ZJH HC13-P5：已有 base.log 是哪一天的
+#include <QRegularExpression>    // 20261021 ZJH HC13-P5：认归档文件名
 #include <QThread>
+#include <QVector>
+#include <algorithm>
 #include <chrono>
 
 namespace quartz::foundation {
@@ -49,11 +53,103 @@ bool RingSink::trySnapshot(QStringList& out, int nTimeoutMs) const {
 }
 
 // ---------- RotatingFileSink ----------
-RotatingFileSink::RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles)
+RotatingFileSink::RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles, int nRetainDays, int nMaxArchives)
     : m_strDir(strDir), m_strBaseName(strBaseName)
     , m_nMaxBytes(nMaxBytes < 1 ? 1 : nMaxBytes)
-    , m_nMaxFiles(nMaxFiles < 2 ? 2 : nMaxFiles) {   // 20260902 ZJH 至少当前 + 一个归档，否则「滚动」没意义
+    , m_nMaxFiles(nMaxFiles < 2 ? 2 : nMaxFiles)   // 20260902 ZJH 至少当前 + 一个归档，否则「滚动」没意义
+    , m_nRetainDays(nRetainDays < 0 ? 0 : nRetainDays)
+    , m_nMaxArchives(nMaxArchives < 1 ? 1 : nMaxArchives) {
     openCurrent();
+    // 20261021 ZJH HC13-P5：起来先按今天删一遍过期归档（停机好几天再开的现场，不等到下一次跨天）
+    if (m_nRetainDays > 0) pruneArchives(QDate::currentDate());
+}
+
+void RotatingFileSink::noteDayOf(qint64 nTsMs) {
+    // 20261021 ZJH 最常见的路径：还在当前这一天里（两次整数比较，不必每行把时刻转成本地日期）
+    if (m_dateCurrent.isValid() && nTsMs >= m_nDayStartMs && nTsMs < m_nDayEndMs) return;
+    const QDate dateLine = QDateTime::fromMSecsSinceEpoch(nTsMs).date();   // 20261021 ZJH 这一行的本地日期
+    if (m_dateCurrent.isValid() && dateLine < m_dateCurrent) {
+        // 20261021 ZJH 评审 A-N6：往回跳了不止一天——多半是前面跳到了未来又被校正回来：认这一天（不滚，免得停在未来的日期上、之后再也不按天滚）
+        if (dateLine.daysTo(m_dateCurrent) > 1) {
+            m_dateCurrent = dateLine;
+            m_nDayStartMs = QDateTime(dateLine, QTime(0, 0)).toMSecsSinceEpoch();
+            m_nDayEndMs = QDateTime(dateLine.addDays(1), QTime(0, 0)).toMSecsSinceEpoch();
+            return;
+        }
+        // 20261021 ZJH 往回拨一点（对时）：不滚，把判断边界放宽到这一刻（之后同样的时刻不必每行重算）
+        m_nDayStartMs = std::min(m_nDayStartMs, nTsMs);
+        return;
+    }
+    if (m_dateCurrent.isValid() && dateLine > m_dateCurrent) rollDay();   // 20261021 ZJH 跨到了后一天：先把当前这一天的文件归档
+    m_dateCurrent = dateLine;                                                // 20261021 ZJH 当前文件从此算这一天的
+    m_nDayStartMs = QDateTime(dateLine, QTime(0, 0)).toMSecsSinceEpoch();            // 20261021 ZJH 这一天本地零点
+    m_nDayEndMs = QDateTime(dateLine.addDays(1), QTime(0, 0)).toMSecsSinceEpoch();   // 20261021 ZJH 次日零点
+}
+
+void RotatingFileSink::rollDay() {
+    m_file.close();   // 20261021 ZJH 先关（Windows 上开着的文件改不了名）
+    const QString strDayTag = m_dateCurrent.toString(QStringLiteral("yyyy-MM-dd"));   // 20261021 ZJH 归档名里的日期（当前文件那一天）
+    QString strPrefix = m_strDir + QStringLiteral("/") + m_strBaseName + QStringLiteral(".") + strDayTag;   // 20261021 ZJH 归档名前缀
+    // 20261021 ZJH 归档名撞了（同一天已经归档过：进程停在跨天之前、又在当天重开过）——从「-2」起加序号（最多试到 kMaxSameDayTags）
+    for (int k = 2; QFile::exists(strPrefix + QStringLiteral(".log")) && k < kMaxSameDayTags; ++k) {
+        strPrefix = m_strDir + QStringLiteral("/") + m_strBaseName + QStringLiteral(".") + strDayTag + QStringLiteral("-") + QString::number(k);
+    }
+    // 20261021 ZJH 当天按大小滚出来的 base.i.log 一起归档（base.<日期>.i.log：号越大越旧，同原来的口径）
+    for (int i = m_nMaxFiles - 1; i >= 1; --i) {
+        // 20261021 ZJH 改名失败（被占用）就留着：下一轮大小滚动照常盖它
+        if (QFile::exists(pathOf(i))) (void)QFile::rename(pathOf(i), strPrefix + QStringLiteral(".") + QString::number(i) + QStringLiteral(".log"));
+    }
+    // 20261021 ZJH 当前文件改名失败（别的进程占着）：只报一次，接着往原文件里追加（不截断：那会丢当天的日志），明天再试
+    if (QFile::exists(pathOf(0)) && !QFile::rename(pathOf(0), strPrefix + QStringLiteral(".log"))) {
+        qWarning("RotatingFileSink: daily archive failed, keep appending %s", qUtf8Printable(pathOf(0)));   // 20261021 ZJH 写线程上不能用 QZ_LOG（自激）
+    }
+    pruneArchives(QDate::currentDate());   // 20261021 ZJH 顺手删过期的
+    (void)openCurrent();                   // 20261021 ZJH 新的 base.log
+}
+
+void RotatingFileSink::pruneArchives(const QDate& dateToday) {
+    // 20261021 ZJH 认得的归档：<base>.<yyyy-MM-dd>[-k][.i].log（大小滚动的 base.i.log 不在这里管：它们归 rotate 管）
+    const QRegularExpression reArchive(QStringLiteral("^%1\\.(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?(?:\\.(\\d+))?\\.log$").arg(QRegularExpression::escape(m_strBaseName)));
+    // 20261021 ZJH 一份归档
+    struct Archive {
+        QDate   dateDay;      // 20261021 ZJH 归档的日期
+        int     nTag = 1;     // 20261021 ZJH 同一天第几次归档（没有 -k 的是第 1 次）
+        int     nIndex = 0;   // 20261021 ZJH 当天大小滚动的号（0 = 那一次归档时的当前文件：同一次里最新）
+        QString strName;      // 20261021 ZJH 文件名
+    };
+    QVector<Archive> vecArchives;   // 20261021 ZJH 扫到的归档
+    QDate dateNewest;               // 20261021 ZJH 最新一份归档的日期
+    const QDir dir(m_strDir);
+    for (const QString& strName : dir.entryList({m_strBaseName + QStringLiteral(".*.log")}, QDir::Files, QDir::Name)) {
+        const QRegularExpressionMatch match = reArchive.match(strName);   // 20261021 ZJH 按归档名的样子认
+        if (!match.hasMatch()) continue;   // 20261021 ZJH 不是归档（base.log、base.3.log）
+        Archive one;   // 20261021 ZJH 这一份
+        one.dateDay = QDate::fromString(match.captured(1), QStringLiteral("yyyy-MM-dd"));
+        if (!one.dateDay.isValid()) continue;   // 20261021 ZJH 日期写坏的：不碰
+        one.nTag = match.captured(2).isEmpty() ? 1 : match.captured(2).toInt();      // 20261021 ZJH 第几次归档
+        one.nIndex = match.captured(3).isEmpty() ? 0 : match.captured(3).toInt();    // 20261021 ZJH 当天大小滚动的号
+        one.strName = strName;
+        if (!dateNewest.isValid() || one.dateDay > dateNewest) dateNewest = one.dateDay;   // 20261021 ZJH 记最新的日期
+        vecArchives.push_back(one);
+    }
+    // 20261021 ZJH 评审 A-N6：按天删——但今天比最新一份归档还晚出保留天数以上（时钟往前跳了、或停机很久）就这一次先不按天删：
+    // 不然一次跳到一个多月后，全部归档一口气删光；等跨天生成了新归档，下一次再按天删
+    const bool bDayPruneOk = dateNewest.isValid() && dateNewest.daysTo(dateToday) <= m_nRetainDays;
+    QVector<Archive> vecKept;   // 20261021 ZJH 按天删之后留下的
+    for (const Archive& one : vecArchives) {
+        // 20261021 ZJH 超过保留天数的删掉
+        if (bDayPruneOk && one.dateDay.daysTo(dateToday) > m_nRetainDays) { (void)QFile::remove(dir.filePath(one.strName)); continue; }
+        vecKept.push_back(one);
+    }
+    // 20261021 ZJH 总数上限：从最旧删起——日期早的先；同一天里第几次归档早的先；同一次里号大的先（号越大越旧），号 0（当时的当前文件）最后
+    std::stable_sort(vecKept.begin(), vecKept.end(), [](const Archive& a, const Archive& b) {
+        if (a.dateDay != b.dateDay) return a.dateDay < b.dateDay;   // 20261021 ZJH 日期
+        if (a.nTag != b.nTag) return a.nTag < b.nTag;               // 20261021 ZJH 第几次归档
+        const int nOrderA = a.nIndex == 0 ? -1 : a.nIndex;          // 20261021 ZJH 号 0 当最新
+        const int nOrderB = b.nIndex == 0 ? -1 : b.nIndex;
+        return nOrderA > nOrderB;                                   // 20261021 ZJH 号大的旧
+    });
+    for (qsizetype i = 0; vecKept.size() - i > m_nMaxArchives; ++i) (void)QFile::remove(dir.filePath(vecKept[i].strName));   // 20261021 ZJH 超出的部分
 }
 
 RotatingFileSink::~RotatingFileSink() {
@@ -68,6 +164,15 @@ QString RotatingFileSink::pathOf(int nIndex) const {
 bool RotatingFileSink::openCurrent() {
     QDir().mkpath(m_strDir);
     m_file.setFileName(pathOf(0));
+    // 20261021 ZJH HC13-P5：第一次打开时认一下已有的 base.log 是哪一天的（按它的修改时刻）——昨天停机、今天开机的现场，第一行就把它归档
+    if (m_nRetainDays > 0 && !m_dateCurrent.isValid()) {
+        const QFileInfo fi(pathOf(0));
+        if (fi.exists() && fi.size() > 0) {
+            m_dateCurrent = fi.lastModified().date();   // 20261021 ZJH 文件里最后一行的那一天
+            m_nDayStartMs = QDateTime(m_dateCurrent, QTime(0, 0)).toMSecsSinceEpoch();
+            m_nDayEndMs = QDateTime(m_dateCurrent.addDays(1), QTime(0, 0)).toMSecsSinceEpoch();
+        }
+    }
     // 20260902 ZJH Text 模式：Windows 下 \n 落盘成 \r\n，记事本直接能看
     const bool bOk = m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
     // 20260902 ZJH 打不开只能丢行，但不能连丢了多少都不知道：计数给上层查（磁盘满、目录被删都长这样）
@@ -75,7 +180,8 @@ bool RotatingFileSink::openCurrent() {
     return bOk;
 }
 
-void RotatingFileSink::write(const LogEntry&, const QString& strLine) {
+void RotatingFileSink::write(const LogEntry& e, const QString& strLine) {
+    if (m_nRetainDays > 0) noteDayOf(e.nTsMs);          // 20261021 ZJH HC13-P5：跨天先归档昨天的
     if (!m_file.isOpen() && !openCurrent()) return;    // 20260902 ZJH 打不开就丢这一行：日志不能反过来拖垮主流程
     m_file.write(strLine.toUtf8());
     m_file.write("\n", 1);
@@ -206,7 +312,7 @@ bool Logger::start(const LoggerConfig& cfg, QString* pErr) {
     {
         QMutexLocker locker(&m_mutex);
         m_pRing      = std::make_shared<RingSink>(cfg.nRingCapacity);
-        m_pFileSink  = std::make_shared<RotatingFileSink>(strDir, cfg.strBaseName, cfg.nMaxFileBytes, cfg.nMaxFiles);
+        m_pFileSink  = std::make_shared<RotatingFileSink>(strDir, cfg.strBaseName, cfg.nMaxFileBytes, cfg.nMaxFiles, cfg.nRetainDays, cfg.nMaxArchives);   // 20261021 ZJH HC13-P5：再按天滚
         m_pAuditSink = std::make_shared<AuditFileSink>(strDir);
     }
     m_nMinLevel.store(static_cast<int>(cfg.minLevel));

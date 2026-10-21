@@ -135,6 +135,7 @@ private:
         bool            bOk = false;                          // 20261015 ZJH 工位判定
         QVector<ExposedValue> vecValues;                      // 20261015 ZJH 记录里的开放结果值
         LineTiming      timing;                               // 20261020 ZJH Q15f-P1：这个工位这一件的计时（并的时候合起来）
+        bool            bMissed = false;                      // 20261021 ZJH HC13-P3：这一条是漏检记录（硬触发丢帧）——并出来的判定按 NG
     };
     // 20261015 ZJH 按清单排值（调用方持锁）：mapStations = 工位 → 它交来的值；不在里面的工位的项标志 0
     QVector<ExposedValue> arrangeLocked(const QHash<QString, QVector<ExposedValue>>& mapStations) const;

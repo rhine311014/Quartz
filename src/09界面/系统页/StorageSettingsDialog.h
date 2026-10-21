@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QStringList>
 #include <functional>
+#include <thread>   // 20261021 ZJH HC13-P5：导出线程
 
 class QCheckBox;
 class QComboBox;
@@ -29,8 +30,10 @@ class StorageSettingsDialog : public QDialog {
 public:
     // 20260927 ZJH lstStations：当前方案的工位名（覆盖表的行；配置里已有覆盖、但不在当前方案的工位也列出来并注明）
     StorageSettingsDialog(const vision::StorageConfig& cfg, const QStringList& lstStations, QWidget* pParent = nullptr);
+    ~StorageSettingsDialog() override;   // 20261021 ZJH HC13-P5：还在导出就等它做完（导出线程用着本对象的回调）
 
     vision::StorageConfig result() const;   // 界面上的当前值（未知键原样带着）
+    bool exporting() const { return m_bExporting; }   // 20261021 ZJH HC13-P5：导出进行中（用例看）
 
     // 20260927 ZJH 状态页每秒刷新
     void setStatusFn(std::function<vision::PersistStatus()> fn);
@@ -46,10 +49,17 @@ public:
 
 protected:
     void accept() override;
+    // 20261021 ZJH HC13-P5（设计 R5-2）：导出进行中不许关（Esc / 标题栏 × 都走这里）——导出线程在写文件、完成回调要回到本对象
+    void reject() override;
 
 private:
     void refreshStatus();
     void syncEnables();
+    // 20261021 ZJH HC13-P5（设计 R5-2）：导出 CSV 放后台线程（大日期范围要读几十万行、写几十 MB，原来在界面线程上同步做、窗口卡住）
+    void startExport(const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile);
+    void finishExport(bool bOk, const QString& strFile, const QString& strErr, int nRows);   // 20261021 ZJH 回到界面线程收尾
+    std::thread                                     m_threadExport;   // 20261021 ZJH 导出线程（收尾时 join）
+    bool                                            m_bExporting = false;   // 20261021 ZJH 导出进行中（只在界面线程读写）
 
     vision::StorageConfig                           m_cfgIn;          // 打开时的值（判断「更激进」、保留未知键）
     QStringList                                     m_lstStations;

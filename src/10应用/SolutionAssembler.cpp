@@ -11,6 +11,8 @@
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：品牌 GenICam 走内置通用 GenICam 相机（HALCON 采集接口），不找插件
 #include "ProcMemory.h"     // 20260913 ZJH HC1-T3/T4：collectStats 采进程内存；defaultMemoryBudgetBytes 问物理内存
+#include "ResponsiveWait.h" // 20261021 ZJH HC13-P2：停线、开相机的慢等待离开界面线程
+#include <thread>           // 20261021 ZJH HC13-P2：各台相机并行 stopGrab
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：build() 按"流程里的图像源节点"决定这一站开不开相机
 #include <QByteArray>   // 20260913 ZJH HC1-T4：qgetenv 读 QUARTZ_MEM_BUDGET_MB
 #include <QDir>
@@ -200,8 +202,20 @@ void SolutionAssembler::resetContainers() {
     m_mapMotion.clear();       // 20261014 ZJH Q11b-T2
 }
 
+bool SolutionAssembler::reenteredDuringWait() const {
+    // 20261021 ZJH 界面线程正在局部循环里等（ResponsiveWait），而且等的正是本装配器的生命周期动作
+    return foundation::ResponsiveWait::active() && m_nLifecycleDepth.load() > 0;
+}
+
 bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& camTemplate, QString* pErr) {
     if (m_bStarted) { if (pErr) *pErr = QStringLiteral("already started"); return false; }
+    // 20261021 ZJH HC13-P2（设计 R2-5）：从「本装配器正在等」的局部循环里重入（排队进来的重装）：拒——外层那一次的容器正被临时线程遍历
+    if (reenteredDuringWait()) {
+        QZ_LOGE("Assembler", QStringLiteral("装配器正在停 / 装，重入的装配被拒"));   // 20261021 ZJH 不该发生（产线运行时此刻报忙）：留痕
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "装配器正在停线或装配，稍后再试");
+        return false;
+    }
+    LifecycleScope lifecycle(this);   // 20261021 ZJH HC13-P2：生命周期动作中（开相机的局部循环里来要统计的回上一份快照）
     // 20261011 ZJH Q2d：触发工位不合法（成环、目标不对）装配时就拒——成环的工位会互相触发、一直跑下去。拆旧的之前判：拒了什么都不动
     if (const QString strTrig = solution.stationTriggerProblem(); !strTrig.isEmpty()) {
         if (pErr) *pErr = strTrig;
@@ -508,7 +522,13 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     if (spec.isGenICam()) pCam = std::make_unique<HalconAcqCamera>(spec);
                     else pCam = std::make_unique<PluginCamera>(pVt, spec);
                     QString strErr;
-                    if (!pCam->open(spec.strSerial, &strErr)) { if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 打不开：%2").arg(strCam, strErr); return false; }
+                    // 20261021 ZJH HC13-P2（设计 R2-3 / R2-4）：真相机打开（GigE 0.5–2 s，掉线时等 SDK 超时）经 ResponsiveWait 离开界面线程，逐台、不并行
+                    //（池在 open 里建，逐台开才保得住「内存闸门超额控制在一台之内」）。相机对象此刻还没入表，局部循环里谁也摸不到它
+                    bool bOpened = false;                          // 20261021 ZJH 开没开成
+                    vision::ICamera* pOpening = pCam.get();        // 20261021 ZJH 正在开的这台
+                    const QString strSerial = spec.strSerial;      // 20261021 ZJH 序列号（按值带进临时线程）
+                    foundation::ResponsiveWait::run([pOpening, &strSerial, &strErr, &bOpened] { bOpened = pOpening->open(strSerial, &strErr); });
+                    if (!bOpened) { if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "相机 %1 打不开：%2").arg(strCam, strErr); return false; }
                     m_mapCameras[strCam] = std::move(pCam);
                 }
                 // 20260905 ZJH S2-b：与 m_mapCameras 同步建一条运行期状态记录——走到这里 spec 已经是最终值
@@ -777,6 +797,12 @@ bool SolutionAssembler::startCameraLocked(const QString& strCamera, QString* pEr
 
 bool SolutionAssembler::startAll(QString* pErr) {
     if (m_bStarted) return true;
+    // 20261021 ZJH HC13-P2（设计 R2-5）：从「本装配器正在等」的局部循环里重入的启动：拒（见 build 同一处）
+    if (reenteredDuringWait()) {
+        QZ_LOGE("Assembler", QStringLiteral("装配器正在停 / 装，重入的启动被拒"));   // 20261021 ZJH 留痕
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::SolutionAssembler", "装配器正在停线或装配，稍后再试");
+        return false;
+    }
     // 20260927 ZJH ③ P2：真的要启动了——先让组合根收掉试跑自有的真通道池（见 setBeforeStartHook）。排在通道起之前：
     // 试跑池要先放手，产线池才连得上（串口独占、有的 PLC 限连接数）
     if (m_fnBeforeStart) m_fnBeforeStart();
@@ -841,7 +867,20 @@ void SolutionAssembler::stopCameraLocked(const QString& strCamera) {
 }
 
 void SolutionAssembler::stopAllLocked() {
-    for (auto& kv : m_mapCameras) kv.second->stopGrab();   // 20260903 ZJH 先停源：工位停了以后没人再往队列推
+    // 20260903 ZJH 先停源：工位停了以后没人再往队列推。
+    // 20261021 ZJH HC13-P2（设计 R2-3）：各台相机同时停——每台的 stopGrab 只碰它自己（等它的采集线程收尾、断回调、还池块），
+    // 相机掉线 / SDK 卡住时一台最长 3 s，原来逐台排队要 3 s × 台数。只有一台时就地停，不另起线程
+    if (m_mapCameras.size() <= 1) {
+        for (auto& kv : m_mapCameras) kv.second->stopGrab();   // 20261021 ZJH 一台（或没有）：就地
+    } else {
+        std::vector<std::thread> vecStops;   // 20261021 ZJH 每台一条临时线程
+        vecStops.reserve(m_mapCameras.size());
+        for (auto& kv : m_mapCameras) {
+            vision::ICamera* pCam = kv.second.get();             // 20261021 ZJH 这台（容器此刻不变：本函数只在 stopAll 里、持着相机控制锁调）
+            vecStops.emplace_back([pCam] { pCam->stopGrab(); }); // 20261021 ZJH stopGrab 自己不抛（接口约定）
+        }
+        for (std::thread& t : vecStops) t.join();   // 20261021 ZJH 全部停完再往下（预览表、工位停止都排在它之后）
+    }
     m_mapPreview.clear();   // 20260929 ZJH M9 C4：停机连预览一起停（预览取流上面已停）；之后 endPreview 是空操作
     // 20260909 ZJH U1-e A：内部节拍器（另一类帧源）**不在这里**停，而是在 stopAll() 顶部、这把锁之外先停掉——
     // 它们与 m_cameraCtrlMutex 毫无关系（不碰任何相机对象），放进这段临界区只会让"相机控制锁卡死"这条既有的
@@ -942,6 +981,12 @@ void SolutionAssembler::attachSupervisor() {
 }
 
 void SolutionAssembler::releaseAll() {
+    // 20261021 ZJH HC13-P2（设计 R2-5）：从「本装配器正在等」的局部循环里重入：什么都不做（外层那一次正在停，不能在它脚下拆容器）
+    if (reenteredDuringWait()) {
+        QZ_LOGE("Assembler", QStringLiteral("装配器正在停 / 装，重入的拆除被忽略"));   // 20261021 ZJH 留痕
+        return;
+    }
+    LifecycleScope lifecycle(this);   // 20261021 ZJH HC13-P2：生命周期动作中
     stopAll();           // 20261015 ZJH Q13a-T2 先停（拆工位钩子照跑：对位 / 装配工位先放手）
     // 20261015 ZJH Q13a 评审 A-M3：守 build 的不变式「析构上一代对象之前代次加一」——对位、设备运动钩子靠代次判断手里的指针还能不能用
     ++m_nBuildGeneration;
@@ -949,9 +994,31 @@ void SolutionAssembler::releaseAll() {
 }
 
 void SolutionAssembler::stopAll() {
+    // 20261021 ZJH HC13-P2（设计 R2-5）：从「本装配器正在等」的局部循环里重入的停：什么都不做——外层那一次正在停（或正在装、装完由它的调用方决定起不起）
+    if (reenteredDuringWait()) {
+        QZ_LOGE("Assembler", QStringLiteral("装配器正在停 / 装，重入的停止被忽略"));   // 20261021 ZJH 留痕
+        return;
+    }
+    LifecycleScope lifecycle(this);   // 20261021 ZJH HC13-P2：生命周期动作中（局部循环里来要统计的回上一份快照）
     // 20261005 ZJH BV 对位 P1-4A：最先调拆工位钩子——对位引擎在相机、工位停下之前中止挂起请求并放掉 StationRunner*，
     // 不让它在停机途中还往工位上膛、戳相机（停下之后工位对象可能随下一次 build 整批换掉）
+    // 20261021 ZJH HC13-P2：钩子留在调用线程上（对位 / 装配工位引擎有界面线程定时器，亲和换不了；它们各自有截止）
     runBeforeTeardownHook();
+    // 20261021 ZJH HC13-P2（设计 R2-4）：停节拍器 / 停监视器 / 停相机 / 停工位这一段是纯等待（最长：监视器在重连 10 s、每个卡住的工位 3 s），
+    // 原来在界面线程上死等，窗口「未响应」、顶栏「停止中」画不出来。现在经 ResponsiveWait：界面模式放临时线程、界面线程局部循环里等；
+    // 无头 / 用例照旧就地做。顺序与原来逐字相同（见 stopSourcesAndStations 里每段的原注释）
+    foundation::ResponsiveWait::run([this] { stopSourcesAndStations(); });
+    m_pSupervisor.reset();   // 20260905 ZJH 宿主一次性：下次 startAll() 成功会在 attachSupervisor() 里重新建一个。20261021 ZJH 销毁留在调用线程上
+    // 20260913 ZJH M4-P4：通道**最后**停，与 startAll 里「通道先起」正好相反。
+    // 反过来的话，一个还在跑最后一帧的工位会拿到已经停掉的通道，那一帧的结果发不出去却看不出原因。
+    // 这与既有的「先停相机源、后停工位」是同一条依赖顺序的两端：帧源在消费者之前停，
+    // 结果出口在消费者之后停。20261021 ZJH 留在调用线程上（通道对象有线程亲和）
+    m_commPool.stopAll();
+    if (m_pTower) m_pTower->setRunning(false);   // 20260929 ZJH M9 C6b：塔灯转停机（黄）
+    m_bStarted = false;
+}
+
+void SolutionAssembler::stopSourcesAndStations() {
     // 20260909 ZJH U1-e A（设计 §3.4）：先停内部节拍器，再停相机与工位。节拍器与相机同属"帧源"，遵循与
     // "先停源再停工位"完全一样的既有顺序（源停了才轮到消费者停，否则帧会继续往一条正在关的队列里灌）。
     // 放在整个函数最顶上、任何锁之外：节拍器不属于相机控制段（不碰 m_cameraCtrlMutex），也就不该被下面
@@ -966,10 +1033,8 @@ void SolutionAssembler::stopAll() {
     // 此时它不可能再持有或再去申请 m_cameraCtrlMutex，本函数再往下拿锁停相机才是安全的。
     // 顺带避免了另一个问题：相机在下面被主动停止的过程中，监视器如果还在跑，会把这次正常关闭误判成掉线、
     // 抢着去重连——先停监视器，这个误判的窗口根本不存在
-    if (m_pSupervisor) {
-        m_pSupervisor->stop();
-        m_pSupervisor.reset();   // 20260905 ZJH 宿主一次性：下次 startAll() 成功会在 attachSupervisor() 里重新建一个，这份不留着
-    }
+    // 20261021 ZJH HC13-P2：这里只停（join 巡检线程），对象的销毁挪到 stopAll 里、回到调用线程上做
+    if (m_pSupervisor) m_pSupervisor->stop();
     // 20260905 ZJH S2-b 终审修复波（C2）：上面 m_pSupervisor->stop() 内部的 WorkerHost::stop() 若巡检线程正卡在
     // fnRestart()（慢重连，真机断网时 open() 可能阻塞数秒）里迟迟不返回，等到超时会把巡检线程强制终止——
     // 强杀发生在线程持有 m_cameraCtrlMutex 的期间，被杀的线程永远不会执行到 unlock，这把非递归 QMutex 就此
@@ -984,14 +1049,11 @@ void SolutionAssembler::stopAll() {
         stopAllLocked();
         m_cameraCtrlMutex.unlock();
     }
-    for (auto& pRunner : m_vecRunners) pRunner->stop();   // 20260903 ZJH 相机已停，工位停不属于"相机控制段"，不占 m_cameraCtrlMutex
-    // 20260913 ZJH M4-P4：通道**最后**停，与 startAll 里「通道先起」正好相反。
-    // 反过来的话，一个还在跑最后一帧的工位会拿到已经停掉的通道，那一帧的结果发不出去却看不出原因。
-    // 这与既有的「先停相机源、后停工位」是同一条依赖顺序的两端：帧源在消费者之前停，
-    // 结果出口在消费者之后停
-    m_commPool.stopAll();
-    if (m_pTower) m_pTower->setRunning(false);   // 20260929 ZJH M9 C6b：塔灯转停机（黄）
-    m_bStarted = false;
+    // 20260903 ZJH 相机已停，工位停不属于"相机控制段"，不占 m_cameraCtrlMutex。
+    // 20261021 ZJH HC13-P2（设计 R2-2）：先给全部工位喊停（不等），再逐个 stop（join）——各工位同时收手，总等待 ≈ 最慢的那一帧。
+    // 原来逐个 stop：后面的工位要等前面的 join 完才收到停止，期间还在把自己队列里的帧一帧帧跑完（相机已停，队列里最多 capacity 帧）
+    for (auto& pRunner : m_vecRunners) pRunner->requestStop();   // 20261021 ZJH 全部喊停
+    for (auto& pRunner : m_vecRunners) pRunner->stop();          // 20261021 ZJH 逐个 join（中毒判定照旧逐个：3 s 没停下强杀、置毒）
 }
 
 bool SolutionAssembler::startCamera(const QString& strCamera, QString* pErr) {
@@ -1048,6 +1110,12 @@ RuntimeStats SolutionAssembler::collectStats() {
     // 真正依赖的前提。fps 滑窗的采样点在 m_statsMutex 外取值（nNowUs/nFramesNow 在进临界区之前就已经算好）、
     // push 在锁内——这个顺序假定只有一个调用者，两个并发调用方各自算一次采样点、再各自 push，push 的先后顺序
     // 未必等于取值的先后顺序，会让滑窗里的点乱序（新点在旧点前面），dFps 算出负值
+    // 20261021 ZJH HC13-P2（设计 R2-5）：生命周期动作（停线 / 装配）进行中——界面模式下那段等待在临时线程上、界面线程在局部循环里，
+    // 运行画面的统计定时器照常响。此刻不碰正在停 / 正在开的相机与工位（容器正在建 / 对象正在收尾），回上一份快照
+    if (m_nLifecycleDepth.load() > 0) {
+        QMutexLocker lockLast(&m_lastStatsMutex);   // 20261021 ZJH 护快照
+        return m_lastStats;                          // 20261021 ZJH 上一份（从没统计过 = 空）
+    }
     RuntimeStats out;
     const qint64 nNowUs = foundation::nowUs();
     out.nCollectedUs = nNowUs;
@@ -1144,6 +1212,10 @@ RuntimeStats SolutionAssembler::collectStats() {
         out.cameraStations.insert(kv.first, lst);
     }
 
+    {
+        QMutexLocker lockLast(&m_lastStatsMutex);   // 20261021 ZJH HC13-P2：留一份，生命周期动作中回它
+        m_lastStats = out;
+    }
     return out;
 }
 
@@ -1316,7 +1388,10 @@ void SolutionAssembler::onIoEdge(const QString& strDevice, int nLine, bool bRisi
     const auto it = m_mapIoTriggers.find(qMakePair(strDevice, nLine));
     if (it == m_mapIoTriggers.end()) return;
     for (const IoTrigger& t : it->second) {
-        if (t.bRising == bRising) t.pRunner->softTrigger(0);   // 没在跑、还在等上一帧的工位自己拒（返回假），这里不用管
+        if (t.bRising != bRising) continue;   // 20261021 ZJH 不是它等的沿
+        // 没在跑、还在等上一帧的工位自己拒（返回假）。
+        // 20261021 ZJH HC13-P3（评审 B-I4）：在跑却拒了 = 来料比检测快、这一件没拍——原来无声无息，现在记一条漏检（工位开了漏检时；没开什么都不做）
+        if (!t.pRunner->softTrigger(0) && t.pRunner->isRunning()) t.pRunner->noteTriggerRejected(0);
     }
 }
 

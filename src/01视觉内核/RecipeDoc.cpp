@@ -2,6 +2,8 @@
 
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝；覆盖之前先看一眼
 #include "Paths.h"
+#include "AtomicFile.h"   // 20261021 ZJH HC13-P1：配方原子写与备份
+#include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
 
 #include <QFile>
 #include <QFileInfo>
@@ -112,17 +114,10 @@ bool RecipeDoc::save(const QString& strPath, QString* pErr) const {
     // 解析不了的半截文件，那时下拉里这一项直接消失、现场以为配方丢了。
     // QSaveFile 是写临时文件再原子改名，要么旧的完整、要么新的完整
     if (refuseOverwriteNewer(strPath, pErr)) return false;   // 20260927 ZJH ② 复查 C15：同 Solution::save
-    QSaveFile f(strPath);
-    if (!f.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "写不了配方文件：%1（%2）").arg(strPath, f.errorString());
-        return false;
-    }
-    f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented));
-    if (!f.commit()) {
-        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "配方保存失败：%1（%2）").arg(strPath, f.errorString());
-        return false;
-    }
-    return true;
+    // 20261021 ZJH HC13-P1（设计 R1-1）：改走底座的原子写，替换前把上一版留成 .bak（同 Solution::save；读坏了 loadSolutionFile 退它）。
+    // 原来的 QSaveFile 没查 write 的返回值，磁盘满时可能 commit 一份半截内容；writeFileAtomic 查了
+    // 20261021 ZJH 评审 A-I4：目标现在解析不了（修复性存盘）就不刷新 bak
+    return foundation::writeFileAtomic(strPath, QJsonDocument(toJson()).toJson(QJsonDocument::Indented), /*bKeepBak*/true, pErr, &foundation::looksLikeJsonObject);
 }
 
 QString flowNameOf(const Solution& sol) {
@@ -218,37 +213,96 @@ QString flowDirOf(const QString& strRecipeDir) {
     return strRecipeDir + QStringLiteral("/flows");   // 见头文件：与配方一起部署，一个目录拷过去
 }
 
-bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn) {
-    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
+namespace {   // 20261021 ZJH HC13-P1：装载的一次尝试（主文件或它的备份）
 
+// 20261021 ZJH 一次尝试的结局：只有「文件内容坏了」才值得退备份（格式太新、流程缺了、合成不了都不是这份文件的损坏）。
+// 评审 A-I3：不存在 / 打不开（DocMissing）也不退——被占用、权限不对时退回去就是悄悄跑旧参数
+enum class LoadOutcome { Ok, DocBad, DocMissing, DocTooNew, FlowBad, ComposeBad };
+
+// 20261021 ZJH 读一次。strReadPath = 实际读的文件（主文件或 .bak）；bFromBak = 读的是备份（配方名兜底按原文件名）；
+// pRecovered 非空 = 允许流程文件也退它自己的备份，退了就往里记一句（界面语言）
+LoadOutcome loadSolutionFileOnce(const QString& strReadPath, bool bFromBak, const QString& strFlowDir, const ToolRegistry& registry,
+                                 Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered) {
     // 20260922 ZJH 先看它是不是配方。判据用**文件内容里有没有 flow 键**而不是文件名后缀：
     // 现场重命名文件是常事，而"里面写着它挂在哪条流程上"是这份文件的本质属性，改名改不掉。
     // 读不开 / 不是 JSON 这类错交给下面的 Solution::load 统一报（免得同一个错报两遍、措辞还不一样）
-    QFile probe(strPath);
+    QFile probe(strReadPath);
     bool bIsRecipe = false;
-    if (probe.open(QIODevice::ReadOnly)) {
+    // 20261021 ZJH 评审 A-I3：打不开 / 不存在——照原样借 load 报原因，但算 DocMissing（不退备份）
+    if (!probe.open(QIODevice::ReadOnly)) {
+        pOut->load(strReadPath, pErr);   // 20261021 ZJH 写「打不开方案文件」那句（不改 *pOut：打开就失败了）
+        return LoadOutcome::DocMissing;
+    }
+    {
         const QJsonDocument doc = QJsonDocument::fromJson(probe.readAll());
         bIsRecipe = doc.isObject() && !doc.object().value(QStringLiteral("flow")).toString().isEmpty();
+        // 20261021 ZJH HC13-P1：更新版本的程序存的文件不算损坏（退回旧备份会静默丢掉新内容）：照原样报，调用方不退 bak
+        if (doc.isObject() && formatTooNew(doc.object(), QString(), nullptr)) {
+            if (bIsRecipe) { RecipeDoc tooNew; tooNew.load(strReadPath, pErr); }   // 20261021 ZJH 借 load 写出那句「更新版本」的原因
+            else pOut->load(strReadPath, pErr);                                   // 20261021 ZJH 同上
+            return LoadOutcome::DocTooNew;
+        }
     }
-    if (!bIsRecipe) return pOut->load(strPath, pErr);   // 老的整份方案，原路不动
+    if (!bIsRecipe) return pOut->load(strReadPath, pErr) ? LoadOutcome::Ok : LoadOutcome::DocBad;   // 老的整份方案，原路不动
 
     RecipeDoc recipe;
-    if (!recipe.load(strPath, pErr)) return false;
+    if (!recipe.load(strReadPath, pErr)) return LoadOutcome::DocBad;
+    // 20261021 ZJH 读的是 x.recipe.json.bak 且文件里没写名字：名字按文件名兜底成了「x.recipe.json」——按原文件名改回「x」
+    if (bFromBak && recipe.strName.endsWith(QStringLiteral(".recipe.json"))) recipe.strName.chop(static_cast<int>(qstrlen(".recipe.json")));
 
     const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(recipe.strFlow);
     Solution flow;
     QString strFlowErr;
-    if (!flow.load(strFlowPath, &strFlowErr)) {
+    bool bFlowFromBak = false;   // 20261021 ZJH 流程用了它自己的备份
+    // 20261021 ZJH HC13-P1：允许退备份时流程也按 loadWithBackup 读（流程文件被所有配方共用，它坏了就是全线开不了机）
+    const bool bFlowOk = pRecovered ? flow.loadWithBackup(strFlowPath, &bFlowFromBak, &strFlowErr) : flow.load(strFlowPath, &strFlowErr);
+    if (!bFlowOk) {
         // 20260922 ZJH 这条错要说得非常具体：现场最容易撞上的就是"配方拷过来了、流程没拷"。
         // 只说"装载失败"的话，人会去翻配方文件，而问题根本不在那儿
         if (pErr) {
             *pErr = QCoreApplication::translate("RecipeDoc", "配方「%1」要的流程「%2」读不了：%3（找的是 %4）")
                         .arg(recipe.strName, recipe.strFlow, strFlowErr, strFlowPath);
         }
+        return LoadOutcome::FlowBad;
+    }
+    if (!composeSolution(flow, recipe, registry, pOut, pErr, pWarn)) return LoadOutcome::ComposeBad;
+    // 20261021 ZJH 流程是从备份读的：记一句、合成结果置脏（下次存盘把流程文件修好）
+    if (bFlowFromBak) {
+        if (pRecovered) *pRecovered << QCoreApplication::translate("RecipeDoc", "流程文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strFlowPath).fileName(), strFlowErr);
+        pOut->markDirty();
+    }
+    return LoadOutcome::Ok;
+}
+
+}   // namespace
+
+bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
+                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered) {
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
+    QString strMainErr;   // 20261021 ZJH 主文件那一次的原因
+    const LoadOutcome eMain = loadSolutionFileOnce(strPath, false, strFlowDir, registry, pOut, &strMainErr, pWarn, pRecovered);
+    if (eMain == LoadOutcome::Ok) return true;   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
+    // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
+    // 或者坏的不是这份文件本身（格式太新、流程缺、合成不了）——照原样报
+    const QString strBak = foundation::backupPathOf(strPath);   // 20261021 ZJH 备份路径
+    if (!pRecovered || eMain != LoadOutcome::DocBad || !QFileInfo::exists(strBak)) {
+        if (pErr) *pErr = strMainErr;
         return false;
     }
-    return composeSolution(flow, recipe, registry, pOut, pErr, pWarn);
+    QString strBakErr;      // 20261021 ZJH 备份那一次的原因（只进日志）
+    QStringList lstBakWarn; // 20261021 ZJH 备份合成的告警（成功才交出去）
+    Solution fromBak;       // 20261021 ZJH 先读进临时的：备份也读不了时 *pOut 不留半成品
+    if (loadSolutionFileOnce(strBak, true, strFlowDir, registry, &fromBak, &strBakErr, &lstBakWarn, pRecovered) != LoadOutcome::Ok) {
+        QZ_LOGE("RecipeDoc", QStringLiteral("方案 %1 读不了（%2），备份也读不了（%3）").arg(strPath, strMainErr, strBakErr));   // 20261021 ZJH 两份都坏
+        if (pErr) *pErr = strMainErr;   // 20261021 ZJH 报主文件的原因
+        return false;
+    }
+    *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
+    pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
+    if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
+    *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用
+    QZ_LOGW("RecipeDoc", QStringLiteral("方案 %1 读不了（%2），已从备份 %3 载入").arg(strPath, strMainErr, strBak));   // 20261021 ZJH 现场追查
+    return true;
 }
 
 namespace {   // 20261015 ZJH 本文件内部用

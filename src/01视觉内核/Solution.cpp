@@ -1,5 +1,7 @@
 #include "Solution.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
+#include "AtomicFile.h"   // 20261021 ZJH HC13-P1：方案原子写与备份
+#include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
 #include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位改动的审计摘要
@@ -232,22 +234,56 @@ bool Solution::load(const QString& strPath, QString* pErr) {
 bool Solution::save(const QString& strPath, QString* pErr) {
     if (refuseOverwriteNewer(strPath, pErr)) return false;   // 20260927 ZJH ② 复查 C15：盘上是更新版本存的，不盖（所有写方案 / 流程的出口一次守住）
     if (!foundation::Paths::ensureDir(QFileInfo(strPath).absolutePath(), pErr)) return false;
-    QFile f(strPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (pErr) *pErr = QCoreApplication::translate("Solution", "写不了方案文件：%1（%2）").arg(strPath, f.errorString()); return false; }
     const QByteArray bytes = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
-    if (f.write(bytes) != bytes.size()) { if (pErr) *pErr = QCoreApplication::translate("Solution", "方案文件写入不完整：%1").arg(strPath); return false; }
-    // 20260903 ZJH 终审 M12：write() 只是把字节交给 QFile 的写缓冲，磁盘满、网络盘断开、U 盘拔掉这类错误往往要到
-    // flush/close 才现形。原来写完直接 close() 不看返回值、照样 return true 并清脏标记——用户以为存上了，文件其实
-    // 是半截的，而脏标记一清，关窗时连「要不要保存」都不会再问。方案存网络盘或 U 盘是产线常规做法，这是真会丢数据。
-    // QFileDevice::close() 只在 flush 与引擎关闭都成功时才 unsetError()，所以关完再查 error() 能同时兜住这两种失败
-    const bool bFlushed = f.flush();
-    f.close();
-    if (!bFlushed || f.error() != QFileDevice::NoError) {
-        if (pErr) *pErr = QCoreApplication::translate("Solution", "方案文件落盘失败：%1（%2）").arg(strPath, f.errorString());
+    // 20260903 ZJH 终审 M12：write() 只是把字节交给写缓冲，磁盘满、网络盘断开、U 盘拔掉这类错误往往要到 flush/close 才现形——
+    // 用户以为存上了、文件其实半截，脏标记一清关窗时连「要不要保存」都不会再问。
+    // 20261021 ZJH HC13-P1（设计 R1-1 / R1-2）：原来 QFile + Truncate 直接覆盖，写到一半断电目标就是半截（流程文件被所有配方共用，坏一份全挂）。
+    // 改成原子写：先写同目录临时文件、commit（刷盘 + 原子替换）才动目标，任何一步失败目标一字不动；替换前把上一版留成 .bak（读坏了退它）。
+    // commit 的返回值同时兜住了原来 flush / close 之后查 error 的那两种失败
+    // 20261021 ZJH 评审 A-I4：目标现在的内容解析不了（从 bak 恢复后的修复性存盘）就不刷新 bak
+    if (!foundation::writeFileAtomic(strPath, bytes, /*bKeepBak*/true, pErr, &foundation::looksLikeJsonObject)) {
         return false;   // 20260903 ZJH 失败不清脏标记：内存里的改动还没安全落盘，方案就还是脏的
     }
-    m_bDirty = false;
-    return true;
+    m_bDirty = false;   // 20261021 ZJH 整份落盘了才清脏
+    return true;        // 20261021 ZJH 存好了
+}
+
+bool Solution::loadWithBackup(const QString& strPath, bool* pbUsedBak, QString* pErr) {
+    if (pbUsedBak) *pbUsedBak = false;   // 20261021 ZJH 缺省：没用备份
+    QString strMainErr;                  // 20261021 ZJH 主文件读不了的原因
+    if (load(strPath, &strMainErr)) return true;   // 20261021 ZJH 主文件好好的：照旧
+    // 20261021 ZJH 评审 A-I3：只有「内容坏了」（JSON 解析不了、结构不认）才退 bak。不存在 / 打不开（被占用、权限）不是损坏——
+    // 退了就是悄悄跑上一次存的旧参数（同开机「悄悄换一份就是跑错配方」那条原则），照原样报错
+    QFile fMain(strPath);   // 20261021 ZJH 再读一次判「是不是内容坏」与格式版本
+    if (!fMain.open(QIODevice::ReadOnly)) {
+        if (pErr) *pErr = strMainErr;   // 20261021 ZJH 不存在 / 打不开：主文件的原因
+        return false;
+    }
+    {
+        const QJsonDocument docMain = QJsonDocument::fromJson(fMain.readAll());   // 20261021 ZJH JSON 坏时为空文档
+        // 20261021 ZJH 格式太新不退 bak（设计 R1-3）：主文件没坏，是用旧程序开新版本存的文件——退回旧备份会静默丢掉新内容
+        if (docMain.isObject() && formatTooNew(docMain.object(), QString(), nullptr)) {
+            if (pErr) *pErr = strMainErr;   // 20261021 ZJH 「更新版本的程序存的」那句原因
+            return false;
+        }
+    }
+    const QString strBak = foundation::backupPathOf(strPath);   // 20261021 ZJH 备份路径
+    // 20261021 ZJH 没有备份：只能报主文件的原因（新装的现场、从没存过盘）
+    if (!QFileInfo::exists(strBak)) {
+        if (pErr) *pErr = strMainErr;
+        return false;
+    }
+    QString strBakErr;   // 20261021 ZJH 备份读不了的原因（只进日志：给人看的是主文件坏的原因）
+    if (!load(strBak, &strBakErr)) {
+        QZ_LOGE("Solution", QStringLiteral("方案 %1 读不了（%2），备份也读不了（%3）").arg(strPath, strMainErr, strBakErr));   // 20261021 ZJH 两份都坏：日志点名两个原因
+        if (pErr) *pErr = strMainErr;   // 20261021 ZJH 调用方报主文件的原因
+        return false;
+    }
+    m_bDirty = true;                     // 20261021 ZJH 置脏：下次存盘把主文件修好（load 清过脏，这里再置上）
+    if (pbUsedBak) *pbUsedBak = true;    // 20261021 ZJH 告诉调用方用了备份（报警、审计）
+    if (pErr) *pErr = strMainErr;        // 20261021 ZJH 主文件坏的原因（调用方报警用）
+    QZ_LOGW("Solution", QStringLiteral("方案 %1 读不了（%2），已从备份 %3 载入").arg(strPath, strMainErr, strBak));   // 20261021 ZJH 现场追查
+    return true;   // 20261021 ZJH 用备份载入了
 }
 
 StationDef* Solution::station(const QString& strStation) {

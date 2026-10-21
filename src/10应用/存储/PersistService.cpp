@@ -365,6 +365,17 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             row.items = rec.pDisplay->items;   // 20260927 ZJH 隐式共享的 O(1) 拷贝；DisplayPack 建好后只读，跨线程只读安全
             row.nodes = rec.pDisplay->nodes;
         }
+        // 20261021 ZJH HC13-P3（设计 R3-2）：漏检记录（硬触发丢帧）没有显示包——在「没通过的节点」一栏写明原因，
+        // 库里 / 导出的 CSV 里看得出这一行 NG 不是检出来的，而是没检（与软触发超时那种无帧行区分开）
+        if (rec.bMissed) {
+            vision::NodeBrief nb;                                           // 20261021 ZJH 一条说明
+            nb.strNode = QStringLiteral("漏检");                            // 20261021 ZJH i18n: skip（落库数据，按原文存）
+            nb.status = abi::ToolStatus::Failed;                            // 20261021 ZJH 不通过
+            nb.bOk = false;
+            nb.strError = rec.nMissedKind == 2 ? QStringLiteral("触发来时上一件还没检完，这一下被拒，这一件没拍，已按 NG 出")   // 20261021 ZJH i18n: skip（落库数据；评审 B-I4：IO 触发被拒）
+                                               : QStringLiteral("帧在队列里被丢弃（队列满或过期），这一件没检，已按 NG 出");   // 20261021 ZJH i18n: skip（落库数据）
+            row.nodes = {nb};
+        }
         ++m_nRowsSubmitted;
         if (!m_pStore->submit(RecordOp::insert(std::move(row)))) ++m_nRowsRejected;
     }

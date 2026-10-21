@@ -36,6 +36,11 @@ struct RunRecord {
     // 20261015 ZJH Q13c-T2：开放结果这一轮的值（设计 2026-10-15-quartz-q13c-interface-design R7：名字、类型、位号、值、标志），
     // 按工位的开放结果清单逐项；清单为空时为空，超时记录带整份清单、标志全 0（本轮没算）。**尾部追加**
     QVector<ExposedValue>             vecExposed;
+    // 20261021 ZJH HC13-P3（设计 docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md R3-2）：漏检记录——硬触发工位的帧在队列里被挤掉 / 过期丢掉，
+    // 一帧一件 = 这一件没检。bHasFrame 假、bOk 假（按 NG 出）、件号是被丢那一帧的。消费方：报警台账报「漏检」（不进连续 NG / 良率滑窗）、落库一行写明原因。**尾部追加**
+    bool                              bMissed = false;
+    // 20261021 ZJH HC13-P3（评审 B-I4）：漏检的原因——1 = 帧在队列里被挤掉 / 过期（硬触发）；2 = 触发来时上一件还没检完、这一下被拒（IO 触发）。尾部追加
+    int                               nMissedKind = 0;
 };
 
 // 20260903 ZJH 发布走 std::function（spec §5.5）：在工位线程上调用，接收方必须线程安全且不阻塞；适配层转成 Qt 信号

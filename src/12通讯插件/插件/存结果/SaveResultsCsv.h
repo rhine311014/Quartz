@@ -188,9 +188,34 @@ inline std::string fileNameOf(const Settings& s, long long nRecipe, long long nU
     return strBase + ".csv";
 }
 
+// 20261021 ZJH HC13-P5（设计 R5-1）：这一格会不会被 Excel / WPS 当公式（以 = + - @ 制表符 回车开头）且不是普通数字。
+// 负数测量值（-0.05、-1e-3）照常是数字；「=HYPERLINK(...)」「@SUM(...)」「-1+2」这类当公式。同宿主 RecordExport::csvField 一个口径（插件不链宿主，各留一份）
+inline bool looksLikeFormula(std::string_view s) {
+    if (s.empty()) return false;
+    const char c0 = s.front();   // 20261021 ZJH 首字符
+    if (c0 != '=' && c0 != '+' && c0 != '-' && c0 != '@' && c0 != '\t' && c0 != '\r') return false;
+    // 20261021 ZJH 普通数字：[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?
+    std::size_t i = 0;                                   // 20261021 ZJH 扫描位置
+    if (s[i] == '+' || s[i] == '-') ++i;                 // 20261021 ZJH 符号
+    std::size_t nDigits = 0;                             // 20261021 ZJH 尾数里的数字个数
+    while (i < s.size() && s[i] >= '0' && s[i] <= '9') { ++i; ++nDigits; }
+    if (i < s.size() && s[i] == '.') { ++i; while (i < s.size() && s[i] >= '0' && s[i] <= '9') { ++i; ++nDigits; } }
+    if (nDigits == 0) return true;                       // 20261021 ZJH 符号后面不是数字：公式
+    if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {  // 20261021 ZJH 指数
+        ++i;
+        if (i < s.size() && (s[i] == '+' || s[i] == '-')) ++i;
+        std::size_t nExp = 0;
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9') { ++i; ++nExp; }
+        if (nExp == 0) return true;
+    }
+    return i != s.size();                                // 20261021 ZJH 后面还有别的：公式
+}
+
 // 20261020 ZJH 一个 CSV 字段：加双引号，里面的双引号写两个（RFC 4180）
+// 20261021 ZJH HC13-P5：像公式的前面加一个 '（表格软件按文字显示，不执行）
 inline std::string field(std::string_view s) {
     std::string strOut = "\"";   // 20261020 ZJH 结果
+    if (looksLikeFormula(s)) strOut.push_back('\'');   // 20261021 ZJH 防公式注入
     for (const char c : s) {
         if (c == '"') strOut += "\"\"";
         else strOut.push_back(c);

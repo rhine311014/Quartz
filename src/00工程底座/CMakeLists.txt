@@ -26,6 +26,12 @@ add_library(quartz_foundation STATIC
     # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（无状态，只调系统接口：同 ProcMemory 留在静态库里）
     ProcessQos.h
     ProcessQos.cpp
+    # 20261021 ZJH HC13-P1：配置 / 方案文件的原子写（无状态：同 ProcMemory 留在静态库里）
+    AtomicFile.h
+    AtomicFile.cpp
+    # 20261021 ZJH HC13-P2：界面线程上的慢等待不冻界面（只被 exe 里的代码调用：留在静态库里）
+    ResponsiveWait.h
+    ResponsiveWait.cpp
     Logger.h
     Audit.h          # 20260915 ZJH M8-T1：审计上下文（当前用户）。.cpp 同 Logger 编进 quartz_abi.dll——它是进程唯一状态
     Watchdog.h

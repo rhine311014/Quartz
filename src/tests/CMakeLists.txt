@@ -160,6 +160,12 @@ add_executable(quartz_tests
     TestStationRunner.cpp
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
     TestSolution.cpp
+    TestHc13AtomicSave.cpp    # 20261021 ZJH HC13-P1：方案 / 配方 / 流程原子写、留 .bak、读坏了退 .bak
+    TestHc13Lifecycle.cpp     # 20261021 ZJH HC13-P2：停线 / 装配的慢等待离开界面线程、工位先全部喊停
+    TestHc13Missed.cpp        # 20261021 ZJH HC13-P3：硬触发工位丢帧 → 漏检记录与报警
+    TestHc13AlarmJournal.cpp  # 20261021 ZJH HC13-P5：报警台账落盘、开机恢复未确认的、确认记审计
+    TestHc13Logging.cpp       # 20261021 ZJH HC13-P5：日志级别可配、按天滚、归档保留
+    TestHc13Csv.cpp           # 20261021 ZJH HC13-P5：CSV 防公式注入（记录导出与存结果插件同一口径）
     TestTemplatePlugin.cpp
     TestColorRecognize.cpp
     TestDataHistory.cpp
@@ -601,6 +607,8 @@ add_executable(quartz_tests
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
+    # 20261021 ZJH HC13-P5：日志级别的解析与取用顺序（logLevelFromText / resolveLogLevel，见 TestHc13Logging.cpp）
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommandLine.cpp
     # 20260908 ZJH SM Task 10：EvalConfig/EvalSynth/EvalReport 是纯函数（无 Qt 事件循环/相机/工位依赖），
     # 同样属于 quartz 可执行目标却没有独立库可链，跟上面两个源文件一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalConfig.cpp

@@ -279,6 +279,7 @@ private:
     bool            m_bSingle = false;                    // 20261015 ZJH 单次运行进行中
     LineCaller      m_singleCaller;                       // 20261015 ZJH 谁下的单次运行（审计）
     bool            m_bSingleStopping = false;            // 20261015 ZJH 停止（8）在等这一单做完（算忙）
+    bool            m_bSingleFinishing = false;           // 20261021 ZJH HC13-P2（评审 A-I2）：这一单正在收尾（局部循环里排进来的完成回调 / 超时不重入）
     LineResultState m_eLastSingleOutcome = LineResultState::None;   // 20261015 ZJH Q13d 评审 A-M8：最近一单的收尾结果
     LineCaller      m_singleStopCaller;                   // 20261015 ZJH 谁下的停止
     DoneFn          m_fnSingleStopDone;                   // 20261015 ZJH 等完调的回调

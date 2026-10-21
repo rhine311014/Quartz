@@ -109,8 +109,11 @@ QString assetPrefixOf(const Solution& sol);
 // 写的略有出入，这里是深思后的改动）：配方与它引用的流程是**一起部署**的——P4 要把它们拷到
 // 从机上，一个目录拷过去比两个目录各拷一次少一次出错机会，也不会出现"配方拷了、流程忘了"的半套。
 QString flowDirOf(const QString& strRecipeDir);
+// 20261021 ZJH HC13-P1（设计 R1-3 / R1-4）：pRecovered 非空 = 允许退备份——方案 / 配方文件读不了（打不开、JSON 坏、结构不认）时读 <路径>.bak，
+// 流程文件读不了时读它自己的 .bak；退了就往 pRecovered 里记一句（界面语言，调用方报警 + 审计）并把结果置脏（下次存盘修好主文件）。
+// 格式太新不退（不是损坏）。pRecovered 为空 = 与原来逐字相同（编辑器打开、比对盘上内容这类人在场的读不自动退）
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //

@@ -18,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>   // 20261021 ZJH HC13-P5：导出完成时窗口还在不在
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -307,13 +308,7 @@ StorageSettingsDialog::StorageSettingsDialog(const vision::StorageConfig& cfg, c
                                                                       strStation.isEmpty() ? QString() : QLatin1Char('_') + strStation));
             const QString strFile = QFileDialog::getSaveFileName(this, tr("导出检测记录"), strDefault, QStringLiteral("CSV (*.csv)"));
             if (strFile.isEmpty()) return;
-            QString strErr;
-            int nRows = 0;
-            QApplication::setOverrideCursor(Qt::WaitCursor);
-            const bool bOk = m_fnExport(dFrom, dTo, strStation, strFile, &strErr, &nRows);
-            QApplication::restoreOverrideCursor();
-            m_pLblExport->setText(bOk ? tr("已导出 %1 行：%2").arg(nRows).arg(QDir::toNativeSeparators(strFile))
-                                      : tr("导出失败：%1").arg(strErr));
+            startExport(dFrom, dTo, strStation, strFile);   // 20261021 ZJH HC13-P5：后台导出（原来在这里同步做、窗口卡住）
         });
         pV->addStretch(1);
         pTabs->addTab(pPage, tr("记录与导出"));
@@ -389,6 +384,52 @@ void StorageSettingsDialog::setPreviewFn(std::function<QString(const vision::Sto
 
 void StorageSettingsDialog::setResumeRetentionFn(std::function<void()> fn) { m_fnResume = std::move(fn); }
 
+StorageSettingsDialog::~StorageSettingsDialog() {
+    // 20261021 ZJH HC13-P5：还在导出（窗口被父对象连带析构的那种）——等导出线程做完；它的完成回调经 QPointer 投递，本对象没了就不执行
+    if (m_threadExport.joinable()) m_threadExport.join();
+}
+
+void StorageSettingsDialog::reject() {
+    // 20261021 ZJH HC13-P5：导出进行中不关，说一句（关掉的话导出照样在写文件，结果却没人看）
+    if (m_bExporting) {
+        m_pLblExport->setText(tr("正在导出，导完再关"));
+        return;
+    }
+    QDialog::reject();
+}
+
+void StorageSettingsDialog::startExport(const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile) {
+    if (m_bExporting || !m_fnExport) return;      // 20261021 ZJH 已在导出 / 没接
+    if (m_threadExport.joinable()) m_threadExport.join();   // 20261021 ZJH 上一次的线程（早已做完）收掉
+    m_bExporting = true;                          // 20261021 ZJH 导出中
+    m_pBtnExport->setEnabled(false);              // 20261021 ZJH 不重复点
+    m_pLblExport->setText(tr("正在导出…"));       // 20261021 ZJH 告诉人在做
+    const ExportFn fn = m_fnExport;               // 20261021 ZJH 按值带进线程（导出只读库、写文件，不碰界面对象）
+    QPointer<StorageSettingsDialog> pSelf(this);  // 20261021 ZJH 完成时窗口还在不在
+    m_threadExport = std::thread([fn, dFrom, dTo, strStation, strFile, pSelf] {
+        QString strErr;   // 20261021 ZJH 失败原因
+        int nRows = 0;    // 20261021 ZJH 导出行数
+        bool bOk = false; // 20261021 ZJH 成没成
+        try {
+            bOk = fn(dFrom, dTo, strStation, strFile, &strErr, &nRows);
+        } catch (...) {
+            strErr = QCoreApplication::translate("quartz::ui::StorageSettingsDialog", "导出时出了异常");   // 20261021 ZJH 评审 B-m8：上屏的原因要译（translate 工作线程上也能用）
+        }
+        // 20261021 ZJH 回界面线程收尾（窗口没了就什么都不做：QPointer 在投递那一刻判）
+        QMetaObject::invokeMethod(qApp, [pSelf, bOk, strFile, strErr, nRows] {
+            if (pSelf) pSelf->finishExport(bOk, strFile, strErr, nRows);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void StorageSettingsDialog::finishExport(bool bOk, const QString& strFile, const QString& strErr, int nRows) {
+    if (m_threadExport.joinable()) m_threadExport.join();   // 20261021 ZJH 线程此刻已经投递完、在退出
+    m_bExporting = false;                        // 20261021 ZJH 导完了
+    m_pBtnExport->setEnabled(true);
+    m_pLblExport->setText(bOk ? tr("已导出 %1 行：%2").arg(nRows).arg(QDir::toNativeSeparators(strFile))
+                              : tr("导出失败：%1").arg(strErr));
+}
+
 void StorageSettingsDialog::setExportFn(ExportFn fn) {
     m_fnExport = std::move(fn);
     m_pBtnExport->setVisible(m_fnExport != nullptr);
@@ -441,6 +482,11 @@ vision::StorageConfig StorageSettingsDialog::result() const {
 }
 
 void StorageSettingsDialog::accept() {
+    // 20261021 ZJH HC13-P5（评审 A-N8 / B-I7）：导出进行中不确定——确定会让对话框关掉、析构时等导出线程做完，界面又冻到导完（同 reject 拦）
+    if (m_bExporting) {
+        m_pLblExport->setText(tr("正在导出，导完再关"));
+        return;
+    }
     const vision::StorageConfig c = result();
     // 20260927 ZJH 数据根先校验（空 = 缺省，交给出口解析；非空要是个合法的本机子目录）
     if (!c.strDataRoot.isEmpty()) {

@@ -54,7 +54,12 @@ public:
     bool        fromJson(const QJsonObject& o, QString* pErr);
     QJsonObject toJson() const;
     bool        load(const QString& strPath, QString* pErr);          // 20260903 ZJH 文件不存在、JSON 坏、结构错都返回 false 并给原因
-    bool        save(const QString& strPath, QString* pErr);          // 20260903 ZJH 建父目录、缩进写出，成功后清脏
+    // 20260903 ZJH 建父目录、缩进写出，成功后清脏。20261021 ZJH HC13-P1（设计 R1-1）：原子写（先写临时文件、commit 才替换），替换前把上一版留成 <路径>.bak
+    bool        save(const QString& strPath, QString* pErr);
+    // 20261021 ZJH HC13-P1（设计 R1-3）：读方案；主文件打不开 / JSON 坏 / 结构不认时退回 <路径>.bak。
+    // 退了 bak：返回真、*pbUsedBak = 真、*pErr 写**主文件**坏的原因（调用方报警用）、方案置脏（下次存盘就把主文件修好）。
+    // 主文件是更新版本的程序存的（格式太新）不退——那不是损坏，退回旧备份会静默丢掉新内容。bak 也读不了：返回假，原因写主文件的
+    bool        loadWithBackup(const QString& strPath, bool* pbUsedBak, QString* pErr);
     StationDef*       station(const QString& strStation);
     const StationDef* station(const QString& strStation) const;
 

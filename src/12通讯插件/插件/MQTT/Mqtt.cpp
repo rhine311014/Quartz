@@ -100,6 +100,8 @@ struct MqttInst {
     std::map<std::string, std::string> mapRetainSent; // 20261020 ZJH retained 主题 → 这一次连接里发过的载荷（值没变不重发；重连清空 = 全部重发）
     std::set<std::string>    setRecipeIds;        // 20261020 ZJH 上一次发过 isPrepared 的配方号（删掉的要清，评审 A-M2 / B-I3）
     std::map<std::string, PendingAction> mapPending;  // 20261020 ZJH userId → 在等结论的动作
+    mp::OfflineResults       offline;             // 20261021 ZJH HC13-P5：断线期间攒的结果（连上后补发）
+    bool                     bOfflineWarned = false;   // 20261021 ZJH 这一段断线已经提示过「先攒着」
     unsigned long long       nNextCmd = 1;        // 20261020 ZJH 下一个动作序号（userId 用）
     std::thread              thr;                 // 20261020 ZJH 插件线程
     std::atomic<bool>        bStop{false};        // 20261020 ZJH 要停
@@ -195,6 +197,8 @@ void publish(MqttInst* p, Outgoing msg) {
     msg.strPayload = mp::formatJson(msg.strPayload, p->set);
     logDebug(p, "发布 " + msg.strTopic + "（" + std::to_string(msg.strPayload.size()) + " 字节，QoS " + std::to_string(msg.nQos) + (msg.bRetain ? "，retained）" : "）"));   // 20261020 ZJH 评审 B-M5
     if (msg.nQos == 0) {
+        // 20261021 ZJH HC13-P5（评审 A-I5 c）：积压过了软上限时，结果整条进补发缓冲（开了补发时），不丢——等积压降下去由 pumpOffline 按序发
+        if (p->strOut.size() > kQos0SoftLimit && mp::isResultTopic(msg.strTopic) && p->offline.push(msg.strTopic, msg.strPayload)) return;
         if (p->strOut.size() > kQos0SoftLimit) {   // 20261020 ZJH broker 收得慢：丢 QoS 0，不等硬上限断线（评审 A-M8）
             if (!p->bQos0Dropping) logWarn(p, "broker 收得慢（积压超过 1 MiB）：QoS 0 的消息先丢掉");
             p->bQos0Dropping = true;
@@ -299,6 +303,20 @@ void publishResult(MqttInst* p, const kit::JsonValue& rec) {
     if (!p->set.bPublishResults) return;
     const mp::ResultTopics topics = mp::resultTopics(rec);
     const std::string strBase = "recipes/" + topics.strRecipeId + "/";   // 20261020 ZJH 相对前缀
+    // 20261021 ZJH HC13-P5（设计 R5-3）：没连上时结果整条先攒着（有上限、满了丢最旧），连上后按先后补发；当前值主题不攒（补了只是闪一遍旧值）
+    if (p->bPublish && p->eLink != Link::Up) {
+        if (p->offline.push(mp::topicOf(p->set, strBase + "result"), topics.strResult) && !p->bOfflineWarned) {
+            logWarn(p, "和 broker 没连上：结果先攒着（最多 " + std::to_string(p->offline.nCap) + " 条），连上后补发");
+            p->bOfflineWarned = true;   // 20261021 ZJH 这一段断线只说一次
+        }
+        return;
+    }
+    // 20261021 ZJH 评审 A-I5 a / B-I8：连上了但积压还没补完——新结果排到积压尾（直接发就插到了旧积压前面，乱序）；当前值主题照常（它本来就只要最新）
+    if (p->bPublish && !p->offline.deq.empty()) {
+        p->offline.push(mp::topicOf(p->set, strBase + "result"), topics.strResult);
+        for (const auto& prValue : topics.vecValues) publish(p, Outgoing{mp::topicOf(p->set, strBase + prValue.first), prValue.second, p->set.nQosResults, false});
+        return;
+    }
     publish(p, Outgoing{mp::topicOf(p->set, strBase + "result"), topics.strResult, p->set.nQosResults, false});
     for (const auto& prValue : topics.vecValues) publish(p, Outgoing{mp::topicOf(p->set, strBase + prValue.first), prValue.second, p->set.nQosResults, false});
 }
@@ -384,9 +402,20 @@ void dropLink(MqttInst* p, const std::string& strWhy) {
     p->bAwaitPing = false;
     p->strIn.clear();
     p->strOut.clear();
-    const std::size_t nLost = p->vecInFlight.size() + static_cast<std::size_t>(std::count_if(p->deqQueue.begin(), p->deqQueue.end(), [](const Outgoing& m) { return !m.bRetain; }));
+    // 20261021 ZJH HC13-P5（设计 R5-3）：在途 / 排队里没确认送达的**结果整条**挪进补发缓冲（连上后重发：QoS ≥ 1 的可能重复一次，按结果号去重），
+    // 其余（错误、当前值）照旧不补。按原先后：在途的比排队的早
+    std::size_t nLost = 0;   // 20261021 ZJH 不补发的条数
+    // 20261021 ZJH 评审 A-I5 b：这批比补发缓冲里剩下的都早（补发进行到一半又断线时缓冲里还有更晚的）——按原先后插到最前：逆序 pushFront。
+    // 先在途（更早）、后排队；排队的先从尾往前插，再插在途的
+    for (auto it = p->deqQueue.rbegin(); it != p->deqQueue.rend(); ++it) {
+        if (!it->bRetain && !(mp::isResultTopic(it->strTopic) && p->offline.pushFront(it->strTopic, it->strPayload))) ++nLost;
+    }
+    for (auto it = p->vecInFlight.rbegin(); it != p->vecInFlight.rend(); ++it) {
+        if (!it->msg.bRetain && !(mp::isResultTopic(it->msg.strTopic) && p->offline.pushFront(it->msg.strTopic, it->msg.strPayload))) ++nLost;
+    }
     if (nLost > 0) logWarn(p, "断线时还有 " + std::to_string(nLost) + " 条结果 / 错误没确认送达：不补发");
-    p->vecInFlight.clear();   // 20261020 ZJH 在途的结果 / 错误不补发（取舍 D-o）
+    if (!p->offline.deq.empty()) logWarn(p, "断线：" + std::to_string(p->offline.deq.size()) + " 条结果没确认送达，连上后补发");
+    p->vecInFlight.clear();   // 20261020 ZJH 在途的结果 / 错误不补发（取舍 D-o）。20261021 ZJH HC13-P5：结果整条已挪进补发缓冲
     p->deqQueue.clear();     // 20261020 ZJH retained 的不必留：连上按 mapRetainWant 整批发
     p->setInQos2.clear();
     p->mapRetainSent.clear();
@@ -403,6 +432,24 @@ void onConnected(MqttInst* p) {
     for (const auto& kv : p->mapRetainWant) {
         p->mapRetainSent[kv.first] = kv.second.strPayload;
         publish(p, kv.second);
+    }
+    // 20261021 ZJH HC13-P5：断线期间攒的结果从下一拍起分批补发（pumpOffline：积压小了才发，不一下子顶到 QoS 0 的软上限被丢）
+    if (!p->offline.deq.empty()) logInfo(p, "补发断线期间的结果 " + std::to_string(p->offline.deq.size()) + " 条");
+    if (p->offline.nDropped > 0) {
+        logWarn(p, "断线期间结果超过补发上限：最旧的 " + std::to_string(p->offline.nDropped) + " 条没能留住");
+        p->offline.nDropped = 0;
+    }
+    p->bOfflineWarned = false;   // 20261021 ZJH 下一段断线再提示
+}
+
+// 20261021 ZJH HC13-P5：补发断线期间攒的结果——连着、套接字积压不到 QoS 0 软上限的一半、QoS ≥ 1 窗口前面没排队时才发一批（每拍最多 50 条）
+void pumpOffline(MqttInst* p) {
+    if (p->eLink != Link::Up || p->offline.deq.empty()) return;
+    for (int k = 0; k < 50 && !p->offline.deq.empty(); ++k) {
+        if (p->strOut.size() > kQos0SoftLimit / 2) return;            // 20261021 ZJH broker 收得慢：下一拍再发
+        if (p->set.nQosResults > 0 && !p->deqQueue.empty()) return;   // 20261021 ZJH QoS ≥ 1：窗口满着、前面还排着，先等它们（保次序）
+        auto pr = p->offline.popFront();   // 20261021 ZJH 最早的一条（字节数一并扣）
+        publish(p, Outgoing{std::move(pr.first), std::move(pr.second), p->set.nQosResults, false});
     }
 }
 
@@ -658,6 +705,8 @@ bool handleEvent(MqttInst* p, int nType, const char* szJson) {
 
 // 20261020 ZJH 关连接（停实例）：连着就发 DISCONNECT 并尽力把积压发完（最多约 200 ms），再优雅关（评审 A-M5：原来发完立刻 RST，DISCONNECT 可能被丢）
 void closeAll(MqttInst* p) {
+    // 20261021 ZJH HC13-P5（评审 A-N11）：停实例时还攒着没补发的结果——丢掉，但要说一句（原来静默）
+    if (!p->offline.deq.empty()) logWarn(p, "停止时还有 " + std::to_string(p->offline.deq.size()) + " 条断线期间的结果没补发出去：丢弃");
     if (p->hSock != INVALID_SOCKET && p->eLink == Link::Up) {
         wire(p, mq::encodeDisconnect());
         for (int k = 0; k < 20 && !p->strOut.empty() && p->hSock != INVALID_SOCKET; ++k) {
@@ -692,6 +741,7 @@ void runLoop(MqttInst* p) {
         expirePending(p);
         keepAlive(p);
         pumpQueue(p);
+        pumpOffline(p);   // 20261021 ZJH HC13-P5：补发断线期间攒的结果（排在窗口里排队的之后）
         if (p->strOut.size() > kMaxOutBytes) dropLink(p, "broker 不收数据（积压超过 4 MiB）");
         if (p->hSock != INVALID_SOCKET && p->eLink != Link::Connecting) writeLink(p);
     }
@@ -743,6 +793,9 @@ int startImpl(MqttInst* p, const char* szConfig, const QuartzCommHostApi* pApi, 
         return 1;
     }
     p->set = mp::settingsOf(p->cfg, machineName());
+    p->offline.clear();                                                          // 20261021 ZJH HC13-P5：补发缓冲从空起
+    p->offline.nCap = static_cast<std::size_t>(p->set.nOfflineResults);          // 20261021 ZJH 上限按设置
+    p->bOfflineWarned = false;
     p->bPublish = (pApi->nAccess & QUARTZ_COMM_ACCESS_MONITOR) != 0;
     p->bControl = (pApi->nAccess & QUARTZ_COMM_ACCESS_CONTROL) != 0;
     p->pApi = pApi;

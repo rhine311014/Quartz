@@ -3,6 +3,8 @@
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：三条装载路径共用同一个装载器
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后引用体检留痕
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，无头模式也要能跑真机（Task 8）
+#include "Audit.h"              // 20261021 ZJH HC13-P1：方案从备份载入记审计
+#include "CommandLine.h"        // 20261021 ZJH HC13-P5：resolveLogLevel（日志级别同界面那条路）
 #include "Clock.h"
 #include "CrashGuard.h"
 #include "ExceptionText.h"      // 20260929 ZJH 规范审查 P0-6：注入崩溃守卫的异常描述（认得 HALCON）
@@ -108,7 +110,11 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
 
     LoggerConfig logCfg;
     logCfg.strDir = Paths::logs();
+    // 20261021 ZJH HC13-P5（设计 R5-4）：日志级别同界面那条路（命令行 → 环境变量 → Info）
+    QString strLogLevelFrom;   // 20261021 ZJH 级别从哪来
+    logCfg.minLevel = resolveLogLevel(opt.strLogLevel, qEnvironmentVariable("QUARTZ_LOG_LEVEL"), &strLogLevelFrom);
     if (!Logger::instance().start(logCfg, &strErr)) out << "logger: " << strErr << "\n";
+    QZ_LOG(std::max(logCfg.minLevel, LogLevel::Info), "Headless", QStringLiteral("日志级别：%1（来自 %2）").arg(QString::fromLatin1(logLevelName(logCfg.minLevel)).trimmed(), strLogLevelFrom));   // 20261021 ZJH 记一行（按 Info 与所设级别取高：调到 error 也留得下）
     {
         // 20261014 ZJH Q12a-T3 C1（裁定 Q12a-R10）：无头运行没有可见窗口，最容易被系统当成后台进程放进节能调度——起来就退出（同 main.cpp）
         bool bQosWarn = false;   // 20261014 ZJH 这句该不该记告警（Q12a 评审 A-m4）
@@ -211,9 +217,16 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     // `--headless --solution 某配方.recipe.json` 当场装出 stations=0 的空壳，还退出码 0，
     // 也就是说**不做端到端验证的话，这个缺口会一路带到现场**
     QStringList lstRecipeWarn;
+    QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：方案 / 流程读坏了、退了备份的说明（无头打到标准输出 + 审计）
     const QString strFlowDir = flowDirOf(quartz::foundation::Paths::recipes());
     auto loadOne = [&](const QString& strPath) {
-        return loadSolutionFile(strPath, strFlowDir, registry, &solution, &strErr, &lstRecipeWarn);
+        const bool bOk = loadSolutionFile(strPath, strFlowDir, registry, &solution, &strErr, &lstRecipeWarn, &lstRecovered);
+        // 20261021 ZJH 退了备份：照常跑（备份是上一次存成功的那一版），但无头常被拿来做验收与长跑——打出来、记审计
+        for (const QString& strRec : lstRecovered) {
+            out << "solution recovered from backup: " << strRec << "\n";   // 20261021 ZJH 标准输出一行
+            quartz::foundation::Audit::record(QStringLiteral("方案从备份载入"), strPath, strRec);   // 20261021 ZJH 审计
+        }
+        return bOk;
     };
     if (!opt.strSolution.isEmpty()) {
         if (!loadOne(opt.strSolution)) { out << "solution load failed: " << strErr << "\n"; out.flush(); shutdownFoundation(); return 6; }
@@ -344,8 +357,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
         const qint64 nEndUs = nStartUs + static_cast<qint64>(opt.nSoakMinutes) * 60 * 1'000'000LL;
         qint64 nNextSampleUs = nStartUs + 10 * 1'000'000LL;   // 20260905 ZJH 第一条样本落在 t=10s
         qint64 nWindowMaxAgeUs = 0;                            // 本 10 s 窗口内看到的 nLastAgeUs 滚动最大值
-        // 20260913 ZJH HC1-T3：私有提交只进打印行、不进 SoakSample——soakVerdict 的六条判据一个字没改，
-        // 本切片只是把「判泄漏该看哪个数」摆到长跑日志里；run_bench.ps1 的收敛判据读的就是这一列
+        // 20260913 ZJH HC1-T3：私有提交原来只进打印行、不进 SoakSample；run_bench.ps1 的收敛判据读的就是这一列。
+        // 20261021 ZJH HC13-P4（评审 B-m10）：现在也进 SoakSample、判据⑤改看它（见下面采样处），上面「判据一字没改」那句作废
         quint64 nPrivateBytes = 0;
         quint64 nFramesAtWindowStart = 0;                      // 算本窗口 fps 用：本窗口末帧数 - 上一条样本时的帧数
         bool bFirstWindow = true;                              // 第一条样本没有"上一条"可减，fps 打 0 而不是瞎猜
@@ -368,12 +381,14 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 // 20260905 ZJH 帧/丢包/池借不到按相机求和；池峰值取各相机峰值里的最大值（不是求和——峰值是
                 // "某一时刻用了多少块"，加起来没有物理意义）；队列丢弃=各工位 nDropped+nExpired 之和，峰值同理取 max
                 quint64 nFramesTotal = 0, nLostTotal = 0, nPoolFailedTotal = 0, nPoolUsedTotal = 0;
+                quint64 nSpscTotal = 0;   // 20261021 ZJH HC13-P4：采集队列满丢的（判据②的分子）
                 int nPoolPeak = 0;
                 for (const CameraStats& cs : rs.cameras) {
                     nFramesTotal     += cs.nFrames;
                     nLostTotal       += cs.nLostPacket;
                     nPoolFailedTotal += cs.pool.nFailed;
                     nPoolUsedTotal   += static_cast<quint64>(cs.pool.nUsed);
+                    nSpscTotal       += cs.nSpscDropped;   // 20261021 ZJH HC13-P4
                     if (cs.pool.nPeakUsed > nPoolPeak) nPoolPeak = cs.pool.nPeakUsed;
                 }
                 // 20260905 ZJH S2-b 终审修复波（I5）：nQueueExpiredTotal 单独存一份「全部工位累计 nExpired」（不含
@@ -410,6 +425,8 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 const foundation::ProcMemoryInfo mem = foundation::procMemory();
                 s.nRssBytes = mem.nWorkingSetBytes;   // 采不到时 bValid 为假、字段为 0，与原行为一致
                 nPrivateBytes = mem.nPrivateBytes;
+                s.nPrivateBytes = mem.nPrivateBytes;  // 20261021 ZJH HC13-P4（设计 R4-1）：判据⑤改看私有提交（上面 HC1-T3 那句「不动判据」到此作废）
+                s.nSpscDropped = nSpscTotal;          // 20261021 ZJH HC13-P4：判据②算上采集队列满丢的
                 const QDir crashDir(Paths::logs() + QStringLiteral("/crash"));
                 // 20260905 ZJH entryList().size() 在 Qt6 下是 qsizetype（64 位），nCrashDirs 是 int：显式收窄，
                 // 否则 /W4 报 C4267——目录数不可能接近 2^31，收窄没有实际风险（同 SoakVerdict.cpp 里 n 的处理手法）
@@ -421,6 +438,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 // 实时盯着这个数走，不能只在跑完之后的六行总表里才第一次看到
                 out << "soak t=" << (s.nTsMs / 1000) << " frames=" << s.nFrames << " fps=" << QString::number(dFpsWindow, 'f', 1)
                     << " lost=" << s.nLostPacket << " pool=" << nPoolUsedTotal << "/" << s.nPoolPeak << "/" << s.nPoolFailed
+                    << " spsc=" << s.nSpscDropped   // 20261021 ZJH HC13-P4：采集队列满丢的（判据②）
                     << " q=" << nQueueDepthTotal << "/" << s.nQueuePeak << "/" << s.nQueueDropped << " expired=" << s.nQueueExpired
                     << " maxAgeMs=" << (s.nMaxAgeUs / 1000) << " rssMB=" << (s.nRssBytes / 1000000)
                     << " privMB=" << (nPrivateBytes / 1000000)   // 20260913 ZJH HC1-T3：判泄漏看这一列
