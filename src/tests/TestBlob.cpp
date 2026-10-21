@@ -990,4 +990,26 @@ TEST_CASE("Q16a review blob: a slanted row stays one row in reading order, the c
         CHECK(table.scalar("斑点.areas").at(100).toDouble() == doctest::Approx(1.0));
         CHECK(table.scalar("斑点.rows").front().toDouble() == doctest::Approx(297.5));
     }
+    {   // 20261021 ZJH 评审 B §2：分带容差钉在「中位斑高 × 0.5」——两个 16×16 的方块（容差 8），右边的高一点：
+        //   行差 7 归同一带（按列：左先），行差 9 分两带（按行：高的先）。原有用例对系数 0.32–3 倍都绿
+        for (const int nDiff : {7, 9}) {
+            INFO("row diff " << nDiff);
+            HImage img; img.GenImageConst("byte", 260, 120); img = img.ScaleImage(0.0, 200.0);
+            HRegion left, right;
+            left.GenRectangle1(50.0 + nDiff, 42.0, 65.0 + nDiff, 57.0);   // 20261021 ZJH 左块（低的那个）
+            right.GenRectangle1(50.0, 192.0, 65.0, 207.0);                // 20261021 ZJH 右块
+            ParamSet ps;
+            ps.set("shape", QStringLiteral("rect1"));
+            ps.set("roiRect1", QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 119.0}, {"c2", 259.0}});
+            ps.set("grayMin", 0.0); ps.set("grayMax", 128.0);
+            ps.set("sortBy", QStringLiteral("rowCol"));
+            REQUIRE(pTool->applyParams(ps, &strErr));
+            ResultTable table;
+            table.setImage("图像源", "image", img.PaintRegion(left.Union2(right), 20.0, "fill"));
+            RunContext rc; rc.pTable = &table;
+            ToolContext ctx(rc); ctx.strNode = "斑点";
+            REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+            CHECK(rounded(listOf(table, "斑点.cols")) == (nDiff == 7 ? std::vector<int>{50, 200} : std::vector<int>{200, 50}));
+        }
+    }
 }

@@ -38,6 +38,7 @@
 #include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
 #include "ExposePage.h"          // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：方案里的开放项（readNodeExposes）
+#include "ColorClasses.h"        // 20261021 ZJH Q16c-P2：读教出来的颜色类
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -1571,6 +1572,93 @@ int scenarioTouchQ16b(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261021 ZJH Q16c-P2 场景 touchcolor：编辑器里教颜色——图像源关掉转灰度、颜色识别接在下面，单击教「红」、Ctrl 并进、换名字教「蓝」、一步撤销；调优灰着
+std::shared_ptr<quartz::abi::Frame> colorStripeFrame() {
+    std::vector<unsigned char> vecR(static_cast<std::size_t>(kTouchW) * kTouchH, 128), vecG(vecR.size(), 128), vecB(vecR.size(), 128);   // 20261021 ZJH 底色灰
+    for (int r = 0; r < kTouchH; ++r) {
+        for (int c = 0; c < kTouchW; ++c) {
+            const std::size_t i = static_cast<std::size_t>(r) * kTouchW + static_cast<std::size_t>(c);
+            if (c < 200) { vecR[i] = 220; vecG[i] = 30; vecB[i] = 30; }               // 20261021 ZJH 红
+            else if (c >= 400) { vecR[i] = 40; vecG[i] = 50; vecB[i] = 210; }         // 20261021 ZJH 蓝
+        }
+    }
+    auto pFrame = std::make_shared<quartz::abi::Frame>();
+    const HalconCpp::HImage hoR("byte", kTouchW, kTouchH, vecR.data()), hoG("byte", kTouchW, kTouchH, vecG.data()), hoB("byte", kTouchW, kTouchH, vecB.data());
+    pFrame->hoImage = hoR.Compose3(hoG, hoB);
+    return pFrame;
+}
+
+int scenarioTouchColor(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pStrip != nullptr && pBar != nullptr, "preview strip and tool bar found");
+    if (!pStrip || !pBar) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);
+    pStrip->setParent(nullptr);
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    QString strWhy;
+    // 20261021 ZJH 教颜色要彩图：图像源关掉转灰度（缺省开着）
+    expect(pEd->setParamValue(QStringLiteral("图像源"), QStringLiteral("toGray"), false, &strWhy), "image source keeps color", strWhy);
+    feedTouchFrame(pEd, colorStripeFrame());
+    pump(150);
+    const QString strTool = pEd->insertTool(QStringLiteral("ColorRecognize"), QStringLiteral("颜色识别"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strTool.isEmpty(), "a color tool under the image source", strWhy);
+    if (strTool.isEmpty()) return 1;
+    expect(pEd->setParamValue(strTool, QStringLiteral("teachName"), QStringLiteral("红"), &strWhy), "teach name set", strWhy);
+    pump(50);
+    pEd->focusNode(QString::fromLatin1(kSt), strTool);
+    pump(100);
+    expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "color: touch available, tune greyed");
+    expect(pEd->setTouch(true, &strWhy), "touch on the color tool", strWhy);
+    pump(50);
+    expect(pBar->hintText().contains(QStringLiteral("红")), "hint names the class being taught", pBar->hintText());
+    auto fnClasses = [pRig, &strTool]() { return quartz::abi::parseColorClasses(effParam(pRig, strTool, "classes").toString()); };
+    // 20261021 ZJH ① 单击红条：教成「红」
+    emit pView->touchHover(240.0, 100.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 100.0, false);
+    pump(100);
+    QVector<quartz::abi::ColorClass> vec = fnClasses();
+    expect(vec.size() == 1 && vec[0].strName == QStringLiteral("红"), "red taught", QString::number(vec.size()));
+    const double dCount1 = vec.isEmpty() ? 0.0 : vec[0].dCount;
+    // 20261021 ZJH ② Ctrl 单击红条另一处：并进「红」（样本数涨、仍一类、不加工具）
+    const qsizetype nNodes0 = pRig->live().nodes.size();
+    emit pView->touchHover(100.0, 150.0);
+    pump(50);
+    emit pView->touchClicked(100.0, 150.0, true);
+    pump(100);
+    vec = fnClasses();
+    expect(vec.size() == 1 && vec[0].dCount > dCount1 * 1.5 && pRig->live().nodes.size() == nNodes0, "ctrl merges into the same class",
+           QString::number(vec.isEmpty() ? 0.0 : vec[0].dCount));
+    // 20261021 ZJH ③ 换名字教「蓝」：两类；撤销回到一类
+    expect(pEd->setParamValue(strTool, QStringLiteral("teachName"), QStringLiteral("蓝"), &strWhy), "teach name blue", strWhy);
+    pump(50);
+    emit pView->touchHover(240.0, 500.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 500.0, false);
+    pump(100);
+    vec = fnClasses();
+    expect(vec.size() == 2 && vec[1].strName == QStringLiteral("蓝"), "blue taught as a second class", QString::number(vec.size()));
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnClasses().size() == 1, "one undo removes the blue class");
+    // 20261021 ZJH ④ 停在红 / 灰交界：颜色不均，不写
+    const int nIdx = pEd->draftModel().undoStack()->index();
+    emit pView->touchHover(240.0, 200.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 200.0, false);
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIdx && pBar->hintText().contains(QStringLiteral("不均")), "mixed colors are refused", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioTuned(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
     expect(pRig->setUp(strRoot), "rig set up");
@@ -2292,6 +2380,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("touch")) nRc = scenarioTouch(strRoot);   // 20261012 ZJH Q5-T5 编辑器取样会话
     else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
     else if (strScenario == QStringLiteral("touchq16b")) nRc = scenarioTouchQ16b(strRoot);   // 20261021 ZJH Q16b-P2 斑点取样、放宽、匹配指去模板页
+    else if (strScenario == QStringLiteral("touchcolor")) nRc = scenarioTouchColor(strRoot);   // 20261021 ZJH Q16c-P2 编辑器里教颜色
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else std::printf("FAIL unknown scenario\n");
@@ -2386,6 +2475,14 @@ TEST_CASE("Q16b-P2 editor touch: blob sampling writes gray and area ranges witho
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS touchq16b")));
+}
+
+TEST_CASE("Q16c-P2 editor color teach: the image source keeps color, a click teaches the named class, ctrl merges into it, a new name adds a class, undo removes it, mixed colors refuse") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("touchcolor"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS touchcolor")));
 }
 
 TEST_CASE("Q13c-T3/T4 expose: tab menus expose and unexpose straight into the solution with one undo step; the tab and the tool box are marked; the page renames, adds, refuses slot clashes and bad slots, and updates values in place; images and operators are refused") {

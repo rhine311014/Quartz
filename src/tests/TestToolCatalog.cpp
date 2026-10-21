@@ -117,6 +117,15 @@ TEST_CASE("工具目录：新人问法能搜到——「直径」「圆心」找
     CHECK(has(ToolCatalog::search(QStringLiteral("FindLine")), "FitLine"));   // 康耐视的叫法
     // 按目的名搜也行：「送出去」
     CHECK(has(ToolCatalog::search(QStringLiteral("送出去")), "SendResult"));
+    // 20261021 ZJH Q16a 评审 B-M8c：Q16 新登记的工具与并进现有插件的 MERLIC 能力都搜得到（中文叫法与 MERLIC 英文名）
+    CHECK(has(ToolCatalog::search(QStringLiteral("PCD")), "FitPoints"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("SPC")), "DataHistory"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("线序")), "ColorRecognize"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("反相")), "Preprocess"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("Scale Gray Range")), "Preprocess"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("去畸变")), "Rectify"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("拼接")), "ImageTransform"));
+    CHECK(has(ToolCatalog::search(QStringLiteral("Get Color Channels")), "ColorExtract"));
     // 20260914 ZJH 隐藏工具**搜得到**（与工具箱树有意不同：树是浏览，隐藏防误拖；打出「模板」的人就是要它）
     CHECK(has(ToolCatalog::search(QStringLiteral("模板")), "Template"));
     CHECK_FALSE(has(ToolCatalog::byPurpose(ToolPurpose::Presence), "Template"));   // 按目的翻仍不露隐藏的

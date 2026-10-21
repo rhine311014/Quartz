@@ -234,7 +234,10 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         // 20261021 ZJH Q16a-P2（取舍 A-c）：节距两项——没有节距（不足两对）时缺省范围判过、设了范围才判不过
         const bool bLowOk = std::isnan(dPitchMin) ? m_params.pitchMinMin() <= -1e9 : dPitchMin >= m_params.pitchMinMin();
         const bool bHighOk = std::isnan(dPitchMax) ? m_params.pitchMaxMax() >= 1e9 : dPitchMax <= m_params.pitchMaxMax();
-        const bool bOk = bValueOk && (bPos || (bLowOk && bHighOk));   // 20261021 ZJH 单边模式没有节距
+        // 20261021 ZJH Q16a 评审 A-A12 / B-M3：首对 / 末对只拿一对、没有节距，节距两个参数在这两档藏起来了——藏起来就不判
+        //   （原先照样判：在「全部」档设了节距限再切「首对」，每帧 NG、参数却看不见）
+        const bool bPitchJudged = !bPos && (m_params.pairSelect() == QStringLiteral("widest") || m_params.pairSelect() == QStringLiteral("all"));
+        const bool bOk = bValueOk && (!bPitchJudged || (bLowOk && bHighOk));   // 20261021 ZJH 单边模式、首对 / 末对没有节距
         if (nPick >= 0) {
             const abi::OverlayColor color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
             table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {r1[nPick].D()}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {c1[nPick].D()});
@@ -272,13 +275,19 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         QVector<abi::CheckItem> vecItems{item};   // 20261021 ZJH 检查项
         // 20261021 ZJH Q16a-P2（取舍 A-c）：边对模式且设了节距范围才追加这两条（追加在「宽度」之后）——老配方的检查清单一行不变，
         // 设了的配方行数与顺序也稳定（范围是配方参数）
-        if (!bPos && (m_params.pitchMinMin() > -1e9 || m_params.pitchMaxMax() < 1e9)) {
+        if (bPitchJudged && (m_params.pitchMinMin() > -1e9 || m_params.pitchMaxMax() < 1e9)) {
             abi::CheckItem itLow;
             itLow.strName = QStringLiteral("最小节距"); itLow.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("pitchMin"));
             itLow.dValue = dPitchMin; itLow.dMin = m_params.pitchMinMin(); itLow.dMax = 1e9; itLow.strUnit = QStringLiteral("px"); itLow.bOk = bLowOk;
             abi::CheckItem itHigh;
             itHigh.strName = QStringLiteral("最大节距"); itHigh.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("pitchMax"));
             itHigh.dValue = dPitchMax; itHigh.dMin = -1e9; itHigh.dMax = m_params.pitchMaxMax(); itHigh.strUnit = QStringLiteral("px"); itHigh.bOk = bHighOk;
+            // 20261021 ZJH Q16a 评审 B-M5：不足两对时节距是 NaN——判过（这一侧没设限）也写清是「未判」，免得界面上「红值 + 通过」看不懂
+            for (abi::CheckItem* pIt : {&itLow, &itHigh}) {
+                if (!std::isnan(pIt->dValue)) continue;
+                pIt->strNote = pIt->bOk ? QCoreApplication::translate("CaliperTool", "未判：不足两对，没有节距（这一侧没设限）")
+                                        : QCoreApplication::translate("CaliperTool", "不足两对，没有节距");
+            }
             vecItems << itLow << itHigh;
         }
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), abi::checkItemsToList(vecItems));

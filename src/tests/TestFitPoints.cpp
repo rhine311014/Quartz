@@ -2,6 +2,7 @@
 // 点不够是业务 NG；上游缺字段 / 不等长是接线错误；NaN 点跳过；判定；往返；接斑点的端到端（8 个孔 → 孔位分布圆）
 #include <doctest/doctest.h>
 #include "CheckItem.h"
+#include "Overlay.h"   // 20261021 ZJH Q16a 评审 B §2：叠加颜色随判定
 #include "JudgeMath.h"   // 20261021 ZJH Q16a 评审 B-I1：改限按键名找参数
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -353,4 +354,110 @@ TEST_CASE("Q16a mutation fit points: rms removes the mean residual like find-cir
     CHECK(std::abs(dR - 12.0) > 0.05);                           // 20261021 ZJH 代数拟合不落在 12：残差均值确实不为 0（前提）
     CHECK(at0(table, "点集拟合.rms") == doctest::Approx(2.0).epsilon(1e-6));
     CHECK(at0(table, "点集拟合.row") == doctest::Approx(100.0).epsilon(1e-9));
+}
+
+TEST_CASE("Q16a 评审 B §2 fit points: min points is honored, the diameter upper limit judges, robust line fit drops an outlier, huber pulls less than geometric, the fit overlay color follows ok") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "FitPoints");
+    REQUIRE(pTool);
+    QString strErr;
+    auto fnColors = [](const ResultTable& t, int* pOk, int* pNg) {   // 20261021 ZJH 叠加里拟合几何（非信息色）的绿 / 红条数
+        *pOk = 0;
+        *pNg = 0;
+        for (const QVariant& v : t.scalar(QStringLiteral("点集拟合.overlay"))) {
+            const int nColor = v.toMap().value(QStringLiteral("color")).toInt();
+            if (nColor == static_cast<int>(OverlayColor::Ok)) ++*pOk;
+            if (nColor == static_cast<int>(OverlayColor::Ng)) ++*pNg;
+        }
+    };
+    {   // 20261021 ZJH ① 最少点数 5、只给 4 个圆上的点：点不够（业务 NG、说至少 5 个）；缺省 2（圆按 3 兜底）时 4 个点够
+        ParamSet ps;
+        ps.set("pointsFrom", QStringLiteral("斑点"));
+        ps.set("minPoints", 5);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        QVariantList rows, cols;
+        circlePoints(100.0, 120.0, 40.0, 4, 0.0, &rows, &cols);
+        ResultTable table;
+        QString strWhy;
+        REQUIRE(runFit(*pTool, table, rows, cols, &strWhy) == ToolStatus::Ok);
+        CHECK_FALSE(table.scalar("点集拟合.ok")[0].toBool());
+        CHECK(strWhy.contains(QStringLiteral("至少 5")));
+        ps.set("minPoints", 2);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table2;
+        REQUIRE(runFit(*pTool, table2, rows, cols) == ToolStatus::Ok);
+        CHECK(table2.scalar("点集拟合.ok")[0].toBool());
+    }
+    {   // 20261021 ZJH ② 直径上限 70（真直径 80）：判不过；拟合几何画红。放到 90 判过、画绿
+        ParamSet ps;
+        ps.set("pointsFrom", QStringLiteral("斑点"));
+        ps.set("diameterMax", 70.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        QVariantList rows, cols;
+        circlePoints(100.0, 120.0, 40.0, 12, 0.05, &rows, &cols);
+        ResultTable table;
+        REQUIRE(runFit(*pTool, table, rows, cols) == ToolStatus::Ok);
+        CHECK_FALSE(table.scalar("点集拟合.ok")[0].toBool());
+        int nOk = 0, nNg = 0;
+        fnColors(table, &nOk, &nNg);
+        CHECK(nNg >= 1);
+        CHECK(nOk == 0);
+        ps.set("diameterMax", 90.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table2;
+        REQUIRE(runFit(*pTool, table2, rows, cols) == ToolStatus::Ok);
+        CHECK(table2.scalar("点集拟合.ok")[0].toBool());
+        fnColors(table2, &nOk, &nNg);
+        CHECK(nOk >= 1);
+        CHECK(nNg == 0);
+    }
+    {   // 20261021 ZJH ③ 直线 row = 50 + 0.5·col（11 个点）中间一个离群 +30：最小二乘被拉偏约 2.7 px，Tukey 剔掉、端点回到真线 0.3 px 内
+        QVariantList rows, cols;
+        for (int i = 0; i <= 10; ++i) {
+            const double c = 10.0 * i;
+            rows << 50.0 + 0.5 * c + (i == 5 ? 30.0 : (i % 2 == 0 ? 0.05 : -0.05));
+            cols << c;
+        }
+        ParamSet ps;
+        ps.set("pointsFrom", QStringLiteral("斑点"));
+        ps.set("shape", QStringLiteral("line"));
+        ps.set("lineMethod", QStringLiteral("tukey"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        REQUIRE(runFit(*pTool, table, rows, cols) == ToolStatus::Ok);
+        const double dRow1 = at0(table, "点集拟合.row1"), dCol1 = at0(table, "点集拟合.col1");
+        const double dRow2 = at0(table, "点集拟合.row2"), dCol2 = at0(table, "点集拟合.col2");
+        INFO("tukey " << dRow1 << "," << dCol1 << " - " << dRow2 << "," << dCol2);
+        CHECK(std::abs(dRow1 - (50.0 + 0.5 * dCol1)) < 0.3);
+        CHECK(std::abs(dRow2 - (50.0 + 0.5 * dCol2)) < 0.3);
+        CHECK(at0(table, "点集拟合.phi") == doctest::Approx(-26.565).epsilon(0.01));   // 20261021 ZJH atan2(−0.5, 1)
+        CHECK(at0(table, "点集拟合.inliers") < 11.0);   // 20261021 ZJH 离群点不算内点（正负交替的合成噪声让 MAD 退化，内点个数本身不钉）
+        ps.set("lineMethod", QStringLiteral("regression"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table2;
+        REQUIRE(runFit(*pTool, table2, rows, cols) == ToolStatus::Ok);
+        const double dRow1R = at0(table2, "点集拟合.row1"), dCol1R = at0(table2, "点集拟合.col1");
+        CHECK(std::abs(dRow1R - (50.0 + 0.5 * dCol1R)) > 1.0);   // 20261021 ZJH 用例有效：最小二乘确实被拉偏
+    }
+    {   // 20261021 ZJH ④ 圆上两个离群点（半径 55）：几何·Huber 比几何法离真半径近
+        QVariantList rows, cols;
+        circlePoints(100.0, 120.0, 40.0, 16, 0.05, &rows, &cols);
+        rows[3] = 100.0 + 55.0 * std::sin(2.0 * kPi * 3 / 16);
+        cols[3] = 120.0 + 55.0 * std::cos(2.0 * kPi * 3 / 16);
+        rows[4] = 100.0 + 55.0 * std::sin(2.0 * kPi * 4 / 16);
+        cols[4] = 120.0 + 55.0 * std::cos(2.0 * kPi * 4 / 16);
+        double dErr[2] = {0.0, 0.0};
+        int k = 0;
+        for (const char* szMethod : {"geometric", "geohuber"}) {
+            ParamSet ps;
+            ps.set("pointsFrom", QStringLiteral("斑点"));
+            ps.set("circleMethod", QString::fromLatin1(szMethod));
+            REQUIRE(pTool->applyParams(ps, &strErr));
+            ResultTable table;
+            REQUIRE(runFit(*pTool, table, rows, cols) == ToolStatus::Ok);
+            dErr[k++] = std::abs(at0(table, "点集拟合.radius") - 40.0);
+        }
+        INFO("geometric err " << dErr[0] << " geohuber err " << dErr[1]);
+        CHECK(dErr[1] < dErr[0] * 0.5);
+    }
 }

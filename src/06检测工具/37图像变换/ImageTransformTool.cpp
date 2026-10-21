@@ -43,7 +43,44 @@ abi::ToolStatus ImageTransformTool::run(abi::ToolContext& ctx) {
         HalconCpp::HImage imgOut;
         QVector<abi::OverlayItem> ov;
 
-        if (strMode == QLatin1String("rotate")) {
+        if (strMode == QLatin1String("tile")) {
+            // 20261021 ZJH Q16c-P4（设计 R4）：两图拼接——第二张接在右边 / 下边，高 / 宽不一致时另一边补黑（tile_images_offset 没铺到的是 0）
+            if (m_params.imageFromB().isEmpty() || !table.hasImage(m_params.imageFromB())) {
+                ctx.strError = QCoreApplication::translate("ImageTransformTool", "没有第二张图：%1").arg(m_params.imageFromB());
+                return abi::ToolStatus::BadInput;
+            }
+            const HalconCpp::HImage imgB = table.image(m_params.imageFromB());
+            if (imgB.CountChannels().L() != imgIn.CountChannels().L()) {   // 20261021 ZJH 通道数不一样拼不了（彩图 + 灰度图）
+                ctx.strError = QCoreApplication::translate("ImageTransformTool", "两张图的通道数不一样（%1 / %2）：先都转成灰度或都用彩图")
+                                   .arg(imgIn.CountChannels().L()).arg(imgB.CountChannels().L());
+                return abi::ToolStatus::BadInput;
+            }
+            const QString strTypeA = QString::fromUtf8(imgIn.GetImageType().S().Text());   // 20261021 ZJH 像素类型（Q16c 评审 A-8：不同类型拼不了，算子会抛）
+            const QString strTypeB = QString::fromUtf8(imgB.GetImageType().S().Text());
+            if (strTypeA != strTypeB) {
+                ctx.strError = QCoreApplication::translate("ImageTransformTool", "两张图的像素类型不一样（%1 / %2）：先用预处理第⑥段转成同一种").arg(strTypeA, strTypeB);
+                return abi::ToolStatus::BadInput;
+            }
+            const Hlong nW1 = imgIn.Width().L(), nH1 = imgIn.Height().L(), nW2 = imgB.Width().L(), nH2 = imgB.Height().L();
+            const bool bV = m_params.tileVertical();
+            const Hlong nOutW = bV ? std::max(nW1, nW2) : nW1 + nW2;   // 20261021 ZJH 拼出来的图幅
+            const Hlong nOutH = bV ? nH1 + nH2 : std::max(nH1, nH2);
+            // 20261021 ZJH 先铺一张全零底图（第 0 张、满 domain），再把两张盖上去：tile_images_offset 的输出 domain 只拷输入各自的 domain、
+            //   没铺到的地方文档不保证是 0（Q16c 评审 A-8）；底图让补边确定是黑、而且在 domain 里（下游按整幅处理）
+            HalconCpp::HImage hoCanvas;
+            hoCanvas.GenImageConst(strTypeA.toUtf8().constData(), nOutW, nOutH);   // 20261021 ZJH gen_image_const 置 0
+            HalconCpp::HImage hoBlack = hoCanvas;
+            for (Hlong k = 1; k < imgIn.CountChannels().L(); ++k) hoBlack = hoBlack.AppendChannel(hoCanvas);   // 20261021 ZJH 通道数对上
+            HalconCpp::HTuple htOffR, htOffC, htM1;   // 20261021 ZJH 底图与两张各自的左上角位置
+            htOffR.Append(0);
+            htOffR.Append(0);
+            htOffR.Append(bV ? nH1 : 0);
+            htOffC.Append(0);
+            htOffC.Append(0);
+            htOffC.Append(bV ? 0 : nW1);
+            for (int k = 0; k < 3; ++k) htM1.Append(-1);   // 20261021 ZJH -1 = 整张都用（不裁）
+            imgOut = hoBlack.ConcatObj(imgIn).ConcatObj(imgB).TileImagesOffset(htOffR, htOffC, htM1, htM1, htM1, htM1, nOutW, nOutH);
+        } else if (strMode == QLatin1String("rotate")) {
             // 20260918 ZJH 绕**图像中心**转。不用 rotate_image 而是自己搭矩阵，因为前者不给
             // 「画布是否跟着外扩」这个选择，而那正是现场最容易踩的一脚（转完发现四角没了）。
             // HALCON 偏差：hom_mat2d_* 这一族里 x 对应**行**、y 对应**列**（见 hom_mat2d_translate

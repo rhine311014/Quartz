@@ -1013,6 +1013,7 @@ TouchTool touchToolOf(const QString& strType) {
     if (strType == QStringLiteral("BarCode")) return TouchTool::BarCode;      // 20261021 ZJH 一维码
     if (strType == QStringLiteral("DataCode")) return TouchTool::DataCode;    // 20261021 ZJH 二维码
     if (strType == QStringLiteral("Ocr")) return TouchTool::Ocr;              // 20261021 ZJH OCR
+    if (strType == QStringLiteral("ColorRecognize")) return TouchTool::ColorClass;   // 20261021 ZJH Q16c 颜色识别（教颜色）
     return TouchTool::None;                                                   // 20261012 ZJH 别的工具不支持取样
 }
 
@@ -1027,6 +1028,9 @@ TouchTraits touchTraits(TouchTool eTool) {
         break;
     case TouchTool::Blob:
         t.bCtrlWidens = true;  // 20261021 ZJH 斑点：Ctrl 放宽本工具（Q16-R2）、不写区域（取舍 B-d）
+        break;
+    case TouchTool::ColorClass:
+        t.bCtrlWidens = true;  // 20261021 ZJH Q16c 教颜色：Ctrl 并进同名类（放宽）、只写 classes
         break;
     case TouchTool::ShapeMatch:
     case TouchTool::NccMatch:
@@ -1077,6 +1081,7 @@ QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams) {
     case TouchTool::BarCode: fnCarry({"codeType", "codeTypes", "elementSizeMin", "elementSizeMax"}); return map;
     case TouchTool::DataCode: fnCarry({"codeType", "codeTypes", "preset"}); return map;   // 20261021 ZJH Q16b 评审 A-2 / B-1：取样按清单逐个试，清单也要抄
     case TouchTool::Ocr: fnCarry({"segMode", "font", "closeWidth", "closeHeight", "charWidthMin", "charHeightMin"}); return map;   // 20261021 ZJH Q16b 评审 A-3 / B-2：按闭运算核切字、下限只降不升以当前值为准
+    case TouchTool::ColorClass:   // 20261021 ZJH Q16c：教颜色不追加工具（Ctrl 是并进同名类）
     case TouchTool::Blob:
     case TouchTool::ShapeMatch:
     case TouchTool::NccMatch:
@@ -1179,6 +1184,7 @@ QString touchRoiKey(TouchTool eTool) {
     case TouchTool::DataCode:
     case TouchTool::Ocr: return QStringLiteral("roi");               // 20261021 ZJH 读码 / 识别框（rect1）
     case TouchTool::Blob:                                            // 20261021 ZJH 斑点不写区域（取舍 B-d）
+    case TouchTool::ColorClass:                                      // 20261021 ZJH Q16c 教颜色只写 classes
     case TouchTool::None: break;
     }
     return QString();   // 20261012 ZJH 不支持 / 不写 ROI
@@ -1196,6 +1202,7 @@ QString touchToolType(TouchTool eTool) {
     case TouchTool::BarCode: return QStringLiteral("BarCode");
     case TouchTool::DataCode: return QStringLiteral("DataCode");
     case TouchTool::Ocr: return QStringLiteral("Ocr");
+    case TouchTool::ColorClass: return QStringLiteral("ColorRecognize");   // 20261021 ZJH Q16c
     case TouchTool::None: break;
     }
     return QString();   // 20261012 ZJH 不支持
@@ -1212,6 +1219,8 @@ TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, do
         if (dRow < -0.5 || dCol < -0.5 || dRow > static_cast<double>(nH) - 0.5 || dCol > static_cast<double>(nW) - 0.5) {
             return failed(eTool, QCoreApplication::translate("TouchSample", "光标在图外"));
         }
+        // 20261021 ZJH Q16c：教颜色要整张彩图（不取第一通道）
+        if (eTool == TouchTool::ColorClass) return detail::proposeColor(hoImage, dRow, dCol, opt);
         switch (eTool) {
         case TouchTool::Caliper: return proposeCaliper(img, nW, nH, dRow, dCol, opt);
         case TouchTool::Circle: return proposeCircle(img, nW, nH, dRow, dCol, opt);   // 20261012 ZJH Q5-T2
@@ -1223,6 +1232,7 @@ TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, do
         case TouchTool::BarCode: return detail::proposeBarCode(img, dRow, dCol, opt); // 20261021 ZJH 一维码
         case TouchTool::DataCode: return detail::proposeDataCode(img, dRow, dCol, opt);   // 20261021 ZJH 二维码
         case TouchTool::Ocr: return detail::proposeOcr(img, dRow, dCol, opt);         // 20261021 ZJH OCR
+        case TouchTool::ColorClass:                                                   // 20261021 ZJH Q16c 上面已按整张彩图分派
         case TouchTool::None: break;
         }
     } catch (const HalconCpp::HException& ex) {
@@ -1272,6 +1282,7 @@ bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& p
     case TouchTool::BarCode:
     case TouchTool::DataCode:
     case TouchTool::Ocr: return detail::validateReaders(eTool, roi, merged, pWhy);
+    case TouchTool::ColorClass: return detail::validateColor(merged, pWhy);   // 20261021 ZJH Q16c
     default: break;   // 20261021 ZJH Q5 三类与 None 走下面
     }
     // 20261012 ZJH 阈值 [1, 255]（三类工具同）
@@ -1337,6 +1348,7 @@ bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& p
 
 TouchProposal touchWiden(const TouchProposal& p, const QVariantMap& curParams) {
     // 20261021 ZJH Q16b：只有斑点放宽（Q16-R2）；别的类别原样交回（界面按 touchTraits 决定走不走这里）
+    if (p.eTool == TouchTool::ColorClass) return detail::widenColor(p, curParams);   // 20261021 ZJH Q16c：并进同名颜色类
     return p.eTool == TouchTool::Blob ? detail::widenBlob(p, curParams) : p;
 }
 

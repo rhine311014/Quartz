@@ -544,7 +544,8 @@ TEST_CASE("② 引用体检: 描述带持有者与参数中文名；日志行带
 TEST_CASE("② 种类守护: 每个 UnknownType 输出字段要么是坐标系 base，要么在图的白名单里") {
     // 种类判别是约定（不改 ABI）：新算子用 UnknownType 装了别的东西，这里红，逼人来登记
     const QSet<QString> setImages = {QStringLiteral("image"), QStringLiteral("albedo"), QStringLiteral("height"), QStringLiteral("nrow"),
-                                     QStringLiteral("ncol"), QStringLiteral("fused"), QStringLiteral("depth"), QStringLiteral("confidence")};
+                                     QStringLiteral("ncol"), QStringLiteral("fused"), QStringLiteral("depth"), QStringLiteral("confidence"),
+                                     QStringLiteral("imageR"), QStringLiteral("imageG"), QStringLiteral("imageB")};   // 20261021 ZJH Q16c-P4：颜色提取拆三通道
     int nTypes = 0;
     for (const QString& strType : reg().typeNames()) {
         ++nTypes;
@@ -1261,4 +1262,34 @@ TEST_CASE("Q2d 评审 A-M1：汇合读默认支那头，说明写「放行时读
     p = find(vec, QStringLiteral("读者"), QStringLiteral("imageFrom"), RefIssueCode::JoinReadsBranch);
     REQUIRE_MESSAGE(p != nullptr, dump(vec).toStdString());
     CHECK_MESSAGE(p->strText.contains(QStringLiteral("不放行时读不到")), p->strText.toStdString());
+}
+
+TEST_CASE("Q16a 评审 A-A14 / B-I8 体检: 点集拟合的点来源要出 rows / cols 两个数值列表（接卡尺报、接斑点 / 卡尺阵列不报）；点来源与数据历史的统计值空着必须填") {
+    Flow f = basic();
+    f.nodes << mk(QStringLiteral("斑点"), QStringLiteral("Blob")) << mk(QStringLiteral("阵列"), QStringLiteral("CaliperArray"))
+            << mk(QStringLiteral("拟合A"), QStringLiteral("FitPoints")) << mk(QStringLiteral("拟合B"), QStringLiteral("FitPoints"))
+            << mk(QStringLiteral("拟合C"), QStringLiteral("FitPoints")) << mk(QStringLiteral("拟合D"), QStringLiteral("FitPoints"))
+            << mk(QStringLiteral("历史"), QStringLiteral("DataHistory"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("阵列"));
+    for (const char* sz : {"拟合A", "拟合B", "拟合C", "拟合D"}) {
+        link(f, QStringLiteral("卡尺"), QString::fromUtf8(sz));
+        link(f, QStringLiteral("斑点"), QString::fromUtf8(sz));
+        link(f, QStringLiteral("阵列"), QString::fromUtf8(sz));
+    }
+    link(f, QStringLiteral("卡尺"), QStringLiteral("历史"));
+    f.node(QStringLiteral("拟合A"))->params.set(QStringLiteral("pointsFrom"), QStringLiteral("卡尺"));   // 20261021 ZJH 卡尺只出单值
+    f.node(QStringLiteral("拟合B"))->params.set(QStringLiteral("pointsFrom"), QStringLiteral("斑点"));
+    f.node(QStringLiteral("拟合C"))->params.set(QStringLiteral("pointsFrom"), QStringLiteral("阵列"));
+    f.node(QStringLiteral("拟合D"))->params.set(QStringLiteral("pointsFrom"), QString());              // 20261021 ZJH 空着
+    f.node(QStringLiteral("历史"))->params.set(QStringLiteral("valueFrom"), QString());
+    const QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    const RefIssue* pA = find(vec, QStringLiteral("拟合A"), QStringLiteral("pointsFrom"), RefIssueCode::FieldMissing);
+    REQUIRE_MESSAGE(pA != nullptr, dump(vec).toStdString());
+    CHECK(pA->strText.contains(QStringLiteral("点列表")));
+    CHECK(pA->level == RefIssueLevel::Error);
+    CHECK(countOf(vec, QStringLiteral("拟合B"), QStringLiteral("pointsFrom"), RefIssueCode::FieldMissing) == 0);
+    CHECK(countOf(vec, QStringLiteral("拟合C"), QStringLiteral("pointsFrom"), RefIssueCode::FieldMissing) == 0);
+    CHECK(countOf(vec, QStringLiteral("拟合D"), QStringLiteral("pointsFrom"), RefIssueCode::RequiredEmpty) == 1);
+    CHECK(countOf(vec, QStringLiteral("历史"), QStringLiteral("valueFrom"), RefIssueCode::RequiredEmpty) == 1);
 }

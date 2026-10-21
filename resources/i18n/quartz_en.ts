@@ -8493,6 +8493,30 @@
             <translation>Plate calibration: fitting the first-order approximation failed: %1</translation>
         </message>
         <message>
+            <source>这个工位的标定没有内参与位姿（要用标定板标定）</source>
+            <translation>This station's calibration has no intrinsics and pose (calibrate with a calibration plate)</translation>
+        </message>
+        <message>
+            <source>图幅不对：%1 × %2</source>
+            <translation>Wrong image size: %1 × %2</translation>
+        </message>
+        <message>
+            <source>图幅 %1 × %2 与标定时的 %3 × %4 不同（上游裁切或缩放过？）：按标定校正要接相机原图</source>
+            <translation>Image size %1 × %2 differs from %3 × %4 at calibration (cropped or scaled upstream?): rectify by calibration needs the camera image as is</translation>
+        </message>
+        <message>
+            <source>图角投不到世界平面</source>
+            <translation>The image corners do not project onto the world plane</translation>
+        </message>
+        <message>
+            <source>算不出校正图的像素尺寸（位姿不对？）</source>
+            <translation>Cannot compute the pixel size of the rectified image (wrong pose?)</translation>
+        </message>
+        <message>
+            <source>算校正映射失败：%1</source>
+            <translation>Computing the rectification map failed: %1</translation>
+        </message>
+        <message>
             <source>标定文件写不了：%1（%2）</source>
             <translation>Cannot open the calibration file for writing: %1 (%2)</translation>
         </message>
@@ -8571,6 +8595,14 @@
         <message>
             <source>量不到边对（threshold=%1）</source>
             <translation>No edge pair found (threshold=%1)</translation>
+        </message>
+        <message>
+            <source>未判：不足两对，没有节距（这一侧没设限）</source>
+            <translation>Not judged: fewer than two pairs, no pitch (no limit set on this side)</translation>
+        </message>
+        <message>
+            <source>不足两对，没有节距</source>
+            <translation>Fewer than two pairs, no pitch</translation>
         </message>
     </context>
     <context>
@@ -8689,6 +8721,44 @@
         <message>
             <source>输入不是彩色图（只有 %1 个通道）：颜色提取要三通道 RGB 图。请把上游换成彩色相机/彩色图，或者去掉中间那些转灰度的节点</source>
             <translation>The input is not a color image (channels: %1): Color Extract needs a 3-channel RGB image. Switch the upstream to a color camera / color image, or remove the grayscale-conversion nodes in between</translation>
+        </message>
+    </context>
+    <context>
+        <name>ColorRecognizeParams</name>
+        <message>
+            <source>已教的颜色（classes）格式不对：要 JSON 数组，每项 {name, mu:[u, v], cov:[uu, uv, vv]}</source>
+            <translation>Taught colors (classes) are malformed: need a JSON array, each item {name, mu:[u, v], cov:[uu, uv, vv]}</translation>
+        </message>
+        <message>
+            <source>识别区域要有面积（r1 &lt; r2、c1 &lt; c2）</source>
+            <translation>The recognition region needs an area (r1 &lt; r2, c1 &lt; c2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ColorRecognizeTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>还没教颜色：属性里填颜色名，开「取样」单击一块颜色</source>
+            <translation>No colors taught yet: fill in a color name in the properties, turn on Sample and click a patch of color</translation>
+        </message>
+        <message>
+            <source>颜色识别要彩色图（三通道）：图像源别开「转灰度」</source>
+            <translation>Color recognition needs a color image (three channels): turn off "Convert to grayscale" in the image source</translation>
+        </message>
+        <message>
+            <source>颜色识别要 8 位彩图（这张是 %1）：上游先用预处理第⑥段转 8 位</source>
+            <translation>Color recognition needs an 8-bit color image (this one is %1): convert to 8 bit upstream with stage ⑥ of Preprocess</translation>
+        </message>
+        <message>
+            <source>期望写了 %1 格、框分了 %2 格</source>
+            <translation>Expectation lists %1 cells, the region is split into %2</translation>
+        </message>
+        <message>
+            <source>看到：%1</source>
+            <translation>Seen: %1</translation>
         </message>
     </context>
     <context>
@@ -10225,6 +10295,13 @@
         </message>
     </context>
     <context>
+        <name>ICalibView</name>
+        <message>
+            <source>这个标定不支持出校正图</source>
+            <translation>This calibration cannot produce a rectified image</translation>
+        </message>
+    </context>
+    <context>
         <name>ICamera</name>
         <message>
             <source>这台相机不提供参数描述</source>
@@ -10322,6 +10399,18 @@
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>没有第二张图：%1</source>
+            <translation>No second image: %1</translation>
+        </message>
+        <message>
+            <source>两张图的通道数不一样（%1 / %2）：先都转成灰度或都用彩图</source>
+            <translation>The two images have different channel counts (%1 / %2): make both gray or both color first</translation>
+        </message>
+        <message>
+            <source>两张图的像素类型不一样（%1 / %2）：先用预处理第⑥段转成同一种</source>
+            <translation>The two images have different pixel types (%1 / %2): convert them to the same type with stage ⑥ of Preprocess first</translation>
         </message>
     </context>
     <context>
@@ -11710,6 +11799,10 @@
         <message>
             <source>「%1」不出「通过」，判定点不了它</source>
             <translation>"%1" has no "Passed" output, so the judge cannot use it</translation>
+        </message>
+        <message>
+            <source>「%1」（%2）不出点列表（rows / cols 两个数值列表），点集拟合读不了——接斑点、匹配、卡尺阵列这类逐个出点的工具</source>
+            <translation>“%1” (%2) outputs no point lists (two numeric lists rows / cols), Fit Points cannot read it — connect a tool that outputs points one by one, such as Blob, a match or Caliper Array</translation>
         </message>
         <message>
             <source>「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格</source>
@@ -13116,6 +13209,14 @@
             <source>%1 = %2 须为奇数：偶数掩码没有唯一的中心像素，滤波结果会相对原图整体偏半个像素</source>
             <translation>%1 = %2 must be odd: an even mask has no single center pixel, so the filtered result would shift by half a pixel relative to the original image</translation>
         </message>
+        <message>
+            <source>区间上限要大于下限</source>
+            <translation>Range max must be greater than range min</translation>
+        </message>
+        <message>
+            <source>量区间的区域要有面积（r1 &lt; r2、c1 &lt; c2）</source>
+            <translation>The region for the range needs an area (r1 &lt; r2, c1 &lt; c2)</translation>
+        </message>
     </context>
     <context>
         <name>PreprocessTool</name>
@@ -13126,6 +13227,14 @@
         <message>
             <source>帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉</source>
             <translation>Frame averaging only supports byte images, but this one is %1: convert it to 8-bit grayscale upstream, or turn frame averaging off</translation>
+        </message>
+        <message>
+            <source>量区间的区域整个在图外：把框画到图里，或改成整幅里量</source>
+            <translation>The region for the range is entirely outside the image: draw it inside the image, or measure in the whole image</translation>
+        </message>
+        <message>
+            <source>量区间的区域里灰度一样（%1）：换一块有明有暗的区域，或改成指定区间</source>
+            <translation>Gray values in the range region are all the same (%1): pick a region with bright and dark, or use a fixed range</translation>
         </message>
     </context>
     <context>
@@ -13341,6 +13450,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>这个工位没有标定</source>
+            <translation>This station has no calibration</translation>
         </message>
         <message>
             <source>裁剪区域被基准推出图像（图 %1×%2）：本帧不出图</source>
@@ -14413,8 +14526,44 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The cursor is at the image border, no local window fits</translation>
         </message>
         <message>
+            <source>教颜色要彩色图（三通道）：图像源别开「转灰度」</source>
+            <translation>Teaching colors needs a color image (three channels): turn off "Convert to grayscale" in the image source</translation>
+        </message>
+        <message>
+            <source>教颜色要 8 位彩图（这张是 %1）：上游先用预处理第⑥段转 8 位</source>
+            <translation>Teaching colors needs an 8-bit color image (this one is %1): convert to 8 bit upstream with stage ⑥ of Preprocess</translation>
+        </message>
+        <message>
+            <source>先在属性里填「取样教的颜色名」</source>
+            <translation>First fill in Color name to teach in the properties</translation>
+        </message>
+        <message>
+            <source>颜色名不能含逗号，也不能是 * 或 unknown：改一下「取样教的颜色名」</source>
+            <translation>A color name cannot contain a comma or be * or unknown: change "Color name to teach"</translation>
+        </message>
+        <message>
             <source>光标在图外</source>
             <translation>The cursor is outside the image</translation>
+        </message>
+        <message>
+            <source>这里颜色不均（散度 %1，像混了几种颜色）：停在一块颜色均匀的地方</source>
+            <translation>Colors are not uniform here (spread %1, looks like several colors mixed): rest on a patch of one uniform color</translation>
+        </message>
+        <message>
+            <source>替换「%1」 · U %2 V %3 · 散度 %4</source>
+            <translation>Replaced “%1” · U %2 V %3 · spread %4</translation>
+        </message>
+        <message>
+            <source>新增「%1」 · U %2 V %3 · 散度 %4</source>
+            <translation>Added “%1” · U %2 V %3 · spread %4</translation>
+        </message>
+        <message>
+            <source>并进「%1」：U %2 V %3 · 散度 %4 · 样本 %5</source>
+            <translation>Merged into “%1”: U %2 V %3 · spread %4 · samples %5</translation>
+        </message>
+        <message>
+            <source>已教的颜色格式不对</source>
+            <translation>Taught colors are malformed</translation>
         </message>
         <message>
             <source>这里灰度太平，分不出件和背景</source>
@@ -25834,10 +25983,6 @@ Turn it on?</translation>
             <translation>Fine-locate %1 changed (click "Preview calipers" to see where the calipers land)</translation>
         </message>
         <message>
-            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR（匹配在「模板制作」页）——先选中一个</source>
-            <translation>Tools that support sampling: caliper, find circle, fit line, blob, bar code, data code, OCR (matching on the Template page) — select one first</translation>
-        </message>
-        <message>
             <source>把鼠标停在码上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a code to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to add another tool of the same type; Esc or click Sample again to exit</translation>
         </message>
@@ -25882,12 +26027,24 @@ Turn it on?</translation>
             <translation>No image on screen: wait for a camera frame or run a trial before sampling</translation>
         </message>
         <message>
+            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个</source>
+            <translation>Tools that support sampling: caliper, find circle, fit line, blob, bar code, data code, OCR, color recognition (matching on the Template page) — select one first</translation>
+        </message>
+        <message>
             <source>匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」</source>
             <translation>Matching model boxes are sampled on the Template page: click Train on the right to go there, then Sample while boxing the model</translation>
         </message>
         <message>
+            <source>把鼠标停在一块颜色上看取样（浅蓝），单击教成「%1」（同名替换）；按住 Ctrl 单击把这块也并进「%1」；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a patch of color to see the sample (light blue), click to teach it as “%1” (same name replaces); Ctrl+click to merge the patch into “%1”; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
             <source>把鼠标停在件上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a part to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to include it too (widen the ranges); Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在一块颜色上，单击按「取样教的颜色名」教成一类（同名替换）；按住 Ctrl 单击并进同名类；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a patch of color, click to teach it as a class named by Color name to teach (same name replaces); Ctrl+click merges into the same class; Esc or click again to exit</translation>
         </message>
         <message>
             <source>取样：鼠标停在件上看建议（浅蓝），单击按它定灰度与面积范围；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点一下退出</source>
@@ -33042,6 +33199,46 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>enhance</translation>
         </message>
         <message>
+            <source>反相</source>
+            <translation>invert</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>偏移</source>
+            <translation>offset</translation>
+        </message>
+        <message>
+            <source>转8位</source>
+            <translation>to 8 bit</translation>
+        </message>
+        <message>
+            <source>灰度区间</source>
+            <translation>gray range</translation>
+        </message>
+        <message>
+            <source>Invert</source>
+            <translation>Invert</translation>
+        </message>
+        <message>
+            <source>Brightness</source>
+            <translation>Brightness</translation>
+        </message>
+        <message>
+            <source>Convert Pixel Type</source>
+            <translation>Convert Pixel Type</translation>
+        </message>
+        <message>
+            <source>Scale Gray Range</source>
+            <translation>Scale Gray Range</translation>
+        </message>
+        <message>
+            <source>Adapt Brightness</source>
+            <translation>Adapt Brightness</translation>
+        </message>
+        <message>
             <source>几何校正</source>
             <translation>Rectify</translation>
         </message>
@@ -33060,6 +33257,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>校正</source>
             <translation>correction</translation>
+        </message>
+        <message>
+            <source>标定校正</source>
+            <translation>calibration rectify</translation>
+        </message>
+        <message>
+            <source>去畸变</source>
+            <translation>undistort</translation>
+        </message>
+        <message>
+            <source>校正图像</source>
+            <translation>rectify image</translation>
+        </message>
+        <message>
+            <source>Rectify Image</source>
+            <translation>Rectify Image</translation>
         </message>
         <message>
             <source>表面纹理</source>
@@ -33182,6 +33395,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>deskew</translation>
         </message>
         <message>
+            <source>拼接</source>
+            <translation>tile</translation>
+        </message>
+        <message>
+            <source>拼图</source>
+            <translation>tile images</translation>
+        </message>
+        <message>
+            <source>Tile</source>
+            <translation>Tile</translation>
+        </message>
+        <message>
             <source>边缘图</source>
             <translation>Edge Image</translation>
         </message>
@@ -33232,6 +33457,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>混料</source>
             <translation>mixed parts</translation>
+        </message>
+        <message>
+            <source>拆通道</source>
+            <translation>split channels</translation>
+        </message>
+        <message>
+            <source>三通道</source>
+            <translation>three channels</translation>
+        </message>
+        <message>
+            <source>转灰度</source>
+            <translation>to gray</translation>
+        </message>
+        <message>
+            <source>RGB</source>
+            <translation>RGB</translation>
+        </message>
+        <message>
+            <source>Get Color Channels</source>
+            <translation>Get Color Channels</translation>
+        </message>
+        <message>
+            <source>Grayscale</source>
+            <translation>Grayscale</translation>
         </message>
         <message>
             <source>光度立体</source>
@@ -34078,10 +34327,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Fit points</translation>
         </message>
         <message>
-            <source>把上游的一组点（斑点 / 匹配的各点行列）拟合成圆或直线：孔位分布圆、多点定基准</source>
-            <translation>Fits a set of upstream points (blob centers / matched instance rows and columns) to a circle or a line: pitch circle, datum from several points</translation>
-        </message>
-        <message>
             <source>拟合圆</source>
             <translation>fit circle</translation>
         </message>
@@ -34092,6 +34337,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>多点拟合</source>
             <translation>multi-point fit</translation>
+        </message>
+        <message>
+            <source>把上游的一组点（斑点 / 匹配 / 卡尺阵列的各点行列）拟合成圆或直线：孔位分布圆、多点定基准</source>
+            <translation>Fit a set of upstream points (rows and columns of blobs / matches / caliper array points) to a circle or a line: pitch circle of holes, a reference from many points</translation>
         </message>
         <message>
             <source>数据历史</source>
@@ -34112,6 +34361,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>SPC</source>
             <translation>SPC</translation>
+        </message>
+        <message>
+            <source>颜色识别</source>
+            <translation>Color recognition</translation>
+        </message>
+        <message>
+            <source>按教过的颜色判框里每一格的颜色（线序、色环、零件颜色防错）</source>
+            <translation>Judge the color of every cell in a region by the taught colors (wire order, color rings, part color mix-up)</translation>
+        </message>
+        <message>
+            <source>色环</source>
+            <translation>color ring</translation>
+        </message>
+        <message>
+            <source>识别颜色</source>
+            <translation>recognize color</translation>
+        </message>
+        <message>
+            <source>Recognize</source>
+            <translation>Recognize</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>Color</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>

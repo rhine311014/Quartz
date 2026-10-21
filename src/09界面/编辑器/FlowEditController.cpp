@@ -4216,7 +4216,7 @@ QString FlowEditController::touchRefusal(const QString& strNode) const {
     const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
     // 不支持取样的工具（含没选、多选）；20261021 ZJH Q16b 评审 B-12：一句里只留一个冒号
     if (eTool == vision::touch::TouchTool::None)
-        return tr("能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR（匹配在「模板制作」页）——先选中一个");
+        return tr("能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个");
     // 20261021 ZJH Q16b 取舍 B-b：匹配的模型框走模板制作页（候选 → 回测 → 写入），编辑器里不另开一条取样即训练的路
     if (vision::touch::touchTraits(eTool).bModelBox) return tr("匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」");
     if (!PermGuard::instance().can(Capability::EditParams)) return tr("当前身份不能改参数");   // 降权：建议写不进去
@@ -4229,6 +4229,10 @@ QString FlowEditController::touchHint() const {
     const vision::FlowNode* pNode = m_model.flow().node(m_touch.strNode);   // 20261021 ZJH 取样写的那个工具
     const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
     // 20261021 ZJH Q16b：斑点的 Ctrl 是放宽本工具（Q16-R2），别的是追加同类工具；Q16b 评审 B-3：停在哪按类别说（件 / 码 / 一行字 / 边）
+    if (eTool == vision::touch::TouchTool::ColorClass) {   // 20261021 ZJH Q16c 教颜色：说清教成哪个名字
+        return tr("把鼠标停在一块颜色上看取样（浅蓝），单击教成「%1」（同名替换）；按住 Ctrl 单击把这块也并进「%1」；Esc 或再点「取样」退出")
+            .arg(effectiveParamMap(m_touch.strNode).value(QStringLiteral("teachName")).toString());
+    }
     if (vision::touch::touchTraits(eTool).bCtrlWidens) {
         return tr("把鼠标停在件上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点「取样」退出").arg(m_touch.strNode);
     }
@@ -4245,6 +4249,9 @@ QString FlowEditController::touchButtonTip(const QString& strNode) const {
     const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261021 ZJH 选中的工具
     const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
     // 20261021 ZJH Q16b：取样按钮提示按类别说清停在哪、Ctrl 做什么；卡尺 / 找圆 / 拟合直线用预览条的缺省句（返回空）
+    if (eTool == vision::touch::TouchTool::ColorClass) {   // 20261021 ZJH Q16c
+        return tr("取样：鼠标停在一块颜色上，单击按「取样教的颜色名」教成一类（同名替换）；按住 Ctrl 单击并进同名类；Esc 或再点一下退出");
+    }
     if (vision::touch::touchTraits(eTool).bCtrlWidens) {
         return tr("取样：鼠标停在件上看建议（浅蓝），单击按它定灰度与面积范围；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点一下退出");
     }

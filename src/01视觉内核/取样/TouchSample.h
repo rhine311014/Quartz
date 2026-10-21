@@ -33,6 +33,7 @@ enum class TouchTool : int {
     BarCode = 8,       // 20261021 ZJH 一维码（类型 BarCode）：读码框与码制
     DataCode = 9,      // 20261021 ZJH 二维码（类型 DataCode）：读码框、极性、镜像
     Ocr = 10,          // 20261021 ZJH OCR（类型 Ocr）：识别框、极性与分割参数
+    ColorClass = 11,   // 20261021 ZJH Q16c 颜色识别（类型 ColorRecognize）：教颜色——按光标处一块颜色写 classes（Ctrl 并进同名类）
 };
 
 // 20261012 ZJH 工具类型 id → 取样类别（别的 → None）

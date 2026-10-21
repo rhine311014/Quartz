@@ -23,7 +23,6 @@ public:
 private:
     DataHistoryParams  m_params;
     std::deque<double> m_buf;            // 20261021 ZJH 样本（旧的在前），最多存规格上限 10 万个；统计只取最新的 bufferSize 个（评审 A-A2：临时改小不永久丢）
-    bool               m_bEverSet = false;   // 20261021 ZJH 设过参数（第一次设参数 / 读盘只记计数、不清）
     int                m_nResetMax = 0;      // 20261021 ZJH 见过的最大清空计数：只有更大的才清（评审 A-A2：恢复 / 回落不误清，取舍 A-i）
     quint64            m_nLastFrameId = 0;   // 20261021 ZJH 上一个入样的帧（帧号 + 时刻）：同一帧重跑不重复入样（评审 A-A9）
     qint64             m_nLastFrameTs = 0;

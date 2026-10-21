@@ -1,6 +1,18 @@
 #pragma once
 #include <HalconCpp.h>
+#include <QCoreApplication>   // 20261021 ZJH Q16c：rectifyMap 缺省实现的原因串（翻译）
+#include <QString>   // 20261021 ZJH Q16c：rectifyMap 的原因串
 namespace quartz::abi {
+
+// 20261021 ZJH Q16c（设计 R3，取舍 C-e）：「原图 → 校正图」映射（gen_image_to_world_plane_map 的结果）与校正图的几何
+struct RectifyMap {
+    HalconCpp::HImage hoMap;       // 映射图（map_image 用）
+    int    nWidth = 0;             // 校正图宽（px）
+    int    nHeight = 0;            // 校正图高（px）
+    double dPixelMm = 0.0;         // 校正图一个像素的世界尺寸（mm / px，行列相同）
+    double dOriginRow = 0.0;       // 世界原点（标定板坐标系原点）在校正图里的行
+    double dOriginCol = 0.0;       // 列（校正图列向 = 世界 X、行向 = 世界 Y，同本接口的坐标口径）
+};
 // 20260902 ZJH 算子访问标定的只读接口（对位扩展的落点，spec §15）。S5 才有实现；没有标定时 hasScale 为 false
 //
 // ============================================================================
@@ -58,5 +70,16 @@ public:
     // 完整答案（面积的一阶量本来就是行列式），故这里确实是局部近似——斑点面积横跨大畸变区时会有偏差，
     // 要精确请改用轮廓逐点映射后算面积（那是节点层的事，不进本接口）。无标定或失败返回 NaN
     virtual double areaMm2At(double dRow, double dCol, double dAreaPx2) const = 0;
+
+    // 20261021 ZJH Q16c 追加 ⑥（设计 R3，取舍 C-e）：按这个标定出「原图 → 校正图」映射（去畸变、去倾斜）。
+    // 只有带内参与位姿的标定（标定板模式）做得出；别的返回假并在 pWhy 说原因。nImgW / nImgH = 待校正的图幅。
+    // 不是纯虚函数：给个缺省（不支持），用例里的假实现与以后别的实现不必非补不可；只追加在末尾，老插件的虚表不受影响
+    virtual bool rectifyMap(int nImgW, int nImgH, RectifyMap* pOut, QString* pWhy) const {
+        (void)nImgW;
+        (void)nImgH;
+        (void)pOut;
+        if (pWhy) *pWhy = QCoreApplication::translate("ICalibView", "这个标定不支持出校正图");
+        return false;
+    }
 };
 }

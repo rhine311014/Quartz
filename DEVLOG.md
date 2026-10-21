@@ -2,6 +2,26 @@
 
 ## [2026-10-21]
 
+### 10:10 - Q16c 颜色与图像
+- **修改文件**:
+  - 新增 `src/06检测工具/51颜色识别/`（Params / Tool / Plugin / CMakeLists）、`src/01视觉内核/abi/ColorClasses.h`、`src/01视觉内核/取样/TouchColor.cpp`、`src/tests/{TestColorRecognize,TestTouchColor,TestRectifyCalib}.cpp`、
+    `docs/superpowers/{specs/2026-10-21-quartz-q16c-color-image-design.md,specs/2026-10-21-quartz-q16c-rulings.md,plans/2026-10-21-q16c-color-image.md}`、`docs/验收清单-Q2-Q16.md`
+  - 修改 `src/01视觉内核/{abi/ICalibView.h,CalibTable.h,CalibTable.cpp,CMakeLists.txt,InstanceRegions.cpp,NodeRefs.cpp}`、`src/01视觉内核/取样/{TouchSample.h,TouchSample.cpp,TouchInternal.h}`、
+    `src/06检测工具/{21预处理,22几何校正,37图像变换,39颜色提取}/`、`src/06检测工具/CMakeLists.txt`、`src/09界面/主题/ToolCatalog.cpp`、`src/09界面/编辑器/FlowEditController.cpp`
+  - 修改用例 `src/tests/{CMakeLists.txt,plugins/CMakeLists.txt,TestPreprocess,TestColorExtract,TestImageTransform,TestToolFlowUi,TestFieldDecl}.cpp`
+  - 修改文档 `src/06检测工具/README.md`、`CONTEXT.md`、`resources/i18n/{quartz_en.ts,tools_en.ts}`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: Q16c P1–P4，两份评审都已修正（A 重要 4 / 次要 10、B 严重 1 / 重要 11 / 次要 7）。
+  - 新工具「颜色识别」：识别框按格判颜色、出序列、按期望判定；亮度归一化的 U / V 两维高斯，只认 8 位彩图。
+  - 教颜色（取样第十一类）：单击教一类（新增 / 替换），Ctrl 并进同名类；暗色门槛按亮度放宽。
+  - 几何校正「按标定校正」：标定侧出映射并缓存，图幅要与标定时一致，出 pixelSize 与世界原点，mm 换算走 18计算。
+  - 预处理第⑥段灰度映射、颜色提取拆通道 / 转灰度、图像变换两图拼接；目录补 MERLIC 中英文名。
+  - 变异 103 处 99 红（首轮 83 红，补用例后 16 处复跑变红）；存活 4 处 2 处等价、2 处互为双保险；闸门：干净重建 0 警告、全量两遍 4310 / 4310、i18n 未译 0 漏包 0、节点健康 PASS。
+  - Q16a 评审遗留修正：卡尺节距只在最宽 / 全部档判、NaN 写说明；属性面板显隐沿依赖链；点集拟合体检核 rows / cols；数据历史删冗余标志；补用例与文档
+    （`src/06检测工具/{03卡尺,49点集拟合,50数据历史}/`、`src/09界面/运行画面/PropertyModel.cpp`、`src/01视觉内核/NodeRefCheck.cpp`、
+    `src/tests/{TestCaliper,TestPropertyModel,TestNodeRefCheck,TestFitPoints,TestDataHistory,TestBlob,TestToolCatalog}.cpp`、Q16a 设计 / 取舍）
+- **关联功能**: Q16 工具库对照补齐第三段（设计 R1–R4，取舍 C-a…C-p）；Q2–Q16 路线全部做完，交用户测（`docs/验收清单-Q2-Q16.md`）
+
 ### 05:23 - Q16b 取样补齐
 - **修改文件**:
   - 新增 `src/01视觉内核/取样/{TouchInternal.h,TouchObjects.cpp,TouchReaders.cpp}`、`src/tests/{TestTouchObjects,TestTouchReaders}.cpp`、`docs/superpowers/{specs/2026-10-21-quartz-q16b-easytouch-design.md,specs/2026-10-21-quartz-q16b-rulings.md,plans/2026-10-21-q16b-easytouch.md}`

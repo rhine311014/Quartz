@@ -31,9 +31,9 @@ const QVector<abi::ParamSpec>& ImageTransformParams::specs() {
         // ---- 变换 ----
         abi::ParamSpec mode = spec("mode", "变换", T::Field, "变换", P::Enum, QStringLiteral("rotate"));
         mode.lstEnumText = {QStringLiteral("旋转"), QStringLiteral("镜像"), QStringLiteral("缩放到指定尺寸"),
-                            QStringLiteral("四点透视（拉正）")};
+                            QStringLiteral("四点透视（拉正）"), QStringLiteral("两图拼接")};
         mode.lstEnumValue = {QStringLiteral("rotate"), QStringLiteral("mirror"), QStringLiteral("resize"),
-                             QStringLiteral("projective")};
+                             QStringLiteral("projective"), QStringLiteral("tile")};   // 20261021 ZJH Q16c-P4：MERLIC Tile Images
         mode.strTip = QStringLiteral("本节点做的是**装机时定一次、之后不再动**的几何：相机装歪了转回来、装反了镜像回来、"
                                      "整幅缩小提速、斜着拍的梯形拉成矩形。要跟着零件走的几何（摆正、圆环展开、跟随基准的裁剪）"
                                      "请用「几何校正」");
@@ -84,6 +84,14 @@ const QVector<abi::ParamSpec>& ImageTransformParams::specs() {
                                      "通常要的就是这个。关：画布跟着外扩以免切角，但图幅与原点都会变，"
                                      "下游按原图幅画的 ROI 会整体偏掉");
         v.push_back(whenMode(keep, {"rotate"}));
+        // 20261021 ZJH Q16c-P4（设计 R4）：两图拼接——第二张图与方向（高 / 宽不一致时补黑边）
+        abi::ParamSpec fromB = spec("imageFromB", "第二张图", T::Field, "拼接", P::Text, QString());
+        fromB.strTip = QStringLiteral("拼在后面的那张图的结果键（如 图像源2.image）；两张的通道数要一样");
+        v.push_back(whenMode(fromB, {"tile"}));
+        abi::ParamSpec dir = spec("tileDir", "拼接方向", T::Field, "拼接", P::Enum, QStringLiteral("horizontal"));
+        dir.lstEnumText = {QStringLiteral("左右（第二张在右）"), QStringLiteral("上下（第二张在下）")};
+        dir.lstEnumValue = {QStringLiteral("horizontal"), QStringLiteral("vertical")};
+        v.push_back(whenMode(dir, {"tile"}));
         return v;
     }();
     return s_vecSpecs;
@@ -108,6 +116,8 @@ bool ImageTransformParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strMirrorMode = c.value(QStringLiteral("mirrorMode")).toString();
     m_nOutWidth = c.value(QStringLiteral("outWidth")).toInt();
     m_nOutHeight = c.value(QStringLiteral("outHeight")).toInt();
+    m_strImageFromB = c.value(QStringLiteral("imageFromB")).toString().trimmed();   // 20261021 ZJH Q16c-P4
+    m_bTileVertical = c.value(QStringLiteral("tileDir")).toString() == QStringLiteral("vertical");
     const char* arrKeyRow[4] = {"srcRow1", "srcRow2", "srcRow3", "srcRow4"};
     const char* arrKeyCol[4] = {"srcCol1", "srcCol2", "srcCol3", "srcCol4"};
     for (int i = 0; i < 4; ++i) {
@@ -140,6 +150,8 @@ void ImageTransformParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("mirrorMode"), m_strMirrorMode);
     o.insert(QStringLiteral("outWidth"), m_nOutWidth);
     o.insert(QStringLiteral("outHeight"), m_nOutHeight);
+    o.insert(QStringLiteral("imageFromB"), m_strImageFromB);   // 20261021 ZJH Q16c-P4
+    o.insert(QStringLiteral("tileDir"), m_bTileVertical ? QStringLiteral("vertical") : QStringLiteral("horizontal"));
     const char* arrKeyRow[4] = {"srcRow1", "srcRow2", "srcRow3", "srcRow4"};
     const char* arrKeyCol[4] = {"srcCol1", "srcCol2", "srcCol3", "srcCol4"};
     for (int i = 0; i < 4; ++i) {
@@ -157,6 +169,8 @@ void ImageTransformParams::fromJson(const QJsonObject& o) {
     m_strMirrorMode = o.value(QStringLiteral("mirrorMode")).toString(QStringLiteral("column"));
     m_nOutWidth = o.value(QStringLiteral("outWidth")).toInt(512);
     m_nOutHeight = o.value(QStringLiteral("outHeight")).toInt(512);
+    m_strImageFromB = o.value(QStringLiteral("imageFromB")).toString();   // 20261021 ZJH Q16c-P4（老配方没有：空）
+    m_bTileVertical = o.value(QStringLiteral("tileDir")).toString() == QStringLiteral("vertical");
     const char* arrKeyRow[4] = {"srcRow1", "srcRow2", "srcRow3", "srcRow4"};
     const char* arrKeyCol[4] = {"srcCol1", "srcCol2", "srcCol3", "srcCol4"};
     const double arrDefRow[4] = {0.0, 0.0, 511.0, 511.0};

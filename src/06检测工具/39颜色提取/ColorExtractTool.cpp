@@ -11,6 +11,8 @@ namespace quartz::tools {
 
 QVector<abi::FieldDesc> ColorExtractTool::outputFields() const {
     return {field("image", "提取图", QMetaType::UnknownType),
+            field("imageR", "R 通道", QMetaType::UnknownType), field("imageG", "G 通道", QMetaType::UnknownType),   // 20261021 ZJH Q16c-P4：拆三通道时出
+            field("imageB", "B 通道", QMetaType::UnknownType),
             field("selectedCount", "选中点数", QMetaType::Double, "px"),
             field("selectedRatio", "选中占比", QMetaType::Double),
             field("meanValue", "结果均值", QMetaType::Double),
@@ -51,7 +53,14 @@ abi::ToolStatus ColorExtractTool::run(abi::ToolContext& ctx) {
         double dCount = dNaN, dRatio = dNaN;
         bool bJudge = false;
 
-        if (m_params.mode() == QLatin1String("channel")) {
+        if (m_params.mode() == QLatin1String("split")) {   // 20261021 ZJH Q16c-P4：三张都出，image 给 R
+            imgOut = imgR;
+            table.setImage(ctx.strNode, QStringLiteral("imageR"), imgR);
+            table.setImage(ctx.strNode, QStringLiteral("imageG"), imgG);
+            table.setImage(ctx.strNode, QStringLiteral("imageB"), imgB);
+        } else if (m_params.mode() == QLatin1String("gray")) {   // 20261021 ZJH Q16c-P4：转灰度（同图像源的转灰度）
+            imgOut = imgIn.Rgb1ToGray();
+        } else if (m_params.mode() == QLatin1String("channel")) {
             const QString strCh = m_params.channel();
             if (strCh == QLatin1String("r")) {
                 imgOut = imgR;

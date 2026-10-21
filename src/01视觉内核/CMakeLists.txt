@@ -153,6 +153,8 @@ add_library(quartz_vision STATIC
     取样/TouchInternal.h
     取样/TouchObjects.cpp
     取样/TouchReaders.cpp
+    # 20261021 ZJH Q16c-P2 教颜色（颜色识别的取样；颜色模型在 abi/ColorClasses.h，与插件共用）
+    取样/TouchColor.cpp
     # 20261012 ZJH Q6 精度体检核心（九步目录、适用性、阈值、结果与报告；金样指标与比对；3σ、拟合圆、步进线性度；纯逻辑，见 TestPrecisionCheck）
     体检/PrecisionCheck.h
     体检/PrecisionCheck.cpp

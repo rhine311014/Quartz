@@ -516,7 +516,8 @@ TEST_CASE("Q16a-P2 caliper: row spacing gives gap widths and center distances, t
         CHECK(table2.scalar("卡尺.pitches").isEmpty());
         CHECK(std::isnan(first(table2, "卡尺.pitchMean")));
     }
-    {   // 20261021 ZJH 首对：只有一对 → 没有节距；设了节距范围就判不过（取舍 A-c）、不设照样判过
+    {   // 20261021 ZJH 首对：只有一对 → 没有节距。节距两个参数在这一档藏着，藏着就不判（Q16a 评审 A-A12 / B-M3，取舍 A-c 改）：
+        //   在「全部」档设了范围再切「首对」，也只有「宽度」一条、照样判过（原先每帧 NG、参数却看不见）
         ps.set("pairSelect", QStringLiteral("first"));
         ps.set("pitchMinMin", 15.0); ps.set("pitchMaxMax", 1e9);
         REQUIRE(pTool->applyParams(ps, &strErr));
@@ -526,14 +527,26 @@ TEST_CASE("Q16a-P2 caliper: row spacing gives gap widths and center distances, t
         CHECK(first(table, "卡尺.value") == doctest::Approx(8.0).epsilon(0.01));
         CHECK(table.scalar("卡尺.gaps").isEmpty());
         CHECK(std::isnan(first(table, "卡尺.pitchMean")));
+        CHECK(items.size() == 1);
+        CHECK(table.scalar("卡尺.ok")[0].toBool());
+    }
+    {   // 20261021 ZJH 最宽、量测框里只有一对（框只罩第 1 根）：没有节距——设了下限的那一条判不过、写「不足两对」；
+        //   没设上限的那一条判过、写「未判」（评审 B-M5：原先「红值 + 通过」没有说明）
+        ParamSet ps1 = ps;
+        ps1.set("pairSelect", QStringLiteral("widest"));
+        ps1.set("measureRoi", rect2(100, 64, 0.0, 7, 10));
+        ps1.set("pitchMinMin", 15.0); ps1.set("pitchMaxMax", 1e9);
+        REQUIRE(pTool->applyParams(ps1, &strErr));
+        ResultTable table;
+        const QVector<CheckItem> items = runRow(*pTool, table, rowImage());
+        CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
         REQUIRE(items.size() == 3);
         CHECK_FALSE(items[1].bOk);
+        CHECK(items[1].strNote.contains(QStringLiteral("不足两对")));
+        CHECK(items[2].bOk);
+        CHECK(items[2].strNote.contains(QStringLiteral("未判")));
         CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
-        ps.set("pitchMinMin", -1e9);
-        REQUIRE(pTool->applyParams(ps, &strErr));
-        ResultTable table2;
-        CHECK(runRow(*pTool, table2, rowImage()).size() == 1);
-        CHECK(table2.scalar("卡尺.ok")[0].toBool());
+        REQUIRE(pTool->applyParams(ps, &strErr));   // 20261021 ZJH 回到上面那套参数，下一段接着用
     }
     {   // 20261021 ZJH 单边模式：没有节距项（设了范围也不出）
         ps.set("mode", QStringLiteral("pos"));

@@ -482,3 +482,31 @@ TEST_CASE("Q2d-T8 触发工位的目标是下拉：列本方案其它工位（�
     CHECK(pTarget->lstEnumText.size() == pTarget->lstEnumValue.size());
     CHECK(ToolCatalog::info(QStringLiteral("TriggerStation")).strDisplay == QStringLiteral("触发工位"));
 }
+
+TEST_CASE("Q16a 评审 A-A12 / B-M3 属性面板: 依赖链往上走——卡尺单边模式下「取对」藏了，节距两个参数也藏；边对模式按取对显示") {
+    // 20261021 ZJH 节距两参数依赖「取对」（最宽 / 全部显示），「取对」又依赖「量测模式」（边对才显示）
+    Solution s = Solution::makeDefault();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    FlowNode node;
+    node.strName = QStringLiteral("卡尺");
+    node.strType = QStringLiteral("Caliper");
+    pDef->flow.nodes.push_back(node);
+    auto fnVisible = [&](const QString& strMode, const QString& strSelect, const QString& strKey) {
+        pDef->flow.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("mode"), strMode);
+        pDef->flow.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("pairSelect"), strSelect);
+        PropertyModel model;
+        model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("卡尺"));
+        for (const PropertyRow& r : model.rows()) {
+            if (r.strKey == strKey) return model.isVisible(r);
+        }
+        FAIL("row not found");
+        return false;
+    };
+    CHECK(fnVisible(QStringLiteral("pairs"), QStringLiteral("widest"), QStringLiteral("pitchMinMin")));
+    CHECK(fnVisible(QStringLiteral("pairs"), QStringLiteral("all"), QStringLiteral("pitchMaxMax")));
+    CHECK_FALSE(fnVisible(QStringLiteral("pairs"), QStringLiteral("first"), QStringLiteral("pitchMinMin")));
+    CHECK_FALSE(fnVisible(QStringLiteral("pos"), QStringLiteral("widest"), QStringLiteral("pitchMinMin")));   // 20261021 ZJH 取对藏着、值是缺省「最宽」
+    CHECK_FALSE(fnVisible(QStringLiteral("pos"), QStringLiteral("widest"), QStringLiteral("pairSelect")));
+    CHECK(fnVisible(QStringLiteral("pos"), QStringLiteral("widest"), QStringLiteral("edgeSelect")));
+}

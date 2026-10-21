@@ -77,6 +77,12 @@ TouchProposal proposeDataCode(const HalconCpp::HImage& img, double dRow, double 
 TouchProposal proposeOcr(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
 bool validateReaders(TouchTool eTool, const QVariantMap& roi, const QVariantMap& merged, QString* pWhy);
 
+// ---- 教颜色（TouchColor.cpp，20261021 ZJH Q16c-P2）----
+// 20261021 ZJH img = 工具读的彩图（三通道，不取第一通道）；按 opt.mapCur 的 teachName 写 classes（同名替换）
+TouchProposal proposeColor(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
+TouchProposal widenColor(const TouchProposal& p, const QVariantMap& curParams);   // 20261021 ZJH Ctrl：并进同名类
+bool validateColor(const QVariantMap& merged, QString* pWhy);                     // 20261021 ZJH classes 的 JSON 要认得
+
 // 20261021 ZJH rect1 跟随基准的换算（读码 / OCR，取舍 B-g）：工具按 placeRect1Roi 把参考系的轴对齐框摆成旋转框；
 // ToBase：这一帧的轴对齐框 → 参考系里能盖住它的轴对齐框（旋转系里的外接，再除以缩放）；FromBase：参考系 → 这一帧摆正后的外接框
 QVariantMap rect1ToBase(const QVariantMap& roiImg, const HalconCpp::HHomMat2D& hoBase);

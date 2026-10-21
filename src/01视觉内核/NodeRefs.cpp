@@ -383,6 +383,7 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("BarCode"), QString(), {}},
         {QStringLiteral("DataCode"), QString(), {}},
         {QStringLiteral("Ocr"), QString(), {}},
+        {QStringLiteral("ColorRecognize"), QString(), {}},   // 20261021 ZJH Q16c：颜色识别的识别框跟随基准（同读码 / OCR 的 rect1）
         {QStringLiteral("Rectify"), QString(), {}},          // 摆正 / 极坐标 / 裁切三种模式都读
         {QStringLiteral("FindEllipse"), QString(), {}},
         {QStringLiteral("FindRect"), QString(), {}},

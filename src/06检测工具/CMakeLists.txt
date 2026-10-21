@@ -80,3 +80,5 @@ add_subdirectory(48粗定位)
 add_subdirectory(49点集拟合)
 # 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 生成
 add_subdirectory(50数据历史)
+# 20261021 ZJH 颜色识别（ColorRecognize）：scripts/new_tool.ps1 生成
+add_subdirectory(51颜色识别)

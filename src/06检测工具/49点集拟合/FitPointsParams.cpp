@@ -11,7 +11,7 @@ const QVector<abi::ParamSpec>& FitPointsParams::specs() {
         QVector<abi::ParamSpec> v;
         // 20261021 ZJH 点从哪来：上游节点名（裸名）。读它的 rows / cols（斑点的各斑行列、三个匹配的各实例行列都叫这两个名字，取舍 A-e）
         abi::ParamSpec pf = spec("pointsFrom", "点来自", T::Field, "输入", P::Text, QStringLiteral("斑点"));
-        pf.strTip = QStringLiteral("上游节点名：读它的 rows / cols 两个列表（斑点的各斑行列、形状 / 灰度 / 形变匹配的各实例行列）");
+        pf.strTip = QStringLiteral("上游节点名：读它的 rows / cols 两个列表（斑点的各斑行列、形状 / 灰度 / 形变匹配的各实例行列、卡尺阵列 / 趋势边缘的各点边位置、颜色识别的格中心）");   // 20261021 ZJH Q16a 评审 B-M2：输入面写全
         v.push_back(pf);
         abi::ParamSpec sh = spec("shape", "拟合成", T::Field, "拟合", P::Enum, QStringLiteral("circle"));
         sh.lstEnumText = {QStringLiteral("圆"), QStringLiteral("直线")};

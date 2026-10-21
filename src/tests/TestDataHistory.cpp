@@ -263,3 +263,23 @@ TEST_CASE("Q16a review data history: a text upstream is a wiring error that also
     REQUIRE(pTool->run(c2) == ToolStatus::Ok);
     CHECK(at0(t2, "数据历史.count") == doctest::Approx(3.0));
 }
+
+TEST_CASE("Q16a 评审 B §2 data history: the output buffer is capped at 5000 with the newest first while statistics use the whole window") {
+    // 20261021 ZJH 评审 A-A3 / B-I7 修正新增的封顶没有用例：缓冲长度 5003、喂 1…5003，统计按 5003 个，输出缓冲只给最新的 5000 个
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadHistory(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("valueFrom", QStringLiteral("卡尺.value"));
+    ps.set("bufferSize", 5003);
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    for (int i = 1; i <= 5003; ++i) REQUIRE(feed(*pTool, table, static_cast<double>(i)) == ToolStatus::Ok);
+    CHECK(at0(table, "数据历史.count") == doctest::Approx(5003.0));
+    CHECK(at0(table, "数据历史.mean") == doctest::Approx(2502.0));
+    const QVariantList lstBuf = table.scalar(QStringLiteral("数据历史.buffer"));
+    REQUIRE(lstBuf.size() == 5000);
+    CHECK(lstBuf.first().toDouble() == doctest::Approx(5003.0));   // 20261021 ZJH 最新的在前
+    CHECK(lstBuf.last().toDouble() == doctest::Approx(4.0));       // 20261021 ZJH 最老的 3 个不出
+}

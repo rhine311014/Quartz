@@ -9,11 +9,15 @@ const QVector<abi::ParamSpec>& RectifyParams::specs() {
         QVector<abi::ParamSpec> v;
 
         abi::ParamSpec md = spec("mode", "校正方式", T::Field, "方式", P::Enum, QStringLiteral("align"));
-        md.lstEnumText = {QStringLiteral("摆正（按基准）"), QStringLiteral("圆环展开"), QStringLiteral("裁剪缩放")};
-        md.lstEnumValue = {QStringLiteral("align"), QStringLiteral("polar"), QStringLiteral("crop")};
+        md.lstEnumText = {QStringLiteral("摆正（按基准）"), QStringLiteral("圆环展开"), QStringLiteral("裁剪缩放"), QStringLiteral("按标定校正")};
+        md.lstEnumValue = {QStringLiteral("align"), QStringLiteral("polar"), QStringLiteral("crop"), QStringLiteral("calib")};
         md.strTip = QStringLiteral("摆正=用上游基准的逆把零件搬回参考位姿，之后下游 ROI **不必再接基准**（读码/OCR 尤其受益）；"
                                    "圆环展开=把一段圆环拉成矩形，沿圆周量退化成沿直线量；"
-                                   "裁剪缩放=从大画幅切出一块，下游耗时按面积比例下降");
+                                   "裁剪缩放=从大画幅切出一块，下游耗时按面积比例下降；"
+                                   "按标定校正=用工位的标定板标定（内参 + 位姿）去畸变、去倾斜，出正视的校正图与像素尺寸 pixelSize（mm/px）——"
+                                   "校正图上量出的像素长度在「18计算」里乘 pixelSize 换成 mm（例：{卡尺1.distance} * {几何校正.pixelSize}），"
+                                   "世界坐标 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize；别接「像素转物理」（它按工位标定再换一遍，会二次校正）"
+                                   "（MERLIC Rectify Image）");   // 20261021 ZJH Q16c；评审 B-1：mm 换算改指 18计算
         v.push_back(md);
         abi::ParamSpec ip = spec("interpolation", "插值", T::Expert, "方式", P::Enum, QStringLiteral("bilinear"));
         ip.lstEnumText = {QStringLiteral("最近邻"), QStringLiteral("双线性"), QStringLiteral("双三次")};
@@ -21,6 +25,8 @@ const QVector<abi::ParamSpec>& RectifyParams::specs() {
         // 20260913 ZJH 缺省双线性，与卡尺/找圆/拟合直线 A2-T3 定下的口径一致：几何变换的取样点几乎
         // 都落在像素之间，最近邻会把亚像素信息抹平（A2 实测旋转 ROI 下最近邻偏差是双线性的约 23 倍）
         ip.strTip = QStringLiteral("重采样的取样点几乎都落在像素之间，最近邻会抹平亚像素信息；缺省双线性，与卡尺等测量算子同一口径");
+        ip.strDependKey = QStringLiteral("mode");   // 20261021 ZJH Q16c 评审 A-11 / B-6：按标定校正的映射由标定侧按双线性算好并缓存，这一档不看插值
+        ip.lstShowWhen = {QStringLiteral("align"), QStringLiteral("polar"), QStringLiteral("crop")};
         v.push_back(ip);
 
         // ---- 圆环展开 ----

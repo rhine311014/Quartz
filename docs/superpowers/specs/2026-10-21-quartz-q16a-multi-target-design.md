@@ -15,7 +15,7 @@
 ## R1 斑点逐斑列表与排序
 
 - 新输出（插在 `areaRatio` 之后、`ok / items / overlay` 之前）：`listField("rows", "各斑行", Double, "px", "blob")`、`cols`（各斑列）、`areas`（各斑面积，px2），同轴等长同序。
-- 新参数 `sortBy`（显示组「过滤」后，Field 层）：`none`（连通域原序，缺省，老配方结果不变）/ `areaDesc`（面积从大到小）/ `rowCol`（阅读顺序：先行后列，行差小于中位斑高一半的算同一行）/ `colRow`（先列后行，同理按中位斑宽）。
+- 新参数 `sortBy`（显示组「筛选」，Field 层）：`none`（连通域原序，缺省，老配方结果不变）/ `areaDesc`（面积从大到小）/ `rowCol`（阅读顺序：先行后列，与上一个斑的行差不超过中位斑高一半的算同一行，单链分带）/ `colRow`（先列后行，同理按中位斑宽）。
 - 列表上限 5000（噪声图连通域能上万）：超了按排序取前 5000，`count` 照报全数（取舍 A-b）。
 - 老字段不动：`row / col` 仍是最大斑（老配方的下游引用照旧）。
 - 斑点**不**当逐个检测的实例源（Q16-R3）：轴叫 `blob`，`TestFieldDecl` 的 `instance` 轴守卫不动。
@@ -32,18 +32,18 @@
 
 ## R3 点集拟合（FitPoints，新工具，类别 测量）
 
-- 参数：`pointsFrom`（Text，上游节点名，读它的 `rows / cols`；NodeRefs 登记 BareName）、`shape`（circle / line）、`circleMethod`（algebraic / geometric / ahuber / atukey / geohuber / geotukey）/ `lineMethod`（regression / huber / tukey / drop / gauss）——都是 HALCON `fit_circle_contour_xld` / `fit_line_contour_xld` 的原值、`clipFactor`（鲁棒法的剔除系数，缺省 2.0）、`minPoints`（圆至少按 3、线至少按 2，缺省 3）、判定 `countMin / countMax`、`radiusMin / radiusMax`（圆）、`residualMax`（残差 RMS 上限，px）。
-- 做法：读两个列表（等长、去 NaN）；圆按绕质心的角度排序、直线按主方向投影排序后 `gen_contour_polygon_xld` → 拟合；直线端点 = 首末点在拟合线上的投影。
-- 输出（与找圆 / 拟合直线同名同口径，下游直接接）：圆 `row / col / radius / diameter`、线 `row1 / col1 / row2 / col2 / phi（度）/ length`（另一种形状的写 NaN）、`rms`（点到拟合几何距离的均方根）、`maxDist`（最大距离）、`count`（参与拟合的点数）、ok / items（点数、〔圆〕半径、残差 RMS）/ overlay（拟合圆 / 线 + 各点小圈）。
+- 参数：`pointsFrom`（Text，上游节点名，读它的 `rows / cols`；NodeRefs 登记 BareName，体检核上游出这两个数值列表）、`shape`（circle / line）、`circleMethod`（algebraic / geometric / ahuber / atukey / geohuber / geotukey）/ `lineMethod`（regression / huber / tukey / drop / gauss）——都是 HALCON `fit_circle_contour_xld` / `fit_line_contour_xld` 的原值、`clipFactor`（鲁棒法的剔除系数，缺省 2.0）、`minPoints`（缺省 2；圆至少按 3）、判定 `countMin / countMax`、`diameterMin / diameterMax`（圆）、`rmsMax`（残差 RMS 上限，px）。
+- 做法：读两个列表（等长、跳过 NaN / Inf）；圆按绕质心的角度排序（不排鲁棒法报 #3263）、直线按主方向投影排序后 `gen_contour_polygon_xld` → 拟合；直线端点 = 首末点在拟合线上的投影。
+- 输出（与找圆 / 拟合直线同名同口径，下游直接接）：圆 `row / col / radius / diameter`、线 `row1 / col1 / row2 / col2 / phi（度）/ length`（另一种形状的写 NaN）、`rms`（同找圆口径：只算内点、有符号距离去均值；内点不够 NaN）、`maxDist`（全部点的最大距离）、`count`（参与拟合的点数）、`inliers`、ok / items（点数、〔圆〕直径、残差 RMS）/ overlay（拟合圆 / 线随判定绿 / 红 + 各点小圈）。
 - 下游：圆的 `row / col / radius` 与找圆同名，`13几何运算` 选「圆」就能接（孔位分布圆 PCD → 同心度 / 距离）。
-- 逐个检测：Eligible（区内跑时读到的是区内源的列表）。
+- 逐个检测：Eligible；直接读开了逐个检测的源时不入区（整份拟合一次，取舍 A-k）。
 
 ## R4 数据历史（DataHistory，新工具，类别 判定）
 
-- 参数：`valueFrom`（Text，`节点.字段`，NodeRefs 登记 FieldRef，单值）、`bufferSize`（2–100000，缺省 100）、`goodMin / goodMax`（「好」的区间，缺省 ±1e9）、`resetRequest`（Button 计数器：变了就清空）、判定 `meanMin / meanMax`、`sigmaMax`、`goodRatioMin`（0–1）、`minSamples`（攒够几个才判，缺省 1）。
+- 参数：`valueFrom`（Text，`节点.字段`，NodeRefs 登记 FieldRef，单值，必填）、`bufferSize`（2–100000，缺省 100）、`goodMin / goodMax`（「好」的区间，缺省 ±1e9）、`resetRequest`（整数计数，比以往都大时清空一次，取舍 A-i）、判定 `meanMin / meanMax`、`stddevMax`、`goodRatioMin`（0–1）、`minSamples`（攒够几个才判，缺省 1）。
 - 每次 run：读到有效数（非 NaN）就进环形缓冲（满了丢最旧）；读不到不进（上游被跳过 / 出错不算一个样本）。
-- 输出：`value`（本次读到的）、`count`、`mean`、`median`、`min`、`max`、`stddev`（样本标准差，n−1）、`goodRatio`、`badRatio`、`buffer`（列表，无轴，旧的在前）、ok / items（均值、标准差、良率三项）。
-- 状态只在内存：装配（重装方案、换型）会新建工具实例，缓冲清空（取舍 A-f）；`bufferSize` 改小保留最新的。
+- 输出：`value`（本次读到的）、`count`、`mean`、`median`、`min`、`max`、`stddev`（样本标准差，n−1）、`goodRatio`、`badRatio`、`buffer`（列表，无轴，最新的在前、最多 5000 个）、ok / items（均值、标准差、良率三项）。
+- 状态只在内存：装配（重装方案、换型）会新建工具实例，缓冲清空（取舍 A-f）；参数里不截缓冲，统计取最新的 `bufferSize` 个（临时改小再恢复，样本还在）；同一帧不重复入样。
 - 逐个检测：Consumer（在区外读单值；读到区内的逐个列表报接线错，同 readUpstreamNumber）。
 
 ## R5 用例
@@ -60,4 +60,5 @@
 - R3：`rms` 只算内点、去均值，内点不够（圆 < 4、线 < 3）为 NaN；另出 `inliers`；判直径（`diameterMin / diameterMax`）、残差上限键 `rmsMax`；`minPoints` 缺省 2；圆必须先按绕质心角度排点（不排鲁棒法报 #3263）；点重合 / 拟合圆时共线 = 业务 NG；NaN / Inf 的点跳过；不出起止角。直接读逐个检测的源时不入区（A-k）。
 - R4：「清空历史」只在计数变大时清（A-i）、放现场档；参数里不截缓冲；同一帧不重复入样；`buffer` 最新在前、最多 5000（A-j）；标准差上限键 `stddevMax`、至少 2 个样本才判；良率下限量程 0–1、缺省 0 = 不判；门槛取 min(minSamples, bufferSize)；没判的项判过并写备注；BadInput 时全部输出预清。
 - 登记：`NodeRefCheck` 的必填加 `FitPoints/pointsFrom`、`DataHistory/valueFrom`。
+- Q16a 评审遗留（10-21 Q16c 收尾时补，核对报告逐条对照代码后发现的）：卡尺节距只在取对 = 最宽 / 全部时判（首对 / 末对参数藏着，藏着就不判，取舍 A-c 改）；节距 NaN 的检查项写说明；属性面板显隐沿依赖链往上走（单边模式下节距参数也藏）；点集拟合体检核上游出 rows / cols；数据历史去掉测不出来的「设过参数」标志；补用例（首对不判、不足两对说明、依赖链显隐、点列表体检与两条必填、最少点数、直径上限、直线 Tukey 剔离群、Huber、叠加颜色、缓冲 5000 封顶、分带系数 0.5、目录搜索）。编辑器 / 节点设置里按文件夹逐张试跑时「同一帧」判定会误判（帧号沿用上一轮），数据历史只攒 1–2 个样本——只影响编辑器里的统计，记在取舍 A-i 的代价里，没改。
 - 能吃这些列表的下游（评审 B-M10）：判定的多值取法、计算（按下标取）、点集拟合、开放结果（首值 + 前 256 个给表格 / 函数图）；发送结果模板与 PLC 写只收单值（体检报「逐个发出 / 写出暂不支持」）；像素转物理只换算单值（pitchMean / pitchMin / pitchMax 能换，gaps / pitches 列表不能）。

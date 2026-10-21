@@ -271,6 +271,7 @@ void CalibResidual::fromJson(const QJsonObject& o) {
 CalibTable::CalibTable() { clear(); }
 
 void CalibTable::clear() {
+    m_pRectCache = std::make_shared<RectifyCache>();   // 20261021 ZJH Q16c：模型变了，校正映射缓存换新
     m_mode = CalibMode::None;
     m_dMmPerPixel = 0.0;
     m_bProjective = false;
@@ -371,6 +372,7 @@ bool CalibTable::setPlate(const CalibPlateData& plate, QString* pErr) {
 // ============================================================================
 
 bool CalibTable::rebuildDerived(QString* pErr) {
+    m_pRectCache = std::make_shared<RectifyCache>();   // 20261021 ZJH Q16c：模型变了，校正映射缓存换新（旧的还被别的拷贝用着也不影响它们）
     try {
         switch (m_mode) {
             case CalibMode::None:
@@ -551,6 +553,91 @@ bool CalibTable::nonlinear() const {
     if (m_mode == CalibMode::Plate) return true;
     if (m_mode == CalibMode::NPoint) return m_bProjective;
     return false;
+}
+
+bool CalibTable::rectifyMap(int nImgW, int nImgH, abi::RectifyMap* pOut, QString* pWhy) const {
+    auto bad = [pWhy](const QString& s) {   // 20261021 ZJH 写原因、返回假
+        if (pWhy) *pWhy = s;
+        return false;
+    };
+    // 20261021 ZJH 只有标定板模式有内参与位姿（比例 / 点对模式只有平面映射，去不了畸变，取舍 C-e）
+    if (m_mode != CalibMode::Plate) return bad(QCoreApplication::translate("CalibTable", "这个工位的标定没有内参与位姿（要用标定板标定）"));
+    if (nImgW <= 1 || nImgH <= 1) return bad(QCoreApplication::translate("CalibTable", "图幅不对：%1 × %2").arg(nImgW).arg(nImgH));
+    // 20261021 ZJH Q16c 评审 A-4：内参（主点、像元）是按标定时的传感器坐标定的，上游裁切 / 缩放 / binning 过的图套上去会静默算错——图幅不同就拒
+    if (nImgW != m_plate.nImageWidth || nImgH != m_plate.nImageHeight) {
+        return bad(QCoreApplication::translate("CalibTable", "图幅 %1 × %2 与标定时的 %3 × %4 不同（上游裁切或缩放过？）：按标定校正要接相机原图")
+                       .arg(nImgW).arg(nImgH).arg(m_plate.nImageWidth).arg(m_plate.nImageHeight));
+    }
+    const std::shared_ptr<RectifyCache> pCache = m_pRectCache;   // 20261021 ZJH 拿住这一份（模型被换掉时旧缓存照样活着）
+    std::lock_guard<std::mutex> lock(pCache->mtx);
+    if (pCache->bValid && pCache->nW == nImgW && pCache->nH == nImgH) {   // 20261021 ZJH 命中：同图幅不重算
+        if (pOut) *pOut = pCache->map;
+        return true;
+    }
+    try {
+        // 20261021 ZJH ① 中心与中心旁一个像素、原图四条边（每边等距 17 点，含四角）投到世界平面（mm）：
+        //   中心那一像素定像素尺寸（分辨率与原图相当）；四条边定画幅——只取四角时枕形畸变（κ > 0）往外鼓的边中段会被切掉（Q16c 评审 A-5）
+        const double dW1 = static_cast<double>(nImgW - 1), dH1 = static_cast<double>(nImgH - 1);
+        const double dCr = 0.5 * dH1, dCc = 0.5 * dW1;   // 20261021 ZJH 图中心
+        HTuple htRows, htCols;
+        for (const auto& rc : {std::pair<double, double>{dCr, dCc}, {dCr, dCc + 1.0}, {dCr + 1.0, dCc}}) {   // 20261021 ZJH 前三个：中心与两个邻点
+            htRows.Append(rc.first);
+            htCols.Append(rc.second);
+        }
+        constexpr int kEdgeSamples = 17;   // 20261021 ZJH 每条边的采样点数（含两端）
+        for (int i = 0; i < kEdgeSamples; ++i) {   // 20261021 ZJH 上 / 下 / 左 / 右四条边
+            const double t = static_cast<double>(i) / (kEdgeSamples - 1);
+            for (const auto& rc : {std::pair<double, double>{0.0, t * dW1}, {dH1, t * dW1}, {t * dH1, 0.0}, {t * dH1, dW1}}) {
+                htRows.Append(rc.first);
+                htCols.Append(rc.second);
+            }
+        }
+        HTuple htX, htY;   // 20261021 ZJH 世界坐标（mm：Scale 传「目标单位有多少米」）
+        m_hoCamPar.ImagePointsToWorldPlane(m_hoPose, htRows, htCols, HTuple(kMeterPerMm), &htX, &htY);
+        if (htX.Length() < htRows.Length()) return bad(QCoreApplication::translate("CalibTable", "图角投不到世界平面"));
+        double dMinX = htX[3].D(), dMaxX = dMinX, dMinY = htY[3].D(), dMaxY = dMinY;
+        for (Hlong i = 4; i < htX.Length(); ++i) {   // 20261021 ZJH 边上各点的外接框
+            dMinX = std::min(dMinX, htX[i].D());
+            dMaxX = std::max(dMaxX, htX[i].D());
+            dMinY = std::min(dMinY, htY[i].D());
+            dMaxY = std::max(dMaxY, htY[i].D());
+        }
+        const double dPxCol = std::hypot(htX[1].D() - htX[0].D(), htY[1].D() - htY[0].D());   // 20261021 ZJH 中心处沿列一个像素的世界长度
+        const double dPxRow = std::hypot(htX[2].D() - htX[0].D(), htY[2].D() - htY[0].D());   // 20261021 ZJH 沿行
+        double dPx = 0.5 * (dPxCol + dPxRow);                                                   // 20261021 ZJH 校正图的像素尺寸（mm / px）
+        if (!(dPx > 0.0) || !std::isfinite(dPx) || !std::isfinite(dMaxX - dMinX) || !std::isfinite(dMaxY - dMinY)) {
+            return bad(QCoreApplication::translate("CalibTable", "算不出校正图的像素尺寸（位姿不对？）"));
+        }
+        // 20261021 ZJH ② 画幅：外接框按像素尺寸铺开。每边封顶 8192，总像素封顶原图的 1.5 倍（双线性映射每像素约 12 字节，
+        //   斜拍撑到 8192² 时一张映射近 800 MB，Q16c 评审 A-3）——超了就把像素放大到装得下
+        constexpr double kMaxSide = 8192.0;
+        constexpr double kMaxAreaFactor = 1.5;
+        dPx = std::max({dPx, (dMaxX - dMinX) / (kMaxSide - 1.0), (dMaxY - dMinY) / (kMaxSide - 1.0)});
+        const double dAreaCap = kMaxAreaFactor * static_cast<double>(nImgW) * static_cast<double>(nImgH);   // 20261021 ZJH 总像素上限
+        const double dArea = ((dMaxX - dMinX) / dPx + 1.0) * ((dMaxY - dMinY) / dPx + 1.0);                 // 20261021 ZJH 按当前像素尺寸的画幅
+        if (dArea > dAreaCap) dPx *= std::sqrt(dArea / dAreaCap);   // 20261021 ZJH 两边同比放大像素
+        const int nOutW = static_cast<int>(std::ceil((dMaxX - dMinX) / dPx)) + 1;
+        const int nOutH = static_cast<int>(std::ceil((dMaxY - dMinY) / dPx)) + 1;
+        // 20261021 ZJH ③ 位姿原点挪到外接框左上角（米）：校正图的 (0, 0) 对着世界 (minX, minY)
+        const HPose hoPoseShifted = m_hoPose.SetOriginPose(dMinX * kMeterPerMm, dMinY * kMeterPerMm, 0.0);
+        HImage hoMap;
+        hoMap.GenImageToWorldPlaneMap(m_hoCamPar, hoPoseShifted, nImgW, nImgH, nOutW, nOutH, HTuple(dPx * kMeterPerMm), "bilinear");
+        abi::RectifyMap m;
+        m.hoMap = hoMap;
+        m.nWidth = nOutW;
+        m.nHeight = nOutH;
+        m.dPixelMm = dPx;
+        m.dOriginRow = -dMinY / dPx;   // 20261021 ZJH 世界原点在校正图里的位置
+        m.dOriginCol = -dMinX / dPx;
+        pCache->map = m;
+        pCache->nW = nImgW;
+        pCache->nH = nImgH;
+        pCache->bValid = true;
+        if (pOut) *pOut = m;
+        return true;
+    } catch (HException& e) {
+        return bad(QCoreApplication::translate("CalibTable", "算校正映射失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
 }
 
 bool CalibTable::pixelToWorldMm(double dRow, double dCol, double* pXMm, double* pYMm) const {

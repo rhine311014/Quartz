@@ -26,6 +26,8 @@ QVector<abi::FieldDesc> PreprocessTool::outputFields() const {
     return {field("image", "图像", QMetaType::UnknownType),
             field("mean", "灰度均值", QMetaType::Double), field("deviation", "灰度标准差", QMetaType::Double),
             field("frameCount", "已攒帧数", QMetaType::Int),
+            field("grayLo", "映射区间下限", QMetaType::Double), field("grayHi", "映射区间上限", QMetaType::Double),   // 20261021 ZJH Q16c-P4：按区间缩放时用的区间（别的档 NaN）
+            field("scaleMult", "缩放系数", QMetaType::Double), field("scaleAdd", "缩放偏移", QMetaType::Double),     // 20261021 ZJH Q16c 评审 B-7：g' = g × 系数 + 偏移（MERLIC Scaling Factor / Offset；别的档 NaN）
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
             listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
@@ -48,6 +50,10 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("mean"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("deviation"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("frameCount"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("grayLo"), {dNaN});   // 20261021 ZJH Q16c-P4
+    table.setScalar(ctx.strNode, QStringLiteral("grayHi"), {dNaN});
+    table.setScalar(ctx.strNode, QStringLiteral("scaleMult"), {dNaN});   // 20261021 ZJH Q16c 评审 B-7
+    table.setScalar(ctx.strNode, QStringLiteral("scaleAdd"), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
         ctx.strError = QCoreApplication::translate("PreprocessTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
@@ -139,6 +145,55 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
             else if (strMorph == QStringLiteral("close"))  img = img.GrayClosingRect(nMask, nMask);
             else if (strMorph == QStringLiteral("dilate")) img = img.GrayDilationRect(nMask, nMask);
             else if (strMorph == QStringLiteral("erode"))  img = img.GrayErosionRect(nMask, nMask);
+        }
+
+        // ================= ⑥ 灰度映射（20261021 ZJH Q16c-P4，设计 R4）=================
+        const QString strMap = m_params.grayMap();
+        if (strMap == QStringLiteral("invert")) {
+            img = img.InvertImage();   // 20261021 ZJH 反相（byte：255 − g）
+        } else if (strMap == QStringLiteral("gainOffset")) {
+            img = img.ScaleImage(m_params.gain(), m_params.offset());   // 20261021 ZJH g × 增益 + 偏移（byte 自动截到 0–255）
+        } else if (strMap == QStringLiteral("byteScaled")) {
+            img = img.ScaleImageMax().ConvertImageType("byte");   // 20261021 ZJH 整幅拉满再转 8 位
+        } else if (strMap == QStringLiteral("byteClipped")) {
+            img = img.ConvertImageType("byte");   // 20261021 ZJH 直接转（超出 0–255 的截掉）
+        } else if (strMap == QStringLiteral("range8")) {
+            double dLo = m_params.rangeMin(), dHi = m_params.rangeMax();   // 20261021 ZJH 指定区间
+            if (m_params.rangeSource() != QStringLiteral("fixed")) {   // 20261021 ZJH 整幅 / 区域里量最小 / 最大灰度
+                HalconCpp::HRegion hoRoi = img.GetDomain();             // 20261021 ZJH 整幅 = 图的 domain
+                if (m_params.rangeSource() == QStringLiteral("roi")) {  // 20261021 ZJH 区域：夹到图内（Q16c 评审 A-6）
+                    HalconCpp::HRegion hoBox;
+                    hoBox.GenRectangle1(m_params.rangeR1(), m_params.rangeC1(), m_params.rangeR2(), m_params.rangeC2());
+                    hoRoi = hoBox.Intersection(hoRoi);
+                }
+                double dAr = 0.0, dAc = 0.0;   // 20261021 ZJH 面积中心（不用）
+                if (hoRoi.AreaCenter(&dAr, &dAc) <= 0) {   // 20261021 ZJH 框整个在图外：说清楚（不是「灰度一样」）
+                    ctx.strError = QCoreApplication::translate("PreprocessTool", "量区间的区域整个在图外：把框画到图里，或改成整幅里量");
+                    return abi::ToolStatus::ConfigError;
+                }
+                // 20261021 ZJH 彩图三个通道合起来量（min_max_gray 只看第一通道，按它缩放另两个通道会截掉）
+                const Hlong nCh = img.CountChannels().L();
+                for (Hlong k = 1; k <= nCh; ++k) {
+                    double dChLo = 0.0, dChHi = 0.0, dRange = 0.0;
+                    hoRoi.MinMaxGray(img.AccessChannel(k), 0.0, &dChLo, &dChHi, &dRange);
+                    dLo = k == 1 ? dChLo : std::min(dLo, dChLo);
+                    dHi = k == 1 ? dChHi : std::max(dHi, dChHi);
+                }
+            }
+            // 20261021 ZJH 外扩：区间宽 × % 算出外扩量，两头各扩一半（同 MERLIC Range Expansion，Q16c 评审 B-3）
+            const double dExp = 0.5 * (dHi - dLo) * m_params.rangeExpand() / 100.0;
+            dLo -= dExp;
+            dHi += dExp;
+            if (!(dHi > dLo)) {   // 20261021 ZJH 区域里灰度一样平：没法拉，说原因（配置问题）
+                ctx.strError = QCoreApplication::translate("PreprocessTool", "量区间的区域里灰度一样（%1）：换一块有明有暗的区域，或改成指定区间").arg(dLo);
+                return abi::ToolStatus::ConfigError;
+            }
+            const double dMult = 255.0 / (dHi - dLo);   // 20261021 ZJH [lo, hi] → [0, 255]
+            img = img.ConvertImageType("real").ScaleImage(dMult, -dLo * dMult).ConvertImageType("byte");
+            table.setScalar(ctx.strNode, QStringLiteral("grayLo"), {dLo});
+            table.setScalar(ctx.strNode, QStringLiteral("grayHi"), {dHi});
+            table.setScalar(ctx.strNode, QStringLiteral("scaleMult"), {dMult});          // 20261021 ZJH Q16c 评审 B-7
+            table.setScalar(ctx.strNode, QStringLiteral("scaleAdd"), {-dLo * dMult});
         }
 
         // ================= 输出与诊断 =================

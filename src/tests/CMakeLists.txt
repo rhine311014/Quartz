@@ -161,6 +161,7 @@ add_executable(quartz_tests
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
     TestSolution.cpp
     TestTemplatePlugin.cpp
+    TestColorRecognize.cpp
     TestDataHistory.cpp
     TestFitPoints.cpp
     TestBvRoughLocate.cpp
@@ -236,6 +237,8 @@ add_executable(quartz_tests
     TestTouchContract.cpp
     TestTouchObjects.cpp
     TestTouchReaders.cpp
+    TestTouchColor.cpp
+    TestRectifyCalib.cpp
     # 20261012 ZJH Q6 精度体检：九步目录与适用性、阈值、报告；金样指标与比对、3σ、拟合圆、步进线性度（纯逻辑与合成图）
     TestPrecisionCheck.cpp
     # 20261012 ZJH Q6-T6 精度体检作业：假钩子 + 假平台（真旋转中心、当量误差、间隙、到位抖动已知）跑各步，含中止与走位失败回起点

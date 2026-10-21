@@ -32,16 +32,16 @@ QVector<abi::FieldDesc> DataHistoryTool::outputFields() const {
 bool DataHistoryTool::applyParams(const abi::ParamSet& params, QString* pErr) {
     if (!m_params.fromSet(params, pErr)) return false;   // 20261021 ZJH 拒绝 = 一个字都没改（缓冲也不动）
     const int nReset = m_params.resetRequest();          // 20261021 ZJH 这次的清空计数
-    if (m_bEverSet && nReset > m_nResetMax) m_buf.clear();   // 20261021 ZJH 比见过的都大：清空一次（取舍 A-i；第一次设参数是装配，只记不清）
+    // 20261021 ZJH 比见过的都大：清空一次（取舍 A-i）。第一次设参数（装配）计数比 0 大也只是清一个空缓冲——新建的实例缓冲本来就空，
+    //   不用另记「设过没有」（Q16a 评审 B §2：那个标志测不出来，删掉）
+    if (nReset > m_nResetMax) m_buf.clear();
     m_nResetMax = std::max(m_nResetMax, nReset);
-    m_bEverSet = true;
     return true;   // 20261021 ZJH 不在这里截缓冲：临时改小 bufferSize 再恢复，样本还在（评审 A-A2）
 }
 
 void DataHistoryTool::load(const QJsonObject& o) {
     m_params.fromJson(o);   // 20261021 ZJH 读盘：缓冲不动（读盘是装配的一部分，实例新建时缓冲本来就空）
     m_nResetMax = std::max(m_nResetMax, m_params.resetRequest());   // 20261021 ZJH 记下读进来的计数（之后要更大才清）
-    m_bEverSet = true;
 }
 
 abi::ToolStatus DataHistoryTool::run(abi::ToolContext& ctx) {

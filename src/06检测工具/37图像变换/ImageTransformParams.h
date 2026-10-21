@@ -42,6 +42,8 @@ public:
     QString mirrorMode() const { return m_strMirrorMode; }
     int     outWidth() const { return m_nOutWidth; }
     int     outHeight() const { return m_nOutHeight; }
+    QString imageFromB() const { return m_strImageFromB; }   // 20261021 ZJH Q16c-P4：拼接的第二张图
+    bool    tileVertical() const { return m_bTileVertical; } // 20261021 ZJH 上下拼（假 = 左右）
     // 20260918 ZJH 四点透视的源四边形：**左上 → 右上 → 右下 → 左下**，与输出矩形的四角一一对应。
     // 顺序是本节点唯一的隐含约定，参数标签里写死了序号，界面上照着点就不会错
     double  srcRow(int nIdx) const { return m_arrSrcRow[nIdx]; }
@@ -55,6 +57,8 @@ private:
     bool    m_bKeepSize = true;
     QString m_strMirrorMode = QStringLiteral("column");
     int     m_nOutWidth = 512, m_nOutHeight = 512;
+    QString m_strImageFromB;           // 20261021 ZJH Q16c-P4（缺省空 = 没接）
+    bool    m_bTileVertical = false;
     double  m_arrSrcRow[4] = {0.0, 0.0, 511.0, 511.0};
     double  m_arrSrcCol[4] = {0.0, 511.0, 511.0, 0.0};
 };
