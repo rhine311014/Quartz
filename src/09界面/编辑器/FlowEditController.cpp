@@ -224,8 +224,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261004 ZJH 用户 10-04「删除应用到运行按钮」：applyClicked 那条接线随按钮一起删了——画布改了就自动同步进方案
     // （scheduleSync → applyTopology），运行在合适的时候自己跟上（scheduleRuntimeFollow / flushRuntimeBeforeStart）
     connect(m_pToolBar, &EditorToolBar::trialRunClicked, this, &FlowEditController::onTrialRunClicked);
-    // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」→ 按目的选 → 加到画布**可视区中心**。
-    // 放中心而不是 (0,0)：画布可能已被用户平移/缩放到别处，加在 (0,0) 会落到视野外，用户以为没加上。
+    // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」→ 按目的选 → 加进流程。
+    // 20261022 ZJH 界面 P1-c：原来加到画布可视区中心、不连线；改成与工具库双击同一条路（insertTool：插到选中工具下方、自动连好），见下面两支。
     // 中文名从目录取（与拖放路径 FlowCanvas::dropEvent 同一来源），addNode 内部会把重名自动编号
     connect(m_pToolBar, &EditorToolBar::addToolClicked, this, [this] {
         if (refuseIfStructLocked()) return;   // 20261010 ZJH Q1-13：装配主干锁定，不加节点（在弹选工具框之前拦）
@@ -233,11 +233,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         ToolPurpose purpose = ToolPurpose::Presence;
         const ToolPicker::PickResult res = ToolPicker::pickOrWizard(this, &strType, &purpose);
         if (res == ToolPicker::PickResult::Cancel) return;
-        const QPointF ptCenter = m_pCanvas->mapToScene(m_pCanvas->viewport()->rect().center());
         if (res == ToolPicker::PickResult::Tool) {
-            // 20260914 ZJH M1-T7：走画布的 addNodeAt（建模型节点 + 图元 + 选中 + 进撤销栈），与拖放同一条路
-            const QString strName = m_pCanvas->addNodeAt(strType, ToolCatalog::info(strType).strDisplay, ptCenter);
-            m_pToolBar->setHint(tr("已添加「%1」，把它连进流程再试跑").arg(strName), false);
+            // 20261022 ZJH 界面 P1-c（docs/界面审核-2026-10-22.md）：原来走画布的 addNodeAt——加到画布可视区中心、不连线，还提示「把它连进流程」；
+            // 可检测工位调机态是两栏免连线排法，画布根本不上屏，加出来的工具孤零零挂着。改走工具库双击同一条路（insertTool）：
+            // 插到选中工具下方（没选中插到最后），自动接上前一个、连好图与基准，顶栏一句由 insertTool 说
+            insertTool(strType, ToolCatalog::info(strType).strDisplay, currentNode(), nullptr);
             return;
         }
         // 20260916 ZJH M8-T5（U-05 向导）：按目的一键搭骨架。节点从可视区中心横向排开（间距 = 卡片宽 150 + 60），
@@ -248,14 +248,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             m_pToolBar->setHint(tr("这台机器装的算子不够搭「%1」的骨架").arg(ToolCatalog::purposeName(purpose)), true);
             return;
         }
-        QStringList lstNames;
-        for (int i = 0; i < lstTypes.size(); ++i) {
-            const QPointF pt(ptCenter.x() + (i - lstTypes.size() / 2.0) * 210.0, ptCenter.y());
-            lstNames << m_pCanvas->addNodeAt(lstTypes[i], ToolCatalog::info(lstTypes[i]).strDisplay, pt);
+        // 20261022 ZJH 界面 P1-c：骨架也逐个走 insertTool——第一个接在选中工具下方（没选中接最后），后一个接前一个，
+        // 连线、连图、基准都由它做（原来在画布中心横排一串、只两两相连，整串与流程是断开的，两栏排法里看不见画布更没法接）
+        QString strAnchor = currentNode();   // 20261022 ZJH 接在哪个工具后面（空 = 流程最后）
+        for (const QString& strType2 : lstTypes) {
+            QString strWhy;   // 20261022 ZJH 插不进的原因（insertTool 已在顶栏说过）
+            const QString strName = insertTool(strType2, ToolCatalog::info(strType2).strDisplay, strAnchor, &strWhy);
+            if (strName.isEmpty()) return;   // 20261022 ZJH 插不进：停在这里（前面插好的留着，可撤销；原因顶栏已说）
+            strAnchor = strName;             // 20261022 ZJH 下一个接在它后面
         }
-        // 20260927 ZJH P4：连线同时绑定输入图（原先只连线：骨架「图像源→预处理→卡尺」里卡尺按缺省读原图，预处理白做，而且不报错）
-        for (int i = 1; i < lstNames.size(); ++i) m_pCanvas->connectWithBind(lstNames[i - 1], lstNames[i]);
-        m_pCanvas->rebuildScene();
         m_pToolBar->setHint(tr("已按「%1」搭好骨架：%2——逐个点开就能调参（改了就生效）")   // 20261004 ZJH 「应用到运行」已删
                                 .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
     });

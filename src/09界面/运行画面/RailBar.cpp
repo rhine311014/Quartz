@@ -83,7 +83,7 @@ void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString
 QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
     const ThemeTokens& t = Theme::instance().tokens();
     if (nRuns == 0) return t.colorTextDim;      // 灰：这个工位还一条记录都没有
-    if (bJustFlagged) return t.colorSelected;   // 琥珀：本次快照比上一次多出了超时或中止计数
+    if (bJustFlagged) return t.colorWarnText;   // 琥珀：本次快照比上一次多出了超时或中止计数（20261022 ZJH 界面 P1-e：原借选中色，选中改蓝后改用警示色）
     return bLastOk ? t.colorOkText : t.colorNgText;     // 绿：最近一条通过；红：不通过但不是刚发生的超时/中止
 }
 
@@ -100,7 +100,7 @@ QColor nodeColor(const vision::NodeBrief& node) {
     if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) return node.bOk ? t.colorTextDim : t.colorNgText;
     if (node.status != abi::ToolStatus::Ok) {
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
-        return (node.status == abi::ToolStatus::Timeout) ? t.colorSelected : t.colorNgText;
+        return (node.status == abi::ToolStatus::Timeout) ? t.colorWarnText : t.colorNgText;   // 20261022 ZJH 界面 P1-e：超时用警示色（选中已改蓝）
     }
     return node.bOk ? t.colorOkText : t.colorNgText;   // status 是 Ok：再看 bOk 才能分清"合格"还是"跑通了但 NG"
 }

@@ -73,7 +73,17 @@ QString LayoutSet::pathForRecipe(const QString& strRecipePath) {
 ScreenLayout legacyInspectionFactoryLayout() {
     ScreenLayout layout = ScreenLayout::defaultLayout();
     layout.setVisible(QLatin1String(PanelId::kTplStatus), false);
+    layout.setVisible(QLatin1String(PanelId::kSideTabs), false);   // 20261022 ZJH 界面 P1-b：那时也没有右栏页签（与统计同格，不藏会重叠）
     layout.setVisible(QLatin1String(PanelId::kStats), true);
+    return layout;
+}
+
+// 20261022 ZJH 界面 P1-b：P1 之前（Q3 起）的检测出厂——右下单独一块模板状态、没有右栏页签。
+// 没动过「界面」的现场存下来的就是这一份，adaptUiDocToSolution 认出来后换成现在的出厂（右栏页签）
+ScreenLayout q3InspectionFactoryLayout() {
+    ScreenLayout layout = ScreenLayout::defaultLayout();
+    layout.setVisible(QLatin1String(PanelId::kSideTabs), false);    // 20261022 ZJH 那时没有右栏页签
+    layout.setVisible(QLatin1String(PanelId::kTplStatus), true);    // 20261022 ZJH 模板状态单独上屏
     return layout;
 }
 

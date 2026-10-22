@@ -106,8 +106,9 @@ TEST_CASE("Q15b review theme: comm parameter levels colour the editors' borders 
         CHECK(strQss.contains(QStringLiteral("QComboBox[commLevel=\"error\"]")));
         CHECK(strQss.contains(QStringLiteral("QCheckBox[commLevel=\"error\"]::indicator")));
         CHECK(strQss.contains(QStringLiteral("QCheckBox[commLevel=\"warning\"]::indicator")));
-        CHECK(strQss.contains(QStringLiteral("#d9534f")));
-        CHECK(strQss.contains(QStringLiteral("#d29922")));
+        // 20261022 ZJH 界面 P1-e：红 / 琥珀框改取主题令牌（原来写死 #d9534f / #d29922，见 TestUiP1.cpp 的 UIP1-theme-status-colors）
+        CHECK(strQss.contains(QStringLiteral("solid %1;").arg(t.colorNgText.name())));
+        CHECK(strQss.contains(QStringLiteral("solid %1;").arg(t.colorWarnText.name())));
     }
 }
 

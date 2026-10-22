@@ -94,7 +94,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 34);   // 20261019 ZJH Q14g 再加语言选择；Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 35);   // 20261022 ZJH 界面 P1-b 再加右栏页签（内建）；20261019 ZJH Q14g 再加语言选择；Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -726,7 +726,7 @@ TEST_CASE("Q14a UiDoc: a legacy two-screen file becomes two views with pixel-exa
     CHECK(rectOf(op, "image") == QRect(202, 0, 696, 800));
     CHECK(rectOf(op, "verdict") == QRect(902, 0, 298, 198));
     CHECK(rectOf(op, "checks") == QRect(902, 202, 298, 396));
-    CHECK(rectOf(op, "tplStatus") == QRect(902, 602, 298, 198));
+    CHECK(rectOf(op, "sideTabs") == QRect(902, 602, 298, 198));   // 20261022 ZJH 界面 P1-b：右下由模板状态改成右栏页签（同一格）
     CHECK_FALSE(op.find(QStringLiteral("stats")));   // 20261019 ZJH 隐藏的统计不在
     CHECK(rectOf(eng, "image") == QRect(202, 0, 696, 398));
     CHECK(rectOf(eng, "spc") == QRect(202, 402, 696, 398));
@@ -746,12 +746,12 @@ TEST_CASE("Q14a UiDoc: a legacy two-screen file becomes two views with pixel-exa
 
 TEST_CASE("Q14a UiDoc: the 09-14 single-screen file migrates to identical operator and engineer views") {
     ScreenLayout single = ScreenLayout::defaultLayout();
-    single.setVisible(QLatin1String(PanelId::kTplStatus), false);   // 20261019 ZJH 关掉一块：两视图都不该有它
+    single.setVisible(QLatin1String(PanelId::kSideTabs), false);   // 20261019 ZJH 关掉一块：两视图都不该有它（20261022 ZJH 界面 P1-b：右下那块现在是右栏页签）
     QString strErr;
     const UiDoc doc = UiDoc::fromJson(single.toJson(), &strErr);   // 20261019 ZJH 顶层直接是 panels
     REQUIRE(doc.vecViews.size() == 2);
     CHECK(doc.vecViews.at(0).vecWidgets == doc.vecViews.at(1).vecWidgets);
-    CHECK_FALSE(doc.vecViews.at(0).find(QStringLiteral("tplStatus")));
+    CHECK_FALSE(doc.vecViews.at(0).find(QStringLiteral("sideTabs")));
     CHECK(doc.vecViews.at(0).vecWidgets.size() == 4);
 }
 

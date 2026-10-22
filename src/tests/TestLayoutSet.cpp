@@ -25,11 +25,12 @@ TEST_CASE("LayoutSet: 出厂两套一样；改一套不影响另一套；存取�
     LayoutSet set;
     CHECK(set.layoutFor(Screen::Operator).toJson() == set.layoutFor(Screen::Engineer).toJson());
     ScreenLayout op = ScreenLayout::defaultLayout();
-    op.setVisible(QLatin1String(PanelId::kTplStatus), false);   // 操作员屏不看模板状态（20261011 ZJH Q3-T3：检测出厂右下由统计改成模板状态）
+    // 20261022 ZJH 界面 P1-b：检测出厂右下由模板状态改成右栏页签，这里改关页签（用意不变：改一套不牵连另一套）
+    op.setVisible(QLatin1String(PanelId::kSideTabs), false);   // 操作员屏不看右下那块（20261011 ZJH Q3-T3：检测出厂右下由统计改成模板状态）
     set.setLayout(Screen::Operator, op);
-    REQUIRE(set.layoutFor(Screen::Operator).find(QLatin1String(PanelId::kTplStatus)));
-    CHECK_FALSE(set.layoutFor(Screen::Operator).find(QLatin1String(PanelId::kTplStatus))->bVisible);
-    CHECK(set.layoutFor(Screen::Engineer).find(QLatin1String(PanelId::kTplStatus))->bVisible);   // 工程师屏没被牵连
+    REQUIRE(set.layoutFor(Screen::Operator).find(QLatin1String(PanelId::kSideTabs)));
+    CHECK_FALSE(set.layoutFor(Screen::Operator).find(QLatin1String(PanelId::kSideTabs))->bVisible);
+    CHECK(set.layoutFor(Screen::Engineer).find(QLatin1String(PanelId::kSideTabs))->bVisible);   // 工程师屏没被牵连
 
     QString strErr;
     const LayoutSet back = LayoutSet::fromJson(set.toJson(), &strErr);

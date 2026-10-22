@@ -25174,10 +25174,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Results</translation>
         </message>
         <message>
-            <source>已添加「%1」，把它连进流程再试跑</source>
-            <translation>Added "%1"; connect it into the flow, then run a trial</translation>
-        </message>
-        <message>
             <source>这台机器装的算子不够搭「%1」的骨架</source>
             <translation>The tools installed on this machine are not enough to build the "%1" skeleton</translation>
         </message>
@@ -30817,6 +30813,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Alarm: %1 — %2</translation>
         </message>
         <message>
+            <source>全部确认（%1 条）</source>
+            <translation>Acknowledge all (%1)</translation>
+        </message>
+        <message>
             <source>图像源 · 图集</source>
             <translation>Image source · Image set</translation>
         </message>
@@ -31426,6 +31426,10 @@ Halt now?</translation>
         <message>
             <source>模板状态</source>
             <translation>Template status</translation>
+        </message>
+        <message>
+            <source>右栏页签</source>
+            <translation>Side tabs</translation>
         </message>
         <message>
             <source>数值</source>
@@ -35371,6 +35375,10 @@ Recipe result "%2"</translation>
             <translation>Start</translation>
         </message>
         <message>
+            <source>单次</source>
+            <translation>Single</translation>
+        </message>
+        <message>
             <source>下一帧</source>
             <translation>Next Frame</translation>
         </message>
@@ -35477,6 +35485,14 @@ Recipe result "%2"</translation>
         <message>
             <source>方案受口令保护：进调机态、改模板、生产态开模板设置、配方对比要先输口令</source>
             <translation>The solution is password protected: entering setup, editing templates, opening template settings in production and comparing recipes require the password</translation>
+        </message>
+        <message>
+            <source>⚠ 报警 %1</source>
+            <translation>⚠ Alarms %1</translation>
+        </message>
+        <message>
+            <source>%1 条报警没确认：点这里查看并确认</source>
+            <translation>%1 unacknowledged alarm(s): click to view and acknowledge</translation>
         </message>
         <message>
             <source>实时</source>
@@ -35765,6 +35781,10 @@ Click → back to Live</translation>
         <message>
             <source>模板状态</source>
             <translation>Template status</translation>
+        </message>
+        <message>
+            <source>右栏页签</source>
+            <translation>Side tabs</translation>
         </message>
         <message>
             <source>数值</source>

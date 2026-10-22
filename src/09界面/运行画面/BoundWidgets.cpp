@@ -15,6 +15,10 @@ namespace quartz::ui {
 // ---------------- 数值 ----------------
 NumericPanel::NumericPanel(QWidget* pParent) : QWidget(pParent) {
     setAttribute(Qt::WA_StyledBackground);   // 20260915 ZJH 真机截图：不设这个，QWidget 子类的 styleSheet 底色与边框不画，控件像悬在空中
+    // 20261022 ZJH 界面 P1-a（审核 V2）：对象名供样式表选中自己（见 refreshColors）；自定义 QWidget 子类缺省不画样式表底色，
+    // 要打开 WA_StyledBackground 底板与边框才画得出来
+    setObjectName(QStringLiteral("numericPanel"));
+    setAttribute(Qt::WA_StyledBackground, true);
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(8, 6, 8, 6);
     m_pTitle = new QLabel(this);
@@ -71,8 +75,10 @@ void NumericPanel::refreshColors() {
     const QColor color = !m_bHas ? t.colorTextDim : (!m_bOk ? t.colorNgText : (m_bWarn ? t.colorWarnText : t.colorText));
     m_pValue->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
     m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
-    setStyleSheet(QStringLiteral("NumericPanel { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                      .arg(t.colorPanel.name(), t.colorBorder.name()));
+    // 20261022 ZJH 界面 P1-a（审核 V2）：原来写类型选择器「NumericPanel { … }」——样式表按带命名空间的类名匹配
+    // （quartz::ui::NumericPanel），裸类名永远不命中，底板与边框从没画出来过。改用对象名选择器
+    setStyleSheet(QStringLiteral("#%3 { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
+                      .arg(t.colorPanel.name(), t.colorBorder.name(), objectName()));
 }
 
 // ---------------- 指示灯 ----------------

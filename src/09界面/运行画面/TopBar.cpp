@@ -134,6 +134,16 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // ---- 右侧：运行态 + 相机 + 四个动作按钮 ----
     // 20261015 ZJH Q13a 评审 B-I7：改 ElidedChip（宽度不够时让路、全文进 tooltip）——英文的「Reassembling · taken over」比中文长好几倍，
     // 不省略的 QLabel 会把已经满了的顶栏撑出屏幕。整段纯文字、按色调给整段上色（原来只给圆点上色，要局部富文本，ElidedChip 不认）
+    // 20261022 ZJH 界面 P1-b（docs/界面审核-2026-10-22.md）：报警徽标「⚠ 报警 N」——原来报警只在底栏闪 5 秒，出厂画面又没有报警面板，
+    // 操作员确认不了、塔灯一直亮。摆在运行态左边（顶栏右组的最前面：最醒目），没有未确认报警时藏起
+    m_pAlarmChip = new ElidedChip(this);
+    m_pAlarmChip->setObjectName(QStringLiteral("chip"));
+    m_pAlarmChip->setTextFormat(Qt::PlainText);   // 20261022 ZJH 纯文本（文字是程序拼的，防 AutoText 误判）
+    m_pAlarmChip->setCursor(Qt::PointingHandCursor);   // 20261022 ZJH 能点
+    m_pAlarmChip->installEventFilter(this);       // 20261022 ZJH 点它：RunWindow 切到右栏报警页（见 eventFilter）
+    m_pAlarmChip->setVisible(false);              // 20261022 ZJH 缺省没有报警
+    pLayout->addWidget(m_pAlarmChip, 0, Qt::AlignVCenter);
+
     m_pRunChip = new ElidedChip(this);
     m_pRunChip->setObjectName(QStringLiteral("chip"));
     m_pRunChip->installEventFilter(this);      // 20261015 ZJH Q13a-T5：点它弹产线菜单（接管 / 交还 / 复位 / 停机）
@@ -168,6 +178,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRun = new QPushButton(tr("启动"), this);
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
+
+    // 20261022 ZJH 界面 P1-d（docs/界面审核-2026-10-22.md）：「单次」——调试时每天点很多次，原来只能点开运行态 chip 再挑「运行一次」。
+    // 设过产线显示才露面（没有运行时就没有「运行一次」这回事）；能不能按由 RunWindow 按 lineWidgetStateOf 给
+    m_pBtnSingle = new QPushButton(tr("单次"), this);
+    m_pBtnSingle->setEnabled(false);              // 20261022 ZJH 等 RunWindow 给状态
+    m_pBtnSingle->setVisible(false);              // 20261022 ZJH 设过产线显示才露面（refreshSingleVisible）
+    connect(m_pBtnSingle, &QPushButton::clicked, this, &TopBar::singleRunClicked);
+    pLayout->addWidget(m_pBtnSingle, 0, Qt::AlignVCenter);
 
     // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段（U1-c Task 2 那版），有两个毛病——
     // ① 占两个按钮位，而顶栏是最挤的地方；② 语义不清：用户读不出"实时"到底是"相机实时"还是"结果实时"。
@@ -292,6 +310,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
         refreshRunChip();
         refreshCameraChip();
         refreshThemeGlyph();
+        refreshAlarmChip();   // 20261022 ZJH 界面 P1-b：报警徽标的红 / 黄跟主题
     });
 
     // 20260907 ZJH 构造完立刻按当前令牌与缺省状态（m_bRunning=false、m_bCameraOk=true）刷一遍，不等外部第一次
@@ -350,6 +369,47 @@ void TopBar::setLineView(const LineViewState& view) {
     m_lineView = view;          // 20261015 ZJH 记下（换主题时 refreshRunChip 重摆要用）
     m_bHasLineView = true;      // 20261015 ZJH 之后按它摆
     refreshRunChip();
+    refreshSingleVisible();     // 20261022 ZJH 界面 P1-d：有了产线显示，「单次」露面
+}
+
+// 20261022 ZJH 界面 P1-d：「单次」能不能按与悬停说明（见头文件）
+void TopBar::setSingleRunState(bool bEnabled, const QString& strTip) {
+    m_pBtnSingle->setEnabled(bEnabled);   // 20261022 ZJH 就绪、不忙、能控制才可按
+    m_pBtnSingle->setToolTip(strTip);     // 20261022 ZJH 不能按时写为什么（同运行态菜单）
+}
+
+// 20261022 ZJH 界面 P1-d：有启停能力且设过产线显示才露面
+void TopBar::refreshSingleVisible() {
+    m_pBtnSingle->setVisible(m_bRunAvail && m_bHasLineView);
+}
+
+// 20261022 ZJH 界面 P1-b：报警徽标（见头文件）
+void TopBar::setAlarmState(int nUnacked, bool bError) {
+    if (m_nAlarmCount == nUnacked && m_bAlarmError == bError) return;   // 20261022 ZJH 没变：不重摆
+    m_nAlarmCount = nUnacked;   // 20261022 ZJH 未确认条数
+    m_bAlarmError = bError;     // 20261022 ZJH 有没有错误级
+    refreshAlarmChip();
+}
+
+QString TopBar::alarmChipText() const {
+    return m_pAlarmChip->isVisibleTo(this) ? m_pAlarmChip->chipText() : QString();   // 20261022 ZJH 藏着交回空（相对顶栏判：顶栏自己没显示也照算）
+}
+
+QWidget* TopBar::alarmChipWidget() const {
+    return m_pAlarmChip;
+}
+
+void TopBar::refreshAlarmChip() {
+    if (m_nAlarmCount <= 0) {             // 20261022 ZJH 没有未确认报警：藏起
+        m_pAlarmChip->setVisible(false);
+        return;
+    }
+    const ThemeTokens& t = Theme::instance().tokens();
+    // 20261022 ZJH 错误级红、只有警告黄（与报警面板行色同一套文字色令牌）；本地样式表只追加 color（#chip 的其余属性照旧级联）
+    m_pAlarmChip->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg((m_bAlarmError ? t.colorNgText : t.colorWarnText).name()));
+    m_pAlarmChip->setChipText(tr("⚠ 报警 %1").arg(m_nAlarmCount));   // 20261022 ZJH 「⚠ 报警 3」
+    m_pAlarmChip->setToolTip(tr("%1 条报警没确认：点这里查看并确认").arg(m_nAlarmCount));   // 20261022 ZJH 排在 setChipText 之后（它会挂自己的 tooltip）
+    m_pAlarmChip->setVisible(true);
 }
 
 QString TopBar::runChipText() const {
@@ -375,6 +435,8 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
     // 20260907 ZJH 隐藏而不是禁用：简报原话"隐藏启动按钮"——这不是"暂时不能点"的禁用态，是"这个场景压根不该有这个动作"
     // （比如某些只读查看器场景），禁用态的灰按钮反而会让人以为点了会有反应、只是暂时不给点
     m_pBtnRun->setVisible(bAvailable);
+    m_bRunAvail = bAvailable;   // 20261022 ZJH 界面 P1-d：「单次」与启停按钮同显隐
+    refreshSingleVisible();
     // 20260907 ZJH 评审修复轮 1 M6：运行态 chip 跟着一起隐藏——没有启停能力时 m_bRunning 永远停在构造时的
     // 缺省值 false（RunWindow::setRunControl 只在三个回调齐全时才调 setRunning），chip 会一直显示「已停止」，
     // 那是一句关于"当前有没有在跑"的断言，但压根没有装配器在背后驱动这套状态，这句断言无从谈起真假；索性
@@ -458,7 +520,8 @@ void TopBar::refreshRunChip() {
         if (!m_lineView.strSuffix.isEmpty()) strLabel += QStringLiteral(" · ") + m_lineView.strSuffix;   // 20261015 ZJH 受控后缀
         // 20261015 ZJH 本地样式表只追加 color 一条（同 refreshTitleColor：#chip 规则的其余属性照旧级联）
         m_pRunChip->setStyleSheet(strColor.isEmpty() ? QString() : QStringLiteral("color: %1;").arg(strColor));
-        m_pRunChip->setChipText(m_lineView.strDot + QLatin1Char(' ') + strLabel);
+        // 20261022 ZJH 界面 P1-d：结尾带「▾」——原来它看着像个标签，没人知道点开有接管 / 复位 / 停机菜单
+        m_pRunChip->setChipText(m_lineView.strDot + QLatin1Char(' ') + strLabel + QStringLiteral(" ▾"));
         m_pRunChip->setToolTip(m_lineView.strTooltip);                             // 20261015 ZJH 全文（排在 setChipText 之后：它会挂自己的 tooltip）
         m_pRunChip->setCursor(Qt::PointingHandCursor);                             // 20261015 ZJH 能点（弹菜单）
         m_pBtnRun->setText(m_lineView.strButton);                                  // 20261015 ZJH 启动 / 停止 / 复位
@@ -646,6 +709,11 @@ bool TopBar::eventFilter(QObject* pWatched, QEvent* pEvent) {
     // 20261015 ZJH Q13a-T5：点运行态 chip（左键松开）→ 交给 RunWindow 弹产线菜单（只在设过产线显示时）
     if (pWatched == m_pRunChip && pEvent->type() == QEvent::MouseButtonRelease && m_bHasLineView) {
         emit runChipClicked();
+        return true;
+    }
+    // 20261022 ZJH 界面 P1-b：点报警徽标（左键松开）→ RunWindow 切到右栏报警页 / 弹小菜单
+    if (pWatched == m_pAlarmChip && pEvent->type() == QEvent::MouseButtonRelease) {
+        emit alarmChipClicked();
         return true;
     }
     // 20260925 ZJH 只拦配方下拉上的滚轮。展开后的列表是另一个部件（view），滚轮落在它上面，

@@ -134,6 +134,10 @@ QString uiNewInstanceId(const UiView& v, const QString& strKind);
 // （比工作区还大的缩到工作区）；属性按规格收拾。修了什么追加进 pLstNotes（只进日志）。旧格式换算出来的视图也过它（评审 A-M5）
 void uiRepairView(UiView* pView, QStringList* pLstNotes);
 
+// 20261022 ZJH 界面 P1-b：右栏页签收哪几页——模板状态 / 历史 / 报警（固定先后）里**这个视图没单独摆**的那几块（单独摆了的归它自己那一格，
+// 一个内建面板同一时刻只能在一处）。视图里没有右栏页签也照样算（调用方只在有页签时用）。纯函数
+QStringList uiSideTabsPages(const UiView& view);
+
 // 20261019 ZJH Q3-R5 延续（R12）：某个视图的控件与某套出厂（检测 / 装配 / Q3 之前的检测）一模一样（顺序不论）→ 换成方案类型对应的那套；
 // 人改过的原样。纯函数，不落盘
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly);

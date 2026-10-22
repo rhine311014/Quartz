@@ -3,6 +3,7 @@
 #include "Capability.h"   // 20261020 ZJH 「通讯设置」
 #include "DotIcon.h"      // 20261020 ZJH 状态圆点
 #include "PermGuard.h"    // 20261020 ZJH 权限
+#include "Theme.h"        // 20261022 ZJH 界面 P1-e：消息条取主题的状态填充色
 #include "WheelGuard.h"   // 20261020 ZJH 没焦点的编辑器不吃滚轮
 
 #include <QAction>
@@ -874,9 +875,14 @@ void CommPage::applyValidationVisuals() {
     }
     m_pLblBanner->setText(b.strText);
     // 20261020 ZJH 底色按级别（照 MERLIC 的黄色消息条；错误红、提示蓝）
-    if (b.strLevel == QStringLiteral("error")) m_pLblBanner->setStyleSheet(QStringLiteral("background: #f8d7da; color: #721c24; padding: 6px;"));
-    else if (b.strLevel == QStringLiteral("warning")) m_pLblBanner->setStyleSheet(QStringLiteral("background: #ffd43b; color: #3d2e00; padding: 6px;"));
-    else m_pLblBanner->setStyleSheet(QStringLiteral("background: #e7f1ff; color: #084298; padding: 6px;"));
+    // 20261022 ZJH 界面 P1-e（审核 V8）：原来写死 Bootstrap 的浅粉 / 亮黄 / 浅蓝，暗色主题里是一块刺眼的浅色横幅（对页面 13:1）。
+    // 改取主题的状态填充色：错误 = NG 填充 + 主色上的白字，警告 = 警示填充 + 警示上的深字，提示 = 主色 + 白字（两套主题都过对比度用例）
+    const ThemeTokens& t = Theme::instance().tokens();
+    QColor colorBg = t.colorPrimary;     // 20261022 ZJH 提示：主色底
+    QColor colorFg = t.colorOnAccent;    // 20261022 ZJH 提示：白字
+    if (b.strLevel == QStringLiteral("error")) colorBg = t.colorNg;   // 20261022 ZJH 错误：NG 填充色（白字照旧）
+    else if (b.strLevel == QStringLiteral("warning")) { colorBg = t.colorWarnFill; colorFg = t.colorOnWarn; }   // 20261022 ZJH 警告：琥珀底深字
+    m_pLblBanner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 6px; border-radius: 4px;").arg(colorBg.name(), colorFg.name()));
     m_pLblBanner->setVisible(true);
 }
 

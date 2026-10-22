@@ -103,7 +103,8 @@ void AlarmPanel::rebuild() {
     m_pTable->setRowCount(static_cast<int>(vec.size()));
     for (int i = 0; i < vec.size(); ++i) {
         const AlarmRecord& r = vec[i];
-        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorAccent);
+        // 20261022 ZJH 界面 P1-e（审核 V8）：警告行改琥珀（原来用强调蓝，与顶栏报警徽标的黄、「确认」那一格的蓝链接撞成一片）——红 = 错误、琥珀 = 警告、灰 = 已确认
+        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorWarnText);
         auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(r.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")));
         auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? tr("错误") : tr("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);

@@ -653,6 +653,8 @@ add_library(quartz_ui STATIC
     运行画面/NodeErrors.h
     运行画面/HistoryPanel.h
     运行画面/HistoryPanel.cpp
+    运行画面/SideTabsPanel.h      # 20261022 ZJH 界面 P1-b：右栏页签（模板 / 历史 / 报警）
+    运行画面/SideTabsPanel.cpp
     # 20260915 ZJH M3-T3（图集 / 模拟运行 / 工具调整导航 O-05，学基恩士 K9）：调机态第 ② 步的面板
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp

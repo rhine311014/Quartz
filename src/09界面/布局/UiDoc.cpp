@@ -265,16 +265,31 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
     v.vecWidgets = vecOut;   // 20261019 ZJH 换上收拾好的控件表
 }
 
+// 20261022 ZJH 界面 P1-b：右栏页签收哪几页（见头文件）
+QStringList uiSideTabsPages(const UiView& view) {
+    QStringList lstPages;   // 20261022 ZJH 收下的页（面板编号 = 种类）
+    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm}) {   // 20261022 ZJH 固定先后：模板、历史、报警
+        const QString strId = QLatin1String(szId);   // 20261022 ZJH 这一页的面板编号
+        bool bPlaced = false;                         // 20261022 ZJH 视图里是不是单独摆了它
+        for (const UiWidget& w : view.vecWidgets) bPlaced = bPlaced || w.strKind == strId;   // 20261022 ZJH 按种类认（内建面板编号 = 种类）
+        if (!bPlaced) lstPages << strId;              // 20261022 ZJH 没单独摆：进页签
+    }
+    return lstPages;   // 20261022 ZJH 收下的页
+}
+
 // 20261019 ZJH 没被人改过的出厂随方案类型换（见头文件，R12）
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly) {
     const QString strTmp = QStringLiteral("t");   // 20261019 ZJH 换算出厂视图时的临时编号（只取控件表）
     const QVector<UiWidget> vecInsp = uiViewFromLegacy(ScreenLayout::defaultLayout(), strTmp, strTmp).vecWidgets;           // 20261019 ZJH 检测出厂
     const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂
     const QVector<UiWidget> vecLegacy = uiViewFromLegacy(legacyInspectionFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261019 ZJH Q3 之前的检测出厂
+    const QVector<UiWidget> vecQ3 = uiViewFromLegacy(q3InspectionFactoryLayout(), strTmp, strTmp).vecWidgets;               // 20261022 ZJH 界面 P1-b：P1 之前的检测出厂（单独模板状态）
     const QVector<UiWidget>& vecTo = bAssembly ? vecAsm : vecInsp;   // 20261019 ZJH 换成的那套
     UiDoc out = doc;   // 20261019 ZJH 人改过的原样
     for (UiView& v : out.vecViews) {   // 20261019 ZJH 每个视图各自看
-        if (sameWidgets(v.vecWidgets, vecInsp) || sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecLegacy)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换
+        // 20261022 ZJH 界面 P1-b：P1 之前没动过的出厂也认——升级后自动换成带右栏页签的出厂（操作员才看得到报警与历史）
+        if (sameWidgets(v.vecWidgets, vecInsp) || sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecLegacy)
+            || sameWidgets(v.vecWidgets, vecQ3)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换
     }
     return out;   // 20261019 ZJH 返回适配后的文档（不落盘）
 }

@@ -43,6 +43,15 @@ public:
     QWidget* runChipWidget() const;                              // 20261015 ZJH RunWindow 在它下面弹菜单
     QComboBox* recipeCombo() const { return m_pRecipeCombo; }    // 20261015 ZJH Q13b 用例：配方下拉（远程换型后选中项跟上）
     QPushButton* runButton() const { return m_pBtnRun; }         // 20261015 ZJH 用例：启停按钮（字样、可用）
+    // 20261022 ZJH 界面 P1-d（docs/界面审核-2026-10-22.md）：「单次」按钮——运行态菜单里的「运行一次」原来藏在像标签的 chip 里，提到顶栏一键可达。
+    // 能不能按、悬停说明由 RunWindow 按 lineWidgetStateOf 给（与运行态菜单、绑定控件「单次」同一份规则）
+    void setSingleRunState(bool bEnabled, const QString& strTip);
+    QPushButton* singleRunButton() const { return m_pBtnSingle; }   // 20261022 ZJH 用例：「单次」按钮（可用、可见）
+    // 20261022 ZJH 界面 P1-b：顶栏报警徽标「⚠ 报警 N」——N = 未确认条数；0 时藏起；有错误级的用红、只有警告用黄。点它 RunWindow 切到右栏报警页
+    // （画面上没有报警页时弹一个小菜单：最近几条 + 全部确认）
+    void setAlarmState(int nUnacked, bool bError);
+    QString alarmChipText() const;                                  // 20261022 ZJH 用例：徽标此刻的文字（藏着交回空）
+    QWidget* alarmChipWidget() const;                               // 20261022 ZJH RunWindow 在它下面弹菜单
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
     // 20260907 ZJH 简报 §Produces：程序化设置视图模式按钮的外观（09-14 起是一个按钮轮换三态，参数是 StepGate::Mode，见下一段），
@@ -95,6 +104,8 @@ public:
 signals:
     void runToggleClicked();
     void runChipClicked();   // 20261015 ZJH Q13a-T5：点了运行态 chip（RunWindow 弹接管 / 交还 / 复位 / 停机菜单）
+    void singleRunClicked();   // 20261022 ZJH 界面 P1-d：点了「单次」（RunWindow 走 requestSingleRun，与运行态菜单「运行一次」同一条路）
+    void alarmChipClicked();   // 20261022 ZJH 界面 P1-b：点了报警徽标（RunWindow 切到右栏报警页 / 弹小菜单）
     // 20260914 ZJH 用户点了那个轮换按钮。**不带目标态**：切成哪一态由 RunWindow 按 StepGate::nextMode 算，
     // 而且它还要裁决"切得成切不成"（预览要抢相机）。顶栏若自己算好目标态发出来，就等于替它做了一半决定
     void viewModeCycleClicked();
@@ -165,6 +176,13 @@ private:
     QTimer*      m_pTimerSpcHint = nullptr;
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;
+    QPushButton* m_pBtnSingle    = nullptr;   // 20261022 ZJH 界面 P1-d：「单次」（启停按钮右边；与它同显隐）
+    ElidedChip*  m_pAlarmChip    = nullptr;   // 20261022 ZJH 界面 P1-b：报警徽标（运行态 chip 左边；没有未确认报警时藏起）
+    int          m_nAlarmCount   = 0;         // 20261022 ZJH 未确认报警条数（徽标上的 N）
+    bool         m_bAlarmError   = false;     // 20261022 ZJH 未确认里有没有错误级（红 / 黄）
+    bool         m_bRunAvail     = true;      // 20261022 ZJH 有没有启停能力（setRunControlAvailable；「单次」与启停按钮同显隐）
+    void refreshAlarmChip();                  // 20261022 ZJH 界面 P1-b：按条数与级别摆徽标（换主题时重摆配色）
+    void refreshSingleVisible();              // 20261022 ZJH 界面 P1-d：「单次」显不显（有启停能力且设过产线显示）
     // 20260914 ZJH 三态轮换按钮（替掉原来的 m_pBtnLive/m_pBtnStep 两段 + m_pViewModeGroup）
     QPushButton* m_pBtnViewMode  = nullptr;
     StepGate::Mode m_viewMode = StepGate::Mode::Live;   // 按钮当前显示的是哪一态，refreshViewModeStyle 要用

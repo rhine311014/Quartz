@@ -1,0 +1,92 @@
+#include "SideTabsPanel.h"
+
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+SideTabsPanel::SideTabsPanel(QWidget* pParent) : QWidget(pParent) {
+    auto* pLayout = new QVBoxLayout(this);      // 20261022 ZJH 页签占满整块
+    pLayout->setContentsMargins(0, 0, 0, 0);    // 20261022 ZJH 不留边：边距由布局里的设计矩形决定
+    m_pTabs = new QTabWidget(this);
+    m_pTabs->setDocumentMode(true);             // 20261022 ZJH 扁平页签（没有外框），与右栏其它面板一样平
+    m_pTabs->setUsesScrollButtons(false);       // 20261022 ZJH 三页放得下，不要左右滚动箭头
+    pLayout->addWidget(m_pTabs);
+    // 20261022 ZJH 用户点页签：记下当前页（收 / 交还页的途中 Qt 自己换当前页，不算用户的选择）
+    connect(m_pTabs, &QTabWidget::currentChanged, this, [this](int nIndex) {
+        if (m_bAdopting) return;                                                   // 20261022 ZJH 收 / 交还途中：不记
+        if (nIndex < 0 || nIndex >= m_vecPages.size()) return;                    // 20261022 ZJH 越界：不记
+        m_strCurrent = m_vecPages.at(nIndex).strId;                               // 20261022 ZJH 此刻显示的
+        m_strWanted = m_strCurrent;                                               // 20261022 ZJH 用户自己点的：记成想看的那一页
+    });
+}
+
+void SideTabsPanel::adopt(const QVector<Page>& vecPages) {
+    m_bAdopting = true;                          // 20261022 ZJH 收页途中不记当前页
+    for (const Page& pg : vecPages) {            // 20261022 ZJH 逐页收下（先后即页签先后）
+        if (!pg.pWidget) continue;               // 20261022 ZJH 部件没了：跳过
+        m_vecPages << pg;                        // 20261022 ZJH 记下
+        m_pTabs->addTab(pg.pWidget, pg.strTitle);   // 20261022 ZJH 换父到页签的页栈里（QTabWidget 接管显隐）
+    }
+    // 20261022 ZJH 回到用户最后自己选的那一页（还在的话）；这次布局里没有它就先显示第一页，但**不忘**它（下次有它时回到它）
+    int nCurrent = 0;                            // 20261022 ZJH 缺省第一页
+    for (int i = 0; i < m_vecPages.size(); ++i) {
+        if (m_vecPages.at(i).strId == m_strWanted) nCurrent = i;   // 20261022 ZJH 想看的那一页在
+    }
+    if (!m_vecPages.isEmpty()) {
+        m_pTabs->setCurrentIndex(nCurrent);      // 20261022 ZJH 切过去
+        m_strCurrent = m_vecPages.at(nCurrent).strId;   // 20261022 ZJH 记下
+        // 20261022 ZJH 面板收进来之前被 applyPanels 显式藏过（hide），页栈切到它也不会自己再显示：这里显式亮出当前页
+        if (QWidget* pCur = m_pTabs->currentWidget()) pCur->show();
+    }
+    m_bAdopting = false;
+    retitle();                                   // 20261022 ZJH 套上后缀（报警条数）
+}
+
+void SideTabsPanel::releaseAll(QWidget* pHome) {
+    m_bAdopting = true;                          // 20261022 ZJH 交还途中不记当前页（留着下次收页时回到它）
+    while (m_pTabs->count() > 0) {               // 20261022 ZJH 从最后一页往前摘（摘第 0 页会让 Qt 逐个换当前页，白白多发信号）
+        QWidget* pPage = m_pTabs->widget(m_pTabs->count() - 1);   // 20261022 ZJH 最后一页的部件
+        m_pTabs->removeTab(m_pTabs->count() - 1);                 // 20261022 ZJH 摘下（removeTab 不删部件，部件仍挂在页栈下）
+        if (pPage) {
+            pPage->setParent(pHome);             // 20261022 ZJH 换父回中央区（布局要它单独摆时，按中央区的坐标摆）
+            pPage->hide();                       // 20261022 ZJH 藏起（换父本来就会藏；显式写出来，与 applyPanels 的纪律一致）
+        }
+    }
+    m_vecPages.clear();                          // 20261022 ZJH 一页都不收着了
+    m_bAdopting = false;
+}
+
+bool SideTabsPanel::hasPage(const QString& strId) const {
+    for (const Page& pg : m_vecPages) {
+        if (pg.strId == strId) return true;      // 20261022 ZJH 收着这一页
+    }
+    return false;                                // 20261022 ZJH 没有
+}
+
+bool SideTabsPanel::showPage(const QString& strId) {
+    for (int i = 0; i < m_vecPages.size(); ++i) {
+        if (m_vecPages.at(i).strId != strId) continue;   // 20261022 ZJH 不是这一页
+        m_pTabs->setCurrentIndex(i);             // 20261022 ZJH 切过去（currentChanged 记下当前页）
+        m_strCurrent = strId;                    // 20261022 ZJH 同一页再切不发信号：这里也记一下
+        m_strWanted = strId;                     // 20261022 ZJH 程序替用户切的（点报警徽标）也算用户想看的
+        return true;                             // 20261022 ZJH 切到了
+    }
+    return false;                                // 20261022 ZJH 没有这一页
+}
+
+void SideTabsPanel::setPageSuffix(const QString& strId, const QString& strSuffix) {
+    if (m_mapSuffix.value(strId) == strSuffix) return;   // 20261022 ZJH 没变：不重写页签
+    m_mapSuffix.insert(strId, strSuffix);        // 20261022 ZJH 记下（没有这一页也记，收下时套上）
+    retitle();
+}
+
+void SideTabsPanel::retitle() {
+    for (int i = 0; i < m_vecPages.size() && i < m_pTabs->count(); ++i) {   // 20261022 ZJH 每一页
+        const QString strSuffix = m_mapSuffix.value(m_vecPages.at(i).strId);   // 20261022 ZJH 这一页的后缀
+        m_pTabs->setTabText(i, strSuffix.isEmpty() ? m_vecPages.at(i).strTitle
+                                                   : m_vecPages.at(i).strTitle + QLatin1Char(' ') + strSuffix);   // 20261022 ZJH 「报警 3」
+    }
+}
+
+}  // namespace quartz::ui

@@ -84,6 +84,12 @@
 #include "UiDoc.h"              // 画面文档
 #include "UiGeometry.h"         // 映射（核几何）
 #include "VerdictBlock.h"       // 内建面板：判定块
+#include "AlarmCenter.h"        // 20261022 ZJH 界面 P1-b：报警中心（场景 uip1）
+#include "AlarmPanel.h"         // 20261022 ZJH 界面 P1-b：报警面板（进右栏页签 / 单独摆）
+#include "LogPanel.h"           // 20261022 ZJH 界面 P1-b：日志面板（单独摆：核换父到中央区）
+#include "SideTabsPanel.h"      // 20261022 ZJH 界面 P1-b 被测：右栏页签
+#include "TopBar.h"             // 20261022 ZJH 界面 P1-b / P1-d 被测：报警徽标、「单次」
+#include <QTabWidget>           // 20261022 ZJH 界面 P1-b：页签文字
 
 #include <HalconCpp.h>           // 造一帧（喂图像显示）
 #include <QAbstractButton>
@@ -4642,6 +4648,97 @@ int scenarioSysWidgets() {
 
 }  // namespace
 
+// ============================================================================
+// 20261022 ZJH 界面 P1 场景 uip1（docs/界面审核-2026-10-22.md）：右栏页签、顶栏报警徽标、顶栏「单次」
+// ============================================================================
+int scenarioUiP1() {
+    auto* pRig = new DesignUiRig();   // 20261022 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    QWidget* pHost = pWin->panelHost();
+    auto* pCenter = new AlarmCenter();   // 20261022 ZJH 报警中心（不释放）
+    pWin->setAlarmCenter(pCenter);
+    pWin->setUiDoc(UiDoc());   // 20261022 ZJH 检测出厂（操作员：view1）
+    pump(200);
+    SideTabsPanel* pSide = pWin->sideTabsPanel();
+    auto* pAlarmPanel = pWin->findChild<AlarmPanel*>();
+    auto* pBar = pWin->findChild<TopBar*>();
+    QTabWidget* pTabs = pSide ? pSide->findChild<QTabWidget*>() : nullptr;
+    expect(pSide && pAlarmPanel && pBar && pTabs, "side tabs, alarm panel, top bar exist");
+    if (!pSide || !pAlarmPanel || !pBar || !pTabs) return g_nFails;
+    // ---- ① 出厂：右栏页签上屏、三页、报警面板住在页签里 ----
+    expect(pSide->isVisible(), "factory: the side tabs are on screen");
+    expect(pSide->hasPage(QStringLiteral("tplStatus")) && pSide->hasPage(QStringLiteral("history")) && pSide->hasPage(QStringLiteral("alarm")),
+           "factory: template, history and alarm pages");
+    expect(pSide->isAncestorOf(pAlarmPanel), "factory: the alarm panel lives in the tabs");
+    expect(pSide->currentPageId() == QStringLiteral("tplStatus"), "factory: the template page is shown first", pSide->currentPageId());
+    expect(pSide->geometry() == pRig->mapped(QRect(902, 602, 298, 198)), "factory: the tabs take the old template-status cell", rectText(pSide->geometry()));
+    // ---- ② 报警：徽标与页签条数 ----
+    expect(pBar->alarmChipText().isEmpty(), "no alarm: the badge is hidden");
+    pCenter->raise(AlarmLevel::Error, QStringLiteral("工位 S1"), QStringLiteral("连续 NG 3 件"));
+    pCenter->raise(AlarmLevel::Warn, QStringLiteral("相机 C1"), QStringLiteral("重连中"));
+    pump(100);
+    expect(pBar->alarmChipText().contains(QStringLiteral("报警 2")), "two unacked: the badge says 2", pBar->alarmChipText());
+    expect(pTabs->tabText(2) == QStringLiteral("报警 2"), "two unacked: the alarm tab says 2", pTabs->tabText(2));
+    // ---- ③ 点徽标：切到报警页（一步到位） ----
+    QWidget* pChip = pBar->alarmChipWidget();
+    tapAt(pChip, pChip->rect().center());
+    pump(150);   // 20261022 ZJH 排队连接：下一轮事件循环才切
+    expect(pSide->currentPageId() == QStringLiteral("alarm"), "a badge click opens the alarm page", pSide->currentPageId());
+    expect(pAlarmPanel->isVisible(), "the alarm panel is visible after the click");
+    // ---- ④ 全部确认：徽标藏起、页签去掉条数 ----
+    pCenter->ackAll();
+    pump(100);
+    expect(pBar->alarmChipText().isEmpty(), "all acked: the badge is hidden again", pBar->alarmChipText());
+    expect(pTabs->tabText(2) == QStringLiteral("报警"), "all acked: the alarm tab has no count", pTabs->tabText(2));
+    // ---- ⑤ 报警单独摆：不进页签；按中央区坐标摆（原来以窗口为父、自由摆放不换父，落位被顶栏高度错开） ----
+    UiDoc doc2;   // 20261022 ZJH 出厂 + 操作员视图左上单独摆一块报警、下面一块日志（日志从不进页签：它的父只靠构造时换到中央区）
+    doc2.vecViews[0].vecWidgets << UiWidget{QStringLiteral("alarm"), QStringLiteral("alarm"), QRect(0, 0, 400, 200), {}}
+                                << UiWidget{QStringLiteral("log"), QStringLiteral("log"), QRect(0, 200, 400, 200), {}};
+    pWin->setUiDoc(doc2);
+    pump(200);
+    auto* pLogPanel = pWin->findChild<LogPanel*>();
+    expect(pLogPanel && pLogPanel->parentWidget() == pHost, "the log panel placed on its own lives on the panel host");
+    expect(pLogPanel && pLogPanel->geometry() == pRig->mapped(QRect(0, 200, 400, 200)), "the log panel sits at its mapped design rect",
+           pLogPanel ? rectText(pLogPanel->geometry()) : QString());
+    expect(!pSide->hasPage(QStringLiteral("alarm")) && pSide->hasPage(QStringLiteral("history")), "alarm placed on its own stays out of the tabs");
+    expect(pAlarmPanel->parentWidget() == pHost, "the alarm panel is back on the panel host");
+    expect(pAlarmPanel->isVisible(), "the alarm panel placed on its own is visible");
+    expect(pAlarmPanel->geometry() == pRig->mapped(QRect(0, 0, 400, 200)), "the alarm panel sits at its mapped design rect", rectText(pAlarmPanel->geometry()));
+    // ---- ⑥ 换回出厂：报警回到页签，当前页留在原来那一页 ----
+    pWin->setUiDoc(UiDoc());
+    pump(200);
+    expect(pSide->hasPage(QStringLiteral("alarm")) && pSide->isAncestorOf(pAlarmPanel), "back to the factory: the alarm page is back");
+    expect(pSide->currentPageId() == QStringLiteral("alarm"), "the current page survives a re-layout", pSide->currentPageId());
+    // ---- ⑦ 调机态：页签不上屏，面板都交还中央区 ----
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(150);
+    expect(!pSide->isVisible() && !pSide->isAncestorOf(pAlarmPanel), "setup mode: the tabs are off screen and hold no panel");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(150);
+    expect(pSide->isVisible() && pSide->isAncestorOf(pAlarmPanel), "back to production: the tabs take the panels again");
+    // ---- ⑧ 顶栏「单次」：没运行时不露面；就绪可按、点了走单次运行；运行态 chip 带 ▾ ----
+    QPushButton* pSingle = pBar->singleRunButton();
+    pBar->setRunControlAvailable(true);   // 20261022 ZJH 有启停能力、还没接产线运行时（组合根接线的先后）：「单次」要重算一次显隐（变异 B11）
+    pump(20);
+    expect(pSingle && !pSingle->isVisibleTo(pBar), "no runtime: no single-run button");
+    if (!pSingle) return g_nFails;
+    auto* pFake = new SystemLineFake;   // 20261022 ZJH 假产线（不释放）
+    auto* pRt = new qv::LineRuntime;    // 20261022 ZJH 产线运行时（不释放）
+    pRt->setSteps(pFake->steps());
+    pRt->setResultHub(new qv::LineResultHub);   // 20261022 ZJH 单次运行收尾要它（不释放）
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pWin->setLineRuntime(pRt);
+    pump(150);
+    expect(pSingle->isVisibleTo(pBar) && pSingle->isEnabled(), "ready: the single-run button is shown and enabled");
+    expect(pBar->runChipText().endsWith(QStringLiteral(" ▾")), "the run chip shows its menu arrow", pBar->runChipText());
+    pSingle->click();
+    pump(300);
+    expect(pFake->bStarted, "a click on single run starts a single job");
+    expect(!pSingle->isEnabled(), "while the single job runs the button is grey", pSingle->toolTip());
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -4681,6 +4778,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("dataviz")) nRc = scenarioDataViz(strRoot);       // 20261019 ZJH Q14e
     else if (strScenario == QStringLiteral("i18n")) nRc = scenarioI18n(strRoot);             // 20261019 ZJH Q14g
     else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
+    else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -4767,6 +4865,14 @@ TEST_CASE("Q14b syswidgets: layout, press and release rules, double click, hover
 TEST_CASE("Q14g i18n: the language select switches user texts, tab names and dialog titles live, writes and audits the setting, ignores the same language; the designer edits, exports and imports translations; 100% zoom") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("i18n"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261022 ZJH 界面 P1（docs/界面审核-2026-10-22.md）：出厂操作员画面能确认报警、看历史；顶栏一键单次运行
+TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alarm badge counts, opens the alarm page and hides when acked; panels placed alone sit on the panel host; the top bar has a single-run button") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("uip1"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -10,6 +10,7 @@
 #include "RecordView.h"
 #include "MotionAbi.h"        // 20261014 ZJH Q11b-T5 运动页的状态位（QUARTZ_MOTION_ST_*）
 #include "Solution.h"
+#include "Theme.h"            // 20261022 ZJH 界面 P1-e：出错红取主题的 NG 文字色（原来写死 #d9534f）
 #include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
 #include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
 #include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
@@ -1498,7 +1499,7 @@ void DeviceWindow::refreshAcqList() {
         for (int c = 0; c < lstCells.size(); ++c) {
             auto* pItem = new QTableWidgetItem(lstCells.at(c));
             pItem->setToolTip(c == 3 ? strTip : lstCells.at(c));
-            if (c == 3 && !bOk) pItem->setForeground(QColor(QStringLiteral("#d9534f")));   // 20261014 ZJH 有问题标红（同页脚出错色）
+            if (c == 3 && !bOk) pItem->setForeground(Theme::instance().tokens().colorNgText);   // 20261014 ZJH 有问题标红（同页脚出错色；20261022 ZJH 界面 P1-e：取主题 NG 文字色）
             m_pAcqTable->setItem(i, c, pItem);
         }
     }
@@ -1686,7 +1687,8 @@ bool DeviceWindow::productionRunning() const {
 void DeviceWindow::setStatus(QLabel* pLabel, const QString& strText, bool bError) {
     if (!pLabel) return;
     pLabel->setText(strText);
-    pLabel->setStyleSheet(bError ? QStringLiteral("color: #d9534f;") : QString());   // 出错标红；其余跟主题
+    // 出错标红；其余跟主题（20261022 ZJH 界面 P1-e：红也跟主题——取 NG 文字色，原来写死 #d9534f）
+    pLabel->setStyleSheet(bError ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());
 }
 
 }

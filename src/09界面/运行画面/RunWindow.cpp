@@ -82,6 +82,7 @@
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
+#include "SideTabsPanel.h"         // 20261022 ZJH 界面 P1-b：右栏页签（内建面板 sideTabs）
 #include "TemplateStatusService.h" // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库）
 #include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
 #include "AsmSlots.h"                // 20261011 ZJH Q3-T5：assembly::kRecordForKey（记录工位跟的位置工位）
@@ -319,6 +320,16 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAsmDashboard->hide();
     m_pTplStatus = new TemplateStatusPanel(m_pPanelHost);
     m_pTplStatus->hide();
+    // 20261022 ZJH 界面 P1-b：右栏页签（模板 / 历史 / 报警里这个视图没单独摆的几块收成页签），同样认 m_pPanelHost 作父、先藏起
+    m_pSideTabs = new SideTabsPanel(m_pPanelHost);
+    m_pSideTabs->hide();
+    // 20261022 ZJH 界面 P1-b：报警 / 日志 / 历史 / 对位四块原来以窗口为父、从没换到中央区——Q14a 改成自由摆放之后（只 setGeometry、不换父），
+    // 把它们摆上屏会按窗口坐标落位、整体偏上偏左（被顶栏的高度错开）；出厂都不上屏所以一直没人看见。与其余面板同一条纪律：换父到中央区、先藏起
+    for (QWidget* w : {static_cast<QWidget*>(m_pAlarmPanel), static_cast<QWidget*>(m_pLogPanel),
+                       static_cast<QWidget*>(m_pHistoryPanel), static_cast<QWidget*>(m_pAlignPanel)}) {
+        w->setParent(m_pPanelHost);   // 20261022 ZJH 换父到中央区（自由摆放按中央区坐标）
+        w->hide();                    // 20261022 ZJH 先藏起（摆不摆由布局决定）
+    }
     // 20261011 ZJH 连续定位失败数从本窗口的计数器现取；看板双击最近触发 → 切调机态看那一轮
     const auto fnStreak = [this](const QString& strStation, const QString& strNode) { return m_tplFails.streak(strStation, strNode); };
     m_pAsmDashboard->setStreakFn(fnStreak);
@@ -375,6 +386,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 接一个永远不会触发的槽只会误导读代码的人以为还有什么地方在锁定选中态
     connect(m_pTopBar, &TopBar::runToggleClicked, this, &RunWindow::onToggleRun);
     connect(m_pTopBar, &TopBar::runChipClicked, this, &RunWindow::onRunChipClicked);   // 20261015 ZJH Q13a-T5：产线菜单
+    // 20261022 ZJH 界面 P1-d：顶栏「单次」——与运行态菜单「运行一次」、执行控制「单次」同一条路
+    connect(m_pTopBar, &TopBar::singleRunClicked, this, &RunWindow::requestSingleRun);
+    // 20261022 ZJH 界面 P1-b：顶栏报警徽标——切到右栏报警页（排队：不在徽标自己的事件里重摆）
+    connect(m_pTopBar, &TopBar::alarmChipClicked, this, &RunWindow::onAlarmChipClicked, Qt::QueuedConnection);
     // 20260907 ZJH U1-c Task 3：「实时/单帧」两段开关与「下一帧」。U1-a 期间这里是 TopBar::freezeToggled →
     // 本类 onFreezeToggled（更早的 S1-b/S2-b 期间还是 TopBar → HalconView 单向直连），信号与槽都已随本任务
     // 删除；现在只有 viewModeCycleClicked 这一条线（09-14 两段开关并成一个三态轮换按钮，viewModeToggled 随之删除），它驱动的是 StepGate 的模式而不再是某一个视图的冻结标志位——
@@ -1167,6 +1182,7 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
     if (strId == QLatin1String(PanelId::kAsmBoard))  return m_pAsmDashboard;   // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kTplStatus)) return m_pTplStatus;      // 20261011 ZJH Q3-T5
+    if (strId == QLatin1String(PanelId::kSideTabs))  return m_pSideTabs;       // 20261022 ZJH 界面 P1-b
     return nullptr;
 }
 
@@ -1237,6 +1253,53 @@ void RunWindow::setAlarmCenter(AlarmCenter* pCenter) {
     connect(pCenter, &AlarmCenter::raised, this, [this](const AlarmRecord& rec) {
         m_pFooter->showHint(tr("报警：%1 — %2").arg(rec.strSource, rec.strText), 5000);
     });
+    // 20261022 ZJH 界面 P1-b：任何新增 / 确认 / 清空之后，顶栏徽标与右栏报警页签的条数跟上
+    connect(pCenter, &AlarmCenter::changed, this, &RunWindow::refreshAlarmBadge);
+    refreshAlarmBadge();   // 20261022 ZJH 接上那一刻摆一次（开机恢复的未确认报警这时已在台账里）
+}
+
+// 20261022 ZJH 界面 P1-b：顶栏报警徽标与右栏报警页签的条数（见头文件）
+void RunWindow::refreshAlarmBadge() {
+    int nUnacked = 0;       // 20261022 ZJH 未确认条数
+    bool bError = false;    // 20261022 ZJH 未确认里有没有错误级
+    if (m_pAlarmCenter) {
+        for (const AlarmRecord& r : m_pAlarmCenter->records()) {   // 20261022 ZJH 台账（最新在前）
+            if (r.bAcked) continue;                                // 20261022 ZJH 确认过的不算
+            ++nUnacked;
+            bError = bError || r.level == AlarmLevel::Error;       // 20261022 ZJH 有一条错误级就算红
+        }
+    }
+    m_pTopBar->setAlarmState(nUnacked, bError);   // 20261022 ZJH 顶栏徽标（0 = 藏起）
+    if (m_pSideTabs) m_pSideTabs->setPageSuffix(QLatin1String(PanelId::kAlarm), nUnacked > 0 ? QString::number(nUnacked) : QString());   // 20261022 ZJH 页签「报警 3」
+}
+
+// 20261022 ZJH 界面 P1-b：点了报警徽标（见头文件）
+void RunWindow::onAlarmChipClicked() {
+    // 20261022 ZJH ① 生产态、右栏页签上屏且收着报警页：切过去（一步到位，确认就在那一页）
+    if (AppMode::instance().mode() == AppMode::Mode::Run && m_pSideTabs && m_pSideTabs->isVisible()
+        && m_pSideTabs->showPage(QLatin1String(PanelId::kAlarm))) return;
+    // 20261022 ZJH ② 报警面板单独摆在画面上：它就在眼前，什么都不用做
+    if (m_pAlarmPanel && m_pAlarmPanel->isVisible()) return;
+    // 20261022 ZJH ③ 画面上没有报警页（调机态、现场布局没摆）：在徽标下面弹小菜单——最近几条 + 全部确认（只这一层，不另开窗口）
+    if (!m_pAlarmCenter) return;
+    QMenu menu(this);
+    int nShown = 0;   // 20261022 ZJH 列了几条
+    for (const AlarmRecord& r : m_pAlarmCenter->records()) {   // 20261022 ZJH 最新在前
+        if (r.bAcked) continue;                                // 20261022 ZJH 只列没确认的
+        if (nShown >= 8) break;                                // 20261022 ZJH 最多 8 条（再多去报警页看）
+        QAction* pItem = menu.addAction(QStringLiteral("%1 %2 — %3").arg(r.level == AlarmLevel::Error ? QStringLiteral("●") : QStringLiteral("○"), r.strSource, r.strText));
+        pItem->setEnabled(false);                              // 20261022 ZJH 只看
+        ++nShown;
+    }
+    if (nShown == 0) return;   // 20261022 ZJH 点下去的那一刻刚好都确认了：不弹
+    menu.addSeparator();
+    QAction* pAckAll = menu.addAction(tr("全部确认（%1 条）").arg(m_pAlarmCenter->activeCount()));
+    QWidget* pChip = m_pTopBar->alarmChipWidget();
+    QAction* pChosen = menu.exec(pChip ? pChip->mapToGlobal(QPoint(0, pChip->height())) : QCursor::pos());
+    if (pChosen != pAckAll || !m_pAlarmCenter) return;   // 20261022 ZJH 没选「全部确认」（或菜单期间报警中心没了）
+    // 20261022 ZJH 与报警面板「全部确认」同一道能力闸（三种角色现在都有；角色表以后可配时不用再改这里）
+    if (!PermGuard::instance().require(Capability::AckAlarm)) return;
+    if (m_pAlarmCenter) m_pAlarmCenter->ackAll();   // 20261022 ZJH 登录框是嵌套事件循环：回来再判一次
 }
 
 void RunWindow::setLogSnapshotFn(LogPanel::SnapshotFn fn) {
@@ -1748,7 +1811,11 @@ void RunWindow::applyPanels() {
                                       m_pAsmWizard,                                 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
                                       m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
                                       m_pUiDesigner,                                // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
-                                      m_pAsmDashboard, m_pTplStatus};               // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
+                                      m_pAsmDashboard, m_pTplStatus,                // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
+                                      m_pSideTabs};                                 // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
+    // 20261022 ZJH 界面 P1-b：先把右栏页签里收着的面板交还中央区——下面的视图可能要单独摆它们（同一块面板同一时刻只在一处）；
+    // 收哪几页在生产态摆到右栏页签时重新算
+    if (m_pSideTabs) m_pSideTabs->releaseAll(m_pPanelHost);
     m_pFreePlacer->clear();   // 20261019 ZJH Q14a：自由摆放先放手（调机态网格接手；生产态下面重摆）
     for (QWidget* w : vecAll) {
         if (!w) continue;
@@ -1860,6 +1927,11 @@ void RunWindow::applyPanels() {
         if (!pSpec) continue;   // 本版不认识的种类：跳过，不因为一条陌生记录就把整屏摆坏
         QWidget* pW = pSpec->bSingleton ? panelWidget(w.strKind) : boundWidget(view.strId, w);   // 20261019 ZJH 内建面板是那一个实例；实例按需建
         if (!pW) continue;   // 20261019 ZJH 建不出来（种类认得但缺部件）：跳过
+        if (pW == m_pSideTabs) {   // 20261022 ZJH 界面 P1-b：右栏页签——收下这个视图没单独摆的模板 / 历史 / 报警
+            QVector<SideTabsPanel::Page> vecPages;   // 20261022 ZJH 要收的页（先后固定：模板、历史、报警）
+            for (const QString& strPage : uiSideTabsPages(view)) vecPages << SideTabsPanel::Page{strPage, panelWidget(strPage), panelTitle(strPage)};
+            m_pSideTabs->adopt(vecPages);   // 20261022 ZJH 换父进页签（之前 releaseAll 已交还过一次）
+        }
         vecItems << FreePlacer::Item{pW, w.rc};   // 20261019 ZJH 要摆的部件与它的设计矩形
     }
     m_pFreePlacer->place(vecItems, view.sz);   // 20261019 ZJH 摆上、显示、按先后 raise
@@ -3206,6 +3278,11 @@ void RunWindow::refreshLineState() {
     // 20261019 ZJH Q14b：事实的收集抽成 lineViewInput()——系统控件用同一份（评审 A-M3：只收集一遍，控制服务的情况不问两次）
     const LineViewInput in = lineViewInput();   // 20261019 ZJH 此刻的事实
     m_pTopBar->setLineView(lineViewOf(in));     // 20261019 ZJH 顶栏
+    {
+        // 20261022 ZJH 界面 P1-d：顶栏「单次」能不能按——与执行控制「单次」同一份规则（就绪、不忙、能控制）
+        const LineWidgetState ws = lineWidgetStateOf(in);
+        m_pTopBar->setSingleRunState(ws.bSingleEnabled, ws.strSingleTip);
+    }
     // 20261015 ZJH Q13a 评审 B-I2：运行态转变时收拾面板——原来只在顶栏按钮的回调里做，PLC / 菜单 / 换型 / 重装发起的停与起都漏了
     //（判定块一直显示最后一件、相机「!」永久残留；PLC 启动后离线相机不挂告警）
     const bool bRunningNow = m_pLine->running();

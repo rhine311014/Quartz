@@ -166,6 +166,7 @@ add_executable(quartz_tests
     TestHc13AlarmJournal.cpp  # 20261021 ZJH HC13-P5：报警台账落盘、开机恢复未确认的、确认记审计
     TestHc13Logging.cpp       # 20261021 ZJH HC13-P5：日志级别可配、按天滚、归档保留
     TestHc13Csv.cpp           # 20261021 ZJH HC13-P5：CSV 防公式注入（记录导出与存结果插件同一口径）
+    TestUiP1.cpp              # 20261022 ZJH 界面 P1：样式表不写字号、选择器不用裸类名、报警徽标与右栏页签的纯逻辑
     TestTemplatePlugin.cpp
     TestColorRecognize.cpp
     TestDataHistory.cpp

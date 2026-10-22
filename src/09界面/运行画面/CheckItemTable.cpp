@@ -101,8 +101,11 @@ void CheckItemTable::rebuild() {
     const int nAlpha = (t.kind == ThemeKind::Dark) ? 90 : 60;
     QColor colorNgBg = t.colorNg;
     colorNgBg.setAlpha(nAlpha);
-    QColor colorMissingBg = t.colorMissing;
-    colorMissingBg.setAlpha(nAlpha);
+    // 20261022 ZJH 界面 P1-e（审核 V8）：缺值行改用 NG 同一族的红、淡一半——原来用 colorMissing（暗金），判定列写着 NG、整行却是土黄，
+    // 与右上大红 NG 判定块不是一套颜色，操作员读成「警告」。缺值也是这一件不合格的原因，红；比超限那种淡，仍分得出「没量到」与「量了超限」。
+    // 琥珀从此只给「提示」行（Warn）
+    QColor colorMissingBg = t.colorNg;
+    colorMissingBg.setAlpha(nAlpha / 2);
     // 20260929 ZJH P5d：提示行琥珀底（同一个淡化口径；琥珀填充色与 NG / 缺值一样是给「底」用的那一套）
     QColor colorWarnBg = t.colorWarnFill;
     colorWarnBg.setAlpha(nAlpha);

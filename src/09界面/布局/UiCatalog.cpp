@@ -229,7 +229,7 @@ UiKindSpec instance(const char* szKind, UiCategory eCat, const char* szTitle, QS
 // 20261019 ZJH 建整张种类表（只在第一次用时建一次）
 QVector<UiKindSpec> buildKinds() {
     QVector<UiKindSpec> vec;   // 20261019 ZJH 全部种类，顺序即控件库里的顺序
-    // ---- 运行面板（13 块内建，R4）：缺省尺寸按「插进 1200 × 800 的工作区里能看清」取，最小尺寸按「再小就显示不全」取 ----
+    // ---- 运行面板（14 块内建，R4；20261022 ZJH 界面 P1-b 加右栏页签）：缺省尺寸按「插进 1200 × 800 的工作区里能看清」取，最小尺寸按「再小就显示不全」取 ----
     vec << builtin(PanelId::kImage,   QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "工位画面"),   QSize(600, 500), QSize(160, 120), true,  true);
     vec << builtin(PanelId::kVerdict, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "判定块"),     QSize(300, 200), QSize(100, 60),  false, true);   // 20261019 ZJH 判定块：大字 OK / NG
     vec << builtin(PanelId::kChecks,  QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "检查项"),     QSize(300, 400), QSize(160, 100), false, true);   // 20261019 ZJH 检查项表
@@ -243,6 +243,8 @@ QVector<UiKindSpec> buildKinds() {
     vec << builtin(PanelId::kAlign,   QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "对位"),       QSize(300, 200), QSize(160, 100), false, true);   // 20261019 ZJH 对位面板
     vec << builtin(PanelId::kAsmBoard,  QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "装配看板"), QSize(300, 600), QSize(200, 200), false, true);   // 20261019 ZJH 装配看板
     vec << builtin(PanelId::kTplStatus, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "模板状态"), QSize(300, 200), QSize(160, 100), false, true);   // 20261019 ZJH 模板状态
+    // 20261022 ZJH 界面 P1-b：右栏页签——把模板状态 / 历史 / 报警里**这个视图没单独摆**的几块收成页签（单独摆了的不进页签）
+    vec << builtin(PanelId::kSideTabs,  QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "右栏页签"), QSize(300, 200), QSize(200, 120), false, true);
 
     // ---- 数据可视化 ----
     // 20261019 ZJH 数值：一个检查项的当前值放大显示（旧「数值」，同键同属性）

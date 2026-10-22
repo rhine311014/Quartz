@@ -45,6 +45,7 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kAlign))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "对位");   // 20261005 ZJH BV 对位 P1-6a
     if (strId == QLatin1String(PanelId::kAsmBoard))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "装配看板");   // 20261011 ZJH Q3
     if (strId == QLatin1String(PanelId::kTplStatus)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "模板状态");   // 20261011 ZJH Q3
+    if (strId == QLatin1String(PanelId::kSideTabs))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "右栏页签");   // 20261022 ZJH 界面 P1-b
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
@@ -99,7 +100,11 @@ ScreenLayout ScreenLayout::defaultLayout() {
         // 右栏中：检查项，3 列宽、4 行高
         {QLatin1String(PanelId::kChecks),  9, 2, 3, 4, true},
         // 20261011 ZJH Q3-T3 右栏下：模板状态，3 列宽、2 行高（设计 §2.4：取代统计那一格——操作员最先要知道的是模板还找不找得到）
-        {QLatin1String(PanelId::kTplStatus), 9, 6, 3, 2, true},
+        // 20261022 ZJH 界面 P1-b（docs/界面审核-2026-10-22.md）：模板状态改成隐藏，由下面的右栏页签代它上屏（页签第一页就是它）
+        {QLatin1String(PanelId::kTplStatus), 9, 6, 3, 2, false},
+        // 20261022 ZJH 界面 P1-b：右栏页签——模板 / 历史 / 报警三页。原来出厂报警与历史都不上屏，操作员确认不了报警、看不到 NG；
+        // 用户 10-22 选「顶栏报警徽标 + 右栏页签」：占模板状态原来那一格，判定块与检查项不缩小
+        {QLatin1String(PanelId::kSideTabs),  9, 6, 3, 2, true},
         // 20261011 ZJH Q3-T3：统计改成隐藏，留在原格（勾出来与模板状态同格，自己拖开或换下模板状态）
         {QLatin1String(PanelId::kStats),   9, 6, 3, 2, false},
         // 20260914 ZJH SPC 与参数缺省**不上屏**（bVisible=false）：它们今天是右栏的页签，
@@ -125,7 +130,8 @@ ScreenLayout ScreenLayout::defaultAssemblyLayout() {
     // 20261011 ZJH Q3-T3：从检测出厂出发——面板集合、隐藏面板的出厂位置都一样，换来换去不丢面板；
     // 右栏三块（判定 / 检查项 / 模板状态）与统计藏起来，装配看板亮出来占满右栏
     ScreenLayout layout = defaultLayout();
-    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) layout.setVisible(QLatin1String(szId), false);
+    // 20261022 ZJH 界面 P1-b：右栏页签与模板状态同一格，装配出厂一起藏（装配看板占满右栏）
+    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) layout.setVisible(QLatin1String(szId), false);
     layout.setVisible(QLatin1String(PanelId::kAsmBoard), true);
     return layout;   // 20261011 ZJH 装配出厂
 }

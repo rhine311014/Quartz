@@ -213,14 +213,16 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
     CHECK(at(insp, PanelId::kImage) == PanelPlacement{QStringLiteral("image"), 2, 0, 7, 8, true});
     CHECK(at(insp, PanelId::kVerdict) == PanelPlacement{QStringLiteral("verdict"), 9, 0, 3, 2, true});
     CHECK(at(insp, PanelId::kChecks) == PanelPlacement{QStringLiteral("checks"), 9, 2, 3, 4, true});
-    CHECK(at(insp, PanelId::kTplStatus) == PanelPlacement{QStringLiteral("tplStatus"), 9, 6, 3, 2, true});
+    // 20261022 ZJH 界面 P1-b：右下由模板状态改成右栏页签（同一格）；模板状态隐藏留在原格（进页签第一页）
+    CHECK(at(insp, PanelId::kTplStatus) == PanelPlacement{QStringLiteral("tplStatus"), 9, 6, 3, 2, false});
+    CHECK(at(insp, PanelId::kSideTabs) == PanelPlacement{QStringLiteral("sideTabs"), 9, 6, 3, 2, true});
     CHECK(at(insp, PanelId::kStats) == PanelPlacement{QStringLiteral("stats"), 9, 6, 3, 2, false});
     CHECK(at(insp, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, false});
     // 20261011 ZJH 装配出厂
     CHECK(at(asmL, PanelId::kRail) == at(insp, PanelId::kRail));
     CHECK(at(asmL, PanelId::kImage) == at(insp, PanelId::kImage));
     CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, true});
-    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);
+    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);   // 20261022 ZJH 界面 P1-b：右栏页签也藏
     // 20261011 ZJH 两套里其余隐藏面板一样（SPC / 参数 / 报警 / 日志 / 历史 / 对位：出厂都不上屏）
     for (const char* sz : {PanelId::kSpc, PanelId::kProps, PanelId::kAlarm, PanelId::kLog, PanelId::kHistory, PanelId::kAlign}) {
         CHECK_MESSAGE(at(asmL, sz) == at(insp, sz), sz);

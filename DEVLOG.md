@@ -2,6 +2,23 @@
 
 ## [2026-10-22]
 
+### 14:40 - 界面审核与 P1 快修
+- **修改文件**:
+  - 新增 `docs/界面审核-2026-10-22.md`、`docs/界面审核-2026-10-22/{A-窗口层级,B-视觉,C-操作路径,D-实机截图观察}.md`、`docs/images/ui1022-*.jpg`（12 张实机截图）、
+    `src/09界面/运行画面/SideTabsPanel.{h,cpp}`、用例 `src/tests/TestUiP1.cpp`
+  - 修改 `src/09界面/主题/Theme.{h,cpp}`、`src/09界面/布局/{ScreenLayout.h,ScreenLayout.cpp,LayoutSet.h,LayoutSet.cpp,UiDoc.h,UiDoc.cpp,UiCatalog.cpp}`、
+    `src/09界面/运行画面/{RunWindow.h,RunWindow.cpp,TopBar.h,TopBar.cpp,BoundWidgets.cpp,CheckItemTable.cpp,AlarmPanel.cpp,RailBar.cpp}`、`src/09界面/编辑器/{FlowEditController.cpp,NodeItem.cpp}`、
+    `src/09界面/设备页/{CommPage.cpp,DeviceWindow.cpp}`、`src/09界面/{CMakeLists.txt,README.md}`、
+    用例 `src/tests/{CMakeLists.txt,TestUiDesignerUi.cpp,TestTheme.cpp,TestLayoutSet.cpp,TestScreenLayout.cpp,TestUiDoc.cpp}`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 10-22「第一美观，第二操作简便，不要一个功能弄三四级窗口」——三路只读审核 + 12 屏实机截图（窗口最深 5 级、常用的节点设置窗口 3 级；出厂操作员画面确认不了报警、看不到 NG；
+  样式表字号吞掉全部 setFont、没有图标体系、状态色乱）。用户选先做 P1、节点设置窗口退役（P2）、操作员画面「顶栏报警徽标 + 右栏页签」。P1 六段：
+  ① 字体走应用字体、数值控件选择器修正；② 右栏页签（模板 / 历史 / 报警，没动过的出厂自动换）+ 顶栏「⚠ 报警 N」徽标（点开即报警页）+ 四块面板换父到中央区（原来单独摆会错位）；
+  ③「添加工具…」走 insertTool 免连线；④ 顶栏「单次」+ 运行态 chip「▾」；⑤ 选中改蓝、缺值行淡红、报警警告行琥珀、设备页颜色取令牌；
+  ⑥ 对话框标题栏随主题深浅（DWM 属性；先试的 setColorScheme 把勾选框画坏，实机看出来后撤掉）。
+  变异 19 处全红（补一处台架后）；全目标构建 0 警告；全量两遍各 4369 / 4369；i18n 未译 0 漏包 0；节点健康 PASS；两轮实机截图（事先备份、事后核对还原）。
+- **关联功能**: 运行画面 / 主题 / 界面布局 / 调机编辑器
+
 ### 01:05 - HC13 审计缺口五条加固
 - **修改文件**:
   - 新增 `src/00工程底座/{AtomicFile,ResponsiveWait}.{h,cpp}`、`src/07适配层/AlarmJournal.{h,cpp}`、`scripts/run_soak.ps1`、

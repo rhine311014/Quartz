@@ -222,3 +222,18 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 - **说明栏**：工作区右侧的 `QTabWidget`（快速信息 / 全部结果 / BV 模板 / 检查器），宿主用 `addSidePage` / `setSidePageShown` 挂页。
 - **运行画面的调机排法**（`RunWindow::placeSetupLayout`）：检测工位两栏、装配工位工具库 + 整宽阶段板；五步导航与步骤面板只剩无头 / 测试宿主的老排法用。
   装配工位点卡片 → `setAsmNodeView(true)` 换成节点工作区（`ToolWorkspace::setAssemblyMode`），拍照工步经 `FlowEditController::pinPreview` 钉位置工位的图。
+
+## 界面审核 P1 快修（2026-10-22，用户「第一美观，第二操作简便，不要一个功能弄三四级窗口」）
+
+审核与分段见 `docs/界面审核-2026-10-22.md`（P2 压平窗口、P3 视觉体系待做）。P1 落了六处：
+
+- **字体走应用字体**（`Theme::appFont` → `QApplication::setFont`）：样式表的 `QWidget` 基底规则**不许写 font-size / font-family**——样式表字号一命中就压掉控件自己的 `setFont`（原来 28pt 大数、16pt 标题、设计器「字号」全被打回 10pt）。按选择器改字号的照旧写在各自的段里（`QLabel#title`）。
+- **样式表选择器不用自家类的裸类名**：类型选择器按带命名空间的类名匹配（`quartz--ui--NumericPanel`），裸写永远不命中；要选中自己用对象名（`#numericPanel`）。`TestUiP1.cpp` 的源码扫描兜着。
+- **右栏页签**（内建面板 `sideTabs`，`运行画面/SideTabsPanel`）：把模板状态 / 历史 / 报警里**这个视图没单独摆**的几块收成页签（`uiSideTabsPages`）。检测出厂右下由模板状态换成它；P1 之前没动过的出厂由 `adaptUiDocToSolution` 认出来自动换（`q3InspectionFactoryLayout`）。
+  面板是单例：`applyPanels` 摆之前 `releaseAll` 交还中央区，生产态摆到页签时再 `adopt`；页签记住用户最后自己选的那一页（某次布局里暂时没有它也不忘）。
+- **顶栏报警徽标**「⚠ 报警 N」（只数未确认，有错误级红、否则黄，0 条藏起）：点它切到右栏报警页；画面上没有报警页时在徽标下弹小菜单（最近 8 条 + 全部确认），不另开窗口。
+- **顶栏「单次」**（规则同 `lineWidgetStateOf` 的单次那颗）与运行态 chip 末尾的「▾」。
+- **报警 / 日志 / 历史 / 对位四块面板构造后换父到中央区**：Q14a 自由摆放只 `setGeometry` 不换父，原来它们以窗口为父，单独摆上屏会被顶栏高度错开。
+- **状态色**：`colorSelected` 改蓝（原来与超时同一种琥珀）；超时 / 刚出了超时改用 `colorWarnText`；检查项缺值行改淡红（与 NG 同一族）；报警面板警告行改琥珀；设备页的 Bootstrap 横幅与写死的红改取令牌。
+- **对话框标题栏随主题深浅**：只给顶层窗口设 DWM 深色标题栏属性（`Theme::installTitleBarFollower`）。**不要用 `QStyleHints::setColorScheme`**：实机看过，它把 Windows 原生样式切到深色变体，勾选框画成「_|」、树的展开符号也变了。
+- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`：插到选中工具下方、自动连好）；向导骨架也逐个 `insertTool`、整串接进流程。

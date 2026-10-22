@@ -52,5 +52,7 @@ private:
 // 20261019 ZJH Q14a：Q3 之前的检测出厂（统计在右下可见、模板状态隐藏）——「没被人改过的出厂」的第三种样子（Q3 评审修正 M-3）。
 // 原在本文件匿名命名空间里，Q14a 的 adaptUiDocToSolution（UiDoc.h）也要认它，挪到这里共用
 ScreenLayout legacyInspectionFactoryLayout();
+// 20261022 ZJH 界面 P1-b：P1 之前（Q3 起）的检测出厂（右下单独一块模板状态、没有右栏页签）——「没被人改过的出厂」的第四种样子
+ScreenLayout q3InspectionFactoryLayout();
 
 }

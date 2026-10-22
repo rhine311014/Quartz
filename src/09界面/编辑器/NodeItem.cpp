@@ -29,7 +29,7 @@ QColor borderColorFor(NodeItem::NodeState state, const ThemeTokens& t) {
     switch (state) {
         case NodeItem::NodeState::Ok:      return t.colorOkText;
         case NodeItem::NodeState::Ng:      return t.colorNgText;
-        case NodeItem::NodeState::Timeout: return t.colorSelected;   // 琥珀，与窄栏超时圆点同色
+        case NodeItem::NodeState::Timeout: return t.colorWarnText;   // 琥珀，与窄栏超时圆点同色（20261022 ZJH 界面 P1-e：原借选中色，选中改蓝后改用警示色）
         case NodeItem::NodeState::Unrun:   return t.colorBorder;
         case NodeItem::NodeState::Skipped: return t.colorBorder;   // 20260918 ZJH 没跑就是没跑：与"未跑"同一个中性描边色，绝不给绿也不给红
         case NodeItem::NodeState::Failed:  return t.colorNgText;       // 20260925 ZJH A5c：红，但画成虚线（见 paint），与判 NG 的实线分开
