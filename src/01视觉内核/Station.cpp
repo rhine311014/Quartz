@@ -45,6 +45,14 @@ bool isAssemblyStation(const StationDef& def) {
     return def.extra.value(QLatin1String(kAssemblyKey)).isObject();
 }
 
+QString assemblyOwnerOf(const StationDef& def) {
+    // 20261023 ZJH P2-a1 位置工位：assemblyOwner（同装配库 kPositionOwnerKey，TestSolutionStations 对账）
+    const QString strPos = def.extra.value(QStringLiteral("assemblyOwner")).toString();   // 20261023 ZJH 位置工位的所属
+    if (!strPos.isEmpty()) return strPos;   // 20261023 ZJH 是位置工位：交回所属装配工位
+    // 20261023 ZJH 记录工位：assemblyRecordOwner（同装配库 kRecordOwnerKey）；都没有交回空
+    return def.extra.value(QStringLiteral("assemblyRecordOwner")).toString();   // 20261023 ZJH 记录工位的所属（普通工位为空）
+}
+
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),
                                            QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),

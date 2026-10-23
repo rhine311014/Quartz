@@ -2,6 +2,12 @@
 
 ## [2026-10-23]
 
+### 23:39 - P2-a1 新增删除工位内核
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/Station.h/.cpp`, `src/tests/TestSolutionStations.cpp`（新增）, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: P2-a 小设计（五小块 a1–a5、取舍 P2a-1…P2a-7）；a1：Solution::addStation / removeStation（方案层事务，只拦这次带进来的问题，删除交回工位与下标）、makeInspectionStation、bindingProblems（收全部，bindingProblem 行为不变）、assemblyOwnerOf；用例 TestSolutionStations 5 条 71 断言；评审一份（正确性 + 规范）修正 6 处；变异 15 处全红；全目标零警告、全量两遍全绿
+- **关联功能**: P2 里程碑 1 · 从零入口
+
 ### 16:38 - P2-f1 向导先标定可用
 - **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestTemplateStatus.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`
 - **修改类型**: 修复

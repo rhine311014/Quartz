@@ -128,12 +128,24 @@ public:
     // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
     // 共用一台相机的工位边沿 / 延时也必须一致（相机只有一份，build 会静默取第一个工位的值）。没问题返回空串，否则返回第一条问题的说明
     QString bindingProblem() const;
+    QStringList bindingProblems() const;   // 20261023 ZJH P2-a1 评审 A-2：全部问题（顺序同 bindingProblem 的判定顺序；新增工位按差集比要它）
     // 20261011 ZJH Q2d：方案里的「触发工位」合不合法（本机工位里启用的、填了目标的）——触发自己、目标不在 / 不在本机 / 不是软触发 / 是装配工位、
     // 触发关系成环；第一处问题的说明，没有问题返回空。改流程（replaceFlow）、改目标（setParam）、装配（build）、设备窗口（bindingProblem）都过它
     QString stationTriggerProblem() const;
     // 20260929 ZJH M9 C4b（设备窗口「发现的相机 → 加入方案」）：往 cameras 段加一台相机（品牌 + 序列号），置脏、记审计。
     // 名字为空 / 已被占用（cameras 段里有、或被某工位引用着）/ 品牌为空都拒绝
     bool    addCamera(const QString& strCamera, const QString& strBrand, const QString& strSerial, QString* pErr);
+    // 20261023 ZJH P2-a1（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §2 P2a-1 / P2a-3）：新增 / 删除普通（检测）工位——方案层事务。
+    // 新增：名字去首尾空白、不能空、不能撞任何工位；装配工位不从这里建（走装配向导 createAssemblyStation）；nIndex < 0 或越界 = 放末尾。
+    // 在副本上核触发工位与相机绑定，只拦这次带进来的问题（方案原有的不挡）；失败方案一个字节不动；成功置脏、记审计「新建工位/<名>」。
+    // 不回调、不重装（重装归组合根）
+    bool addStation(const StationDef& st, int nIndex, QString* pErr);
+    // 20261023 ZJH P2-a1 删除：只删普通工位（装配工位走 removeAssemblyStation；装配工位拥有的位置 / 记录工位不能单独删）；
+    // 删了带进新问题（别的工位的触发工位指着它……）拒并点名。pRemoved / pIndex 交回被删的工位与原下标（撤销按原位放回，可空）；
+    // 成功置脏、记审计「删除工位/<名>」；模板资产与版本库不动
+    bool removeStation(const QString& strStation, StationDef* pRemoved, int* pIndex, QString* pErr);
+    // 20261023 ZJH P2-a1 新检测工位的缺省样子：一个「图像源」节点（ImageSource，参数留空 = 规格缺省「相机采集」）、绑定这些相机、连续触发、本机执行
+    static StationDef makeInspectionStation(const QString& strName, const QStringList& lstCameras);
     // 20260929 ZJH M9 C4b：给新相机起个没被占用的名字：前缀 + 1、2、3…（cameras 段与各工位引用都避开）
     QString freeCameraName(const QString& strPrefix = QStringLiteral("Cam")) const;
     bool isDirty() const { return m_bDirty; }
@@ -149,6 +161,8 @@ public:
 private:
     // 20261011 ZJH Q2d：strStation/strNode 若是触发工位，换上 params 之后会不会带进新的触发问题（会：返回假并说明）
     bool triggerParamsAcceptable(const QString& strStation, const QString& strNode, const abi::ParamSet& params, QString* pErr) const;
+    // 20261023 ZJH P2-a1 工位表换成 vecAfter 会不会带进新问题（触发工位按身份键；bCheckBinding 时相机绑定比全部问题的差集）：有交回说明，没有交回空
+    QString stationsChangeProblem(const QVector<StationDef>& vecAfter, bool bCheckBinding) const;
     ParamChangedFn m_paramChanged;
     ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
     FlowChangedFn  m_flowChanged;

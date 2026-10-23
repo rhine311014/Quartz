@@ -33,6 +33,9 @@ inline constexpr const char* kAssemblyKey = "assembly";
 struct StationDef;
 // 20261010 ZJH extra 里有 assembly 段（对象）即装配工位
 bool isAssemblyStation(const StationDef& def);
+// 20261023 ZJH P2-a1 位置工位 / 记录工位属于哪个装配工位（extra 的 assemblyOwner / assemblyRecordOwner，与装配库 kPositionOwnerKey / kRecordOwnerKey 同名，
+// 用例对账）；普通工位与装配工位本身交回空。内核这一层要用它拦「单独删装配工位的零件」，又不能依赖装配库
+QString assemblyOwnerOf(const StationDef& def);
 
 // 20260929 ZJH M9 C6c（设计 §1「C6 细化」）：多帧采集的一步——这一步的相机参数（即时参数；结构 / 触发参数不能逐帧切，解析时拒）
 // 与光源（「设备:通道」→ 亮度 0–1000）。一次触发按步依次改参、设光源、软触发、收一帧，N 帧合成一个帧组跑一次流程

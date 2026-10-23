@@ -14175,6 +14175,38 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Station triggers form a cycle: %1 (these stations would keep triggering each other forever)</translation>
         </message>
         <message>
+            <source>工位名不能为空</source>
+            <translation>The station name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案里已有工位「%1」：换个名字</source>
+            <translation>The solution already has a station "%1": choose another name</translation>
+        </message>
+        <message>
+            <source>装配工位要在「新建装配工位」向导里建（位置工位、主干要一起生成）</source>
+            <translation>Assembly stations are created in the "New assembly station" wizard (position stations and the trunk are generated together)</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是装配工位：在装配向导里删（连它的位置工位一起删）</source>
+            <translation>"%1" is an assembly station: delete it in the assembly wizard (its position stations go with it)</translation>
+        </message>
+        <message>
+            <source>「%1」属于装配工位「%2」：在装配向导里改拍照位置表，不单独删</source>
+            <translation>"%1" belongs to assembly station "%2": change the shot position table in the assembly wizard instead of deleting it alone</translation>
+        </message>
+        <message>
+            <source>删不了「%1」：对位工位「%2」的拍照位置用着它（先在对位配置里换掉）</source>
+            <translation>Cannot delete "%1": a shot position of alignment station "%2" uses it (change it in the alignment config first)</translation>
+        </message>
+        <message>
+            <source>删不了「%1」：%2</source>
+            <translation>Cannot delete "%1": %2</translation>
+        </message>
+        <message>
             <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
             <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
         </message>

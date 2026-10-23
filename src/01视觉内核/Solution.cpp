@@ -846,6 +846,114 @@ QString newStationTriggerProblem(const QVector<StationDef>& before, const QVecto
 
 QString Solution::stationTriggerProblem() const { return stationTriggerProblemOf(stations); }
 
+namespace {
+// 20261023 ZJH P2-a1 写原因、交回假（新增 / 删除工位的拒绝路径共用）
+bool refuse(QString* pErr, const QString& strWhy) {
+    if (pErr) *pErr = strWhy;   // 20261023 ZJH 写出原因
+    return false;               // 20261023 ZJH 拒绝
+}
+// 20261023 ZJH P2-a1 评审 A-4：对位配置里用着这个工位的 BV 工位名（align.workstations[].positions[].station，同 AlignConfig 的读法）；没有交回空
+QString alignUserOf(const QJsonObject& align, const QString& strStation) {
+    for (const QJsonValue& vWs : align.value(QStringLiteral("workstations")).toArray()) {       // 20261023 ZJH 逐个 BV 工位
+        const QJsonObject oWs = vWs.toObject();                                                   // 20261023 ZJH 这个 BV 工位
+        for (const QJsonValue& vPos : oWs.value(QStringLiteral("positions")).toArray()) {       // 20261023 ZJH 它的拍照位置
+            if (vPos.toObject().value(QStringLiteral("station")).toString() == strStation) return oWs.value(QStringLiteral("name")).toString();   // 20261023 ZJH 用着：交回 BV 工位名
+        }
+    }
+    return QString();   // 20261023 ZJH 没人用
+}
+}   // namespace
+
+// 20261023 ZJH P2-a1 工位表换成 vecAfter 会不会带进新问题：触发工位按身份键比新旧（同 replaceFlow），相机绑定比全部问题的差集（原来就有的不挡）。
+// 有新问题交回它的说明，没有交回空
+QString Solution::stationsChangeProblem(const QVector<StationDef>& vecAfter, bool bCheckBinding) const {
+    const QString strTrig = newStationTriggerProblem(stations, vecAfter);   // 20261023 ZJH 触发工位：这次带进来的（按身份键比）
+    if (!strTrig.isEmpty()) return strTrig;                                 // 20261023 ZJH 有：交回
+    if (!bCheckBinding) return QString();        // 20261023 ZJH 评审 A-3：删工位不会带进绑定问题（只会让第一条的文案变），不比——比了会误拒
+    Solution preview = *this;                    // 20261023 ZJH 副本（绑定预检要看 io 段与全部工位）
+    preview.stations = vecAfter;                 // 20261023 ZJH 换上改后的工位表
+    const QStringList lstBefore = bindingProblems();   // 20261023 ZJH 改前全部
+    for (const QString& strP : preview.bindingProblems()) {   // 20261023 ZJH 改后逐条
+        if (!lstBefore.contains(strP)) return strP;           // 20261023 ZJH 评审 A-2：改后有、改前没有 = 这次带进来的
+    }
+    return QString();   // 20261023 ZJH 没有新问题
+}
+
+bool Solution::addStation(const StationDef& st, int nIndex, QString* pErr) {
+    StationDef d = st;                     // 20261023 ZJH 要放进去的那一份
+    d.strName = d.strName.trimmed();       // 20261023 ZJH 名字去首尾空白再用
+    // 20261023 ZJH 名字：不能空、不能撞方案里的任何工位（含装配工位与它的位置 / 记录工位）
+    if (d.strName.isEmpty()) return refuse(pErr, QCoreApplication::translate("Solution", "工位名不能为空"));
+    if (station(d.strName)) return refuse(pErr, QCoreApplication::translate("Solution", "方案里已有工位「%1」：换个名字").arg(d.strName));
+    // 20261023 ZJH 装配工位（与它的零件）不从这里建：位置工位、主干、卡槽要装配向导一起生成
+    if (isAssemblyStation(d) || !assemblyOwnerOf(d).isEmpty()) {   // 20261023 ZJH 装配工位或它的零件
+        return refuse(pErr, QCoreApplication::translate("Solution", "装配工位要在「新建装配工位」向导里建（位置工位、主干要一起生成）"));
+    }
+    QVector<StationDef> vecAfter = stations;   // 20261023 ZJH 工位表副本
+    const int nAt = (nIndex < 0 || nIndex > vecAfter.size()) ? static_cast<int>(vecAfter.size()) : nIndex;   // 20261023 ZJH 越界 = 末尾
+    vecAfter.insert(nAt, d);                    // 20261023 ZJH 放进副本
+    if (const QString strProblem = stationsChangeProblem(vecAfter, true); !strProblem.isEmpty()) return refuse(pErr, strProblem);   // 20261023 ZJH 带进新问题：拒、方案不动
+    stations = vecAfter;   // 20261023 ZJH 生效
+    m_bDirty = true;       // 20261023 ZJH 置脏
+    // 20261023 ZJH 记审计：新建 = 从无到有，改后写相机与节点数
+    foundation::Audit::record(QStringLiteral("新建工位/%1").arg(d.strName), QStringLiteral("无"),   // i18n: skip（审计照旧中文）
+                              QStringLiteral("相机 %1 · %2 个节点").arg(d.lstCameras.join(QLatin1Char(',')), QString::number(d.flow.nodes.size())));   // i18n: skip
+    return true;   // 20261023 ZJH 成功
+}
+
+bool Solution::removeStation(const QString& strStation, StationDef* pRemoved, int* pIndex, QString* pErr) {
+    // 20261023 ZJH 评审 A-1：名字先抄一份——调用方可能传 sol.stations.at(i).strName，换掉工位表之后那个引用就悬空了
+    const QString strTarget = strStation;
+    int nAt = -1;   // 20261023 ZJH 要删的那个在工位表里的下标
+    for (int i = 0; i < stations.size(); ++i) {                    // 20261023 ZJH 按名字找
+        if (stations.at(i).strName == strTarget) { nAt = i; break; }  // 20261023 ZJH 找到就停
+    }
+    if (nAt < 0) return refuse(pErr, QCoreApplication::translate("Solution", "方案里没有工位「%1」").arg(strTarget));   // 20261023 ZJH 没有
+    const StationDef& d = stations.at(nAt);   // 20261023 ZJH 要删的工位
+    // 20261023 ZJH 装配工位连它的位置 / 记录工位要一起删（装配向导）；零件单独删会让装配工位指着不存在的工位
+    if (isAssemblyStation(d)) {   // 20261023 ZJH 装配工位本身
+        return refuse(pErr, QCoreApplication::translate("Solution", "「%1」是装配工位：在装配向导里删（连它的位置工位一起删）").arg(strTarget));
+    }
+    const QString strOwner = assemblyOwnerOf(d);   // 20261023 ZJH 所属装配工位（普通工位为空）
+    if (!strOwner.isEmpty() && station(strOwner)) {   // 20261023 ZJH 评审 A-5：所属装配工位还在才拒（它已经不在的孤儿零件放行，否则哪里都删不掉）
+        return refuse(pErr, QCoreApplication::translate("Solution", "「%1」属于装配工位「%2」：在装配向导里改拍照位置表，不单独删").arg(strTarget, strOwner));
+    }
+    // 20261023 ZJH 评审 A-4：对位配置（align.workstations[].positions[].station）用着它——删了整个对位装配失败
+    if (const QString strBv = alignUserOf(align, strTarget); !strBv.isEmpty()) {
+        return refuse(pErr, QCoreApplication::translate("Solution", "删不了「%1」：对位工位「%2」的拍照位置用着它（先在对位配置里换掉）").arg(strTarget, strBv));
+    }
+    QVector<StationDef> vecAfter = stations;   // 20261023 ZJH 工位表副本
+    vecAfter.removeAt(nAt);                     // 20261023 ZJH 副本上删
+    if (const QString strProblem = stationsChangeProblem(vecAfter, false); !strProblem.isEmpty()) {   // 20261023 ZJH 删了带进新问题（触发工位指着它……）
+        return refuse(pErr, QCoreApplication::translate("Solution", "删不了「%1」：%2").arg(strTarget, strProblem));
+    }
+    if (pRemoved) *pRemoved = d;   // 20261023 ZJH 交回被删的工位（撤销按原位放回）
+    if (pIndex) *pIndex = nAt;     // 20261023 ZJH 交回原下标
+    const QString strCams = d.lstCameras.join(QLatin1Char(','));   // 20261023 ZJH 审计用（d 马上随工位表换掉，先抄出来）
+    const int nNodes = static_cast<int>(d.flow.nodes.size());      // 20261023 ZJH 同上
+    const QVector<ExposeItem> vecLost = exposesLostBy(d.flow, Flow());   // 20261023 ZJH 评审 A-4：随工位一起没了的开放项（换表前算）
+    stations = vecAfter;   // 20261023 ZJH 生效
+    m_bDirty = true;       // 20261023 ZJH 置脏
+    foundation::Audit::record(QStringLiteral("删除工位/%1").arg(strTarget),   // i18n: skip（审计照旧中文）
+                              QStringLiteral("相机 %1 · %2 个节点").arg(strCams, QString::number(nNodes)), QStringLiteral("无"));   // i18n: skip
+    // 20261023 ZJH 开放项随工位删了也留痕（同 replaceFlow：PLC 地址表上那几个位号从此空出来）
+    if (!vecLost.isEmpty()) foundation::Audit::record(QStringLiteral("开放 %1").arg(strTarget), exposesAuditText(vecLost), QStringLiteral("（工位删了，随之取消）"));   // i18n: skip
+    return true;   // 20261023 ZJH 成功
+}
+
+StationDef Solution::makeInspectionStation(const QString& strName, const QStringList& lstCameras) {
+    StationDef d;                                  // 20261023 ZJH P2-a1 新检测工位
+    d.strName = strName;                           // 20261023 ZJH 名字（addStation 再去空白、查重）
+    d.strExecutor = QStringLiteral("local");       // 20261023 ZJH 本机跑
+    d.lstCameras = lstCameras;                     // 20261023 ZJH 绑定的相机（P2-c 之前运行时只认第一台）
+    d.trigger = TriggerMode::Continuous;           // 20261023 ZJH 连续采集（现场先看图，触发方式在图像源里改）
+    FlowNode src;                                  // 20261023 ZJH 一个图像源
+    src.strName = QStringLiteral("图像源");        // 20261023 ZJH 同工具显示名（编辑器插入时的缺省名）  // i18n: skip（节点名是方案里的键）
+    src.strType = QStringLiteral("ImageSource");   // 20261023 ZJH 类型名
+    d.flow.nodes.push_back(src);                   // 20261023 ZJH 参数留空 = 规格缺省（相机采集）
+    return d;                                      // 20261023 ZJH 交回
+}
+
 bool Solution::triggerParamsAcceptable(const QString& strStation, const QString& strNode, const abi::ParamSet& params, QString* pErr) const {
     const StationDef* pDef = station(strStation);
     const FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
@@ -861,41 +969,43 @@ bool Solution::triggerParamsAcceptable(const QString& strStation, const QString&
     return false;
 }
 
-QString Solution::bindingProblem() const {
+// 20261023 ZJH P2-a1 评审 A-2：收全部问题（原来见第一条就交回）。新增工位要比「改后有、改前没有」——只比第一条，新问题会被排在前面的旧问题盖住
+QStringList Solution::bindingProblems() const {
+    QStringList lst;   // 20261023 ZJH P2-a1 全部问题（顺序同原来的判定顺序：第一条就是 bindingProblem 交回的那条）
     const QStringList lstIo = ioDeviceNames();   // 20260929 ZJH M9 C6b：IO 触发、结果信号、塔灯都要指到这里有的设备
     const QString strTower = io.value(QStringLiteral("tower")).toObject().value(QStringLiteral("device")).toString();
-    if (!strTower.isEmpty() && !lstIo.contains(strTower)) return QCoreApplication::translate("Solution", "塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
+    if (!strTower.isEmpty() && !lstIo.contains(strTower)) lst << QCoreApplication::translate("Solution", "塔灯指的 IO 设备 %1 不在方案的 IO 设备里").arg(strTower);
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local")) continue;
         // 20261013 ZJH Q10a-T4 硬触发同步：同步线的设备要在方案里
         // 20261014 ZJH Q10a 评审 B-I8 / A-M4：文件来源的硬触发同步工位与装配同口径——装配按节拍器出帧（同软触发），不拒（离线调试把位置工位换成文件夹很常见；
         // 原来这里拒、装配不拒，设备窗口改任何一格都被这一条挡住）
         if (d.trigger == TriggerMode::HwSync && !lstIo.contains(d.strSyncDevice))
-            return QCoreApplication::translate("Solution", "工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strSyncDevice);
+            lst << QCoreApplication::translate("Solution", "工位 %1：硬触发同步指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strSyncDevice);
         if (d.trigger == TriggerMode::Io && !lstIo.contains(d.strIoDevice))
-            return QCoreApplication::translate("Solution", "工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
+            lst << QCoreApplication::translate("Solution", "工位 %1：IO 触发指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strIoDevice);
         if (!d.strOutputDevice.isEmpty() && !lstIo.contains(d.strOutputDevice))
-            return QCoreApplication::translate("Solution", "工位 %1：结果信号指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strOutputDevice);
-        if (d.trigger == TriggerMode::Comm) return QCoreApplication::translate("Solution", "工位 %1：通信触发还没接上（M4-T4），先用软触发或硬触发").arg(d.strName);
+            lst << QCoreApplication::translate("Solution", "工位 %1：结果信号指的 IO 设备 %2 不在方案的 IO 设备里").arg(d.strName, d.strOutputDevice);
+        if (d.trigger == TriggerMode::Comm) lst << QCoreApplication::translate("Solution", "工位 %1：通信触发还没接上（M4-T4），先用软触发或硬触发").arg(d.strName);
         if (d.trigger == TriggerMode::Hardware && frameSourceOf(d).kind != FrameSourceKind::Camera)
-            return QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发").arg(d.strName);
+            lst << QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，没有相机，不支持硬触发").arg(d.strName);
     }
     // 20260929 ZJH M9 C6c：多帧采集——一次触发拍一组，只许等外部触发的相机来源工位；这台相机不许别的工位共用（逐帧改参会搅乱它们）；光源设备要在方案里
     for (const StationDef& d : stations) {
         if (d.strExecutor != QStringLiteral("local") || d.vecCaptureSteps.isEmpty()) continue;
-        if (!waitsForTrigger(d.trigger)) return QCoreApplication::translate("Solution", "工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(d.strName);
-        if (frameSourceOf(d).kind != FrameSourceKind::Camera) return QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，不能多帧采集").arg(d.strName);
+        if (!waitsForTrigger(d.trigger)) lst << QCoreApplication::translate("Solution", "工位 %1：多帧采集只能用在软触发 / IO 触发工位（一次触发拍一组）").arg(d.strName);
+        if (frameSourceOf(d).kind != FrameSourceKind::Camera) lst << QCoreApplication::translate("Solution", "工位 %1：图像来源是文件 / 文件夹，不能多帧采集").arg(d.strName);
         for (const StationDef& other : stations) {
             if (&other == &d || other.strExecutor != QStringLiteral("local") || frameSourceOf(other).kind != FrameSourceKind::Camera) continue;
             for (const QString& strCam : d.lstCameras) {
                 if (other.lstCameras.contains(strCam))
-                    return QCoreApplication::translate("Solution", "工位 %1：多帧采集的相机 %2 还被工位 %3 用着（逐帧改参会搅乱它）").arg(d.strName, strCam, other.strName);
+                    lst << QCoreApplication::translate("Solution", "工位 %1：多帧采集的相机 %2 还被工位 %3 用着（逐帧改参会搅乱它）").arg(d.strName, strCam, other.strName);
             }
         }
         for (const CaptureStep& step : d.vecCaptureSteps) {
             for (auto it = step.mapLights.constBegin(); it != step.mapLights.constEnd(); ++it) {
                 const QString strDev = it.key().left(it.key().lastIndexOf(QLatin1Char(':')));
-                if (!lstIo.contains(strDev)) return QCoreApplication::translate("Solution", "工位 %1：多帧采集的光源设备 %2 不在方案的 IO 设备里").arg(d.strName, strDev);
+                if (!lstIo.contains(strDev)) lst << QCoreApplication::translate("Solution", "工位 %1：多帧采集的光源设备 %2 不在方案的 IO 设备里").arg(d.strName, strDev);
             }
         }
     }
@@ -906,7 +1016,7 @@ QString Solution::bindingProblem() const {
             const StationDef* pFirst = mapFirst.value(strCam, nullptr);
             if (!pFirst) { mapFirst.insert(strCam, &d); continue; }
             if (triggerSourceOf(pFirst->trigger) != triggerSourceOf(d.trigger)) {   // 与 build 同口径：比触发源
-                return QCoreApplication::translate("Solution", "相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5）")
+                lst << QCoreApplication::translate("Solution", "相机 %1 被触发模式不同的工位共用（工位 %2 是 %3，工位 %4 是 %5）")
                     .arg(strCam, pFirst->strName, QLatin1String(triggerModeName(pFirst->trigger)), d.strName, QLatin1String(triggerModeName(d.trigger)));
             }
             // build 不拦、但相机只有一份的两项：硬触发的边沿、非连续模式的延时
@@ -914,14 +1024,19 @@ QString Solution::bindingProblem() const {
             const bool bEdgeDiff = triggerSourceOf(d.trigger) == abi::TriggerSource::Hardware && pFirst->strTriggerActivation != d.strTriggerActivation;
             const bool bDelayDiff = d.trigger != TriggerMode::Continuous && pFirst->nTriggerDelayUs != d.nTriggerDelayUs;
             if (bEdgeDiff || bDelayDiff) {
-                return QCoreApplication::translate("Solution", "相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置")
+                lst << QCoreApplication::translate("Solution", "相机 %1 被触发边沿 / 延时不同的工位共用（工位 %2 与工位 %3）：相机只有一份触发设置")
                     .arg(strCam, pFirst->strName, d.strName);
             }
         }
     }
     // 20261011 ZJH Q2d：触发工位（设备窗口改了目标工位的触发方式、换了相机……都要再过一遍）
-    if (const QString strTrig = stationTriggerProblem(); !strTrig.isEmpty()) return strTrig;
-    return QString();
+    for (const TriggerProblem& tp : stationTriggerProblemsOf(stations)) lst << tp.strText;   // 20261023 ZJH P2-a1 全部触发工位问题
+    return lst;   // 20261023 ZJH P2-a1 交回全部
+}
+
+QString Solution::bindingProblem() const {
+    const QStringList lst = bindingProblems();        // 20261023 ZJH P2-a1 全部问题
+    return lst.isEmpty() ? QString() : lst.first();   // 20261023 ZJH 第一条（与原来逐条早退的结果相同）
 }
 }
 
