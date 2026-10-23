@@ -1,0 +1,432 @@
+// 20261023 ZJH P2-a2 新建方案（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a2、§2 P2a-6）。
+//
+// 为什么非测不可：
+//   · 「从零」的第一步就是它——工位表搭错（对位行的拍照位置、相机分配）现场一上来就跑不通；
+//   · 落盘绝不能覆盖已有的流程 / 配方（覆盖流程 = 改了所有用它的配方），写一半失败也不能留半套；
+//   · 新方案只写两级文件，合成回来要与内存里搭的一致，配方号扫描时写死（ADR 0028）；
+//   · 20261024 ZJH 评审 A-1…A-7：奇数拍照位置、试搭留审计、方案名当文件名、配方目录为空、共用相机与行序、悬空通道都要有用例钉住。
+#include <doctest/doctest.h>
+#include "AssemblyDef.h"     // assembly::assemblyDefOf / AsmRole
+#include "Audit.h"           // foundation::Audit / ScopedAuditMute
+#include "Logger.h"          // 审计收进内存
+#include "NewSolution.h"     // 被测
+#include "PluginHost.h"
+#include "RecipeDoc.h"       // loadSolutionFile / flowDirOf / RecipeDoc / recipeUnsetNodes
+#include "RecipeManager.h"   // rescan：配方号写死
+#include "Station.h"         // isAssemblyStation
+#include "ToolRegistry.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <QUuid>
+
+#include <memory>
+#include <thread>    // 20261024 ZJH 暂停只管本线程：别的线程照常记
+#include <utility>   // std::swap：换行序
+
+using namespace quartz;
+using namespace quartz::vision;
+using namespace quartz::app;
+
+namespace {
+
+// 20261023 ZJH 真实插件注册表（合成时按规格补缺省）
+ToolRegistry& newSolReg() {
+    static ToolRegistry s_reg;      // 20261023 ZJH 进程内一份
+    static bool s_bLoaded = false;  // 20261023 ZJH 装过插件没有
+    if (!s_bLoaded) {               // 20261023 ZJH 第一次用：装插件
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_reg);
+        s_bLoaded = true;
+    }
+    return s_reg;   // 20261023 ZJH 交回
+}
+
+// 20261023 ZJH 一张两行的工位表：检测「工位1」（C1）+ 对位「对位1」（C2、C3，4 个拍照位置）
+NewSolutionSpec twoRows() {
+    NewSolutionSpec spec;                       // 20261023 ZJH 结果
+    spec.strSolution = QStringLiteral("外壳检测线");
+    spec.strRecipe = QStringLiteral("φ8 小件");
+    NewStationRow rowInsp;                      // 20261023 ZJH 第 1 行：检测
+    rowInsp.strName = QStringLiteral("工位1");
+    rowInsp.lstCameras = {QStringLiteral("C1")};
+    NewStationRow rowAlign;                     // 20261023 ZJH 第 2 行：对位
+    rowAlign.bAlign = true;
+    rowAlign.strName = QStringLiteral("对位1");
+    rowAlign.lstCameras = {QStringLiteral("C2"), QStringLiteral("C3")};
+    rowAlign.nPositions = 4;
+    spec.vecRows << rowInsp << rowAlign;
+    return spec;   // 20261023 ZJH 交回
+}
+
+// 20261023 ZJH 相机目录：C1、C2 有品牌序列号，C9 哪一行都没用到（不该被抄进新方案）
+QJsonObject catalog() {
+    QJsonObject oCatalog;   // 20261023 ZJH 结果
+    oCatalog.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}, {QStringLiteral("serial"), QStringLiteral("S1")}});
+    oCatalog.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}, {QStringLiteral("serial"), QStringLiteral("S2")}});
+    oCatalog.insert(QStringLiteral("C9"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}, {QStringLiteral("serial"), QStringLiteral("S9")}});
+    return oCatalog;   // 20261023 ZJH 交回
+}
+
+// 20261024 ZJH 读一份 JSON 文件的顶层对象（读不了交回空对象）
+QJsonObject readJson(const QString& strPath) {
+    QFile f(strPath);                                       // 20261024 ZJH 文件
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject(); // 20261024 ZJH 打不开：空
+    return QJsonDocument::fromJson(f.readAll()).object();   // 20261024 ZJH 顶层对象
+}
+
+// 20261024 ZJH 评审 A-2：审计收进内存（同 TestAsmCreate 的做法；结束时复位日志单例并删目录）
+struct NewSolAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lstLines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lstLines; }
+        mutable QMutex mutex;
+        QStringList lstLines;
+    };
+    NewSolAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_newsol_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);
+        quartz::foundation::Logger::instance().resetForTests();
+        pMem = std::make_shared<MemorySink>();
+        quartz::foundation::Logger::instance().addSink(pMem);
+        quartz::foundation::LoggerConfig c;
+        c.strDir = strDir;
+        REQUIRE(quartz::foundation::Logger::instance().start(c));
+    }
+    ~NewSolAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();
+        QDir(strDir).removeRecursively();
+    }
+    // 20261024 ZJH 含 strKey 的审计条数
+    int count(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        int n = 0;
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) ++n;
+        }
+        return n;
+    }
+    // 20261024 ZJH 最后一条含 strKey 的审计原文
+    QString last(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QString s;
+        for (const QString& l : pMem->snapshot()) {
+            if (l.contains(QStringLiteral("audit")) && l.contains(strKey)) s = l;
+        }
+        return s;
+    }
+    QString strDir;
+    std::shared_ptr<MemorySink> pMem;
+};
+
+}   // namespace
+
+TEST_CASE("P2-a2 newAlignPositions: target / object alternate, two positions per point, cameras taken in turn per point") {
+    const QVector<assembly::AsmPosition> vecPos4 = newAlignPositions(4, {QStringLiteral("C2"), QStringLiteral("C3")});   // 20261023 ZJH 两台相机、两个点
+    REQUIRE(vecPos4.size() == 4);
+    CHECK(vecPos4[0].strName == QStringLiteral("目标1"));
+    CHECK(vecPos4[0].eRole == assembly::AsmRole::Target);
+    CHECK(vecPos4[0].nPoint == 1);
+    CHECK(vecPos4[0].strCamera == QStringLiteral("C2"));
+    CHECK(vecPos4[1].strName == QStringLiteral("对象1"));
+    CHECK(vecPos4[1].eRole == assembly::AsmRole::Object);
+    CHECK(vecPos4[1].strCamera == QStringLiteral("C2"));
+    CHECK(vecPos4[2].strName == QStringLiteral("目标2"));
+    CHECK(vecPos4[2].nPoint == 2);
+    CHECK(vecPos4[2].strCamera == QStringLiteral("C3"));
+    CHECK(vecPos4[3].strName == QStringLiteral("对象2"));
+    const QVector<assembly::AsmPosition> vecPos6 = newAlignPositions(6, {QStringLiteral("C1")});   // 20261023 ZJH 一台相机、三个点
+    REQUIRE(vecPos6.size() == 6);
+    CHECK(vecPos6[4].strName == QStringLiteral("目标3"));
+    CHECK(vecPos6[5].nPoint == 3);
+    CHECK(vecPos6[5].strCamera == QStringLiteral("C1"));   // 20261023 ZJH 一台相机管全部点
+}
+
+TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras copied from the catalog, unknown ones simulated, unused not copied; clean solution") {
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(twoRows(), catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(sol.strName == QStringLiteral("外壳检测线"));
+    const StationDef* pInsp = sol.station(QStringLiteral("工位1"));
+    REQUIRE(pInsp != nullptr);
+    CHECK(pInsp->lstCameras == QStringList{QStringLiteral("C1")});
+    CHECK_FALSE(isAssemblyStation(*pInsp));
+    const StationDef* pAsm = sol.station(QStringLiteral("对位1"));
+    REQUIRE(pAsm != nullptr);
+    REQUIRE(isAssemblyStation(*pAsm));
+    assembly::AssemblyDef def;
+    REQUIRE(assembly::assemblyDefOf(*pAsm, &def, &strErr));
+    REQUIRE(def.vecPositions.size() == 4);
+    CHECK(def.vecPositions[3].strName == QStringLiteral("对象2"));
+    CHECK(def.vecPositions[3].strCamera == QStringLiteral("C3"));
+    for (const assembly::AsmPosition& p : def.vecPositions) CHECK(sol.station(p.strStation) != nullptr);   // 20261023 ZJH 位置工位都建了
+    CHECK(sol.cameras.contains(QStringLiteral("C1")));
+    CHECK(sol.cameras.contains(QStringLiteral("C2")));
+    REQUIRE(sol.cameras.contains(QStringLiteral("C3")));   // 20261023 ZJH 目录里没有：记成模拟相机
+    CHECK(sol.cameras.value(QStringLiteral("C3")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"));
+    CHECK(sol.cameras.value(QStringLiteral("C1")).toObject().value(QStringLiteral("serial")).toString() == QStringLiteral("S1"));   // 20261023 ZJH 目录里有：原样抄
+    CHECK_FALSE(sol.cameras.contains(QStringLiteral("C9")));   // 20261023 ZJH 哪一行都没用到：不抄
+    CHECK(def.motion.eKind == assembly::AsmMotionKind::Sim);   // 20261024 ZJH 评审 A-6：运动输出是模拟（新方案没有通道可指）
+    CHECK(def.motion.strChannel.isEmpty());
+    CHECK_FALSE(sol.isDirty());
+}
+
+TEST_CASE("P2-a2 buildNewSolution: camera names are trimmed, blanks and repeats dropped") {
+    NewSolutionSpec spec = twoRows();
+    spec.vecRows[0].lstCameras = {QStringLiteral("  C1 "), QString(), QStringLiteral("C1")};   // 20261024 ZJH 带空白、空名、重复
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("工位1"))->lstCameras == QStringList{QStringLiteral("C1")});
+    CHECK_FALSE(sol.cameras.contains(QStringLiteral("  C1 ")));
+    CHECK_FALSE(sol.cameras.contains(QString()));
+}
+
+TEST_CASE("P2-a2 buildNewSolution: refusals name the row") {
+    Solution sol;
+    QString strErr;
+    NewSolutionSpec spec = twoRows();
+    SUBCASE("empty solution / recipe name, empty table") {
+        spec.strSolution = QStringLiteral("  ");
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("方案名")));
+        spec = twoRows();
+        spec.strRecipe.clear();
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("配方名")));
+        spec = twoRows();
+        spec.vecRows.clear();
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("工位表")));
+    }
+    SUBCASE("solution name that cannot be a file name (review A-3)") {
+        // 20261024 ZJH 斜杠能写出 flows 目录、冒号在 Windows 上是备用数据流、设备名打开的是设备
+        const QStringList lstBad = {QStringLiteral("../逃出去"), QStringLiteral("a\\b"), QStringLiteral("a:b"), QStringLiteral("线*"), QStringLiteral("a\tb"),
+                                    QStringLiteral("CON"), QStringLiteral("nul"), QStringLiteral("Com3.线"), QStringLiteral("LPT1")};
+        for (const QString& strBad : lstBad) {   // 20261024 ZJH 逐个
+            spec.strSolution = strBad;
+            INFO(strBad.toStdString());
+            CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+            CHECK(strErr.contains(QStringLiteral("当不了文件名")));
+        }
+        spec.strSolution = QStringLiteral("CONSOLE 线.v2");   // 20261024 ZJH 只是以设备名开头、带点：可以
+        CHECK_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    }
+    SUBCASE("duplicate station name in row 2") {
+        spec.vecRows[1].strName = QStringLiteral("工位1");
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("第 2 行")));
+    }
+    SUBCASE("alignment row: positions must be an even 2-16 (review A-1)") {
+        for (const int nBad : {0, 1, 3, 15, 17, 18}) {   // 20261024 ZJH 越界与奇数
+            spec.vecRows[1].nPositions = nBad;
+            INFO(nBad);
+            CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+            CHECK(strErr.contains(QStringLiteral("第 2 行")));
+            CHECK(strErr.contains(QStringLiteral("偶数")));
+        }
+        for (const int nGood : {2, 16}) {   // 20261024 ZJH 两头都收
+            spec.vecRows[1].nPositions = nGood;
+            INFO(nGood);
+            Solution solGood;
+            REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &solGood, &strErr), strErr.toStdString());
+            assembly::AssemblyDef def;
+            REQUIRE(assembly::assemblyDefOf(*solGood.station(QStringLiteral("对位1")), &def, &strErr));
+            CHECK(def.vecPositions.size() == nGood);
+        }
+    }
+    SUBCASE("every row needs a camera, blanks do not count (review A-5)") {
+        spec.vecRows[1].lstCameras.clear();   // 20261024 ZJH 对位行没相机
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("第 2 行")));
+        CHECK(strErr.contains(QStringLiteral("相机")));
+        spec = twoRows();
+        spec.vecRows[0].lstCameras.clear();   // 20261024 ZJH 检测行没相机
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("第 1 行")));
+        spec = twoRows();
+        spec.vecRows[0].lstCameras = {QStringLiteral("  ")};   // 20261024 ZJH 只有空白
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("第 1 行")));
+    }
+}
+
+TEST_CASE("P2-a2 buildNewSolution: a camera shared by an inspection row and an alignment row is refused whatever the row order (review A-5)") {
+    Solution sol;
+    QString strErr;
+    NewSolutionSpec spec = twoRows();
+    spec.vecRows[0].lstCameras = {QStringLiteral("C2")};   // 20261024 ZJH 检测行（连续采集）也用 C2——对位的位置工位是软触发
+    SUBCASE("inspection row first") {
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("C2")));
+    }
+    SUBCASE("alignment row first") {
+        std::swap(spec.vecRows[0], spec.vecRows[1]);
+        CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+        CHECK(strErr.contains(QStringLiteral("C2")));
+    }
+}
+
+TEST_CASE("P2-a2 audit: trial builds leave nothing; one entry once both files are on disk (review A-2)") {
+    NewSolAuditCapture audit;
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    Solution sol;
+    QString strErr;
+    NewSolutionSpec specBad = twoRows();
+    NewStationRow rowBad;                       // 20261024 ZJH 第 3 行重名：前两行已搭进副本才拒
+    rowBad.strName = QStringLiteral("工位1");
+    rowBad.lstCameras = {QStringLiteral("C1")};
+    specBad.vecRows << rowBad;
+    CHECK_FALSE(buildNewSolution(specBad, catalog(), &sol, &strErr));
+    REQUIRE(buildNewSolution(twoRows(), catalog(), &sol, &strErr));
+    CHECK(audit.count(QStringLiteral("新建工位/")) == 0);       // 20261024 ZJH addStation 的
+    CHECK(audit.count(QStringLiteral("新建装配工位/")) == 0);   // 20261024 ZJH createAssemblyStation 的
+    CHECK(audit.count(QStringLiteral("拍照位置表/")) == 0);     // 20261024 ZJH applyPositionTable 的
+    CHECK(audit.count(QStringLiteral("新建方案/")) == 0);       // 20261024 ZJH 还没落盘
+    QString strPath;
+    REQUIRE_MESSAGE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr), strErr.toStdString());
+    CHECK(audit.count(QStringLiteral("新建方案/外壳检测线")) == 1);
+    const QString strLine = audit.last(QStringLiteral("新建方案/外壳检测线"));   // 20261024 ZJH 改后一栏：配方与顶层工位
+    CHECK(strLine.contains(QStringLiteral("φ8 小件")));
+    CHECK(strLine.contains(QStringLiteral("工位1（检测）")));
+    CHECK(strLine.contains(QStringLiteral("对位1（对位）")));
+    CHECK_FALSE(strLine.contains(QStringLiteral("目标1")));   // 20261024 ZJH 位置工位不列
+    CHECK_FALSE(writeNewSolution(sol, tmp.path(), QStringLiteral("另一份"), &strPath, &strErr));   // 20261024 ZJH 重名拒：不再记
+    CHECK(audit.count(QStringLiteral("新建方案/")) == 1);
+}
+
+TEST_CASE("P2-a2 ScopedAuditMute: mutes this thread only, nests, and lifts on scope exit") {
+    NewSolAuditCapture audit;
+    {
+        foundation::ScopedAuditMute mute;   // 20261024 ZJH 外层
+        foundation::Audit::record(QStringLiteral("P2A2MUTE/主线程"), QStringLiteral("a"), QStringLiteral("b"));
+        foundation::Audit::recordAs(QStringLiteral("某人"), QStringLiteral("P2A2MUTE/主线程as"), QStringLiteral("a"), QStringLiteral("b"));
+        std::thread t([] { foundation::Audit::record(QStringLiteral("P2A2MUTE/别的线程"), QStringLiteral("a"), QStringLiteral("b")); });   // 20261024 ZJH 别的线程同一时刻
+        t.join();
+        {
+            foundation::ScopedAuditMute muteInner;   // 20261024 ZJH 嵌套：出内层仍暂停
+        }
+        foundation::Audit::record(QStringLiteral("P2A2MUTE/内层出来"), QStringLiteral("a"), QStringLiteral("b"));
+    }
+    foundation::Audit::record(QStringLiteral("P2A2MUTE/恢复"), QStringLiteral("a"), QStringLiteral("b"));
+    CHECK(audit.count(QStringLiteral("P2A2MUTE/主线程")) == 0);
+    CHECK(audit.count(QStringLiteral("P2A2MUTE/别的线程")) == 1);
+    CHECK(audit.count(QStringLiteral("P2A2MUTE/内层出来")) == 0);
+    CHECK(audit.count(QStringLiteral("P2A2MUTE/恢复")) == 1);
+}
+
+TEST_CASE("P2-a2 writeNewSolution: flow + recipe files only (two-level format); composes back to the same stations with every node set; rescan pins a recipe number in the file") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    Solution sol;
+    QString strErr;
+    REQUIRE(buildNewSolution(twoRows(), catalog(), &sol, &strErr));
+    QString strRecipePath;
+    REQUIRE_MESSAGE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strRecipePath, &strErr), strErr.toStdString());
+    const QString strFlowPath = flowDirOf(tmp.path()) + QLatin1Char('/') + RecipeDoc::flowFileName(QStringLiteral("外壳检测线"));
+    REQUIRE(QFileInfo::exists(strFlowPath));
+    CHECK(QFileInfo(strRecipePath).fileName() == QStringLiteral("φ8_小件.recipe.json"));
+    CHECK(QFileInfo(strRecipePath).absolutePath() == QDir(tmp.path()).absolutePath());   // 20261023 ZJH 落在 recipes/ 顶层
+    CHECK(QDir(tmp.path()).entryList(QDir::Files) == QStringList{QStringLiteral("φ8_小件.recipe.json")});   // 20261024 ZJH 顶层只有配方（没有老的单文件方案）
+    const QJsonObject oFlow = readJson(strFlowPath);   // 20261024 ZJH 流程文件
+    CHECK(oFlow.value(QStringLiteral("name")).toString() == QStringLiteral("外壳检测线"));
+    CHECK_FALSE(oFlow.contains(QStringLiteral("flow")));       // 20261024 ZJH 流程不记挂在哪条流程上
+    CHECK_FALSE(oFlow.contains(QStringLiteral("recipeNo")));   // 20261024 ZJH 型号是配方的
+    const QJsonObject oRecipe = readJson(strRecipePath);   // 20261024 ZJH 配方文件
+    CHECK(oRecipe.value(QStringLiteral("flow")).toString() == QStringLiteral("外壳检测线"));
+    CHECK(oRecipe.value(QStringLiteral("assetDir")).toString() == QStringLiteral("assets/φ8_小件"));
+    Solution back;
+    REQUIRE_MESSAGE(loadSolutionFile(strRecipePath, flowDirOf(tmp.path()), newSolReg(), &back, &strErr), strErr.toStdString());
+    QStringList lstA, lstB;   // 20261023 ZJH 工位名一致
+    for (const StationDef& d : sol.stations) lstA << d.strName;
+    for (const StationDef& d : back.stations) lstB << d.strName;
+    CHECK(lstA == lstB);
+    CHECK(back.strName == QStringLiteral("φ8 小件"));   // 20261023 ZJH 合成产物的名字是配方名
+    CHECK(flowNameOf(back) == QStringLiteral("外壳检测线"));
+    CHECK(recipeUnsetNodes(back).isEmpty());   // 20261024 ZJH 全部节点的参数都在配方里（没有「本配方尚未设定」）
+    Solution dummy;
+    RecipeManager mgr(dummy, QString());
+    mgr.rescan(tmp.path());
+    bool bFound = false;   // 20261023 ZJH 方案库里有这份、号写死了
+    for (const RecipeInfo& r : mgr.recipes()) {
+        if (QFileInfo(r.strPath) != QFileInfo(strRecipePath)) continue;   // 20261024 ZJH 别的配方
+        bFound = true;
+        CHECK(r.nRecipeNo > 0);
+        CHECK(readJson(strRecipePath).value(QStringLiteral("recipeNo")).toInt() == r.nRecipeNo);   // 20261024 ZJH 号写进了文件
+    }
+    CHECK(bFound);
+}
+
+TEST_CASE("P2-a2 writeNewSolution: never overwrites an existing flow or recipe, and leaves no half pair behind") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    Solution sol;
+    QString strErr, strPath;
+    REQUIRE(buildNewSolution(twoRows(), catalog(), &sol, &strErr));
+    const QString strFlowPath = flowDirOf(tmp.path()) + QLatin1Char('/') + RecipeDoc::flowFileName(QStringLiteral("外壳检测线"));
+    SUBCASE("same solution name again: refused, the existing flow untouched") {
+        REQUIRE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr));
+        QFile f(strFlowPath);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QByteArray baBefore = f.readAll();
+        f.close();
+        CHECK_FALSE(writeNewSolution(sol, tmp.path(), QStringLiteral("别的配方"), &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("外壳检测线")));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        CHECK(f.readAll() == baBefore);
+        CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/别的配方.recipe.json")));
+    }
+    SUBCASE("recipe name taken by another solution's recipe: refused before the flow is written") {
+        QFile f(tmp.path() + QStringLiteral("/φ8_小件.recipe.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{}");
+        f.close();
+        CHECK_FALSE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("φ8 小件")));
+        CHECK_FALSE(QFileInfo::exists(strFlowPath));
+    }
+    SUBCASE("recipe write fails after the flow is written: the flow file is removed again (review A-7)") {
+        NewSolAuditCapture audit;
+        const RecipeSaveFn fnFail = [](const RecipeDoc&, const QString&, QString* pErr) {   // 20261024 ZJH 造「配方写不成」
+            if (pErr) *pErr = QStringLiteral("磁盘满");
+            return false;
+        };
+        CHECK_FALSE(writeNewSolutionWith(sol, tmp.path(), QStringLiteral("φ8 小件"), fnFail, &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("磁盘满")));
+        CHECK_FALSE(QFileInfo::exists(strFlowPath));                                          // 20261024 ZJH 流程删回去了
+        CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/φ8_小件.recipe.json")));   // 20261024 ZJH 配方也没有
+        CHECK(audit.count(QStringLiteral("新建方案/")) == 0);                                  // 20261024 ZJH 没成：不记
+        REQUIRE_MESSAGE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr), strErr.toStdString());   // 20261024 ZJH 回滚干净：再来一次能成
+    }
+    SUBCASE("recipe directory empty or missing: refused, nothing written (review A-4)") {
+        CHECK_FALSE(writeNewSolution(sol, QString(), QStringLiteral("φ8 小件"), &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("配方目录")));
+        const QString strMissing = tmp.path() + QStringLiteral("/没有这个目录");
+        CHECK_FALSE(writeNewSolution(sol, strMissing, QStringLiteral("φ8 小件"), &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("配方目录")));
+        CHECK_FALSE(QFileInfo::exists(strMissing));   // 20261024 ZJH 没替它建
+    }
+    SUBCASE("a composed solution (its identity in extra flow / recipeNo): the flow file is named by the flow and carries neither key") {
+        sol.strName = QStringLiteral("某配方");                            // 20261024 ZJH 合成产物的 name 是配方名
+        sol.extra.insert(QStringLiteral("flow"), QStringLiteral("另一条线"));   // 20261024 ZJH 身份在 extra 里
+        sol.extra.insert(QStringLiteral("recipeNo"), 7);
+        REQUIRE_MESSAGE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr), strErr.toStdString());
+        const QJsonObject oFlow = readJson(flowDirOf(tmp.path()) + QLatin1Char('/') + RecipeDoc::flowFileName(QStringLiteral("另一条线")));
+        CHECK(oFlow.value(QStringLiteral("name")).toString() == QStringLiteral("另一条线"));
+        CHECK_FALSE(oFlow.contains(QStringLiteral("flow")));
+        CHECK_FALSE(oFlow.contains(QStringLiteral("recipeNo")));
+        CHECK(readJson(strPath).value(QStringLiteral("flow")).toString() == QStringLiteral("另一条线"));   // 20261024 ZJH 配方指着这条流程
+    }
+    SUBCASE("a solution whose name cannot be a file name is refused even if built elsewhere (review A-3)") {
+        sol.strName = QStringLiteral("../逃出去");   // 20261024 ZJH 不经 buildNewSolution 的方案
+        CHECK_FALSE(writeNewSolution(sol, tmp.path(), QStringLiteral("φ8 小件"), &strPath, &strErr));
+        CHECK(strErr.contains(QStringLiteral("当不了文件名")));
+        CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/逃出去.flow.json")));
+        CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/φ8_小件.recipe.json")));
+    }
+}

@@ -11855,6 +11855,65 @@
         </message>
     </context>
     <context>
+        <name>NewSolution</name>
+        <message>
+            <source>工位表第 %1 行：%2</source>
+            <translation>Station table row %1: %2</translation>
+        </message>
+        <message>
+            <source>方案名不能为空</source>
+            <translation>The solution name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案名「%1」当不了文件名：不能含斜杠、冒号、星号、问号、引号、尖括号、竖线与控制字符，也不能是 CON、NUL、COM1 这类设备名</source>
+            <translation>The solution name "%1" cannot be used as a file name: it must not contain slashes, colons, asterisks, question marks, quotes, angle brackets, vertical bars or control characters, and must not be a device name such as CON, NUL or COM1</translation>
+        </message>
+        <message>
+            <source>第一个配方名不能为空</source>
+            <translation>The first recipe name cannot be empty</translation>
+        </message>
+        <message>
+            <source>工位表是空的：至少一个工位</source>
+            <translation>The station table is empty: add at least one station</translation>
+        </message>
+        <message>
+            <source>工位至少要一台相机</source>
+            <translation>A station needs at least one camera</translation>
+        </message>
+        <message>
+            <source>拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
+            <translation>The number of shot positions must be an even number from 2 to 16 (each point = a target and an object position; now %1)</translation>
+        </message>
+        <message>
+            <source>工位表里有冲突：%1</source>
+            <translation>The station table has a conflict: %1</translation>
+        </message>
+        <message>
+            <source>配方目录不在：「%1」</source>
+            <translation>The recipe directory does not exist: "%1"</translation>
+        </message>
+        <message>
+            <source>已经有方案（流程）「%1」了：换个方案名</source>
+            <translation>A solution (flow) named "%1" already exists: choose another solution name</translation>
+        </message>
+        <message>
+            <source>已经有一份叫「%1」的配方了（%2）：换个配方名</source>
+            <translation>A recipe named "%1" already exists (%2): choose another recipe name</translation>
+        </message>
+        <message>
+            <source>建不了流程目录 %1：%2</source>
+            <translation>Cannot create flow folder %1: %2</translation>
+        </message>
+        <message>
+            <source>流程存不下来（%1）：%2</source>
+            <translation>Cannot save the flow (%1): %2</translation>
+        </message>
+        <message>
+            <source>配方存不下来（%1）：%2</source>
+            <translation>Could not save the recipe (%1): %2</translation>
+        </message>
+    </context>
+    <context>
         <name>NodeRefCheck</name>
         <message>
             <source>（只读 1 个值时改读「%1.value」）</source>

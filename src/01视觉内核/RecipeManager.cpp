@@ -250,20 +250,6 @@ QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabe
     return strText;
 }
 
-
-namespace {
-// 20260922 ZJH 配方名 → 能当文件名/目录名用的安全串。做法与 NodeSetupController 里那段逐字同源：
-// 名字来自用户输入，'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
-// 非字母数字与汉字一律换 '_'，长度也截断（路径总长有上限）
-QString safeFileStem(const QString& strName) {
-    QString strSafe;
-    for (const QChar& ch : strName) {
-        strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
-    }
-    return strSafe.left(48);
-}
-}   // namespace
-
 bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     const QString strName = strNewName.trimmed();
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
@@ -271,7 +257,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     // 20261015 ZJH Q13b 评审 A-C2：开机配方装不上时退回的临时空方案不另存（它不是哪一份配方；写进流程文件会把「临时」标记带进去）
     if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存"); return false; }
 
-    const QString strStem = safeFileStem(strName);
+    // 20260922 ZJH 配方名 → 能当文件名 / 目录名用的安全串（20261024 ZJH P2-a2：改用 RecipeDoc 的 safeRecipeFileStem，新建方案同一口径）
+    const QString strStem = safeRecipeFileStem(strName);
     const QString strTargetPath = m_strRecipeDir + QLatin1Char('/') + strStem + QStringLiteral(".recipe.json");
     if (QFileInfo::exists(strTargetPath)) {
         if (pErr) *pErr = tr("已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉")

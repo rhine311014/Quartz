@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-24]
+
+### 01:21 - P2-a2 新建方案内核
+- **修改文件**: `src/10应用/NewSolution.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/00工程底座/Audit.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/tests/TestNewSolution.cpp`（新增）, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: buildNewSolution（工位表 → 内存方案：检测行 addStation、对位行 createAssemblyStation；用到的相机从相机目录抄、目录里没有的记成模拟相机；拍照位置数只收 2–16 的偶数、每行至少一台相机、整表搭完再查一遍共用相机的触发冲突（与行序无关）；方案名当不了文件名（斜杠、冒号、设备名……）就拒；对位行运动输出一律模拟）；writeNewSolution（flows/<方案>.flow.json + <配方>.recipe.json，两份都不覆盖、配方写不成删回流程、成功记一条「新建方案」审计）；safeRecipeFileStem 挪进 RecipeDoc（另存为与新建同一口径，去掉 RecipeManager 里的转发）；底座加 ScopedAuditMute（本线程暂停审计，试搭不留假记录、别的线程照常）。评审（Sonnet 子代理）A 轴 7 条全修；变异 39 处全红；全量 4385 条两遍（第一遍一条计时用例「显示出口收益」比值 9.1 抖红、单跑三次都过，第二遍全绿） 条两遍全绿
+- **关联功能**: P2 里程碑 1 · 从零入口
+
 ## [2026-10-23]
 
 ### 23:39 - P2-a1 新增删除工位内核

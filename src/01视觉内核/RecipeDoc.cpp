@@ -209,6 +209,14 @@ QString assetPrefixOf(const Solution& sol) {
     return strDir.isEmpty() ? QStringLiteral("assets") : strDir;
 }
 
+QString safeRecipeFileStem(const QString& strName) {
+    QString strSafe;   // 20260922 ZJH 结果
+    for (const QChar& ch : strName) {   // 20260922 ZJH 逐字：字母数字（含汉字）、'-'、'_' 原样，别的换 '_'
+        strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
+    }
+    return strSafe.left(48);   // 20260922 ZJH 截到 48 个字（路径总长有上限）
+}
+
 QString flowDirOf(const QString& strRecipeDir) {
     return strRecipeDir + QStringLiteral("/flows");   // 见头文件：与配方一起部署，一个目录拷过去
 }

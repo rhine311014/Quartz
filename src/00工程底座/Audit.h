@@ -20,4 +20,15 @@ public:
     QUARTZ_FOUNDATION_API static void    recordAs(const QString& strUser, const QString& strWhat, const QString& strFrom, const QString& strTo);
 };
 
+// 20261024 ZJH P2-a2 评审 A-2：本线程上暂停记审计（record / recordAs 都不写），出作用域恢复；可嵌套。
+// 给「在一份还不存在的方案上试搭」用（新建方案框先在内存里搭、落盘成功才记一条「新建方案」）——副本隔离的是数据，
+// 不隔离 addStation / createAssemblyStation 里的审计。只管本线程：别的线程同一时刻记的审计照常落盘
+class ScopedAuditMute {
+public:
+    QUARTZ_FOUNDATION_API ScopedAuditMute();    // 20261024 ZJH 本线程暂停层数 +1
+    QUARTZ_FOUNDATION_API ~ScopedAuditMute();   // 20261024 ZJH 本线程暂停层数 −1（到 0 恢复记审计）
+    ScopedAuditMute(const ScopedAuditMute&) = delete;
+    ScopedAuditMute& operator=(const ScopedAuditMute&) = delete;
+};
+
 }
