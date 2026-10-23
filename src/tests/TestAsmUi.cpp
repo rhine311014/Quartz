@@ -2594,6 +2594,13 @@ int scenarioWizard() {
     };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
+    // 20261023 ZJH P2-f1 位置的 Mark 训没训（假的：一个开关，第 3 步先没训、在模板页「训好」后打开）
+    auto* pMarksTrained = new bool(false);       // 20261023 ZJH 故意不释放（_Exit 收尾）
+    auto* pMarkAsked = new QStringList();        // 20261023 ZJH 评审 A-3：记下问的是哪个「位置工位/节点@品种」（拼错了也能被抓到）
+    wh.fnMarkTrained = [pMarksTrained, pMarkAsked](const QString& strSt, const QString& strNode, int nProduct) {
+        pMarkAsked->append(QStringLiteral("%1/%2@%3").arg(strSt, strNode).arg(nProduct));   // 20261023 ZJH 记实参
+        return *pMarksTrained;                    // 20261023 ZJH 开关
+    };
     // 20261012 ZJH Q5-T7：一键调优的两个钩子（假的：每个装配工位一把卡尺；调一次记一次数、交回一行）。
     // 20261012 ZJH Q5 评审：一键调优是异步的（组合根在专用执行器的工作线程上试跑）——假钩子 300 ms 后交回
     auto* pTuneCalls = new int(0);   // 20261012 ZJH 故意不释放（_Exit 收尾）
@@ -2720,6 +2727,25 @@ int scenarioWizard() {
     expect(lstCal.join(QLatin1Char('\n')).contains(QStringLiteral("相机3 · 对象")), "calibration rows follow the solution", lstCal.join(QLatin1Char('\n')));
     pLine->bRunning = true;
     pump(500);
+    // 20261023 ZJH P2-f1 标定来源的 Mark 没训：「全部开始」灰并点名、第 3 步就地列「训练」按钮，点了跳模板制作页选中那一条；训好回来门放开
+    expect(!pWiz->calibStartEnabled() && pWiz->calibStartTip().contains(QStringLiteral("还没训练")) && pWiz->calibStartTip().contains(QStringLiteral("对象1")),
+           "P2-f1: untrained source Mark keeps calibrate greyed and names the position", pWiz->calibStartTip());
+    expect(pWiz->calibMarkPositions().contains(QStringLiteral("对象1")) && !pWiz->calibMarkPositions().contains(QStringLiteral("目标1")),
+           "P2-f1: step 3 lists only the calibration sources (objects), not the targets", pWiz->calibMarkPositions().join(QLatin1Char(',')));
+    const QString strAsked = QStringLiteral("%1/Mark@%2").arg(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1"))).arg(dNew.nProduct);   // 20261023 ZJH 该问的那一条
+    expect(pMarkAsked->contains(strAsked), "P2-f1: the hook is asked for the position station's Mark with this station's product", pMarkAsked->join(QLatin1Char(',')));
+    expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P2-f1: press train on step 3");
+    pump(500);                                   // 20261023 ZJH 等跳页、模板页选中条目
+    const TemplateEntry* pE3 = pCtl->current();  // 20261023 ZJH 模板页此刻选中的那一条
+    expect(pRig->pWin->setupPage() == 1 && pE3 && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
+           "P2-f1: template page focuses the calibration source's Mark",
+           QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
+    *pMarksTrained = true;   // 20261023 ZJH 当它在模板页训好了
+    pBtnWork->click();       // 20261023 ZJH 回工作台
+    pump(400);
+    pEntry->click();         // 20261023 ZJH 入口接着做（回到第 3 步）
+    pump(500);               // 20261023 ZJH 轮询刷一次门
+    expect(pWiz->step() == 3 && pWiz->calibMarkPositions().isEmpty(), "P2-f1: back on step 3 the train row is gone once trained", QString::number(pWiz->step()));
     expect(pWiz->calibStartEnabled(), "calibrate enabled once the line runs", pWiz->calibStartTip());
     expect(pWiz->pressCalibStart(), "press calibrate");
     expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定完成")); }, 3000), "calibration completion seen", pWiz->messageText());

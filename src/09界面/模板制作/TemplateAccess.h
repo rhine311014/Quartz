@@ -33,6 +33,11 @@ QVariantMap readEntryModel(const vision::Solution& sol, const vision::ToolRegist
 // 20261011 ZJH Q3-T2：一份建模键训练过没有——参考图非空，或只给了模型文件且读得到（Q2c 评审 F9：复用别处训好的模型）。
 // 模板制作页与 A 面模板状态共用这一个判法，两处不会一处说「v2」一处说「未训练」
 bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir);
+// 20261023 ZJH P2-f1 某工位某节点的模板训过没有（装配向导第 3 步标定开始门问的；判法同上，只读方案、一般不碰盘）：
+// 清单里这个节点的几份（多模板、BV 按 nProduct 那个品种的槽；-1 = 按方案里第一个装配工位的当前品种）有一份训过就算，那个品种下没有那份的不算；
+// 清单里没有这个节点（不是要训练的节点 / 工位或节点不在）交回真——不拦，找不到由标定走位自己报
+bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
+                   int nProduct, const QString& strRecipesDir);
 // 20261011 ZJH 条目的查找期键当前值（BV 按品种 = 那一槽的；其余 = 节点的）
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e);
 // 20261011 ZJH 判「找到」的门限：门限键当前值的最大者（形状匹配 = max(minScore, scoreMin)；BV = 那一槽的 acceptScore）

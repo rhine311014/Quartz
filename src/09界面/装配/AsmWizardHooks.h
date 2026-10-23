@@ -79,6 +79,10 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
     // 20261013 ZJH Q9c 评审 B-S2：某个主干节点此刻的参数（运行时的参数镜像）——第 4 步看「拾取求解」的抓取位来源（当前位姿时不用记抓取位）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
+    // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上这个 Mark 节点训过没有（与模板制作页、A 面模板状态同一个判法）。
+    // 没接上 = 不核（同原来的门）；标定走位拍的是标定来源的 Mark，没训过整次标定作废，所以开始前就拦。
+    // nProduct = 这个装配工位的当前品种（BV 按品种的 Mark 按它认，同走位下发的品种；-1 = 不分品种）
+    std::function<bool(const QString& strStation, const QString& strNode, int nProduct)> fnMarkTrained;
 };
 
 }  // namespace quartz::ui

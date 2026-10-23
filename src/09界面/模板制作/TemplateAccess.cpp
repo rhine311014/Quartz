@@ -124,6 +124,20 @@ bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir) {
     return QFile::exists(QDir::isAbsolutePath(strModel) ? strModel : QDir(strRecipesDir).filePath(strModel));   // 20261011 ZJH 相对路径按 recipes 目录解析
 }
 
+bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
+                   int nProduct, const QString& strRecipesDir) {
+    // 20261023 ZJH P2-f1 全方案模板清单；BV 按问的那个品种列（评审 A-1：-1 取的是第一个装配工位的品种，多个装配工位时会认错）
+    const TemplateEntryList lst = templateEntries(sol, registry, nProduct);
+    bool bListed = false;   // 20261023 ZJH 这个节点在清单里
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261023 ZJH 逐条找这个节点的几份
+        if (e.strStation != strStation || e.strNode != strNode) continue;   // 20261023 ZJH 别的节点
+        bListed = true;   // 20261023 ZJH 列着：不再按「不拦」交回
+        if (e.bMissing) continue;   // 20261023 ZJH 当前品种下没有这份：不算训过
+        if (isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) return true;   // 20261023 ZJH 有一份训过
+    }
+    return !bListed;   // 20261023 ZJH 列着却一份没训 = 没训；不在清单里 = 不拦
+}
+
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e) {
     const vision::FlowNode* pNode = entryNodeOf(sol, e);
     if (!pNode) return QVariantMap();

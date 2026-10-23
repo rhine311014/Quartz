@@ -1,6 +1,62 @@
 # 开发记录
 
+## [2026-10-23]
+
+### 16:38 - P2-f1 向导先标定可用
+- **修改文件**: `src/01视觉内核/装配/AsmCalibCore.h/.cpp`, `src/09界面/模板制作/TemplateAccess.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestTemplateStatus.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`
+- **修改类型**: 修复
+- **修改内容**: 修现存缺陷（照向导走第 3 步「全部开始」必失败）：新纯函数 asmCalibUntrainedSources 按标定走位同一套来源规则找没训的 Mark；钩子 fnMarkTrained → isNodeTrained（与模板制作页同一判法、按本装配工位当前品种）；第 3 步就地列「训练」按钮、门上点名；两份评审修正（品种、轮询不重建清单、假钩子断言实参、竖排、注释）；变异 7 处全红；全目标零警告、全量 4371 条两遍全绿；新分支 p2-zero-commission
+- **关联功能**: P2 里程碑 1 · 装配向导
+
+### 15:07 - 开发计划按里程碑重排并估开发量
+- **修改文件**: `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`
+- **修改类型**: 修改
+- **修改内容**: 计划 §1 改成四个里程碑（① 检测从零能跑 7 段、② 对位从零 3 段（A2 挪进来）、③ AI 3 段、④ 窗口压平），每段加新增行与连续开发时长估算；以 Q1–P1 共 50 段的提交实测为尺子（24.2 万行、平均 4.8 k 行 / 段、2–5 h / 段）；合计约 6 万行、约 55 h（日夜连续约 3 天、白天约 7 个工作日），写明风险加量与要用户 / 现场做的事
+- **关联功能**: P2 开发计划
+
+### 14:56 - 模板参数挪右栏实时生效（v13）
+- **修改文件**: `docs/prototypes/从零调试主线/quartz-zero-commission.html`, `docs/prototypes/从零调试主线/index.html`, `docs/prototypes/从零调试主线/README.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-rulings.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`, `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`
+- **修改类型**: 修改
+- **修改内容**: 模板参数页挪到右栏（选中形状匹配 / 产品 Mark / 标定模板时右栏放宽）；建模参数改了马上重训（去掉草稿与「按参数重新训练」），回测只标红不拦，连着调合成一版，值没变不重训，撤销一步回一步；图上画效果：模型边点（绿找到 / 红没找到）、图下沿分数条与角度刻度、版本 / 点数 / 金字塔 / 耗时、比调之前差写分数变化；Mark / 标定模板卡片下沿一行找没找到；8 条引导全绿、375 / 1100 宽无横滚；发布 Artifact 第 13 版；取舍补 D-p，计划 P2-t 改口径
+- **关联功能**: P2 从零调试原型 · 模板
+
+### 14:43 - 原型模板参数可改（v12）
+- **修改文件**: `docs/prototypes/从零调试主线/quartz-zero-commission.html`, `docs/prototypes/从零调试主线/index.html`, `docs/prototypes/从零调试主线/README.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-rulings.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`, `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`
+- **修改类型**: 修改
+- **修改内容**: 结合桌面 DEMO「一键注册」：模板参数页（形状匹配 / 产品 Mark / 标定模板共用），键照真软件形状匹配，每个参数缺省自动、取消勾手填并灰字给自动值与依据；查找期改了就生效，建模期进草稿、按参数重新训练过回测（线上与候选同阈值比）才换、版本可撤回、可放弃改动；画模板框选 / 吸附 / 擦除，模板范围整块 / 外轮廓带；实拍图定自动阈值与角度范围；告警带建议；原来摆设的最低分数 / 角度范围改成真参与定位，Mark / 标定模板找不到时拦试对 / 走位；8 条引导全绿、375 宽无横滚；发布 Artifact 第 12 版；取舍补 D-o，计划加段 P2-t 与 Q9（真软件角度缺省只查 0°～5°）
+- **关联功能**: P2 从零调试原型 · 模板
+
+### 14:24 - 整理 P2 开发计划
+- **修改文件**: `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`（新增）, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 计划排 13 段（P2-f1 → a → b → c → e → d → f2 → g → A1 → A2 → A3 → A4 → h），每段依赖、规模、对应原型引导、用例先行清单与收尾验收；AI 四段落地路线：A1 工具库「AI」类 + 深度 OCR（HALCON 26.05 自带预训练模型）、A2 找顶点加 AI 边缘来源（自带 pretrained_dl_edge_extractor）+ 拍照位置定位方式、A3 样本库、A4 训练通道（姊妹项目 --train 作业目录协议）+ 部署 / 退回 + 本机训练中拦一切启动；新增待拍板 Q0 / Q6 / Q7 / Q8；设计文档补 AI 差距行、顺序与不做项
+- **关联功能**: P2 从零调试主线
+
+### 14:00 - 原型加 AI 功能（v11）
+- **修改文件**: `docs/prototypes/从零调试主线/quartz-zero-commission.html`, `docs/prototypes/从零调试主线/index.html`, `docs/prototypes/从零调试主线/README.md`, `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-rulings.md`
+- **修改类型**: 修改
+- **修改内容**: 工具库加「AI」类：AI 缺陷检测 / AI 分类 / AI 缺陷分割 / OCR 识别（深度 OCR 预训练免训练、传统字体）；样本 → 送去训练（缺省训练机，本机只在停线时，本机训练中拦启动）→ 评估 → 部署到本配方、可退回，模型 / 样本 / 阈值随配方，检测区域图上拖；对位「产品 Mark」每个拍照位置可选定位方式「Mark 模板 / AI 找线（两边求角点）」，目标位找治具靠角；新增引导「AI 检测 + OCR」「AI 找线对位」，8 条引导 Playwright 全绿、真鼠标拖框、撤销 / 重做、375 宽无横滚；发布 Artifact 第 11 版；取舍记录补 D-m / D-n
+- **关联功能**: P2 从零调试原型
+
 ## [2026-10-22]
+
+### 21:15 - 起草 P2 从零调试规格
+- **修改文件**: 新增 `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`、`docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-rulings.md`、
+  `docs/superpowers/research/2026-10-22-p2-survey-inspect.md`、`docs/superpowers/research/2026-10-22-p2-survey-align.md`；修改 `HANDOFF.md`（插入新节）
+- **修改类型**: 新增
+- **修改内容**: P2 规格——总验收口径（窗口 ≤ 2 级、单相机从零到能跑 ≤ 15 次点击、撤销全覆盖、原型 6 条引导在真软件走通）、现状→差距表、
+  分段 P2-f1（修装配向导「③ 标定排在 ④ 训 Mark 之前」现存缺陷）→ a 方案 / 配方两层与新建方案 / 工位 → b 方案级撤销栈 → c 相机就地改与多相机检测（含运行时帧源）→
+  e 生产全线判定与按相机出画面 → d 测量框（先核方案 G 逆基准换算）→ f2 先标定 + 独立标定模板 + 标定方式 → g 目标+对象 / 看哪个 Mark → h 窗口压平；待拍板 Q1–Q5。
+  取舍记录照录用户 10-22 原话 D-a…D-l；两份只读摸底存档（检测 / 通用、装配 / 对位）。
+- **关联功能**: P2 从零调试主线
+
+### 20:56 - 存档从零调试原型
+- **修改文件**: 新增 `docs/prototypes/从零调试主线/{quartz-zero-commission.html,index.html,build.py,README.md}`
+- **修改类型**: 新增
+- **修改内容**: 把 10-22 下午到晚上迭代了 10 版的「从零调试主线」可点原型（Artifact https://claude.ai/artifact/EBXUYkb6jEGZUyMZ8WJ8hV）存进仓库：
+  源文件 `quartz-zero-commission.html`（发布 Artifact 用的那一份）、`build.py`（node --check 查语法 + 包外壳生成可双击打开的 `index.html`）、
+  `README.md`（怎么改、怎么验收、怎么重新发布到原链接、v1–v10 每版对应的用户纠正、哪些是模拟的）。P1（0b977fd）已推送到 `origin/worktree-q16-tools`。
+- **关联功能**: P2「从零调试主线」规格的依据
 
 ### 14:40 - 界面审核与 P1 快修
 - **修改文件**:

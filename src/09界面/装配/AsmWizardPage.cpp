@@ -910,6 +910,13 @@ QWidget* AsmWizardPage::buildStep3() {
     m_pBaseWhy = new ElidedChip(pBaseRow);
     pBase->addWidget(m_pBaseWhy, 1);
     pV->addWidget(pBaseRow);
+    // 20261023 ZJH P2-f1 标定用的 Mark：标定走位拍的是标定来源的 Mark，没训过整次标定作废——在这一步就地给训练入口（不用跳到第 4 步）
+    m_pCalibMarkRow = new QWidget(pPage);                    // 20261023 ZJH 这一行
+    m_pCalibMarkLay = new QVBoxLayout(m_pCalibMarkRow);      // 20261023 ZJH 竖排：说明在上、训练按钮一颗一行（评审 A-4：相机多时横排会撑宽）
+    m_pCalibMarkLay->setContentsMargins(0, 0, 0, 0);         // 20261023 ZJH 与上下几行对齐
+    m_pCalibMarkLay->addWidget(new QLabel(tr("标定要拍的 Mark 还没训练："), m_pCalibMarkRow));   // 20261023 ZJH 说明
+    m_pCalibMarkRow->setVisible(false);   // 20261023 ZJH 全训过（或没接上训没训的问法）不露
+    pV->addWidget(m_pCalibMarkRow);       // 20261023 ZJH 摆在「全部开始」上面
     auto* pRunRow = new QWidget(pPage);
     auto* pRun = new QHBoxLayout(pRunRow);
     pRun->setContentsMargins(0, 0, 0, 0);
@@ -1749,6 +1756,7 @@ void AsmWizardPage::syncStep2() {
 }
 
 void AsmWizardPage::syncStep3() {
+    m_bUntrainedDirty = true;   // 20261023 ZJH P2-f1 进第 3 步：标定来源的 Mark 重问一次（可能刚从模板制作页训完回来）
     // 20261011 ZJH 标定表：每个「相机 / 用途」一行 + 旋转中心 + 手眼标定（灰）。Q2e 评审 B-I5：按方案里那份（标定标的是方案里的位置）
     const QVector<AsmWizardCalibKey> vecHave =
         (m_model.created() && m_hooks.fnCalibKeys) ? m_hooks.fnCalibKeys(m_model.createdName()) : QVector<AsmWizardCalibKey>();
@@ -1943,7 +1951,7 @@ void AsmWizardPage::syncStep4() {
             b->deleteLater();
         }
         for (const assembly::AsmPosition& p : defShown.vecPositions) {
-            const QString strSt = p.strStation.isEmpty() ? assembly::positionStationName(stationName(), p.strName) : p.strStation;   // 20261011 ZJH 位置工位
+            const QString strSt = positionStationOf(p);   // 20261011 ZJH 位置工位（20261023 ZJH P2-f1 拼法收进 positionStationOf，与第 3 步同一处）
             auto* b = new QPushButton(tr("去训练「%1」的 Mark（%2）").arg(p.strName, strSt), m_pTrainBox);
             b->setProperty("position", p.strName);
             const QString strNode = p.strMarkNode;
@@ -2076,6 +2084,19 @@ void AsmWizardPage::refreshCalibGate() {
         assembly::asmCalibTargets(defNow, nullptr, &strNoSource);
         strWhy = strNoSource.isEmpty() ? tr("没有能标的相机") : strNoSource;
     }
+    // 20261023 ZJH P2-f1 标定来源的 Mark 训过没有（设计 P2 §3 P2-f1）：标定走位拍的就是它，没训过拍不到、整次标定作废——
+    // 没训的列成「训练」按钮（就地，不用跳第 4 步），门上点名；没建工位时位置工位还不存在，不问
+    if (m_bUntrainedDirty) {   // 20261023 ZJH 评审 A-2：只在进第 3 步、页面露面、点「全部开始」时重算（问一次要重列全方案模板清单，轮询每 200 ms 不重算）
+        m_vecUntrainedCache = m_model.created() ? untrainedCalibSources(defNow) : QVector<assembly::AsmPosition>();   // 20261023 ZJH 没训的来源
+        m_bUntrainedDirty = false;   // 20261023 ZJH 算过了
+    }
+    const QVector<assembly::AsmPosition>& vecUntrained = m_vecUntrainedCache;   // 20261023 ZJH 这一回用的
+    syncCalibMarkRow(vecUntrained);   // 20261023 ZJH 「训练」按钮一行跟上（没变不重摆）
+    if (strWhy.isEmpty() && !vecUntrained.isEmpty()) {   // 20261023 ZJH 产线能发、也有能标的相机，只差 Mark：门上点名（产线不能发时先说那一条）
+        QStringList lstNames;   // 20261023 ZJH 没训的位置名
+        for (const assembly::AsmPosition& p : vecUntrained) lstNames << p.strName;   // 20261023 ZJH 逐个收名字
+        strWhy = tr("「%1」的 Mark 还没训练：标定走位要拍它，先点上面的「训练」").arg(lstNames.join(tr("、")));   // 20261023 ZJH 原因写全部没训的
+    }
     if (m_eBusy == Busy::Calib) strWhy = tr("标定进行中…");
     else if (m_eBusy == Busy::Tune) strWhy = tr("一键调优在跑：跑完再标定");   // 20261012 ZJH Q5 评审 B-8
     m_pCalibStart->setEnabled(strWhy.isEmpty());
@@ -2083,6 +2104,44 @@ void AsmWizardPage::refreshCalibGate() {
     const QString strAll = tr("一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）");
     m_pCalibStart->setToolTip(strWhy.isEmpty() ? strAll : strWhy);
     setChip(m_pCalibWhy, strWhy.isEmpty() ? strAll : strWhy, strWhy.isEmpty() ? 0 : 2);
+}
+
+QString AsmWizardPage::positionStationOf(const assembly::AsmPosition& p) const {
+    // 20261023 ZJH P2-f1 位置工位名：表里写了用它，没写按装配工位名拼（第 3 步「训练」、第 4 步「去训练 Mark」、开始门三处同一个拼法）
+    return p.strStation.isEmpty() ? assembly::positionStationName(stationName(), p.strName) : p.strStation;
+}
+
+QVector<assembly::AsmPosition> AsmWizardPage::untrainedCalibSources(const assembly::AssemblyDef& def) const {
+    if (!m_hooks.fnMarkTrained) return {};   // 20261023 ZJH P2-f1 没接上训没训的问法：不核（同原来的门），交回空
+    // 20261023 ZJH 按标定同一套来源规则逐个问组合根；交回没训的来源位置
+    return assembly::asmCalibUntrainedSources(def, [this, &def](const assembly::AsmPosition& p) {
+        // 20261023 ZJH 位置工位 + Mark 节点、按这个装配工位的当前品种（评审 A-1：走位下发的就是它）训过没有
+        return m_hooks.fnMarkTrained(positionStationOf(p), p.strMarkNode, def.nProduct);
+    });
+}
+
+void AsmWizardPage::syncCalibMarkRow(const QVector<assembly::AsmPosition>& vecUntrained) {
+    QStringList lstKeys;   // 20261023 ZJH P2-f1 这一回该列的「位置名|位置工位」
+    for (const assembly::AsmPosition& p : vecUntrained) lstKeys << p.strName + QLatin1Char('|') + p.strStation;   // 20261023 ZJH 逐个拼键
+    m_pCalibMarkRow->setVisible(!vecUntrained.isEmpty());   // 20261023 ZJH 全训过就藏起来
+    if (lstKeys == m_lstCalibMarkKeys) return;              // 20261023 ZJH 没变不重摆（轮询每一跳都来）
+    m_lstCalibMarkKeys = lstKeys;                           // 20261023 ZJH 记下这一回摆的是哪些
+    // 20261023 ZJH 旧按钮拿掉（同第 4 步：先藏、deleteLater，不在它们自己的信号里删）；那行标签是 QLabel，不在 QPushButton 里
+    for (QPushButton* b : m_pCalibMarkRow->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+        m_pCalibMarkLay->removeWidget(b);   // 20261023 ZJH 先从布局里摘
+        b->hide();                          // 20261023 ZJH 等删的这一拍不露、用例也跳过它
+        b->deleteLater();                   // 20261023 ZJH 回到事件循环再删
+    }
+    for (const assembly::AsmPosition& p : vecUntrained) {   // 20261023 ZJH 每个没训的来源一颗
+        const QString strSt = positionStationOf(p);          // 20261023 ZJH 位置工位
+        auto* b = new QPushButton(tr("训练「%1」的 Mark").arg(p.strName), m_pCalibMarkRow);   // 20261023 ZJH 按钮挂在这一行上
+        b->setProperty("position", p.strName);   // 20261023 ZJH 界面用例按位置名找
+        b->setToolTip(tr("到模板制作页框住「%1」（%2）的 Mark 训练；训好回来「全部开始」就放开").arg(p.strName, strSt));   // 20261023 ZJH 说点了去哪、回来会怎样
+        const QString strNode = p.strMarkNode;   // 20261023 ZJH Mark 节点
+        // 20261023 ZJH 点了：与第 4 步「去训练 Mark」同一个信号，运行画面跳模板制作页选中这一条
+        connect(b, &QPushButton::clicked, this, [this, strSt, strNode] { emit templateRequested(strSt, strNode); });
+        m_pCalibMarkLay->addWidget(b, 0, Qt::AlignLeft);   // 20261023 ZJH 一颗一行、靠左
+    }
 }
 
 void AsmWizardPage::refreshTrialGate() {
@@ -2161,6 +2220,7 @@ void AsmWizardPage::onCalibStart() {
             return;
         }
     }
+    m_bUntrainedDirty = true;   // 20261023 ZJH P2-f1 按下时 Mark 也重问一次（别的入口刚训过 / 刚改过表）
     refreshCalibGate();   // 20261013 ZJH 整份重装之后产线可能还没起来：重判一次门
     if (!m_pCalibStart->isEnabled()) return;   // 20261011 ZJH 门没开（原因已在旁边）
     QString strErr;
@@ -2534,6 +2594,7 @@ void AsmWizardPage::showMessage(const QString& strText, int nLevel) {
 
 void AsmWizardPage::showEvent(QShowEvent* pEvent) {
     QWidget::showEvent(pEvent);
+    m_bUntrainedDirty = true;   // 20261023 ZJH P2-f1 露面：标定来源的 Mark 重问一次
     m_pPoll->start();   // 20261011 ZJH 上屏：轮询
 }
 
@@ -2861,6 +2922,24 @@ QString AsmWizardPage::autoTuneTip() const { return m_pAutoTune->toolTip(); }
 bool AsmWizardPage::trialEnabled() const { return m_pTrial->isEnabled(); }
 QString AsmWizardPage::trialTip() const { return m_pTrialWhy->chipText(); }
 bool AsmWizardPage::finishEnabled() const { return m_pFinish->isEnabled(); }
+
+QStringList AsmWizardPage::calibMarkPositions() const {
+    QStringList lst;   // 20261023 ZJH P2-f1 结果
+    if (m_pCalibMarkRow->isHidden()) return lst;   // 20261023 ZJH 行藏着 = 一个都没列，交回空
+    for (QPushButton* b : m_pCalibMarkRow->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {   // 20261023 ZJH 这一行的按钮
+        if (!b->isHidden()) lst << b->property("position").toString();   // 20261023 ZJH 跳过等着删的旧按钮
+    }
+    return lst;   // 20261023 ZJH 交回位置名
+}
+
+bool AsmWizardPage::pressCalibMark(const QString& strPosition) {
+    for (QPushButton* b : m_pCalibMarkRow->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {   // 20261023 ZJH P2-f1 找这个位置的那颗
+        if (b->isHidden() || b->property("position").toString() != strPosition) continue;   // 20261023 ZJH 跳过等着删的旧按钮与别的位置
+        b->click();    // 20261023 ZJH 与点按钮同一条路
+        return true;   // 20261023 ZJH 按到了
+    }
+    return false;   // 20261023 ZJH 没有这个位置的按钮
+}
 
 bool AsmWizardPage::pressTrainMark(const QString& strPosition) {
     for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {

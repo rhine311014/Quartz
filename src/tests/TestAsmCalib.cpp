@@ -1645,3 +1645,49 @@ TEST_CASE("Q11a-T2 a stopped calibration walk speaks by the drive's capability: 
         CHECK(pWalk->strErr.contains(QStringLiteral("fake: stopped while moving")) == !bHalts);   // 20261014 ZJH 停不住才带运动输出的原话
     }
 }
+
+// 20261023 ZJH P2-f1 标定开始门的 Mark 一关：按标定同一套来源规则问「训没训」，交回没训的来源位置（表驱动）
+TEST_CASE("P2-f1 calib start gate: untrained calibration source Marks are listed per camera by the walk's own source rules") {
+    // 20261023 ZJH 一张两台固定相机、四个位置的表：C1 管目标·点1 / 对象·点1，C2 管目标·点2 / 对象·点2
+    AssemblyDef def;
+    def.vecPositions << posOf(QStringLiteral("目标·点1"), QStringLiteral("C1"), AsmRole::Target, 1)
+                     << posOf(QStringLiteral("对象·点1"), QStringLiteral("C1"), AsmRole::Object, 1)
+                     << posOf(QStringLiteral("目标·点2"), QStringLiteral("C2"), AsmRole::Target, 2)
+                     << posOf(QStringLiteral("对象·点2"), QStringLiteral("C2"), AsmRole::Object, 2);
+    // 20261023 ZJH 「训过的位置」集合 → 问训没训的函数（名字在集合里 = 训过）
+    auto trainedSet = [](QStringList lst) { return [lst](const AsmPosition& p) { return lst.contains(p.strName); }; };
+    // 20261023 ZJH 结果只比位置名（顺序也比：相机按表里第一次出现的顺序）
+    auto names = [](const QVector<AsmPosition>& v) { QStringList lst; for (const AsmPosition& p : v) lst << p.strName; return lst; };
+
+    SUBCASE("nothing trained: both fixed cameras' object positions (the walk shoots those), in table order") {
+        CHECK(names(asmCalibUntrainedSources(def, trainedSet({}))) == QStringList{QStringLiteral("对象·点1"), QStringLiteral("对象·点2")});
+    }
+    SUBCASE("only targets trained: still blocked -- targets are not what a fixed camera calibrates with") {
+        CHECK(names(asmCalibUntrainedSources(def, trainedSet({QStringLiteral("目标·点1"), QStringLiteral("目标·点2")})))
+              == QStringList{QStringLiteral("对象·点1"), QStringLiteral("对象·点2")});
+    }
+    SUBCASE("object Marks trained: gate open") {
+        CHECK(asmCalibUntrainedSources(def, trainedSet({QStringLiteral("对象·点1"), QStringLiteral("对象·点2")})).isEmpty());
+    }
+    SUBCASE("a calibration point outranks the object: its own Mark is what must be trained") {
+        def.vecPositions << posOf(QStringLiteral("标定·C1"), QStringLiteral("C1"), AsmRole::Calib, 9);
+        CHECK(names(asmCalibUntrainedSources(def, trainedSet({QStringLiteral("对象·点1"), QStringLiteral("对象·点2")}))) == QStringList{QStringLiteral("标定·C1")});
+    }
+    SUBCASE("camera with no source (targets only) is not listed here -- asmCalibTargets reports it") {
+        AssemblyDef d2;
+        d2.vecPositions << posOf(QStringLiteral("目标·点1"), QStringLiteral("C1"), AsmRole::Target, 1);
+        CHECK(asmCalibUntrainedSources(d2, trainedSet({})).isEmpty());
+    }
+    SUBCASE("follow-XY camera: world-fixed target is the source and the object is the D source -- both must be trained") {
+        AssemblyDef d3;
+        d3.vecPositions << posOf(QStringLiteral("目标·点1"), QStringLiteral("C1"), AsmRole::Target, 1)
+                        << posOf(QStringLiteral("对象·点1"), QStringLiteral("C1"), AsmRole::Object, 1);
+        for (AsmPosition& p : d3.vecPositions) p.eMount = AsmMount::Follow;
+        CHECK(names(asmCalibUntrainedSources(d3, trainedSet({}))) == QStringList{QStringLiteral("目标·点1"), QStringLiteral("对象·点1")});
+        CHECK(names(asmCalibUntrainedSources(d3, trainedSet({QStringLiteral("目标·点1")}))) == QStringList{QStringLiteral("对象·点1")});
+        CHECK(asmCalibUntrainedSources(d3, trainedSet({QStringLiteral("目标·点1"), QStringLiteral("对象·点1")})).isEmpty());
+    }
+    SUBCASE("no question asked (hook not wired): nothing listed") {
+        CHECK(asmCalibUntrainedSources(def, std::function<bool(const AsmPosition&)>()).isEmpty());
+    }
+}

@@ -91,6 +91,8 @@ public:
     QString trialTip() const;
     bool finishEnabled() const;                            // 「完成，出现在工作台」
     bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
+    QStringList calibMarkPositions() const;                // 20261023 ZJH P2-f1 第 3 步「训练标定要拍的 Mark」按钮对应的位置名（行露着时）
+    bool pressCalibMark(const QString& strPosition);       // 20261023 ZJH P2-f1 按第 3 步某个位置的「训练」
     bool pressDelete();                                    // 按「删除这个工位」（第一下待确认、3 秒内再按才删）
     bool deleteArmed() const;                              // 「删除」正待确认
     bool pressLeave();                                     // 按「回工作台」
@@ -228,6 +230,10 @@ private:
     void showMessage(const QString& strText, int nLevel);   // 提示行（按级别上色）+ 发信号
     void editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn);   // 改一行（单元格回调用：只改模型、不重摆）
     void refreshCalibGate();                 // 「全部开始」的可用与原因
+    // 20261023 ZJH P2-f1 标定来源里 Mark 还没训的位置（按标定同一套来源规则；fnMarkTrained 没接上 = 空，不核）
+    QVector<assembly::AsmPosition> untrainedCalibSources(const assembly::AssemblyDef& def) const;
+    void syncCalibMarkRow(const QVector<assembly::AsmPosition>& vecUntrained);   // 20261023 ZJH P2-f1 第 3 步「标定用的 Mark」一行（没训的才列，列表没变不重摆）
+    QString positionStationOf(const assembly::AsmPosition& p) const;   // 20261023 ZJH P2-f1 位置工位名（没写按装配工位名拼；三处共用）
     void refreshTrialGate();                 // 「试跑」「完成」的可用与原因
     void startTrialRun();                    // 20261011 ZJH Q2e 评审 B-S1：开始一次试跑（从「拍目标」起）
     void firePhase();                        // 20261011 ZJH 发这一次试跑当前这一发（拍目标 / 拍对象 / 计算）
@@ -331,6 +337,11 @@ private:
     QTableWidget* m_pCalib = nullptr;        // 标定表
     QPushButton* m_pCalibStart = nullptr;    // 全部开始
     ElidedChip* m_pCalibWhy = nullptr;       // 它的原因 / 进度
+    QWidget* m_pCalibMarkRow = nullptr;      // 20261023 ZJH P2-f1「标定用的 Mark」一行（全训过时藏起来）
+    QVBoxLayout* m_pCalibMarkLay = nullptr;  // 20261023 ZJH P2-f1 它的布局（竖排：相机多时不撑宽，同第 4 步；训练按钮挂在这里）
+    QVector<assembly::AsmPosition> m_vecUntrainedCache;   // 20261023 ZJH P2-f1 评审 A-2：没训的标定来源（问一次要重列全方案模板清单，轮询不重算）
+    bool m_bUntrainedDirty = true;           // 20261023 ZJH P2-f1 要重算：进第 3 步、页面露面、点「全部开始」时置上
+    QStringList m_lstCalibMarkKeys;          // 20261023 ZJH P2-f1 按钮对应的「位置名|位置工位」（重摆时比对，没变不重摆）
     QPushButton* m_pNext3 = nullptr;         // 下一步：一键调优与试跑
     // 20261012 ZJH Q9b-T3 标定基准位编辑区（设计 §1.2）：选相机 → 勾「单独基准位」→ 三个数手填或「读当前」
     QComboBox* m_pBaseCam = nullptr;              // 相机（能标的相机；数据 = 标定用的位置名）

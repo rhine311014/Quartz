@@ -270,6 +270,28 @@ int asmCalibSourceIndex(const AssemblyDef& def, const QString& strCamera) { retu
 
 int asmCalibSourceDIndex(const AssemblyDef& def, const QString& strCamera) { return calibSourceDIndex(def, strCamera); }   // 20261014 ZJH Q10b-T6 对外
 
+QVector<AsmPosition> asmCalibUntrainedSources(const AssemblyDef& def, const std::function<bool(const AsmPosition&)>& fnTrained) {
+    QVector<AsmPosition> vec;      // 20261023 ZJH P2-f1 结果：没训过的来源位置
+    if (!fnTrained) return vec;    // 20261023 ZJH 没接上「训没训」的问法：不核（同原来的门），交回空
+    QStringList lstCams;           // 20261023 ZJH 相机（按在表里第一次出现的顺序，同 asmCalibTargets）
+    for (const AsmPosition& p : def.vecPositions) {                  // 20261023 ZJH 扫一遍位置表收相机
+        if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;  // 20261023 ZJH 第一次见到这台相机才记
+    }
+    // 20261023 ZJH 问一个来源：没有（-1）跳过；没训过就记下。同一台相机的标定来源与 D± 来源用途不同（标定点 / 目标 / 料 vs 对象），不会是同一个位置
+    auto ask = [&](int nIdx) {
+        if (nIdx < 0) return;                                                    // 20261023 ZJH 没有这个来源
+        if (!fnTrained(def.vecPositions.at(nIdx))) vec << def.vecPositions.at(nIdx);   // 20261023 ZJH 问组合根；没训过就列上
+    };
+    for (const QString& strCam : lstCams) {               // 20261023 ZJH 逐台相机
+        const int nSrc = calibSourceIndex(def, strCam);   // 20261023 ZJH 标定走位拍的那个位置（固定 标定点 > 对象；随动 标定点 > 目标 > 料）
+        if (nSrc < 0) continue;                           // 20261023 ZJH 标不了的相机：asmCalibTargets 另报，这里不重复
+        ask(nSrc);                                        // 20261023 ZJH 标定来源
+        // 20261023 ZJH 随 XY：D± 另拍随平台走的 Mark（点号最小的对象位置），也得训过
+        if (asmCameraMount(def, strCam) == AsmMount::Follow) ask(calibSourceDIndex(def, strCam));
+    }
+    return vec;   // 20261023 ZJH 交回（空 = 都训过）
+}
+
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     // 20261012 ZJH 目标 / 对象：原样；20261013 ZJH Q9c-T2 料与标定点同一规则（料在世界里固定，换算式与目标同一个，裁定 Q9c-R19）
     if (pos.eRole != AsmRole::Calib && pos.eRole != AsmRole::Part) return pos.eRole;

@@ -20628,8 +20628,20 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
+            <source>「%1」的 Mark 还没训练：标定走位要拍它，先点上面的「训练」</source>
+            <translation>The Mark of "%1" is not trained yet: the calibration walk shoots it. Press "Train" above first</translation>
+        </message>
+        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
+        </message>
+        <message>
+            <source>训练「%1」的 Mark</source>
+            <translation>Train the Mark of "%1"</translation>
+        </message>
+        <message>
+            <source>到模板制作页框住「%1」（%2）的 Mark 训练；训好回来「全部开始」就放开</source>
+            <translation>Open the template page, box the Mark of "%1" (%2) and train it; once it is trained, "Start all" is enabled</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -20878,6 +20890,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>读运动输出此刻的位姿当这台相机的基准位（装配工位要在跑；动作进行中读不了）</source>
             <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
+        </message>
+        <message>
+            <source>标定要拍的 Mark 还没训练：</source>
+            <translation>Marks the calibration shoots that are not trained yet:</translation>
         </message>
         <message>
             <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
