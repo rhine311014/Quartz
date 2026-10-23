@@ -116,6 +116,7 @@ public:
     // 20260927 ZJH ① 点底栏「存图」格时开存储设置（组合根注入；它自己过权限门）
     void setOpenStorageFn(std::function<void()> fn) { m_fnOpenStorage = std::move(fn); }
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
     // Solution::defaultPath() 并顺带把这个文件建出来。窗口自己无从得知来源（Solution 不记录加载路径），
     // 只能由构造方给——否则 --solution 打开的方案，改动会写进 default.json，两个文件同时被毁
@@ -129,6 +130,9 @@ public:
     // RecipeManager 要先拿到装配器的三个回调才可用，而装配器在 main.cpp 里建得比窗口晚。
     // 传指针不传引用：没有方案库时（headless/测试）允许不注入，此时下拉不显示、换型入口整个不存在
     void setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir);
+    // 20261024 ZJH P2-a2：开「新建方案」框（第 2 级）——过权限闸（管理配方）与产线闸（同换型），建成后重扫方案库、切到新方案的第一个配方。
+    // 顶栏「新建方案…」与组合根「开机没有方案」两处调；没接方案库时什么都不做。交回是否建成并切过去
+    bool showNewSolutionDialog();
     // 20260922 ZJH **窗口收敛第②步：把流程编辑器的部件接管过来**（D1：三窗口收敛为一主窗口）。
     // main.cpp 在两者都建好之后调一次。本窗口从此在调机态摆这些部件，
     // FlowEditController 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
@@ -727,6 +731,7 @@ private:
     QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清
     QHash<QString, ExposeBinding>  m_mapExposeBinding;         // 20261019 ZJH Q14c：开放项名（折叠大小写）→ 连到的项；摆面板时清（回生产态、换型、换文档都经过它；开放项只在调机态改）、流程整段替换时清
     bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
+    bool                           m_bNewSolutionOpen = false;   // 20261024 ZJH P2-a2 评审次要：「新建方案」框开着（开机那一拍与顶栏点击撞上时不叠第二层）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
     VerdictBlock*                  m_pVerdictChip = nullptr;   // 20261021 ZJH Q17-P3：编辑器顶栏右侧的判定小块（m_pVerdict 的镜像；没接编辑器 = 空）
@@ -749,6 +754,7 @@ private:
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
     // 的局部变量 nBefore 一并删除——五区布局定稿后没有任何控件展示这个总数，是从旧版状态栏基串搬过来时的
     // 遗留死状态，见 onFlushed 里的详细注释
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 20260904 ZJH 关窗自动存的目标文件（终审 C1）：空串表示内建缺省方案，存回 Solution::defaultPath()
     QString                        m_strSolutionPath;
     // 20261015 ZJH Q13a-T3：产线运行时（setLineRuntime 注入；借用，组合根里它声明在窗口之后、先死——QPointer 兜底）。

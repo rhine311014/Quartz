@@ -89,6 +89,13 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRecipeManage->setVisible(false);   // 同下拉：没有方案库时不占地方，由 setRecipes + setEditEntriesVisible 决定
     connect(m_pBtnRecipeManage, &QPushButton::clicked, this, &TopBar::recipeManageClicked);
     pLayout->addWidget(m_pBtnRecipeManage, 0, Qt::AlignVCenter);
+    // 20261024 ZJH P2-a2：「新建方案…」——方案库空时占下拉与「配方…」的位置（那两个此时都藏着，顶栏不变宽）。
+    // 开机没有方案时会自己弹「新建方案」框；点了「取消」靠它再开，不然这台机器上就没有路建方案
+    m_pBtnNewSolution = new QPushButton(tr("新建方案…"), this);
+    m_pBtnNewSolution->setToolTip(tr("这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方"));
+    m_pBtnNewSolution->setVisible(false);   // 20261024 ZJH RunWindow 接上方案库、且库是空的才露（syncRecipeManageVisible）
+    connect(m_pBtnNewSolution, &QPushButton::clicked, this, &TopBar::newSolutionClicked);   // 20261024 ZJH 只报「点了」，闸与开框在 RunWindow
+    pLayout->addWidget(m_pBtnNewSolution, 0, Qt::AlignVCenter);
 
     m_pStationChip = new ElidedChip(this);
     m_pStationChip->setObjectName(QStringLiteral("chip"));
@@ -669,6 +676,13 @@ void TopBar::syncRecipeManageVisible() {
     // 实测后果：整个配方管理功能压根点不开。
     // 改成用两个**自己记的**布尔量取与，与部件的显示状态无关，也不依赖两个 setter 谁先谁后
     if (m_pBtnRecipeManage) m_pBtnRecipeManage->setVisible(m_bEditEntriesVisible && m_bHasRecipes);
+    // 20261024 ZJH P2-a2：「新建方案…」= 有入口且方案库空（两态都露：没有方案时生产态也无事可做，闸在 RunWindow 的权限）
+    if (m_pBtnNewSolution) m_pBtnNewSolution->setVisible(m_bNewSolutionAvailable && !m_bHasRecipes);
+}
+
+void TopBar::setNewSolutionAvailable(bool bAvailable) {
+    m_bNewSolutionAvailable = bAvailable;   // 20261024 ZJH 记下（与方案库空不空取与）
+    syncRecipeManageVisible();              // 20261024 ZJH 补齐结论
 }
 
 void TopBar::refreshAppModeStyle() {

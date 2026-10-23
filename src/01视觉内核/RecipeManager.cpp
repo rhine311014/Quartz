@@ -255,7 +255,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
     if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = tr("还不知道方案目录在哪（没扫过）"); return false; }
     // 20261015 ZJH Q13b 评审 A-C2：开机配方装不上时退回的临时空方案不另存（它不是哪一份配方；写进流程文件会把「临时」标记带进去）
-    if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存"); return false; }
+    // 20261024 ZJH P2-a2 评审 A-2：开机一份方案都没有时也是这块临时空方案，说法两种情形都对
+    if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是临时空方案（开机配方没装上，或还没有打开方案）：先换到一份配方或新建方案再另存"); return false; }
 
     // 20260922 ZJH 配方名 → 能当文件名 / 目录名用的安全串（20261024 ZJH P2-a2：改用 RecipeDoc 的 safeRecipeFileStem，新建方案同一口径）
     const QString strStem = safeRecipeFileStem(strName);

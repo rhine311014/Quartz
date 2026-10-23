@@ -31,7 +31,7 @@
 
 using namespace quartz;
 using namespace quartz::vision;
-using namespace quartz::app;
+using namespace quartz::ui;
 
 namespace {
 
@@ -144,6 +144,21 @@ TEST_CASE("P2-a2 newAlignPositions: target / object alternate, two positions per
     CHECK(vecPos6[4].strName == QStringLiteral("目标3"));
     CHECK(vecPos6[5].nPoint == 3);
     CHECK(vecPos6[5].strCamera == QStringLiteral("C1"));   // 20261023 ZJH 一台相机管全部点
+}
+
+TEST_CASE("P2-a2 dialog defaults: nextFreeName skips taken names; alignment cameras take free catalog cameras first, then new names that clash with nothing") {
+    CHECK(nextFreeName(QStringLiteral("工位"), {}) == QStringLiteral("工位1"));
+    CHECK(nextFreeName(QStringLiteral("工位"), {QStringLiteral("工位1"), QStringLiteral("工位3")}) == QStringLiteral("工位2"));
+    CHECK(nextFreeName(QStringLiteral("Recipe"), {QStringLiteral("recipe1")}) == QStringLiteral("Recipe2"));   // 20261024 ZJH 不分大小写（Windows 文件名不分）
+    const QStringList lstKnown = {QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3")};   // 20261024 ZJH 相机目录
+    CHECK(autoAlignCameras(2, lstKnown, {QStringLiteral("C1")}, QStringLiteral("相机")) == QStringList{QStringLiteral("C2"), QStringLiteral("C3")});   // 20261024 ZJH C1 被检测行占了
+    // 20261024 ZJH 目录不够：起新名字，避开目录里的与别的行占的
+    CHECK(autoAlignCameras(3, lstKnown, {QStringLiteral("C1"), QStringLiteral("相机1")}, QStringLiteral("相机"))
+          == QStringList{QStringLiteral("C2"), QStringLiteral("C3"), QStringLiteral("相机2")});
+    CHECK(autoAlignCameras(2, {}, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")});   // 20261024 ZJH 空目录（开机没方案）
+    CHECK(autoAlignCameras(0, lstKnown, {}, QStringLiteral("相机")).isEmpty());
+    // 20261024 ZJH 目录里恰好有「相机1」：先分给点 1，新名字不能再起成「相机1」
+    CHECK(autoAlignCameras(2, {QStringLiteral("相机1")}, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")});
 }
 
 TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras copied from the catalog, unknown ones simulated, unused not copied; clean solution") {

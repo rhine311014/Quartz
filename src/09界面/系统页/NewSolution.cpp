@@ -13,7 +13,7 @@
 #include <QJsonObject>          // 模拟相机那一条
 #include <QRegularExpression>   // 设备名（CON、NUL、COM1……）
 
-namespace quartz::app {
+namespace quartz::ui {
 
 namespace {
 
@@ -176,8 +176,32 @@ bool writeNewSolutionWith(const vision::Solution& sol, const QString& strRecipeD
     }
     // 20261024 ZJH 评审 A-2：两份都落了盘才记一条（试搭时暂停了审计）
     foundation::Audit::record(QStringLiteral("新建方案/%1").arg(strFlowName), QStringLiteral("无"), newSolutionAuditText(sol, strRecipeName));   // i18n: skip（审计照旧中文）
-    if (pRecipePath) *pRecipePath = strRecipePath;   // 20261023 ZJH 交回配方文件路径（组合根 rescan + openPath）
+    if (pRecipePath) *pRecipePath = strRecipePath;   // 20261023 ZJH 交回配方文件路径（运行窗口 rescan + openPath）
     return true;                                     // 20261023 ZJH 成功
 }
 
-}  // namespace quartz::app
+QString nextFreeName(const QString& strPrefix, const QStringList& lstTaken) {
+    for (int n = 1;; ++n) {   // 20261024 ZJH 从 1 起往上找（lstTaken 有限，总能找到）
+        const QString strName = strPrefix + QString::number(n);   // 20261024 ZJH 候选
+        // 20261024 ZJH 评审次要：不分大小写（Windows 文件名不分：已有 recipe1.recipe.json 时英文界面的「Recipe1」会撞）
+        if (!lstTaken.contains(strName, Qt::CaseInsensitive)) return strName;   // 20261024 ZJH 没被占：就它
+    }
+}
+
+QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix) {
+    QStringList lstOut;                 // 20261024 ZJH 每个点一台
+    QStringList lstUsed = lstTaken;     // 20261024 ZJH 已占的（别的行 + 本行已起的新名字；目录里的名字下面一律避开，不用记）
+    for (const QString& strCam : lstKnown) {   // 20261024 ZJH 先挑目录里空着的（按目录顺序）
+        if (lstOut.size() >= nPoints) break;   // 20261024 ZJH 够了
+        if (lstTaken.contains(strCam)) continue;   // 20261024 ZJH 被别的行占：跳过
+        lstOut << strCam;                          // 20261024 ZJH 分给下一个点
+    }
+    while (lstOut.size() < nPoints) {   // 20261024 ZJH 不够：起新名字（落成模拟相机）
+        const QString strNew = nextFreeName(strPrefix, lstUsed + lstKnown);   // 20261024 ZJH 避开目录与已占
+        lstOut << strNew;                                                     // 20261024 ZJH 分给下一个点
+        lstUsed << strNew;                                                    // 20261024 ZJH 记占用
+    }
+    return lstOut;   // 20261024 ZJH 交回（nPoints ≤ 0 时为空）
+}
+
+}  // namespace quartz::ui

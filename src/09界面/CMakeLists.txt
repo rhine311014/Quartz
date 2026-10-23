@@ -428,6 +428,12 @@ add_library(quartz_ui STATIC
     系统页/FirstRunGuide.cpp
     系统页/LogViewerDialog.h
     系统页/LogViewerDialog.cpp
+    # 20261023 ZJH P2-a2 新建方案：工位表 → 内存方案 → 两级文件（flows + 第一个配方），20261024 ZJH 从 10应用 挪来与「新建方案」框同处（框要调它）
+    系统页/NewSolution.h
+    系统页/NewSolution.cpp
+    # 20261024 ZJH P2-a2 「新建方案」框（第 2 级，含 Q_OBJECT）：方案名、第一个配方名、工位表
+    系统页/NewSolutionDialog.h
+    系统页/NewSolutionDialog.cpp
     运行画面/AboutInfo.h
     运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。

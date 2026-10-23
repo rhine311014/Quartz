@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 04:36 - P2-a2 新建方案框与入口
+- **修改文件**: `src/09界面/系统页/NewSolutionDialog.h/.cpp`（新增）, `src/09界面/系统页/NewSolution.h/.cpp`（从 `src/10应用/` 挪来）, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/10应用/main.cpp`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestUiDesignerUi.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 新增
+- **修改内容**: 「新建方案」框（第 2 级）：方案名 / 第一个配方名（缺省避开已有的、不分大小写）、工位表加减行（检测选一台相机、对位填 2–16 的偶数个拍照位置、相机按点自动分空闲的）、拒了写红字不关框、回车不等于新建；落盘交给运行窗口（再核权限与产线闸）。运行窗口 `showNewSolutionDialog`：权限「增删配方」、产线闸、先建配方目录、建成先进方案库再切过去、没切过去弹框说清、取消 / 被拒底栏指路、不叠两层；顶栏「新建方案…」只在没打开方案且方案库空时露。开机一份候选都没有时不再装示例线：临时空方案 + 库空先弹框、没建成不弹引导。临时空方案的两句报错改成两种情形都对。新建方案模块挪到 09界面。取舍 P2a-8（拍照位置只收偶数，与原型不同）。评审（Sonnet）严重 1 / 重要 5 / 次要若干全修；变异 41 处 40 红（存活 1 处是删行的防御性判断，写进取舍；补用例时查出加行不滚的真缺陷已修）；全量 4388 条两遍全绿
+- **关联功能**: P2 里程碑 1 · 从零入口
+
 ### 01:21 - P2-a2 新建方案内核
 - **修改文件**: `src/10应用/NewSolution.h/.cpp`（新增）, `src/10应用/CMakeLists.txt`, `src/00工程底座/Audit.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/tests/TestNewSolution.cpp`（新增）, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

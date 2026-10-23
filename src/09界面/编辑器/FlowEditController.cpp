@@ -3409,6 +3409,7 @@ void FlowEditController::onSaveClicked() {
         if (pFocus) pFocus->setFocus();
     }
     // 20260907 ZJH 存回**这份方案实际读进来的那个文件**，规则与 RunWindow::closeEvent 完全一致（终审 C1）：
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案，目标是 Solution::defaultPath()。无条件写而不像关窗那样只在脏时写——用户手点
     // 「保存」就是明确要求落盘一次，不该因为"我觉得没改过"而静默什么都不做
     // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
@@ -3622,6 +3623,7 @@ bool FlowEditController::requestClose() {
     settleBvDebts(QStringLiteral("关编辑器 / 程序退出"), tr("关编辑器"));   // 20261007 ZJH 第一个进审计（i18n: skip）
 
     // 20260907 ZJH 关窗自动存（设计 §6.5），规则与 RunWindow::closeEvent 逐字一致（终审 C1）：只有脏了才存，
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 存回这份方案实际读进来的那个文件；空串 = 内建缺省方案，目标是 defaultPath()
     // 20260922 ZJH 存盘目标跟着换型走，理由与判据同 RunWindow::closeEvent（见那里的长注释）。
     // 这条路径比关窗那条更容易撞上：换到 B 之后手点一下「保存」，B 的内容就写进 A 的文件了

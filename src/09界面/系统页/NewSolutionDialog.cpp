@@ -1,0 +1,298 @@
+// 20261024 ZJH P2-a2 「新建方案」框（见头文件）
+#include "NewSolutionDialog.h"
+
+#include "NewSolution.h"   // buildNewSolution / writeNewSolution / nextFreeName / autoAlignCameras
+#include "RecipeDoc.h"     // vision::flowDirOf：缺省方案名避开已有的流程
+#include "Solution.h"      // vision::Solution：搭出来的方案
+#include "Theme.h"         // 红字、次要色、提醒色
+
+#include <QComboBox>
+#include <QDir>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+namespace {
+
+constexpr int kKindWidth = 96;    // 20261024 ZJH 「类型」列宽（表头与各行对齐）
+constexpr int kNameWidth = 170;   // 20261024 ZJH 「名字」列宽
+
+// 20261024 ZJH 目录里某种后缀的文件名去掉后缀（缺省名字避开已有的方案 / 配方；目录不在交回空）
+QStringList stemsIn(const QString& strDir, const QString& strSuffix) {
+    QStringList lstStems;   // 20261024 ZJH 结果
+    for (const QString& strFile : QDir(strDir).entryList({QStringLiteral("*") + strSuffix}, QDir::Files)) {   // 20261024 ZJH 逐个文件
+        lstStems << strFile.left(strFile.size() - strSuffix.size());   // 20261024 ZJH 去后缀
+    }
+    return lstStems;   // 20261024 ZJH 交回
+}
+
+// 20261024 ZJH 一行文字标签：纯文本、自动折行、给了颜色就上色（说明用次要色、提醒用警示色、拒绝用红）
+QLabel* makeNote(const QString& strText, const QColor& color, QWidget* pParent) {
+    auto* pLabel = new QLabel(strText, pParent);   // 20261024 ZJH 标签
+    pLabel->setTextFormat(Qt::PlainText);          // 20261024 ZJH 名字来自用户输入：不当富文本解析
+    pLabel->setWordWrap(true);                     // 20261024 ZJH 长句折行（框不被撑宽）
+    if (color.isValid()) pLabel->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));   // i18n: skip（样式）
+    return pLabel;   // 20261024 ZJH 交回
+}
+
+}  // namespace
+
+NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QString& strRecipeDir, CreateFn fnCreate, QWidget* pParent)
+    : QDialog(pParent), m_oCameraCatalog(oCameraCatalog), m_lstKnownCameras(oCameraCatalog.keys()), m_strRecipeDir(strRecipeDir), m_fnCreate(std::move(fnCreate)) {
+    setWindowTitle(tr("新建方案"));                       // 20261024 ZJH 标题
+    resize(760, 500);                                      // 20261024 ZJH 工位表要宽一点（类型 + 名字 + 相机 / 拍照位置）
+    const ThemeTokens& t = Theme::instance().tokens();     // 20261024 ZJH 红字、次要色、提醒色
+    auto* pOuter = new QVBoxLayout(this);                  // 20261024 ZJH 自上而下：名字 → 工位表 → 说明 → 按钮
+
+    // 20261024 ZJH ① 方案名、第一个配方名：缺省给「方案N」「配方N」里第一个没被占的（重名一点「新建」就会被拒）
+    auto* pForm = new QFormLayout();   // 20261024 ZJH 两行表单
+    m_pSolution = new QLineEdit(nextFreeName(tr("方案"), stemsIn(vision::flowDirOf(strRecipeDir), QStringLiteral(".flow.json"))), this);   // 20261024 ZJH 方案名
+    m_pSolution->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC，一个项目一份；名字就是流程文件名"));
+    pForm->addRow(tr("方案名"), m_pSolution);
+    m_pRecipe = new QLineEdit(nextFreeName(tr("配方"), stemsIn(strRecipeDir, QStringLiteral(".recipe.json"))), this);   // 20261024 ZJH 第一个配方名
+    m_pRecipe->setToolTip(tr("配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份"));
+    pForm->addRow(tr("第一个配方"), m_pRecipe);
+    pOuter->addLayout(pForm);
+
+    // 20261024 ZJH ② 工位表：标题 + 「再加一个」、表头、各行（行多了滚动）
+    auto* pTitleRow = new QHBoxLayout();                            // 20261024 ZJH 标题行
+    m_pRowsTitle = makeNote(QString(), QColor(), this);             // 20261024 ZJH 「工位（N 个……）」，syncRows 填
+    pTitleRow->addWidget(m_pRowsTitle, 1);
+    m_pAddRow = new QPushButton(tr("＋ 再加一个工位"), this);       // 20261024 ZJH 加一行
+    m_pAddRow->setAutoDefault(false);                               // 20261024 ZJH 回车不点它
+    connect(m_pAddRow, &QPushButton::clicked, this, [this] { addRow(); });   // 20261024 ZJH 点了：加一行
+    pTitleRow->addWidget(m_pAddRow);
+    pOuter->addLayout(pTitleRow);
+    auto* pHead = new QHBoxLayout();                       // 20261024 ZJH 表头（列宽与各行一致）
+    auto* pHeadKind = new QLabel(tr("类型"), this);        // 20261024 ZJH 第 1 列
+    pHeadKind->setFixedWidth(kKindWidth);
+    auto* pHeadName = new QLabel(tr("名字"), this);        // 20261024 ZJH 第 2 列
+    pHeadName->setFixedWidth(kNameWidth);
+    pHead->addWidget(pHeadKind);
+    pHead->addWidget(pHeadName);
+    pHead->addWidget(new QLabel(tr("相机 / 拍照位置"), this), 1);   // 20261024 ZJH 第 3 列（占余下的宽）
+    pOuter->addLayout(pHead);
+    m_pScroll = new QScrollArea(this);                     // 20261024 ZJH 行多了滚动（setWidget 只调这一次）
+    m_pScroll->setWidgetResizable(true);                   // 20261024 ZJH 行区随框宽
+    m_pScroll->setFrameShape(QFrame::NoFrame);             // 20261024 ZJH 不要框线
+    auto* pRowsHost = new QWidget(m_pScroll);              // 20261024 ZJH 各行的宿主
+    m_pRowsLay = new QVBoxLayout(pRowsHost);
+    m_pRowsLay->setContentsMargins(0, 0, 0, 0);
+    m_pRowsLay->addStretch(1);                             // 20261024 ZJH 行插在弹簧之前（行少时靠上）
+    m_pScroll->setWidget(pRowsHost);
+    pOuter->addWidget(m_pScroll, 1);
+    // 20261024 ZJH 加了行、滚动范围变了：滚到刚加的那一行（删了行目标就清掉，不跟着滚）
+    connect(m_pScroll->verticalScrollBar(), &QScrollBar::rangeChanged, this, [this] {
+        if (m_pScrollTarget) m_pScroll->ensureWidgetVisible(m_pScrollTarget);   // 20261024 ZJH 还在：滚到它
+    });
+
+    // 20261024 ZJH ③ 说明、产线在跑的提醒、拒绝原因（红字）
+    pOuter->addWidget(makeNote(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。"
+                                  "目录里没有的相机名先记成模拟相机，到图像源里再选真相机。"), t.colorTextDim, this));
+    m_pRunning = makeNote(tr("产线正在跑：点「新建」后会停线，切到新方案。"), t.colorWarnText, this);   // 20261024 ZJH 在跑的提醒
+    m_pRunning->hide();                                    // 20261024 ZJH 开框的人说在跑才露
+    pOuter->addWidget(m_pRunning);
+    m_pError = makeNote(QString(), t.colorNgText, this);   // 20261024 ZJH 拒绝原因
+    m_pError->hide();                                      // 20261024 ZJH 拒了才露
+    pOuter->addWidget(m_pError);
+
+    // 20261024 ZJH ④ 取消 / 新建。评审次要：不设默认按钮——在名字格里敲回车不该写盘、停线切方案
+    auto* pButtons = new QHBoxLayout();   // 20261024 ZJH 按钮行（靠右）
+    pButtons->addStretch(1);
+    m_pCancel = new QPushButton(tr("取消"), this);
+    m_pCancel->setAutoDefault(false);                                     // 20261024 ZJH 回车不点它
+    connect(m_pCancel, &QPushButton::clicked, this, &QDialog::reject);    // 20261024 ZJH 取消：什么都不写
+    pButtons->addWidget(m_pCancel);
+    m_pCreate = new QPushButton(tr("新建"), this);
+    m_pCreate->setAutoDefault(false);                                     // 20261024 ZJH 回车不点它（只认点）
+    connect(m_pCreate, &QPushButton::clicked, this, [this] { onCreate(); });   // 20261024 ZJH 新建：搭 + 落盘
+    pButtons->addWidget(m_pCreate);
+    pOuter->addLayout(pButtons);
+
+    addRow();   // 20261024 ZJH 至少一行（缺省一个检测工位）
+}
+
+void NewSolutionDialog::setLineRunning(bool bRunning) {
+    m_pRunning->setVisible(bRunning);   // 20261024 ZJH 在跑才提醒
+}
+
+// 20261024 ZJH 用例入口：越界交回空指针
+QComboBox* NewSolutionDialog::rowKind(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pKind : nullptr; }
+QLineEdit* NewSolutionDialog::rowName(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pName : nullptr; }
+QComboBox* NewSolutionDialog::rowCamera(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pCamera : nullptr; }
+QSpinBox* NewSolutionDialog::rowPositions(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pPositions : nullptr; }
+QLabel* NewSolutionDialog::rowAlignCameras(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pAlignCams : nullptr; }
+QPushButton* NewSolutionDialog::rowRemove(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pRemove : nullptr; }
+
+void NewSolutionDialog::addRow() {
+    Row row;                                         // 20261024 ZJH 新的一行
+    row.pRow = new QWidget(this);                    // 20261024 ZJH 整行（插进行区时换父）
+    auto* pLay = new QHBoxLayout(row.pRow);          // 20261024 ZJH 横排：类型 | 名字 | 相机或位置 | 去掉
+    pLay->setContentsMargins(0, 0, 0, 0);
+    row.pKind = new QComboBox(row.pRow);             // 20261024 ZJH 类型
+    row.pKind->addItems({tr("检测"), tr("对位")});   // 20261024 ZJH 0 检测 / 1 对位
+    row.pKind->setFixedWidth(kKindWidth);
+    pLay->addWidget(row.pKind);
+    row.strAutoName = nextFreeName(tr("工位"), rowNames(nullptr));   // 20261024 ZJH 缺省名：工位N 里没被占的
+    row.pName = new QLineEdit(row.strAutoName, row.pRow);             // 20261024 ZJH 名字
+    row.pName->setFixedWidth(kNameWidth);
+    pLay->addWidget(row.pName);
+    row.pCamera = new QComboBox(row.pRow);           // 20261024 ZJH 检测：一台相机（P2-c 之前运行时只认第一台），可以直接输新名字
+    row.pCamera->setEditable(true);
+    row.pCamera->setInsertPolicy(QComboBox::NoInsert);   // 20261024 ZJH 评审次要：键入的名字回车不塞进列表（列表只放目录里的）
+    row.pCamera->addItems(m_lstKnownCameras);            // 20261024 ZJH 可选的 = 相机目录
+    QString strCam;                                       // 20261024 ZJH 缺省相机：目录里还没被检测行占的第一台，没有就起个新名字
+    const QStringList lstTaken = inspectionCameras();     // 20261024 ZJH 已有检测行占的
+    for (const QString& strKnown : m_lstKnownCameras) {   // 20261024 ZJH 按目录顺序找
+        if (!lstTaken.contains(strKnown)) { strCam = strKnown; break; }   // 20261024 ZJH 空着的：就它
+    }
+    if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), lstTaken);   // 20261024 ZJH 都占了（或目录是空的）：新名字（走到这里目录里的都在 lstTaken 里）
+    row.pCamera->setCurrentText(strCam);
+    row.pCamera->setToolTip(tr("这个检测工位用的相机；目录里没有的名字先记成模拟相机"));
+    pLay->addWidget(row.pCamera, 1);
+    row.pPositions = new QSpinBox(row.pRow);         // 20261024 ZJH 对位：拍照位置数（一个点 = 目标 + 对象，所以步进 2）
+    row.pPositions->setRange(2, 16);                 // 20261024 ZJH 2–16（奇数能键入，「新建」时红字拒）
+    row.pPositions->setSingleStep(2);
+    row.pPositions->setValue(4);                     // 20261024 ZJH 缺省两个点
+    row.pPositions->setSuffix(tr(" 个拍照位置"));
+    pLay->addWidget(row.pPositions);
+    row.pAlignCams = makeNote(QString(), QColor(), row.pRow);   // 20261024 ZJH 对位：按点分到的相机（syncRows 填）
+    pLay->addWidget(row.pAlignCams, 1);
+    row.pRemove = new QPushButton(QStringLiteral("✕"), row.pRow);   // i18n: skip（符号）
+    row.pRemove->setToolTip(tr("去掉这个工位"));
+    row.pRemove->setAutoDefault(false);              // 20261024 ZJH 回车不点它
+    row.pRemove->setFixedWidth(32);
+    pLay->addWidget(row.pRemove);
+    QWidget* pRowWidget = row.pRow;                  // 20261024 ZJH 信号里按整行认（行会被删、下标会变）
+    connect(row.pKind, &QComboBox::currentIndexChanged, this, [this, pRowWidget] { onKindChanged(pRowWidget); });   // 20261024 ZJH 换类型
+    connect(row.pCamera, &QComboBox::currentTextChanged, this, [this] { syncRows(); });   // 20261024 ZJH 检测相机变了：对位行重分
+    connect(row.pPositions, &QSpinBox::valueChanged, this, [this] { syncRows(); });       // 20261024 ZJH 位置数变了：重分
+    connect(row.pRemove, &QPushButton::clicked, this, [this, pRowWidget] { removeRow(pRowWidget); });   // 20261024 ZJH 去掉这一行
+    m_pRowsLay->insertWidget(m_pRowsLay->count() - 1, row.pRow);   // 20261024 ZJH 插在弹簧之前
+    m_vecRows << row;   // 20261024 ZJH 记下
+    syncRows();         // 20261024 ZJH 显隐、对位分相机、「去掉」可用、Tab 顺序
+    // 20261024 ZJH 评审次要：行多了滚到新行。此刻行区还没按新行重新排版，滚动范围要过几拍才变——
+    // 记下目标，等滚动条范围变了再滚（构造函数里接的 rangeChanged）；排一拍的 singleShot 实测滚不动（范围还是旧的）
+    m_pScrollTarget = pRowWidget;
+}
+
+void NewSolutionDialog::removeRow(QWidget* pRowWidget) {
+    if (m_vecRows.size() <= 1) return;   // 20261024 ZJH 至少留一行（按钮也灰着；这里再挡程序化调用——变异存活的防御性判断，见取舍 P2a-8）
+    m_pScrollTarget = nullptr;           // 20261024 ZJH 删了行：不再追着上次加的那一行滚
+    for (int i = 0; i < m_vecRows.size(); ++i) {   // 20261024 ZJH 找这一行
+        if (m_vecRows.at(i).pRow != pRowWidget) continue;   // 20261024 ZJH 不是
+        m_vecRows.removeAt(i);       // 20261024 ZJH 从表里拿掉
+        pRowWidget->hide();          // 20261024 ZJH 先藏
+        pRowWidget->deleteLater();   // 20261024 ZJH 晚一拍删（此刻还在它的「去掉」按钮的点击信号里）
+        break;                       // 20261024 ZJH 找到了
+    }
+    syncRows();   // 20261024 ZJH 剩下的行重排
+}
+
+void NewSolutionDialog::onKindChanged(QWidget* pRowWidget) {
+    for (Row& row : m_vecRows) {   // 20261024 ZJH 找这一行
+        if (row.pRow != pRowWidget) continue;   // 20261024 ZJH 不是
+        // 20261024 ZJH 名字还是给的缺省名（没改过）：换成新类型的缺省名（检测「工位N」、对位「对位N」）
+        if (row.pName->text() == row.strAutoName) {
+            row.strAutoName = nextFreeName(row.pKind->currentIndex() == 1 ? tr("对位") : tr("工位"), rowNames(pRowWidget));   // 20261024 ZJH 避开别的行
+            row.pName->setText(row.strAutoName);   // 20261024 ZJH 换上
+        }
+        break;   // 20261024 ZJH 找到了
+    }
+    syncRows();   // 20261024 ZJH 切格子、重分相机
+}
+
+void NewSolutionDialog::syncRows() {
+    m_pRowsTitle->setText(tr("工位（%1 个，现场自己定；建好后也能再加减）").arg(m_vecRows.size()));   // 20261024 ZJH 标题带个数
+    QWidget* pPrev = m_pRecipe;   // 20261024 ZJH 评审次要：Tab 顺序 = 方案名 → 配方 → 各行（类型、名字、相机或位置、去掉）→ 加行 → 取消 → 新建
+    for (int i = 0; i < m_vecRows.size(); ++i) {   // 20261024 ZJH 逐行
+        const Row& row = m_vecRows.at(i);                    // 20261024 ZJH 第 i 行
+        const bool bAlign = row.pKind->currentIndex() == 1;  // 20261024 ZJH 对位行
+        row.pCamera->setVisible(!bAlign);       // 20261024 ZJH 检测：相机
+        row.pPositions->setVisible(bAlign);     // 20261024 ZJH 对位：拍照位置数
+        row.pAlignCams->setVisible(bAlign);     // 20261024 ZJH 对位：分到的相机
+        if (bAlign) row.pAlignCams->setText(tr("相机按点分：%1（建好后在拍照位置表里逐行改）").arg(alignCamerasOf(i).join(tr("、"))));   // 20261024 ZJH 分隔符也译（英文用逗号）
+        row.pRemove->setEnabled(m_vecRows.size() > 1);   // 20261024 ZJH 只剩一行不能去掉
+        for (QWidget* pNext : {static_cast<QWidget*>(row.pKind), static_cast<QWidget*>(row.pName),   // 20261024 ZJH 本行按从左到右
+                               bAlign ? static_cast<QWidget*>(row.pPositions) : static_cast<QWidget*>(row.pCamera), static_cast<QWidget*>(row.pRemove)}) {
+            setTabOrder(pPrev, pNext);   // 20261024 ZJH 接在上一个后面
+            pPrev = pNext;               // 20261024 ZJH 往下接
+        }
+    }
+    setTabOrder(pPrev, m_pAddRow);       // 20261024 ZJH 表后：加行
+    setTabOrder(m_pAddRow, m_pCancel);   // 20261024 ZJH 取消
+    setTabOrder(m_pCancel, m_pCreate);   // 20261024 ZJH 新建
+}
+
+QStringList NewSolutionDialog::rowNames(const QWidget* pExcept) const {
+    QStringList lst;   // 20261024 ZJH 结果
+    for (const Row& row : m_vecRows) {   // 20261024 ZJH 逐行
+        if (row.pRow != pExcept) lst << row.pName->text().trimmed();   // 20261024 ZJH 除了自己
+    }
+    return lst;   // 20261024 ZJH 交回
+}
+
+QStringList NewSolutionDialog::inspectionCameras() const {
+    QStringList lst;   // 20261024 ZJH 结果
+    for (const Row& row : m_vecRows) {   // 20261024 ZJH 逐行
+        if (row.pKind->currentIndex() == 1) continue;                 // 20261024 ZJH 对位行不算
+        const QString strCam = row.pCamera->currentText().trimmed();  // 20261024 ZJH 这一行的相机
+        if (!strCam.isEmpty()) lst << strCam;                          // 20261024 ZJH 收下
+    }
+    return lst;   // 20261024 ZJH 交回
+}
+
+QStringList NewSolutionDialog::alignCamerasOf(int nRow) const {
+    QStringList lstTaken = inspectionCameras();   // 20261024 ZJH 检测行占的
+    for (int j = 0; j < m_vecRows.size() && j <= nRow; ++j) {   // 20261024 ZJH 按界面顺序给对位行分（前面的先挑）
+        const Row& row = m_vecRows.at(j);                       // 20261024 ZJH 第 j 行
+        if (row.pKind->currentIndex() != 1) continue;           // 20261024 ZJH 检测行跳过
+        const QStringList lstCams = autoAlignCameras(row.pPositions->value() / 2, m_lstKnownCameras, lstTaken, tr("相机"));   // 20261024 ZJH 一个点一台
+        if (j == nRow) return lstCams;   // 20261024 ZJH 就是要的那一行
+        lstTaken += lstCams;             // 20261024 ZJH 后面的避开
+    }
+    return QStringList();   // 20261024 ZJH 不是对位行
+}
+
+void NewSolutionDialog::onCreate() {
+    NewSolutionSpec spec;                          // 20261024 ZJH 框里填的全部
+    spec.strSolution = m_pSolution->text();        // 20261024 ZJH 方案名（buildNewSolution 去空白、查文件名）
+    spec.strRecipe = m_pRecipe->text();            // 20261024 ZJH 第一个配方名
+    for (int i = 0; i < m_vecRows.size(); ++i) {   // 20261024 ZJH 逐行
+        const Row& row = m_vecRows.at(i);          // 20261024 ZJH 第 i 行
+        NewStationRow rowSpec;                     // 20261024 ZJH 这一行交给内核的样子
+        rowSpec.bAlign = row.pKind->currentIndex() == 1;
+        rowSpec.strName = row.pName->text();
+        if (rowSpec.bAlign) {                      // 20261024 ZJH 对位：位置数 + 按点分的相机
+            rowSpec.nPositions = row.pPositions->value();
+            rowSpec.lstCameras = alignCamerasOf(i);
+        } else {                                   // 20261024 ZJH 检测：选的那台
+            rowSpec.lstCameras = {row.pCamera->currentText()};
+        }
+        spec.vecRows << rowSpec;                   // 20261024 ZJH 收下
+    }
+    vision::Solution sol;   // 20261024 ZJH 搭出来的方案
+    QString strErr;         // 20261024 ZJH 拒绝原因
+    QString strPath;        // 20261024 ZJH 第一个配方文件
+    bool bOk = buildNewSolution(spec, m_oCameraCatalog, &sol, &strErr);   // 20261024 ZJH ① 搭（内存里，不记审计）
+    if (bOk) {   // 20261024 ZJH ② 落盘：开框的人给了就交给它（再核权限与产线），没给直接写配方目录
+        bOk = m_fnCreate ? m_fnCreate(sol, spec.strRecipe, &strPath, &strErr) : writeNewSolution(sol, m_strRecipeDir, spec.strRecipe, &strPath, &strErr);
+    }
+    if (!bOk) {   // 20261024 ZJH 拒了：不弹框（框里只有这一级），写在红字上，改了再点
+        m_pError->setText(strErr);
+        m_pError->show();
+        return;   // 20261024 ZJH 框留着
+    }
+    m_strRecipePath = strPath;   // 20261024 ZJH 交给开框的人切过去
+    accept();                    // 20261024 ZJH 两份都落了盘：关框
+}
+
+}  // namespace quartz::ui

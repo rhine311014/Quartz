@@ -33,6 +33,7 @@
 //             同值不写；四舍五入后同值不写；正在改时刷新不覆盖；被拒（锁定）回显方案值；复选框、组合框（选项表、自定义清单）；
 //             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
+//   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -89,6 +90,14 @@
 #include "LogPanel.h"           // 20261022 ZJH 界面 P1-b：日志面板（单独摆：核换父到中央区）
 #include "SideTabsPanel.h"      // 20261022 ZJH 界面 P1-b 被测：右栏页签
 #include "TopBar.h"             // 20261022 ZJH 界面 P1-b / P1-d 被测：报警徽标、「单次」
+#include "NewSolutionDialog.h"  // 20261024 ZJH P2-a2 被测：「新建方案」框（场景 newsol）
+#include "RecipeDoc.h"          // 20261024 ZJH P2-a2：loadSolutionFile / flowDirOf / 临时空方案标记（场景 newsol）
+#include "AssemblyDef.h"        // 20261024 ZJH P2-a2：建成的对位工位读回拍照位置表（场景 newsol）
+#include "Station.h"            // 20261024 ZJH P2-a2：isAssemblyStation（场景 newsol）
+#include <QDir>                 // 20261024 ZJH P2-a2：配方目录
+#include <QJsonDocument>        // 20261024 ZJH P2-a2：读配方文件里写死的号
+#include <QMessageBox>          // 20261024 ZJH P2-a2：没切过去的提示框
+#include <functional>           // 20261024 ZJH P2-a2：等模态框的回调
 #include <QTabWidget>           // 20261022 ZJH 界面 P1-b：页签文字
 
 #include <HalconCpp.h>           // 造一帧（喂图像显示）
@@ -4739,6 +4748,359 @@ int scenarioUiP1() {
     return g_nFails;
 }
 
+// 20261024 ZJH P2-a2：每 30 ms 看一眼此刻的模态框交给 fn，fn 交回真算处理完、停表；最多等 6 s，没等到记一条失败（评审：原来只打一行 info）
+void onModalLater(const std::function<bool(QWidget*)>& fn, const char* szWhat) {
+    auto* pTimer = new QTimer();                   // 20261024 ZJH 轮询表（处理完自删）
+    auto pnLeft = std::make_shared<int>(200);      // 20261024 ZJH 剩几次
+    QObject::connect(pTimer, &QTimer::timeout, [pTimer, pnLeft, fn, szWhat] {
+        QWidget* pModal = QApplication::activeModalWidget();   // 20261024 ZJH 此刻的模态框
+        const bool bDone = pModal && fn(pModal);               // 20261024 ZJH 是要等的那个：交给 fn
+        if (!bDone && --*pnLeft > 0) return;                   // 20261024 ZJH 还没来：下一拍再看
+        if (!bDone) expect(false, szWhat);                     // 20261024 ZJH 等到头也没来
+        pTimer->stop();
+        pTimer->deleteLater();
+    });
+    pTimer->start(30);
+}
+
+// 20261024 ZJH P2-a2：按 Tab 下一个停的控件——焦点链里夹着不能取焦点的标签，按 Tab 会跳过（可见、可用、收 Tab 焦点的才停）
+QWidget* nextTabStop(QWidget* pFrom) {
+    QWidget* pW = pFrom->nextInFocusChain();   // 20261024 ZJH 往后找
+    while (pW && pW != pFrom) {                // 20261024 ZJH 转一圈回来就停
+        if ((pW->focusPolicy() & Qt::TabFocus) && pW->isVisible() && pW->isEnabled()) return pW;   // 20261024 ZJH 停得住
+        pW = pW->nextInFocusChain();
+    }
+    return nullptr;   // 20261024 ZJH 没有
+}
+
+// 20261024 ZJH P2-a2 场景 newsol（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a2）：
+// ① 框本身：缺省名避开已有方案 / 配方、缺省相机取空着的、对位行切格子换缺省名并按点分相机、拒了写红字不关框、建成两份文件才关；
+// ② 加减行：至少留一行、删中间那行剩下的不乱；③ 运行窗口：方案库空时顶栏露「新建方案…」、操作员被权限闸挡、取消什么都不写、
+// 建成即切过去（不再是临时空方案、下拉露出、「新建方案…」让开）
+int scenarioNewSolution(const QString& strRoot) {
+    // ---- ① 框本身 ----
+    const QString strDirA = strRoot + QStringLiteral("/recipesA");   // 20261024 ZJH 已有「方案1」流程与「配方1」配方
+    QDir().mkpath(qv::flowDirOf(strDirA));
+    {
+        QFile fFlow(qv::flowDirOf(strDirA) + QStringLiteral("/方案1.flow.json"));
+        expect(fFlow.open(QIODevice::WriteOnly), "seed flow written");
+        fFlow.write("{}");
+        QFile fRecipe(strDirA + QStringLiteral("/配方1.recipe.json"));
+        expect(fRecipe.open(QIODevice::WriteOnly), "seed recipe written");
+        fRecipe.write("{}");
+    }
+    QJsonObject oCatalog;   // 20261024 ZJH 相机目录：C1、C2
+    oCatalog.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    oCatalog.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    auto* pDlg = new NewSolutionDialog(oCatalog, strDirA);   // 20261024 ZJH 不释放（_Exit 收尾）
+    pDlg->show();
+    pump(100);
+    expect(pDlg->solutionEdit()->text() == QStringLiteral("方案2"), "default solution name skips the existing flow", pDlg->solutionEdit()->text());
+    expect(pDlg->recipeEdit()->text() == QStringLiteral("配方2"), "default recipe name skips the existing recipe", pDlg->recipeEdit()->text());
+    expect(pDlg->rowCount() == 1, "one row to start with");
+    expect(pDlg->rowKind(0)->currentIndex() == 0 && pDlg->rowName(0)->text() == QStringLiteral("工位1"), "row 1: inspection 工位1", pDlg->rowName(0)->text());
+    expect(pDlg->rowCamera(0)->currentText() == QStringLiteral("C1"), "row 1 takes the first catalog camera", pDlg->rowCamera(0)->currentText());
+    expect(pDlg->rowCamera(0)->isVisible() && !pDlg->rowPositions(0)->isVisible(), "inspection row: camera shown, positions hidden");
+    expect(!pDlg->rowRemove(0)->isEnabled(), "a single row cannot be removed");
+    expect(nextTabStop(pDlg->recipeEdit()) == pDlg->rowKind(0), "Tab from the recipe name goes into the station table");
+    pDlg->addRowButton()->click();
+    pump(50);
+    expect(nextTabStop(pDlg->rowRemove(1)) == pDlg->addRowButton(), "Tab from the last row goes to 再加一个工位 (rows sit between the names and the buttons)");
+    expect(pDlg->rowCount() == 2 && pDlg->rowName(1)->text() == QStringLiteral("工位2"), "added row 2: 工位2", pDlg->rowName(1)->text());
+    expect(pDlg->rowCamera(1)->currentText() == QStringLiteral("C2"), "row 2 takes the camera still free", pDlg->rowCamera(1)->currentText());
+    expect(pDlg->rowRemove(0)->isEnabled(), "two rows: either can be removed");
+    pDlg->rowKind(1)->setCurrentIndex(1);   // 20261024 ZJH 第 2 行改成对位
+    pump(50);
+    expect(pDlg->rowName(1)->text() == QStringLiteral("对位1"), "an untouched default name follows the kind", pDlg->rowName(1)->text());
+    expect(!pDlg->rowCamera(1)->isVisible() && pDlg->rowPositions(1)->isVisible() && pDlg->rowAlignCameras(1)->isVisible(), "alignment row: positions and assigned cameras shown");
+    expect(pDlg->rowPositions(1)->value() == 4 && pDlg->rowPositions(1)->singleStep() == 2, "positions default 4, step 2");
+    // 20261024 ZJH 两个点：C1 被检测行占了 → C2、再起新名字「相机1」
+    expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1")), "alignment cameras: free catalog camera first, then a new name", pDlg->rowAlignCameras(1)->text());
+    pDlg->rowPositions(1)->setValue(6);
+    pump(50);
+    expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1、相机2")), "six positions: three cameras", pDlg->rowAlignCameras(1)->text());
+    pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2"));   // 20261024 ZJH 检测行改用 C2：对位行重分
+    pump(50);
+    expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C1、相机1、相机2")), "the alignment row re-assigns when the inspection camera changes", pDlg->rowAlignCameras(1)->text());
+    pDlg->rowName(1)->setText(QStringLiteral("贴合"));   // 20261024 ZJH 用户改过的名字：换类型不动它
+    pDlg->rowKind(1)->setCurrentIndex(0);
+    pDlg->rowKind(1)->setCurrentIndex(1);
+    pump(50);
+    expect(pDlg->rowName(1)->text() == QStringLiteral("贴合"), "a name the user typed survives kind changes", pDlg->rowName(1)->text());
+    // 20261024 ZJH 拒：重名、奇数位置——红字、框不关、什么都没写
+    pDlg->rowName(1)->setText(QStringLiteral("工位1"));
+    pDlg->createButton()->click();
+    pump(50);
+    expect(pDlg->isVisible() && pDlg->errorLabel()->isVisible() && pDlg->errorLabel()->text().contains(QStringLiteral("第 2 行")),
+           "duplicate name: red text naming row 2, the dialog stays", pDlg->errorLabel()->text());
+    pDlg->rowName(1)->setText(QStringLiteral("贴合"));
+    pDlg->rowPositions(1)->setValue(3);   // 20261024 ZJH 能键入奇数
+    pDlg->createButton()->click();
+    pump(50);
+    expect(pDlg->isVisible() && pDlg->errorLabel()->text().contains(QStringLiteral("偶数")), "odd positions: refused in red", pDlg->errorLabel()->text());
+    expect(!QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "refusals write nothing");
+    pDlg->rowPositions(1)->setValue(4);   // 20261024 ZJH 先改回能建成的样子——下面回车要是真等于「新建」就会建成、关框（变异 U23 才抓得到）
+    {   // 20261024 ZJH 评审次要：回车不等于「新建」（名字格里敲回车不写盘、不关框）；相机下拉键入新名字回车不塞进列表
+        QKeyEvent evEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pDlg->solutionEdit(), &evEnter);
+        pump(300);   // 20261024 ZJH 默认按钮被回车「点」是 animateClick（约 100 ms 后才松开发 clicked）：等够
+        expect(pDlg->isVisible() && !QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "Enter in the name field neither creates nor closes");
+        const int nItems = pDlg->rowCamera(0)->count();   // 20261024 ZJH 列表里原有几项（相机目录）
+        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("新相机"));
+        QKeyEvent evEnter2(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pDlg->rowCamera(0)->lineEdit(), &evEnter2);
+        pump(50);
+        expect(pDlg->rowCamera(0)->count() == nItems, "a typed camera name is not inserted into the list", QString::number(pDlg->rowCamera(0)->count()));
+        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2"));   // 20261024 ZJH 改回
+        pump(50);
+    }
+    expect(!pDlg->runningLabel()->isVisible(), "line not running: no running note");
+    pDlg->setLineRunning(true);
+    expect(pDlg->runningLabel()->isVisible(), "line running: the note says the line will stop");
+    pDlg->createButton()->click();
+    pump(50);
+    expect(!pDlg->isVisible() && pDlg->result() == QDialog::Accepted, "created: the dialog closes accepted");
+    expect(QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "the flow file is written");
+    expect(QFileInfo(pDlg->recipePath()).fileName() == QStringLiteral("配方2.recipe.json") && QFileInfo::exists(pDlg->recipePath()), "recipePath is the written recipe", pDlg->recipePath());
+    {   // 20261024 ZJH 评审：建成的内容要对——检测站用 C2、对位站两个点按 C1 / 相机1 分（框里显示的就是写进去的）
+        qv::Solution flowBack;   // 20261024 ZJH 读回流程文件
+        QString strErr;
+        expect(flowBack.load(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json"), &strErr), "the flow file loads", strErr);
+        const qv::StationDef* pInsp = flowBack.station(QStringLiteral("工位1"));
+        expect(pInsp && pInsp->lstCameras == QStringList{QStringLiteral("C2")}, "inspection station uses the picked camera");
+        const qv::StationDef* pAsm = flowBack.station(QStringLiteral("贴合"));
+        quartz::assembly::AssemblyDef def;
+        const bool bAsm = pAsm && qv::isAssemblyStation(*pAsm) && quartz::assembly::assemblyDefOf(*pAsm, &def, &strErr);
+        expect(bAsm && def.vecPositions.size() == 4, "the alignment row became an assembly station with 4 positions", QString::number(def.vecPositions.size()));
+        if (bAsm && def.vecPositions.size() == 4) {
+            expect(def.vecPositions[0].strCamera == QStringLiteral("C1") && def.vecPositions[2].strCamera == QStringLiteral("相机1"),
+                   "point 1 on C1, point 2 on 相机1 (as shown)", def.vecPositions[2].strCamera);
+        }
+        expect(flowBack.cameras.value(QStringLiteral("相机1")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"),
+               "the new camera name is a simulated camera");
+    }
+
+    // ---- ② 加减行 ----
+    auto* pDlg2 = new NewSolutionDialog(QJsonObject(), strRoot + QStringLiteral("/recipesEmpty"));   // 20261024 ZJH 空目录、空相机目录（开机没方案）
+    pDlg2->show();
+    pump(50);
+    expect(pDlg2->solutionEdit()->text() == QStringLiteral("方案1") && pDlg2->rowCamera(0)->currentText() == QStringLiteral("相机1"),
+           "empty catalog: 方案1 and a new camera name", pDlg2->rowCamera(0)->currentText());
+    pDlg2->addRowButton()->click();
+    pDlg2->addRowButton()->click();
+    pump(50);
+    expect(pDlg2->rowCount() == 3 && pDlg2->rowCamera(2)->currentText() == QStringLiteral("相机3"), "three rows, cameras 相机1–3", pDlg2->rowCamera(2)->currentText());
+    pDlg2->rowRemove(1)->click();   // 20261024 ZJH 删中间那行（在它自己的点击信号里）
+    pump(50);
+    expect(pDlg2->rowCount() == 2 && pDlg2->rowName(0)->text() == QStringLiteral("工位1") && pDlg2->rowName(1)->text() == QStringLiteral("工位3"),
+           "removing the middle row keeps the others in order", pDlg2->rowName(1)->text());
+    // 20261024 ZJH 评审：两个对位行——后面的避开前面的（没有检测行时从「相机1」起）
+    pDlg2->rowKind(0)->setCurrentIndex(1);
+    pDlg2->rowKind(1)->setCurrentIndex(1);
+    pump(50);
+    expect(pDlg2->rowAlignCameras(0)->text().contains(QStringLiteral("相机1、相机2")), "first alignment row: 相机1、相机2", pDlg2->rowAlignCameras(0)->text());
+    expect(pDlg2->rowAlignCameras(1)->text().contains(QStringLiteral("相机3、相机4")), "second alignment row skips the first row's cameras", pDlg2->rowAlignCameras(1)->text());
+    pDlg2->rowRemove(1)->click();
+    pump(50);
+    expect(pDlg2->rowCount() == 1 && !pDlg2->rowRemove(0)->isEnabled(), "back to one row: it cannot be removed");
+    pDlg2->rowRemove(0)->click();   // 20261024 ZJH 灰着点也不删
+    pump(50);
+    expect(pDlg2->rowCount() == 1, "the last row stays");
+    // 20261024 ZJH 评审次要：行多了滚到新加的那一行
+    pDlg2->resize(760, 320);
+    for (int i = 0; i < 8; ++i) pDlg2->addRowButton()->click();
+    pump(200);
+    auto* pScrollArea = pDlg2->findChild<QScrollArea*>();
+    expect(pScrollArea && pScrollArea->verticalScrollBar()->value() > 0, "many rows: the table scrolls to the new row",
+           pScrollArea ? QString::number(pScrollArea->verticalScrollBar()->value()) : QString());
+    pDlg2->reject();
+
+    // ---- ③ 运行窗口：没有方案开机 → 「新建方案…」→ 建成切过去 ----
+    const QString strDirB = strRoot + QStringLiteral("/recipesB");   // 20261024 ZJH 评审 A-1：故意不预建（干净机器上还没有 recipes/）
+    auto* pReg = new qv::ToolRegistry();   // 20261024 ZJH 真插件 + 内置流程工具（合成时按规格补缺省；不释放）
+    {
+        qv::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+        QString strErr;
+        qv::registerBuiltinFlowTools(*pReg, &strErr);
+    }
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("（没有打开方案）")));   // 20261024 ZJH 同组合根开机没方案
+    qv::markBootFallback(*pSol);
+    auto* pMgr = new qv::RecipeManager(*pSol, QString());
+    auto pbFailLoad = std::make_shared<bool>(false);   // 20261024 ZJH 置真 = 装载器失败（造「建好了但没切过去」）
+    pMgr->setLoader([pReg, strDirB, pbFailLoad](const QString& strPath, qv::Solution* pOut, QString* pErr) {   // 20261024 ZJH 同组合根：认配方
+        if (*pbFailLoad) {   // 20261024 ZJH 造失败
+            if (pErr) *pErr = QStringLiteral("装载器坏了");
+            return false;
+        }
+        return qv::loadSolutionFile(strPath, qv::flowDirOf(strDirB), *pReg, pOut, pErr);
+    });
+    pMgr->setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261024 ZJH 不真装配
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1600, 900);
+    pWin->show();
+    pump(150);
+    auto* pBar = pWin->findChild<TopBar*>();
+    expect(pBar && pBar->newSolutionButton() && !pBar->newSolutionButton()->isVisible(), "no recipe manager wired: no 新建方案… entry");
+    if (!pBar || !pBar->newSolutionButton()) return g_nFails;
+    pWin->setRecipeManager(pMgr, strDirB);
+    pump(50);
+    expect(pBar->newSolutionButton()->isVisible(), "no solution open and an empty library: the top bar offers 新建方案…");
+    auto* pFooter = pWin->findChild<StatusFooter*>();   // 20261024 ZJH 底栏（看提示）
+    PermGuard::instance().logout();   // 20261024 ZJH 操作员：没有「增删配方」、没注入提权 → 不开框
+    expect(!pWin->showNewSolutionDialog() && QApplication::activeModalWidget() == nullptr, "an operator is stopped by the permission gate");
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("增删配方")), "refused: the footer says which permission and where to go",
+           pFooter ? pFooter->hintText() : QString());
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    // 20261024 ZJH 取消；框开着时再调一次不叠第二层（评审次要：重入）
+    auto pnReentry = std::make_shared<int>(-1);   // 20261024 ZJH 框开着时再调的结果（-1 = 没调到）
+    onModalLater([pWin, pnReentry](QWidget* pModal) {
+        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlgM) return false;   // 20261024 ZJH 还不是它
+        *pnReentry = pWin->showNewSolutionDialog() ? 1 : 0;   // 20261024 ZJH 开着时再开
+        pDlgM->cancelButton()->click();
+        return true;
+    }, "cancel: the dialog showed up");
+    expect(!pWin->showNewSolutionDialog(), "cancel: nothing created");
+    expect(*pnReentry == 0 && QApplication::activeModalWidget() == nullptr, "a second open while one is showing is refused", QString::number(*pnReentry));
+    expect(QDir(strDirB).exists(), "the recipe directory is created before the dialog opens (clean machine)");
+    expect(QDir(strDirB).entryList({QStringLiteral("*.recipe.json")}, QDir::Files).isEmpty(), "cancel writes no recipe");
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("随时可以再开")), "cancel with no solution open: the footer points at 新建方案…",
+           pFooter ? pFooter->hintText() : QString());
+    // 20261024 ZJH 评审 A-5：框开着时登出了——「新建」写红字不写盘（不弹登录：那是第 3 级）
+    auto pstrLostPerm = std::make_shared<QString>();   // 20261024 ZJH 那时的红字
+    onModalLater([pstrLostPerm](QWidget* pModal) {
+        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlgM) return false;
+        PermGuard::instance().logout();          // 20261024 ZJH 框开着时闲置登出
+        pDlgM->createButton()->click();
+        *pstrLostPerm = pDlgM->isVisible() ? pDlgM->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlgM->cancelButton()->click();
+        return true;
+    }, "lost permission: the dialog showed up");
+    expect(!pWin->showNewSolutionDialog(), "lost permission: nothing created");
+    expect(pstrLostPerm->contains(QStringLiteral("权限")), "lost permission while open: red text, dialog stays", *pstrLostPerm);
+    expect(QDir(strDirB).entryList({QStringLiteral("*.recipe.json")}, QDir::Files).isEmpty(), "lost permission writes no recipe");
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    // 20261024 ZJH 产线闸：受 PLC 控制且没接管——开框前拦；框开着时才变成受控，「新建」写红字不写盘
+    auto* pLineFake = new SystemLineFake;   // 20261024 ZJH 假产线（不释放）
+    auto* pLineRt = new qv::LineRuntime;    // 20261024 ZJH 产线运行时（不释放）
+    pLineRt->setSteps(pLineFake->steps());
+    expect(pLineRt->boot(false, nullptr), "line runtime boots to ready");
+    pWin->setLineRuntime(pLineRt);
+    pump(100);
+    pLineRt->setRemoteControlled(true);   // 20261024 ZJH 受 PLC 控制、没接管
+    expect(!pWin->showNewSolutionDialog() && QApplication::activeModalWidget() == nullptr, "PLC in control: the dialog does not open");
+    pLineRt->setRemoteControlled(false);
+    auto pstrLineErr = std::make_shared<QString>();   // 20261024 ZJH 框开着时变受控后的红字
+    onModalLater([pLineRt, pstrLineErr](QWidget* pModal) {
+        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlgM) return false;
+        pLineRt->setRemoteControlled(true);   // 20261024 ZJH 框开着时 PLC 拿走了控制
+        pDlgM->createButton()->click();
+        *pstrLineErr = pDlgM->isVisible() ? pDlgM->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlgM->cancelButton()->click();
+        return true;
+    }, "PLC takes control while open: the dialog showed up");
+    expect(!pWin->showNewSolutionDialog(), "PLC took control while open: nothing created");
+    expect(!pstrLineErr->isEmpty() && *pstrLineErr != QStringLiteral("<closed>"), "PLC took control while open: red text, dialog stays", *pstrLineErr);
+    expect(QDir(strDirB).entryList({QStringLiteral("*.recipe.json")}, QDir::Files).isEmpty(), "PLC took control while open: no recipe written");
+    pLineRt->setRemoteControlled(false);
+    pWin->setLineRuntime(nullptr);   // 20261024 ZJH 摘掉（下面不再要产线）
+    pump(50);
+    // 20261024 ZJH 评审：先进方案库再切——切过去那一刻（recipeChanged）配方号就查得到（产线控制块报的号）
+    auto pnSwitchNo = std::make_shared<int>(-1);   // 20261024 ZJH 切过去那一刻报的号
+    QObject::connect(pMgr, &qv::RecipeManager::recipeChanged, pWin, [pnSwitchNo](const qv::RecipeInfo& info) { *pnSwitchNo = info.nRecipeNo; });
+    // 20261024 ZJH 建成：走顶栏入口（直连：点下去框就在 click() 里 exec，所以先挂好等框的表）
+    onModalLater([](QWidget* pModal) {
+        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlgM) return false;
+        pDlgM->createButton()->click();   // 20261024 ZJH 缺省一行检测、直接「新建」
+        return true;
+    }, "create: the dialog showed up");
+    pBar->newSolutionButton()->click();
+    pump(200);
+    expect(!qv::isBootFallback(*pSol), "switched: no longer the temporary empty solution");
+    expect(pSol->station(QStringLiteral("工位1")) != nullptr, "the new inspection station is loaded", QString::number(pSol->stations.size()));
+    expect(qv::flowNameOf(*pSol) == QStringLiteral("方案1"), "the loaded recipe hangs on the new flow", qv::flowNameOf(*pSol));
+    expect(!pBar->newSolutionButton()->isVisible(), "a solution is open: 新建方案… steps aside");
+    // 20261024 ZJH 评审：先进方案库再切——切过去时配方号查得到、文件里写死了同一个号
+    const int nNo = pMgr->currentRecipeNo();   // 20261024 ZJH 当前配方号
+    QFile fRecipe(strDirB + QStringLiteral("/配方1.recipe.json"));
+    const int nFileNo = fRecipe.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(fRecipe.readAll()).object().value(QStringLiteral("recipeNo")).toInt() : -1;
+    expect(nNo > 0 && nFileNo == nNo, "the new recipe has its number pinned before the switch", QStringLiteral("%1 / %2").arg(nNo).arg(nFileNo));
+    expect(*pnSwitchNo == nNo, "the switch itself already reports the pinned number", QString::number(*pnSwitchNo));
+    // 20261024 ZJH 评审 A-6：建好了但没切过去——提示框说清楚（不只是底栏），还在原来那份上
+    *pbFailLoad = true;
+    auto pstrBox = std::make_shared<QString>();   // 20261024 ZJH 提示框的字
+    onModalLater([](QWidget* pModal) {
+        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlgM) return false;
+        pDlgM->createButton()->click();   // 20261024 ZJH 缺省 方案2 / 配方2
+        return true;
+    }, "switch failure: the dialog showed up");
+    onModalLater([pstrBox](QWidget* pModal) {
+        auto* pBox = qobject_cast<QMessageBox*>(pModal);
+        if (!pBox) return false;          // 20261024 ZJH 还在框那一步
+        *pstrBox = pBox->text();
+        pBox->done(QMessageBox::Ok);      // 20261024 ZJH 关掉
+        return true;
+    }, "switch failure: the message box showed up");
+    expect(!pWin->showNewSolutionDialog(), "switch failure: reported as not switched");
+    expect(pstrBox->contains(QStringLiteral("没切过去")) && pstrBox->contains(QStringLiteral("配方2")), "the box says it was created but not switched", *pstrBox);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("配方1.recipe.json"), "still on the first recipe", pMgr->currentPath());
+    expect(QFileInfo::exists(strDirB + QStringLiteral("/配方2.recipe.json")), "the second solution's recipe is on disk (pick it from the list)");
+    *pbFailLoad = false;
+
+    // ---- ④ 顶栏入口的两个条件各自起作用（评审 A-3）----
+    auto* pBarT = new TopBar();   // 20261024 ZJH 单独一条顶栏（不释放）
+    expect(pBarT->newSolutionButton()->isHidden(), "top bar alone: no entry until it is made available");
+    pBarT->setNewSolutionAvailable(true);
+    expect(!pBarT->newSolutionButton()->isHidden(), "available + empty library: shown");
+    pBarT->setRecipes({QStringLiteral("1 · 甲")}, 0);
+    expect(pBarT->newSolutionButton()->isHidden(), "a non-empty library hides it");
+    pBarT->setRecipes({}, -1);
+    pBarT->setNewSolutionAvailable(false);
+    expect(pBarT->newSolutionButton()->isHidden(), "not available (a solution is open): hidden even with an empty library");
+    // 20261024 ZJH 运行窗口：开着库外的方案（--solution 指库外文件）、方案库空——不露（那时生产态不该有建方案入口）
+    auto* pSol3 = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("库外方案")));   // 20261024 ZJH 不是临时空方案
+    auto* pMgr3 = new qv::RecipeManager(*pSol3, QString());
+    auto* pWin3 = new RunWindow(*pSol3, *pReg, QVector<qv::PluginRecord>());
+    pWin3->show();
+    pump(100);
+    pWin3->setRecipeManager(pMgr3, strRoot + QStringLiteral("/recipesEmpty3"));
+    pump(50);
+    auto* pBar3 = pWin3->findChild<TopBar*>();
+    expect(pBar3 && pBar3->newSolutionButton()->isHidden(), "a solution open from outside the library: no 新建方案… even with an empty library");
+    pWin3->hide();
+    // 20261024 ZJH 临时空方案 + 方案库不空（开机没有缺省配方）：不露「新建方案…」，下拉里选一份——确认框里「从」那一格写临时空方案的名字（原来是空的）
+    auto* pSol4 = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("（没有打开方案）")));
+    qv::markBootFallback(*pSol4);
+    auto* pMgr4 = new qv::RecipeManager(*pSol4, QString());
+    auto* pWin4 = new RunWindow(*pSol4, *pReg, QVector<qv::PluginRecord>());
+    pWin4->show();
+    pump(100);
+    pWin4->setRecipeManager(pMgr4, strDirB);   // 20261024 ZJH 库里有 配方1、配方2
+    pump(50);
+    auto* pBar4 = pWin4->findChild<TopBar*>();
+    expect(pBar4 && pBar4->newSolutionButton()->isHidden(), "no solution open but a non-empty library: pick from the list, no 新建方案…");
+    auto pstrConfirm = std::make_shared<QString>();   // 20261024 ZJH 确认框的字
+    onModalLater([pstrConfirm](QWidget* pModal) {
+        auto* pBox = qobject_cast<QMessageBox*>(pModal);
+        if (!pBox) return false;
+        *pstrConfirm = pBox->text();
+        for (QAbstractButton* pBtn : pBox->buttons()) {   // 20261024 ZJH 点「取消」（不换）
+            if (pBtn->text() == QStringLiteral("取消")) { pBtn->click(); break; }
+        }
+        return true;
+    }, "switch confirm box showed up");
+    if (pBar4) emit pBar4->recipeIndexSelected(0);   // 20261024 ZJH 用户在下拉里选了第一份
+    pump(100);
+    expect(pstrConfirm->contains(QStringLiteral("（没有打开方案）")), "the confirm box names the temporary empty solution as the one being left", *pstrConfirm);
+    pWin4->hide();
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -4779,6 +5141,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("i18n")) nRc = scenarioI18n(strRoot);             // 20261019 ZJH Q14g
     else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
+    else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -4873,6 +5236,14 @@ TEST_CASE("Q14g i18n: the language select switches user texts, tab names and dia
 TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alarm badge counts, opens the alarm page and hides when acked; panels placed alone sit on the panel host; the top bar has a single-run button") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("uip1"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261024 ZJH P2-a2「新建方案」框与入口（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a2）
+TEST_CASE("P2-a2 newsol ui: the dialog's defaults dodge existing names and free cameras, alignment rows assign cameras per point, refusals stay in the dialog in red, rows add and remove; an empty library shows 新建方案…, the permission gate and cancel write nothing, creating switches to the new solution") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("newsol"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

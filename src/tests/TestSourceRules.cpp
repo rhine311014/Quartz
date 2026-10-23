@@ -436,6 +436,24 @@ TEST_CASE("source rule Q13b: main resolves the boot recipe in order, falls back 
     CHECK(strSrc.contains(QStringLiteral("quartz::vision::isBootFallback(solution)")));
 }
 
+// 20261024 ZJH P2-a2 评审：组合根「开机一份方案都没有」那条路没有用例跑得到（起整个 quartz.exe），靠源码核——
+// 不再装内建示例线（makeDefault）、退回临时空方案并记下、窗口起来后库空才弹「新建方案」框、没建成不弹引导
+TEST_CASE("P2-a2 source rule: with no boot candidate main boots a marked empty placeholder instead of the demo line and asks for a new solution before the guide") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261024 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261024 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK_FALSE(strSrc.contains(QStringLiteral("Solution::makeDefault()")));      // 20261024 ZJH 示例线退役
+    CHECK(strSrc.contains(QStringLiteral("bNoSolutionAtBoot = true")));            // 20261024 ZJH 没候选：记下
+    CHECK(strSrc.count(QStringLiteral("quartz::vision::markBootFallback(solution)")) == 2);   // 20261024 ZJH 装不上、没候选两处都打临时空方案标记
+    const qsizetype nAsk = strSrc.indexOf(QStringLiteral("bNoSolutionAtBoot && recipeMgr.recipes().isEmpty()"));   // 20261024 ZJH 库空才弹
+    const qsizetype nShow = strSrc.indexOf(QStringLiteral("window.showNewSolutionDialog()"));
+    const qsizetype nGuide = strSrc.indexOf(QStringLiteral("FirstRunGuide guide(&window)"));
+    REQUIRE(nAsk >= 0);
+    CHECK(nShow > nAsk);                                                           // 20261024 ZJH 先建方案
+    CHECK(nGuide > nShow);                                                         // 20261024 ZJH 再引导
+    CHECK(strSrc.contains(QStringLiteral("(!bAskNewSolution || bCreated)")));      // 20261024 ZJH 该建没建成不弹引导
+}
+
 // 20261018 ZJH Q13e 评审 P2：组合根的 IO 控制线接线没有用例跑得到，靠源码核——换型预检与装配前都核 IO 冲突、报警台账接上、
 // 开机前起（受控时开机不自动运行）、退出顺序（运行时 shutdown → IO 控制线停 → 产线控制块停：控制块停可能等通道超时数秒，Ready 不能还亮着）
 TEST_CASE("source rule Q13e: main checks the IO conflict in the recipe precheck and before assembly, wires the alarms, starts before boot and stops the IO line before the control block") {

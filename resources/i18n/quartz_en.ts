@@ -13650,6 +13650,10 @@
             <translation>loadSolutionFile: the output pointer is null</translation>
         </message>
         <message>
+            <source>当前是临时空方案（开机配方没装上，或还没有打开方案），不存盘（存下去会盖掉 %1）：先换到一份配方或新建方案再改</source>
+            <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet) and is not saved (saving would overwrite %1): switch to a recipe or create a new solution first</translation>
+        </message>
+        <message>
             <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
             <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
         </message>
@@ -13660,10 +13664,6 @@
         <message>
             <source>方案文件「%1」读不了（%2），已从备份载入</source>
             <translation>Solution file "%1" could not be read (%2); loaded from its backup</translation>
-        </message>
-        <message>
-            <source>当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改</source>
-            <translation>This is the temporary empty solution used because the startup recipe could not be loaded; it is not saved (saving would overwrite %1): change to a recipe first, then edit</translation>
         </message>
         <message>
             <source>这份方案说不出自己属于哪条流程，不能按配方存盘（%1）</source>
@@ -17130,6 +17130,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>（开机配方装不上）</source>
             <translation>(startup recipe could not be loaded)</translation>
+        </message>
+        <message>
+            <source>（没有打开方案）</source>
+            <translation>(no solution open)</translation>
         </message>
         <message>
             <source>产线</source>
@@ -28256,6 +28260,109 @@ This is not a fault and usually needs no action</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::NewSolutionDialog</name>
+        <message>
+            <source>新建方案</source>
+            <translation>New solution</translation>
+        </message>
+        <message>
+            <source>方案</source>
+            <translation>Solution</translation>
+        </message>
+        <message>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC，一个项目一份；名字就是流程文件名</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC, one per project; its name is the flow file name</translation>
+        </message>
+        <message>
+            <source>方案名</source>
+            <translation>Solution name</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份</source>
+            <translation>Recipe = all parameters and templates for one product size; for a new size, save a copy under "Recipes…"</translation>
+        </message>
+        <message>
+            <source>第一个配方</source>
+            <translation>First recipe</translation>
+        </message>
+        <message>
+            <source>＋ 再加一个工位</source>
+            <translation>+ Add a station</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>相机 / 拍照位置</source>
+            <translation>Camera / shot positions</translation>
+        </message>
+        <message>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。目录里没有的相机名先记成模拟相机，到图像源里再选真相机。</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC: create it once per project. A new product size needs no new solution, just save a copy under "Recipes…". Camera names not in the catalog start as simulated cameras; pick the real camera later in the image source.</translation>
+        </message>
+        <message>
+            <source>产线正在跑：点「新建」后会停线，切到新方案。</source>
+            <translation>The line is running: "Create" stops the line and switches to the new solution.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>新建</source>
+            <translation>New</translation>
+        </message>
+        <message>
+            <source>检测</source>
+            <translation>Inspection</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>这个检测工位用的相机；目录里没有的名字先记成模拟相机</source>
+            <translation>Camera for this inspection station; a name not in the catalog starts as a simulated camera</translation>
+        </message>
+        <message>
+            <source> 个拍照位置</source>
+            <translation> shot positions</translation>
+        </message>
+        <message>
+            <source>去掉这个工位</source>
+            <translation>Remove this station</translation>
+        </message>
+        <message>
+            <source>工位（%1 个，现场自己定；建好后也能再加减）</source>
+            <translation>Stations (%1; decided on site, can be added or removed later)</translation>
+        </message>
+        <message>
+            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
+            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::NodeAlign</name>
         <message>
             <source>左对齐</source>
@@ -30722,6 +30829,10 @@ Reason: </translation>
             <translation>Manage Recipes</translation>
         </message>
         <message>
+            <source>已新建方案并切过去：%1</source>
+            <translation>New solution created and opened: %1</translation>
+        </message>
+        <message>
             <source>配方管理</source>
             <translation>Recipe Management</translation>
         </message>
@@ -31322,6 +31433,32 @@ Halt now?</translation>
         <message>
             <source>上下限</source>
             <translation>Limits</translation>
+        </message>
+        <message>
+            <source>建方案要「增删配方」权限（工程师）：登录后点顶栏「新建方案…」</source>
+            <translation>Creating a solution needs the "Manage recipes" permission (engineer): log in, then click "New solution…" in the top bar</translation>
+        </message>
+        <message>
+            <source>新建方案</source>
+            <translation>New solution</translation>
+        </message>
+        <message>
+            <source>建不了配方目录 %1：%2</source>
+            <translation>Cannot create the recipe directory %1: %2</translation>
+        </message>
+        <message>
+            <source>没有「增删配方」权限了（框开着时登出了？）：关掉这个框、登录后再建</source>
+            <translation>The "Manage recipes" permission is gone (logged out while the dialog was open?): close this dialog, log in and try again</translation>
+        </message>
+        <message>
+            <source>没有新建方案：顶栏「新建方案…」随时可以再开</source>
+            <translation>No solution created: "New solution…" in the top bar opens the dialog again any time</translation>
+        </message>
+        <message>
+            <source>方案已经建好（%1），但没切过去：%2
+在顶栏的配方下拉里选它就能切过去。</source>
+            <translation>The solution was created (%1) but could not be switched to: %2
+Pick it in the recipe list in the top bar to switch to it.</translation>
         </message>
         <message>
             <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
@@ -35462,6 +35599,14 @@ Recipe result "%2"</translation>
             <translation>Recipe management: save as new, rename, delete</translation>
         </message>
         <message>
+            <source>新建方案…</source>
+            <translation>New solution…</translation>
+        </message>
+        <message>
+            <source>这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方</source>
+            <translation>No solution on this machine yet: set up the station table (how many stations, inspection or alignment, which cameras) and the first recipe</translation>
+        </message>
+        <message>
             <source>生产</source>
             <translation>Run</translation>
         </message>
@@ -37529,6 +37674,10 @@ Click → back to Live</translation>
             <translation>The recipe folder is not known yet (it has not been scanned)</translation>
         </message>
         <message>
+            <source>当前是临时空方案（开机配方没装上，或还没有打开方案）：先换到一份配方或新建方案再另存</source>
+            <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet): switch to a recipe or create a new solution before saving a copy</translation>
+        </message>
+        <message>
             <source>已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉</source>
             <translation>A recipe named "%1" already exists (%2). Choose another name, or delete that one first</translation>
         </message>
@@ -37571,10 +37720,6 @@ Click → back to Live</translation>
         <message>
             <source>只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）</source>
             <translation>Only a recipe with a number conflict can be renumbered (renumbering other recipes would break the PLC model table)</translation>
-        </message>
-        <message>
-            <source>当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存</source>
-            <translation>This is the temporary empty solution used because the startup recipe could not be loaded: change to a recipe first, then save as</translation>
         </message>
         <message>
             <source>删不掉 %1：%2</source>

@@ -30,6 +30,7 @@ public:
     using StartAllFn = std::function<bool(QString* pErr)>;
 
     // 20260914 ZJH strCurrentPath 是启动时那份方案的来源路径（main.cpp 已经知道它）。
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案，此时换型仍可用，只是"回滚目标"退化成内存里那份快照
     RecipeManager(Solution& solution, const QString& strCurrentPath, QObject* pParent = nullptr);
 
@@ -196,6 +197,7 @@ private:
 // 抽成自由函数是为了能被单元用例直接钉住：两个窗口都是 QWidget，测试进程只有 QCoreApplication，
 // 建部件会当场中止，而这条判据是纯字符串逻辑，可以真跑。
 //   strCurrentRecipePath —— RecipeManager::currentPath()，换过型就是新那份（可能为空）
+// 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
 //   strStartupPath       —— 启动时 main.cpp 算出来的那个路径（可能为空 = 内建缺省方案）
 // 返回空串表示"用 Solution::defaultPath()"，由调用方兜底（保持与既有 closeEvent 一致的口径）
 QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath);

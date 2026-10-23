@@ -3,7 +3,8 @@
 // 20261023 ZJH P2-a2 新建方案（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a2、§2 P2a-6）。
 // 「新建方案」框交来方案名、第一个配方名与工位表：先在内存里搭一份方案（检测行 Solution::addStation、对位行 createAssemblyStation），
 // 再落成两级文件（flows/<方案>.flow.json + <配方>.recipe.json，不写老的单文件格式）。
-// 组合根随后 rescan（配方号扫描时写死，ADR 0028）+ openPath 切过去；本模块不碰运行时、不重装。
+// 运行窗口随后 rescan（配方号扫描时写死，ADR 0028）+ openPath 切过去；本模块不碰运行时、不重装。
+// 20261024 ZJH 从 10应用 挪到这里：「新建方案」框（NewSolutionDialog）要调它，界面层调不到可执行程序里的代码。
 // ============================================================================
 #include "AssemblyDef.h"   // assembly::AsmPosition（对位行的拍照位置表）
 #include "RecipeDoc.h"     // vision::RecipeDoc（writeNewSolutionWith 的配方写法）
@@ -16,7 +17,7 @@
 
 #include <functional>
 
-namespace quartz::app {
+namespace quartz::ui {
 
 // 20261023 ZJH 工位表的一行
 struct NewStationRow {
@@ -51,4 +52,11 @@ using RecipeSaveFn = std::function<bool(const vision::RecipeDoc& doc, const QStr
 bool writeNewSolutionWith(const vision::Solution& sol, const QString& strRecipeDir, const QString& strRecipe, const RecipeSaveFn& fnSaveRecipe,
                           QString* pRecipePath, QString* pErr);
 
-}  // namespace quartz::app
+// 20261024 ZJH 「新建方案」框的缺省名字：strPrefix + N（N 从 1 起），取第一个不在 lstTaken 里的（如「工位1」已有就给「工位2」）
+QString nextFreeName(const QString& strPrefix, const QStringList& lstTaken);
+
+// 20261024 ZJH 对位行按点分相机（原型「按点分配空闲相机」）：nPoints 个点各要一台——先挑相机目录里没被别的行占的（lstKnown 按顺序），
+// 不够再按 strPrefix + N 起新名字（避开 lstKnown 与 lstTaken；新名字落成模拟相机）。建好后在拍照位置表里逐行改
+QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
+}  // namespace quartz::ui

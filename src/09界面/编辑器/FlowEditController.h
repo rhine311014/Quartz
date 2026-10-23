@@ -475,6 +475,7 @@ private:
     // 所以拿不到构造参数，只能事后注入。注入的是"怎么问"而不是"答案"——
     // 存一份答案就会陈旧，这个 bug 正是那么来的。空回调 = 没有换型能力，退回 m_strSolutionPath
     std::function<QString()>    m_fnCurrentPath;
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     QString                     m_strSolutionPath;   // 20260907 ZJH 保存目标；空串 = 内建缺省方案，存回 Solution::defaultPath()（同 RunWindow::closeEvent 的终审 C1 口径）
 
     FlowCanvasModel m_model;      // 本地草稿：画布的唯一数据源，与 m_solution 里的 flow 只在「应用到运行」时合流

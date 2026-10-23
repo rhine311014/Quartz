@@ -341,7 +341,8 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     // 20261015 ZJH Q13b 评审 A-C2 / B-I2：开机配方装不上时退回的临时空方案一律不存——存盘目标会落到 recipes/default.json，
     // 那里很可能是一份好配方（或正是那份没装上的）：编辑器「保存」、配方保护、关窗脏则存都走这里，一处拦住
     if (isBootFallback(sol)) {
-        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改").arg(QFileInfo(strPath).fileName());   // 20261015 ZJH 写原因（调用方要看）
+        // 20261024 ZJH P2-a2 评审 A-2：开机一份方案都没有时也是这块临时空方案（不再装示例线），说法两种情形都对
+        if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "当前是临时空方案（开机配方没装上，或还没有打开方案），不存盘（存下去会盖掉 %1）：先换到一份配方或新建方案再改").arg(QFileInfo(strPath).fileName());   // 20261015 ZJH 写原因（调用方要看）
         return false;   // 20261015 ZJH 失败（原因已写进出参）
     }
     // 20260922 ZJH 判「这是不是一份配方」用两条，任一条成立即是：

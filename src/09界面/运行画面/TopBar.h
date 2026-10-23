@@ -74,6 +74,10 @@ public:
     // 编号与路径的对应由 RunWindow 那一侧按同一个下标查表，两边共用的只有"顺序"这一个约定
     void setRecipes(const QStringList& lstLabels, int nCurrentIndex);
     void setRecipeSwitchEnabled(bool bEnabled);   // 换型进行中禁掉，防连点撞进上一次的停机/装配中间
+    // 20261024 ZJH P2-a2：「新建方案…」入口有没有（RunWindow 接上方案库才有）。露面 = 有入口 **且** 方案库是空的——
+    // 这台机器上还没有方案时它占下拉与「配方…」的位置（两态都露：没有方案时生产态也无事可做）；有了方案库它让开（a4 收进顶栏「方案」菜单）
+    void setNewSolutionAvailable(bool bAvailable);
+    QPushButton* newSolutionButton() const { return m_pBtnNewSolution; }   // 20261024 ZJH 用例：「新建方案…」（可见、点）
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
     // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
@@ -122,6 +126,7 @@ signals:
     // 20260922 ZJH 用户点了「配方…」：打开配方管理（新建 / 另存为 / 重命名 / 删除）。
     // 顶栏只负责报「点了」，具体干什么是 RunWindow 的事——它才认识 RecipeManager 与权限闸
     void recipeManageClicked();
+    void newSolutionClicked();   // 20261024 ZJH P2-a2：点了「新建方案…」（RunWindow 过权限闸后开「新建方案」框）
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -163,6 +168,8 @@ private:
     // 部件在窗口 show() 之前 isVisible() 一律为假，而 setEditEntriesVisible 在构造期就会被调一次，
     // 于是那颗按钮从头到尾没露过面——复审查出来的真缺陷，整个配方管理功能因此压根点不开
     bool            m_bHasRecipes = false;
+    QPushButton*    m_pBtnNewSolution = nullptr;          // 20261024 ZJH P2-a2：「新建方案…」（方案库空时露面）
+    bool            m_bNewSolutionAvailable = false;      // 20261024 ZJH P2-a2：有没有「新建方案」入口（RunWindow 接上方案库才有）
     bool            m_bEditEntriesVisible = false;   // 上一次 setEditEntriesVisible 的值，两处共用  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把

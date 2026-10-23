@@ -49,6 +49,8 @@
 #include "Logger.h"
 #include "NodeErrors.h"   // 20260915 ZJH M3-T4：nodeErrorsOf 的唯一出处
 #include "PermGuard.h"    // 20260915 ZJH M8-T1：受控入口只问能力
+#include "NewSolutionDialog.h"   // 20261024 ZJH P2-a2：「新建方案」框
+#include "NewSolution.h"         // 20261024 ZJH P2-a2：writeNewSolution（落盘在本窗口这一侧，评审 A-5）
 #include "ScopedAuditActor.h"   // 20260925 ZJH P1 复查 R3：强制退出调机态记在「系统」头上
 #include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
@@ -707,6 +709,9 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     m_pRecipes = pManager;
     m_strRecipeDir = strRecipeDir;
     if (!m_pRecipes) return;   // 20260914 ZJH 没注入：下拉保持隐藏，换型入口整个不存在（headless/测试）
+    // 20261024 ZJH P2-a2：有方案库才有「新建方案…」（露不露在 refreshRecipeCombo 里按「没打开方案」定，本函数末尾会调它；
+    // 开机没有方案时组合根直接调 showNewSolutionDialog）
+    connect(m_pTopBar, &TopBar::newSolutionClicked, this, [this] { showNewSolutionDialog(); });   // 20261024 ZJH 点了：开框
 
     // 20260914 ZJH 用户在下拉里选了第 nIndex 项 → 换那一份。下标 → 编号的对应在这里查表：
     // 顶栏只知道"用户点了第几个"，编号与路径是方案库的事（TopBar::setRecipes 的分层注释）
@@ -723,6 +728,8 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
             return QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);   // 与下拉同一格式
         };
         QString strFromLabel = QFileInfo(m_pRecipes->currentPath()).completeBaseName();
+        // 20261024 ZJH P2-a2 评审次要：临时空方案没有路径（确认框原来写成「从「」切换到…」）——用它的名字（「（没有打开方案）」这类）
+        if (strFromLabel.isEmpty()) strFromLabel = m_solution.strName;
         for (const vision::RecipeInfo& info : vec) {
             if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) { strFromLabel = labelOf(info); break; }
         }
@@ -831,6 +838,63 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     });
 
     refreshRecipeCombo();
+}
+
+bool RunWindow::showNewSolutionDialog() {
+    if (!m_pRecipes) return false;              // 20261024 ZJH 没接方案库：没有地方落文件
+    if (m_bNewSolutionOpen) return false;       // 20261024 ZJH 评审次要：已经开着一个（开机那一拍与顶栏点击撞上）——不叠第二层
+    const QScopedValueRollback<bool> guard(m_bNewSolutionOpen, true);   // 20261024 ZJH 这一次进行中（返回时复位）
+    // 20261024 ZJH 闸：建方案是配方管理的事（不判调机态——没有方案时生产态也无事可做，这时只有它能往下走）
+    if (!PermGuard::instance().require(Capability::ManageRecipe)) {
+        // 20261024 ZJH 评审 A-4：开机自动开框时操作员会先被要登录；取消了要说一句、指出路在哪（原来静默返回）
+        m_pFooter->showHint(tr("建方案要「增删配方」权限（工程师）：登录后点顶栏「新建方案…」"), 8000);
+        return false;
+    }
+    {
+        QString strWhy;   // 20261024 ZJH 不能切的原因（受 PLC 控制没接管、产线在忙）
+        if (!lineAllowsRecipeSwitch(&strWhy)) {   // 20261024 ZJH 建成就要切过去：同换型的闸，开框前先拦（不白填一张表）
+            m_pFooter->showHint(strWhy, 6000);
+            return false;
+        }
+    }
+    // 20261024 ZJH 调机态编辑器的草稿先有个了断（同换型：不了断的话 A 方案的草稿会留在新方案的画布上）
+    if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) return false;
+    // 20261024 ZJH 评审 A-1（严重）：配方目录要在——干净机器 / 新根目录上还没有 recipes/，不建的话框能开、「新建」只剩红字
+    {
+        QString strDirErr;   // 20261024 ZJH 建不了的原因
+        if (!foundation::Paths::ensureDir(m_strRecipeDir, &strDirErr)) {
+            QMessageBox::warning(this, tr("新建方案"), tr("建不了配方目录 %1：%2").arg(m_strRecipeDir, strDirErr));   // 20261024 ZJH 框还没开：这是第 2 级
+            return false;
+        }
+    }
+    // 20261024 ZJH 评审 A-5：落盘交到这里——框开着时事件循环照转（闲置登出、PLC 接管 / 停机），写之前再核一次权限与产线闸（不弹登录：那是第 3 级）。
+    // 撤销（P2-b）也在这一侧记
+    const NewSolutionDialog::CreateFn fnCreate = [this](const vision::Solution& sol, const QString& strRecipe, QString* pPath, QString* pErr) {
+        if (!PermGuard::instance().can(Capability::ManageRecipe)) {   // 20261024 ZJH 框开着时登出了
+            if (pErr) *pErr = tr("没有「增删配方」权限了（框开着时登出了？）：关掉这个框、登录后再建");
+            return false;
+        }
+        if (!lineAllowsRecipeSwitch(pErr)) return false;   // 20261024 ZJH 框开着时 PLC 接管 / 产线在忙：不写（建成就要切）
+        return writeNewSolution(sol, m_strRecipeDir, strRecipe, pPath, pErr);   // 20261024 ZJH 两份文件（不覆盖、不留半套、记审计）
+    };
+    NewSolutionDialog dlg(m_solution.cameras, m_strRecipeDir, fnCreate, this);   // 20261024 ZJH 相机目录 = 当前方案的相机
+    dlg.setLineRunning(lineRunning());                                             // 20261024 ZJH 在跑：框里提醒会停线
+    if (dlg.exec() != QDialog::Accepted) {   // 20261024 ZJH 取消：什么都没写
+        if (vision::isBootFallback(m_solution)) m_pFooter->showHint(tr("没有新建方案：顶栏「新建方案…」随时可以再开"), 8000);   // 20261024 ZJH 评审 A-4：没方案时指出路
+        return false;
+    }
+    const QString strPath = dlg.recipePath();   // 20261024 ZJH 两份文件已落盘
+    m_pRecipes->rescan(m_strRecipeDir);         // 20261024 ZJH 先进方案库、号写死（ADR 0028）：切过去时配方号才查得到（产线控制块报的 B+18）
+    QString strErr;                             // 20261024 ZJH 没切过去的原因
+    if (!m_pRecipes->openPath(strPath, &strErr)) {   // 20261024 ZJH 切过去（停线 → 读 → 装配 → 开线；失败 RecipeManager 已回滚）
+        refreshRecipeCombo();   // 20261024 ZJH 下拉跟着方案库变（新的那份已在库里）
+        // 20261024 ZJH 评审 A-6：原来只有 10 s 底栏——方案已建好却没切过去，要明确告诉人去哪切（框已关：这是第 2 级）
+        QMessageBox::warning(this, tr("新建方案"), tr("方案已经建好（%1），但没切过去：%2\n在顶栏的配方下拉里选它就能切过去。").arg(QFileInfo(strPath).fileName(), strErr));
+        return false;
+    }
+    refreshRecipeCombo();   // 20261024 ZJH 下拉选中新的那份、「新建方案…」让开
+    m_pFooter->showHint(tr("已新建方案并切过去：%1").arg(QFileInfo(strPath).fileName()), 5000);
+    return true;   // 20261024 ZJH 建成并切过去
 }
 
 void RunWindow::showRecipeManager() {
@@ -2771,6 +2835,9 @@ void RunWindow::setPreviewControl(PreviewFn fn, PreviewBridge* pBridge) {
 void RunWindow::refreshRecipeCombo() {
     if (!m_pRecipes) return;
     m_pRecipes->rescan(m_strRecipeDir);
+    // 20261024 ZJH P2-a2 评审 A-3：「新建方案…」只在没打开方案（临时空方案）时有——库外的方案文件 + 空方案库时不露（那时生产态不该有建方案入口）。
+    // 换型后都会走到这里，跟着更新；露不露还要与「方案库空」取与（TopBar）
+    m_pTopBar->setNewSolutionAvailable(vision::isBootFallback(m_solution));
     fillRecipeCombo();   // 20261015 ZJH 按扫出的表重灌下拉
 }
 
@@ -4757,6 +4824,7 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     // 存回**这份方案实际读进来的那个文件**（终审 C1）——原实现无条件写 Solution::defaultPath()，于是
     // `quartz.exe --solution recipes/产线A.json` 改完关窗，改动一个字都没进产线A.json（丢改动），
     // default.json 反而被整个换成产线A 的内容（覆盖另一份配方），一次操作两处静默损坏。
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // m_strSolutionPath 由 main.cpp 把它自己算出来的加载路径原样传进来；空串 = 内建缺省方案，此时目标是
     // defaultPath()，文件还不存在就顺手建出来（与原行为一致：内建缺省方案本来就该落到缺省路径上）。
     // 20260907 ZJH U1-a Task 4 附记：本任务把参数页签固定只读、ROI/训练链整体删除后，运行画面自身已经没有

@@ -468,6 +468,7 @@ int main(int argc, char* argv[]) {
     // 20261010 ZJH Q1 装配：装配工位的组合根接线。同样声明在装配器之后：逆序析构时它先死（停轮询、中止动作、摘掉它挂的拆工位钩子）
     quartz::app::AssemblyAssembler asmAsm(pAsmDir);
     s_pAsmAsm = &asmAsm;
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     // 20261015 ZJH Q13b-T4：中间插进缺省配方与上次配方（本机 config/recipes.json）：--solution → 缺省配方 → 上次配方 → recipes/default.json → 内建缺省
     quartz::vision::Solution solution;
@@ -489,6 +490,7 @@ int main(int argc, char* argv[]) {
     QString strBootProblem;
     QJsonObject bootLinkForRole;   // 20261015 ZJH Q13b 评审 A-M8：装不上时从候选文件里看一眼的 link 段（认「本机是不是从机」）
     QString strSolutionPath = strBootCandidate;   // 20261015 ZJH 开机装的那份（装不上清空）
+    bool bNoSolutionAtBoot = false;               // 20261024 ZJH P2-a2：开机一份候选都没有（不是「装不上」）
     if (!strSolutionPath.isEmpty()) {
         // 20260922 ZJH **启动这条路也要认配方**（配方层，用户 09-22）。一开始只把装载器接在换型上，
         // 结果 `--headless --solution 某配方.recipe.json` 装出一个 stations=0 的空壳——
@@ -523,7 +525,11 @@ int main(int argc, char* argv[]) {
         // 20260922 ZJH 告警不拦启动（流程加了节点、配方里有已删节点都不该开不了机），但必须留痕
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);
     } else {
-        solution = quartz::vision::Solution::makeDefault();
+        // 20261024 ZJH P2-a2（设计 §1 a2）：没有任何方案时不再装内建「示例线」（模拟相机 + 一个看不懂的「模板」节点，要自己删掉再另存为）——
+        // 退回空方案、打上「临时空方案」标记（一律不存盘：存下去会落成 recipes/default.json 老格式），窗口起来后方案库也空就弹「新建方案」框
+        solution = quartz::vision::Solution::makeEmpty(QCoreApplication::translate("quartz::app::main", "（没有打开方案）"));
+        quartz::vision::markBootFallback(solution);
+        bNoSolutionAtBoot = true;   // 20261024 ZJH 窗口起来后看方案库空不空，决定弹不弹「新建方案」框
     }
     // 20260927 ZJH ②：装载后引用体检，不拦开机，只留痕（画布角标 / 属性面板常驻行是看得见的那一半）
     for (const quartz::vision::StationDef& st : solution.stations) {
@@ -531,7 +537,7 @@ int main(int argc, char* argv[]) {
     }
     // 20260903 ZJH 终审 M3：方案定下来了，把崩溃遗言的上下文换成真的方案名与来源；此刻还没有任何工位线程，主线程独写
     s_strCrashContext = QStringLiteral("gui, 方案 %1（%2）")   // 崩溃转储的上下文，照旧中文（i18n: skip）
-                            .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("内建缺省方案") : strSolutionPath);   // i18n: skip
+                            .arg(solution.strName, strSolutionPath.isEmpty() ? QStringLiteral("没有打开方案") : strSolutionPath);   // i18n: skip
     quartz::vision::SimCameraConfig camTemplate;
     camTemplate.dFps = 10.0;   // 20260903 ZJH 界面演示用低帧率，肉眼能看见计数在走
     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现。**声明在 solution 之后、window 之前**——它借用方案、注册表、装配器、对位接线与桥；
@@ -562,6 +568,7 @@ int main(int argc, char* argv[]) {
     // 20260904 ZJH 终审 C1：把上面算出来的 strSolutionPath 原样交给窗口当「关窗自动存的目标文件」。
     // 窗口原来无条件存回 Solution::defaultPath()，于是 --solution 打开的方案改了也不落回原文件，
     // 反倒把 default.json 覆盖成另一份配方。这里传的就是 load() 用的那个路径，读写落在同一个文件上；
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串（内建缺省方案）时窗口自己退回 defaultPath()，与原行为一致
     quartz::ui::RunWindow window(solution, registry, host.records(), strSolutionPath);
     // 20260907 ZJH U1-b Task 6：流程编辑器单例——声明在 window 之后（先于 window 析构；两者都只持 solution/
@@ -2814,8 +2821,18 @@ int main(int argc, char* argv[]) {
         pBox->show();
     }
     // 20260916 ZJH M8-T5（U-10）：首次运行三步引导。排到事件循环里再弹，不挡主窗口第一次绘制；勾了「不再显示」就记进设置
-    if (quartz::ui::FirstRunGuide::shouldShow()) {
-        QTimer::singleShot(400, &window, [&window] { quartz::ui::FirstRunGuide guide(&window); guide.exec(); });
+    // 20261024 ZJH P2-a2：开机没有方案、方案库也空 → 先弹「新建方案」框（建成即切过去；取消了顶栏「新建方案…」还能再开），引导排在它后面
+    // （引导三步讲的是已经有方案之后的事）。方案库不空时不弹：下拉里选一份就行
+    const bool bAskNewSolution = bNoSolutionAtBoot && recipeMgr.recipes().isEmpty();
+    if (bAskNewSolution || quartz::ui::FirstRunGuide::shouldShow()) {
+        QTimer::singleShot(400, &window, [&window, bAskNewSolution] {
+            const bool bCreated = bAskNewSolution && window.showNewSolutionDialog();   // 20261024 ZJH 先建方案
+            // 20261024 ZJH 评审 A-4：引导讲的是有方案之后的事——该建方案却没建成（取消 / 没权限）就不弹，下次开机再说
+            if (quartz::ui::FirstRunGuide::shouldShow() && (!bAskNewSolution || bCreated)) {   // 20261024 ZJH 再引导（照旧：勾了「不再显示」就不弹）
+                quartz::ui::FirstRunGuide guide(&window);
+                guide.exec();
+            }
+        });
     }
     // 20260904 ZJH S1-b Task 6：关窗自动存发生在 window 的 closeEvent 里（设计 §6.5），也就是这次 app.exec()
     // 返回之前——那一刻工位与相机都还在跑，但方案对象（solution）只被主线程读写：StationRunner 只读自己那份
