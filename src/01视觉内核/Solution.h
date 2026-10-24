@@ -24,6 +24,8 @@ public:
 
     // 20260927 ZJH ②-V1：读进来时文件的格式版本（比本程序新的在 fromJson 就被拒绝）；写出写内容要的最低版本（20261011 ZJH Q2d：requiredFormatVersion）
     int                 nVersion = 1;
+    // 20261024 ZJH P2-a5（评审第二轮重要 4）：写出时至少写这一版（缺省 1 = 照旧按内容定）。只有流程文件那一份（flowDocOf）设成 3；不读不存，不进指纹
+    int                 nMinWriteVersion = 1;
     QString             strName;
     QVector<StationDef> stations;
     // 20260903 ZJH S1：相机段（设计 §3.6 / §4.1），相机名 → {folder, loop, fps, width, height, startIndex, poolBlocks}，键都可选；

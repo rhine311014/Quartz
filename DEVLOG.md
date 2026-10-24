@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 17:59 - P2-a5 工具连线归方案
+- **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/FileFormat.h`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/工具流程/ToolConnect.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipePush.cpp`, `src/09界面/运行画面/RecipeDiff.cpp`, `src/09界面/系统页/NewSolution.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestRecipeConnections.cpp`（新增）, `src/tests/TestRecipeMenus.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowBranch.cpp`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-24 选 A：连线（整个值就是引用的四种格式，`connectionKeysFor`）一律取流程的、配方里不写不用；发送模板 / PLC 表 / 计算规则仍随配方。配方格式升 3（程序认到 3，旧程序拒开新配方）；流程文件至少写 3（`flowDocOf` 是写流程的唯一出口：摘配方独有键与「尚未设定」）。老配方（< 3）在流程那份靠不住（老程序写进去的 recipeUnset / 新的 connReset 标记，或没写这个键）时沿用自己的连线并置脏；靠得住却不同 → 以方案为准、逐节点逐键报警（来源「配方连线」）+ 审计。只改连线不撤「尚未设定」；接线撤 connReset；老配方读-改-存保留版本；连线不推、对比表连线行不可勾；改名确认只看非连线引用。取舍 P2a-11。评审两轮（Sonnet）严重 1 / 重要 5 / 次要若干修完，接受 2 条局限写进设计；变异 43 处全红（第一轮存活 1 处：新建方案绕开 flowDocOf 时流程写成版本 1，补版本断言后变红）；全量 4415 条两遍全绿
+- **关联功能**: P2 里程碑 1 · a5 方案 / 配方分层
+
 ### 14:10 - P2-a4 顶栏方案与配方下拉
 - **修改文件**: `src/09界面/运行画面/RecipeMenus.h/.cpp`（新增）, `src/09界面/系统页/NewRecipeDialog.h/.cpp`（新增）, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/LineControlService.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestRecipeMenus.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
 - **修改类型**: 新增

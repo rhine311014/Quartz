@@ -499,8 +499,20 @@ int main(int argc, char* argv[]) {
         // 必须用**同一个**装载器，不能各走各的
         QStringList lstWarn;
         QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：方案 / 流程读坏了、退了备份的说明（报警 + 审计）
+        QStringList lstConnConflicts;   // 20261024 ZJH P2-a5：配方里的连线与方案不同、以方案为准的说明（报警 + 审计）
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
-        const bool bBootLoaded = quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn, &lstRecovered);
+        const bool bBootLoaded = quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn, &lstRecovered, &lstConnConflicts);
+        // 20261024 ZJH P2-a5（评审重要 1）：判定规则的左右字段归方案、上下限还在配方，对不上会误判——现场必须知道：审计 + 报警（不只进日志）
+        if (bBootLoaded) {
+            for (const QString& strNote : lstConnConflicts) {
+                quartz::foundation::Audit::record(QStringLiteral("配方连线以方案为准"), strSolutionPath, strNote);   // 20261024 ZJH 审计：哪份、哪几处
+            }
+            if (!lstConnConflicts.isEmpty()) {   // 20261024 ZJH 同上面退备份：事件循环起来后再报（底栏才接上）
+                QTimer::singleShot(0, &alarmCenter, [&alarmCenter, lstConnConflicts] {
+                    for (const QString& strNote : lstConnConflicts) alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "配方连线"), strNote);   // 20261024 ZJH 来源「配方连线」
+                });
+            }
+        }
         // 20261021 ZJH 退了备份：产线照常开机（备份是上一次存成功的那一版），但现场必须知道——报警台账（警告）+ 审计
         for (const QString& strRec : lstRecovered) {
             quartz::foundation::Audit::record(QStringLiteral("方案从备份载入"), strSolutionPath, strRec);   // 20261021 ZJH 审计：哪份、为什么
@@ -2497,8 +2509,16 @@ int main(int argc, char* argv[]) {
     recipeMgr.setLoader([&registry, &alarmCenter](const QString& strPath, quartz::vision::Solution* pOut, QString* pErr) {
         QStringList lstWarn;
         QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：换型读的配方 / 流程坏了、退了备份的说明
+        QStringList lstConnConflicts;   // 20261024 ZJH P2-a5：配方里的连线与方案不同、以方案为准的说明
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());
-        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn, &lstRecovered);
+        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn, &lstRecovered, &lstConnConflicts);
+        // 20261024 ZJH P2-a5（评审重要 1）：同开机——报警 + 审计（装成了才报：没装成这些说法作废）
+        if (bOk) {
+            for (const QString& strNote : lstConnConflicts) {
+                alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "配方连线"), strNote);   // 20261024 ZJH 来源「配方连线」
+                quartz::foundation::Audit::record(QStringLiteral("配方连线以方案为准"), strPath, strNote);   // 20261024 ZJH 审计
+            }
+        }
         // 20260922 ZJH 告警不拦装载（流程加了节点、配方里有已删节点，都不该让换型失败），
         // 但**必须留痕**：不然用户看到的是"换成功了"，而某个节点其实跑的是缺省参数
         for (const QString& strWarn : lstWarn) QZ_LOGW("配方", strWarn);

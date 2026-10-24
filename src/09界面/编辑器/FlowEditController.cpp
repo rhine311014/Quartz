@@ -318,9 +318,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
                                                  : lst.mid(0, 3).join(tr("、")) + tr(" 等 %1 份").arg(lst.size());
         return QMessageBox::question(this, tr("重命名节点"),
                    // 20260925 ZJH P3 复查 R7：名单里也有「别的节点引用了它」的配方，后果写全——不只是按缺省跑
-                   tr("还有 %1 份配方存着「%2」的参数、或其中别的节点引用了它：%3。\n\n"
-                                  "配方里的参数与引用都按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑"
-                                  "（界面会提示「本配方尚未设定」），引用它的判定 / 下游找不到它，会判 NG。当前这份配方不受影响。\n\n仍然改名？")
+                   // 20261024 ZJH P2-a5（评审次要 1）：连线归方案、改名时一起改好了——后果只剩配方里按名存的参数值与模板 / 规则里的引用
+                   tr("还有 %1 份配方存着「%2」的参数、或其中的发送模板 / PLC 表 / 计算规则引用了它：%3。\n\n"
+                                  "连线属于方案，改名时一起改好了；配方里的参数值与模板 / 规则里的引用按节点名对号，改成「%4」之后它们对不上："
+                                  "切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），模板 / 规则里引用它的那几处取不到值。"
+                                  "当前这份配方不受影响。\n\n仍然改名？")
                        .arg(lst.size()).arg(strOld, strNames, strNew),
                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     });

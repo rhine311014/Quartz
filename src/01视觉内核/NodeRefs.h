@@ -78,6 +78,17 @@ QVector<NodeRefTarget> refsIn(NodeRefFormat format, const QString& strValue);
 // 20260927 ZJH ②：这个算子类型有哪些引用槽（类型为空的登记 = 所有类型都有，比如输入图键）。按登记顺序
 QVector<NodeRefSlot> refSlotsFor(const QString& strType);
 
+// 20261024 ZJH P2-a5（设计 P2a-11，用户 10-24 选 A）：这个格式是不是「连线」——整个值就是引用（输入图、裸节点名、节点名列表、单个「名.字段」）。
+// 连线归方案：合成时取流程的、抽配方时不写；文本 / 整表里夹着引用的（发送模板、PLC 分配表、计算规则）不算，仍随配方。工作区的连线页签同一判定
+bool isConnectionFormat(NodeRefFormat format);
+// 20261024 ZJH P2-a5：这个算子类型的连线键（登记表里格式是连线的那些，含所有类型都有的吃图键）
+QStringList connectionKeysFor(const QString& strType);
+// 20261024 ZJH P2-a5（评审第二轮重要 2）：流程节点 extra 里的标记——「流程文件里这个节点的连线是重置出来的缺省，不是谁接的」。
+// 老程序把配方没设定的节点按缺省重置、连 recipeUnset 一起写进流程文件；本程序写流程时摘掉 recipeUnset（配方层的），
+// 节点仍靠不住时改记这个（流程层的，合成时打、写流程时留）。带它的节点合成时连线算靠不住（老配方沿用自己的）；
+// 有人接线（setParam / setParams / 画布绑定改到连线键）就撤
+inline constexpr char kConnResetKey[] = "connReset";
+
 // 20260927 ZJH ②：这个格式的值拆出来的**原始项**（去首尾空白、去空项），不管是不是「名.字段」形状——给体检查写法用
 //（填成数字、全角句点、只填了节点名……refsIn 会把它们跳过，这里要拿到才能报）。
 // FieldRef = 整个值一项；FieldRefList / NameList 按分隔符；BareName 一项；Template = 每个 {…} 的内容；JsonRowsKey = 每行的 key

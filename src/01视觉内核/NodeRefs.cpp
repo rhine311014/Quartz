@@ -357,6 +357,19 @@ QVector<NodeRefSlot> refSlotsFor(const QString& strType) {
     return vec;
 }
 
+bool isConnectionFormat(NodeRefFormat format) {
+    // 20261024 ZJH P2-a5：整个值就是引用的四种（工作区的连线页签认的也是这四种）；模板 / 整表里夹着引用的不算
+    return format == NodeRefFormat::FieldRefList || format == NodeRefFormat::FieldRef || format == NodeRefFormat::BareName || format == NodeRefFormat::NameList;
+}
+
+QStringList connectionKeysFor(const QString& strType) {
+    QStringList lst;   // 20261024 ZJH 结果（登记表顺序）
+    for (const NodeRefSlot& slot : refSlotsFor(strType)) {   // 20261024 ZJH 这个类型的引用槽
+        if (isConnectionFormat(slot.format) && !lst.contains(slot.strKey)) lst << slot.strKey;   // 20261024 ZJH 连线：收下
+    }
+    return lst;   // 20261024 ZJH 交回
+}
+
 QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew) {
     const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 字段不含点：最后一个点左边整段是节点名
     // 20260926 ZJH 没有点、点在最前（没有节点名）、或节点名不是整词等于旧名：不是这个节点的键

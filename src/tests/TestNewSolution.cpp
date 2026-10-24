@@ -352,6 +352,7 @@ TEST_CASE("P2-a2 writeNewSolution: flow + recipe files only (two-level format); 
     CHECK(oFlow.value(QStringLiteral("name")).toString() == QStringLiteral("外壳检测线"));
     CHECK_FALSE(oFlow.contains(QStringLiteral("flow")));       // 20261024 ZJH 流程不记挂在哪条流程上
     CHECK_FALSE(oFlow.contains(QStringLiteral("recipeNo")));   // 20261024 ZJH 型号是配方的
+    CHECK(oFlow.value(QStringLiteral("version")).toInt() == kConnInFlowVersion);   // 20261024 ZJH P2-a5：流程至少写 3（走 flowDocOf），认到 2 的旧程序拒开
     const QJsonObject oRecipe = readJson(strRecipePath);   // 20261024 ZJH 配方文件
     CHECK(oRecipe.value(QStringLiteral("flow")).toString() == QStringLiteral("外壳检测线"));
     CHECK(oRecipe.value(QStringLiteral("assetDir")).toString() == QStringLiteral("assets/φ8_小件"));

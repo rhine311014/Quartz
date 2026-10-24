@@ -171,10 +171,7 @@ bool writeNewSolutionWith(const vision::Solution& sol, const QString& strRecipeD
     if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {   // 20261023 ZJH 流程目录建不了：拒
         return fail(pErr, QCoreApplication::translate("NewSolution", "建不了流程目录 %1：%2").arg(strFlowDir, strDirErr));
     }
-    vision::Solution flow = sol;                          // 20261023 ZJH 流程文件那一份
-    flow.strName = strFlowName;                           // 20261023 ZJH 流程文件里的 name 就是流程名
-    flow.extra.remove(QStringLiteral("flow"));            // 20261023 ZJH 流程自己不记「挂在哪条流程上」
-    flow.extra.remove(QStringLiteral("recipeNo"));        // 20261023 ZJH 型号是配方的属性
+    vision::Solution flow = vision::flowDocOf(sol, strFlowName);   // 20261023 ZJH 流程文件那一份（20261024 ZJH P2-a5：写流程文件同一出口）
     QString strSaveErr;                                   // 20261023 ZJH 存盘原因
     if (!flow.save(strFlowPath, &strSaveErr)) {           // 20261023 ZJH ① 流程写不成：拒（还没写配方，没有半套）
         return fail(pErr, QCoreApplication::translate("NewSolution", "流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr));

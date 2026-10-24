@@ -5,6 +5,7 @@
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
 #include "FlowDiff.h"     // 20260927 ZJH ④：replaceFlow 审计写逐项差异
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P6：穴位改动的审计摘要
+#include "NodeRefs.h"          // 20261024 ZJH P2-a5：连线键（只改连线不撤「尚未设定」）
 #include "Paths.h"
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：setNodeExposes 的读写、核对与清单
 #include "StationFrameSource.h"   // 20260929 ZJH M9 C4：绑定校验要知道工位的图像来源（文件来源不开相机）
@@ -198,7 +199,7 @@ QJsonObject Solution::toJson() const {
     QJsonObject o = extra;
     // 20260927 ZJH ②-V1：写出的就是本程序的格式。
     // 20261011 ZJH Q2d：版本号写**内容要的最低版本**（全部工位取最大）——没有默认支写 1，旧程序照旧能开；有默认支写 2，旧程序拒开
-    int nWriteVersion = 1;   // 要写的格式版本
+    int nWriteVersion = std::max(1, nMinWriteVersion);   // 要写的格式版本（20261024 ZJH P2-a5：流程文件至少 3）
     for (const StationDef& def : stations) nWriteVersion = std::max(nWriteVersion, requiredFormatVersion(def.flow));
     o.insert(QStringLiteral("version"), nWriteVersion);
     o.insert(QStringLiteral("name"), strName);
@@ -334,7 +335,11 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
     // 20260925 ZJH A3c：**用户动过这个节点的参数 = 确认过它在本配方里的设定**，撤掉「本配方尚未设定」标记。
     // 标记是换型合成时打的（流程后来加的节点、旧配方里没有它 → 按缺省补齐）。只有这里撤：
     // 存盘时 extractRecipe 会跳过仍带标记的节点，缺省值不会被当成"这份配方的设定"写回去
-    pNode->extra.remove(QStringLiteral("recipeUnset"));
+    // 20261024 ZJH P2-a5（评审重要 2）：**连线除外**——连线归方案、所有配方共用，接一条线不等于审过这份配方里这个节点的参数值；
+    // 撤了标记，下次存盘就把一整套没人看过的缺省值当成这份配方的设定写进去（连线照样随流程文件存下）
+    // 20261024 ZJH 评审第二轮重要 2：接了线 = 流程里这份连线有人定过，撤「重置出来的缺省」标记
+    if (!connectionKeysFor(pNode->strType).contains(strKey)) pNode->extra.remove(QStringLiteral("recipeUnset"));
+    else pNode->extra.remove(QLatin1String(kConnResetKey));
     // 20260915 ZJH M8-T1：审计——谁在何时把哪个参数从 A 改成 B（用户名由 Audit 上下文补）。记的是修正后的值
     // 20260928 ZJH ⑤b P6（R11）：穴位是一整段 JSON，照原样记看不懂——记摘要「6 个穴」→「5 个穴（删 3 号）」
     if (strKey == QLatin1String("cavities")) {
@@ -382,7 +387,16 @@ bool Solution::setParams(const QString& strStation, const QString& strNode, cons
     if (!triggerParamsAcceptable(strStation, strNode, params, pErr)) return false;       // 20261011 ZJH Q2d：触发工位改目标——预演
     pNode->params = params;                                                              // 20261007 ZJH 落地
     m_bDirty = true;                                                                     // 20261007 ZJH 置脏
-    pNode->extra.remove(QStringLiteral("recipeUnset"));                                  // 20261007 ZJH 同 setParam：动过 = 确认过本配方的设定
+    // 20261007 ZJH 同 setParam：动过 = 确认过本配方的设定（20261024 ZJH P2-a5：只改了连线的不算，见 setParam）
+    const QStringList lstConn = connectionKeysFor(pNode->strType);                       // 20261024 ZJH 这个节点的连线键
+    bool bValueTouched = false;                                                          // 20261024 ZJH 有没有改到连线以外的键
+    bool bConnTouched = false;                                                           // 20261024 ZJH 有没有改到连线
+    for (auto it = values.cbegin(); it != values.cend(); ++it) {                         // 20261024 ZJH 逐键看
+        if (lstConn.contains(it.key())) bConnTouched = true;                             // 20261024 ZJH 改到连线了
+        else bValueTouched = true;                                                       // 20261024 ZJH 改到参数值了
+    }
+    if (bValueTouched) pNode->extra.remove(QStringLiteral("recipeUnset"));               // 20261024 ZJH 改到值才撤
+    if (bConnTouched) pNode->extra.remove(QLatin1String(kConnResetKey));                 // 20261024 ZJH 评审第二轮重要 2：接了线撤重置标记
     if (!strAuditTo.isEmpty()) {   // 20261007 ZJH 调用方给了合并说法（如「编辑目标切到 品种 2·候补 1」）：整批一条
         foundation::Audit::record(QStringLiteral("参数 %1/%2").arg(strStation, strNode), strAuditFrom, strAuditTo);
     } else {   // 20261007 ZJH 没给：逐键记（与 setParam 同一个写法）

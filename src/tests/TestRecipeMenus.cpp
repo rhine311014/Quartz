@@ -105,6 +105,13 @@ TEST_CASE("P2-a4 new recipe: all defaults writes no parameters and every tool co
     Solution built;
     QString strErr, strFirst;
     REQUIRE_MESSAGE(ui::buildNewSolution(spec, QJsonObject(), &built, &strErr), strErr.toStdString());
+    {   // 20261024 ZJH P2-a5：工位1 里加一个吃图的斑点、连到图像源（连线归方案：全缺省新建的配方也要保住它）
+        FlowNode blob;
+        blob.strName = QStringLiteral("斑点");
+        blob.strType = QStringLiteral("Blob");
+        blob.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+        built.stations[0].flow.nodes << blob;
+    }
     REQUIRE_MESSAGE(ui::writeNewSolution(built, tmp.path(), spec.strRecipe, &strFirst, &strErr), strErr.toStdString());
     Solution sol;   // 20261024 ZJH 开着第一份（合成产物）
     REQUIRE_MESSAGE(loadSolutionFile(strFirst, flowDirOf(tmp.path()), menusReg(), &sol, &strErr), strErr.toStdString());
@@ -121,9 +128,14 @@ TEST_CASE("P2-a4 new recipe: all defaults writes no parameters and every tool co
     Solution backDefaults;
     REQUIRE_MESSAGE(loadSolutionFile(strPath, flowDirOf(tmp.path()), menusReg(), &backDefaults, &strErr), strErr.toStdString());
     const QStringList lstUnset = recipeUnsetNodes(backDefaults);
-    CHECK(lstUnset.size() == 2);   // 20261024 ZJH 两个工位的图像源都标了
+    CHECK(lstUnset.size() == 3);   // 20261024 ZJH 两个工位的图像源、工位1 的斑点都标了
     CHECK(lstUnset.contains(QStringLiteral("工位1 · 图像源")));
     CHECK(lstUnset.contains(QStringLiteral("工位2 · 图像源")));
+    CHECK(lstUnset.contains(QStringLiteral("工位1 · 斑点")));
+    // 20261024 ZJH P2-a5 用户选 A：连线归方案——全缺省只重置值，斑点照样连着图像源（原来清成缺省：没连上、标黄）
+    const FlowNode* pBlob = backDefaults.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("斑点"));
+    REQUIRE(pBlob != nullptr);
+    CHECK(pBlob->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("图像源.image"));
     QString strCopy;
     REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("照抄"), &strErr, RecipeManager::RecipeStart::CopyCurrent, &strCopy), strErr.toStdString());
     Solution backCopy;

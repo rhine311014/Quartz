@@ -400,6 +400,7 @@ add_executable(quartz_tests
     TestNewSolution.cpp        # 20261023 ZJH P2-a2 新建方案（工位表 → 方案 → 两级文件）
     TestStationEdit.cpp        # 20261024 ZJH P2-a3 左栏增删工位的组合根那一跳（产线闸、重装、清孤儿配方键）
     TestRecipeMenus.cpp        # 20261024 ZJH P2-a4 顶栏方案 / 配方下拉该列什么、新建配方两种起点
+    TestRecipeConnections.cpp  # 20261024 ZJH P2-a5 工具之间的连线归方案（合成取流程的、配方不写）
     # 20260907 ZJH U1-b Task 2：FlowCanvasModel 纯模型——去重命名/缺省参数/成环拒绝/删节点连带删边/自动布局
     TestFlowCanvasModel.cpp
     # 20260907 ZJH U1-c Task 1：gridShape 工位数→行列映射 + StepGate 逐帧步进状态机，两段纯 QtCore 逻辑

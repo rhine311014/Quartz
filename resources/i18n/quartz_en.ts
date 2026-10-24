@@ -13662,6 +13662,18 @@
             <translation>Recipe "%1" refers to flow "%2", but the flow passed in is "%3"</translation>
         </message>
         <message>
+            <source>%1（配方「%2」→ 方案「%3」）</source>
+            <translation>%1 (recipe "%2" → solution "%3")</translation>
+        </message>
+        <message>
+            <source>配方「%1」的「%2/%3」连线与方案不同，以方案为准：%4。连线属于方案、所有配方共用，请核对这份配方的判定与输入</source>
+            <translation>Recipe "%1": the connections of "%2/%3" differ from the solution; the solution's are used: %4. Connections belong to the solution and are shared by all recipes; please check this recipe's judgement and inputs</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>loadSolutionFile: 输出指针为空</source>
             <translation>loadSolutionFile: the output pointer is null</translation>
         </message>
@@ -17177,6 +17189,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>装配工位「%1」没在运行：先按顶栏「启动」</source>
             <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>配方连线</source>
+            <translation>Recipe connections</translation>
         </message>
         <message>
             <source>方案文件</source>
@@ -25427,18 +25443,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Rename Node</translation>
         </message>
         <message>
-            <source>还有 %1 份配方存着「%2」的参数、或其中别的节点引用了它：%3。
-
-配方里的参数与引用都按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），引用它的判定 / 下游找不到它，会判 NG。当前这份配方不受影响。
-
-仍然改名？</source>
-            <translation>%1 other recipes store parameters of "%2", or have other nodes referring to it: %3.
-
-Parameters and references in recipes are matched by node name; after renaming to "%4" they will not match: when switching to those recipes, this node runs with default parameters (the UI shows "not set in this recipe"), and judges / downstream nodes referring to it cannot find it and judge NG. The current recipe is not affected.
-
-Rename anyway?</translation>
-        </message>
-        <message>
             <source>正在编辑 ROI，已锁定，无法撤销/重做</source>
             <translation>Editing an ROI; locked, cannot undo / redo</translation>
         </message>
@@ -25637,6 +25641,18 @@ Rename anyway?</translation>
         <message>
             <source>「%1」：参数在右侧；重新建模点「训练」，或点图像上方的「ROI」重框模型区</source>
             <translation>"%1": parameters are on the right; to rebuild the model click "Train", or click "ROI" above the image to redraw the model region</translation>
+        </message>
+        <message>
+            <source>还有 %1 份配方存着「%2」的参数、或其中的发送模板 / PLC 表 / 计算规则引用了它：%3。
+
+连线属于方案，改名时一起改好了；配方里的参数值与模板 / 规则里的引用按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），模板 / 规则里引用它的那几处取不到值。当前这份配方不受影响。
+
+仍然改名？</source>
+            <translation>%1 other recipe(s) store parameters of "%2", or reference it in a send template / PLC table / calculation rule: %3.
+
+Connections belong to the solution and are updated by the rename. Parameter values and template / rule references in recipes are matched by node name; after renaming to "%4" they no longer match: when switching to those recipes this node runs with default parameters (shown as "not set in this recipe"), and the template / rule entries that reference it get no value. The current recipe is not affected.
+
+Rename anyway?</translation>
         </message>
         <message>
             <source>图像源</source>
@@ -30505,6 +30521,10 @@ If you are sure, click "Write Anyway"</translation>
         <message>
             <source>（未写，按缺省）</source>
             <translation>(not written, default)</translation>
+        </message>
+        <message>
+            <source>%1/%2.%3：这是连线，属于方案、所有配方共用（存盘即对全部配方生效），不用推</source>
+            <translation>%1/%2.%3: this is a connection; it belongs to the solution and is shared by all recipes (saving applies it to every recipe), so it is not pushed</translation>
         </message>
         <message>
             <source>%1/%2：这份配方没设定过这个节点（按缺省跑），整节点跳过</source>

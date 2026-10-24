@@ -45,8 +45,7 @@ QSet<QString> reachOf(const vision::Flow& flow, const QString& strNode, bool bDo
 
 // 20261011 ZJH 工作区能连的引用格式（整表类——PLC 写表、计算规则、发送模板——只在右栏面板改）
 bool connectableFormat(vision::NodeRefFormat format) {
-    return format == vision::NodeRefFormat::FieldRefList || format == vision::NodeRefFormat::FieldRef
-        || format == vision::NodeRefFormat::BareName || format == vision::NodeRefFormat::NameList;
+    return vision::isConnectionFormat(format);   // 20261024 ZJH P2-a5：与「连线归方案」同一判定（合成 / 抽配方用的那份），只此一处
 }
 
 // 20261011 ZJH 名字列表（分号分隔、两头空白不算、空项不要）

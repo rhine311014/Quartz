@@ -203,10 +203,11 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
             // 20260926 ZJH D1-A1：画布登记了「待应用」的输入图绑定（连线自动绑定 / 删中间节点后回绑），用草稿里那一个键盖上去——
             // 原先整份取方案参数，在「图像源 → 找圆」中间插「预处理」再应用，找圆仍读 图像源.image，预处理白跑、不报错。
             // 只盖这一个键：其余参数照旧以方案为准。草稿里值是草稿名空间的（改名时 rewriteNodeRefs 已同步），不再换名。
-            // 绑定是真改参数，与面板改参一样算「确认过本配方的设定」，撤掉尚未设定标记（否则存配方跳过这个节点，绑定进不了配方）
+            // 20261024 ZJH P2-a5（评审重要 2）：绑定是连线，连线归方案——**不撤**「尚未设定」标记（原先撤：绑定进不了配方。
+            // 现在连线随流程文件存下、所有配方共用，配方照旧跳过这个没人审过参数值的节点）
             if (m_setImagePending.contains(node.strName) && varDraftImage.isValid()) {
                 node.params.set(kImageFromKey, varDraftImage);
-                node.extra.remove(QStringLiteral("recipeUnset"));
+                node.extra.remove(QLatin1String(vision::kConnResetKey));   // 20261024 ZJH 评审第二轮重要 2：接了线，流程这份连线有人定过
             }
         }
         // 20260918 ZJH 用户 09-18 节点勾选：**启用标志以草稿为准**，不从方案回读。它与参数是两类东西——

@@ -220,7 +220,15 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：方案 / 流程读坏了、退了备份的说明（无头打到标准输出 + 审计）
     const QString strFlowDir = flowDirOf(quartz::foundation::Paths::recipes());
     auto loadOne = [&](const QString& strPath) {
-        const bool bOk = loadSolutionFile(strPath, strFlowDir, registry, &solution, &strErr, &lstRecipeWarn, &lstRecovered);
+        QStringList lstConnConflicts;   // 20261024 ZJH P2-a5：配方里的连线与方案不同、以方案为准的说明
+        const bool bOk = loadSolutionFile(strPath, strFlowDir, registry, &solution, &strErr, &lstRecipeWarn, &lstRecovered, &lstConnConflicts);
+        // 20261024 ZJH P2-a5（评审重要 1）：无头常被拿来做验收与长跑——打出来、记审计（同退备份）
+        if (bOk) {
+            for (const QString& strNote : lstConnConflicts) {
+                out << "recipe connection overridden by solution: " << strNote << "\n";   // 20261024 ZJH 标准输出一行
+                quartz::foundation::Audit::record(QStringLiteral("配方连线以方案为准"), strPath, strNote);   // 20261024 ZJH 审计
+            }
+        }
         // 20261021 ZJH 退了备份：照常跑（备份是上一次存成功的那一版），但无头常被拿来做验收与长跑——打出来、记审计
         for (const QString& strRec : lstRecovered) {
             out << "solution recovered from backup: " << strRec << "\n";   // 20261021 ZJH 标准输出一行

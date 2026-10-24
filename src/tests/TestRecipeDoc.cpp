@@ -633,7 +633,9 @@ TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更�
     CHECK(strErr.contains(QStringLiteral("配方文件")));
     r.insert(QStringLiteral("version"), 0);
     CHECK(doc.fromJson(r, &strErr));
-    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == kRecipeFormatVersion);   // 20261011 ZJH Q2d：配方一律 1
+    // 20261024 ZJH P2-a5 评审第二轮重要 3：读进来的老配方写回保留它的版本（0 按 1）——带着老连线的不能被当成新格式；新建的写本程序的格式
+    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == 1);   // 20261011 ZJH Q2d：配方一律 1
+    CHECK(RecipeDoc().toJson().value(QStringLiteral("version")).toInt() == kRecipeFormatVersion);
 }
 
 TEST_CASE("②-V1: 配方或它要的流程是更新版本存的——装不上，报格式版本") {

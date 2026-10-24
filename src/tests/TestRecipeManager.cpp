@@ -1035,24 +1035,28 @@ TEST_CASE("B2 改名点名: 只列同一流程、非当前、真存着这个节�
 
 // 20260925 ZJH P3 复查 R7：改名守卫只查「存着这个节点参数」的配方，漏了「别的节点引用它」的——
 // 配方乙没存卡尺的参数，但乙的判定写着 useNodes=卡尺：改名之后切到乙，判定找不到「卡尺.ok」，每件 NG，却一句提示都没有
-TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方") {
+// 20261024 ZJH P2-a5：判定的 useNodes 是连线，连线归方案（改名时方案里一起改好）——引用改用配方里的发送模板（非连线，仍按名对号）
+TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方（发送模板；连线不算）") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
-    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strJudgeUse, int nNo) {
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strTemplate, int nNo) {
         RecipeDoc doc;
         doc.strName = strName;
         doc.strFlow = QStringLiteral("AA区圆角");
         doc.nRecipeNo = nNo;
         quartz::abi::ParamSet ps;
-        ps.set(QStringLiteral("useNodes"), strJudgeUse);
-        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("判定")), ps);
+        ps.set(QStringLiteral("template"), strTemplate);
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("发送")), ps);
+        quartz::abi::ParamSet psJudge;   // 20261024 ZJH 判定的 useNodes 是连线：配方里写着也不算（老配方才会有）
+        psJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("判定")), psJudge);
         QString strErr;
         REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
     };
-    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("卡尺"), 1);
-    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("件定位;卡尺"), 2);   // 引用了：该列
-    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("件定位"), 3);        // 没引用
-    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("卡尺尺"), 4);        // 名字只是前缀相同，不算
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("{卡尺.width}"), 1);
+    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("W={卡尺.width};X={件定位.x}"), 2);   // 引用了：该列
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("X={件定位.x}"), 3);                  // 没引用（判定的连线不算）
+    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("{卡尺尺.width}"), 4);                // 名字只是前缀相同，不算
 
     Solution live;
     live.strName = QStringLiteral("当前");
@@ -1061,7 +1065,8 @@ TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方"
     st.strName = QStringLiteral("工位1");
     FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
     FlowNode jud; jud.strName = QStringLiteral("判定"); jud.strType = QStringLiteral("Judge");   // 节点类型从当前方案的流程取
-    st.flow.nodes << cal << jud;
+    FlowNode snd; snd.strName = QStringLiteral("发送"); snd.strType = QStringLiteral("SendResult");   // 20261024 ZJH 发送模板（非连线）
+    st.flow.nodes << cal << jud << snd;
     live.stations << st;
     RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
     mgr.rescan(dir.path());
@@ -1113,7 +1118,9 @@ TEST_CASE("②-V1: 改名点名列出更新版本存的配方，坏文件照旧�
 
 // 20260927 ZJH ②：改名点名按有效值探引用——别的配方里卡尺没写 imageFrom（靠缺省读「图像源.image」），
 // 把「图像源」改名后切到那份配方，卡尺读不到图；带注册表时要把它列出来
-TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像源，也列出来") {
+// 20261024 ZJH P2-a5（评审次要 1）：反过来了——imageFrom 是连线，连线归方案（改名时方案里一起改写成显式键、所有配方共用），
+// 配方里没写它不再是悬空的理由；带注册表按缺省补出来当引用就是误报（改「图像源」名会把每份配方都点一遍）
+TEST_CASE("② 改名点名：配方里靠缺省的连线（imageFrom）不算引用——连线归方案") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
@@ -1144,7 +1151,7 @@ TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像�
     ToolRegistry reg;
     PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
-    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg) == QStringList{QStringLiteral("乙")});
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg).isEmpty());   // 20261024 ZJH P2-a5：带注册表也不算
 }
 
 namespace {

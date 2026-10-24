@@ -52,7 +52,11 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
             const auto it = doc.mapParams.constFind(RecipeDoc::paramKey(strStation, n.strName));
             if (it == doc.mapParams.constEnd()) continue;
             abi::ParamSet probe = it.value();
-            if (!rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}, pRegistry).isEmpty()) { bReferenced = true; break; }
+            // 20261024 ZJH P2-a5（评审次要 1）：连线归方案——改名时方案里的连线一起改好了、所有配方共用；配方里写着的连线（老配方）合成时也不用。
+            // 只看非连线的引用（发送模板、PLC 表、计算规则）：原先连线也算，配方里没写 imageFrom 的节点按规格缺省「图像源.image」被当成引用，改「图像源」名就误报
+            QStringList lstHit = rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}, pRegistry);
+            for (const QString& strConn : connectionKeysFor(n.strType)) lstHit.removeAll(strConn);
+            if (!lstHit.isEmpty()) { bReferenced = true; break; }
         }
         if (bReferenced) lst << info.strName;
     }
@@ -285,10 +289,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     // 写回流程文件正是正常存盘（saveSolutionFile）一直在做的事：流程改了，所有配方就该一起跟着改，这是配方层的本意。
     // 旧配方的**参数文件**照旧不碰——那才是「保留旧配方」要护住的东西
     if (!QFileInfo::exists(strFlowPath) || m_solution.isDirty()) {
-        Solution flow = m_solution;
-        flow.strName = strFlowName;                          // 流程文件里的 name 就是流程名
-        flow.extra.remove(QStringLiteral("flow"));           // 流程自己不需要"我挂在哪条流程上"
-        flow.extra.remove(QStringLiteral("recipeNo"));       // 型号是配方的属性，不是流程的
+        Solution flow = flowDocOf(m_solution, strFlowName);   // 20261024 ZJH P2-a5：写流程文件同一出口（摘配方独有的键与「尚未设定」标记）
         QString strSaveErr;
         if (!flow.save(strFlowPath, &strSaveErr)) {
             if (pErr) *pErr = tr("流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr);

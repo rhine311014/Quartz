@@ -4,6 +4,7 @@
 #include "Paths.h"
 #include "AtomicFile.h"   // 20261021 ZJH HC13-P1：配方原子写与备份
 #include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
+#include "NodeRefs.h"     // 20261024 ZJH P2-a5：连线键（connectionKeysFor）——连线归方案
 
 #include <QFile>
 #include <QFileInfo>
@@ -18,6 +19,15 @@ namespace {
 // 其余一律塞进 extra 原样往返——将来别人（或别的线）往配方里加字段时不会被我们悄悄吃掉
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("flow"),
                             QStringLiteral("recipeNo"), QStringLiteral("assetDir"), QStringLiteral("params")};
+
+// 20261024 ZJH P2-a5（设计 P2a-11）：参数集去掉连线键（ParamSet 没有删键：照抄其余的）
+abi::ParamSet withoutConnections(const abi::ParamSet& ps, const QStringList& lstConnKeys) {
+    abi::ParamSet out;   // 20261024 ZJH 结果
+    for (const QString& strKey : ps.keys()) {   // 20261024 ZJH 逐个键
+        if (!lstConnKeys.contains(strKey)) out.set(strKey, ps.value(strKey));   // 20261024 ZJH 不是连线：留下
+    }
+    return out;   // 20261024 ZJH 交回
+}
 }   // namespace
 
 QString RecipeDoc::flowFileName(const QString& strFlowName) {
@@ -60,7 +70,10 @@ bool RecipeDoc::fromJson(const QJsonObject& o, QString* pErr) {
 
 QJsonObject RecipeDoc::toJson() const {
     QJsonObject o = extra;   // 先铺未知键，再用已知键覆盖——顺序与 Solution::toJson 一致
-    o.insert(QStringLiteral("version"), kRecipeFormatVersion);   // 20260927 ZJH ②-V1：写出的就是本程序的格式（20261011 ZJH Q2d：配方格式没变过，写 1）
+    // 20260927 ZJH ②-V1：写出的就是本程序的格式（20261024 ZJH P2-a5：不带连线，写 3）。
+    // 20261024 ZJH 评审第二轮重要 3：**读进来的老配方原样写回时保留它的版本**——删工位清孤儿键、推参数这类「读-改-存」不动连线，
+    // 盖成 3 的话它带着老连线却被当成新格式，合成不再沿用（流程那份靠不住时连线就丢了）。新建 / 抽出来的配方是本程序的格式
+    o.insert(QStringLiteral("version"), qBound(1, nVersion, kRecipeFormatVersion));
     o.insert(QStringLiteral("name"), strName);
     o.insert(QStringLiteral("flow"), strFlow);
     // 20260922 ZJH recipeNo 只在**固化过**（非 0）时写出。没固化的不写，免得每份配方文件里
@@ -126,7 +139,7 @@ QString flowNameOf(const Solution& sol) {
 }
 
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
-                     Solution* pOut, QString* pErr, QStringList* pWarn) {
+                     Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pConnConflicts) {
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "composeSolution: 输出指针为空"); return false; }
 
     // 20260922 ZJH ① 先确认这份配方引用的确实是这份流程。名字对不上就是调用方拿错了文件，
@@ -157,13 +170,54 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
 
     // 20260922 ZJH 记下配方里哪些键被用掉了，剩下的就是"流程里已经没有这个节点"的那些
     QStringList lstUsed;
+    // 20261024 ZJH P2-a5（评审重要 1）：老程序存的配方，连线随配方存过——流程那份靠不住时沿用配方的，见头文件
+    const bool bLegacyRecipe = recipe.nVersion < kConnInFlowVersion;
+    QStringList lstConflict;   // 20261024 ZJH 配方里的连线与方案不同、以方案为准的（逐节点一句）
+    bool bAdopted = false;     // 20261024 ZJH 沿用过老配方的连线（评审第二轮严重 1：结果要置脏，存盘才把它写进流程）
     for (StationDef& station : out.stations) {
         for (FlowNode& node : station.flow.nodes) {
             const QString strKey = RecipeDoc::paramKey(station.strName, node.strName);
             const auto it = recipe.mapParams.constFind(strKey);
+            // 20261024 ZJH P2-a5（设计 P2a-11，用户 10-24 选 A）：连线归方案——一律取流程里的（流程没写 = 缺省，配方写了也不用）
+            const QStringList lstConn = connectionKeysFor(node.strType);   // 20261024 ZJH 这个节点的连线键
+            const abi::ParamSet psFlow = node.params;                      // 20261024 ZJH 流程里的参数（只取连线）
+            // 20261024 ZJH 老程序把配方没设定的节点按缺省重置，连「尚未设定」标记一起写进了流程文件：这份连线是缺省，不是谁定的
+            //（本程序写流程时摘掉这个标记，节点仍靠不住时改记 kConnResetKey，见 flowDocOf）
+            const bool bFlowReset = node.extra.value(QStringLiteral("recipeUnset")).toBool() || node.extra.value(QLatin1String(kConnResetKey)).toBool();
             if (it != recipe.mapParams.constEnd()) {
-                // 配方给了这个节点：**整份覆盖**（配方存的是全量，不是增量）
-                node.params = it.value();
+                // 配方给了这个节点：**整份覆盖**（配方存的是全量，不是增量）——20261024 ZJH 连线除外
+                node.params = withoutConnections(it.value(), lstConn);   // 20261024 ZJH 值随配方
+                QStringList lstAdopted;   // 20261024 ZJH 沿用了老配方的连线键
+                QStringList lstDiffer;    // 20261024 ZJH 与方案不同、以方案为准的「键（配方 → 方案）」
+                for (const QString& strConn : lstConn) {
+                    const bool bRecipeHas = it.value().contains(strConn);              // 20261024 ZJH 配方里写着
+                    const bool bFlowTrusted = psFlow.contains(strConn) && !bFlowReset;  // 20261024 ZJH 流程这份靠得住
+                    const QVariant varRecipe = it.value().value(strConn);              // 20261024 ZJH 配方里的值
+                    if (bLegacyRecipe && bRecipeHas && !bFlowTrusted) {
+                        // 20261024 ZJH 老配方、流程没有可靠的：沿用配方的（不丢），存盘时随流程写出、归入方案
+                        node.params.set(strConn, varRecipe);
+                        if (!psFlow.contains(strConn) || psFlow.value(strConn) != varRecipe) lstAdopted << strConn;
+                        continue;
+                    }
+                    if (psFlow.contains(strConn)) node.params.set(strConn, psFlow.value(strConn));   // 20261024 ZJH 连线随流程
+                    if (bRecipeHas && (!psFlow.contains(strConn) || varRecipe != psFlow.value(strConn))) {
+                        // 20261024 ZJH 进报警栏给现场看：走翻译（同退备份的说明）
+                        lstDiffer << QCoreApplication::translate("RecipeDoc", "%1（配方「%2」→ 方案「%3」）").arg(strConn, varRecipe.toString(), psFlow.value(strConn).toString());
+                    }
+                }
+                if (pWarn && !lstAdopted.isEmpty()) {
+                    *pWarn << QStringLiteral("配方「%1」的「%2/%3」：方案里没有可靠的连线（旧版程序存的流程把它重置成了缺省、或没写），已沿用这份配方里的 %4（存盘后归入方案）")
+                                  .arg(recipe.strName, station.strName, node.strName, lstAdopted.join(QStringLiteral("、")));
+                }
+                // 20261024 ZJH 评审第二轮重要 2：老配方设定过它——连线就是老程序真跑的那一份（沿用的 + 配方没写的键老程序也按缺省），
+                // 流程那份从此靠得住；新配方设定过它却没人接过线：仍靠不住，标记留着（写流程时带出去，老配方还能沿用）
+                if (bLegacyRecipe) node.extra.remove(QLatin1String(kConnResetKey));
+                else if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);
+                if (!lstAdopted.isEmpty()) bAdopted = true;
+                if (!lstDiffer.isEmpty()) {
+                    lstConflict << QCoreApplication::translate("RecipeDoc", "配方「%1」的「%2/%3」连线与方案不同，以方案为准：%4。连线属于方案、所有配方共用，请核对这份配方的判定与输入")
+                                       .arg(recipe.strName, station.strName, node.strName, lstDiffer.join(QCoreApplication::translate("RecipeDoc", "；")));
+                }
                 lstUsed << strKey;
                 // 20260922 ZJH 装载过的节点要把 recipeUnset 标记清掉——同一份 Solution 对象
                 // 可能被反复合成（换配方），上一次留下的"尚未设定"不清会一直挂着
@@ -175,8 +229,13 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
                 const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(node.strType);
                 abi::ParamSet defaults;
                 for (const abi::ParamSpec& spec : vecSpecs) defaults.set(spec.strKey, spec.varDefault);
+                // 20261024 ZJH P2-a5：没设定的节点连线照样取流程的（原来清成缺省：「全部用缺省」新建的配方工具全没连上）
+                for (const QString& strConn : lstConn) {
+                    if (psFlow.contains(strConn)) defaults.set(strConn, psFlow.value(strConn));
+                }
                 node.params = defaults;
                 node.extra.insert(QStringLiteral("recipeUnset"), true);
+                if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);   // 20261024 ZJH 连线仍是重置出来的缺省：标记留着（评审第二轮重要 2）
                 if (pWarn) {
                     *pWarn << QStringLiteral("配方「%1」没有节点「%2/%3」的参数，已按缺省填入，请确认")
                                   .arg(recipe.strName, station.strName, node.strName);
@@ -185,6 +244,12 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
         }
     }
 
+    // 20261024 ZJH 评审第二轮严重 1：沿用来的连线只在内存里——置脏，下次存盘（换型前脏则存、关窗、另存为新配方）把它写进流程；
+    // 不置脏的话「照抄当前新建配方」不写流程，新配方（不带连线）下次装载拿到的是重置缺省，规则左字段空、判定偏松，还没有告警
+    if (bAdopted) out.markDirty();
+    // 20261024 ZJH P2-a5：配方里与方案不同的连线以方案为准——逐条交出去（调用方报警 + 审计；没给就进告警）
+    if (pConnConflicts) *pConnConflicts << lstConflict;
+    else if (pWarn) *pWarn << lstConflict;
     // 20260922 ZJH ③ 配方里多出来的键 = 流程后来删掉的节点。丢弃并告知，**不是失败**：
     // 旧配方里留着已删节点的参数是无害的历史包袱，为它拒绝装载反而会让老配方切不回去，
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
@@ -230,7 +295,7 @@ enum class LoadOutcome { Ok, DocBad, DocMissing, DocTooNew, FlowBad, ComposeBad 
 // 20261021 ZJH 读一次。strReadPath = 实际读的文件（主文件或 .bak）；bFromBak = 读的是备份（配方名兜底按原文件名）；
 // pRecovered 非空 = 允许流程文件也退它自己的备份，退了就往里记一句（界面语言）
 LoadOutcome loadSolutionFileOnce(const QString& strReadPath, bool bFromBak, const QString& strFlowDir, const ToolRegistry& registry,
-                                 Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered) {
+                                 Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts) {
     // 20260922 ZJH 先看它是不是配方。判据用**文件内容里有没有 flow 键**而不是文件名后缀：
     // 现场重命名文件是常事，而"里面写着它挂在哪条流程上"是这份文件的本质属性，改名改不掉。
     // 读不开 / 不是 JSON 这类错交给下面的 Solution::load 统一报（免得同一个错报两遍、措辞还不一样）
@@ -273,7 +338,7 @@ LoadOutcome loadSolutionFileOnce(const QString& strReadPath, bool bFromBak, cons
         }
         return LoadOutcome::FlowBad;
     }
-    if (!composeSolution(flow, recipe, registry, pOut, pErr, pWarn)) return LoadOutcome::ComposeBad;
+    if (!composeSolution(flow, recipe, registry, pOut, pErr, pWarn, pConnConflicts)) return LoadOutcome::ComposeBad;
     // 20261021 ZJH 流程是从备份读的：记一句、合成结果置脏（下次存盘把流程文件修好）
     if (bFlowFromBak) {
         if (pRecovered) *pRecovered << QCoreApplication::translate("RecipeDoc", "流程文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strFlowPath).fileName(), strFlowErr);
@@ -285,11 +350,16 @@ LoadOutcome loadSolutionFileOnce(const QString& strReadPath, bool bFromBak, cons
 }   // namespace
 
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered) {
+                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts) {
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
     QString strMainErr;   // 20261021 ZJH 主文件那一次的原因
-    const LoadOutcome eMain = loadSolutionFileOnce(strPath, false, strFlowDir, registry, pOut, &strMainErr, pWarn, pRecovered);
-    if (eMain == LoadOutcome::Ok) return true;   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
+    QStringList lstConn;  // 20261024 ZJH P2-a5：连线与方案不同的说明（装成了才交出去）
+    QStringList* pConn = pConnConflicts ? &lstConn : nullptr;   // 20261024 ZJH 调用方没要：合成并进告警
+    const LoadOutcome eMain = loadSolutionFileOnce(strPath, false, strFlowDir, registry, pOut, &strMainErr, pWarn, pRecovered, pConn);
+    if (eMain == LoadOutcome::Ok) {   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
+        if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 交出连线说明
+        return true;
+    }
     // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
     // 或者坏的不是这份文件本身（格式太新、流程缺、合成不了）——照原样报
     const QString strBak = foundation::backupPathOf(strPath);   // 20261021 ZJH 备份路径
@@ -300,7 +370,8 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     QString strBakErr;      // 20261021 ZJH 备份那一次的原因（只进日志）
     QStringList lstBakWarn; // 20261021 ZJH 备份合成的告警（成功才交出去）
     Solution fromBak;       // 20261021 ZJH 先读进临时的：备份也读不了时 *pOut 不留半成品
-    if (loadSolutionFileOnce(strBak, true, strFlowDir, registry, &fromBak, &strBakErr, &lstBakWarn, pRecovered) != LoadOutcome::Ok) {
+    lstConn.clear();        // 20261024 ZJH 主文件那次（没装成）的不算
+    if (loadSolutionFileOnce(strBak, true, strFlowDir, registry, &fromBak, &strBakErr, &lstBakWarn, pRecovered, pConn) != LoadOutcome::Ok) {
         QZ_LOGE("RecipeDoc", QStringLiteral("方案 %1 读不了（%2），备份也读不了（%3）").arg(strPath, strMainErr, strBakErr));   // 20261021 ZJH 两份都坏
         if (pErr) *pErr = strMainErr;   // 20261021 ZJH 报主文件的原因
         return false;
@@ -308,6 +379,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
     pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
     if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
+    if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 连线说明也交出去
     *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用
     QZ_LOGW("RecipeDoc", QStringLiteral("方案 %1 读不了（%2），已从备份 %3 载入").arg(strPath, strMainErr, strBak));   // 20261021 ZJH 现场追查
     return true;
@@ -375,11 +447,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
         return false;
     }
-    Solution flow = sol;
-    flow.strName = strFlowName;
-    flow.extra.remove(QStringLiteral("flow"));
-    flow.extra.remove(QStringLiteral("assetDir"));
-    flow.extra.remove(QStringLiteral("recipeNo"));
+    Solution flow = flowDocOf(sol, strFlowName);   // 20261024 ZJH P2-a5：写流程文件的三处同一出口
     QString strFlowErr;
     if (!flow.save(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName), &strFlowErr)) {
         if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "流程存不下来：%1").arg(strFlowErr);
@@ -411,6 +479,22 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     return true;
 }
 
+Solution flowDocOf(const Solution& sol, const QString& strFlowName) {
+    Solution flow = sol;                                // 20261024 ZJH 拷一份（方案本身不动）
+    flow.strName = strFlowName;                         // 流程文件里的 name 就是流程名
+    flow.extra.remove(QStringLiteral("flow"));          // 流程自己不属于任何流程
+    flow.extra.remove(QStringLiteral("assetDir"));      // 资产目录是配方的
+    flow.extra.remove(QStringLiteral("recipeNo"));      // 型号是配方的
+    // 20261024 ZJH P2-a5（评审重要 1）：「本配方尚未设定」是配方层的标记，不进流程文件——留着的话下次合成会把流程里这份连线
+    // 当成老程序重置的缺省（老配方沿用自己的、把方案里真接好的线顶掉）
+    // 20261024 ZJH 评审第二轮重要 2：kConnResetKey（流程层的「连线是重置出来的缺省」）照留，见 NodeRefs.h
+    for (StationDef& station : flow.stations) {
+        for (FlowNode& node : station.flow.nodes) node.extra.remove(QStringLiteral("recipeUnset"));
+    }
+    flow.nMinWriteVersion = kConnInFlowVersion;   // 20261024 ZJH 评审第二轮重要 4：流程至少写 3——认到 2 的旧程序拒开、拒写（见 FileFormat.h）
+    return flow;   // 20261024 ZJH 交回
+}
+
 RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, const QString& strRecipeName) {
     RecipeDoc doc;
     doc.strName = strRecipeName;
@@ -424,7 +508,8 @@ RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, co
             // 标记随之永久消失——之后谁也看不出这个节点在这份配方里其实从没人调过。
             // 不写回，下次装载它仍会被补缺省并重新打上标记；用户改过它的任何一个参数，标记才撤（Solution::setParam）
             if (node.extra.value(QStringLiteral("recipeUnset")).toBool()) continue;
-            doc.mapParams.insert(RecipeDoc::paramKey(station.strName, node.strName), node.params);
+            // 20261024 ZJH P2-a5（设计 P2a-11）：连线归方案——配方里不写（合成时取流程的）
+            doc.mapParams.insert(RecipeDoc::paramKey(station.strName, node.strName), withoutConnections(node.params, connectionKeysFor(node.strType)));
         }
     }
     return doc;
