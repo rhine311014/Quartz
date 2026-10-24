@@ -303,6 +303,9 @@ add_library(quartz_ui STATIC
     # （Flow::predecessors 按 edges 顺序分双输入算子的 A/B，追加还原会把 A/B 换位）——见 TestFlowCommands.cpp
     编辑器/FlowCommands.h
     编辑器/FlowCommands.cpp
+    # 20261025 ZJH P2-b：方案级撤销栈（一个方案会话一份；编辑器命令与事后登记的快照命令都进它，见 TestUndoSession.cpp）
+    编辑器/UndoSession.h
+    编辑器/UndoSession.cpp
     # 20260914 ZJH M1-T7b：节点整体复制/粘贴（编码只带内部边、粘贴去重起名、一步宏撤销）与多选对齐/分布的几何——
     # 两者都是纯逻辑，见 TestFlowClipboard.cpp / TestNodeAlign.cpp
     编辑器/FlowClipboard.h

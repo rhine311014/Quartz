@@ -37,6 +37,11 @@
 //   stlist    20261024 ZJH P2-a3 调机态左栏工位列表：点行切工位、加检测 / 对位工位、产线闸拒、删工位确认 / 取消 / 被拒、操作员被挡、生产态不摆
 //   strename  20261024 ZJH P2-a5 调机态左栏改工位名：没钩子不露、改成跟到新名、双击开框、撞名红字、产线闸拒、生产态不开
 //   a4        20261024 ZJH P2-a4 顶栏方案 / 配方下拉：按方案过滤配方、调机态「＋ 新建配方…」（全缺省标未设定、底栏说号）、换方案、方案下拉里新建方案
+//   undo      20261025 ZJH P2-b1 方案会话的撤销栈：两个工位上各加一个工具、换工位不清栈；Ctrl+Z / 顶栏「↶」撤到别的工位那一步时编辑器先切过去，
+//             方案逐字节回到那一步之前；Ctrl+Y / Ctrl+Shift+Z 重做；悬停写哪一步；事后登记的改参能撤；重铺不清栈；栈外写入清栈、底栏说；
+//             生产态按钮不露、快捷键不响应；生产时被改过，进调机态清栈
+//   undocmds  20261025 ZJH P2-b1 表驱动：编辑器各种命令（加工具、改参数值、加 / 删先后边、组群组 / 改名 / 拆开、开放 / 改名 / 取消开放、删工具）
+//             各做一次 → 编辑器切到别的工位 → 撤（会话先切回来）→ 方案逐字节等于做之前 → 重做 → 逐字节等于做之后
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -93,6 +98,12 @@
 #include "LogPanel.h"           // 20261022 ZJH 界面 P1-b：日志面板（单独摆：核换父到中央区）
 #include "SideTabsPanel.h"      // 20261022 ZJH 界面 P1-b 被测：右栏页签
 #include "TopBar.h"             // 20261022 ZJH 界面 P1-b / P1-d 被测：报警徽标、「单次」
+#include "UndoSession.h"        // 20261025 ZJH P2-b1 被测：方案会话的撤销栈（场景 undo）
+#include "FlowGroups.h"         // 20261025 ZJH P2-b1：场景 undocmds 读组出来的群组名
+#include <QUndoStack>             // 20261025 ZJH P2-b1：场景 undo 往摘下来的会话栈里推一步
+#include "LimitSheetPanel.h"    // 20261025 ZJH P2-b1：上下限总表写了之后登记一步
+#include "PropertyPanel.h"      // 20261025 ZJH P2-b1：编辑器属性面板提交之后登记一步
+#include <QTest>                // 20261025 ZJH P2-b1：按 Ctrl+Z / Ctrl+Y（走快捷键表，看撞没撞键）
 #include "NewSolutionDialog.h"  // 20261024 ZJH P2-a2 被测：「新建方案」框（场景 newsol）
 #include "RecipeDoc.h"          // 20261024 ZJH P2-a2：loadSolutionFile / flowDirOf / 临时空方案标记（场景 newsol）
 #include "AssemblyDef.h"        // 20261024 ZJH P2-a2：建成的对位工位读回拍照位置表（场景 newsol）
@@ -5462,6 +5473,316 @@ int scenarioStationRename(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b1 场景 undo（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md P2b-2 / P2b-4 / P2b-5 / P2b-7）
+int scenarioUndo(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    FlowEditController* pEd = pRig->pEditor.get();
+    TopBar* pTop = pWin->findChild<TopBar*>();
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pTop && pFooter, "top bar and footer found");
+    if (!pTop || !pFooter) return g_nFails;
+    expect(pTop->undoButton()->isHidden() && pTop->redoButton()->isHidden(), "no session: no undo / redo buttons");
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放（同组合根：活得比编辑器久）
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin, pEd](QString* pWhy) { return pWin->undoGate(pWhy) && pEd->undoAllowed(pWhy); });   // 20261025 ZJH 同组合根（产线闸没有产线：不接）
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    expect(pTop->undoButton()->isVisible() && pTop->redoButton()->isVisible(), "setup mode with a session: both buttons shown");
+    expect(!pTop->undoButton()->isEnabled() && pTop->undoButton()->toolTip().contains(QStringLiteral("没有可撤销")), "nothing to undo: grey with the reason", pTop->undoButton()->toolTip());
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    auto nodesOf = [pRig](const QString& strSt) {   // 20261025 ZJH 方案里这个工位几个节点
+        const qv::StationDef* pDef = pRig->sol.station(strSt);
+        return pDef ? static_cast<int>(pDef->flow.nodes.size()) : -1;
+    };
+    auto pressKey = [pWin](int nKey, Qt::KeyboardModifiers mods) {   // 20261025 ZJH 在此刻有焦点的部件上按（快捷键走窗口的快捷键表）
+        QWidget* pFocus = QApplication::focusWidget();
+        QTest::keyClick(pFocus ? pFocus : pWin, static_cast<Qt::Key>(nKey), mods);
+        pump(300);
+    };
+    // 20261025 ZJH ① 工位 S1 加一个工具，换到 S2 再加一个——换工位不清栈
+    pEd->openStation(QStringLiteral("S1"));
+    pump(200);
+    const QByteArray ba0 = snap();
+    QString strWhy;
+    expect(!pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy).isEmpty(), "S1: tool inserted", strWhy);
+    pump(300);
+    expect(nodesOf(QStringLiteral("S1")) == 1, "S1: the tool reached the solution", QString::number(nodesOf(QStringLiteral("S1"))));
+    const QByteArray ba1 = snap();
+    const int nAfterS1 = pSession->stack()->index();
+    pEd->openStation(QStringLiteral("S2"));
+    pump(300);
+    expect(pEd->currentStation() == QStringLiteral("S2"), "editor on S2", pEd->currentStation());
+    expect(pSession->stack()->index() == nAfterS1 && nAfterS1 > 0, "switching station keeps the stack", QString::number(pSession->stack()->index()));
+    expect(!pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy).isEmpty(), "S2: tool inserted", strWhy);
+    pump(300);
+    expect(nodesOf(QStringLiteral("S2")) == 1, "S2: the tool reached the solution");
+    const QByteArray ba2 = snap();
+    expect(pTop->undoButton()->isEnabled() && !pTop->undoButton()->toolTip().contains(QStringLiteral("没有可撤销")), "something to undo: enabled, hover names the step", pTop->undoButton()->toolTip());
+    // 20261025 ZJH ② 焦点在画布上按 Ctrl+Z：撤掉 S2 那一步（编辑器自己的快捷键已停，不撞键）
+    if (QWidget* pFlow = pEd->toolFlowWidget()) pFlow->setFocus();   // 20261025 ZJH 焦点在工具流程里：编辑器自己的撤销快捷键挂在这儿，接了会话必须停掉，不然撞键
+    pump(50);
+    while (pSession->stack()->index() > nAfterS1) {   // 20261025 ZJH S2 那一步可能是几条命令（宏 + 别的）：撤到 S1 做完时
+        const int nBefore = pSession->stack()->index();
+        pressKey(Qt::Key_Z, Qt::ControlModifier);
+        if (pSession->stack()->index() == nBefore) break;   // 20261025 ZJH 没撤动：别死循环
+    }
+    expect(pSession->stack()->index() == nAfterS1, "Ctrl+Z undid the S2 step", QString::number(pSession->stack()->index()));
+    expect(snap() == ba1 && nodesOf(QStringLiteral("S2")) == 0, "solution back to after the S1 step", QString::number(nodesOf(QStringLiteral("S2"))));
+    // 20261025 ZJH ③ 顶栏「↶」：下一步是 S1 上做的——编辑器先切回 S1 再撤
+    while (pSession->stack()->index() > 0) {
+        const int nBefore = pSession->stack()->index();
+        pTop->undoButton()->click();
+        pump(300);
+        if (pSession->stack()->index() == nBefore) break;
+    }
+    expect(pEd->currentStation() == QStringLiteral("S1"), "undoing an S1 step switched the editor to S1", pEd->currentStation());
+    expect(pWin->currentStation() == QStringLiteral("S1"), "the window's station list followed to S1", pWin->currentStation());
+    expect(snap() == ba0 && nodesOf(QStringLiteral("S1")) == 0, "solution back to the start");
+    expect(!pTop->undoButton()->isEnabled() && pTop->redoButton()->isEnabled(), "at the bottom: undo grey, redo enabled");
+    expect(pFooter->hintText().contains(QStringLiteral("已撤销")), "the footer says what was undone", pFooter->hintText());
+    // 20261025 ZJH ④ Ctrl+Y 重做 S1 那一步、Ctrl+Shift+Z 重做 S2 那一步（重做到 S2 的那一步时编辑器切到 S2）
+    while (pSession->stack()->index() < nAfterS1) {
+        const int nBefore = pSession->stack()->index();
+        pressKey(Qt::Key_Y, Qt::ControlModifier);
+        if (pSession->stack()->index() == nBefore) break;
+    }
+    expect(snap() == ba1, "Ctrl+Y redid the S1 step");
+    while (pSession->canRedo()) {
+        const int nBefore = pSession->stack()->index();
+        pressKey(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        if (pSession->stack()->index() == nBefore) break;
+    }
+    expect(snap() == ba2, "Ctrl+Shift+Z redid the S2 step");
+    expect(pEd->currentStation() == QStringLiteral("S2"), "redoing an S2 step switched the editor to S2", pEd->currentStation());
+    expect(pWin->currentStation() == QStringLiteral("S2"), "the window's station list followed to S2", pWin->currentStation());
+    // 20261025 ZJH ⑤ 已写进方案的改参事后登记：能撤、悬停写它；重铺不清栈
+    // 20261025 ZJH 每次现找（撤掉「加了个新键」= 删键，按结构还原整份换方案：先前拿的工位指针会失效）
+    auto s2Node = [pRig]() -> qv::FlowNode* {
+        for (qv::StationDef& st : pRig->sol.stations) {
+            if (st.strName == QStringLiteral("S2") && !st.flow.nodes.isEmpty()) return &st.flow.nodes[0];
+        }
+        return nullptr;
+    };
+    expect(s2Node() != nullptr, "S2 has its tool");
+    if (!s2Node()) return g_nFails;
+    s2Node()->params.set(QStringLiteral("undoProbe"), 7);   // 20261025 ZJH 判定总表 / 上下限框写了（不经编辑器）
+    pWin->recordUndoStep(QStringLiteral("改探针"));
+    pump(50);
+    expect(pTop->undoButton()->toolTip().contains(QStringLiteral("改探针")), "hover names the recorded step", pTop->undoButton()->toolTip());
+    const int nWithProbe = pSession->stack()->index();
+    pWin->reloadStations(QStringLiteral("重铺"), QStringLiteral("S2"));
+    pump(300);
+    expect(pSession->stack()->index() == nWithProbe, "reloading the stations keeps the stack", QString::number(pSession->stack()->index()));
+    pTop->undoButton()->click();
+    pump(300);
+    expect(snap() == ba2, "the recorded change undone byte for byte");
+    expect(s2Node() && !s2Node()->params.contains(QStringLiteral("undoProbe")), "the key added by the step is gone again");
+    // 20261025 ZJH ⑤b 编辑器右栏属性面板、上下限总表直写方案后发的信号：各登记成一步（属性面板同一个键连着改合成一步）
+    PropertyPanel* pPanel = nullptr;   // 20261025 ZJH 编辑器那一份（在它交出来的右栏页签容器里）
+    if (QWidget* pProps = pEd->propsWidget()) {
+        const QList<PropertyPanel*> lstPanels = pProps->findChildren<PropertyPanel*>();
+        if (!lstPanels.isEmpty()) pPanel = lstPanels.first();
+    }
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();
+    expect(pPanel && pSheet, "editor property panel and limit sheet found");
+    if (pPanel && pSheet && s2Node()) {
+        const int nStart = pSession->stack()->index();
+        s2Node()->params.set(QStringLiteral("undoProbe"), 21);   // 20261025 ZJH 面板写了
+        emit pPanel->paramCommitted(QStringLiteral("undoProbe"));
+        pump(50);
+        s2Node()->params.set(QStringLiteral("undoProbe"), 22);   // 20261025 ZJH 紧接着又改同一个键
+        emit pPanel->paramCommitted(QStringLiteral("undoProbe"));
+        pump(50);
+        expect(pSession->stack()->index() == nStart + 1, "two quick property panel commits of one key are one step", QString::number(pSession->stack()->index() - nStart));
+        const QString strNode = s2Node()->strName;
+        s2Node()->params.set(QStringLiteral("undoProbe2"), 5);   // 20261025 ZJH 上下限总表写了
+        emit pSheet->limitWritten(QStringLiteral("S2"), strNode, QStringLiteral("undoProbe2"));
+        pump(50);
+        expect(pSession->stack()->index() == nStart + 2, "a limit sheet write is one more step", QString::number(pSession->stack()->index() - nStart));
+        expect(pTop->undoButton()->toolTip().contains(QStringLiteral("undoProbe2")), "hover names the limit sheet step", pTop->undoButton()->toolTip());
+        pTop->undoButton()->click();
+        pump(300);
+        pTop->undoButton()->click();
+        pump(300);
+        expect(snap() == ba2, "both recorded steps undone byte for byte");
+    }
+    // 20261025 ZJH ⑥ 栈外写入：下一次撤销拒、清栈、底栏说
+    pTop->redoButton()->click();   // 20261025 ZJH 先重做回来（栈上有东西可撤）
+    pump(300);
+    if (s2Node()) s2Node()->params.set(QStringLiteral("undoProbe"), 8);   // 20261025 ZJH PLC 写的
+    pTop->undoButton()->click();
+    pump(300);
+    expect(pSession->stack()->count() == 0, "an outside write cleared the stack", QString::number(pSession->stack()->count()));
+    expect(pFooter->hintText().contains(QStringLiteral("撤销记录之外")), "the footer says why", pFooter->hintText());
+    expect(nodesOf(QStringLiteral("S2")) == 1, "nothing was reverted");
+    // 20261025 ZJH ⑦ 生产态：按钮不露、Ctrl+Z 不响应；回调机态前生产时被改过 → 清栈
+    if (s2Node()) s2Node()->params.set(QStringLiteral("undoProbe"), 9);
+    pWin->recordUndoStep(QStringLiteral("改探针 2"));
+    pump(50);
+    expect(pSession->stack()->count() == 1, "recorded again");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    expect(pTop->undoButton()->isHidden() && pTop->redoButton()->isHidden(), "run mode: no undo / redo buttons");
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    expect(pSession->stack()->index() == 1, "run mode: Ctrl+Z does nothing", QString::number(pSession->stack()->index()));
+    expect(!pFooter->hintText().contains(QStringLiteral("只在调机态")), "run mode: Ctrl+Z is not even caught (the shortcuts are off)", pFooter->hintText());
+    pWin->undoRedo(true);   // 20261025 ZJH 程序化走到也被闸挡
+    pump(100);
+    expect(pSession->stack()->index() == 1, "run mode: the gate refuses too");
+    if (s2Node()) s2Node()->params.set(QStringLiteral("undoProbe"), 10);   // 20261025 ZJH 生产时改的（开放参数控件 / 上下限框）
+    pWin->recordUndoStep(QStringLiteral("生产态改探针"));
+    pump(50);
+    expect(pSession->stack()->count() == 1, "run mode: an edit is not recorded (it would swallow what the PLC wrote meanwhile)", QString::number(pSession->stack()->count()));
+    pFooter->showHint(QStringLiteral("—"), 5000);   // 20261025 ZJH 先换掉底栏（上一句清栈的话可能还挂着）
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    expect(pSession->stack()->count() == 0, "entering setup after an outside write cleared the stack", QString::number(pSession->stack()->count()));
+    expect(pFooter->hintText().contains(QStringLiteral("撤销记录之外")), "and the footer says why", pFooter->hintText());
+    // 20261025 ZJH ⑧ 摘掉会话：编辑器回到自己的栈、快捷键回到编辑器（窗口那份关掉，不撞键）
+    pWin->setUndoSession(nullptr);
+    pEd->setUndoSession(nullptr);
+    pump(100);
+    expect(pTop->undoButton()->isHidden(), "session detached: buttons gone");
+    pSession->stack()->push(new QUndoCommand(QStringLiteral("旧会话的一步")));   // 20261025 ZJH 摘下来的会话自己清栈：窗口不再替它说话
+    pFooter->showHint(QStringLiteral("—"), 5000);
+    pSession->clear(QStringLiteral("旧会话清栈"));
+    pump(50);
+    expect(!pFooter->hintText().contains(QStringLiteral("旧会话清栈")), "detached: the old session's signals no longer reach the window", pFooter->hintText());
+    // 20261025 ZJH 编辑器自己的快捷键：摘下当场（没切态）就要能用——窗口那份必须当场关，两份同键会撞成谁都不响应；切一个来回之后同样
+    auto fnOwnUndo = [&](const char* szWhat) {
+        QString strW;
+        expect(!pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strW).isEmpty(), "detached: tool inserted", strW);
+        pump(300);
+        const int nS2Nodes = nodesOf(QStringLiteral("S2"));
+        if (QWidget* pFlow = pEd->toolFlowWidget()) pFlow->setFocus();   // 20261025 ZJH 检测工位上画布藏着：编辑器自己的快捷键挂在工具流程上
+        pump(50);
+        for (int i = 0; i < 6 && nodesOf(QStringLiteral("S2")) == nS2Nodes; ++i) pressKey(Qt::Key_Z, Qt::ControlModifier);   // 20261025 ZJH 宏可能分几条
+        expect(nodesOf(QStringLiteral("S2")) == nS2Nodes - 1, szWhat, QString::number(nodesOf(QStringLiteral("S2"))));
+    };
+    fnOwnUndo("detached: Ctrl+Z in the tool flow undoes through the editor's own stack");
+    AppMode::instance().setMode(AppMode::Mode::Run);     // 20261025 ZJH 切一个来回：窗口那份快捷键不能因为进调机态又被打开
+    pump(200);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    fnOwnUndo("detached, after a run / setup round trip: Ctrl+Z still goes to the editor's own stack");
+    expect(pSession->stack()->count() == 0, "detached: nothing went onto the session stack");
+    // 20261025 ZJH ⑨ 已在调机态时重新接上：窗口的快捷键当场开、草稿命令回到会话栈
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pump(100);
+    expect(pTop->undoButton()->isVisible(), "re-attached in setup mode: buttons back");
+    expect(!pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy).isEmpty(), "re-attached: tool inserted", strWhy);
+    pump(300);
+    const int nReIdx = pSession->stack()->index();
+    expect(nReIdx > 0, "re-attached: the step went onto the session stack", QString::number(nReIdx));
+    if (QWidget* pFlow = pEd->toolFlowWidget()) pFlow->setFocus();
+    pump(50);
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    expect(pSession->stack()->index() < nReIdx, "re-attached: Ctrl+Z goes to the session at once", QString::number(pSession->stack()->index()));
+    return g_nFails;
+}
+
+// 20261025 ZJH P2-b1 场景 undocmds（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md 切片表 b1 的验收）
+int scenarioUndoCmds(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin, pEd](QString* pWhy) { return pWin->undoGate(pWhy) && pEd->undoAllowed(pWhy); });
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    // 20261025 ZJH 底子：S1 上一个图像源 + 两个斑点
+    pEd->openStation(QStringLiteral("S1"));
+    pump(200);
+    QString strWhy;
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    pump(200);
+    const QString strB1 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);
+    pump(200);
+    const QString strB2 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strB1, &strWhy);
+    pump(300);
+    expect(!strSrc.isEmpty() && !strB1.isEmpty() && !strB2.isEmpty(), "base flow on S1", strWhy);
+    if (strSrc.isEmpty() || strB1.isEmpty() || strB2.isEmpty()) return g_nFails;
+    // 20261025 ZJH 斑点的一个有范围的数值参数（改参数值、开放用）
+    QString strNumKey;
+    QVariant varNum;
+    for (const quartz::abi::ParamSpec& sp : pRig->registry.paramSpecs(QStringLiteral("Blob"))) {
+        if ((sp.type != quartz::abi::ParamType::Int && sp.type != quartz::abi::ParamType::Double) || !sp.varMax.isValid() || !strNumKey.isEmpty()) continue;
+        strNumKey = sp.strKey;
+        varNum = sp.varMax;   // 20261025 ZJH 取上限（与缺省值不同）
+    }
+    expect(!strNumKey.isEmpty(), "a ranged number on Blob", strNumKey);
+    pSession->clear(QString());   // 20261025 ZJH 从这里开始记
+    struct Op { const char* szName; std::function<bool(QString*)> fn; };
+    QString strGroup;   // 20261025 ZJH 组出来的群组名
+    QString strB3;      // 20261025 ZJH 第一步加的工具（与斑点 1 没有数据关系：加 / 删先后边用）
+    auto fnGroupName = [pRig] {   // 20261025 ZJH 方案里此刻最后一个群组（组合要等同步进方案才看得到，下一步时现读）
+        const qv::StationDef* pDef = pRig->sol.station(QStringLiteral("S1"));
+        const QVector<qv::FlowGroup> vec = pDef ? qv::flowGroups(pDef->flow) : QVector<qv::FlowGroup>();
+        return vec.isEmpty() ? QString() : vec.last().strName;
+    };
+    const QVector<Op> vecOps = {
+        {"insert a tool", [&](QString* p) {
+             strB3 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strB2, p);
+             return !strB3.isEmpty();
+         }},
+        {"set a parameter value", [&](QString* p) { return pEd->setParamValue(strB1, strNumKey, varNum, p); }},
+        {"add a trigger edge", [&](QString* p) { return pEd->addTrigger(strB1, strB3, p); }},
+        {"remove the trigger edge", [&](QString* p) { return pEd->removeTrigger(strB1, strB3, p); }},
+        {"group two tools", [&](QString* p) { return pEd->groupNodes({strB1, strB2}, p); }},
+        {"rename the group", [&](QString* p) {
+             strGroup = fnGroupName();
+             return pEd->renameGroup(strGroup, QStringLiteral("组A"), p);
+         }},
+        {"ungroup", [&](QString* p) { return pEd->ungroupGroup(fnGroupName(), p); }},
+        {"expose a parameter", [&](QString* p) { return pEd->exposeTool(strB1, strNumKey, true, p); }},
+        {"rename the exposed item", [&](QString* p) { return pEd->renameExpose(strB1, true, strNumKey, QStringLiteral("面积上限"), p); }},
+        {"unexpose it", [&](QString* p) { return pEd->unexposeTool(strB1, strNumKey, true, p); }},
+        {"delete a tool", [&](QString* p) { return pEd->deleteNodes({strB2}, p); }},
+    };
+    for (const Op& op : vecOps) {
+        pEd->openStation(QStringLiteral("S1"));
+        pump(200);
+        const QByteArray baBefore = snap();
+        const int nIdxBefore = pSession->stack()->index();
+        QString strOpWhy;
+        const bool bDone = op.fn(&strOpWhy);
+        pump(300);
+        expect(bDone, op.szName, strOpWhy);
+        if (!bDone) continue;
+        const QByteArray baAfter = snap();
+        const int nIdxAfter = pSession->stack()->index();
+        expect(baAfter != baBefore && nIdxAfter > nIdxBefore, (QByteArray(op.szName) + ": changed the solution and went onto the stack").constData());
+        pEd->openStation(QStringLiteral("S2"));   // 20261025 ZJH 到别的工位去
+        pump(200);
+        for (int i = 0; i < 10 && pSession->stack()->index() > nIdxBefore; ++i) {
+            pWin->undoRedo(true);
+            pump(200);
+        }
+        expect(pSession->stack()->index() == nIdxBefore && snap() == baBefore,
+               (QByteArray(op.szName) + ": undone byte for byte from another station").constData(), QString::number(pSession->stack()->index() - nIdxBefore));
+        expect(pEd->currentStation() == QStringLiteral("S1"), (QByteArray(op.szName) + ": the editor went back to S1").constData(), pEd->currentStation());
+        pEd->openStation(QStringLiteral("S2"));
+        pump(200);
+        for (int i = 0; i < 10 && pSession->stack()->index() < nIdxAfter; ++i) {
+            pWin->undoRedo(false);
+            pump(200);
+        }
+        expect(pSession->stack()->index() == nIdxAfter && snap() == baAfter,
+               (QByteArray(op.szName) + ": redone byte for byte").constData(), QString::number(pSession->stack()->index() - nIdxAfter));
+    }
+    return g_nFails;
+}
+
 // 20261024 ZJH P2-a4 场景 a4（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a4）：两条线的方案库——
 // 方案下拉列两条线 + 「＋ 新建方案…」、配方下拉只列开着的线的配方；调机态才有「＋ 新建配方…」；全部用缺省新建 → 换过去、各工具标未设定、底栏说号；
 // 方案下拉选另一条线 → 确认后换到它的第一份；方案下拉的「＋ 新建方案…」开新建方案框
@@ -5660,6 +5981,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
     else if (strScenario == QStringLiteral("a4")) nRc = scenarioRecipeMenus(strRoot);        // 20261024 ZJH P2-a4 顶栏方案 / 配方下拉
+    else if (strScenario == QStringLiteral("undo")) nRc = scenarioUndo(strRoot);             // 20261025 ZJH P2-b1 方案会话的撤销栈
+    else if (strScenario == QStringLiteral("undocmds")) nRc = scenarioUndoCmds(strRoot);     // 20261025 ZJH P2-b1 编辑器各种命令跨工位撤 / 重做
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5777,6 +6100,21 @@ TEST_CASE("P2-a3 stlist ui: setup mode lists top-level stations, a click switche
 TEST_CASE("P2-a5 strename ui: the rename button only with a hook; renaming follows the list and the editor to the new name; double-click opens it; a clash or the line gate shows red text and keeps the dialog; run mode opens nothing") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("strename"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261025 ZJH P2-b1 方案会话的撤销栈（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md）
+TEST_CASE("P2-b1 undo ui: steps on two stations stay on one stack; Ctrl+Z / the top-bar button switch the editor back to the step's station and restore the solution byte for byte; Ctrl+Y / Ctrl+Shift+Z redo; recorded edits undo; outside writes clear it; run mode neither shows nor answers") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("undo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-b1 undocmds ui: every editor command (tool, parameter value, trigger edge, group / rename / ungroup, expose / rename / unexpose, delete) undoes from another station byte for byte and redoes byte for byte") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("undocmds"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

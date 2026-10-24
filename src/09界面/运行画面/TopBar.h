@@ -110,6 +110,12 @@ public:
     // 20260913 ZJH H2 P2：SPC 判异提示。不弹框、不打断——操作员正在看零件，弹框会挡住画面；
     // 一条顶栏文字停留 8 秒后自己消失。判异不影响判定、不停线（用户 09-13 明确）
     void showSpcHint(const QString& strText);
+    // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：「↶ 撤销」「↷ 重做」。露面 = 有方案会话（RunWindow 接上才有）**且** 调机态；
+    // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
+    void setUndoAvailable(bool bAvailable);
+    void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);
+    QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
+    QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
 
 signals:
     void runToggleClicked();
@@ -147,6 +153,8 @@ signals:
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
+    void undoClicked();       // 20261025 ZJH P2-b：点了「↶ 撤销」（闸与执行在 RunWindow / 会话）
+    void redoClicked();       // 20261025 ZJH P2-b：点了「↷ 重做」
 
 protected:
     // 20260925 ZJH A1：吞掉配方下拉**未展开**时的滚轮。Qt 的 QComboBox::wheelEvent 在未展开时会换项
@@ -213,6 +221,10 @@ private:
     QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「生产」态，与 m_pBtnSetupMode 互斥
     QPushButton* m_pBtnSetupMode = nullptr;     // 「调机」态
     QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
+    QPushButton* m_pBtnUndo = nullptr;          // 20261025 ZJH P2-b：「↶ 撤销」
+    QPushButton* m_pBtnRedo = nullptr;          // 20261025 ZJH P2-b：「↷ 重做」
+    bool         m_bUndoAvail = false;          // 20261025 ZJH P2-b：有方案会话（RunWindow 接上了）
+    void         syncUndoVisible();             // 20261025 ZJH P2-b：两颗的显隐 = 有会话且调机态
     // 20260922 ZJH 窗口收敛第②步：「编辑流程」入口还要不要。缺省真（没接管编辑器时它仍是唯一入口）
     bool         m_bEditFlowEntry = true;
     QPushButton* m_pBtnEditFlow  = nullptr;

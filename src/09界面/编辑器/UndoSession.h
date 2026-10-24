@@ -1,0 +1,128 @@
+#pragma once
+// ============================================================================
+// 20261025 ZJH P2-b 方案级撤销栈（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md，摸底 2026-10-25-quartz-p2b-undo-survey.md）：
+// 一个方案会话一份栈（P2b-1）。
+//   · 栈：QUndoStack（上限 200 步）。编辑器的命令照旧推进来（画布、工具流程、工作区），其余调机动作推快照命令（SnapshotCommand）；
+//   · 工位：每条推进来的命令记下推的那一刻编辑器在哪个工位（旁表，按命令认；栈每变一次就清掉已经不在栈里的，栈顶新来的一律覆盖——
+//     QUndoStack 删重做尾巴时不一定发信号，新命令可能落在已析构命令的旧地址上，见 onIndexChanged）。
+//     撤 / 重做前编辑器不在那个工位就先切过去（草稿按方案重载、不清栈），见 P2b-2；
+//   · 认得的方案：每次栈自己动过方案（推、撤、重做，编辑器同步完）就记下方案此刻的样子（acknowledge）；
+//     下一次撤 / 重做前对不上 = 期间有栈外的写入（PLC / 远程写参数、换型）→ 清栈、说一句，不把别人写进去的悄悄撤掉（P2b-4）；
+//   · 事后登记：已经写进方案的改动（右栏面板、判定总表、上下限框……）拿上一次认得的方案当「改前」、此刻当「改后」压一条快照命令（recordApplied）。
+// 比较与快照都去掉各节点的工作区页签（wsTabs，Q17 D-b 不进栈；还原时保留此刻的，见 Solution::applySnapshotStep）。
+// 本类不认识编辑器与运行窗口：切工位、撤完刷新与同步、能不能撤（调机态、编辑器没锁、产线闸）、快照还原后重装，都经宿主给的函数
+// ============================================================================
+#include "Solution.h"
+
+#include <QByteArray>
+#include <QHash>
+#include <QObject>
+#include <QString>
+#include <QUndoCommand>
+#include <QUndoStack>
+
+#include <functional>
+
+namespace quartz::ui {
+
+class UndoSession;
+
+// 20261025 ZJH 方案快照命令：改前 / 改后两份方案（紧凑 JSON，去掉工作区页签）。推进栈时改动已经做了（第一次 redo 什么都不做）；
+// 之后的撤销 / 重做 = 会话把「改后 → 改前」（重做：「改前 → 改后」）这一步套到此刻的方案上（只差参数：只改这一步改过的键、热更新——
+// 之后才同步进来的编辑器草稿不受牵连；结构变了整份换、宿主重装重铺），见 Solution::applySnapshotStep
+// 20261025 ZJH P2b-6 合并：带合并键的两条（同一个参数）相隔不到 1 s 推进来合成一条（改前取前一条的、改后取后一条的）；合完改前 = 改后（改回去了）就作废、出栈
+class SnapshotCommand : public QUndoCommand {
+public:
+    SnapshotCommand(UndoSession& session, const QString& strText, QByteArray baBefore, QByteArray baAfter,
+                    const QString& strMergeKey = QString(), qint64 nAtMs = 0);
+    void undo() override;   // 20261025 ZJH 改后 → 改前
+    void redo() override;   // 20261025 ZJH 第一次：不动（已经做了）；之后：改前 → 改后
+    int id() const override;                                  // 20261025 ZJH 有合并键才参与合并
+    bool mergeWith(const QUndoCommand* pOther) override;      // 20261025 ZJH 同键、1 s 内
+    const QByteArray& before() const { return m_baBefore; }   // 20261025 ZJH 用例看
+    const QByteArray& after() const { return m_baAfter; }
+private:
+    UndoSession& m_session;   // 20261025 ZJH 套一步经它（它认得方案与宿主钩子）
+    QByteArray m_baBefore;    // 20261025 ZJH 改前
+    QByteArray m_baAfter;     // 20261025 ZJH 改后
+    QString m_strMergeKey;    // 20261025 ZJH 合并键（空 = 不合并）
+    qint64 m_nAtMs = 0;       // 20261025 ZJH 最近一次推进来的时刻（会话的钟）
+    bool m_bFirst = true;     // 20261025 ZJH 第一次 redo（推进栈那一下）
+};
+
+class UndoSession : public QObject {
+    Q_OBJECT
+public:
+    explicit UndoSession(vision::Solution& sol, QObject* pParent = nullptr);
+    ~UndoSession() override;   // 20261025 ZJH 先断开栈的信号（栈析构时会清栈发信号，那时本类的成员已经析构了一半）
+
+    QUndoStack* stack() { return &m_stack; }               // 20261025 ZJH 编辑器的草稿模型推命令用
+    const QUndoStack* stack() const { return &m_stack; }
+
+    // ---- 宿主给的（都可以不给：用例只测会话本身）----
+    void setCurrentStationFn(std::function<QString()> fn) { m_fnCurrentStation = std::move(fn); }   // 推命令那一刻编辑器的工位
+    // 撤 / 重做前切到这一步的工位（不清栈、草稿按方案重载）；切不过去交回假、原因写 *pWhy
+    void setEnsureStationFn(std::function<bool(const QString& strStation, QString* pWhy)> fn) { m_fnEnsureStation = std::move(fn); }
+    void setSettleFn(std::function<void()> fn) { m_fnSettle = std::move(fn); }   // 撤 / 重做前后把编辑器排着的同步当场做掉（撤完还要按模型重画）
+    void setGateFn(std::function<bool(QString* pWhy)> fn) { m_fnGate = std::move(fn); }   // 此刻能不能撤（调机态、编辑器没在框选、产线闸）
+    // 快照还原之后：bStructural 真 = 结构变了（重装、重铺），假 = 只差参数（刷新界面）。没做成交回假、原因写 *pWhy（告警：方案已经换回去了）
+    void setAfterRestoreFn(std::function<bool(bool bStructural, QString* pWhy)> fn) { m_fnAfterRestore = std::move(fn); }
+
+    // ---- 用户动作 ----
+    bool undo(QString* pWhy);   // 20261025 ZJH 撤一步；不能撤交回假（*pWhy 写原因）；撤成了但重装没成：交回真、*pWhy 写告警
+    bool redo(QString* pWhy);   // 20261025 ZJH 重做一步，同上
+    bool canUndo() const { return m_stack.canUndo(); }
+    bool canRedo() const { return m_stack.canRedo(); }
+    QString undoText() const { return m_stack.undoText(); }
+    QString redoText() const { return m_stack.redoText(); }
+
+    // ---- 写入方告诉会话的 ----
+    void acknowledge();                           // 20261025 ZJH 栈认得的写入做完了（编辑器同步完、命令推完）：记下方案此刻的样子
+    // 20261025 ZJH 事后登记：方案相对上一次认得的变了就压一条快照命令（没变不压）；交回压没压。
+    // strMergeKey 非空（一般是「工位/节点/键」）：与栈顶同键、1 s 内的那条合成一条（连着拖滑条、点微调钮，P2b-6）
+    bool recordApplied(const QString& strText, const QString& strMergeKey = QString());
+    void setClockFn(std::function<qint64()> fn) { m_fnClock = std::move(fn); }   // 20261025 ZJH 合并用的钟（毫秒；用例换成假钟；缺省单调钟）
+    bool checkUntouched();                        // 20261025 ZJH 方案还是上一次认得的样子吗；不是（栈外写过）就清栈、交回假
+    // 20261025 ZJH 清栈（换了方案、栈外写入……），strReason 给底栏说。撤 / 重做正在执行那一条命令时（还原后重装重铺里有人要清）推迟到这一步做完再清——
+    // QUndoStack 正在跑的命令不能删（评审 1）
+    void clear(const QString& strReason);
+
+    QString stationOf(const QUndoCommand* pCmd) const { return m_mapStation.value(pCmd); }   // 20261025 ZJH 这一步是哪个工位推的（空 = 不认工位）
+    int taggedCount() const { return static_cast<int>(m_mapStation.size()); }               // 20261025 ZJH 用例：旁表里记着几条（出栈的要清掉）
+    vision::Solution& solution() { return m_sol; }
+
+    // ---- 快照命令用 ----
+    QByteArray currentSnapshot() const;                    // 20261025 ZJH 方案此刻（去掉工作区页签）的紧凑 JSON
+    void applyStep(const QByteArray& baFrom, const QByteArray& baTo);   // 20261025 ZJH 套一步（快照命令的撤 / 重做里调；问题记进 m_strStepProblem）
+
+signals:
+    void changed();                               // 20261025 ZJH 栈或能不能撤变了（顶栏按钮跟着）
+    void cleared(const QString& strReason);       // 20261025 ZJH 清过栈（底栏说原因）
+
+private:
+    void onIndexChanged();                        // 20261025 ZJH 栈的下标变了：新推进来的命令记下工位
+    bool step(bool bUndo, QString* pWhy);         // 20261025 ZJH 撤 / 重做的共同部分
+    void noteTop();                               // 20261025 ZJH 记下此刻的下标与栈顶（onIndexChanged 认「新来的」用）
+
+    vision::Solution& m_sol;                                   // 20261025 ZJH 方案（组合根那一份）
+    QUndoStack m_stack;                                        // 20261025 ZJH 栈
+    QHash<const QUndoCommand*, QString> m_mapStation;         // 20261025 ZJH 命令 → 推的那一刻的工位
+    QByteArray m_baAck;                                        // 20261025 ZJH 上一次认得的方案
+    bool m_bBusy = false;                                      // 20261025 ZJH 本类自己在撤 / 重做（下标变了不当成新命令）
+    int m_nLastIndex = 0;                                      // 20261025 ZJH 上一次看到的下标
+    const QUndoCommand* m_pLastTop = nullptr;                  // 20261025 ZJH 上一次看到的栈顶（只比地址、不解引用）
+    QString m_strStepProblem;                                  // 20261025 ZJH 这一步还原时的问题（重装没成……）
+    bool m_bStepping = false;                                  // 20261025 ZJH 正在执行撤 / 重做那一条命令（这时要清栈只记下、做完再清）
+    bool m_bClearPending = false;                              // 20261025 ZJH 执行期间有人要清栈
+    QString m_strPendingReason;                                // 20261025 ZJH 推迟的那次清栈的原因
+    int m_nClearGen = 0;                                       // 20261025 ZJH 清过几次（切工位前后比：期间被清了就不撤）
+    QString m_strLastClearReason;                              // 20261025 ZJH 最近一次清栈的原因
+    std::function<QString()> m_fnCurrentStation;               // 20261025 ZJH 宿主：编辑器此刻的工位
+    std::function<bool(const QString&, QString*)> m_fnEnsureStation;   // 20261025 ZJH 宿主：切到这一步的工位
+    std::function<void()> m_fnSettle;                          // 20261025 ZJH 宿主：编辑器重画、排着的同步做掉
+    std::function<bool(QString*)> m_fnGate;                    // 20261025 ZJH 宿主：此刻能不能撤
+    std::function<bool(bool, QString*)> m_fnAfterRestore;      // 20261025 ZJH 宿主：快照还原之后重装 / 刷新
+    std::function<qint64()> m_fnClock;                         // 20261025 ZJH 合并用的钟（空 = 单调钟）
+};
+
+}  // namespace quartz::ui

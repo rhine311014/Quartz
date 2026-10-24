@@ -981,6 +981,108 @@ bool Solution::removeStation(const QString& strStation, StationDef* pRemoved, in
     return true;   // 20261023 ZJH 成功
 }
 
+namespace {
+// 20261025 ZJH P2-b：比「结构」用的方案 JSON——每个节点的参数、附加键里的「本配方尚未设定」与工作区页签抠掉（只差这些 = 只差参数）
+QJsonObject structureJsonOf(const Solution& sol) {
+    QJsonObject o = sol.toJson();   // 20261025 ZJH 整份
+    QJsonArray arrSt = o.value(QStringLiteral("stations")).toArray();
+    for (int i = 0; i < arrSt.size(); ++i) {   // 20261025 ZJH 逐个工位
+        QJsonObject oSt = arrSt.at(i).toObject();
+        QJsonObject oFlow = oSt.value(QStringLiteral("flow")).toObject();
+        QJsonArray arrNodes = oFlow.value(QStringLiteral("nodes")).toArray();
+        for (int j = 0; j < arrNodes.size(); ++j) {   // 20261025 ZJH 逐个节点
+            QJsonObject oNode = arrNodes.at(j).toObject();
+            oNode.remove(QStringLiteral("params"));
+            oNode.remove(QStringLiteral("recipeUnset"));
+            oNode.remove(QLatin1String(kWsTabsKey));
+            arrNodes[j] = oNode;
+        }
+        oFlow.insert(QStringLiteral("nodes"), arrNodes);
+        oSt.insert(QStringLiteral("flow"), oFlow);
+        arrSt[i] = oSt;
+    }
+    o.insert(QStringLiteral("stations"), arrSt);
+    return o;
+}
+}   // namespace
+
+bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to, bool* pbStructural, QString* pErr) {
+    Solution solFrom = *this;                        // 20261025 ZJH 这一步的起点（从自己拷：fromJson 只换内容）
+    if (!solFrom.fromJson(from, pErr)) return false; // 20261025 ZJH 快照读不了：方案不动
+    Solution solTo = *this;                          // 20261025 ZJH 这一步的终点（回调跟着拷，整份换时也就不丢）
+    if (!solTo.fromJson(to, pErr)) return false;
+    bool bStructural = structureJsonOf(solFrom) != structureJsonOf(solTo);   // 20261025 ZJH 这一步改了参数以外的东西没有
+    // 20261025 ZJH 只差参数时还要核：这一步没有删掉哪个参数键（热更新只会写值、删不掉运行器里的键）
+    for (int i = 0; !bStructural && i < solFrom.stations.size(); ++i) {
+        const StationDef& st = solFrom.stations.at(i);
+        const StationDef* pT = solTo.station(st.strName);   // 20261025 ZJH 结构一样：一定在
+        for (const FlowNode& n : st.flow.nodes) {
+            const FlowNode* pTn = pT ? pT->flow.node(n.strName) : nullptr;
+            if (!pTn) { bStructural = true; break; }
+            for (const QString& k : n.params.keys()) {
+                if (!pTn->params.contains(k)) { bStructural = true; break; }
+            }
+            if (bStructural) break;
+        }
+    }
+    if (bStructural) {
+        // 20261025 ZJH 工作区页签不进栈：换成此刻的（还原旧快照不能把之后加的页签一起撤掉）
+        for (StationDef& st : solTo.stations) {
+            const StationDef* pCur = station(st.strName);
+            for (FlowNode& n : st.flow.nodes) {
+                const FlowNode* pCurNode = pCur ? pCur->flow.node(n.strName) : nullptr;
+                const QJsonValue v = pCurNode ? pCurNode->extra.value(QLatin1String(kWsTabsKey)) : QJsonValue(QJsonValue::Undefined);
+                if (v.isUndefined()) n.extra.remove(QLatin1String(kWsTabsKey));
+                else n.extra.insert(QLatin1String(kWsTabsKey), v);
+            }
+        }
+        *this = solTo;   // 20261025 ZJH 整份换（回调是 solTo 从自己拷来的那一份）
+    } else {
+        for (const StationDef& stTo : solTo.stations) {   // 20261025 ZJH 逐节点：只改这一步改过的键
+            const StationDef* pFromSt = solFrom.station(stTo.strName);
+            StationDef* pCurSt = nullptr;   // 20261025 ZJH 此刻方案里的这个工位
+            for (StationDef& stCur : stations) {
+                if (stCur.strName == stTo.strName) { pCurSt = &stCur; break; }
+            }
+            if (!pCurSt) continue;   // 20261025 ZJH 此刻已经没有这个工位：没东西可改
+            for (const FlowNode& nTo : stTo.flow.nodes) {
+                const FlowNode* pFromNode = pFromSt->flow.node(nTo.strName);
+                FlowNode* pCurNode = nullptr;   // 20261025 ZJH 此刻方案里的这个节点
+                for (FlowNode& nCur : pCurSt->flow.nodes) {
+                    if (nCur.strName == nTo.strName) { pCurNode = &nCur; break; }
+                }
+                if (!pCurNode) continue;   // 20261025 ZJH 节点已经不在：跳过
+                QVariantMap mapNew;   // 20261025 ZJH 这一步改了的键与要写的值
+                for (const QString& k : nTo.params.keys()) {
+                    if (!pFromNode->params.contains(k) || pFromNode->params.value(k) != nTo.params.value(k)) mapNew.insert(k, nTo.params.value(k));
+                }
+                for (auto it = mapNew.cbegin(); it != mapNew.cend(); ++it) pCurNode->params.set(it.key(), it.value());
+                // 20261025 ZJH 附加键（「本配方尚未设定」这类）：这一步改过的跟着走；页签不算
+                QStringList lstExtraKeys = nTo.extra.keys();
+                for (const QString& k : pFromNode->extra.keys()) {
+                    if (!lstExtraKeys.contains(k)) lstExtraKeys << k;
+                }
+                for (const QString& k : lstExtraKeys) {
+                    if (k == QLatin1String(kWsTabsKey)) continue;
+                    const QJsonValue vTo = nTo.extra.value(k);
+                    if (pFromNode->extra.value(k) == vTo) continue;   // 20261025 ZJH 这一步没碰
+                    if (vTo.isUndefined()) pCurNode->extra.remove(k);
+                    else pCurNode->extra.insert(k, vTo);
+                }
+                if (mapNew.isEmpty()) continue;
+                if (m_paramsChanged) {
+                    m_paramsChanged(pCurSt->strName, pCurNode->strName, mapNew);   // 20261025 ZJH 批量热更新（同 setParams）
+                } else if (m_paramChanged) {
+                    for (auto it = mapNew.cbegin(); it != mapNew.cend(); ++it) m_paramChanged(pCurSt->strName, pCurNode->strName, it.key(), it.value());
+                }
+            }
+        }
+    }
+    m_bDirty = true;   // 20261025 ZJH 置脏（换回来的内容还没存）
+    if (pbStructural) *pbStructural = bStructural;
+    return true;
+}
+
 QString Solution::stationNameProblem(const QString& strTrimmedName) {
     if (strTrimmedName.isEmpty()) return QCoreApplication::translate("Solution", "工位名不能为空");   // 20261024 ZJH 空
     static const QString s_strBad = QStringLiteral("/\\:*?\"<>|");   // 20261024 ZJH Windows 文件名非法字符（工位名还要当资产 / 版本库目录名）

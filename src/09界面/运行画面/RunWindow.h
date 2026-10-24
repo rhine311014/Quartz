@@ -68,6 +68,7 @@ namespace quartz::ui {
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
+class UndoSession;      // 20261025 ZJH P2-b：方案会话的撤销栈（组合根建、交进来）
 class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
 class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
 class FunctionPlotWidget;   // 20261019 ZJH Q14e：函数图（只在 .cpp 里 new）
@@ -151,6 +152,15 @@ public:
     // FlowEditController 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
     // 传 nullptr = 不接管（无头 / 测试宿主），调机态退回没有编辑区的老排法
     void setFlowEditor(FlowEditController* pEditor);
+    // 20261025 ZJH P2-b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：方案会话的撤销栈——顶栏「↶ / ↷」、
+    // 全窗口 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 走它（编辑器自己那几处快捷键由编辑器停掉，见 FlowEditController::setUndoSession，所以要在它之后调）；
+    // 只在调机态露面、响应；进调机态先核一次方案有没有在栈外被改过（生产时 PLC / 远程写参数）。nullptr = 没有（无头 / 测试宿主）
+    void setUndoSession(UndoSession* pSession);
+    UndoSession* undoSession() const { return m_pUndoSession; }
+    bool undoGate(QString* pWhy) const;              // 20261025 ZJH 窗口这一侧此刻能不能撤：只在调机态（P2b-5）
+    void undoRedo(bool bUndo);                       // 20261025 ZJH 顶栏按钮与快捷键同一条路，结果写底栏
+    // 20261025 ZJH 已写进方案的改动事后登记成一步（判定总表、上下限框、开放参数控件；没有会话、生产态不做事）；strMergeKey 见 UndoSession::recordApplied
+    void recordUndoStep(const QString& strText, const QString& strMergeKey = QString());
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
@@ -824,6 +834,9 @@ private:
     // QShortcut 一旦建立就会在 WindowShortcut 上下文里抢下按键，即使槽函数里判模式后什么都不做，实时模式下
     // 右方向键也已经被吃掉、传不到左栏列表/检查项表里做行内导航了。只在单帧态启用，实时态两个键行为照旧
     QShortcut*                     m_pScNextFrameN = nullptr;
+    UndoSession*                   m_pUndoSession = nullptr;   // 20261025 ZJH P2-b：方案会话的撤销栈（组合根那一份）
+    QVector<QShortcut*>            m_vecUndoShortcuts;         // 20261025 ZJH P2-b：全窗口撤销 / 重做快捷键（只在调机态开着）
+    void                           refreshUndoButtons();       // 20261025 ZJH P2-b：顶栏「↶ / ↷」按会话摆
     QShortcut*                     m_pScNextFrameRight = nullptr;
     // 20260913 ZJH H2 P2：SPC 存储与页签。store 接的是桥的 recordReady（每件都到），
     // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）

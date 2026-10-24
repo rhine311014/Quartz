@@ -35,6 +35,7 @@
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后 / 换型后 / 从机收推送后引用体检留痕
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
+#include "UndoSession.h"   // 20261025 ZJH P2-b：方案会话的撤销栈
 #include "FlowCanvas.h"   // 20260926 ZJH B5：Debug 夹具 QUARTZ_DEV_SELECT 在画布上选一个节点
 #include "ToolCatalog.h"  // 20261004 ZJH Debug 夹具 QUARTZ_DEV_ADD_NODE：加节点时取中文显示名（与拖放同一来源）
 #include "EvalRunner.h"   // 20260907 ZJH SM Task 11：--eval 评测模式的主循环入口
@@ -591,6 +592,9 @@ int main(int argc, char* argv[]) {
     // FlowEditController 与 SolutionAssembler 的地方，注入回调（fnApplyTopology）见下方
     // 20260909 ZJH U1-d Task 3（注释订正）：上一行原文写的是"两个注入回调（fnApplyTopology/fnSoftTrigger）"，
     // 软触发注入随本任务删除，现在只剩一个
+    // 20261025 ZJH P2-b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md P2b-1）：方案会话的撤销栈，一个进程一份。
+    // 声明在编辑器之前（比它活得久：编辑器的草稿模型把命令推进它的栈）；接线在下面换型那一段之后（要用产线运行时与换型管理器）
+    quartz::ui::UndoSession undoSession(solution);
     quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);
     // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的钩子——界面层看不见插件那几个 header-only 模型，组合根把它们包成函数交进去；
     // 品种名与当前品种取对位接线持有的运行数据（alignWiring 声明在 editor 之前，活得比它久）
@@ -2868,6 +2872,40 @@ int main(int argc, char* argv[]) {
         // 在跑时换型链路刚重启，推送可能在会话上线前被丢。改成登记欠推，链路下一次上线那一拍（tick）推；推失败进报警台账（见 setFlowPushFailedFn）
         linkAsm.requestFlowPush();
     });
+    // 20261025 ZJH P2-b：方案会话的撤销栈接线——编辑器先接（它停掉自己那几处快捷键）、运行窗口后接（挂全窗口快捷键与顶栏「↶ / ↷」）
+    editor.setUndoSession(&undoSession);
+    window.setUndoSession(&undoSession);
+    // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
+    undoSession.setGateFn([&window, &editor, &lineRt](QString* pWhy) {
+        if (!window.undoGate(pWhy)) return false;       // 20261025 ZJH 生产态不撤
+        if (!editor.undoAllowed(pWhy)) return false;    // 20261025 ZJH 框选 / 掩模编辑中
+        if (!lineRt.uiMayControl(pWhy)) return false;   // 20261025 ZJH 受 PLC 控制没接管
+        if (lineRt.busy()) {                            // 20261025 ZJH 产线忙（优雅停止在等、换型、重装）
+            if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());
+            return false;
+        }
+        return true;   // 20261025 ZJH 放行
+    });
+    // 20261025 ZJH 快照还原之后（P2b-3）：只差参数——已经热更新过，几处参数面板重读；结构变了——经产线运行时全量重装（保持原运行态，同编辑器应用），
+    // 再重铺、选回编辑器那个工位
+    undoSession.setAfterRestoreFn([&lineRt, &window, &editor, &setup](bool bStructural, QString* pWhy) {
+        if (!bStructural) {
+            window.refreshParams();                                                  // 20261025 ZJH 运行画面只读参数页签、开放参数控件、上下限总表
+            editor.onExternalParamCommitted(editor.currentStation(), QString(), QString());   // 20261025 ZJH 编辑器属性面板、工作区、「尚未设定」角标
+            setup.refreshParams();                                                   // 20261025 ZJH 节点设置窗口（开着同一个节点时）
+            return true;
+        }
+        QString strErr;   // 20261025 ZJH 重装没成的原因
+        const bool bOk = lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
+                                           quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::ApplyTopology, false), true, &strErr);
+        window.reloadStations(QCoreApplication::translate("quartz::app::main", "撤销 / 重做换回了方案结构：编辑区已按方案重读"), editor.currentStation());
+        if (!bOk && pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "方案已经换回去了，但重装没成：%1").arg(strErr);
+        return bOk;
+    });
+    // 20261025 ZJH 清栈：换了配方（新建方案、PLC 远程换型、换型失败退回都算）——栈里的命令属于上一份（b2 起切配方本身进栈，再改这里）
+    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &undoSession, [&undoSession] {
+        undoSession.clear(QCoreApplication::translate("quartz::app::main", "换了配方，之前的撤销记录已作废"));
+    });
     // 20261015 ZJH Q13a：上线补推失败（PLC 算子不许下放、参数规格不兼容、链路断）——那一站还在按旧配方跑，而操作员以为整条线都换过去了：
     // 进报警台账（原来是模态框；tick 里弹模态框会把界面线程与排着的 PLC 命令一起卡住）
     linkAsm.setFlowPushFailedFn([&alarmCenter](const QString& strStation, const QString& strWhy) {
@@ -2990,6 +3028,8 @@ int main(int argc, char* argv[]) {
     // 界面线程在排除用户输入的局部循环里等——窗口不「未响应」、顶栏的「停止中」画得出来、PLC 排进来的命令按「忙」回。
     // 开机那一次装配在 exec 之前，照旧同步（窗口那时还不接输入）；exec 返回后关掉，退出收尾照旧同步
     quartz::foundation::ResponsiveWait::setEnabled(true);
+    // 20261025 ZJH P2-b：开机这一路上方案被改过好几回（换型管理器接上、迁移、补推……）——从此刻的方案开始记，不说话
+    undoSession.clear(QString());
     const int nExit = app.exec();
     quartz::foundation::ResponsiveWait::setEnabled(false);   // 20261021 ZJH 退出收尾（stopAll、停出口）照旧同步
     lineRt.shutdown();   // 20261015 ZJH Q13a：产线运行时收尾（在等的优雅停止当场收、接管交还、之后的命令一律拒）

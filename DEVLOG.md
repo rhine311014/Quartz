@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-25]
+
+### 03:07 - P2-b1 方案会话撤销栈
+- **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`（新增）, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestUndoSession.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`（新增）, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-survey.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 一个方案会话一份撤销栈（上限 200）：编辑器草稿命令改推到会话栈（换工位、重铺不清），每步记下推的那一刻的工位、撤 / 重做前先切回去（栈顶新来的一律覆盖标记——QUndoStack 删重做尾巴不一定发信号）；右栏面板 / 上下限总表 / 改限小框 / 开放参数控件这些已写进方案的改参事后登记成快照命令（同键 1 s 内合并，生产态不登记）；`Solution::applySnapshotStep` 套这一步的差量（只差参数只改这一步的键、热更新；结构变了整份换），保留回调与页签；认得的方案对不上 = 栈外写入 → 清栈、底栏说（进调机态先核一次）；顶栏「↶ 撤销」「↷ 重做」与全窗口 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 只在调机态；main 接闸（调机态、编辑器没在框选、产线闸）、还原后重装 / 刷新、换配方清栈。设计与摸底入库。评审（Sonnet）严重 1（撤销途中清栈删了正在执行的命令）/ 重要 5 全修，自查 1 处（静默删尾巴后地址复用继承旧工位）；接受的取舍写进设计 b1 实做记录（撤销新加的键走结构还原、BV 按品种模板键 b1 不进栈、「撤销这一步」底栏动作挪 b2）。用例 TestUndoSession 15 例 + 界面场景 undo / undocmds（表驱动 11 种编辑器命令跨工位撤 / 重做逐字节）；变异 67 处 65 红（第一轮存活 9 处补用例后 7 处变红，1 等价、1 防御性）；全量 4456 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b1 撤销栈骨架
+
 ## [2026-10-24]
 
 ### 23:23 - P2-a5 工位改名

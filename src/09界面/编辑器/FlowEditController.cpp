@@ -37,6 +37,7 @@
 #include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
 #include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
 #include "ToolWorkspaceRows.h" // 20261011 ZJH Q2b-T5：工作区显示模型
+#include "UndoSession.h"       // 20261025 ZJH P2-b：方案会话的撤销栈
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
 #include "EditorToolBar.h"
@@ -492,12 +493,14 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         auto* pSc = new QShortcut(seq, m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(true); });
+        m_vecUndoShortcuts << pSc;   // 20261025 ZJH P2-b：接了方案会话就停掉
     }
     // 重做：Windows 上 QKeySequence::Redo 是 Ctrl+Y；Ctrl+Shift+Z 是另一半人的肌肉记忆，两个都认
     for (const QKeySequence& seq : {keys::redo(), keys::redoAlt()}) {
         auto* pSc = new QShortcut(seq, m_pCanvas);
         pSc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(pSc, &QShortcut::activated, this, [undoRedo] { undoRedo(false); });
+        m_vecUndoShortcuts << pSc;   // 20261025 ZJH P2-b：接了方案会话就停掉
     }
     {
         auto* pSc = new QShortcut(keys::selectAll(), m_pCanvas);
@@ -735,6 +738,17 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pProps, &PropertyPanel::paramCommitted, this, [this](const QString& strKey) {
         emit paramCommitted(m_pProps->station(), m_pProps->node(), strKey);
         afterParamWritten(m_pProps->station(), m_pProps->node(), strKey);   // 20261021 ZJH Q17：善后抽成一份（工作区写口同用；原来几步的注释随它搬过去）
+        // 20261025 ZJH P2-b：右栏面板直写方案——事后登记成撤销栈里的一步（改前 = 会话上一次认得的方案）。评审 5：排在善后之后——
+        // 善后里 BV 镜像写回、取图变换同步也写方案，算进这一步的「改后」，不然下一次撤销会当成栈外写入清栈。
+        // 按品种模板的键（BV 粗定位）撤回去要连品种模板一起回，b4 才做：这一下只认得、不进栈（之前的步照样能撤，它们只动自己改过的键）
+        if (m_pUndoSession) {
+            if (m_pBvEdit->isTemplateKey(strKey) && m_pBvEdit->perProduct(m_pProps->station(), m_pProps->node())) {
+                m_pUndoSession->acknowledge();
+            } else {
+                m_pUndoSession->recordApplied(tr("改「%1」的 %2").arg(m_pProps->node(), strKey),
+                                              m_pProps->station() + QLatin1Char('/') + m_pProps->node() + QLatin1Char('/') + strKey);   // 20261025 ZJH 同一个键连着改合成一步
+            }
+        }
         // 20260925 ZJH A8：本地结果态下改参自动重跑本节点（见 scheduleAutoRun）。
         // 20260925 ZJH P3 复查 R7：本地试跑跑的是草稿（flowForApply），要草稿里的名字；面板上的是方案名，改过名时两者不同
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
@@ -1493,7 +1507,96 @@ void FlowEditController::pasteParamsToLive(const QString& strCur, const abi::Par
 // ============================================================================
 
 // 20261011 ZJH Q2b-T3：撤销 / 重做一步（原为构造函数里的 lambda，挂在画布的快捷键上；画布在检测工位上藏着，工具流程与工作区也挂这一个）
+bool FlowEditController::undoAllowed(QString* pWhy) const {
+    if (m_pCanvas->selectionLocked()) {   // 20261025 ZJH 框选 / 掩模编辑中：场景在浮层底下被换掉，框会画到错的位置上
+        if (pWhy) *pWhy = tr("正在编辑 ROI，已锁定，无法撤销/重做");
+        return false;
+    }
+    return true;
+}
+
+void FlowEditController::setUndoSession(UndoSession* pSession) {
+    m_pUndoSession = pSession;
+    m_model.setUndoStack(pSession ? pSession->stack() : nullptr);   // 20261025 ZJH 草稿命令推到会话栈
+    // 20261025 ZJH 编辑器自己挂的撤销 / 重做快捷键：接了会话就停（运行窗口挂全窗口那一份；工具流程、工作区里自带的同样停掉）
+    QVector<QShortcut*> vecAll = m_vecUndoShortcuts;
+    for (QWidget* pHost : {static_cast<QWidget*>(m_pToolFlow), static_cast<QWidget*>(m_pWorkspace)}) {
+        if (!pHost) continue;
+        for (QShortcut* pSc : pHost->findChildren<QShortcut*>()) {
+            const QKeySequence seq = pSc->key();
+            if (seq == keys::undo() || seq == keys::redo() || seq == keys::redoAlt()) vecAll << pSc;
+        }
+    }
+    for (QShortcut* pSc : vecAll) pSc->setEnabled(pSession == nullptr);
+    if (!pSession) return;
+    pSession->setCurrentStationFn([this] { return m_strStation; });   // 20261025 ZJH 推命令那一刻的工位
+    pSession->setEnsureStationFn([this](const QString& strStation, QString* pWhy) {   // 20261025 ZJH 撤哪一步前先回那个工位
+        if (strStation == m_strStation) return true;
+        if (!m_solution.station(strStation)) {
+            if (pWhy) *pWhy = tr("这一步是在工位「%1」上做的，它已经不在方案里了").arg(strStation);
+            return false;
+        }
+        openStation(strStation);
+        if (m_strStation != strStation) {
+            if (pWhy) *pWhy = tr("切不到工位「%1」：先把这里没应用的改动处理掉").arg(strStation);
+            return false;
+        }
+        emit stationSwitched(strStation);   // 20261025 ZJH 评审 3：编辑器自己换的工位，运行窗口左栏、判定块跟上
+        return true;
+    });
+    pSession->setSettleFn([this] {   // 20261025 ZJH 撤 / 重做前后：按模型重画、排着的同步当场做掉
+        m_pCanvas->rebuildScene();
+        refreshFlowList();
+        flushSync();
+        refreshWorkspace();
+    });
+}
+
+bool FlowEditController::undoRedoStep(bool bUndo, QString* pMsg) {
+    if (pMsg) pMsg->clear();
+    if (!m_pUndoSession) return false;   // 20261025 ZJH 没接会话（调用方走老路）
+    ++m_nGateGen;                        // 20261021 ZJH Q17 评审 A-4：撤销 / 重做之后「仍然写入」核的不再是用户看到的那一条
+    m_pToolBar->clearHintAction();
+    const QString strText = bUndo ? m_pUndoSession->undoText() : m_pUndoSession->redoText();   // 20261025 ZJH 撤之前先记下是哪一步
+    QString strWhy;   // 20261025 ZJH 没撤的原因 / 撤成了的告警
+    const bool bDone = bUndo ? m_pUndoSession->undo(&strWhy) : m_pUndoSession->redo(&strWhy);   // 20261025 ZJH 走会话（闸、切工位、核对、审计都在那边）
+    bool bClean = bDone && strWhy.isEmpty();   // 20261025 ZJH 撤成了、没有告警
+    if (bClean) {   // 20261025 ZJH 评审 4：直写方案的命令被拒了（下标照走、方案没变）——说原因，不说「已撤销 / 已重做」
+        const QString strRefused = liveStepRefusal(bUndo, strText);
+        if (!strRefused.isEmpty()) {
+            if (pMsg) *pMsg = strRefused;
+            return false;
+        }
+    }
+    if (pMsg) *pMsg = bClean ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
+    return bClean;
+}
+
+QString FlowEditController::liveStepRefusal(bool bUndo, const QString& strText) const {
+    const QUndoStack* pStack = m_model.undoStack();
+    // 20260927 ZJH D1-R5：粘贴直写方案的重做被核验拦下（上游此刻已不同等）：说出原因，不能说「已重做」。刚重做的命令在 index()-1
+    if (!bUndo && pStack->index() > 0) {
+        const auto* pLive = dynamic_cast<const LiveParamsCommand*>(pStack->command(pStack->index() - 1));
+        if (pLive && !pLive->refusedReason().isEmpty()) return tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason());
+        // 20261015 ZJH Q13c-T3：开放标记的重做被核对拒了（撤销之后别处占了那个名字 / 位号）：说原因
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index() - 1));
+        if (pExp && !pExp->refusedReason().isEmpty()) return tr("没有重做「%1」：%2").arg(strText, pExp->refusedReason());
+    }
+    // 20261015 ZJH Q13c-T3：开放标记的撤销没写回（之后被别处改过 / 写回被核对拒）：说原因。刚撤销的命令在 index()
+    if (bUndo && pStack->index() < pStack->count()) {
+        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index()));
+        if (pExp && !pExp->undoRefusedReason().isEmpty()) return tr("「%1」没有撤回：%2").arg(strText, pExp->undoRefusedReason());
+    }
+    return QString();   // 20261025 ZJH 没被拒
+}
+
 void FlowEditController::undoRedo(bool bUndo) {
+    if (m_pUndoSession) {   // 20261025 ZJH P2-b：走方案会话，结果写编辑器顶栏
+        QString strMsg;
+        const bool bOk = undoRedoStep(bUndo, &strMsg);
+        m_pToolBar->setHint(strMsg, !bOk);
+        return;
+    }
     if (m_pCanvas->selectionLocked()) { m_pToolBar->setHint(tr("正在编辑 ROI，已锁定，无法撤销/重做"), true); return; }
     QUndoStack* pStack = m_model.undoStack();
     if (bUndo ? !pStack->canUndo() : !pStack->canRedo()) {
@@ -1508,26 +1611,11 @@ void FlowEditController::undoRedo(bool bUndo) {
     m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
     refreshFlowList();           // 20260914 ZJH M1-T7c
     scheduleSync();              // 20261004 ZJH 撤销 / 重做同样改了就生效（这条路不经画布的 modelChanged）
-    // 20260927 ZJH D1-R5：粘贴直写方案的重做被核验拦下（上游此刻已不同等）：说出原因，不能说「已重做」。刚重做的命令在 index()-1
-    if (!bUndo && pStack->index() > 0) {
-        const auto* pLive = dynamic_cast<const LiveParamsCommand*>(pStack->command(pStack->index() - 1));
-        if (pLive && !pLive->refusedReason().isEmpty()) {
-            m_pToolBar->setHint(tr("没有重做「%1」：%2，一项都没写").arg(strText, pLive->refusedReason()), true);
-            return;
-        }
-        // 20261015 ZJH Q13c-T3：开放标记的重做被核对拒了（撤销之后别处占了那个名字 / 位号）：说原因
-        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index() - 1));
-        if (pExp && !pExp->refusedReason().isEmpty()) {  // 20261015 ZJH 是开放命令且这次重做被拒
-            m_pToolBar->setHint(tr("没有重做「%1」：%2").arg(strText, pExp->refusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已重做」
-            return;  // 20261015 ZJH 已给提示，不再覆盖
-        }
-    }
-    if (bUndo) {   // 20261015 ZJH Q13c-T3：开放标记的撤销没写回（之后被别处改过 / 写回被核对拒）：说原因。刚撤销的命令在 index()
-        const auto* pExp = dynamic_cast<const LiveExposesCommand*>(pStack->command(pStack->index()));  // 20261015 ZJH 不是开放命令则为空
-        if (pExp && !pExp->undoRefusedReason().isEmpty()) {  // 20261015 ZJH 开放命令且撤销没写回
-            m_pToolBar->setHint(tr("「%1」没有撤回：%2").arg(strText, pExp->undoRefusedReason()), true);  // 20261015 ZJH 红字说原因，不说「已撤销」
-            return;  // 20261015 ZJH 已给提示，不再覆盖
-        }
+    // 20261025 ZJH 直写方案的命令被拒了：说原因（判据抽成 liveStepRefusal，会话那条路同用）
+    const QString strRefused = liveStepRefusal(bUndo, strText);
+    if (!strRefused.isEmpty()) {
+        m_pToolBar->setHint(strRefused, true);
+        return;
     }
     m_pToolBar->setHint((bUndo ? tr("已撤销：%1") : tr("已重做：%1")).arg(strText), false);
 }
@@ -2278,6 +2366,9 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_vecLastOutputs.clear();   // 20260927 ZJH ③ P3：上一站的通信记录不属于这一站
     // 20261004 ZJH 原来这里在换工位前说一句「运行尚未重建」并清掉标志。改了就生效之后标志说的是**整个运行**还按旧流程装着
     // （重装是全量的），换工位不改变这件事——不说、不清，留给「启动」/ 切回生产态去还
+    // 20261025 ZJH P2-b：草稿里还有没进方案的改动就重载——栈里那几步对应的改动没了，撤它们会撤错：会话栈作废。
+    // 评审 9：判据同 reloadStationForNewSolution（还没载过工位时 dirty() 恒为真，不算丢草稿），且要在换 m_strStation 之前判（draftChanged 认的是此刻这个工位）
+    if (m_pUndoSession && !m_strStation.isEmpty() && draftChanged()) m_pUndoSession->clear(tr("编辑器里没应用的改动被丢掉了，之前的撤销记录已作废"));
     m_strStation = strStation;
     m_strPreviewNode.clear();   // 新工位没有"当前节点"可言，预览先回到"全部节点叠加"
     // 20260909 ZJH U1-d Task 3：本地结果态一并清掉。画布上那份配色与预览里那一帧都是**上一个工位**（或本工位
@@ -3042,6 +3133,7 @@ bool FlowEditController::applyTopology() {
             return false;
         }
         m_model.markApplied();   // 新基线：草稿与方案一致
+        if (m_pUndoSession) m_pUndoSession->acknowledge();   // 20261025 ZJH P2-b：草稿命令的改动进了方案——会话认得
         return true;
     }
     // ---- 结构变了：整份替换进方案 ----
@@ -3076,6 +3168,7 @@ bool FlowEditController::applyTopology() {
     }
     logNewRefErrors(vecNewRefErr, flowToApply);   // 每次结构改动都留痕（审计里 replaceFlow 另记了逐项差异）
     m_model.markApplied();                         // 新基线：方案里的名字从此就是草稿里的名字
+    if (m_pUndoSession) m_pUndoSession->acknowledge();   // 20261025 ZJH P2-b：草稿命令的改动进了方案——会话认得
     m_bRebuildPending = true;                      // 方案变了、运行还按旧流程在跑：交给下面挑时机跟上
     scheduleRuntimeFollow();
     // 属性面板跟上：刚拖进来的节点此刻才在方案里，当场显示它的参数；改了名的换成新名字；删掉的清空。
@@ -3959,6 +4052,7 @@ void FlowEditController::onBvMirrorTimer() {
             continue;                                                                               // 20261007 ZJH 下一笔
         }
         bvMirrorNow(key.first, key.second);                                      // 20261007 ZJH 写回（销掉这一笔）
+        if (m_pUndoSession) m_pUndoSession->acknowledge();                       // 20261025 ZJH P2-b 评审 5：推迟的写回是那次改参的后半截（按品种模板的键不进栈）：认得，不算栈外写入
         bSettled = true;                                                         // 20261007 ZJH 有变化
     }
     if (m_mapBvDebts.isEmpty()) m_pBvMirrorTimer->stop();                        // 20261007 ZJH 都清了：停表

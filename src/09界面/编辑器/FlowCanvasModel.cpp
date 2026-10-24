@@ -132,7 +132,9 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
     ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
     m_setImagePending.clear();      // 20260926 ZJH D1-A1：刚从方案装进来，没有画布待应用的绑定
-    m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
+    // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废。
+    // 20261025 ZJH P2-b：只清自己那一份——用方案会话的栈时不清（换工位、重铺都留着；撤哪一步会话先切回那个工位）
+    if (usesOwnUndoStack()) m_ownUndo.clear();
 }
 
 const vision::Flow& FlowCanvasModel::flow() const {

@@ -78,6 +78,7 @@ class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 
 class EditorToolBar;
 class FlowCanvas;
 class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
+class UndoSession;         // 20261025 ZJH P2-b：方案会话的撤销栈
 // 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
 // 图上交互都不再发起**，属性面板上那四个按钮与「在图上编辑」改成 emit nodeSetupRequested 转交出去（设计 §5.3）。
@@ -257,6 +258,18 @@ public:
     QString touchNode() const { return m_touch.strNode; }   // 取样此刻写哪个工具（草稿名）
     bool tuneCurrent(QString* pWhy);          // 一键调优当前选中的工具（取样开着时调取样的那个）；没调成返回假并说原因
     void undoRedo(bool bUndo);                                                         // 撤销 / 重做一步（快捷键与用例同一条路；ROI 编辑期拒绝）
+    // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-2）：接上方案会话的撤销栈——草稿命令推到会话栈（换工位、重铺不清），
+    // 会话撤哪一步前先切回那一步的工位；同步进方案之后告诉会话「认得」；右栏面板改参事后登记成一步；
+    // 编辑器自己挂的撤销 / 重做快捷键停掉（运行窗口挂全窗口的一份，两份同键会撞成谁都不响应）。nullptr = 回到编辑器自己的栈
+    void setUndoSession(UndoSession* pSession);
+    UndoSession* undoSession() const { return m_pUndoSession; }
+    bool undoAllowed(QString* pWhy) const;   // 20261025 ZJH 编辑器这一侧此刻能不能撤（框选 / 掩模编辑中不能）
+    // 20261025 ZJH 经会话撤 / 重做一步（作废「仍然写入」那一条、清顶栏动作按钮）；*pMsg = 给人看的结果（撤了哪一步 / 为什么没撤 / 撤成了但有告警）。
+    // 交回真 = 撤成了且没有告警。没接会话：交回假。运行窗口顶栏按钮与快捷键走这里（结果写底栏），编辑器自己的 undoRedo 也走这里（结果写编辑器顶栏）
+    bool undoRedoStep(bool bUndo, QString* pMsg);
+    // 20261025 ZJH 刚撤 / 重做的那一条是直写方案的命令、却被拒了（粘贴参数的重做被核验拦下、开放标记的重做 / 撤销没写成）：给人看的原因；空 = 没被拒。
+    // 两条撤销路（会话的、编辑器自己的）共用
+    QString liveStepRefusal(bool bUndo, const QString& strText) const;
     const vision::ToolRegistry& toolRegistry() const { return m_registry; }            // 注册表（候选、连线分类要它）
 
     // 20260925 ZJH A1：**换型前先给草稿一个了断**。返回真 = 可以接着换型。
@@ -329,7 +342,8 @@ signals:
     // 20260930 ZJH 调机界面改版（P1b）：用户在顶栏工位下拉里**真换过去了**（草稿三选一放行、装载完成）之后发。
     // 宿主（运行画面）据此把左栏的判定块、五步导航跟到同一个工位——改版后判定块就摆在画布左上方，
     // 两边说的不是同一个工位会直接误导人。**只在用户换的那条路发**：宿主自己调 openStation、换型强制重载都不发，
-    // 否则宿主喊一声、这里回一声，会绕着圈再同步一遍
+    // 否则宿主喊一声、这里回一声，会绕着圈再同步一遍。
+    // 20261025 ZJH P2-b 评审 3：撤销 / 重做时会话要求切回那一步的工位也发——是编辑器自己换的，宿主不知道（不发左栏就停在旧工位）
     void stationSwitched(const QString& strStation);
 
 
@@ -478,6 +492,8 @@ private:
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     QString                     m_strSolutionPath;   // 20260907 ZJH 保存目标；空串 = 内建缺省方案，存回 Solution::defaultPath()（同 RunWindow::closeEvent 的终审 C1 口径）
 
+    UndoSession* m_pUndoSession = nullptr;     // 20261025 ZJH P2-b：方案会话的撤销栈（没接 = 编辑器自己的栈）
+    QVector<QShortcut*> m_vecUndoShortcuts;    // 20261025 ZJH P2-b：编辑器自己挂的撤销 / 重做快捷键（接了会话就停掉）
     FlowCanvasModel m_model;      // 本地草稿：画布的唯一数据源，与 m_solution 里的 flow 只在「应用到运行」时合流
 
     EditorToolBar* m_pToolBar  = nullptr;

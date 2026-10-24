@@ -25,6 +25,7 @@
 #include "AboutInfo.h"      // 20260915 ZJH M8-T4：版本 chip 文案
 #include "AppMode.h"        // 20260914 ZJH M1-T1（D1）：Run/Setup 两态
 #include "FlowEditController.h"     // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来
+#include "UndoSession.h"            // 20261025 ZJH P2-b：方案会话的撤销栈
 #include "FlowCanvasModel.h"  // 20260922 ZJH shouldReloadFlow（装载判据，纯函数）
 #include "ImageViewPort.h"
 #include "BoundLookup.h"     // 20260915 ZJH M8-T3 第三刀：按钮动作键
@@ -313,6 +314,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         return true;
     });
     connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
+        // 20261025 ZJH P2-b：总表直写方案——事后登记成一步（同一个键连着改合成一步）
+        recordUndoStep(tr("改上下限：%1 · %2").arg(strNode, strKey), strStation + QLatin1Char('/') + strNode + QLatin1Char('/') + strKey);
         refreshParams();                                   // 本窗口的只读参数页签
         emit paramCommitted(strStation, strNode, strKey);  // 别的窗口（节点设置、编辑器属性表）跟着刷新
     });
@@ -525,6 +528,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         AppMode::instance().setMode(modeAfter);
     });
     connect(&AppMode::instance(), &AppMode::modeChanged, this, &RunWindow::applyAppMode);
+    // 20261025 ZJH P2-b：顶栏「↶ / ↷」（没接会话时按钮不露面；undoRedo 自己再判一次）
+    connect(m_pTopBar, &TopBar::undoClicked, this, [this] { undoRedo(true); });
+    connect(m_pTopBar, &TopBar::redoClicked, this, [this] { undoRedo(false); });
     // 20260914 ZJH 导航点某一步 → 换右栏那一页的内容。本切片右栏只有一句占位文字，先把线接通
     connect(m_pNav, &SetupNavigator::stepChanged, this, [this](SetupStep) {
         refreshSetupPanel();
@@ -1631,6 +1637,72 @@ void RunWindow::setHistoryStore(HistoryStore* pStore) {
 // **reparent 就发生在这里，仅此一次、在启动期。** addWidget 会把部件挂到 m_pPanelHost 名下；
 // 之后 applyPanels 换态只做 removeWidget + hide，父子关系再不动——设计 §3.4 守的就是这条
 // （预览条里嵌的是原生 HALCON 窗口，反复 reparent 会出事）。
+void RunWindow::setUndoSession(UndoSession* pSession) {
+    if (m_pUndoSession) disconnect(m_pUndoSession, nullptr, this, nullptr);   // 20261025 ZJH 评审 10：换 / 摘会话先断开旧的（按钮、底栏不再跟着它）
+    m_pUndoSession = pSession;
+    m_pTopBar->setUndoAvailable(pSession != nullptr);   // 20261025 ZJH 有会话才有「↶ / ↷」（露面还要调机态）
+    // 20261025 ZJH 全窗口快捷键（P2b-7）：编辑器那几处已停掉（两份同键会撞成谁都不响应）；文字框里打字时的 Ctrl+Z 照旧归文字框（它先接快捷键覆盖事件）。只建一次
+    if (m_vecUndoShortcuts.isEmpty()) {
+        const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
+            auto* pSc = new QShortcut(seq, this);
+            pSc->setContext(Qt::WindowShortcut);
+            connect(pSc, &QShortcut::activated, this, [this, bUndo] { undoRedo(bUndo); });
+            m_vecUndoShortcuts << pSc;
+        };
+        fnShortcut(keys::undo(), true);
+        fnShortcut(keys::redo(), false);
+        fnShortcut(keys::redoAlt(), false);
+    }
+    // 20261025 ZJH 有会话且调机态才开（P2b-5；applyAppMode 跟着开关）。评审 10：摘了会话要关——编辑器那边同键的快捷键恢复了，两份都开会撞键
+    const bool bOn = pSession && AppMode::instance().mode() == AppMode::Mode::Setup;
+    for (QShortcut* pSc : m_vecUndoShortcuts) pSc->setEnabled(bOn);
+    if (pSession) {
+        connect(pSession, &UndoSession::changed, this, &RunWindow::refreshUndoButtons);   // 20261025 ZJH 栈变了：按钮跟上
+        connect(pSession, &UndoSession::cleared, this, [this](const QString& strReason) { m_pFooter->showHint(strReason, 8000); });   // 20261025 ZJH 清过栈：底栏说原因
+    }
+    refreshUndoButtons();
+}
+
+void RunWindow::refreshUndoButtons() {
+    if (!m_pUndoSession) {   // 20261025 ZJH 没有会话：灰着（也不露面）
+        m_pTopBar->setUndoState(false, QString(), false, QString());
+        return;
+    }
+    m_pTopBar->setUndoState(m_pUndoSession->canUndo(), m_pUndoSession->undoText(), m_pUndoSession->canRedo(), m_pUndoSession->redoText());
+}
+
+bool RunWindow::undoGate(QString* pWhy) const {
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) {   // 20261025 ZJH P2b-5：生产态不撤（栈留着）
+        if (pWhy) *pWhy = tr("撤销 / 重做只在调机态");
+        return false;
+    }
+    return true;
+}
+
+void RunWindow::undoRedo(bool bUndo) {
+    if (!m_pUndoSession) return;   // 20261025 ZJH 没有会话（按钮本不露面）
+    QString strMsg;   // 20261025 ZJH 给人看的结果
+    bool bOk = false;
+    if (m_pFlowEditor && m_pFlowEditor->undoSession() == m_pUndoSession) {
+        bOk = m_pFlowEditor->undoRedoStep(bUndo, &strMsg);   // 20261025 ZJH 有编辑区：经它（作废「仍然写入」那一条）
+    } else {
+        const QString strText = bUndo ? m_pUndoSession->undoText() : m_pUndoSession->redoText();
+        QString strWhy;
+        const bool bDone = bUndo ? m_pUndoSession->undo(&strWhy) : m_pUndoSession->redo(&strWhy);
+        bOk = bDone && strWhy.isEmpty();
+        strMsg = bOk ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
+    }
+    if (!strMsg.isEmpty()) m_pFooter->showHint(strMsg, bOk ? 3000 : 8000);   // 20261025 ZJH 底栏说（顶栏哪个子页都看得见）
+}
+
+void RunWindow::recordUndoStep(const QString& strText, const QString& strMergeKey) {
+    if (!m_pUndoSession) return;   // 20261025 ZJH 没有会话
+    // 20261025 ZJH 评审 6：生产态改的不登记——登记会把生产时 PLC / 远程写进来的一起吞进「改前 → 改后」，还刷新认得的方案，
+    // 回调机态那次核对就核不出来了；不登记它就是栈外写入，进调机态时清栈（P2b-4 / P2b-5：生产态不进栈）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
+    m_pUndoSession->recordApplied(strText, strMergeKey);   // 20261025 ZJH 改前 = 会话上一次认得的方案
+}
+
 void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowEditor = pEditor;
     if (!pEditor) return;   // 无头 / 测试宿主：调机态退回没有编辑区的老排法，不是错误
@@ -3017,6 +3089,8 @@ void RunWindow::onExposeEdited(const QString& strName, const QVariant& value) {
         refreshExposeWidgets();   // 20261019 ZJH 控件回显方案里的值
         return;   // 20261019 ZJH 完
     }
+    // 20261025 ZJH P2-b：开放参数控件直写方案——事后登记成一步（同一项连着改合成一步；生产态改的不进栈，见 recordUndoStep）
+    recordUndoStep(tr("改「%1」").arg(b.item.strName), b.item.strStation + QLatin1Char('/') + b.item.strNode + QLatin1Char('/') + b.item.strRef);
     const QString strShown = exposeParamText(b, exposeParamValue(m_solution, b), -1);   // 20261019 ZJH 读回写进去的值（可能被钳）
     if (lstFixes.isEmpty()) m_pFooter->showHint(tr("「%1」已改为 %2，下一件起生效").arg(b.item.strName, strShown), 4000);   // 20261019 ZJH 照写
     else m_pFooter->showHint(tr("「%1」已改为 %2（%3），下一件起生效").arg(b.item.strName, strShown, lstFixes.join(tr("；"))), 6000);   // 20261019 ZJH 有改正：说改成了什么
@@ -3154,6 +3228,9 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
         }
     }
     m_bSetupApplied = bSetup;
+    // 20261025 ZJH P2-b（P2b-5）：全窗口撤销快捷键只在调机态响应；进调机态先核一次——生产时 PLC / 远程写过参数，栈里的撤销会把它悄悄撤掉：清栈、底栏说
+    for (QShortcut* pSc : m_vecUndoShortcuts) pSc->setEnabled(bSetup && m_pUndoSession);
+    if (bSetup && m_pUndoSession) m_pUndoSession->checkUntouched();
     // 20261012 ZJH Q6 评审 B-I3：离开调机态（自己切、闲置降权、换人、方案上锁强退）：B 面发起的体检停下——
     // 回了生产态还借着中枢走几分钟平台，PLC 动作一律回忙，操作员在 A 面够不着中止
     if (!bSetup) abortPagePrecision(tr("离开调机态：精度体检已中止（走位步回起始轴位、还装配工位）"));
@@ -4217,9 +4294,11 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
         if (!m_solution.setParam(strStation, strNode, w.first, w.second, m_registry, &strErr, &lstFixes)) {
             const QString strWhat = keys.isRule() ? tr("上下限") : (w.first == keys.strMinKey ? tr("下限") : tr("上限"));
             m_pFooter->showHint(tr("%1没写进去：%2").arg(strWhat, strErr), 5000);
+            recordUndoStep(tr("改「%1」的上下限").arg(trTool(item.strName)));   // 20261025 ZJH P2-b：前面写成的那个也是一步（没写成任何一个不压）
             return;
         }
     }
+    recordUndoStep(tr("改「%1」的上下限").arg(trTool(item.strName)));   // 20261025 ZJH P2-b：改限小窗直写方案——事后登记成一步
     m_pFooter->showHint(tr("「%1」上下限已改为 %2，下一件起生效").arg(trTool(item.strName),
                         formatRange(keys.strMinKey.isEmpty() ? -1e9 : dlg.minValue(), keys.strMaxKey.isEmpty() ? 1e9 : dlg.maxValue(), item.strUnit)), 4000);
     refreshParams();   // 本窗口的只读参数页签

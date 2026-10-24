@@ -162,6 +162,19 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
         refreshAppModeStyle();
         emit appModeToggled(bSetup);
     });
+    // 20261025 ZJH P2-b（设计 P2b-7）：「↶ 撤销」「↷ 重做」挨着「生产 / 调机」两段——调机每一步都能退回去（用户 10-22「点错了不能回退」）。
+    // 缺省藏、灰：RunWindow 接上方案会话、进了调机态才露面，能不能按按会话给
+    m_pBtnUndo = new QPushButton(tr("↶ 撤销"), this);
+    m_pBtnUndo->setEnabled(false);
+    m_pBtnUndo->setVisible(false);
+    connect(m_pBtnUndo, &QPushButton::clicked, this, &TopBar::undoClicked);
+    pLayout->addWidget(m_pBtnUndo, 0, Qt::AlignVCenter);
+    m_pBtnRedo = new QPushButton(tr("↷ 重做"), this);
+    m_pBtnRedo->setEnabled(false);
+    m_pBtnRedo->setVisible(false);
+    connect(m_pBtnRedo, &QPushButton::clicked, this, &TopBar::redoClicked);
+    pLayout->addWidget(m_pBtnRedo, 0, Qt::AlignVCenter);
+    setUndoState(false, QString(), false, QString());   // 20261025 ZJH 悬停文字先摆上
 
     // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
     pLayout->addStretch(1);
@@ -721,11 +734,31 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnAlign->setVisible(bVisible);    // 20261005 ZJH BV 对位 P1-6a：对位同理（改对位参数是调机行为）
     m_bSetupMode = bVisible;              // 20261011 ZJH Q2c-T9：调机态才有「工作台 | 模板制作」
     syncSetupPageButtons();
+    syncUndoVisible();                    // 20261025 ZJH P2-b：「↶ / ↷」只在调机态
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;
     syncRecipeManageVisible();
     refillRecipeCombo();   // 20261024 ZJH P2-a4：「＋ 新建配方…」只在调机态露
+}
+
+void TopBar::setUndoAvailable(bool bAvailable) {
+    m_bUndoAvail = bAvailable;   // 20261025 ZJH 有没有方案会话
+    syncUndoVisible();
+}
+
+void TopBar::syncUndoVisible() {
+    // 20261025 ZJH 用两个自己记的布尔量取与（同 syncRecipeManageVisible 的理由：别拿部件的 isVisible 当条件）
+    if (m_pBtnUndo) m_pBtnUndo->setVisible(m_bUndoAvail && m_bSetupMode);
+    if (m_pBtnRedo) m_pBtnRedo->setVisible(m_bUndoAvail && m_bSetupMode);
+}
+
+void TopBar::setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText) {
+    m_pBtnUndo->setEnabled(bCanUndo);
+    // 20261025 ZJH 悬停写要撤的是哪一步（P2b-7）；快捷键跟着说
+    m_pBtnUndo->setToolTip(bCanUndo ? tr("撤销：%1（Ctrl+Z）").arg(strUndoText) : tr("没有可撤销的操作"));
+    m_pBtnRedo->setEnabled(bCanRedo);
+    m_pBtnRedo->setToolTip(bCanRedo ? tr("重做：%1（Ctrl+Y）").arg(strRedoText) : tr("没有可重做的操作"));
 }
 
 void TopBar::syncRecipeManageVisible() {

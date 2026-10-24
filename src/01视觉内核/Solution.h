@@ -158,6 +158,14 @@ public:
     static StationDef makeInspectionStation(const QString& strName, const QStringList& lstCameras);
     // 20260929 ZJH M9 C4b：给新相机起个没被占用的名字：前缀 + 1、2、3…（cameras 段与各工位引用都避开）
     QString freeCameraName(const QString& strPrefix = QStringLiteral("Cam")) const;
+    // 20261025 ZJH P2-b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md P2b-3）：撤销 / 重做一条快照命令——方案从 from 那样变成 to 那样的
+    // 这一步，套到此刻的方案上（撤销 = 套「改后 → 改前」，重做 = 套「改前 → 改后」）。**在原对象上换内容、保留回调**——换型那种整对象 move 赋值
+    // 会把回调一起换掉（摸底：setFlowChanged 就这样丢过）。
+    //   · from 与 to 只差参数（含节点附加键里的「本配方尚未设定」），且没有哪个参数键被删掉：只改这一步改过的那几个键（此刻方案里别的改动——
+    //     比如这一步之后才同步进来的编辑器草稿——不动；节点已经不在就跳过），走参数回调热更新，*pbStructural = 假；
+    //   · 差在别处（工位、流程拓扑、相机、对位、采集……）：整份换成 to，*pbStructural = 真（调用方重装、重铺）。
+    // 各节点的工作区页签（wsTabs，Q17 D-b 不进栈）两种都保留此刻的。快照读不了：交回假、方案不动、*pErr 写原因。成功置脏
+    bool applySnapshotStep(const QJsonObject& from, const QJsonObject& to, bool* pbStructural, QString* pErr);
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
     // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，
