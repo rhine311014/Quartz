@@ -34,6 +34,7 @@
 //             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
+//   stlist    20261024 ZJH P2-a3 调机态左栏工位列表：点行切工位、加检测 / 对位工位、产线闸拒、删工位确认 / 取消 / 被拒、操作员被挡、生产态不摆
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -98,6 +99,10 @@
 #include <QJsonDocument>        // 20261024 ZJH P2-a2：读配方文件里写死的号
 #include <QMessageBox>          // 20261024 ZJH P2-a2：没切过去的提示框
 #include <functional>           // 20261024 ZJH P2-a2：等模态框的回调
+#include "AddStationDialog.h"   // 20261024 ZJH P2-a3 被测：「加工位」小框（场景 stlist）
+#include "SetupStationList.h"   // 20261024 ZJH P2-a3 被测：调机态左栏工位列表（场景 stlist）
+#include "StationEdit.h"        // 20261024 ZJH P2-a3：组合根那一跳（场景 stlist 接真函数）
+#include <QListWidget>          // 20261024 ZJH P2-a3：工位列表的行
 #include <QTabWidget>           // 20261022 ZJH 界面 P1-b：页签文字
 
 #include <HalconCpp.h>           // 造一帧（喂图像显示）
@@ -5101,6 +5106,221 @@ int scenarioNewSolution(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261024 ZJH P2-a3 场景 stlist（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a3）：调机态左栏工位列表——
+// 列顶层工位、点行切工位、没接钩子不露加 / 删；「＋ 加工位」（检测 / 对位）进方案、重铺、选到新工位；产线闸拒写红字不改；
+// 删工位要确认（取消不删）、被拒弹框说清；操作员被权限闸挡；生产态不摆
+int scenarioStationList(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261024 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 调机态
+    pump(300);
+    SetupStationList* pList = pWin->setupStationList();
+    expect(pList && pList->isVisible(), "setup mode: the station list is on screen");
+    if (!pList) return g_nFails;
+    QListWidget* pRows = pList->listWidget();
+    expect(pRows->count() == 2 && pList->titleLabel()->text().contains(QStringLiteral("2 个")), "two stations listed", pList->titleLabel()->text());
+    expect(pList->addButton()->isHidden() && pList->removeButton()->isHidden(), "no hooks: no add / remove buttons");
+    // 20261024 ZJH 点行切工位（模拟用户点击：选中 + itemClicked）
+    auto clickRow = [pRows](const QString& strName) {
+        for (int i = 0; i < pRows->count(); ++i) {
+            QListWidgetItem* pItem = pRows->item(i);
+            if (pItem->data(Qt::UserRole).toString() != strName) continue;
+            pRows->setCurrentItem(pItem);
+            emit pRows->itemClicked(pItem);
+            return true;
+        }
+        return false;
+    };
+    expect(clickRow(QStringLiteral("S2")), "row S2 found");
+    pump(100);
+    expect(pWin->currentStation() == QStringLiteral("S2"), "clicking a row switches to that station", pWin->currentStation());
+    // 20261024 ZJH 接上钩子（真组合根那一跳：StationEdit；重装不真跑，重铺走窗口自己的 reloadStations）
+    auto pbGateOk = std::make_shared<bool>(true);   // 20261024 ZJH 产线闸放不放行
+    auto fnHooks = [pWin, pbGateOk](const QString& strHint, const QString& strKeep) {
+        quartz::app::StationEditHooks h;
+        h.fnLineGate = [pbGateOk](QString* pWhy) {
+            if (!*pbGateOk && pWhy) *pWhy = QStringLiteral("产线由 PLC 控制");
+            return *pbGateOk;
+        };
+        h.fnReassemble = [](QString*) { return true; };
+        h.fnAfter = [pWin, strHint, strKeep] { pWin->reloadStations(strHint, strKeep); };
+        return h;
+    };
+    RunWindow::StationEditUiHooks stHooks;
+    qv::Solution* pSol = &pRig->sol;
+    stHooks.fnAdd = [pSol, fnHooks](const NewStationRow& row, QString* pErr) {
+        return quartz::app::addStationRow(pSol, row, nullptr, fnHooks(QStringLiteral("加了"), row.strName.trimmed()), pErr);
+    };
+    stHooks.fnRemove = [pSol, fnHooks](const QString& strStation, QString* pErr) {
+        return quartz::app::removeStationFromLine(pSol, strStation, nullptr, quartz::app::SiblingRecipes{}, fnHooks(QStringLiteral("删了"), QString()), pErr);
+    };
+    pWin->setStationEditHooks(RunWindow::StationEditUiHooks{});   // 20261024 ZJH 变异 A24：给了空钩子也不露
+    pump(50);
+    expect(pList->addButton()->isHidden() && pList->removeButton()->isHidden(), "empty hooks: still no add / remove buttons");
+    pWin->setStationEditHooks(stHooks);
+    pump(50);
+    expect(pList->addButton()->isVisible() && pList->removeButton()->isVisible(), "hooks wired: add / remove shown");
+    // 20261024 ZJH ① 加检测工位：缺省名避开已有的，改名「S3」，加成 → 进方案、列表 3 行、选到 S3
+    auto pstrDefault = std::make_shared<QString>();   // 20261024 ZJH 框里的缺省名
+    onModalLater([pstrDefault](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        *pstrDefault = pDlg->nameEdit()->text();
+        pDlg->nameEdit()->setText(QStringLiteral("S3"));
+        pDlg->createButton()->click();
+        return true;
+    }, "add inspection: the dialog showed up");
+    pList->addButton()->click();
+    pump(300);
+    expect(*pstrDefault == QStringLiteral("工位1"), "the default name dodges existing stations", *pstrDefault);
+    expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 is in the solution");
+    expect(pList->listWidget()->count() == 3 && pList->currentStation() == QStringLiteral("S3"), "three rows, S3 selected", pList->currentStation());
+    expect(pWin->currentStation() == QStringLiteral("S3"), "the editor follows to S3", pWin->currentStation());
+    // 20261024 ZJH ② 加对位工位：2 个拍照位置 → 装配工位进方案、行说明写「对位 · 2 个位置」、位置工位不进列表
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->kindCombo()->setCurrentIndex(1);
+        pDlg->positionsSpin()->setValue(2);
+        pDlg->createButton()->click();
+        return true;
+    }, "add alignment: the dialog showed up");
+    pList->addButton()->click();
+    pump(400);
+    const qv::StationDef* pAsm = pSol->station(QStringLiteral("对位1"));
+    expect(pAsm && qv::isAssemblyStation(*pAsm), "the alignment station is in the solution");
+    QString strAsmRow;   // 20261024 ZJH 对位那一行的字
+    for (int i = 0; i < pRows->count(); ++i) {
+        if (pRows->item(i)->data(Qt::UserRole).toString() == QStringLiteral("对位1")) strAsmRow = pRows->item(i)->text();
+    }
+    expect(pRows->count() == 4 && strAsmRow.contains(QStringLiteral("对位 · 2 个位置")), "four top-level rows; the alignment row says 2 positions", strAsmRow);
+    // 20261024 ZJH ③ 产线闸拒：框里红字、框不关、方案不变
+    *pbGateOk = false;
+    const int nBefore = static_cast<int>(pSol->stations.size());   // 20261024 ZJH 改前工位数
+    auto pstrGateErr = std::make_shared<QString>();
+    onModalLater([pstrGateErr](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("S4"));
+        pDlg->createButton()->click();
+        *pstrGateErr = pDlg->isVisible() ? pDlg->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlg->cancelButton()->click();
+        return true;
+    }, "gate refusal: the dialog showed up");
+    pList->addButton()->click();
+    pump(200);
+    expect(pstrGateErr->contains(QStringLiteral("PLC")), "PLC in control: red text in the dialog", *pstrGateErr);
+    expect(static_cast<int>(pSol->stations.size()) == nBefore && pSol->station(QStringLiteral("S4")) == nullptr, "PLC in control: nothing added");
+    // 20261024 ZJH ④ 删工位被产线闸拒：先确认、再弹框说清，S1 还在
+    auto pstrRefused = std::make_shared<QString>();   // 20261024 ZJH 拒绝框的字
+    expect(clickRow(QStringLiteral("S1")), "row S1 found");
+    pump(100);
+    answerModalLater(QStringLiteral("删除"));   // 20261024 ZJH 确认框点「删除」
+    onModalLater([pstrRefused](QWidget* pModal) {   // 20261024 ZJH 之后的拒绝框
+        auto* pBox = qobject_cast<QMessageBox*>(pModal);
+        if (!pBox || pBox->windowTitle() != QStringLiteral("删除工位") || pBox->buttons().size() != 1) return false;   // 20261024 ZJH 确认框有两颗按钮：不是它
+        *pstrRefused = pBox->text();
+        pBox->done(QMessageBox::Ok);
+        return true;
+    }, "remove refusal: the warning showed up");
+    pList->removeButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S1")) != nullptr && pstrRefused->contains(QStringLiteral("PLC")), "PLC in control: S1 kept and the refusal is shown", *pstrRefused);
+    *pbGateOk = true;
+    // 20261024 ZJH ⑤ 删工位点「取消」：不删
+    expect(clickRow(QStringLiteral("S3")), "row S3 found");
+    pump(100);
+    answerModalLater(QStringLiteral("取消"));
+    pList->removeButton()->click();
+    pump(300);
+    expect(pSol->station(QStringLiteral("S3")) != nullptr, "cancel the confirm: S3 kept");
+    // 20261024 ZJH ⑥ 删工位确认：没了、列表少一行
+    answerModalLater(QStringLiteral("删除"));
+    pList->removeButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S3")) == nullptr && pRows->count() == 3, "confirmed: S3 removed, three rows left", QString::number(pRows->count()));
+    // 20261024 ZJH ⑦ 删对位工位：连位置工位一起没了
+    expect(clickRow(QStringLiteral("对位1")), "row 对位1 found");
+    pump(200);
+    answerModalLater(QStringLiteral("删除"));
+    pList->removeButton()->click();
+    pump(400);
+    bool bOwnedLeft = false;   // 20261024 ZJH 还有归它的位置工位吗
+    for (const qv::StationDef& st : pSol->stations) {
+        if (qv::assemblyOwnerOf(st) == QStringLiteral("对位1")) bOwnedLeft = true;
+    }
+    expect(pSol->station(QStringLiteral("对位1")) == nullptr && !bOwnedLeft && pRows->count() == 2, "the alignment station goes with its position stations");
+    // 20261024 ZJH ⑧ 操作员：没有「改流程」、没注入提权 → 不开框
+    PermGuard::instance().logout();
+    pList->addButton()->click();
+    pump(150);
+    expect(QApplication::activeModalWidget() == nullptr && pRows->count() == 2, "an operator is stopped by the permission gate");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 登出时运行窗口把调机态切回了生产态（操作员不能留在调机态）：重新进
+    pump(300);
+    // 20261024 ZJH ⑧b 评审 A-3：框开着时登出——「加工位」写红字、不加
+    auto pstrLost = std::make_shared<QString>();   // 20261024 ZJH 那时的红字
+    onModalLater([pstrLost](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        PermGuard::instance().logout();   // 20261024 ZJH 框开着时闲置登出
+        pDlg->nameEdit()->setText(QStringLiteral("S9"));
+        pDlg->createButton()->click();
+        *pstrLost = pDlg->isVisible() ? pDlg->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlg->cancelButton()->click();
+        return true;
+    }, "logout while open: the dialog showed up");
+    pList->addButton()->click();
+    pump(200);
+    expect(pstrLost->contains(QStringLiteral("权限")) && pSol->station(QStringLiteral("S9")) == nullptr, "logged out while open: red text, nothing added", *pstrLost);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 同上：重新进调机态
+    pump(300);
+    // 20261024 ZJH ⑧b' 变异 A23：确认框开着时登出——点「删除」也不删，弹框说清
+    expect(clickRow(QStringLiteral("S1")), "row S1 found again");
+    pump(100);
+    auto pstrNoPerm = std::make_shared<QString>();   // 20261024 ZJH 之后那个提示框的字
+    onModalLater([](QWidget* pModal) {               // 20261024 ZJH 确认框：先登出再点「删除」
+        auto* pBox = qobject_cast<QMessageBox*>(pModal);
+        if (!pBox || pBox->buttons().size() != 2) return false;   // 20261024 ZJH 确认框两颗按钮
+        PermGuard::instance().logout();
+        for (QAbstractButton* pBtn : pBox->buttons()) {
+            if (pBtn->text() == QStringLiteral("删除")) { pBtn->click(); break; }
+        }
+        return true;
+    }, "logout during confirm: the confirm box showed up");
+    onModalLater([pstrNoPerm](QWidget* pModal) {      // 20261024 ZJH 之后的提示框
+        auto* pBox = qobject_cast<QMessageBox*>(pModal);
+        if (!pBox || pBox->buttons().size() != 1) return false;
+        *pstrNoPerm = pBox->text();
+        pBox->done(QMessageBox::Ok);
+        return true;
+    }, "logout during confirm: the warning showed up");
+    pList->removeButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S1")) != nullptr && pstrNoPerm->contains(QStringLiteral("权限")), "logged out during confirm: S1 kept, the warning says why", *pstrNoPerm);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 登出把调机态切回了生产态：重新进
+    pump(300);
+    // 20261024 ZJH ⑧c 评审次要：删到一个都不剩——列表空、标题 0 个、删除灰（重铺时没人发切工位信号也要跟上）
+    for (const QString& strLeft : {QStringLiteral("S1"), QStringLiteral("S2")}) {
+        expect(clickRow(strLeft), "row found for the last removals");
+        pump(100);
+        answerModalLater(QStringLiteral("删除"));
+        pList->removeButton()->click();
+        pump(400);
+    }
+    expect(pRows->count() == 0 && pList->titleLabel()->text().contains(QStringLiteral("0 个")) && !pList->removeButton()->isEnabled(),
+           "removed to empty: the list, count and delete button follow", pList->titleLabel()->text());
+    // 20261024 ZJH ⑨ 生产态：不摆
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    expect(!pList->isVisible(), "run mode: the station list is off screen");
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -5142,6 +5362,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
+    else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5244,6 +5465,14 @@ TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alar
 TEST_CASE("P2-a2 newsol ui: the dialog's defaults dodge existing names and free cameras, alignment rows assign cameras per point, refusals stay in the dialog in red, rows add and remove; an empty library shows 新建方案…, the permission gate and cancel write nothing, creating switches to the new solution") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("newsol"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261024 ZJH P2-a3 调机态左栏工位列表（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a3）
+TEST_CASE("P2-a3 stlist ui: setup mode lists top-level stations, a click switches, 加工位 adds inspection and alignment stations through the composition-root hop, the line gate refuses in the dialog, removal confirms, cancels and reports refusals, operators are stopped, run mode hides it") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("stlist"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

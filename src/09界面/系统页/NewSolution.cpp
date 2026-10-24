@@ -48,16 +48,6 @@ QString flowNameProblem(const QString& strName) {
         .arg(strName);   // 20261024 ZJH 点名哪个名字
 }
 
-// 20261024 ZJH 评审 A-5：一行的相机名去首尾空白、去空名、去重（保持先后：对位行按这个顺序分给点）
-QStringList cleanCameras(const QStringList& lstCameras) {
-    QStringList lstOut;                         // 20261024 ZJH 结果
-    for (const QString& strRaw : lstCameras) {  // 20261024 ZJH 逐个
-        const QString strCam = strRaw.trimmed();                               // 20261024 ZJH 去首尾空白
-        if (!strCam.isEmpty() && !lstOut.contains(strCam)) lstOut << strCam;   // 20261024 ZJH 空名、重复的不收
-    }
-    return lstOut;   // 20261024 ZJH 交回
-}
-
 // 20261024 ZJH 评审 A-2：审计「新建方案」改后一栏——第一个配方与顶层工位（装配工位生成的位置工位、卡槽不列）
 QString newSolutionAuditText(const vision::Solution& sol, const QString& strRecipe) {
     QStringList lstStations;                          // 20261024 ZJH 顶层工位
@@ -69,6 +59,34 @@ QString newSolutionAuditText(const vision::Solution& sol, const QString& strReci
 }
 
 }  // namespace
+
+QStringList cleanCameraNames(const QStringList& lstCameras) {
+    QStringList lstOut;                         // 20261024 ZJH 结果
+    for (const QString& strRaw : lstCameras) {  // 20261024 ZJH 逐个
+        const QString strCam = strRaw.trimmed();                               // 20261024 ZJH 去首尾空白
+        if (!strCam.isEmpty() && !lstOut.contains(strCam)) lstOut << strCam;   // 20261024 ZJH 空名、重复的不收
+    }
+    return lstOut;   // 20261024 ZJH 交回
+}
+
+QString newStationRowProblem(const NewStationRow& row) {
+    // 20261024 ZJH P2-a3 评审 A-2：配方参数键是「工位/节点」，工位名带「/」就分不清哪段是工位（清孤儿参数、合成都按它切）
+    if (row.strName.contains(QLatin1Char('/'))) return QCoreApplication::translate("NewSolution", "工位名不能含「/」（配方里用它分隔工位与节点）");
+    // 20261024 ZJH 评审 A-5：检测行也要相机——没有相机的连续采集工位运行时一帧不出、也不报错
+    if (cleanCameraNames(row.lstCameras).isEmpty()) return QCoreApplication::translate("NewSolution", "工位至少要一台相机");
+    // 20261024 ZJH 评审 A-1：一个点要目标 + 对象两个位置，奇数个位置最后一个点缺对象（装配定义校验拒）——只收 2–16 的偶数
+    if (row.bAlign && (row.nPositions < 2 || row.nPositions > 16 || row.nPositions % 2 != 0)) {
+        return QCoreApplication::translate("NewSolution", "拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）").arg(row.nPositions);
+    }
+    return QString();   // 20261024 ZJH 没问题（名字由 addStation / createAssemblyStation 查）
+}
+
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras) {
+    // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
+    assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCameras, QStringList());
+    def.vecPositions = newAlignPositions(nPositions, lstCameras);   // 20261023 ZJH 换成这一行的拍照位置表
+    return def;   // 20261024 ZJH 交回
+}
 
 QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras) {
     QVector<assembly::AsmPosition> vec;    // 20261023 ZJH 结果
@@ -94,7 +112,7 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
     vision::Solution sol = vision::Solution::makeEmpty(strSol);   // 20261023 ZJH 从空方案搭起
     // 20261023 ZJH 相机先进方案（装配工位要求拍照位置的相机在 cameras 段里）：目录里有的连品牌 / 序列号抄；没有的记成模拟相机（品牌 Sim，同内建示例线，没有现场也能先跑）
     for (const NewStationRow& row : spec.vecRows) {                       // 20261023 ZJH 逐行
-        for (const QString& strCam : cleanCameras(row.lstCameras)) {      // 20261023 ZJH 这一行的相机（已去空白、去重）
+        for (const QString& strCam : cleanCameraNames(row.lstCameras)) {  // 20261023 ZJH 这一行的相机（已去空白、去重）
             if (sol.cameras.contains(strCam)) continue;                   // 20261023 ZJH 前面的行收过：跳过
             sol.cameras.insert(strCam, oCameraCatalog.contains(strCam) ? oCameraCatalog.value(strCam)   // 20261023 ZJH 目录里有：抄
                                                                        : QJsonValue(QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}}));   // 20261023 ZJH 没有：模拟相机
@@ -102,18 +120,11 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
     }
     for (int i = 0; i < spec.vecRows.size(); ++i) {   // 20261023 ZJH 逐行
         const NewStationRow& row = spec.vecRows.at(i);              // 20261023 ZJH 第 i 行
-        const QStringList lstCams = cleanCameras(row.lstCameras);   // 20261024 ZJH 这一行的相机
-        QString strErr;                                             // 20261023 ZJH 这一行的拒绝原因
-        // 20261024 ZJH 评审 A-5：检测行也要相机——没有相机的连续采集工位运行时一帧不出、也不报错
-        if (lstCams.isEmpty()) return fail(pErr, rowWhy(i + 1, QCoreApplication::translate("NewSolution", "工位至少要一台相机")));
+        const QStringList lstCams = cleanCameraNames(row.lstCameras);   // 20261024 ZJH 这一行的相机
+        QString strErr;                                                 // 20261023 ZJH 这一行的拒绝原因
+        if (const QString strWhy = newStationRowProblem(row); !strWhy.isEmpty()) return fail(pErr, rowWhy(i + 1, strWhy));   // 20261024 ZJH 没相机、位置数不对：点名第几行
         if (row.bAlign) {   // 20261023 ZJH 对位行：装配工位（位置工位、主干、卡槽一起生成）
-            // 20261024 ZJH 评审 A-1：一个点要目标 + 对象两个位置，奇数个位置最后一个点缺对象（装配定义校验拒）——只收 2–16 的偶数
-            if (row.nPositions < 2 || row.nPositions > 16 || row.nPositions % 2 != 0) {
-                return fail(pErr, rowWhy(i + 1, QCoreApplication::translate("NewSolution", "拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）").arg(row.nPositions)));
-            }
-            // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案没有通信段，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
-            assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCams, QStringList());
-            def.vecPositions = newAlignPositions(row.nPositions, lstCams);   // 20261023 ZJH 换成这一行的拍照位置表
+            const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）
             if (!assembly::createAssemblyStation(&sol, row.strName, def, nullptr, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
         } else {   // 20261023 ZJH 检测行
             if (!sol.addStation(vision::Solution::makeInspectionStation(row.strName, lstCams), -1, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行

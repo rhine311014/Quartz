@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 11:51 - P2-a3 左栏工位增删
+- **修改文件**: `src/10应用/StationEdit.h/.cpp`（新增）, `src/09界面/运行画面/SetupStationList.h/.cpp`（新增）, `src/09界面/系统页/AddStationDialog.h/.cpp`（新增）, `src/09界面/系统页/NewSolution.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestStationEdit.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 新增
+- **修改内容**: 调机态左栏顶上常驻工位列表（顶层本机工位 + 一句说明，点行切工位）、「＋ 加工位」小框（检测 / 对位，规则同新建方案的一行）、「删除工位」（先确认）；组合根那一跳 StationEdit：产线闸（受 PLC 控制没接管、产线忙拒，改方案之前）→ 装配工位动作进行中拒 → 改方案（新相机名记成模拟相机，拒了退回）→ 删的时候清同一流程其它配方里它（装配工位连位置工位）的参数键、记审计 → 重装 → 重铺；框开着 / 确认之后再核权限与调机态；工位名不许带「/」。取舍 P2a-9（存图覆盖这次不清：整机一份 + 内存副本）。评审（Sonnet）重要 4 / 次要若干全修；变异 27 处 25 红（存活 2 处是装配工位忙的闸，台架造不出忙的装配器，写进取舍）；全量 4395 条两遍全绿
+- **关联功能**: P2 里程碑 1 · 从零入口
+
 ### 04:36 - P2-a2 新建方案框与入口
 - **修改文件**: `src/09界面/系统页/NewSolutionDialog.h/.cpp`（新增）, `src/09界面/系统页/NewSolution.h/.cpp`（从 `src/10应用/` 挪来）, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/10应用/main.cpp`, `src/01视觉内核/RecipeDoc.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestUiDesignerUi.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
 - **修改类型**: 新增

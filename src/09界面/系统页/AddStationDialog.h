@@ -1,0 +1,72 @@
+#pragma once
+// ============================================================================
+// 20261024 ZJH P2-a3 「加工位」小框（第 2 级，从调机态左栏「＋ 加工位」开；原型 v13 stationDialog）。
+// 一行：检测 / 对位、名字；检测选一台相机（P2-c 之前运行时只认第一台），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
+// 规则与「新建方案」框的一行同一套（NewSolution.h：nextFreeName / autoAlignCameras / newStationRowProblem）。
+// 「加工位」= 交给开框的人（fnCreate：组合根过产线闸、改方案、重装、重铺），拒了写红字、框不关；回车不等于「加工位」。
+// 原型的「照抄某工位的工具」「触发方式」a3 不做（新检测工位只带图像源、连续采集；触发在图像源里改）
+// ============================================================================
+#include "NewSolution.h"   // NewStationRow：交出去的一行
+
+#include <QDialog>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QSpinBox;
+
+namespace quartz::ui {
+
+class AddStationDialog : public QDialog {
+    Q_OBJECT
+public:
+    // 20261024 ZJH 交回真 = 已进方案（*pErr 非空时是附带的告警，框照样关）；假 = 没加、*pErr 写原因（红字、框不关）
+    using CreateFn = std::function<bool(const NewStationRow& row, QString* pErr)>;
+
+    // 20261024 ZJH oCameraCatalog = 当前方案的相机段；lstTakenNames = 已有的工位名（缺省名避开）；lstTakenCameras = 已有工位用着的相机（缺省相机、对位分相机避开）
+    AddStationDialog(const QJsonObject& oCameraCatalog, const QStringList& lstTakenNames, const QStringList& lstTakenCameras, CreateFn fnCreate,
+                     QWidget* pParent = nullptr);
+
+    QString warning() const { return m_strWarning; }   // 20261024 ZJH 加成了但有告警（重装没成）：开框的人摆到底栏
+
+    // 20261024 ZJH 用例入口
+    QComboBox*   kindCombo() const { return m_pKind; }
+    QLineEdit*   nameEdit() const { return m_pName; }
+    QComboBox*   cameraCombo() const { return m_pCamera; }
+    QSpinBox*    positionsSpin() const { return m_pPositions; }
+    QLabel*      alignCamerasLabel() const { return m_pAlignCams; }
+    QLabel*      errorLabel() const { return m_pError; }
+    QPushButton* createButton() const { return m_pCreate; }
+    QPushButton* cancelButton() const { return m_pCancel; }
+
+private:
+    void onKindChanged();   // 20261024 ZJH 切检测 / 对位：格子显隐、没改过的缺省名跟着换
+    void syncAlign();       // 20261024 ZJH 对位：按点重分相机
+    QStringList alignCameras() const;   // 20261024 ZJH 对位：按点分到的相机
+    void onCreate();        // 20261024 ZJH 「加工位」
+
+    QStringList m_lstKnownCameras;   // 20261024 ZJH 方案里的相机名
+    QStringList m_lstTakenNames;     // 20261024 ZJH 已有的工位名
+    QStringList m_lstTakenCameras;   // 20261024 ZJH 已有工位用着的相机
+    CreateFn    m_fnCreate;          // 20261024 ZJH 落进方案（开框的人给）
+    QString     m_strAutoName;       // 20261024 ZJH 给的缺省名（没改过时换类型跟着换）
+    QString     m_strWarning;        // 20261024 ZJH 加成了的附带告警
+    QComboBox*   m_pKind = nullptr;        // 20261024 ZJH 检测 / 对位
+    QLineEdit*   m_pName = nullptr;        // 20261024 ZJH 名字
+    QLabel*      m_pCameraLabel = nullptr; // 20261024 ZJH 「相机」标签（对位时藏）
+    QComboBox*   m_pCamera = nullptr;      // 20261024 ZJH 检测：相机
+    QLabel*      m_pPosLabel = nullptr;    // 20261024 ZJH 「拍照位置」标签（检测时藏）
+    QSpinBox*    m_pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
+    QLabel*      m_pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机
+    QLabel*      m_pError = nullptr;       // 20261024 ZJH 拒绝原因（红字）
+    QPushButton* m_pCancel = nullptr;      // 20261024 ZJH 取消
+    QPushButton* m_pCreate = nullptr;      // 20261024 ZJH 加工位
+};
+
+}  // namespace quartz::ui

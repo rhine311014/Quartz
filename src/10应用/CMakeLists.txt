@@ -58,6 +58,9 @@ add_executable(quartz
     # 20261018 ZJH Q13e-T3 IO 控制线服务：机器级配置 config/line_io.json → 自己开一台 IO 设备（常驻）→ IO 控制线（PLC 经数字 I/O 线启停、准备配方）
     LineIoService.h
     LineIoService.cpp
+    # 20261024 ZJH P2-a3 调机态左栏增删工位的组合根那一跳（产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）
+    StationEdit.h
+    StationEdit.cpp
     # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）
     CommPluginModel.h
     CommPluginModel.cpp

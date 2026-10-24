@@ -40,6 +40,11 @@ struct NewSolutionSpec {
 // 试搭不记审计（20261024 ZJH 评审 A-2：拒了不留假记录）；成功 *pOut 是一份干净（不脏）的方案
 bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCatalog, vision::Solution* pOut, QString* pErr);
 
+// 20261024 ZJH P2-a3：「新建方案」框的每一行与左栏「＋ 加工位」共用的检查与搭法
+QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH 相机名去首尾空白、去空名、去重（保持先后）
+QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras);   // 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟
+
 // 20261023 ZJH 对位行的拍照位置表：n 个位置，第 k 个（0 起）点号 k/2 + 1、偶数是目标奇数是对象，相机按点轮流（点 1 第一台、点 2 第二台……）
 QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras);
 

@@ -11881,6 +11881,10 @@
             <translation>A station needs at least one camera</translation>
         </message>
         <message>
+            <source>工位名不能含「/」（配方里用它分隔工位与节点）</source>
+            <translation>A station name cannot contain "/" (recipes use it to separate the station from the node)</translation>
+        </message>
+        <message>
             <source>拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
             <translation>The number of shot positions must be an even number from 2 to 16 (each point = a target and an object position; now %1)</translation>
         </message>
@@ -14505,6 +14509,37 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>StationEdit</name>
+        <message>
+            <source>现在不能增删工位：%1（接管产线后再改）</source>
+            <translation>Stations cannot be added or removed now: %1 (take over the line first)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再增删工位（增删要整份重装，会把在跑的动作中止）</source>
+            <translation>Assembly station "%1" is running an action: add or remove stations after it finishes (that needs a full reassembly, which would abort the action)</translation>
+        </message>
+        <message>
+            <source>运行没重装成：%1</source>
+            <translation>The runtime was not rebuilt: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>没有工位「%1」</source>
+            <translation>No station "%1"</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>这几份配方里删掉的工位参数没清成（同名再建时会被捡回去）：%1</source>
+            <translation>The removed station's parameters could not be cleared from these recipes (a station rebuilt under the same name would pick them up again): %1</translation>
+        </message>
+    </context>
+    <context>
         <name>StationRunner</name>
         <message>
             <source>工位已被强制终止，需重启进程</source>
@@ -17108,6 +17143,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>This machine is a slave: recipes come from the master, so prepare / unprepare recipe commands are not accepted</translation>
         </message>
         <message>
+            <source>产线忙：%1</source>
+            <translation>The line is busy: %1</translation>
+        </message>
+        <message>
+            <source>加了工位「%1」</source>
+            <translation>Station "%1" added</translation>
+        </message>
+        <message>
+            <source>删了工位「%1」</source>
+            <translation>Station "%1" removed</translation>
+        </message>
+        <message>
             <source>主从</source>
             <translation>Master/Slave</translation>
         </message>
@@ -17308,6 +17355,69 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>根目录：%1</source>
             <translation>Root folder: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AddStationDialog</name>
+        <message>
+            <source>加工位</source>
+            <translation>Add station</translation>
+        </message>
+        <message>
+            <source>检测工位</source>
+            <translation>Inspection station</translation>
+        </message>
+        <message>
+            <source>对位工位</source>
+            <translation>Alignment station</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source> 个拍照位置</source>
+            <translation> shot positions</translation>
+        </message>
+        <message>
+            <source>新检测工位只带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
+            <translation>A new inspection station starts with just an "Image source" (continuous acquisition); add tools in the tool flow. An alignment station is generated with its trunk and position stations. Camera names not in the solution start as simulated cameras.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
+            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>加不了这个工位</source>
+            <translation>This station cannot be added</translation>
         </message>
     </context>
     <context>
@@ -30849,6 +30959,46 @@ Reason: </translation>
             <translation>Delete</translation>
         </message>
         <message>
+            <source>对位 · %1 个位置 · %2</source>
+            <translation>Alignment · %1 positions · %2</translation>
+        </message>
+        <message>
+            <source>检测 · 未接相机</source>
+            <translation>Inspection · no camera</translation>
+        </message>
+        <message>
+            <source>检测 · %1</source>
+            <translation>Inspection · %1</translation>
+        </message>
+        <message>
+            <source>加工位</source>
+            <translation>Add station</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再加</source>
+            <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the dialog was open?): close this dialog, re-enter setup mode and add it again</translation>
+        </message>
+        <message>
+            <source>删除工位</source>
+            <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>删除对位工位「%1」和它的拍照位置工位？</source>
+            <translation>Remove alignment station "%1" and its shot position stations?</translation>
+        </message>
+        <message>
+            <source>删除工位「%1」？</source>
+            <translation>Remove station "%1"?</translation>
+        </message>
+        <message>
+            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。</source>
+            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk.</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（确认框开着时登出了？）：没删</source>
+            <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the confirmation was open?): nothing was removed</translation>
+        </message>
+        <message>
             <source>设为缺省</source>
             <translation>Set as Default</translation>
         </message>
@@ -31777,6 +31927,29 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SetupStationList</name>
+        <message>
+            <source>＋ 加工位</source>
+            <translation>+ Add station</translation>
+        </message>
+        <message>
+            <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
+            <translation>Add an inspection or alignment station (the number of stations is decided on site; shared by all recipes of the solution)</translation>
+        </message>
+        <message>
+            <source>删除工位</source>
+            <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>删掉选中的工位（装配工位连它的位置工位一起删；同一流程其它配方里它的参数一并清掉）</source>
+            <translation>Remove the selected station (an assembly station goes with its position stations; its parameters are cleared from the other recipes of the same flow)</translation>
+        </message>
+        <message>
+            <source>工位（%1 个，现场自己加减）</source>
+            <translation>Stations (%1; add or remove on site)</translation>
         </message>
     </context>
     <context>

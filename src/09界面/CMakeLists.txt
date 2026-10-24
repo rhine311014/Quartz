@@ -434,6 +434,11 @@ add_library(quartz_ui STATIC
     # 20261024 ZJH P2-a2 「新建方案」框（第 2 级，含 Q_OBJECT）：方案名、第一个配方名、工位表
     系统页/NewSolutionDialog.h
     系统页/NewSolutionDialog.cpp
+    # 20261024 ZJH P2-a3 「加工位」小框（第 2 级，含 Q_OBJECT）与调机态左栏工位列表（含 Q_OBJECT）
+    系统页/AddStationDialog.h
+    系统页/AddStationDialog.cpp
+    运行画面/SetupStationList.h
+    运行画面/SetupStationList.cpp
     运行画面/AboutInfo.h
     运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。

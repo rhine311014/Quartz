@@ -81,6 +81,7 @@
 #include "PropertyPanel.h"       // 属性面板（点卡片后显示的节点）
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
+#include "SetupStationList.h"   // 20261024 ZJH P2-a3：调机态左栏工位列表（布局用例核它的格子）
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
 #include "ManualPickBar.h"       // 20261011 ZJH Q3 评审修正 B-1：手动选点提示条露没露
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
@@ -1758,7 +1759,9 @@ int scenarioLayout2b() {
         std::printf("info %s flow=%s lib=%s ws=%s bar=%s nav=%s verdict=%s props=%s\n", szWhen, qPrintable(fnPos(pFlow)), qPrintable(fnPos(pRig->pEditor->toolBoxWidget())),
                     qPrintable(fnPos(pWs)), qPrintable(fnPos(pRig->pEditor->toolBarWidget())), qPrintable(fnPos(pNav)), qPrintable(fnPos(pVerdict)),
                     qPrintable(fnPos(pRig->pEditor->propsWidget())));
-        expect(fnPos(pFlow) == QStringLiteral("0,0,5,3"), "tool flow at left top (3 cols, rows 0-4)", fnPos(pFlow));
+        // 20261024 ZJH P2-a3：左栏顶上 2 行是工位列表，工具流程让出 2 行（0–4 → 2–4）
+        expect(fnPos(pRig->pWin->setupStationList()) == QStringLiteral("0,0,2,3"), "station list at left top (3 cols, rows 0-1)", fnPos(pRig->pWin->setupStationList()));
+        expect(fnPos(pFlow) == QStringLiteral("2,0,3,3"), "tool flow under the station list (3 cols, rows 2-4)", fnPos(pFlow));
         expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("5,0,3,3"), "tool library at left bottom");
         // 20261021 ZJH Q17-P3（设计 R3）：右栏拿掉——顶栏与工作区通到右边；五步、大判定块、属性页签都不在网格里、不露
         expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,9"), "editor bar spans to the right edge", fnPos(pRig->pEditor->toolBarWidget()));
@@ -1810,7 +1813,9 @@ int scenarioLayout2b() {
     // 20261011 ZJH 切到装配工位：回原样（五步竖排在左、阶段板在中）；再切回来又是两栏
     // 20261021 ZJH Q17-P4（设计 R4，方案 A）：装配工位也没有右栏——工具库通高在左，顶栏与阶段板 + 追踪通到右边；没有五步、大判定块
     pRig->selectStation(kAsm);
-    expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("0,0,8,2"), "tool library full height on the left on assembly station", fnPos(pRig->pEditor->toolBoxWidget()));
+    // 20261024 ZJH P2-a3：装配工位时左栏顶上 2 行也是工位列表，工具库让出 2 行
+    expect(fnPos(pRig->pWin->setupStationList()) == QStringLiteral("0,0,2,2"), "station list at left top on assembly station", fnPos(pRig->pWin->setupStationList()));
+    expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("2,0,6,2"), "tool library under the station list on assembly station", fnPos(pRig->pEditor->toolBoxWidget()));
     expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,2,1,10"), "editor bar spans to the right edge on assembly station", fnPos(pRig->pEditor->toolBarWidget()));
     expect(fnPos(pRig->pWin->asmBoard()) == QStringLiteral("1,2,4,10") && fnPos(pRig->pWin->asmTracePanel()) == QStringLiteral("5,2,3,10"),
            "stage board and trace span to the right edge", fnPos(pRig->pWin->asmBoard()) + QStringLiteral(" / ") + fnPos(pRig->pWin->asmTracePanel()));
@@ -2079,7 +2084,7 @@ int scenarioTplPage() {
     pBtnWork->click();
     pump(300);
     expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
-    expect(fnPos(pFlow) == QStringLiteral("0,0,5,3") && fnPos(pWs) == QStringLiteral("1,3,7,9"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));
+    expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && fnPos(pWs) == QStringLiteral("1,3,7,9"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));   // 20261024 ZJH P2-a3：工具流程在工位列表下面
     expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "editor preview never left the workspace");
     // 20261011 ZJH 再进模板制作 → 生产态：页与两段都藏、「模板设置」回来；回调机态：子页还是模板制作

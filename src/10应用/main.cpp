@@ -93,6 +93,7 @@
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
 #include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
+#include "StationEdit.h"       // 20261024 ZJH P2-a3：调机态左栏增删工位的组合根那一跳
 #include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
 #include "AsmVars.h"           // 20261011 ZJH Q2e-T7 asmSafeDirName：工位名做目录名（与装配器同一个口径）
 #include "AsmTuneJob.h"   // 20261012 ZJH Q5 评审 A-4 / A-5：一键调优的作业（专用执行器）
@@ -2579,6 +2580,45 @@ int main(int argc, char* argv[]) {
         QZ_LOGI("换型", QStringLiteral("本机是从机，按架构 §8.2 不提供换型入口——配方由主机下发"));
     } else {
         window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());
+        // 20261024 ZJH P2-a3：调机态左栏「＋ 加工位 / 删除工位」的组合根那一跳（StationEdit：产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）。
+        // 从机不给（流程由主机推来，本机改了下次推送就被盖掉）
+        const auto fnStationEditHooks = [&lineRt, &window](const QString& strHint, const QString& strKeep) {
+            quartz::app::StationEditHooks h;   // 20261024 ZJH 三样
+            // 20261024 ZJH 产线闸：受 PLC 控制且没接管拒（同 LineRuntime::reassemble 记欠装的口径，只是提前到改方案之前）；
+            // 评审 A-4：产线忙（优雅停止在等、换型、重装）也拒——那时重装直接失败、不记欠装，方案与运行对不上没人补（单次运行、停机会记欠装 / 复位时装，放行）
+            h.fnLineGate = [&lineRt](QString* pWhy) {
+                if (!lineRt.uiMayControl(pWhy)) return false;   // 20261024 ZJH 受控没接管
+                if (lineRt.busy()) {                            // 20261024 ZJH 忙
+                    if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());
+                    return false;
+                }
+                return true;   // 20261024 ZJH 放行
+            };
+            h.fnReassemble = [&lineRt](QString* pErrRb) {   // 20261024 ZJH 经产线运行时全量重装（保持原运行态，同改拍照位置表）
+                return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
+                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+            };
+            h.fnAfter = [&window, strHint, strKeep] { window.reloadStations(strHint, strKeep); };   // 20261024 ZJH 重铺，选到该选的工位
+            return h;
+        };
+        quartz::ui::RunWindow::StationEditUiHooks stationHooks;   // 20261024 ZJH 交给窗口的两样
+        stationHooks.fnAdd = [&solution, fnStationEditHooks](const quartz::ui::NewStationRow& row, QString* pErr) {
+            const QString strName = row.strName.trimmed();   // 20261024 ZJH 新工位名（重铺后选到它）
+            return quartz::app::addStationRow(&solution, row, s_pAsmAsm,
+                                              fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "加了工位「%1」").arg(strName), strName), pErr);
+        };
+        stationHooks.fnRemove = [&solution, &recipeMgr, fnStationEditHooks](const QString& strStation, QString* pErr) {
+            // 20261024 ZJH 同一流程的其它配方（当前那份不碰：存盘时按新工位表写）。评审 A-1：从方案库挑（按内容认配方，不只认 .recipe.json 后缀）
+            quartz::app::SiblingRecipes sib;
+            sib.strFlow = quartz::vision::flowNameOf(solution);   // 20261024 ZJH 当前流程
+            sib.strCurrentRecipePath = recipeMgr.currentPath();   // 20261024 ZJH 当前那份
+            for (const quartz::vision::RecipeInfo& info : recipeMgr.recipes()) {   // 20261024 ZJH 方案库（上一次扫描）
+                if (info.strFlow == sib.strFlow) sib.lstRecipePaths << info.strPath;   // 20261024 ZJH 挂在同一流程上的
+            }
+            return quartz::app::removeStationFromLine(&solution, strStation, s_pAsmAsm, sib,
+                                                      fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "删了工位「%1」").arg(strStation), QString()), pErr);
+        };
+        window.setStationEditHooks(stationHooks);
     }
     // 20261015 ZJH Q13a：控制块报的配方号要等方案库扫过一遍才查得到（setRecipeManager 里扫）——原来推在扫描之前，开机后 B+18 一直报 0 到下一次状态变化
     lineCtl.pushStatus();
