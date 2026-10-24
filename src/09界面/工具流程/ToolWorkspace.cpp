@@ -766,7 +766,33 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     QFont f = pLabel->font();
     f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
     pLabel->setFont(f);
-    pV->addWidget(pLabel);
+    if (t.eScope == WsScope::None) {
+        pV->addWidget(pLabel);
+    } else {
+        // 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：名字右边一个描边小标「方案 / 配方」——这个参数存在哪一层
+        auto* pRow = new QWidget(pBox);   // 20261024 ZJH 名字 + 小标一行，居中
+        auto* pRowL = new QHBoxLayout(pRow);
+        pRowL->setContentsMargins(0, 0, 0, 0);
+        pRowL->setSpacing(3);
+        pRowL->addStretch(1);
+        pRowL->addWidget(pLabel);   // 20261024 ZJH 名字挪进这一行（换父）
+        const bool bSolution = t.eScope == WsScope::Solution;   // 20261024 ZJH 随方案（连线）还是随配方
+        auto* pTag = new QLabel(bSolution ? tr("方案") : tr("配方"), pRow);
+        pTag->setObjectName(QStringLiteral("wsScopeTag"));   // 20261024 ZJH 对象名：界面用例按它找小标
+        pTag->setProperty("scope", bSolution ? QStringLiteral("solution") : QStringLiteral("recipe"));   // i18n: skip（属性值）
+        const ThemeTokens& tk = Theme::instance().tokens();
+        const QColor color = bSolution ? tk.colorScopeSolution : tk.colorScopeRecipe;   // 20261024 ZJH 字与描边同色
+        pTag->setStyleSheet(QStringLiteral("color:%1;border:1px solid %1;border-radius:3px;padding:0px 3px;").arg(color.name()));   // i18n: skip（样式）
+        QFont fTag = pTag->font();
+        fTag.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));   // 20261024 ZJH 比名字再小一号
+        pTag->setFont(fTag);
+        // 20261024 ZJH 悬停说清这一层是什么意思（同原型的两句）
+        pTag->setToolTip(bSolution ? tr("属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）")
+                                   : tr("随配方：每个尺寸一份，换型自动换"));
+        pRowL->addWidget(pTag);
+        pRowL->addStretch(1);
+        pV->addWidget(pRow);
+    }
     if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) {   // 20261021 ZJH Q17-P1：只有连接器页签给连接菜单；其余可编辑页签走「收起 / 开放」菜单
         pBox->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(pBox, &QWidget::customContextMenuRequested, this, [this, pBox, strKey](const QPoint& pt) { showSourceMenu(strKey, pBox->mapToGlobal(pt)); });

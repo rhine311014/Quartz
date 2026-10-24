@@ -185,6 +185,16 @@ QString wsTierName(abi::ParamTier eTier) {
     return QString();
 }
 
+WsScope wsScopeOf(const QString& strType, const WsParamTab& tab) {
+    if (tab.eKind == WsTabKind::Button) return WsScope::None;   // 20261024 ZJH 按钮不是参数
+    // 20261024 ZJH 连线随方案（合成取流程的、配方里不写，见 composeSolution）；其余随配方
+    return vision::connectionKeysFor(strType).contains(tab.strKey) ? WsScope::Solution : WsScope::Recipe;
+}
+
+void clearWsScopes(WsModel& model) {
+    for (WsParamTab& t : model.vecParams) t.eScope = WsScope::None;   // 20261024 ZJH 逐个清
+}
+
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
                        const std::function<QString(const QString& strKey)>& fnValue) {
@@ -397,6 +407,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
     for (WsParamTab& t : m.vecParams) {
         if (t.eKind == WsTabKind::Text) t.nRefFormat = pickerFormatOf(pNode->strType, t.strKey);
     }
+    for (WsParamTab& t : m.vecParams) t.eScope = wsScopeOf(m.strType, t);   // 20261024 ZJH P2-a5：小标「方案 / 配方」
     return m;   // 20261011 ZJH 返回
 }
 
@@ -504,6 +515,11 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         }
     }
     m.vecParams << vecImage << vecRef << vecNum;
+    // 20261024 ZJH P2-a5：小标按页签所属成员的类型定
+    for (WsParamTab& t : m.vecParams) {
+        const vision::FlowNode* pOwner = flowEff.node(t.strOwner);   // 20261024 ZJH 这个页签属于哪个成员
+        t.eScope = pOwner ? wsScopeOf(pOwner->strType, t) : WsScope::None;   // 20261024 ZJH 成员不在：不标
+    }
     return m;   // 20261011 ZJH 返回
 }
 

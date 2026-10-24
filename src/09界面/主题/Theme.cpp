@@ -67,6 +67,8 @@ ThemeTokens darkTokens() {
     // 20261004 ZJH 图边描边：深色主题不画（全透明），深底与图像天然分得开；端口描边取原来借的图像区底色，视觉不变
     t.colorImageEdge = QColor(0, 0, 0, 0);
     t.colorPortStroke = QColor(QStringLiteral("#0B0D12"));
+    t.colorScopeSolution = QColor(QStringLiteral("#8E99AD"));   // 20261024 ZJH P2-a5：小标「方案」（原型 --scope-p）
+    t.colorScopeRecipe = QColor(QStringLiteral("#C79BFF"));     // 20261024 ZJH P2-a5：小标「配方」（原型 --scope-r）
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
@@ -111,6 +113,8 @@ ThemeTokens lightTokens() {
     // 端口描边取原来借的图像区底色 #2A2F3A，画布上的端口视觉不变
     t.colorImageEdge = QColor(QStringLiteral("#8A94A3"));
     t.colorPortStroke = QColor(QStringLiteral("#2A2F3A"));
+    t.colorScopeSolution = QColor(QStringLiteral("#5F6B7E"));   // 20261024 ZJH P2-a5：小标「方案」（浅底上加深）
+    t.colorScopeRecipe = QColor(QStringLiteral("#7B3FD6"));     // 20261024 ZJH P2-a5：小标「配方」（浅底上加深）
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#137A3B"));

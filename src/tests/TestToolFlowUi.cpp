@@ -2574,6 +2574,55 @@ int scenarioExpose2(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261024 ZJH P2-a5：一个参数页签框里的小标（没有 = 空串；有 = 「scope 属性|文字|有没有悬停」）
+QString scopeTagOf(ToolWorkspace* pWs, const QString& strTabId) {
+    // 20261024 ZJH 重建时旧页签只是藏起来等 deleteLater（clearRow）：同名的新旧两个都在，取没藏起来的那个
+    QWidget* pBox = nullptr;   // 20261024 ZJH 页签框（对象名 param:<标识>）
+    for (QWidget* w : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strTabId)) {
+        if (w->isVisibleTo(pWs)) pBox = w;
+    }
+    if (!pBox) return QStringLiteral("<no tab>");
+    const QList<QLabel*> lst = pBox->findChildren<QLabel*>(QStringLiteral("wsScopeTag"));
+    if (lst.isEmpty()) return QString();
+    const QLabel* pTag = lst.first();
+    return pTag->property("scope").toString() + QLatin1Char('|') + pTag->text() + QLatin1Char('|') + (pTag->toolTip().isEmpty() ? QStringLiteral("no-tip") : QStringLiteral("tip"));
+}
+
+// 20261024 ZJH P2-a5：工作区里此刻露着的小标个数（藏着等删的旧页签不算）
+int visibleScopeTags(ToolWorkspace* pWs) {
+    int n = 0;   // 20261024 ZJH 个数
+    for (QLabel* pTag : pWs->findChildren<QLabel*>(QStringLiteral("wsScopeTag"))) n += pTag->isVisibleTo(pWs) ? 1 : 0;
+    return n;
+}
+
+// 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：参数页签的「方案 / 配方」小标——配方方案上连线标方案、数值标配方；老的单文件方案不标
+int scenarioScopeTags(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261024 ZJH 故意不释放（_Exit 收尾）
+    // 20261024 ZJH 当成「流程 + 配方」合成出来的方案（extra 里有 flow）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) { sol.extra.insert(QStringLiteral("flow"), QStringLiteral("线A")); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    expect(pWs != nullptr, "editor owns a workspace");
+    if (!pWs) return 1;
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("imageFrom")) == QStringLiteral("solution|方案|tip"), "input image tab is tagged solution", scopeTagOf(pWs, QStringLiteral("imageFrom")));
+    QString strNumKey;   // 20261024 ZJH 卡尺第一个数值页签
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && strNumKey.isEmpty()) strNumKey = t.strKey;
+    }
+    expect(!strNumKey.isEmpty(), "caliper has a number tab");
+    expect(scopeTagOf(pWs, strNumKey) == QStringLiteral("recipe|配方|tip"), "number tab is tagged recipe", scopeTagOf(pWs, strNumKey));
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("useNodes")).startsWith(QStringLiteral("solution|")), "judge's node list is tagged solution", scopeTagOf(pWs, QStringLiteral("useNodes")));    // 20261024 ZJH 老的单文件方案（extra 里没有 flow）：不分层，一个小标都没有
+    pRig->sol.extra.remove(QStringLiteral("flow"));
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("imageFrom")).isEmpty(), "single-file solution: no tag on the input image", scopeTagOf(pWs, QStringLiteral("imageFrom")));
+    expect(visibleScopeTags(pWs) == 0, "single-file solution: no tags at all", QString::number(visibleScopeTags(pWs)));    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
@@ -2642,6 +2691,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("toolboard")) nRc = scenarioToolboard(strRoot);   // 20261021 ZJH Q17-P1 工作区页签编辑
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
+    else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2766,4 +2816,12 @@ TEST_CASE("Q13c-T3/T4 expose2: other stations' rows are read-only and keep probl
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS expose2")));
+}
+
+TEST_CASE("P2-a5 scope tags: on a recipe-layered solution connections are tagged solution and values recipe, with a hover; a single-file solution shows none") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("scopetags"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS scopetags")));
 }

@@ -138,6 +138,10 @@ QString flowNameOf(const Solution& sol) {
     return strFromExtra.isEmpty() ? sol.strName : strFromExtra;   // 见头文件：合成产物的身份在 extra 里
 }
 
+bool isRecipeLayered(const Solution& sol) {
+    return !sol.extra.value(QStringLiteral("flow")).toString().isEmpty();   // 20261024 ZJH 合成产物把流程身份钉在 extra 里（见 composeSolution ②）
+}
+
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pConnConflicts) {
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "composeSolution: 输出指针为空"); return false; }

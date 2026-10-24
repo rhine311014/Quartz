@@ -2600,6 +2600,11 @@ void FlowEditController::refreshWorkspace() {
     if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
     // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
     auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
+    // 20261024 ZJH P2-a5：模型交给工作区的唯一出口（单工具与群组共用）——老的单文件方案不分层，清掉「方案 / 配方」小标
+    const auto fnShowModel = [this, &flowEff](WsModel model) {
+        if (!vision::isRecipeLayered(m_solution)) clearWsScopes(model);
+        m_pWorkspace->setModel(model, flowEff, &m_registry);
+    };
     // 20261011 ZJH Q2d-T11：工具流程里选中的是群组 → 工作区按群组出（只露跨边界的连接器；MERLIC：群组不显示耗时）。
     // 先把视图的选中对齐画布（画布的选中信号先到这里、后到视图）：画布选中组外的工具时不能还按旧的群组出
     if (m_pToolFlow) m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
@@ -2612,12 +2617,11 @@ void FlowEditController::refreshWorkspace() {
             mapExtraP.insert(strM, m_mapWsExtraParams.value(strM));
             mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));
         }
-        m_pWorkspace->setModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue), flowEff, &m_registry);
+        fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue));
         m_pWorkspace->setLastRun(nullptr);
         return;
     }
-    const WsModel model = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue);
-    m_pWorkspace->setModel(model, flowEff, &m_registry);
+    fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue));
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
     for (const vision::NodeBrief& b : m_vecLastBriefs) {
         if (b.strNode == strNode) pBrief = &b;

@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 19:20 - P2-a5 参数方案配方小标
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestThemeContrast.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 新增
+- **修改内容**: 工具工作区参数页签名字右边加描边小标（原型 v13）：连线 = 灰「方案」、其余参数 = 紫「配方」、按钮不标，悬停说这一层的意思；规则与合成同一口径（`wsScopeOf` 认 `connectionKeysFor`），群组按成员类型；老的单文件方案（`isRecipeLayered` 假）不标（编辑器交模型的唯一出口里清）。主题加两个令牌、对比度用例钉住。取舍 P2a-12。变异 12 处全红（第一轮群组那条路存活，把单工具与群组收成一个出口后变红）；全量 4417 条两遍全绿
+- **关联功能**: P2 里程碑 1 · a5 方案 / 配方分层
+
 ### 17:59 - P2-a5 工具连线归方案
 - **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/FileFormat.h`, `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/工具流程/ToolConnect.cpp`, `src/09界面/编辑器/FlowCanvasModel.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/运行画面/RecipePush.cpp`, `src/09界面/运行画面/RecipeDiff.cpp`, `src/09界面/系统页/NewSolution.cpp`, `src/10应用/main.cpp`, `src/10应用/HeadlessRunner.cpp`, `src/tests/TestRecipeConnections.cpp`（新增）, `src/tests/TestRecipeMenus.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestFlowBranch.cpp`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
 - **修改类型**: 修改

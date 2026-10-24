@@ -35,6 +35,14 @@ enum class WsTabKind {
     Button    // 20261021 ZJH Q17-P1 按钮（右上训练区：训练、编辑掩模……）
 };
 
+// 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：页签上的参数存在哪一层——小标「方案 / 配方」。
+// 规则与合成同一口径（composeSolution）：连线键（connectionKeysFor）随方案、所有配方共用；其余参数随配方，换型自动换；按钮不是参数不标
+enum class WsScope {
+    None,       // 不标（按钮；老的单文件方案不分层）
+    Solution,   // 方案
+    Recipe      // 配方
+};
+
 // 20261011 ZJH 一个参数页签
 struct WsParamTab {
     QString strKey;                                                  // 参数键
@@ -69,6 +77,7 @@ struct WsParamTab {
     QString strTier;                                                 // 档：现场 / 判定 / 专家 / 显示（插件原文写法；悬停与「+」分组用）
     QString strTip;                                                  // 悬停提示（插件原文）
     QString strSuffix;                                               // 数值单位后缀（°、px、% ……）
+    WsScope eScope = WsScope::None;                                  // 20261024 ZJH P2-a5：存在哪一层（小标；编辑器开着老的单文件方案时清成不标）
     // 20261011 ZJH Q2d-T11：页签的标识——普通工具 = 参数键；群组 = 「成员.参数键」（部件按它认页签、发信号时拆回成员与键）
     QString tabId() const { return strOwner.isEmpty() ? strKey : strOwner + QLatin1Char('.') + strKey; }
 };
@@ -136,7 +145,8 @@ inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
         && a.varValue == b.varValue && a.lstEnumValues == b.lstEnumValues && a.lstEnumTexts == b.lstEnumTexts && a.bFolder == b.bFolder   // 20261021 ZJH Q17-P1
         && a.strFileFilter == b.strFileFilter && a.bMultiLine == b.bMultiLine && a.bTraining == b.bTraining && a.strTier == b.strTier
         && a.strTip == b.strTip && a.strSuffix == b.strSuffix && a.bMultiKey == b.bMultiKey
-        && a.lstEnumRaw == b.lstEnumRaw && a.strHover == b.strHover && a.nRefFormat == b.nRefFormat && a.bOddOnly == b.bOddOnly;   // 20261021 ZJH Q17 评审
+        && a.lstEnumRaw == b.lstEnumRaw && a.strHover == b.strHover && a.nRefFormat == b.nRefFormat && a.bOddOnly == b.bOddOnly   // 20261021 ZJH Q17 评审
+        && a.eScope == b.eScope;   // 20261024 ZJH P2-a5：小标变了要重建
 }
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
     return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
@@ -157,6 +167,11 @@ inline bool operator==(const WsModel& a, const WsModel& b) {
 bool wsParamVisible(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& filled);
 // 20261021 ZJH Q17-P1：档的写法（插件原文：现场 / 判定 / 专家 / 显示 / 隐藏）
 QString wsTierName(abi::ParamTier eTier);
+
+// 20261024 ZJH P2-a5：这个类型的这个页签存在哪一层（见 WsScope）。两个出模型的函数都用它
+WsScope wsScopeOf(const QString& strType, const WsParamTab& tab);
+// 20261024 ZJH P2-a5：不分层的方案（老的单文件方案：一份文件就是全部）不标——把每个页签清成不标
+void clearWsScopes(WsModel& model);
 
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
 // 20261021 ZJH Q17-P1：节点附加键 wsTabs 里存的页签（取舍 D-b）与 lstExtra* 合起来算（存的在前）

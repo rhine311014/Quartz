@@ -75,6 +75,8 @@ struct RecipeDoc {
 //   · 合成产物：name 已经是配方名了，身份在 extra["flow"] 里
 // 这样合成产物也能**再次**当底稿合成（换配方就是这么走的），不会因为名字被换过就失败
 QString flowNameOf(const Solution& sol);
+// 20261024 ZJH P2-a5：这份方案是不是「流程 + 配方」合成的（extra 里有 flow）。老的单文件方案 = 假（一份文件就是全部，不分方案 / 配方两层）
+bool isRecipeLayered(const Solution& sol);
 
 // 20260922 ZJH **合成**：流程骨架 + 一份配方 → 一份可以直接跑的 Solution。
 // 对齐规则（三条都要，缺一条就会在现场咬人）：

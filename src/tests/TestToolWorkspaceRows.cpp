@@ -585,3 +585,62 @@ TEST_CASE("Q17 review: tab visibility follows the dependency chain, a dependency
     (void)wsParamVisible(e, QVector<abi::ParamSpec>{e, g}, pe);   // 20261021 ZJH 能返回就算过（深度上限 8）
     CHECK(true);
 }
+
+// 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：小标「方案 / 配方」与合成同一口径——连线随方案、其余参数随配方、按钮不标
+TEST_CASE("P2-a5 workspace scope tags: connection tabs are solution, value tabs recipe, buttons none; group tabs follow the member's type; clearWsScopes clears all") {
+    const Flow f = demo();
+    const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    REQUIRE(mCal.bValid);
+    int nRecipe = 0;   // 20261024 ZJH 标配方的页签数
+    for (const WsParamTab& t : mCal.vecParams) {
+        CAPTURE(t.strKey.toStdString());
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) CHECK(t.eScope == WsScope::Solution);
+        else if (t.eKind == WsTabKind::Button) CHECK(t.eScope == WsScope::None);
+        else { CHECK(t.eScope == WsScope::Recipe); ++nRecipe; }
+    }
+    CHECK(nRecipe > 0);
+    const WsModel mJudge = buildWorkspace(f, reg(), QStringLiteral("判定"), {}, {}, lastValue);
+    bool bUseNodes = false;   // 20261024 ZJH 点名（节点名表）也是连线
+    for (const WsParamTab& t : mJudge.vecParams) {
+        if (t.strKey == QStringLiteral("useNodes")) { bUseNodes = true; CHECK(t.eScope == WsScope::Solution); }
+    }
+    CHECK(bUseNodes);
+    // 20261024 ZJH 发送模板是文字页签里夹着引用：随配方（不是连线）
+    Flow fs = demo();
+    fs.nodes << mk(QStringLiteral("发送"), QStringLiteral("SendResult"));
+    const WsModel mSend = buildWorkspace(fs, reg(), QStringLiteral("发送"), {QStringLiteral("template")}, {}, lastValue);
+    bool bTemplate = false;   // 20261024 ZJH 模板页签在
+    for (const WsParamTab& t : mSend.vecParams) {
+        if (t.strKey == QStringLiteral("template")) { bTemplate = true; CHECK(t.eScope == WsScope::Recipe); }
+    }
+    CHECK(bTemplate);
+    // 20261024 ZJH 按钮（训练这类）：挑一个训练区里有按钮的工具
+    bool bButton = false;
+    for (const QString& strType : reg().typeNames()) {
+        Flow g;
+        g.nodes << mk(QStringLiteral("T"), strType);
+        for (const WsParamTab& t : buildWorkspace(g, reg(), QStringLiteral("T"), {}, {}, lastValue).vecParams) {
+            if (t.eKind != WsTabKind::Button) continue;
+            bButton = true;
+            CHECK(t.eScope == WsScope::None);
+        }
+        if (bButton) break;
+    }
+    CHECK(bButton);
+    // 20261024 ZJH 群组：页签按所属成员的类型定
+    const WsModel mGroup = buildGroupWorkspace(f, reg(), QStringLiteral("组合"), {QStringLiteral("卡尺"), QStringLiteral("斑点")}, {}, {}, lastValue);
+    REQUIRE(mGroup.bValid);
+    bool bGroupConn = false;   // 20261024 ZJH 有一个成员的连线页签
+    for (const WsParamTab& t : mGroup.vecParams) {
+        CAPTURE(t.tabId().toStdString());
+        CHECK_FALSE(t.strOwner.isEmpty());
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) { bGroupConn = true; CHECK(t.eScope == WsScope::Solution); }
+        else if (t.eKind != WsTabKind::Button) CHECK(t.eScope == WsScope::Recipe);
+    }
+    CHECK(bGroupConn);
+    // 20261024 ZJH 老的单文件方案：编辑器清掉
+    WsModel mClear = mCal;
+    clearWsScopes(mClear);
+    for (const WsParamTab& t : mClear.vecParams) CHECK(t.eScope == WsScope::None);
+    CHECK_FALSE(mClear == mCal);   // 20261024 ZJH 小标变了算模型变了（要重建）
+}

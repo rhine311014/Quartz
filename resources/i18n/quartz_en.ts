@@ -35623,6 +35623,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Training parameters</translation>
         </message>
         <message>
+            <source>方案</source>
+            <translation>Solution</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）</source>
+            <translation>Belongs to the solution: shared by all recipes, so a change applies to every size (connections between tools live here)</translation>
+        </message>
+        <message>
+            <source>随配方：每个尺寸一份，换型自动换</source>
+            <translation>Per recipe: one per size, switched automatically on changeover</translation>
+        </message>
+        <message>
             <source>%1
 配方参数「%2」</source>
             <translation>%1
