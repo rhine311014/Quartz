@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 23:23 - P2-a5 工位改名
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/装配/AsmCreate.cpp`, `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`, `src/10应用/StationRename.h/.cpp`（新增）, `src/10应用/StationEdit.h/.cpp`, `src/10应用/存储/PersistService.h/.cpp`, `src/10应用/main.cpp`, `src/10应用/CMakeLists.txt`, `src/09界面/系统页/RenameStationDialog.h/.cpp`（新增）, `src/09界面/系统页/NewSolution.cpp`, `src/09界面/运行画面/SetupStationList.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestStationRename.cpp`（新增）, `src/tests/TestSolutionStations.cpp`, `src/tests/TestUiDesignerUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 新增
+- **修改内容**: 调机态左栏「改名…」/ 双击工位行 →「改工位名」小框（第 2 级）。内核 `Solution::renameStation`（名字规则 `stationNameProblem` 与新增 / 装配新建 / 新建方案同一口径：文件名非法字符、结尾点、设备保留名、撞名不分大小写；拒装配工位与零件、从机工位、悬空目标；一起改触发目标与对位位置）；盘上 `StationRename`（同流程配方的键 / 资产路径 / 触发目标、布局文件、资产目录与版本库按角色搬、版本清单、标定文件；受保护的配方资产根；共享前缀下别的方案有同名工位时拷；先定计划再执行、失败整体退回）；组合根 `renameStationOnLine`（产线闸 → 副本试改 → 计划 → 执行 → 换方案 → 存盘（失败连流程 / 当前配方写回）→ 存图覆盖 → 审计 → 重装）；main 接线（重扫方案库、对位草稿先写进方案、改名后作废缓存、全局布局、存图覆盖不盖已有）。用户 19:5x 拍板：从机工位先拒、资产目录搬、存图覆盖复制留旧。摸底入库（2026-10-24-quartz-station-rename-survey.md）。取舍 P2a-13。评审（Sonnet）重要 4 / 次要 9 全修，接受 3 条局限写进设计；变异 74 处 73 红（第一轮存活 4 处：净化名目录下非版本库路径被改名（代码改对）、别的流程配方根、键冲突遍历序（补用例）三处变红；只改大小写分两步搬在 Windows 上等价，写进取舍）；全量 4439 条两遍全绿
+- **关联功能**: P2 里程碑 1 · a5 工位改名
+
 ### 19:20 - P2-a5 参数方案配方小标
 - **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`, `src/09界面/工具流程/ToolWorkspace.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/09界面/主题/ThemeTokens.h`, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/tests/TestToolWorkspaceRows.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestThemeContrast.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
 - **修改类型**: 新增

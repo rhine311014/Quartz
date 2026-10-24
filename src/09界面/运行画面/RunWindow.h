@@ -137,6 +137,7 @@ public:
     struct StationEditUiHooks {
         std::function<bool(const NewStationRow& row, QString* pErr)>  fnAdd;      // 20261024 ZJH 加一个工位（「加工位」框交来的一行）
         std::function<bool(const QString& strStation, QString* pErr)> fnRemove;   // 20261024 ZJH 删一个工位（装配工位连它的位置工位）
+        std::function<bool(const QString& strStation, const QString& strNewName, QString* pErr)> fnRename;   // 20261024 ZJH P2-a5 改工位名（盘上一起搬）
     };
     void setStationEditHooks(StationEditUiHooks hooks);
     // 20261024 ZJH P2-a4：「新建配方」框里那句「PLC 怎么按号换到它」（组合根按机器配置现算：控制块启没启用、基址）；没给 = 不说
@@ -497,6 +498,7 @@ private:
     bool stationEditAllowed(QString* pWhy) const;          // 20261024 ZJH 评审 A-4：现在能不能增删工位（受控没接管、产线忙拒；单次 / 停机放行）
     void onAddStationClicked();                            // 20261024 ZJH 「＋ 加工位」：闸 → 「加工位」框 → 组合根
     void onRemoveStationClicked(const QString& strStation);   // 20261024 ZJH 「删除工位」：闸 → 确认 → 组合根
+    void onRenameStationClicked(const QString& strStation);   // 20261024 ZJH P2-a5「改名… / 双击」：闸 → 「改工位名」小框 → 组合根
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 

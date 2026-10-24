@@ -1,0 +1,74 @@
+// 20261024 ZJH P2-a5 「改工位名」小框（见头文件）
+#include "RenameStationDialog.h"
+
+#include "Theme.h"   // 红字、次要色
+
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace quartz::ui {
+
+RenameStationDialog::RenameStationDialog(const QString& strCurrent, RenameFn fnRename, QWidget* pParent)
+    : QDialog(pParent), m_strCurrent(strCurrent), m_fnRename(std::move(fnRename)) {
+    setWindowTitle(tr("改工位名"));                        // 20261024 ZJH 标题
+    const ThemeTokens& t = Theme::instance().tokens();     // 20261024 ZJH 红字、次要色
+    auto* pOuter = new QVBoxLayout(this);                  // 20261024 ZJH 自上而下：表单 → 说明 → 红字 → 按钮
+    auto* pForm = new QFormLayout();
+    pForm->addRow(tr("现在叫"), new QLabel(strCurrent, this));   // 20261024 ZJH 原名（只读）
+    m_pName = new QLineEdit(strCurrent, this);                     // 20261024 ZJH 新名字（填好当前名）
+    m_pName->selectAll();                                          // 20261024 ZJH 全选：直接打就是换掉
+    pForm->addRow(tr("改成"), m_pName);
+    pOuter->addLayout(pForm);
+    // 20261024 ZJH 说明：哪些跟着改、哪些不改、对外会变什么（设计 P2a-13）
+    m_pNote = new QLabel(tr("同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。"
+                            "发给 MES / PLC 的文本里的工位名会变。改名要停线重装，改完不能撤销。"), this);
+    m_pNote->setTextFormat(Qt::PlainText);
+    m_pNote->setWordWrap(true);
+    m_pNote->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）
+    pOuter->addWidget(m_pNote);
+    m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
+    m_pError->setTextFormat(Qt::PlainText);
+    m_pError->setWordWrap(true);
+    m_pError->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNgText.name()));   // i18n: skip（样式）
+    m_pError->hide();                                      // 20261024 ZJH 拒了才露
+    pOuter->addWidget(m_pError);
+    auto* pButtons = new QHBoxLayout();                    // 20261024 ZJH 按钮行（靠右；不设默认按钮：回车不等于「改名」）
+    pButtons->addStretch(1);
+    m_pCancel = new QPushButton(tr("取消"), this);
+    m_pCancel->setAutoDefault(false);
+    connect(m_pCancel, &QPushButton::clicked, this, &QDialog::reject);   // 20261024 ZJH 取消：什么都不改
+    pButtons->addWidget(m_pCancel);
+    m_pRename = new QPushButton(tr("改名"), this);
+    m_pRename->setAutoDefault(false);
+    connect(m_pRename, &QPushButton::clicked, this, [this] { onRename(); });   // 20261024 ZJH 改
+    pButtons->addWidget(m_pRename);
+    pOuter->addLayout(pButtons);
+    connect(m_pName, &QLineEdit::textChanged, this, [this] {   // 20261024 ZJH 打字：红字收起、按钮跟着
+        m_pError->hide();
+        syncEnabled();
+    });
+    syncEnabled();   // 20261024 ZJH 起始：名字没变，灰着
+    setMinimumWidth(420);
+}
+
+void RenameStationDialog::syncEnabled() {
+    const QString strNew = m_pName->text().trimmed();   // 20261024 ZJH 去首尾空白（同方案的口径）
+    m_pRename->setEnabled(!strNew.isEmpty() && strNew != m_strCurrent);   // 20261024 ZJH 空 / 没变：不能改
+}
+
+void RenameStationDialog::onRename() {
+    QString strErr;                                          // 20261024 ZJH 拒绝原因 / 告警
+    if (!m_fnRename || !m_fnRename(m_pName->text(), &strErr)) {   // 20261024 ZJH 拒了（没给改名的也算拒）：写红字、框不关
+        m_pError->setText(strErr.isEmpty() ? tr("改不了这个名字") : strErr);
+        m_pError->show();
+        return;
+    }
+    m_strWarning = strErr;   // 20261024 ZJH 改成了：告警交给开框的人
+    accept();                // 20261024 ZJH 关框
+}
+
+}  // namespace quartz::ui

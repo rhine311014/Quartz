@@ -39,6 +39,10 @@ struct TemplateVersion {
     static bool fromJson(const QJsonObject& o, TemplateVersion* pOut, QString* pErr);  // 20261011 ZJH 读；版本号缺 / 不是正数报错
 };
 
+// 20261024 ZJH P2-a5：版本库目录 / 文件名用的片段净化（Windows 不许的字符、空白、控制字符换下划线；结尾的点换掉；空 = 「_」）。
+// 工位改名搬版本库目录要算同一个名字（<前缀>/<净化工位名>/versions/），所以公开出来
+QString versionStoreSegment(const QString& strText);
+
 // 20261011 ZJH 版本库：管一个资产前缀下全部条目的清单
 class TemplateVersionStore {
 public:

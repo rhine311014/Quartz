@@ -11893,10 +11893,6 @@
             <translation>A station needs at least one camera</translation>
         </message>
         <message>
-            <source>工位名不能含「/」（配方里用它分隔工位与节点）</source>
-            <translation>A station name cannot contain "/" (recipes use it to separate the station from the node)</translation>
-        </message>
-        <message>
             <source>拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
             <translation>The number of shot positions must be an even number from 2 to 16 (each point = a target and an object position; now %1)</translation>
         </message>
@@ -14294,6 +14290,38 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Cannot delete "%1": %2</translation>
         </message>
         <message>
+            <source>工位名不能含 %1（工位名还要当目录名）</source>
+            <translation>A station name cannot contain %1 (it is also used as a folder name)</translation>
+        </message>
+        <message>
+            <source>工位名不能以「.」结尾（工位名还要当目录名）</source>
+            <translation>A station name cannot end with "." (it is also used as a folder name)</translation>
+        </message>
+        <message>
+            <source>「%1」是 Windows 的设备保留名，不能当工位名</source>
+            <translation>"%1" is a reserved Windows device name and cannot be a station name</translation>
+        </message>
+        <message>
+            <source>「%1」是装配工位：名字建好就定了（它的位置工位、主干都按它推导），不能改</source>
+            <translation>"%1" is an assembly station: its name is fixed once created (its position stations and trunk are derived from it), so it cannot be renamed</translation>
+        </message>
+        <message>
+            <source>「%1」属于装配工位「%2」：名字由装配工位推导，不能单独改</source>
+            <translation>"%1" belongs to assembly station "%2": its name is derived from the assembly station and cannot be renamed on its own</translation>
+        </message>
+        <message>
+            <source>「%1」由从机「%2」执行：主从之间按工位名派活，先在主从设置里把它收回本机再改名（跨机改名还没做）</source>
+            <translation>"%1" runs on slave "%2": master and slave route work by station name, so move it back to this machine in the master/slave settings before renaming (cross-machine renaming is not available yet)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的「%2」已经把「%3」当目标（那个工位原来不在）：改成这个名字会把它悄悄接上——先改掉那个目标</source>
+            <translation>"%2" in station "%1" already targets "%3" (a station that did not exist): renaming to this name would silently hook it up, so change that target first</translation>
+        </message>
+        <message>
+            <source>对位工位「%1」的拍照位置已经指着「%2」（那个工位原来不在）：改成这个名字会把它悄悄接上——先在对位配置里改掉</source>
+            <translation>A shot position of alignment station "%1" already points at "%2" (a station that did not exist): renaming to this name would silently hook it up, so change it in the alignment config first</translation>
+        </message>
+        <message>
             <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
             <translation>The IO device %1 for the tower light is not among the recipe's IO devices</translation>
         </message>
@@ -14535,6 +14563,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
     <context>
         <name>StationEdit</name>
         <message>
+            <source>现在不能改工位名：%1（接管产线后再改）</source>
+            <translation>Station names cannot be changed now: %1 (take over the line first)</translation>
+        </message>
+        <message>
             <source>现在不能增删工位：%1（接管产线后再改）</source>
             <translation>Stations cannot be added or removed now: %1 (take over the line first)</translation>
         </message>
@@ -14555,12 +14587,63 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>No station "%1"</translation>
         </message>
         <message>
+            <source>改名没存成（%1）：方案与盘上都已退回</source>
+            <translation>The rename could not be saved (%1): the solution and the files on disk have been rolled back</translation>
+        </message>
+        <message>
+            <source>整机存图配置里这个工位的覆盖项没搬成（%1）：新名下按缺省存图设置</source>
+            <translation>The image-saving overrides for this station in the machine storage config were not moved (%1): the new name uses the default image-saving settings</translation>
+        </message>
+        <message>
             <source>%1（%2）</source>
             <translation>%1 (%2)</translation>
         </message>
         <message>
             <source>这几份配方里删掉的工位参数没清成（同名再建时会被捡回去）：%1</source>
             <translation>The removed station's parameters could not be cleared from these recipes (a station rebuilt under the same name would pick them up again): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>StationRename</name>
+        <message>
+            <source>打不开 %1</source>
+            <translation>Cannot open %1</translation>
+        </message>
+        <message>
+            <source>%1 不是有效的 JSON（%2）</source>
+            <translation>%1 is not valid JSON (%2)</translation>
+        </message>
+        <message>
+            <source>建不了目录 %1</source>
+            <translation>Cannot create folder %1</translation>
+        </message>
+        <message>
+            <source>拷不了 %1</source>
+            <translation>Cannot copy %1</translation>
+        </message>
+        <message>
+            <source>读不了配方 %1（%2）：改名要连它一起改</source>
+            <translation>Cannot read recipe %1 (%2): it has to be updated together with the rename</translation>
+        </message>
+        <message>
+            <source>盘上已经有「%1」：先把它挪走，或者换个名字</source>
+            <translation>"%1" already exists on disk: move it away first, or choose another name</translation>
+        </message>
+        <message>
+            <source>「%1」和「%2」里各有一份版本库，合不到一起：先把其中一份挪走</source>
+            <translation>"%1" and "%2" each hold a version store and they cannot be merged: move one of them away first</translation>
+        </message>
+        <message>
+            <source>资产目录没拷成（%1），已退回</source>
+            <translation>The asset folder could not be copied (%1); rolled back</translation>
+        </message>
+        <message>
+            <source>资产目录搬不动（%1 → %2，可能有文件正被占用），已退回</source>
+            <translation>The asset folder could not be moved (%1 → %2; a file may be in use); rolled back</translation>
+        </message>
+        <message>
+            <source>%1 写不成（%2），已退回</source>
+            <translation>%1 could not be written (%2); rolled back</translation>
         </message>
     </context>
     <context>
@@ -17177,6 +17260,18 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>删了工位「%1」</source>
             <translation>Station "%1" removed</translation>
+        </message>
+        <message>
+            <source>新名「%1」下已经有一份存图覆盖（别的方案同名工位的），保留它、没搬</source>
+            <translation>An image-saving override already exists under the new name "%1" (from a same-named station in another solution); it was kept and nothing was moved</translation>
+        </message>
+        <message>
+            <source>工位「%1」改名为「%2」</source>
+            <translation>Station "%1" renamed to "%2"</translation>
+        </message>
+        <message>
+            <source>工位改名</source>
+            <translation>Station rename</translation>
         </message>
         <message>
             <source>主从</source>
@@ -30685,6 +30780,37 @@ Some recipes were not written; see the log</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::RenameStationDialog</name>
+        <message>
+            <source>改工位名</source>
+            <translation>Rename station</translation>
+        </message>
+        <message>
+            <source>现在叫</source>
+            <translation>Current name</translation>
+        </message>
+        <message>
+            <source>改成</source>
+            <translation>New name</translation>
+        </message>
+        <message>
+            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装，改完不能撤销。</source>
+            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; it cannot be undone.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>改名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>改不了这个名字</source>
+            <translation>Cannot use this name</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::Role</name>
         <message>
             <source>操作员</source>
@@ -31114,6 +31240,14 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
         <message>
             <source>已经不在调机态，或没有「改流程」权限了（确认框开着时登出了？）：没删</source>
             <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the confirmation was open?): nothing was removed</translation>
+        </message>
+        <message>
+            <source>改工位名</source>
+            <translation>Rename station</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再改</source>
+            <translation>No longer in setup mode, or the "edit flow" permission is gone (logged out while the dialog was open?): close this dialog and enter setup mode again</translation>
         </message>
         <message>
             <source>设为缺省</source>
@@ -32059,6 +32193,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
             <translation>Add an inspection or alignment station (the number of stations is decided on site; shared by all recipes of the solution)</translation>
+        </message>
+        <message>
+            <source>改名…</source>
+            <translation>Rename…</translation>
+        </message>
+        <message>
+            <source>改选中工位的名字（同一方案的全部配方、布局、模板目录一起改；也可以双击工位行）</source>
+            <translation>Rename the selected station (all recipes, layouts and template folders of this solution are updated too; you can also double-click the row)</translation>
         </message>
         <message>
             <source>删除工位</source>

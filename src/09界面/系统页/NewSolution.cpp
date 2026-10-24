@@ -71,7 +71,11 @@ QStringList cleanCameraNames(const QStringList& lstCameras) {
 
 QString newStationRowProblem(const NewStationRow& row) {
     // 20261024 ZJH P2-a3 评审 A-2：配方参数键是「工位/节点」，工位名带「/」就分不清哪段是工位（清孤儿参数、合成都按它切）
-    if (row.strName.contains(QLatin1Char('/'))) return QCoreApplication::translate("NewSolution", "工位名不能含「/」（配方里用它分隔工位与节点）");
+    // 20261024 ZJH P2-a5（设计 §2 P2a-13）：与内核同一口径（Solution::stationNameProblem：「/」之外文件名非法字符也拒）；空名照旧由 addStation 报
+    const QString strName = row.strName.trimmed();   // 20261024 ZJH 去首尾空白再看
+    if (!strName.isEmpty()) {
+        if (const QString strWhy = vision::Solution::stationNameProblem(strName); !strWhy.isEmpty()) return strWhy;
+    }
     // 20261024 ZJH 评审 A-5：检测行也要相机——没有相机的连续采集工位运行时一帧不出、也不报错
     if (cleanCameraNames(row.lstCameras).isEmpty()) return QCoreApplication::translate("NewSolution", "工位至少要一台相机");
     // 20261024 ZJH 评审 A-1：一个点要目标 + 对象两个位置，奇数个位置最后一个点缺对象（装配定义校验拒）——只收 2–16 的偶数

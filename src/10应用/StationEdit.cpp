@@ -6,6 +6,10 @@
 #include "Logger.h"              // QZ_LOGI
 #include "RecipeDoc.h"           // vision::RecipeDoc：配方文件
 #include "Station.h"             // vision::isAssemblyStation / assemblyOwnerOf
+#include "StationRename.h"       // 20261024 ZJH P2-a5：改名的盘上那一层
+#include "AtomicFile.h"          // 20261024 ZJH P2-a5：存盘失败时写回流程 / 配方文件
+#include <QDir>                  // 20261024 ZJH P2-a5：流程文件路径
+#include <QFile>                 // 20261024 ZJH P2-a5：存盘前的内容
 
 #include <QCoreApplication>   // 界面文字翻译
 #include <QFileInfo>          // 当前那份不碰
@@ -21,12 +25,13 @@ bool fail(QString* pErr, const QString& strWhy) {
     return false;               // 20261024 ZJH 失败
 }
 
-// 20261024 ZJH 产线闸：受 PLC 控制且没接管交回假、原因写 *pErr（没给闸 = 放行）
-bool lineGateOk(const StationEditHooks& hooks, QString* pErr) {
+// 20261024 ZJH 产线闸：受 PLC 控制且没接管交回假、原因写 *pErr（没给闸 = 放行）。bRename 真 = 改名那条（说法换成「改工位名」）
+bool lineGateOk(const StationEditHooks& hooks, QString* pErr, bool bRename = false) {
     if (!hooks.fnLineGate) return true;   // 20261024 ZJH 没给：不拦（用例 / 无头）
     QString strWhy;                       // 20261024 ZJH 不让改的原因
     if (hooks.fnLineGate(&strWhy)) return true;   // 20261024 ZJH 放行
     // 20261024 ZJH 拒：方案不动（改了重装也会被产线运行时记成欠装，方案与运行对不上）
+    if (bRename) return fail(pErr, QCoreApplication::translate("StationEdit", "现在不能改工位名：%1（接管产线后再改）").arg(strWhy));
     return fail(pErr, QCoreApplication::translate("StationEdit", "现在不能增删工位：%1（接管产线后再改）").arg(strWhy));
 }
 
@@ -124,6 +129,89 @@ bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, co
     if (!strPurgeErr.isEmpty()) lstWarn << strPurgeErr;
     reassembleAndFinish(hooks, lstWarn, pErr);   // 20261024 ZJH ④ 重装 → 收尾
     return true;                                 // 20261024 ZJH 已从方案里删
+}
+
+bool renameStationOnLine(vision::Solution* pSol, const QString& strOld, const QString& strNew, const AssemblyAssembler* pAsm,
+                         const StationRenameDisk& disk, const StationEditHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();                              // 20261024 ZJH 成功时 *pErr 只装告警
+    const QString strFrom = strOld;                       // 20261024 ZJH 先拷名字（换方案之后引用的那份可能没了）
+    const QString strTo = strNew.trimmed();               // 20261024 ZJH 新名去首尾空白（同 renameStation）
+    if (!lineGateOk(hooks, pErr, true)) return false;     // 20261024 ZJH ① 产线闸
+    if (!asmIdle(pAsm, pErr)) return false;               // 20261024 ZJH ① 装配工位动作进行中（改名要整份重装）
+    // 20261024 ZJH ② 副本上试改名：方案层的规则（名字、装配、从机、悬空目标）都在这一步拒；试的那次不记审计
+    vision::Solution solAfter = *pSol;
+    {
+        foundation::ScopedAuditMute mute;   // 20261024 ZJH 本线程暂停审计（成功了下面统一记）
+        QString strErr;
+        if (!solAfter.renameStation(strFrom, strTo, &strErr)) return fail(pErr, strErr);
+    }
+    if (strTo == strFrom) return true;   // 20261024 ZJH 名字没变：什么都不做
+    // 20261024 ZJH ③ 盘上计划：别的方案也有同名工位时资产目录拷而不搬（它们可能共用这个目录）、存图覆盖留旧键
+    const bool bOthersUseOld = otherFlowsHaveStation(disk.strFlowDir, disk.sib.strFlow, strFrom);
+    RenamePlanInput in;
+    in.lstRecipePaths = disk.sib.lstRecipePaths;
+    in.strFlow = disk.sib.strFlow;
+    in.strCurrentRecipePath = disk.sib.strCurrentRecipePath;
+    in.strRecipeDir = disk.strRecipeDir;
+    in.lstPrefixes = {vision::assetPrefixOf(*pSol)};   // 20261024 ZJH 当前配方的资产前缀
+    in.bCopyDirs = bOthersUseOld;
+    vision::StationDef* pRenamed = solAfter.station(strTo);   // 20261024 ZJH 改名后的那个工位（试改名成了，一定在）
+    in.strCalibration = pRenamed ? pRenamed->strCalibration : QString();   // 20261024 ZJH 评审 8：它的标定文件
+    RenameDiskPlan plan;
+    StationRenameNames names;
+    if (!planStationRename(in, solAfter, strFrom, strTo, &plan, &names, pErr)) return false;   // 20261024 ZJH 拒：方案与盘上原样
+    if (pRenamed && !plan.strNewCalibration.isEmpty()) pRenamed->strCalibration = plan.strNewCalibration;   // 20261024 ZJH 标定文件跟着改了名
+    // 20261024 ZJH 改名后的方案里各节点参数的资产路径也换（当前配方存盘时按它写）
+    for (vision::StationDef& st : solAfter.stations) {
+        for (vision::FlowNode& n : st.flow.nodes) renameAssetPathsIn(n.params, names);
+    }
+    // 20261024 ZJH ④ 盘上执行：失败整体退回
+    std::function<void()> fnUndo;   // 20261024 ZJH 整体退回（存盘失败时用）
+    if (!applyStationRenamePlan(plan, pErr, &fnUndo)) return false;
+    // 20261024 ZJH ⑤ 方案换成改名后的那份、存盘；没存成：盘上退回、方案换回原样。
+    // 评审 3：存盘先写流程文件再写配方——配方写失败时流程文件已经是新名了，要连它与当前配方文件一起按存盘前的内容写回
+    const vision::Solution before = *pSol;
+    *pSol = solAfter;
+    if (disk.fnSaveCurrent) {
+        QStringList lstSnapPaths;   // 20261024 ZJH 存盘会写的两份
+        if (!disk.sib.strFlow.isEmpty()) lstSnapPaths << QDir(disk.strFlowDir).filePath(vision::RecipeDoc::flowFileName(disk.sib.strFlow));
+        if (!disk.sib.strCurrentRecipePath.isEmpty()) lstSnapPaths << disk.sib.strCurrentRecipePath;
+        QVector<QPair<QString, QByteArray>> vecSnap;   // 20261024 ZJH 存盘前的内容（不在 = 空路径不记，退回时删掉新写的）
+        QStringList lstAbsent;                         // 20261024 ZJH 存盘前不在的
+        for (const QString& strPath : lstSnapPaths) {
+            QFile f(strPath);
+            if (f.open(QIODevice::ReadOnly)) vecSnap.push_back({strPath, f.readAll()});
+            else lstAbsent << strPath;
+        }
+        QString strErr;
+        if (!disk.fnSaveCurrent(&strErr)) {
+            for (const auto& [strPath, ba] : vecSnap) {   // 20261024 ZJH 写回存盘前的内容
+                QString strE;
+                if (!foundation::writeFileAtomic(strPath, ba, /*bKeepBak*/false, &strE)) QZ_LOGW("StationEdit", QStringLiteral("改名退回时 %1 没写回：%2").arg(strPath, strE));   // i18n: skip（日志）
+            }
+            for (const QString& strPath : lstAbsent) QFile::remove(strPath);   // 20261024 ZJH 原来没有的：删掉
+            if (fnUndo) fnUndo();
+            *pSol = before;
+            return fail(pErr, QCoreApplication::translate("StationEdit", "改名没存成（%1）：方案与盘上都已退回").arg(strErr));
+        }
+    }
+    QStringList lstWarn;   // 20261024 ZJH 告警
+    // 20261024 ZJH ⑥ 整机存图配置里的覆盖项：复制到新名（别的方案也有同名工位时旧的留着）；没成只进告警（存图回落缺省设置）
+    if (disk.fnStorageOverride) {
+        QString strErr;
+        if (!disk.fnStorageOverride(strFrom, strTo, bOthersUseOld, &strErr)) {
+            lstWarn << QCoreApplication::translate("StationEdit", "整机存图配置里这个工位的覆盖项没搬成（%1）：新名下按缺省存图设置").arg(strErr);
+        }
+    }
+    // 20261024 ZJH ⑦ 审计：改名一条（同 Solution::renameStation 的写法）+ 盘上改了哪些一条
+    foundation::Audit::record(QStringLiteral("工位改名/%1").arg(strFrom), strFrom, strTo);   // i18n: skip（审计照旧中文）
+    if (!plan.lstTouched.isEmpty()) {
+        foundation::Audit::record(QStringLiteral("工位改名的盘上迁移/%1").arg(strFrom), QStringLiteral("%1 处").arg(plan.lstTouched.size()),   // i18n: skip
+                                  plan.lstTouched.join(QStringLiteral("；")));   // i18n: skip
+    }
+    QZ_LOGI("StationEdit", QStringLiteral("工位改名 %1 → %2（盘上 %3 处）").arg(strFrom, strTo).arg(plan.lstTouched.size()));   // i18n: skip（日志）
+    reassembleAndFinish(hooks, lstWarn, pErr);   // 20261024 ZJH ⑧ 重装 → 收尾
+    return true;                                 // 20261024 ZJH 已改名
 }
 
 QStringList purgeStationKeys(const QStringList& lstStations, const SiblingRecipes& sib, QString* pErr) {

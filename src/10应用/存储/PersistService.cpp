@@ -132,6 +132,11 @@ void PersistService::stop() {
     }
 }
 
+bool PersistService::configTrusted() const {
+    QMutexLocker locker(&m_cfgMutex);   // 20261024 ZJH 与 applyConfig 同一把锁
+    return m_bConfigTrusted;
+}
+
 void PersistService::applyConfig(const vision::StorageConfig& cfg, bool bConfigTrusted) {
     {
         QMutexLocker locker(&m_cfgMutex);

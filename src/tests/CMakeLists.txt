@@ -399,6 +399,7 @@ add_executable(quartz_tests
     TestSolutionStations.cpp   # 20261023 ZJH P2-a1 新增 / 删除检测工位
     TestNewSolution.cpp        # 20261023 ZJH P2-a2 新建方案（工位表 → 方案 → 两级文件）
     TestStationEdit.cpp        # 20261024 ZJH P2-a3 左栏增删工位的组合根那一跳（产线闸、重装、清孤儿配方键）
+    TestStationRename.cpp      # 20261024 ZJH P2-a5 工位改名：盘上改写、计划与退回、组合根那一跳
     TestRecipeMenus.cpp        # 20261024 ZJH P2-a4 顶栏方案 / 配方下拉该列什么、新建配方两种起点
     TestRecipeConnections.cpp  # 20261024 ZJH P2-a5 工具之间的连线归方案（合成取流程的、配方不写）
     # 20260907 ZJH U1-b Task 2：FlowCanvasModel 纯模型——去重命名/缺省参数/成环拒绝/删节点连带删边/自动布局
@@ -577,6 +578,7 @@ add_executable(quartz_tests
     # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
+    ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）

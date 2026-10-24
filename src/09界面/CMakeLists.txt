@@ -437,6 +437,9 @@ add_library(quartz_ui STATIC
     # 20261024 ZJH P2-a3 「加工位」小框（第 2 级，含 Q_OBJECT）与调机态左栏工位列表（含 Q_OBJECT）
     系统页/AddStationDialog.h
     系统页/AddStationDialog.cpp
+    # 20261024 ZJH P2-a5 「改工位名」小框（第 2 级，左栏「改名…」/ 双击工位行）
+    系统页/RenameStationDialog.h
+    系统页/RenameStationDialog.cpp
     运行画面/SetupStationList.h
     运行画面/SetupStationList.cpp
     # 20261024 ZJH P2-a4 顶栏「方案 ▾ / 配方 ▾」该列什么（纯逻辑）与「新建配方」小框（第 2 级，含 Q_OBJECT）

@@ -7,11 +7,17 @@
 #include <doctest/doctest.h>
 #include "AsmSlots.h"            // 对账：assembly::kRecordOwnerKey
 #include "AsmTrunk.h"            // 对账：assembly::kPositionOwnerKey
+#include "Logger.h"              // 20261024 ZJH P2-a5：审计收进内存
 #include "Solution.h"            // 被测
 #include "TriggerStationTool.h"  // kTriggerStationType：触发工位
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QUuid>
+
+#include <memory>
 
 using namespace quartz::vision;
 
@@ -197,4 +203,198 @@ TEST_CASE("P2-a1 removeStation: assembly stations and the stations they own are 
         CHECK(dump(s) == before);
         CHECK_MESSAGE(s.removeStation(QStringLiteral("工位1"), nullptr, nullptr, &strErr), strErr.toStdString());   // 20261023 ZJH 删发起方可以
     }
+}
+
+// ============================================================================
+// 20261024 ZJH P2-a5 工位改名（设计 §2 P2a-5 / P2a-13）：方案内存里的那一层——工位名、别的工位触发工位的目标、对位配置的位置工位
+// ============================================================================
+namespace {
+
+// 20261024 ZJH 审计收进内存（只看「工位改名/」那几条）
+struct RenameAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lstLines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lstLines; }
+        mutable QMutex mutex;
+        QStringList lstLines;
+    };
+    RenameAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_rename_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);
+        quartz::foundation::Logger::instance().resetForTests();
+        pMem = std::make_shared<MemorySink>();
+        quartz::foundation::Logger::instance().addSink(pMem);
+        quartz::foundation::LoggerConfig c;
+        c.strDir = strDir;
+        REQUIRE(quartz::foundation::Logger::instance().start(c));
+    }
+    ~RenameAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();
+        QDir(strDir).removeRecursively();
+    }
+    // 20261024 ZJH 含 strKey 的审计行
+    QStringList lines(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());
+        QStringList lst;
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) lst << s;
+        }
+        return lst;
+    }
+    QString strDir;
+    std::shared_ptr<MemorySink> pMem;
+};
+
+// 20261024 ZJH 工位1 的触发工位节点触发工位2（工位2 软触发）；对位配置「贴合」的拍照位置用着工位2
+Solution renameRig() {
+    Solution s = twoStations();
+    s.stations[1].trigger = TriggerMode::Software;
+    FlowNode trig;
+    trig.strName = QStringLiteral("触发工位");
+    trig.strType = QString::fromLatin1(kTriggerStationType);
+    trig.params.set(QStringLiteral("target"), QStringLiteral("工位2"));
+    s.stations[0].flow.nodes << trig;
+    QJsonObject pos{{QStringLiteral("station"), QStringLiteral("工位2")}, {QStringLiteral("name"), QStringLiteral("位置1")}};
+    QJsonObject ws{{QStringLiteral("name"), QStringLiteral("贴合")}, {QStringLiteral("positions"), QJsonArray{pos}}};
+    s.align.insert(QStringLiteral("workstations"), QJsonArray{ws});
+    s.clearDirty();
+    return s;
+}
+
+// 20261024 ZJH 对位配置第一个拍照位置的工位名
+QString alignStation(const Solution& s) {
+    return s.align.value(QStringLiteral("workstations")).toArray().first().toObject().value(QStringLiteral("positions")).toArray().first().toObject().value(QStringLiteral("station")).toString();
+}
+
+}   // namespace
+
+TEST_CASE("P2-a5 renameStation: renames the station, the trigger targets pointing at it and the alignment positions; dirty; one audit line old -> new; case-only and same-name") {
+    RenameAuditCapture audit;
+    Solution s = renameRig();
+    QString strErr;
+    REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("  终检 "), &strErr), strErr.toStdString());   // 20261024 ZJH 去首尾空白
+    CHECK(names(s) == QStringList{QStringLiteral("工位1"), QStringLiteral("终检")});
+    CHECK(s.stations[0].flow.node(QStringLiteral("触发工位"))->params.value(QStringLiteral("target")).toString() == QStringLiteral("终检"));
+    CHECK(alignStation(s) == QStringLiteral("终检"));
+    CHECK(s.isDirty());
+    CHECK(s.stationTriggerProblem().isEmpty());   // 20261024 ZJH 触发关系照旧接着
+    const QStringList lst = audit.lines(QStringLiteral("工位改名/工位2"));
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().contains(QStringLiteral("终检")));
+    // 20261024 ZJH 只改大小写：允许（Windows 目录不分大小写，盘上那一层由组合根分两步搬）
+    s.stations << Solution::makeInspectionStation(QStringLiteral("Line1"), {QStringLiteral("C3")});
+    REQUIRE_MESSAGE(s.renameStation(QStringLiteral("Line1"), QStringLiteral("LINE1"), &strErr), strErr.toStdString());
+    CHECK(names(s).last() == QStringLiteral("LINE1"));
+    // 20261024 ZJH 名字没变：什么都不做（不置脏、不记审计）
+    s.clearDirty();
+    REQUIRE(s.renameStation(QStringLiteral("工位1"), QStringLiteral("工位1 "), &strErr));
+    CHECK_FALSE(s.isDirty());
+    CHECK(audit.lines(QStringLiteral("工位改名/工位1")).isEmpty());
+}
+
+TEST_CASE("P2-a5 renameStation: refusals leave the solution byte for byte -- empty, file-name characters, a clash ignoring case, unknown, assembly stations and their parts, slave stations, a name that is already a dangling target") {
+    Solution s = renameRig();
+    QString strErr;
+    const QByteArray before = dump(s);
+    CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("   "), &strErr));
+    CHECK(strErr.contains(QStringLiteral("不能为空")));
+    for (const char* sz : {"a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b"}) {
+        CAPTURE(sz);
+        CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QString::fromUtf8(sz), &strErr));
+        CHECK(strErr.contains(QStringLiteral("不能含")));
+    }
+    CHECK(dump(s) == before);
+    CHECK_FALSE(s.isDirty());
+    s.stations[0].strName = QStringLiteral("Line1");   // 20261024 ZJH 撞名不分大小写
+    s.stations[0].flow.node(QStringLiteral("触发工位"))->params.set(QStringLiteral("target"), QStringLiteral("工位2"));
+    const QByteArray beforeLine = dump(s);
+    CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("line1"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("Line1")));
+    CHECK(dump(s) == beforeLine);
+    s = renameRig();
+    CHECK_FALSE(s.renameStation(QStringLiteral("没有这个"), QStringLiteral("新"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有这个")));
+    SUBCASE("assembly station and its parts: names are locked") {
+        StationDef asmSt = Solution::makeInspectionStation(QStringLiteral("装配1"), {});
+        asmSt.extra.insert(QLatin1String(kAssemblyKey), QJsonObject());
+        StationDef pos = Solution::makeInspectionStation(QStringLiteral("装配1·对象1"), {QStringLiteral("C3")});
+        pos.extra.insert(QLatin1String(quartz::assembly::kPositionOwnerKey), QStringLiteral("装配1"));
+        StationDef rec = Solution::makeInspectionStation(QStringLiteral("装配1·记录"), {});
+        rec.extra.insert(QLatin1String(quartz::assembly::kRecordOwnerKey), QStringLiteral("装配1"));
+        s.stations << asmSt << pos << rec;
+        const QByteArray b = dump(s);
+        CHECK_FALSE(s.renameStation(QStringLiteral("装配1"), QStringLiteral("装配2"), &strErr));
+        CHECK(strErr.contains(QStringLiteral("装配工位")));
+        CHECK_FALSE(s.renameStation(QStringLiteral("装配1·对象1"), QStringLiteral("别的"), &strErr));
+        CHECK(strErr.contains(QStringLiteral("装配1")));
+        CHECK_FALSE(s.renameStation(QStringLiteral("装配1·记录"), QStringLiteral("别的"), &strErr));
+        CHECK(dump(s) == b);
+    }
+    SUBCASE("a station run by a slave machine: refused (master and slave route by station name)") {
+        s.stations[1].strExecutor = QStringLiteral("从机A");
+        const QByteArray b = dump(s);
+        CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("终检"), &strErr));
+        CHECK(strErr.contains(QStringLiteral("从机")));
+        CHECK(dump(s) == b);
+    }
+    SUBCASE("the new name is already a target nobody had (a dangling trigger target / alignment position): renaming would quietly hook it up") {
+        StationDef d3 = Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C3")});
+        FlowNode trig;
+        trig.strName = QStringLiteral("触发工位");
+        trig.strType = QString::fromLatin1(kTriggerStationType);
+        trig.params.set(QStringLiteral("target"), QStringLiteral("后检"));   // 20261024 ZJH 指着一个不在的工位
+        d3.flow.nodes << trig;
+        s.stations << d3;
+        const QByteArray b = dump(s);
+        CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("后检"), &strErr));
+        CHECK(strErr.contains(QStringLiteral("工位3")));
+        CHECK(dump(s) == b);
+        QJsonObject pos{{QStringLiteral("station"), QStringLiteral("侧检")}};   // 20261024 ZJH 对位配置指着一个不在的工位
+        QJsonObject ws{{QStringLiteral("name"), QStringLiteral("对位2")}, {QStringLiteral("positions"), QJsonArray{pos}}};
+        QJsonArray arr = s.align.value(QStringLiteral("workstations")).toArray();
+        arr << ws;
+        s.align.insert(QStringLiteral("workstations"), arr);
+        CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("侧检"), &strErr));
+        CHECK(strErr.contains(QStringLiteral("对位2")));
+    }
+}
+
+TEST_CASE("P2-a5 renameStation: a problem the solution already had (even one naming this station) does not block the rename, and is still there under the new name") {
+    Solution s = renameRig();
+    s.stations[1].trigger = TriggerMode::Continuous;   // 20261024 ZJH 目标不是软触发：原有的触发问题，说的正是工位2
+    REQUIRE(s.stationTriggerProblem().contains(QStringLiteral("工位2")));
+    QString strErr;
+    REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("终检"), &strErr), strErr.toStdString());
+    CHECK(s.stationTriggerProblem().contains(QStringLiteral("终检")));
+}
+
+TEST_CASE("P2-a5 renameStation: every alignment position naming the station is renamed, in every BV station; other positions are left alone") {
+    Solution s = renameRig();
+    QJsonObject p1{{QStringLiteral("station"), QStringLiteral("工位1")}};
+    QJsonObject p2{{QStringLiteral("station"), QStringLiteral("工位2")}};
+    QJsonObject ws1{{QStringLiteral("name"), QStringLiteral("贴合")}, {QStringLiteral("positions"), QJsonArray{p1, p2, p2}}};
+    QJsonObject ws2{{QStringLiteral("name"), QStringLiteral("复检")}, {QStringLiteral("positions"), QJsonArray{p2}}, {QStringLiteral("other"), 7}};
+    s.align.insert(QStringLiteral("workstations"), QJsonArray{ws1, ws2});
+    QString strErr;
+    REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("终检"), &strErr), strErr.toStdString());
+    const QJsonArray arrWs = s.align.value(QStringLiteral("workstations")).toArray();
+    REQUIRE(arrWs.size() == 2);
+    const QJsonArray arr1 = arrWs.at(0).toObject().value(QStringLiteral("positions")).toArray();
+    CHECK(arr1.at(0).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("工位1"));
+    CHECK(arr1.at(1).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
+    CHECK(arr1.at(2).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
+    CHECK(arrWs.at(1).toObject().value(QStringLiteral("positions")).toArray().at(0).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
+    CHECK(arrWs.at(1).toObject().value(QStringLiteral("other")).toInt() == 7);   // 20261024 ZJH 别的键原样
+}
+
+TEST_CASE("P2-a5 stationNameProblem and addStation: file-name characters and a clash ignoring case are refused for new stations too") {
+    CHECK(Solution::stationNameProblem(QStringLiteral("工位 1")).isEmpty());
+    CHECK(Solution::stationNameProblem(QString()).contains(QStringLiteral("不能为空")));
+    CHECK(Solution::stationNameProblem(QStringLiteral("A/B")).contains(QStringLiteral("不能含")));
+    Solution s = twoStations();
+    s.stations << Solution::makeInspectionStation(QStringLiteral("Line1"), {QStringLiteral("C3")});
+    QString strErr;
+    CHECK_FALSE(s.addStation(Solution::makeInspectionStation(QStringLiteral("line1"), {QStringLiteral("C4")}), -1, &strErr));
+    CHECK(strErr.contains(QStringLiteral("Line1")));
+    CHECK_FALSE(s.addStation(Solution::makeInspectionStation(QStringLiteral("A:B"), {QStringLiteral("C4")}), -1, &strErr));
+    CHECK(strErr.contains(QStringLiteral("不能含")));
 }

@@ -51,7 +51,8 @@
 #include "PermGuard.h"    // 20260915 ZJH M8-T1：受控入口只问能力
 #include "NewSolutionDialog.h"   // 20261024 ZJH P2-a2：「新建方案」框
 #include "NewSolution.h"         // 20261024 ZJH P2-a2：writeNewSolution（落盘在本窗口这一侧，评审 A-5）
-#include "AddStationDialog.h"    // 20261024 ZJH P2-a3：「加工位」小框
+#include "AddStationDialog.h"
+#include "RenameStationDialog.h"   // 20261024 ZJH P2-a5「改工位名」小框    // 20261024 ZJH P2-a3：「加工位」小框
 #include "SetupStationList.h"    // 20261024 ZJH P2-a3：调机态左栏工位列表
 #include "RecipeMenus.h"         // 20261024 ZJH P2-a4：顶栏方案 / 配方下拉该列什么
 #include "NewRecipeDialog.h"     // 20261024 ZJH P2-a4：「新建配方」小框
@@ -155,6 +156,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pStationList->hide();
     m_pStationList->addButton()->hide();
     m_pStationList->removeButton()->hide();
+    m_pStationList->renameButton()->hide();   // 20261024 ZJH P2-a5：「改名…」同样等组合根给了钩子才露
     connect(m_pStationList, &SetupStationList::stationClicked, this, [this](const QString& strStation) {   // 20261024 ZJH 点了一行：切到这个工位
         if (!m_solution.station(strStation) || m_pRail->currentStation() == strStation) return;   // 20261024 ZJH 不在 / 已经是它：不做
         m_pRail->selectStation(strStation);                                                       // 20261024 ZJH 左栏（工位的唯一来源）程序化选中
@@ -171,6 +173,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     });
     connect(m_pStationList, &SetupStationList::addClicked, this, &RunWindow::onAddStationClicked);         // 20261024 ZJH 「＋ 加工位」
     connect(m_pStationList, &SetupStationList::removeClicked, this, &RunWindow::onRemoveStationClicked);   // 20261024 ZJH 「删除工位」
+    connect(m_pStationList, &SetupStationList::renameClicked, this, &RunWindow::onRenameStationClicked);   // 20261024 ZJH P2-a5「改名… / 双击」
     // 20260907 ZJH U1-c Task 3：图像区从单个 HalconView 换成多工位网格。QSplitter 里的位置（第二个子部件）
     // 与下面 setSizes/setStretchFactor/setCollapsible 三行的参数全部不变——对分割器而言这一栏只是换了个
     // 部件类型，"中间那一栏是图像区、吃掉全部伸缩空间、不许被拖到 0 宽"这三条布局约定原样成立。
@@ -945,6 +948,7 @@ void RunWindow::setStationEditHooks(StationEditUiHooks hooks) {
     m_stationHooks = std::move(hooks);   // 20261024 ZJH 记下
     m_pStationList->addButton()->setVisible(static_cast<bool>(m_stationHooks.fnAdd));         // 20261024 ZJH 有加的钩子才露「＋ 加工位」
     m_pStationList->removeButton()->setVisible(static_cast<bool>(m_stationHooks.fnRemove));   // 20261024 ZJH 有删的钩子才露「删除工位」
+    m_pStationList->renameButton()->setVisible(static_cast<bool>(m_stationHooks.fnRename));   // 20261024 ZJH P2-a5：有改名的钩子才露「改名…」（双击没钩子时 onRenameStationClicked 不做）
 }
 
 void RunWindow::showNewRecipeDialog() {
@@ -1112,6 +1116,36 @@ void RunWindow::onRemoveStationClicked(const QString& strStation) {
         return;
     }
     if (!strErr.isEmpty()) m_pFooter->showHint(strErr, 10000);   // 20261024 ZJH 删成了但有告警（重装没成、有几份配方没清成）
+}
+
+void RunWindow::onRenameStationClicked(const QString& strStation) {
+    if (!m_stationHooks.fnRename) return;                              // 20261024 ZJH 没接组合根（从机、用例）：不做
+    if (!guardSetupOnly(tr("改工位名"))) return;                       // 20261024 ZJH 调机态才有
+    if (!PermGuard::instance().require(Capability::EditFlow)) return;  // 20261024 ZJH 改工位表 = 改流程
+    if (!m_solution.station(strStation)) return;                       // 20261024 ZJH 已经不在了
+    const QString strName = strStation;                                // 20261024 ZJH 拷名字（改完原来的那份可能没了）
+    {
+        QString strWhy;   // 20261024 ZJH 开框前先拦（受控没接管、产线忙）——不白填；组合根写之前还会再核
+        if (!stationEditAllowed(&strWhy)) {
+            m_pFooter->showHint(strWhy, 6000);
+            return;
+        }
+    }
+    if (m_pFlowEditor && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) return;   // 20261024 ZJH 编辑器的草稿先有个了断（改名要整份重装、重铺）
+    // 20261024 ZJH 落盘交给组合根；框开着时事件循环照转（闲置登出、被切回生产态），交之前再核权限与态（不弹登录：那是第 3 级）
+    const RenameStationDialog::RenameFn fnRename = [this, strName](const QString& strNew, QString* pErr) {
+        if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditFlow)) {
+            if (pErr) *pErr = tr("已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再改");
+            return false;
+        }
+        // 20261024 ZJH 界面设计页开着：先存完关掉——改名会改写盘上的布局文件，开着的话之后关页会拿内存里那份（还是旧名）盖回去。
+        // 评审 13：放到真改名这一刻（取消不留副作用）
+        closeUiDesigner();
+        return m_stationHooks.fnRename(strName, strNew, pErr);
+    };
+    RenameStationDialog dlg(strName, fnRename, this);
+    if (dlg.exec() != QDialog::Accepted) return;   // 20261024 ZJH 取消：什么都没改
+    if (!dlg.warning().isEmpty()) m_pFooter->showHint(dlg.warning(), 10000);   // 20261024 ZJH 改成了但有告警（重装没成、存图覆盖没搬成）
 }
 
 void RunWindow::showRecipeManager() {

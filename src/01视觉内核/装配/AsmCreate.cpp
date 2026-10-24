@@ -284,7 +284,11 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     const QString strAsm = strName.trimmed();   // 20261011 ZJH 工位名去掉首尾空白再用（向导交来的已去过）
     // 20261011 ZJH 名字：不能空、不能撞方案里的任何工位
     if (strAsm.isEmpty()) return fail(pErr, QCoreApplication::translate("AsmCreate", "工位名不能为空"));
-    if (pSol->station(strAsm)) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里已有工位「%1」：换个名字").arg(strAsm));
+    // 20261024 ZJH P2-a5 评审 7：与新增 / 改名同一口径——文件名非法字符、设备保留名拒（Solution::stationNameProblem），撞名不分大小写
+    if (const QString strWhy = vision::Solution::stationNameProblem(strAsm); !strWhy.isEmpty()) return fail(pErr, strWhy);
+    for (const vision::StationDef& o : pSol->stations) {
+        if (o.strName.compare(strAsm, Qt::CaseInsensitive) == 0) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里已有工位「%1」：换个名字").arg(o.strName));
+    }
     // 20261011 ZJH ① 放一个装配工位：软触发、本机、不带相机。定义先放「同一份定义、但没有位置与卡槽」的种子——
     // 位置表与卡槽交给 applyPositionTable：它按改前的表认卡槽跟哪个位置走，改前没有这个位置名、新表里有，卡槽就照挂；
     // 审计里改前的表也就是空表（新建 = 从无到有）

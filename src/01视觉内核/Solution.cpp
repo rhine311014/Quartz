@@ -876,6 +876,29 @@ QString alignUserOf(const QJsonObject& align, const QString& strStation) {
     }
     return QString();   // 20261023 ZJH 没人用
 }
+// 20261024 ZJH P2-a5：对位配置里拍照位置的工位名 strFrom 换成 strTo（只改等于它的，其余原样）
+QJsonObject alignWithStationRenamed(const QJsonObject& align, const QString& strFrom, const QString& strTo) {
+    if (!align.contains(QStringLiteral("workstations"))) return align;   // 20261024 ZJH 没有对位配置：原样
+    QJsonArray arrWs = align.value(QStringLiteral("workstations")).toArray();   // 20261024 ZJH BV 工位表
+    for (int i = 0; i < arrWs.size(); ++i) {                                     // 20261024 ZJH 逐个 BV 工位
+        QJsonObject oWs = arrWs.at(i).toObject();                                // 20261024 ZJH 这个 BV 工位
+        QJsonArray arrPos = oWs.value(QStringLiteral("positions")).toArray();    // 20261024 ZJH 它的拍照位置
+        bool bChanged = false;                                                   // 20261024 ZJH 这个 BV 工位有没有改到
+        for (int j = 0; j < arrPos.size(); ++j) {                                // 20261024 ZJH 逐个拍照位置
+            QJsonObject oPos = arrPos.at(j).toObject();
+            if (oPos.value(QStringLiteral("station")).toString() != strFrom) continue;   // 20261024 ZJH 不是它
+            oPos.insert(QStringLiteral("station"), strTo);   // 20261024 ZJH 换成新名
+            arrPos[j] = oPos;
+            bChanged = true;
+        }
+        if (!bChanged) continue;
+        oWs.insert(QStringLiteral("positions"), arrPos);   // 20261024 ZJH 写回这个 BV 工位
+        arrWs[i] = oWs;
+    }
+    QJsonObject out = align;                                 // 20261024 ZJH 其余键原样
+    out.insert(QStringLiteral("workstations"), arrWs);       // 20261024 ZJH 换上改过的工位表
+    return out;                                              // 20261024 ZJH 交回
+}
 }   // namespace
 
 // 20261023 ZJH P2-a1 工位表换成 vecAfter 会不会带进新问题：触发工位按身份键比新旧（同 replaceFlow），相机绑定比全部问题的差集（原来就有的不挡）。
@@ -897,8 +920,11 @@ bool Solution::addStation(const StationDef& st, int nIndex, QString* pErr) {
     StationDef d = st;                     // 20261023 ZJH 要放进去的那一份
     d.strName = d.strName.trimmed();       // 20261023 ZJH 名字去首尾空白再用
     // 20261023 ZJH 名字：不能空、不能撞方案里的任何工位（含装配工位与它的位置 / 记录工位）
-    if (d.strName.isEmpty()) return refuse(pErr, QCoreApplication::translate("Solution", "工位名不能为空"));
-    if (station(d.strName)) return refuse(pErr, QCoreApplication::translate("Solution", "方案里已有工位「%1」：换个名字").arg(d.strName));
+    // 20261024 ZJH P2-a5（设计 §2 P2a-13）：与改名同一口径——不能含文件名非法字符、撞名不分大小写（Windows 目录不分大小写）
+    if (const QString strWhy = stationNameProblem(d.strName); !strWhy.isEmpty()) return refuse(pErr, strWhy);
+    for (const StationDef& o : stations) {   // 20261024 ZJH 逐个比（不分大小写）
+        if (o.strName.compare(d.strName, Qt::CaseInsensitive) == 0) return refuse(pErr, QCoreApplication::translate("Solution", "方案里已有工位「%1」：换个名字").arg(o.strName));
+    }
     // 20261023 ZJH 装配工位（与它的零件）不从这里建：位置工位、主干、卡槽要装配向导一起生成
     if (isAssemblyStation(d) || !assemblyOwnerOf(d).isEmpty()) {   // 20261023 ZJH 装配工位或它的零件
         return refuse(pErr, QCoreApplication::translate("Solution", "装配工位要在「新建装配工位」向导里建（位置工位、主干要一起生成）"));
@@ -953,6 +979,90 @@ bool Solution::removeStation(const QString& strStation, StationDef* pRemoved, in
     // 20261023 ZJH 开放项随工位删了也留痕（同 replaceFlow：PLC 地址表上那几个位号从此空出来）
     if (!vecLost.isEmpty()) foundation::Audit::record(QStringLiteral("开放 %1").arg(strTarget), exposesAuditText(vecLost), QStringLiteral("（工位删了，随之取消）"));   // i18n: skip
     return true;   // 20261023 ZJH 成功
+}
+
+QString Solution::stationNameProblem(const QString& strTrimmedName) {
+    if (strTrimmedName.isEmpty()) return QCoreApplication::translate("Solution", "工位名不能为空");   // 20261024 ZJH 空
+    static const QString s_strBad = QStringLiteral("/\\:*?\"<>|");   // 20261024 ZJH Windows 文件名非法字符（工位名还要当资产 / 版本库目录名）
+    for (const QChar ch : strTrimmedName) {   // 20261024 ZJH 逐字看（控制字符也不行）
+        if (s_strBad.contains(ch) || ch.unicode() < 0x20) {
+            return QCoreApplication::translate("Solution", "工位名不能含 %1（工位名还要当目录名）").arg(QStringLiteral("/ \\ : * ? \" < > |"));   // i18n: skip（字符表）
+        }
+    }
+    // 20261024 ZJH 评审 7：结尾的点 Windows 会吃掉（「A.」与「A」落进同一个目录）；设备保留名（CON、NUL、COM1……）建不出目录
+    if (strTrimmedName.endsWith(QLatin1Char('.'))) return QCoreApplication::translate("Solution", "工位名不能以「.」结尾（工位名还要当目录名）");
+    static const QStringList s_lstReserved = {QStringLiteral("CON"), QStringLiteral("PRN"), QStringLiteral("AUX"), QStringLiteral("NUL"),
+                                              QStringLiteral("COM1"), QStringLiteral("COM2"), QStringLiteral("COM3"), QStringLiteral("COM4"), QStringLiteral("COM5"),
+                                              QStringLiteral("COM6"), QStringLiteral("COM7"), QStringLiteral("COM8"), QStringLiteral("COM9"),
+                                              QStringLiteral("LPT1"), QStringLiteral("LPT2"), QStringLiteral("LPT3"), QStringLiteral("LPT4"), QStringLiteral("LPT5"),
+                                              QStringLiteral("LPT6"), QStringLiteral("LPT7"), QStringLiteral("LPT8"), QStringLiteral("LPT9")};   // i18n: skip（设备名）
+    const QString strStem = strTrimmedName.section(QLatin1Char('.'), 0, 0);   // 20261024 ZJH 「NUL.txt」也是设备名
+    for (const QString& r : s_lstReserved) {
+        if (strStem.compare(r, Qt::CaseInsensitive) == 0) return QCoreApplication::translate("Solution", "「%1」是 Windows 的设备保留名，不能当工位名").arg(strTrimmedName);
+    }
+    return QString();   // 20261024 ZJH 合法
+}
+
+bool Solution::renameStation(const QString& strOld, const QString& strNew, QString* pErr) {
+    // 20261024 ZJH 名字先抄一份——调用方可能传 sol.stations.at(i).strName，换掉工位表之后那个引用就悬空了（同 removeStation）
+    const QString strFrom = strOld;
+    const QString strTo = strNew.trimmed();   // 20261024 ZJH 新名去首尾空白
+    int nAt = -1;   // 20261024 ZJH 要改的那个在工位表里的下标
+    for (int i = 0; i < stations.size(); ++i) {
+        if (stations.at(i).strName == strFrom) { nAt = i; break; }   // 20261024 ZJH 按名字找（读文件时的口径：区分大小写）
+    }
+    if (nAt < 0) return refuse(pErr, QCoreApplication::translate("Solution", "方案里没有工位「%1」").arg(strFrom));   // 20261024 ZJH 没有
+    if (strTo == strFrom) return true;   // 20261024 ZJH 名字没变：什么都不做（不置脏、不记审计）
+    if (const QString strWhy = stationNameProblem(strTo); !strWhy.isEmpty()) return refuse(pErr, strWhy);   // 20261024 ZJH 名字不合法
+    for (int i = 0; i < stations.size(); ++i) {   // 20261024 ZJH 撞别的工位（不分大小写；只改大小写时撞的是自己，放行）
+        if (i != nAt && stations.at(i).strName.compare(strTo, Qt::CaseInsensitive) == 0) {
+            return refuse(pErr, QCoreApplication::translate("Solution", "方案里已有工位「%1」：换个名字").arg(stations.at(i).strName));
+        }
+    }
+    const StationDef& d = stations.at(nAt);   // 20261024 ZJH 要改名的工位
+    // 20261024 ZJH 装配工位的名字建好就锁着：位置工位、主干、卡槽都按「装配工位名·位置名」推导再按推导名查找（R8）
+    if (isAssemblyStation(d)) {
+        return refuse(pErr, QCoreApplication::translate("Solution", "「%1」是装配工位：名字建好就定了（它的位置工位、主干都按它推导），不能改").arg(strFrom));
+    }
+    if (const QString strOwner = assemblyOwnerOf(d); !strOwner.isEmpty()) {   // 20261024 ZJH 装配工位的位置 / 记录工位
+        return refuse(pErr, QCoreApplication::translate("Solution", "「%1」属于装配工位「%2」：名字由装配工位推导，不能单独改").arg(strFrom, strOwner));
+    }
+    // 20261024 ZJH 用户 10-24 拍板「先拒绝」：主从之间按工位名派活，只改主机这边，从机就收不到这个工位的活了
+    if (d.strExecutor != QStringLiteral("local")) {
+        return refuse(pErr, QCoreApplication::translate("Solution", "「%1」由从机「%2」执行：主从之间按工位名派活，先在主从设置里把它收回本机再改名（跨机改名还没做）")
+                                .arg(strFrom, d.strExecutor));
+    }
+    // 20261024 ZJH 新名正被当目标（那个目标原来不在）：改成它会把别人的触发 / 对位悄悄接到这个工位上
+    for (const StationDef& o : stations) {
+        for (const FlowNode& n : o.flow.nodes) {
+            if (n.strType != QLatin1String(kTriggerStationType) || n.params.value(QStringLiteral("target")).toString().trimmed() != strTo) continue;
+            return refuse(pErr, QCoreApplication::translate("Solution", "工位「%1」的「%2」已经把「%3」当目标（那个工位原来不在）：改成这个名字会把它悄悄接上——先改掉那个目标")
+                                    .arg(o.strName, n.strName, strTo));
+        }
+    }
+    if (const QString strBv = alignUserOf(align, strTo); !strBv.isEmpty()) {
+        return refuse(pErr, QCoreApplication::translate("Solution", "对位工位「%1」的拍照位置已经指着「%2」（那个工位原来不在）：改成这个名字会把它悄悄接上——先在对位配置里改掉")
+                                .arg(strBv, strTo));
+    }
+    // 20261024 ZJH 在副本上换名：工位名、别的工位触发工位节点的目标、对位配置的拍照位置。
+    // 改名是一致的换名，方案原有的问题换了名照样在——不跑按身份键的新旧比对（键里含工位名，旧问题会被误判成这次带进来的）
+    QVector<StationDef> vecAfter = stations;   // 20261024 ZJH 工位表副本
+    vecAfter[nAt].strName = strTo;              // 20261024 ZJH 换名
+    int nTargets = 0;                           // 20261024 ZJH 改了几个触发目标（审计用）
+    for (StationDef& o : vecAfter) {
+        for (FlowNode& n : o.flow.nodes) {
+            if (n.strType != QLatin1String(kTriggerStationType) || n.params.value(QStringLiteral("target")).toString().trimmed() != strFrom) continue;
+            n.params.set(QStringLiteral("target"), strTo);   // 20261024 ZJH 触发目标跟着换
+            ++nTargets;
+        }
+    }
+    const QJsonObject alignAfter = alignWithStationRenamed(align, strFrom, strTo);   // 20261024 ZJH 对位配置跟着换
+    stations = vecAfter;     // 20261024 ZJH 生效
+    align = alignAfter;
+    m_bDirty = true;         // 20261024 ZJH 置脏
+    foundation::Audit::record(QStringLiteral("工位改名/%1").arg(strFrom), strFrom,   // i18n: skip（审计照旧中文）
+                              nTargets > 0 ? QStringLiteral("%1（%2 个触发目标跟着改）").arg(strTo, QString::number(nTargets)) : strTo);   // i18n: skip
+    return true;   // 20261024 ZJH 成功
 }
 
 StationDef Solution::makeInspectionStation(const QString& strName, const QStringList& lstCameras) {

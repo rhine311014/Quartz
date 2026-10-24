@@ -29,14 +29,27 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
         if (pItem) emit stationClicked(pItem->data(Qt::UserRole).toString());   // 20261024 ZJH 报工位名
     });
     connect(m_pList, &QListWidget::currentRowChanged, this, [this] { syncRemoveEnabled(); });   // 20261024 ZJH 选中变了：删除按钮跟着
+    // 20261024 ZJH P2-a5：双击一行 = 改它的名字（同「改名…」）
+    connect(m_pList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* pItem) {
+        if (pItem) emit renameClicked(pItem->data(Qt::UserRole).toString());
+    });
     pLay->addWidget(m_pList, 1);
+    auto* pFoot = new QHBoxLayout();                     // 20261024 ZJH P2-a5：底下一行「改名… / 删除工位」
+    m_pRename = new QPushButton(tr("改名…"), this);      // 20261024 ZJH 改选中那一行的名字
+    m_pRename->setToolTip(tr("改选中工位的名字（同一方案的全部配方、布局、模板目录一起改；也可以双击工位行）"));
+    connect(m_pRename, &QPushButton::clicked, this, [this] {
+        const QString strName = currentStation();   // 20261024 ZJH 选中的那一行
+        if (!strName.isEmpty()) emit renameClicked(strName);   // 20261024 ZJH 有才报
+    });
+    pFoot->addWidget(m_pRename);
     m_pRemove = new QPushButton(tr("删除工位"), this);   // 20261024 ZJH 删选中的那一行
     m_pRemove->setToolTip(tr("删掉选中的工位（装配工位连它的位置工位一起删；同一流程其它配方里它的参数一并清掉）"));
     connect(m_pRemove, &QPushButton::clicked, this, [this] {
         const QString strName = currentStation();   // 20261024 ZJH 选中的那一行
         if (!strName.isEmpty()) emit removeClicked(strName);   // 20261024 ZJH 有才报
     });
-    pLay->addWidget(m_pRemove);
+    pFoot->addWidget(m_pRemove);
+    pLay->addLayout(pFoot);
     setStations({}, QString());   // 20261024 ZJH 起始：空表（标题写 0 个、删除灰着）
 }
 
@@ -62,6 +75,7 @@ QString SetupStationList::currentStation() const {
 
 void SetupStationList::syncRemoveEnabled() {
     m_pRemove->setEnabled(m_pList->currentItem() != nullptr);   // 20261024 ZJH 选中了才能删
+    m_pRename->setEnabled(m_pList->currentItem() != nullptr);   // 20261024 ZJH P2-a5：选中了才能改名
 }
 
 }  // namespace quartz::ui

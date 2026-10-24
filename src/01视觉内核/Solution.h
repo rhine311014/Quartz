@@ -146,6 +146,14 @@ public:
     // 删了带进新问题（别的工位的触发工位指着它……）拒并点名。pRemoved / pIndex 交回被删的工位与原下标（撤销按原位放回，可空）；
     // 成功置脏、记审计「删除工位/<名>」；模板资产与版本库不动
     bool removeStation(const QString& strStation, StationDef* pRemoved, int* pIndex, QString* pErr);
+    // 20261024 ZJH P2-a5（设计 §2 P2a-13）：工位名合不合法（去首尾空白之后传进来）——不能空、不能含 Windows 文件名非法字符（工位名还要当目录名）。
+    // 合法返回空串，否则返回原因。新增（addStation）与改名（renameStation）同一口径
+    static QString stationNameProblem(const QString& strTrimmedName);
+    // 20261024 ZJH P2-a5（设计 §2 P2a-5 / P2a-13）：普通（检测）工位改名——方案层事务（盘上的配方、资产、布局、存图覆盖归组合根）。
+    // 新名去首尾空白、过 stationNameProblem、与别的工位撞名不分大小写（只改大小写允许）；名字没变什么都不做、交回真。
+    // 拒：装配工位与它的位置 / 记录工位（名字锁着）、由从机执行的工位（主从按工位名派活）、新名正被别的工位的触发工位 / 对位配置当目标（那个目标原来不在，改名会把它悄悄接上）。
+    // 一起改：工位名、别的工位触发工位节点的 target、对位配置 positions[].station。失败方案一个字节不动；成功置脏、记审计「工位改名/<旧名>」旧 → 新
+    bool renameStation(const QString& strOld, const QString& strNew, QString* pErr);
     // 20261023 ZJH P2-a1 新检测工位的缺省样子：一个「图像源」节点（ImageSource，参数留空 = 规格缺省「相机采集」）、绑定这些相机、连续触发、本机执行
     static StationDef makeInspectionStation(const QString& strName, const QStringList& lstCameras);
     // 20260929 ZJH M9 C4b：给新相机起个没被占用的名字：前缀 + 1、2、3…（cameras 段与各工位引用都避开）

@@ -50,6 +50,23 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
 bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, const AssemblyAssembler* pAsm, const SiblingRecipes& sib,
                            const StationEditHooks& hooks, QString* pErr);
 
+// 20261024 ZJH P2-a5 工位改名要的盘上位置与两只钩子（设计 §2 P2a-13）
+struct StationRenameDisk {
+    SiblingRecipes sib;           // 配方文件（方案库里的全部：同一流程的改写，别的流程的只用来认受保护的资产目录）；当前那份的参数随存盘写、布局文件照改
+    QString strRecipeDir;         // <recipes>：资产前缀相对它
+    QString strFlowDir;           // <recipes>/flows：别的方案有没有同名工位（有 = 资产目录拷而不搬、存图覆盖留旧键）
+    std::function<bool(QString* pErr)> fnSaveCurrent;   // 存当前方案（流程 + 当前配方）；空 = 不存（用例）
+    // 整机存图配置：把 strOld 的覆盖项复制到 strNew（bKeepOld 假时删掉旧的）并让存储服务用上；空 = 不管
+    std::function<bool(const QString& strOld, const QString& strNew, bool bKeepOld, QString* pErr)> fnStorageOverride;
+};
+
+// 20261024 ZJH P2-a5 工位改名：产线闸 → 装配工位动作进行中拒 → 在副本上试改名（方案的规则，见 Solution::renameStation）→
+// 定盘上计划（同流程其它配方、布局、资产与版本库目录；读不了、目标已在都拒，盘上不动）→ 执行（失败整体退回）→
+// 方案换成改名后的那份（各节点参数里的资产路径一起换）→ 存盘（没存成：盘上整体退回、方案换回原样）→ 存图覆盖（没成进告警）→ 审计 → 重装 → 收尾。
+// 名字没变什么都不做、交回真。返回真 = 已改名（*pErr 非空时是附带的告警）；假 = 没改、方案与盘上原样
+bool renameStationOnLine(vision::Solution* pSol, const QString& strOld, const QString& strNew, const AssemblyAssembler* pAsm,
+                         const StationRenameDisk& disk, const StationEditHooks& hooks, QString* pErr);
+
 // 20261024 ZJH 纯盘上：sib.lstRecipePaths 里挂在同一流程（sib.strFlow）上的配方文件，键「<工位>/<节点>」里工位是这几个的全部删掉，交回改过的文件名；
 // 工位按「最后一个 / 之前」认（节点名不含 /：评审 A-2，工位名含 / 时也不误删别的工位）；读 / 写不成的那几份写进 *pErr（其它照清）。当前那份不碰
 QStringList purgeStationKeys(const QStringList& lstStations, const SiblingRecipes& sib, QString* pErr);

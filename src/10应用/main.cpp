@@ -71,6 +71,7 @@
 #include "FrameBuilder.h"   // 20260914 ZJH 预览：相机给的 RawFrame 要经 buildFrame 变成带 HImage 的帧
 #include "UiDesignerPage.h"   // 20261019 ZJH Q14a：调机态「界面设计」页的上下文（UiDesignContext；取代旧「界面编辑」对话框 LayoutEditor）
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
+#include "StationRename.h"   // 20261024 ZJH P2-a5：工位改名后改全局布局里的工位名（renameStationInLayout）
 #include "DiagBundle.h"   // 20260916 ZJH M8-T5：诊断包
 #include "LogViewerDialog.h"   // 20260916 ZJH M8-T5：日志查看器
 #include "FirstRunGuide.h"   // 20260916 ZJH M8-T5：首次运行引导
@@ -2602,6 +2603,7 @@ int main(int argc, char* argv[]) {
     // 20261018 ZJH Q13f-T3：「本机是不是从机」（bIsSlave）已挪到开机之前算好（受主机控制要在开机之前置上）
     // 20261015 ZJH Q13b-T3：从机的控制块收到准备 / 卸载配方回 0x2205（从机没有方案库，配方由主机下发）
     lineRt.setRecipeCommandsAvailable(!bIsSlave, QCoreApplication::translate("quartz::app::main", "本机是从机：配方由主机下发，不收准备 / 卸载配方"));
+    std::function<void()> fnReloadUiDocAfterRename;   // 20261024 ZJH P2-a5：工位改名之后重读画面（读法在下面画面那一段才有，先占位、那里赋值）
     if (bIsSlave) {
         QZ_LOGI("换型", QStringLiteral("本机是从机，按架构 §8.2 不提供换型入口——配方由主机下发"));
     } else {
@@ -2643,6 +2645,70 @@ int main(int argc, char* argv[]) {
             }
             return quartz::app::removeStationFromLine(&solution, strStation, s_pAsmAsm, sib,
                                                       fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "删了工位「%1」").arg(strStation), QString()), pErr);
+        };
+        // 20261024 ZJH P2-a5 改工位名（设计 P2a-13）：StationEdit::renameStationOnLine——副本上试 → 盘上计划（同流程配方、布局、资产与版本库目录）→ 执行 →
+        // 方案换成改名后的 → 存盘（没存成整体退回）→ 存图覆盖 → 审计 → 重装 → 重铺；重铺后从盘上重读界面布局（布局文件里的工位名改过了）
+        stationHooks.fnRename = [&solution, &recipeMgr, &persist, &fnReloadUiDocAfterRename, fnStationEditHooks, fnSaveSolutionTo,
+                                 &alignWin, &setup, &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale](
+                                    const QString& strStation, const QString& strNewName, QString* pErr) {
+            const QString strTo = strNewName.trimmed();   // 20261024 ZJH 新名（重铺后选到它）
+            // 20261024 ZJH 评审 2：对位窗口攒着的结构改动先写进方案（之后它整段写回 align，里面还是旧名会把改名撤掉）
+            if (quartz::ui::AlignPageModel* pAlignModel = alignWin.model()) pAlignModel->flushStructure();
+            // 20261024 ZJH 评审 4：现扫一遍方案库（现场手工拷进来的同流程配方也要跟着改；同节点改名那条）
+            recipeMgr.rescan(quartz::foundation::Paths::recipes());
+            quartz::app::StationRenameDisk disk;
+            disk.sib.strFlow = quartz::vision::flowNameOf(solution);   // 20261024 ZJH 当前流程
+            disk.sib.strCurrentRecipePath = recipeMgr.currentPath();   // 20261024 ZJH 当前那份（参数随存盘写）
+            // 20261024 ZJH 评审 6：方案库里全部配方都给（同一流程的改写；别的流程的只用来认受保护的资产目录与共享前缀）
+            for (const quartz::vision::RecipeInfo& info : recipeMgr.recipes()) {   // 20261024 ZJH 方案库（按内容认配方）
+                if (!info.strFlow.isEmpty()) disk.sib.lstRecipePaths << info.strPath;   // 20261024 ZJH 老格式单文件方案没有流程：不管
+            }
+            disk.strRecipeDir = quartz::foundation::Paths::recipes();
+            disk.strFlowDir = quartz::vision::flowDirOf(disk.strRecipeDir);
+            disk.fnSaveCurrent = [&recipeMgr, fnSaveSolutionTo](QString* pErrSave) { return fnSaveSolutionTo(recipeMgr.currentPath(), pErrSave); };   // 20261024 ZJH 同「脏则存」的口径
+            // 20261024 ZJH 整机存图配置：覆盖项复制到新名（别的方案也有同名工位时旧的留着）→ 写盘 → 存储服务用上（可信与否原样）
+            disk.fnStorageOverride = [&persist](const QString& strOld, const QString& strNew, bool bKeepOld, QString* pErrSt) {
+                quartz::vision::StorageConfig cfg = persist.config();
+                if (!cfg.stationOverrides.contains(strOld)) return true;   // 20261024 ZJH 没有覆盖项：没东西可搬
+                // 20261024 ZJH 评审 10：新名下已经有覆盖项（别的方案同名工位的）——不盖掉它，说一声
+                if (cfg.stationOverrides.contains(strNew)) {
+                    if (pErrSt) *pErrSt = QCoreApplication::translate("quartz::app::main", "新名「%1」下已经有一份存图覆盖（别的方案同名工位的），保留它、没搬").arg(strNew);
+                    return false;
+                }
+                const quartz::vision::StorageConfig cfgOld = cfg;
+                cfg.stationOverrides.insert(strNew, cfg.stationOverrides.value(strOld));
+                if (!bKeepOld) cfg.stationOverrides.remove(strOld);
+                if (!cfg.save(quartz::vision::StorageConfig::defaultFilePath(), pErrSt)) return false;
+                quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfg.summary());   // i18n: skip（审计照旧中文）
+                persist.applyConfig(cfg, persist.configTrusted());
+                return true;
+            };
+            quartz::app::StationEditHooks h = fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "工位「%1」改名为「%2」").arg(strStation, strTo), strTo);
+            const std::function<void()> fnAfterOld = h.fnAfter;   // 20261024 ZJH 重铺之后再从盘上重读界面布局
+            const QString strFrom = strStation;                   // 20261024 ZJH 原名（收尾时改全局布局用）
+            h.fnAfter = [fnAfterOld, &fnReloadUiDocAfterRename, &recipeMgr, strFrom, strTo, &alignWin, &setup, &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale] {
+                // 20261024 ZJH 评审 2：同 BV 导入之后那一套——别处按旧名攒着的快照作废
+                setup.abandonForNewSolution();   // 20261024 ZJH 节点设置窗口：快照全丢、开着就关
+                tplCtl.reset();                  // 20261024 ZJH 模板制作页：草稿清空、在途回测作废、重列清单（目录搬过了）
+                editor.resetTrialSend(QStringLiteral("工位改名"), QCoreApplication::translate("quartz::app::main", "工位改名"));   // 第一个进审计（i18n: skip）
+                if (batchRunner.busy()) {        // 20261024 ZJH 在途的图集批次作废（统计按工位名攒的）
+                    bBatchStale = true;
+                    batchRunner.cancel();
+                }
+                if (deviceWin.isVisible()) deviceWin.refresh();   // 20261024 ZJH 设备窗口：工位名换了
+                alignWin.refreshForNewSolution();                  // 20261024 ZJH 对位窗口按改名后的 align 重读（攒着的已在改名前写进方案）
+                // 20261024 ZJH 评审 9：当前配方旁没有自己的布局文件时画面读的是全局那份——它里面绑的工位名也换掉
+                const QString strOwnLayout = quartz::ui::LayoutSet::pathForRecipe(recipeMgr.currentPath());
+                if (strOwnLayout.isEmpty() || !QFileInfo::exists(strOwnLayout)) {
+                    QJsonObject oGlobal = QJsonDocument::fromJson(quartz::ui::AppSettings::screenLayoutJson().toUtf8()).object();
+                    if (quartz::app::renameStationInLayout(oGlobal, quartz::app::makeRenameNames(strFrom, strTo, {}))) {
+                        quartz::ui::AppSettings::setScreenLayoutJson(QString::fromUtf8(QJsonDocument(oGlobal).toJson(QJsonDocument::Compact)));
+                    }
+                }
+                if (fnAfterOld) fnAfterOld();
+                if (fnReloadUiDocAfterRename) fnReloadUiDocAfterRename();
+            };
+            return quartz::app::renameStationOnLine(&solution, strStation, strNewName, s_pAsmAsm, disk, h, pErr);
         };
         window.setStationEditHooks(stationHooks);
         // 20261024 ZJH P2-a4「新建配方」框里那句：PLC 怎么按号换到这份配方（控制块地址表 lcbmap：B+0 命令码、B+1 配方号有效、B+2..3 配方号）
@@ -2759,6 +2825,8 @@ int main(int argc, char* argv[]) {
         return doc;   // 20261019 ZJH 交给调用方（运行画面 setUiDoc 时再随方案类型适配）
     };
     window.setUiDoc(loadUiDoc());   // 20261019 ZJH 开机先读一次
+    // 20261024 ZJH P2-a5：工位改名之后从盘上重读画面（布局文件里绑的工位名改过了；设计页在改名前已经存完关掉）
+    fnReloadUiDocAfterRename = [&window, loadUiDoc] { window.reloadUiDoc(loadUiDoc); };
     // 20260925 ZJH P1 复查 R3：换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）。
     // 不接这一条，窗口里存的还是旧配方的快照，换型后点「取消」会把旧配方的值写进新配方的同名节点。
     // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow

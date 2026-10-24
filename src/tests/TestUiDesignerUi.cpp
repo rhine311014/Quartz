@@ -35,6 +35,7 @@
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
 //   stlist    20261024 ZJH P2-a3 调机态左栏工位列表：点行切工位、加检测 / 对位工位、产线闸拒、删工位确认 / 取消 / 被拒、操作员被挡、生产态不摆
+//   strename  20261024 ZJH P2-a5 调机态左栏改工位名：没钩子不露、改成跟到新名、双击开框、撞名红字、产线闸拒、生产态不开
 //   a4        20261024 ZJH P2-a4 顶栏方案 / 配方下拉：按方案过滤配方、调机态「＋ 新建配方…」（全缺省标未设定、底栏说号）、换方案、方案下拉里新建方案
 #include <doctest/doctest.h>
 
@@ -101,6 +102,7 @@
 #include <QMessageBox>          // 20261024 ZJH P2-a2：没切过去的提示框
 #include <functional>           // 20261024 ZJH P2-a2：等模态框的回调
 #include "AddStationDialog.h"   // 20261024 ZJH P2-a3 被测：「加工位」小框（场景 stlist）
+#include "RenameStationDialog.h"   // 20261024 ZJH P2-a5 被测：「改工位名」小框（场景 strename）
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3 被测：调机态左栏工位列表（场景 stlist）
 #include "StationEdit.h"        // 20261024 ZJH P2-a3：组合根那一跳（场景 stlist 接真函数）
 #include "NewRecipeDialog.h"    // 20261024 ZJH P2-a4 被测：「新建配方」小框（场景 a4）
@@ -5326,6 +5328,140 @@ int scenarioStationList(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261024 ZJH P2-a5 场景 strename（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §2 P2a-13）：调机态左栏「改名…」/ 双击——
+// 没接钩子不露；改成了进方案、列表与编辑器跟到新名；撞名红字、框不关；产线闸拒红字；名字没变「改名」灰着
+int scenarioStationRename(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261024 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    SetupStationList* pList = pWin->setupStationList();
+    expect(pList && pList->isVisible(), "setup mode: the station list is on screen");
+    if (!pList) return g_nFails;
+    QListWidget* pRows = pList->listWidget();
+    expect(pList->renameButton()->isHidden(), "no hooks: no rename button");
+    auto pbGateOk = std::make_shared<bool>(true);   // 20261024 ZJH 产线闸放不放行
+    qv::Solution* pSol = &pRig->sol;
+    RunWindow::StationEditUiHooks stHooks;
+    stHooks.fnRename = [pWin, pSol, pbGateOk, strRoot](const QString& strStation, const QString& strNew, QString* pErr) {
+        quartz::app::StationEditHooks h;
+        h.fnLineGate = [pbGateOk](QString* pWhy) {
+            if (!*pbGateOk && pWhy) *pWhy = QStringLiteral("产线由 PLC 控制");
+            return *pbGateOk;
+        };
+        h.fnReassemble = [](QString*) { return true; };
+        const QString strTo = strNew.trimmed();
+        h.fnAfter = [pWin, strTo] { pWin->reloadStations(QStringLiteral("改了名"), strTo); };
+        quartz::app::StationRenameDisk disk;   // 20261024 ZJH 盘上只有临时根（没有配方、布局、资产）
+        disk.strRecipeDir = strRoot;
+        disk.strFlowDir = strRoot + QStringLiteral("/flows");
+        return quartz::app::renameStationOnLine(pSol, strStation, strNew, nullptr, disk, h, pErr);
+    };
+    pWin->setStationEditHooks(RunWindow::StationEditUiHooks{});   // 20261024 ZJH 给了空钩子也不露
+    pump(50);
+    expect(pList->renameButton()->isHidden(), "empty hooks: still no rename button");
+    pWin->setStationEditHooks(stHooks);
+    pump(50);
+    expect(pList->renameButton()->isVisible(), "hooks wired: rename shown");
+    auto clickRow = [pRows](const QString& strName) {   // 20261024 ZJH 模拟用户点一行（选中 + itemClicked）
+        for (int i = 0; i < pRows->count(); ++i) {
+            QListWidgetItem* pItem = pRows->item(i);
+            if (pItem->data(Qt::UserRole).toString() != strName) continue;
+            pRows->setCurrentItem(pItem);
+            emit pRows->itemClicked(pItem);
+            return pItem;
+        }
+        return static_cast<QListWidgetItem*>(nullptr);
+    };
+    // 20261024 ZJH ① 「改名…」：框里填好当前名、名字没变「改名」灰着；改成 S2B → 进方案、列表与编辑器跟到 S2B
+    expect(clickRow(QStringLiteral("S2")) != nullptr, "row S2 found");
+    pump(100);
+    auto pbGreyWhenSame = std::make_shared<bool>(false);   // 20261024 ZJH 名字没变时灰着
+    auto pstrPrefilled = std::make_shared<QString>();      // 20261024 ZJH 框里填好的名字
+    onModalLater([pbGreyWhenSame, pstrPrefilled](QWidget* pModal) {
+        auto* pDlg = qobject_cast<RenameStationDialog*>(pModal);
+        if (!pDlg) return false;
+        *pstrPrefilled = pDlg->nameEdit()->text();
+        *pbGreyWhenSame = !pDlg->renameButton()->isEnabled();
+        pDlg->nameEdit()->setText(QStringLiteral(" S2B "));
+        pDlg->renameButton()->click();
+        return true;
+    }, "rename: the dialog showed up");
+    pList->renameButton()->click();
+    pump(400);
+    expect(*pstrPrefilled == QStringLiteral("S2") && *pbGreyWhenSame, "prefilled with the current name; rename is grey while unchanged", *pstrPrefilled);
+    expect(pSol->station(QStringLiteral("S2B")) != nullptr && pSol->station(QStringLiteral("S2")) == nullptr, "S2 is now S2B in the solution");
+    expect(pList->currentStation() == QStringLiteral("S2B"), "the list selects S2B", pList->currentStation());
+    expect(pWin->currentStation() == QStringLiteral("S2B"), "the editor follows to S2B", pWin->currentStation());
+    // 20261024 ZJH ② 双击 S1：改成 s2b（不分大小写撞名）→ 红字、框不关；取消 → S1 还在
+    auto itemOf = [pRows](const QString& strName) -> QListWidgetItem* {   // 20261024 ZJH 按名字现找（点行切工位会重灌列表，先前的行指针失效）
+        for (int i = 0; i < pRows->count(); ++i) {
+            if (pRows->item(i)->data(Qt::UserRole).toString() == strName) return pRows->item(i);
+        }
+        return nullptr;
+    };
+    expect(clickRow(QStringLiteral("S1")) != nullptr, "row S1 found");
+    pump(100);
+    QListWidgetItem* pS1 = itemOf(QStringLiteral("S1"));
+    auto pstrClash = std::make_shared<QString>();
+    onModalLater([pstrClash](QWidget* pModal) {
+        auto* pDlg = qobject_cast<RenameStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("s2b"));
+        pDlg->renameButton()->click();
+        *pstrClash = pDlg->isVisible() ? pDlg->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlg->cancelButton()->click();
+        return true;
+    }, "double-click: the dialog showed up");
+    if (pS1) emit pRows->itemDoubleClicked(pS1);
+    pump(300);
+    expect(pstrClash->contains(QStringLiteral("S2B")), "a clash ignoring case: red text naming the other station, dialog stays", *pstrClash);
+    expect(pSol->station(QStringLiteral("S1")) != nullptr, "cancelled: S1 kept");
+    // 20261024 ZJH ③ 产线闸拒：红字、方案不变
+    *pbGateOk = false;
+    auto pstrGate = std::make_shared<QString>();
+    onModalLater([pstrGate](QWidget* pModal) {
+        auto* pDlg = qobject_cast<RenameStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("首检"));
+        pDlg->renameButton()->click();
+        *pstrGate = pDlg->isVisible() ? pDlg->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlg->cancelButton()->click();
+        return true;
+    }, "gate refusal: the dialog showed up");
+    pList->renameButton()->click();
+    pump(300);
+    expect(pstrGate->contains(QStringLiteral("PLC")) && pSol->station(QStringLiteral("首检")) == nullptr, "PLC in control: red text, not renamed", *pstrGate);
+    *pbGateOk = true;
+    // 20261024 ZJH ③b 框开着时登出：「改名」写红字、不改
+    auto pstrLost = std::make_shared<QString>();
+    onModalLater([pstrLost](QWidget* pModal) {
+        auto* pDlg = qobject_cast<RenameStationDialog*>(pModal);
+        if (!pDlg) return false;
+        PermGuard::instance().logout();   // 20261024 ZJH 框开着时闲置登出
+        pDlg->nameEdit()->setText(QStringLiteral("首检"));
+        pDlg->renameButton()->click();
+        *pstrLost = pDlg->isVisible() ? pDlg->errorLabel()->text() : QStringLiteral("<closed>");
+        pDlg->cancelButton()->click();
+        return true;
+    }, "logout while open: the dialog showed up");
+    pList->renameButton()->click();
+    pump(300);
+    expect(pstrLost->contains(QStringLiteral("权限")) && pSol->station(QStringLiteral("首检")) == nullptr, "logged out while open: red text, not renamed", *pstrLost);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 登出把调机态切回了生产态：重新进
+    pump(300);
+    // 20261024 ZJH ④ 生产态：不开框
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    if (QListWidgetItem* pAny = itemOf(QStringLiteral("S1"))) emit pRows->itemDoubleClicked(pAny);
+    pump(150);
+    expect(QApplication::activeModalWidget() == nullptr, "run mode: no rename dialog");
+    return g_nFails;
+}
+
 // 20261024 ZJH P2-a4 场景 a4（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a4）：两条线的方案库——
 // 方案下拉列两条线 + 「＋ 新建方案…」、配方下拉只列开着的线的配方；调机态才有「＋ 新建配方…」；全部用缺省新建 → 换过去、各工具标未设定、底栏说号；
 // 方案下拉选另一条线 → 确认后换到它的第一份；方案下拉的「＋ 新建方案…」开新建方案框
@@ -5522,6 +5658,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
+    else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
     else if (strScenario == QStringLiteral("a4")) nRc = scenarioRecipeMenus(strRoot);        // 20261024 ZJH P2-a4 顶栏方案 / 配方下拉
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
@@ -5633,6 +5770,13 @@ TEST_CASE("P2-a2 newsol ui: the dialog's defaults dodge existing names and free 
 TEST_CASE("P2-a3 stlist ui: setup mode lists top-level stations, a click switches, 加工位 adds inspection and alignment stations through the composition-root hop, the line gate refuses in the dialog, removal confirms, cancels and reports refusals, operators are stopped, run mode hides it") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("stlist"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-a5 strename ui: the rename button only with a hook; renaming follows the list and the editor to the new name; double-click opens it; a clash or the line gate shows red text and keeps the dialog; run mode opens nothing") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("strename"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }
