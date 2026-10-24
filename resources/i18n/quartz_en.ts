@@ -10964,6 +10964,18 @@
     <context>
         <name>LineControlService</name>
         <message>
+            <source>产线控制块没启用（%1）：PLC 要按号换型得先启用它（用数字 I/O 控制线的照它的「准备配方」线）；都不用时在顶栏配方下拉里换</source>
+            <translation>The line control block is not enabled (%1): enable it for the PLC to switch recipes by number (with the digital I/O control lines, use their "Prepare recipe" line); otherwise switch in the recipe menu in the top bar</translation>
+        </message>
+        <message>
+            <source>产线控制块配置了但没起来（%1）：现在 PLC 按号换不了型</source>
+            <translation>The line control block is configured but not running (%1): the PLC cannot switch recipes by number now</translation>
+        </message>
+        <message>
+            <source>产线停着时，PLC 往控制块配方号（字地址 %1–%2）写这份的号、配方号有效（%3）写 1、命令码（%4）写 2「准备配方」，就换到它</source>
+            <translation>With the line stopped, the PLC switches to it by writing its number to the control block's recipe ID (words %1–%2), 1 to recipe-ID-in-use (%3) and 2 "Prepare recipe" to the command code (%4)</translation>
+        </message>
+        <message>
             <source>产线控制配置：enabled 要是 true / false</source>
             <translation>Line control config: enabled must be true / false</translation>
         </message>
@@ -28370,6 +28382,65 @@ This is not a fault and usually needs no action</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::NewRecipeDialog</name>
+        <message>
+            <source>新建配方</source>
+            <translation>New recipe</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>一个产品尺寸一份配方；名字就是配方文件名</source>
+            <translation>One recipe per product size; the name is the recipe file name</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>配方号</source>
+            <translation>Recipe number</translation>
+        </message>
+        <message>
+            <source>建好时自动分、写死在文件里（以后增删改名都不变）</source>
+            <translation>Assigned automatically on creation and pinned in the file (it does not change when recipes are added, removed or renamed)</translation>
+        </message>
+        <message>
+            <source>PLC 换型</source>
+            <translation>PLC switching</translation>
+        </message>
+        <message>
+            <source>照抄当前配方「%1」的参数、模板、测量框，再改不同的</source>
+            <translation>Copy the parameters, templates and measuring boxes of the current recipe "%1", then change what differs</translation>
+        </message>
+        <message>
+            <source>全部用缺省（各工具标「本配方尚未设定」；当前配方没存的改动先存回它）</source>
+            <translation>Use defaults everywhere (each tool is marked "not yet set in this recipe"; unsaved changes in the current recipe are saved back to it first)</translation>
+        </message>
+        <message>
+            <source>起点</source>
+            <translation>Start from</translation>
+        </message>
+        <message>
+            <source>不用动：%1 个工位、工具流程、相机、标定、PLC 地址——它们属于方案，所有配方共用。</source>
+            <translation>Unchanged: %1 stations, the tool flow, cameras, calibration and PLC addresses belong to the solution and are shared by all recipes.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>建好并换过去</source>
+            <translation>Create and switch</translation>
+        </message>
+        <message>
+            <source>建不了这份配方</source>
+            <translation>This recipe cannot be created</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::NewSolutionDialog</name>
         <message>
             <source>新建方案</source>
@@ -30959,6 +31030,32 @@ Reason: </translation>
             <translation>Delete</translation>
         </message>
         <message>
+            <source>新建配方</source>
+            <translation>New recipe</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「增删配方」权限了（框开着时登出了？）：关掉这个框、重新进调机态再建</source>
+            <translation>No longer in setup mode, or the "Manage recipes" permission is gone (logged out while the dialog was open?): close this dialog, re-enter setup mode and create it again</translation>
+        </message>
+        <message>
+            <source>配方已经建好（%1），但没换过去：%2
+在顶栏的配方下拉里选它就能换过去。</source>
+            <translation>The recipe was created (%1) but could not be switched to: %2
+Pick it in the recipe menu in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>已新建配方「%1」并换过去：%2 号</source>
+            <translation>New recipe "%1" created and opened: number %2</translation>
+        </message>
+        <message>
+            <source>。各工具用规格缺省，标「本配方尚未设定」，到各工具里设</source>
+            <translation>. Every tool uses its spec defaults and is marked "not yet set in this recipe"; set them in each tool</translation>
+        </message>
+        <message>
+            <source>。%1</source>
+            <translation>. %1</translation>
+        </message>
+        <message>
             <source>对位 · %1 个位置 · %2</source>
             <translation>Alignment · %1 positions · %2</translation>
         </message>
@@ -31609,6 +31706,10 @@ Halt now?</translation>
 在顶栏的配方下拉里选它就能切过去。</source>
             <translation>The solution was created (%1) but could not be switched to: %2
 Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>（老格式方案）</source>
+            <translation>(old-format solutions)</translation>
         </message>
         <message>
             <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
@@ -35756,8 +35857,16 @@ Recipe result "%2"</translation>
             <translation>About Quartz: version, build, Qt / HALCON, license</translation>
         </message>
         <message>
-            <source>换型：选一份方案切过去</source>
-            <translation>Changeover: pick a recipe to switch to</translation>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目一份，调好就不动；另起一个项目才新建</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC: one per project, left alone once set up; create a new one only for a new project</translation>
+        </message>
+        <message>
+            <source>（没打开方案）</source>
+            <translation>(no solution open)</translation>
+        </message>
+        <message>
+            <source>换型：选一份配方切过去（配方 = 一个尺寸一份参数、模板、测量框）</source>
+            <translation>Change over: pick a recipe to switch to (recipe = one size's parameters, templates and measuring boxes)</translation>
         </message>
         <message>
             <source>（不在方案库）</source>
@@ -35966,10 +36075,18 @@ Click → back to Live</translation>
             <translation>Camera —</translation>
         </message>
         <message>
-            <source>换型：选一份方案切过去
+            <source>＋ 新建配方…</source>
+            <translation>+ New recipe…</translation>
+        </message>
+        <message>
+            <source>换型：选一份配方切过去
 %1</source>
-            <translation>Changeover: pick a recipe to switch to
+            <translation>Change over: pick a recipe to switch to
 %1</translation>
+        </message>
+        <message>
+            <source>＋ 新建方案…</source>
+            <translation>+ New solution…</translation>
         </message>
     </context>
     <context>

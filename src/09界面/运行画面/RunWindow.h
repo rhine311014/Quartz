@@ -139,6 +139,8 @@ public:
         std::function<bool(const QString& strStation, QString* pErr)> fnRemove;   // 20261024 ZJH 删一个工位（装配工位连它的位置工位）
     };
     void setStationEditHooks(StationEditUiHooks hooks);
+    // 20261024 ZJH P2-a4：「新建配方」框里那句「PLC 怎么按号换到它」（组合根按机器配置现算：控制块启没启用、基址）；没给 = 不说
+    void setPlcRecipeHowFn(std::function<QString()> fn) { m_fnPlcRecipeHow = std::move(fn); }
     SetupStationList* setupStationList() const { return m_pStationList; }   // 20261024 ZJH 用例：调机态左栏工位列表
     // 20261024 ZJH P2-a2：开「新建方案」框（第 2 级）——过权限闸（管理配方）与产线闸（同换型），建成后重扫方案库、切到新方案的第一个配方。
     // 顶栏「新建方案…」与组合根「开机没有方案」两处调；没接方案库时什么都不做。交回是否建成并切过去
@@ -486,6 +488,10 @@ private:
     // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
     // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
     void showRecipeManager();   // 打开「配方管理」模态对话框：另存为新配方 / 重命名 / 删除
+    // 20261024 ZJH P2-a4：配方下拉与方案下拉共用的那一份换型（权限闸 → 产线闸 → 草稿了断 → 确认窗 → switchTo）
+    void requestRecipeSwitch(const vision::RecipeInfo& targetIn);
+    // 20261024 ZJH P2-a4「＋ 新建配方…」：闸 → 「新建配方」框（照抄当前 / 全部用缺省）→ 建好换过去、底栏说号与 PLC 怎么换
+    void showNewRecipeDialog();
     // 20261024 ZJH P2-a3 调机态左栏工位列表：按方案重灌（顶层本机工位 + 一句说明，选中当前工位；位置工位选它的装配工位）
     void refreshSetupStationList();
     bool stationEditAllowed(QString* pWhy) const;          // 20261024 ZJH 评审 A-4：现在能不能增删工位（受控没接管、产线忙拒；单次 / 停机放行）
@@ -748,6 +754,9 @@ private:
     bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
     SetupStationList*              m_pStationList = nullptr;     // 20261024 ZJH P2-a3：调机态左栏工位列表（只在调机态摆）
     StationEditUiHooks             m_stationHooks;               // 20261024 ZJH P2-a3：加 / 删工位交给组合根
+    QVector<vision::RecipeInfo>    m_vecShownRecipes;            // 20261024 ZJH P2-a4：配方下拉此刻列的那几份（下标对它）
+    QStringList                    m_lstSolutionKeys;            // 20261024 ZJH P2-a4：方案下拉此刻列的方案组（流程名；老格式 = 空串）
+    std::function<QString()>       m_fnPlcRecipeHow;             // 20261024 ZJH P2-a4：PLC 怎么按号换型（组合根给）
     bool                           m_bNewSolutionOpen = false;   // 20261024 ZJH P2-a2 评审次要：「新建方案」框开着（开机那一拍与顶栏点击撞上时不叠第二层）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;

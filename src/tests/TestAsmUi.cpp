@@ -6291,6 +6291,8 @@ int scenarioRecipes() {
     pMgr->setStartupStore(pDir->path() + QStringLiteral("/config/recipes.json"));
     AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261015 ZJH 配方管理只在调机态（设置已指到临时目录）
     pump(100);
+    // 20261024 ZJH P2-a4：开着老格式单文件方案时调机态也不给「＋ 新建配方…」（那等于把它拆成流程 + 配方）——下拉照旧三项
+    expect(pCombo->count() == 3, "old-format solution open: no new-recipe entry in setup mode", QString::number(pCombo->count()));
     bool bSawStar = false;     // 20261015 ZJH 设缺省之后列表里那一项带 ★
     bool bSawCancel = false;   // 20261015 ZJH 按钮变「取消缺省」
     bool bSawDialog = false;   // 20261015 ZJH 对话框弹出来了

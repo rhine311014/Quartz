@@ -72,7 +72,13 @@ public:
     // 20260914 ZJH M1-T2（D4）：换型下拉的内容。**只收一串显示文字与一个下标**，不收 vision::RecipeInfo——
     // 顶栏的职责是"把这些字摆出来、报告用户点了第几个"，把方案库的数据结构拖进来会让它跟着内核一起变动。
     // 编号与路径的对应由 RunWindow 那一侧按同一个下标查表，两边共用的只有"顺序"这一个约定
+    // 20261024 ZJH P2-a4：配方下拉现在只列当前方案（流程）的配方——没打开方案时列全部；调机态且开着方案时末尾多一项「＋ 新建配方…」（setNewRecipeAvailable）
     void setRecipes(const QStringList& lstLabels, int nCurrentIndex);
+    // 20261024 ZJH P2-a4「方案 ▾」：方案库里的方案（流程；老格式单文件方案归成一项）+ 末尾「＋ 新建方案…」；nCurrentIndex = 开着的那个（-1 = 没打开方案）。
+    // 方案库空 = 不摆（那时 a2 的「新建方案…」按钮占这个位置）；也是「方案库空不空」的唯一来源（配方管理、新建方案按钮都看它）
+    void setSolutions(const QStringList& lstLabels, int nCurrentIndex);
+    void setNewRecipeAvailable(bool bAvailable);   // 20261024 ZJH P2-a4：开着方案才能新建配方（临时空方案没有流程可挂）；露面还要调机态
+    QComboBox* solutionCombo() const { return m_pSolutionCombo; }   // 20261024 ZJH 用例：方案下拉
     void setRecipeSwitchEnabled(bool bEnabled);   // 换型进行中禁掉，防连点撞进上一次的停机/装配中间
     // 20261024 ZJH P2-a2：「新建方案…」入口有没有（RunWindow 接上方案库才有）。露面 = 有入口 **且** 方案库是空的——
     // 这台机器上还没有方案时它占下拉与「配方…」的位置（两态都露：没有方案时生产态也无事可做）；有了方案库它让开（a4 收进顶栏「方案」菜单）
@@ -126,7 +132,9 @@ signals:
     // 20260922 ZJH 用户点了「配方…」：打开配方管理（新建 / 另存为 / 重命名 / 删除）。
     // 顶栏只负责报「点了」，具体干什么是 RunWindow 的事——它才认识 RecipeManager 与权限闸
     void recipeManageClicked();
-    void newSolutionClicked();   // 20261024 ZJH P2-a2：点了「新建方案…」（RunWindow 过权限闸后开「新建方案」框）
+    void newSolutionClicked();   // 20261024 ZJH P2-a2：点了「新建方案…」（RunWindow 过权限闸后开「新建方案」框）；P2-a4 方案下拉的「＋ 新建方案…」也发它
+    void solutionIndexSelected(int nIndex);   // 20261024 ZJH P2-a4：用户在方案下拉里亲手选了第 nIndex 个方案（RunWindow 换到它的第一份配方）
+    void newRecipeClicked();                  // 20261024 ZJH P2-a4：用户选了配方下拉末尾的「＋ 新建配方…」
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -169,6 +177,14 @@ private:
     // 于是那颗按钮从头到尾没露过面——复审查出来的真缺陷，整个配方管理功能因此压根点不开
     bool            m_bHasRecipes = false;
     QPushButton*    m_pBtnNewSolution = nullptr;          // 20261024 ZJH P2-a2：「新建方案…」（方案库空时露面）
+    QComboBox*      m_pSolutionCombo = nullptr;           // 20261024 ZJH P2-a4：「方案 ▾」
+    QStringList     m_lstSolutionLabels;                  // 20261024 ZJH P2-a4：方案下拉的方案（不含末尾「＋ 新建方案…」）
+    int             m_nSolutionCur = -1;                  // 20261024 ZJH P2-a4：开着的方案（-1 = 没打开）
+    QStringList     m_lstRecipeLabels;                    // 20261024 ZJH P2-a4：配方下拉的配方（不含末尾「＋ 新建配方…」）
+    int             m_nRecipeCur = -1;                    // 20261024 ZJH P2-a4：开着的配方（-1 = 不在列表里）
+    bool            m_bNewRecipeAvailable = false;        // 20261024 ZJH P2-a4：开着方案（能新建配方）
+    void refillSolutionCombo();                           // 20261024 ZJH P2-a4：按记下的表重灌方案下拉（不发信号）
+    void refillRecipeCombo();                             // 20261024 ZJH P2-a4：按记下的表重灌配方下拉（调机态且开着方案时末尾加「＋ 新建配方…」；不发信号）
     bool            m_bNewSolutionAvailable = false;      // 20261024 ZJH P2-a2：有没有「新建方案」入口（RunWindow 接上方案库才有）
     bool            m_bEditEntriesVisible = false;   // 上一次 setEditEntriesVisible 的值，两处共用  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式

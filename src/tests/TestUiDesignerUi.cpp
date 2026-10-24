@@ -35,6 +35,7 @@
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
 //   stlist    20261024 ZJH P2-a3 调机态左栏工位列表：点行切工位、加检测 / 对位工位、产线闸拒、删工位确认 / 取消 / 被拒、操作员被挡、生产态不摆
+//   a4        20261024 ZJH P2-a4 顶栏方案 / 配方下拉：按方案过滤配方、调机态「＋ 新建配方…」（全缺省标未设定、底栏说号）、换方案、方案下拉里新建方案
 #include <doctest/doctest.h>
 
 #include "AppMode.h"            // 生产态 / 调机态
@@ -102,6 +103,7 @@
 #include "AddStationDialog.h"   // 20261024 ZJH P2-a3 被测：「加工位」小框（场景 stlist）
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3 被测：调机态左栏工位列表（场景 stlist）
 #include "StationEdit.h"        // 20261024 ZJH P2-a3：组合根那一跳（场景 stlist 接真函数）
+#include "NewRecipeDialog.h"    // 20261024 ZJH P2-a4 被测：「新建配方」小框（场景 a4）
 #include <QListWidget>          // 20261024 ZJH P2-a3：工位列表的行
 #include <QTabWidget>           // 20261022 ZJH 界面 P1-b：页签文字
 
@@ -5062,11 +5064,14 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pBarT->newSolutionButton()->isHidden(), "top bar alone: no entry until it is made available");
     pBarT->setNewSolutionAvailable(true);
     expect(!pBarT->newSolutionButton()->isHidden(), "available + empty library: shown");
-    pBarT->setRecipes({QStringLiteral("1 · 甲")}, 0);
+    pBarT->setSolutions({QStringLiteral("线A")}, 0);   // 20261024 ZJH P2-a4：方案库不空由方案表定
     expect(pBarT->newSolutionButton()->isHidden(), "a non-empty library hides it");
-    pBarT->setRecipes({}, -1);
+    pBarT->setSolutions({}, -1);
     pBarT->setNewSolutionAvailable(false);
     expect(pBarT->newSolutionButton()->isHidden(), "not available (a solution is open): hidden even with an empty library");
+    pBarT->setRecipeSwitchEnabled(false);   // 20261024 ZJH P2-a4 变异 B11：换型进行中两个下拉一起禁
+    expect(!pBarT->solutionCombo()->isEnabled() && !pBarT->recipeCombo()->isEnabled(), "switching: both menus are disabled");
+    pBarT->setRecipeSwitchEnabled(true);
     // 20261024 ZJH 运行窗口：开着库外的方案（--solution 指库外文件）、方案库空——不露（那时生产态不该有建方案入口）
     auto* pSol3 = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("库外方案")));   // 20261024 ZJH 不是临时空方案
     auto* pMgr3 = new qv::RecipeManager(*pSol3, QString());
@@ -5321,6 +5326,160 @@ int scenarioStationList(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261024 ZJH P2-a4 场景 a4（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a4）：两条线的方案库——
+// 方案下拉列两条线 + 「＋ 新建方案…」、配方下拉只列开着的线的配方；调机态才有「＋ 新建配方…」；全部用缺省新建 → 换过去、各工具标未设定、底栏说号；
+// 方案下拉选另一条线 → 确认后换到它的第一份；方案下拉的「＋ 新建方案…」开新建方案框
+int scenarioRecipeMenus(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/recipesM");   // 20261024 ZJH 方案库
+    QDir().mkpath(strDir);
+    QString strA1;   // 20261024 ZJH 线A 的第一份配方
+    for (const QString& strLine : {QStringLiteral("线A"), QStringLiteral("线B")}) {   // 20261024 ZJH 两条线，各一个检测工位
+        NewSolutionSpec spec;
+        spec.strSolution = strLine;
+        spec.strRecipe = strLine.right(1) + QStringLiteral("1");   // 20261024 ZJH 「A1」「B1」
+        NewStationRow row;
+        row.strName = QStringLiteral("工位1");
+        row.lstCameras = {QStringLiteral("C1")};
+        spec.vecRows << row;
+        qv::Solution built;
+        QString strErr, strPath;
+        expect(buildNewSolution(spec, QJsonObject(), &built, &strErr) && writeNewSolution(built, strDir, spec.strRecipe, &strPath, &strErr), "seed solution written", strErr);
+        if (strLine == QStringLiteral("线A")) strA1 = strPath;
+    }
+    auto* pReg = new qv::ToolRegistry();   // 20261024 ZJH 真插件 + 内置流程工具（不释放）
+    {
+        qv::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+        QString strErr;
+        qv::registerBuiltinFlowTools(*pReg, &strErr);
+    }
+    auto* pSol = new qv::Solution();   // 20261024 ZJH 开着 A1
+    QString strErr;
+    expect(qv::loadSolutionFile(strA1, qv::flowDirOf(strDir), *pReg, pSol, &strErr), "A1 loads", strErr);
+    auto* pMgr = new qv::RecipeManager(*pSol, strA1);
+    pMgr->setLoader([pReg, strDir](const QString& strPath, qv::Solution* pOut, QString* pErr) {
+        return qv::loadSolutionFile(strPath, qv::flowDirOf(strDir), *pReg, pOut, pErr);
+    });
+    pMgr->setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261024 ZJH 不真装配
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1600, 900);
+    pWin->show();
+    pump(150);
+    pWin->setPlcRecipeHowFn([] { return QStringLiteral("PLC 往 D101 写号"); });   // 20261024 ZJH 组合根给的那句
+    pWin->setRecipeManager(pMgr, strDir);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(100);
+    auto* pBar = pWin->findChild<TopBar*>();
+    if (!pBar) { expect(false, "top bar exists"); return g_nFails; }
+    QComboBox* pSolCombo = pBar->solutionCombo();
+    QComboBox* pRcpCombo = pBar->recipeCombo();
+    expect(pSolCombo->isVisible() && pSolCombo->count() == 3 && pSolCombo->currentText() == QStringLiteral("线A") && pSolCombo->itemText(2).contains(QStringLiteral("新建方案")),
+           "solution menu: two lines + new solution, the open one selected", QString::number(pSolCombo->count()));
+    expect(pRcpCombo->count() == 1 && pRcpCombo->currentText().contains(QStringLiteral("A1")), "recipe menu: only line A's recipe (run mode: no new-recipe entry)", pRcpCombo->currentText());
+    expect(pBar->newSolutionButton()->isHidden(), "library not empty: the a2 button steps aside");
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261024 ZJH 调机态
+    pump(300);
+    expect(pRcpCombo->count() == 2 && pRcpCombo->itemText(1).contains(QStringLiteral("新建配方")), "setup mode: new-recipe entry at the end", QString::number(pRcpCombo->count()));
+    // 20261024 ZJH 评审：装一个数次数的存盘器，核两种起点的「没存的改动」去哪
+    auto pnSaves = std::make_shared<int>(0);   // 20261024 ZJH 换型前存回当前那份的次数
+    pMgr->setSaver([pnSaves](QString*) { ++*pnSaves; return true; });
+    // 20261024 ZJH ① 新建配方（全部用缺省）：框里有 PLC 那句；建好换过去、各工具标未设定、底栏说号；有没存的改动 → 先存回 A1
+    pSol->markDirty();
+    auto pstrPlc = std::make_shared<QString>();
+    onModalLater([pstrPlc](QWidget* pModal) {
+        auto* pDlg = qobject_cast<NewRecipeDialog*>(pModal);
+        if (!pDlg) return false;
+        *pstrPlc = pDlg->plcLabel() ? pDlg->plcLabel()->text() : QString();
+        pDlg->nameEdit()->setText(QStringLiteral("Z2"));   // 20261024 ZJH 名字排在 B1 后面：过滤后下标与整库下标才不一样（变异 B12）
+        pDlg->defaultsRadio()->setChecked(true);
+        pDlg->createButton()->click();
+        return true;
+    }, "new recipe: the dialog showed up");
+    emit pRcpCombo->activated(1);   // 20261024 ZJH 用户选了「＋ 新建配方…」
+    pump(400);
+    expect(pstrPlc->contains(QStringLiteral("D101")), "the dialog says how the PLC switches to it", *pstrPlc);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("Z2.recipe.json"), "switched to the new recipe", pMgr->currentPath());
+    expect(qv::recipeUnsetNodes(*pSol).size() == 1, "all defaults: the tool is marked recipe-unset", qv::recipeUnsetNodes(*pSol).join(QStringLiteral(",")));
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pFooter && pFooter->hintText().contains(QStringLiteral("号")) && pFooter->hintText().contains(QStringLiteral("D101")), "the footer says the number and how the PLC switches",
+           pFooter ? pFooter->hintText() : QString());
+    expect(pRcpCombo->count() == 3 && pRcpCombo->currentText().contains(QStringLiteral("Z2")), "recipe menu: A1, Z2 (+ new), Z2 selected", QString::number(pRcpCombo->count()));
+    expect(*pnSaves == 1, "all defaults: unsaved edits are saved back to the old recipe first", QString::number(*pnSaves));
+    // 20261024 ZJH ①b 评审：下标对的是过滤后的列表——线A 的 [A1, Z2]：先换回 A1，再选第 1 项必须是 Z2（全库 [A1, B1, Z2] 第 1 项是 B1）
+    answerModalLater(QStringLiteral("切换"));
+    emit pRcpCombo->activated(0);
+    pump(400);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("A1.recipe.json"), "row 0 of line A is A1", pMgr->currentPath());
+    answerModalLater(QStringLiteral("切换"));
+    emit pRcpCombo->activated(1);
+    pump(400);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("Z2.recipe.json"), "row 1 of line A is Z2 (not the library's B1)", pMgr->currentPath());
+    // 20261024 ZJH ①c 照抄当前：没存的改动随新配方写走，不再存回旧配方
+    pSol->markDirty();
+    const int nSavesBefore = *pnSaves;   // 20261024 ZJH 改前次数
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<NewRecipeDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("A3"));
+        pDlg->copyRadio()->setChecked(true);
+        pDlg->createButton()->click();
+        return true;
+    }, "copy recipe: the dialog showed up");
+    emit pRcpCombo->activated(pRcpCombo->count() - 1);   // 20261024 ZJH 「＋ 新建配方…」
+    pump(400);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("A3.recipe.json") && *pnSaves == nSavesBefore, "copy current: switched to A3 without saving back to Z2",
+           QStringLiteral("%1 / %2").arg(pMgr->currentPath()).arg(*pnSaves));
+    // 20261024 ZJH 照抄的是「设过的」：Z2 里从没设过的节点不写回（A3c），抄出来的 A3 照样标「本配方尚未设定」
+    expect(qv::recipeUnsetNodes(*pSol).size() == 1, "copying an all-defaults recipe keeps its never-set tools marked", qv::recipeUnsetNodes(*pSol).join(QStringLiteral(",")));
+    // 20261024 ZJH ② 方案下拉选线B：确认后换到它的第一份；配方下拉只剩 B1
+    answerModalLater(QStringLiteral("切换"));
+    emit pSolCombo->activated(1);
+    pump(500);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("B1.recipe.json"), "picking line B switches to its first recipe", pMgr->currentPath());
+    expect(pSolCombo->currentText() == QStringLiteral("线B") && pRcpCombo->count() == 2 && pRcpCombo->itemText(0).contains(QStringLiteral("B1")),
+           "menus follow: line B, recipe B1 (+ new)", pRcpCombo->itemText(0));
+    // 20261024 ZJH ③ 评审：开着线B 的第二份（B2）时再选线B：不弹确认、不换回 B1
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<NewRecipeDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("B2"));
+        pDlg->createButton()->click();   // 20261024 ZJH 缺省照抄
+        return true;
+    }, "B2: the dialog showed up");
+    emit pRcpCombo->activated(pRcpCombo->count() - 1);
+    pump(400);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("B2.recipe.json"), "B2 created and open", pMgr->currentPath());
+    auto pbSawBox = std::make_shared<bool>(false);   // 20261024 ZJH 弹没弹确认窗（弹了就点取消，免得挂住）
+    QTimer::singleShot(150, [pbSawBox] {
+        if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            *pbSawBox = true;
+            for (QAbstractButton* pBtn : pBox->buttons()) {
+                if (pBtn->text() == QStringLiteral("取消")) { pBtn->click(); break; }
+            }
+        }
+    });
+    emit pSolCombo->activated(1);
+    pump(300);
+    expect(!*pbSawBox && QFileInfo(pMgr->currentPath()).fileName() == QStringLiteral("B2.recipe.json"), "picking the open line does nothing (no confirm, stays on B2)");
+    // 20261024 ZJH ④ 方案下拉末尾「＋ 新建方案…」：开新建方案框（取消）
+    auto pbSawNewSol = std::make_shared<bool>(false);
+    onModalLater([pbSawNewSol](QWidget* pModal) {
+        auto* pDlg = qobject_cast<NewSolutionDialog*>(pModal);
+        if (!pDlg) return false;
+        *pbSawNewSol = true;
+        pDlg->cancelButton()->click();
+        return true;
+    }, "new solution from the menu: the dialog showed up");
+    emit pSolCombo->activated(2);
+    pump(300);
+    expect(*pbSawNewSol, "the solution menu's new-solution entry opens the new-solution dialog");
+    // 20261024 ZJH ⑤ 生产态：「＋ 新建配方…」收起
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    expect(pRcpCombo->count() == 2, "run mode: B1, B2 and no new-recipe entry", QString::number(pRcpCombo->count()));
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -5363,6 +5522,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
+    else if (strScenario == QStringLiteral("a4")) nRc = scenarioRecipeMenus(strRoot);        // 20261024 ZJH P2-a4 顶栏方案 / 配方下拉
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -5473,6 +5633,14 @@ TEST_CASE("P2-a2 newsol ui: the dialog's defaults dodge existing names and free 
 TEST_CASE("P2-a3 stlist ui: setup mode lists top-level stations, a click switches, 加工位 adds inspection and alignment stations through the composition-root hop, the line gate refuses in the dialog, removal confirms, cancels and reports refusals, operators are stopped, run mode hides it") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("stlist"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261024 ZJH P2-a4 顶栏「方案 ▾ / 配方 ▾」（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a4）
+TEST_CASE("P2-a4 menus ui: the solution menu lists lines and new solution, the recipe menu only the open line's recipes, setup mode adds new recipe (all defaults marks tools unset, the footer tells the number and the PLC way), picking another line switches to its first recipe") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("a4"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

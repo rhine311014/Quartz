@@ -632,6 +632,9 @@ int main(int argc, char* argv[]) {
     lineCtl.setResultHub(&lineResults);   // 20261015 ZJH Q13d-T6：控制块的结果收件箱挂到汇集器、按清单核结果区预留
     lineCtl.setExposesFn([&solution] { return quartz::vision::collectExposes(solution); });   // 20261015 ZJH Q13d 评审 B-I2：核迭代参数区预留（按方案现取）
     QString strLineCtlProblem;   // 20261015 ZJH 配置坏了 / 起不来的原因（日志 + 顶栏 tooltip）
+    bool bLineCtlOn = false;     // 20261024 ZJH P2-a4：控制块起来了没有（「新建配方」框说 PLC 怎么按号换到它）
+    bool bLineCtlConfigured = false;   // 20261024 ZJH P2-a4 评审：配置里启用了（与「起来了」分开说）
+    int nLineCtlBase = 0;        // 20261024 ZJH P2-a4：控制块基址（字地址）
     {
         quartz::app::LineControlConfig lineCtlCfg;   // 20261015 ZJH 读出来的配置
         QString strLcErr;                            // 20261015 ZJH 原因
@@ -643,6 +646,9 @@ int main(int argc, char* argv[]) {
             QZ_LOGE("产线控制", QStringLiteral("起不来，不启用：%1").arg(strLcErr));
         }
         for (const QString& strWarn : lineCtlCfg.lstWarnings) QZ_LOGW("产线控制", strWarn);   // 20261015 ZJH Q13a 评审 B-M3
+        bLineCtlConfigured = lineCtlCfg.bEnabled;                           // 20261024 ZJH P2-a4 评审：配置里启用了
+        bLineCtlOn = lineCtlCfg.bEnabled && strLineCtlProblem.isEmpty();   // 20261024 ZJH P2-a4：启用了且起来了
+        nLineCtlBase = lineCtlCfg.nBase;                                    // 20261024 ZJH P2-a4：基址
         lineRt.setSingleJobTimeoutMs(lineCtlCfg.nSingleJobTimeoutMs);   // 20261015 ZJH Q13d-T6：单次运行超时（不启用控制块时也按它）
     }
     *pCommCheck = [&lineCtl](const QJsonObject& comm, QString* pErr) { return lineCtl.checkCommConflict(comm, pErr); };
@@ -2619,6 +2625,10 @@ int main(int argc, char* argv[]) {
                                                       fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "删了工位「%1」").arg(strStation), QString()), pErr);
         };
         window.setStationEditHooks(stationHooks);
+        // 20261024 ZJH P2-a4「新建配方」框里那句：PLC 怎么按号换到这份配方（控制块地址表 lcbmap：B+0 命令码、B+1 配方号有效、B+2..3 配方号）
+        window.setPlcRecipeHowFn([bLineCtlConfigured, bLineCtlOn, nLineCtlBase, strLineCtlProblem] {
+            return quartz::app::recipeSwitchHowText(bLineCtlConfigured, bLineCtlOn, nLineCtlBase, quartz::app::lineControlConfigPath(), strLineCtlProblem);   // 20261024 ZJH 评审：抽成纯函数（有用例）
+        });
     }
     // 20261015 ZJH Q13a：控制块报的配方号要等方案库扫过一遍才查得到（setRecipeManager 里扫）——原来推在扫描之前，开机后 B+18 一直报 0 到下一次状态变化
     lineCtl.pushStatus();

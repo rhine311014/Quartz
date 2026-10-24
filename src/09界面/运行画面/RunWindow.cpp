@@ -53,6 +53,8 @@
 #include "NewSolution.h"         // 20261024 ZJH P2-a2：writeNewSolution（落盘在本窗口这一侧，评审 A-5）
 #include "AddStationDialog.h"    // 20261024 ZJH P2-a3：「加工位」小框
 #include "SetupStationList.h"    // 20261024 ZJH P2-a3：调机态左栏工位列表
+#include "RecipeMenus.h"         // 20261024 ZJH P2-a4：顶栏方案 / 配方下拉该列什么
+#include "NewRecipeDialog.h"     // 20261024 ZJH P2-a4：「新建配方」小框
 #include "ScopedAuditActor.h"   // 20260925 ZJH P1 复查 R3：强制退出调机态记在「系统」头上
 #include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
@@ -730,6 +732,85 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     }
 }
 
+// 20261024 ZJH P2-a4：配方下拉与方案下拉共用的那一份换型（原来是配方下拉 recipeIndexSelected 里的 lambda，原样搬出来）：
+// 权限闸 → 点的就是当前那份不做 → 产线闸 → 编辑器草稿了断 → 确认窗（缺省「取消」）→ 再核一次产线闸 → switchTo；失败说原因、下拉拨回
+void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
+    // 20260925 ZJH 拷一份目标：下面的对话框期间可能有别处 rescan，vec 的引用会失效
+    // 20261024 ZJH P2-a4 评审：挪到第一行——targetIn 指着 recipes() / m_vecShownRecipes 里面，require 弹登录框的那段事件循环里 rescan 就悬空
+    const vision::RecipeInfo target = targetIn;
+    if (!m_pRecipes) return;
+    if (!PermGuard::instance().require(Capability::SwitchRecipe)) { refreshRecipeCombo(); return; }   // 20260915 ZJH M8-T1：操作员本来就有；留这道闸是为了将来收紧
+    const auto& vec = m_pRecipes->recipes();
+    // 20260914 ZJH 选中的就是当前那份：什么都不做。换型会停产线，"点了一下自己"不该付这个代价
+    if (target.nRecipeNo == m_pRecipes->currentRecipeNo()) return;
+    auto labelOf = [](const vision::RecipeInfo& info) {
+        return QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);   // 与下拉同一格式
+    };
+    QString strFromLabel = QFileInfo(m_pRecipes->currentPath()).completeBaseName();
+    // 20261024 ZJH P2-a2 评审次要：临时空方案没有路径（确认框原来写成「从「」切换到…」）——用它的名字（「（没有打开方案）」这类）
+    if (strFromLabel.isEmpty()) strFromLabel = m_solution.strName;
+    for (const vision::RecipeInfo& info : vec) {
+        if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) { strFromLabel = labelOf(info); break; }
+    }
+
+    // 20261015 ZJH Q13a-T3：受 PLC 控制时界面换型要先接管（写入权限，设计 §5）；产线运行时在忙（优雅停止在等）、停机了也不换
+    {
+        QString strWhy;   // 20261015 ZJH 不能换的原因
+        if (!lineAllowsRecipeSwitch(&strWhy)) {
+            m_pFooter->showHint(strWhy, 6000);
+            refreshRecipeCombo();   // 20261015 ZJH 下拉拨回正在跑的那一份
+            return;
+        }
+    }
+    // 20260925 ZJH A1 ④：调机态下编辑器的草稿先有个了断（应用 / 丢弃 / 取消），**放在确认窗之前**：
+    // 应用会让方案变脏，确认窗里那句「会先保存」要按应用之后的状态写才是真话。
+    // 不处理的话：换型后同名工位不重载，A 配方的草稿会原样留在 B 配方的画布上
+    if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
+        && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) {
+        refreshRecipeCombo();   // 取消：下拉拨回正在跑的那一份
+        return;
+    }
+
+    // 20260925 ZJH A1 ②：**确认窗**。原先一选就停线换型，而 Qt 的下拉未展开时滚轮、方向键都会发
+    // activated——鼠标从顶栏划过去就可能换错配方测件。下拉本身已挡掉滚轮与键盘（TopBar），这是第二道闸。
+    // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
+    // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
+    QMessageBox box(this);
+    box.setWindowTitle(tr("切换配方"));
+    box.setIcon(QMessageBox::Question);
+    // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存（组合根的存盘器跳过它）——不能说「会先保存」
+    box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow,
+                                           m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning()));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）
+    QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);
+    QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
+    box.setDefaultButton(pCancel);
+    box.setEscapeButton(pCancel);
+    box.exec();
+    if (box.clickedButton() != pGo) {
+        // 20260925 ZJH 取消/关窗：下拉**立刻拨回**当前在跑的那一份。任何时候都不能出现
+        // "下拉显示乙、实际跑甲"（下面失败分支注释里那条原则），那比误换型还难发现
+        refreshRecipeCombo();
+        return;
+    }
+    // 20261015 ZJH Q13a 评审 A-I5：确认框开着的时候事件循环照转——PLC 的命令（停机、复位）、闲置自动登出（交还）都可能已经发生，复核一次
+    {
+        QString strWhy;   // 20261015 ZJH 不能换的原因
+        if (!lineAllowsRecipeSwitch(&strWhy)) {
+            m_pFooter->showHint(strWhy, 6000);
+            refreshRecipeCombo();
+            return;
+        }
+    }
+    QString strErr;
+    if (!m_pRecipes->switchTo(target.nRecipeNo, &strErr)) {
+        // 20260914 ZJH 换型失败：把原因原样摆出来（RecipeManager 已经把"是否连回滚也失败"写进去了），
+        // 并把下拉的选中项**拨回当前方案**——不拨回来的话，下拉显示的是乙方案而实际在跑甲方案，
+        // 那比失败本身更危险：操作员会以为已经换过去了
+        m_pFooter->showHint(strErr, 8000);
+        refreshRecipeCombo();
+    }
+}
+
 void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir) {
     m_pRecipes = pManager;
     m_strRecipeDir = strRecipeDir;
@@ -741,81 +822,19 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 20260914 ZJH 用户在下拉里选了第 nIndex 项 → 换那一份。下标 → 编号的对应在这里查表：
     // 顶栏只知道"用户点了第几个"，编号与路径是方案库的事（TopBar::setRecipes 的分层注释）
     connect(m_pTopBar, &TopBar::recipeIndexSelected, this, [this](int nIndex) {
-        if (!m_pRecipes) return;
-        if (!PermGuard::instance().require(Capability::SwitchRecipe)) { refreshRecipeCombo(); return; }   // 20260915 ZJH M8-T1：操作员本来就有；留这道闸是为了将来收紧
-        const auto& vec = m_pRecipes->recipes();
-        if (nIndex < 0 || nIndex >= vec.size()) return;
-        // 20260914 ZJH 选中的就是当前那份：什么都不做。换型会停产线，"点了一下自己"不该付这个代价
-        if (vec[nIndex].nRecipeNo == m_pRecipes->currentRecipeNo()) return;
-        // 20260925 ZJH 拷一份目标：下面的对话框期间可能有别处 rescan，vec 的引用会失效
-        const vision::RecipeInfo target = vec[nIndex];
-        auto labelOf = [](const vision::RecipeInfo& info) {
-            return QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);   // 与下拉同一格式
-        };
-        QString strFromLabel = QFileInfo(m_pRecipes->currentPath()).completeBaseName();
-        // 20261024 ZJH P2-a2 评审次要：临时空方案没有路径（确认框原来写成「从「」切换到…」）——用它的名字（「（没有打开方案）」这类）
-        if (strFromLabel.isEmpty()) strFromLabel = m_solution.strName;
-        for (const vision::RecipeInfo& info : vec) {
-            if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) { strFromLabel = labelOf(info); break; }
-        }
-
-        // 20261015 ZJH Q13a-T3：受 PLC 控制时界面换型要先接管（写入权限，设计 §5）；产线运行时在忙（优雅停止在等）、停机了也不换
-        {
-            QString strWhy;   // 20261015 ZJH 不能换的原因
-            if (!lineAllowsRecipeSwitch(&strWhy)) {
-                m_pFooter->showHint(strWhy, 6000);
-                refreshRecipeCombo();   // 20261015 ZJH 下拉拨回正在跑的那一份
-                return;
-            }
-        }
-        // 20260925 ZJH A1 ④：调机态下编辑器的草稿先有个了断（应用 / 丢弃 / 取消），**放在确认窗之前**：
-        // 应用会让方案变脏，确认窗里那句「会先保存」要按应用之后的状态写才是真话。
-        // 不处理的话：换型后同名工位不重载，A 配方的草稿会原样留在 B 配方的画布上
-        if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-            && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) {
-            refreshRecipeCombo();   // 取消：下拉拨回正在跑的那一份
-            return;
-        }
-
-        // 20260925 ZJH A1 ②：**确认窗**。原先一选就停线换型，而 Qt 的下拉未展开时滚轮、方向键都会发
-        // activated——鼠标从顶栏划过去就可能换错配方测件。下拉本身已挡掉滚轮与键盘（TopBar），这是第二道闸。
-        // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
-        // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
-        QMessageBox box(this);
-        box.setWindowTitle(tr("切换配方"));
-        box.setIcon(QMessageBox::Question);
-        // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存（组合根的存盘器跳过它）——不能说「会先保存」
-        box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow,
-                                               m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning()));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）
-        QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);
-        QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
-        box.setDefaultButton(pCancel);
-        box.setEscapeButton(pCancel);
-        box.exec();
-        if (box.clickedButton() != pGo) {
-            // 20260925 ZJH 取消/关窗：下拉**立刻拨回**当前在跑的那一份。任何时候都不能出现
-            // "下拉显示乙、实际跑甲"（下面失败分支注释里那条原则），那比误换型还难发现
-            refreshRecipeCombo();
-            return;
-        }
-        // 20261015 ZJH Q13a 评审 A-I5：确认框开着的时候事件循环照转——PLC 的命令（停机、复位）、闲置自动登出（交还）都可能已经发生，复核一次
-        {
-            QString strWhy;   // 20261015 ZJH 不能换的原因
-            if (!lineAllowsRecipeSwitch(&strWhy)) {
-                m_pFooter->showHint(strWhy, 6000);
-                refreshRecipeCombo();
-                return;
-            }
-        }
-        QString strErr;
-        if (!m_pRecipes->switchTo(target.nRecipeNo, &strErr)) {
-            // 20260914 ZJH 换型失败：把原因原样摆出来（RecipeManager 已经把"是否连回滚也失败"写进去了），
-            // 并把下拉的选中项**拨回当前方案**——不拨回来的话，下拉显示的是乙方案而实际在跑甲方案，
-            // 那比失败本身更危险：操作员会以为已经换过去了
-            m_pFooter->showHint(strErr, 8000);
-            refreshRecipeCombo();
-        }
+        // 20261024 ZJH P2-a4：下标对的是配方下拉此刻列的那几份（开着方案时只有这个方案的），不是整个方案库
+        if (nIndex < 0 || nIndex >= m_vecShownRecipes.size()) return;
+        requestRecipeSwitch(m_vecShownRecipes.at(nIndex));
     });
+    // 20261024 ZJH P2-a4「方案 ▾」选了别的方案：换到它号最小的那份配方（同一份换型：确认窗、产线闸都一样）
+    connect(m_pTopBar, &TopBar::solutionIndexSelected, this, [this](int nIndex) {
+        if (!m_pRecipes || nIndex < 0 || nIndex >= m_lstSolutionKeys.size()) return;
+        const auto& vecAll = m_pRecipes->recipes();
+        const int nFirst = firstRecipeOfGroup(vecAll, m_lstSolutionKeys.at(nIndex));   // 20261024 ZJH 那个方案的第一份
+        if (nFirst < 0) return;                                                         // 20261024 ZJH 没有（不该发生）
+        requestRecipeSwitch(vecAll.at(nFirst));
+    });
+    connect(m_pTopBar, &TopBar::newRecipeClicked, this, [this] { showNewRecipeDialog(); });   // 20261024 ZJH P2-a4「＋ 新建配方…」
 
     // 20260914 ZJH 换型忙态 → AppMode::busy（界面灰化的唯一出处）+ 禁掉下拉防连点。
     // 这里也是 D1a 那条裁定的兑现处：换型全程 mode() 一个字都不变，换完还在原来那个态
@@ -926,6 +945,61 @@ void RunWindow::setStationEditHooks(StationEditUiHooks hooks) {
     m_stationHooks = std::move(hooks);   // 20261024 ZJH 记下
     m_pStationList->addButton()->setVisible(static_cast<bool>(m_stationHooks.fnAdd));         // 20261024 ZJH 有加的钩子才露「＋ 加工位」
     m_pStationList->removeButton()->setVisible(static_cast<bool>(m_stationHooks.fnRemove));   // 20261024 ZJH 有删的钩子才露「删除工位」
+}
+
+void RunWindow::showNewRecipeDialog() {
+    if (!m_pRecipes || vision::isBootFallback(m_solution)) return;       // 20261024 ZJH 没接方案库 / 没打开方案：没有流程可挂
+    if (!guardSetupOnly(tr("新建配方"))) return;                         // 20261024 ZJH 调机态才有
+    if (!PermGuard::instance().require(Capability::ManageRecipe)) return;  // 20261024 ZJH 增删配方
+    {
+        QString strWhy;   // 20261024 ZJH 建好就换过去：同换型的产线闸，开框前先拦（不白填）
+        if (!lineAllowsRecipeSwitch(&strWhy)) {
+            m_pFooter->showHint(strWhy, 6000);
+            return;
+        }
+    }
+    if (m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) return;   // 20261024 ZJH 草稿先了断（同换型）
+    QStringList lstNames;   // 20261024 ZJH 方案库里已有的配方名与文件名（缺省名避开）
+    QString strCurName = m_solution.strName;   // 20261024 ZJH 开着的那份的名字（照抄谁）
+    for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {
+        lstNames << info.strName;
+        const QString strFile = QFileInfo(info.strPath).fileName();
+        lstNames << strFile.left(strFile.indexOf(QLatin1Char('.')));   // 20261024 ZJH 文件名去后缀（不分大小写由 nextFreeName 管）
+        if (info.nRecipeNo == m_pRecipes->currentRecipeNo()) strCurName = info.strName;
+    }
+    int nStations = 0;   // 20261024 ZJH 顶层工位数（「不用动：N 个工位」）
+    for (const vision::StationDef& st : m_solution.stations) {
+        if (vision::assemblyOwnerOf(st).isEmpty()) ++nStations;
+    }
+    // 20261024 ZJH 写配方交到这里：框开着时事件循环照转（闲置登出、PLC 接管），写之前再核一次（不弹登录：那是第 3 级）
+    const NewRecipeDialog::CreateFn fnCreate = [this](const QString& strName, NewRecipeDialog::RecipeStart eStart, QString* pPath, QString* pErr) {
+        if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::ManageRecipe)) {
+            if (pErr) *pErr = tr("已经不在调机态，或没有「增删配方」权限了（框开着时登出了？）：关掉这个框、重新进调机态再建");
+            return false;
+        }
+        if (!lineAllowsRecipeSwitch(pErr)) return false;   // 20261024 ZJH 建好就要换：产线闸
+        return m_pRecipes->saveAsRecipe(strName, pErr, eStart, pPath);   // 20261024 ZJH 照抄 = 另存为；全缺省 = 不写参数
+    };
+    const QString strPlcHow = m_fnPlcRecipeHow ? m_fnPlcRecipeHow() : QString();   // 20261024 ZJH PLC 怎么按号换型
+    NewRecipeDialog dlg(strCurName, lstNames, nStations, strPlcHow, fnCreate, this);
+    if (dlg.exec() != QDialog::Accepted) return;   // 20261024 ZJH 取消：什么都没写
+    const QString strPath = dlg.recipePath();       // 20261024 ZJH 新配方文件（saveAsRecipe 已重扫、号写死）
+    // 20261024 ZJH 照抄：改动已随新配方写走，旧配方不再存一遍（同另存为后切过去）；全缺省：改动属于开着的那份，先存回它
+    const auto ePolicy = dlg.start() == NewRecipeDialog::RecipeStart::CopyCurrent ? vision::RecipeManager::UnsavedPolicy::AlreadyForked
+                                                                                  : vision::RecipeManager::UnsavedPolicy::SaveFirst;
+    QString strErr;   // 20261024 ZJH 没换过去的原因
+    if (!m_pRecipes->openPath(strPath, &strErr, ePolicy)) {
+        refreshRecipeCombo();
+        QMessageBox::warning(this, tr("新建配方"), tr("配方已经建好（%1），但没换过去：%2\n在顶栏的配方下拉里选它就能换过去。").arg(QFileInfo(strPath).fileName(), strErr));
+        return;
+    }
+    refreshRecipeCombo();   // 20261024 ZJH 下拉选中新的那份
+    QString strHint = tr("已新建配方「%1」并换过去：%2 号").arg(dlg.nameEdit()->text().trimmed()).arg(m_pRecipes->currentRecipeNo());   // 20261024 ZJH 号（PLC 按它换）
+    // 20261024 ZJH 评审：全缺省时说一句（这条会盖掉换型时「有节点在用缺省参数」那句底栏提示）
+    if (dlg.start() == NewRecipeDialog::RecipeStart::AllDefaults) strHint += tr("。各工具用规格缺省，标「本配方尚未设定」，到各工具里设");
+    if (!strPlcHow.isEmpty()) strHint += tr("。%1").arg(strPlcHow);
+    if (!dlg.warning().isEmpty()) strHint += tr("。%1").arg(dlg.warning());   // 20261024 ZJH 资产没拷全这类
+    m_pFooter->showHint(strHint, 12000);
 }
 
 bool RunWindow::stationEditAllowed(QString* pWhy) const {
@@ -2986,23 +3060,30 @@ void RunWindow::refreshRecipeCombo() {
 
 void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
     if (!m_pRecipes) return;   // 20261015 ZJH 没接换型管理器：不做
-    const auto& vec = m_pRecipes->recipes();
-    const int nCurNo = m_pRecipes->currentRecipeNo();
+    // 20261024 ZJH P2-a4：两个下拉——「方案 ▾」列方案库里的方案（流程；老格式单文件方案归一项），「配方 ▾」只列开着的方案的配方（没打开方案时列全部）
+    const RecipeMenus menus = buildRecipeMenus(m_pRecipes->recipes(), m_pRecipes->currentRecipeNo());
+    m_lstSolutionKeys = menus.lstSolutionKeys;     // 20261024 ZJH 方案下拉的下标对它
+    m_vecShownRecipes = menus.vecShownRecipes;     // 20261024 ZJH 配方下拉的下标对它
+    QStringList lstSolutions;   // 20261024 ZJH 方案下拉的字
+    for (const QString& strKey : menus.lstSolutionKeys) lstSolutions << (strKey.isEmpty() ? tr("（老格式方案）") : strKey);
+    m_pTopBar->setSolutions(lstSolutions, menus.nCurrentSolution);
     QStringList lstLabels;
-    int nCurIdx = -1;
-    for (int i = 0; i < vec.size(); ++i) {
+    for (const vision::RecipeInfo& info : m_vecShownRecipes) {
         // 20260914 ZJH 标签带编号：操作员与 PLC 那头的型号表对的就是这个数，不显示出来他没法核对
-        QString strLabel = QStringLiteral("%1 · %2").arg(vec[i].nRecipeNo).arg(vec[i].strName);
+        QString strLabel = QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);
         // 20260914 ZJH 撞过号的那份要在界面上看得见（RecipeCatalog 的 bNoConflict）：它的编号是系统补的，
         // 与方案文件里写的**不一样**，而 PLC 那头照着文件写。不说出来用户永远不知道为什么换型号换错了
         // 20261015 ZJH Q13b 评审 A-C1：它用的是临时号（不写进文件、PLC 换不到）
-        if (vec[i].bNoConflict) strLabel += tr("（编号冲突，临时号）");
+        if (info.bNoConflict) strLabel += tr("（编号冲突，临时号）");
         lstLabels << strLabel;
-        if (vec[i].nRecipeNo == nCurNo) nCurIdx = i;
     }
-    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（开机退回的空方案、写不进号被剔出去的那份）时 nCurIdx = -1——
+    // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（开机退回的空方案、写不进号被剔出去的那份）时下标 = -1——
     // 顶栏不选任何一项（原来自动选中第 0 项：「下拉显示乙、实际跑甲」）
-    m_pTopBar->setRecipes(lstLabels, nCurIdx);
+    m_pTopBar->setRecipes(lstLabels, menus.nCurrentRecipe);
+    // 20261024 ZJH P2-a4：开着方案（在库里、不是临时空方案）才能「＋ 新建配方…」（新配方挂在开着的流程上）；
+    // 评审：开着老格式单文件方案（空键组）不给——那时新建等于把它拆成流程 + 配方，原来那份留在「老格式」一组，框里「所有配方共用」也不成立
+    const bool bFlowOpen = menus.nCurrentSolution >= 0 && !menus.lstSolutionKeys.at(menus.nCurrentSolution).isEmpty();
+    m_pTopBar->setNewRecipeAvailable(bFlowOpen && !vision::isBootFallback(m_solution));
     // 20260914 ZJH 扫描出的错误（坏 JSON 等）摆进底栏：一份坏方案不该让列表打不开，但也不能静默消失，
     // 否则用户会以为文件丢了去翻备份，而其实只是少了一个逗号
     // 20261015 ZJH Q13b 评审 B-M15：里面还有编号没写进、撞号的说明——不全是「读不了」

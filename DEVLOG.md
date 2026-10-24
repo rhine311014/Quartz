@@ -2,6 +2,12 @@
 
 ## [2026-10-24]
 
+### 14:10 - P2-a4 顶栏方案与配方下拉
+- **修改文件**: `src/09界面/运行画面/RecipeMenus.h/.cpp`（新增）, `src/09界面/系统页/NewRecipeDialog.h/.cpp`（新增）, `src/09界面/运行画面/TopBar.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/LineControlService.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestRecipeMenus.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
+- **修改类型**: 新增
+- **修改内容**: 顶栏「方案 ▾」（方案库里的方案 = 流程，老格式单文件方案归一项，末尾「＋ 新建方案…」；选别的方案 = 确认后换到它号最小的那份）与「配方 ▾」（只列开着的方案的配方，没打开方案时列全部；调机态开着流程方案时末尾「＋ 新建配方…」）；「新建配方」小框：照抄当前（= 另存为，改动随新配方走）/ 全部用缺省（不写参数、各工具标未设定，开着那份没存的改动先存回它）、建好换过去、底栏说号与 PLC 怎么按号换（recipeSwitchHowText 按控制块配置现算）；配方下拉那段换型搬成 requestRecipeSwitch 两个下拉共用。取舍 P2a-10。评审（Sonnet）重要 1（三类用例缺口）/ 次要若干全修；变异 17 处全红（第一轮存活 3 处补用例后变红）；全量 4399 条两遍全绿
+- **关联功能**: P2 里程碑 1 · 从零入口
+
 ### 11:51 - P2-a3 左栏工位增删
 - **修改文件**: `src/10应用/StationEdit.h/.cpp`（新增）, `src/09界面/运行画面/SetupStationList.h/.cpp`（新增）, `src/09界面/系统页/AddStationDialog.h/.cpp`（新增）, `src/09界面/系统页/NewSolution.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestStationEdit.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`
 - **修改类型**: 新增

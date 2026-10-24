@@ -135,7 +135,10 @@ public:
     // ③**把资产拷一份**给新配方独用。
     // 第③件是必须的：不拷的话两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏——
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
-    bool saveAsRecipe(const QString& strNewName, QString* pErr);
+    // 20261024 ZJH P2-a4「＋ 新建配方…」两种起点：照抄当前（就是另存为，上面三件事全做）/ 全部用缺省（流程照样落盘，配方里一个参数都不写——
+    // 合成时各节点按规格缺省、标「本配方尚未设定」；不拷资产，没有参数引用它们）。*pNewPath 交回新配方文件
+    enum class RecipeStart { CopyCurrent, AllDefaults };
+    bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
 
     // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
     // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。

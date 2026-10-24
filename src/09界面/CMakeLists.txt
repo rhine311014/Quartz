@@ -439,6 +439,11 @@ add_library(quartz_ui STATIC
     系统页/AddStationDialog.cpp
     运行画面/SetupStationList.h
     运行画面/SetupStationList.cpp
+    # 20261024 ZJH P2-a4 顶栏「方案 ▾ / 配方 ▾」该列什么（纯逻辑）与「新建配方」小框（第 2 级，含 Q_OBJECT）
+    运行画面/RecipeMenus.h
+    运行画面/RecipeMenus.cpp
+    系统页/NewRecipeDialog.h
+    系统页/NewRecipeDialog.cpp
     运行画面/AboutInfo.h
     运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。

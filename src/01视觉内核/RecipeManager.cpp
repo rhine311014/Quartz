@@ -250,7 +250,7 @@ QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabe
     return strText;
 }
 
-bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
+bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart, QString* pNewPath) {
     const QString strName = strNewName.trimmed();
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
     if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = tr("还不知道方案目录在哪（没扫过）"); return false; }
@@ -298,6 +298,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
 
     // 20260922 ZJH ② 抽出全量参数
     RecipeDoc doc = extractRecipe(m_solution, strFlowName, strName);
+    // 20261024 ZJH P2-a4：全部用缺省——一个参数都不写（合成时按规格缺省、标「本配方尚未设定」）；下面拷资产那段也就没东西可拷
+    if (eStart == RecipeStart::AllDefaults) doc.mapParams.clear();
     const QString strAssetRel = QStringLiteral("assets/") + strStem;
     doc.strAssetDir = strAssetRel;
 
@@ -403,7 +405,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);
         return false;
     }
-    foundation::Audit::record(QStringLiteral("另存为配方"), flowNameOf(m_solution), strName);
+    // 20261024 ZJH P2-a4：全缺省的那种另记一句（审计里分得出「照抄」与「从缺省起」）
+    foundation::Audit::record(eStart == RecipeStart::AllDefaults ? QStringLiteral("新建配方（全部用缺省）") : QStringLiteral("另存为配方"),   // i18n: skip（审计照旧中文）
+                              flowNameOf(m_solution), strName);
+    if (pNewPath) *pNewPath = strTargetPath;   // 20261024 ZJH 交回新配方文件
     rescan(m_strRecipeDir);
 
     // 20260922 ZJH 拷贝失败**不算整体失败**（配方本身已经存好了、也能跑），但必须说出来：

@@ -53,8 +53,29 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
     // 它与旁边那个只读的方案名 chip 并存而不是取代它：chip 上挂着插件加载明细的 tooltip，
     // 而且方案库为空时（recipes 目录还没建）下拉是空的，chip 仍要说得出当前跑的是什么
+    // 20261024 ZJH P2-a4「方案 ▾」（原型 v13 顶栏）：方案库里的方案 + 末尾「＋ 新建方案…」。选别的方案 = 换到它的第一份配方（RunWindow 确认后换）。
+    // 同配方下拉的两道闸：不收键盘、吞掉未展开时的滚轮（换方案同样停线）
+    m_pSolutionCombo = new QComboBox(this);
+    m_pSolutionCombo->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目一份，调好就不动；另起一个项目才新建"));
+    m_pSolutionCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261024 ZJH 同配方下拉：按最少字数定宽、硬上限，不撑宽顶栏
+    m_pSolutionCombo->setMinimumContentsLength(8);
+    m_pSolutionCombo->setMaximumWidth(200);
+    m_pSolutionCombo->setPlaceholderText(tr("（没打开方案）"));   // 20261024 ZJH 没打开方案时不选任何一项（占位字承重：加项不自动选第 0 项）
+    m_pSolutionCombo->setVisible(false);                          // 20261024 ZJH 方案库空不摆（setSolutions 给了才显示）
+    m_pSolutionCombo->setFocusPolicy(Qt::NoFocus);
+    m_pSolutionCombo->installEventFilter(this);
+    connect(m_pSolutionCombo, &QComboBox::activated, this, [this](int nIndex) {   // 20261024 ZJH 只由用户选择触发
+        refillSolutionCombo();   // 20261024 ZJH 先拨回开着的那个（换不换由 RunWindow 定，换成了会重灌）
+        if (nIndex == m_lstSolutionLabels.size()) {
+            emit newSolutionClicked();   // 20261024 ZJH 末尾「＋ 新建方案…」
+            return;
+        }
+        if (nIndex >= 0 && nIndex < m_lstSolutionLabels.size() && nIndex != m_nSolutionCur) emit solutionIndexSelected(nIndex);   // 20261024 ZJH 选了别的方案
+    });
+    pLayout->addWidget(m_pSolutionCombo, 0, Qt::AlignVCenter);
+
     m_pRecipeCombo = new QComboBox(this);
-    m_pRecipeCombo->setToolTip(tr("换型：选一份方案切过去"));
+    m_pRecipeCombo->setToolTip(tr("换型：选一份配方切过去（配方 = 一个尺寸一份参数、模板、测量框）"));   // 20261024 ZJH P2-a4 评审：有了「方案 ▾」，这里说配方
     // 20260914 ZJH 截图复核改的：缺省的 AdjustToContents 会让下拉宽到**最长的那一项**，方案库里有几个
     // bench_* 长名字，结果一个下拉吃掉顶栏三分之一，把右边的按钮挤出去。改成按"最少显示几个字"定宽、
     // 再加一道硬上限：下拉里选中项被截断没关系（展开时看得全，tooltip 也有），顶栏被挤乱才是真麻烦
@@ -75,7 +96,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // ② RunWindow 收到 activated 后先弹确认窗（默认按钮是「取消」）
     m_pRecipeCombo->setFocusPolicy(Qt::NoFocus);   // 鼠标点开照样能选；展开的列表自己抢键盘，不受影响
     m_pRecipeCombo->installEventFilter(this);
-    connect(m_pRecipeCombo, &QComboBox::activated, this, &TopBar::recipeIndexSelected);
+    connect(m_pRecipeCombo, &QComboBox::activated, this, [this](int nIndex) {
+        if (nIndex == m_lstRecipeLabels.size()) {   // 20261024 ZJH P2-a4：末尾「＋ 新建配方…」——拨回开着的那份、交给 RunWindow 开框
+            refillRecipeCombo();
+            emit newRecipeClicked();
+            return;
+        }
+        emit recipeIndexSelected(nIndex);   // 20261024 ZJH 选了一份配方（RunWindow 确认后换；不换会拨回）
+    });
     pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
 
     // 20260922 ZJH **配方管理入口**（用户 09-22：「主界面加载的流程没办法删除」）。
@@ -574,33 +602,65 @@ void TopBar::refreshThemeGlyph() {
 }
 
 void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
+    m_lstRecipeLabels = lstLabels;     // 20261024 ZJH P2-a4：记下（切态 / 开关「＋ 新建配方…」时按它重灌）
+    m_nRecipeCur = nCurrentIndex;
+    refillRecipeCombo();
+}
+
+void TopBar::refillRecipeCombo() {
     // 20260914 ZJH 整表重灌。QSignalBlocker 挡住的是 currentIndexChanged——本类订阅的是 activated
     // （程序化改动本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 currentIndexChanged，
     // 这条防线还在，不会静默变成"刷新一次方案列表就换一次型"。那可是会停产线的
     const QSignalBlocker block(m_pRecipeCombo);
     m_pRecipeCombo->clear();
-    m_pRecipeCombo->addItems(lstLabels);
+    m_pRecipeCombo->addItems(m_lstRecipeLabels);
+    // 20261024 ZJH P2-a4：调机态且开着方案时末尾多一项「＋ 新建配方…」（生产态不露：新建配方是调机行为）
+    if (m_bNewRecipeAvailable && m_bEditEntriesVisible && !m_lstRecipeLabels.isEmpty()) m_pRecipeCombo->addItem(tr("＋ 新建配方…"));
     // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（-1）就不选任何一项、显示占位字——没有占位字时 QComboBox 往空表里加项会自动选中第 0 项，
     // 那就是「下拉显示乙、实际跑甲」（开机配方装不上退回空方案时必然出现）。不选靠的是构造时设的占位字（有占位字时加项不自动选），
     // 上面 clear() 已把当前项清成 -1，所以这里只在给了有效下标时选；变异实测再补一句 setCurrentIndex(-1) 是死代码，已删
-    if (nCurrentIndex >= 0 && nCurrentIndex < lstLabels.size()) m_pRecipeCombo->setCurrentIndex(nCurrentIndex);
+    if (m_nRecipeCur >= 0 && m_nRecipeCur < m_lstRecipeLabels.size()) m_pRecipeCombo->setCurrentIndex(m_nRecipeCur);
     // 20260914 ZJH 只有一份方案时也显示：那时它虽然换不了型，却是"当前跑的是哪一份"的明确回答，
     // 而且用户新增第二份方案之后不必重启就能用。一份都没有才藏起来
-    m_pRecipeCombo->setVisible(!lstLabels.isEmpty());
-    m_bHasRecipes = !lstLabels.isEmpty();   // 20260922 ZJH 记下来，配方管理按钮要用；见 syncRecipeManageVisible
-    syncRecipeManageVisible();
+    m_pRecipeCombo->setVisible(!m_lstRecipeLabels.isEmpty());
     // 20260914 ZJH 截图复核改的：下拉显示的就是方案名，旁边那个只读 chip 再写一遍同一个名字是纯噪音。
     // 有下拉时把 chip 收起来，没有下拉（方案库为空，比如 recipes 目录还没建）时它仍要说得出当前跑的是什么。
     // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
-    m_pSolutionChip->setVisible(lstLabels.isEmpty());
-    if (!lstLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
-        m_pRecipeCombo->setToolTip(tr("换型：选一份方案切过去\n%1").arg(m_pSolutionChip->toolTip()));
+    // 20261024 ZJH P2-a4：方案下拉也算「有下拉」
+    m_pSolutionChip->setVisible(m_lstRecipeLabels.isEmpty() && m_lstSolutionLabels.isEmpty());
+    if (!m_lstRecipeLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
+        m_pRecipeCombo->setToolTip(tr("换型：选一份配方切过去\n%1").arg(m_pSolutionChip->toolTip()));
     }
+}
+
+void TopBar::setSolutions(const QStringList& lstLabels, int nCurrentIndex) {
+    m_lstSolutionLabels = lstLabels;     // 20261024 ZJH 记下
+    m_nSolutionCur = nCurrentIndex;
+    m_bHasRecipes = !lstLabels.isEmpty();   // 20260922 ZJH 方案库空不空（配方管理、新建方案按钮要用；见 syncRecipeManageVisible）；20261024 ZJH P2-a4：改由方案表定
+    refillSolutionCombo();
+    syncRecipeManageVisible();
+    m_pSolutionChip->setVisible(m_lstRecipeLabels.isEmpty() && m_lstSolutionLabels.isEmpty());   // 20261024 ZJH 有下拉就收起 chip
+}
+
+void TopBar::refillSolutionCombo() {
+    const QSignalBlocker block(m_pSolutionCombo);   // 20261024 ZJH 程序化重灌不发信号（同配方下拉）
+    m_pSolutionCombo->clear();
+    m_pSolutionCombo->addItems(m_lstSolutionLabels);
+    m_pSolutionCombo->addItem(tr("＋ 新建方案…"));   // 20261024 ZJH 末尾：新建（权限闸在 RunWindow）
+    if (m_nSolutionCur >= 0 && m_nSolutionCur < m_lstSolutionLabels.size()) m_pSolutionCombo->setCurrentIndex(m_nSolutionCur);   // 20261024 ZJH 开着的那个（-1 = 占位字）
+    m_pSolutionCombo->setVisible(!m_lstSolutionLabels.isEmpty());   // 20261024 ZJH 方案库空不摆（a2 的「新建方案…」按钮占这个位置）
+}
+
+void TopBar::setNewRecipeAvailable(bool bAvailable) {
+    if (m_bNewRecipeAvailable == bAvailable) return;   // 20261024 ZJH 没变：不重灌
+    m_bNewRecipeAvailable = bAvailable;
+    refillRecipeCombo();
 }
 
 void TopBar::setRecipeSwitchEnabled(bool bEnabled) {
     // 20260914 ZJH 换型进行中禁掉它：连点两下会让第二次换型撞进第一次的停机/装配中间
     m_pRecipeCombo->setEnabled(bEnabled);
+    m_pSolutionCombo->setEnabled(bEnabled);   // 20261024 ZJH P2-a4 评审：换方案同样是换型，一起禁
 }
 
 void TopBar::setAppMode(bool bSetup) {
@@ -665,6 +725,7 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;
     syncRecipeManageVisible();
+    refillRecipeCombo();   // 20261024 ZJH P2-a4：「＋ 新建配方…」只在调机态露
 }
 
 void TopBar::syncRecipeManageVisible() {
@@ -732,8 +793,10 @@ bool TopBar::eventFilter(QObject* pWatched, QEvent* pEvent) {
     }
     // 20260925 ZJH 只拦配方下拉上的滚轮。展开后的列表是另一个部件（view），滚轮落在它上面，
     // 这里根本收不到，所以展开时照样能滚着挑；判一下 view 可见只是防某些样式把事件转回下拉本身
-    if (pWatched == m_pRecipeCombo && pEvent->type() == QEvent::Wheel
-        && !(m_pRecipeCombo->view() && m_pRecipeCombo->view()->isVisible())) {
+    // 20261024 ZJH P2-a4：方案下拉同样拦（换方案同样停线）
+    auto* pCombo = qobject_cast<QComboBox*>(pWatched);
+    if ((pWatched == m_pRecipeCombo || pWatched == m_pSolutionCombo) && pCombo && pEvent->type() == QEvent::Wheel
+        && !(pCombo->view() && pCombo->view()->isVisible())) {
         return true;   // 吞掉：不换项、不发 activated，也不往父控件冒泡（顶栏没有要滚的东西）
     }
     return QWidget::eventFilter(pWatched, pEvent);
