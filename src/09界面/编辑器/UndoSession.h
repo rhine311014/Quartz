@@ -134,7 +134,8 @@ public:
     bool recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());
     // 20261025 ZJH P2-b3b：不碰方案的反向命令（通讯插件实例：整机文件）——推之前先核对认得的方案（评审 3：推一条会把此刻的方案认下来，
     // 栈外写入（PLC / 远程写参数）就被吞了；这一步本身不改方案，没理由认）。对不上：清栈、说原因，再推这一条（成了新栈的第一步）
-    bool recordNeutralAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo);
+    // 20261025 ZJH P2-b4b2：strMergeKey 非空——同键 1 s 内合成一步（模板页草稿里连着拖的框）
+    bool recordNeutralAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());
     // 20261025 ZJH P2-b3：撤 / 重做之前先叫的（设备窗口把还在防抖的改动写掉、登记上——不然撤完一重读它就丢了）；可以挂多个
     void addFlushFn(std::function<void()> fn) { m_vecFlushFns.push_back(std::move(fn)); }
     // 20261025 ZJH P2-b4a：撤 / 重做之前先叫的「收掉进行中的一步」（编辑器就地框选：把手上的框按「完成」收掉、登记上——撤的就是它）。

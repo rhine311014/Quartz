@@ -96,6 +96,8 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         m_strRoiKey.clear();
         applyTool();
     });
+    // 20261025 ZJH P2-b4b2 评审 1：撤 / 重做换回了某条草稿——手柄重挂、掩模 / 负区域叠加与原点标记重画（同条目时没有新图来触发 showImage）
+    connect(m_pCtl, &TemplatePageController::draftRestoredByUndo, this, &TemplatePage::reapplyToolAfterUndo);
 }
 
 TemplatePage::~TemplatePage() = default;
@@ -837,6 +839,35 @@ void TemplatePage::applyTool() {
         break;
     }
     syncCenter();
+}
+
+bool TemplatePage::cancelRoiDrawForUndo() {
+    HalconView* pView = m_pStrip->view();
+    // 20261025 ZJH 没在画（手柄挂着时改动停住就进了草稿，那一步撤销栈里有）、或一个框都没有（没框时框工具本来就是画框态，
+    // 退了也会马上重进——再按撤销永远落不到栈上）：不归这里
+    if (!pView->roiDrawing() || !m_pCtl || m_pCtl->displayRoi().isEmpty()) return false;
+    pView->cancelRoiDraw();                   // 20261025 ZJH 还没拖出来：退出画框态（什么都没改）
+    m_strRoiKey.clear();                      // 20261025 ZJH 手柄要重挂
+    applyTool();                              // 20261025 ZJH 手柄按草稿 / 线上那份重挂
+    return true;                              // 20261025 ZJH 这一下归页面了
+}
+
+bool TemplatePage::undoStroke() {
+    if (!m_session.active()) return false;   // 20261025 ZJH 没有会话：不归这里
+    const bool bUndone = m_session.undo();   // 20261025 ZJH 一笔都没有（只有载入的区域）：假
+    refreshRegionOverlay();                  // 20261025 ZJH 累计区域重画
+    if (bUndone) m_pStrip->setRegionInfo(tr("已画 %1 笔").arg(m_session.shapeCount()));   // 20261025 ZJH 编辑条上的笔数跟上
+    return bUndone;                          // 20261025 ZJH 撤掉了一笔没有
+}
+
+void TemplatePage::closeRegionSessionForUndo() {
+    endRegionSession();   // 20261025 ZJH 一笔没画：收掉不提交（没有可丢的）
+}
+
+void TemplatePage::reapplyToolAfterUndo() {
+    m_strRoiKey.clear();   // 20261025 ZJH 手柄按此刻的草稿 / 线上那份重挂
+    applyTool();           // 20261025 ZJH 按工具重进图上编辑（掩模工具：重开会话，载入的是撤之后的掩模）
+    showImage();           // 20261025 ZJH 掩模 / 负区域叠加与原点标记重画（会话开着它自己不画）
 }
 
 void TemplatePage::endRoiUi() {

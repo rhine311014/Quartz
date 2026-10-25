@@ -190,6 +190,7 @@ signals:
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
     void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
+    void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
 
 private:
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
@@ -242,6 +243,8 @@ private:
     void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
     UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
     UndoSession*          m_pHookedSession = nullptr; // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
+    // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
+    void recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey = QString());
     std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾

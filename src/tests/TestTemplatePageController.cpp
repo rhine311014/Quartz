@@ -1463,7 +1463,7 @@ TEST_CASE("P2-b4b template page: a passed training is one step — undo puts the
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(rig.pCtl->undoBlockReason().isEmpty());
     REQUIRE(rig.refImage().contains(QStringLiteral(".v2-")));
-    CHECK(session.stack()->count() == 2);   // 20261025 ZJH 探针一步 + 训练一步
+    CHECK(session.stack()->count() == 3);   // 20261025 ZJH P2-b4b2：草稿里的框一步 + 探针一步 + 训练一步
     CHECK(session.undoText().contains(QStringLiteral("v2")));
     const QByteArray ba1 = session.currentSnapshot();
     QString strWhy;
@@ -1477,8 +1477,11 @@ TEST_CASE("P2-b4b template page: a passed training is one step — undo puts the
     CHECK(session.currentSnapshot() == ba1);
     CHECK_FALSE(rig.pCtl->draft().dirty());
     CHECK(rig.pCtl->onlineVersion() == 2);
-    // 20261025 ZJH 评审 5：训完又画了新框（草稿脏）再撤训练——新草稿不被盖掉；重做回 v2
+    // 20261025 ZJH 评审 5：训完又画了新框（草稿脏）再撤训练——新草稿不被盖掉；重做回 v2。
+    // P2-b4b2 之后登记了的框先撤的是框那一步：这里用不登记时画的框（同「草稿脏」）
+    bRecording = false;
     rig.pCtl->onRoiDrawn(ctlRoi(20, 20, 50, 50));
+    bRecording = true;
     REQUIRE(session.undo(&strWhy));
     CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 50.0);
     REQUIRE(session.redo(&strWhy));
@@ -1602,4 +1605,132 @@ TEST_CASE("P2-b4b template page: an outside write before a template step clears 
     CHECK(session.stack()->count() == 3);
     REQUIRE(session.undo(&strWhy));
     CHECK(session.currentSnapshot() == baC0);
+}
+
+TEST_CASE("P2-b4b2 template page drafts: each draft edit is one step that leaves the solution alone; box edits within 1 s merge, a repeat is not pushed; undo / redo put the draft back (on its entry); discarding is a step; training after a draft unwinds in order") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    bool bRecording = true;   // 20261025 ZJH 调机态
+    rig.pCtl->setUndoSession(&session, [&bRecording] { return bRecording; });
+    qint64 nMs = 0;   // 20261025 ZJH 假钟（合并不赌真实时长）
+    session.setClockFn([&nMs] { return nMs; });
+    session.setCurrentStationFn([] { return QStringLiteral("别的工位"); });   // 20261025 ZJH 编辑器此刻在别的工位：草稿步不认它
+    QSignalSpy spyDraft(rig.pCtl.get(), &TemplatePageController::draftRestoredByUndo);   // 20261025 ZJH 草稿换回了（只模板页接）
+    QSignalSpy spyRestored(rig.pCtl.get(), &TemplatePageController::restoredByUndo);      // 20261025 ZJH 方案换回了（草稿步不该发）
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QByteArray ba0 = session.currentSnapshot();
+    QString strWhy;
+    // 20261025 ZJH 框：停住两次（1 s 内）合一步；隔久了同一个框再报一次（停在原处）不压
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    nMs = 300;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 46, 46));
+    CHECK(session.stack()->count() == 1);
+    nMs = 5000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 46, 46));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());
+    CHECK(session.undoText().contains(QStringLiteral("框")));
+    // 20261025 ZJH 原点、建模键、掩模：各一步；方案一个字节都没动
+    rig.pCtl->onOriginClicked(20.0, 30.0);
+    nMs = 5100;
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    nMs = 5200;
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);   // 20261025 ZJH 同一个键 1 s 内：合进上一步
+    HalconCpp::HRegion hoMask;
+    hoMask.GenRectangle1(15.0, 15.0, 25.0, 25.0);
+    rig.pCtl->onMaskFinished(hoMask);
+    CHECK(session.stack()->count() == 4);
+    CHECK(session.currentSnapshot() == ba0);
+    CHECK(rig.pCtl->draft().bMask);
+    // 20261025 ZJH 评审 3：同一块掩模再「完成」、原点点同一处——没变，不压
+    rig.pCtl->onMaskFinished(hoMask);
+    rig.pCtl->onOriginClicked(20.0, 30.0);
+    CHECK(session.stack()->count() == 4);
+    // 20261025 ZJH 撤掩模 → 掩模没了、原点和建模键还在；撤建模键 → 回到没有这个键（不是 3）
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bOrigin);
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().modelParams.contains(QStringLiteral("numLevels")));
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bOrigin);
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    REQUIRE(session.undo(&strWhy));   // 20261025 ZJH 连着拖的框一起撤：回到没有草稿
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 40.0);
+    CHECK(spyDraft.count() == 4);      // 20261025 ZJH 每次都喊页面（手柄重挂、掩模 / 原点重画）
+    CHECK(spyRestored.count() == 0);   // 20261025 ZJH 评审 6：方案没动，不让运行窗口重算模板状态
+    CHECK(session.currentSnapshot() == ba0);
+    // 20261025 ZJH 重做一路回来：框 46（连着拖合成的一步取的是后一次）、原点、建模键 4、掩模
+    REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    for (int i = 0; i < 3; ++i) REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    CHECK(rig.pCtl->draft().bOrigin);
+    CHECK(rig.pCtl->draft().modelParams.value(QStringLiteral("numLevels")).toInt() == 4);
+    CHECK(rig.pCtl->draft().bMask);
+    CHECK(spyDraft.count() == 8);   // 20261025 ZJH 重做也喊
+    // 20261025 ZJH 放弃改动：一步；撤销把整份草稿放回来
+    rig.pCtl->discardDraft();
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(session.stack()->count() == 5);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bOrigin);
+    // 20261025 ZJH 没有草稿时放弃改动：没变，不压
+    REQUIRE(session.redo(&strWhy));
+    rig.pCtl->discardDraft();
+    CHECK(session.stack()->count() == 5);
+    // 20261025 ZJH 画框 → 训练：撤训练放回草稿（框 44），再撤框回到没有草稿；方案回到训练之前
+    const QByteArray baT0 = session.currentSnapshot();
+    nMs = 9000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 44.0);
+    CHECK(rig.pCtl->draft().dirty());
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(session.currentSnapshot() == baT0);
+    // 20261025 ZJH 撤的是别的条目的草稿：选回那一条（加一份模板好有两条）
+    REQUIRE(rig.pCtl->addTemplate());
+    rig.pCtl->refresh();
+    QString strT0, strT1;   // 20261025 ZJH 两份模板的条目键
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {
+        if (x.nTemplate == 0) strT0 = x.key();
+        if (x.nTemplate == 1) strT1 = x.key();
+    }
+    REQUIRE((!strT0.isEmpty() && !strT1.isEmpty()));
+    REQUIRE(rig.pCtl->select(strT1));
+    nMs = 20000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 48, 48));
+    REQUIRE(rig.pCtl->select(strT0));
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(rig.pCtl->current());
+    CHECK(rig.pCtl->current()->key() == strT1);
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    // 20261025 ZJH 负区域：一步（这一条已有草稿：两边都有草稿时比较落到负区域那一条）；撤销拿掉
+    nMs = 40000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 30, 30));
+    HalconCpp::HRegion hoClutter;
+    hoClutter.GenRectangle1(30.0, 30.0, 35.0, 35.0);
+    const int nIdxC = session.stack()->index();
+    rig.pCtl->onClutterFinished(hoClutter);
+    CHECK(rig.pCtl->draft().bClutter);
+    CHECK(session.stack()->index() == nIdxC + 1);
+    CHECK(session.undoText().contains(QStringLiteral("负区域")));
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bClutter);
+    CHECK(rig.pCtl->draft().bRoi);   // 20261025 ZJH 框那一步还在
+    // 20261025 ZJH 不登记的时候（生产态）：草稿照样改、栈不动
+    bRecording = false;
+    const int nOff = session.stack()->index();
+    const int nCountOff = session.stack()->count();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 50, 50));
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(session.stack()->index() == nOff);
+    CHECK(session.stack()->count() == nCountOff);
 }

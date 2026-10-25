@@ -65,6 +65,15 @@ public:
     RegionEditSession::Kind regionSessionKind() const { return m_session.kind(); }   // 20261011 ZJH Q2c-T10 此刻的区域会话（掩模 / 负区域 / 没有）
     QPushButton* touchButton() const { return m_pBtnTouch; }   // 20261021 ZJH Q16b-P3「取样」开关
     bool touchActive() const { return m_bTouch; }              // 20261021 ZJH 取样开着
+    // 20261025 ZJH P2-b4b2：撤 / 重做那头（运行窗口）用——
+    // 掩模 / 负区域会话开着没有、开着但一笔都没画（这时撤销放行到栈）、撤会话里的一笔（一笔都没有交回假）
+    bool regionSessionActive() const { return m_session.active(); }
+    bool regionSessionEmpty() const { return m_session.active() && m_session.shapeCount() == 0; }
+    bool undoStroke();
+    void closeRegionSessionForUndo();   // 20261025 ZJH 收掉一笔没画的会话（不提交；撤完 reapplyToolAfterUndo 按工具重开）
+    void reapplyToolAfterUndo();        // 20261025 ZJH 撤 / 重做之后按当前工具重进图上编辑、重画叠加
+    // 20261025 ZJH 点了「重新框」还没拖出来——退出画框态、手柄按草稿 / 线上那份重挂（真退了交回真；没在画 / 没有框交回假）
+    bool cancelRoiDrawForUndo();
 
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）

@@ -5853,6 +5853,150 @@ int scenarioDeviceUndo() {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b4b2 场景 tplundo（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b4b 细则」）：模板页上的撤销——
+// 拖出新框进草稿是一步、窗口撤销撤回去手柄跟着回；点了「重新框」还没拖出来时撤销只退出画框态（栈与草稿不动）；
+// 掩模会话里撤销撤一笔（栈不动）、没笔可撤照实说、重做说先收会话，「完成」是一步、撤销把掩模草稿撤回去
+int scenarioTplUndo() {
+    auto* pRig = new AsmUiRig();   // 20261025 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    // 20261025 ZJH 第二个形状匹配：一个框都没有（框工具在它上面本来就是画框态）
+    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    pump(200);
+    expect(!strShape.isEmpty() && !strShape2.isEmpty(), "two shape matches inserted", strWhy);
+    if (strShape.isEmpty() || strShape2.isEmpty()) return 1;
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261025 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    expect(pRig->sol.setParam(kPlain, strShape2, QStringLiteral("modelRoi"), QVariantMap(), pRig->registry, &strWhy), "second shape match has no box", strWhy);   // 20261025 ZJH 缺省是 0,0,100,100
+    TemplatePageHooks h;   // 20261025 ZJH 钩子同 tplpage（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261025 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261025 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放（同组合根：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pCtl->setUndoSession(pSession, [] { return true; });
+    pump(150);
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    auto* pFooter = pRig->pWin->findChild<StatusFooter*>();
+    expect(pBtnTpl && pFooter, "template segment and footer found");
+    if (!pBtnTpl || !pFooter) return 1;
+    pBtnTpl->click();
+    pump(300);
+    expect(pPage->focusEntry(kPlain, strShape, TplTool::Box), "entry focused with the box tool");
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "image loaded and evaluated");
+    pump(200);
+    HalconView* pView = pPage->strip()->view();
+    expect(!pView->roiDrawing(), "not drawing at the start (offscreen: handles do not attach, only the drawing mode and the shown box are checked)");
+    bool bOk = false;
+    QString strMsg;
+    // 20261025 ZJH ① 拖出一个新框（视图发 roiDrawn，与松手同一条路）：进草稿是一步；窗口撤销撤回去、手柄回到线上的框；重做回来
+    const int nIdx0 = pSession->stack()->index();
+    emit pView->roiDrawn(QVariantMap{{QStringLiteral("r1"), 120.0}, {QStringLiteral("c1"), 120.0}, {QStringLiteral("r2"), 320.0}, {QStringLiteral("c2"), 420.0}});
+    pump(200);
+    expect(pCtl->draft().dirty() && pSession->stack()->index() == nIdx0 + 1, "a drawn box is one step", QString::number(pSession->stack()->index()));
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && !pCtl->draft().dirty(), "undo takes the box out of the draft", strMsg);
+    expect(pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 400.0, "the shown box is the online one again");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(200);
+    expect(bOk && pCtl->draft().dirty() && pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 420.0, "redo puts the box back", strMsg);
+    // 20261025 ZJH ② 点「重新框」还没拖：撤销只退出画框态——栈不动、草稿还在、手柄回到草稿的框；底栏说了
+    QPushButton* pRedraw = nullptr;
+    for (QPushButton* p : pPage->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("重新框")) pRedraw = p;
+    }
+    expect(pRedraw && pRedraw->isEnabled(), "redraw button found");
+    if (!pRedraw) return 1;
+    pRedraw->click();
+    pump(150);
+    expect(pView->roiDrawing(), "redraw starts drawing");
+    const int nIdx1 = pSession->stack()->index();
+    strMsg = pRig->pWin->undoRedo(false, &bOk);   // 20261025 ZJH 画框态下重做照常走栈（这里没有可重做的），不退画框
+    pump(100);
+    expect(!bOk && pView->roiDrawing() && pSession->stack()->index() == nIdx1, "redo while drawing goes to the stack and keeps drawing", strMsg);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && !pView->roiDrawing(), "undo while drawing only leaves the drawing mode", strMsg);
+    expect(pSession->stack()->index() == nIdx1 && pCtl->draft().dirty() && pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 420.0,
+           "stack and draft untouched by leaving the drawing mode");
+    expect(pFooter->hintText().contains(QStringLiteral("重新框")), "footer says the drawing mode was left", pFooter->hintText());
+    // 20261025 ZJH ③ 掩模会话：一笔没画——撤 / 重做放行到栈（一条探针步撤了再重做），会话按工具重开；
+    // 画过一笔：重做说先收会话、撤销撤这一笔（栈不动、会话还开着）
+    expect(pPage->focusEntry(kPlain, strShape, TplTool::Mask), "mask tool focused");
+    expect(pumpUntil([&] { return pPage->regionSessionKind() == RegionEditSession::Kind::Mask; }, 5000), "mask session running");
+    const int nIdx2 = pSession->stack()->index();
+    // 20261025 ZJH 一条与模板无关的步（反向命令探针：撤 / 重做都不喊模板页）——会话重开只能靠运行窗口撤完那一下
+    pSession->recordAction(QStringLiteral("探针"), [](QString*) { return true; }, [](QString*) { return true; });
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && pSession->stack()->index() == nIdx2 && pCtl->draft().dirty(), "undo with an empty mask session goes to the stack", strMsg);
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask session reopened after the undo");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(200);
+    expect(bOk && pSession->stack()->index() == nIdx2 + 1, "redo with an empty mask session goes to the stack", strMsg);
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask session reopened after the redo");
+    strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261025 ZJH 探针撤掉（下面画完掩模那一步截掉它）
+    pump(200);
+    expect(bOk && pSession->stack()->index() == nIdx2 && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "probe undone again, session open", strMsg);
+    emit pPage->strip()->regionNewShape();
+    pump(100);
+    emit pView->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261025 ZJH 一笔（离屏挂不上手柄：直接发视图收笔的信号）
+    pump(150);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    expect(!bOk && strMsg.contains(QStringLiteral("完成")), "redo in the mask session with a stroke asks to finish first", strMsg);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(150);
+    expect(bOk && strMsg.contains(QStringLiteral("上一笔")) && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "undo in the mask session takes back the stroke", strMsg);
+    expect(pPage->regionSessionEmpty(), "the stroke is really gone from the session");
+    expect(pSession->stack()->index() == nIdx2 && pCtl->draft().dirty() && !pCtl->draft().bMask, "stroke undo and refused redo never touch the stack");
+    // 20261025 ZJH ④ 再画一笔、完成：一步；撤销把掩模草稿撤回去（框的草稿还在）
+    emit pPage->strip()->regionNewShape();
+    pump(100);
+    emit pView->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261025 ZJH 一笔（离屏挂不上手柄：直接发视图收笔的信号）
+    pump(150);
+    emit pPage->strip()->regionFinish();
+    pump(250);
+    expect(pCtl->draft().bMask && pSession->stack()->index() == nIdx2 + 1, "finishing the mask is one step", QString::number(pSession->stack()->index()));
+    expect(pView->editRegionShown(), "the finished mask is drawn on the image");
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && !pCtl->draft().bMask && pCtl->draft().bRoi, "undo takes the mask out of the draft, the box stays", strMsg);
+    expect(!pView->editRegionShown(), "the mask overlay goes away with the undo (same entry: no new image to redraw it)");
+    // 20261025 ZJH ⑤ 一个框都没有的条目：框工具本来就是画框态——撤销照常撤上一步（框那一步，选回第一条），不被「退出重新框」吞掉
+    expect(pPage->focusEntry(kPlain, strShape2, TplTool::Box), "boxless entry focused with the box tool");
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized(); }, 10000), "boxless entry has an image");
+    pump(200);
+    expect(pView->roiDrawing() && pCtl->displayRoi().isEmpty(), "no box: the box tool is drawing");
+    const int nIdx3 = pSession->stack()->index();
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && pSession->stack()->index() == nIdx3 - 1 && pCtl->current() && pCtl->current()->strNode == strShape && !pCtl->draft().dirty(),
+           "undo on a boxless entry undoes the previous step (the box) and selects its entry", strMsg);
+    return g_nFails;
+}
+
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -7196,6 +7340,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
+    else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
@@ -7547,6 +7692,15 @@ TEST_CASE("P2-b3a device window undo: a live camera parameter undo sends the old
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS deviceundo")));
+}
+
+// 20261025 ZJH P2-b4b2 模板页上的撤销
+TEST_CASE("P2-b4b2 template page undo: a drawn box is one step and undo moves the handles back; undo while redrawing only leaves the drawing mode; in the mask session undo takes back a stroke and never touches the stack, finishing the mask is one step") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplundo")));
 }
 
 TEST_CASE("Q11a-T5 wizard cyclic motion: word channels only, the map box shows defaults, edits go into the draft, overlap blocks step 1, the map survives switching, generation and a later edit reach the solution") {

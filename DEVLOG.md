@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 20:49 - P2-b4b2 模板页草稿进栈
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 模板页草稿（框、掩模 / 负区域「完成」、原点、建模键、放弃改动）各登记成一步不碰方案的反向命令：撤销摆回改之前的草稿、同键 1 s 合一步、没变不压（区域按内容比）、撤别的条目先选过去、单独信号 draftRestoredByUndo 让模板页重挂手柄并重画叠加；运行窗口撤 / 重做时模板页上进行中的编辑先归页面（掩模会话里撤一笔、一笔没画放行到栈并重开会话、重新框时撤销只退画框态）。评审（Sonnet）重要 1 / 次要 7：改 6 处、2 处写进取舍；变异 28 处 27 红（第一轮存活 4 处：负区域比较、框位置比较、撤一笔真撤掉三处补断言后变红）；剩 1 处：退出画框态那一行与随后重挂工具里的收框重复（等价）；全量 4494 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b4 撤销栈（模板与框）
+
 ### 19:26 - P2-b4b1 模板页写方案进栈
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

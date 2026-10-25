@@ -42,6 +42,7 @@
 #include <QScreen>           // 20261019 ZJH Q14d：对话框按屏幕可用区域缩
 #include "ExposePageRows.h"  // 20261019 ZJH Q14c：exposedValueNote（结果值的标志说明，同配方参数和结果页）
 #include <QScopedValueRollback>   // 20261019 ZJH Q14c 评审 A-1：写开放参数防重入
+#include <QScopeGuard>            // 20261025 ZJH P2-b4b2：撤 / 重做收尾时让模板页按工具重开会话
 #include "FreePlacer.h"      // 20261019 ZJH Q14a：生产态自由摆放
 #include "UiCatalog.h"       // 20261019 ZJH Q14a：种类规格（单例 = 内建面板）
 #include "UiDesignerPage.h"  // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
@@ -1906,6 +1907,35 @@ QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     if (!m_pUndoSession) return QString();   // 20261025 ZJH 没有会话（按钮本不露面）
     QString strMsg;   // 20261025 ZJH 给人看的结果
     bool bOk = false;
+    // 20261025 ZJH P2-b4b2：模板页上进行中的编辑先归页面——掩模 / 负区域会话里画过笔：Ctrl+Z 撤会话里的一笔（会话自己的撤销），
+    // 不动撤销栈，重做说先收掉会话；会话开着但一笔没画：收掉会话、照常撤 / 重做栈（撤完按工具重开会话，载入撤之后的掩模）；
+    // 点了「重新框」还没拖出来：撤销只退出画框态（什么都没改，不顺手撤掉上一步）
+    bool bReopenTool = false;   // 20261025 ZJH 撤完要让模板页按工具重进图上编辑
+    if (m_pTemplatePage && m_pTemplatePage->isVisible()) {
+        bool bPage = false;   // 20261025 ZJH 这一下归页面了
+        if (m_pTemplatePage->regionSessionEmpty()) {   // 20261025 ZJH 评审 2：一笔没画——放行到栈
+            m_pTemplatePage->closeRegionSessionForUndo();
+            bReopenTool = true;
+        } else if (m_pTemplatePage->regionSessionActive()) {
+            bPage = true;
+            bOk = bUndo && m_pTemplatePage->undoStroke();   // 20261025 ZJH 重做不撤笔
+            strMsg = bUndo ? (bOk ? tr("撤掉了上一笔（整个不要了点编辑条上的「取消」）") : tr("这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）"))
+                           : tr("正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做");   // 20261025 ZJH 结果说给人听
+        } else if (bUndo && m_pTemplatePage->cancelRoiDrawForUndo()) {
+            bPage = true;   // 20261025 ZJH 只退出了画框态
+            bOk = true;     // 20261025 ZJH 退出画框态算做成
+            strMsg = tr("退出了重新框（没有改动；再按一次撤销上一步）");
+        }
+        if (bPage) {
+            if (pOk) *pOk = bOk;                              // 20261025 ZJH 交回做没做成
+            m_pFooter->showHint(strMsg, bOk ? 3000 : 6000);   // 20261025 ZJH 底栏说
+            return strMsg;                                    // 20261025 ZJH 栈没动
+        }
+    }
+    // 20261025 ZJH 收过一笔没画的掩模会话：撤 / 重做（成没成）之后模板页按工具重开会话、重画叠加
+    const auto reopen = qScopeGuard([this, bReopenTool] {
+        if (bReopenTool && m_pTemplatePage) m_pTemplatePage->reapplyToolAfterUndo();
+    });
     if (m_pFlowEditor && m_pFlowEditor->undoSession() == m_pUndoSession) {
         bOk = m_pFlowEditor->undoRedoStep(bUndo, &strMsg);   // 20261025 ZJH 有编辑区：经它（作废「仍然写入」那一条）
     } else {

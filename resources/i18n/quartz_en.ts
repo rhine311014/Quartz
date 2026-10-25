@@ -31659,6 +31659,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Undo / redo only in setup mode</translation>
         </message>
         <message>
+            <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
+            <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）</source>
+            <translation>No stroke drawn yet to undo (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做</source>
+            <translation>Editing a mask / clutter region: click "Finish" or "Cancel" on the edit bar before redoing</translation>
+        </message>
+        <message>
+            <source>退出了重新框（没有改动；再按一次撤销上一步）</source>
+            <translation>Left redraw mode (nothing changed; press undo again to undo the previous step)</translation>
+        </message>
+        <message>
             <source>已撤销：%1</source>
             <translation>Undone: %1</translation>
         </message>
@@ -34090,8 +34106,32 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert could not start</translation>
         </message>
         <message>
+            <source>框模板「%1」</source>
+            <translation>Box template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」的掩模</source>
+            <translation>Change the mask of template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」的负区域</source>
+            <translation>Change the clutter region of template "%1"</translation>
+        </message>
+        <message>
             <source>设「%1」的参考点</source>
             <translation>Set the reference point of "%1"</translation>
+        </message>
+        <message>
+            <source>设模板「%1」的原点</source>
+            <translation>Set the origin of template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」草稿里的%2</source>
+            <translation>Change %2 in the draft of template "%1"</translation>
+        </message>
+        <message>
+            <source>放弃模板「%1」的改动</source>
+            <translation>Discard the changes to template "%1"</translation>
         </message>
         <message>
             <source>这一条不用训练</source>

@@ -426,14 +426,21 @@ void TemplatePageController::startQueued() {
 
 void TemplatePageController::onRoiDrawn(const QVariantMap& roi) {
     if (!current()) return;
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿（撤销换回它）
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿（没有 = 空草稿）
     TemplateDraft& d = m_mapDraft[m_strSelected];
     d.bRoi = true;
     d.roi = roi;
+    // 20261025 ZJH 停住 / 松手都写一次：同一条模板的框 1 s 内连着改合成一步
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "框模板「%1」").arg(entryTitle(*current())), m_strSelected, bHad, before,
+                    QStringLiteral("tpldraft/") + m_strSelected + QStringLiteral("/roi"));
     emit changed();
 }
 
 void TemplatePageController::onMaskFinished(const HalconCpp::HRegion& hoMask) {
     if (!current()) return;
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
     TemplateDraft& d = m_mapDraft[m_strSelected];
     if (regionAreaOf(hoMask) <= 0) {   // 20261011 ZJH 空区域 = 清空掩模
         d.bMask = false;
@@ -444,11 +451,14 @@ void TemplatePageController::onMaskFinished(const HalconCpp::HRegion& hoMask) {
         d.bMaskCleared = false;
         d.hoMask = hoMask;
     }
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」的掩模").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();
 }
 
 void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutter) {
     if (!current()) return;
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
     TemplateDraft& d = m_mapDraft[m_strSelected];
     if (regionAreaOf(hoClutter) <= 0) {   // 20261011 ZJH Q2c-T10 空区域 = 清空负区域
         d.bClutter = false;
@@ -459,6 +469,7 @@ void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutt
         d.bClutterCleared = false;
         d.hoClutter = hoClutter;
     }
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」的负区域").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();
 }
 
@@ -488,22 +499,83 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
         emit changed();
         return;
     }
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
     TemplateDraft& d = m_mapDraft[m_strSelected];
     d.bOrigin = true;
     d.dOriginRow = dRow;
     d.dOriginCol = dCol;
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "设模板「%1」的原点").arg(entryTitle(*pE)), m_strSelected, bHad, before);
     emit changed();
 }
 
 void TemplatePageController::setDraftModelParam(const QString& strKey, const QVariant& value) {
     if (!current()) return;
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
     m_mapDraft[m_strSelected].modelParams.insert(strKey, value);
+    // 20261025 ZJH 数值框连着拖：同一条模板同一个键 1 s 内合成一步
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」草稿里的%2").arg(entryTitle(*current()), specLabel(strKey)), m_strSelected, bHad, before,
+                    QStringLiteral("tpldraft/") + m_strSelected + QLatin1Char('/') + strKey);
     emit changed();
 }
 
 void TemplatePageController::discardDraft() {
+    if (!current()) return;   // 20261025 ZJH P2-b4b2：没有选中：没有可放弃的（步名要条目标题）
+    const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：放弃之前有没有草稿（撤销放回）
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 放弃之前那份草稿
     m_mapDraft.remove(m_strSelected);
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "放弃模板「%1」的改动").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();
+}
+
+namespace {
+// 20261025 ZJH P2-b4b2 评审 3：两块区域内容一样吗（读不了按不一样：宁可多压一步，不吞掉改动）
+bool sameRegion(const HalconCpp::HRegion& a, const HalconCpp::HRegion& b) {
+    try {
+        return a.TestEqualRegion(b) != 0;   // 20261025 ZJH 逐像素同一块
+    } catch (const HalconCpp::HException&) {
+        return false;   // 20261025 ZJH 未初始化 / 算子出错：按不一样
+    }
+}
+
+// 20261025 ZJH P2-b4b2：两份草稿一样吗（没有 = 空草稿；区域按内容比）——一样就不压一步（停在原处又报一次、同一块掩模再「完成」、原点点同一处）
+bool sameDraft(bool bHadA, const TemplateDraft& a, bool bHadB, const TemplateDraft& b) {
+    if (!bHadA && !bHadB) return true;                      // 20261025 ZJH 两边都没有草稿
+    if (bHadA != bHadB) return !a.dirty() && !b.dirty();   // 20261025 ZJH 一边没有：另一边也没改过才算一样
+    if (a.bMask != b.bMask || (a.bMask && !sameRegion(a.hoMask, b.hoMask))) return false;                  // 20261025 ZJH 掩模
+    if (a.bClutter != b.bClutter || (a.bClutter && !sameRegion(a.hoClutter, b.hoClutter))) return false;   // 20261025 ZJH 负区域
+    return a.bRoi == b.bRoi && a.roi == b.roi && a.bMaskCleared == b.bMaskCleared && a.bClutterCleared == b.bClutterCleared && a.bOrigin == b.bOrigin
+           && a.dOriginRow == b.dOriginRow && a.dOriginCol == b.dOriginCol && a.modelParams == b.modelParams;   // 20261025 ZJH 其余逐项比
+}
+}   // namespace
+
+void TemplatePageController::recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey) {
+    if (!m_pUndoSession || (m_fnUndoRecording && !m_fnUndoRecording())) return;   // 20261025 ZJH 没接会话 / 生产态：不登记
+    const bool bHadAfter = m_mapDraft.contains(strKey);          // 20261025 ZJH 改之后有没有草稿（重做摆回它）
+    const TemplateDraft after = m_mapDraft.value(strKey);        // 20261025 ZJH 改之后那份草稿
+    if (sameDraft(bHadBefore, before, bHadAfter, after)) return;   // 20261025 ZJH 没变（停住在原处又报一次）：不压
+    const QPointer<TemplatePageController> pSelf(this);   // 20261025 ZJH 控制器先没了：命令里什么都不做
+    // 20261025 ZJH 把这一条的草稿摆成某一份（没有 = 删掉），模板页跟上（手柄重挂、掩模 / 原点重画、状态字）；
+    // 方案没动，不发 restoredByUndo（那个让运行窗口重算模板状态、读版本）
+    const auto fnPut = [pSelf, strKey](bool bHad, const TemplateDraft& d) {
+        if (!pSelf) return;                                  // 20261025 ZJH 控制器已析构
+        if (bHad) pSelf->m_mapDraft[strKey] = d;              // 20261025 ZJH 有：摆成这一份
+        else pSelf->m_mapDraft.remove(strKey);                // 20261025 ZJH 没有：删掉
+        if (pSelf->m_strSelected != strKey) pSelf->select(strKey);   // 20261025 ZJH 撤的是别的条目的草稿：选过去让人看见撤了什么（被过滤掉选不上就照旧）
+        emit pSelf->draftRestoredByUndo();                   // 20261025 ZJH 模板页跟上
+        emit pSelf->changed();                               // 20261025 ZJH 清单「已改未训练」、按钮
+    };
+    m_pUndoSession->recordNeutralAction(strText,
+                                        [fnPut, bHadBefore, before](QString*) {
+                                            fnPut(bHadBefore, before);   // 20261025 ZJH 撤销：摆回改之前
+                                            return true;                 // 20261025 ZJH 草稿总摆得上
+                                        },
+                                        [fnPut, bHadAfter, after](QString*) {
+                                            fnPut(bHadAfter, after);     // 20261025 ZJH 重做：摆回改之后
+                                            return true;                 // 20261025 ZJH 草稿总摆得上
+                                        },
+                                        strMergeKey);   // 20261025 ZJH 框 / 建模键：同键 1 s 内合一步
 }
 
 const TemplateDraft& TemplatePageController::draft() const {
