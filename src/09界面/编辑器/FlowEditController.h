@@ -53,6 +53,7 @@
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
+#include "SourceCameraEdit.h"   // 20261026 ZJH P2-c3：图像源页就地改相机的钩子（成员按值）
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
@@ -76,6 +77,7 @@ class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 namespace quartz::ui {
 
 class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
+class SourceCameraPanel;   // 20261026 ZJH P2-c3：「图像源」页的相机区
 class EditorToolBar;
 class FlowCanvas;
 class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
@@ -192,6 +194,10 @@ public:
     void setPanelsDetached(bool bDetached);
     // 20261021 ZJH Q17-P3（设计 R3）：工具流程区「图像源」页下面挂宿主的面板（图集），页签改成 strTitle；挂过的再挂只改字
     void addSourcePanel(QWidget* pPanel, const QString& strTitle);
+    // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
+    // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
+    void setSourceCameraHooks(SourceCameraHooks hooks);
+    SourceCameraPanel* sourceCameraPanel() const { return m_pSourceCams; }   // 20261026 ZJH 用例
     // 20261021 ZJH Q17-P4（设计 R4）：宿主把一条外来记录钉在预览条上（装配拍照工步：某个拍照位置这一轮的图，strNodeFilter = 它的 Mark 节点）；
     // 钉着时产线记录流不换画面。unpinPreview 收回并清空（下一条记录照常上屏）
     void pinPreview(const RecordView& v, const QString& strNodeFilter);
@@ -336,6 +342,8 @@ public:
     void afterParamWritten(const QString& strStation, const QString& strNode, const QString& strKey);
 
 signals:
+    // 20261026 ZJH P2-c3：「图像源」页改了 / 撤回了一台相机的参数（组合根据此让设备窗口的参数表跟上）
+    void cameraFeatureEdited(const QString& strCamera);
     // 20260923 ZJH 画布选中变化转发出去——宿主（运行画面）据此把「模板设置」按钮的可用性跟上。
     // 直接把 FlowCanvas 的信号暴露给宿主也行，但那会让宿主认识 FlowCanvas 这个类型；
     // 本控制器已经是那些部件的唯一主人，转发一层更干净
@@ -599,6 +607,13 @@ private:
     QSplitter* m_pParamSplit = nullptr;       // 20261021 ZJH Q17-P3：「参数」页签的竖向分割器（收回来时条放回它顶上）
     void syncBvPage();                        // 20261021 ZJH Q17-P3：条露不露 → 说明栏那一页露不露（刚露出来时翻过去）
     void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
+    SourceCameraPanel* m_pSourceCams = nullptr;   // 20261026 ZJH P2-c3：「图像源」页的相机区（曝光、增益、像素当量、图像源读哪台）
+    SourceCameraHooks m_srcHooks;                 // 20261026 ZJH P2-c3：组合根给的钩子（加了一个撤销后刷新）
+    QString m_strSourceSig;                       // 20261026 ZJH P2-c3 评审 S1：上一次摆页面时的签名（没变不重摆：重摆要现读相机）
+    QString sourcePageSignature() const;          // 20261026 ZJH 页面依赖的东西摆成一串（工位、相机表、图像源与它读哪台、方案里的曝光增益、像素当量、能不能改）——不碰相机
+    void refreshSourcePageIfChanged();            // 20261026 ZJH 签名变了才重摆（改参 / 撤销 / 外部改 / 切调机态都来问一次）
+    void onSourceFeatureEdited(const QString& strCamera, const QString& strKey, const QString& strValue);   // 20261026 ZJH P2-c3：页上改了相机参数
+    void onSourceCameraChosen(const QString& strNode, const QString& strCamera);                          // 20261026 ZJH P2-c3：页上给图像源选了相机
     NodeResultView*  m_pResult = nullptr;
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;

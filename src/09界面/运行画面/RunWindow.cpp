@@ -579,18 +579,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 是答非所问
     // 20260915 ZJH M5-T2：「标定」。与「模板设置」同一道闸；没选工位就提示（向导是按工位做的）
     connect(m_pTopBar, &TopBar::calibClicked, this, [this] {
-        if (!guardSetupOnly(tr("做标定"))) return;
-        if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1
         // 20260923 ZJH 改问 effectiveStation：调机态左栏已经没有工位栏了，见头文件那段
-        const QString strStation = effectiveStation();
-        if (strStation.isEmpty()) {
-            // 20260923 ZJH 提示语也要按态说对——指着一个当前看不见的面板让用户去点，比不提示更糟
-            m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
-                                    ? tr("先在编辑区顶栏选一个工位，再点「标定」")
-                                    : tr("先在左栏点一个工位，再点「标定」"), 3000);
-            return;
-        }
-        emit calibRequested(strStation);
+        requestCalibration(effectiveStation());   // 20261026 ZJH P2-c3：两道闸抽进 requestCalibration（图像源页「去标定…」也走它）
     });
     // 20260929 ZJH M9 C4b：「设备」入口——两道闸同标定（调机态 + 设备设置权限），过了让组合根开设备窗口
     connect(m_pTopBar, &TopBar::deviceClicked, this, [this] {
@@ -1965,6 +1955,19 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
         }
     }
     refreshUndoButtons();
+}
+
+void RunWindow::requestCalibration(const QString& strStation) {
+    if (!guardSetupOnly(tr("做标定"))) return;                              // 20260915 ZJH 调机态才做
+    if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1：标定权限（不够时弹登录）
+    if (strStation.isEmpty()) {
+        // 20260923 ZJH 提示语也要按态说对——指着一个当前看不见的面板让用户去点，比不提示更糟
+        m_pFooter->showHint(m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup
+                                ? tr("先在编辑区顶栏选一个工位，再点「标定」")
+                                : tr("先在左栏点一个工位，再点「标定」"), 3000);
+        return;
+    }
+    emit calibRequested(strStation);   // 20260915 ZJH 组合根开标定向导
 }
 
 void RunWindow::refreshUndoButtons() {

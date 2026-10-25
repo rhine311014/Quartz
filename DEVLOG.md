@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 05:37 - P2-c3 图像源页就地改相机
+- **修改文件**: `src/09界面/编辑器/SourceCameraEdit.h/.cpp`（新）, `src/09界面/编辑器/SourceCameraPanel.h/.cpp`（新）, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestSourceCameraEdit.cpp`（新）, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
+- **修改类型**: 新增
+- **修改内容**: 工具流程面板「图像源」页每台相机一行曝光（µs）/ 增益（dB），按相机此刻的值，停手 0.3 s 交、改了就生效、一步撤销（撤销下发相机原来那个值、方案放回），合并键与设备窗口相同；像素当量只读 +「去标定…」（走运行画面标定入口的闸）；多相机工位每个图像源「读哪台」下拉；页面按签名比对跟上外部改动、撤销、切态；设备窗口只重建参数表。评审（Sonnet）严重 1 / 重要 7 / 次要 9 全改或写进取舍；变异 27 处 26 红（存活 1 处是多余的刷新，已删）；全量 4516 条两遍全绿
+- **关联功能**: P2 里程碑 2 · P2-c 相机就地改与多相机检测工位
+
 ### 04:03 - P2-c1 运行时多相机检测工位
 - **修改文件**: `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/abi/FramePick.h`（新）, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/tests/TestAbi.cpp`, `src/01视觉内核/StationFrameSource.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/LineSteps.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/AssemblerPositionPort.cpp`, `src/tests/TestStationMultiCam.cpp`（新）, `src/tests/TestImageSource.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`（新）
 - **修改类型**: 新增

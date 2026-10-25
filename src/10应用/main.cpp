@@ -1722,6 +1722,7 @@ int main(int argc, char* argv[]) {
                                quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::Calibration, false), true, &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
         }
+        editor.refreshParams();   // 20261026 ZJH P2-c3 评审 S1：图像源页的像素当量跟上（新标定在重装后的运行器里）
         if (!bRecordCalib || !bOldReadable) return;   // 20261025 ZJH 生产态 / 没接会话：不登记（20261026 ZJH 原来的读不开：也不登记）
         QFile fNewCalib(strCalibFile);
         if (!fNewCalib.open(QIODevice::ReadOnly)) {   // 20261026 ZJH 评审 2：保存后的读不开——重做不知道写什么，不登记
@@ -1871,6 +1872,22 @@ int main(int argc, char* argv[]) {
     };
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
+    // 20261026 ZJH P2-c3：工具流程面板「图像源」页就地改曝光 / 增益——与设备窗口同一份读写（现读相机值、在线下发、对位基线跟着换）
+    {
+        quartz::ui::SourceCameraHooks srcHooks;            // 20261026 ZJH 页上的钩子
+        srcHooks.fnFeatureInfo = devHooks.fnFeatureInfo;   // 20261026 ZJH 读相机此刻的值与范围
+        srcHooks.fnApplyLive = devHooks.fnApplyLive;       // 20261026 ZJH 在线下发
+        srcHooks.fnOpenCalib = [&window](const QString& strSt) { window.requestCalibration(strSt); };   // 20261026 ZJH 「去标定…」走运行画面标定入口（调机态 + 标定权限）
+        srcHooks.fnMmPerPixel = [&assembler](const QString& strSt) {   // 20261026 ZJH 工位标定的像素当量（工位运行器载入的那一份）
+            quartz::vision::StationRunner* pRunner = assembler.runner(strSt);   // 20261026 ZJH 此刻的运行器（重装后是新的，现取）
+            const quartz::abi::ICalibView* pCalib = pRunner ? pRunner->calibration() : nullptr;   // 20261026 ZJH 它载入的标定（构造后只读）
+            return (pCalib && pCalib->hasScale()) ? pCalib->mmPerPixel() : 0.0;   // 20261026 ZJH 没装起来 / 没标定 = 0
+        };
+        editor.setSourceCameraHooks(srcHooks);   // 20261026 ZJH 交编辑器（它再加一个撤销后刷新）
+    }
+    // 20261026 ZJH 页上改了 / 撤回了相机参数：设备窗口开着就按方案重读（轻量：不枚举相机）
+    // 20261026 ZJH 评审 I4：只重建参数表（开着、看的正是这台；先写掉它防抖中的改动），不做整窗刷新
+    QObject::connect(&editor, &quartz::ui::FlowEditController::cameraFeatureEdited, &deviceWin, [&deviceWin](const QString& strCam) { deviceWin.refreshFeatureTableFor(strCam); });
     // 20261020 ZJH Q15b：通讯插件宿主的两条推送（排队发、合并）接到设备窗口的通讯页（09 收不到 10 的信号类型，在这里接）
     QObject::connect(&commHost, &quartz::app::CommPluginHost::instancesChanged, &deviceWin, [&deviceWin] { deviceWin.commInstancesChanged(); });
     QObject::connect(&commHost, &quartz::app::CommPluginHost::instanceLogChanged, &deviceWin, [&deviceWin](int nId) { deviceWin.commLogChanged(nId); });

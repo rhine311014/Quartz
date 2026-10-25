@@ -690,6 +690,12 @@ void DeviceWindow::refreshAfterUndo(bool bStructural) {
     refreshAcqList();
 }
 
+void DeviceWindow::refreshFeatureTableFor(const QString& strCamera) {
+    if (!isVisible() || currentCamera() != strCamera) return;   // 20261026 ZJH 关着 / 看的是别的相机：下次打开或切过去时按方案重读
+    if (m_pFeatTimer && m_pFeatTimer->isActive()) flushFeatureEdits();   // 20261026 ZJH 这里还在防抖的先写掉（重建会清排着的行）
+    rebuildFeatureTable();   // 20261026 ZJH 重读（相机当前 / 方案两列）
+}
+
 void DeviceWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn) {
     const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
     m_fnUndoRedo = std::move(fn);

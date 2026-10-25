@@ -311,6 +311,11 @@ add_library(quartz_ui STATIC
     # 20261025 ZJH P2-b：方案级撤销栈（一个方案会话一份；编辑器命令与事后登记的快照命令都进它，见 TestUndoSession.cpp）
     编辑器/UndoSession.h
     编辑器/UndoSession.cpp
+    # 20261026 ZJH P2-c3：「图像源」页就地改相机——写口（纯逻辑，TestSourceCameraEdit.cpp）与页上的相机区（Q_OBJECT）
+    编辑器/SourceCameraEdit.h
+    编辑器/SourceCameraEdit.cpp
+    编辑器/SourceCameraPanel.h
+    编辑器/SourceCameraPanel.cpp
     # 20260914 ZJH M1-T7b：节点整体复制/粘贴（编码只带内部边、粘贴去重起名、一步宏撤销）与多选对齐/分布的几何——
     # 两者都是纯逻辑，见 TestFlowClipboard.cpp / TestNodeAlign.cpp
     编辑器/FlowClipboard.h

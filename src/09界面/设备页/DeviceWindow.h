@@ -126,6 +126,8 @@ public:
     // 20261025 ZJH P2-b3 评审 1 / 9：快照还原之后组合根叫（结构变了的在重装之后）——按方案重读相机列表、参数表、工位表、采集序列（不重新枚举相机、
     // 不碰 IO / 运动页）；bStructural 真：重装已做，参数页排着的结构重装作废（不再重装一次、不说「已重装生效」）
     void refreshAfterUndo(bool bStructural);
+    // 20261026 ZJH P2-c3 评审 I4：别处（图像源页）改了这台相机的参数——开着、看的正是它才重建参数表；先把这里防抖中的改动写掉（不吞掉）
+    void refreshFeatureTableFor(const QString& strCamera);
     // 20261025 ZJH P2-b3 评审 13：本窗口是顶层窗口，主窗口的 Ctrl+Z 在这里不响应——自己挂快捷键，经组合根走主窗口同一条撤 / 重做路；
     // fn 交回给人看的那句（写当前页的页脚），*pOk = 撤成了、没有告警
     void setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn);

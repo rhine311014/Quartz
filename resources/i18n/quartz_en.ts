@@ -25920,6 +25920,34 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Try again</translation>
         </message>
         <message>
+            <source>硬触发同步在装配向导「相机同步」里改；换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
+            <translation>Hardware sync is set in the assembly wizard (Camera sync); cameras, trigger and timeout in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
+            <translation>Cameras, trigger and timeout are set in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>需要「设备设置」权限</source>
+            <translation>Needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>「%1」改读 %2</source>
+            <translation>"%1" now reads %2</translation>
+        </message>
+        <message>
+            <source>第一台相机</source>
+            <translation>the first camera</translation>
+        </message>
+        <message>
             <source>位号要填 0–%1 的整数</source>
             <translation>The slot must be an integer between 0 and %1</translation>
         </message>
@@ -26520,12 +26548,8 @@ Rename anyway?</translation>
             <translation>Sync line: IO device %1 · output %2 · pulse width %3 ms</translation>
         </message>
         <message>
-            <source>硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）</source>
-            <translation>Hardware sync is changed under "Camera sync" in the assembly wizard; the camera and timeout are changed in "Devices" on the top bar (changes take effect at once)</translation>
-        </message>
-        <message>
-            <source>相机、触发与超时在顶栏「设备」里改（改了就生效）</source>
-            <translation>Change camera, trigger and timeout under "Devices" in the top bar (changes take effect immediately)</translation>
+            <source>改相机参数只在调机态</source>
+            <translation>Camera parameters can only be changed in setup mode</translation>
         </message>
         <message>
             <source>当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）</source>
@@ -32849,6 +32873,116 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>口令不对</source>
             <translation>Wrong password</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SourceCameraEdit</name>
+        <message>
+            <source>相机 %1 没收 %2（%3）——方案已放回，重装相机后按方案生效</source>
+            <translation>Camera %1 did not take %2 (%3) - the solution was put back and applies after the camera is reassembled</translation>
+        </message>
+        <message>
+            <source>没接相机</source>
+            <translation>no camera connected</translation>
+        </message>
+        <message>
+            <source>相机 %1 没写进方案（是缺省模拟相机）：先在顶栏「设备」里把它加入方案</source>
+            <translation>Camera %1 is not in the solution (it is the default simulated camera): add it to the solution in Devices on the top bar first</translation>
+        </message>
+        <message>
+            <source>没接相机：%1 改不了</source>
+            <translation>No camera connected: %1 cannot be changed</translation>
+        </message>
+        <message>
+            <source>%1 没写进相机：%2</source>
+            <translation>%1 was not written to the camera: %2</translation>
+        </message>
+        <message>
+            <source>%1 没写进方案：%2</source>
+            <translation>%1 was not written into the solution: %2</translation>
+        </message>
+        <message>
+            <source>改相机 %1 的%2</source>
+            <translation>Change %2 of camera %1</translation>
+        </message>
+        <message>
+            <source>%1 = %2 已生效</source>
+            <translation>%1 = %2 is in effect</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SourceCameraPanel</name>
+        <message>
+            <source>相机此刻读不回（没开 / 不认这个参数）：显示的是方案里的值；只改方案（下次打开生效）在顶栏「设备」里改%1</source>
+            <translation>The camera cannot be read right now (not open / does not know this parameter): showing the solution value; to change only the solution (applies next time the camera opens) use Devices on the top bar%1</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>相机说这个参数此刻只读（自动模式开着？）</source>
+            <translation>The camera reports this parameter as read-only right now (auto mode on?)</translation>
+        </message>
+        <message>
+            <source>相机 %1 没写进方案（是缺省模拟相机）：先在顶栏「设备」里把它加入方案</source>
+            <translation>Camera %1 is not in the solution (it is the default simulated camera): add it to the solution in Devices on the top bar first</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>%1（主）</source>
+            <translation>%1 (main)</translation>
+        </message>
+        <message>
+            <source> µs</source>
+            <translation> µs</translation>
+        </message>
+        <message>
+            <source> dB</source>
+            <translation> dB</translation>
+        </message>
+        <message>
+            <source>像素当量：%1 mm/px（工位标定）</source>
+            <translation>Pixel size: %1 mm/px (station calibration)</translation>
+        </message>
+        <message>
+            <source>像素当量：标定文件没装载（工位没起来，或文件坏了）</source>
+            <translation>Pixel size: the calibration file is not loaded (station not running, or the file is broken)</translation>
+        </message>
+        <message>
+            <source>像素当量：没标定</source>
+            <translation>Pixel size: not calibrated</translation>
+        </message>
+        <message>
+            <source>去标定…</source>
+            <translation>Calibrate…</translation>
+        </message>
+        <message>
+            <source>%1 读</source>
+            <translation>%1 reads</translation>
+        </message>
+        <message>
+            <source>第一台（%1）</source>
+            <translation>First camera (%1)</translation>
+        </message>
+        <message>
+            <source>第一台</source>
+            <translation>First camera</translation>
+        </message>
+        <message>
+            <source>%1（不在工位相机里）</source>
+            <translation>%1 (not one of the station cameras)</translation>
         </message>
     </context>
     <context>

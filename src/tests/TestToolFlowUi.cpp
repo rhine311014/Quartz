@@ -41,6 +41,13 @@
 #include "ColorClasses.h"        // 20261021 ZJH Q16c-P2：读教出来的颜色类
 #include "NodeResultView.h"      // 20261021 ZJH Q17-P2：说明栏「全部结果」
 #include "UndoSession.h"         // 20261025 ZJH P2-b4a：方案会话的撤销栈
+#include "SourceCameraPanel.h"   // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
+#include <QComboBox>             // 20261026 ZJH P2-c3：图像源读哪台
+#include <QDoubleSpinBox>        // 20261026 ZJH P2-c3：曝光 / 增益
+#include <QJsonArray>
+#include <QLabel>
+#include <QPushButton>
 #include "RecipeDoc.h"           // 20261025 ZJH P2-b4a：assetPrefixOf（资产文件的位置）
 #include <HalconCpp.h>           // 20261025 ZJH P2-b4a：造一份掩模文件
 
@@ -2630,6 +2637,173 @@ int scenarioScopeTags(const QString& strRoot) {
 // 20261011 ZJH 父进程一侧
 // ============================================================================
 
+// 20261026 ZJH P2-c3 场景 sourcecams（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：工具流程面板「图像源」页就地改相机——
+// 两台假相机的工位：页上每台一行曝光 / 增益（按假相机此刻的值，不是方案值；只读参数灰着）；改曝光停手 0.3 s 交 → 假相机收到、方案写进、
+// 一步撤销（撤销下发相机原来那个值、方案放回原样）、连改合一步；生产态灰着；相机拒收：方案不动、控件退回、页脚说原因；
+// 设备窗口那边改了（方案变了）页上跟上；给图像源选相机写节点参数（撤销后下拉回位）；新插的图像源出现；像素当量与「去标定…」；没权限灰着
+int scenarioSourceCams(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261026 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261026 ZJH 改成两台相机、加第二个图像源
+        st.lstCameras = {QStringLiteral("CamA"), QStringLiteral("CamB")};
+        qv::FlowNode nB = mk(QStringLiteral("图像源B"), QStringLiteral("ImageSource"));   // 20261026 ZJH 读 CamB 的图像源
+        nB.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+        st.flow.nodes << nB;
+        QJsonObject feat;   // 20261026 ZJH 方案里的相机参数（数）
+        feat.insert(QStringLiteral("ExposureTime"), 8000);
+        feat.insert(QStringLiteral("Gain"), 2);
+        QJsonObject cam;    // 20261026 ZJH 一台假相机
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        cam.insert(QStringLiteral("features"), feat);
+        sol.cameras.insert(QStringLiteral("CamA"), cam);
+        sol.cameras.insert(QStringLiteral("CamB"), cam);
+    });
+    expect(bUp, "rig set up");
+    if (!bUp) return 1;
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261026 ZJH 被测编辑器
+    // 20261026 ZJH 假相机：值表（CamB 曝光此刻 8100、方案 8000）、拒收的值、下发记录
+    auto* pCamVals = new QHash<QString, QString>{{QStringLiteral("CamA/ExposureTime"), QStringLiteral("8000")}, {QStringLiteral("CamA/Gain"), QStringLiteral("2")},
+                                                {QStringLiteral("CamB/ExposureTime"), QStringLiteral("8100")}, {QStringLiteral("CamB/Gain"), QStringLiteral("2")}};
+    auto* pLog = new QStringList();       // 20261026 ZJH 下发记录「相机/键=值」
+    auto* pCalibAsked = new QString();    // 20261026 ZJH 「去标定…」带出的工位
+    SourceCameraHooks hooks;              // 20261026 ZJH 页上的钩子（同组合根那一份的形状）
+    hooks.fnFeatureInfo = [pCamVals](const QString& strCam, const QString& strKey, qv::FeatureInfo* pOut, QString*) {
+        const QString k = strCam + QLatin1Char('/') + strKey;   // 20261026 ZJH 值表的键
+        if (!pCamVals->contains(k)) return false;               // 20261026 ZJH 不认这个参数
+        pOut->strType = QStringLiteral("float");
+        pOut->strValue = pCamVals->value(k);                     // 20261026 ZJH 相机此刻
+        pOut->bHasRange = true;   // 20261026 ZJH 曝光 10..1e6 µs、增益 0..48 dB（同海康常见范围）
+        pOut->dMin = strKey == QStringLiteral("Gain") ? 0.0 : 10.0;
+        pOut->dMax = strKey == QStringLiteral("Gain") ? 48.0 : 1000000.0;
+        pOut->strAccess = k == QStringLiteral("CamB/Gain") ? QStringLiteral("ro") : QStringLiteral("rw");   // 20261026 ZJH CamB 增益此刻只读（自动增益开着）
+        return true;
+    };
+    hooks.fnApplyLive = [pCamVals, pLog](const QString& strCam, const QString& strKey, const QString& strValue, QString* pErr) {
+        if (strValue.startsWith(QStringLiteral("7777"))) {   // 20261026 ZJH 这个值假相机不收
+            if (pErr) *pErr = QStringLiteral("out of range");
+            return false;
+        }
+        pCamVals->insert(strCam + QLatin1Char('/') + strKey, strValue);         // 20261026 ZJH 相机收下
+        *pLog << strCam + QLatin1Char('/') + strKey + QLatin1Char('=') + strValue;   // 20261026 ZJH 记一笔
+        return true;
+    };
+    hooks.fnMmPerPixel = [](const QString&) { return 0.02; };                         // 20261026 ZJH 工位标定 0.02 mm/px
+    hooks.fnOpenCalib = [pCalibAsked](const QString& strSt) { *pCalibAsked = strSt; };   // 20261026 ZJH 记下去标定的工位
+    pEd->setSourceCameraHooks(hooks);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261026 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    SourceCameraPanel* pPanel = pEd->sourceCameraPanel();
+    expect(pPanel != nullptr, "source camera panel");
+    if (!pPanel) return 1;
+    const auto fnSpin = [pPanel](const QString& strName) { return pPanel->findChild<QDoubleSpinBox*>(strName); };   // 20261026 ZJH 按名字找数值框（每次重找：页面会重摆）
+    const auto fnPlan = [pRig](const QString& strCam, const QString& strKey) {   // 20261026 ZJH 方案里的值
+        return pRig->sol.cameras.value(strCam).toObject().value(QStringLiteral("features")).toObject().value(strKey);
+    };
+    QString strWhy;   // 20261026 ZJH 撤 / 重做的原因
+    // 20261026 ZJH ① 两台各一行，值按相机此刻（不是方案值）；只读参数灰着
+    QDoubleSpinBox* pExpB = fnSpin(QStringLiteral("srcExposure:CamB"));
+    expect(pExpB != nullptr && fnSpin(QStringLiteral("srcExposure:CamA")) != nullptr && fnSpin(QStringLiteral("srcGain:CamA")) != nullptr, "a row per camera");
+    if (!pExpB) return 1;
+    expect(std::abs(pExpB->value() - 8100.0) < 1e-6 && pExpB->isEnabled(), "exposure shows the camera value (not the solution's)", QString::number(pExpB->value()));
+    QDoubleSpinBox* pGainB = fnSpin(QStringLiteral("srcGain:CamB"));
+    expect(pGainB != nullptr && !pGainB->isEnabled(), "a read-only camera parameter is greyed");
+    // 20261026 ZJH ② 改 CamB 曝光：停手之前不下发；停手后相机收到、方案写进、一步
+    const int nIdx0 = pSession->stack()->index();
+    pExpB->setValue(5000.0);
+    pump(100);
+    expect(pLog->isEmpty() && pPanel->hasPending(), "not sent before the 0.3 s pause", pLog->join(QLatin1Char(' ')));
+    pump(400);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("5000"), "camera got the exposure", pLog->join(QLatin1Char(' ')));
+    expect(fnPlan(QStringLiteral("CamB"), QStringLiteral("ExposureTime")).toVariant().toString() == QStringLiteral("5000"), "solution got the exposure");
+    expect(pSession->stack()->index() == nIdx0 + 1 && pSession->undoText().contains(QStringLiteral("曝光")), "one undo step", pSession->undoText());
+    expect(pPanel->statusText().contains(QStringLiteral("5000")), "status says it took", pPanel->statusText());
+    expect(fnSpin(QStringLiteral("srcExposure:CamB")) == pExpB, "own write does not rebuild the page (arrow repeat keeps going)");
+    // 20261026 ZJH 连着再改一下（1 s 内）：合成一步
+    pExpB->setValue(5500.0);
+    pump(450);
+    expect(pSession->stack()->index() == nIdx0 + 1, "a quick second change merges into the step");
+    // 20261026 ZJH ③ 撤销：相机原来那个值（8100）下发、方案放回原样（数 8000）；页面跟上
+    expect(pSession->undo(&strWhy), "undo", strWhy);
+    pump(150);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("8100"), "undo sent the camera's own old value", pLog->join(QLatin1Char(' ')));
+    const QJsonValue jvBack = fnPlan(QStringLiteral("CamB"), QStringLiteral("ExposureTime"));
+    expect(jvBack.isDouble() && jvBack.toDouble() == 8000.0, "undo put the solution value back as it was");
+    QDoubleSpinBox* pExpB2 = fnSpin(QStringLiteral("srcExposure:CamB"));
+    expect(pExpB2 != nullptr && std::abs(pExpB2->value() - 8100.0) < 1e-6, "the page follows the undo", pExpB2 ? QString::number(pExpB2->value()) : QString());
+    expect(pSession->redo(&strWhy), "redo", strWhy);
+    pump(150);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("5500"), "redo sent the new value", pLog->join(QLatin1Char(' ')));
+    // 20261026 ZJH ④ 生产态：灰着（生产态的改动不进撤销、编辑区也不在屏上）
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    QDoubleSpinBox* pGainA = fnSpin(QStringLiteral("srcGain:CamA"));
+    expect(pGainA != nullptr && !pGainA->isEnabled(), "run mode: greyed");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(1100);   // 20261026 ZJH 过了合并窗口
+    // 20261026 ZJH ⑤ 相机拒收：方案不动、不登记、页脚说原因、控件退回此刻的值
+    QDoubleSpinBox* pExpA = fnSpin(QStringLiteral("srcExposure:CamA"));
+    const int nIdx2 = pSession->stack()->index();
+    if (pExpA) pExpA->setValue(7777.0);
+    pump(500);
+    expect(fnPlan(QStringLiteral("CamA"), QStringLiteral("ExposureTime")).toDouble() == 8000.0, "rejected: solution unchanged");
+    expect(pSession->stack()->index() == nIdx2, "rejected: nothing recorded");
+    expect(pPanel->statusText().contains(QStringLiteral("out of range")), "rejected: the status says why", pPanel->statusText());
+    QDoubleSpinBox* pExpA2 = fnSpin(QStringLiteral("srcExposure:CamA"));
+    expect(pExpA2 != nullptr && std::abs(pExpA2->value() - 8000.0) < 1e-6, "rejected: the spin goes back", pExpA2 ? QString::number(pExpA2->value()) : QString());
+    // 20261026 ZJH 停手 0.3 s 之内就按撤销：撤之前先把这一下交掉、登记上——撤的就是它（相机回到 8000）
+    if (pExpA2) pExpA2->setValue(6100.0);
+    expect(pSession->undo(&strWhy), "undo right after an edit still pending", strWhy);
+    pump(500);
+    expect(pCamVals->value(QStringLiteral("CamA/ExposureTime")) == QStringLiteral("8000") && !pPanel->hasPending(), "undo took the pending edit back",
+           pLog->join(QLatin1Char(' ')));
+    // 20261026 ZJH ⑥ 设备窗口那边改了（相机与方案都变了）：编辑器经 refreshParams 跟上
+    pCamVals->insert(QStringLiteral("CamA/ExposureTime"), QStringLiteral("9100"));
+    expect(pRig->sol.setCameraFeature(QStringLiteral("CamA"), QStringLiteral("ExposureTime"), QStringLiteral("9100"), &strWhy), "outside write", strWhy);
+    pEd->refreshParams();
+    pump(100);
+    QDoubleSpinBox* pExpA3 = fnSpin(QStringLiteral("srcExposure:CamA"));
+    expect(pExpA3 != nullptr && std::abs(pExpA3->value() - 9100.0) < 1e-6, "the page follows a change made elsewhere", pExpA3 ? QString::number(pExpA3->value()) : QString());
+    // 20261026 ZJH ⑦ 给第一个图像源选 CamB：写节点参数、可撤销，撤销后下拉回位
+    auto* pCombo = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
+    expect(pCombo != nullptr && pCombo->currentIndex() == 0, "image source camera combo (first = empty)");
+    if (pCombo) pCombo->setCurrentIndex(pCombo->findData(QStringLiteral("CamB")));
+    pump(150);
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")) == QStringLiteral("CamB"), "the image source now reads CamB",
+           pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
+    expect(pSession->undo(&strWhy), "undo the camera choice", strWhy);
+    pump(150);
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")).isEmpty(), "undo: back to the first camera",
+           pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
+    auto* pCombo2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
+    expect(pCombo2 != nullptr && pCombo2->currentIndex() == 0, "undo: the combo is back on the first camera");
+    auto* pComboB = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源B"));
+    expect(pComboB != nullptr && pComboB->currentData().toString() == QStringLiteral("CamB"), "the second image source shows CamB");
+    // 20261026 ZJH ⑧ 新插一个图像源：页上「读哪台」跟上
+    const QString strNewSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源C"), QString(), &strWhy);
+    pump(200);
+    expect(!strNewSrc.isEmpty() && pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:") + strNewSrc) != nullptr, "a new image source appears on the page", strWhy);
+    // 20261026 ZJH ⑨ 像素当量与「去标定…」
+    auto* pPx = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
+    expect(pPx != nullptr && pPx->text().contains(QStringLiteral("0.02")), "pixel size from the station calibration", pPx ? pPx->text() : QString());
+    auto* pCalib = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
+    expect(pCalib != nullptr && pCalib->isEnabled(), "calibrate button");
+    if (pCalib) pCalib->click();
+    pump(50);
+    expect(*pCalibAsked == QString::fromLatin1(kSt), "calibrate asks for this station", *pCalibAsked);
+    // 20261026 ZJH ⑩ 没权限：灰着（登录变了，下一次核签名时重摆）
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pEd->refreshParams();
+    pump(100);
+    QDoubleSpinBox* pExpOp = fnSpin(QStringLiteral("srcExposure:CamA"));
+    auto* pCalibOp = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
+    expect(pExpOp != nullptr && !pExpOp->isEnabled() && pCalibOp != nullptr && !pCalibOp->isEnabled(), "operator: greyed");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    if (g_nFails == 0) std::printf("PASS sourcecams\n");
+    return g_nFails;
+}
+
 int runToolUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
     if (!root.isValid()) return -100;
@@ -2891,6 +3065,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
     else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot); // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
+    else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot); // 20261026 ZJH P2-c3 图像源页就地改相机
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3031,4 +3206,12 @@ TEST_CASE("P2-b4a in-place box / train / mask undo: one session is one step, und
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS undoinline")));
+}
+
+TEST_CASE("P2-c3 source page cameras: exposure / gain per station camera edit live with one undo step (old value back to the camera), quick edits merge, run mode is not recorded, a rejected value leaves the solution and the spin alone, the image source camera combo writes the node with undo, pixel size and calibrate, operators see it greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("sourcecams"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS sourcecams")));
 }

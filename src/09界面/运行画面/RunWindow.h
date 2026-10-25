@@ -175,6 +175,8 @@ public:
     // 20261026 ZJH 评审 3a：发标定（fnFire）并等这一次完成再登记——发之前取一份，发出去了才开始等（没发出去不动已在等的那一份；
     // 同一工位已在等一次：留着那一份，它的「改前」更早）。交回 fnFire 的结论
     bool watchCalibForUndo(const QString& strStation, const std::function<bool()>& fnFire);
+    // 20261026 ZJH P2-c3 评审 I5：要做这个工位的标定——两道闸（调机态、标定权限）过了才发 calibRequested。顶栏「标定」与图像源页「去标定…」共用
+    void requestCalibration(const QString& strStation);
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父

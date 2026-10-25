@@ -6,6 +6,9 @@
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
+#include "AppMode.h"            // 20261026 ZJH P2-c3：生产态改相机不登记撤销
+#include "SourceCameraPanel.h"  // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "StationFrameSource.h" // 20261026 ZJH P2-c3：stationTriggerCameras（页上列哪几台相机）
 #include "ScopedAuditActor.h"   // 20260927 ZJH ③ P3：系统复位「试跑真发」时审计记在「系统」名下
 #include "Audit.h"              // 20260927 ZJH ③ P3：开关的开 / 关留痕；派工时抄操作人
 #include <QElapsedTimer>        // 20260927 ZJH ③ P3：退出前等在途真发做完
@@ -396,7 +399,16 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_pSourcePage->setMargin(10);
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    pSourceL->addWidget(m_pSourcePage, 1);   // 20261021 ZJH 没挂图集时说明占满
+    pSourceL->addWidget(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
+    m_pSourceCams = new SourceCameraPanel(m_pSourceHost);   // 20261026 ZJH P2-c3：相机区（曝光 / 增益改了就生效）
+    pSourceL->addWidget(m_pSourceCams, 1);                   // 20261026 ZJH 没挂图集时相机区占满（自己靠上排）
+    connect(m_pSourceCams, &SourceCameraPanel::featureEdited, this, &FlowEditController::onSourceFeatureEdited);       // 20261026 ZJH 改了相机参数
+    connect(m_pSourceCams, &SourceCameraPanel::sourceCameraChosen, this, &FlowEditController::onSourceCameraChosen);   // 20261026 ZJH 给图像源选了相机
+    connect(m_pSourceCams, &SourceCameraPanel::calibRequested, this, [this](const QString& strStation) {   // 20261026 ZJH 「去标定…」
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(strStation);   // 20261026 ZJH 组合根走运行画面标定入口（调机态 + 标定权限两道闸）
+    });
+    // 20261026 ZJH P2-c3 评审 I7：切调机态 / 生产态——页上能不能改跟着变（生产态灰着：生产态的改动不进撤销、编辑区也不在屏上）
+    connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshSourcePageIfChanged(); });
     m_pToolFlow->addPage(m_pSourceHost, tr("图像源"));
     // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
     m_pExposePage = new ExposePage(m_pToolFlow);
@@ -938,6 +950,7 @@ void FlowEditController::refreshParams() {
     // 的是哪一个，重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支（与 RunWindow::refreshParams 同款）
     m_pProps->refresh();
     refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
+    refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：设备窗口改了相机参数 / 标定换了像素当量：「图像源」页跟上
     refreshBvBar(false); // 20261007 ZJH P2-5a：「BV 模板」条跟着重摆（不对齐缓冲：只是刷新）
 }
 
@@ -946,6 +959,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
         // 20260926 ZJH D1-A1：信号带的是方案名，按方案名撤（模型里换草稿名并核对它确实是这个方案节点，D1-R1）
         if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
         m_pCanvas->refreshNodeBadges();   // 改参会撤掉方案里的「尚未设定」标记
+        refreshSourcePageIfChanged();     // 20261026 ZJH P2-c3 评审 S1：别处改了图像源的「相机」/「来源」：页上跟上
     }
     // 20261007 ZJH P2-5a：别处改了 BV 粗定位节点缓冲的模板级键，同样写回品种模板（写回目标 = 缓冲载入的那一份）。
     // 20261007 ZJH 评审 C1：**键名为空的提交不写回**——那是模板设置窗口训练 / 撤回 / 区域会话这类「一次改了好几个键」的整体刷新，
@@ -1626,6 +1640,10 @@ void FlowEditController::setUndoSession(UndoSession* pSession) {
     if (m_pCloserFor != pSession) {   // 20261025 ZJH P2-b4a：撤 / 重做之前先把手上的框按「完成」收掉、登记上（撤的就是它）；同一个会话只挂一次
         m_pCloserFor = pSession;
         const QPointer<FlowEditController> pSelf(this);
+        // 20261026 ZJH P2-c3 评审 I2：「图像源」页上停手 0.3 s 里的曝光 / 增益先交掉、登记上（撤的就是它）
+        pSession->addFlushFn([pSelf, pSession] {
+            if (pSelf && pSelf->m_pUndoSession == pSession && pSelf->m_pSourceCams) pSelf->m_pSourceCams->flushPending();
+        });
         pSession->addStepCloser([pSelf, pSession] {
             if (pSelf && pSelf->m_pUndoSession == pSession) pSelf->wrapUpActiveRoi();   // 20261025 ZJH 评审 11：摘了会话之后不替旧会话收
         });
@@ -2774,6 +2792,8 @@ void FlowEditController::refreshSourcePage() {
     const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261011 ZJH 当前工位
     if (!pDef) {
         m_pSourcePage->setText(tr("没有打开工位"));
+        if (m_pSourceCams) m_pSourceCams->setModel(SourceCameraPanel::Model(), m_solution, m_srcHooks);   // 20261026 ZJH P2-c3：相机区清空
+        m_strSourceSig = sourcePageSignature();   // 20261026 ZJH 记下这一份
         return;
     }
     QString strTrigger;   // 20261011 ZJH 触发方式（界面语言）
@@ -2795,12 +2815,110 @@ void FlowEditController::refreshSourcePage() {
         lst << tr("同步线：IO 设备 %1 · 输出 %2 · 脉宽 %3 毫秒").arg(pDef->strSyncDevice).arg(pDef->nSyncLine).arg(pDef->nSyncPulseMs);
     }
     lst << QString();
-    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）")
-                                                         : tr("相机、触发与超时在顶栏「设备」里改（改了就生效）"));
+    // 20261026 ZJH P2-c3：曝光、增益就在下面改了——说明只指向还得去设备窗口改的那几样
+    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）")
+                                                         : tr("换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）"));
     m_pSourcePage->setText(lst.join(QLatin1Char('\n')));
+    if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
+    SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
+    model.strStation = pDef->strName;                               // 20261026 ZJH 工位
+    model.lstCameras = vision::stationTriggerCameras(*pDef);        // 20261026 ZJH 一次触发要拍的相机（文件来源为空）
+    // 20261026 ZJH 流程里的图像源（拓扑按草稿、参数按方案：撤销改回的「相机」立刻看得见）
+    for (const vision::FlowNode& n : m_model.effectiveFlow().nodes) {
+        if (n.strType != QLatin1String("ImageSource")) continue;   // 20261026 ZJH 只要图像源
+        const QString strSrc = n.params.value(QStringLiteral("source")).toString();   // 20261026 ZJH 来源（缺键 = 相机）
+        // 20261026 ZJH 评审 I6：与 frameSourceOf 同一条——只有 file / folder 不读相机，别的（含拼错的）都当相机
+        if (strSrc == QLatin1String("file") || strSrc == QLatin1String("folder")) continue;
+        model.vecSources.push_back(qMakePair(n.strName, n.params.value(QStringLiteral("camera")).toString().trimmed()));   // 20261026 ZJH 名字、读哪台
+        if (n.paramLocked(QStringLiteral("camera"))) model.setLockedSources.insert(n.strName);   // 20261026 ZJH 锁了：下拉灰着
+    }
+    model.dMmPerPixel = m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(pDef->strName) : 0.0;   // 20261026 ZJH 工位标定的像素当量
+    model.bCalibConfigured = !pDef->strCalibration.isEmpty();                                   // 20261026 ZJH 配了标定文件
+    const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;                     // 20261026 ZJH 评审 I7：调机态才改（同设备窗口、标定入口）
+    model.bEditCamera = bSetup && PermGuard::instance().can(Capability::EditDevice);           // 20261026 ZJH 改相机要「设备设置」
+    model.bEditSource = bSetup && PermGuard::instance().can(Capability::EditParams);           // 20261026 ZJH 评审 I6：改图像源读哪台是改参数
+    model.bCanCalib = bSetup && PermGuard::instance().can(Capability::Calibrate);              // 20261026 ZJH 评审 I5：去标定要「标定」
+    m_pSourceCams->setModel(model, m_solution, m_srcHooks);   // 20261026 ZJH 摆（现读相机）
+    m_strSourceSig = sourcePageSignature();                   // 20261026 ZJH 记下这一份
+}
+
+QString FlowEditController::sourcePageSignature() const {
+    QStringList lst;   // 20261026 ZJH 逐项
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261026 ZJH 当前工位
+    lst << m_strStation << (pDef ? QStringLiteral("1") : QStringLiteral("0"));   // 20261026 ZJH 工位与在不在
+    if (pDef) {
+        const QStringList lstCams = vision::stationTriggerCameras(*pDef);   // 20261026 ZJH 相机表
+        lst << lstCams.join(QLatin1Char('|'));
+        for (const QString& strCam : lstCams) {   // 20261026 ZJH 方案里的曝光与增益（设备窗口改了 / 撤回了都会变）
+            lst << solutionCameraFeature(m_solution, strCam, QStringLiteral("ExposureTime")) << solutionCameraFeature(m_solution, strCam, QStringLiteral("Gain"));
+        }
+        for (const vision::FlowNode& n : m_model.effectiveFlow().nodes) {   // 20261026 ZJH 图像源与它读哪台、来源、锁没锁
+            if (n.strType != QLatin1String("ImageSource")) continue;
+            lst << n.strName << n.params.value(QStringLiteral("camera")).toString() << n.params.value(QStringLiteral("source")).toString()
+                << (n.paramLocked(QStringLiteral("camera")) ? QStringLiteral("L") : QString());
+        }
+        lst << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation) : 0.0, 'g', 12) << pDef->strCalibration;   // 20261026 ZJH 像素当量
+    }
+    const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;   // 20261026 ZJH 能不能改
+    lst << QString::number(static_cast<int>(bSetup)) << QString::number(static_cast<int>(PermGuard::instance().can(Capability::EditDevice)))
+        << QString::number(static_cast<int>(PermGuard::instance().can(Capability::EditParams))) << QString::number(static_cast<int>(PermGuard::instance().can(Capability::Calibrate)));
+    return lst.join(QChar(0x1f));   // 20261026 ZJH 分隔符用单元分隔符（名字里不会有）
+}
+
+void FlowEditController::refreshSourcePageIfChanged() {
+    if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（构造途中）
+    if (sourcePageSignature() == m_strSourceSig) return;   // 20261026 ZJH 没变：不重摆（重摆要现读相机，重连时会卡）
+    refreshSourcePage();   // 20261026 ZJH 变了：重摆
+}
+
+void FlowEditController::setSourceCameraHooks(SourceCameraHooks hooks) {
+    const QPointer<FlowEditController> pSelf(this);   // 20261026 ZJH 栈比编辑器活得久时不碰已析构的它
+    // 20261026 ZJH 撤 / 重做换回了相机参数：页面刷新（排到事件循环：撤销途中不重建控件）、喊组合根让设备窗口跟上
+    hooks.fnAfterPut = [pSelf](const QString& strCamera) {
+        if (!pSelf) return;   // 20261026 ZJH 编辑器没了
+        QTimer::singleShot(0, pSelf.data(), [pSelf] {   // 20261026 ZJH 排到事件循环
+            if (pSelf) pSelf->refreshSourcePage();      // 20261026 ZJH 重摆（相机值是撤回去的那个）
+        });
+        emit pSelf->cameraFeatureEdited(strCamera);     // 20261026 ZJH 设备窗口跟上
+    };
+    m_srcHooks = std::move(hooks);   // 20261026 ZJH 记下
+    refreshSourcePage();             // 20261026 ZJH 页上按新钩子现读一遍
+}
+
+void FlowEditController::onSourceFeatureEdited(const QString& strCamera, const QString& strKey, const QString& strValue) {
+    const QString strLabel = strKey == QLatin1String("ExposureTime") ? tr("曝光") : strKey == QLatin1String("Gain") ? tr("增益") : strKey;   // 20261026 ZJH 步名里的参数名
+    // 20261026 ZJH 写之前再核一次权限（页开着的时候可能注销 / 降权了）
+    if (!PermGuard::instance().can(Capability::EditDevice) || AppMode::instance().mode() != AppMode::Mode::Setup) {   // 20261026 ZJH 也核调机态（评审 I7）
+        m_pSourceCams->setStatus(AppMode::instance().mode() != AppMode::Mode::Setup ? tr("改相机参数只在调机态") : tr("需要「设备设置」权限"), true);   // 20261026 ZJH 说原因
+        QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261026 ZJH 控件退回此刻的值（延后：别在控件自己的信号里重建）
+        return;
+    }
+    // 20261026 ZJH 调机态、接了会话、不在撤 / 重做途中才登记撤销（同设备窗口）
+    UndoSession* pSession = (m_pUndoSession && AppMode::instance().mode() == AppMode::Mode::Setup && !m_pUndoSession->stepping()) ? m_pUndoSession : nullptr;
+    QString strMsg;   // 20261026 ZJH 页脚一句
+    const bool bOk = writeSourceCameraFeature(m_solution, pSession, m_srcHooks, strCamera, strKey, strValue, strLabel, &strMsg);
+    m_pSourceCams->setStatus(strMsg, !bOk);   // 20261026 ZJH 写成了 / 原因（出错标红）
+    if (bOk) {
+        m_strSourceSig = sourcePageSignature();   // 20261026 ZJH 自己写的那一下：签名跟上（不重摆——重摆会打断正在拖的箭头）
+        emit cameraFeatureEdited(strCamera);      // 20261026 ZJH 设备窗口跟上
+    } else {
+        QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261026 ZJH 没写成：控件退回此刻的值
+    }
+}
+
+void FlowEditController::onSourceCameraChosen(const QString& strNode, const QString& strCamera) {
+    QString strWhy;   // 20261026 ZJH 改不了的原因
+    // 20261026 ZJH 走改参那一条路（锁定、权限、引用闸、热更新、撤销都在里面）
+    if (setParamValue(strNode, QStringLiteral("camera"), strCamera, &strWhy)) {   // 20261026 ZJH 写成了
+        m_pSourceCams->setStatus(tr("「%1」改读 %2").arg(strNode, strCamera.isEmpty() ? tr("第一台相机") : strCamera), false);
+    } else {   // 20261026 ZJH 没写成（锁定 / 权限 / 引用闸）：说原因
+        m_pSourceCams->setStatus(strWhy, true);
+    }
+    QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261026 ZJH 下拉按方案里的值重摆（延后：别在下拉自己的信号里重建）
 }
 
 void FlowEditController::refreshWorkspace() {
+    refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：「图像源」页同一时机核一次（签名没变不动、不碰相机）
     refreshExposePage();   // 20261015 ZJH Q13c 评审 A-I2：「配方参数和结果」页同一时机跟上——改参（工作区步进、面板、粘贴）、连接、编辑、撤销、换工位都经这里；模型没变不重建
     if (!m_pWorkspace) return;
     const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
@@ -4453,6 +4571,7 @@ void FlowEditController::addSourcePanel(QWidget* pPanel, const QString& strTitle
     if (!pPanel || !pL) return;
     if (pL->indexOf(pPanel) < 0) {
         pL->setStretchFactor(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高
+        if (m_pSourceCams) pL->setStretchFactor(m_pSourceCams, 0);   // 20261026 ZJH P2-c3：相机区也只占它要的高
         pL->addWidget(pPanel, 1);                  // 20261021 ZJH 面板吃剩下的高（换父到页）
     }
     m_pToolFlow->setPageTitle(m_pSourceHost, strTitle);

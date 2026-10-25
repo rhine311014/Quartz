@@ -1,0 +1,46 @@
+// 20261026 ZJH P2-c3 工具流程面板「图像源」页就地改相机（设计 docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md「c3」）：
+// 曝光、增益这类即时参数在页上改了就生效——现读相机此刻的值 → 下发给相机 → 写进方案 → 登记一步撤销（撤销 = 旧值下发、方案里放回）。
+// 与设备窗口同一个合并键（cam/<相机>/<键>）：两边连着拖同一个参数 1 s 内合成一步。不碰界面，纯逻辑（用例在只有 QCoreApplication 的进程里钉）。
+// 只管「相机开着、方案里有这台」的即时参数：相机没开（只能写方案、下次打开生效）的那一种在设备窗口改（页上灰着、说去哪改）
+#pragma once
+
+#include "ICamera.h"   // 20261026 ZJH vision::FeatureInfo（相机参数的当前值与范围）
+
+#include <QString>
+#include <functional>
+
+namespace quartz::vision {
+class Solution;   // 20261026 ZJH 方案（相机参数的方案值在 cameras 段）
+}
+
+namespace quartz::ui {
+
+class UndoSession;   // 20261026 ZJH 方案会话的撤销栈
+
+// 20261026 ZJH 页上改相机用的钩子（组合根给，接装配器；与设备窗口的 fnFeatureInfo / fnApplyLive 同一份）
+struct SourceCameraHooks {
+    // 20261026 ZJH 读相机此刻的参数（值、范围、读写）；相机没开 / 不认这个键返回假
+    std::function<bool(const QString& strCamera, const QString& strKey, vision::FeatureInfo* pOut, QString* pErr)> fnFeatureInfo;
+    // 20261026 ZJH 在线下发一个即时参数（写相机并进重连回放副本、对位基线跟着换）
+    std::function<bool(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr)> fnApplyLive;
+    // 20261026 ZJH 「去标定…」：打开这个工位的标定（像素当量是工位一份）；组合根走运行画面标定入口那两道闸
+    std::function<void(const QString& strStation)> fnOpenCalib;
+    // 20261026 ZJH 这个工位标定的像素当量（mm/px；0 = 没标定 / 工位没装起来）
+    std::function<double(const QString& strStation)> fnMmPerPixel;
+    // 20261026 ZJH 撤 / 重做换回了相机参数之后叫（编辑器借它刷新页面、喊设备窗口跟上；组合根不用给）
+    std::function<void(const QString& strCamera)> fnAfterPut;
+};
+
+// 20261026 ZJH 改一个即时相机参数（曝光 / 增益）。顺序同设备窗口：相机先收、再写方案（相机不收就不改方案，免得两边对不上）；
+// pSession 非空才登记撤销（调用方按调机态 / 不在撤销途中决定给不给）。strLabel = 步名里的参数名（「曝光」）。
+// 交回做成了没有；*pMsg 写给页脚的一句（做成：生效值；没做成：原因）
+bool writeSourceCameraFeature(vision::Solution& sol, UndoSession* pSession, const SourceCameraHooks& hooks, const QString& strCamera,
+                              const QString& strKey, const QString& strValue, const QString& strLabel, QString* pMsg);
+
+// 20261026 ZJH 方案里这台相机这个键的值（文本；没写 = 空）
+QString solutionCameraFeature(const vision::Solution& sol, const QString& strCamera, const QString& strKey);
+
+// 20261026 ZJH 评审 I1：两个参数值是不是同一个（都是数按数比——「8000.0000」与「8000」算同一个；否则按文本）
+bool sameFeatureValue(const QString& a, const QString& b);
+
+}   // namespace quartz::ui
