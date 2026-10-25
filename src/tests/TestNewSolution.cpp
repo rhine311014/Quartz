@@ -190,6 +190,25 @@ TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras 
     CHECK_FALSE(sol.isDirty());
 }
 
+TEST_CASE("P2-c4 splitCameraNames: one cell takes several cameras separated by the Chinese / English comma, the enumeration comma or semicolon; trimmed, blanks and repeats dropped; a two-camera inspection row builds a station with an image source per camera") {
+    CHECK(splitCameraNames(QStringLiteral("C1、C2")) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2")}));
+    CHECK(splitCameraNames(QStringLiteral(" C1 , C2，C3;C4；C1、")) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3"), QStringLiteral("C4")}));
+    CHECK(splitCameraNames(QStringLiteral("相机 1")) == QStringList{QStringLiteral("相机 1")});   // 20261026 ZJH 名字里的空格不算分隔
+    CHECK(splitCameraNames(QString()).isEmpty());
+    CHECK(splitCameraNames(QStringLiteral(" Cam,1 "), {QStringLiteral("Cam,1")}) == QStringList{QStringLiteral("Cam,1")});   // 20261026 ZJH 评审 I4：整格正好是目录名：不切
+    CHECK(splitCameraNames(QStringLiteral("Cam,1"), {QStringLiteral("C1")}) == (QStringList{QStringLiteral("Cam"), QStringLiteral("1")}));   // 20261026 ZJH 不是目录名：照切
+    NewSolutionSpec spec = twoRows();   // 20261026 ZJH 检测行填两台
+    spec.vecRows[0].lstCameras = splitCameraNames(QStringLiteral("C1、C9"));
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    const StationDef* pInsp = sol.station(QStringLiteral("工位1"));
+    REQUIRE(pInsp != nullptr);
+    CHECK(pInsp->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("C9")}));
+    CHECK(pInsp->flow.nodes.size() == 2);   // 20261026 ZJH 每台一个图像源
+    CHECK(sol.cameras.value(QStringLiteral("C9")).toObject().value(QStringLiteral("serial")).toString() == QStringLiteral("S9"));   // 20261026 ZJH 第二台照样从目录抄（不是模拟）
+}
+
 TEST_CASE("P2-a2 buildNewSolution: camera names are trimmed, blanks and repeats dropped") {
     NewSolutionSpec spec = twoRows();
     spec.vecRows[0].lstCameras = {QStringLiteral("  C1 "), QString(), QStringLiteral("C1")};   // 20261024 ZJH 带空白、空名、重复

@@ -23,7 +23,7 @@ namespace quartz::ui {
 struct NewStationRow {
     bool bAlign = false;        // 真 = 对位工位（装配工位），假 = 检测工位
     QString strName;            // 工位名
-    QStringList lstCameras;     // 相机（至少一台；检测：P2-c 之前运行时只认第一台；对位：拍照位置按点轮流分给它们）
+    QStringList lstCameras;     // 相机（至少一台；检测：20261026 ZJH P2-c1 起每台都拍、一次触发凑齐每台一帧；对位：拍照位置按点轮流分给它们）
     int nPositions = 4;         // 对位：拍照位置数（2–16 的偶数：一个点 = 目标 + 对象两个位置）
 };
 
@@ -42,6 +42,9 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
 
 // 20261024 ZJH P2-a3：「新建方案」框的每一行与左栏「＋ 加工位」共用的检查与搭法
 QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH 相机名去首尾空白、去空名、去重（保持先后）
+// 20261026 ZJH P2-c4：新建方案 / 加工位的相机格里一次填多台——按顿号、逗号、分号（中英文）切开，再按 cleanCameraNames 清。
+// 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
+QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});
 QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
 assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras);   // 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟
 

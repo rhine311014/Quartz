@@ -4875,7 +4875,8 @@ int scenarioNewSolution(const QString& strRoot) {
         QApplication::sendEvent(pDlg->rowCamera(0)->lineEdit(), &evEnter2);
         pump(50);
         expect(pDlg->rowCamera(0)->count() == nItems, "a typed camera name is not inserted into the list", QString::number(pDlg->rowCamera(0)->count()));
-        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2"));   // 20261024 ZJH 改回
+        // 20261024 ZJH 改回（20261026 ZJH P2-c4：一格填两台：C2 与目录里没有的「新3」——建成两台相机的检测工位、每台一个图像源）
+        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2、新3"));
         pump(50);
     }
     expect(!pDlg->runningLabel()->isVisible(), "line not running: no running note");
@@ -4891,7 +4892,9 @@ int scenarioNewSolution(const QString& strRoot) {
         QString strErr;
         expect(flowBack.load(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json"), &strErr), "the flow file loads", strErr);
         const qv::StationDef* pInsp = flowBack.station(QStringLiteral("工位1"));
-        expect(pInsp && pInsp->lstCameras == QStringList{QStringLiteral("C2")}, "inspection station uses the picked camera");
+        expect(pInsp && pInsp->lstCameras == (QStringList{QStringLiteral("C2"), QStringLiteral("新3")}), "inspection station uses both typed cameras");   // 20261026 ZJH P2-c4
+        expect(pInsp && pInsp->flow.nodes.size() == 2, "an image source per camera");   // 20261026 ZJH P2-c4
+        expect(flowBack.cameras.value(QStringLiteral("新3")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"), "the second camera is simulated");   // 20261026 ZJH P2-c4
         const qv::StationDef* pAsm = flowBack.station(QStringLiteral("贴合"));
         quartz::assembly::AssemblyDef def;
         const bool bAsm = pAsm && qv::isAssemblyStation(*pAsm) && quartz::assembly::assemblyDefOf(*pAsm, &def, &strErr);
@@ -5191,6 +5194,7 @@ int scenarioStationList(const QString& strRoot) {
         if (!pDlg) return false;
         *pstrDefault = pDlg->nameEdit()->text();
         pDlg->nameEdit()->setText(QStringLiteral("S3"));
+        pDlg->cameraCombo()->setCurrentText(QStringLiteral("CamS3a、CamS3b"));   // 20261026 ZJH P2-c4：一格两台
         pDlg->createButton()->click();
         return true;
     }, "add inspection: the dialog showed up");
@@ -5198,6 +5202,8 @@ int scenarioStationList(const QString& strRoot) {
     pump(300);
     expect(*pstrDefault == QStringLiteral("工位1"), "the default name dodges existing stations", *pstrDefault);
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 is in the solution");
+    expect(pSol->station(QStringLiteral("S3")) && pSol->station(QStringLiteral("S3"))->lstCameras == (QStringList{QStringLiteral("CamS3a"), QStringLiteral("CamS3b")}),
+           "S3 has both typed cameras");   // 20261026 ZJH P2-c4
     expect(pList->listWidget()->count() == 3 && pList->currentStation() == QStringLiteral("S3"), "three rows, S3 selected", pList->currentStation());
     expect(pWin->currentStation() == QStringLiteral("S3"), "the editor follows to S3", pWin->currentStation());
     // 20261024 ZJH ② 加对位工位：2 个拍照位置 → 装配工位进方案、行说明写「对位 · 2 个位置」、位置工位不进列表

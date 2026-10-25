@@ -145,7 +145,7 @@ void NewSolutionDialog::addRow() {
     row.pName = new QLineEdit(row.strAutoName, row.pRow);             // 20261024 ZJH 名字
     row.pName->setFixedWidth(kNameWidth);
     pLay->addWidget(row.pName);
-    row.pCamera = new QComboBox(row.pRow);           // 20261024 ZJH 检测：一台相机（P2-c 之前运行时只认第一台），可以直接输新名字
+    row.pCamera = new QComboBox(row.pRow);           // 20261024 ZJH 检测：相机，可以直接输新名字（20261026 ZJH P2-c4：多台用顿号隔开）
     row.pCamera->setEditable(true);
     row.pCamera->setInsertPolicy(QComboBox::NoInsert);   // 20261024 ZJH 评审次要：键入的名字回车不塞进列表（列表只放目录里的）
     row.pCamera->addItems(m_lstKnownCameras);            // 20261024 ZJH 可选的 = 相机目录
@@ -156,7 +156,7 @@ void NewSolutionDialog::addRow() {
     }
     if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), lstTaken);   // 20261024 ZJH 都占了（或目录是空的）：新名字（走到这里目录里的都在 lstTaken 里）
     row.pCamera->setCurrentText(strCam);
-    row.pCamera->setToolTip(tr("这个检测工位用的相机；目录里没有的名字先记成模拟相机"));
+    row.pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
     pLay->addWidget(row.pCamera, 1);
     row.pPositions = new QSpinBox(row.pRow);         // 20261024 ZJH 对位：拍照位置数（一个点 = 目标 + 对象，所以步进 2）
     row.pPositions->setRange(2, 16);                 // 20261024 ZJH 2–16（奇数能键入，「新建」时红字拒）
@@ -244,8 +244,7 @@ QStringList NewSolutionDialog::inspectionCameras() const {
     QStringList lst;   // 20261024 ZJH 结果
     for (const Row& row : m_vecRows) {   // 20261024 ZJH 逐行
         if (row.pKind->currentIndex() == 1) continue;                 // 20261024 ZJH 对位行不算
-        const QString strCam = row.pCamera->currentText().trimmed();  // 20261024 ZJH 这一行的相机
-        if (!strCam.isEmpty()) lst << strCam;                          // 20261024 ZJH 收下
+        lst << splitCameraNames(row.pCamera->currentText(), m_lstKnownCameras);   // 20261024 ZJH 这一行的相机（20261026 ZJH P2-c4：一格可填多台；目录名不切）
     }
     return lst;   // 20261024 ZJH 交回
 }
@@ -274,8 +273,8 @@ void NewSolutionDialog::onCreate() {
         if (rowSpec.bAlign) {                      // 20261024 ZJH 对位：位置数 + 按点分的相机
             rowSpec.nPositions = row.pPositions->value();
             rowSpec.lstCameras = alignCamerasOf(i);
-        } else {                                   // 20261024 ZJH 检测：选的那台
-            rowSpec.lstCameras = {row.pCamera->currentText()};
+        } else {                                   // 20261024 ZJH 检测：填的那几台（20261026 ZJH P2-c4：顿号隔开）
+            rowSpec.lstCameras = splitCameraNames(row.pCamera->currentText(), m_lstKnownCameras);   // 20261026 ZJH 填的那几台（目录名不切）
         }
         spec.vecRows << rowSpec;                   // 20261024 ZJH 收下
     }

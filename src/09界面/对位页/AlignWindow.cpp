@@ -707,7 +707,7 @@ QWidget* AlignWindow::buildProductPage() {
     m_pOffsetTable = fnMakeTable(pTables, lstOffsetHeaders);                              // 20261005 ZJH 补偿 0..25
     m_pBenchTable = fnMakeTable(pTables, lstPlainHeaders);                                // 20261005 ZJH 下料补偿
     m_pFixTable = fnMakeTable(pTables, lstPlainHeaders);                                  // 20261005 ZJH 目标固定补偿
-    m_pCameraTable = fnMakeTable(pTables, {tr("相机号"), tr("曝光 ms"), tr("增益")});     // 20261005 ZJH 品种级相机
+    m_pCameraTable = fnMakeTable(pTables, {tr("相机号"), tr("曝光 µs"), tr("增益")});     // 20261005 ZJH 品种级相机（20261026 ZJH P2-c4：曝光显示 µs，存盘照旧 ms）
     pTables->addTab(m_pOffsetTable, tr("补偿 0..25"));     // 20261005 ZJH 页签 0
     pTables->addTab(m_pBenchTable, tr("下料补偿"));        // 20261005 ZJH 页签 1
     pTables->addTab(m_pFixTable, tr("目标固定补偿"));      // 20261005 ZJH 页签 2
@@ -856,6 +856,8 @@ void AlignWindow::fillOffsetTables(const QJsonObject& joProduct, bool bEditable)
         m_pCameraTable->setItem(i, 2, fnNumItem(joProduct, QStringLiteral("cameras[%1].gain").arg(i)));      // 20261005 ZJH 增益
     }
     m_pCameraTable->setToolTip(arrCams.isEmpty() ? tr("这个品种没有品种级相机参数：切品种时不改相机") : QString());   // 20261005 ZJH 空表时说明
+    // 20261026 ZJH P2-c4 评审：曝光列表头说清单位（显示 µs、存盘照 BV 的 ms）
+    if (QTableWidgetItem* pHead = m_pCameraTable->horizontalHeaderItem(1)) pHead->setToolTip(tr("显示 µs（与设备窗口一致）；存盘照 BetterVision 的 ms"));
     for (QTableWidget* pT : {m_pOffsetTable, m_pBenchTable, m_pFixTable, m_pCameraTable}) pT->resizeColumnsToContents();   // 20261005 ZJH 填完量一次
     m_bFillingTables = false;   // 20261005 ZJH 填完
 }

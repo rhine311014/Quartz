@@ -40,16 +40,27 @@ QStringList names(const Solution& s) { QStringList lst; for (const StationDef& d
 
 }   // namespace
 
-TEST_CASE("P2-a1 makeInspectionStation: one image source node (camera capture by default), the cameras, continuous trigger, local") {
-    const StationDef d = Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1"), QStringLiteral("C2")});
+TEST_CASE("P2-a1 makeInspectionStation: an image source per camera (the first one blank = the first camera, the others name theirs), the cameras, continuous trigger, local") {
+    const StationDef d = Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C1")});   // 20261026 ZJH 重名的只算一台
     CHECK(d.strName == QStringLiteral("工位3"));
-    CHECK(d.lstCameras == QStringList{QStringLiteral("C1"), QStringLiteral("C2")});
+    CHECK(d.lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C1")}));
     CHECK(d.trigger == TriggerMode::Continuous);
     CHECK(d.strExecutor == QStringLiteral("local"));
-    REQUIRE(d.flow.nodes.size() == 1);
+    REQUIRE(d.flow.nodes.size() == 2);   // 20261026 ZJH P2-c4：每台一个（重名的不另建）
     CHECK(d.flow.nodes.first().strType == QStringLiteral("ImageSource"));
     CHECK(d.flow.nodes.first().strName == QStringLiteral("图像源"));
-    CHECK(d.flow.nodes.first().params.keys().isEmpty());   // 20261023 ZJH 参数留空 = 规格缺省（相机采集）
+    CHECK(d.flow.nodes.first().params.keys().isEmpty());   // 20261023 ZJH 参数留空 = 规格缺省（相机采集、第一台）
+    CHECK(d.flow.nodes.at(1).strName == QStringLiteral("图像源 2"));                                  // 20261026 ZJH 同编辑器去重的写法（带空格）
+    CHECK(d.flow.nodes.at(1).strType == QStringLiteral("ImageSource"));                                // 20261026 ZJH 也是图像源
+    CHECK(d.flow.nodes.at(1).params.value(QStringLiteral("camera")).toString() == QStringLiteral("C2"));   // 20261026 ZJH 读第二台
+    CHECK(Solution::makeInspectionStation(QStringLiteral("工位4"), {QStringLiteral("C1")}).flow.nodes.size() == 1);   // 20261026 ZJH 单相机照旧一个
+    // 20261026 ZJH 评审：重名在前、空白名、两头空白、三台——按去过空白、去过重的先后编号（图像源 2、图像源 3）
+    const StationDef d3 = Solution::makeInspectionStation(QStringLiteral("工位5"), {QStringLiteral("C1"), QStringLiteral(" C1 "), QString(), QStringLiteral(" C2"), QStringLiteral("C3")});
+    REQUIRE(d3.flow.nodes.size() == 3);                                                                     // 20261026 ZJH 三台三个
+    CHECK(d3.flow.nodes.at(1).strName == QStringLiteral("图像源 2"));
+    CHECK(d3.flow.nodes.at(1).params.value(QStringLiteral("camera")).toString() == QStringLiteral("C2"));   // 20261026 ZJH 去过空白
+    CHECK(d3.flow.nodes.at(2).strName == QStringLiteral("图像源 3"));
+    CHECK(d3.flow.nodes.at(2).params.value(QStringLiteral("camera")).toString() == QStringLiteral("C3"));
     CHECK_FALSE(isAssemblyStation(d));
 }
 

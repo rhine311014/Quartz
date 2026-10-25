@@ -91,11 +91,14 @@ bool alignIsLimitedOffsetPath(const QString& strPath, int* pnAxis);
 // ---------------------------------------------------------------------------
 // 20261007 ZJH 这个路径在 μm 模式下要不要换算（precision[0/1]、baseOffset[0/1]、offsets[g][0/1]；θ 轴与别的表一律不换）
 bool alignUmScaledPath(const QString& strPath);
-// 20261007 ZJH 存储值（mm）→ 显示值：μm 模式且要换算的路径 × 1000，否则原样
+// 20261026 ZJH P2-c4：这个路径是品种级相机表的曝光（cameras[i].shutter）——显示 µs、存 ms（下面三个换算都认它，不看 μm 开关）。
+// 只经相机表的格子（AlignWindow::fillOffsetTables 的 fnNumItem）显示；品种字段规格里没有它（alignFieldForDisplay 不管它）——将来给它加规格要两边一起换算
+bool alignShutterPath(const QString& strPath);
+// 20261007 ZJH 存储值（mm）→ 显示值：μm 模式且要换算的路径 × 1000，否则原样（20261026 ZJH 曝光路径无条件 ms → µs）
 double alignToDisplay(const QString& strPath, double dStore, bool bUm);
-// 20261007 ZJH 显示值 → 存储值（mm）：μm 模式且要换算的路径 ÷ 1000，否则原样
+// 20261007 ZJH 显示值 → 存储值（mm）：μm 模式且要换算的路径 ÷ 1000，否则原样（20261026 ZJH 曝光路径无条件 µs → ms）
 double alignFromDisplay(const QString& strPath, double dDisplay, bool bUm);
-// 20261007 ZJH 显示的小数位：μm 模式下要换算的 2 位、精度 / 补偿的 θ 4 位（BV %.4f）；其余 nDefault
+// 20261007 ZJH 显示的小数位：μm 模式下要换算的 2 位、精度 / 补偿的 θ 4 位（BV %.4f）；其余 nDefault（20261026 ZJH 曝光 µs 1 位）
 int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault);
 // 20261007 ZJH 字段表的一项按显示模式改写：μm 模式下要换算的范围 × 1000、2 位小数、单位 μm；精度 θ 4 位小数。不换算的原样
 AlignFieldSpec alignFieldForDisplay(const AlignFieldSpec& spec, bool bUm);

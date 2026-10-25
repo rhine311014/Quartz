@@ -17583,16 +17583,20 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Camera</translation>
         </message>
         <message>
+            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机</source>
+            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the solution become simulated cameras</translation>
+        </message>
+        <message>
+            <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
+            <translation>A new inspection station gets one "Image Source" per camera (continuous acquisition); add tools in the tool flow. An alignment station is created with its trunk and position stations. Camera names not in the solution become simulated cameras.</translation>
+        </message>
+        <message>
             <source>拍照位置</source>
             <translation>Capture positions</translation>
         </message>
         <message>
             <source> 个拍照位置</source>
             <translation> shot positions</translation>
-        </message>
-        <message>
-            <source>新检测工位只带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
-            <translation>A new inspection station starts with just an "Image source" (continuous acquisition); add tools in the tool flow. An alignment station is generated with its trunk and position stations. Camera names not in the solution start as simulated cameras.</translation>
         </message>
         <message>
             <source>取消</source>
@@ -19690,12 +19694,12 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Camera no.</translation>
         </message>
         <message>
-            <source>曝光 ms</source>
-            <translation>Exposure ms</translation>
-        </message>
-        <message>
             <source>增益</source>
             <translation>Gain</translation>
+        </message>
+        <message>
+            <source>曝光 µs</source>
+            <translation>Exposure µs</translation>
         </message>
         <message>
             <source>补偿 0..25</source>
@@ -19728,6 +19732,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>这个品种没有品种级相机参数：切品种时不改相机</source>
             <translation>This product has no product-level camera parameters: switching products does not change the cameras</translation>
+        </message>
+        <message>
+            <source>显示 µs（与设备窗口一致）；存盘照 BetterVision 的 ms</source>
+            <translation>Shown in µs (as in the device window); stored in ms as BetterVision does</translation>
         </message>
         <message>
             <source>「%1」不是数字，已退回</source>
@@ -22441,8 +22449,8 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>The fine-locate parameters have no %1</translation>
         </message>
         <message>
-            <source>曝光 %1 ms</source>
-            <translation>exposure %1 ms</translation>
+            <source>曝光 %1 µs</source>
+            <translation>exposure %1 µs</translation>
         </message>
         <message>
             <source>增益 %1</source>
@@ -28988,8 +28996,8 @@ This is not a fault and usually needs no action</translation>
             <translation>Camera</translation>
         </message>
         <message>
-            <source>这个检测工位用的相机；目录里没有的名字先记成模拟相机</source>
-            <translation>Camera for this inspection station; a name not in the catalog starts as a simulated camera</translation>
+            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机</source>
+            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the catalog become simulated cameras</translation>
         </message>
         <message>
             <source> 个拍照位置</source>

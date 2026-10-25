@@ -38,6 +38,7 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     }
     if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), m_lstTakenCameras + m_lstKnownCameras);   // 20261024 ZJH 都占了：新名字
     m_pCamera->setCurrentText(strCam);
+    m_pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
     pForm->addRow(m_pCameraLabel, m_pCamera);
     m_pPosLabel = new QLabel(tr("拍照位置"), this);         // 20261024 ZJH 对位：拍照位置数
     m_pPositions = new QSpinBox(this);
@@ -51,8 +52,8 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     m_pAlignCams->setWordWrap(true);
     pForm->addRow(QString(), m_pAlignCams);
     pOuter->addLayout(pForm);
-    auto* pNote = new QLabel(tr("新检测工位只带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。"
-                                "方案里没有的相机名先记成模拟相机。"), this);   // 20261024 ZJH 说明
+    auto* pNote = new QLabel(tr("新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。"
+                                "方案里没有的相机名先记成模拟相机。"), this);   // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）
     pNote->setTextFormat(Qt::PlainText);
     pNote->setWordWrap(true);
     pNote->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）
@@ -106,7 +107,7 @@ void AddStationDialog::onCreate() {
     row.bAlign = m_pKind->currentIndex() == 1;          // 20261024 ZJH 对位？
     row.strName = m_pName->text();                      // 20261024 ZJH 名字（方案去空白、查重名）
     row.nPositions = m_pPositions->value();             // 20261024 ZJH 拍照位置数（检测行不看）
-    row.lstCameras = row.bAlign ? alignCameras() : QStringList{m_pCamera->currentText()};   // 20261024 ZJH 相机
+    row.lstCameras = row.bAlign ? alignCameras() : splitCameraNames(m_pCamera->currentText(), m_lstKnownCameras);   // 20261024 ZJH 相机（20261026 ZJH P2-c4：一格可填多台；目录名不切）
     QString strErr;                                     // 20261024 ZJH 拒绝原因 / 告警
     if (!m_fnCreate || !m_fnCreate(row, &strErr)) {     // 20261024 ZJH 拒了（没给落盘的也算拒）：写红字、框不关
         m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);

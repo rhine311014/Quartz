@@ -1252,12 +1252,27 @@ StationDef Solution::makeInspectionStation(const QString& strName, const QString
     StationDef d;                                  // 20261023 ZJH P2-a1 新检测工位
     d.strName = strName;                           // 20261023 ZJH 名字（addStation 再去空白、查重）
     d.strExecutor = QStringLiteral("local");       // 20261023 ZJH 本机跑
-    d.lstCameras = lstCameras;                     // 20261023 ZJH 绑定的相机（P2-c 之前运行时只认第一台）
+    d.lstCameras = lstCameras;                     // 20261023 ZJH 绑定的相机（20261026 ZJH P2-c1 起每台都拍：一次触发凑齐每台一帧）
     d.trigger = TriggerMode::Continuous;           // 20261023 ZJH 连续采集（现场先看图，触发方式在图像源里改）
     FlowNode src;                                  // 20261023 ZJH 一个图像源
     src.strName = QStringLiteral("图像源");        // 20261023 ZJH 同工具显示名（编辑器插入时的缺省名）  // i18n: skip（节点名是方案里的键）
     src.strType = QStringLiteral("ImageSource");   // 20261023 ZJH 类型名
-    d.flow.nodes.push_back(src);                   // 20261023 ZJH 参数留空 = 规格缺省（相机采集）
+    d.flow.nodes.push_back(src);                   // 20261023 ZJH 参数留空 = 规格缺省（相机采集、读第一台）
+    // 20261026 ZJH P2-c4（设计 2026-10-26-quartz-p2c-multicam-design「c4」）：第二台起每台再一个图像源（「图像源 2」「图像源 3」…，「相机」= 那一台）——
+    // 新建的多相机工位打开就看得见每台的图，不用自己再插图像源、再填相机名。名字带空格：与编辑器插入重名时的去重同一个写法（FlowCanvasModel「%1 %2」）。
+    // 相机名去首尾空白、空名与重名只算一台（同 stationTriggerCameras / cleanCameraNames 的口径；lstCameras 原样留着，去重交给运行时那一处）
+    QStringList lstSeen;   // 20261026 ZJH 已经有图像源的相机（去过空白）
+    for (const QString& strRaw : lstCameras) {   // 20261026 ZJH 按方案里的顺序，边界 = 相机数
+        const QString strCam = strRaw.trimmed();   // 20261026 ZJH 去首尾空白（图像源读回参数时同样 trim）
+        if (strCam.isEmpty() || lstSeen.contains(strCam)) continue;   // 20261026 ZJH 空名 / 重名不算
+        lstSeen << strCam;                                            // 20261026 ZJH 记下
+        if (lstSeen.size() == 1) continue;                            // 20261026 ZJH 第一台用上面那个（参数留空 = 第一台）
+        FlowNode more;                                                // 20261026 ZJH 这一台的图像源
+        more.strName = QStringLiteral("图像源 %1").arg(lstSeen.size());   // 20261026 ZJH 图像源 2、图像源 3…  // i18n: skip（节点名是方案里的键）
+        more.strType = QStringLiteral("ImageSource");                 // 20261026 ZJH 类型名
+        more.params.set(QStringLiteral("camera"), strCam);            // 20261026 ZJH 读这一台
+        d.flow.nodes.push_back(more);                                 // 20261026 ZJH 收进流程
+    }
     return d;                                      // 20261023 ZJH 交回
 }
 

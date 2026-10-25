@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 07:52 - P2-c4 新建多相机工位与曝光 µs
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/09界面/系统页/NewSolution.h/.cpp`, `src/09界面/系统页/NewSolutionDialog.h/.cpp`, `src/09界面/系统页/AddStationDialog.h/.cpp`, `src/09界面/对位页/AlignFieldSpec.h/.cpp`, `src/09界面/对位页/AlignWindow.cpp`, `src/09界面/对位页/BvTemplateEdit.cpp`, `src/tests/TestSolutionStations.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestAlignRunAssist.cpp`, `src/tests/TestBvTemplateEdit.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
+- **修改类型**: 新增
+- **修改内容**: 新建方案 / 加工位一格填多台相机（顿号、逗号、分号隔开，目录名不切），新检测工位每台相机一个「图像源 N」；对位窗口品种相机表与 BV 模板提醒曝光显示 µs（存盘照旧 ms）。评审（Sonnet）重要 4 / 次要若干全改或写进取舍；变异第一轮 8 处全红、补充 4 处全红；全量 4518 条两遍全绿。P2-c 完成
+- **关联功能**: P2 里程碑 2 · P2-c 相机就地改与多相机检测工位
+
 ### 06:48 - P2-c2 多相机工具副标题
 - **修改文件**: `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestImageBinding.cpp`, `src/tests/TestToolFlowUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
 - **修改类型**: 新增

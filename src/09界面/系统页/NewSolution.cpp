@@ -69,6 +69,13 @@ QStringList cleanCameraNames(const QStringList& lstCameras) {
     return lstOut;   // 20261024 ZJH 交回
 }
 
+QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown) {
+    const QString strWhole = strText.trimmed();                          // 20261026 ZJH 整格
+    if (!strWhole.isEmpty() && lstKnown.contains(strWhole)) return {strWhole};   // 20261026 ZJH 评审 I4：正好是目录里的一个名字：不切
+    static const QRegularExpression s_reSep(QStringLiteral("[、,，;；]"));   // 20261026 ZJH 分隔符（本程序起的相机名里没有）   // i18n: skip（分隔符）
+    return cleanCameraNames(strText.split(s_reSep));                     // 20261026 ZJH 切开再清
+}
+
 QString newStationRowProblem(const NewStationRow& row) {
     // 20261024 ZJH P2-a3 评审 A-2：配方参数键是「工位/节点」，工位名带「/」就分不清哪段是工位（清孤儿参数、合成都按它切）
     // 20261024 ZJH P2-a5（设计 §2 P2a-13）：与内核同一口径（Solution::stationNameProblem：「/」之外文件名非法字符也拒）；空名照旧由 addStation 报
