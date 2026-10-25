@@ -460,3 +460,44 @@ TEST_CASE("Q15b review comm hooks: stopping an instance that was already blackli
     CHECK(rig.host.setInstanceEnabled(1, false));
     CHECK_FALSE(rig.host.setInstanceEnabled(99, true));
 }
+
+// 20261025 ZJH P2-b3b 撤销用的「加回」：原编号、原配置、原开机启动，不起；存盘、审计；编号占着 / 重名 / 没编号拒
+TEST_CASE("P2-b3b comm hooks: restore puts an instance back with its number, config and boot flag (not started), saves and audits; a taken number, a taken name or no number is refused") {
+    CommAuditCapture audit;
+    HooksRig rig;
+    QString strErr;
+    REQUIRE(rig.hooks.fnAdd(QStringLiteral("fakeui"), &strErr) == 1);
+    quartz::ui::CommUiInstance i = rig.inst(1);
+    i.strName = QStringLiteral("产线 MQTT");
+    i.objParams[QStringLiteral("port")] = 2000;
+    REQUIRE(rig.hooks.fnUpdate(i, &strErr));
+    rig.hooks.fnStart(1, &strErr);   // 20261025 ZJH 记开机启动（起不起得来都记）
+    const quartz::ui::CommUiInstance snap = rig.inst(1);
+    REQUIRE(snap.bEnabled);
+    REQUIRE(rig.hooks.fnRemove(1, &strErr));
+    REQUIRE(rig.hooks.fnRestore(snap, &strErr));
+    const quartz::ui::CommUiInstance back = rig.inst(1);
+    CHECK(back.strName == QStringLiteral("产线 MQTT"));
+    CHECK(back.objParams.value(QStringLiteral("port")).toInt() == 2000);
+    CHECK(back.bEnabled);
+    CHECK(back.eState == quartz::ui::CommUiState::Stopped);   // 20261025 ZJH 不起（原来在跑的由撤销那头再起）
+    const CommInstanceConfig saved = rig.savedAt(0);
+    CHECK(saved.nId == 1);
+    CHECK(saved.bEnabled);
+    CHECK(saved.objParams.value(QStringLiteral("port")).toInt() == 2000);
+    CHECK(audit.lines(QStringLiteral("通讯实例恢复")).size() == 1);
+    // 20261025 ZJH 编号占着：拒、说编号
+    CHECK_FALSE(rig.hooks.fnRestore(snap, &strErr));
+    CHECK(strErr.contains(QStringLiteral("编号 1")));   // 20261025 ZJH 评审 7：只查「1」太宽
+    // 20261025 ZJH 换个编号、名字还是那个：重名拒
+    quartz::ui::CommUiInstance other = snap;
+    other.nId = 5;
+    CHECK_FALSE(rig.hooks.fnRestore(other, &strErr));
+    CHECK(strErr.contains(QStringLiteral("产线 MQTT")));
+    // 20261025 ZJH 没编号：拒
+    other.nId = 0;
+    other.strName = QStringLiteral("别的");
+    CHECK_FALSE(rig.hooks.fnRestore(other, &strErr));
+    CHECK(rig.saved().vecInstances.size() == 1);
+    CHECK(audit.lines(QStringLiteral("通讯实例恢复")).size() == 1);
+}

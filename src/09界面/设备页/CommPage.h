@@ -10,6 +10,7 @@
 // 后端全走组合根给的 CommHooks（不认识宿主）；宿主的推送由组合根接到 onInstancesChanged / onLogChanged
 #include "CommPageModel.h"
 #include "CommUiTypes.h"
+#include "CommUndo.h"   // 20261025 ZJH P2-b3b：改 / 加 / 删实例登记成撤销步
 
 #include <QHash>
 #include <QPointer>
@@ -40,6 +41,12 @@ public:
     void onLogChanged(int nId);        // 20261020 ZJH 宿主说某实例日志多了：选中的是它就刷日志框
     void flushPending();               // 20261020 ZJH 把防抖中的改动当场交掉（关窗、切页、切实例前）
     void setActive(bool bOn);          // 20261020 ZJH 页看得见：1 s 刷一次计数（在排 / 丢弃）；看不见就停并交掉改动
+    // 20261025 ZJH P2-b3b：撤销登记（设备窗口接到方案会话）——fnRecording 此刻改的要不要登记（有会话且调机态）；改 / 加 / 删成了交 fnRecord 一步。
+    // 防抖中的改动按改的那一刻定登记与否（切生产态时组合根先切模式再关窗，关窗那次交改动已是生产态）
+    void setUndoRecorder(std::function<bool()> fnRecording, std::function<void(const CommUndoStep&)> fnRecord);
+    // 20261025 ZJH P2-b3b 评审 4：撤 / 重做改了宿主之后——右栏按宿主重读，落盘时交不了的（有错的那一项，本来就没生效）作废：
+    // 不然之后改好那一项，会把撤之前的其它项一起交回去
+    void resyncAfterUndo();
 
     // ---- 用例口子（与点按钮 / 改编辑器同一条路；做不了返回假）----
     QStringList rowsForTest() const;                              // 20261020 ZJH 左栏各行「状态|编号|名称」（内置条目编号为空）
@@ -142,6 +149,10 @@ private:
     QString                      m_strApplyError;            // 20261020 ZJH 最近一次交给钩子的问题（消息条第一行）
     bool                         m_bDirty = false;           // 20261020 ZJH m_applyCfg 有没交给钩子的改动
     bool                         m_bRebuildQueued = false;   // 20261020 ZJH 已排了一次推迟重建
+    std::function<bool()>        m_fnUndoRecording;          // 20261025 ZJH P2-b3b：此刻要不要登记
+    std::function<void(const CommUndoStep&)> m_fnUndoRecord; // 20261025 ZJH P2-b3b：登记一步
+    bool                         m_bEditInSetup = false;     // 20261025 ZJH P2-b3b：等着生效的改动是调机态改的
+    bool undoRecordingNow() const;                           // 20261025 ZJH P2-b3b：接了登记且此刻要登记
 };
 
 }   // namespace quartz::ui

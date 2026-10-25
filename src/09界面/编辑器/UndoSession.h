@@ -125,6 +125,9 @@ public:
     // 20261025 ZJH P2-b2 反向命令（改工位名、切配方）：动作已经做完了，压一条；不认工位
     // 20261025 ZJH P2-b3：strMergeKey 非空——与栈顶同键、1 s 内的那条合成一条（撤销用前一条的、重做用后一条的：连着拖曝光只算一步）
     bool recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());
+    // 20261025 ZJH P2-b3b：不碰方案的反向命令（通讯插件实例：整机文件）——推之前先核对认得的方案（评审 3：推一条会把此刻的方案认下来，
+    // 栈外写入（PLC / 远程写参数）就被吞了；这一步本身不改方案，没理由认）。对不上：清栈、说原因，再推这一条（成了新栈的第一步）
+    bool recordNeutralAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo);
     // 20261025 ZJH P2-b3：撤 / 重做之前先叫的（设备窗口把还在防抖的改动写掉、登记上——不然撤完一重读它就丢了）；可以挂多个
     void addFlushFn(std::function<void()> fn) { m_vecFlushFns.push_back(std::move(fn)); }
     // 20261025 ZJH P2-b3：当场叫一遍落盘回调（撤 / 重做自己会叫；宿主在核对「栈顶还是不是那一步」之前叫——底栏「撤销这一步」）。落盘期间再叫不重入

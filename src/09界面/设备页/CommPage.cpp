@@ -264,6 +264,7 @@ void CommPage::onInstancesChanged() {
     // 20261020 ZJH Q15b 评审 A-M1 / B-I5：选中的实例被别处删了：右栏重建（不留着一个已经不存在的实例）
     if (eBefore == Kind::Instance && m_eKind != Kind::Instance) {
         m_bDirty = false;
+        m_bEditInSetup = false;   // 20261025 ZJH P2-b3b：等着的改动作废了
         m_pApplyTimer->stop();
         deferRebuildRight();
         return;
@@ -483,6 +484,7 @@ void CommPage::rebuildRight() {
     m_pLblBuiltin = nullptr;
     m_strApplyError.clear();   // 20261020 ZJH 上一个的问题不带过来（评审 A-M3）
     m_bDirty = false;          // 20261020 ZJH 重建之前已交过（flushPending）或作废了
+    m_bEditInSetup = false;    // 20261025 ZJH P2-b3b 评审 5：等着的改动没了，登记标志跟着清
     m_pApplyTimer->stop();
     auto* pInner = new QWidget();   // 20261020 ZJH 新的滚动区内容
     auto* pLay = new QVBoxLayout(pInner);
@@ -788,6 +790,7 @@ void CommPage::validateAndSchedule() {
     if (currentInstance(&now) && sameConfig(now, m_cur)) {
         m_applyCfg = m_cur;
         m_bDirty = false;
+        m_bEditInSetup = false;   // 20261025 ZJH P2-b3b：没有要交的了
         m_pApplyTimer->stop();
         refreshInstanceStatus();
         setStatus(tr("改回了原样：不用生效"), false);
@@ -795,6 +798,7 @@ void CommPage::validateAndSchedule() {
     }
     m_applyCfg = m_cur;   // 20261020 ZJH 这一份等着生效
     m_bDirty = true;
+    if (undoRecordingNow()) m_bEditInSetup = true;   // 20261025 ZJH P2-b3b：调机态改的——交的那一刻已切到生产态也照样登记
     refreshInstanceStatus();
     // 20261020 ZJH 运行中：停手 1.5 s 再生效（连着改几项只重起一次）；停着：停手 0.3 s 存（评审 A-M6）
     const bool bRunning = m_cur.eState == CommUiState::Running;
@@ -807,6 +811,8 @@ void CommPage::applyNow() {
     m_pApplyTimer->stop();
     if (!m_bDirty) return;   // 20261020 ZJH 没有要交的
     m_bDirty = false;
+    const bool bRecord = m_fnUndoRecord && (m_bEditInSetup || undoRecordingNow());   // 20261025 ZJH P2-b3b：这一份是调机态改的，或此刻是调机态
+    m_bEditInSetup = false;
     // 20261020 ZJH 没接钩子：做不了
     if (!m_hooks.fnUpdate) {
         setStatus(tr("没接通讯钩子：改动没生效"), true);
@@ -820,7 +826,13 @@ void CommPage::applyNow() {
     const bool bWasRunning = m_applyCfg.eState == CommUiState::Running;   // 20261020 ZJH 交之前在跑
     const bool bCurIsApplied = sameConfig(m_cur, m_applyCfg);              // 20261020 ZJH 界面上的就是要交的这一份（没有出错的后来改动）
     QString strErr;   // 20261020 ZJH 被拒的原因 / 已生效但有的问题
+    CommUiInstance before;   // 20261025 ZJH P2-b3b：宿主改前的样子（撤销按它改回去）
+    const bool bHaveBefore = bRecord && commFindInstance(m_hooks, m_applyCfg.nId, &before);
     const bool bOk = m_hooks.fnUpdate(m_applyCfg, &strErr);
+    if (bOk && bHaveBefore) {   // 20261025 ZJH P2-b3b：宿主真改了（拒了 / 一样不算）：登记一步，改后按宿主实际的样子（收拾过的参数、补的名字）
+        CommUiInstance after;
+        if (commFindInstance(m_hooks, m_applyCfg.nId, &after) && !commSameConfig(before, after)) m_fnUndoRecord(commUpdateStep(m_hooks, before, after));
+    }
     m_strApplyError = strErr;   // 20261020 ZJH 消息条第一行（没问题 = 空）
     // 20261020 ZJH 生效了、界面上没有后来出错的改动：编辑中的那一份跟宿主（宿主补的名字等，评审 A-M4）
     if (bOk && bCurIsApplied) {
@@ -1009,11 +1021,15 @@ void CommPage::onRemove(bool bAskUser) {
     }
     QString strErr;   // 20261020 ZJH 原因
     const QString strName = m_cur.strName;
+    CommUiInstance removed;   // 20261025 ZJH P2-b3b：删之前宿主的样子（含开机启动、运行态：撤销按它加回、在跑的再起）
+    const bool bRecord = m_fnUndoRecord && undoRecordingNow() && commFindInstance(m_hooks, m_nSelId, &removed);
     if (!m_hooks.fnRemove(m_nSelId, &strErr)) {
         setStatus(tr("没删除：%1").arg(strErr), true);   // 20261020 ZJH 等着的改动留着（评审 A-M8）
         return;
     }
     m_bDirty = false;          // 20261020 ZJH 删掉了：没交的改动作废
+    m_bEditInSetup = false;
+    if (bRecord) m_fnUndoRecord(commRemoveStep(m_hooks, removed));   // 20261025 ZJH P2-b3b：登记
     m_pApplyTimer->stop();
     m_eKind = Kind::None;
     rebuildList();
@@ -1037,6 +1053,10 @@ void CommPage::onAdd(const QString& strPlugin) {
         setStatus(tr("没添加：%1").arg(strErr), true);
         return;
     }
+    if (m_fnUndoRecord && undoRecordingNow()) {   // 20261025 ZJH P2-b3b：登记（按宿主刚加上的样子：撤销删掉、重做按原编号加回）
+        CommUiInstance added;
+        if (commFindInstance(m_hooks, nId, &added)) m_fnUndoRecord(commAddStep(m_hooks, added));
+    }
     m_eKind = Kind::Instance;   // 20261020 ZJH 选中新实例
     m_nSelId = nId;
     rebuildList();
@@ -1051,6 +1071,25 @@ void CommPage::onAdd(const QString& strPlugin) {
 // ===========================================================================
 // 公用
 // ===========================================================================
+void CommPage::setUndoRecorder(std::function<bool()> fnRecording, std::function<void(const CommUndoStep&)> fnRecord) {
+    m_fnUndoRecording = std::move(fnRecording);
+    m_fnUndoRecord = std::move(fnRecord);
+}
+
+void CommPage::resyncAfterUndo() {
+    m_bDirty = false;           // 20261025 ZJH 没交的作废（撤之前已落过盘，剩下的只有交不了的）
+    m_bEditInSetup = false;
+    m_pApplyTimer->stop();
+    m_valid = CommUiValidation{};   // 20261025 ZJH 有错的那一项跟着作废（rebuildRight 按宿主重新校验）
+    m_strApplyError.clear();
+    refreshListStates();        // 20261025 ZJH 左栏（加 / 删 / 改名）；选中的没了会置「没选」
+    deferRebuildRight();        // 20261025 ZJH 右栏按宿主重建（推迟一拍：可能是右栏控件所在窗口的快捷键里来的）
+}
+
+bool CommPage::undoRecordingNow() const {
+    return m_fnUndoRecord && m_fnUndoRecording && m_fnUndoRecording();   // 20261025 ZJH 接了登记、且宿主说此刻要登记
+}
+
 bool CommPage::canEdit() const {
     return PermGuard::instance().can(Capability::EditComm);   // 20261020 ZJH 取舍 B-e
 }

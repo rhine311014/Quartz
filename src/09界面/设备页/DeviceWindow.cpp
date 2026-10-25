@@ -653,6 +653,28 @@ void DeviceWindow::setUndoSession(UndoSession* pSession) {
             if (pSelf) pSelf->flushPendingForUndo();
         });
     }
+    if (m_pCommPage) {   // 20261025 ZJH P2-b3b：通讯页改的（实例增删改）登记成反向命令；登记与否同本窗口（有会话且调机态）
+        const QPointer<DeviceWindow> pSelf(this);
+        m_pCommPage->setUndoRecorder([pSelf] { return pSelf && pSelf->undoRecording(); },
+                                     [pSelf](const CommUndoStep& step) {
+                                         if (pSelf) pSelf->recordCommStep(step);
+                                     });
+    }
+}
+
+void DeviceWindow::recordCommStep(const CommUndoStep& step) {
+    if (!m_pUndoSession) return;   // 20261025 ZJH 没接会话
+    const QPointer<DeviceWindow> pSelf(this);
+    // 20261025 ZJH 撤 / 重做做成了：通讯页按宿主重同步（评审 4：交不了的有错改动作废、右栏重建；宿主的推送是排队的，这一下先刷）
+    const auto fnWrap = [pSelf](const CommUndoFn& fn) {
+        return [pSelf, fn](QString* pWhy) {
+            const bool bOk = fn && fn(pWhy);
+            if (bOk && pSelf && pSelf->m_pCommPage) pSelf->m_pCommPage->resyncAfterUndo();
+            return bOk;
+        };
+    };
+    // 20261025 ZJH 不合并（防抖已经合过；合了之后前一条「做完的样子」对不上此刻，核对会拒）；不碰方案：推之前先核对栈外写入（评审 3）
+    m_pUndoSession->recordNeutralAction(step.strText, fnWrap(step.fnUndo), fnWrap(step.fnRedo));
 }
 
 void DeviceWindow::refreshAfterUndo(bool bStructural) {
@@ -705,6 +727,7 @@ void DeviceWindow::flushPendingForUndo() {
         m_pStationTimer->stop();
         onApplyStations();
     }
+    if (m_pCommPage) m_pCommPage->flushPending();   // 20261025 ZJH P2-b3b：通讯页还在防抖的（停着 0.3 s、运行中 1.5 s）、打了字没交的
 }
 
 bool DeviceWindow::applyLiveFeaturesForUndo(const QString& strCam, const QVector<LiveFeatureChange>& vecChanges, QString* pWhy) {

@@ -993,3 +993,24 @@ TEST_CASE("P2-b3 UndoSession: a write outside the stack is caught before the pen
     CHECK(strNested.contains(QStringLiteral("还在")));
     CHECK(nValue == 2);   // 20261025 ZJH 外层的重做照常做了
 }
+
+TEST_CASE("P2-b3b UndoSession recordNeutralAction: a write outside the stack clears it before the step that does not touch the solution is pushed (it does not swallow the write); otherwise it is pushed as usual") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QString strWhy;
+    node0(sol, 0).params.set(QStringLiteral("k"), 2);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k")));
+    // 20261025 ZJH 没有栈外写入：照常推，前一步还在
+    REQUIRE(session.recordNeutralAction(QStringLiteral("改通讯"), [](QString*) { return true; }, [](QString*) { return true; }));
+    CHECK(session.stack()->count() == 2);
+    // 20261025 ZJH 栈外写入（PLC 写参数）之后再推：先清栈（说原因），这一条成了新栈的第一步；栈外写入照旧在方案里、之后的撤销不会把它当成认得的撤掉
+    node0(sol, 0).params.set(QStringLiteral("j"), 99);
+    QSignalSpy spyCleared(&session, &UndoSession::cleared);
+    REQUIRE(session.recordNeutralAction(QStringLiteral("再改通讯"), [](QString*) { return true; }, [](QString*) { return true; }));
+    CHECK(spyCleared.count() == 1);
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.undoText() == QStringLiteral("再改通讯"));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(node0(sol, 0).params.value(QStringLiteral("j")).toInt() == 99);
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 2);
+}

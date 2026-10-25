@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 15:45 - P2-b3b 通讯插件实例进栈
+- **修改文件**: `src/09界面/设备页/CommUndo.h/.cpp`（新增）, `src/09界面/设备页/CommUiTypes.h`, `src/09界面/设备页/CommPage.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/10应用/DeviceCommHooks.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestCommUndo.cpp`（新增）, `src/tests/TestDeviceCommHooks.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 通讯插件实例的改 / 加 / 删登记成反向命令（纯逻辑 `CommUndo`：改 = 按改前再改一次；加 = 删掉、重做按原编号加回；删 = 按原编号、原配置、原开机启动加回，原来在跑的再起，含控制的告警）；每一下动手前核对宿主此刻是这一步该在的样子，对不上就拒；步带宿主落定的样子（做成了回读，宿主会收拾参数）。新钩子 `fnRestore`（宿主 addInstance 收指定编号、审计、存盘）。通讯页 `setUndoRecorder`（交改动 / 加 / 删成了才登记，防抖中的按改的那一刻定）、`resyncAfterUndo`；会话 `recordNeutralAction`（不碰方案的步推之前先核对栈外写入）；设备窗口接线、撤之前也交通讯页防抖中的改动。起 / 停不进栈，连着改不合并。评审（Sonnet）重要 3 / 次要 3：改 5 处、1 处写进取舍；变异 34 处 32 红（剩 2 处：走界面到不了的防御判断、与宿主推送等价的重建）；全量 4485 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b3 撤销栈（设备）
+
 ### 14:10 - P2-b3a 设备窗口改动进栈
 - **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`, `docs/superpowers/specs/2026-10-25-quartz-p2b3-device-survey.md`（新增）
 - **修改类型**: 新增 / 修复

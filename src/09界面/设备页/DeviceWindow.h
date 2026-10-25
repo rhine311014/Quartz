@@ -110,6 +110,7 @@ struct DeviceHooks {
 };
 
 class UndoSession;   // 20261025 ZJH P2-b3：方案会话的撤销栈
+struct CommUndoStep;  // 20261025 ZJH P2-b3b：通讯页登记的一步
 
 class DeviceWindow : public QWidget {
     Q_OBJECT
@@ -143,6 +144,7 @@ protected:
 private:
     bool undoRecording() const;   // 20261025 ZJH P2-b3：此刻改的要不要登记（有会话且调机态）
     QLabel* currentPageStatus() const;   // 20261025 ZJH P2-b3：当前页的页脚（撤 / 重做结果写这里）
+    void recordCommStep(const CommUndoStep& step);   // 20261025 ZJH P2-b3b：通讯页的一步登记进会话（撤 / 重做之后通讯页跟上）
     void flushPendingForUndo();   // 20261025 ZJH P2-b3：撤 / 重做之前——相机参数、工位表还在防抖的当场写掉
     // 20261025 ZJH P2-b3：撤 / 重做一组即时相机参数：逐个下发给相机、方案里放回（方案值 Undefined = 原来没设）；下发失败交回假
     struct LiveFeatureChange { QString strKey; QString strCamValue; QJsonValue jvPlan; };

@@ -16340,6 +16340,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Changed, but it cannot start with the new parameters: %1</translation>
         </message>
         <message>
+            <source>没有编号：加不回来</source>
+            <translation>No instance number: cannot put it back</translation>
+        </message>
+        <message>
             <source>通讯插件配置 %1 读坏了（%2）：下一次改动存盘前会把原文件备份成 .bad</source>
             <translation>The communication plugin configuration %1 could not be read (%2): the original file is backed up as .bad before the next change is saved</translation>
         </message>
@@ -23674,6 +23678,49 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>启用 · 断开：%1</source>
             <translation>Enabled · disconnected: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CommUndo</name>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：这一步做不了</source>
+            <translation>Communication hooks not connected: this step cannot be done</translation>
+        </message>
+        <message>
+            <source>通讯实例「%1」在撤销记录之外改过或删了：这一步没动</source>
+            <translation>Communication instance "%1" was changed or removed outside the undo history: this step was left alone</translation>
+        </message>
+        <message>
+            <source>编号 %1 已经有实例「%2」：「%3」加不回来</source>
+            <translation>Number %1 is already used by instance "%2": "%3" cannot be put back</translation>
+        </message>
+        <message>
+            <source>「%1」加回来了，但没接启动钩子，没起</source>
+            <translation>"%1" is back, but the start hook is not connected: not started</translation>
+        </message>
+        <message>
+            <source>「%1」加回来了，但起不来：%2</source>
+            <translation>"%1" is back, but it cannot start: %2</translation>
+        </message>
+        <message>
+            <source>「%1」按原样起来了，含控制：外部系统又能远程控制产线</source>
+            <translation>"%1" is running again as before, with control access: the outside system can control the line remotely again</translation>
+        </message>
+        <message>
+            <source>改通讯实例「%1」</source>
+            <translation>Change communication instance "%1"</translation>
+        </message>
+        <message>
+            <source>添加通讯实例「%1」</source>
+            <translation>Add communication instance "%1"</translation>
+        </message>
+        <message>
+            <source>删除通讯实例「%1」</source>
+            <translation>Remove communication instance "%1"</translation>
         </message>
     </context>
     <context>

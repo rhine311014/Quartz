@@ -239,6 +239,19 @@ void installCommHooks(ui::CommHooks* pHooks, CommPluginHost* pHost, std::functio
         if (pErr) *pErr = save(pHost);   // 20261020 ZJH 已删；存盘没成写进原因
         return true;
     };
+    // 20261025 ZJH P2-b3b 撤销用：按原编号、原配置（含开机启动）加回（撤销删除 / 重做添加）；不起（原来在跑的由调用方再起）
+    pHooks->fnRestore = [pHost](const ui::CommUiInstance& inst, QString* pErr) {
+        if (inst.nId <= 0) {   // 20261025 ZJH 没编号：认不出是哪一个
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::DeviceCommHooks", "没有编号：加不回来");
+            return false;
+        }
+        const CommInstanceConfig c = cfgOf(inst);   // 20261025 ZJH 编号、插件、名字、开机启动、等级、级别、参数照原样
+        if (pHost->addInstance(c, pErr) <= 0) return false;   // 20261025 ZJH 宿主拒了（编号占着、重名……原因已写）
+        CommInstanceInfo info;   // 20261025 ZJH 宿主收下之后的样子
+        if (findInfo(pHost, inst.nId, &info)) foundation::Audit::record(QStringLiteral("通讯实例恢复"), QString(), auditName(info.cfg));   // i18n: skip（审计）
+        if (pErr) *pErr = save(pHost);   // 20261025 ZJH 已加回；存盘没成写进原因
+        return true;
+    };
     // 20261020 ZJH 启动 = 起 + 记开机启动（取舍 B-d：起不来也记，多半是对端暂时不在）
     pHooks->fnStart = [pHost](int nId, QString* pErr) {
         CommInstanceInfo info;   // 20261020 ZJH 此刻

@@ -111,6 +111,8 @@ struct CommHooks {
     std::function<int(const QString& strPlugin, QString* pErr)> fnAdd;                 // 20261020 ZJH 加一个实例（参数取缺省）→ 编号；失败 0
     std::function<bool(const CommUiInstance& inst, QString* pErr)> fnUpdate;            // 20261020 ZJH 改名字 / 等级 / 级别 / 参数（运行中的重起）
     std::function<bool(int nId, QString* pErr)> fnRemove;                               // 20261020 ZJH 删
+    // 20261025 ZJH P2-b3b 撤销用：按原编号、原配置（含开机启动）加回一个实例，不起；编号占着 / 重名拒
+    std::function<bool(const CommUiInstance& inst, QString* pErr)> fnRestore;
     std::function<bool(int nId, QString* pErr)> fnStart;                                // 20261020 ZJH 起（并记开机启动）
     std::function<bool(int nId, QString* pErr)> fnStop;                                 // 20261020 ZJH 停（并记开机不起）
     std::function<QStringList(int nId)> fnLog;                                          // 20261020 ZJH 实例日志（旧的在前）

@@ -13,6 +13,8 @@ add_library(quartz_ui STATIC
     设备页/CommPageModel.cpp
     设备页/CommPage.h                 # 20261020 ZJH Q15b-P2 设备窗口「通讯」页（界面子进程场景 devicecomm 测）
     设备页/CommPage.cpp
+    设备页/CommUndo.h                 # 20261025 ZJH P2-b3b 通讯插件实例的撤 / 重做（方案会话撤销栈的反向命令；见 TestCommUndo.cpp）
+    设备页/CommUndo.cpp
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp

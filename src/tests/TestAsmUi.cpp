@@ -6990,6 +6990,141 @@ int scenarioDeviceComm() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261025 ZJH P2-b3b 场景 commundo（设计「b3 细则」）：通讯页改的进撤销栈——加 / 改 / 删各自撤回重做（真宿主 + 假插件 fakeui，盘上的配置一起核），
+// 撤之前先交防抖中的改动、删掉的在跑实例撤回来再起、生产态改的不登记
+int scenarioCommUndo() {
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("comm")));   // 20261025 ZJH 故意不释放（窗口引用它）
+    const QString strCommDir = QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/comm");
+    const QString strCfgPath = quartz::app::commPluginsConfigPath();   // 20261025 ZJH 子进程临时根下
+    QDir().mkpath(QFileInfo(strCfgPath).absolutePath());
+    auto* pHost = new quartz::app::CommPluginHost(nullptr, nullptr);   // 20261025 ZJH 故意不释放（钩子引用它）
+    pHost->loadAll(strCommDir);
+    QString strErr;
+    pHost->loadConfig(strCfgPath, &strErr);   // 20261025 ZJH 没文件 = 没有实例
+    auto* pLineInfo = new LineControlInfo();  // 20261025 ZJH 内置条目的来源（故意不释放）
+    DeviceHooks dh;
+    quartz::app::installCommHooks(&dh.comm, pHost, [pLineInfo] { return *pLineInfo; }, strCommDir);
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);   // 20261025 ZJH 故意不释放
+    QObject::connect(pHost, &quartz::app::CommPluginHost::instancesChanged, pWin, [pWin] { pWin->commInstancesChanged(); });
+    auto* pSession = new UndoSession(*pSol);             // 20261025 ZJH 故意不释放
+    pWin->setUndoSession(pSession);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pWin->open();
+    pump(200);
+    expect(pWin->showCommPageForTest(), "device window has the comm page");
+    CommPage* pPage = pWin->commPageForTest();
+    pump(100);
+    bool bFound = false;
+    QString strWhy;
+    // 20261025 ZJH ① 加实例 → 撤销：没了（盘上也没了）；重做：原编号回来
+    const int nId = pPage->addInstanceForTest(QStringLiteral("fakeui"));
+    expect(nId == 1 && pSession->stack()->index() == 1, "adding an instance is a step", QString::number(pSession->stack()->index()));
+    expect(pSession->undo(&strWhy), "undo the add", strWhy);
+    pump(150);
+    savedComm(nId, &bFound);
+    expect(!bFound && pPage->rowsForTest().size() == 2, "the instance is gone, on disk too", pPage->rowsForTest().join(QStringLiteral("; ")));
+    expect(pSession->redo(&strWhy), "redo the add", strWhy);
+    pump(150);
+    savedComm(nId, &bFound);
+    expect(bFound && pPage->rowsForTest().value(2).contains(QStringLiteral("|1|")), "back with the same number", pPage->rowsForTest().join(QStringLiteral("; ")));
+    // 20261025 ZJH ② 改名 → 撤销：盘上与名字框都回到原名；重做又是新名
+    expect(pPage->selectInstanceForTest(nId), "select it");
+    pump(100);
+    const QString strName0 = savedComm(nId, &bFound).strName;
+    expect(pPage->setNameForTest(QStringLiteral("产线 MQTT")), "rename");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "rename applied");
+    expect(savedComm(nId, &bFound).strName == QStringLiteral("产线 MQTT") && pSession->stack()->index() == 2, "rename saved and recorded",
+           QString::number(pSession->stack()->index()));
+    expect(pSession->undo(&strWhy), "undo the rename", strWhy);
+    pump(200);
+    expect(savedComm(nId, &bFound).strName == strName0 && pPage->nameTextForTest() == strName0, "the old name is back, the name box follows", pPage->nameTextForTest());
+    expect(pSession->redo(&strWhy), "redo the rename", strWhy);
+    pump(200);
+    expect(savedComm(nId, &bFound).strName == QStringLiteral("产线 MQTT"), "the new name again");
+    // 20261025 ZJH ③ 改端口不等落盘就撤：先交、登记，撤的正是它（改名那步还在）
+    const int nPort0 = savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt();
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2500) && pPage->pendingForTest(), "a port edit is pending");
+    expect(pSession->undo(&strWhy), "undo with the port edit pending", strWhy);
+    pump(200);
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == nPort0 && savedComm(nId, &bFound).strName == QStringLiteral("产线 MQTT"),
+           "the pending port edit was applied, recorded and undone; the rename stays");
+    // 20261025 ZJH ④ 起来再删 → 撤销：原编号、原配置、开机启动回来，并且又在跑；重做：又删了
+    expect(pPage->selectInstanceForTest(nId), "select it again");
+    expect(pPage->startForTest(), "start");
+    pump(200);
+    expect(pPage->removeForTest(), "remove the running instance");
+    pump(200);
+    savedComm(nId, &bFound);
+    expect(!bFound, "removed");
+    expect(pSession->undo(&strWhy), "undo the remove", strWhy);
+    pump(300);
+    const quartz::app::CommInstanceConfig cBack = savedComm(nId, &bFound);
+    expect(bFound && cBack.strName == QStringLiteral("产线 MQTT") && cBack.bEnabled, "back with its config and boot flag", cBack.strName);
+    expect(pPage->rowsForTest().value(2).startsWith(QStringLiteral("运行中|1|产线 MQTT")), "and running again", pPage->rowsForTest().join(QStringLiteral("; ")));
+    expect(pSession->redo(&strWhy), "redo the remove", strWhy);
+    pump(200);
+    savedComm(nId, &bFound);
+    expect(!bFound, "removed again");
+    // 20261025 ZJH ⑤ 生产态改的：照样生效、不登记（挂在重做位的那步不被截掉）
+    expect(pSession->undo(&strWhy), "bring it back once more", strWhy);
+    pump(300);
+    expect(pPage->selectInstanceForTest(nId) && pPage->stopForTest(), "select and stop it");
+    pump(200);
+    // 20261025 ZJH ⑤a 调机态改了端口、没等落盘就切生产态（组合根先切模式再关窗）：那一笔照样登记；回调机态撤得回来
+    const int nPortTog = savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt();
+    const int nIdxTog = pSession->stack()->index();
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2550) && pPage->pendingForTest(), "a port edit pending before switching to run");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "the pending edit applies in run mode");
+    expect(pSession->stack()->index() == nIdxTog + 1 && !pSession->stack()->canRedo(), "an edit made in setup is recorded although it applies in run mode",
+           QString::number(pSession->stack()->index() - nIdxTog));
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    expect(pSession->undo(&strWhy), "undo it in setup", strWhy);
+    pump(200);
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == nPortTog, "the port is back");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    const int nIdxRun = pSession->stack()->index();
+    const bool bRedoRun = pSession->stack()->canRedo();
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2600), "a port edit in run mode");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "run-mode edit applied");
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == 2600, "run mode: the edit is saved");
+    expect(bRedoRun && pSession->stack()->index() == nIdxRun && pSession->stack()->canRedo(), "run mode: not recorded", QString::number(pSession->stack()->index() - nIdxRun));
+    // 20261025 ZJH ⑥ 宿主拒了的改（重名）不登记；先来一笔栈外写方案（PLC 写参数这类）——加实例这一步推之前先清栈，不把它认下来（评审 3）
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    pSol->cameras.insert(QStringLiteral("外部"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+    const int nId2 = pPage->addInstanceForTest(QStringLiteral("fakeui"));
+    pump(150);
+    expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("添加")), "an outside write is not swallowed by a comm step: the stack was cleared first",
+           QString::number(pSession->stack()->count()));
+    const QString strName2 = savedComm(nId2, &bFound).strName;
+    expect(nId2 > nId && bFound, "a second instance", QString::number(nId2));
+    expect(pPage->selectInstanceForTest(nId), "select the first one");
+    pump(100);
+    const int nIdxRefused = pSession->stack()->index();
+    expect(pPage->setNameForTest(strName2), "rename to the taken name");
+    pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000);
+    expect(savedComm(nId, &bFound).strName != strName2 && pSession->stack()->index() == nIdxRefused, "a refused rename is not recorded",
+           QString::number(pSession->stack()->index() - nIdxRefused));
+    // 20261025 ZJH ⑦ 评审 4 / 变异 D5：有错的改动（开了认证没填用户名）没交、就撤上一步——右栏按宿主重建、有错的那项作废（不然之后改好那一项会把撤掉的端口一起交回去）
+    expect(pPage->selectInstanceForTest(nId), "select the first one for the error case");
+    pump(150);
+    const int nPortErr0 = savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt();
+    expect(pPage->setParamForTest(QStringLiteral("port"), 2700), "a port edit");
+    expect(pumpUntil([pPage] { return !pPage->pendingForTest(); }, 2000), "port edit applied");
+    expect(pPage->setParamForTest(QStringLiteral("auth"), true) && pPage->bannerLevelForTest() == QStringLiteral("error"), "auth on without a user: an error, not applied",
+           pPage->bannerTextForTest());
+    expect(pSession->undo(&strWhy), "undo the port edit with the error still on the page", strWhy);
+    pump(250);
+    expect(savedComm(nId, &bFound).objParams.value(QStringLiteral("port")).toInt() == nPortErr0, "the port is back");
+    expect(!pPage->fieldValueForTest(QStringLiteral("auth")).toBool() && pPage->bannerLevelForTest() != QStringLiteral("error"),
+           "the right pane follows the host: the unapplied error is dropped", pPage->bannerTextForTest());
+    pHost->stopAll();
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -7065,6 +7200,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
     else if (strScenario == QStringLiteral("devicecomm")) nRc = scenarioDeviceComm();       // 20261020 ZJH Q15b-P3
+    else if (strScenario == QStringLiteral("commundo")) nRc = scenarioCommUndo();           // 20261025 ZJH P2-b3b
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else std::printf("FAIL unknown scenario\n");
@@ -7393,6 +7529,15 @@ TEST_CASE("Q10c-T4 device window acquisition page: lists sequences with their st
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS acqimport")));
+}
+
+// 20261025 ZJH P2-b3b 通讯页改的进撤销栈
+TEST_CASE("P2-b3b comm page undo: add / rename / remove each undo and redo (same number back, disk follows), a pending edit is flushed first, a removed running instance comes back running, run mode is not recorded") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("commundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS commundo")));
 }
 
 // 20261025 ZJH P2-b3a 设备窗口改的进撤销栈

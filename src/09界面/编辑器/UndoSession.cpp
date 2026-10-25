@@ -234,6 +234,11 @@ bool UndoSession::recordAction(const QString& strText, ActionCommand::ActionFn f
     return true;
 }
 
+bool UndoSession::recordNeutralAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo) {
+    checkUntouched();   // 20261025 ZJH 栈外写过：清栈（底栏说原因、从此刻重新认）；没写过：推完再认一次也还是这一份
+    return recordAction(strText, std::move(fnUndo), std::move(fnRedo));
+}
+
 qint64 UndoSession::nowMs() const {
     // 20261025 ZJH 合并用的时刻：缺省单调钟（墙上时间会被对时拨动）
     return m_fnClock ? m_fnClock()
