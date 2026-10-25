@@ -420,6 +420,8 @@ struct AsmUiRig {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
             return pRtCopy->clearPickSlot(strProduct, nSlot, pErr);
         };
+        // 20261025 ZJH P2-b5c：撤销引擎变量 / 标定按工位取运行时（同组合根）
+        hooks.fnRuntime = [pRtCopy](const QString& strSt) { return strSt == kAsm ? pRtCopy : std::shared_ptr<qa::AsmRuntime>(); };
         // 20261012 ZJH Q8-T5 机台示意：与组合根同一组函数（配方根 = 台架临时根；装配工位交运行时）
         const QString strRecipes = tmp.path();
         hooks.fnMachine = [this, pRtCopy, strRecipes](const QString& strSt) {
@@ -6296,6 +6298,74 @@ int scenarioWizUndo() {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b5c 场景 varsundo（设计「b5 细则」）：运行窗口包的引擎变量钩子——改补偿量是一步（撤销只换回补偿表）、生产态不登记；
+// 发标定之后等这一次完成：标定文件变了才登记一步（撤销把标定文件换回去）
+int scenarioVarsUndo() {
+    auto* pRig = new AsmUiRig();   // 20261025 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    const AssemblyHooks& h = pRig->pWin->assemblyHooks();   // 20261025 ZJH 包过撤销的那一份
+    expect(h.fnSetOffset && h.fnRuntime && h.fnFire, "wrapped hooks present");
+    if (!h.fnSetOffset || !h.fnRuntime || !h.fnFire) return 1;
+    const std::shared_ptr<qa::AsmRuntime> pRt = h.fnRuntime(kAsm);
+    expect(pRt != nullptr, "runtime found");
+    if (!pRt) return 1;
+    QString strErr;
+    bool bOk = false;
+    QString strMsg;
+    // 20261025 ZJH ① 改补偿量：一步；撤销补偿回到零、重做回来
+    expect(h.fnSetOffset(kAsm, 0, 0, 0.25, &strErr), "offset set", strErr);
+    expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("补偿")), "offset edit is one step", pSession->undoText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && pRt->vars().snapshot().vecOffsetGroups.at(0).dX == 0.0, "undo: the offset is back to zero", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(200);
+    expect(bOk && std::abs(pRt->vars().snapshot().vecOffsetGroups.at(0).dX - 0.25) < 1e-12, "redo: the offset is back", strMsg);
+    // 20261025 ZJH ② 生产态改补偿量：不登记
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    const int nIndex = pSession->stack()->index();
+    expect(h.fnSetOffset(kAsm, 0, 1, 0.5, &strErr), "offset set in run mode", strErr);
+    expect(pSession->stack()->index() == nIndex, "run mode: nothing recorded");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    // 20261025 ZJH ③ 发标定：等这一次完成；完成之前标定文件被换了（同标定工具落盘）——登记一步，撤销把标定文件换回去
+    QFile fCalib0(pRt->calib().filePath());
+    const bool bHad0 = fCalib0.exists();
+    const QByteArray baCalib0 = (bHad0 && fCalib0.open(QIODevice::ReadOnly)) ? fCalib0.readAll() : QByteArray();
+    fCalib0.close();
+    const quint64 nReq0 = h.fnStatus ? h.fnStatus(kAsm).last.nReqId : 0;
+    const bool bFired = h.fnFire(kAsm, qa::AsmAction::Calibrate, &strErr);
+    expect(bFired, "calibrate fired", strErr);   // 20261026 ZJH 评审 4：发不出去整段白测，算红
+    // 20261026 ZJH 评审 3a：紧接着再点一次（多半因忙被拒）——不能把在等的那一次抹掉
+    QString strErr2;
+    const bool bFired2 = h.fnFire(kAsm, qa::AsmAction::Calibrate, &strErr2);
+    std::printf("info second calibrate fired=%d err=%s\n", bFired2 ? 1 : 0, qPrintable(strErr2));
+    if (bFired) {
+        quartz::align::CalibInfo info;   // 20261025 ZJH 「标定」换上的一份（台架里标定动作未必做得成：直接换文件，等的是这一次完成）
+        info.bValid = true;
+        info.vBenchPlatform = quartz::align::Vec2{3.0, 4.0};
+        pRt->calib().setCalibFor(QStringLiteral("相机3"), qa::AsmRole::Target, info);
+        expect(pRt->calib().save(&strErr), "calib saved", strErr);
+        expect(pumpUntil([&] { return h.fnStatus(kAsm).last.nReqId != nReq0 && !h.fnStatus(kAsm).bBusy; }, 10000), "calibration completed");
+        pump(600);   // 20261025 ZJH 运行窗口 200 ms 看一次
+        expect(pSession->undoText().contains(QStringLiteral("标定")), "the calibration is one step", pSession->undoText());
+        strMsg = pRig->pWin->undoRedo(true, &bOk);
+        pump(200);
+        QFile fCalib1(pRt->calib().filePath());
+        const bool bHas1 = fCalib1.exists();
+        const QByteArray baCalib1 = (bHas1 && fCalib1.open(QIODevice::ReadOnly)) ? fCalib1.readAll() : QByteArray();
+        expect(bOk && bHas1 == bHad0 && baCalib1 == baCalib0, "undo: the calibration file is back", strMsg);
+    }
+    return g_nFails;
+}
+
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -7643,6 +7713,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
     else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("wizundo")) nRc = scenarioWizUndo();             // 20261025 ZJH P2-b5a
+    else if (strScenario == QStringLiteral("varsundo")) nRc = scenarioVarsUndo();           // 20261025 ZJH P2-b5c
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
@@ -7994,6 +8065,15 @@ TEST_CASE("P2-b3a device window undo: a live camera parameter undo sends the old
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS deviceundo")));
+}
+
+// 20261025 ZJH P2-b5c 引擎变量与标定进撤销栈
+TEST_CASE("P2-b5c engine vars and calibration undo through the run window: an offset edit is one step, run mode records nothing, a calibration is one step once it completes and undo puts the calibration file back") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("varsundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS varsundo")));
 }
 
 // 20261025 ZJH P2-b5a 装配进撤销栈

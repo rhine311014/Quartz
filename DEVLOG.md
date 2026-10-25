@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-26]
+
+### 02:04 - P2-b5c 标定与引擎变量进栈
+- **修改文件**: `src/09界面/装配/AsmVarsUndo.h/.cpp`（新）, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmVarsUndo.cpp`（新）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 检查器改补偿量、清 EWMA、记抓取位、清示教槽各一步（只换回这一段、落盘、换了品种拒）；阶段板 / 向导发标定之后等这一次完成、标定文件变了才登记一步（撤销写回标定文件、运行时重读、目标 Mark 与 EWMA 换回）；CalibWizard 保存一步（文件 + 方案路径）。评审（Sonnet）重要 4 / 次要若干：撤 / 重做前核「之后又被改过」、读不开不登记、标定完成判据与登记时机、向导记抓取位进栈等全改，其余写进取舍；变异 16 处全红；全量 4505 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b5 撤销栈（装配 / 对位 / 标定），P2-b 完成
+
 ## [2026-10-25]
 
 ### 00:46 - P2-b5b 对位进撤销栈

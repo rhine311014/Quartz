@@ -1753,6 +1753,40 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
             return bOk;                                        // 20261025 ZJH 交回写方案的结论
         };
     }
+    // 20261025 ZJH P2-b5c：改引擎变量的四个钩子各一步（只换回这一段；运行时按工位现取）
+    if (hooks.fnSetOffset) {
+        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+            return runAsmVarsStep(varsUndoSession(), tr("改「%1」的补偿量").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Offsets,
+                                  [&] { return fn(strSt, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
+        };
+    }
+    if (hooks.fnClearBias) {
+        hooks.fnClearBias = [this, fn = hooks.fnClearBias](const QString& strSt, const QString& strProduct, QString* pErr) {
+            return runAsmVarsStep(varsUndoSession(), tr("清「%1」的 EWMA 偏置").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Ewma,
+                                  [&] { return fn(strSt, strProduct, pErr); });   // 20261025 ZJH EWMA 段
+        };
+    }
+    if (hooks.fnRecordGrip) {
+        hooks.fnRecordGrip = [this, fn = hooks.fnRecordGrip](const QString& strSt, align::Axis3* pOut, QString* pErr) {
+            return runAsmVarsStep(varsUndoSession(), tr("记「%1」的抓取位").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Pick,
+                                  [&] { return fn(strSt, pOut, pErr); });   // 20261025 ZJH 拾取段
+        };
+    }
+    if (hooks.fnClearPickSlot) {
+        hooks.fnClearPickSlot = [this, fn = hooks.fnClearPickSlot](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+            return runAsmVarsStep(varsUndoSession(), tr("清「%1」的示教槽 %2").arg(strSt).arg(nSlot), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Pick,
+                                  [&] { return fn(strSt, strProduct, nSlot, pErr); });   // 20261025 ZJH 拾取段
+        };
+    }
+    // 20261025 ZJH P2-b5c：阶段板发「标定」——发之前取一份，等这一次完成再登记
+    if (hooks.fnFire) {
+        hooks.fnFire = [this, fn = hooks.fnFire](const QString& strSt, assembly::AsmAction eAction, QString* pErr) {
+            if (eAction == assembly::AsmAction::Calibrate) {   // 20261026 ZJH 评审 3a：发出去了才开始等（没发出去不动已在等的那一份）
+                return watchCalibForUndo(strSt, [&] { return fn(strSt, eAction, pErr); });
+            }
+            return fn(strSt, eAction, pErr);   // 20261025 ZJH 别的动作：照发
+        };
+    }
     if (hooks.fnImportDxf) {
         hooks.fnImportDxf = [this, fn = hooks.fnImportDxf](const QString& strSt, const QString& strSrc, QString* pErr) {
             const QByteArray baBefore = undoStepBegin();   // 20261025 ZJH 改前（DXF 按内容拷进配方目录、不覆盖：不用快照文件）
@@ -1926,6 +1960,7 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
                 if (!pSelf || pSelf->m_pUndoSession != pSession) return;   // 20261025 ZJH 窗口没了 / 摘了会话：不替旧会话落
                 if (pSelf->m_pAsmBoard) pSelf->m_pAsmBoard->flushPendingTable();   // 20261025 ZJH 工作台那块阶段板
                 if (pSelf->m_pAsmWizard) pSelf->m_pAsmWizard->flushPendingForUndo();   // 20261025 ZJH 向导（第 2 步阶段板 + 草稿）
+                pSelf->pollCalibUndo();   // 20261026 ZJH 评审 3c：刚完成、还没轮到 200 ms 那一拍的标定先登记上（不然撤的是上一步、之后它入栈截掉重做）
             });
         }
     }
@@ -1946,6 +1981,67 @@ bool RunWindow::undoGate(QString* pWhy) const {
         return false;
     }
     return true;
+}
+
+UndoSession* RunWindow::varsUndoSession() const {
+    if (!m_pUndoSession || AppMode::instance().mode() != AppMode::Mode::Setup || m_pUndoSession->stepping()) return nullptr;   // 20261025 ZJH 生产态 / 撤 / 重做途中：不登记
+    return m_pUndoSession;   // 20261025 ZJH 调机态
+}
+
+bool RunWindow::watchCalibForUndo(const QString& strStation, const std::function<bool()>& fnFire) {
+    // 20261026 ZJH 评审 3a：要不要等这一次——调机态、接了会话、装配上了、这个工位没有在等的（在等的那一份「改前」更早，留着它）
+    const bool bWatch = varsUndoSession() && m_asmHooks.fnRuntime && !m_mapCalibUndo.contains(strStation);
+    PendingCalibUndo p;   // 20261025 ZJH 这一次
+    if (bWatch) {
+        p.tok = beginAsmCalibUndo(strStation, m_asmHooks.fnRuntime);   // 20261025 ZJH 发之前的标定文件与引擎变量（读不开 = 取不到）
+        p.nLastReq = m_asmHooks.fnStatus ? m_asmHooks.fnStatus(strStation).last.nReqId : 0;   // 20261025 ZJH 发之前最近一次完成
+        p.nStartMs = QDateTime::currentMSecsSinceEpoch();   // 20261025 ZJH 开始等
+    }
+    const bool bFired = fnFire ? fnFire() : false;   // 20261026 ZJH 发
+    if (!bFired || !bWatch || !p.tok.bValid) return bFired;   // 20261026 ZJH 没发出去 / 不等：已在等的那一份不动
+    m_mapCalibUndo.insert(strStation, p);   // 20261026 ZJH 发出去了：开始等
+    if (!m_pCalibUndoTimer) {
+        m_pCalibUndoTimer = new QTimer(this);   // 20261025 ZJH 200 ms 看一次
+        m_pCalibUndoTimer->setInterval(200);    // 20261026 ZJH 标定几秒到几十秒，200 ms 足够及时
+        connect(m_pCalibUndoTimer, &QTimer::timeout, this, &RunWindow::pollCalibUndo);   // 20261026 ZJH 到点看一眼
+    }
+    m_pCalibUndoTimer->start();   // 20261026 ZJH 开始看
+    return bFired;                // 20261026 ZJH 交回发出去了
+}
+
+void RunWindow::pollCalibUndo() {
+    if (m_mapCalibUndo.isEmpty()) return;   // 20261026 ZJH 没有在等的（撤之前的落盘回调每次都来）
+    // 20261026 ZJH 评审 3d：撤 / 重做途中（反向命令开了嵌套事件循环）——这一拍不看，条目留着（原来此刻会话取不到、条目被当成不登记丢掉）
+    if (m_pUndoSession && m_pUndoSession->stepping()) return;
+    const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261025 ZJH 此刻
+    for (auto it = m_mapCalibUndo.begin(); it != m_mapCalibUndo.end();) {
+        if (!varsUndoSession()) {   // 20261026 ZJH 评审 3d：离开了调机态 / 摘了会话——这一次不进撤销，说一句（不静默）
+            m_pFooter->showHint(tr("「%1」的标定不进撤销：已离开调机态").arg(it.key()), 6000);
+            it = m_mapCalibUndo.erase(it);
+            continue;
+        }
+        const AsmStatusView v = m_asmHooks.fnStatus ? m_asmHooks.fnStatus(it.key()) : AsmStatusView();   // 20261025 ZJH 这个工位此刻
+        // 20261026 ZJH 评审 3b：发之后有一次完成、工位闲了 = 这一次标定做完了（成没成看标定文件变没变）。原来还要求「最近一次是标定」：
+        // 200 ms 里别的动作（PLC 计算、点拍目标）接着完成就把它顶掉，永远判不到、十分钟后静默放弃
+        const bool bDone = v.last.nReqId != it->nLastReq && !v.bBusy;
+        if (bDone) {
+            // 20261025 ZJH 标定文件变了才登记；撤销只撤结果，平台不走回去（步名里写明）
+            QString strWhy;   // 20261026 ZJH 不登记的原因（换了品种、文件读不开）
+            const bool bRecorded = endAsmCalibUndo(varsUndoSession(), it->tok, m_asmHooks.fnRuntime,
+                                                   tr("标定「%1」（撤销只撤标定结果，平台不走回去）").arg(it.key()), &strWhy);
+            if (bRecorded) hintUndoable(tr("「%1」标定完成").arg(it.key()), 6000, true);   // 20261025 ZJH 底栏带「撤销这一步」
+            else if (!strWhy.isEmpty()) m_pFooter->showHint(strWhy, 8000);              // 20261026 ZJH 评审 3d：不进撤销说一句
+            it = m_mapCalibUndo.erase(it);
+            continue;
+        }
+        if (nNowMs - it->nStartMs > 10 * 60 * 1000) {   // 20261025 ZJH 等了十分钟还没完成（断线 / 停线）：放弃，这一次不进栈
+            m_pFooter->showHint(tr("「%1」的标定十分钟没做完：这一次不进撤销").arg(it.key()), 8000);   // 20261026 ZJH 评审 3d：说一句
+            it = m_mapCalibUndo.erase(it);
+            continue;
+        }
+        ++it;
+    }
+    if (m_mapCalibUndo.isEmpty() && m_pCalibUndoTimer) m_pCalibUndoTimer->stop();   // 20261025 ZJH 都等完了：停表
 }
 
 QByteArray RunWindow::undoStepBegin() {

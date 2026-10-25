@@ -9,6 +9,8 @@
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
+#include "CalibWizardLogic.h"   // 20261025 ZJH P2-b5c：calibFileFor（标定向导写的那个文件，撤销记字节）
+#include "AtomicFile.h"         // 20261025 ZJH P2-b5c：foundation::writeFileAtomic（撤销写回标定文件）
 #include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5：设备窗口运动页的钩子
 #include "DeviceCommHooks.h"     // 20261020 ZJH Q15b：设备窗口通讯页的钩子
@@ -1686,6 +1688,17 @@ int main(int argc, char* argv[]) {
     QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {
         const quartz::vision::StationDef* pDef = solution.station(strStation);
         if (!pDef) return;
+        // 20261025 ZJH P2-b5c：「保存」是撤销栈里的一步——向导开之前记下标定文件的字节与方案里的路径（调机态才登记）
+        const QString strCalibFile = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::ui::calibFileFor(strStation);   // 20261025 ZJH 向导写的那个文件
+        const QString strOldCalibPath = pDef->strCalibration;   // 20261025 ZJH 方案里原来的路径
+        const bool bRecordCalib = !window.undoStepBegin().isEmpty();   // 20261025 ZJH 调机态、接了会话、不在撤 / 重做途中（顺带先核栈外写入）
+        QFile fOldCalib(strCalibFile);
+        const bool bHadCalib = fOldCalib.exists();   // 20261025 ZJH 原来有没有
+        // 20261026 ZJH 评审 2：在、却读不开（杀毒 / 备份占用）——这一次不登记（当成空字节，撤销会把标定写空）
+        const bool bOldReadable = !bHadCalib || fOldCalib.open(QIODevice::ReadOnly);
+        const QByteArray baOldCalib = (bHadCalib && bOldReadable) ? fOldCalib.readAll() : QByteArray();   // 20261025 ZJH 原来的字节
+        fOldCalib.close();
+        if (bRecordCalib && !bOldReadable) QZ_LOGW("main", QStringLiteral("工位「%1」的标定文件读不开（被占用？）：这一次标定不进撤销").arg(strStation));
         quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);
         if (dlg.exec() != QDialog::Accepted) return;
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
@@ -1709,6 +1722,75 @@ int main(int argc, char* argv[]) {
                                quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::Calibration, false), true, &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
         }
+        if (!bRecordCalib || !bOldReadable) return;   // 20261025 ZJH 生产态 / 没接会话：不登记（20261026 ZJH 原来的读不开：也不登记）
+        QFile fNewCalib(strCalibFile);
+        if (!fNewCalib.open(QIODevice::ReadOnly)) {   // 20261026 ZJH 评审 2：保存后的读不开——重做不知道写什么，不登记
+            QZ_LOGW("main", QStringLiteral("工位「%1」保存后的标定文件读不开：这一次标定不进撤销").arg(strStation));
+            return;
+        }
+        const QByteArray baNewCalib = fNewCalib.readAll();   // 20261025 ZJH 保存后的字节
+        fNewCalib.close();
+        const QString strNewCalibPath = dlg.savedRelativePath();   // 20261025 ZJH 方案里的新路径
+        if (bHadCalib && baNewCalib == baOldCalib && strNewCalibPath == strOldCalibPath) return;   // 20261026 ZJH 评审：字节与路径都没变——不压空步
+        // 20261025 ZJH 把标定文件写成 ba（bExists 假 = 删掉）、方案路径换成 strPath、重装（保持原运行态）；平台不走回去
+        // 20261026 ZJH 评审：先换方案路径（失败什么都没动）、再写文件（失败把路径换回去），不留半截；撤 / 重做同保存一样作废这个工位的图集批跑与统计
+        // 20261026 ZJH 评审 1：先核标定文件此刻还是 (bExpectExists, baExpect)——之后又标过（再开向导保存 / 别处换了文件）就拒，不拿旧的盖掉
+        const auto fnPutCalib = [&solution, &lineRt, &batchRunner, &bBatchStale, &window, &setup, strStation, strCalibFile](
+                                    bool bExpectExists, const QByteArray& baExpect, bool bExists, const QByteArray& ba, const QString& strPath, QString* pWhy) {
+            QString strPutErr;   // 20261025 ZJH 失败原因
+            QFile fNow(strCalibFile);                   // 20261026 ZJH 此刻的标定文件
+            const bool bNowExists = fNow.exists();      // 20261026 ZJH 此刻有没有
+            if (bNowExists && !fNow.open(QIODevice::ReadOnly)) {   // 20261026 ZJH 读不开：不知道被改过没有，不写
+                if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "标定文件 %1 读不开（被占用？）：这一步先不撤").arg(strCalibFile);
+                return false;
+            }
+            const QByteArray baNow = bNowExists ? fNow.readAll() : QByteArray();   // 20261026 ZJH 此刻的字节
+            fNow.close();
+            if (bNowExists != bExpectExists || baNow != baExpect) {   // 20261026 ZJH 之后又标过
+                if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "工位「%1」的标定在这一步之后又被改过：不撤，免得盖掉新的标定").arg(strStation);
+                return false;
+            }
+            const quartz::vision::StationDef* pDefNow = solution.station(strStation);   // 20261026 ZJH 此刻的工位
+            const QString strPathNow = pDefNow ? pDefNow->strCalibration : QString();   // 20261026 ZJH 此刻的路径（写文件失败时换回）
+            if (!solution.setStationCalibration(strStation, strPath, &strPutErr)) {   // 20261025 ZJH 方案里的路径
+                if (pWhy) *pWhy = strPutErr;
+                return false;   // 20261026 ZJH 什么都没动
+            }
+            bool bFileOk = true;   // 20261026 ZJH 文件换成了
+            if (!bExists) {
+                if (QFile::exists(strCalibFile) && !QFile::remove(strCalibFile)) {   // 20261025 ZJH 原来没有：删掉
+                    if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "删不掉标定文件 %1").arg(strCalibFile);
+                    bFileOk = false;
+                }
+            } else if (!quartz::foundation::writeFileAtomic(strCalibFile, ba, false, &strPutErr)) {   // 20261025 ZJH 原子写回
+                if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "写不回标定文件 %1：%2").arg(strCalibFile, strPutErr);
+                bFileOk = false;
+            }
+            if (!bFileOk) {   // 20261026 ZJH 文件没换成：路径换回去（不留半截）
+                QString strBackErr;   // 20261026 ZJH 换回失败的原因（只记日志）
+                if (!solution.setStationCalibration(strStation, strPathNow, &strBackErr)) QZ_LOGW("main", QStringLiteral("标定路径换不回去：%1").arg(strBackErr));
+                return false;
+            }
+            // 20261026 ZJH 评审：同「保存」——这个工位的图集批跑作废、统计清掉（撤后按图集定限用的不能是另一份标定下的统计）
+            if (batchRunner.busy() && batchRunner.station() == strStation) {
+                bBatchStale = true;
+                batchRunner.cancel();
+            }
+            window.setImageSetStats(strStation, {});
+            setup.dropImageSetStats(strStation);
+            if (!lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
+                                   quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::Calibration, false), true, &strPutErr) && pWhy) {
+                *pWhy = QCoreApplication::translate("quartz::app::main", "标定已换回，但重装工位失败：%1").arg(strPutErr);   // 20261025 ZJH 文件与路径换回了：照样算撤成
+            }
+            return true;
+        };
+        undoSession.recordAction(QCoreApplication::translate("quartz::app::main", "标定工位「%1」（撤销只撤标定结果，平台不走回去）").arg(strStation),
+                                 [fnPutCalib, bHadCalib, baOldCalib, baNewCalib, strOldCalibPath](QString* pWhy) {   // 20261025 ZJH 撤销：换回之前（20261026 ZJH 此刻得是保存后的）
+                                     return fnPutCalib(true, baNewCalib, bHadCalib, baOldCalib, strOldCalibPath, pWhy);
+                                 },
+                                 [fnPutCalib, bHadCalib, baOldCalib, baNewCalib, strNewCalibPath](QString* pWhy) {   // 20261025 ZJH 重做：换回之后（20261026 ZJH 此刻得是保存前的）
+                                     return fnPutCalib(bHadCalib, baOldCalib, true, baNewCalib, strNewCalibPath, pWhy);
+                                 });
     });
 
     // 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页）。与节点设置窗口同形态：栈上单例、关窗只隐藏。它不认识装配器：
@@ -2060,6 +2142,8 @@ int main(int argc, char* argv[]) {
             }
             return pRt->clearPickSlot(strProduct, nSlot, pErr);
         };
+        // 20261025 ZJH P2-b5c：撤销引擎变量 / 标定要现取运行时（重装之后是新的一个）
+        asmHooks.fnRuntime = [](const QString& strSt) -> std::shared_ptr<quartz::assembly::AsmRuntime> { return s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr; };
         window.setAssemblyHooks(asmHooks);
         // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →
         // 方案里改 → 全量重装 → 运行画面重铺），三处共用一份全量重装（与改位置表 / 改卡槽同一套：停链路 → 停装配器 → 装配，原来在跑的再起）。
@@ -2185,7 +2269,8 @@ int main(int argc, char* argv[]) {
         };
         // 20261013 ZJH Q9c-T6 第 4 步「记抓取位」：与阶段板同一个钩子（中枢一手包办：借 → 读运动输出 → 写引擎变量、落盘、审计 → 一定还）。
         // 20261013 ZJH Q9c 评审：原来这里另写了一份逐字相同的 lambda，两份迟早改岔
-        wizHooks.fnRecordGrip = asmHooks.fnRecordGrip;
+        // 20261026 ZJH P2-b5c 评审：取运行画面包过撤销的那一份（setAssemblyHooks 按值收、在上面包过）——原来拷的是包之前的，向导第 4 步记抓取位不进栈、阶段板的进
+        wizHooks.fnRecordGrip = window.assemblyHooks().fnRecordGrip;
         wizHooks.fnNodeParams = asmHooks.fnNodeParams;   // 20261013 ZJH Q9c 评审 B-S2：第 4 步看「拾取求解」的抓取位来源
         // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上的 Mark 训没训——与模板制作页、A 面模板状态同一个判法（isNodeTrained）
         wizHooks.fnMarkTrained = [&solution, &registry](const QString& strSt, const QString& strNode, int nProduct) {
@@ -2250,6 +2335,15 @@ int main(int argc, char* argv[]) {
         };
         wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
+        // 20261025 ZJH P2-b5c：向导第 3 步发标定——发之前取一份，等这一次完成再登记（同阶段板「标定」）
+        if (wizHooks.fnFire) {
+            wizHooks.fnFire = [fn = wizHooks.fnFire, &window](const QString& strSt, quartz::assembly::AsmAction eAction, quint64* pReq, QString* pErr) {
+                if (eAction == quartz::assembly::AsmAction::Calibrate) {   // 20261026 ZJH 评审 3a：发出去了才开始等
+                    return window.watchCalibForUndo(strSt, [&] { return fn(strSt, eAction, pReq, pErr); });
+                }
+                return fn(strSt, eAction, pReq, pErr);   // 20261025 ZJH 别的动作：照发
+            };
+        }
         pWizard->setHooks(wizHooks);
         window.setAsmWizardPage(pWizard);
         // 20261014 ZJH Q10c 评审 B-m4：设备窗口导入了序列 / 改了方案：向导的候选跟上（只重取候选，不读回草稿）

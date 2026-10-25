@@ -363,6 +363,7 @@ add_executable(quartz_tests
     TestCommPage.cpp          # 20261020 ZJH Q15b-P1：通讯页的纯模型（状态、访问等级、分组、编辑器值、消息条、能不能、改动摘要打码、内置条目）
     TestDeviceCommHooks.cpp   # 20261020 ZJH Q15b-P1：通讯页的钩子（真宿主 + 假通讯插件：添加取缺省并存盘、改参数、启停与开机启动、删除、审计打码）
     TestCommUndo.cpp          # 20261025 ZJH P2-b3b：通讯插件实例的撤 / 重做（假钩子：改 / 加 / 删各自撤回重做、别处改过就拒、原来在跑的加回再起）
+    TestAsmVarsUndo.cpp       # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（真运行时 + 临时目录：只换回那一段、换了品种拒、标定文件换回并重读）
     TestCommPluginKit.cpp     # 20261020 ZJH Q15c-P1 / P2：通讯插件工具头（JSON 读写、查询循环、实例配置）与 TCP 文本协议纯逻辑（命令、应答、模板、校验）
     TestShippedCommPlugins.cpp   # 20261020 ZJH Q15c-P1 / P2：出厂通讯插件端到端（真宿主 + 假产线 + plugins/comm 的真 DLL；事件记录、TCP 文本服务端 / 客户端）
     TestMqttCodec.cpp         # 20261020 ZJH Q15d-P1 / P2：MQTT 3.1.1 编解码（标准字节）、jsonDump、MQTT 插件纯逻辑（动作、状态 / 配方 / 结果 / 错误载荷、校验）

@@ -17218,6 +17218,30 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>program exit</translation>
         </message>
         <message>
+            <source>标定文件 %1 读不开（被占用？）：这一步先不撤</source>
+            <translation>The calibration file %1 cannot be read (in use?): this step is not undone for now</translation>
+        </message>
+        <message>
+            <source>工位「%1」的标定在这一步之后又被改过：不撤，免得盖掉新的标定</source>
+            <translation>The calibration of station "%1" was changed again after this step: not undone, so the newer calibration is not overwritten</translation>
+        </message>
+        <message>
+            <source>删不掉标定文件 %1</source>
+            <translation>Cannot delete the calibration file %1</translation>
+        </message>
+        <message>
+            <source>写不回标定文件 %1：%2</source>
+            <translation>Cannot write back the calibration file %1: %2</translation>
+        </message>
+        <message>
+            <source>标定已换回，但重装工位失败：%1</source>
+            <translation>The calibration was restored, but reassembling the station failed: %1</translation>
+        </message>
+        <message>
+            <source>标定工位「%1」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate station "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
             <source>编辑区有没生效的改动、选了「取消」：导入没做</source>
             <translation>The editor has changes that did not take effect and "Cancel" was chosen: import not performed</translation>
         </message>
@@ -20622,6 +20646,22 @@ Not available now: %1</translation>
     <context>
         <name>quartz::ui::AsmVarsUndo</name>
         <message>
+            <source>补偿量</source>
+            <translation>offsets</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
+        </message>
+        <message>
+            <source>拾取段（抓取位 / 示教槽）</source>
+            <translation>pick section (grip pose / teach slots)</translation>
+        </message>
+        <message>
+            <source>目标 Mark 与 EWMA</source>
+            <translation>target Marks and EWMA</translation>
+        </message>
+        <message>
             <source>装配工位「%1」没装配上：引擎变量撤不回去（启动一次或重装之后再撤）</source>
             <translation>Assembly station "%1" is not assembled: the engine variables cannot be undone (start once or reassemble, then undo)</translation>
         </message>
@@ -20630,12 +20670,24 @@ Not available now: %1</translation>
             <translation>Assembly station "%1" has switched to product "%2": the engine variables of "%3" cannot be undone (switch back to that product, then undo)</translation>
         </message>
         <message>
+            <source>装配工位「%1」的%2在这一步之后又被改过（试跑 / 生产 / PLC）：不撤，免得盖掉后来的值</source>
+            <translation>The %2 of assembly station "%1" changed again after this step (trial run / production / PLC): not undone, so the later values are not overwritten</translation>
+        </message>
+        <message>
             <source>引擎变量已换回，但没落盘（%1）：重启之后会丢</source>
             <translation>The engine variables were restored but not saved (%1): they are lost after a restart</translation>
         </message>
         <message>
             <source>装配工位「%1」没装配上：标定撤不回去（启动一次或重装之后再撤）</source>
             <translation>Assembly station "%1" is not assembled: the calibration cannot be undone (start once or reassemble, then undo)</translation>
+        </message>
+        <message>
+            <source>标定文件 %1 读不开（被占用？）：这一步先不撤</source>
+            <translation>The calibration file %1 cannot be read (in use?): this step is not undone for now</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的标定在这一步之后又被改过（PLC / 别处又标了一次）：不撤，免得盖掉新的标定</source>
+            <translation>The calibration of assembly station "%1" changed again after this step (calibrated again by the PLC or elsewhere): not undone, so the newer calibration is not overwritten</translation>
         </message>
         <message>
             <source>删不掉标定文件 %1</source>
@@ -20648,6 +20700,14 @@ Not available now: %1</translation>
         <message>
             <source>标定已换回；%1</source>
             <translation>The calibration was restored; %1</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成，但期间换了品种：这一次不进撤销</source>
+            <translation>"%1" calibrated, but the product changed meanwhile: this one is not on the undo stack</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成，但标定文件读不开（被占用？）：这一次不进撤销</source>
+            <translation>"%1" calibrated, but the calibration file cannot be read (in use?): this one is not on the undo stack</translation>
         </message>
     </context>
     <context>
@@ -31774,6 +31834,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Change the machine settings of "%1": in effect</translation>
         </message>
         <message>
+            <source>改「%1」的补偿量</source>
+            <translation>Change the offsets of "%1"</translation>
+        </message>
+        <message>
+            <source>清「%1」的 EWMA 偏置</source>
+            <translation>Clear the EWMA bias of "%1"</translation>
+        </message>
+        <message>
+            <source>记「%1」的抓取位</source>
+            <translation>Record the grip pose of "%1"</translation>
+        </message>
+        <message>
+            <source>清「%1」的示教槽 %2</source>
+            <translation>Clear teach slot %2 of "%1"</translation>
+        </message>
+        <message>
             <source>给「%1」导入机台图</source>
             <translation>Import a machine drawing for "%1"</translation>
         </message>
@@ -31796,6 +31872,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>撤销 / 重做只在调机态</source>
             <translation>Undo / redo only in setup mode</translation>
+        </message>
+        <message>
+            <source>「%1」的标定不进撤销：已离开调机态</source>
+            <translation>The calibration of "%1" is not on the undo stack: setup mode was left</translation>
+        </message>
+        <message>
+            <source>标定「%1」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成</source>
+            <translation>"%1" calibrated</translation>
+        </message>
+        <message>
+            <source>「%1」的标定十分钟没做完：这一次不进撤销</source>
+            <translation>The calibration of "%1" did not finish within ten minutes: this one is not on the undo stack</translation>
         </message>
         <message>
             <source>%1：已生效</source>

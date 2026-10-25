@@ -89,6 +89,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2e-T6 向导页（调机态第三页：四个步骤签 + 一步一页 + 页内删除；第 2 步嵌一块真阶段板）
     装配/AsmWizardPage.h
     装配/AsmWizardPage.cpp
+    # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（只换回这一次改的那一段；运行时按工位现取）
+    装配/AsmVarsUndo.h
+    装配/AsmVarsUndo.cpp
     # 20261011 ZJH Q2b 检测工位照 MERLIC 两栏编辑：工具流程的几何（自动排布、直角连线、连线分类、搜索——纯函数，见 TestToolFlowGeometry.cpp）
     工具流程/ToolFlowGeometry.h
     工具流程/ToolFlowGeometry.cpp

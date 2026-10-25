@@ -54,6 +54,7 @@
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
+#include "AsmVarsUndo.h"   // 20261025 ZJH P2-b5c：在等的装配标定（AsmCalibUndoToken 值成员）
 #include <QTimer>   // 20260907 ZJH U1-c Task 3：单帧超时轮询定时器按值持有（见 m_stepTimer），不是前置声明得了的指针
 #include <QVector>
 #include <QHash>   // 20260915 ZJH M8-T3 第二刀：m_mapPopOuts
@@ -169,6 +170,11 @@ public:
     void undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint = true);   // 20261025 ZJH 评审：bHint 假 = 不挂底栏提示（调用方自己有提示）
     // 20261025 ZJH P2-b5a：包过撤销的那一份（用例经它调）——别再回灌给 setAssemblyHooks（会再包一层、一下登记两步）
     const AssemblyHooks& assemblyHooks() const { return m_asmHooks; }
+    // 20261025 ZJH P2-b5c：这一次装配标定发出去之前叫——取一份标定文件与引擎变量，轮询到这个工位下一次标定完成再登记一步（调机态才登记；
+    // 撤销只撤标定结果，平台不走回去）。阶段板「标定」包装里自己叫，向导发标定由组合根叫
+    // 20261026 ZJH 评审 3a：发标定（fnFire）并等这一次完成再登记——发之前取一份，发出去了才开始等（没发出去不动已在等的那一份；
+    // 同一工位已在等一次：留着那一份，它的「改前」更早）。交回 fnFire 的结论
+    bool watchCalibForUndo(const QString& strStation, const std::function<bool()>& fnFire);
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
@@ -519,7 +525,17 @@ private:
     void onRenameStationClicked(const QString& strStation);   // 20261024 ZJH P2-a5「改名… / 双击」：闸 → 「改工位名」小框 → 组合根
     // 20261025 ZJH P2-b2：底栏提示带「撤销这一步」（之后又做了别的——栈顶不是刚记的那一步——就说用顶栏一步步撤）；没有会话 / 没有可撤的只说提示
     void hintUndoable(const QString& strText, int nMs, bool bRecorded);
-    QPointer<UndoSession> m_pFlushHookedFor;   // 20261025 ZJH P2-b5a：装配停手中的改动的落盘回调挂在哪个会话上了（只挂一次；评审：QPointer，会话换了同一地址不误认）
+    QPointer<UndoSession> m_pFlushHookedFor;
+    // 20261025 ZJH P2-b5c：在等的装配标定（工位 → 发之前的那一份、发之前最近一次完成的请求号、开始等的时刻）
+    struct PendingCalibUndo {
+        AsmCalibUndoToken tok;         // 20261025 ZJH 发之前的标定文件与引擎变量
+        quint64 nLastReq = 0;          // 20261025 ZJH 发之前最近一次完成的请求号（变了 + 是标定 = 这一次完成）
+        qint64 nStartMs = 0;           // 20261025 ZJH 开始等的时刻（等太久放弃）
+    };
+    QHash<QString, PendingCalibUndo> m_mapCalibUndo;   // 20261025 ZJH 工位 → 在等的那一次
+    QTimer* m_pCalibUndoTimer = nullptr;                // 20261025 ZJH 200 ms 看一次
+    void pollCalibUndo();                               // 20261025 ZJH 看各工位的标定完成了没有
+    UndoSession* varsUndoSession() const;               // 20261025 ZJH 此刻登记引擎变量 / 标定用的会话（调机态、不在撤 / 重做途中；否则空）
     QStringList siblingRecipePaths() const;   // 20261025 ZJH P2-b2：同一流程的其它配方文件（删工位会改写它们：撤销要逐字节写回）
     bool renameForUndo(const QString& strFrom, const QString& strTo, QString* pWhy);   // 20261025 ZJH P2-b2：撤 / 重做改名 = 经同一条组合根再改一次
     // 20261025 ZJH P2-b2b：自己换成了配方之后——调机态、同一方案（分层配方的同一流程）里换的登记成反向命令（撤销 = 切回原来那份），
