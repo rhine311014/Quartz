@@ -17290,10 +17290,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The solution was put back, but reassembly failed: %1</translation>
         </message>
         <message>
-            <source>换了配方，之前的撤销记录已作废</source>
-            <translation>Recipe switched: the earlier undo history was discarded</translation>
-        </message>
-        <message>
             <source>主从</source>
             <translation>Master/Slave</translation>
         </message>
@@ -31216,6 +31212,26 @@ Reason: </translation>
             <translation>Change limits: %1 · %2</translation>
         </message>
         <message>
+            <source>切配方「%1」→「%2」</source>
+            <translation>Switch recipe “%1” → “%2”</translation>
+        </message>
+        <message>
+            <source>没接方案库</source>
+            <translation>No recipe library connected</translation>
+        </message>
+        <message>
+            <source>编辑区里没应用的改动还没了断：先处理掉再撤销 / 重做</source>
+            <translation>Unapplied changes in the editor are not settled yet: deal with them first, then undo / redo</translation>
+        </message>
+        <message>
+            <source>换了配方（PLC / 远程换型），之前的撤销记录已作废</source>
+            <translation>Recipe switched (PLC / remote): the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>；不是从这里换的（PLC / 远程换型），之前的撤销记录已作废</source>
+            <translation>; not switched from here (PLC / remote), so the earlier undo history was discarded</translation>
+        </message>
+        <message>
             <source>新建配方</source>
             <translation>New recipe</translation>
         </message>
@@ -31240,6 +31256,10 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
         <message>
             <source>。%1</source>
             <translation>. %1</translation>
+        </message>
+        <message>
+            <source>新建配方「%1」</source>
+            <translation>New recipe “%1”</translation>
         </message>
         <message>
             <source>对位 · %1 个位置 · %2</source>
@@ -31498,6 +31518,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>切换失败</source>
             <translation>Switch Failed</translation>
+        </message>
+        <message>
+            <source>另存为新配方并切过去：%1</source>
+            <translation>Saved as a new recipe and switched to it: %1</translation>
         </message>
         <message>
             <source>这里没有编辑区，改不了模板</source>
@@ -31936,6 +31960,22 @@ Halt now?</translation>
             <translation>Limits</translation>
         </message>
         <message>
+            <source>；换了方案，之前的撤销记录已作废</source>
+            <translation>; switched to another solution, so the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换</source>
+            <translation>The line is running: undoing / redoing a recipe switch would stop the line to switch — stop the line first, or switch with the recipe menu in the top bar</translation>
+        </message>
+        <message>
+            <source>配方「%1」已经不在方案库里了（删了，或改了名？）</source>
+            <translation>Recipe “%1” is no longer in the recipe library (deleted or renamed?)</translation>
+        </message>
+        <message>
+            <source>「%1」已经不是这个方案的配方了</source>
+            <translation>“%1” is no longer a recipe of this solution</translation>
+        </message>
+        <message>
             <source>建方案要「增删配方」权限（工程师）：登录后点顶栏「新建方案…」</source>
             <translation>Creating a solution needs the "Manage recipes" permission (engineer): log in, then click "New solution…" in the top bar</translation>
         </message>
@@ -31960,6 +32000,10 @@ Halt now?</translation>
 在顶栏的配方下拉里选它就能切过去。</source>
             <translation>The solution was created (%1) but could not be switched to: %2
 Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>；之前的撤销记录已作废</source>
+            <translation>; the earlier undo history was discarded</translation>
         </message>
         <message>
             <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。</source>

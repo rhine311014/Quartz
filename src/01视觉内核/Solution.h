@@ -167,6 +167,9 @@ public:
     //     顶层段只换这一步改过的；工位按名字认，这一步删的删、加的按 to 里的前后位置插回、改过的整站换成 to 那份，别的工位不动。
     // 各节点的工作区页签（wsTabs，Q17 D-b 不进栈）两种都保留此刻的。快照读不了：交回假、方案不动、*pErr 写原因。成功置脏
     bool applySnapshotStep(const QJsonObject& from, const QJsonObject& to, bool* pbStructural, QString* pErr);
+    // 20261025 ZJH P2-b2b：换成另一份方案的内容（换型读进来的、回滚的快照），**保留本对象的回调**（逐键 / 批量参数、流程变了、开放项变了）——
+    // 原来换型整对象 move 赋值，回调一起被换成空的：组合根只在开机挂过一次的「流程变了」从第一次换型起就没了（编辑器改流程、运行画面与节点设置窗不再收到）
+    void replaceContent(Solution other);
     bool isDirty() const { return m_bDirty; }
     void clearDirty() { m_bDirty = false; }
     // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，

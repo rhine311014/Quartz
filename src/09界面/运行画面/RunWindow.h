@@ -514,6 +514,16 @@ private:
     void hintUndoable(const QString& strText, int nMs, bool bRecorded);
     QStringList siblingRecipePaths() const;   // 20261025 ZJH P2-b2：同一流程的其它配方文件（删工位会改写它们：撤销要逐字节写回）
     bool renameForUndo(const QString& strFrom, const QString& strTo, QString* pWhy);   // 20261025 ZJH P2-b2：撤 / 重做改名 = 经同一条组合根再改一次
+    // 20261025 ZJH P2-b2b：自己换成了配方之后——调机态、同一方案（分层配方的同一流程）里换的登记成反向命令（撤销 = 切回原来那份），
+    // 换到别的方案清栈（静默：调用方把「之前的撤销记录已作废」接在底栏提示后面）、生产态不登记（静默清栈）。
+    // bForked = 照抄新建 / 另存为切过去（没存的改动随新配方走、旧配方盘上没有）：撤 / 重做切过去之后对齐到记下的快照，重做不把改动存回旧配方（评审严重 1）
+    enum class RecipeStepOutcome { None, Recorded, ClearedOld };
+    RecipeStepOutcome recordRecipeStep(const QString& strText, const QString& strFromPath, const QString& strFromFlow, const QByteArray& baBefore, bool bForked);
+    // 20261025 ZJH P2-b2b：撤 / 重做切配方：产线闸 → 线在跑拒 → 方案库里认得这份（同一方案）→ 编辑区草稿了断 → 按 policy 切过去（自己换的）→ bAlign 时对齐到快照。
+    // 交回假 = 没切成（原因写 *pWhy）
+    bool switchRecipeForUndo(const QString& strPath, const QString& strFlow, const QByteArray& baAlign, bool bAlign,
+                             vision::RecipeManager::UnsavedPolicy policy, QString* pWhy);
+    QString undoFlowIdentity() const;   // 20261025 ZJH P2-b2b：撤销认的「方案」= 分层配方的流程名；临时空方案、老的单文件方案交回空（换进换出都清栈）
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 
@@ -840,6 +850,7 @@ private:
     // 右方向键也已经被吃掉、传不到左栏列表/检查项表里做行内导航了。只在单帧态启用，实时态两个键行为照旧
     QShortcut*                     m_pScNextFrameN = nullptr;
     UndoSession*                   m_pUndoSession = nullptr;   // 20261025 ZJH P2-b：方案会话的撤销栈（组合根那一份）
+    bool                           m_bOwnRecipeSwitch = false;   // 20261025 ZJH P2-b2b：这次换型是本窗口自己发起的（换型信号那头不当成远程换型清栈）
     QVector<QShortcut*>            m_vecUndoShortcuts;         // 20261025 ZJH P2-b：全窗口撤销 / 重做快捷键（只在调机态开着）
     void                           refreshUndoButtons();       // 20261025 ZJH P2-b：顶栏「↶ / ↷」按会话摆
     QShortcut*                     m_pScNextFrameRight = nullptr;

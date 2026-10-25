@@ -24,6 +24,7 @@
 #include <QMutex>
 #include <QUuid>
 #include "Logger.h"   // 20261015 ZJH Q13b：把审计接到内存里核
+#include "ToolRegistry.h"   // 20261025 ZJH P2-b2b：replaceFlow 要一份注册表（空的就行：空流程）
 
 #include <memory>
 
@@ -110,6 +111,77 @@ TEST_CASE("RecipeManager: 正常换型——停机、装配、启动各一次，
     REQUIRE(spyBusy.count() == 2);
     CHECK(spyBusy.at(0).at(0).toBool());
     CHECK_FALSE(spyBusy.at(1).at(0).toBool());
+}
+
+// 20261025 ZJH P2-b2b：换型（含失败回滚）换的是方案的内容，回调留着——原来整对象 move 赋值把回调换成空的，
+// 组合根只在开机挂过一次的「流程变了」从第一次换型起就没了（编辑器改流程，运行画面与节点设置窗不再收到）
+TEST_CASE("P2-b2b RecipeManager: switching and rolling back keep the solution's callbacks (flow changed, parameters)") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    int nFlow = 0;     // 20261025 ZJH 「流程变了」收到几次
+    int nParams = 0;   // 20261025 ZJH 批量参数回调收到几次
+    live.setFlowChanged([&nFlow](const QString&) { ++nFlow; });
+    live.setParamsChanged([&nParams](const QString&, const QString&, const QVariantMap&) { ++nParams; });
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+    // 20261025 ZJH 两个回调都还在吗：套一步只差参数的快照（批量参数）、给最后一个工位换一份空流程（流程变了）
+    int nPoke = 0;
+    const auto fnPoke = [&live, &nPoke] {
+        REQUIRE_FALSE(live.stations.isEmpty());
+        REQUIRE_FALSE(live.stations[0].flow.nodes.isEmpty());
+        Solution to = live;
+        to.stations[0].flow.nodes[0].params.set(QStringLiteral("undoPoke"), ++nPoke);
+        bool bStructural = true;
+        QString strErr;
+        REQUIRE(live.applySnapshotStep(live.toJson(), to.toJson(), &bStructural, &strErr));
+        CHECK_FALSE(bStructural);
+        ToolRegistry reg;
+        REQUIRE_MESSAGE(live.replaceFlow(live.stations.last().strName, Flow{}, reg, &strErr), strErr.toStdString());
+    };
+    QString strErr;
+    // 20261025 ZJH ① 装配失败、回滚到内存里那份：回调照样在
+    fake.nBuildFailOnCall = 1;
+    CHECK_FALSE(mgr.switchTo(2, &strErr));
+    CHECK(live.strName == QStringLiteral("甲方案"));
+    fnPoke();
+    CHECK(nParams == 1);
+    CHECK(nFlow == 1);
+    // 20261025 ZJH ② 换成了（从盘上读进来的那份）：回调照样在
+    REQUIRE(mgr.switchTo(2, &strErr));
+    CHECK(live.strName == QStringLiteral("乙方案"));
+    fnPoke();
+    CHECK(nParams == 2);
+    CHECK(nFlow == 2);
+}
+
+TEST_CASE("P2-b2b RecipeManager: the per-key parameter callback survives a switch too (when no batch callback is set)") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    int nParam = 0;   // 20261025 ZJH 逐键回调收到几次
+    live.setParamChanged([&nParam](const QString&, const QString&, const QString&, const QVariant&) { ++nParam; });
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+    QString strErr;
+    REQUIRE(mgr.switchTo(2, &strErr));
+    REQUIRE_FALSE(live.stations.isEmpty());
+    REQUIRE_FALSE(live.stations[0].flow.nodes.isEmpty());
+    Solution to = live;
+    to.stations[0].flow.nodes[0].params.set(QStringLiteral("undoPoke"), 1);
+    bool bStructural = true;
+    REQUIRE(live.applySnapshotStep(live.toJson(), to.toJson(), &bStructural, &strErr));
+    CHECK(nParam == 1);
 }
 
 TEST_CASE("RecipeManager: 坏 JSON——不换、不停线（先读后停）、忙态照样收尾") {

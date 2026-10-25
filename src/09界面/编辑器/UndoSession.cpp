@@ -299,11 +299,12 @@ void UndoSession::noteStepProblem(const QString& strWhy) {
 }
 
 bool UndoSession::alignTo(const QByteArray& baTarget, QString* pWhy) {
-    const QByteArray baNow = currentSnapshot();   // 20261025 ZJH 此刻
-    if (baNow == baTarget) return true;           // 20261025 ZJH 已经一样
+    // 20261025 ZJH 评审 2：两边都去掉页签再比（目标是 stepSnapshot 带页签的：有页签时原来永远不等、每次都置脏）
+    const QJsonObject oTarget = QJsonDocument::fromJson(baTarget).object();
+    if (currentSnapshot() == QJsonDocument(withoutWsTabs(oTarget)).toJson(QJsonDocument::Compact)) return true;   // 20261025 ZJH 已经一样（页签不算）
     bool bStructural = false;                     // 20261025 ZJH 差在结构上没有
     QString strErr;
-    if (!m_sol.applySnapshotStep(QJsonDocument::fromJson(baNow).object(), QJsonDocument::fromJson(baTarget).object(), &bStructural, &strErr)) {
+    if (!m_sol.applySnapshotStep(QJsonDocument::fromJson(stepSnapshot()).object(), oTarget, &bStructural, &strErr)) {
         if (pWhy) *pWhy = strErr;
         return false;
     }

@@ -1138,6 +1138,14 @@ bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to,
     return true;
 }
 
+void Solution::replaceContent(Solution other) {
+    other.m_paramChanged = std::move(m_paramChanged);     // 20261025 ZJH 回调留本对象的
+    other.m_paramsChanged = std::move(m_paramsChanged);
+    other.m_flowChanged = std::move(m_flowChanged);
+    other.m_exposesChanged = std::move(m_exposesChanged);
+    *this = std::move(other);                             // 20261025 ZJH 内容（含脏标记）换成那一份
+}
+
 QString Solution::stationNameProblem(const QString& strTrimmedName) {
     if (strTrimmedName.isEmpty()) return QCoreApplication::translate("Solution", "工位名不能为空");   // 20261024 ZJH 空
     static const QString s_strBad = QStringLiteral("/\\:*?\"<>|");   // 20261024 ZJH Windows 文件名非法字符（工位名还要当资产 / 版本库目录名）

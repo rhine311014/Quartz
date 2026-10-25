@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 11:40 - P2-b2b 切配方进栈
+- **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/编辑器/UndoSession.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增 / 修复
+- **修改内容**: 调机态同一方案（分层配方的同一流程）里切配方、新建配方、配方管理另存为并切过去登记成反向命令（撤销 = 切回原来那份；照抄 / 另存为分出来的步还对齐到记下的快照、重做不把改动存回旧配方）；换到别的方案、新建方案、PLC / 远程换型清栈（清栈那句接在换型提示后面）；生产态换配方不登记；撤 / 重做切配方时线在跑拒、核对方案库里那份还在且属于这个方案。修 RecipeManager 换型 / 回滚整对象 move 赋值把方案回调换成空的老问题（「流程变了」从第一次换型起就没了）：改 `Solution::replaceContent`。对齐比较两边去页签。组合根去掉「换型就清栈」。评审（Sonnet）严重 1 / 重要 3 / 次要 6 全修或写进取舍；变异 22 处全红；全量 4471 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b2 撤销栈（配方）
+
 ### 10:36 - P2-b2a 工位增删改名进栈
 - **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/系统页/RenameStationDialog.cpp`, `src/10应用/StationRename.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestStationRename.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

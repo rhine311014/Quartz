@@ -564,7 +564,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
         return false;
     }
 
-    m_solution = std::move(loaded);
+    m_solution.replaceContent(std::move(loaded));   // 20261025 ZJH P2-b2b：换内容、保留回调（原来 move 赋值把回调一起换成空的）
     m_strCurrentPath = strPath;
     m_solution.clearDirty();   // 20260914 ZJH 刚从盘上读进来的，没有未存改动
     // 20261015 ZJH Q13b-T2：「切换方案」挪到换型真正成功（装上、该起的起了）之后才记——原来这里就记了，之后失败回滚也不补，审计里留一条假的「切换方案」
@@ -630,7 +630,7 @@ bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath
         if (pErr) *pErr = tr("恢复原方案内容失败：%1").arg(strErr);
         return false;
     }
-    m_solution = std::move(restored);
+    m_solution.replaceContent(std::move(restored));   // 20261025 ZJH P2-b2b：同上，回滚也保留回调
     m_strCurrentPath = strPath;
     // 20260925 ZJH P1 复查 R2：fromJson 把脏标记清零了。换型前若有未存的改动（另存为后切过去、没注入存盘器），
     // 它们此刻还在内存里——必须仍算脏，否则关窗与之后的换型都不会存它们

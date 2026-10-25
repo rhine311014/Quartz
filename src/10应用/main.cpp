@@ -2917,10 +2917,7 @@ int main(int argc, char* argv[]) {
         if (!bOk && pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "方案已经换回去了，但重装没成：%1").arg(strErr);
         return bOk;
     });
-    // 20261025 ZJH 清栈：换了配方（新建方案、PLC 远程换型、换型失败退回都算）——栈里的命令属于上一份（b2 起切配方本身进栈，再改这里）
-    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &undoSession, [&undoSession] {
-        undoSession.clear(QCoreApplication::translate("quartz::app::main", "换了配方，之前的撤销记录已作废"));
-    });
+    // 20261025 ZJH P2-b2b：换型清栈挪到运行窗口——界面自己换的配方进栈（撤销 = 切回去）、换了方案 / PLC 远程换型才清（见 RunWindow::recordRecipeStep 与换型信号那头）
     // 20261015 ZJH Q13a：上线补推失败（PLC 算子不许下放、参数规格不兼容、链路断）——那一站还在按旧配方跑，而操作员以为整条线都换过去了：
     // 进报警台账（原来是模态框；tick 里弹模态框会把界面线程与排着的 PLC 命令一起卡住）
     linkAsm.setFlowPushFailedFn([&alarmCenter](const QString& strStation, const QString& strWhy) {

@@ -833,3 +833,19 @@ TEST_CASE("P2-b2 UndoSession: undo / redo pressed again while a step is still ru
     CHECK(strInner.contains(QStringLiteral("还在")));
     CHECK(session.stack()->index() == 0);
 }
+
+TEST_CASE("P2-b2b UndoSession alignTo: workspace tabs do not count — a target that differs only in tabs changes nothing and does not mark dirty") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    int nAfter = 0;
+    session.setAfterRestoreFn([&nAfter](bool, QString*) { ++nAfter; return true; });
+    node0(sol, 0).extra.insert(QLatin1String(kWsTabsKey), QJsonArray{QStringLiteral("页签")});   // 20261025 ZJH 带页签
+    const QByteArray baTarget = session.stepSnapshot();                                            // 20261025 ZJH 目标带页签
+    node0(sol, 0).extra.insert(QLatin1String(kWsTabsKey), QJsonArray{QStringLiteral("别的页签")});   // 20261025 ZJH 此刻页签不同、内容相同
+    sol.clearDirty();
+    QString strWhy;
+    REQUIRE(session.alignTo(baTarget, &strWhy));
+    CHECK(nAfter == 0);
+    CHECK_FALSE(sol.isDirty());
+    CHECK(node0(sol, 0).extra.value(QLatin1String(kWsTabsKey)).toArray() == QJsonArray{QStringLiteral("别的页签")});
+}
