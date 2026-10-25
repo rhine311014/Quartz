@@ -32,6 +32,7 @@
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
+#include "UndoSession.h"       // 20261025 ZJH P2-b4c：开窗到关窗是撤销栈里的一步（FileSnap 值成员要完整类型）
 #include <HalconCpp.h>
 #include <QMainWindow>
 #include <functional>   // 20260919 ZJH ApplyDraftFn
@@ -97,6 +98,10 @@ public:
     // 模板级键、品种模板、训练 / 掩模只读（本窗口没有 R-119 取图变换、也不知道缓冲属于哪个品种的哪一份）并就地提示去主界面「BV 模板」条改；
     // 节点级键（兼容开关、取图变换……）照常改、同样过提交闸（插件同一套跨键规则）；「撤回」不碰这几类键。不注入 = 只锁品种模板与记账键
     void setBvTemplateHooks(BvTemplateHooks hooks);
+    // 20261025 ZJH P2-b4c：接方案会话的撤销栈。fnRecording 真（调机态）时开窗到关窗登记成一步（「确定」「取消」「关闭」都在关窗时收）；
+    // 开着时会话的闸拒撤（窗口里还有「取消」退参数）。同一个会话只挂一次闸
+    void setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording);
+    bool undoStepOpen() const { return m_bUndoOpen; }   // 20261025 ZJH 用例读：这一次开窗正在算一步
     ~NodeSetupWindow() override;   // 20261007 ZJH 评审 m8 同款：析构先清交给子部件的、捕获本对象的钩子
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
@@ -132,6 +137,10 @@ public slots:
     // 为什么关窗而不是刷新：各页（参数、模板窗格、区域、判定统计）描述的都是旧配方里的节点，
     // 新配方里这个节点可能根本不存在；关掉让工程师重新打开，比逐页核对哪些还成立稳当
     void abandonForNewSolution();
+signals:
+    // 20261025 ZJH P2-b4c 评审 M4：这一次开窗没进撤销栈（期间撤销记录变了）——宿主转到主窗口底栏（窗口这时正在关）
+    void undoNotice(const QString& strText);
+public slots:
     // 20260927 ZJH ② 复查 R3：换人（另一人登录 / 注销 / 闲置降权）时作废属性面板里被引用闸拦下的那次提交。
     // 降权会走 revokeOnDowngrade 关窗（closeEvent 里作废），但**同级换人**（工程师换工程师）不降权、窗口照开——
     // 前一位留下的红字和「仍然写入」不能等着下一位点（与编辑器那份面板同一条规矩，R2 的 K8 只接了编辑器）
@@ -329,6 +338,21 @@ private:
     // 改成按（工位, 节点）逐个存：开窗后每碰到一个节点，在第一次碰到时记下（见 ParamSnapshots.h）。
     // 空 = 没有可退的，「取消」什么都不做，不是出错
     ParamSnapshots         m_snapshots;
+    // 20261025 ZJH P2-b4c：这一次开窗的撤销步
+    void undoBegin();                                                      // 20261025 ZJH 开窗：核栈外写入、记改前
+    void undoCaptureNode(const QString& strStation, const QString& strNode);   // 20261025 ZJH 这个节点会被原地覆盖 / 删掉的资产文件记下改前（换节点时补）
+    void undoClose();                                                      // 20261025 ZJH 关窗：登记一步（期间撤销记录变了不登记）
+    void undoAck();                                                        // 20261025 ZJH 评审 I1：本窗口写过方案（不发信号的写入点也调）：当场认下
+    UndoSession*           m_pUndoSession = nullptr;   // 20261025 ZJH 方案会话的撤销栈（没接 = 不登记）
+    std::function<bool()>  m_fnUndoRecording;          // 20261025 ZJH 此刻要不要登记（调机态）
+    UndoSession*           m_pUndoHooked = nullptr;    // 20261025 ZJH 闸挂在哪个会话上了（只挂一次）
+    bool                   m_bUndoOpen = false;        // 20261025 ZJH 这一次开窗正在算一步
+    QByteArray             m_baUndoBefore;             // 20261025 ZJH 开窗那一刻的方案（带页签）
+    QVector<FileSnap>      m_vecUndoFiles;             // 20261025 ZJH 会被原地覆盖 / 删掉的资产文件的改前
+    QStringList            m_lstUndoPaths;             // 20261025 ZJH 已经记过的文件（换节点不重记）
+    QStringList            m_lstUndoNodes;             // 20261025 ZJH 这一次开窗碰过的节点（步名）
+    int                    m_nUndoIndex = -1;          // 20261025 ZJH 开窗时栈的下标（期间别处登记了一步就不登记）
+    int                    m_nUndoClearGen = -1;       // 20261025 ZJH 开窗时清过几次栈
     QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
 
     // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png）：预览切「底图 / 输入 / 输出」。只换画面（HalconView 的显示替身），

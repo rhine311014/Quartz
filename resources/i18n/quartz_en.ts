@@ -26281,6 +26281,10 @@ Rename anyway?</translation>
             <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
         </message>
         <message>
+            <source>BV 模板的改动还在等对位指令结束后写回品种模板：写回了再撤销 / 重做</source>
+            <translation>A BV template change is waiting for the alignment command to finish before it is written back to the product template: undo / redo once it is written</translation>
+        </message>
+        <message>
             <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
             <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
         </message>
@@ -26709,12 +26713,20 @@ Turn it on?</translation>
             <translation>Alignment command in progress; changes will be written back when this command ends; </translation>
         </message>
         <message>
+            <source>把「%1」的改动写回品种模板</source>
+            <translation>Write the changes of "%1" back to the product template</translation>
+        </message>
+        <message>
             <source>品种 %1 在这个位置还没有模板：点「新建」建它（拷当前品种的整套 / BV 新建缺省）</source>
             <translation>Product %1 has no template at this position yet: click "New" to create it (copy the whole set of the current product / BV defaults)</translation>
         </message>
         <message>
             <source>品种 %1 的%2还没有模板：点「新建」建它（拷本品种的模板 0 / BV 新建缺省）</source>
             <translation>%2 of product %1 has no template yet: click "New" to create it (copy template 0 of the product / BV defaults)</translation>
+        </message>
+        <message>
+            <source>「%1」换到 BV 模板 品种 %2 · %3</source>
+            <translation>"%1": switch the BV template to product %2 · %3</translation>
         </message>
         <message>
             <source>正在编辑 品种 %1 · %2</source>
@@ -26725,6 +26737,10 @@ Turn it on?</translation>
             <translation>Switched to product %1 · %2; unwritten edits in the parameters below were replaced: %3</translation>
         </message>
         <message>
+            <source>「%1」新建 BV 模板 品种 %2 · %3</source>
+            <translation>"%1": new BV template for product %2 · %3</translation>
+        </message>
+        <message>
             <source>已新建 品种 %1 · %2（拷的当前这份）</source>
             <translation>Created product %1 · %2 (copied from the current one)</translation>
         </message>
@@ -26733,8 +26749,16 @@ Turn it on?</translation>
             <translation>Created product %1 · %2 (BV defaults, no training image yet: frame the training box or click "Train")</translation>
         </message>
         <message>
+            <source>「%1」清掉 BV 模板 品种 %2 的%3</source>
+            <translation>"%1": clear %3 of the BV template for product %2</translation>
+        </message>
+        <message>
             <source>已清掉 品种 %1 的%2</source>
             <translation>Cleared %2 of product %1</translation>
+        </message>
+        <message>
+            <source>「%1」删除品种 %2 的 BV 模板</source>
+            <translation>"%1": delete the BV template of product %2</translation>
         </message>
         <message>
             <source>已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）</source>
@@ -26743,6 +26767,10 @@ Turn it on?</translation>
         <message>
             <source>已删除品种 %1 在这个位置的模板：这是最后一个，节点不分品种了，下面这套参数是所有品种共用的模板</source>
             <translation>Deleted product %1's template at this position: it was the last one, the node no longer keeps templates per product and the parameters below are the template shared by all products</translation>
+        </message>
+        <message>
+            <source>改「%1」的精定位 %2</source>
+            <translation>Change fine positioning %2 of "%1"</translation>
         </message>
         <message>
             <source>已改精定位 %1（点「预览卡尺」看卡尺落在哪）</source>
@@ -29612,6 +29640,18 @@ Reference warning: %1</translation>
         <message>
             <source>本节点 --</source>
             <translation>This node --</translation>
+        </message>
+        <message>
+            <source>节点设置窗口开着：点「确定」或「取消」关掉之后再撤销 / 重做</source>
+            <translation>The node setup window is open: close it with OK or Cancel before undo / redo</translation>
+        </message>
+        <message>
+            <source>节点设置「%1」开着期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
+            <translation>The undo history changed while node setup "%1" was open (recipe switch, cleared stack or a step recorded elsewhere); this session was not recorded</translation>
+        </message>
+        <message>
+            <source>节点设置「%1」</source>
+            <translation>Node setup "%1"</translation>
         </message>
     </context>
     <context>

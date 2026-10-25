@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 22:19 - P2-b4c BV 模板条与节点设置进栈
+- **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestBvTemplateUi.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增 / 修复
+- **修改内容**: 编辑器「BV 模板」条换目标 / 新建 / 清候补 / 删品种 / 改精定位各一步，右栏改按品种模板的键照常登记；对位指令进行中推迟的写回按节点归到那一步、到点先核栈外写入再并进去（会话 amendTop），并不进去另登记一步；欠着写回时拒撤；选中节点时的对齐只在方案干净时认下。老节点设置窗口调机态开窗到关窗一步（连同原地覆盖的参考图 / 掩模文件、作废模型摘要），自己的写入当场认下，开着拒撤，期间撤销记录变了不登记并在底栏说。评审（Sonnet）严重 2 / 重要 3 / 次要 6：改 8 处、其余写进取舍；变异 27 处全红（第一轮存活 1 处补页签断言后变红）；全量 4497 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b4 撤销栈（模板与框）
+
 ### 20:49 - P2-b4b2 模板页草稿进栈
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/HalconView.h`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

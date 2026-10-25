@@ -2888,6 +2888,9 @@ int main(int argc, char* argv[]) {
     deviceWin.setUndoSession(&undoSession);   // 20261025 ZJH P2-b3：设备窗口改的相机参数、绑定、加相机、导入采集序列进栈
     // 20261025 ZJH P2-b4b：模板页写进方案的动作进栈（调机态才登记）
     tplCtl.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
+    // 20261025 ZJH P2-b4c：老节点设置窗口（P2-h 退役前）调机态开窗到关窗是一步
+    setup.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
+    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::undoNotice, &window, [&window](const QString& strText) { window.footerHint(strText, 8000); });   // 20261025 ZJH 评审 M4：主窗口底栏说
     // 20261025 ZJH P2-b3 评审 13：设备窗口是顶层窗口，里面按 Ctrl+Z / Ctrl+Y 走主窗口同一条路（闸、编辑区、底栏都一样），结果也写设备窗口的页脚
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）

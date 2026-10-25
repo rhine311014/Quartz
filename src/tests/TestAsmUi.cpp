@@ -122,6 +122,7 @@
 #include <QSpinBox>                // 20261025 ZJH P2-b3a：相机参数表的整数编辑器
 #include <QTest>                   // 20261025 ZJH P2-b3a 评审 13：设备窗口里按 Ctrl+Z / Ctrl+Y
 #include "UndoSession.h"           // 20261025 ZJH P2-b3a：设备窗口改的进撤销栈
+#include "NodeSetupWindow.h"       // 20261025 ZJH P2-b4c 场景 nsundo：老节点设置窗口开窗到关窗一步
 #include <QLineEdit>               // 20261012 ZJH Q6 评审 B-M7：第 9 步备注框
 #include <QThread>                 // 20261012 ZJH Q6 评审 B-I3：慢钩子
 #include <QKeyEvent>
@@ -5997,6 +5998,111 @@ int scenarioTplUndo() {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b4c 场景 nsundo（设计「b4c 细则」）：老节点设置窗口调机态开窗到关窗是一步——开着时撤销被拒（窗口里还能「取消」）、
+// 窗口自己的写入当场认下（别处核对不清栈）；关窗登记一步（连同被原地覆盖的参考图），撤销参数与文件逐字节回去、重做回来；
+// 开窗什么都不改：不压；期间别处登记了一步：这一次开窗不登记
+int scenarioNsUndo() {
+    auto* pRig = new AsmUiRig();   // 20261025 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261025 ZJH 开着换到它
+    pump(200);
+    expect(!strShape.isEmpty() && !strShape2.isEmpty(), "two shape matches inserted", strWhy);
+    if (strShape.isEmpty() || strShape2.isEmpty()) return 1;
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261025 ZJH 参考图（固定名：训练原地覆盖它）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const auto fnRead = [](const QString& strPath) {   // 20261025 ZJH 文件字节
+        QFile f(strPath);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray baRef0 = fnRead(strAbs);
+    const QString strRel2 = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape2);   // 20261025 ZJH 第二个节点的参考图
+    const QString strAbs2 = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel2;
+    tplGrayImage(60).WriteImage("png", 0, strAbs2.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape2, QStringLiteral("refImage"), strRel2, pRig->registry, &strWhy), "refImage 2 set", strWhy);
+    const QByteArray baRef20 = fnRead(strAbs2);
+    const QString strCache = strAbs.left(strAbs.size() - 8) + QStringLiteral(".ref.model.json");   // 20261025 ZJH 按参考图建的模型摘要（去掉 .ref.png）
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放（同组合根：活得比窗口久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    auto* pNs = new NodeSetupWindow(pRig->sol, pRig->registry);   // 20261025 ZJH 故意不释放
+    auto* pbRecording = new bool(true);   // 20261025 ZJH 调机态（故意不释放）
+    pNs->setUndoSession(pSession, [pbRecording] { return *pbRecording; });
+    pSession->recordAction(QStringLiteral("探针"), [](QString*) { return true; }, [](QString*) { return true; });   // 20261025 ZJH 栈上先有一步（空栈时撤销答的是「没有可撤销的」）
+    const QByteArray ba0 = pSession->currentSnapshot();
+    bool bOk = false;
+    QString strMsg;
+    // 20261025 ZJH ① 开窗：算一步；窗口里改一个参数（同面板那条路：写进方案再发提交）、训练原地覆盖了参考图
+    pNs->open(kPlain, strShape, QString(), QString(), nullptr);
+    pump(300);
+    expect(pNs->isVisible() && pNs->undoStepOpen(), "window open and counting as one step");
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("minScore"), 0.66, pRig->registry, &strWhy), "minScore written in the window", strWhy);
+    emit pNs->paramCommitted(kPlain, strShape, QStringLiteral("minScore"));
+    tplGrayImage(90).WriteImage("png", 0, strAbs.toStdString().c_str());
+    const QByteArray baRef1 = fnRead(strAbs);
+    {
+        QFile fCache(strCache);   // 20261025 ZJH 训练按新图建了模型摘要
+        expect(fCache.open(QIODevice::WriteOnly) && fCache.write("{}") == 2, "model cache written");
+    }
+    expect(baRef1 != baRef0 && pSession->checkUntouched(), "the window's own write is acknowledged (not an outside write)");
+    // 20261025 ZJH 开着换到第二个节点：同一步；它的参考图也被原地覆盖
+    pNs->open(kPlain, strShape2, QString(), QString(), nullptr);
+    pump(300);
+    expect(pNs->isVisible() && pNs->undoStepOpen(), "switched to the second node, still one step");
+    tplGrayImage(120).WriteImage("png", 0, strAbs2.toStdString().c_str());
+    const QByteArray baRef21 = fnRead(strAbs2);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    expect(!bOk && strMsg.contains(QStringLiteral("节点设置窗口")), "undo refused while the window is open", strMsg);
+    // 20261025 ZJH ② 关窗：一步；撤销参数与参考图逐字节回去，重做回来
+    pNs->close();
+    pump(200);
+    expect(!pNs->isVisible() && pSession->stack()->index() == 2 && pSession->undoText().contains(QStringLiteral("节点设置")) && pSession->undoText().contains(strShape2),
+           "closing records one step naming both nodes", pSession->undoText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    expect(bOk && pSession->currentSnapshot() == ba0 && fnRead(strAbs) == baRef0, "undo: the parameter and the overwritten reference image back byte for byte", strMsg);
+    expect(fnRead(strAbs2) == baRef20, "undo: the second node's reference image back too");
+    expect(!QFile::exists(strCache), "undo: the model cache built from the new image is dropped");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(300);
+    expect(bOk && fnRead(strAbs) == baRef1 && fnRead(strAbs2) == baRef21 && std::abs(pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("minScore")).toDouble() - 0.66) < 1e-9,
+           "redo: the edit and the new reference image come back", strMsg);
+    // 20261025 ZJH ③ 开窗什么都不改就关：不压
+    pNs->open(kPlain, strShape, QString(), QString(), nullptr);
+    pump(200);
+    pNs->close();
+    pump(200);
+    expect(pSession->stack()->index() == 2 && pSession->stack()->count() == 2, "an untouched open / close records nothing");
+    // 20261025 ZJH ④ 开着时别处登记了一步：这一次开窗不登记（改前对不上了）
+    pNs->open(kPlain, strShape, QString(), QString(), nullptr);
+    pump(200);
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("minScore"), 0.7, pRig->registry, &strWhy), "minScore written again", strWhy);
+    emit pNs->paramCommitted(kPlain, strShape, QStringLiteral("minScore"));
+    pSession->recordAction(QStringLiteral("别处"), [](QString*) { return true; }, [](QString*) { return true; });
+    pNs->close();
+    pump(200);
+    expect(pSession->stack()->index() == 3 && pSession->undoText() == QStringLiteral("别处"), "a step recorded elsewhere while open: the window's session is not recorded", pSession->undoText());
+    // 20261025 ZJH ⑤ 生产态开窗：不登记、不算一步
+    *pbRecording = false;
+    pNs->open(kPlain, strShape, QString(), QString(), nullptr);
+    pump(200);
+    expect(!pNs->undoStepOpen(), "production mode: the window does not count as a step");
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("minScore"), 0.72, pRig->registry, &strWhy), "minScore written in production", strWhy);
+    emit pNs->paramCommitted(kPlain, strShape, QStringLiteral("minScore"));
+    pNs->close();
+    pump(200);
+    expect(pSession->stack()->count() == 3, "production mode: nothing recorded");
+    return g_nFails;
+}
+
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -7341,6 +7447,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
+    else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
@@ -7692,6 +7799,15 @@ TEST_CASE("P2-b3a device window undo: a live camera parameter undo sends the old
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS deviceundo")));
+}
+
+// 20261025 ZJH P2-b4c 老节点设置窗口开窗到关窗一步
+TEST_CASE("P2-b4c node setup window undo: open to close is one step with the overwritten reference image, undo is refused while it is open, its own writes are acknowledged, an untouched open records nothing, a step recorded elsewhere meanwhile drops the window's step") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("nsundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS nsundo")));
 }
 
 // 20261025 ZJH P2-b4b2 模板页上的撤销

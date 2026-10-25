@@ -33,6 +33,7 @@
 #include "PermGuard.h"           // 工程师登录（改模板要「改参数」能力）
 #include "PluginHost.h"          // 插件注册表
 #include "PropertyPanel.h"       // 20261007 ZJH 复审 Minor 3：属性面板（点「训练」）
+#include "UndoSession.h"         // 20261025 ZJH P2-b4c 场景 undo：方案会话的撤销栈
 #include "Solution.h"            // 内存方案
 #include "ToolRegistry.h"        // 注册表
 
@@ -223,6 +224,11 @@ struct Verdict {
         std::fflush(stdout);                                                             // 20261007 ZJH 立刻落出（随后可能崩）
         if (!bOk) ++nFail;                                                               // 20261007 ZJH 计数
     }
+    // 20261025 ZJH P2-b4c：带一句细节（失败时打出来）
+    void check(bool bOk, const char* szWhat, const QString& strDetail) {
+        if (!bOk) std::printf("  detail: %s\n", strDetail.toLocal8Bit().constData());   // 20261025 ZJH 细节先打
+        check(bOk, szWhat);
+    }
 };
 
 // 20261007 ZJH 场景 C2：勾布尔格不崩、值写回品种 0
@@ -341,6 +347,147 @@ int scenarioM9(UiRig& rig) {
     v.check(rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":27")), "idle: product 0 written");   // 20261007 ZJH 写回了
     v.check(!pBar->statusText().contains(QStringLiteral("对位指令进行中")), "idle: bar no longer says deferred");   // 20261007 ZJH 条上不再说
     return v.nFail == 0 ? 0 : 1;                                                         // 20261007 ZJH 0 = 全过
+}
+
+// 20261025 ZJH P2-b4c 场景 undo：BV 模板条的动作进撤销栈——改精定位、换目标、新建、右栏改按品种模板的键各一步，撤销缓冲与品种模板逐字节回去；
+// 对位指令进行中改精定位：欠着写回时不让撤，写回到点并进那一步（撤一下两半一起回）；选中别的节点再选回（对齐写方案）不清栈
+int scenarioUndo(UiRig& rig) {
+    Verdict v;                                                                           // 20261025 ZJH 结论
+    BvTemplateBar* pBar = rig.pEditor->bvTemplateBar();                                  // 20261025 ZJH 条
+    auto* pSession = new UndoSession(rig.sol);                                           // 20261025 ZJH 故意不释放（_Exit）
+    rig.pEditor->setUndoSession(pSession);
+    QString strWhy;                                                                      // 20261025 ZJH 原因
+    const auto fnSnap = [pSession] { return pSession->currentSnapshot(); };              // 20261025 ZJH 方案此刻
+    const QByteArray ba0 = fnSnap();
+    // 20261025 ZJH ① 改精定位一格：一步；撤销缓冲与品种 0 都回去
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("23")), "cell found");
+    UiRig::pump(300);
+    v.check(pSession->stack()->index() == 1 && rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":23")), "fine edit is one step and reaches product 0");
+    const QByteArray ba1 = fnSnap();
+    v.check(pSession->undo(&strWhy), "undo fine edit", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba0 && rig.productText(0) == uiCompact(rig.oP0), "undo: buffer and product 0 back byte for byte");
+    v.check(pSession->redo(&strWhy), "redo fine edit", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba1, "redo: back to the edit");
+    // 20261025 ZJH ② 对位指令进行中改精定位：欠着写回——撤销被拒；指令结束写回到点并进这一步；撤一下两半一起回
+    g_bEngineBusy = true;
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("29")), "cell found (busy)");
+    UiRig::pump(300);
+    const int nIdx2 = pSession->stack()->index();
+    v.check(nIdx2 == 2 && rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":23")), "busy: a step, product 0 not written yet");
+    v.check(!pSession->undo(&strWhy) && strWhy.contains(QStringLiteral("写回")), "busy: undo refused while the write-back is owed", strWhy);
+    g_bEngineBusy = false;
+    UiRig::pump(500);
+    v.check(rig.productText(0).contains(QStringLiteral("\\\"caliperNum\\\":29")), "idle: product 0 written");
+    v.check(pSession->stack()->index() == nIdx2 && pSession->stack()->count() == nIdx2, "the late write-back merged into its step (no extra step)");
+    v.check(pSession->undo(&strWhy), "undo the deferred edit", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba1, "undo: buffer and product 0 both back (both halves)");
+    v.check(pSession->redo(&strWhy), "redo the deferred edit", strWhy);
+    UiRig::pump(200);
+    // 20261025 ZJH ③ 换目标到品种 2 · 模板 0：一步；撤销回到品种 1（记账、缓冲都回去）
+    const QByteArray ba3 = fnSnap();
+    pBar->chooseTarget(1, 0);
+    UiRig::pump(200);
+    v.check(rig.param(nodeName(), bvKeyEditSlot()).toString() == QStringLiteral("1/0") && pSession->stack()->index() == nIdx2 + 1, "target switch is one step");
+    v.check(pSession->undo(&strWhy), "undo target switch", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba3 && rig.param(nodeName(), bvKeyEditSlot()).toString() == QStringLiteral("0/0"), "undo: edit target back to product 1, byte for byte");
+    // 20261025 ZJH ④ 新建品种 1 的候补 1（拷当前）：一步；撤销品种模板逐字节回去
+    emit pBar->createRequested(0, 1, true);
+    UiRig::pump(200);
+    v.check(pSession->stack()->index() == nIdx2 + 1 && fnSnap() != ba3, "create slot is one step");
+    v.check(pSession->undo(&strWhy), "undo create slot", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba3, "undo create: byte for byte");
+    // 20261025 ZJH ⑤ 右栏改按品种模板的键（面板写进缓冲后发提交）：一步，善后写回的品种模板一起撤
+    PropertyPanel* pProps = rig.pEditor->findChild<PropertyPanel*>();
+    v.check(pProps != nullptr, "property panel found");
+    if (!pProps) return 1;
+    QStringList lstFixes;   // 20261025 ZJH 钳位说明（不用）
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeName(), QStringLiteral("modelRoi"),
+                             QVariantMap{{QStringLiteral("r1"), 52.0}, {QStringLiteral("c1"), 60.0}, {QStringLiteral("r2"), 150.0}, {QStringLiteral("c2"), 200.0}}, rig.registry, &strWhy, &lstFixes),
+            "buffer modelRoi written", strWhy);
+    emit pProps->paramCommitted(QStringLiteral("modelRoi"));
+    UiRig::pump(200);
+    v.check(pSession->stack()->index() == nIdx2 + 1 && rig.productText(0).contains(QStringLiteral("\"r1\":52")), "panel commit of a per-product template key is one step and reaches product 0");
+    v.check(pSession->undo(&strWhy), "undo panel commit", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba3, "undo panel commit: buffer and product 0 back byte for byte");
+    // 20261025 ZJH ⑥ 选中别的节点再选回（对齐会写记账）：不清栈，之前的步照样能撤
+    const int nIdx6 = pSession->stack()->index();
+    rig.pEditor->openStation(QString::fromLatin1(kSt), nodeB());
+    UiRig::pump(200);
+    rig.pEditor->openStation(QString::fromLatin1(kSt), nodeName());
+    UiRig::pump(200);
+    v.check(pSession->checkUntouched() && pSession->stack()->index() == nIdx6 && pSession->stack()->canUndo(), "selection sync does not clear the stack");
+    // 20261025 ZJH ⑦ 清候补、删品种：各一步，撤销逐字节回去
+    emit pBar->createRequested(0, 1, true);
+    UiRig::pump(200);
+    const QByteArray ba7 = fnSnap();
+    emit pBar->clearSlotRequested(0, 1);
+    UiRig::pump(200);
+    v.check(fnSnap() != ba7 && pSession->undoText().contains(QStringLiteral("清掉")), "clear slot is one step", pSession->undoText());
+    v.check(pSession->undo(&strWhy), "undo clear slot", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba7, "undo clear slot: byte for byte");
+    emit pBar->removeProductRequested(1);
+    UiRig::pump(200);
+    v.check(fnSnap() != ba7 && pSession->undoText().contains(QStringLiteral("删除品种")), "remove product is one step", pSession->undoText());
+    v.check(pSession->undo(&strWhy), "undo remove product", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba7, "undo remove product: byte for byte");
+    // 20261025 ZJH ⑧ 对位指令进行中右栏改按品种模板的键：欠账并进那一步（写回到点之后撤一下两半一起回）
+    g_bEngineBusy = true;
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeName(), QStringLiteral("modelRoi"),
+                             QVariantMap{{QStringLiteral("r1"), 53.0}, {QStringLiteral("c1"), 60.0}, {QStringLiteral("r2"), 150.0}, {QStringLiteral("c2"), 200.0}}, rig.registry, &strWhy, &lstFixes),
+            "buffer modelRoi written (busy)", strWhy);
+    emit pProps->paramCommitted(QStringLiteral("modelRoi"));
+    UiRig::pump(300);
+    const int nIdx8 = pSession->stack()->index();
+    g_bEngineBusy = false;
+    UiRig::pump(500);
+    v.check(rig.productText(0).contains(QStringLiteral("\"r1\":53")) && pSession->stack()->index() == nIdx8 && pSession->stack()->count() == nIdx8,
+            "busy panel commit: the late write-back merged into its step");
+    v.check(pSession->undo(&strWhy), "undo busy panel commit", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == ba7, "undo busy panel commit: both halves back");
+    // 20261025 ZJH ⑨ 栈外写入之后条上的动作：先清栈（不吞进这一步），撤销只撤条上这一下
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeB(), QStringLiteral("modelRoi"),
+                             QVariantMap{{QStringLiteral("r1"), 31.0}, {QStringLiteral("c1"), 40.0}, {QStringLiteral("r2"), 130.0}, {QStringLiteral("c2"), 180.0}}, rig.registry, &strWhy, &lstFixes),
+            "outside write to node B", strWhy);
+    const QByteArray baOut = fnSnap();
+    pBar->chooseTarget(1, 0);
+    UiRig::pump(200);
+    v.check(pSession->stack()->index() == 1 && pSession->stack()->count() == 1, "an outside write before a bar action clears the stack first");
+    v.check(pSession->undo(&strWhy), "undo the bar action after the outside write", strWhy);
+    UiRig::pump(200);
+    v.check(fnSnap() == baOut, "undo only the bar action (the outside write stays)");
+    // 20261025 ZJH ⑩ 栈外写入之后选中节点（对齐会认下写入）：先核出来清栈，不被对齐的认下吞掉
+    v.check(pSession->redo(&strWhy), "redo the bar action", strWhy);
+    UiRig::pump(200);
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeB(), QStringLiteral("modelRoi"),
+                             QVariantMap{{QStringLiteral("r1"), 32.0}, {QStringLiteral("c1"), 40.0}, {QStringLiteral("r2"), 130.0}, {QStringLiteral("c2"), 180.0}}, rig.registry, &strWhy, &lstFixes),
+            "outside write to node B again", strWhy);
+    rig.pEditor->openStation(QString::fromLatin1(kSt), nodeB());
+    UiRig::pump(200);
+    v.check(!pSession->checkUntouched(), "an outside write before a selection sync is not swallowed by the sync (the next check sees it)");
+    v.check(!pSession->stack()->canUndo() && !pSession->stack()->canRedo(), "and the stack is cleared");
+    // 20261025 ZJH ⑪ 对位忙时改精定位、等写回期间有栈外写入：到点先核出来清栈，写回另登记一步（只含写回，不把栈外那一下吞进 BV 那一步）
+    rig.pEditor->openStation(QString::fromLatin1(kSt), nodeName());   // 20261025 ZJH 回到节点 A（⑩ 停在 B 上）
+    UiRig::pump(200);
+    g_bEngineBusy = true;
+    v.check(pBar->editFineCell(QStringLiteral("lines[0].caliperNum"), QStringLiteral("31")), "cell found (busy, 11)");
+    UiRig::pump(300);
+    v.check(rig.sol.setParam(QString::fromLatin1(kSt), nodeB(), QStringLiteral("modelRoi"),
+                             QVariantMap{{QStringLiteral("r1"), 33.0}, {QStringLiteral("c1"), 40.0}, {QStringLiteral("r2"), 130.0}, {QStringLiteral("c2"), 180.0}}, rig.registry, &strWhy, &lstFixes),
+            "outside write while the write-back is owed", strWhy);
+    g_bEngineBusy = false;
+    UiRig::pump(500);
+    v.check(rig.productText(1).contains(QStringLiteral("\\\"caliperNum\\\":31")), "idle: product 2 written (11; the target is product 2 since the redo in 10)");
+    v.check(pSession->stack()->index() == 1 && pSession->undoText().contains(QStringLiteral("写回")), "the outside write cleared the stack; the write-back is its own step", pSession->undoText());
+    return v.nFail == 0 ? 0 : 1;                                                         // 20261025 ZJH 0 = 全过
 }
 
 // 20261007 ZJH 场景 m2：方案换了、编辑区载着的工位没了——refreshStationList 只重填下拉，不发 stationSwitched、不就地换工位
@@ -592,6 +739,7 @@ const QHash<QString, ScenarioFn>& scenarios() {
         {QStringLiteral("q17-ws"), scenarioQ17Workspace},                                // 20261021 ZJH Q17 评审 B-F1
         {QStringLiteral("m7-inplace"), scenarioM7},                                      // 20261007 ZJH m7
         {QStringLiteral("m9-busy"), scenarioM9},                                         // 20261007 ZJH m9
+        {QStringLiteral("undo"), scenarioUndo},                                          // 20261025 ZJH P2-b4c：BV 模板条进撤销栈
         {QStringLiteral("m2-stations"), scenarioM2},                                     // 20261007 ZJH m2
         {QStringLiteral("m10-width"), scenarioM10},                                      // 20261007 ZJH m10
         {QStringLiteral("ma-two-nodes"), scenarioMaTwoNodes},                            // 20261007 ZJH 复审 M-A：两个节点各自欠账
@@ -708,6 +856,14 @@ TEST_CASE("P2-5a 评审 m9 对位指令进行中改模板：写回推迟到指�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS m9-busy")));
+}
+
+TEST_CASE("P2-b4c BV template bar undo: a fine edit, a target switch, a new slot and a panel commit of a per-product key are one step each and undo buffer and product template byte for byte; a deferred write-back blocks undo until it lands and then merges into its step; selection sync does not clear the stack") {
+    QString strOut;                                                                      // 20261025 ZJH 子进程输出
+    const int nRc = runUiChildProcess(QStringLiteral("undo"), &strOut);                  // 20261025 ZJH 起子进程
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS undo")));
 }
 
 TEST_CASE("P2-5a 评审 m2 方案换了、编辑区载着的工位没了：工位下拉刷新只重填，不在宿主路径上发 stationSwitched、不就地换工位") {

@@ -749,6 +749,8 @@ private:
         BvSlotRef   target;      // 20261007 ZJH 欠下时缓冲记的写回目标（editSlot）
         QVariantMap snapshot;    // 20261007 ZJH 最后一次改动之后的缓冲（模板级键）：到点时缓冲被别处换掉了就不写
         QString     strRecipe;   // 20261007 ZJH 欠下时的方案（换型后不按同名节点写进新方案）
+        int         nUndoIndex = -1;      // 20261025 ZJH P2-b4c：欠下它的那一步在撤销栈里的下标（写回时并进那一步；-1 = 没登记上）
+        int         nUndoClearGen = -1;   // 20261025 ZJH 那时栈清过几次（清过就不并）
     };
     using BvDebtKey = QPair<QString, QString>;                     // 20261007 ZJH （工位, 节点）
     QMap<BvDebtKey, BvDebt> m_mapBvDebts;                          // 20261007 ZJH 复审 M-A：全部欠账
@@ -762,6 +764,12 @@ private:
     void voidBvDebt(const BvDebtKey& key, const QString& strWhyAudit);
     // 20261007 ZJH 关编辑器 / 程序退出 / 换型前：引擎不忙的当场写回（核对过还能写），仍忙的不写、审计记「未写回」并在顶栏点名；做完欠账清空
     void settleBvDebts(const QString& strOccasionAudit, const QString& strOccasionShown);
+    // 20261025 ZJH P2-b4c：BV 模板条的动作进撤销栈——动手之前先核栈外写入（之前的写入不并进这一步）；动完登记一步（认工位）、
+    // 这时还欠着写回的记下这一步；推迟的写回到点写了：并进欠下它的那一步，并不进去另登记一步（不认工位）
+    void bvUndoBegin();
+    void bvUndoCommit(const QString& strText, const QString& strStation, const QString& strNode, const QString& strMergeKey = QString());
+    void bvBindDebts(const QString& strStation, const QString& strNode);   // 20261025 ZJH 评审 M1：只归这个节点的欠账（同节点再登记一步就重归到它）
+    void bvUndoTail(const BvDebtKey& key, const BvDebt& debt);
     // 20261007 ZJH P2-5a 复审 Minor 3：按品种的节点没记过账（不知道缓冲属于哪一份）时，就地框选 / 训练 / 掩模直接拦下并说先在条上选目标。放行返回真
     bool bvInlineAllowed(const QString& strStation, const QString& strNode);
     bool bvTransferOn(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c-T10 这个 BV 节点开了取图变换（改动图像）

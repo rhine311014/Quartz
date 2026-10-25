@@ -252,9 +252,21 @@ bool UndoSession::recordStep(const QString& strText, const QByteArray& baBefore,
     const QByteArray baNow = stepSnapshot();                     // 20261025 ZJH 改后 = 此刻（带页签，同改前的取法）
     if (baNow == baBefore && vecFiles.isEmpty()) return false;   // 20261025 ZJH 什么都没变：不压
     m_bNextUntagged = !bTagStation;                              // 20261025 ZJH 结构动作不认工位；就地框选这类认（P2-b4a 评审 4）
-    m_stack.push(new SnapshotCommand(*this, strText, baBefore, baNow, QString(), 0, vecFiles));
+    auto* pCmd = new SnapshotCommand(*this, strText, baBefore, baNow, QString(), 0, vecFiles);   // 20261025 ZJH 快照步（不合并）
+    pCmd->setWithTabs(true);                                     // 20261025 ZJH P2-b4c：两份都是带页签的（amendTop 按同一种取法换改后）
+    m_stack.push(pCmd);                                          // 20261025 ZJH 推进栈（第一次 redo 不动：已经做了）
     m_bNextUntagged = false;
     return true;
+}
+
+bool UndoSession::amendTop(int nIndex, int nClearGen) {
+    // 20261025 ZJH 那一步不在栈顶了（之后登记过一步、撤过、清过栈）：并不进去
+    if (nIndex <= 0 || nClearGen != m_nClearGen || m_stack.index() != nIndex || m_stack.count() != nIndex) return false;
+    auto* pCmd = dynamic_cast<SnapshotCommand*>(const_cast<QUndoCommand*>(m_stack.command(nIndex - 1)));   // 20261025 ZJH 只有快照步能换改后
+    if (!pCmd) return false;                                    // 20261025 ZJH 反向命令 / 编辑器草稿命令：并不进去
+    pCmd->amendAfter(pCmd->withTabs() ? stepSnapshot() : currentSnapshot());   // 20261025 ZJH 改后 = 此刻（同一种取法）
+    acknowledge();                                              // 20261025 ZJH 这一笔是栈认得的
+    return true;                                                // 20261025 ZJH 并进去了
 }
 
 bool UndoSession::recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey) {

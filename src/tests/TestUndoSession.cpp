@@ -1117,3 +1117,59 @@ TEST_CASE("P2-b4a UndoSession: large file bytes are kept in a temp dir (same con
     CHECK(vec2[0].strBeforeBlob == vec[0].strAfterBlob);
     CHECK(vec2[0].strAfterBlob == vec[0].strBeforeBlob);
 }
+
+TEST_CASE("P2-b4c UndoSession amendTop: a late tail of the top step is merged into it (undo goes back past both halves, redo brings both, nothing counts as an outside write); not merged once another step was pushed, the step sits in the redo slot, the stack was cleared or the top is a reverse action") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QString strWhy;
+    const QByteArray ba0 = snap(session);
+    node0(sol, 0).params.set(QStringLiteral("k"), 5);   // 20261025 ZJH 前半截（缓冲）
+    REQUIRE(session.recordApplied(QStringLiteral("改 k")));
+    const int nIdx = session.stack()->index();
+    const int nGen = session.clearGeneration();
+    node0(sol, 0).params.set(QStringLiteral("j"), 70);  // 20261025 ZJH 后半截（推迟的写回）
+    REQUIRE(session.amendTop(nIdx, nGen));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.checkUntouched());                     // 20261025 ZJH 认下来了：不是栈外写入
+    REQUIRE(session.undo(&strWhy));
+    CHECK(snap(session) == ba0);                         // 20261025 ZJH 两半一起撤
+    REQUIRE(session.redo(&strWhy));
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 5);
+    CHECK(node0(sol, 0).params.value(QStringLiteral("j")).toInt() == 70);
+    // 20261025 ZJH 那一步在重做位（撤掉了）：并不进去
+    REQUIRE(session.undo(&strWhy));
+    node0(sol, 0).params.set(QStringLiteral("j"), 71);
+    CHECK_FALSE(session.amendTop(nIdx, nGen));
+    node0(sol, 0).params.set(QStringLiteral("j"), 10);
+    REQUIRE(session.redo(&strWhy));
+    // 20261025 ZJH 之后又登记了一步：并不进去
+    node0(sol, 0).params.set(QStringLiteral("k"), 6);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k 2")));
+    node0(sol, 0).params.set(QStringLiteral("j"), 72);
+    CHECK_FALSE(session.amendTop(nIdx, nGen));
+    CHECK(session.amendTop(session.stack()->index(), nGen));   // 20261025 ZJH 并进新的栈顶（同一次清栈之内）
+    // 20261025 ZJH 栈顶是反向命令：并不进去
+    session.recordAction(QStringLiteral("反向"), [](QString*) { return true; }, [](QString*) { return true; });
+    node0(sol, 0).params.set(QStringLiteral("j"), 73);
+    CHECK_FALSE(session.amendTop(session.stack()->index(), nGen));
+    // 20261025 ZJH 清过栈：并不进去
+    session.clear(QString());
+    node0(sol, 0).params.set(QStringLiteral("k"), 9);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k 3")));
+    node0(sol, 0).params.set(QStringLiteral("j"), 74);
+    CHECK_FALSE(session.amendTop(session.stack()->index(), nGen));
+    CHECK(session.amendTop(session.stack()->index(), session.clearGeneration()));
+    // 20261025 ZJH 带页签的那种步（recordStep）：改后按同一种取法换（方案里有工作区页签：两种取法不同）
+    REQUIRE(sol.setNodeWsTabs(sol.stations[1].strName, sol.stations[1].flow.nodes[0].strName, {QStringLiteral("k")}, {}, nullptr));
+    session.acknowledge();   // 20261025 ZJH 页签不进栈、也不算栈外写入（认得的方案本来就去掉页签）
+    const QByteArray baS = session.stepSnapshot();
+    node0(sol, 1).params.set(QStringLiteral("k"), 3);
+    REQUIRE(session.recordStep(QStringLiteral("结构步"), baS));
+    node0(sol, 1).params.set(QStringLiteral("k"), 4);
+    REQUIRE(session.amendTop(session.stack()->index(), session.clearGeneration()));
+    const auto* pTop = dynamic_cast<const SnapshotCommand*>(session.stack()->command(session.stack()->index() - 1));
+    REQUIRE(pTop);
+    CHECK(pTop->withTabs());
+    CHECK(pTop->after() == session.stepSnapshot());
+    CHECK(session.stepSnapshot() != session.currentSnapshot());   // 20261025 ZJH 两种取法真的不同（不然上面那条核不出取法）
+}
