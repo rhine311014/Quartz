@@ -83,12 +83,14 @@ void AsmTuneJob::finish() {
     const QString strAsm = m_strAsm;                            // 20261012 ZJH 先拷出来：fnDone 里可能再发起一次
     const QHash<QString, assembly::AsmTuneRun> mapRuns = m_mapRuns;
     DoneFn fnDone = std::move(m_fnDone);
+    const QByteArray baUndo = m_fnUndoBegin ? m_fnUndoBegin() : QByteArray();   // 20261025 ZJH P2-b5a：写之前的改前（写进方案的那一下才是一步）
     // 20261012 ZJH 发起之后新加进来的工位（列表里没有）按「没跑」跳过
     const assembly::AsmAutoTuneReport r = assembly::asmAutoTune(&m_sol, m_registry, strAsm, [&mapRuns](const QString& strSt) {
         assembly::AsmTuneRun runMissing;
         runMissing.strWhy = QCoreApplication::translate("AsmTuneJob", "发起时还没有这个工位，没试跑");
         return mapRuns.value(strSt, runMissing);
     });
+    if (m_fnUndoEnd) m_fnUndoEnd(QCoreApplication::translate("AsmTuneJob", "一键调优「%1」").arg(strAsm), baUndo);   // 20261025 ZJH 一步（一个都没写：不压）
     m_strAsm.clear();   // 20261012 ZJH 闲了（交回之前清：fnDone 里可以接着发起下一次）
     m_fnDone = DoneFn();
     m_lstStations.clear();

@@ -163,6 +163,12 @@ public:
     QString undoRedo(bool bUndo, bool* pOk = nullptr);
     // 20261025 ZJH 已写进方案的改动事后登记成一步（判定总表、上下限框、开放参数控件；没有会话、生产态不做事）；strMergeKey 见 UndoSession::recordApplied
     void recordUndoStep(const QString& strText, const QString& strMergeKey = QString());
+    // 20261025 ZJH P2-b5a：一次结构性动作（装配改表 / 卡槽 / 向导 / 一键调优……）包成撤销栈里的一步——动手前 undoStepBegin（调机态、接了会话：
+    // 先核栈外写入、交回改前；不登记时交回空），做完 undoStepEnd（改前空 = 不登记；方案没变不压；记上了底栏带「撤销这一步」）
+    QByteArray undoStepBegin();
+    void undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint = true);   // 20261025 ZJH 评审：bHint 假 = 不挂底栏提示（调用方自己有提示）
+    // 20261025 ZJH P2-b5a：包过撤销的那一份（用例经它调）——别再回灌给 setAssemblyHooks（会再包一层、一下登记两步）
+    const AssemblyHooks& assemblyHooks() const { return m_asmHooks; }
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
@@ -513,6 +519,7 @@ private:
     void onRenameStationClicked(const QString& strStation);   // 20261024 ZJH P2-a5「改名… / 双击」：闸 → 「改工位名」小框 → 组合根
     // 20261025 ZJH P2-b2：底栏提示带「撤销这一步」（之后又做了别的——栈顶不是刚记的那一步——就说用顶栏一步步撤）；没有会话 / 没有可撤的只说提示
     void hintUndoable(const QString& strText, int nMs, bool bRecorded);
+    QPointer<UndoSession> m_pFlushHookedFor;   // 20261025 ZJH P2-b5a：装配停手中的改动的落盘回调挂在哪个会话上了（只挂一次；评审：QPointer，会话换了同一地址不误认）
     QStringList siblingRecipePaths() const;   // 20261025 ZJH P2-b2：同一流程的其它配方文件（删工位会改写它们：撤销要逐字节写回）
     bool renameForUndo(const QString& strFrom, const QString& strTo, QString* pWhy);   // 20261025 ZJH P2-b2：撤 / 重做改名 = 经同一条组合根再改一次
     // 20261025 ZJH P2-b2b：自己换成了配方之后——调机态、同一方案（分层配方的同一流程）里换的登记成反向命令（撤销 = 切回原来那份），

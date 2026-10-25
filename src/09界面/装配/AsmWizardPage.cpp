@@ -148,6 +148,19 @@ AsmWizardPage::AsmWizardPage(QWidget* pParent) : QWidget(pParent) {
 
 AsmWizardPage::~AsmWizardPage() = default;
 
+void AsmWizardPage::setUndoStepFns(std::function<QByteArray()> fnBegin, std::function<void(const QString&, const QByteArray&)> fnEnd) {
+    m_fnUndoBegin = std::move(fnBegin);   // 20261025 ZJH 宿主的取改前
+    m_fnUndoEnd = std::move(fnEnd);       // 20261025 ZJH 宿主的登记
+}
+
+void AsmWizardPage::flushPendingForUndo() {
+    if (AsmStageBoard* pBoard = board()) pBoard->flushPendingTable();   // 20261025 ZJH 第 2 步那块阶段板
+    if (m_bApplyPending && m_pDebounce && m_pDebounce->isActive()) {    // 20261025 ZJH 停手里的草稿：当场生效
+        m_pDebounce->stop();   // 20261025 ZJH 定时器别再到点生效第二次
+        applyDraft();          // 20261025 ZJH 当场生效（登记成一步）
+    }
+}
+
 void AsmWizardPage::setHooks(AsmWizardHooks hooks) {
     m_hooks = std::move(hooks);   // 20261011 ZJH 记下（下次 enter 起用）
 }
@@ -1998,7 +2011,12 @@ void AsmWizardPage::applyDraft() {
         return;
     }
     QString strErr;   // 20261011 ZJH 拒绝原因 / 附带告警
-    if (!m_hooks.fnApplyDef(m_model.createdName(), m_model.def(), &strErr)) {
+    // 20261025 ZJH P2-b5a：改前（评审：别的装配工位在忙时钩子必拒、0.8 s 后重试——这时不取改前，省两次整方案序列化、也不顺手核栈）
+    const bool bBusyNow = m_hooks.fnBusy && m_hooks.fnBusy();
+    const QByteArray baUndo = (m_fnUndoBegin && !bBusyNow) ? m_fnUndoBegin() : QByteArray();
+    const bool bApplied = m_hooks.fnApplyDef(m_model.createdName(), m_model.def(), &strErr);   // 20261025 ZJH 改设置（全量重装）
+    if (m_fnUndoEnd) m_fnUndoEnd(tr("改装配工位「%1」的设置").arg(m_model.createdName()), baUndo);   // 20261025 ZJH 一步（被拒没写：不压）
+    if (!bApplied) {
         // 20261011 ZJH 动作进行中被拒：改动留着，跑完自己生效（同拍照位置表 Q1 M10）
         if (m_hooks.fnBusy && m_hooks.fnBusy()) {
             showMessage(tr("动作进行中：改动留着，跑完自己生效"), 2);
@@ -2035,7 +2053,10 @@ void AsmWizardPage::onGenerate() {
         }
         const QString strName = m_model.name();   // 20261011 ZJH 草稿名
         QString strErr;
-        if (!m_hooks.fnCreate(strName, m_model.def(), &strErr)) {
+        const QByteArray baUndo = m_fnUndoBegin ? m_fnUndoBegin() : QByteArray();   // 20261025 ZJH P2-b5a：改前
+        const bool bCreated = m_hooks.fnCreate(strName, m_model.def(), &strErr);    // 20261025 ZJH 新建（全量重装）
+        if (m_fnUndoEnd) m_fnUndoEnd(tr("新建装配工位「%1」").arg(strName), baUndo);   // 20261025 ZJH 一步（没建成：方案原样，不压）
+        if (!bCreated) {
             showMessage(tr("没建成：%1").arg(strErr), 3);
             return;
         }
@@ -2566,7 +2587,10 @@ void AsmWizardPage::onDeletePressed() {
     m_pDebounce->stop();
     m_bApplyPending = false;
     QString strErr;
-    if (!m_hooks.fnRemove(strName, &strErr)) {
+    const QByteArray baUndo = m_fnUndoBegin ? m_fnUndoBegin() : QByteArray();   // 20261025 ZJH P2-b5a：改前
+    const bool bRemoved = m_hooks.fnRemove(strName, &strErr);                   // 20261025 ZJH 删（全量重装）
+    if (m_fnUndoEnd) m_fnUndoEnd(tr("删除装配工位「%1」").arg(strName), baUndo);   // 20261025 ZJH 一步（标定目录本来就留着）
+    if (!bRemoved) {
         showMessage(tr("没删成：%1").arg(strErr), 3);
         return;
     }

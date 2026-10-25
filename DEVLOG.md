@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 23:35 - P2-b5a 装配进撤销栈
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/07适配层/AsmTuneJob.h/.cpp`, `src/09界面/编辑器/UndoSession.h`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 运行窗口把装配写方案的钩子（拍照位置表、卡槽、机台设置、导入机台图）包成撤销栈里的一步（机台设置按工位 1 s 合一步），向导新建 / 删除 / 改设置、一键调优、界面手动换装配品种各一步；撤之前先把停手里的位置表与向导草稿生效登记；撤 / 重做途中不登记。评审（Sonnet）重要 3 / 次要 6：全改或写进取舍；变异 13 处全红（第一轮存活 2 处补断言后变红）；全量 4499 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b5 撤销栈（装配 / 对位 / 标定）
+
 ### 22:19 - P2-b4c BV 模板条与节点设置进栈
 - **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/节点设置/NodeSetupWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestBvTemplateUi.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增 / 修复

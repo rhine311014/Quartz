@@ -1957,10 +1957,13 @@ int main(int argc, char* argv[]) {
             s_pAsmAsm->setProductSink([&solution, &window](const QString& strSt, int nProduct, const QString& strOld, const QString& strNew,
                                                            quartz::assembly::AsmSource eSource) {
                 QMetaObject::invokeMethod(qApp, [&solution, &window, strSt, nProduct, strOld, strNew, eSource] {
+                    // 20261025 ZJH P2-b5a：界面手动换的（调机态）写回方案这一下是一步；评审 3：PLC / IO / 机器人 / 不明来源换的不登记（栈外写入，下一次核对清栈）
+                    const QByteArray baUndo = eSource == quartz::assembly::AsmSource::Manual ? window.undoStepBegin() : QByteArray();
                     QString strErr;   // 20261010 ZJH 写回失败原因（工位刚被删 / 换了方案：只记日志）
                     if (!quartz::assembly::setAssemblyProduct(&solution, strSt, nProduct, &strErr)) {
                         QZ_LOGW("Assembly", QStringLiteral("品种没写回方案（%1）：%2").arg(strSt, strErr));   // i18n: skip（日志）
                     }
+                    window.undoStepEnd(QCoreApplication::translate("quartz::app::main", "装配工位「%1」换到品种「%2」").arg(strSt, strNew), baUndo);   // 20261025 ZJH 没变不压
                     // 20261015 ZJH Q12c 评审 A-M10：品种换了（PLC 带品种号换的也走这里）——模板状态在读的那次是旧品种的快照，作废并补读（同看板换品种）
                     if (quartz::ui::TemplateStatusService* pTplSvc = window.templateStatusService()) pTplSvc->invalidate();
                     const QString strWhat = QStringLiteral("装配/%1/品种").arg(strSt);   // i18n: skip（审计）
@@ -2226,6 +2229,9 @@ int main(int argc, char* argv[]) {
         // 20261012 ZJH Q5 评审 A-4 / A-5：一键调优的作业（专用执行器）——各工位按运行画面记录缓存里的最近一帧试跑一轮，取工具真读的图
         // （图像源转灰度 / 帧组取第几帧、预处理之后）与这一帧的基准再调；跑在执行器的工作线程上，界面不卡。随运行画面销毁
         auto* pTuneJob = new quartz::ui::AsmTuneJob(solution, registry, [&window](const QString& strPart) { return window.latestFrame(strPart); }, &window);
+        // 20261025 ZJH P2-b5a：一键调优写方案那一下是撤销栈里的一步（同运行窗口给装配钩子包的那一套）
+        pTuneJob->setUndoStepFns([&window] { return window.undoStepBegin(); },
+                                 [&window](const QString& strText, const QByteArray& baBefore) { window.undoStepEnd(strText, baBefore); });
         wizHooks.fnAutoTune = [pTuneJob, &editor, &window, &setup](const QString& strSt,
                                                                    std::function<void(const quartz::assembly::AsmAutoTuneReport&)> fnDone, QString* pErr) {
             return pTuneJob->start(strSt, [fnDone, &editor, &window, &setup](const quartz::assembly::AsmAutoTuneReport& r) {

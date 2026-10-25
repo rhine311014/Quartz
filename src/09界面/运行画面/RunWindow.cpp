@@ -1725,6 +1725,42 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
 }
 
 void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
+    // 20261025 ZJH P2-b5a：写方案的几个钩子包成撤销栈里的一步（阶段板、看板、检查器、向导第 2 步那块阶段板共用这一份）
+    if (hooks.fnApplyTable) {
+        hooks.fnApplyTable = [this, fn = hooks.fnApplyTable](const QString& strSt, const QVector<assembly::AsmPosition>& vecRows, QString* pErr) {
+            const QByteArray baBefore = undoStepBegin();   // 20261025 ZJH 改前
+            const bool bOk = fn(strSt, vecRows, pErr);     // 20261025 ZJH 改表（全量重装、重铺）
+            undoStepEnd(tr("改「%1」的拍照位置表").arg(strSt), baBefore);   // 20261025 ZJH 没成也登记：表进了方案、重装没成照样算
+            return bOk;                                    // 20261025 ZJH 交回改表的结论
+        };
+    }
+    if (hooks.fnApplySlots) {
+        hooks.fnApplySlots = [this, fn = hooks.fnApplySlots](const QString& strSt, const QVector<assembly::AsmSlot>& vecSlots, QString* pErr) {
+            const QByteArray baBefore = undoStepBegin();   // 20261025 ZJH 改前
+            const bool bOk = fn(strSt, vecSlots, pErr);    // 20261025 ZJH 改卡槽（全量重装、重铺）
+            undoStepEnd(tr("改「%1」的卡槽").arg(strSt), baBefore);   // 20261025 ZJH 一步
+            return bOk;                                    // 20261025 ZJH 交回改卡槽的结论
+        };
+    }
+    if (hooks.fnSetMachine) {
+        // 20261025 ZJH 评审 2：机台面板按住微调箭头会连发——同一个工位 1 s 内合成一步（事后登记：动手前核过，认得的就是改前）
+        hooks.fnSetMachine = [this, fn = hooks.fnSetMachine](const QString& strSt, const assembly::AsmMachineDef& machine, QString* pErr) {
+            const bool bRecord = !undoStepBegin().isEmpty();   // 20261025 ZJH 调机态、接了会话、不在撤 / 重做途中
+            const bool bOk = fn(strSt, machine, pErr);         // 20261025 ZJH 写方案（不重装）；撤回去按结构步重装
+            if (bRecord && m_pUndoSession->recordApplied(tr("改「%1」的机台设置").arg(strSt), QStringLiteral("asm/") + strSt + QStringLiteral("/machine"), false)) {
+                hintUndoable(tr("改「%1」的机台设置：已生效").arg(strSt), 6000, true);   // 20261025 ZJH 底栏带「撤销这一步」
+            }
+            return bOk;                                        // 20261025 ZJH 交回写方案的结论
+        };
+    }
+    if (hooks.fnImportDxf) {
+        hooks.fnImportDxf = [this, fn = hooks.fnImportDxf](const QString& strSt, const QString& strSrc, QString* pErr) {
+            const QByteArray baBefore = undoStepBegin();   // 20261025 ZJH 改前（DXF 按内容拷进配方目录、不覆盖：不用快照文件）
+            const bool bOk = fn(strSt, strSrc, pErr);      // 20261025 ZJH 拷文件、写方案
+            undoStepEnd(tr("给「%1」导入机台图").arg(strSt), baBefore);   // 20261025 ZJH 一步
+            return bOk;                                    // 20261025 ZJH 交回导入的结论
+        };
+    }
     m_asmHooks = std::move(hooks);   // 20261010 ZJH 记下
     m_pAsmBoard->setHooks(m_asmHooks);
     if (m_pAsmDashboard) m_pAsmDashboard->setHooks(m_asmHooks);   // 20261011 ZJH Q3-T5：A 面看板同一份
@@ -1882,6 +1918,16 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
             m_pRecipes->rescan(m_strRecipeDir);
             refreshRecipeCombo();
         });
+        // 20261025 ZJH P2-b5a：装配拍照位置表、向导草稿在停手 0.8 s 里——撤之前先生效、登记上（撤的就是它）。同一个会话只挂一次
+        if (m_pFlushHookedFor != pSession) {
+            m_pFlushHookedFor = pSession;            // 20261025 ZJH 记下挂在哪个会话
+            const QPointer<RunWindow> pSelf(this);   // 20261025 ZJH 窗口先没了：不做
+            pSession->addFlushFn([pSelf, pSession] {
+                if (!pSelf || pSelf->m_pUndoSession != pSession) return;   // 20261025 ZJH 窗口没了 / 摘了会话：不替旧会话落
+                if (pSelf->m_pAsmBoard) pSelf->m_pAsmBoard->flushPendingTable();   // 20261025 ZJH 工作台那块阶段板
+                if (pSelf->m_pAsmWizard) pSelf->m_pAsmWizard->flushPendingForUndo();   // 20261025 ZJH 向导（第 2 步阶段板 + 草稿）
+            });
+        }
     }
     refreshUndoButtons();
 }
@@ -1900,6 +1946,20 @@ bool RunWindow::undoGate(QString* pWhy) const {
         return false;
     }
     return true;
+}
+
+QByteArray RunWindow::undoStepBegin() {
+    if (!m_pUndoSession || AppMode::instance().mode() != AppMode::Mode::Setup) return QByteArray();   // 20261025 ZJH 没接会话 / 生产态（P2b-5）：不登记
+    // 20261025 ZJH 评审 1：正在撤 / 重做（还原里的重装转了事件循环，一键调优这类异步的回来了）——不登记：会在撤销途中推命令；那一笔留给下一次核对当栈外写入
+    if (m_pUndoSession->stepping()) return QByteArray();
+    m_pUndoSession->checkUntouched();         // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
+    return m_pUndoSession->stepSnapshot();    // 20261025 ZJH 改前（带页签：结构步）
+}
+
+void RunWindow::undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint) {
+    if (!m_pUndoSession || baBefore.isEmpty()) return;                      // 20261025 ZJH 不登记
+    const bool bRecorded = m_pUndoSession->recordStep(strText, baBefore);   // 20261025 ZJH 方案没变：不压；不认编辑器的工位
+    if (bRecorded && bHint) hintUndoable(tr("%1：已生效").arg(strText), 6000, true);  // 20261025 ZJH 底栏带「撤销这一步」
 }
 
 QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
@@ -2077,6 +2137,9 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
 void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     m_pAsmWizard = pPage;
     if (!pPage) return;
+    // 20261025 ZJH P2-b5a：向导的新建 / 删除 / 改设置各一步（同装配钩子那一套）
+    // 20261025 ZJH 评审：向导自己的提示会盖掉底栏「撤销这一步」——这一路不挂（顶栏撤销照样能用）
+    pPage->setUndoStepFns([this] { return undoStepBegin(); }, [this](const QString& strText, const QByteArray& baBefore) { undoStepEnd(strText, baBefore, false); });
     pPage->setParent(m_pPanelHost);
     pPage->hide();
     // 20261011 ZJH 第 2 步那块阶段板：与工作台那块同一份装配钩子、卡槽卡片简报、可用工具

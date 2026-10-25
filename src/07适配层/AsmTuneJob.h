@@ -32,6 +32,11 @@ public:
     bool busy() const { return !m_strAsm.isEmpty(); }   // 有一次在跑
     // 发起一次：已在跑 / 名下没有能调的工具 → 假并说原因。真 = 已排上（fnDone 一定在之后的事件循环里调，不会在本函数里同步调）
     bool start(const QString& strAsm, DoneFn fnDone, QString* pErr);
+    // 20261025 ZJH P2-b5a：写方案那一下包成撤销栈里的一步（宿主给：写之前取改前、写完登记；空 = 不登记）
+    void setUndoStepFns(std::function<QByteArray()> fnBegin, std::function<void(const QString&, const QByteArray&)> fnEnd) {
+        m_fnUndoBegin = std::move(fnBegin);   // 20261025 ZJH 宿主的取改前
+        m_fnUndoEnd = std::move(fnEnd);       // 20261025 ZJH 宿主的登记
+    }
 
 private:
     void runNext();                                   // 跑下一个工位（没图的当场记下跳过）；都跑完就收尾
@@ -44,6 +49,8 @@ private:
     LocalFlowRunner*            m_pRunner = nullptr;   // 专用执行器（子对象；按拓扑缓存实例，连调几次不重复实例化）
     QString                     m_strAsm;         // 正在调的装配工位（空 = 闲）
     DoneFn                      m_fnDone;         // 这一次跑完交给谁
+    std::function<QByteArray()> m_fnUndoBegin;    // 20261025 ZJH P2-b5a：撤销步的改前（空 = 不登记）
+    std::function<void(const QString&, const QByteArray&)> m_fnUndoEnd;   // 20261025 ZJH P2-b5a：登记一步
     QStringList                 m_lstStations;    // 要试跑的工位（按出现顺序）
     int                         m_nNext = 0;      // 下一个要跑的下标
     QString                     m_strRunning;     // 正在执行器上跑的工位（空 = 没在等）

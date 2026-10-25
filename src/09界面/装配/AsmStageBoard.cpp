@@ -1022,4 +1022,8 @@ bool AsmStageBoard::removeSlot(const QString& strSlot) {
     return pressSlotRemove(strSlot) && pressSlotRemove(strSlot);   // 20261011 ZJH 连按两下
 }
 
+void AsmStageBoard::flushPendingTable() {
+    if (m_pTable && m_pTable->pending()) m_pTable->applyNow();   // 20261025 ZJH 停手里的改动当场走「校验 → 应用」（不合法的照旧留着、说原因）
+}
+
 }  // namespace quartz::ui

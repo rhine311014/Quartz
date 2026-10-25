@@ -6103,6 +6103,199 @@ int scenarioNsUndo() {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b5a 场景 asmundo（设计「b5 细则」）：阶段板改拍照位置表是一步——停手里按撤销先生效登记、撤的就是它，重做回来；
+// 机台设置一步；生产态改表不登记
+int scenarioAsmUndo() {
+    auto* pRig = new AsmUiRig();   // 20261025 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pSession->setAfterRestoreFn([pRig](bool bStructural, QString*) {   // 20261025 ZJH 同组合根：结构变了重铺（台架没有装配器，不重装）
+        if (bStructural) pRig->pWin->reloadStations(QStringLiteral("撤销"), kAsm);
+        return true;
+    });
+    pSession->recordAction(QStringLiteral("探针"), [](QString*) { return true; }, [](QString*) { return true; });   // 20261025 ZJH 栈上先有一步
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    const auto fnCamera = [pRig](int nRow) {   // 20261025 ZJH 方案里第 nRow 行的相机
+        qa::AssemblyDef d;
+        const qv::StationDef* pSt = pRig->sol.station(kAsm);
+        return pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && nRow < d.vecPositions.size() ? d.vecPositions[nRow].strCamera : QString();
+    };
+    const QString strCam0 = fnCamera(1);
+    const QByteArray ba0 = pSession->currentSnapshot();
+    bool bOk = false;
+    QString strMsg;
+    // 20261025 ZJH ① 改第 2 行相机、停手里按撤销：先生效登记，撤的就是它
+    expect(pTable->setCamera(1, QStringLiteral("相机3")) && pTable->pending(), "camera edit pending");
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    expect(bOk && strMsg.contains(QStringLiteral("拍照位置表")), "undo while the edit is pending applies it first and undoes it", strMsg);
+    expect(pSession->currentSnapshot() == ba0 && fnCamera(1) == strCam0 && !pTable->pending(), "solution back before the edit, nothing pending", fnCamera(1));
+    pump(1200);   // 20261025 ZJH 评审：等过停手 0.8 s——撤回去之后表没有自己又生效一次（重做尾巴还在）
+    expect(pSession->stack()->canRedo() && pSession->currentSnapshot() == ba0, "after the debounce the undone edit is not re-applied (redo still there)");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(300);
+    expect(bOk && fnCamera(1) == QStringLiteral("相机3"), "redo: the new camera is back", strMsg);
+    // 20261025 ZJH ② 机台设置：一步，撤销回去
+    qa::AssemblyDef dNow;
+    expect(qa::assemblyDefOf(*pRig->sol.station(kAsm), &dNow, nullptr), "def read");
+    const QByteArray ba2 = pSession->currentSnapshot();
+    qa::AsmMachineDef m = dNow.machine;
+    m.bRobot = !m.bRobot;
+    m.dRobotRMax = 777.0;
+    QString strErr;
+    const int nIdxM = pSession->stack()->index();
+    expect(pRig->pWin->assemblyHooks().fnSetMachine && pRig->pWin->assemblyHooks().fnSetMachine(kAsm, m, &strErr), "machine settings written", strErr);
+    m.dRobotRMax = 778.0;   // 20261025 ZJH 评审 2：紧接着再改一下（按住微调箭头）
+    expect(pRig->pWin->assemblyHooks().fnSetMachine(kAsm, m, &strErr), "machine settings written again", strErr);
+    expect(pSession->undoText().contains(QStringLiteral("机台")) && pSession->stack()->index() == nIdxM + 1, "quick machine edits merge into one step", pSession->undoText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    expect(bOk && pSession->currentSnapshot() == ba2, "undo machine settings: byte for byte", strMsg);
+    // 20261025 ZJH ③ 生产态改表：不登记
+    const int nCount = pSession->stack()->count();
+    const int nIndex = pSession->stack()->index();   // 20261025 ZJH 判登记没登记看下标与重做尾巴（count 含重做位，见记忆 qundostack-count-vs-index-and-merge）
+    expect(pSession->stack()->canRedo(), "the machine step is in the redo slot");   // 20261025 ZJH 机台那一步撤掉了、在重做位（子进程里没有 doctest：不能用 REQUIRE）
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    QVector<qa::AsmPosition> vecRows = dNow.vecPositions;
+    if (vecRows.size() > 1) vecRows[1].strCamera = strCam0;
+    expect(pRig->pWin->assemblyHooks().fnApplyTable(kAsm, vecRows, &strErr), "table applied in run mode", strErr);
+    expect(pSession->stack()->count() == nCount && pSession->stack()->index() == nIndex && pSession->stack()->canRedo(), "run mode: nothing recorded (redo tail untouched)");
+    // 20261025 ZJH ④ 回调机态（生产态那一下没登记：进调机态时当栈外写入清栈）；先登记一步，再栈外写入（方案里多了一台相机）之后改表：
+    // 先清栈（不并进这一步），这一步只含改表
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    if (vecRows.size() > 1) vecRows[1].strCamera = QStringLiteral("相机3");
+    expect(pRig->pWin->assemblyHooks().fnApplyTable(kAsm, vecRows, &strErr) && pSession->stack()->count() == 1, "a recorded table edit first", strErr);
+    if (vecRows.size() > 1) vecRows[1].strCamera = strCam0;
+    pRig->sol.cameras.insert(QStringLiteral("栈外相机"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")}});
+    expect(pRig->pWin->assemblyHooks().fnApplyTable(kAsm, vecRows, &strErr), "table applied after an outside write", strErr);
+    expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("拍照位置表")), "the outside write cleared the stack first", pSession->undoText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    expect(bOk && pRig->sol.cameras.contains(QStringLiteral("栈外相机")) && fnCamera(1) == QStringLiteral("相机3"), "undo only the table edit (the outside write stays)", strMsg);
+    return g_nFails;
+}
+
+// 20261025 ZJH P2-b5a 场景 wizundo：向导新建是一步、改设置（停手生效那一下）是一步、停手里按撤销先生效再撤、撤新建工位就没了、重做回来
+int scenarioWizUndo() {
+    auto* pRig = new AsmUiRig();   // 20261025 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261025 ZJH 向导钩子（同 wizard 场景：方案里改、重铺；不重装）
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnRemove = [r](const QString& strName, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r] { r->pWin->reloadStations(QStringLiteral("删除装配工位"), QString()); };
+        return quartz::app::removeAssembly(&r->sol, strName, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261025 ZJH 运行窗口认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pSession->setAfterRestoreFn([pRig](bool bStructural, QString*) {   // 20261025 ZJH 同组合根：结构变了重铺
+        if (bStructural) pRig->pWin->reloadStations(QStringLiteral("撤销"), QString());
+        return true;
+    });
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "wizard entry found");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    expect(pWiz->isVisible() && pWiz->step() == 1, "wizard shown at step 1");
+    const QByteArray ba0 = pSession->currentSnapshot();
+    bool bOk = false;
+    QString strMsg;
+    QString strWhy;
+    // 20261025 ZJH ① 新建：一步
+    expect(pWiz->setPositionCountUi(4), "position count 4");
+    pump(200);
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    expect(pRig->sol.station(QStringLiteral("装配2")) != nullptr && pSession->undoText().contains(QStringLiteral("新建装配工位")), "create is one step", pSession->undoText());
+    const int nIdxCreate = pSession->stack()->index();
+    const QByteArray ba1 = pSession->currentSnapshot();
+    // 20261025 ZJH ② 改设置（闭环勾掉，停手生效）：一步
+    expect(pWiz->setLoopUi(false), "loop off");
+    pump(1500);
+    qa::AssemblyDef d;
+    expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &d, &strWhy) && !d.sections.bLoop, "loop off applied", strWhy);
+    expect(pSession->stack()->index() == nIdxCreate + 1 && pSession->undoText().contains(QStringLiteral("设置")), "settings change is one step", pSession->undoText());
+    const QByteArray ba2 = pSession->currentSnapshot();
+    // 20261025 ZJH ③ 勾回闭环、停手里按撤销：先生效登记，撤的就是它（闭环又是关的）
+    expect(pWiz->setLoopUi(true), "loop on");
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba2 && pSession->stack()->canRedo(), "undo while the draft is pending applies it first and undoes it", strMsg);
+    pump(1200);   // 20261025 ZJH 评审：等过停手 0.8 s——向导没有把撤掉的草稿又生效一次
+    expect(pSession->stack()->canRedo() && pSession->currentSnapshot() == ba2, "after the debounce the undone draft is not re-applied (redo still there)");
+    // 20261025 ZJH ④ 再撤：改设置那一步回去；再撤：新建撤掉、工位没了（向导回到空白）
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba1, "undo settings change", strMsg);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba0 && pRig->sol.station(QStringLiteral("装配2")) == nullptr, "undo create: the station is gone", strMsg);
+    expect(!pWiz->inProgress(), "wizard back to a blank new one");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba1 && pRig->sol.station(QStringLiteral("装配2")) != nullptr, "redo create: the station is back", strMsg);
+    // 20261025 ZJH ⑤ 重做之后向导是空白新建（续不上撤掉又回来的工位）：再建一个「装配3」，按两下删掉——一步；撤销工位回来
+    pump(300);
+    expect(!pWiz->inProgress(), "blank wizard after the redo");
+    expect(pWiz->setNameUi(QStringLiteral("装配3")), "name 装配3 typed");   // 20261025 ZJH 空白新建的缺省名是撤之前起的（装配2 又回来了），打一个新名
+    expect(pWiz->setPositionCountUi(4), "position count 4 (2)");
+    pump(200);
+    expect(pWiz->pressNext(), "press generate (2)");
+    pump(500);
+    expect(pRig->sol.station(QStringLiteral("装配3")) != nullptr, "装配3 created");
+    expect(pWiz->pressDelete() && pWiz->pressDelete(), "delete pressed twice");
+    pump(400);
+    expect(pRig->sol.station(QStringLiteral("装配3")) == nullptr && pSession->undoText().contains(QStringLiteral("删除装配工位")), "delete is one step", pSession->undoText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pRig->sol.station(QStringLiteral("装配3")) != nullptr, "undo delete: the station is back", strMsg);
+    return g_nFails;
+}
+
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -7448,6 +7641,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
+    else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
+    else if (strScenario == QStringLiteral("wizundo")) nRc = scenarioWizUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
@@ -7799,6 +7994,23 @@ TEST_CASE("P2-b3a device window undo: a live camera parameter undo sends the old
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS deviceundo")));
+}
+
+// 20261025 ZJH P2-b5a 装配进撤销栈
+TEST_CASE("P2-b5a assembly undo: a position table edit is one step (undo while it is pending applies it first), machine settings are one step, run mode records nothing") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("asmundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS asmundo")));
+}
+
+TEST_CASE("P2-b5a wizard undo: create is one step, a settings change is one step, undo while the draft is pending applies it first, undo of create removes the station and redo brings it back") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizundo")));
 }
 
 // 20261025 ZJH P2-b4c 老节点设置窗口开窗到关窗一步

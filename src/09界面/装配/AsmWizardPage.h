@@ -48,6 +48,9 @@ public:
 
     // 20261011 ZJH 组合根的钩子（为空的功能如实说「没接上」）
     void setHooks(AsmWizardHooks hooks);
+    // 20261025 ZJH P2-b5a：新建 / 删除 / 改设置包成撤销栈里的一步（宿主给：动手前取改前、做完登记；空 = 不登记）
+    void setUndoStepFns(std::function<QByteArray()> fnBegin, std::function<void(const QString&, const QByteArray&)> fnEnd);
+    void flushPendingForUndo();   // 20261025 ZJH P2-b5a：撤销之前叫——停手里的草稿当场生效、第 2 步阶段板的拍照位置表也生效
     // 20261011 ZJH 第 2 步那块阶段板（宿主给它装配钩子、卡槽卡片的简报、可用工具）
     AsmStageBoard* board() const { return m_pBoard; }
     // 20261011 ZJH 进向导：bNew = 开一张空白；否则有进行中的就接着（工位已不在方案里也开空白）
@@ -378,6 +381,8 @@ private:
 
     // ---- 定时器 ----
     QTimer* m_pDebounce = nullptr;           // 停手 0.8 s 应用
+    std::function<QByteArray()> m_fnUndoBegin;                             // 20261025 ZJH P2-b5a：撤销步的改前（空 = 不登记）
+    std::function<void(const QString&, const QByteArray&)> m_fnUndoEnd;    // 20261025 ZJH P2-b5a：登记一步
     QTimer* m_pDeleteDisarm = nullptr;       // 删除待确认 3 s 自清
     ElidedChip* m_pTplNote = nullptr;        // 20261013 ZJH Q9c 评审 B-I1 模板芯片旁一句（上膛时点名要删的位置工位）
     QString m_strTplArmed;                   // 20261013 ZJH Q9c 评审 B-I1 上膛的切换（「芯片 id + 按下 / 弹起」；空 = 没上膛）

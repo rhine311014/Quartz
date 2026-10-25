@@ -182,6 +182,7 @@ public:
     // ---- 快照命令用 ----
     QByteArray currentSnapshot() const;                    // 20261025 ZJH 方案此刻（去掉工作区页签）的紧凑 JSON
     bool isUntouched() const { return currentSnapshot() == m_baAck; }   // 20261025 ZJH P2-b4c 评审 I3：只看不清栈（方案还是认得的那一份吗）
+    bool stepping() const { return m_bStepping; }   // 20261025 ZJH P2-b5a 评审 1：正在撤 / 重做（宿主这时别登记：会在 QUndoStack 撤销途中推命令）
     void applyStep(const QByteArray& baFrom, const QByteArray& baTo);   // 20261025 ZJH 套一步（快照命令的撤 / 重做里调；读不了记成没做成，重装没成记告警）
     // 20261025 ZJH P2-b4a：两份快照读不读得了（带文件的步先写文件、再套方案——写之前先核这一下；读不了记成没做成、交回假）
     bool preflightStep(const QByteArray& baFrom, const QByteArray& baTo);

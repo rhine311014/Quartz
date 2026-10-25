@@ -5140,6 +5140,10 @@
             <source>发起时还没有这个工位，没试跑</source>
             <translation>This station did not exist when the tune started, not run</translation>
         </message>
+        <message>
+            <source>一键调优「%1」</source>
+            <translation>Auto tune "%1"</translation>
+        </message>
     </context>
     <context>
         <name>AsmTypes</name>
@@ -17230,6 +17234,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
         </message>
         <message>
+            <source>装配工位「%1」换到品种「%2」</source>
+            <translation>Assembly station "%1" switched to product "%2"</translation>
+        </message>
+        <message>
             <source>拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读</source>
             <translation>Capture position table changed: position stations were added/removed per the new table, and the editor reloaded the new trunk</translation>
         </message>
@@ -21096,6 +21104,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>"%1": %2</translation>
         </message>
         <message>
+            <source>删除装配工位「%1」</source>
+            <translation>Delete assembly station "%1"</translation>
+        </message>
+        <message>
             <source>一键调优没开始：%1</source>
             <translation>Auto tune did not start: %1</translation>
         </message>
@@ -21392,6 +21404,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Not connected: change assembly station settings</translation>
         </message>
         <message>
+            <source>改装配工位「%1」的设置</source>
+            <translation>Change the settings of assembly station "%1"</translation>
+        </message>
+        <message>
             <source>动作进行中：改动留着，跑完自己生效</source>
             <translation>An action is running: the change is kept and applies by itself when it finishes</translation>
         </message>
@@ -21410,6 +21426,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>没接上：新建装配工位</source>
             <translation>Not connected: create assembly station</translation>
+        </message>
+        <message>
+            <source>新建装配工位「%1」</source>
+            <translation>New assembly station "%1"</translation>
         </message>
         <message>
             <source>没建成：%1</source>
@@ -31679,6 +31699,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Saved as a new recipe and switched to it: %1</translation>
         </message>
         <message>
+            <source>改「%1」的拍照位置表</source>
+            <translation>Change the shot position table of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的卡槽</source>
+            <translation>Change the slots of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的机台设置</source>
+            <translation>Change the machine settings of "%1"</translation>
+        </message>
+        <message>
+            <source>给「%1」导入机台图</source>
+            <translation>Import a machine drawing for "%1"</translation>
+        </message>
+        <message>
             <source>这里没有编辑区，改不了模板</source>
             <translation>There is no editor here; templates cannot be edited</translation>
         </message>
@@ -31697,6 +31733,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>撤销 / 重做只在调机态</source>
             <translation>Undo / redo only in setup mode</translation>
+        </message>
+        <message>
+            <source>%1：已生效</source>
+            <translation>%1: in effect</translation>
         </message>
         <message>
             <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
