@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>   // 20261025 ZJH P2-b2：提示后面的动作按钮
 #include <QTimer>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
@@ -57,6 +58,18 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     m_pHint = new ElidedChip(this);           // 20260925 ZJH P1 复查 R5：窄了省略、全文进 tooltip（理由见头文件）
     m_pHint->setTextFormat(Qt::PlainText);   // 20260907 ZJH 提示文本来自程序拼接的告警文案，可能带用户/方案数据里的 '<'/'>'，同 PropertyPanel 的 m_pHint 一样锁死不解析
     pLayout->addWidget(m_pHint, 0, Qt::AlignVCenter);
+    // 20261025 ZJH P2-b2：紧跟提示的扁平按钮（「撤销这一步」）。按一次就藏起来、动作只做一次
+    m_pHintAction = new QPushButton(this);
+    m_pHintAction->setObjectName(QStringLiteral("hintAction"));
+    m_pHintAction->setFlat(true);
+    m_pHintAction->setCursor(Qt::PointingHandCursor);
+    m_pHintAction->hide();
+    connect(m_pHintAction, &QPushButton::clicked, this, [this] {
+        const std::function<void()> fn = m_fnHintAction;   // 20261025 ZJH 先拷出来：动作里可能又换提示（会丢掉它）
+        dropHintAction();
+        if (fn) fn();
+    });
+    pLayout->addWidget(m_pHintAction, 0, Qt::AlignVCenter);
 
     // 20260925 ZJH A8：最右三格健康读数。宽度都有上限（已运行越久越粗、内存两位小数、时钟定长），
     // 不会像不省略的提示那样把窗口撑出屏幕；提示在它们左边，窄了是提示先省略
@@ -83,7 +96,10 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     // 不需要在析构函数里手动 delete
     m_pHintTimer = new QTimer(this);
     m_pHintTimer->setSingleShot(true);
-    connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->setChipText(QString()); });   // 20260925 ZJH 走 setChipText：连 tooltip 一起清
+    connect(m_pHintTimer, &QTimer::timeout, this, [this] {
+        m_pHint->setChipText(QString());   // 20260925 ZJH 走 setChipText：连 tooltip 一起清
+        dropHintAction();                  // 20261025 ZJH P2-b2：提示没了，按钮跟着藏
+    });
 }
 
 void StatusFooter::setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped) {
@@ -173,6 +189,7 @@ bool StatusFooter::eventFilter(QObject* pWatched, QEvent* pEvent) {
 QString StatusFooter::hintText() const { return m_pHint ? m_pHint->chipText() : QString(); }
 
 void StatusFooter::showHint(const QString& strText, int nMs) {
+    dropHintAction();                // 20261025 ZJH P2-b2：换了提示，上一句的按钮不再属于它
     m_pHint->setChipText(strText);   // 20260925 ZJH 不能用 setText：ElidedChip 要记住全文，省略过一次原文就找不回来
     // 20260925 ZJH P3 复查 R9：<= 0 = 常驻，停掉定时器（上一句的倒计时不能把这一句清掉）
     if (nMs <= 0) { m_pHintTimer->stop(); return; }
@@ -183,6 +200,19 @@ void StatusFooter::clearHintIf(const QString& strPrefix) {
     if (!m_pHint->chipText().startsWith(strPrefix)) return;   // 已经被别的提示替掉了：不动它
     m_pHintTimer->stop();
     m_pHint->setChipText(QString());
+    dropHintAction();   // 20261025 ZJH P2-b2
+}
+
+void StatusFooter::showHintAction(const QString& strText, int nMs, const QString& strAction, std::function<void()> fnAction) {
+    showHint(strText, nMs);                  // 20261025 ZJH 先摆提示（会丢掉上一句的按钮）
+    m_fnHintAction = std::move(fnAction);    // 20261025 ZJH 再挂这一句的
+    m_pHintAction->setText(strAction);
+    m_pHintAction->setVisible(static_cast<bool>(m_fnHintAction));
+}
+
+void StatusFooter::dropHintAction() {
+    m_fnHintAction = nullptr;
+    if (m_pHintAction) m_pHintAction->hide();
 }
 
 }

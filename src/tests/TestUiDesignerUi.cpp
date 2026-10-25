@@ -40,6 +40,8 @@
 //   undo      20261025 ZJH P2-b1 方案会话的撤销栈：两个工位上各加一个工具、换工位不清栈；Ctrl+Z / 顶栏「↶」撤到别的工位那一步时编辑器先切过去，
 //             方案逐字节回到那一步之前；Ctrl+Y / Ctrl+Shift+Z 重做；悬停写哪一步；事后登记的改参能撤；重铺不清栈；栈外写入清栈、底栏说；
 //             生产态按钮不露、快捷键不响应；生产时被改过，进调机态清栈
+//   undostations 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈：底栏「撤销这一步」、删排第一的工位撤回按原位放回、改名撤回 = 反改名、
+//             撤销被产线闸拒时栈不动、底栏按钮过时（之后又做了别的）不跳着撤
 //   undocmds  20261025 ZJH P2-b1 表驱动：编辑器各种命令（加工具、改参数值、加 / 删先后边、组群组 / 改名 / 拆开、开放 / 改名 / 取消开放、删工具）
 //             各做一次 → 编辑器切到别的工位 → 撤（会话先切回来）→ 方案逐字节等于做之前 → 重做 → 逐字节等于做之后
 #include <doctest/doctest.h>
@@ -5686,6 +5688,180 @@ int scenarioUndo(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261025 ZJH P2-b2a 场景 undostations（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b2 细则」）
+int scenarioUndoStations(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    FlowEditController* pEd = pRig->pEditor.get();
+    TopBar* pTop = pWin->findChild<TopBar*>();
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pTop && pFooter, "top bar and footer found");
+    if (!pTop || !pFooter) return g_nFails;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin, pEd](QString* pWhy) { return pWin->undoGate(pWhy) && pEd->undoAllowed(pWhy); });
+    // 20261025 ZJH 同组合根：结构变了重铺（重装这里不真跑）、只差参数刷新
+    pSession->setAfterRestoreFn([pWin, pEd](bool bStructural, QString*) {
+        if (bStructural) pWin->reloadStations(QStringLiteral("撤销 / 重做换回了方案结构"), pEd->currentStation());
+        else pWin->refreshParams();
+        return true;
+    });
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    SetupStationList* pList = pWin->setupStationList();
+    expect(pList != nullptr, "station list");
+    if (!pList) return g_nFails;
+    QListWidget* pRows = pList->listWidget();
+    auto clickRow = [pRows](const QString& strName) {   // 20261025 ZJH 模拟用户点一行
+        for (int i = 0; i < pRows->count(); ++i) {
+            QListWidgetItem* pItem = pRows->item(i);
+            if (pItem->data(Qt::UserRole).toString() != strName) continue;
+            pRows->setCurrentItem(pItem);
+            emit pRows->itemClicked(pItem);
+            return true;
+        }
+        return false;
+    };
+    // 20261025 ZJH 真组合根那一跳（StationEdit；重装不真跑，重铺走窗口自己的 reloadStations）
+    auto pbGateOk = std::make_shared<bool>(true);
+    auto fnHooks = [pWin, pbGateOk](const QString& strHint, const QString& strKeep) {
+        quartz::app::StationEditHooks h;
+        h.fnLineGate = [pbGateOk](QString* pWhy) {
+            if (!*pbGateOk && pWhy) *pWhy = QStringLiteral("产线由 PLC 控制");
+            return *pbGateOk;
+        };
+        h.fnReassemble = [](QString*) { return true; };
+        h.fnAfter = [pWin, strHint, strKeep] { pWin->reloadStations(strHint, strKeep); };
+        return h;
+    };
+    qv::Solution* pSol = &pRig->sol;
+    RunWindow::StationEditUiHooks stHooks;
+    stHooks.fnAdd = [pSol, fnHooks](const NewStationRow& row, QString* pErr) {
+        return quartz::app::addStationRow(pSol, row, nullptr, fnHooks(QStringLiteral("加了"), row.strName.trimmed()), pErr);
+    };
+    stHooks.fnRemove = [pSol, fnHooks](const QString& strStation, QString* pErr) {
+        return quartz::app::removeStationFromLine(pSol, strStation, nullptr, quartz::app::SiblingRecipes{}, fnHooks(QStringLiteral("删了"), QString()), pErr);
+    };
+    stHooks.fnRename = [pSol, fnHooks, strRoot](const QString& strStation, const QString& strNew, QString* pErr) {
+        quartz::app::StationRenameDisk disk;   // 20261025 ZJH 盘上只有临时根
+        disk.strRecipeDir = strRoot;
+        disk.strFlowDir = strRoot + QStringLiteral("/flows");
+        return quartz::app::renameStationOnLine(pSol, strStation, strNew, nullptr, disk, fnHooks(QStringLiteral("改了名"), strNew.trimmed()), pErr);
+    };
+    pWin->setStationEditHooks(stHooks);
+    pump(50);
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    auto names = [pSol] {
+        QStringList lst;
+        for (const qv::StationDef& st : pSol->stations) lst << st.strName;
+        return lst;
+    };
+    // 20261025 ZJH ① 加 S3 → 底栏「撤销这一步」→ 点它：S3 没了、方案逐字节回到加之前；顶栏「↷」重做回来
+    const QByteArray baAdd0 = snap();
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("S3"));
+        pDlg->createButton()->click();
+        return true;
+    }, "add: the dialog showed up");
+    pList->addButton()->click();
+    pump(400);
+    const QByteArray baAdd1 = snap();
+    expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 added");
+    expect(pFooter->hintText().contains(QStringLiteral("已加工位「S3」")) && pFooter->hintActionButton()->isVisible()
+               && pFooter->hintActionButton()->text() == QStringLiteral("撤销这一步"),
+           "the footer offers to undo this step", pFooter->hintText());
+    expect(pTop->undoButton()->toolTip().contains(QStringLiteral("加工位「S3」")), "hover names the step", pTop->undoButton()->toolTip());
+    pFooter->hintActionButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S3")) == nullptr && snap() == baAdd0, "footer undo: S3 gone, solution byte for byte as before");
+    expect(pRows->count() == 2 && !pFooter->hintActionButton()->isVisible(), "two rows again; the footer button is gone", QString::number(pRows->count()));
+    pTop->redoButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S3")) != nullptr && snap() == baAdd1, "redo: S3 back byte for byte");
+    // 20261025 ZJH ② 删排第一的 S1 → Ctrl+Z：按原位放回（S1、S2、S3）
+    expect(clickRow(QStringLiteral("S1")), "row S1 found");
+    pump(150);
+    const QByteArray baRm0 = snap();
+    answerModalLater(QStringLiteral("删除"));
+    pList->removeButton()->click();
+    pump(400);
+    const QByteArray baRm1 = snap();
+    expect(pSol->station(QStringLiteral("S1")) == nullptr, "S1 removed");
+    expect(pFooter->hintText().contains(QStringLiteral("已删除工位「S1」")) && pFooter->hintActionButton()->isVisible(), "the footer offers to undo the removal", pFooter->hintText());
+    pWin->activateWindow();   // 20261025 ZJH 刚关了确认框：窗口级快捷键要主窗口是活动窗口
+    pump(100);
+    QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : static_cast<QWidget*>(pWin), Qt::Key_Z, Qt::ControlModifier);
+    pump(400);
+    expect(names() == (QStringList{QStringLiteral("S1"), QStringLiteral("S2"), QStringLiteral("S3")}) && snap() == baRm0,
+           "Ctrl+Z: S1 back in its place, byte for byte", names().join(QLatin1Char(',')));
+    pWin->undoRedo(false);
+    pump(400);
+    expect(pSol->station(QStringLiteral("S1")) == nullptr && snap() == baRm1, "redo: S1 removed again");
+    // 20261025 ZJH ③ 改名 S2 → S2B → 撤 = 反改名
+    expect(clickRow(QStringLiteral("S2")), "row S2 found");
+    pump(150);
+    const QByteArray baRn0 = snap();
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<RenameStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("S2B"));
+        pDlg->renameButton()->click();
+        return true;
+    }, "rename: the dialog showed up");
+    pList->renameButton()->click();
+    pump(400);
+    const QByteArray baRn1 = snap();
+    expect(pSol->station(QStringLiteral("S2B")) != nullptr && pSol->station(QStringLiteral("S2")) == nullptr, "S2 renamed to S2B");
+    expect(pFooter->hintText().contains(QStringLiteral("S2B")) && pFooter->hintActionButton()->isVisible(), "the footer offers to undo the rename", pFooter->hintText());
+    pTop->undoButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S2")) != nullptr && pSol->station(QStringLiteral("S2B")) == nullptr && snap() == baRn0, "undo: renamed back to S2, byte for byte");
+    pTop->redoButton()->click();
+    pump(400);
+    expect(pSol->station(QStringLiteral("S2B")) != nullptr && snap() == baRn1, "redo: S2B again, byte for byte");
+    expect(!pFooter->hintActionButton()->isVisible(), "a plain hint (\"redone\") replaced the footer button", pFooter->hintText());
+    // 20261025 ZJH ④ 撤改名被产线闸拒：栈不动、名字不变、说原因
+    const int nIdx = pSession->stack()->index();
+    *pbGateOk = false;
+    pTop->undoButton()->click();
+    pump(400);
+    expect(pSession->stack()->index() == nIdx && pSol->station(QStringLiteral("S2B")) != nullptr, "a refused undo leaves the stack and the name as they were", QString::number(pSession->stack()->index()));
+    expect(pFooter->hintText().contains(QStringLiteral("PLC")), "and says why", pFooter->hintText());
+    // 20261025 ZJH 评审 1：撤不回去的那一步压着下面所有步——底栏给「放弃撤销记录」的出口
+    expect(pFooter->hintActionButton()->isVisible() && pFooter->hintActionButton()->text() == QStringLiteral("放弃撤销记录"),
+           "a failed step offers to drop the undo history", pFooter->hintActionButton()->text());
+    *pbGateOk = true;
+    pFooter->hintActionButton()->click();
+    pump(100);
+    expect(pSession->stack()->count() == 0 && pSol->station(QStringLiteral("S2B")) != nullptr, "dropping the history clears the stack, nothing reverted");
+    // 20261025 ZJH ⑤ 底栏按钮过时：加 S4 之后又改了个参数（栈顶不是它了）→ 点它不跳着撤
+    onModalLater([](QWidget* pModal) {
+        auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
+        if (!pDlg) return false;
+        pDlg->nameEdit()->setText(QStringLiteral("S4"));
+        pDlg->createButton()->click();
+        return true;
+    }, "add S4: the dialog showed up");
+    pList->addButton()->click();
+    pump(400);
+    expect(pFooter->hintActionButton()->isVisible(), "footer button after adding S4");
+    for (qv::StationDef& st : pSol->stations) {
+        if (st.strName == QStringLiteral("S4") && !st.flow.nodes.isEmpty()) st.flow.nodes[0].params.set(QStringLiteral("undoProbe"), 1);
+    }
+    pSession->recordApplied(QStringLiteral("改探针"));   // 20261025 ZJH 之后又做了别的（底栏那句不变）
+    const int nIdxStale = pSession->stack()->index();
+    pFooter->hintActionButton()->click();
+    pump(300);
+    expect(pSession->stack()->index() == nIdxStale && pSol->station(QStringLiteral("S4")) != nullptr, "a stale footer button undoes nothing");
+    expect(pFooter->hintText().contains(QStringLiteral("一步步撤")), "and says to use the top bar", pFooter->hintText());
+    return g_nFails;
+}
+
 // 20261025 ZJH P2-b1 场景 undocmds（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md 切片表 b1 的验收）
 int scenarioUndoCmds(const QString& strRoot) {
     auto* pRig = new DesignUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
@@ -5983,6 +6159,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("a4")) nRc = scenarioRecipeMenus(strRoot);        // 20261024 ZJH P2-a4 顶栏方案 / 配方下拉
     else if (strScenario == QStringLiteral("undo")) nRc = scenarioUndo(strRoot);             // 20261025 ZJH P2-b1 方案会话的撤销栈
     else if (strScenario == QStringLiteral("undocmds")) nRc = scenarioUndoCmds(strRoot);     // 20261025 ZJH P2-b1 编辑器各种命令跨工位撤 / 重做
+    else if (strScenario == QStringLiteral("undostations")) nRc = scenarioUndoStations(strRoot);   // 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -6108,6 +6285,13 @@ TEST_CASE("P2-a5 strename ui: the rename button only with a hook; renaming follo
 TEST_CASE("P2-b1 undo ui: steps on two stations stay on one stack; Ctrl+Z / the top-bar button switch the editor back to the step's station and restore the solution byte for byte; Ctrl+Y / Ctrl+Shift+Z redo; recorded edits undo; outside writes clear it; run mode neither shows nor answers") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("undo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-b2a undostations ui: adding, removing and renaming stations go onto the stack — the footer offers undo, a removed first station goes back in place, undoing a rename renames back, a refused undo leaves the stack, a stale footer button undoes nothing") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("undostations"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

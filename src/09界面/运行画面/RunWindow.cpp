@@ -13,6 +13,7 @@
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
 #include "DisabledNodes.h"   // 20260925 ZJH A5b：回生产态时只提醒本次新停用的节点
+#include <QDir>        // 20261025 ZJH P2-b2：比配方路径（cleanPath）
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -1071,16 +1072,24 @@ void RunWindow::onAddStationClicked() {
         }
     }
     // 20261024 ZJH 落进方案交给组合根；评审 A-3：框开着时事件循环照转（闲置登出、被切回生产态），交之前再核权限与态（不弹登录：那是第 3 级）
-    const AddStationDialog::CreateFn fnCreate = [this](const NewStationRow& row, QString* pErr) {
+    QString strAdded;         // 20261025 ZJH P2-b2：加成的工位名（底栏说）
+    bool bRecorded = false;   // 20261025 ZJH 评审 7：登记上了没有（没登记上底栏不挂「撤销这一步」）
+    const AddStationDialog::CreateFn fnCreate = [this, &strAdded, &bRecorded](const NewStationRow& row, QString* pErr) {
         if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditFlow)) {
             if (pErr) *pErr = tr("已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再加");
             return false;
         }
-        return m_stationHooks.fnAdd(row, pErr);
+        // 20261025 ZJH P2-b2：动手前的方案（改前；紧挨着动手取——框开着时别处写进来的不算这一步）
+        const QByteArray baBefore = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();
+        if (!m_stationHooks.fnAdd(row, pErr)) return false;
+        strAdded = row.strName.trimmed();
+        if (m_pUndoSession) bRecorded = m_pUndoSession->recordStep(tr("加工位「%1」").arg(strAdded), baBefore);   // 20261025 ZJH 结构快照步（撤销 = 拿掉它、重装、重铺）
+        return true;
     };
     AddStationDialog dlg(m_solution.cameras, lstNames, lstCams, fnCreate, this);
     if (dlg.exec() != QDialog::Accepted) return;   // 20261024 ZJH 取消：什么都没改
-    if (!dlg.warning().isEmpty()) m_pFooter->showHint(dlg.warning(), 10000);   // 20261024 ZJH 加成了但重装没成：底栏说（工位已在方案里）
+    // 20261024 ZJH 加成了但重装没成：底栏说（工位已在方案里）；20261025 ZJH P2-b2：带「撤销这一步」
+    hintUndoable(dlg.warning().isEmpty() ? tr("已加工位「%1」").arg(strAdded) : dlg.warning(), 10000, bRecorded);
 }
 
 void RunWindow::onRemoveStationClicked(const QString& strStation) {
@@ -1098,12 +1107,12 @@ void RunWindow::onRemoveStationClicked(const QString& strStation) {
             return;
         }
     }
-    // 20261024 ZJH 确认（第 2 级）：撤销栈（P2-b）做好之前删了找不回来；缺省按钮给「取消」、Esc 也是取消
+    // 20261024 ZJH 确认（第 2 级）：缺省按钮给「取消」、Esc 也是取消（20261025 ZJH P2-b2：删了可以在顶栏撤回，确认框照旧留着——删的代价是停线重装）
     QMessageBox box(this);
     box.setWindowTitle(tr("删除工位"));
     box.setIcon(QMessageBox::Warning);
     box.setText(bAsm ? tr("删除对位工位「%1」和它的拍照位置工位？").arg(strName) : tr("删除工位「%1」？").arg(strName));
-    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。"));
+    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。"));
     QPushButton* pGo = box.addButton(tr("删除"), QMessageBox::DestructiveRole);
     QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(pCancel);
@@ -1116,12 +1125,67 @@ void RunWindow::onRemoveStationClicked(const QString& strStation) {
         return;
     }
     if (m_pFlowEditor && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) return;   // 20261024 ZJH 草稿先了断（同加工位）
+    // 20261025 ZJH P2-b2：动手前的方案与同流程其它配方文件（组合根会清掉里面这个工位的参数键：撤销要逐字节写回）
+    const QByteArray baBefore = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();
+    QVector<FileSnap> vecFiles = m_pUndoSession ? UndoSession::captureFiles(siblingRecipePaths()) : QVector<FileSnap>();
     QString strErr;   // 20261024 ZJH 拒绝原因 / 告警
     if (!m_stationHooks.fnRemove(strName, &strErr)) {   // 20261024 ZJH 拒了（受 PLC 控制、被触发工位指着……）：说清（确认框已关，这是第 2 级）
         QMessageBox::warning(this, tr("删除工位"), strErr);
         return;
     }
-    if (!strErr.isEmpty()) m_pFooter->showHint(strErr, 10000);   // 20261024 ZJH 删成了但有告警（重装没成、有几份配方没清成）
+    bool bRecorded = false;   // 20261025 ZJH 评审 7：登记上了没有
+    QStringList lstUnreadable;   // 20261025 ZJH 评审 4：读不开的配方文件（撤销时不会写回）
+    if (m_pUndoSession) {   // 20261025 ZJH 结构快照步 + 文件快照（撤销 = 按原位放回、配方文件写回、重装、重铺）
+        UndoSession::finishFiles(&vecFiles, &lstUnreadable);
+        bRecorded = m_pUndoSession->recordStep(tr("删除工位「%1」").arg(strName), baBefore, vecFiles);
+    }
+    // 20261024 ZJH 删成了但有告警（重装没成、有几份配方没清成）；20261025 ZJH P2-b2：带「撤销这一步」
+    QString strHint = strErr.isEmpty() ? tr("已删除工位「%1」").arg(strName) : strErr;
+    if (!lstUnreadable.isEmpty()) {   // 20261025 ZJH 评审 4：说清哪几份撤销时回不来
+        QStringList lstNames;
+        for (const QString& strPath : lstUnreadable) lstNames << QFileInfo(strPath).fileName();
+        strHint += tr("（这几份配方读不开，撤销时不会写回：%1）").arg(lstNames.join(tr("、")));
+    }
+    hintUndoable(strHint, 10000, bRecorded);
+}
+
+void RunWindow::hintUndoable(const QString& strText, int nMs, bool bRecorded) {
+    if (!m_pUndoSession || !bRecorded || !m_pUndoSession->canUndo()) {   // 20261025 ZJH 没有会话 / 没记上（评审 7：不看栈顶是谁，免得挂到更早那一步上）：只说提示
+        m_pFooter->showHint(strText, nMs);
+        return;
+    }
+    const int nIndex = m_pUndoSession->stack()->index();      // 20261025 ZJH 刚记的那一步在栈里的位置与名字（按下去时核对还是不是它）
+    const QString strStep = m_pUndoSession->undoText();
+    m_pFooter->showHintAction(strText, nMs, tr("撤销这一步"), [this, nIndex, strStep] {
+        if (!m_pUndoSession || m_pUndoSession->stack()->index() != nIndex || m_pUndoSession->undoText() != strStep) {
+            m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤
+            return;
+        }
+        undoRedo(true);
+    });
+}
+
+QStringList RunWindow::siblingRecipePaths() const {
+    QStringList lst;   // 20261025 ZJH 同一流程的其它配方
+    if (!m_pRecipes) return lst;
+    const QString strFlow = vision::flowNameOf(m_solution);   // 20261025 ZJH 当前流程（老的单文件方案为空：没有兄弟配方）
+    if (strFlow.isEmpty()) return lst;
+    const QString strCur = QDir::cleanPath(m_pRecipes->currentPath());
+    for (const vision::RecipeInfo& info : m_pRecipes->recipes()) {   // 20261025 ZJH 方案库（上一次扫描；同组合根删工位那一跳的口径）
+        if (info.strFlow != strFlow) continue;
+        if (QDir::cleanPath(info.strPath).compare(strCur, Qt::CaseInsensitive) == 0) continue;   // 20261025 ZJH 当前那份：存盘时按新工位表写，不在这里记
+        lst << info.strPath;
+    }
+    return lst;
+}
+
+bool RunWindow::renameForUndo(const QString& strFrom, const QString& strTo, QString* pWhy) {
+    if (!m_stationHooks.fnRename) {   // 20261025 ZJH 改名的钩子没了（不该发生）
+        if (pWhy) *pWhy = tr("改不了工位名：没接组合根");
+        return false;
+    }
+    closeUiDesigner();   // 20261025 ZJH 同改名：界面设计页开着先存完关掉（改名改写盘上的布局文件）
+    return m_stationHooks.fnRename(strFrom, strTo, pWhy);   // 20261025 ZJH 产线闸、盘上搬、重装、重铺都在组合根那一跳里
 }
 
 void RunWindow::onRenameStationClicked(const QString& strStation) {
@@ -1139,7 +1203,9 @@ void RunWindow::onRenameStationClicked(const QString& strStation) {
     }
     if (m_pFlowEditor && !m_pFlowEditor->settleDraftBeforeRecipeSwitch()) return;   // 20261024 ZJH 编辑器的草稿先有个了断（改名要整份重装、重铺）
     // 20261024 ZJH 落盘交给组合根；框开着时事件循环照转（闲置登出、被切回生产态），交之前再核权限与态（不弹登录：那是第 3 级）
-    const RenameStationDialog::RenameFn fnRename = [this, strName](const QString& strNew, QString* pErr) {
+    QString strRenamed;       // 20261025 ZJH P2-b2：改成的新名（底栏说）
+    bool bRecorded = false;   // 20261025 ZJH 评审 7：登记上了没有
+    const RenameStationDialog::RenameFn fnRename = [this, strName, &strRenamed, &bRecorded](const QString& strNew, QString* pErr) {
         if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditFlow)) {
             if (pErr) *pErr = tr("已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再改");
             return false;
@@ -1147,11 +1213,21 @@ void RunWindow::onRenameStationClicked(const QString& strStation) {
         // 20261024 ZJH 界面设计页开着：先存完关掉——改名会改写盘上的布局文件，开着的话之后关页会拿内存里那份（还是旧名）盖回去。
         // 评审 13：放到真改名这一刻（取消不留副作用）
         closeUiDesigner();
-        return m_stationHooks.fnRename(strName, strNew, pErr);
+        if (!m_stationHooks.fnRename(strName, strNew, pErr)) return false;
+        strRenamed = strNew.trimmed();
+        // 20261025 ZJH P2-b2：反向命令——撤销 = 新名改回旧名（盘上整套搬回），重做 = 再改一次
+        if (m_pUndoSession) {
+            const QString strTo = strRenamed;
+            bRecorded = m_pUndoSession->recordAction(tr("工位改名「%1」→「%2」").arg(strName, strTo),
+                                                     [this, strName, strTo](QString* pWhy) { return renameForUndo(strTo, strName, pWhy); },
+                                                     [this, strName, strTo](QString* pWhy) { return renameForUndo(strName, strTo, pWhy); });
+        }
+        return true;
     };
     RenameStationDialog dlg(strName, fnRename, this);
     if (dlg.exec() != QDialog::Accepted) return;   // 20261024 ZJH 取消：什么都没改
-    if (!dlg.warning().isEmpty()) m_pFooter->showHint(dlg.warning(), 10000);   // 20261024 ZJH 改成了但有告警（重装没成、存图覆盖没搬成）
+    // 20261024 ZJH 改成了但有告警（重装没成、存图覆盖没搬成）；20261025 ZJH P2-b2：带「撤销这一步」
+    hintUndoable(dlg.warning().isEmpty() ? tr("已把工位「%1」改名为「%2」").arg(strName, strRenamed) : dlg.warning(), 10000, bRecorded);
 }
 
 void RunWindow::showRecipeManager() {
@@ -1659,6 +1735,12 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
     if (pSession) {
         connect(pSession, &UndoSession::changed, this, &RunWindow::refreshUndoButtons);   // 20261025 ZJH 栈变了：按钮跟上
         connect(pSession, &UndoSession::cleared, this, [this](const QString& strReason) { m_pFooter->showHint(strReason, 8000); });   // 20261025 ZJH 清过栈：底栏说原因
+        // 20261025 ZJH P2-b2 评审 10：撤 / 重做写回过配方文件（删工位撤回）——方案库重扫，下拉跟上（删掉的不留幽灵项）
+        pSession->setFilesWrittenFn([this] {
+            if (!m_pRecipes) return;
+            m_pRecipes->rescan(m_strRecipeDir);
+            refreshRecipeCombo();
+        });
     }
     refreshUndoButtons();
 }
@@ -1691,6 +1773,13 @@ void RunWindow::undoRedo(bool bUndo) {
         const bool bDone = bUndo ? m_pUndoSession->undo(&strWhy) : m_pUndoSession->redo(&strWhy);
         bOk = bDone && strWhy.isEmpty();
         strMsg = bOk ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
+    }
+    // 20261025 ZJH P2-b2 评审 1：执行时没做成（反向命令被拒）——它撤不回去，压在下面的也就都撤不了：给一个「放弃撤销记录」的出口
+    if (!bOk && m_pUndoSession->lastStepFailed()) {
+        m_pFooter->showHintAction(strMsg, 15000, tr("放弃撤销记录"), [this] {
+            if (m_pUndoSession) m_pUndoSession->clear(tr("已放弃之前的撤销记录"));
+        });
+        return;
     }
     if (!strMsg.isEmpty()) m_pFooter->showHint(strMsg, bOk ? 3000 : 8000);   // 20261025 ZJH 底栏说（顶栏哪个子页都看得见）
 }

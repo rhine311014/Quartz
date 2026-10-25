@@ -16,6 +16,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QFile>             // 20261025 ZJH P2-b2：文件快照
+#include <QTemporaryDir>      // 20261025 ZJH P2-b2：文件快照的临时目录
 #include <QUndoCommand>
 
 using namespace quartz;
@@ -536,4 +538,298 @@ TEST_CASE("P2-b UndoSession: node extra keys changed by the step (the recipe-uns
     REQUIRE(session.redo(&strWhy));
     CHECK_FALSE(node0(sol, 0).extra.contains(QStringLiteral("recipeUnset")));
     CHECK(node0(sol, 0).extra.value(QStringLiteral("note")).toString() == QStringLiteral("草稿"));
+}
+
+// ============================================================================
+// 20261025 ZJH P2-b2：结构快照步按工位粒度、文件快照、反向命令、对齐
+// ============================================================================
+
+namespace {
+QStringList stationNames(const Solution& s) {   // 20261025 ZJH 工位名（看顺序）
+    QStringList lst;
+    for (const StationDef& d : s.stations) lst << d.strName;
+    return lst;
+}
+void writeBytes(const QString& strPath, const QByteArray& ba) {   // 20261025 ZJH 写文件
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(ba);
+}
+QByteArray readBytes(const QString& strPath) {   // 20261025 ZJH 读文件（没有 = 空）
+    QFile f(strPath);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+}   // namespace
+
+TEST_CASE("P2-b2 UndoSession: a structural step only touches its own stations and top-level parts — an unrecorded change on another station and in another part survives; a removed station goes back to its place") {
+    Solution sol = twoStations();
+    sol.stations << Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1")});
+    UndoSession session(sol);
+    bool bStructural = false;
+    session.setAfterRestoreFn([&bStructural](bool b, QString*) { bStructural = b; return true; });
+    session.setCurrentStationFn([] { return QStringLiteral("工位2"); });   // 20261025 ZJH 编辑器在工位2（结构步也不该认它）
+    // 20261025 ZJH 这一步：删掉排第一的工位1
+    const QByteArray baBefore = session.stepSnapshot();
+    sol.stations.removeAt(0);
+    REQUIRE(session.recordStep(QStringLiteral("删除工位「工位1」"), baBefore));
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());   // 20261025 ZJH 结构动作不认工位
+    // 20261025 ZJH 之后没进栈的改动（被认得的方案吞进去了）：工位3 的参数、相机段里多一台
+    sol.stations[1].flow.nodes[0].params.set(QStringLiteral("q"), 5);
+    sol.cameras.insert(QStringLiteral("C9"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+    session.acknowledge();
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(bStructural);
+    CHECK(stationNames(sol) == (QStringList{QStringLiteral("工位1"), QStringLiteral("工位2"), QStringLiteral("工位3")}));   // 20261025 ZJH 放回原位
+    CHECK(sol.stations[2].flow.nodes[0].params.value(QStringLiteral("q")).toInt() == 5);   // 20261025 ZJH 别的工位不动
+    CHECK(sol.cameras.contains(QStringLiteral("C9")));                                     // 20261025 ZJH 这一步没碰的顶层段不动
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 1);                  // 20261025 ZJH 放回来的就是删之前那份
+    REQUIRE(session.redo(&strWhy));
+    CHECK(stationNames(sol) == (QStringList{QStringLiteral("工位2"), QStringLiteral("工位3")}));
+    CHECK(sol.stations[1].flow.nodes[0].params.value(QStringLiteral("q")).toInt() == 5);
+    // 20261025 ZJH 这一步改的顶层段跟着走（加了相机 C7），别的相机不动
+    const QByteArray baBefore2 = session.stepSnapshot();
+    sol.cameras.insert(QStringLiteral("C7"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+    sol.stations << Solution::makeInspectionStation(QStringLiteral("工位4"), {QStringLiteral("C7")});
+    REQUIRE(session.recordStep(QStringLiteral("加工位「工位4」"), baBefore2));
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(sol.cameras.contains(QStringLiteral("C7")));
+    CHECK(sol.cameras.contains(QStringLiteral("C9")));
+    CHECK(stationNames(sol) == (QStringList{QStringLiteral("工位2"), QStringLiteral("工位3")}));
+    REQUIRE(session.redo(&strWhy));
+    CHECK(stationNames(sol) == (QStringList{QStringLiteral("工位2"), QStringLiteral("工位3"), QStringLiteral("工位4")}));   // 20261025 ZJH 加的按 to 里的位置插回
+    CHECK(sol.cameras.contains(QStringLiteral("C7")));
+    // 20261025 ZJH 什么都没变：不压
+    CHECK_FALSE(session.recordStep(QStringLiteral("空"), session.stepSnapshot()));
+}
+
+TEST_CASE("P2-b2 UndoSession: a step's files go back byte for byte on undo (a file that was not there is removed again) and forward on redo; unchanged files are not kept") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strA = dir.filePath(QStringLiteral("a.recipe.json"));   // 20261025 ZJH 改了
+    const QString strB = dir.filePath(QStringLiteral("b.recipe.json"));   // 20261025 ZJH 没变
+    const QString strC = dir.filePath(QStringLiteral("c.recipe.json"));   // 20261025 ZJH 原来没有、新建的
+    const QString strD = dir.filePath(QStringLiteral("d.recipe.json"));   // 20261025 ZJH 删掉的
+    writeBytes(strA, "A1");
+    writeBytes(strB, "B");
+    writeBytes(strD, "D");
+    QVector<FileSnap> vec = UndoSession::captureFiles({strA, strB, strC, strD});
+    writeBytes(strA, "A2");
+    writeBytes(strC, "C");
+    REQUIRE(QFile::remove(strD));
+    UndoSession::finishFiles(&vec);
+    CHECK(vec.size() == 3);   // 20261025 ZJH b 没变：不记
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    REQUIRE(session.recordStep(QStringLiteral("清配方键"), session.stepSnapshot(), vec));   // 20261025 ZJH 方案没变、文件变了：照样压
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(strWhy.isEmpty());
+    CHECK(readBytes(strA) == "A1");
+    CHECK(readBytes(strB) == "B");
+    CHECK_FALSE(QFile::exists(strC));
+    CHECK(readBytes(strD) == "D");
+    REQUIRE(session.redo(&strWhy));
+    CHECK(readBytes(strA) == "A2");
+    CHECK(readBytes(strC) == "C");
+    CHECK_FALSE(QFile::exists(strD));
+}
+
+TEST_CASE("P2-b2 UndoSession: an action step runs the host's undo / redo, is not bound to a station, passes warnings on, and a refused undo / redo leaves the stack where it was") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QStringList lstEnsured;   // 20261025 ZJH 会话要求切去的工位（不认工位的步不该要求）
+    session.setCurrentStationFn([] { return QStringLiteral("工位1"); });
+    session.setEnsureStationFn([&lstEnsured](const QString& st, QString*) { lstEnsured << st; return true; });
+    int nUndo = 0, nRedo = 0;
+    bool bRefuse = false;
+    QString strWarn;
+    REQUIRE(session.recordAction(QStringLiteral("工位改名「甲」→「乙」"),
+                                 [&](QString* pWhy) {
+                                     ++nUndo;
+                                     if (bRefuse) { *pWhy = QStringLiteral("不让撤"); return false; }
+                                     *pWhy = strWarn;
+                                     return true;
+                                 },
+                                 [&](QString* pWhy) {
+                                     ++nRedo;
+                                     if (bRefuse) { *pWhy = QStringLiteral("不让重做"); return false; }
+                                     return true;
+                                 }));
+    CHECK(nRedo == 0);   // 20261025 ZJH 推进栈那一下不重做（动作已经做了）
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());
+    QString strWhy;
+    bRefuse = true;
+    CHECK_FALSE(session.undo(&strWhy));
+    CHECK(strWhy == QStringLiteral("不让撤"));
+    CHECK(session.stack()->index() == 1);   // 20261025 ZJH 拨回原位
+    CHECK(nUndo == 1);
+    CHECK(nRedo == 0);                      // 20261025 ZJH 拨回时不调重做
+    CHECK(session.canUndo());
+    bRefuse = false;
+    strWarn = QStringLiteral("有告警");
+    REQUIRE(session.undo(&strWhy));
+    CHECK(strWhy == QStringLiteral("有告警"));
+    CHECK(session.stack()->index() == 0);
+    CHECK(nUndo == 2);
+    bRefuse = true;
+    CHECK_FALSE(session.redo(&strWhy));
+    CHECK(strWhy == QStringLiteral("不让重做"));
+    CHECK(session.stack()->index() == 0);
+    CHECK(nUndo == 2);                      // 20261025 ZJH 拨回时不调撤销
+    bRefuse = false;
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.stack()->index() == 1);
+    CHECK(nRedo == 2);
+    CHECK(lstEnsured.isEmpty());
+}
+
+TEST_CASE("P2-b2 UndoSession alignTo: brings the solution to a snapshot (parameters and structure), tells the host, does nothing when already equal") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    int nAfter = 0;
+    bool bStructural = false;
+    session.setAfterRestoreFn([&](bool b, QString*) { ++nAfter; bStructural = b; return true; });
+    const QByteArray baTarget = session.currentSnapshot();
+    QString strWhy;
+    REQUIRE(session.alignTo(baTarget, &strWhy));
+    CHECK(nAfter == 0);   // 20261025 ZJH 已经一样：不动
+    node0(sol, 0).params.set(QStringLiteral("k"), 9);   // 20261025 ZJH 盘上读回的那份不一样（参数）
+    REQUIRE(session.alignTo(baTarget, &strWhy));
+    CHECK(session.currentSnapshot() == baTarget);
+    CHECK(nAfter == 1);
+    CHECK_FALSE(bStructural);
+    sol.stations << Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1")});   // 20261025 ZJH 结构也不一样
+    node0(sol, 1).params.set(QStringLiteral("k"), 4);
+    REQUIRE(session.alignTo(baTarget, &strWhy));
+    CHECK(session.currentSnapshot() == baTarget);
+    CHECK(nAfter == 2);
+    CHECK(bStructural);
+}
+
+TEST_CASE("P2-b2 UndoSession: a structural step replaces a station it changed, removes a top-level part it added, puts several removed stations back in order, and brings a removed station's workspace tabs back") {
+    Solution sol = twoStations();
+    sol.stations << Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1")});
+    node0(sol, 1).extra.insert(QLatin1String(kWsTabsKey), QJsonArray{QStringLiteral("页签X")});   // 20261025 ZJH 工位2 的页签
+    UndoSession session(sol);
+    QString strWhy;
+    // 20261025 ZJH ① 一步删掉工位1、工位2 两个（装配工位连位置工位一起删就是这样）→ 撤回按原序、页签也回来
+    const QByteArray baBefore = session.stepSnapshot();
+    sol.stations.removeAt(0);
+    sol.stations.removeAt(0);
+    REQUIRE(session.recordStep(QStringLiteral("删两个"), baBefore));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(stationNames(sol) == (QStringList{QStringLiteral("工位1"), QStringLiteral("工位2"), QStringLiteral("工位3")}));
+    CHECK(node0(sol, 1).extra.value(QLatin1String(kWsTabsKey)).toArray() == QJsonArray{QStringLiteral("页签X")});
+    CHECK_FALSE(session.recordStep(QStringLiteral("空"), session.stepSnapshot()));   // 20261025 ZJH 带页签时方案没变：照样不压（改前改后同一种取法）
+    // 20261025 ZJH ② 一步里改了工位2 的相机、还加了 link 段 → 撤回：工位2 整站换回、link 段去掉；之后（没进栈）改的工位1 参数不动
+    const QByteArray baBefore2 = session.stepSnapshot();
+    sol.stations[1].lstCameras = QStringList{QStringLiteral("C9")};
+    sol.link = QJsonObject{{QStringLiteral("role"), QStringLiteral("master")}};
+    REQUIRE(session.recordStep(QStringLiteral("改相机 + 主从"), baBefore2));
+    node0(sol, 0).params.set(QStringLiteral("k"), 7);
+    node0(sol, 1).extra.insert(QLatin1String(kWsTabsKey), QJsonArray{QStringLiteral("页签Y")});   // 20261025 ZJH 之后在这一步改过的工位2 上换了页签
+    session.acknowledge();
+    REQUIRE(session.undo(&strWhy));
+    CHECK(sol.stations[1].lstCameras == QStringList{QStringLiteral("C2")});
+    CHECK(node0(sol, 1).extra.value(QLatin1String(kWsTabsKey)).toArray() == QJsonArray{QStringLiteral("页签Y")});   // 20261025 ZJH 整站换回去，此刻的页签保留
+    CHECK(sol.link.isEmpty());
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 7);
+    // 20261025 ZJH ③ 结构步之后推的编辑器命令照常认工位（不认工位的标记只管那一条）
+    session.setCurrentStationFn([] { return QStringLiteral("工位1"); });
+    REQUIRE(session.redo(&strWhy));
+    int n = 0;
+    auto* pCmd = new CountCmd(&n);
+    session.stack()->push(pCmd);
+    CHECK(session.stationOf(pCmd) == QStringLiteral("工位1"));
+}
+
+TEST_CASE("P2-b2 UndoSession: a snapshot step that cannot be applied fails without touching its files; a file changed since is skipped with a warning; files written call the host once") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strA = dir.filePath(QStringLiteral("a.recipe.json"));
+    const QString strB = dir.filePath(QStringLiteral("b.recipe.json"));
+    writeBytes(strA, "A1");
+    writeBytes(strB, "B1");
+    QVector<FileSnap> vec = UndoSession::captureFiles({strA, strB});
+    writeBytes(strA, "A2");
+    writeBytes(strB, "B2");
+    UndoSession::finishFiles(&vec);
+    REQUIRE(vec.size() == 2);
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    int nWritten = 0;   // 20261025 ZJH 写回过几次（宿主重扫方案库）
+    session.setFilesWrittenFn([&nWritten] { ++nWritten; });
+    QString strWhy;
+    // 20261025 ZJH ① 快照读不了（比本程序新的格式）：没做成、栈原位、文件一个字节不动
+    REQUIRE(session.recordStep(QStringLiteral("坏快照"), QByteArray("{\"version\":999}"), vec));
+    CHECK_FALSE(session.undo(&strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(session.lastStepFailed());
+    CHECK(session.stack()->index() == 1);
+    CHECK(readBytes(strA) == "A2");
+    CHECK(readBytes(strB) == "B2");
+    CHECK(nWritten == 0);
+    // 20261025 ZJH ② 正常的一步：b 在这之后被别处改过 → 撤销跳过它、说一句，a 照写
+    session.clear(QString());
+    REQUIRE(session.recordStep(QStringLiteral("清配方键"), session.stepSnapshot(), vec));
+    writeBytes(strB, "B3");   // 20261025 ZJH 配方管理里改过（重新分号这类）
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(session.lastStepFailed());
+    CHECK(strWhy.contains(QStringLiteral("b.recipe.json")));
+    CHECK(readBytes(strA) == "A1");
+    CHECK(readBytes(strB) == "B3");
+    CHECK(nWritten == 1);
+    // 20261025 ZJH ③ 闸拦下的不算「执行时没做成」
+    session.setGateFn([](QString* pWhy) { if (pWhy) *pWhy = QStringLiteral("生产态"); return false; });
+    CHECK_FALSE(session.redo(&strWhy));
+    CHECK_FALSE(session.lastStepFailed());
+}
+
+TEST_CASE("P2-b2 UndoSession: a file that is there but cannot be read is not recorded (never deleted by an undo) and is reported") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strDirLike = dir.filePath(QStringLiteral("是个目录.recipe.json"));   // 20261025 ZJH 在、但读不开（目录）
+    REQUIRE(QDir().mkpath(strDirLike));
+    const QString strOk = dir.filePath(QStringLiteral("ok.recipe.json"));
+    writeBytes(strOk, "1");
+    QVector<FileSnap> vec = UndoSession::captureFiles({strDirLike, strOk});
+    writeBytes(strOk, "2");
+    QStringList lstUnreadable;
+    UndoSession::finishFiles(&vec, &lstUnreadable);
+    CHECK(lstUnreadable == QStringList{strDirLike});
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].strPath == strOk);
+    // 20261025 ZJH 改前读不开、改后读得开（之前被占用）：也不记；改前读得开、改后读不开：也不记
+    const QString strFlip = dir.filePath(QStringLiteral("翻转.recipe.json"));
+    REQUIRE(QDir().mkpath(strFlip));
+    const QString strFlip2 = dir.filePath(QStringLiteral("翻转2.recipe.json"));
+    writeBytes(strFlip2, "x");
+    QVector<FileSnap> vec2 = UndoSession::captureFiles({strFlip, strFlip2});
+    REQUIRE(QDir(strFlip).removeRecursively());
+    writeBytes(strFlip, "now a file");
+    REQUIRE(QFile::remove(strFlip2));
+    REQUIRE(QDir().mkpath(strFlip2));
+    QStringList lstUnreadable2;
+    UndoSession::finishFiles(&vec2, &lstUnreadable2);
+    CHECK(vec2.isEmpty());
+    CHECK(lstUnreadable2.size() == 2);
+}
+
+TEST_CASE("P2-b2 UndoSession: undo / redo pressed again while a step is still running (a nested event loop in an action) is refused, the running one finishes") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QString strInner;   // 20261025 ZJH 里面那一次的结果
+    bool bInner = true;
+    REQUIRE(session.recordAction(QStringLiteral("里面再按一次"),
+                                 [&](QString*) {
+                                     bInner = session.undo(&strInner);   // 20261025 ZJH 模拟反向命令里的嵌套事件循环又收到一次 Ctrl+Z
+                                     return true;
+                                 },
+                                 [](QString*) { return true; }));
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(bInner);
+    CHECK(strInner.contains(QStringLiteral("还在")));
+    CHECK(session.stack()->index() == 0);
 }

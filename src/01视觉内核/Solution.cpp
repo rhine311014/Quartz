@@ -1026,9 +1026,64 @@ bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to,
         }
     }
     if (bStructural) {
-        // 20261025 ZJH 工作区页签不进栈：换成此刻的（还原旧快照不能把之后加的页签一起撤掉）
-        for (StationDef& st : solTo.stations) {
+        // 20261025 ZJH P2-b2：按工位粒度套差量——顶层段只换这一步改过的，工位按名字认：这一步删的删、加的按 to 里的前后位置插回、改过的整站换成 to 那份，
+        // 别的工位不动（不整份换：之前吞进认得的方案里、还没进栈的改动不会被一起撤掉）
+        const QJsonObject oFrom = solFrom.toJson();   // 20261025 ZJH 这一步的起点
+        const QJsonObject oTo = solTo.toJson();       // 20261025 ZJH 这一步的终点
+        QJsonObject oCur = toJson();                  // 20261025 ZJH 此刻
+        const QString strStKey = QStringLiteral("stations");   // 20261025 ZJH 工位段的键（单独按工位合）
+        QStringList lstTop = oFrom.keys();            // 20261025 ZJH 顶层段（两边的并集）
+        for (const QString& k : oTo.keys()) {
+            if (!lstTop.contains(k)) lstTop << k;
+        }
+        for (const QString& k : lstTop) {             // 20261025 ZJH 顶层段：这一步改过的才换
+            if (k == strStKey || oFrom.value(k) == oTo.value(k)) continue;
+            if (oTo.contains(k)) oCur.insert(k, oTo.value(k));   // 20261025 ZJH 这一步之后有：换成那份
+            else oCur.remove(k);                                  // 20261025 ZJH 这一步之后没有（空段不写）：去掉
+        }
+        const auto fnName = [](const QJsonValue& v) { return v.toObject().value(QStringLiteral("name")).toString(); };   // 20261025 ZJH 工位名
+        const auto fnIndexOf = [&fnName](const QJsonArray& arr, const QString& strSt) {   // 20261025 ZJH 按名字找下标（-1 = 没有）
+            for (qsizetype i = 0; i < arr.size(); ++i) {
+                if (fnName(arr.at(i)) == strSt) return static_cast<int>(i);
+            }
+            return -1;
+        };
+        const QJsonArray arrFrom = oFrom.value(strStKey).toArray();   // 20261025 ZJH 起点的工位
+        const QJsonArray arrTo = oTo.value(strStKey).toArray();       // 20261025 ZJH 终点的工位
+        QJsonArray arrCur = oCur.value(strStKey).toArray();           // 20261025 ZJH 此刻的工位（在它上面改）
+        for (const QJsonValue& v : arrFrom) {         // 20261025 ZJH 这一步删掉的：此刻还在就删
+            const QString strSt = fnName(v);                  // 20261025 ZJH 起点里的这个工位
+            if (fnIndexOf(arrTo, strSt) >= 0) continue;        // 20261025 ZJH 终点里还在：不是这一步删的
+            const int nCur = fnIndexOf(arrCur, strSt);         // 20261025 ZJH 此刻在哪
+            if (nCur >= 0) arrCur.removeAt(nCur);              // 20261025 ZJH 还在就删
+        }
+        for (int i = 0; i < arrTo.size(); ++i) {      // 20261025 ZJH 这一步改过的换成 to 那份、加的插回
+            const QString strSt = fnName(arrTo.at(i));          // 20261025 ZJH 终点里的这个工位
+            const int nFrom = fnIndexOf(arrFrom, strSt);         // 20261025 ZJH 起点里有没有
+            const int nCur = fnIndexOf(arrCur, strSt);           // 20261025 ZJH 此刻在哪
+            if (nFrom >= 0) {                         // 20261025 ZJH 两边都有：变了才换（此刻已经没有就算了）
+                if (arrFrom.at(nFrom) != arrTo.at(i) && nCur >= 0) arrCur[nCur] = arrTo.at(i);
+                continue;
+            }
+            if (nCur >= 0) {                          // 20261025 ZJH 这一步加的、此刻已经有同名的：换成 to 那份
+                arrCur[nCur] = arrTo.at(i);
+                continue;
+            }
+            int nInsert = 0;                          // 20261025 ZJH 插在 to 里它前面那个（此刻还在的）工位之后；都不在就插最前
+            for (int j = i - 1; j >= 0; --j) {
+                const int nPrev = fnIndexOf(arrCur, fnName(arrTo.at(j)));   // 20261025 ZJH 终点里排在它前面的那个，此刻在哪
+                if (nPrev >= 0) { nInsert = nPrev + 1; break; }              // 20261025 ZJH 找到了：插在它后面
+            }
+            arrCur.insert(nInsert, arrTo.at(i));   // 20261025 ZJH 插回
+        }
+        oCur.insert(strStKey, arrCur);             // 20261025 ZJH 合好的工位段放回去
+        Solution target = *this;                      // 20261025 ZJH 从自己拷（回调跟着拷）
+        if (!target.fromJson(oCur, pErr)) return false;   // 20261025 ZJH 合不成（不该发生）：方案不动
+        // 20261025 ZJH 工作区页签不进栈：换成此刻的（还原旧快照不能把之后加的页签一起撤掉）。
+        // 评审 6：此刻没有的工位（撤回删掉的工位）留快照里那份——结构步的快照带页签（stepSnapshot），放回来的工位页签也回来
+        for (StationDef& st : target.stations) {
             const StationDef* pCur = station(st.strName);
+            if (!pCur) continue;
             for (FlowNode& n : st.flow.nodes) {
                 const FlowNode* pCurNode = pCur ? pCur->flow.node(n.strName) : nullptr;
                 const QJsonValue v = pCurNode ? pCurNode->extra.value(QLatin1String(kWsTabsKey)) : QJsonValue(QJsonValue::Undefined);
@@ -1036,7 +1091,7 @@ bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to,
                 else n.extra.insert(QLatin1String(kWsTabsKey), v);
             }
         }
-        *this = solTo;   // 20261025 ZJH 整份换（回调是 solTo 从自己拷来的那一份）
+        *this = target;   // 20261025 ZJH 换上（回调是 target 从自己拷来的那一份）
     } else {
         for (const StationDef& stTo : solTo.stations) {   // 20261025 ZJH 逐节点：只改这一步改过的键
             const StationDef* pFromSt = solFrom.station(stTo.strName);

@@ -14634,6 +14634,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>"%1" and "%2" each hold a version store and they cannot be merged: move one of them away first</translation>
         </message>
         <message>
+            <source>收不回 %1（可能有文件正被占用），已退回</source>
+            <translation>Cannot take back %1 (a file may be in use); rolled back</translation>
+        </message>
+        <message>
             <source>资产目录没拷成（%1），已退回</source>
             <translation>The asset folder could not be copied (%1); rolled back</translation>
         </message>
@@ -17272,6 +17276,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位改名</source>
             <translation>Station rename</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再撤销 / 重做</source>
+            <translation>Assembly station “%1” is busy: let it finish, then undo / redo</translation>
         </message>
         <message>
             <source>撤销 / 重做换回了方案结构：编辑区已按方案重读</source>
@@ -30822,8 +30830,8 @@ Some recipes were not written; see the log</translation>
             <translation>New name</translation>
         </message>
         <message>
-            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装，改完不能撤销。</source>
-            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; it cannot be undone.</translation>
+            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「↶ 撤销」改回去。</source>
+            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; if it was a mistake, “↶ Undo” in the top bar renames it back.</translation>
         </message>
         <message>
             <source>取消</source>
@@ -31254,6 +31262,14 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
             <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the dialog was open?): close this dialog, re-enter setup mode and add it again</translation>
         </message>
         <message>
+            <source>加工位「%1」</source>
+            <translation>Add station “%1”</translation>
+        </message>
+        <message>
+            <source>已加工位「%1」</source>
+            <translation>Added station “%1”</translation>
+        </message>
+        <message>
             <source>删除工位</source>
             <translation>Delete station</translation>
         </message>
@@ -31266,12 +31282,36 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
             <translation>Remove station "%1"?</translation>
         </message>
         <message>
-            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。</source>
-            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk.</translation>
-        </message>
-        <message>
             <source>已经不在调机态，或没有「改流程」权限了（确认框开着时登出了？）：没删</source>
             <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the confirmation was open?): nothing was removed</translation>
+        </message>
+        <message>
+            <source>删除工位「%1」</source>
+            <translation>Remove station “%1”</translation>
+        </message>
+        <message>
+            <source>已删除工位「%1」</source>
+            <translation>Removed station “%1”</translation>
+        </message>
+        <message>
+            <source>（这几份配方读不开，撤销时不会写回：%1）</source>
+            <translation> (these recipes cannot be read and will not be written back on undo: %1)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>撤销这一步</source>
+            <translation>Undo this step</translation>
+        </message>
+        <message>
+            <source>这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤</source>
+            <translation>Other steps were done after this one: undo one step at a time with “↶ Undo” in the top bar</translation>
+        </message>
+        <message>
+            <source>改不了工位名：没接组合根</source>
+            <translation>Cannot rename the station: not wired to the application</translation>
         </message>
         <message>
             <source>改工位名</source>
@@ -31280,6 +31320,14 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
         <message>
             <source>已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再改</source>
             <translation>No longer in setup mode, or the "edit flow" permission is gone (logged out while the dialog was open?): close this dialog and enter setup mode again</translation>
+        </message>
+        <message>
+            <source>工位改名「%1」→「%2」</source>
+            <translation>Rename station “%1” → “%2”</translation>
+        </message>
+        <message>
+            <source>已把工位「%1」改名为「%2」</source>
+            <translation>Renamed station “%1” to “%2”</translation>
         </message>
         <message>
             <source>设为缺省</source>
@@ -31478,6 +31526,14 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>已重做：%1</source>
             <translation>Redone: %1</translation>
+        </message>
+        <message>
+            <source>放弃撤销记录</source>
+            <translation>Drop undo history</translation>
+        </message>
+        <message>
+            <source>已放弃之前的撤销记录</source>
+            <translation>Dropped the earlier undo history</translation>
         </message>
         <message>
             <source>图像源 · 图集</source>
@@ -31904,6 +31960,10 @@ Halt now?</translation>
 在顶栏的配方下拉里选它就能切过去。</source>
             <translation>The solution was created (%1) but could not be switched to: %2
 Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。</source>
+            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “↶ Undo” in the top bar brings it back.</translation>
         </message>
         <message>
             <source>改「%1」</source>
@@ -37680,8 +37740,32 @@ Click → back to Live</translation>
             <translation>The solution was changed outside the undo history (PLC / remote parameter writes, recipe switch, or setup actions that cannot be undone yet): the earlier undo history was discarded</translation>
         </message>
         <message>
+            <source>这一步没能撤回 / 重做</source>
+            <translation>This step could not be undone / redone</translation>
+        </message>
+        <message>
+            <source>「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回</source>
+            <translation>“%1” was changed after this step (renamed, renumbered or deleted in recipe management?): not written back</translation>
+        </message>
+        <message>
+            <source>删不掉 %1</source>
+            <translation>Cannot delete %1</translation>
+        </message>
+        <message>
+            <source>写不回 %1：%2</source>
+            <translation>Cannot write back %1: %2</translation>
+        </message>
+        <message>
             <source>还原不了这一步：%1</source>
             <translation>Cannot restore this step: %1</translation>
+        </message>
+        <message>
+            <source>方案已经换回去了，但重装没成</source>
+            <translation>The solution was put back, but reassembly failed</translation>
+        </message>
+        <message>
+            <source>上一步还在撤 / 重做，等它做完</source>
+            <translation>The previous undo / redo is still running; wait for it to finish</translation>
         </message>
         <message>
             <source>没有可撤销的操作</source>

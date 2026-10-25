@@ -304,6 +304,41 @@ bool otherFlowsHaveStation(const QString& strFlowDir, const QString& strCurrentF
     return false;
 }
 
+namespace {
+// 20261025 ZJH P2-b2 评审 1：源目录里的每个文件目标里都有、内容相同（版本清单 versions/*.json 按改名改写后相同）——
+// 撤销「拷出去的改名」时，新名下那份正是当初从旧名拷来的；之后新名下有人改过（训练了模板）就对不上，不收回（会丢改动）
+bool treeMatches(const QString& strSrc, const QString& strDst, const StationRenameNames& names) {
+    const QDir dirSrc(strSrc);   // 20261025 ZJH 源
+    QDirIterator it(strSrc, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+    while (it.hasNext()) {       // 20261025 ZJH 逐个文件
+        const QString strFile = it.next();
+        const QString strRel = dirSrc.relativeFilePath(strFile);
+        // 20261025 ZJH 改名改写版本清单时留的备份（<清单>.bak）：只在源里有，不算源里的新东西（收回时跟着源一起删）
+        if (strRel.endsWith(QStringLiteral(".bak"), Qt::CaseInsensitive)) continue;
+        const QString strOther = QDir(strDst).filePath(strRel);
+        if (!QFileInfo(strOther).isFile()) return false;   // 20261025 ZJH 目标里没有：源里有新东西
+        const bool bManifest = strRel.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)
+                               && QDir::cleanPath(strRel).split(QLatin1Char('/')).contains(QStringLiteral("versions"));
+        if (bManifest) {         // 20261025 ZJH 版本清单：按改名改写后比
+            QJsonObject oSrc, oDst;
+            if (!readJsonObject(strFile, &oSrc, nullptr) || !readJsonObject(strOther, &oDst, nullptr)) return false;
+            renameStationInManifest(oSrc, names);
+            if (oSrc != oDst) return false;
+            continue;
+        }
+        QFile fa(strFile), fb(strOther);
+        if (!fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly) || fa.readAll() != fb.readAll()) return false;   // 20261025 ZJH 字节不同
+    }
+    return true;   // 20261025 ZJH 都对上了
+}
+
+// 20261025 ZJH 两个文件字节相同（读不了算不同）
+bool sameFileBytes(const QString& strA, const QString& strB) {
+    QFile fa(strA), fb(strB);
+    return fa.open(QIODevice::ReadOnly) && fb.open(QIODevice::ReadOnly) && fa.readAll() == fb.readAll();
+}
+}  // namespace
+
 bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAfter, const QString& strOld, const QString& strNew,
                        RenameDiskPlan* pPlan, StationRenameNames* pNames, QString* pErr) {
     RenameDiskPlan plan;                         // 20261024 ZJH 结果
@@ -332,6 +367,7 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
         vecDocs.push_back({strPath, doc});
     }
     const StationRenameNames names = makeRenameNames(strOld, strNew, lstPrefixes, lstProtected);
+    plan.dropNames = makeRenameNames(strNew, strOld, lstPrefixes, lstProtected);   // 20261025 ZJH P2-b2：收回源退回时反方向改写版本清单
     // 20261024 ZJH ② 配方文件：键、值里的资产路径与触发目标
     for (auto& [strPath, doc] : vecDocs) {
         if (!renameStationInRecipe(doc, solAfter, names)) continue;   // 20261024 ZJH 没东西可改：不重写
@@ -368,14 +404,25 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
         const QString strVerNow = (bSameOld ? strRawFrom : strBase + QLatin1Char('/') + names.strOldSafe) + QStringLiteral("/versions");
         const QString strVerTo = strBase + QLatin1Char('/') + names.strNewSafe + QStringLiteral("/versions");
         const bool bVerDir = (bSameOld ? bRawDir : !isProtectedAssetDir(strPrefix + QLatin1Char('/') + names.strOldSafe, names)) && QFileInfo(strVerNow).isDir();
+        bool bRawDropped = false;   // 20261025 ZJH P2-b2：这个前缀下的工位目录是收回（目标里已经有这一份）
         if (bRawDir) {   // 20261024 ZJH A：工位目录整个搬到新名（原名与净化名相同时版本库跟着进来）
             if (!bRawCaseOnly && QFileInfo::exists(strRawTo)) {
-                return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strRawTo)));
+                // 20261025 ZJH P2-b2 评审 1：共享前缀、这次不必拷、源里的东西目标里都有——撤销一次「拷出去的改名」：收回源（目标那份就是原样）
+                if (!setShared.contains(strPrefix) || bCopy || !QFileInfo(strRawTo).isDir() || !treeMatches(strRawFrom, strRawTo, names)) {
+                    return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strRawTo)));
+                }
+                bRawDropped = true;
+                plan.vecDirs.push_back({strRawFrom, strRawTo, false, false, true});
+                plan.lstTouched << fnRel(strRawFrom) + QStringLiteral(" ✕（") + fnRel(strRawTo) + QStringLiteral(" 已有）");   // i18n: skip（箭头）
+            } else {
+                plan.vecDirs.push_back({strRawFrom, strRawTo, bCopy, false});
+                plan.lstTouched << fnRel(strRawFrom) + QStringLiteral(" → ") + fnRel(strRawTo);   // i18n: skip（箭头）
             }
-            plan.vecDirs.push_back({strRawFrom, strRawTo, bCopy, false});
-            plan.lstTouched << fnRel(strRawFrom) + QStringLiteral(" → ") + fnRel(strRawTo);   // i18n: skip（箭头）
         }
         if (!bVerDir) continue;
+        // 20261025 ZJH P2-b2：版本库就在收回的工位目录里（原名两个角色同目录）——一起收回了，目标那边的版本库本来就是对的：这个前缀做完
+        if (bRawDropped && bSameOld) continue;
+        bool bVerDropped = false;   // 20261025 ZJH 版本库单独收回（目标净化名目录下已经有对得上的那份）
         // 20261024 ZJH B：版本库搬完 A 之后在哪（原名两个角色同目录时它跟着 A 到了新名下）
         const QString strVerFrom = bSameOld ? strRawTo + QStringLiteral("/versions") : strVerNow;
         if (strVerFrom != strVerTo) {
@@ -391,13 +438,24 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
                                           .arg(fnRel(strRawFrom), fnRel(strBase + QLatin1Char('/') + names.strOldSafe)));
                 }
                 if (!bIntoRawTo && QFileInfo::exists(strVerParent)) {
-                    return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strVerParent)));
+                    // 20261025 ZJH P2-b2 评审 1：同工位目录——撤销一次拷出去的改名时，目标版本库就是原样：收回源
+                    const bool bVerCopy = bSameOld ? false : bCopy;
+                    if (bSameOld || !setShared.contains(strPrefix) || bVerCopy || !QFileInfo(strVerTo).isDir() || !treeMatches(strVerFrom, strVerTo, names)) {
+                        return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strVerParent)));
+                    }
+                    bVerDropped = true;
                 }
             }
-            // 20261024 ZJH 版本库在 A 搬来 / 拷来的目录里：是我们自己的了，搬；还在原处：跟 A 同样（共享前缀下拷）
-            plan.vecDirs.push_back({strVerFrom, strVerTo, bSameOld ? false : bCopy, false});
-            plan.lstTouched << fnRel(strVerNow) + QStringLiteral(" → ") + fnRel(strVerTo);   // i18n: skip（箭头）
+            if (bVerDropped) {   // 20261025 ZJH 收回：删源版本库（目标那份已经是对的）
+                plan.vecDirs.push_back({strVerFrom, strVerTo, false, false, true});
+                plan.lstTouched << fnRel(strVerNow) + QStringLiteral(" ✕（") + fnRel(strVerTo) + QStringLiteral(" 已有）");   // i18n: skip（箭头）
+            } else {
+                // 20261024 ZJH 版本库在 A 搬来 / 拷来的目录里：是我们自己的了，搬；还在原处：跟 A 同样（共享前缀下拷）
+                plan.vecDirs.push_back({strVerFrom, strVerTo, bSameOld ? false : bCopy, false});
+                plan.lstTouched << fnRel(strVerNow) + QStringLiteral(" → ") + fnRel(strVerTo);   // i18n: skip（箭头）
+            }
         }
+        if (bVerDropped) continue;   // 20261025 ZJH 收回了：目标里的清单本来就是对的，不重写
         // 20261024 ZJH 版本清单：从此刻的位置读、按搬完之后的位置写
         const QDir dirVersions(strVerNow);
         for (const QString& strFile : dirVersions.entryList({QStringLiteral("*.json")}, QDir::Files)) {
@@ -414,10 +472,16 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
         const QString strCalNew = ui::calibFileFor(strNew);
         const bool bCaseOnly = strCalOld.compare(strCalNew, Qt::CaseInsensitive) == 0;
         if (!bCaseOnly && QFileInfo::exists(dirRecipes.filePath(strCalNew))) {
-            return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(strCalNew));
+            // 20261025 ZJH P2-b2 评审 1：撤销一次拷出去的改名——目标那份字节相同：收回源
+            if (in.bCopyDirs || !sameFileBytes(dirRecipes.filePath(strCalOld), dirRecipes.filePath(strCalNew))) {
+                return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(strCalNew));
+            }
+            plan.vecDirs.push_back({dirRecipes.filePath(strCalOld), dirRecipes.filePath(strCalNew), false, true, true});
+            plan.lstTouched << strCalOld + QStringLiteral(" ✕（") + strCalNew + QStringLiteral(" 已有）");   // i18n: skip（箭头）
+        } else {
+            plan.vecDirs.push_back({dirRecipes.filePath(strCalOld), dirRecipes.filePath(strCalNew), in.bCopyDirs && !bCaseOnly, true});   // 20261024 ZJH 别的方案也有同名工位：拷
+            plan.lstTouched << strCalOld + QStringLiteral(" → ") + strCalNew;   // i18n: skip（箭头）
         }
-        plan.vecDirs.push_back({dirRecipes.filePath(strCalOld), dirRecipes.filePath(strCalNew), in.bCopyDirs && !bCaseOnly, true});   // 20261024 ZJH 别的方案也有同名工位：拷
-        plan.lstTouched << strCalOld + QStringLiteral(" → ") + strCalNew;   // i18n: skip（箭头）
         plan.strNewCalibration = strCalNew;
     }
     if (pPlan) *pPlan = plan;
@@ -437,6 +501,36 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
         if (!QFileInfo::exists(strParent)) {
             QDir().mkpath(strParent);
             vecUndo.push_back([strParent] { QDir().rmdir(strParent); });   // 20261024 ZJH 倒着退：先退了搬进去的那一步，这里才空
+        }
+        if (d.bDrop) {   // 20261025 ZJH P2-b2：收回源（目标里已经有这一份）
+            const bool bOk = d.bFile ? QFile::remove(d.strFrom) : QDir(d.strFrom).removeRecursively();
+            if (!bOk) {
+                fnRollback();
+                return fail(pErr, QCoreApplication::translate("StationRename", "收不回 %1（可能有文件正被占用），已退回").arg(d.strFrom));
+            }
+            const QString strFrom = d.strFrom;
+            const QString strTo = d.strTo;
+            const bool bFile = d.bFile;
+            const StationRenameNames back = plan.dropNames;
+            vecUndo.push_back([strFrom, strTo, bFile, back] {   // 20261025 ZJH 退：从目标拷回来，版本清单改写回源的名字
+                QString strErr;
+                const bool bOk = bFile ? QFile::copy(strTo, strFrom) : copyDirRecursive(strTo, strFrom, &strErr);
+                if (!bOk) {
+                    QZ_LOGW("StationRename", QStringLiteral("退回时没拷回：%1 → %2 %3").arg(strTo, strFrom, strErr));   // i18n: skip（日志）
+                    return;
+                }
+                if (bFile) return;
+                QDirIterator it(strFrom, {QStringLiteral("*.json")}, QDir::Files, QDirIterator::Subdirectories);
+                while (it.hasNext()) {   // 20261025 ZJH 版本清单
+                    const QString strFile = it.next();
+                    if (!QDir::cleanPath(QDir(strFrom).relativeFilePath(strFile)).split(QLatin1Char('/')).contains(QStringLiteral("versions"))) continue;
+                    QJsonObject o;
+                    if (!readJsonObject(strFile, &o, nullptr) || !renameStationInManifest(o, back)) continue;
+                    QString strE;
+                    foundation::writeFileAtomic(strFile, QJsonDocument(o).toJson(QJsonDocument::Indented), false, &strE);
+                }
+            });
+            continue;
         }
         if (d.bCopy) {
             QString strErr;

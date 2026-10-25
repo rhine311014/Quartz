@@ -495,6 +495,79 @@ TEST_CASE("P2-a5 renameStationOnLine: renames in the solution (with asset paths 
     CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/小件/首检/b.shm"))));
 }
 
+TEST_CASE("P2-b2 renaming back after a copy-mode rename (undo): the copies under the new name are taken back while they still match, the old name's originals untouched; a changed copy refuses") {
+    DiskRig rig;
+    HookLog log;
+    // 20261025 ZJH 别的流程也有「工位1」：正向改名在共享前缀下拷、旧的留着（标定文件同理）
+    writeText(rig.pathOf(QStringLiteral("flows/线B.flow.json")), R"({"name":"线B","stations":[{"name":"工位1"}]})");
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/a.shm")), "a");
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/versions/a.json")),
+              R"({"entry":"工位1/a","versions":[{"v":1,"files":[{"path":"assets/工位1/versions/a.v1.shm","md5":""}]}]})");
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/versions/a.v1.shm")), "v1");
+    writeText(rig.pathOf(QStringLiteral("工位1.calib.json")), "{\"h\":1}");
+    const QByteArray baManifest = readBytes(rig.pathOf(QStringLiteral("assets/工位1/versions/a.json")));
+    QString strErr;
+    SUBCASE("the copies match: taken back") {
+        Solution sol = demoSolution();
+        sol.stations[0].strCalibration = QStringLiteral("工位1.calib.json");
+        REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("工位1"), QStringLiteral("首检"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+        REQUIRE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检/a.shm"))));
+        REQUIRE(QFileInfo::exists(rig.pathOf(QStringLiteral("首检.calib.json"))));
+        REQUIRE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/工位1/a.shm"))));   // 20261025 ZJH 原样留着
+        // 20261025 ZJH 撤销 = 改回去：目标（旧名）已在、新名下的正是当初拷来的——收回，不被「盘上已经有」拒
+        REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("首检"), QStringLiteral("工位1"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+        CHECK(sol.station(QStringLiteral("工位1")) != nullptr);
+        CHECK(sol.station(QStringLiteral("工位1"))->strCalibration == QStringLiteral("工位1.calib.json"));
+        CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检"))));
+        CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("首检.calib.json"))));
+        CHECK(readBytes(rig.pathOf(QStringLiteral("assets/工位1/a.shm"))) == "a");
+        CHECK(readBytes(rig.pathOf(QStringLiteral("assets/工位1/versions/a.json"))) == baManifest);   // 20261025 ZJH 旧名那份清单一个字节不动
+        CHECK(readBytes(rig.pathOf(QStringLiteral("工位1.calib.json"))) == "{\"h\":1}");
+    }
+    SUBCASE("a copy changed since (a template trained under the new name): refused, nothing touched") {
+        Solution sol = demoSolution();
+        REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("工位1"), QStringLiteral("首检"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+        writeText(rig.pathOf(QStringLiteral("assets/首检/新训练.shm")), "new");
+        CHECK_FALSE(renameStationOnLine(&sol, QStringLiteral("首检"), QStringLiteral("工位1"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr));
+        CHECK(strErr.contains(QStringLiteral("工位1")));
+        CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检/新训练.shm"))));
+        CHECK(sol.station(QStringLiteral("首检")) != nullptr);
+    }
+    SUBCASE("the calibration copy changed since (calibrated again under the new name): refused") {
+        Solution sol = demoSolution();
+        sol.stations[0].strCalibration = QStringLiteral("工位1.calib.json");
+        REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("工位1"), QStringLiteral("首检"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+        writeText(rig.pathOf(QStringLiteral("首检.calib.json")), "{\"h\":2}");
+        CHECK_FALSE(renameStationOnLine(&sol, QStringLiteral("首检"), QStringLiteral("工位1"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr));
+        CHECK(strErr.contains(QStringLiteral("工位1.calib.json")));
+        CHECK(readBytes(rig.pathOf(QStringLiteral("首检.calib.json"))) == "{\"h\":2}");
+    }
+}
+
+TEST_CASE("P2-b2 applyStationRenamePlan: a take-back step deletes the source, and a later failure in the same plan copies it back from the target") {
+    DiskRig rig;
+    QString strErr;
+    writeText(rig.pathOf(QStringLiteral("assets/首检/a.shm")), "a");    // 20261025 ZJH 源（拷来的那份）
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/a.shm")), "a");   // 20261025 ZJH 目标（原样）
+    RenameDiskPlan plan;
+    RenameDiskPlan::DirStep d;
+    d.strFrom = rig.pathOf(QStringLiteral("assets/首检"));
+    d.strTo = rig.pathOf(QStringLiteral("assets/工位1"));
+    d.bDrop = true;
+    plan.vecDirs.push_back(d);
+    QDir().mkpath(rig.pathOf(QStringLiteral("是个目录.json")));   // 20261025 ZJH 往目录上写：必失败
+    plan.vecFiles.push_back({rig.pathOf(QStringLiteral("是个目录.json")), QByteArray("{}")});
+    CHECK_FALSE(applyStationRenamePlan(plan, &strErr, nullptr));
+    CHECK(readBytes(rig.pathOf(QStringLiteral("assets/首检/a.shm"))) == "a");   // 20261025 ZJH 退回：从目标拷回来
+    CHECK(readBytes(rig.pathOf(QStringLiteral("assets/工位1/a.shm"))) == "a");
+    plan.vecFiles.clear();
+    std::function<void()> fnUndo;
+    REQUIRE_MESSAGE(applyStationRenamePlan(plan, &strErr, &fnUndo), strErr.toStdString());
+    CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检"))));
+    fnUndo();
+    CHECK(readBytes(rig.pathOf(QStringLiteral("assets/首检/a.shm"))) == "a");
+}
+
 TEST_CASE("P2-a5 asset and version dirs by role: the four combinations of old / new names with and without file-name characters land where the version store looks") {
     // 20261024 ZJH 每种组合：(原名, 新名)
     const QVector<QPair<QString, QString>> vecCombos = {

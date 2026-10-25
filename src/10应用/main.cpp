@@ -2674,6 +2674,16 @@ int main(int argc, char* argv[]) {
             disk.fnStorageOverride = [&persist](const QString& strOld, const QString& strNew, bool bKeepOld, QString* pErrSt) {
                 quartz::vision::StorageConfig cfg = persist.config();
                 if (!cfg.stationOverrides.contains(strOld)) return true;   // 20261024 ZJH 没有覆盖项：没东西可搬
+                // 20261025 ZJH P2-b2 评审 1：新名下已经有、而且与原名那份相同（撤销一次「复制到新名、旧的留着」的改名）——不用搬，旧的按需删掉
+                if (cfg.stationOverrides.contains(strNew) && cfg.stationOverrides.value(strNew) == cfg.stationOverrides.value(strOld)) {
+                    if (bKeepOld) return true;   // 20261025 ZJH 原名还有别的方案用着：都留着
+                    const quartz::vision::StorageConfig cfgOld = cfg;
+                    cfg.stationOverrides.remove(strOld);
+                    if (!cfg.save(quartz::vision::StorageConfig::defaultFilePath(), pErrSt)) return false;
+                    quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfg.summary());   // i18n: skip（审计照旧中文）
+                    persist.applyConfig(cfg, persist.configTrusted());
+                    return true;
+                }
                 // 20261024 ZJH 评审 10：新名下已经有覆盖项（别的方案同名工位的）——不盖掉它，说一声
                 if (cfg.stationOverrides.contains(strNew)) {
                     if (pErrSt) *pErrSt = QCoreApplication::translate("quartz::app::main", "新名「%1」下已经有一份存图覆盖（别的方案同名工位的），保留它、没搬").arg(strNew);
@@ -2882,6 +2892,11 @@ int main(int argc, char* argv[]) {
         if (!lineRt.uiMayControl(pWhy)) return false;   // 20261025 ZJH 受 PLC 控制没接管
         if (lineRt.busy()) {                            // 20261025 ZJH 产线忙（优雅停止在等、换型、重装）
             if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());
+            return false;
+        }
+        // 20261025 ZJH P2-b2：装配工位动作进行中——撤 / 重做加删工位要整份重装，会把在跑的动作中止（同增删工位的闸）
+        if (const QString strAsmBusy = s_pAsmAsm ? s_pAsmAsm->busyStation() : QString(); !strAsmBusy.isEmpty()) {
+            if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "装配工位「%1」动作进行中：跑完再撤销 / 重做").arg(strAsmBusy);
             return false;
         }
         return true;   // 20261025 ZJH 放行

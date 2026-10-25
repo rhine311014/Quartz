@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 10:36 - P2-b2a 工位增删改名进栈
+- **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/运行画面/StatusFooter.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/系统页/RenameStationDialog.cpp`, `src/10应用/StationRename.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestStationRename.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 加 / 删工位做成后登记结构快照步（改前由动手前取、带页签），删工位另记同流程其它配方文件的改前 / 改后字节；改工位名登记反向命令（撤销 = 经组合根改回去）；这几类步不认工位。会话加文件快照（写回前核对盘上现状、读不开的不记、写回后审计 + 重扫方案库）、反向命令（执行没做成就把栈拨回原位、底栏给「放弃撤销记录」）、撤 / 重做进行中不重入。结构快照步改成按工位粒度套差量（顶层段只换这一步改过的、工位按名字删 / 插回 / 整站换，别的工位不动）。底栏提示带「撤销这一步」（之后又做了别的就不跳着撤）。改名规划：撤销「拷出去的改名」时目标已在、新名下的正是当初拷来的（清单按改名改写后相同、.bak 不算）就收回源，存图覆盖同理；改名框 / 删工位确认框文案改成可撤销。撤销闸加「装配工位动作进行中」。评审（Sonnet）重要 5 / 次要 6 全修或写进取舍；变异 51 处 50 红（剩 1 处在组合根）；全量 4467 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b2 撤销栈（工位）
+
 ### 03:07 - P2-b1 方案会话撤销栈
 - **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`（新增）, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/编辑器/FlowCanvasModel.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/运行画面/TopBar.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestUndoSession.cpp`（新增）, `src/tests/TestUiDesignerUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`（新增）, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-survey.md`（新增）
 - **修改类型**: 新增
