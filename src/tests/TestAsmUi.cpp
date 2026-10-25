@@ -118,6 +118,10 @@
 #include "ProtectionDialogs.h"    // 20261011 ZJH Q2c-T11：方案保护的界面闸
 #include "StatusFooter.h"         // 20261011 ZJH Q2c 评审 F18：底栏提示
 #include <QDoubleSpinBox>          // 20261011 ZJH Q2c 评审 F2：右栏数值框
+#include <QInputDialog>            // 20261025 ZJH P2-b3a：加相机时「绑到哪个工位」
+#include <QSpinBox>                // 20261025 ZJH P2-b3a：相机参数表的整数编辑器
+#include <QTest>                   // 20261025 ZJH P2-b3a 评审 13：设备窗口里按 Ctrl+Z / Ctrl+Y
+#include "UndoSession.h"           // 20261025 ZJH P2-b3a：设备窗口改的进撤销栈
 #include <QLineEdit>               // 20261012 ZJH Q6 评审 B-M7：第 9 步备注框
 #include <QThread>                 // 20261012 ZJH Q6 评审 B-I3：慢钩子
 #include <QKeyEvent>
@@ -5553,6 +5557,302 @@ int scenarioBoardPick() {
 // 选没示教的槽「清这一槽」灰着说原因；选示教过的：第一下只上膛（还在）、换一槽再换回来上膛作废、第二下才清（审计、那一行变「—」）
 // 20261014 ZJH Q10c-T4 场景 acqimport：设备窗口「采集序列」页——列出方案里的序列（可用 / 有问题）；导入 .seq（名字取文件名）多一行；
 // 同名没让覆盖不动、让覆盖换掉；坏 JSON 点名、方案不动
+// 20261025 ZJH P2-b3a 场景 deviceundo（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b3 细则」）：设备窗口改的进撤销栈——
+// 即时相机参数撤销直接下发旧值（不重装）、连拖合成一步；结构参数整步快照；撤之前先把防抖中的写掉；工位表、加相机、导入采集序列能撤；生产态不登记
+int scenarioDeviceUndo() {
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("dev")));   // 20261025 ZJH 故意不释放（窗口引用它）
+    pSol->stations << qv::Solution::makeInspectionStation(QStringLiteral("S1"), {QStringLiteral("Cam1")});
+    pSol->cameras.insert(QStringLiteral("Cam1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")},
+                                                             {QStringLiteral("features"), QJsonObject{{QStringLiteral("ExposureTime"), 8000}}}});
+    pSol->clearDirty();
+    struct FakeCam { QMap<QString, QString> mapVals; int nApply = 0; int nRebuild = 0; bool bReject = false; int nStructRestore = 0; qint64 nMs = 0; };   // 20261025 ZJH 假相机：参数现值、下发次数、重装次数、此刻拒收；结构还原次数、假钟
+    auto* pCam = new FakeCam();   // 20261025 ZJH 故意不释放（钩子引用它）
+    pCam->mapVals = {{QStringLiteral("ExposureTime"), QStringLiteral("8000")}, {QStringLiteral("Gain"), QStringLiteral("1")}, {QStringLiteral("Width"), QStringLiteral("1280")}};
+    DeviceHooks dh;
+    dh.fnFeatureInfo = [pCam](const QString&, const QString& strKey, qv::FeatureInfo* pOut, QString*) {
+        if (!pCam->mapVals.contains(strKey)) return false;
+        pOut->strValue = pCam->mapVals.value(strKey);
+        pOut->strAccess = QStringLiteral("rw");
+        pOut->bHasRange = true;
+        pOut->strType = strKey == QStringLiteral("Width") ? QStringLiteral("int") : QStringLiteral("float");
+        pOut->dMin = strKey == QStringLiteral("Width") ? 64 : 0;
+        pOut->dMax = strKey == QStringLiteral("Width") ? 4096 : 1000000;
+        pOut->dInc = strKey == QStringLiteral("Width") ? 1 : 0;
+        return true;
+    };
+    dh.fnApplyLive = [pCam](const QString&, const QString& strKey, const QString& strValue, QString* pErr) {   // 20261025 ZJH 在线直写
+        if (pCam->bReject) {   // 20261025 ZJH 模拟掉线
+            if (pErr) *pErr = QStringLiteral("offline");
+            return false;
+        }
+        ++pCam->nApply;
+        pCam->mapVals[strKey] = strValue;
+        return true;
+    };
+    dh.fnRebuild = [pCam](bool, QString*) { ++pCam->nRebuild; return true; };
+    dh.fnRunning = [] { return false; };
+    dh.fnEnumerate = [] { return QVector<qv::CameraInfo>{qv::CameraInfo{QStringLiteral("SN2"), QStringLiteral("M"), QStringLiteral("Fake")}}; };
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);   // 20261025 ZJH 故意不释放
+    auto* pSession = new UndoSession(*pSol);             // 20261025 ZJH 故意不释放
+    pWin->setUndoSession(pSession);
+    pSession->setAfterRestoreFn([pWin, pCam](bool bStructural, QString*) {   // 20261025 ZJH 同组合根：（结构变了先重装——这里只记次数）再轻量重读设备窗口
+        if (bStructural) ++pCam->nStructRestore;
+        pWin->refreshAfterUndo(bStructural);
+        return true;
+    });
+    int* pnUndoRedo = new int(0);   // 20261025 ZJH 窗口里按快捷键走到宿主的次数（故意不释放）
+    pWin->setUndoRedoFn([pSession, pnUndoRedo](bool bUndo, bool* pOk) {   // 20261025 ZJH 组合根走主窗口那条路；这里直接调会话
+        ++*pnUndoRedo;
+        QString strW;
+        const bool bDone = bUndo ? pSession->undo(&strW) : pSession->redo(&strW);
+        if (pOk) *pOk = bDone && strW.isEmpty();
+        return bDone ? pSession->lastStepText() : strW;
+    });
+    pSession->setClockFn([pCam] { return pCam->nMs; });   // 20261025 ZJH 假钟：合并看给定的时刻，不赌真实时长
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pWin->open();
+    pump(250);
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    QListWidget* pCams = pWin->cameraListForTest();
+    for (int i = 0; pCams && i < pCams->count(); ++i) {
+        if (pCams->item(i)->data(Qt::UserRole).toString() == QStringLiteral("Cam1")) pCams->setCurrentRow(i);
+    }
+    pump(150);
+    QTableWidget* pFeat = pWin->featureTableForTest();
+    const auto fnEditor = [pFeat](const QString& strKey) -> QWidget* {   // 20261025 ZJH 按相机节点名找那一行的编辑器（新值列）
+        for (int r = 0; pFeat && r < pFeat->rowCount(); ++r) {
+            if (pFeat->item(r, 0) && pFeat->item(r, 0)->toolTip() == strKey) return pFeat->cellWidget(r, 3);
+        }
+        return nullptr;
+    };
+    auto* pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    auto* pWidth = qobject_cast<QSpinBox*>(fnEditor(QStringLiteral("Width")));
+    expect(pExp && pWidth, "exposure and width editors found");
+    if (!pExp || !pWidth) return 1;
+    QString strWhy;
+    // 20261025 ZJH ① 即时参数：改曝光 → 相机 9000、方案 9000；撤销直接下发 8000、方案逐字节回去（8000 还是数）、不重装；重做回 9000
+    const QByteArray ba0 = snap();
+    pExp->setValue(9000);
+    pump(500);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9000") && pSession->stack()->count() == 1, "exposure 9000 is live and recorded",
+           pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    const QByteArray ba1 = snap();
+    const int nRebuild0 = pCam->nRebuild;
+    expect(pSession->undo(&strWhy), "undo the exposure", strWhy);
+    pump(150);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("8000") && snap() == ba0, "undo sends 8000 back to the camera, solution byte for byte",
+           pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    expect(pCam->nRebuild == nRebuild0 && pCam->nStructRestore == 0, "a live parameter undo does not reassemble");
+    {
+        auto* pExpNow = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));   // 20261025 ZJH 表跟上：编辑器摆回 8000
+        expect(pExpNow && qRound(pExpNow->value()) == 8000, "the table follows the undo", pExpNow ? QString::number(pExpNow->value()) : QStringLiteral("no editor"));
+    }
+    expect(pSession->redo(&strWhy) && pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9000") && snap() == ba1, "redo sends 9000 again", strWhy);
+    // 20261025 ZJH ①b 相机此刻不收（掉线）：撤销照样把方案放回、交回告警（不挡住更早的撤销）；相机还是 9000；再重做方案回 9000
+    pCam->bReject = true;
+    expect(pSession->undo(&strWhy) && snap() == ba0 && strWhy.contains(QStringLiteral("offline")), "camera offline: the solution goes back with a warning", strWhy);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9000") && pSession->stack()->canRedo(), "the camera kept its value, the step is undone");
+    pCam->bReject = false;
+    expect(pSession->redo(&strWhy) && snap() == ba1, "redo after the offline undo", strWhy);
+    // 20261025 ZJH ② 连着拖：9100、9200 两次落盘相隔 400 ms（假钟）——合成一步；紧接着改增益（别的键）单成一步；
+    // 撤一下增益回去、曝光不动，再撤一下回到拖之前的 9000
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));   // 20261025 ZJH 撤 / 重做重读过表：编辑器换了
+    auto* pGain = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("Gain")));
+    if (!pExp || !pGain) { expect(false, "exposure / gain editors again"); return 1; }
+    const int nCount = pSession->stack()->count();
+    pCam->nMs = 10000;
+    pExp->setValue(9100);
+    pump(400);
+    pCam->nMs = 10400;
+    pExp->setValue(9200);
+    pump(400);
+    const QByteArray baG0 = snap();   // 20261025 ZJH 增益原来方案里没设：撤销要把键删掉（方案逐字节回去）
+    pCam->nMs = 10500;
+    pGain->setValue(2);
+    pump(400);
+    expect(pSession->stack()->count() == nCount + 2, "two quick edits of one parameter are one step, another parameter its own", QString::number(pSession->stack()->count() - nCount));
+    expect(pSession->undo(&strWhy) && pCam->mapVals.value(QStringLiteral("Gain")) == QStringLiteral("1") && pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9200")
+               && snap() == baG0,
+           "undo the gain only (the key that was not set is removed again)", pCam->mapVals.value(QStringLiteral("Gain")) + QStringLiteral(" / ") + pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    expect(pSession->undo(&strWhy) && pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9000"), "undo goes back before the drag",
+           pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    // 20261025 ZJH ③ 撤之前先把防抖中的写掉：改到 9500 不等落盘就撤——撤的正是它，回到 9000
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    if (!pExp) { expect(false, "exposure editor again 2"); return 1; }
+    const QByteArray baBeforePending = snap();
+    pExp->setValue(9500);
+    expect(pSession->undo(&strWhy), "undo with an edit still pending", strWhy);
+    pump(150);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("9000") && snap() == baBeforePending, "the pending edit was recorded and undone",
+           pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    // 20261025 ZJH ④ 结构参数：宽改 1024 → 整步快照；撤销方案逐字节回去
+    pWidth = qobject_cast<QSpinBox*>(fnEditor(QStringLiteral("Width")));
+    if (!pWidth) { expect(false, "width editor again"); return 1; }
+    const QByteArray baW0 = snap();
+    pWidth->setValue(1024);
+    pump(500);
+    expect(pSol->cameras.value(QStringLiteral("Cam1")).toObject().value(QStringLiteral("features")).toObject().value(QStringLiteral("Width")).toString() == QStringLiteral("1024"),
+           "width 1024 written to the solution");
+    const int nStruct0 = pCam->nStructRestore;
+    expect(pSession->undo(&strWhy) && snap() == baW0, "undo a structural parameter: solution byte for byte", strWhy);
+    expect(pCam->nStructRestore == nStruct0 + 1, "a structural parameter undo goes the structural way (reassemble)");
+    {
+        const int nRebuildW = pCam->nRebuild;   // 20261025 ZJH 评审 9：撤销那次已经重装了——改宽时排着的 1.5 s 结构重装作废，不再重装一次
+        pump(1800);
+        expect(pCam->nRebuild == nRebuildW, "the pending structural reassemble is dropped after the undo", QString::number(pCam->nRebuild - nRebuildW));
+    }
+    // 20261025 ZJH ④b 即时与结构参数一次落盘（曝光 + 宽一起改）：一整步快照、走结构还原；撤销方案逐字节回去
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    pWidth = qobject_cast<QSpinBox*>(fnEditor(QStringLiteral("Width")));
+    if (!pExp || !pWidth) { expect(false, "exposure / width editors for the mixed flush"); return 1; }
+    const QByteArray baMix0 = snap();
+    const int nCountMix = pSession->stack()->index();   // 20261025 ZJH 按下标比（上一步撤过、挂在重做位：新登记截掉它，count 不变）
+    const int nStructMix = pCam->nStructRestore;
+    pCam->nMs = 30000;
+    pExp->setValue(9300);
+    pWidth->setValue(1100);
+    pump(500);
+    expect(pSession->stack()->index() == nCountMix + 1 && !pSession->stack()->canRedo(), "a live and a structural parameter in one flush are one step",
+           QString::number(pSession->stack()->index() - nCountMix));
+    expect(pSession->undo(&strWhy) && snap() == baMix0 && pCam->nStructRestore == nStructMix + 1, "the mixed step undoes the structural way, solution byte for byte", strWhy);
+    // 20261025 ZJH ⑤ 工位表：改触发方式不等防抖就撤——先应用、登记，再撤回
+    QTableWidget* pSt = pWin->stationTableForTest();
+    auto* pMode = pSt ? qobject_cast<QComboBox*>(pSt->cellWidget(0, 2)) : nullptr;
+    expect(pMode && pMode->count() > 1, "station trigger mode editor");
+    if (pMode) {
+        const QByteArray baSt0 = snap();
+        const int nModeBefore = pMode->currentIndex();   // 20261025 ZJH 改之前的触发方式（撤销后表要摆回它）
+        pMode->setCurrentIndex((nModeBefore + 1) % pMode->count());
+        expect(pSession->undo(&strWhy), "undo a pending station edit", strWhy);
+        pump(200);
+        expect(snap() == baSt0, "the station edit was applied, recorded and undone: solution byte for byte");
+        auto* pModeNow = qobject_cast<QComboBox*>(pSt->cellWidget(0, 2));   // 20261025 ZJH 变异 M41：还原后工位表按方案重读
+        expect(pModeNow && pModeNow->currentIndex() == nModeBefore, "the station table follows the undo", pModeNow ? QString::number(pModeNow->currentIndex()) : QStringLiteral("none"));
+    }
+    // 20261025 ZJH ⑤b 工位表改了、没等 1.5 s 落盘就切生产态：照样登记；回调机态撤得回来
+    pMode = pSt ? qobject_cast<QComboBox*>(pSt->cellWidget(0, 2)) : nullptr;   // 20261025 ZJH 撤销后表重建过
+    expect(pMode && pMode->count() > 1, "station trigger mode editor again");
+    if (pMode) {
+        const QByteArray baSt1 = snap();
+        const int nIdxSt = pSession->stack()->index();
+        pMode->setCurrentIndex((pMode->currentIndex() + 1) % pMode->count());
+        AppMode::instance().setMode(AppMode::Mode::Run);
+        pump(1900);
+        expect(pSession->stack()->index() == nIdxSt + 1 && !pSession->stack()->canRedo(), "a station edit made in setup is recorded although it is applied in run mode",
+               QString::number(pSession->stack()->index() - nIdxSt));
+        AppMode::instance().setMode(AppMode::Mode::Setup);
+        pump(100);
+        expect(pSession->undo(&strWhy) && snap() == baSt1, "and the station edit undoes after going back to setup", strWhy);
+    }
+    // 20261025 ZJH ⑥ 加相机（先不绑）→ 撤销：相机没了
+    pWin->refresh();
+    pump(200);
+    QListWidget* pFound = pWin->foundListForTest();
+    for (int i = 0; pFound && i < pFound->count(); ++i) {
+        if (pFound->item(i)->data(Qt::UserRole).toString().contains(QStringLiteral("SN2"))) pFound->setCurrentRow(i);
+    }
+    const QByteArray baCam0 = snap();
+    // 20261025 ZJH 评审 10：工位表改了一格、还在防抖就点「加入方案」——那一笔先写掉、自成一步（不然被末尾的重读丢掉）
+    auto* pModeCam = pSt ? qobject_cast<QComboBox*>(pSt->cellWidget(0, 2)) : nullptr;
+    if (pModeCam) pModeCam->setCurrentIndex((pModeCam->currentIndex() + 1) % pModeCam->count());
+    const int nIdxCam = pSession->stack()->index();
+    QTimer::singleShot(200, [] {   // 20261025 ZJH 「绑到哪个工位」：取消 = 先不绑
+        if (auto* pDlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) pDlg->reject();
+    });
+    pWin->addFoundCameraForTest();
+    pump(200);
+    expect(pSol->cameras.size() == 2, "a camera added", QString::number(pSol->cameras.size()));
+    expect(pSession->stack()->index() == nIdxCam + 2, "the pending station edit before it is its own step", QString::number(pSession->stack()->index() - nIdxCam));
+    expect(pSession->undo(&strWhy) && pSol->cameras.size() == 1, "undo the added camera", strWhy);
+    expect(pSession->undo(&strWhy) && snap() == baCam0, "undo the station edit made before it", strWhy);
+    // 20261025 ZJH ⑦ 导入采集序列 → 撤销
+    const QString strSeqDir = quartz::foundation::Paths::root() + QStringLiteral("/sequndo");
+    QDir().mkpath(strSeqDir);
+    {
+        QFile f(strSeqDir + QStringLiteral("/新序列.seq"));
+        if (f.open(QIODevice::WriteOnly)) f.write(R"({"Lanes": [{"DeviceType": "ImageSource", "DeviceId": "Cam1", "Actions": [{"Type": "AcquireImage", "Attributes": {"ImageName": "A"}}]}]})");
+    }
+    const QByteArray baAcq0 = snap();
+    expect(pWin->importAcqFileForTest(strSeqDir + QStringLiteral("/新序列.seq"), false), "a sequence imported");
+    pump(100);
+    expect(pSession->undo(&strWhy) && snap() == baAcq0, "undo the import: solution byte for byte", strWhy);
+    // 20261025 ZJH ⑦b 设备窗口里按 Ctrl+Y / Ctrl+Z（顶层窗口，主窗口的快捷键管不到）：走宿主给的撤 / 重做
+    QListWidget* pFocus = pWin->cameraListForTest();
+    pWin->activateWindow();
+    if (pFocus) pFocus->setFocus();
+    pump(100);
+    const int nKeys0 = *pnUndoRedo;
+    QTest::keyClick(pFocus ? static_cast<QWidget*>(pFocus) : static_cast<QWidget*>(pWin), Qt::Key_Y, Qt::ControlModifier);
+    pump(100);
+    expect(*pnUndoRedo == nKeys0 + 1 && snap() != baAcq0, "Ctrl+Y in the device window redoes the import", QString::number(*pnUndoRedo - nKeys0));
+    QTest::keyClick(pFocus ? static_cast<QWidget*>(pFocus) : static_cast<QWidget*>(pWin), Qt::Key_Z, Qt::ControlModifier);
+    pump(100);
+    expect(*pnUndoRedo == nKeys0 + 2 && snap() == baAcq0, "Ctrl+Z in the device window undoes it again");
+    // 20261025 ZJH ⑨ 调机态改了、没等落盘就切生产态（组合根先切模式再关窗，关窗那次落盘已是生产态）：那一笔照样登记；回调机态撤得回来
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    if (!pExp) { expect(false, "exposure editor before the run toggle"); return 1; }
+    const QByteArray baTog0 = snap();
+    pCam->mapVals[QStringLiteral("ExposureTime")] = QStringLiteral("9400");   // 20261025 ZJH 评审 7：相机在窗口背后被改过（对位基线复位这类）、表上还是旧值——撤销下发的要是相机此刻的
+    const QString strCamTog0 = pCam->mapVals.value(QStringLiteral("ExposureTime"));
+    const int nCountTog = pSession->stack()->index();   // 20261025 ZJH 按下标比（导入那步撤过、挂在重做位）
+    pCam->nMs = 40000;
+    pExp->setValue(9600);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(500);
+    expect(pSession->stack()->index() == nCountTog + 1 && !pSession->stack()->canRedo(), "an edit made in setup is recorded although it is flushed in run mode",
+           QString::number(pSession->stack()->index() - nCountTog));
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    expect(pSession->undo(&strWhy) && snap() == baTog0 && pCam->mapVals.value(QStringLiteral("ExposureTime")) == strCamTog0, "and undoes after going back to setup", strWhy);
+    // 20261025 ZJH ⑧ 生产态改的：照样生效（相机、方案都是 7000），不登记
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    if (!pExp) { expect(false, "exposure editor in run mode"); return 1; }
+    const int nCountRun = pSession->stack()->index();   // 20261025 ZJH 变异 M23：按下标比、且⑨撤掉的那步还在重做位（登记了会把它截掉，count 照样不变）
+    const bool bRedoRun = pSession->stack()->canRedo();
+    pCam->nMs = 50000;
+    pExp->setValue(7000);
+    pump(500);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("7000")
+               && pSol->cameras.value(QStringLiteral("Cam1")).toObject().value(QStringLiteral("features")).toObject().value(QStringLiteral("ExposureTime")).toString() == QStringLiteral("7000"),
+           "run mode: the edit reaches the camera and the solution", pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    expect(bRedoRun && pSession->stack()->index() == nCountRun && pSession->stack()->canRedo(), "run mode: not recorded (the redo tail is untouched)",
+           QString::number(pSession->stack()->index() - nCountRun));
+    // 20261025 ZJH ⑩ 评审 8：方案里原是数 8000、相机是 8500，改成 8000——方案照旧是数（按文本比没写）；撤、重做之后方案逐字节回到改完的样子
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    QString strErrNum;
+    pSol->restoreCameraFeature(QStringLiteral("Cam1"), QStringLiteral("ExposureTime"), QJsonValue(8000), &strErrNum);
+    pCam->mapVals[QStringLiteral("ExposureTime")] = QStringLiteral("8500");
+    pSession->clear(QString());   // 20261025 ZJH 方案在栈外改过（⑧ 生产态、上面直接写）：从这里重新开始
+    pWin->refreshAfterUndo(false);
+    pump(100);
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    if (!pExp) { expect(false, "exposure editor for the number case"); return 1; }
+    pCam->nMs = 60000;
+    pExp->setValue(8000);
+    pump(500);
+    const QByteArray baNum1 = snap();
+    const auto fnPlanExp = [pSol] { return pSol->cameras.value(QStringLiteral("Cam1")).toObject().value(QStringLiteral("features")).toObject().value(QStringLiteral("ExposureTime")); };
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("8000") && fnPlanExp().isDouble() && pSession->canUndo(),
+           "8000 reaches the camera, the plan keeps the number", pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    expect(pSession->undo(&strWhy) && pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("8500"), "undo sends 8500 back", strWhy);
+    expect(pSession->redo(&strWhy) && snap() == baNum1 && fnPlanExp().isDouble(), "redo: the plan is still the number, byte for byte", strWhy);
+    // 20261025 ZJH ⑪ 评审 9：改宽排着的结构重装到点时曝光还在 0.3 s 防抖里——先写掉曝光再重装（重装后重读参数表会清掉排着的行）
+    pWidth = qobject_cast<QSpinBox*>(fnEditor(QStringLiteral("Width")));
+    pExp = qobject_cast<QDoubleSpinBox*>(fnEditor(QStringLiteral("ExposureTime")));
+    if (!pWidth || !pExp) { expect(false, "width / exposure editors for the reassemble race"); return 1; }
+    pCam->nMs = 70000;
+    pWidth->setValue(1200);   // 20261025 ZJH 0.3 s 后写进方案、再 1.5 s 后重装（约 1.8 s）
+    pump(1650);
+    pExp->setValue(8200);     // 20261025 ZJH 约 1.95 s 才落盘：结构重装在它前面到点
+    pump(900);
+    expect(pCam->mapVals.value(QStringLiteral("ExposureTime")) == QStringLiteral("8200"), "an exposure edit pending when the structural reassemble fires is written first",
+           pCam->mapVals.value(QStringLiteral("ExposureTime")));
+    return g_nFails;
+}
+
 int scenarioAcqImport() {
     auto* pSol = new qv::Solution();   // 20261014 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -6760,6 +7060,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("machineedit")) nRc = scenarioMachineEdit();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("machineview")) nRc = scenarioMachineView();     // 20261012 ZJH Q8 评审 B
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
+    else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
     else if (strScenario == QStringLiteral("devicemotion")) nRc = scenarioDeviceMotion();   // 20261014 ZJH Q11b-T5
@@ -7092,6 +7393,15 @@ TEST_CASE("Q10c-T4 device window acquisition page: lists sequences with their st
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS acqimport")));
+}
+
+// 20261025 ZJH P2-b3a 设备窗口改的进撤销栈
+TEST_CASE("P2-b3a device window undo: a live camera parameter undo sends the old value (no reassemble), quick edits merge, structural parameters snapshot, pending edits are flushed first, station table / added camera / imported sequence undo, run mode is not recorded") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("deviceundo"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS deviceundo")));
 }
 
 TEST_CASE("Q11a-T5 wizard cyclic motion: word channels only, the map box shows defaults, edits go into the draft, overlap blocks step 1, the map survives switching, generation and a later edit reach the solution") {

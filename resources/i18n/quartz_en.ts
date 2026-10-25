@@ -23989,8 +23989,28 @@ Right-click: Start / Stop / Remove</translation>
             <translation>%1 = %2 is in effect</translation>
         </message>
         <message>
+            <source>改相机 %1 的%2</source>
+            <translation>Change %2 of camera %1</translation>
+        </message>
+        <message>
+            <source>设备窗口已经不在了</source>
+            <translation>The device window is gone</translation>
+        </message>
+        <message>
+            <source>没接相机</source>
+            <translation>no camera connected</translation>
+        </message>
+        <message>
+            <source>相机 %1 没收：%2——方案已放回，重装相机后按方案生效</source>
+            <translation>Camera %1 did not accept: %2 - the solution value is back and takes effect after the cameras are reassembled</translation>
+        </message>
+        <message>
             <source>结构参数（%1）已写进方案，重装失败，下次重装（重启、换型）时生效</source>
             <translation>Structural parameters (%1) were written into the solution, but the rebuild failed; they take effect at the next rebuild (restart or recipe switch)</translation>
+        </message>
+        <message>
+            <source>加相机 %1</source>
+            <translation>Add camera %1</translation>
         </message>
         <message>
             <source>已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页再改一格）时生效</source>
@@ -24007,6 +24027,10 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>没有改动</source>
             <translation>No changes</translation>
+        </message>
+        <message>
+            <source>改工位的相机 / 触发 / IO / 输出（%1 项）</source>
+            <translation>Change station cameras / trigger / IO / outputs (%1 items)</translation>
         </message>
         <message>
             <source>就绪</source>
@@ -24321,6 +24345,10 @@ Right-click: Start / Stop / Remove</translation>
             <translation>; assembly station "%1" reassembled</translation>
         </message>
         <message>
+            <source>导入采集序列「%1」</source>
+            <translation>Import acquisition sequence "%1"</translation>
+        </message>
+        <message>
             <source>重装失败</source>
             <translation>Rebuild failed</translation>
         </message>
@@ -24331,6 +24359,10 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>从相机重读当前值（改了的值会马上写进去，不用点应用）</source>
             <translation>Re-read the current values from the camera (changed values are written right away; there is no Apply)</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
         </message>
         <message>
             <source>先在「发现的相机」里选一台还没在方案里的</source>

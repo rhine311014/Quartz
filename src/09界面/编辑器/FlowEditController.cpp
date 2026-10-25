@@ -1557,9 +1557,10 @@ bool FlowEditController::undoRedoStep(bool bUndo, QString* pMsg) {
     if (!m_pUndoSession) return false;   // 20261025 ZJH 没接会话（调用方走老路）
     ++m_nGateGen;                        // 20261021 ZJH Q17 评审 A-4：撤销 / 重做之后「仍然写入」核的不再是用户看到的那一条
     m_pToolBar->clearHintAction();
-    const QString strText = bUndo ? m_pUndoSession->undoText() : m_pUndoSession->redoText();   // 20261025 ZJH 撤之前先记下是哪一步
     QString strWhy;   // 20261025 ZJH 没撤的原因 / 撤成了的告警
     const bool bDone = bUndo ? m_pUndoSession->undo(&strWhy) : m_pUndoSession->redo(&strWhy);   // 20261025 ZJH 走会话（闸、切工位、核对、审计都在那边）
+    // 20261025 ZJH P2-b3 评审 2：真正撤 / 重做的那一步（撤之前取栈顶不准：设备窗口防抖中的改动会先落盘压一条，撤的是它）
+    const QString strText = m_pUndoSession->lastStepText();
     bool bClean = bDone && strWhy.isEmpty();   // 20261025 ZJH 撤成了、没有告警
     if (bClean) {   // 20261025 ZJH 评审 4：直写方案的命令被拒了（下标照走、方案没变）——说原因，不说「已撤销 / 已重做」
         const QString strRefused = liveStepRefusal(bUndo, strText);

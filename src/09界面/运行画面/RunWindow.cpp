@@ -1282,6 +1282,7 @@ void RunWindow::hintUndoable(const QString& strText, int nMs, bool bRecorded) {
     const int nIndex = m_pUndoSession->stack()->index();      // 20261025 ZJH 刚记的那一步在栈里的位置与名字（按下去时核对还是不是它）
     const QString strStep = m_pUndoSession->undoText();
     m_pFooter->showHintAction(strText, nMs, tr("撤销这一步"), [this, nIndex, strStep] {
+        if (m_pUndoSession) m_pUndoSession->flushPending();   // 20261025 ZJH P2-b3：设备窗口防抖中的改动先落盘——落下来了栈顶就不是它，下面照常说「又做了别的」
         if (!m_pUndoSession || m_pUndoSession->stack()->index() != nIndex || m_pUndoSession->undoText() != strStep) {
             m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤
             return;
@@ -1900,27 +1901,30 @@ bool RunWindow::undoGate(QString* pWhy) const {
     return true;
 }
 
-void RunWindow::undoRedo(bool bUndo) {
-    if (!m_pUndoSession) return;   // 20261025 ZJH 没有会话（按钮本不露面）
+QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
+    if (pOk) *pOk = false;
+    if (!m_pUndoSession) return QString();   // 20261025 ZJH 没有会话（按钮本不露面）
     QString strMsg;   // 20261025 ZJH 给人看的结果
     bool bOk = false;
     if (m_pFlowEditor && m_pFlowEditor->undoSession() == m_pUndoSession) {
         bOk = m_pFlowEditor->undoRedoStep(bUndo, &strMsg);   // 20261025 ZJH 有编辑区：经它（作废「仍然写入」那一条）
     } else {
-        const QString strText = bUndo ? m_pUndoSession->undoText() : m_pUndoSession->redoText();
         QString strWhy;
         const bool bDone = bUndo ? m_pUndoSession->undo(&strWhy) : m_pUndoSession->redo(&strWhy);
         bOk = bDone && strWhy.isEmpty();
+        const QString strText = m_pUndoSession->lastStepText();   // 20261025 ZJH P2-b3 评审 2：真正撤 / 重做的那一步（可能是刚落盘的那笔）
         strMsg = bOk ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
     }
+    if (pOk) *pOk = bOk;
     // 20261025 ZJH P2-b2 评审 1：执行时没做成（反向命令被拒）——它撤不回去，压在下面的也就都撤不了：给一个「放弃撤销记录」的出口
     if (!bOk && m_pUndoSession->lastStepFailed()) {
         m_pFooter->showHintAction(strMsg, 15000, tr("放弃撤销记录"), [this] {
             if (m_pUndoSession) m_pUndoSession->clear(tr("已放弃之前的撤销记录"));
         });
-        return;
+        return strMsg;
     }
     if (!strMsg.isEmpty()) m_pFooter->showHint(strMsg, bOk ? 3000 : 8000);   // 20261025 ZJH 底栏说（顶栏哪个子页都看得见）
+    return strMsg;
 }
 
 void RunWindow::recordUndoStep(const QString& strText, const QString& strMergeKey) {

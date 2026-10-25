@@ -58,6 +58,7 @@ private:
     QByteArray m_baAfter;     // 20261025 ZJH 改后
     QString m_strMergeKey;    // 20261025 ZJH 合并键（空 = 不合并）
     qint64 m_nAtMs = 0;       // 20261025 ZJH 最近一次推进来的时刻（会话的钟）
+    int m_nGen = 0;           // 20261025 ZJH P2-b3：推进来时会话的合并代号（中间撤 / 重做过就不合）
     QVector<FileSnap> m_vecFiles;   // 20261025 ZJH P2-b2：一起改了的盘上文件（撤销写回改前、重做写回改后）
     bool m_bFirst = true;     // 20261025 ZJH 第一次 redo（推进栈那一下）
 };
@@ -67,10 +68,15 @@ private:
 class ActionCommand : public QUndoCommand {
 public:
     using ActionFn = std::function<bool(QString* pWhy)>;
-    ActionCommand(UndoSession& session, const QString& strText, ActionFn fnUndo, ActionFn fnRedo);
+    ActionCommand(UndoSession& session, const QString& strText, ActionFn fnUndo, ActionFn fnRedo, const QString& strMergeKey = QString(), qint64 nAtMs = 0);
     void undo() override;
     void redo() override;
+    int id() const override;                               // 20261025 ZJH P2-b3：有合并键才参与合并
+    bool mergeWith(const QUndoCommand* pOther) override;   // 20261025 ZJH 同键、1 s 内：撤销留前一条的、重做取后一条的（连拖相机参数）
 private:
+    QString m_strMergeKey;          // 20261025 ZJH 合并键（空 = 不合并）
+    qint64 m_nAtMs = 0;             // 20261025 ZJH 最近一次推进来的时刻
+    int m_nGen = 0;                 // 20261025 ZJH 推进来时会话的合并代号（中间撤 / 重做过就不合）
     void run(const ActionFn& fn);   // 20261025 ZJH 做一次，结果告诉会话
     UndoSession& m_session;         // 20261025 ZJH 报结果给它
     ActionFn m_fnUndo;              // 20261025 ZJH 撤销做的
@@ -103,6 +109,9 @@ public:
     bool canRedo() const { return m_stack.canRedo(); }
     QString undoText() const { return m_stack.undoText(); }
     QString redoText() const { return m_stack.redoText(); }
+    // 20261025 ZJH P2-b3 评审 2：上一次 undo / redo 真正执行的那一步的名字（撤之前取 undoText 不准：落盘回调会先压一条防抖中的改动，撤的是它）；
+    // 执行之前就被拒了是空的
+    QString lastStepText() const { return m_strLastStepText; }
 
     // ---- 写入方告诉会话的 ----
     void acknowledge();                           // 20261025 ZJH 栈认得的写入做完了（编辑器同步完、命令推完）：记下方案此刻的样子
@@ -114,7 +123,12 @@ public:
     bool recordStep(const QString& strText, const QByteArray& baBefore, const QVector<FileSnap>& vecFiles = {});
     QByteArray stepSnapshot() const;   // 20261025 ZJH 评审 6：方案此刻的紧凑 JSON（带工作区页签：结构步与切配方的对齐用；核对「认得的方案」照旧用 currentSnapshot）
     // 20261025 ZJH P2-b2 反向命令（改工位名、切配方）：动作已经做完了，压一条；不认工位
-    bool recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo);
+    // 20261025 ZJH P2-b3：strMergeKey 非空——与栈顶同键、1 s 内的那条合成一条（撤销用前一条的、重做用后一条的：连着拖曝光只算一步）
+    bool recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());
+    // 20261025 ZJH P2-b3：撤 / 重做之前先叫的（设备窗口把还在防抖的改动写掉、登记上——不然撤完一重读它就丢了）；可以挂多个
+    void addFlushFn(std::function<void()> fn) { m_vecFlushFns.push_back(std::move(fn)); }
+    // 20261025 ZJH P2-b3：当场叫一遍落盘回调（撤 / 重做自己会叫；宿主在核对「栈顶还是不是那一步」之前叫——底栏「撤销这一步」）。落盘期间再叫不重入
+    void flushPending();
     static QVector<FileSnap> captureFiles(const QStringList& lstPaths);   // 20261025 ZJH 动手前：读这些文件此刻的字节
     // 20261025 ZJH 动手后：读改后的字节，去掉没变的；读不开的（前后任一次）丢掉、路径写进 *pUnreadable（宿主告诉人：撤销时这几份不会写回）
     static void finishFiles(QVector<FileSnap>* pVec, QStringList* pUnreadable = nullptr);
@@ -124,6 +138,9 @@ public:
     void setFilesWrittenFn(std::function<void()> fn) { m_fnFilesWritten = std::move(fn); }   // 20261025 ZJH 评审 10：撤 / 重做写回过盘上文件之后（宿主重扫方案库）
     bool lastStepFailed() const { return m_bLastStepFailed; }   // 20261025 ZJH 上一次撤 / 重做是执行时没做成（不是闸拦的）：宿主给「放弃撤销记录」的出口
     void setClockFn(std::function<qint64()> fn) { m_fnClock = std::move(fn); }   // 20261025 ZJH 合并用的钟（毫秒；用例换成假钟；缺省单调钟）
+    // 20261025 ZJH P2-b3：合并代号——每撤 / 重做一次加一；命令只和同一代号的合（撤 / 重做之后 1 s 内再改同一个参数是新的一步，
+    // 不能合进刚撤 / 重做过的那一步，也不能合进撤掉一步后露出来的前一步）
+    int mergeGen() const { return m_nMergeGen; }
     bool checkUntouched();                        // 20261025 ZJH 方案还是上一次认得的样子吗；不是（栈外写过）就清栈、交回假
     // 20261025 ZJH 清栈（换了方案、栈外写入……），strReason 给底栏说。撤 / 重做正在执行那一条命令时（还原后重装重铺里有人要清）推迟到这一步做完再清——
     // QUndoStack 正在跑的命令不能删（评审 1）
@@ -165,6 +182,8 @@ private:
     bool m_bNextUntagged = false;                              // 20261025 ZJH P2-b2 接下来推进来的这条不认工位
     bool m_bLastStepFailed = false;                            // 20261025 ZJH 上一次撤 / 重做是执行时没做成
     std::function<void()> m_fnFilesWritten;                    // 20261025 ZJH 宿主：写回过盘上文件之后
+    QVector<std::function<void()>> m_vecFlushFns;              // 20261025 ZJH P2-b3：撤 / 重做之前先叫的
+    qint64 nowMs() const;                                      // 20261025 ZJH 合并用的时刻（假钟 / 单调钟）
     bool m_bStepping = false;                                  // 20261025 ZJH 正在执行撤 / 重做那一条命令（这时要清栈只记下、做完再清）
     bool m_bClearPending = false;                              // 20261025 ZJH 执行期间有人要清栈
     QString m_strPendingReason;                                // 20261025 ZJH 推迟的那次清栈的原因
@@ -176,6 +195,9 @@ private:
     std::function<bool(QString*)> m_fnGate;                    // 20261025 ZJH 宿主：此刻能不能撤
     std::function<bool(bool, QString*)> m_fnAfterRestore;      // 20261025 ZJH 宿主：快照还原之后重装 / 刷新
     std::function<qint64()> m_fnClock;                         // 20261025 ZJH 合并用的钟（空 = 单调钟）
+    int m_nMergeGen = 0;   // 20261025 ZJH P2-b3：合并代号（见 mergeGen）
+    bool m_bFlushing = false;    // 20261025 ZJH P2-b3 评审 4：正在叫落盘回调（工位表落盘会重装、可能弹框：嵌套事件循环里再按撤销不重入）
+    QString m_strLastStepText;   // 20261025 ZJH P2-b3 评审 2：上一次真正执行的那一步
 };
 
 }  // namespace quartz::ui

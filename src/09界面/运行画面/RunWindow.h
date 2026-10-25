@@ -159,7 +159,8 @@ public:
     void setUndoSession(UndoSession* pSession);
     UndoSession* undoSession() const { return m_pUndoSession; }
     bool undoGate(QString* pWhy) const;              // 20261025 ZJH 窗口这一侧此刻能不能撤：只在调机态（P2b-5）
-    void undoRedo(bool bUndo);                       // 20261025 ZJH 顶栏按钮与快捷键同一条路，结果写底栏
+    // 20261025 ZJH 顶栏按钮与快捷键同一条路，结果写底栏；P2-b3：交回同一句（设备窗口里按 Ctrl+Z 在它自己的页脚也说），*pOk = 撤成了、没有告警
+    QString undoRedo(bool bUndo, bool* pOk = nullptr);
     // 20261025 ZJH 已写进方案的改动事后登记成一步（判定总表、上下限框、开放参数控件；没有会话、生产态不做事）；strMergeKey 见 UndoSession::recordApplied
     void recordUndoStep(const QString& strText, const QString& strMergeKey = QString());
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）

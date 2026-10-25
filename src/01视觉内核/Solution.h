@@ -111,6 +111,9 @@ public:
     // 这些都属于流程层：存盘写进 flows/<流程>.flow.json，对用同一流程的全部配方生效。**不发回调**——即时参数由调用方另走
     // SolutionAssembler::setCameraFeature 在线生效；结构参数、触发与绑定要调用方存盘后重装配
     bool setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr);
+    // 20261025 ZJH P2-b3：撤销用——把一个相机参数放回原来的 JSON 值（数还是数、文本还是文本；Undefined = 原来没设，删掉这个键）。
+    // 没变不置脏不审计；变了置脏、记审计。相机不在方案里交回假
+    bool restoreCameraFeature(const QString& strCamera, const QString& strKey, const QJsonValue& value, QString* pErr);
     bool setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr);
     bool setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr);
     bool setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr);

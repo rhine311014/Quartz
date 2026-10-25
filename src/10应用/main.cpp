@@ -2885,6 +2885,9 @@ int main(int argc, char* argv[]) {
     // 20261025 ZJH P2-b：方案会话的撤销栈接线——编辑器先接（它停掉自己那几处快捷键）、运行窗口后接（挂全窗口快捷键与顶栏「↶ / ↷」）
     editor.setUndoSession(&undoSession);
     window.setUndoSession(&undoSession);
+    deviceWin.setUndoSession(&undoSession);   // 20261025 ZJH P2-b3：设备窗口改的相机参数、绑定、加相机、导入采集序列进栈
+    // 20261025 ZJH P2-b3 评审 13：设备窗口是顶层窗口，里面按 Ctrl+Z / Ctrl+Y 走主窗口同一条路（闸、编辑区、底栏都一样），结果也写设备窗口的页脚
+    deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
     undoSession.setGateFn([&window, &editor, &lineRt](QString* pWhy) {
         if (!window.undoGate(pWhy)) return false;       // 20261025 ZJH 生产态不撤
@@ -2903,17 +2906,20 @@ int main(int argc, char* argv[]) {
     });
     // 20261025 ZJH 快照还原之后（P2b-3）：只差参数——已经热更新过，几处参数面板重读；结构变了——经产线运行时全量重装（保持原运行态，同编辑器应用），
     // 再重铺、选回编辑器那个工位
-    undoSession.setAfterRestoreFn([&lineRt, &window, &editor, &setup](bool bStructural, QString* pWhy) {
+    undoSession.setAfterRestoreFn([&lineRt, &window, &editor, &setup, &deviceWin](bool bStructural, QString* pWhy) {
         if (!bStructural) {
             window.refreshParams();                                                  // 20261025 ZJH 运行画面只读参数页签、开放参数控件、上下限总表
             editor.onExternalParamCommitted(editor.currentStation(), QString(), QString());   // 20261025 ZJH 编辑器属性面板、工作区、「尚未设定」角标
             setup.refreshParams();                                                   // 20261025 ZJH 节点设置窗口（开着同一个节点时）
+            deviceWin.refreshAfterUndo(false);                                       // 20261025 ZJH P2-b3：设备窗口开着就按方案重读（轻量：不枚举相机）
             return true;
         }
         QString strErr;   // 20261025 ZJH 重装没成的原因
         const bool bOk = lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
                                            quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::ApplyTopology, false), true, &strErr);
         window.reloadStations(QCoreApplication::translate("quartz::app::main", "撤销 / 重做换回了方案结构：编辑区已按方案重读"), editor.currentStation());
+        // 20261025 ZJH P2-b3：设备窗口按方案重读（相机、工位表、采集序列）——放在重装之后：「相机」一列读的是新装上的相机此刻的值；排着的结构重装作废
+        deviceWin.refreshAfterUndo(true);
         if (!bOk && pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "方案已经换回去了，但重装没成：%1").arg(strErr);
         return bOk;
     });

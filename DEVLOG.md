@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 14:10 - P2-b3a 设备窗口改动进栈
+- **修改文件**: `src/09界面/编辑器/UndoSession.h/.cpp`, `src/01视觉内核/Solution.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/main.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestDeviceConfig.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`, `docs/superpowers/specs/2026-10-25-quartz-p2b3-device-survey.md`（新增）
+- **修改类型**: 新增 / 修复
+- **修改内容**: 即时相机参数登记成反向命令（撤销 = 相机此刻的值下发回相机、方案原值原样放回 `Solution::restoreCameraFeature`，不重装；同相机同一组键 1 s 内合一步；相机不收时方案照样放回、告警），结构 / 下次生效参数、工位表、加相机、导入采集序列登记成结构快照步。会话加落盘回调（撤 / 重做前先写掉设备窗口防抖中的改动；落盘前先核对栈外写入；落盘期间不重入）、`lastStepText`（报真正撤的那一步）、合并代号（撤 / 重做之后不再合进之前的步——快照命令同病一起修）。设备窗口：生产态不登记按改的那一刻定、窗口里 Ctrl+Z / Ctrl+Y、还原后轻量重读（不枚举相机、作废排着的结构重装）、结构重装前先交防抖中的参数（原有缺陷）、加相机 / 导入前先落盘、QPointer。评审（Sonnet）重要 6 / 次要 8：改 12 处、2 处写进取舍；变异 45 处全红（第一轮存活 2 处补断言后变红）；全量 4476 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b3 撤销栈（设备）
+
 ### 11:40 - P2-b2b 切配方进栈
 - **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/编辑器/UndoSession.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestRecipeManager.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增 / 修复

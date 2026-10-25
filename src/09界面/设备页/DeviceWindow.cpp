@@ -1,4 +1,7 @@
 #include "DeviceWindow.h"
+#include "UndoSession.h"   // 20261025 ZJH P2-b3：方案会话的撤销栈
+#include "AppMode.h"       // 20261025 ZJH P2-b3：生产态不登记
+#include "EditorKeys.h"    // 20261025 ZJH P2-b3 评审 13：撤 / 重做的键与主窗口同一张表
 #include "CommPage.h"   // 20261020 ZJH Q15b-P2 通讯页
 #include "AppSettings.h"      // 预览视图引擎按系统设置（与运行画面的工位格同一口径）
 #include "ButtonTone.h"
@@ -31,7 +34,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPointer>      // 20261025 ZJH P2-b3 评审 12：撤销命令里认窗口还在不在
 #include <QPushButton>
+#include <QShortcut>     // 20261025 ZJH P2-b3 评审 13：窗口里的 Ctrl+Z / Ctrl+Y
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -425,6 +430,7 @@ void DeviceWindow::rebuildFeatureTable() {
     const QString strCam = currentCamera();
     m_strFeatCam = strCam;    // 20261004 ZJH 参数表从此对应这台（排着的改动写给它）
     m_setFeatDirty.clear();   // 20261004 ZJH 行号作废：表要整张重建
+    m_bFeatEditInSetup = false;   // 20261025 ZJH P2-b3：排着的改动作废了
     m_vecFeatRows.clear();
     m_mapInitial.clear();
     m_pFeatTable->setRowCount(0);
@@ -504,6 +510,7 @@ void setEditorValue(QWidget* pEditor, const QString& strValue) {
 
 void DeviceWindow::onFeatureEdited(int nRow, bool bNow) {
     m_setFeatDirty.insert(nRow);   // 记下这一行，写的时候以编辑器此刻的值为准
+    if (undoRecording()) m_bFeatEditInSetup = true;   // 20261025 ZJH P2-b3 评审 5：调机态改的——落盘时已切到生产态也照样登记
     if (bNow) flushFeatureEdits(); // 回车 / 失焦 / 下拉选中：当场写
     else m_pFeatTimer->start();    // 拖箭头、滚轮：停手 0.3 s 再写（每次都重新计时）
 }
@@ -514,6 +521,8 @@ void DeviceWindow::flushFeatureEdits() {
     QList<int> lstRows = m_setFeatDirty.values();   // 按行号顺序写（状态行的说明也按表上的顺序）
     std::sort(lstRows.begin(), lstRows.end());
     m_setFeatDirty.clear();
+    const bool bSetupEdit = m_bFeatEditInSetup;   // 20261025 ZJH P2-b3 评审 5：这一批是不是调机态改的
+    m_bFeatEditInSetup = false;
     const QString strCam = m_strFeatCam;   // 表对应的那台（换相机时排着的改动写给原来那台）
     if (strCam.isEmpty()) return;
     if (!canEdit()) {   // 写的那一刻再查一次：打开窗口之后可能已经注销或降权
@@ -529,6 +538,13 @@ void DeviceWindow::flushFeatureEdits() {
     QStringList lstMsg;    // 状态行：写了什么、吸附成了什么、哪些没写进去
     bool bError = false;   // 有没有没写进去的
     bool bEdited = false;  // 方案改没改（改了要喊组合根刷新别的窗口）
+    // 20261025 ZJH P2-b3：撤销登记——动手前的方案（有结构 / 下次生效参数时整步快照）、即时参数逐个记下改前改后（撤销直接下发旧值）
+    const bool bRecord = m_pUndoSession && (undoRecording() || bSetupEdit);   // 20261025 ZJH 评审 5：此刻调机态，或改的那一刻是调机态
+    const QByteArray baBefore = bRecord ? m_pUndoSession->stepSnapshot() : QByteArray();
+    QVector<LiveFeatureChange> vecLiveOld;   // 20261025 ZJH 即时参数：改前（相机值、方案里的原值）
+    QVector<LiveFeatureChange> vecLiveNew;   // 20261025 ZJH 即时参数：改后
+    QStringList lstLabels;                   // 20261025 ZJH 改了的参数中文名（步名）
+    bool bPlanChange = false;                // 20261025 ZJH 有没有结构 / 下次生效参数
     for (const int i : lstRows) {
         if (i < 0 || i >= m_vecFeatRows.size()) continue;   // 表重建过：行号作废
         QWidget* pEditor = m_pFeatTable->cellWidget(i, kFeatNew);
@@ -547,6 +563,13 @@ void DeviceWindow::flushFeatureEdits() {
             continue;
         }
         QString strErr;   // 写不进去的原因
+        QString strCamBefore = row.info.strValue;   // 20261025 ZJH P2-b3：相机此刻的值（撤销下发它）
+        if (bRecord && plan.kind == FeatureEditKind::Live && m_hooks.fnFeatureInfo) {   // 20261025 ZJH 评审 7：表上那份是上次回读的，下发前现读一次（对位基线复位这类瞬时写会改相机）
+            vision::FeatureInfo fiNow;
+            QString strInfoErr;
+            if (m_hooks.fnFeatureInfo(strCam, row.strKey, &fiNow, &strInfoErr)) strCamBefore = fiNow.strValue;
+        }
+        const QJsonValue jvPlanBefore = m_solution.cameras.value(strCam).toObject().value(QStringLiteral("features")).toObject().value(row.strKey);   // 20261025 ZJH 方案里的原值
         if (plan.kind == FeatureEditKind::Live && m_hooks.fnApplyLive && !m_hooks.fnApplyLive(strCam, row.strKey, plan.strValue, &strErr)) {
             // 即时参数先在线直写；相机不收就不改方案（免得方案与相机对不上）
             lstMsg << tr("%1 没写进相机：%2").arg(row.strLabel, strErr);
@@ -560,6 +583,15 @@ void DeviceWindow::flushFeatureEdits() {
             continue;
         }
         bEdited = true;
+        lstLabels << row.strLabel;
+        if (plan.kind == FeatureEditKind::Live) {   // 20261025 ZJH P2-b3：即时参数记改前改后
+            // 20261025 ZJH 评审 8：改后的方案值写完回读（方案里原是数 8000、相机不同时改成 8000：按文本比没写，方案里还是数——重做要放回的是它）
+            const QJsonValue jvPlanAfter = m_solution.cameras.value(strCam).toObject().value(QStringLiteral("features")).toObject().value(row.strKey);
+            vecLiveOld.push_back({row.strKey, strCamBefore, jvPlanBefore});
+            vecLiveNew.push_back({row.strKey, plan.strValue, jvPlanAfter});
+        } else {
+            bPlanChange = true;
+        }
         row.strPlanValue = plan.strValue;
         if (QTableWidgetItem* pPlan = m_pFeatTable->item(i, kFeatPlan)) pPlan->setText(plan.strValue);
         if (plan.kind == FeatureEditKind::Live) {
@@ -584,10 +616,123 @@ void DeviceWindow::flushFeatureEdits() {
         }
     }
     if (bEdited) emit solutionEdited();
+    if (bEdited && bRecord) {
+        const QString strText = tr("改相机 %1 的%2").arg(strCam, lstLabels.join(tr("、")));   // 20261025 ZJH 步名
+        if (bPlanChange) {
+            // 20261025 ZJH 有结构 / 下次生效参数：整步快照（撤销 = 方案换回去、重装——结构参数没有在线入口）
+            m_pUndoSession->recordStep(strText, baBefore);
+        } else {
+            // 20261025 ZJH 只有即时参数：反向命令（撤销 = 旧值直接下发给相机、方案里放回，不重装）；同一台相机同一组键 1 s 内合成一步（拖箭头、滚轮）
+            QStringList lstKeys;
+            for (const LiveFeatureChange& c : vecLiveNew) lstKeys << c.strKey;
+            QVector<LiveFeatureChange> vecUndo = vecLiveOld;
+            std::reverse(vecUndo.begin(), vecUndo.end());   // 20261025 ZJH 撤销倒着来
+            const QPointer<DeviceWindow> pSelf(this);   // 20261025 ZJH 评审 12：栈比窗口活得久时不碰已析构的窗口
+            const auto fnApply = [pSelf, strCam](const QVector<LiveFeatureChange>& vec, QString* pWhy) {
+                if (!pSelf) {
+                    if (pWhy) *pWhy = tr("设备窗口已经不在了");
+                    return false;
+                }
+                return pSelf->applyLiveFeaturesForUndo(strCam, vec, pWhy);
+            };
+            m_pUndoSession->recordAction(strText,
+                                         [fnApply, vecUndo](QString* pWhy) { return fnApply(vecUndo, pWhy); },
+                                         [fnApply, vecLiveNew](QString* pWhy) { return fnApply(vecLiveNew, pWhy); },
+                                         QStringLiteral("cam/%1/%2").arg(strCam, lstKeys.join(QLatin1Char('|'))));
+        }
+    }
     if (!lstMsg.isEmpty()) setStatus(m_pLblFeat, lstMsg.join(tr("；")), bError);
 }
 
+void DeviceWindow::setUndoSession(UndoSession* pSession) {
+    m_pUndoSession = pSession;
+    if (pSession && !m_bFlushRegistered) {   // 20261025 ZJH 撤 / 重做之前先把还在防抖的写掉（评审 12：只挂一次；会话没有摘除接口，窗口先死时回调认 QPointer）
+        m_bFlushRegistered = true;
+        const QPointer<DeviceWindow> pSelf(this);
+        pSession->addFlushFn([pSelf] {
+            if (pSelf) pSelf->flushPendingForUndo();
+        });
+    }
+}
+
+void DeviceWindow::refreshAfterUndo(bool bStructural) {
+    if (bStructural) {   // 20261025 ZJH 评审 9：重装已经做了——排着的结构重装作废（不然 1.5 s 后再重装一次、说「已重装生效」，它的重读还会丢掉防抖中的参数）
+        if (m_pStructTimer) m_pStructTimer->stop();
+        m_lstStructPending.clear();
+    }
+    if (!isVisible()) return;   // 20261025 ZJH 关着：下次打开 open() 全量刷新
+    pollPreview();              // 20261025 ZJH 重装会把预览清掉：界面收回
+    refreshCameraList();
+    rebuildFeatureTable();
+    refreshStationTable();
+    refreshAcqList();
+}
+
+void DeviceWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn) {
+    const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
+    m_fnUndoRedo = std::move(fn);
+    if (!bFirst) return;
+    const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
+        auto* pSc = new QShortcut(seq, this);
+        pSc->setContext(Qt::WindowShortcut);   // 20261025 ZJH 本窗口激活时；编辑框里打字时的 Ctrl+Z 照旧归编辑框（它先接快捷键覆盖事件）
+        connect(pSc, &QShortcut::activated, this, [this, bUndo] {
+            if (!m_fnUndoRedo) return;
+            bool bOk = false;
+            const QString strMsg = m_fnUndoRedo(bUndo, &bOk);
+            if (!strMsg.isEmpty()) setStatus(currentPageStatus(), strMsg, !bOk);   // 20261025 ZJH 结果写当前页的页脚（主窗口底栏在后面看不见）
+        });
+    };
+    fnShortcut(keys::undo(), true);
+    fnShortcut(keys::redo(), false);
+    fnShortcut(keys::redoAlt(), false);
+}
+
+QLabel* DeviceWindow::currentPageStatus() const {
+    const QWidget* pPage = m_pTabs ? m_pTabs->currentWidget() : nullptr;
+    for (QLabel* pLbl : {m_pLblFeat, m_pLblStation, m_pLblIo, m_pLblMotion, m_pLblAcq}) {   // 20261025 ZJH 当前页上的那个页脚
+        if (pLbl && pPage && pPage->isAncestorOf(pLbl)) return pLbl;
+    }
+    return m_pLblFeat;   // 20261025 ZJH 通讯页没有这类页脚：写相机页的
+}
+
+bool DeviceWindow::undoRecording() const {
+    return m_pUndoSession && AppMode::instance().mode() == AppMode::Mode::Setup;   // 20261025 ZJH 生产态不进栈（P2b-5）
+}
+
+void DeviceWindow::flushPendingForUndo() {
+    if (m_pFeatTimer && m_pFeatTimer->isActive()) flushFeatureEdits();             // 20261025 ZJH 相机参数还在 0.3 s 防抖里
+    if (m_pStationTimer && m_pStationTimer->isActive()) {                          // 20261025 ZJH 工位表还在 1.5 s 防抖里
+        m_pStationTimer->stop();
+        onApplyStations();
+    }
+}
+
+bool DeviceWindow::applyLiveFeaturesForUndo(const QString& strCam, const QVector<LiveFeatureChange>& vecChanges, QString* pWhy) {
+    // 20261025 ZJH 逐个：先下发给相机，再把方案里的值放回。相机不收（掉线、此刻范围变了）方案照样放回、交回告警——
+    // 撤销以方案为准：当成没做成会让这一步一直撤不动、挡住更早的撤销；相机下次打开 / 重装按方案下发，参数表「方案 / 相机」两列也看得出差
+    QStringList lstRejected;   // 20261025 ZJH 相机没收的（键与原因）
+    // 20261025 ZJH 评审 11：没收的相机，装配层的回放副本还是撤掉的值（掉线重连按它回放）——告警说「重装相机后」，不说「下次打开」
+    for (const LiveFeatureChange& c : vecChanges) {
+        QString strErr;
+        if (!m_hooks.fnApplyLive || !m_hooks.fnApplyLive(strCam, c.strKey, c.strCamValue, &strErr)) {
+            lstRejected << tr("%1（%2）").arg(c.strKey, strErr.isEmpty() ? tr("没接相机") : strErr);
+        }
+        if (!m_solution.restoreCameraFeature(strCam, c.strKey, c.jvPlan, &strErr)) {   // 20261025 ZJH 方案里没这台相机：真没做成
+            if (pWhy) *pWhy = strErr;
+            return false;
+        }
+    }
+    emit solutionEdited();
+    if (isVisible() && currentCamera() == strCam) rebuildFeatureTable();   // 20261025 ZJH 开着、看的是这台：表跟上
+    if (!lstRejected.isEmpty() && pWhy) {   // 20261025 ZJH 做成了、有告警
+        *pWhy = tr("相机 %1 没收：%2——方案已放回，重装相机后按方案生效").arg(strCam, lstRejected.join(tr("；")));
+    }
+    return true;   // 20261025 ZJH 方案放回了
+}
+
 void DeviceWindow::flushStructural() {
+    // 20261025 ZJH P2-b3 评审 9：重装后要重读参数表（清掉排着的行）——防抖中的参数先写掉，不然拖着曝光时碰上这一下就丢了
+    if (m_pFeatTimer && m_pFeatTimer->isActive()) flushFeatureEdits();
     if (m_pStructTimer) m_pStructTimer->stop();
     if (m_lstStructPending.isEmpty()) return;
     const QStringList lstKeys = m_lstStructPending;   // 这一轮重装覆盖的参数（中文名）
@@ -608,6 +753,9 @@ void DeviceWindow::onAddFoundCamera() {
         setStatus(m_pLblFeat, tr("需要「设备设置」权限"), true);
         return;
     }
+    // 20261025 ZJH P2-b3 评审 10：防抖中的先写掉、各自成步——不然在下面「绑到哪个工位」框的事件循环里到点，被这一步的前后快照一起吞进去；
+    // 工位表的那笔原来还会被末尾的重读丢掉
+    flushPendingForUndo();
     const QListWidgetItem* pItem = m_pListFound->currentItem();
     if (!pItem || !(pItem->flags() & Qt::ItemIsEnabled) || pItem->data(Qt::UserRole).toString().isEmpty()) {
         setStatus(m_pLblFeat, tr("先在「发现的相机」里选一台还没在方案里的"), true);
@@ -615,6 +763,7 @@ void DeviceWindow::onAddFoundCamera() {
     }
     const QStringList lst = pItem->data(Qt::UserRole).toString().split(QLatin1Char('\t'));   // 品牌 \t 序列号
     const QString strName = m_solution.freeCameraName();
+    const QByteArray baBefore = undoRecording() ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261025 ZJH P2-b3：动手前的方案（加相机 + 绑工位一起算一步）
     QString strErr;
     if (!m_solution.addCamera(strName, lst.value(0), lst.value(1), &strErr)) {
         setStatus(m_pLblFeat, strErr, true);
@@ -669,6 +818,7 @@ void DeviceWindow::onAddFoundCamera() {
             }
         }
     }
+    if (!baBefore.isEmpty()) m_pUndoSession->recordStep(tr("加相机 %1").arg(strName), baBefore);   // 20261025 ZJH P2-b3：结构快照步（绑没绑上都算这一步：方案此刻的样子）
     refreshCameraList();
     refreshFoundList();
     refreshStationTable();   // 工位页的相机列跟着变
@@ -854,12 +1004,14 @@ void DeviceWindow::refreshStationTable() {
         // 接收者是格子本身，表重建删掉格子时连接随之断开）
         for (QComboBox* pCombo : {pCam, pMode, pLine, pEdge, pIoDev, pIoEdge, pOutDev}) {
             connect(pCombo, &QComboBox::currentIndexChanged, pCombo, [this] {
+                if (undoRecording()) m_bStationEditInSetup = true;   // 20261025 ZJH P2-b3 评审 5：调机态改的
                 m_pStationTimer->start();
                 setStatus(m_pLblStation, tr("停手片刻就应用并重装…"), false);
             });
         }
         for (QSpinBox* pSpin : {pDelay, pTimeout, pIoLine, pOk, pNg, pPulse}) {
             connect(pSpin, &QSpinBox::valueChanged, pSpin, [this] {
+                if (undoRecording()) m_bStationEditInSetup = true;   // 20261025 ZJH P2-b3 评审 5：调机态改的
                 m_pStationTimer->start();
                 setStatus(m_pLblStation, tr("停手片刻就应用并重装…"), false);
             });
@@ -900,6 +1052,10 @@ void DeviceWindow::onApplyStations() {
         row.nPulseMs = qobject_cast<QSpinBox*>(m_pStationTable->cellWidget(i, kBindPulse))->value();
     }
     int nChanged = 0;
+    const bool bSetupEdit = m_bStationEditInSetup;   // 20261025 ZJH P2-b3 评审 5：这一批是不是调机态改的
+    m_bStationEditInSetup = false;
+    const bool bRecord = m_pUndoSession && (undoRecording() || bSetupEdit);
+    const QByteArray baBefore = bRecord ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261025 ZJH P2-b3：动手前的方案
     const QString strProblem = applyBindingRows(&m_solution, rows, &nChanged);
     if (!strProblem.isEmpty()) {
         setStatus(m_pLblStation, tr("没应用（方案没动）：%1").arg(strProblem), true);
@@ -910,6 +1066,7 @@ void DeviceWindow::onApplyStations() {
         return;
     }
     emit solutionEdited();
+    if (!baBefore.isEmpty()) m_pUndoSession->recordStep(tr("改工位的相机 / 触发 / IO / 输出（%1 项）").arg(nChanged), baBefore);   // 20261025 ZJH P2-b3：结构快照步（撤销 = 换回去、重装）
     const bool bRebuilt = rebuildNow();   // 20261004 ZJH 改了就生效：直接重装，不再问「现在重建？」
     refreshStationTable();
     refreshCameraList();
@@ -1570,6 +1727,7 @@ bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<boo
         setStatus(m_pLblAcq, tr("导入采集序列要「设备设置」权限"), true);   // 20261014 ZJH 页脚说要什么权限
         return false;   // 20261014 ZJH 不导
     }
+    flushPendingForUndo();   // 20261025 ZJH P2-b3 评审 10：防抖中的先写掉、各自成步（覆盖确认框、重装失败框的事件循环里到点会被这一步吞进去）
     QFile f(strPath);                                        // 20261014 ZJH 文件
     if (!f.open(QIODevice::ReadOnly)) {
         setStatus(m_pLblAcq, tr("打不开 %1：%2").arg(strPath, f.errorString()), true);
@@ -1603,6 +1761,7 @@ bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<boo
         }
     }
     const QJsonValue jvOld = m_solution.acquisition.value(QStringLiteral("sequences")).toObject().value(strName);   // 20261014 ZJH 原内容（重装失败退回用；没有 = undefined）
+    const QByteArray baBefore = undoRecording() ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261025 ZJH P2-b3：动手前的方案
     QString strErr;                                          // 20261014 ZJH 导入失败原因
     AcqImportResult eRes = importAcqSequence(&m_solution, strName, ba, false, &strErr, strPath);   // 20261014 ZJH 先不覆盖地试（重名才问）；来源路径进审计
     if (eRes == AcqImportResult::Exists) {                   // 20261014 ZJH 重名：问过才覆盖（被引用着的说清楚会立即重装）
@@ -1651,6 +1810,7 @@ bool DeviceWindow::importAcqFile(const QString& strPath, const std::function<boo
         }
         strDone += tr("；装配工位「%1」已重装").arg(strUsers);   // 20261014 ZJH 页脚补一句已重装
     }
+    if (!baBefore.isEmpty()) m_pUndoSession->recordStep(tr("导入采集序列「%1」").arg(strName), baBefore);   // 20261025 ZJH P2-b3：结构快照步（撤销 = 换回去、重装）
     setStatus(m_pLblAcq, strDone, !lstProb.isEmpty());
     return true;
 }

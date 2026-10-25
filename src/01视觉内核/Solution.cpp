@@ -589,6 +589,24 @@ QString triggerSummary(TriggerMode mode, const QString& strActivation, int nDela
 }
 }
 
+bool Solution::restoreCameraFeature(const QString& strCamera, const QString& strKey, const QJsonValue& value, QString* pErr) {
+    if (!cameras.contains(strCamera)) { if (pErr) *pErr = QCoreApplication::translate("Solution", "方案里没有相机 %1").arg(strCamera); return false; }
+    QJsonObject cam = cameras.value(strCamera).toObject();                 // 20261025 ZJH 这台相机
+    QJsonObject feats = cam.value(QStringLiteral("features")).toObject();   // 20261025 ZJH 它的参数
+    const QJsonValue vOld = feats.value(strKey);                            // 20261025 ZJH 此刻的
+    if (vOld == value) return true;                                         // 20261025 ZJH 一样：不置脏、不记审计
+    if (value.isUndefined()) feats.remove(strKey);                          // 20261025 ZJH 原来没设：删键
+    else feats.insert(strKey, value);                                       // 20261025 ZJH 原样放回
+    if (feats.isEmpty()) cam.remove(QStringLiteral("features"));            // 20261025 ZJH 删空了不留空段（原来没设过参数的相机没有这一段）
+    else cam.insert(QStringLiteral("features"), feats);
+    cameras.insert(strCamera, cam);
+    m_bDirty = true;
+    foundation::Audit::record(QStringLiteral("相机参数 %1.%2").arg(strCamera, strKey),   // i18n: skip（审计照旧中文）
+                              vOld.isUndefined() ? QStringLiteral("（未设）") : vOld.toVariant().toString(),
+                              value.isUndefined() ? QStringLiteral("（未设）") : value.toVariant().toString());
+    return true;
+}
+
 bool Solution::setCameraFeature(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr) {
     if (!cameras.contains(strCamera)) { if (pErr) *pErr = QCoreApplication::translate("Solution", "方案里没有相机 %1").arg(strCamera); return false; }
     if (strKey.trimmed().isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Solution", "参数名为空"); return false; }

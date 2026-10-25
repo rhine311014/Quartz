@@ -849,3 +849,147 @@ TEST_CASE("P2-b2b UndoSession alignTo: workspace tabs do not count — a target 
     CHECK_FALSE(sol.isDirty());
     CHECK(node0(sol, 0).extra.value(QLatin1String(kWsTabsKey)).toArray() == QJsonArray{QStringLiteral("别的页签")});
 }
+
+TEST_CASE("P2-b3 UndoSession: flush callbacks run before an undo (a pending edit is recorded and is the one undone); action steps with the same key within 1 s merge (undo goes back before the first)") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    qint64 nMs = 0;   // 20261025 ZJH 假钟
+    session.setClockFn([&nMs] { return nMs; });
+    int nValue = 0;   // 20261025 ZJH 「相机里的值」
+    const auto fnSet = [&nValue](int nTo) { return [&nValue, nTo](QString*) { nValue = nTo; return true; }; };
+    // 20261025 ZJH ① 连着改同一个键：0 → 1（t=0）→ 2（t=500）合成一步；撤销回到 0、重做到 2
+    nValue = 1;
+    REQUIRE(session.recordAction(QStringLiteral("曝光 1"), fnSet(0), fnSet(1), QStringLiteral("cam/C1/Exposure")));
+    nMs = 500;
+    nValue = 2;
+    REQUIRE(session.recordAction(QStringLiteral("曝光 2"), fnSet(1), fnSet(2), QStringLiteral("cam/C1/Exposure")));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.undoText() == QStringLiteral("曝光 2"));
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(nValue == 0);
+    REQUIRE(session.redo(&strWhy));
+    CHECK(nValue == 2);
+    // 20261025 ZJH ② 隔了 1 s 以上 / 别的键 / 没给键：不合。先压一条「曝光 2b」（撤 / 重做抬过代号，它自成一步），再隔 1.4 s 压同键的「曝光 3」——
+    // 同一代号、只因隔得久不合（评审 T1：不先压这一条，撤 / 重做的代号就把时间条件盖住了）
+    nMs = 600;
+    REQUIRE(session.recordAction(QStringLiteral("曝光 2b"), fnSet(2), fnSet(2), QStringLiteral("cam/C1/Exposure")));
+    CHECK(session.stack()->count() == 2);
+    nMs = 2000;
+    nValue = 3;
+    REQUIRE(session.recordAction(QStringLiteral("曝光 3"), fnSet(2), fnSet(3), QStringLiteral("cam/C1/Exposure")));
+    CHECK(session.stack()->count() == 3);
+    nMs = 2100;   // 20261025 ZJH 同一代号、100 ms 内，只是键不同：不合
+    REQUIRE(session.recordAction(QStringLiteral("增益"), [](QString*) { return true; }, [](QString*) { return true; }, QStringLiteral("cam/C1/Gain")));
+    nMs = 2200;
+    REQUIRE(session.recordAction(QStringLiteral("没键"), [](QString*) { return true; }, [](QString*) { return true; }));
+    nMs = 2300;
+    REQUIRE(session.recordAction(QStringLiteral("没键 2"), [](QString*) { return true; }, [](QString*) { return true; }));
+    CHECK(session.stack()->count() == 6);
+    // 20261025 ZJH ③ 撤之前先叫落盘回调：它登记的那一步就是被撤的那一步
+    session.clear(QString());
+    bool bPending = true;   // 20261025 ZJH 有一笔还在防抖
+    session.addFlushFn([&] {
+        if (!bPending) return;
+        bPending = false;
+        nValue = 7;
+        session.recordAction(QStringLiteral("防抖中的那笔"), fnSet(3), fnSet(7));
+    });
+    nValue = 3;
+    // 20261025 ZJH 栈是空的也照样先落盘：落下的那一笔就是可撤的那一步
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.lastStepText() == QStringLiteral("防抖中的那笔"));   // 20261025 ZJH 评审 2：宿主报的是真正撤的那一步
+    CHECK_FALSE(bPending);
+    CHECK(nValue == 3);                                   // 20261025 ZJH 撤的是防抖中的那笔（7 → 3）
+    CHECK(session.redoText() == QStringLiteral("防抖中的那笔"));
+    // 20261025 ZJH 重做方向：落下新的一笔会截掉重做——答「没有可重做的」，新的那笔留在栈顶可撤
+    bPending = true;
+    REQUIRE_FALSE(session.redo(&strWhy));
+    CHECK_FALSE(bPending);
+    CHECK(nValue == 7);
+    CHECK(session.undoText() == QStringLiteral("防抖中的那笔"));
+    CHECK_FALSE(session.stack()->canRedo());
+}
+
+TEST_CASE("P2-b3 UndoSession: an undo / redo in between breaks merging — the same key within 1 s after a redo, or after an undo exposed the step before, is a new step (snapshot and action steps)") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    qint64 nMs = 0;   // 20261025 ZJH 假钟：全程都在 1 s 内
+    session.setClockFn([&nMs] { return nMs; });
+    QString strWhy;
+    // 20261025 ZJH ① 快照步：k 1 → 2，撤、重做，再改 k=3——是新的一步；撤它回到 2（不是回到 1）
+    node0(sol, 0).params.set(QStringLiteral("k"), 2);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k=2"), QStringLiteral("工位1/n/k")));
+    nMs = 100;
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.redo(&strWhy));
+    nMs = 200;
+    node0(sol, 0).params.set(QStringLiteral("k"), 3);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k=3"), QStringLiteral("工位1/n/k")));
+    CHECK(session.stack()->count() == 2);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 2);
+    // 20261025 ZJH ② 撤掉一步后露出来的前一步也不合：改 k=3 已撤，再改 k=4——新的一步，栈里是「k=2」「k=4」
+    nMs = 300;
+    node0(sol, 0).params.set(QStringLiteral("k"), 4);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k=4"), QStringLiteral("工位1/n/k")));
+    CHECK(session.stack()->count() == 2);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 2);
+    // 20261025 ZJH ③ 反向命令同样：值 0 → 1，撤、重做，再改到 2——新的一步；撤它回到 1
+    session.clear(QString());
+    int nValue = 1;   // 20261025 ZJH 「相机里的值」
+    const auto fnSet = [&nValue](int nTo) { return [&nValue, nTo](QString*) { nValue = nTo; return true; }; };
+    REQUIRE(session.recordAction(QStringLiteral("值 1"), fnSet(0), fnSet(1), QStringLiteral("cam/C1/v")));
+    nMs = 400;
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.redo(&strWhy));
+    nMs = 500;
+    nValue = 2;
+    REQUIRE(session.recordAction(QStringLiteral("值 2"), fnSet(1), fnSet(2), QStringLiteral("cam/C1/v")));
+    CHECK(session.stack()->count() == 2);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(nValue == 1);
+}
+
+TEST_CASE("P2-b3 UndoSession: a write outside the stack is caught before the pending edits are flushed (the stack is cleared, the pending edit starts the new stack, this undo is refused); a nested undo while flushing is refused") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QString strWhy;
+    node0(sol, 0).params.set(QStringLiteral("k"), 2);
+    REQUIRE(session.recordApplied(QStringLiteral("改 k")));
+    node0(sol, 0).params.set(QStringLiteral("j"), 99);   // 20261025 ZJH 栈外写入（PLC / 远程写参数）
+    bool bPending = true;   // 20261025 ZJH 设备窗口有一笔还在防抖
+    int nValue = 1;
+    session.addFlushFn([&] {
+        if (!bPending) return;
+        bPending = false;
+        nValue = 2;
+        session.recordAction(QStringLiteral("防抖中的那笔"), [&nValue](QString*) { nValue = 1; return true; }, [&nValue](QString*) { nValue = 2; return true; });
+    });
+    QSignalSpy spyCleared(&session, &UndoSession::cleared);
+    // 20261025 ZJH 先落盘再核的话，落下的那笔会把 j=99 一起认下来、栈不清，之后撤「改 k」……这里要的是：清栈、照样落盘、这一次不撤
+    CHECK_FALSE(session.undo(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("撤销记录之外")));
+    CHECK(spyCleared.count() == 1);
+    CHECK_FALSE(bPending);
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.undoText() == QStringLiteral("防抖中的那笔"));
+    CHECK(node0(sol, 0).params.value(QStringLiteral("j")).toInt() == 99);   // 20261025 ZJH 栈外写入还在
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 2);
+    REQUIRE(session.undo(&strWhy));   // 20261025 ZJH 再按一次：撤的是落盘的那笔
+    CHECK(session.lastStepText() == QStringLiteral("防抖中的那笔"));
+    CHECK(nValue == 1);
+    // 20261025 ZJH 落盘回调里（工位表重装的嵌套事件循环）又按了撤销：拒，不重入
+    bool bNested = false;
+    QString strNested;
+    session.addFlushFn([&] {
+        if (bNested) return;
+        bNested = true;
+        CHECK_FALSE(session.undo(&strNested));
+    });
+    session.redo(&strWhy);
+    CHECK(bNested);
+    CHECK(strNested.contains(QStringLiteral("还在")));
+    CHECK(nValue == 2);   // 20261025 ZJH 外层的重做照常做了
+}

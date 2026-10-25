@@ -54,7 +54,7 @@ QString untouchedReason() {
 SnapshotCommand::SnapshotCommand(UndoSession& session, const QString& strText, QByteArray baBefore, QByteArray baAfter,
                                  const QString& strMergeKey, qint64 nAtMs, QVector<FileSnap> vecFiles)
     : QUndoCommand(strText), m_session(session), m_baBefore(std::move(baBefore)), m_baAfter(std::move(baAfter)),
-      m_strMergeKey(strMergeKey), m_nAtMs(nAtMs), m_vecFiles(std::move(vecFiles)) {}
+      m_strMergeKey(strMergeKey), m_nAtMs(nAtMs), m_nGen(session.mergeGen()), m_vecFiles(std::move(vecFiles)) {}
 
 int SnapshotCommand::id() const {
     return m_strMergeKey.isEmpty() ? -1 : 0x5162;   // 20261025 ZJH -1 = 不合并（QUndoStack 的约定）；快照命令共用一个号，键在 mergeWith 里比
@@ -63,6 +63,7 @@ int SnapshotCommand::id() const {
 bool SnapshotCommand::mergeWith(const QUndoCommand* pOther) {
     const auto* pSnap = dynamic_cast<const SnapshotCommand*>(pOther);   // 20261025 ZJH 同号的只有快照命令，保险再认一次
     if (!pSnap || pSnap->m_strMergeKey != m_strMergeKey) return false;  // 20261025 ZJH 不同键：不合
+    if (pSnap->m_nGen != m_nGen) return false;                          // 20261025 ZJH P2-b3：中间撤 / 重做过：不合
     if (pSnap->m_nAtMs - m_nAtMs > 1000 || pSnap->m_baBefore != m_baAfter) return false;   // 20261025 ZJH 隔了 1 s 以上 / 两条中间方案还被改过：不合
     m_baAfter = pSnap->m_baAfter;   // 20261025 ZJH 改后取新的那条
     m_nAtMs = pSnap->m_nAtMs;       // 20261025 ZJH 时刻跟着走（一直在拖就一直合）
@@ -92,8 +93,23 @@ void SnapshotCommand::redo() {
 // ActionCommand
 // ============================================================================
 
-ActionCommand::ActionCommand(UndoSession& session, const QString& strText, ActionFn fnUndo, ActionFn fnRedo)
-    : QUndoCommand(strText), m_session(session), m_fnUndo(std::move(fnUndo)), m_fnRedo(std::move(fnRedo)) {}
+ActionCommand::ActionCommand(UndoSession& session, const QString& strText, ActionFn fnUndo, ActionFn fnRedo, const QString& strMergeKey, qint64 nAtMs)
+    : QUndoCommand(strText), m_strMergeKey(strMergeKey), m_nAtMs(nAtMs), m_nGen(session.mergeGen()), m_session(session), m_fnUndo(std::move(fnUndo)), m_fnRedo(std::move(fnRedo)) {}
+
+int ActionCommand::id() const {
+    return m_strMergeKey.isEmpty() ? -1 : 0x5163;   // 20261025 ZJH -1 = 不合并；反向命令共用一个号，键在 mergeWith 里比
+}
+
+bool ActionCommand::mergeWith(const QUndoCommand* pOther) {
+    const auto* pAct = dynamic_cast<const ActionCommand*>(pOther);   // 20261025 ZJH 同号的只有反向命令
+    if (!pAct || pAct->m_strMergeKey != m_strMergeKey) return false;  // 20261025 ZJH 不同键：不合
+    if (pAct->m_nGen != m_nGen) return false;                         // 20261025 ZJH 中间撤 / 重做过：不合
+    if (pAct->m_nAtMs - m_nAtMs > 1000) return false;                 // 20261025 ZJH 隔了 1 s 以上：不合
+    m_fnRedo = pAct->m_fnRedo;   // 20261025 ZJH 重做取新的那条（撤销留这条的：回到连拖之前）
+    m_nAtMs = pAct->m_nAtMs;     // 20261025 ZJH 一直在拖就一直合
+    setText(pAct->text());
+    return true;
+}
 
 void ActionCommand::undo() {
     if (m_session.revertingFailedStep()) return;   // 20261025 ZJH 拨回没做成的那一步：不动
@@ -211,11 +227,17 @@ bool UndoSession::recordStep(const QString& strText, const QByteArray& baBefore,
     return true;
 }
 
-bool UndoSession::recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo) {
+bool UndoSession::recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey) {
     m_bNextUntagged = true;   // 20261025 ZJH 不认工位
-    m_stack.push(new ActionCommand(*this, strText, std::move(fnUndo), std::move(fnRedo)));
+    m_stack.push(new ActionCommand(*this, strText, std::move(fnUndo), std::move(fnRedo), strMergeKey, nowMs()));
     m_bNextUntagged = false;
     return true;
+}
+
+qint64 UndoSession::nowMs() const {
+    // 20261025 ZJH 合并用的时刻：缺省单调钟（墙上时间会被对时拨动）
+    return m_fnClock ? m_fnClock()
+                     : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 QVector<FileSnap> UndoSession::captureFiles(const QStringList& lstPaths) {
@@ -318,10 +340,7 @@ bool UndoSession::alignTo(const QByteArray& baTarget, QString* pWhy) {
 bool UndoSession::recordApplied(const QString& strText, const QString& strMergeKey) {
     const QByteArray baNow = currentSnapshot();   // 20261025 ZJH 此刻
     if (baNow == m_baAck) return false;          // 20261025 ZJH 没变：不压
-    // 20261025 ZJH 合并用的时刻：缺省单调钟（墙上时间会被对时拨动）
-    const qint64 nNow = m_fnClock ? m_fnClock()
-                                  : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    m_stack.push(new SnapshotCommand(*this, strText, m_baAck, baNow, strMergeKey, nNow));   // 20261025 ZJH 改前 = 上一次认得的
+    m_stack.push(new SnapshotCommand(*this, strText, m_baAck, baNow, strMergeKey, nowMs()));   // 20261025 ZJH 改前 = 上一次认得的
     return true;
 }
 
@@ -341,13 +360,34 @@ void UndoSession::applyStep(const QByteArray& baFrom, const QByteArray& baTo) {
 bool UndoSession::undo(QString* pWhy) { return step(true, pWhy); }
 bool UndoSession::redo(QString* pWhy) { return step(false, pWhy); }
 
+void UndoSession::flushPending() {
+    if (m_bFlushing || m_bStepping) return;   // 20261025 ZJH 落盘回调里（工位表重装的嵌套事件循环）又走到这里：不重入
+    m_bFlushing = true;
+    for (const std::function<void()>& fn : m_vecFlushFns) {
+        if (fn) fn();
+    }
+    m_bFlushing = false;
+}
+
 bool UndoSession::step(bool bUndo, QString* pWhy) {
     if (pWhy) pWhy->clear();
-    if (m_bStepping) {   // 20261025 ZJH 评审 8：上一步还在执行（反向命令里开了嵌套事件循环）——不重入
+    if (m_bStepping || m_bFlushing) {   // 20261025 ZJH 评审 8：上一步还在执行（反向命令里开了嵌套事件循环）——不重入；P2-b3 评审 4：落盘期间同样
         if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UndoSession", "上一步还在撤 / 重做，等它做完");
         return false;
     }
     m_bLastStepFailed = false;   // 20261025 ZJH 这一次的结论从头算
+    m_strLastStepText.clear();
+    // 20261025 ZJH P2-b3 评审 3：落盘之前先核对认得的方案——防抖中的改动还没进方案，此刻对不上就是栈外写过（PLC / 远程）；
+    // 先落盘再核会让落下的那一笔把栈外写入一起认下来（之后撤一步更早的结构步就把它悄悄撤掉了）。对不上：清栈（checkUntouched 里清）、照样落盘
+    //（那一笔成了新栈的第一步）、这一次不撤
+    const bool bUntouched = checkUntouched();
+    // 20261025 ZJH P2-b3：设备窗口这类还在防抖的改动先写掉、登记上（撤的就是它）——放在「有没有可撤的」之前：
+    // 栈空时改了曝光马上按撤销，那一笔落盘后就是可撤的那一步；重做方向落下新的一笔会截掉重做，下面照常答「没有可重做的」
+    flushPending();
+    if (!bUntouched) {
+        if (pWhy) *pWhy = untouchedReason();
+        return false;
+    }
     if (bUndo ? !m_stack.canUndo() : !m_stack.canRedo()) {   // 20261025 ZJH 没有可撤 / 可重做的
         if (pWhy) *pWhy = bUndo ? QCoreApplication::translate("quartz::ui::UndoSession", "没有可撤销的操作") : QCoreApplication::translate("quartz::ui::UndoSession", "没有可重做的操作");
         return false;
@@ -370,12 +410,14 @@ bool UndoSession::step(bool bUndo, QString* pWhy) {
         return false;
     }
     const QString strText = bUndo ? m_stack.undoText() : m_stack.redoText();
+    m_strLastStepText = strText;   // 20261025 ZJH 评审 2：宿主报「已撤销：…」用这个
     m_strStepProblem.clear();
     m_bStepFailed = false;   // 20261025 ZJH P2-b2：这一步做没做成（命令里报）
     m_strStepFail.clear();
     m_bStepping = true;   // 20261025 ZJH 评审 1：执行期间要清栈的推迟
     m_bBusy = true;       // 20261025 ZJH 下标变化不当成新命令
     if (bUndo) m_stack.undo(); else m_stack.redo();
+    ++m_nMergeGen;        // 20261025 ZJH P2-b3：撤 / 重做过——之后推进来的不和之前的合
     if (m_bStepFailed) {  // 20261025 ZJH P2-b2：没做成（反向命令被拒、快照读不了）——栈拨回原位，命令看到「在拨回」什么都不做
         m_bRevertingFailed = true;
         if (bUndo) m_stack.redo(); else m_stack.undo();
