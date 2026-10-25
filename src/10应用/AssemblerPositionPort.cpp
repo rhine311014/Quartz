@@ -335,6 +335,10 @@ bool AssemblerPositionPort::isReady(const QString& strStation, const std::atomic
         } else if (!vision::waitsForTrigger(pRunner->def().trigger)) {
             // 20261006 ZJH 连续 / 硬触发工位：「请求之后的第一帧」无从谈起（QZ-24：对位工位一律配软触发）
             strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」是 %2 触发，对位只支持软触发 / IO 触发").arg(strStation, QLatin1String(vision::triggerModeName(pRunner->def().trigger)));
+        } else if (vision::stationTriggerCameras(pRunner->def()).size() > 1) {
+            // 20261026 ZJH P2-c1 评审 I1：多相机工位（一次触发凑齐几台的帧才跑）——对位位置一次只拍一台相机，按第一台戳它永远凑不齐
+            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）")
+                         .arg(strStation).arg(vision::stationTriggerCameras(pRunner->def()).size());
         } else {
             bReady = true;                                       // 20261006 ZJH 先按能拍算
             const QString strCam = triggerCameraOf(pRunner);     // 20261006 ZJH 触发相机
@@ -493,6 +497,14 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             fnFail(i, align::PosSnapStatus::Rejected,
                    QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的定位节点「%2」：%3").arg(rq.nPosition).arg(rq.strMarkNode, strAuxErr));
             vecFailedIdx << i;   // 20261006 ZJH 这个位置不发请求
+            continue;
+        }
+        // 20261026 ZJH P2-c1 评审 I1：多相机工位不做对位位置（同就绪检查：一次只拍一台，按第一台戳凑不齐、必超时）——拒、说清
+        if (vision::stationTriggerCameras(pRunner->def()).size() > 1) {
+            fnFail(i, align::PosSnapStatus::Rejected,
+                   QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）")
+                       .arg(rq.strStation).arg(vision::stationTriggerCameras(pRunner->def()).size()));
+            vecFailedIdx << i;   // 20261026 ZJH 这个位置不发请求
             continue;
         }
         int g = mapGroupOf.value(rq.strStation, -1);   // 20261006 ZJH 这个工位的组
@@ -762,7 +774,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                     continue;
                 }
                 // 20261011 ZJH 不是同一台相机：戳这台相机它收不到帧
-                if (grp.strCamera.isEmpty() || triggerCameraOf(pSide) != grp.strCamera) {
+                // 20261026 ZJH P2-c1 评审 I1：多相机的记录工位也不顺带（戳这一台它凑不齐，到截止记一条假 NG）
+                if (grp.strCamera.isEmpty() || triggerCameraOf(pSide) != grp.strCamera || vision::stationTriggerCameras(pSide->def()).size() > 1) {
                     QZ_LOGW(kLogTag, QStringLiteral("顺带上膛的工位「%1」与「%2」不是同一台相机，不上膛").arg(side.strStation, grp.strStation));   // i18n: skip（日志）
                     continue;
                 }
@@ -1695,7 +1708,7 @@ QString AssemblerPositionPort::triggerCameraOf(const vision::StationRunner* pRun
     if (vision::frameSourceOf(def).kind != vision::FrameSourceKind::Camera || def.lstCameras.isEmpty()) {
         return QString();
     }
-    return def.lstCameras.first();   // 20261006 ZJH 装配器给工位接的触发函数戳的就是第一台相机（多相机工位 v1）
+    return def.lstCameras.first();   // 20261006 ZJH 单相机工位：装配器给工位接的触发函数戳的就是它（20261026 ZJH 多相机工位位置端口一律拒，见调用处）
 }
 
 }  // namespace quartz::app

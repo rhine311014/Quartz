@@ -11,6 +11,7 @@
 #include "SignalBridge.h"        // 20260903 ZJH 记录出口
 #include "SimCamera.h"           // 20261015 ZJH SimCameraConfig
 #include "SolutionAssembler.h"   // 20261015 ZJH 装配器
+#include "StationFrameSource.h"  // 20261026 ZJH P2-c1：stationTriggerCameras（工位一次触发要戳的相机）
 #include "LineResults.h"         // 20261015 ZJH Q13d-T4：结果汇集器、结果区清单
 #include "SolutionInterface.h"   // 20261015 ZJH Q13d-T4：收齐开放参数（迭代参数对位）
 #include "StationRunner.h"       // 20261015 ZJH Q13d-T4：会话覆盖、软触发
@@ -328,8 +329,12 @@ bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, Q
             strKey.clear();   // 20261015 ZJH 多帧采集：上膛即登记了一组，工作线程按步改参、触发、收帧——不用戳
         } else if (pDef->trigger == vision::TriggerMode::HwSync) {   // 20261015 ZJH 硬触发同步：按同步设备 + 线号认源
             strKey = QStringLiteral("sync:%1/%2").arg(pDef->strSyncDevice).arg(pDef->nSyncLine);   // 20261015 ZJH 同一根同步线一个脉冲触发线上全部相机
-        } else if (!pDef->lstCameras.isEmpty()) {   // 20261015 ZJH 软触发且有相机：按第一台相机认源
-            strKey = QStringLiteral("cam:%1").arg(pDef->lstCameras.first());   // 20261015 ZJH 软触发戳工位的第一台相机
+        } else if (!pDef->lstCameras.isEmpty()) {   // 20261015 ZJH 软触发且有相机：按相机认源
+            // 20261026 ZJH P2-c1 评审 I1：按这个工位一次要戳的整张相机表认（排序后拼）——原来只认第一台：单相机工位 B（X）排在多相机工位 A（X、Y）前面时，
+            // B 戳了 X、A 的源键 cam:X 就算戳过，Y 永远没戳、A 必超时。两张表不同就各戳各的（X 会多拍一次，扇给 B 的那一帧没人认领、丢掉）
+            QStringList lstCams = vision::stationTriggerCameras(*pDef);   // 20261026 ZJH 要戳的相机
+            lstCams.sort();                                                // 20261026 ZJH 同一组相机不管列的顺序算一个源
+            strKey = QStringLiteral("cam:%1").arg(lstCams.isEmpty() ? pDef->lstCameras.first() : lstCams.join(QLatin1Char('|')));   // 20261026 ZJH 源键
         } else {
             strKey = QStringLiteral("station:%1").arg(strName);   // 20261015 ZJH 文件 / 文件夹来源：各工位自己的节拍器，各戳各的
         }

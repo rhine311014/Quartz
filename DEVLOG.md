@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 04:03 - P2-c1 运行时多相机检测工位
+- **修改文件**: `src/01视觉内核/abi/Frame.h`, `src/01视觉内核/abi/FramePick.h`（新）, `src/01视觉内核/abi/ToolPluginAbi.h`, `src/tests/TestAbi.cpp`, `src/01视觉内核/StationFrameSource.h/.cpp`, `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/取样/TouchSample.h/.cpp`, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`, `src/06检测工具/01图像源/ImageSourceTool.cpp`, `src/09界面/编辑器/FlowEditController.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/10应用/LineSteps.cpp`, `src/10应用/PrecisionWiring.cpp`, `src/10应用/AssemblerPositionPort.cpp`, `src/tests/TestStationMultiCam.cpp`（新）, `src/tests/TestImageSource.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`（新）
+- **修改类型**: 新增
+- **修改内容**: 帧末尾追加同组帧（kAbiVersion 4 → 5）；工位运行器凑组（每台一帧齐了跑一轮，软触发按上膛清组丢陈帧、截止没齐点名缺哪台，硬触发按件拆组、晚到的同件帧丢掉，放太久出无帧 NG）；图像源加「相机」参数按相机挑帧；工位一次要戳的相机表统一（装配器并行软触发、体检、单次运行），对位端口拒多相机工位；取样按图像源的相机挑像素。评审（Sonnet）严重 2 / 重要 3 / 次要 7 全改或写进取舍；变异 32 处 30 红（存活 2 处是兜底层）；全量 4513 条两遍全绿
+- **关联功能**: P2 里程碑 2 · P2-c 相机就地改与多相机检测工位
+
 ### 02:04 - P2-b5c 标定与引擎变量进栈
 - **修改文件**: `src/09界面/装配/AsmVarsUndo.h/.cpp`（新）, `src/09界面/装配/AssemblyHooks.h`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmVarsUndo.cpp`（新）, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

@@ -2,6 +2,7 @@
 #include "TouchSample.h"
 #include "TouchInternal.h"     // 20261021 ZJH Q16b：斑点 / 匹配 / 读码 / OCR 的实现入口（TouchObjects.cpp / TouchReaders.cpp）
 #include "BaseTransform.h"     // 20261012 ZJH Q5 评审 A-5：ROI 参考系换算（与工具运行时同一套像素口径）
+#include "FramePick.h"         // 20261026 ZJH P2-c1：abi::frameOfCamera（与图像源算子同一个挑法）
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <utility>             // 20261012 ZJH Q5 评审 A-10：std::pair
 #include <QPointF>
@@ -1128,6 +1129,19 @@ HalconCpp::HImage touchSourceImage(const HalconCpp::HImage& hoFrame, int nGroupF
     } catch (const HalconCpp::HException& ex) {
         return bad(QCoreApplication::translate("TouchSample", "取不出图像源的图：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text())));
     }
+}
+
+HalconCpp::HImage touchSourceImageOf(const abi::Frame* pFrame, const HalconCpp::HImage& hoBase, const QVariantMap& sourceParams, QString* pWhy) {
+    if (!pFrame) return touchSourceImage(hoBase, 1, sourceParams, pWhy);   // 20261026 ZJH 静态图：没有帧可挑
+    const QString strCam = sourceParams.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH 图像源读哪台（空 = 主帧）
+    const abi::Frame* pPick = abi::frameOfCamera(pFrame, strCam);   // 20261026 ZJH 同图像源算子的挑法
+    if (!pPick) {   // 20261026 ZJH 这一帧里没有那台的
+        if (pWhy) *pWhy = QCoreApplication::translate("TouchSample", "图像源读相机 %1 的图，画面上这一帧里没有它：先试跑一次再取样").arg(strCam);
+        return HalconCpp::HImage();   // 20261026 ZJH 空图
+    }
+    // 20261026 ZJH 主帧就是它：用画面底图（与原来一致）；同组的另一台：用它自己的像素与帧组
+    if (pPick == pFrame) return touchSourceImage(hoBase, pFrame->nGroupFrames, sourceParams, pWhy);
+    return touchSourceImage(pPick->hoImage, pPick->nGroupFrames, sourceParams, pWhy);
 }
 
 QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase) {

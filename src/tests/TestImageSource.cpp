@@ -27,7 +27,7 @@ TEST_CASE("图像源: 灰度直通、RGB 转灰度、无帧 BadInput、load(save
     REQUIRE(pTool);
     CHECK(pTool->category() == "采集");
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」），少一个参数
-    CHECK(pTool->paramSpecs().size() == 5);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps；20260929 ZJH M9 C6c：+ frameIndex
+    CHECK(pTool->paramSpecs().size() == 6);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps；20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera
     CHECK(pTool->paramSpecs()[0].strKey == "toGray");
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Field);
     CHECK_FALSE(pTool->paramSpecs()[0].strGroup.isEmpty());
@@ -83,7 +83,8 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
     // 20260918 ZJH P2：pickImage 已删，键表少一项（顺序与 specs() 返回的列表逐字对应）
     // 20260929 ZJH M9 C6c：末尾加了 frameIndex（多帧采集取第几帧）
-    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps"), QStringLiteral("frameIndex")});
+    // 20261026 ZJH P2-c1：末尾加了 camera（多相机工位读哪台）
+    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps"), QStringLiteral("frameIndex"), QStringLiteral("camera")});
     const ParamSpec& src = pTool->paramSpecs()[1];
     CHECK(src.type == ParamType::Enum);
     CHECK(src.varDefault.toString() == "camera");
@@ -190,7 +191,7 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
     // 枚举补了 folder；folder 只是 source 的一个取值，不新增参数（第 5 个参数 fps 是 U1-e A 加的节拍器帧率，与本条无关）
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」）——
     // 4 个 = toGray + source + imageFile + fps
-    CHECK(pTool->paramSpecs().size() == 5);   // 20260929 ZJH M9 C6c：+ frameIndex
+    CHECK(pTool->paramSpecs().size() == 6);   // 20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera
     CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
 
     ParamSet ps;
@@ -366,7 +367,7 @@ TEST_CASE("M9 C6c 图像源帧序号：组帧取第 k 帧、-1 取整组多通�
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
-    REQUIRE(pTool->paramSpecs().size() == 5);
+    REQUIRE(pTool->paramSpecs().size() == 6);   // 20261026 ZJH P2-c1：末尾多了 camera（frameIndex 仍是第 5 个）
     CHECK(pTool->paramSpecs()[4].strKey == "frameIndex");
     HalconCpp::HImage c1, c2, c3;
     c1.GenImageConst("byte", 32, 24);

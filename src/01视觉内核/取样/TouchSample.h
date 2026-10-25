@@ -12,6 +12,7 @@
 // 实现在 TouchObjects.cpp / TouchReaders.cpp（内部件 TouchInternal.h），对外仍只有本头文件
 // ============================================================================
 #include "Overlay.h"   // abi::OverlayItem：预览图元
+#include "Frame.h"     // 20261026 ZJH P2-c1：abi::Frame（touchSourceImageOf 按相机挑帧）
 
 #include <HalconCpp.h>
 #include <QString>
@@ -76,6 +77,9 @@ QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams);
 // toGray 时多通道转灰度，整组不转）。sourceParams = 图像源节点的参数（没写的按插件缺省：相机、第 0 帧、转灰度）。
 // 帧序号越界、单帧却要第 k 帧、来源是文件 / 文件夹（像素不在这一帧里）时返回未初始化的图，pWhy 写原因
 HalconCpp::HImage touchSourceImage(const HalconCpp::HImage& hoFrame, int nGroupFrames, const QVariantMap& sourceParams, QString* pWhy);
+// 20261026 ZJH P2-c1 评审 I2：先按图像源的「相机」（sourceParams.camera）从画面这一帧里挑那台的帧（同图像源算子：abi::frameOfCamera），再照上面现做。
+// pFrame 空（画面是静态图）时用 hoBase；有帧但这一轮里没有那台的：交回空图、说「先试跑一次」（不悄悄拿主相机的像素）
+HalconCpp::HImage touchSourceImageOf(const abi::Frame* pFrame, const HalconCpp::HImage& hoBase, const QVariantMap& sourceParams, QString* pWhy);
 // 20261012 ZJH Q5 评审 A-5 / B-3：跟随基准的工具，ROI 写在参考系里；hoBase 把参考系变到这一帧（同工具运行时：中心过 transformBasePoint、
 // 方向加基准的旋转、尺寸乘长度缩放）。FromBase = 参考系 → 这一帧（调优前摆量测框）；ToBase = 这一帧 → 参考系（取样写进工具前）
 QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase);

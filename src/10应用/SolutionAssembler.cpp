@@ -607,7 +607,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 20260904 ZJH Task 6：一并存 spec.strTriggerLine，理由见 FanoutTarget 定义处注释
             m_mapFanout[strCam].push_back({pRunner.get(), triggerSourceOf(def.trigger), spec.strTriggerLine});
             if (waitsForTrigger(def.trigger)) {   // 20260929 ZJH M9 C6b：Io 同软触发
-                // 20260903 ZJH 软触发工位：工位的触发函数直接戳相机；一个工位多台相机时戳第一台（v1）
+                // 20260903 ZJH 软触发工位：工位的触发函数直接戳相机（20261026 ZJH P2-c1：多相机工位一下戳全部，见下面那一支）
                 // 20260904 ZJH Task 6：这里不再自己 setFeature("TriggerMode","On")——统一挪到 startAll() 里
                 // 按 triggerFeatureSequence 下发（startGrab 之前；终审修复波 M7 之后 PluginCamera::open() 会跳过
                 // 触发三键，这里是它们唯一的下发方），build() 这一步只管把工位的触发函数接上相机的 softTrigger，
@@ -624,6 +624,25 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                             if (pulseSyncLine(strSyncDev, nSyncLine, nSyncPulseMs, &strErr)) return true;
                             QZ_LOGW("Assembler", QStringLiteral("工位 %1 打同步脉冲失败：%2").arg(strSt, strErr));   // i18n: skip（日志）
                             return false;
+                        });
+                    } else if (stationTriggerCameras(def).size() > 1) {
+                        // 20261026 ZJH P2-c1（裁定 P2c-3）：多相机工位一下戳全部相机——Q10a 并行软触发（一次取控制锁、逐台预检、一起放行）。
+                        // 一台都没戳出去回假（工位撤回上膛）；部分戳出去回真（照等，缺的那台到截止点名）。相机表去空去重（评审 m3：同名不并发戳两次）
+                        const QStringList lstCams = stationTriggerCameras(def);   // 20261026 ZJH 要戳的相机
+                        const QString strSt = def.strName;   // 20261026 ZJH 日志点名工位
+                        pRunner->setTriggerFn([this, lstCams, strSt] {
+                            QVector<CameraFireResult> vecRes;   // 20261026 ZJH 逐台结果
+                            bool bBusy = false;                 // 20261026 ZJH 控制锁忙（重连 / 起停 / 预览切换）
+                            if (!triggerCameras(lstCams, 100, &vecRes, &bBusy)) {   // 20261026 ZJH 锁 100 ms 内拿不到（只在重连 / 起停期间）
+                                QZ_LOGW("Assembler", QStringLiteral("工位 %1 软触发：相机控制锁 100 ms 内拿不到，这次不触发").arg(strSt));   // i18n: skip（日志）
+                                return false;   // 20261026 ZJH 工位撤回上膛
+                            }
+                            bool bAny = false;   // 20261026 ZJH 至少戳出去一台
+                            for (const CameraFireResult& r : vecRes) {   // 20261026 ZJH 逐台看
+                                if (r.bOk) bAny = true;
+                                else QZ_LOGW("Assembler", QStringLiteral("工位 %1 软触发：%2").arg(strSt, r.strErr));   // i18n: skip（日志）
+                            }
+                            return bAny;   // 20261026 ZJH 戳出去了就等（没戳出去的那台到截止点名）
                         });
                     } else {
                         ICamera* pCam = m_mapCameras[strCam].get();

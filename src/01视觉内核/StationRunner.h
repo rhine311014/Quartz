@@ -266,7 +266,9 @@ private:
     bool armImpl(quint64 nPartNo, bool bFire);        // 20261015 ZJH Q13d 评审 B-I1：softTrigger / armTrigger 共用（bFire = 上膛后戳不戳）
     void applyPendingParams();                        // 工作线程
     void runOne(const abi::FramePtr& pFrame);         // 工作线程
-    void publishTimeout();                            // 工作线程：软触发超时
+    // 工作线程：软触发超时。20261026 ZJH P2-c1：strMissing = 多相机工位没凑齐时缺的相机（日志与请求回复点名）；
+    // nPartNoHint = 连续 / 硬触发的不齐组带组里帧上的件号（软触发挂的号优先）
+    void publishTimeout(const QString& strMissing = QString(), quint64 nPartNoHint = 0);
     void runCaptureSequence();                        // 20260929 ZJH M9 C6c 工作线程：多帧采集按步改参 → 触发 → 收帧，收齐拼组跑一轮，否则记超时
     void publish(const RunRecord& rec);
     void notifyRunDone(const RunRecord& rec);         // 20261010 ZJH Q1 装配：一轮结束钩子（回复与发布之前）
@@ -383,6 +385,27 @@ private:
     std::deque<MissedFrame>                    m_deqMissed;           // 20261021 ZJH 待发的漏检
     quint64                                    m_nMissedOverflow = 0; // 20261021 ZJH 超了上限没记下身份的条数
     std::atomic<bool>                          m_bMissedRecords{false};   // 20261021 ZJH 漏检记录开没开（已按触发方式过滤）
+
+    // ---------------- 20261026 ZJH P2-c1：多相机凑组（设计 docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md 裁定 P2c-2，尾部追加） ----------------
+    // 工位有两台及以上相机（相机来源、不是多帧采集）时，出队的帧按相机放进一组，每台都有一帧了才跑一轮（主帧挂上同组其它几台的）。
+    // 软触发类：组属于一膛（上膛换了清组、早于上膛的帧是陈帧），截止时没齐 = 一条无帧 NG、点名缺哪台；
+    // 连续 / 硬触发：同一台再来一帧换掉旧的，组里第一帧放了超过 max(1 s, 等帧超时) 还不齐 = 一条无帧 NG（不让一台坏相机把工位卡死）
+    // 20261026 ZJH 评审 S2：硬触发一帧就是一件——这台的槽里已有上一件的帧（上一件另几台丢了）、或件号对不上，先把组里那一件按无帧 NG 出掉再开新组；
+    // 已按 NG 出过的那一件晚到的帧丢掉（同一件不记两条）
+    abi::FramePtr collectGroup(const abi::FramePtr& pFrame, bool bSoftware);   // 20261026 ZJH 工作线程：放进组；齐了返回组帧，没齐 / 丢掉返回空
+    QStringList groupMissing() const;                                         // 20261026 ZJH 工作线程：组里还缺哪几台（同凑组相机表序）
+    quint64 groupPartNo() const;                                              // 20261026 ZJH 工作线程：组里帧上的件号（第一个有号的；0 = 都没号）
+    void resetGroup();                                                        // 20261026 ZJH 工作线程（start 时调用线程）：清组、池块还回去
+    void flushGroup();                                                        // 20261026 ZJH 工作线程：组里有帧就按无帧 NG 出掉（点名缺哪台、带件号）、清组
+    void expireOldGroup();                                                    // 20261026 ZJH 工作线程：连续 / 硬触发的不齐组放太久就出无帧 NG
+    bool                                       m_bGroupCams = false;   // 20261026 ZJH 要不要凑组（构造时按工位定义定，之后只读）
+    QStringList                                m_lstGroupCams;         // 20261026 ZJH 凑组的相机（stationTriggerCameras：去空去重；构造时定，之后只读）
+    std::vector<abi::FramePtr>                 m_vecGroup;             // 20261026 ZJH 组：与 m_lstGroupCams 同序，空 = 那台还没到（工作线程独占）
+    quint64                                    m_nLastFlushedPartNo = 0;   // 20261026 ZJH 最近一次按 NG 出掉的那一件（晚到的帧认它丢掉；工作线程独占）
+    int                                        m_nGroupHave = 0;       // 20261026 ZJH 组里已有几台（工作线程独占）
+    qint64                                     m_nGroupFirstUs = 0;    // 20261026 ZJH 组里第一帧放进来的时刻（nowUs；0 = 组空；工作线程独占）
+    qint64                                     m_nGroupArmUs = 0;      // 20261026 ZJH 组属于哪一膛（上膛时刻；工作线程独占）
+    std::atomic<qint64>                        m_nArmTsUs{0};          // 20261026 ZJH 最近一次上膛时刻（armImpl / requestRun 在请求锁里写，工作线程读）
 };
 
 }

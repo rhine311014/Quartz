@@ -4837,7 +4837,8 @@ bool FlowEditController::touchFrameFor(const QString& strNode, TouchFrame* pOut,
         }
         const abi::FramePtr pFrame = pView->currentFrame();
         QString strWhySrc;
-        pOut->hoImage = vision::touch::touchSourceImage(hoBaseImg, pFrame ? pFrame->nGroupFrames : 1, effectiveParamMap(strSrc), &strWhySrc);
+        // 20261026 ZJH P2-c1 评审 I2：按图像源的「相机」挑这一帧里那台的（多相机工位画面上是主帧，读第二台的图像源原来取到主相机的像素）
+        pOut->hoImage = vision::touch::touchSourceImageOf(pFrame.get(), hoBaseImg, effectiveParamMap(strSrc), &strWhySrc);
         if (!pOut->hoImage.IsInitialized()) {
             if (pWhy) *pWhy = strWhySrc;
             return false;

@@ -30,4 +30,9 @@ struct StationFrameSource {
 // 「谁给节拍」也只能有一个答案，取拓扑上最靠前的那个（nodes 的存储顺序即方案文件里的书写顺序）最符合直觉
 StationFrameSource frameSourceOf(const StationDef& def);
 
+// 20261026 ZJH P2-c1 评审 I1：一次触发要戳的相机——相机来源的工位：工位相机去空、去重（同名两次只算一台）；多帧采集（一台拍 N 步）只有第一台；
+// 文件 / 文件夹 / 装配节拍来源：空。两台及以上 = 多相机凑组的工位：工位运行器按它凑组、装配器一下戳全部、体检与单次运行按整张表戳——
+// 原来各处各认「第一台」，多相机工位走那些路必超时（缺第二台）
+QStringList stationTriggerCameras(const StationDef& def);
+
 }

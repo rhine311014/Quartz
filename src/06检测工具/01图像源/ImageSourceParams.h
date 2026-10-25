@@ -27,11 +27,14 @@ public:
     double  fps() const { return m_dFps; }
     // 20260929 ZJH M9 C6c：帧序号——多帧采集工位的组帧里取第几帧（0 起）；-1 = 整组多通道
     int     frameIndex() const { return m_nFrameIndex; }
+    // 20261026 ZJH P2-c1（裁定 P2c-4）：多相机工位里这个图像源读哪台相机的帧；空 = 主帧（工位第一台）
+    QString camera() const { return m_strCamera; }
 private:
     bool    m_bToGray = true;
     Source  m_source = Source::Camera;
     QString m_strImageFile;
     double  m_dFps = 10.0;
     int     m_nFrameIndex = 0;   // 20260929 ZJH M9 C6c
+    QString m_strCamera;         // 20261026 ZJH P2-c1：读哪台相机（空 = 主帧）
 };
 }

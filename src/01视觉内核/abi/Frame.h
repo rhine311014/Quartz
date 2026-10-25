@@ -2,6 +2,7 @@
 #include <QString>
 #include <QtGlobal>
 #include <memory>
+#include <vector>   // 20261026 ZJH P2-c1：同组帧
 #include <HalconCpp.h>
 
 namespace quartz::abi {
@@ -40,6 +41,10 @@ struct Frame {
     // 20260929 ZJH M9 C6c：帧组——多帧采集工位一次触发拍 N 帧，合成一个 N 通道图放在 hoImage（拷过一份，不钉池块）；1 = 普通单帧。
     // 只追加在末尾（同 nDeviceTsUs）：旧算子插件按旧布局读前面的字段不受影响。图像源按它的「帧序号」挑其中一帧
     int                   nGroupFrames = 1;
+    // 20261026 ZJH P2-c1（设计 2026-10-26-quartz-p2c-multicam-design 裁定 P2c-1）：多相机检测工位的同组帧——工位每台相机各一帧、凑齐跑一轮，
+    // 本帧 = 工位第一台相机的（主帧），其余几台的挂在这里（与工位相机表同序、不含主帧）；单相机工位为空。
+    // 只追加在末尾（同 nDeviceTsUs）；尺寸变了按 v4 的规矩升 kAbiVersion 到 5（没重建的旧插件注册前就被拒）。图像源按自己的「相机」参数在本帧与这里挑一帧
+    std::vector<std::shared_ptr<const Frame>> vecPeers;
 };
 using FramePtr = std::shared_ptr<const Frame>;
 

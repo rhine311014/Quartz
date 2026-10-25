@@ -10603,6 +10603,10 @@
             <translation>Image not loaded (cache not reread): %1</translation>
         </message>
         <message>
+            <source>这一轮没有相机 %1 的图（这个图像源的「相机」不在工位相机里，或那台没出图）</source>
+            <translation>No image from camera %1 in this round (the image source's camera is not one of the station's cameras, or it delivered no frame)</translation>
+        </message>
+        <message>
             <source>帧序号 %1 超出这一组的 %2 帧（0 起）</source>
             <translation>Frame index %1 is beyond the %2 frames of this group (0-based)</translation>
         </message>
@@ -14681,6 +14685,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Station %1 timed out waiting for a frame (no new frame after %2 ms)</translation>
         </message>
         <message>
+            <source>工位 %1 等帧超时（等了 %2 ms，缺相机 %3 的帧）</source>
+            <translation>Station %1 timed out waiting for frames (waited %2 ms, missing the frame of camera %3)</translation>
+        </message>
+        <message>
             <source>工位 %1 没在运行</source>
             <translation>Station %1 is not running</translation>
         </message>
@@ -15305,6 +15313,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>边太弱：对比度 %1，阈值最低 1 也量不到</source>
             <translation>The edge is too weak: contrast %1, not measurable even at the lowest threshold 1</translation>
+        </message>
+        <message>
+            <source>图像源读相机 %1 的图，画面上这一帧里没有它：先试跑一次再取样</source>
+            <translation>The image source reads camera %1, which is not in the frame shown: run a trial once before sampling</translation>
         </message>
         <message>
             <source>这个工具不支持取样</source>
@@ -16116,6 +16128,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>位置工位「%1」是 %2 触发，对位只支持软触发 / IO 触发</source>
             <translation>Position station "%1" uses %2 trigger; alignment supports only software / IO trigger</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）</source>
+            <translation>Position station "%1" has %2 cameras: an alignment position shoots one camera at a time (remove the extra ones in the device window's station table)</translation>
         </message>
         <message>
             <source>位置工位「%1」的相机 %2 正在预览</source>

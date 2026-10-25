@@ -159,6 +159,7 @@ add_executable(quartz_tests
     TestCondSkip.cpp
     TestStationRunner.cpp
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
+    TestStationMultiCam.cpp   # 20261026 ZJH P2-c1：多相机检测工位（图像源按相机挑帧、工位凑组、陈帧与不齐点名、软触发戳全部相机）
     TestSolution.cpp
     TestHc13AtomicSave.cpp    # 20261021 ZJH HC13-P1：方案 / 配方 / 流程原子写、留 .bak、读坏了退 .bak
     TestHc13Lifecycle.cpp     # 20261021 ZJH HC13-P2：停线 / 装配的慢等待离开界面线程、工位先全部喊停
