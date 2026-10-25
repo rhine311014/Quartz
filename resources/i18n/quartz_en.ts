@@ -34090,6 +34090,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert could not start</translation>
         </message>
         <message>
+            <source>设「%1」的参考点</source>
+            <translation>Set the reference point of "%1"</translation>
+        </message>
+        <message>
             <source>这一条不用训练</source>
             <translation>This entry needs no training</translation>
         </message>
@@ -34134,6 +34138,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert stopped</translation>
         </message>
         <message>
+            <source>训练模板「%1」（没写全）</source>
+            <translation>Train template "%1" (partly written)</translation>
+        </message>
+        <message>
+            <source>训练模板「%1」（v%2）</source>
+            <translation>Train template "%1" (v%2)</translation>
+        </message>
+        <message>
+            <source>模板「%1」撤回到 v%2</source>
+            <translation>Revert template "%1" to v%2</translation>
+        </message>
+        <message>
+            <source>改「%1」的%2</source>
+            <translation>Change %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>把品种 %1 的模板拷给其他品种</source>
+            <translation>Copy the templates of product %1 to the other products</translation>
+        </message>
+        <message>
             <source>品种 %1 的版本清单打不开，没有拷：%2</source>
             <translation>Cannot open the version list of product %1; nothing copied: %2</translation>
         </message>
@@ -34146,8 +34170,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>The BV template editor hook is not connected; cannot split by product</translation>
         </message>
         <message>
+            <source>「%1」按品种分开</source>
+            <translation>Split "%1" by product</translation>
+        </message>
+        <message>
+            <source>给「%1」加一份模板</source>
+            <translation>Add a template to "%1"</translation>
+        </message>
+        <message>
+            <source>删掉模板「%1」</source>
+            <translation>Remove template "%1"</translation>
+        </message>
+        <message>
             <source>正在存图，存完再点</source>
             <translation>An image is still being saved: try again when it is done</translation>
+        </message>
+        <message>
+            <source>「%1」的%2 +1</source>
+            <translation>%2 of "%1" +1</translation>
         </message>
         <message>
             <source>存好的图放不进训练文件夹：%1</source>
@@ -34284,6 +34324,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>线上用 %1。在图上拖框改模型区，或换一张图看模板在别的图上框得准不准。</source>
             <translation>Production uses %1. Drag a box on the image to change the model region, or switch images to see whether the template fits other images.</translation>
+        </message>
+        <message>
+            <source>模板在训练 / 回测 / 撤回：等它做完再撤销 / 重做</source>
+            <translation>A template is training / back-testing / reverting: wait for it to finish before undo / redo</translation>
         </message>
         <message>
             <source>没有改参数的权限</source>

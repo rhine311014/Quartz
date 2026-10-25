@@ -2039,6 +2039,7 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
         connect(pCtl, &TemplatePageController::trainFinished, this, [this] { notifyTemplatesChanged(); });
         connect(pCtl, &TemplatePageController::revertFinished, this, [this] { notifyTemplatesChanged(); });
         connect(pCtl, &TemplatePageController::paramsWritten, this, [this] { notifyTemplatesChanged(); });
+        connect(pCtl, &TemplatePageController::restoredByUndo, this, [this] { notifyTemplatesChanged(); });   // 20261025 ZJH P2-b4b 评审 1：撤 / 重做换回了模板
     }
 }
 

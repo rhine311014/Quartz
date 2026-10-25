@@ -15,6 +15,7 @@
 #include "TemplateEval.h"     // TemplateBacktestJob / EvalTarget / BacktestRequest
 #include "TemplateList.h"     // parseTemplates / keyTemplates
 #include "ToolRegistry.h"
+#include "UndoSession.h"      // 20261025 ZJH P2-b4b：方案会话的撤销栈
 
 #include <QCoreApplication>   // 文字翻译
 #include <QDateTime>
@@ -23,6 +24,7 @@
 #include <QFileInfo>
 #include <QJsonArray>      // 20261011 ZJH Q2c 评审 F8：顶层候补
 #include <QJsonDocument>
+#include <QPointer>    // 20261025 ZJH P2-b4b：撤销命令里认本类还在不在
 #include <algorithm>   // std::max
 #include <chrono>      // 20261015 ZJH Q12c-T5 用例：写候选前按片睡
 #include <mutex>       // 20261015 ZJH Q12c-T5 写候选的共用状态
@@ -473,10 +475,12 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
         // 20261011 ZJH BV 参考点是查找期键：单击直接改（参考点 = 自定义，X = 列、Y = 行）
         const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单）
         if (!permitFor(e)) return;
+        const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：三个键一起算一步
         QString strErr;
         const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointMode"), QStringLiteral("custom"), &strErr)
                          && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointX"), dCol, &strErr)
                          && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointY"), dRow, &strErr);
+        undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "设「%1」的参考点").arg(entryTitle(e)), baUndo);   // 20261025 ZJH 写成几个键都登记（没变不压）
         if (!bOk) emit message(strErr, 3);
         emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17（写成几个键都喊：别处要重读）
         loadSelection();
@@ -866,10 +870,15 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         }
     }
     const QString strAudit = QStringLiteral("模板 %1 生效 v%2（%3）").arg(strTitle).arg(p.nVersion).arg(r.strSummary);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：做完点——训练结果写进方案之前取改前（期间别处登记的步各是各的）
     if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, p.entry, p.build.model, strAudit, &strErr)) {
+        undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（没写全）").arg(strTitle), baUndo);   // 20261025 ZJH 半截写进去的（BV 镜像）照样能撤
         fail(strErr);
         return;
     }
+    // 20261025 ZJH P2-b4b：登记在喊别处之前（评审 6）；训练用掉的草稿（下面清掉）撤销时放回
+    undoCommitTrain(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（v%2）").arg(strTitle).arg(p.nVersion), baUndo, p.entry.key(),
+                    m_mapDraft.value(p.entry.key()));
     emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261011 ZJH Q2c 评审 F17：别的参数视图、BV 条跟上
     const QVariantMap after = readEntryModel(m_solution, m_registry, p.entry);   // 20261011 ZJH 写进去之后的有效值（快照以它为准）
     vision::TemplateVersion v;
@@ -982,11 +991,15 @@ void TemplatePageController::finishRevert(const EvalOutcome& o) {
     if (pr.entry.nTemplate >= 0) model.insert(QStringLiteral("on"), true);   // 20261011 ZJH 多模板：撤回的那份启用
     const QString strAudit = QStringLiteral("模板 %1 撤回到 v%2").arg(entryTitle(pr.entry)).arg(pr.version.nVersion);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
     QString strErr;
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：做完点——写进方案之前取改前
+    const QString strUndo = QCoreApplication::translate("quartz::ui::TemplatePageController", "模板「%1」撤回到 v%2").arg(entryTitle(pr.entry)).arg(pr.version.nVersion);
     if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, pr.entry, model, strAudit, &strErr)) {
+        undoCommit(strUndo, baUndo);   // 20261025 ZJH 半截写进去的照样能撤（没变不压）
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回失败：%1").arg(strErr), 3);
         emit revertFinished(false);
         return;
     }
+    undoCommit(strUndo, baUndo);
     emit paramsWritten(pr.entry.strStation, pr.entry.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     loadImage();   // 20261011 ZJH 训练图换了：重取、重评
@@ -1024,8 +1037,15 @@ bool TemplatePageController::setLive(const QString& strKey, const QVariant& valu
     if (!pE) return false;
     const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单）
     if (!permitFor(e)) return false;
+    const bool bRecord = !undoBegin().isEmpty();   // 20261025 ZJH P2-b4b：先核栈外写入（认得的方案 = 此刻：登记用「事后登记」，好按键合并）
     QString strErr;
-    if (!writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, strKey, value, &strErr)) {
+    const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, strKey, value, &strErr);
+    // 20261025 ZJH 同一条模板同一个键 1 s 内连着改（数值框拖箭头）合成一步；评审 3：不认编辑器的工位；评审 6：写失败也登记（BV 先写了编辑槽与缓冲的那半截）
+    if (bRecord) {
+        m_pUndoSession->recordApplied(QCoreApplication::translate("quartz::ui::TemplatePageController", "改「%1」的%2").arg(entryTitle(e), specLabel(strKey)),
+                                      QStringLiteral("tpl/") + e.key() + QLatin1Char('/') + strKey, false);
+    }
+    if (!bOk) {
         emit message(strErr, 3);
         return false;
     }
@@ -1059,6 +1079,8 @@ bool TemplatePageController::copyToProducts() {
     vision::TemplateVersionStore st = store();
     const QString strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();
     QString strErr;
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：整套拷贝算一步（先登记的「原有」版本只进版本清单，不碰方案）
+    const QString strUndo = QCoreApplication::translate("quartz::ui::TemplatePageController", "把品种 %1 的模板拷给其他品种").arg(lstNames.value(e.nProduct));
     // 20261011 ZJH Q2c 评审 F7：整套覆盖之前，目的品种里训练过、又没登记版本的那几槽先各登记一版「原有」——拷完才撤得回去；
     // 登记不上就不拷（误点一次就是全品种不可撤）
     {
@@ -1096,6 +1118,7 @@ bool TemplatePageController::copyToProducts() {
     for (int q = 0; q < lstNames.size(); ++q) {
         if (q == e.nProduct) continue;
         if (!m_hooks.pBv->copyProduct(e.strStation, e.strNode, e.nProduct, q, &strErr)) {   // 20261011 ZJH 整套模板复制（同 PLC 的 FPCP）
+            undoCommit(strUndo, baUndo);   // 20261025 ZJH P2-b4b：拷了一半的照样能撤
             emit message(strErr, 3);
             refresh();
             return false;
@@ -1117,6 +1140,7 @@ bool TemplatePageController::copyToProducts() {
             if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &v, &strErr)) emit message(strErr, 3);   // 20261011 ZJH 参数已拷：清单写不了如实报
         }
     }
+    undoCommit(strUndo, baUndo);
     emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已把品种 %1 的模板拷给其他 %2 个品种").arg(lstNames.value(e.nProduct)).arg(lstNames.size() - 1), 1);
@@ -1158,12 +1182,14 @@ bool TemplatePageController::splitByProduct() {
     QString strErr;
     for (int k = 0; k < lstNames.size(); ++k) sets.insert(k, oTopSet);
     const int nCur = std::max(0, std::min(currentProductOf(e.strStation), static_cast<int>(lstNames.size()) - 1));
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b
     if (!m_solution.setParams(e.strStation, e.strNode, QVariantMap{{bvKeyProducts(), bvProductsText(sets)}, {bvKeyEditSlot(), bvSlotText(BvSlotRef{nCur, 0})}},
                               m_registry, &strErr, QString(),
                               QStringLiteral("按品种分开（%1 个品种）").arg(lstNames.size()))) {   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
         emit message(strErr, 3);
         return false;
     }
+    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」按品种分开").arg(entryTitle(e)), baUndo);
     emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     for (const TemplateEntry& x : m_list.vecEntries) {   // 20261011 ZJH 选中分开后同一节点的那一槽
@@ -1188,11 +1214,13 @@ bool TemplatePageController::addTemplate() {
     const QString strStation = e.strStation;
     const QString strNode = e.strNode;
     QString strErr;
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b
     const int nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr);
     if (nNew < 0) {
         emit message(strErr, 3);
         return false;
     }
+    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "给「%1」加一份模板").arg(strNode), baUndo);
     emit paramsWritten(strStation, strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
     for (const TemplateEntry& x : m_list.vecEntries) {
@@ -1211,10 +1239,12 @@ bool TemplatePageController::removeTemplate() {
     const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
     if (!permitFor(e)) return false;
     QString strErr;
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b
     if (!removeTemplateItem(&m_solution, m_registry, e, &strErr)) {
         emit message(strErr, 2);
         return false;
     }
+    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "删掉模板「%1」").arg(entryTitle(e)), baUndo);
     m_mapDraft.remove(e.key());
     emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();
@@ -1242,10 +1272,12 @@ bool TemplatePageController::counterAction(const QString& strCounterKey) {
     const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;
     if (!pNode) return false;
     QString strErr;
+    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b
     if (!m_solution.setParam(e.strStation, e.strNode, strCounterKey, pNode->params.value(strCounterKey).toInt() + 1, m_registry, &strErr)) {
         emit message(strErr, 3);
         return false;
     }
+    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」的%2 +1").arg(entryTitle(e), specLabel(strCounterKey)), baUndo);
     emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
     emit changed();
     return true;
@@ -1354,6 +1386,84 @@ QString TemplatePageController::statusText() const {
 }
 
 // ---------------------------------------------------------------- 内部
+
+void TemplatePageController::setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording) {
+    m_pUndoSession = pSession;
+    m_fnUndoRecording = std::move(fnRecording);
+    if (!pSession || m_pHookedSession == pSession) return;   // 20261025 ZJH 闸与还原监听一个会话只挂一次
+    m_pHookedSession = pSession;
+    const QPointer<TemplatePageController> pSelf(this);
+    // 20261025 ZJH 评审 7：训练 / 回测 / 撤回在途不让撤（挂在会话上：组合根不用另写、用例测得到）
+    pSession->addGuardFn([pSelf, pSession](QString* pWhy) {
+        if (!pSelf || pSelf->m_pUndoSession != pSession) return true;
+        const QString strWhy = pSelf->undoBlockReason();
+        if (strWhy.isEmpty()) return true;
+        if (pWhy) *pWhy = strWhy;
+        return false;   // 20261025 ZJH 拒
+    });
+    // 20261025 ZJH 评审 1 / 2：快照还原之后页面跟上
+    pSession->addRestoreListener([pSelf, pSession] {
+        if (pSelf && pSelf->m_pUndoSession == pSession) pSelf->afterUndoRestored();
+    });
+}
+
+QString TemplatePageController::undoBlockReason() const {
+    // 20261025 ZJH 回来的结果按撤之前的参数算、会落在撤之后的方案上。评审 8：存图不碰方案，不拦
+    if (busy()) return QCoreApplication::translate("quartz::ui::TemplatePageController", "模板在训练 / 回测 / 撤回：等它做完再撤销 / 重做");
+    return QString();   // 20261025 ZJH 可以
+}
+
+void TemplatePageController::afterUndoRestored() {
+    ++m_nEvalToken;   // 20261025 ZJH 撤之前开始的评估回来一律丢（那是按撤之前的模型评的）
+    refresh();        // 20261025 ZJH 重列（线上版本按参数比出来；选中的条目没了就清掉）
+    loadImage();      // 20261025 ZJH 训练图可能换了：重取、按此刻的线上模型重评（没有选中：清图）
+    emit restoredByUndo();   // 20261025 ZJH 模板状态重算、页面手柄重挂
+    emit changed();
+}
+
+QByteArray TemplatePageController::undoBegin() {
+    if (!m_pUndoSession || (m_fnUndoRecording && !m_fnUndoRecording())) return QByteArray();   // 20261025 ZJH 没接会话 / 生产态：不登记
+    m_pUndoSession->checkUntouched();         // 20261025 ZJH 之前的栈外写入：清栈（不吞进这一步）
+    return m_pUndoSession->stepSnapshot();    // 20261025 ZJH 改前
+}
+
+void TemplatePageController::undoCommit(const QString& strText, const QByteArray& baBefore) {
+    if (baBefore.isEmpty() || !m_pUndoSession) return;   // 20261025 ZJH 不登记
+    m_pUndoSession->recordStep(strText, baBefore);        // 20261025 ZJH 方案没变：不压
+}
+
+void TemplatePageController::undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed) {
+    if (baBefore.isEmpty() || !m_pUndoSession) return;   // 20261025 ZJH 不登记
+    UndoSession* pSession = m_pUndoSession;
+    const QByteArray baAfter = pSession->stepSnapshot();   // 20261025 ZJH 训练之后
+    if (baAfter == baBefore) return;                        // 20261025 ZJH 方案没变：不压
+    const QPointer<TemplatePageController> pSelf(this);
+    // 20261025 ZJH 撤销：只套这一步的差量（评审 4：不整份对齐——之后认下没登记的写入不被一起撤掉；只差参数热更新，加了键按结构重装），
+    // 训练用掉的草稿放回（还能接着改、再训）。草稿先放：套完之后的还原监听重列时状态字就是对的；此刻已经有新草稿就不盖（评审 5）；套不成换回去
+    pSession->recordAction(strText,
+                           [pSelf, pSession, baBefore, baAfter, strKey, draftUsed](QString*) {
+                               const bool bHad = pSelf && pSelf->m_mapDraft.contains(strKey);
+                               const TemplateDraft draftNow = bHad ? pSelf->m_mapDraft.value(strKey) : TemplateDraft();
+                               const bool bPut = pSelf && !draftNow.dirty();
+                               if (bPut) pSelf->m_mapDraft[strKey] = draftUsed;
+                               pSession->applyStep(baAfter, baBefore);
+                               if (!pSession->stepFailedSoFar()) return true;
+                               if (bPut) {   // 20261025 ZJH 没做成：草稿换回去
+                                   if (bHad) pSelf->m_mapDraft[strKey] = draftNow;
+                                   else pSelf->m_mapDraft.remove(strKey);
+                               }
+                               return false;
+                           },
+                           [pSelf, pSession, baBefore, baAfter, strKey](QString*) {
+                               const bool bHad = pSelf && pSelf->m_mapDraft.contains(strKey);
+                               const TemplateDraft draftNow = bHad ? pSelf->m_mapDraft.value(strKey) : TemplateDraft();
+                               if (pSelf) pSelf->m_mapDraft.remove(strKey);
+                               pSession->applyStep(baBefore, baAfter);
+                               if (!pSession->stepFailedSoFar()) return true;
+                               if (bHad) pSelf->m_mapDraft[strKey] = draftNow;   // 20261025 ZJH 没做成：草稿换回去
+                               return false;
+                           });
+}
 
 bool TemplatePageController::permit() {
     if (!m_hooks.fnPermitEdit || m_hooks.fnPermitEdit()) return true;

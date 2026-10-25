@@ -399,14 +399,23 @@ bool UndoSession::alignTo(const QByteArray& baTarget, QString* pWhy) {
         QString strWhy;
         if (!m_fnAfterRestore(bStructural, &strWhy) && pWhy) *pWhy = strWhy;
     }
+    notifyRestored();   // 20261025 ZJH P2-b4b：页面跟上
     return true;
 }
 
-bool UndoSession::recordApplied(const QString& strText, const QString& strMergeKey) {
+bool UndoSession::recordApplied(const QString& strText, const QString& strMergeKey, bool bTagStation) {
     const QByteArray baNow = currentSnapshot();   // 20261025 ZJH 此刻
     if (baNow == m_baAck) return false;          // 20261025 ZJH 没变：不压
+    m_bNextUntagged = !bTagStation;               // 20261025 ZJH P2-b4b 评审 3：模板页这类不认编辑器的工位
     m_stack.push(new SnapshotCommand(*this, strText, m_baAck, baNow, strMergeKey, nowMs()));   // 20261025 ZJH 改前 = 上一次认得的
+    m_bNextUntagged = false;
     return true;
+}
+
+void UndoSession::notifyRestored() {
+    for (const std::function<void()>& fn : m_vecRestoreListeners) {
+        if (fn) fn();
+    }
 }
 
 bool UndoSession::preflightStep(const QByteArray& baFrom, const QByteArray& baTo) {
@@ -425,10 +434,12 @@ void UndoSession::applyStep(const QByteArray& baFrom, const QByteArray& baTo) {
         noteStepFailed(QCoreApplication::translate("quartz::ui::UndoSession", "还原不了这一步：%1").arg(strErr));   // 20261025 ZJH P2-b2：没做成（栈拨回原位）
         return;
     }
-    if (!m_fnAfterRestore) return;
-    QString strWhy;
-    // 20261025 ZJH 方案已经换回去了，重装没成：告警（评审 3：追加，不冲掉之前的；没给原因也要说）
-    if (!m_fnAfterRestore(bStructural, &strWhy)) noteStepProblem(strWhy.isEmpty() ? QCoreApplication::translate("quartz::ui::UndoSession", "方案已经换回去了，但重装没成") : strWhy);
+    if (m_fnAfterRestore) {
+        QString strWhy;
+        // 20261025 ZJH 方案已经换回去了，重装没成：告警（评审 3：追加，不冲掉之前的；没给原因也要说）
+        if (!m_fnAfterRestore(bStructural, &strWhy)) noteStepProblem(strWhy.isEmpty() ? QCoreApplication::translate("quartz::ui::UndoSession", "方案已经换回去了，但重装没成") : strWhy);
+    }
+    notifyRestored();   // 20261025 ZJH P2-b4b：页面跟上（重装之后）
 }
 
 bool UndoSession::undo(QString* pWhy) { return step(true, pWhy); }
@@ -482,6 +493,9 @@ bool UndoSession::step(bool bUndo, QString* pWhy) {
         return false;
     }
     if (m_fnGate && !m_fnGate(pWhy)) return false;   // 20261025 ZJH 此刻不能撤（生产态、框选中、产线闸）
+    for (const std::function<bool(QString*)>& fnGuard : m_vecGuards) {   // 20261025 ZJH P2-b4b：页面挂的闸（模板页训练 / 回测在途）
+        if (fnGuard && !fnGuard(pWhy)) return false;
+    }
     if (m_fnSettle) m_fnSettle();                    // 20261025 ZJH 编辑器排着的同步先做掉
     if (!checkUntouched()) {                         // 20261025 ZJH 栈外写过：栈已作废
         if (pWhy) *pWhy = untouchedReason();

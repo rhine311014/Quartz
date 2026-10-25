@@ -42,6 +42,7 @@ class ToolRegistry;
 namespace quartz::ui {
 
 class BvTemplateEditor;
+class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;
 class TemplateBacktestJob;
 struct BacktestInputs;
@@ -139,6 +140,14 @@ public:
     bool saveImageToTrainFolder();                   // 训练集类：当前图存进训练文件夹
 
     QString statusText() const;                      // 中栏状态行
+    // 20261025 ZJH P2-b4b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b4 细则」）：方案会话的撤销栈——本页写进方案的动作
+    // 登记进去（训练 / 撤回生效、查找期参数、BV 参考点、拷给其他品种、按品种分开、加 / 删模板、计数器）；fnRecording 此刻要不要登记（调机态）。
+    // nullptr = 不登记。训练生效这一步撤销时连训练用掉的草稿一起放回
+    void setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording);
+    // 20261025 ZJH P2-b4b：此刻不能撤 / 重做的原因（训练 / 回测 / 撤回 / 存图在途——回来的结果按撤之前的参数算，会落在撤之后的方案上）；空 = 可以
+    QString undoBlockReason() const;
+    // 20261025 ZJH P2-b4b 评审 1 / 2：撤 / 重做把方案换回去之后（会话的还原监听叫）——在途的评估作废、重列、重取图重评，喊别处（模板状态、手柄重挂）
+    void afterUndoRestored();
     TemplateBacktestJob* job() const { return m_pJob.get(); }   // 用例等结果用
     // ---- 20261015 ZJH Q12c-T5 训练写候选 / 存图在 IO 线程上 ----
     bool writingCandidate() const { return m_pending.bActive && m_pending.pWrite != nullptr; }   // 20261015 ZJH 训练在「写候选」那一段（还没开始回测）
@@ -180,6 +189,7 @@ signals:
     void revertFinished(bool bOk);                   // 一次撤回结束
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
+    void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
 
 private:
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
@@ -225,6 +235,14 @@ private:
     QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
     vision::TemplateVersionStore store() const;       // 版本库
+    // 20261025 ZJH P2-b4b：撤销登记——写之前取改前（先核栈外写入；不登记时交回空），写完登记一步（空 = 不登记、方案没变不压）
+    QByteArray undoBegin();
+    void undoCommit(const QString& strText, const QByteArray& baBefore);
+    // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
+    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
+    UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
+    UndoSession*          m_pHookedSession = nullptr; // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
+    std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾
     void discardWrite(const std::shared_ptr<CandidateWrite>& pWrite);         // 20261015 ZJH Q12c-T5 作废在写的候选（已写完就当场删文件，没写完由 IO 线程写完后删）

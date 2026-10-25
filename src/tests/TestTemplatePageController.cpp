@@ -16,6 +16,7 @@
 #include "TemplateVersions.h"   // 20261011 ZJH Q2c 评审 F6：读版本里的文件指纹
 #include "TemplatePageController.h"
 #include "ToolRegistry.h"
+#include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 
 #include <HalconCpp.h>
 #include <QCoreApplication>
@@ -1429,4 +1430,176 @@ TEST_CASE("Q12c-T5 the backtest uses what was on screen when train was pressed e
     }
     CHECK(nCand == 3);     // 20261015 ZJH 训练图一次 + 两张样本
     CHECK(nOnline == 2);   // 20261015 ZJH 两张样本
+}
+
+// 20261025 ZJH P2-b4b 模板页进撤销栈（设计「b4 细则」）
+namespace {
+const FlowNode* ctlNode(const CtlRig& rig) { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配")); }
+}   // namespace
+
+TEST_CASE("P2-b4b template page: a passed training is one step — undo puts the old model back and the draft it used (dirty again), redo applies it again; nothing is recorded while not recording") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    bool bRecording = true;   // 20261025 ZJH 调机态
+    rig.pCtl->setUndoSession(&session, [&bRecording] { return bRecording; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QString strOrig = rig.refImage();
+    const QByteArray ba0 = session.currentSnapshot();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    CHECK_FALSE(rig.pCtl->undoBlockReason().isEmpty());   // 20261025 ZJH 回测在途：不让撤
+    QByteArray baBeforeTrain;   // 20261025 ZJH 训练落下之前的方案（含下面的探针一步）
+    {
+        // 20261025 ZJH 评审 7：闸挂在会话上——会话自己就拒（组合根不用另写）。先登记一步好有东西可撤
+        QString strWhyBusy;
+        const QByteArray baProbe = session.stepSnapshot();
+        rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("probe"), 1);
+        REQUIRE(session.recordStep(QStringLiteral("探针"), baProbe));
+        baBeforeTrain = session.currentSnapshot();
+        CHECK_FALSE(session.undo(&strWhyBusy));
+        CHECK(strWhyBusy.contains(QStringLiteral("回测")));
+    }
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.pCtl->undoBlockReason().isEmpty());
+    REQUIRE(rig.refImage().contains(QStringLiteral(".v2-")));
+    CHECK(session.stack()->count() == 2);   // 20261025 ZJH 探针一步 + 训练一步
+    CHECK(session.undoText().contains(QStringLiteral("v2")));
+    const QByteArray ba1 = session.currentSnapshot();
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.refImage() == strOrig);
+    CHECK(session.currentSnapshot() == baBeforeTrain);
+    CHECK(rig.pCtl->draft().dirty());   // 20261025 ZJH 训练用掉的草稿放回来了
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 44.0);
+    CHECK(rig.pCtl->onlineVersion() == 1);   // 20261025 ZJH 线上版本按参数比出来：回到「原有」那份
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.currentSnapshot() == ba1);
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    // 20261025 ZJH 评审 5：训完又画了新框（草稿脏）再撤训练——新草稿不被盖掉；重做回 v2
+    rig.pCtl->onRoiDrawn(ctlRoi(20, 20, 50, 50));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 50.0);
+    REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    // 20261025 ZJH 不登记的时候（生产态）：改了照样生效、栈不动；训练也不进栈
+    bRecording = false;
+    const int nCountOff = session.stack()->count();
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.61));
+    rig.pCtl->onRoiDrawn(ctlRoi(14, 14, 46, 46));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.refImage().contains(QStringLiteral(".v3-")));
+    CHECK(session.stack()->count() == nCountOff);
+}
+
+TEST_CASE("P2-b4b template page: a revert is one step; quick edits of one search parameter merge into one step (not tied to the editor's station); add / remove template are steps; each undo is byte for byte and tells the page") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    qint64 nMs = 0;   // 20261025 ZJH 评审 7：假钟（合并不赌真实时长）
+    session.setClockFn([&nMs] { return nMs; });
+    session.setCurrentStationFn([] { return QStringLiteral("别的工位"); });   // 20261025 ZJH 编辑器此刻在别的工位
+    QSignalSpy spyRestored(rig.pCtl.get(), &TemplatePageController::restoredByUndo);
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    QString strWhy;
+    // 20261025 ZJH 查找期参数连着改两下：一步；撤销回到改之前
+    const QByteArray baL0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+    nMs = 400;
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.67));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());   // 20261025 ZJH 评审 3：不认编辑器的工位（撤之前不切编辑器）
+    nMs = 2000;
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.68));   // 20261025 ZJH 隔了 1 s 以上：新的一步
+    CHECK(session.stack()->count() == 2);
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baL0);
+    CHECK(spyRestored.count() == 2);   // 20261025 ZJH 每次还原都喊页面（模板状态重算、手柄重挂）
+    // 20261025 ZJH 训练 → 撤回到 v1：撤回是一步，撤销它回到 v2
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    const QByteArray baV2 = session.currentSnapshot();
+    const int nIdxV2 = session.stack()->index();
+    REQUIRE(rig.pCtl->revertTo(1));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::revertFinished));
+    CHECK(session.stack()->index() == nIdxV2 + 1);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("v1")));   // 20261025 ZJH 撤回之后看的是 v1 的训练图
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baV2);
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("v2")));   // 20261025 ZJH 评审 2：撤销之后图按此刻的线上版本重取
+    // 20261025 ZJH 加一份模板：一步；撤销回到一份
+    const QByteArray baA0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->addTemplate());
+    CHECK(parseTemplates(ctlNode(rig)->params.value(keyTemplates()).toString()).size() == 2);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baA0);
+    // 20261025 ZJH 再加、再删：删是一步，撤销回到两份
+    REQUIRE(session.redo(&strWhy));
+    rig.pCtl->refresh();
+    const TemplateEntry* pTwo = nullptr;
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {
+        if (x.nTemplate == 1) pTwo = &x;
+    }
+    REQUIRE(pTwo);
+    REQUIRE(rig.pCtl->select(pTwo->key()));
+    const QByteArray baR0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->removeTemplate());
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baR0);
+}
+
+TEST_CASE("P2-b4b template page: an outside write before a template step clears the stack first; BV split by product and copy to products are one step each and undo byte for byte") {
+    {
+        CtlRig rig;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+        REQUIRE(session.stack()->count() == 1);
+        rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("plc"), 7);   // 20261025 ZJH 栈外写入（PLC 写参数这类）
+        QSignalSpy spyCleared(&session, &UndoSession::cleared);
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.7));
+        CHECK(spyCleared.count() == 1);
+        CHECK(session.stack()->count() == 1);   // 20261025 ZJH 只剩这一步（没把栈外写入吞进来）
+        QString strWhy;
+        REQUIRE(session.undo(&strWhy));
+        CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("plc")).toInt() == 7);
+    }
+    BvCtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
+    QString strWhy;
+    const QByteArray baS0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->splitByProduct());
+    CHECK(session.stack()->count() == 1);
+    const QByteArray baS1 = session.currentSnapshot();
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baS0);
+    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.currentSnapshot() == baS1);
+    CHECK_FALSE(rig.pCtl->current());   // 20261025 ZJH 不分品种那一条没了：选中清掉（还原监听重列过）
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {   // 20261025 ZJH 选品种 B 的模板 0
+        if (x.nProduct == 1 && x.nSlot == 0) {
+            REQUIRE(rig.pCtl->select(x.key()));
+            break;
+        }
+    }
+    REQUIRE(rig.pCtl->current());
+    // 20261025 ZJH 刚分开时各品种是同一套：拷了方案也不变（不压）。先改品种 B 的参考点 X（一步），再拷给 A、C（一步）
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("modelPointX"), 12.0));
+    CHECK(session.stack()->count() == 2);
+    const QByteArray baC0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->copyToProducts());
+    CHECK(session.stack()->count() == 3);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baC0);
 }

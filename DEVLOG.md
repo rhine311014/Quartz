@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 19:26 - P2-b4b1 模板页写方案进栈
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/tests/TestTemplatePageController.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增
+- **修改内容**: 模板页写进方案的动作登记进撤销栈：训练生效在回测做完点登记成反向命令（撤销套这一步的差量并放回训练用掉的草稿，此刻有新草稿不盖），撤回生效、BV 参考点、拷给其他品种（拷了一半照样能撤）、按品种分开、加 / 删模板、计数器各一步快照；查找期参数按键 1 s 合并、不认编辑器工位（recordApplied 加 bTagStation）。会话加 addGuardFn（训练 / 回测 / 撤回在途拒撤）与 addRestoreListener（快照还原后模板页作废在途评估、重列、重取图、发 restoredByUndo），组合根去掉两处直接调模板页。评审（Sonnet）重要 4 / 次要 4 全修或写进取舍；变异 21 处 20 红（剩 1 处：还原后抬评估令牌与开新评估时自己抬的那次等价）；全量 4492 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b4 撤销栈（模板与框）
+
 ### 17:55 - P2-b4a 编辑器就地框选训练进栈
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/节点设置/NodeSetupController.h/.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestToolFlowUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`, `docs/superpowers/specs/2026-10-25-quartz-p2b4-template-survey.md`（新增）
 - **修改类型**: 新增 / 修复

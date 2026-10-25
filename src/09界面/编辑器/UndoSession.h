@@ -122,7 +122,8 @@ public:
     void acknowledge();                           // 20261025 ZJH 栈认得的写入做完了（编辑器同步完、命令推完）：记下方案此刻的样子
     // 20261025 ZJH 事后登记：方案相对上一次认得的变了就压一条快照命令（没变不压）；交回压没压。
     // strMergeKey 非空（一般是「工位/节点/键」）：与栈顶同键、1 s 内的那条合成一条（连着拖滑条、点微调钮，P2b-6）
-    bool recordApplied(const QString& strText, const QString& strMergeKey = QString());
+    // 20261025 ZJH P2-b4b 评审 3：bTagStation 假 = 不认工位（模板页这类不在编辑器工位上的改动：撤之前不切编辑器）
+    bool recordApplied(const QString& strText, const QString& strMergeKey = QString(), bool bTagStation = true);
     // 20261025 ZJH P2-b2 结构动作（加 / 删工位）：改前由宿主在动手前取（stepSnapshot：带页签，删掉的工位撤回来页签也在），改后 = 此刻；
     // vecFiles = 一起改了的盘上文件（captureFiles / finishFiles）。不认工位（加的工位重做前不存在）。方案没变且没有文件变：不压；交回压没压
     // 20261025 ZJH P2-b4a 评审 4：bTagStation 真 = 认推的那一刻编辑器的工位（就地框选 / 训练 / 掩模是工位上的：撤之前先切回去）
@@ -139,6 +140,10 @@ public:
     // 20261025 ZJH P2-b4a：撤 / 重做之前先叫的「收掉进行中的一步」（编辑器就地框选：把手上的框按「完成」收掉、登记上——撤的就是它）。
     // 排在核对栈外写入**之前**：它的改动已经进了方案（松手就生效），开始那一刻核过一次；落盘回调（还没进方案的防抖改动）照旧排在核对之后
     void addStepCloser(std::function<void()> fn) { m_vecClosers.push_back(std::move(fn)); }
+    // 20261025 ZJH P2-b4b 评审 7：再挂一道闸（组合根那道之后核）——页面自己知道此刻能不能撤（模板页的训练 / 回测在途），挂在这里用例测得到
+    void addGuardFn(std::function<bool(QString* pWhy)> fn) { m_vecGuards.push_back(std::move(fn)); }
+    // 20261025 ZJH P2-b4b 评审 1 / 2：快照还原之后（组合根的还原钩子之后）叫——页面按方案重读（模板页抬评估令牌、重列、重评、喊别处）
+    void addRestoreListener(std::function<void()> fn) { m_vecRestoreListeners.push_back(std::move(fn)); }
     // 20261025 ZJH P2-b3：当场叫一遍落盘回调（撤 / 重做自己会叫；宿主在核对「栈顶还是不是那一步」之前叫——底栏「撤销这一步」）。落盘期间再叫不重入
     void flushPending();
     static QVector<FileSnap> captureFiles(const QStringList& lstPaths);   // 20261025 ZJH 动手前：读这些文件此刻的字节
@@ -201,6 +206,9 @@ private:
     std::function<void()> m_fnFilesWritten;                    // 20261025 ZJH 宿主：写回过盘上文件之后
     QVector<std::function<void()>> m_vecFlushFns;              // 20261025 ZJH P2-b3：撤 / 重做之前先叫的
     QVector<std::function<void()>> m_vecClosers;               // 20261025 ZJH P2-b4a：收掉进行中的一步（核对之前叫）
+    QVector<std::function<bool(QString*)>> m_vecGuards;        // 20261025 ZJH P2-b4b：再挂的闸
+    QVector<std::function<void()>> m_vecRestoreListeners;      // 20261025 ZJH P2-b4b：快照还原之后叫的
+    void notifyRestored();                                     // 20261025 ZJH P2-b4b：叫一遍还原监听
     void runClosers();                                         // 20261025 ZJH P2-b4a：叫一遍（不重入）
     qint64 nowMs() const;                                      // 20261025 ZJH 合并用的时刻（假钟 / 单调钟）
     bool m_bStepping = false;                                  // 20261025 ZJH 正在执行撤 / 重做那一条命令（这时要清栈只记下、做完再清）

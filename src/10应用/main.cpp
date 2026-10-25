@@ -2886,12 +2886,15 @@ int main(int argc, char* argv[]) {
     editor.setUndoSession(&undoSession);
     window.setUndoSession(&undoSession);
     deviceWin.setUndoSession(&undoSession);   // 20261025 ZJH P2-b3：设备窗口改的相机参数、绑定、加相机、导入采集序列进栈
+    // 20261025 ZJH P2-b4b：模板页写进方案的动作进栈（调机态才登记）
+    tplCtl.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
     // 20261025 ZJH P2-b3 评审 13：设备窗口是顶层窗口，里面按 Ctrl+Z / Ctrl+Y 走主窗口同一条路（闸、编辑区、底栏都一样），结果也写设备窗口的页脚
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
     undoSession.setGateFn([&window, &editor, &lineRt](QString* pWhy) {
         if (!window.undoGate(pWhy)) return false;       // 20261025 ZJH 生产态不撤
         if (!editor.undoAllowed(pWhy)) return false;    // 20261025 ZJH 框选 / 掩模编辑中
+        // 20261025 ZJH P2-b4b：模板页训练 / 回测 / 撤回在途的闸由模板页自己挂在会话上（setUndoSession）
         if (!lineRt.uiMayControl(pWhy)) return false;   // 20261025 ZJH 受 PLC 控制没接管
         if (lineRt.busy()) {                            // 20261025 ZJH 产线忙（优雅停止在等、换型、重装）
             if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());
@@ -2920,6 +2923,7 @@ int main(int argc, char* argv[]) {
         window.reloadStations(QCoreApplication::translate("quartz::app::main", "撤销 / 重做换回了方案结构：编辑区已按方案重读"), editor.currentStation());
         // 20261025 ZJH P2-b3：设备窗口按方案重读（相机、工位表、采集序列）——放在重装之后：「相机」一列读的是新装上的相机此刻的值；排着的结构重装作废
         deviceWin.refreshAfterUndo(true);
+        // 20261025 ZJH P2-b4b：模板页由它自己挂在会话上的还原监听重读（之后叫）
         if (!bOk && pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "方案已经换回去了，但重装没成：%1").arg(strErr);
         return bOk;
     });

@@ -92,6 +92,10 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         m_strRoiKey.clear();
         applyTool();
     });
+    connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
+        m_strRoiKey.clear();
+        applyTool();
+    });
 }
 
 TemplatePage::~TemplatePage() = default;
