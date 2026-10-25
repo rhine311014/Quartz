@@ -1849,6 +1849,8 @@ int main(int argc, char* argv[]) {
         }
         if (deviceWin.isVisible()) deviceWin.refresh();   // 20261006 ZJH 设备窗口开着：相机段与工位换了，按新方案刷新
         window.reloadStations();                          // 20261006 ZJH 运行画面重铺（图集统计、产线快照随之清掉）
+        // 20261025 ZJH P2-b5b：导入整套换掉了工位、相机、通讯与对位数据，等同换了方案——撤销记录清空（同新建方案），底栏说原因
+        undoSession.clear(QCoreApplication::translate("quartz::app::main", "导入了 BV 方案：撤销记录已清空（导入整套换掉了工位、相机、通讯与对位数据，等同换了方案；被替换的对位数据在 align/.bvimport.backup 里留着）"));
         // 20261006 ZJH 引用体检留痕（同换型之后）
         for (const quartz::vision::StationDef& st : solution.stations) {
             for (const QString& strLine : quartz::vision::refIssueLogLines(st.strName, st.flow, registry)) QZ_LOGW("引用体检", strLine);
@@ -2896,6 +2898,9 @@ int main(int argc, char* argv[]) {
     tplCtl.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
     // 20261025 ZJH P2-b4c：老节点设置窗口（P2-h 退役前）调机态开窗到关窗是一步
     setup.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
+    // 20261025 ZJH P2-b5b：对位窗口的结构项、品种项、切当前品种进栈；窗口里 Ctrl+Z 走主窗口那一条路
+    alignWin.model()->setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
+    alignWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     QObject::connect(&setup, &quartz::ui::NodeSetupWindow::undoNotice, &window, [&window](const QString& strText) { window.footerHint(strText, 8000); });   // 20261025 ZJH 评审 M4：主窗口底栏说
     // 20261025 ZJH P2-b3 评审 13：设备窗口是顶层窗口，里面按 Ctrl+Z / Ctrl+Y 走主窗口同一条路（闸、编辑区、底栏都一样），结果也写设备窗口的页脚
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });

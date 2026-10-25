@@ -23,6 +23,7 @@
 
 #include <QJsonObject>    // 草稿与已写入的 align 段
 #include <QObject>        // 信号
+#include <QPointer>       // 20261025 ZJH P2-b5b：认得挂过回调的会话
 #include <QString>        // 名字与说明
 #include <QStringList>    // 下拉候选、告警
 #include <functional>     // 审计注入
@@ -37,6 +38,8 @@ struct AlignCalibRecord;    // 20261005 ZJH 标定快照
 
 namespace quartz::ui {
 
+class UndoSession;   // 20261025 ZJH P2-b5b：方案会话的撤销栈
+
 class AlignPageModel : public QObject {
     Q_OBJECT
 public:
@@ -47,6 +50,9 @@ public:
     ~AlignPageModel() override;
 
     void setAuditFn(AuditFn fn);           // 20261005 ZJH 换审计写法（测试用）
+    // 20261025 ZJH P2-b5b：接方案会话的撤销栈——结构项（停手写进方案那一下）、品种项、切当前品种各一步；品种表按文件快照撤，撤完从盘上重读运行数据。
+    // fnRecording 假（生产态）不登记；撤之前先落停手里的结构改动；同一个会话只挂一次落盘与还原回调
+    void setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording);
     void setStructureDelayMs(int nMs);     // 20261005 ZJH 结构改动的停手时间（缺省 1500 ms）
     int structureDelayMs() const;          // 20261005 ZJH 当前停手时间
 
@@ -157,6 +163,13 @@ private:
     void audit(const QString& strWhat, const QString& strFrom, const QString& strTo) const;   // 20261005 ZJH 记一条审计
 
     AlignHooks m_hooks;                 // 20261005 ZJH 组合根给的钩子
+    UndoSession* m_pUndoSession = nullptr;          // 20261025 ZJH P2-b5b：方案会话的撤销栈（没接 = 不登记）
+    std::function<bool()> m_fnUndoRecording;        // 20261025 ZJH 此刻要不要登记（调机态）
+    QPointer<UndoSession> m_pUndoHooked;            // 20261025 ZJH 回调挂在哪个会话上了（只挂一次）
+    bool undoRecording() const;                     // 20261025 ZJH 接了会话、调机态、不在撤 / 重做途中
+    // 20261025 ZJH 品种表写一下（fnWrite）包成一步：写之前核栈外写入、读 products.json 改前，写完登记（方案没变、文件变了）；不登记时直接写
+    bool undoFileStep(const QString& strText, const QString& strFile, const std::function<bool()>& fnWrite);
+    void afterUndoRestored();                       // 20261025 ZJH 撤 / 重做还原之后：结构按方案重读、运行数据从盘上重读（变了的请对位工具重载）
     AuditFn m_fnAudit;                  // 20261005 ZJH 审计写法
     QTimer* m_pStructTimer = nullptr;   // 20261005 ZJH 结构改动停手计时器（单发）
     QJsonObject m_joApplied;            // 20261005 ZJH 方案里现在的 align 段（规范化过：缺键补成结构缺省）

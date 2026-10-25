@@ -14,6 +14,7 @@
 #include "AlignDataStore.h"   // quartz::align::AlignDataStore：品种表的真实读写方
 #include "AlignFieldSpec.h"   // alignOffsetPath 等路径
 #include "AlignPageModel.h"   // 被测
+#include "UndoSession.h"      // 20261025 ZJH P2-b5b：方案会话的撤销栈
 #include "PermGuard.h"        // 登录工程师 / 注销
 #include "Solution.h"         // 内存版方案
 
@@ -76,6 +77,7 @@ struct Rig {
     QStringList lstAudit;                              // 20261005 ZJH 收集的审计「what|from|to」
     QVector<QPair<QString, AlignTone>> vecStructStatus;   // 20261005 ZJH 结构页状态行历史
     QVector<QPair<QString, AlignTone>> vecProductStatus;  // 20261005 ZJH 品种页状态行历史
+    std::function<void()> fnOnRebuild;                 // 20261025 ZJH P2-b5b：重装时顺带做的事（模拟重装按新的品种数补品种）
     std::unique_ptr<AlignPageModel> pModel;            // 20261005 ZJH 被测（最后声明、最先析构）
 
     Rig() {
@@ -117,6 +119,7 @@ struct Rig {
         };
         h.fnRebuild = [this](bool bRunAfter, QString* pErr) {   // 20261005 ZJH 重装替身
             ++nRebuild;                                      // 20261005 ZJH 计数
+            if (fnOnRebuild) fnOnRebuild();                  // 20261025 ZJH P2-b5b：用例要的顺带
             bLastRunAfter = bRunAfter;                       // 20261005 ZJH 记下
             if (!bRebuildOk && pErr) *pErr = QStringLiteral("替身：装配被拒");   // 20261005 ZJH 失败原因
             return bRebuildOk;   // 20261005 ZJH 按用例要求成败
@@ -744,4 +747,106 @@ TEST_CASE("P2-5b UI-34 AlignPageModel 虚拟对象示教：上下文按已写进
     CHECK_FALSE(model.umDisplay());
     REQUIRE(model.setSystemValue(QStringLiteral("change2um"), QJsonValue(true)));
     CHECK(model.umDisplay());
+}
+
+// 20261025 ZJH P2-b5b 对位页进撤销栈（设计「b5 细则」）
+TEST_CASE("P2-b5b align page undo: a structure edit is one step when it lands and undo puts the align section back; a product value and switching the current product are one step each that undo products.json byte for byte and reload the store; undo while a structure edit is pending lands it first; nothing is recorded while not recording") {
+    EngineerSession eng;   // 20261025 ZJH 工程师
+    Rig rig;               // 20261025 ZJH 替身
+    UndoSession session(rig.sol);
+    bool bRecording = true;   // 20261025 ZJH 调机态
+    rig.pModel->setUndoSession(&session, [&bRecording] { return bRecording; });
+    rig.pModel->setStructureDelayMs(50);
+    QString strWhy;
+    const QByteArray ba0 = session.currentSnapshot();
+    // 20261025 ZJH ① 结构项：停手写进方案那一下是一步；撤销对位段回去、模型按方案重读
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(150)));
+    REQUIRE(waitFor([&] { return rig.nRebuild > 0; }, 3000));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.undoText().contains(QStringLiteral("对位结构")));
+    const QByteArray ba1 = session.currentSnapshot();
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == ba0);
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 100);
+    CHECK(rig.pModel->draftWorkstation(0).value(QStringLiteral("comm")).toObject().value(QStringLiteral("regAddress")).toInt() == 100);   // 20261025 ZJH 模型按方案重读过（草稿不是撤之前的）
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.currentSnapshot() == ba1);
+    // 20261025 ZJH ② 品种项：一步；撤销 products.json 逐字节回去、运行数据重读、请对位工具重载
+    const auto fnBytes = [&rig] {   // 20261025 ZJH products.json 的字节
+        QFile f(rig.pStore->productsPath());
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray baP0 = fnBytes();
+    const int nMaxTimes0 = rig.pModel->productJson(0, 2).value(QStringLiteral("maxTimes")).toInt();   // 20261025 ZJH 原来的值
+    rig.lstReload.clear();
+    REQUIRE(rig.pModel->setProductValue(0, 2, QStringLiteral("maxTimes"), QJsonValue(7)));
+    CHECK(session.stack()->count() == 2);
+    CHECK(session.undoText().contains(QStringLiteral("maxTimes")));
+    const QByteArray baP1 = fnBytes();
+    CHECK(baP1 != baP0);
+    rig.lstReload.clear();
+    REQUIRE(session.undo(&strWhy));
+    CHECK(fnBytes() == baP0);
+    CHECK(rig.pModel->productJson(0, 2).value(QStringLiteral("maxTimes")).toInt() == nMaxTimes0);   // 20261025 ZJH 运行数据重读过（模型看到的是撤回去的）
+    CHECK(rig.lstReload.contains(QStringLiteral("WS0")));   // 20261025 ZJH 引擎按撤回去的品种参数重载
+    REQUIRE(session.redo(&strWhy));
+    CHECK(fnBytes() == baP1);
+    CHECK(rig.pModel->productJson(0, 2).value(QStringLiteral("maxTimes")).toInt() == 7);
+    // 20261025 ZJH ③ 切当前品种：一步；撤销回到原来的当前品种
+    const int nCur0 = rig.pStore->currentIndex();
+    REQUIRE(rig.pModel->setCurrentProduct(0, nCur0 == 1 ? 2 : 1));
+    CHECK(rig.pStore->currentIndex() != nCur0);
+    CHECK(session.undoText().contains(QStringLiteral("切到品种")));
+    // 20261025 ZJH 评审 2：引擎在跑时撤切品种：拒、说原因；停了再撤
+    rig.bRunning = true;
+    CHECK_FALSE(session.undo(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("先停止")));
+    CHECK(rig.pStore->currentIndex() != nCur0);
+    rig.bRunning = false;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pStore->currentIndex() == nCur0);
+    REQUIRE(session.redo(&strWhy));   // 20261025 ZJH 重做再切过去
+    CHECK(rig.pStore->currentIndex() != nCur0);
+    REQUIRE(session.undo(&strWhy));
+    // 20261025 ZJH ④ 结构项还在停手里按撤销：先落进方案登记上，撤的就是它
+    rig.pModel->setStructureDelayMs(10000);
+    const int nRebuild0 = rig.nRebuild;
+    rig.lstReload.clear();   // 20261025 ZJH 评审：撤结构步不该动品种表（不请工具重载）
+    const QByteArray ba4 = session.currentSnapshot();
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(170)));
+    REQUIRE(rig.pModel->hasPendingStructure());
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pModel->hasPendingStructure());
+    CHECK(rig.nRebuild == nRebuild0 + 1);   // 20261025 ZJH 落了一次（写进方案并重装）
+    CHECK(session.currentSnapshot() == ba4);
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 150);
+    CHECK(session.stack()->canRedo());
+    CHECK(rig.lstReload.isEmpty());   // 20261025 ZJH 品种表没变：不重读、不请工具重载
+    // 20261025 ZJH ⑤ 栈外写入（方案里多了一台相机）之后结构项落下：先清栈（不并进这一步），撤销只撤结构项
+    rig.pModel->setStructureDelayMs(50);
+    rig.sol.cameras.insert(QStringLiteral("栈外相机"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Fake")}});
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(180)));
+    REQUIRE(waitFor([&] { return !rig.pModel->hasPendingStructure() && session.stack()->count() == 1; }, 3000));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.sol.cameras.contains(QStringLiteral("栈外相机")));
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 150);
+    // 20261025 ZJH ⑥ 重装按新结构补了品种：撤结构步品种表一起回去（评审 5）
+    rig.fnOnRebuild = [&rig] {
+        QString strE;
+        rig.pStore->ensureProductCount(4, &strE);   // 20261025 ZJH 原来 3 个品种
+    };
+    REQUIRE(rig.pStore->productCount() == 3);
+    REQUIRE(rig.pModel->setWorkstationValue(0, QStringLiteral("comm.regAddress"), QJsonValue(190)));
+    REQUIRE(waitFor([&] { return !rig.pModel->hasPendingStructure() && rig.pStore->productCount() == 4; }, 3000));
+    rig.fnOnRebuild = nullptr;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pStore->productCount() == 3);   // 20261025 ZJH 品种表写回、运行数据重读
+    CHECK(alignAt(rig.sol, 0, QStringLiteral("comm.regAddress")).toInt() == 150);   // 20261025 ZJH ⑤ 撤掉之后是 150
+    // 20261025 ZJH ⑦ 不登记的时候（生产态）：照样写、栈不动
+    bRecording = false;
+    const int nCount = session.stack()->count();
+    const int nIndex = session.stack()->index();
+    REQUIRE(rig.pModel->setProductValue(0, 1, QStringLiteral("maxTimes"), QJsonValue(9)));
+    CHECK(session.stack()->count() == nCount);
+    CHECK(session.stack()->index() == nIndex);
 }

@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 00:46 - P2-b5b 对位进撤销栈
+- **修改文件**: `src/09界面/对位页/AlignPageModel.h/.cpp`, `src/09界面/对位页/AlignWindow.h/.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAlignWindow.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
+- **修改类型**: 新增 / 修复
+- **修改内容**: 对位页结构项（连同品种表）、品种项、切当前品种各一步（品种表文件快照；切品种反向命令、引擎在跑拒撤）；撤之前先落停手里的结构改动；还原之后只在真变了时重读结构与运行数据；对位窗口 Ctrl+Z；BV 导入之后清栈并说原因。评审（Sonnet）重要 6 / 次要 4：改 5 条重要、1 条不成立、其余写进取舍；变异 14 处全红；全量 4500 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b5 撤销栈（装配 / 对位 / 标定）
+
 ### 23:35 - P2-b5a 装配进撤销栈
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/装配/AsmStageBoard.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/07适配层/AsmTuneJob.h/.cpp`, `src/09界面/编辑器/UndoSession.h`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

@@ -356,7 +356,10 @@ void UndoSession::applyFiles(const QVector<FileSnap>& vecFiles, bool bUndo) {
         const bool bNowExists = fNow.exists();
         const bool bNowOk = bNowExists ? (fNow.open(QIODevice::ReadOnly) && fNow.readAll() == baExpect) : !bExpect;
         if (bNowExists != bExpect || !bNowOk) {
-            noteStepProblem(QCoreApplication::translate("quartz::ui::UndoSession", "「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回").arg(QFileInfo(fs.strPath).fileName()));
+            // 20261025 ZJH P2-b5b 评审 5：按文件种类说是谁可能改过（配方文件：配方管理；运行数据 / 模板：运行中的引擎、PLC 写过）
+            noteStepProblem(fs.bRecipeFile
+                                ? QCoreApplication::translate("quartz::ui::UndoSession", "「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回").arg(QFileInfo(fs.strPath).fileName())
+                                : QCoreApplication::translate("quartz::ui::UndoSession", "「%1」在这之后被改过（运行中的引擎、PLC 或重装写过它？），没写回").arg(QFileInfo(fs.strPath).fileName()));
             continue;
         }
         fNow.close();
@@ -372,6 +375,7 @@ void UndoSession::applyFiles(const QVector<FileSnap>& vecFiles, bool bUndo) {
             continue;
         }
         lstWritten << QFileInfo(fs.strPath).fileName();
+        m_lstLastWritten << fs.strPath;   // 20261025 ZJH P2-b5b：全路径（还原监听据此只重读涉及的）
         bRecipeWritten = bRecipeWritten || fs.bRecipeFile;
         for (const QString& strStale : fs.lstDropAfterWrite) {   // 20261025 ZJH P2-b4a 评审 3：按旧内容建的模型摘要作废（新实例装载时重建）
             if (QFile::exists(strStale)) QFile::remove(strStale);
@@ -383,7 +387,7 @@ void UndoSession::applyFiles(const QVector<FileSnap>& vecFiles, bool bUndo) {
         foundation::Audit::record(bUndo ? QStringLiteral("撤销写回配方文件") : QStringLiteral("重做写回配方文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
         if (m_fnFilesWritten) m_fnFilesWritten();
     } else {
-        foundation::Audit::record(bUndo ? QStringLiteral("撤销写回模板文件") : QStringLiteral("重做写回模板文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
+        foundation::Audit::record(bUndo ? QStringLiteral("撤销写回模板 / 运行数据文件") : QStringLiteral("重做写回模板 / 运行数据文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
     }
 }
 
@@ -487,6 +491,7 @@ bool UndoSession::step(bool bUndo, QString* pWhy) {
     }
     m_bLastStepFailed = false;   // 20261025 ZJH 这一次的结论从头算
     m_strLastStepText.clear();
+    m_lstLastWritten.clear();    // 20261025 ZJH P2-b5b：这一次写回的文件从头记
     // 20261025 ZJH P2-b4a：进行中的一步（就地框选）先收掉、登记上——它的改动已经在方案里、开始时核过，排在核对之前（不然被当成栈外写入清栈）
     runClosers();
     // 20261025 ZJH P2-b3 评审 3：落盘之前先核对认得的方案——防抖中的改动还没进方案，此刻对不上就是栈外写过（PLC / 远程）；

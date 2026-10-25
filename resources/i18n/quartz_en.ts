@@ -17226,6 +17226,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>BV import</translation>
         </message>
         <message>
+            <source>导入了 BV 方案：撤销记录已清空（导入整套换掉了工位、相机、通讯与对位数据，等同换了方案；被替换的对位数据在 align/.bvimport.backup 里留着）</source>
+            <translation>A BV solution was imported: the undo history was cleared (the import replaced the stations, cameras, communication and alignment data, the same as switching solutions; the replaced alignment data is kept in align/.bvimport.backup)</translation>
+        </message>
+        <message>
             <source>产线正忙（%1）：手动动作先不发</source>
             <translation>The line is busy (%1): the manual action is not sent</translation>
         </message>
@@ -19152,6 +19156,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>No changes</translation>
         </message>
         <message>
+            <source>改对位结构</source>
+            <translation>Change the alignment structure</translation>
+        </message>
+        <message>
             <source>；告警：%1</source>
             <translation>; warnings: %1</translation>
         </message>
@@ -19208,6 +19216,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>The product name must not be empty or longer than %1 bytes</translation>
         </message>
         <message>
+            <source>改对位 %1 品种 %2 的「%3」</source>
+            <translation>Change "%3" of alignment %1 product %2</translation>
+        </message>
+        <message>
             <source>品种号越界</source>
             <translation>Product index out of range</translation>
         </message>
@@ -19220,12 +19232,28 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>%2 of product %1 written; the engine uses the new value from the next command</translation>
         </message>
         <message>
+            <source>撤销之后重读对位运行数据失败：%1</source>
+            <translation>Reloading the alignment runtime data after undo failed: %1</translation>
+        </message>
+        <message>
             <source>对位引擎在跑：先停止再切品种</source>
             <translation>The alignment engine is running: stop it before switching products</translation>
         </message>
         <message>
             <source>没切成：%1</source>
             <translation>Not switched: %1</translation>
+        </message>
+        <message>
+            <source>对位引擎在跑：先停止再撤销 / 重做切品种</source>
+            <translation>The alignment engine is running: stop it before undoing / redoing a product switch</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的运行数据不能用</source>
+            <translation>The runtime data of alignment station %1 cannot be used</translation>
+        </message>
+        <message>
+            <source>对位 %1 切到品种 %2</source>
+            <translation>Alignment %1 switched to product %2</translation>
         </message>
         <message>
             <source>当前品种切到 %1（标定同号；下次启动对位时下发这个品种的曝光）</source>
@@ -20589,6 +20617,37 @@ Not available now: %1</translation>
         <message>
             <source>#%1 %2（%3）· %4 · %5</source>
             <translation>#%1 %2 (%3) · %4 · %5</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmVarsUndo</name>
+        <message>
+            <source>装配工位「%1」没装配上：引擎变量撤不回去（启动一次或重装之后再撤）</source>
+            <translation>Assembly station "%1" is not assembled: the engine variables cannot be undone (start once or reassemble, then undo)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」已换到品种「%2」：「%3」的引擎变量撤不回去（换回那个品种再撤）</source>
+            <translation>Assembly station "%1" has switched to product "%2": the engine variables of "%3" cannot be undone (switch back to that product, then undo)</translation>
+        </message>
+        <message>
+            <source>引擎变量已换回，但没落盘（%1）：重启之后会丢</source>
+            <translation>The engine variables were restored but not saved (%1): they are lost after a restart</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没装配上：标定撤不回去（启动一次或重装之后再撤）</source>
+            <translation>Assembly station "%1" is not assembled: the calibration cannot be undone (start once or reassemble, then undo)</translation>
+        </message>
+        <message>
+            <source>删不掉标定文件 %1</source>
+            <translation>Cannot delete the calibration file %1</translation>
+        </message>
+        <message>
+            <source>写不回标定文件 %1：%2</source>
+            <translation>Cannot write back the calibration file %1: %2</translation>
+        </message>
+        <message>
+            <source>标定已换回；%1</source>
+            <translation>The calibration was restored; %1</translation>
         </message>
     </context>
     <context>
@@ -31711,6 +31770,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Change the machine settings of "%1"</translation>
         </message>
         <message>
+            <source>改「%1」的机台设置：已生效</source>
+            <translation>Change the machine settings of "%1": in effect</translation>
+        </message>
+        <message>
             <source>给「%1」导入机台图</source>
             <translation>Import a machine drawing for "%1"</translation>
         </message>
@@ -38073,6 +38136,10 @@ Click → back to Live</translation>
         <message>
             <source>「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回</source>
             <translation>“%1” was changed after this step (renamed, renumbered or deleted in recipe management?): not written back</translation>
+        </message>
+        <message>
+            <source>「%1」在这之后被改过（运行中的引擎、PLC 或重装写过它？），没写回</source>
+            <translation>"%1" was changed afterwards (by the running engine, the PLC or a reassembly?) and was not written back</translation>
         </message>
         <message>
             <source>删不掉 %1</source>

@@ -55,6 +55,8 @@ public:
     // 20261006 ZJH 评审 m3：换了方案（换型）之后的刷新——攒着的结构改动属于旧方案，作废不写（AlignPageModel::reloadForNewSolution），再按新方案重读
     void refreshForNewSolution();
     AlignPageModel* model() const;   // 20261005 ZJH 逻辑层（组合根接信号、截图夹具用）
+    // 20261025 ZJH P2-b5b：本窗口里按 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 走主窗口同一条路（闸、编辑区、底栏都一样），结果写本窗口的状态行
+    void setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn);
     // 20261007 ZJH P2-5b 用例与截图夹具：切到某一页（0 工位 / 1 品种 / 2 标定 / 3 导入 / 4 运行 / 5 虚拟对象）
     void showPage(int nIndex);
     // 20261007 ZJH P2-5b 用例与截图夹具：虚拟对象页点一步（与点按钮同一条路）；返回被前置校验拦下的原因（空 = 投出去了或钩子失败，看状态行）
@@ -140,6 +142,7 @@ private:
     // 20261007 ZJH P2-5b 评审 M2：进入 / 结束「等一步」——等待期间顶上工位下拉灰着（页等的是投递时那个工位）
     void setTeachWaiting(bool bWaiting);
     AlignPageModel* m_pModel = nullptr;      // 20261005 ZJH 逻辑层（子对象）
+    std::function<QString(bool, bool*)> m_fnUndoRedo;   // 20261025 ZJH P2-b5b：撤 / 重做（主窗口那一条路）
     QComboBox* m_pWsCombo = nullptr;         // 20261005 ZJH 顶上的 BV 工位下拉（data = 工位下标）
     QTabWidget* m_pTabs = nullptr;           // 20261005 ZJH 五个页签
     bool m_bRebuilding = false;              // 20261005 ZJH 正在按数据重填编辑器（这期间编辑器发的改动信号不算用户改动）

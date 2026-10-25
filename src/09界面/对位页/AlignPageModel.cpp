@@ -8,6 +8,7 @@
 #include "Capability.h"         // Capability::EditAlign
 #include "PermGuard.h"          // PermGuard::instance().can
 #include "Solution.h"           // vision::Solution：align / stations / comm 段
+#include "UndoSession.h"        // 20261025 ZJH P2-b5b：方案会话的撤销栈
 
 #include <QCoreApplication>     // QCoreApplication::translate：品种表编辑回调（lambda 里没有 tr）里的报错
 #include <QDir>                 // 导入目录存在性
@@ -15,6 +16,7 @@
 #include <QJsonArray>           // 工位数组、位置数组
 #include <QSet>                 // 名字集合
 #include <QTimer>               // 结构改动停手计时
+#include <QScopeGuard>          // 20261025 ZJH P2-b5b：结构步在重装之后登记
 #include <algorithm>            // std::sort：位置映射按位置号排
 #include <cmath>                // std::abs：补偿上限比较
 
@@ -528,6 +530,25 @@ void AlignPageModel::applyStructure(bool bRebuild) {
         return;   // 20261005 ZJH 结束
     }
     quartz::vision::Solution* pSol = m_hooks.fnSolution();   // 20261005 ZJH 方案（checkEditable 已保证非空）
+    // 20261025 ZJH P2-b5b：写进方案这一下是撤销栈里的一步（退出前的当场写不登记）——先核栈外写入、取改前；
+    // 评审 5：各工位的品种表一起快照（重装会按新的品种数补品种，撤回去一并回到改之前），登记放在重装之后（函数出口）
+    const bool bUndoStep = bRebuild && undoRecording();
+    if (bUndoStep) m_pUndoSession->checkUntouched();         // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
+    const QByteArray baUndo = bUndoStep ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261025 ZJH 改前
+    QVector<FileSnap> vecUndoFiles;                          // 20261025 ZJH 各工位品种表改前的字节
+    if (bUndoStep) {
+        QStringList lstProducts;                             // 20261025 ZJH 各工位的 products.json
+        for (int i = 0; i < workstationCount(); ++i) {
+            if (quartz::align::AlignDataStore* pStore = storeOf(i)) lstProducts << pStore->productsPath();   // 20261025 ZJH 有运行数据的工位
+        }
+        vecUndoFiles = UndoSession::captureFiles(lstProducts);   // 20261025 ZJH 改前
+    }
+    const auto recordUndo = qScopeGuard([&] {                // 20261025 ZJH 出口（重装之后）登记
+        if (!bUndoStep) return;                              // 20261025 ZJH 不登记
+        UndoSession::finishFiles(&vecUndoFiles);             // 20261025 ZJH 改后；没变的去掉
+        for (FileSnap& fs : vecUndoFiles) fs.bRecipeFile = false;   // 20261025 ZJH 运行数据（不重扫方案库）
+        m_pUndoSession->recordStep(tr("改对位结构"), baUndo, vecUndoFiles);   // 20261025 ZJH 一步（对位段是结构：撤回去全量重装）
+    });
     auditStructure(m_joApplied, joNew);                      // 20261005 ZJH 先记审计（旧 → 新）
     pSol->align = joNew;                                     // 20261005 ZJH 写进方案（空配置 = 空对象 = 存盘不写这个段）
     pSol->markDirty();                                       // 20261005 ZJH 置脏：关窗 / 换型 / 编辑器保存时落盘
@@ -762,24 +783,28 @@ bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPa
     }
     // 20261005 ZJH ---- 写：在副本上按路径改 → 整表 fromJson 校验 → 原子落盘 → 发布（回调在写锁里，只改副本、不调 store 的写接口）----
     QString strErr;   // 20261005 ZJH 失败原因
-    const bool bOk = pStore->editProducts(
-        [nProduct, &strPath, &value](quartz::align::AlignProductTable* pTable, QString* pEditErr) {   // 20261005 ZJH 编辑回调（写锁里执行）
-            QJsonObject jo = pTable->toJson();                                        // 20261005 ZJH 当前表（锁里拿到的最新那份）
-            QJsonArray arr = jo.value(QStringLiteral("products")).toArray();          // 20261005 ZJH 品种数组
-            if (nProduct < 0 || nProduct >= arr.size()) {                             // 20261005 ZJH 锁外看到的品种在锁里不见了（不会：只补不删）
-                if (pEditErr) *pEditErr = QCoreApplication::translate("quartz::ui::AlignPageModel", "品种号越界");   // 20261005 ZJH 回调里报原因
-                return false;                                                         // 20261005 ZJH 放弃
-            }
-            QJsonObject joProd = arr.at(nProduct).toObject();                         // 20261005 ZJH 这个品种
-            if (!alignJsonSet(&joProd, strPath, value, pEditErr)) return false;       // 20261005 ZJH 改一格（路径不通放弃）
-            arr.replace(nProduct, joProd);                                            // 20261005 ZJH 写回
-            jo.insert(QStringLiteral("products"), arr);                               // 20261005 ZJH 写回表
-            quartz::align::AlignProductTable table;                                   // 20261005 ZJH 校验后的新表
-            if (!quartz::align::AlignProductTable::fromJson(jo, &table, pEditErr)) return false;   // 20261005 ZJH 类型 / 范围不对：放弃（点名路径）
-            *pTable = table;                                                          // 20261005 ZJH 交回
-            return true;                                                              // 20261005 ZJH 成功
-        },
-        &strErr);   // 20261005 ZJH 失败原因
+    bool bOk = false;   // 20261025 ZJH P2-b5b：写成没有（品种表写一下包成撤销栈里的一步）
+    undoFileStep(tr("改对位 %1 品种 %2 的「%3」").arg(workstationName(nWs), productStem(nProduct), strPath), pStore->productsPath(), [&]() {
+        bOk = pStore->editProducts(
+            [nProduct, &strPath, &value](quartz::align::AlignProductTable* pTable, QString* pEditErr) {   // 20261005 ZJH 编辑回调（写锁里执行）
+                QJsonObject jo = pTable->toJson();                                        // 20261005 ZJH 当前表（锁里拿到的最新那份）
+                QJsonArray arr = jo.value(QStringLiteral("products")).toArray();          // 20261005 ZJH 品种数组
+                if (nProduct < 0 || nProduct >= arr.size()) {                             // 20261005 ZJH 锁外看到的品种在锁里不见了（不会：只补不删）
+                    if (pEditErr) *pEditErr = QCoreApplication::translate("quartz::ui::AlignPageModel", "品种号越界");   // 20261005 ZJH 回调里报原因
+                    return false;                                                         // 20261005 ZJH 放弃
+                }
+                QJsonObject joProd = arr.at(nProduct).toObject();                         // 20261005 ZJH 这个品种
+                if (!alignJsonSet(&joProd, strPath, value, pEditErr)) return false;       // 20261005 ZJH 改一格（路径不通放弃）
+                arr.replace(nProduct, joProd);                                            // 20261005 ZJH 写回
+                jo.insert(QStringLiteral("products"), arr);                               // 20261005 ZJH 写回表
+                quartz::align::AlignProductTable table;                                   // 20261005 ZJH 校验后的新表
+                if (!quartz::align::AlignProductTable::fromJson(jo, &table, pEditErr)) return false;   // 20261005 ZJH 类型 / 范围不对：放弃（点名路径）
+                *pTable = table;                                                          // 20261005 ZJH 交回
+                return true;                                                              // 20261005 ZJH 成功
+            },
+            &strErr);   // 20261005 ZJH 失败原因
+        return bOk;   // 20261025 ZJH 交回写成没有
+    });
     if (!bOk) return fnFail(tr("没写进品种表（改动已退回）：%1").arg(strErr));   // 20261005 ZJH 校验或落盘失败：内存与盘上都没变
     audit(QStringLiteral("对位品种 %1/%2.%3").arg(workstationName(nWs), productStem(nProduct), strPath),   // i18n: skip
           alignJsonValueText(vOld), alignJsonValueText(value));                       // 20261005 ZJH 旧 → 新
@@ -791,6 +816,62 @@ bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPa
     emit productStatus(tr("品种 %1 的 %2 已写入，引擎下一条指令就用新值").arg(productStem(nProduct), strPath), AlignTone::Ok);   // 20261005 ZJH 绿：写入成功
     emit productsChanged(nWs);   // 20261005 ZJH 界面刷新
     return true;                 // 20261005 ZJH 成功
+}
+
+void AlignPageModel::setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording) {
+    m_pUndoSession = pSession;                    // 20261025 ZJH 会话（空 = 不登记）
+    m_fnUndoRecording = std::move(fnRecording);   // 20261025 ZJH 调机态才登记
+    if (!pSession || m_pUndoHooked == pSession) return;   // 20261025 ZJH 摘了 / 已挂过
+    m_pUndoHooked = pSession;                     // 20261025 ZJH 记下挂在哪个会话
+    const QPointer<AlignPageModel> pSelf(this);   // 20261025 ZJH 模型先没了：回调什么都不做
+    // 20261025 ZJH 撤 / 重做之前：停手里的结构改动先写进方案、登记上（撤的就是它）
+    pSession->addFlushFn([pSelf, pSession] {
+        if (pSelf && pSelf->m_pUndoSession == pSession) pSelf->flushStructure();   // 20261025 ZJH 摘了会话之后不替旧会话落
+    });
+    // 20261025 ZJH 快照还原之后：结构按方案重读、品种表从盘上重读
+    pSession->addRestoreListener([pSelf, pSession] {
+        if (pSelf && pSelf->m_pUndoSession == pSession) pSelf->afterUndoRestored();   // 20261025 ZJH 摘了会话之后不替旧会话重读
+    });
+}
+
+bool AlignPageModel::undoRecording() const {
+    return m_pUndoSession && (!m_fnUndoRecording || m_fnUndoRecording()) && !m_pUndoSession->stepping();   // 20261025 ZJH 撤 / 重做途中不登记
+}
+
+bool AlignPageModel::undoFileStep(const QString& strText, const QString& strFile, const std::function<bool()>& fnWrite) {
+    if (!undoRecording()) return fnWrite();                          // 20261025 ZJH 不登记：直接写
+    m_pUndoSession->checkUntouched();                                // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
+    const QByteArray baBefore = m_pUndoSession->stepSnapshot();      // 20261025 ZJH 方案（不变；快照步要一份）
+    QVector<FileSnap> vecFiles = UndoSession::captureFiles({strFile});   // 20261025 ZJH 品种表改前的字节
+    const bool bOk = fnWrite();                                      // 20261025 ZJH 写（原子落盘、发布）
+    UndoSession::finishFiles(&vecFiles);                             // 20261025 ZJH 改后的字节；没变的去掉
+    for (FileSnap& fs : vecFiles) fs.bRecipeFile = false;            // 20261025 ZJH 运行数据（写回后不叫宿主重扫方案库）
+    m_pUndoSession->recordStep(strText, baBefore, vecFiles);         // 20261025 ZJH 文件变了才压（写失败什么都没变：不压）
+    return bOk;                                                      // 20261025 ZJH 交回写成没有
+}
+
+void AlignPageModel::afterUndoRestored() {
+    // 20261025 ZJH 评审 1：任何一次撤 / 重做都会叫到这里——对位段规范化之后与模型认得的不同才重读（重读会让对位窗口整个重建）
+    const quartz::vision::Solution* pSol = m_hooks.fnSolution ? m_hooks.fnSolution() : nullptr;   // 20261025 ZJH 方案
+    QJsonObject joNow;   // 20261025 ZJH 方案里此刻的对位段（规范化）
+    QString strNormErr;  // 20261025 ZJH 解析不了的原因（解析不了也重读：让结构页标红）
+    const bool bAlignChanged = pSol && (!normalizeAlign(pSol->align, &joNow, &strNormErr) || joNow != m_joApplied);
+    if (bAlignChanged && !m_bPending) reload();   // 20261025 ZJH 结构按此刻的方案重读（攒着的改动撤之前已经落了；还攒着就别重读盖掉草稿）
+    const QStringList lstWritten = m_pUndoSession ? m_pUndoSession->lastWrittenFiles() : QStringList();   // 20261025 ZJH 这一步写回了哪些文件
+    for (int i = 0; i < workstationCount(); ++i) {   // 20261025 ZJH 各工位的运行数据
+        quartz::align::AlignDataStore* pStore = storeOf(i);   // 20261025 ZJH 这个工位的运行数据
+        if (!pStore) continue;                                // 20261025 ZJH 没有
+        if (!lstWritten.contains(pStore->productsPath())) continue;   // 20261025 ZJH 评审 1：这一步没写回它的品种表：不重读（重读要读整套、持写锁）
+        const QJsonObject joBefore = pStore->products()->toJson();   // 20261025 ZJH 重读之前的品种表
+        QString strErr;                                       // 20261025 ZJH 读坏了的原因
+        if (!pStore->load(&strErr)) {                         // 20261025 ZJH 从盘上重读（撤销写回了 products.json）
+            emit productStatus(tr("撤销之后重读对位运行数据失败：%1").arg(strErr), AlignTone::Ng);   // 20261025 ZJH 标红
+            continue;                                         // 20261025 ZJH 下一个工位
+        }
+        if (pStore->products()->toJson() == joBefore) continue;   // 20261025 ZJH 没变（盘上本来就是这一份）
+        if (m_hooks.fnReloadToolParams) m_hooks.fnReloadToolParams(workstationName(i));   // 20261025 ZJH 引擎按撤回去的品种参数重载（同改品种项）
+        emit productsChanged(i);                              // 20261025 ZJH 界面刷新
+    }
 }
 
 bool AlignPageModel::setCurrentProduct(int nWs, int nProduct, QString* pErr) {
@@ -808,6 +889,31 @@ bool AlignPageModel::setCurrentProduct(int nWs, int nProduct, QString* pErr) {
     if (nOld == nProduct) return true;                          // 20261005 ZJH 没变
     QString strErr;                                             // 20261005 ZJH 失败原因
     if (!pStore->setCurrentIndex(nProduct, &strErr)) return fnFail(tr("没切成：%1").arg(strErr));   // 20261005 ZJH 越界或落盘失败
+    // 20261025 ZJH P2-b5b 评审 2：切一下是撤销栈里的一步——反向命令（撤 / 重做时引擎在跑就拒：同正向「先停止再切品种」）
+    if (undoRecording()) {
+        const QPointer<AlignPageModel> pSelf(this);   // 20261025 ZJH 模型先没了：撤不了
+        const QString strWs = workstationName(nWs);   // 20261025 ZJH 按工位名找（结构撤 / 重做之后下标可能变）
+        const auto fnSwitch = [pSelf, strWs](int nTo, QString* pWhy) {
+            if (!pSelf) return false;                                                   // 20261025 ZJH 模型没了
+            if (pSelf->engineRunning()) {                                               // 20261025 ZJH 引擎在跑：不在指令中途换品种
+                if (pWhy) *pWhy = AlignPageModel::tr("对位引擎在跑：先停止再撤销 / 重做切品种");
+                return false;
+            }
+            quartz::align::AlignDataStore* pSt = pSelf->m_hooks.fnStore ? pSelf->m_hooks.fnStore(strWs) : nullptr;   // 20261025 ZJH 这个工位的运行数据
+            QString strSwitchErr;                                                       // 20261025 ZJH 失败原因
+            if (!pSt || !pSt->setCurrentIndex(nTo, &strSwitchErr)) {                    // 20261025 ZJH 切回去（落盘）
+                if (pWhy) *pWhy = pSt ? strSwitchErr : AlignPageModel::tr("对位工位 %1 的运行数据不能用").arg(strWs);
+                return false;
+            }
+            for (int i = 0; i < pSelf->workstationCount(); ++i) {                       // 20261025 ZJH 界面刷新
+                if (pSelf->workstationName(i) == strWs) emit pSelf->productsChanged(i);
+            }
+            return true;                                                                // 20261025 ZJH 切回去了
+        };
+        m_pUndoSession->recordNeutralAction(tr("对位 %1 切到品种 %2").arg(strWs, productStem(nProduct)),
+                                            [fnSwitch, nOld](QString* pWhy) { return fnSwitch(nOld, pWhy); },          // 20261025 ZJH 撤销：切回原来的
+                                            [fnSwitch, nProduct](QString* pWhy) { return fnSwitch(nProduct, pWhy); }); // 20261025 ZJH 重做：再切过去
+    }
     audit(QStringLiteral("对位品种切换 %1").arg(workstationName(nWs)), productStem(nOld), productStem(nProduct));   // i18n: skip
     emit productStatus(tr("当前品种切到 %1（标定同号；下次启动对位时下发这个品种的曝光）").arg(productStem(nProduct)), AlignTone::Ok);   // 20261005 ZJH 绿：写入成功
     emit productsChanged(nWs);   // 20261005 ZJH 界面刷新

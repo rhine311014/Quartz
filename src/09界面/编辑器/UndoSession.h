@@ -182,7 +182,8 @@ public:
     // ---- 快照命令用 ----
     QByteArray currentSnapshot() const;                    // 20261025 ZJH 方案此刻（去掉工作区页签）的紧凑 JSON
     bool isUntouched() const { return currentSnapshot() == m_baAck; }   // 20261025 ZJH P2-b4c 评审 I3：只看不清栈（方案还是认得的那一份吗）
-    bool stepping() const { return m_bStepping; }   // 20261025 ZJH P2-b5a 评审 1：正在撤 / 重做（宿主这时别登记：会在 QUndoStack 撤销途中推命令）
+    bool stepping() const { return m_bStepping; }
+    QStringList lastWrittenFiles() const { return m_lstLastWritten; }   // 20261025 ZJH P2-b5b 评审 1：最近一次撤 / 重做写回 / 删掉了哪些文件（全路径；还原监听据此只重读涉及的）   // 20261025 ZJH P2-b5a 评审 1：正在撤 / 重做（宿主这时别登记：会在 QUndoStack 撤销途中推命令）
     void applyStep(const QByteArray& baFrom, const QByteArray& baTo);   // 20261025 ZJH 套一步（快照命令的撤 / 重做里调；读不了记成没做成，重装没成记告警）
     // 20261025 ZJH P2-b4a：两份快照读不读得了（带文件的步先写文件、再套方案——写之前先核这一下；读不了记成没做成、交回假）
     bool preflightStep(const QByteArray& baFrom, const QByteArray& baTo);
@@ -226,6 +227,7 @@ private:
     bool m_bClearPending = false;                              // 20261025 ZJH 执行期间有人要清栈
     QString m_strPendingReason;                                // 20261025 ZJH 推迟的那次清栈的原因
     int m_nClearGen = 0;                                       // 20261025 ZJH 清过几次（切工位前后比：期间被清了就不撤）
+    QStringList m_lstLastWritten;                              // 20261025 ZJH P2-b5b：最近一次撤 / 重做写回了哪些文件
     QString m_strLastClearReason;                              // 20261025 ZJH 最近一次清栈的原因
     std::function<QString()> m_fnCurrentStation;               // 20261025 ZJH 宿主：编辑器此刻的工位
     std::function<bool(const QString&, QString*)> m_fnEnsureStation;   // 20261025 ZJH 宿主：切到这一步的工位

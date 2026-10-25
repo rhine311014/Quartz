@@ -12,9 +12,11 @@
 #include "ButtonTone.h"         // setButtonTone：主色按钮
 #include "PermGuard.h"          // 换人后刷新可编辑状态
 #include "Theme.h"              // 主题令牌取色
+#include "EditorKeys.h"         // 20261025 ZJH P2-b5b：撤销 / 重做的键
 
 #include <QCheckBox>        // 布尔字段、位置使能、导入预演开关
 #include <QCloseEvent>      // 关窗事件
+#include <QShortcut>        // 20261025 ZJH P2-b5b：本窗口的 Ctrl+Z / Ctrl+Y
 #include <QComboBox>        // 枚举字段、工位 / 节点 / 通道下拉
 #include <QDoubleSpinBox>   // 小数字段
 #include <QFileDialog>      // 选 VSConfig 目录
@@ -1469,6 +1471,28 @@ void AlignWindow::pollTeach() {
         setTeachStatus(tr("%1 完成").arg(strStep), AlignTone::Ok);
     }
     refreshTeachPage();                                                // 20261007 ZJH 结果与按钮
+}
+
+void AlignWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn) {
+    const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
+    m_fnUndoRedo = std::move(fn);        // 20261025 ZJH 记下
+    if (!bFirst) return;                 // 20261025 ZJH 已建过
+    const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {   // 20261025 ZJH 建一个快捷键
+        auto* pSc = new QShortcut(seq, this);   // 20261025 ZJH 本窗口的
+        pSc->setContext(Qt::WindowShortcut);   // 20261025 ZJH 本窗口激活时；编辑框里打字时的 Ctrl+Z 照旧归编辑框（同主窗口、设备窗口）
+        connect(pSc, &QShortcut::activated, this, [this, bUndo] {   // 20261025 ZJH 按下
+            if (!m_fnUndoRedo) return;          // 20261025 ZJH 没接
+            bool bOk = false;                   // 20261025 ZJH 撤成了没有
+            const QString strMsg = m_fnUndoRedo(bUndo, &bOk);   // 20261025 ZJH 主窗口那一条路
+            if (strMsg.isEmpty()) return;       // 20261025 ZJH 没话说
+            const AlignTone eTone = bOk ? AlignTone::Ok : AlignTone::Warn;   // 20261025 ZJH 撤成了绿、没撤成琥珀
+            emit m_pModel->structureStatus(strMsg, eTone);   // 20261025 ZJH 结构页状态行（主窗口底栏在后面看不见）
+            emit m_pModel->productStatus(strMsg, eTone);     // 20261025 ZJH 评审 4：品种页状态行也写（人在哪一页都看得见）
+        });
+    };
+    fnShortcut(keys::undo(), true);      // 20261025 ZJH Ctrl+Z
+    fnShortcut(keys::redo(), false);     // 20261025 ZJH Ctrl+Y
+    fnShortcut(keys::redoAlt(), false);  // 20261025 ZJH Ctrl+Shift+Z
 }
 
 }  // namespace quartz::ui
