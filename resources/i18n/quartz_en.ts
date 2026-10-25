@@ -26257,6 +26257,42 @@ Rename anyway?</translation>
             <translation>Unapplied editor changes were dropped: the earlier undo history was discarded</translation>
         </message>
         <message>
+            <source>框「%1」的%2</source>
+            <translation>Draw %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>调「%1」的%2</source>
+            <translation>Adjust %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>训练「%1」</source>
+            <translation>Train "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的负区域</source>
+            <translation>Edit the clutter region of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的掩模</source>
+            <translation>Edit the mask of "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
+            <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
+        </message>
+        <message>
+            <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
+            <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）</source>
+            <translation>No stroke drawn yet to undo (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做</source>
+            <translation>Editing a mask / clutter region: click "Finish" or "Cancel" on the edit bar before redoing</translation>
+        </message>
+        <message>
             <source>正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位</source>
             <translation>Editing an ROI on the image: click "OK" or "Cancel" first, then switch stations</translation>
         </message>
@@ -37865,6 +37901,10 @@ Click → back to Live</translation>
         <message>
             <source>这一步没能撤回 / 重做</source>
             <translation>This step could not be undone / redone</translation>
+        </message>
+        <message>
+            <source>撤销记录里「%1」的字节读不回来（临时目录被清了？），没写回</source>
+            <translation>The bytes of "%1" in the undo history cannot be read back (temp folder cleaned?): not written back</translation>
         </message>
         <message>
             <source>「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回</source>

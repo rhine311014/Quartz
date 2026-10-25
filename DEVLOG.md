@@ -2,6 +2,12 @@
 
 ## [2026-10-25]
 
+### 17:55 - P2-b4a 编辑器就地框选训练进栈
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/节点设置/NodeSetupController.h/.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestToolFlowUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`, `docs/superpowers/specs/2026-10-25-quartz-p2b4-template-survey.md`（新增）
+- **修改类型**: 新增 / 修复
+- **修改内容**: 编辑器就地的一次框选 / 一次训练 / 一次掩模「完成」各登记成一步（撤销括号：开时核栈外写入、记改前方案与原地覆盖的参考图 / 掩模 / 负区域字节，期间面板提交不单独登记、当场认下来，期间撤销记录变了就不登记；认工位）；框选中按撤销先把框收掉登记再撤（会话 addStepCloser，排在核对栈外写入之前）；掩模会话里 Ctrl+Z 撤一笔；快照命令带文件时先预检、先写文件再套参数（训练计数触发的重建读到写回后的图）；大文件字节落临时目录按内容去重；模板资产写回不重扫方案库、写回后删掉按新内容建的模型摘要。评审（Sonnet）重要 6 / 次要 5 全修或写进取舍；变异 30 处 29 红（剩 1 处单模板时等价）；全量 4489 条两遍全绿
+- **关联功能**: P2 里程碑 1 · b4 撤销栈（模板与框）
+
 ### 15:45 - P2-b3b 通讯插件实例进栈
 - **修改文件**: `src/09界面/设备页/CommUndo.h/.cpp`（新增）, `src/09界面/设备页/CommUiTypes.h`, `src/09界面/设备页/CommPage.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/10应用/DeviceCommHooks.cpp`, `src/09界面/编辑器/UndoSession.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestCommUndo.cpp`（新增）, `src/tests/TestDeviceCommHooks.cpp`, `src/tests/TestUndoSession.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`
 - **修改类型**: 新增

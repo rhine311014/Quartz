@@ -40,6 +40,9 @@
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：方案里的开放项（readNodeExposes）
 #include "ColorClasses.h"        // 20261021 ZJH Q16c-P2：读教出来的颜色类
 #include "NodeResultView.h"      // 20261021 ZJH Q17-P2：说明栏「全部结果」
+#include "UndoSession.h"         // 20261025 ZJH P2-b4a：方案会话的撤销栈
+#include "RecipeDoc.h"           // 20261025 ZJH P2-b4a：assetPrefixOf（资产文件的位置）
+#include <HalconCpp.h>           // 20261025 ZJH P2-b4a：造一份掩模文件
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -2652,6 +2655,201 @@ int runToolUiChildProcess(const QString& strScenario, QString* pOut) {
 }  // namespace
 
 // 20261011 ZJH 子进程入口（TestMain 见到 --toolflow-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
+// 20261025 ZJH P2-b4a 场景 undoinline（设计「b4 细则」）：就地框选 / 训练 / 掩模——一次会话一步；框选中按撤销先把框收掉再撤；
+// 训练原地覆盖的参考图、「完成」删掉的掩模文件随撤销按字节回来；掩模会话里 Ctrl+Z 撤一笔、不动撤销栈
+int scenarioUndoInline(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    expect(pStrip != nullptr, "preview strip found");
+    if (!pStrip) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261025 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261025 ZJH 大图要露面（同取样场景）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    feedTouchFrame(pEd, touchFrame(touchFrameBytes()));
+    pump(150);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pSession->setGateFn([pEd](QString* pWhy) { return pEd->undoAllowed(pWhy); });   // 20261025 ZJH 同组合根的编辑器那一段
+    int* pnRescans = new int(0);   // 20261025 ZJH 评审 9：写回后叫宿主重扫方案库的次数（模板资产不该叫；故意不释放）
+    pSession->setFilesWrittenFn([pnRescans] { ++*pnRescans; });
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    QString strWhy;
+    QString strMsg;
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    PropertyPanel* pPanel = qobject_cast<PropertyPanel*>(pEd->propsWidget());
+    if (!pPanel && pEd->propsWidget()) pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pPanel != nullptr, "property panel found");
+    if (!pPanel) return 1;
+    // 20261025 ZJH ① 选区域 → 拖出新框（松手写进）→ 调手柄停住两次（各写一次）→「完成」：一步；撤销回到画之前、重做回到最后那一下
+    const QByteArray ba0 = snap();
+    const int nIdx0 = pSession->stack()->index();
+    const auto fnRect2 = [](double dRow, double dCol) {
+        return QVariantMap{{QStringLiteral("row"), dRow}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), 0.0},
+                           {QStringLiteral("length1"), 40.0}, {QStringLiteral("length2"), 12.0}};
+    };
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pView->roiDrawing(), "drawing a new box");
+    emit pView->roiDrawn(fnRect2(200.0, 300.0));
+    pump(150);
+    if (pView->roiDrawing()) pView->cancelRoiDraw();   // 20261025 ZJH 信号是手发的：真鼠标松手时视图自己退出画框态，这里替它退
+    pump(50);
+    if (pView->roiEditing()) {   // 20261025 ZJH 挂上了手柄：再调两下（停住就写）
+        emit pView->roiLiveChanged(fnRect2(210.0, 310.0), true);
+        pump(80);
+        emit pView->roiLiveChanged(fnRect2(220.0, 320.0), true);
+        pump(80);
+        emit pStrip->roiAccept();
+        pump(150);
+    }
+    expect(!pView->roiEditing() && !pView->roiDrawing(), "box session over");
+    expect(pSession->stack()->index() == nIdx0 + 1, "one box session is one step", QString::number(pSession->stack()->index() - nIdx0));
+    expect(pSession->stationOf(pSession->stack()->command(pSession->stack()->index() - 1)) == QString::fromLatin1(kSt), "the box step remembers its station (undo goes back to it first)");
+    const QByteArray ba1 = snap();
+    expect(ba1 != ba0, "the box reached the solution");
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == ba0, "undo: back to before the box", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == ba1, "redo: the last value of the box", strMsg);
+    // 20261025 ZJH ② 框选中（正在画框）按撤销：先把框收掉（还没画：什么都不写），再撤上一步——不被「框选中」拦下
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pView->roiDrawing(), "drawing again");
+    expect(pEd->undoRedoStep(true, &strMsg), "undo while a box is being drawn is not refused", strMsg);
+    pump(100);
+    expect(!pView->roiDrawing() && snap() == ba0, "the box is put away and the previous step undone");
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == ba1, "redo it", strMsg);
+    // 20261025 ZJH ②b 变异 F5：画框态点「完成」（还没画：直接退出）——括号收了：之后面板直写照常登记成一步
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    emit pStrip->roiAccept();
+    pump(100);
+    const int nIdxAcc = pSession->stack()->index();
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(230.0, 330.0));
+    pump(100);
+    expect(pSession->stack()->index() == nIdxAcc + 1, "after accepting an empty box a panel write is recorded", QString::number(pSession->stack()->index() - nIdxAcc));
+    // 20261025 ZJH ②c 变异 F1：框选中（画框态）面板直写一个框、别处这时登记了一步（上下限表这类）——框的写入当场认下来：
+    // 别处那一步只含它自己的改动（撤它不连框一起撤）；框选这一段因为期间栈动过，收尾不登记
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(240.0, 340.0));
+    pump(80);
+    const QByteArray baWithBox = snap();
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strCal, QStringLiteral("threshold"), 44, pRig->registry, &strWhy, nullptr), "another page writes a parameter", strWhy);
+    expect(pSession->recordApplied(QStringLiteral("别处改阈值")), "and records it");
+    emit pStrip->roiCancel();
+    pump(100);
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baWithBox, "undoing the other step keeps the box write", strMsg);
+    // 20261025 ZJH ③ 就地训练：参考图原地写、refImage、训练计数——一步；撤销删掉原来没有的参考图、重做按字节回来；再训一张别的图，撤销回到第一张的字节
+    const QString strShape = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strShape.isEmpty() && pRig->live().node(strShape) != nullptr, "a shape match", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strShape);
+    pump(150);
+    const QString strAssetDir = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + QString::fromLatin1(kSt);
+    const QString strRef = strAssetDir + QLatin1Char('/') + strShape + QStringLiteral(".ref.png");
+    const auto fnBytes = [](const QString& strPath) {
+        QFile f(strPath);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    expect(!QFile::exists(strRef), "no reference image yet");
+    const QByteArray baT0 = snap();
+    const int nIdxT0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(QFile::exists(strRef) && pSession->stack()->index() == nIdxT0 + 1, "training wrote the reference image and is one step", QString::number(pSession->stack()->index() - nIdxT0));
+    const QByteArray baRef1 = fnBytes(strRef);
+    const QByteArray baT1 = snap();
+    // 20261025 ZJH 评审 3：按新图建的模型摘要（工位线程写的 <主干>.ref.model.json）——撤销写回参考图后要作废
+    const QString strCache = strAssetDir + QLatin1Char('/') + strShape + QStringLiteral(".ref.model.json");
+    {
+        QFile f(strCache);
+        if (f.open(QIODevice::WriteOnly)) f.write("{\"paramDigest\":\"new\"}");
+    }
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baT0 && !QFile::exists(strRef), "undo the training: params back, the new reference image gone", strMsg);
+    expect(!QFile::exists(strCache), "the model digest built from the undone image is dropped");
+    expect(*pnRescans == 0, "restoring template assets does not rescan the recipe library", QString::number(*pnRescans));
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "redo: the same bytes back", strMsg);
+    feedTouchFrame(pEd, touchFrame(touchFrameBytes(40)));   // 20261025 ZJH 换一张图再训（原地覆盖同一个文件）
+    pump(150);
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(fnBytes(strRef) != baRef1, "the second training overwrote the reference image");
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "undo the second training: the first image's bytes are back", strMsg);
+    // 20261025 ZJH ④ 掩模：先放一份掩模文件；会话里 Ctrl+Z 撤一笔（不动撤销栈）；清空后「完成」= 删文件、键置空——一步；撤销按字节写回、键回来
+    const QString strMaskRel = quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + QString::fromLatin1(kSt) + QLatin1Char('/') + strShape + QStringLiteral(".mask.hobj");
+    const QString strMask = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strMaskRel;
+    try {
+        HalconCpp::HRegion hoMask;
+        hoMask.GenRectangle1(20.0, 20.0, 80.0, 120.0);
+        hoMask.WriteRegion(strMask.toStdString().c_str());
+    } catch (...) {
+        expect(false, "mask file written");
+    }
+    QStringList lstFixes;
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strShape, QStringLiteral("maskFile"), strMaskRel, pRig->registry, &strWhy, &lstFixes), "mask key set", strWhy);
+    pSession->acknowledge();   // 20261025 ZJH 夹具直接写的：认下来（不当成栈外写入）
+    const QByteArray baMask0 = fnBytes(strMask);
+    const QByteArray baM0 = snap();
+    const int nIdxM0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("editMask"));
+    pump(200);
+    // 20261025 ZJH 评审 10：会话里还没画过笔：Ctrl+Z 如实说没有可撤的（不动撤销栈）
+    expect(!pEd->undoRedoStep(true, &strMsg) && strMsg.contains(QStringLiteral("没有画过笔")) && pSession->stack()->index() == nIdxM0, "Ctrl+Z in the mask session goes to the session, not the stack", strMsg);
+    expect(!pEd->undoRedoStep(false, &strMsg) && strMsg.contains(QStringLiteral("完成")), "redo in the mask session asks to finish first", strMsg);
+    emit pStrip->regionClear();
+    pump(80);
+    emit pStrip->regionFinish();
+    pump(400);
+    expect(!QFile::exists(strMask) && pSession->stack()->index() == nIdxM0 + 1, "finishing an empty mask removed the file and is one step", QString::number(pSession->stack()->index() - nIdxM0));
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baM0 && fnBytes(strMask) == baMask0, "undo: the mask file bytes and the key are back", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && !QFile::exists(strMask), "redo: removed again", strMsg);
+    // 20261025 ZJH ⑤ 掩模会话「取消」：什么都没写、不登记；括号收了——之后面板直写照常登记成一步（括号卡住会把它们都吞掉）
+    const int nIdxC0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("editMask"));
+    pump(200);
+    emit pStrip->regionCancel();
+    pump(200);
+    expect(pSession->stack()->index() == nIdxC0, "a cancelled mask session records nothing", QString::number(pSession->stack()->index() - nIdxC0));
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(250.0, 350.0));   // 20261025 ZJH 面板直写一个框（不经框选会话）
+    pump(100);
+    expect(pSession->stack()->index() == nIdxC0 + 1, "after the cancelled session a panel write is recorded again", QString::number(pSession->stack()->index() - nIdxC0));
+    // 20261025 ZJH ⑤b 评审 1：框选期间清了栈（换型这类）——收尾时不登记（改前那份快照对不上了）；期间的写入已经认下来：之后的登记只撤它自己
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    pSession->clear(QStringLiteral("换型"));
+    emit pView->roiDrawn(fnRect2(260.0, 360.0));
+    pump(150);
+    if (pView->roiDrawing()) pView->cancelRoiDraw();
+    pump(50);
+    expect(pSession->stack()->count() == 0, "a box session that spans a cleared stack is not recorded", QString::number(pSession->stack()->count()));
+    const QByteArray baAfterDropped = snap();
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(270.0, 370.0));
+    pump(100);
+    expect(pSession->stack()->count() == 1 && pEd->undoRedoStep(true, &strMsg) && snap() == baAfterDropped, "a later panel write undoes only itself (the box writes were acknowledged)", strMsg);
+    // 20261025 ZJH ⑥ 训练之前有一笔栈外写入（PLC 写参数这类）：开始训练时先清栈——这一步不把它吞进去
+    expect(pEd->undoRedoStep(false, &strMsg) && pSession->stack()->index() == 1, "redo the panel write (the stack has an undoable step)", strMsg);   // 20261025 ZJH 变异 F14：栈里要有可撤的步，清没清才看得出
+    pEd->focusNode(QString::fromLatin1(kSt), strShape);
+    pump(150);
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strCal, QStringLiteral("threshold"), 33, pRig->registry, &strWhy, &lstFixes), "an outside write", strWhy);
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("训练")), "the stack was cleared before the training step",
+           QString::number(pSession->stack()->count()));
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -2692,6 +2890,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
+    else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot); // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -2824,4 +3023,12 @@ TEST_CASE("P2-a5 scope tags: on a recipe-layered solution connections are tagged
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS scopetags")));
+}
+
+TEST_CASE("P2-b4a in-place box / train / mask undo: one session is one step, undo while drawing puts the box away first, the overwritten reference image and the removed mask file come back byte for byte, Ctrl+Z in a mask session undoes a stroke") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("undoinline"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS undoinline")));
 }

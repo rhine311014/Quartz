@@ -6,6 +6,9 @@
 #include "SolutionInterface.h"   // vision::kWsTabsKey：工作区页签不进栈
 
 #include <QCoreApplication>   // 界面文字翻译
+#include <QCryptographicHash> // 20261025 ZJH P2-b4a 评审 5：大文件按内容哈希落临时目录
+#include <QDir>
+#include <QTemporaryDir>      // 20261025 ZJH P2-b4a 评审 5：会话的临时目录（进程退出时删掉）
 #include <QFile>              // 20261025 ZJH P2-b2：文件快照
 #include <QFileInfo>          // 20261025 ZJH 评审 2：告警里说文件名
 #include <QJsonArray>
@@ -16,6 +19,28 @@
 #include <chrono>   // 20261025 ZJH 合并用的单调钟
 
 namespace quartz::ui {
+
+namespace {
+// 20261025 ZJH P2-b4a 评审 5：大文件的字节落临时目录——栈按条数（200）不按字节，十几 MB 的参考图存在内存里几十步就上 GB。
+// 门槛以下（配方 JSON、掩模区域）照旧放内存
+constexpr qsizetype kBlobMinBytes = 256 * 1024;
+QTemporaryDir& blobDir() {
+    static QTemporaryDir s_dir(QDir::tempPath() + QStringLiteral("/quartz-undo-XXXXXX"));   // 20261025 ZJH 进程内一份，退出时整个删掉
+    return s_dir;
+}
+// 20261025 ZJH 够大就落盘（文件名 = 内容的 SHA-1：同内容只存一份），*pBa 清空、*pBlob 记名字；落不下去留在内存里
+void spillBlob(QByteArray* pBa, QString* pBlob) {
+    if (pBa->size() < kBlobMinBytes || !blobDir().isValid()) return;
+    const QString strName = QString::fromLatin1(QCryptographicHash::hash(*pBa, QCryptographicHash::Sha1).toHex());
+    const QString strPath = blobDir().filePath(strName);
+    if (!QFileInfo::exists(strPath)) {
+        QString strErr;
+        if (!foundation::writeFileAtomic(strPath, *pBa, false, &strErr)) return;   // 20261025 ZJH 写不下去：留在内存
+    }
+    *pBlob = strName;
+    pBa->clear();
+}
+}   // namespace
 
 namespace {
 // 20261025 ZJH 方案 JSON 去掉各节点的工作区页签（不进栈：比较时不算、还原时保留此刻的）
@@ -74,9 +99,12 @@ bool SnapshotCommand::mergeWith(const QUndoCommand* pOther) {
 
 void SnapshotCommand::undo() {
     if (m_session.revertingFailedStep()) return;   // 20261025 ZJH 拨回没做成的那一步：不动
+    // 20261025 ZJH P2-b4a：先写盘上文件、再套方案——方案里的训练计数一变，工位线程就按参考图 / 掩模重建，要读到的是写回之后的
+    //（原来先套方案：重建可能读到还没写回的那一份）。评审 3 的要求照旧成立：套不成（栈会拨回原位）把文件写回去，一个字节不留
+    if (!m_vecFiles.isEmpty() && !m_session.preflightStep(m_baAfter, m_baBefore)) return;   // 20261025 ZJH 读不了：不写文件
+    m_session.applyFiles(m_vecFiles, true);         // 20261025 ZJH 盘上文件写回改前
     m_session.applyStep(m_baAfter, m_baBefore);     // 20261025 ZJH 改后 → 改前
-    // 20261025 ZJH 评审 3：方案套成了才写盘上文件（套不成时栈会拨回原位，文件不能已经动了）
-    if (!m_session.stepFailedSoFar()) m_session.applyFiles(m_vecFiles, true);   // 20261025 ZJH 盘上文件写回改前
+    if (m_session.stepFailedSoFar()) m_session.applyFiles(m_vecFiles, false);   // 20261025 ZJH 套不成：文件写回改后
 }
 
 void SnapshotCommand::redo() {
@@ -85,8 +113,10 @@ void SnapshotCommand::redo() {
         return;
     }
     if (m_session.revertingFailedStep()) return;   // 20261025 ZJH 拨回没做成的那一步：不动
+    if (!m_vecFiles.isEmpty() && !m_session.preflightStep(m_baBefore, m_baAfter)) return;   // 20261025 ZJH 读不了：不写文件
+    m_session.applyFiles(m_vecFiles, false);        // 20261025 ZJH P2-b4a：先写盘上文件（写回改后），理由同 undo
     m_session.applyStep(m_baBefore, m_baAfter);     // 20261025 ZJH 重做：改前 → 改后
-    if (!m_session.stepFailedSoFar()) m_session.applyFiles(m_vecFiles, false);   // 20261025 ZJH 盘上文件写回改后（方案套成了才写）
+    if (m_session.stepFailedSoFar()) m_session.applyFiles(m_vecFiles, true);   // 20261025 ZJH 套不成：文件写回改前
 }
 
 // ============================================================================
@@ -218,10 +248,10 @@ QByteArray UndoSession::stepSnapshot() const {
     return QJsonDocument(m_sol.toJson()).toJson(QJsonDocument::Compact);   // 20261025 ZJH 紧凑 JSON、带页签
 }
 
-bool UndoSession::recordStep(const QString& strText, const QByteArray& baBefore, const QVector<FileSnap>& vecFiles) {
+bool UndoSession::recordStep(const QString& strText, const QByteArray& baBefore, const QVector<FileSnap>& vecFiles, bool bTagStation) {
     const QByteArray baNow = stepSnapshot();                     // 20261025 ZJH 改后 = 此刻（带页签，同改前的取法）
     if (baNow == baBefore && vecFiles.isEmpty()) return false;   // 20261025 ZJH 什么都没变：不压
-    m_bNextUntagged = true;                                      // 20261025 ZJH 不认工位
+    m_bNextUntagged = !bTagStation;                              // 20261025 ZJH 结构动作不认工位；就地框选这类认（P2-b4a 评审 4）
     m_stack.push(new SnapshotCommand(*this, strText, baBefore, baNow, QString(), 0, vecFiles));
     m_bNextUntagged = false;
     return true;
@@ -274,17 +304,42 @@ void UndoSession::finishFiles(QVector<FileSnap>* pVec, QStringList* pUnreadable)
             pVec->removeAt(i);
             continue;
         }
-        if (fs.bAfter == fs.bBefore && fs.baAfter == fs.baBefore) pVec->removeAt(i);   // 20261025 ZJH 没变：不记
+        if (fs.bAfter == fs.bBefore && fs.baAfter == fs.baBefore) {   // 20261025 ZJH 没变：不记
+            pVec->removeAt(i);
+            continue;
+        }
+        spillBlob(&fs.baBefore, &fs.strBeforeBlob);   // 20261025 ZJH P2-b4a 评审 5：大文件落临时目录（比完再落：比较要字节）
+        spillBlob(&fs.baAfter, &fs.strAfterBlob);
     }
+}
+
+QByteArray UndoSession::snapBytes(const FileSnap& fs, bool bBeforeSide, bool* pOk) {
+    if (pOk) *pOk = true;
+    const QString& strBlob = bBeforeSide ? fs.strBeforeBlob : fs.strAfterBlob;
+    if (strBlob.isEmpty()) return bBeforeSide ? fs.baBefore : fs.baAfter;   // 20261025 ZJH 在内存里
+    QFile f(blobDir().filePath(strBlob));
+    if (!f.open(QIODevice::ReadOnly)) {   // 20261025 ZJH 临时目录被清了：读不回来（调用方当成写不回）
+        if (pOk) *pOk = false;
+        return QByteArray();
+    }
+    return f.readAll();
 }
 
 void UndoSession::applyFiles(const QVector<FileSnap>& vecFiles, bool bUndo) {
     QStringList lstWritten;   // 20261025 ZJH 写回 / 删掉了的（审计、重扫方案库）
+    bool bRecipeWritten = false;   // 20261025 ZJH P2-b4a 评审 9：写回的里头有没有配方文件（有才叫宿主重扫方案库）
     for (const FileSnap& fs : vecFiles) {   // 20261025 ZJH 逐个写回
         // 20261025 ZJH 评审 2：先核盘上现状——还是这一步做完（撤销）/ 撤完（重做）的样子才写；之后被别处改过
         //（配方管理改名 / 重新分号 / 删掉）就跳过，不把它复活、不盖掉别人的改动
         const bool bExpect = bUndo ? fs.bAfter : fs.bBefore;                  // 20261025 ZJH 此刻该在不在
-        const QByteArray& baExpect = bUndo ? fs.baAfter : fs.baBefore;        // 20261025 ZJH 此刻该是什么
+        bool bExpectOk = true;   // 20261025 ZJH P2-b4a：落临时目录的读得回来吗
+        bool bTargetOk = true;
+        const QByteArray baExpect = snapBytes(fs, !bUndo, &bExpectOk);        // 20261025 ZJH 此刻该是什么
+        const QByteArray baTarget = snapBytes(fs, bUndo, &bTargetOk);         // 20261025 ZJH 写回之后该是什么
+        if (!bExpectOk || !bTargetOk) {
+            noteStepProblem(QCoreApplication::translate("quartz::ui::UndoSession", "撤销记录里「%1」的字节读不回来（临时目录被清了？），没写回").arg(QFileInfo(fs.strPath).fileName()));
+            continue;
+        }
         QFile fNow(fs.strPath);
         const bool bNowExists = fNow.exists();
         const bool bNowOk = bNowExists ? (fNow.open(QIODevice::ReadOnly) && fNow.readAll() == baExpect) : !bExpect;
@@ -300,19 +355,24 @@ void UndoSession::applyFiles(const QVector<FileSnap>& vecFiles, bool bUndo) {
                 noteStepProblem(QCoreApplication::translate("quartz::ui::UndoSession", "删不掉 %1").arg(fs.strPath));
                 continue;
             }
-            lstWritten << QFileInfo(fs.strPath).fileName();
-            continue;
-        }
-        if (!foundation::writeFileAtomic(fs.strPath, bUndo ? fs.baBefore : fs.baAfter, false, &strErr)) {
+        } else if (!foundation::writeFileAtomic(fs.strPath, baTarget, false, &strErr)) {
             noteStepProblem(QCoreApplication::translate("quartz::ui::UndoSession", "写不回 %1：%2").arg(fs.strPath, strErr));
             continue;
         }
         lstWritten << QFileInfo(fs.strPath).fileName();
+        bRecipeWritten = bRecipeWritten || fs.bRecipeFile;
+        for (const QString& strStale : fs.lstDropAfterWrite) {   // 20261025 ZJH P2-b4a 评审 3：按旧内容建的模型摘要作废（新实例装载时重建）
+            if (QFile::exists(strStale)) QFile::remove(strStale);
+        }
     }
     if (lstWritten.isEmpty()) return;
-    // 20261025 ZJH 评审 10：留痕（正向那一下有「清掉删除工位的配方参数」，撤 / 重做也要有）、宿主重扫方案库
-    foundation::Audit::record(bUndo ? QStringLiteral("撤销写回配方文件") : QStringLiteral("重做写回配方文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
-    if (m_fnFilesWritten) m_fnFilesWritten();
+    // 20261025 ZJH 评审 10：留痕（正向那一下有「清掉删除工位的配方参数」，撤 / 重做也要有）、宿主重扫方案库（P2-b4a 评审 9：只有配方文件才重扫）
+    if (bRecipeWritten) {
+        foundation::Audit::record(bUndo ? QStringLiteral("撤销写回配方文件") : QStringLiteral("重做写回配方文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
+        if (m_fnFilesWritten) m_fnFilesWritten();
+    } else {
+        foundation::Audit::record(bUndo ? QStringLiteral("撤销写回模板文件") : QStringLiteral("重做写回模板文件"), QString(), lstWritten.join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
+    }
 }
 
 void UndoSession::noteStepFailed(const QString& strWhy) {
@@ -349,6 +409,15 @@ bool UndoSession::recordApplied(const QString& strText, const QString& strMergeK
     return true;
 }
 
+bool UndoSession::preflightStep(const QByteArray& baFrom, const QByteArray& baTo) {
+    QString strErr;   // 20261025 ZJH 读不了的原因
+    vision::Solution probeFrom;   // 20261025 ZJH 空方案上试读（不碰组合根那一份，也没有它的回调）
+    vision::Solution probeTo;
+    if (probeFrom.fromJson(QJsonDocument::fromJson(baFrom).object(), &strErr) && probeTo.fromJson(QJsonDocument::fromJson(baTo).object(), &strErr)) return true;
+    noteStepFailed(QCoreApplication::translate("quartz::ui::UndoSession", "还原不了这一步：%1").arg(strErr));   // 20261025 ZJH 同 applyStep 的说法
+    return false;   // 20261025 ZJH 读不了：文件一个字节不动
+}
+
 void UndoSession::applyStep(const QByteArray& baFrom, const QByteArray& baTo) {
     bool bStructural = false;   // 20261025 ZJH 结构变了没有
     QString strErr;
@@ -365,7 +434,20 @@ void UndoSession::applyStep(const QByteArray& baFrom, const QByteArray& baTo) {
 bool UndoSession::undo(QString* pWhy) { return step(true, pWhy); }
 bool UndoSession::redo(QString* pWhy) { return step(false, pWhy); }
 
+void UndoSession::runClosers() {
+    if (m_bFlushing || m_bStepping) return;   // 20261025 ZJH 不重入（同 flushPending）
+    m_bFlushing = true;
+    struct Reset {   // 20261025 ZJH 评审 11：出去时一定放下（回调里抛了也不留着「还在撤」）
+        bool& b;
+        ~Reset() { b = false; }
+    } reset{m_bFlushing};
+    for (const std::function<void()>& fn : m_vecClosers) {
+        if (fn) fn();
+    }
+}
+
 void UndoSession::flushPending() {
+    runClosers();   // 20261025 ZJH P2-b4a：进行中的一步先收（宿主核对「栈顶还是不是那一步」之前也要收）
     if (m_bFlushing || m_bStepping) return;   // 20261025 ZJH 落盘回调里（工位表重装的嵌套事件循环）又走到这里：不重入
     m_bFlushing = true;
     for (const std::function<void()>& fn : m_vecFlushFns) {
@@ -382,6 +464,8 @@ bool UndoSession::step(bool bUndo, QString* pWhy) {
     }
     m_bLastStepFailed = false;   // 20261025 ZJH 这一次的结论从头算
     m_strLastStepText.clear();
+    // 20261025 ZJH P2-b4a：进行中的一步（就地框选）先收掉、登记上——它的改动已经在方案里、开始时核过，排在核对之前（不然被当成栈外写入清栈）
+    runClosers();
     // 20261025 ZJH P2-b3 评审 3：落盘之前先核对认得的方案——防抖中的改动还没进方案，此刻对不上就是栈外写过（PLC / 远程）；
     // 先落盘再核会让落下的那一笔把栈外写入一起认下来（之后撤一步更早的结构步就把它悄悄撤掉了）。对不上：清栈（checkUntouched 里清）、照样落盘
     //（那一笔成了新栈的第一步）、这一次不撤

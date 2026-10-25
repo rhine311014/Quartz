@@ -660,7 +660,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pPreview, &PreviewStrip::regionRestore,  m_pSetup, &NodeSetupController::onRegionRestore);
     connect(m_pPreview, &PreviewStrip::regionUndo,     m_pSetup, &NodeSetupController::onRegionUndo);
     connect(m_pPreview, &PreviewStrip::regionClear,    m_pSetup, &NodeSetupController::onRegionClear);
+    // 20261025 ZJH P2-b4a（评审 2）：掩模 / 负区域会话「完成」之前什么都不写——撤销那一步的括号就在点「完成」的那一刻开（接在控制器之前），
+    // 控制器写完（成功那条路发 regionSessionFinished、在那边镜像之后收）；半成功、写不成弹框返回的，接在控制器之后的那一条当场收
+    connect(m_pPreview, &PreviewStrip::regionFinish, this, [this] {
+        if (!m_pSetup->regionSessionActive() || m_regionTarget.strNode.isEmpty()) return;   // 20261025 ZJH 不是本类开的会话
+        openUndoBracket(UndoBracketKind::Region, m_regionTarget.strStation, m_regionTarget.strNode,
+                        m_regionTarget.bClutter ? tr("改「%1」的负区域").arg(m_regionTarget.strNode) : tr("改「%1」的掩模").arg(m_regionTarget.strNode));
+    });
     connect(m_pPreview, &PreviewStrip::regionFinish,   m_pSetup, &NodeSetupController::onRegionFinish);
+    connect(m_pPreview, &PreviewStrip::regionFinish, this, [this] { closeUndoBracket(UndoBracketKind::Region); });   // 20261025 ZJH 见上
     connect(m_pPreview, &PreviewStrip::regionCancel,   m_pSetup, &NodeSetupController::onRegionCancel);
     // 「完成」写盘并提交重训之后：镜像回多模板清单、通知别处刷新、自动运行到此看新掩模下的结果
     connect(m_pSetup, &NodeSetupController::regionSessionFinished, this, &FlowEditController::onRegionSessionFinished);
@@ -741,7 +749,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 20261025 ZJH P2-b：右栏面板直写方案——事后登记成撤销栈里的一步（改前 = 会话上一次认得的方案）。评审 5：排在善后之后——
         // 善后里 BV 镜像写回、取图变换同步也写方案，算进这一步的「改后」，不然下一次撤销会当成栈外写入清栈。
         // 按品种模板的键（BV 粗定位）撤回去要连品种模板一起回，b4 才做：这一下只认得、不进栈（之前的步照样能撤，它们只动自己改过的键）
-        if (m_pUndoSession) {
+        // 20261025 ZJH P2-b4a：就地框选 / 训练 / 掩模会话开着——收尾时整个会话一起登记，这一下不单独登记；
+        // 评审 6：但当场认下来——是这一步自己的写入，别处这时登记 / 核对既不把它当成栈外写入，也不把它吞进它们那一步
+        if (m_pUndoSession && m_undoBracket.eKind != UndoBracketKind::None) {
+            m_pUndoSession->acknowledge();
+        } else if (m_pUndoSession) {
             if (m_pBvEdit->isTemplateKey(strKey) && m_pBvEdit->perProduct(m_pProps->station(), m_pProps->node())) {
                 m_pUndoSession->acknowledge();
             } else {
@@ -1036,6 +1048,8 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
         refreshRoiTools();
         return;
     }
+    // 20261025 ZJH P2-b4a：这一次框选（连同下面切形状、画区域即训练顺带存的参考图、模板清单镜像）算撤销栈里的一步——改前在动手前取
+    openUndoBracket(UndoBracketKind::Box, strStation, strNode, tr("框「%1」的%2").arg(strNode, rowRoi.strLabel));
     if (!model.isVisible(rowRoi) && !rowRoi.strDependKey.isEmpty() && !rowRoi.lstShowWhen.isEmpty()) {
         // 同组的另一种形状：先把形状枚举切过去（Solution::setParam：热更新 + 置脏 + 审计，与面板改枚举同一条写路），
         // 再按切过去之后的方案开始画。切成功了才往下走——切不过去就别让用户在一个不生效的参数上白画
@@ -1043,13 +1057,18 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
         QStringList lstFixes;
         if (!model.commit(m_solution, m_registry, rowRoi.strDependKey, rowRoi.lstShowWhen.first(), &strErr, &lstFixes)) {
             m_pToolBar->setHint(tr("切不过去形状：%1").arg(strErr), true);
+            closeUndoBracket(UndoBracketKind::Box);   // 20261025 ZJH P2-b4a：什么都没写（没变不压）
             return;
         }
         m_pProps->refresh();                                               // 面板上的形状下拉跟着变
         emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面 / 设置窗口的面板跟着刷新
         refreshRoiTools();                                                 // 表里的「在用 / 换形状」跟着变
+        if (m_pUndoSession) m_pUndoSession->acknowledge();                 // 20261025 ZJH P2-b4a 评审 6：这一步自己的写入：认下来
     }
     startRoiDraw(strKey);   // 方案 G：像猫头鹰那样——选了区域就在图上按住拖出新框
+    // 20261025 ZJH P2-b4a：开始不了（键不是这个节点的区域）：切形状那一下（若切过）就是这一步；开始了：模板这时才认出来，补抓它的文件
+    if (!m_roiLive.bActive) closeUndoBracket(UndoBracketKind::Box);
+    else captureBracketFiles();
 }
 
 void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
@@ -1061,6 +1080,8 @@ void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString
     }
     wrapUpActiveRoi();
     if (!beginRoiLive(strKey, false)) return;   // 面板空着 / 键不在节点里：不知道框的是谁
+    // 20261025 ZJH P2-b4a：这一次调框算一步（beginRoiLive 什么都没写；模板已认出，文件按它抓）
+    openUndoBracket(UndoBracketKind::Box, m_roiLive.strStation, m_roiLive.strNode, tr("调「%1」的%2").arg(m_roiLive.strNode, m_roiLive.strLabel));
     m_roiLive.strShape = strShape;              // 面板那一行给的形状（与规格同源）
     // 20261007 ZJH P2-5a R-119：开了取图变换的 BV 位置，框的坐标是变换后图上的——大图换成变换后的图再挂手柄（收尾弹回）
     beginBvWorkImage(m_roiLive.strStation, m_roiLive.strNode, true);                                // 20261007 ZJH R-119：大图换成变换后的工作图
@@ -1070,6 +1091,7 @@ void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString
     if (!m_pPreview->view()->roiEditing()) {   // 挂不上（同步失败，控制器已复原界面）：状态清掉
         m_roiLive = RoiLive();
         endBvWorkImage();                      // 20261007 ZJH P2-5a：压上去的变换后工作图一并弹回
+        closeUndoBracket(UndoBracketKind::Box);   // 20261025 ZJH P2-b4a：什么都没写（没变不压）
         return;
     }
     m_pPreview->setRoiToolEditing(strKey);
@@ -1162,6 +1184,60 @@ void FlowEditController::commitRoiLive(const QVariantMap& roi) {
     // 20260930 ZJH 多模板：模型区（与画区域即训练顺带存的参考图）镜像回框的那一份——算子只读清单，不镜像等于没改
     // 20261007 ZJH P2-5a：BV 节点再写回品种模板（训练框 / 搜索框 / 顺带存的训练图）
     syncInlineEdits(m_roiLive.strStation, m_roiLive.strNode, m_roiLive.nTplIndex);                  // 20261007 ZJH 多模板镜像 + BV 写回
+    // 20261025 ZJH P2-b4a 评审 6：这一下（松手 / 停住 / 改数字）的写入是框选这一步自己的：认下来（收尾时整个会话登记成一步）
+    if (m_pUndoSession && m_undoBracket.eKind == UndoBracketKind::Box) m_pUndoSession->acknowledge();
+}
+
+void FlowEditController::openUndoBracket(UndoBracketKind eKind, const QString& strStation, const QString& strNode, const QString& strText) {
+    if (m_undoBracket.eKind != UndoBracketKind::None) closeUndoBracket(m_undoBracket.eKind);   // 20261025 ZJH 上一个没收（兜底）：先登记它
+    if (!m_pUndoSession) return;   // 20261025 ZJH 没接会话：不登记
+    flushSync();                   // 20261025 ZJH 排着的草稿同步先做掉（那是编辑器自己的命令，不并进这一步）
+    m_pUndoSession->checkUntouched();   // 20261025 ZJH 开始之前的栈外写入：清栈（不然收尾登记会把它吞进这一步）
+    m_undoBracket.eKind = eKind;
+    m_undoBracket.strText = strText;
+    m_undoBracket.strStation = strStation;
+    m_undoBracket.strNode = strNode;
+    m_undoBracket.baBefore = m_pUndoSession->stepSnapshot();   // 20261025 ZJH 改前（带页签：同结构步的取法）
+    m_undoBracket.nClearGen = m_pUndoSession->clearGeneration();   // 20261025 ZJH 评审 1 / 6：收的时候核对期间栈动过没有
+    m_undoBracket.nIndex = m_pUndoSession->stack()->index();
+    m_undoBracket.vecFiles.clear();
+    captureBracketFiles();
+}
+
+void FlowEditController::captureBracketFiles() {
+    if (m_undoBracket.eKind == UndoBracketKind::None) return;
+    QStringList lstNew;   // 20261025 ZJH 还没抓过的
+    for (const QString& strPath : m_pSetup->inPlaceAssetFiles(m_undoBracket.strStation, m_undoBracket.strNode)) {
+        const bool bHave = std::any_of(m_undoBracket.vecFiles.cbegin(), m_undoBracket.vecFiles.cend(), [&strPath](const FileSnap& fs) { return fs.strPath == strPath; });
+        if (!bHave) lstNew << strPath;
+    }
+    QVector<FileSnap> vecNew = UndoSession::captureFiles(lstNew);   // 20261025 ZJH 读这些文件此刻的字节（不在 = 原来没有）
+    for (FileSnap& fs : vecNew) {
+        fs.bRecipeFile = false;   // 20261025 ZJH 评审 9：模板资产（写回后不用重扫方案库）
+        const QString strCache = NodeSetupController::modelCacheOf(fs.strPath);   // 20261025 ZJH 评审 3：写回旧内容后作废按新内容建的模型摘要
+        if (!strCache.isEmpty()) fs.lstDropAfterWrite << strCache;
+    }
+    m_undoBracket.vecFiles += vecNew;
+}
+
+void FlowEditController::closeUndoBracket(UndoBracketKind eKind) {
+    if (eKind == UndoBracketKind::None || m_undoBracket.eKind != eKind) return;   // 20261025 ZJH 不是这一种开着
+    UndoBracket b = std::move(m_undoBracket);
+    m_undoBracket = UndoBracket();
+    if (!m_pUndoSession) return;
+    // 20261025 ZJH 评审 1 / 6：这一次期间撤销记录变了（清过栈、换了配方、别处登记了一步）——改前那份快照已经对不上，登记会在撤销时
+    // 把别人的改动一起换掉：不登记（宁可这一步撤不了，不错撤；期间的写入已经当场认下来，不会被当成栈外写入）
+    if (m_pUndoSession->clearGeneration() != b.nClearGen || m_pUndoSession->stack()->index() != b.nIndex) {
+        QZ_LOGW("FlowEditController", QStringLiteral("%1：期间撤销记录变了，这一次不登记").arg(b.strText));
+        m_pToolBar->setHint(tr("「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录").arg(b.strText), false);
+        return;
+    }
+    QStringList lstUnreadable;   // 20261025 ZJH 前后任一次读不开的（撤销时不会写回它）
+    UndoSession::finishFiles(&b.vecFiles, &lstUnreadable);   // 20261025 ZJH 改后的字节；没变的去掉
+    if (!lstUnreadable.isEmpty()) {
+        QZ_LOGW("FlowEditController", QStringLiteral("%1：这几份文件读不开，撤销时不会写回：%2").arg(b.strText, lstUnreadable.join(QStringLiteral("、"))));
+    }
+    m_pUndoSession->recordStep(b.strText, b.baBefore, b.vecFiles, true);   // 20261025 ZJH 方案没变且文件没变：不压；评审 4：认工位（撤之前先切回去）
 }
 
 void FlowEditController::finishRoiLive() {
@@ -1169,13 +1245,17 @@ void FlowEditController::finishRoiLive() {
     const bool bWasActive = m_roiLive.bActive;
     const bool bFroze = m_roiLive.bFroze;
     m_roiLive = RoiLive();   // 先清状态：下面这些调用可能再绕回本类，得看到「已经没在框」
-    if (!bWasActive) return;
+    if (!bWasActive) {
+        if (!m_bHoldBracket) closeUndoBracket(UndoBracketKind::Box);   // 20261025 ZJH P2-b4a：兜底（开了括号却没进框选）
+        return;
+    }
     lockEditorUiForRoi(false);                   // 画框态是本流程锁的（挂手柄后控制器也会解，幂等）
     if (bFroze && m_pPreview->frozen()) m_pPreview->setFrozen(false);   // 只解本流程加的那次冻结
     m_pPreview->clearRoiFields();                // 数值框收起，像素读数回来
     m_pPreview->setRoiToolEditing(QString());    // ROI 按钮弹起
     m_pPreview->setRoiButtonsVisible(false);     // 完成 / 取消收起
     m_pToolBar->setHint(QString(), false);       // 挂着的操作提示撤掉
+    if (!m_bHoldBracket) closeUndoBracket(UndoBracketKind::Box);   // 20261025 ZJH P2-b4a：这一次框选收尾：登记成一步（「取消」那条路写回之后再登记）
 }
 
 void FlowEditController::wrapUpActiveRoi() {
@@ -1197,6 +1277,15 @@ void FlowEditController::onRoiAcceptClicked() {
 void FlowEditController::onRoiCancelClicked() {
     const RoiLive live = m_roiLive;   // 收尾会清状态：退回要用的东西先拷一份
     if (!live.bActive) return;
+    // 20261025 ZJH P2-b4a：收尾之后还要写回开始前的值——写完（下面任何一条 return）再登记这一步（取消后方案没变就不压）
+    m_bHoldBracket = true;
+    struct ReleaseBracket {
+        FlowEditController* p;
+        ~ReleaseBracket() {
+            p->m_bHoldBracket = false;
+            p->closeUndoBracket(UndoBracketKind::Box);
+        }
+    } release{this};
     if (live.bDrawing) {
         m_pPreview->view()->cancelRoiDraw();
         finishRoiLive();
@@ -1316,6 +1405,8 @@ void FlowEditController::trainInline() {
     int nTpl = -1;       // 多模板时训的是第几份
     if (!resolveInlineTemplate(strStation, strNode, &nTpl)) return;   // 认不出是哪一份：顶栏已说原因
     m_pSetup->setTarget(strStation, strNode);          // 训练链按控制器的目标写
+    // 20261025 ZJH P2-b4a：这一次训练（参考图原地覆盖 + refImage + 训练计数 + 模板清单镜像）算一步；改前在动手前取（模板已认出，文件按它抓）
+    openUndoBracket(UndoBracketKind::Train, strStation, strNode, tr("训练「%1」").arg(strNode));
     QString strErr;       // 失败原因（没有图 / 写盘失败 / 参数被拒）
     QString strRefPath;   // 存下来的参考图（绝对路径）
     bool bUnchanged = false;   // 20261007 ZJH P2-5a 复审 Minor 5：按品种的 BV 节点训练输入没变（同一张图、同摘要）
@@ -1328,12 +1419,14 @@ void FlowEditController::trainInline() {
         // 不弹框（用户 09-30：主界面上做的事不弹东西出来）：红字挂在顶栏，直到下一个动作
         QZ_LOGW("FlowEditController", QStringLiteral("主界面训练 %1/%2 失败：%3").arg(strStation, strNode, strErr));
         m_pToolBar->setHint(tr("训练失败：%1").arg(strErr), true, true);
+        closeUndoBracket(UndoBracketKind::Train);   // 20261025 ZJH P2-b4a：半截写进去的（参考图写了、计数没提交上）照样是一步
         return;
     }
     QZ_LOGI("FlowEditController", QStringLiteral("主界面训练 %1/%2：参考图 %3").arg(strStation, strNode, strRefPath));
     syncInlineEdits(strStation, strNode, nTpl);     // 多模板：新参考图镜像回那一份（算子只读清单）；20261007 ZJH BV：写回品种模板
     m_pCanvas->refreshNodeBadges();                 // 「尚未设定 / 没训练」角标跟上
     emit paramCommitted(strStation, strNode, QString());   // 运行画面 / 设置窗口重读（训练一次写多个键，键给空）
+    closeUndoBracket(UndoBracketKind::Train);   // 20261025 ZJH P2-b4a：写的都做完了：登记（本地试跑不写方案）
     // 自动运行到此：本地实例当场按新参考图建模，匹配结果画在大图上（冻在训练用的那一帧）。
     // 本地试跑跑的是草稿，要草稿里的名字；预览节点就是它（同 scheduleAutoRun），没有才退回面板上的方案名
     const QString strRunNode = m_strPreviewNode.isEmpty() ? strNode : m_strPreviewNode;
@@ -1364,6 +1457,7 @@ void FlowEditController::beginInlineRegion(bool bClutter) {
     m_pSetup->setTarget(strStation, strNode);
     m_regionTarget = RegionTarget{strStation, strNode, nTpl};   // 「完成」之后镜像与自动运行按它走
     const RegionEditSession::Kind kind = bClutter ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask;
+    m_regionTarget.bClutter = bClutter;   // 20261025 ZJH P2-b4a：「完成」时开括号用（步名）
     // 大图换成参考图（压在当前画面之上，收尾弹回）、冻结、锁界面、出编辑条。失败只剩参考图文件读不出来一种
     if (!m_pSetup->beginRegionSession(kind)) return;
     m_pToolBar->setHint(bClutter ? tr("正在编辑「%1」的负区域（画在参考图上）：画完点编辑条上的「完成」保存并重训").arg(strNode)
@@ -1378,6 +1472,7 @@ void FlowEditController::onRegionSessionFinished(const QString& strKindLabel) {
     syncInlineEdits(target.strStation, target.strNode, target.nTplIndex);    // 多模板：新掩模镜像回那一份；20261007 ZJH BV：写回品种模板
     m_pCanvas->refreshNodeBadges();
     emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面 / 设置窗口重读
+    // 20261025 ZJH P2-b4a：这一步在接在控制器「完成」之后的那个槽里登记（镜像已在上面写完；所有路径都走那里）
     if (target.strStation != m_strStation) return;   // 会话期间工位下拉锁着，理论上不会；换过就不跑别的工位
     // 自动运行到此：本地实例按新掩模重训，结果画在大图上（控制器已把画面弹回会话前那张）
     const QString strRunNode = m_strPreviewNode.isEmpty() ? target.strNode : m_strPreviewNode;
@@ -1529,6 +1624,13 @@ void FlowEditController::setUndoSession(UndoSession* pSession) {
     }
     for (QShortcut* pSc : vecAll) pSc->setEnabled(pSession == nullptr);
     if (!pSession) return;
+    if (m_pCloserFor != pSession) {   // 20261025 ZJH P2-b4a：撤 / 重做之前先把手上的框按「完成」收掉、登记上（撤的就是它）；同一个会话只挂一次
+        m_pCloserFor = pSession;
+        const QPointer<FlowEditController> pSelf(this);
+        pSession->addStepCloser([pSelf, pSession] {
+            if (pSelf && pSelf->m_pUndoSession == pSession) pSelf->wrapUpActiveRoi();   // 20261025 ZJH 评审 11：摘了会话之后不替旧会话收
+        });
+    }
     pSession->setCurrentStationFn([this] { return m_strStation; });   // 20261025 ZJH 推命令那一刻的工位
     pSession->setEnsureStationFn([this](const QString& strStation, QString* pWhy) {   // 20261025 ZJH 撤哪一步前先回那个工位
         if (strStation == m_strStation) return true;
@@ -1555,6 +1657,16 @@ void FlowEditController::setUndoSession(UndoSession* pSession) {
 bool FlowEditController::undoRedoStep(bool bUndo, QString* pMsg) {
     if (pMsg) pMsg->clear();
     if (!m_pUndoSession) return false;   // 20261025 ZJH 没接会话（调用方走老路）
+    // 20261025 ZJH P2-b4a：掩模 / 负区域会话里——Ctrl+Z 撤会话里的上一笔（会话自己的撤销），不动撤销栈；重做说先收掉会话
+    if (m_pSetup->regionSessionActive()) {
+        if (bUndo) {
+            const bool bUndone = m_pSetup->onRegionUndo();   // 20261025 ZJH 评审 10：一笔都没有时如实说
+            if (pMsg) *pMsg = bUndone ? tr("撤掉了上一笔（整个不要了点编辑条上的「取消」）") : tr("这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）");
+            return bUndone;
+        }
+        if (pMsg) *pMsg = tr("正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做");
+        return false;
+    }
     ++m_nGateGen;                        // 20261021 ZJH Q17 评审 A-4：撤销 / 重做之后「仍然写入」核的不再是用户看到的那一条
     m_pToolBar->clearHintAction();
     QString strWhy;   // 20261025 ZJH 没撤的原因 / 撤成了的告警

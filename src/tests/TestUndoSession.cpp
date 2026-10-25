@@ -1014,3 +1014,106 @@ TEST_CASE("P2-b3b UndoSession recordNeutralAction: a write outside the stack cle
     CHECK(node0(sol, 0).params.value(QStringLiteral("j")).toInt() == 99);
     CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 2);
 }
+
+TEST_CASE("P2-b4a UndoSession: a step in progress is closed before the outside-write check (its writes are its own) and is the one undone; flushPending closes it too") {
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    QString strWhy;
+    bool bOpen = false;     // 20261025 ZJH 编辑器的框选会话开着
+    QByteArray baBefore;    // 20261025 ZJH 会话开始时的方案
+    const auto fnOpen = [&] {
+        bOpen = true;
+        baBefore = session.stepSnapshot();
+    };
+    session.addStepCloser([&] {   // 20261025 ZJH 收：登记成一步
+        if (!bOpen) return;
+        bOpen = false;
+        session.recordStep(QStringLiteral("框"), baBefore);
+    });
+    fnOpen();
+    node0(sol, 0).params.set(QStringLiteral("k"), 5);   // 20261025 ZJH 会话里松手就写进方案，还没登记
+    REQUIRE(session.undo(&strWhy));                       // 20261025 ZJH 先收（不当成栈外写入清栈）、再撤的就是它
+    CHECK_FALSE(bOpen);
+    CHECK(node0(sol, 0).params.value(QStringLiteral("k")).toInt() == 1);
+    CHECK(session.redoText() == QStringLiteral("框"));
+    REQUIRE(session.redo(&strWhy));
+    fnOpen();
+    node0(sol, 0).params.set(QStringLiteral("j"), 30);
+    session.flushPending();   // 20261025 ZJH 底栏「撤销这一步」核对栈顶之前：也收
+    CHECK_FALSE(bOpen);
+    CHECK(session.stack()->count() == 2);
+    CHECK(session.undoText() == QStringLiteral("框"));
+}
+
+TEST_CASE("P2-b4a UndoSession: a snapshot step with files writes the files before the params (the hot update that starts a retrain sees the restored file); an unreadable one writes nothing") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRef = dir.filePath(QStringLiteral("n.ref.png"));
+    writeBytes(strRef, "OLD");
+    Solution sol = twoStations();
+    QByteArray baSeen;   // 20261025 ZJH 热更新那一刻盘上的字节
+    sol.setParamsChanged([&](const QString&, const QString&, const QVariantMap&) { baSeen = readBytes(strRef); });
+    UndoSession session(sol);
+    const QByteArray baBefore = session.stepSnapshot();
+    QVector<FileSnap> vec = UndoSession::captureFiles({strRef});
+    writeBytes(strRef, "NEW");                                   // 20261025 ZJH 训练：参考图原地覆盖
+    node0(sol, 0).params.set(QStringLiteral("k"), 2);             // 20261025 ZJH 训练计数（用已有的键：新加的键撤销时按结构还原、不走热更新）
+    UndoSession::finishFiles(&vec);
+    REQUIRE(session.recordStep(QStringLiteral("训练"), baBefore, vec));
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(baSeen == "OLD");   // 20261025 ZJH 热更新时文件已经写回
+    CHECK(readBytes(strRef) == "OLD");
+    REQUIRE(session.redo(&strWhy));
+    CHECK(baSeen == "NEW");
+    CHECK(readBytes(strRef) == "NEW");
+    // 20261025 ZJH 读不了的一步（快照格式比本程序新）：先核、读不了就一个文件都不写
+    QVector<FileSnap> vec2 = UndoSession::captureFiles({strRef});
+    writeBytes(strRef, "NEWER");
+    UndoSession::finishFiles(&vec2);
+    REQUIRE(session.recordStep(QStringLiteral("坏快照"), QByteArray("{\"version\":999}"), vec2));
+    CHECK_FALSE(session.undo(&strWhy));
+    CHECK(readBytes(strRef) == "NEWER");
+}
+
+// 20261025 ZJH P2-b4a 评审 5：大文件的字节不留在内存——落临时目录（同内容一份），撤 / 重做照样按字节写回；评审 3 / 9：写回后删派生缓存、模板资产不叫宿主重扫
+TEST_CASE("P2-b4a UndoSession: large file bytes are kept in a temp dir (same content stored once) and still come back byte for byte; drop-after-write caches are removed; template assets do not call the host's rescan") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strRef = dir.filePath(QStringLiteral("big.ref.png"));
+    const QString strCache = dir.filePath(QStringLiteral("big.ref.model.json"));
+    QByteArray baOld(400 * 1024, 'a');   // 20261025 ZJH 过门槛（256 KB）
+    QByteArray baNew(400 * 1024, 'b');
+    writeBytes(strRef, baOld);
+    Solution sol = twoStations();
+    UndoSession session(sol);
+    int nRescans = 0;
+    session.setFilesWrittenFn([&nRescans] { ++nRescans; });
+    const QByteArray baBefore = session.stepSnapshot();
+    QVector<FileSnap> vec = UndoSession::captureFiles({strRef});
+    writeBytes(strRef, baNew);
+    UndoSession::finishFiles(&vec);
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].baBefore.isEmpty());   // 20261025 ZJH 不在内存里
+    CHECK(vec[0].baAfter.isEmpty());
+    CHECK_FALSE(vec[0].strBeforeBlob.isEmpty());
+    CHECK(vec[0].strBeforeBlob != vec[0].strAfterBlob);
+    vec[0].bRecipeFile = false;
+    vec[0].lstDropAfterWrite << strCache;
+    REQUIRE(session.recordStep(QStringLiteral("训练"), baBefore, vec));
+    writeBytes(strCache, "stale");
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(readBytes(strRef) == baOld);
+    CHECK_FALSE(QFile::exists(strCache));
+    CHECK(nRescans == 0);
+    REQUIRE(session.redo(&strWhy));
+    CHECK(readBytes(strRef) == baNew);
+    // 20261025 ZJH 同内容只存一份：再抓一次同样的改后，文件名一样
+    QVector<FileSnap> vec2 = UndoSession::captureFiles({strRef});
+    writeBytes(strRef, baOld);
+    UndoSession::finishFiles(&vec2);
+    REQUIRE(vec2.size() == 1);
+    CHECK(vec2[0].strBeforeBlob == vec[0].strAfterBlob);
+    CHECK(vec2[0].strAfterBlob == vec[0].strBeforeBlob);
+}

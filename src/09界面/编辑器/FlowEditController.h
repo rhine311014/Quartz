@@ -52,6 +52,7 @@
 #include "RecordView.h"
 #include "Solution.h"
 #include "ToolRegistry.h"
+#include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
@@ -631,6 +632,24 @@ private:
         int      nTplIndex = -1;       // 20260930 ZJH 多模板时框的是第几份模板的模型区（每次写完镜像回它）；-1 = 单模板 / 不是模型区
     };
     RoiLive m_roiLive;
+    // 20261025 ZJH P2-b4a（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b4 细则」）：就地框选 / 训练 / 掩模会话算撤销栈里的一步——
+    // 开始时记下改前（方案快照 + 会被原地覆盖的参考图 / 掩模 / 负区域文件字节），收尾时登记；会话中面板的逐次提交不单独登记
+    enum class UndoBracketKind { None, Box, Train, Region };
+    struct UndoBracket {
+        UndoBracketKind   eKind = UndoBracketKind::None;   // 开着的是哪种（None = 没开）
+        QString           strText;                         // 步名
+        QString           strStation, strNode;             // 目标（补抓文件用）
+        QByteArray        baBefore;                        // 改前方案（stepSnapshot：带页签）
+        QVector<FileSnap> vecFiles;                        // 改前的文件字节
+        int               nClearGen = 0;                   // 评审 1：开的时候会话清过几次（期间清了栈：不登记）
+        int               nIndex = 0;                      // 评审 6：开的时候栈的下标（期间别处登记了一步、换了配方：不登记）
+    };
+    UndoBracket m_undoBracket;
+    bool m_bHoldBracket = false;    // 「取消」收尾之后还要写回开始前的值：写完再登记（不然写回成了单独一步）
+    UndoSession* m_pCloserFor = nullptr;   // 「收掉进行中的一步」挂在哪个会话上了（只挂一次）
+    void openUndoBracket(UndoBracketKind eKind, const QString& strStation, const QString& strNode, const QString& strText);
+    void captureBracketFiles();     // 补抓目标节点当前模板那一份的资产文件（模板在开始之后才认出来的）
+    void closeUndoBracket(UndoBracketKind eKind);   // 是这一种才收：登记（没变不压）
 
     // 20261012 ZJH Q5 easyTouch 取样会话
     // 20261012 ZJH Q5 评审 A-4 / A-5：找边用的图与基准
@@ -691,6 +710,7 @@ private:
     struct RegionTarget {
         QString strStation, strNode;   // 会话钉住的工位 / 节点
         int     nTplIndex = -1;        // 多模板时是第几份；-1 = 单模板
+        bool    bClutter = false;      // 20261025 ZJH P2-b4a：负区域（假 = 掩模；步名用）
     };
     RegionTarget m_regionTarget;
 
