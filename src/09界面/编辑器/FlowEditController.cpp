@@ -2840,6 +2840,7 @@ void FlowEditController::refreshSourcePage() {
     model.bCanCalib = bSetup && PermGuard::instance().can(Capability::Calibrate);              // 20261026 ZJH 评审 I5：去标定要「标定」
     m_pSourceCams->setModel(model, m_solution, m_srcHooks);   // 20261026 ZJH 摆（现读相机）
     m_strSourceSig = sourcePageSignature();                   // 20261026 ZJH 记下这一份
+    refreshToolFlowCameras();   // 20261026 ZJH P2-c2 评审 I3：相机表 / 图像源变了（签名同含这几样）——工具流程框上的「读哪台」也跟上
 }
 
 QString FlowEditController::sourcePageSignature() const {
@@ -2863,6 +2864,22 @@ QString FlowEditController::sourcePageSignature() const {
     lst << QString::number(static_cast<int>(bSetup)) << QString::number(static_cast<int>(PermGuard::instance().can(Capability::EditDevice)))
         << QString::number(static_cast<int>(PermGuard::instance().can(Capability::EditParams))) << QString::number(static_cast<int>(PermGuard::instance().can(Capability::Calibrate)));
     return lst.join(QChar(0x1f));   // 20261026 ZJH 分隔符用单元分隔符（名字里不会有）
+}
+
+void FlowEditController::refreshToolFlowCameras() {
+    if (!m_pToolFlow) return;   // 20261026 ZJH 没建工具流程视图
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261026 ZJH 当前工位
+    const QStringList lstCams = pDef ? vision::stationTriggerCameras(*pDef) : QStringList();   // 20261026 ZJH 工位相机（单相机 / 文件来源：空表）
+    const QHash<QString, QStringList> mapCams = imageCamerasOf(m_model.effectiveFlow(), m_registry, lstCams);   // 20261026 ZJH 节点 → 读的相机
+    QHash<QString, QString> mapNote;   // 20261026 ZJH 节点 → 框上那几个相机名
+    for (auto it = mapCams.cbegin(); it != mapCams.cend(); ++it) {   // 20261026 ZJH 逐个读图的节点
+        QStringList lstShown;   // 20261026 ZJH 显示的名字
+        for (const QString& strCam : it.value()) {   // 20261026 ZJH 次要：配错的名字（不在工位相机里，运行时找不到帧）标出来
+            lstShown << (lstCams.contains(strCam) ? strCam : tr("%1（工位没有）").arg(strCam));
+        }
+        mapNote.insert(it.key(), lstShown.join(tr("、")));   // 20261026 ZJH 「CamA、CamB」
+    }
+    m_pToolFlow->setNodeCameras(mapNote);   // 20261026 ZJH 没变不重画
 }
 
 void FlowEditController::refreshSourcePageIfChanged() {
@@ -2925,6 +2942,7 @@ void FlowEditController::refreshWorkspace() {
     const vision::Flow flowEff = m_model.effectiveFlow();
     // 20261011 ZJH 只改了参数（连接 / 断开 / 步进 / 面板改参）不经画布的 modelChanged，可连线种类跟着参数变（读没读源）：工具流程一起重排
     if (m_pToolFlow) m_pToolFlow->setFlow(flowEff);
+    refreshToolFlowCameras();   // 20261026 ZJH P2-c2：多相机工位里各工具读哪台相机（框上第二行写）
     // 20261011 ZJH 结果页签上次的值：本地试跑的标量表（按草稿名存）
     auto fnValue = [this](const QString& strKey) { return m_mapLastScalars.contains(strKey) ? scalarPreview(m_mapLastScalars.value(strKey)) : QString(); };
     // 20261024 ZJH P2-a5：模型交给工作区的唯一出口（单工具与群组共用）——老的单文件方案不分层，清掉「方案 / 配方」小标

@@ -26548,6 +26548,10 @@ Rename anyway?</translation>
             <translation>Sync line: IO device %1 · output %2 · pulse width %3 ms</translation>
         </message>
         <message>
+            <source>%1（工位没有）</source>
+            <translation>%1 (not in station)</translation>
+        </message>
+        <message>
             <source>改相机参数只在调机态</source>
             <translation>Camera parameters can only be changed in setup mode</translation>
         </message>
@@ -36271,6 +36275,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>缩放复位到 100%</source>
             <translation>Reset zoom to 100%</translation>
+        </message>
+        <message>
+            <source>读 %1</source>
+            <translation>Reads %1</translation>
         </message>
         <message>
             <source>先 Ctrl+点选至少两个工具再组合</source>

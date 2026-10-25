@@ -612,6 +612,7 @@ private:
     QString m_strSourceSig;                       // 20261026 ZJH P2-c3 评审 S1：上一次摆页面时的签名（没变不重摆：重摆要现读相机）
     QString sourcePageSignature() const;          // 20261026 ZJH 页面依赖的东西摆成一串（工位、相机表、图像源与它读哪台、方案里的曝光增益、像素当量、能不能改）——不碰相机
     void refreshSourcePageIfChanged();            // 20261026 ZJH 签名变了才重摆（改参 / 撤销 / 外部改 / 切调机态都来问一次）
+    void refreshToolFlowCameras();                // 20261026 ZJH P2-c2：工具流程框上「读哪台相机」（多相机工位；相机表 / 图像源变了跟着换）
     void onSourceFeatureEdited(const QString& strCamera, const QString& strKey, const QString& strValue);   // 20261026 ZJH P2-c3：页上改了相机参数
     void onSourceCameraChosen(const QString& strNode, const QString& strCamera);                          // 20261026 ZJH P2-c3：页上给图像源选了相机
     NodeResultView*  m_pResult = nullptr;

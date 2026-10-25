@@ -2709,6 +2709,12 @@ int scenarioSourceCams(const QString& strRoot) {
     expect(std::abs(pExpB->value() - 8100.0) < 1e-6 && pExpB->isEnabled(), "exposure shows the camera value (not the solution's)", QString::number(pExpB->value()));
     QDoubleSpinBox* pGainB = fnSpin(QStringLiteral("srcGain:CamB"));
     expect(pGainB != nullptr && !pGainB->isEnabled(), "a read-only camera parameter is greyed");
+    // 20261026 ZJH P2-c2：工具流程框上第二行写读哪台相机（图像源、顺着输入图往下的工具）
+    ToolFlowView* pFlowView = pEd->toolFlowView();
+    expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("图像源B")) == QStringLiteral("读 CamB")
+               && pFlowView->cameraNote(QStringLiteral("图像源")) == QStringLiteral("读 CamA") && pFlowView->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamA"),
+           "tool subtitles name the camera", pFlowView ? pFlowView->cameraNote(QStringLiteral("卡尺")) : QString());   // 20261026 ZJH 评审：断言用相等（contains 会吞 CamAB）
+    expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("判定")).isEmpty(), "a judge has no camera note");
     // 20261026 ZJH ② 改 CamB 曝光：停手之前不下发；停手后相机收到、方案写进、一步
     const int nIdx0 = pSession->stack()->index();
     pExpB->setValue(5000.0);
@@ -2772,18 +2778,27 @@ int scenarioSourceCams(const QString& strRoot) {
     pump(150);
     expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")) == QStringLiteral("CamB"), "the image source now reads CamB",
            pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamB"), "the caliper subtitle follows the image source",
+           pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));
     expect(pSession->undo(&strWhy), "undo the camera choice", strWhy);
     pump(150);
     expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")).isEmpty(), "undo: back to the first camera",
            pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
     auto* pCombo2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
     expect(pCombo2 != nullptr && pCombo2->currentIndex() == 0, "undo: the combo is back on the first camera");
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamA"), "undo: the caliper subtitle is back on CamA",
+           pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));   // 20261026 ZJH P2-c2 评审：撤销后字幕回位
     auto* pComboB = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源B"));
     expect(pComboB != nullptr && pComboB->currentData().toString() == QStringLiteral("CamB"), "the second image source shows CamB");
     // 20261026 ZJH ⑧ 新插一个图像源：页上「读哪台」跟上
     const QString strNewSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源C"), QString(), &strWhy);
     pump(200);
     expect(!strNewSrc.isEmpty() && pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:") + strNewSrc) != nullptr, "a new image source appears on the page", strWhy);
+    // 20261026 ZJH P2-c2：新插一把卡尺接在图像源B 下面（不动图像源，页面不重摆）——工作区刷新那一路给它写上 CamB
+    const QString strNewCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺B"), QStringLiteral("图像源B"), &strWhy);
+    pump(200);
+    expect(!strNewCal.isEmpty() && pEd->toolFlowView()->cameraNote(strNewCal) == QStringLiteral("读 CamB"), "a new caliper under the second image source reads CamB",
+           strNewCal.isEmpty() ? strWhy : pEd->toolFlowView()->cameraNote(strNewCal));
     // 20261026 ZJH ⑨ 像素当量与「去标定…」
     auto* pPx = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
     expect(pPx != nullptr && pPx->text().contains(QStringLiteral("0.02")), "pixel size from the station calibration", pPx ? pPx->text() : QString());
@@ -2800,6 +2815,11 @@ int scenarioSourceCams(const QString& strRoot) {
     auto* pCalibOp = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
     expect(pExpOp != nullptr && !pExpOp->isEnabled() && pCalibOp != nullptr && !pCalibOp->isEnabled(), "operator: greyed");
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    // 20261026 ZJH P2-c2：工位改回一台相机（设备窗口工位表那一路：方案变了、经 refreshParams）——框上的「读哪台」收掉（页面重摆那一路）
+    expect(pRig->sol.setStationCameras(QString::fromLatin1(kSt), {QStringLiteral("CamA")}, &strWhy), "back to one camera", strWhy);
+    pEd->refreshParams();
+    pump(100);
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")).isEmpty(), "one camera: subtitles gone", pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));
     if (g_nFails == 0) std::printf("PASS sourcecams\n");
     return g_nFails;
 }

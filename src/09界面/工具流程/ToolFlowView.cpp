@@ -288,6 +288,9 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     const bool bTwoLines = strNode != info.strDisplay && strNode != strDisplay;
     QString strLine2 = bTwoLines ? strNode : QString();
     if (!pNode->bEnabled) strLine2 = strLine2.isEmpty() ? ToolFlowView::tr("已停用") : strLine2 + ToolFlowView::tr(" · 已停用");
+    const QString strCamNote = m_pView->cameraNote(strNode);   // 20261026 ZJH P2-c2：多相机工位里它读哪台
+    // 20261026 ZJH 评审 I4：相机段放最前（第二行窄、从右边省略——读哪台比实例名要紧，不该最先被省掉）
+    if (!strCamNote.isEmpty()) strLine2 = strLine2.isEmpty() ? strCamNote : strCamNote + QStringLiteral(" · ") + strLine2;   // i18n: skip（分隔符）
     QFont fBold = font();
     fBold.setBold(true);
     p.setFont(fBold);
@@ -565,6 +568,18 @@ void ToolFlowView::setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool b
     for (const vision::NodeBrief& b : vecBriefs) m_mapBriefs.insert(b.strNode, b);   // 20261011 ZJH 按节点名
     m_bHaveRun = bHaveRun;
     m_pCanvas->update();
+}
+
+void ToolFlowView::setNodeCameras(const QHash<QString, QString>& mapNodeCam) {
+    if (mapNodeCam == m_mapNodeCam) return;   // 20261026 ZJH 没变（不重画）
+    m_mapNodeCam = mapNodeCam;                // 20261026 ZJH 换上
+    m_pCanvas->update();                      // 20261026 ZJH 重画框上的字
+}
+
+QString ToolFlowView::cameraNote(const QString& strNode) const {
+    if (isGroup(strNode)) return QString();   // 20261026 ZJH 群组框不写（成员可能读不同的相机）
+    const QString strCam = m_mapNodeCam.value(strNode);   // 20261026 ZJH 读哪台
+    return strCam.isEmpty() ? QString() : tr("读 %1").arg(strCam);   // 20261026 ZJH 「读 CamB」
 }
 
 void ToolFlowView::setSelectedNode(const QString& strNode) {

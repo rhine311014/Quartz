@@ -15,6 +15,7 @@
 #include <QStringList>   // 20260926 ZJH D1-R2：rebindKeyAfterDisconnect 的剩余前驱
 #include <QPair>         // 20260927 ZJH P4：rebindAfterReorder 的 <节点, 新图键>
 #include <QVector>
+#include <QHash>         // 20261026 ZJH P2-c2：imageCamerasOf 的结果
 
 namespace quartz::ui {
 
@@ -61,6 +62,13 @@ QString rebindKeyAfterDisconnect(const vision::Flow& flowEff, const vision::Tool
 // 随仓库发的示例配方吃图节点都没写 imageFrom，按缺省读「图像源.image」；把「没写」当空串，会把跟着线走的节点当成「没在读这条链」，
 // 撤销时要写回的旧值也会变成空串。判「跟没跟线」、给 SetImageInputCommand 传旧有效值，一律用它
 QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::FlowNode& node);
+
+// 20261026 ZJH P2-c2（设计 2026-10-26-quartz-p2c-multicam-design「c2」）：多相机工位里每个节点最终读的是哪几台相机的图（节点 → 相机，按先后去重）——
+// 图像源看它的「相机」参数（空 = 工位第一台；只有 file / folder 来源没有相机，同 frameSourceOf）；别的节点顺着它用着的输入图槽
+// （imageFrom 含多键、imageFromB；与引用体检同一个解析 referencedTargets：有效值、只算用着的槽、按最后一个点切节点名）往上找，
+// 每一跳核上游真出图（字段是 image、类型出图、没停用）——运行时读不到的键不算。不读图的（判定、PLC 读写）、成环的没有这一项。
+// lstCameras 少于两台交回空表（单相机工位不必写）。一次遍历全流程、带记忆（工具流程每次刷新都算）
+QHash<QString, QStringList> imageCamerasOf(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstCameras);
 
 // 20260927 ZJH P4：清单里上移 / 下移（直线段里换位）之后，哪些节点的输入图要跟着改读。
 //   flowEff —— **换位之前**的有效流程；vecRemove / vecAdd —— FlowReorder 出的换位计划（先删后加，加的顺序即自上而下）

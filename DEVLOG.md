@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 06:48 - P2-c2 多相机工具副标题
+- **修改文件**: `src/09界面/编辑器/ImageBinding.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/tests/TestImageBinding.cpp`, `src/tests/TestToolFlowUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
+- **修改类型**: 新增
+- **修改内容**: 多相机工位里工具流程框第二行写读哪台相机（imageCamerasOf：与引用体检同一个解析、核上游真出图、两张图都读的写两台、配错的名字标出来）；相机表 / 图像源变了跟着换。评审（Sonnet）重要 4 / 次要若干全改；变异 10 处全红（第一轮存活 3 处补用例后变红）；全量 4517 条两遍全绿
+- **关联功能**: P2 里程碑 2 · P2-c 相机就地改与多相机检测工位
+
 ### 05:37 - P2-c3 图像源页就地改相机
 - **修改文件**: `src/09界面/编辑器/SourceCameraEdit.h/.cpp`（新）, `src/09界面/编辑器/SourceCameraPanel.h/.cpp`（新）, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestSourceCameraEdit.cpp`（新）, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
 - **修改类型**: 新增

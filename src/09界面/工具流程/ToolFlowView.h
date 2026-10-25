@@ -41,6 +41,9 @@ public:
     void setFlow(const vision::Flow& flow);                                     // 换流程（每次都重排：便宜）
     void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun); // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
     void setRunFooter(const QString& strText, const QColor& color);              // 20261021 ZJH Q17 评审 B-F9：底部那句本地试跑合计（空 = 收掉）
+    // 20261026 ZJH P2-c2：多相机工位里各工具读哪台相机（节点 → 相机；空表 = 单相机工位不写）——框上第二行写「读 CamB」
+    void setNodeCameras(const QHash<QString, QString>& mapNodeCam);
+    QString cameraNote(const QString& strNode) const;   // 20261026 ZJH 框上那句（没有 = 空；群组框不写；用例看）
     QString runFooterText() const;                                              // 20261021 ZJH 用例看
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
@@ -130,6 +133,7 @@ private:
     QRectF m_rcBounds;                                      // 外接矩形（场景坐标）
     ToolFlowMetrics m_metrics;                              // 尺寸
     QHash<QString, vision::NodeBrief> m_mapBriefs;          // 上次的结果（按节点名）
+    QHash<QString, QString> m_mapNodeCam;                   // 20261026 ZJH P2-c2：节点 → 读哪台相机（多相机工位才有）
     bool m_bHaveRun = false;                                // 跑过没有
     QString m_strSelected;                                  // 选中的工具
     std::function<QString(const QString&)> m_fnLock;        // 锁的原因（空 = 没锁）
