@@ -28337,6 +28337,49 @@ Min %3  Max %4  Mean %5%6</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::LineVerdictText</name>
+        <message>
+            <source>第 %1 件</source>
+            <translation>part #%1</translation>
+        </message>
+        <message>
+            <source>件号 %1</source>
+            <translation>Part %1</translation>
+        </message>
+        <message>
+            <source>%1 NG</source>
+            <translation>%1 NG</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>缺 %1</source>
+            <translation>missing %1</translation>
+        </message>
+        <message>
+            <source>NG：%1</source>
+            <translation>NG: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>按计数</source>
+            <translation>by count</translation>
+        </message>
+        <message>
+            <source>按件号</source>
+            <translation>by part number</translation>
+        </message>
+        <message>
+            <source>整线 %1 %2 · %3 · 通过 %4 / 共 %5</source>
+            <translation>Line %1 %2 · %3 · passed %4 / %5</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::LinkStatusStrip</name>
         <message>
             <source>主从</source>
@@ -31920,6 +31963,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>全部确认（%1 条）</source>
             <translation>Acknowledge all (%1)</translation>
+        </message>
+        <message>
+            <source>整线：等第一件（%1）</source>
+            <translation>Line: waiting for the first part (%1)</translation>
         </message>
         <message>
             <source>撤销 / 重做只在调机态</source>

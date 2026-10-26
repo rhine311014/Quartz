@@ -41,6 +41,7 @@
 #include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
 #include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
+#include "LineVerdict.h"        // 20261026 ZJH P2-e1：整线判定的结论（setLineVerdict 的参数类型）
 #include "TemplateStatus.h"     // 20261011 ZJH Q3-T5：模板状态行与连续定位失败计数（按值持有一份计数器）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
@@ -69,6 +70,7 @@ namespace quartz::ui {
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
+class ElidedChip;   // 20261026 ZJH P2-e1：整线条（会让路的标签，只在 .cpp 里 new）
 class UndoSession;      // 20261025 ZJH P2-b：方案会话的撤销栈（组合根建、交进来）
 class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
 class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
@@ -230,6 +232,13 @@ public:
     // （partStats().nMissed，可在界面线程调；它没有推送出口，随每次刷新顺手读一次）。
     // 传指针不传引用：主从没配时（单机/测试）允许不注入，此时状态条整条不出现
     void setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed);
+    // 20261026 ZJH P2-e1（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-5）：单机整线条——换了一段（装配 / 开线 / 单次运行，整线判定的换段回调排队交来）
+    // 先摆一次（少于两个参与工位藏起来；记下段号），每判完一件交一次（主线程上调）：段号不是这一段的丢掉（上一段排在路上的），同一段累计倒退的丢掉
+    //（两条线程各自锁外交、排队先后可能反）。主从横栏露着时不露（主机有自己的整线判定；方案带主从时参与工位本来就是空的）
+    void setLineVerdictStations(const QStringList& lstStations, quint64 nGeneration = 0);
+    void setLineVerdict(const vision::LineVerdict& v, quint64 nPass, quint64 nTotal);
+    QString lineVerdictCaption() const;      // 20261026 ZJH 整线条此刻的全文（用例看）
+    bool lineVerdictBarShown() const;        // 20261026 ZJH 整线条露没露（用例看）
     // 20260915 ZJH M3-T5：报警中心与日志快照由组合根注入——窗口不认识 Logger 单例、也不认识报警从哪来。
     // 报警面板订阅中心；每新增一条在底栏提示 5 秒（面板缺省不上屏，提示是现场第一时间看到它的地方）
     void setAlarmCenter(AlarmCenter* pCenter);
@@ -782,6 +791,12 @@ private:
     QString                        m_strPreviewStation;
     // 20260914 ZJH 主从状态横栏 + 漏件取数口。横栏在生产/调机两态都在（它是整线状态，不属于任何一块面板）
     LinkStatusStrip*               m_pLinkStrip = nullptr;
+    QWidget*                       m_pLineVerdictHost = nullptr;  // 20261026 ZJH P2-e1：整线条的宿主（带边距；显隐挂在它上面）
+    ElidedChip*                    m_pLineVerdictBar = nullptr;   // 20261026 ZJH P2-e1：单机整线条（主从横栏上面；会让路的标签：长句不撑宽窗口）
+    QStringList                    m_lstLineVerdictStations;      // 20261026 ZJH P2-e1：整线判定的参与工位
+    quint64                        m_nLineVerdictGen = 0;         // 20261026 ZJH 评审 I2：此刻这一段的段号
+    quint64                        m_nLineVerdictTotal = 0;       // 20261026 ZJH 评审 I3：这一段写过的最大累计（倒退的丢）
+    int                            m_nLineVerdictStyle = -1;      // 20261026 ZJH 评审 M2：此刻的配色（-1 跟主题、0 NG、1 OK）
     std::function<quint64()>       m_fnMissed;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6

@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 10:46 - P2-e1 单机整线判定
+- **修改文件**: `src/01视觉内核/运行时/LineVerdict.h/.cpp`（新增）, `src/01视觉内核/运行时/CMakeLists.txt`, `src/09界面/运行画面/LineVerdictText.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/LineSteps.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestLineVerdict.cpp`（新增）, `src/tests/TestLineSteps.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 单机整线判定：参与工位（检测 + 装配，连续采集 / 位置 / 记录 / 从机的不算）各来一条记录 = 一件，按件号或按计数对齐（混搭整段改按计数、在等的换键合并），全齐判、NG 点名、超时缺席判 NG；号复用当新的一件、晚到 / 重复计数；装配 / 开线 / 单次运行换段，停线时在等的作废；方案带主从时本机不判。运行画面网格上方一条整线条（段号防乱序、累计不倒退、长句不撑宽、NG 红 OK 绿）。评审（Sonnet）重要 7（I7 写进取舍）；变异 34 处 33 红、1 处等价；全量 4532 条两遍全绿
+- **关联功能**: P2 里程碑 1 · P2-e 生产画面（e1）
+
 ### 07:52 - P2-c4 新建多相机工位与曝光 µs
 - **修改文件**: `src/01视觉内核/Solution.h/.cpp`, `src/09界面/系统页/NewSolution.h/.cpp`, `src/09界面/系统页/NewSolutionDialog.h/.cpp`, `src/09界面/系统页/AddStationDialog.h/.cpp`, `src/09界面/对位页/AlignFieldSpec.h/.cpp`, `src/09界面/对位页/AlignWindow.cpp`, `src/09界面/对位页/BvTemplateEdit.cpp`, `src/tests/TestSolutionStations.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestAlignRunAssist.cpp`, `src/tests/TestBvTemplateEdit.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`
 - **修改类型**: 新增

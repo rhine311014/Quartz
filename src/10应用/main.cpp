@@ -89,6 +89,7 @@
 #include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线（引擎 + 位置端口 + PLC 适配器），组合根是唯一认识它的地方
 #include "LineRuntime.h"     // 20261015 ZJH Q13a-T3：产线运行时（统一启停、开机、重装、换型接入、写入权限）
 #include "LineSteps.h"       // 20261015 ZJH Q13a-T3：产线运行时的生命周期步骤（原 assembleOnly / assembleAndStart 搬到这里）
+#include "LineVerdict.h"     // 20261026 ZJH P2-e1：单机整线判定（记录扇出的一路、整线条的来源）
 #include "LineControlService.h"   // 20261015 ZJH Q13a-T4：产线控制服务（PLC 字块远程启停复位，机器级配置）
 #include "LineIoService.h"        // 20261018 ZJH Q13e-T3：IO 控制线服务（PLC 经数字 I/O 线启停、准备配方，机器级配置）
 #include "CommPluginHost.h"       // 20261020 ZJH Q15a：通讯插件宿主（plugins/comm + 机器级配置 config/comm_plugins.json）
@@ -455,6 +456,7 @@ int main(int argc, char* argv[]) {
     // 20261015 ZJH Q13d-T4 产线结果汇集器（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §2）：作业的结果、结果号、PLC 结果区清单。
     // 声明在装配器之前：析构逆序时它后死——工位线程经装配器的发布回调调它的 onRecord，装配器停完工位线程它才没
     quartz::vision::LineResultHub lineResults;
+    quartz::vision::LineVerdictHub lineVerdict;   // 20261026 ZJH P2-e1：单机整线判定（记录扇出的一路；收件回调在运行画面建好之后挂）
     quartz::app::SolutionAssembler assembler(registry, &camHost);
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
@@ -625,6 +627,7 @@ int main(int argc, char* argv[]) {
     lineDeps.pAlarmBridge = &alarmBridge;     // 20261015 ZJH 相机链路告警
     lineDeps.pLinkBridge = &linkBridge;       // 20261015 ZJH 主从三个推送出口
     lineDeps.pResultHub = &lineResults;       // 20261015 ZJH Q13d-T4：结果汇集器（记录扇出、结果区清单）
+    lineDeps.pLineVerdict = &lineVerdict;     // 20261026 ZJH P2-e1：单机整线判定
     // 20261015 ZJH Q13d-T4：结果区清单去掉了有问题的开放结果时进报警台账（警告）
     lineDeps.fnWarn = [&alarmCenter](const QString& strWhy) {
         alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "产线"), strWhy);   // 20261015 ZJH 记一条警告：来源「产线」，正文是原因
@@ -634,6 +637,28 @@ int main(int argc, char* argv[]) {
     lineDeps.fnBeforeStart = [&editor](QString* pErr) { return editor.flushRuntimeBeforeStart(pErr); };
     // 20261004 ZJH 换型按新方案整个重装过：编辑器欠的那次重装作废（20261015 ZJH 推广到每次装配成功之后：都是按方案当前内容整个装的）
     lineDeps.fnAfterAssemble = [&editor] { editor.markRuntimeRebuilt(); };
+    // 20261026 ZJH P2-e1：一件判完（工位线程 / 定时器上调到）→ 转主线程写整线条；运行画面先没了就不写
+    {
+        const QPointer<quartz::ui::RunWindow> pWinV(&window);   // 20261026 ZJH 窗口先没了：不写
+        lineVerdict.setVerdictFn([pWinV](const quartz::vision::LineVerdict& v, quint64 nPass, quint64 nTotal) {
+            if (!pWinV) return;
+            QMetaObject::invokeMethod(pWinV.data(), [pWinV, v, nPass, nTotal] {
+                if (pWinV) pWinV->setLineVerdict(v, nPass, nTotal);   // 20261026 ZJH 主线程上
+            }, Qt::QueuedConnection);
+        });
+        // 20261026 ZJH 评审 I2：换了一段（装配 / 开线 / 单次运行）→ 整线条按这一段的参与工位重摆、记下段号（上一段排在路上的结论到了丢掉）。
+        // 排队（同结论那条路，先后不乱）：清零可能在工位线程停下之前的调用栈里
+        lineVerdict.setResetFn([pWinV](const QStringList& lstStations, quint64 nGeneration) {
+            if (!pWinV) return;
+            QMetaObject::invokeMethod(pWinV.data(), [pWinV, lstStations, nGeneration] {
+                if (pWinV) pWinV->setLineVerdictStations(lstStations, nGeneration);   // 20261026 ZJH 主线程上
+            }, Qt::QueuedConnection);
+        });
+    }
+    // 20261026 ZJH P2-e1：1 s 推一次「最早那件超时没齐」（纯逻辑收此刻）
+    QTimer lineVerdictTick;
+    QObject::connect(&lineVerdictTick, &QTimer::timeout, &window, [&lineVerdict] { lineVerdict.tick(quartz::foundation::nowUs()); });
+    lineVerdictTick.start(1000);
     // 20261015 ZJH Q13a 评审 B-I5：装配前核方案通道与产线控制块冲不冲突。控制服务在运行时之后才建，这里先挂一个转发，建好再填
     auto pCommCheck = std::make_shared<std::function<bool(const QJsonObject&, QString*)>>();
     lineDeps.fnCommCheck = [pCommCheck](const QJsonObject& comm, QString* pErr) { return !*pCommCheck || (*pCommCheck)(comm, pErr); };

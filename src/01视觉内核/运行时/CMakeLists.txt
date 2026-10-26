@@ -21,6 +21,9 @@ add_library(quartz_runtime STATIC
     # 20261018 ZJH Q13e-T2 IO 控制线：PLC 经数字 I/O 线控制产线（照 MERLIC 数字 I/O 插件：单次运行电平、准备配方号位；多给复位、启停）
     LineIoControl.h
     LineIoControl.cpp
+    # 20261026 ZJH P2-e1 单机整线判定：参与工位各一条记录 = 一件（按件号 / 按计数对齐）、全齐判、超时缺席判 NG
+    LineVerdict.h
+    LineVerdict.cpp
 )
 # 20261015 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

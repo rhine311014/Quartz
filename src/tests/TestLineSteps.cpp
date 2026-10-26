@@ -13,6 +13,7 @@
 #include "SimCamera.h"          // SimCameraConfig
 #include "HalconEngine.h"       // 20261015 ZJH Q13d-T4：真装配器跑模板算子
 #include "LineResults.h"        // 20261015 ZJH Q13d-T4：结果汇集器
+#include "LineVerdict.h"        // 20261026 ZJH P2-e1：单机整线判定
 #include "PluginHost.h"         // 20261015 ZJH Q13d-T4：模板算子注册表
 #include "SolutionInterface.h"  // 20261015 ZJH Q13d-T4：开放标记
 #include "StationRunner.h"      // 20261015 ZJH Q13d-T4：会话覆盖
@@ -696,6 +697,40 @@ TEST_CASE("Q13f review line steps: a master's link is not up after assembly, com
     CHECK_FALSE(link.endpointRunning());   // 20261019 ZJH 停线停
 }
 
+// 20261026 ZJH P2-e1 评审 I1：方案带主从时本机不判整线（主机有自己的整线判定）——参与工位为空；没有主从时装配工位照算
+TEST_CASE("P2-e1 line steps: with a master/slave link in the solution the line verdict has no participants; without it the assembly station participates") {
+    {
+        LineRig rig;   // 20261026 ZJH 没有主从
+        quartz::vision::LineVerdictHub hub;   // 20261026 ZJH 被测的整线判定
+        LineStepDeps deps = rig.deps;
+        deps.pLineVerdict = &hub;
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
+        CHECK_FALSE(hub.stations().isEmpty());   // 20261026 ZJH 装配工位（软触发）算
+        deps.pSa->stopAll();
+    }
+    LineRig rig;   // 20261026 ZJH 主机
+    quartz::app::LinkAssembler link;
+    quartz::vision::LineVerdictHub hub;
+    LineStepDeps deps = rig.deps;
+    deps.pLink = &link;
+    deps.pLineVerdict = &hub;
+    quint16 nPort = 0;   // 20261026 ZJH 一台不在听的从机（同上一条）
+    {
+        QTcpServer srv;
+        REQUIRE(srv.listen(QHostAddress::LocalHost, 0));
+        nPort = srv.serverPort();
+    }
+    const QJsonObject slave{{QStringLiteral("name"), QStringLiteral("从机A")}, {QStringLiteral("host"), QStringLiteral("127.0.0.1")}, {QStringLiteral("port"), static_cast<int>(nPort)}};
+    deps.pSol->link = QJsonObject{{QStringLiteral("role"), QStringLiteral("master")}, {QStringLiteral("slaves"), QJsonArray{slave}}};
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
+    CHECK(hub.stations().isEmpty());   // 20261026 ZJH 主从：本机不判
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    CHECK(hub.stations().isEmpty());   // 20261026 ZJH 开线也不判
+    quartz::app::lineStop(deps);
+}
+
 // 20261019 ZJH Q13f 评审 B-I5：主机的控制动作 → 本机产线命令（原来写在 main 里，Stop 映射成 Abort、SwitchProduct 回成功都照不出）
 TEST_CASE("Q13f review line steps: the master's Start and Stop map to a continuous start and a graceful stop; SwitchProduct and unknown actions are refused") {
     LineCommand eCmd = LineCommand::None;   // 20261019 ZJH 映射出来的命令
@@ -710,4 +745,74 @@ TEST_CASE("Q13f review line steps: the master's Start and Stop map to a continuo
     CHECK(strWhy.contains(QStringLiteral("配方")));
     CHECK_FALSE(quartz::app::slaveControlCommand(QStringLiteral("Bogus"), &eCmd, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("Bogus")));
+}
+
+// 20261026 ZJH P2-e1（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-4）：整线判定挂在记录扇出上——装配后按方案定参与工位（连续采集的不算），
+// 单次运行按这一单的参与工位清零；两个软触发工位各一条凑成一件
+TEST_CASE("P2-e1 line steps: the line verdict hub takes the triggered stations on assembly and a single job judges the part from both soft stations' records") {
+    quartz::vision::LineVerdictHub verdict;   // 20261026 ZJH 声明在夹具之前：最后死（工位线程的扇出拿着它的指针）
+    QMutex mutexGot;                           // 20261026 ZJH 收件在工位线程上
+    std::vector<quartz::vision::LineVerdict> vecGot;   // 20261026 ZJH 收到的结论
+    verdict.setVerdictFn([&](const quartz::vision::LineVerdict& v, quint64, quint64) {
+        QMutexLocker l(&mutexGot);
+        vecGot.push_back(v);
+    });
+    InspRig rig;   // 20261026 ZJH 连续 + 软触发两工位，再加一个软触发工位
+    rig.sol.stations.push_back(inspStation(QStringLiteral("软2"), QStringLiteral("CamS2"), quartz::vision::TriggerMode::Software));
+    rig.deps.pLineVerdict = &verdict;
+    LineRuntime rt;   // 20261026 ZJH 声明在夹具之后：先死
+    rt.setSteps(makeLineSteps(rig.deps));
+    rt.setResultHub(&rig.hub);
+    QString strErr;
+    REQUIRE_MESSAGE(rt.boot(false, &strErr), strErr.toStdString());
+    REQUIRE(rt.state() == LineState::Ready);
+    CHECK(verdict.stations() == (QStringList{QStringLiteral("软"), QStringLiteral("软2")}));   // 20261026 ZJH 连续采集的不算
+    quartz::vision::RunRecord recStray;   // 20261026 ZJH 单次运行之前留着的半截件（单次运行换段要把它清掉）
+    recStray.strStation = QStringLiteral("软2");
+    recStray.nPartNo = 777;
+    recStray.bOk = true;
+    verdict.onRecord(recStray, 0);
+    REQUIRE(verdict.pendingCount() == 1);
+    const quint64 nGenBoot = verdict.generation();   // 20261026 ZJH 装配那一段
+    const LineResult res = runCmd(rt, LineCommand::StartSingleJob);
+    REQUIRE_MESSAGE(res.bOk, res.strWhy.toStdString());
+    REQUIRE(quartz::test::asmWaitFor([&] {
+        QCoreApplication::processEvents();
+        return rt.state() == LineState::Ready;
+    }, 10000));
+    REQUIRE(quartz::test::asmWaitFor([&] {
+        QCoreApplication::processEvents();
+        QMutexLocker l(&mutexGot);
+        return !vecGot.empty();
+    }, 5000));
+    std::vector<quartz::vision::LineVerdict> vecCopy;   // 20261026 ZJH 锁内拷出来（不拿着锁去析构夹具：停工位时扇出可能还要这把锁）
+    {
+        QMutexLocker l(&mutexGot);
+        vecCopy = vecGot;
+    }
+    REQUIRE(vecCopy.size() == 1);
+    CHECK(vecCopy[0].lstMissing.isEmpty());   // 20261026 ZJH 两个工位都到了
+    CHECK(vecCopy[0].nGeneration == nGenBoot + 1);   // 20261026 ZJH 单次运行开了新的一段（塞进去的半截件不在这一段里）
+    CHECK(verdict.totalCount() == 1);
+    CHECK(verdict.pendingCount() == 0);
+    // 20261026 ZJH 开线：整线判定清零（累计从头算）
+    const LineResult resRun = runCmd(rt, LineCommand::StartContinuous);
+    REQUIRE_MESSAGE(resRun.bOk, resRun.strWhy.toStdString());
+    CHECK(verdict.totalCount() == 0);
+    CHECK(verdict.stations() == (QStringList{QStringLiteral("软"), QStringLiteral("软2")}));
+    // 20261026 ZJH 评审 I6：停线——在等的半截件作废（不再被定时器判成「缺 X」）
+    quartz::vision::RunRecord recHalf;   // 20261026 ZJH 只有「软」交了的一件
+    recHalf.strStation = QStringLiteral("软");
+    recHalf.nPartNo = 999;
+    recHalf.bOk = true;
+    verdict.onRecord(recHalf, 0);
+    CHECK(verdict.pendingCount() == 1);
+    const LineResult resStop = runCmd(rt, LineCommand::Stop);
+    CHECK_MESSAGE(resStop.bOk, resStop.strWhy.toStdString());
+    REQUIRE(quartz::test::asmWaitFor([&] {
+        QCoreApplication::processEvents();
+        return rt.state() == LineState::Ready;
+    }, 10000));
+    CHECK(verdict.pendingCount() == 0);
+    CHECK(verdict.totalCount() == 0);   // 20261026 ZJH 没判（累计还是开线后的 0）
 }

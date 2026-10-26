@@ -17,6 +17,7 @@ namespace quartz::vision {
 class Solution;
 struct SimCameraConfig;
 class LineResultHub;   // 20261015 ZJH Q13d-T4：结果汇集器
+class LineVerdictHub;  // 20261026 ZJH P2-e1：单机整线判定
 }
 namespace quartz::ui {
 class SignalBridge;
@@ -50,6 +51,8 @@ struct LineStepDeps {
     std::function<bool(const QJsonObject& io, QString* pErr)> fnIoCheck;
     // 20261015 ZJH Q13d-T4：结果汇集器（可空：用例不接）——装配时接进记录扇出、设结果区清单；开放标记改了重算清单
     vision::LineResultHub*         pResultHub = nullptr;
+    // 20261026 ZJH P2-e1：单机整线判定（可空：用例不接）——装配时接进记录扇出、按方案定参与工位；开线 / 单次运行清零
+    vision::LineVerdictHub*        pLineVerdict = nullptr;
     std::function<void(const QString& strWhy)> fnWarn;   // 20261015 ZJH Q13d-T4：报警台账（警告；结果区清单去掉了有问题的项时点名）。可空
 };
 

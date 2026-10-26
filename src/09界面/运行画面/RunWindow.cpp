@@ -66,6 +66,8 @@
 #include "Clock.h"   // 20260925 ZJH A7：SPC 点的时间戳是 steady_clock，换算成墙钟要用同一个 nowUs
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
+#include "LineVerdictText.h"   // 20261026 ZJH P2-e1：整线条那一句
+#include "ElidedChip.h"        // 20261026 ZJH P2-e1：整线条用会让路的标签
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
@@ -403,6 +405,19 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260914 ZJH 主从状态横栏，摆在面板区与底栏之间。**不进 12×8 网格**：它是整线的状态（链路通没通、
     // 件号有没有错位），不属于任何一块可拖的面板，也不该被用户在界面编辑里关掉——关掉它等于把
     // "件号错位"这条最安静的错数据告警也一起关掉。缺省隐藏，主从没配的机器上不占地方
+    // 20261026 ZJH P2-e1：单机整线条（一件流过所有参与工位都 OK 才 OK）。同主从横栏：不进 12×8 网格（整线的状态，不该被界面编辑关掉）、
+    // 不叠在图上（HalconView 原生子窗口叠不上 Qt 控件）；缺省藏着，参与工位两个及以上才露
+    // 20261026 ZJH 评审 M1：边距放在宿主的布局上（会让路的标签按自己的宽省略，给它自己设边距会硬截、不出「…」）
+    constexpr int kLineBarPadX = 10;   // 20261026 ZJH 左右留白
+    constexpr int kLineBarPadY = 3;    // 20261026 ZJH 上下留白
+    m_pLineVerdictHost = new QWidget(this);
+    auto* pLineBarLay = new QHBoxLayout(m_pLineVerdictHost);   // 20261026 ZJH 宿主里只有那一条
+    pLineBarLay->setContentsMargins(kLineBarPadX, kLineBarPadY, kLineBarPadX, kLineBarPadY);
+    m_pLineVerdictBar = new ElidedChip(m_pLineVerdictHost);
+    m_pLineVerdictBar->setObjectName(QStringLiteral("lineVerdictBar"));   // 20261026 ZJH 用例按名字找
+    pLineBarLay->addWidget(m_pLineVerdictBar, 1);
+    m_pLineVerdictHost->hide();   // 20261026 ZJH 缺省藏着
+    pMainLayout->addWidget(m_pLineVerdictHost, 0);
     m_pLinkStrip = new LinkStatusStrip(this);
     pMainLayout->addWidget(m_pLinkStrip, 0);
     pMainLayout->addWidget(m_pFooter, 0);
@@ -1969,6 +1984,43 @@ void RunWindow::requestCalibration(const QString& strStation) {
     }
     emit calibRequested(strStation);   // 20260915 ZJH 组合根开标定向导
 }
+
+void RunWindow::setLineVerdictStations(const QStringList& lstStations, quint64 nGeneration) {
+    m_lstLineVerdictStations = lstStations;   // 20261026 ZJH 记下
+    m_nLineVerdictGen = nGeneration;          // 20261026 ZJH 这一段（之后只认这一段的结论）
+    m_nLineVerdictTotal = 0;                  // 20261026 ZJH 累计从头
+    const bool bShow = lstStations.size() >= 2 && !(m_pLinkStrip && m_pLinkStrip->isVisibleTo(this));   // 20261026 ZJH 两个及以上、主从横栏没露
+    m_pLineVerdictBar->setChipText(bShow ? tr("整线：等第一件（%1）").arg(lstStations.join(tr("、"))) : QString());   // 20261026 ZJH 开线清零后的样子
+    if (m_nLineVerdictStyle != -1) {   // 20261026 ZJH 还没有结论：跟主题（之前着过色才重设）
+        m_pLineVerdictBar->setStyleSheet(QString());
+        m_nLineVerdictStyle = -1;
+    }
+    m_pLineVerdictHost->setVisible(bShow);   // 20261026 ZJH 露 / 藏
+}
+
+void RunWindow::setLineVerdict(const vision::LineVerdict& v, quint64 nPass, quint64 nTotal) {
+    // 20261026 ZJH 评审 I1：主从横栏后露出来了（它等第一条链路状态才露）——单机条藏起来、不写
+    if (m_pLinkStrip && m_pLinkStrip->isVisibleTo(this)) {
+        m_pLineVerdictHost->hide();
+        return;
+    }
+    if (m_lstLineVerdictStations.size() < 2) return;   // 20261026 ZJH 不露的时候不写
+    if (v.nGeneration != m_nLineVerdictGen) return;    // 20261026 ZJH 评审 I2：上一段排在路上的结论
+    if (nTotal < m_nLineVerdictTotal) return;          // 20261026 ZJH 评审 I3：同一段先判的那件后到（累计不倒退）
+    m_nLineVerdictTotal = nTotal;                      // 20261026 ZJH 记下
+    m_pLineVerdictBar->setChipText(quartz::ui::lineVerdictBarText(v, nPass, nTotal));   // 20261026 ZJH 这一件
+    const int nStyle = v.bOk ? 1 : 0;   // 20261026 ZJH 这一件的配色
+    if (nStyle != m_nLineVerdictStyle) {   // 20261026 ZJH 评审 M2：翻转了才重设（setStyleSheet 每次都会重新 polish）
+        const ThemeTokens& t = Theme::instance().tokens();   // 20261026 ZJH 主题色
+        m_pLineVerdictBar->setStyleSheet(QStringLiteral("#lineVerdictBar { color: %1; font-weight: bold; }").arg((v.bOk ? t.colorOkText : t.colorNgText).name()));   // 20261026 ZJH OK 绿、NG 红
+        m_nLineVerdictStyle = nStyle;
+    }
+    m_pLineVerdictHost->show();   // 20261026 ZJH 露
+}
+
+QString RunWindow::lineVerdictCaption() const { return m_pLineVerdictBar->chipText(); }   // 20261026 ZJH 用例看（全文）
+
+bool RunWindow::lineVerdictBarShown() const { return m_pLineVerdictHost->isVisibleTo(this); }   // 20261026 ZJH 用例看
 
 void RunWindow::refreshUndoButtons() {
     if (!m_pUndoSession) {   // 20261025 ZJH 没有会话：灰着（也不露面）

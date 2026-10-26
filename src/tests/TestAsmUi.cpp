@@ -127,6 +127,9 @@
 #include <QThread>                 // 20261012 ZJH Q6 评审 B-I3：慢钩子
 #include <QKeyEvent>
 #include "Solution.h"            // 内存方案
+#include "LineVerdict.h"         // 20261026 ZJH P2-e1：整线判定的结论（场景 lineverdict）
+#include "LineVerdictText.h"     // 20261026 ZJH P2-e1：整线条那一句
+#include "LinkStatusStrip.h"     // 20261026 ZJH P2-e1：主从横栏露着时整线条不露
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
 #include "ToolRegistry.h"        // 注册表
@@ -3424,6 +3427,88 @@ int scenarioPrecision() {
         expect(false, "editor toolbar present");
     }
     return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261026 ZJH P2-e1（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-5）场景 lineverdict：单机整线条——参与工位少于两个藏着（交来的结论也不写）；
+// 两个及以上露「等第一件」；交一件写那一句（NG 红、OK 绿）；同一段累计倒退的丢；长句不撑宽窗口；换一段回到「等第一件」、上一段的结论丢；
+// 主从横栏露着时不露（在整线条之后才露的也藏：主机有自己的整线判定）
+int scenarioLineVerdict() {
+    auto* pReg = new qv::ToolRegistry();   // 20261026 ZJH 故意不释放（_Exit 退出）
+    auto* pHost = new qv::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("line-verdict")));
+    pSol->stations.push_back(qv::Solution::makeInspectionStation(QStringLiteral("A"), {QStringLiteral("CamA")}));
+    pSol->stations.push_back(qv::Solution::makeInspectionStation(QStringLiteral("B"), {QStringLiteral("CamB")}));
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    const int nW0 = pWin->width();   // 20261026 ZJH 起初的宽
+    expect(!pWin->lineVerdictBarShown(), "the line bar is hidden before any participants");
+    // 20261026 ZJH ① 一个参与工位：藏着，交来的结论也不写
+    pWin->setLineVerdictStations({QStringLiteral("A")});
+    qv::LineVerdict v;   // 20261026 ZJH 一件
+    v.bOk = true;
+    v.nPartNo = 3;
+    pWin->setLineVerdict(v, 1, 1);
+    pump(50);
+    expect(!pWin->lineVerdictBarShown(), "one participant: hidden even after a verdict");
+    // 20261026 ZJH ② 两个：露「等第一件」
+    pWin->setLineVerdictStations({QStringLiteral("A"), QStringLiteral("B")});
+    pump(50);
+    expect(pWin->lineVerdictBarShown() && pWin->lineVerdictCaption().contains(QStringLiteral("等第一件")) && pWin->lineVerdictCaption().contains(QStringLiteral("A、B")),
+           "two participants: the bar waits for the first part", pWin->lineVerdictCaption());
+    // 20261026 ZJH ③ 交一件 NG：写那一句、红字
+    v.bOk = false;
+    v.lstNotOk = {QStringLiteral("A")};
+    v.lstMissing = {QStringLiteral("B")};
+    pWin->setLineVerdict(v, 0, 1);
+    pump(50);
+    expect(pWin->lineVerdictCaption() == quartz::ui::lineVerdictBarText(v, 0, 1), "a verdict writes the bar sentence", pWin->lineVerdictCaption());
+    auto* pChip = pWin->findChild<QWidget*>(QStringLiteral("lineVerdictBar"));   // 20261026 ZJH 那一条（配色看它的样式表）
+    const ThemeTokens& t = Theme::instance().tokens();
+    expect(pChip && pChip->styleSheet().contains(t.colorNgText.name()), "an NG part is drawn in the NG colour", pChip ? pChip->styleSheet() : QString());
+    // 20261026 ZJH ④ 同一段累计倒退的（两条线程排队先后反了）丢掉；OK 的换绿字
+    qv::LineVerdict vOk;   // 20261026 ZJH 一件 OK
+    vOk.bOk = true;
+    vOk.nPartNo = 4;
+    pWin->setLineVerdict(vOk, 1, 3);
+    pWin->setLineVerdict(v, 0, 2);   // 20261026 ZJH 先判的那件后到
+    pump(50);
+    expect(pWin->lineVerdictCaption() == quartz::ui::lineVerdictBarText(vOk, 1, 3), "an older verdict arriving late does not move the totals back", pWin->lineVerdictCaption());
+    expect(pChip && pChip->styleSheet().contains(t.colorOkText.name()), "an OK part is drawn in the OK colour", pChip ? pChip->styleSheet() : QString());
+    // 20261026 ZJH ⑤ 长句不撑宽窗口
+    qv::LineVerdict vLong;   // 20261026 ZJH 缺四十个长名字的工位
+    for (int i = 0; i < 40; ++i) vLong.lstMissing << QStringLiteral("很长很长的工位名%1").arg(i);
+    pWin->setLineVerdict(vLong, 1, 4);
+    pump(150);
+    expect(pWin->width() <= nW0, "a long line sentence does not widen the window", QString::number(pWin->width()) + QStringLiteral(" vs ") + QString::number(nW0));
+    // 20261026 ZJH ⑥ 换一段（段号 5）：回到「等第一件」；上一段（段号 0）排在路上的结论到了丢掉，这一段的照写
+    pWin->setLineVerdictStations({QStringLiteral("A"), QStringLiteral("B")}, 5);
+    expect(pWin->lineVerdictCaption().contains(QStringLiteral("等第一件")), "a new segment clears the last verdict", pWin->lineVerdictCaption());
+    pWin->setLineVerdict(v, 0, 1);   // 20261026 ZJH 段号 0：上一段的
+    pump(50);
+    expect(pWin->lineVerdictCaption().contains(QStringLiteral("等第一件")), "a verdict of the previous segment is dropped", pWin->lineVerdictCaption());
+    qv::LineVerdict v5 = v;   // 20261026 ZJH 这一段的
+    v5.nGeneration = 5;
+    pWin->setLineVerdict(v5, 0, 1);
+    pump(50);
+    expect(pWin->lineVerdictCaption() == quartz::ui::lineVerdictBarText(v5, 0, 1), "a verdict of this segment is written", pWin->lineVerdictCaption());
+    // 20261026 ZJH ⑦ 主从横栏在整线条之后才露（它等第一条链路状态）：下一件来时单机条藏起来、不写
+    LinkStatusStrip* pStrip = pWin->findChild<LinkStatusStrip*>();
+    expect(pStrip != nullptr, "link strip found");
+    if (!pStrip) return 1;
+    expect(pWin->lineVerdictBarShown(), "the bar is on screen before the strip shows");
+    pStrip->show();
+    pump(50);
+    pWin->setLineVerdict(v5, 0, 2);
+    pump(50);
+    expect(!pWin->lineVerdictBarShown(), "the strip showing after the bar hides the single-machine bar at the next verdict");
+    // 20261026 ZJH ⑧ 横栏露着时重摆：照样藏着
+    pWin->setLineVerdictStations({QStringLiteral("A"), QStringLiteral("B")}, 6);
+    pump(50);
+    expect(!pWin->lineVerdictBarShown(), "the master's link strip on screen: the single-machine bar stays hidden");
+    return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
 }
 
 // 20261011 ZJH Q3-T5 场景 tplstatus 的台架：纯检测方案（一个检测工位：图像源 → 形状匹配「定位」，训过），运行画面 + 模板状态的来源（临时 recipes）
@@ -7687,6 +7772,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
+    else if (strScenario == QStringLiteral("lineverdict")) nRc = scenarioLineVerdict();   // 20261026 ZJH P2-e1 单机整线条
     else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
     else if (strScenario == QStringLiteral("wizarduvw")) nRc = scenarioWizardUvw();   // 20261011 ZJH Q4-T6
@@ -8162,4 +8248,11 @@ TEST_CASE("Q15b-P3 device window comm page: built-ins, adding an instance with g
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS devicecomm")));
+}
+
+TEST_CASE("P2-e1 line verdict bar: hidden with fewer than two participants (a verdict does not show it), waits for the first part with two, writes the verdict sentence in NG / OK colours, an older verdict arriving late does not move the totals back, a long sentence does not widen the window, a new segment clears it and drops the previous segment's verdicts, hidden when the master's link strip shows (also after the bar)") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("lineverdict"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
 }
