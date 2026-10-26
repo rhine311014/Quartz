@@ -1,5 +1,6 @@
 // 20261007 ZJH BetterVision 对位复刻 P2-5b：对位界面冒烟用例（正式 doctest；做法照 TestBvTemplateUi：自己这个 exe 带 `--align-ui-child <场景> <根目录>`
-// 起子进程，子进程里 QApplication + offscreen + 真部件，结论打到标准输出、std::_Exit 退出；设置写到独立组织名、根目录一律临时目录）。
+// 起子进程，子进程里 QApplication + offscreen + 真部件，结论打到标准输出、uiChildExit 直接终止本进程（20261026 ZJH 原来 std::_Exit，
+// 会在 DLL 卸载里偶发永久卡住，见 UiChildSupport.h）；设置写到独立组织名、根目录一律临时目录）。
 //
 // 场景：
 //   pick-confirm   就地手动选点：运行画面收到请求 → 网格上方出提示条（标题点名工位 / 位置 / 类别 / 品种、倒计时）、那一格被选中并冻住；
@@ -54,6 +55,7 @@
 #include <crtdbg.h>    // 20261007 ZJH Debug CRT 的报告方式（断言不弹框）
 #include <windows.h>   // 20261007 ZJH SetErrorMode：崩溃不弹 WER 对话框
 #endif
+#include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -636,26 +638,9 @@ int scenarioImportCheck(const QString& strRoot) {
 }
 
 // 20261007 ZJH 父进程一侧：起子进程跑一个场景
+// 20261026 ZJH 改走共用的两段等待（见 UiChildSupport.h）
 int runAlignUiChildProcess(const QString& strScenario, QString* pOut) {
-    QTemporaryDir root;
-    if (!root.isValid()) return -100;
-    QProcess proc;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));
-    proc.setProcessEnvironment(env);
-    proc.setProcessChannelMode(QProcess::MergedChannels);
-    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--align-ui-child"), strScenario, root.path()});
-    if (!proc.waitForStarted(10000)) return -101;
-    if (!proc.waitForFinished(120000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
-        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
-        return -102;
-    }
-    *pOut = QString::fromLocal8Bit(proc.readAll());
-    if (proc.exitStatus() != QProcess::NormalExit) return -103;
-    return proc.exitCode();
+    return quartz::test::runUiChildProcess(QStringLiteral("--align-ui-child"), strScenario, pOut);   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
 }
 
 }  // namespace
@@ -693,9 +678,7 @@ int runAlignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("um")) nRc = scenarioUm(strRoot);
     else if (strScenario == QStringLiteral("import-check")) nRc = scenarioImportCheck(strRoot);
     else std::printf("FAIL unknown scenario\n");
-    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
-    std::fflush(stdout);
-    std::_Exit(nRc);
+    quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
 
 TEST_CASE("P2-5b UI-36 就地手动选点提示条：请求 → 提示条（标题 / 倒计时）、没点确认是灰的；点图 → 确认亮；确认交出原图坐标与帧图幅、提示条收起") {

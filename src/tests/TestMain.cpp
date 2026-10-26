@@ -60,6 +60,11 @@ int runUiDesignUiChild(int argc, char** argv);
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
 // WorkerHost 测试要用信号槽队列投递
 int main(int argc, char** argv) {
+    // 20261014 ZJH Q12a 评审 A-m2：测试进程也退出 Windows 节能调度（同 quartz.exe）——用例里有计时门槛，进程被系统放进节能调度（降频、偏小核）
+    // 时会无故变红；结论不记日志（这里还没有日志），用例 TestProcessQos 自己会改这个设定、收尾还原成这里设的值。
+    // 20261026 ZJH 挪到子进程分流之前：界面子进程（--*-ui-child）没有窗口、在后台跑，原来分流在前、它们一直留在系统管的节能调度里
+    //（10-26 实测强制节能调度 + 小核争用时 inspector 场景从 14 s 拖到 47 s，场景里 3 s 的等待门槛随时会被吃掉）
+    quartz::foundation::applyStartupPowerThrottling();
     if (argc >= 4 && std::strcmp(argv[1], "--crash-child") == 0) return runCrashChild(argc, argv);
     if (argc >= 4 && std::strcmp(argv[1], "--ui-child") == 0) return runUiChild(argc, argv);   // 20261007 ZJH 界面冒烟子进程（不进 doctest）
     if (argc >= 4 && std::strcmp(argv[1], "--align-ui-child") == 0) return runAlignUiChild(argc, argv);   // 20261007 ZJH P2-5b 对位界面冒烟子进程
@@ -67,9 +72,6 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--toolflow-ui-child") == 0) return runToolFlowUiChild(argc, argv);   // 20261011 ZJH Q2b 检测工位两栏编辑子进程
     if (argc >= 4 && std::strcmp(argv[1], "--uidesign-ui-child") == 0) return runUiDesignUiChild(argc, argv);   // 20261019 ZJH Q14a 设计器界面子进程
     QCoreApplication app(argc, argv);
-    // 20261014 ZJH Q12a 评审 A-m2：测试进程也退出 Windows 节能调度（同 quartz.exe）——用例里有计时门槛，进程被系统放进节能调度（降频、偏小核）
-    // 时会无故变红；结论不记日志（这里还没有日志），用例 TestProcessQos 自己会改这个设定、收尾还原成这里设的值
-    quartz::foundation::applyStartupPowerThrottling();
     doctest::Context context(argc, argv);
     const int nFailed = context.run();
     // 20260902 ZJH 单例故意泄漏后没有静态析构给它们收尾了，进程返回前显式停机：看门狗先停、日志垫底（终审 I4）

@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-13 装配界面冒烟用例（正式 doctest；做法照 TestAlignUi：自己这个 exe 带 `--asm-ui-child <场景> <根目录>` 起子进程，
-// 子进程里 QApplication + offscreen + 真部件（运行窗口 + 真编辑器 + 阶段板 + 追踪面板），结论打到标准输出、std::_Exit 退出；
+// 子进程里 QApplication + offscreen + 真部件（运行窗口 + 真编辑器 + 阶段板 + 追踪面板），结论打到标准输出、uiChildExit 直接终止本进程
+// （20261026 ZJH 原来 std::_Exit：会在 DLL 卸载里偶发永久卡住，见 UiChildSupport.h）；
 // 设置写到独立组织名、根目录一律临时目录，不碰用户现场）。
 //
 // 后端是真的：装配运行时 + 触发中枢 + 工位运行器（节拍帧）跑真主干（真条件插件 + 五个内置工步），位置端口用像素级虚拟平台（AsmScenePort），
@@ -155,6 +156,7 @@
 #include <QSignalSpy>
 #include <QPointer>   // 20261011 ZJH Q2e 评审修正：核表格部件没被重摆删掉
 #include <QTimer>   // 20261011 ZJH Q2e 评审修正：假产线 50 ms 后回完成
+#include <QVariantAnimation>   // 20261026 ZJH 收尾自测场景 exitrace：让主线程带着 QAnimationTimer 进收尾
 #include <QMouseEvent>   // 20261011 ZJH Q2a-T8 真鼠标点卡片
 #include <QTabWidget>    // 20261011 ZJH Q2a-T8 右栏页签
 #include <QCoreApplication>
@@ -173,6 +175,7 @@
 #include <crtdbg.h>    // 20261010 ZJH Debug CRT 的报告方式（断言不弹框）
 #include <windows.h>   // 20261010 ZJH SetErrorMode：崩溃不弹 WER 对话框
 #endif
+#include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -5767,26 +5770,76 @@ int scenarioWizardPick() {
 }
 
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
+// 20261026 ZJH 改走共用的两段等待（见 UiChildSupport.h）
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
-    QTemporaryDir root;
-    if (!root.isValid()) return -100;
-    QProcess proc;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));
-    proc.setProcessEnvironment(env);
-    proc.setProcessChannelMode(QProcess::MergedChannels);
-    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--asm-ui-child"), strScenario, root.path()});
-    if (!proc.waitForStarted(10000)) return -101;
-    if (!proc.waitForFinished(120000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
-        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
-        return -102;
+    return quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), strScenario, pOut);   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
+}
+
+// 20261026 ZJH 两段等待的自测场景 exitstall：打出结论行之后不退（模拟 10-26 抓到的「PASS 之后卡在 DLL 卸载里」），不返回
+int scenarioExitStall() {
+    quartz::test::uiChildPrintVerdict(0, "exitstall");   // 20261026 ZJH 与入口末尾同一个函数打的结论行
+    // 20261026 ZJH 不退：等父进程第二段超时杀掉；最多睡 120 s（父进程中途被杀时不留孤儿进程）
+    for (int i = 0; i < 120; ++i) QThread::msleep(1000);
+    quartz::test::uiChildExit(99);     // 20261026 ZJH 没人来杀：自己走（99 = 不该走到这里）
+}
+
+// 20261026 ZJH 两段等待的自测场景 verdictthenmore：一条 expect 的文案恰好等于场景名（打出「FAIL verdictthenmore」），之后场景还跑 3 s、
+// 每 0.5 s 打一行——总时长超过自测给的宽限（1.5 s），但每段间隔都在宽限内：父进程每来一行就作废重来，不能从撞名那行起算第二段（否则误报 -104）。
+// 撞名之后静默超过宽限的，父进程分不出「打完结论卡在退出」还是「还在跑」，照报 -104（撞名的多半是 expect 失败行，场景本来就红）
+int scenarioVerdictThenMore() {
+    std::printf("FAIL verdictthenmore\n");   // 20261026 ZJH 与结论行一模一样的一行（expect 文案撞名）
+    std::fflush(stdout);                     // 20261026 ZJH 让父进程马上看到
+    // 20261026 ZJH 场景还在跑：6 次、每次 0.5 s 后打一行进度
+    for (int i = 0; i < 6; ++i) {
+        QThread::msleep(500);                         // 20261026 ZJH 间隔小于宽限
+        std::printf("ok   more work %d\n", i);       // 20261026 ZJH 之后又有输出
+        std::fflush(stdout);
     }
-    *pOut = QString::fromLocal8Bit(proc.readAll());
-    if (proc.exitStatus() != QProcess::NormalExit) return -103;
-    return proc.exitCode();
+    return 0;                                // 20261026 ZJH 场景本身算过（入口打 PASS）
+}
+
+// 20261026 ZJH 两段等待的自测场景 runstall：场景里卡住、一直不打结论行，不返回
+int scenarioRunStall() {
+    std::printf("ok   started\n");     // 20261026 ZJH 打一行进度（父进程收得到）
+    std::fflush(stdout);
+    // 20261026 ZJH 不打结论：等父进程第一段超时杀掉；最多睡 120 s（父进程中途被杀时不留孤儿进程）
+    for (int i = 0; i < 120; ++i) QThread::msleep(1000);
+    quartz::test::uiChildExit(99);     // 20261026 ZJH 没人来杀：自己走（不打结论行；99 = 不该走到这里）
+}
+
+// 20261026 ZJH 收尾自测场景 exitcode：返回 3（入口打 FAIL 行、终止本进程交 3）——核终止本进程之后结论行与退出码都交得到父进程
+int scenarioExitCode() {
+    std::printf("ok   about to fail with 3\n");   // 20261026 ZJH 结论行之前的一行输出
+    return 3;                                     // 20261026 ZJH 非零退出码（父进程要原样拿到）
+}
+
+// 20261026 ZJH 收尾自测场景 exitrace：把 10-26 那次卡死的两个条件放大——
+// ① 15 个 1 ms 的精确定时器：Qt 在 Windows 上用 timeSetEvent，WINMM 线程每毫秒往主线程投递 15 次（每次拿主线程投递队列的锁）；
+// ② 收尾前刚登记的动画：startAnimations 的排队调用还没执行，主线程的 thread_local QAnimationTimer 带着待投递事件进收尾。
+// 走 std::_Exit 时，WINMM 线程在锁里被杀、QAnimationTimer / QUnifiedTimer 析构去拿那把锁 → 永久卡住；走 uiChildExit 不跑这些析构。
+// 套件里只跑一次冒烟（用例「ui-child-exit: the race-amplifying scenario …」）；要打红对照：临时把 uiChildExit 里的 TerminateProcess 去掉
+//（退回 std::_Exit），并发连跑本场景几百次、量「结论行 → 进程退出」的延迟——10-26 实测 120 次卡 2 次，恢复后 600 次 0 次
+int scenarioExitRace() {
+    auto* pHost = new QObject;                    // 20261026 ZJH 定时器与动画的父对象（故意不释放：收尾不走析构）
+    for (int i = 0; i < 15; ++i) {                // 20261026 ZJH 15 个：每进程 16 个多媒体定时器名额，留一个给动画驱动
+        auto* pTimer = new QTimer(pHost);         // 20261026 ZJH 空转的精确定时器（不接槽：只要 WINMM 线程不停地投递）
+        pTimer->setTimerType(Qt::PreciseTimer);   // 20261026 ZJH 精确定时器才走 timeSetEvent（WINMM 线程）
+        pTimer->setInterval(1);                   // 20261026 ZJH 1 ms：每毫秒投递一次
+        pTimer->start();                          // 20261026 ZJH 开转
+    }
+    // 20261026 ZJH 登记一个循环动画并开起来（动画驱动是 16 ms 的精确定时器；登记时排一个 startAnimations 到 QAnimationTimer 上）
+    auto fnStartAnim = [pHost] {
+        auto* pAnim = new QVariantAnimation(pHost);   // 20261026 ZJH 随 pHost 留着
+        pAnim->setStartValue(0.0);                    // 20261026 ZJH 值域随便取（不接槽）
+        pAnim->setEndValue(1.0);
+        pAnim->setDuration(1000);                     // 20261026 ZJH 1 s 一圈
+        pAnim->setLoopCount(-1);                      // 20261026 ZJH 一直转
+        pAnim->start();                               // 20261026 ZJH 登记到本线程的 QAnimationTimer
+    };
+    fnStartAnim();                                // 20261026 ZJH 第一个：让动画驱动转起来
+    pump(300);                                    // 20261026 ZJH 让定时器与动画跑起来
+    fnStartAnim();                                // 20261026 ZJH 收尾前再登记一个：排队的 startAnimations 还没执行
+    return 0;                                     // 20261026 ZJH 入口照常打 PASS、收尾
 }
 
 
@@ -8076,10 +8129,86 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("commundo")) nRc = scenarioCommUndo();           // 20261025 ZJH P2-b3b
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
+    else if (strScenario == QStringLiteral("exitstall")) nRc = scenarioExitStall();         // 20261026 ZJH 两段等待自测：打完结论不退
+    else if (strScenario == QStringLiteral("runstall")) nRc = scenarioRunStall();           // 20261026 ZJH 两段等待自测：场景里卡住
+    else if (strScenario == QStringLiteral("verdictthenmore")) nRc = scenarioVerdictThenMore();   // 20261026 ZJH 两段等待自测：撞名的行之后还有输出
+    else if (strScenario == QStringLiteral("exitcode")) nRc = scenarioExitCode();           // 20261026 ZJH 收尾自测：非零退出码
+    else if (strScenario == QStringLiteral("exitrace")) nRc = scenarioExitRace();           // 20261026 ZJH 收尾自测：放大 10-26 的卡死条件
     else std::printf("FAIL unknown scenario\n");
-    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
-    std::fflush(stdout);
-    std::_Exit(nRc);
+    quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
+}
+
+// 20261026 ZJH 界面子进程的两段等待与收尾（UiChildSupport.h）：输出以结论行收尾才算打完
+TEST_CASE("ui-child-exit verdict: the output counts as finished only when its last whole line is PASS or FAIL naming this scenario") {
+    using quartz::test::uiChildEndsWithVerdict;
+    CHECK(uiChildEndsWithVerdict("ok   a\r\nPASS inspector\r\n", "inspector"));          // 20261026 ZJH 管道里是 \r\n（CRT 文本模式）
+    CHECK(uiChildEndsWithVerdict("PASS inspector\n", "inspector"));                      // 20261026 ZJH 只有一行、\n 结尾
+    CHECK(uiChildEndsWithVerdict("ok   a\nFAIL inspector\n", "inspector"));              // 20261026 ZJH FAIL 也是结论
+    CHECK(uiChildEndsWithVerdict("PASS inspectorpick\r\nPASS inspector\r\n", "inspector"));   // 20261026 ZJH 只看最后一行
+    CHECK_FALSE(uiChildEndsWithVerdict("PASS inspectorpick\r\n", "inspector"));         // 20261026 ZJH 别的场景（名字带前缀）不算
+    CHECK_FALSE(uiChildEndsWithVerdict("ok   x PASS inspector\r\n", "inspector"));      // 20261026 ZJH 不是整行不算
+    CHECK_FALSE(uiChildEndsWithVerdict("FAIL inspector detail\r\n", "inspector"));      // 20261026 ZJH 带说明文字的失败行（expect）不算
+    CHECK_FALSE(uiChildEndsWithVerdict("PASS inspector", "inspector"));                 // 20261026 ZJH 还没写到换行不算
+    CHECK_FALSE(uiChildEndsWithVerdict("FAIL inspector\r\nok   next step\r\n", "inspector"));   // 20261026 ZJH 之后又有输出（expect 文案撞了场景名）不算
+    CHECK_FALSE(uiChildEndsWithVerdict("", "inspector"));                               // 20261026 ZJH 空输出
+    CHECK_FALSE(uiChildEndsWithVerdict("\r\n", "inspector"));                           // 20261026 ZJH 只有一个空行
+}
+
+// 20261026 ZJH 打出结论行之后退不出去：第二段（这里 1.5 s）到点报 -104、标 <exit-timeout>，不等第一段的上限；
+// 耗时下限 = 宽限、上限 < 缺省宽限 10 s：证明传进去的宽限真的生效
+TEST_CASE("ui-child-exit runner: a child that printed its verdict but cannot exit is reported as -104 after the grace, not as a scenario timeout") {
+    QString strOut;          // 20261026 ZJH 子进程输出
+    QElapsedTimer tWait;     // 20261026 ZJH 父进程等了多久
+    tWait.start();
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), QStringLiteral("exitstall"), &strOut, 60000, 1500);
+    const qint64 nWaitMs = tWait.elapsed();   // 20261026 ZJH 实际等了多久
+    INFO(strOut.toStdString());
+    INFO("waited ms = " << nWaitMs);
+    CHECK(nRc == quartz::test::kUiChildExitTimeout);
+    CHECK(strOut.contains(QStringLiteral("PASS exitstall")));
+    CHECK(strOut.endsWith(QStringLiteral("<exit-timeout>")));
+    CHECK(nWaitMs >= 1500);                                      // 20261026 ZJH 宽限等满了才杀
+    CHECK(nWaitMs < quartz::test::kUiChildExitGraceMs - 500);    // 20261026 ZJH 没按缺省 10 s 等（启动 + 1.5 s 宽限远小于它）
+}
+
+// 20261026 ZJH 一行与结论行一模一样的输出之后场景还在跑、总时长超过宽限（每段间隔在宽限内）：不算打完，等真正的结论行、正常收尾
+TEST_CASE("ui-child-exit runner: a verdict-looking line followed by more output does not start the exit grace") {
+    QString strOut;          // 20261026 ZJH 子进程输出
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), QStringLiteral("verdictthenmore"), &strOut, 60000, 1500);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);                                                        // 20261026 ZJH 不是 -104
+    CHECK(strOut.contains(QStringLiteral("ok   more work 5")));            // 20261026 ZJH 撞名那行之后的输出都收到了
+    CHECK(strOut.contains(QStringLiteral("PASS verdictthenmore")));        // 20261026 ZJH 真正的结论行
+}
+
+// 20261026 ZJH 场景里卡住、一直没打结论行：第一段（这里 6 s，含子进程启动）到点报 -102、标 <timeout>
+TEST_CASE("ui-child-exit runner: a child stuck inside its scenario is reported as -102 at the run limit") {
+    QString strOut;          // 20261026 ZJH 子进程输出
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), QStringLiteral("runstall"), &strOut, 6000, 1500);
+    INFO(strOut.toStdString());
+    CHECK(nRc == quartz::test::kUiChildRunTimeout);
+    CHECK(strOut.contains(QStringLiteral("ok   started")));   // 20261026 ZJH 卡住之前的输出收到了
+    CHECK(strOut.endsWith(QStringLiteral("<timeout>")));
+    CHECK_FALSE(strOut.contains(QStringLiteral("<exit-timeout>")));
+}
+
+// 20261026 ZJH 终止本进程之后：结论行在管道里照样读得到，退出码原样交到父进程（正常退出，不算崩）
+TEST_CASE("ui-child-exit: after terminating itself the child still delivers its verdict line and exit code") {
+    QString strOut;          // 20261026 ZJH 子进程输出
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), QStringLiteral("exitcode"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 3);
+    CHECK(strOut.contains(QStringLiteral("ok   about to fail with 3")));
+    CHECK(strOut.contains(QStringLiteral("FAIL exitcode")));
+}
+
+// 20261026 ZJH 放大竞态的场景跑一次冒烟：15 个 1 ms 精确定时器 + 刚登记的动画照样按时退干净（打红对照的办法见 scenarioExitRace 的注释）
+TEST_CASE("ui-child-exit: the race-amplifying scenario exits cleanly within the grace") {
+    QString strOut;          // 20261026 ZJH 子进程输出
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--asm-ui-child"), QStringLiteral("exitrace"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS exitrace")));
 }
 
 TEST_CASE("Q1-13 调机态选中装配工位：图像格与画布格换成阶段板与工步追踪；点卡片选中节点、属性面板显示它；按全流程忙时按钮灰、追踪出一条且时间轴条数对、卡片与最近结果跟上") {

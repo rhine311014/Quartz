@@ -606,3 +606,28 @@ TEST_CASE("source rule Q13f: the slave line status reaches the alarm list, the r
     CHECK(codeOf(QStringLiteral("/09界面/运行画面/RunWindow.cpp")).contains(QStringLiteral("LinkBridge::slaveLineChanged, m_pLinkStrip, &LinkStatusStrip::setSlaveLine")));
     CHECK(codeOf(QStringLiteral("/10应用/LineSteps.cpp")).contains(QStringLiteral("deps.pLink->setSlaveLineFn(")));
 }
+
+// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：五个 --*-ui-child 入口一律经 uiChildFinish 打结论行并直接终止本进程、
+// 不直接调 std::_Exit（std::_Exit 仍跑各 DLL 的静态与 thread_local 析构：10-26 实抓，被杀的 WINMM 定时器线程攥着主线程投递队列的 QMutex，
+// QAnimationTimer 的 thread_local 析构去拿它，永久卡住）；父进程一侧一律经共用的两段等待，不再各写一份 waitForFinished
+TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildFinish and their parents wait through the shared two-stage runner") {
+    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestAlignUi.cpp"), QStringLiteral("TestBvTemplateUi.cpp"),
+                               QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261026 ZJH 五个界面子进程用例文件
+    // 20261026 ZJH 会走 ExitProcess（DLL 卸载、thread_local 析构）的几种退法，入口文件里一律不许直接调
+    const QStringList lstExits{QStringLiteral("_Exit("), QStringLiteral("std::exit("), QStringLiteral("quick_exit("), QStringLiteral("ExitProcess(")};
+    // 20261026 ZJH 逐个文件核四条：不走 ExitProcess 的退法、入口经 uiChildFinish、父进程经共用 runner、不自己 waitForFinished
+    for (const QString& strName : lstFiles) {
+        INFO(strName.toStdString());
+        QFile f(srcRoot() + QStringLiteral("/tests/") + strName);   // 20261026 ZJH 用例源文件
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261026 ZJH 只扫代码（注释里讲历史会提到 std::_Exit）
+        // 20261026 ZJH 每一种退法都不许出现
+        for (const QString& strExit : lstExits) {
+            INFO(strExit.toStdString());
+            CHECK_FALSE(strSrc.contains(strExit));
+        }
+        CHECK(strSrc.contains(QStringLiteral("quartz::test::uiChildFinish(")));        // 20261026 ZJH 入口经它打结论行、收尾
+        CHECK(strSrc.contains(QStringLiteral("quartz::test::runUiChildProcess(")));    // 20261026 ZJH 父进程经共用的两段等待
+        CHECK_FALSE(strSrc.contains(QStringLiteral("waitForFinished(")));             // 20261026 ZJH 不再各写一份等待
+    }
+}

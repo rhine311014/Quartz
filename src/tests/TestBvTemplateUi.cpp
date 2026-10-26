@@ -4,7 +4,8 @@
 // 会连带要求平台插件、并让几百条纯逻辑用例都背上界面的初始化。这里照 CrashGuard 用例的做法：用自己这个 exe 带 `--ui-child <场景> <根目录>`
 // 起一个子进程（TestMain 拦下、不进 doctest），子进程里造 QApplication（offscreen 平台，不开真窗口）、一份内存方案与真编辑器
 // （FlowEditController + 真插件注册表 + 组合根钩子），按场景驱动「BV 模板」条（与用户点控件同一条路：BvTemplateBar::editFineCell / chooseTarget），
-// 把结论打到标准输出（PASS / FAIL 行），用 std::_Exit 退出（Debug 版析构期断言会弹模态框挂死，见 memory qt-ui-smoke-harness-pitfalls）。
+// 把结论打到标准输出（PASS / FAIL 行），不走析构就退出（Debug 版析构期断言会弹模态框挂死，见 memory qt-ui-smoke-harness-pitfalls）。
+// 20261026 ZJH 退出改用 uiChildExit 直接终止本进程：原来的 std::_Exit 仍会跑各 DLL 的析构，会在 DLL 卸载里偶发永久卡住（见 UiChildSupport.h）。
 // 父进程只看退出码与输出。子进程的根目录一律临时目录（memory test-child-process-must-use-temp-root：不碰 build/Debug 下用户现场的日志与配方）。
 //
 // 场景：
@@ -61,6 +62,7 @@
 #include <crtdbg.h>    // 20261007 ZJH Debug CRT 的报告方式（断言不弹框）
 #include <windows.h>   // 20261007 ZJH SetErrorMode：崩溃不弹 WER 对话框（父进程拿退出码）
 #endif
+#include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -756,26 +758,10 @@ const QHash<QString, ScenarioFn>& scenarios() {
 // ============================================================================
 // 20261007 ZJH 父进程一侧：起子进程、拿退出码与输出
 // ============================================================================
+// 20261026 ZJH 改走共用的两段等待（见 UiChildSupport.h）。本函数与 quartz::test::runUiChildProcess 同名（本文件几十个用例调它，名字没改）：
+// 这里只把子进程开关绑成 --ui-child
 int runUiChildProcess(const QString& strScenario, QString* pOut) {
-    QTemporaryDir root;                                                                  // 20261007 ZJH 子进程的根目录（用完即删）
-    if (!root.isValid()) return -100;                                                    // 20261007 ZJH 建不出来
-    QProcess proc;                                                                       // 20261007 ZJH 子进程
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();                  // 20261007 ZJH 继承环境
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));          // 20261007 ZJH 不开真窗口
-    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));    // 20261007 ZJH offscreen 下有中文字体
-    proc.setProcessEnvironment(env);
-    proc.setProcessChannelMode(QProcess::MergedChannels);                                // 20261007 ZJH 标准输出与错误合并
-    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--ui-child"), strScenario, root.path()});   // 20261007 ZJH 用自己这个 exe
-    if (!proc.waitForStarted(10000)) return -101;                                        // 20261007 ZJH 起不来
-    if (!proc.waitForFinished(120000)) {                                                 // 20261007 ZJH 2 分钟没完：挂住了（模态框之类）
-        proc.kill();                                                                     // 20261007 ZJH 杀掉
-        proc.waitForFinished(5000);
-        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");  // 20261007 ZJH 已有的输出
-        return -102;                                                                     // 20261007 ZJH 超时
-    }
-    *pOut = QString::fromLocal8Bit(proc.readAll());                                      // 20261007 ZJH 输出
-    if (proc.exitStatus() != QProcess::NormalExit) return -103;                          // 20261007 ZJH 崩了
-    return proc.exitCode();                                                              // 20261007 ZJH 退出码
+    return quartz::test::runUiChildProcess(QStringLiteral("--ui-child"), strScenario, pOut);   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
 }
 
 }  // namespace
@@ -801,21 +787,17 @@ int runUiChild(int argc, char** argv) {
     const auto it = scenarios().constFind(strScenario);                                  // 20261007 ZJH 找场景
     if (it == scenarios().constEnd()) {                                                  // 20261007 ZJH 不认识
         std::printf("FAIL unknown scenario\n");
-        std::fflush(stdout);
-        std::_Exit(91);
+        quartz::test::uiChildExit(91);                                                   // 20261026 ZJH 直接终止本进程（见 UiChildSupport.h）
     }
     UiRig* pRig = new UiRig();                                                           // 20261007 ZJH 故意不释放（_Exit 退出，不走析构）
     QString strErr;                                                                      // 20261007 ZJH 原因
     if (!pRig->setUp(strRoot, &strErr)) {                                                // 20261007 ZJH 环境建不起来
         std::printf("FAIL setup: %s\n", strErr.toLocal8Bit().constData());
-        std::fflush(stdout);
-        std::_Exit(92);
+        quartz::test::uiChildExit(92);                                                   // 20261026 ZJH 直接终止本进程（见 UiChildSupport.h）
     }
     UiRig::pump(200);                                                                    // 20261007 ZJH 开工位之后的排队事件跑掉
     const int nRc = it.value()(*pRig);                                                   // 20261007 ZJH 跑场景
-    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);                         // 20261007 ZJH 总结论
-    std::fflush(stdout);
-    std::_Exit(nRc);                                                                     // 20261007 ZJH 不走析构
+    quartz::test::uiChildFinish(nRc, argv[2]);   // 20261007 ZJH 总结论；20261026 ZJH 打结论行、直接终止本进程（不走析构，见 UiChildSupport.h）
 }
 
 TEST_CASE("P2-5a 评审 C2 精定位表勾布尔格（dualEdge）不崩、值写回品种模板（Debug 下原来 itemChanged 回调里删掉正在改的项，释放后使用）") {
