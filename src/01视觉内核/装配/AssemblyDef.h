@@ -35,6 +35,12 @@ struct AsmPosition {
     // 没设 = 与别的没设的相机共用「走位前的当前位姿」那一组（设计 §1.2）
     bool         bCalibBase = false;
     align::Axis3 axisCalibBase;
+    // 20261026 ZJH P2-g2（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-7）：目标从哪来（只给目标行）——假 = 拍一次留着（缺省，不写）；
+    // 真 = 每次拍（JSON targetFrom: "every"）：这一件做完（有复检段 = 复检之后，没有 = 对位之后）目标作废，下一件要重拍
+    bool         bTargetEvery = false;
+    // 20261026 ZJH P2-g3（裁定 P2g-8）：看哪个 Mark（方案级：进位置表与审计，不随配方）。空 = 按相机（界面显示「按相机」）；
+    // 生产格子标题有它就写它。JSON 键 lookAt，空不写
+    QString      strLookAt;
 };
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）
@@ -191,6 +197,9 @@ struct AssemblyDef {
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）
+    // 20261026 ZJH P2-g2（裁定 P2g-6 / Q4）：对象每次对位后作废（BV 缺省）——对位下发（计算的运动输出、闭环下发过）之后对象 Mark 打「用过」，
+    // 再计算要先重拍对象。新建工位写真（JSON objectOnce: true）；老方案没有这个键 = 照旧复用（不改现场 PLC 分开发「拍对象 / 计算 / 计算」的行为）
+    bool                   bObjectOnce = false;
     // 20261026 ZJH P2-f2b（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-7）：标定方式——template（模板，缺省）；
     // 二维码（自动）/ 全局二维码 / 棋盘格（手动）要 P6。JSON 键 calibMethod 只在不是模板时写（老方案存一次逐字节不变）；进标定指纹，换方式即作废
     QString                strCalibMethod = QStringLiteral("template");
@@ -205,7 +214,7 @@ struct AssemblyDef {
     bool validate(QString* pErr) const;
     // 20261010 ZJH 用到的点号（升序、去重）
     QVector<int> points() const;
-    // 20261010 ZJH 按用途与点号取位置（没有返回 nullptr）
+    // 20261010 ZJH 按用途与点号取位置（没有返回 nullptr）。20261026 ZJH P2-g1：按对象找时这个点是「目标+对象」自己成的点就交它（它就是这个点的对象）
     const AsmPosition* position(AsmRole eRole, int nPoint) const;
     // 20261010 ZJH 当前品种名（下标越界时返回空串）
     QString productName() const;

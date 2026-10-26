@@ -28,6 +28,7 @@ enum class AsmVarsPart {
     Ewma,           // 20261025 ZJH EWMA 偏置（检查器「清零」）
     Pick,           // 20261025 ZJH 拾取段（记抓取位、清示教槽）
     CalibDerived,   // 20261025 ZJH 标定连带改的：目标 Mark（作废）+ EWMA（归零）
+    Refs,           // 20261026 ZJH P2-g3 目标+对象的基准（设为基准）
 };
 
 // 20261025 ZJH 把 from 的这一段拷进 *pTo（别的段不动）

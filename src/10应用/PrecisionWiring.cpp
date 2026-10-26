@@ -225,7 +225,8 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
         // 20261012 ZJH 评审 B-S1：走位三步测的是「平台走、Mark 跟着走」——只有对象位置、相机固定时 Mark 才随平台动
         //（目标 Mark 不随平台；相机随动时对象相对相机不动）
         // 20261012 ZJH Q9b-T5 标定点也跟着平台走（平台 / 机械手带进视野的 Mark）：只拍目标的相机靠它测走位几步
-        c.bMarkMoves = pPos && (pPos->eRole == assembly::AsmRole::Object || pPos->eRole == assembly::AsmRole::Calib) && pPos->eMount == assembly::AsmMount::Fixed;
+        // 20261026 ZJH P2-g1 目标+对象拍的也是随平台走的对象 Mark
+        c.bMarkMoves = pPos && (assembly::asmObjectSide(pPos->eRole) || pPos->eRole == assembly::AsmRole::Calib) && pPos->eMount == assembly::AsmMount::Fixed;
         // 20261012 ZJH 评审 A-M7：第 6 步读标定存下的逐点残差；旧版装配标定没存（同 fnCalibResidual 的判据）
         if (c.bHasCalib) {
             assembly::AsmCalibExtra ex;

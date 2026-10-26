@@ -136,7 +136,7 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
         bool bHasTarPos = false;   // 20261012 ZJH 这台相机管目标位置
         for (const AsmPosition& p : def.vecPositions) {
             if (p.strCamera != strCam) continue;
-            if (p.eRole == AsmRole::Object) bHasObjPos = true;
+            if (asmObjectSide(p.eRole)) bHasObjPos = true;   // 20261026 ZJH P2-g1 目标+对象拍的是对象
             else if (p.eRole == AsmRole::Target) bHasTarPos = true;   // 20261012 ZJH Q9b-T2 标定点不算目标位置
         }
         // 20261012 ZJH 两份都没有：整台相机说一条
@@ -152,7 +152,8 @@ void buildFovs(const AsmMachineInput& in, AsmMachineScene* pScene) {
             QStringList lst;
             for (const AsmPosition& p : def.vecPositions) {
                 if (p.strCamera != strCam) continue;
-                const AsmRole eUse = p.eRole == AsmRole::Part ? asmCalibRoleOf(def, p) : p.eRole;   // 20261013 ZJH 料按读的那份
+                // 20261013 ZJH 料按读的那份；20261026 ZJH P2-g1 目标+对象同理（对象那份）
+                const AsmRole eUse = (p.eRole == AsmRole::Part || p.eRole == AsmRole::TargetRef) ? asmCalibRoleOf(def, p) : p.eRole;
                 if ((eUse == AsmRole::Object && bObjects) || (eUse == AsmRole::Target && bTargets)) lst << p.strName;
             }
             return lst;

@@ -63,6 +63,7 @@ int calibSourceIndex(const AssemblyDef& def, const QString& strCam) {
             if (nCalib < 0) nCalib = i;
             break;
         case AsmRole::Object: keepMin(&nObj, i); break;
+        case AsmRole::TargetRef: keepMin(&nObj, i); break;   // 20261026 ZJH P2-g1 目标+对象（只许固定）：拍的就是对象 Mark
         case AsmRole::Target: keepMin(&nTar, i); break;
         case AsmRole::Part: keepMin(&nPart, i); break;
         }
@@ -316,10 +317,11 @@ QVector<AsmPosition> asmCalibUntrainedSources(const AssemblyDef& def, const std:
 
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     // 20261012 ZJH 目标 / 对象：原样；20261013 ZJH Q9c-T2 料与标定点同一规则（料在世界里固定，换算式与目标同一个，裁定 Q9c-R19）
+    if (pos.eRole == AsmRole::TargetRef) return AsmRole::Object;   // 20261026 ZJH P2-g1 目标+对象：对象那份
     if (pos.eRole != AsmRole::Calib && pos.eRole != AsmRole::Part) return pos.eRole;
     // 20261012 ZJH 标定点 / 料：这台相机有对象位置用对象那份，否则（只拍目标 / 料）目标那份
     for (const AsmPosition& p : def.vecPositions) {
-        if (p.strCamera == pos.strCamera && p.eRole == AsmRole::Object) return AsmRole::Object;
+        if (p.strCamera == pos.strCamera && asmObjectSide(p.eRole)) return AsmRole::Object;   // 20261026 ZJH P2-g1 含目标+对象
     }
     return AsmRole::Target;   // 20261012 ZJH 只拍目标的相机
 }
@@ -333,7 +335,7 @@ QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCam
     bool bPart = false;  // 20261013 ZJH Q9c-T2 这台相机管料位置
     for (const AsmPosition& p : def.vecPositions) {
         if (p.strCamera != strCamera) continue;   // 20261012 ZJH 别的相机
-        if (p.eRole == AsmRole::Object) bObj = true;
+        if (asmObjectSide(p.eRole)) bObj = true;   // 20261026 ZJH P2-g1 目标+对象标的也是对象 Mark
         else if (p.eRole == AsmRole::Target) bTar = true;
         else if (p.eRole == AsmRole::Part) bPart = true;
     }

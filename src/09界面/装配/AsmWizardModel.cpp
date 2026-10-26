@@ -293,6 +293,82 @@ bool AsmWizardModel::setTemplate(const QString& strId, QString* pWhy) {
     return true;
 }
 
+bool AsmWizardModel::isFeed() const {
+    if (m_def.strTemplate != assembly::kAsmTemplateGuide) return false;   // 20261026 ZJH 只在引导对位上
+    bool bRef = false;                                                     // 20261026 ZJH 有目标+对象
+    for (const assembly::AsmPosition& p : m_def.vecPositions) {
+        if (p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object) return false;   // 20261026 ZJH 有目标 / 对象行：不是
+        if (p.eRole == assembly::AsmRole::TargetRef) bRef = true;
+    }
+    return bRef;
+}
+
+void AsmWizardModel::setFeed(bool bOn) {
+    QVector<assembly::AsmPosition>& vec = m_def.vecPositions;   // 20261026 ZJH 草稿的位置表
+    if (bOn) {
+        if (isFeed()) return;   // 20261026 ZJH 已经是
+        QString strCam = m_lstCameras.value(0);                  // 20261026 ZJH 相机：原来第一行目标 / 对象的，没有取方案第一台
+        bool bCamSet = false;                                     // 20261026 ZJH 取到了第一行的相机
+        QVector<assembly::AsmPosition> keep;                     // 20261026 ZJH 留下的（标定点、料）
+        // 20261027 ZJH 评审重要 2c：从只拾取按进来——目标 / 对象早收在记忆里：留着、相机取记忆里第一行的；否则记忆换成此刻的目标 / 对象行
+        if (!m_def.hasCore() && !m_vecCoreMemo.isEmpty()) {
+            strCam = m_vecCoreMemo.first().strCamera;
+            bCamSet = true;
+        } else {
+            m_vecCoreMemo.clear();
+        }
+        for (const assembly::AsmPosition& p : vec) {
+            if (p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object) {
+                if (!bCamSet) {
+                    strCam = p.strCamera;                         // 20261026 ZJH 第一行的相机
+                    bCamSet = true;
+                }
+                m_vecCoreMemo.push_back(p);                       // 20261026 ZJH 收进记忆（关预设时还回来）
+            } else {
+                keep.push_back(p);
+            }
+        }
+        for (assembly::AsmPosition& p : keep) {
+            if (p.strCamera == strCam) p.eMount = assembly::AsmMount::Fixed;   // 20261026 ZJH 目标+对象只许固定：这台相机的别的行（标定点）跟着
+        }
+        assembly::AsmPosition r;                                  // 20261026 ZJH 一行目标+对象
+        r.strName = QStringLiteral("上料1");                      // i18n: skip（位置名是数据）
+        r.strCamera = strCam;
+        r.eRole = assembly::AsmRole::TargetRef;
+        r.nPoint = 1;
+        r.eMount = assembly::AsmMount::Fixed;                     // 20261026 ZJH 只许固定安装
+        // 20261027 ZJH 评审重要 2b：别的相机上的标定点（那台相机的目标 / 对象行收起了、只剩它）随核心行收进记忆，关预设时一起还回来
+        QVector<assembly::AsmPosition> keepCalib;
+        for (const assembly::AsmPosition& p : keep) {
+            const bool bOrphan = p.eRole == assembly::AsmRole::Calib && p.strCamera != strCam
+                                 && std::none_of(keep.cbegin(), keep.cend(), [&p](const assembly::AsmPosition& q) { return q.strCamera == p.strCamera && q.eRole != assembly::AsmRole::Calib; });
+            if (bOrphan) m_vecCoreMemo.push_back(p);
+            else keepCalib.push_back(p);
+        }
+        vec = QVector<assembly::AsmPosition>{r} + keepCalib;
+        m_def.strTemplate = assembly::kAsmTemplateGuide;          // 20261026 ZJH 复用引导对位核心
+        m_def.sections.bLoop = false;                             // 20261026 ZJH 上料一次拍、开环
+        m_def.sections.bRecheck = false;
+        m_def.sections.bPick = false;
+        // 20261027 ZJH 评审重要 2a：关了拾取——料行（与料盘相机的标定点）收进记忆。adaptRows 见到核心行（目标+对象也算）会清核心记忆：先存后还
+        const QVector<assembly::AsmPosition> vecCoreKeep = m_vecCoreMemo;
+        adaptRows();
+        m_vecCoreMemo = vecCoreKeep;
+        fitIoAction();                                            // 20261026 ZJH 数字 I/O 的动作跟着工段
+        return;
+    }
+    if (!isFeed()) return;   // 20261026 ZJH 本来就不是
+    QVector<assembly::AsmPosition> keep;   // 20261026 ZJH 去掉目标+对象行
+    for (const assembly::AsmPosition& p : vec) {
+        if (p.eRole != assembly::AsmRole::TargetRef) keep.push_back(p);
+    }
+    vec = keep;
+    m_def.sections.bLoop = true;      // 20261026 ZJH 引导对位缺省两段都开
+    m_def.sections.bRecheck = true;
+    adaptRows();                      // 20261026 ZJH 核心行：先还记忆里的，没有按缺省一对
+    fitIoAction();
+}
+
 void AsmWizardModel::setPick(bool bOn) {
     if (!bOn && m_def.strTemplate == assembly::kAsmTemplatePick) return;   // 20261013 ZJH 只拾取时拾取段关不掉
     m_def.sections.bPick = bOn;
@@ -301,7 +377,8 @@ void AsmWizardModel::setPick(bool bOn) {
 }
 
 void AsmWizardModel::adaptRows() {
-    auto isCore = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object; };
+    // 20261026 ZJH P2-g3 目标+对象也是核心行（只拾取时一起收起）
+    auto isCore = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Target || assembly::asmObjectSide(p.eRole); };
     auto isPart = [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Part; };
     QVector<assembly::AsmPosition>& vec = m_def.vecPositions;   // 20261013 ZJH 草稿的位置表
     if (!m_def.hasCore()) {
@@ -1046,8 +1123,10 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     };
     // 20261011 ZJH 这台相机有没有这个用途的位置
     auto hasRole = [&def](const QString& strCam, assembly::AsmRole eRole) {
-        return std::any_of(def.vecPositions.cbegin(), def.vecPositions.cend(),
-                           [&](const assembly::AsmPosition& p) { return p.strCamera == strCam && p.eRole == eRole; });
+        // 20261026 ZJH P2-g3 目标+对象按对象标（对象那份标定）
+        return std::any_of(def.vecPositions.cbegin(), def.vecPositions.cend(), [&](const assembly::AsmPosition& p) {
+            return p.strCamera == strCam && (p.eRole == eRole || (eRole == assembly::AsmRole::Object && p.eRole == assembly::AsmRole::TargetRef));
+        });
     };
     QStringList lstCams;   // 20261011 ZJH 相机（位置表顺序、去重）
     for (const assembly::AsmPosition& p : def.vecPositions) {
@@ -1229,7 +1308,7 @@ QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, 
     if (nRow < 0 || nRow >= m_def.vecPositions.size()) return QString();   // 20261013 ZJH 越界
     const QString strNow = m_def.vecPositions.at(nRow).strName;           // 20261013 ZJH 现在的名字
     // 20261013 ZJH 缺省名字的样子（数据，不译）：目标N / 对象N / 标定点k / 位置k；20261013 ZJH Q9c-T6 加料k
-    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|料|位置)\\d+$"));   // i18n: skip（位置名是数据）
+    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|料|上料|位置)\\d+$"));   // i18n: skip（位置名是数据；20261026 ZJH P2-g3 加上料）
     if (!s_reDefault.match(strNow).hasMatch()) return QString();          // 20261013 ZJH 用户起过的名字：不动
     auto taken = [this, nRow](const QString& str) {
         for (int i = 0; i < m_def.vecPositions.size(); ++i) {
@@ -1243,6 +1322,10 @@ QString AsmWizardModel::defaultNameAfterRole(int nRow, assembly::AsmRole eRole, 
             strNew = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据）
             if (!taken(strNew)) break;
         }
+    } else if (eRole == assembly::AsmRole::TargetRef) {
+        // 20261026 ZJH P2-g3 目标+对象：「上料k」（k = 点号）；占了用「位置k」
+        strNew = QStringLiteral("上料%1").arg(nPoint);   // i18n: skip（位置名是数据）
+        for (int k = 1; taken(strNew); ++k) strNew = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
     } else if (eRole == assembly::AsmRole::Part) {
         // 20261013 ZJH Q9c-T6 料：「料k」（k = Mark 序号）；占了用「位置k」
         strNew = QStringLiteral("料%1").arg(nPoint);   // i18n: skip（位置名是数据）
@@ -1274,6 +1357,20 @@ assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
             if (std::none_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&c](const assembly::AsmPosition& q) { return q.strName == c.strName; })) break;
         }
         return c;
+    }
+    // 20261026 ZJH P2-g4 表里有目标+对象（上料定位）：加的也是目标+对象（下一个空着的点号、跟第一行目标+对象的相机）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (q.eRole != assembly::AsmRole::TargetRef) continue;
+        assembly::AsmPosition r;                                        // 20261026 ZJH 新的一行
+        r.eRole = assembly::AsmRole::TargetRef;
+        r.nPoint = assembly::asmPairPoint(m_def, -1, assembly::AsmRole::TargetRef);
+        r.strCamera = q.strCamera;
+        r.eMount = q.eMount;
+        r.strName = QStringLiteral("上料%1").arg(r.nPoint);             // i18n: skip（位置名是数据）
+        for (int k = 1; std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(), [&r](const assembly::AsmPosition& x) { return x.strName == r.strName; }); ++k) {
+            r.strName = QStringLiteral("位置%1").arg(k);                // i18n: skip（位置名是数据）
+        }
+        return r;   // 20261026 ZJH 交回
     }
     int nPaired = 0;   // 20261012 ZJH 目标 / 对象行数（20261013 ZJH Q9c-T6 料也不算：它的点号是 Mark 序号）
     for (const assembly::AsmPosition& q : m_def.vecPositions) {

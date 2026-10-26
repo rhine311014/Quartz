@@ -271,7 +271,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {
                 const bool bShot = eShot == assembly::AsmShot::Calib   // 20261014 ZJH 这个位置在这一阶段拍不拍
                                    || (eShot == assembly::AsmShot::Target && p.eRole == assembly::AsmRole::Target)   // 20261014 ZJH 拍目标：目标位置
-                                   || ((eShot == assembly::AsmShot::Object || eShot == assembly::AsmShot::Recheck) && p.eRole == assembly::AsmRole::Object)   // 20261014 ZJH 拍对象 / 复检：对象位置
+                                   // 20261014 ZJH 拍对象 / 复检：对象位置（20261026 ZJH P2-g1 含目标+对象）
+                                   || ((eShot == assembly::AsmShot::Object || eShot == assembly::AsmShot::Recheck) && assembly::asmObjectSide(p.eRole))
                                    || (eShot == assembly::AsmShot::Pick && p.eRole == assembly::AsmRole::Part);   // 20261014 ZJH 拾取：料位置
                 const QStringList lstImgs = mapLaneImages.value(p.strCamera);   // 20261014 ZJH 这台相机的图（没有通道 = 基本拍一张，不用对名字）
                 if (!bShot || lstImgs.isEmpty() || lstImgs.contains(p.strName)) continue;   // 20261014 ZJH 不拍 / 基本拍 / 名字对得上：不告警

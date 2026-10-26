@@ -285,6 +285,7 @@ int addMissingCalibPoints(AssemblyDef* pDef) {
 
 AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels) {
     AssemblyDef d;   // 20261011 ZJH 其余字段取 AssemblyDef 的缺省（引导贴装、XYD、品种1、两段都生成、PLC 命令字关 = 手动触发）
+    d.bObjectOnce = true;   // 20261026 ZJH P2-g2（裁定 P2g-6 / Q4）：新工位对象每次对位后作废（BV 缺省）；老方案不写这个键 = 照旧复用
     // 20261011 ZJH 有相机：第一台相机两行（目标1、对象1，点 1）；位置工位名留空，建工位时按工位名起
     if (!lstCameras.isEmpty()) {
         AsmPosition t;                                   // 20261011 ZJH 目标位置
@@ -420,8 +421,9 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
     for (qsizetype i = 0; i < a.vecPositions.size(); ++i) {
         const AsmPosition& p = a.vecPositions.at(i);   // 20261011 ZJH 一边
         const AsmPosition& q = b.vecPositions.at(i);   // 20261011 ZJH 另一边
+        // 20261026 ZJH P2-g3 加看哪个 Mark、目标从哪来（漏比 = 只改它们的提交当成没改）
         if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount
-            || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode) {
+            || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery) {
             return false;
         }
         // 20261012 ZJH Q9b-T3 标定基准位也是向导管的（第 3 步编辑区）：设没设、设了的数（逐位比）
@@ -464,6 +466,19 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
         }
         return kAsmMaxPartMarks;
     }
+    // 20261026 ZJH P2-g1：目标+对象自己成一个点——给第一个没被占的点号（目标 / 对象 / 目标+对象都算占）
+    if (eRole == AsmRole::TargetRef) {
+        bool arrUsed[kAsmMaxPoints + 1] = {};   // 20261026 ZJH 点号 1–8 占了没有
+        for (int i = 0; i < def.vecPositions.size(); ++i) {
+            const AsmPosition& p = def.vecPositions.at(i);
+            if (i == nSkipRow || p.eRole == AsmRole::Calib || p.eRole == AsmRole::Part) continue;   // 20261026 ZJH 正在换的这一行 / 不配对的用途
+            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPoints) arrUsed[p.nPoint] = true;
+        }
+        for (int n = 1; n <= kAsmMaxPoints; ++n) {
+            if (!arrUsed[n]) return n;   // 20261026 ZJH 第一个空着的
+        }
+        return kAsmMaxPoints;   // 20261026 ZJH 都占了：校验会点名
+    }
     if (eRole != AsmRole::Target && eRole != AsmRole::Object) return 0;   // 20261013 ZJH 标定点不配对
     const AsmRole eOther = eRole == AsmRole::Target ? AsmRole::Object : AsmRole::Target;   // 20261013 ZJH 伴的用途
     int arrThis[kAsmMaxPoints + 1] = {};    // 20261013 ZJH 每个点上这个用途有几行
@@ -472,6 +487,8 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
     for (int i = 0; i < def.vecPositions.size(); ++i) {
         if (i == nSkipRow) continue;   // 20261013 ZJH 正在换的这一行不算
         const AsmPosition& p = def.vecPositions.at(i);
+        // 20261026 ZJH P2-g1：目标+对象占着自己的点（新的一点不能落在它上面）
+        if (p.eRole == AsmRole::TargetRef && p.nPoint >= 1 && p.nPoint <= kAsmMaxPoints) nMax = std::max(nMax, p.nPoint);
         if (p.eRole != AsmRole::Target && p.eRole != AsmRole::Object) continue;   // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号（不算点号）、标定点不配对
         if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) continue;   // 20261013 ZJH 越界
         if (p.eRole == eRole) ++arrThis[p.nPoint];
@@ -492,6 +509,8 @@ QVector<AsmChoice> asmTemplateChoices() {
         choice(QStringLiteral("place"), QCoreApplication::translate("AsmCreate", "贴装"), true, QString()),
         choice(QStringLiteral("pick"), QCoreApplication::translate("AsmCreate", "拾取"), true, QString()),
         choice(QStringLiteral("recheck"), QCoreApplication::translate("AsmCreate", "复检"), true, QString()),
+        // 20261026 ZJH P2-g4（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-9）：上料定位是预设（引导对位 + 1 行目标+对象 + 关闭环 / 复检），不是第四种工艺模板
+        choice(QStringLiteral("feed"), QCoreApplication::translate("AsmCreate", "上料定位"), true, QString()),
     };
 }
 

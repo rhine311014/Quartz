@@ -25,9 +25,18 @@ bool captureRole(AsmRuntime& rt, AsmRole eRole, AsmShot eShot, int nTimeoutMs, c
     // 20261010 ZJH 这个用途的位置，按点号升序（与计算的点序一致）
     QVector<AsmPosition> vecPos;
     for (const AsmPosition& p : def.vecPositions) {
-        if (p.eRole == eRole) vecPos.push_back(p);
+        // 20261026 ZJH P2-g1（裁定 P2g-4）：目标+对象在拍对象那一拍一起拍（它拍的就是对象，进对象表）
+        if (p.eRole == eRole || (eRole == AsmRole::Object && p.eRole == AsmRole::TargetRef)) vecPos.push_back(p);
     }
     std::stable_sort(vecPos.begin(), vecPos.end(), [](const AsmPosition& a, const AsmPosition& b) { return a.nPoint < b.nPoint; });
+    // 20261026 ZJH P2-g1：表里只有目标+对象、没有目标位置时拍目标什么都不做（目标是基准，不用拍）——全流程、试跑照常往下走
+    if (vecPos.isEmpty() && eRole == AsmRole::Target
+        && std::any_of(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const AsmPosition& p) { return p.eRole == AsmRole::TargetRef; })) {
+        AsmCaptureResult r;   // 20261026 ZJH 空：一个都不用拍
+        r.bAllOk = true;
+        if (pOut) *pOut = r;
+        return true;
+    }
     if (vecPos.isEmpty()) {
         AsmCaptureResult r;   // 20261010 ZJH 没有位置：配置错
         r.eErr = AsmErr::Config;
@@ -361,6 +370,38 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
     in.limit = def.limits;
     // 20261010 ZJH 按点号升序拼两侧（一点一对，缺的位置 / 没拍过的点交给计算核心点名）
     for (int nPoint : def.points()) {
+        // 20261026 ZJH P2-g1（裁定 P2g-4）：目标+对象自己成的点——对象那侧是它拍的 Mark（对象那份标定），目标那侧是基准
+        //（同一台相机、同一份标定、取对象那一拍的轴位：固定相机下基准就是世界里的一个定点，偏差 = 对象 − 基准）
+        if (const AsmPosition* pRef = def.position(AsmRole::TargetRef, nPoint)) {
+            AsmRefPose ref;   // 20261026 ZJH 这个品种下的基准（20261027 ZJH 评审重要 1：按位置工位名、核相机）
+            if (!asmRefOf(*pRef, v, &ref)) {
+                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(pRef->strName);
+                return AsmErr::NoReference;
+            }
+            AsmPointIn obj;   // 20261026 ZJH 对象那侧
+            obj.nPoint = nPoint;
+            obj.strPosition = pRef->strName;
+            const auto it = v.mapObjects.constFind(nPoint);
+            if (it != v.mapObjects.cend() && it.value().bSpent) {   // 20261026 ZJH P2-g2 上一件对位用过了
+                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」的 Mark 上一件对位已经用过（每件要重拍）：先拍对象").arg(pRef->strName);
+                return AsmErr::MissingMarks;
+            }
+            if (it != v.mapObjects.cend()) {
+                obj.bValid = it.value().bValid;
+                obj.img.vPos = align::Vec2{it.value().dX, it.value().dY};
+                obj.img.dAngle = it.value().dAngle;
+                obj.axis = it.value().axis;
+            }
+            if (!rt.calib().calibFor(pRef->strCamera, AsmRole::Object, &obj.calib, pRef->eMount)) obj.calib.bValid = false;
+            obj.eCam = asmCamTypeOf(pRef->eMount);
+            AsmPointIn tar = obj;   // 20261026 ZJH 目标那侧：同一台相机、同一份标定、同一拍的轴位
+            tar.bValid = true;      // 20261026 ZJH 基准总是有的（上面判过）
+            tar.img.vPos = align::Vec2{ref.dX, ref.dY};
+            tar.img.dAngle = ref.dDeg;
+            in.vecTargets.push_back(tar);
+            in.vecObjects.push_back(obj);
+            continue;
+        }
         for (AsmRole eRole : {AsmRole::Target, AsmRole::Object}) {
             const AsmPosition* pPos = def.position(eRole, nPoint);   // 20261010 ZJH 这一侧的位置
             if (!pPos) {
@@ -372,6 +413,14 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
             pt.strPosition = pPos->strName;
             const QMap<int, AsmMark>& map = (eRole == AsmRole::Target) ? v.mapTargets : v.mapObjects;   // 20261010 ZJH 这一侧的 Mark
             const auto it = map.constFind(nPoint);
+            if (it != map.cend() && it.value().bSpent) {   // 20261026 ZJH P2-g2 用过了：点名、说先拍哪个（不当成「没定位成功」）
+                if (pDetail) {
+                    *pDetail = eRole == AsmRole::Target
+                                   ? QCoreApplication::translate("AsmStepCore", "位置「%1」的 Mark 上一件已经用过（目标每次拍）：先拍目标").arg(pPos->strName)
+                                   : QCoreApplication::translate("AsmStepCore", "位置「%1」的 Mark 上一件对位已经用过（每件要重拍）：先拍对象").arg(pPos->strName);
+                }
+                return AsmErr::MissingMarks;
+            }
             if (it != map.cend()) {
                 pt.bValid = it.value().bValid;
                 pt.img.vPos = align::Vec2{it.value().dX, it.value().dY};
@@ -387,6 +436,56 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
     }
     if (pIn) *pIn = in;    // 20261011 ZJH 写出
     return AsmErr::None;   // 20261011 ZJH 成功
+}
+
+void asmSpendMarks(AsmRuntime& rt, bool bAligned, bool bRechecked) {
+    const AssemblyDef def = rt.def();   // 20261026 ZJH 定义（拷贝）
+    QVector<int> vecTargetPoints;       // 20261026 ZJH 这一回要作废的「每次拍」目标点
+    if (bRechecked || (bAligned && !def.hasRecheck())) {
+        for (const AsmPosition& p : def.vecPositions) {
+            if (p.eRole == AsmRole::Target && p.bTargetEvery) vecTargetPoints << p.nPoint;
+        }
+    }
+    const bool bObjects = (bAligned || bRechecked) && def.bObjectOnce;   // 20261026 ZJH 对象：对位之后、复检之后（这一件做完：复检重拍的那一份也作废）
+    if (!bObjects && vecTargetPoints.isEmpty()) return;  // 20261026 ZJH 没有要作废的：不碰引擎变量（老方案逐字节不变）
+    rt.vars().update([&](AsmVarsData& d) {
+        if (bObjects) {
+            for (AsmMark& m : d.mapObjects) m.bSpent = true;   // 20261026 ZJH 全部对象（含目标+对象）
+        }
+        for (int nPoint : vecTargetPoints) {
+            const auto it = d.mapTargets.find(nPoint);
+            if (it != d.mapTargets.end()) it->bSpent = true;
+        }
+    });
+}
+
+bool asmReferenceFromLastShot(const AssemblyDef& def, const AsmVarsData& v, const QString& strPosition, align::Pose* pOut, QString* pWhy) {
+    const AsmPosition* pPos = def.positionNamed(strPosition);   // 20261026 ZJH 这个位置
+    if (!pPos || pPos->eRole != AsmRole::TargetRef) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmStepCore", "「%1」不是目标+对象位置").arg(strPosition);
+        return false;
+    }
+    const auto it = v.mapObjects.constFind(pPos->nPoint);   // 20261026 ZJH 它最近一拍（进对象表）
+    if (it == v.mapObjects.cend() || !it.value().bValid) {
+        if (pWhy) *pWhy = QCoreApplication::translate("AsmStepCore", "位置「%1」还没拍到定位成功的 Mark：先把件放好、拍一次对象").arg(strPosition);
+        return false;
+    }
+    if (pOut) *pOut = align::Pose{it.value().dX, it.value().dY, it.value().dAngle};   // 20261026 ZJH 像素、度
+    return true;
+}
+
+bool asmRefOf(const AsmPosition& pos, const AsmVarsData& v, AsmRefPose* pOut) {
+    const auto it = v.mapRefs.constFind(pos.strStation);   // 20261027 ZJH 按位置工位名（改名不变）
+    if (it == v.mapRefs.cend() || it.value().strCamera != pos.strCamera) return false;   // 20261027 ZJH 没设 / 换了相机
+    if (pOut) *pOut = it.value();
+    return true;
+}
+
+QString asmMissingReference(const AssemblyDef& def, const AsmVarsData& v) {
+    for (const AsmPosition& p : def.vecPositions) {
+        if (p.eRole == AsmRole::TargetRef && !asmRefOf(p, v, nullptr)) return p.strName;   // 20261026 ZJH 位置表顺序第一个
+    }
+    return QString();   // 20261026 ZJH 都设了
 }
 
 }   // namespace quartz::assembly

@@ -68,6 +68,11 @@ class AsmWizardModel {
 public:
     // 20261026 ZJH P2-f2c（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md §1 f2c）：五步——先标定再做产品 Mark
     static constexpr int kSteps = 5;
+    // 20261026 ZJH P2-g4 上料定位预设：开 = 引导对位 + 1 行目标+对象（相机跟原来第一行）+ 关闭环 / 复检 / 拾取（原来的目标 / 对象行收进记忆）；
+    // 关 = 目标+对象行换回记忆里的目标 / 对象（没有按缺省一对）、闭环 / 复检开回来
+    void setFeed(bool bOn);
+    // 20261026 ZJH P2-g4 草稿此刻是不是上料定位（引导对位、有目标+对象、没有目标 / 对象行）
+    bool isFeed() const;
 
     // 20261011 ZJH 开一张空白新建：方案里的工位名（起缺省名、查撞名）、相机名、通道名；回第 1 步
     void reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);

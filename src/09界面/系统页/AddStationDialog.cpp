@@ -42,10 +42,18 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     pForm->addRow(m_pCameraLabel, m_pCamera);
     m_pPosLabel = new QLabel(tr("拍照位置"), this);         // 20261024 ZJH 对位：拍照位置数
     m_pPositions = new QSpinBox(this);
-    m_pPositions->setRange(2, 16);                         // 20261024 ZJH 2–16（奇数能键入，「加工位」时红字拒）
+    m_pPositions->setRange(1, 16);   // 20261027 ZJH P2-g4：1 = 上料定位（一行目标+对象）                         // 20261024 ZJH 2–16（奇数能键入，「加工位」时红字拒）
     m_pPositions->setSingleStep(2);                        // 20261024 ZJH 一个点 = 目标 + 对象
     m_pPositions->setValue(4);                             // 20261024 ZJH 缺省两个点
     m_pPositions->setSuffix(tr(" 个拍照位置"));
+    m_pPositions->setToolTip(tr("1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置"));
+    // 20261027 ZJH P2-g4：步进 2 从 1 往上会到 3（奇数）——落到奇数（1 以外）时往离开的方向补齐成偶数
+    connect(m_pPositions, qOverload<int>(&QSpinBox::valueChanged), this, [this](int n) {
+        const int nPrev = m_pPositions->property("prev").toInt();   // 20261027 ZJH 上一次的值
+        m_pPositions->setProperty("prev", n);
+        if (n > 1 && n % 2 != 0) m_pPositions->setValue(n > nPrev ? n - 1 : n + 1);
+    });
+    m_pPositions->setProperty("prev", m_pPositions->value());
     pForm->addRow(m_pPosLabel, m_pPositions);
     m_pAlignCams = new QLabel(this);                       // 20261024 ZJH 对位：按点分到的相机
     m_pAlignCams->setTextFormat(Qt::PlainText);
@@ -95,7 +103,8 @@ void AddStationDialog::onKindChanged() {
 }
 
 QStringList AddStationDialog::alignCameras() const {
-    return autoAlignCameras(m_pPositions->value() / 2, m_lstKnownCameras, m_lstTakenCameras, tr("相机"));   // 20261024 ZJH 一个点一台（先挑空着的）
+    // 20261024 ZJH 一个点一台（先挑空着的）；20261027 ZJH P2-g4：1 个位置（上料定位）也要一台
+    return autoAlignCameras(std::max(1, m_pPositions->value() / 2), m_lstKnownCameras, m_lstTakenCameras, tr("相机"));
 }
 
 void AddStationDialog::syncAlign() {

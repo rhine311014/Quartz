@@ -2,6 +2,18 @@
 
 ## [2026-10-27]
 
+### 02:49 - P2-g 目标+对象与上料定位
+- **修改文件**: `src/01视觉内核/装配/`（AsmTypes / AssemblyDef / AsmCalibStore / AsmCalibCore / AsmStepCore / AsmVars / AsmTriggerHub / AsmTrunk / AsmCreate / AsmRuntime / AsmMachine / AsmToolsSteps / AsmToolsCompute）, `src/01视觉内核/FileFormat.h`, `src/09界面/装配/`（AsmWizardModel / AsmWizardPage / AsmWizardHooks / AsmPositionTable / AsmStageBoard / AsmVarsUndo / AssemblyHooks）, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/GridTiles.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/09界面/系统页/`（NewSolution / NewSolutionDialog / AddStationDialog）, `src/10应用/`（main / AssemblyAssembler / PrecisionWiring）, `src/tests/TestAsmTargetRef.cpp`（新增）及 TestAsmTrigger / TestAsmCreate / TestAsmWizardModel / TestNewSolution / TestGridTiles / TestAsmVarsUndo / TestAsmUi / TestUiDesignerUi / CMakeLists, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 新用途「目标+对象」（固定上料相机一次拍、目标 = 设好的基准图像位置，偏差 = 对象 − 基准，没设基准拒 19）；新工位对象每次对位后作废、目标可「每次拍」；位置表「看哪个 Mark」「目标从哪来」；向导第 ④ 步设基准（当前这件 / 图像中心 / 填数，进撤销、记审计）；试跑门点名没设基准；「上料定位」预设（向导芯片、新建方案 1 个位置）。评审（Sonnet）重要 3（基准按位置名存、上料定位开关造出不合法草稿、对话框选不了 1 个位置）与次要 8 组按条修，取舍写进实做记录；变异 首轮 50 处 47 红（2 处存活补测、1 处写坏的换掉）+ 修正后 16 处（1 处存活补测后复跑红）——全红；全量 4601 例 ×2 全绿
+- **关联功能**: P2 里程碑 2 · P2-g 目标+对象（D-h / D-i）
+
+### 01:34 - 修两处计时偶发红用例
+- **修改文件**: `src/tests/TestRecordStore.cpp`, `src/tests/TestAlignEngineP2.cpp`
+- **修改类型**: 修改（只改用例，产品代码不动）
+- **修改内容**: ① 记录库「写库 ①②」单跑约 1/3 红不是提交时序：空闲钩子确定是先提交再修剪，开库即挂一轮修剪、按**真实今天**算，用例行写死 09-27、缺省留 30 天——10-27 零点起截止日变 09-28，三行一提交就被删（只有读连接恰好落在两次提交之间才绿）；⑤b（09-28）、P5d（09-29）会在 10-28 / 10-29 跟着必红。`cfgFor()` 把修剪用的「今天」钉在 09-29（兄弟文件 TestRecordExport / TestRecentImages 早就关了修剪），①② 末尾加 `nPruned == 0` 点名；实证：同一程序钉 10-26 45 次 0 红、钉 10-27 复现第 138 行、钉 12-01 时 ⑤b / P5d 10/10 红。② 同文件「写库 ④」加压下约一半红（原程序超额加压 27/60）：每条之间 `msleep(30)` 赌一次空闲删一片，负载下两条并成一批、片数凑不齐卡在 2 / 4——改成每条等「写完 + 本次空闲删到第几片」。③ 对位 S-CMD-15：`tick()` 先看验证旗再读 B+0，用例线程置旗时引擎这一拍可能已看过旗、正要读——紧接着戳的 FGSP 被收下，后面断言连环红；临时用例把「置旗 + 戳 FGSP」塞进那一刻 3/3 红、9 条断言，与全量那次一致。改成在引擎自己的轮询读（读前钩子，PLC 锁内）里置旗，之后戳 FGSP 必排在那次读之后；150 ms 只留作「不该发生」的负向窗口（只会漏报不会误红）。验证：记录库单跑 0/30、单核饿死 0/8、超额加压 0/120（修前 3/8、56/60）；对位单跑 0/5、整文件 90 例 0/3、饿死 0/10、加压 0/240。全量 4598 例（另一会话 P2-g 变异收尾重编的干净程序，拷到草稿目录跑）：两个文件 0 红；68 红全是拷贝目录往上找不到 tests_data 的夹具用例，补上夹具后那 6 组 122 例全绿
+- **关联功能**: 测试稳定性（P2-f2 全量里挂的两条待办）
+
 ### 00:46 - P2-f2 先标定再做产品 Mark
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/系统页/NewSolution.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/AsmMachineWiring.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmTrunk.cpp`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md`（新增）
 - **修改类型**: 新增/修改

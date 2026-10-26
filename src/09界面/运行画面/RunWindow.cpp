@@ -1787,6 +1787,12 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
                                   [&] { return fn(strSt, strProduct, nSlot, pErr); });   // 20261025 ZJH 拾取段
         };
     }
+    if (hooks.fnSetReference) {
+        hooks.fnSetReference = [this, fn = hooks.fnSetReference](const QString& strSt, const QString& strProduct, const QString& strPos, const align::Pose& pose, QString* pErr) {
+            return runAsmVarsStep(varsUndoSession(), tr("设「%1」的基准「%2」").arg(strSt, strPos), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Refs,
+                                  [&] { return fn(strSt, strProduct, strPos, pose, pErr); });   // 20261026 ZJH P2-g3 基准段
+        };
+    }
     // 20261025 ZJH P2-b5c：阶段板发「标定」——发之前取一份，等这一次完成再登记
     if (hooks.fnFire) {
         hooks.fnFire = [this, fn = hooks.fnFire](const QString& strSt, assembly::AsmAction eAction, QString* pErr) {
@@ -4040,7 +4046,8 @@ void RunWindow::refreshAsmNodeExtras() {
         const int nRole = pNode->params.value(QStringLiteral("role")).toInt();   // 20261021 ZJH 0 目标 / 1 对象 / 3 料（同 AsmCaptureTool::run）
         const assembly::AsmRole eRole = nRole == 1 ? assembly::AsmRole::Object : (nRole == 3 ? assembly::AsmRole::Part : assembly::AsmRole::Target);
         for (const assembly::AsmPosition& pos : def.vecPositions) {
-            if (pos.eRole != eRole) continue;
+            // 20261027 ZJH P2-g 评审次要 4：拍对象那一拍也拍目标+对象
+            if (pos.eRole != eRole && !(eRole == assembly::AsmRole::Object && pos.eRole == assembly::AsmRole::TargetRef)) continue;
             m_vecAsmShotPositions.push_back(pos);
             lstChoices << pos.strName;
         }

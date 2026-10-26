@@ -104,6 +104,7 @@ QString entryRoleText(assembly::AsmRole eRole) {
     case assembly::AsmRole::Object: return QCoreApplication::translate("quartz::ui::TemplateEntries", "对象");
     case assembly::AsmRole::Calib: return QCoreApplication::translate("quartz::ui::TemplateEntries", "标定点");
     case assembly::AsmRole::Part: return QCoreApplication::translate("quartz::ui::TemplateEntries", "料");   // 20261013 ZJH Q9c-T2
+    case assembly::AsmRole::TargetRef: return QCoreApplication::translate("quartz::ui::TemplateEntries", "目标+对象");   // 20261026 ZJH P2-g1
     }
     return QString::number(static_cast<int>(eRole));   // 20261012 ZJH 越界整数
 }

@@ -32,6 +32,7 @@ QString partName(AsmVarsPart ePart) {
     case AsmVarsPart::Offsets: return QCoreApplication::translate("quartz::ui::AsmVarsUndo", "补偿量");
     case AsmVarsPart::Ewma: return QCoreApplication::translate("quartz::ui::AsmVarsUndo", "EWMA 偏置");
     case AsmVarsPart::Pick: return QCoreApplication::translate("quartz::ui::AsmVarsUndo", "拾取段（抓取位 / 示教槽）");
+    case AsmVarsPart::Refs: return QCoreApplication::translate("quartz::ui::AsmVarsUndo", "基准");   // 20261026 ZJH P2-g3
     case AsmVarsPart::CalibDerived: break;
     }
     return QCoreApplication::translate("quartz::ui::AsmVarsUndo", "目标 Mark 与 EWMA");   // 20261026 ZJH 标定连带的
@@ -99,6 +100,9 @@ void copyAsmVarsPart(AsmVarsPart ePart, const assembly::AsmVarsData& from, assem
     case AsmVarsPart::CalibDerived:   // 20261025 ZJH 标定连带改的：目标 Mark 与 EWMA
         pTo->mapTargets = from.mapTargets;   // 20261026 ZJH 目标 Mark（换标定作废）
         pTo->ewma = from.ewma;               // 20261026 ZJH EWMA（换标定归零）
+        break;
+    case AsmVarsPart::Refs:   // 20261026 ZJH P2-g3 基准整段
+        pTo->mapRefs = from.mapRefs;
         break;
     }
 }

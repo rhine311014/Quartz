@@ -35,8 +35,13 @@ QString tableText(const AssemblyDef& def) {
             lst << QStringLiteral("%1(%2,料,Mark%3%4)").arg(p.strName, p.strCamera).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
             continue;
         }
-        const QString strRole = p.eRole == AsmRole::Target ? QStringLiteral("目标") : QStringLiteral("对象");   // i18n: skip（审计照旧中文）
-        lst << QStringLiteral("%1(%2,%3,点%4%5)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase);   // i18n: skip（审计照旧中文）
+        // 20261026 ZJH P2-g1 加目标+对象
+        const QString strRole = p.eRole == AsmRole::Target      ? QStringLiteral("目标")        // i18n: skip（审计照旧中文）
+                                : p.eRole == AsmRole::TargetRef ? QStringLiteral("目标+对象")   // i18n: skip（审计照旧中文）
+                                                                : QStringLiteral("对象");       // i18n: skip（审计照旧中文）
+        // i18n: skip（审计照旧中文；20261026 ZJH P2-g2 每次拍、P2-g3 看哪个 Mark）
+        const QString strEvery = (p.bTargetEvery ? QStringLiteral(",每次拍") : QString()) + (p.strLookAt.isEmpty() ? QString() : QStringLiteral(",看%1").arg(p.strLookAt));
+        lst << QStringLiteral("%1(%2,%3,点%4%5%6)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase, strEvery);   // i18n: skip（审计照旧中文）
     }
     return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
 }

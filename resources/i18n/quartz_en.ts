@@ -2557,6 +2557,10 @@
             <translation>Pick only</translation>
         </message>
         <message>
+            <source>上料定位</source>
+            <translation>Feed locating</translation>
+        </message>
+        <message>
             <source> + 拾取</source>
             <translation> + Pick</translation>
         </message>
@@ -4347,6 +4351,18 @@
             <translation>The pose read is not finite: not recorded</translation>
         </message>
         <message>
+            <source>「%1」不是目标+对象位置：没有基准</source>
+            <translation>"%1" is not a target+object position: it has no reference</translation>
+        </message>
+        <message>
+            <source>基准不是有限数：不设</source>
+            <translation>The reference is not a finite number: not set</translation>
+        </message>
+        <message>
+            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有设：看一眼再设</source>
+            <translation>The product just changed (the screen shows "%1", it is now "%2"); not set: take a look and set it again</translation>
+        </message>
+        <message>
             <source>示教槽 %1 越界（0–%2）</source>
             <translation>Teach slot %1 is out of range (0–%2)</translation>
         </message>
@@ -4673,8 +4689,28 @@
             <translation>Part position "%1": pixel to platform conversion failed</translation>
         </message>
         <message>
+            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+        </message>
+        <message>
+            <source>位置「%1」的 Mark 上一件对位已经用过（每件要重拍）：先拍对象</source>
+            <translation>The Mark of position "%1" was already used for the previous alignment (shoot every piece): shoot the object first</translation>
+        </message>
+        <message>
             <source>点 %1 缺%2位置</source>
             <translation>Point %1 has no %2 position</translation>
+        </message>
+        <message>
+            <source>位置「%1」的 Mark 上一件已经用过（目标每次拍）：先拍目标</source>
+            <translation>The Mark of position "%1" was already used for the previous piece (target shot every time): shoot the target first</translation>
+        </message>
+        <message>
+            <source>「%1」不是目标+对象位置</source>
+            <translation>"%1" is not a target+object position</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没拍到定位成功的 Mark：先把件放好、拍一次对象</source>
+            <translation>Position "%1" has no successfully located Mark yet: place the piece and shoot the object once</translation>
         </message>
     </context>
     <context>
@@ -4979,6 +5015,10 @@
             <translation>Assembly station "%1" is still running the previous action</translation>
         </message>
         <message>
+            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+        </message>
+        <message>
             <source>装配工位没接这一下：%1</source>
             <translation>The assembly station did not accept the trigger: %1</translation>
         </message>
@@ -5280,6 +5320,10 @@
             <translation>Grip not recorded</translation>
         </message>
         <message>
+            <source>没设基准</source>
+            <translation>No reference</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -5322,6 +5366,10 @@
         <message>
             <source>料</source>
             <translation>part</translation>
+        </message>
+        <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
         </message>
     </context>
     <context>
@@ -5397,6 +5445,14 @@
         <message>
             <source>引擎变量「%1.key」应当是字符串</source>
             <translation>Engine variable "%1.key" should be a string</translation>
+        </message>
+        <message>
+            <source>引擎变量「refs.%1」缺 x / y / d</source>
+            <translation>Engine variable "refs.%1" lacks x / y / d</translation>
+        </message>
+        <message>
+            <source>引擎变量「refs.%1.camera」应当是文字</source>
+            <translation>Engine variable "refs.%1.camera" should be text</translation>
         </message>
         <message>
             <source>引擎变量「offsetGroups」应当是数组</source>
@@ -6104,10 +6160,6 @@
             <translation>Invalid motion stage parameters</translation>
         </message>
         <message>
-            <source>%1 的用途「%2」不认识（target / object / calib / part）</source>
-            <translation>%1: unknown role "%2" (target / object / calib / part)</translation>
-        </message>
-        <message>
             <source>%1 的挂法「%2」不认识（affect / record）</source>
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
         </message>
@@ -6268,6 +6320,14 @@
             <translation>On channel "%1", "%2" (addresses %3–%4) overlaps "%5" (addresses %6–%7): each would overwrite the other's words; move one of the bases</translation>
         </message>
         <message>
+            <source>%1 的用途「%2」不认识（target / object / calib / part / targetRef）</source>
+            <translation>The role "%2" of %1 is unknown (target / object / calib / part / targetRef)</translation>
+        </message>
+        <message>
+            <source>%1 的「目标从哪来」「%2」不认识（once / every）</source>
+            <translation>The target source "%2" of %1 is unknown (once / every)</translation>
+        </message>
+        <message>
             <source>motion.cyclic.format「%1」不认识（i32k / f32）</source>
             <translation>motion.cyclic.format "%1" is unknown (i32k / f32)</translation>
         </message>
@@ -6328,6 +6388,14 @@
             <translation>The capture positions of camera "%1" have different mounts ("%2" is %3, "%4" is %5): a camera can have only one mount</translation>
         </message>
         <message>
+            <source>拍照位置「%1」不是目标：「目标从哪来」只给目标行</source>
+            <translation>Shot position "%1" is not a target: the target source only applies to target rows</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）</source>
+            <translation>Shot position "%1" is a target+object: it must be fixed-mounted (the reference is an image position; with a camera moving with the axes the same pixel is not the same place)</translation>
+        </message>
+        <message>
             <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
             <translation>Camera "%1" has %2 calibration points (at most one per camera)</translation>
         </message>
@@ -6366,6 +6434,10 @@
         <message>
             <source>料只有一个位置「%1」时 Mark 序号要是 1（现在 %2）</source>
             <translation>With only one part position "%1" its Mark index must be 1 (now %2)</translation>
+        </message>
+        <message>
+            <source>点 %1 是目标+对象位置「%2」自己成的点：这个点不能再有别的目标 / 对象 / 目标+对象位置（换一个点号）</source>
+            <translation>Point %1 is formed by target+object position "%2" alone: it cannot have another target / object / target+object position (use another point number)</translation>
         </message>
         <message>
             <source>机械手</source>
@@ -10474,6 +10546,10 @@
     <context>
         <name>GridTiles</name>
         <message>
+            <source>看 %1</source>
+            <translation>looks at %1</translation>
+        </message>
+        <message>
             <source>%1 · %2 · %3（%4）</source>
             <translation>%1 · %2 · %3 (%4)</translation>
         </message>
@@ -11916,6 +11992,10 @@
             <translation>The solution name "%1" cannot be used as a file name: it must not contain slashes, colons, asterisks, question marks, quotes, angle brackets, vertical bars or control characters, and must not be a device name such as CON, NUL or COM1</translation>
         </message>
         <message>
+            <source>拍照位置数要是 1（上料定位）或 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
+            <translation>The number of shot positions must be 1 (feed locating) or an even number 2-16 (a point = a target and an object position; now %1)</translation>
+        </message>
+        <message>
             <source>第一个配方名不能为空</source>
             <translation>The first recipe name cannot be empty</translation>
         </message>
@@ -11926,10 +12006,6 @@
         <message>
             <source>工位至少要一台相机</source>
             <translation>A station needs at least one camera</translation>
-        </message>
-        <message>
-            <source>拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
-            <translation>The number of shot positions must be an even number from 2 to 16 (each point = a target and an object position; now %1)</translation>
         </message>
         <message>
             <source>工位表里有冲突：%1</source>
@@ -17321,6 +17397,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Record grip</translation>
         </message>
         <message>
+            <source>装配工位「%1」动作进行中：跑完再设基准</source>
+            <translation>Assembly station "%1" has an action running: set the reference after it finishes</translation>
+        </message>
+        <message>
             <source>新建了装配工位「%1」：主干、位置工位已进方案</source>
             <translation>Created assembly station "%1": its trunk and position stations are in the solution</translation>
         </message>
@@ -17612,6 +17692,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机</source>
             <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the solution become simulated cameras</translation>
+        </message>
+        <message>
+            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
+            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
         </message>
         <message>
             <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
@@ -20386,6 +20470,14 @@ Not available now: %1</translation>
             <translation>Position station</translation>
         </message>
         <message>
+            <source>看哪个 Mark</source>
+            <translation>Looks at Mark</translation>
+        </message>
+        <message>
+            <source>目标从哪来</source>
+            <translation>Target source</translation>
+        </message>
+        <message>
             <source>加一行</source>
             <translation>Add Row</translation>
         </message>
@@ -20430,8 +20522,36 @@ Not available now: %1</translation>
             <translation>Part: the part Mark snapped by the tray camera (the part is fixed in the world, it does not ride the platform), snapped only in the pick section, not paired; the point is the Mark index 1–2</translation>
         </message>
         <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
+        </message>
+        <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（向导第 4 步「设为基准」）；只许固定安装</source>
+            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (wizard step 4 "Set as reference"); fixed mount only</translation>
+        </message>
+        <message>
+            <source>这个位置看哪个 Mark（方案级，生产画面格子标题写它）；空 = 按相机</source>
+            <translation>Which Mark this position looks at (solution-wide, shown in the production tile title); empty = by camera</translation>
+        </message>
+        <message>
+            <source>拍一次留着</source>
+            <translation>Shoot once, keep</translation>
+        </message>
+        <message>
+            <source>每次拍</source>
+            <translation>Shoot every time</translation>
+        </message>
+        <message>
+            <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
+            <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
+        </message>
+        <message>
             <source>改动停手后生效…</source>
             <translation>Changes take effect once you stop editing…</translation>
+        </message>
+        <message>
+            <source>改动停手后生效…（%1）</source>
+            <translation>Changes take effect when you stop editing... (%1)</translation>
         </message>
         <message>
             <source>与方案里的表一样，没有要生效的改动</source>
@@ -20454,6 +20574,10 @@ Not available now: %1</translation>
             <translation>Not changed: %1</translation>
         </message>
         <message>
+            <source>已生效；注意：%1</source>
+            <translation>Applied; note: %1</translation>
+        </message>
+        <message>
             <source>已生效：主干与位置工位已按新表重生成</source>
             <translation>Applied: the trunk and position stations were regenerated from the new table</translation>
         </message>
@@ -20468,6 +20592,10 @@ Not available now: %1</translation>
         <message>
             <source>有改动未生效</source>
             <translation>Changes not yet applied</translation>
+        </message>
+        <message>
+            <source>相机「%1」与「%2」都在看「%3」（看同一个 Mark 的不同角也合法）</source>
+            <translation>Cameras "%1" and "%2" both look at "%3" (looking at different corners of the same Mark is fine)</translation>
         </message>
         <message>
             <source>再点一次删除「%1」</source>
@@ -20707,6 +20835,10 @@ Not available now: %1</translation>
         <message>
             <source>拾取段（抓取位 / 示教槽）</source>
             <translation>pick section (grip pose / teach slots)</translation>
+        </message>
+        <message>
+            <source>基准</source>
+            <translation>reference</translation>
         </message>
         <message>
             <source>目标 Mark 与 EWMA</source>
@@ -21170,6 +21302,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Pick in progress…</translation>
         </message>
         <message>
+            <source>位置「%1」还没设基准：在第 4 步设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on step 4</translation>
+        </message>
+        <message>
             <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
             <translation>Trial run (pick: snap the part → solve the grip pose, no motion sent)</translation>
         </message>
@@ -21188,6 +21324,66 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教</source>
             <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
+        </message>
+        <message>
+            <source>设为基准（当前这件）</source>
+            <translation>Set as reference (this piece)</translation>
+        </message>
+        <message>
+            <source>把这个位置最近一拍的对象位姿设为基准：先把件放在要对准的位置、拍一次对象</source>
+            <translation>Use the latest object pose of this position as the reference: put the piece where it should be aligned and shoot the object once</translation>
+        </message>
+        <message>
+            <source>用图像中心</source>
+            <translation>Use image centre</translation>
+        </message>
+        <message>
+            <source>基准 = 这台相机最近一帧的图像中心、角度 0</source>
+            <translation>Reference = the image centre of this camera's latest frame, angle 0</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> px</translation>
+        </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source>填入</source>
+            <translation>Set</translation>
+        </message>
+        <message>
+            <source>基准 = 左边三个数（像素列、像素行、角度）</source>
+            <translation>Reference = the three numbers on the left (pixel column, pixel row, angle)</translation>
+        </message>
+        <message>
+            <source>这个工位还没装配上：先按顶栏「启动」</source>
+            <translation>This station is not assembled yet: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>忙：等手上的事做完</source>
+            <translation>Busy: wait for the current job to finish</translation>
+        </message>
+        <message>
+            <source>「%1」的基准：(%2, %3, %4°)</source>
+            <translation>Reference of "%1": (%2, %3, %4°)</translation>
+        </message>
+        <message>
+            <source>「%1」还没设基准（试跑与生产前要设）</source>
+            <translation>"%1" has no reference yet (set it before the trial run and production)</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没有图：先拍一次对象（或启动产线）</source>
+            <translation>Position "%1" has no image yet: shoot the object once (or start the line)</translation>
+        </message>
+        <message>
+            <source>没设上：%1</source>
+            <translation>Not set: %1</translation>
+        </message>
+        <message>
+            <source>「%1」的基准设为 (%2, %3, %4°)</source>
+            <translation>Reference of "%1" set to (%2, %3, %4°)</translation>
         </message>
         <message>
             <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
@@ -21224,6 +21420,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>拾取：料盘相机找料、按示教给抓取位姿（动作 7 示教、8 拾取）；可叠在引导对位 / 贴装上</source>
             <translation>Pick: the tray camera finds the part and gives the grip pose from the teach (action 7 teach, 8 pick); can be added to Guided alignment / Place</translation>
+        </message>
+        <message>
+            <source>上料定位：固定上料相机一次拍，目标是设好的基准图像位置——一行「目标+对象」、开环、不复检（第 4 步设基准）；再按一次换回目标 / 对象</source>
+            <translation>Feed locating: a fixed feed camera shoots once and the target is a preset reference image position - one "target+object" row, open loop, no recheck (set the reference on step 4); press again to go back to target / object</translation>
         </message>
         <message>
             <source>记不了抓取位：%1</source>
@@ -21288,6 +21488,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>⑤ 试跑</source>
             <translation>5 Trial run</translation>
+        </message>
+        <message>
+            <source>看哪个 Mark</source>
+            <translation>Looks at Mark</translation>
+        </message>
+        <message>
+            <source>目标从哪来</source>
+            <translation>Target source</translation>
         </message>
         <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
@@ -21546,8 +21754,32 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Calibration point: shot only in the calibration walk, not paired (point 0). Fixed camera: a Mark the stage / robot brings into this camera's view; follow / eye-in-hand camera: a Mark fixed on the table that the stage / robot carries the camera to. This Mark must be at the same height as the Mark this camera shoots in production</translation>
         </message>
         <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
+        </message>
+        <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（第 4 步「设为基准」）；只许固定安装</source>
+            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (step 4 "Set as reference"); fixed mount only</translation>
+        </message>
+        <message>
             <source>相机「%1」的另 %2 个位置也改成了%3（一台相机只能一种安装方式）</source>
             <translation>The other %2 position(s) of camera "%1" were changed to %3 as well (a camera can have only one mount)</translation>
+        </message>
+        <message>
+            <source>这个位置看哪个 Mark（方案级，生产画面格子标题写它）；空 = 按相机</source>
+            <translation>Which Mark this position looks at (solution-wide, shown in the production tile title); empty = by camera</translation>
+        </message>
+        <message>
+            <source>拍一次留着</source>
+            <translation>Shoot once, keep</translation>
+        </message>
+        <message>
+            <source>每次拍</source>
+            <translation>Shoot every time</translation>
+        </message>
+        <message>
+            <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
+            <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
         </message>
         <message>
             <source>标定点不配对：点号固定 0</source>
@@ -29146,6 +29378,10 @@ This is not a fault and usually needs no action</translation>
             <translation> shot positions</translation>
         </message>
         <message>
+            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
+            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
+        </message>
+        <message>
             <source>去掉这个工位</source>
             <translation>Remove this station</translation>
         </message>
@@ -32044,6 +32280,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Clear teach slot %2 of "%1"</translation>
         </message>
         <message>
+            <source>设「%1」的基准「%2」</source>
+            <translation>Set reference "%2" of "%1"</translation>
+        </message>
+        <message>
             <source>给「%1」导入机台图</source>
             <translation>Import a machine drawing for "%1"</translation>
         </message>
@@ -34189,6 +34429,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>料</source>
             <translation>Part</translation>
+        </message>
+        <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
         </message>
         <message>
             <source>%1 · 装配</source>

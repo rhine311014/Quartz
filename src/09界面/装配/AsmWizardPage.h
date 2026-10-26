@@ -94,6 +94,12 @@ public:
     QString trialTip() const;
     bool finishEnabled() const;                            // 「完成，出现在工作台」
     bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
+    // 20261026 ZJH P2-g3 第 4 步基准行的用例口子（与点按钮同一条路）
+    QString refRowText(const QString& strPosition) const;  // 那一行的说法（没有这一行 = 空）
+    bool pressRefUi(const QString& strPosition, int nMode); // 按「设为基准（当前这件）」0 /「用图像中心」1 /「填入」2（灰着或没有 = 假）
+    bool setRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg);   // 在那一行三个数框里填数
+    bool setLookAtUi(int nRow, const QString& strLookAt);  // 20261026 ZJH P2-g3 第 1 步某一行「看哪个 Mark」格里打字
+    bool setTargetEveryUi(int nRow, bool bEvery);          // 20261026 ZJH P2-g3 第 1 步某一行「目标从哪来」（只目标行能选）
     QStringList calibMarkPositions() const;                // 20261023 ZJH P2-f1 第 3 步「训练标定要拍的 Mark」按钮对应的位置名（行露着时）
     bool pressCalibMark(const QString& strPosition);       // 20261023 ZJH P2-f1 按第 3 步某个位置的「训练」
     bool pressDelete();                                    // 按「删除这个工位」（第一下待确认、3 秒内再按才删）
@@ -217,6 +223,9 @@ private:
     void onBaseOwnToggled(bool bOn);         // 20261013 ZJH Q9b 评审 B-I2：勾 / 取消「单独基准位」
     bool readCurrentPose(align::Axis3* pOut, QString* pErr);   // 20261013 ZJH Q9b 评审 B-M1：读当前位姿（产线发不了时不读；读的时候忙光标）
     void syncStep4();                        // 去训练 Mark、试跑、完成
+    void syncRefRows();                      // 20261026 ZJH P2-g3 第 4 步目标+对象的基准行（位置变了重摆；字与能不能点每次刷）
+    // 20261026 ZJH P2-g3 设基准：nMode 0 = 当前这件（最近一拍的对象位姿）/ 1 = 图像中心 / 2 = 填的数
+    void onSetReference(const QString& strPosition, int nMode);
     void onDraftChanged();                   // 草稿改了：原因行跟上；建过就起停手定时器
     void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
     void reloadFromSolution();               // 建过之后：读回方案里那份（带位置工位名）
@@ -366,6 +375,9 @@ private:
     QWidget* m_pTrainBox = nullptr;          // 「去训练 Mark」按钮们的容器
     QVBoxLayout* m_pTrainLay = nullptr;      // 它的布局
     QStringList m_lstTrainPositions;         // 按钮对应的位置名（重摆按钮时比对，没变不重摆）
+    QWidget* m_pRefBox = nullptr;            // 20261026 ZJH P2-g3 目标+对象的基准行们的容器
+    QVBoxLayout* m_pRefLay = nullptr;        // 20261026 ZJH 它的布局
+    QStringList m_lstRefRows;                // 20261026 ZJH 基准行对应的位置（名|位置工位；没变不重摆）
     QSpinBox* m_pTrialN = nullptr;           // 试跑次数
     QPushButton* m_pTrial = nullptr;         // 试跑
     ElidedChip* m_pTrialWhy = nullptr;       // 试跑不能按的原因 / 进度

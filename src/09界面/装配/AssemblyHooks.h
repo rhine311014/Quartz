@@ -90,6 +90,8 @@ struct AssemblyHooks {
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
     // 20261013 ZJH Q9c-T6 清掉一槽拾取示教（检查器拾取求解页）：strProduct = 界面上看到的品种（运行时核对，刚被 PLC 换了就拒）；越界拒；落盘、记审计
     std::function<bool(const QString& strStation, const QString& strProduct, int nSlot, QString* pErr)> fnClearPickSlot;
+    // 20261026 ZJH P2-g3 设一个目标+对象位置的基准（引擎变量 refs，当场落盘、记审计；运行画面包一层撤销：一步、只换回基准这一段）
+    std::function<bool(const QString& strStation, const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr)> fnSetReference;
     // 20261025 ZJH P2-b5c：这个工位此刻的运行时（撤销引擎变量 / 标定用；没装配上 = 空；空函数 = 不登记这几类）
     std::function<std::shared_ptr<assembly::AsmRuntime>(const QString& strStation)> fnRuntime;
 };

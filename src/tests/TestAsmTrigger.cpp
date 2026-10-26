@@ -1994,3 +1994,39 @@ TEST_CASE("Q13e review io trigger: a listener started again after a stop clears 
     CHECK(r.out(3) == 0);                // 20261018 ZJH 上一单的 OK 第一拍就清了
     r.pLis->stop();
 }
+
+// 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）在这个品种下有目标+对象位置没设基准——换完品种当场拒（19、点名位置），不下发、不忙；拍照照发
+TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position lacking a reference for the product is refused with 19 after the product switch; shots still go") {
+    QTemporaryDir tmp;
+    AssemblyDef def;
+    def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+    AsmPosition p;
+    p.strName = QStringLiteral("上料1");
+    p.strCamera = QStringLiteral("相机1");
+    p.eRole = AsmRole::TargetRef;
+    p.nPoint = 1;
+    p.strStation = QStringLiteral("装配1·上料1");
+    def.vecPositions = {p};
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    FakeRunPort port;
+    AsmTriggerHub hub(pRt, &port);
+    pRt->vars().update([](AsmVarsData& d) { d.mapRefs.insert(QStringLiteral("装配1·上料1"), AsmRefPose{320.0, 240.0, 0.0, QStringLiteral("相机1")}); });   // 20261026 ZJH 品种 A 设了
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));
+    port.reply(RunOutcome::Done);
+    for (AsmAction e : {AsmAction::Compute, AsmAction::Full, AsmAction::Recheck}) {
+        INFO(static_cast<int>(e));
+        CHECK_FALSE(hub.fire(AsmRequest{e, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 品种 B 没设
+        CHECK(eErr == AsmErr::NoReference);
+        CHECK(strMsg.contains(QStringLiteral("上料1")));
+        CHECK_FALSE(hub.busy());
+    }
+    CHECK(pRt->def().nProduct == 1);   // 20261026 ZJH 品种照换（基准随品种：换完才判）
+    CHECK(port.requests() == 1);
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 拍对象照发
+    CHECK(port.requests() == 2);
+}

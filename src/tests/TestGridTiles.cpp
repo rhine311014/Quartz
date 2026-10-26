@@ -345,3 +345,27 @@ TEST_CASE("P2-e2b planGridTiles assembly edges: a position station owned by anot
     CHECK(vec.at(1).lstAlias.isEmpty());
     CHECK(vec.at(1).mapFrameTitle.isEmpty());   // 20261026 ZJH 不是合格格
 }
+
+// 20261026 ZJH P2-g3（裁定 P2g-8）：位置设了「看哪个 Mark」，合格格里来了它那一帧时标题写它（不再拿 Mark 节点名当看哪个）
+TEST_CASE("P2-g3 production grid: a position's look-at names the mark in its frame title") {
+    const QString kAsm = QStringLiteral("装配A");   // 20261026 ZJH 被测装配工位
+    vision::Solution sol;
+    assembly::AssemblyDef def;
+    assembly::AsmPosition p;
+    p.strName = QStringLiteral("上料1");
+    p.strCamera = QStringLiteral("相机1");
+    p.eRole = assembly::AsmRole::TargetRef;
+    p.nPoint = 1;
+    p.strStation = kAsm + QStringLiteral("·上料1");
+    p.strLookAt = QStringLiteral("左上角");
+    def.vecPositions = {p};
+    vision::StationDef stAsm = mkStation(kAsm, {});
+    stAsm.extra.insert(QLatin1String(vision::kAssemblyKey), def.toJson());
+    sol.stations.push_back(stAsm);
+    vision::StationDef st = mkStation(p.strStation, {QStringLiteral("相机1")});
+    st.extra.insert(QStringLiteral("assemblyOwner"), kAsm);
+    sol.stations.push_back(st);
+    const QVector<GridTile> vec = planGridTiles(sol, [](const vision::StationDef&) { return QStringLiteral("软"); });
+    REQUIRE(vec.size() == 1);
+    CHECK(vec.at(0).mapFrameTitle.value(p.strStation) == QStringLiteral("装配A · 相机1 · 上料1（目标+对象 1 · 看 左上角） · 软"));
+}

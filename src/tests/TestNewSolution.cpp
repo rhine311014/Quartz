@@ -261,14 +261,14 @@ TEST_CASE("P2-a2 buildNewSolution: refusals name the row") {
         CHECK(strErr.contains(QStringLiteral("第 2 行")));
     }
     SUBCASE("alignment row: positions must be an even 2-16 (review A-1)") {
-        for (const int nBad : {0, 1, 3, 15, 17, 18}) {   // 20261024 ZJH 越界与奇数
+        for (const int nBad : {0, 3, 15, 17, 18}) {   // 20261024 ZJH 越界与奇数（20261026 ZJH P2-g4：1 = 上料定位，能建）
             spec.vecRows[1].nPositions = nBad;
             INFO(nBad);
             CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
             CHECK(strErr.contains(QStringLiteral("第 2 行")));
             CHECK(strErr.contains(QStringLiteral("偶数")));
         }
-        for (const int nGood : {2, 16}) {   // 20261024 ZJH 两头都收
+        for (const int nGood : {1, 2, 16}) {   // 20261024 ZJH 两头都收（20261026 ZJH P2-g4：1 = 上料定位）
             spec.vecRows[1].nPositions = nGood;
             INFO(nGood);
             Solution solGood;
@@ -472,4 +472,17 @@ TEST_CASE("P2-a2 writeNewSolution: never overwrites an existing flow or recipe, 
         CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/逃出去.flow.json")));
         CHECK_FALSE(QFileInfo::exists(tmp.path() + QStringLiteral("/φ8_小件.recipe.json")));
     }
+}
+
+// 20261026 ZJH P2-g4：对位行 1 个位置 = 上料定位——一行目标+对象（第一台相机、点 1）+ 那台相机的标定点，开环、不复检
+TEST_CASE("P2-g4 newAlignDef: one position is the feed preset - one target+object row plus the camera's calibration point, loop and recheck off") {
+    const assembly::AssemblyDef def = newAlignDef(1, {QStringLiteral("C1"), QStringLiteral("C2")});
+    REQUIRE(def.vecPositions.size() == 2);
+    CHECK(def.vecPositions.at(0).eRole == assembly::AsmRole::TargetRef);
+    CHECK(def.vecPositions.at(0).strName == QStringLiteral("上料1"));
+    CHECK(def.vecPositions.at(0).strCamera == QStringLiteral("C1"));
+    CHECK(def.vecPositions.at(1).eRole == assembly::AsmRole::Calib);
+    CHECK_FALSE(def.sections.bLoop);
+    CHECK_FALSE(def.sections.bRecheck);
+    CHECK(def.bObjectOnce);
 }

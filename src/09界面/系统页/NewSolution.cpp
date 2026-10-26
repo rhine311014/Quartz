@@ -85,9 +85,10 @@ QString newStationRowProblem(const NewStationRow& row) {
     }
     // 20261024 ZJH 评审 A-5：检测行也要相机——没有相机的连续采集工位运行时一帧不出、也不报错
     if (cleanCameraNames(row.lstCameras).isEmpty()) return QCoreApplication::translate("NewSolution", "工位至少要一台相机");
-    // 20261024 ZJH 评审 A-1：一个点要目标 + 对象两个位置，奇数个位置最后一个点缺对象（装配定义校验拒）——只收 2–16 的偶数
-    if (row.bAlign && (row.nPositions < 2 || row.nPositions > 16 || row.nPositions % 2 != 0)) {
-        return QCoreApplication::translate("NewSolution", "拍照位置数要是 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）").arg(row.nPositions);
+    // 20261024 ZJH 评审 A-1：一个点要目标 + 对象两个位置，奇数个位置最后一个点缺对象（装配定义校验拒）——只收 2–16 的偶数。
+    // 20261026 ZJH P2-g4：1 个 = 上料定位（一行目标+对象：固定相机一次拍，目标是设好的基准）
+    if (row.bAlign && row.nPositions != 1 && (row.nPositions < 2 || row.nPositions > 16 || row.nPositions % 2 != 0)) {
+        return QCoreApplication::translate("NewSolution", "拍照位置数要是 1（上料定位）或 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）").arg(row.nPositions);
     }
     return QString();   // 20261024 ZJH 没问题（名字由 addStation / createAssemblyStation 查）
 }
@@ -96,6 +97,10 @@ assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras)
     // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
     assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCameras, QStringList());
     def.vecPositions = newAlignPositions(nPositions, lstCameras);   // 20261023 ZJH 换成这一行的拍照位置表
+    if (nPositions == 1) {   // 20261026 ZJH P2-g4 上料定位：开环、不复检（同向导「上料定位」芯片）
+        def.sections.bLoop = false;
+        def.sections.bRecheck = false;
+    }
     assembly::addMissingCalibPoints(&def);   // 20261026 ZJH P2-f2a（裁定 P2f2-1）：每台相机一个标定点（标定不借产品 Mark）
     return def;   // 20261024 ZJH 交回
 }
@@ -103,6 +108,15 @@ assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras)
 QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras) {
     QVector<assembly::AsmPosition> vec;    // 20261023 ZJH 结果
     if (lstCameras.isEmpty()) return vec;  // 20261023 ZJH 没相机：没法分，交回空（buildNewSolution 先拦了）
+    if (nPositions == 1) {   // 20261026 ZJH P2-g4 上料定位：一行目标+对象（第一台相机、点 1）
+        assembly::AsmPosition p;
+        p.strName = QStringLiteral("上料1");   // i18n: skip（位置名是数据）
+        p.strCamera = lstCameras.first();
+        p.eRole = assembly::AsmRole::TargetRef;
+        p.nPoint = 1;
+        vec << p;
+        return vec;
+    }
     for (int k = 0; k < nPositions; ++k) {   // 20261023 ZJH 第 k 个位置（0 起）
         assembly::AsmPosition p;                       // 20261023 ZJH 这一行
         p.nPoint = k / 2 + 1;                          // 20261023 ZJH 两个位置一个点

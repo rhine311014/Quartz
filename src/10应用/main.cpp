@@ -2187,6 +2187,21 @@ int main(int argc, char* argv[]) {
             }
             return pRt->clearPickSlot(strProduct, nSlot, pErr);
         };
+        // 20261026 ZJH P2-g3 设基准：认品种、写、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
+        asmHooks.fnSetReference = [](const QString& strSt, const QString& strProduct, const QString& strPos, const quartz::align::Pose& pose, QString* pErr) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
+                return false;   // 20261026 ZJH 没装配上：设不了
+            }
+            // 20261027 ZJH P2-g 评审次要 7：动作在跑（闭环正用着基准）时不改——等它跑完
+            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;
+            if (pHub && pHub->busy()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」动作进行中：跑完再设基准").arg(strSt);
+                return false;
+            }
+            return pRt->setReference(strProduct, strPos, pose, pErr);
+        };
         // 20261025 ZJH P2-b5c：撤销引擎变量 / 标定要现取运行时（重装之后是新的一个）
         asmHooks.fnRuntime = [](const QString& strSt) -> std::shared_ptr<quartz::assembly::AsmRuntime> { return s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr; };
         window.setAssemblyHooks(asmHooks);
@@ -2317,6 +2332,23 @@ int main(int argc, char* argv[]) {
         // 20261026 ZJH P2-b5c 评审：取运行画面包过撤销的那一份（setAssemblyHooks 按值收、在上面包过）——原来拷的是包之前的，向导第 4 步记抓取位不进栈、阶段板的进
         wizHooks.fnRecordGrip = window.assemblyHooks().fnRecordGrip;
         wizHooks.fnNodeParams = asmHooks.fnNodeParams;   // 20261013 ZJH Q9c 评审 B-S2：第 4 步看「拾取求解」的抓取位来源
+        // 20261026 ZJH P2-g3 第 4 步设基准：此刻运行时的引擎变量（当前品种）、设基准（取运行画面包过撤销的那一份）、位置工位最近一帧的图幅
+        wizHooks.fnVarsOf = [](const QString& strSt, quartz::assembly::AsmVarsData* pOut, QString* pProduct) {
+            const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
+            if (!pRt) return false;   // 20261026 ZJH 没装配上
+            if (pProduct) *pProduct = pRt->vars().product();
+            if (pOut) *pOut = pRt->vars().snapshot();
+            return true;
+        };
+        wizHooks.fnSetReference = window.assemblyHooks().fnSetReference;
+        wizHooks.fnImageSize = [&window](const QString& strPosSt) {
+            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);   // 20261026 ZJH 记录缓存里那条带的帧
+            if (!pFrame || !pFrame->hoImage.IsInitialized()) return QSize();
+            Hlong nW = 0;   // 20261026 ZJH 宽
+            Hlong nH = 0;   // 20261026 ZJH 高
+            pFrame->hoImage.GetImageSize(&nW, &nH);
+            return QSize(static_cast<int>(nW), static_cast<int>(nH));
+        };
         // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上的 Mark 训没训——与模板制作页、A 面模板状态同一个判法（isNodeTrained）
         wizHooks.fnMarkTrained = [&solution, &registry](const QString& strSt, const QString& strNode, int nProduct) {
             return quartz::ui::isNodeTrained(solution, registry, strSt, strNode, nProduct, quartz::foundation::Paths::recipes());   // 20261023 ZJH 训过 / 不是模板节点 = 真

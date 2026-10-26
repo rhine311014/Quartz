@@ -159,10 +159,20 @@ void NewSolutionDialog::addRow() {
     row.pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
     pLay->addWidget(row.pCamera, 1);
     row.pPositions = new QSpinBox(row.pRow);         // 20261024 ZJH 对位：拍照位置数（一个点 = 目标 + 对象，所以步进 2）
-    row.pPositions->setRange(2, 16);                 // 20261024 ZJH 2–16（奇数能键入，「新建」时红字拒）
+    row.pPositions->setRange(1, 16);   // 20261027 ZJH P2-g4：1 = 上料定位（一行目标+对象）                 // 20261024 ZJH 2–16（奇数能键入，「新建」时红字拒）
     row.pPositions->setSingleStep(2);
     row.pPositions->setValue(4);                     // 20261024 ZJH 缺省两个点
     row.pPositions->setSuffix(tr(" 个拍照位置"));
+    row.pPositions->setToolTip(tr("1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置"));
+    {   // 20261027 ZJH P2-g4：步进 2 从 1 往上会到 3（奇数）——落到奇数（1 以外）时往离开的方向补齐成偶数
+        QSpinBox* pSpin = row.pPositions;
+        pSpin->setProperty("prev", pSpin->value());
+        connect(pSpin, qOverload<int>(&QSpinBox::valueChanged), pSpin, [pSpin](int n) {
+            const int nPrev = pSpin->property("prev").toInt();   // 20261027 ZJH 上一次的值
+            pSpin->setProperty("prev", n);
+            if (n > 1 && n % 2 != 0) pSpin->setValue(n > nPrev ? n - 1 : n + 1);
+        });
+    }
     pLay->addWidget(row.pPositions);
     row.pAlignCams = makeNote(QString(), QColor(), row.pRow);   // 20261024 ZJH 对位：按点分到的相机（syncRows 填）
     pLay->addWidget(row.pAlignCams, 1);
@@ -254,7 +264,7 @@ QStringList NewSolutionDialog::alignCamerasOf(int nRow) const {
     for (int j = 0; j < m_vecRows.size() && j <= nRow; ++j) {   // 20261024 ZJH 按界面顺序给对位行分（前面的先挑）
         const Row& row = m_vecRows.at(j);                       // 20261024 ZJH 第 j 行
         if (row.pKind->currentIndex() != 1) continue;           // 20261024 ZJH 检测行跳过
-        const QStringList lstCams = autoAlignCameras(row.pPositions->value() / 2, m_lstKnownCameras, lstTaken, tr("相机"));   // 20261024 ZJH 一个点一台
+        const QStringList lstCams = autoAlignCameras(std::max(1, row.pPositions->value() / 2), m_lstKnownCameras, lstTaken, tr("相机"));   // 20261024 ZJH 一个点一台（20261027 ZJH 上料定位也要一台）
         if (j == nRow) return lstCams;   // 20261024 ZJH 就是要的那一行
         lstTaken += lstCams;             // 20261024 ZJH 后面的避开
     }

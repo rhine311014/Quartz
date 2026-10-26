@@ -371,9 +371,22 @@ TEST_CASE("S-CMD-15 03-AC-23 固定目标验证中：引擎不轮询 PLC（B+0 �
     worldP(rig, sim);
     REQUIRE(rig.runCommand(20, {5}).nR == 0);
     REQUIRE(rig.runCommand(25, {5}).nR == 0);
-    rig.engine->setFixTargetCheckActive(true);
-    CHECK(rig.engine->fixTargetCheckActive());
     const quint64 nBefore = rig.status().nCommandCount;   // 20261006 ZJH 指令计数
+    // 20261027 ZJH 置旗放进引擎线程自己的一次轮询读（读前钩子，在 PLC 锁里）：用例线程直接置旗时，引擎这一拍可能已看过旗（还没置）、
+    // 正要读 B+0——紧接着戳进去的 FGSP 就被这一拍收下，后面「不收」与内部 FACO 的一串断言跟着红（全量负载下实发一次，11 条）。
+    // 在钩子里置：这一拍随后读到的 B+0 是空的（FOBJ 已清触发），之后每一拍都先看到旗；下面戳 FGSP 要拿同一把锁，必在这次读之后
+    AlignEngine* pEngine = rig.engine.get();                 // 20261027 ZJH 引擎（rig 析构时先停引擎再拆 PLC，钩子不会碰到已删的引擎）
+    auto pArm = std::make_shared<std::atomic<bool>>(true);   // 20261027 ZJH 只在下一笔读 B+0 时置一次（钩子活得比用例的局部量久，用共享指针）
+    rig.io.with([pArm, pEngine](BvMemoryIo& m) {
+        m.setReadHook([pArm, pEngine](BvMemoryIo&, int nAddr, int) {
+            // 20261027 ZJH 轮询读指令块（B+0 起）的那一笔：引擎线程此刻已过了这一拍的验证旗检查
+            if (nAddr == kB && pArm->exchange(false)) {
+                pEngine->setFixTargetCheckActive(true);
+            }
+        });
+        return 0;
+    });
+    REQUIRE(AlignEngineRig::waitUntil([&] { return rig.engine->fixTargetCheckActive(); }));   // 20261027 ZJH 等钩子真置上（空闲每 5 ms 轮询一次）
     // 20261006 ZJH PLC 这时发 FGSP：验证期间不收
     rig.io.with([](BvMemoryIo& m) {
         m.pokeDwords(kB + 50, {0, 0, 0, 0, 0});
@@ -381,8 +394,8 @@ TEST_CASE("S-CMD-15 03-AC-23 固定目标验证中：引擎不轮询 PLC（B+0 �
         m.pokeDwords(kB, {1, 6, 0, 0, 0, 0, 0});
         return 0;
     });
-    QThread::msleep(150);
-    CHECK(rig.status().nCommandCount == nBefore);
+    // 20261027 ZJH 「不该发生」只能给固定窗口：150 ms ≈ 30 个空闲拍。旗已确定生效，负载下最多少看几拍（漏报），不会误红
+    CHECK_FALSE(AlignEngineRig::waitUntil([&] { return rig.status().nCommandCount != nBefore; }, 150));
     CHECK(rig.io.with([](BvMemoryIo& m) { return m.ops().empty(); }));   // 20261006 ZJH 一笔读写都没有（不轮询、不写心跳）
     // 20261006 ZJH 内部 FACO：照算、不回复
     QString strErr;

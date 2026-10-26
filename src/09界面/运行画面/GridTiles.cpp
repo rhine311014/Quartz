@@ -22,12 +22,14 @@ namespace {
 // 20261026 ZJH P2-e2b 合格格里来了这个位置工位的一帧时的标题：「装配工位 · 相机 · 位置（用途 点号 · Mark 节点）· 触发」——这一帧是哪个位置、看哪个 Mark
 QString frameTitle(const QString& strAsm, const QString& strCam, const assembly::AsmPosition& pos, const QString& strTrig) {
     QString strWhat;   // 20261026 ZJH 括号里那一段
+    // 20261026 ZJH P2-g3（裁定 P2g-8）：设了「看哪个 Mark」就写它，不再拿 Mark 节点名当看哪个（20261027 ZJH 评审次要 5：各用途原来的写法照留）
+    const QString strMark = pos.strLookAt.isEmpty() ? pos.strMarkNode : QCoreApplication::translate("GridTiles", "看 %1").arg(pos.strLookAt);
     if (pos.eRole == assembly::AsmRole::Calib) {   // 20261026 ZJH 标定点不配对（没有点号）
-        strWhat = QStringLiteral("%1 · %2").arg(assembly::roleText(pos.eRole), pos.strMarkNode);   // i18n: skip（分隔符；用途文字本身已翻）
+        strWhat = QStringLiteral("%1 · %2").arg(assembly::roleText(pos.eRole), strMark);   // i18n: skip（分隔符；用途文字本身已翻）
     } else if (pos.eRole == assembly::AsmRole::Part) {   // 20261026 ZJH 评审 M9：料的点号是第几个料 Mark（同主干「Mark2」的写法）
-        strWhat = QStringLiteral("%1 Mark%2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), pos.strMarkNode);   // i18n: skip（分隔符）
+        strWhat = QStringLiteral("%1 Mark%2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), strMark);   // i18n: skip（分隔符）
     } else {                                       // 20261026 ZJH 目标 / 对象写点号
-        strWhat = QStringLiteral("%1 %2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), pos.strMarkNode);   // i18n: skip（分隔符）
+        strWhat = QStringLiteral("%1 %2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), strMark);   // i18n: skip（分隔符）
     }
     QString strTitle = QCoreApplication::translate("GridTiles", "%1 · %2 · %3（%4）").arg(strAsm, strCam, pos.strName, strWhat);   // 20261026 ZJH 一次多参
     if (!strTrig.isEmpty()) strTitle += QStringLiteral(" · ") + strTrig;   // i18n: skip（分隔符）

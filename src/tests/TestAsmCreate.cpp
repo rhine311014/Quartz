@@ -972,8 +972,8 @@ TEST_CASE("Q9c-T2 the position-table audit writes a part row as name(camera,料,
 
 TEST_CASE("Q9c-T6 template choices are all selectable; the template text names the core and what is stacked on it") {
     const QVector<AsmChoice> vec = asmTemplateChoices();
-    REQUIRE(vec.size() == 4);
-    for (const QString& strId : {QStringLiteral("guide"), QStringLiteral("place"), QStringLiteral("pick"), QStringLiteral("recheck")}) {
+    REQUIRE(vec.size() == 5);   // 20261026 ZJH P2-g4 加「上料定位」预设
+    for (const QString& strId : {QStringLiteral("guide"), QStringLiteral("place"), QStringLiteral("pick"), QStringLiteral("recheck"), QStringLiteral("feed")}) {
         INFO(strId.toStdString());
         CHECK(choiceOf(vec, strId).bAvailable);
     }
@@ -1484,4 +1484,17 @@ TEST_CASE("P2-f2a calib points: one per camera with production rows, named calib
     CHECK(addMissingCalibPoints(&dFull) == 0);
     CHECK(dFull.vecPositions.size() == kAsmMaxPositions);
     CHECK(addMissingCalibPoints(nullptr) == 0);
+}
+
+// 20261026 ZJH P2-g3：向导比对认看哪个 Mark、目标从哪来（只改它们的提交不能当成没改）；P2-g4 芯片目录多「上料定位」
+TEST_CASE("P2-g3 sameAssemblySettings sees look-at and target-from; the template chips include the feed preset") {
+    AssemblyDef a = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AssemblyDef b = a;
+    CHECK(sameAssemblySettings(a, b));
+    b.vecPositions[0].strLookAt = QStringLiteral("左上角");
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    b = a;
+    b.vecPositions[0].bTargetEvery = true;
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    CHECK(choiceOf(asmTemplateChoices(), QStringLiteral("feed")).bAvailable);
 }

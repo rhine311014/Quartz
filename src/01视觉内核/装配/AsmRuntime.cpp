@@ -454,6 +454,39 @@ bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCo
     return true;
 }
 
+bool AsmRuntime::setReference(const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr) {
+    const AssemblyDef d = def();   // 20261026 ZJH 定义（拷贝）
+    const AsmPosition* pPos = d.positionNamed(strPosition);
+    if (!pPos || pPos->eRole != AsmRole::TargetRef) {   // 20261026 ZJH 只有目标+对象有基准
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "「%1」不是目标+对象位置：没有基准").arg(strPosition);
+        return false;
+    }
+    if (!std::isfinite(pose.dX) || !std::isfinite(pose.dY) || !std::isfinite(pose.dDeg)) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "基准不是有限数：不设");
+        return false;
+    }
+    QString strBefore;   // 20261026 ZJH 改前（审计用）
+    auto text = [](double dX, double dY, double dDeg) { return QStringLiteral("(%1,%2,%3)").arg(dX, 0, 'f', 3).arg(dY, 0, 'f', 3).arg(dDeg, 0, 'f', 3); };   // i18n: skip（审计）
+    // 20261027 ZJH 评审重要 1：按位置工位名存、记这一刻的相机
+    const AsmRefPose ref{pose.dX, pose.dY, pose.dDeg, pPos->strCamera};
+    bool bUnchanged = false;   // 20261027 ZJH 评审次要 7：与原来一模一样
+    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& v) {
+        const auto it = v.mapRefs.constFind(pPos->strStation);
+        strBefore = it != v.mapRefs.cend() ? text(it->dX, it->dY, it->dDeg) : QStringLiteral("无");   // i18n: skip（审计照旧中文）
+        bUnchanged = it != v.mapRefs.cend() && it->dX == ref.dX && it->dY == ref.dY && it->dDeg == ref.dDeg && it->strCamera == ref.strCamera;
+        v.mapRefs.insert(pPos->strStation, ref);
+    });
+    if (!bSame) {
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有设：看一眼再设").arg(strProduct, m_vars.product());
+        return false;
+    }
+    if (bUnchanged) return true;   // 20261027 ZJH 没变：不落盘、不记审计（同清示教槽）
+    QString strSaveErr;   // 20261026 ZJH 落盘失败只记日志（内存里已经设上，同补偿量）
+    if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("设基准落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
+    foundation::Audit::record(QStringLiteral("设基准/%1/%2/%3").arg(m_strStation, strProduct, strPosition), strBefore, text(pose.dX, pose.dY, pose.dDeg));   // i18n: skip（审计照旧中文）
+    return true;   // 20261026 ZJH 设上了
+}
+
 bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pErr) {
     if (nSlot < 0 || nSlot >= kAsmPickSlots) {
         if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "示教槽 %1 越界（0–%2）").arg(nSlot).arg(kAsmPickSlots - 1);

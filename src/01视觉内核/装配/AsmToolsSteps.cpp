@@ -316,6 +316,8 @@ abi::ToolStatus AsmClosedLoopTool::run(abi::ToolContext& ctx) {
     }
     // 20261012 ZJH Q7 评审 A-I1：收敛了 = 一次瞄准（平台停在「理想 − B」）：开着 EWMA 时记下令牌，贴合之后的复检用一次
     if (bConverged && bHaveLast) noteEwmaAim(*pRt, last.poseBiasUsed);
+    // 20261026 ZJH P2-g2：下发过 / 收敛了 = 对过位——对象作废（开了 objectOnce）、没有复检段时「每次拍」的目标作废
+    if (bSent || bConverged) asmSpendMarks(*pRt, true, false);
     // 20261010 ZJH 输出（干不成时也写：界面看得见走了几次、最后偏差多少）
     ctx.table().setScalar(ctx.strNode, QStringLiteral("loops"), {nMoves});
     ctx.table().setScalar(ctx.strNode, QStringLiteral("converged"), {bConverged});
@@ -454,6 +456,7 @@ abi::ToolStatus AsmRecheckTool::run(abi::ToolContext& ctx) {
         d.bHasResidual = true;   // 20261010 ZJH 复检过
         d.poseResidual = res;    // 20261010 ZJH 残差（落盘在一轮结束时）
     });
+    asmSpendMarks(*pRt, false, true);   // 20261026 ZJH P2-g2：这一件做完——「每次拍」的目标作废
     // 20261010 ZJH ③ 容差
     const bool bInTol = std::fabs(res.dX) <= m_params.value(QStringLiteral("tolX")).toDouble()
                         && std::fabs(res.dY) <= m_params.value(QStringLiteral("tolY")).toDouble()

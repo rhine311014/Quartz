@@ -317,7 +317,8 @@ QString AsmCalibStore::keyOf(const QString& strCamera, AsmRole eRole) {
     // 20261012 ZJH Q9b-T2：标定点不单独存（不引入 calib 键：老版本读到不认识的键会把整份判坏）——调用方先经 asmCalibRoleOf
     // 换成这台相机的生产用途；万一直接传了标定点，按目标那份（与「只拍目标的相机标定点标的存目标」一致）。
     // 20261013 ZJH Q9c-T2 料同理按目标那份（裁定 Q9c-R19：不引入 part 键）
-    return strCamera + QLatin1Char('/') + (eRole == AsmRole::Object ? QStringLiteral("object") : QStringLiteral("target"));
+    // 20261026 ZJH P2-g1：目标+对象按对象那份（它拍的就是对象 Mark；不引入新键）
+    return strCamera + QLatin1Char('/') + (asmObjectSide(eRole) ? QStringLiteral("object") : QStringLiteral("target"));
 }
 
 bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::CalibInfo* pOut, AsmMount eMount) const {

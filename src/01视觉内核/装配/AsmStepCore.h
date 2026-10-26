@@ -49,8 +49,18 @@ struct AsmPipelineSettings {
 };
 // 20261011 ZJH 取计算段参数：组号越界报配置错并点名
 AsmErr pipelineSettingsOf(AsmRuntime& rt, const AsmVarsData& v, AsmPipelineSettings* pOut, QString* pDetail);
-// 20261011 ZJH 由引擎变量里的 Mark 与标定拼像素→世界的输入（按点号升序；缺位置报配置错）
+// 20261011 ZJH 由引擎变量里的 Mark 与标定拼像素→世界的输入（按点号升序；缺位置报配置错）。
+// 20261026 ZJH P2-g1：目标+对象的点——对象那侧是它拍的 Mark，目标那侧是基准（没设基准报 NoReference、点名位置）
 AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, QString* pDetail);
+// 20261026 ZJH P2-g1（裁定 P2g-5）：位置表里第一个还没设基准的目标+对象位置名（空 = 都设了 / 没有这种位置）
+QString asmMissingReference(const AssemblyDef& def, const AsmVarsData& v);
+// 20261027 ZJH P2-g1 评审重要 1：这个目标+对象位置此刻的基准——按位置工位名找，设基准时的相机与此刻不同 = 没设（交回假）
+bool asmRefOf(const AsmPosition& pos, const AsmVarsData& v, AsmRefPose* pOut);
+// 20261026 ZJH P2-g3（裁定 P2g-3）「设为基准（当前这件）」：这个目标+对象位置最近一拍的对象位姿（像素、度）。没拍过 / 没定位成功写原因交回假
+bool asmReferenceFromLastShot(const AssemblyDef& def, const AsmVarsData& v, const QString& strPosition, align::Pose* pOut, QString* pWhy);
+// 20261026 ZJH P2-g2（裁定 P2g-6 / P2g-7）：对位之后（bAligned：计算的运动输出成了、闭环下发过）/ 一件做完（bRechecked：复检算完）把该作废的 Mark 打「用过」——
+// 定义开了 objectOnce 时对位之后、复检之后全部对象；「每次拍」的目标在复检之后，没有复检段时在对位之后
+void asmSpendMarks(AsmRuntime& rt, bool bAligned, bool bRechecked);
 // 20261011 ZJH 把计算结果写回引擎变量（最近一次输出 A 与产品偏差 P；落盘在一轮结束时）
 void noteComputeOutput(AsmRuntime& rt, const align::AlignOutputs& out);
 

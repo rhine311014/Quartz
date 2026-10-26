@@ -243,3 +243,17 @@ TEST_CASE("P2-b5c engine vars undo: the pick part and the EWMA part each put onl
     REQUIRE(session.redo(&strWhy));
     CHECK(rig.pRt->vars().snapshot().ewma.nUpdates == 5);
 }
+
+// 20261026 ZJH P2-g3：引擎变量撤销的「基准」段只换基准（补偿表、目标 Mark 不动），按写盘口径比
+TEST_CASE("P2-g3 engine vars undo: the refs part copies and compares only the references") {
+    quartz::assembly::AsmVarsData a;
+    quartz::assembly::AsmVarsData b;
+    a.mapRefs.insert(QStringLiteral("装配1·上料1"), quartz::assembly::AsmRefPose{1.0, 2.0, 3.0, QStringLiteral("相机1")});
+    a.vecOffsetGroups[0].dX = 0.5;
+    CHECK_FALSE(sameAsmVarsPart(AsmVarsPart::Refs, a, b));
+    copyAsmVarsPart(AsmVarsPart::Refs, a, &b);
+    CHECK(sameAsmVarsPart(AsmVarsPart::Refs, a, b));
+    CHECK(b.mapRefs.value(QStringLiteral("装配1·上料1")).dY == 2.0);
+    CHECK(b.vecOffsetGroups[0].dX == 0.0);   // 20261026 ZJH 别的段不动
+    CHECK_FALSE(sameAsmVarsPart(AsmVarsPart::Offsets, a, b));
+}

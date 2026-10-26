@@ -906,6 +906,8 @@ add_executable(quartz_tests
     TestTemplateAuto.cpp
     # 20261026 ZJH P2-t5 点选擦边
     TestTemplateErase.cpp
+    # 20261026 ZJH P2-g1 用途「目标+对象」
+    TestAsmTargetRef.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
     # 20261011 ZJH Q2c-T4 模板版本库

@@ -18,6 +18,8 @@ namespace quartz::vision {
 // **写出时按内容要的最低版本写**（requiredFormatVersion）：没有默认支的方案照旧写 1，旧程序照旧能开（ADR 0010）
 // 20261024 ZJH P2-a5 升到 3：配方里不再写连线（连线归方案，设计 P2a-11）。认到 2 的旧程序读新配方会照老规则拿配方整份盖节点参数，
 // 连线全丢、照跑——必须拒开。老的整份方案照旧按 requiredFormatVersion 写 1 或 2；流程文件至少写 3（见 kConnInFlowVersion）
+// 20261026 ZJH P2-g1（设计 2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-1）：装配定义里新用途 targetRef（目标+对象）**不升**这个版本——
+// 装配定义自己点名拒（AssemblyDef 读位置时「用途不认识」），老程序打不开的只是那个装配工位，不是整份方案；同 Q10b 加安装方式 followRot
 inline constexpr int kFileFormatVersion = 3;
 
 // 20261011 ZJH Q2d：配方文件不含边，格式自有版本号以来没变过——一律写 1（旧程序照旧能开新程序存的配方）

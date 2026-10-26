@@ -1670,3 +1670,105 @@ TEST_CASE("P2-f2a wizard model: turning pick off parks the tray camera's calibra
     CHECK(lstNames.contains(QStringLiteral("标定点2")));
     CHECK(lstNames.size() == 4);
 }
+
+// 20261026 ZJH P2-g4（裁定 P2g-9）：上料定位预设——1 行目标+对象（相机跟原来第一行、只许固定）、关闭环 / 复检 / 拾取；加行加的也是目标+对象；关掉换回目标 / 对象
+// 20261026 ZJH P2-g3：改用途成目标+对象缺省名「上料k」；标定行按对象标
+TEST_CASE("P2-g4 wizard model: the feed preset gives one fixed target+object row with loop and recheck off, adds more such rows, and switches back; P2-g3 naming and calib rows") {
+    AsmWizardModel m = freshModel();
+    AsmPosition o = m.def().vecPositions.at(0);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(0, o);
+    m.setPosition(1, [&] { AsmPosition q = m.def().vecPositions.at(1); q.strCamera = QStringLiteral("相机2"); return q; }());
+    CHECK_FALSE(m.isFeed());
+    m.setFeed(true);
+    REQUIRE(m.isFeed());
+    REQUIRE(m.positionCount() == 1);
+    const AsmPosition r = m.def().vecPositions.at(0);
+    CHECK(r.eRole == AsmRole::TargetRef);
+    CHECK(r.strName == QStringLiteral("上料1"));
+    CHECK(r.strCamera == QStringLiteral("相机2"));
+    CHECK(r.eMount == AsmMount::Fixed);
+    CHECK_FALSE(m.def().sections.bLoop);
+    CHECK_FALSE(m.def().sections.bRecheck);
+    CHECK(m.def().strTemplate == kAsmTemplateGuide);
+    QString strWhy;
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setPositionCount(2);
+    REQUIRE(m.positionCount() == 2);
+    CHECK(m.def().vecPositions.at(1).eRole == AsmRole::TargetRef);
+    CHECK(m.def().vecPositions.at(1).nPoint == 2);
+    CHECK(m.def().vecPositions.at(1).strName == QStringLiteral("上料2"));
+    CHECK(calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象")).bCanCalib);   // 20261026 ZJH 目标+对象按对象标
+    m.setFeed(false);
+    CHECK_FALSE(m.isFeed());
+    QStringList lstNames;
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("对象1")});
+    CHECK(m.def().sections.bLoop);
+    CHECK(m.def().sections.bRecheck);
+    // 20261026 ZJH 改用途成目标+对象：缺省名跟着换
+    CHECK(m.defaultNameAfterRole(1, AsmRole::TargetRef, 2) == QStringLiteral("上料2"));
+}
+
+// 20261027 ZJH P2-g 评审重要 2：上料定位开着拾取 / 多相机 / 从只拾取按进来都给出合法草稿；关掉时收起的行回来
+TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with several cameras and from pick-only, and gives the rows back") {
+    auto valid = [](const AsmWizardModel& m) {
+        AssemblyDef d = m.def();
+        for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配2"), p.strName);
+        QString strWhy;
+        const bool bOk = d.validate(&strWhy);
+        INFO(strWhy.toStdString());
+        return bOk;
+    };
+    // 20261027 ZJH 开着拾取：料行收起、拾取关
+    {
+        AsmWizardModel m = freshModel();
+        m.setPick(true);
+        m.setFeed(true);
+        CHECK(m.isFeed());
+        CHECK_FALSE(m.def().hasPick());
+        CHECK(valid(m));
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("目标1")) != nullptr);
+    }
+    // 20261027 ZJH 两台相机各有标定点：另一台的标定点随核心行收起、关掉时回来
+    {
+        AsmWizardModel m = freshModel();
+        m.setPositionCount(4);   // 20261027 ZJH 目标2 / 对象2 在相机2
+        for (const QString& strCam : {QStringLiteral("相机1"), QStringLiteral("相机2")}) {
+            m.setPositionCount(m.positionCount() + 1);
+            AsmPosition c = m.def().vecPositions.last();
+            c.strName = QStringLiteral("标定") + strCam;
+            c.strCamera = strCam;
+            c.eRole = AsmRole::Calib;
+            c.nPoint = 0;
+            m.setPosition(m.positionCount() - 1, c);
+        }
+        REQUIRE(m.positionCount() == 6);
+        m.setFeed(true);
+        CHECK(valid(m));
+        CHECK(m.def().positionNamed(QStringLiteral("标定相机2")) == nullptr);
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("标定相机2")) != nullptr);
+        CHECK(m.def().positionNamed(QStringLiteral("目标2")) != nullptr);
+        CHECK(valid(m));
+    }
+    // 20261027 ZJH 从只拾取按进来：记忆里的目标 / 对象留着，上料那行跟它们的相机
+    {
+        AsmWizardModel m = freshModel();
+        for (int i = 0; i < 2; ++i) {   // 20261027 ZJH 目标 / 对象挪到相机2、对象改个名（缺省一对认不出来）
+            AsmPosition q = m.def().vecPositions.at(i);
+            q.strCamera = QStringLiteral("相机2");
+            if (q.eRole == AsmRole::Object) q.strName = QStringLiteral("对象X");
+            m.setPosition(i, q);
+        }
+        m.setPick(true);
+        REQUIRE(m.setTemplate(QStringLiteral("pick"), nullptr));
+        m.setFeed(true);
+        CHECK(m.isFeed());
+        CHECK(m.def().vecPositions.at(0).strCamera == QStringLiteral("相机2"));   // 20261027 ZJH 跟记忆里的目标 / 对象的相机
+        CHECK(valid(m));
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("对象X")) != nullptr);   // 20261027 ZJH 记忆里的那一对回来（不是缺省一对）
+    }
+}

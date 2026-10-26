@@ -4859,10 +4859,16 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pDlg->isVisible() && pDlg->errorLabel()->isVisible() && pDlg->errorLabel()->text().contains(QStringLiteral("第 2 行")),
            "duplicate name: red text naming row 2, the dialog stays", pDlg->errorLabel()->text());
     pDlg->rowName(1)->setText(QStringLiteral("贴合"));
-    pDlg->rowPositions(1)->setValue(3);   // 20261024 ZJH 能键入奇数
-    pDlg->createButton()->click();
-    pump(50);
-    expect(pDlg->isVisible() && pDlg->errorLabel()->text().contains(QStringLiteral("偶数")), "odd positions: refused in red", pDlg->errorLabel()->text());
+    // 20261027 ZJH P2-g4：1 = 上料定位能选；落到奇数（1 以外）往离开的方向补齐成偶数（原来键入奇数红字拒）
+    pDlg->rowPositions(1)->setValue(1);
+    pump(20);
+    expect(pDlg->rowPositions(1)->value() == 1, "one position (feed locating) is allowed", QString::number(pDlg->rowPositions(1)->value()));
+    pDlg->rowPositions(1)->setValue(3);
+    pump(20);
+    expect(pDlg->rowPositions(1)->value() == 2, "going up from 1 to 3 snaps back to 2", QString::number(pDlg->rowPositions(1)->value()));
+    pDlg->rowPositions(1)->setValue(5);
+    pump(20);
+    expect(pDlg->rowPositions(1)->value() == 4, "an odd count going up snaps to the even below", QString::number(pDlg->rowPositions(1)->value()));
     expect(!QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "refusals write nothing");
     pDlg->rowPositions(1)->setValue(4);   // 20261024 ZJH 先改回能建成的样子——下面回车要是真等于「新建」就会建成、关框（变异 U23 才抓得到）
     {   // 20261024 ZJH 评审次要：回车不等于「新建」（名字格里敲回车不写盘、不关框）；相机下拉键入新名字回车不塞进列表

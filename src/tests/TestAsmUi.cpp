@@ -5851,6 +5851,209 @@ int scenarioWizardPick() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261026 ZJH P2-g3 / g4 向导「上料定位」：芯片 → 一行目标+对象、闭环 / 复检关 →「看哪个 Mark」进草稿 → 生成（补了标定点）→ 第 4 步基准行没设、
+// 产线没起时灰 → 第 5 步试跑门点名没设基准 → 用图像中心 / 填数（钩子收到、行上写出来）→ 当前这件没拍过说先拍 → 试跑门放开
+int scenarioWizardRef() {
+    auto* pRig = new AsmUiRig();   // 20261026 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pLine = new WizardLine();              // 20261026 ZJH 故意不释放
+    auto* pVars = new qa::AsmVarsData();         // 20261026 ZJH 假引擎变量（基准写在这里）
+    auto* pSetCalls = new int(0);                // 20261026 ZJH 设基准钩子被调了几次
+    AsmWizardHooks wh;
+    wh.fnCreate = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("新建装配工位"), strName.trimmed()); };
+        return quartz::app::createAssembly(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [pLine](const QString&) {
+        AsmStatusView v;
+        v.bHasRuntime = pLine->bRunning;
+        v.bLineRunning = pLine->bRunning;
+        return v;
+    };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnMarkTrained = [](const QString&, const QString&, int) { return true; };
+    wh.fnVarsOf = [pLine, pVars](const QString&, qa::AsmVarsData* pOut, QString* pProduct) {
+        if (!pLine->bRunning) return false;   // 20261026 ZJH 没装配上
+        if (pOut) *pOut = *pVars;
+        if (pProduct) *pProduct = QStringLiteral("品种1");
+        return true;
+    };
+    wh.fnSetReference = [r, pVars, pSetCalls](const QString& strSt, const QString& strProduct, const QString& strPos, const quartz::align::Pose& pose, QString* pErr) {
+        ++*pSetCalls;
+        if (strProduct != QStringLiteral("品种1")) {
+            if (pErr) *pErr = QStringLiteral("品种对不上");
+            return false;
+        }
+        qa::AssemblyDef d;   // 20261027 ZJH 照运行时：按位置工位名存、记相机
+        const qv::StationDef* pSt = r->sol.station(strSt);
+        const qa::AsmPosition* pPos = pSt && qa::assemblyDefOf(*pSt, &d, nullptr) ? d.positionNamed(strPos) : nullptr;
+        if (!pPos) return false;
+        pVars->mapRefs.insert(pPos->strStation, qa::AsmRefPose{pose.dX, pose.dY, pose.dDeg, pPos->strCamera});
+        return true;
+    };
+    wh.fnImageSize = [](const QString&) { return QSize(640, 480); };
+    wh.fnFire = [pLine](const QString&, qa::AsmAction eA, quint64* pReq, QString*) {   // 20261026 ZJH 发动作：记下就算发了（不回完成：场景只看门）
+        pLine->vecFired << eA;
+        if (pReq) *pReq = ++pLine->nNextReq;
+        return true;
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261026 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    auto* pEntry = pRig->pWin->findChild<QPushButton*>(QStringLiteral("asmWizardEntry"));
+    expect(pEntry != nullptr, "editor bar has the wizard entry");
+    if (!pEntry) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pEntry->click();
+    pump(400);
+    auto* pFeed = pWiz->findChild<QPushButton*>(QStringLiteral("tplChip_feed"));
+    auto* pGuide = pWiz->findChild<QPushButton*>(QStringLiteral("tplChip_guide"));
+    expect(pFeed && pGuide && pFeed->isVisible(), "feed chip shown");
+    if (!pFeed || !pGuide) return 1;
+    pFeed->click();
+    pump(200);
+    expect(pWiz->model().isFeed() && pFeed->isChecked() && !pGuide->isChecked(), "feed preset pressed, guide released");
+    expect(pWiz->model().positionCount() == 1 && pWiz->model().def().vecPositions.at(0).eRole == qa::AsmRole::TargetRef
+               && !pWiz->model().def().sections.bLoop && !pWiz->model().def().sections.bRecheck,
+           "one target+object row, loop and recheck off");
+    expect(pWiz->setLookAtUi(0, QStringLiteral("左上角")), "type a look-at");
+    pump(50);
+    expect(pWiz->model().def().vecPositions.value(0).strLookAt == QStringLiteral("左上角"), "look-at in the draft");
+    expect(!pWiz->setTargetEveryUi(0, true), "target-from greyed on a target+object row");
+    expect(pWiz->nextEnabled(), "feed is valid", pWiz->problemText());
+    expect(pWiz->pressNext(), "press generate");
+    pump(500);
+    const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
+    qa::AssemblyDef dNew;
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, nullptr) && dNew.vecPositions.size() == 2 && dNew.vecPositions.at(0).strLookAt == QStringLiteral("左上角")
+               && dNew.vecPositions.at(1).eRole == qa::AsmRole::Calib && dNew.bObjectOnce,
+           "station created with the target+object row, its look-at and a calib point");
+    expect(pWiz->pressNext(), "to step 3");
+    pump(200);
+    expect(pWiz->pressNext(), "to step 4");
+    pump(300);
+    expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
+    expect(pWiz->refRowText(QStringLiteral("上料1")).contains(QStringLiteral("还没设基准")), "reference row says not set", pWiz->refRowText(QStringLiteral("上料1")));
+    expect(!pWiz->pressRefUi(QStringLiteral("上料1"), 1), "reference buttons greyed without a running line");
+    pLine->bRunning = true;
+    pump(500);   // 20261026 ZJH 轮询刷一次
+    expect(pWiz->pressNext(), "to step 5");
+    pump(400);
+    expect(!pWiz->trialEnabled() && pWiz->trialTip().contains(QStringLiteral("上料1")) && pWiz->trialTip().contains(QStringLiteral("还没设基准")),
+           "trial gate names the missing reference", pWiz->trialTip());
+    expect(pWiz->pressStep(4), "back to step 4");
+    pump(400);
+    expect(pWiz->pressRefUi(QStringLiteral("上料1"), 1), "use the image centre");
+    pump(50);
+    const qa::AsmRefPose c = pVars->mapRefs.value(QStringLiteral("装配2·上料1"));
+    expect(*pSetCalls == 1 && c.dX == 319.5 && c.dY == 239.5 && c.dDeg == 0.0, "hook got the image centre", QStringLiteral("%1,%2").arg(c.dX).arg(c.dY));
+    expect(pWiz->refRowText(QStringLiteral("上料1")).contains(QStringLiteral("(319.500, 239.500, 0.000°)")), "row shows the reference", pWiz->refRowText(QStringLiteral("上料1")));
+    expect(pWiz->setRefSpinsUi(QStringLiteral("上料1"), 100.0, 200.0, 1.5) && pWiz->pressRefUi(QStringLiteral("上料1"), 2), "type and set");
+    pump(50);
+    const qa::AsmRefPose t = pVars->mapRefs.value(QStringLiteral("装配2·上料1"));
+    expect(*pSetCalls == 2 && t.dX == 100.0 && t.dY == 200.0 && t.dDeg == 1.5, "hook got the typed reference");
+    expect(pWiz->pressRefUi(QStringLiteral("上料1"), 0), "press current piece");
+    pump(50);
+    expect(*pSetCalls == 2 && pWiz->messageText().contains(QStringLiteral("先把件放好")), "current piece without a shot says shoot first", pWiz->messageText());
+    expect(pWiz->pressNext(), "to step 5 again");
+    pump(400);
+    expect(pWiz->trialEnabled(), "trial open once the reference is set", pWiz->trialTip());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261026 ZJH P2-g3 场景 tableref：阶段板位置表加一行改成目标+对象（点号给空着的、「目标从哪来」灰）；目标行选「每次拍」；填看哪个 Mark；
+// 应用后方案里都在、摘要多一个点；换相机时看哪个 Mark 空着就跟那台相机在看的；两台相机看同一处状态行提示
+int scenarioTableRef() {
+    auto* pRig = new AsmUiRig();   // 20261026 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    const int nRows0 = pTable->rowCount();   // 20261026 ZJH 原来几行（两点四个位置）
+    expect(pTable->addRow(), "add a row");
+    const int nRow = pTable->rowCount() - 1;   // 20261026 ZJH 新行
+    expect(pTable->setRole(nRow, qa::AsmRole::TargetRef), "new row becomes a target+object");
+    expect(pTable->pointOf(nRow) == 3, "target+object takes the first free point", QString::number(pTable->pointOf(nRow)));
+    expect(!pTable->fromEditable(nRow), "target-from greyed on a target+object row");
+    int nTargetRow = -1;   // 20261026 ZJH 第一行目标
+    for (int i = 0; i < pTable->rowCount(); ++i) {
+        if (pTable->roleOf(i) == qa::AsmRole::Target) {
+            nTargetRow = i;
+            break;
+        }
+    }
+    expect(nTargetRow >= 0 && pTable->fromEditable(nTargetRow) && pTable->setTargetEvery(nTargetRow, true), "a target row picks shoot every time");
+    expect(pTable->setLookAt(nRow, QStringLiteral("左上角")), "type a look-at");
+    expect(pTable->applyNow(), "table applied", pTable->statusText());
+    qa::AssemblyDef dSol;
+    const qv::StationDef* pSt = pRig->sol.station(kAsm);
+    expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == nRows0 + 1, "solution has the extra row");
+    if (dSol.vecPositions.size() != nRows0 + 1 || nTargetRow < 0) return 1;
+    expect(dSol.vecPositions.last().eRole == qa::AsmRole::TargetRef && dSol.vecPositions.last().nPoint == 3 && dSol.vecPositions.last().strLookAt == QStringLiteral("左上角"),
+           "solution row is a target+object on point 3 looking at the top-left");
+    expect(dSol.vecPositions.at(nTargetRow).bTargetEvery, "the target row shoots every time");
+    expect(pTable->summaryText().contains(QStringLiteral("3 点")), "summary counts the target+object point", pTable->summaryText());
+    // 20261026 ZJH 换相机：看哪个 Mark 空着的行跟到那台相机在看的那一处
+    const QString strCamRef = dSol.vecPositions.last().strCamera;   // 20261026 ZJH 目标+对象那台
+    int nOther = -1;   // 20261026 ZJH 别的相机上、看哪个 Mark 空着的一行
+    for (int i = 0; i < nRows0; ++i) {
+        if (dSol.vecPositions.at(i).strCamera != strCamRef && dSol.vecPositions.at(i).strLookAt.isEmpty()) {
+            nOther = i;
+            break;
+        }
+    }
+    expect(nOther >= 0, "a row on another camera");
+    if (nOther < 0) return 1;
+    auto* pCam = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(nOther, AsmPositionTable::ColCamera));
+    expect(pCam != nullptr, "camera combo found");
+    if (!pCam) return 1;
+    pCam->setCurrentIndex(pCam->findData(strCamRef));
+    pump(50);
+    expect(pTable->lookAtOf(nOther) == QStringLiteral("左上角"), "an empty look-at follows the camera it moved to", pTable->lookAtOf(nOther));
+    pCam->setCurrentIndex(0 == pCam->findData(strCamRef) ? 1 : 0);   // 20261026 ZJH 再换走（看哪个 Mark 已填：不再动）
+    pump(50);
+    expect(pTable->lookAtOf(nOther) == QStringLiteral("左上角"), "a filled look-at stays when the camera changes again");
+    expect(pTable->statusText().contains(QStringLiteral("都在看")), "two cameras looking at the same mark are pointed out", pTable->statusText());
+    // 20261027 ZJH 已配对的行（点 1 或 2 上的对象）改成目标+对象：重给空着的点号（3 已被上料行占了 → 4）
+    int nObj = -1;   // 20261027 ZJH 一行对象
+    for (int i = 0; i < pTable->rowCount(); ++i) {
+        if (pTable->roleOf(i) == qa::AsmRole::Object) {
+            nObj = i;
+            break;
+        }
+    }
+    expect(nObj >= 0 && pTable->setRole(nObj, qa::AsmRole::TargetRef), "a paired object row becomes a target+object");
+    expect(nObj >= 0 && pTable->pointOf(nObj) == 4, "it moves to the next free point", QString::number(nObj >= 0 ? pTable->pointOf(nObj) : -1));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261010 ZJH 父进程一侧：起子进程跑一个场景
 int runAsmUiChildProcess(const QString& strScenario, QString* pOut) {
     QTemporaryDir root;
@@ -8139,6 +8342,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
+    else if (strScenario == QStringLiteral("wizardref")) nRc = scenarioWizardRef();                 // 20261026 ZJH P2-g3 / g4
+    else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
     else if (strScenario == QStringLiteral("boardpick")) nRc = scenarioBoardPick();                 // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("inspectorpick")) nRc = scenarioInspectorPick();         // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
@@ -8623,4 +8828,20 @@ TEST_CASE("P2-e2b production grid assembly: four positions on two cameras give o
     const int nRc = runAsmUiChildProcess(QStringLiteral("gridasm"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+object row with loop / recheck off; look-at reaches the solution; step 4 sets the reference from the image centre or typed values through the hook; step 5 trial gate names a missing reference") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardref"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardref")));
+}
+
+TEST_CASE("P2-g3 position table target+object: the role takes the first free point and greys target-from; a target row shoots every time; the look-at reaches the solution, follows a camera move when empty, and two cameras on one mark are pointed out") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tableref"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tableref")));
 }

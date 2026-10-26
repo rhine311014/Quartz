@@ -28,7 +28,8 @@ class AsmPositionTable : public QWidget {
     Q_OBJECT
 public:
     // 20261010 ZJH 列
-    enum Column { ColName = 0, ColCamera, ColRole, ColPoint, ColMount, ColStation, ColCount };
+    // 20261026 ZJH P2-g3 加「看哪个 Mark」（文字，空 = 按相机）与「目标从哪来」（只目标行：拍一次留着 / 每次拍）
+    enum Column { ColName = 0, ColCamera, ColRole, ColPoint, ColMount, ColLookAt, ColFrom, ColStation, ColCount };
     // 20261010 ZJH 应用一份新表：返回真 = 表已进方案（*pErr 非空时是附带的告警，例如重装没成）；返回假 = 没改成、方案原样
     using ApplyFn = std::function<bool(const assembly::AssemblyDef& def, QString* pErr)>;
 
@@ -61,6 +62,10 @@ public:
     bool followSelectable(int nRow) const;             // 安装下拉里「随动」能不能选（20261014 ZJH Q10b-T6 起恒真）
     bool setMount(int nRow, assembly::AsmMount eMount);   // 20261014 ZJH Q10b-T6 选安装方式（按相机联动）
     assembly::AsmMount mountOf(int nRow) const;           // 20261014 ZJH Q10b-T6 安装下拉此刻选的（没有这一行 = 固定）
+    bool setLookAt(int nRow, const QString& strLookAt);   // 20261026 ZJH P2-g3 填「看哪个 Mark」
+    QString lookAtOf(int nRow) const;                     // 20261026 ZJH P2-g3 「看哪个 Mark」格此刻的字
+    bool setTargetEvery(int nRow, bool bEvery);           // 20261026 ZJH P2-g3 选「目标从哪来」（只目标行能选）
+    bool fromEditable(int nRow) const;                    // 20261026 ZJH P2-g3 「目标从哪来」能不能选（目标行）
     QWidget* cellWidgetForTest(int nRow, int nCol) const;  // 20261014 ZJH Q10b 评审 B-I3 用例口子：某一格的控件（发合成滚轮）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字
@@ -79,6 +84,8 @@ private:
     void readBack();                                   // 20261010 ZJH 表格 → m_vecRows（新行的位置工位名跟着位置名走）
     void linkMount(int nRow);                          // 20261014 ZJH Q10b-T6 第 nRow 行改了安装：同一台相机的别的行跟着换
     void adoptMount(int nRow);                         // 20261014 ZJH Q10b-T6 第 nRow 行换了相机：跟那台相机已有行的安装方式
+    void adoptLookAt(int nRow);                        // 20261026 ZJH P2-g3 第 nRow 行换了相机、「看哪个 Mark」空着：跟那台相机已在看的那一处
+    QString lookAtClash() const;                       // 20261026 ZJH P2-g3 两台不同相机看同一处：说法（没有 = 空）
     void notePending();                                // 20261010 ZJH 与方案那一份比：不同才算有改动，有改动就起停手定时器
     void refreshButtons();                             // 20261010 ZJH 增删按钮的可用性与折叠头的摘要
     void setStatus(const QString& strText, bool bError);   // 20261010 ZJH 状态行
