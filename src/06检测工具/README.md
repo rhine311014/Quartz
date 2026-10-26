@@ -35,7 +35,7 @@
 | `13几何运算` | `GeoCalc` | `quartz_tool_geocalc` | 测量 | 已落地（T1） |
 | `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
 | `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
-| `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」）+ Q16b 取样 |
+| `16OCR` | `Ocr` | `quartz_tool_ocr` | AI | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」）+ Q16b 取样 |
 | `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
 | `18计算` | `Calc` | `quartz_tool_calc` | 判定 | P5（09-29）：按表达式算上游的值并判上下限；引擎在 `01视觉内核/abi/Expr.*`（09-30 合 main 时从 `00公共` 搬来，编进 `quartz_abi.dll`；设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`） |
 | `20发送结果` | `SendResult` | `quartz_tool_sendresult` | 通信 | 已落地（M4-P5） |
@@ -61,16 +61,24 @@
 | `41景深融合` | `DepthOfFieldFusion` | `quartz_tool_edof` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `42去模糊` | `Deblur` | `quartz_tool_deblur` | 采集 | 已落地（09-23） |
 | `43条件` | `Condition` | `quartz_tool_condition` | 逻辑 | ④ 条件跳过（09-27）：只写 branch，谁跑谁不跑由引擎定 |
-| `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | 检测 | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
-| `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | 检测 | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
-| `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
+| `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | AI | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
+| `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | AI | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
+| `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | AI | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
 | `47趋势边缘` | `TrendEdge` | `quartz_tool_trendedge` | 检测 | P8a（09-30，A-16）：沿线 / 圆弧逐点找边看走势——缺陷段、突变；路径与量测与卡尺阵列共用 `00公共/CaliperPath.h`，走势分析在 `00公共/TrendAnalysis.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`） |
 | `48粗定位` | `BvRoughLocate` | `quartz_tool_bvroughlocate` | 定位 | 对位 P1-5a（10-05）：BetterVision「101 基础粗定位工具」复刻（显示名「BV 粗定位」）——区域 NCC / 几何形状模型（近似）/ 固定点三选一 + 第二参考点 + 候补模板 0..4；BV 模板数据与 Model.xml 读取在 `00公共/BvRoughModel.h`、彩色转灰与清晰度量在 `00公共/BvRoughImage.h`（见文末「对位 P1-5a」） |
 | `49点集拟合` | `FitPoints` | `quartz_tool_fitpoints` | 测量 | Q16a-P3（10-21，MERLIC Fit Circle / Fit Segment）：读上游节点的 `rows / cols`（斑点各斑、三个匹配各实例、卡尺阵列 / 趋势边缘各点、颜色识别格中心）拟合圆或直线，输出与找圆 / 拟合直线同名（见文末「Q16a」） |
 | `50数据历史` | `DataHistory` | `quartz_tool_datahistory` | 判定 | Q16a-P4（10-21，MERLIC Determine Data History）：一个上游数值进环形缓冲，出均值 / 中位 / 最值 / 标准差 / 良率并判定（见文末「Q16a」） |
 | `51颜色识别` | `ColorRecognize` | `quartz_tool_colorrecognize` | 检测 | Q16c-P1（10-21，MERLIC Recognize Color）：按教过的颜色类（亮度归一化的 U / V 两维高斯，存在 `classes` 里）判识别框里每一格的颜色，出颜色名 / 分数 / 占比与序列；用「取样」教颜色（见文末「Q16c」） |
 
-分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
+分类（按 `category()` 现状，共 9 类）：采集、定位、测量、检测、判定、追溯、通信、输出、AI。
+
+> 20261027 ZJH A1（设计 `docs/superpowers/specs/2026-10-27-quartz-a1-ai-ocr-design.md`）：44 / 45 / 46 与 16 OCR 归「AI」——插件 `category()` 串改「AI」、
+> 三个 DL 显示名改「AI 分类 / AI 缺陷检测 / AI 缺陷分割」（typeName 不动）；界面侧 `ToolCategory::Ai` 追加在枚举末尾。
+> OCR 加「识别引擎」`engine`：`classic`（缺省，旧方案没有这个键 = 传统字体，逐字不变）/ `deep`（HALCON 26.05 自带深度 OCR，免训练）；
+> 深度下 `deepModel`（compact 缺省 / default）、`device`（自动 / CPU / GPU，自动遇到用不了的 GPU 退 CPU）；识别区域按基准摆正裁出来（`00公共/DlPackage` 的 `cropRect1`）再识别；
+> 输出字段与判定同传统：`text` = 各行串接、词之间不加空格，`lines` 逐行，`confidence` = 各字首选置信度的最小值，`rejectCount` = 0；
+> 深度下开字模比对 = 配置错；单帧上限 `timeoutMs` 套 `apply_deep_ocr`。CPU 实测（chip_01 两行 12 字）：精简首帧约 0.7 s（含读模型）、之后约 0.1 s；标准首帧约 1.25 s。
+> 识别区域别框到边上的斑点：深度 OCR 会把它读成标点（chip_01 区域右缘放到 710 时多读出一个「.」）——要只认字母数字，用正则约束。
 
 > 20260923 ZJH **订正两处**：① 原文说「共 7 类……暂无通信分类」，而通信节点 2026-09-13 就落地了；
 > ② 注意 `ITool::category()`（中文串）与界面侧 `ToolCatalog` 的 `ToolCategory` 枚举是**两套独立的分法**，

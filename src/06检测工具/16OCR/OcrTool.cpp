@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
+#include "DlPackage.h"     // 20261027 ZJH A1-a1b cropRect1：深度 OCR 的识别区域按基准摆正裁出来
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
 namespace {
@@ -116,7 +117,93 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         QString strOcvError;                       // 非空 = 字模比对配置错（没示教、文件读不了、位深变了）：OCR 的输出照写，最后按配置错返回
         HalconCpp::HRegion hoOcvDiff;              // 差异区域（原图坐标），画轮廓用
         hoOcvDiff.GenEmptyRegion();                // 缺省构造的区域是未初始化句柄，没比的时候也得是个能 Connection 的空区域
-        if (!bOutside) {
+        const bool bDeep = m_params.engine() == QLatin1String("deep");   // 20261027 ZJH A1-a1b 深度 OCR
+        bool bDeepTimedOut = false;                // 20261027 ZJH 深度 OCR 超了单帧上限：这一帧没认完（同 find_text 超时的口径）
+        // 20261027 ZJH A1-a1b：字符数 / 置信度 / 比对文本 / 正则四项判定收成一处（原来写在传统分支末尾），两种引擎共用
+        auto fnJudge = [&]() {
+            bCountOk = abi::CheckItem::inRange(dCharCount, m_params.charCountMin(), m_params.charCountMax());
+            // 20260906 ZJH Ruling 35：charCount==0（真实的 0，扫了但没有字符，不是出图的 NaN）时"没有字符可谈
+            // 置信度"，不适用不是失败——判定交给字符数窗口（countMin=0 是合法配置，如刹车盘这类无字图案；
+            // 一维码/二维码的 countMin=0 已经能过，OCR 之前默认 ignoreReject=true 下 confidence 恒为 NaN、
+            // inRange 对 NaN 恒 false，导致这条合法配置永远过不了，三个追溯算子行为不一致）。
+            // confidence 字段本身仍输出 NaN（不伪造成 0/1），只是不参与这条判定
+            bConfOk = (dCharCount == 0.0) ? true : abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
+            if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
+            // 20260913 ZJH M6d / A-29：正则已在 fromSet 里包成锚定式并编译好。
+            // 一个字都没认出来时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCharCount
+            if (!m_params.pattern().isEmpty())
+                bPatternOk = (dCharCount > 0.0) && m_params.patternRe().match(strText).hasMatch();
+        };
+        if (!bOutside && bDeep) {
+            // ---- 20261027 ZJH A1-a1b 深度 OCR（裁定 A1-4…A1-7）----
+            if (m_params.ocvMode()) {
+                // 20261027 ZJH 字模比对按传统分割出的字逐个比：深度下没有那套分割——是一条判定，不悄悄不比
+                strOcvError = QCoreApplication::translate("OcrTool", "深度 OCR 不做字模比对（字模比对按传统分割出的字逐个比）：换回传统字体，或关掉「字模比对」");
+                m_bOcvTeachPending = false;   // 20261027 ZJH 评审次要：点了示教也作废（不留到切回传统后的第一帧去教）
+            } else {
+                if (ctx.stopRequested()) { ctx.strError = QStringLiteral("stop requested"); return abi::ToolStatus::Aborted; }   // 20261027 ZJH 推理慢：开跑前看停止
+                if (ctx.deadlinePassed()) { ctx.strError = QStringLiteral("deadline passed"); return abi::ToolStatus::Timeout; }
+                const OcrRoi roi = m_params.roi();
+                dl::DlCrop crop;      // 20261027 ZJH 识别区域按基准摆正裁出来（同 P7 三个 DL 工具）
+                QString strWhy;       // 20261027 ZJH 不行的原因
+                if (!dl::cropRect1(img, roi.dR1, roi.dC1, roi.dR2, roi.dC2, ctx.hoBase, &crop, &strWhy)) {
+                    ctx.strError = strWhy;
+                    return abi::ToolStatus::Failed;
+                }
+                QVector<DeepOcrWord> vecWords;   // 20261027 ZJH 认出的词（阅读顺序）
+                const DeepOcrEngine::Status eSt = m_deep.read(HalconCpp::HImage(crop.hoImage), m_params.deepModel(), m_params.device(), m_params.timeoutMs(), &vecWords, &strWhy);
+                if (eSt == DeepOcrEngine::Status::ConfigError) {   // 20261027 ZJH 模型读不到 / 设备不可用：配置错、说原因
+                    ctx.strError = strWhy;
+                    return abi::ToolStatus::ConfigError;
+                }
+                if (eSt == DeepOcrEngine::Status::Failed) {
+                    ctx.strError = strWhy;
+                    return abi::ToolStatus::Failed;
+                }
+                if (eSt == DeepOcrEngine::Status::TimedOut) {
+                    bDeepTimedOut = true;   // 20261027 ZJH 读数留「没量到」（NaN），字符数项写明原因
+                } else {
+                    // 20261027 ZJH 裁定 A1-5：同一行的词直接拼、各行串接（同传统：字符串里没有空格）；字数；各字首选置信度取最小
+                    int nLastLine = 0;      // 20261027 ZJH 上一个词的行号
+                    int nChars = 0;         // 20261027 ZJH 字数
+                    double dMinConf = dNaN;
+                    for (const DeepOcrWord& w : vecWords) {
+                        if (lstLines.isEmpty() || w.nLine != nLastLine) {
+                            lstLines.push_back(QString());
+                            nLastLine = w.nLine;
+                        }
+                        lstLines.last() = lstLines.last().toString() + w.strWord;
+                        strText += w.strWord;
+                        nChars += w.nChars;
+                        if (w.nChars > 0 && !std::isnan(w.dMinConf) && (std::isnan(dMinConf) || w.dMinConf < dMinConf)) dMinConf = w.dMinConf;
+                    }
+                    dCharCount = static_cast<double>(nChars);
+                    dConfidence = nChars > 0 ? dMinConf : dNaN;
+                    dRejectCount = 0.0;   // 20261027 ZJH 深度 OCR 没有拒识类
+                    dLineCount = static_cast<double>(lstLines.size());
+                }
+                fnJudge();
+                // 20261027 ZJH 词框画回原图（过裁剪矩阵；颜色跟整体判定，同传统的字框）
+                const bool bWordsOk = bCountOk && bConfOk && bTextOk && bPatternOk;
+                const HalconCpp::HHomMat2D hoToImage(crop.hvToImage);
+                for (const DeepOcrWord& w : vecWords) {
+                    const double dUr = -std::sin(w.dPhi), dUc = std::cos(w.dPhi);   // 20261027 ZJH 词框长边方向
+                    const double dVr = dUc, dVc = -dUr;                             // 20261027 ZJH 短边方向（法向）
+                    abi::OverlayItem box;
+                    box.kind = abi::OverlayKind::Polyline;
+                    box.color = bWordsOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
+                    static const int s_arrCorner[5][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};   // 20261027 ZJH 四角再回到第一角（闭合）
+                    for (const auto& k : s_arrCorner) {
+                        double dR = 0.0, dC = 0.0;
+                        const double dCr = w.dRow + k[0] * w.dLen1 * dUr + k[1] * w.dLen2 * dVr;
+                        const double dCc = w.dCol + k[0] * w.dLen1 * dUc + k[1] * w.dLen2 * dVc;
+                        hoToImage.AffineTransPixel(dCr, dCc, &dR, &dC);   // 20261027 ZJH cropRect1 恒裁剪（不是整图），恒过矩阵
+                        box.pts.push_back(QPointF(dC, dR));
+                    }
+                    ov.push_back(box);
+                }
+            }
+        } else if (!bOutside) {
             // 20260905 ZJH .omc 是 MLP 分类器、.occ 是 CNN 分类器，两套算子不通用，按扩展名分派——不做成独立 engine
             // 参数：用户选字体已隐含分类器，再给一个开关只会让两者不一致时行为不可预测（brief Step 5 同一取舍）
             const bool bCnn = m_params.font().endsWith(QStringLiteral(".occ"), Qt::CaseInsensitive);
@@ -295,18 +382,7 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
                 strText.clear();
                 lstLines.clear();
             }
-            bCountOk = abi::CheckItem::inRange(dCharCount, m_params.charCountMin(), m_params.charCountMax());
-            // 20260906 ZJH Ruling 35：charCount==0（真实的 0，扫了但没有字符，不是出图的 NaN）时"没有字符可谈
-            // 置信度"，不适用不是失败——判定交给字符数窗口（countMin=0 是合法配置，如刹车盘这类无字图案；
-            // 一维码/二维码的 countMin=0 已经能过，OCR 之前默认 ignoreReject=true 下 confidence 恒为 NaN、
-            // inRange 对 NaN 恒 false，导致这条合法配置永远过不了，三个追溯算子行为不一致）。
-            // confidence 字段本身仍输出 NaN（不伪造成 0/1），只是不参与这条判定
-            bConfOk = (dCharCount == 0.0) ? true : abi::CheckItem::inRange(dConfidence, m_params.confidenceMin(), 1e9);
-            if (!m_params.expectText().isEmpty()) bTextOk = (strText == m_params.expectText());
-            // 20260913 ZJH M6d / A-29：正则已在 fromSet 里包成锚定式并编译好。
-            // 一个字都没认出来时 strText 是空串，空串不该被任何正则判为合格，所以先看 dCharCount
-            if (!m_params.pattern().isEmpty())
-                bPatternOk = (dCharCount > 0.0) && m_params.patternRe().match(strText).hasMatch();
+            fnJudge();   // 20261027 ZJH A1-a1b 四项判定（收进上面的 fnJudge，两种引擎共用）
             // ---- 20260930 ZJH P8b 字模比对（裁定 P8-d / P8-d′ / P8-e）：用同一套分割出的字，逐字与字模比灰度 ----
             if (m_params.ocvMode() && bFindTextTimedOut) {
                 // 找文本超时：这一帧的字没找完，字数是假的——不示教、不比对（字符数那一行已写明超时，一个根因一行红）；
@@ -383,6 +459,10 @@ abi::ToolStatus OcrTool::run(abi::ToolContext& ctx) {
         // 20260929 ZJH 超时写明原因与实际上限（0 = 自动时也写出生效的毫秒数）
         if (bFindTextTimedOut) {
             itCount.strNote = QCoreApplication::translate("OcrTool", "找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」")
+                                  .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
+        } else if (bDeepTimedOut) {
+            // 20261027 ZJH A1-a1b 深度 OCR 超时：同上写明实际上限
+            itCount.strNote = QCoreApplication::translate("OcrTool", "深度 OCR 超时（apply_deep_ocr 超过 %1 ms）没认完：缩小识别区域，或换「精简」模型")
                                   .arg(ScopedOperatorTimeout::effectiveMs(m_params.timeoutMs()));
         }
         items.push_back(itCount);

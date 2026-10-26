@@ -9514,6 +9514,25 @@
         </message>
     </context>
     <context>
+        <name>DeepOcrEngine</name>
+        <message>
+            <source>选了 GPU，但本机没有可用的 GPU</source>
+            <translation>GPU was chosen but this machine has no usable GPU</translation>
+        </message>
+        <message>
+            <source>本机的深度学习运行时认不到 CPU 设备</source>
+            <translation>The deep learning runtime on this machine does not see a CPU device</translation>
+        </message>
+        <message>
+            <source>深度 OCR 模型载入失败（HALCON 26.05 装全了没有？）：%1</source>
+            <translation>Loading the deep OCR models failed (is HALCON 26.05 fully installed?): %1</translation>
+        </message>
+        <message>
+            <source>深度 OCR 识别失败：%1</source>
+            <translation>Deep OCR recognition failed: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>DeformableMatchParams</name>
         <message>
             <source>模型区域太小（%1×%2）：至少 16×16</source>
@@ -12436,6 +12455,10 @@
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>深度 OCR 不做字模比对（字模比对按传统分割出的字逐个比）：换回传统字体，或关掉「字模比对」</source>
+            <translation>Deep OCR does no character template check (it compares the characters cut out by the classic segmentation one by one): switch back to classic fonts, or turn off "Character template check"</translation>
+        </message>
+        <message>
             <source>找文本超时，这一帧的字没找完，没法示教字模：缩小识别区域或调大「单帧找文本上限」后再示教</source>
             <translation>Text finding timed out and did not find all characters in this frame, so no templates can be taught: shrink the recognition region or increase "Text finding limit per frame", then teach again</translation>
         </message>
@@ -12446,6 +12469,10 @@
         <message>
             <source>找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」</source>
             <translation>Text finding timed out (find_text exceeded %1 ms) before finishing: shrink the recognition region, raise the minimum character height, or increase "Text finding limit per frame"</translation>
+        </message>
+        <message>
+            <source>深度 OCR 超时（apply_deep_ocr 超过 %1 ms）没认完：缩小识别区域，或换「精简」模型</source>
+            <translation>Deep OCR timed out (apply_deep_ocr took more than %1 ms) before it finished: make the reading region smaller, or switch to the "Compact" model</translation>
         </message>
     </context>
     <context>
@@ -28392,6 +28419,10 @@ Connection status appears here after starting</translation>
     <context>
         <name>quartz::ui::LimitSheet</name>
         <message>
+            <source>自带判定（阈值在工具里）</source>
+            <translation>Judged by the tool itself (thresholds are in the tool)</translation>
+        </message>
+        <message>
             <source>不限</source>
             <translation>Unlimited</translation>
         </message>
@@ -28495,6 +28526,10 @@ Read-only: %1</translation>
         <message>
             <source>（%1）</source>
             <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>这个 AI 工具的判定阈值（置信度、异常分数、各类面积……）在工具自己的参数里改</source>
+            <translation>This AI tool's judgement thresholds (confidence, anomaly score, area per class...) are set in the tool's own parameters</translation>
         </message>
         <message>
             <source>%1
@@ -36588,10 +36623,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>recognition</translation>
         </message>
         <message>
-            <source>识别印刷字符；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）</source>
-            <translation>Reads printed characters; turn on "Template verification" to also check print quality character by character (missing strokes, extra ink, smearing)</translation>
-        </message>
-        <message>
             <source>字模</source>
             <translation>glyph template</translation>
         </message>
@@ -36736,12 +36767,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>chain</translation>
         </message>
         <message>
-            <source>深度学习分类</source>
-            <translation>DL Classification</translation>
+            <source>AI 分类</source>
+            <translation>AI classification</translation>
+        </message>
+        <message>
+            <source>AI 缺陷检测</source>
+            <translation>AI defect detection</translation>
+        </message>
+        <message>
+            <source>AI 缺陷分割</source>
+            <translation>AI defect segmentation</translation>
         </message>
         <message>
             <source>用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品</source>
             <translation>Uses a classification delivery package exported by QuartzDeepLearningTool to decide "which class is this": good / each kind of defect</translation>
+        </message>
+        <message>
+            <source>识别印刷字符（传统字体，或免训练的深度 OCR）；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）</source>
+            <translation>Reads printed characters (classic fonts, or deep OCR with no training); turn on "Character template check" to also check the print quality character by character (missing strokes, extra ink, smudges)</translation>
         </message>
         <message>
             <source>深度学习</source>
@@ -36760,20 +36803,12 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>DL</translation>
         </message>
         <message>
-            <source>深度学习异常检测</source>
-            <translation>DL Anomaly Detection</translation>
-        </message>
-        <message>
             <source>只用良品训练的模型给一个异常分数：分数超过阈值就是没见过的样子</source>
             <translation>A model trained on good parts only gives an anomaly score: above the threshold means it has never seen anything like it</translation>
         </message>
         <message>
             <source>异常</source>
             <translation>anomaly</translation>
-        </message>
-        <message>
-            <source>深度学习分割</source>
-            <translation>DL Segmentation</translation>
         </message>
         <message>
             <source>模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大</source>

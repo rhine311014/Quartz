@@ -200,6 +200,34 @@
             <translation>Weight A</translation>
         </message>
         <message>
+            <source>AI 分类</source>
+            <translation>AI classification</translation>
+        </message>
+        <message>
+            <source>AI 推理设备</source>
+            <translation>AI inference device</translation>
+        </message>
+        <message>
+            <source>AI 缺陷分割</source>
+            <translation>AI defect segmentation</translation>
+        </message>
+        <message>
+            <source>AI 缺陷检测</source>
+            <translation>AI defect detection</translation>
+        </message>
+        <message>
+            <source>AI 边缘</source>
+            <translation>AI edges</translation>
+        </message>
+        <message>
+            <source>AI 边缘置信度</source>
+            <translation>AI edge confidence</translation>
+        </message>
+        <message>
+            <source>AI 边缘：边像素的置信度下限（0.5–1；0.5 = 不滤）。假边多就调高，边断了就调低</source>
+            <translation>AI edges: lower confidence limit for edge pixels (0.5–1; 0.5 = no filtering). Raise it when there are false edges, lower it when edges break up</translation>
+        </message>
+        <message>
             <source>B 一次最多变多少</source>
             <translation>How much B may change per part</translation>
         </message>
@@ -1288,6 +1316,14 @@
             <translation>Affine (6)</translation>
         </message>
         <message>
+            <source>传统字体</source>
+            <translation>Classic fonts</translation>
+        </message>
+        <message>
+            <source>传统字体：选字体、调分割（快，要调）。深度 OCR：HALCON 自带的找字 + 认字模型，免训练、自己找字、自己转正——多行、倾斜、背景乱时省事；CPU 上一帧几百毫秒。判定（字符数、置信度、比对文本、正则）两种共用</source>
+            <translation>Classic fonts: choose a font and tune the segmentation (fast, needs tuning). Deep OCR: HALCON's built-in text detection + recognition models, no training, finds and straightens the text itself — easier with several lines, tilted text or a busy background; a few hundred milliseconds per frame on the CPU. The judgement (character count, confidence, expected text, pattern) is shared</translation>
+        </message>
+        <message>
             <source>位 j = 模板 j 启用（品种的候补有效位）；区间里没启用的候补跳过，模板 0 不看这一位、恒参与</source>
             <translation>Bit j = template j enabled (the product's candidate-valid flags); disabled candidates in the range are skipped; template 0 ignores this bit and always takes part</translation>
         </message>
@@ -2164,6 +2200,10 @@
             <translation>Caliper Array</translation>
         </message>
         <message>
+            <source>卡尺：沿框垂直方向找灰度跳变（快、明暗清楚时最准）。AI 边缘：HALCON 自带的边缘模型在两个框罩住的区域出边，框里取置信的边点拟直线——低对比、反光、毛刺边时用它（CPU 上每帧慢几十到几百毫秒）</source>
+            <translation>Caliper: finds gray value steps across each box (fast, most accurate with clear contrast). AI edges: HALCON's built-in edge model finds edges in the area of the two boxes and fits a line to the confident edge points in each box — use it for low contrast, reflections or burred edges (tens to hundreds of milliseconds slower per frame on the CPU)</translation>
+        </message>
+        <message>
             <source>压黑占比</source>
             <translation>Shadow clip ratio</translation>
         </message>
@@ -2952,6 +2992,10 @@
             <translation>Multi-template: a JSON array, each item {name, on, refImage, modelRoi, maskFile, clutterFile}. Empty = use only the single set above (single template). Names must be non-empty and unique — HALCON uses them to tell which template matched each found instance.</translation>
         </message>
         <message>
+            <source>多相机工位：读哪台相机的图（工位相机之一）；空 = 工位第一台。单相机工位留空</source>
+            <translation>Multi-camera station: which camera's image to read (one of the station cameras); empty = the station's first camera. Leave empty on a single-camera station</translation>
+        </message>
+        <message>
             <source>多码制清单</source>
             <translation>Symbology list</translation>
         </message>
@@ -3542,6 +3586,10 @@
         <message>
             <source>开运算半径</source>
             <translation>Opening radius</translation>
+        </message>
+        <message>
+            <source>开：发以顶点为原点、边 1 朝向为转角的基准（参考 = 两个框摆的位置），挂在后面的工具跟着走。关（缺省）：不发，后面的工具照旧跟前面的基准。装配拍照位置的找顶点节点自动打开</source>
+            <translation>On: outputs a base with the corner as origin and the direction of edge 1 as rotation (reference = where the two boxes are placed); the tools after it follow it. Off (default): no base, the tools after it keep following the earlier base. Turned on automatically for the find-corner node of an assembly shot position</translation>
         </message>
         <message>
             <source>开：料的朝向按约 0 / 90 / 180 / 270° 分 4 槽，各槽各自示教（夹爪转不了那么多、或料正反摆放要换抓法时用）；关：一槽，料转多少夹爪跟着转多少</source>
@@ -4920,6 +4968,10 @@
             <translation>Std dev factor</translation>
         </message>
         <message>
+            <source>标准（准）</source>
+            <translation>Default (accurate)</translation>
+        </message>
+        <message>
             <source>标定</source>
             <translation>Calibration</translation>
         </message>
@@ -5400,20 +5452,16 @@
             <translation>Light on dark</translation>
         </message>
         <message>
+            <source>深度 OCR（免训练）</source>
+            <translation>Deep OCR (no training)</translation>
+        </message>
+        <message>
             <source>深度图</source>
             <translation>Depth map</translation>
         </message>
         <message>
-            <source>深度学习分割</source>
-            <translation>DL Segmentation</translation>
-        </message>
-        <message>
-            <source>深度学习分类</source>
-            <translation>DL Classification</translation>
-        </message>
-        <message>
-            <source>深度学习异常检测</source>
-            <translation>DL Anomaly Detection</translation>
+            <source>深度模型</source>
+            <translation>Deep model</translation>
         </message>
         <message>
             <source>混合</source>
@@ -6208,6 +6256,14 @@
             <translation>The exact options map each endpoint to world coordinates before computing, so distortion has no effect however large; the approximate options can only convert by the local scale at an anchor point and drift across strongly distorted areas — when the upstream only provides a scalar (caliper width, blob area), only the approximate options can be used</translation>
         </message>
         <message>
+            <source>精简（快）</source>
+            <translation>Compact (fast)</translation>
+        </message>
+        <message>
+            <source>精简：模型小、CPU 上快一倍左右；标准：大一些、难认的字更稳</source>
+            <translation>Compact: smaller model, about twice as fast on the CPU; Default: larger, steadier on hard-to-read characters</translation>
+        </message>
+        <message>
             <source>精细</source>
             <translation>Very fine</translation>
         </message>
@@ -6548,6 +6604,10 @@
             <translation>Auto: use the GPU if there is one, otherwise fall back to the CPU (the cycle time may be an order of magnitude slower — watch the node time). Packages optimized with TensorRT (precision fp16 / int8) run only on a GPU</translation>
         </message>
         <message>
+            <source>自动：有可用的 GPU 用 GPU，没有或用不了用 CPU</source>
+            <translation>Auto: use the GPU when one is usable, otherwise the CPU</translation>
+        </message>
+        <message>
             <source>自动：模型点数远超区域周长（件表面有纹理/点阵）时，自动平滑参考图、按梯度分位数定阈值并滤掉碎段重训，只留轮廓；关 = 纯 HALCON 行为</source>
             <translation>Auto: when the model has far more points than the region perimeter (textured/dot-matrix part surface), the reference image is smoothed automatically, thresholds are set from gradient quantiles, fragments are filtered out and the model is retrained so only the outline remains; Off = plain HALCON behavior</translation>
         </message>
@@ -6872,6 +6932,10 @@
             <translation>Recognition region</translation>
         </message>
         <message>
+            <source>识别引擎</source>
+            <translation>Recognition engine</translation>
+        </message>
+        <message>
             <source>识别文本</source>
             <translation>Recognized text</translation>
         </message>
@@ -7160,6 +7224,10 @@
             <translation>Output image height</translation>
         </message>
         <message>
+            <source>输出基准</source>
+            <translation>Output base</translation>
+        </message>
+        <message>
             <source>输出幅值曲线</source>
             <translation>Output amplitude profile</translation>
         </message>
@@ -7266,6 +7334,10 @@
         <message>
             <source>边缘容差倍数</source>
             <translation>Edge tolerance factor</translation>
+        </message>
+        <message>
+            <source>边缘来源</source>
+            <translation>Edge source</translation>
         </message>
         <message>
             <source>边缘点数</source>
@@ -7790,12 +7862,24 @@
             <translation>Min area ratio</translation>
         </message>
         <message>
+            <source>顶点 x（列）</source>
+            <translation>Corner x (column)</translation>
+        </message>
+        <message>
+            <source>顶点 y（行）</source>
+            <translation>Corner y (row)</translation>
+        </message>
+        <message>
             <source>顶点列</source>
             <translation>Corner column</translation>
         </message>
         <message>
             <source>顶点应当是多少度。这里的夹角是**有向**的 0–180°：90 是直角、180 是一条直线、小于 90 是锐角——与「两条无向直线的夹角」不同，后者分不出 120° 和 60°</source>
             <translation>What angle the corner should have. The angle here is **directed**, 0–180°: 90 is a right angle, 180 is a straight line, below 90 is acute — unlike "the angle between two undirected lines", which cannot tell 120° from 60°</translation>
+        </message>
+        <message>
+            <source>顶点朝向</source>
+            <translation>Corner direction</translation>
         </message>
         <message>
             <source>顶点行</source>

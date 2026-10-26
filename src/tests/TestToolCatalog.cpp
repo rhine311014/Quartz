@@ -131,3 +131,24 @@ TEST_CASE("工具目录：新人问法能搜到——「直径」「圆心」找
     CHECK_FALSE(has(ToolCatalog::byPurpose(ToolPurpose::Presence), "Template"));   // 按目的翻仍不露隐藏的
     CHECK(ToolCatalog::search(QString()).isEmpty());   // 空查询不返回全表——那会让"输入前"看起来像搜到了所有东西
 }
+
+// 20261027 ZJH A1-a1a（设计 2026-10-27-quartz-a1-ai-ocr-design.md 裁定 A1-1 / A1-2）：三个深度学习工具与 OCR 归「AI」类、新显示名、沿用测量色；别的类不动
+TEST_CASE("A1-a1a AI category: the three DL tools and OCR are in AI with their new names; other tools keep their category") {
+    const QStringList lstAi = {QStringLiteral("DlClassify"), QStringLiteral("DlAnomaly"), QStringLiteral("DlSegment"), QStringLiteral("Ocr")};
+    for (const QString& strType : lstAi) {
+        INFO(strType.toStdString());
+        CHECK(ToolCatalog::info(strType).category == ToolCategory::Ai);
+    }
+    CHECK(ToolCatalog::info(QStringLiteral("DlClassify")).strDisplay == QStringLiteral("AI 分类"));
+    CHECK(ToolCatalog::info(QStringLiteral("DlAnomaly")).strDisplay == QStringLiteral("AI 缺陷检测"));
+    CHECK(ToolCatalog::info(QStringLiteral("DlSegment")).strDisplay == QStringLiteral("AI 缺陷分割"));
+    CHECK(ToolCatalog::info(QStringLiteral("Ocr")).strDisplay == QStringLiteral("OCR"));
+    CHECK(ToolCatalog::info(QStringLiteral("DataCode")).category == ToolCategory::Code);
+    CHECK(ToolCatalog::info(QStringLiteral("TrendEdge")).category == ToolCategory::Measure);
+    CHECK(ToolCatalog::categoryName(ToolCategory::Ai) == QStringLiteral("AI"));
+    CHECK(ToolCatalog::categoryColor(ToolCategory::Ai, darkTokens()) == darkTokens().colorNodeMeasure);
+    // 20261027 ZJH 评审次要：搜「Deep OCR」找得到 OCR
+    bool bFound = false;
+    for (const ToolInfo& ti : ToolCatalog::search(QStringLiteral("Deep OCR"))) bFound = bFound || ti.strType == QStringLiteral("Ocr");
+    CHECK(bFound);
+}

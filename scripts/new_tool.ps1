@@ -10,7 +10,7 @@
 #   -Name        类型名（PascalCase，进方案文件与主从参数签名，定了就别改）
 #   -Display     中文显示名（工具箱、节点缺省名）
 #   -Hint        工具目录里「什么时候选它」的一句话
-#   -Category    工具箱类别：Acquire / Match / Locate / Measure / Inspect / Code / Judge / Logic / Comm（Inspect 在工具箱里归 Measure，插件自报「检测」）
+#   -Category    工具箱类别：Acquire / Match / Locate / Measure / Inspect / Code / Judge / Logic / Comm / Ai（Inspect 在工具箱里归 Measure，插件自报「检测」；Ai 是 A1 加的 AI 类）
 #   -Purpose     按目的选工具的标签（ToolPurpose）：Presence / Position / Dimension / Defect / Color / Code / Text / Logic / Output，多个用逗号或空格隔开
 #   -Aliases     搜索别名，多个用逗号或空格隔开
 #   -PerInstance 逐个检测时怎么对待：Eligible（能逐个跑，测量 / 定位 / 图像处理）/ Consumer（在外面用区的结果：汇总、分流、输出）/ Cannot（要多张图或单一参考）
@@ -20,7 +20,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Name,
     [Parameter(Mandatory = $true)][string]$Display,
     [Parameter(Mandatory = $true)][string]$Hint,
-    [ValidateSet('Acquire', 'Match', 'Locate', 'Measure', 'Inspect', 'Code', 'Judge', 'Logic', 'Comm')][string]$Category = 'Measure',
+    [ValidateSet('Acquire', 'Match', 'Locate', 'Measure', 'Inspect', 'Code', 'Judge', 'Logic', 'Comm', 'Ai')][string]$Category = 'Measure',
     [string]$Purpose = 'Dimension',   # 逗号分隔（-File 方式下数组参数传不进来，一律按串收再拆）
     [string]$Aliases = '',            # 逗号分隔（中文逗号也认）
     [ValidateSet('Eligible', 'Consumer', 'Cannot')][string]$PerInstance = 'Eligible',
@@ -75,7 +75,8 @@ $NewDir = Join-Path $ToolsDir $DirName
 if (Test-Path $NewDir) { throw "目录已存在：$NewDir" }
 # 类别：工具箱枚举与插件自报的中文类别
 $CatMap = @{ Acquire = @('Acquire', '采集'); Match = @('Match', '定位'); Locate = @('Locate', '定位'); Measure = @('Measure', '测量');
-             Inspect = @('Measure', '检测'); Code = @('Code', '追溯'); Judge = @('Judge', '判定'); Logic = @('Logic', '逻辑'); Comm = @('Comm', '通信') }
+             Inspect = @('Measure', '检测'); Code = @('Code', '追溯'); Judge = @('Judge', '判定'); Logic = @('Logic', '逻辑'); Comm = @('Comm', '通信');
+             Ai = @('Ai', 'AI') }   # 20261027 ZJH A1：AI 类（深度学习与 OCR）
 $CatEnum = $CatMap[$Category][0]
 $CatZh = $CatMap[$Category][1]
 

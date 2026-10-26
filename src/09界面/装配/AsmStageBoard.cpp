@@ -249,9 +249,8 @@ public:
         m_pTool->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261011 ZJH 不按内容撑宽
         m_pTool->setMinimumContentsLength(8);
         for (const ToolInfo& ti : ToolCatalog::all()) {
-            // 20261011 ZJH 只列能当检测用的：测量（含缺陷、深度学习）、读码识别、匹配（有无）；缺省隐藏的不列
-            if (ti.bHiddenByDefault) continue;
-            if (ti.category != ToolCategory::Measure && ti.category != ToolCategory::Code && ti.category != ToolCategory::Match) continue;
+            // 20261011 ZJH 只列能当检测用的（20261027 ZJH A1：判据收进 asmSlotToolOffered，加了 AI 类）
+            if (!asmSlotToolOffered(ti)) continue;
             if (!lstAvailable.isEmpty() && !lstAvailable.contains(ti.strType)) continue;   // 20261011 ZJH 插件没装上的不列
             m_pTool->addItem(ti.strDisplay, ti.strType);
         }

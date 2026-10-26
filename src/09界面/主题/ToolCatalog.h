@@ -16,7 +16,8 @@ namespace quartz::ui {
 // （ToolBox::rebuildTree），所以只要三个匹配算子在表里排在拟合直线前面，「匹配」就出现在「定位」之前
 // 20260927 ZJH ④：Logic（逻辑）追加在末尾，给「条件」节点——不归判定（产品评审：与判定同色，操作员会把「不放行」读成 NG），
 // 也不能归其它（目录用例要求每个已登记算子都有正经类别）
-enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other, Match, Logic };
+// 20261027 ZJH A1（裁定 A1-1）：Ai（AI 类：深度学习分类 / 异常 / 分割与 OCR）追加在末尾——同上，数值不错位；树上它出现在 OCR 那一行的位置（读码识别之后）
+enum class ToolCategory { Acquire, Locate, Measure, Code, Judge, Comm, Template, Other, Match, Logic, Ai };
 
 // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：**目的**与上面的**类别**是两套正交的分法。
 // 类别答的是"这个算子是什么"（定位/测量/读码…），是工程师的词；目的答的是"我想解决什么"

@@ -848,3 +848,16 @@ TEST_CASE("Q17 review: every key the capsule input builders emit has a Chinese l
     INFO(lstMissing.join(QLatin1Char(',')).toStdString());
     CHECK(lstMissing.isEmpty());
 }
+
+// 20261027 ZJH A1-a1a（设计 2026-10-27-quartz-a1-ai-ocr-design.md 裁定 A1-3）：卡槽工具下拉收 AI 类；OCR 搬进 AI 类照旧缺省影响回复、同类的深度学习工具照旧只记录
+TEST_CASE("A1-a1a slot tools: the AI tools are offered; OCR still defaults to affect, the DL tools to record") {
+    CHECK(asmSlotDefaultMode(QStringLiteral("Ocr")) == qa::AsmSlotMode::Affect);
+    CHECK(asmSlotDefaultMode(QStringLiteral("DlClassify")) == qa::AsmSlotMode::Record);
+    CHECK(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("DlClassify"))));
+    CHECK(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("DlSegment"))));
+    CHECK(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Ocr"))));
+    CHECK(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Blob"))));
+    CHECK(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("DataCode"))));
+    CHECK_FALSE(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Judge"))));
+    CHECK_FALSE(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Template"))));
+}

@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 07:02 - A1 AI 类与深度 OCR
+- **修改文件**: `src/09界面/主题/ToolCatalog.*`, `src/09界面/装配/`（AsmBoardRows / AsmStageBoard）, `src/09界面/运行画面/`（LimitSheet / LimitSheetPanel）, `src/06检测工具/16OCR/`（新增 OcrDeep.h/.cpp；OcrParams / OcrTool / CMakeLists）, `src/06检测工具/4[456]*/Dl*Tool.h`, `src/06检测工具/README.md`, `src/09界面/README.md`, `scripts/new_tool.ps1`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `src/tests/`（TestOcr / TestToolCatalog / TestAsmBoardRows / TestLimitSheet / TestDl*）, `docs/superpowers/specs/2026-10-27-quartz-a1-ai-ocr-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 工具库加「AI」类（三个深度学习工具与 OCR 归进去、DL 显示名改「AI …」、卡槽下拉收 AI 类、OCR 缺省照旧影响回复）；OCR 加「识别引擎」（传统字体 / 免训练的深度 OCR：识别区域按基准摆正裁出来、先定设备再建模型、同参数失败不重试、没字 = 0 个字，字段与判定同传统）；上下限总表对深度学习工具与深度 OCR 一行「自带判定（阈值在工具里）」；补 A2 漏进插件显示串译文表的找顶点新参数。评审（Sonnet）重要 5 / 次要若干修完或写进取舍；变异 插件 22 处 17 红 + 界面库 14 处 13 红（存活 6 处写成取舍：置信度取最小两处与模型档 / 判键 / 失败缓存在本机看不出、目录别名搜索本来就命中）；全量 4615 例 ×2 全绿
+- **关联功能**: P2 A1（D-m 推理部分，M7-T4）
+
 ### 05:27 - A2 找顶点 AI 边缘与定位方式
 - **修改文件**: `src/06检测工具/25找顶点/`（新增 FindCornerAiEdge.h/.cpp；FindCornerParams / FindCornerTool / CMakeLists）, `src/06检测工具/README.md`, `src/01视觉内核/装配/`（AssemblyDef / AsmTrunk / AsmCreate / AsmStepCore / AsmRuntime / AsmVars）, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort`, `src/09界面/装配/`（AsmPositionTable / AsmWizardPage）, `resources/i18n/quartz_en.ts`, `src/tests/`（TestFindCorner / TestAsmTrunk / TestAsmTargetRef / TestAlignAssembler / TestAsmUi）, `docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md`
 - **修改类型**: 新增/修改

@@ -52,6 +52,8 @@ struct LimitSheetRow {
     int       nCavities = 0;
     int       nRecords = 0;
     int       nNgRecords = 0;
+    // 20261027 ZJH A1-a1c（裁定 A1-8）：AI 类节点（深度学习分类 / 异常 / 分割、OCR）的一行说明「自带判定（阈值在工具里）」——没有键、不可改、不配实测。**尾部追加**
+    bool      bSelfJudged = false;
 };
 
 // 20260925 ZJH P3 复查 R8：按行里现在的限值（dMin/dMax）重算实测那几项：图集优先（只有极值，重算越限标记），

@@ -108,10 +108,13 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Code}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "读一维条码")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "条码")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "一维码")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "条形码"))} },
         { QStringLiteral("DataCode"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "二维码")),   ToolCategory::Code,     false,
           {ToolPurpose::Code}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "读二维码（QR / DataMatrix）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "二维码")), QStringLiteral("QR"), QStringLiteral("DM"), QStringLiteral("DataMatrix")} },
-        { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Code,     false,
+        // 20261027 ZJH A1：OCR 归「AI」类（深度 OCR 是它的一个引擎；传统字体照旧）
+        { QStringLiteral("Ocr"),         QStringLiteral("OCR"),      ToolCategory::Ai,       false,
           // 20260930 ZJH P8b：OCV 是 OCR 的一个开关（裁定 P8-d），说明与别名里写上，搜「OCV / 字模 / 印刷质量」找得到它
-          {ToolPurpose::Text}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别印刷字符；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字符")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "文字")), QStringLiteral("OCR"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别")),
-                                QStringLiteral("OCV"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字模")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "印刷质量"))} },
+          // 20261027 ZJH A1：说明与别名加「深度 OCR」（搜「AI / 深度」找得到它）
+          {ToolPurpose::Text}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别印刷字符（传统字体，或免训练的深度 OCR）；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字符")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "文字")), QStringLiteral("OCR"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "识别")),
+                                QStringLiteral("OCV"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "字模")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "印刷质量")),
+                                QStringLiteral("AI"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度")), QStringLiteral("Deep OCR")} },
         { QStringLiteral("Judge"),       QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "判定")),     ToolCategory::Judge,    false,
           {ToolPurpose::Logic}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把前面各项结果合成一个总判定 OK/NG")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "判定")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "合格")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "总判"))} },
         // 20260927 ZJH ④ 条件跳过：说明里写明「连在它后面的都归它管」——门的管辖范围是连线定的，新人不知道这一点就会把整条链关掉
@@ -134,13 +137,14 @@ const QVector<ToolInfo>& catalogTable() {
           {ToolPurpose::Logic}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "这一件跑到这里时，按同一件号让本机另一个软触发工位跑一轮")),
           {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "触发")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "工位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "联动"))} },
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分类（DlClassify）
-        { QStringLiteral("DlClassify"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分类")), ToolCategory::Measure, false,
+        // 20261027 ZJH A1：归「AI」类，显示名改「AI 分类」（typeName 不动；已建节点的名字是数据、不改）
+        { QStringLiteral("DlClassify"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI 分类")), ToolCategory::Ai, false,
           {ToolPurpose::Defect, ToolPurpose::Presence}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分类")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习异常检测（DlAnomaly）
-        { QStringLiteral("DlAnomaly"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习异常检测")), ToolCategory::Measure, false,
+        { QStringLiteral("DlAnomaly"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI 缺陷检测")), ToolCategory::Ai, false,   // 20261027 ZJH A1
           {ToolPurpose::Defect}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "只用良品训练的模型给一个异常分数：分数超过阈值就是没见过的样子")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "异常")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
         // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分割（DlSegment）
-        { QStringLiteral("DlSegment"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习分割")), ToolCategory::Measure, false,
+        { QStringLiteral("DlSegment"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI 缺陷分割")), ToolCategory::Ai, false,   // 20261027 ZJH A1
           {ToolPurpose::Defect}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "深度学习")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "AI")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "分割")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "DL"))} },
         // 20260930 ZJH scripts/new_tool.ps1 登记：趋势边缘（TrendEdge）
         { QStringLiteral("TrendEdge"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势边缘")), ToolCategory::Measure, false,
@@ -208,6 +212,7 @@ QString ToolCatalog::categoryName(ToolCategory c) {
         case ToolCategory::Template: return QCoreApplication::translate("quartz::ui::ToolCatalog", "模板");
         case ToolCategory::Other:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "其它");
         case ToolCategory::Logic:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "逻辑");   // 20260927 ZJH ④ 条件节点
+        case ToolCategory::Ai:       return QCoreApplication::translate("quartz::ui::ToolCatalog", "AI");     // 20261027 ZJH A1
     }
     return QCoreApplication::translate("quartz::ui::ToolCatalog", "其它");   // 20260906 ZJH 兜底：枚举 7 个值上面已全覆盖，这行只为消掉 /W4 的“不是所有路径都返回值”
 }
@@ -229,6 +234,7 @@ QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
         case ToolCategory::Template: return t.colorNodeOther;
         case ToolCategory::Other:    return t.colorNodeOther;
         case ToolCategory::Logic:    return t.colorNodeOther;   // 20260927 ZJH ④：同通信 / 模板，不为一个类别加主题令牌
+        case ToolCategory::Ai:       return t.colorNodeMeasure; // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
     }
     return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
 }
