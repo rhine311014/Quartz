@@ -2336,6 +2336,7 @@ int main(int argc, char* argv[]) {
                         k.dMaxResidualMm = ex.dMaxResidual;
                         k.nTsMs = ex.nTsMs;
                         k.eMount = ex.eMount;   // 20261014 ZJH Q10b 评审 B-S1：标定时的安装方式
+                        k.strFp = ex.strFp;     // 20261026 ZJH P2-f2b：标定时的指纹
                     }
                     vec << k;
                 }

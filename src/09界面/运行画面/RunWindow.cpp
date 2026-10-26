@@ -1174,7 +1174,9 @@ void RunWindow::refreshSetupStationList() {
             for (const assembly::AsmPosition& p : def.vecPositions) {
                 if (!p.strCamera.isEmpty() && !lstCams.contains(p.strCamera)) lstCams << p.strCamera;
             }
-            e.strSubtitle = tr("对位 · %1 个位置 · %2").arg(def.vecPositions.size()).arg(lstCams.join(QStringLiteral("+")));   // i18n: skip（+ 是分隔符）
+            // 20261026 ZJH P2-f2a：位置数只数生产位置（自动补的标定点不算：与新建方案 / 加工位填的个数对得上）
+            const auto nProd = std::count_if(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const assembly::AsmPosition& p) { return p.eRole != assembly::AsmRole::Calib; });
+            e.strSubtitle = tr("对位 · %1 个位置 · %2").arg(nProd).arg(lstCams.join(QStringLiteral("+")));   // i18n: skip（+ 是分隔符）
         } else {   // 20261024 ZJH 检测：相机
             e.strSubtitle = st.lstCameras.isEmpty() ? tr("检测 · 未接相机") : tr("检测 · %1").arg(st.lstCameras.join(QStringLiteral("+")));   // i18n: skip（+ 是分隔符）
         }

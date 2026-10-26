@@ -66,7 +66,8 @@ QString asmTrialSummaryText(const AsmTrialSummary& s);
 
 class AsmWizardModel {
 public:
-    static constexpr int kSteps = 4;   // 四步
+    // 20261026 ZJH P2-f2c（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md §1 f2c）：五步——先标定再做产品 Mark
+    static constexpr int kSteps = 5;
 
     // 20261011 ZJH 开一张空白新建：方案里的工位名（起缺省名、查撞名）、相机名、通道名；回第 1 步
     void reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
@@ -236,7 +237,7 @@ private:
     // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
     QHash<QString, QString> m_mapMotionChannel;
     void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆
-    int m_nStep = 1;                       // 当前步骤 1–4
+    int m_nStep = 1;                       // 当前步骤 1–5（20261026 ZJH P2-f2c）
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录
 };

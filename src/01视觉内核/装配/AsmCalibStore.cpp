@@ -138,6 +138,7 @@ bool entryToJson(const align::CalibInfo& c, const AsmCalibExtra& e, QJsonObject*
     }
     // 20261014 ZJH Q10b-T3 安装方式：只在随动时写（固定不写键，老标定文件存一次逐字节不变）
     if (e.eMount != AsmMount::Fixed) o.insert(QStringLiteral("mount"), asmMountKey(e.eMount));
+    if (!e.strFp.isEmpty()) o.insert(QStringLiteral("fp"), e.strFp);   // 20261026 ZJH P2-f2b：标定指纹（空不写：老文件存一次逐字节不变）
     *pOut = o;     // 20261011 ZJH 写出
     return true;   // 20261011 ZJH 成功
 }
@@ -178,6 +179,10 @@ bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra*
     if (o.contains(QStringLiteral("mount"))) {
         const QJsonValue v = o.value(QStringLiteral("mount"));   // 20261014 ZJH 写法
         if (!v.isString() || !asmMountFromKey(v.toString(), &e.eMount)) return false;
+    }
+    if (o.contains(QStringLiteral("fp"))) {   // 20261026 ZJH P2-f2b：标定指纹（可选；不是文字按坏文件）
+        if (!o.value(QStringLiteral("fp")).isString()) return false;
+        e.strFp = o.value(QStringLiteral("fp")).toString();
     }
     *pInfo = c;     // 20261011 ZJH 写出
     *pExtra = e;
@@ -320,6 +325,9 @@ bool AsmCalibStore::calibFor(const QString& strCamera, AsmRole eRole, align::Cal
     const auto it = m_map.constFind(keyOf(strCamera, eRole));       // 20261011 ZJH 找
     if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有
     if (it.value().extra.eMount != eMount) return false;            // 20261014 ZJH Q10b-T3 安装方式对不上 = 没标（裁定 Q10b-R7）
+    // 20261026 ZJH P2-f2b（裁定 P2f2-5）：指纹对不上 = 没标（平台 / 方式改过）；那一份没记指纹（老标定）或此刻不知道这台相机的指纹：不核
+    const QString strNow = m_mapFp.value(strCamera);
+    if (!it.value().extra.strFp.isEmpty() && !strNow.isEmpty() && it.value().extra.strFp != strNow) return false;
     if (pOut) *pOut = it.value().info;                              // 20261011 ZJH 写出
     return true;                                                    // 20261011 ZJH 有
 }
@@ -335,6 +343,11 @@ bool AsmCalibStore::extraFor(const QString& strCamera, AsmRole eRole, AsmCalibEx
     if (it == m_map.cend()) return false;                           // 20261011 ZJH 没有这一份
     if (pOut) *pOut = it.value().extra;                             // 20261011 ZJH 写出（可能是空的：没给附带）
     return true;                                                    // 20261011 ZJH 有
+}
+
+void AsmCalibStore::setFingerprints(const QHash<QString, QString>& mapCameraFp) {
+    QMutexLocker lock(&m_mutex);   // 20261026 ZJH 锁
+    m_mapFp = mapCameraFp;         // 20261026 ZJH 换上
 }
 
 QStringList AsmCalibStore::keys() const {

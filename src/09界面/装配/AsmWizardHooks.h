@@ -26,6 +26,7 @@ struct AsmWizardCalibKey {
     qint64 nTsMs = 0;                                       // 标定时刻（墙钟毫秒；0 = 没记）
     // 20261014 ZJH Q10b 评审 B-S1 / A-I2：标定时的安装方式——第 3 步按它认（与这台相机此刻的安装方式对不上 = 没标，同运行时 calibFor）
     assembly::AsmMount eMount = assembly::AsmMount::Fixed;
+    QString strFp;   // 20261026 ZJH P2-f2b：标定时的指纹（空 = 老标定；与此刻对不上 = 没标）
 };
 
 // 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）

@@ -601,7 +601,9 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
         pRt->calib().extraFor(c.strCamera, eRole, &exOld);
         const bool bHave = pRt->calib().calibFor(c.strCamera, eRole, &old, exOld.eMount);
         lstBefore << auditText(exOld.eMount == AsmMount::Fixed ? strKey : strKey + QStringLiteral("·") + asmMountKey(exOld.eMount), bHave, old);   // i18n: skip（审计）
-        pRt->calib().setCalibFor(c.strCamera, eRole, c.info, c.extra);
+        AsmCalibExtra exNew = c.extra;                               // 20261026 ZJH P2-f2b：记下标定时的指纹（平台 / 方式改了就对不上）
+        exNew.strFp = asmCalibFingerprint(def, c.strCamera);
+        pRt->calib().setCalibFor(c.strCamera, eRole, c.info, exNew);
         lstAfter << auditText(strKey, true, c.info);
         lstKeys << strKey;
         pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{++nRound, strKey, nT0, foundation::nowUs() - nT0, true, QCoreApplication::translate("AsmToolsCalib", "已存")});

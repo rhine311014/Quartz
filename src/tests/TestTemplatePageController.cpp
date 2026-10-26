@@ -2036,3 +2036,51 @@ TEST_CASE("P2-t5 controller: with contrast and its low threshold both automatic,
     CHECK(d.modelParams.value(QStringLiteral("minContrast")).toInt() == 7);
     CHECK(d.dOriginRow == doctest::Approx(23.0));   // 20261026 ZJH 原点钉在重心 + 偏移
 }
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-3）：方案级工位（装配标定点）训练写共享 assets，不跟配方的资产目录走（删配方不能带走标定模板）；对照：普通工位写配方的
+TEST_CASE("P2-f2a controller: a solution scoped entry trains into the shared assets; an ordinary one into the recipe's asset dir") {
+    for (const bool bScoped : {true, false}) {
+        INFO("scoped ", bScoped);
+        CtlRig rig;
+        rig.sol.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/φ8"));
+        if (bScoped) rig.sol.station(QStringLiteral("工位1"))->extra.insert(QStringLiteral("solutionScoped"), true);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(rig.pCtl->onlineVersion() == 2);
+        const QString strRef = rig.refImage();
+        INFO(strRef.toStdString());
+        // 20261026 ZJH 评审次要 5：版本清单也跟着（共享 assets 下，不在配方的资产目录里）
+        const bool bSharedVersions = QDir(rig.strRecipes + QStringLiteral("/assets/工位1/versions")).exists();
+        const bool bRecipeVersions = QDir(rig.strRecipes + QStringLiteral("/assets/φ8/工位1/versions")).exists();
+        if (bScoped) {
+            CHECK(strRef.startsWith(QStringLiteral("assets/工位1/")));
+            CHECK(bSharedVersions);
+            CHECK_FALSE(bRecipeVersions);
+        } else {
+            CHECK(strRef.startsWith(QStringLiteral("assets/φ8/")));
+            CHECK(bRecipeVersions);
+            CHECK_FALSE(bSharedVersions);
+        }
+    }
+}
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关——方案级的 BV 条目「按品种分开」「拷给其他品种」都拒，品种表不动
+TEST_CASE("P2-f2a controller: a solution scoped BV entry is never split by product nor copied to products") {
+    BvCtlRig rig;
+    rig.sol.station(rig.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
+    CHECK_FALSE(rig.pCtl->splitByProduct());
+    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
+    // 20261026 ZJH 已经分开了的（老方案）再标成方案级：拷给其他品种也拒
+    BvCtlRig rig2;
+    REQUIRE(rig2.pCtl->select(rig2.eFlat.key()));
+    REQUIRE(rig2.pCtl->splitByProduct());
+    rig2.sol.station(rig2.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
+    REQUIRE(rig2.pCtl->current());
+    CHECK_FALSE(rig2.pCtl->copyToProducts());
+}

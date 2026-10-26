@@ -9,6 +9,7 @@
 
 #include "AsmWizardModel.h"   // 被测
 #include "AsmTrunk.h"         // trunk 节点名、positionStationName
+#include "AsmCalibCore.h"     // 20261026 ZJH P2-f2b asmCalibFingerprint：标定行按指纹核
 #include <QDateTime>
 #include <algorithm>
 #include <string>
@@ -155,7 +156,10 @@ TEST_CASE("Q2e-T5 步骤：没建不能去第 2 步；建了之后能来回点�
     CHECK(m.goTo(1));                 // 20261011 ZJH 回去改
     CHECK(m.step() == 1);
     CHECK(m.goTo(3));                 // 20261011 ZJH 走到过的可以直接点回去
-    CHECK_FALSE(m.goTo(5));
+    CHECK(m.goTo(5));                 // 20261026 ZJH P2-f2c 五步：第 4 步（产品 Mark）没训完也能去试跑
+    CHECK(m.reachedStep() == 5);
+    CHECK(m.goTo(3));
+    CHECK_FALSE(m.goTo(6));
     CHECK_FALSE(m.goTo(0));
     CHECK_FALSE(m.canFinish(&strWhy));
     CHECK(strWhy.contains(QStringLiteral("试跑")));
@@ -852,7 +856,11 @@ TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：�
     CHECK(obj1.strStatus.contains(QStringLiteral("用标定点「标定1」标")));
     CHECK(obj1.strBasePosition == QStringLiteral("标定1"));
     const AsmWizardCalibRow obj2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象"));
-    CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("标定点")));   // 20261013 ZJH 没有标定点的相机照旧
+    CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("用标定点")));   // 20261013 ZJH 没有标定点的相机照旧
+    // 20261026 ZJH P2-f2a（裁定 P2f2-1）：没有标定点 = 借用产品 Mark 标——写明并指去第 1 步加标定点
+    CHECK(obj2.strStatus.contains(QStringLiteral("借用产品 Mark")));
+    CHECK(obj2.strStatus.contains(QStringLiteral("加一个标定点")));
+    CHECK_FALSE(obj1.strStatus.contains(QStringLiteral("借用产品 Mark")));
 }
 
 // ============================================================================
@@ -1540,4 +1548,125 @@ TEST_CASE("Q13e review wizard model: on a one-output device the default done goe
     m.setDef(d);
     CHECK_FALSE(m.canAdvance(1, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("输入线 4")));
+}
+
+// 20261026 ZJH P2-f2b（裁定 P2f2-5）：第 ③ 步标定行按指纹核——记了指纹且对不上 = 要重标（说平台 / 方式改过）；对得上、没记（老标定）照算标过
+TEST_CASE("P2-f2b wizard calib rows: a stored fingerprint that differs means recalibrate; a matching or missing one counts as done") {
+    AsmWizardModel m = freshModel();
+    AsmWizardCalibKey k;
+    k.strCamera = QStringLiteral("相机1");
+    k.eRole = AsmRole::Object;
+    k.eMount = AsmMount::Fixed;
+    CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象")).bDone);   // 20261026 ZJH 没记指纹：老标定照认
+    k.strFp = asmCalibFingerprint(m.def(), QStringLiteral("相机1"));
+    CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象")).bDone);   // 20261026 ZJH 对得上
+    k.strFp = QStringLiteral("0000000000000000");
+    const AsmWizardCalibRow r = calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象"));
+    CHECK_FALSE(r.bDone);
+    CHECK(r.strStatus.contains(QStringLiteral("要重标")));
+    CHECK(r.strStatus.contains(QStringLiteral("运控平台或标定方式改过")));
+}
+
+// 20261026 ZJH P2-f2a：切到只拾取时，生产行都收起了的相机的标定点一起收（只剩标定点的相机校验不过）；料那台相机的标定点留着；换回引导一起还回来
+TEST_CASE("P2-f2a wizard pick-only: a calib point whose camera keeps no production row is parked with the core rows and comes back") {
+    AsmWizardModel m = freshModel();
+    m.setPick(true);
+    REQUIRE(m.positionCount() == 3);   // 20261026 ZJH 目标1、对象1、料1
+    AsmPosition part = m.def().vecPositions.at(2);
+    part.strCamera = QStringLiteral("相机2");   // 20261026 ZJH 料盘是另一台相机
+    m.setPosition(2, part);
+    m.setPositionCount(5);
+    AsmPosition c1 = m.def().vecPositions.at(3);
+    c1.strName = QStringLiteral("标定点1");
+    c1.strCamera = QStringLiteral("相机1");
+    c1.eRole = AsmRole::Calib;
+    c1.nPoint = 0;
+    m.setPosition(3, c1);
+    AsmPosition c2 = c1;
+    c2.strName = QStringLiteral("标定点2");
+    c2.strCamera = QStringLiteral("相机2");
+    m.setPosition(4, c2);
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), nullptr));
+    QStringList lstNames;   // 20261026 ZJH 只拾取时表上的行
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("料1"), QStringLiteral("标定点2")});
+    QString strWhy;
+    AssemblyDef d = m.def();
+    for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配2"), p.strName);
+    CHECK_MESSAGE(d.validate(&strWhy), strWhy.toStdString());
+    REQUIRE(m.setTemplate(QStringLiteral("guide"), nullptr));
+    lstNames.clear();
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames.contains(QStringLiteral("目标1")));
+    CHECK(lstNames.contains(QStringLiteral("标定点1")));
+    CHECK(lstNames.size() == 5);
+}
+
+// 20261026 ZJH P2-f2a 评审重要 3（裁定 P2f2-1「换相机跟着」）：生产行换到别的相机、原相机只剩标定点——新相机没有标定点就把它带过去，有了就删掉；
+// 换的是标定点自己照用户的
+TEST_CASE("P2-f2a wizard model: when production rows leave a camera its calibration point follows to the new camera or goes if that camera has one") {
+    AsmWizardModel m = freshModel();   // 20261026 ZJH 目标1、对象1（相机1）
+    m.setPositionCount(3);
+    AsmPosition c = m.def().vecPositions.at(2);
+    c.strName = QStringLiteral("标定点1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(2, c);
+    REQUIRE(m.positionCount() == 3);
+    AsmPosition t = m.def().vecPositions.at(0);
+    t.strCamera = QStringLiteral("相机2");
+    m.setPosition(0, t);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机1"));   // 20261026 ZJH 相机1 还有对象1：不动
+    AsmPosition o = m.def().vecPositions.at(1);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(1, o);
+    REQUIRE(m.positionCount() == 3);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机2"));   // 20261026 ZJH 相机1 空了：标定点跟到相机2
+    CHECK(m.def().vecPositions.at(2).eRole == AsmRole::Calib);
+    // 20261026 ZJH 再加一台相机1 的标定点、把对象1 换回相机1 又换走：相机1 只剩它，相机2 已有标定点 → 删掉
+    o.strCamera = QStringLiteral("相机1");
+    m.setPosition(1, o);
+    m.setPositionCount(4);
+    AsmPosition c1 = c;
+    c1.strName = QStringLiteral("标定点9");
+    m.setPosition(3, c1);
+    REQUIRE(m.positionCount() == 4);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(1, o);
+    CHECK(m.positionCount() == 3);
+    CHECK(m.def().positionNamed(QStringLiteral("标定点9")) == nullptr);
+    // 20261026 ZJH 换的是标定点自己：照用户的（不跟、不删）
+    AsmPosition cSelf = m.def().vecPositions.at(2);
+    cSelf.strCamera = QStringLiteral("相机1");
+    m.setPosition(2, cSelf);
+    CHECK(m.positionCount() == 3);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机1"));
+}
+
+// 20261026 ZJH P2-f2a 评审重要 3 / 次要 7：关「拾取」时料盘相机的标定点随料行收起（只剩它校验不过），再开拾取一起还回来
+TEST_CASE("P2-f2a wizard model: turning pick off parks the tray camera's calibration point with the part rows and brings it back") {
+    AsmWizardModel m = freshModel();
+    m.setPick(true);
+    REQUIRE(m.positionCount() == 3);
+    AsmPosition part = m.def().vecPositions.at(2);
+    part.strCamera = QStringLiteral("相机2");
+    m.setPosition(2, part);
+    m.setPositionCount(4);
+    AsmPosition c2 = m.def().vecPositions.at(3);
+    c2.strName = QStringLiteral("标定点2");
+    c2.strCamera = QStringLiteral("相机2");
+    c2.eRole = AsmRole::Calib;
+    c2.nPoint = 0;
+    m.setPosition(3, c2);
+    m.setPick(false);
+    QStringList lstNames;
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("对象1")});
+    m.setPick(true);
+    lstNames.clear();
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames.contains(QStringLiteral("料1")));
+    CHECK(lstNames.contains(QStringLiteral("标定点2")));
+    CHECK(lstNames.size() == 4);
 }

@@ -221,8 +221,33 @@ void AsmWizardModel::setPositionCount(int n) {
 void AsmWizardModel::setPosition(int nRow, const assembly::AsmPosition& pos) {
     if (nRow < 0 || nRow >= positionCount()) return;   // 20261011 ZJH 越界忽略
     assembly::AsmPosition p = pos;                      // 20261014 ZJH Q10b-T6 拷一份（换了相机要跟那台相机的安装方式）
-    if (p.strCamera != m_def.vecPositions.at(nRow).strCamera) adoptCameraMount(m_def.vecPositions, nRow, &p);
+    const QString strOldCam = m_def.vecPositions.at(nRow).strCamera;   // 20261026 ZJH P2-f2a 换之前的相机
+    if (p.strCamera != strOldCam) adoptCameraMount(m_def.vecPositions, nRow, &p);
     m_def.vecPositions[nRow] = p;                       // 20261011 ZJH 换掉这一行
+    // 20261026 ZJH P2-f2a 评审重要 3（裁定 P2f2-1「换相机跟着」）：生产行换走后原相机只剩标定点——新相机还没有标定点就把它带过去（安装跟新相机），
+    // 有了就删掉它（只剩标定点的相机校验不过）。换的是标定点自己：照用户的
+    if (p.strCamera != strOldCam && p.eRole != assembly::AsmRole::Calib) {
+        auto prodOn = [this](const QString& strCam) {
+            return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(),
+                               [&strCam](const assembly::AsmPosition& q) { return q.strCamera == strCam && q.eRole != assembly::AsmRole::Calib; });
+        };
+        auto calibOn = [this](const QString& strCam) {
+            return std::any_of(m_def.vecPositions.cbegin(), m_def.vecPositions.cend(),
+                               [&strCam](const assembly::AsmPosition& q) { return q.strCamera == strCam && q.eRole == assembly::AsmRole::Calib; });
+        };
+        if (!prodOn(strOldCam)) {
+            for (int i = static_cast<int>(m_def.vecPositions.size()) - 1; i >= 0; --i) {
+                assembly::AsmPosition& c = m_def.vecPositions[i];
+                if (c.strCamera != strOldCam || c.eRole != assembly::AsmRole::Calib) continue;
+                if (!calibOn(p.strCamera)) {
+                    c.strCamera = p.strCamera;   // 20261026 ZJH 跟到新相机
+                    c.eMount = p.eMount;
+                } else {
+                    m_def.vecPositions.removeAt(i);   // 20261026 ZJH 新相机已有标定点：这个多余
+                }
+            }
+        }
+    }
 }
 
 int AsmWizardModel::setCameraMount(int nRow, assembly::AsmMount eMount) {
@@ -325,6 +350,18 @@ void AsmWizardModel::adaptRows() {
         }
         vec = keep;
     }
+    // 20261026 ZJH P2-f2a：生产行都收起了的相机，它的标定点一起收（只剩标定点的相机校验不过、模板 / 拾取切不过去）——
+    // 在料行补完之后判（评审次要 7：先判会把料盘相机的标定点也收走）；只拾取收进核心记忆、关拾取收进料的记忆，随那些行一起还回来
+    QVector<assembly::AsmPosition>& memo = !m_def.hasCore() ? m_vecCoreMemo : m_vecPartMemo;
+    QVector<assembly::AsmPosition> keepCalib;
+    for (const assembly::AsmPosition& p : vec) {
+        const bool bOrphan = p.eRole == assembly::AsmRole::Calib && std::none_of(vec.cbegin(), vec.cend(), [&p](const assembly::AsmPosition& q) {
+                                 return q.strCamera == p.strCamera && q.eRole != assembly::AsmRole::Calib;
+                             });
+        if (bOrphan) memo.push_back(p);   // 20261026 ZJH 这台相机只剩它：收起
+        else keepCalib.push_back(p);
+    }
+    vec = keepCalib;
     while (vec.size() > assembly::kAsmMaxPositions) vec.removeLast();   // 20261013 ZJH 位置数上限（还回来的行太多时极少见）
 }
 
@@ -930,11 +967,12 @@ bool AsmWizardModel::canAdvance(int nStep, QString* pWhy) const {
     }
     case 2:
     case 3:
+    case 4:   // 20261026 ZJH P2-f2c：第 4 步（产品 Mark）同样——Mark 没训完也能去试跑那一步（试跑门会点名）
         // 20261011 ZJH 第 2、3 步：建了就能往下走（标定没做完也能往下走，第 3 步页面提示一句）
         if (!created()) return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "先按「下一步：生成主干」把工位建出来"));
         return true;
     default:
-        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "已经是最后一步"));   // 20261011 ZJH 第 4 步之后没有了
+        return fail(pWhy, QCoreApplication::translate("AsmWizardModel", "已经是最后一步"));   // 20261011 ZJH 第 5 步之后没有了
     }
 }
 
@@ -982,8 +1020,9 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     // 20261014 ZJH Q10b 评审 B-S1 / A-I2：还要安装方式对得上（标定记录带安装方式，对不上 = 没标——同运行时 calibFor）
     auto have = [&vecHave, &def](const QString& strCam, assembly::AsmRole eRole) -> const AsmWizardCalibKey* {
         const assembly::AsmMount eMount = assembly::asmCameraMount(def, strCam);   // 20261014 ZJH 这台相机此刻的安装方式
+        const QString strFp = assembly::asmCalibFingerprint(def, strCam);          // 20261026 ZJH P2-f2b：此刻的指纹
         for (const AsmWizardCalibKey& k : vecHave) {
-            if (k.strCamera == strCam && k.eRole == eRole && k.eMount == eMount) return &k;
+            if (k.strCamera == strCam && k.eRole == eRole && k.eMount == eMount && (k.strFp.isEmpty() || k.strFp == strFp)) return &k;
         }
         return nullptr;
     };
@@ -991,11 +1030,18 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
     auto noteStale = [&vecHave, &def](const QString& strCam, assembly::AsmRole eKey, AsmWizardCalibRow* pRow) {
         if (pRow->bDone) return;   // 20261014 ZJH 标过了
         const assembly::AsmMount eMount = assembly::asmCameraMount(def, strCam);
+        const QString strFp = assembly::asmCalibFingerprint(def, strCam);   // 20261026 ZJH P2-f2b：此刻的指纹
         for (const AsmWizardCalibKey& k : vecHave) {
-            if (k.strCamera != strCam || k.eRole != eKey || k.eMount == eMount) continue;
-            pRow->strStatus = QCoreApplication::translate("AsmWizardModel", "要重标：现有那份是按「%1」安装标的（安装方式改了，对不上）——%2")
-                                  .arg(assembly::mountText(k.eMount), pRow->strStatus);
-            return;
+            if (k.strCamera != strCam || k.eRole != eKey) continue;
+            if (k.eMount != eMount) {
+                pRow->strStatus = QCoreApplication::translate("AsmWizardModel", "要重标：现有那份是按「%1」安装标的（安装方式改了，对不上）——%2")
+                                      .arg(assembly::mountText(k.eMount), pRow->strStatus);
+                return;
+            }
+            if (!k.strFp.isEmpty() && k.strFp != strFp) {   // 20261026 ZJH P2-f2b：平台 / 标定方式改过
+                pRow->strStatus = QCoreApplication::translate("AsmWizardModel", "要重标：运控平台或标定方式改过，现有那份对不上——%1").arg(pRow->strStatus);
+                return;
+            }
         }
     };
     // 20261011 ZJH 这台相机有没有这个用途的位置
@@ -1114,6 +1160,12 @@ QVector<AsmWizardCalibRow> AsmWizardModel::calibRowsOf(const assembly::AssemblyD
             // 20261013 ZJH Q9b 评审 B-I3：这台相机有标定点时，标定来源静默换成了它——写明（对象位置的 Mark 不参与）
             if (const assembly::AsmPosition* pSrc = calibSourceOf(def, strCam); pSrc && pSrc->eRole == assembly::AsmRole::Calib) {
                 r.strStatus += QCoreApplication::translate("AsmWizardModel", "（用标定点「%1」标）").arg(pSrc->strName);
+            } else if (pSrc) {
+                // 20261026 ZJH P2-f2a（裁定 P2f2-1）：没有标定点（老方案 / 删了）——标定借产品 Mark：重训产品 Mark、换品种都可能挡住重标；写明并指去加标定点
+                // 20261026 ZJH 评审次要 8：表满（16 个）时说先删一行
+                r.strStatus += def.vecPositions.size() >= assembly::kAsmMaxPositions
+                                   ? QCoreApplication::translate("AsmWizardModel", "（借用产品 Mark「%1」标：位置表已满 16 个，删一行再给这台相机加标定点，标定就与产品 Mark 无关）").arg(pSrc->strName)
+                                   : QCoreApplication::translate("AsmWizardModel", "（借用产品 Mark「%1」标：在第 1 步给这台相机加一个标定点，标定就与产品 Mark 无关）").arg(pSrc->strName);
             }
             bAllObjectDone = bAllObjectDone && r.bDone;
             fillBase(def, strCam, &r);   // 20261012 ZJH Q9b-T3 基准位挂在标定用的位置上（标定点优先）

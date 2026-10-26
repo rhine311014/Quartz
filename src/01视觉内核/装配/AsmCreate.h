@@ -31,6 +31,9 @@ QString nextAssemblyName(const QStringList& lstStations);
 // 20261011 ZJH 缺省定义：第一台相机两行（目标1、对象1，点 1）；有通道时运动走 PLC（第一个通道）否则仿真；触发缺省手动（PLC 命令字关）。
 // 没有相机时位置表空（向导第 1 步据此说「先加相机」）
 AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels);
+// 20261026 ZJH P2-f2a（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-1）：每台有目标 / 对象 / 料位置的相机缺一个标定点就补
+// （点号 0、名「标定点k」第一个空着的、安装方式跟这台相机）——标定看它自己的 Mark，不借产品 Mark。表满（kAsmMaxPositions）不补。交回补了几个
+int addMissingCalibPoints(AssemblyDef* pDef);
 // 20261011 ZJH 新建：放一个装配工位（软触发、本机、不带相机）→ applyPositionTable（位置工位、主干、卡槽）；失败方案原样、成功记审计
 bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
 // 20261011 ZJH 删除：只认装配工位；连它拥有的位置工位、记录工位一起删（标定目录不动）；pRemoved 收删掉的工位名；成功记审计

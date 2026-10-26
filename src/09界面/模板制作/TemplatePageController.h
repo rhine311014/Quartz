@@ -214,6 +214,8 @@ public:
     TrainKeys currentKeys() const;                   // 选中条目的键集
     bool transferLocked() const;                     // 20261011 ZJH Q2c-T10 选中的是开了取图变换的 BV 模板（只读）
     QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
+    // 20261026 ZJH P2-f2a（裁定 P2f2-3 / P2f2-4）：条目所在工位是方案级的（装配标定点）——资产写共享 assets、不按品种分开
+    bool entryScoped(const TemplateEntry& e) const;
     abi::ParamSpec specOf(const QString& strKey) const;   // 参数规格（没有给空规格）
     QStringList productNames() const;                // 选中条目所在装配的品种表（不在装配里：清单的品种名）
 
@@ -274,7 +276,9 @@ private:
     QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
     QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
-    vision::TemplateVersionStore store() const;       // 版本库
+    // 20261026 ZJH P2-f2a 评审次要 5：版本库跟条目的资产前缀走（方案级工位用共享 assets：版本历史、撤回、回测参照不按配方分开）
+    vision::TemplateVersionStore store(const TemplateEntry& e) const;
+    QString assetPrefixFor(const TemplateEntry& e) const;   // 20261026 ZJH 条目的资产前缀（方案级 = assets，否则配方的）
     // 20261025 ZJH P2-b4b：撤销登记——写之前取改前（先核栈外写入；不登记时交回空），写完登记一步（空 = 不登记、方案没变不压）
     QByteArray undoBegin();
     void undoCommit(const QString& strText, const QByteArray& baBefore);

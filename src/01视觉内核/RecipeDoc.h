@@ -39,6 +39,12 @@
 
 namespace quartz::vision {
 
+// 20261026 ZJH P2-f2a（设计 2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-2）：工位附加键——方案级工位（装配的标定点位置工位：标定与配方 / 品种无关）。
+// 它的节点参数不进配方（extractRecipe 不收）、合成时保留流程里那份（composeSolution 不覆盖、不打「本配方尚未设定」、老配方里的同名键静默不用）
+inline constexpr const char* kSolutionScopedKey = "solutionScoped";
+// 20261026 ZJH 这个工位是不是方案级
+bool isSolutionScopedStation(const StationDef& station);
+
 // 20260922 ZJH 一份配方。它**不含**工位与拓扑——那些在它引用的那个流程里
 struct RecipeDoc {
     int         nVersion = kRecipeFormatVersion;   // 文档版本，与 Solution::nVersion 同一口径（20260927 ZJH ②-V1：读进来时的格式版本；写出一律写 kRecipeFormatVersion）

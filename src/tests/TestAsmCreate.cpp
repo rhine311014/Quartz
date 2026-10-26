@@ -1427,3 +1427,61 @@ TEST_CASE("Q13e review io line claims: on one IO device a digital I/O output has
     AssemblyDef none = AssemblyDef();
     CHECK(asmCheckIoLineClaims(sol, {{QStringLiteral("装配1"), none}}, &strErr));
 }
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-1）：每台有生产位置的相机缺一个标定点就补——点号 0、名「标定点k」第一个空着的、安装方式跟这台相机；
+// 已有标定点的相机不补、补过再补不加；表满不补；补完校验照过
+TEST_CASE("P2-f2a calib points: one per camera with production rows, named calibration point k, point 0, the camera's mount; none twice; none when the table is full") {
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    AsmPosition t2;   // 20261026 ZJH 第二台相机的一对
+    t2.strName = QStringLiteral("目标2");
+    t2.strCamera = QStringLiteral("相机2");
+    t2.eRole = AsmRole::Target;
+    t2.nPoint = 2;
+    AsmPosition o2 = t2;
+    o2.strName = QStringLiteral("对象2");
+    o2.eRole = AsmRole::Object;
+    d.vecPositions << t2 << o2;
+    AsmPosition c0;   // 20261026 ZJH 用户起过名的「标定点1」占着名字（相机2 的标定点要叫标定点2）
+    c0.strName = QStringLiteral("标定点1");
+    c0.strCamera = QStringLiteral("相机1");
+    c0.eRole = AsmRole::Calib;
+    c0.nPoint = 0;
+    AssemblyDef dOne = d;
+    dOne.vecPositions << c0;
+    CHECK(addMissingCalibPoints(&dOne) == 1);   // 20261026 ZJH 相机1 已有：只补相机2
+    REQUIRE(dOne.vecPositions.size() == 6);
+    CHECK(dOne.vecPositions.last().strCamera == QStringLiteral("相机2"));
+    CHECK(dOne.vecPositions.last().strName == QStringLiteral("标定点2"));
+    CHECK(dOne.vecPositions.last().nPoint == 0);
+    CHECK(addMissingCalibPoints(&dOne) == 0);   // 20261026 ZJH 再补不加
+    CHECK(addMissingCalibPoints(&d) == 2);      // 20261026 ZJH 两台都缺：按位置表顺序
+    REQUIRE(d.vecPositions.size() == 6);
+    CHECK(d.vecPositions.at(4).strCamera == QStringLiteral("相机1"));
+    CHECK(d.vecPositions.at(4).strName == QStringLiteral("标定点1"));
+    CHECK(d.vecPositions.at(5).strName == QStringLiteral("标定点2"));
+    CHECK(d.vecPositions.at(4).eRole == AsmRole::Calib);
+    for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配1"), p.strName);   // 20261026 ZJH 校验要位置工位名
+    QString strErr;
+    CHECK_MESSAGE(d.validate(&strErr), strErr.toStdString());
+    // 20261026 ZJH 随动相机：标定点安装方式跟着
+    AssemblyDef dFollow = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    for (AsmPosition& p : dFollow.vecPositions) p.eMount = AsmMount::FollowRot;
+    CHECK(addMissingCalibPoints(&dFollow) == 1);
+    CHECK(dFollow.vecPositions.last().eMount == AsmMount::FollowRot);
+    // 20261026 ZJH 表满（16 行）：不补
+    AssemblyDef dFull;
+    for (int k = 1; k <= 8; ++k) {
+        AsmPosition t;
+        t.strName = QStringLiteral("目标%1").arg(k);
+        t.strCamera = QStringLiteral("相机%1").arg(k);
+        t.eRole = AsmRole::Target;
+        t.nPoint = k;
+        AsmPosition o = t;
+        o.strName = QStringLiteral("对象%1").arg(k);
+        o.eRole = AsmRole::Object;
+        dFull.vecPositions << t << o;
+    }
+    CHECK(addMissingCalibPoints(&dFull) == 0);
+    CHECK(dFull.vecPositions.size() == kAsmMaxPositions);
+    CHECK(addMissingCalibPoints(nullptr) == 0);
+}

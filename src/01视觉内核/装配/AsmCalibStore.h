@@ -7,6 +7,7 @@
 //   读 Q1 的 version 1（按位置名）：先放在「旧条目」里，由运行时拿工位定义调 migrateLegacy 换成新键；下次落盘写 version 2
 #include "AlignTypes.h"   // align::CalibInfo
 #include "AsmTypes.h"     // AsmRole
+#include <QHash>    // 20261026 ZJH P2-f2b：相机 → 指纹
 #include <QMap>
 #include <QMutex>
 #include <QString>
@@ -31,6 +32,9 @@ struct AsmCalibExtra {
     // 20261014 ZJH Q10b-T3 标定时这台相机的安装方式（裁定 Q10b-R7）：随动标定的 H / B 与固定的换算式不同，取标定时对不上 = 没标。
     // calib.json 可选键 mount，只在随动时写（固定的老标定文件存一次逐字节不变）；写法认不得按坏文件（读成固定会错得不声不响）
     AsmMount              eMount = AsmMount::Fixed;
+    // 20261026 ZJH P2-f2b（裁定 P2f2-5）：标定指纹（asmCalibFingerprint：相机 | 安装方式 | 平台段 | 标定方式）。calib.json 可选键 fp，空不写；
+    // 与此刻的指纹对不上 = 没标（改了平台构型 / 轴向 / 方式要重标）。空 = 老标定，照认
+    QString               strFp;
 };
 
 class AsmCalibStore {
@@ -57,6 +61,8 @@ public:
     bool extraFor(const QString& strCamera, AsmRole eRole, AsmCalibExtra* pOut) const;
     // 20261011 ZJH 有标定的键（升序）
     QStringList keys() const;
+    // 20261026 ZJH P2-f2b：此刻各台相机的标定指纹（运行时装上 / 换定义时给）。calibFor 按它核：那一份记了指纹、这里也有这台相机、两者不同 = 没标
+    void setFingerprints(const QHash<QString, QString>& mapCameraFp);
 
     // 20261011 ZJH 把 Q1 的旧条目（按位置名）按工位定义换成「相机/用途」：位置不在定义里的丢掉、同一键几份不一样的留位置表里靠前的那份，
     // 都追加进告警（一样的不告警）；新键已有的不覆盖。迁完旧条目清空。返回迁出几个键
@@ -78,6 +84,7 @@ private:
     QMap<QString, Entry>     m_map;         // 「相机/用途」→ 一份
     QMap<QString, Entry>     m_mapLegacy;   // Q1 旧条目：位置名 → 一份（迁完清空）
     bool                     m_bFileIsV1 = false;   // 盘上还是 v1（第一次落盘前另存 .v1）
+    QHash<QString, QString>  m_mapFp;               // 20261026 ZJH P2-f2b：相机 → 此刻的标定指纹（空表 = 不核）
 };
 
 }   // namespace quartz::assembly

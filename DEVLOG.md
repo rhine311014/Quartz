@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-27]
+
+### 00:46 - P2-f2 先标定再做产品 Mark
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`, `src/01视觉内核/RecipeDoc.h/.cpp`, `src/01视觉内核/装配/AsmTrunk.cpp`, `src/01视觉内核/装配/AssemblyDef.h/.cpp`, `src/01视觉内核/装配/AsmCalibStore.h/.cpp`, `src/01视觉内核/装配/AsmCalibCore.h/.cpp`, `src/01视觉内核/装配/AsmRuntime.cpp`, `src/01视觉内核/装配/AsmToolsCalib.cpp`, `src/09界面/装配/AsmWizardModel.h/.cpp`, `src/09界面/装配/AsmWizardPage.h/.cpp`, `src/09界面/装配/AsmWizardHooks.h`, `src/09界面/系统页/NewSolution.cpp`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/AsmMachineWiring.cpp`, `src/10应用/AssemblyAssembler.cpp`, `src/tests/TestAsmCreate.cpp`, `src/tests/TestAsmTrunk.cpp`, `src/tests/TestRecipeDoc.cpp`, `src/tests/TestAsmCalib.cpp`, `src/tests/TestAsmDef.cpp`, `src/tests/TestAsmWizardModel.cpp`, `src/tests/TestNewSolution.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/TestUiDesignerUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: 新建工位 / 新建方案每台相机补一个标定点（标定看自己的 Mark，不借产品 Mark）；标定点位置工位方案级（参数不进配方、合成取流程那份、模板写共享 assets、不按品种分开）；标定记指纹（相机 / 安装 / 平台 / 方式），平台或方式改了当场作废、老标定照认；标定方式字段（只认模板）；向导五步（③ 标定 ④ 产品 Mark ⑤ 试跑），第 ③ 步「标定方式」下拉、没标定点的相机写「借用产品 Mark」。评审（Sonnet）重要 4（指纹含门限、老方案标定点带「尚未设定」打方案级、向导换相机 / 关拾取留孤立标定点、读盘两条路没装指纹）与次要 6 按条修，取舍写进实做记录；变异 35 + 9 处全红；全量 4583 例：修设计器场景前两遍各红 2 条（新建方案 / 左栏场景按旧位置数，已改）；改后两遍各红 1–2 条，都是本段没碰的计时偶发（记录库读连接 5 s 内没看到提交——单跑 3 次也红 1 次；BV 引擎 P2 的 150 ms 窗口——单跑 3/3 绿），已另挂待办
+- **关联功能**: P2 里程碑 2 · P2-f2 先标定（D-j）
+
 ## [2026-10-26]
 
 ### 22:17 - P2-t3/t4/t5 变差标红与改了就重训

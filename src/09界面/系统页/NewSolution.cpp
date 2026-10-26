@@ -96,6 +96,7 @@ assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras)
     // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
     assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCameras, QStringList());
     def.vecPositions = newAlignPositions(nPositions, lstCameras);   // 20261023 ZJH 换成这一行的拍照位置表
+    assembly::addMissingCalibPoints(&def);   // 20261026 ZJH P2-f2a（裁定 P2f2-1）：每台相机一个标定点（标定不借产品 Mark）
     return def;   // 20261024 ZJH 交回
 }
 

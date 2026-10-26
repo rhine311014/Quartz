@@ -1691,3 +1691,80 @@ TEST_CASE("P2-f1 calib start gate: untrained calibration source Marks are listed
         CHECK(asmCalibUntrainedSources(def, std::function<bool(const AsmPosition&)>()).isEmpty());
     }
 }
+
+// 20261026 ZJH P2-f2b（裁定 P2f2-5 / P2f2-7）：标定指纹——相机 / 安装方式 / 平台段 / 标定方式进，品种与位置名不进；
+// 标定时记下，平台改了运行时当场作废（calibFor 没有）、改回来又认；没记指纹的老标定照认
+TEST_CASE("P2-f2b calib fingerprint: camera, mount, platform and method go in, product does not; a calibration walk stores it; a platform change voids it, changing back restores it; old ones without it stay valid") {
+    quartz::test::AsmStepRig rig(1);
+    const AssemblyDef d0 = rig.def;
+    const QString strFp = asmCalibFingerprint(d0, QStringLiteral("相机1"));
+    CHECK(strFp.size() == 16);
+    CHECK(asmCalibFingerprint(d0, QStringLiteral("相机2")) != strFp);
+    AssemblyDef dProd = d0;
+    dProd.nProduct = 3;   // 20261026 ZJH 换品种：不变
+    CHECK(asmCalibFingerprint(dProd, QStringLiteral("相机1")) == strFp);
+    AssemblyDef dSign = d0;
+    dSign.platform.sign.nY = -dSign.platform.sign.nY;   // 20261026 ZJH 改轴向：变
+    CHECK(asmCalibFingerprint(dSign, QStringLiteral("相机1")) != strFp);
+    AssemblyDef dMethod = d0;
+    dMethod.strCalibMethod = QStringLiteral("qrAuto");   // 20261026 ZJH 换方式：变
+    CHECK(asmCalibFingerprint(dMethod, QStringLiteral("相机1")) != strFp);
+    AssemblyDef dMount = d0;
+    for (AsmPosition& p : dMount.vecPositions) p.eMount = AsmMount::FollowRot;   // 20261026 ZJH 换安装：变
+    CHECK(asmCalibFingerprint(dMount, QStringLiteral("相机1")) != strFp);
+    CHECK(asmCalibFingerprints(d0).value(QStringLiteral("相机1")) == strFp);
+    // 20261026 ZJH 评审重要 1：只做范围 / 一致性检查的门限不进指纹（UVW 允许转角、四轴门限、机械手工作范围）；机械手基座进
+    AssemblyDef dUvw = d0;
+    dUvw.stage.eKind = quartz::align::StageKind::Uvw;
+    const QString strUvw = asmCalibFingerprint(dUvw, QStringLiteral("相机1"));
+    AssemblyDef dUvw2 = dUvw;
+    dUvw2.stage.uvw.dMaxDeg += 1.0;
+    dUvw2.stage.uvw.dAgreeMm += 0.05;
+    CHECK(asmCalibFingerprint(dUvw2, QStringLiteral("相机1")) == strUvw);
+    AssemblyDef dRobot = d0;
+    dRobot.stage.eKind = quartz::align::StageKind::Robot;
+    const QString strRobot = asmCalibFingerprint(dRobot, QStringLiteral("相机1"));
+    AssemblyDef dRobot2 = dRobot;
+    dRobot2.stage.robot.dRMax += 50.0;
+    dRobot2.stage.robot.dRMin += 5.0;
+    CHECK(asmCalibFingerprint(dRobot2, QStringLiteral("相机1")) == strRobot);
+    dRobot2.stage.robot.vBase.dX += 1.0;
+    CHECK(asmCalibFingerprint(dRobot2, QStringLiteral("相机1")) != strRobot);
+    // 20261026 ZJH 老标定（夹具补的，没有指纹）：平台改了照认
+    rig.pRt->setDef(dSign);
+    CHECK(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    rig.pRt->setDef(d0);
+    // 20261026 ZJH 走一遍标定：记下指纹
+    rig.setParams(trunk::kCalibWalk, {{QStringLiteral("settleMs"), 0}});
+    REQUIRE(rig.run(AsmAction::Calibrate).bOk);
+    AsmCalibExtra ex;
+    REQUIRE(rig.pRt->calib().extraFor(QStringLiteral("相机1"), AsmRole::Object, &ex));
+    CHECK(ex.strFp == strFp);
+    CHECK(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    rig.pRt->setDef(dSign);   // 20261026 ZJH 平台改了：当场没标
+    CHECK_FALSE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    CHECK_FALSE(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Target, nullptr));
+    rig.pRt->setDef(dProd);   // 20261026 ZJH 改回来（换了品种）：又认
+    CHECK(rig.pRt->calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    // 20261026 ZJH 落盘读回：fp 在
+    AsmCalibStore again(rig.pRt->calib().filePath());
+    QString strWarn;
+    REQUIRE(again.load(&strWarn));
+    AsmCalibExtra exBack;
+    REQUIRE(again.extraFor(QStringLiteral("相机1"), AsmRole::Object, &exBack));
+    CHECK(exBack.strFp == strFp);
+    again.setFingerprints({{QStringLiteral("相机1"), QStringLiteral("0000000000000000")}});
+    CHECK_FALSE(again.calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    again.setFingerprints({});   // 20261026 ZJH 空表 = 不核
+    CHECK(again.calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    // 20261026 ZJH 新起一个运行时（重启 / 重装）：构造时就按此刻的定义核——平台改过的当场没标，没改过的照认
+    {
+        AsmRuntime rtSign(QStringLiteral("装配1"), dSign, rig.tmp.path() + QStringLiteral("/装配1"));
+        QStringList lstWarn;
+        rtSign.open(&lstWarn);
+        CHECK_FALSE(rtSign.calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+        AsmRuntime rtSame(QStringLiteral("装配1"), d0, rig.tmp.path() + QStringLiteral("/装配1"));
+        rtSame.open(&lstWarn);
+        CHECK(rtSame.calib().calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));
+    }
+}

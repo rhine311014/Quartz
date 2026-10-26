@@ -174,6 +174,7 @@ private:
     QWidget* buildStep2();
     QWidget* buildStep3();
     QWidget* buildStep4();
+    QWidget* buildStep5();   // 20261026 ZJH P2-f2c：第 5 步试跑（原第 4 步的下半：拾取示教、试跑、完成）
     void startNew();                         // 开一张空白（钩子取工位名、相机、通道）
     void goToStep(int nStep);                // 换页（模型说能去才去）
     void syncAll();                          // 按模型把四页的控件都刷一遍（不在控件自己的信号里调）
@@ -243,7 +244,7 @@ private:
     void finishTrialRun(const AsmTrialRun& run);   // 20261011 ZJH 记下一次试跑，接着下一次或收尾
     void onPoll();                           // 轮询：在等完成就等，否则刷门
     void doSolutionChanged();                // solutionChanged 推到下一拍之后真去做
-    QPushButton* nextButton() const;         // 当前步的「下一步」（第 4 步没有）
+    QPushButton* nextButton() const;         // 当前步的「下一步」（最后一步没有；20261026 ZJH P2-f2c 第 5 步）
     QString lineBlockedWhy() const;          // 产线发不了动作的原因（没接上 / 没装配 / 没启动 / 忙；空 = 能发）
     QString stationName() const;             // 此刻的工位名（建过 = 已建的；否则草稿名）
 
@@ -345,7 +346,9 @@ private:
     QVector<assembly::AsmPosition> m_vecUntrainedCache;   // 20261023 ZJH P2-f1 评审 A-2：没训的标定来源（问一次要重列全方案模板清单，轮询不重算）
     bool m_bUntrainedDirty = true;           // 20261023 ZJH P2-f1 要重算：进第 3 步、页面露面、点「全部开始」时置上
     QStringList m_lstCalibMarkKeys;          // 20261023 ZJH P2-f1 按钮对应的「位置名|位置工位」（重摆时比对，没变不重摆）
-    QPushButton* m_pNext3 = nullptr;         // 下一步：一键调优与试跑
+    QPushButton* m_pNext3 = nullptr;         // 下一步：产品 Mark（20261026 ZJH P2-f2c）
+    QPushButton* m_pNext4 = nullptr;         // 20261026 ZJH P2-f2c 下一步：试跑
+    QComboBox*   m_pCalibMethod = nullptr;   // 20261026 ZJH P2-f2c 第 3 步「标定方式」（只有模板可选，其余灰「P6」）
     // 20261012 ZJH Q9b-T3 标定基准位编辑区（设计 §1.2）：选相机 → 勾「单独基准位」→ 三个数手填或「读当前」
     QComboBox* m_pBaseCam = nullptr;              // 相机（能标的相机；数据 = 标定用的位置名）
     QCheckBox* m_pBaseOwn = nullptr;              // 单独基准位（不勾 = 共用走位前的当前位姿）

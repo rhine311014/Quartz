@@ -145,10 +145,10 @@ void TemplatePageController::refresh() {
                                                [&strKeep](const TemplateEntry& e) { return e.strStation != strKeep; }),
                                 m_list.vecEntries.end());
     }
-    const vision::TemplateVersionStore st = store();
     m_mapOnline.clear();
     for (const TemplateEntry& e : m_list.vecEntries) {
         if (e.eKind != TrainKind::Template && e.eKind != TrainKind::BvSlot) continue;
+        const vision::TemplateVersionStore st = store(e);   // 20261026 ZJH P2-f2a：按条目的前缀
         QVector<vision::TemplateVersion> vec;
         QJsonObject last;
         QString strErr;
@@ -273,7 +273,7 @@ void TemplatePageController::loadSelection() {
     if (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) return;   // 20261011 ZJH 训练集 / 交付包：没有版本
     m_onlineModel = readEntryModel(m_solution, m_registry, *pE);
     QString strErr;
-    if (!store().load(pE->strStation, pE->fileKey(), &m_vecVersions, &m_lastBacktest, &strErr)) emit message(strErr, 3);
+    if (!store(*pE).load(pE->strStation, pE->fileKey(), &m_vecVersions, &m_lastBacktest, &strErr)) emit message(strErr, 3);
     m_nOnline = vision::onlineVersion(m_vecVersions, m_onlineModel);
     m_mapOnline.insert(pE->key(), m_nOnline);
     loadSelectionFailedMark();   // 20261011 ZJH Q2c 评审 F23
@@ -719,7 +719,8 @@ bool TemplatePageController::train() {
     // 20261015 ZJH ② IO 线程：写候选（编 PNG）、预算新文件与原有那份的指纹。活里只用按值抓进去的东西，不解引用宿主（宿主可能先析构）
     const QStringList lstOnlineFiles = modelFiles(e, m_onlineModel);   // 20261015 ZJH 原有那份的文件（登记「原有」、没改的掩模沿用时要指纹）
     const QString strRecipes = m_hooks.strRecipesDir;                   // 20261015 ZJH recipes 目录（候选文件相对它）
-    const QString strPrefix = assetPrefix();                            // 20261015 ZJH 资产前缀（候选写在它下面）
+    // 20261015 ZJH 资产前缀（候选写在它下面）；20261026 ZJH P2-f2a（裁定 P2f2-3）：方案级工位（标定点）写共享 assets——参数不随配方，文件也不能跟着某个配方的目录走
+    const QString strPrefix = assetPrefixFor(e);
     const QDateTime dtNow = QDateTime::currentDateTime();               // 20261015 ZJH 候选标签里的时刻（点训练这一刻）
     const QVariantMap onlineModel = m_onlineModel;                      // 20261015 ZJH 线上建模键（候选从它改）
     const int nDelayMs = m_nTestWriteDelayMs;                           // 20261015 ZJH 用例：写的那一段多睡
@@ -956,7 +957,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     QJsonObject js = r.toJson();
     js.insert(QStringLiteral("t"), static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
     js.insert(QStringLiteral("image"), p.strTrainLabel);
-    vision::TemplateVersionStore st = store();
+    vision::TemplateVersionStore st = store(p.entry);
     const QString strTitle = entryTitle(p.entry);
     QString strErr;
     const auto fail = [&](const QString& strWhy) {
@@ -1238,6 +1239,10 @@ bool TemplatePageController::copyToProducts() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "只有按品种的对位模板能拷给其他品种"), 2);
         return false;
     }
+    if (entryScoped(*pE)) {   // 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "标定点的模板与品种无关，不按品种分开"), 2);
+        return false;
+    }
     if (!m_hooks.pBv) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有接上 BV 模板编辑器"), 3);
         return false;
@@ -1250,7 +1255,7 @@ bool TemplatePageController::copyToProducts() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
         return false;
     }
-    vision::TemplateVersionStore st = store();
+    vision::TemplateVersionStore st = store(e);
     const QString strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();
     QString strErr;
     const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：整套拷贝算一步（先登记的「原有」版本只进版本清单，不碰方案）
@@ -1325,6 +1330,10 @@ bool TemplatePageController::splitByProduct() {
     const TemplateEntry* pE = current();
     if (!pE || pE->eKind != TrainKind::BvSlot || pE->nProduct >= 0) {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "只有不分品种的对位模板能按品种分开"), 2);
+        return false;
+    }
+    if (entryScoped(*pE)) {   // 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "标定点的模板与品种无关，不按品种分开"), 2);
         return false;
     }
     if (!m_hooks.pBv) {
@@ -1973,7 +1982,16 @@ QString TemplatePageController::entryTitle(const TemplateEntry& e) const {
 
 QString TemplatePageController::assetPrefix() const { return vision::assetPrefixOf(m_solution); }
 
-vision::TemplateVersionStore TemplatePageController::store() const { return vision::TemplateVersionStore(m_hooks.strRecipesDir, assetPrefix()); }
+bool TemplatePageController::entryScoped(const TemplateEntry& e) const {
+    const vision::StationDef* pSt = m_solution.station(e.strStation);   // 20261026 ZJH 条目所在工位
+    return pSt && vision::isSolutionScopedStation(*pSt);               // 20261026 ZJH 方案级
+}
+
+vision::TemplateVersionStore TemplatePageController::store(const TemplateEntry& e) const { return vision::TemplateVersionStore(m_hooks.strRecipesDir, assetPrefixFor(e)); }
+
+QString TemplatePageController::assetPrefixFor(const TemplateEntry& e) const {
+    return entryScoped(e) ? QStringLiteral("assets") : assetPrefix();   // 20261026 ZJH 方案级：共享（参数不随配方，文件也不能跟着某个配方的目录走）
+}
 
 QStringList TemplatePageController::modelFiles(const TemplateEntry& e, const QVariantMap& model) const {
     QStringList lst;

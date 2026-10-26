@@ -191,6 +191,9 @@ struct AssemblyDef {
     QVector<AsmSlot>       vecSlots;                                   // 20261011 ZJH Q2a-T9 阶段卡槽（空 = 没挂；没有时不写 slots 键）
     AsmSections            sections;                                   // 20261011 ZJH Q2e 可选工段（缺省两段都生成；JSON 只在关掉时写 sections 键）
     AsmMachineDef          machine;                                    // 20261012 ZJH Q8 机台示意的设置（缺省不写 machine 键）
+    // 20261026 ZJH P2-f2b（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-7）：标定方式——template（模板，缺省）；
+    // 二维码（自动）/ 全局二维码 / 棋盘格（手动）要 P6。JSON 键 calibMethod 只在不是模板时写（老方案存一次逐字节不变）；进标定指纹，换方式即作废
+    QString                strCalibMethod = QStringLiteral("template");
     QString                strMachineErr;                              // 20261012 ZJH Q8 评审 A-I3：machine 段读坏的原因（不写盘；空 = 读得好）
     QJsonObject            extra;                                      // 顶层不认识的键（原样往返）
 

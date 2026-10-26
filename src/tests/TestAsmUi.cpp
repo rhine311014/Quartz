@@ -154,6 +154,7 @@
 #include <QSettings>
 #include <QShortcut>   // 20261021 ZJH Q16b-P3：模板页取样的 Esc
 #include <QSignalSpy>
+#include <QStandardItemModel>   // 20261026 ZJH P2-f2c：标定方式下拉的灰项
 #include <QPointer>   // 20261011 ZJH Q2e 评审修正：核表格部件没被重摆删掉
 #include <QTimer>   // 20261011 ZJH Q2e 评审修正：假产线 50 ms 后回完成
 #include <QMouseEvent>   // 20261011 ZJH Q2a-T8 真鼠标点卡片
@@ -2741,7 +2742,12 @@ int scenarioWizard() {
     if (!pNew) return 1;
     qa::AssemblyDef dNew;
     QString strWhy;
-    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() == 4, "def has four positions", strWhy);
+    // 20261026 ZJH P2-f2a：两点四个位置 + 每台相机补一个标定点（标定看它自己的 Mark，不借产品 Mark）；标定点的位置工位方案级
+    expect(qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() == 6 && dNew.vecPositions.at(4).eRole == qa::AsmRole::Calib
+               && dNew.vecPositions.at(5).eRole == qa::AsmRole::Calib && dNew.vecPositions.at(4).strCamera != dNew.vecPositions.at(5).strCamera,
+           "def has four positions and a calib point per camera", strWhy);
+    const qv::StationDef* pCalSt = dNew.vecPositions.size() == 6 ? pRig->sol.station(dNew.vecPositions.at(4).strStation) : nullptr;
+    expect(pCalSt && pCalSt->extra.value(QStringLiteral("solutionScoped")).toBool(), "the calib point's position station is solution scoped");
     expect(qa::trunkMatches(pNew->flow, dNew, &strWhy), "trunk generated", strWhy);
     expect(pRig->sol.station(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象2"))) != nullptr, "position stations created");
     expect(pWiz->step() == 2, "moved to step 2");
@@ -2788,7 +2794,7 @@ int scenarioWizard() {
     pCam1->setCurrentText(QStringLiteral("相机3"));   // 20261011 ZJH 对象1 换到相机3（与用户选下拉同一条路）
     pump(1500);
     pNew = pRig->sol.station(QStringLiteral("装配2"));
-    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() == 4 && dNew.vecPositions.at(1).strCamera == QStringLiteral("相机3"),
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() == 6 && dNew.vecPositions.at(1).strCamera == QStringLiteral("相机3"),
            "the camera change is applied");
     expect(!pCell0.isNull(), "the table was not rebuilt after applying");
     // 20261011 ZJH ⑥ 第 3 步：产线没起时「全部开始」灰并说原因；起了能发、等到完成
@@ -2796,6 +2802,14 @@ int scenarioWizard() {
     pump(300);
     expect(pWiz->step() == 3, "at step 3");
     expect(!pWiz->calibStartEnabled(), "calibrate greyed without a running line");
+    // 20261026 ZJH P2-f2c 标定方式：只有模板可选，二维码 / 棋盘格灰（P6）
+    {
+        auto* pMethod = pWiz->findChild<QComboBox*>(QStringLiteral("wizCalibMethod"));
+        auto* pItems = pMethod ? qobject_cast<QStandardItemModel*>(pMethod->model()) : nullptr;
+        expect(pMethod && pMethod->isVisible() && pMethod->count() == 4 && pMethod->currentData().toString() == QStringLiteral("template"), "calib method combo on step 3, template chosen");
+        expect(pItems && pItems->item(0)->isEnabled() && !pItems->item(1)->isEnabled() && !pItems->item(2)->isEnabled() && !pItems->item(3)->isEnabled(),
+               "only the template method is selectable");
+    }
     expect(pWiz->calibStartTip().contains(QStringLiteral("启动")), "calibrate tip says start the line", pWiz->calibStartTip());
     const QStringList lstCal = pWiz->calibRowTexts();
     expect(lstCal.join(QLatin1Char('\n')).contains(QStringLiteral("相机3 · 对象")), "calibration rows follow the solution", lstCal.join(QLatin1Char('\n')));
@@ -2843,6 +2857,7 @@ int scenarioWizard() {
                && pWiz->autoTuneResultText().contains(QStringLiteral("阈值 250 → 40")),
            "auto tune hook called once and the summary shown", pWiz->autoTuneResultText());
     expect(!pWiz->finishEnabled(), "finish greyed before a trial");
+    expect(!pWiz->pressTrainMark(dNew.vecPositions.value(4).strName), "P2-f2c: step 4 lists only product Marks (calib points train on step 3)");
     expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "press train mark");
     pump(500);
     const TemplateEntry* pE = pCtl->current();
@@ -2856,6 +2871,10 @@ int scenarioWizard() {
     pEntry->click();
     pump(400);
     expect(pRig->pWin->setupPage() == 2 && pWiz->step() == 4, "entry resumes at step 4", QStringLiteral("page=%1 step=%2").arg(pRig->pWin->setupPage()).arg(pWiz->step()));
+    // 20261026 ZJH P2-f2c 第 5 步：试跑
+    expect(pWiz->pressNext(), "to step 5");
+    pump(300);
+    expect(pWiz->step() == 5, "at step 5", QString::number(pWiz->step()));
     // 20261011 ZJH ⑧ 试跑 3 次：每次依次发「拍目标」「拍对象」「计算」并等各自完成；汇总 3 次通过；「完成」亮
     pLine->vecFired.clear();
     expect(pWiz->setTrialCountUi(3) && pWiz->pressTrial(), "start a 3-run trial");
@@ -5712,7 +5731,9 @@ int scenarioWizardPick() {
     pump(200);
     expect(pWiz->pressNext(), "to step 4");
     pump(300);
-    expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
+    expect(pWiz->pressNext(), "to step 5");   // 20261026 ZJH P2-f2c 拾取示教与试跑在第 5 步
+    pump(300);
+    expect(pWiz->step() == 5, "at step 5", QString::number(pWiz->step()));
     auto* pGrip = pWiz->findChild<QPushButton*>(QStringLiteral("wizRecordGrip"));
     auto* pTeach = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));
     auto* pPickTry = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTry"));   // 20261013 ZJH Q9c 评审 B-I2
@@ -5783,7 +5804,7 @@ int scenarioWizardPick() {
     for (const qv::StationDef& st : pRig->sol.stations) nPosSt1 += st.strName.startsWith(QStringLiteral("装配2·")) ? 1 : 0;
     expect(nPosSt1 < nPosSt0 && pRig->sol.station(QStringLiteral("装配2·目标1")) == nullptr, "the target / object position stations are gone",
            QStringLiteral("%1 → %2").arg(nPosSt0).arg(nPosSt1));
-    expect(pWiz->pressStep(4), "step 4 again");
+    expect(pWiz->pressStep(5), "step 5 again");   // 20261026 ZJH P2-f2c 试跑在第 5 步
     pump(300);
     expect(pWiz->trialText().contains(QStringLiteral("拾取")), "pick-only trial picks", pWiz->trialText());
     expect(pWiz->setTrialCountUi(1), "one trial");
@@ -5791,11 +5812,11 @@ int scenarioWizardPick() {
     pump(50);
     expect(s_eLast == qa::AsmAction::Pick, "trial fires action 8");
     pump(500);
-    // 20261013 ZJH Q9c 评审 B-M11：只拾取、只有料（没有标定点）时第 3 步说没有能标的相机；加到 3 行（料1、料2、标定点1）后能标
+    // 20261013 ZJH Q9c 评审 B-M11：只拾取时料盘相机靠标定点标。20261026 ZJH P2-f2a：建工位时已给料盘相机补了标定点（收起目标 / 对象时它留着：
+    // 这台相机还有料）——切到只拾取当场就能标；加到 3 行（料1、标定点、料2）照样能标
     expect(pWiz->pressStep(3), "to step 3");
     pump(300);
-    expect(!pWiz->calibStartEnabled() && pWiz->calibStartTip().contains(QStringLiteral("标定点")), "pick only without a calib point cannot calibrate",
-           pWiz->calibStartTip());
+    expect(pWiz->calibStartEnabled(), "pick only keeps the tray camera's auto calib point and can calibrate", pWiz->calibStartTip());
     expect(pWiz->pressStep(1), "back to step 1 for a calib point");
     pump(100);
     expect(pWiz->setPositionCountUi(3), "three rows: part 2 and a calib point");
@@ -5803,9 +5824,17 @@ int scenarioWizardPick() {
     qa::AssemblyDef dCal;
     expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dCal, nullptr) && dCal.vecPositions.size() == 3, "solution has three rows",
            QString::number(dCal.vecPositions.size()));
-    expect(dCal.vecPositions.size() == 3 && dCal.vecPositions.at(1).strCamera == dCal.vecPositions.at(0).strCamera
-               && dCal.vecPositions.at(2).eRole == qa::AsmRole::Calib,
-           "part 2 on part 1's camera, then a calib point");
+    // 20261026 ZJH P2-f2a：两个料在同一台相机、外加那台相机的标定点（行序不论）
+    {
+        QStringList lstPartCams;   // 20261026 ZJH 料行的相机
+        int nCalib = 0;            // 20261026 ZJH 标定点行数
+        for (const qa::AsmPosition& p : dCal.vecPositions) {
+            if (p.eRole == qa::AsmRole::Part) lstPartCams << p.strCamera;
+            if (p.eRole == qa::AsmRole::Calib) ++nCalib;
+        }
+        expect(lstPartCams.size() == 2 && lstPartCams.at(0) == lstPartCams.at(1) && nCalib == 1, "part 2 on part 1's camera, plus a calib point",
+               lstPartCams.join(QLatin1Char(',')));
+    }
     expect(pWiz->pressStep(3), "step 3 again");
     pump(300);
     expect(pWiz->calibStartEnabled(), "pick only with a calib point can calibrate", pWiz->calibStartTip());

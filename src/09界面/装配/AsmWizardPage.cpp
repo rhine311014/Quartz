@@ -173,9 +173,9 @@ void AsmWizardPage::buildUi() {
     auto* pRoot = new QVBoxLayout(this);
     pRoot->setContentsMargins(12, 10, 12, 10);
     pRoot->setSpacing(8);
-    // ---- 头：四个步骤签 +「＋ 另建一个」+「回工作台」----
+    // ---- 头：五个步骤签 +「＋ 另建一个」+「回工作台」（20261026 ZJH P2-f2c：先标定再做产品 Mark）----
     auto* pHead = new QHBoxLayout();
-    const QStringList lstSteps = {tr("① 选模板与平台"), tr("② 生成主干"), tr("③ 标定"), tr("④ 一键调优与试跑")};
+    const QStringList lstSteps = {tr("① 选模板与平台"), tr("② 生成主干"), tr("③ 标定"), tr("④ 产品 Mark"), tr("⑤ 试跑")};
     for (int i = 0; i < lstSteps.size(); ++i) {
         auto* p = new QPushButton(lstSteps.at(i), this);
         p->setCheckable(true);
@@ -203,6 +203,7 @@ void AsmWizardPage::buildUi() {
     m_pPages->addWidget(wrapScroll(buildStep2(), m_pPages));
     m_pPages->addWidget(wrapScroll(buildStep3(), m_pPages));
     m_pPages->addWidget(wrapScroll(buildStep4(), m_pPages));
+    m_pPages->addWidget(wrapScroll(buildStep5(), m_pPages));   // 20261026 ZJH P2-f2c
     pRoot->addWidget(m_pPages, 1);
     // ---- 底：删除条（建过之后露；页内确认，不弹框）----
     m_pDeleteBar = new QWidget(this);
@@ -872,6 +873,26 @@ QWidget* AsmWizardPage::buildStep3() {
     auto* pPage = new QWidget();
     pPage->setMaximumWidth(1080);   // 20261011 ZJH 同第 1 步
     auto* pV = new QVBoxLayout(pPage);
+    // 20261026 ZJH P2-f2c（裁定 P2f2-7）：标定方式——这个版本只有模板；二维码 / 棋盘格要 P6（灰着写明，不让选）
+    {
+        auto* pMethodRow = new QWidget(pPage);
+        auto* pMethod = new QHBoxLayout(pMethodRow);
+        pMethod->setContentsMargins(0, 0, 0, 0);
+        pMethod->addWidget(new QLabel(tr("标定方式"), pMethodRow));
+        m_pCalibMethod = new QComboBox(pMethodRow);
+        m_pCalibMethod->setObjectName(QStringLiteral("wizCalibMethod"));
+        m_pCalibMethod->addItem(tr("模板（每台相机一个标定点 Mark）"), QStringLiteral("template"));
+        m_pCalibMethod->addItem(tr("二维码（自动）· P6"), QStringLiteral("qrAuto"));
+        m_pCalibMethod->addItem(tr("全局二维码 · P6"), QStringLiteral("qrGlobal"));
+        m_pCalibMethod->addItem(tr("棋盘格（手动）· P6"), QStringLiteral("chessboard"));
+        if (auto* pItems = qobject_cast<QStandardItemModel*>(m_pCalibMethod->model())) {
+            for (int i = 1; i < m_pCalibMethod->count(); ++i) pItems->item(i)->setEnabled(false);   // 20261026 ZJH 后三项灰着（P6）
+        }
+        m_pCalibMethod->setToolTip(tr("标定只看标定点自己的 Mark：换配方、重训产品 Mark 都不作废标定；换相机、改运控平台、换方式才要重标"));
+        pMethod->addWidget(m_pCalibMethod);
+        pMethod->addStretch(1);
+        pV->addWidget(pMethodRow);
+    }
     // 20261013 ZJH Q9b 评审 B-I3 / B-M6：写明标定点的 Mark 要与生产拍的 Mark 同一高度；有标定点时走位带的不只是对象 Mark
     pV->addWidget(noteLabel(tr("「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；"
                                "只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，"
@@ -946,7 +967,7 @@ QWidget* AsmWizardPage::buildStep3() {
     auto* pPrev = new QPushButton(tr("上一步"), pBtnRow);
     connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(2); });
     pBtns->addWidget(pPrev);
-    m_pNext3 = new QPushButton(tr("下一步：一键调优与试跑"), pBtnRow);
+    m_pNext3 = new QPushButton(tr("下一步：产品 Mark"), pBtnRow);   // 20261026 ZJH P2-f2c
     connect(m_pNext3, &QPushButton::clicked, this, [this] { goToStep(4); });
     pBtns->addWidget(m_pNext3);
     pV->addWidget(pBtnRow);
@@ -973,11 +994,33 @@ QWidget* AsmWizardPage::buildStep4() {
     m_pAutoTuneResult->hide();               // 20261012 ZJH 没按过不占地方
     pV->addWidget(m_pAutoTuneResult);
     // ---- 去训练 Mark ----
-    pV->addWidget(noteLabel(tr("新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。"), pPage));
+    // 20261026 ZJH P2-f2c：这一步只管产品 Mark（标定点的 Mark 在第 3 步训，标定只看它）
+    pV->addWidget(noteLabel(tr("产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。"), pPage));
     m_pTrainBox = new QWidget(pPage);
     m_pTrainLay = new QVBoxLayout(m_pTrainBox);
     m_pTrainLay->setContentsMargins(0, 0, 0, 0);
     pV->addWidget(m_pTrainBox);
+    pV->addStretch(1);
+    {   // 20261026 ZJH P2-f2c：第 4 步的按钮
+        auto* pBtnRow4 = new QWidget(pPage);
+        auto* pBtns4 = new QHBoxLayout(pBtnRow4);
+        pBtns4->setContentsMargins(0, 0, 0, 0);
+        pBtns4->addStretch(1);
+        auto* pPrev4 = new QPushButton(tr("上一步"), pBtnRow4);
+        connect(pPrev4, &QPushButton::clicked, this, [this] { goToStep(3); });
+        pBtns4->addWidget(pPrev4);
+        m_pNext4 = new QPushButton(tr("下一步：试跑"), pBtnRow4);
+        connect(m_pNext4, &QPushButton::clicked, this, [this] { goToStep(5); });
+        pBtns4->addWidget(m_pNext4);
+        pV->addWidget(pBtnRow4);
+    }
+    return pPage;
+}
+
+QWidget* AsmWizardPage::buildStep5() {
+    auto* pPage = new QWidget();
+    pPage->setMaximumWidth(1080);   // 20261026 ZJH 同第 1 步
+    auto* pV = new QVBoxLayout(pPage);
     // ---- 20261013 ZJH Q9c-T6 拾取示教（有拾取段才露）：先记抓取位、移开、再示教；20261013 ZJH Q9c 评审 B-I2 挪到试跑上面、加「拾取」 ----
     m_pTeachRow = new QWidget(pPage);
     auto* pTeach = new QHBoxLayout(m_pTeachRow);
@@ -1026,7 +1069,7 @@ QWidget* AsmWizardPage::buildStep4() {
     pBtns->setContentsMargins(0, 0, 0, 0);
     pBtns->addStretch(1);
     auto* pPrev = new QPushButton(tr("上一步"), pBtnRow);
-    connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(3); });
+    connect(pPrev, &QPushButton::clicked, this, [this] { goToStep(4); });   // 20261026 ZJH P2-f2c：回产品 Mark
     pBtns->addWidget(pPrev);
     m_pFinish = new QPushButton(tr("完成，出现在工作台"), pBtnRow);
     connect(m_pFinish, &QPushButton::clicked, this, &AsmWizardPage::onFinish);
@@ -1732,9 +1775,15 @@ void AsmWizardPage::editPosition(int nRow, const std::function<void(assembly::As
     if (nRow < 0 || nRow >= m_model.positionCount()) return;   // 20261011 ZJH 越界（表正在重摆）
     assembly::AsmPosition p = m_model.def().vecPositions.at(nRow);   // 20261011 ZJH 这一行
     fn(p);                                                          // 20261011 ZJH 改
+    const int nCount0 = m_model.positionCount();                  // 20261026 ZJH P2-f2a 改之前的行数
     m_model.setPosition(nRow, p);                                   // 20261011 ZJH 写回模型（表不重摆）
-    // 20261011 ZJH Q2e 评审 B-I3：表上已经是这个样子（20261014 ZJH Q10b-T6 取模型里的：换相机时安装方式已跟着改）
-    if (nRow < m_vecTableRows.size()) m_vecTableRows[nRow] = m_model.def().vecPositions.at(nRow);
+    if (m_model.positionCount() != nCount0 || m_model.def().vecPositions.at(nRow).strCamera != p.strCamera || nCount0 != m_vecTableRows.size()) {
+        // 20261026 ZJH P2-f2a 评审重要 3：换相机时标定点跟着换 / 删了（别的行变了）——不在单元格自己的信号里重摆：排到下一拍按模型重摆
+        QTimer::singleShot(0, this, [this] { syncStep1(); });
+    } else if (nRow < m_vecTableRows.size()) {
+        // 20261011 ZJH Q2e 评审 B-I3：表上已经是这个样子（20261014 ZJH Q10b-T6 取模型里的：换相机时安装方式已跟着改）
+        m_vecTableRows[nRow] = m_model.def().vecPositions.at(nRow);
+    }
     onDraftChanged();
 }
 
@@ -1955,7 +2004,8 @@ void AsmWizardPage::syncStep4() {
     // 20261011 ZJH 去训练 Mark：每个位置一颗（位置变了才重摆；旧按钮 deleteLater，不在它们自己的信号里删）
     const assembly::AssemblyDef& defShown = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：按方案里那份（位置工位名是真的）
     QStringList lstPos;
-    for (const assembly::AsmPosition& p : defShown.vecPositions) lstPos << p.strName + QLatin1Char('|') + p.strStation;
+    // 20261026 ZJH P2-f2c 评审次要 9：键带用途（改用途后第 4 步要重摆：标定点不列）
+    for (const assembly::AsmPosition& p : defShown.vecPositions) lstPos << p.strName + QLatin1Char('|') + p.strStation + QLatin1Char('|') + QString::number(static_cast<int>(p.eRole));
     if (lstPos != m_lstTrainPositions) {
         m_lstTrainPositions = lstPos;
         for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -1964,6 +2014,7 @@ void AsmWizardPage::syncStep4() {
             b->deleteLater();
         }
         for (const assembly::AsmPosition& p : defShown.vecPositions) {
+            if (p.eRole == assembly::AsmRole::Calib) continue;   // 20261026 ZJH P2-f2c：标定点的 Mark 在第 3 步训
             const QString strSt = positionStationOf(p);   // 20261011 ZJH 位置工位（20261023 ZJH P2-f1 拼法收进 positionStationOf，与第 3 步同一处）
             auto* b = new QPushButton(tr("去训练「%1」的 Mark（%2）").arg(p.strName, strSt), m_pTrainBox);
             b->setProperty("position", p.strName);
@@ -2054,7 +2105,10 @@ void AsmWizardPage::onGenerate() {
         const QString strName = m_model.name();   // 20261011 ZJH 草稿名
         QString strErr;
         const QByteArray baUndo = m_fnUndoBegin ? m_fnUndoBegin() : QByteArray();   // 20261025 ZJH P2-b5a：改前
-        const bool bCreated = m_hooks.fnCreate(strName, m_model.def(), &strErr);    // 20261025 ZJH 新建（全量重装）
+        // 20261026 ZJH P2-f2a（裁定 P2f2-1）：新建时每台相机补一个标定点（标定看它自己的 Mark，不借产品 Mark）；建好后表里看得到、可以删
+        assembly::AssemblyDef defCreate = m_model.def();
+        assembly::addMissingCalibPoints(&defCreate);
+        const bool bCreated = m_hooks.fnCreate(strName, defCreate, &strErr);    // 20261025 ZJH 新建（全量重装）
         if (m_fnUndoEnd) m_fnUndoEnd(tr("新建装配工位「%1」").arg(strName), baUndo);   // 20261025 ZJH 一步（没建成：方案原样，不压）
         if (!bCreated) {
             showMessage(tr("没建成：%1").arg(strErr), 3);
@@ -2550,7 +2604,8 @@ void AsmWizardPage::onPoll() {
     case Busy::PickTry: onPickTryTick(); break;   // 20261013 ZJH Q9c 评审 B-I2 拾取
     case Busy::None:
         if (m_model.step() == 3) refreshCalibGate();
-        if (m_model.step() == 4) refreshTrialGate();
+        if (m_model.step() == 4) refreshTuneGate();    // 20261026 ZJH P2-f2c 评审次要 6：一键调优在第 4 步（原来借试跑门一起刷）
+        if (m_model.step() == 5) refreshTrialGate();   // 20261026 ZJH P2-f2c：试跑在第 5 步
         break;
     }
 }
@@ -2636,7 +2691,8 @@ QPushButton* AsmWizardPage::nextButton() const {
     case 1: return m_pNext1;
     case 2: return m_pNext2;
     case 3: return m_pNext3;
-    default: return nullptr;   // 20261011 ZJH 第 4 步没有「下一步」
+    case 4: return m_pNext4;   // 20261026 ZJH P2-f2c 产品 Mark → 试跑
+    default: return nullptr;   // 20261011 ZJH 最后一步（20261026 ZJH P2-f2c 第 5 步）没有「下一步」
     }
 }
 

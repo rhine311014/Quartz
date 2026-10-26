@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2e-T3 新建 / 删除装配工位与向导的选项目录（见头文件）
 #include "AsmCreate.h"
+#include <algorithm>   // 20261026 ZJH P2-f2a std::any_of / none_of（评审次要 10：不靠 Qt 头传递包含）
 
 #include "AsmSlots.h"   // kRecordOwnerKey：记录工位的归属
 #include "Audit.h"      // 新建 / 删除记审计
@@ -253,6 +254,33 @@ QString nextAssemblyName(const QStringList& lstStations) {
         }
         if (!bTaken) return strName;   // 20261011 ZJH 没被占：就用它（工位数有限，循环必然停）
     }
+}
+
+int addMissingCalibPoints(AssemblyDef* pDef) {
+    if (!pDef) return 0;   // 20261026 ZJH 防御
+    QStringList lstCams;   // 20261026 ZJH 有生产位置（目标 / 对象 / 料）、还没有标定点的相机（位置表顺序）
+    for (const AsmPosition& p : pDef->vecPositions) {
+        if (p.eRole == AsmRole::Calib || lstCams.contains(p.strCamera)) continue;
+        const bool bHasCalib = std::any_of(pDef->vecPositions.cbegin(), pDef->vecPositions.cend(),
+                                           [&p](const AsmPosition& q) { return q.strCamera == p.strCamera && q.eRole == AsmRole::Calib; });
+        if (!bHasCalib) lstCams << p.strCamera;
+    }
+    int nAdded = 0;   // 20261026 ZJH 补了几个
+    for (const QString& strCam : lstCams) {
+        if (pDef->vecPositions.size() >= kAsmMaxPositions) break;   // 20261026 ZJH 表满：不补（向导第 ③ 步照旧写借用产品 Mark）
+        AsmPosition c;                                // 20261026 ZJH 这台相机的标定点
+        c.strCamera = strCam;
+        c.eRole = AsmRole::Calib;
+        c.nPoint = 0;                                 // 20261026 ZJH 标定点不配对
+        c.eMount = asmCameraMount(*pDef, strCam);     // 20261026 ZJH 一台相机只能一种安装方式
+        for (int k = 1;; ++k) {                       // 20261026 ZJH 「标定点k」第一个空着的（同向导 defaultNameAfterRole）
+            c.strName = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据：位置工位名由它派生）
+            if (std::none_of(pDef->vecPositions.cbegin(), pDef->vecPositions.cend(), [&c](const AsmPosition& q) { return q.strName == c.strName; })) break;
+        }
+        pDef->vecPositions.push_back(c);
+        ++nAdded;
+    }
+    return nAdded;   // 20261026 ZJH 交回
 }
 
 AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels) {

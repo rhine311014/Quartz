@@ -1532,3 +1532,22 @@ TEST_CASE("Q13e review assembly def: io pollMs edges, wrong-type paths for every
     s.sync.nLine = 2;
     CHECK(why(s).isEmpty());
 }
+
+// 20261026 ZJH P2-f2b（裁定 P2f2-7）：标定方式缺省模板、不写键（老方案存一次逐字节不变）；读到模板照认；别的方式这个版本拒并点名
+TEST_CASE("P2-f2b calib method: template by default and not written; template reads back; any other method is refused by name") {
+    AssemblyDef d;
+    CHECK(d.strCalibMethod == QStringLiteral("template"));
+    CHECK_FALSE(d.toJson().contains(QStringLiteral("calibMethod")));
+    QJsonObject o = d.toJson();
+    o.insert(QStringLiteral("calibMethod"), QStringLiteral("template"));
+    AssemblyDef back;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &back, &strErr), strErr.toStdString());
+    CHECK(back.strCalibMethod == QStringLiteral("template"));
+    o.insert(QStringLiteral("calibMethod"), QStringLiteral("chessboard"));
+    CHECK_FALSE(AssemblyDef::fromJson(o, &back, &strErr));
+    CHECK(strErr.contains(QStringLiteral("chessboard")));
+    AssemblyDef dQr;
+    dQr.strCalibMethod = QStringLiteral("qrAuto");
+    CHECK(dQr.toJson().value(QStringLiteral("calibMethod")).toString() == QStringLiteral("qrAuto"));
+}

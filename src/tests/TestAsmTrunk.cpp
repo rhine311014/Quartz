@@ -627,3 +627,45 @@ TEST_CASE("Q9c-T2 pick-only template: no target / object / compute / loop / rech
     }
     CHECK(actionAvailable(d, AsmAction::Calibrate, nullptr));
 }
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-2）：标定点的位置工位打方案级标记（solutionScoped，参数不随配方）；用途改走了摘掉
+TEST_CASE("P2-f2a position table: the calibration point's position station is solution scoped; the mark goes when the row stops being a calibration point") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0));
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    const StationDef* pCal = sol.station(QStringLiteral("装配1·标定点1"));
+    REQUIRE(pCal != nullptr);
+    CHECK(pCal->extra.value(QStringLiteral("solutionScoped")).toBool());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·对象1"))->extra.contains(QStringLiteral("solutionScoped")));
+    // 20261026 ZJH 同一行改成对象（点 2，另配一个目标）：标记摘掉
+    AssemblyDef d2 = defOfPoints(1);
+    d2.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Object, 2));
+    d2.vecPositions.push_back(pos(QStringLiteral("目标2"), QStringLiteral("相机1"), AsmRole::Target, 2));
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·标定点1"))->extra.contains(QStringLiteral("solutionScoped")));
+}
+
+// 20261026 ZJH P2-f2a 评审重要 2：已有的标定点位置工位节点带「本配方尚未设定」时先不打方案级（不然流程里存的是规格缺省、别的配方训好的被忽略）；撤了标记之后再改表就打
+TEST_CASE("P2-f2a position table: an existing calibration station still marked unset for this recipe is not made solution scoped until it is set") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Object, 2));   // 20261026 ZJH 先当对象建出位置工位（老方案）
+    d.vecPositions.push_back(pos(QStringLiteral("目标2"), QStringLiteral("相机1"), AsmRole::Target, 2));
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    StationDef* pCal = sol.station(QStringLiteral("装配1·标定点1"));
+    REQUIRE(pCal != nullptr);
+    REQUIRE_FALSE(pCal->flow.nodes.isEmpty());
+    pCal->flow.nodes.last().extra.insert(QStringLiteral("recipeUnset"), true);   // 20261026 ZJH 当前配方没训过它
+    AssemblyDef d2 = defOfPoints(1);
+    d2.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0));
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·标定点1"))->extra.contains(QStringLiteral("solutionScoped")));
+    sol.station(QStringLiteral("装配1·标定点1"))->flow.nodes.last().extra.remove(QStringLiteral("recipeUnset"));   // 20261026 ZJH 在这个配方里训过
+    AssemblyDef d3 = d2;
+    d3.vecPositions[0].strCamera = QStringLiteral("相机1");   // 20261026 ZJH 再改一次表（同一份也重走一遍）
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d3, nullptr, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("装配1·标定点1"))->extra.value(QStringLiteral("solutionScoped")).toBool());
+}

@@ -108,6 +108,7 @@
 #include "LimitSheetPanel.h"    // 20261025 ZJH P2-b1：上下限总表写了之后登记一步
 #include "PropertyPanel.h"      // 20261025 ZJH P2-b1：编辑器属性面板提交之后登记一步
 #include <QTest>                // 20261025 ZJH P2-b1：按 Ctrl+Z / Ctrl+Y（走快捷键表，看撞没撞键）
+#include <algorithm>            // 20261026 ZJH P2-f2a std::count_if：数标定点
 #include "NewSolutionDialog.h"  // 20261024 ZJH P2-a2 被测：「新建方案」框（场景 newsol）
 #include "RecipeDoc.h"          // 20261024 ZJH P2-a2：loadSolutionFile / flowDirOf / 临时空方案标记（场景 newsol）
 #include "AssemblyDef.h"        // 20261024 ZJH P2-a2：建成的对位工位读回拍照位置表（场景 newsol）
@@ -4898,8 +4899,10 @@ int scenarioNewSolution(const QString& strRoot) {
         const qv::StationDef* pAsm = flowBack.station(QStringLiteral("贴合"));
         quartz::assembly::AssemblyDef def;
         const bool bAsm = pAsm && qv::isAssemblyStation(*pAsm) && quartz::assembly::assemblyDefOf(*pAsm, &def, &strErr);
-        expect(bAsm && def.vecPositions.size() == 4, "the alignment row became an assembly station with 4 positions", QString::number(def.vecPositions.size()));
-        if (bAsm && def.vecPositions.size() == 4) {
+        // 20261026 ZJH P2-f2a：4 个生产位置在前，每台相机补的标定点接在后面
+        const auto nCalib = std::count_if(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const quartz::assembly::AsmPosition& p) { return p.eRole == quartz::assembly::AsmRole::Calib; });
+        expect(bAsm && def.vecPositions.size() - nCalib == 4 && nCalib == 2, "the alignment row became an assembly station with 4 positions plus a calib point per camera", QString::number(def.vecPositions.size()));
+        if (bAsm && def.vecPositions.size() >= 4) {
             expect(def.vecPositions[0].strCamera == QStringLiteral("C1") && def.vecPositions[2].strCamera == QStringLiteral("相机1"),
                    "point 1 on C1, point 2 on 相机1 (as shown)", def.vecPositions[2].strCamera);
         }

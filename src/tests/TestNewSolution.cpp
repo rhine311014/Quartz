@@ -25,6 +25,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 
+#include <algorithm>   // 20261026 ZJH P2-f2a std::count_if：数标定点
 #include <memory>
 #include <thread>    // 20261024 ZJH 暂停只管本线程：别的线程照常记
 #include <utility>   // std::swap：换行序
@@ -175,8 +176,12 @@ TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras 
     REQUIRE(isAssemblyStation(*pAsm));
     assembly::AssemblyDef def;
     REQUIRE(assembly::assemblyDefOf(*pAsm, &def, &strErr));
-    REQUIRE(def.vecPositions.size() == 4);
+    REQUIRE(def.vecPositions.size() == 6);   // 20261026 ZJH P2-f2a：两点四个位置 + 每台相机一个标定点（标定不借产品 Mark）
     CHECK(def.vecPositions[3].strName == QStringLiteral("对象2"));
+    CHECK(def.vecPositions[4].eRole == assembly::AsmRole::Calib);
+    CHECK(def.vecPositions[5].eRole == assembly::AsmRole::Calib);
+    CHECK(def.vecPositions[5].strCamera == QStringLiteral("C3"));
+    CHECK(sol.station(def.vecPositions[5].strStation)->extra.value(QStringLiteral("solutionScoped")).toBool());   // 20261026 ZJH 方案级工位
     CHECK(def.vecPositions[3].strCamera == QStringLiteral("C3"));
     for (const assembly::AsmPosition& p : def.vecPositions) CHECK(sol.station(p.strStation) != nullptr);   // 20261023 ZJH 位置工位都建了
     CHECK(sol.cameras.contains(QStringLiteral("C1")));
@@ -270,7 +275,10 @@ TEST_CASE("P2-a2 buildNewSolution: refusals name the row") {
             REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &solGood, &strErr), strErr.toStdString());
             assembly::AssemblyDef def;
             REQUIRE(assembly::assemblyDefOf(*solGood.station(QStringLiteral("对位1")), &def, &strErr));
-            CHECK(def.vecPositions.size() == nGood);
+            // 20261026 ZJH P2-f2a：生产位置照选的个数，另外每台相机补一个标定点（表满 16 个不补）
+            const auto nCalib = std::count_if(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const assembly::AsmPosition& p) { return p.eRole == assembly::AsmRole::Calib; });
+            CHECK(def.vecPositions.size() - nCalib == nGood);
+            CHECK(nCalib == (nGood == 16 ? 0 : 1));
         }
     }
     SUBCASE("every row needs a camera, blanks do not count (review A-5)") {

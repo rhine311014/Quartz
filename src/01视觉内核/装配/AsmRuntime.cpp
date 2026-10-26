@@ -33,7 +33,9 @@ std::atomic<quint64> s_nNextInstance{0};     // 20261010 ZJH 实例编号计数�
 
 AsmRuntime::AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir)
     : m_strStation(strStation), m_def(def), m_vars(strDataDir), m_calib(strDataDir + QStringLiteral("/calib.json")),
-      m_nInstance(s_nNextInstance.fetch_add(1) + 1) {}
+      m_nInstance(s_nNextInstance.fetch_add(1) + 1) {
+    m_calib.setFingerprints(asmCalibFingerprints(m_def));   // 20261026 ZJH P2-f2b：标定按此刻的平台 / 方式核
+}
 
 bool AsmRuntime::open(QStringList* pWarnings) {
     QStringList lstWarn;   // 20261010 ZJH 告警
@@ -73,6 +75,7 @@ void AsmRuntime::setDef(const AssemblyDef& def) {
         QZ_LOGW("Assembly", QStringLiteral("装配工位「%1」的运控平台在运行中被换了：要重装才跟上").arg(m_strStation));   // i18n: skip（日志）
     }
     m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
+    m_calib.setFingerprints(asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b：平台 / 方式改了，旧标定当场作废
 }
 
 void AsmRuntime::setProductChangedFn(ProductChangedFn fn) {

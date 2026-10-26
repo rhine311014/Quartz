@@ -15,12 +15,20 @@
 #include "AsmCalibStore.h"   // AsmCalibExtra
 #include "AsmTypes.h"        // AsmErr
 #include "AssemblyDef.h"     // AsmPosition
+#include <QHash>     // 20261026 ZJH P2-f2b：相机 → 标定指纹
 #include <QString>
 #include <QVector>
 #include <functional>   // 20261023 ZJH P2-f1 std::function：问位置的 Mark 训没训
 #include <vector>
 
 namespace quartz::assembly {
+
+// 20261026 ZJH P2-f2b（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-5）：一台相机的标定指纹——
+// 相机名 | 安装方式 | 平台段（构型、轴向、UVW 连接点、机械手基座…，即装配定义 JSON 的 platform）| 标定方式，取 MD5 前 16 位。
+// 配方、品种、产品 Mark 都不进（换配方 / 重训产品 Mark 不作废标定）
+QString asmCalibFingerprint(const AssemblyDef& def, const QString& strCamera);
+// 20261026 ZJH 位置表里每台相机的指纹（相机 → 指纹）
+QHash<QString, QString> asmCalibFingerprints(const AssemblyDef& def);
 
 // 20261011 ZJH φ 与镜像
 struct AsmPhi {

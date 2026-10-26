@@ -568,7 +568,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
                                            QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine"),
                                            QStringLiteral("robotReq"), QStringLiteral("sync"),   // 20261012 ZJH Q9a-T4 机器人请求；20261013 ZJH Q10a-T4 相机同步
                                            QStringLiteral("acqSequences"),    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列
-                                           QStringLiteral("io")};             // 20261018 ZJH Q13e-T4 数字 I/O 触发
+                                           QStringLiteral("io"),              // 20261018 ZJH Q13e-T4 数字 I/O 触发
+                                           QStringLiteral("calibMethod")};    // 20261026 ZJH P2-f2b 标定方式
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -585,6 +586,11 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
         }
     }
     if (!readInt(o, QStringLiteral("product"), QStringLiteral("product"), &d.nProduct, pErr)) return false;
+    // 20261026 ZJH P2-f2b 标定方式：这个版本只认模板（别的方式要 P6——读到就拒，不能当模板标错了还不声不响）
+    if (!readString(o, QStringLiteral("calibMethod"), QStringLiteral("calibMethod"), &d.strCalibMethod, pErr)) return false;
+    if (d.strCalibMethod != QLatin1String("template")) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "标定方式「%1」这个版本还不支持（只有模板；二维码 / 棋盘格要 P6）").arg(d.strCalibMethod));
+    }
     // 20261010 ZJH 拍照位置表：有就必须是对象数组
     if (o.contains(QStringLiteral("positions"))) {
         const QJsonValue v = o.value(QStringLiteral("positions"));   // 20261010 ZJH 原值
@@ -916,6 +922,7 @@ QJsonObject AssemblyDef::toJson() const {
     // 20261012 ZJH Q8 机台设置：只写不是缺省的段（没设过的老方案存一次不多一个键）
     const QJsonObject oMachine = writeMachine(machine);
     if (!oMachine.isEmpty()) o.insert(QStringLiteral("machine"), oMachine);
+    if (strCalibMethod != QLatin1String("template")) o.insert(QStringLiteral("calibMethod"), strCalibMethod);   // 20261026 ZJH P2-f2b：只在不是模板时写
     return o;   // 20261010 ZJH 返回
 }
 

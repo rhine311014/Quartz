@@ -148,6 +148,7 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             QStringList lstMigrate;                   // 20261011 ZJH Q2a-T4 旧文件先迁（不迁的话落盘写 v2 时旧条目就丢了）
             calib.migrateLegacy(def, &lstMigrate);
             for (const QString& s : lstMigrate) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(st.strName, s));   // i18n: skip（日志）
+            calib.setFingerprints(assembly::asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b 评审重要 4：平台改过的当没有、按真几何重写
             // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份。
             // 20261011 ZJH Q2a-T5 只补没有的：有了「标定」动作之后现场可能标过，每次开机都按真几何覆盖会把现场的标定冲掉
             for (const assembly::AsmPosition& p : def.vecPositions) {
@@ -173,6 +174,7 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
                 if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) {
                     assembly::AsmCalibExtra ex;   // 20261012 ZJH 附带信息：图幅
                     ex.eMount = p.eMount;          // 20261014 ZJH Q10b-T5 安装方式（随动的真标定按它算）
+                    ex.strFp = assembly::asmCalibFingerprint(def, p.strCamera);   // 20261026 ZJH P2-f2b 评审重要 4：记指纹（同存标定）
                     if (pCam) {
                         ex.nImageW = pCam->nWidth;
                         ex.nImageH = pCam->nHeight;

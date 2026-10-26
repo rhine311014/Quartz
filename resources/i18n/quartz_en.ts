@@ -5734,6 +5734,10 @@
             <translation>Recalibrate: the existing one was calibrated with the %1 mount (the mount has changed, it does not match) — %2</translation>
         </message>
         <message>
+            <source>要重标：运控平台或标定方式改过，现有那份对不上——%1</source>
+            <translation>Recalibrate: the motion platform or the calibration method changed, the existing calibration no longer matches - %1</translation>
+        </message>
+        <message>
             <source>不能这样标：%1安装要一个世界里固定的 Mark——在第 1 步加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置</source>
             <translation>Cannot calibrate this way: the %1 mount needs a world-fixed Mark — add a calibration point in step 1 (a Mark fixed on the table), or give it a target / part position</translation>
         </message>
@@ -5776,6 +5780,14 @@
         <message>
             <source>（用标定点「%1」标）</source>
             <translation> (calibrated with calibration point "%1")</translation>
+        </message>
+        <message>
+            <source>（借用产品 Mark「%1」标：位置表已满 16 个，删一行再给这台相机加标定点，标定就与产品 Mark 无关）</source>
+            <translation> (calibrated through the product Mark "%1": the position table is full at 16 rows, delete one and add a calibration point for this camera so calibration no longer depends on the product Mark)</translation>
+        </message>
+        <message>
+            <source>（借用产品 Mark「%1」标：在第 1 步给这台相机加一个标定点，标定就与产品 Mark 无关）</source>
+            <translation> (calibrated through the product Mark "%1": add a calibration point for this camera on step 1 so calibration no longer depends on the product Mark)</translation>
         </message>
         <message>
             <source>旋转中心</source>
@@ -6262,6 +6274,10 @@
         <message>
             <source>motion.cyclic.wordOrder「%1」不认识（lowFirst / highFirst）</source>
             <translation>motion.cyclic.wordOrder "%1" is unknown (lowFirst / highFirst)</translation>
+        </message>
+        <message>
+            <source>标定方式「%1」这个版本还不支持（只有模板；二维码 / 棋盘格要 P6）</source>
+            <translation>Calibration method "%1" is not supported in this version (only template; QR code / chessboard come with P6)</translation>
         </message>
         <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
@@ -20760,10 +20776,6 @@ Not available now: %1</translation>
             <translation>③ Calibration</translation>
         </message>
         <message>
-            <source>④ 一键调优与试跑</source>
-            <translation>④ Auto tune and trial run</translation>
-        </message>
-        <message>
             <source>＋ 另建一个</source>
             <translation>+ New another</translation>
         </message>
@@ -21032,16 +21044,8 @@ Not available now: %1</translation>
             <translation>Start all</translation>
         </message>
         <message>
-            <source>下一步：一键调优与试跑</source>
-            <translation>Next: auto tune and trial run</translation>
-        </message>
-        <message>
             <source>一键调优</source>
             <translation>Auto tune</translation>
-        </message>
-        <message>
-            <source>新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。</source>
-            <translation>The Marks of a new station are not trained yet, and that is the real work of this step: click a position to jump to the template page, draw the box, train, and it takes effect once the backtest passes.</translation>
         </message>
         <message>
             <source>拾取</source>
@@ -21278,6 +21282,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Finish and show on the workbench</translation>
         </message>
         <message>
+            <source>④ 产品 Mark</source>
+            <translation>4 Product Mark</translation>
+        </message>
+        <message>
+            <source>⑤ 试跑</source>
+            <translation>5 Trial run</translation>
+        </message>
+        <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
             <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
         </message>
@@ -21382,6 +21394,30 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Motion plugin</translation>
         </message>
         <message>
+            <source>标定方式</source>
+            <translation>Calibration method</translation>
+        </message>
+        <message>
+            <source>模板（每台相机一个标定点 Mark）</source>
+            <translation>Template (one calibration point Mark per camera)</translation>
+        </message>
+        <message>
+            <source>二维码（自动）· P6</source>
+            <translation>QR code (automatic) - P6</translation>
+        </message>
+        <message>
+            <source>全局二维码 · P6</source>
+            <translation>Global QR code - P6</translation>
+        </message>
+        <message>
+            <source>棋盘格（手动）· P6</source>
+            <translation>Chessboard (manual) - P6</translation>
+        </message>
+        <message>
+            <source>标定只看标定点自己的 Mark：换配方、重训产品 Mark 都不作废标定；换相机、改运控平台、换方式才要重标</source>
+            <translation>Calibration only looks at the calibration point's own Mark: switching recipes or retraining the product Mark keeps it; changing the camera, the motion platform or the method needs a recalibration</translation>
+        </message>
+        <message>
             <source>基准位</source>
             <translation>Base pose</translation>
         </message>
@@ -21408,6 +21444,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>标定要拍的 Mark 还没训练：</source>
             <translation>Marks the calibration shoots that are not trained yet:</translation>
+        </message>
+        <message>
+            <source>下一步：产品 Mark</source>
+            <translation>Next: product Mark</translation>
+        </message>
+        <message>
+            <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
+            <translation>The product Marks are not trained yet - that is the real job of this step: click a position to jump to the template page, draw, train, and it goes live once the backtest passes. Calibration point Marks are on step 3; calibration does not rely on the Marks here.</translation>
+        </message>
+        <message>
+            <source>下一步：试跑</source>
+            <translation>Next: trial run</translation>
         </message>
         <message>
             <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
@@ -34837,6 +34885,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>改「%1」的%2</source>
             <translation>Change %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>标定点的模板与品种无关，不按品种分开</source>
+            <translation>A calibration point template does not depend on the product, so it is not split by product</translation>
         </message>
         <message>
             <source>把品种 %1 的模板拷给其他品种</source>

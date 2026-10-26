@@ -2,11 +2,33 @@
 #include "AsmCalibCore.h"
 #include "AlignHomography.h"   // align::homographyMaxError：逐点残差
 #include <QCoreApplication>    // QCoreApplication::translate
+#include <QCryptographicHash>  // 20261026 ZJH P2-f2b：标定指纹
+#include <QJsonDocument>       // 20261026 ZJH P2-f2b：平台段写成文字
+#include <QJsonObject>
 #include <QStringList>
 #include <algorithm>           // std::min
 #include <cmath>               // std::atan2 / std::isfinite / std::hypot
 
 namespace quartz::assembly {
+
+QString asmCalibFingerprint(const AssemblyDef& def, const QString& strCamera) {
+    // 20261026 ZJH 平台段（与存盘同一份写法）。评审重要 1：去掉只做范围 / 一致性检查、不进 H 与旋转中心的门限（UVW 允许转角 / 四轴门限、
+    // 机械手工作范围）——调这些门限不作废标定
+    QJsonObject oPlat = def.toJson().value(QStringLiteral("platform")).toObject();
+    for (const char* szKey : {"maxDeg", "agreeMm", "rMin", "rMax"}) oPlat.remove(QLatin1String(szKey));
+    const QByteArray ba = (strCamera + QLatin1Char('|') + asmMountKey(asmCameraMount(def, strCamera)) + QLatin1Char('|')
+                           + QString::fromUtf8(QJsonDocument(oPlat).toJson(QJsonDocument::Compact)) + QLatin1Char('|') + def.strCalibMethod)
+                              .toUtf8();   // 20261026 ZJH 拼起来
+    return QString::fromLatin1(QCryptographicHash::hash(ba, QCryptographicHash::Md5).toHex().left(16));   // 20261026 ZJH 前 16 位够认
+}
+
+QHash<QString, QString> asmCalibFingerprints(const AssemblyDef& def) {
+    QHash<QString, QString> map;   // 20261026 ZJH 交回
+    for (const AsmPosition& p : def.vecPositions) {
+        if (!map.contains(p.strCamera)) map.insert(p.strCamera, asmCalibFingerprint(def, p.strCamera));   // 20261026 ZJH 每台相机一次
+    }
+    return map;
+}
 
 namespace {
 

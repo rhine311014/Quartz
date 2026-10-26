@@ -133,6 +133,10 @@ bool RecipeDoc::save(const QString& strPath, QString* pErr) const {
     return foundation::writeFileAtomic(strPath, QJsonDocument(toJson()).toJson(QJsonDocument::Indented), /*bKeepBak*/true, pErr, &foundation::looksLikeJsonObject);
 }
 
+bool isSolutionScopedStation(const StationDef& station) {
+    return station.extra.value(QLatin1String(kSolutionScopedKey)).toBool();   // 20261026 ZJH 附加键为真
+}
+
 QString flowNameOf(const Solution& sol) {
     const QString strFromExtra = sol.extra.value(QStringLiteral("flow")).toString();
     return strFromExtra.isEmpty() ? sol.strName : strFromExtra;   // 见头文件：合成产物的身份在 extra 里
@@ -179,8 +183,14 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     QStringList lstConflict;   // 20261024 ZJH 配方里的连线与方案不同、以方案为准的（逐节点一句）
     bool bAdopted = false;     // 20261024 ZJH 沿用过老配方的连线（评审第二轮严重 1：结果要置脏，存盘才把它写进流程）
     for (StationDef& station : out.stations) {
+        const bool bScoped = isSolutionScopedStation(station);   // 20261026 ZJH P2-f2a：方案级工位——参数取流程里的（配方不管它）
         for (FlowNode& node : station.flow.nodes) {
             const QString strKey = RecipeDoc::paramKey(station.strName, node.strName);
+            if (bScoped) {
+                lstUsed << strKey;                          // 20261026 ZJH 老配方里存过这个节点：静默不用（不报「流程里已经不存在」）
+                node.extra.remove(QStringLiteral("recipeUnset"));   // 20261026 ZJH 不是配方的事：不打「尚未设定」
+                continue;                                   // 20261026 ZJH 参数保留流程那份（含训练好的标定模板）
+            }
             const auto it = recipe.mapParams.constFind(strKey);
             // 20261024 ZJH P2-a5（设计 P2a-11，用户 10-24 选 A）：连线归方案——一律取流程里的（流程没写 = 缺省，配方写了也不用）
             const QStringList lstConn = connectionKeysFor(node.strType);   // 20261024 ZJH 这个节点的连线键
@@ -506,6 +516,7 @@ RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, co
     // 20260922 ZJH 抽全量：每个工位每个节点的整份参数集都收进去。
     // 不做"跟缺省一样的就省略"这种优化——那就退化成增量了，见头文件决定②
     for (const StationDef& station : solution.stations) {
+        if (isSolutionScopedStation(station)) continue;   // 20261026 ZJH P2-f2a：方案级工位的参数随流程存，不进配方
         for (const FlowNode& node : station.flow.nodes) {
             // 20260925 ZJH A3c（阿丘对照时挖出）：**仍带「本配方尚未设定」标记的节点不写回**。
             // 原先照写不误：它的参数是换型合成时补的规格缺省，第一次存盘就被当成"这份配方的设定"写进文件，

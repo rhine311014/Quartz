@@ -3,6 +3,7 @@
 #include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
+#include "RecipeDoc.h"        // 20261026 ZJH P2-f2a：标定点位置工位打方案级标记（kSolutionScopedKey）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
 #include "Station.h"          // vision::StationDef、isAssemblyStation
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
@@ -476,7 +477,16 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm));   // 20261010 ZJH 新建
             applySyncTrigger(&pSol->stations.last(), d.sync);   // 20261013 ZJH Q10a-T4
             chg.lstAdded << p.strStation;                 // 20261010 ZJH 记下
+            pSt = &pSol->stations.last();                 // 20261026 ZJH 下面打标记用
         }
+        // 20261026 ZJH P2-f2a（裁定 P2f2-2）：标定点的位置工位方案级——标定模板与配方 / 品种无关（换配方不丢、全缺省新配方里也是训练过的）；
+        // 用途改走了就摘掉标记（回到随配方）
+        // 20261026 ZJH 评审重要 2：节点带「本配方尚未设定」（老方案的标定点、当前配方没训过它）时先不打——打了的话流程里存的是规格缺省，
+        // 别的配方里训好的那份被静默忽略；在这个配方里训过（标记撤了）之后，下一次改表再打
+        const bool bUnset = std::any_of(pSt->flow.nodes.cbegin(), pSt->flow.nodes.cend(),
+                                        [](const vision::FlowNode& n) { return n.extra.value(QStringLiteral("recipeUnset")).toBool(); });
+        if (p.eRole == AsmRole::Calib && !bUnset) pSt->extra.insert(QLatin1String(vision::kSolutionScopedKey), true);
+        else if (p.eRole != AsmRole::Calib) pSt->extra.remove(QLatin1String(vision::kSolutionScopedKey));
     }
     // 20261010 ZJH ⑥ 写回装配工位（上面增删改过 stations，指针重取）：定义、主干、不带相机
     vision::StationDef* pAsmNow = pSol->station(strAsm);   // 20261010 ZJH 重取
