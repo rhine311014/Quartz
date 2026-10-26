@@ -2044,6 +2044,9 @@ int scenarioTplPage() {
         expect(pSpin2 && std::abs(pSpin2->value() - 0.61) < 1e-6, "editor shows the written value");
     }
     // 20261026 ZJH P2-t1：右栏建模参数一行一个编辑器 + 自动勾——层数缺省 0 = 自动（勾着、写着自动）；取消勾进草稿（写保底层数）、勾回去草稿空了
+    // 20261026 ZJH P2-t4：调机态页面开着「改了马上重训」——这一段只核草稿，先关掉（重训另有控制器用例），收尾开回来
+    expect(pCtl->liveRetrain() && !pCtl->gateWorse(), "the commissioning page retrains on change and lets worse go live");
+    pCtl->setLiveRetrain(false);
     {
         auto* pAuto = pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_numLevels"));
         expect(pAuto != nullptr && pAuto->isChecked() && pAuto->isEnabled(), "side panel has the auto tick for the pyramid levels, ticked");
@@ -2070,6 +2073,23 @@ int scenarioTplPage() {
         expect(pAdvBox && pAdvBox->isVisible() && pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_contrast")) != nullptr, "Advanced unfolds and has the contrast auto tick");
         if (pAdv) pAdv->click();   // 20261026 ZJH 收回去（后面的宽度探针照旧）
         pump(50);
+    }
+    pCtl->setLiveRetrain(true);   // 20261026 ZJH P2-t4：开回来
+    // 20261026 ZJH P2-t3 评审 I1：勾「自动」的最低分数编辑器灰着，签名没变的刷新之后也灰着；取消勾放开
+    {
+        auto* pAutoScore = pPage->findChild<QCheckBox*>(QStringLiteral("tplLiveAuto_minScore"));
+        expect(pAutoScore != nullptr && !pAutoScore->isChecked(), "the live minScore row has an auto tick, off");
+        if (!pAutoScore) return 1;
+        pAutoScore->setChecked(true);
+        pump(200);
+        expect(pPage->liveEditor(QStringLiteral("minScore")) && !pPage->liveEditor(QStringLiteral("minScore"))->isEnabled(), "auto greys the minScore editor");
+        emit pCtl->changed();   // 20261026 ZJH 签名不变的刷新（评估回来、进度）
+        pump(200);
+        expect(pPage->liveEditor(QStringLiteral("minScore")) && !pPage->liveEditor(QStringLiteral("minScore"))->isEnabled(), "still grey after a refresh");
+        auto* pAutoScore2 = pPage->findChild<QCheckBox*>(QStringLiteral("tplLiveAuto_minScore"));
+        if (pAutoScore2) pAutoScore2->setChecked(false);
+        pump(200);
+        expect(pPage->liveEditor(QStringLiteral("minScore")) && pPage->liveEditor(QStringLiteral("minScore"))->isEnabled(), "unticking frees the editor");
     }
     // 20261011 ZJH 换「当前帧」：图的来历跟着变；换回训练图
     pPage->sourceCombo()->setCurrentIndex(static_cast<int>(TplImageSource::Current));

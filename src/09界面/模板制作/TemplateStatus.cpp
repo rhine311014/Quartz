@@ -27,6 +27,12 @@ QString backtestText(const QJsonObject& last, bool* pFailed) {
     QStringList lstParts;                   // 20261011 ZJH 用「 · 」连起来的几段
     if (last.value(QStringLiteral("stopped")).toBool()) {   // 20261011 ZJH 人点了停止：不算没过
         lstParts << QCoreApplication::translate("quartz::ui::TemplateStatus", "回测已停止");
+    } else if (last.value(QStringLiteral("pass")).toBool() && last.value(QStringLiteral("worse")).toBool()) {
+        // 20261026 ZJH P2-t3 评审 I4：调机态变差也照用的一版——生效了，但要说差在哪（不说「回测通过」）
+        lstParts << QCoreApplication::translate("quartz::ui::TemplateStatus", "已生效但比调之前差：%1").arg(last.value(QStringLiteral("worseText")).toString());
+        const double dTw = last.value(QStringLiteral("t")).toDouble();   // 20261026 ZJH 回测结束时刻
+        if (dTw > 0) lstParts << QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(dTw)).toString(QStringLiteral("MM-dd HH:mm"));
+        return lstParts.join(QStringLiteral(" · "));   // 20261026 ZJH 摘要是退步原因句，不再接
     } else if (last.value(QStringLiteral("pass")).toBool()) {   // 20261011 ZJH 通过（线上就是这一版）
         lstParts << QCoreApplication::translate("quartz::ui::TemplateStatus", "回测通过");
     } else {   // 20261011 ZJH 没过：线上仍是旧版本

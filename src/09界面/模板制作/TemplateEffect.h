@@ -28,13 +28,17 @@ struct TemplateEffect {
     double  dScaleHalfDeg = 10.0;  // 刻度半宽（刻度画 −半宽..+半宽，盖住蓝带与针、至少 ±10°）
     QString strVerdict;            // 一句结论
     QString strInfo;               // 版本 / 点数 / 金字塔 / 耗时
-    bool    bWorse = false;        // 20261026 ZJH P2-t3 / t4 留位：比调之前差（标红）
+    bool    bWorse = false;        // 20261026 ZJH P2-t3：线上这一版是「变差也照用」换上的（标红）
+    QString strWorse;              // 20261026 ZJH P2-t3：差在哪（结论后面接着写）
 };
 
 // 20261026 ZJH 算效果条。dMinScore 是评估结果没带门限时的后备；dAngleStartDeg / dAngleExtentDeg 是查找期角度窗（度；NaN = 没有角度窗）；
 // nVersion 线上版本（0 = 未登记）；modelJson 训练摘要（空 = 没有）
 TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, double dAngleStartDeg, double dAngleExtentDeg, int nVersion,
                                 const QJsonObject& modelJson);
+
+// 20261026 ZJH P2-t3：线上这一版是变差也照用换上的——标红、结论后接「比调之前差：…」（strWorse 空 = 不差）
+void markEffectWorse(TemplateEffect* pE, const QString& strWorse);
 
 // 20261026 ZJH 角度在刻度上的位置（0 = 左端 −半宽，1 = 右端 +半宽；钳进 [0, 1]）
 double effectAngleFrac(const TemplateEffect& e, double dDeg);

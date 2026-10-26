@@ -1799,3 +1799,240 @@ TEST_CASE("P2-t1 controller: a key back to its online value leaves only that key
     CHECK(ref.first().strNode == QStringLiteral("形状匹配"));
     CHECK(ref.first().color == quartz::abi::OverlayColor::Ng);
 }
+
+// 20261026 ZJH P2-t3（裁定 P2t-3 / P2t-5）：查找期「自动」的标志存节点附加键 tplAuto（不进规格、全关了键拿掉、进撤销栈）；
+// 勾了自动的训练通过后按实拍写最低分数与角度；调机态（门关）变差也照用并标红，生产态（门开）不生效
+TEST_CASE("P2-t3 controller: live auto flags live in the node extra, training rewrites the auto values from real shots, and worse goes live only with the gate off") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->liveAutoCapable(QLatin1String(kTplAutoScore)));
+    CHECK(rig.pCtl->liveAutoCapable(QLatin1String(kTplAutoAngle)));
+    CHECK_FALSE(rig.pCtl->liveAuto(QLatin1String(kTplAutoScore)));
+    const auto fnExtra = [&rig]() { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->extra; };
+    CHECK_FALSE(fnExtra().contains(QLatin1String(kTplAutoKey)));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoScore), true));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoAngle), true));
+    CHECK(rig.pCtl->liveAuto(QLatin1String(kTplAutoScore)));
+    CHECK(fnExtra().value(QLatin1String(kTplAutoKey)).toArray().size() == 2);
+    // 20261026 ZJH 训练（假评估器）：通过后最低分数按实拍写（钳 0.30–0.80）、角度对称至少 ±10°
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const auto fnParam = [&rig](const char* sz) { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QLatin1String(sz)).toDouble(); };
+    CHECK(fnParam("minScore") >= 0.30 - 1e-9);
+    CHECK(fnParam("minScore") <= 0.80 + 1e-9);
+    CHECK(fnParam("angleStart") <= -10.0 + 1e-9);
+    CHECK(fnParam("angleExtent") == doctest::Approx(-2.0 * fnParam("angleStart")));
+    CHECK(rig.pCtl->lastBacktest().contains(QStringLiteral("autoScoreBasis")));
+    // 20261026 ZJH 全关了：键拿掉（老方案逐字节）
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoScore), false));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoAngle), false));
+    CHECK_FALSE(fnExtra().contains(QLatin1String(kTplAutoKey)));
+    CHECK(rig.pCtl->gateWorse());   // 20261026 ZJH 控制器缺省是门（页面调机态才关）
+}
+
+// 20261026 ZJH P2-t3（裁定 P2t-5，D-p）：调机态（门关）候选退步也照用、最近一次回测与效果条标「比调之前差」；生产态（门开）不生效
+TEST_CASE("P2-t3 controller: with the gate off a worse candidate still goes live and is marked worse; with the gate on it does not go live") {
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setGateWorse(false);
+        rig.pScript->bCandFailOnSamples = true;   // 20261026 ZJH 候选在样本上找不到：退步
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->onlineVersion() > 0);                                   // 20261026 ZJH 照用了
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("worse")).toBool());
+        CHECK(rig.pCtl->currentEffect().bWorse);
+    }
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pScript->bCandFailOnSamples = true;
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->onlineVersion() == 0);                                  // 20261026 ZJH 门：没生效
+        CHECK_FALSE(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+    }
+}
+
+// 20261026 ZJH P2-t4（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-6，D-p）：调机态建模参数改了马上重训——
+// 防抖后自己训（线上就是新的、草稿清掉）；值没变不训；连着两下合成一次；关掉（生产态）不训
+TEST_CASE("P2-t4 controller: with live retrain on a model key change trains by itself after the debounce; the same value does not; two quick changes train once; off means no training") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    rig.pCtl->setLiveRetrain(true);
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    CHECK(rig.pCtl->retrainScheduled());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spy.count() == 1);
+    CHECK(spy.at(0).at(0).toBool());
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 5);   // 20261026 ZJH 线上是新的
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    // 20261026 ZJH 同值：不排
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 连着两下：只训一次、按最后那个值
+    spy.clear();
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 6);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    {
+        QElapsedTimer t;   // 20261026 ZJH 再等一个防抖周期：不该有第二次
+        t.start();
+        while (t.elapsed() < 2 * TemplatePageController::kRetrainDebounceMs) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    CHECK(spy.count() == 1);
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 6);
+    // 20261026 ZJH 改了又改回线上值：排着的撤掉
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    CHECK(rig.pCtl->retrainScheduled());
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 6);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 关掉：改了只进草稿
+    rig.pCtl->setLiveRetrain(false);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    CHECK(rig.pCtl->draft().dirty());
+}
+
+TEST_CASE("P2-t4 controller: a live retrain is one undo step back to the old model") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QString strOrig = rig.refImage();   // 20261026 ZJH 原来的参考图
+    rig.pCtl->setGateWorse(false);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.refImage() != strOrig);
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 5);
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.refImage() == strOrig);   // 20261026 ZJH 回到旧模型（候选文件从不覆盖：旧主干逐字节还在）
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 0);
+}
+
+// 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓——那一段并进掩模草稿、自动的对比度键锁成读回值、原点钉在原来的参考点；
+// 点偏了拒；调机态马上重训（排上防抖）
+TEST_CASE("P2-t5 controller: clicking the model contour on the training image erases that stretch into the draft mask, locks auto contrast, pins the origin and schedules a retrain") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261026 ZJH 线上模型的轮廓与摘要（参考图旁）：一条 200 px 横线，模型坐标系原点在 (0, 0)，重心 (20, 10)
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        HalconCpp::HTuple htR, htC;
+        for (int i = 0; i <= 200; ++i) {
+            htR.Append(5.0);
+            htC.Append(static_cast<double>(i));
+        }
+        cont.GenContourPolygonXld(htR, htC);
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0}, {QStringLiteral("roi"), QJsonObject()},
+                                          {QStringLiteral("contrastHigh"), 31.0}, {QStringLiteral("contrastLow"), 15.0}, {QStringLiteral("minContrast"), 7.0}}).toJson());
+    }
+    REQUIRE(rig.pCtl->eraseCapable());
+    rig.pCtl->setLiveRetrain(true);
+    CHECK_FALSE(rig.pCtl->eraseContourAt(80.0, 110.0, 6.0));   // 20261026 ZJH 离边 55 px：没点中
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    REQUIRE(rig.pCtl->eraseContourAt(27.0, 110.0, 6.0));      // 20261026 ZJH 参考图上那条线在行 25：点在线下 2 px
+    const TemplateDraft d = rig.pCtl->draft();
+    REQUIRE(d.bMask);
+    CHECK(d.hoMask.TestRegionPoint(25, 110));
+    CHECK_FALSE(d.hoMask.TestRegionPoint(25, 20));             // 20261026 ZJH 只擦点击处两边各 30 px
+    CHECK(d.modelParams.value(QStringLiteral("minContrast")).toInt() == 7);   // 20261026 ZJH 自动的最小对比度锁成读回值
+    CHECK_FALSE(d.modelParams.contains(QStringLiteral("contrast")));      // 20261026 ZJH 对比度手填（缺省 20）：不动
+    CHECK_FALSE(d.modelParams.contains(QStringLiteral("contrastLow")));   // 20261026 ZJH 低阈 0 在对比度手填时是「同高阈」：不锁
+    CHECK(d.bOrigin);
+    CHECK(d.dOriginRow == doctest::Approx(20.0));
+    CHECK(d.dOriginCol == doctest::Approx(10.0));
+    CHECK(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 别的图上不让擦（轮廓在参考图坐标里）
+    rig.pCtl->setLiveRetrain(false);
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    CHECK_FALSE(rig.pCtl->eraseContourAt(27.0, 110.0, 6.0));
+}
+
+// 20261026 ZJH P2-t4 评审 S1 / I6：眼前不是训练图时改了只进草稿（不拿别的图重训）；自动重训撤销后草稿是干净的；
+// P2-t3 评审 I2：变差照用的那一版记版本号，红标只对它
+TEST_CASE("P2-t4 controller: off the training image a change only drafts; undoing a live retrain leaves a clean draft; the worse mark is tied to its version") {
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setLiveRetrain(true);
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+        CHECK_FALSE(rig.pCtl->retrainScheduled());   // 20261026 ZJH 不是训练图：不排
+        CHECK(rig.pCtl->draft().dirty());
+    }
+    {
+        CtlRig rig;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        rig.pCtl->setGateWorse(false);
+        rig.pCtl->setLiveRetrain(true);
+        rig.pScript->bCandFailOnSamples = true;   // 20261026 ZJH 候选退步：变差照用
+        rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("version")).toInt() == rig.pCtl->onlineVersion());
+        CHECK(rig.pCtl->currentEffect().bWorse);
+        QString strWhy;
+        REQUIRE(session.undo(&strWhy));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK_FALSE(rig.pCtl->draft().dirty());        // 20261026 ZJH 自动重训用掉的草稿不放回
+        CHECK_FALSE(rig.pCtl->currentEffect().bWorse);  // 20261026 ZJH 线上不是那一版了：不红
+    }
+}
+
+// 20261026 ZJH P2-t5 评审：对比度与低阈都自动时两个都锁成读回值（低阈在对比度手填时是「同高阈」，不锁）
+TEST_CASE("P2-t5 controller: with contrast and its low threshold both automatic, erasing locks both to the read-back values") {
+    CtlRig rig;
+    rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("contrast"), 0);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        HalconCpp::HTuple htR, htC;
+        for (int i = 0; i <= 200; ++i) {
+            htR.Append(5.0);
+            htC.Append(static_cast<double>(i));
+        }
+        cont.GenContourPolygonXld(htR, htC);
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0}, {QStringLiteral("originRow"), 3.0},
+                                          {QStringLiteral("roi"), QJsonObject()}, {QStringLiteral("contrastHigh"), 31.0}, {QStringLiteral("contrastLow"), 15.0},
+                                          {QStringLiteral("minContrast"), 7.0}}).toJson());
+    }
+    REQUIRE(rig.pCtl->eraseContourAt(30.0, 110.0, 6.0));   // 20261026 ZJH 参考点行 = 20 + 3：线在行 28
+    const TemplateDraft d = rig.pCtl->draft();
+    CHECK(d.modelParams.value(QStringLiteral("contrast")).toInt() == 31);
+    CHECK(d.modelParams.value(QStringLiteral("contrastLow")).toInt() == 15);
+    CHECK(d.modelParams.value(QStringLiteral("minContrast")).toInt() == 7);
+    CHECK(d.dOriginRow == doctest::Approx(23.0));   // 20261026 ZJH 原点钉在重心 + 偏移
+}

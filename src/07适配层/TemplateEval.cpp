@@ -258,6 +258,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
                             s.bNewRan = o.bRan;
                             s.bNewFound = o.bFound;
                             s.dNew = o.dScore;
+                            s.dNewAngleDeg = o.dAngleDeg;   // 20261026 ZJH P2-t3：实拍定角度范围用
                         }
                         if (!o.bRan && s.strError.isEmpty()) s.strError = o.strError;
                     }

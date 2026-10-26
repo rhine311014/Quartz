@@ -21785,6 +21785,18 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>%1 images found by the old version are missed by the new one (new version best only %2 &lt; threshold %3): %4</translation>
         </message>
         <message>
+            <source>按之前的最低分数回测少找到 %1 张（新版本 %2 张，旧版本 %3 张）</source>
+            <translation>Backtest at the previous minimum score found %1 fewer images (new version %2, old version %3)</translation>
+        </message>
+        <message>
+            <source>最低分从 %1 掉到 %2（掉 %3 &gt; %4）</source>
+            <translation>Lowest score dropped from %1 to %2 (by %3 &gt; %4)</translation>
+        </message>
+        <message>
+            <source>回测 %1 张：新版本找到 %2 张，旧版本 %3 张；%4</source>
+            <translation>Backtest on %1 images: new version found %2, old version %3; %4</translation>
+        </message>
+        <message>
             <source>（%1 张读不了 / 跑不成，没计入）</source>
             <translation> (%1 unreadable / failed, not counted)</translation>
         </message>
@@ -34100,6 +34112,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>not found: best %1 &lt; threshold %2</translation>
         </message>
         <message>
+            <source> · 比调之前差：%1</source>
+            <translation> · worse than before: %1</translation>
+        </message>
+        <message>
             <source>没跑成：%1</source>
             <translation>Did not run: %1</translation>
         </message>
@@ -34264,6 +34280,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>clutter region</translation>
         </message>
         <message>
+            <source>擦边</source>
+            <translation>Erase edge</translation>
+        </message>
+        <message>
             <source>画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
             <translation>Draw the clutter region (where no edges should appear outside the model; shape matching lowers the score of false matches there): New shape → Add / Erase → Done; changes need training</translation>
         </message>
@@ -34278,6 +34298,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>单击设原点：形状匹配要训练；BV 参考点直接生效</source>
             <translation>Click to set the origin: shape matching needs training; a BV reference point takes effect at once</translation>
+        </message>
+        <message>
+            <source>在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训</source>
+            <translation>Click a model edge (green contour) on the training image: a short one goes whole, a long one loses that stretch (into the mask); contrast is locked, the origin stays, and commissioning retrains right away</translation>
         </message>
         <message>
             <source>重新框</source>
@@ -34392,6 +34416,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(%1, %2) px (not trained)</translation>
         </message>
         <message>
+            <source>自动：下次训练按最近的生产图定</source>
+            <translation>Auto: set from recent production images at the next training</translation>
+        </message>
+        <message>
+            <source>自动：%1</source>
+            <translation>Auto: %1</translation>
+        </message>
+        <message>
+            <source>按实拍定：最弱的真实实例 − 0.05，钳 0.30–0.80</source>
+            <translation>From real shots: weakest real instance − 0.05, clamped to 0.30–0.80</translation>
+        </message>
+        <message>
+            <source>按实拍定：对称，半宽 = 实拍最大角 + 5°，至少 ±10°</source>
+            <translation>From real shots: symmetric, half width = largest real angle + 5°, at least ±10°</translation>
+        </message>
+        <message>
+            <source>建模参数（改了马上重训）</source>
+            <translation>Model parameters (retrain on change)</translation>
+        </message>
+        <message>
             <source>场景：%1</source>
             <translation>Scene: %1</translation>
         </message>
@@ -34402,6 +34446,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>高级（%1 项）▸</source>
             <translation>Advanced (%1) ▸</translation>
+        </message>
+        <message>
+            <source>已生效，但比调之前差：%1</source>
+            <translation>Live, but worse than before: %1</translation>
         </message>
         <message>
             <source>自动 = %1：%2</source>
@@ -34715,6 +34763,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
         <message>
+            <source>改动进了草稿：换回「训练图」才会马上重训（或点「训练」用眼前这张图训）</source>
+            <translation>The change went into the draft: switch back to "Training image" to retrain right away (or click "Train" to train on the image shown)</translation>
+        </message>
+        <message>
             <source>放弃模板「%1」的改动</source>
             <translation>Discard the changes to template "%1"</translation>
         </message>
@@ -34767,8 +34819,16 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Train template "%1" (partly written)</translation>
         </message>
         <message>
+            <source>自动角度范围没写全：%1（Ctrl+Z 一起撤回）</source>
+            <translation>The automatic angle range was not fully written: %1 (Ctrl+Z undoes it together)</translation>
+        </message>
+        <message>
             <source>训练模板「%1」（v%2）</source>
             <translation>Train template "%1" (v%2)</translation>
+        </message>
+        <message>
+            <source>已生效 v%1，但比调之前差：%2——不要就 Ctrl+Z 或撤回到上一版</source>
+            <translation>v%1 is live but worse than before: %2 - press Ctrl+Z or revert to the previous version if you do not want it</translation>
         </message>
         <message>
             <source>模板「%1」撤回到 v%2</source>
@@ -34959,6 +35019,70 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>No permission to change parameters</translation>
         </message>
         <message>
+            <source>模板「%1」的%2改为自动</source>
+            <translation>Template "%1": %2 set to auto</translation>
+        </message>
+        <message>
+            <source>模板「%1」的%2改为手动</source>
+            <translation>Template "%1": %2 set to manual</translation>
+        </message>
+        <message>
+            <source>改为自动：下次训练按最近的生产图重算</source>
+            <translation>Set to auto: recalculated from recent production images at the next training</translation>
+        </message>
+        <message>
+            <source>改为手动：照现在的值</source>
+            <translation>Set to manual: keeps the current value</translation>
+        </message>
+        <message>
+            <source>擦边只给训练过的单份形状匹配</source>
+            <translation>Erasing edges works only on a trained single shape match template</translation>
+        </message>
+        <message>
+            <source>擦边要在训练图上点（图像换回「训练图」）</source>
+            <translation>Erase edges on the training image (switch the image back to "Training image")</translation>
+        </message>
+        <message>
+            <source>这个模板没有轮廓可擦（还没训练出轮廓）</source>
+            <translation>This template has no contours to erase (not trained yet)</translation>
+        </message>
+        <message>
+            <source>没点中模型的边（离最近的边 %1 px）：点在绿色轮廓上</source>
+            <translation>Missed the model edge (nearest edge %1 px away): click on the green contour</translation>
+        </message>
+        <message>
+            <source>擦边失败：%1</source>
+            <translation>Erasing the edge failed: %1</translation>
+        </message>
+        <message>
+            <source>擦掉模板「%1」的一段边</source>
+            <translation>Erase an edge of template "%1"</translation>
+        </message>
+        <message>
+            <source>；对比度锁成 %1</source>
+            <translation>; contrast locked to %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>擦掉了一整条边（%1 px）</source>
+            <translation>Erased a whole edge (%1 px)</translation>
+        </message>
+        <message>
+            <source>擦掉了一段边（%1 px）</source>
+            <translation>Erased a stretch of edge (%1 px)</translation>
+        </message>
+        <message>
+            <source>；马上重训</source>
+            <translation>; retraining now</translation>
+        </message>
+        <message>
+            <source>；点「训练」生效</source>
+            <translation>; click "Train" to apply</translation>
+        </message>
+        <message>
             <source>清单刚变过，这一条已经不在了：重新选一条再做</source>
             <translation>The list just changed and this entry is gone: select one again and retry</translation>
         </message>
@@ -35054,6 +35178,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>回测已停止</source>
             <translation>Backtest stopped</translation>
+        </message>
+        <message>
+            <source>已生效但比调之前差：%1</source>
+            <translation>Live but worse than before: %1</translation>
         </message>
         <message>
             <source>回测通过</source>

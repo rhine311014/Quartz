@@ -123,6 +123,12 @@ add_library(quartz_ui STATIC
     模板制作/TemplateEffect.cpp
     模板制作/TemplateEffectBar.h
     模板制作/TemplateEffectBar.cpp
+    # 20261026 ZJH P2-t3 查找期「自动」按实拍定值与告警（见 TestTemplateAuto.cpp）
+    模板制作/TemplateAuto.h
+    模板制作/TemplateAuto.cpp
+    # 20261026 ZJH P2-t5 点选擦边（最近那条轮廓的那一段 → 带状掩模，见 TestTemplateErase.cpp）
+    模板制作/TemplateErase.h
+    模板制作/TemplateErase.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）

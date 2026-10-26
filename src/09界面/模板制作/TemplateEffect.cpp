@@ -54,6 +54,13 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
     return e;   // 20261026 ZJH 交回
 }
 
+void markEffectWorse(TemplateEffect* pE, const QString& strWorse) {
+    if (!pE || strWorse.isEmpty()) return;   // 20261026 ZJH 没差
+    pE->bWorse = true;
+    pE->strWorse = strWorse;
+    if (pE->bShown) pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 比调之前差：%1").arg(strWorse);   // 20261026 ZJH 接在结论后
+}
+
 double effectAngleFrac(const TemplateEffect& e, double dDeg) {
     const double dHalf = std::max(1e-9, e.dScaleHalfDeg);   // 20261026 ZJH 半宽
     return std::clamp((dDeg + dHalf) / (2.0 * dHalf), 0.0, 1.0);   // 20261026 ZJH −半宽 → 0、+半宽 → 1

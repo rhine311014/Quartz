@@ -24,12 +24,14 @@
 #include "TemplateEntries.h"    // TemplateEntry / TemplateEntryList
 #include "TemplateParamRows.h"  // 20261026 ZJH P2-t1：右栏建模参数行表
 #include "TemplateEffect.h"     // 20261026 ZJH P2-t2：图下沿效果条
+#include "TemplateAuto.h"       // 20261026 ZJH P2-t3：查找期自动按实拍定、告警
 #include "TemplateVersions.h"   // vision::TemplateVersion
 
 #include <HalconCpp.h>
 #include <QHash>
 #include <QSet>
 #include <QJsonObject>
+#include <QTimer>   // 20261026 ZJH P2-t4：改了马上重训的防抖
 #include <QObject>
 #include <QStringList>
 #include <QVariantMap>
@@ -182,6 +184,28 @@ public:
     QString sceneText() const;
     // 20261026 ZJH P2-t2：效果条（线上版本在这张图上的结果 + 查找期角度窗 + 训练摘要）
     TemplateEffect currentEffect() const;
+    // 20261026 ZJH P2-t3（裁定 P2t-5）：回测变差时生不生效——真 = 不生效（门，生产态 / 缺省）；假 = 照用、标红（调机态，D-p）
+    void setGateWorse(bool bGate) { m_bGateWorse = bGate; }
+    // 20261026 ZJH P2-t4（D-p，裁定 P2t-6）：建模参数改了马上重训（调机态开；生产态关，留「用当前帧重训」）。
+    // 改了 → 防抖 kRetrainDebounceMs → 训练（同「训练」那条路：候选 → 回测 → 版本）；忙时等；草稿没改动（值回到线上）不训
+    static constexpr int kRetrainDebounceMs = 600;
+    void setLiveRetrain(bool bOn);
+    bool liveRetrain() const { return m_bLiveRetrain; }
+    bool retrainScheduled() const { return m_retrainTimer.isActive(); }   // 20261026 ZJH 用例：防抖排着
+    bool gateWorse() const { return m_bGateWorse; }
+    // 20261026 ZJH P2-t3（裁定 P2t-3）：查找期的「自动」（kTplAutoScore 最低分数 / kTplAutoAngle 角度）——这条能不能开、开着没有、开 / 关（存节点附加键 tplAuto，进撤销栈）
+    bool liveAutoCapable(const QString& strFlag) const;
+    bool liveAuto(const QString& strFlag) const;
+    bool setLiveAuto(const QString& strFlag, bool bOn);
+private:
+    bool nodeLiveAuto(const TemplateEntry& e, const QString& strFlag) const;   // 20261026 ZJH 某条目的节点附加键里这个标志开着没有
+public:
+    // 20261026 ZJH P2-t3：告警带建议（单图、金字塔少、对比度偏高、角度只查正方向）
+    QStringList warnings() const;
+    // 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓擦掉那一段——并进掩模草稿、对比度三个自动键锁成读回值、钉住原点；
+    // 调机态马上重训。dPickRadius = 点中半径（图像像素）。拒绝时 message 说原因、交回假
+    bool eraseContourAt(double dRow, double dCol, double dPickRadius);
+    bool eraseCapable() const;   // 20261026 ZJH 这一条能不能擦边（单份形状匹配、训练过）
     // 20261026 ZJH P2-t2：线上模型的轮廓摆在参考位置（没找到时页面按红画；按主干名 + 训练时刻缓存）
     QVector<abi::OverlayItem> referenceContours() const;
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
@@ -227,6 +251,8 @@ private:
         QVariantMap    onlineModel;      // 训练前的线上建模键（登记原有用）
         int            nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：发起时的方案代号（换了方案回来的结果作废）
         QString        strUser;          // 20261011 ZJH Q2c 评审 F14：点「训练」的人（版本与审计记他）
+        bool           bLive = false;    // 20261026 ZJH P2-t4 评审 I6：改了马上重训触发的（撤销时不把草稿放回）
+        bool           bGateWorse = true;   // 20261026 ZJH P2-t3 评审：点训练那一刻门开没开（中途换生产 / 调机不改判法）
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
@@ -294,6 +320,14 @@ private:
     QString                              m_strImageLabel; // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
+    bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
+    bool                                 m_bTrainFromLive = false; // 20261026 ZJH P2-t4 评审 I6：这次 train() 是防抖到点发的
+    int                                  m_nRecentCount = 0;       // 20261026 ZJH P2-t3 评审 I5：最近生产图张数（选条目 / 重列时问一次，告警用；不在每次重建右栏时开库）
+    QTimer                               m_retrainTimer;           // 20261026 ZJH P2-t4：防抖（单发）
+    QString                              m_strRetrainKey;          // 20261026 ZJH P2-t4：排着重训的那条（换了条目就不训）
+    void scheduleRetrain();                                        // 20261026 ZJH P2-t4：（重新）开始防抖
+    void onRetrainTimer();                                         // 20261026 ZJH P2-t4：防抖到点
     mutable QString                      m_strRefContourKey;   // 20261026 ZJH P2-t2：参考轮廓缓存的键（节点 + 主干名 + 摘要文件戳）
     mutable QString                      m_strJsonKey;         // 20261026 ZJH P2-t1 评审 M2：训练摘要缓存的键（主干名 + 修改时刻 + 大小）
     mutable QJsonObject                  m_jsonCache;          // 20261026 ZJH 缓存的训练摘要

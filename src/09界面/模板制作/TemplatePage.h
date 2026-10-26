@@ -60,6 +60,7 @@ public:
     QPushButton* trainButton() const { return m_pBtnTrain; }
     QPushButton* discardButton() const { return m_pBtnDiscard; }
     QComboBox* sourceCombo() const { return m_pSource; }
+    QPushButton* eraseButton() const { return m_pBtnErase; }   // 20261026 ZJH P2-t5
     TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
     bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
     QString sideTitle() const;                       // 右栏标题
@@ -134,6 +135,7 @@ private:
     QPushButton*  m_pBtnMask = nullptr;
     QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
     QPushButton*  m_pBtnOrigin = nullptr;
+    QPushButton*  m_pBtnErase = nullptr;   // 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
     QPushButton*  m_pBtnTouch = nullptr;   // 20261021 ZJH Q16b-P3「取样」开关（匹配条目才可点）
     QShortcut*    m_pTouchEsc = nullptr;   // 20261021 ZJH 取样时 Esc 退出（平时关着，不抢别处的 Esc）

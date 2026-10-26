@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 22:17 - P2-t3/t4/t5 变差标红与改了就重训
+- **修改文件**: `src/07适配层/BacktestJudge.h/.cpp`, `src/07适配层/TemplateEval.cpp`, `src/09界面/模板制作/TemplateAuto.h/.cpp`（新增）, `src/09界面/模板制作/TemplateErase.h/.cpp`（新增）, `src/09界面/模板制作/TemplateEffect.h/.cpp`, `src/09界面/模板制作/TrainKinds.h`, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/模板制作/TemplateStatus.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestBacktestJudge.cpp`, `src/tests/TestTemplateAuto.cpp`（新增）, `src/tests/TestTemplateErase.cpp`（新增）, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestTemplateParamRows.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 回测记「变差」（少找到 / 最低分掉超过 0.1），调机态照用并标红、生产态留门；最低分数与角度范围「自动（按实拍）」（最弱实例 − 0.05、角度对称留余量），告警带建议；调机态建模参数改了 600 ms 防抖后自己重训、同值不训、一步撤销；模型轮廓上单击擦掉那一段（并进掩模、锁对比度、钉原点）；BV Mark 行能改。评审（Sonnet）严重 1（非训练图上马上重训）、重要 10 与次要按条修；变异 34 处全红；全量 4571 例 ×2（第一遍机台页场景打出 PASS 后子进程退出超时 1 次，即已知的退出挂住，第二遍全绿）
+- **关联功能**: P2 里程碑 1 · P2-t 模板参数（t3 / t4 / t5，P2-t 完成）
+
 ### 20:44 - P2-t1/t2 模板参数自动值与效果条
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/07适配层/BacktestJudge.h`, `src/07适配层/TemplateEval.cpp`, `src/09界面/节点设置/TemplateArtifacts.h/.cpp`, `src/09界面/模板制作/TemplateParamRows.h/.cpp`（新增）, `src/09界面/模板制作/TemplateEffect.h/.cpp`（新增）, `src/09界面/模板制作/TemplateEffectBar.h/.cpp`（新增）, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateParamRows.cpp`（新增）, `src/tests/TestTemplateEffect.cpp`（新增）, `src/tests/TestShapeMatch.cpp`, `src/tests/TestTemplateEval.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md`（新增）
 - **修改类型**: 新增/修改

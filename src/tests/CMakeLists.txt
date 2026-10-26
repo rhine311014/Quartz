@@ -902,6 +902,10 @@ add_executable(quartz_tests
     TestTemplateParamRows.cpp
     # 20261026 ZJH P2-t2 模板页效果条的内容（结论、蓝带、刻度、信息）
     TestTemplateEffect.cpp
+    # 20261026 ZJH P2-t3 查找期自动按实拍定值、告警
+    TestTemplateAuto.cpp
+    # 20261026 ZJH P2-t5 点选擦边
+    TestTemplateErase.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
     # 20261011 ZJH Q2c-T4 模板版本库

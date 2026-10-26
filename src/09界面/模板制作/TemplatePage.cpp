@@ -7,6 +7,7 @@
 #include "RecordView.h"     // 评估那一轮的显示数据
 #include "DisplayPack.h"    // 20261026 ZJH P2-t2：没找到时往显示包里补参考轮廓
 #include "TemplateEffectBar.h"   // 20261026 ZJH P2-t2：图下沿效果条
+#include "TemplateErase.h"       // 20261026 ZJH P2-t5：擦边的点中半径
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -57,6 +58,8 @@ QLabel* sectionLabel(const QString& strText, QWidget* pParent) {
 TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWidget(pParent), m_pCtl(pCtl) {
     buildUi();
     if (!m_pCtl) return;
+    m_pCtl->setGateWorse(false);   // 20261026 ZJH P2-t3（D-p）：调机态变差也照用、标红；生产态（setProductionMode）把门关回来
+    m_pCtl->setLiveRetrain(true);  // 20261026 ZJH P2-t4（D-p）：调机态建模参数改了马上重训
     connect(m_pCtl, &TemplatePageController::changed, this, [this] {
         syncCenter();        // 20261011 ZJH 按钮与状态行：只改属性、不删控件，当场跟上
         scheduleRefresh();   // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮——这个信号可能正是右栏某个编辑器发的
@@ -166,8 +169,9 @@ void TemplatePage::buildUi() {
     m_pBtnMask = new QPushButton(tr("掩模"), pCenter);
     m_pBtnOrigin = new QPushButton(tr("原点"), pCenter);
     m_pBtnClutter = new QPushButton(tr("负区域"), pCenter);   // 20261011 ZJH Q2c-T10
+    m_pBtnErase = new QPushButton(tr("擦边"), pCenter);       // 20261026 ZJH P2-t5
     const std::pair<QPushButton*, TplTool> arrTools[] = {{m_pBtnBox, TplTool::Box}, {m_pBtnMask, TplTool::Mask},
-                                                         {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}};
+                                                         {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}, {m_pBtnErase, TplTool::Erase}};
     for (const auto& [p, eTool] : arrTools) {
         p->setCheckable(true);
         m_pToolGroup->addButton(p, static_cast<int>(eTool));   // 20261011 ZJH 编号 = TplTool 的值（摆放顺序与编号无关）
@@ -177,6 +181,7 @@ void TemplatePage::buildUi() {
     m_pBtnBox->setToolTip(tr("拖手柄改模型框；改了要训练，回测通过才生效"));
     m_pBtnMask->setToolTip(tr("画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
     m_pBtnOrigin->setToolTip(tr("单击设原点：形状匹配要训练；BV 参考点直接生效"));
+    m_pBtnErase->setToolTip(tr("在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训"));
     m_pBtnRedraw = new QPushButton(tr("重新框"), pCenter);
     m_pBtnRedraw->setToolTip(tr("在图上按住拖出一个新的模型框"));
     pBar->addWidget(m_pBtnRedraw);
@@ -344,6 +349,9 @@ void TemplatePage::buildUi() {
     connect(pView, &HalconView::touchClicked, this, &TemplatePage::onTouchClicked);
     connect(pView, &HalconView::pixelClicked, this, [this](double dRow, double dCol) {
         if (m_pCtl && m_pCtl->tool() == TplTool::Origin && !m_session.active()) m_pCtl->onOriginClicked(dRow, dCol);
+        // 20261026 ZJH P2-t5：擦边——点中半径按缩放换成图像像素（屏幕上 12 px）
+        if (m_pCtl && m_pCtl->tool() == TplTool::Erase && !m_session.active())
+            if (m_pCtl->eraseContourAt(dRow, dCol, kErasePickRadius / std::max(0.05, m_pStrip->view()->currentZoom()))) showImage();   // 20261026 ZJH 评审：擦完掩模当场画上
     });
     connect(m_pStrip, &PreviewStrip::regionNewShape, this, &TemplatePage::onRegionNewShape);
     connect(m_pStrip, &PreviewStrip::regionAdd, this, [this] { onRegionStroke(RegionEditSession::StrokeMode::Add); });
@@ -416,7 +424,8 @@ void TemplatePage::syncLiveEditors() {
     for (auto it = m_mapLiveEditors.cbegin(); it != m_mapLiveEditors.cend(); ++it) {
         QWidget* w = it.value().data();
         if (!w) continue;
-        w->setEnabled(!bBusy);
+        const QString strFlag = tplAutoFlagOf(it.key());   // 20261026 ZJH 评审 I1：勾着自动的那几行一直灰着（值由训练按实拍定）
+        w->setEnabled(!bBusy && (strFlag.isEmpty() || !m_pCtl->liveAuto(strFlag)));
         if (w->hasFocus()) continue;   // 20261011 ZJH 正在敲的不动（不把用户半截的输入冲掉）
         const QVariant v = live.value(it.key());
         const QSignalBlocker block(w);   // 20261011 ZJH 程序化刷新不当成用户改
@@ -518,6 +527,7 @@ void TemplatePage::syncCenter() {
     // 20261011 ZJH Q2c-T10 负区域：单份看能力表有没有这个键；多模板那一份（形状匹配）每份都有
     m_pBtnClutter->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strClutterKey.isEmpty()));
     m_pBtnOrigin->setEnabled(bModel && !bBusy && keys.bOrigin);
+    m_pBtnErase->setEnabled(bModel && !bBusy && m_pCtl->eraseCapable());   // 20261026 ZJH P2-t5
     {
         const QSignalBlocker block(m_pSource);
         m_pSource->setCurrentIndex(static_cast<int>(m_pCtl->imageSource()));
@@ -556,7 +566,10 @@ void TemplatePage::rebuildSide() {
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
                << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked())
                // 20261026 ZJH P2-t1：训练摘要换了（重训 / 撤回）右栏的自动值要跟上
-               << m_pCtl->currentModelJson().value(QStringLiteral("trainedAt")).toString();
+               << m_pCtl->currentModelJson().value(QStringLiteral("trainedAt")).toString()
+               // 20261026 ZJH P2-t3：查找期自动勾、告警
+               << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoScore))) << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoAngle)))
+               << m_pCtl->warnings().join(QLatin1Char('|'));
     }
     const QString strSig = lstSig.join(QLatin1Char('\n'));
     if (strSig == m_strSideSig && m_pSide) {
@@ -605,6 +618,13 @@ void TemplatePage::rebuildSide() {
     pLay->addLayout(pForm);
 
     if (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) {
+        // ---- 20261026 ZJH P2-t3（D-o）：告警带建议 ----
+        for (const QString& strWarn : m_pCtl->warnings()) {
+            QLabel* pWarn = valueLabel(strWarn, m_pSide);
+            pWarn->setObjectName(QStringLiteral("tplWarn"));
+            pWarn->setProperty("level", 2);   // 20261026 ZJH 黄 / 橙（主题按 level 着色）
+            pLay->addWidget(pWarn);
+        }
         // ---- 参数：改了就生效 ----
         pLay->addWidget(sectionLabel(tr("参数（改了就生效，记审计）"), m_pSide));
         auto* pParams = new QFormLayout();
@@ -652,6 +672,35 @@ void TemplatePage::rebuildSide() {
             pEditor->setEnabled(!bBusy);
             pEditor->setToolTip(s.strTip);
             m_mapLiveEditors.insert(strKey, pEditor);
+            // 20261026 ZJH P2-t3（裁定 P2t-3）：最低分数、角度范围可以「自动（按实拍）」——勾着时值由训练按最近的生产图定，编辑器灰着
+            const QString strFlag = tplAutoFlagOf(strKey);   // 20261026 ZJH 这一行归哪个自动标志
+            if (!strFlag.isEmpty() && m_pCtl->liveAutoCapable(strFlag)) {
+                const bool bAutoOn = m_pCtl->liveAuto(strFlag);
+                const QJsonObject jsLast = m_pCtl->lastBacktest();   // 20261026 ZJH 依据记在最近一次回测里
+                const QString strBasis = jsLast.value(strFlag == QLatin1String(kTplAutoScore) ? QStringLiteral("autoScoreBasis") : QStringLiteral("autoAngleBasis")).toString();
+                pEditor->setEnabled(!bBusy && !bAutoOn);
+                if (bAutoOn) pEditor->setToolTip(strBasis.isEmpty() ? tr("自动：下次训练按最近的生产图定") : tr("自动：%1").arg(strBasis));
+                if (strKey != QLatin1String("angleExtent")) {   // 20261026 ZJH 角度一个勾管两行（挂在起始角那行）
+                    auto* pRow = new QWidget(m_pSide);
+                    auto* pRowLay = new QHBoxLayout(pRow);
+                    pRowLay->setContentsMargins(0, 0, 0, 0);
+                    pRowLay->addWidget(pEditor, 1);
+                    auto* pAuto = new QCheckBox(tr("自动"), pRow);
+                    pAuto->setObjectName(QStringLiteral("tplLiveAuto_") + strFlag);
+                    pAuto->setChecked(bAutoOn);
+                    pAuto->setEnabled(!bBusy);
+                    pAuto->setToolTip(strFlag == QLatin1String(kTplAutoScore) ? tr("按实拍定：最弱的真实实例 − 0.05，钳 0.30–0.80")
+                                                                              : tr("按实拍定：对称，半宽 = 实拍最大角 + 5°，至少 ±10°"));
+                    connect(pAuto, &QCheckBox::toggled, this, [this, strFlag](bool bOn) {
+                        m_strSideSig.clear();                 // 20261026 ZJH 评审：不论成没成都重建（权限拒了勾选框要回弹）
+                        m_pCtl->setLiveAuto(strFlag, bOn);
+                        scheduleRefresh();                    // 20261026 ZJH 推到下一轮（勾选框正在自己的信号里）
+                    });
+                    pRowLay->addWidget(pAuto);
+                    pParams->addRow(m_pCtl->specLabel(strKey), pRow);
+                    continue;
+                }
+            }
             pParams->addRow(m_pCtl->specLabel(strKey), pEditor);
         }
         pLay->addLayout(pParams);
@@ -660,7 +709,8 @@ void TemplatePage::rebuildSide() {
         // 20261026 ZJH P2-t1（D-o）：一行 = 名称 | 值（自动时写自动成了多少）| ☑自动；形状匹配的建模键都能改；专家 / 隐藏档折进「高级」
         const QVector<TplParamRow> vecModelRows = m_pCtl->modelRows();   // 20261026 ZJH 建模参数行（下面的版本表另有 rows）
         if (!vecModelRows.isEmpty()) {
-            pLay->addWidget(sectionLabel(tr("建模参数（改了要训练）"), m_pSide));
+            // 20261026 ZJH P2-t4：调机态改了马上重训（D-p），生产态要点「用当前帧重训」
+            pLay->addWidget(sectionLabel(m_pCtl->liveRetrain() ? tr("建模参数（改了马上重训）") : tr("建模参数（改了要训练）"), m_pSide));
             const QString strScene = m_pCtl->sceneText();   // 20261026 ZJH 场景（P2t-9）
             if (!strScene.isEmpty()) pLay->addWidget(valueLabel(tr("场景：%1").arg(strScene), m_pSide));
             const QStringList lstDraftable = m_pCtl->draftModelKeys();
@@ -704,10 +754,14 @@ void TemplatePage::rebuildSide() {
         } else {
             const QString strWhen = QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(last.value(QStringLiteral("t")).toDouble())).toString(QStringLiteral("MM-dd HH:mm"));
             const bool bPass = last.value(QStringLiteral("pass")).toBool();
-            const QString strText = bPass ? last.value(QStringLiteral("summary")).toString()
-                                          : tr("没有生效：%1").arg(last.value(QStringLiteral("reason")).toString());
+            // 20261026 ZJH P2-t3：调机态变差也照用的那一版（评审 I2：线上还是它才说）
+            const bool bWorse = bPass && last.value(QStringLiteral("worse")).toBool() && last.value(QStringLiteral("version")).toInt() == m_pCtl->onlineVersion();
+            const QString strText = bWorse ? tr("已生效，但比调之前差：%1").arg(last.value(QStringLiteral("worseText")).toString())
+                                    : bPass ? last.value(QStringLiteral("summary")).toString()
+                                            : tr("没有生效：%1").arg(last.value(QStringLiteral("reason")).toString());
             QLabel* pLast = valueLabel(QStringLiteral("%1 · %2").arg(strText, strWhen), m_pSide);
-            pLast->setProperty("level", bPass ? 1 : 2);
+            pLast->setObjectName(QStringLiteral("tplLastBacktest"));
+            pLast->setProperty("level", (bPass && !bWorse) ? 1 : 2);
             pLay->addWidget(pLast);
         }
 
@@ -941,6 +995,7 @@ void TemplatePage::applyTool() {
         break;
     }
     case TplTool::Origin:
+    case TplTool::Erase:   // 20261026 ZJH P2-t5：擦边同原点——单击（手柄收起视图才发 pixelClicked）
         endRoiUi();   // 20261011 ZJH 编辑手柄挂着时视图不发 pixelClicked
         endRegionSession();
         break;
@@ -1117,6 +1172,8 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     endRegionSession();
     m_bProduction = bOn;
     m_strProdStation = bOn ? strStation : QString();
+    m_pCtl->setGateWorse(bOn);   // 20261026 ZJH P2-t3（裁定 P2t-5）：生产态现场改模板留着回测门（变差不生效）
+    m_pCtl->setLiveRetrain(!bOn);  // 20261026 ZJH P2-t4：生产态不自动重训（留「用当前帧重训」）
     m_pCtl->setCurrentFrameOnly(bOn);              // 20261011 ZJH 图像固定当前帧（选中时拷一份，之后不随新帧变）
     m_pCtl->setStationFilter(m_strProdStation);    // 20261011 ZJH 清单只露这个工位（关掉 = 全部）
     if (bOn) {
@@ -1125,7 +1182,7 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     }
     // 20261011 ZJH 精简态藏起：掩模 / 负区域 / 原点（回调机页改）、增删模板
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnMask), static_cast<QWidget*>(m_pBtnClutter), static_cast<QWidget*>(m_pBtnOrigin),
-                       static_cast<QWidget*>(m_pBtnAdd), static_cast<QWidget*>(m_pBtnRemove)}) {
+                       static_cast<QWidget*>(m_pBtnErase), static_cast<QWidget*>(m_pBtnAdd), static_cast<QWidget*>(m_pBtnRemove)}) {
         w->setVisible(!bOn);
     }
     m_pProdTitle->setChipText(bOn ? tr("现场改模板 · %1").arg(strStation) : QString());
