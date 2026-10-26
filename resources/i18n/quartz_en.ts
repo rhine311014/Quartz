@@ -4343,6 +4343,18 @@
             <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
         </message>
         <message>
+            <source>品种「%1」：%2 的定位方式换过，上一拍作废（要重拍）</source>
+            <translation>Product "%1": the locating method of %2 was changed, the last shot is void (shoot again)</translation>
+        </message>
+        <message>
+            <source>品种「%1」：%2 的定位方式换过，基准删掉（要重设）</source>
+            <translation>Product "%1": the locating method of %2 was changed, the reference is removed (set it again)</translation>
+        </message>
+        <message>
+            <source>定位方式换过的作废落盘失败（%1）：一轮收尾再落</source>
+            <translation>Saving the voided shots after a locating method change failed (%1): it is saved at the end of the round</translation>
+        </message>
+        <message>
             <source>这个工位没生成拾取段：不记抓取位</source>
             <translation>This station has no pick section: the grip is not recorded</translation>
         </message>
@@ -5455,6 +5467,10 @@
             <translation>Engine variable "refs.%1.camera" should be text</translation>
         </message>
         <message>
+            <source>引擎变量「refs.%1.locator」应当是文字</source>
+            <translation>Engine variable "refs.%1.locator" should be text</translation>
+        </message>
+        <message>
             <source>引擎变量「offsetGroups」应当是数组</source>
             <translation>Engine variable "offsetGroups" must be an array</translation>
         </message>
@@ -6324,6 +6340,10 @@
             <translation>The role "%2" of %1 is unknown (target / object / calib / part / targetRef)</translation>
         </message>
         <message>
+            <source>%1 的定位方式「%2」不认识（mark / corner）</source>
+            <translation>The locating method "%2" of %1 is unknown (mark / corner)</translation>
+        </message>
+        <message>
             <source>%1 的「目标从哪来」「%2」不认识（once / every）</source>
             <translation>The target source "%2" of %1 is unknown (once / every)</translation>
         </message>
@@ -6394,6 +6414,10 @@
         <message>
             <source>拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）</source>
             <translation>Shot position "%1" is a target+object: it must be fixed-mounted (the reference is an image position; with a camera moving with the axes the same pixel is not the same place)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）</source>
+            <translation>Shot position "%1" is a calibration point: its locating method must be the Mark template (the part moves in the image during the calibration walk and the two find-corner boxes do not follow)</translation>
         </message>
         <message>
             <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
@@ -10055,6 +10079,41 @@
         </message>
     </context>
     <context>
+        <name>FindCornerAiEdge</name>
+        <message>
+            <source>图太小（%1 × %2）：AI 边缘要至少 16 × 16</source>
+            <translation>The image is too small (%1 × %2): the AI edges need at least 16 × 16</translation>
+        </message>
+        <message>
+            <source>两个搜索框罩住的区域太大（%1 × %2，上限 %3）：把框缩小、靠近顶点</source>
+            <translation>The area covered by the two search boxes is too large (%1 × %2, limit %3): make the boxes smaller and closer to the corner</translation>
+        </message>
+        <message>
+            <source>找不到 HALCON 自带的边缘模型 %1（HALCON 26.05 装全了没有？）</source>
+            <translation>Cannot find the HALCON edge model %1 (is HALCON 26.05 fully installed?)</translation>
+        </message>
+        <message>
+            <source>选了 GPU，但本机没有可用的 GPU</source>
+            <translation>GPU was chosen but this machine has no usable GPU</translation>
+        </message>
+        <message>
+            <source>本机的深度学习运行时认不到 CPU 设备</source>
+            <translation>The deep learning runtime on this machine does not see a CPU device</translation>
+        </message>
+        <message>
+            <source>边缘模型载入失败：%1</source>
+            <translation>Loading the edge model failed: %1</translation>
+        </message>
+        <message>
+            <source>边缘模型没有结果</source>
+            <translation>The edge model returned no result</translation>
+        </message>
+        <message>
+            <source>边缘模型推理失败：%1</source>
+            <translation>Edge model inference failed: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>FindCornerParams</name>
         <message>
             <source>sigma=%1 对边%2 过大：须 ≤ 0.5×该框短轴（当前短轴 %3）</source>
@@ -10090,6 +10149,10 @@
         <message>
             <source>边2 没拟合出来</source>
             <translation>Edge 2 could not be fitted</translation>
+        </message>
+        <message>
+            <source>%1（AI 边缘，置信度 ≥ %2）：检查搜索框是否罩住了边、置信度是否过高</source>
+            <translation>%1 (AI edges, confidence ≥ %2): check that the search boxes cover the edges and that the confidence is not too high</translation>
         </message>
         <message>
             <source>量到的两条边平行，没有交点：顶点可能被磨平，或两个框摆到了同一条边上</source>
@@ -20478,6 +20541,10 @@ Not available now: %1</translation>
             <translation>Target source</translation>
         </message>
         <message>
+            <source>定位方式</source>
+            <translation>Locating method</translation>
+        </message>
+        <message>
             <source>加一行</source>
             <translation>Add Row</translation>
         </message>
@@ -20544,6 +20611,18 @@ Not available now: %1</translation>
         <message>
             <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
             <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
+        </message>
+        <message>
+            <source>Mark 模板</source>
+            <translation>Mark template</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）。改了定位方式，位置工位的定位节点换掉、参数回缺省</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges). Changing the locating method swaps the position station's locating node and resets its parameters</translation>
         </message>
         <message>
             <source>改动停手后生效…</source>
@@ -21498,6 +21577,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Target source</translation>
         </message>
         <message>
+            <source>定位方式</source>
+            <translation>Locating method</translation>
+        </message>
+        <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
             <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
         </message>
@@ -21780,6 +21863,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
             <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
+        </message>
+        <message>
+            <source>Mark 模板</source>
+            <translation>Mark template</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges)</translation>
         </message>
         <message>
             <source>标定点不配对：点号固定 0</source>

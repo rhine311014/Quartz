@@ -479,8 +479,9 @@ QWidget* AsmWizardPage::buildStep1() {
     pCountLay->addWidget(m_pCount, 1);
     pCountLay->addWidget(m_pCountLbl);
     pPosV->addWidget(pCountRow);
-    m_pTable = new QTableWidget(0, 7, pPos);   // 20261014 ZJH Q10b-T6 加「安装」列；20261026 ZJH P2-g3 加「看哪个 Mark」「目标从哪来」
-    m_pTable->setHorizontalHeaderLabels({tr("位置名"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("看哪个 Mark"), tr("目标从哪来")});
+    // 20261014 ZJH Q10b-T6 加「安装」列；20261026 ZJH P2-g3 加「看哪个 Mark」「目标从哪来」；20261027 ZJH A2-a2b 加「定位方式」
+    m_pTable = new QTableWidget(0, 8, pPos);
+    m_pTable->setHorizontalHeaderLabels({tr("位置名"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("看哪个 Mark"), tr("目标从哪来"), tr("定位方式")});
     m_pTable->verticalHeader()->setVisible(false);
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261011 ZJH 不用 ResizeToContents（逐项量内容的老坑）
     m_pTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);    // 20261011 ZJH 位置名列吃剩下的宽
@@ -491,6 +492,7 @@ QWidget* AsmWizardPage::buildStep1() {
     m_pTable->setColumnWidth(4, 96);   // 20261014 ZJH Q10b-T6 安装
     m_pTable->setColumnWidth(5, 110);  // 20261026 ZJH P2-g3 看哪个 Mark
     m_pTable->setColumnWidth(6, 104);  // 20261026 ZJH P2-g3 目标从哪来
+    m_pTable->setColumnWidth(7, 96);   // 20261027 ZJH A2-a2b 定位方式
     m_pTable->setSelectionMode(QAbstractItemView::NoSelection);
     m_pTable->setMinimumHeight(170);
     // 20261011 ZJH 位置名改了：只改模型（不在这个信号里重摆表）
@@ -1268,7 +1270,7 @@ void AsmWizardPage::syncStep1() {
             // 20261014 ZJH Q10b-T6 安装方式也在表上
             // 20261026 ZJH P2-g3 看哪个 Mark、目标从哪来也在表上
             if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount
-                || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery) {
+                || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery || p.strLocator != q.strLocator) {   // 20261027 ZJH A2-a2b
                 return false;
             }
         }
@@ -1793,6 +1795,19 @@ void AsmWizardPage::rebuildPositionTable() {
             editPosition(i, [bEvery](assembly::AsmPosition& q) { q.bTargetEvery = q.eRole == assembly::AsmRole::Target && bEvery; });
         });
         m_pTable->setCellWidget(i, 6, pFrom);
+        // 20261027 ZJH A2-a2b 定位方式（Mark 模板 / 找顶点）
+        auto* pLoc = new QComboBox(m_pTable);
+        guardWheel(pLoc);
+        pLoc->addItem(tr("Mark 模板"), QString());
+        pLoc->addItem(tr("找顶点"), QLatin1String(assembly::kAsmLocatorCorner));
+        pLoc->setItemData(1, tr("找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）"), Qt::ToolTipRole);
+        pLoc->setCurrentIndex(p.strLocator.isEmpty() ? 0 : 1);
+        connect(pLoc, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i, pLoc](int) {
+            if (m_bSyncing) return;
+            const QString strLoc = pLoc->currentData().toString();   // 20261027 ZJH 选的
+            editPosition(i, [strLoc](assembly::AsmPosition& q) { q.strLocator = strLoc; });
+        });
+        m_pTable->setCellWidget(i, 7, pLoc);
     }
     m_vecTableRows = vec;                      // 20261011 ZJH Q2e 评审 B-I3：表上这一份（没变就不再整张重摆）
     m_lstTableCameras = m_model.cameras();
@@ -2056,8 +2071,10 @@ void AsmWizardPage::syncStep4() {
     // 20261011 ZJH 去训练 Mark：每个位置一颗（位置变了才重摆；旧按钮 deleteLater，不在它们自己的信号里删）
     const assembly::AssemblyDef& defShown = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：按方案里那份（位置工位名是真的）
     QStringList lstPos;
-    // 20261026 ZJH P2-f2c 评审次要 9：键带用途（改用途后第 4 步要重摆：标定点不列）
-    for (const assembly::AsmPosition& p : defShown.vecPositions) lstPos << p.strName + QLatin1Char('|') + p.strStation + QLatin1Char('|') + QString::number(static_cast<int>(p.eRole));
+    // 20261026 ZJH P2-f2c 评审次要 9：键带用途（改用途后第 4 步要重摆：标定点不列）；20261027 ZJH A2-a2b 也带定位方式（找顶点不列）
+    for (const assembly::AsmPosition& p : defShown.vecPositions) {
+        lstPos << p.strName + QLatin1Char('|') + p.strStation + QLatin1Char('|') + QString::number(static_cast<int>(p.eRole)) + QLatin1Char('|') + p.strLocator;
+    }
     if (lstPos != m_lstTrainPositions) {
         m_lstTrainPositions = lstPos;
         for (QPushButton* b : m_pTrainBox->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -2067,6 +2084,7 @@ void AsmWizardPage::syncStep4() {
         }
         for (const assembly::AsmPosition& p : defShown.vecPositions) {
             if (p.eRole == assembly::AsmRole::Calib) continue;   // 20261026 ZJH P2-f2c：标定点的 Mark 在第 3 步训
+            if (!p.strLocator.isEmpty()) continue;               // 20261027 ZJH A2-a2b 找顶点不用训练 Mark（两个框在位置工位的流程里调）
             const QString strSt = positionStationOf(p);   // 20261011 ZJH 位置工位（20261023 ZJH P2-f1 拼法收进 positionStationOf，与第 3 步同一处）
             auto* b = new QPushButton(tr("去训练「%1」的 Mark（%2）").arg(p.strName, strSt), m_pTrainBox);
             b->setProperty("position", p.strName);
@@ -2478,6 +2496,15 @@ bool AsmWizardPage::setLookAtUi(int nRow, const QString& strLookAt) {
     QTableWidgetItem* pItem = m_pTable->item(nRow, 5);   // 20261026 ZJH 「看哪个 Mark」格
     if (!pItem) return false;
     pItem->setText(strLookAt);   // 20261026 ZJH 与打字同一条路（itemChanged）
+    return true;
+}
+
+bool AsmWizardPage::setLocatorUi(int nRow, const QString& strLocator) {
+    auto* pLoc = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, 7));   // 20261027 ZJH 「定位方式」格
+    if (!pLoc) return false;
+    const int nIdx = pLoc->findData(strLocator);
+    if (nIdx < 0) return false;
+    pLoc->setCurrentIndex(nIdx);   // 20261027 ZJH 与选下拉同一条路
     return true;
 }
 

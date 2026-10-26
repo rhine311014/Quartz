@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 05:27 - A2 找顶点 AI 边缘与定位方式
+- **修改文件**: `src/06检测工具/25找顶点/`（新增 FindCornerAiEdge.h/.cpp；FindCornerParams / FindCornerTool / CMakeLists）, `src/06检测工具/README.md`, `src/01视觉内核/装配/`（AssemblyDef / AsmTrunk / AsmCreate / AsmStepCore / AsmRuntime / AsmVars）, `src/01视觉内核/对位/引擎/IPositionPort.h`, `src/10应用/AssemblerPositionPort`, `src/09界面/装配/`（AsmPositionTable / AsmWizardPage）, `resources/i18n/quartz_en.ts`, `src/tests/`（TestFindCorner / TestAsmTrunk / TestAsmTargetRef / TestAlignAssembler / TestAsmUi）, `docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 找顶点加「边缘来源」（卡尺 / AI 边缘：HALCON 自带边缘模型出粗线、沿线逐剖面取最强跳变亚像素精修）、置信度 / 推理设备、「输出基准」（缺省关，老方案不变）；输出 x / y / dir（边 1 朝向，BV 号）；彩色转灰、深位图拉到 0–255。拍照位置加「定位方式」（Mark 模板 / 找顶点）：位置工位定位节点按它建、改了原地换类型（只换这两种）、端口按请求键取 dir；上一拍 / 基准记定位方式，读进来对不上就作废 / 删掉；标定点不许找顶点；位置表与向导第 1 步加列、第 4 步不列找顶点的「去训练」。评审（Sonnet）严重 1 / 重要 6 / 次要 6 修完或写进取舍；变异 插件 38 处 32 红 + 内核 / 界面 42 处 41 红（存活 7 处写成取舍：合成件上分不出的 6 处、切品种那处没用例）；全量 4609 例 ×2 全绿
+- **关联功能**: P2 A2（D-n、计划 §3 Q7）
+
 ### 02:49 - P2-g 目标+对象与上料定位
 - **修改文件**: `src/01视觉内核/装配/`（AsmTypes / AssemblyDef / AsmCalibStore / AsmCalibCore / AsmStepCore / AsmVars / AsmTriggerHub / AsmTrunk / AsmCreate / AsmRuntime / AsmMachine / AsmToolsSteps / AsmToolsCompute）, `src/01视觉内核/FileFormat.h`, `src/09界面/装配/`（AsmWizardModel / AsmWizardPage / AsmWizardHooks / AsmPositionTable / AsmStageBoard / AsmVarsUndo / AssemblyHooks）, `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/运行画面/GridTiles.cpp`, `src/09界面/模板制作/TemplateEntries.cpp`, `src/09界面/系统页/`（NewSolution / NewSolutionDialog / AddStationDialog）, `src/10应用/`（main / AssemblyAssembler / PrecisionWiring）, `src/tests/TestAsmTargetRef.cpp`（新增）及 TestAsmTrigger / TestAsmCreate / TestAsmWizardModel / TestNewSolution / TestGridTiles / TestAsmVarsUndo / TestAsmUi / TestUiDesignerUi / CMakeLists, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md`
 - **修改类型**: 新增/修改

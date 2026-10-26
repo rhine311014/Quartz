@@ -144,6 +144,7 @@ bool putMark(QJsonObject* pParent, int nPoint, const AsmMark& m, const QString& 
     o.insert(QStringLiteral("tsMs"), static_cast<double>(m.nTsMs));      // 20261010 ZJH 时刻（double 能精确存到 2^53 毫秒）
     o.insert(QStringLiteral("position"), m.strPosition);                  // 20261010 ZJH 位置名
     if (m.bSpent) o.insert(QStringLiteral("spent"), true);                // 20261026 ZJH P2-g2 用过了（只在真时写：老文件逐字节不变）
+    if (!m.strLocator.isEmpty()) o.insert(QStringLiteral("locator"), m.strLocator);   // 20261027 ZJH A2 评审重要 7：只在找顶点时写
     pParent->insert(QString::number(nPoint), o);                          // 20261010 ZJH 键 = 点号
     return true;                                                          // 20261010 ZJH 成功
 }
@@ -164,6 +165,11 @@ bool getMark(const QJsonObject& o, const QString& strPath, AsmMark* pOut, QStrin
     }
     m.strPosition = vPos.toString();   // 20261010 ZJH 缺键 = 空串
     if (!getBool(o, QStringLiteral("spent"), strPath, &m.bSpent, pErr)) return false;   // 20261026 ZJH P2-g2（缺键 = 没用过）
+    const QJsonValue vLoc = o.value(QStringLiteral("locator"));   // 20261027 ZJH A2 评审重要 7 定位方式（缺键 = Mark 模板）
+    if (!vLoc.isUndefined() && !vLoc.isString()) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是文字").arg(strPath + QStringLiteral(".locator")));
+    }
+    m.strLocator = vLoc.toString();
     *pOut = m;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
 }
@@ -337,6 +343,7 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
             if (!putTriple(&oRefs, it.key(), it.value().dX, it.value().dY, it.value().dDeg, QStringLiteral("refs"), pErr)) return false;
             QJsonObject oOne = oRefs.value(it.key()).toObject();      // 20261027 ZJH 补上相机
             oOne.insert(QStringLiteral("camera"), it.value().strCamera);
+            if (!it.value().strLocator.isEmpty()) oOne.insert(QStringLiteral("locator"), it.value().strLocator);   // 20261027 ZJH A2-a2b 只在找顶点时写
             oRefs.insert(it.key(), oOne);
         }
         o.insert(QStringLiteral("refs"), oRefs);
@@ -424,6 +431,9 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
             const QJsonValue vCam = oOne.value(QStringLiteral("camera"));
             if (!vCam.isUndefined() && !vCam.isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「refs.%1.camera」应当是文字").arg(it.key()));
             pose.strCamera = vCam.toString();
+            const QJsonValue vLoc = oOne.value(QStringLiteral("locator"));   // 20261027 ZJH A2-a2b 定位方式（缺 = Mark 模板）
+            if (!vLoc.isUndefined() && !vLoc.isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「refs.%1.locator」应当是文字").arg(it.key()));
+            pose.strLocator = vLoc.toString();
             d.mapRefs.insert(it.key(), pose);
         }
     }

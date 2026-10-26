@@ -59,6 +59,10 @@ inline constexpr int kAlignPortCandIdle = -2;
 //  20261006 ZJH P1-7 再加 product / products，同样逐字相同；
 //  20261007 ZJH P2-4a 节点改为声明 aux0..aux3 与 auxMask——102 / 103 / 104 / 105 / 302 的模板真给辅助点，101 仍只有 aux0，
 //  装配期按品种模板的能力核、运行期按 auxMask 核）
+struct AlignPortKeys;
+// 20261027 ZJH A2-a2b 这一拍取角度的键：请求给了就用它（找顶点 = dir），没给用端口缺省
+QString alignAngleKeyFor(const align::PosRequest& rq, const AlignPortKeys& keys);
+
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）

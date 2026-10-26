@@ -40,7 +40,8 @@ QString tableText(const AssemblyDef& def) {
                                 : p.eRole == AsmRole::TargetRef ? QStringLiteral("目标+对象")   // i18n: skip（审计照旧中文）
                                                                 : QStringLiteral("对象");       // i18n: skip（审计照旧中文）
         // i18n: skip（审计照旧中文；20261026 ZJH P2-g2 每次拍、P2-g3 看哪个 Mark）
-        const QString strEvery = (p.bTargetEvery ? QStringLiteral(",每次拍") : QString()) + (p.strLookAt.isEmpty() ? QString() : QStringLiteral(",看%1").arg(p.strLookAt));
+        const QString strEvery = (p.bTargetEvery ? QStringLiteral(",每次拍") : QString()) + (p.strLookAt.isEmpty() ? QString() : QStringLiteral(",看%1").arg(p.strLookAt))
+                                 + (p.strLocator.isEmpty() ? QString() : QStringLiteral(",找顶点"));   // i18n: skip（审计照旧中文；20261027 ZJH A2-a2b）
         lst << QStringLiteral("%1(%2,%3,点%4%5%6)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase, strEvery);   // i18n: skip（审计照旧中文）
     }
     return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
@@ -389,7 +390,17 @@ QString positionStationName(const QString& strAsm, const QString& strPosition) {
     return strAsm + QStringLiteral("·") + strPosition;   // 20261010 ZJH 「装配1·位置1」
 }
 
-vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner) {
+QString positionLocatorType(const QString& strLocator) {
+    return strLocator == QLatin1String(kAsmLocatorCorner) ? QStringLiteral("FindCorner") : QStringLiteral("BvRoughLocate");   // 20261027 ZJH 找顶点 / Mark 模板
+}
+
+abi::ParamSet positionLocatorParams(const QString& strLocator) {
+    abi::ParamSet ps;   // 20261027 ZJH 交回（其余键由节点按缺省补）
+    if (strLocator == QLatin1String(kAsmLocatorCorner)) ps.set(QStringLiteral("emitBase"), true);   // 20261027 ZJH 找顶点：发基准
+    return ps;
+}
+
+vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strLocator) {
     vision::StationDef st;                                   // 20261010 ZJH 新位置工位
     st.strName = strName;                                    // 20261010 ZJH 名字
     st.lstCameras = QStringList{strCamera};                  // 20261010 ZJH 一台相机
@@ -401,7 +412,8 @@ vision::StationDef makePositionStation(const QString& strName, const QString& st
     src.params.set(QStringLiteral("toGray"), false);         // 20261010 ZJH 不转灰（粗定位自己处理通道）
     vision::FlowNode mark;                                   // 20261010 ZJH Mark 定位（粗定位，裁定 Q1-f；未训练，现场在位置工位里做模板）
     mark.strName = QStringLiteral("Mark");
-    mark.strType = QStringLiteral("BvRoughLocate");
+    mark.strType = positionLocatorType(strLocator);          // 20261027 ZJH A2-a2b 按定位方式（缺省 BV 粗定位）
+    mark.params = positionLocatorParams(strLocator);         // 20261027 ZJH 评审严重 1：找顶点开「输出基准」
     mark.dPosY = 120.0;                                      // 20261010 ZJH 画布上放在图像源下面
     st.flow.nodes = {src, mark};                             // 20261010 ZJH 两个节点
     st.flow.edges = {vision::FlowEdge{src.strName, mark.strName}};   // 20261010 ZJH 图像源 → Mark
@@ -475,11 +487,22 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
     for (const AsmPosition& p : d.vecPositions) {
         vision::StationDef* pSt = pSol->station(p.strStation);   // 20261010 ZJH 已有的
         if (pSt) {
+            // 20261027 ZJH A2-a2b（裁定 A2-6）：定位方式改了——定位节点换类型（名字、画布位置、连线、卡槽挂法都不动；参数回缺省，现场重调）
+            if (vision::FlowNode* pMark = pSt->flow.node(p.strMarkNode)) {
+                const QString strWant = positionLocatorType(p.strLocator);
+                // 20261027 ZJH 评审次要 8：只在这两种（Mark 模板 / 找顶点）之间换——现场手工换成别的类型的定位节点不动、参数不清
+                const bool bKnown = pMark->strType == positionLocatorType(QString()) || pMark->strType == positionLocatorType(QLatin1String(kAsmLocatorCorner));
+                if (bKnown && pMark->strType != strWant) {
+                    pMark->strType = strWant;
+                    pMark->params = positionLocatorParams(p.strLocator);   // 20261027 ZJH 回缺省（找顶点开「输出基准」）
+                    pMark->extra.remove(QStringLiteral("recipeUnset"));
+                }
+            }
             pSt->lstCameras = QStringList{p.strCamera};   // 20261010 ZJH 相机按新表
             applySyncTrigger(pSt, d.sync);                // 20261013 ZJH Q10a-T4 软触发 / 硬触发同步
             chg.lstKept << p.strStation;                  // 20261010 ZJH 记下
         } else {
-            pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm));   // 20261010 ZJH 新建
+            pSol->stations.push_back(makePositionStation(p.strStation, p.strCamera, strAsm, p.strLocator));   // 20261010 ZJH 新建（20261027 ZJH A2-a2b 按定位方式）
             applySyncTrigger(&pSol->stations.last(), d.sync);   // 20261013 ZJH Q10a-T4
             chg.lstAdded << p.strStation;                 // 20261010 ZJH 记下
             pSt = &pSol->stations.last();                 // 20261026 ZJH 下面打标记用

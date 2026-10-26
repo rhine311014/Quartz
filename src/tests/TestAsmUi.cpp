@@ -5981,6 +5981,56 @@ int scenarioWizardRef() {
     expect(pWiz->pressNext(), "to step 5 again");
     pump(400);
     expect(pWiz->trialEnabled(), "trial open once the reference is set", pWiz->trialTip());
+    // 20261027 ZJH A2-a2b 第 1 步把这一行改成找顶点：草稿记下、位置工位的定位节点换成 FindCorner、第 4 步不列它的「去训练 Mark」；改回来按钮回来
+    auto fnTrainButtons = [pWiz](const QString& strPos) {
+        int n = 0;   // 20261027 ZJH 第 4 步这个位置露着的「去训练」按钮数
+        for (QPushButton* b : pWiz->findChildren<QPushButton*>()) {
+            if (!b->isHidden() && b->property("position").toString() == strPos && b->text().startsWith(QStringLiteral("去训练「"))) ++n;
+        }
+        return n;
+    };
+    auto fnNodeType = [pRig] {
+        const qv::StationDef* pSt = pRig->sol.station(QStringLiteral("装配2·上料1"));
+        const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
+        return pNode ? pNode->strType : QString();
+    };
+    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: a Mark position lists its train button",
+           fnNodeType() + QStringLiteral(" / ") + QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    expect(pWiz->pressStep(1), "A2: back to step 1");
+    pump(200);
+    expect(pWiz->setLocatorUi(0, QLatin1String(qa::kAsmLocatorCorner)), "A2: pick find corner");
+    pump(1500);   // 20261027 ZJH 建过：停手 0.8 s 写进方案
+    expect(pWiz->model().def().vecPositions.value(0).strLocator == QLatin1String(qa::kAsmLocatorCorner), "A2: the draft has the locator");
+    expect(fnNodeType() == QStringLiteral("FindCorner"), "A2: the position station's locating node is FindCorner", fnNodeType());
+    expect(pWiz->pressStep(4), "A2: to step 4");
+    pump(400);
+    expect(fnTrainButtons(QStringLiteral("上料1")) == 0, "A2: no train button for a find-corner position", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    expect(pWiz->pressStep(1), "A2: back to step 1 again");
+    pump(200);
+    expect(pWiz->setLocatorUi(0, QString()), "A2: back to the Mark template");
+    pump(1500);
+    expect(fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: the locating node is back to BvRoughLocate", fnNodeType());
+    expect(pWiz->pressStep(4), "A2: to step 4 again");
+    pump(400);
+    expect(fnTrainButtons(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    // 20261027 ZJH A2：别处（阶段板位置表）把定位方式改成找顶点——向导读回方案后第 1 步表整张重摆、下拉显示找顶点
+    expect(pWiz->pressStep(1), "A2: back to step 1 for an outside change");
+    pump(200);
+    {
+        qa::AssemblyDef dOut;
+        const qv::StationDef* pAsm2 = pRig->sol.station(QStringLiteral("装配2"));
+        expect(pAsm2 && qa::assemblyDefOf(*pAsm2, &dOut, nullptr) && !dOut.vecPositions.isEmpty(), "A2: read the station");
+        if (dOut.vecPositions.isEmpty()) return 1;
+        dOut.vecPositions[0].strLocator = QLatin1String(qa::kAsmLocatorCorner);
+        QString strApplyErr;
+        expect(quartz::app::applyAssemblyDef(&pRig->sol, QStringLiteral("装配2"), dOut, nullptr, quartz::app::AsmTableApplyHooks{}, &strApplyErr),
+               "A2: apply from outside", strApplyErr);
+        pWiz->solutionChanged();
+        pump(600);
+        const auto* pWizLoc = qobject_cast<QComboBox*>(pWiz->positionCellWidget(0, 7));
+        expect(pWizLoc && pWizLoc->currentData().toString() == QLatin1String(qa::kAsmLocatorCorner), "A2: the wizard table shows the outside change",
+               pWizLoc ? pWizLoc->currentData().toString() : QStringLiteral("-"));
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -6051,6 +6101,43 @@ int scenarioTableRef() {
     }
     expect(nObj >= 0 && pTable->setRole(nObj, qa::AsmRole::TargetRef), "a paired object row becomes a target+object");
     expect(nObj >= 0 && pTable->pointOf(nObj) == 4, "it moves to the next free point", QString::number(nObj >= 0 ? pTable->pointOf(nObj) : -1));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → BvRoughLocate
+int scenarioTableCorner() {
+    auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();
+    AsmPositionTable* pTable = pBoard ? pBoard->positionTable() : nullptr;
+    expect(pTable != nullptr, "position table exists");
+    if (!pTable) return 1;
+    for (const QString& strLoc : {QStringLiteral("corner"), QString()}) {
+        expect(pTable->setLocator(0, strLoc), "pick the locator", strLoc);
+        expect(pTable->applyNow(), "table applied", pTable->statusText());
+        qa::AssemblyDef d;
+        const qv::StationDef* pSt = pRig->sol.station(kAsm);
+        expect(pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && !d.vecPositions.isEmpty() && d.vecPositions.at(0).strLocator == strLoc, "locator in the solution", strLoc);
+        if (d.vecPositions.isEmpty()) return 1;
+        const qv::StationDef* pPos = pRig->sol.station(d.vecPositions.at(0).strStation);
+        const QString strWant = strLoc.isEmpty() ? QStringLiteral("BvRoughLocate") : QStringLiteral("FindCorner");
+        expect(pPos && pPos->flow.node(QStringLiteral("Mark")) && pPos->flow.node(QStringLiteral("Mark"))->strType == strWant, "locating node type follows", strWant);
+        pump(300);   // 20261027 ZJH 方案重铺回表格
+        const auto* pLoc = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(0, AsmPositionTable::ColLocator));
+        expect(pLoc && pLoc->currentData().toString() == strLoc, "the table shows the applied locator", pLoc ? pLoc->currentData().toString() : QStringLiteral("-"));
+    }
+    // 20261027 ZJH 改了就生效：选了不按应用，停手之后照样进方案
+    expect(pTable->setLocator(0, QStringLiteral("corner")), "pick find corner again");
+    pump(1800);
+    {
+        qa::AssemblyDef d;
+        const qv::StationDef* pSt = pRig->sol.station(kAsm);
+        expect(pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && !d.vecPositions.isEmpty() && d.vecPositions.at(0).strLocator == QStringLiteral("corner"),
+               "the locator reaches the solution after the pause");
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -8344,6 +8431,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("wizardref")) nRc = scenarioWizardRef();                 // 20261026 ZJH P2-g3 / g4
     else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
+    else if (strScenario == QStringLiteral("tablecorner")) nRc = scenarioTableCorner();             // 20261027 ZJH A2-a2b
     else if (strScenario == QStringLiteral("boardpick")) nRc = scenarioBoardPick();                 // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("inspectorpick")) nRc = scenarioInspectorPick();         // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
@@ -8844,4 +8932,12 @@ TEST_CASE("P2-g3 position table target+object: the role takes the first free poi
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tableref")));
+}
+
+TEST_CASE("A2-a2b position table locator: the locator column switches a row to find corner, the solution's position station gets a FindCorner locating node, and back") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tablecorner"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tablecorner")));
 }

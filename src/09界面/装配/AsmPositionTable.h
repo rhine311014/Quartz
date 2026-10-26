@@ -29,7 +29,8 @@ class AsmPositionTable : public QWidget {
 public:
     // 20261010 ZJH 列
     // 20261026 ZJH P2-g3 加「看哪个 Mark」（文字，空 = 按相机）与「目标从哪来」（只目标行：拍一次留着 / 每次拍）
-    enum Column { ColName = 0, ColCamera, ColRole, ColPoint, ColMount, ColLookAt, ColFrom, ColStation, ColCount };
+    // 20261027 ZJH A2-a2b 加「定位方式」（Mark 模板 / 找顶点）
+    enum Column { ColName = 0, ColCamera, ColRole, ColPoint, ColMount, ColLookAt, ColFrom, ColLocator, ColStation, ColCount };
     // 20261010 ZJH 应用一份新表：返回真 = 表已进方案（*pErr 非空时是附带的告警，例如重装没成）；返回假 = 没改成、方案原样
     using ApplyFn = std::function<bool(const assembly::AssemblyDef& def, QString* pErr)>;
 
@@ -66,6 +67,7 @@ public:
     QString lookAtOf(int nRow) const;                     // 20261026 ZJH P2-g3 「看哪个 Mark」格此刻的字
     bool setTargetEvery(int nRow, bool bEvery);           // 20261026 ZJH P2-g3 选「目标从哪来」（只目标行能选）
     bool fromEditable(int nRow) const;                    // 20261026 ZJH P2-g3 「目标从哪来」能不能选（目标行）
+    bool setLocator(int nRow, const QString& strLocator); // 20261027 ZJH A2-a2b 选定位方式（空 = Mark 模板，corner = 找顶点）
     QWidget* cellWidgetForTest(int nRow, int nCol) const;  // 20261014 ZJH Q10b 评审 B-I3 用例口子：某一格的控件（发合成滚轮）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字

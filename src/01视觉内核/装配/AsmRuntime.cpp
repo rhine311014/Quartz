@@ -58,6 +58,7 @@ bool AsmRuntime::open(QStringList* pWarnings) {
     // 20261012 ZJH Q7-T4（裁定 Q7-R6）：当前品种的 EWMA 偏置不是在现在这份标定下学的 → 归零（立即落盘）。
     // 放在记「与盘上一致」之后：落盘失败时归零那次改动要算没落盘，一轮收尾再落
     dropStaleBias(&lstWarn);
+    dropStaleLocator(&lstWarn);   // 20261027 ZJH A2 评审重要 7
     for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     if (pWarnings) *pWarnings = lstWarn;   // 20261010 ZJH 交回告警
     return true;                           // 20261010 ZJH 读坏也照常能用
@@ -69,13 +70,19 @@ AssemblyDef AsmRuntime::def() const {
 }
 
 void AsmRuntime::setDef(const AssemblyDef& def) {
-    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
-    // 20261012 ZJH Q4 评审 B-13：构型或实轴根数变了——运动输出层的换算与轮询器是装配时定的，不重装两边对不上（中枢要 4 根、PLC 只给 3 根）
-    if (def.stage.eKind != m_def.stage.eKind || align::stageAxisCount(def.stage) != align::stageAxisCount(m_def.stage)) {
-        QZ_LOGW("Assembly", QStringLiteral("装配工位「%1」的运控平台在运行中被换了：要重装才跟上").arg(m_strStation));   // i18n: skip（日志）
+    {
+        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
+        // 20261012 ZJH Q4 评审 B-13：构型或实轴根数变了——运动输出层的换算与轮询器是装配时定的，不重装两边对不上（中枢要 4 根、PLC 只给 3 根）
+        if (def.stage.eKind != m_def.stage.eKind || align::stageAxisCount(def.stage) != align::stageAxisCount(m_def.stage)) {
+            QZ_LOGW("Assembly", QStringLiteral("装配工位「%1」的运控平台在运行中被换了：要重装才跟上").arg(m_strStation));   // i18n: skip（日志）
+        }
+        m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
+        m_calib.setFingerprints(asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b：平台 / 方式改了，旧标定当场作废
     }
-    m_def = def;                   // 20261010 ZJH 换上（工步每次跑都现取一份，下一轮即生效）
-    m_calib.setFingerprints(asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b：平台 / 方式改了，旧标定当场作废
+    // 20261027 ZJH A2 评审重要 7：定位方式换了的位置，上一拍与基准当场作废（锁外：要取 def()）
+    QStringList lstWarn;
+    dropStaleLocator(&lstWarn);
+    for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
 }
 
 void AsmRuntime::setProductChangedFn(ProductChangedFn fn) {
@@ -114,6 +121,7 @@ bool AsmRuntime::selectProduct(int nIndex, QString* pErr, AsmSource eSource) {
     // 20261012 ZJH Q7-T4（裁定 Q7-R6）：新品种的 EWMA 偏置不是在现在这份标定下学的 → 归零、记审计、立即落盘，告警进日志
     QStringList lstBias;   // 20261012 ZJH 归零的告警
     dropStaleBias(&lstBias);
+    dropStaleLocator(&lstBias);   // 20261027 ZJH A2 评审重要 7（告警同进日志）
     for (const QString& s : lstBias) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
     ProductChangedFn fn;   // 20261010 ZJH 评审 I2：品种出口（锁外调）
     {
@@ -354,6 +362,70 @@ void AsmRuntime::dropStaleBias(QStringList* pWarnings) {
     }
 }
 
+namespace {
+// 20261027 ZJH A2 评审重要 7：在 v 里作废与 d 的定位方式对不上的上一拍、删掉对不上的基准；交回动过的位置名（上一拍 / 基准各一份）
+bool dropStaleLocatorIn(AsmVarsData& v, const AssemblyDef& d, QStringList* pShots, QStringList* pRefs) {
+    bool bChanged = false;   // 20261027 ZJH 动过
+    // 20261027 ZJH 一种用途的 Mark 表：有效、对得上位置、定位方式不同 → 作废（位姿照留，同「用过了」）
+    auto fnMarks = [&](QMap<int, AsmMark>& map, AsmRole eRole) {
+        for (auto it = map.begin(); it != map.end(); ++it) {
+            const AsmPosition* pPos = d.position(eRole, it.key());   // 20261027 ZJH 对象这一侧也认目标+对象
+            if (!pPos || !it->bValid || it->strLocator == pPos->strLocator) continue;
+            it->bValid = false;
+            if (pShots) *pShots << pPos->strName;
+            bChanged = true;
+        }
+    };
+    fnMarks(v.mapTargets, AsmRole::Target);
+    fnMarks(v.mapObjects, AsmRole::Object);
+    // 20261027 ZJH 计划 A2「换定位方式后上一轮结果作废」：作废了上一拍，最近一次的输出与复检残差是拿它算的，一并作废（看板显示「没算过」）
+    if (bChanged) {
+        v.bHasOutput = false;
+        v.bHasResidual = false;
+    }
+    for (auto it = v.mapRefs.begin(); it != v.mapRefs.end();) {
+        const AsmPosition* pPos = nullptr;   // 20261027 ZJH 基准按位置工位名存
+        for (const AsmPosition& p : d.vecPositions) {
+            if (p.strStation == it.key()) {
+                pPos = &p;
+                break;
+            }
+        }
+        if (pPos && it->strLocator != pPos->strLocator) {
+            if (pRefs) *pRefs << pPos->strName;
+            it = v.mapRefs.erase(it);
+            bChanged = true;
+        } else {
+            ++it;   // 20261027 ZJH 对得上 / 位置删了（删了的不动，同 P2-g）
+        }
+    }
+    return bChanged;
+}
+}   // namespace
+
+void AsmRuntime::dropStaleLocator(QStringList* pWarnings) {
+    const AssemblyDef d = def();   // 20261027 ZJH 此刻的定义（拷贝）
+    AsmVarsData snap = m_vars.snapshot();
+    if (!dropStaleLocatorIn(snap, d, nullptr, nullptr)) return;   // 20261027 ZJH 都对得上：不动（不涨改动计数）
+    QStringList lstShots, lstRefs;   // 20261027 ZJH 作废了上一拍的位置、删了基准的位置
+    m_vars.update([&](AsmVarsData& v) { dropStaleLocatorIn(v, d, &lstShots, &lstRefs); });
+    if (pWarnings) {
+        if (!lstShots.isEmpty()) {
+            *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」：%2 的定位方式换过，上一拍作废（要重拍）").arg(m_vars.product(), lstShots.join(QStringLiteral("、")));
+        }
+        if (!lstRefs.isEmpty()) {
+            *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」：%2 的定位方式换过，基准删掉（要重设）").arg(m_vars.product(), lstRefs.join(QStringLiteral("、")));
+        }
+    }
+    QString strErr;   // 20261027 ZJH 落盘失败的原因（同 dropStaleBias）
+    const quint64 nRev = m_vars.revision();
+    if (m_vars.save(&strErr)) {
+        m_nSavedRevision.store(nRev);
+    } else if (pWarnings) {
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "定位方式换过的作废落盘失败（%1）：一轮收尾再落").arg(strErr);
+    }
+}
+
 void AsmRuntime::setPersist(bool bOn) {
     m_bPersist.store(bOn);   // 20261010 ZJH 落不落盘
 }
@@ -468,12 +540,13 @@ bool AsmRuntime::setReference(const QString& strProduct, const QString& strPosit
     QString strBefore;   // 20261026 ZJH 改前（审计用）
     auto text = [](double dX, double dY, double dDeg) { return QStringLiteral("(%1,%2,%3)").arg(dX, 0, 'f', 3).arg(dY, 0, 'f', 3).arg(dDeg, 0, 'f', 3); };   // i18n: skip（审计）
     // 20261027 ZJH 评审重要 1：按位置工位名存、记这一刻的相机
-    const AsmRefPose ref{pose.dX, pose.dY, pose.dDeg, pPos->strCamera};
+    const AsmRefPose ref{pose.dX, pose.dY, pose.dDeg, pPos->strCamera, pPos->strLocator};   // 20261027 ZJH A2-a2b 记定位方式
     bool bUnchanged = false;   // 20261027 ZJH 评审次要 7：与原来一模一样
     const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& v) {
         const auto it = v.mapRefs.constFind(pPos->strStation);
         strBefore = it != v.mapRefs.cend() ? text(it->dX, it->dY, it->dDeg) : QStringLiteral("无");   // i18n: skip（审计照旧中文）
-        bUnchanged = it != v.mapRefs.cend() && it->dX == ref.dX && it->dY == ref.dY && it->dDeg == ref.dDeg && it->strCamera == ref.strCamera;
+        bUnchanged = it != v.mapRefs.cend() && it->dX == ref.dX && it->dY == ref.dY && it->dDeg == ref.dDeg && it->strCamera == ref.strCamera
+                     && it->strLocator == ref.strLocator;
         v.mapRefs.insert(pPos->strStation, ref);
     });
     if (!bSame) {

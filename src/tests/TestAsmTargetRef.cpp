@@ -424,3 +424,110 @@ TEST_CASE("P2-g3 runtime: setReference keys by the position station with the cam
     CHECK(v.mapRefs.value(QStringLiteral("装配1·上料1")).strCamera == QStringLiteral("相机1"));
     CHECK(rig.pRt->setReference(strProduct, QStringLiteral("上料1"), Pose{5.0, 6.0, 7.0}, &strErr));   // 20261027 ZJH 同值照样成功
 }
+
+// 20261027 ZJH A2-a2b：找顶点的位置拍照时请求带角度键 dir（端口按它取朝向，angle 是夹角）；Mark 模板不带；端口取键按请求；
+// 基准认定位方式（换了 = 没设）；向导比对认定位方式
+TEST_CASE("A2-a2b capture: a find-corner position asks for dir as its angle; the port honours the request key; references and settings see the locator") {
+    QVector<quartz::test::AsmRigPos> vecLay(2);
+    vecLay[0].strName = QStringLiteral("目标1");
+    vecLay[0].strCamera = QStringLiteral("相机1");
+    vecLay[0].eRole = AsmRole::Target;
+    vecLay[1].strName = QStringLiteral("对象1");
+    vecLay[1].strCamera = QStringLiteral("相机1");
+    vecLay[1].eRole = AsmRole::Object;
+    vecLay[1].bTargetMark = false;
+    quartz::test::AsmStepRig rig([](quartz::test::AsmVirtualScene& s) { s.setupPoints(1, 0.3, -0.2, 0.8); }, vecLay, true, quartz::align::StageParam{},
+                                 [](AssemblyDef& d) { d.vecPositions[1].strLocator = QStringLiteral("corner"); });
+    REQUIRE(rig.run(AsmAction::Object).bOk);
+    const QVector<quartz::align::PosRequest> vecReq = rig.pPort->lastRequests();
+    REQUIRE(vecReq.size() == 1);
+    CHECK(vecReq.at(0).strAngleKey == QStringLiteral("dir"));
+    CHECK(rig.pRt->vars().snapshot().mapObjects.value(1).strLocator == QStringLiteral("corner"));   // 20261027 ZJH 评审重要 7：上一拍记定位方式
+    REQUIRE(rig.run(AsmAction::Target).bOk);
+    CHECK(rig.pPort->lastRequests().value(0).strAngleKey.isEmpty());
+    // 20261027 ZJH 基准认定位方式
+    AsmPosition p = rowOf(QStringLiteral("上料1"), QStringLiteral("相机1"), AsmRole::TargetRef, 1);
+    AsmVarsData v;
+    v.mapRefs.insert(p.strStation, AsmRefPose{1.0, 2.0, 3.0, QStringLiteral("相机1"), QString()});
+    CHECK(asmRefOf(p, v, nullptr));
+    p.strLocator = QStringLiteral("corner");
+    CHECK_FALSE(asmRefOf(p, v, nullptr));
+    v.mapRefs[p.strStation].strLocator = QStringLiteral("corner");
+    CHECK(asmRefOf(p, v, nullptr));
+    QJsonObject o;
+    QString strErr;
+    REQUIRE(v.toJson(&o, &strErr));
+    AsmVarsData back;
+    REQUIRE(AsmVarsData::fromJson(o, &back, &strErr));
+    CHECK(back.mapRefs.value(p.strStation).strLocator == QStringLiteral("corner"));
+    {
+        QJsonObject oBad = o;   // 20261027 ZJH locator 写成数
+        QJsonObject oRefs = oBad.value(QStringLiteral("refs")).toObject();
+        QJsonObject oOne = oRefs.value(p.strStation).toObject();
+        oOne.insert(QStringLiteral("locator"), 5);
+        oRefs.insert(p.strStation, oOne);
+        oBad.insert(QStringLiteral("refs"), oRefs);
+        AsmVarsData bad;
+        CHECK_FALSE(AsmVarsData::fromJson(oBad, &bad, &strErr));
+        CHECK(strErr.contains(QStringLiteral("locator")));
+    }
+    // 20261027 ZJH 向导比对
+    AssemblyDef a = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    AssemblyDef b = a;
+    b.vecPositions[0].strLocator = QStringLiteral("corner");
+    CHECK_FALSE(sameAssemblySettings(a, b));
+    // 20261027 ZJH 找顶点的上料位置设基准：记下定位方式（读回认得）
+    QVector<quartz::test::AsmRigPos> vecRef(1);
+    vecRef[0].strName = QStringLiteral("上料1");
+    vecRef[0].strCamera = QStringLiteral("相机1");
+    vecRef[0].nCam = 1;
+    vecRef[0].eRole = AsmRole::TargetRef;
+    vecRef[0].nPoint = 1;
+    vecRef[0].nScenePoint = 1;
+    vecRef[0].bTargetMark = false;
+    quartz::test::AsmStepRig rigRef([](quartz::test::AsmVirtualScene& s) { s.setupPoints(1, 0.3, -0.2, 0.8); }, vecRef, true, quartz::align::StageParam{},
+                                    [](AssemblyDef& d) { d.vecPositions[0].strLocator = QStringLiteral("corner"); });
+    REQUIRE(rigRef.pRt->setReference(rigRef.pRt->vars().product(), QStringLiteral("上料1"), Pose{5.0, 6.0, 7.0}, &strErr));
+    CHECK(rigRef.pRt->vars().snapshot().mapRefs.value(QStringLiteral("装配1·上料1")).strLocator == QStringLiteral("corner"));
+    // 20261027 ZJH 评审次要 12：标定点不许找顶点
+    {
+        AssemblyDef c;   // 20261027 ZJH 一对目标 / 对象 + 一个标定点（都带位置工位名）
+        c.vecPositions = {rowOf(QStringLiteral("目标1"), QStringLiteral("相机1"), AsmRole::Target, 1),
+                          rowOf(QStringLiteral("对象1"), QStringLiteral("相机1"), AsmRole::Object, 1),
+                          rowOf(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0)};
+        const int nCalib = 2;
+        REQUIRE_MESSAGE(whyOf(c).isEmpty(), whyOf(c).toStdString());
+        c.vecPositions[nCalib].strLocator = QStringLiteral("corner");
+        CHECK(whyOf(c).contains(QStringLiteral("标定点")));
+    }
+    // 20261027 ZJH 评审重要 7：换回 Mark 模板后读进来——对象的上一拍作废、对象位置的基准删掉、落盘；目标的照留
+    REQUIRE(rig.pRt->vars().snapshot().mapObjects.value(1).bValid);
+    REQUIRE(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);
+    rig.pRt->vars().update([](AsmVarsData& vv) {
+        vv.mapRefs.insert(QStringLiteral("装配1·对象1"), AsmRefPose{1.0, 2.0, 3.0, QStringLiteral("相机1"), QStringLiteral("corner")});
+        vv.bHasOutput = true;     // 20261027 ZJH 假装算过、复检过
+        vv.bHasResidual = true;
+    });
+    REQUIRE(rig.pRt->vars().save(&strErr));
+    AssemblyDef dMark = rig.def;
+    dMark.vecPositions[1].strLocator.clear();
+    for (int nOpen = 0; nOpen < 2; ++nOpen) {
+        INFO("open ", nOpen);
+        AsmRuntime rt2(QStringLiteral("装配1"), dMark, rig.tmp.path() + QStringLiteral("/装配1"));
+        QStringList lstW;
+        REQUIRE(rt2.open(&lstW));
+        const AsmVarsData v2 = rt2.vars().snapshot();
+        CHECK_FALSE(v2.mapObjects.value(1).bValid);
+        CHECK(v2.mapTargets.value(1).bValid);
+        CHECK_FALSE(v2.mapRefs.contains(QStringLiteral("装配1·对象1")));
+        CHECK_FALSE(v2.bHasOutput);     // 20261027 ZJH 上一轮结果一并作废
+        CHECK_FALSE(v2.bHasResidual);
+        // 20261027 ZJH 第一次开作废并落盘（告警点名）；第二次开读到的已是作废后的、不再告警
+        CHECK(lstW.join(QLatin1Char('|')).contains(QStringLiteral("上一拍作废")) == (nOpen == 0));
+    }
+    // 20261027 ZJH 运行中换定义（setDef）：当场作废（rig 自己那份内存里还有效）
+    REQUIRE(rig.pRt->vars().snapshot().mapObjects.value(1).bValid);
+    rig.pRt->setDef(dMark);
+    CHECK_FALSE(rig.pRt->vars().snapshot().mapObjects.value(1).bValid);
+    CHECK(rig.pRt->vars().snapshot().mapTargets.value(1).bValid);
+}

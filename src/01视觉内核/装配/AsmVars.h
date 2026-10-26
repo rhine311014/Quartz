@@ -32,6 +32,8 @@ struct AsmMark {
     align::Axis3 axis;             // 拍照时的轴位（像素 → 平台要用）
     qint64       nTsMs = 0;        // 拍照时刻（墙钟毫秒）
     QString      strPosition;      // 拍照位置名
+    // 20261027 ZJH A2 评审重要 7：拍这一拍时这个位置的定位方式（空 = Mark 模板、corner = 找顶点）：读进来与此刻对不上就作废。JSON 键 locator，只在非空时写
+    QString      strLocator;
     // 20261026 ZJH P2-g2 用过了（对象每次对位后作废 / 每次拍的目标做完一件）：位姿照留（机台示意与看板照画），计算不再用它。JSON 键 spent，只在真时写
     bool         bSpent = false;
 };
@@ -58,6 +60,7 @@ struct AsmRefPose {
     double  dY = 0.0;     // 像素行
     double  dDeg = 0.0;   // 角度（度，对位库口径）
     QString strCamera;    // 设基准时的相机
+    QString strLocator;   // 20261027 ZJH A2-a2b 设基准时的定位方式（Mark 模板 = 空、找顶点 = corner）：换了 = 没设（位姿口径不同）
 };
 
 // 20261010 ZJH 一个工位 × 品种的引擎变量

@@ -44,6 +44,11 @@ public:
 
     double    angleRef() const { return m_dAngleRef; }
     double    angleTol() const { return m_dAngleTol; }
+    // 20261027 ZJH A2-a2a（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md）：边点从哪来——caliper（metrology 卡尺，缺省、原样）/ ai（HALCON 自带的边缘模型）
+    QString   edgeSource() const { return m_strEdgeSource; }
+    double    edgeConfidence() const { return m_dEdgeConfidence; }   // 20261027 ZJH AI 边缘的置信度下限
+    QString   device() const { return m_strDevice; }                 // 20261027 ZJH AI 推理设备 auto / cpu / gpu
+    bool      emitBase() const { return m_bEmitBase; }               // 20261027 ZJH A2 评审严重 1：发不发基准
 
 private:
     QString   m_strImageFrom = QStringLiteral("图像源.image");
@@ -60,6 +65,10 @@ private:
     QString   m_strInterpolation = QStringLiteral("bilinear");
     // 20260913 ZJH 夹角判定：参考角缺省 90°（绝大多数顶点是直角），容差 1e9 = 不判
     double    m_dAngleRef = 90.0, m_dAngleTol = 1e9;
+    QString   m_strEdgeSource = QStringLiteral("caliper");   // 20261027 ZJH A2-a2a 缺省卡尺（旧方案没有这个键 = 卡尺）
+    double    m_dEdgeConfidence = 0.8;                      // 20261027 ZJH 置信度下限（评审重要 4：0.5 = 不滤）
+    QString   m_strDevice = QStringLiteral("auto");          // 20261027 ZJH 推理设备
+    bool      m_bEmitBase = false;                          // 20261027 ZJH 发不发基准（缺省不发：老方案行为不变）
 };
 
 }   // namespace quartz::tools

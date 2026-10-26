@@ -348,6 +348,12 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
         p.bCalibBase = true;
     }
     if (!readString(o, QStringLiteral("lookAt"), strPath + QStringLiteral(".lookAt"), &p.strLookAt, pErr)) return false;   // 20261026 ZJH P2-g3 看哪个 Mark（缺 = 按相机）
+    // 20261027 ZJH A2-a2b 定位方式：mark（= 缺省，读成空）/ corner；写错不猜
+    if (!readString(o, QStringLiteral("locator"), strPath + QStringLiteral(".locator"), &p.strLocator, pErr)) return false;
+    if (p.strLocator == QStringLiteral("mark")) p.strLocator.clear();
+    if (!p.strLocator.isEmpty() && p.strLocator != QLatin1String(kAsmLocatorCorner)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的定位方式「%2」不认识（mark / corner）").arg(strPath, p.strLocator));
+    }
     // 20261026 ZJH P2-g2 目标从哪来：once（缺省）/ every；写错不猜
     if (o.contains(QStringLiteral("targetFrom"))) {
         QString strFrom;
@@ -381,6 +387,7 @@ QJsonObject writePosition(const AsmPosition& p) {
     }
     if (p.bTargetEvery) o.insert(QStringLiteral("targetFrom"), QStringLiteral("every"));   // 20261026 ZJH P2-g2 只在每次拍时写
     if (!p.strLookAt.isEmpty()) o.insert(QStringLiteral("lookAt"), p.strLookAt);            // 20261026 ZJH P2-g3 看哪个 Mark：只在设了时写
+    if (!p.strLocator.isEmpty()) o.insert(QStringLiteral("locator"), p.strLocator);         // 20261027 ZJH A2-a2b 定位方式：只在找顶点时写
     return o;                                                   // 20261010 ZJH 返回
 }
 
@@ -1031,6 +1038,10 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261026 ZJH P2-g1（裁定 P2g-2）：目标+对象只许固定安装——基准是图像位置，相机随轴走时同一个像素不是同一处
         if (p.eRole == AsmRole::TargetRef && p.eMount != AsmMount::Fixed) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）").arg(p.strName));
+        }
+        // 20261027 ZJH A2 评审次要 12：标定点不许找顶点——标定走位时件在图里挪几毫米，位置工位里的两个框不跟着走（没有上游基准），必丢角
+        if (p.eRole == AsmRole::Calib && p.strLocator == QLatin1String(kAsmLocatorCorner)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）").arg(p.strName));
         }
         // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动（20261014 ZJH Q10b 评审 B-M4：点名相机、说去哪里改）
         if (p.eMount != AsmMount::Fixed && platform.eDDrive != align::DDriveType::Direct) {

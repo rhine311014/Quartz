@@ -41,7 +41,12 @@ struct AsmPosition {
     // 20261026 ZJH P2-g3（裁定 P2g-8）：看哪个 Mark（方案级：进位置表与审计，不随配方）。空 = 按相机（界面显示「按相机」）；
     // 生产格子标题有它就写它。JSON 键 lookAt，空不写
     QString      strLookAt;
+    // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-3）：定位方式——空 = Mark 模板（BV 粗定位，缺省）；corner = 找顶点（两边求交，
+    // 角点 + 边 1 朝向当点特征）。方案级（位置工位的定位节点是流程结构）。JSON 键 locator，只在找顶点时写
+    QString      strLocator;
 };
+// 20261027 ZJH A2-a2b 定位方式的写法
+inline constexpr const char* kAsmLocatorCorner = "corner";
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）
 struct AsmSimDef {

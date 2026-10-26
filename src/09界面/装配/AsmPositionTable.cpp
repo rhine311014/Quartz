@@ -43,7 +43,7 @@ bool samePositions(const QVector<assembly::AsmPosition>& a, const QVector<assemb
         // 20261026 ZJH P2-g3 加看哪个 Mark、目标从哪来（漏比 = 只改它们的表当成没改）
         if (x.strName != y.strName || x.strCamera != y.strCamera || x.eRole != y.eRole || x.nPoint != y.nPoint
             || x.eMount != y.eMount || x.strStation != y.strStation || x.strMarkNode != y.strMarkNode || x.strLookAt != y.strLookAt
-            || x.bTargetEvery != y.bTargetEvery) {
+            || x.bTargetEvery != y.bTargetEvery || x.strLocator != y.strLocator) {   // 20261027 ZJH A2-a2b 定位方式
             return false;   // 20261010 ZJH 有一处不同
         }
     }
@@ -85,7 +85,7 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     pBodyV->setContentsMargins(0, 0, 0, 0);
     pBodyV->setSpacing(4);
     m_pTable = new QTableWidget(0, ColCount, m_pBody);
-    m_pTable->setHorizontalHeaderLabels({tr("位置"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("看哪个 Mark"), tr("目标从哪来"), tr("位置工位")});
+    m_pTable->setHorizontalHeaderLabels({tr("位置"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("看哪个 Mark"), tr("目标从哪来"), tr("定位方式"), tr("位置工位")});
     m_pTable->verticalHeader()->setVisible(false);                                  // 20261010 ZJH 不要行号
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 20261010 ZJH 列宽固定量一次（别用 ResizeToContents）
     m_pTable->horizontalHeader()->setStretchLastSection(true);                     // 20261010 ZJH 位置工位列吃剩余
@@ -99,6 +99,7 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setColumnWidth(ColMount, 80);
     m_pTable->setColumnWidth(ColLookAt, 100);   // 20261026 ZJH P2-g3
     m_pTable->setColumnWidth(ColFrom, 96);      // 20261026 ZJH P2-g3
+    m_pTable->setColumnWidth(ColLocator, 96);   // 20261027 ZJH A2-a2b
     connect(m_pTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* pItem) {
         // 20261010 ZJH 位置名与（20261026 ZJH P2-g3）看哪个 Mark 是文字格（其余是下拉 / 数字框）
         if (pItem && (pItem->column() == ColName || pItem->column() == ColLookAt)) onCellEdited();
@@ -239,6 +240,16 @@ void AsmPositionTable::rebuildRows() {
         guardWheel(pFrom);
         connect(pFrom, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
         m_pTable->setCellWidget(r, ColFrom, pFrom);
+        // 20261027 ZJH A2-a2b 定位方式：Mark 模板（缺省）/ 找顶点（两边求交；边缘来源在找顶点节点里选卡尺 / AI 边缘）
+        auto* pLoc = new QComboBox(m_pTable);
+        pLoc->addItem(tr("Mark 模板"), QString());
+        pLoc->addItem(tr("找顶点"), QLatin1String(assembly::kAsmLocatorCorner));
+        pLoc->setItemData(1, tr("找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）。改了定位方式，位置工位的定位节点换掉、参数回缺省"),
+                          Qt::ToolTipRole);
+        pLoc->setCurrentIndex(p.strLocator.isEmpty() ? 0 : 1);
+        guardWheel(pLoc);
+        connect(pLoc, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });
+        m_pTable->setCellWidget(r, ColLocator, pLoc);
         // 20261010 ZJH 位置工位：只读
         auto* pSt = new QTableWidgetItem(p.strStation);
         pSt->setFlags(pSt->flags() & ~Qt::ItemIsEditable);
@@ -297,6 +308,7 @@ void AsmPositionTable::readBack() {
             pFrom->setEnabled(p.eRole == assembly::AsmRole::Target);
             p.bTargetEvery = p.eRole == assembly::AsmRole::Target && pFrom->currentData().toBool();
         }
+        if (const auto* pLoc = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColLocator))) p.strLocator = pLoc->currentData().toString();   // 20261027 ZJH A2-a2b
         // 20261010 ZJH 新行：位置工位名 =「装配工位·位置名」，界面上那一格跟着改（只改文字，不删项）
         if (bNew) {
             p.strStation = assembly::positionStationName(m_strStation, p.strName);
@@ -552,6 +564,15 @@ bool AsmPositionTable::setTargetEvery(int nRow, bool bEvery) {
     auto* pFrom = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColFrom));
     if (!pFrom || !pFrom->isEnabled()) return false;   // 20261026 ZJH 不是目标行
     pFrom->setCurrentIndex(bEvery ? 1 : 0);
+    return true;
+}
+
+bool AsmPositionTable::setLocator(int nRow, const QString& strLocator) {
+    auto* pLoc = qobject_cast<QComboBox*>(m_pTable->cellWidget(nRow, ColLocator));
+    if (!pLoc) return false;
+    const int nIdx = pLoc->findData(strLocator);
+    if (nIdx < 0) return false;
+    pLoc->setCurrentIndex(nIdx);   // 20261027 ZJH 与用户选下拉同一条路
     return true;
 }
 

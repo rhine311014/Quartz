@@ -2554,3 +2554,36 @@ TEST_CASE("Q6-T3 位置端口诊断拍照：两个位置照常拿到坐标，但
     }
     w.assembler.stopAll();
 }
+
+// 20261027 ZJH A2-a2b：端口取角度的键——请求给了用请求的（找顶点 = dir），没给用端口缺省 angle
+TEST_CASE("A2-a2b port angle key: the request's key wins, otherwise the port default") {
+    quartz::align::PosRequest rq;
+    quartz::app::AlignPortKeys keys;
+    CHECK(quartz::app::alignAngleKeyFor(rq, keys) == QStringLiteral("angle"));
+    rq.strAngleKey = QStringLiteral("dir");
+    CHECK(quartz::app::alignAngleKeyFor(rq, keys) == QStringLiteral("dir"));
+    // 20261027 ZJH 端到端：真端口按请求的键取角度（这里借 x 的键 value1：角度读回 = x）；不带键照旧取 value3
+    E2E w;
+    w.makeSolution(true, 0, false);
+    w.seedStore();
+    QString strErr;
+    REQUIRE_MESSAGE(w.assembler.build(w.solution, w.camTemplate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.alignAsm.build(w.solution, w.assembler, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(w.assembler.startAll(&strErr), strErr.toStdString());
+    AssemblerPositionPort& port = w.alignAsm.port();
+    for (int nKey = 0; nKey < 2; ++nKey) {
+        PosRequest req;
+        req.nPosition = 0;
+        req.strStation = QStringLiteral("位置1");
+        req.strMarkNode = QStringLiteral("目标");
+        if (nKey == 1) req.strAngleKey = QStringLiteral("value1");
+        QVector<PosResult> vecRes;
+        const std::atomic<bool> bStop{false};
+        REQUIRE_MESSAGE(port.snapAndSearch({req}, &vecRes, bStop, 1000, &strErr), strErr.toStdString());
+        REQUIRE(vecRes.size() == 1);
+        REQUIRE(vecRes[0].bOk);
+        const MarkPx& m = w.arrTarget[0];
+        CHECK(vecRes[0].dAngleDeg == doctest::Approx(nKey == 1 ? m.dX : m.dAngle).epsilon(1e-12));
+    }
+    w.assembler.stopAll();
+}

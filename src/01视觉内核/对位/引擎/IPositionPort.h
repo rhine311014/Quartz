@@ -61,6 +61,8 @@ struct PosRequest {
     // 20261006 ZJH P2-2a 评审 m3：由「个数 n（aux0..aux(n−1)）」改成**这个位置**的掩码，第 k 位 = 要 aux k（kAlignAuxMask0/1/2，
     // 引擎按 alignAuxMaskAt 逐位置给）——4v4 方式 8 只在圆位置要 aux2、其余位置什么都不要；0 = 不要辅助点
     int nAuxMask = 0;
+    // 20261027 ZJH A2-a2b 这一拍从定位节点取角度用的输出键（空 = 端口缺省的 angle）。装配拍照位置的定位方式是找顶点时 = dir（angle 是夹角）
+    QString strAngleKey;
     // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，D-102）：当前品种下标（0 起）。端口作为临时参数 product 下发给定位节点（与候补区间同法，
     // 只生效这一轮），节点用该品种的模板集（BV 每个品种 Jobs/NNN/*Models 各有自己的模板，FSPC 切品种即换模板）。−1 = 不指定（节点用顶层模板）
     int nProduct = -1;

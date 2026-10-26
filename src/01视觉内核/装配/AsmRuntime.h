@@ -122,6 +122,9 @@ private:
     // 20261012 ZJH Q7-T4（裁定 Q7-R6）刚读进来的品种：EWMA 偏置学过、又不是在现在这份标定下学的 → 整段归零、记审计、立即落盘，
     // 告警追加进 pWarnings。开机读当前品种、切品种读新品种之后各调一次
     void dropStaleBias(QStringList* pWarnings);
+    // 20261027 ZJH A2 评审重要 7：引擎变量里与此刻定位方式对不上的上一拍（目标 / 对象，含目标+对象）作废、基准删掉——Mark 位姿与顶点位姿不是一个口径；
+    // 换回原来的定位方式时节点参数已回缺省，旧基准也不该复活。有改动立即落盘，告警追加进 pWarnings。开机读当前品种、切品种读新品种、换定义之后各调一次
+    void dropStaleLocator(QStringList* pWarnings);
 
     QString                            m_strStation;   // 工位名
     mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针

@@ -100,6 +100,8 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         q.nPosition = i;                                  // 20261010 ZJH 请求里的序号（结果同序）
         q.strStation = vecPos.at(i).strStation;           // 20261010 ZJH 位置工位
         q.strMarkNode = vecPos.at(i).strMarkNode;         // 20261010 ZJH 定位节点
+        // 20261027 ZJH A2-a2b 找顶点：角度取它的朝向 dir（它的 angle 是两边夹角）
+        if (vecPos.at(i).strLocator == QLatin1String(kAsmLocatorCorner)) q.strAngleKey = QStringLiteral("dir");
         // 20261011 ZJH Q2c-T9：带装配定义里的当前品种（同 BV 对位引擎 AlignEngineSnap 的口径）。端口只给声明了 product 参数的定位节点下发；
         // 节点没有按品种的模板时用顶层那份（BvRoughLocateTool 只在 hasProductSets 时按品种取）——不分品种的 Mark 收到品种号也无妨
         q.nProduct = def.nProduct;
@@ -149,6 +151,7 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         m.axis = axis;
         m.nTsMs = nNowMs;
         m.strPosition = vecPos.at(i).strName;
+        m.strLocator = vecPos.at(i).strLocator;   // 20261027 ZJH A2 评审重要 7：记下这一拍的定位方式（换了定位方式，读进来时作废）
         r.vecMarks.push_back(m);
         // 20261013 ZJH Q10a-T3 节拍：被戳时刻、出帧时延（帧时刻 − 被戳；没帧或没戳 = −1），帧时刻的最早 / 最晚
         const qint64 nTrig = pRes ? pRes->nTrigUs : 0;       // 20261013 ZJH 被戳的时刻
@@ -476,7 +479,8 @@ bool asmReferenceFromLastShot(const AssemblyDef& def, const AsmVarsData& v, cons
 
 bool asmRefOf(const AsmPosition& pos, const AsmVarsData& v, AsmRefPose* pOut) {
     const auto it = v.mapRefs.constFind(pos.strStation);   // 20261027 ZJH 按位置工位名（改名不变）
-    if (it == v.mapRefs.cend() || it.value().strCamera != pos.strCamera) return false;   // 20261027 ZJH 没设 / 换了相机
+    // 20261027 ZJH 没设 / 换了相机 / 换了定位方式（A2-a2b：Mark 位姿与顶点位姿不是一个口径）
+    if (it == v.mapRefs.cend() || it.value().strCamera != pos.strCamera || it.value().strLocator != pos.strLocator) return false;
     if (pOut) *pOut = it.value();
     return true;
 }

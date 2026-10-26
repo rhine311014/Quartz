@@ -27,6 +27,10 @@
 
 namespace quartz::app {
 
+QString alignAngleKeyFor(const align::PosRequest& rq, const AlignPortKeys& keys) {
+    return rq.strAngleKey.isEmpty() ? keys.strAngle : rq.strAngleKey;   // 20261027 ZJH A2-a2b 请求给了用请求的（找顶点 = dir）
+}
+
 namespace {
 
 constexpr int kSliceMs = align::kBvMaxWaitSliceMs;   // 20261006 ZJH 分片上限 50 ms（S-RT-02：每片之间看停止标志）
@@ -1315,7 +1319,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 res.dX = dX;   // 20261006 ZJH 主点 x
                 res.dY = dY;   // 20261006 ZJH 主点 y
                 double dValue = 0.0;   // 20261006 ZJH 临时
-                res.dAngleDeg = fnNum(opts.keys.strAngle, &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0）
+                res.dAngleDeg = fnNum(alignAngleKeyFor(rq, opts.keys), &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0；20261027 ZJH A2-a2b 键按请求）
                 res.dScore = fnNum(opts.keys.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
                 // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
                 // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）

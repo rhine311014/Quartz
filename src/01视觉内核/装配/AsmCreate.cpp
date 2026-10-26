@@ -423,7 +423,8 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
         const AsmPosition& q = b.vecPositions.at(i);   // 20261011 ZJH 另一边
         // 20261026 ZJH P2-g3 加看哪个 Mark、目标从哪来（漏比 = 只改它们的提交当成没改）
         if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount
-            || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery) {
+            || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery
+            || p.strLocator != q.strLocator) {   // 20261027 ZJH A2-a2b 定位方式
             return false;
         }
         // 20261012 ZJH Q9b-T3 标定基准位也是向导管的（第 3 步编辑区）：设没设、设了的数（逐位比）
