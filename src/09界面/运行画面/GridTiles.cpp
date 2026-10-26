@@ -1,0 +1,128 @@
+#include "GridTiles.h"
+#include "AsmDashboardRows.h"     // 20261026 ZJH asmGridShowsStation（装配工位、记录工位不摆格子）
+#include "DisplayPack.h"          // 20261026 ZJH 拆图元要拷一份显示包
+#include "ImageBinding.h"         // 20261026 ZJH imageCamerasOf（节点 → 读的相机，与工具副标题同一个判法）
+#include "Logger.h"               // 20261026 ZJH 评审 m6：格子键撞名记一笔
+#include "NodeRefs.h"             // 20261026 ZJH 评审 I4：referencedTargets（不读图的节点跟它引用的节点走）
+#include "ToolRegistry.h"         // 20261026 ZJH 同上：槽规格
+#include <QSet>
+#include <functional>
+#include "Solution.h"
+#include "StationFrameSource.h"   // 20261026 ZJH stationTriggerCameras（工位一次触发的相机表，与运行时凑组同一个口径）
+#include <memory>
+
+namespace quartz::ui {
+
+QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function<QString(const vision::StationDef&)>& fnTrigger) {
+    QVector<GridTile> vecTiles;   // 20261026 ZJH 交出去的格子（方案顺序）
+    QSet<QString> setUsed;        // 20261026 ZJH 评审 m6：用掉的格子键（先放进全部工位名：副格键「工位 · 相机」不能撞上别的工位）
+    for (const vision::StationDef& st : sol.stations) setUsed.insert(st.strName);
+    // 20261026 ZJH 逐个工位：本机执行、有图的才摆
+    for (const vision::StationDef& st : sol.stations) {
+        if (st.strExecutor != QStringLiteral("local")) continue;   // 20261026 ZJH 从机工位不在本机画
+        if (!asmGridShowsStation(st)) continue;                     // 20261026 ZJH 装配工位（节拍帧）、记录工位（同相机的重复图）不占格
+        const QString strTrig = fnTrigger ? fnTrigger(st) : QString();   // 20261026 ZJH 触发方式的文字
+        const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261026 ZJH 一次触发的相机表
+        // 20261026 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗 / 手动选点照旧）
+        if (lstCams.size() < 2) {
+            vecTiles.push_back(GridTile{st.strName, st.strName, QString(), strTrig});
+            continue;
+        }
+        // 20261026 ZJH 多相机：第一格键仍是工位名、画主帧，标题里写上是哪台
+        vecTiles.push_back(GridTile{st.strName, st.strName, QString(), lstCams.first() + QStringLiteral(" · ") + strTrig});   // i18n: skip（分隔符）
+        // 20261026 ZJH 第二台起各一格，键「工位 · 相机」
+        for (qsizetype i = 1; i < lstCams.size(); ++i) {
+            const QString strKey = st.strName + QStringLiteral(" · ") + lstCams.at(i);   // i18n: skip（分隔符）
+            if (setUsed.contains(strKey)) {   // 20261026 ZJH 撞名（真有工位叫这个）：这台不单摆格子，记一笔（它的图元照旧不画在第一格）
+                QZ_LOGW("GridTiles", QStringLiteral("格子键「%1」与已有的工位 / 格子重名，相机 %2 不单摆格子").arg(strKey, lstCams.at(i)));
+                continue;
+            }
+            setUsed.insert(strKey);   // 20261026 ZJH 用掉
+            vecTiles.push_back(GridTile{strKey, st.strName, lstCams.at(i), strTrig});   // 20261026 ZJH 键、工位、相机、标题（位置初始化：同头文件字段顺序）
+        }
+    }
+    return vecTiles;   // 20261026 ZJH 交回
+}
+
+QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const vision::ToolRegistry& registry) {
+    const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261026 ZJH 一次触发的相机表
+    if (lstCams.size() < 2) return {};   // 20261026 ZJH 单相机工位：不拆
+    const QHash<QString, QStringList> mapCams = imageCamerasOf(st.flow, registry, lstCams);   // 20261026 ZJH 节点 → 读的几台（按先后）
+    QHash<QString, QString> mapNodeCam;   // 20261026 ZJH 节点 → 图元画在哪台
+    // 20261026 ZJH 读两台的（两图测量）画在第一台那格：它的坐标按第一张图（imageFrom）算
+    for (auto it = mapCams.constBegin(); it != mapCams.constEnd(); ++it) {
+        if (!it.value().isEmpty()) mapNodeCam.insert(it.key(), it.value().first());   // 20261026 ZJH 第一台
+    }
+    // 20261026 ZJH 评审 I4 第二遍：不读图的节点（几何计算、位置修正、像素转物理、拟合点、判定…）跟它引用的节点走——它的图元按取数那台的坐标画；
+    // 引用的节点也没有相机就再往上找；都找不到 = 画在第一格。记忆 + 栈上集合判环
+    QHash<QString, const vision::FlowNode*> mapNodes;   // 20261026 ZJH 名字 → 节点
+    for (const vision::FlowNode& n : st.flow.nodes) mapNodes.insert(n.strName, &n);
+    QHash<QString, QString> mapMemo;   // 20261026 ZJH 第二遍算过的
+    QSet<QString> setOnStack;          // 20261026 ZJH 正在算的
+    std::function<QString(const QString&)> fnInherit = [&](const QString& strNode) -> QString {
+        const auto itDirect = mapNodeCam.constFind(strNode);   // 20261026 ZJH 第一遍就有（读图的）
+        if (itDirect != mapNodeCam.cend()) return itDirect.value();
+        const auto itMemo = mapMemo.constFind(strNode);        // 20261026 ZJH 算过
+        if (itMemo != mapMemo.cend()) return itMemo.value();
+        const vision::FlowNode* pNode = mapNodes.value(strNode, nullptr);   // 20261026 ZJH 这个节点
+        if (!pNode || setOnStack.contains(strNode)) return QString();      // 20261026 ZJH 不在流程里 / 成环
+        setOnStack.insert(strNode);   // 20261026 ZJH 进栈
+        QString strCam;               // 20261026 ZJH 继承来的相机
+        for (const vision::NodeRefHit& hit : vision::referencedTargets(pNode->strType, pNode->params, registry.paramSpecs(pNode->strType))) {
+            strCam = fnInherit(hit.target.strNode);   // 20261026 ZJH 按槽位先后：第一个有相机的
+            if (!strCam.isEmpty()) break;
+        }
+        setOnStack.remove(strNode);       // 20261026 ZJH 出栈
+        mapMemo.insert(strNode, strCam);  // 20261026 ZJH 记下
+        return strCam;                    // 20261026 ZJH 交回
+    };
+    QHash<QString, QString> mapOut = mapNodeCam;   // 20261026 ZJH 交出去的（第一遍 + 继承来的）
+    for (const vision::FlowNode& n : st.flow.nodes) {
+        if (mapNodeCam.contains(n.strName)) continue;            // 20261026 ZJH 读图的已经有了
+        const QString strCam = fnInherit(n.strName);            // 20261026 ZJH 跟引用的走
+        if (!strCam.isEmpty()) mapOut.insert(n.strName, strCam);
+    }
+    return mapOut;   // 20261026 ZJH 交回
+}
+
+RecordView recordViewForTile(const RecordView& v, const GridTile& tile, const QStringList& lstCameras, const QHash<QString, QString>& mapNodeCam) {
+    RecordView r = v;     // 20261026 ZJH 标量、判定、件号、计数原样
+    r.vecPeers.clear();   // 20261026 ZJH 一格只画一张：同组的不往下带
+    // 20261026 ZJH 副格：换成那台相机的帧
+    if (!tile.strCamera.isEmpty()) {
+        r.pFrame.reset();     // 20261026 ZJH 主帧不是它的
+        r.pReduced.reset();   // 20261026 ZJH 主帧的缩图也不是
+        bool bFound = false;  // 20261026 ZJH 显示出口给过它的那张
+        for (const RecordView::PeerImage& peer : v.vecPeers) {   // 20261026 ZJH 显示出口逐台缩过的
+            if (peer.strCamera != tile.strCamera) continue;
+            r.pFrame = peer.pFrame;       // 20261026 ZJH 源帧（出口放掉了就是空）
+            r.pReduced = peer.pReduced;   // 20261026 ZJH 缩图
+            bFound = true;
+            break;
+        }
+        // 20261026 ZJH 没经过出口（出口关着、缩失败）：从主帧的同组帧里找
+        if (!bFound && v.pFrame) {
+            for (const abi::FramePtr& pPeer : v.pFrame->vecPeers) {
+                if (pPeer && pPeer->strCamera == tile.strCamera) {
+                    r.pFrame = pPeer;   // 20261026 ZJH 那台的帧
+                    break;
+                }
+            }
+        }
+    }
+    // 20261026 ZJH 不拆图元：没有显示包；或没有节点表的第一格（单相机工位原样）。评审 m2：没有节点表的副格什么都不收（不把第一台坐标的图元叠到这台图上）
+    if (!v.pDisplay || (mapNodeCam.isEmpty() && tile.strCamera.isEmpty())) return r;
+    const QStringList lstOther = lstCameras.mid(1);      // 20261026 ZJH 画在副格的那几台
+    auto pPack = std::make_shared<vision::DisplayPack>(*v.pDisplay);   // 20261026 ZJH 拷一份（检查项、节点摘要原样；图元重挑）
+    pPack->overlays.clear();
+    // 20261026 ZJH 逐条图元：归这一格的留下
+    for (const abi::OverlayItem& item : v.pDisplay->overlays) {
+        const QString strNodeCam = mapNodeCam.value(item.strNode);   // 20261026 ZJH 这个节点的图元画在哪台（空 = 不读图）
+        const bool bMine = tile.strCamera.isEmpty() ? !lstOther.contains(strNodeCam) : strNodeCam == tile.strCamera;   // 20261026 ZJH 主格收副格以外的
+        if (bMine) pPack->overlays.push_back(item);
+    }
+    r.pDisplay = std::move(pPack);   // 20261026 ZJH 换上这一格的
+    return r;   // 20261026 ZJH 交回
+}
+
+}   // namespace quartz::ui

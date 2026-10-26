@@ -51,6 +51,23 @@ public slots:
             const bool bOk = ImageReducer::reduceTo(view.pFrame->hoImage, vpSize.width(), vpSize.height(), &img, &strErr);
             if (bOk) {
                 view.pReduced = std::make_shared<const DisplayImage>(img);
+                // 20261026 ZJH P2-e2：多相机检测工位同组其它几台也各缩一张（网格副格画它们），源帧同主帧一起放掉。
+                // 某一台缩失败：那一台带着源帧放行（同主帧失败的口径：宁可界面多花点时间，也不整张不上屏）
+                for (const abi::FramePtr& pPeer : view.pFrame->vecPeers) {
+                    if (!pPeer) continue;   // 20261026 ZJH 防御
+                    RecordView::PeerImage peer;          // 20261026 ZJH 这一台的显示图
+                    peer.strCamera = pPeer->strCamera;   // 20261026 ZJH 哪台
+                    DisplayImage imgPeer;                // 20261026 ZJH 缩图
+                    QString strPeerErr;                  // 20261026 ZJH 缩失败的原因
+                    if (ImageReducer::reduceTo(pPeer->hoImage, vpSize.width(), vpSize.height(), &imgPeer, &strPeerErr)) {
+                        peer.pReduced = std::make_shared<const DisplayImage>(imgPeer);   // 20261026 ZJH 缩好了
+                        if (bKeep) peer.pFrame = pPeer;   // 20261026 ZJH 留源帧的设置：同主帧
+                    } else {
+                        peer.pFrame = pPeer;   // 20261026 ZJH 缩失败：带源帧
+                        QZ_LOGW("DisplayOutlet", QStringLiteral("工位 %1 相机 %2 降采样失败，原样放行：%3").arg(strStation, pPeer->strCamera, strPeerErr));
+                    }
+                    view.vecPeers.push_back(peer);   // 20261026 ZJH 挂上
+                }
                 // 20260913 ZJH **这一行是整条出口的收益所在**：缩小图的像素是 HALCON 自有内存
                 // （TestImageReducer ③ 钉住了这一点），源帧此刻就能还给相机池。不放掉的话，
                 // 前面那些降采样只是把工作挪了个线程，池块照旧被显示方长期扣着

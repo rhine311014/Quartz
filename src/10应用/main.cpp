@@ -636,7 +636,10 @@ int main(int argc, char* argv[]) {
     // 启动前先按新流程重装——否则启动起来跑的是旧流程。失败就不启动，原因随启动失败一起报出来（20261015 ZJH 原在顶栏启动回调里）
     lineDeps.fnBeforeStart = [&editor](QString* pErr) { return editor.flushRuntimeBeforeStart(pErr); };
     // 20261004 ZJH 换型按新方案整个重装过：编辑器欠的那次重装作废（20261015 ZJH 推广到每次装配成功之后：都是按方案当前内容整个装的）
-    lineDeps.fnAfterAssemble = [&editor] { editor.markRuntimeRebuilt(); };
+    lineDeps.fnAfterAssemble = [&editor, &window] {
+        editor.markRuntimeRebuilt();
+        window.refreshGridTiles();   // 20261026 ZJH P2-e2：工位加了相机 / 改了触发 → 网格的格子跟上（没变不动）
+    };
     // 20261026 ZJH P2-e1：一件判完（工位线程 / 定时器上调到）→ 转主线程写整线条；运行画面先没了就不写
     {
         const QPointer<quartz::ui::RunWindow> pWinV(&window);   // 20261026 ZJH 窗口先没了：不写

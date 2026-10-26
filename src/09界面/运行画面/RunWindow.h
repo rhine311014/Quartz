@@ -48,6 +48,7 @@
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
+#include "GridTiles.h"     // 20261026 ZJH P2-e2：生产网格的格子规划（成员 m_vecGridTiles）
 #include "TopBar.h"
 #include "VerdictBlock.h"
 #include <QSet>   // 20260925 ZJH B3：通信断开时刻与已报警集合
@@ -342,6 +343,9 @@ public slots:
     // 20261010 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = BV 导入那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它
     //（改拍照位置表时留在装配工位上——左栏重铺缺省选第一个工位，装配工位不在第一个时阶段板会消失）
     void reloadStations(const QString& strHint = QString(), const QString& strKeepStation = QString());
+    // 20261026 ZJH P2-e2：重装之后（组合根在装配成功的出口调）格子规划变了——工位加 / 减了相机、改了触发——才重建网格，选中、手动选点与最近的画面接回去；
+    // 没变什么都不做（网格重建会销毁正在画实况的视图，不白做）
+    void refreshGridTiles();
     // 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：对位面板右键 / 对位窗口位置表点了某个 Mark 节点——
     // 要「进入调机」与「改参数」两个能力（操作员会弹登录框提权，取消就什么都不做；BV 这一步不要登录，差异登记表 P2-5a 节），
     // 切到调机态、左栏与编辑区切到这个工位，编辑区选中这个节点、「BV 模板」条预选对位当前品种的模板 0
@@ -373,7 +377,7 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     AsmDashboard* asmDashboard() const { return m_pAsmDashboard; }               // 20261011 ZJH 装配看板（用例与截图核对）
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
     SideTabsPanel* sideTabsPanel() const { return m_pSideTabs; }   // 20261022 ZJH 界面 P1-b：右栏页签（用例看页、当前页）
-    QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）
+    QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）；20261026 ZJH P2-e2：交的是格子键（多相机工位的副格「工位 · 相机」也在）
     // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)；只读方案、不碰盘）。
     // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
     // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）
@@ -591,7 +595,13 @@ private:
     // bThroughFreeze=false（onFlushed 逐工位喂格那一步）：格冻结着就整条跳过，三件一起停在冻结那一帧；
     // bThroughFreeze=true（单帧放行、超时回退、切工位/退出单帧后的缓存重放）：解冻 → showRecord → 再冻回去，
     // 因为 HalconView::setFrozen 只翻标志位不重画（该函数注释原文），不先解冻这一条根本画不上去
-    void feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze);
+    void feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze);
+    // 20261026 ZJH P2-e2：按格子规划建网格并记下多相机工位的副格（rebuildForNewSolution 与 refreshGridTiles 共用）
+    void applyGridTiles(const QVector<GridTile>& vecTiles);
+    QVector<GridTile> currentGridPlan() const;   // 20261026 ZJH 评审 m8：按此刻的方案算格子规划（触发文字照格子标题的口径）
+    // 20261026 ZJH 评审 I3：多相机工位第一格那一份（主帧 + 主格的图元）——网格第一格、主弹窗、绑定的单工位画面控件共用；单相机工位原样
+    RecordView mainTileView(const QString& strStation, const RecordView& v) const;
+    void feedPopOut(StationPopOut* pPop, const RecordView& v);   // 20261026 ZJH 弹窗那一格（图 + 判定 + 件号；没帧清掉）
     // 20260907 ZJH U1-c Task 3：节点过滤器下发到某个工位那一格的 HalconView。原来图像区只有一个 m_pView，
     // 直接 m_pView->setNodeFilter() 即可；现在每格各有一个视图，"只显示选中节点的图元"这条过滤只对**当前
     // 选中工位**那一格有意义（其余格显示各自工位的全部图元）。工位不在网格里（超过 9 个被截掉的那些）时静默跳过
@@ -845,6 +855,10 @@ private:
     QString                        m_strDowngradeReason;
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
+    // 20261026 ZJH P2-e2：此刻网格的格子规划，与多相机检测工位的副格（工位 → 第二台起那几格；feedTile 把一条记录拆给它们）
+    QVector<GridTile>                  m_vecGridTiles;
+    QHash<QString, QVector<GridTile>>  m_mapExtraTiles;
+    bool                               m_bRecipeSwitching = false;   // 20261026 ZJH 评审 I1：换型进行中（重装出口不刷网格：换完 rebuildForNewSolution 整个重铺）
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
     // 的局部变量 nBefore 一并删除——五区布局定稿后没有任何控件展示这个总数，是从旧版状态栏基串搬过来时的
     // 遗留死状态，见 onFlushed 里的详细注释

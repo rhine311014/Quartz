@@ -65,6 +65,12 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
     // 20260907 ZJH 两表理论上应一一对应（简报硬约定）；防御性地取较短者为界，不越界访问，也不因为调用方
     // 传错就整个拒绝服务——宁可少画几格触发模式文本，也不要整个界面崩掉
     const int nCount = static_cast<int>(std::min(lstStations.size(), lstTriggerText.size()));
+    QVector<GridTile> vecTiles;   // 20261026 ZJH P2-e2：一个工位一格（键 = 工位名）
+    for (int i = 0; i < nCount; ++i) vecTiles.push_back(GridTile{lstStations.at(i), lstStations.at(i), QString(), lstTriggerText.at(i)});   // 20261026 ZJH 键 = 工位、画主帧
+    setTiles(vecTiles);   // 20261026 ZJH 同一条建格子的路
+}
+
+void StationGrid::setTiles(const QVector<GridTile>& vecTiles) {
     // 20260907 ZJH qDeleteAll 旧格：QLayout 在其管理的 widget 析构时会自动把对应 item 从布局里摘掉，不需要 takeAt 循环。
     // 这是唯一销毁格子的地方，调用方（换方案）在此之前已把工位停掉——没有实况在画的视图，销毁是安全的
     qDeleteAll(m_mapTiles);
@@ -74,16 +80,18 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
     m_strSelected.clear();
     m_lstStations.clear();
     m_lstTrigger.clear();
+    m_mapTileStation.clear();   // 20261026 ZJH P2-e2 格子归属也重来
     // 20260915 ZJH M8-T3 第二刀：每个工位各建一格常驻（跨页），翻页只重排显隐。重名工位先到先得，后面重名的跳过并记警告
     // （评审修复轮 1 M1：QMap::insert 对已存在的 key 会静默覆盖，覆盖前那格再也没有指针能找到它）
-    for (int i = 0; i < nCount; ++i) {
-        const QString& strName = lstStations.at(i);
+    for (qsizetype i = 0; i < vecTiles.size(); ++i) {
+        const GridTile& tile = vecTiles.at(i);   // 20261026 ZJH P2-e2 这一格
+        const QString& strName = tile.strKey;    // 20261026 ZJH 格子键
         if (m_mapTiles.contains(strName)) {
             QZ_LOGW("StationGrid", QStringLiteral("重复工位名「%1」（第 %2 个），跳过，仅保留先出现的那一格").arg(strName).arg(i));
             continue;
         }
         auto* pTile = new StationTile(strName, this);
-        pTile->setHeader(lstTriggerText.at(i));
+        pTile->setHeader(tile.strHeader);
         pTile->hide();   // 摆进网格时再显示
         connect(pTile, &StationTile::clicked, this, &StationGrid::tileClicked);
         connect(pTile, &StationTile::doubleClicked, this, &StationGrid::tileDoubleClicked);
@@ -92,7 +100,8 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
         pTile->setTemplateButtonVisible(m_setTplStations.contains(strName));   // 20261011 ZJH Q3-T6 格子重建时照集合摆「改模板」
         m_mapTiles.insert(strName, pTile);
         m_lstStations << strName;
-        m_lstTrigger << lstTriggerText.at(i);
+        m_lstTrigger << tile.strHeader;
+        if (!tile.strStation.isEmpty() && tile.strStation != strName) m_mapTileStation.insert(strName, tile.strStation);   // 20261026 ZJH P2-e2 副格记归属
     }
     m_nPage = 0;
     layoutPage();
@@ -130,9 +139,21 @@ QStringList StationGrid::visibleStations() const {
     if (m_lstFilter.isEmpty()) return m_lstStations;   // 20261007 ZJH 没过滤：全部
     QStringList lst;                                   // 20261007 ZJH 按原顺序留下过滤里的
     for (const QString& s : m_lstStations) {
-        if (m_lstFilter.contains(s)) lst << s;
+        if (m_lstFilter.contains(stationOfTile(s))) lst << s;   // 20261026 ZJH P2-e2 按格子归属的工位滤（一个工位的几格一起留）
     }
     return lst;                                        // 20261007 ZJH 交回
+}
+
+QString StationGrid::stationOfTile(const QString& strKey) const {
+    return m_mapTileStation.value(strKey, strKey);   // 20261026 ZJH 副格交它的工位；其余键就是工位名
+}
+
+QStringList StationGrid::tilesOfStation(const QString& strStation) const {
+    QStringList lst;   // 20261026 ZJH 这个工位的几格
+    for (const QString& strKey : m_lstStations) {
+        if (stationOfTile(strKey) == strStation) lst << strKey;   // 20261026 ZJH 归它的
+    }
+    return lst;   // 20261026 ZJH 交回（网格顺序）
 }
 
 void StationGrid::setTopStrip(QWidget* pStrip) {

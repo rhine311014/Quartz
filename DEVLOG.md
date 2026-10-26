@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 12:22 - P2-e2a 多相机工位每台一格
+- **修改文件**: `src/09界面/运行画面/GridTiles.h/.cpp`（新增）, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/07适配层/RecordView.h`, `src/07适配层/DisplayWorker.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestGridTiles.cpp`（新增）, `src/tests/TestDisplayWorker.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`
+- **修改类型**: 新增
+- **修改内容**: 生产网格按格子规划建：多相机检测工位每台相机一格（第一格键 = 工位名画主帧，第二台起「工位 · 相机」画同组那一帧），图元按节点读的相机分到各格；显示出口逐台缩同组帧、源帧照放；点副格选它的工位、外框落在副格；PLC 切显示按工位滤；重装后规划变了才重建网格。评审（Sonnet）重要 4 全改；变异 29 处 28 红（1 处照出多余的重画、已删）；全量 4537 条两遍全绿
+- **关联功能**: P2 里程碑 1 · P2-e 生产画面（e2a）
+
 ### 10:46 - P2-e1 单机整线判定
 - **修改文件**: `src/01视觉内核/运行时/LineVerdict.h/.cpp`（新增）, `src/01视觉内核/运行时/CMakeLists.txt`, `src/09界面/运行画面/LineVerdictText.h/.cpp`（新增）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/LineSteps.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestLineVerdict.cpp`（新增）, `src/tests/TestLineSteps.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`（新增）
 - **修改类型**: 新增

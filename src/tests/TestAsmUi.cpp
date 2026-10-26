@@ -83,6 +83,9 @@
 #include "RunWindow.h"           // 被测：运行画面
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3：调机态左栏工位列表（布局用例核它的格子）
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
+#include "ImageViewPort.h"       // 20261026 ZJH P2-e2：格子此刻画的帧（场景 gridcams）
+#include "StationPopOut.h"       // 20261026 ZJH P2-e2 评审 I3：副格弹窗（场景 gridcams）
+#include "StationTile.h"         // 20261026 ZJH 同上：弹窗里那一格的视图
 #include "ManualPickBar.h"       // 20261011 ZJH Q3 评审修正 B-1：手动选点提示条露没露
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
@@ -3508,6 +3511,172 @@ int scenarioLineVerdict() {
     pWin->setLineVerdictStations({QStringLiteral("A"), QStringLiteral("B")}, 6);
     pump(50);
     expect(!pWin->lineVerdictBarShown(), "the master's link strip on screen: the single-machine bar stays hidden");
+    return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）场景 gridcams：两台相机的检测工位「双」（图像源 → CamA、图像源B → CamB）
+// 与单相机工位「单」——网格三格（「双」「双 · CamB」「单」）；一条带同组帧的记录两格各画各的帧；点副格选中它的工位、外框落在副格；
+// PLC 切显示按工位滤（一个工位的两格一起留）；工位加一台相机后重装 → 格子跟上、最近一条重新画上；规划没变不重建
+int scenarioGridCams() {
+    auto* pReg = new qv::ToolRegistry();   // 20261026 ZJH 故意不释放（_Exit 退出）
+    auto* pHost = new qv::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("grid-cams")));
+    qv::StationDef stTwo;   // 20261026 ZJH 两台相机
+    stTwo.strName = QStringLiteral("双");
+    stTwo.trigger = qv::TriggerMode::Software;
+    stTwo.lstCameras = {QStringLiteral("CamA"), QStringLiteral("CamB")};
+    qv::FlowNode nSrc;
+    nSrc.strName = QStringLiteral("图像源");
+    nSrc.strType = QStringLiteral("ImageSource");
+    qv::FlowNode nSrcB;
+    nSrcB.strName = QStringLiteral("图像源B");
+    nSrcB.strType = QStringLiteral("ImageSource");
+    nSrcB.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+    stTwo.flow.nodes << nSrc << nSrcB;
+    pSol->stations.push_back(stTwo);
+    qv::StationDef stOne;   // 20261026 ZJH 一台相机
+    stOne.strName = QStringLiteral("单");
+    stOne.trigger = qv::TriggerMode::Software;
+    stOne.lstCameras = {QStringLiteral("CamC")};
+    stOne.flow.nodes << nSrc;
+    pSol->stations.push_back(stOne);
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return 1;
+    // 20261026 ZJH ① 三格：多相机工位每台一格、挨着
+    const QString kSub = QStringLiteral("双 · CamB");
+    expect(pGrid->stations() == (QStringList{QStringLiteral("双"), kSub, QStringLiteral("单")}), "one tile per camera of the two-camera station", pGrid->stations().join(QLatin1Char('|')));
+    expect(pGrid->stationOfTile(kSub) == QStringLiteral("双") && pGrid->stationOfTile(QStringLiteral("单")) == QStringLiteral("单"), "the camera tile belongs to its station");
+    expect(pGrid->tilesOfStation(QStringLiteral("双")) == (QStringList{QStringLiteral("双"), kSub}) && pGrid->tilesOfStation(QStringLiteral("单")) == QStringList{QStringLiteral("单")},
+           "a station's tiles in grid order (node filter and clearing go to all of them)", pGrid->tilesOfStation(QStringLiteral("双")).join(QLatin1Char('|')));
+    // 20261026 ZJH ② 一条带同组帧的记录：两格各画各的
+    auto pMain = std::make_shared<quartz::abi::Frame>();   // 20261026 ZJH CamA 的主帧挂 CamB 的
+    pMain->strCamera = QStringLiteral("CamA");
+    pMain->hoImage = tplGrayImage(60);
+    pMain->nPartNo = 7;
+    auto pPeer = std::make_shared<quartz::abi::Frame>();
+    pPeer->strCamera = QStringLiteral("CamB");
+    pPeer->hoImage = tplGrayImage(160);
+    pMain->vecPeers.push_back(pPeer);
+    RecordView rv;
+    rv.strStation = QStringLiteral("双");
+    rv.bOk = true;
+    rv.bHasFrame = true;
+    rv.pFrame = pMain;
+    rv.nPartNo = 7;
+    rv.pDisplay = std::make_shared<qv::DisplayPack>();
+    pWin->onFlushed(rv.strStation, rv, StationCounters());
+    pump(300);
+    const auto fnCam = [pGrid](const QString& strKey) {   // 20261026 ZJH 某格此刻画的是哪台的帧
+        ImageViewPort* pView = pGrid->view(strKey);
+        const quartz::abi::FramePtr pF = pView ? pView->currentFrame() : nullptr;
+        return pF ? pF->strCamera : QStringLiteral("<none>");
+    };
+    expect(fnCam(QStringLiteral("双")) == QStringLiteral("CamA"), "the first tile draws the main frame", fnCam(QStringLiteral("双")));
+    expect(fnCam(kSub) == QStringLiteral("CamB"), "the camera tile draws its camera's frame", fnCam(kSub));
+    // 20261026 ZJH 评审 I3：副格右键弹出——弹窗是那台相机的（标题、画面）；第一格弹出的是主相机
+    emit pGrid->tilePopOutRequested(kSub);
+    pump(200);
+    StationPopOut* pPopSub = nullptr;    // 20261026 ZJH 副格的弹窗
+    StationPopOut* pPopMain = nullptr;   // 20261026 ZJH 第一格的弹窗
+    emit pGrid->tilePopOutRequested(QStringLiteral("双"));
+    pump(200);
+    for (StationPopOut* p : pWin->findChildren<StationPopOut*>()) {
+        if (p->windowTitle().contains(QStringLiteral("CamB"))) pPopSub = p;
+        else if (p->windowTitle().contains(QStringLiteral("双"))) pPopMain = p;
+    }
+    const auto fnPopCam = [](StationPopOut* p) {   // 20261026 ZJH 弹窗此刻画的是哪台的帧
+        const quartz::abi::FramePtr pF = p ? p->tile()->view()->currentFrame() : nullptr;
+        return pF ? pF->strCamera : QStringLiteral("<none>");
+    };
+    expect(pPopSub != nullptr && fnPopCam(pPopSub) == QStringLiteral("CamB"), "the camera tile pops out its own camera", fnPopCam(pPopSub));
+    expect(pPopMain != nullptr && fnPopCam(pPopMain) == QStringLiteral("CamA"), "the first tile pops out the main camera", fnPopCam(pPopMain));
+    // 20261026 ZJH 评审 m1：下一轮没有 CamB 的帧（缺帧判 NG 那条）：副格清掉（不留上一轮的图）、弹窗也清；第一格照画
+    auto pMain2 = std::make_shared<quartz::abi::Frame>();   // 20261026 ZJH 只有主帧
+    pMain2->strCamera = QStringLiteral("CamA");
+    pMain2->hoImage = tplGrayImage(90);
+    RecordView rv2 = rv;
+    rv2.pFrame = pMain2;
+    rv2.bOk = false;
+    pWin->onFlushed(rv2.strStation, rv2, StationCounters());
+    pump(300);
+    expect(fnCam(kSub) == QStringLiteral("<none>"), "a round without that camera's frame clears the camera tile", fnCam(kSub));
+    expect(fnPopCam(pPopSub) == QStringLiteral("<none>"), "and its pop-out", fnPopCam(pPopSub));
+    expect(fnCam(QStringLiteral("双")) == QStringLiteral("CamA"), "the first tile still draws its frame", fnCam(QStringLiteral("双")));
+    if (pPopSub) pPopSub->close();
+    if (pPopMain) pPopMain->close();
+    pump(100);
+    pWin->onFlushed(rv.strStation, rv, StationCounters());   // 20261026 ZJH 回到带同组帧的那一轮（后面的步骤照它核）
+    pump(300);
+    // 20261026 ZJH ③ 点副格：选中它的工位（左栏跟上），外框落在副格；再点「单」选「单」
+    emit pGrid->tileClicked(QStringLiteral("单"));
+    pump(100);
+    expect(pWin->currentStation() == QStringLiteral("单"), "click a plain tile selects it", pWin->currentStation());
+    emit pGrid->tileClicked(kSub);
+    pump(100);
+    expect(pWin->currentStation() == QStringLiteral("双"), "click the camera tile selects its station", pWin->currentStation());
+    expect(pGrid->selected() == kSub, "the frame sits on the clicked camera tile", pGrid->selected());
+    emit pGrid->tileClicked(QStringLiteral("双"));   // 20261026 ZJH 同一工位的第一格：外框挪回（不重跑切工位）
+    pump(100);
+    expect(pGrid->selected() == QStringLiteral("双") && pWin->currentStation() == QStringLiteral("双"), "click the first tile of the same station moves the frame back", pGrid->selected());
+    // 20261026 ZJH ④ PLC 切显示按工位滤：只显示「双」→ 两格都在
+    pGrid->setDisplayFilter({QStringLiteral("双")}, QString());
+    pump(100);
+    expect(pGrid->currentPageStations() == (QStringList{QStringLiteral("双"), kSub}), "a display filter keeps every tile of the station", pGrid->currentPageStations().join(QLatin1Char('|')));
+    pGrid->setDisplayFilter({}, QString());
+    pump(100);
+    // 20261026 ZJH ⑤ 规划没变：重装后不重建（格子还是原来那个对象）
+    ImageViewPort* pViewOne = pGrid->view(QStringLiteral("单"));
+    pWin->refreshGridTiles();
+    pump(100);
+    expect(pGrid->view(QStringLiteral("单")) == pViewOne, "an unchanged plan keeps the tiles");
+    // 20261026 ZJH ⑥ 单帧态下工位加一台相机后重装：格子跟上、最近一条重新画上（CamD 这一轮没有帧）；退回实时（新格子没冻着，不退的话格子活着、右栏停在冻住那件）
+    TopBar* pTop = pWin->findChild<TopBar*>();   // 20261026 ZJH 顶栏（单帧态的开关）
+    expect(pTop != nullptr, "top bar found");
+    if (!pTop) return 1;
+    emit pTop->viewModeCycleClicked();   // 20261026 ZJH 实时 → 单帧
+    pump(100);
+    expect(pGrid->frozen(QStringLiteral("双")), "single-frame mode freezes the selected station's tile");
+    pSol->stations[0].lstCameras << QStringLiteral("CamD");
+    pWin->refreshGridTiles();
+    pump(300);
+    auto pMain3 = std::make_shared<quartz::abi::Frame>();   // 20261026 ZJH 重建之后来的下一件：实时态照常上格
+    pMain3->strCamera = QStringLiteral("CamA");
+    pMain3->hoImage = tplGrayImage(120);
+    RecordView rv3 = rv;
+    rv3.pFrame = pMain3;
+    pWin->onFlushed(rv3.strStation, rv3, StationCounters());
+    pump(300);
+    expect(!pGrid->frozen(QStringLiteral("双")) && pGrid->view(QStringLiteral("双")) && pGrid->view(QStringLiteral("双"))->currentFrame() == quartz::abi::FramePtr(pMain3),
+           "rebuilding the grid in single-frame mode returns to live and the next part reaches the tile");
+    bool bLiveLabel = false;   // 20261026 ZJH 顶栏的模式按钮写回「实时」（不是格子活着、顶栏还写单帧）
+    for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) bLiveLabel = bLiveLabel || pBtn->text() == TopBar::viewModeLabel(StepGate::Mode::Live);
+    expect(bLiveLabel, "the top bar says live again after the rebuild");
+    pWin->onFlushed(rv.strStation, rv, StationCounters());   // 20261026 ZJH 回到带同组帧的那一轮（下面照它核）
+    pump(300);
+    expect(pGrid->stations() == (QStringList{QStringLiteral("双"), kSub, QStringLiteral("双 · CamD"), QStringLiteral("单")}), "a camera added on reassembly gets its tile", pGrid->stations().join(QLatin1Char('|')));
+    expect(fnCam(kSub) == QStringLiteral("CamB") && fnCam(QStringLiteral("双")) == QStringLiteral("CamA"), "the latest record is drawn again on the rebuilt tiles", fnCam(kSub));
+    expect(fnCam(QStringLiteral("双 · CamD")) == QStringLiteral("<none>"), "a camera without a frame this round draws nothing", fnCam(QStringLiteral("双 · CamD")));
+    expect(pGrid->selected() == QStringLiteral("双"), "the selection comes back after the rebuild", pGrid->selected());
+    // 20261026 ZJH ⑦ 评审 I1：换型进行中重装出口不刷网格（缓存还是旧配方的；换完 recipeChanged → rebuildForNewSolution 整个重铺）
+    auto* pTmpRec = new QTemporaryDir();                                     // 20261026 ZJH 空的方案库目录（故意不释放）
+    auto* pRec = new qv::RecipeManager(*pSol, QString());                    // 20261026 ZJH 换型管理（只为发 switching）
+    pWin->setRecipeManager(pRec, pTmpRec->path());
+    pump(100);
+    emit pRec->switching(true, QStringLiteral("测试换型"));
+    pSol->stations[0].lstCameras.removeLast();   // 20261026 ZJH 去掉 CamD
+    pWin->refreshGridTiles();
+    pump(100);
+    expect(pGrid->stations().contains(QStringLiteral("双 · CamD")), "a reassembly in the middle of a recipe switch leaves the grid alone", pGrid->stations().join(QLatin1Char('|')));
+    emit pRec->switching(false, QString());
+    pWin->refreshGridTiles();
+    pump(200);
+    expect(!pGrid->stations().contains(QStringLiteral("双 · CamD")), "after the switch the grid follows the plan", pGrid->stations().join(QLatin1Char('|')));
     return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
 }
 
@@ -7772,6 +7941,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizard")) nRc = scenarioWizard();         // 20261011 ZJH Q2e-T6
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
+    else if (strScenario == QStringLiteral("gridcams")) nRc = scenarioGridCams();     // 20261026 ZJH P2-e2 多相机工位每台一格
     else if (strScenario == QStringLiteral("lineverdict")) nRc = scenarioLineVerdict();   // 20261026 ZJH P2-e1 单机整线条
     else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
@@ -8253,6 +8423,13 @@ TEST_CASE("Q15b-P3 device window comm page: built-ins, adding an instance with g
 TEST_CASE("P2-e1 line verdict bar: hidden with fewer than two participants (a verdict does not show it), waits for the first part with two, writes the verdict sentence in NG / OK colours, an older verdict arriving late does not move the totals back, a long sentence does not widen the window, a new segment clears it and drops the previous segment's verdicts, hidden when the master's link strip shows (also after the bar)") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("lineverdict"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-e2 production grid cameras: a two-camera station gets a tile per camera drawing its own frame; clicking a camera tile selects its station with the frame on that tile; a display filter keeps both tiles; an unchanged plan keeps the tiles; a camera added on reassembly gets a tile and the latest record is redrawn") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("gridcams"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -68,6 +68,7 @@
 #include "Theme.h"
 #include "LineVerdictText.h"   // 20261026 ZJH P2-e1：整线条那一句
 #include "ElidedChip.h"        // 20261026 ZJH P2-e1：整线条用会让路的标签
+#include "StationFrameSource.h"   // 20261026 ZJH P2-e2：stationTriggerCameras（多相机工位拆记录用的相机表，与运行时凑组同一个口径）
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
@@ -458,10 +459,14 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // （StationGrid.h 类头注释："窗口驱动格子、格子驱动视图"），必须由本类先把左栏程序化同步过去
     // （RailBar::selectStation 不回发 stationSelected，否则 onStationSelected 会被同一次点击跑两遍），
     // 再走与左栏点行完全同一个 onStationSelected，两条入口共用一份切工位逻辑
-    connect(m_pGrid, &StationGrid::tileClicked, this, [this](const QString& strStation) {
-        if (strStation == m_pRail->currentStation()) return;   // 点的就是当前工位：不做任何事，避免白跑一遍切工位（会清掉节点选中与右栏过滤）
-        m_pRail->selectStation(strStation);
-        onStationSelected(strStation);
+    // 20261026 ZJH P2-e2：格子发的是格子键——多相机工位的副格选它的工位（右栏、左栏跟工位），外框落在点的那一格（双击放大的就是它）
+    connect(m_pGrid, &StationGrid::tileClicked, this, [this](const QString& strKey) {
+        const QString strStation = m_pGrid->stationOfTile(strKey);   // 20261026 ZJH 这格归哪个工位
+        if (strStation != m_pRail->currentStation()) {   // 点的就是当前工位：不做任何事，避免白跑一遍切工位（会清掉节点选中与右栏过滤）
+            m_pRail->selectStation(strStation);
+            onStationSelected(strStation);
+        }
+        m_pGrid->setSelected(strKey);   // 20261026 ZJH 外框落在点的那一格（副格；同一工位点回第一格也挪回来；没变是空操作）
     });
     // 20260907 ZJH 双击 = 放大/还原当前选中格。不在这里 setSelected：StationTile 的 press 先于 dblclick 发生，
     // 上面 tileClicked 那条已经把选中切过去了，这里只管放大态这一个布尔
@@ -471,7 +476,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260915 ZJH M8-T3 第二刀（U-15）：超过 9 个工位改成分页（原来只铺前 9 个、底栏提示"还有 N 个没显示"）。
     // 翻页后新一页的格子是新建的空格子，把缓存里各工位最近一条回放上去；右键某格可弹成独立窗口
     connect(m_pGrid, &StationGrid::pageChanged, this, &RunWindow::onGridPageChanged);
-    connect(m_pGrid, &StationGrid::tilePopOutRequested, this, &RunWindow::popOutStation);
+    connect(m_pGrid, &StationGrid::tilePopOutRequested, this, &RunWindow::popOutStation);   // 20261026 ZJH P2-e2 评审 I3：按格子键弹（副格弹它那台相机）
     // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条挂在网格最上面（调机态网格挪位置它跟着走）；倒计时 250 ms 一刷（有请求才跑）
     m_pPickBar = new ManualPickBar(m_pGrid);
     m_pGrid->setTopStrip(m_pPickBar);
@@ -690,17 +695,11 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
     QStringList lstStations;
-    // 20260907 ZJH U1-c Task 3：与工位名一一对应的触发模式中文（StationTile 顶部条显示「工位名 · 触发模式」），
-    // 与 lstStations 在同一个循环里同步追加，天然保证两表等长、下标对齐（StationGrid::setStations 内部虽然
-    // 有"取较短者为界"的防御，但那是给调用方传错时兜底的，不是让调用方偷懒的理由）
-    QStringList lstTriggerText;
-    QStringList lstGridStations;   // 20261011 ZJH Q3-T5 生产网格摆的工位（装配工位、记录工位不摆；与 lstTriggerText 同步追加、下标对齐）
+    // 20261026 ZJH P2-e2：网格的格子另由 planGridTiles 按方案算（触发方式的文字、装配 / 记录工位不占格、多相机工位每台一格都在那里；
+    // 原来这里与左栏同一个循环收「有图的工位 + 触发文字」两张表），这里只收左栏的工位
     for (const vision::StationDef& station : m_solution.stations) {
         if (station.strExecutor != QStringLiteral("local")) continue;
         lstStations << station.strName;
-        if (!asmGridShowsStation(station)) continue;   // 20261011 ZJH Q3-T5 装配工位（节拍帧、没有图）与记录工位（同相机的重复图）不占格子
-        lstGridStations << station.strName;
-        lstTriggerText << triggerModeText(station.trigger);
     }
     // 20260907 ZJH 顺序要紧：网格必须在左栏之前铺好。m_pRail->setStations() 对非空方案会**同步** emit
     // stationSelected(第一个工位)（RailBar::setStations 末尾的显式补发），那一条立刻走进本类的
@@ -712,7 +711,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     m_pGrid->setDisplayFilter({}, QString());
     m_displaySwitch.noteShowAll();
     m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：暂缓着的切换是旧方案的工位名，作废
-    m_pGrid->setStations(lstGridStations, lstTriggerText);   // 20261011 ZJH Q3-T5 网格只摆有图的格
+    applyGridTiles(currentGridPlan());   // 20261011 ZJH Q3-T5 网格只摆有图的格（20261026 ZJH P2-e2：多相机工位每台一格）
     m_pRail->setStations(lstStations);
     if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261007 ZJH 还有在等的：在新格子上重新摆
     // 20261007 ZJH P2-5a 评审 m2：左栏重铺之后统一兑现一次（左栏非空时 setStations 已经同步发过 stationSelected → syncFlowEditorStation，
@@ -952,6 +951,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 20260914 ZJH 换型忙态 → AppMode::busy（界面灰化的唯一出处）+ 禁掉下拉防连点。
     // 这里也是 D1a 那条裁定的兑现处：换型全程 mode() 一个字都不变，换完还在原来那个态
     connect(m_pRecipes, &vision::RecipeManager::switching, this, [this](bool bBusy, const QString& strWhat) {
+        m_bRecipeSwitching = bBusy;   // 20261026 ZJH P2-e2 评审 I1：换型中重装出口不刷网格（还是旧配方的缓存，换完整个重铺）
         AppMode::instance().setBusy(bBusy, bBusy ? tr("换型中：%1").arg(strWhat) : QString());
         m_pTopBar->setRecipeSwitchEnabled(!bBusy);
         if (bBusy) m_pFooter->showHint(tr("换型中：%1").arg(strWhat), 0);
@@ -2807,7 +2807,7 @@ void RunWindow::applyPanels() {
     m_mapExposeBinding.clear();
     registerTrends();   // 20261019 ZJH Q14e（R5）：按此刻的函数图重登趋势缓存（开放项刚重新找过）
     // 20261019 ZJH 上屏的实例补喂各工位最近一件（藏着时不喂，见 feedBound——评审 A-M12；新建的实例也靠这一下拿到最近一件）
-    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value());
+    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), mainTileView(it.key(), it.value()));   // 20261026 ZJH P2-e2 评审 I3：多相机工位同第一格那一份
     refreshLineWidgets();   // 20261019 ZJH Q14b（设计 R8）：新建 / 换上屏的系统控件与动态按钮先按此刻的产线状态配一次
     refreshTrendPlots();   // 20261019 ZJH Q14e：趋势图按缓存画一次（换上屏的不等下一件）
 }
@@ -3193,7 +3193,7 @@ void RunWindow::applyViewBackdrop(QWidget* pHost, const UiView* pView) {
 
 // 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂一个宿主里的实例（见头文件）
 void RunWindow::feedLatestUnder(const QString& strHead) {
-    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), it.value(), strHead);   // 20261019 ZJH 每个工位最近一件
+    for (auto it = m_mapLatest.constBegin(); it != m_mapLatest.constEnd(); ++it) feedBound(it.key(), mainTileView(it.key(), it.value()), strHead);   // 20261019 ZJH 每个工位最近一件（20261026 ZJH P2-e2 评审 I3：多相机工位同第一格那一份）
 }
 
 void RunWindow::dropBoundWidgets() {
@@ -4587,11 +4587,13 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 一直摆在屏幕上给人看。旧拓扑那张图与它的叠加图元此刻已经作废（上面刚 m_mapLatest.remove 掉），装配器
     // 重启完成、这个工位重新出记录之前不会有任何东西来盖掉它，留着就是让操作员对着一张按旧流程算出来的
     // 轮廓/卡尺框看半天——与 onStationSelected 缓存未命中时必须显式清空（终审 C2）是同一条理由
-    m_pGrid->clearStation(strStation);
-    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {   // 20260915 ZJH 弹窗同样清成中性态
-        pPop->tile()->view()->clear();
-        pPop->tile()->setVerdict(VerdictBlock::Verdict::None);
-        pPop->tile()->setPartNo(0);
+    for (const QString& strKey : m_pGrid->tilesOfStation(strStation)) m_pGrid->clearStation(strKey);   // 20261026 ZJH P2-e2：多相机工位的几格一起清
+    for (const QString& strPopKey : m_pGrid->tilesOfStation(strStation)) {   // 20261026 ZJH P2-e2：几格的弹窗一起清
+        if (StationPopOut* pPop = m_mapPopOuts.value(strPopKey, nullptr)) {   // 20260915 ZJH 弹窗同样清成中性态
+            pPop->tile()->view()->clear();
+            pPop->tile()->setVerdict(VerdictBlock::Verdict::None);
+            pPop->tile()->setPartNo(0);
+        }
     }
     // 20260907 ZJH 终审 I-4：流程被整段替换时，这个工位若正处在单帧态，必须一并把它拽回实时。不这么做的
     // 后果是一个死局：上面 clearStation 刚把格子清成黑屏，而 StepGate 还停在 Step 且未 armed，格子本身也还
@@ -4976,10 +4978,11 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 顶栏「下一帧」按钮留在可点状态，点下去 onNextFrame 第一句判模式直接 return，按钮看着能用其实是死的。
     // 解冻目标取 m_pGrid->selected()（切换**之前**的那一格）——必须在下面 setSelected 改掉它之前取，取到空串
     // （网格刚建好还没选过任何一格）时 returnToLive 内部跳过解冻
-    returnToLive(m_pGrid->selected());
+    returnToLive(m_pGrid->stationOfTile(m_pGrid->selected()));   // 20261026 ZJH P2-e2：选中的可能是副格——解冻它的工位
     // 20260907 ZJH U1-c Task 3：网格的选中外框跟着切。放大态下 StationGrid::setSelected 内部还会顺带换掉
     // 当前可见的那一格（applyZoomVisibility），所以"放大着切工位"看到的是新工位被放大，不是一片空白
-    m_pGrid->setSelected(strStation);
+    // 20261026 ZJH P2-e2 评审 m3：外框已经在这个工位的副格上就不挪（点副格时这里先挪到第一格、再挪回副格，翻页 / 重摆两遍）
+    if (m_pGrid->selected() == strStation || m_pGrid->stationOfTile(m_pGrid->selected()) != strStation) m_pGrid->setSelected(strStation);
     // 20260904 ZJH RailBar::stationSelected：用户点了别的工位行，或 setStations() 选中第一项时触发（主线程直连）。
     // 切工位先回到"看这个工位全貌"的初始态：叠加、检查项表、参数页签都清掉节点级过滤
     // 20260907 ZJH U1-c Task 3：叠加过滤器改下发到**新工位那一格**的视图。旧工位那一格的过滤器不用管——
@@ -5369,13 +5372,76 @@ void RunWindow::onStepTimeout() {
     }
 }
 
-void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze) {
+void RunWindow::applyGridTiles(const QVector<GridTile>& vecTiles) {
+    m_vecGridTiles = vecTiles;   // 20261026 ZJH 记下（refreshGridTiles 比对）
+    m_mapExtraTiles.clear();     // 20261026 ZJH 副格重算
+    for (const GridTile& tile : vecTiles) {
+        if (!tile.strCamera.isEmpty()) m_mapExtraTiles[tile.strStation].push_back(tile);   // 20261026 ZJH 第二台起那几格
+    }
+    m_pGrid->setTiles(vecTiles);   // 20261026 ZJH 建格子
+}
+
+QVector<GridTile> RunWindow::currentGridPlan() const {
+    return planGridTiles(m_solution, [](const vision::StationDef& st) { return triggerModeText(st.trigger); });   // 20261026 ZJH 触发文字同格子标题
+}
+
+void RunWindow::refreshGridTiles() {
+    // 20261026 ZJH 评审 I1：换型进行中——此刻的缓存还是旧配方的（同名不同义的工位会拿旧记录去画），换完 recipeChanged → rebuildForNewSolution 整个重铺
+    if (m_bRecipeSwitching) return;
+    const QVector<GridTile> vecPlan = currentGridPlan();   // 20261026 ZJH 按此刻的方案
+    if (vecPlan == m_vecGridTiles) return;   // 20261026 ZJH 没变：网格不动
+    closeInPlaceTemplate();   // 20261026 ZJH 现场改模板盖在网格上：收起（同 rebuildForNewSolution）
+    const QString strCur = m_pRail->currentStation();   // 20261026 ZJH 选中的工位
+    // 20261026 ZJH 评审 I2：新格子没冻着——单帧态在这里退回实时（同切工位），不然格子活着、右栏还停在冻住那一件
+    if (!strCur.isEmpty()) returnToLive(strCur);
+    // 20261026 ZJH 格子要整批重建：先摘掉点选（旧视图还在）——同 rebuildForNewSolution 的次序
+    disarmManualPick();     // 20261026 ZJH 点选挂在旧视图上
+    m_nPickShownId = 0;     // 20261026 ZJH 在新格子上重摆
+    applyGridTiles(vecPlan);   // 20261026 ZJH 重建
+    if (!strCur.isEmpty()) m_pGrid->setSelected(strCur);   // 20261026 ZJH 外框接回去（重建清了选中）
+    // 20261026 ZJH 最近一条不用在这里重画：setTiles 摆完这一页发 pageChanged，onGridPageChanged 照缓存把这一页的格子画上（上面已退回实时、没有冻着的格）
+    if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261026 ZJH 还有在等的：在新格子上重新摆
+}
+
+RecordView RunWindow::mainTileView(const QString& strStation, const RecordView& v) const {
+    if (!m_mapExtraTiles.contains(strStation)) return v;   // 20261026 ZJH 单相机工位：原样
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261026 ZJH 工位
+    if (!pDef) return v;   // 20261026 ZJH 方案里没了（防御）
+    return recordViewForTile(v, GridTile{strStation, strStation, QString(), QString()}, vision::stationTriggerCameras(*pDef), overlayCameraOf(*pDef, m_registry));   // 20261026 ZJH 主格那一份
+}
+
+void RunWindow::feedPopOut(StationPopOut* pPop, const RecordView& v) {
+    if (!v.pFrame && !v.pReduced) pPop->tile()->view()->clear();   // 20261026 ZJH 评审 m1：这一轮没有这台的图——清掉（不留上一轮的图配这一轮的图元）
+    else pPop->tile()->view()->showRecord(v);                     // 20261026 ZJH 画
+    pPop->tile()->setVerdict(tileVerdict(v));                      // 20261026 ZJH 判定
+    pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：件号（无帧记录用记录上的）
+}
+
+void RunWindow::feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze) {
+    // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：多相机检测工位一条记录拆给几格——
+    // 第一格（键 = 工位名）画主帧 + 主格的图元，副格各画同组那台的帧 + 读那台的节点的图元（原来全叠在主帧上，第二台的图元错位）。
+    // 节点 → 相机按此刻的方案算（与工具副标题同一个判法）。单相机工位原样
+    const auto itExtra = m_mapExtraTiles.constFind(strStation);   // 20261026 ZJH 这个工位的副格
+    const bool bMulti = itExtra != m_mapExtraTiles.constEnd() && !itExtra.value().isEmpty();   // 20261026 ZJH 多相机工位
+    QStringList lstCams;                 // 20261026 ZJH 一次触发的相机表（第一台 = 主帧那台）
+    QHash<QString, QString> mapNodeCam;  // 20261026 ZJH 节点 → 图元画在哪台
+    RecordView vSplit;                   // 20261026 ZJH 多相机工位主格那一份（评审 m4：单相机工位不拷）
+    QVector<RecordView> vecExtra;        // 20261026 ZJH 副格那几份（格子与弹窗共用，与 itExtra 同序）
+    if (bMulti) {
+        if (const vision::StationDef* pDef = m_solution.station(strStation)) {   // 20261026 ZJH 按此刻的方案拆
+            lstCams = vision::stationTriggerCameras(*pDef);       // 20261026 ZJH 相机表
+            mapNodeCam = overlayCameraOf(*pDef, m_registry);     // 20261026 ZJH 节点 → 相机
+        }
+        vSplit = recordViewForTile(vIn, GridTile{strStation, strStation, QString(), QString()}, lstCams, mapNodeCam);   // 20261026 ZJH 主格
+        for (const GridTile& tile : itExtra.value()) vecExtra << recordViewForTile(vIn, tile, lstCams, mapNodeCam);   // 20261026 ZJH 各副格
+    }
+    const RecordView& v = bMulti ? vSplit : vIn;   // 20261026 ZJH 第一格、主弹窗、绑定控件画的那一份
     feedBound(strStation, v);   // 20260915 ZJH M8-T3 第三刀：数值 / 指示灯 / 单工位画面控件（不看冻结，同弹窗）
     // 20260915 ZJH M8-T3 第二刀：独立弹窗先喂一份，且不看冻结——弹窗是给另一块屏盯实况用的，单帧态冻的是主画面那一格
-    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) {
-        pPop->tile()->view()->showRecord(v);
-        pPop->tile()->setVerdict(tileVerdict(v));
-        pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：同上
+    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) feedPopOut(pPop, v);
+    // 20261026 ZJH P2-e2 评审 I3：副格弹出来的弹窗（按格子键开）喂那一格的那一份，同样不看冻结
+    for (qsizetype i = 0; i < vecExtra.size(); ++i) {
+        if (StationPopOut* pPop = m_mapPopOuts.value(itExtra.value().at(i).strKey, nullptr)) feedPopOut(pPop, vecExtra.at(i));
     }
     // 20260907 ZJH U1-c Task 3：图像 + 迷你判定块 + 件号三件一起摊到这个工位那一格上。为什么绑在一起：
     // 格子顶部条的判定块与件号讲的就是"格里这张图判成什么、是第几件"，图冻住了它们还在跳，就是 HalconView
@@ -5394,13 +5460,30 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& v, bool bT
     // 20260907 ZJH 件号：pFrame 为空（桥在途上限，或 bHasFrame=false 的超时记录）时按 Frame.h 既有约定
     // "nPartNo==0 表示未知"，StationTile::setPartNo 会渲染成「—」，同右栏大判定块那处的处理
     m_pGrid->setPartNo(strStation, v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：同上
+    if (!bMulti) return;   // 20261026 ZJH 单相机工位到此为止
+    // 20261026 ZJH P2-e2：副格（冻结跟第一格走：上面冻着且不穿透时已整条返回，副格也停在那一帧）
+    const quint64 nPartNo = vIn.pFrame ? vIn.pFrame->nPartNo : vIn.nPartNo;   // 20261026 ZJH 件号（同一件）
+    for (qsizetype i = 0; i < vecExtra.size(); ++i) {
+        const QString& strKey = itExtra.value().at(i).strKey;   // 20261026 ZJH 这一副格
+        const RecordView& vt = vecExtra.at(i);                  // 20261026 ZJH 它那一份
+        // 20261026 ZJH 评审 m1：这一轮没有这台的图（缺帧判 NG 那条、在途超限）——清掉再写判定（视图拿到空帧会留上一轮的图配这一轮的图元）
+        if (!vt.pFrame && !vt.pReduced) m_pGrid->clearStation(strKey);
+        else m_pGrid->showRecord(strKey, vt);                     // 20261026 ZJH 那台的帧与图元
+        m_pGrid->setVerdict(strKey, tileVerdict(vIn));            // 20261026 ZJH 判定是工位的（同一轮）
+        m_pGrid->setPartNo(strKey, nPartNo);                      // 20261026 ZJH 件号（同一件）
+    }
 }
 
 void RunWindow::setTileNodeFilter(const QString& strStation, const QString& strNode) {
     // 20260907 ZJH U1-c Task 3：工位不在网格里（超过 9 个被截掉的那些）时 view() 返回 nullptr，静默跳过——
     // 这个工位仍然在左栏里、右栏照常能看它的检查项表与参数，只是没有格子可画，不该因此崩掉或报错
-    if (ImageViewPort* pView = m_pGrid->view(strStation)) pView->setNodeFilter(strNode);
-    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) pPop->tile()->view()->setNodeFilter(strNode);   // 20260915 ZJH 弹窗同步
+    // 20261026 ZJH P2-e2：多相机工位的几格一起滤（选中的节点画在哪台那格就只那格有图元）
+    for (const QString& strKey : m_pGrid->tilesOfStation(strStation)) {
+        if (ImageViewPort* pView = m_pGrid->view(strKey)) pView->setNodeFilter(strNode);
+    }
+    for (const QString& strKey : m_pGrid->tilesOfStation(strStation)) {   // 20261026 ZJH P2-e2：几格的弹窗一起
+        if (StationPopOut* pPop = m_mapPopOuts.value(strKey, nullptr)) pPop->tile()->view()->setNodeFilter(strNode);   // 20260915 ZJH 弹窗同步
+    }
 }
 
 void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
@@ -5411,7 +5494,11 @@ void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
     // 这时往里画会吊住。排到事件循环下一轮（布局与 resizeEvent 都跑完）再画，与 StationGrid::applyZoomVisibility 末尾
     // 那个 singleShot(0) 是同一条理由
     QTimer::singleShot(0, this, [this] {
-        for (const QString& strStation : m_pGrid->currentPageStations()) {
+        QSet<QString> setFed;   // 20261026 ZJH P2-e2：一个工位的几格可能都在这一页——按工位喂一次（feedTile 自己拆给几格）
+        for (const QString& strKey : m_pGrid->currentPageStations()) {
+            const QString strStation = m_pGrid->stationOfTile(strKey);   // 20261026 ZJH 这格归哪个工位
+            if (setFed.contains(strStation)) continue;   // 20261026 ZJH 这个工位喂过了
+            setFed.insert(strStation);                   // 20261026 ZJH 记下
             const auto it = m_mapLatest.constFind(strStation);
             if (it != m_mapLatest.constEnd()) feedTile(strStation, it.value(), false);
         }
@@ -5419,17 +5506,21 @@ void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
     if (nPageCount > 1) m_pFooter->showHint(tr("工位画面第 %1 / %2 页").arg(nPage + 1).arg(nPageCount), 2000);
 }
 
-void RunWindow::popOutStation(const QString& strStation) {
-    if (StationPopOut* pExisting = m_mapPopOuts.value(strStation, nullptr)) {
+void RunWindow::popOutStation(const QString& strKey) {
+    // 20261026 ZJH P2-e2 评审 I3：按格子键开（单相机工位与多相机工位第一格的键就是工位名；副格「工位 · 相机」弹它那台）
+    if (StationPopOut* pExisting = m_mapPopOuts.value(strKey, nullptr)) {
         pExisting->raise();
         pExisting->activateWindow();
         return;
     }
-    // 20260915 ZJH 顶部条文案与网格那一格一致（工位 · 触发模式）
+    const QString strStation = m_pGrid->stationOfTile(strKey);   // 20261026 ZJH 这格归哪个工位
+    // 20260915 ZJH 顶部条文案与网格那一格一致（工位 · 触发模式；20261026 ZJH 多相机工位照格子标题：相机 · 触发）
     QString strTrigger;
-    if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);
-    auto* pPop = new StationPopOut(strStation, strTrigger, this);
-    m_mapPopOuts.insert(strStation, pPop);
+    const auto itTile = std::find_if(m_vecGridTiles.cbegin(), m_vecGridTiles.cend(), [&strKey](const GridTile& t) { return t.strKey == strKey; });
+    if (itTile != m_vecGridTiles.cend()) strTrigger = itTile->strHeader;   // 20261026 ZJH 格子标题那一段
+    else if (const vision::StationDef* pDef = m_solution.station(strStation)) strTrigger = triggerModeText(pDef->trigger);   // 20261026 ZJH 不在网格里的工位
+    auto* pPop = new StationPopOut(strKey, strTrigger, this);
+    m_mapPopOuts.insert(strKey, pPop);
     // 20260915 ZJH 关了就从表里摘掉；对象随 WA_DeleteOnClose 自毁，之后不会再碰它
     connect(pPop, &StationPopOut::closed, this, [this](const QString& strName) { m_mapPopOuts.remove(strName); });
     pPop->show();
@@ -5627,7 +5718,7 @@ void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString&
     m_pGrid->setDisplayFilter(lstOnly, strTitle);   // 20261007 ZJH 网格只铺这些（格子不销毁）
     m_pFooter->showHint(nIndex == 0 ? tr("PLC 切换显示：全部工位") : tr("PLC 切换显示：%1").arg(strTitle), 3000);   // 20261007 ZJH 说一句
     // 20261007 ZJH 选中的工位被滤掉了：选中这一组的第一个（右栏跟着它走）
-    if (!lstOnly.isEmpty() && !lstOnly.contains(m_pGrid->selected()) && AppMode::instance().mode() == AppMode::Mode::Run) {
+    if (!lstOnly.isEmpty() && !lstOnly.contains(m_pGrid->stationOfTile(m_pGrid->selected())) && AppMode::instance().mode() == AppMode::Mode::Run) {   // 20261026 ZJH P2-e2：副格按它的工位
         m_pRail->selectStation(lstOnly.first());
         if (m_pRail->currentStation() == lstOnly.first()) onStationSelected(lstOnly.first());
     }

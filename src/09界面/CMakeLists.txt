@@ -260,6 +260,9 @@ add_library(quartz_ui STATIC
     运行画面/StationTile.cpp
     运行画面/StationGrid.h
     运行画面/StationGrid.cpp
+    # 20261026 ZJH P2-e2：生产网格的格子规划（多相机工位每台一格、一条记录拆给几格；纯函数，TestGridTiles.cpp）
+    运行画面/GridTiles.h
+    运行画面/GridTiles.cpp
     # 20261026 ZJH P2-e1：单机整线条的那一句（纯函数，TestLineVerdict.cpp）
     运行画面/LineVerdictText.h
     运行画面/LineVerdictText.cpp
