@@ -1,5 +1,9 @@
 #include "GridTiles.h"
 #include "AsmDashboardRows.h"     // 20261026 ZJH asmGridShowsStation（装配工位、记录工位不摆格子）
+#include "AssemblyDef.h"          // 20261026 ZJH P2-e2b：装配定义（拍照位置表：位置 → 相机、用途、点号、Mark 节点）
+#include "AsmTypes.h"             // 20261026 ZJH P2-e2b：roleText（用途文字）
+#include "Station.h"              // 20261026 ZJH P2-e2b：isAssemblyStation / kAssemblyKey
+#include <QCoreApplication>       // 20261026 ZJH P2-e2b：标题文案翻译
 #include "DisplayPack.h"          // 20261026 ZJH 拆图元要拷一份显示包
 #include "ImageBinding.h"         // 20261026 ZJH imageCamerasOf（节点 → 读的相机，与工具副标题同一个判法）
 #include "Logger.h"               // 20261026 ZJH 评审 m6：格子键撞名记一笔
@@ -13,14 +17,84 @@
 
 namespace quartz::ui {
 
+namespace {
+
+// 20261026 ZJH P2-e2b 合格格里来了这个位置工位的一帧时的标题：「装配工位 · 相机 · 位置（用途 点号 · Mark 节点）· 触发」——这一帧是哪个位置、看哪个 Mark
+QString frameTitle(const QString& strAsm, const QString& strCam, const assembly::AsmPosition& pos, const QString& strTrig) {
+    QString strWhat;   // 20261026 ZJH 括号里那一段
+    if (pos.eRole == assembly::AsmRole::Calib) {   // 20261026 ZJH 标定点不配对（没有点号）
+        strWhat = QStringLiteral("%1 · %2").arg(assembly::roleText(pos.eRole), pos.strMarkNode);   // i18n: skip（分隔符；用途文字本身已翻）
+    } else if (pos.eRole == assembly::AsmRole::Part) {   // 20261026 ZJH 评审 M9：料的点号是第几个料 Mark（同主干「Mark2」的写法）
+        strWhat = QStringLiteral("%1 Mark%2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), pos.strMarkNode);   // i18n: skip（分隔符）
+    } else {                                       // 20261026 ZJH 目标 / 对象写点号
+        strWhat = QStringLiteral("%1 %2 · %3").arg(assembly::roleText(pos.eRole), QString::number(pos.nPoint), pos.strMarkNode);   // i18n: skip（分隔符）
+    }
+    QString strTitle = QCoreApplication::translate("GridTiles", "%1 · %2 · %3（%4）").arg(strAsm, strCam, pos.strName, strWhat);   // 20261026 ZJH 一次多参
+    if (!strTrig.isEmpty()) strTitle += QStringLiteral(" · ") + strTrig;   // i18n: skip（分隔符）
+    return strTitle;   // 20261026 ZJH 交回
+}
+
+}   // namespace
+
 QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function<QString(const vision::StationDef&)>& fnTrigger) {
     QVector<GridTile> vecTiles;   // 20261026 ZJH 交出去的格子（方案顺序）
     QSet<QString> setUsed;        // 20261026 ZJH 评审 m6：用掉的格子键（先放进全部工位名：副格键「工位 · 相机」不能撞上别的工位）
     for (const vision::StationDef& st : sol.stations) setUsed.insert(st.strName);
+    // 20261026 ZJH P2-e2b 第一遍：本机装配工位的位置工位按相机合格
+    QHash<QString, QString> mapKeyOf;    // 20261026 ZJH 位置工位 → 它那一格的键
+    QHash<QString, GridTile> mapMerged;  // 20261026 ZJH 键 → 那一格
+    for (const vision::StationDef& st : sol.stations) {
+        if (st.strExecutor != QStringLiteral("local") || !vision::isAssemblyStation(st)) continue;   // 20261026 ZJH 只看本机的装配工位
+        assembly::AssemblyDef def;   // 20261026 ZJH 它的装配定义
+        if (!assembly::AssemblyDef::fromJson(st.extra.value(QLatin1String(vision::kAssemblyKey)).toObject(), &def, nullptr)) continue;   // 20261026 ZJH 读不出：位置工位照旧各占一格
+        QStringList lstCamOrder;                                    // 20261026 ZJH 相机先后（位置表顺序）
+        QHash<QString, QVector<assembly::AsmPosition>> mapByCam;    // 20261026 ZJH 相机 → 它的几个位置
+        for (const assembly::AsmPosition& pos : def.vecPositions) {
+            const vision::StationDef* pPos = sol.station(pos.strStation);   // 20261026 ZJH 位置工位
+            // 20261026 ZJH 没有 / 不在本机 / 不摆 / 已归别处的跳过
+            if (!pPos || pPos->strExecutor != QStringLiteral("local") || !asmGridShowsStation(*pPos) || mapKeyOf.contains(pos.strStation)) continue;
+            const QString strOwner = vision::assemblyOwnerOf(*pPos);   // 20261026 ZJH 评审 M7：位置工位说它归哪个装配工位
+            if (!strOwner.isEmpty() && strOwner != st.strName) continue;   // 20261026 ZJH 归别的装配工位（定义旧了 / 手改过）：不并进来
+            if (!mapByCam.contains(pos.strCamera)) lstCamOrder << pos.strCamera;   // 20261026 ZJH 头一回见这台
+            mapByCam[pos.strCamera].push_back(pos);                                // 20261026 ZJH 归它
+        }
+        // 20261026 ZJH 每台相机一格
+        for (const QString& strCam : lstCamOrder) {
+            const QVector<assembly::AsmPosition> vecPos = mapByCam.value(strCam);   // 20261026 ZJH 这台的几个位置
+            qsizetype nKey = 0;   // 20261026 ZJH 键：第一个不是标定点的位置（只有标定点 → 第一个标定点）
+            for (qsizetype i = 0; i < vecPos.size(); ++i) {
+                if (vecPos.at(i).eRole != assembly::AsmRole::Calib) {
+                    nKey = i;   // 20261026 ZJH 找到了
+                    break;      // 20261026 ZJH 第一个就够
+                }
+            }
+            const assembly::AsmPosition& posKey = vecPos.at(nKey);   // 20261026 ZJH 键那个位置
+            GridTile tile;                                        // 20261026 ZJH 这一格
+            tile.strKey = posKey.strStation;                      // 20261026 ZJH 键 = 那个位置工位
+            tile.strStation = posKey.strStation;                  // 20261026 ZJH 还没来帧时点它选它
+            if (fnTrigger) tile.strHeader = fnTrigger(*sol.station(posKey.strStation));   // 20261026 ZJH 位置工位的触发（同一台相机的跟装配同步，一样）
+            QStringList lstNames;   // 20261026 ZJH 标题里列的位置：标定点不列（只有标定点时列它）
+            for (const assembly::AsmPosition& pos : vecPos) {
+                if (pos.strStation != tile.strKey) tile.lstAlias << pos.strStation;   // 20261026 ZJH 别名
+                if (pos.eRole != assembly::AsmRole::Calib || posKey.eRole == assembly::AsmRole::Calib) lstNames << pos.strName;   // 20261026 ZJH 列进标题
+                tile.mapFrameTitle.insert(pos.strStation, frameTitle(st.strName, strCam, pos, tile.strHeader));   // 20261026 ZJH 来了它那一帧时的标题
+                mapKeyOf.insert(pos.strStation, tile.strKey);   // 20261026 ZJH 归这一格
+            }
+            tile.strTitle = QStringLiteral("%1 · %2 · %3").arg(st.strName, strCam, lstNames.join(QCoreApplication::translate("GridTiles", "、")));   // 20261026 ZJH 还没来帧时的标题   i18n: skip（分隔符）
+            if (!tile.strHeader.isEmpty()) tile.strTitle += QStringLiteral(" · ") + tile.strHeader;   // i18n: skip（分隔符）
+            mapMerged.insert(tile.strKey, tile);   // 20261026 ZJH 记下
+        }
+    }
     // 20261026 ZJH 逐个工位：本机执行、有图的才摆
     for (const vision::StationDef& st : sol.stations) {
         if (st.strExecutor != QStringLiteral("local")) continue;   // 20261026 ZJH 从机工位不在本机画
         if (!asmGridShowsStation(st)) continue;                     // 20261026 ZJH 装配工位（节拍帧）、记录工位（同相机的重复图）不占格
+        // 20261026 ZJH P2-e2b 合格了的位置工位：键那个摆合格格（在它在方案里的位置），其余不摆
+        const auto itKey = mapKeyOf.constFind(st.strName);
+        if (itKey != mapKeyOf.constEnd()) {
+            if (itKey.value() == st.strName) vecTiles.push_back(mapMerged.value(st.strName));   // 20261026 ZJH 键：合格格
+            continue;   // 20261026 ZJH 别名：不单摆
+        }
         const QString strTrig = fnTrigger ? fnTrigger(st) : QString();   // 20261026 ZJH 触发方式的文字
         const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261026 ZJH 一次触发的相机表
         // 20261026 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗 / 手动选点照旧）

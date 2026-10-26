@@ -380,7 +380,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pAsmDashboard, &AsmDashboard::goldenPatrolAbortRequested, this, &RunWindow::onGoldenPatrolAbortRequested, Qt::QueuedConnection);   // 20261012 ZJH 评审 B-I3
     connect(m_pAsmDashboard, &AsmDashboard::precisionRequested, this, &RunWindow::openPrecisionPage, Qt::QueuedConnection);
     // 20261011 ZJH Q3-T6 现场改模板的三个入口：格子「改模板」、模板状态双击一行、看板模板行双击
-    connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strStation) { openInPlaceTemplate(strStation, QString()); }, Qt::QueuedConnection);
+    // 20261026 ZJH P2-e2b 合格格改这一帧的位置工位（评审 M1：它没有模板条目就改格子里第一个有的）
+    connect(m_pGrid, &StationGrid::tileTemplateEditRequested, this, [this](const QString& strKey) { openInPlaceTemplate(m_pGrid->templateStationOf(strKey, stationShownOn(strKey)), QString()); }, Qt::QueuedConnection);
     connect(m_pTplStatus, &TemplateStatusPanel::editRequested, this, &RunWindow::openInPlaceTemplate, Qt::QueuedConnection);
     connect(m_pAsmDashboard, &AsmDashboard::templateEditRequested, this, &RunWindow::openInPlaceTemplate, Qt::QueuedConnection);
     // 20260914 ZJH 这些部件从此由 m_pPanelGrid 摆放。先统统认作它的孩子，applyPanels 只改格子位置与显隐
@@ -461,7 +462,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 再走与左栏点行完全同一个 onStationSelected，两条入口共用一份切工位逻辑
     // 20261026 ZJH P2-e2：格子发的是格子键——多相机工位的副格选它的工位（右栏、左栏跟工位），外框落在点的那一格（双击放大的就是它）
     connect(m_pGrid, &StationGrid::tileClicked, this, [this](const QString& strKey) {
-        const QString strStation = m_pGrid->stationOfTile(strKey);   // 20261026 ZJH 这格归哪个工位
+        const QString strStation = stationShownOn(strKey);   // 20261026 ZJH 这格此刻是哪个工位的画面（P2-e2b 合格格 = 这一帧的位置工位）
         if (strStation != m_pRail->currentStation()) {   // 点的就是当前工位：不做任何事，避免白跑一遍切工位（会清掉节点选中与右栏过滤）
             m_pRail->selectStation(strStation);
             onStationSelected(strStation);
@@ -685,6 +686,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 留着就是一堆点了没反应的行；更糟的是同名不同义的工位会拿旧记录去画新流程的画面
     m_mapLatest.clear();
     m_mapCounter.clear();
+    m_mapTileCurrent.clear();   // 20261026 ZJH P2-e2b 评审 I1：合格格此刻是谁也作废（缓存清了，同名位置工位还在，留着会点格子选到没帧的那个）
     m_trends.clear();   // 20261019 ZJH Q14e：趋势缓存也属于旧方案（登记留着：摆面板时按新方案重登）
     // 20260925 ZJH P3 复查 R8：图集统计、产线实测快照、总表的撤回记录都属于旧配方——同名工位同名节点照样对得上，
     // 不清的话总表拿别的产品的实测给新配方定限、「撤回本页改动」把旧配方的原值写进新配方
@@ -4587,7 +4589,10 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 一直摆在屏幕上给人看。旧拓扑那张图与它的叠加图元此刻已经作废（上面刚 m_mapLatest.remove 掉），装配器
     // 重启完成、这个工位重新出记录之前不会有任何东西来盖掉它，留着就是让操作员对着一张按旧流程算出来的
     // 轮廓/卡尺框看半天——与 onStationSelected 缓存未命中时必须显式清空（终审 C2）是同一条理由
-    for (const QString& strKey : m_pGrid->tilesOfStation(strStation)) m_pGrid->clearStation(strKey);   // 20261026 ZJH P2-e2：多相机工位的几格一起清
+    for (const QString& strKey : m_pGrid->tilesOfStation(strStation)) {   // 20261026 ZJH P2-e2：多相机工位的几格一起清
+        m_pGrid->clearStation(strKey);   // 20261026 ZJH 图、判定、件号
+        if (m_mapMergedTiles.contains(strKey)) resetMergedTile(strKey);   // 20261026 ZJH P2-e2b 评审 I1：合格格的标题与「此刻是谁」一起复位
+    }
     for (const QString& strPopKey : m_pGrid->tilesOfStation(strStation)) {   // 20261026 ZJH P2-e2：几格的弹窗一起清
         if (StationPopOut* pPop = m_mapPopOuts.value(strPopKey, nullptr)) {   // 20260915 ZJH 弹窗同样清成中性态
             pPop->tile()->view()->clear();
@@ -4798,13 +4803,23 @@ abi::FramePtr RunWindow::currentFrame(const QString& strStation) const {
     // 眼睛看到的是**格子里**那一张，设置窗口该拿的就是它（所见即所得，同 FlowEditController::previewFrame 的口径）。
     // 工位不在网格里（超过 9 个被截掉、名字对不上）时 view() 返回空指针，这里给一个空 FramePtr——设置窗口
     // 收到空帧会显示「无工作图：换图…或抓当前帧」，比崩掉或凭空造一帧诚实
+    // 20261026 ZJH P2-e2b 评审 C1：装配合格格画的可能是同一台相机另一个位置的帧——格子此刻不是这个工位的，就拿这个工位自己最近那条（模板页「当前帧」训练、
+    // 节点设置工作图、标定向导都按工位要图：拿成别的位置的会静默训错）
+    const auto fnOwn = [this](const QString& strSt, ImageViewPort* pV) -> abi::FramePtr {
+        const QString strKey = m_pGrid->tileOfStation(strSt);   // 20261026 ZJH 它落在哪一格
+        if (m_mapMergedTiles.contains(strKey) && stationShownOn(strKey) != strSt) {   // 20261026 ZJH 合格格此刻是别的位置
+            const auto it = m_mapLatest.constFind(strSt);   // 20261026 ZJH 它自己最近一条
+            return it != m_mapLatest.constEnd() ? it.value().pFrame : abi::FramePtr();
+        }
+        return pV ? pV->currentFrame() : abi::FramePtr();   // 20261026 ZJH 格子里那一张（所见即所得）
+    };
     ImageViewPort* pView = m_pGrid->view(strStation);
     if (!pView) {   // 20261011 ZJH Q3-T5：记录工位不占格子——退到它跟的位置工位那一格（同一台相机、同一张图）
         const vision::StationDef* pDef = m_solution.station(strStation);
         const QString strFor = pDef ? pDef->extra.value(QLatin1String(assembly::kRecordForKey)).toString() : QString();
-        if (!strFor.isEmpty()) pView = m_pGrid->view(strFor);
+        if (!strFor.isEmpty()) return fnOwn(strFor, m_pGrid->view(strFor));   // 20261026 ZJH 同样按它跟的那个位置工位要
     }
-    return pView ? pView->currentFrame() : abi::FramePtr();
+    return fnOwn(strStation, pView);
 }
 
 // 20260907 ZJH 复审 Minor①（F1 纵深防御第二道闸补全）：判断"这条记录里的节点名，方案当前流程还认不认"，
@@ -5375,14 +5390,38 @@ void RunWindow::onStepTimeout() {
 void RunWindow::applyGridTiles(const QVector<GridTile>& vecTiles) {
     m_vecGridTiles = vecTiles;   // 20261026 ZJH 记下（refreshGridTiles 比对）
     m_mapExtraTiles.clear();     // 20261026 ZJH 副格重算
+    m_mapMergedTiles.clear();    // 20261026 ZJH P2-e2b 合格格重算
     for (const GridTile& tile : vecTiles) {
         if (!tile.strCamera.isEmpty()) m_mapExtraTiles[tile.strStation].push_back(tile);   // 20261026 ZJH 第二台起那几格
+        if (!tile.mapFrameTitle.isEmpty()) m_mapMergedTiles.insert(tile.strKey, tile);       // 20261026 ZJH P2-e2b 合格格
+    }
+    // 20261026 ZJH P2-e2b 「此刻画的是谁」只留还对得上的（格子没了、那个位置工位不归这一格了的去掉）
+    for (auto it = m_mapTileCurrent.begin(); it != m_mapTileCurrent.end();) {
+        const auto itM = m_mapMergedTiles.constFind(it.key());
+        if (itM == m_mapMergedTiles.constEnd() || !itM.value().mapFrameTitle.contains(it.value())) it = m_mapTileCurrent.erase(it);
+        else ++it;
     }
     m_pGrid->setTiles(vecTiles);   // 20261026 ZJH 建格子
 }
 
 QVector<GridTile> RunWindow::currentGridPlan() const {
     return planGridTiles(m_solution, [](const vision::StationDef& st) { return triggerModeText(st.trigger); });   // 20261026 ZJH 触发文字同格子标题
+}
+
+void RunWindow::resetMergedTile(const QString& strKey) {
+    m_mapTileCurrent.remove(strKey);   // 20261026 ZJH 忘掉此刻是谁
+    const auto it = m_mapMergedTiles.constFind(strKey);
+    if (it != m_mapMergedTiles.constEnd()) m_pGrid->setTileTitle(strKey, it.value().strTitle);   // 20261026 ZJH 标题回到列几个位置那句
+}
+
+QString RunWindow::mergedFrameTitle(const QString& strKey, const QString& strStation) const {
+    const auto it = m_mapMergedTiles.constFind(strKey);   // 20261026 ZJH 是不是合格格
+    if (it == m_mapMergedTiles.constEnd()) return QString();   // 20261026 ZJH 不是：没有
+    return it.value().mapFrameTitle.value(strStation, it.value().strTitle);   // 20261026 ZJH 这个位置工位那一帧的标题（不认得就回到列几个位置那句）
+}
+
+QString RunWindow::stationShownOn(const QString& strKey) const {
+    return m_mapTileCurrent.value(strKey, m_pGrid->stationOfTile(strKey));   // 20261026 ZJH 合格格记过就是它；其余按格子归属
 }
 
 void RunWindow::refreshGridTiles() {
@@ -5438,7 +5477,11 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& vIn, bool 
     const RecordView& v = bMulti ? vSplit : vIn;   // 20261026 ZJH 第一格、主弹窗、绑定控件画的那一份
     feedBound(strStation, v);   // 20260915 ZJH M8-T3 第三刀：数值 / 指示灯 / 单工位画面控件（不看冻结，同弹窗）
     // 20260915 ZJH M8-T3 第二刀：独立弹窗先喂一份，且不看冻结——弹窗是给另一块屏盯实况用的，单帧态冻的是主画面那一格
-    if (StationPopOut* pPop = m_mapPopOuts.value(strStation, nullptr)) feedPopOut(pPop, v);
+    if (StationPopOut* pPop = m_mapPopOuts.value(m_pGrid->tileOfStation(strStation), nullptr)) {   // 20261026 ZJH P2-e2b：弹窗按格子键（合格格的弹窗收它几个位置工位的帧）
+        feedPopOut(pPop, v);   // 20261026 ZJH 图、判定、件号
+        const QString strPopTitle = mergedFrameTitle(m_pGrid->tileOfStation(strStation), strStation);   // 20261026 ZJH 评审 I3：合格格的弹窗标题也写这一帧是哪个位置
+        if (!strPopTitle.isEmpty() && pPop->tile()->title() != strPopTitle) pPop->tile()->setTitle(strPopTitle);
+    }
     // 20261026 ZJH P2-e2 评审 I3：副格弹出来的弹窗（按格子键开）喂那一格的那一份，同样不看冻结
     for (qsizetype i = 0; i < vecExtra.size(); ++i) {
         if (StationPopOut* pPop = m_mapPopOuts.value(itExtra.value().at(i).strKey, nullptr)) feedPopOut(pPop, vecExtra.at(i));
@@ -5450,6 +5493,15 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& vIn, bool 
     const bool bFrozen = m_pGrid->frozen(strStation);
     // 20260907 ZJH 冻结且不许穿透（onFlushed 第 ② 步逐工位喂格）：整条跳过，三件一起停在冻结那一帧
     if (bFrozen && !bThroughFreeze) return;
+    // 20261026 ZJH P2-e2b（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：装配合格格——标题换成这一帧是哪个位置、看哪个 Mark，记下此刻画的是谁
+    const QString strTileKey = m_pGrid->tileOfStation(strStation);   // 20261026 ZJH 这条记录落在哪一格
+    if (m_mapMergedTiles.contains(strTileKey)) {   // 20261026 ZJH 合格格
+        const QString strNewTitle = mergedFrameTitle(strTileKey, strStation);   // 20261026 ZJH 这一帧的标题
+        if (m_pGrid->tileTitle(strTileKey) != strNewTitle) m_pGrid->setTileTitle(strTileKey, strNewTitle);   // 20261026 ZJH 评审 M5：没变不写（每帧都来）
+        m_mapTileCurrent.insert(strTileKey, strStation);   // 20261026 ZJH 此刻画的是它
+        // 20261026 ZJH 评审 I2：这一条没帧（超时、在途超限）——格子清掉（视图拿到空帧会留上一个位置的图，配这个位置的标题就是说谎）
+        if (!v.pFrame && !v.pReduced) m_pGrid->clearStation(strTileKey);
+    }
     // 20260907 ZJH 穿透：HalconView::setFrozen 只翻标志位、不重画（该函数注释原文），所以顺序必须是
     // 解冻 → showRecord（真正画）→ 再冻回去；少了首尾两句，showRecord 会被视图内部的 `if (m_bFrozen) return`
     // 直接吞掉，画面一动不动。冻结态在本函数前后不变（进来什么样出去还什么样），调用方不需要自己配平
@@ -5496,7 +5548,7 @@ void RunWindow::onGridPageChanged(int nPage, int nPageCount) {
     QTimer::singleShot(0, this, [this] {
         QSet<QString> setFed;   // 20261026 ZJH P2-e2：一个工位的几格可能都在这一页——按工位喂一次（feedTile 自己拆给几格）
         for (const QString& strKey : m_pGrid->currentPageStations()) {
-            const QString strStation = m_pGrid->stationOfTile(strKey);   // 20261026 ZJH 这格归哪个工位
+            const QString strStation = stationShownOn(strKey);   // 20261026 ZJH 这格此刻是哪个工位的画面（P2-e2b 合格格重画这一帧的位置工位）
             if (setFed.contains(strStation)) continue;   // 20261026 ZJH 这个工位喂过了
             setFed.insert(strStation);                   // 20261026 ZJH 记下
             const auto it = m_mapLatest.constFind(strStation);
@@ -5524,8 +5576,9 @@ void RunWindow::popOutStation(const QString& strKey) {
     // 20260915 ZJH 关了就从表里摘掉；对象随 WA_DeleteOnClose 自毁，之后不会再碰它
     connect(pPop, &StationPopOut::closed, this, [this](const QString& strName) { m_mapPopOuts.remove(strName); });
     pPop->show();
-    const auto it = m_mapLatest.constFind(strStation);
-    if (it != m_mapLatest.constEnd()) feedTile(strStation, it.value(), true);   // 先把最近一条摆上去，不等下一件
+    const QString strShown = stationShownOn(strKey);   // 20261026 ZJH P2-e2b 评审 I3：合格格此刻是哪个位置工位（照它喂，不把主格重画回键那个位置）
+    const auto it = m_mapLatest.constFind(strShown);
+    if (it != m_mapLatest.constEnd()) feedTile(strShown, it.value(), true);   // 先把最近一条摆上去，不等下一件
 }
 
 // ============================================================================

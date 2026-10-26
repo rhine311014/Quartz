@@ -1,6 +1,7 @@
 // 20261026 ZJH P2-e2（设计 docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md 裁定 P2e-6）：生产网格的格子规划——
 // 多相机检测工位每台相机一格（第一格键 = 工位名、画主帧；第二台起键「工位 · 相机」），一条记录拆给几格（各画各的帧、只叠读那台的节点的图元）
 #include "GridTiles.h"
+#include "AssemblyDef.h"   // 20261026 ZJH P2-e2b：装配定义（核拍照位置表读得出）
 #include "DisplayPack.h"
 #include "PluginHost.h"
 #include "Solution.h"
@@ -8,6 +9,7 @@
 #include "ToolRegistry.h"
 #include <doctest/doctest.h>
 #include <QCoreApplication>
+#include <QJsonArray>    // 20261026 ZJH P2-e2b：拍照位置表
 #include <QJsonObject>
 #include <memory>
 
@@ -228,4 +230,118 @@ TEST_CASE("P2-e2 recordViewForTile: the first tile keeps the main frame and the 
     RecordView vNoPack = v;
     vNoPack.pDisplay.reset();
     CHECK_FALSE(recordViewForTile(vNoPack, tB, lstCams, mapNodeCam).pDisplay);
+}
+
+// 20261026 ZJH P2-e2b：装配位置工位按相机合格
+TEST_CASE("P2-e2b planGridTiles assembly: position stations merge per camera in position-table order (key = the first non-calib position, the rest aliases, calib points join their camera and only get a tile of their own when the camera has nothing else); each frame names its position and mark; an unreadable assembly definition keeps one tile per position station") {
+    vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("装配网格"));
+    const QString kAsm = QStringLiteral("装配A");
+    QJsonArray arrPos;   // 20261026 ZJH 拍照位置表：相机1 标定点 + 目标1 + 对象1，相机2 目标2 + 对象2，相机3 只有标定点
+    const auto fnPos = [&arrPos, &kAsm](const QString& strName, const QString& strCam, const QString& strRole, int nPoint) {
+        QJsonObject o;
+        o.insert(QStringLiteral("name"), strName);
+        o.insert(QStringLiteral("camera"), strCam);
+        o.insert(QStringLiteral("role"), strRole);
+        o.insert(QStringLiteral("point"), nPoint);
+        o.insert(QStringLiteral("station"), kAsm + QStringLiteral("·") + strName);
+        arrPos.append(o);
+    };
+    fnPos(QStringLiteral("标1"), QStringLiteral("相机1"), QStringLiteral("calib"), 0);
+    fnPos(QStringLiteral("目标1"), QStringLiteral("相机1"), QStringLiteral("target"), 1);
+    fnPos(QStringLiteral("对象1"), QStringLiteral("相机1"), QStringLiteral("object"), 1);
+    fnPos(QStringLiteral("目标2"), QStringLiteral("相机2"), QStringLiteral("target"), 2);
+    fnPos(QStringLiteral("对象2"), QStringLiteral("相机2"), QStringLiteral("object"), 2);
+    fnPos(QStringLiteral("标3"), QStringLiteral("相机3"), QStringLiteral("calib"), 0);
+    QJsonObject asmObj;
+    asmObj.insert(QStringLiteral("positions"), arrPos);
+    vision::StationDef stAsm = mkStation(kAsm, {});
+    stAsm.extra.insert(QLatin1String(vision::kAssemblyKey), asmObj);
+    sol.stations.push_back(mkStation(QStringLiteral("检测"), {QStringLiteral("CamX")}));
+    sol.stations.push_back(stAsm);
+    for (const QJsonValue& v : arrPos) {   // 20261026 ZJH 位置工位（方案顺序 = 表顺序）
+        vision::StationDef st = mkStation(v.toObject().value(QStringLiteral("station")).toString(), {v.toObject().value(QStringLiteral("camera")).toString()});
+        st.extra.insert(QStringLiteral("assemblyOwner"), kAsm);
+        sol.stations.push_back(st);
+    }
+    // 20261026 ZJH 先核装配定义读得出（字段名照 AssemblyDef::fromJson）
+    assembly::AssemblyDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(assembly::AssemblyDef::fromJson(asmObj, &def, &strErr), strErr.toStdString());
+    REQUIRE(def.vecPositions.size() == 6);
+
+    const QVector<GridTile> vec = planGridTiles(sol, [](const vision::StationDef&) { return QStringLiteral("软触发"); });
+    REQUIRE(vec.size() == 4);   // 20261026 ZJH 检测 + 三台相机
+    CHECK(vec.at(0).strKey == QStringLiteral("检测"));
+    const GridTile& t1 = vec.at(1);   // 20261026 ZJH 相机1：键 = 目标1（标定点不当键）
+    CHECK(t1.strKey == kAsm + QStringLiteral("·目标1"));
+    CHECK(t1.strStation == t1.strKey);
+    CHECK(t1.lstAlias == (QStringList{kAsm + QStringLiteral("·标1"), kAsm + QStringLiteral("·对象1")}));
+    CHECK(t1.strTitle == QStringLiteral("装配A · 相机1 · 目标1、对象1 · 软触发"));   // 20261026 ZJH 标定点不列
+    CHECK(t1.mapFrameTitle.value(kAsm + QStringLiteral("·对象1")) == QStringLiteral("装配A · 相机1 · 对象1（对象 1 · Mark） · 软触发"));
+    CHECK(t1.mapFrameTitle.value(kAsm + QStringLiteral("·标1")) == QStringLiteral("装配A · 相机1 · 标1（标定点 · Mark） · 软触发"));
+    CHECK(t1.mapFrameTitle.size() == 3);
+    const GridTile& t2 = vec.at(2);   // 20261026 ZJH 相机2
+    CHECK(t2.strKey == kAsm + QStringLiteral("·目标2"));
+    CHECK(t2.lstAlias == QStringList{kAsm + QStringLiteral("·对象2")});
+    const GridTile& t3 = vec.at(3);   // 20261026 ZJH 相机3 只有标定点：给它一格（标定走位时看得到图）
+    CHECK(t3.strKey == kAsm + QStringLiteral("·标3"));
+    CHECK(t3.lstAlias.isEmpty());
+    CHECK(t3.strTitle == QStringLiteral("装配A · 相机3 · 标3 · 软触发"));
+    // 20261026 ZJH 装配定义读不出（positions 不是数组）：位置工位照旧一个一格
+    vision::Solution solBad = sol;
+    QJsonObject asmBad;
+    asmBad.insert(QStringLiteral("positions"), QStringLiteral("坏的"));
+    solBad.stations[1].extra.insert(QLatin1String(vision::kAssemblyKey), asmBad);
+    const QVector<GridTile> vecBad = planGridTiles(solBad, {});
+    REQUIRE(vecBad.size() == 7);
+    CHECK(vecBad.at(1).strKey == kAsm + QStringLiteral("·标1"));
+    CHECK(vecBad.at(1).lstAlias.isEmpty());
+    CHECK(vecBad.at(1).strTitle.isEmpty());
+}
+
+// 20261026 ZJH P2-e2b 评审补：归别的装配工位的位置工位不并；料写 Mark 序号；格子摆在键那个位置工位在方案里的位置（后面的普通工位照旧在后）；从机执行的位置工位不摆
+TEST_CASE("P2-e2b planGridTiles assembly edges: a position station owned by another assembly is not merged, a part position names its mark index, the merged tile sits where its key station is in the solution, a slave-run position is not drawn") {
+    vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("装配边角"));
+    const QString kAsm = QStringLiteral("装配A");   // 20261026 ZJH 被测装配工位
+    QJsonArray arrPos;   // 20261026 ZJH 拍照位置表：相机1 目标1 + 料1；相机2 目标2（归装配B）；相机3 对象3（从机执行）
+    const auto fnPos = [&arrPos, &kAsm](const QString& strName, const QString& strCam, const QString& strRole, int nPoint) {
+        QJsonObject o;   // 20261026 ZJH 一行
+        o.insert(QStringLiteral("name"), strName);
+        o.insert(QStringLiteral("camera"), strCam);
+        o.insert(QStringLiteral("role"), strRole);
+        o.insert(QStringLiteral("point"), nPoint);
+        o.insert(QStringLiteral("station"), kAsm + QStringLiteral("·") + strName);
+        arrPos.append(o);
+    };
+    fnPos(QStringLiteral("目标1"), QStringLiteral("相机1"), QStringLiteral("target"), 1);
+    fnPos(QStringLiteral("料1"), QStringLiteral("相机1"), QStringLiteral("part"), 2);
+    fnPos(QStringLiteral("目标2"), QStringLiteral("相机2"), QStringLiteral("target"), 2);
+    fnPos(QStringLiteral("对象3"), QStringLiteral("相机3"), QStringLiteral("object"), 3);
+    QJsonObject asmObj;   // 20261026 ZJH 装配段
+    asmObj.insert(QStringLiteral("positions"), arrPos);
+    vision::StationDef stAsm = mkStation(kAsm, {});
+    stAsm.extra.insert(QLatin1String(vision::kAssemblyKey), asmObj);
+    const auto fnPosSt = [&kAsm](const QString& strName, const QString& strCam, const QString& strOwner) {   // 20261026 ZJH 一个位置工位
+        vision::StationDef st = mkStation(kAsm + QStringLiteral("·") + strName, {strCam});
+        st.extra.insert(QStringLiteral("assemblyOwner"), strOwner);
+        return st;
+    };
+    sol.stations.push_back(fnPosSt(QStringLiteral("料1"), QStringLiteral("相机1"), kAsm));   // 20261026 ZJH 料1 在方案里排在目标1 前面
+    sol.stations.push_back(stAsm);
+    sol.stations.push_back(fnPosSt(QStringLiteral("目标1"), QStringLiteral("相机1"), kAsm));
+    sol.stations.push_back(fnPosSt(QStringLiteral("目标2"), QStringLiteral("相机2"), QStringLiteral("装配B")));   // 20261026 ZJH 归装配B：不并
+    vision::StationDef stSlave = fnPosSt(QStringLiteral("对象3"), QStringLiteral("相机3"), kAsm);   // 20261026 ZJH 从机执行：不摆
+    stSlave.strExecutor = QStringLiteral("slave:B");
+    sol.stations.push_back(stSlave);
+    sol.stations.push_back(mkStation(QStringLiteral("检测"), {QStringLiteral("CamX")}));   // 20261026 ZJH 装配后面的普通工位
+    const QVector<GridTile> vec = planGridTiles(sol, [](const vision::StationDef&) { return QStringLiteral("软"); });
+    QStringList lstKeys;   // 20261026 ZJH 格子键（方案顺序）
+    for (const GridTile& t : vec) lstKeys << t.strKey;
+    // 20261026 ZJH 相机1 的格子键是目标1（不是标定点、表里第一个）、摆在目标1 在方案里的位置；料1 是别名不单摆；目标2 归别人：自己一格；对象3 从机：不摆
+    CHECK(lstKeys == (QStringList{kAsm + QStringLiteral("·目标1"), kAsm + QStringLiteral("·目标2"), QStringLiteral("检测")}));
+    REQUIRE(vec.size() == 3);
+    CHECK(vec.at(0).lstAlias == QStringList{kAsm + QStringLiteral("·料1")});
+    CHECK(vec.at(0).mapFrameTitle.value(kAsm + QStringLiteral("·料1")) == QStringLiteral("装配A · 相机1 · 料1（料 Mark2 · Mark） · 软"));   // 20261026 ZJH 料写 Mark 序号
+    CHECK(vec.at(1).lstAlias.isEmpty());
+    CHECK(vec.at(1).mapFrameTitle.isEmpty());   // 20261026 ZJH 不是合格格
 }

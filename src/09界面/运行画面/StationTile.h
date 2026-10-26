@@ -31,6 +31,9 @@ public:
     // （缺省 halcon），调用方只用得到接口上那七件事，不需要也不应该知道背后是谁
     ImageViewPort* view() { return m_pPort.get(); }
     void setHeader(const QString& strTriggerText);      // 顶部条「工位名 · 触发模式」
+    // 20261026 ZJH P2-e2b：标题条整句（装配按相机合格的格子：「装配 · 相机 · 位置（目标 1 · Mark）· 触发」随来的那一帧换）
+    void setTitle(const QString& strTitle);
+    QString title() const;                               // 20261026 ZJH 标题条此刻的全文（用例看）
     void setPartNo(quint64 nPartNo);                    // 0 显示「—」（与 VerdictBlock 件号 0 的既有约定一致）
     QString partNoText() const;                         // 20261019 ZJH 件号那一格此刻的字（用例核喂没喂到，评审 A-M12）
     void setVerdict(VerdictBlock::Verdict verdict);      // 迷你判定块：Ok 绿 / Ng 红 / None「--」灰（colorTextDim 底）
@@ -64,7 +67,7 @@ private:
     // 反复拿它设 styleSheet（见该方法实现处注释：精确 QWidget 实例会被全局 QSS 自动画不透明底，必须显式
     // 用局部 styleSheet 的 colorPanel 盖掉，不能指望它是透明的）
     QWidget*    m_pHeader     = nullptr;
-    QLabel*     m_pLblTitle   = nullptr;       // 「工位名 · 触发模式」
+    ElidedChip* m_pLblTitle   = nullptr;       // 「工位名 · 触发模式」（20261026 ZJH P2-e2b：会让路的标签——合格格的标题更长，窄格里省略、不撑宽）
     QLabel*     m_pLblPartNo  = nullptr;       // 件号，0 显示「—」
     QLabel*     m_pLblVerdict = nullptr;       // 迷你判定块 40×22，圆角 3
     // 20260929 ZJH 工位格读数：鼠标停在图上时显示「底图 W×H · x 列 y 行 · 灰度 v」，离开就收起。用 QPointer：

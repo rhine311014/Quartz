@@ -23,14 +23,22 @@ struct GridTile {
     QString strStation;   // 20261026 ZJH 这一格归哪个工位（点它选中这个工位；这个工位的记录送进来）
     QString strCamera;    // 20261026 ZJH 画哪台相机的帧：空 = 记录的主帧（单相机工位、多相机工位的第一格）
     QString strHeader;    // 20261026 ZJH 标题条格子键后面那一段（触发方式；多相机工位的第一格前面加相机名）
+    // 20261026 ZJH P2-e2b 装配按相机合格：同一台相机的几个位置工位一格（键 = 第一个不是标定点的位置工位）
+    QStringList lstAlias;                    // 20261026 ZJH 别的工位的记录也送这一格（同一台相机的其余位置工位、标定点）
+    QString strTitle;                        // 20261026 ZJH 不空 = 标题条整句（合格格还没来帧时）；空 = 「键 · strHeader」
+    QHash<QString, QString> mapFrameTitle;   // 20261026 ZJH 合格格：这一帧是哪个位置工位的 → 标题条整句（这一帧是哪个位置 · 看哪个 Mark）
 };
-// 20261026 ZJH 四项都一样才算同一格（refreshGridTiles 比对规划变没变、用例比对）
+// 20261026 ZJH 七项都一样才算同一格（refreshGridTiles 比对规划变没变、用例比对）
 inline bool operator==(const GridTile& a, const GridTile& b) {
-    return a.strKey == b.strKey && a.strStation == b.strStation && a.strCamera == b.strCamera && a.strHeader == b.strHeader;
+    return a.strKey == b.strKey && a.strStation == b.strStation && a.strCamera == b.strCamera && a.strHeader == b.strHeader
+           && a.lstAlias == b.lstAlias && a.strTitle == b.strTitle && a.mapFrameTitle == b.mapFrameTitle;   // 20261026 ZJH P2-e2b 合格格的三项也比
 }
 
 // 20261026 ZJH 方案 → 网格的格子：本机执行、有图的工位（装配工位、记录工位不摆，同 asmGridShowsStation），方案顺序；
-// 多相机检测工位（stationTriggerCameras 两台及以上）每台一格、挨着摆（副格键撞上已有工位名的不摆、记日志）。fnTrigger 给触发方式的文字（界面的口径，用例可换）
+// 多相机检测工位（stationTriggerCameras 两台及以上）每台一格、挨着摆（副格键撞上已有工位名的不摆、记日志）。fnTrigger 给触发方式的文字（界面的口径，用例可换）。
+// 20261026 ZJH P2-e2b：本机装配工位的位置工位按相机合格（相机先后与键按位置表顺序；格子摆在键那个位置工位在方案里的位置）——同一台相机的几个位置一格，
+// 键 = 第一个不是标定点的位置工位，其余的（含标定点）记成别名、记录送进这一格（归别的装配工位的位置工位不并）；标定点不单占格，那台相机只有标定点时才给它一格
+// （不然标定走位时看不到图）。装配定义读不出的照旧一个位置工位一格
 QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function<QString(const vision::StationDef&)>& fnTrigger);
 
 // 20261026 ZJH 多相机工位里每个节点的图元画在哪台相机的格上：读图的节点 = 读的第一台相机（imageCamerasOf 的头一个）；

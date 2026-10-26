@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 14:09 - P2-e2b 装配按相机合格
+- **修改文件**: `src/09界面/运行画面/GridTiles.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestGridTiles.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`
+- **修改类型**: 新增
+- **修改内容**: 生产网格里装配的位置工位按相机合格：同一台相机的几个位置一格（键 = 第一个不是标定点的位置工位，其余与标定点记别名），标题写这一帧是哪个位置 · 看哪个 Mark；点格子 / 改模板 / 弹窗按这一帧的位置工位；标定点不单占格（相机只有标定点时才给一格）。评审（Sonnet）严重 1、重要 3 全改；变异 20 处 19 红、1 处等价；全量 4540 条第一、三遍全绿（第二遍 Q17-P4 检查器场景在切品种那步偶发挂住一次，单跑 15 遍复现不出、与本段无关，已另挂待办）。P2-e 完成
+- **关联功能**: P2 里程碑 1 · P2-e 生产画面（e2b）
+
 ### 12:22 - P2-e2a 多相机工位每台一格
 - **修改文件**: `src/09界面/运行画面/GridTiles.h/.cpp`（新增）, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/07适配层/RecordView.h`, `src/07适配层/DisplayWorker.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `src/tests/TestGridTiles.cpp`（新增）, `src/tests/TestDisplayWorker.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`
 - **修改类型**: 新增

@@ -10456,6 +10456,17 @@
         </message>
     </context>
     <context>
+        <name>GridTiles</name>
+        <message>
+            <source>%1 · %2 · %3（%4）</source>
+            <translation>%1 · %2 · %3 (%4)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
         <name>HalconAcqCamera</name>
         <message>
             <source>HALCON #%1：%2</source>

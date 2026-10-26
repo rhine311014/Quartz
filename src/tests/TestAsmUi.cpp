@@ -2864,7 +2864,8 @@ int scenarioAFace() {
     const QStringList lstGrid = pRig->pWin->gridStations();
     std::printf("info grid=%s\n", qPrintable(lstGrid.join(QLatin1Char(','))));
     expect(!lstGrid.contains(kAsm), "no grid tile for the assembly station", lstGrid.join(QLatin1Char(',')));
-    expect(lstGrid.contains(kPlain) && lstGrid.size() == 5, "grid = plain station + four position stations", lstGrid.join(QLatin1Char(',')));
+    // 20261026 ZJH P2-e2b：位置工位按相机合格——四个位置两台相机 = 两格（键 = 每台相机的第一个位置工位）
+    expect(lstGrid == (QStringList{kPlain, kAsm + QStringLiteral("·目标1"), kAsm + QStringLiteral("·目标2")}), "grid = plain station + one tile per camera", lstGrid.join(QLatin1Char(',')));
     pRig->selectStation(kAsm);
     expect(pRig->pWin->currentStation() == kAsm, "rail still lists the assembly station");
     // 20261011 ZJH 看板跟随
@@ -3677,6 +3678,103 @@ int scenarioGridCams() {
     pWin->refreshGridTiles();
     pump(200);
     expect(!pGrid->stations().contains(QStringLiteral("双 · CamD")), "after the switch the grid follows the plan", pGrid->stations().join(QLatin1Char('|')));
+    return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261026 ZJH P2-e2b（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）场景 gridasm：装配工位四个位置、两台相机（相机1 目标1 + 对象1、相机2 目标2 + 对象2）——
+// 网格 = 普通工位 + 每台相机一格（键 = 那台的第一个位置工位）；还没来帧时标题列这台的几个位置；对象1 的一帧画进相机1 那格、标题换成「对象1（对象 1 · Mark）」；
+// 点这一格选的是这一帧的位置工位（对象1）、右栏跟它；左栏选目标2 外框落在相机2 那格；另一个位置工位的记录来了标题跟着换
+int scenarioGridAsm() {
+    auto* pRig = new AsmUiRig(true);   // 20261026 ZJH 带位置工位；故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pump(300);
+    StationGrid* pGrid = pRig->pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return 1;
+    const QString kT1 = kAsm + QStringLiteral("·目标1");   // 20261026 ZJH 相机1 那格的键
+    const QString kO1 = kAsm + QStringLiteral("·对象1");
+    const QString kT2 = kAsm + QStringLiteral("·目标2");   // 20261026 ZJH 相机2 那格的键
+    const QString kO2 = kAsm + QStringLiteral("·对象2");
+    // 20261026 ZJH ① 格子：普通工位 + 两台相机各一格
+    expect(pGrid->stations() == (QStringList{kPlain, kT1, kT2}), "one tile per camera of the assembly", pGrid->stations().join(QLatin1Char('|')));
+    expect(pGrid->tileOfStation(kO1) == kT1 && pGrid->tileOfStation(kO2) == kT2, "the other positions of a camera go to its tile");
+    expect(pGrid->view(kO1) != nullptr && pGrid->view(kO1) == pGrid->view(kT1), "a position station's view is its camera's tile");
+    const QString strTitle0 = pGrid->tileTitle(kT1);   // 20261026 ZJH 还没来帧时
+    expect(strTitle0.startsWith(kAsm + QStringLiteral(" · 相机1 · 目标1、对象1")), "before any frame the title lists the camera's positions", strTitle0);
+    // 20261026 ZJH ② 对象1 来一帧：画进相机1 那格、标题换成这一帧是哪个位置 · 看哪个 Mark
+    auto pF = std::make_shared<quartz::abi::Frame>();
+    pF->strCamera = QStringLiteral("相机1");
+    pF->hoImage = tplGrayImage(70);
+    RecordView rv;
+    rv.strStation = kO1;
+    rv.bOk = true;
+    rv.bHasFrame = true;
+    rv.pFrame = pF;
+    rv.pDisplay = std::make_shared<qv::DisplayPack>();
+    pRig->pWin->onFlushed(rv.strStation, rv, StationCounters());
+    pump(300);
+    ImageViewPort* pView1 = pGrid->view(kT1);
+    expect(pView1 && pView1->currentFrame() == quartz::abi::FramePtr(pF), "the object's frame is drawn on the camera's tile");
+    const QString strTitle1 = pGrid->tileTitle(kT1);
+    expect(strTitle1.contains(QStringLiteral("对象1（对象 1 · Mark）")), "the title names the position and the mark of this frame", strTitle1);
+    // 20261026 ZJH ③ 点这一格：选的是这一帧的位置工位
+    emit pGrid->tileClicked(kT1);
+    pump(150);
+    expect(pRig->pWin->currentStation() == kO1, "clicking the merged tile selects the position station of its frame", pRig->pWin->currentStation());
+    expect(pGrid->selected() == kT1, "the frame sits on the merged tile", pGrid->selected());
+    // 20261026 ZJH ④ 左栏选目标2：外框落在相机2 那格
+    pRig->selectStation(kT2);
+    pump(150);
+    expect(pGrid->selected() == kT2, "selecting a position station puts the frame on its camera's tile", pGrid->selected());
+    pRig->selectStation(kO2);
+    pump(150);
+    expect(pGrid->selected() == kT2, "the other position of that camera too", pGrid->selected());
+    // 20261026 ZJH ⑤ 目标1 来一帧：标题跟着换
+    auto pF2 = std::make_shared<quartz::abi::Frame>();
+    pF2->strCamera = QStringLiteral("相机1");
+    pF2->hoImage = tplGrayImage(110);
+    RecordView rv2 = rv;
+    rv2.strStation = kT1;
+    rv2.pFrame = pF2;
+    pRig->pWin->onFlushed(rv2.strStation, rv2, StationCounters());
+    pump(300);
+    expect(pGrid->tileTitle(kT1).contains(QStringLiteral("目标1（目标 1 · Mark）")), "a frame of the other position switches the title", pGrid->tileTitle(kT1));
+    emit pGrid->tileClicked(kT1);
+    pump(150);
+    expect(pRig->pWin->currentStation() == kT1, "and clicking selects that position now", pRig->pWin->currentStation());
+    // 20261026 ZJH ⑥ 评审 C1：格子此刻画的是目标1——对象1 的「当前帧」是它自己最近那张（模板页训练、节点设置工作图按工位要图）
+    expect(pRig->pWin->currentFrame(kO1) == quartz::abi::FramePtr(pF), "a position's current frame is its own even when the merged tile shows another", "");
+    expect(pRig->pWin->currentFrame(kT1) == quartz::abi::FramePtr(pF2), "the shown position's current frame is the tile's", "");
+    // 20261026 ZJH ⑦ 评审 I2：对象1 来一条没帧的（超时）：格子清掉、标题写对象1（不把目标1 的图配对象1 的标题）
+    RecordView rvNone = rv;
+    rvNone.pFrame.reset();
+    rvNone.bHasFrame = false;
+    rvNone.bOk = false;
+    pRig->pWin->onFlushed(rvNone.strStation, rvNone, StationCounters());
+    pump(300);
+    expect(pGrid->view(kT1) && !pGrid->view(kT1)->currentFrame(), "a frameless record clears the merged tile");
+    expect(pGrid->tileTitle(kT1).contains(QStringLiteral("对象1（")), "and the title names that position", pGrid->tileTitle(kT1));
+    // 20261026 ZJH ⑧ PLC 切显示只显示对象2：留相机2 那格（别名也认）
+    pGrid->setDisplayFilter({kO2}, QString());
+    pump(100);
+    expect(pGrid->currentPageStations() == QStringList{kT2}, "a display filter naming an alias keeps its merged tile", pGrid->currentPageStations().join(QLatin1Char('|')));
+    pGrid->setDisplayFilter({}, QString());
+    pump(100);
+    // 20261026 ZJH ⑨ 评审 I1：重铺（换型 / BV 导入同一条路）之后合格格回到「还没来帧」：点它选键那个位置工位、标题列几个位置
+    pRig->pWin->reloadStations();
+    pump(400);
+    pGrid = pRig->pWin->findChild<StationGrid*>();
+    emit pGrid->tileClicked(kT1);
+    pump(150);
+    expect(pRig->pWin->currentStation() == kT1, "after a rebuild the merged tile selects its key station", pRig->pWin->currentStation());
+    expect(pGrid->tileTitle(kT1).startsWith(kAsm + QStringLiteral(" · 相机1 · 目标1、对象1")), "and lists its positions again", pGrid->tileTitle(kT1));
+    // 20261026 ZJH ⑩ 别名的几格就是它的合格格（节点过滤、清格子按它）；只有别名有模板条目时合格格照样露「改模板」、改的是有条目的那个
+    expect(pGrid->tilesOfStation(kO1) == QStringList{kT1}, "an alias's tiles are its merged tile", pGrid->tilesOfStation(kO1).join(QLatin1Char('|')));
+    pGrid->setTemplateStations({kO1});
+    expect(pGrid->templateButtonShown(kT1), "a merged tile shows the template button when only an alias has template entries");
+    expect(pGrid->templateStationOf(kT1, kT1) == kO1, "and edits the alias that has them", pGrid->templateStationOf(kT1, kT1));
+    expect(pGrid->templateStationOf(kT1, kO1) == kO1 && !pGrid->templateButtonShown(kT2), "the shown position wins when it has entries; a tile without any shows no button");
     return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
 }
 
@@ -7942,6 +8040,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("gridcams")) nRc = scenarioGridCams();     // 20261026 ZJH P2-e2 多相机工位每台一格
+    else if (strScenario == QStringLiteral("gridasm")) nRc = scenarioGridAsm();       // 20261026 ZJH P2-e2b 装配按相机合格
     else if (strScenario == QStringLiteral("lineverdict")) nRc = scenarioLineVerdict();   // 20261026 ZJH P2-e1 单机整线条
     else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
     else if (strScenario == QStringLiteral("aface2")) nRc = scenarioAFace2();         // 20261011 ZJH Q3-T6
@@ -8430,6 +8529,13 @@ TEST_CASE("P2-e1 line verdict bar: hidden with fewer than two participants (a ve
 TEST_CASE("P2-e2 production grid cameras: a two-camera station gets a tile per camera drawing its own frame; clicking a camera tile selects its station with the frame on that tile; a display filter keeps both tiles; an unchanged plan keeps the tiles; a camera added on reassembly gets a tile and the latest record is redrawn") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("gridcams"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("P2-e2b production grid assembly: four positions on two cameras give one tile per camera keyed by its first position; the title lists the positions until a frame arrives, then names this frame's position and mark; clicking the tile selects that position station; selecting a position puts the frame on its camera's tile") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("gridasm"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

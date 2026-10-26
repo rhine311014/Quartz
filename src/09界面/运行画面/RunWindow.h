@@ -598,6 +598,11 @@ private:
     void feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze);
     // 20261026 ZJH P2-e2：按格子规划建网格并记下多相机工位的副格（rebuildForNewSolution 与 refreshGridTiles 共用）
     void applyGridTiles(const QVector<GridTile>& vecTiles);
+    // 20261026 ZJH P2-e2b 这一格此刻是哪个工位的画面：合格格 = 这一帧的位置工位（还没来帧 = 键那个）；多相机副格 = 它的工位；其余 = 键
+    QString stationShownOn(const QString& strKey) const;
+    // 20261026 ZJH P2-e2b 评审 I1：合格格回到「还没来帧」（标题复位、忘掉此刻是谁）——换型重铺、流程改了清格子时
+    void resetMergedTile(const QString& strKey);
+    QString mergedFrameTitle(const QString& strKey, const QString& strStation) const;   // 20261026 ZJH 合格格来了这个位置工位一帧时的标题（不是合格格 = 空）
     QVector<GridTile> currentGridPlan() const;   // 20261026 ZJH 评审 m8：按此刻的方案算格子规划（触发文字照格子标题的口径）
     // 20261026 ZJH 评审 I3：多相机工位第一格那一份（主帧 + 主格的图元）——网格第一格、主弹窗、绑定的单工位画面控件共用；单相机工位原样
     RecordView mainTileView(const QString& strStation, const RecordView& v) const;
@@ -858,6 +863,9 @@ private:
     // 20261026 ZJH P2-e2：此刻网格的格子规划，与多相机检测工位的副格（工位 → 第二台起那几格；feedTile 把一条记录拆给它们）
     QVector<GridTile>                  m_vecGridTiles;
     QHash<QString, QVector<GridTile>>  m_mapExtraTiles;
+    // 20261026 ZJH P2-e2b 装配按相机合格：合格格（键 → 那一格：别名、每一帧的标题）与它此刻画的是哪个位置工位的帧（点格子选它、改模板改它、翻页重画它）
+    QHash<QString, GridTile>           m_mapMergedTiles;
+    QHash<QString, QString>            m_mapTileCurrent;
     bool                               m_bRecipeSwitching = false;   // 20261026 ZJH 评审 I1：换型进行中（重装出口不刷网格：换完 rebuildForNewSolution 整个重铺）
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
     // 的局部变量 nBefore 一并删除——五区布局定稿后没有任何控件展示这个总数，是从旧版状态栏基串搬过来时的
