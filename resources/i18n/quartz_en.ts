@@ -33925,6 +33925,41 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateAuto</name>
+        <message>
+            <source>最弱 %1（%2 张实拍 + 训练图）− %3，钳 %4–%5</source>
+            <translation>weakest %1 (%2 real shots + training image) − %3, clamped to %4–%5</translation>
+        </message>
+        <message>
+            <source>只有训练图（%1）− %2，钳 %3–%4</source>
+            <translation>training image only (%1) − %2, clamped to %3–%4</translation>
+        </message>
+        <message>
+            <source>实拍最大 %1°（%2 张），留 %3°，至少 ±%4°</source>
+            <translation>largest real angle %1° (%2 shots), plus %3°, at least ±%4°</translation>
+        </message>
+        <message>
+            <source>只有训练图：±%1°</source>
+            <translation>training image only: ±%1°</translation>
+        </message>
+        <message>
+            <source>只有训练图（没有最近的生产图）：自动的最低分数与角度只按这一张定——跑几件再训一次更准</source>
+            <translation>Training image only (no recent production images): the automatic minimum score and angle come from this one image - run a few parts and train again for better values</translation>
+        </message>
+        <message>
+            <source>金字塔 %1 层比自动的 %2 层少：粗搜索会慢很多——勾回「自动」</source>
+            <translation>%1 pyramid levels is fewer than the automatic %2: the coarse search gets much slower - tick "Auto" again</translation>
+        </message>
+        <message>
+            <source>模型只有 %1 个点：对比度 %2 可能偏高——调低或勾「自动」</source>
+            <translation>The model has only %1 points: contrast %2 may be too high - lower it or tick "Auto"</translation>
+        </message>
+        <message>
+            <source>角度只查 %1°～%2°（正方向）：来料往负方向偏一点就找不到——勾「自动」按实拍对称留余量</source>
+            <translation>Angles searched only from %1° to %2° (positive side): parts turned slightly the other way are missed - tick "Auto" for a symmetric range from real shots</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateBundle</name>
         <message>
             <source>文件不在：%1</source>
@@ -34032,6 +34067,41 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>原点算不出来：模型框减掉掩模之后什么都不剩</source>
             <translation>Cannot compute the origin: nothing is left of the model box after removing the mask</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateEffect</name>
+        <message>
+            <source>未登记</source>
+            <translation>Unregistered</translation>
+        </message>
+        <message>
+            <source>%1 点 / 顶层 %2</source>
+            <translation>%1 points / top level %2</translation>
+        </message>
+        <message>
+            <source>金字塔 %1 层</source>
+            <translation>%1 pyramid levels</translation>
+        </message>
+        <message>
+            <source>评估 %1 ms</source>
+            <translation>evaluation %1 ms</translation>
+        </message>
+        <message>
+            <source>找到 · 分数 %1 ≥ 判定线 %2 · 角度 %3°</source>
+            <translation>found · score %1 ≥ threshold %2 · angle %3°</translation>
+        </message>
+        <message>
+            <source>没找到：这张图上没有像它的东西（判定线 %1）</source>
+            <translation>not found: nothing like it in this image (threshold %1)</translation>
+        </message>
+        <message>
+            <source>没找到：最高 %1 &lt; 判定线 %2</source>
+            <translation>not found: best %1 &lt; threshold %2</translation>
+        </message>
+        <message>
+            <source>没跑成：%1</source>
+            <translation>Did not run: %1</translation>
         </message>
     </context>
     <context>
@@ -34322,6 +34392,34 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(%1, %2) px (not trained)</translation>
         </message>
         <message>
+            <source>场景：%1</source>
+            <translation>Scene: %1</translation>
+        </message>
+        <message>
+            <source>高级（%1 项）▾</source>
+            <translation>Advanced (%1) ▾</translation>
+        </message>
+        <message>
+            <source>高级（%1 项）▸</source>
+            <translation>Advanced (%1) ▸</translation>
+        </message>
+        <message>
+            <source>自动 = %1：%2</source>
+            <translation>Auto = %1: %2</translation>
+        </message>
+        <message>
+            <source>自动 = %1</source>
+            <translation>Auto = %1</translation>
+        </message>
+        <message>
+            <source>自动</source>
+            <translation>Auto</translation>
+        </message>
+        <message>
+            <source>自动（%1）</source>
+            <translation>Auto (%1)</translation>
+        </message>
+        <message>
             <source>现场改模板 · %1</source>
             <translation>Template fix on site · %1</translation>
         </message>
@@ -34372,10 +34470,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>建模参数（改了要训练）</source>
             <translation>Model parameters (retrain after changing)</translation>
-        </message>
-        <message>
-            <source>建模输入：改了进草稿，点「训练」回测通过才生效</source>
-            <translation>Model input: changes go into the draft and take effect only after "Train" passes the backtest</translation>
         </message>
         <message>
             <source>回测（最近的生产图）</source>
@@ -34440,6 +34534,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>外部训练；交付包目录在工作台属性里换</source>
             <translation>Trained externally; change the package folder in the workbench properties</translation>
+        </message>
+        <message>
+            <source>自动：%1（重训后显示自动成了多少）</source>
+            <translation>Auto: %1 (the value used shows after retraining)</translation>
+        </message>
+        <message>
+            <source>自动（重训后显示）</source>
+            <translation>Auto (shown after retraining)</translation>
         </message>
         <message>
             <source>负区域编辑</source>
@@ -34890,6 +34992,61 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>第 %1 层：%2 点</source>
             <translation>Level %1: %2 points</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateParamRows</name>
+        <message>
+            <source>按模型区短边推出（3–6 层，层数太少顶层点太多时按 6 层兜底）</source>
+            <translation>from the short side of the model region (3–6 levels; falls back to 6 when too few levels leave too many top-level points)</translation>
+        </message>
+        <message>
+            <source>HALCON 按训练域估的高阈</source>
+            <translation>high threshold estimated by HALCON from the training domain</translation>
+        </message>
+        <message>
+            <source>对比度也自动时 HALCON 估；否则同高阈</source>
+            <translation>estimated by HALCON when contrast is also automatic; otherwise equal to the high threshold</translation>
+        </message>
+        <message>
+            <source>HALCON 按参考图噪声估</source>
+            <translation>estimated by HALCON from the reference image noise</translation>
+        </message>
+        <message>
+            <source>纹理模板时逐级 3→9 试，干净的件不平滑</source>
+            <translation>tried 3→9 step by step for texture templates; clean parts are not smoothed</translation>
+        </message>
+        <message>
+            <source>HALCON 自动（纹理模板时 = 周长 / 80）</source>
+            <translation>HALCON automatic (texture templates: perimeter / 80)</translation>
+        </message>
+        <message>
+            <source>HALCON 自动（训练后读不回）</source>
+            <translation>HALCON automatic (not readable after training)</translation>
+        </message>
+        <message>
+            <source>模型区周长 / 20（至少 5）</source>
+            <translation>model region perimeter / 20 (at least 5)</translation>
+        </message>
+        <message>
+            <source>每点平均幅值 ≥ 1.5 × 轮廓低阈（与长度无关）</source>
+            <translation>mean magnitude per point ≥ 1.5 × contour low threshold (independent of length)</translation>
+        </message>
+        <message>
+            <source>每点 ≥ %1</source>
+            <translation>per point ≥ %1</translation>
+        </message>
+        <message>
+            <source>从轮廓（按长度 / 幅值筛边）</source>
+            <translation>from contours (edges filtered by length / magnitude)</translation>
+        </message>
+        <message>
+            <source>纹理模板（自动平滑、只留轮廓）</source>
+            <translation>texture template (auto smoothing, contours only)</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
         </message>
     </context>
     <context>

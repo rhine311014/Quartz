@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2c-T8：模板制作页控制器。一条条目的生命周期见 TemplatePageController.h
 #include "TemplatePageController.h"
+#include "TemplateArtifacts.h"   // 20261026 ZJH P2-t1：训练摘要主干名与读取（stripLastExtension / readModelJsonOf）
 
 #include "ScopedAuditActor.h"   // 20261011 ZJH Q2c 评审 F14：版本与审计记点「训练」的人
 
@@ -513,7 +514,14 @@ void TemplatePageController::setDraftModelParam(const QString& strKey, const QVa
     if (!current()) return;
     const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
     const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
-    m_mapDraft[m_strSelected].modelParams.insert(strKey, value);
+    // 20261026 ZJH P2-t1（裁定 P2t-1）：值回到线上那个数就从草稿里拿掉——取消勾又勾回「自动」不留「已改未训练」，方案逐字节不变
+    const QVariant varOnline = m_onlineModel.value(strKey);   // 20261026 ZJH 线上值
+    bool bNumA = false, bNumB = false;                         // 20261026 ZJH 两边是不是数
+    const double dOnline = varOnline.toDouble(&bNumA);
+    const double dNew = value.toDouble(&bNumB);
+    const bool bSameAsOnline = varOnline.isValid() && ((bNumA && bNumB) ? std::abs(dOnline - dNew) < 1e-12 : varOnline == value);
+    if (bSameAsOnline) m_mapDraft[m_strSelected].modelParams.remove(strKey);
+    else m_mapDraft[m_strSelected].modelParams.insert(strKey, value);
     // 20261025 ZJH 数值框连着拖：同一条模板同一个键 1 s 内合成一步
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」草稿里的%2").arg(entryTitle(*current()), specLabel(strKey)), m_strSelected, bHad, before,
                     QStringLiteral("tpldraft/") + m_strSelected + QLatin1Char('/') + strKey);
@@ -1567,6 +1575,8 @@ void TemplatePageController::setCurrentFrameOnly(bool bOn) {
 QStringList TemplatePageController::draftModelKeys() const {
     // 20261011 ZJH Q2c 评审 F23（规格 §7）：灰度匹配的角度窗是建模输入（NccMatchParams::modelBuildInputsDiffer）——在模板页改进草稿
     const TemplateEntry* pE = current();
+    // 20261026 ZJH P2-t1：形状匹配右栏列出的建模键都能改（进草稿、训练生效；D-o「建模期改了进草稿」）
+    if (pE && pE->eKind == TrainKind::Template && pE->strToolType == QLatin1String("ShapeMatch")) return modelSummaryKeys();
     if (!pE || pE->eKind != TrainKind::Template || pE->strToolType != QLatin1String("NccMatch")) return QStringList();
     const TrainKeys keys = currentKeys();
     QStringList lst;
@@ -1574,6 +1584,88 @@ QStringList TemplatePageController::draftModelKeys() const {
         if (keys.lstModel.contains(QLatin1String(sz))) lst << QLatin1String(sz);
     }
     return lst;
+}
+
+QString TemplatePageController::currentStem() const {
+    // 20261026 ZJH 线上这一份的主干名（多模板时线上建模键就是那一份的参考图 / 模型文件；规则同算子 assetStem）
+    const QString strModel = m_onlineModel.value(QStringLiteral("modelFile")).toString();   // 20261026 ZJH 模型文件（相对 recipes）
+    const QString strRel = strModel.isEmpty() ? m_onlineModel.value(QStringLiteral("refImage")).toString() : strModel;
+    return strRel.isEmpty() ? QString() : stripLastExtension(absUnder(m_hooks.strRecipesDir, strRel));   // 20261026 ZJH 没有资产交回空
+}
+
+QJsonObject TemplatePageController::currentModelJson() const {
+    const TemplateEntry* pE = current();
+    // 20261026 ZJH 评审 M2：只认形状匹配（灰度 / 形变也写 .model.json，是另一种方言，键对不上）
+    if (!pE || pE->eKind != TrainKind::Template || pE->strToolType != QLatin1String("ShapeMatch")) return QJsonObject();
+    const QString strStem = currentStem();
+    if (strStem.isEmpty()) return QJsonObject();   // 20261026 ZJH 没有资产
+    // 20261026 ZJH 评审 M2：按文件戳缓存（一次右栏重建会问好几次；文件没变不重开——算子那边改名替换时句柄开着会失败）
+    const QFileInfo fi(strStem + QStringLiteral(".model.json"));
+    const QString strKey = strStem + QLatin1Char('|') + QString::number(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1) + QLatin1Char('|')
+                           + QString::number(fi.exists() ? fi.size() : -1);
+    if (strKey != m_strJsonKey) {
+        m_strJsonKey = strKey;
+        m_jsonCache = fi.exists() ? readModelSummary(strStem) : QJsonObject();
+    }
+    return m_jsonCache;
+}
+
+TemplateEffect TemplatePageController::currentEffect() const {
+    const TemplateEntry* pE = current();
+    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return TemplateEffect();   // 20261026 ZJH 只有模板类有
+    const QVariantMap live = liveParams();   // 20261026 ZJH 查找期键
+    // 20261026 ZJH 角度窗：形状匹配 / 形变在查找期（angleStart + angleExtent），灰度匹配在建模键，BV 是搜索角上下限
+    double dStart = std::numeric_limits<double>::quiet_NaN(), dExtent = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH 缺省没有角度窗
+    if (live.contains(QStringLiteral("angleStart"))) {
+        dStart = live.value(QStringLiteral("angleStart")).toDouble();
+        dExtent = live.value(QStringLiteral("angleExtent")).toDouble();
+    } else if (m_onlineModel.contains(QStringLiteral("angleStart"))) {
+        dStart = m_onlineModel.value(QStringLiteral("angleStart")).toDouble();
+        dExtent = m_onlineModel.value(QStringLiteral("angleExtent")).toDouble();
+    } else if (live.contains(QStringLiteral("searchAngleLow"))) {
+        // 20261026 ZJH 评审 M6：BV 的搜索角只在几何方式起作用（规格的依赖键）；区域方式不画蓝带
+        const abi::ParamSpec sLow = specOf(QStringLiteral("searchAngleLow"));
+        bool bOn = sLow.strDependKey.isEmpty() || sLow.lstShowWhen.isEmpty();   // 20261026 ZJH 没有依赖：起作用
+        for (const QVariant& v : sLow.lstShowWhen) bOn = bOn || v.toString() == m_onlineModel.value(sLow.strDependKey).toString();
+        if (bOn) {
+            dStart = live.value(QStringLiteral("searchAngleLow")).toDouble();
+            dExtent = live.value(QStringLiteral("searchAngleHigh")).toDouble() - dStart;
+        }
+    }
+    return templateEffectOf(m_lastEval, passThreshold(m_solution, m_registry, *pE), dStart, dExtent, m_nOnline, currentModelJson());
+}
+
+QVector<abi::OverlayItem> TemplatePageController::referenceContours() const {
+    const TemplateEntry* pE = current();
+    // 20261026 ZJH 只有轮廓方言的单份形状匹配（评审 M3：多模板带十字架原点时参考点不是重心 + 节点级偏移，画了会错位——不画）
+    if (!pE || pE->eKind != TrainKind::Template || pE->strToolType != QLatin1String("ShapeMatch") || pE->nTemplate >= 0) return {};
+    const QString strStem = currentStem();
+    if (strStem.isEmpty()) return {};
+    currentModelJson();   // 20261026 ZJH 刷一下摘要缓存（m_strJsonKey 带着文件戳）
+    // 20261026 ZJH 评审 M3：键含节点（两个节点共用一份模型文件时图元按节点过滤）与摘要文件戳（同一秒内重训也换）
+    const QString strKey = pE->strStation + QLatin1Char('/') + pE->strNode + QLatin1Char('|') + m_strJsonKey;
+    if (strKey != m_strRefContourKey) {
+        m_strRefContourKey = strKey;
+        m_vecRefContours = loadReferenceContours(strStem, abi::OverlayColor::Ng);
+        constexpr int kMaxRefContours = 2000;   // 20261026 ZJH 评审 M3：纹理模型可达上万条——画不完也看不清，封顶
+        if (m_vecRefContours.size() > kMaxRefContours) m_vecRefContours.resize(kMaxRefContours);
+        for (abi::OverlayItem& it : m_vecRefContours) it.strNode = pE->strNode;   // 20261026 ZJH 预览条按节点过滤图元
+    }
+    return m_vecRefContours;
+}
+
+QVector<TplParamRow> TemplatePageController::modelRows() const {
+    const TemplateEntry* pE = current();
+    if (!pE) return QVector<TplParamRow>();   // 20261026 ZJH 没选中
+    return templateParamRows(pE->strToolType, m_registry.paramSpecs(pE->strToolType), modelSummaryKeys(), m_onlineModel, draft().modelParams, currentModelJson());
+}
+
+QString TemplatePageController::sceneText() const {
+    const TemplateEntry* pE = current();
+    if (!pE || pE->strToolType != QLatin1String("ShapeMatch")) return QString();   // 20261026 ZJH 只有形状匹配分场景
+    QVariantMap model = m_onlineModel;   // 20261026 ZJH 草稿里改了建模来源按草稿说
+    for (auto it = draft().modelParams.cbegin(); it != draft().modelParams.cend(); ++it) model.insert(it.key(), it.value());
+    return templateSceneText(model, currentModelJson());
 }
 
 QStringList TemplatePageController::modelSummaryKeys() const {

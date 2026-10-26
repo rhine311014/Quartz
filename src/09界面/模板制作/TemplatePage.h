@@ -18,6 +18,7 @@
 class QButtonGroup;
 class QComboBox;
 class QFormLayout;
+class QGridLayout;   // 20261026 ZJH P2-t1：建模参数网格
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -31,6 +32,7 @@ namespace quartz::ui {
 
 class ElidedChip;
 class PreviewStrip;
+class TemplateEffectBar;   // 20261026 ZJH P2-t2
 
 class TemplatePage : public QWidget {
     Q_OBJECT
@@ -58,6 +60,8 @@ public:
     QPushButton* trainButton() const { return m_pBtnTrain; }
     QPushButton* discardButton() const { return m_pBtnDiscard; }
     QComboBox* sourceCombo() const { return m_pSource; }
+    TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
+    bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
     QString sideTitle() const;                       // 右栏标题
     QWidget* liveEditor(const QString& strKey) const;   // 20261011 ZJH Q2c 评审 F2：右栏某个查找期参数的编辑器（没有空）
     QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
@@ -91,6 +95,8 @@ private:
     // 只是值变了不重建，原地把编辑器刷成新值（正在敲的那个不动）
     void scheduleRefresh();
     void syncLiveEditors();
+    // 20261026 ZJH P2-t1：右栏「建模参数」的一行（名称 | 值或自动值 | ☑自动）摆进网格第 nRow 行；bEditable = 能进草稿
+    void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy);
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
     void applyTool();            // 按当前工具进 / 出图上编辑（模型框手柄、掩模会话）
@@ -142,6 +148,8 @@ private:
     QPushButton*  m_pBtnStop = nullptr;
     ElidedChip*   m_pImageCaption = nullptr;   // 看的是哪张图（训练图 vN / 当前帧 / 最近一张 NG 图；会让路，不撑宽中栏）
     PreviewStrip* m_pStrip = nullptr;      // 自己的预览条（原生 HALCON 窗口，只建一次、不换父）
+    TemplateEffectBar* m_pEffect = nullptr;   // 20261026 ZJH P2-t2：图下沿效果条
+    bool          m_bRefContoursShown = false;   // 20261026 ZJH P2-t2：画着红色参考轮廓
     QLabel*       m_pStatus = nullptr;     // 状态行
     QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
     QProgressBar* m_pProgress = nullptr;   // 回测进度
@@ -151,6 +159,7 @@ private:
     QLabel*       m_pSideTitle = nullptr;
     int           m_nVersionRows = 0;
     QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）
+    bool          m_bAdvancedOpen = false;    // 20261026 ZJH P2-t1：建模参数的「高级」展开着（重建右栏时保持）
     bool          m_bRefreshQueued = false;   // 20261011 ZJH Q2c 评审 F2：下一轮重建已排上
     QString       m_strRemoveArmedKey;        // 20261011 ZJH Q2c 评审 F22：「删除模板」按过一下的那一条（空 = 没按过）
     int           m_nRemoveArmGen = 0;        // 20261011 ZJH 按过一下的代号（3 秒后只撤自己那一次）

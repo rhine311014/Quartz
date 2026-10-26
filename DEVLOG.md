@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 20:44 - P2-t1/t2 模板参数自动值与效果条
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/07适配层/BacktestJudge.h`, `src/07适配层/TemplateEval.cpp`, `src/09界面/节点设置/TemplateArtifacts.h/.cpp`, `src/09界面/模板制作/TemplateParamRows.h/.cpp`（新增）, `src/09界面/模板制作/TemplateEffect.h/.cpp`（新增）, `src/09界面/模板制作/TemplateEffectBar.h/.cpp`（新增）, `src/09界面/模板制作/TemplatePageController.h/.cpp`, `src/09界面/模板制作/TemplatePage.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestTemplateParamRows.cpp`（新增）, `src/tests/TestTemplateEffect.cpp`（新增）, `src/tests/TestShapeMatch.cpp`, `src/tests/TestTemplateEval.cpp`, `src/tests/TestTemplatePageController.cpp`, `src/tests/TestAsmUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: 先核：模板页「建模参数」只读、「0 = 自动」的键显示原始 0，看不到自动成了多少；图上没有分数条 / 角度刻度。改：训练摘要补实际值（角步 / 点数 / 耗时 / 最短轮廓 / 幅值和），右栏一行「名称 | 值 | ☑自动（自动值）」，勾上写 0、取消勾写读回值、勾回草稿清掉；图下沿效果条（结论、分数条黄线、角度蓝带与针、版本 / 点数 / 金字塔 / 耗时），没找到按参考位置画红轮廓。评审（Sonnet）严重 1（手填训出来的值当成自动值）、重要 5（读回 0 取消勾无效、依赖键死行、幅值和单位、效果条判定线、没实例文案）与次要全部按条修；变异 41 处全杀；全量 4555 条两遍全绿
+- **关联功能**: P2 里程碑 1 · P2-t 模板参数（t1 / t2）
+
 ### 19:08 - P2-d 测量框随定位基准换算
 - **修改文件**: `src/01视觉内核/取样/RoiBase.h/.cpp`（新增）, `src/01视觉内核/取样/TouchSample.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/tests/TestRoiBase.cpp`（新增）, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2d-roi-base-design.md`（新增）
 - **修改类型**: 修改

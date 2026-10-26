@@ -22,6 +22,8 @@
 #include "Frame.h"              // abi::FramePtr
 #include "TemplateCandidate.h"  // TemplateDraft / CandidateBuild / CandidateImage
 #include "TemplateEntries.h"    // TemplateEntry / TemplateEntryList
+#include "TemplateParamRows.h"  // 20261026 ZJH P2-t1：右栏建模参数行表
+#include "TemplateEffect.h"     // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplateVersions.h"   // vision::TemplateVersion
 
 #include <HalconCpp.h>
@@ -112,7 +114,8 @@ public:
     void onMaskFinished(const HalconCpp::HRegion& hoMask);   // 掩模会话完成（空区域 = 清空）
     void onClutterFinished(const HalconCpp::HRegion& hoClutter);   // 20261011 ZJH Q2c-T10 负区域会话完成（空区域 = 清空）
     void onOriginClicked(double dRow, double dCol);  // 单击设原点（BV 直接改；其余进草稿）
-    void setDraftModelParam(const QString& strKey, const QVariant& value);   // 草稿里的建模键（灰度匹配角度窗等）
+    // 草稿里的建模键（灰度匹配角度窗、形状匹配的层数 / 对比度…）。20261026 ZJH P2-t1：值回到线上那个数 = 从草稿里拿掉（勾回自动不留改动）
+    void setDraftModelParam(const QString& strKey, const QVariant& value);
     void discardDraft();                             // 放弃改动
     const TemplateDraft& draft() const;              // 选中条目的草稿（没有给空草稿）
     QVariantMap displayRoi() const;                  // 图上该画的模型框（草稿里的，否则线上的）
@@ -171,6 +174,16 @@ public:
     bool currentFrameOnly() const { return m_bCurrentFrameOnly; }
     QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
     QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
+    // 20261026 ZJH P2-t1：线上这份模型的训练摘要（<stem>.model.json；没训练过 / 不是形状匹配交回空对象；按文件戳缓存）
+    QJsonObject currentModelJson() const;
+    // 20261026 ZJH P2-t1：右栏「建模参数」的行（名称 | 值 | ☑自动 | 自动值）
+    QVector<TplParamRow> modelRows() const;
+    // 20261026 ZJH P2-t1：场景（纹理模板 / 从轮廓 / 常规；没训练过空串）
+    QString sceneText() const;
+    // 20261026 ZJH P2-t2：效果条（线上版本在这张图上的结果 + 查找期角度窗 + 训练摘要）
+    TemplateEffect currentEffect() const;
+    // 20261026 ZJH P2-t2：线上模型的轮廓摆在参考位置（没找到时页面按红画；按主干名 + 训练时刻缓存）
+    QVector<abi::OverlayItem> referenceContours() const;
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
     bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
@@ -281,6 +294,11 @@ private:
     QString                              m_strImageLabel; // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    mutable QString                      m_strRefContourKey;   // 20261026 ZJH P2-t2：参考轮廓缓存的键（节点 + 主干名 + 摘要文件戳）
+    mutable QString                      m_strJsonKey;         // 20261026 ZJH P2-t1 评审 M2：训练摘要缓存的键（主干名 + 修改时刻 + 大小）
+    mutable QJsonObject                  m_jsonCache;          // 20261026 ZJH 缓存的训练摘要
+    QString currentStem() const;                               // 20261026 ZJH 线上这份模型的资产主干名（规则同算子 assetStem；没有空串）
+    mutable QVector<abi::OverlayItem>    m_vecRefContours;     // 20261026 ZJH P2-t2：缓存的参考轮廓
     int                                  m_nEvalToken = 0;   // 评估请求号（回来的不是最新那次就丢）
     int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号

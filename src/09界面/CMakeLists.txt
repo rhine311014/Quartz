@@ -115,6 +115,14 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T2 模板制作页：训练能力表（工具类型 → 训练方式 + 查找期键 / 建模键，见 TestTrainKinds.cpp）与清单条目（见 TestTemplateEntries.cpp）
     模板制作/TrainKinds.h
     模板制作/TrainKinds.cpp
+    # 20261026 ZJH P2-t1 模板页建模参数行表（名称 | 值 | ☑自动 | 自动值，见 TestTemplateParamRows.cpp）
+    模板制作/TemplateParamRows.h
+    模板制作/TemplateParamRows.cpp
+    # 20261026 ZJH P2-t2 模板页图下沿效果条（分数条 / 角度刻度 / 信息，见 TestTemplateEffect.cpp）
+    模板制作/TemplateEffect.h
+    模板制作/TemplateEffect.cpp
+    模板制作/TemplateEffectBar.h
+    模板制作/TemplateEffectBar.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）

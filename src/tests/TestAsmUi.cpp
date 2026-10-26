@@ -101,6 +101,7 @@
 #include "PreviewStrip.h"         // 20261011 ZJH Q2c-T9：模板制作页自己的预览条
 #include "TemplateEval.h"         // 20261011 ZJH Q2c-T9：评估器接口（台架换假的）
 #include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
+#include "TemplateEffectBar.h"    // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplatePageController.h"   // 20261011 ZJH Q2c-T9：模板制作页控制器
 #include "TemplateStatus.h"         // 20261011 ZJH Q3-T5：模板状态行（台架的来源）
 #include "TemplateStatusPanel.h"    // 20261011 ZJH Q3-T5 被测：模板状态面板
@@ -2018,6 +2019,13 @@ int scenarioTplPage() {
     expect(!pPage->sideTitle().isEmpty() && pPage->sideTitle() == fnEntry()->text(0), "side title is the selected entry", pPage->sideTitle());
     expect(fnEntry()->text(1) == QStringLiteral("未登记") && pPage->versionRowCount() == 0, "trained without versions: unregistered, no version rows");
     expect(pPage->statusShown().contains(QStringLiteral("线上用")), "status says what is online", pPage->statusShown());
+    // 20261026 ZJH P2-t2：图下沿效果条有结论（找到 / 没找到）与信息（没登记版本说未登记）
+    expect(pPage->effectBar() != nullptr && pPage->effectBar()->isVisible() && !pPage->effectBar()->verdictText().isEmpty()
+               && pPage->effectBar()->verdictText().startsWith(QStringLiteral("找到")) == pCtl->lastEval().bFound,
+           "the effect bar under the image has a verdict that matches the evaluation", pPage->effectBar() ? pPage->effectBar()->verdictText() : QString());
+    expect(!pCtl->lastEval().bFound || !pPage->referenceContoursShown(), "found: no red reference contours");
+    expect(pPage->effectBar() && pPage->effectBar()->infoText().contains(QStringLiteral("未登记")), "the effect bar says the model is unregistered",
+           pPage->effectBar() ? pPage->effectBar()->infoText() : QString());
     // 20261011 ZJH Q2c 评审 F2：右栏数值框改值按回车——编辑器不能在自己的信号里被删掉（Qt 发完 editingFinished 还要发 returnPressed）
     {
         auto* pSpin = qobject_cast<QDoubleSpinBox*>(pPage->liveEditor(QStringLiteral("minScore")));
@@ -2034,6 +2042,34 @@ int scenarioTplPage() {
         expect(std::abs(dNow - 0.61) < 1e-6, "Enter in the side panel writes the live param (no crash)", QString::number(dNow));
         auto* pSpin2 = qobject_cast<QDoubleSpinBox*>(pPage->liveEditor(QStringLiteral("minScore")));
         expect(pSpin2 && std::abs(pSpin2->value() - 0.61) < 1e-6, "editor shows the written value");
+    }
+    // 20261026 ZJH P2-t1：右栏建模参数一行一个编辑器 + 自动勾——层数缺省 0 = 自动（勾着、写着自动）；取消勾进草稿（写保底层数）、勾回去草稿空了
+    {
+        auto* pAuto = pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_numLevels"));
+        expect(pAuto != nullptr && pAuto->isChecked() && pAuto->isEnabled(), "side panel has the auto tick for the pyramid levels, ticked");
+        auto* pValue = pPage->findChild<QLabel*>(QStringLiteral("tplModel_numLevels"));
+        expect(pValue != nullptr && pValue->text().contains(QStringLiteral("自动")), "an auto row says it is automatic", pValue ? pValue->text() : QString());
+        if (!pAuto) return 1;
+        pAuto->setChecked(false);
+        pump(200);
+        expect(pCtl->draft().modelParams.contains(QStringLiteral("numLevels")) && pCtl->draft().modelParams.value(QStringLiteral("numLevels")).toInt() > 0,
+               "unticking auto puts a fixed level count into the draft");
+        auto* pSpin = pPage->findChild<QSpinBox*>(QStringLiteral("tplModel_numLevels"));
+        expect(pSpin != nullptr && pSpin->value() > 0, "the row now has an editor with that value");
+        auto* pAuto2 = pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_numLevels"));
+        expect(pAuto2 != nullptr && !pAuto2->isChecked(), "the tick is off after the rebuild");
+        if (!pAuto2) return 1;
+        pAuto2->setChecked(true);
+        pump(200);
+        expect(!pCtl->draft().dirty(), "ticking auto again leaves nothing in the draft");
+        auto* pAdv = pPage->findChild<QPushButton*>(QStringLiteral("tplModelAdvancedToggle"));
+        auto* pAdvBox = pPage->findChild<QWidget*>(QStringLiteral("tplModelAdvanced"));
+        expect(pAdv != nullptr && pAdvBox != nullptr && !pAdvBox->isVisible(), "expert model keys sit folded under Advanced");
+        if (pAdv) pAdv->click();
+        pump(50);
+        expect(pAdvBox && pAdvBox->isVisible() && pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_contrast")) != nullptr, "Advanced unfolds and has the contrast auto tick");
+        if (pAdv) pAdv->click();   // 20261026 ZJH 收回去（后面的宽度探针照旧）
+        pump(50);
     }
     // 20261011 ZJH 换「当前帧」：图的来历跟着变；换回训练图
     pPage->sourceCombo()->setCurrentIndex(static_cast<int>(TplImageSource::Current));

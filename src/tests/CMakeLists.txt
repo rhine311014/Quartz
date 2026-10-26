@@ -898,6 +898,10 @@ add_executable(quartz_tests
     # 20261011 ZJH Q2c-T2 训练能力表（逐键对插件规格）与模板制作页清单条目（检测 / 装配 / 按品种）
     TestTrainKinds.cpp
     TestTemplateEntries.cpp
+    # 20261026 ZJH P2-t1 模板页建模参数行表（自动值读回、勾 / 取消勾写什么）
+    TestTemplateParamRows.cpp
+    # 20261026 ZJH P2-t2 模板页效果条的内容（结论、蓝带、刻度、信息）
+    TestTemplateEffect.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
     # 20261011 ZJH Q2c-T4 模板版本库

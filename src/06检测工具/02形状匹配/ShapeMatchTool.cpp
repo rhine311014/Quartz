@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>   // 20261026 ZJH P2-t1：训练耗时写进摘要
 #include <QFile>
 #include <QHash>   // 20260920 ZJH 多模板：标识串 → 槽下标
 #include <QJsonDocument>
@@ -438,6 +439,16 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     o.insert(QStringLiteral("smoothApplied"), m_nSmoothApplied);
     o.insert(QStringLiteral("textureMode"), m_bTextureMode);
     o.insert(QStringLiteral("minSizeApplied"), static_cast<qint64>(m_model.GetGenericShapeModelParam(HalconCpp::HTuple("min_size"))[0].D()));
+    // 20261026 ZJH P2-t1：模板页「自动值」读回的另几项（不进摘要 paramDigest：只来自建模输入，加键不触发重训、不动复用）
+    if (m_trainApplied.dMinContourLen > 0.0) {   // 20261026 ZJH 从轮廓建模才有
+        o.insert(QStringLiteral("minContourLenApplied"), m_trainApplied.dMinContourLen);
+        o.insert(QStringLiteral("minContourMagApplied"), m_trainApplied.dMinContourMag);
+        o.insert(QStringLiteral("minContourMagAuto"), m_trainApplied.bMinContourMagAuto);
+    }
+    o.insert(QStringLiteral("angleStepApplied"), m_trainApplied.dAngleStepDeg);   // 20261026 ZJH 度
+    o.insert(QStringLiteral("pointsBottom"), m_trainApplied.nPointsBottom);
+    o.insert(QStringLiteral("pointsTop"), m_trainApplied.nPointsTop);
+    o.insert(QStringLiteral("trainMs"), m_trainApplied.nTrainMs);
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
     // 20260909 ZJH U1-d 终审 C2：摘要改由 buildDigest 统一算（原先在这里内联 m_params.toJson 的 MD5）。写侧与读侧
     // （loadModel）必须用同一个函数，否则两边口径一偏，盘上所有模型都会被判成不匹配、每次加载都强制重训
@@ -494,11 +505,24 @@ bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, d
 // 它不看图像统计量、不随长度漂移，同一条轮廓在哪张图上都是同一个判定（与金字塔层数公式同一条原则，
 // 用户 09-21「不能自动」）。
 // 用户显式填了非 0 时，那个数按**绝对幅值和**理解（华睿口径），不再做长度归一。
+double ShapeMatchTool::perPointMagnitude() const {
+    return 1.5 * m_params.edgeLow();   // 20261026 ZJH 自动档每点门槛（理由见 selectByMagnitude 上方）
+}
+
+double ShapeMatchTool::minContourLenFor(const Rect1& roi) const {
+    // 20260920 ZJH 最短长度：0 = 自动按**模型区域周长的 1/20** 定。
+    // 绝不写死像素数——换个镜头倍率或换台相机分辨率，写死的阈值当场失效，
+    // 而"碎段相对整条轮廓有多短"这个比例是跟着件走的，换设备也成立
+    if (m_params.minContourLen() > 0.0) return m_params.minContourLen();   // 20261026 ZJH 手填的照用
+    const double dPerimeter = 2.0 * ((roi.dR2 - roi.dR1) + (roi.dC2 - roi.dC1));   // 20261026 ZJH 这一份模型框的周长
+    return std::max(5.0, dPerimeter / 20.0);   // 20261026 ZJH 交回自动值
+}
+
 HalconCpp::HXLDCont ShapeMatchTool::selectByMagnitude(const HalconCpp::HXLDCont& sel) const {
     const double dAbs = m_params.minContourMag();   // > 0 = 绝对门槛；0 = 走下面的自动档
     const bool   bAuto = (dAbs <= 0.0);
     // 自动档的每点门槛。低阈本身为 0（理论上被 varMin=1 挡住，这里仍防一手）时无基准可挂，不筛
-    const double dPerPt = 1.5 * m_params.edgeLow();
+    const double dPerPt = perPointMagnitude();
     if (bAuto && dPerPt <= 0.0) return sel;
 
     const Hlong nCount = sel.CountObj();
@@ -529,22 +553,14 @@ HalconCpp::HXLDCont ShapeMatchTool::selectByMagnitude(const HalconCpp::HXLDCont&
     return sel.SelectObj(htKeep);
 }
 
-HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const {
+HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const Rect1& roi) const {
     // 20260920 ZJH 只在训练域里提：域外的边缘一条都不该进模型，而且 20 MP 全图提一遍纯属白跑
     const HalconCpp::HXLDCont all = src.ReduceDomain(domain).EdgesSubPix(
         HalconCpp::HString("canny"), m_params.edgeAlpha(),
         HalconCpp::HTuple(m_params.edgeLow()), HalconCpp::HTuple(m_params.edgeHigh()));
     if (all.CountObj() == 0) return all;
 
-    // 20260920 ZJH 最短长度：0 = 自动按**模型区域周长的 1/20** 定。
-    // 绝不写死像素数——换个镜头倍率或换台相机分辨率，写死的阈值当场失效，
-    // 而"碎段相对整条轮廓有多短"这个比例是跟着件走的，换设备也成立
-    double dMinLen = m_params.minContourLen();
-    if (dMinLen <= 0.0) {
-        const Rect1 r = m_params.modelRoi();
-        const double dPerimeter = 2.0 * ((r.dR2 - r.dR1) + (r.dC2 - r.dC1));
-        dMinLen = std::max(5.0, dPerimeter / 20.0);
-    }
+    const double dMinLen = minContourLenFor(roi);   // 20261026 ZJH P2-t1 评审 M1：最短长度（规则见 minContourLenFor；按这一份的框）
     HalconCpp::HXLDCont sel = all.SelectShapeXld(HalconCpp::HString("contlength"),
                                                  HalconCpp::HString("and"), dMinLen, 1.0e9);
     // 20260920 ZJH 筛空了就退回**未筛**的那一份，而不是把空的喂给训练。
@@ -581,6 +597,8 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
     const QString strStem = assetStemOf(spec);
     const QString strRef = abi::resolveRecipePath(spec.strRefImage);
     if (strRef.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "refImage 为空，无法训练"); return false; }
+    QElapsedTimer tmTrain;   // 20261026 ZJH P2-t1：计算相耗时（写进摘要给模板页看）
+    tmTrain.start();
     // 20260909 ZJH U1-d 终审 C1 + 修复轮 1（B，锁粒度收窄）：本函数分**计算相**与**文件相**两段，只有文件相持锁。
     // 计算相（ReadImage / ReduceDomain / TrainGenericShapeModel / GetShapeModelContours 与对比度估计读回）碰的全是
     // **本实例私有**的 HShapeModel / HImage / HRegion，一个文件都不写，HALCON 算子本身线程安全——把它圈进锁里，
@@ -652,7 +670,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             // 还会把真实极性换成合成图的假极性。这里直接把筛完的轮廓喂进去。
             // 两条路共用同一个 m（训练期参数、负区域、平滑都已经设好），只是 Template 不同
             if (m_params.modelSource() == QLatin1String("contour")) {
-                m.TrainGenericShapeModel(selectContours(src, domain));
+                m.TrainGenericShapeModel(selectContours(src, domain, r));   // 20261026 ZJH 评审 M1：按这一份的模型框
             } else {
                 m.TrainGenericShapeModel(src.ReduceDomain(domain));
             }
@@ -774,6 +792,17 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                                                      "把 numLevels 手动加到 4–6 层、缩小模型区域，或把角度范围收窄")
                                           .arg(static_cast<qint64>(nPtsTop)).arg(static_cast<int>(nLevels)));
             }
+            // 20261026 ZJH P2-t1：这次实际用的值记下来（写摘要时带上）：模板页「自动值」读它，不再只显示原始的 0
+            m_trainApplied = TrainApplied();
+            m_trainApplied.dAngleStepDeg = dStepDeg;                          // 20261026 ZJH 角度步长
+            m_trainApplied.nPointsBottom = static_cast<qint64>(nPtsFinal);   // 20261026 ZJH 首层点数
+            m_trainApplied.nPointsTop = static_cast<qint64>(nPtsTop);        // 20261026 ZJH 顶层点数
+            if (m_params.modelSource() == QLatin1String("contour")) {        // 20261026 ZJH 从轮廓建模：两道筛的实际门槛（同 selectContours / selectByMagnitude）
+                m_trainApplied.dMinContourLen = minContourLenFor(r);              // 20261026 ZJH 评审 M1：与过滤同一个函数
+                m_trainApplied.bMinContourMagAuto = m_params.minContourMag() <= 0.0;   // 20261026 ZJH 0 = 自动（每点门槛）
+                m_trainApplied.dMinContourMag = m_trainApplied.bMinContourMagAuto ? perPointMagnitude() : m_params.minContourMag();
+            }
+            m_trainApplied.nTrainMs = tmTrain.elapsed();                      // 20261026 ZJH 计算相到这里为止
         }
         m_nSmoothApplied = nSmoothApplied;
         m_bTextureMode = bTextureMode;

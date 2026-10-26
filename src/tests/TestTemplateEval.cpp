@@ -2,6 +2,7 @@
 // 流程拷贝的三处改动；线上 / 候选在同一张图上各自的分数、候选只写候选主干（产线那份指纹不变）；候选框在空白处训练图过不了；
 // 回测作业跑完发结果（坏图记错误、判据跳过它）、停止在两张之间生效、忙时拒第二个。
 #include <doctest/doctest.h>
+#include <cmath>   // 20261026 ZJH P2-t2：std::isfinite
 #include "BacktestJudge.h"
 #include "PluginHost.h"
 #include "TemplateEval.h"
@@ -131,6 +132,32 @@ TEST_CASE("Q2c-T7 评估：线上与候选在同一张图上各自的分数；�
     evalPart().WriteImage("png", 0, strC.toStdString().c_str());
     const EvalOutcome blank = ev.evaluate(evalTarget(f, {{QStringLiteral("refImage"), strC}, {QStringLiteral("modelRoi"), evalRoi(2, 2, 30, 30)}}), evalPart());
     CHECK_FALSE((blank.bRan && blank.bFound));
+}
+
+// 20261026 ZJH P2-t2：评估结果带这一件的角度、个数、目标节点耗时（效果条的针与「查找 x ms」）
+TEST_CASE("P2-t2 evaluation carries the angle, the count and the node time") {
+    EvalDir d;
+    const QString strA = d.path("形状匹配.ref.png");
+    evalPart().WriteImage("png", 0, strA.toStdString().c_str());
+    LocalTemplateEvaluator ev(evalReg());
+    const EvalOutcome on = ev.evaluate(evalTarget(evalFlow(strA), {}), evalPart());
+    INFO(on.strError.toStdString());
+    REQUIRE(on.bRan);
+    CHECK(std::isfinite(on.dAngleDeg));
+    CHECK(std::abs(on.dAngleDeg) < 1.0);   // 20261026 ZJH 同一张图：角度约 0
+    CHECK(on.nCount >= 1);
+    CHECK(on.nUs > 0);
+    CHECK(on.dThreshold > 0.0);   // 20261026 ZJH 评审 I4：带着判「找到」用的门限
+    // 20261026 ZJH 空白图：没有实例、没有角度，耗时照记
+    HalconCpp::HImage blank;
+    blank.GenImageConst("byte", evalPart().Width().L(), evalPart().Height().L());
+    const EvalOutcome none = ev.evaluate(evalTarget(evalFlow(strA), {}), blank);
+    INFO(none.strError.toStdString());
+    REQUIRE(none.bRan);
+    CHECK_FALSE(none.bFound);
+    CHECK(none.nCount == 0);
+    CHECK_FALSE(std::isfinite(none.dAngleDeg));
+    CHECK(none.nUs > 0);
 }
 
 TEST_CASE("Q2c-T7 回测作业：跑完发结果、坏图记错误被跳过、判据通过；忙时拒第二个；停止在两张之间生效") {

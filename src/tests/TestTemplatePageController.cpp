@@ -33,6 +33,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <algorithm>   // 20261026 ZJH P2-t1：行表里找一行
 #include <atomic>
 #include <functional>
 #include <limits>
@@ -1733,4 +1734,68 @@ TEST_CASE("P2-b4b2 template page drafts: each draft edit is one step that leaves
     CHECK(rig.pCtl->draft().dirty());
     CHECK(session.stack()->index() == nOff);
     CHECK(session.stack()->count() == nCountOff);
+}
+
+// 20261026 ZJH P2-t1（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-1）：形状匹配的建模键在右栏能改（进草稿）；
+// 值回到线上那个数就从草稿里拿掉（取消勾又勾回「自动」不留「已改未训练」）；行表带训练摘要读回的自动值与场景
+TEST_CASE("P2-t1 controller: shape match model keys go into the draft, a value back to the online one leaves the draft, and rows carry the read-back auto value") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->draftModelKeys().contains(QStringLiteral("numLevels")));
+    CHECK(rig.pCtl->draftModelKeys().contains(QStringLiteral("contrast")));
+    const QVariant varOnline = rig.pCtl->onlineModel().value(QStringLiteral("numLevels"));   // 20261026 ZJH 线上层数
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);   // 20261026 ZJH 取消勾：写读回的 5
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), varOnline.isValid() ? varOnline : QVariant(0));   // 20261026 ZJH 勾回自动：回到线上值
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("未登记"));
+    // 20261026 ZJH 训练摘要放在参考图旁（主干名 = 参考图去扩展名）：行表读回自动值、场景说常规
+    CHECK(rig.pCtl->currentModelJson().isEmpty());
+    const QString strJson = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json");
+    {
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("numLevels"), 5}, {QStringLiteral("contrastHigh"), 33.0}, {QStringLiteral("textureMode"), false},
+                                          {QStringLiteral("trainedAt"), QStringLiteral("2026-10-26T15:00:00")}}).toJson());
+    }
+    CHECK(rig.pCtl->currentModelJson().value(QStringLiteral("numLevels")).toInt() == 5);
+    const QVector<TplParamRow> rows = rig.pCtl->modelRows();
+    const auto it = std::find_if(rows.cbegin(), rows.cend(), [](const TplParamRow& r) { return r.strKey == QLatin1String("numLevels"); });
+    REQUIRE(it != rows.cend());
+    CHECK(it->bAutoCapable);
+    CHECK(it->strAutoValue == QStringLiteral("5"));
+    CHECK(rig.pCtl->sceneText() == QStringLiteral("常规"));
+}
+
+// 20261026 ZJH P2-t1 / t2 评审：草稿里还有别的键时，回到线上值的只摘掉那一个（仍「已改未训练」）；参考轮廓按摘要的重心 + 原点偏移摆到参考图上
+TEST_CASE("P2-t1 controller: a key back to its online value leaves only that key out of the draft; reference contours sit at centroid plus origin offset") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    rig.pCtl->setDraftModelParam(QStringLiteral("contrast"), 30);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 0);   // 20261026 ZJH 回到线上（自动）
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK_FALSE(rig.pCtl->draft().modelParams.contains(QStringLiteral("numLevels")));
+    CHECK(rig.pCtl->draft().modelParams.value(QStringLiteral("contrast")).toInt() == 30);
+    // 20261026 ZJH 参考轮廓：模型坐标系里一条线 (0,0)→(0,30)；重心 (20, 10) + 原点偏移 (1, 2) → 参考图上 (21, 12)→(21, 42)
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        cont.GenContourPolygonXld(HalconCpp::HTuple(0.0).Append(0.0), HalconCpp::HTuple(0.0).Append(30.0));
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0},
+                                          {QStringLiteral("originRow"), 1.0}, {QStringLiteral("originCol"), 2.0}, {QStringLiteral("roi"), QJsonObject()}}).toJson());
+    }
+    const QVector<quartz::abi::OverlayItem> ref = rig.pCtl->referenceContours();
+    REQUIRE_FALSE(ref.isEmpty());
+    REQUIRE_FALSE(ref.first().pts.isEmpty());
+    CHECK(ref.first().pts.first().y() == doctest::Approx(21.0));
+    CHECK(ref.first().pts.first().x() == doctest::Approx(12.0));
+    CHECK(ref.first().strNode == QStringLiteral("形状匹配"));
+    CHECK(ref.first().color == quartz::abi::OverlayColor::Ng);
 }
