@@ -1,5 +1,6 @@
 // 20261012 ZJH Q5 easyTouch 式取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §1）
 #include "TouchSample.h"
+#include "RoiBase.h"   // 20261026 ZJH P2-d1：圆 / 转框的换算（编辑器画框同一套）
 #include "TouchInternal.h"     // 20261021 ZJH Q16b：斑点 / 匹配 / 读码 / OCR 的实现入口（TouchObjects.cpp / TouchReaders.cpp）
 #include "BaseTransform.h"     // 20261012 ZJH Q5 评审 A-5：ROI 参考系换算（与工具运行时同一套像素口径）
 #include "FramePick.h"         // 20261026 ZJH P2-c1：abi::frameOfCamera（与图像源算子同一个挑法）
@@ -1148,42 +1149,17 @@ QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const H
     // 20261021 ZJH Q16b：读码 / OCR 是 rect1（取舍 B-g）；斑点不写区域、匹配的模型框在参考图坐标里——原样
     if (eTool == TouchTool::BarCode || eTool == TouchTool::DataCode || eTool == TouchTool::Ocr) return detail::rect1FromBase(roiRef, hoBase);
     if (!touchTraits(eTool).bTunable) return roiRef;
-    QVariantMap out = roiRef;   // 20261012 ZJH 没动的键原样
-    const abi::BasePoint pt = abi::transformBasePoint(hoBase, roiRef.value(QStringLiteral("row")).toDouble(), roiRef.value(QStringLiteral("col")).toDouble());
-    out.insert(QStringLiteral("row"), pt.dRow);   // 20261012 ZJH 中心（像素口径，同工具）
-    out.insert(QStringLiteral("col"), pt.dCol);
-    if (eTool == TouchTool::Circle) {   // 20261012 ZJH 圆：半径乘等效缩放
-        out.insert(QStringLiteral("radius"), roiRef.value(QStringLiteral("radius")).toDouble() * abi::radiusScaleOfBase(hoBase));
-        return out;
-    }
-    const double dPhi = roiRef.value(QStringLiteral("phi")).toDouble();   // 20261012 ZJH 参考系里的方向
-    const abi::BaseLengthScale sc = abi::lengthScaleOfBase(hoBase, dPhi);
-    out.insert(QStringLiteral("phi"), dPhi + abi::rotationOfBase(hoBase));   // 20261012 ZJH 方向加基准的旋转
-    out.insert(QStringLiteral("len1"), roiRef.value(QStringLiteral("len1")).toDouble() * sc.dAlongLen1);
-    out.insert(QStringLiteral("len2"), roiRef.value(QStringLiteral("len2")).toDouble() * sc.dAlongLen2);
-    return out;
+    // 20261026 ZJH P2-d1：圆 / 转框的换算收进 roiFromBase（编辑器画框与这里同一套几何）
+    return roiFromBase(eTool == TouchTool::Circle ? QStringLiteral("circle") : QStringLiteral("rect2"), roiRef, hoBase).roi;
 }
 
 QVariantMap touchRoiToBase(TouchTool eTool, const QVariantMap& roiImg, const HalconCpp::HHomMat2D& hoBase) {
     // 20261021 ZJH Q16b：读码 / OCR 的 rect1 取旋转系外接（取舍 B-g）；斑点 / 匹配原样（同 FromBase）
     if (eTool == TouchTool::BarCode || eTool == TouchTool::DataCode || eTool == TouchTool::Ocr) return detail::rect1ToBase(roiImg, hoBase);
     if (!touchTraits(eTool).bTunable) return roiImg;
-    QVariantMap out = roiImg;
-    // 20261012 ZJH 像素口径的逆：p = M⁻¹(q + 0.5) − 0.5，就是拿逆矩阵再走一遍同一个变换
-    const abi::BasePoint pt = abi::transformBasePoint(hoBase.HomMat2dInvert(), roiImg.value(QStringLiteral("row")).toDouble(), roiImg.value(QStringLiteral("col")).toDouble());
-    out.insert(QStringLiteral("row"), pt.dRow);
-    out.insert(QStringLiteral("col"), pt.dCol);
-    if (eTool == TouchTool::Circle) {
-        const double dScale = abi::radiusScaleOfBase(hoBase);
-        out.insert(QStringLiteral("radius"), roiImg.value(QStringLiteral("radius")).toDouble() / std::max(1e-12, dScale));
-        return out;
-    }
-    const double dPhiRef = roiImg.value(QStringLiteral("phi")).toDouble() - abi::rotationOfBase(hoBase);   // 20261012 ZJH 参考系里的方向
-    const abi::BaseLengthScale sc = abi::lengthScaleOfBase(hoBase, dPhiRef);   // 20261012 ZJH 工具按参考系方向算缩放，这里同口径
-    out.insert(QStringLiteral("phi"), dPhiRef);
-    out.insert(QStringLiteral("len1"), roiImg.value(QStringLiteral("len1")).toDouble() / std::max(1e-12, sc.dAlongLen1));
-    out.insert(QStringLiteral("len2"), roiImg.value(QStringLiteral("len2")).toDouble() / std::max(1e-12, sc.dAlongLen2));
-    return out;
+    // 20261026 ZJH P2-d1：圆 / 转框的逆换算收进 roiToBase（像素口径的逆、按参考系方向算缩放：与原来逐位一致）
+    const QString strShape = eTool == TouchTool::Circle ? QStringLiteral("circle") : QStringLiteral("rect2");   // 20261026 ZJH 这把工具的形状
+    return roiToBase(strShape, RoiShown{strShape, roiImg}, hoBase, nullptr);
 }
 
 QString touchRoiKey(TouchTool eTool) {

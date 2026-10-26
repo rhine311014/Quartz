@@ -291,6 +291,9 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     const QString strCamNote = m_pView->cameraNote(strNode);   // 20261026 ZJH P2-c2：多相机工位里它读哪台
     // 20261026 ZJH 评审 I4：相机段放最前（第二行窄、从右边省略——读哪台比实例名要紧，不该最先被省掉）
     if (!strCamNote.isEmpty()) strLine2 = strLine2.isEmpty() ? strCamNote : strCamNote + QStringLiteral(" · ") + strLine2;   // i18n: skip（分隔符）
+    // 20261026 ZJH P2-d2：这一轮没成的原因放在最前（框一眼看出卡尺没找到边、斑点没套住），这一行改红字
+    const QString strFail = m_pView->failNote(strNode);
+    if (!strFail.isEmpty()) strLine2 = strLine2.isEmpty() ? strFail : strFail + QStringLiteral(" · ") + strLine2;   // i18n: skip（分隔符）
     QFont fBold = font();
     fBold.setBold(true);
     p.setFont(fBold);
@@ -307,7 +310,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     if (!strLine2.isEmpty()) {
         QFont fNorm = font();
         p.setFont(fNorm);
-        p.setPen(t.colorTextDim);
+        p.setPen(strFail.isEmpty() ? t.colorTextDim : t.colorNgText);   // 20261026 ZJH P2-d2：带没成原因的这一行红字
         const QFontMetricsF fm(fNorm);
         const QRectF rcLine2(rc.left() + 24.0, rc.center().y() + 2.0, std::max(20.0, rc.width() - 40.0 - dTimeW), rc.height() / 2.0 - 6.0);
         p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
@@ -574,6 +577,17 @@ void ToolFlowView::setNodeCameras(const QHash<QString, QString>& mapNodeCam) {
     if (mapNodeCam == m_mapNodeCam) return;   // 20261026 ZJH 没变（不重画）
     m_mapNodeCam = mapNodeCam;                // 20261026 ZJH 换上
     m_pCanvas->update();                      // 20261026 ZJH 重画框上的字
+}
+
+QString ToolFlowView::failNote(const QString& strNode) const {
+    if (!m_bHaveRun || isGroup(strNode)) return QString();   // 20261026 ZJH 没跑过 / 群组框：不写
+    const auto it = m_mapBriefs.constFind(strNode);            // 20261026 ZJH 这一轮的摘要
+    if (it == m_mapBriefs.cend()) return QString();            // 20261026 ZJH 这一轮没跑到它
+    const vision::NodeBrief& b = it.value();
+    // 20261026 ZJH 没成：同状态角标的口径（不通过 / 出错 / 超时 / 输入坏 / 配置错 / 没找到；评审 7），被停的不算（不是它的毛病）；跳过的另有斜纹
+    const bool bNotOk = badgeOf(b) >= 2 && b.status != abi::ToolStatus::Aborted;
+    if (!bNotOk) return QString();
+    return b.strError.section(QLatin1Char('\n'), 0, 0).trimmed();   // 20261026 ZJH 算子写的那句第一行（没写 = 空）
 }
 
 QString ToolFlowView::cameraNote(const QString& strNode) const {

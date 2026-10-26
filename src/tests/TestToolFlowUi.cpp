@@ -34,6 +34,8 @@
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
 #include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
+#include "NodeSetupController.h" // 20261026 ZJH P2-d 评审 6：写参数钩子的缝（commitRoi）
+#include "RoiBase.h"             // 20261026 ZJH P2-d 评审 6：控制器层用例的期望值（换算几何由 TestRoiBase 独立核）
 #include "AppSettings.h"         // 20261012 ZJH Q5 评审：改参不自动重跑（注入的试跑结果不被真跑冲掉）
 #include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
 #include "ExposePage.h"          // 20261015 ZJH Q13c-T4：「配方参数和结果」页
@@ -316,8 +318,44 @@ int scenarioFlow(const QString& strRoot) {
     b.nUs = 2345678;
     pView->setBriefs({b}, true);
     expect(pView->timeText(QStringLiteral("图像源")) == QStringLiteral("2.35 s"), "long run time in seconds", pView->timeText(QStringLiteral("图像源")));
+    // 20261026 ZJH P2-d2：没成的工具框上写原因（第一行）；成了的、跳过的、没写原因的不写
+    qv::NodeBrief bFail;
+    bFail.strNode = QStringLiteral("卡尺");
+    bFail.status = quartz::abi::ToolStatus::Failed;
+    bFail.strError = QStringLiteral("没找到边\n（阈值 30）");
+    qv::NodeBrief bNg = b;
+    bNg.strNode = QStringLiteral("斑点");
+    bNg.bOk = false;
+    bNg.strError = QStringLiteral("没套住");
+    pView->setBriefs({b, bFail, bNg}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没找到边") && pView->failNote(QStringLiteral("斑点")) == QStringLiteral("没套住"),
+           "a failed or NG tool shows why on its box", pView->failNote(QStringLiteral("卡尺")));
+    expect(pView->failNote(QStringLiteral("图像源")).isEmpty(), "a tool that ran fine shows no reason");
+    bFail.status = quartz::abi::ToolStatus::Skipped;
+    pView->setBriefs({b, bFail}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")).isEmpty(), "a skipped tool shows no reason");
+    // 20261026 ZJH P2-d 评审 7：同状态角标的口径——输入坏 / 配置错 / 没找到 / 超时也写；被停的不写（不是它的毛病）
+    qv::NodeBrief bBad = bFail;
+    bBad.status = quartz::abi::ToolStatus::BadInput;
+    bBad.strError = QStringLiteral("没有输入图");
+    qv::NodeBrief bCfg = bNg;
+    bCfg.status = quartz::abi::ToolStatus::ConfigError;
+    bCfg.strError = QStringLiteral("尚未示教");
+    qv::NodeBrief bMiss = bNg;
+    bMiss.strNode = QStringLiteral("判定");
+    bMiss.status = quartz::abi::ToolStatus::NotFound;
+    bMiss.strError = QStringLiteral("没找到");
+    pView->setBriefs({b, bBad, bCfg, bMiss}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没有输入图") && pView->failNote(QStringLiteral("斑点")) == QStringLiteral("尚未示教")
+           && pView->failNote(QStringLiteral("判定")) == QStringLiteral("没找到"), "bad input, config error and not found show why too", pView->failNote(QStringLiteral("斑点")));
+    bBad.status = quartz::abi::ToolStatus::Timeout;
+    bCfg.status = quartz::abi::ToolStatus::Aborted;
+    pView->setBriefs({b, bBad, bCfg}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没有输入图") && pView->failNote(QStringLiteral("斑点")).isEmpty(),
+           "a timeout shows why, an aborted tool does not", pView->failNote(QStringLiteral("斑点")));
     pView->setBriefs({}, false);
     expect(!pView->notExecuted(QStringLiteral("卡尺")), "no hatch before any run");
+    expect(pView->failNote(QStringLiteral("斑点")).isEmpty(), "no reason before any run");
     expect(pView->timeText(QStringLiteral("图像源")).isEmpty(), "no time before any run");
     // 20261011 ZJH ⑧ Del 键删除选中的工具（走编辑器带锁的删除），撤销快捷键挂在视图上
     expect(pView->clickNode(strNew3), "select the appended tool");
@@ -1087,6 +1125,22 @@ QString addedNode(const qv::Flow& flow, const QStringList& lstBefore) {
 
 // 20261012 ZJH Q5 评审 A-4 / A-5：经执行器的 finished 注入一轮试跑结果（真跑一轮要训练形状模板）。images：图键 → 图；
 // bases：节点 → 它看到的输入基准（纯平移：x = 行、y = 列）。编辑器只认世代号对得上的结果——场景开头先点过一次没帧的「试跑一帧」
+// 20261026 ZJH P2-d 评审 6：基准给整个仿射（带旋转）的那一份
+void injectTrialResultHom(LocalFlowRunner* pRunner, const std::shared_ptr<quartz::abi::Frame>& pFrame, const QHash<QString, HalconCpp::HImage>& images,
+                          const QHash<QString, HalconCpp::HHomMat2D>& bases) {
+    quartz::ui::LocalRunResult r;
+    r.bOk = true;
+    r.view.strStation = QString::fromLatin1(kSt);
+    r.view.nRunSeq = 2;
+    r.view.bOk = true;
+    r.view.bHasFrame = true;
+    r.view.pFrame = pFrame;
+    r.view.pDisplay = std::make_shared<qv::DisplayPack>();   // 20261026 ZJH 显示包不能空
+    r.images = images;
+    for (auto it = bases.cbegin(); it != bases.cend(); ++it) r.report.inputBases.insert(it.key(), quartz::abi::homToTuple(it.value()));   // 20261026 ZJH 参考系 → 这一帧
+    emit pRunner->finished(r);
+}
+
 void injectTrialResult(LocalFlowRunner* pRunner, const std::shared_ptr<quartz::abi::Frame>& pFrame, const QHash<QString, HalconCpp::HImage>& images,
                        const QHash<QString, QPointF>& bases) {
     quartz::ui::LocalRunResult r;
@@ -1445,6 +1499,207 @@ int scenarioTouch(const QString& strRoot) {
     pump(150);
     expect(!pEd->touchActive() && pBar->hintText().contains(QStringLiteral("取样已退出")), "a trial run without this tool's base ends touch and says why", pBar->hintText());
     return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261026 ZJH P2-d2（设计 docs/superpowers/specs/2026-10-26-quartz-p2d-roi-base-design.md 裁定 P2d-1..5）场景 roibase：跟着上游定位走的「卡尺」（接在位置修正下）——
+// 没试跑：点框拒、顶栏说先试跑；试跑了但上游没定到（坏位姿）：同样拒；注入一轮试跑（这一帧的基准右挪 100 列）：图上 300 列画的框写进去是 200 列（参考系），
+// 再画一次 250 列 → 150；接在图像源下的卡尺不跟定位：画在哪写哪。
+// 离屏跑的子进程里 HALCON 窗口开不出来（#5101），画完挂不上手柄——拖柄 / 改数值框 / 「完成」/「取消」/ 在图上编辑那几条走同一个写参数钩子，换算几何由 TestRoiBase 核
+int scenarioRoiBase(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261026 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();   // 20261026 ZJH 试跑结果从它的 finished 注入
+    expect(pStrip != nullptr && pBar != nullptr && pRunner != nullptr, "preview strip, tool bar and runner found");
+    if (!pStrip || !pBar || !pRunner) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261026 ZJH 改参不自动重跑（真跑会换掉注入的试跑结果）
+    {
+        QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);   // 20261026 ZJH 先点一次没帧的试跑：记下世代号，后面注入的才认
+        emit pBar->trialRunClicked();
+        for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);
+        expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+        pump(50);
+    }
+    pStrip->setParent(nullptr);   // 20261026 ZJH 大图要露面（同取样场景）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    const std::shared_ptr<quartz::abi::Frame> pFrame0 = touchFrame(touchFrameBytes());   // 20261026 ZJH 合成帧
+    feedTouchFrame(pEd, pFrame0);
+    pump(150);
+    const QString kCal = QStringLiteral("卡尺");   // 20261026 ZJH 接在位置修正下、跟着定位走
+    const auto fnCol = [pRig](const QString& strNode) { return effParam(pRig, strNode, "measureRoi").toMap().value(QStringLiteral("col")).toDouble(); };   // 20261026 ZJH 参数里框的中心列
+    const auto fnRect2 = [](double dRow, double dCol) {   // 20261026 ZJH 图上一个转框（不转、长 80 宽 20）
+        return QVariantMap{{QStringLiteral("row"), dRow}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 10.0}};
+    };
+    const auto fnDraw = [pStrip, pView, &fnRect2](double dCol) {   // 20261026 ZJH 点「测量框」、在图上 dCol 列画一个
+        emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+        pump(100);
+        const bool bDrawing = pView->roiDrawing();   // 20261026 ZJH 进没进画框态
+        if (bDrawing) {
+            emit pView->roiDrawn(fnRect2(240.0, dCol));
+            pump(200);
+        }
+        return bDrawing;
+    };
+    const double dColOrig = fnCol(kCal);   // 20261026 ZJH 原来的列
+    // 20261026 ZJH ① 没试跑：点框拒、说先试跑；参数不动
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(!fnDraw(300.0) && pBar->hintText().contains(QStringLiteral("试跑")), "a base-following caliper without a trial run refuses to draw and asks for one", pBar->hintText());
+    expect(std::fabs(fnCol(kCal) - dColOrig) < 1e-9, "nothing written while refused");
+    // 20261026 ZJH ② 试跑了、但上游这一帧没定到（坏位姿）：同样拒
+    {
+        quartz::ui::LocalRunResult r;   // 20261026 ZJH 同 injectTrialResult，基准换成坏位姿（六个 NaN）
+        r.bOk = true;
+        r.view.strStation = QString::fromLatin1(kSt);
+        r.view.nRunSeq = 2;
+        r.view.bOk = true;
+        r.view.bHasFrame = true;
+        r.view.pFrame = pFrame0;
+        r.view.pDisplay = std::make_shared<qv::DisplayPack>();
+        r.images.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+        r.report.inputBases.insert(kCal, quartz::abi::nanHomTuple());
+        emit pRunner->finished(r);
+        pump(150);
+    }
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(!fnDraw(300.0) && pBar->hintText().contains(QStringLiteral("试跑")), "a trial run whose locate failed this frame also refuses", pBar->hintText());
+    // 20261026 ZJH ③ 注入一轮试跑：卡尺看到的基准是右挪 100 列——图上 300 列画的写进去 200 列；再画 250 列 → 150
+    QHash<QString, HalconCpp::HImage> mapImages;   // 20261026 ZJH 只有底图
+    mapImages.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+    injectTrialResult(pRunner, pFrame0, mapImages, {{kCal, QPointF(0.0, 100.0)}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(fnDraw(300.0), "after a trial run the box can be drawn", pBar->hintText());
+    expect(std::fabs(fnCol(kCal) - 200.0) < 1e-3, "the drawn box is written in the reference frame (300 − 100)", QString::number(fnCol(kCal)));
+    expect(fnDraw(250.0), "draw again");
+    expect(std::fabs(fnCol(kCal) - 150.0) < 1e-3, "again in the reference frame (250 − 100)", QString::number(fnCol(kCal)));
+    // 20261026 ZJH ④ 接在图像源下的卡尺不跟定位：画在哪写哪
+    QString strWhy;
+    const QString strPlain = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strPlain.isEmpty(), "a caliper under the image source", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strPlain);
+    pump(100);
+    expect(fnDraw(300.0) && std::fabs(fnCol(strPlain) - 300.0) < 1e-3, "a caliper that does not follow the locate writes the drawn box as is", QString::number(fnCol(strPlain)));
+    // 20261026 ZJH ⑤ 评审 6：转过的基准（绕 (240, 300) 转 30°、再右挪 100 列）——卡尺（rect2）、斑点（rect1）、几何校正的裁剪框
+    const QString strRect = pEd->insertTool(QStringLiteral("Rectify"), QStringLiteral("几何校正"), QStringLiteral("位置修正"), &strWhy);
+    pump(150);
+    expect(!strRect.isEmpty(), "a rectify under the locate", strWhy);
+    HalconCpp::HHomMat2D hoRot;   // 20261026 ZJH 这一帧的基准
+    hoRot.HomMat2dIdentity();
+    hoRot = hoRot.HomMat2dRotate(30.0 * 3.14159265358979323846 / 180.0, 240.0, 300.0);
+    hoRot = hoRot.HomMat2dTranslate(0.0, 100.0);
+    const QString kBlob = QStringLiteral("斑点");   // 20261026 ZJH 接在位置修正下、参数是正框
+    injectTrialResultHom(pRunner, pFrame0, mapImages, {{kCal, hoRot}, {kBlob, hoRot}, {strRect, hoRot}});
+    pump(150);
+    const auto fnRoi = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey).toMap(); };   // 20261026 ZJH 参数里的框
+    const auto fnRoiNear = [](const QVariantMap& a, const QVariantMap& b) {   // 20261026 ZJH 各数值键都在 1e-6 以内
+        for (auto it = b.cbegin(); it != b.cend(); ++it) {
+            if (!a.contains(it.key()) || std::fabs(a.value(it.key()).toDouble() - it.value().toDouble()) > 1e-6) return false;
+        }
+        return true;
+    };
+    // 20261026 ZJH ⑤a 卡尺：图上不转的转框写进去方向是 −30°（换回参考系）
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(fnDraw(300.0), "draw on the caliper under a rotated base", pBar->hintText());
+    const QVariantMap roiCalExp = quartz::vision::roiToBase(QStringLiteral("rect2"), quartz::vision::RoiShown{QStringLiteral("rect2"), fnRect2(240.0, 300.0)}, hoRot, nullptr);
+    expect(fnRoiNear(fnRoi(kCal, "measureRoi"), roiCalExp) && std::fabs(fnRoi(kCal, "measureRoi").value(QStringLiteral("phi")).toDouble() + 30.0 * 3.14159265358979323846 / 180.0) < 1e-6,
+           "the caliper box comes back with the base rotation taken off", QString::number(fnRoi(kCal, "measureRoi").value(QStringLiteral("phi")).toDouble()));
+    // 20261026 ZJH ⑤b 斑点：图上新画的正框在转过的基准下按盖住它的正框写（宽高都比画的大）
+    pEd->focusNode(QString::fromLatin1(kSt), kBlob);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("roiRect1"));
+    pump(100);
+    expect(pView->roiDrawing(), "the blob box can be drawn", pBar->hintText());
+    const QVariantMap roiDrawn{{QStringLiteral("r1"), 220.0}, {QStringLiteral("c1"), 250.0}, {QStringLiteral("r2"), 260.0}, {QStringLiteral("c2"), 350.0}};   // 20261026 ZJH 宽 100 高 40
+    emit pView->roiDrawn(roiDrawn);
+    pump(200);
+    bool bBoxedExp = false;   // 20261026 ZJH 期望按外接写
+    const QVariantMap roiBlobExp = quartz::vision::roiToBase(QStringLiteral("rect1"), quartz::vision::RoiShown{QStringLiteral("rect1"), roiDrawn}, hoRot, &bBoxedExp);
+    const QVariantMap roiBlob = fnRoi(kBlob, "roiRect1");   // 20261026 ZJH 写进去的
+    expect(bBoxedExp && fnRoiNear(roiBlob, roiBlobExp), "a plain box drawn under a rotated base is written as the box that covers it", QString::number(roiBlob.value(QStringLiteral("c1")).toDouble()));
+    expect(roiBlob.value(QStringLiteral("c2")).toDouble() - roiBlob.value(QStringLiteral("c1")).toDouble() > 100.0 + 1.0
+           && roiBlob.value(QStringLiteral("r2")).toDouble() - roiBlob.value(QStringLiteral("r1")).toDouble() > 40.0 + 1.0, "the covering box is larger than the drawn one");
+    // 20261026 ZJH ⑤c 写参数钩子的缝（拖柄 / 改数字 / 「完成」都走它；离屏挂不上柄，直接从控制器提交）：这一次的换算还记着斑点的正框、图上摆的是 rect2
+    auto* pSetup = pEd->findChild<NodeSetupController*>();
+    auto* pProps = pEd->findChild<PropertyPanel*>();
+    expect(pSetup != nullptr && pProps != nullptr, "setup controller and property panel found");
+    if (!pSetup || !pProps) return 1;
+    const auto fnRect2At = [](double dPhiDeg) {   // 20261026 ZJH 图上一个转框（中心 (240, 400)、半长 50、半宽 20）
+        return QVariantMap{{QStringLiteral("row"), 240.0}, {QStringLiteral("col"), 400.0}, {QStringLiteral("phi"), dPhiDeg * 3.14159265358979323846 / 180.0},
+                           {QStringLiteral("len1"), 50.0}, {QStringLiteral("len2"), 20.0}};
+    };
+    pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), fnRect2At(30.0));   // 20261026 ZJH 柄跟着基准、没被转
+    pump(50);
+    const QVariantMap roiExact = fnRoi(kBlob, "roiRect1");
+    expect(std::fabs(roiExact.value(QStringLiteral("c2")).toDouble() - roiExact.value(QStringLiteral("c1")).toDouble() - 100.0) < 1e-6
+           && std::fabs(roiExact.value(QStringLiteral("r2")).toDouble() - roiExact.value(QStringLiteral("r1")).toDouble() - 40.0) < 1e-6,
+           "a rect2 handle along the base comes back as the exact plain box", QString::number(roiExact.value(QStringLiteral("c2")).toDouble() - roiExact.value(QStringLiteral("c1")).toDouble()));
+    QSignalSpy spyCommit(pProps, &PropertyPanel::paramCommitted);   // 20261026 ZJH 写没写
+    {
+        QVariantMap roiAlmost = fnRect2At(30.0);   // 20261026 ZJH 同一个框、只差舍入（1e-8 像素）：来回换算的那种差
+        roiAlmost.insert(QStringLiteral("row"), 240.0 + 1e-8);
+        pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), roiAlmost);
+    }
+    pump(50);
+    expect(spyCommit.isEmpty(), "the same box again (rounding apart) is not written again", QString::number(spyCommit.count()));
+    pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), fnRect2At(40.0));   // 20261026 ZJH 柄被转了 10°
+    pump(50);
+    const QVariantMap roiTurned = fnRoi(kBlob, "roiRect1");
+    expect(spyCommit.count() == 1 && roiTurned.value(QStringLiteral("c2")).toDouble() - roiTurned.value(QStringLiteral("c1")).toDouble() > 100.0 + 1.0,
+           "a turned handle on a plain box is written as its covering box", QString::number(spyCommit.count()));
+    pSetup->commitRoi(QString::fromLatin1(kSt), strPlain, QStringLiteral("measureRoi"), fnRect2(240.0, 333.0));   // 20261026 ZJH 别的节点：这次的换算不管它
+    pump(50);
+    expect(std::fabs(fnCol(strPlain) - 333.0) < 1e-9, "a box for another node is written as is", QString::number(fnCol(strPlain)));
+    // 20261026 ZJH ⑤d 几何校正的裁剪框跟着带旋转的基准取外接框：点框就拒、不切方式
+    pEd->focusNode(QString::fromLatin1(kSt), strRect);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("cropRoi"));
+    pump(100);
+    // 20261026 ZJH 视图的画框态是上面手发 roiDrawn 留下的（离屏没真画），不拿它判；看顶栏与参数
+    expect(pBar->hintText().contains(QStringLiteral("外接框")), "the rectify crop box under a rotated base refuses to draw", pBar->hintText());
+    expect(effParam(pRig, strRect, "mode").toString() == QStringLiteral("align"), "and the mode is not switched to crop", effParam(pRig, strRect, "mode").toString());
+    // 20261026 ZJH ⑥ 评审次要：这一帧的基准是奇异的（全零：求不了逆）——当没定到，拒、说先试跑（不然写的时候求逆抛异常）
+    injectTrialResultHom(pRunner, pFrame0, mapImages, {{kCal, quartz::abi::homFromTuple(QVariantList{0.0, 0.0, 0.0, 0.0, 0.0, 0.0})}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    const double dColBeforeSing = fnCol(kCal);   // 20261026 ZJH 拒之前的列
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pBar->hintText().contains(QStringLiteral("试跑")), "a singular base this frame refuses like a failed locate", pBar->hintText());
+    if (pView->roiDrawing()) {   // 20261026 ZJH 没拒（变异下）：画一笔，写参数时求逆
+        emit pView->roiDrawn(fnRect2(240.0, 300.0));
+        pump(200);
+    }
+    expect(std::fabs(fnCol(kCal) - dColBeforeSing) < 1e-9, "nothing written under a singular base", QString::number(fnCol(kCal)));
+    // 20261026 ZJH ⑦ 裁定 P2d-2：模型区在参考图坐标里、永不跟定位——接在位置修正下、指定区域搜索（这时它跟定位）的形状匹配，模型区画在哪写哪
+    const QString strSm2 = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), QStringLiteral("位置修正"), &strWhy);
+    pump(150);
+    expect(!strSm2.isEmpty(), "a shape match under the locate", strWhy);
+    expect(pEd->setParamValue(strSm2, QStringLiteral("searchMode"), QStringLiteral("roi"), &strWhy), "its search follows the locate (search in region)", strWhy);
+    pump(100);
+    injectTrialResult(pRunner, pFrame0, mapImages, {{strSm2, QPointF(0.0, 100.0)}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), strSm2);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("modelRoi"));
+    pump(100);
+    emit pView->roiDrawn(QVariantMap{{QStringLiteral("r1"), 200.0}, {QStringLiteral("c1"), 250.0}, {QStringLiteral("r2"), 280.0}, {QStringLiteral("c2"), 350.0}});
+    pump(300);
+    const QVariantMap roiModel = fnRoi(strSm2, "modelRoi");   // 20261026 ZJH 写进去的模型区
+    expect(std::fabs(roiModel.value(QStringLiteral("c1")).toDouble() - 250.0) < 1e-6 && std::fabs(roiModel.value(QStringLiteral("c2")).toDouble() - 350.0) < 1e-6,
+           "the model region is written as drawn (reference image coordinates, never follows the locate)",
+           QString::number(roiModel.value(QStringLiteral("c1")).toDouble()) + QStringLiteral(" ") + pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
 }
 
 // 20261012 ZJH Q5-T6 场景 tuned：调过的参数高亮（工作区页签与属性面板 3 秒、期内重建照亮、别的工具不亮、到期清）与「调优」按钮
@@ -3086,6 +3341,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
     else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot); // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
     else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot); // 20261026 ZJH P2-c3 图像源页就地改相机
+    else if (strScenario == QStringLiteral("roibase")) nRc = scenarioRoiBase(strRoot);       // 20261026 ZJH P2-d2 画框按定位基准换算
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3234,4 +3490,11 @@ TEST_CASE("P2-c3 source page cameras: exposure / gain per station camera edit li
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS sourcecams")));
+}
+
+TEST_CASE("P2-d2 editor boxes follow the locate base: without a trial run, or when the locate failed this frame, a base-following caliper refuses to draw; after one a drawn box is written in the reference frame; a caliper under the image source writes as drawn") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("roibase"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
 }

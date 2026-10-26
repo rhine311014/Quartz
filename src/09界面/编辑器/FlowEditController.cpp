@@ -47,6 +47,7 @@
 #include "FlowCanvas.h"
 #include "HalconView.h"
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样与一键调优的算法
+#include "RoiBase.h"       // 20261026 ZJH P2-d2：画框 / 摆柄按定位基准换算（roiFromBase / roiToBase）
 #include "BaseTransform.h" // 20261012 ZJH Q5 评审 A-5：试跑记下的基准六元组 → 矩阵
 #include "CheckItem.h"     // 20261012 ZJH Q5 评审 A-5：abi::kFieldBase（谁发基准）
 #include <algorithm>       // 20261012 ZJH Q5：std::clamp（拾取半径按缩放换算）
@@ -96,6 +97,28 @@
 #include <QWidget>
 
 namespace quartz::ui {
+
+namespace {
+// 20261026 ZJH 评审：来回换算的舍入（像素，远小于界面显示的位数）
+constexpr double kRoiSameTol = 1e-6;
+// 20261026 ZJH P2-d2：两个框的各个数值键相差都在 dTol 以内（来回换算只差舍入）——一样就不写
+bool sameRoiValue(const QVariantMap& a, const QVariantMap& b, double dTol) {
+    if (a.size() != b.size()) return false;   // 20261026 ZJH 键数不同（形状变了）
+    for (auto it = b.cbegin(); it != b.cend(); ++it) {
+        if (!a.contains(it.key())) return false;   // 20261026 ZJH 少了键
+        const QVariant& va = a.value(it.key());     // 20261026 ZJH 原来的值
+        bool bNumA = false, bNumB = false;          // 20261026 ZJH 是不是数
+        const double dA = va.toDouble(&bNumA);
+        const double dB = it.value().toDouble(&bNumB);
+        if (bNumA && bNumB) {
+            if (std::abs(dA - dB) > dTol) return false;   // 20261026 ZJH 数值差得多
+        } else if (va != it.value()) {
+            return false;   // 20261026 ZJH 别的（字符串等）不同
+        }
+    }
+    return true;   // 20261026 ZJH 一样
+}
+}   // namespace
 
 FlowEditController::FlowEditController(vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strSolutionPath, QWidget* pParent)
@@ -656,7 +679,20 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
                 QZ_LOGW("FlowEditController", QStringLiteral("ROI 提交目标与面板当前节点不一致，按发起时的 %1/%2 提交").arg(strStation, strNode));
                 showPanelNode(strStation, strNode);
             }
-            m_pProps->applyRoi(strKey, roi);
+            // 20261026 ZJH P2-d2：跟着上游基准走的工具——图上的框换回参考系再写（「完成」那一下写在会话收尾之后，所以按钉住的工位 / 节点 / 键认，不看 m_roiLive）
+            if (!(m_roiBaseCtx.bActive && m_roiBaseCtx.strStation == strStation && m_roiBaseCtx.strNode == strNode && m_roiBaseCtx.strKey == strKey)) {
+                m_pProps->applyRoi(strKey, roi);   // 20261026 ZJH 不换算：原样写
+                return;
+            }
+            bool bBoxed = false;   // 20261026 ZJH 按外接框写的
+            const QVariantMap roiWrite = vision::roiToBase(m_roiBaseCtx.strParamShape, vision::RoiShown{m_roiBaseCtx.strShownShape, roi}, m_roiBaseCtx.hoBase, &bBoxed);   // 20261026 ZJH 写进参数的那一份
+            m_roiBaseCtx.bLastBoxed = bBoxed;   // 20261026 ZJH 提示要说
+            PropertyModel model;   // 20261026 ZJH 参数此刻的值
+            model.setNode(m_solution, m_registry, strStation, strNode);
+            // 20261026 ZJH 来回换算只差舍入：不写（不白记一步审计、不白重跑）
+            if (!sameRoiValue(model.value(strKey).toMap(), roiWrite, kRoiSameTol)) m_pProps->applyRoi(strKey, roiWrite);
+            // 20261026 ZJH 评审 3：拖柄 / 改数字时按外接框写了（rect1 被转了）——不论这回写没写，柄与数值框都摆回存值、顶栏说一句（画完那条在 roiDrawn 里自己摆：那时柄还没挂上）
+            if (bBoxed && m_roiLive.bActive && !m_roiLive.bDrawing && m_pPreview->view()->roiEditing()) resyncRoiToStored(strStation, strNode, strKey);
         },
         // 提示区：控制器的每句人话都落在编辑区顶栏
         [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
@@ -701,23 +737,35 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         if (!m_roiLive.bActive || !m_roiLive.bDrawing) return;
         m_roiLive.bDrawing = false;
         commitRoiLive(roi);
+        // 20261026 ZJH P2-d2：跟着定位走的工具——柄按写进去的值（参考系）换回这一帧摆（rect1 跟着转过的定位摆成转框：运行时就是那个框）
+        QString strShownShape = m_roiLive.strShape;   // 20261026 ZJH 摆柄的形状
+        QVariantMap roiShown = roi;                   // 20261026 ZJH 摆柄的值
+        if (m_roiBaseCtx.bActive) {
+            const vision::RoiShown shown = storedRoiShown(m_roiLive.strStation, m_roiLive.strNode, m_roiLive.strKey);   // 20261026 ZJH 写进去的值换到这一帧
+            strShownShape = shown.strShape;
+            roiShown = shown.roi;
+            m_roiBaseCtx.strShownShape = strShownShape;   // 20261026 ZJH 之后拖柄 / 改数字按这个形状换回去
+            m_roiLive.strShape = strShownShape;           // 20261026 ZJH 数值框跟着这个形状
+        }
         // 挂手柄：控制器钉目标、自动冻结（已冻就不重复）、亮完成 / 取消、锁界面（已锁，幂等）
         m_pSetup->setTarget(m_roiLive.strStation, m_roiLive.strNode);
-        m_pSetup->onRoiEditRequested(m_roiLive.strKey, m_roiLive.strShape, roi);
+        m_pSetup->onRoiEditRequested(m_roiLive.strKey, strShownShape, roiShown);
         if (!m_pPreview->view()->roiEditing()) {   // 挂不上（窗口没就绪等）：框已经写进去了，就此收尾
             finishRoiLive();
             return;
         }
-        m_pPreview->setRoiFields(m_roiLive.strShape, roi);
-        m_pToolBar->setHint(tr("已写进「%1」。拖手柄或改上面的数字微调，松手就生效；好了点「完成」，「取消」退回框之前")
-                                .arg(m_roiLive.strLabel), false, true);
+        m_pPreview->setRoiFields(strShownShape, roiShown);
+        QString strHint = tr("已写进「%1」。拖手柄或改上面的数字微调，松手就生效；好了点「完成」，「取消」退回框之前").arg(m_roiLive.strLabel);   // 20261026 ZJH 提示
+        if (m_roiBaseCtx.bActive) strHint += roiBaseHintSuffix();   // 20261026 ZJH P2d-4：说一句框跟着定位（按外接框写了也说）
+        m_pToolBar->setHint(strHint, false, true);
     });
     // 20260930 ZJH 方案 G 数值框：用户改了数 → 把手柄挪过去并写进参数
     connect(m_pPreview, &PreviewStrip::roiFieldsEdited, this, [this](const QVariantMap& roi) {
         if (!m_roiLive.bActive || m_roiLive.bDrawing) return;
         if (!m_pPreview->view()->setCurrentRoi(roi)) return;   // 挪不了（多边形 / 不在编辑态）：不写
+        m_roiBaseCtx.bResynced = false;   // 20261026 ZJH 评审 3：钩子按外接框写了会自己摆回存值
         commitRoiLive(roi);
-        m_pPreview->setRoiFields(m_roiLive.strShape, roi);      // 按写进去的值重摆（小数位数等）
+        if (!m_roiBaseCtx.bResynced) m_pPreview->setRoiFields(m_roiLive.strShape, roi);   // 按写进去的值重摆（小数位数等；钩子摆过了就不再按输入盖回去）
     });
     connect(m_pPreview->view(), &HalconView::roiEdited,        m_pSetup, &NodeSetupController::onRoiEdited);
     connect(m_pPreview->view(), &HalconView::roiEditCancelled, m_pSetup, &NodeSetupController::onRoiEditCancelled);
@@ -1060,6 +1108,16 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
         refreshRoiTools();
         return;
     }
+    // 20261026 ZJH P2-d 评审：跟着定位走的工具没有这一帧的基准——在切形状（会写参数、记审计）之前就拒
+    flushSync();   // 20261026 ZJH 评审 1：排着的草稿同步先做掉（刚改名的节点按新名字对得上）
+    {
+        RoiBaseCtx ctxPre;    // 20261026 ZJH 只核不用
+        QString strWhyPre;    // 20261026 ZJH 拒的原因
+        if (!roiBaseFor(strStation, strNode, strKey, rowRoi.strRoiShape.isEmpty() ? QStringLiteral("rect1") : rowRoi.strRoiShape, &ctxPre, &strWhyPre)) {
+            m_pToolBar->setHint(strWhyPre, true);
+            return;
+        }
+    }
     // 20261025 ZJH P2-b4a：这一次框选（连同下面切形状、画区域即训练顺带存的参考图、模板清单镜像）算撤销栈里的一步——改前在动手前取
     openUndoBracket(UndoBracketKind::Box, strStation, strNode, tr("框「%1」的%2").arg(strNode, rowRoi.strLabel));
     if (!model.isVisible(rowRoi) && !rowRoi.strDependKey.isEmpty() && !rowRoi.lstShowWhen.isEmpty()) {
@@ -1094,12 +1152,22 @@ void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString
     if (!beginRoiLive(strKey, false)) return;   // 面板空着 / 键不在节点里：不知道框的是谁
     // 20261025 ZJH P2-b4a：这一次调框算一步（beginRoiLive 什么都没写；模板已认出，文件按它抓）
     openUndoBracket(UndoBracketKind::Box, m_roiLive.strStation, m_roiLive.strNode, tr("调「%1」的%2").arg(m_roiLive.strNode, m_roiLive.strLabel));
-    m_roiLive.strShape = strShape;              // 面板那一行给的形状（与规格同源）
+    // 20261026 ZJH P2-d2：跟着定位走的工具——参数里的框（参考系）换到这一帧再摆柄、填数值框
+    QString strShownShape = strShape;   // 20261026 ZJH 摆柄的形状
+    QVariantMap roiShown = roi;         // 20261026 ZJH 摆柄的值
+    if (m_roiBaseCtx.bActive) {
+        const vision::RoiShown shown = vision::roiFromBase(strShape, roi, m_roiBaseCtx.hoBase);
+        strShownShape = shown.strShape;
+        roiShown = shown.roi;
+        m_roiBaseCtx.strParamShape = strShape;          // 20261026 ZJH 面板那一行的形状
+        m_roiBaseCtx.strShownShape = strShownShape;     // 20261026 ZJH 之后按它换回去
+    }
+    m_roiLive.strShape = strShownShape;         // 面板那一行给的形状（与规格同源；20261026 ZJH 跟着定位转过的 rect1 摆成 rect2）
     // 20261007 ZJH P2-5a R-119：开了取图变换的 BV 位置，框的坐标是变换后图上的——大图换成变换后的图再挂手柄（收尾弹回）
     beginBvWorkImage(m_roiLive.strStation, m_roiLive.strNode, true);                                // 20261007 ZJH R-119：大图换成变换后的工作图
     // 钉住作用目标：面板此刻显示的节点就是发起框选的节点，控制器按它提交（防同名键串台）
     m_pSetup->setTarget(m_roiLive.strStation, m_roiLive.strNode);
-    m_pSetup->onRoiEditRequested(strKey, strShape, roi);   // 挂手柄、自动冻结、亮完成 / 取消、锁界面
+    m_pSetup->onRoiEditRequested(strKey, strShownShape, roiShown);   // 挂手柄、自动冻结、亮完成 / 取消、锁界面
     if (!m_pPreview->view()->roiEditing()) {   // 挂不上（同步失败，控制器已复原界面）：状态清掉
         m_roiLive = RoiLive();
         endBvWorkImage();                      // 20261007 ZJH P2-5a：压上去的变换后工作图一并弹回
@@ -1107,8 +1175,10 @@ void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString
         return;
     }
     m_pPreview->setRoiToolEditing(strKey);
-    m_pPreview->setRoiFields(strShape, roi);
-    m_pToolBar->setHint(tr("拖「%1」的手柄或改上面的数字，松手就生效；好了点「完成」，「取消」退回改之前").arg(m_roiLive.strLabel), false, true);
+    m_pPreview->setRoiFields(strShownShape, roiShown);
+    QString strHint = tr("拖「%1」的手柄或改上面的数字，松手就生效；好了点「完成」，「取消」退回改之前").arg(m_roiLive.strLabel);   // 20261026 ZJH 提示
+    if (m_roiBaseCtx.bActive) strHint += roiBaseHintSuffix();   // 20261026 ZJH P2d-4：数值框是这一帧的坐标
+    m_pToolBar->setHint(strHint, false, true);
 }
 
 void FlowEditController::lockEditorUiForRoi(bool bLock) {
@@ -1144,6 +1214,7 @@ void FlowEditController::onRoiSessionStateChanged(bool bActive) {
 // ---- 20260930 ZJH 方案 G：松手就生效（用户 09-30 选 A）----
 
 bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
+    m_roiBaseCtx = RoiBaseCtx();   // 20261026 ZJH 评审：上一次的换算作废（它「完成」那一下在 wrapUpActiveRoi 里已经写过了）
     const QString strStation = m_pProps->station();   // 面板此刻指着的工位 / 节点：框出来的值写进它
     const QString strNode = m_pProps->node();
     if (strNode.isEmpty()) return false;
@@ -1165,10 +1236,86 @@ bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
         // 20260930 ZJH 模型区是模板的一部分：多模板时先认出框的是哪一份（认不出就不开始，顶栏已说原因），
         // 每次写完镜像回它；控制器「画区域即训练」存参考图时文件名也按这一份起。别的区域参数与模板无关
         if (strKey == keyModelRoi() && !resolveInlineTemplate(strStation, strNode, &live.nTplIndex)) return false;
+        // 20261026 ZJH P2-d2 P2d-1：跟着上游定位走的工具要这一帧的基准（没试跑 / 上游没定到：拒，顶栏说先试跑）
+        RoiBaseCtx ctx;      // 20261026 ZJH 这一次的换算
+        QString strWhyBase;  // 20261026 ZJH 拒的原因
+        flushSync();         // 20261026 ZJH 评审 1：排着的草稿同步先做掉（刚改名的节点按新名字对得上；随后开步也要做）
+        if (!roiBaseFor(strStation, strNode, strKey, live.strShape, &ctx, &strWhyBase)) {
+            m_pToolBar->setHint(strWhyBase, true);
+            return false;
+        }
+        m_roiBaseCtx = ctx;   // 20261026 ZJH 换上（不换算的工具清成不换）
         m_roiLive = live;
         return true;
     }
     return false;   // 这个键不是这个节点的区域参数
+}
+
+bool FlowEditController::roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy) const {
+    *pOut = RoiBaseCtx();   // 20261026 ZJH 缺省不换
+    if (strKey == keyModelRoi()) return true;   // 20261026 ZJH P2d-2：模型区在参考图坐标里，永不跟定位
+    if (strStation != m_strStation) return true;   // 20261026 ZJH 不是编辑器此刻的工位（试跑记下的基准属于它）：不换
+    const vision::Flow flowEff = m_model.effectiveFlow();   // 20261026 ZJH 草稿拓扑 + 方案参数（与取样同一口径）
+    // 20261026 ZJH 评审 1：strNode 是方案名，草稿流程与试跑记下的基准按草稿名——先换成草稿里现在的名字、再回核对得上
+    const QString strCur = m_model.curNameOf(strNode);   // 20261026 ZJH 草稿名（没改过就是它自己）
+    const vision::FlowNode* pNode = strCur.isEmpty() ? nullptr : flowEff.node(strCur);   // 20261026 ZJH 这个工具（草稿里）
+    if (!pNode || m_model.liveNameOf(strCur) != strNode) {   // 20261026 ZJH 草稿里对不上（刚改名还没同步、或这名字被别的节点占了）
+        if (pWhy) *pWhy = tr("「%1」在编辑区里的改动还没同步到方案（改了名或结构）：等同步完再框").arg(strNode);
+        return false;   // 20261026 ZJH 拒（原来静默不换，写进去的可能是错的坐标）
+    }
+    // 20261026 ZJH 不跟定位、或上游没有发基准的：运行时就是这一帧的坐标，不换
+    if (!vision::followsBase(pNode->strType, pNode->params, &m_registry) || !baseProducerUpstream(flowEff, strCur)) return true;
+    const QVariantList lstBase = m_bLocalResult ? recordedBase(flowEff, strCur) : QVariantList();   // 20261026 ZJH 试跑记下的这一帧的基准
+    bool bValid = lstBase.size() == 6;   // 20261026 ZJH 位姿六元组
+    for (const QVariant& v : lstBase) bValid = bValid && std::isfinite(v.toDouble());   // 20261026 ZJH 坏位姿是六个 NaN（上游没定到）
+    const HalconCpp::HHomMat2D hoBase = bValid ? abi::homFromTuple(lstBase) : HalconCpp::HHomMat2D();   // 20261026 ZJH 这一帧的基准
+    if (bValid) bValid = abi::radiusScaleOfBase(hoBase) > 1e-9;   // 20261026 ZJH 评审：奇异的基准求不了逆（会抛），当没定到
+    if (!bValid) {
+        if (pWhy) *pWhy = tr("「%1」跟着上游的定位走：先试跑一次（顶栏「试跑一帧」）再框——框要按这一帧的定位换算，不换写进去的是错的坐标").arg(strNode);
+        return false;   // 20261026 ZJH 拒
+    }
+    const bool bRotated = std::abs(abi::rotationOfBase(hoBase)) >= vision::kRoiRect1RotTolRad;   // 20261026 ZJH 基准带旋转
+    // 20261026 ZJH 评审：只认 rect1 / rect2 / circle（别的形状换不了），基准不是单位阵时不让画
+    if (!vision::roiBaseShapeKnown(strShape)) {
+        if (pWhy) *pWhy = tr("「%1」跟着上游的定位走，这种形状的框换算不了：改用矩形 / 转框 / 圆").arg(strNode);
+        return false;   // 20261026 ZJH 拒
+    }
+    // 20261026 ZJH 评审 2：矫正的裁剪框运行时取的是四角变换后的外接框（不是转框）——定位带着旋转时画了也落不准：拒、说用对齐模式
+    if (pNode->strType == QLatin1String("Rectify") && strKey == QLatin1String("cropRoi") && bRotated) {
+        if (pWhy) *pWhy = tr("「%1」的裁剪框跟着带旋转的定位取外接框，在这一帧上画不准：先关掉定位旋转或改用对齐模式再框").arg(strNode);
+        return false;   // 20261026 ZJH 拒
+    }
+    pOut->bActive = true;               // 20261026 ZJH 要换
+    pOut->strStation = strStation;
+    pOut->strNode = strNode;
+    pOut->strKey = strKey;
+    pOut->strParamShape = strShape;     // 20261026 ZJH 参数的形状
+    pOut->strShownShape = strShape;     // 20261026 ZJH 新画先按参数的形状画（摆柄时再换）
+    pOut->hoBase = hoBase;              // 20261026 ZJH 参考系 → 这一帧
+    return true;   // 20261026 ZJH 要换
+}
+
+void FlowEditController::resyncRoiToStored(const QString& strStation, const QString& strNode, const QString& strKey) {
+    const vision::RoiShown shown = storedRoiShown(strStation, strNode, strKey);   // 20261026 ZJH 存值换到这一帧
+    m_roiBaseCtx.strShownShape = shown.strShape;   // 20261026 ZJH 之后按它换回去
+    m_roiLive.strShape = shown.strShape;           // 20261026 ZJH 数值框跟着这个形状
+    m_roiBaseCtx.bResynced = true;                 // 20261026 ZJH 改数字那条别再按输入盖回去
+    m_pPreview->view()->setCurrentRoi(shown.roi);  // 20261026 ZJH 柄摆过去（若再报一次停住：换算回来同值，不写）
+    m_pPreview->setRoiFields(shown.strShape, shown.roi);   // 20261026 ZJH 数值框摆过去
+    m_pToolBar->setHint(tr("调「%1」").arg(m_roiLive.strLabel) + roiBaseHintSuffix(), false, true);   // 20261026 ZJH 说一句（按外接框写了）
+}
+
+vision::RoiShown FlowEditController::storedRoiShown(const QString& strStation, const QString& strNode, const QString& strKey) const {
+    PropertyModel model;   // 20261026 ZJH 参数此刻的值
+    model.setNode(m_solution, m_registry, strStation, strNode);
+    return vision::roiFromBase(m_roiBaseCtx.strParamShape, model.value(strKey).toMap(), m_roiBaseCtx.hoBase);   // 20261026 ZJH 换到这一帧
+}
+
+QString FlowEditController::roiBaseHintSuffix() const {
+    // 20261026 ZJH P2d-4：框与数值框是这一帧的坐标；按外接框写了另说一句（rect1 只能是正的）
+    QString str = tr("（框跟着定位：图上坐标按这一帧的定位换算后写进参数）");
+    if (m_roiBaseCtx.bLastBoxed) str += tr("。定位带着旋转、这个框只能是正的：按能盖住画的那块写了，运行时跟着定位转");
+    return str;   // 20261026 ZJH 交回
 }
 
 void FlowEditController::startRoiDraw(const QString& strKey) {

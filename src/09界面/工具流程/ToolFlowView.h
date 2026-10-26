@@ -44,6 +44,8 @@ public:
     // 20261026 ZJH P2-c2：多相机工位里各工具读哪台相机（节点 → 相机；空表 = 单相机工位不写）——框上第二行写「读 CamB」
     void setNodeCameras(const QHash<QString, QString>& mapNodeCam);
     QString cameraNote(const QString& strNode) const;   // 20261026 ZJH 框上那句（没有 = 空；群组框不写；用例看）
+    // 20261026 ZJH P2-d2：这一轮这个工具没成的原因（框上第二行最前、红字：没找到边 / 没套住…）——算子写的那句的第一行；没跑过 / 成了 / 没写原因 = 空；群组框不写
+    QString failNote(const QString& strNode) const;
     QString runFooterText() const;                                              // 20261021 ZJH 用例看
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉

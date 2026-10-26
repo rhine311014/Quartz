@@ -2,6 +2,12 @@
 
 ## [2026-10-26]
 
+### 19:08 - P2-d 测量框随定位基准换算
+- **修改文件**: `src/01视觉内核/取样/RoiBase.h/.cpp`（新增）, `src/01视觉内核/取样/TouchSample.cpp`, `src/01视觉内核/CMakeLists.txt`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/工具流程/ToolFlowView.h/.cpp`, `src/tests/TestRoiBase.cpp`（新增）, `src/tests/TestToolFlowUi.cpp`, `src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2d-roi-base-design.md`（新增）
+- **修改类型**: 修改
+- **修改内容**: 先核：工作区画框 / 摆柄 / 数值框两个方向都没按定位基准换算（跟着定位走的工具写进去的是错的坐标）。改：按形状换算 ROI 的纯函数（rect2 / circle 精确，rect1 跟着转过的基准摆成转框、写回角度没动精确回 rect1、转过了按外接框写），编辑器写参数钩子换回参考系、摆柄换到这一帧，没试跑 / 上游没定到不让画；工具框第二行写这一轮没成的原因。评审（Sonnet）无严重；重要 7 项（草稿名回核、矫正裁剪框、按外接写后重摆柄、独立对照、缩放 / 负角 / 容差、控制器缝、失败原因口径）与次要全部按条修；变异 32 处（30 + 补测复跑 2）：30 杀，2 处等价（退出本地结果态时基准一并清掉、奇异检查对 NaN 也拒）；全量 4545 条两遍全绿
+- **关联功能**: P2 里程碑 1 · P2-d 测量框
+
 ### 14:09 - P2-e2b 装配按相机合格
 - **修改文件**: `src/09界面/运行画面/GridTiles.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestGridTiles.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`
 - **修改类型**: 新增

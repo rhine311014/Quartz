@@ -50,6 +50,7 @@
 #include "NodeRefCheck.h"      // 20260927 ZJH ② 复查 R1：newApplyRefErrors 的返回类型
 #include "ExposeTypes.h"     // 20261015 ZJH Q13c-T3：开放项与开放结果的值（m_mapLastExposed）
 #include "RecordView.h"
+#include "RoiBase.h"       // 20261026 ZJH P2-d 评审 3：storedRoiShown 的返回类型
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
@@ -648,6 +649,26 @@ private:
         int      nTplIndex = -1;       // 20260930 ZJH 多模板时框的是第几份模板的模型区（每次写完镜像回它）；-1 = 单模板 / 不是模型区
     };
     RoiLive m_roiLive;
+    // 20261026 ZJH P2-d2（设计 2026-10-26-quartz-p2d-roi-base-design 裁定 P2d-1..5）：这一次框会话的基准换算——跟着上游基准走的工具运行时把 ROI 参数当参考系坐标，
+    // 图上画的 / 摆的 / 数值框里的是这一帧的坐标，写进去之前换回参考系、摆柄之前换到这一帧。不随 m_roiLive 清（「完成」那一下写在会话收尾之后），下一次开框重算
+    struct RoiBaseCtx {
+        bool                 bActive = false;                    // 要换算
+        QString              strStation, strNode, strKey;        // 哪个工位 / 节点 / 键（写参数钩子按它认）
+        QString              strParamShape;                      // 参数的形状
+        QString              strShownShape;                      // 此刻图上摆的形状（rect1 跟着转过的基准摆成 rect2）
+        HalconCpp::HHomMat2D hoBase;                             // 参考系 → 这一帧（试跑记下的）
+        bool                 bLastBoxed = false;                 // 最近一次写回按外接框写的（rect1 被转了 / 在转过的基准下新画正框）
+        bool                 bResynced = false;                  // 20261026 ZJH 评审 3：写参数钩子刚把柄与数值框摆回存值（改数字那条别再按输入盖回去）
+    };
+    RoiBaseCtx m_roiBaseCtx;
+    // 20261026 ZJH 这个键要不要按基准换（跟着上游基准走、上游有发基准的、不是模型区）；要换就把这一帧的基准填进 pOut；要换却没有这一帧的基准（没试跑 / 上游没定到）
+    // 返回假、*pWhy 说原因（P2d-1：不让画——原来照样能画，写进去的是错的坐标）
+    bool roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy) const;
+    QString roiBaseHintSuffix() const;   // 20261026 ZJH 提示条后面那半句（框跟着定位；按外接框写了也说）
+    // 20261026 ZJH 评审 3：参数里这个框（参考系）换到这一帧的样子（摆柄、数值框）——画完、拖柄 / 改数字按外接框写了之后共用
+    vision::RoiShown storedRoiShown(const QString& strStation, const QString& strNode, const QString& strKey) const;
+    // 20261026 ZJH 评审 3：按外接框写了之后柄与数值框摆回存值、顶栏说一句（写参数钩子里用）
+    void resyncRoiToStored(const QString& strStation, const QString& strNode, const QString& strKey);
     // 20261025 ZJH P2-b4a（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b4 细则」）：就地框选 / 训练 / 掩模会话算撤销栈里的一步——
     // 开始时记下改前（方案快照 + 会被原地覆盖的参考图 / 掩模 / 负区域文件字节），收尾时登记；会话中面板的逐次提交不单独登记
     enum class UndoBracketKind { None, Box, Train, Region };

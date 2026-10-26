@@ -245,6 +245,7 @@ add_executable(quartz_tests
     # 20261012 ZJH Q5 easyTouch 取样与一键调优：合成图上的算法用例（光标处候选、极性、阈值、原因）与
     # 合同用例（装真插件，把建议写进卡尺 / 找圆 / 拟合直线跑，量到的与真值对得上；键名一致性也在这里钉住）
     TestTouchSample.cpp
+    TestRoiBase.cpp           # 20261026 ZJH P2-d1：按形状换算 ROI（rect2 / circle 往返、rect1 摆成转框、画正框按外接写）
     TestTouchContract.cpp
     TestTouchObjects.cpp
     TestTouchReaders.cpp

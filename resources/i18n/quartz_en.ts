@@ -26479,6 +26479,34 @@ Rename anyway?</translation>
             <translation>Edit the mask of "%1"</translation>
         </message>
         <message>
+            <source>「%1」在编辑区里的改动还没同步到方案（改了名或结构）：等同步完再框</source>
+            <translation>Changes to "%1" in the editor are not synced to the solution yet (renamed or restructured): draw again once they are synced</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走：先试跑一次（顶栏「试跑一帧」）再框——框要按这一帧的定位换算，不换写进去的是错的坐标</source>
+            <translation>"%1" follows the upstream locate: run a trial first (top bar "Trial run") before drawing - the box must be converted with this frame's locate, otherwise wrong coordinates are written</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走，这种形状的框换算不了：改用矩形 / 转框 / 圆</source>
+            <translation>"%1" follows the upstream locate and a box of this shape cannot be converted: use a rectangle / rotated rectangle / circle</translation>
+        </message>
+        <message>
+            <source>「%1」的裁剪框跟着带旋转的定位取外接框，在这一帧上画不准：先关掉定位旋转或改用对齐模式再框</source>
+            <translation>The crop box of "%1" takes the bounding box under a rotated locate and cannot be drawn accurately on this frame: turn off the locate rotation or use align mode first</translation>
+        </message>
+        <message>
+            <source>调「%1」</source>
+            <translation>Adjust "%1"</translation>
+        </message>
+        <message>
+            <source>（框跟着定位：图上坐标按这一帧的定位换算后写进参数）</source>
+            <translation> (the box follows the locate: image coordinates are converted with this frame's locate before they are written)</translation>
+        </message>
+        <message>
+            <source>。定位带着旋转、这个框只能是正的：按能盖住画的那块写了，运行时跟着定位转</source>
+            <translation>. The locate is rotated and this box can only be axis-aligned: it was written to cover the drawn area and turns with the locate at run time</translation>
+        </message>
+        <message>
             <source>「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
             <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
         </message>
