@@ -443,6 +443,9 @@ add_library(quartz_ui STATIC
     # 20261027 ZJH P2-h1：「写入其它配方」由对话框改成页右栏里的一块；配方管理页（两栏，调机态第 5 号子页）
     运行画面/RecipePushPanel.h
     运行画面/RecipePushPanel.cpp
+    # 20261027 ZJH P2-h6：生产画面「对话框按钮」打开的视图层（主窗口里的一层，取代顶层对话框）
+    运行画面/ViewLayer.h
+    运行画面/ViewLayer.cpp
     运行画面/RecipeManagerPage.h
     运行画面/RecipeManagerPage.cpp
     # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回

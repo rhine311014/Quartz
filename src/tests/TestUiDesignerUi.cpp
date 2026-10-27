@@ -61,6 +61,9 @@
 #include "ExposeBinding.h"      // 20261019 ZJH Q14c：开放项下拉的项
 #include "ExposeWidgets.h"      // 20261019 ZJH Q14c 被测：数字调整框 / 复选框 / 组合框
 #include "ViewWidgets.h"        // 20261019 ZJH Q14d 被测：对话框按钮 / 选项卡视图 / 对话框窗口
+#include "ViewLayer.h"      // 20261027 ZJH P2-h6：对话框改成主窗口里的视图层
+#include "WindowDepthProbe.h"   // 20261027 ZJH P2-h6：窗口层级量尺
+#include "SystemSettingsPage.h"   // 20261027 ZJH P2-h6：系统设置页盖住视图层
 #include "UiI18n.h"             // 20261019 ZJH Q14g：译文
 #include "I18n.h"               // 20261019 ZJH Q14g：程序装上的语言
 #include <QScrollArea>          // 20261019 ZJH Q14g：100% 时的滚动区
@@ -1607,11 +1610,14 @@ DialogButtonWidget* dialogButtonIn(QWidget* pRoot, const char* szText) {
     return nullptr;   // 20261019 ZJH 没有
 }
 
-// 20261019 ZJH 开着的对话框（按标题）
-ViewDialog* openDialog(const char* szTitle) {
+// 20261019 ZJH 开着的对话框（按标题）。20261027 ZJH P2-h6：对话框改成主窗口视图栈里的一层——在栈里就算开着（被上面一层压住时看不见）
+ViewLayer* openDialog(const char* szTitle) {
     for (QWidget* w : QApplication::topLevelWidgets()) {
-        auto* pDlg = qobject_cast<ViewDialog*>(w);
-        if (pDlg && pDlg->isVisible() && pDlg->windowTitle() == QString::fromUtf8(szTitle)) return pDlg;
+        auto* pRun = qobject_cast<RunWindow*>(w);
+        if (!pRun) continue;
+        for (ViewLayer* pLayer : pRun->viewLayers()) {
+            if (pLayer->title() == QString::fromUtf8(szTitle)) return pLayer;
+        }
     }
     return nullptr;   // 20261019 ZJH 没有
 }
@@ -1625,6 +1631,8 @@ int scenarioViews() {
     PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
     pWin->setUiDoc(viewsDoc());
     pump(250);
+    quartz::test::WindowDepthProbe probe;   // 20261027 ZJH P2-h6：量窗口层级（视图层开在主窗口里：不比此刻更深）
+    const int nDepth0 = probe.maxDepth();   // 20261027 ZJH 此刻露着的窗口数（台架里可能不止主窗口一个）
 
     // ---- ① 选项卡：页 = 选定的视图里能访问的（不放自己），页签名 = 视图名，启动显示第一页，页里摆着那个视图的控件 ----
     auto* pTab = pHost->findChild<TabViewWidget*>();
@@ -1659,16 +1667,25 @@ int scenarioViews() {
     const int nRunBefore = static_cast<int>(pWin->findChildren<RunControlWidget*>().size());   // 20261019 ZJH 选项卡页里那一个
     pOpen2->button()->click();
     pump(200);
-    ViewDialog* pDlg2 = openDialog("阈值");
+    ViewLayer* pDlg2 = openDialog("阈值");
     expect(pDlg2 != nullptr, "clicking opens a dialog titled with the view name");
     if (!pDlg2) return 1;
-    expect(pDlg2->windowModality() == Qt::WindowModal, "the dialog is window-modal by default (blocks its parent, as in MERLIC)");
+    // 20261027 ZJH P2-h6：不再是顶层窗口——主窗口里的一层，盖住生产画面（面板区藏起），不弹模态
+    expect(!pDlg2->isWindow() && pDlg2->isVisible() && !pHost->isVisible() && QApplication::activeModalWidget() == nullptr,
+           "the view opens in the main window over the production screen, not as a separate window");
+    // 20261027 ZJH 系统设置页盖住视图层：一起藏；收起时视图层原样露回
+    pWin->openSystemSettings(0);
+    pump(100);
+    expect(pWin->settingsPageOpen() && !pDlg2->isVisible(), "system settings cover an open view layer");
+    pWin->settingsPage()->btnBack()->click();
+    pump(100);
+    expect(!pWin->settingsPageOpen() && pDlg2->isVisible() && !pHost->isVisible(), "closing settings shows the view layer again");
     expect(pDlg2->host()->findChild<RunControlWidget*>() != nullptr && pDlg2->host()->findChild<LabelWidget*>() == nullptr, "the dialog holds that view's widgets");
     expect(pWin->findChildren<RunControlWidget*>().size() == nRunBefore + 1, "the dialog has its own instances", QString::number(pWin->findChildren<RunControlWidget*>().size()));
     pOpen2->button()->click();
     pump(150);
-    int nDialogs = 0;   // 20261019 ZJH 「阈值」对话框有几个
-    for (QWidget* w : QApplication::topLevelWidgets()) nDialogs += (qobject_cast<ViewDialog*>(w) && w->isVisible() && w->windowTitle() == QStringLiteral("阈值")) ? 1 : 0;
+    int nDialogs = 0;   // 20261019 ZJH 「阈值」对话框有几个（20261027 ZJH P2-h6：栈里的层）
+    for (ViewLayer* pLayer : pWin->viewLayers()) nDialogs += (pLayer->title() == QStringLiteral("阈值")) ? 1 : 0;
     expect(nDialogs == 1, "clicking again does not open a second dialog for the same view", QString::number(nDialogs));
     // ---- ④ 对话框里开对话框（嵌套）；关闭按钮关它所在的那个，嵌套的跟着关；之后喂一件不出事 ----
     DialogButtonWidget* pOpen3InDlg = dialogButtonIn(pDlg2->host(), "工程");
@@ -1677,8 +1694,20 @@ int scenarioViews() {
     if (!pOpen3InDlg || !pCloseInDlg) return 1;
     pOpen3InDlg->button()->click();
     pump(200);
-    ViewDialog* pDlg3 = openDialog("工程");
-    expect(pDlg3 && pDlg3->parentWidget() == pDlg2, "a dialog opened from a dialog stacks on it");
+    ViewLayer* pDlg3 = openDialog("工程");
+    // 20261027 ZJH P2-h6：压在它上面一层（它藏起、新的露出）；全程只有主窗口一个窗口
+    expect(pDlg3 && pWin->viewLayers() == QVector<ViewLayer*>({pDlg2, pDlg3}) && pDlg3->isVisible() && !pDlg2->isVisible(), "a dialog opened from a dialog stacks on it");
+    expect(probe.maxDepth() <= nDepth0, "nested views never open another window", probe.windowsAtMax().join(QStringLiteral(", ")));
+    // 20261028 ZJH 评审 4：栈 [阈值, 工程] 时从「工程」层里点开「阈值」——退到阈值那一层（不叠第二个）
+    if (DialogButtonWidget* pOpen2In3 = pDlg3 ? dialogButtonIn(pDlg3->host(), "阈值") : nullptr) {
+        pOpen2In3->button()->click();
+        pump(200);
+        expect(pWin->viewLayers() == QVector<ViewLayer*>({pDlg2}) && pDlg2->isVisible(), "opening a view already below goes back to it",
+               QString::number(pWin->viewLayers().size()));
+        pOpen3InDlg->button()->click();   // 20261028 ZJH 再压回「工程」（下面的关闭用例照旧）
+        pump(200);
+        pDlg3 = openDialog("工程");
+    }
     pCloseInDlg->button()->click();
     pump(300);
     expect(!openDialog("阈值") && !openDialog("工程"), "closing a dialog closes the dialogs opened from it");
@@ -1753,7 +1782,7 @@ int scenarioViews() {
            pRunGeo ? rectText(pRunGeo->geometry()) : QString());
     pOpen3->button()->click();
     pump(200);
-    ViewDialog* pDlgE = openDialog("工程");
+    ViewLayer* pDlgE = openDialog("工程");
     auto* pTileDlg = pDlgE ? pDlgE->host()->findChild<StationTile*>() : nullptr;
     expect(pTileDlg && pTileDlg->partNoText() == QStringLiteral("21"), "an image display in a newly opened dialog gets the latest part", pTileDlg ? pTileDlg->partNoText() : QString());
 
@@ -1775,26 +1804,43 @@ int scenarioViews() {
     expect(pNonModal && pNonModal->button()->isEnabled(), "the non-modal button is there");
     if (pNonModal) pNonModal->button()->click();
     pump(200);
-    ViewDialog* pDlgN = openDialog("工程");
-    expect(pDlgN && pDlgN->windowModality() == Qt::NonModal && QApplication::activeModalWidget() == nullptr, "modal = false opens a non-modal dialog");
-    if (pDlgN) pDlgN->close();
+    ViewLayer* pDlgN = openDialog("工程");
+    // 20261027 ZJH P2-h6：模态 / 非模态不再有区别——都开在主窗口里（裁定 h-12）
+    expect(pDlgN && pDlgN->isVisible() && QApplication::activeModalWidget() == nullptr, "modal = false also opens in the main window");
+    // 20261028 ZJH 评审 5：层上 Esc = 返回（原来对话框按 Esc 关）——走层上那个快捷键
+    if (pDlgN) {
+        for (QShortcut* pSc : pDlgN->findChildren<QShortcut*>()) {
+            if (pSc->key() == QKeySequence(Qt::Key_Escape)) emit pSc->activated();
+        }
+    }
     pump(200);
+    expect(!openDialog("工程") && pHost->isVisible(), "back closes the layer and shows the production screen again");
+    // 20261028 ZJH 评审 2：人点的返回——露出来的那块挡一个双击间隔的鼠标（双击第二下不点穿），之后照常
+    expect(pHost->testAttribute(Qt::WA_TransparentForMouseEvents), "right after back the revealed screen ignores the mouse for a double-click interval");
+    pump(QApplication::doubleClickInterval() + 150);
+    expect(!pHost->testAttribute(Qt::WA_TransparentForMouseEvents), "then it takes the mouse again");
 
     // ---- ⑫ 评审 A-M2：同一视图关了马上又开——旧窗口里排队的「关闭」不关新开的那个 ----
     pOpen2->button()->click();
     pump(200);
-    ViewDialog* pD1 = openDialog("阈值");
+    ViewLayer* pD1 = openDialog("阈值");
     DialogButtonWidget* pOldClose = pD1 ? dialogButtonIn(pD1->host(), "关闭") : nullptr;
     expect(pD1 && pOldClose, "the threshold dialog is open with its close button");
+    DialogButtonWidget* pOldOpen3 = pD1 ? dialogButtonIn(pD1->host(), "工程") : nullptr;   // 20261028 ZJH 评审 6：旧层里的「工程」（打开）
     if (pD1 && pOldClose) {
-        pD1->close();   // 20261019 ZJH 关（窗口排着删，里面的实例还在表里）
+        pD1->backButton()->click();   // 20261019 ZJH 关（层排着删，里面的实例还在表里）
         pOpen2->button()->click();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);   // 20261019 ZJH 只送排队的点击，不处理延迟删除
-        ViewDialog* pD2 = openDialog("阈值");
+        ViewLayer* pD2 = openDialog("阈值");
         expect(pD2 && pD2 != pD1, "the same view opens again right after closing");
         pOldClose->button()->click();   // 20261019 ZJH 旧窗口里的「关闭」（排队）
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
         expect(pD2 && openDialog("阈值") == pD2, "a queued close click from the old dialog does not close the new one");
+        if (pOldOpen3) {   // 20261028 ZJH 评审 6：旧层里排队的「打开」也不做（不压到新层上）
+            pOldOpen3->button()->click();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+            expect(!openDialog("工程") && pWin->viewLayers().size() == 1, "a queued open click from the old layer does nothing", QString::number(pWin->viewLayers().size()));
+        }
         pump(200);   // 20261019 ZJH 旧窗口真删（按它的前缀摘实例：不能摘到新窗口的）
         DialogButtonWidget* pNewClose = pD2 ? dialogButtonIn(pD2->host(), "关闭") : nullptr;
         if (pNewClose) pNewClose->button()->click();
@@ -1809,6 +1855,10 @@ int scenarioViews() {
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(250);
     expect(!openDialog("阈值"), "entering setup closes the dialogs");
+    {   // 20261028 ZJH 评审 4：调机态里视图栈藏着、面板区露着
+        QWidget* pStack = pWin->findChild<QWidget*>(QStringLiteral("viewStack"));
+        expect(pStack && !pStack->isVisible() && pHost->isVisible(), "in setup mode the view stack is hidden and the panel area shows");
+    }
     pOpen2->button()->click();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     expect(!openDialog("阈值"), "a click queued into setup does not open a dialog");
@@ -1821,9 +1871,15 @@ int scenarioViews() {
     pOpen3->button()->click();
     pump(200);
     expect(openDialog("阈值") && openDialog("工程"), "two dialogs are open");
+    // 20261028 ZJH 评审 4：系统设置页开着时降权退掉了「工程」那层（只剩阈值）——关设置页露出的是阈值那层
+    pWin->openSystemSettings(0);
+    pump(100);
     PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
     pump(300);
-    ViewDialog* pKeep = openDialog("阈值");
+    if (pWin->settingsPageOpen()) pWin->settingsPage()->btnBack()->click();   // 20261028 ZJH 操作员没有系统设置能力：多半已被收起
+    pump(150);
+    ViewLayer* pKeep = openDialog("阈值");
+    expect(pKeep && pKeep->isVisible() && !pHost->isVisible() && !pWin->settingsPageOpen(), "after settings close the remaining layer shows");
     expect(pKeep && !openDialog("工程"), "switching role keeps the dialog the new role may access and closes the other");
     auto* pRunKeep = pKeep ? pKeep->host()->findChild<RunControlWidget*>() : nullptr;
     expect(pRunKeep && pRunKeep->isVisible() && !pRunKeep->runEnabled(), "its widgets stay visible and turn read-only");
@@ -1978,6 +2034,11 @@ int scenarioViews() {
     }
     // ---- ⑧ 对话框尺寸：放得下原样、放不下按同一比例缩到可用区域的 90% ----
     expect(ViewDialog::fitContent(QSize(600, 400), QSize(1920, 1080)) == QSize(600, 400), "a dialog that fits keeps its design size");
+    // 20261028 ZJH P2-h6 评审 4：生产画面里的视图层用 ViewLayer::fitInto（放得下原样、放不下同一比例缩、拿不到尺寸原样）
+    expect(ViewLayer::fitInto(QSize(600, 400), QSize(1600, 900)) == QSize(600, 400), "a view layer that fits keeps its design size");
+    expect(ViewLayer::fitInto(QSize(2000, 500), QSize(1000, 1000)) == QSize(1000, 250), "a view layer too wide is scaled on both sides",
+           QStringLiteral("%1 x %2").arg(ViewLayer::fitInto(QSize(2000, 500), QSize(1000, 1000)).width()).arg(ViewLayer::fitInto(QSize(2000, 500), QSize(1000, 1000)).height()));
+    expect(ViewLayer::fitInto(QSize(600, 400), QSize(0, 0)) == QSize(600, 400), "no area: the design size");
     expect(ViewDialog::fitContent(QSize(2000, 500), QSize(1000, 1000)) == QSize(900, 225), "only the width too big still scales both sides");
     expect(ViewDialog::fitContent(QSize(600, 400), QSize(0, 0)) == QSize(600, 400), "no available area: the design size");
     // ---- 选项卡换页：原来的当前页还在就留在它上面；页一样不重建（页宿主不换）----
@@ -2731,7 +2792,7 @@ int scenarioI18n(const QString& strRoot) {
     expect(pBtn && pBtn->button()->toolTip().contains(QStringLiteral("Parameters")), "and its tip names the translated view (review A-M2)", pBtn ? pBtn->button()->toolTip() : QString());
     if (pBtn) pBtn->button()->click();
     pump(250);
-    QPointer<ViewDialog> pDlg = openDialog("Parameters");
+    QPointer<ViewLayer> pDlg = openDialog("Parameters");
     expect(!pDlg.isNull(), "the dialog title is the translated view name");
 
     // ---- ③ 再选同一种：不重建（标签还是那一个、对话框开着）、不记审计 ----
@@ -3203,11 +3264,14 @@ int scenarioDataViz(const QString& strRoot) {
     pump(250);
     for (int i = 0; i < 25; ++i) pWin->noteTrendRecord(datavizRecord(200 + i, true, {}));
     pump(250);
-    ViewDialog* pDlgT = openDialog("明细");
+    ViewLayer* pDlgT = openDialog("明细");
     auto* pDlgPlot = pDlgT ? pDlgT->host()->findChild<FunctionPlotWidget*>() : nullptr;
     expect(pDlgPlot && pDlgPlot->series().value(0).size() == 30 && pHist->series().value(0).size() == 10, "each plot takes its own N from one store (dialog 30, main 10)",
            pDlgPlot ? QString::number(pDlgPlot->series().value(0).size()) : QString());
-    if (pDlgT) pDlgT->close();
+    if (pDlgT) pDlgT->backButton()->click();   // 20261027 ZJH P2-h6：「‹ 返回」
+    pump(250);
+    // 20261028 ZJH 评审 4：主画面被层盖住时趋势图不重画——回到主画面之后再核它取的是自己的 N
+    expect(pHist->series().value(0).size() == 10, "back on the main screen its plot keeps its own N (10)", QString::number(pHist->series().value(0).size()));
     pump(250);
     expect(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).size() == 20, "closing the dialog re-registers and trims the store (review B-D5)",
            QString::number(pWin->trendStore().series(QStringLiteral("S1"), QStringLiteral("测"), QStringLiteral("score")).size()));
@@ -3325,10 +3389,10 @@ int scenarioDataViz(const QString& strRoot) {
     DialogButtonWidget* pOpen = dialogButtonIn(pHost, "明细");
     if (pOpen) pOpen->button()->click();
     pump(250);
-    ViewDialog* pDlg = openDialog("明细");
+    ViewLayer* pDlg = openDialog("明细");
     auto* pDlgBack = pDlg ? pDlg->host()->findChild<ViewBackdrop*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
     expect(pDlgBack && pDlgBack->color() == QStringLiteral("#405060") && !pDlgBack->hasImage(), "a dialog paints its own view background");
-    if (pDlg) pDlg->close();
+    if (pDlg) pDlg->backButton()->click();   // 20261027 ZJH P2-h6：「‹ 返回」
     pump(200);
     {   // 20261019 ZJH 评审 B-G10：换文档——背景跟着变；运行视图没有背景色与背景图时背景层藏起
         UiDoc dOther = datavizDoc(strImg);

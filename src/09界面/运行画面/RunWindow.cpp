@@ -12,6 +12,8 @@
 #include "RecipeManagerPage.h"  // 20261027 ZJH P2-h1：配方管理页
 #include "StorageSettingsPanel.h"   // 20261027 ZJH P2-h2：存储一节生效后底栏说一句
 #include "SystemSettingsPage.h"     // 20261027 ZJH P2-h2：系统设置页
+#include "ViewLayer.h"              // 20261027 ZJH P2-h6：生产画面里打开的视图层
+#include <QStackedWidget>           // 20261027 ZJH P2-h6：视图栈
 #include "LimitSheetPanel.h"    // 20260925 ZJH B8：「④ 判定」上下限总表
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
@@ -423,6 +425,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->addWidget(m_pSettingsPage, 1);
     connect(m_pSettingsPage, &SystemSettingsPage::backRequested, this, &RunWindow::closeSettingsPage);
     connect(m_pSettingsPage->storage(), &StorageSettingsPanel::committed, this, [this](const QString& strMsg) { m_pFooter->showHint(strMsg, 8000); });   // 20260927 ZJH 同原来确定后的底栏一句
+    // 20261027 ZJH P2-h6：生产画面「对话框按钮」打开的视图——同系统设置页并排、缺省藏着；有层时面板区藏起、栈顶那层露出（面板区只藏不换父）
+    m_pViewStack = new QStackedWidget(pCentral);
+    m_pViewStack->setObjectName(QStringLiteral("viewStack"));
+    m_pViewStack->hide();
+    pMainLayout->addWidget(m_pViewStack, 1);
     // 20260914 ZJH 主从状态横栏，摆在面板区与底栏之间。**不进 12×8 网格**：它是整线的状态（链路通没通、
     // 件号有没有错位），不属于任何一块可拖的面板，也不该被用户在界面编辑里关掉——关掉它等于把
     // "件号错位"这条最安静的错数据告警也一起关掉。缺省隐藏，主从没配的机器上不占地方
@@ -1406,6 +1413,31 @@ RecipeManagerPage* RunWindow::recipePage() const { return m_pRecipePage.data(); 
 
 SystemSettingsPage* RunWindow::settingsPage() const { return m_pSettingsPage.data(); }
 
+QVector<ViewLayer*> RunWindow::viewLayers() const {
+    QVector<ViewLayer*> vec;   // 20261027 ZJH 自底向上（删掉的跳过）
+    for (const QPointer<ViewLayer>& p : m_vecLayers) if (p) vec << p.data();
+    return vec;
+}
+
+void RunWindow::showCentral() {
+    if (m_bSettingsOpen) return;   // 20261027 ZJH 系统设置页盖着：收起时再按这里摆
+    ViewLayer* pTop = nullptr;     // 20261027 ZJH 栈顶那层
+    for (int i = static_cast<int>(m_vecLayers.size()) - 1; i >= 0 && !pTop; --i) pTop = m_vecLayers[i].data();
+    if (pTop) {
+        m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父
+        m_pViewStack->setCurrentWidget(pTop);
+        m_pViewStack->show();
+        // 20261028 ZJH 评审 3：层藏着（被上面一层压住、被系统设置页盖住）时里面的单工位画面不喂——露出来这一刻补喂最近一件
+        feedLatestUnder(pTop->keyPrefix() + QLatin1Char('|'));
+        pTop->backButton()->setFocus();   // 20261028 ZJH 评审 5：焦点别落在藏起来的生产画面后面那串上（之后空格 / 回车按到顶栏）
+    } else {
+        m_pViewStack->hide();
+        m_pPanelHost->show();
+    }
+    refreshTrendPlots();   // 20261028 ZJH 评审 3：趋势图只画露着的——露出来的那块按缓存重画一次
+    syncPageShortcuts();   // 20261028 ZJH 评审 5：开着层时单帧的 N / → 停掉（不抢层里表格 / 页签的方向键）
+}
+
 void RunWindow::setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
     adoptHostedPage(m_devicePage, pPage, std::move(fnEnter), std::move(fnLeave));
 }
@@ -1436,6 +1468,7 @@ void RunWindow::openSystemSettings(int nSection) {
     if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnLeave) m_alignPage.fnLeave();
     m_bSettingsOpen = true;
     m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
+    m_pViewStack->hide();      // 20261027 ZJH P2-h6：生产画面里打开的视图层也藏（收起时 showCentral 按原样露回）
     m_pSettingsPage->show();
     m_pSettingsPage->nav()->setFocus();   // 20261027 ZJH 焦点别留在藏起来的面板里（键盘直接上下选节）
     syncPageShortcuts();       // 20261027 ZJH 评审 4：全窗口快捷键（撤销、单帧的 N / →）开着页时停掉
@@ -1447,7 +1480,7 @@ void RunWindow::closeSettingsPage() {
     if (m_pSettingsPage) m_pSettingsPage->discardPending();
     m_bSettingsOpen = false;
     if (m_pSettingsPage) m_pSettingsPage->hide();
-    m_pPanelHost->show();      // 20261027 ZJH 原来的画面露回来（子页、生产视图都没动过）
+    showCentral();             // 20261027 ZJH 原来的画面露回来（子页、生产视图、打开着的视图层都没动过）
     // 20261027 ZJH P2-h3 评审 4：盖着期间设备 / 对位页没跟换型、撤销刷新（它们按「露没露」判）——回来时按方案重读、起回读
     if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();
     if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnEnter) m_alignPage.fnEnter();
@@ -1459,7 +1492,7 @@ void RunWindow::syncPageShortcuts() {
     // 页上焦点在勾选框 / 列表上时 Ctrl+Z 会撤掉页后面看不见的配方改动，方向键被抢去翻帧
     const bool bUndo = !m_bSettingsOpen && m_pUndoSession && AppMode::instance().mode() == AppMode::Mode::Setup;
     for (QShortcut* pSc : m_vecUndoShortcuts) pSc->setEnabled(bUndo);
-    const bool bStep = !m_bSettingsOpen && m_stepGate.mode() == StepGate::Mode::Step;
+    const bool bStep = !m_bSettingsOpen && m_vecLayers.isEmpty() && m_stepGate.mode() == StepGate::Mode::Step;   // 20261028 ZJH P2-h6 评审 5：开着视图层也停
     if (m_pScNextFrameN) m_pScNextFrameN->setEnabled(bStep);
     if (m_pScNextFrameRight) m_pScNextFrameRight->setEnabled(bStep);
 }
@@ -3243,7 +3276,7 @@ void RunWindow::setUiLanguage(const QString& strCode) {
     if (strNew != m_strUiLang) {   // 20261019 ZJH 界面文字要换
         // 20261019 ZJH 评审 A-M3：拿焦点的编辑框先交（打了没交的值按名字排队交，不随重建静默丢掉；换语言不换文档，按名字认得上）
         QWidget* pFocus = QApplication::focusWidget();   // 20261019 ZJH 此刻的焦点
-        if (pFocus && (pFocus->window() == this || qobject_cast<ViewDialog*>(pFocus->window()))) pFocus->clearFocus();   // 20261019 ZJH 主窗口 / 视图对话框里的：清焦点 = 交
+        if (pFocus && pFocus->window() == this) pFocus->clearFocus();   // 20261028 ZJH P2-h6：视图层在本窗口里（不再有视图对话框）   // 20261019 ZJH 主窗口 / 视图对话框里的：清焦点 = 交
         m_strUiLang = strNew;   // 20261019 ZJH 换
         dropBoundWidgets();   // 20261019 ZJH 实例整批重建（同换文档：建的时候套新语言的译文；开着的对话框关掉）
         applyRoleView();   // 20261019 ZJH 按当前角色重摆（页签名、对话框标题跟着新语言）
@@ -3408,59 +3441,104 @@ void RunWindow::onDialogButton(const QString& strKey) {
     auto* pBtn = qobject_cast<DialogButtonWidget*>(m_mapBound.value(strKey, nullptr));   // 20261019 ZJH 按键找回按钮
     if (!pBtn) return;   // 20261019 ZJH 排队期间拆了（换了文档、关了它所在的对话框）
     const QString strHereDialog = dialogViewOfKey(strKey);   // 20261019 ZJH 按钮所在的对话框（空 = 主窗口 / 主窗口的选项卡）
+    // 20261028 ZJH P2-h6 评审 6：按钮在一层里、那一层已经退掉了（排着删、实例还在表里）——它排队的点击一律不做
+    if (const QString strHerePrefix = dialogPrefixOfKey(strKey); !strHerePrefix.isEmpty()) {
+        bool bLive = false;
+        for (const QPointer<ViewLayer>& p : m_vecLayers) bLive = bLive || (p && p->keyPrefix() == strHerePrefix);
+        if (!bLive) return;
+    }
     const UiDialogTarget t = uiDialogTargetOf(m_uiDoc, pBtn->target(), PermGuard::instance().role(), !strHereDialog.isEmpty(), m_strUiLang);   // 20261019 ZJH 此刻能做什么（纯函数）
     if (!t.bEnabled) {   // 20261019 ZJH 不能点（排队期间换了角色）
         m_pFooter->showHint(t.strTip, 4000);   // 20261019 ZJH 底栏说为什么
         return;   // 20261019 ZJH 不做
     }
     if (t.bClose) {   // 20261019 ZJH 关它所在的对话框
-        ViewDialog* pDlg = m_mapDialogs.value(strHereDialog);   // 20261019 ZJH 这个视图此刻开着的对话框
         // 20261019 ZJH 评审 A-M2：是按钮所在的那一个才关——旧窗口关了排着删时，里面排队的点击不能关掉同一视图新开的那个
-        if (pDlg && pDlg->keyPrefix() == dialogPrefixOfKey(strKey)) pDlg->close();   // 20261019 ZJH 关（窗口排到下一轮删）
+        // 20261027 ZJH P2-h6：按键前缀认层；退掉它（连同压在它上面的）
+        const QString strPrefix = dialogPrefixOfKey(strKey);
+        for (int i = 0; i < m_vecLayers.size(); ++i) {
+            if (m_vecLayers[i] && m_vecLayers[i]->keyPrefix() == strPrefix) {
+                popViewLayersFrom(i, true);   // 20261028 ZJH 评审 2：人点的
+                break;
+            }
+        }
         return;   // 20261019 ZJH 完
     }
-    openViewDialog(t.strViewId, pBtn->modal(), strHereDialog);   // 20261019 ZJH 开（或提到前面）
+    openViewDialog(t.strViewId);   // 20261019 ZJH 开（或退到它那一层）
 }
 
 // 20261019 ZJH Q14d：开一个视图的对话框（见头文件）
-void RunWindow::openViewDialog(const QString& strViewId, bool bModal, const QString& strParentView) {
-    if (ViewDialog* pOpen = m_mapDialogs.value(strViewId)) {   // 20261019 ZJH 已经开着：提到前面（同一视图只开一个，R5）
-        pOpen->raise();   // 20261019 ZJH 提到前面
-        pOpen->activateWindow();   // 20261019 ZJH 激活
-        return;   // 20261019 ZJH 完
+void RunWindow::openViewDialog(const QString& strViewId) {
+    // 20261027 ZJH P2-h6：已在栈里——退到它那一层（压在它上面的退掉；同一视图只开一个，R5）
+    for (int i = 0; i < m_vecLayers.size(); ++i) {
+        if (m_vecLayers[i] && m_vecLayers[i]->viewId() == strViewId) {
+            popViewLayersFrom(i + 1);
+            return;
+        }
     }
     const UiView* pView = m_uiDoc.view(strViewId);   // 20261019 ZJH 要开的视图
     if (!pView) return;   // 20261019 ZJH 防御（纯函数已判过）
-    QWidget* pParent = this;   // 20261019 ZJH 缺省叠在主窗口上
-    if (ViewDialog* pOwner = m_mapDialogs.value(strParentView)) pParent = pOwner;   // 20261019 ZJH 对话框里开的：叠在那个对话框上（嵌套；父窗口删了它跟着删）
-    const QSize szAvail = screen() ? screen()->availableGeometry().size() : QSize(1920, 1080);   // 20261019 ZJH 屏幕可用区域
-    auto* pDlg = new ViewDialog(strViewId, uiViewName(*pView, m_strUiLang), ViewDialog::fitContent(pView->sz, szAvail), bModal, pParent);   // 20261019 ZJH 标题 = 视图名（Q14g：按用户文字语言）
-    const QString strPrefix = QStringLiteral("dlg:%1#%2").arg(strViewId).arg(++m_nDialogSeq);   // 20261019 ZJH 这个窗口的实例键前缀（序号：关了又开不撞）
-    pDlg->setKeyPrefix(strPrefix);   // 20261019 ZJH 评审 A-M2：记下（关闭按钮核对是不是自己所在的那一个）
-    m_mapDialogs.insert(strViewId, pDlg);   // 20261019 ZJH 记下（同一视图只开一个）
-    connect(pDlg, &QDialog::finished, this, [this, strViewId, pDlg] {   // 20261019 ZJH 关了：不再算开着（再点就开新的）
-        if (m_mapDialogs.value(strViewId) == pDlg) m_mapDialogs.remove(strViewId);   // 20261019 ZJH 是这一个才摘
+    // 20261027 ZJH P2-h6：主窗口里的一层（标题 = 视图名，Q14g：按用户文字语言；宿主按设计尺寸居中，放不下等比缩）
+    auto* pLayer = new ViewLayer(strViewId, uiViewName(*pView, m_strUiLang), pView->sz, m_pViewStack);
+    const QString strPrefix = QStringLiteral("dlg:%1#%2").arg(strViewId).arg(++m_nDialogSeq);   // 20261019 ZJH 这一层的实例键前缀（序号：关了又开不撞）
+    pLayer->setKeyPrefix(strPrefix);   // 20261019 ZJH 评审 A-M2：记下（关闭按钮核对是不是自己所在的那一个）
+    const QPointer<ViewLayer> pSelf(pLayer);
+    connect(pLayer, &ViewLayer::backRequested, this, [this, pSelf] {   // 20261027 ZJH 「‹ 返回」：退掉这一层（连同压在它上面的）
+        for (int i = 0; i < m_vecLayers.size(); ++i) {
+            if (m_vecLayers[i] == pSelf) {
+                popViewLayersFrom(i, true);   // 20261028 ZJH 评审 2：人点的
+                return;
+            }
+        }
     });
-    connect(pDlg, &QObject::destroyed, this, [this, strPrefix] { dropInstances(strPrefix); registerTrends(); });   // 20261019 ZJH 删了：摘掉它里面的实例（部件已跟着窗口删；嵌套的子对话框各自摘自己的）
-    auto* pPlacer = new FreePlacer(pDlg->host());   // 20261019 ZJH 以宿主为父的摆放器（窗口改尺寸时按比例重算）
-    placeViewInto(strPrefix, *pView, pPlacer, pDlg->host());   // 20261019 ZJH 摆控件（内建面板跳过，R7）
-    refreshTabPages();   // 20261019 ZJH 对话框里的选项卡视图交页
-    registerTrends();   // 20261019 ZJH Q14e：对话框里的函数图也登记趋势
+    connect(pLayer, &QObject::destroyed, this, [this, strPrefix] { dropInstances(strPrefix); registerTrends(); });   // 20261019 ZJH 删了：摘掉它里面的实例（部件已跟着层删）
+    m_pViewStack->addWidget(pLayer);
+    m_vecLayers << pSelf;
+    auto* pPlacer = new FreePlacer(pLayer->host());   // 20261019 ZJH 以宿主为父的摆放器（改尺寸时按比例重算）
+    placeViewInto(strPrefix, *pView, pPlacer, pLayer->host());   // 20261019 ZJH 摆控件（内建面板跳过，R7；第一次露面之前定父）
+    refreshTabPages();   // 20261019 ZJH 层里的选项卡视图交页
+    registerTrends();   // 20261019 ZJH Q14e：层里的函数图也登记趋势
     refreshLineWidgets();   // 20261019 ZJH 系统控件、按钮、开放项控件、对话框按钮的状态
-    pDlg->show();   // 20261019 ZJH 显示（模态靠窗口模态性，不开嵌套事件循环）
-    // 20261019 ZJH 评审 A-I1：显示之后才喂——藏着的单工位画面 feedBound 跳过；只喂这个对话框里的（主窗口的画面不白渲一遍）
-    feedLatestUnder(strPrefix + QLatin1Char('|'));
-    refreshTrendPlots();   // 20261019 ZJH Q14e：对话框里的趋势图按缓存画一次
+    // 20261019 ZJH 评审 A-I1：露出之后才喂——藏着的单工位画面 feedBound 跳过；只喂这一层里的、趋势图按缓存画一次。
+    // 20261028 ZJH 评审 3：都在 showCentral 里做（关系统设置页、退层露出下面那层也要补）
+    showCentral();   // 20261027 ZJH 露出这一层（面板区藏起）
+}
+
+void RunWindow::popViewLayersFrom(int nIndex, bool bUserClick) {
+    if (nIndex < 0) nIndex = 0;
+    bool bPopped = false;   // 20261027 ZJH 真退掉了几层
+    while (m_vecLayers.size() > nIndex) {
+        const QPointer<ViewLayer> p = m_vecLayers.takeLast();
+        if (!p) continue;
+        m_pViewStack->removeWidget(p);
+        p->hide();
+        p->deleteLater();   // 20261027 ZJH 排到下一轮删（destroyed → 摘它里面的实例；它里面排队的点击按前缀核对，不会动到新开的）
+        bPopped = true;
+    }
+    if (!bPopped) return;
+    showCentral();   // 20261027 ZJH 回到下面那层（补喂、重画趋势在里面）或生产画面
+    if (bUserClick && !m_bSettingsOpen) {
+        // 20261028 ZJH 评审 2：人点的——新露出的那块挡一个双击间隔的鼠标：双击「‹ 返回」第二下不落到下面那层同位置的返回键、或生产画面同位置的启停钮上
+        QWidget* pShown = m_pViewStack->isVisible() ? m_pViewStack->currentWidget() : m_pPanelHost;
+        if (pShown) {
+            pShown->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            const QPointer<QWidget> pGuard(pShown);
+            QTimer::singleShot(QApplication::doubleClickInterval(), this, [pGuard] {
+                if (pGuard) pGuard->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+            });
+        }
+    }
 }
 
 // 20261019 ZJH Q14d：关对话框（见头文件）
 void RunWindow::closeViewDialogs(bool bOnlyInaccessible) {
     const Role role = PermGuard::instance().role();   // 20261019 ZJH 此刻的角色
-    const QList<QPointer<ViewDialog>> lstOpen = m_mapDialogs.values();   // 20261019 ZJH 先拷（关的时候 finished 会改表）
-    for (const QPointer<ViewDialog>& pDlg : lstOpen) {   // 20261019 ZJH 每个开着的
-        if (!pDlg) continue;   // 20261019 ZJH 已经没了
-        if (bOnlyInaccessible && uiViewAccess(m_uiDoc, pDlg->viewId(), role) != UiAccess::None) continue;   // 20261019 ZJH 只关不能访问的：这个还能访问
-        pDlg->close();   // 20261019 ZJH 关（窗口排到下一轮删）
+    // 20261027 ZJH P2-h6：自底向上找第一层要关的（全关 = 第 0 层；只关不能访问的 = 第一个不能访问的），连同它上面的一起退掉
+    for (int i = 0; i < m_vecLayers.size(); ++i) {
+        if (!m_vecLayers[i]) continue;   // 20261019 ZJH 已经没了
+        if (bOnlyInaccessible && uiViewAccess(m_uiDoc, m_vecLayers[i]->viewId(), role) != UiAccess::None) continue;   // 20261019 ZJH 这一层还能访问
+        popViewLayersFrom(i);
+        return;
     }
 }
 
@@ -5511,8 +5589,7 @@ bool RunWindow::applyViewMode(StepGate::Mode target, QString* pErr) {
         // 换成更新的一条
         m_pGrid->setFrozen(strCur, true);
         m_pTopBar->setNextFrameEnabled(true);
-        m_pScNextFrameN->setEnabled(true);
-        m_pScNextFrameRight->setEnabled(true);
+        syncPageShortcuts();   // 20261028 ZJH P2-h6 评审 5：N / → 按此刻的态开（系统设置页、视图层开着时不开）
         return true;
     }
 
@@ -6011,7 +6088,7 @@ void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString&
 // 20261019 ZJH Q14d 评审 A-S1：成员（实例表、选项卡表）先于 ~QWidget 删子窗口就析构了；还开着的、已关排着删的对话框
 // 要到 ~QWidget 里才删，它们的 destroyed 回调（摘实例）会去改已析构的表。成员还活着时先断开它们连到本窗口的信号
 RunWindow::~RunWindow() {
-    for (ViewDialog* pDlg : findChildren<ViewDialog*>()) pDlg->disconnect(this);   // 20261019 ZJH 递归找：嵌套的、排着删的都在
+    for (ViewLayer* pLayer : findChildren<ViewLayer*>()) pLayer->disconnect(this);   // 20261027 ZJH P2-h6：视图层同理（排着删的也在）
 }
 
 void RunWindow::closeEvent(QCloseEvent* pEvent) {

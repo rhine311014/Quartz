@@ -64,6 +64,7 @@
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
 class QShortcut;
+class QStackedWidget;  // 20261027 ZJH P2-h6：生产画面里打开的视图层的栈（只在 .cpp 里 new）
 class QLabel;          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示，只在 .cpp 里 new
 class QGridLayout;     // 20260914 ZJH 用户 09-14「界面编辑」：中央区的 12×8 网格   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
 
@@ -75,6 +76,7 @@ class FlowEditController;
 class ElidedChip;   // 20261026 ZJH P2-e1：整线条（会让路的标签，只在 .cpp 里 new）
 class UndoSession;      // 20261025 ZJH P2-b：方案会话的撤销栈（组合根建、交进来）
 class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
+class ViewLayer;        // 20261027 ZJH P2-h6：生产画面里打开的视图层
 class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
 class FunctionPlotWidget;   // 20261019 ZJH Q14e：函数图（只在 .cpp 里 new）
 class UiDesignerPage;   // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」（本窗口建、只摆）
@@ -125,6 +127,7 @@ public:
     void setPersistStatusProvider(std::function<vision::PersistStatus()> fn) { m_fnPersistStatus = std::move(fn); }
     // 20261027 ZJH P2-h2：系统设置页（组合根开机时注入保存存储设置、用户表、日志快照、诊断包；原来每次打开时现建对话框）
     SystemSettingsPage* settingsPage() const;
+    QVector<ViewLayer*> viewLayers() const;   // 20261027 ZJH P2-h6：此刻打开的视图层（自底向上；用例看）
     // 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口 / 对位窗口挂成调机态的第 6 / 7 号子页（原来各是一个顶层窗口，
     // 里面的确认框 / 选文件框是第 3 级）。组合根开机时交过来：本类换父一次（还没露过面）、之后按页号上下（同模板页）；
     // fnEnter = 切进来时刷（原来 open 里做的）、fnLeave = 离开时冲刷（原来关窗做的：防抖中的改动写掉、退预览、停回读）。不交 = 顶栏入口照旧发 deviceRequested / alignRequested
@@ -662,9 +665,16 @@ private:
     // 20261019 ZJH Q14d（R5）：对话框按钮点了（按键找回按钮：排队期间可能拆了）——开 / 提前 / 关对话框
     void     onDialogButton(const QString& strKey);
     // 20261019 ZJH Q14d（R5）：开一个视图的对话框（已开着就提到前面；在对话框里开的叠在那个对话框上）
-    void     openViewDialog(const QString& strViewId, bool bModal, const QString& strParentView);
+    // 20261027 ZJH P2-h6（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-12）：不再开顶层窗口——在主窗口的视图栈上压一层
+    // （盖住生产画面，顶上「‹ 返回 · 视图名」）；已在栈里的视图就退到它那一层（同一视图只开一个）；模态 / 非模态不再有区别
+    void     openViewDialog(const QString& strViewId);
     // 20261019 ZJH Q14d（R9）：关对话框——bOnlyInaccessible = 只关当前角色不能访问的（换角色时），否则全关（调机态、换文档）
+    // 20261027 ZJH P2-h6：关一层 = 连同压在它上面的一起退掉
     void     closeViewDialogs(bool bOnlyInaccessible);
+    // 20261027 ZJH P2-h6：退掉第 nIndex 层及以上（删层、摘实例、露出下面那层或生产画面）。
+    // 20261028 ZJH 评审 2：bUserClick = 人点的（返回 / 关闭）——新露出的那块挡一个双击间隔的鼠标（双击第二下不点穿到下面那层 / 生产画面）
+    void     popViewLayersFrom(int nIndex, bool bUserClick = false);
+    void     showCentral();                   // 20261027 ZJH P2-h6：中央区露哪一块（系统设置页开着不动；有层露栈顶那层；没有露面板区）
     // 20261019 ZJH Q14d 评审 A-I1：strHead 非空 = 只喂键以它开头的实例（连同它们里面选项卡页的：「tab:」+ strHead）
     void     feedBound(const QString& strStation, const RecordView& v, const QString& strHead = QString());
     // 20261019 ZJH Q14e（R2）：表格每格现算（参数取方案值、结果取那个工位最近一件；多值铺开）并交给控件
@@ -853,7 +863,9 @@ private:
         QHash<QString, FreePlacer*> mapPlacers;     // 20261019 ZJH 页视图编号 → 页宿主上的自由摆放器（以宿主为父，宿主删了跟着删）
     };
     QHash<QString, TabHost>        m_mapTabs;           // 20261019 ZJH Q14d：选项卡视图实例键 → 页（页里的选项卡视图不登记：只一层）
-    QHash<QString, QPointer<ViewDialog>> m_mapDialogs;  // 20261019 ZJH Q14d：开着的对话框：视图编号 → 窗口（同一视图只开一个）
+    // 20261027 ZJH P2-h6：生产画面里打开的视图层（自底向上）；栈部件与面板区、系统设置页并排在中央布局里，缺省藏着
+    QStackedWidget*                m_pViewStack = nullptr;
+    QVector<QPointer<ViewLayer>>   m_vecLayers;
     int                            m_nDialogSeq = 0;    // 20261019 ZJH Q14d：对话框序号（同一视图关了又开，新旧窗口的实例键不撞）
     QString                        m_strUiLang;         // 20261019 ZJH Q14g（R7）：用户界面文字的语言（构造时取 i18n::current()）
     ExposeTrendStore               m_trends;            // 20261019 ZJH Q14e：函数图「最近 N 件」的趋势缓存（全速记、只记登记了的项）

@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 03:36 - P2-h6 生产视图同窗替换
+- **修改文件**: `src/09界面/运行画面/`（新增 ViewLayer.h/.cpp；RunWindow.h/.cpp）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `src/tests/TestUiDesignerUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 生产画面「对话框按钮」不再开顶层窗口：主窗口视图栈上压一层（顶上「‹ 返回 · 视图名」，按设计尺寸居中、放不下等比缩），层里再点再压、「‹ 返回」与「关闭」退掉那一层连同上面的、已开的再点退到它那一层；进调机 / 换文档 / 换语言全退、换角色退掉不能访问的；系统设置页盖住时一起藏；模态 / 非模态不再有区别（裁定 h-12）；评审（Sonnet）重要 3 条与次要按条修；变异 18 处 17 红（存活 1 处写成取舍：露出时趋势图重画看不到）；全量 4639 例 ×2 全绿
+- **关联功能**: P2 里程碑 4 · P2-h 窗口压平（D-a）
+
 ### 02:19 - P2-h5 进调机一个闸门框
 - **修改文件**: `src/09界面/登录/`（新增 SetupGateDialog.h/.cpp；ProtectionDialogs.h/.cpp）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
 - **修改类型**: 新增/修改
