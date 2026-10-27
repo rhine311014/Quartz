@@ -468,18 +468,18 @@ add_library(quartz_ui STATIC
     节点设置/TemplatePane.cpp
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
-    系统页/SettingsDialog.cpp
-    # 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置对话框（系统设置与底栏「存图」格两处入口，组合根注入）
-    系统页/StorageSettingsDialog.h
-    系统页/StorageSettingsDialog.cpp
+    # 20261027 ZJH P2-h2：系统设置页（主窗口里的一页：常规 / 存储与存图 / 用户 / 日志与诊断；原 SettingsDialog、LogViewerDialog）
+    系统页/SystemSettingsPage.h
+    系统页/SystemSettingsPage.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置（系统设置与底栏「存图」格两处入口，组合根注入；20261027 ZJH P2-h2 由对话框改成页里的一节）
+    系统页/StorageSettingsPanel.h
+    系统页/StorageSettingsPanel.cpp
     # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
     系统页/AboutDialog.h
     系统页/AboutDialog.cpp
-    # 20260916 ZJH M8-T5：首次运行三步引导（U-10）与日志查看器（O-15），都含 Q_OBJECT
+    # 20260916 ZJH M8-T5：首次运行三步引导（U-10），含 Q_OBJECT（日志查看器 20261027 ZJH P2-h2 并进系统设置页）
     系统页/FirstRunGuide.h
     系统页/FirstRunGuide.cpp
-    系统页/LogViewerDialog.h
-    系统页/LogViewerDialog.cpp
     # 20261023 ZJH P2-a2 新建方案：工位表 → 内存方案 → 两级文件（flows + 第一个配方），20261024 ZJH 从 10应用 挪来与「新建方案」框同处（框要调它）
     系统页/NewSolution.h
     系统页/NewSolution.cpp
@@ -702,8 +702,8 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B6：弱口令「现在修改」的改口令框
     登录/ChangePasswordDialog.h
     登录/ChangePasswordDialog.cpp
-    登录/UserManagerDialog.h
-    登录/UserManagerDialog.cpp
+    登录/UserManagerPanel.h
+    登录/UserManagerPanel.cpp
     # 20261011 ZJH Q2c-T11 方案保护的界面层：界面闸（受保护且本会话没解过 → 问口令）与配方管理「保护」三件事（TestSolutionLock.cpp）
     登录/ProtectionDialogs.h
     登录/ProtectionDialogs.cpp

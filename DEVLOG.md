@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 22:46 - P2-h2 系统设置页
+- **修改文件**: `src/09界面/系统页/`（新增 SystemSettingsPage.h/.cpp、StorageSettingsPanel.h/.cpp；删除 SettingsDialog.h/.cpp、StorageSettingsDialog.h/.cpp、LogViewerDialog.h/.cpp）, `src/09界面/登录/`（新增 UserManagerPanel.h/.cpp；删除 UserManagerDialog.h/.cpp）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/`（TestAsmUi.cpp、TestI18n.cpp）, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
+- **修改类型**: 新增/修改/删除
+- **修改内容**: 系统设置由对话框（里面再开存储 / 用户管理 / 日志三个框、再弹确认 / 选文件 / 加用户，最深 4 级）改成主窗口里的一页：左栏 常规 / 存储与存图 / 用户 / 日志与诊断，确认与小框从页上弹（2 级）。两态都能开（生产态盖住面板区、产线照跑，h-6），切态 / 去调机子页 / 换成没有设置权限的人都收起。改一项就生效、记审计（h-7）：数字框回车 / 离开当场交、箭头连按停手 0.4 s 交一次，数据根回车或浏览选定才交，校验不过 / 更激进不确认 / 交不成都退回已生效的；人没动的项取原值（控件量化不写回）；没焦点的数字框 / 下拉不吃滚轮。收页前作废没交的改动、每次提交再核权限（h-9）；用户一节只有管理员看得见表、别人给「以管理员登录…」。开着时停全窗口撤销 / 翻帧快捷键、顶栏撤销说一句不撤（h-8 系统设置不进调机撤销栈）。底栏「存图」格开到存储一节；main 开机接一次线。评审（Sonnet）严重 1 / 重要 6 与次要按条修；变异 26 处全红（首轮存活 3 处补用例复跑红）；全量 4637 例 ×2 全绿
+- **关联功能**: P2 里程碑 4 · P2-h 窗口压平（D-a）
+
 ### 21:26 - P2-h1 配方管理两栏页
 - **修改文件**: `src/09界面/运行画面/`（新增 RecipeManagerPage.h/.cpp、RecipeDiffPanel.h/.cpp、RecipePushPanel.h/.cpp；删除 RecipeDiffDialog.h/.cpp、RecipePushDialog.h/.cpp；RunWindow.h/.cpp）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `src/tests/`（新增 WindowDepthProbe.h；TestAsmUi.cpp）, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`（新增）
 - **修改类型**: 新增/修改/删除

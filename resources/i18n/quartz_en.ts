@@ -17647,14 +17647,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The persistence service did not start: %1</translation>
         </message>
         <message>
-            <source>存储与存图</source>
-            <translation>Storage and Image Saving</translation>
-        </message>
-        <message>
-            <source>保存失败：%1</source>
-            <translation>Save failed: %1</translation>
-        </message>
-        <message>
             <source>数据根目录重启后生效</source>
             <translation>The data root takes effect after restart</translation>
         </message>
@@ -28468,6 +28460,57 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::GeneralSettingsPanel</name>
+        <message>
+            <source>启动后自动运行工位</source>
+            <translation>Run stations automatically on startup</translation>
+        </message>
+        <message>
+            <source>勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。</source>
+            <translation>Checked: all stations are assembled and started as soon as Quartz starts (for unattended lines). Unchecked: stations stay "Stopped" after startup and are started with "Start" on the top bar (for debugging). Takes effect on the next startup; the current run is not affected.</translation>
+        </message>
+        <message>
+            <source>改参数后自动重跑这个节点</source>
+            <translation>Re-run the node automatically after a parameter change</translation>
+        </message>
+        <message>
+            <source>勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
+            <translation>Checked: in the node setup window, and after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>无人操作时自动退回操作员，闲置</source>
+            <translation>Return to Operator automatically when idle for</translation>
+        </message>
+        <message>
+            <source> 分钟</source>
+            <translation> min</translation>
+        </message>
+        <message>
+            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
+            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left, and changes not confirmed with "OK" in the node setup window are reverted as with "Cancel". The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>界面语言</source>
+            <translation>Language</translation>
+        </message>
+        <message>
+            <source>界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。</source>
+            <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
+        </message>
+        <message>
+            <source>已保存：下次启动生效</source>
+            <translation>Saved: takes effect at next start</translation>
+        </message>
+        <message>
+            <source>已生效</source>
+            <translation>Applied</translation>
+        </message>
+        <message>
+            <source>已保存：重启 Quartz 后界面换成「%1」</source>
+            <translation>Saved: the interface switches to "%1" after restarting Quartz</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::HalconView</name>
         <message>
             <source>底图</source>
@@ -29643,17 +29686,6 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>%1 / %2 行</source>
             <translation>%1 / %2 lines</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::LogViewerDialog</name>
-        <message>
-            <source>日志</source>
-            <translation>Log</translation>
-        </message>
-        <message>
-            <source>关闭</source>
-            <translation>Close</translation>
         </message>
     </context>
     <context>
@@ -33579,6 +33611,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Switched to "%1"</translation>
         </message>
         <message>
+            <source>系统设置页开着：先「‹ 返回」再撤销 / 重做</source>
+            <translation>System settings are open: press "‹ Back" before undo / redo</translation>
+        </message>
+        <message>
             <source>改「%1」</source>
             <translation>Change “%1”</translation>
         </message>
@@ -33923,93 +33959,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>单工位画面</source>
             <translation>Single Station View</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::SettingsDialog</name>
-        <message>
-            <source>系统设置</source>
-            <translation>System Settings</translation>
-        </message>
-        <message>
-            <source>启动后自动运行工位</source>
-            <translation>Run stations automatically on startup</translation>
-        </message>
-        <message>
-            <source>勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。</source>
-            <translation>Checked: all stations are assembled and started as soon as Quartz starts (for unattended lines). Unchecked: stations stay "Stopped" after startup and are started with "Start" on the top bar (for debugging). Takes effect on the next startup; the current run is not affected.</translation>
-        </message>
-        <message>
-            <source>改参数后自动重跑这个节点</source>
-            <translation>Re-run the node automatically after a parameter change</translation>
-        </message>
-        <message>
-            <source>勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
-            <translation>Checked: in the node setup window, and after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
-        </message>
-        <message>
-            <source>无人操作时自动退回操作员，闲置</source>
-            <translation>Return to Operator automatically when idle for</translation>
-        </message>
-        <message>
-            <source> 分钟</source>
-            <translation> min</translation>
-        </message>
-        <message>
-            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
-            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left, and changes not confirmed with "OK" in the node setup window are reverted as with "Cancel". The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
-        </message>
-        <message>
-            <source>界面语言</source>
-            <translation>Language</translation>
-        </message>
-        <message>
-            <source>界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。</source>
-            <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
-        </message>
-        <message>
-            <source>存储与存图…</source>
-            <translation>Storage and Image Saving…</translation>
-        </message>
-        <message>
-            <source>检测记录写库、按全部 / OK / NG / 抽样存图、按日期分目录、磁盘配额与自动清理、导出 CSV</source>
-            <translation>Inspection records to the database; save all / OK / NG / sampled images in date folders; disk quota and automatic cleanup; CSV export</translation>
-        </message>
-        <message>
-            <source>用户管理…</source>
-            <translation>User Management…</translation>
-        </message>
-        <message>
-            <source>查看日志…</source>
-            <translation>View Logs…</translation>
-        </message>
-        <message>
-            <source>导出诊断包…</source>
-            <translation>Export Diagnostic Package…</translation>
-        </message>
-        <message>
-            <source>把最近的日志、审计、崩溃转储、当前方案与环境信息打成一包（logs 旁的 diag 目录），报障时发给我们</source>
-            <translation>Pack recent logs, audit records, crash dumps, the current recipe and environment info into one package (the diag folder next to logs); send it to us when reporting a problem</translation>
-        </message>
-        <message>
-            <source>导出失败：%1</source>
-            <translation>Export failed: %1</translation>
-        </message>
-        <message>
-            <source>已导出：%1</source>
-            <translation>Exported: %1</translation>
-        </message>
-        <message>
-            <source>打开文件夹</source>
-            <translation>Open Folder</translation>
-        </message>
-        <message>
-            <source>确定</source>
-            <translation>OK</translation>
-        </message>
-        <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
         </message>
     </context>
     <context>
@@ -34648,7 +34597,7 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         </message>
     </context>
     <context>
-        <name>quartz::ui::StorageSettingsDialog</name>
+        <name>quartz::ui::StorageSettingsPanel</name>
         <message>
             <source>BMP（无损、最快：20 MP 约 41 ms / 19 MB）</source>
             <translation>BMP (lossless, fastest: 20 MP about 41 ms / 19 MB)</translation>
@@ -34690,8 +34639,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Sample</translation>
         </message>
         <message>
-            <source>存储与存图</source>
-            <translation>Storage and Image Saving</translation>
+            <source>数据根目录没改：输完按回车（或用「浏览…」选）才算数</source>
+            <translation>Data root not changed: press Enter after typing (or pick it with "Browse...")</translation>
         </message>
         <message>
             <source>落盘：检测记录写进记录库，按下面的条件存图</source>
@@ -34766,16 +34715,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>OK format</translation>
         </message>
         <message>
-            <source>不在当前方案里（别的方案有这个工位名）</source>
-            <translation>Not in the current recipe (another recipe has this station name)</translation>
-        </message>
-        <message>
-            <source>跟随缺省</source>
-            <translation>Follow default</translation>
-        </message>
-        <message>
             <source>存图</source>
-            <translation>Image Saving</translation>
+            <translation>Images</translation>
         </message>
         <message>
             <source>不限</source>
@@ -34862,10 +34803,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>One row per inspection: time, station, recipe, part number, verdict, duration, image path and what happened to the image (saved / rejected / write failed / cleaned up / saving stopped), all check items, and the nodes that did not pass with reasons. About 1 KB per row; at 10 parts/second about 0.9 GB a day (not counted in the image limit). Takes effect immediately.</translation>
         </message>
         <message>
-            <source>全部工位</source>
-            <translation>All stations</translation>
-        </message>
-        <message>
             <source>导出 CSV…</source>
             <translation>Export CSV…</translation>
         </message>
@@ -34884,26 +34821,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>导出检测记录</source>
             <translation>Export Inspection Records</translation>
-        </message>
-        <message>
-            <source>正在导出，导完再关</source>
-            <translation>Exporting; close after it finishes</translation>
-        </message>
-        <message>
-            <source>正在导出…</source>
-            <translation>Exporting…</translation>
-        </message>
-        <message>
-            <source>导出时出了异常</source>
-            <translation>An exception occurred during export</translation>
-        </message>
-        <message>
-            <source>已导出 %1 行：%2</source>
-            <translation>Exported %1 rows: %2</translation>
-        </message>
-        <message>
-            <source>导出失败：%1</source>
-            <translation>Export failed: %1</translation>
         </message>
         <message>
             <source>记录与导出</source>
@@ -34936,12 +34853,20 @@ After resuming, images and records older than the retention days are deleted in 
             <translation>Status</translation>
         </message>
         <message>
-            <source>确定</source>
-            <translation>OK</translation>
+            <source>全部工位</source>
+            <translation>All stations</translation>
         </message>
         <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
+            <source>不在当前方案里（别的方案有这个工位名）</source>
+            <translation>Not in the current recipe (another recipe has this station name)</translation>
+        </message>
+        <message>
+            <source>跟随缺省</source>
+            <translation>Follow default</translation>
+        </message>
+        <message>
+            <source>数据根目录没改：%1</source>
+            <translation>Data root not changed: %1</translation>
         </message>
         <message>
             <source>这些改动会让清理删得更多：
@@ -34968,6 +34893,85 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>确认清理设置</source>
             <translation>Confirm Cleanup Settings</translation>
+        </message>
+        <message>
+            <source>清理设置没改</source>
+            <translation>Cleanup settings not changed</translation>
+        </message>
+        <message>
+            <source>没接上存储设置的保存</source>
+            <translation>Saving storage settings is not connected</translation>
+        </message>
+        <message>
+            <source>保存失败：%1</source>
+            <translation>Save failed: %1</translation>
+        </message>
+        <message>
+            <source>正在导出…</source>
+            <translation>Exporting…</translation>
+        </message>
+        <message>
+            <source>导出时出了异常</source>
+            <translation>An exception occurred during export</translation>
+        </message>
+        <message>
+            <source>已导出 %1 行：%2</source>
+            <translation>Exported %1 rows: %2</translation>
+        </message>
+        <message>
+            <source>导出失败：%1</source>
+            <translation>Export failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SystemSettingsPage</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
+        </message>
+        <message>
+            <source>系统设置</source>
+            <translation>System Settings</translation>
+        </message>
+        <message>
+            <source>改了就生效、记进审计；系统设置不进调机的撤销（Ctrl+Z 撤的是方案 / 配方的改动），要回去就改回去</source>
+            <translation>Changes take effect at once and are audited; system settings are not on the commissioning undo stack (Ctrl+Z undoes solution / recipe changes) - change them back to revert</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
+        </message>
+        <message>
+            <source>存储与存图</source>
+            <translation>Storage and Image Saving</translation>
+        </message>
+        <message>
+            <source>用户</source>
+            <translation>User</translation>
+        </message>
+        <message>
+            <source>日志与诊断</source>
+            <translation>Logs and diagnostics</translation>
+        </message>
+        <message>
+            <source>导出诊断包…</source>
+            <translation>Export Diagnostic Package…</translation>
+        </message>
+        <message>
+            <source>把最近的日志、审计、崩溃转储、当前方案与环境信息打成一包（logs 旁的 diag 目录），报障时发给我们</source>
+            <translation>Pack recent logs, audit records, crash dumps, the current recipe and environment info into one package (the diag folder next to logs); send it to us when reporting a problem</translation>
+        </message>
+        <message>
+            <source>导出失败：%1</source>
+            <translation>Export failed: %1</translation>
+        </message>
+        <message>
+            <source>已导出：%1</source>
+            <translation>Exported: %1</translation>
+        </message>
+        <message>
+            <source>打开文件夹</source>
+            <translation>Open Folder</translation>
         </message>
     </context>
     <context>
@@ -39968,7 +39972,7 @@ Click → back to Live</translation>
         </message>
     </context>
     <context>
-        <name>quartz::ui::UserManagerDialog</name>
+        <name>quartz::ui::UserManagerPanel</name>
         <message>
             <source>添加用户</source>
             <translation>Add User</translation>
@@ -39994,8 +39998,12 @@ Click → back to Live</translation>
             <translation>Cancel</translation>
         </message>
         <message>
-            <source>用户管理</source>
-            <translation>Manage Users</translation>
+            <source>用户管理只有管理员能看、能改</source>
+            <translation>Only an administrator can view and manage users</translation>
+        </message>
+        <message>
+            <source>以管理员登录…</source>
+            <translation>Log in as administrator...</translation>
         </message>
         <message>
             <source>用户</source>
@@ -40022,8 +40030,8 @@ Click → back to Live</translation>
             <translation>The default accounts admin / engineer / operator have passwords equal to their user names; reset them before going live</translation>
         </message>
         <message>
-            <source>关闭</source>
-            <translation>Close</translation>
+            <source>用户管理只有管理员能改</source>
+            <translation>Only an administrator can manage users</translation>
         </message>
         <message>
             <source>写用户表失败：%1</source>

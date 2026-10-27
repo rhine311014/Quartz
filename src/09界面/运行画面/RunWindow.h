@@ -85,6 +85,7 @@ class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制�
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 class RecipeManagerPage;   // 20261027 ZJH P2-h1：配方管理页
+class SystemSettingsPage;  // 20261027 ZJH P2-h2：系统设置页
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
@@ -121,8 +122,8 @@ public:
     void setCommLinksProvider(std::function<QVector<CommLinkInfo>()> fn) { m_fnCommLinks = std::move(fn); }
     // 20260927 ZJH ① 结果落库与按条件存图（修订 v2 R25）：落盘出口的状态快照（组合根注入）。不注入 = 底栏不显示「存图」格
     void setPersistStatusProvider(std::function<vision::PersistStatus()> fn) { m_fnPersistStatus = std::move(fn); }
-    // 20260927 ZJH ① 点底栏「存图」格时开存储设置（组合根注入；它自己过权限门）
-    void setOpenStorageFn(std::function<void()> fn) { m_fnOpenStorage = std::move(fn); }
+    // 20261027 ZJH P2-h2：系统设置页（组合根开机时注入保存存储设置、用户表、日志快照、诊断包；原来每次打开时现建对话框）
+    SystemSettingsPage* settingsPage() const;
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
@@ -194,6 +195,10 @@ public:
     void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }
     RecipeManagerPage* recipePage() const;   // 20261027 ZJH P2-h1：配方管理页（用例核对；没打开过 = 空）
+    // 20261027 ZJH P2-h2：开系统设置页，停在 nSection 那一节（值同 SystemSettingsPage::Section：0 常规 / 1 存储与存图 / 2 用户 / 3 日志与诊断）。
+    // 顶栏「系统设置」开常规、底栏「存图」格开存储；要「系统设置」能力（操作员点了弹登录框提权）。两态都能开：盖住面板区，「‹ 返回」回原来的画面
+    void openSystemSettings(int nSection = 0);
+    bool settingsPageOpen() const { return m_bSettingsOpen; }
     // 20261019 ZJH Q14a（设计 R6 / R7）：调机态第 4 号子页「界面设计」——就地盖满中央区（同模板制作页的盖页做法，不弹窗）。
     // 组合根在「界面」被点之后交上下文（文档、工位目录、方案类型、存盘函数——路径在打开时已绑定）；已开着就只切过去（不重开，撤销历史还在）。
     // 「完成」/ 切到别的子页 → 把文档交给运行画面（setUiDoc）、存完、关会话；回生产态 → 先把文档交过去（页面留着，切回调机接着改，等于 MERLIC「启动 Frontend」）；
@@ -299,7 +304,6 @@ signals:
     void editFlowRequested();
     // 20260914 ZJH 用户 09-14 要求的「界面」入口被点了（已过生产态那道闸），组合根据此打开布局编辑
     void uiEditRequested();
-    void settingsRequested();   // 20260909 ZJH 顶栏「设置」：转发给 main.cpp 打开 SettingsDialog（窗口不认识设置存储）
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
@@ -530,6 +534,8 @@ private:
     // 20261027 ZJH P2-h1（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：由模态对话框（里面再开对比框、推送框、结果框，最深 5 级）
     // 改成调机态面板区的第 5 号子页（两栏：左配方表与动作、右对比 / 写入其它配方），确认 / 改名 / 口令从页上弹（2 级，D-a）
     void showRecipeManager();   // 切到配方管理页（打开时重扫方案库）
+    void closeSettingsPage();   // 20261027 ZJH P2-h2：收起系统设置页、面板区露回来（返回 / 切态 / 切子页 / 换成没有设置权限的人）
+    void syncPageShortcuts();   // 20261027 ZJH P2-h2 评审 4：全窗口快捷键按此刻的态开关（系统设置页开着一律停）
     void ensureRecipePage();    // 20261027 ZJH 第一次打开时建页、接好按钮
     void reloadRecipePage();    // 20261027 ZJH 按扫出的表重铺配方表（选回原来那份）
     void syncRecipePageButtons();   // 20261027 ZJH 按钮可用性跟着选中项走
@@ -906,7 +912,8 @@ private:
     QSet<QString>                  m_setCommAlarmed;     // 这一次断开已经报过警的（恢复后清掉，下次断开再报）
     // 20260927 ZJH ① 结果落库：状态快照的取法、点格子开设置的回调、报警记账（上一秒的计数与状态、各类上次报的时刻）
     std::function<vision::PersistStatus()> m_fnPersistStatus;
-    std::function<void()>          m_fnOpenStorage;
+    QPointer<SystemSettingsPage>   m_pSettingsPage;      // 20261027 ZJH P2-h2：系统设置页（构造时建、与面板区并排在中央布局里，缺省藏着）
+    bool                           m_bSettingsOpen = false;   // 20261027 ZJH 系统设置页开着（面板区藏着）
     PersistAlarmState              m_persistAlarm;
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。

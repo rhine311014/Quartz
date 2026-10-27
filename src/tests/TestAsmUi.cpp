@@ -147,6 +147,15 @@
 #include "RecipeManagerPage.h"   // 20261027 ZJH P2-h1：配方管理页
 #include "RecipeDiffPanel.h"     // 20261027 ZJH P2-h1：页右栏的对比表
 #include "WindowDepthProbe.h"    // 20261027 ZJH P2-h1：窗口层级量尺
+#include "SystemSettingsPage.h"   // 20261027 ZJH P2-h2 被测：系统设置页
+#include "StorageSettingsPanel.h" // 20261027 ZJH P2-h2：存储一节
+#include "UserManagerPanel.h"     // 20261027 ZJH P2-h2：用户一节
+#include "UserStore.h"            // 20261027 ZJH P2-h2：用户一节的用户表
+#include <QCheckBox>              // 20261027 ZJH P2-h2：常规一节的勾选
+#include <QDialog>                // 20261027 ZJH P2-h2：加用户的小框
+#include <QSpinBox>               // 20261027 ZJH P2-h2：保留天数
+#include <QShortcut>              // 20261027 ZJH P2-h2 评审 4：撤销快捷键开没开
+#include <QWheelEvent>            // 20261027 ZJH P2-h2 评审 2：滚轮扫过下拉
 #include <QDir>          // 20261011 ZJH Q2c-T9：建资产目录
 #include <QFileInfo>
 #include <QTreeWidget>   // 20261011 ZJH Q2c-T9：模板清单
@@ -7994,6 +8003,298 @@ int commLogCount(const CommPage* pPage, const QString& strKey) {
 
 }   // namespace
 
+// 20261027 ZJH P2-h2（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：系统设置是主窗口里的一页（两态都能开、盖住面板区），
+// 改一项就生效；存储一节的确认框、加用户的小框都从页上弹——全程 ≤ 2 级
+int scenarioSettings() {
+    auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    RunWindow* pWin = pRig->pWin.get();
+    SystemSettingsPage* pPage = pWin->settingsPage();
+    expect(pPage != nullptr, "the settings page exists");
+    if (!pPage) return 1;
+    // ---- 组合根那份接线换成假的：存储配置在内存里、提交记次数 ----
+    auto* pCfg = new qv::StorageConfig();   // 20261027 ZJH 此刻「生效」的那一份（不释放）
+    pCfg->disk.nOkDays = 30;
+    pCfg->disk.nNgDays = 90;
+    pCfg->disk.dMaxGB = 12.34;   // 20261027 ZJH 评审 5：控件一位小数——人没动它就不能被写成 12.3
+    int nCommits = 0;   // 20261027 ZJH 提交了几次
+    StorageSettingsPanel* pSt = pPage->storage();
+    pSt->setSourceFn([pCfg] { return *pCfg; }, [] { return QStringList{QStringLiteral("工位1")}; });
+    pSt->setPreviewFn([](const qv::StorageConfig&) { return QStringLiteral("删 3 张 OK 图"); });
+    pSt->setCommitFn([pCfg, &nCommits](const qv::StorageConfig& cfgNew, const qv::StorageConfig&, QString* pMsg) {
+        *pCfg = cfgNew;
+        ++nCommits;
+        if (pMsg) *pMsg = QStringLiteral("存储设置已生效");
+        return true;
+    });
+    pPage->setStorageAvailable(true);
+    auto* pTmp = new QTemporaryDir;   // 20261027 ZJH 用户表 / 诊断包（不释放）
+    auto* pUsers = new UserStore();
+    pUsers->ensureDefaults();
+    const QString strUsersPath = pTmp->path() + QStringLiteral("/users.json");
+    pPage->users()->setStore(pUsers, strUsersPath);
+    pPage->setLogSnapshotFn([] { return QStringList{QStringLiteral("2026-10-27 10:00:00 [I] 日志第一行")}; });
+    pPage->setDiagExportFn([pTmp](QString*) { return pTmp->path() + QStringLiteral("/diag.zip"); });
+    TopBar* pBar = pWin->findChild<TopBar*>();
+    StatusFooter* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pBar && pFooter, "top bar and footer exist");
+    if (!pBar || !pFooter) return 1;
+    quartz::test::WindowDepthProbe probe;
+    // ---- 生产态打开：盖住面板区、产线照跑（不切态）----
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();   // 20261027 ZJH 面板区里的格子：页开着时跟着面板区藏起
+    const bool bGridShown = pGrid && pGrid->isVisible();
+    expect(bGridShown, "the station grid shows in production mode before settings open");
+    emit pBar->settingsClicked();
+    pump(100);
+    expect(pWin->settingsPageOpen() && pPage->isVisible() && QApplication::activeModalWidget() == nullptr, "settings open as a page in production mode");
+    expect(pGrid && !pGrid->isVisible(), "the panel area hides behind the settings page");
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "opening settings does not leave production mode");
+    expect(pPage->section() == SystemSettingsPage::Section::General, "the top bar opens the general section");
+    // ---- 常规：勾一下就写、记审计 ----
+    const bool bAutoRun0 = AppSettings::autoRunOnChange();
+    const int nAudit0 = auditCount(QStringLiteral("设置/改参自动运行到此"));
+    pPage->general()->chkAutoRun()->click();
+    pump(50);
+    expect(AppSettings::autoRunOnChange() == !bAutoRun0 && auditCount(QStringLiteral("设置/改参自动运行到此")) == nAudit0 + 1, "a general toggle writes and audits at once");
+    pPage->general()->chkAutoRun()->click();   // 20261027 ZJH 拨回去
+    pump(50);
+    // 20261027 ZJH 评审 2：闲置分钟连着改两次（箭头连按）——停手写一次、一条审计
+    {
+        GeneralSettingsPanel* pGen = pPage->general();
+        if (!pGen->chkIdle()->isChecked()) pGen->chkIdle()->click();
+        pump(50);
+        const int nIdleAudit0 = auditCount(QStringLiteral("设置/闲置分钟"));
+        const int nIdle0 = pGen->spinIdle()->value();
+        pGen->spinIdle()->setValue(nIdle0 + 1);
+        pGen->spinIdle()->setValue(nIdle0 + 2);
+        pump(100);
+        expect(AppSettings::idleLogoutMinutes() == nIdle0, "stepped idle minutes are not written before the pause", QString::number(AppSettings::idleLogoutMinutes()));
+        pump(600);
+        expect(AppSettings::idleLogoutMinutes() == nIdle0 + 2 && auditCount(QStringLiteral("设置/闲置分钟")) == nIdleAudit0 + 1, "stepped idle minutes are written once after the pause",
+               QString::number(auditCount(QStringLiteral("设置/闲置分钟")) - nIdleAudit0));
+        pGen->chkIdle()->click();   // 20261027 ZJH 关回去（别在子进程里闲置降权）
+        pump(50);
+    }
+    // ---- 底栏「存图」格：开到存储一节 ----
+    emit pFooter->persistChipClicked();
+    pump(100);
+    expect(pPage->section() == SystemSettingsPage::Section::Storage && pSt->isVisible(), "the footer chip opens the storage section");
+    expect(pSt->spinOkDays()->value() == 30, "the storage section shows the applied config", QString::number(pSt->spinOkDays()->value()));
+    // ---- 不激进的改动：当场提交 ----
+    pSt->cmbMode()->setCurrentIndex(pSt->cmbMode()->findData(QStringLiteral("all")));
+    pump(50);
+    expect(nCommits == 1 && pCfg->images.mode == qv::ImageSaveMode::All && pSt->note().contains(QStringLiteral("已生效")), "a storage change takes effect at once", pSt->note());
+    expect(qAbs(pCfg->disk.dMaxGB - 12.34) < 1e-9, "an untouched field keeps its exact value through an unrelated change", QString::number(pCfg->disk.dMaxGB, 'g', 10));
+    // ---- 评审 2：没拿焦点的下拉被滚轮扫过不改值 ----
+    {
+        const int nIdx0 = pSt->cmbMode()->currentIndex();
+        pSt->cmbMode()->clearFocus();
+        QWheelEvent ev(QPointF(5, 5), pSt->cmbMode()->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pSt->cmbMode(), &ev);
+        pump(50);
+        expect(pSt->cmbMode()->currentIndex() == nIdx0 && nCommits == 1, "a wheel over an unfocused combo changes nothing", QString::number(pSt->cmbMode()->currentIndex()));
+    }
+    // ---- 评审 2：数字框连着改两次（箭头连按那种）——停手才交、只交一次 ----
+    pSt->spinNgDays()->setValue(100);
+    pSt->spinNgDays()->setValue(110);
+    pump(100);
+    expect(nCommits == 1, "stepped spin values wait for the pause", QString::number(nCommits));
+    pump(600);
+    expect(nCommits == 2 && pCfg->disk.nNgDays == 110, "the pause commits the last stepped value once", QString::number(nCommits));
+    // ---- 更激进的改动：确认框从页上弹，选「否」退回 ----
+    bool bSawAsk = false;   // 20261027 ZJH 确认框真弹了
+    QTimer::singleShot(150, [&bSawAsk] {
+        if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            bSawAsk = pBox->text().contains(QStringLiteral("删 3 张 OK 图"));
+            if (QAbstractButton* pNo = pBox->button(QMessageBox::No)) pNo->click();
+        }
+    });
+    pSt->spinOkDays()->setValue(7);
+    emit pSt->spinOkDays()->editingFinished();   // 20261027 ZJH 回车：当场交（不等停手）
+    pump(100);
+    expect(bSawAsk && nCommits == 2 && pSt->spinOkDays()->value() == 30 && pCfg->disk.nOkDays == 30, "declining the cleanup confirm reverts the field",
+           QStringLiteral("ask=%1 commits=%2 value=%3").arg(bSawAsk).arg(nCommits).arg(pSt->spinOkDays()->value()));
+    // ---- 再来一次选「是」：提交 ----
+    QTimer::singleShot(150, [] {
+        if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            if (QAbstractButton* pYes = pBox->button(QMessageBox::Yes)) pYes->click();
+        }
+    });
+    pSt->spinOkDays()->setValue(7);
+    emit pSt->spinOkDays()->editingFinished();
+    pump(100);
+    expect(nCommits == 3 && pCfg->disk.nOkDays == 7 && pSt->applied().disk.nOkDays == 7, "accepting the cleanup confirm commits", QString::number(nCommits));
+    // ---- 数据根不合法（回车交的）：说一句、退回、不提交 ----
+    pSt->editRoot()->setText(QStringLiteral("C:/"));
+    emit pSt->editRoot()->returnPressed();
+    pump(50);
+    expect(nCommits == 3 && pSt->note().contains(QStringLiteral("数据根目录没改")) && pSt->editRoot()->text().isEmpty(), "an invalid data root is refused and reverted", pSt->note());
+    // ---- 评审 1：数据根打了字没回车就走开（失焦）——不算、退回 ----
+    pSt->editRoot()->setText(QStringLiteral("D:/half"));
+    emit pSt->editRoot()->editingFinished();
+    pump(50);
+    expect(nCommits == 3 && pCfg->strDataRoot.isEmpty() && pSt->editRoot()->text().isEmpty() && pSt->note().contains(QStringLiteral("回车")), "a data root left without Enter is not taken", pSt->note());
+    // 20261027 ZJH 评审 1：数据根打着字时别的控件交了（焦点没离开那一格）——那一次不带上半截的数据根
+    pSt->editRoot()->setText(QStringLiteral("D:/pending"));
+    pSt->chkEnabled()->click();
+    pump(50);
+    expect(nCommits == 4 && pCfg->strDataRoot.isEmpty(), "another control's commit does not take a data root still being typed", pCfg->strDataRoot);
+    pSt->editRoot()->setText(QString());
+    pSt->chkEnabled()->click();   // 20261027 ZJH 拨回去
+    pump(50);
+    // ---- 用户：工程师只能看；以管理员登录后能加用户（小框从页上弹）----
+    pPage->showSection(SystemSettingsPage::Section::Users);
+    pump(50);
+    UserManagerPanel* pUm = pPage->users();
+    expect(pUm->isVisible() && !pUm->btnAdd()->isEnabled() && pUm->btnElevate()->isVisible() && !pUm->table()->isVisible(), "an engineer sees only the elevate row in the users section");
+    // 20261027 ZJH 从别处换人（顶栏登录那种，不经本节的提权按钮）：页开着、用户一节跟着放开 / 置灰
+    PermGuard::instance().login(QStringLiteral("adm"), Role::Admin);
+    pump(50);
+    expect(pWin->settingsPageOpen() && pUm->btnAdd()->isEnabled() && pUm->table()->isVisible(), "a login elsewhere opens up the users section");
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    pump(50);
+    expect(pWin->settingsPageOpen() && !pUm->btnAdd()->isEnabled() && !pUm->table()->isVisible(), "dropping back to engineer greys the users section again");
+    PermGuard::instance().setElevateFn([](Capability) {
+        PermGuard::instance().login(QStringLiteral("adm"), Role::Admin);   // 20261027 ZJH 假提权：直接登上管理员
+        return true;
+    });
+    pUm->btnElevate()->click();
+    pump(100);
+    expect(pWin->settingsPageOpen() && pUm->btnAdd()->isEnabled() && !pUm->btnElevate()->isVisible() && pUm->table()->isVisible(), "after elevating to admin the users section is editable");
+    bool bSawAdd = false;   // 20261027 ZJH 加用户的小框真弹了
+    QTimer::singleShot(150, [&bSawAdd] {
+        auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        auto* pName = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserName"));
+        auto* pPwd = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserPassword"));
+        if (!pName || !pPwd) return;
+        bSawAdd = true;
+        pName->setText(QStringLiteral("zhang"));
+        pPwd->setText(QStringLiteral("zhang-pass-1"));
+        pDlg->accept();
+    });
+    pUm->btnAdd()->click();
+    pump(100);
+    expect(bSawAdd && pUsers->contains(QStringLiteral("zhang")) && QFile::exists(strUsersPath) && pUm->hint().contains(QStringLiteral("zhang")), "a user is added from the page", pUm->hint());
+    // 20261027 ZJH 变异 U2：加用户的小框开着时降成了工程师（闲置降权那种）——关框后再核一次，不加
+    QTimer::singleShot(150, [] {
+        auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        auto* pName = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserName"));
+        auto* pPwd = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserPassword"));
+        if (pName) pName->setText(QStringLiteral("li"));
+        if (pPwd) pPwd->setText(QStringLiteral("li-pass-1"));
+        PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+        pDlg->accept();
+    });
+    pUm->btnAdd()->click();
+    pump(100);
+    expect(!pUsers->contains(QStringLiteral("li")) && pUm->hint().contains(QStringLiteral("管理员")), "losing admin while the add box is open adds nobody", pUm->hint());
+    // ---- 日志与诊断 ----
+    pPage->showSection(SystemSettingsPage::Section::Logs);
+    pump(50);
+    expect(pPage->logs()->isVisible(), "the log section shows the log panel");
+    pPage->btnDiag()->click();
+    pump(50);
+    expect(pPage->diagResult().contains(QStringLiteral("diag.zip")), "the diag bundle path shows on the page", pPage->diagResult());
+    expect(probe.maxDepth() <= 2, "system settings never go deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
+    // ---- ‹ 返回：回原来的画面 ----
+    pPage->btnBack()->click();
+    pump(50);
+    expect(!pWin->settingsPageOpen() && !pPage->isVisible(), "back closes the settings page");
+    expect(!bGridShown || (pGrid && pGrid->isVisible()), "the panel area shows again after back");
+    // ---- 开着时切态：收起，露出新态的画面 ----
+    emit pBar->settingsClicked();
+    pump(50);
+    expect(pWin->settingsPageOpen(), "settings open again");
+    // 20261027 ZJH 评审 1：排着一个保留天数（停手还没到）时被切了态——收页丢掉它（人还有权限，靠的是收页前作废）
+    pPage->showSection(SystemSettingsPage::Section::Storage);
+    pump(50);
+    const int nCommitsMode = nCommits;
+    pSt->spinNgDays()->setValue(120);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    expect(!pWin->settingsPageOpen() && !pPage->isVisible(), "a mode switch closes the settings page");
+    pump(600);
+    expect(nCommits == nCommitsMode && pCfg->disk.nNgDays == 110 && pSt->spinNgDays()->value() == 110, "a pending spin value is dropped when a mode switch closes the page",
+           QString::number(pSt->spinNgDays()->value()));
+    // ---- 评审 4：调机态开着页——撤销快捷键停掉、顶栏撤销说一句不撤；收页后恢复 ----
+    auto* pSession = new UndoSession(pRig->sol);   // 20261027 ZJH 故意不释放（活得比窗口久）
+    pWin->setUndoSession(pSession);
+    const auto fnUndoKeyOn = [pWin] {
+        for (QShortcut* pSc : pWin->findChildren<QShortcut*>(QString(), Qt::FindDirectChildrenOnly)) {   // 20261027 ZJH 只看主窗口自己建的（编辑器那份没接会话、照旧开着）
+            if (pSc->key() == QKeySequence(QKeySequence::Undo) || pSc->key() == QKeySequence(Qt::CTRL | Qt::Key_Z)) return pSc->isEnabled();
+        }
+        return false;
+    };
+    expect(fnUndoKeyOn(), "the undo shortcut is on in setup mode");
+    emit pBar->settingsClicked();
+    pump(50);
+    expect(pWin->settingsPageOpen() && !fnUndoKeyOn(), "the undo shortcut is off while the settings page is open");
+    expect(pWin->undoRedo(true).contains(QStringLiteral("系统设置")), "undo from the top bar is refused while the settings page is open");
+    pPage->btnBack()->click();
+    pump(50);
+    expect(!pWin->settingsPageOpen() && fnUndoKeyOn(), "the undo shortcut comes back after the settings page closes");
+    // ---- 调机态里开着、去了调机子页（顶栏「工作台」段接的就是 setSetupPage）：收起 ----
+    emit pBar->settingsClicked();
+    pump(50);
+    pWin->setSetupPage(0);
+    pump(100);
+    expect(!pWin->settingsPageOpen(), "going to a setup sub-page closes the settings page");
+    // ---- 换成操作员：收起（生产态开着：不靠切态收，靠换人那一路）----
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    emit pBar->settingsClicked();
+    pump(50);
+    expect(pWin->settingsPageOpen(), "settings open for the admin");
+    // 20261027 ZJH 评审 1：页上打了半截的数据根、排着一个保留天数（停手还没到）——降成操作员收页：都不交；之后再来的失焦也不交
+    pPage->showSection(SystemSettingsPage::Section::Storage);
+    pump(50);
+    const int nCommitsBefore = nCommits;
+    pSt->editRoot()->setText(QStringLiteral("D:/half"));
+    pSt->spinNgDays()->setValue(120);
+    PermGuard::instance().setElevateFn(nullptr);
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(100);
+    expect(!pWin->settingsPageOpen() && !pPage->isVisible(), "an operator is taken off the settings page");
+    pump(600);
+    pSt->editRoot()->setText(QStringLiteral("D:/half2"));   // 20261027 ZJH 收页之后再有人交（操作员身份）：权限闸挡住
+    emit pSt->editRoot()->returnPressed();
+    emit pSt->spinNgDays()->editingFinished();
+    pump(50);
+    expect(nCommits == nCommitsBefore && pCfg->strDataRoot.isEmpty() && pCfg->disk.nNgDays == 110, "pending edits are dropped when the page is taken away",
+           QStringLiteral("commits=%1 ng=%2").arg(nCommits - nCommitsBefore).arg(pCfg->disk.nNgDays));
+    {
+        // 20261027 ZJH 变异 S1：操作员身份下改出更激进的值（收页之后还有信号进来）——提交开头就退回，确认框都不弹
+        bool bBoxForOperator = false;
+        QTimer::singleShot(150, [&bBoxForOperator] {
+            if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                bBoxForOperator = true;
+                if (QAbstractButton* pNo = pBox->button(QMessageBox::No)) pNo->click();
+            }
+        });
+        pSt->spinOkDays()->setValue(2);
+        emit pSt->spinOkDays()->editingFinished();
+        pump(300);
+        expect(!bBoxForOperator && nCommits == nCommitsBefore && pSt->spinOkDays()->value() == pCfg->disk.nOkDays, "no cleanup confirm is asked of an operator",
+               QString::number(pSt->spinOkDays()->value()));
+    }
+    {
+        const bool bAutoRunOp = AppSettings::autoRunOnChange();   // 20261027 ZJH 评审 1：常规一节也一样——操作员身份下点到了也不写
+        pPage->general()->chkAutoRun()->click();
+        pump(50);
+        expect(AppSettings::autoRunOnChange() == bAutoRunOp && pPage->general()->chkAutoRun()->isChecked() == bAutoRunOp, "a general toggle does not write without the settings right");
+    }
+    // ---- 操作员点系统设置：提权不成就不开 ----
+    emit pBar->settingsClicked();
+    pump(50);
+    expect(!pWin->settingsPageOpen(), "an operator cannot open the settings page");
+    return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去（只 expect 计数、末尾 return 0 会让断言全失效）
+}
+
 int scenarioDeviceComm() {
     auto* pSol = new qv::Solution();   // 20261020 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -8534,6 +8835,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("commundo")) nRc = scenarioCommUndo();           // 20261025 ZJH P2-b3b
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
+    else if (strScenario == QStringLiteral("settings")) nRc = scenarioSettings();           // 20261027 ZJH P2-h2
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -8966,6 +9268,14 @@ TEST_CASE("Q13b run window recipes: the recipe combo lists number and name, foll
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS recipes")));
+}
+
+TEST_CASE("P2-h2 system settings page: opens in both modes over the panel area, applies each change at once, confirms from the page, users and logs inside, at most two window levels") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("settings"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS settings")));
 }
 
 // 20261020 ZJH Q15b-P3 设备窗口「通讯」页

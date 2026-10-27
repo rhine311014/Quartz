@@ -27,7 +27,7 @@
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
 #include "ChangePasswordDialog.h"   // 20260925 ZJH B6：弱口令「现在修改」
 #include "SetupNavigator.h"   // 20260925 ZJH B8：Debug 夹具 QUARTZ_DEV_STEP 切调机导航
-#include "UserManagerDialog.h" // 20260915 ZJH M8-T1：用户管理
+#include "UserManagerPanel.h"  // 20260915 ZJH M8-T1：用户管理（20261027 ZJH P2-h2：系统设置页里的一节）
 #include "CameraPluginHost.h"   // 20260904 ZJH Task 6：相机插件宿主，扫 plugins/cameras 目录、按品牌登记函数表
 #include "CommandLine.h"
 #include "CrashGuard.h"
@@ -77,7 +77,6 @@
 #include "LayoutSet.h"   // 20260915 ZJH M8-T3：两套画面 + 随方案存
 #include "StationRename.h"   // 20261024 ZJH P2-a5：工位改名后改全局布局里的工位名（renameStationInLayout）
 #include "DiagBundle.h"   // 20260916 ZJH M8-T5：诊断包
-#include "LogViewerDialog.h"   // 20260916 ZJH M8-T5：日志查看器
 #include "FirstRunGuide.h"   // 20260916 ZJH M8-T5：首次运行引导
 #include "AboutInfo.h"   // 20260916 ZJH M8-T5：诊断包里的关于信息
 #include "LinkBridge.h"   // 20260914 ZJH 跨线协调：主从三个推送出口 → 主线程信号   // 20260914 ZJH 用户 09-14「界面编辑」：现场自定义布局的对话框
@@ -120,7 +119,7 @@
 #include "SolutionAssembler.h"
 #include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
-#include "SettingsDialog.h"   // 20260909 ZJH 顶栏「设置」打开的系统设置对话框
+#include "SystemSettingsPage.h"   // 20261027 ZJH P2-h2：系统设置页（原来顶栏「设置」打开的系统设置对话框）
 #include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
 #include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
 #include "RecentImages.h"            // 20261011 ZJH Q2c-T9：记录库里最近的生产图（模板制作页的回测样本）
@@ -131,7 +130,7 @@
 #include "TemplateStatus.h"          // 20261011 ZJH Q3-T5：模板状态行（A 面模板状态面板与装配看板的来源）
 #include "TemplateStatusService.h"   // 20261015 ZJH Q12c 评审 A-M10：品种出口作废模板状态在读的那次
 #include "ProtectionDialogs.h"       // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）
-#include "StorageSettingsDialog.h"   // 20260927 ZJH ① 存储与存图设置对话框
+#include "StorageSettingsPanel.h"   // 20260927 ZJH ① 存储与存图设置（20261027 ZJH P2-h2：系统设置页里的一节）
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：QApplication 造好后立刻 Theme::instance().applyFromSettings()
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（建第一个窗口之前装译文）
 #include "ToolPluginAbi.h"
@@ -1287,64 +1286,55 @@ int main(int argc, char* argv[]) {
     // 20260916 ZJH M8-T5：诊断包要当前方案路径，RecipeManager 声明在下面（它必须晚于 window 构造，见其注释），先留一个指针，
     // 它构造完再填；填之前导出用启动时的方案路径
     quartz::vision::RecipeManager* pRecipeMgrForDiag = nullptr;
-    // 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置。两处入口（系统设置里的按钮、运行画面底栏的「存图」格）共用；
-    // 都过 SystemSettings 权限门。确定后：写 config/storage.json → 审计（摘要从 A 到 B）→ 出口现改现生效（数据根与每相机在写张数除外）
-    auto openStorageDialog = [&](QWidget* pParent) {
-        if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::SystemSettings)) return;
-        QStringList lstStations;
+    // 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置。两处入口（系统设置、运行画面底栏的「存图」格）共用，都过 SystemSettings 权限门。
+    // 20261027 ZJH P2-h2：由每次现建的对话框改成系统设置页里的一节，开机时接一次线；改一项就提交：写 config/storage.json → 审计（摘要从 A 到 B）
+    // → 出口现改现生效（数据根与每相机在写张数除外）。校验数据根、更激进的清理先确认都在那一节里做
+    quartz::ui::SystemSettingsPage* pSettingsPage = window.settingsPage();
+    quartz::ui::StorageSettingsPanel* pStoragePanel = pSettingsPage->storage();
+    pStoragePanel->setSourceFn([&persist] { return persist.config(); }, [&solution] {
+        QStringList lstStations;   // 20260927 ZJH 覆盖表的行：当前方案里本机跑的工位
         for (const quartz::vision::StationDef& st : solution.stations) {
             if (st.strExecutor == QStringLiteral("local")) lstStations << st.strName;
         }
-        const quartz::vision::StorageConfig cfgOld = persist.config();
-        quartz::ui::StorageSettingsDialog dlg(cfgOld, lstStations, pParent);
-        dlg.setStatusFn([&persist] { return persist.status(); });
-        dlg.setPreviewFn([&persist](const quartz::vision::StorageConfig& c) { return persist.previewCleanup(c); });
-        dlg.setResumeRetentionFn([&persist] {
-            persist.resumeRetention();
-            quartz::foundation::Audit::record(QStringLiteral("存储/按天清理"), QStringLiteral("暂停"), QStringLiteral("恢复（人工确认日期无误）"));
-        });
-        dlg.setExportFn([&persist](const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile, QString* pErr, int* pRows) {
-            const QString strDb = persist.dbPath();
-            if (strDb.isEmpty()) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
-                return false;
-            }
-            return quartz::app::exportRecordsCsv(strDb, dFrom, dTo, strStation, strFile, pErr, pRows);
-        });
-        if (dlg.exec() != QDialog::Accepted) return;
-        const quartz::vision::StorageConfig cfgNew = dlg.result();
-        if (cfgNew.toJson() == cfgOld.toJson()) return;
+        return lstStations;
+    });
+    pStoragePanel->setStatusFn([&persist] { return persist.status(); });
+    pStoragePanel->setPreviewFn([&persist](const quartz::vision::StorageConfig& c) { return persist.previewCleanup(c); });
+    pStoragePanel->setResumeRetentionFn([&persist] {
+        persist.resumeRetention();
+        quartz::foundation::Audit::record(QStringLiteral("存储/按天清理"), QStringLiteral("暂停"), QStringLiteral("恢复（人工确认日期无误）"));
+    });
+    pStoragePanel->setExportFn([&persist](const QDate& dFrom, const QDate& dTo, const QString& strStation, const QString& strFile, QString* pErr, int* pRows) {
+        const QString strDb = persist.dbPath();
+        if (strDb.isEmpty()) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "落盘出口没有起来：%1").arg(persist.status().strInactiveWhy);
+            return false;
+        }
+        return quartz::app::exportRecordsCsv(strDb, dFrom, dTo, strStation, strFile, pErr, pRows);
+    });
+    pStoragePanel->setCommitFn([&persist](const quartz::vision::StorageConfig& cfgNew, const quartz::vision::StorageConfig& cfgOld, QString* pMsg) {
         QString strSaveErr;
         if (!cfgNew.save(quartz::vision::StorageConfig::defaultFilePath(), &strSaveErr)) {
-            QMessageBox::warning(pParent, QCoreApplication::translate("quartz::app::main", "存储与存图"), QCoreApplication::translate("quartz::app::main", "保存失败：%1").arg(strSaveErr));
-            return;
+            if (pMsg) *pMsg = strSaveErr;   // 20261027 ZJH 那一节写「保存失败：…」、界面退回
+            return false;
         }
         quartz::foundation::Audit::record(QStringLiteral("存储设置"), cfgOld.summary(), cfgNew.summary());
-        persist.applyConfig(cfgNew, true);   // 20260927 ZJH 对话框写出来的配置是可信的：清盘恢复可删
+        persist.applyConfig(cfgNew, true);   // 20260927 ZJH 界面写出来的配置是可信的：清盘恢复可删
         QStringList lstLater;
         if (cfgNew.resolvedDataRoot(Paths::root()) != cfgOld.resolvedDataRoot(Paths::root())) lstLater << QCoreApplication::translate("quartz::app::main", "数据根目录重启后生效");
         if (cfgNew.nInFlightPerCamera != cfgOld.nInFlightPerCamera) lstLater << QCoreApplication::translate("quartz::app::main", "每相机在写张数要「应用到运行」或重启后生效");
-        window.footerHint(lstLater.isEmpty() ? QCoreApplication::translate("quartz::app::main", "存储设置已生效") : QCoreApplication::translate("quartz::app::main", "存储设置已保存；%1").arg(lstLater.join(QCoreApplication::translate("quartz::app::main", "；"))), 8000);
-    };
+        if (pMsg) *pMsg = lstLater.isEmpty() ? QCoreApplication::translate("quartz::app::main", "存储设置已生效") : QCoreApplication::translate("quartz::app::main", "存储设置已保存；%1").arg(lstLater.join(QCoreApplication::translate("quartz::app::main", "；")));
+        return true;
+    });
+    pSettingsPage->setStorageAvailable(true);
     window.setPersistStatusProvider([&persist] { return persist.status(); });
-    window.setOpenStorageFn([&window, openStorageDialog] { openStorageDialog(&window); });
-    QObject::connect(&window, &quartz::ui::RunWindow::settingsRequested, &window, [&] {   // 20260915 ZJH M8-T1：用户管理入口要 userStore / strUsersPath
-        quartz::ui::SettingsDialog dlg(&window);   // 20260909 ZJH 模态、父为运行画面；改动下次启动生效，对话框自己写 AppSettings
-        dlg.setStorageFn([&] { openStorageDialog(&dlg); });   // 20260927 ZJH ① 存储与存图
-        // 20260915 ZJH M8-T1：用户管理入口（管理员才进得去；进去之前再过一次权限门）
-        dlg.setUserManagerFn([&] {
-            if (!quartz::ui::PermGuard::instance().require(quartz::ui::Capability::ManageUsers)) return;
-            quartz::ui::UserManagerDialog um(userStore, strUsersPath, &dlg);
-            um.exec();
-        });
-        // 20260916 ZJH M8-T5（O-15）：日志查看器（Logger 的环形快照）与诊断包一键导出（logs 旁的 diag/ 目录，再用 PowerShell 打 zip；
-        // 打不成 zip 就交目录——目录本身已是完整的诊断包）
-        dlg.setLogViewerFn([&dlg] {
-            quartz::ui::LogViewerDialog lv(&dlg);
-            lv.setSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
-            lv.exec();
-        });
-        dlg.setDiagExportFn([&](QString* pErr) -> QString {
+    // 20260915 ZJH M8-T1：用户管理（管理员才能改；那一节自己按身份置灰、给提权按钮）
+    pSettingsPage->users()->setStore(&userStore, strUsersPath);
+    // 20260916 ZJH M8-T5（O-15）：日志（Logger 的环形快照）与诊断包一键导出（logs 旁的 diag/ 目录，再用 PowerShell 打 zip；
+    // 打不成 zip 就交目录——目录本身已是完整的诊断包）
+    pSettingsPage->setLogSnapshotFn([] { return quartz::foundation::Logger::instance().ringSnapshot(); });
+    {
+        pSettingsPage->setDiagExportFn([&](QString* pErr) -> QString {
             quartz::ui::DiagSources src;
             src.strLogsDir = quartz::foundation::Paths::logs();
             src.strCrashDir = quartz::foundation::CrashGuard::crashDir();
@@ -1360,8 +1350,7 @@ int main(int argc, char* argv[]) {
                      .arg(QDir::toNativeSeparators(strOut), QDir::toNativeSeparators(strZip))});
             return (nRc == 0 && QFile::exists(strZip)) ? strZip : strOut;
         });
-        dlg.exec();
-    });
+    }
     // 20260915 ZJH M8-T1：权限门的三条接线。① 提权 = 弹登录框（工程师/管理员账号登上即放行）；② 用户变了 → 顶栏 chip、
     // 审计上下文、记一条"登录/注销"；③ 顶栏「登录/注销」。初始按操作员——无人登录时产线就是操作员在看
     // 20260925 ZJH B6（Ruling B6）：工程师/管理员用「口令 = 用户名」登上来之后怎么办。出厂缺省账户就是这样，

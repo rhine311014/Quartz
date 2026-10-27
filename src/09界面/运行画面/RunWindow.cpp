@@ -10,6 +10,8 @@
 #include "RecipeDiffPanel.h"    // 20260925 ZJH B7：配方对比（只读）；20261027 ZJH P2-h1：配方管理页右栏里的一块
 #include "RecipePushPanel.h"    // 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件；20261027 ZJH P2-h1：页右栏里的一块
 #include "RecipeManagerPage.h"  // 20261027 ZJH P2-h1：配方管理页
+#include "StorageSettingsPanel.h"   // 20261027 ZJH P2-h2：存储一节生效后底栏说一句
+#include "SystemSettingsPage.h"     // 20261027 ZJH P2-h2：系统设置页
 #include "LimitSheetPanel.h"    // 20260925 ZJH B8：「④ 判定」上下限总表
 #include <QApplication>  // 20260925 ZJH B6：activeModalWidget——到点时有模态框开着先关它
 #include "EditorKeys.h"  // 20260925 ZJH A4：下一帧的两个键登记在同一张表里（查撞键）
@@ -221,6 +223,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         enforceModeForRole();
         refreshWizardEntry();   // 20261011 ZJH Q2e-T6：顶栏第三段按新身份露 / 藏
         refreshPrecisionEntry();   // 20261012 ZJH Q6-T7：体检入口按新身份露 / 藏
+        // 20261027 ZJH P2-h2：换成了没有「系统设置」能力的人（闲置退回操作员、注销）——收起系统设置页；还有的话用户一节按新身份置灰 / 放开
+        if (m_bSettingsOpen && !PermGuard::instance().can(Capability::SystemSettings)) closeSettingsPage();
+        else if (m_pSettingsPage) m_pSettingsPage->refreshAccess();
         // 20261027 ZJH P2-h1：换成了没有「增删改配方」能力的人——别停在配方管理页（原来闲置降权只 reject 活动模态）
         if (m_nSetupPage == 5 && !PermGuard::instance().can(Capability::ManageRecipe)) setSetupPage(0);
         else if (m_nSetupPage == 5) resetRecipePageRight();   // 20261027 ZJH 评审 3：换了人（还有权限）：上一个人看的对比不留
@@ -399,8 +404,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
 
     m_pFooter = new StatusFooter(this);
     m_pFooter->setFixedHeight(32);   // 20260907 ZJH 同 TopBar：固定高由本类钉死，StatusFooter 自己不管
-    // 20260927 ZJH ① 点底栏「存图」格：交组合根开存储设置（它过权限门）
-    connect(m_pFooter, &StatusFooter::persistChipClicked, this, [this] { if (m_fnOpenStorage) m_fnOpenStorage(); });
+    // 20260927 ZJH ① 点底栏「存图」格：开存储设置。20261027 ZJH P2-h2：开系统设置页的「存储与存图」一节（openSystemSettings 过权限门）
+    connect(m_pFooter, &StatusFooter::persistChipClicked, this, [this] { openSystemSettings(static_cast<int>(SystemSettingsPage::Section::Storage)); });
 
     auto* pCentral = new QWidget(this);
     auto* pMainLayout = new QVBoxLayout(pCentral);
@@ -408,6 +413,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->setSpacing(0);
     pMainLayout->addWidget(m_pTopBar, 0);
     pMainLayout->addWidget(m_pPanelHost, 1);   // 20260907 ZJH 唯一吃伸缩空间的区域：TopBar/StatusFooter 固定高之后，剩下的全归它
+    // 20261027 ZJH P2-h2（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-6）：系统设置页与面板区并排、缺省藏着；开着时面板区藏起、它吃那份伸缩空间。
+    // 不进面板区的网格：两态都能开（生产态盖住运行视图、产线照跑），而网格里的摆放两态各一套；面板区只藏不换父（里面嵌着原生 HALCON 窗口）
+    m_pSettingsPage = new SystemSettingsPage(pCentral);
+    m_pSettingsPage->hide();
+    pMainLayout->addWidget(m_pSettingsPage, 1);
+    connect(m_pSettingsPage, &SystemSettingsPage::backRequested, this, &RunWindow::closeSettingsPage);
+    connect(m_pSettingsPage->storage(), &StorageSettingsPanel::committed, this, [this](const QString& strMsg) { m_pFooter->showHint(strMsg, 8000); });   // 20260927 ZJH 同原来确定后的底栏一句
     // 20260914 ZJH 主从状态横栏，摆在面板区与底栏之间。**不进 12×8 网格**：它是整线的状态（链路通没通、
     // 件号有没有错位），不属于任何一块可拖的面板，也不该被用户在界面编辑里关掉——关掉它等于把
     // "件号错位"这条最安静的错数据告警也一起关掉。缺省隐藏，主从没配的机器上不占地方
@@ -586,10 +598,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         emit editFlowRequested();
     });
     // 20260915 ZJH M8-T1：系统设置要「系统设置」能力；登录/注销纯转发给组合根
-    connect(m_pTopBar, &TopBar::settingsClicked, this, [this] {
-        if (!PermGuard::instance().require(Capability::SystemSettings)) return;
-        emit settingsRequested();
-    });
+    // 20261027 ZJH P2-h2：不再发给组合根开对话框——切到系统设置页（openSystemSettings 过权限门）
+    connect(m_pTopBar, &TopBar::settingsClicked, this, [this] { openSystemSettings(static_cast<int>(SystemSettingsPage::Section::General)); });
     // 20260915 ZJH M8-T4（U-08）：版本 chip 与关于框。信息只读、不碰方案，不过权限门；本窗口自己开，不用绕组合根
     m_pTopBar->setVersionText(versionChipText(collectAboutInfo()));
     connect(m_pTopBar, &TopBar::aboutClicked, this, [this] {
@@ -1384,6 +1394,42 @@ void RunWindow::showRecipeManager() {
 
 RecipeManagerPage* RunWindow::recipePage() const { return m_pRecipePage.data(); }
 
+SystemSettingsPage* RunWindow::settingsPage() const { return m_pSettingsPage.data(); }
+
+void RunWindow::openSystemSettings(int nSection) {
+    if (!m_pSettingsPage) return;
+    if (!PermGuard::instance().require(Capability::SystemSettings)) return;   // 20260915 ZJH M8-T1：要「系统设置」能力（没有就弹登录框提权，取消什么都不做）
+    // 20261027 ZJH 各节重读一遍（存储按此刻生效的配置、用户按用户表），停在要的那一节；已经开着就只换节
+    const int nSec = std::clamp(nSection, 0, static_cast<int>(SystemSettingsPage::Section::Logs));
+    m_pSettingsPage->activate(static_cast<SystemSettingsPage::Section>(nSec));
+    if (m_bSettingsOpen) return;
+    m_bSettingsOpen = true;
+    m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
+    m_pSettingsPage->show();
+    m_pSettingsPage->nav()->setFocus();   // 20261027 ZJH 焦点别留在藏起来的面板里（键盘直接上下选节）
+    syncPageShortcuts();       // 20261027 ZJH 评审 4：全窗口快捷键（撤销、单帧的 N / →）开着页时停掉
+}
+
+void RunWindow::closeSettingsPage() {
+    if (!m_bSettingsOpen) return;
+    // 20261027 ZJH 评审 1：先把页上没交的改动作废、界面退回已生效的——下面 hide 那一下焦点挪走，失焦不再替人提交（闲置降权、切态都走这里）
+    if (m_pSettingsPage) m_pSettingsPage->discardPending();
+    m_bSettingsOpen = false;
+    if (m_pSettingsPage) m_pSettingsPage->hide();
+    m_pPanelHost->show();      // 20261027 ZJH 原来的画面露回来（子页、生产视图都没动过）
+    syncPageShortcuts();
+}
+
+void RunWindow::syncPageShortcuts() {
+    // 20261027 ZJH 评审 4：撤销键调机态有会话才开（同 applyAppMode）、单帧的 N / → 单帧态才开（同 applyViewMode）；系统设置页开着一律停——
+    // 页上焦点在勾选框 / 列表上时 Ctrl+Z 会撤掉页后面看不见的配方改动，方向键被抢去翻帧
+    const bool bUndo = !m_bSettingsOpen && m_pUndoSession && AppMode::instance().mode() == AppMode::Mode::Setup;
+    for (QShortcut* pSc : m_vecUndoShortcuts) pSc->setEnabled(bUndo);
+    const bool bStep = !m_bSettingsOpen && m_stepGate.mode() == StepGate::Mode::Step;
+    if (m_pScNextFrameN) m_pScNextFrameN->setEnabled(bStep);
+    if (m_pScNextFrameRight) m_pScNextFrameRight->setEnabled(bStep);
+}
+
 void RunWindow::reloadRecipePage() {
     if (!m_pRecipePage || !m_pRecipes) return;
     QListWidget* pList = m_pRecipePage->list();
@@ -2119,6 +2165,12 @@ void RunWindow::undoStepEnd(const QString& strText, const QByteArray& baBefore, 
 QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     if (pOk) *pOk = false;
     if (!m_pUndoSession) return QString();   // 20261025 ZJH 没有会话（按钮本不露面）
+    if (m_bSettingsOpen) {
+        // 20261027 ZJH P2-h2 评审 4：系统设置页盖着——撤的是页后面看不见的方案 / 配方改动，不撤（快捷键已停，这里挡顶栏 ↶ ↷ 与别的路）
+        const QString strWhy = tr("系统设置页开着：先「‹ 返回」再撤销 / 重做");
+        m_pFooter->showHint(strWhy, 4000);
+        return strWhy;
+    }
     QString strMsg;   // 20261025 ZJH 给人看的结果
     bool bOk = false;
     // 20261025 ZJH P2-b4b2：模板页上进行中的编辑先归页面——掩模 / 负区域会话里画过笔：Ctrl+Z 撤会话里的一笔（会话自己的撤销），
@@ -2547,6 +2599,7 @@ void RunWindow::wireTemplateRouting() {
 }
 
 void RunWindow::setSetupPage(int nPage) {
+    closeSettingsPage();   // 20261027 ZJH P2-h2：去调机态的哪一页都先收起系统设置页（顶栏点「工作台」也算：页号没变，人要回工作台）
     int nNew = 0;                                          // 20261011 ZJH 没有那一页就只有工作台
     if (nPage == 1 && m_pTemplatePage) nNew = 1;           // 20261011 ZJH 模板制作
     else if (nPage == 2 && m_pAsmWizard) nNew = 2;         // 20261011 ZJH Q2e-T6：新建装配工位
@@ -3657,6 +3710,10 @@ void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
         reloadRecipePage();
         dropStaleRecipeDiff();   // 20261027 ZJH 评审 2：换了型，对比 / 推送作废
     });
+    // 20261027 ZJH P2-h2 评审 3：系统设置页开着时换了型——存储一节的覆盖表按新方案的工位重列（排一拍：别在换型的信号里重填）
+    if (m_bSettingsOpen && m_pSettingsPage) QTimer::singleShot(0, this, [this] {
+        if (m_bSettingsOpen && m_pSettingsPage) m_pSettingsPage->storage()->reload();
+    });
     // 20261024 ZJH P2-a4：两个下拉——「方案 ▾」列方案库里的方案（流程；老格式单文件方案归一项），「配方 ▾」只列开着的方案的配方（没打开方案时列全部）
     const RecipeMenus menus = buildRecipeMenus(m_pRecipes->recipes(), m_pRecipes->currentRecipeNo());
     m_lstSolutionKeys = menus.lstSolutionKeys;     // 20261024 ZJH 方案下拉的下标对它
@@ -3693,6 +3750,7 @@ void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
 
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);
+    closeSettingsPage();   // 20261027 ZJH P2-h2：切了态——系统设置页收起，露出新态的画面
     // 20261019 ZJH Q14a：设计页开着回生产态 → 先把改动交给运行画面（存一次；页面与撤销历史留着，切回调机接着改——回生产态看效果就是 MERLIC「启动 Frontend」）
     if (!bSetup && m_nSetupPage == 4) applyDesignerDoc(false);
     // 20261027 ZJH P2-h1 评审 3：回生产态时配方管理页收起（回调机态从工作台开始，不留旧对比）
@@ -5360,6 +5418,7 @@ void RunWindow::onPreviewFrame() {
 }
 
 void RunWindow::onNextFrame() {
+    if (m_bSettingsOpen) return;   // 20261027 ZJH P2-h2 评审 4：系统设置页盖着时不翻帧（快捷键已停，这里挡顶栏按钮）
     // 20260907 ZJH U1-c Task 3：顶栏「下一帧」按钮与 N / → 两个快捷键共用这一个入口。实时模式下直接返回——
     // 按钮此刻是隐藏的（TopBar::setViewMode）、快捷键此刻是 disable 的，正常操作路径走不到这里；但"信号连线
     // 还在、状态却已经变了"这类窄缝值得挡一道（同 StepGate::arm 内部对 Live 的忽略，两层各挡各的）
