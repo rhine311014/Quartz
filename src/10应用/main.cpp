@@ -393,6 +393,10 @@ int main(int argc, char* argv[]) {
     quartz::ui::HistoryStore historyStore(200, 50);
     // 20260915 ZJH M3-T3：图集批跑执行器。同上：声明在 window 之前；析构会等它的工作线程收尾
     quartz::ui::BatchRunner batchRunner(registry);
+    // 20261027 ZJH A3-a3b：样本库「从生产里挑」专用（不与图集那个共用：图集批跑完要喂统计）。评审 I6：惰性——第一次挑时才建
+    //（它常驻一条预留 HALCON 线程的工作线程、挑图时可能再装一份模型；不挑就不占）。同 batchRunner 声明在 window 之前，析构等工作线程收尾
+    std::unique_ptr<quartz::ui::BatchRunner> pSampleRunner;
+    quartz::ui::TrialDryRunFn fnTrialDryRunForSamples;   // 20261027 ZJH 建批跑器时用（下面 fnTrialDryRun 定下来时抄过来；窗口显示前就定了）
     // 20260915 ZJH M8-T1：本地用户表 config/users.json。没有就建三个缺省账户（admin / engineer / operator，口令同名，
     // 首次上线在「系统设置 → 用户管理」里改）。读坏了只记日志——产线不能因为用户表坏了起不来，那时只有操作员权限
     // 20260929 ZJH 规范审查 P0-1（安全）：上面那句「读坏了只记日志……只有操作员权限」原来并不成立——读失败后表是空的，
@@ -870,6 +874,34 @@ int main(int argc, char* argv[]) {
     // 20260922 ZJH 窗口收敛第②步：把编辑器的部件交给运行画面去摆（B 布局）。
     // **必须排在两者都构造完之后**；它内部会 reparent 一次并 setPanelsDetached(true)
     window.setFlowEditor(&editor);
+    // 20261027 ZJH A3-a3b：样本库——最近的生产图（本工位、本配方，新到旧，带判定）与挑图专用批跑器
+    editor.setSampleSupport([&persist, &solution](const QString& strStation, int nMax, bool bNgOnly, QString* pWhy) {
+        QVector<quartz::ui::FlowEditController::SampleSource> out;
+        const QString strDb = persist.dbPath();
+        if (strDb.isEmpty()) {
+            if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "记录库没开（存储设置里关了写库，或落盘出口没起来）");
+            return out;
+        }
+        QString strErr;
+        // 20261027 ZJH 评审 I8：挑 NG 时按库里的 NG 取（NG 率低时整批按判定滤可能一张都没有）
+        const QVector<quartz::app::RecentImage> vec = quartz::app::listRecentImages(strDb, persist.status().strDataRoot, strStation, solution.strName, nMax, bNgOnly, &strErr);
+        for (const quartz::app::RecentImage& r : vec) {
+            if (r.strOrigin == QLatin1String("sim")) continue;   // 20261027 ZJH 评审 I8：仿真出的图不是真来料，不进样本
+            out.push_back({r.strPath, r.bOk});
+        }
+        if (vec.isEmpty() && !strErr.isEmpty() && pWhy) *pWhy = strErr;
+        return out;
+    }, [&pSampleRunner, &registry, &solution, &fnTrialDryRunForSamples] {
+        if (!pSampleRunner) {   // 20261027 ZJH 第一次挑：建、接上试跑一律拦下与工位标定（同图集批跑）
+            pSampleRunner = std::make_unique<quartz::ui::BatchRunner>(registry);
+            if (fnTrialDryRunForSamples) pSampleRunner->setTrialDryRunProvider(fnTrialDryRunForSamples);
+            pSampleRunner->setCalibrationProvider([&solution](const QString& strStation) {
+                const quartz::vision::StationDef* pDef = solution.station(strStation);
+                return pDef ? pDef->strCalibration : QString();
+            });
+        }
+        return pSampleRunner.get();
+    });
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（设计 docs/superpowers/specs/2026-10-11-quartz-q2c-template-page-design.md §7）。
     // 控制器在这里建、页面交给窗口去摆（页面认窗口作父、随窗口销毁；控制器是栈对象，先于窗口析构，页面持 QPointer 不悬空）。
     // BV 模板编辑器无状态（状态在节点参数里），与编辑区同一份钩子
@@ -2943,6 +2975,8 @@ int main(int argc, char* argv[]) {
         [&assembler] { return assembler.started(); }, bIsSlave);
     setup.setTrialDryRunProvider(fnTrialDryRun);
     batchRunner.setTrialDryRunProvider(fnTrialDryRun);
+    fnTrialDryRunForSamples = fnTrialDryRun;   // 20261027 ZJH A3-a3b：挑图逐张试跑同样一律拦下、不真发（批跑器惰性建，建时取它）
+    if (pSampleRunner) pSampleRunner->setTrialDryRunProvider(fnTrialDryRun);   // 20261027 ZJH 已经建了（理论不会：此时窗口还没显示）
     // 20260927 ZJH ③ P4：批跑只拿到工位名——按当前方案查它的标定文件（与产线 StationRunner 装的同一个）
     batchRunner.setCalibrationProvider([&solution](const QString& strStation) {
         const quartz::vision::StationDef* pDef = solution.station(strStation);

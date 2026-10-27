@@ -519,6 +519,8 @@ add_executable(quartz_tests
     TestBatchRunner.cpp
     # 20260915 ZJH M3-T3 第四项：聚合跳过没跑通与 NaN；边距按极差、取整方向保样本、零极差不出死限
     TestImageSetStats.cpp
+    # 20261027 ZJH A3-a3a：样本库读写往返、与盘上对账、查重、门槛三种 × 边界
+    TestSampleLibrary.cpp
     # 20260915 ZJH U-06：纵轴范围覆盖曲线/候选/±阈值/0、值↔像素往返、过阈值计数
     TestProfileMath.cpp
     # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步

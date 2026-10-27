@@ -8,6 +8,13 @@
 #include "PermGuard.h"   // 20260925 ZJH A2：应用拓扑前核「编辑流程」能力
 #include "AppMode.h"            // 20261026 ZJH P2-c3：生产态改相机不登记撤销
 #include "SourceCameraPanel.h"  // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "SamplePanel.h"        // 20261027 ZJH A3-a3b：「样本」页
+#include "SampleLibrary.h"      // 20261027 ZJH A3-a3b：样本库
+#include "BatchRunner.h"        // 20261027 ZJH A3-a3b：从生产里挑图
+#include "SampleCrop.h"         // 20261027 ZJH A3：从试跑结果裁「送进模型的那张图」（不靠工具交出裁图）
+#include "Audit.h"              // 20261027 ZJH A3-a3b：加样本记审计
+#include <QDesktopServices>     // 20261027 ZJH A3-a3b：打开样本文件夹
+#include <QUrl>
 #include "StationFrameSource.h" // 20261026 ZJH P2-c3：stationTriggerCameras（页上列哪几台相机）
 #include "ScopedAuditActor.h"   // 20260927 ZJH ③ P3：系统复位「试跑真发」时审计记在「系统」名下
 #include "Audit.h"              // 20260927 ZJH ③ P3：开关的开 / 关留痕；派工时抄操作人
@@ -97,6 +104,44 @@
 #include <QWidget>
 
 namespace quartz::ui {
+
+// 20261027 ZJH A3（评审 I2 / I3）：在挑的那一批——开始时记下工位 / 节点 / 配方 / 取图参数 / 样本库（逐张与完成时核对：中途换配方、
+// 改工位名、删工位就整批作废），逐张当场落盘的结果（批跑器与本类都不留像素）
+namespace {
+// 20261027 ZJH A3 评审二：给 AI 工具供图的那个图像源——输入图键「节点.image」的节点是图像源就是它，否则取流程里第一个图像源
+const vision::FlowNode* sampleImageSourceOf(const vision::Flow& flow, const QString& strImageFrom) {
+    const vision::FlowNode* pFrom = flow.node(strImageFrom.section(QLatin1Char('.'), 0, 0));
+    if (pFrom && pFrom->strType == QLatin1String("ImageSource")) return pFrom;   // 20261027 ZJH 直接接在图像源上
+    for (const vision::FlowNode& n : flow.nodes) {
+        if (n.strType == QLatin1String("ImageSource")) return &n;   // 20261027 ZJH 第一个图像源
+    }
+    return nullptr;   // 20261027 ZJH 没有图像源
+}
+
+// 20261027 ZJH A3 评审二：这一轮第一个没跑成的节点的原因（「节点：原因」；都跑成了 = 空）
+QString firstNodeFailure(const vision::RunReport& report) {
+    for (const vision::NodeReport& n : report.nodes) {
+        const bool bUsable = n.status == abi::ToolStatus::Ok || n.status == abi::ToolStatus::NotFound || n.status == abi::ToolStatus::Skipped;
+        if (!bUsable && !n.strErr.isEmpty()) return FlowEditController::tr("%1：%2").arg(n.strName, n.strErr);
+    }
+    return QString();
+}
+}   // namespace
+
+struct FlowEditController::SamplePick {
+    QString          strStation;   // 工位
+    QString          strNode;      // 节点（方案名）
+    QString          strRecipe;    // 配方名
+    bool             bOk = true;   // 挑 OK 还是 NG
+    SampleCropParams crop;         // 取图参数（开始时的）
+    SampleLibrary    lib;          // 样本库（开始时读一次，逐张加；目录 = 开始时的）
+    QStringList      lstNew;       // 这一批写下的图
+    QStringList      lstFailed;    // 写不进去的原因
+    int              nSkipped = 0; // 开始前筛掉的（已在库里 / 批内重复 / 文件没了）
+    QString          strMissWhy;   // 第一张取不到图的原因
+    QString          strDrift;     // 非空 = 中途变了（或提交时没了调机态 / 权限），整批作废
+    explicit SamplePick(const QString& strDir) : lib(strDir) {}
+};
 
 namespace {
 // 20261026 ZJH 评审：来回换算的舍入（像素，远小于界面显示的位数）
@@ -462,6 +507,22 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pWsResult = new NodeResultView();   // 20261021 ZJH Q17-P2：说明栏第二页「全部结果」（含多值；与右栏「结果」页同源）
     m_pWsResult->setObjectName(QStringLiteral("wsAllResults"));
     m_pWorkspace->addSidePage(m_pWsResult, tr("全部结果"));
+    // 20261027 ZJH A3-a3b：说明栏「样本」页（选中 AI 工具才露）
+    m_pSamplePanel = new SamplePanel();
+    m_pWorkspace->addSidePage(m_pSamplePanel, tr("样本"));
+    m_pWorkspace->setSidePageShown(m_pSamplePanel, false);
+    connect(m_pSamplePanel, &SamplePanel::addCurrentRequested, this, &FlowEditController::onSampleAddCurrent);
+    connect(m_pSamplePanel, &SamplePanel::pickRequested, this, &FlowEditController::onSamplePick);
+    connect(m_pSamplePanel, &SamplePanel::cancelRequested, this, [this] {   // 20261027 ZJH 评审 I6：停止挑图（当前这张跑完就停，已存的照收）
+        if (m_pPick && m_pSampleRunner) m_pSampleRunner->cancel();
+    });
+    // 20261027 ZJH 评审次要项：切调机态 / 生产态、换人登录——「样本」页按钮跟着灰 / 亮
+    connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { syncSamplePage(); });
+    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this] { syncSamplePage(); });
+    connect(m_pSamplePanel, &SamplePanel::openFolderRequested, this, [this] {
+        const QString strNode = sampleNodeNow(nullptr);
+        if (!strNode.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(sampleDirFor(m_strStation, strNode)));
+    });
     connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
         connectParam(strNode, strKey, strSrc, strField, nullptr);
         refreshWorkspace();   // 20261011 ZJH 只改了参数时不经画布的 modelChanged：这里补一次
@@ -1767,6 +1828,10 @@ bool FlowEditController::undoAllowed(QString* pWhy) const {
         if (pWhy) *pWhy = tr("正在编辑 ROI，已锁定，无法撤销/重做");
         return false;
     }
+    if (m_pPick) {   // 20261027 ZJH A3 评审二：挑图那一批收尾时整份写索引，中途撤掉别的样本步会写回幽灵条目
+        if (pWhy) *pWhy = tr("正在从生产里挑图：挑完再撤销 / 重做");
+        return false;
+    }
     return true;
 }
 
@@ -1852,6 +1917,7 @@ bool FlowEditController::undoRedoStep(bool bUndo, QString* pMsg) {
         }
     }
     if (pMsg) *pMsg = bClean ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
+    syncSamplePage();   // 20261027 ZJH A3-a3b：撤 / 重做了加样本那一步，计数跟上
     return bClean;
 }
 
@@ -2534,6 +2600,8 @@ void FlowEditController::leaveLocalResult() {
 // 20260926 ZJH B5 后半：扔掉上一轮的图，画面回底图、切换器收起。「想看哪张」不清——退出再进本地结果态时按它摆
 void FlowEditController::dropLastImages() {
     m_mapLastImages.clear();
+    m_strLastSourceFile.clear();   // 20261027 ZJH A3-a3b：这一轮的来源一并作废
+    QTimer::singleShot(0, this, [this] { syncSamplePage(); });   // 20261027 ZJH A3-a3b：「当前图加为」跟着灰（排一拍：调用方可能正在重摆画面）
     m_lastInputBases.clear();   // 20261012 ZJH Q5 评审 A-5：那一轮的基准一并作废
     m_pLastImagesKeep.reset();
     applyImageView();
@@ -2843,7 +2911,7 @@ FlowEditController::DraftChoice FlowEditController::askDraft() {
 
 void FlowEditController::onNodeSelected(const QString& strNode) {
     showNodeIfApplied(strNode);
-    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具
+    refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具（「样本」页在里面跟上）
 }
 
 void FlowEditController::showNodeIfApplied(const QString& strNode) {
@@ -3084,6 +3152,7 @@ void FlowEditController::onSourceCameraChosen(const QString& strNode, const QStr
 void FlowEditController::refreshWorkspace() {
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：「图像源」页同一时机核一次（签名没变不动、不碰相机）
     refreshExposePage();   // 20261015 ZJH Q13c 评审 A-I2：「配方参数和结果」页同一时机跟上——改参（工作区步进、面板、粘贴）、连接、编辑、撤销、换工位都经这里；模型没变不重建
+    syncSamplePage();      // 20261027 ZJH A3：「样本」页同一时机跟上（换选中、改了交付包目录 / 检测区域）
     if (!m_pWorkspace) return;
     const QString strNode = currentNode();   // 20261011 ZJH 画布的单选（多选 / 没选 = 空：工作区说一句怎么开始）
     const vision::Flow flowEff = m_model.effectiveFlow();
@@ -3871,7 +3940,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 排在 m_bLocalResult 置真之后：applyImageView 只在本地结果态铺替身
     m_mapLastImages = result.images;
     m_pLastImagesKeep = result.view.pFrame;
+    m_strLastSourceFile = result.strSourceFile;   // 20261027 ZJH A3-a3b：当前图入库时记来源
     m_lastInputBases = result.report.inputBases;   // 20261012 ZJH Q5 评审 A-5：取样 / 调优跟随基准的工具要用（执行器试跑时记）
+    syncSamplePage();                             // 20261027 ZJH A3：有了它的输入图（与基准），「当前图加为」能按了
     applyImageView();
     QString strHint = localRunHint(result, m_strLocalNode, vecNodes);
     // 20260918 ZJH 用户 09-18「单个节点运行」：说清这一轮**实际**跑的是什么。strRanOnly 是执行器给的事实
@@ -4703,6 +4774,333 @@ bool FlowEditController::routeRoiToTemplatePage(const QString& strKey) {
     wrapUpActiveRoi();   // 20261021 ZJH 正在框别的 ROI：先收掉
     emit templatePageRequested(strStation, strNode, static_cast<int>(TplTool::Box));   // 20261021 ZJH 模型框在模板页改（改了要训练、回测、出版本）
     return true;
+}
+
+// ============================================================================
+// 20261027 ZJH A3-a3b 样本库（设计 docs/superpowers/specs/2026-10-27-quartz-a3-sample-library-design.md）
+// ============================================================================
+
+void FlowEditController::setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner) {
+    m_fnSampleSources = std::move(fn);
+    m_fnSampleRunner = std::move(fnRunner);   // 20261027 ZJH 评审 I6：第一次挑时才要（见 ensureSampleRunner）
+    syncSamplePage();
+}
+
+BatchRunner* FlowEditController::ensureSampleRunner() {
+    if (m_pSampleRunner || !m_fnSampleRunner) return m_pSampleRunner;   // 20261027 ZJH 要过了 / 没接
+    m_pSampleRunner = m_fnSampleRunner();
+    if (!m_pSampleRunner) return nullptr;   // 20261027 ZJH 组合根给不出来
+    connect(m_pSampleRunner, &BatchRunner::finished, this, &FlowEditController::onSamplePickDone);
+    connect(m_pSampleRunner, &BatchRunner::progress, this, [this](int nDone, int nTotal) {   // 20261027 ZJH 评审 I6：进度
+        if (!m_pPick) return;   // 20261027 ZJH 不是这里起的批
+        m_strSampleMsg = tr("正在从生产里挑 %1：%2 / %3（逐张试跑，通信一律拦下）").arg(m_pPick->bOk ? QStringLiteral("OK") : QStringLiteral("NG")).arg(nDone).arg(nTotal);
+        m_strSampleMsgKey = m_pPick->strStation + QLatin1Char('/') + m_pPick->strNode;
+        syncSamplePage();
+    });
+    // 20261027 ZJH 逐张：结果包还在时当场裁图落盘（批跑器不留帧，评审 I3）
+    m_pSampleRunner->setItemHook([this](int, const ImageSetEntry& entry, const LocalRunResult& result) { onSamplePickItem(entry, result); });
+    return m_pSampleRunner;   // 20261027 ZJH 要来的那个
+}
+
+QString FlowEditController::sampleNodeNow(QString* pType) const {
+    if (pType) pType->clear();
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    if (!pDef || m_strPreviewNode.isEmpty()) return QString();
+    const QString strLive = m_model.liveTargetOf(m_strPreviewNode, pDef->flow, nullptr);   // 20261027 ZJH 草稿名 → 方案名（同属性面板的口径）
+    const vision::FlowNode* pNode = strLive.isEmpty() ? nullptr : pDef->flow.node(strLive);
+    if (!pNode) return QString();   // 20261027 ZJH 还没应用
+    if (pType) *pType = pNode->strType;
+    return strLive;
+}
+
+QString FlowEditController::sampleDirFor(const QString& strStation, const QString& strNode) const {
+    return sampleDirOf(foundation::Paths::recipes(), vision::assetPrefixOf(m_solution), strStation, strNode);
+}
+
+bool FlowEditController::sampleEditAllowed(QString* pWhy) const {
+    // 20261027 ZJH 评审 I6：加样本是改配方的资产——同相机页，调机态 + 改参数权限两道闸（生产态的改动不进撤销）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) {
+        if (pWhy) *pWhy = tr("加样本只在调机态");
+        return false;   // 生产态
+    }
+    if (!PermGuard::instance().can(Capability::EditParams)) {
+        if (pWhy) *pWhy = tr("当前身份不能改参数");
+        return false;   // 没权限
+    }
+    return true;   // 能加
+}
+
+bool FlowEditController::sampleCurrentReady(SampleCropParams* pParams, QVariantList* pBase, QString* pWhy) const {
+    // 20261027 ZJH 评审 S1：「当前图加为」从上一轮试跑的输入图裁（不靠工具自己交出裁图：没模型时它在准备会话那一步就停了）。
+    // 试跑跑的是草稿拓扑 + 方案参数（flowForApply），图与基准都按草稿名记，参数也按这一份取
+    const vision::Flow flowEff = m_model.effectiveFlow();
+    const vision::FlowNode* pNode = flowEff.node(m_strPreviewNode);
+    const QString strRunFirst = tr("先试跑一帧（跑到这个工具，就有它的输入图）");
+    if (!m_bLocalResult || !pNode) {
+        if (pWhy) *pWhy = strRunFirst;
+        return false;   // 20261027 ZJH 还没有这一轮
+    }
+    const SampleCropParams p = sampleCropParamsOf(pNode->params);
+    if (!m_mapLastImages.contains(p.strImageFrom)) {
+        if (pWhy) *pWhy = strRunFirst;
+        return false;   // 20261027 ZJH 这一轮没跑到它的上游
+    }
+    QVariantList base;   // 20261027 ZJH 空 = 单位阵
+    if (!p.bWhole) {
+        if (m_lastInputBases.contains(m_strPreviewNode)) {
+            base = m_lastInputBases.value(m_strPreviewNode);   // 20261027 ZJH 这一轮它看到的输入基准
+        } else if (baseProducerUpstream(flowEff, m_strPreviewNode)) {
+            if (pWhy) *pWhy = tr("先试跑到这个工具（检测框跟着基准走，要这一轮的基准）");
+            return false;   // 20261027 ZJH 上游发基准、这一轮没记到它：按单位阵裁会裁歪
+        }
+    }
+    if (pParams) *pParams = p;
+    if (pBase) *pBase = base;
+    return true;   // 20261027 ZJH 能裁
+}
+
+void FlowEditController::syncSamplePage() {
+    if (!m_pSamplePanel || !m_pWorkspace) return;
+    QString strType;   // 20261027 ZJH 选中节点的类型
+    const QString strNode = sampleNodeNow(&strType);
+    const SampleKind eKind = sampleKindOf(strType);
+    const bool bShow = !strNode.isEmpty() && eKind != SampleKind::None;
+    m_pWorkspace->setSidePageShown(m_pSamplePanel, bShow);
+    if (!bShow) return;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    SampleLibrary lib(sampleDirFor(m_strStation, strNode));
+    QString strLoadErr;   // 20261027 ZJH 索引读坏了照样按盘上的图数
+    lib.load(&strLoadErr);
+    const int nOk = lib.count(true), nNg = lib.count(false);
+    const SampleGate gate = sampleGate(eKind, nOk, nNg);
+    SamplePanelState s;
+    s.strTitle = tr("%1 · 样本").arg(strNode);
+    const QString strModelDir = pNode ? pNode->params.value(QStringLiteral("modelDir")).toString().trimmed() : QString();
+    s.bModelMissing = strModelDir.isEmpty();
+    s.strModel = s.bModelMissing ? tr("本配方还没有模型（采样 → 送去训练 → 部署）") : tr("模型：%1").arg(QFileInfo(strModelDir).fileName());
+    // 20261027 ZJH A3 评审二：老方案（配方没声明资产目录）退回共用的 assets/——几个配方共用一份，照实说
+    s.strCounts = vision::assetPrefixOf(m_solution) == QLatin1String("assets")
+                      ? tr("样本：OK %1 · NG %2（老方案没按配方分资产目录，几个配方共用这一份）").arg(nOk).arg(nNg)
+                      : tr("样本（存在配方「%1」里）：OK %2 · NG %3").arg(m_solution.strName).arg(nOk).arg(nNg);
+    s.strGate = gate.strText;
+    s.bGateReady = gate.bReady;
+    QString strEditWhy;   // 20261027 ZJH 调机态 / 权限
+    const bool bEdit = sampleEditAllowed(&strEditWhy);
+    s.bPicking = m_pPick != nullptr;
+    QString strCurWhy;    // 20261027 ZJH 当前图为什么不能加
+    const bool bCur = sampleCurrentReady(nullptr, nullptr, &strCurWhy);
+    s.bCanAddCurrent = bEdit && !s.bPicking && bCur;
+    s.strAddWhy = !bEdit ? strEditWhy : (s.bPicking ? tr("正在从生产里挑图") : strCurWhy);
+    const bool bBusy = s.bPicking || (m_pSampleRunner && m_pSampleRunner->busy());
+    s.bCanPick = bEdit && !bBusy && m_fnSampleSources && m_fnSampleRunner;
+    s.strPickWhy = !bEdit ? strEditWhy : (bBusy ? tr("正在从生产里挑图") : tr("没接上生产记录（存图 / 记录库没开）"));
+    s.bHasDir = QFileInfo::exists(lib.dir());
+    const QString strKey = m_strStation + QLatin1Char('/') + strNode;
+    s.strMessage = m_strSampleMsgKey == strKey ? m_strSampleMsg : QString();
+    if (s.strMessage.isEmpty()) s.strMessage = strLoadErr;
+    m_pSamplePanel->setState(s);
+}
+
+bool FlowEditController::recordSampleStep(const QString& strStation, const QString& strNode, SampleLibrary& lib,
+                                          const QStringList& lstNewFiles, bool bOk, QString* pIndexErr) {
+    // 20261027 ZJH 撤销（裁定 A3-6）：一次加 = 一步——索引的改前（可能没有）+ 这一批新图（改前都不在）。全在完成这一刻取：
+    // 方案没动（加样本不改方案），改前快照取此刻就对；挑图那几十秒里用户改的参数各有各的一步，不被这一步的改前盖掉
+    // 20261027 ZJH A3 评审二：挑图那几十秒里 PLC / 远程写过参数（栈外写入）：先核掉（清栈），不让这一步把它「认下」
+    if (m_pUndoSession) m_pUndoSession->checkUntouched();
+    const QByteArray baBefore = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();
+    QVector<FileSnap> vecSnaps = UndoSession::captureFiles({lib.indexPath()});
+    for (FileSnap& fs : vecSnaps) fs.bRecipeFile = false;   // 20261027 ZJH 评审 I1：样本是配方资产、不是配方文件（撤 / 重做不重扫方案库）
+    for (const QString& strPath : lstNewFiles) {
+        FileSnap fs;   // 20261027 ZJH 新图：改前不在
+        fs.strPath = strPath;
+        fs.bBefore = false;
+        fs.bRecipeFile = false;
+        vecSnaps.push_back(fs);
+    }
+    const bool bIndexOk = lib.save(pIndexErr);   // 20261027 ZJH 索引写不进去不算没存成（图在，下次打开按盘上的图数）
+    UndoSession::finishFiles(&vecSnaps);
+    const QString strLabel = bOk ? QStringLiteral("OK") : QStringLiteral("NG");
+    if (m_pUndoSession) m_pUndoSession->recordStep(tr("样本：%1 加 %2 张 %3").arg(strNode).arg(lstNewFiles.size()).arg(strLabel), baBefore, vecSnaps);
+    foundation::Audit::record(QStringLiteral("加样本"), strStation + QLatin1Char('/') + strNode,   // i18n: skip（审计照旧中文）
+                              QStringLiteral("%1 张 %2（配方 %3）").arg(lstNewFiles.size()).arg(strLabel, m_solution.strName));   // i18n: skip（审计）
+    return bIndexOk;   // 20261027 ZJH 索引落没落盘
+}
+
+void FlowEditController::onSampleAddCurrent(bool bOk) {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty() || m_pPick) return;   // 20261027 ZJH 没选 AI 工具 / 正在挑
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    QString strWhy;              // 20261027 ZJH 不能加的原因
+    SampleCropParams params;     // 20261027 ZJH 取图参数
+    QVariantList base;           // 20261027 ZJH 这一轮的输入基准
+    HalconCpp::HImage img;       // 20261027 ZJH 裁出来的那张
+    if (!sampleEditAllowed(&strWhy) || !sampleCurrentReady(&params, &base, &strWhy) || !sampleCropOf(params, m_mapLastImages, base, &img, &strWhy)) {
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;   // 20261027 ZJH 不加
+    }
+    SampleLibrary lib(sampleDirFor(m_strStation, strNode));
+    QString strErr;
+    lib.load(&strErr);   // 20261027 ZJH 索引读坏了：按盘上的图接着加（save 会写一份好的）
+    QString strPath;     // 20261027 ZJH 落盘路径
+    // 20261027 ZJH A3 评审二：试跑报的来源是图像源读的文件名（不带目录）——只有绝对路径才记（不然与挑图的来源对不上、查重形同虚设）
+    const QString strSource = QFileInfo(m_strLastSourceFile).isAbsolute() ? m_strLastSourceFile : QString();
+    if (!lib.add(img, bOk, strSource, &strPath, &strErr)) {
+        m_strSampleMsg = tr("样本没存进去：%1").arg(strErr);
+    } else {
+        QString strIndexErr;
+        const bool bIndexOk = recordSampleStep(m_strStation, strNode, lib, {strPath}, bOk, &strIndexErr);
+        m_strSampleMsg = tr("加了 %1 张 %2 样本（存在配方「%3」里）：现在 OK %4 · NG %5").arg(1).arg(bOk ? QStringLiteral("OK") : QStringLiteral("NG"), m_solution.strName)
+                             .arg(lib.count(true)).arg(lib.count(false));
+        if (!bIndexOk) m_strSampleMsg += tr("；索引写不进去（%1）：下次打开按盘上的图数").arg(strIndexErr);
+    }
+    m_pToolBar->setHint(m_strSampleMsg, false);
+    syncSamplePage();
+}
+
+void FlowEditController::onSamplePick(bool bOk) {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty() || m_pPick || !m_fnSampleSources) return;   // 20261027 ZJH 没选 AI 工具 / 正在挑 / 没接
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    QString strWhy;   // 20261027 ZJH 不能挑的原因
+    if (!pNode || !sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;
+    }
+    // 20261027 ZJH A3 评审二 重要 1：图像源读自己的文件 / 文件夹时不看传进来的帧——挑来的生产图喂不进去，挑 20 张会是同一张
+    const SampleCropParams cropNow = sampleCropParamsOf(pNode->params);
+    const vision::FlowNode* pSrc = sampleImageSourceOf(pDef->flow, cropNow.strImageFrom);
+    if (pSrc && pSrc->params.value(QStringLiteral("source"), QStringLiteral("camera")).toString() != QLatin1String("camera")) {
+        m_strSampleMsg = tr("这个工位的图像源读的是文件 / 文件夹：生产图喂不进去（挑图要相机来源的工位）");
+        syncSamplePage();
+        return;
+    }
+    BatchRunner* pRunner = ensureSampleRunner();
+    if (!pRunner || pRunner->busy()) {
+        m_strSampleMsg = tr("挑图的执行器正忙，过一会再点");
+        syncSamplePage();
+        return;
+    }
+    const int nWant = bOk ? kSamplePickOk : kSamplePickNg;   // 20261027 ZJH 一次几张
+    // 20261027 ZJH 评审 I8：挑 NG 按库里的 NG 取（NG 率低时按判定滤 300 张可能一张都没有）；仿真来源在组合根就不交
+    const QVector<SampleSource> vecSrc = m_fnSampleSources(m_strStation, 300, !bOk, &strWhy);
+    auto pPick = std::make_unique<SamplePick>(sampleDirFor(m_strStation, strNode));
+    pPick->lib.load(nullptr);
+    QVector<ImageSetEntry> vecEntries;   // 20261027 ZJH 这一批
+    QSet<QString> setBatch;              // 20261027 ZJH 批内同一张不挑两次
+    for (const SampleSource& src : vecSrc) {
+        if (src.bOk != bOk) continue;   // 20261027 ZJH 按判定挑
+        const QString strKey = QDir::cleanPath(src.strPath).toLower();
+        if (pPick->lib.hasSource(src.strPath) || setBatch.contains(strKey) || !QFileInfo::exists(src.strPath)) {
+            ++pPick->nSkipped;
+            continue;
+        }
+        setBatch.insert(strKey);
+        ImageSetEntry e;
+        e.strPath = src.strPath;
+        e.strName = QFileInfo(src.strPath).fileName();
+        e.nHint = bOk ? 1 : 0;
+        vecEntries.push_back(e);
+        if (vecEntries.size() >= nWant) break;
+    }
+    if (vecEntries.isEmpty()) {
+        m_strSampleMsg = !strWhy.isEmpty() ? strWhy
+                         : tr("最近的生产图里没有可挑的 %1（同工位、同配方、还不在库里的）").arg(bOk ? QStringLiteral("OK") : QStringLiteral("NG"));
+        syncSamplePage();
+        return;
+    }
+    // 20261027 ZJH 评审 I2：开始时记下工位 / 节点 / 配方 / 目录，逐张与完成时核对（中途换配方、改工位名、删工位就整批作废）
+    pPick->strStation = m_strStation;
+    pPick->strNode = strNode;
+    pPick->strRecipe = m_solution.strName;
+    pPick->bOk = bOk;
+    pPick->crop = cropNow;
+    pRunner->setStopAfter(strNode);   // 20261027 ZJH 评审 I6：每张只跑到这个工具
+    // 20261027 ZJH A3 评审二：帧记成供图那个图像源的相机（多相机工位按相机名挑帧）
+    pRunner->setFrameCamera(pSrc ? pSrc->params.value(QStringLiteral("camera")).toString() : QString());
+    m_pPick = std::move(pPick);       // 20261027 ZJH 先挂上：start 里同步发的 progress 要认得这一批
+    if (!pRunner->start(pDef->flow, m_strStation, vecEntries)) {
+        m_pPick.reset();   // 20261027 ZJH 评审次要项：起不来不留在挑的状态
+        m_strSampleMsg = tr("挑图的执行器正忙，过一会再点");
+    }
+    syncSamplePage();
+}
+
+QString FlowEditController::samplePickDrift(const SamplePick& pick) const {
+    // 20261027 ZJH 评审 I2：开始之后配方、工位、节点、样本目录（资产前缀）任一变了：这一批不能写进现在那个库。
+    // 收尾时这一批已从 m_pPick 摘下来了（评审二用例抓到：原来读 m_pPick、收尾那次核永远说没变），所以按参数给
+    if (m_solution.strName != pick.strRecipe) return tr("挑图期间换了配方");
+    const vision::StationDef* pDef = m_solution.station(pick.strStation);
+    if (!pDef || !pDef->flow.node(pick.strNode)) return tr("挑图期间工位或工具改名 / 删掉了");
+    if (sampleDirFor(pick.strStation, pick.strNode) != pick.lib.dir()) return tr("挑图期间样本目录变了");
+    return QString();   // 20261027 ZJH 没变
+}
+
+void FlowEditController::onSamplePickItem(const ImageSetEntry& entry, const LocalRunResult& result) {
+    if (!m_pPick || !m_pPick->strDrift.isEmpty()) return;   // 20261027 ZJH 不是这里起的批 / 已经作废
+    m_pPick->strDrift = samplePickDrift(*m_pPick);
+    if (!m_pPick->strDrift.isEmpty()) {
+        if (m_pSampleRunner) m_pSampleRunner->cancel();   // 20261027 ZJH 作废了：不再往下跑
+        return;
+    }
+    // 20261027 ZJH 每张只跑到这个工具，它看到的输入基准在报告里（没进报告 = 没跑到：上游失败了）
+    QString strWhy;
+    HalconCpp::HImage img;
+    const auto itBase = result.report.inputBases.constFind(m_pPick->strNode);
+    const bool bHasBase = itBase != result.report.inputBases.constEnd();
+    const QString strFail = firstNodeFailure(result.report);   // 20261027 ZJH A3 评审二：说真原因（节点的报错），不是笼统一句
+    if (!result.strSourceFile.isEmpty()) {
+        strWhy = tr("图像源读的是自己的文件，没用挑来的图");   // 20261027 ZJH 评审二 重要 1：开挑前拦过，防一手
+    } else if (!m_pPick->crop.bWhole && !bHasBase) {
+        strWhy = !strFail.isEmpty() ? strFail : (!result.strError.isEmpty() ? result.strError : tr("没跑到这个工具"));   // 20261027 ZJH 矩形框要这一轮的基准
+    } else if (sampleCropOf(m_pPick->crop, result.images, bHasBase ? itBase.value() : QVariantList(), &img, &strWhy)) {
+        QString strPath;   // 20261027 ZJH 落盘路径
+        QString strErr;
+        if (m_pPick->lib.add(img, m_pPick->bOk, entry.strPath, &strPath, &strErr)) {
+            m_pPick->lstNew << strPath;   // 20261027 ZJH 评审 I3：当场落盘，像素不留
+            return;
+        }
+        m_pPick->lstFailed << strErr;
+        return;
+    }
+    if (m_pPick->strMissWhy.isEmpty()) m_pPick->strMissWhy = strWhy;   // 20261027 ZJH 记第一张的原因
+}
+
+void FlowEditController::onSamplePickDone(const QVector<quartz::ui::BatchItemResult>& vecResults, bool bCancelled) {
+    if (!m_pPick) return;   // 20261027 ZJH 不是这里起的批
+    const std::unique_ptr<SamplePick> pPick = std::move(m_pPick);   // 20261027 ZJH 这一批到此为止
+    if (pPick->strDrift.isEmpty()) pPick->strDrift = samplePickDrift(*pPick);
+    QString strEditWhy;   // 20261027 ZJH 评审 I6：提交前再核一次调机态与权限（挑的时候可能登出 / 切了生产态）
+    if (pPick->strDrift.isEmpty() && !sampleEditAllowed(&strEditWhy)) pPick->strDrift = strEditWhy;
+    const QString strLabel = pPick->bOk ? QStringLiteral("OK") : QStringLiteral("NG");
+    QString strMsg;   // 20261027 ZJH 给人看的结果
+    // 20261027 ZJH 读图失败的那张没回调：总数里减掉收到的与写不进去的，剩下都算取不到
+    const int nMissed = qMax(0, static_cast<int>(vecResults.size()) - static_cast<int>(pPick->lstNew.size()) - static_cast<int>(pPick->lstFailed.size()));
+    if (!pPick->strDrift.isEmpty()) {
+        for (const QString& strPath : pPick->lstNew) QFile::remove(strPath);   // 20261027 ZJH 已写的删掉（索引没动过）
+        strMsg = tr("%1：这一批作废（已写的 %2 张删掉）").arg(pPick->strDrift).arg(pPick->lstNew.size());
+    } else if (!pPick->lstNew.isEmpty()) {
+        QString strIndexErr;
+        const bool bIndexOk = recordSampleStep(pPick->strStation, pPick->strNode, pPick->lib, pPick->lstNew, pPick->bOk, &strIndexErr);
+        strMsg = tr("加了 %1 张 %2 样本（存在配方「%3」里）：现在 OK %4 · NG %5").arg(pPick->lstNew.size()).arg(strLabel, pPick->strRecipe)
+                     .arg(pPick->lib.count(true)).arg(pPick->lib.count(false));
+        if (!pPick->lstFailed.isEmpty()) strMsg += tr("；%1 张没存进去：%2").arg(pPick->lstFailed.size()).arg(pPick->lstFailed.first());
+        if (nMissed > 0) strMsg += tr("；%1 张没取到图（%2）").arg(nMissed).arg(pPick->strMissWhy.isEmpty() ? tr("读不了图") : pPick->strMissWhy);
+        if (!bIndexOk) strMsg += tr("；索引写不进去（%1）：下次打开按盘上的图数").arg(strIndexErr);
+    } else {
+        strMsg = !pPick->lstFailed.isEmpty() ? tr("样本没存进去：%1").arg(pPick->lstFailed.first())
+                                            : tr("一张都没取到（%1 张：%2）").arg(nMissed).arg(pPick->strMissWhy.isEmpty() ? tr("读不了图") : pPick->strMissWhy);
+    }
+    if (pPick->nSkipped > 0) strMsg += tr("；跳过 %1 张（已在库里或文件没了）").arg(pPick->nSkipped);
+    if (bCancelled && pPick->strDrift.isEmpty()) strMsg += tr("（中途停了）");
+    m_strSampleMsg = strMsg;
+    m_strSampleMsgKey = pPick->strStation + QLatin1Char('/') + pPick->strNode;
+    m_pToolBar->setHint(strMsg, false);
+    syncSamplePage();
 }
 
 void FlowEditController::syncBvPage() {

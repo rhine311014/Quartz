@@ -79,6 +79,12 @@ namespace quartz::ui {
 
 class BvTemplateBar;   // 20261007 ZJH P2-5a：「参数」页签顶上的「BV 模板」条
 class SourceCameraPanel;   // 20261026 ZJH P2-c3：「图像源」页的相机区
+class SamplePanel;         // 20261027 ZJH A3-a3b：工作区说明栏「样本」页
+class BatchRunner;         // 20261027 ZJH A3-a3b：从生产里挑图用的专用批跑器（组合根给）
+struct BatchItemResult;
+struct ImageSetEntry;      // 20261027 ZJH A3：挑图逐张回调的形参
+struct SampleCropParams;   // 20261027 ZJH A3：取图参数（07适配层/SampleCrop.h）
+class SampleLibrary;       // 20261027 ZJH A3：样本库（07适配层/SampleLibrary.h）
 class EditorToolBar;
 class FlowCanvas;
 class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
@@ -271,6 +277,19 @@ public:
     // 编辑器自己挂的撤销 / 重做快捷键停掉（运行窗口挂全窗口的一份，两份同键会撞成谁都不响应）。nullptr = 回到编辑器自己的栈
     void setUndoSession(UndoSession* pSession);
     UndoSession* undoSession() const { return m_pUndoSession; }
+    // 20261027 ZJH A3-a3b 样本库：最近的生产图（工位 → 路径 + 判定，新到旧；没接 / 库没开交回空并写 *pWhy）与挑图用的专用批跑器（不与图集那个共用：
+    // 图集批跑完要喂统计）。两样都给了「从生产里挑」才能按
+    struct SampleSource {
+        QString strPath;     // 整图（绝对路径）
+        bool    bOk = false; // 那一轮的判定
+    };
+    // 20261027 ZJH 评审 I8：bNgOnly 真 = 只要 NG（挑 NG 按库里的 NG 取，NG 率低也取得到）；仿真来源的图组合根不交（不是真来料）
+    using SampleSourcesFn = std::function<QVector<SampleSource>(const QString& strStation, int nMax, bool bNgOnly, QString* pWhy)>;
+    // 20261027 ZJH 评审 I6：批跑器第一次挑时才向组合根要（它常驻一条工作线程、可能再装一份模型：不挑就不建）
+    using SampleRunnerFn = std::function<BatchRunner*()>;
+    void setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner);
+    SamplePanel* samplePanelForTest() const { return m_pSamplePanel; }   // 20261027 ZJH 用例口子
+    bool samplePickingForTest() const { return m_pPick != nullptr; }     // 20261027 ZJH 用例口子：在挑
     bool undoAllowed(QString* pWhy) const;   // 20261025 ZJH 编辑器这一侧此刻能不能撤（框选 / 掩模编辑中不能）
     // 20261025 ZJH 经会话撤 / 重做一步（作废「仍然写入」那一条、清顶栏动作按钮）；*pMsg = 给人看的结果（撤了哪一步 / 为什么没撤 / 撤成了但有告警）。
     // 交回真 = 撤成了且没有告警。没接会话：交回假。运行窗口顶栏按钮与快捷键走这里（结果写底栏），编辑器自己的 undoRedo 也走这里（结果写编辑器顶栏）
@@ -605,8 +624,33 @@ private:
     QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下宿主挂的图集）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
     QWidget* m_pBvHost = nullptr;             // 20261021 ZJH Q17-P3：工作区说明栏的「BV 模板」页（交出去之后条住这里）
+    // ---- 20261027 ZJH A3-a3b 样本库 ----
+    SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页
+    SampleSourcesFn m_fnSampleSources;         // 最近的生产图（组合根给）
+    SampleRunnerFn  m_fnSampleRunner;          // 挑图用的专用批跑器（组合根给；第一次挑时才要）
+    BatchRunner*    m_pSampleRunner = nullptr; // 要来的那个（不拥有）
+    struct SamplePick;                         // 在挑的那一批（定义在 .cpp：开始时记下的、逐张落盘的）
+    std::unique_ptr<SamplePick> m_pPick;       // 空 = 没在挑
+    QString         m_strSampleMsg;            // 最近一次动作的结果（给「样本」页）
+    QString         m_strSampleMsgKey;         // 那句话是哪个「工位/节点」的
+    QString         m_strLastSourceFile;       // 最近一次试跑读的源文件（当前图入库时记来源；相机来源为空）
     QSplitter* m_pParamSplit = nullptr;       // 20261021 ZJH Q17-P3：「参数」页签的竖向分割器（收回来时条放回它顶上）
     void syncBvPage();                        // 20261021 ZJH Q17-P3：条露不露 → 说明栏那一页露不露（刚露出来时翻过去）
+    // ---- 20261027 ZJH A3-a3b 样本库 ----
+    void syncSamplePage();                    // 选中的是 AI 工具才露「样本」页，并按样本库、试跑结果、调机态与权限摆字与按钮
+    QString sampleNodeNow(QString* pType) const;   // 选中节点在方案里的名字（没应用 / 没选 = 空）与类型
+    QString sampleDirFor(const QString& strStation, const QString& strNode) const;   // 样本目录（配方资产前缀 / 工位 / samples / 节点）
+    bool sampleEditAllowed(QString* pWhy) const;   // 能不能加样本：调机态 + 改参数权限（不能时 *pWhy 说原因）
+    // 「当前图加为」能不能裁：上一轮试跑有这个工具的输入图、矩形模式还要有它看到的输入基准。能时交回取图参数与基准
+    bool sampleCurrentReady(SampleCropParams* pParams, QVariantList* pBase, QString* pWhy) const;
+    BatchRunner* ensureSampleRunner();        // 第一次挑时向组合根要批跑器、接上信号与逐张回调
+    void onSampleAddCurrent(bool bOk);        // 「当前图加为 OK / NG」
+    void onSamplePick(bool bOk);              // 「从生产里挑」：起专用批跑器
+    void onSamplePickItem(const ImageSetEntry& entry, const LocalRunResult& result);   // 逐张：当场裁图落盘
+    void onSamplePickDone(const QVector<quartz::ui::BatchItemResult>& vecResults, bool bCancelled);   // 批跑完：核对后登记一步撤销
+    QString samplePickDrift(const SamplePick& pick) const;   // 这一批开始之后配方 / 工位 / 节点 / 样本目录变没变（变了交回原因）
+    // 已落盘的一批新图：落索引、登记一步撤销（文件：索引改前 + 新图）、记审计；交回索引落没落盘（没落 *pIndexErr 说原因）
+    bool recordSampleStep(const QString& strStation, const QString& strNode, SampleLibrary& lib, const QStringList& lstNewFiles, bool bOk, QString* pIndexErr);
     void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
     SourceCameraPanel* m_pSourceCams = nullptr;   // 20261026 ZJH P2-c3：「图像源」页的相机区（曝光、增益、像素当量、图像源读哪台）
     SourceCameraHooks m_srcHooks;                 // 20261026 ZJH P2-c3：组合根给的钩子（加了一个撤销后刷新）

@@ -156,3 +156,70 @@ TEST_CASE("BatchRunner: 异步 start——进度、逐张、完成三条信号�
     CHECK(vecFinal.size() == 2);
     CHECK_FALSE(runner.busy());
 }
+
+TEST_CASE("A3 BatchRunner: the item hook sees each run's images and input bases (sync and async), unreadable files are not hooked; stop-after runs only up to that node") {
+    // 20261027 ZJH A3（评审 I3 / I6）：样本库挑图靠逐张回调当场裁图（批跑器不留帧），每张只跑到 AI 工具
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    writePng(d.filePath("a.png"));
+    writePng(d.filePath("b.png"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    QVector<ImageSetEntry> vec = set.vecEntries;
+    ImageSetEntry bad; bad.strPath = d.filePath("missing.png"); bad.strName = "missing.png";
+    vec.insert(1, bad);   // 20261027 ZJH 中间夹一张读不了的
+    BatchRunner runner(reg());
+    QStringList lstHooked;     // 回调到的文件名
+    QStringList lstNodesRan;   // 最后一张报告里的节点
+    bool bImage = false, bBase = false;
+    runner.setItemHook([&](int, const ImageSetEntry& e, const LocalRunResult& r) {
+        lstHooked << e.strName;
+        bImage = r.images.contains(QStringLiteral("图像源.image"));
+        bBase = r.report.inputBases.contains(QStringLiteral("图像源"));
+        lstNodesRan.clear();
+        for (const NodeReport& n : r.report.nodes) lstNodesRan << n.strName;
+    });
+    QVector<BatchItemResult> res = runner.runSync(cameraFlow(), QStringLiteral("工位1"), vec);
+    REQUIRE(res.size() == 3);
+    CHECK(lstHooked == QStringList{set.vecEntries[0].strName, set.vecEntries[1].strName});
+    CHECK(bImage);
+    CHECK(bBase);
+    CHECK(lstNodesRan.contains(QStringLiteral("判定")));   // 20261027 ZJH 缺省整条跑
+    // 20261027 ZJH 只跑到图像源：判定不在报告里
+    runner.setStopAfter(QStringLiteral("图像源"));
+    lstHooked.clear();
+    res = runner.runSync(cameraFlow(), QStringLiteral("工位1"), vec);
+    CHECK(lstHooked.size() == 2);
+    CHECK(lstNodesRan == QStringList{QStringLiteral("图像源")});
+    // 20261027 ZJH 异步同样回调（主线程，在 itemDone 之前）
+    lstHooked.clear();
+    int nItemsAtHook = -1;   // 20261027 ZJH 第一次回调时 itemDone 发过几次
+    int nItems = 0;
+    bool bFinished = false;
+    QObject::connect(&runner, &BatchRunner::itemDone, [&](int, const BatchItemResult&) { ++nItems; });
+    QObject::connect(&runner, &BatchRunner::finished, [&](const QVector<BatchItemResult>&, bool) { bFinished = true; });
+    runner.setItemHook([&](int, const ImageSetEntry& e, const LocalRunResult&) {
+        if (nItemsAtHook < 0) nItemsAtHook = nItems;
+        lstHooked << e.strName;
+    });
+    REQUIRE(runner.start(cameraFlow(), QStringLiteral("工位1"), vec));
+    for (int i = 0; i < 400 && !bFinished; ++i) { QCoreApplication::processEvents(QEventLoop::AllEvents, 50); QThread::msleep(10); }
+    REQUIRE(bFinished);
+    CHECK(lstHooked.size() == 2);
+    CHECK(nItemsAtHook == 0);
+    CHECK(nItems == 3);
+    // 20261027 ZJH A3 评审二：图像源指名相机（多相机工位）时，读进来的帧要记成那台，不然一张都认不出
+    Flow fCam = cameraFlow();
+    fCam.nodes[0].params.set("camera", "CamB");
+    BatchRunner runner2(reg());
+    QVector<BatchItemResult> resCam = runner2.runSync(fCam, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(resCam.size() == 2);
+    CHECK_FALSE(resCam[0].bOk);   // 20261027 ZJH 帧记成「图集」：图像源要 CamB，认不出
+    runner2.setFrameCamera(QStringLiteral("CamB"));
+    resCam = runner2.runSync(fCam, QStringLiteral("工位1"), set.vecEntries);
+    REQUIRE(resCam.size() == 2);
+    CHECK(resCam[0].bOk);
+    CHECK(BatchRunner::frameFromFile(set.vecEntries[0], &strErr, QStringLiteral("CamB"))->strCamera == QStringLiteral("CamB"));
+}

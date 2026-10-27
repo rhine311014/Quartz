@@ -13991,6 +13991,68 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>SampleCrop</name>
+        <message>
+            <source>这一轮没有它的输入图（%1）</source>
+            <translation>No input image for it in this run (%1)</translation>
+        </message>
+        <message>
+            <source>检测框的中心被推出图外（零件缺失或偏位）</source>
+            <translation>The center of the detection box is pushed out of the image (part missing or offset)</translation>
+        </message>
+        <message>
+            <source>取图失败：%1</source>
+            <translation>Taking the image failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>SampleLibrary</name>
+        <message>
+            <source>这个工具不用样本</source>
+            <translation>This tool does not use samples</translation>
+        </message>
+        <message>
+            <source>样本够了，可以送去训练</source>
+            <translation>Enough samples: ready to send for training</translation>
+        </message>
+        <message>
+            <source>送去训练要 OK ≥ %1、NG ≥ %2（还差 OK %3 张、NG %4 张）</source>
+            <translation>Training needs OK ≥ %1 and NG ≥ %2 (%3 OK and %4 NG still missing)</translation>
+        </message>
+        <message>
+            <source>送去训练要 OK ≥ %1（还差 %2 张）</source>
+            <translation>Training needs OK ≥ %1 (%2 still missing)</translation>
+        </message>
+        <message>
+            <source>送去训练要 NG ≥ %1（还差 %2 张）</source>
+            <translation>Training needs NG ≥ %1 (%2 still missing)</translation>
+        </message>
+        <message>
+            <source>样本索引打不开：%1</source>
+            <translation>The sample index cannot be opened: %1</translation>
+        </message>
+        <message>
+            <source>样本索引读坏了（%1）：按盘上的图重建</source>
+            <translation>The sample index is broken (%1): rebuilt from the images on disk</translation>
+        </message>
+        <message>
+            <source>建不了样本目录：%1</source>
+            <translation>Cannot create the sample folder: %1</translation>
+        </message>
+        <message>
+            <source>样本图写不进去：%1</source>
+            <translation>Cannot write the sample image: %1</translation>
+        </message>
+        <message>
+            <source>样本图写不进去（%1）：%2</source>
+            <translation>Cannot write the sample image (%1): %2</translation>
+        </message>
+        <message>
+            <source>样本索引写不进去：%1</source>
+            <translation>Cannot write the sample index: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>ScratchLinesParams</name>
         <message>
             <source>高阈值 %1 小于低阈值 %2：滞后阈值的高档不能比低档还低</source>
@@ -26889,6 +26951,14 @@ Rename anyway?</translation>
             <translation>Edit the clutter region of "%1"</translation>
         </message>
         <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>样本</source>
+            <translation>Samples</translation>
+        </message>
+        <message>
             <source>改「%1」的掩模</source>
             <translation>Edit the mask of "%1"</translation>
         </message>
@@ -26923,6 +26993,10 @@ Rename anyway?</translation>
         <message>
             <source>「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
             <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
+        </message>
+        <message>
+            <source>正在从生产里挑图：挑完再撤销 / 重做</source>
+            <translation>Picking images from production: undo / redo after it finishes</translation>
         </message>
         <message>
             <source>BV 模板的改动还在等对位指令结束后写回品种模板：写回了再撤销 / 重做</source>
@@ -27325,6 +27399,94 @@ Turn it on?</translation>
             <translation>Alignment command in progress, please wait: switching product / slot, creating, clearing and deleting products all wait until this command finishes</translation>
         </message>
         <message>
+            <source>正在从生产里挑 %1：%2 / %3（逐张试跑，通信一律拦下）</source>
+            <translation>Picking %1 from production: %2 / %3 (trial run per image, all communication is intercepted)</translation>
+        </message>
+        <message>
+            <source>加样本只在调机态</source>
+            <translation>Samples can only be added in setup mode</translation>
+        </message>
+        <message>
+            <source>先试跑一帧（跑到这个工具，就有它的输入图）</source>
+            <translation>Run a trial frame first (run up to this tool to get its input image)</translation>
+        </message>
+        <message>
+            <source>先试跑到这个工具（检测框跟着基准走，要这一轮的基准）</source>
+            <translation>Run a trial up to this tool first (the detection box follows the base; this run's base is needed)</translation>
+        </message>
+        <message>
+            <source>%1 · 样本</source>
+            <translation>%1 · Samples</translation>
+        </message>
+        <message>
+            <source>本配方还没有模型（采样 → 送去训练 → 部署）</source>
+            <translation>This recipe has no model yet (collect samples → send for training → deploy)</translation>
+        </message>
+        <message>
+            <source>模型：%1</source>
+            <translation>Model: %1</translation>
+        </message>
+        <message>
+            <source>样本：OK %1 · NG %2（老方案没按配方分资产目录，几个配方共用这一份）</source>
+            <translation>Samples: OK %1 · NG %2 (an old solution without per-recipe asset folders: recipes share this one)</translation>
+        </message>
+        <message>
+            <source>样本（存在配方「%1」里）：OK %2 · NG %3</source>
+            <translation>Samples (kept in recipe "%1"): OK %2 · NG %3</translation>
+        </message>
+        <message>
+            <source>正在从生产里挑图</source>
+            <translation>Picking images from production</translation>
+        </message>
+        <message>
+            <source>没接上生产记录（存图 / 记录库没开）</source>
+            <translation>Production records are not connected (image saving / record database is off)</translation>
+        </message>
+        <message>
+            <source>样本没存进去：%1</source>
+            <translation>The sample was not saved: %1</translation>
+        </message>
+        <message>
+            <source>样本：%1 加 %2 张 %3</source>
+            <translation>Samples: %1 add %2 %3</translation>
+        </message>
+        <message>
+            <source>加了 %1 张 %2 样本（存在配方「%3」里）：现在 OK %4 · NG %5</source>
+            <translation>Added %1 %2 samples (kept in recipe "%3"): now OK %4 · NG %5</translation>
+        </message>
+        <message>
+            <source>；%1 张没存进去：%2</source>
+            <translation>; %1 not saved: %2</translation>
+        </message>
+        <message>
+            <source>；索引写不进去（%1）：下次打开按盘上的图数</source>
+            <translation>; the index could not be written (%1): the next open counts the images on disk</translation>
+        </message>
+        <message>
+            <source>最近的生产图里没有可挑的 %1（同工位、同配方、还不在库里的）</source>
+            <translation>No %1 to pick among the recent production images (same station, same recipe, not in the library yet)</translation>
+        </message>
+        <message>
+            <source>挑图的执行器正忙，过一会再点</source>
+            <translation>The picking runner is busy: try again in a moment</translation>
+        </message>
+        <message>
+            <source>这个工位的图像源读的是文件 / 文件夹：生产图喂不进去（挑图要相机来源的工位）</source>
+            <translation>This station's image source reads a file / folder: production images cannot be fed in (picking needs a camera-sourced station)</translation>
+        </message>
+        <message>
+            <source>图像源读的是自己的文件，没用挑来的图</source>
+            <translation>The image source read its own file and ignored the picked image</translation>
+        </message>
+        <message>
+            <source>；跳过 %1 张（已在库里或文件没了）</source>
+            <translation>; %1 skipped (already in the library or the file is gone)</translation>
+        </message>
+        <message>
+            <source>（中途停了）</source>
+            <translation> (stopped midway)</translation>
+        </message>
+        <message>
             <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
             <translation>Per-product template editing is not wired (the composition root did not inject the hooks): only the top-level parameters below can be edited</translation>
         </message>
@@ -27463,6 +27625,38 @@ Turn it on?</translation>
         <message>
             <source>画面上没有图：等相机来一帧或试跑一次再取样</source>
             <translation>No image on screen: wait for a camera frame or run a trial before sampling</translation>
+        </message>
+        <message>
+            <source>挑图期间换了配方</source>
+            <translation>The recipe was switched while picking</translation>
+        </message>
+        <message>
+            <source>挑图期间工位或工具改名 / 删掉了</source>
+            <translation>The station or tool was renamed / deleted while picking</translation>
+        </message>
+        <message>
+            <source>挑图期间样本目录变了</source>
+            <translation>The sample folder changed while picking</translation>
+        </message>
+        <message>
+            <source>没跑到这个工具</source>
+            <translation>Did not reach this tool</translation>
+        </message>
+        <message>
+            <source>%1：这一批作废（已写的 %2 张删掉）</source>
+            <translation>%1: this batch is discarded (%2 already written are deleted)</translation>
+        </message>
+        <message>
+            <source>；%1 张没取到图（%2）</source>
+            <translation>; no image taken for %1 (%2)</translation>
+        </message>
+        <message>
+            <source>读不了图</source>
+            <translation>image unreadable</translation>
+        </message>
+        <message>
+            <source>一张都没取到（%1 张：%2）</source>
+            <translation>Nothing taken (%1: %2)</translation>
         </message>
         <message>
             <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个</source>
@@ -33110,6 +33304,49 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>生产态改模板</source>
             <translation>change a template in production</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SamplePanel</name>
+        <message>
+            <source>当前图加为 OK</source>
+            <translation>Add current image as OK</translation>
+        </message>
+        <message>
+            <source>当前图加为 NG</source>
+            <translation>Add current image as NG</translation>
+        </message>
+        <message>
+            <source>打开样本文件夹</source>
+            <translation>Open sample folder</translation>
+        </message>
+        <message>
+            <source>停止挑图</source>
+            <translation>Stop picking</translation>
+        </message>
+        <message>
+            <source>当前这张跑完就停；已经存下的照样入库（一步撤销）</source>
+            <translation>Stops after the current image; those already saved are kept (one undo step)</translation>
+        </message>
+        <message>
+            <source>把这个工具最近一次试跑送进模型的那张图存进样本库</source>
+            <translation>Saves the image this tool fed to the model in its last trial run into the sample library</translation>
+        </message>
+        <message>
+            <source>注意：整件判 NG 不一定是这个工具看的那块有缺陷，分类 / 分割的标注在姊妹项目里再核一遍</source>
+            <translation>Note: a part judged NG does not necessarily have a defect where this tool looks; check the classification / segmentation labels again in the sister project</translation>
+        </message>
+        <message>
+            <source>从生产里挑 %1 张 OK</source>
+            <translation>Pick %1 OK from production</translation>
+        </message>
+        <message>
+            <source>从生产 NG 里挑 %1 张</source>
+            <translation>Pick %1 from production NG</translation>
+        </message>
+        <message>
+            <source>最近的生产图里按判定挑、跳过已在库里的，逐张试跑取送进模型的那张图</source>
+            <translation>Picks recent production images by verdict, skips those already in the library, and takes the image fed to the model from a trial run of each</translation>
         </message>
     </context>
     <context>

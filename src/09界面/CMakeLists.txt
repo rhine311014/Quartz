@@ -178,6 +178,12 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/ImageSet.cpp
     ${QZ_ADAPTER_DIR}/BatchRunner.cpp
     ${QZ_ADAPTER_DIR}/ImageSetStats.cpp   # 20260915 ZJH M3-T3 第四项：按检查项统计 + 边距定限（TestImageSetStats.cpp）
+    # 20261027 ZJH A3-a3a：AI 工具的样本库（目录 + index.json + 门槛纯函数），见 TestSampleLibrary.cpp
+    ${QZ_ADAPTER_DIR}/SampleLibrary.h
+    ${QZ_ADAPTER_DIR}/SampleLibrary.cpp
+    # 20261027 ZJH A3 评审 S1：从试跑结果裁「送进模型的那张图」（与推理同一份裁剪数学 01视觉内核/abi/DlCropMath.h），见 TestSampleLibrary.cpp
+    ${QZ_ADAPTER_DIR}/SampleCrop.h
+    ${QZ_ADAPTER_DIR}/SampleCrop.cpp
     # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
     # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
@@ -379,6 +385,9 @@ add_library(quartz_ui STATIC
     # 并有一批 private slots），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/FlowEditController.h
     编辑器/FlowEditController.cpp
+    # 20261027 ZJH A3-a3b：工作区说明栏「样本」页（AI 工具的样本库；只摆字与按钮，做事在 FlowEditController）
+    编辑器/SamplePanel.h
+    编辑器/SamplePanel.cpp
     # 20260925 ZJH A6：一次本地试跑之后两个常驻位置写什么（节点设置窗口的本节点胶囊 / 流程清单底部合计）。
     # 纯函数，TestRunSummary.cpp 离屏钉住
     编辑器/RunSummary.h

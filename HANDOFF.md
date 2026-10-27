@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
 > 保存时间: 2026-10-27 07:02
+> 触发原因（最新）: 里程碑——**A3 AI 工具样本库做完并本地提交**（变异 61 处 60 红（存活 1 处写成等价：撤 / 重做那条路上 refreshWorkspace 已经刷新了样本页，undoRedoStep 里那一句是多余的）；全量 4623 例 ×2 全绿）。下一步 A4 训练通道（补丁与用例草稿在 `.tmp_test/a4/`，设计 `2026-10-27-quartz-a4-train-deploy-design.md`）→ P2-h。
 > 触发原因（最新）: 里程碑——**A1 工具库「AI」类与深度 OCR 做完并本地提交**（变异 插件 22 处 17 红 + 界面库 14 处 13 红（存活 6 处写成取舍：置信度取最小两处与模型档 / 判键 / 失败缓存在本机看不出、目录别名搜索本来就命中）；全量 4615 例 ×2 全绿）。下一步按计划 A3 样本库 → A4 → P2-h，块与块之间不停。见 P2 里程碑那一节「A1 已提交」一行。
 > 触发原因（最新）: 里程碑——**A2 找顶点 AI 边缘与拍照位置定位方式做完并本地提交**（变异 插件 38 处 32 红 + 内核 / 界面 42 处 41 红（存活 7 处写成取舍：合成件上分不出的 6 处、切品种那处没用例）；全量 4609 例 ×2 全绿）。下一步按计划 A1（AI 工具类目 + 深度 OCR）→ A3 → A4 → P2-h，块与块之间不停。见 P2 里程碑那一节「A2 已提交」一行。
 > 触发原因（最新）: 里程碑——**P2-g 目标+对象与上料定位做完并本地提交，里程碑 2（P2-f2 / P2-g）完成**（变异 首轮 50 处 47 红（2 处存活补测、1 处写坏的换掉）+ 修正后 16 处（1 处存活补测后复跑红）——全红；全量 4601 例 ×2 全绿）。下一步按计划 A2 → A1 → A3 → A4 → P2-h（计划 `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
@@ -217,13 +218,15 @@
     评审（Sonnet，`p2g-review.md`）重要 3（基准按位置名存、上料定位开关造出不合法草稿、对话框选不了 1 个位置）与次要 8 组按条修，取舍写进实做记录；变异 首轮 50 处 47 红（2 处存活补测、1 处写坏的换掉）+ 修正后 16 处（1 处存活补测后复跑红）——全红；全量 4601 例 ×2 全绿。
   - A2 已提交（设计 `2026-10-27-quartz-a2-ai-corner-design.md` §2 裁定 A2-1…A2-11、§3 / §4 实做记录）：FindCornerAiEdge（裁剪 / 粗线 / 精修 / 模型缓存）、找顶点 edgeSource / edgeConfidence / device / emitBase 与 x / y / dir、AsmPosition locator、positionLocatorType / positionLocatorParams、PosRequest::strAngleKey + alignAngleKeyFor、AsmMark / AsmRefPose 记定位方式 + AsmRuntime::dropStaleLocator、位置表 / 向导「定位方式」列。
     评审（Sonnet，`a2-review.md`）严重 1（基准缺省发会改老方案、示教位不是单位阵）/ 重要 6 / 次要 6：改成「输出基准」开关、dir 保持绝对方向（不采纳相对角，理由写进 A2-8）、粗线 + 精修、置信度 0.8、作废上一拍与基准等，取舍写进实做记录；变异 插件 38 处 32 红 + 内核 / 界面 42 处 41 红（存活 7 处写成取舍：合成件上分不出的 6 处、切品种那处没用例）；全量 4609 例 ×2 全绿。
+  - A3 已提交（设计 `2026-10-27-quartz-a3-sample-library-design.md` §2 裁定 A3-1…A3-7、§3 实做记录 / 两轮评审 / 取舍）：SampleLibrary / sampleGate / sampleDirOf / sampleNodeSegment、SampleCrop + abi/DlCropMath.h、BatchRunner setItemHook / setStopAfter / setFrameCamera、SamplePanel、FlowEditController 样本段（SamplePick、ensureSampleRunner、samplePickDrift、recordSampleStep）、RecipeManager Q8。
+    评审（Sonnet，`a3-review.md` / `a3-review2.md`）首轮严重 2 / 重要 9、第二轮重要 2 与次要若干按条修，取舍写进实做记录；变异 61 处 60 红（存活 1 处写成等价：撤 / 重做那条路上 refreshWorkspace 已经刷新了样本页，undoRedoStep 里那一句是多余的）；全量 4623 例 ×2 全绿。
   - A1 已提交（设计 `2026-10-27-quartz-a1-ai-ocr-design.md` §2 裁定 A1-1…A1-8、§3 实做记录与验收记录）：ToolCategory::Ai、asmSlotToolOffered、OCR engine / deepModel / device + DeepOcrEngine（OcrDeep）、OcrTool fnJudge 两种引擎共用、LimitSheetRow::bSelfJudged。
     评审（Sonnet，`a1-review.md`）重要 5（字模比对开关深度下藏了、总表让传统 OCR 丢阈值行、模型先读后定设备且失败每帧重读、空结果取键、超时提示指向没有的控件）按条修；变异 插件 22 处 17 红 + 界面库 14 处 13 红（存活 6 处写成取舍：置信度取最小两处与模型档 / 判键 / 失败缓存在本机看不出、目录别名搜索本来就命中）；全量 4615 例 ×2 全绿。
 - 未完成：P2-b 已做完（b5c 取舍见设计「b5c」）。b2 留下的已知取舍见设计「b2 细则」（反向改名落盘未存改动、配方管理另存为并切过去没有界面用例、结构对齐重装两次、开放项回调没单独用例、组合根存图覆盖那一支没用例）。
   b1 留下的已知取舍（设计 b1 实做记录）：撤销「新加了参数键」走结构还原（重装重铺）；推命令 / 同步完认一次会吞掉此前的栈外写入；审计只记步名；main 接线没有用例。
   P2-a 遗留照旧：改名接受的局限写在设计 P2a-13 末尾（读文件仍放行大小写重名、两条流程改成同一新名时第二条被拒、main 接线与装配忙无用例）。
   评审提醒的遗留（不是本段引入）：开始门「有一台能标就放行」，表里混着标不了的相机时走位到 asmCalibTargets 才报——要不要收紧，P2-f2 改标定时一起定。
-- 下次会话：用户 10-25 18:42 让后面一口气做完只做终审（10-26 08:08 用户叫过一次「全部暂停」、09:11 说「继续」）——里程碑 1（P2-f1 … P2-t）与里程碑 2（P2-f2、P2-g）、A2、A1 做完了，接着 A3（样本库，摸底 scratchpad `a3-survey.md`）→ A4 → P2-h，块与块之间不停不问（Q1–Q9 按计划 §3 推荐）。（以下为 b4a 时写的）b4a 做完了，进 b4b（摸底 `2026-10-25-quartz-p2b4-template-survey.md` 第 4、7、9 节：TemplatePageController 的训练 onBacktestFinished / 回退 finishRevert 是做完点，代数 m_nGeneration；模板页 pView->roiDrawing() / roiEditing() / m_session 时 Ctrl+Z 先收；同步动作各一步）。b4a 取舍见设计「b4 细则」。（以下为 b1 时写的）b1 做完了，照 P2-b 设计切片表进 b2（工位增删改名、新建配方 / 方案、切配方进栈：main 里换配方那条清栈要换成「切配方本身是一步」；RecipeManager 换型 move 赋值丢回调的老问题一并看）。a2 留下的：临时空方案上的设备窗口改动切走被丢（评审 A-2，没核写入点）、换型确认框「从（没有打开方案）」那句没用例。
+- 下次会话：用户 10-25 18:42 让后面一口气做完只做终审（10-26 08:08 用户叫过一次「全部暂停」、09:11 说「继续」）——里程碑 1（P2-f1 … P2-t）与里程碑 2（P2-f2、P2-g）、A2、A1、A3 做完了，接着 A4（训练通道：补丁脚本 p0–p6 与草稿 `.tmp_test/a4/drafts/` 已备，摸底 scratchpad `a4-survey.md`）→ P2-h，块与块之间不停不问（Q1–Q9 按计划 §3 推荐）。（以下为 b4a 时写的）b4a 做完了，进 b4b（摸底 `2026-10-25-quartz-p2b4-template-survey.md` 第 4、7、9 节：TemplatePageController 的训练 onBacktestFinished / 回退 finishRevert 是做完点，代数 m_nGeneration；模板页 pView->roiDrawing() / roiEditing() / m_session 时 Ctrl+Z 先收；同步动作各一步）。b4a 取舍见设计「b4 细则」。（以下为 b1 时写的）b1 做完了，照 P2-b 设计切片表进 b2（工位增删改名、新建配方 / 方案、切配方进栈：main 里换配方那条清栈要换成「切配方本身是一步」；RecipeManager 换型 move 赋值丢回调的老问题一并看）。a2 留下的：临时空方案上的设备窗口改动切走被丢（评审 A-2，没核写入点）、换型确认框「从（没有打开方案）」那句没用例。
 
 ## 0000000000000000000000000000000000000000000000000000000000000000. 原型 v11 加 AI + v12 / v13 模板参数 + **P2 开发计划成稿**——待用户拍 Q0–Q9；文档未提交
 

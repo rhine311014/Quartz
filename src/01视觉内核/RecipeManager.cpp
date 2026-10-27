@@ -366,6 +366,13 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     for (auto it = doc.mapParams.begin(); it != doc.mapParams.end(); ++it) {
         abi::ParamSet& params = it.value();
         for (const QString& strKey : params.keys()) {
+            // 20261027 ZJH A3（计划 §3 Q8、设计 2026-10-27-quartz-a3-sample-library-design.md 裁定 A3-7）：AI 工具的交付包目录（modelDir 键）不照抄——
+            // 模型按配方训（不同尺寸的样本混训会互相污染），新配方的 AI 工具显示「本配方还没有模型」；区域与阈值照抄。样本目录不被参数引用，本来就不拷。
+            // 同下面「assets/ 前缀」那条：按键名的约定判，本类不认识工具类型
+            if (strKey == QLatin1String("modelDir")) {
+                params.set(strKey, QString());
+                continue;
+            }
             const QVariant var = params.value(strKey);
 
             // ① Roi 之类的结构化参数：值是 QVariantMap，里面也可能藏着路径

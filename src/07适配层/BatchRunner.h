@@ -45,10 +45,19 @@ public:
     // 20260927 ZJH ③ P4：工位 → 标定文件（组合根注入，按当前方案查 StationDef::strCalibration）。批跑只拿到工位名，
     // 不认识方案；不注入时不带标定（像素转物理照旧报「没有标定」）
     void setCalibrationProvider(std::function<QString(const QString& strStation)> fn) { m_fnCalibrationOf = std::move(fn); }
+    // 20261027 ZJH A3（评审 I3 / I6）：每张跑完、结果包还在时回调一次（主线程；runSync 在调用线程），给要用这一轮像素的调用方——
+    // 样本库「从生产里挑」在这里当场裁图落盘，本类不留帧（m_vecResults 只有判定与数值，几十张 20 MP 不常驻）。读图失败的那张不回调。
+    // 空 = 不回调。下一次 start 前可以换
+    using ItemHook = std::function<void(int nIndex, const ImageSetEntry& entry, const LocalRunResult& result)>;
+    void setItemHook(ItemHook fn) { m_fnItemHook = std::move(fn); }
+    // 20261027 ZJH A3（评审 I6）：每张只「运行到此」这个节点（它与它的上游）；空 = 整条跑（缺省，图集批跑照旧）
+    void setStopAfter(const QString& strNode) { m_strStopAfter = strNode; }
+    // 20261027 ZJH A3 评审二：读进来的帧记成哪台相机（多相机工位的图像源按「相机」挑帧，记成「图集」它一张都认不出）；空 = 照旧「图集」
+    void setFrameCamera(const QString& strCamera) { m_strFrameCamera = strCamera; }
     // 20260915 ZJH 同步（测试/脚本）：在调用线程上逐张 runSync，界面线程不要调
     QVector<BatchItemResult> runSync(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
-    // 20260915 ZJH 文件 → 帧：读不了返回空指针并写 pErr。HImage 自有内存（不钉相机池块）
-    static abi::FramePtr frameFromFile(const ImageSetEntry& entry, QString* pErr);
+    // 20260915 ZJH 文件 → 帧：读不了返回空指针并写 pErr。HImage 自有内存（不钉相机池块）。20261027 ZJH strCamera 空 = 帧来源名记「图集」
+    static abi::FramePtr frameFromFile(const ImageSetEntry& entry, QString* pErr, const QString& strCamera = QString());
 
 signals:
     void itemDone(int nIndex, const quartz::ui::BatchItemResult& result);
@@ -63,6 +72,9 @@ private:
     LocalFlowRunner          m_runner;
     TrialDryRunFn            m_fnTrialDryRun;   // 20260927 ZJH ③ P3：见 setTrialDryRunProvider
     std::function<QString(const QString&)> m_fnCalibrationOf;   // 20260927 ZJH ③ P4：见 setCalibrationProvider
+    ItemHook                 m_fnItemHook;      // 20261027 ZJH A3：见 setItemHook
+    QString                  m_strStopAfter;    // 20261027 ZJH A3：见 setStopAfter
+    QString                  m_strFrameCamera;  // 20261027 ZJH A3 评审二：见 setFrameCamera
     vision::Flow             m_flow;
     QString                  m_strStation;
     QVector<ImageSetEntry>   m_vecEntries;

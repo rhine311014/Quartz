@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 09:33 - A3 AI 工具样本库
+- **修改文件**: `src/07适配层/`（新增 SampleLibrary.h/.cpp、SampleCrop.h/.cpp；BatchRunner.h/.cpp）, `src/01视觉内核/abi/DlCropMath.h`（新增）与 abi/CMakeLists.txt, `src/06检测工具/00公共/DlPackage.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/编辑器/`（新增 SamplePanel.h/.cpp；FlowEditController.h/.cpp）, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/`（新增 TestSampleLibrary.cpp；TestBatchRunner / TestRecipeManager / TestToolFlowUi / CMakeLists）, `docs/superpowers/specs/2026-10-27-quartz-a3-sample-library-design.md`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: 工作区说明栏「样本」页（选中 AI 工具才露）：模型一行（没有 = 红字）、样本计数与送去训练的门槛（异常 OK ≥ 20、分类 OK / NG 各 ≥ 10、分割 NG ≥ 10）、「当前图加为 OK / NG」、「从生产里挑 20 张 OK / 5 张 NG」（专用批跑器第一次挑才建、每张只跑到这个工具、逐张当场裁图落盘、开始时记配方 / 工位 / 目录、逐张与提交时核对、变了整批作废、调机态 + 改参数权限提交前再核、停止挑图）、「打开样本文件夹」；每次加 = 一步撤销（索引 + 新图，不算配方文件）。样本 = 工具送进模型的那张图：照工具参数与这一轮的输入基准从试跑输入图裁（没模型也能采样），裁剪数学抽成 abi 的 DlCropMath.h 与推理共用；目录 `<配方资产前缀>/<工位>/samples/<节点>/{OK,NG}/` + index.json（图集同格式）。新建配方照抄时 AI 工具的交付包目录清空（Q8）。评审（Sonnet）两轮：首轮严重 2 / 重要 9（插件裁图没模型取不到改界面侧裁等）、第二轮重要 2（文件源图像源拒挑、挑图期间改工位名写成取舍）与次要若干按条修；变异 61 处 60 红（存活 1 处写成等价：撤 / 重做那条路上 refreshWorkspace 已经刷新了样本页，undoRedoStep 里那一句是多余的）；全量 4623 例 ×2 全绿
+- **关联功能**: P2 里程碑 3 · A3 样本库（M7-T5、计划 §3 Q8）
+
 ### 07:02 - A1 AI 类与深度 OCR
 - **修改文件**: `src/09界面/主题/ToolCatalog.*`, `src/09界面/装配/`（AsmBoardRows / AsmStageBoard）, `src/09界面/运行画面/`（LimitSheet / LimitSheetPanel）, `src/06检测工具/16OCR/`（新增 OcrDeep.h/.cpp；OcrParams / OcrTool / CMakeLists）, `src/06检测工具/4[456]*/Dl*Tool.h`, `src/06检测工具/README.md`, `src/09界面/README.md`, `scripts/new_tool.ps1`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `src/tests/`（TestOcr / TestToolCatalog / TestAsmBoardRows / TestLimitSheet / TestDl*）, `docs/superpowers/specs/2026-10-27-quartz-a1-ai-ocr-design.md`
 - **修改类型**: 新增/修改
