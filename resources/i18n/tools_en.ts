@@ -928,6 +928,10 @@
             <translation>HALCON LightDark shared by the three adaptive thresholds: light takes what is brighter than the threshold, dark takes what is darker (fixed threshold mode is expressed by the gray range and does not use it)</translation>
         </message>
         <message>
+            <source>上一版模型</source>
+            <translation>Previous model</translation>
+        </message>
+        <message>
             <source>上下翻转</source>
             <translation>Flip vertical</translation>
         </message>
@@ -7578,6 +7582,10 @@
         <message>
             <source>邻接方向</source>
             <translation>Neighbor direction</translation>
+        </message>
+        <message>
+            <source>部署新模型时自动记下的上一版交付包目录；「样本」页的「退回上一版」把它与「模型交付包」互换。手改没有必要</source>
+            <translation>The previous delivery package folder, recorded automatically when a new model is deployed; "Roll back" on the Samples page swaps it with "Model package". No need to edit it by hand</translation>
         </message>
         <message>
             <source>都是为了把背景压掉、让缺陷凸出来，各治一种背景：

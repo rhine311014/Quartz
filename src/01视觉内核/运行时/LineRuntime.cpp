@@ -299,6 +299,14 @@ bool LineRuntime::accessAllows(const LineCaller& caller, LineResult* pRes) const
     return true;   // 20261015 ZJH 开机 / 换型：组合根内部的动作，不过写入权限（重装另有一道：reassemble 里按来源拦，Q13a 评审 A-I5）
 }
 
+bool LineRuntime::startGateAllows(QString* pWhy) const {
+    if (!m_fnStartGate) return true;   // 20261027 ZJH 没接闸：准
+    QString strWhy;
+    if (m_fnStartGate(&strWhy)) return true;   // 20261027 ZJH 闸开着
+    if (pWhy) *pWhy = strWhy.isEmpty() ? tr("现在不许启动生产") : strWhy;
+    return false;   // 20261027 ZJH 拦
+}
+
 bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
     // 20261015 ZJH 「状态不允许」的统一写法
     const auto refuse = [pRes](const QString& strWhy) {
@@ -354,7 +362,11 @@ bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
         case LineCommand::StartContinuous:
             // 20261015 ZJH 只有就绪能启动（照 MERLIC：运行中再收启动也是「状态不允许」）
             switch (m_eState) {
-                case LineState::Ready:           return true;
+                case LineState::Ready: {
+                    QString strGateWhy;   // 20261027 ZJH A4-4：本机正在训练之类——六路启动同一句拒因
+                    if (!startGateAllows(&strGateWhy)) return refuse(strGateWhy);
+                    return true;
+                }
                 case LineState::Running:
                 case LineState::SingleExecution: return refuse(tr("产线已经在运行"));
                 case LineState::Initialized:     return refuse(m_bUnprepared ? tr("配方已卸载：先准备配方（或复位）") : tr("没有可运行的工位：先装好方案"));   // 20261015 ZJH 未装配：卸载态与没工位分开说
@@ -959,6 +971,14 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
         return true;
     }
     {
+        QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——停在就绪、报警告（不算开机失败）
+        if (!startGateAllows(&strGateWhy)) {
+            emit warningRaised(tr("开机没有自动运行：%1").arg(strGateWhy));
+            audit(caller, QStringLiteral("产线开机"), lineStateName(LineState::Preoperational), lineStateName(m_eState));   // i18n: skip
+            return true;
+        }
+    }
+    {
         BusyScope scope(this, tr("启动中"));
         bOk = m_steps.fnStart ? m_steps.fnStart(true, &strErr) : false;   // 20261015 ZJH 自动运行
         if (!m_steps.fnStart) strErr = tr("启动能力没接上");
@@ -1031,7 +1051,10 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     flushBusyEnded();    // 20261015 ZJH 兜底
     // 20261015 ZJH 起不起：装完就起 / 保持原运行态（原来在跑才起）/ 停着
     const bool bRun = ePolicy == ReassemblePolicy::Run || (ePolicy == ReassemblePolicy::KeepState && bWasRunning);
-    if (!bRun || m_eState != LineState::Ready) {   // 20261015 ZJH 不起线，或装完不是就绪（未装配 / 出错）：停在这
+    QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——装好、停在就绪、报警告
+    const bool bGateShut = bRun && m_eState == LineState::Ready && !startGateAllows(&strGateWhy);
+    if (bGateShut) emit warningRaised(tr("重装后没有恢复运行：%1").arg(strGateWhy));
+    if (!bRun || m_eState != LineState::Ready || bGateShut) {   // 20261015 ZJH 不起线，或装完不是就绪（未装配 / 出错）：停在这
         // 20261015 ZJH Q13d 评审 B-Q1：重装完不起线 = 这一段运行到此结束，迭代参数作废——不然之后一次「装完就起」的重装会把它带回来
         m_vecIter.clear();   // 20261015 ZJH 迭代参数作废
         return true;   // 20261015 ZJH 装好了（停着）
@@ -1160,6 +1183,12 @@ void LineRuntime::attachRecipeManager(RecipeManager* pMgr) {
                 return false;
             }
             if (!pSelf->m_bSwitchWasRunning) return true;   // 20261015 ZJH 换型前停着：不起
+            QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——换完停在就绪、报警告（换型本身算成功）
+            if (!pSelf->startGateAllows(&strGateWhy)) {
+                pSelf->m_bSwitchWasRunning = false;   // 20261027 ZJH 收尾按「换型前停着」落到就绪（不当成「没能恢复运行」进出错）
+                emit pSelf->warningRaised(tr("换型后没有恢复运行：%1").arg(strGateWhy));
+                return true;
+            }
             // 20261015 ZJH Q13d（设计 R10）：换型后自动恢复运行沿用迭代参数（按新方案重核，不过作废并报警告）
             QString strIterWhy;   // 20261015 ZJH 没用上的原因
             if (!pSelf->applyIterParams(&strIterWhy)) emit pSelf->warningRaised(tr("换型后迭代参数对不上新配方，已作废（照配方值跑）：%1").arg(strIterWhy));   // 20261015 ZJH 重设到新运行器上；不过就报警告、照起

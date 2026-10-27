@@ -17,6 +17,9 @@ constexpr const char* kKeyIdleLogout = "security/idleLogout";   // 20260925 ZJH 
 constexpr const char* kKeyIdleMinutes = "security/idleMinutes";   // 20260925 ZJH B6
 constexpr const char* kKeyWeakPwdLater = "security/weakPwdLater";   // 20260925 ZJH B6
 constexpr const char* kKeyLanguage = "ui/language";   // 20260929 ZJH P6a：界面语言（与 ui/theme 并列）
+constexpr const char* kKeyTrainExe = "train/sisterExe";     // 20261027 ZJH A4：姊妹项目 exe
+constexpr const char* kKeyTrainShare = "train/sharedRoot";  // 20261027 ZJH A4：训练机共享目录
+constexpr const char* kKeyTrainWhere = "train/where";       // 20261027 ZJH A4：训练在哪
 }
 bool AppSettings::autoStart() {
     // 20260909 ZJH 用四参构造并显式传 QSettings::defaultFormat()：两参构造在 Qt 6 里写死 NativeFormat（Windows 注册表），
@@ -99,6 +102,34 @@ QString AppSettings::screenLayoutJson() {
 void AppSettings::setScreenLayoutJson(const QString& strJson) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
         .setValue(QLatin1String(kKeyScreenLayout), strJson);
+}
+
+QString AppSettings::trainSisterExe() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyTrainExe)).toString();
+}
+
+void AppSettings::setTrainSisterExe(const QString& strExe) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyTrainExe), strExe);
+}
+
+QString AppSettings::trainSharedRoot() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    return settings.value(QLatin1String(kKeyTrainShare)).toString();
+}
+
+void AppSettings::setTrainSharedRoot(const QString& strDir) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyTrainShare), strDir);
+}
+
+QString AppSettings::trainWhere() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
+    // 20261027 ZJH 只认 local；别的（含没设、手改坏）一律训练机
+    return settings.value(QLatin1String(kKeyTrainWhere)).toString() == QLatin1String("local") ? QStringLiteral("local") : QStringLiteral("shared");
+}
+
+void AppSettings::setTrainWhere(const QString& strWhere) {
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyTrainWhere), strWhere);
 }
 
 QString AppSettings::imageSetDir() {

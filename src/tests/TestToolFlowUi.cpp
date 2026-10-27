@@ -44,6 +44,8 @@
 #include "NodeResultView.h"      // 20261021 ZJH Q17-P2：说明栏「全部结果」
 #include "UndoSession.h"         // 20261025 ZJH P2-b4a：方案会话的撤销栈
 #include "SamplePanel.h"         // 20261027 ZJH A3-a3b：「样本」页
+#include "FakeSisterCli.h"       // 20261027 ZJH A4：假的姊妹项目命令行
+#include "TrainRunner.h"         // 20261027 ZJH A4：送去训练
 #include "SampleLibrary.h"       // 20261027 ZJH A3-a3b：样本库（核盘上的图）
 #include "BatchRunner.h"         // 20261027 ZJH A3-a3b：挑图用的专用批跑器
 #include "SourceCameraPanel.h"   // 20261026 ZJH P2-c3：「图像源」页的相机区
@@ -3583,6 +3585,189 @@ int scenarioSamples(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261027 ZJH A4-a4c 场景 train（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：「样本」页下半截「训练」——
+// 样本不够灰、产线在跑灰（本机）、送去本机训练（假姊妹命令行扣着训练）→ 进度 → 训完评估一句 → 部署（模型指新包、撤销 / 重做）→
+// 导入交付包、退回上一版（撤销）、种类不对拒 → 放弃（写 stop）→ 分类「送去标注」→ 操作员灰
+int scenarioTrain(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261027 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations.first();
+        st.flow.nodes << mk(QStringLiteral("异常"), QStringLiteral("DlAnomaly")) << mk(QStringLiteral("分类"), QStringLiteral("DlClassify"));
+        st.flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("异常")} << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("分类")};
+    });
+    expect(bUp, "rig set up");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    AppSettings::setTrainWhere(QStringLiteral("local"));
+    AppSettings::setTrainSharedRoot(QString());
+    FlowEditController* pEd = pRig->pEditor.get();
+    SamplePanel* pPanel = pEd->samplePanelForTest();
+    expect(pPanel != nullptr, "sample page found");
+    if (!pPanel) return 1;
+    AppSettings::setAutoRunOnChange(false);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261027 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pSession->setGateFn([pEd](QString* pWhy) { return pEd->undoAllowed(pWhy); });
+    auto* pRunner = new TrainRunner(strRoot + QStringLiteral("/train/jobs"), strRoot + QStringLiteral("/train/packages"));   // 20261027 ZJH 故意不释放
+    auto pCli = std::make_shared<quartz::test::FakeSisterCli>();
+    pCli->bHoldTrain = true;
+    pRunner->setCli(pCli);
+    auto pLineRunning = std::make_shared<bool>(false);
+    auto pPick = std::make_shared<QString>();   // 20261027 ZJH 「选目录」对话框交回什么
+    FlowEditController::TrainSupport ts;
+    ts.pRunner = pRunner;
+    ts.fnLineRunning = [pLineRunning] { return *pLineRunning; };
+    ts.fnLocalWorkRoot = [strRoot] { return strRoot + QStringLiteral("/train/projects"); };
+    ts.fnPackageRoot = [strRoot] { return strRoot + QStringLiteral("/train/packages"); };
+    ts.fnPickPath = [pPick](const QString&, bool) { return *pPick; };
+    pEd->setTrainSupport(ts);
+    const auto fnParam = [pRig](const QString& strNode, const QString& strKey) {
+        const qv::StationDef* pDef = pRig->sol.station(QString::fromLatin1(kSt));
+        const qv::FlowNode* pN = pDef ? pDef->flow.node(strNode) : nullptr;
+        return pN ? pN->params.value(strKey).toString() : QString();
+    };
+    const auto fnFill = [pRig](const QString& strNode, int nOk, int nNg) {   // 20261027 ZJH 直接往样本库里加图
+        SampleLibrary lib(sampleDirOf(quartz::foundation::Paths::recipes(), qv::assetPrefixOf(pRig->sol), QString::fromLatin1(kSt), strNode));
+        lib.load(nullptr);
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 32, 24);
+        for (int i = 0; i < nOk + nNg; ++i) {
+            QString strPath, strErr;
+            lib.add(img, i < nOk, QString(), &strPath, &strErr);
+        }
+        lib.save(nullptr);
+    };
+    const auto fnFocus = [pEd](const QString& strNode) {   // 20261027 ZJH 先点别的再点回来：同一个节点再点不刷新
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+        pump(50);
+        pEd->focusNode(QString::fromLatin1(kSt), strNode);
+        pump(100);
+    };
+    QString strMsg;
+    // 20261027 ZJH ① 异常检测、样本不够：「送去训练」灰、说门槛
+    fnFocus(QStringLiteral("异常"));
+    SamplePanelState s = pPanel->state();
+    expect(s.bAnomaly && !s.bCanSend && s.strSendWhy.contains(QStringLiteral("OK ≥ 20")), "send is greyed below the gate", s.strSendWhy);
+    expect(!s.bCanRollback && !s.bCanDeploy && !s.bCanAbandon && s.bCanImport && s.bCanSettings, "only import (and the settings) is offered at first");
+    expect(!pPanel->pressDeploy() && !pPanel->pressRollback() && !pPanel->pressAbandon(), "the hidden buttons cannot be pressed");
+    // 20261027 ZJH ② 样本够了：能送；产线在跑（本机训练）：灰
+    fnFill(QStringLiteral("异常"), 20, 0);
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->state().bCanSend, "send is enabled with enough samples", pPanel->state().strSendWhy);
+    // 20261027 ZJH 选「训练机」却没配共享目录：灰、说去配；选回本机
+    pPanel->chooseWhere(1);
+    pump(50);
+    expect(AppSettings::trainWhere() == QStringLiteral("shared") && !pPanel->state().bCanSend && pPanel->state().strSendWhy.contains(QStringLiteral("共享目录")),
+           "shared training needs the shared folder", pPanel->state().strSendWhy);
+    pPanel->chooseWhere(0);
+    pump(50);
+    expect(AppSettings::trainWhere() == QStringLiteral("local") && pPanel->state().bCanSend, "back to local", pPanel->state().strSendWhy);
+    *pLineRunning = true;
+    fnFocus(QStringLiteral("异常"));
+    expect(!pPanel->state().bCanSend && pPanel->state().strSendWhy.contains(QStringLiteral("产线在跑")), "local training only while the line is stopped", pPanel->state().strSendWhy);
+    *pLineRunning = false;
+    fnFocus(QStringLiteral("异常"));
+    // 20261027 ZJH ③ 送去本机训练：训练扣着——在途、拦启动、能放弃、不能再送
+    expect(pPanel->pressSend(), "press send");
+    quartz::test::FakeSisterCli* pFake = pCli.get();
+    for (int i = 0; i < 100 && !(pFake->running() && !pFake->strJobDir.isEmpty()); ++i) pump(50);
+    QString strGate;
+    expect(pRunner->busy() && pRunner->blocksProduction(&strGate) && strGate.contains(QStringLiteral("本机正在训练")), "local training blocks production", strGate);
+    expect(pPanel->state().bCanAbandon && !pPanel->state().bCanSend && !pPanel->state().strTrain.isEmpty(), "the page shows the job in flight", pPanel->state().strTrain);
+    // 20261027 ZJH ④ 进度：作业目录里 5 / 10 轮
+    quartz::test::writeJson(pFake->strJobDir + QStringLiteral("/status.json"),
+                            QJsonObject{{QStringLiteral("state"), QStringLiteral("running")}, {QStringLiteral("epoch_current"), 5}, {QStringLiteral("epoch_total"), 10}});
+    pRunner->pollNow();
+    for (int i = 0; i < 100 && !pRunner->pollIdle(); ++i) pump(20);
+    pump(50);
+    expect(pPanel->state().strTrain.contains(QStringLiteral("50%")), "progress shows on the page", pPanel->state().strTrain);
+    // 20261027 ZJH ⑤ 训完：评估一句、能部署
+    pFake->releaseTrain();
+    for (int i = 0; i < 200 && pRunner->busy(); ++i) pump(20);
+    pump(50);
+    s = pPanel->state();
+    // 20261027 ZJH 评审 I7：只用良品训、评估里没有 NG 图——漏检照实说没法评估
+    expect(s.bCanDeploy && s.strTrain.contains(QStringLiteral("漏检没法评估")) && s.strTrain.contains(QStringLiteral("误判 2")) && s.strTrain.contains(QStringLiteral("0.35")),
+           "evaluation line after training", s.strTrain);
+    expect(!pRunner->blocksProduction(&strGate), "production is free again");
+    // 20261027 ZJH 换了配方：这一版是别的配方训的，不让部署（裁定 A4-6）
+    const QString strRecipeName = pRig->sol.strName;
+    pRig->sol.strName = strRecipeName + QStringLiteral("_other");
+    fnFocus(QStringLiteral("异常"));
+    expect(!pPanel->state().bCanDeploy && pPanel->state().strTrain.contains(QStringLiteral("换回那个配方")), "a model trained for another recipe is not deployable here", pPanel->state().strTrain);
+    pRig->sol.strName = strRecipeName;
+    fnFocus(QStringLiteral("异常"));
+    // 20261027 ZJH ⑥ 部署：模型指进本配方 models/ 下的新包、上一版空；撤销回空、重做回来
+    expect(pPanel->pressDeploy(), "press deploy");
+    pump(100);
+    const QString strDeployed = fnParam(QStringLiteral("异常"), QStringLiteral("modelDir"));
+    expect(strDeployed.contains(QStringLiteral("/models/异常/")) && QFileInfo::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strDeployed + QStringLiteral("/manifest.json")),
+           "deploy copies the package into the recipe and points the model at it", strDeployed);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")).isEmpty() && !pPanel->state().bModelMissing && !pPanel->state().bCanDeploy, "no previous model yet; the page shows a model", pPanel->state().strModel);
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")).isEmpty(), "undo the deploy", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed, "redo the deploy", strMsg);
+    // 20261027 ZJH 评审 I8：撤销部署之后还能再部署——指回配方里那一份，不再拷一份
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")).isEmpty(), "undo the deploy again", strMsg);
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->state().bCanDeploy && pPanel->state().strTrain.contains(QStringLiteral("没在用")), "a deployed-then-undone model can be deployed again", pPanel->state().strTrain);
+    {
+        QSignalSpy spyCommit(pEd, &FlowEditController::paramCommitted);   // 20261027 ZJH 评审 I1：部署走参数提交的尾巴（面板、另外两个窗口）
+        expect(pPanel->pressDeploy(), "press deploy again");
+        pump(100);
+        expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed && spyCommit.count() >= 2, "redeploy points back without copying again",
+               QString::number(spyCommit.count()));
+        expect(!QFileInfo::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strDeployed + QStringLiteral("-2")), "no second copy");
+    }
+    // 20261027 ZJH ⑦ 导入一个交付包：模型指它、上一版 = 刚才部署的；「退回上一版」露、点了互换；撤销退回
+    const QString strPkg2 = strRoot + QStringLiteral("/outside/anomaly_v2");
+    quartz::test::writePackage(strPkg2, QStringLiteral("anomaly"));
+    *pPick = strPkg2;
+    expect(pPanel->pressImport(), "press import");
+    pump(100);
+    const QString strImported = fnParam(QStringLiteral("异常"), QStringLiteral("modelDir"));
+    expect(strImported.endsWith(QStringLiteral("/anomaly_v2")) && fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")) == strDeployed, "import deploys and remembers the previous", strImported);
+    s = pPanel->state();
+    expect(s.bCanRollback && s.strRollback.contains(QFileInfo(strDeployed).fileName()), "rollback offers the previous model", s.strRollback);
+    expect(pPanel->pressRollback(), "press rollback");
+    pump(100);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed && fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")) == strImported, "rollback swaps current and previous");
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strImported, "undo the rollback", strMsg);
+    // 20261027 ZJH ⑧ 导入种类不对的包：拒，模型不动
+    const QString strPkgCls = strRoot + QStringLiteral("/outside/cls_v1");
+    quartz::test::writePackage(strPkgCls, QStringLiteral("classify"));
+    *pPick = strPkgCls;
+    expect(pPanel->pressImport(), "press import (wrong kind)");
+    pump(100);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strImported && pPanel->state().strMessage.contains(QStringLiteral("classify")), "a package of the wrong kind is refused", pPanel->state().strMessage);
+    // 20261027 ZJH ⑨ 再送一单、放弃：写 stop、不再往下评估打包；姊妹进程退了之前照样拦启动
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->pressSend(), "press send again");
+    for (int i = 0; i < 100 && !(pFake->running() && pFake->lstCalls.last().value(0) == QStringLiteral("--train-new")); ++i) pump(50);
+    const int nCalls = static_cast<int>(pFake->lstCalls.size());
+    expect(pPanel->pressAbandon(), "press abandon");
+    pump(50);
+    expect(QFile::exists(pFake->strJobDir + QStringLiteral("/stop")) && !pRunner->busy() && pRunner->blocksProduction(&strGate), "abandon writes stop and keeps blocking until the process exits");
+    pFake->releaseTrain();
+    for (int i = 0; i < 100 && pFake->running(); ++i) pump(20);
+    pump(50);
+    expect(!pRunner->blocksProduction(&strGate) && pFake->lstCalls.size() == nCalls, "after the process exits nothing more runs and production is free");
+    // 20261027 ZJH ⑩ 分类：「送去标注」——样本够了起一个标注工程（类别在姊妹项目里标）
+    fnFill(QStringLiteral("分类"), 10, 10);
+    fnFocus(QStringLiteral("分类"));
+    s = pPanel->state();
+    expect(!s.bAnomaly && s.bCanSend, "classify offers send-to-label", s.strSendWhy);
+    expect(pPanel->pressSend(), "press send to label");
+    for (int i = 0; i < 100 && pRunner->labelBusy(); ++i) pump(20);
+    pump(50);
+    expect(pFake->lstCalls.last().contains(QStringLiteral("classification")) && pPanel->state().strTrain.contains(QStringLiteral("标注工程建好了")), "a label project is created", pPanel->state().strTrain);
+    // 20261027 ZJH ⑪ 操作员：送、导入都灰
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    pump(50);
+    expect(!pPanel->state().bCanSend && !pPanel->state().bCanImport && !pPanel->state().bCanSettings, "greyed for an operator (settings too)", pPanel->state().strSendWhy);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(50);
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -3627,6 +3812,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot); // 20261026 ZJH P2-c3 图像源页就地改相机
     else if (strScenario == QStringLiteral("roibase")) nRc = scenarioRoiBase(strRoot);       // 20261026 ZJH P2-d2 画框按定位基准换算
     else if (strScenario == QStringLiteral("samples")) nRc = scenarioSamples(strRoot);       // 20261027 ZJH A3-a3b 样本库
+    else if (strScenario == QStringLiteral("train")) nRc = scenarioTrain(strRoot);           // 20261027 ZJH A4 送去训练 / 部署 / 退回
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -3790,4 +3976,12 @@ TEST_CASE("A3-a3b sample page: shows for an AI tool without a model, greyed in p
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS samples")));
+}
+
+TEST_CASE("A4-a4c train section: greyed below the gate, while the line runs (local) and without a shared folder (shared); a local job shows progress, blocks production, ends with the evaluation; deploy / import / rollback undoable; wrong kind refused; abandon writes stop; classify sends to labeling; operators greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("train"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS train")));
 }

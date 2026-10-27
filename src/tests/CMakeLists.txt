@@ -521,6 +521,9 @@ add_executable(quartz_tests
     TestImageSetStats.cpp
     # 20261027 ZJH A3-a3a：样本库读写往返、与盘上对账、查重、门槛三种 × 边界
     TestSampleLibrary.cpp
+    # 20261027 ZJH A4-a4a / a4b：训练作业状态机、作业记录、姊妹作业目录读回、交付包核对；执行器用假命令行走本机 / 训练机 / 放弃 / 重启 / 标注
+    TestTrainJob.cpp
+    FakeSisterCli.h
     # 20260915 ZJH U-06：纵轴范围覆盖曲线/候选/±阈值/0、值↔像素往返、过阈值计数
     TestProfileMath.cpp
     # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步

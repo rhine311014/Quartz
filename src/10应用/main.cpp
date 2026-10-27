@@ -7,6 +7,7 @@
 #include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
+#include "TrainRunner.h"   // 20261027 ZJH A4：送去训练（姊妹项目命令行 + 作业记录）
 #include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "CalibWizardLogic.h"   // 20261025 ZJH P2-b5c：calibFileFor（标定向导写的那个文件，撤销记字节）
@@ -396,6 +397,12 @@ int main(int argc, char* argv[]) {
     // 20261027 ZJH A3-a3b：样本库「从生产里挑」专用（不与图集那个共用：图集批跑完要喂统计）。评审 I6：惰性——第一次挑时才建
     //（它常驻一条预留 HALCON 线程的工作线程、挑图时可能再装一份模型；不挑就不占）。同 batchRunner 声明在 window 之前，析构等工作线程收尾
     std::unique_ptr<quartz::ui::BatchRunner> pSampleRunner;
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：送去训练的执行器。作业记录、本机工程、交付包放在
+    // 程序根下的 train/（不放存图数据根：那边按天清盘）。构造时收尾上次没收尾的单（本机的判中断、训练机的接着盯）。同上声明在 window 之前
+    quartz::ui::TrainRunner trainRunner(quartz::foundation::Paths::root() + QStringLiteral("/train/jobs"), quartz::foundation::Paths::root() + QStringLiteral("/train/packages"));
+    if (!quartz::ui::AppSettings::trainSisterExe().isEmpty()) {   // 20261027 ZJH 配过姊妹项目：接上命令行
+        trainRunner.setCli(std::make_shared<quartz::ui::ProcessSisterCli>(quartz::ui::AppSettings::trainSisterExe()));
+    }
     quartz::ui::TrialDryRunFn fnTrialDryRunForSamples;   // 20261027 ZJH 建批跑器时用（下面 fnTrialDryRun 定下来时抄过来；窗口显示前就定了）
     // 20260915 ZJH M8-T1：本地用户表 config/users.json。没有就建三个缺省账户（admin / engineer / operator，口令同名，
     // 首次上线在「系统设置 → 用户管理」里改）。读坏了只记日志——产线不能因为用户表坏了起不来，那时只有操作员权限
@@ -902,6 +909,22 @@ int main(int argc, char* argv[]) {
         }
         return pSampleRunner.get();
     });
+    // 20261027 ZJH A4：训练件——本机训练只在停线时（产线在跑 = 运行中 / 单次运行）、工程与交付包放 train/ 下、改了姊妹项目路径就换命令行
+    {
+        quartz::ui::FlowEditController::TrainSupport ts;
+        ts.pRunner = &trainRunner;
+        ts.fnLineRunning = [&lineRt] {
+            return lineRt.state() == quartz::vision::LineState::Running || lineRt.state() == quartz::vision::LineState::SingleExecution;
+        };
+        ts.fnLocalWorkRoot = [] { return quartz::foundation::Paths::root() + QStringLiteral("/train/projects"); };
+        ts.fnPackageRoot = [] { return quartz::foundation::Paths::root() + QStringLiteral("/train/packages"); };
+        ts.fnSisterExeChanged = [&trainRunner](const QString& strExe) {
+            trainRunner.setCli(strExe.isEmpty() ? nullptr : std::make_shared<quartz::ui::ProcessSisterCli>(strExe));
+        };
+        editor.setTrainSupport(ts);
+    }
+    // 20261027 ZJH A4-4：启动闸——本机正在训练时六路启动命令同一句拒因、开机自动运行 / 重装后起 / 换型后恢复都停在就绪（开机之前接上）
+    lineRt.setStartGate([&trainRunner](QString* pWhy) { return !trainRunner.blocksProduction(pWhy); });
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（设计 docs/superpowers/specs/2026-10-11-quartz-q2c-template-page-design.md §7）。
     // 控制器在这里建、页面交给窗口去摆（页面认窗口作父、随窗口销毁；控制器是栈对象，先于窗口析构，页面持 QPointer 不悬空）。
     // BV 模板编辑器无状态（状态在节点参数里），与编辑区同一份钩子

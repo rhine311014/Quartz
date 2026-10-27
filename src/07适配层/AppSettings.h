@@ -54,6 +54,15 @@ public:
     // 本对只管存取原值，认不出的值怎么回落在 i18n::normalized（同 startupMode 的口径）
     static QString language();
     static void setLanguage(const QString& strCode);
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：训练设置，存全局（这台机器上装在哪、连哪台训练机）。
+    // train/sisterExe = 姊妹项目 QuartzDLTool.exe 的路径（缺省空 = 没配）；train/sharedRoot = 训练机共享目录（缺省空）；
+    // train/where = "local" / "shared"（缺省 "shared"：原型推荐训练机，不占生产机；认不出的值按 shared）
+    static QString trainSisterExe();
+    static void setTrainSisterExe(const QString& strExe);
+    static QString trainSharedRoot();
+    static void setTrainSharedRoot(const QString& strDir);
+    static QString trainWhere();
+    static void setTrainWhere(const QString& strWhere);
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;

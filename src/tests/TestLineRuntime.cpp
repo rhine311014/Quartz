@@ -2206,3 +2206,91 @@ TEST_CASE("Q15a-T1 runtime: measurement and part ids of a start or single-job co
     REQUIRE(rig.pInbox->vec.size() == 5);
     CHECK(rig.pInbox->vec[4].strMeasId.isEmpty());
 }
+
+TEST_CASE("A4 runtime start gate: a shut gate refuses continuous and single starts with its reason; boot auto-run, reassemble-run and a recipe switch stay ready with a warning; an open gate changes nothing") {
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-4）：本机训练中一切启动都拒
+    const QString strWhy = QStringLiteral("本机正在训练 工位1/异常，训完之前不能启动生产（急着开线就放弃这单、改送训练机）");
+    bool bShut = true;   // 20261027 ZJH 闸关着
+    {
+        Rig rig;
+        QStringList lstWarn;
+        QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+        rig.rt.setStartGate([&bShut, strWhy](QString* pWhy) {
+            if (bShut && pWhy) *pWhy = strWhy;
+            return !bShut;
+        });
+        // 20261027 ZJH 开机自动运行：停在就绪、报警告（不算开机失败、不进出错）
+        REQUIRE(rig.rt.boot(true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 0);
+        REQUIRE(lstWarn.size() == 1);
+        CHECK(lstWarn.last().contains(strWhy));
+        CHECK(rig.lstErrors.isEmpty());
+        // 20261027 ZJH 六路启动同一句：界面、PLC 各试一次（同一个 stateAllows）
+        for (const LineSource eSrc : {LineSource::Ui, LineSource::Plc}) {
+            const LineResult res = rig.run(LineCommand::StartContinuous, eSrc);
+            CHECK_FALSE(res.bOk);
+            CHECK(res.nError == linecode::kNotExecutable);
+            CHECK(res.strWhy == strWhy);
+        }
+        CHECK(rig.line.nStart == 0);
+        CHECK(rig.line.nBefore == 0);   // 20261027 ZJH 启动前钩子都不跑（状态先拒）
+        // 20261027 ZJH 重装「装完就起」：装好、停在就绪、报警告
+        const LineCaller caller{LineSource::Reassemble, QString()};
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 0);
+        CHECK(lstWarn.size() == 2);
+        // 20261027 ZJH 闸开了：照常起
+        bShut = false;
+        CHECK(rig.run(LineCommand::StartContinuous).bOk);
+        CHECK(rig.rt.state() == LineState::Running);
+        CHECK(rig.line.nStart == 1);
+        // 20261027 ZJH 在跑时闸再关：重装「保持」不起（停在就绪），不进出错
+        bShut = true;
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 1);
+        CHECK(rig.lstErrors.isEmpty());
+    }
+    {
+        // 20261027 ZJH 换型：换型前在跑、闸关着——换完停在就绪、报警告（不当成「没能恢复运行」进出错）
+        Rig rig;
+        quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("A"));
+        quartz::vision::RecipeManager mgr(sol, QStringLiteral("A.json"));
+        mgr.setLoader([](const QString& strPath, quartz::vision::Solution* pOut, QString*) {
+            *pOut = quartz::vision::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+            return true;
+        });
+        rig.rt.attachRecipeManager(&mgr);
+        bShut = false;
+        rig.rt.setStartGate([&bShut, strWhy](QString* pWhy) {
+            if (bShut && pWhy) *pWhy = strWhy;
+            return !bShut;
+        });
+        bringTo(rig, LineState::Running);
+        QStringList lstWarn;
+        QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+        bShut = true;
+        QString strErr;
+        REQUIRE(mgr.openPath(QStringLiteral("B.json"), &strErr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 1);
+        CHECK(rig.lstErrors.isEmpty());
+        REQUIRE(lstWarn.size() == 1);
+        CHECK(lstWarn.last().contains(strWhy));
+    }
+    {
+        // 20261027 ZJH 单次运行同样拒（能力齐了才落到同一个判法）：没接单次运行能力时先回「不支持」
+        Rig rig;
+        rig.rt.setStartGate([strWhy](QString* pWhy) {
+            if (pWhy) *pWhy = strWhy;
+            return false;
+        });
+        REQUIRE(rig.rt.boot(false, nullptr));
+        CHECK(rig.run(LineCommand::StartSingleJob).nError == linecode::kNotSupported);
+        QString strGate;
+        CHECK_FALSE(rig.rt.startGateAllows(&strGate));
+        CHECK(strGate == strWhy);
+    }
+}

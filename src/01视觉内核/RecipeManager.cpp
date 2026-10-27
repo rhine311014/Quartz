@@ -369,7 +369,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
             // 20261027 ZJH A3（计划 §3 Q8、设计 2026-10-27-quartz-a3-sample-library-design.md 裁定 A3-7）：AI 工具的交付包目录（modelDir 键）不照抄——
             // 模型按配方训（不同尺寸的样本混训会互相污染），新配方的 AI 工具显示「本配方还没有模型」；区域与阈值照抄。样本目录不被参数引用，本来就不拷。
             // 同下面「assets/ 前缀」那条：按键名的约定判，本类不认识工具类型
-            if (strKey == QLatin1String("modelDir")) {
+            if (strKey == QLatin1String("modelDir") || strKey == QLatin1String("prevModelDir")) {   // 20261027 ZJH A4-5：上一版也不照抄
                 params.set(strKey, QString());
                 continue;
             }

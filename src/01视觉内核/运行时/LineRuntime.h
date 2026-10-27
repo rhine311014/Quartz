@@ -156,6 +156,12 @@ public:
     void setRecipeCommandsAvailable(bool bOn, const QString& strWhy) { m_bRecipeCmds = bOn; m_strNoRecipeWhy = strWhy; }
     // 20261015 ZJH 换型接入（设计 §3.3）：把停 / 装 / 起三个回调交给 RecipeManager（起 = 按换型前的运行态），接它的 switching 两头
     void attachRecipeManager(RecipeManager* pMgr);
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-4）：启动闸——交回假 = 此刻不许起线、*pWhy 是拒因。
+    // 六路启动命令（界面 / PLC / IO / REST / OPC UA / 主机链路）经 stateAllows 同一句拒（0x2402 状态不允许）；不经命令的自动起线
+    //（开机自动运行、重装后起、换型后恢复运行）停在就绪、报一条警告。空 = 不拦（缺省）
+    using StartGateFn = std::function<bool(QString* pWhy)>;
+    void setStartGate(StartGateFn fn) { m_fnStartGate = std::move(fn); }
+    bool startGateAllows(QString* pWhy) const;   // 20261027 ZJH 没接闸 = 准
     // 20261015 ZJH 退出：在等的优雅停止当场按中止收尾、接管自动交还；之后的命令一律拒
     void shutdown();
     // 20261015 ZJH Q13b-T4：开机配方装不上（文件坏了 / 不在了 / 流程缺了）——组合根退回空方案之后用它开机（代替 boot）：
@@ -255,6 +261,7 @@ private:
     bool             m_bUnprepared = false;               // 20261015 ZJH 配方被卸载了
     bool             m_bRecipeCmds = true;                // 20261015 ZJH 收不收 2 / 3（从机 = 假）
     QString          m_strNoRecipeWhy;                    // 20261015 ZJH 不收时说的原因
+    StartGateFn      m_fnStartGate;                       // 20261027 ZJH A4：启动闸（见 setStartGate）
     bool             m_bSwitchByCommand = false;          // 20261015 ZJH 这一次换型是命令（PLC 准备配方）发起的：出错算在命令头上
     LineCaller       m_switchCaller;                      // 20261015 ZJH 那条命令的调用者
     // 20261015 ZJH Q13b 评审 A-I1 / B-I1：卸载态里换型（准备别的号、界面换型）——装配失败时回滚只换回方案内容、不装：

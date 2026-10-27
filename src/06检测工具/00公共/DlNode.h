@@ -51,6 +51,11 @@ struct DlCommonParams {
         roi.lstShowWhen = {QStringLiteral("rect")};
         v.push_back(roi);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
+        // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-5）：部署新模型时记下上一版，「退回上一版」两者互换。
+        // 只给界面的部署 / 退回用，推理不读它（不进 read）
+        abi::ParamSpec prev = spec("prevModelDir", "上一版模型", T::Expert, "模型", P::Folder, QString());
+        prev.strTip = QStringLiteral("部署新模型时自动记下的上一版交付包目录；「样本」页的「退回上一版」把它与「模型交付包」互换。手改没有必要");
+        v.push_back(prev);
     }
     // 20260930 ZJH 从已校验（钳位、填缺省）过的值集读
     void read(const abi::ParamSet& c) {

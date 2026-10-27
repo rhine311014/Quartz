@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 12:11 - A4 训练通道与部署
+- **修改文件**: `src/07适配层/`（新增 TrainJob.h/.cpp；AppSettings.h/.cpp）, `src/09界面/编辑器/`（新增 TrainRunner.h/.cpp；SamplePanel.h/.cpp、FlowEditController.h/.cpp）, `src/09界面/CMakeLists.txt`, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/06检测工具/00公共/DlNode.h`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `src/tests/`（新增 TestTrainJob.cpp、FakeSisterCli.h；TestLineRuntime / TestRecipeManager / TestDlAnomaly / TestDlClassify / TestDlSegment / TestToolFlowUi / CMakeLists）, `docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md`（新增）
+- **修改类型**: 新增/修改
+- **修改内容**: 「样本」页下半截「训练」：训练在哪（本机只在停线时 / 训练机共享目录）、送去训练（异常检测：样本 OK 图拷进姊妹项目工程、起工程 → 训练边读进度 → 评估 → 打交付包，只用姊妹项目现有命令行）、送去标注（分类 / 分割：起标注工程，类别与掩模在姊妹项目里标）、评估一句（漏检 / 误判 / 推荐阈值，没有 NG 图照实说）、部署到本配方（包拷进 `<配方资产>/<工位>/models/<节点>/`、模型指过去、上一版记下，一步撤销，撤销后能再部署）、放弃（按作业号；训练写 stop、别的步当场杀、到点不退就杀）、退回上一版（互换，一步撤销）、导入交付包（核清单 / 种类）、两行训练设置（要系统设置权限）。本机训练中**一切启动都拒**：产线运行时加启动闸（六路命令同一句拒因，开机自动运行 / 重装后起 / 换型后恢复停在就绪报警告）；重启后本机孤儿进程心跳新鲜照样拦。新建配方照抄时上一版模型也清。评审（Sonnet）严重 3（训练机工程图不在工程里、放弃不按作业、重启后的单没包根）/ 重要 9 按条修，取舍写进实做记录；变异 内核 / 界面库 66 处 + 插件 1 处全红（首轮存活 1 处：一次一单的拒因没核，补了断言复跑红）；全量 4636 例 ×2 全绿
+- **关联功能**: P2 里程碑 3 · A4 训练通道（D-m、计划 §3 Q6）
+
 ### 09:33 - A3 AI 工具样本库
 - **修改文件**: `src/07适配层/`（新增 SampleLibrary.h/.cpp、SampleCrop.h/.cpp；BatchRunner.h/.cpp）, `src/01视觉内核/abi/DlCropMath.h`（新增）与 abi/CMakeLists.txt, `src/06检测工具/00公共/DlPackage.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/09界面/编辑器/`（新增 SamplePanel.h/.cpp；FlowEditController.h/.cpp）, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/`（新增 TestSampleLibrary.cpp；TestBatchRunner / TestRecipeManager / TestToolFlowUi / CMakeLists）, `docs/superpowers/specs/2026-10-27-quartz-a3-sample-library-design.md`（新增）
 - **修改类型**: 新增/修改

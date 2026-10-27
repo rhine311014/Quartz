@@ -52,7 +52,7 @@ TEST_CASE("P7b 深度学习分类: 插件加载、参数与输出字段自描述
     CHECK(pTool->category() == QStringLiteral("AI"));
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
-    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "okClasses", "confidenceMin"});
+    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "prevModelDir", "okClasses", "confidenceMin"});   // 20261027 ZJH A4：多了上一版模型
     const auto specOf = [&](const char* szKey) {
         for (const ParamSpec& s : pTool->paramSpecs()) if (s.strKey == QLatin1String(szKey)) return s;
         return ParamSpec();

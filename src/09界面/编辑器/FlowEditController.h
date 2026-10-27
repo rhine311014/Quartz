@@ -85,6 +85,8 @@ struct BatchItemResult;
 struct ImageSetEntry;      // 20261027 ZJH A3：挑图逐张回调的形参
 struct SampleCropParams;   // 20261027 ZJH A3：取图参数（07适配层/SampleCrop.h）
 class SampleLibrary;       // 20261027 ZJH A3：样本库（07适配层/SampleLibrary.h）
+class TrainRunner;         // 20261027 ZJH A4：送去训练的执行器（09界面/编辑器/TrainRunner.h）
+struct SamplePanelState;   // 20261027 ZJH A4：「样本」页的状态（训练段由 fillTrainState 填）
 class EditorToolBar;
 class FlowCanvas;
 class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
@@ -290,6 +292,17 @@ public:
     void setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner);
     SamplePanel* samplePanelForTest() const { return m_pSamplePanel; }   // 20261027 ZJH 用例口子
     bool samplePickingForTest() const { return m_pPick != nullptr; }     // 20261027 ZJH 用例口子：在挑
+    // 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：执行器（组合根给、不拥有）、产线在不在跑
+    //（本机训练只在停线时）、本机工程与交付包放哪、选路径的口子（缺省系统对话框；用例换掉）、姊妹项目路径改了（组合根换命令行）
+    struct TrainSupport {
+        TrainRunner*                                                 pRunner = nullptr;
+        std::function<bool()>                                        fnLineRunning;
+        std::function<QString()>                                     fnLocalWorkRoot;
+        std::function<QString()>                                     fnPackageRoot;
+        std::function<QString(const QString& strTitle, bool bFile)>  fnPickPath;
+        std::function<void(const QString& strExe)>                   fnSisterExeChanged;
+    };
+    void setTrainSupport(TrainSupport support);
     bool undoAllowed(QString* pWhy) const;   // 20261025 ZJH 编辑器这一侧此刻能不能撤（框选 / 掩模编辑中不能）
     // 20261025 ZJH 经会话撤 / 重做一步（作废「仍然写入」那一条、清顶栏动作按钮）；*pMsg = 给人看的结果（撤了哪一步 / 为什么没撤 / 撤成了但有告警）。
     // 交回真 = 撤成了且没有告警。没接会话：交回假。运行窗口顶栏按钮与快捷键走这里（结果写底栏），编辑器自己的 undoRedo 也走这里（结果写编辑器顶栏）
@@ -649,6 +662,23 @@ private:
     void onSamplePickItem(const ImageSetEntry& entry, const LocalRunResult& result);   // 逐张：当场裁图落盘
     void onSamplePickDone(const QVector<quartz::ui::BatchItemResult>& vecResults, bool bCancelled);   // 批跑完：核对后登记一步撤销
     QString samplePickDrift(const SamplePick& pick) const;   // 这一批开始之后配方 / 工位 / 节点 / 样本目录变没变（变了交回原因）
+    // ---- 20261027 ZJH A4 训练 ----
+    TrainSupport m_train;                     // 组合根给的训练件
+    // 训练段：在途 / 训好了 / 失败一句、能不能送 / 部署 / 放弃 / 退回 / 导入、两条设置
+    void fillTrainState(const QString& strNode, const QString& strType, const vision::FlowNode* pNode, bool bGateReady,
+                        const QString& strGateText, bool bEdit, const QString& strEditWhy, SamplePanelState* pS) const;
+    void onTrainSend();                       // 「送去训练 / 送去标注」
+    void onTrainDeploy();                     // 「部署到本配方」
+    void onTrainAbandon();                    // 「放弃」
+    void onTrainRollback();                   // 「退回上一版」
+    void onTrainImport();                     // 「导入交付包…」
+    void onTrainPickPath(bool bExe);          // 选姊妹项目 exe / 训练机共享目录
+    // 交付包拷进本配方的模型目录、模型指过去、上一版记下（一步撤销 + 审计）；*pMsg = 给人看的结果
+    // 20261027 ZJH 评审 I8：strReuseRel 非空且在盘上 = 再部署（撤销部署之后）：不再拷、只把模型指回那一份；*pDeployedRel 交回模型指向（相对配方目录）
+    bool deployPackage(const QString& strNode, const QString& strPkgDir, const QString& strStepText, QString* pMsg,
+                       const QString& strReuseRel = QString(), QString* pDeployedRel = nullptr);
+    void commitModelParams(const QString& strNode);   // 20261027 ZJH 评审 I1：模型两个参数改了之后的尾巴（面板、另外两个窗口、善后）
+    bool trainSettingsAllowed(QString* pWhy) const;   // 20261027 ZJH 评审 I2：改训练设置（调机态 + 系统设置权限）
     // 已落盘的一批新图：落索引、登记一步撤销（文件：索引改前 + 新图）、记审计；交回索引落没落盘（没落 *pIndexErr 说原因）
     bool recordSampleStep(const QString& strStation, const QString& strNode, SampleLibrary& lib, const QStringList& lstNewFiles, bool bOk, QString* pIndexErr);
     void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页

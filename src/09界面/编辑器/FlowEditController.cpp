@@ -12,6 +12,9 @@
 #include "SampleLibrary.h"      // 20261027 ZJH A3-a3b：样本库
 #include "BatchRunner.h"        // 20261027 ZJH A3-a3b：从生产里挑图
 #include "SampleCrop.h"         // 20261027 ZJH A3：从试跑结果裁「送进模型的那张图」（不靠工具交出裁图）
+#include "TrainRunner.h"        // 20261027 ZJH A4：送去训练
+#include "TrainJob.h"           // 20261027 ZJH A4：作业记录、交付包核对
+#include <QDirIterator>         // 20261027 ZJH A4：拷交付包目录
 #include "Audit.h"              // 20261027 ZJH A3-a3b：加样本记审计
 #include <QDesktopServices>     // 20261027 ZJH A3-a3b：打开样本文件夹
 #include <QUrl>
@@ -116,6 +119,25 @@ const vision::FlowNode* sampleImageSourceOf(const vision::Flow& flow, const QStr
         if (n.strType == QLatin1String("ImageSource")) return &n;   // 20261027 ZJH 第一个图像源
     }
     return nullptr;   // 20261027 ZJH 没有图像源
+}
+
+// 20261027 ZJH A4：整个目录拷过去（只拷普通文件，子目录照建；不跟符号链接）；目标是新建的
+bool copyDirTree(const QString& strFrom, const QString& strTo, QString* pWhy) {
+    if (!QDir().mkpath(strTo)) {
+        if (pWhy) *pWhy = strTo;
+        return false;   // 20261027 ZJH 建不了目标
+    }
+    const QDir dFrom(strFrom);
+    QDirIterator it(strFrom, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strSrc = it.next();
+        const QString strDst = strTo + QLatin1Char('/') + dFrom.relativeFilePath(strSrc);
+        if (!QDir().mkpath(QFileInfo(strDst).absolutePath()) || !QFile::copy(strSrc, strDst)) {
+            if (pWhy) *pWhy = strDst;
+            return false;   // 20261027 ZJH 拷不过去（盘满、占用）
+        }
+    }
+    return true;   // 20261027 ZJH 拷完了
 }
 
 // 20261027 ZJH A3 评审二：这一轮第一个没跑成的节点的原因（「节点：原因」；都跑成了 = 空）
@@ -519,6 +541,23 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261027 ZJH 评审次要项：切调机态 / 生产态、换人登录——「样本」页按钮跟着灰 / 亮
     connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { syncSamplePage(); });
     connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this] { syncSamplePage(); });
+    // 20261027 ZJH A4：「样本」页下半截「训练」
+    connect(m_pSamplePanel, &SamplePanel::sendRequested, this, &FlowEditController::onTrainSend);
+    connect(m_pSamplePanel, &SamplePanel::deployRequested, this, &FlowEditController::onTrainDeploy);
+    connect(m_pSamplePanel, &SamplePanel::abandonRequested, this, &FlowEditController::onTrainAbandon);
+    connect(m_pSamplePanel, &SamplePanel::rollbackRequested, this, &FlowEditController::onTrainRollback);
+    connect(m_pSamplePanel, &SamplePanel::importRequested, this, &FlowEditController::onTrainImport);
+    connect(m_pSamplePanel, &SamplePanel::sisterExeRequested, this, [this] { onTrainPickPath(true); });
+    connect(m_pSamplePanel, &SamplePanel::sharedRootRequested, this, [this] { onTrainPickPath(false); });
+    connect(m_pSamplePanel, &SamplePanel::whereChanged, this, [this](int nWhere) {   // 20261027 ZJH 训练在哪：存这台机器的设置
+        QString strWhy;
+        if (!sampleEditAllowed(&strWhy)) {   // 20261027 ZJH 评审 I2：生产态 / 没权限不改（下拉摆回去）
+            m_strSampleMsg = strWhy;
+        } else {
+            AppSettings::setTrainWhere(nWhere == 0 ? QStringLiteral("local") : QStringLiteral("shared"));
+        }
+        syncSamplePage();
+    });
     connect(m_pSamplePanel, &SamplePanel::openFolderRequested, this, [this] {
         const QString strNode = sampleNodeNow(nullptr);
         if (!strNode.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(sampleDirFor(m_strStation, strNode)));
@@ -4899,6 +4938,7 @@ void FlowEditController::syncSamplePage() {
     const QString strKey = m_strStation + QLatin1Char('/') + strNode;
     s.strMessage = m_strSampleMsgKey == strKey ? m_strSampleMsg : QString();
     if (s.strMessage.isEmpty()) s.strMessage = strLoadErr;
+    fillTrainState(strNode, strType, pNode, gate.bReady, gate.strText, bEdit, strEditWhy, &s);   // 20261027 ZJH A4：训练段
     m_pSamplePanel->setState(s);
 }
 
@@ -5100,6 +5140,342 @@ void FlowEditController::onSamplePickDone(const QVector<quartz::ui::BatchItemRes
     m_strSampleMsg = strMsg;
     m_strSampleMsgKey = pPick->strStation + QLatin1Char('/') + pPick->strNode;
     m_pToolBar->setHint(strMsg, false);
+    syncSamplePage();
+}
+
+// ============================================================================
+// 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）
+// ============================================================================
+
+void FlowEditController::setTrainSupport(TrainSupport support) {
+    if (m_train.pRunner) disconnect(m_train.pRunner, nullptr, this, nullptr);   // 20261027 ZJH 换一个：断开旧的
+    m_train = std::move(support);
+    if (m_train.pRunner) connect(m_train.pRunner, &TrainRunner::changed, this, [this] { syncSamplePage(); });   // 20261027 ZJH 进度 / 状态变了
+    syncSamplePage();
+}
+
+void FlowEditController::fillTrainState(const QString& strNode, const QString& strType, const vision::FlowNode* pNode, bool bGateReady,
+                                        const QString& strGateText, bool bEdit, const QString& strEditWhy, SamplePanelState* pS) const {
+    SamplePanelState& s = *pS;
+    s.bAnomaly = strType == QLatin1String("DlAnomaly");
+    s.nWhere = AppSettings::trainWhere() == QLatin1String("local") ? 0 : 1;
+    s.strSisterExe = AppSettings::trainSisterExe();
+    s.strSharedRoot = AppSettings::trainSharedRoot();
+    // 20261027 ZJH 退回上一版：参数里记着上一版就露
+    const QString strPrev = pNode ? pNode->params.value(QStringLiteral("prevModelDir")).toString().trimmed() : QString();
+    s.bCanRollback = bEdit && !strPrev.isEmpty();
+    s.strRollback = tr("退回上一版（%1）").arg(QFileInfo(strPrev).fileName());
+    s.bCanImport = bEdit;
+    s.strImportWhy = strEditWhy;
+    QString strSetWhy;   // 20261027 ZJH 评审 I2：训练设置的闸（姊妹项目 exe 会被 Quartz 起起来：要系统设置权限）
+    s.bCanSettings = trainSettingsAllowed(&strSetWhy);
+    s.strSettingsWhy = strSetWhy;
+    TrainRunner* pRunner = m_train.pRunner;
+    if (!pRunner) {   // 20261027 ZJH 没接训练（用例 / 老组合根）
+        s.strSendWhy = tr("训练没接上");
+        return;
+    }
+    TrainJobRecord rec;   // 20261027 ZJH 这个节点最近一单
+    const bool bHasRec = pRunner->currentFor(m_strStation, strNode, &rec);
+    const bool bMine = bHasRec && trainJobActive(rec.eState) && pRunner->busy() && pRunner->activeKey() == m_strStation + QLatin1Char('/') + strNode;   // 20261027 ZJH 在途的就是这个节点的
+    if (bMine) {
+        s.strTrain = pRunner->progressText();
+        s.bCanAbandon = bEdit;
+    } else if (bHasRec && (rec.eState == TrainJobState::Done || rec.eState == TrainJobState::Deployed)) {
+        const QString strCurModel = pNode ? pNode->params.value(QStringLiteral("modelDir")).toString().trimmed() : QString();
+        // 20261027 ZJH 评审 I8：部署过的、模型正指着它 = 没什么可说的；部署过但现在没在用（撤销了部署）= 能再部署回去
+        if (rec.eState == TrainJobState::Deployed && (rec.strDeployedRel.isEmpty() || strCurModel == rec.strDeployedRel)) {
+            // 20261027 ZJH 已部署、在用：不露训练段的一句
+        } else {
+        // 20261027 ZJH 训好了：评估一句（原型：「训好了：评估 漏检 x · 误判 y · 推荐阈值 z」）
+        QString strEval;
+        if (rec.eval.bHas) {
+            // 20261027 ZJH 评审 I7：评估里没有 NG 图时漏检无从谈起（异常检测工程只用良品），照实说
+            const QString strMiss = rec.eval.nNgImages == 0 ? tr("漏检没法评估（评估里没有 NG 图）")
+                                                            : tr("漏检 %1").arg(rec.eval.nMiss < 0 ? QStringLiteral("—") : QString::number(rec.eval.nMiss));
+            strEval = tr("%1 · 误判 %2").arg(strMiss, rec.eval.nOverkill < 0 ? QStringLiteral("—") : QString::number(rec.eval.nOverkill));
+            if (rec.eval.bHasThreshold) strEval += tr(" · 推荐阈值 %1").arg(rec.eval.dThreshold, 0, 'g', 4);
+        } else {
+            strEval = tr("没有评估");
+        }
+        s.strTrain = rec.eState == TrainJobState::Deployed ? tr("部署过、现在没在用（%1 张 OK 训的）：评估 %2").arg(rec.nOk).arg(strEval)
+                                                            : tr("训好了（%1 张 OK 训的）：评估 %2").arg(rec.nOk).arg(strEval);
+        if (!rec.strMessage.isEmpty()) s.strTrain += tr("；%1").arg(rec.strMessage);
+        if (rec.strRecipe != m_solution.strName) {   // 20261027 ZJH 裁定 A4-6：别的配方训的，不能部署到这个配方
+            s.strTrain += tr("（这一版是配方「%1」训的：换回那个配方再部署）").arg(rec.strRecipe);
+        } else {
+            s.bCanDeploy = bEdit;
+        }
+        s.bCanAbandon = bEdit && rec.eState == TrainJobState::Done;
+        }
+    } else if (bHasRec && rec.eState == TrainJobState::Failed) {
+        s.strTrain = tr("上一单没训成：%1").arg(rec.strMessage);
+        s.bTrainBad = true;
+    }
+    if (!pRunner->labelMessage().isEmpty() && pRunner->labelKey() == m_strStation + QLatin1Char('/') + strNode) s.strTrain = pRunner->labelMessage();
+    // 20261027 ZJH 能不能送
+    const bool bLocal = s.nWhere == 0;
+    if (!bEdit) {
+        s.strSendWhy = strEditWhy;
+    } else if (pRunner->busy() || pRunner->labelBusy()) {
+        s.strSendWhy = bMine ? tr("这个工具有一单在训") : tr("已经有一单在训：一次只训一单");
+    } else if (!pRunner->hasCli()) {
+        s.strSendWhy = tr("没配姊妹项目（点下面「姊妹项目」选 QuartzDLTool.exe）");
+    } else if (!bGateReady) {
+        s.strSendWhy = strGateText;   // 20261027 ZJH 样本不够：门槛那句
+    } else if (s.bAnomaly && bLocal && m_train.fnLineRunning && m_train.fnLineRunning()) {
+        s.strSendWhy = tr("产线在跑：本机训练只在停线时（或改送训练机）");
+    } else if (!bLocal && s.strSharedRoot.isEmpty()) {
+        s.strSendWhy = tr("没配训练机共享目录（点下面「训练机共享目录」选）");
+    } else {
+        s.bCanSend = true;
+    }
+}
+
+void FlowEditController::onTrainSend() {
+    QString strType;
+    const QString strNode = sampleNodeNow(&strType);
+    if (strNode.isEmpty() || !m_train.pRunner) return;
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    QString strWhy;
+    if (!sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;
+    }
+    SampleLibrary lib(sampleDirFor(m_strStation, strNode));
+    lib.load(nullptr);
+    const SampleGate gate = sampleGate(sampleKindOf(strType), lib.count(true), lib.count(false));
+    if (!gate.bReady) {   // 20261027 ZJH 按钮灰着时点不到；防一手
+        m_strSampleMsg = gate.strText;
+        syncSamplePage();
+        return;
+    }
+    const bool bLocal = AppSettings::trainWhere() == QLatin1String("local");
+    TrainRunner::Request req;
+    req.strStation = m_strStation;
+    req.strNode = strNode;
+    req.strRecipe = m_solution.strName;
+    req.strToolType = strType;
+    req.eWhere = bLocal ? TrainWhere::Local : TrainWhere::Shared;
+    req.strSampleOkDir = lib.dir() + QStringLiteral("/OK");
+    req.strSampleDir = lib.dir();
+    req.strWorkRoot = bLocal ? (m_train.fnLocalWorkRoot ? m_train.fnLocalWorkRoot() : QString()) : AppSettings::trainSharedRoot();
+    req.strPackageRoot = m_train.fnPackageRoot ? m_train.fnPackageRoot() : QString();
+    req.nOk = lib.count(true);
+    req.nNg = lib.count(false);
+    bool bOk = false;
+    if (strType == QLatin1String("DlAnomaly")) {
+        if (bLocal && m_train.fnLineRunning && m_train.fnLineRunning()) {   // 20261027 ZJH 裁定 A4-4：本机训练只在停线时
+            m_strSampleMsg = tr("产线在跑：本机训练只在停线时（或改送训练机）");
+            syncSamplePage();
+            return;
+        }
+        bOk = m_train.pRunner->submit(req, &strWhy);
+        m_strSampleMsg = bOk ? (bLocal ? tr("送去本机训练了：训练期间不能启动生产") : tr("送去训练机了")) : strWhy;
+    } else {
+        bOk = m_train.pRunner->startLabelProject(req, &strWhy);   // 20261027 ZJH 裁定 A4-2：分类 / 分割只起工程，标注在姊妹项目里做
+        m_strSampleMsg = bOk ? tr("正在起标注工程…") : strWhy;
+    }
+    if (bOk) {
+        foundation::Audit::record(strType == QLatin1String("DlAnomaly") ? QStringLiteral("送去训练") : QStringLiteral("送去标注"),   // i18n: skip（审计）
+                                  m_strStation + QLatin1Char('/') + strNode,
+                                  QStringLiteral("%1（OK %2 · NG %3，配方 %4）").arg(bLocal ? QStringLiteral("本机") : QStringLiteral("训练机"))   // i18n: skip（审计）
+                                      .arg(req.nOk).arg(req.nNg).arg(m_solution.strName));
+    }
+    m_pToolBar->setHint(m_strSampleMsg, !bOk);
+    syncSamplePage();
+}
+
+bool FlowEditController::trainSettingsAllowed(QString* pWhy) const {
+    if (!sampleEditAllowed(pWhy)) return false;   // 20261027 ZJH 调机态 + 改参数
+    if (!PermGuard::instance().can(Capability::SystemSettings)) {
+        if (pWhy) *pWhy = tr("改训练设置要「系统设置」权限");
+        return false;   // 20261027 ZJH 评审 I2：姊妹项目 exe 会被 Quartz 起起来
+    }
+    if (m_train.pRunner && (m_train.pRunner->busy() || m_train.pRunner->labelBusy())) {   // 20261027 ZJH 换命令行会杀掉在跑的那条
+        if (pWhy) *pWhy = tr("有一单在训：训完（或放弃）再改训练设置");
+        return false;
+    }
+    return true;   // 20261027 ZJH 能改
+}
+
+void FlowEditController::commitModelParams(const QString& strNode) {
+    // 20261027 ZJH 评审 I1：同别处写参数的尾巴——右栏面板、运行窗口、节点设置窗口跟上，再善后
+    m_pProps->refresh();
+    for (const QString& strKey : {QStringLiteral("modelDir"), QStringLiteral("prevModelDir")}) emit paramCommitted(m_strStation, strNode, strKey);
+    for (const QString& strKey : {QStringLiteral("modelDir"), QStringLiteral("prevModelDir")}) afterParamWritten(m_strStation, strNode, strKey);
+}
+
+bool FlowEditController::deployPackage(const QString& strNode, const QString& strPkgDir, const QString& strStepText, QString* pMsg,
+                                       const QString& strReuseRel, QString* pDeployedRel) {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    if (!pNode) {
+        if (pMsg) *pMsg = tr("工具不在了");
+        return false;
+    }
+    QString strName, strWhy;
+    const QString strRecipes = foundation::Paths::recipes();
+    QString strRel;           // 20261027 ZJH 模型指向（相对配方目录）
+    bool bCopied = false;     // 20261027 ZJH 这一次新拷的（换不上要删掉）
+    if (!strReuseRel.isEmpty() && peekPackageFor(strRecipes + QLatin1Char('/') + strReuseRel, pNode->strType, &strName, &strWhy)) {
+        strRel = strReuseRel;   // 20261027 ZJH 评审 I8：再部署——配方里那一份还在，指回去
+    } else {
+        if (!peekPackageFor(strPkgDir, pNode->strType, &strName, &strWhy)) {
+            if (pMsg) *pMsg = strWhy;
+            return false;   // 20261027 ZJH 不是交付包 / 种类不对
+        }
+        // 20261027 ZJH 裁定 A4-5：拷进 <配方资产前缀>/<工位>/models/<节点>/<包名>/（从不覆盖：撞名加 -2…），参数存相对配方目录的路径
+        const QString strRelBase = vision::assetPrefixOf(m_solution) + QLatin1Char('/') + m_strStation + QStringLiteral("/models/") + sampleNodeSegment(strNode) + QLatin1Char('/') + strName;
+        strRel = strRelBase;
+        for (int k = 2; QFileInfo::exists(strRecipes + QLatin1Char('/') + strRel); ++k) strRel = strRelBase + QLatin1Char('-') + QString::number(k);
+        const QString strDst = strRecipes + QLatin1Char('/') + strRel;
+        if (!copyDirTree(strPkgDir, strDst, &strWhy)) {
+            QDir(strDst).removeRecursively();   // 20261027 ZJH 拷了一半的不留（目标是本次新建的，下面没有别人的东西）
+            if (pMsg) *pMsg = tr("交付包拷不进配方：%1").arg(strWhy);
+            return false;
+        }
+        bCopied = true;
+    }
+    const QString strDst = strRecipes + QLatin1Char('/') + strRel;
+    const QString strOld = pNode->params.value(QStringLiteral("modelDir")).toString();
+    if (m_pUndoSession) m_pUndoSession->checkUntouched();   // 20261027 ZJH 栈外写过（PLC 写参数这类）：先核掉，不让这一步把它认下
+    const QByteArray baBefore = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();
+    // 20261027 ZJH 一步撤销只改参数（模型指过去、上一版记下）：拷进来的包留在 models/ 下不删（同模板版本库「从不覆盖」，大模型不进撤销快照）
+    const QVariantMap values{{QStringLiteral("modelDir"), strRel}, {QStringLiteral("prevModelDir"), strOld}};
+    if (!m_solution.setParams(m_strStation, strNode, values, m_registry, &strWhy)) {
+        if (bCopied) QDir(strDst).removeRecursively();   // 20261027 ZJH 评审次要项：换不上就别留一份孤儿（本次新拷的）
+        if (pMsg) *pMsg = tr("模型没换上：%1").arg(strWhy);
+        return false;
+    }
+    commitModelParams(strNode);   // 20261027 ZJH 评审 I1
+    if (pDeployedRel) *pDeployedRel = strRel;
+    if (m_pUndoSession) m_pUndoSession->recordStep(strStepText, baBefore);
+    foundation::Audit::record(QStringLiteral("部署模型"), m_strStation + QLatin1Char('/') + strNode,   // i18n: skip（审计）
+                              QStringLiteral("%1 → %2（配方 %3）").arg(strOld.isEmpty() ? QStringLiteral("（没有）") : strOld, strRel, m_solution.strName));   // i18n: skip（审计）
+    if (pMsg) *pMsg = tr("部署了 %1：本配方的「%2」现在用它（上一版 %3）").arg(strName, strNode, strOld.isEmpty() ? tr("没有") : QFileInfo(strOld).fileName());
+    return true;
+}
+
+void FlowEditController::onTrainDeploy() {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty() || !m_train.pRunner) return;
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    QString strWhy;
+    TrainJobRecord rec;
+    if (!sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+    } else if (!m_train.pRunner->currentFor(m_strStation, strNode, &rec) || (rec.eState != TrainJobState::Done && rec.eState != TrainJobState::Deployed)) {
+        m_strSampleMsg = tr("没有训好待部署的模型");
+    } else if (rec.strRecipe != m_solution.strName) {   // 20261027 ZJH 裁定 A4-6
+        m_strSampleMsg = tr("这一版是配方「%1」训的：换回那个配方再部署").arg(rec.strRecipe);
+    } else if (QString strRel; deployPackage(strNode, rec.strPackageDir, tr("部署模型：%1").arg(strNode), &strWhy, rec.strDeployedRel, &strRel)) {
+        m_train.pRunner->markDeployed(rec.strId, strRel, nullptr);   // 20261027 ZJH 评审 I8：记下部署到哪一份（撤销部署后能再部署回来）
+        m_strSampleMsg = strWhy;
+    } else {
+        m_strSampleMsg = strWhy;
+    }
+    m_pToolBar->setHint(m_strSampleMsg, false);
+    syncSamplePage();
+}
+
+void FlowEditController::onTrainAbandon() {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty() || !m_train.pRunner) return;
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    QString strWhy;
+    if (!sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+    } else if (TrainJobRecord rec; m_train.pRunner->currentFor(m_strStation, strNode, &rec) && m_train.pRunner->abandon(rec.strId, &strWhy)) {   // 20261027 ZJH 评审 C2：只放弃这个节点的那单
+        m_strSampleMsg = tr("放弃了这一单");
+        foundation::Audit::record(QStringLiteral("放弃训练"), m_strStation + QLatin1Char('/') + strNode, QString());   // i18n: skip（审计）
+    } else {
+        m_strSampleMsg = strWhy.isEmpty() ? tr("没有在训或待部署的作业") : strWhy;
+    }
+    syncSamplePage();
+}
+
+void FlowEditController::onTrainRollback() {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty()) return;
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    QString strWhy;
+    if (!pNode || !sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;
+    }
+    const QString strCur = pNode->params.value(QStringLiteral("modelDir")).toString();
+    const QString strPrev = pNode->params.value(QStringLiteral("prevModelDir")).toString();
+    if (strPrev.trimmed().isEmpty()) {
+        m_strSampleMsg = tr("没有上一版");
+        syncSamplePage();
+        return;
+    }
+    if (!QFileInfo::exists(abi::resolveRecipePath(strPrev) + QStringLiteral("/manifest.json"))) {   // 20261027 ZJH 评审次要项：上一版目录被删了
+        m_strSampleMsg = tr("上一版的交付包不在了：%1").arg(strPrev);
+        syncSamplePage();
+        return;
+    }
+    // 20261027 ZJH 裁定 A4-5：退回 = 两者互换（再点一次又回来），一步撤销
+    if (m_pUndoSession) m_pUndoSession->checkUntouched();   // 20261027 ZJH 栈外写过：先核掉
+    const QByteArray baBefore = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();
+    if (!m_solution.setParams(m_strStation, strNode, QVariantMap{{QStringLiteral("modelDir"), strPrev}, {QStringLiteral("prevModelDir"), strCur}}, m_registry, &strWhy)) {
+        m_strSampleMsg = tr("没退回去：%1").arg(strWhy);
+    } else {
+        commitModelParams(strNode);   // 20261027 ZJH 评审 I1
+        if (m_pUndoSession) m_pUndoSession->recordStep(tr("退回上一版模型：%1").arg(strNode), baBefore);
+        foundation::Audit::record(QStringLiteral("退回上一版模型"), m_strStation + QLatin1Char('/') + strNode, QStringLiteral("%1 → %2").arg(strCur, strPrev));   // i18n: skip（审计）
+        m_strSampleMsg = tr("退回了上一版：现在用 %1").arg(QFileInfo(strPrev).fileName());
+    }
+    m_pToolBar->setHint(m_strSampleMsg, false);
+    syncSamplePage();
+}
+
+void FlowEditController::onTrainImport() {
+    const QString strNode = sampleNodeNow(nullptr);
+    if (strNode.isEmpty()) return;
+    m_strSampleMsgKey = m_strStation + QLatin1Char('/') + strNode;
+    QString strWhy;
+    if (!sampleEditAllowed(&strWhy)) {
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;
+    }
+    const QString strDir = m_train.fnPickPath ? m_train.fnPickPath(tr("选交付包目录（里面有 manifest.json）"), false)
+                                              : QFileDialog::getExistingDirectory(m_pSamplePanel, tr("选交付包目录（里面有 manifest.json）"));
+    if (strDir.isEmpty()) return;   // 20261027 ZJH 取消
+    deployPackage(strNode, strDir, tr("导入交付包：%1").arg(strNode), &m_strSampleMsg);
+    m_pToolBar->setHint(m_strSampleMsg, false);
+    syncSamplePage();
+}
+
+void FlowEditController::onTrainPickPath(bool bExe) {
+    QString strWhy;
+    if (!trainSettingsAllowed(&strWhy)) {   // 20261027 ZJH 评审 I2：调机态 + 系统设置权限 + 没单在训
+        m_strSampleMsg = strWhy;
+        syncSamplePage();
+        return;
+    }
+    const QString strTitle = bExe ? tr("选姊妹项目 QuartzDLTool.exe") : tr("选训练机共享目录");
+    QString strPath;
+    if (m_train.fnPickPath) {
+        strPath = m_train.fnPickPath(strTitle, bExe);
+    } else if (bExe) {
+        strPath = QFileDialog::getOpenFileName(m_pSamplePanel, strTitle, QString(), QStringLiteral("QuartzDLTool.exe (*.exe)"));
+    } else {
+        strPath = QFileDialog::getExistingDirectory(m_pSamplePanel, strTitle);
+    }
+    if (strPath.isEmpty()) return;   // 20261027 ZJH 取消
+    if (bExe) {
+        AppSettings::setTrainSisterExe(strPath);
+        if (m_train.fnSisterExeChanged) m_train.fnSisterExeChanged(strPath);   // 20261027 ZJH 组合根换命令行
+    } else {
+        AppSettings::setTrainSharedRoot(strPath);
+    }
     syncSamplePage();
 }
 

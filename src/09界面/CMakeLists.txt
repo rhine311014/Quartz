@@ -184,6 +184,9 @@ add_library(quartz_ui STATIC
     # 20261027 ZJH A3 评审 S1：从试跑结果裁「送进模型的那张图」（与推理同一份裁剪数学 01视觉内核/abi/DlCropMath.h），见 TestSampleLibrary.cpp
     ${QZ_ADAPTER_DIR}/SampleCrop.h
     ${QZ_ADAPTER_DIR}/SampleCrop.cpp
+    # 20261027 ZJH A4-a4a：训练作业（状态机、作业记录、姊妹作业目录读回、交付包核对），见 TestTrainJob.cpp
+    ${QZ_ADAPTER_DIR}/TrainJob.h
+    ${QZ_ADAPTER_DIR}/TrainJob.cpp
     # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
     # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
@@ -388,6 +391,9 @@ add_library(quartz_ui STATIC
     # 20261027 ZJH A3-a3b：工作区说明栏「样本」页（AI 工具的样本库；只摆字与按钮，做事在 FlowEditController）
     编辑器/SamplePanel.h
     编辑器/SamplePanel.cpp
+    # 20261027 ZJH A4-a4b：送去训练的执行器（姊妹项目命令行的缝 + 作业轮询；读状态走 BackgroundIo，所以在界面层）
+    编辑器/TrainRunner.h
+    编辑器/TrainRunner.cpp
     # 20260925 ZJH A6：一次本地试跑之后两个常驻位置写什么（节点设置窗口的本节点胶囊 / 流程清单底部合计）。
     # 纯函数，TestRunSummary.cpp 离屏钉住
     编辑器/RunSummary.h

@@ -15694,6 +15694,248 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>TrainJob</name>
+        <message>
+            <source>作业记录缺作业号 / 工位 / 节点</source>
+            <translation>The job record lacks a job id / station / node</translation>
+        </message>
+        <message>
+            <source>作业记录的状态不认识：%1</source>
+            <translation>Unknown state in the job record: %1</translation>
+        </message>
+        <message>
+            <source>建不了作业目录：%1</source>
+            <translation>Cannot create the job folder: %1</translation>
+        </message>
+        <message>
+            <source>作业记录写不进去：%1</source>
+            <translation>Cannot write the job record: %1</translation>
+        </message>
+        <message>
+            <source>作业记录读不到：%1</source>
+            <translation>Cannot read the job record: %1</translation>
+        </message>
+        <message>
+            <source>读不到作业状态（训练机断开，或作业目录还没建好）</source>
+            <translation>Cannot read the job status (training machine disconnected, or the job folder is not created yet)</translation>
+        </message>
+        <message>
+            <source>训练完了</source>
+            <translation>Training finished</translation>
+        </message>
+        <message>
+            <source>训练被停了</source>
+            <translation>Training was stopped</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>（没写原因）</source>
+            <translation>(no reason given)</translation>
+        </message>
+        <message>
+            <source>排队中（训练机上开着姊妹项目、打开这个工程才会跑）</source>
+            <translation>Queued (it runs once the sister project is open on the training machine with this project loaded)</translation>
+        </message>
+        <message>
+            <source>排队中</source>
+            <translation>Queued</translation>
+        </message>
+        <message>
+            <source>训练机上的作业停了（心跳 %1 秒没动）</source>
+            <translation>The job on the training machine stalled (no heartbeat for %1 s)</translation>
+        </message>
+        <message>
+            <source>本机的训练进程停了（心跳 %1 秒没动）</source>
+            <translation>The local training process stalled (no heartbeat for %1 s)</translation>
+        </message>
+        <message>
+            <source>训练中 %1%（第 %2 / %3 轮）</source>
+            <translation>Training %1% (epoch %2 / %3)</translation>
+        </message>
+        <message>
+            <source>训练中（准备数据）</source>
+            <translation>Training (preparing data)</translation>
+        </message>
+        <message>
+            <source>不是交付包（目录里没有能读的 manifest.json）：%1</source>
+            <translation>Not a delivery package (no readable manifest.json in the folder): %1</translation>
+        </message>
+        <message>
+            <source>交付包版本不认识（qdl_version = %1，只认 1）</source>
+            <translation>Unknown package version (qdl_version = %1, only 1 is accepted)</translation>
+        </message>
+        <message>
+            <source>交付包的种类是「%1」，这个工具要「%2」</source>
+            <translation>The package kind is "%1"; this tool needs "%2"</translation>
+        </message>
+        <message>
+            <source>交付包格式是「%1」，只认 hdl</source>
+            <translation>The package format is "%1": only hdl is accepted</translation>
+        </message>
+        <message>
+            <source>交付包没写类别名</source>
+            <translation>The package lists no class names</translation>
+        </message>
+        <message>
+            <source>交付包的输入尺寸 / 通道数不对</source>
+            <translation>The package input size / channel count is wrong</translation>
+        </message>
+        <message>
+            <source>交付包的值域不对（上限不大于下限）</source>
+            <translation>The package value range is wrong (max not above min)</translation>
+        </message>
+        <message>
+            <source>交付包里没有权重文件：%1</source>
+            <translation>The package has no weight file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>TrainRunner</name>
+        <message>
+            <source>姊妹项目的命令还在跑</source>
+            <translation>A sister project command is still running</translation>
+        </message>
+        <message>
+            <source>找不到姊妹项目：%1</source>
+            <translation>Sister project not found: %1</translation>
+        </message>
+        <message>
+            <source>姊妹项目起不来：%1</source>
+            <translation>The sister project cannot start: %1</translation>
+        </message>
+        <message>
+            <source>程序重启了，这单本机训练中断</source>
+            <translation>The program restarted: this local training job was interrupted</translation>
+        </message>
+        <message>
+            <source>本机正在训练 %1/%2，训完之前不能启动生产（急着开线就放弃这单、改送训练机）</source>
+            <translation>This machine is training %1/%2: production cannot start until it finishes (if the line is urgent, abandon this job and send it to the training machine)</translation>
+        </message>
+        <message>
+            <source>已经有一单在训（%1/%2）：一次只训一单</source>
+            <translation>A job is already training (%1/%2): one job at a time</translation>
+        </message>
+        <message>
+            <source>没配姊妹项目（训练设置里填 QuartzDLTool.exe 的路径）</source>
+            <translation>The sister project is not configured (set the QuartzDLTool.exe path in the training settings)</translation>
+        </message>
+        <message>
+            <source>分类 / 分割要先在姊妹项目里标注再训练（用「送去标注」）</source>
+            <translation>Classification / segmentation must be labeled in the sister project before training (use "Send to labeling")</translation>
+        </message>
+        <message>
+            <source>训练机断开（共享目录 %1 不可达）</source>
+            <translation>Training machine disconnected (shared folder %1 unreachable)</translation>
+        </message>
+        <message>
+            <source>建不了训练工程目录：%1</source>
+            <translation>Cannot create the training project folder: %1</translation>
+        </message>
+        <message>
+            <source>起训练工程…</source>
+            <translation>Creating the training project...</translation>
+        </message>
+        <message>
+            <source>已经有一单在训：一次只训一单</source>
+            <translation>A job is already training: one job at a time</translation>
+        </message>
+        <message>
+            <source>样本图拷不进训练工程：%1</source>
+            <translation>Cannot copy the sample images into the training project: %1</translation>
+        </message>
+        <message>
+            <source>拷样本图…</source>
+            <translation>Copying sample images...</translation>
+        </message>
+        <message>
+            <source>这个工具不用训练</source>
+            <translation>This tool needs no training</translation>
+        </message>
+        <message>
+            <source>正在起标注工程…</source>
+            <translation>Creating the labeling project...</translation>
+        </message>
+        <message>
+            <source>标注工程建好了：%1（在姊妹项目里打开它，标注类别 / 缺陷、训练、导出交付包，再点「导入交付包…」）</source>
+            <translation>Labeling project created: %1 (open it in the sister project, label classes / defects, train, export the delivery package, then click "Import package...")</translation>
+        </message>
+        <message>
+            <source>起标注工程失败（退出码 %1）：%2</source>
+            <translation>Creating the labeling project failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>评估中…</source>
+            <translation>Evaluating...</translation>
+        </message>
+        <message>
+            <source>不知道交付包打到哪（没给包目录）</source>
+            <translation>No package folder given: cannot pack the delivery package</translation>
+        </message>
+        <message>
+            <source>打交付包…</source>
+            <translation>Packing the delivery package...</translation>
+        </message>
+        <message>
+            <source>起训练工程失败（退出码 %1）：%2</source>
+            <translation>Creating the training project failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>训练中（准备数据）</source>
+            <translation>Training (preparing data)</translation>
+        </message>
+        <message>
+            <source>已投到训练机：在训练机上的姊妹项目里打开工程 %1 训练</source>
+            <translation>Sent to the training machine: open project %1 in the sister project there to train</translation>
+        </message>
+        <message>
+            <source>训练失败（退出码 %1）：%2</source>
+            <translation>Training failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>训练跑完了，但没报作业目录（姊妹项目版本对不上？）：%1</source>
+            <translation>Training ended without reporting the job folder (sister project version mismatch?): %1</translation>
+        </message>
+        <message>
+            <source>评估没做成（退出码 %1）：%2</source>
+            <translation>Evaluation failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>打交付包失败（退出码 %1）：%2</source>
+            <translation>Packing failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>打出来的交付包不对：%1</source>
+            <translation>The packed delivery package is wrong: %1</translation>
+        </message>
+        <message>
+            <source>训好了，待部署</source>
+            <translation>Trained, waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>放弃了</source>
+            <translation>Abandoned</translation>
+        </message>
+        <message>
+            <source>放弃了这一版模型</source>
+            <translation>This model version was abandoned</translation>
+        </message>
+        <message>
+            <source>没有在训或待部署的作业</source>
+            <translation>No job is training or waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>这单不是「训好了待部署」</source>
+            <translation>This job is not "trained, waiting to be deployed"</translation>
+        </message>
+        <message>
+            <source>训练机断开（共享目录 %1 不可达）：作业还在，连上后接着显示</source>
+            <translation>Training machine disconnected (shared folder %1 unreachable): the job is kept and shows again once reconnected</translation>
+        </message>
+    </context>
+    <context>
         <name>TrendEdgeParams</name>
         <message>
             <source>sigma=%1 过大：须 ≤ 0.5×搜索半长（当前半长 %2）</source>
@@ -27487,6 +27729,170 @@ Turn it on?</translation>
             <translation> (stopped midway)</translation>
         </message>
         <message>
+            <source>退回上一版（%1）</source>
+            <translation>Roll back to the previous model (%1)</translation>
+        </message>
+        <message>
+            <source>训练没接上</source>
+            <translation>Training is not connected</translation>
+        </message>
+        <message>
+            <source> · 推荐阈值 %1</source>
+            <translation> · Recommended threshold %1</translation>
+        </message>
+        <message>
+            <source>没有评估</source>
+            <translation>no evaluation</translation>
+        </message>
+        <message>
+            <source>训好了（%1 张 OK 训的）：评估 %2</source>
+            <translation>Trained (from %1 OK images): evaluation %2</translation>
+        </message>
+        <message>
+            <source>；%1</source>
+            <translation>; %1</translation>
+        </message>
+        <message>
+            <source>（这一版是配方「%1」训的：换回那个配方再部署）</source>
+            <translation> (this version was trained for recipe "%1": switch back to it to deploy)</translation>
+        </message>
+        <message>
+            <source>上一单没训成：%1</source>
+            <translation>The last job did not train: %1</translation>
+        </message>
+        <message>
+            <source>这个工具有一单在训</source>
+            <translation>This tool has a job training</translation>
+        </message>
+        <message>
+            <source>已经有一单在训：一次只训一单</source>
+            <translation>A job is already training: one job at a time</translation>
+        </message>
+        <message>
+            <source>没配姊妹项目（点下面「姊妹项目」选 QuartzDLTool.exe）</source>
+            <translation>The sister project is not configured (click "Sister project" below to choose QuartzDLTool.exe)</translation>
+        </message>
+        <message>
+            <source>产线在跑：本机训练只在停线时（或改送训练机）</source>
+            <translation>The line is running: local training only while it is stopped (or send it to the training machine)</translation>
+        </message>
+        <message>
+            <source>没配训练机共享目录（点下面「训练机共享目录」选）</source>
+            <translation>The training machine shared folder is not configured (click "Training machine shared folder" below)</translation>
+        </message>
+        <message>
+            <source>送去本机训练了：训练期间不能启动生产</source>
+            <translation>Sent to local training: production cannot start while it trains</translation>
+        </message>
+        <message>
+            <source>送去训练机了</source>
+            <translation>Sent to the training machine</translation>
+        </message>
+        <message>
+            <source>正在起标注工程…</source>
+            <translation>Creating the labeling project...</translation>
+        </message>
+        <message>
+            <source>工具不在了</source>
+            <translation>The tool is gone</translation>
+        </message>
+        <message>
+            <source>交付包拷不进配方：%1</source>
+            <translation>Cannot copy the package into the recipe: %1</translation>
+        </message>
+        <message>
+            <source>模型没换上：%1</source>
+            <translation>The model was not switched: %1</translation>
+        </message>
+        <message>
+            <source>部署了 %1：本配方的「%2」现在用它（上一版 %3）</source>
+            <translation>Deployed %1: "%2" of this recipe uses it now (previous %3)</translation>
+        </message>
+        <message>
+            <source>没有</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>没有训好待部署的模型</source>
+            <translation>No trained model is waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>这一版是配方「%1」训的：换回那个配方再部署</source>
+            <translation>This version was trained for recipe "%1": switch back to it to deploy</translation>
+        </message>
+        <message>
+            <source>部署模型：%1</source>
+            <translation>Deploy model: %1</translation>
+        </message>
+        <message>
+            <source>放弃了这一单</source>
+            <translation>Abandoned this job</translation>
+        </message>
+        <message>
+            <source>没有上一版</source>
+            <translation>No previous model</translation>
+        </message>
+        <message>
+            <source>没退回去：%1</source>
+            <translation>Rollback failed: %1</translation>
+        </message>
+        <message>
+            <source>退回上一版模型：%1</source>
+            <translation>Roll back model: %1</translation>
+        </message>
+        <message>
+            <source>退回了上一版：现在用 %1</source>
+            <translation>Rolled back: now using %1</translation>
+        </message>
+        <message>
+            <source>选交付包目录（里面有 manifest.json）</source>
+            <translation>Choose the delivery package folder (contains manifest.json)</translation>
+        </message>
+        <message>
+            <source>导入交付包：%1</source>
+            <translation>Import package: %1</translation>
+        </message>
+        <message>
+            <source>有一单在训：训完（或放弃）再改训练设置</source>
+            <translation>A job is training: change the training settings after it finishes (or is abandoned)</translation>
+        </message>
+        <message>
+            <source>漏检没法评估（评估里没有 NG 图）</source>
+            <translation>misses cannot be evaluated (no NG images in the evaluation)</translation>
+        </message>
+        <message>
+            <source>漏检 %1</source>
+            <translation>Missed %1</translation>
+        </message>
+        <message>
+            <source>%1 · 误判 %2</source>
+            <translation>%1 · False rejects %2</translation>
+        </message>
+        <message>
+            <source>部署过、现在没在用（%1 张 OK 训的）：评估 %2</source>
+            <translation>Deployed before, not in use now (from %1 OK images): evaluation %2</translation>
+        </message>
+        <message>
+            <source>改训练设置要「系统设置」权限</source>
+            <translation>Changing the training settings needs the "System settings" permission</translation>
+        </message>
+        <message>
+            <source>没有在训或待部署的作业</source>
+            <translation>No job is training or waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>上一版的交付包不在了：%1</source>
+            <translation>The previous delivery package is gone: %1</translation>
+        </message>
+        <message>
+            <source>选姊妹项目 QuartzDLTool.exe</source>
+            <translation>Choose the sister project QuartzDLTool.exe</translation>
+        </message>
+        <message>
+            <source>选训练机共享目录</source>
+            <translation>Choose the training machine shared folder</translation>
+        </message>
+        <message>
             <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
             <translation>Per-product template editing is not wired (the composition root did not inject the hooks): only the top-level parameters below can be edited</translation>
         </message>
@@ -33329,6 +33735,34 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Stops after the current image; those already saved are kept (one undo step)</translation>
         </message>
         <message>
+            <source>训练</source>
+            <translation>Train</translation>
+        </message>
+        <message>
+            <source>本机（只在停线时）</source>
+            <translation>This machine (only while the line is stopped)</translation>
+        </message>
+        <message>
+            <source>训练机（推荐，不占生产机）</source>
+            <translation>Training machine (recommended, keeps the production PC free)</translation>
+        </message>
+        <message>
+            <source>部署到本配方</source>
+            <translation>Deploy to this recipe</translation>
+        </message>
+        <message>
+            <source>放弃</source>
+            <translation>Give up</translation>
+        </message>
+        <message>
+            <source>导入交付包…</source>
+            <translation>Import package...</translation>
+        </message>
+        <message>
+            <source>在姊妹项目里训好、导出的交付包（目录里有 manifest.json 与 model.hdl）：核对种类后拷进本配方并部署</source>
+            <translation>A delivery package trained and exported in the sister project (folder with manifest.json and model.hdl): checked for kind, copied into this recipe and deployed</translation>
+        </message>
+        <message>
             <source>把这个工具最近一次试跑送进模型的那张图存进样本库</source>
             <translation>Saves the image this tool fed to the model in its last trial run into the sample library</translation>
         </message>
@@ -33347,6 +33781,38 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>最近的生产图里按判定挑、跳过已在库里的，逐张试跑取送进模型的那张图</source>
             <translation>Picks recent production images by verdict, skips those already in the library, and takes the image fed to the model from a trial run of each</translation>
+        </message>
+        <message>
+            <source>送去训练</source>
+            <translation>Send to training</translation>
+        </message>
+        <message>
+            <source>送去标注</source>
+            <translation>Send to labeling</translation>
+        </message>
+        <message>
+            <source>用样本库里的 OK 图起姊妹项目工程训练（异常检测只用良品）；训完评估、打包，等你部署</source>
+            <translation>Creates a sister project from the OK images in the sample library and trains it (anomaly detection uses good parts only); evaluates and packs it, then waits for you to deploy</translation>
+        </message>
+        <message>
+            <source>用样本库起一个姊妹项目工程：类别 / 缺陷在那边标注、训练、导出交付包，再点「导入交付包…」</source>
+            <translation>Creates a sister project from the sample library: label classes / defects there, train, export the delivery package, then click "Import package..."</translation>
+        </message>
+        <message>
+            <source>姊妹项目：没配（点这里选 QuartzDLTool.exe）</source>
+            <translation>Sister project: not configured (click to choose QuartzDLTool.exe)</translation>
+        </message>
+        <message>
+            <source>姊妹项目：%1</source>
+            <translation>Sister project: %1</translation>
+        </message>
+        <message>
+            <source>训练机共享目录：没配（点这里选）</source>
+            <translation>Training machine shared folder: not configured (click to choose)</translation>
+        </message>
+        <message>
+            <source>训练机共享目录：%1</source>
+            <translation>Training machine shared folder: %1</translation>
         </message>
     </context>
     <context>
@@ -39816,6 +40282,10 @@ Click → back to Live</translation>
             <translation>Taken over by the UI (%1): %2 commands are not executed</translation>
         </message>
         <message>
+            <source>现在不许启动生产</source>
+            <translation>Production may not start now</translation>
+        </message>
+        <message>
             <source>产线在运行：先停线再准备配方</source>
             <translation>The line is running: stop it before preparing a recipe</translation>
         </message>
@@ -39908,6 +40378,10 @@ Click → back to Live</translation>
             <translation>%1 could not prepare recipe %2: %3</translation>
         </message>
         <message>
+            <source>开机没有自动运行：%1</source>
+            <translation>Auto-run at startup skipped: %1</translation>
+        </message>
+        <message>
             <source>产线由 %1 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 %1 复位 / 启动时按它装配</source>
             <translation>%1 controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next %1 reset or start</translation>
         </message>
@@ -39948,8 +40422,16 @@ Click → back to Live</translation>
             <translation>Reassembling</translation>
         </message>
         <message>
+            <source>重装后没有恢复运行：%1</source>
+            <translation>Not resumed after reassembly: %1</translation>
+        </message>
+        <message>
             <source>重装后迭代参数对不上新方案，已作废（照配方值跑）：%1</source>
             <translation>After the rebuild the iteration parameters no longer match the solution and were discarded (running with recipe values): %1</translation>
+        </message>
+        <message>
+            <source>换型后没有恢复运行：%1</source>
+            <translation>Not resumed after the recipe switch: %1</translation>
         </message>
         <message>
             <source>换型后迭代参数对不上新配方，已作废（照配方值跑）：%1</source>

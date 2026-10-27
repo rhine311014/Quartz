@@ -1590,6 +1590,7 @@ TEST_CASE("A3 new recipe copy: the AI tool's model directory is not copied, its 
     node.strName = QStringLiteral("分类");
     node.strType = QStringLiteral("DlClassify");
     node.params.set(QStringLiteral("modelDir"), QStringLiteral("D:/packages/cls_v3"));
+    node.params.set(QStringLiteral("prevModelDir"), QStringLiteral("D:/packages/cls_v2"));   // 20261027 ZJH A4-5：上一版也不照抄
     node.params.set(QStringLiteral("region"), QStringLiteral("rect"));
     node.params.set(QStringLiteral("roi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 220.0}});
     node.params.set(QStringLiteral("confidenceMin"), 0.75);
@@ -1605,6 +1606,7 @@ TEST_CASE("A3 new recipe copy: the AI tool's model directory is not copied, its 
     REQUIRE(doc.load(strNewPath, &strErr));
     const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/分类"));
     CHECK(ps.value(QStringLiteral("modelDir")).toString().isEmpty());
+    CHECK(ps.value(QStringLiteral("prevModelDir")).toString().isEmpty());
     CHECK(ps.value(QStringLiteral("region")).toString() == QStringLiteral("rect"));
     CHECK(ps.value(QStringLiteral("roi")).toMap().value(QStringLiteral("c2")).toDouble() == doctest::Approx(220.0));
     CHECK(ps.value(QStringLiteral("confidenceMin")).toDouble() == doctest::Approx(0.75));
