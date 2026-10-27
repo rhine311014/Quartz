@@ -228,6 +228,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         else if (m_pSettingsPage) m_pSettingsPage->refreshAccess();
         // 20261027 ZJH P2-h1：换成了没有「增删改配方」能力的人——别停在配方管理页（原来闲置降权只 reject 活动模态）
         if (m_nSetupPage == 5 && !PermGuard::instance().can(Capability::ManageRecipe)) setSetupPage(0);
+        // 20261027 ZJH P2-h3：换成了没有设备 / 对位设置权限的人——离开那一页（原来是组合根关窗）
+        if (m_nSetupPage == 6 && !PermGuard::instance().can(Capability::EditDevice)) setSetupPage(0);
+        if (m_nSetupPage == 7 && !PermGuard::instance().can(Capability::EditAlign)) setSetupPage(0);
         else if (m_nSetupPage == 5) resetRecipePageRight();   // 20261027 ZJH 评审 3：换了人（还有权限）：上一个人看的对比不留
     });
     m_pStats = new StatsPanel(this);
@@ -621,13 +624,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pTopBar, &TopBar::deviceClicked, this, [this] {
         if (!guardSetupOnly(tr("改设备设置"))) return;
         if (!PermGuard::instance().require(Capability::EditDevice)) return;
-        emit deviceRequested();
+        if (m_devicePage.p) setSetupPage(6);   // 20261027 ZJH P2-h3：挂成了页——切过去（不再开顶层窗口）
+        else emit deviceRequested();
     });
     // 20261005 ZJH BV 对位 P1-6a：「对位」入口——两道闸同设备（调机态 + 对位设置权限），过了让组合根开对位窗口
     connect(m_pTopBar, &TopBar::alignClicked, this, [this] {
         if (!guardSetupOnly(tr("改对位设置"))) return;                         // 20261005 ZJH 第一道闸：只在调机态
         if (!PermGuard::instance().require(Capability::EditAlign)) return;   // 20261005 ZJH 第二道闸：对位设置权限（没有则弹登录框提权）
-        emit alignRequested();                                               // 20261005 ZJH 请组合根开窗
+        if (m_alignPage.p) setSetupPage(7);                                  // 20261027 ZJH P2-h3：挂成了页——切过去
+        else emit alignRequested();                                          // 20261005 ZJH 请组合根开窗（没挂页的宿主）
     });
     // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
@@ -1396,6 +1401,24 @@ RecipeManagerPage* RunWindow::recipePage() const { return m_pRecipePage.data(); 
 
 SystemSettingsPage* RunWindow::settingsPage() const { return m_pSettingsPage.data(); }
 
+void RunWindow::setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
+    adoptHostedPage(m_devicePage, pPage, std::move(fnEnter), std::move(fnLeave));
+}
+
+void RunWindow::setAlignPage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
+    adoptHostedPage(m_alignPage, pPage, std::move(fnEnter), std::move(fnLeave));
+}
+
+void RunWindow::adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
+    page.p = pPage;
+    page.fnEnter = std::move(fnEnter);
+    page.fnLeave = std::move(fnLeave);
+    if (!pPage) return;
+    // 20261027 ZJH 换父只在这一次（启动期、它还没露过面：里面的原生 HALCON 预览还没建窗口）；setParent 把它从顶层窗口变成普通子部件。之后切页只上下
+    pPage->setParent(m_pPanelHost);
+    pPage->hide();
+}
+
 void RunWindow::openSystemSettings(int nSection) {
     if (!m_pSettingsPage) return;
     if (!PermGuard::instance().require(Capability::SystemSettings)) return;   // 20260915 ZJH M8-T1：要「系统设置」能力（没有就弹登录框提权，取消什么都不做）
@@ -1403,6 +1426,9 @@ void RunWindow::openSystemSettings(int nSection) {
     const int nSec = std::clamp(nSection, 0, static_cast<int>(SystemSettingsPage::Section::Logs));
     m_pSettingsPage->activate(static_cast<SystemSettingsPage::Section>(nSec));
     if (m_bSettingsOpen) return;
+    // 20261027 ZJH P2-h3 评审 4：设备 / 对位页被系统设置页盖住期间看不见——当离开（防抖中的写掉、退预览、停回读），收起时再进来按方案重读
+    if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
+    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnLeave) m_alignPage.fnLeave();
     m_bSettingsOpen = true;
     m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
     m_pSettingsPage->show();
@@ -1417,6 +1443,9 @@ void RunWindow::closeSettingsPage() {
     m_bSettingsOpen = false;
     if (m_pSettingsPage) m_pSettingsPage->hide();
     m_pPanelHost->show();      // 20261027 ZJH 原来的画面露回来（子页、生产视图都没动过）
+    // 20261027 ZJH P2-h3 评审 4：盖着期间设备 / 对位页没跟换型、撤销刷新（它们按「露没露」判）——回来时按方案重读、起回读
+    if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();
+    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnEnter) m_alignPage.fnEnter();
     syncPageShortcuts();
 }
 
@@ -2410,6 +2439,8 @@ QWidget* RunWindow::setupCoverPage() const {
     if (m_nSetupPage == 3 && m_pPrecisionPage) return m_pPrecisionPage.data();  // 20261012 ZJH Q6-T7：精度体检
     if (m_nSetupPage == 4 && m_pUiDesigner) return m_pUiDesigner.data();        // 20261019 ZJH Q14a：界面设计
     if (m_nSetupPage == 5 && m_pRecipePage) return m_pRecipePage.data();        // 20261027 ZJH P2-h1：配方管理
+    if (m_nSetupPage == 6 && m_devicePage.p) return m_devicePage.p.data();      // 20261027 ZJH P2-h3：设备
+    if (m_nSetupPage == 7 && m_alignPage.p) return m_alignPage.p.data();        // 20261027 ZJH P2-h3：对位
     return nullptr;                                                            // 20261011 ZJH 工作台
 }
 UiDesignerPage* RunWindow::uiDesigner() const { return m_pUiDesigner.data(); }   // 20261019 ZJH Q14a：设计页（用例核对）
@@ -2606,14 +2637,22 @@ void RunWindow::setSetupPage(int nPage) {
     else if (nPage == 3 && m_pPrecisionPage) nNew = 3;     // 20261012 ZJH Q6-T7：精度体检
     else if (nPage == 4 && m_pUiDesigner && m_pUiDesigner->isOpen()) nNew = 4;   // 20261019 ZJH Q14a：界面设计（开着才去得了）
     else if (nPage == 5 && m_pRecipePage) nNew = 5;        // 20261027 ZJH P2-h1：配方管理
+    else if (nPage == 6 && m_devicePage.p) nNew = 6;       // 20261027 ZJH P2-h3：设备
+    else if (nPage == 7 && m_alignPage.p) nNew = 7;        // 20261027 ZJH P2-h3：对位
     if (m_pTopBar) m_pTopBar->setSetupPage(nNew);
     if (nNew == m_nSetupPage) return;
     if (m_nSetupPage == 5) resetRecipePageRight();   // 20261027 ZJH P2-h1 评审 3：离开配方管理页：右栏回提示（带口令的对比不留给下一个人）
+    // 20261027 ZJH P2-h3：离开设备 / 对位页——原来关窗做的冲刷（防抖中的改动写掉、退预览、停回读），在摘下之前做
+    // 20261027 ZJH 评审（次要）：页本身先于本窗口析构（组合根的栈上对象）——页没了就不调它的钩子
+    if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
+    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnLeave) m_alignPage.fnLeave();
     const bool bLeaveDesigner = (m_nSetupPage == 4);   // 20261019 ZJH Q14a：从设计页离开
     m_nSetupPage = nNew;
     if (bLeaveDesigner) applyDesignerDoc(true);   // 20261019 ZJH Q14a：离开设计页 = 完成：交文档、存完、关会话（R7）
     if (nNew == 2) m_pAsmWizard->enter(false);   // 20261011 ZJH Q2e-T6：有进行中的接着做，没有开一张空白（摆上屏之前刷好）
     if (nNew == 3) m_pPrecisionPage->activate();   // 20261012 ZJH Q6-T7：重列工位（方案可能换过）
+    if (nNew == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();   // 20261027 ZJH P2-h3：按方案现况刷（摆上屏之前，同原来 open 先刷后显示）
+    if (nNew == 7 && m_alignPage.p && m_alignPage.fnEnter) m_alignPage.fnEnter();
     if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
 }
 
@@ -2735,6 +2774,7 @@ void RunWindow::applyPanels() {
                                       m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
                                       m_pUiDesigner,                                // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
                                       m_pRecipePage,                                // 20261027 ZJH P2-h1：调机态第 5 号子页「配方管理」（漏了它，降成操作员后页还浮在生产画面上）
+                                      m_devicePage.p, m_alignPage.p,                // 20261027 ZJH P2-h3：设备 / 对位页（生产态摆放时也摘下）
                                       m_pAsmDashboard, m_pTplStatus,                // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
                                       m_pSideTabs};                                 // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
     // 20261022 ZJH 界面 P1-b：先把右栏页签里收着的面板交还中央区——下面的视图可能要单独摆它们（同一块面板同一时刻只在一处）；
@@ -3755,6 +3795,8 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     if (!bSetup && m_nSetupPage == 4) applyDesignerDoc(false);
     // 20261027 ZJH P2-h1 评审 3：回生产态时配方管理页收起（回调机态从工作台开始，不留旧对比）
     if (!bSetup && m_nSetupPage == 5) setSetupPage(0);
+    // 20261027 ZJH P2-h3：回生产态时设备 / 对位页收起（离页冲刷；原来是组合根在切态时关窗）
+    if (!bSetup && (m_nSetupPage == 6 || m_nSetupPage == 7)) setSetupPage(0);
     // 20261015 ZJH Q13a-T5：回生产态 → 进调机时带出的接管自动交还（菜单里手动接管的不动，照 MERLIC 要显式交还）
     if (!bSetup && m_pLine && m_pLine->takenOver() && m_pLine->takeOverOrigin() == vision::TakeOverOrigin::Setup) {
         m_pLine->release(vision::ReleaseReason::LeaveSetup);
@@ -3958,7 +4000,7 @@ void RunWindow::placeSetupLayout() {
     // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
     for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data()),
                        static_cast<QWidget*>(m_pPrecisionPage.data()), static_cast<QWidget*>(m_pUiDesigner.data()),
-                       static_cast<QWidget*>(m_pRecipePage.data())}) {   // 20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页；20261019 ZJH Q14a 加界面设计页；20261027 ZJH P2-h1 加配方管理页
+                       static_cast<QWidget*>(m_pRecipePage.data()), m_devicePage.p.data(), m_alignPage.p.data()}) {   // 20261027 ZJH P2-h3 加设备 / 对位页；20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页；20261019 ZJH Q14a 加界面设计页；20261027 ZJH P2-h1 加配方管理页
         if (!w) continue;
         m_pPanelGrid->removeWidget(w);
         w->hide();

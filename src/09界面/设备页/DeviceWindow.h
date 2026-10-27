@@ -119,6 +119,10 @@ public:
     ~DeviceWindow() override;
 
     void open();      // 两页都按方案现况刷新，显示并置前
+    // 20261027 ZJH P2-h3（设计 docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md）：挂成主窗口调机态的一页时用这两个——
+    // enterPage = open 去掉显示 / 置前（主窗口按页号摆它）；leavePage = 原来关窗做的事（防抖中的改动写掉、退预览、停回读、通讯页交改动）
+    void enterPage();
+    void leavePage();
     void refresh();   // 只刷新不弹窗（换型之后窗口开着时用）
     // 20261025 ZJH P2-b3（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b3 细则」）：方案会话的撤销栈——调机态改的相机参数、
     // 工位绑定 / 触发 / IO / 输出、加相机、导入采集序列登记进去；撤 / 重做之前先把还在防抖的改动写掉。nullptr = 不登记
@@ -129,7 +133,8 @@ public:
     // 20261026 ZJH P2-c3 评审 I4：别处（图像源页）改了这台相机的参数——开着、看的正是它才重建参数表；先把这里防抖中的改动写掉（不吞掉）
     void refreshFeatureTableFor(const QString& strCamera);
     // 20261025 ZJH P2-b3 评审 13：本窗口是顶层窗口，主窗口的 Ctrl+Z 在这里不响应——自己挂快捷键，经组合根走主窗口同一条撤 / 重做路；
-    // fn 交回给人看的那句（写当前页的页脚），*pOk = 撤成了、没有告警
+    // fn 交回给人看的那句（写当前页的页脚），*pOk = 撤成了、没有告警。
+    // 20261027 ZJH P2-h3：挂成主窗口的页（不是顶层窗口）时不建——主窗口自己的 Ctrl+Z 管得着这里，两个同键快捷键在同一个窗口里会互相顶掉（谁都不响）
     void setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn);
     // 20261020 ZJH Q15b-P2：通讯插件宿主的两条推送（09 收不到 10 的信号类型，组合根 connect 过来）——实例变了 / 某实例日志多了
     void commInstancesChanged();

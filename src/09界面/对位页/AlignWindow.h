@@ -51,6 +51,10 @@ public:
     ~AlignWindow() override;
 
     void open();                     // 20261005 ZJH 按方案现况刷新全部页，显示并置前
+    // 20261027 ZJH P2-h3（设计 docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md）：挂成主窗口调机态的一页时用这两个——
+    // enterPage = open 去掉显示 / 置前；leavePage = 原来关窗做的事（停手中的结构改动当场写掉）
+    void enterPage();
+    void leavePage();
     void refresh();                  // 20261005 ZJH 只刷新不弹窗（同一份方案的刷新：攒着的结构改动先写掉）
     // 20261006 ZJH 评审 m3：换了方案（换型）之后的刷新——攒着的结构改动属于旧方案，作废不写（AlignPageModel::reloadForNewSolution），再按新方案重读
     void refreshForNewSolution();

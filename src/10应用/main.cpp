@@ -1943,6 +1943,9 @@ int main(int argc, char* argv[]) {
         return bOk;
     };
     quartz::ui::DeviceWindow deviceWin(solution, devHooks, &deviceBridge);
+    // 20261027 ZJH P2-h3：设备窗口挂成主窗口调机态的第 6 号子页（不再是顶层窗口：里面的确认 / 选文件框从 3 级压到 2 级）。
+    // deviceWin 在 window 之后建、先析构：析构时自己从主窗口面板区摘掉
+    window.setDevicePage(&deviceWin, [&deviceWin] { deviceWin.enterPage(); }, [&deviceWin] { deviceWin.leavePage(); });
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });
     // 20261026 ZJH P2-c3：工具流程面板「图像源」页就地改曝光 / 增益——与设备窗口同一份读写（现读相机值、在线下发、对位基线跟着换）
     {
@@ -1972,13 +1975,9 @@ int main(int argc, char* argv[]) {
     // 主窗口关了设备窗口一起关（与编辑器、节点设置窗口同一个理由：互不为父子，quitOnLastWindowClosed 会等它）
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &deviceWin, [&deviceWin] { deviceWin.close(); });
     // 设备窗口里的预览会把那台相机从检测取流上摘下来：回到生产态、或换人后没有「设备设置」权限，都要把窗口连同预览一起收掉，
-    // 否则生产态下那台相机一直不出检测结果，而能停预览的窗口还可能是上一个人开的
-    QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &deviceWin, [&deviceWin](quartz::ui::AppMode::Mode mode) {
-        if (mode == quartz::ui::AppMode::Mode::Run && deviceWin.isVisible()) deviceWin.close();
-    });
-    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &deviceWin, [&deviceWin](const QString&, quartz::ui::Role) {
-        if (!quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditDevice) && deviceWin.isVisible()) deviceWin.close();
-    });
+    // 否则生产态下那台相机一直不出检测结果，而能停预览的窗口还可能是上一个人开的。
+    // 20261027 ZJH P2-h3：挂成了主窗口的页——这两件事由主窗口切页做（离页钩子 leavePage：退预览、写掉防抖中的），这里原来切态 / 换人关窗的两条删掉
+    // （留着的话：哪条路先把当前页藏了，顶栏「设备」再切同一页号会早退，盖页留一块空白）
 
     // 20261006 ZJH BV 对位 P1-6b：对位窗口（规格 08 章 / 10 章 §3.17 S-UI P1 条目）。与设备窗口同形态：栈上单例、关窗只隐藏、钩子由组合根注入
     //（AlignWiring 实现，见其文件头：只重装对位、导入后全量重装、状态取桥的主线程缓存、起停跟产线走）。审计由界面模型记，这里不重复。
@@ -1991,6 +1990,8 @@ int main(int argc, char* argv[]) {
                                  quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::BvImport, bRunLine), bRunAlign, pErrRa);
     });
     quartz::ui::AlignWindow alignWin(alignWiring.makeHooks());
+    // 20261027 ZJH P2-h3：对位窗口挂成第 7 号子页（同设备窗口）
+    window.setAlignPage(&alignWin, [&alignWin] { alignWin.enterPage(); }, [&alignWin] { alignWin.leavePage(); });
     // 20261006 ZJH 评审 M1：主窗口关窗**存盘之前**，把对位窗口停手还没到 1.5 s 的结构改动当场写进方案（只写不重装：程序要退出了）。
     // 原来只靠 closing → alignWin.close() → closeEvent 当场写：closing 发在主窗口存盘之后、编辑器的存盘也排在它前面，app.exec() 之后不再存盘——
     // 改动只进了审计、没进方案文件，关窗途中还白白重装一次对位
@@ -2541,13 +2542,8 @@ int main(int argc, char* argv[]) {
     // 20261006 ZJH 主窗口关了对位窗口一起关（互不为父子，quitOnLastWindowClosed 会等它）。停手中的结构改动已在主窗口存盘前写掉（见上面
     // setBeforeCloseSaveFn），这里的 closeEvent 不会再写、也不会再重装
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &alignWin, [&alignWin] { alignWin.close(); });
-    // 20261006 ZJH 回到生产态收掉（对位设置是调机入口），换人后没有「对位设置」权限也收掉（窗口可能是上一个人开的）
-    QObject::connect(&quartz::ui::AppMode::instance(), &quartz::ui::AppMode::modeChanged, &alignWin, [&alignWin](quartz::ui::AppMode::Mode mode) {
-        if (mode == quartz::ui::AppMode::Mode::Run && alignWin.isVisible()) alignWin.close();
-    });
-    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &alignWin, [&alignWin](const QString&, quartz::ui::Role) {
-        if (!quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditAlign) && alignWin.isVisible()) alignWin.close();
-    });
+    // 20261006 ZJH 回到生产态收掉（对位设置是调机入口），换人后没有「对位设置」权限也收掉（窗口可能是上一个人开的）。
+    // 20261027 ZJH P2-h3：挂成了主窗口的页——由主窗口切页做（离页钩子 leavePage），这里原来的两条删掉（理由同设备窗口那段）
 #ifdef QT_DEBUG
     // 20261006 ZJH BV 对位 P1-6b：对位的两个开发夹具，**只在 Debug 构建编译**，生效即写警告日志（同上面 QUARTZ_DEV_* 那一段）。
     //   QUARTZ_DEV_ALIGN_IMPORT=<VSConfig 目录>[@毫秒] —— 开机这么久之后（缺省 8 s）在主线程导入一次 BV 配置。走的是对位窗口「导入」按钮

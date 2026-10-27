@@ -56,6 +56,7 @@
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
+#include "AlignWindow.h"         // 20261027 ZJH P2-h3 被测：对位窗口挂成页
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
 #include "CommPage.h"            // 20261020 ZJH Q15b-P3 被测：设备窗口「通讯」页
 #include "CommPluginHost.h"      // 20261020 ZJH Q15b-P3 真宿主（假通讯插件）
@@ -8295,6 +8296,94 @@ int scenarioSettings() {
     return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去（只 expect 计数、末尾 return 0 会让断言全失效）
 }
 
+// 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口 / 对位窗口挂成调机态主窗口的第 6 / 7 号子页——
+// 顶栏入口切页不开窗、离页冲刷（原来关窗做的）、页里不另建撤销快捷键（同键两个都不响）、回生产态 / 换人离页、全程 ≤ 2 级
+int scenarioHostedPages() {
+    auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    RunWindow* pWin = pRig->pWin.get();
+    TopBar* pBar = pWin->findChild<TopBar*>();
+    expect(pBar != nullptr, "top bar exists");
+    if (!pBar) return 1;
+    auto* pDev = new DeviceWindow(pRig->sol, DeviceHooks{}, nullptr);   // 20261027 ZJH 故意不释放（同组合根：栈上单例）
+    AlignHooks ah;
+    ah.fnSolution = [pRig] { return &pRig->sol; };
+    auto* pAlign = new AlignWindow(ah);
+    int nDevEnter = 0, nDevLeave = 0, nAlignEnter = 0, nAlignLeave = 0;   // 20261027 ZJH 进 / 离各几次
+    pWin->setDevicePage(pDev, [pDev, &nDevEnter] { ++nDevEnter; pDev->enterPage(); }, [pDev, &nDevLeave] { ++nDevLeave; pDev->leavePage(); });
+    pWin->setAlignPage(pAlign, [pAlign, &nAlignEnter] { ++nAlignEnter; pAlign->enterPage(); }, [pAlign, &nAlignLeave] { ++nAlignLeave; pAlign->leavePage(); });
+    expect(!pDev->isWindow() && !pAlign->isWindow() && !pDev->isVisible() && !pAlign->isVisible(), "adopted pages are hidden child widgets");
+    // 20261027 ZJH 挂成页之后才接撤销（同组合根的先后）：页里不建自己的 Ctrl+Z
+    pDev->setUndoRedoFn([pWin](bool bUndo, bool* pOk) { return pWin->undoRedo(bUndo, pOk); });
+    pAlign->setUndoRedoFn([pWin](bool bUndo, bool* pOk) { return pWin->undoRedo(bUndo, pOk); });
+    expect(pDev->findChildren<QShortcut*>().isEmpty() && pAlign->findChildren<QShortcut*>().isEmpty(), "hosted pages create no undo shortcuts of their own");
+    quartz::test::WindowDepthProbe probe;
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    // ---- 设备：顶栏切过去 ----
+    emit pBar->deviceClicked();
+    pump(100);
+    expect(pWin->setupPage() == 6 && pDev->isVisible() && nDevEnter == 1 && QApplication::activeModalWidget() == nullptr, "the device entry switches to the device page",
+           QStringLiteral("page=%1 enter=%2").arg(pWin->setupPage()).arg(nDevEnter));
+    // ---- 对位：从设备页切过去——设备页离页冲刷 ----
+    emit pBar->alignClicked();
+    pump(100);
+    expect(pWin->setupPage() == 7 && pAlign->isVisible() && !pDev->isVisible() && nDevLeave == 1 && nAlignEnter == 1, "the align entry leaves the device page and shows the align page",
+           QStringLiteral("page=%1 devLeave=%2").arg(pWin->setupPage()).arg(nDevLeave));
+    // ---- 回生产态：离页 ----
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    expect(pWin->setupPage() == 0 && !pAlign->isVisible() && nAlignLeave == 1, "production mode leaves the align page", QString::number(nAlignLeave));
+    // ---- 生产态点设备：不切（照旧要调机态）----
+    emit pBar->deviceClicked();
+    pump(50);
+    expect(pWin->setupPage() == 0 && !pDev->isVisible() && nDevEnter == 1, "the device entry does nothing in production mode");
+    // ---- 调机态再开设备、换成操作员：离页 ----
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    emit pBar->deviceClicked();
+    pump(100);
+    expect(pWin->setupPage() == 6 && nDevEnter == 2, "the device page opens again");
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(100);
+    expect(pWin->setupPage() == 0 && !pDev->isVisible() && nDevLeave == 2, "an operator is taken off the device page", QString::number(nDevLeave));
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    // ---- 评审 4：设备页开着时打开系统设置——当离开；收起系统设置——当进来（盖着期间没跟的刷新补上）----
+    emit pBar->deviceClicked();
+    pump(100);
+    const int nLeaveBefore = nDevLeave, nEnterBefore = nDevEnter;
+    pWin->openSystemSettings(0);
+    pump(100);
+    expect(pWin->settingsPageOpen() && nDevLeave == nLeaveBefore + 1, "opening settings over the device page leaves it", QString::number(nDevLeave - nLeaveBefore));
+    pWin->settingsPage()->btnBack()->click();
+    pump(100);
+    expect(!pWin->settingsPageOpen() && pWin->setupPage() == 6 && pDev->isVisible() && nDevEnter == nEnterBefore + 1, "closing settings enters the device page again",
+           QString::number(nDevEnter - nEnterBefore));
+    // ---- 页上弹的框是第 2 级 ----
+    bool bBoxSeen = false;
+    QTimer::singleShot(150, [&bBoxSeen] {
+        if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            bBoxSeen = true;
+            pBox->accept();
+        }
+    });
+    QMessageBox::information(pDev, QStringLiteral("t"), QStringLiteral("from the hosted page"));
+    pump(50);
+    expect(bBoxSeen && probe.maxDepth() == 2, "a dialog from the hosted page is level two", QString::number(probe.maxDepth()));
+    // ---- 回工作台（顶栏「工作台」段接的就是 setSetupPage）：离开对位页 ----
+    emit pBar->alignClicked();
+    pump(100);
+    expect(pWin->setupPage() == 7, "the align page opens again");
+    pWin->setSetupPage(0);
+    pump(100);
+    expect(pWin->setupPage() == 0 && !pAlign->isVisible() && nAlignLeave == 2, "the workbench segment leaves the align page", QString::number(nAlignLeave));
+    expect(probe.maxDepth() <= 2, "hosted device / align pages never go deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
+    return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去
+}
+
 int scenarioDeviceComm() {
     auto* pSol = new qv::Solution();   // 20261020 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -8836,6 +8925,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else if (strScenario == QStringLiteral("settings")) nRc = scenarioSettings();           // 20261027 ZJH P2-h2
+    else if (strScenario == QStringLiteral("hostedpages")) nRc = scenarioHostedPages();     // 20261027 ZJH P2-h3
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -9276,6 +9366,14 @@ TEST_CASE("P2-h2 system settings page: opens in both modes over the panel area, 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS settings")));
+}
+
+TEST_CASE("P2-h3 device and align windows hosted as setup pages: top bar entries switch pages, leaving flushes, no own undo shortcuts, production mode and a role change leave, at most two window levels") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("hostedpages"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS hostedpages")));
 }
 
 // 20261020 ZJH Q15b-P3 设备窗口「通讯」页

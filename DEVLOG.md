@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 23:48 - P2-h3 设备页、对位页
+- **修改文件**: `src/09界面/设备页/DeviceWindow.h/.cpp`, `src/09界面/对位页/AlignWindow.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
+- **修改类型**: 修改
+- **修改内容**: 设备窗口、对位窗口挂成调机态主窗口的第 6 / 7 号子页（原来各是顶层窗口，里面的确认 / 选文件框是第 3 级）：开机时换父一次（还没露过面）、之后按页号上下；顶栏「设备」「对位」过原来两道闸后切页；进页按方案重读（enterPage）、离页做原来关窗做的冲刷（leavePage：防抖中的写掉、退预览、停 IO / 运动回读、通讯页交改动）；回生产态、换成没有权限的人离页；系统设置页盖住时当离开、收起时当进来；挂成页时不建自己的撤销快捷键；main 里切态 / 换人关窗的两组接线删掉。评审（Sonnet，h3–h5 补丁一起读）h3 相关重要 2 条与次要按条修；变异 17 处 15 红（2 处写成等价：换人离页那一支按现在的角色表走不到；子页摘下名单里那一项与 applyPanels 的总名单重复，同 h1 W3）；全量 4638 例 ×2 全绿
+- **关联功能**: P2 里程碑 4 · P2-h 窗口压平（D-a）
+
 ### 22:46 - P2-h2 系统设置页
 - **修改文件**: `src/09界面/系统页/`（新增 SystemSettingsPage.h/.cpp、StorageSettingsPanel.h/.cpp；删除 SettingsDialog.h/.cpp、StorageSettingsDialog.h/.cpp、LogViewerDialog.h/.cpp）, `src/09界面/登录/`（新增 UserManagerPanel.h/.cpp；删除 UserManagerDialog.h/.cpp）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/`（TestAsmUi.cpp、TestI18n.cpp）, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
 - **修改类型**: 新增/修改/删除

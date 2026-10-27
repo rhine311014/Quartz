@@ -248,6 +248,25 @@ void DeviceWindow::open() {
     if (m_pTabs->currentWidget() == m_pCommPage) m_pCommPage->setActive(true);   // 20261020 ZJH Q15b：上次关窗时停在通讯页
 }
 
+void DeviceWindow::enterPage() {
+    refresh();   // 20261027 ZJH P2-h3：同 open，只是不显示 / 置前（主窗口切页时摆上屏）
+    if (m_pTabs->currentWidget() == m_pIoPage) m_pIoTimer->start();          // 20261027 ZJH 上次离页时停在 IO 页
+    if (m_pTabs->currentWidget() == m_pMotionPage) m_pMotionTimer->start();  // 20261027 ZJH 上次离页时停在运动页
+    if (m_pTabs->currentWidget() == m_pCommPage) m_pCommPage->setActive(true);   // 20261027 ZJH 上次离页时停在通讯页
+}
+
+void DeviceWindow::leavePage() {
+    // 20261004 ZJH 改了就生效：防抖 / 攒着的改动离开前当场写掉（改完马上走，不能因为还没停够 0.3 / 1.5 s 就丢了）
+    // 20261027 ZJH P2-h3：原来在 closeEvent 里；挂成页时离页走这里，关窗也走这里
+    flushFeatureEdits();
+    flushStructural();
+    if (m_pStationTimer && m_pStationTimer->isActive()) { m_pStationTimer->stop(); onApplyStations(); }
+    stopPreviewIfAny();   // 20260929 ZJH 别把相机丢在预览里：那台相机的检测会一直停着
+    m_pIoTimer->stop();   // 20260929 ZJH M9 C6d：不再回读 IO
+    m_pMotionTimer->stop();   // 20261027 ZJH 运动页同 IO 页（原来关窗时隐藏连带停：页签没切时 currentChanged 不来）
+    m_pCommPage->setActive(false);   // 20261020 ZJH Q15b：先交通讯页防抖中的改动、停计数
+}
+
 void DeviceWindow::refresh() {
     // 20260929 ZJH 先跟装配层对一下预览状态：换型 / 重建已把预览清掉（相机对象都换了）就把界面收回；
     // 还在预览——只是窗口开着时又点了一次「设备」把它置前——就接着看，不替人停
@@ -278,13 +297,7 @@ bool DeviceWindow::showCommPageForTest() {
 }
 
 void DeviceWindow::closeEvent(QCloseEvent* pEvent) {
-    // 20261004 ZJH 改了就生效：防抖 / 攒着的改动关窗前当场写掉（改完马上关窗，不能因为还没停够 0.3 / 1.5 s 就丢了）
-    flushFeatureEdits();
-    flushStructural();
-    if (m_pStationTimer && m_pStationTimer->isActive()) { m_pStationTimer->stop(); onApplyStations(); }
-    stopPreviewIfAny();   // 20260929 ZJH 别把相机丢在预览里：那台相机的检测会一直停着
-    m_pIoTimer->stop();   // 20260929 ZJH M9 C6d：关窗不再回读 IO
-    m_pCommPage->setActive(false);   // 20261020 ZJH Q15b：关窗先交通讯页防抖中的改动、停计数
+    leavePage();   // 20261027 ZJH P2-h3：关窗 = 离开（冲刷、退预览、停回读）
     QWidget::closeEvent(pEvent);
 }
 
@@ -700,6 +713,7 @@ void DeviceWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> f
     const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
     m_fnUndoRedo = std::move(fn);
     if (!bFirst) return;
+    if (!isWindow()) return;   // 20261027 ZJH P2-h3：挂成主窗口的页——主窗口的 Ctrl+Z 管这里（再建一个同键的两个都不响）
     const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
         auto* pSc = new QShortcut(seq, this);
         pSc->setContext(Qt::WindowShortcut);   // 20261025 ZJH 本窗口激活时；编辑框里打字时的 Ctrl+Z 照旧归编辑框（它先接快捷键覆盖事件）

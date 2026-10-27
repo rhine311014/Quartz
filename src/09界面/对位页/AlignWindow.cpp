@@ -212,6 +212,14 @@ void AlignWindow::open() {
     activateWindow();  // 20261005 ZJH 拿焦点
 }
 
+void AlignWindow::enterPage() {
+    refresh();   // 20261027 ZJH P2-h3：同 open，只是不显示 / 置前（主窗口切页时摆上屏；运行页轮询跟着露面起）
+}
+
+void AlignWindow::leavePage() {
+    m_pModel->flushStructure();   // 20261005 ZJH 改完马上走：停手还没到 1.5 s 的改动当场写掉，不能丢（20261027 ZJH P2-h3：原来在 closeEvent 里）
+}
+
 void AlignWindow::refresh() {
     m_pModel->reload();   // 20261005 ZJH 重读方案（发 structureReloaded → 各页跟着刷）
     refreshRunPage();     // 20261005 ZJH 运行页
@@ -227,7 +235,7 @@ AlignPageModel* AlignWindow::model() const {
 }
 
 void AlignWindow::closeEvent(QCloseEvent* pEvent) {
-    m_pModel->flushStructure();   // 20261005 ZJH 改完马上关窗：停手还没到 1.5 s 的改动当场写掉，不能丢
+    leavePage();                  // 20261027 ZJH P2-h3：关窗 = 离开（停手中的结构改动当场写掉）
     QWidget::closeEvent(pEvent);  // 20261005 ZJH 关窗只隐藏（组合根栈上单例，不设 WA_DeleteOnClose）
 }
 
@@ -1479,6 +1487,7 @@ void AlignWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn
     const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
     m_fnUndoRedo = std::move(fn);        // 20261025 ZJH 记下
     if (!bFirst) return;                 // 20261025 ZJH 已建过
+    if (!isWindow()) return;             // 20261027 ZJH P2-h3：挂成主窗口的页——主窗口的 Ctrl+Z 管这里（再建一个同键的两个都不响）
     const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {   // 20261025 ZJH 建一个快捷键
         auto* pSc = new QShortcut(seq, this);   // 20261025 ZJH 本窗口的
         pSc->setContext(Qt::WindowShortcut);   // 20261025 ZJH 本窗口激活时；编辑框里打字时的 Ctrl+Z 照旧归编辑框（同主窗口、设备窗口）
