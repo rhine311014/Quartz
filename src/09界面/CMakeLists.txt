@@ -434,13 +434,17 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B7：配方对比（只读）。对比逻辑是纯函数（TestRecipeDiff.cpp），对话框只管摆
     运行画面/RecipeDiff.h
     运行画面/RecipeDiff.cpp
-    运行画面/RecipeDiffDialog.h
-    运行画面/RecipeDiffDialog.cpp
+    # 20261027 ZJH P2-h1：对比表由对话框改成配方管理页右栏里的一块
+    运行画面/RecipeDiffPanel.h
+    运行画面/RecipeDiffPanel.cpp
     # 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件。规划纯函数（TestRecipePush.cpp），窗只管勾目标与预览
     运行画面/RecipePush.h
     运行画面/RecipePush.cpp
-    运行画面/RecipePushDialog.h
-    运行画面/RecipePushDialog.cpp
+    # 20261027 ZJH P2-h1：「写入其它配方」由对话框改成页右栏里的一块；配方管理页（两栏，调机态第 5 号子页）
+    运行画面/RecipePushPanel.h
+    运行画面/RecipePushPanel.cpp
+    运行画面/RecipeManagerPage.h
+    运行画面/RecipeManagerPage.cpp
     # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回
     运行画面/LimitSheet.h
     运行画面/LimitSheet.cpp

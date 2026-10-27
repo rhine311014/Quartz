@@ -32017,10 +32017,6 @@ If you are sure, click "Write Anyway"</translation>
             <translation>Hidden</translation>
         </message>
         <message>
-            <source>配方对比</source>
-            <translation>Recipe Comparison</translation>
-        </message>
-        <message>
             <source>A：%1</source>
             <translation>A: %1</translation>
         </message>
@@ -32065,20 +32061,12 @@ If you are sure, click "Write Anyway"</translation>
             <translation>Files such as templates, reference images and masks are compared by **content**: a path prefix changed by Save As is not a difference; only a retrained file with the same name is. Nodes never set run with defaults and get one row, not an item-by-item comparison. Display-tier parameters and buttons are not compared.</translation>
         </message>
         <message>
-            <source>关闭</source>
-            <translation>Close</translation>
-        </message>
-        <message>
             <source>把勾选的 A 值写入其它配方…</source>
             <translation>Write Checked A Values to Other Recipes…</translation>
         </message>
         <message>
             <source>把表里勾上的行、按 A（正在跑那份）的现值，写进同一流程的其它配方文件。不动正在跑的这份；目标配方下次换型时生效；写之前先备份</source>
             <translation>Write the checked rows, with the current values of A (the running recipe), into the other recipe files of the same flow. The running recipe is not changed; the target recipes take effect at their next changeover; each file is backed up before writing</translation>
-        </message>
-        <message>
-            <source>写入其它配方</source>
-            <translation>Write to Other Recipes</translation>
         </message>
         <message>
             <source>表里一行都没勾。勾上要推的参数（第一列）再点</source>
@@ -32095,6 +32083,65 @@ If you are sure, click "Write Anyway"</translation>
         <message>
             <source>文件 / 区域 / 模板类参数不推：模板用模板包搬，区域随尺寸各配各的</source>
             <translation>File / region / template parameters are not pushed: move templates with a template package; regions are set per size</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::RecipeManagerPage</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
+        </message>
+        <message>
+            <source>配方管理</source>
+            <translation>Recipe management</translation>
+        </message>
+        <message>
+            <source>另存为新配方…</source>
+            <translation>Save as new recipe...</translation>
+        </message>
+        <message>
+            <source>重命名…</source>
+            <translation>Rename...</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>设为缺省</source>
+            <translation>Set as Default</translation>
+        </message>
+        <message>
+            <source>开机先装缺省配方；没设缺省时开机装上次用的那份</source>
+            <translation>The default recipe is loaded at startup; without one, the last used recipe is loaded</translation>
+        </message>
+        <message>
+            <source>重新分号</source>
+            <translation>Renumber</translation>
+        </message>
+        <message>
+            <source>给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动</source>
+            <translation>Gives this conflicting copy a new number (written into its file); the original keeps its number</translation>
+        </message>
+        <message>
+            <source>与正在跑的对比</source>
+            <translation>Compare with Running</translation>
+        </message>
+        <message>
+            <source>列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）；对比表摆在右边</source>
+            <translation>Lists the parameters in which the selected recipe differs from the running one (read-only); the table shows on the right</translation>
+        </message>
+        <message>
+            <source>保护…</source>
+            <translation>Protection...</translation>
+        </message>
+        <message>
+            <source>给正在跑的方案加 / 改 / 去口令保护（同一流程的配方共用一把锁）：受保护的方案进调机态、改模板、配方对比要先输口令</source>
+            <translation>Adds / changes / removes password protection of the running solution (recipes of the same flow share one lock): protected solutions ask for the password before setup mode, template edits and recipe comparison</translation>
+        </message>
+        <message>
+            <source>在左边选一份配方，点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方</source>
+            <translation>Select a recipe on the left and click "Compare with running": the differing parameters are listed here; check rows to push the running values into other recipes of the same flow</translation>
         </message>
     </context>
     <context>
@@ -32159,10 +32206,6 @@ If you are sure, click "Write Anyway"</translation>
     <context>
         <name>quartz::ui::RecipePushDialog</name>
         <message>
-            <source>写入其它配方</source>
-            <translation>Write to Other Recipes</translation>
-        </message>
-        <message>
             <source>把勾选的 %1 项参数（正在跑那份的现值）写进下面勾选的配方文件。只改文件，不动正在跑的这份（要改它去属性面板）；目标配方下次换型时生效。写之前会先备份原文件（.bak-时间）。</source>
             <translation>Write the %1 checked parameters (current values of the running recipe) into the recipe files checked below. Only the files change; the running recipe is untouched (change it in the property panel); the target recipes take effect at their next changeover. Each original file is backed up first (.bak-time).</translation>
         </message>
@@ -32171,12 +32214,12 @@ If you are sure, click "Write Anyway"</translation>
             <translation>What will be written (based on the target files as they are now):</translation>
         </message>
         <message>
-            <source>写入</source>
-            <translation>Write</translation>
+            <source>‹ 回到对比</source>
+            <translation>‹ Back to comparison</translation>
         </message>
         <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
+            <source>写入</source>
+            <translation>Write</translation>
         </message>
         <message>
             <source>读不了这份配方：%1</source>
@@ -32185,6 +32228,10 @@ If you are sure, click "Write Anyway"</translation>
         <message>
             <source>（没有勾选目标配方）</source>
             <translation>(no target recipe checked)</translation>
+        </message>
+        <message>
+            <source>「%1」：现在正在跑，没写（要改它去属性面板）</source>
+            <translation>"%1": it is running now, not written (change it in the property panel)</translation>
         </message>
         <message>
             <source>「%1」：读不了，没写（%2）</source>
@@ -32646,18 +32693,6 @@ Reason: </translation>
             <translation>New solution created and opened: %1</translation>
         </message>
         <message>
-            <source>配方管理</source>
-            <translation>Recipe Management</translation>
-        </message>
-        <message>
-            <source>另存为新配方…</source>
-            <translation>Save as New Recipe…</translation>
-        </message>
-        <message>
-            <source>重命名…</source>
-            <translation>Rename…</translation>
-        </message>
-        <message>
             <source>删除</source>
             <translation>Delete</translation>
         </message>
@@ -32808,28 +32843,8 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
             <translation>Set as Default</translation>
         </message>
         <message>
-            <source>开机先装缺省配方；没设缺省时开机装上次用的那份</source>
-            <translation>The default recipe is loaded at startup; without one, the recipe used last time is loaded</translation>
-        </message>
-        <message>
             <source>与正在跑的对比</source>
             <translation>Compare with Running</translation>
-        </message>
-        <message>
-            <source>列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）</source>
-            <translation>List the parameters where the selected recipe differs from the running one (read-only; nothing is changed)</translation>
-        </message>
-        <message>
-            <source>关闭</source>
-            <translation>Close</translation>
-        </message>
-        <message>
-            <source>保护…</source>
-            <translation>Protect…</translation>
-        </message>
-        <message>
-            <source>给正在跑的方案加 / 改 / 去口令保护（同一流程的配方共用一把锁）：受保护的方案进调机态、改模板、配方对比要先输口令</source>
-            <translation>Add / change / remove password protection on the running solution (recipes of the same flow share one lock): a protected solution asks for the password before setup, template edits and recipe comparison</translation>
         </message>
         <message>
             <source>加密码保护…</source>
@@ -32872,20 +32887,12 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
             <translation>Clear Default</translation>
         </message>
         <message>
-            <source>缺省配方</source>
-            <translation>Default Recipe</translation>
-        </message>
-        <message>
             <source>另存为新配方</source>
             <translation>Save as New Recipe</translation>
         </message>
         <message>
             <source>新配方的名字：</source>
             <translation>Name of the new recipe:</translation>
-        </message>
-        <message>
-            <source>另存为失败</source>
-            <translation>Save As Failed</translation>
         </message>
         <message>
             <source>已另存为新配方「%1」。
@@ -32918,16 +32925,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>New name:</translation>
         </message>
         <message>
-            <source>改名失败</source>
-            <translation>Rename Failed</translation>
-        </message>
-        <message>
             <source>删除配方</source>
             <translation>Delete Recipe</translation>
-        </message>
-        <message>
-            <source>删除失败</source>
-            <translation>Delete Failed</translation>
         </message>
         <message>
             <source>已删除配方 %1</source>
@@ -32968,10 +32967,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>另存为已完成，没有切过去：%1（之后在顶栏下拉里选它）</source>
             <translation>Saved as a new recipe but not switched to it: %1 (pick it in the top bar list later)</translation>
-        </message>
-        <message>
-            <source>切换失败</source>
-            <translation>Switch Failed</translation>
         </message>
         <message>
             <source>另存为新配方并切过去：%1</source>
@@ -33314,14 +33309,6 @@ Take over?</translation>
             <translation>Run once (each participating station yields one result, then back to Ready)</translation>
         </message>
         <message>
-            <source>重新分号</source>
-            <translation>Renumber</translation>
-        </message>
-        <message>
-            <source>给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动</source>
-            <translation>Give this conflicting copy a new number (written into its file); the original keeps its number</translation>
-        </message>
-        <message>
             <source>    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）</source>
             <translation>    ⚠ number conflict: the file says number %1; using a temporary number (the PLC cannot prepare it)</translation>
         </message>
@@ -33542,6 +33529,54 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。</source>
             <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “↶ Undo” in the top bar brings it back.</translation>
+        </message>
+        <message>
+            <source>已取消缺省配方</source>
+            <translation>Default recipe cleared</translation>
+        </message>
+        <message>
+            <source>已设为缺省配方：开机先装它</source>
+            <translation>Set as default recipe: loaded first at startup</translation>
+        </message>
+        <message>
+            <source>另存为失败：%1</source>
+            <translation>Save as failed: %1</translation>
+        </message>
+        <message>
+            <source>改名失败：%1</source>
+            <translation>Rename failed: %1</translation>
+        </message>
+        <message>
+            <source>已改名为「%1」</source>
+            <translation>Renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>删除失败：%1</source>
+            <translation>Delete failed: %1</translation>
+        </message>
+        <message>
+            <source>正在跑的配方换了：右边的对比作废（要看就再点一次「与正在跑的对比」）</source>
+            <translation>The running recipe changed: the comparison on the right is void (click "Compare with running" again to see it)</translation>
+        </message>
+        <message>
+            <source>已经不在调机态</source>
+            <translation>no longer in setup mode</translation>
+        </message>
+        <message>
+            <source>当前身份不能增删改配方</source>
+            <translation>the current user cannot manage recipes</translation>
+        </message>
+        <message>
+            <source>上面还弹着别的框</source>
+            <translation>another dialog is still open</translation>
+        </message>
+        <message>
+            <source>切换失败：%1</source>
+            <translation>Switch failed: %1</translation>
+        </message>
+        <message>
+            <source>已切到「%1」</source>
+            <translation>Switched to "%1"</translation>
         </message>
         <message>
             <source>改「%1」</source>

@@ -84,6 +84,7 @@ class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右�
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
+class RecipeManagerPage;   // 20261027 ZJH P2-h1：配方管理页
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
@@ -192,6 +193,7 @@ public:
     PrecisionCheckPage* precisionPage() const;
     void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }
+    RecipeManagerPage* recipePage() const;   // 20261027 ZJH P2-h1：配方管理页（用例核对；没打开过 = 空）
     // 20261019 ZJH Q14a（设计 R6 / R7）：调机态第 4 号子页「界面设计」——就地盖满中央区（同模板制作页的盖页做法，不弹窗）。
     // 组合根在「界面」被点之后交上下文（文档、工位目录、方案类型、存盘函数——路径在打开时已绑定）；已开着就只切过去（不重开，撤销历史还在）。
     // 「完成」/ 切到别的子页 → 把文档交给运行画面（setUiDoc）、存完、关会话；回生产态 → 先把文档交过去（页面留着，切回调机接着改，等于 MERLIC「启动 Frontend」）；
@@ -524,10 +526,16 @@ private:
     void rebuildForNewSolution(const QString& strDropHint = QString());
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     void fillRecipeCombo();      // 20261015 ZJH Q13b：不重扫，按上一次扫出的表把下拉灌满（远程换型之后选中项跟上）
-    // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
-    // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
-    // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
-    void showRecipeManager();   // 打开「配方管理」模态对话框：另存为新配方 / 重命名 / 删除
+    // 20260922 ZJH 配方管理（用户 09-22：「主界面加载的流程没办法删除」）。
+    // 20261027 ZJH P2-h1（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：由模态对话框（里面再开对比框、推送框、结果框，最深 5 级）
+    // 改成调机态面板区的第 5 号子页（两栏：左配方表与动作、右对比 / 写入其它配方），确认 / 改名 / 口令从页上弹（2 级，D-a）
+    void showRecipeManager();   // 切到配方管理页（打开时重扫方案库）
+    void ensureRecipePage();    // 20261027 ZJH 第一次打开时建页、接好按钮
+    void reloadRecipePage();    // 20261027 ZJH 按扫出的表重铺配方表（选回原来那份）
+    void syncRecipePageButtons();   // 20261027 ZJH 按钮可用性跟着选中项走
+    void switchToForkedRecipe(int nRecipeNo);   // 20261027 ZJH 另存为之后「切过去」（页上排一拍做，不在按钮点击里当场整块重铺）
+    void resetRecipePageRight();                // 20261027 ZJH 评审 3：右栏回提示、清结果一行（离页、离开调机态、换人）
+    void dropStaleRecipeDiff();                 // 20261027 ZJH 评审 2：正在跑的配方换了 → 右栏的对比 / 推送作废
     // 20261024 ZJH P2-a4：配方下拉与方案下拉共用的那一份换型（权限闸 → 产线闸 → 草稿了断 → 确认窗 → switchTo）
     void requestRecipeSwitch(const vision::RecipeInfo& targetIn);
     // 20261024 ZJH P2-a4「＋ 新建配方…」：闸 → 「新建配方」框（照抄当前 / 全部用缺省）→ 建好换过去、底栏说号与 PLC 怎么换
@@ -747,7 +755,9 @@ private:
     QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）
     QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页
     QPointer<UiDesignerPage>             m_pUiDesigner;              // 20261019 ZJH Q14a：界面设计页（本窗口第一次打开时建、认 m_pPanelHost 作父）；第 4 号子页
-    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检；20261019 ZJH Q14a：4 界面设计
+    QPointer<RecipeManagerPage>          m_pRecipePage;              // 20261027 ZJH P2-h1：配方管理页（第一次打开时建、认 m_pPanelHost 作父）；第 5 号子页
+    QString                              m_strRecipeDiffRunning;     // 20261027 ZJH 评审 2：右栏那份对比是对着哪份正在跑的配方算的（规范路径）
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检；20261019 ZJH Q14a：4 界面设计；20261027 ZJH P2-h1：5 配方管理
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——

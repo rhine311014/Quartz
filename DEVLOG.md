@@ -2,6 +2,12 @@
 
 ## [2026-10-27]
 
+### 21:26 - P2-h1 配方管理两栏页
+- **修改文件**: `src/09界面/运行画面/`（新增 RecipeManagerPage.h/.cpp、RecipeDiffPanel.h/.cpp、RecipePushPanel.h/.cpp；删除 RecipeDiffDialog.h/.cpp、RecipePushDialog.h/.cpp；RunWindow.h/.cpp）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `src/tests/`（新增 WindowDepthProbe.h；TestAsmUi.cpp）, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`（新增）
+- **修改类型**: 新增/修改/删除
+- **修改内容**: P2-h 窗口压平第一块。量尺：用例里的应用级事件过滤器数此刻叠着的应用窗口、记最大深度。配方管理由模态对话框（里面再开对比框、推送框、结果框，最深 5 级）改成调机态主窗口面板区的第 5 号子页：左配方表与动作、右 提示 / 对比 / 写入其它配方；确认 / 改名 / 口令从页上弹（2 级），「一行都没勾」与推送结果写在页上。页开着时外面换型页跟上、对比作废；写之前跳过正在跑的那份；「写入」换进来灰 400 ms 防双击；离页 / 回生产态 / 换人时右栏回提示；另存为后「切过去」排一拍做且再核。评审（Sonnet）重要 4 与次要按条修；变异 25 处 23 红（首轮 20 红、W5 写法编不过换写法、3 处存活补用例复跑红；2 处写成等价：子页摘下名单里那一项与 applyPanels 的总摘下名单重复——离开配方页一定先过它；换人离页那一句按现在的角色表走不到——丢了增删改配方的人也丢了进调机，先被踢回生产态）；全量 4636 例 ×2 全绿
+- **关联功能**: P2 里程碑 4 · P2-h 窗口压平（D-a）
+
 ### 12:11 - A4 训练通道与部署
 - **修改文件**: `src/07适配层/`（新增 TrainJob.h/.cpp；AppSettings.h/.cpp）, `src/09界面/编辑器/`（新增 TrainRunner.h/.cpp；SamplePanel.h/.cpp、FlowEditController.h/.cpp）, `src/09界面/CMakeLists.txt`, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, `src/06检测工具/00公共/DlNode.h`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`, `src/tests/`（新增 TestTrainJob.cpp、FakeSisterCli.h；TestLineRuntime / TestRecipeManager / TestDlAnomaly / TestDlClassify / TestDlSegment / TestToolFlowUi / CMakeLists）, `docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md`（新增）
 - **修改类型**: 新增/修改

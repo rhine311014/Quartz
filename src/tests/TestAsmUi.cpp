@@ -142,6 +142,11 @@
 #include <QApplication>
 #include <QComboBox>     // 20261011 ZJH Q2c-T9：图像来源下拉
 #include <QListWidget>   // 20261015 ZJH Q13b：配方管理的配方列表
+#include <QInputDialog>  // 20261027 ZJH P2-h1：另存为 / 改名的名字框
+#include <QMessageBox>   // 20261027 ZJH P2-h1：删除的确认框
+#include "RecipeManagerPage.h"   // 20261027 ZJH P2-h1：配方管理页
+#include "RecipeDiffPanel.h"     // 20261027 ZJH P2-h1：页右栏的对比表
+#include "WindowDepthProbe.h"    // 20261027 ZJH P2-h1：窗口层级量尺
 #include <QDir>          // 20261011 ZJH Q2c-T9：建资产目录
 #include <QFileInfo>
 #include <QTreeWidget>   // 20261011 ZJH Q2c-T9：模板清单
@@ -7833,34 +7838,109 @@ int scenarioRecipes() {
     pump(100);
     // 20261024 ZJH P2-a4：开着老格式单文件方案时调机态也不给「＋ 新建配方…」（那等于把它拆成流程 + 配方）——下拉照旧三项
     expect(pCombo->count() == 3, "old-format solution open: no new-recipe entry in setup mode", QString::number(pCombo->count()));
-    bool bSawStar = false;     // 20261015 ZJH 设缺省之后列表里那一项带 ★
-    bool bSawCancel = false;   // 20261015 ZJH 按钮变「取消缺省」
-    bool bSawDialog = false;   // 20261015 ZJH 对话框弹出来了
-    QTimer::singleShot(250, [&bSawStar, &bSawCancel, &bSawDialog] {
-        QWidget* pModal = QApplication::activeModalWidget();   // 20261015 ZJH 配方管理对话框
-        if (!pModal) return;
-        bSawDialog = true;
-        auto* pList = pModal->findChild<QListWidget*>();        // 20261015 ZJH 配方列表
-        QPushButton* pBtnDefault = nullptr;                      // 20261015 ZJH 「设为缺省」
-        QPushButton* pBtnClose = nullptr;                        // 20261015 ZJH 「关闭」
-        for (QPushButton* p : pModal->findChildren<QPushButton*>()) {
-            if (p->text() == QStringLiteral("设为缺省")) pBtnDefault = p;
-            if (p->text() == QStringLiteral("关闭")) pBtnClose = p;
-        }
-        if (pList && pBtnDefault && pList->count() >= 2) {
-            pList->setCurrentRow(1);                             // 20261015 ZJH 选中 b
-            pBtnDefault->click();
-            bSawStar = pList->item(1) && pList->item(1)->text().contains(QStringLiteral("★ 缺省"));
-            bSawCancel = pBtnDefault->text() == QStringLiteral("取消缺省");
-        }
-        if (pBtnClose) pBtnClose->click();
-    });
-    emit pBar->recipeManageClicked();   // 20261015 ZJH 打开配方管理（模态：定时器在里面点完再关）
+    // 20261027 ZJH P2-h1（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：配方管理是调机态主窗口里的一页（不弹模态框）；全程量窗口层级 ≤ 2
+    quartz::test::WindowDepthProbe probe;
+    emit pBar->recipeManageClicked();   // 20261015 ZJH 打开配方管理
     pump(100);
-    expect(bSawDialog, "the recipe manager opened");
-    expect(bSawStar, "the recipe manager marks the default recipe with a star");
-    expect(bSawCancel, "the default button turns into clear-default for the default recipe");
+    RecipeManagerPage* pPage = pRig->pWin->recipePage();
+    expect(pPage && pPage->isVisible() && pRig->pWin->setupPage() == 5, "the recipe manager opens as a page in the main window", QString::number(pRig->pWin->setupPage()));
+    expect(QApplication::activeModalWidget() == nullptr, "no modal dialog for the recipe manager");
+    if (!pPage) return 1;
+    QListWidget* pList = pPage->list();
+    expect(pList->count() == 3, "three recipes on the page", QString::number(pList->count()));
+    // 20261015 ZJH Q13b 评审 B-M17：选中 b 点「设为缺省」→ 那一项带「★ 缺省」、按钮变「取消缺省」，配置里记下 b.json
+    pList->setCurrentRow(1);
+    pPage->btnDefault()->click();
+    pump(50);
+    expect(pList->item(1) && pList->item(1)->text().contains(QStringLiteral("★ 缺省")), "the recipe manager marks the default recipe with a star");
+    expect(pList->currentRow() == 1 && pPage->btnDefault()->text() == QStringLiteral("取消缺省"), "the default button turns into clear-default for the default recipe");
     expect(pMgr->defaultRecipeFile() == QStringLiteral("b.json"), "the default recipe is stored", pMgr->defaultRecipeFile());
+    // 20261027 ZJH 正在跑的那份（2 号 b）删不了：选中它「删除」灰着
+    for (int r = 0; r < pList->count(); ++r) {
+        if (pList->item(r)->data(Qt::UserRole + 1).toBool()) pList->setCurrentRow(r);
+    }
+    expect(pList->currentItem() && pList->currentItem()->text().contains(QStringLiteral("正在跑")) && !pPage->btnDelete()->isEnabled(), "the running recipe cannot be deleted");
+    // 20261027 ZJH 外面换了型（PLC 准备配方那种）：页上「正在跑」那一行跟上
+    expect(pMgr->switchTo(1, &strErr), "an outside switch while the page is open", strErr);
+    pump(200);
+    expect(pList->item(0) && pList->item(0)->text().contains(QStringLiteral("正在跑")) && !pList->item(1)->text().contains(QStringLiteral("正在跑")), "the page follows an outside recipe switch",
+           pList->item(0) ? pList->item(0)->text() : QString());
+    // 20261027 ZJH 对比摆在右栏（原来又开一个对话框）；没勾就推——表下说一句（原来再弹一个信息框）
+    pList->setCurrentRow(2);
+    pPage->btnDiff()->click();
+    pump(100);
+    expect(pPage->right() == RecipeManagerPage::Right::Diff && QApplication::activeModalWidget() == nullptr, "the diff shows in the right column");
+    pPage->diffPanel()->pushButton()->click();
+    pump(50);
+    {
+        auto* pNote = pPage->diffPanel()->findChild<QLabel*>(QStringLiteral("recipeDiffNote"));
+        expect(pNote && pNote->text().contains(QStringLiteral("一行都没勾")) && QApplication::activeModalWidget() == nullptr, "pushing with nothing checked says so under the table",
+               pNote ? pNote->text() : QString());
+    }
+    // 20261027 ZJH P2-h1 评审 2：页开着时外面换了型——右边的对比作废（A 那一边已不是正在跑的那份）
+    expect(pMgr->switchTo(2, &strErr), "an outside switch with the diff open", strErr);
+    pump(200);
+    expect(pPage->right() == RecipeManagerPage::Right::Hint && pPage->message().contains(QStringLiteral("作废")), "a recipe switch drops the open diff", pPage->message());
+    expect(pMgr->switchTo(1, &strErr), "switch back", strErr);
+    pump(200);
+    // 20261027 ZJH 评审 3：开着对比切生产态再回来——从工作台开始、右栏回提示
+    pPage->btnDiff()->click();
+    pump(100);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    expect(!pPage->isVisible(), "the recipe page hides in production mode");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    expect(pRig->pWin->setupPage() == 0 && pPage->right() == RecipeManagerPage::Right::Hint, "back in setup mode the workbench shows and the old diff is gone", QString::number(pRig->pWin->setupPage()));
+    emit pBar->recipeManageClicked();
+    pump(100);
+    // 20261027 ZJH 删除：确认框从页上弹（2 级），点「是」→ 列表少一项、右栏回提示（删之前右栏摆着它的对比）
+    pPage->btnDiff()->click();
+    pump(100);
+    expect(pPage->right() == RecipeManagerPage::Right::Diff, "the diff of the recipe about to be deleted is open");
+    bool bSawConfirm = false;   // 20261027 ZJH 确认框真弹了
+    QTimer::singleShot(150, [&bSawConfirm] {
+        if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            bSawConfirm = true;
+            if (QAbstractButton* pYes = pBox->button(QMessageBox::Yes)) pYes->click();
+        }
+    });
+    pPage->btnDelete()->click();
+    pump(100);
+    expect(bSawConfirm && pList->count() == 2 && pPage->message().contains(QStringLiteral("已删除")), "delete confirms from the page and removes the recipe", pPage->message());
+    expect(pPage->right() == RecipeManagerPage::Right::Hint, "the right column is back to the hint after a delete");
+    // 20261027 ZJH 改名：名字框从页上弹。改名会刷顶栏下拉，但正在跑的没换——右栏开着的对比留着（只在换了型时作废）
+    pList->setCurrentRow(0);
+    pPage->btnDiff()->click();
+    pump(100);
+    expect(pPage->right() == RecipeManagerPage::Right::Diff, "a diff is open before the rename");
+    pList->setCurrentRow(1);
+    QTimer::singleShot(150, [] {
+        if (auto* pDlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            pDlg->setTextValue(QStringLiteral("bb"));
+            pDlg->accept();
+        }
+    });
+    pPage->btnRename()->click();
+    pump(100);
+    expect(pPage->message().contains(QStringLiteral("bb")), "rename asks from the page", pPage->message());
+    pump(100);
+    expect(pPage->right() == RecipeManagerPage::Right::Diff, "a combo refresh without a recipe switch keeps the open diff");
+    expect(probe.maxDepth() <= 2, "the recipe manager never goes deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
+    // 20261027 ZJH 换成没有「增删改配方」的人：离开配方管理页（原来闲置降权只 reject 活动模态）
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    pump(100);
+    expect(pRig->pWin->setupPage() != 5 && !pPage->isVisible(), "an operator is taken off the recipe page", QString::number(pRig->pWin->setupPage()));
+    PermGuard::instance().login(QStringLiteral("asmui"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    emit pBar->recipeManageClicked();
+    pump(100);
+    expect(pRig->pWin->setupPage() == 5 && pPage->isVisible(), "the recipe page opens again for an engineer");
+    // 20261027 ZJH ‹ 返回：回工作台、页藏起来
+    pPage->btnBack()->click();
+    pump(50);
+    expect(pRig->pWin->setupPage() == 0 && !pPage->isVisible(), "back returns to the workbench");
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(100);
     // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（方案目录外的一份）→ 下拉不选任何一项（原来自动选中第 0 项：显示乙、实际跑甲）
@@ -7873,7 +7953,7 @@ int scenarioRecipes() {
     expect(pMgr->openPath(pDir->path() + QStringLiteral("/outside/x.json"), &strErr), "a solution outside the catalog opens", strErr);
     pump(200);
     expect(pCombo->currentIndex() == -1, "the combo selects nothing while the running solution is not in the catalog", QString::number(pCombo->currentIndex()));
-    expect(pCombo->count() == 3, "the catalog is still listed");
+    expect(pCombo->count() == 2, "the catalog is still listed (one recipe was deleted on the page)", QString::number(pCombo->count()));
     return g_nFails == 0 ? 0 : 1;
 }
 
