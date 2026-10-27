@@ -27425,6 +27425,38 @@ Rename anyway?</translation>
             <translation>A trial run is in progress</translation>
         </message>
         <message>
+            <source>没有可调的工具</source>
+            <translation>No tool to tune</translation>
+        </message>
+        <message>
+            <source>编辑区没切到「%1」</source>
+            <translation>The editor did not switch to "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑</source>
+            <translation>Assembly stations are not trial-run in the editor: use the action buttons on the stage board</translation>
+        </message>
+        <message>
+            <source>图上正在框选 / 编辑掩模：先点「完成」或「取消」</source>
+            <translation>A box or mask is being edited on the image: click "Done" or "Cancel" first</translation>
+        </message>
+        <message>
+            <source>「%1」读的是文件 / 文件夹：试跑照旧用它自己的图，图集这张换不进去</source>
+            <translation>"%1" reads a file / folder: the trial still uses its own image, the image set image cannot replace it</translation>
+        </message>
+        <message>
+            <source>读不了这张图：%1</source>
+            <translation>Cannot read this image: %1</translation>
+        </message>
+        <message>
+            <source>图集「%1」：</source>
+            <translation>Image set "%1": </translation>
+        </message>
+        <message>
+            <source>试跑没起来：%1</source>
+            <translation>The trial did not start: %1</translation>
+        </message>
+        <message>
             <source>画布上没有节点，无可试跑</source>
             <translation>No nodes on the canvas; nothing to run</translation>
         </message>
@@ -33281,10 +33313,6 @@ Take over?</translation>
             <translation>Left setup mode: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
         </message>
         <message>
-            <source>生产态打开模板设置</source>
-            <translation>open template settings in production</translation>
-        </message>
-        <message>
             <source>运行态不能%1；先切到「设置」</source>
             <translation>Cannot %1 in run mode; switch to "Setup" first</translation>
         </message>
@@ -33615,6 +33643,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>System settings are open: press "‹ Back" before undo / redo</translation>
         </message>
         <message>
+            <source>打开更多设置</source>
+            <translation>open more settings</translation>
+        </message>
+        <message>
+            <source>装配主干工步没有更多设置：点阶段板上的卡片进它的面板改参数</source>
+            <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
+        </message>
+        <message>
             <source>改「%1」</source>
             <translation>Change “%1”</translation>
         </message>
@@ -33625,6 +33661,30 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
             <translation>Assembly trunk steps have no template settings: click a card on the stage board to edit its parameters on its panel, and use the action buttons on the stage board to run</translation>
+        </message>
+        <message>
+            <source>打开模板设置</source>
+            <translation>Opening template setup</translation>
+        </message>
+        <message>
+            <source>没切到「%1」：编辑区上正在框选 / 编辑掩模，先点「完成」或「取消」</source>
+            <translation>Did not switch to "%1": a box or mask is being edited in the editor, click "Done" or "Cancel" first</translation>
+        </message>
+        <message>
+            <source>「%1」在工作台上调：参数在工作区，框选、训练、试跑都在这里</source>
+            <translation>Tune "%1" on the workbench: parameters are in the workspace, boxes, training and trial runs are all here</translation>
+        </message>
+        <message>
+            <source>%1要进调机态：需要工程师或管理员登录</source>
+            <translation>%1 needs setup mode: log in as engineer or administrator</translation>
+        </message>
+        <message>
+            <source>拿图集里的图试跑</source>
+            <translation>try an image set image</translation>
+        </message>
+        <message>
+            <source>没接上编辑区</source>
+            <translation>The editor is not connected</translation>
         </message>
         <message>
             <source>‹ 阶段板</source>
@@ -33959,6 +34019,113 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>单工位画面</source>
             <translation>Single Station View</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SetupGateDialog</name>
+        <message>
+            <source>进调机</source>
+            <translation>Enter setup</translation>
+        </message>
+        <message>
+            <source>%1要先过这几项（只列这一次真要问的）：</source>
+            <translation>%1 first needs the following (only what is needed this time):</translation>
+        </message>
+        <message>
+            <source>身份：用工程师或管理员账号登录</source>
+            <translation>Identity: log in with an engineer or administrator account</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>用户</source>
+            <translation>User</translation>
+        </message>
+        <message>
+            <source>口令</source>
+            <translation>Password</translation>
+        </message>
+        <message>
+            <source>口令太弱：口令与用户名相同（出厂缺省口令，谁都猜得到）</source>
+            <translation>Weak password: the password equals the user name (factory default, anyone can guess it)</translation>
+        </message>
+        <message>
+            <source>这次先不改（以后登录只在底栏提醒）</source>
+            <translation>Not now (later logins only remind in the footer)</translation>
+        </message>
+        <message>
+            <source>新口令</source>
+            <translation>New password</translation>
+        </message>
+        <message>
+            <source>再输一次</source>
+            <translation>Enter again</translation>
+        </message>
+        <message>
+            <source>方案口令：「%1」受口令保护</source>
+            <translation>Solution password: "%1" is password protected</translation>
+        </message>
+        <message>
+            <source>方案口令</source>
+            <translation>Solution password</translation>
+        </message>
+        <message>
+            <source>接管产线</source>
+            <translation>Take Over the Line</translation>
+        </message>
+        <message>
+            <source>产线现在由 %1 控制：接管期间它的启停、复位命令不执行，回到生产态时自动交还。</source>
+            <translation>The line is controlled by %1: while taken over its start/stop and reset commands are not executed; control returns automatically in production mode.</translation>
+        </message>
+        <message>
+            <source>进入调机</source>
+            <translation>Enter Setup</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）</source>
+            <translation>The user table is unavailable (neither it nor its backup can be read), so login is unavailable for now; the line keeps running as operator. Contact an administrator (see alarms and the log)</translation>
+        </message>
+        <message>
+            <source>账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户里改</source>
+            <translation>The password of account "%1" still equals the user name, anyone can guess it - change it in System Settings › Users</translation>
+        </message>
+        <message>
+            <source>用户名或口令不对</source>
+            <translation>Wrong user name or password</translation>
+        </message>
+        <message>
+            <source>「%1」是操作员账号，不能进调机：用工程师或管理员账号</source>
+            <translation>"%1" is an operator account and cannot enter setup: use an engineer or administrator account</translation>
+        </message>
+        <message>
+            <source>身份：%1（进入调机时登录）</source>
+            <translation>Identity: %1 (logged in when entering setup)</translation>
+        </message>
+        <message>
+            <source>口令与用户名一样：在下面改一个新口令，或勾「这次先不改」，再点「进入调机」</source>
+            <translation>The password equals the user name: set a new password below, or tick "Not now", then click "Enter setup"</translation>
+        </message>
+        <message>
+            <source>口令没有存下来：%1</source>
+            <translation>The password was not saved: %1</translation>
+        </message>
+        <message>
+            <source>没接上用户表</source>
+            <translation>The user table is not connected</translation>
+        </message>
+        <message>
+            <source>口令已修改</source>
+            <translation>Password changed</translation>
+        </message>
+        <message>
+            <source>产线受 %1 控制：勾上「接管产线」才能进调机</source>
+            <translation>The line is controlled by %1: tick "Take over the line" to enter setup</translation>
         </message>
     </context>
     <context>
@@ -37944,6 +38111,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Click a tool in the tool flow on the left: its parameters, results and connections show up here</translation>
         </message>
         <message>
+            <source>更多设置…</source>
+            <translation>More settings...</translation>
+        </message>
+        <message>
+            <source>规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开</source>
+            <translation>The rule table, cavity teaching, profile threshold dragging, standard shapes and template bundle export/import are still in the node setup window: open it from here</translation>
+        </message>
+        <message>
             <source>⚡ 触发器</source>
             <translation>⚡ Trigger</translation>
         </message>
@@ -40197,6 +40372,13 @@ Click → back to Live</translation>
         <message>
             <source>多边形 rows/cols 数量不一致（%1/%2）</source>
             <translation>Polygon rows/cols counts differ (%1/%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::ViewLayer</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
         </message>
     </context>
     <context>

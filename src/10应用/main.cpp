@@ -830,28 +830,9 @@ int main(int argc, char* argv[]) {
     // 20260915 ZJH M3-T4：历史接**桥**（全量）——列表漏件比 SPC 漏件更显眼（"我明明看到 NG 了，列表里没有"）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &historyStore, &quartz::ui::HistoryStore::onRecord);
     window.setHistoryStore(&historyStore);
-    // 20260915 ZJH M3-T3：图集面板 → 批跑执行器；双击一行「工具调整导航」→ 拿那张图为当前节点开设置窗口。
-    // 节点取运行画面此刻选中的；没选就取该工位流程里第一个不是图像源的节点（要调的是工具，不是图像源）
+    // 20260915 ZJH M3-T3：图集面板 → 批跑执行器。20261027 ZJH P2-h4：双击一行原来在这里拿那张图开节点设置窗口；
+    // 现在在主窗口里就地做（RunWindow::openImageSetItem：编辑区选中工具、按这张图试跑），这里只接批跑
     window.setImageSetSupport(&batchRunner);
-    QObject::connect(&window, &quartz::ui::RunWindow::imageSetOpenRequested, &setup,
-                     [&](const QString& strStation, const QString& strImagePath) {
-                         quartz::ui::ImageSetEntry entry;
-                         entry.strPath = strImagePath;
-                         QString strErr;
-                         const quartz::abi::FramePtr pFrame = quartz::ui::BatchRunner::frameFromFile(entry, &strErr);
-                         if (!pFrame) { QZ_LOGW("main", QStringLiteral("图集导航读图失败 %1：%2").arg(strImagePath, strErr)); return; }
-                         QString strNode = window.currentNode();
-                         if (strNode.isEmpty()) {
-                             if (const quartz::vision::StationDef* pDef = solution.station(strStation)) {
-                                 for (const quartz::vision::FlowNode& n : pDef->flow.nodes) {
-                                     if (n.strType != QLatin1String("ImageSource")) { strNode = n.strName; break; }
-                                 }
-                                 if (strNode.isEmpty() && !pDef->flow.nodes.isEmpty()) strNode = pDef->flow.nodes.first().strName;
-                             }
-                         }
-                         if (strNode.isEmpty()) return;
-                         setup.open(strStation, strNode, QString(), QString(), pFrame);
-                     });
     // 20260926 ZJH P3 复查 R11：换型时若图集批次还在跑，它跑完的统计属于**旧配方**——R8 在换型时清掉了统计，
     // 这条在途批次跑完又会把旧产品的实测灌回新配方（总表与判定页据此「按图集」定限）。换型处置真时置这个标记并
     // cancel，两个 finished 处理器看到标记就整批丢掉并清标记；面板在批次跑着时不给再起一批，不会误吞下一批
@@ -880,6 +861,7 @@ int main(int argc, char* argv[]) {
     // 20260922 ZJH 窗口收敛第②步：把编辑器的部件交给运行画面去摆（B 布局）。
     // **必须排在两者都构造完之后**；它内部会 reparent 一次并 setPanelsDetached(true)
     window.setFlowEditor(&editor);
+    editor.setAdvancedSetupAvailable(true);   // 20261027 ZJH P2-h4（裁定 h-10）：有节点设置窗口——工作区露「更多设置…」
     // 20261027 ZJH A3-a3b：样本库——最近的生产图（本工位、本配方，新到旧，带判定）与挑图专用批跑器
     editor.setSampleSupport([&persist, &solution](const QString& strStation, int nMax, bool bNgOnly, QString* pWhy) {
         QVector<quartz::ui::FlowEditController::SampleSource> out;

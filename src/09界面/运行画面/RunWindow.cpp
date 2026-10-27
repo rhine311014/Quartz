@@ -312,7 +312,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pImageSet = new ImageSetPanel(m_pSetupPanels);
     m_pImageSet->hide();
     pSetupLayout->addWidget(m_pImageSet, 1);
-    connect(m_pImageSet, &ImageSetPanel::openRequested, this, &RunWindow::imageSetOpenRequested);
+    connect(m_pImageSet, &ImageSetPanel::openRequested, this, &RunWindow::openImageSetItem);   // 20261027 ZJH P2-h4：拿这张图试跑（原来交组合根开节点设置窗口）
     // 20260925 ZJH B8：第 ④ 步「判定」的上下限总表（Ruling B8：写回走 setParam——热更新、置脏、逐键审计，不单独落盘）
     m_pLimitSheet = new LimitSheetPanel(m_pSetupPanels);
     m_pLimitSheet->hide();
@@ -2263,6 +2263,17 @@ void RunWindow::recordUndoStep(const QString& strText, const QString& strMergeKe
 void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowEditor = pEditor;
     if (!pEditor) return;   // 无头 / 测试宿主：调机态退回没有编辑区的老排法，不是错误
+    // 20261027 ZJH P2-h4（裁定 h-10）：工作区「更多设置…」——过两道闸（调机态 + 改参数；装配主干没有）再交组合根开节点设置窗口
+    disconnect(pEditor, &FlowEditController::advancedSetupRequested, this, nullptr);   // 20261027 ZJH 评审：再接一次不叠（lambda 上 UniqueConnection 不起作用）
+    connect(pEditor, &FlowEditController::advancedSetupRequested, this, [this](const QString& strStation, const QString& strNode) {
+        if (!guardSetupOnly(tr("打开更多设置"))) return;
+        if (!PermGuard::instance().require(Capability::EditParams)) return;
+        if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && vision::isAssemblyStation(*pDef)) {
+            m_pFooter->showHint(tr("装配主干工步没有更多设置：点阶段板上的卡片进它的面板改参数"), 4000);
+            return;
+        }
+        emit nodeSetupRequested(strStation, strNode);
+    });
 
     m_pFlowToolBox = pEditor->toolBoxWidget();
     m_pFlowCanvas  = pEditor->canvasWidget();
@@ -3846,7 +3857,7 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
 // 09-08 的原始要求也是「模板在独立窗口做且生产可改」，09-14 M1-T1 把它一并收进了调机闸，这里放回来。
 // 放开是安全的：节点设置窗口的改动本来就经 Solution::setParam 热更新（调机态开着它时产线同样在跑），
 // 「取消」按快照退回，降权时组合根按取消语义退回并关窗——生产态开它与调机态开它走的是同一条路
-void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNode) {
+void RunWindow::requestNodeSetup(QString strStation, QString strNode) {
     const bool bSetup = (AppMode::instance().mode() == AppMode::Mode::Setup);   // 提示语与审计按态分
     if (strNode.isEmpty()) {
         // 按钮此刻本该是灰的（没选中节点）；这一支是兜底。提示要指着一个**此刻看得见**的地方：
@@ -3864,14 +3875,65 @@ void RunWindow::requestNodeSetup(const QString& strStation, const QString& strNo
         m_pFooter->showHint(tr("装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮"), 4000);
         return;   // 20261010 ZJH 不发开窗请求
     }
-    // 权限门照旧：要「改参数」能力（工程师 / 管理员）。操作员点了会弹登录框提权，取消就什么都不做
+    // 20261027 ZJH P2-h4（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-10；D-b 节点设置窗口退役、就地做）：
+    // 原来生产态在这里开节点设置窗口（记「生产态打开模板设置」）；现在一律在主窗口里调——生产态先过进调机的闸（同顶栏「调机」），
+    // 再按节点去：模板页接得住的（有模板 / 计数 / 模型可训的）打开模板页并对准它，其余回工作台在编辑区选中它
+    if (!bSetup && !enterSetupFor(tr("打开模板设置"), QStringLiteral("调机态（模板设置）"))) return;   // i18n: skip（审计键）
+    // 权限门照旧：要「改参数」能力（工程师 / 管理员）。20261027 ZJH 评审：放在闸门之后（生产态操作员先过闸门框登录，不另弹老登录框）
     if (!PermGuard::instance().require(Capability::EditParams)) return;
-    if (!bSetup && !requireSolutionUnlock(tr("生产态打开模板设置"))) return;   // 20261011 ZJH Q2c-T11：方案口令（调机态进来时已经输过）
-    if (!bSetup) {
-        // 生产态开窗要留痕：参数改动本身 setParam 逐键记「从 A 到 B」，这一条补的是"谁在产线跑着的时候打开了哪个节点"
-        foundation::Audit::record(QStringLiteral("生产态打开模板设置"), QString(), strStation + QLatin1Char('/') + strNode);
+    // 20261027 ZJH 评审（次要）：原来「生产态打开模板设置」记了哪个节点，切态审计只有态——补一条
+    if (!bSetup) foundation::Audit::record(QStringLiteral("生产态打开模板设置"), QString(), strStation + QLatin1Char('/') + strNode);
+    if (m_pTemplatePage && m_pTemplatePage->controller() && m_pTemplatePage->controller()->canFocus(strStation, strNode)) {
+        showTemplatePage(strStation, strNode, 0);
+        return;
     }
-    emit nodeSetupRequested(strStation, strNode);   // 组合根据此开设置窗口，初始工作图取这个工位那一格此刻的画面
+    if (m_nSetupPage != 0) setSetupPage(0);
+    if (m_pFlowEditor) {
+        m_pFlowEditor->focusNode(strStation, strNode);
+        if (m_pFlowEditor->currentNode() != strNode) {   // 20261027 ZJH 选不中（图上正在框选 / 编辑掩模时编辑区不换选中）：照实说，不说「在工作台上调」
+            m_pFooter->showHint(tr("没切到「%1」：编辑区上正在框选 / 编辑掩模，先点「完成」或「取消」").arg(strNode), 5000);
+            return;
+        }
+    }
+    m_pFooter->showHint(tr("「%1」在工作台上调：参数在工作区，框选、训练、试跑都在这里").arg(strNode), 4000);
+}
+
+bool RunWindow::enterSetupFor(const QString& strWhat, const QString& strAuditKey) {
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;   // 20261027 ZJH 已在调机态
+    // 20261027 ZJH 同顶栏「调机」那几道：进入调机能力（操作员弹登录框提权）→ 方案口令 → 受 PLC 控制时接管 → 审计 → 切态
+    if (!PermGuard::instance().require(Capability::EnterSetup)) {
+        m_pFooter->showHint(tr("%1要进调机态：需要工程师或管理员登录").arg(strWhat), 3000);
+        return false;
+    }
+    if (!requireSolutionUnlock(strWhat)) return false;
+    if (!takeOverLineForSetup(strWhat)) return false;
+    foundation::Audit::record(strAuditKey, QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),
+                              QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261027 ZJH modeChanged → applyAppMode 摆成调机态
+    return AppMode::instance().mode() == AppMode::Mode::Setup;
+}
+
+void RunWindow::openImageSetItem(const QString& strStation, const QString& strImagePath) {
+    // 20261027 ZJH P2-h4：图集双击——原来交组合根拿这张图开节点设置窗口（没过调机态、改参数两道闸）；现在在编辑区选中工具、按这张图试跑
+    if (!guardSetupOnly(tr("拿图集里的图试跑"))) return;
+    if (!PermGuard::instance().require(Capability::EditParams)) return;
+    if (!m_pFlowEditor) {
+        m_pFooter->showHint(tr("没接上编辑区"), 3000);
+        return;
+    }
+    if (m_nSetupPage != 0) setSetupPage(0);   // 20261027 ZJH 图集在工作台的「图像源」页里
+    // 20261027 ZJH 调哪个工具：编辑区此刻选中的；没选就取流程里第一个不是图像源的（要调的是工具，不是图像源）
+    QString strNode = (m_pFlowEditor->currentStation() == strStation) ? m_pFlowEditor->currentNode() : QString();
+    if (strNode.isEmpty()) {
+        if (const vision::StationDef* pDef = m_solution.station(strStation)) {
+            for (const vision::FlowNode& n : pDef->flow.nodes) {
+                if (n.strType != QLatin1String("ImageSource")) { strNode = n.strName; break; }
+            }
+            if (strNode.isEmpty() && !pDef->flow.nodes.isEmpty()) strNode = pDef->flow.nodes.first().strName;
+        }
+    }
+    QString strWhy;
+    if (!m_pFlowEditor->trialOnImage(strStation, strNode, strImagePath, &strWhy)) m_pFooter->showHint(strWhy, 5000);
 }
 
 bool RunWindow::guardSetupOnly(const QString& strWhat) {

@@ -562,6 +562,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strNode = sampleNodeNow(nullptr);
         if (!strNode.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(sampleDirFor(m_strStation, strNode)));
     });
+    // 20261027 ZJH P2-h4：「更多设置…」——按当前工具交宿主（宿主过闸后开节点设置窗口）
+    connect(m_pWorkspace, &ToolWorkspace::moreRequested, this, [this] {
+        const QString strNode = currentNode();
+        if (!strNode.isEmpty()) emit advancedSetupRequested(m_strStation, strNode);
+    });
     connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
         connectParam(strNode, strKey, strSrc, strField, nullptr);
         refreshWorkspace();   // 20261011 ZJH 只改了参数时不经画布的 modelChanged：这里补一次
@@ -3188,6 +3193,61 @@ void FlowEditController::onSourceCameraChosen(const QString& strNode, const QStr
     QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261026 ZJH 下拉按方案里的值重摆（延后：别在下拉自己的信号里重建）
 }
 
+void FlowEditController::setAdvancedSetupAvailable(bool bOn) {
+    m_bAdvancedSetup = bOn;
+    refreshWorkspace();
+}
+
+bool FlowEditController::trialOnImage(const QString& strStation, const QString& strNode, const QString& strImagePath, QString* pWhy) {
+    const auto fail = [pWhy](const QString& strText) {
+        if (pWhy) *pWhy = strText;
+        return false;
+    };
+    if (strNode.isEmpty()) return fail(tr("没有可调的工具"));
+    commitPendingEdit();   // 20261027 ZJH 敲了一半的值先交（同试跑按钮）
+    focusNode(strStation, strNode);   // 20261027 ZJH 选中它（换了工位走草稿仲裁）
+    if (m_strStation != strStation) return fail(tr("编辑区没切到「%1」").arg(strStation));
+    if (!m_strStructLock.isEmpty()) return fail(tr("装配工位不在编辑区试跑：用阶段板上的动作按钮跑"));
+    if (imageBusy()) return fail(tr("图上正在框选 / 编辑掩模：先点「完成」或「取消」"));
+    if (m_pLocalRunner->busy()) return fail(tr("试跑进行中"));
+    // 20261027 ZJH 图像源：读文件 / 文件夹的换不进这张图（它从盘上读、帧只当节拍）；相机来源按它那台相机的名字做帧
+    const vision::StationDef* pDef = m_solution.station(m_strStation);
+    const vision::Flow flowNow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();
+    QString strCamera;
+    for (const vision::FlowNode& n : flowNow.nodes) {
+        if (n.strType != QLatin1String("ImageSource")) continue;
+        const QString strSource = n.params.value(QStringLiteral("source")).toString();
+        if (!strSource.isEmpty() && strSource != QLatin1String("camera")) {
+            return fail(tr("「%1」读的是文件 / 文件夹：试跑照旧用它自己的图，图集这张换不进去").arg(n.strName));
+        }
+        strCamera = n.params.value(QStringLiteral("camera")).toString().trimmed();
+        break;   // 20261027 ZJH 第一个图像源
+    }
+    ImageSetEntry entry;
+    entry.strPath = strImagePath;
+    QString strErr;
+    const abi::FramePtr pFrame = BatchRunner::frameFromFile(entry, &strErr, strCamera);
+    if (!pFrame) return fail(tr("读不了这张图：%1").arg(strErr));
+    // 20261027 ZJH 评审 1：这张图不先上预览，交给 runLocal 当这一轮的帧——它的闸门（草稿校验不过、成环……）早退时预览不被钉在这张图上；
+    // 跑完结果上屏时这张图跟着画、冻上（同试跑一帧）
+    m_pFrameOverride = pFrame;
+    runLocal(strNode, QString(), true, TrialOrigin::Auto, tr("图集「%1」：").arg(QFileInfo(strImagePath).fileName()));   // 20261027 ZJH 跑到这个工具；通信只拦截
+    m_pFrameOverride.reset();   // 20261027 ZJH 只管这一轮（派工那一刻已经抄进请求）
+    if (!m_pLocalRunner->busy()) return fail(tr("试跑没起来：%1").arg(m_pToolBar->hintText()));   // 20261027 ZJH 闸门早退：原因在编辑区顶栏那一句
+    // 20261027 ZJH 派出去了：这张图先上预览（解冻 → 画 → 冻上，同试跑结果上屏）——跑完结果带帧照常换上；
+    // 跑失败（结果里没有帧）时人至少看得到试的是哪一张。图上编辑占着画面时不换（同记录流）
+    if (!imageBusy()) {
+        RecordView view;
+        view.strStation = m_strStation;
+        view.bHasFrame = true;
+        view.pFrame = pFrame;
+        m_pPreview->setFrozen(false);
+        m_pPreview->showRecord(view, m_strPreviewNode);
+        m_pPreview->setFrozen(true);
+    }
+    return true;
+}
+
 void FlowEditController::refreshWorkspace() {
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：「图像源」页同一时机核一次（签名没变不动、不碰相机）
     refreshExposePage();   // 20261015 ZJH Q13c 评审 A-I2：「配方参数和结果」页同一时机跟上——改参（工作区步进、面板、粘贴）、连接、编辑、撤销、换工位都经这里；模型没变不重建
@@ -3219,9 +3279,15 @@ void FlowEditController::refreshWorkspace() {
         }
         fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue));
         m_pWorkspace->setLastRun(nullptr);
+        m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
         return;
     }
     fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue));
+    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
+    {
+        const vision::FlowNode* pNodeMore = flowEff.node(strNode);
+        m_pWorkspace->setMoreButton(m_bAdvancedSetup && pNodeMore && m_strStructLock.isEmpty() && pNodeMore->strType != QLatin1String("ImageSource"));
+    }
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
     for (const vision::NodeBrief& b : m_vecLastBriefs) {
         if (b.strNode == strNode) pBrief = &b;
@@ -3832,7 +3898,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     req.strOnly      = strOnly;   // 20260918 ZJH 用户 09-18「单个节点运行」：执行器按上一轮的表决定能不能真的只跑这一个
     // 20260909 ZJH 帧取预览条当前那一帧（可空）：相机来源必须有帧（执行器会先查、没有就报人话错误不执行），
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
-    req.pFrame       = m_pPreview->view()->currentFrame();
+    req.pFrame       = m_pFrameOverride ? m_pFrameOverride : m_pPreview->view()->currentFrame();   // 20261027 ZJH P2-h4 评审 1：图集双击给的那一帧优先
     req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
     req.strCalibration = pDef ? pDef->strCalibration : QString();   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
     // 20260927 ZJH ③ P3：这一轮的通信安排。拦截模式（缺省）：写 / 发按产线口径校验后拦下、读不给占位值；只有用户手点 +

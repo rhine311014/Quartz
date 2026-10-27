@@ -311,9 +311,8 @@ signals:
     void uiEditRequested();
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
+    // 20261027 ZJH P2-h4（裁定 h-10）：「模板设置」与图集双击不再发它（就地调）；只剩调机态工作区「更多设置…」——只在窗口里有的那几页
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
-    // 20260915 ZJH M3-T3：图集面板双击一行——拿这张图为这个工位开设置窗口（工具调整导航）。由组合根决定开哪个节点
-    void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
@@ -510,7 +509,7 @@ private:
     bool guardSetupOnly(const QString& strWhat);
     // 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现（顶栏按钮 + 生产态左栏双击节点）。**不过 guardSetupOnly**——
     // 用户 09-30 要求生产界面能直接改模板；只过权限门（「改参数」），生产态开窗记一条审计。节点空串时只提示不开窗
-    void requestNodeSetup(const QString& strStation, const QString& strNode);
+    void requestNodeSetup(QString strStation, QString strNode);   // 20261027 ZJH P2-h4 评审 3：按值（左栏发的是它成员的引用，跨过闸门框与切态之后会变）
     // 20260925 ZJH A2：**身份不够就退出调机态**。挂两处：换人（PermGuard::userChanged）与构造末尾。
     // 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——于是会出现「操作员 + 调机态」，
     // 编辑器与属性面板都在，改动经 setParam 立刻热更新到产线。退出走 AppMode::forceMode（不落盘，
@@ -540,6 +539,10 @@ private:
     // 改成调机态面板区的第 5 号子页（两栏：左配方表与动作、右对比 / 写入其它配方），确认 / 改名 / 口令从页上弹（2 级，D-a）
     void showRecipeManager();   // 切到配方管理页（打开时重扫方案库）
     void closeSettingsPage();   // 20261027 ZJH P2-h2：收起系统设置页、面板区露回来（返回 / 切态 / 切子页 / 换成没有设置权限的人）
+    // 20261027 ZJH P2-h4：从生产态进调机的那道闸（同顶栏「调机」：进入调机能力、方案口令、受 PLC 控制时接管、审计、切态），
+    // strWhat 进提示与口令框、strAuditKey 进审计（「调机态（…）」）。已在调机态直接放行。h5 合成一个闸门框时就改这一处
+    bool enterSetupFor(const QString& strWhat, const QString& strAuditKey);
+    void openImageSetItem(const QString& strStation, const QString& strImagePath);   // 20261027 ZJH P2-h4：图集双击（拿这张图试跑）
     void syncPageShortcuts();   // 20261027 ZJH P2-h2 评审 4：全窗口快捷键按此刻的态开关（系统设置页开着一律停）
     void ensureRecipePage();    // 20261027 ZJH 第一次打开时建页、接好按钮
     void reloadRecipePage();    // 20261027 ZJH 按扫出的表重铺配方表（选回原来那份）

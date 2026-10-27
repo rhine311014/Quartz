@@ -1432,6 +1432,12 @@ int scenarioLock() {
     }
     pump(150);
     expect(spy.count() == 0, "node setup is not opened for an assembly trunk step");
+    // 20261027 ZJH P2-h4 评审 5：节点设置信号如今本来就不发——改看那一句与页号没动（装配主干拦下了，没切到模板页）
+    {
+        StatusFooter* pFooter = pRig->pWin->findChild<StatusFooter*>();
+        expect(pFooter && pFooter->hintText().contains(QStringLiteral("装配主干工步没有模板设置")) && pRig->pWin->setupPage() == 0,
+               "an assembly trunk step is refused with its hint", pFooter ? pFooter->hintText() : QString());
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2476,6 +2482,110 @@ int scenarioTplEntry() {
         expect(pPreview->roiToolKeys().contains(QStringLiteral("modelRoi")), "and its model box stays on the workbench roi strip",
                pPreview->roiToolKeys().join(QLatin1Char(',')));
     }
+    // 20261027 ZJH P2-h4（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-10）：节点设置窗口退出常用入口
+    pRig->pEditor->setTemplatePageRouter([pCtl](const QString& strStation, const QString& strNode) { return pCtl->canFocus(strStation, strNode); });   // 20261027 ZJH 路由回真的（上面⑧换过）
+    QSignalSpy spyOldWindow(pRig->pWin.get(), &RunWindow::nodeSetupRequested);   // 20261027 ZJH 发了 = 又去开节点设置窗口了
+    // 20261027 ZJH ⑧ 双击没训的 B 时进了图上框选：先点预览条上的「取消」收掉（不然后面编辑区不换选中）
+    for (QPushButton* pBtn : pPreview->findChildren<QPushButton*>()) {
+        if (pBtn->isVisible() && pBtn->text() == QStringLiteral("取消")) {
+            pBtn->click();
+            break;
+        }
+    }
+    pump(150);
+    RailBar* pRail = pRig->pWin->findChild<RailBar*>();
+    expect(pRail != nullptr, "rail found");
+    if (!pRail) return 1;
+    // ⑨ 生产态左栏双击有模板的 A：过闸进调机、模板页对准 A（不开窗）
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    emit pRail->nodeActivated(kPlain, strA);
+    pump(500);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup && pRig->pWin->setupPage() == 1 && pCtl->current() && pCtl->current()->strNode == strA && spyOldWindow.count() == 0,
+           "run-mode template setup on a trained node enters setup and focuses the template page",
+           QStringLiteral("page=%1 spy=%2").arg(pRig->pWin->setupPage()).arg(spyOldWindow.count()));
+    // ⑩ 生产态左栏双击图像源（模板页列不出）：进调机、回工作台在编辑区选中它
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    emit pRail->nodeActivated(kPlain, strSrc);
+    pump(500);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup && pRig->pWin->setupPage() == 0 && pRig->pEditor->currentNode() == strSrc && spyOldWindow.count() == 0,
+           "run-mode template setup on an untrainable node enters setup and selects it on the workbench",
+           QStringLiteral("page=%1 node=%2").arg(pRig->pWin->setupPage()).arg(pRig->pEditor->currentNode()));
+    // ⑪ 图集双击：选中的 A 按这张图试跑（预览里换成这张）
+    {
+        const QString strImg = quartz::foundation::Paths::root() + QStringLiteral("/tplentry_set/a.png");
+        QDir().mkpath(QFileInfo(strImg).absolutePath());
+        HalconCpp::HImage hoSet;
+        hoSet.GenImageConst("byte", 321, 257);   // 20261027 ZJH 尺寸与别的图都不同：认得出是它
+        hoSet.WriteImage("png", 0, strImg.toStdString().c_str());
+        // 20261027 ZJH A、C 的参考图是纯灰（训不出模型，整条试跑会在它们上失败）——这一步把它们用的参考图文件原地换成有轮廓的，让试跑跑得成
+        {
+            HalconCpp::HObject hoRefA, hoBox, hoPainted;
+            HalconCpp::GenImageConst(&hoRefA, "byte", 640, 480);
+            HalconCpp::GenRectangle1(&hoBox, 150, 150, 250, 350);
+            HalconCpp::PaintRegion(hoBox, hoRefA, &hoPainted, 255, "fill");
+            for (const QString& strRel : {strRefA, vecItems[0].strRefImage, vecItems[1].strRefImage}) {
+                const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+                HalconCpp::WriteImage(hoPainted, "png", 0, strAbs.toStdString().c_str());
+            }
+            pump(100);
+        }
+        // 20261027 ZJH 选图像源（跑到它就够：要核的是「这张图进了这一轮」）
+        expect(fnSelect(strSrc), "the image source selected for the image set trial");
+        ImageSetPanel* pSet = pRig->pWin->findChild<ImageSetPanel*>();
+        expect(pSet != nullptr, "image set panel found");
+        if (!pSet) return 1;
+        emit pSet->openRequested(kPlain, strImg);
+        pump(2000);
+        const quartz::abi::FramePtr pShown = pPreview->view()->currentFrame();
+        Hlong nW = 0, nH = 0;
+        if (pShown && pShown->hoImage.IsInitialized()) pShown->hoImage.GetImageSize(&nW, &nH);
+        expect(nW == 321 && nH == 257 && pRig->pEditor->currentNode() == strSrc && spyOldWindow.count() == 0, "an image set double-click tries that image on the selected tool",
+               QStringLiteral("size=%1x%2 node=%3").arg(nW).arg(nH).arg(pRig->pEditor->currentNode()));
+        // 20261027 ZJH 评审 5：真跑了（不是只把图塞进预览）——顶栏那句带图集这张的名字
+        EditorToolBar* pEdBar = pRig->pEditor->toolBarWidget() ? qobject_cast<EditorToolBar*>(pRig->pEditor->toolBarWidget()) : nullptr;
+        expect(pEdBar && pEdBar->hintText().contains(QStringLiteral("图集「a.png」")), "the trial on the image set image ran", pEdBar ? pEdBar->hintText() : QString());
+        // 20261027 ZJH 这一轮用的就是这张图（没交进请求的话相机来源没帧、顶栏说失败）
+        expect(pEdBar && pEdBar->hintText().contains(QStringLiteral("已跑到")) && !pEdBar->hintText().contains(QStringLiteral("失败")), "the trial used the image set image as its frame",
+               pEdBar ? pEdBar->hintText() : QString());
+        // 20261027 ZJH 评审 5：拒绝分支——图像源读文件的工位换不进这张图（底栏说一句，不跑）
+        expect(pRig->sol.setParam(kPlain, strSrc, QStringLiteral("source"), QStringLiteral("file"), pRig->registry, &strWhy), "image source set to file", strWhy);
+        pump(200);
+        emit pSet->openRequested(kPlain, strImg);
+        pump(300);
+        StatusFooter* pFooterSet = pRig->pWin->findChild<StatusFooter*>();
+        expect(pFooterSet && pFooterSet->hintText().contains(QStringLiteral("读的是文件")), "a file image source refuses the image set image", pFooterSet ? pFooterSet->hintText() : QString());
+        expect(pRig->sol.setParam(kPlain, strSrc, QStringLiteral("source"), QStringLiteral("camera"), pRig->registry, &strWhy), "image source back to camera", strWhy);
+        pump(200);
+        // 20261027 ZJH 生产态双击：不跑（原来绕过了调机态这道闸）
+        AppMode::instance().setMode(AppMode::Mode::Run);
+        pump(200);
+        const QString strImg2 = quartz::foundation::Paths::root() + QStringLiteral("/tplentry_set/b.png");
+        HalconCpp::HImage hoSet2;
+        hoSet2.GenImageConst("byte", 123, 99);
+        hoSet2.WriteImage("png", 0, strImg2.toStdString().c_str());
+        emit pSet->openRequested(kPlain, strImg2);
+        pump(500);
+        const quartz::abi::FramePtr pShown2 = pPreview->view()->currentFrame();
+        Hlong nW2 = 0, nH2 = 0;
+        if (pShown2 && pShown2->hoImage.IsInitialized()) pShown2->hoImage.GetImageSize(&nW2, &nH2);
+        expect(nW2 != 123, "an image set double-click does nothing in production mode", QString::number(nW2));
+        AppMode::instance().setMode(AppMode::Mode::Setup);
+        pump(200);
+    }
+    // ⑫ 工作区「更多设置…」：只在窗口里有的那几页——选中工具才露，点了交组合根开窗；图像源不露
+    {
+        pRig->pEditor->setAdvancedSetupAvailable(true);
+        expect(fnSelect(strA), "A selected for more settings");
+        ToolWorkspace* pWs = pRig->pEditor->workspaceForTest();
+        expect(pWs && pWs->clickMore(), "the more-settings button shows for a tool");
+        pump(100);
+        expect(spyOldWindow.count() == 1 && spyOldWindow.at(0).at(1).toString() == strA, "more settings asks the host to open the node setup window for that tool",
+               QString::number(spyOldWindow.count()));
+        expect(fnSelect(strSrc), "image source selected");
+        expect(pWs && !pWs->clickMore(), "no more-settings button on the image source");
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2560,10 +2670,14 @@ int scenarioProtect() {
     expect(nAsked == nBefore + 1 && spyNodeSetup.count() == 0, "run-mode node setup asks the password; cancel opens nothing");
     optNext = QStringLiteral("s3cret");
     emit pRail->nodeActivated(kPlain, strSrc);
-    pump(200);
-    expect(spyNodeSetup.count() == 1, "run-mode node setup opens after the right password", QString::number(spyNodeSetup.count()));
+    pump(300);
+    // 20261027 ZJH P2-h4：不再开节点设置窗口——输对口令后进调机态、在主窗口里调这个节点
+    expect(spyNodeSetup.count() == 0 && fnMode() == QStringLiteral("setup"), "run-mode node setup enters setup after the right password instead of opening a window",
+           QStringLiteral("spy=%1 mode=%2").arg(spyNodeSetup.count()).arg(fnMode()));
     // 20261011 ZJH ⑦' Q2c 评审 F24：换型后重新核锁——同一把锁（同一流程）留在调机态；换到另一把锁退回生产态
     {
+        AppMode::instance().setMode(AppMode::Mode::Run);   // 20261027 ZJH P2-h4 评审 5：⑥ 之后已在调机态——先回生产态，下面这一下才是真进调机
+        pump(200);
         optNext = QStringLiteral("s3cret");
         pBtnSetup->click();
         pump(300);

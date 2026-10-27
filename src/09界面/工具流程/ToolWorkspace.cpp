@@ -294,6 +294,15 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pTrainL->setContentsMargins(0, 0, 0, 0);
     m_pTrainL->setSpacing(4);
     pTop->addWidget(pTrain, 0, Qt::AlignTop);
+    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」在训练区右边（缺省不露；宿主按工具开）
+    m_pBtnMore = new QToolButton(m_pPanel);
+    m_pBtnMore->setObjectName(QStringLiteral("wsMore"));
+    m_pBtnMore->setAutoRaise(true);
+    m_pBtnMore->setText(tr("更多设置…"));
+    m_pBtnMore->setToolTip(tr("规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开"));
+    m_pBtnMore->hide();
+    connect(m_pBtnMore, &QToolButton::clicked, this, &ToolWorkspace::moreRequested);
+    pTop->addWidget(m_pBtnMore, 0, Qt::AlignTop);
     auto* pTrigIn = new QFrame(m_pPanel);
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));
     auto* pTrigInL = new QHBoxLayout(pTrigIn);
@@ -1534,6 +1543,16 @@ void ToolWorkspace::setAssemblyMode(bool bOn) {
 void ToolWorkspace::setBackButton(const QString& strText) {
     m_pBtnBack->setText(strText);
     m_pBtnBack->setVisible(!strText.isEmpty());   // 20261021 ZJH 空 = 不露
+}
+
+void ToolWorkspace::setMoreButton(bool bShown) {
+    m_pBtnMore->setVisible(bShown);
+}
+
+bool ToolWorkspace::clickMore() {
+    if (m_pBtnMore->isHidden()) return false;   // 20261027 ZJH 不露
+    m_pBtnMore->click();                          // 20261027 ZJH 与用户点同一条路
+    return true;
 }
 
 bool ToolWorkspace::clickBack() {

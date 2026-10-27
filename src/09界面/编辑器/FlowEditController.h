@@ -162,8 +162,15 @@ public:
     // 20261010 ZJH Q1-13：选中一个节点（阶段板点卡片）。同一工位只选中、不重载（openStation 在草稿干净时会重载一遍、清掉撤销栈）；
     // 换了工位走 openStation 的草稿仲裁。属性面板随之显示这个节点
     void focusNode(const QString& strStation, const QString& strNode);
+    // 20261027 ZJH P2-h4（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：图集双击——选中这个工具、把这张图放进预览、按它试跑到这个工具
+    // （原来拿这张图开节点设置窗口）。图按图像源那台相机的名字做成帧（多相机工位挑得中）；图像源读文件 / 文件夹、装配工位、图上正在编辑、
+    // 试跑进行中都不跑，pWhy 写原因。返回真 = 已派工
+    bool trialOnImage(const QString& strStation, const QString& strNode, const QString& strImagePath, QString* pWhy);
+    // 20261027 ZJH P2-h4（裁定 h-10）：宿主有节点设置窗口时开（工作区露「更多设置…」）
+    void setAdvancedSetupAvailable(bool bOn);
     // 20261010 ZJH Q1-13：当前工位的结构锁（装配工位的主干：非空 = 锁着，内容是给人看的原因）
     QString structureLock() const { return m_strStructLock; }
+    ToolWorkspace* workspaceForTest() const { return m_pWorkspace; }   // 20261027 ZJH P2-h4：用例点「更多设置…」
     // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。给 Task 6 的节点设置窗口当"初始工作图"用——
     // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
     // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
@@ -394,6 +401,8 @@ signals:
     void paramsTuned(const QString& strStation, const QString& strNode, const QStringList& lstKeys);
     // 20261011 ZJH Q2c-T10：请模板制作页打开这个节点的条目、按下 nTool（TplTool 的值：0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void templatePageRequested(const QString& strStation, const QString& strNode, int nTool);
+    // 20261027 ZJH P2-h4：工作区点了「更多设置…」——宿主过闸后开节点设置窗口（只在窗口里有的那几页）
+    void advancedSetupRequested(const QString& strStation, const QString& strNode);
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后
@@ -519,6 +528,8 @@ private:
     void promptRenameGroup(const QString& strGroup);                        // F2 / 右键「重命名」点在群组上：弹框问新名
     QString groupFocusMember(const QString& strGroup) const;                // 20261011 ZJH Q2d-T11：点群组时画布选哪个成员（拓扑序最后一个有图的；没有 = 第一个）
     QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
+    bool    m_bAdvancedSetup = false;                     // 20261027 ZJH P2-h4：宿主有节点设置窗口（工作区露「更多设置…」）
+    abi::FramePtr m_pFrameOverride;                       // 20261027 ZJH P2-h4 评审 1：这一轮试跑用这一帧（图集双击；空 = 照旧取预览条此刻那一帧）
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
     // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，

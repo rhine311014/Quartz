@@ -104,6 +104,10 @@ public:
     bool assemblyMode() const { return m_bAsmMode; }
     void setBackButton(const QString& strText);                      // 左上返回按钮（空 = 不露；装配工位写「‹ 阶段板」）
     bool clickBack();                                                // 用例口：点返回（不露 = 假）
+    // 20261027 ZJH P2-h4（裁定 h-10）：右上「更多设置…」——只在节点设置窗口里才有的几页（规则表、穴位示教、幅值曲线、标准形状、模板包……）从这里进；
+    // 宿主按「这个工具在不在窗口里有东西可调」开关
+    void setMoreButton(bool bShown);
+    bool clickMore();                                                // 用例口：点「更多设置…」（不露 = 假）
     void setImageChoices(const QStringList& lstChoices, int nCurrent);   // 图位上方一排选择（拍照工步：它拍的各拍照位置）；空 = 不露
     QStringList imageChoices() const { return m_lstImageChoices; }   // 用例看
     int imageChoice() const { return m_nImageChoice; }               // 用例看：选中的（没有 = -1）
@@ -136,6 +140,7 @@ signals:
     void extraParamRemoved(const QString& strNode, const QString& strKey);   // 「+」加出来的参数页签右键「收起」
     void extraResultRemoved(const QString& strNode, const QString& strField);   // 「+」加出来的结果页签右键「收起」
     void backRequested();                                            // 20261021 ZJH Q17-P4：点了左上返回（宿主切回阶段板）
+    void moreRequested();                                            // 20261027 ZJH P2-h4：点了「更多设置…」（宿主按当前工具开）
     void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
 
 protected:
@@ -189,6 +194,7 @@ private:
     QTabWidget* m_pSideTabs = nullptr;   // 20261021 ZJH Q17-P2：说明栏（页签框：快速信息 / 全部结果 / 检查器）
     bool m_bAsmMode = false;                 // 20261021 ZJH Q17-P4：装配模式
     QToolButton* m_pBtnBack = nullptr;       // 20261021 ZJH Q17-P4：左上返回
+    QToolButton* m_pBtnMore = nullptr;       // 20261027 ZJH P2-h4：右上「更多设置…」
     QWidget* m_pPredWrap = nullptr;          // 20261021 ZJH Q17-P4：前序卡片行的滚动外壳（装配模式藏）
     QWidget* m_pSuccWrap = nullptr;          // 20261021 ZJH Q17-P4：后续卡片行的滚动外壳（装配模式藏）
     QWidget* m_pChoiceRow = nullptr;         // 20261021 ZJH Q17-P4：图位上方的选择排
