@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 02:19 - P2-h5 进调机一个闸门框
+- **修改文件**: `src/09界面/登录/`（新增 SetupGateDialog.h/.cpp；ProtectionDialogs.h/.cpp）, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
+- **修改类型**: 新增/修改
+- **修改内容**: 从生产态进调机只弹一个框（裁定 h-11）：身份 / 口令太弱改口令 / 方案口令 / 接管产线按需露，点一次「进入调机」从上往下核；框里只核不换人，框关了之后依次换人、解锁、兜底、接管、切态（取消 = 什么都没发生，接管放最后）；顶栏「调机」、模板设置、看板跳精度体检 / 工步追踪都走它；SolutionGate 加 verifyOnly / unlockWith；main 注入用户表、改口令、「稍后」名单。评审（Sonnet）h5 相关重要 1 条与次要按条修（改成只核不换人）；变异 14 处全红（首轮存活 1 处补用例复跑红）；全量 4639 例 ×2 全绿
+- **关联功能**: P2 里程碑 4 · P2-h 窗口压平（D-a）
+
 ### 01:14 - P2-h4 节点设置窗口退出常用入口
 - **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`, `src/09界面/编辑器/FlowEditController.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, `src/tests/TestAsmUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
 - **修改类型**: 修改

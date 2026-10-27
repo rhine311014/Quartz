@@ -11,6 +11,7 @@
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
 #include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
+#include "SetupGateDialog.h"  // 20261027 ZJH P2-h5：闸门框的钩子（成员按值持一份）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
 #include "UiDoc.h"          // 20261019 ZJH Q14a：画面文档（视图 / 运行视图，取代两套 12 × 8 画面），成员按值持一份
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由 FlowEditController 交过来（见 setFlowEditor），
@@ -128,6 +129,9 @@ public:
     // 里面的确认框 / 选文件框是第 3 级）。组合根开机时交过来：本类换父一次（还没露过面）、之后按页号上下（同模板页）；
     // fnEnter = 切进来时刷（原来 open 里做的）、fnLeave = 离开时冲刷（原来关窗做的：防抖中的改动写掉、退预览、停回读）。不交 = 顶栏入口照旧发 deviceRequested / alignRequested
     void setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
+    // 20261027 ZJH P2-h5（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：进调机的闸门框——组合根注入用户表与改口令 / 「稍后」名单；
+    // 注入后从生产态进调机（顶栏「调机」、模板设置、看板跳转）只弹这一个框（身份 / 改口令 / 方案口令 / 接管按需露）；不注入 = 照旧一道一道问
+    void setSetupGateHooks(SetupGateHooks hooks);
     void setAlignPage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
@@ -929,6 +933,8 @@ private:
         std::function<void()> fnLeave;   // 离开
     };
     HostedPage                     m_devicePage;
+    SetupGateHooks                 m_gateHooks;          // 20261027 ZJH P2-h5：闸门框的钩子
+    bool                           m_bGateHooks = false; // 20261027 ZJH P2-h5：注入过（用闸门框）
     HostedPage                     m_alignPage;
     void adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
     PersistAlarmState              m_persistAlarm;

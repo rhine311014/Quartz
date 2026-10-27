@@ -57,6 +57,7 @@
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
 #include "AlignWindow.h"         // 20261027 ZJH P2-h3 被测：对位窗口挂成页
+#include "SetupGateDialog.h"     // 20261027 ZJH P2-h5 被测：进调机的闸门框
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
 #include "CommPage.h"            // 20261020 ZJH Q15b-P3 被测：设备窗口「通讯」页
 #include "CommPluginHost.h"      // 20261020 ZJH Q15b-P3 真宿主（假通讯插件）
@@ -8498,6 +8499,245 @@ int scenarioHostedPages() {
     return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去
 }
 
+// 20261027 ZJH P2-h5（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：从生产态进调机只弹一个框——身份、口令太弱改口令、方案口令、接管产线
+// 按需露、点一次「进入调机」从上往下核；老路的登录框 / 方案口令框一次都不该被调
+int scenarioSetupGate() {
+    auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    RunWindow* pWin = pRig->pWin.get();
+    // ---- 用户表（缺省三个账户：口令 = 用户名）与闸门框的钩子 ----
+    auto* pTmp = new QTemporaryDir;   // 20261027 ZJH 不释放
+    auto* pUsers = new UserStore();
+    pUsers->ensureDefaults();
+    const QString strUsersPath = pTmp->path() + QStringLiteral("/users.json");
+    auto* pLater = new QStringList;   // 20261027 ZJH 「稍后」名单
+    int nChanged = 0;                 // 20261027 ZJH 改了几次口令
+    SetupGateHooks gh;
+    gh.pStore = pUsers;
+    gh.fnWeakLater = [pLater](const QString& strUser) { return pLater->contains(strUser); };
+    gh.fnMarkWeakLater = [pLater](const QString& strUser) { pLater->append(strUser); };
+    gh.fnChangePassword = [pUsers, strUsersPath, &nChanged](const QString& strUser, const QString& strNew, QString* pErr) {
+        if (!pUsers->setPassword(strUser, strNew, pErr) || !pUsers->save(strUsersPath, pErr)) return false;
+        ++nChanged;
+        return true;
+    };
+    int nRemind = 0;   // 20261027 ZJH 底栏提醒了几句
+    gh.fnRemind = [&nRemind](const QString&) { ++nRemind; };
+    pWin->setSetupGateHooks(gh);
+    // 20261027 ZJH 评审：脚本里的某一步没打中时框会一直开着、子进程挂死——每次点「调机」之前挂一个 4 s 的兜底（收掉还开着的模态框）
+    int nGen = 0;   // 20261027 ZJH 第几下「调机」（兜底只收它挂上时那一下的框，别误收后面那一下的）
+    const auto fnRescue = [&nGen] {
+        const int nMine = nGen;
+        QTimer::singleShot(4000, [&nGen, nMine] {
+            if (nGen != nMine) return;   // 20261027 ZJH 那一下早就收尾了
+            if (auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) pDlg->reject();
+        });
+    };
+    // ---- 方案受保护；老路的口令框记次数（不该被调）----
+    QString strErr;
+    expect(setProtection(&pRig->sol, QStringLiteral("s3cret"), &strErr), "solution protected", strErr);
+    auto* pGate = new SolutionGate(pRig->sol);   // 20261027 ZJH 不释放
+    int nOldAsk = 0;
+    pGate->setPasswordFn([&nOldAsk](QWidget*, const QString&, const QString&) {
+        ++nOldAsk;
+        return std::optional<QString>();
+    });
+    pWin->setSolutionGate(pGate);
+    // ---- 产线受 PLC 控制 ----
+    auto* pFake = new LineCtlFake;          // 20261027 ZJH 不释放
+    auto* pRt = new qv::LineRuntime;
+    pRt->setSteps(pFake->steps());
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pWin->setLineRuntime(pRt);
+    pRt->setRemoteControlled(true);
+    int nOldLogin = 0;   // 20261027 ZJH 老路的登录框（提权函数）被调了几次（不该被调）
+    PermGuard::instance().setElevateFn([&nOldLogin](Capability) {
+        ++nOldLogin;
+        return false;
+    });
+    PermGuard::instance().logout();   // 20261027 ZJH 操作员
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    QPushButton* pBtnSetup = topButton(pWin, QStringLiteral("调机"));
+    expect(pBtnSetup != nullptr, "setup button found");
+    if (!pBtnSetup) return 1;
+    quartz::test::WindowDepthProbe probe;
+    QSet<QWidget*> setDialogs;   // 20261027 ZJH 这一路上露过几个不同的框
+    QString strNote1, strNote2;  // 20261027 ZJH 第一下、第二下之后框里那一句
+    bool bWeakSeen = false;      // 20261027 ZJH 改口令段露了
+    const int nAuditUnlock0 = auditCount(QStringLiteral("方案保护：解锁"));
+    const int nAuditEnter0 = auditCount(QStringLiteral("调机态（手动）"));
+    // 第一下：工程师账号（弱口令）+ 方案口令 → 登上、露改口令段、停下
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        setDialogs.insert(pDlg);
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("engineer")));
+        pDlg->passwordEdit()->setText(QStringLiteral("engineer"));
+        pDlg->solutionEdit()->setText(QStringLiteral("s3cret"));
+        pDlg->enterButton()->click();
+        strNote1 = pDlg->note();
+        bWeakSeen = pDlg->weakShown();
+    });
+    // 第二下：改一个新口令 → 改口令、解锁过了，接管没勾 → 停下
+    QTimer::singleShot(500, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        setDialogs.insert(pDlg);
+        pDlg->newPasswordEdit()->setText(QStringLiteral("Gate-2026"));
+        pDlg->confirmEdit()->setText(QStringLiteral("Gate-2026"));
+        pDlg->enterButton()->click();
+        strNote2 = pDlg->note();
+    });
+    // 第三下：勾上接管 → 关框
+    QTimer::singleShot(800, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        setDialogs.insert(pDlg);
+        pDlg->takeOverBox()->setChecked(true);
+        pDlg->enterButton()->click();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(bWeakSeen && strNote1.contains(QStringLiteral("口令与用户名一样")), "a weak password shows the change-password part in the same box", strNote1);
+    expect(!probe.windowsAtMax().join(QLatin1Char(',')).contains(QStringLiteral("QMessageBox")), "no extra message box on the way", probe.windowsAtMax().join(QLatin1Char(',')));
+    expect(nRemind == 1, "the password change is reported once in the footer", QString::number(nRemind));
+    expect(strNote2.contains(QStringLiteral("接管")), "an unticked take-over keeps the box open", strNote2);
+    expect(setDialogs.size() == 1, "one box for the whole gate", QString::number(setDialogs.size()));
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup && PermGuard::instance().user() == QStringLiteral("engineer"), "the gate logs in and enters setup",
+           PermGuard::instance().user());
+    expect(nChanged == 1 && pUsers->verify(QStringLiteral("engineer"), QStringLiteral("Gate-2026"), nullptr), "the new password is stored", QString::number(nChanged));
+    expect(pRt->takenOver(), "the line is taken over");
+    expect(auditCount(QStringLiteral("方案保护：解锁")) == nAuditUnlock0 + 1 && auditCount(QStringLiteral("调机态（手动）")) == nAuditEnter0 + 1, "unlock and setup entry are audited");
+    expect(nOldAsk == 0 && nOldLogin == 0, "no old login or password box was used", QStringLiteral("ask=%1 login=%2").arg(nOldAsk).arg(nOldLogin));
+    expect(probe.maxDepth() <= 2, "the setup gate never goes deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
+    // ---- 回生产态（自动交还）、降成操作员；取消 → 留在生产态 ----
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    PermGuard::instance().logout();
+    pump(150);
+    QString strNoteWrong;   // 20261027 ZJH 口令错了那一句
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("engineer")));
+        pDlg->passwordEdit()->setText(QStringLiteral("engineer"));   // 20261027 ZJH 旧口令：已经改掉了
+        pDlg->enterButton()->click();
+        strNoteWrong = pDlg->note();
+        pDlg->reject();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(strNoteWrong.contains(QStringLiteral("用户名或口令不对")), "a wrong password says so in the box", strNoteWrong);
+    // 20261027 ZJH 评审：口令对了、方案口令也对了，最后一步取消——什么都没发生（框里只核不换人、不解锁）
+    pGate->clear();
+    QString strNoteSolution;   // 20261027 ZJH 方案口令错了那一句
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("engineer")));
+        pDlg->passwordEdit()->setText(QStringLiteral("Gate-2026"));
+        pDlg->solutionEdit()->setText(QStringLiteral("nope"));
+        pDlg->enterButton()->click();   // 20261027 ZJH 方案口令错：框里说一句、停在这一段
+        strNoteSolution = pDlg->note();
+        pDlg->solutionEdit()->setText(QStringLiteral("s3cret"));
+        pDlg->enterButton()->click();   // 20261027 ZJH 停在接管段（没勾）
+        pDlg->reject();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(AppMode::instance().mode() == AppMode::Mode::Run && PermGuard::instance().role() == Role::Operator && pGate->locked() && !pRt->takenOver(),
+           "cancelling after the checks passed changes nothing", PermGuard::instance().user());
+    expect(strNoteSolution.contains(QStringLiteral("方案口令不对")), "a wrong solution password says so in the box", strNoteSolution);
+    expect(AppMode::instance().mode() == AppMode::Mode::Run && PermGuard::instance().role() == Role::Operator, "cancelling the gate stays in production mode as operator");
+    // ---- 操作员账号：说清楚、不换人 ----
+    QString strNoteOp;
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("operator")));
+        pDlg->passwordEdit()->setText(QStringLiteral("operator"));
+        pDlg->enterButton()->click();
+        strNoteOp = pDlg->note();
+        pDlg->reject();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(strNoteOp.contains(QStringLiteral("操作员账号")) && PermGuard::instance().user() != QStringLiteral("operator"), "an operator account is refused without switching user", strNoteOp);
+    // ---- 弱口令选「这次先不改」：记进「稍后」名单、底栏提醒、照样进调机 ----
+    const int nRemindLater0 = nRemind;
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("admin")));
+        pDlg->passwordEdit()->setText(QStringLiteral("admin"));
+        pDlg->solutionEdit()->setText(QStringLiteral("s3cret"));
+        pDlg->enterButton()->click();   // 20261027 ZJH 露改口令段
+        pDlg->laterBox()->setChecked(true);
+        pDlg->takeOverBox()->setChecked(true);
+        pDlg->enterButton()->click();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(pLater->contains(QStringLiteral("admin")) && nRemind == nRemindLater0 + 1 && AppMode::instance().mode() == AppMode::Mode::Setup && PermGuard::instance().user() == QStringLiteral("admin"),
+           "choosing later records it, reminds once and still enters setup", QStringLiteral("remind=%1 user=%2").arg(nRemind - nRemindLater0).arg(PermGuard::instance().user()));
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    // ---- 变异 Z5：方案此刻是解开的（操作员这一会话解过），但要换人——换人会清锁，框里照样问方案口令（不然框关了之后还得再弹老口令框）----
+    PermGuard::instance().logout();
+    pump(150);
+    expect(pGate->unlockWith(QStringLiteral("s3cret"), QStringLiteral("用例")) && !pGate->locked(), "the operator session has unlocked the solution");
+    const int nOldAskZ5 = nOldAsk;
+    bool bSolutionAsked = false;   // 20261027 ZJH 框里露了方案口令这一段
+    QTimer::singleShot(200, [&] {
+        auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        bSolutionAsked = pDlg->solutionEdit()->isVisible();
+        pDlg->userBox()->setCurrentIndex(pDlg->userBox()->findData(QStringLiteral("engineer")));
+        pDlg->passwordEdit()->setText(QStringLiteral("Gate-2026"));
+        pDlg->solutionEdit()->setText(QStringLiteral("s3cret"));
+        if (pDlg->takeOverBox()->isVisible()) pDlg->takeOverBox()->setChecked(true);
+        pDlg->enterButton()->click();
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(300);
+    expect(bSolutionAsked && AppMode::instance().mode() == AppMode::Mode::Setup && nOldAsk == nOldAskZ5, "a user switch asks the solution password in the box even if it was unlocked",
+           QStringLiteral("asked=%1 oldAsk=%2").arg(bSolutionAsked).arg(nOldAsk - nOldAskZ5));
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    // ---- 已是工程师、方案已解、产线不受控：一个框都不弹，直接进 ----
+    pRt->setRemoteControlled(false);
+    PermGuard::instance().login(QStringLiteral("eng2"), Role::Engineer);
+    pump(150);
+    expect(pGate->unlockWith(QStringLiteral("s3cret"), QStringLiteral("用例")), "unlock for the no-box case");
+    bool bBoxShown = false;
+    QTimer::singleShot(200, [&bBoxShown] {
+        if (auto* pDlg = qobject_cast<SetupGateDialog*>(QApplication::activeModalWidget())) {
+            bBoxShown = true;
+            pDlg->reject();
+        }
+    });
+    fnRescue();
+    pBtnSetup->click();
+    ++nGen;
+    pump(400);
+    expect(!bBoxShown && AppMode::instance().mode() == AppMode::Mode::Setup, "nothing to ask: no box, straight into setup");
+    return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去
+}
+
 int scenarioDeviceComm() {
     auto* pSol = new qv::Solution();   // 20261020 ZJH 故意不释放（窗口引用它）
     QString strErr;
@@ -9040,6 +9280,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else if (strScenario == QStringLiteral("settings")) nRc = scenarioSettings();           // 20261027 ZJH P2-h2
     else if (strScenario == QStringLiteral("hostedpages")) nRc = scenarioHostedPages();     // 20261027 ZJH P2-h3
+    else if (strScenario == QStringLiteral("setupgate")) nRc = scenarioSetupGate();         // 20261027 ZJH P2-h5
     else std::printf("FAIL unknown scenario\n");
     std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
     std::fflush(stdout);
@@ -9488,6 +9729,14 @@ TEST_CASE("P2-h3 device and align windows hosted as setup pages: top bar entries
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS hostedpages")));
+}
+
+TEST_CASE("P2-h5 setup gate: one box asks login, weak password change, solution password and take-over as needed, at most two window levels") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("setupgate"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS setupgate")));
 }
 
 // 20261020 ZJH Q15b-P3 设备窗口「通讯」页

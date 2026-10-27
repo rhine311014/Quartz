@@ -543,6 +543,11 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 统一处理，**不在这里直接改布局**。两条路（用户点顶栏 / 别处程序化 setMode）汇到同一个槽，界面才不会
     // 出现"从某一条路进来时少刷了一半"的分岔
     connect(m_pTopBar, &TopBar::appModeToggled, this, [this](bool bSetup) {
+        // 20261027 ZJH P2-h5：接了闸门框——进调机走同一个框（身份 / 改口令 / 方案口令 / 接管一次问完）；没接照旧下面一道一道问
+        if (bSetup && m_bGateHooks && AppMode::instance().mode() != AppMode::Mode::Setup) {
+            if (!enterSetupFor(tr("进调机态"), QStringLiteral("调机态（手动）"))) m_pTopBar->setAppMode(false);   // i18n: skip（审计键）
+            return;
+        }
         // 20260915 ZJH M8-T1：进调机要「进入调机」能力（工程师/管理员）。操作员点了会弹登录框提权；取消就把顶栏的段退回「生产」
         if (bSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
             m_pTopBar->setAppMode(false);
@@ -2545,7 +2550,11 @@ void RunWindow::openPrecisionPage(QString strStation) {
         return;
     }
     // 20261012 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；体检会走平台，另要「做标定」能力
-    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    if (!bInSetup && m_bGateHooks) {   // 20261027 ZJH P2-h5：一个框问完、切态、记「调机态（精度体检）」
+        if (!enterSetupFor(tr("做精度体检"), QStringLiteral("调机态（精度体检）"))) return;   // i18n: skip（审计键）
+        bInSetup = true;
+    }
     if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
         m_pFooter->showHint(tr("精度体检要进调机态：需要工程师或管理员登录"), 3000);
         return;
@@ -3898,15 +3907,60 @@ void RunWindow::requestNodeSetup(QString strStation, QString strNode) {
     m_pFooter->showHint(tr("「%1」在工作台上调：参数在工作区，框选、训练、试跑都在这里").arg(strNode), 4000);
 }
 
+void RunWindow::setSetupGateHooks(SetupGateHooks hooks) {
+    m_gateHooks = std::move(hooks);
+    m_bGateHooks = true;
+}
+
 bool RunWindow::enterSetupFor(const QString& strWhat, const QString& strAuditKey) {
     if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;   // 20261027 ZJH 已在调机态
-    // 20261027 ZJH 同顶栏「调机」那几道：进入调机能力（操作员弹登录框提权）→ 方案口令 → 受 PLC 控制时接管 → 审计 → 切态
-    if (!PermGuard::instance().require(Capability::EnterSetup)) {
-        m_pFooter->showHint(tr("%1要进调机态：需要工程师或管理员登录").arg(strWhat), 3000);
-        return false;
+    if (m_bGateHooks) {
+        // 20261027 ZJH P2-h5：一个框问完——按此刻的情形现算要问哪几段（一段都不用问就不弹）
+        SetupGatePlan plan;
+        plan.strWhat = strWhat;
+        plan.bLogin = !PermGuard::instance().can(Capability::EnterSetup);
+        // 20261027 ZJH 换人会清掉解过的锁：要登录、方案又受保护时，方案口令这一段照样要问
+        plan.bSolution = m_pSolutionGate && (m_pSolutionGate->locked() || (plan.bLogin && isProtected(m_solution)));
+        plan.strSolution = m_solution.strName;
+        plan.bTakeOver = m_pLine && m_pLine->remoteControlled() && !m_pLine->takenOver();
+        plan.strTakeOverFrom = m_pLine ? m_pLine->remoteSourcesText() : QString();
+        bool bTakeOverAgreed = false;   // 20261027 ZJH 框里勾了接管
+        if (plan.needed()) {
+            SetupGateDialog dlg(plan, m_gateHooks, m_pSolutionGate, this);
+            if (dlg.exec() != QDialog::Accepted) return false;   // 20261027 ZJH 取消：什么都没发生（框里只核不换人）
+            // 20261027 ZJH 评审：框关了之后依次做——换人（发 userChanged：顶栏、审计「登录」、方案闸清锁）→ 按框里核过的方案口令解锁
+            if (!dlg.loginUser().isEmpty()) PermGuard::instance().login(dlg.loginUser(), dlg.loginRole());
+            if (!PermGuard::instance().can(Capability::EnterSetup)) return false;   // 20261027 ZJH 兜底（理论上框里已核过角色）
+            if (m_pSolutionGate && !dlg.solutionPassword().isEmpty() && !m_pSolutionGate->unlockWith(dlg.solutionPassword(), strWhat)) {
+                m_pFooter->showHint(m_pSolutionGate->lastError(), 4000);
+                return false;
+            }
+            bTakeOverAgreed = dlg.takeOverAgreed();
+        }
+        // 20261027 ZJH 框关了之后再兜一次（框里没露的情形此刻冒出来：别处换了型、PLC 刚接上）——照旧一道一道问
+        if (!requireSolutionUnlock(strWhat)) return false;
+        // 20261027 ZJH 评审 2：接管放在最后（之后只剩切态）：前面任何一道没过都不留下「生产态、线被调机接管」的状态
+        if (bTakeOverAgreed && m_pLine && m_pLine->remoteControlled() && !m_pLine->takenOver()) {
+            if (!PermGuard::instance().can(Capability::TakeOverLine)) {   // 20261027 ZJH 评审（次要）：同原来接管前再核能力
+                m_pFooter->showHint(tr("接管产线需要工程师或管理员登录"), 4000);
+                return false;
+            }
+            QString strErr;   // 20261015 ZJH 接不了的原因（忙）
+            if (!m_pLine->takeOver(foundation::Audit::user(), vision::TakeOverOrigin::Setup, &strErr)) {
+                m_pFooter->showHint(strErr, 5000);
+                return false;
+            }
+        }
+        if (!takeOverLineForSetup(strWhat)) return false;
+    } else {
+        // 20261027 ZJH 同顶栏「调机」那几道：进入调机能力（操作员弹登录框提权）→ 方案口令 → 受 PLC 控制时接管 → 审计 → 切态
+        if (!PermGuard::instance().require(Capability::EnterSetup)) {
+            m_pFooter->showHint(tr("%1要进调机态：需要工程师或管理员登录").arg(strWhat), 3000);
+            return false;
+        }
+        if (!requireSolutionUnlock(strWhat)) return false;
+        if (!takeOverLineForSetup(strWhat)) return false;
     }
-    if (!requireSolutionUnlock(strWhat)) return false;
-    if (!takeOverLineForSetup(strWhat)) return false;
     foundation::Audit::record(strAuditKey, QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),
                               QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));
     AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261027 ZJH modeChanged → applyAppMode 摆成调机态
@@ -6068,7 +6122,11 @@ bool RunWindow::solutionHasAssembly() const {
 
 void RunWindow::openAsmTraceRun(QString strStation, quint64 nRunSeq) {
     // 20261011 ZJH 同顶栏进调机：要「进入调机」能力（操作员弹登录框提权）与方案口令；有一道没过就留在生产态
-    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;
+    if (!bInSetup && m_bGateHooks) {   // 20261027 ZJH P2-h5：一个框问完、切态、记「调机态（看工步追踪）」
+        if (!enterSetupFor(tr("看工步追踪"), QStringLiteral("调机态（看工步追踪）"))) return;   // i18n: skip（审计键）
+        bInSetup = true;
+    }
     if (!bInSetup && !PermGuard::instance().require(Capability::EnterSetup)) {
         m_pFooter->showHint(tr("看工步追踪要进调机态：需要工程师或管理员登录"), 3000);
         return;

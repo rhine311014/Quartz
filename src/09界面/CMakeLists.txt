@@ -704,6 +704,9 @@ add_library(quartz_ui STATIC
     登录/ChangePasswordDialog.cpp
     登录/UserManagerPanel.h
     登录/UserManagerPanel.cpp
+    # 20261027 ZJH P2-h5：进调机的闸门框（身份 / 改口令 / 方案口令 / 接管一个框问完）
+    登录/SetupGateDialog.h
+    登录/SetupGateDialog.cpp
     # 20261011 ZJH Q2c-T11 方案保护的界面层：界面闸（受保护且本会话没解过 → 问口令）与配方管理「保护」三件事（TestSolutionLock.cpp）
     登录/ProtectionDialogs.h
     登录/ProtectionDialogs.cpp

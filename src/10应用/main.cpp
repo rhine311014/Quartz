@@ -1390,6 +1390,27 @@ int main(int argc, char* argv[]) {
         quartz::ui::AppSettings::setWeakPasswordLaterUsers(lstLater);
         window.footerHint(QCoreApplication::translate("quartz::app::main", "口令已修改"), 5000);
     };
+    // 20261027 ZJH P2-h5：进调机的闸门框（一个框问完身份 / 改口令 / 方案口令 / 接管）：用户表、「稍后」名单、改口令（写表 + 存盘 + 审计，同下面弱口令那条）
+    {
+        quartz::ui::SetupGateHooks gh;
+        gh.pStore = &userStore;
+        gh.fnWeakLater = [](const QString& strUser) { return quartz::ui::AppSettings::weakPasswordLaterUsers().contains(strUser); };
+        gh.fnMarkWeakLater = [](const QString& strUser) {
+            QStringList lst = quartz::ui::AppSettings::weakPasswordLaterUsers();
+            if (!lst.contains(strUser)) lst << strUser;
+            quartz::ui::AppSettings::setWeakPasswordLaterUsers(lst);
+        };
+        gh.fnChangePassword = [&userStore, strUsersPath](const QString& strUser, const QString& strNew, QString* pErr) {
+            if (!userStore.setPassword(strUser, strNew, pErr) || !userStore.save(strUsersPath, pErr)) return false;   // 内存里可能已改、盘上没改：照实说
+            quartz::foundation::Audit::record(QStringLiteral("用户/口令 %1").arg(strUser), QStringLiteral("*"), QStringLiteral("*"));   // 审计不记口令
+            QStringList lst = quartz::ui::AppSettings::weakPasswordLaterUsers();
+            lst.removeAll(strUser);
+            quartz::ui::AppSettings::setWeakPasswordLaterUsers(lst);
+            return true;
+        };
+        gh.fnRemind = [&window](const QString& strText) { window.footerHint(strText, 15000); };
+        window.setSetupGateHooks(gh);
+    }
     quartz::ui::PermGuard::instance().setElevateFn([&](quartz::ui::Capability cap) {
         bool bWeak = false;   // 20260925 ZJH B6
         const bool bOk = quartz::ui::LoginDialog::login(&window, userStore,
