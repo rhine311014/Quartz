@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-28 11:25
+> 保存时间: 2026-10-28 12:30
+> 触发原因（最新）: 用户 10-28 12:05「开始 P3」→ 方案三问选「先看原型再一口气做完 / 图标用 Lucide / 说明文字全部改悬停」；从 main 2c45e46d 开工作树 `p3-visual`（分支 `p3-visual-system`），全目标构建 0 警告；**P3-0 原型已发布，用户 12:45 选 A + 顶栏图标加字 + 区块标题条，P3-a 起连续做**。见第 0000000000000000000000000000000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 用户 10-28 11:16「都进行合并」——**P2 终审通过**：裁定 h-6、h-10（连同「更多设置…」保留、生产态改模板先进调机）、h-12 都照现状；**p2-zero-commission `--no-ff` 本地合进 main**（main 63d06a9f 是它的祖先、无冲突；带进 Q13e、Q13f、Q14、Q15、Q16、Q17、HC13、界面 P1、P2 与子进程退出修复共 70 个首父提交；不推送）。fix/ui-child-exit 分支与工作树已删。下一步 P3（用户定何时开），推送等用户说。
 > 触发原因（最新）: 用户 10-28 点头——**界面子进程退出卡死修复（fix/ui-child-exit，cc666835）`--no-ff` 并进 p2-zero-commission**（冲突三处两边各留；TestAsmUi.cpp 合起来超节数上限，只给它开 /bigobj；构建 0 警告，全量 4646 例 ×2 全绿；不推送）。P2 仍等终审：要拍的是裁定 h-10、h-12、h-6 与合 main 时机；终审汇报网页 https://claude.ai/artifact/UR4qH4nZwZqWKbEV4nWsEM
 > 触发原因（最新）: 里程碑——**P2-h6 生产视图同窗替换做完并本地提交**（评审（Sonnet）重要 3 条与次要按条修；变异 18 处 17 红（存活 1 处写成取舍：露出时趋势图重画看不到）；全量 4639 例 ×2 全绿）。P2-h 六块做完（P2 里程碑 4 完成），下一步写终审汇报。
@@ -141,6 +142,23 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 0000000000000000000000000000000000000000000000000000000000000000000. P3 视觉体系——用户选 A，P3-a 起连续做（工作树 p3-visual，分支 p3-visual-system，从 main 2c45e46d 开）
+
+**任务与授权**：用户 10-28 12:05「开始 P3」。方案（P3-0 原型 → a 令牌底座 → b 图标集 → c 顶栏三组 → d 原生控件 → e 状态色全量 + 横幅 → f 叠加图形 → g 空状态 → h 说明改悬停 → i 间距收口 → z 收尾）三问答复：
+「先看原型，再一口气做完」（P3-0 原型给用户挑一次，挑定后 a–z 连续做完、期间不停，用户只终审）；图标集「Lucide」（ISC，约 50 个 SVG 从 jsdelivr 的 lucide-static 下载进 resources/icons 并附许可证——下载已获同意）；P3-h「全部做」。
+范围出处：`docs/界面审核-2026-10-22.md` 第 4 节 P3 + `docs/界面审核-2026-10-22/B-视觉.md`（V3–V18）。
+
+- [x] 工作树 `p3-visual` 建好、全目标构建 0 警告 0 错误（`.tmp_test/p3/build0.log`）
+- [x] P3-0 原型第 1 版：`docs/prototypes/视觉体系/quartz-visual-system.html`（未提交），已发布 https://claude.ai/artifact/8GbPzQU873k6RB6PqVGZuh ；五屏（生产 / 调机检测工位 / 设备通讯 / 叠加图形 / 控件清单）× 现状 / A 蓝灰层次 / B 石墨紧凑 × 深 / 浅；Playwright 验过：各屏顶栏底栏不溢出、390 宽无横滚、控制台无报错
+- [x] 用户 12:45 定：**A 蓝灰层次、顶栏入口图标加字、区块要 28 px 标题条**（记忆 p3-visual-system-decisions）
+- [x] 设计 `docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md` + 计划 `docs/superpowers/plans/2026-10-28-p3-visual-system-plan.md`（P3-0 提交）
+- [ ] P3-a … P3-z 连续做（每段照 P2：用例先行、评审、变异、闸门、本地提交，不推送）——进度看本节下面的段落记录
+
+**已知限制**：实机截图脚本 `scripts/shot_setup.ps1` 要关沙箱（沙箱里 EnumWindows 找不到窗口），10-28 关沙箱被权限拦了；P3-z 实机截图要请用户放开或自己跑。
+原型配色实算（scratchpad contrast.py）：A 深 页面 #0B0E13 / 面板 #1A212E / 凸起 #262F40 / 凹陷 #0E1219 / 边框 #465267（边框对面板 2.05）；B 深 #0C0D0F / #1C1E22 / #282B31 / #0F1012 / #484D56（1.96）；浅色 A 边框 #98A4B5 对白 2.53。
+
+**下次会话应该做什么**：EnterWorktree(path=E:\DevelopmentTools\Quartz\.claude\worktrees\p3-visual)；看用户对原型的选择；没选就提醒用户看原型链接。
 
 ## 000000000000000000000000000000000000000000000000000000000000000000. 界面子进程退出卡死修复（分支 fix/ui-child-exit，cc666835；10-28 已 --no-ff 并进 p2-zero-commission）
 

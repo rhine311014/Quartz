@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 12:48 - P3-0 视觉体系原型与设计
+- **修改文件**: `docs/prototypes/视觉体系/quartz-visual-system.html`、`docs/prototypes/视觉体系/README.md`（新增）, `docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md`（新增）, `docs/superpowers/plans/2026-10-28-p3-visual-system-plan.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 12:05「开始 P3」；从 main 2c45e46d 开工作树 p3-visual（分支 p3-visual-system），全目标构建 0 警告。原型五屏（生产 / 调机检测工位 / 设备通讯 / 叠加图形 / 控件清单）× 现状 / A / B × 深浅，Playwright 验过顶栏底栏不溢出、390 宽不横滚、控制台干净；用户 12:45 选 A 蓝灰层次、顶栏图标加字、区块要标题条（另：Lucide 图标、说明全部改悬停、看完原型后一口气做完）。设计写清令牌四层底色与边框、信号 / 横幅 / 叠加色、刻度与字号角色、图标、顶栏三组、原生控件代理样式、横幅与危险按钮、叠加两遍画、空状态、悬停说明、区块标题条与间距；计划 a → i → z
+- **关联功能**: 界面 · P3 视觉体系
+
 ### 11:25 - P2 终审通过合进 main
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`；合并 `p2-zero-commission` → `main`
 - **修改类型**: 合并/文档
