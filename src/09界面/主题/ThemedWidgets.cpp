@@ -8,7 +8,9 @@
 #include <QMouseEvent>
 #include <QPainter>       // 20261028 ZJH P3-g：paintEmptyState
 #include <QPushButton>
+#include <QRegularExpression>   // 20261028 ZJH P3-h 评审 1：量提示宽时去掉标签
 #include <QStyle>
+#include <QTextDocument>        // 20261028 ZJH P3-h 评审 1：Qt::mightBeRichText
 #include <QToolTip>
 #include <QVBoxLayout>
 
@@ -185,9 +187,22 @@ InfoTip::InfoTip(const QString& strTip, QWidget* pParent) : QLabel(pParent) {
     connect(&Theme::instance(), &Theme::changed, this, [this] { refreshIcon(); });
 }
 
+// 20261028 ZJH P3-h 评审 1：悬停框里的说明文字（见头文件）
+QString wrappedTipText(const QString& strTip, int nMaxWidthPx) {
+    const bool bRich = Qt::mightBeRichText(strTip);   // 20261028 ZJH 本来就是富文本（如带 <b>）：不转义
+    static const QRegularExpression s_reTag(QStringLiteral("<[^>]*>"));   // 20261028 ZJH 标签（量宽时去掉）
+    const QString strPlain = bRich ? QString(strTip).remove(s_reTag) : strTip;   // 20261028 ZJH 量宽用的纯字
+    if (QFontMetrics(QToolTip::font()).horizontalAdvance(strPlain) <= nMaxWidthPx) return strTip;   // 20261028 ZJH 一行放得下：原样（短句不撑成 320 宽）
+    // 20261028 ZJH 纯文本里的 < & 要转义（「<数据根>」这类字不能被当成标签），换行转成 <br>
+    const QString strBody = bRich ? strTip : strTip.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+    // 20261028 ZJH 固定宽的单格表格：提示框按富文本折行、宽度就是这么宽（拼接而不用 arg：说明里可能带 %）
+    return QStringLiteral("<table width=\"") + QString::number(nMaxWidthPx) + QStringLiteral("\"><tr><td>") + strBody + QStringLiteral("</td></tr></table>");
+}
+
 void InfoTip::setTip(const QString& strTip) {
-    setToolTip(strTip);                                      // 20261028 ZJH 悬停出说明
-    setAccessibleDescription(strTip);                        // 20261028 ZJH 读屏也读得到
+    m_strTip = strTip;                                       // 20261028 ZJH P3-h 评审 1：记下原文（tip() 交回它）
+    setToolTip(wrappedTipText(strTip));                      // 20261028 ZJH 悬停出说明（长句限宽折行）
+    setAccessibleDescription(strTip);                        // 20261028 ZJH 读屏也读得到（原文，不带表格标签）
     setVisible(!strTip.isEmpty());                           // 20261028 ZJH 没说明就不摆
 }
 

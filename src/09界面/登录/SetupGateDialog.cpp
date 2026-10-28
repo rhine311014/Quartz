@@ -4,6 +4,7 @@
 #include "PermGuard.h"
 #include "ProtectionDialogs.h" // 20261027 ZJH 方案闸：按框里输的口令解锁
 #include "Theme.h"             // 20261027 ZJH 坏消息红字
+#include "ThemedWidgets.h"     // 20261028 ZJH P3-h：接管的说明收进 ⓘ（withInfoTip）
 #include "UserStore.h"
 
 #include <QCheckBox>
@@ -86,12 +87,12 @@ SetupGateDialog::SetupGateDialog(const SetupGatePlan& plan, SetupGateHooks hooks
     m_pBoxTakeOver = new QGroupBox(tr("接管产线"), this);
     {
         auto* pV = new QVBoxLayout(m_pBoxTakeOver);
-        auto* pText = new QLabel(tr("产线现在由 %1 控制：接管期间它的启停、复位命令不执行，回到生产态时自动交还。").arg(m_plan.strTakeOverFrom), m_pBoxTakeOver);
-        pText->setWordWrap(true);
         m_pTakeOver = new QCheckBox(tr("接管产线"), m_pBoxTakeOver);
         m_pTakeOver->setObjectName(QStringLiteral("gateTakeOver"));
-        pV->addWidget(pText);
-        pV->addWidget(m_pTakeOver);
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：谁在控制、接管期间怎样、何时交还——收进勾选框后面的 ⓘ（原来是勾选框上面一段常驻折行字，原字原样）
+        pV->addWidget(withInfoTip(m_pTakeOver,
+                                  tr("产线现在由 %1 控制：接管期间它的启停、复位命令不执行，回到生产态时自动交还。").arg(m_plan.strTakeOverFrom),
+                                  m_pBoxTakeOver));
     }
     m_pBoxTakeOver->setVisible(m_plan.bTakeOver);
     pRoot->addWidget(m_pBoxTakeOver);

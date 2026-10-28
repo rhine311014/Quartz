@@ -152,7 +152,7 @@ private:
     QPushButton* m_pBtnGrip = nullptr;             // 20261013 ZJH Q9c-T6 记抓取位
     ElidedChip* m_pGripChip = nullptr;             // 20261013 ZJH Q9c-T6 抓取位一句话（会让路）
     bool m_bLastGripOk = false;                    // 20261013 ZJH Q9c-T6 最近一次记抓取位成没成（用例读）
-    QLabel* m_pHeadNote = nullptr;                 // 20261013 ZJH Q9c-T6 头节点旁的主干说明（随滚动区内容重建；指针只在两次重建之间有效）
+    QLabel* m_pHeadNote = nullptr;                 // 20261013 ZJH Q9c-T6 头节点旁的主干说明（随滚动区内容重建；指针只在两次重建之间有效；20261028 ZJH P3-h：是 ⓘ，说明在 toolTip 里）
     QComboBox* m_pProduct = nullptr;               // 20261010 ZJH 品种下拉
     QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
     ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果

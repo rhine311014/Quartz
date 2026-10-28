@@ -6,10 +6,14 @@
 //   RegionHeader  区块标题条：28 px，凸起底 + 下边线 + 图标 + 粗字 + 右侧可挂按钮（用户选的原型 A）
 // 颜色一律在画 / 切主题时从令牌取，订阅 Theme::changed；样式表里只用对象名选择器（UIP1-qss-selectors 不许裸类名）
 #include "Icons.h"
+#include "UiMetrics.h"    // 20261028 ZJH P3-h：withInfoTip 的间隔取刻度令牌
 
 #include <QFrame>
+#include <QHBoxLayout>    // 20261028 ZJH P3-h：withInfoTip 的一行横排
 #include <QLabel>
 #include <QString>
+#include <QTabBar>        // 20261028 ZJH P3-h：addTabInfoTip 挂在页签按钮位
+#include <QTabWidget>     // 20261028 ZJH P3-h：addTabInfoTip 的页签控件
 #include <QWidget>
 
 #include <functional>
@@ -82,14 +86,55 @@ class InfoTip : public QLabel {
 public:
     explicit InfoTip(const QString& strTip = QString(), QWidget* pParent = nullptr);
     void setTip(const QString& strTip);   // 20261028 ZJH 说明文字（也是无障碍描述）
-    QString tip() const { return toolTip(); }
+    // 20261028 ZJH P3-h 评审 1：交回原文（悬停框里的 toolTip() 可能被包成限宽富文本，见 setTip）
+    QString tip() const { return m_strTip; }
 
 protected:
     void mousePressEvent(QMouseEvent* pEvent) override;   // 20261028 ZJH 点按也出说明（触摸屏没有悬停）
 
 private:
     void refreshIcon();
+    QString m_strTip;   // 20261028 ZJH P3-h 评审 1：说明原文（用例、读屏读它）
 };
+
+// 20261028 ZJH P3-h 评审 1（设计 §8「最宽 320 px、自动换行」）：悬停框里的说明文字——Qt 的提示框只有富文本才折行，纯文本一句长话
+// 会拉成一两千像素的一行。短句（一行放得下 nMaxWidthPx）原样交回；长句包成固定宽的表格富文本让它折行（纯文本先转义，已是富文本的原样包）。
+// 返回: 交给 setToolTip / QToolTip::showText 的字
+QString wrappedTipText(const QString& strTip, int nMaxWidthPx = 320);
+
+// 20261028 ZJH P3-h（设计 §8，审核 V13）：常驻折行说明收进 ⓘ 之后的摆法——「说明所解释的那个东西」后面紧跟一个 ⓘ。
+// 一行容器 = [主控件][ⓘ][弹簧]：主控件（字段名标签 / 勾选框 / 小标题）换父到这一行里，调用方把返回的行摆到原来摆主控件的位置
+// （表单的标签格、竖排布局里那一格）。ppTip 交回这个 ⓘ（要改说明、跟着露藏时用；可空）。
+// 注意：主控件会换父——自动互斥的单选钮别用它（换了父就不再与原来的兄弟同组），改用横排布局把 ⓘ 摆在它后面
+inline QWidget* withInfoTip(QWidget* pLead, const QString& strTip, QWidget* pParent, InfoTip** ppTip = nullptr) {
+    auto* pRow = new QWidget(pParent);                        // 20261028 ZJH 一行的容器（透明，不画底）
+    auto* pLay = new QHBoxLayout(pRow);                       // 20261028 ZJH 横排
+    pLay->setContentsMargins(0, 0, 0, 0);                     // 20261028 ZJH 不留边：与原来单摆主控件时对齐
+    pLay->setSpacing(uiTokens().nSpace1);                     // 20261028 ZJH 主控件与 ⓘ 之间 4 px（刻度令牌）
+    pLay->addWidget(pLead);                                   // 20261028 ZJH 主控件（换父到本行）
+    auto* pTip = new InfoTip(strTip, pRow);                   // 20261028 ZJH ⓘ：悬停 / 点按出原来那段说明
+    pLay->addWidget(pTip, 0, Qt::AlignVCenter);               // 20261028 ZJH 紧跟主控件、竖直居中
+    pLay->addStretch(1);                                      // 20261028 ZJH 余宽放右边（ⓘ 不被推到行尾）
+    if (ppTip) *ppTip = pTip;                                 // 20261028 ZJH 调用方要就交回
+    return pRow;                                              // 20261028 ZJH 交回这一行
+}
+
+// 20261028 ZJH P3-h 评审 3：表单行的字段名标签（带伙伴）——QFormLayout::addRow(字串, 字段) 原来会自动 setBuddy（Alt 快捷键跳到字段、
+// 读屏把字段名读给字段）；改成 addRow(withInfoTip(标签, …), 字段) 之后标签是手建的，伙伴要自己设
+inline QLabel* buddyLabel(const QString& strText, QWidget* pBuddy, QWidget* pParent) {
+    auto* pLabel = new QLabel(strText, pParent);   // 20261028 ZJH 字段名
+    pLabel->setBuddy(pBuddy);                      // 20261028 ZJH 伙伴 = 它说的那个字段
+    return pLabel;                                 // 20261028 ZJH 交回（给 withInfoTip 当主控件）
+}
+
+// 20261028 ZJH P3-h：整页的说明（页里没有字段名 / 小标题可挂）挂在这一页的页签上——页签标题就是这一页的标题。
+// ⓘ 放在页签右侧按钮位（QTabBar::setTabButton）；返回这个 ⓘ（用例读说明用）
+inline InfoTip* addTabInfoTip(QTabWidget* pTabs, int nIndex, const QString& strTip) {
+    if (!pTabs || nIndex < 0 || nIndex >= pTabs->count()) return nullptr;   // 20261028 ZJH 防御：没有页签控件 / 页没加进去 / 下标越界（P3-h 评审：越界的 ⓘ 会游离在页签条左上角）
+    auto* pTip = new InfoTip(strTip, pTabs->tabBar());        // 20261028 ZJH ⓘ 归页签条所有
+    pTabs->tabBar()->setTabButton(nIndex, QTabBar::RightSide, pTip);   // 20261028 ZJH 摆在这个页签标题右边
+    return pTip;                                              // 20261028 ZJH 交回
+}
 
 // ---------------------------------------------------------------------------
 // 20261028 ZJH 区块标题条

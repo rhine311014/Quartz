@@ -199,12 +199,20 @@ DeviceWindow::DeviceWindow(vision::Solution& solution, DeviceHooks hooks, Previe
     auto* pLayout = new QVBoxLayout(this);
     m_pTabs = new QTabWidget(this);
     m_pTabs->addTab(buildCameraPage(), tr("相机"));
-    m_pTabs->addTab(buildStationPage(), tr("工位"));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：工位页整页的说明（页里没有字段名可挂）收进页签「工位」上的 ⓘ（原来是页顶一段常驻说明，原字原样）
+    addTabInfoTip(m_pTabs, m_pTabs->addTab(buildStationPage(), tr("工位")),
+                  tr("每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。"
+                     "改了停手片刻就自动生效：先检查能不能装配，过了才写进方案并重装工位。"
+                     "IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。"));
     m_pIoPage = buildIoPage();                                // 20260929 ZJH M9 C6d
     m_pTabs->addTab(m_pIoPage, QStringLiteral("IO"));
     m_pMotionPage = buildMotionPage();                        // 20261014 ZJH Q11b-T5
     m_pTabs->addTab(m_pMotionPage, tr("运动"));
-    m_pTabs->addTab(buildAcqPage(), tr("采集序列"));         // 20261014 ZJH Q10c-T4
+    // 20261014 ZJH Q10c-T4
+    // 20261028 ZJH P3-h：采集序列页整页的说明收进页签「采集序列」上的 ⓘ（原来是页顶一段常驻说明，原字原样）
+    addTabInfoTip(m_pTabs, m_pTabs->addTab(buildAcqPage(), tr("采集序列")),
+                  tr("采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。"
+                     "同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。"));
     m_pCommPage = new CommPage(m_hooks.comm, this);           // 20261020 ZJH Q15b-P2：通讯插件实例（钩子是组合根的 installCommHooks 装的）
     m_pTabs->addTab(m_pCommPage, tr("通讯"));
     pLayout->addWidget(m_pTabs);
@@ -972,11 +980,7 @@ void DeviceWindow::pollPreview() {
 QWidget* DeviceWindow::buildStationPage() {
     auto* pPage = new QWidget(this);
     auto* pLay = new QVBoxLayout(pPage);
-    auto* pHint = new QLabel(tr("每个工位用哪台相机、怎么触发。一台相机被几个工位共用时，它们的触发必须一致（相机只有一份触发设置）。"
-                                            "改了停手片刻就自动生效：先检查能不能装配，过了才写进方案并重装工位。"
-                                            "IO 触发：选 IO 设备、输入线与沿；结果输出：每条记录按 OK / NG 在对应线上打一个脉冲（不接 = 不打）。"), pPage);
-    pHint->setWordWrap(true);
-    pLay->addWidget(pHint);
+    // 20261028 ZJH P3-h：原来页顶这段说明挪到页签「工位」上的 ⓘ（构造函数里 addTabInfoTip）
     m_pStationTable = new QTableWidget(0, kBindCols, pPage);
     m_pStationTable->setHorizontalHeaderLabels({tr("工位"), tr("相机"), tr("触发"), tr("触发线"),
                                                 tr("边沿"), tr("延时 µs"), tr("超时 ms"),
@@ -1138,13 +1142,12 @@ QWidget* DeviceWindow::buildIoPage() {
     auto* pPage = new QWidget(this);
     auto* pLay = new QHBoxLayout(pPage);
     auto* pLeft = new QVBoxLayout();
-    pLeft->addWidget(new QLabel(tr("方案里的 IO 设备"), pPage));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：IO 页的说明收进字段名「方案里的 IO 设备」后面的 ⓘ（原来是列表下面一段常驻说明，原字原样）
+    pLeft->addWidget(withInfoTip(new QLabel(tr("方案里的 IO 设备"), pPage),
+                                 tr("IO 设备在方案的 io 段里配。这里看各路输入、点按钮开关输出、调光源亮度。"
+                                    "手动输出和产线的结果信号 / 塔灯用的是同一路，产线在跑时慎用；手动写入都记审计。"), pPage));
     m_pListIo = new QListWidget(pPage);
     pLeft->addWidget(m_pListIo, 1);
-    auto* pHint = new QLabel(tr("IO 设备在方案的 io 段里配。这里看各路输入、点按钮开关输出、调光源亮度。"
-                                            "手动输出和产线的结果信号 / 塔灯用的是同一路，产线在跑时慎用；手动写入都记审计。"), pPage);
-    pHint->setWordWrap(true);
-    pLeft->addWidget(pHint);
     pLay->addLayout(pLeft, 1);
     auto* pRight = new QVBoxLayout();
     m_pIoPanel = new QWidget(pPage);
@@ -1330,15 +1333,14 @@ QWidget* DeviceWindow::buildMotionPage() {
     auto* pPage = new QWidget(this);                             // 20261014 ZJH 页
     auto* pLay = new QHBoxLayout(pPage);                         // 20261014 ZJH 左列表、右详情
     auto* pLeft = new QVBoxLayout();                             // 20261014 ZJH 左列
-    pLeft->addWidget(new QLabel(tr("方案里的运动设备"), pPage));
+    // 20261014 ZJH 评审 A-I5 / B-M6：页面说明照实写（停止会锁住设备；品牌是运动插件报的品牌名）
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这段说明收进字段名「方案里的运动设备」后面的 ⓘ（原来是列表下面一段常驻说明，原字原样）
+    pLeft->addWidget(withInfoTip(new QLabel(tr("方案里的运动设备"), pPage),
+                                 tr("运动设备在方案的 motion 段里配（品牌 = 运动插件报的品牌名、设备 = 插件里的设备名）。这里看各轴位置与状态、点动、停止、复位故障。"
+                                    "点动经用到这根轴的装配工位的触发中枢借用：工位在跑动作时不能点动。「停止」会锁住这台设备——装配工位、精度体检、点动都不能再动它，"
+                                    "按「解除停止」才放开。点动、停止、解除、复位都记审计。"), pPage));
     m_pListMotion = new QListWidget(pPage);                      // 20261014 ZJH 设备列表
     pLeft->addWidget(m_pListMotion, 1);
-    // 20261014 ZJH 评审 A-I5 / B-M6：页面说明照实写（停止会锁住设备；品牌是运动插件报的品牌名）
-    auto* pHint = new QLabel(tr("运动设备在方案的 motion 段里配（品牌 = 运动插件报的品牌名、设备 = 插件里的设备名）。这里看各轴位置与状态、点动、停止、复位故障。"
-                                "点动经用到这根轴的装配工位的触发中枢借用：工位在跑动作时不能点动。「停止」会锁住这台设备——装配工位、精度体检、点动都不能再动它，"
-                                "按「解除停止」才放开。点动、停止、解除、复位都记审计。"), pPage);
-    pHint->setWordWrap(true);                                    // 20261014 ZJH 折行
-    pLeft->addWidget(pHint);
     pLay->addLayout(pLeft, 1);
     auto* pRight = new QVBoxLayout();                            // 20261014 ZJH 右栏
     m_pMotionPanel = new QWidget(pPage);                         // 20261014 ZJH 右栏容器
@@ -1672,10 +1674,7 @@ bool DeviceWindow::resetMotionForTest() {
 QWidget* DeviceWindow::buildAcqPage() {
     auto* pPage = new QWidget(this);                         // 20261014 ZJH 页
     auto* pLay = new QVBoxLayout(pPage);                     // 20261014 ZJH 竖排：说明、表、按钮行、页脚
-    auto* pHint = new QLabel(tr("采集序列在方案的 acquisition 段（MERLIC 序列文件 v2.0 格式，可直接导入 MERLIC 的 .seq）。"
-                                "同 MERLIC，这里不编辑序列：改序列就改文件再导入。有问题的序列照样列出、悬停看原因，装配工位引用它时装配会拒。"), pPage);
-    pHint->setWordWrap(true);                                // 20261014 ZJH 窄窗口换行
-    pLay->addWidget(pHint);
+    // 20261028 ZJH P3-h：原来页顶这段说明挪到页签「采集序列」上的 ⓘ（构造函数里 addTabInfoTip）
     m_pAcqTable = new QTableWidget(0, 4, pPage);             // 20261014 ZJH 名字 / 通道 / 图像 / 状态
     m_pAcqTable->setHorizontalHeaderLabels({tr("名字"), tr("通道"), tr("图像"), tr("状态")});
     m_pAcqTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读
@@ -1692,9 +1691,9 @@ QWidget* DeviceWindow::buildAcqPage() {
     pBtnRow->addStretch(1);
     pLay->addLayout(pBtnRow);
     // 20261014 ZJH Q10c 评审 B-I5：相机参数集只读列出——同序列，参数集写在方案文件里（cameras.<相机>.paramSets），这里只看
-    auto* pSetHint = new QLabel(tr("相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.<相机>.paramSets 里，这里只看）"), pPage);
-    pSetHint->setWordWrap(true);                             // 20261014 ZJH 窄窗口换行
-    pLay->addWidget(pSetHint);   // 20261014 ZJH 说明在表上方
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：表上方只留短标题「相机参数集」，括号里的说明连同原句收进它后面的 ⓘ（原字原样）
+    pLay->addWidget(withInfoTip(new QLabel(tr("相机参数集"), pPage),
+                                tr("相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.<相机>.paramSets 里，这里只看）"), pPage));   // 20261014 ZJH 说明在表上方
     m_pParamSetTable = new QTableWidget(0, 3, pPage);        // 20261014 ZJH 相机 / 参数集 / 参数
     m_pParamSetTable->setHorizontalHeaderLabels({tr("相机"), tr("参数集"), tr("参数")});   // 20261014 ZJH 三列表头
     m_pParamSetTable->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261014 ZJH 只读

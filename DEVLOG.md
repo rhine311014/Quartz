@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 23:30 - P3-h 常驻说明收进 ⓘ
+- **修改文件**: `src/09界面/主题/ThemedWidgets.h/.cpp`（withInfoTip / addTabInfoTip / buddyLabel / wrappedTipText，InfoTip 存原文）, `设备页/DeviceWindow.cpp`, `装配/`（AsmWizardPage.h/.cpp、AsmStageBoard.cpp、AsmMachinePanel.cpp）, `对位页/AlignWindow.cpp`, `运行画面/`（LimitSheetPanel、RecipeDiffPanel、LimitEditDialog、PropertyPanel）, `系统页/`（SystemSettingsPage、StorageSettingsPanel、NewRecipeDialog、NewSolutionDialog、AddStationDialog、RenameStationDialog）, `登录/`（SetupGateDialog、UserManagerPanel）, `编辑器/FieldPickerDialog.cpp`, `标定页/CalibWizard.cpp`, `节点设置/CavityPage.cpp`, `布局/UiPropertyPanel.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3h）、`TestSourceRules.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 子代理做 P3-h（设计 §8，审核 V13，用户「全部做」），我评审后修。44 段常驻折行说明收进 ⓘ（原句原样、仍走 tr）：紧跟它解释的字段名 / 勾选框 / 小标题 / 按钮（withInfoTip 一行 = 主控件 + ⓘ + 弹簧），整页说明挂页签（设备页「工位」「采集序列」、对位页三页、存储页「磁盘与清理」）；2 处操作提示留一行次要字色（用户管理、多图层序）；动态状态 / 结果 / 出错行与警示（「已有标定会被覆盖」等）不动。新源码规则「P3-h resident explanation labels are budgeted」（50 个文件 102 处逐文件预算带理由，超出与低于都报）；P3-i 例外删一条（SystemSettingsPage 那段说明已不在）。评审（Sonnet 读暂存区，scratchpad p3h-review.md）：信息零丢失、无功能缺陷；重要 1：Qt 提示框只有富文本才折行，长说明会拉成一两千像素的一行 → InfoTip 存原文、悬停框里长句包成 320 px 宽的表格富文本（纯文本先转义，短句原样），用例真弹一次提示框量宽；次要修：表单字段名手建后补伙伴（buddyLabel，4 处）、直接摆进行里的 ⓘ 竖直居中（15 处）、addTabInfoTip 防越界、改限框原因行起始藏起、孤儿 include 三处、行尾注释；补用例（提示框限宽折行、短句不包、伙伴、设备页两个页签 ⓘ）。取舍：评审点名的几句「操作员要看的约束」（上下限表「不单独存盘」、接管期间命令不执行、改名要停线重装、闲置退回提醒、标定四种模式说明）按用户「说明全改悬停」收进 ⓘ，各自紧跟在决策点旁边；页签加 ⓘ 约宽 20 px、窄窗口页签字可能省略，P3-z 实机看。变异 6 + 4 处全红；全目标构建 0 警告；全量 4670 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS
+- **关联功能**: 界面 · P3 视觉体系
+
 ### 21:35 - P3-g/i 空状态、标题条与刻度
 - **修改文件**: `src/09界面/主题/`（ThemedWidgets.h/.cpp 新增 paintEmptyState、RegionHeader::titleLabel；UiMetrics.h 新增 hvMargins / uiTokens；IconNames.h；QuartzStyle.cpp）, `运行画面/`（VerdictBlock.h/.cpp、AlarmPanel.h/.cpp、CheckItemTable.h/.cpp、RailBar.h/.cpp、SetupStationList.h/.cpp、LimitSheetPanel.h/.cpp、HistoryPanel.h/.cpp、RecipeManagerPage.h/.cpp、RunWindow.cpp、StationGrid.cpp、StationTile.cpp、TopBar.cpp 等 26 个）, `编辑器/`（FlowEditController.cpp、FlowListView.h/.cpp、ToolBox.h/.cpp 等 12 个）, `工具流程/`（ToolWorkspace.h/.cpp、ToolFlowView.cpp、ExposePage.cpp）, `装配/` 8 个, `节点设置/` 8 个, `对位页/` 4 个, `设备页/`（CommPage.cpp、DeviceWindow.h/.cpp）, `模板制作/` 3 个, `布局/` 3 个, `统计/`（SpcChart.cpp、SpcPanel.cpp）, `图集/ImageSetPanel.h/.cpp`, 其余目录各 1–2 个, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3gi）、`TestSourceRules.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 新增/修改

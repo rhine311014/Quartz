@@ -5,9 +5,9 @@
 #include "PermGuard.h"   // 20261027 ZJH 评审 1：写之前再核「系统设置」能力
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（认得的语言、下拉里的名字）
 #include "StorageSettingsPanel.h"
-#include "Theme.h"   // 20260925 ZJH A8：说明文字用次要色
 #include "IconNames.h"   // 20261028 ZJH P3-b：返回按钮的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（InfoTip / withInfoTip）
 #include "UserManagerPanel.h"
 
 #include <QCheckBox>
@@ -39,25 +39,18 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
     // 20260925 ZJH A8：**说明直接摆在每一项下面，并逐项写明什么时候生效**。原先说明只藏在悬停提示里，
     // 底部一句「改动下次启动生效」管所有项——对「改参自动重跑」是错的（它每次改参都现读，当场就生效）。
     // 次要色小字：是说明，不是另一个选项
-    auto addDesc = [this, pLayout](const QString& strText) {
-        auto* pDesc = new QLabel(strText, this);
-        pDesc->setTextFormat(Qt::PlainText);
-        pDesc->setWordWrap(true);
-        pDesc->setContentsMargins(22, 0, 0, 6);   // 与复选框的文字对齐（缩过勾选框那一格）
-        pDesc->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
-        pLayout->addWidget(pDesc);
-        m_vecDim.append(pDesc);   // 20261027 ZJH 评审 3：换主题时重新上色
-    };
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：逐项的说明（连同生效时机）收进紧跟在这一项后面的 ⓘ——悬停 / 点按出原句（原字原样 tr），
+    // 页面不再一项一段常驻小字。原来的「缩过勾选框那一格」留边与换主题重新上色随说明标签一起去掉（ⓘ 自己跟主题）
     m_pChkAutoStart = new QCheckBox(tr("启动后自动运行工位"), this);
-    pLayout->addWidget(m_pChkAutoStart);
-    addDesc(tr("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，"
-                           "由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。"));
+    // 20261028 ZJH P3-h：一行 = 勾选框 + ⓘ（说明原样）
+    pLayout->addWidget(withInfoTip(m_pChkAutoStart, tr("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，"
+                                                       "由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。"), this));
     // 20260914 ZJH M1-T4（D3）：缺省开。关它的场景是大图 + 慢算子，每敲一个数字就跑一遍会卡手
     // 20260925 ZJH A8：主窗口试跑之后改参也会自动重跑（FlowEditController::scheduleAutoRun），名字跟着改
     m_pChkAutoRun = new QCheckBox(tr("改参数后自动重跑这个节点"), this);
-    pLayout->addWidget(m_pChkAutoRun);
-    addDesc(tr("勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
-                           "图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。"));
+    // 20261028 ZJH P3-h：一行 = 勾选框 + ⓘ（说明原样）
+    pLayout->addWidget(withInfoTip(m_pChkAutoRun, tr("勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
+                                                     "图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。"), this));
     // 20260925 ZJH B6：闲置自动退回操作员。Ruling B6：缺省关——开了会误伤盯着实时画面调机的工程师；开了缺省 15 分钟
     {
         auto* pRowIdle = new QHBoxLayout;
@@ -69,23 +62,25 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         m_pSpinIdle->setFocusPolicy(Qt::StrongFocus);   // 20261027 ZJH 评审 2：滚轮不给焦点（扫过不改：见下面的去抖只在有焦点时起）
         pRowIdle->addWidget(m_pChkIdle);
         pRowIdle->addWidget(m_pSpinIdle);
+        // 20261028 ZJH P3-h：说明收进 ⓘ，紧跟在「闲置 N 分钟」这句话后面（勾选框的字与分钟数连起来才是这一项）
+        pRowIdle->addWidget(new InfoTip(tr("勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——"
+                                           "离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。"
+                                           "盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。"), this), 0, Qt::AlignVCenter);
         pRowIdle->addStretch(1);
         pLayout->addLayout(pRowIdle);
     }
-    addDesc(tr("勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——"
-                           "离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。"
-                           "盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。"));
     // 20260929 ZJH P6a（设计 P6，裁定 P6-b）：界面语言——重启生效。下拉里每种语言用它自己的写法（「中文」「English」），切到哪种都认得出来
     {
         auto* pRowLang = new QHBoxLayout;
         pRowLang->addWidget(new QLabel(tr("界面语言"), this));
+        // 20261028 ZJH P3-h：说明收进字段名「界面语言」后面的 ⓘ（原字原样）
+        pRowLang->addWidget(new InfoTip(tr("界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。"), this), 0, Qt::AlignVCenter);
         m_pComboLang = new QComboBox(this);
         for (const QString& strCode : i18n::languageCodes()) m_pComboLang->addItem(i18n::languageName(strCode), strCode);
         pRowLang->addWidget(m_pComboLang);
         pRowLang->addStretch(1);
         pLayout->addLayout(pRowLang);
     }
-    addDesc(tr("界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。"));
     m_pNote = new QLabel(this);
     m_pNote->setObjectName(QStringLiteral("generalNote"));
     m_pNote->setTextFormat(Qt::PlainText);
@@ -137,10 +132,7 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
     });
     m_pComboLang->setFocusPolicy(Qt::StrongFocus);   // 20261027 ZJH 评审 2：滚轮扫过不改语言
     m_pComboLang->installEventFilter(this);
-    connect(&Theme::instance(), &Theme::changed, this, [this] {   // 20261027 ZJH 评审 3：常驻页要跟主题
-        const QString strDim = QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name());
-        for (QLabel* p : m_vecDim) p->setStyleSheet(strDim);
-    });
+    // 20261028 ZJH P3-h：原来这里订阅 Theme::changed 给常驻说明字重新上色（20261027 ZJH 评审 3：常驻页要跟主题）——说明收进 ⓘ 后没有要上色的字了，ⓘ 自己跟主题
     reload();
 }
 
@@ -212,9 +204,10 @@ SystemSettingsPage::SystemSettingsPage(QWidget* pParent) : QWidget(pParent) {
     pTop->addWidget(m_pBtnBack);
     pTop->addWidget(pTitle);
     // 20261027 ZJH 评审（次要）/ 裁定 h-8：系统设置是整机的、改了就生效、记审计，不进调机的撤销栈——顶上说一句
-    auto* pUndoNote = new QLabel(tr("改了就生效、记进审计；系统设置不进调机的撤销（Ctrl+Z 撤的是方案 / 配方的改动），要回去就改回去"), this);
-    pUndoNote->setWordWrap(true);
-    pTop->addWidget(pUndoNote, 1);
+    // 20261028 ZJH P3-h：这句收进标题「系统设置」后面的 ⓘ（原字原样），顶行不再常驻一段说明
+    auto* pUndoTip = new InfoTip(tr("改了就生效、记进审计；系统设置不进调机的撤销（Ctrl+Z 撤的是方案 / 配方的改动），要回去就改回去"), this);
+    pTop->addWidget(pUndoTip);   // 20261028 ZJH 紧跟标题
+    pTop->addStretch(1);         // 20261028 ZJH 余宽放右边（原来由说明标签吃掉）
     pRoot->addLayout(pTop);
     connect(m_pBtnBack, &QPushButton::clicked, this, &SystemSettingsPage::backRequested);
 

@@ -58,6 +58,8 @@
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
+#include "ThemedWidgets.h"       // 20261028 ZJH P3-h 被测：页签上的 ⓘ（InfoTip）
+#include <QTabBar>               // 20261028 ZJH P3-h：读页签右侧按钮位
 #include "AlignWindow.h"         // 20261027 ZJH P2-h3 被测：对位窗口挂成页
 #include "SetupGateDialog.h"     // 20261027 ZJH P2-h5 被测：进调机的闸门框
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
@@ -7335,6 +7337,16 @@ int scenarioAcqImport() {
     bool bHasTab = false;   // 20261014 ZJH 有「采集序列」页
     for (int i = 0; pTabs && i < pTabs->count(); ++i) bHasTab = bHasTab || pTabs->tabText(i) == QStringLiteral("采集序列");
     expect(bHasTab, "device window has the acquisition page");
+    // 20261028 ZJH P3-h 评审 4：「工位」「采集序列」两页原来页顶的常驻说明挂在页签上的 ⓘ（提示里是原句）
+    QString strStationTip;   // 20261028 ZJH 「工位」页签 ⓘ 的说明
+    QString strAcqTip;       // 20261028 ZJH 「采集序列」页签 ⓘ 的说明
+    for (int i = 0; pTabs && i < pTabs->count(); ++i) {
+        const auto* pTabTip = qobject_cast<InfoTip*>(pTabs->tabBar()->tabButton(i, QTabBar::RightSide));   // 20261028 ZJH 页签右侧按钮位
+        if (pTabs->tabText(i) == QStringLiteral("工位") && pTabTip) strStationTip = pTabTip->tip();
+        if (pTabs->tabText(i) == QStringLiteral("采集序列") && pTabTip) strAcqTip = pTabTip->tip();
+    }
+    expect(strStationTip.size() > 20 && strAcqTip.size() > 20, "the station and acquisition pages carry their explanation as a tab info tip",
+           strStationTip.left(30) + QStringLiteral(" | ") + strAcqTip.left(30));
     QTableWidget* pTable = pWin->acqTable();
     expect(pTable && pTable->rowCount() == 1, "one sequence listed");
     if (!pTable) return 1;

@@ -3,6 +3,7 @@
 
 #include "NewSolution.h"   // nextFreeName：缺省名
 #include "Theme.h"         // 红字、次要色
+#include "ThemedWidgets.h"  // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -49,9 +50,11 @@ NewRecipeDialog::NewRecipeDialog(const QString& strCurrentRecipe, const QStringL
     m_pDefaults = new QRadioButton(tr("全部用缺省（各工具标「本配方尚未设定」；当前配方没存的改动先存回它）"), this);
     pStart->addWidget(m_pCopy);
     pStart->addWidget(m_pDefaults);
-    pForm->addRow(tr("起点"), pStart);
+    // 20261024 ZJH 两层说清——20261028 ZJH P3-h（设计 §8，审核 V13）：「配方不动方案那一层」的说明收进字段名「起点」后面的 ⓘ（原来是表单下面一段常驻小字，原字原样）
+    pForm->addRow(withInfoTip(new QLabel(tr("起点"), this),
+                              tr("不用动：%1 个工位、工具流程、相机、标定、PLC 地址——它们属于方案，所有配方共用。").arg(nStations), this),
+                  pStart);
     pOuter->addLayout(pForm);
-    pOuter->addWidget(makeText(tr("不用动：%1 个工位、工具流程、相机、标定、PLC 地址——它们属于方案，所有配方共用。").arg(nStations), t.colorTextDim, this));   // 20261024 ZJH 两层说清
     m_pError = makeText(QString(), t.colorNgText, this);   // 20261024 ZJH 拒绝原因
     m_pError->hide();                                      // 20261024 ZJH 拒了才露
     pOuter->addWidget(m_pError);

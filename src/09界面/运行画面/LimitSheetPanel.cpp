@@ -1,10 +1,9 @@
 // 20260925 ZJH B8：判定上下限总表面板（见 LimitSheetPanel.h 头注）
 #include "LimitSheetPanel.h"
-#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
-#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态（20261028 ZJH P3-h：口径收进 ⓘ，InfoTip 也在这里）
 
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
@@ -43,7 +42,15 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pHead = new QLabel(this);
     m_pHead->setTextFormat(Qt::PlainText);   // 工位名、节点名来自方案
     m_pHead->setWordWrap(true);
-    pRoot->addWidget(m_pHead);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：表头一行 = 表头字 + 右端 ⓘ（改限口径收进 ⓘ，原来是表下面一段常驻小字）
+    auto* pHeadRow = new QHBoxLayout;                 // 20261028 ZJH 表头一行
+    pHeadRow->addWidget(m_pHead, 1);                  // 20261028 ZJH 表头字吃满（动态：工位 + 数据来源 + 只读原因）
+    // 20260925 ZJH 口径写在表下：改了就生效但不存盘、SPC 会重新计数——这两件事不说，用户会以为点了就存了、或以为 SPC 坏了
+    // 20261028 ZJH P3-h：这段口径收进表头右端的 ⓘ（原字原样）
+    auto* pTip = new InfoTip(tr("双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。"
+                                "不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。"), this);
+    pHeadRow->addWidget(pTip, 0, Qt::AlignTop);       // 20261028 ZJH 贴表头第一行
+    pRoot->addLayout(pHeadRow);   // 20261028 ZJH 表头一行摆在表格上面
 
     m_pTable = new QTableWidget(this);
     m_pTable->setColumnCount(4);
@@ -82,12 +89,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     pRow->addWidget(m_pBtnRevert);
     pRoot->addLayout(pRow);
 
-    // 20260925 ZJH 口径写在表下：改了就生效但不存盘、SPC 会重新计数——这两件事不说，用户会以为点了就存了、或以为 SPC 坏了
-    auto* pFoot = new QLabel(tr("双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。"
-                                            "不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。"), this);
-    pFoot->setWordWrap(true);
-    bindThemedColor(pFoot, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
-    pRoot->addWidget(pFoot);
+    // 20261028 ZJH P3-h：原来这里表下的口径说明（次要色，P3-e 登记成跟主题）挪到表头右端的 ⓘ
     refreshRevertButton();
 }
 

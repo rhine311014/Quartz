@@ -3,6 +3,7 @@
 #include "PermGuard.h"       // 20261027 ZJH 评审 1：提交前再核「系统设置」能力
 #include "PersistFooter.h"   // 20260927 ZJH storageBytesText：状态页与底栏同一个字节写法
 #include "Theme.h"
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（InfoTip / withInfoTip / addTabInfoTip）
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -68,14 +69,8 @@ void selectData(QComboBox* p, const QString& strData) {
     p->setCurrentIndex(n >= 0 ? n : 0);
 }
 
-QLabel* dimLabel(const QString& strText, QWidget* pParent, QVector<QLabel*>* pList) {
-    auto* p = new QLabel(strText, pParent);
-    p->setTextFormat(Qt::PlainText);
-    p->setWordWrap(true);
-    p->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
-    pList->append(p);   // 20261027 ZJH 评审 3：记下，换主题时重新上色
-    return p;
-}
+// 20261028 ZJH P3-h（设计 §8，审核 V13）：原来这里的 dimLabel（次要色折行说明、换主题重新上色）去掉了——四段常驻说明都收进
+// 紧跟在所解释那一项后面的 ⓘ（原字原样 tr），ⓘ 自己跟主题
 
 // 20261027 ZJH 评审 1：数据根这一格打了字没回车就走开（点别处、切窗口）——退回已生效的值，结果行说一句
 QString rootNotCommittedText() {
@@ -98,6 +93,9 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
     pLayout->addWidget(m_pChkEnabled);
     auto* pRowRoot = new QHBoxLayout;
     pRowRoot->addWidget(new QLabel(tr("数据根目录"), this));
+    // 20261028 ZJH P3-h：数据根的说明收进字段名后面的 ⓘ（原来是这一行下面一段常驻小字）
+    pRowRoot->addWidget(new InfoTip(tr("图放在 <数据根>/images/日期/工位/OK|NG，记录库是 <数据根>/db/records.sqlite。"
+                                       "建议放独立的数据盘：与系统盘、文件夹回放读盘同盘会抢带宽。不能是盘根、不能是网络路径。改数据根重启后生效。"), this), 0, Qt::AlignVCenter);
     m_pEditRoot = new QLineEdit(this);
     m_pEditRoot->setObjectName(QStringLiteral("storageRoot"));
     m_pEditRoot->setPlaceholderText(tr("空 = 程序目录下的 data"));
@@ -114,9 +112,6 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
     });
     pRowRoot->addWidget(pBtnBrowse);
     pLayout->addLayout(pRowRoot);
-    pLayout->addWidget(dimLabel(tr("图放在 <数据根>/images/日期/工位/OK|NG，记录库是 <数据根>/db/records.sqlite。"
-                                               "建议放独立的数据盘：与系统盘、文件夹回放读盘同盘会抢带宽。不能是盘根、不能是网络路径。改数据根重启后生效。"),
-                                this, &m_vecDim));
     // 20261027 ZJH 一行结果：改动生效了 / 被拒的原因（原来是确定时弹告警框）
     m_pNote = new QLabel(this);
     m_pNote->setObjectName(QStringLiteral("storageNote"));
@@ -134,7 +129,11 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         auto* pForm = new QFormLayout;
         m_pCmbMode = new QComboBox(pPage);
         fillModes(m_pCmbMode);
-        pForm->addRow(tr("存图条件"), m_pCmbMode);
+        // 20261028 ZJH P3-h：存图的说明收进字段名「存图条件」后面的 ⓘ（原来是表单下面一段常驻小字）
+        pForm->addRow(withInfoTip(buddyLabel(tr("存图条件"), m_pCmbMode, pPage),   // 20261028 ZJH P3-h 评审 3：字段名带伙伴（同原来 addRow(字串, 字段)）
+                                  tr("NG = 工位判不合格（停线 / 换型打断的那一轮只写记录不存图）。一条写图线程每秒约写 25 张 20 MP 的 BMP 或 JPEG——"
+                                     "高节拍下「全部存」写不过来的会被拒，底栏「存图」格里有张数。立即生效。"), pPage),
+                      m_pCmbMode);
         auto* pRowSample = new QHBoxLayout;
         m_pSpinSample = new QSpinBox(pPage);
         m_pSpinSample->setRange(1, 1000000);
@@ -155,9 +154,6 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         m_pSpinQuality->setRange(1, 100);
         pForm->addRow(tr("JPEG 质量"), m_pSpinQuality);
         pV->addLayout(pForm);
-        pV->addWidget(dimLabel(tr("NG = 工位判不合格（停线 / 换型打断的那一轮只写记录不存图）。一条写图线程每秒约写 25 张 20 MP 的 BMP 或 JPEG——"
-                                              "高节拍下「全部存」写不过来的会被拒，底栏「存图」格里有张数。立即生效。"),
-                               pPage, &m_vecDim));
         pV->addWidget(new QLabel(tr("按工位覆盖（按工位名，对所有方案里同名的工位都生效）"), pPage));
         m_pTblOverrides = new QTableWidget(pPage);
         m_pTblOverrides->setColumnCount(4);
@@ -224,12 +220,12 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         pRowK->addWidget(m_pSpinInFlight);
         pRowK->addStretch(1);
         pV->addLayout(pRowK);
-        pV->addWidget(dimLabel(tr("按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；"
-                                              "删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。"
-                                              "每台相机在写的张数会从相机的像素池里扣块，改了要重启软件才生效；其余立即生效。"),
-                               pPage, &m_vecDim));
         pV->addStretch(1);
-        pTabs->addTab(pPage, tr("磁盘与清理"));
+        // 20261028 ZJH P3-h：这一页的说明（管好几项：按天删、剩余不足、在写张数）收进页签「磁盘与清理」上的 ⓘ（原来是页底一段常驻小字）
+        addTabInfoTip(pTabs, pTabs->addTab(pPage, tr("磁盘与清理")),
+                      tr("按天删：「留 N 天」= 今天与之前的 N-1 天。剩余不足时绝不删 NG——剩余可能是别的程序占的，不拿证据去换；"
+                         "删完仍不够就停止存图并报警。系统日期可疑（比上次见到的晚很多天）时按天清理自动暂停，到「状态」页确认后恢复。"
+                         "每台相机在写的张数会从相机的像素池里扣块，改了要重启软件才生效；其余立即生效。"));
     }
 
     // ================= 记录与导出 =================
@@ -244,11 +240,11 @@ StorageSettingsPanel::StorageSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         m_pSpinRecordDays->setSpecialValueText(tr("一直留"));
         pRowRec->addWidget(m_pChkRecords);
         pRowRec->addWidget(m_pSpinRecordDays);
+        // 20261028 ZJH P3-h：记录库的说明收进「写记录库，保留 N 天」后面的 ⓘ（原来是这一行下面一段常驻小字）
+        pRowRec->addWidget(new InfoTip(tr("每次检测一行：时刻、工位、方案、件号、判定、耗时、图路径与图的去向（已存 / 被拒 / 写失败 / 已清理 / 停存）、"
+                                          "全部检查项与没通过的节点及原因。每行约 1 KB，10 件/秒一天约 0.9 GB（不算进图的上限）。立即生效。"), pPage), 0, Qt::AlignVCenter);
         pRowRec->addStretch(1);
         pV->addLayout(pRowRec);
-        pV->addWidget(dimLabel(tr("每次检测一行：时刻、工位、方案、件号、判定、耗时、图路径与图的去向（已存 / 被拒 / 写失败 / 已清理 / 停存）、"
-                                              "全部检查项与没通过的节点及原因。每行约 1 KB，10 件/秒一天约 0.9 GB（不算进图的上限）。立即生效。"),
-                               pPage, &m_vecDim));
         auto* pRowExp = new QHBoxLayout;
         m_pDateFrom = new QDateEdit(QDate::currentDate(), pPage);
         m_pDateFrom->setCalendarPopup(true);
@@ -402,8 +398,7 @@ void StorageSettingsPanel::guardWheel(QWidget* p) {
 }
 
 void StorageSettingsPanel::restyle() {
-    const QString strDim = QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name());
-    for (QLabel* p : m_vecDim) p->setStyleSheet(strDim);
+    // 20261028 ZJH P3-h：原来先给常驻说明字重新上次要色——说明收进 ⓘ 后没有了，只剩结果行按新主题重上色
     setNote(m_pNote->text(), m_bNoteBad);
 }
 

@@ -2,6 +2,7 @@
 #include "RenameStationDialog.h"
 
 #include "Theme.h"   // 红字、次要色
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -21,15 +22,15 @@ RenameStationDialog::RenameStationDialog(const QString& strCurrent, RenameFn fnR
     pForm->addRow(tr("现在叫"), new QLabel(strCurrent, this));   // 20261024 ZJH 原名（只读）
     m_pName = new QLineEdit(strCurrent, this);                     // 20261024 ZJH 新名字（填好当前名）
     m_pName->selectAll();                                          // 20261024 ZJH 全选：直接打就是换掉
-    pForm->addRow(tr("改成"), m_pName);
-    pOuter->addLayout(pForm);
     // 20261024 ZJH 说明：哪些跟着改、哪些不改、对外会变什么（设计 P2a-13）
-    m_pNote = new QLabel(tr("同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。"
-                            "发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏的撤销按钮（Ctrl+Z）改回去。"), this);   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
-    m_pNote->setTextFormat(Qt::PlainText);
-    m_pNote->setWordWrap(true);
-    m_pNote->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）
-    pOuter->addWidget(m_pNote);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这段说明收进字段名「改成」后面的 ⓘ（原来是表单下面一段常驻小字，原字原样）；m_pNote 就是这个 ⓘ
+    InfoTip* pNoteTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
+    pForm->addRow(withInfoTip(buddyLabel(tr("改成"), m_pName, this),   // 20261028 ZJH P3-h 评审 3：字段名带伙伴（同原来 addRow(字串, 字段)）
+                              tr("同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。"
+                                 "发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏的撤销按钮（Ctrl+Z）改回去。"), this, &pNoteTip),   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
+                  m_pName);
+    m_pNote = pNoteTip;   // 20261028 ZJH 用例入口 noteLabel() 交回这个 ⓘ（说明在它的 toolTip 里）
+    pOuter->addLayout(pForm);
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
     m_pError->setTextFormat(Qt::PlainText);
     m_pError->setWordWrap(true);

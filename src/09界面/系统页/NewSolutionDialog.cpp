@@ -7,6 +7,7 @@
 #include "Theme.h"         // 红字、次要色、提醒色
 #include "IconNames.h"     // 20261028 ZJH P3-b：按钮图标名（加一行、去掉一行）
 #include "Icons.h"         // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h" // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QComboBox>
 #include <QDir>
@@ -58,7 +59,11 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     auto* pForm = new QFormLayout();   // 20261024 ZJH 两行表单
     m_pSolution = new QLineEdit(nextFreeName(tr("方案"), stemsIn(vision::flowDirOf(strRecipeDir), QStringLiteral(".flow.json"))), this);   // 20261024 ZJH 方案名
     m_pSolution->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC，一个项目一份；名字就是流程文件名"));
-    pForm->addRow(tr("方案名"), m_pSolution);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：方案 / 配方两层的说明收进字段名「方案名」后面的 ⓘ（原来是工位表下面一段常驻小字，原字原样）
+    pForm->addRow(withInfoTip(buddyLabel(tr("方案名"), m_pSolution, this),   // 20261028 ZJH P3-h 评审 3：字段名带伙伴（同原来 addRow(字串, 字段)）
+                              tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。"
+                                 "目录里没有的相机名先记成模拟相机，到图像源里再选真相机。"), this),
+                  m_pSolution);
     m_pRecipe = new QLineEdit(nextFreeName(tr("配方"), stemsIn(strRecipeDir, QStringLiteral(".recipe.json"))), this);   // 20261024 ZJH 第一个配方名
     m_pRecipe->setToolTip(tr("配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份"));
     pForm->addRow(tr("第一个配方"), m_pRecipe);
@@ -97,9 +102,7 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
         if (m_pScrollTarget) m_pScroll->ensureWidgetVisible(m_pScrollTarget);   // 20261024 ZJH 还在：滚到它
     });
 
-    // 20261024 ZJH ③ 说明、产线在跑的提醒、拒绝原因（红字）
-    pOuter->addWidget(makeNote(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。"
-                                  "目录里没有的相机名先记成模拟相机，到图像源里再选真相机。"), t.colorTextDim, this));
+    // 20261024 ZJH ③ 说明、产线在跑的提醒、拒绝原因（红字）——20261028 ZJH P3-h：说明挪进上面「方案名」后面的 ⓘ
     m_pRunning = makeNote(tr("产线正在跑：点「新建」后会停线，切到新方案。"), t.colorWarnText, this);   // 20261024 ZJH 在跑的提醒
     m_pRunning->hide();                                    // 20261024 ZJH 开框的人说在跑才露
     pOuter->addWidget(m_pRunning);

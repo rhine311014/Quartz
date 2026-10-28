@@ -41,7 +41,7 @@ private:
     RenameFn     m_fnRename;            // 20261024 ZJH 改名（开框的人给）
     QString      m_strWarning;          // 20261024 ZJH 改成了的附带告警
     QLineEdit*   m_pName = nullptr;     // 20261024 ZJH 新名字
-    QLabel*      m_pNote = nullptr;     // 20261024 ZJH 说明
+    QLabel*      m_pNote = nullptr;     // 20261024 ZJH 说明（20261028 ZJH P3-h：是「改成」后面的 ⓘ，说明在它的 toolTip 里）
     QLabel*      m_pError = nullptr;    // 20261024 ZJH 红字
     QPushButton* m_pRename = nullptr;   // 20261024 ZJH 「改名」
     QPushButton* m_pCancel = nullptr;   // 20261024 ZJH 「取消」

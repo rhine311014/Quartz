@@ -49,7 +49,6 @@ private:
     void commitIdleMinutes();   // 20261027 ZJH 评审 2：闲置分钟停手 0.4 s 才写（箭头连按一条审计）
     bool       m_bFilling = false;   // 20261027 ZJH 回显时控件信号不算改动
     QTimer*    m_pIdleTimer = nullptr;   // 20261027 ZJH 评审 2：闲置分钟去抖
-    QVector<QLabel*> m_vecDim;       // 20261027 ZJH 评审 3：说明字（换主题重新上色）
     QCheckBox* m_pChkAutoStart = nullptr;
     QCheckBox* m_pChkAutoRun   = nullptr;   // 20260914 ZJH M1-T4（D3）：改参后自动运行到此
     QCheckBox* m_pChkIdle      = nullptr;   // 20260925 ZJH B6：闲置自动退回操作员

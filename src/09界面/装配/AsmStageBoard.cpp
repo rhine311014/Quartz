@@ -11,6 +11,7 @@
 #include "Theme.h"           // 主题令牌：边框、语气色
 #include "IconNames.h"       // 20261028 ZJH P3-b：锁、门段箭头、挂卡槽加号的图标名
 #include "Icons.h"           // 20261028 ZJH P3-b：themedIcon / iconImage
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：主干说明收进 ⓘ（InfoTip）
 #include "ToolCatalog.h"     // 20261011 ZJH Q2a-T11 挂卡槽的工具目录
 
 #include <QCheckBox>         // 20261011 ZJH Q2a-T11 挂法勾选
@@ -550,11 +551,11 @@ void AsmStageBoard::rebuildColumns() {
     m_lstCardOrder << assembly::trunk::kAction;
     pHead->addWidget(pHeadCard);
     // 20261013 ZJH Q9c-T6 模板名按定义说（原来写死「引导贴装」：贴装、只拾取、叠了拾取段的都说错）
-    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效")
-                                 .arg(assembly::asmTemplateText(m_def)), pInner);
-    pNote->setWordWrap(true);
-    pNote->setStyleSheet(colorCss(t.colorTextDim));
-    pHead->addWidget(pNote, 1);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：主干说明收进头节点卡片右边的 ⓘ（原来是卡片右边一段常驻折行小字，原字原样，模板名照填）
+    auto* pNote = new InfoTip(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效")
+                                  .arg(assembly::asmTemplateText(m_def)), pInner);
+    pHead->addWidget(pNote, 0, Qt::AlignVCenter);   // 20261028 ZJH 紧跟头节点卡片（竖直居中：卡片高，不贴顶）
+    pHead->addStretch(1);      // 20261028 ZJH 余宽放右边（原来由说明标签吃掉）
     m_pHeadNote = pNote;   // 20261013 ZJH 用例读
     pV->addLayout(pHead);
     // 20261010 ZJH 四列
@@ -818,7 +819,10 @@ QString AsmStageBoard::recordGripTip() const { return m_pBtnGrip->toolTip(); }
 
 QString AsmStageBoard::gripText() const { return m_pGripChip->chipText(); }
 
-QString AsmStageBoard::headNoteText() const { return m_pHeadNote ? m_pHeadNote->text() : QString(); }
+QString AsmStageBoard::headNoteText() const {   // 20261028 ZJH P3-h：说明在 ⓘ 里
+    const auto* pTip = qobject_cast<const InfoTip*>(m_pHeadNote);   // 20261028 ZJH P3-h 评审 1：是 ⓘ——读原文（toolTip 长句会被包成限宽富文本）
+    return pTip ? pTip->tip() : QString();                          // 20261028 ZJH 没有（还没建）= 空串
+}
 
 bool AsmStageBoard::clickAction(assembly::AsmAction eAction) {
     QPushButton* pBtn = m_mapAction.value(static_cast<int>(eAction));   // 20261010 ZJH 这个动作的按钮

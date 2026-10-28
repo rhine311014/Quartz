@@ -3,6 +3,7 @@
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Audit.h"
 #include "PermGuard.h"   // 20261027 ZJH 只有管理员能动
+#include "ThemedStyle.h"   // 20261028 ZJH P3-h：留着的一行提示上次要字色（跟主题）
 
 #include <QComboBox>
 #include <QDialog>
@@ -56,7 +57,8 @@ UserManagerPanel::UserManagerPanel(QWidget* pParent) : QWidget(pParent) {
     // 20261027 ZJH 不是管理员时的一行：说清楚 + 提权按钮
     auto* pGateRow = new QHBoxLayout;
     m_pGate = new QLabel(tr("用户管理只有管理员能看、能改"), this);
-    m_pGate->setWordWrap(true);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：短的操作提示（下一步就是右边「以管理员登录…」）留在界面上——一行、次要字色（跟主题），不再折行
+    bindThemedColor(m_pGate, &ThemeTokens::colorTextDim);
     m_pBtnElevate = new QPushButton(tr("以管理员登录…"), this);
     m_pBtnElevate->setObjectName(QStringLiteral("usersElevate"));
     pGateRow->addWidget(m_pGate, 1);

@@ -3,6 +3,7 @@
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Theme.h"   // 提示文字的次要色 / 不合格色 / 提醒色（换主题跟着换）
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：页顶说明收进 ⓘ（InfoTip）
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -78,11 +79,7 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
 
     // 20260928 ZJH 常驻一句：穴位跟什么走（R9 / R11）
-    auto* pHead = wrapLabel(this);
-    pHead->setText(tr("穴位坐标相对本节点的输入基准：上游接了定位时穴位随料盘一起走，没接时固定在图上。"
-                                  "示教后查找个数自动设为穴位数 + 1（多放的件才查得出）"));
-    pHead->setObjectName(QStringLiteral("cavityHead"));
-    pLayout->addWidget(pHead);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这句收进下面示教那一行末尾的 ⓘ（原来是页顶一段常驻折行字，原字原样）
 
     // 20260928 ZJH ① 示教
     auto* pTeachRow = new QWidget(this);
@@ -92,6 +89,10 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     m_pTeachWork->setToolTip(tr("把流程跑到本节点、找出当前工作图上的全部件当穴位；有上游定位时按这一刻的输入基准换回参考系"));
     pTeachLayout->addWidget(m_pTeachRef);
     pTeachLayout->addWidget(m_pTeachWork);
+    // 20261028 ZJH P3-h：穴位跟什么走、示教后查找个数怎么设——收进示教按钮后面的 ⓘ
+    auto* pHeadTip = new InfoTip(tr("穴位坐标相对本节点的输入基准：上游接了定位时穴位随料盘一起走，没接时固定在图上。"
+                                    "示教后查找个数自动设为穴位数 + 1（多放的件才查得出）"), pTeachRow);
+    pTeachLayout->addWidget(pHeadTip, 0, Qt::AlignVCenter);   // 20261028 ZJH 紧跟示教按钮、竖直居中（与按钮同一行）
     pTeachLayout->addStretch(1);
     pLayout->addWidget(pTeachRow);
     connect(m_pTeachRef, &QPushButton::clicked, this, [this] { emit teachRequested(true); });

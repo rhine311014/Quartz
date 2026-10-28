@@ -12,6 +12,7 @@
 #include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-e：提示条与引用问题行用统一的行内横幅
+#include "ThemedStyle.h"     // 20261028 ZJH P3-h：留着的一行操作提示上次要字色（跟主题）
 #include "WheelGuard.h"   // 20261012 ZJH Q8 评审 B-I2：没焦点不吃滚轮（挪成公共头，机台页设置栏也用）
 #include <QCheckBox>
 #include <QComboBox>
@@ -133,14 +134,15 @@ bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& str
 
     // 把算子自己的 strTip 原样摆在这里：顺序的硬要求就写在那句话里，
     // 而这个窗口正是用户决定顺序的地方——提示离决策点越近越管用
-    if (!strTip.isEmpty()) {
-        auto* pTip = new QLabel(strTip, &dlg);
-        pTip->setWordWrap(true);
-        pLay->addWidget(pTip);
-    }
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：算子的这段说明收进操作提示后面的 ⓘ（还在这个窗口、还在决策点旁边；原来是顶上一段常驻折行字，原字原样）；
+    // 操作提示本身是做这件事必须看见的下一步，留在界面上、一行、次要字色
+    auto* pHintRow = new QHBoxLayout();   // 20261028 ZJH 一行：操作提示 + ⓘ
     auto* pHint = new QLabel(QCoreApplication::translate("quartz::ui::PropertyPanel", "勾选要用的图，<b>从上到下的顺序就是层序</b>；用「上移 / 下移」调整。"), &dlg);
-    pHint->setWordWrap(true);
-    pLay->addWidget(pHint);
+    bindThemedColor(pHint, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-h：留着的操作提示一行、次要字色（跟主题）
+    pHintRow->addWidget(pHint);                           // 20261028 ZJH 操作提示
+    pHintRow->addWidget(new InfoTip(strTip, &dlg), 0, Qt::AlignVCenter);       // 20261028 ZJH 算子的说明（空 = ⓘ 自己藏起，同原来没有 strTip 时不摆）
+    pHintRow->addStretch(1);                              // 20261028 ZJH 余宽放右边
+    pLay->addLayout(pHintRow);   // 20261028 ZJH 操作提示 + ⓘ 一行摆在列表上面
 
     auto* pList = new QListWidget(&dlg);
     auto addItem = [pList](const QString& strKey, bool bChecked) {

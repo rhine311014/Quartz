@@ -13,6 +13,7 @@
 #include "Theme.h"           // 主题色令牌
 #include "IconNames.h"       // 20261028 ZJH P3-b：步骤签的勾、「另建一个」的加号
 #include "Icons.h"           // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：口径说明 / 步骤说明收进 ⓘ（InfoTip / withInfoTip）
 #include "WheelGuard.h"      // 20261012 ZJH Q9a 评审 B-S1：没焦点的数值框、下拉、滑块不吃滚轮
 
 #include <QApplication>      // 20261012 ZJH Q9a 评审 B-I1：开新工位时收回页内的焦点
@@ -354,6 +355,8 @@ QWidget* AsmWizardPage::buildStep1() {
         pTop->addWidget(m_pUvwLayout);
         pTop->addWidget(m_pUvwSlider);
         pTop->addWidget(m_pUvwMaxDeg);
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：连接点口径的说明收进这一行末尾的 ⓘ（原来是轴表下面一行常驻折行字，原字原样）
+        pTop->addWidget(new InfoTip(tr("连接点相对旋转中心、Y 向上（BV 口径）；求解在虚拟 XYθ 里做，下发前逆解成各轴"), m_pUvwBox), 0, Qt::AlignVCenter);
         pTop->addStretch(1);
         pV->addLayout(pTop);
         auto* pAxes = new QGridLayout();
@@ -398,9 +401,7 @@ QWidget* AsmWizardPage::buildStep1() {
         }
         pAxes->setColumnStretch(4, 1);
         pV->addLayout(pAxes);
-        auto* pNote = new QLabel(tr("连接点相对旋转中心、Y 向上（BV 口径）；求解在虚拟 XYθ 里做，下发前逆解成各轴"), m_pUvwBox);
-        pNote->setWordWrap(true);
-        pV->addWidget(pNote);
+        // 20261028 ZJH P3-h：原来轴表下面这行口径说明挪到上面一行末尾的 ⓘ
     }
     pGrid->addWidget(m_pUvwLbl, nRow, 0);
     pGrid->addWidget(m_pUvwBox, nRow, 1);
@@ -453,13 +454,11 @@ QWidget* AsmWizardPage::buildStep1() {
         pRow->addWidget(m_pRobotBaseY);
         pRow->addWidget(m_pRobotRMin);
         pRow->addWidget(m_pRobotRMax);
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：机械手参数的说明收进这一行末尾的 ⓘ（原来是下面一行常驻折行字，原字原样）
+        pRow->addWidget(new InfoTip(tr("平面机械手（SCARA，或锁住 Z、Rx、Ry 的六轴）当一台 XYθ 用：轴向按钮是控制器 X / Y / Rz 相对平台的方向；"
+                                       "下发的目标离基座不在内、外半径之间就不下发（够不着）"), m_pRobotBox), 0, Qt::AlignVCenter);
         pRow->addStretch(1);
         pV->addLayout(pRow);
-        auto* pNote = new QLabel(tr("平面机械手（SCARA，或锁住 Z、Rx、Ry 的六轴）当一台 XYθ 用：轴向按钮是控制器 X / Y / Rz 相对平台的方向；"
-                                    "下发的目标离基座不在内、外半径之间就不下发（够不着）"),
-                                 m_pRobotBox);
-        pNote->setWordWrap(true);
-        pV->addWidget(pNote);
     }
     pGrid->addWidget(m_pRobotLbl, nRow, 0);
     pGrid->addWidget(m_pRobotBox, nRow, 1);
@@ -602,10 +601,10 @@ QWidget* AsmWizardPage::buildStep1() {
     // ---- 20261012 ZJH Q9a-T4 机器人请求的口径说明（只在触发来源是机器人请求时露）----
     m_pReqLbl = new QLabel(tr("机器人请求"), pPage);
     m_pReqLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_pReqNote = new QLabel(pPage);
-    m_pReqNote->setWordWrap(true);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：口径说明收进行标签「机器人请求」右边的 ⓘ（原来是这一格里一段常驻折行字；字由 syncTriggerRow 按方案里的关键字填进 ⓘ 的提示）
+    m_pReqNote = new InfoTip(QString(), pPage);
     pGrid->addWidget(m_pReqLbl, nRow, 0);
-    pGrid->addWidget(m_pReqNote, nRow, 1);
+    pGrid->addWidget(m_pReqNote, nRow, 1, Qt::AlignLeft | Qt::AlignVCenter);   // 20261028 ZJH ⓘ 靠左（紧跟行标签那一列）
     ++nRow;
     // ---- 20261018 ZJH Q13e-T5 数字 I/O 一行（设计 R11；只在触发来源是数字 I/O 时露）：PLC 置 1 的那根输入要什么动作、握手输出接哪几根 ----
     m_pIoLbl = new QLabel(tr("数字 I/O"), pPage);   // 20261018 ZJH 行标签
@@ -711,6 +710,9 @@ QWidget* AsmWizardPage::buildStep1() {
         pRow1->addWidget(new QLabel(tr("MOVE 模板"), m_pRobotProtoBox));
         pRow1->addWidget(m_pRobotMove, 1);
         pRow1->addWidget(m_pRobotWait);
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：应答口径说明收进这一行末尾的 ⓘ（原来是第三行一段常驻折行字；字由 syncMotionRow 按方案里的关键字填）
+        m_pRobotProtoNote = new InfoTip(QString(), m_pRobotProtoBox);
+        pRow1->addWidget(m_pRobotProtoNote, 0, Qt::AlignVCenter);
         pV->addLayout(pRow1);
         auto* pRow2 = new QHBoxLayout();
         // 20261012 ZJH 一个恒定值框（回车 / 离焦才算一次改动）
@@ -751,9 +753,7 @@ QWidget* AsmWizardPage::buildStep1() {
         pRow2->addWidget(m_pRobotRy);
         pRow2->addStretch(1);
         pV->addLayout(pRow2);
-        m_pRobotProtoNote = new QLabel(m_pRobotProtoBox);
-        m_pRobotProtoNote->setWordWrap(true);
-        pV->addWidget(m_pRobotProtoNote);
+        // 20261028 ZJH P3-h：原来这里第三行的口径说明挪到第一行末尾的 ⓘ
     }
     pGrid->addWidget(m_pRobotProtoLbl, nRow, 0);
     pGrid->addWidget(m_pRobotProtoBox, nRow, 1);
@@ -808,11 +808,11 @@ QWidget* AsmWizardPage::buildStep1() {
         pRow->addWidget(m_pCyclicIn);   // 20261014 ZJH 输入块
         pRow->addWidget(m_pCyclicFormat);   // 20261014 ZJH 格式
         pRow->addWidget(m_pCyclicOrder);   // 20261014 ZJH 字序
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：约定说明收进这一行末尾的 ⓘ（原来是第二行一段常驻折行字；字由 syncMotionRow 按草稿填）
+        m_pCyclicNote = new InfoTip(QString(), m_pCyclicBox);   // 20261014 ZJH 约定说明
+        pRow->addWidget(m_pCyclicNote, 0, Qt::AlignVCenter);   // 20261028 ZJH 紧跟字序
         pRow->addStretch(1);   // 20261014 ZJH 余下的空白放右边
         pV->addLayout(pRow);   // 20261014 ZJH 第一行
-        m_pCyclicNote = new QLabel(m_pCyclicBox);   // 20261014 ZJH 约定说明
-        m_pCyclicNote->setWordWrap(true);   // 20261014 ZJH 折行（长说明不撑宽窗口）
-        pV->addWidget(m_pCyclicNote);   // 20261014 ZJH 第二行
     }
     m_pCyclicLbl->setVisible(false);   // 20261014 ZJH 缺省藏着（运动输出不走周期交换）
     m_pCyclicBox->setVisible(false);   // 20261014 ZJH 映射区也藏
@@ -822,12 +822,12 @@ QWidget* AsmWizardPage::buildStep1() {
     // ---- 20261014 ZJH Q11b-T4 运动插件的轴映射说明（只在运动输出走运动插件时露；轴号在方案 motion.axisMap 里改，裁定 Q11b-R8） ----
     m_pPluginLbl = new QLabel(tr("运动插件"), pPage);              // 20261014 ZJH 行标签
     m_pPluginLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);       // 20261014 ZJH 顶对齐
-    m_pPluginNote = new QLabel(pPage);                               // 20261014 ZJH 说明
-    m_pPluginNote->setWordWrap(true);                                // 20261014 ZJH 折行（长说明不撑宽窗口）
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：轴映射说明收进行标签「运动插件」右边的 ⓘ（原来是右列一段常驻折行字；字由 syncMotionRow 按草稿填进 ⓘ 的提示）
+    m_pPluginNote = new InfoTip(QString(), pPage);                   // 20261014 ZJH 说明
     m_pPluginLbl->setVisible(false);                                 // 20261014 ZJH 缺省藏着
     m_pPluginNote->setVisible(false);
     pGrid->addWidget(m_pPluginLbl, nRow, 0);                         // 20261014 ZJH 左列标签
-    pGrid->addWidget(m_pPluginNote, nRow, 1);                        // 20261014 ZJH 右列说明
+    pGrid->addWidget(m_pPluginNote, nRow, 1, Qt::AlignLeft | Qt::AlignVCenter);   // 20261014 ZJH 右列说明（20261028 ZJH ⓘ 靠左）
     ++nRow;                                                          // 20261014 ZJH 下一行
     // ---- 原因行 + 下一步 ----
     m_pProblem = new ElidedChip(pPage);
@@ -851,8 +851,8 @@ QWidget* AsmWizardPage::buildStep1() {
 QWidget* AsmWizardPage::buildStep2() {
     auto* pPage = new QWidget();
     auto* pV = new QVBoxLayout(pPage);
-    pV->addWidget(noteLabel(tr("主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。"
-                               "卡槽在阶段 1 / 4 两列下的「挂卡槽」里挂，与工作台的阶段板同一套规则。改了就生效。"), pPage));   // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
+    // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这一步的说明收进下面「闭环对位（可选）/ 复检」那一行末尾的 ⓘ（原来是页顶一段常驻小字，原字原样）
     auto* pSecRow = new QWidget(pPage);
     auto* pSec = new QHBoxLayout(pSecRow);
     pSec->setContentsMargins(0, 0, 0, 0);
@@ -867,6 +867,9 @@ QWidget* AsmWizardPage::buildStep2() {
     pSec->addWidget(m_pLoop);
     pSec->addSpacing(16);
     pSec->addWidget(m_pRecheck);
+    // 20261028 ZJH P3-h：主干怎么生成、可选段、卡槽在哪挂——收进这一行末尾的 ⓘ
+    pSec->addWidget(new InfoTip(tr("主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。"
+                                   "卡槽在阶段 1 / 4 两列下的「挂卡槽」里挂，与工作台的阶段板同一套规则。改了就生效。"), pSecRow), 0, Qt::AlignVCenter);
     pSec->addStretch(1);
     pV->addWidget(pSecRow);
     m_pBoard = new AsmStageBoard(pPage);
@@ -913,9 +916,7 @@ QWidget* AsmWizardPage::buildStep3() {
         pV->addWidget(pMethodRow);
     }
     // 20261013 ZJH Q9b 评审 B-I3 / B-M6：写明标定点的 Mark 要与生产拍的 Mark 同一高度；有标定点时走位带的不只是对象 Mark
-    pV->addWidget(noteLabel(tr("「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；"
-                               "只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，"
-                               "高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能往下走。"), pPage));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这段说明收进「全部开始」按钮后面的 ⓘ（原来是页顶一段常驻小字，原字原样）
     m_pCalib = new QTableWidget(0, 3, pPage);
     m_pCalib->setHorizontalHeaderLabels({tr("标定"), tr("状态"), tr("基准位")});
     m_pCalib->verticalHeader()->setVisible(false);
@@ -976,6 +977,10 @@ QWidget* AsmWizardPage::buildStep3() {
     m_pCalibStart = new QPushButton(tr("全部开始"), pRunRow);
     connect(m_pCalibStart, &QPushButton::clicked, this, &AsmWizardPage::onCalibStart);
     pRun->addWidget(m_pCalibStart);
+    // 20261028 ZJH P3-h：「全部开始」做什么、只拍目标的相机怎么标、单独基准位——收进按钮后面的 ⓘ
+    pRun->addWidget(new InfoTip(tr("「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；"
+                                   "只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，"
+                                   "高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能往下走。"), pRunRow), 0, Qt::AlignVCenter);
     m_pCalibWhy = new ElidedChip(pRunRow);
     pRun->addWidget(m_pCalibWhy, 1);
     pV->addWidget(pRunRow);
@@ -1014,7 +1019,9 @@ QWidget* AsmWizardPage::buildStep4() {
     pV->addWidget(m_pAutoTuneResult);
     // ---- 去训练 Mark ----
     // 20261026 ZJH P2-f2c：这一步只管产品 Mark（标定点的 Mark 在第 3 步训，标定只看它）
-    pV->addWidget(noteLabel(tr("产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。"), pPage));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：这一步的说明收进短标题「产品 Mark」后面的 ⓘ（原来是一段常驻小字，原字原样）；训练按钮照旧排在它下面
+    pV->addWidget(withInfoTip(new QLabel(tr("产品 Mark"), pPage),
+                              tr("产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。"), pPage));
     m_pTrainBox = new QWidget(pPage);
     m_pTrainLay = new QVBoxLayout(m_pTrainBox);
     m_pTrainLay->setContentsMargins(0, 0, 0, 0);
@@ -1397,7 +1404,8 @@ void AsmWizardPage::syncTriggerRow() {
         const assembly::AsmRobotReqDef& r = m_model.def().robotReq;   // 20261012 ZJH 草稿里的请求设置
         // 20261012 ZJH Q9a 评审 B-M11 / B-1：说清各字段的口径（x / y / rz 只有计算、全流程有意义；偏差与它们同一个坐标系；品种 0 = 不换）
         // 20261013 ZJH Q9c 评审 B-M1：动作 1–8 + 9 / GRIP 记抓取位；拾取（8）的 x / y / rz 是抓取位姿、dx / dy / dd 是料偏差
-        m_pReqNote->setText(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；"
+        // 20261028 ZJH P3-h：说明写进 ⓘ 的提示（原来 setText 到常驻折行标签）
+        m_pReqNote->setTip(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；"
                                "9 或 GRIP = 记抓取位；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标"
                                "（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；"
                                "dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改")
@@ -1520,7 +1528,8 @@ void AsmWizardPage::syncMotionRow() {
             lstPairs << tr("%1 ← 轴 %2").arg(QString::fromStdString(align::stageAxisName(m_model.def().stage, k)), QString::number(vecMap.at(k)));
         }
         // 20261014 ZJH Q11b 评审 B-M11：中止的情形列全（含读不出状态、途中掉就绪）
-        m_pPluginNote->setText(tr("运动设备 %1：%2。轴号在方案 motion.axisMap 里改（缺省按顺序 0、1、2…）；下发后按方案 motion.pollMs 读状态等到位，"
+        // 20261028 ZJH P3-h：说明写进 ⓘ 的提示（原来 setText 到常驻折行标签）
+        m_pPluginNote->setTip(tr("运动设备 %1：%2。轴号在方案 motion.axisMap 里改（缺省按顺序 0、1、2…）；下发后按方案 motion.pollMs 读状态等到位，"
                                   "被停、超时、故障、掉就绪、读不出状态都中止")
                                    .arg(m_model.def().motion.strDevice, lstPairs.join(tr("，"))));
         m_pPluginLbl->setVisible(true);    // 20261014 ZJH 露标签
@@ -1538,7 +1547,8 @@ void AsmWizardPage::syncMotionRow() {
         // 20261014 ZJH 平台的实轴名逐根列
         for (int k = 0; k < nAxes; ++k) lstAxes << QString::fromStdString(align::stageAxisName(m_model.def().stage, k));
         // 20261014 ZJH 两块地址范围、实轴顺序、约定
-        m_pCyclicNote->setText(tr("输出块 %1–%2（视觉写：控制字、序号、目标），输入块 %3–%4（执行机构写：状态字、回显、故障码、实际位置）；"
+        // 20261028 ZJH P3-h：说明写进 ⓘ 的提示（原来 setText 到常驻折行标签）
+        m_pCyclicNote->setTip(tr("输出块 %1–%2（视觉写：控制字、序号、目标），输入块 %3–%4（执行机构写：状态字、回显、故障码、实际位置）；"
                                   "实轴顺序 %5，每根两个字。序号与回显不同 = 新指令（执行机构收下时回显与到位位同一拍更新），回显等于序号且到位位为 1 = 这一笔到位；"
                                   "被停、超时、故障都置停止位（中止这一笔，清 0 不续走）。轮询周期在方案 motion.pollMs 里改")
                                    .arg(QString::number(c.nOutBase), QString::number(c.nOutBase + assembly::cyclicmap::outWords(nAxes) - 1),
@@ -1561,7 +1571,8 @@ void AsmWizardPage::syncMotionRow() {
         const QString strArrive = r.bWaitDone ? tr("走到位后控制器发「%1」，之后再读一次位姿核对").arg(r.strDone)
                                               : tr("轮询发「%1」、回「%2 …」，与目标差在 %3 mm / %4° 内算到位；控制器走动时也要回读位姿")
                                                     .arg(r.strGetPos, r.strPos, QString::number(r.dInPosMm), QString::number(r.dInPosDeg));
-        m_pRobotProtoNote->setText(tr("回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）。"
+        // 20261028 ZJH P3-h：说明写进 ⓘ 的提示（原来 setText 到常驻折行标签）
+        m_pRobotProtoNote->setTip(tr("回「%1」= 接了、「%2」= 拒了；%3。超时不重发（重发会让机械手把同一步做两遍）。"
                                       "机器人程序先回应答再走，运动通道上不主动发别的行。应答、到位、读位姿的关键字、位姿字段、门限、时限在方案 motion.robot 段里改")
                                        .arg(r.strAck, r.strError, strArrive));
         m_pRobotProtoLbl->setVisible(true);
@@ -1590,10 +1601,10 @@ bool AsmWizardPage::setCyclicUi(int nOutBase, int nInBase, assembly::AsmWordForm
     return c.nOutBase == nOutBase && c.nInBase == nInBase && c.eFormat == eFormat && c.eOrder == eOrder;   // 20261014 ZJH 四项都进了模型
 }
 
-QString AsmWizardPage::cyclicNoteText() const { return m_pCyclicNote ? m_pCyclicNote->text() : QString(); }   // 20261014 ZJH Q11a-T5
+QString AsmWizardPage::cyclicNoteText() const { return m_pCyclicNote ? m_pCyclicNote->tip() : QString(); }   // 20261014 ZJH Q11a-T5（20261028 ZJH P3-h：说明在 ⓘ 的提示里）
 
 bool AsmWizardPage::pluginNoteVisible() const { return m_pPluginNote && !m_pPluginNote->isHidden(); }      // 20261014 ZJH Q11b-T4
-QString AsmWizardPage::pluginNoteText() const { return m_pPluginNote ? m_pPluginNote->text() : QString(); }   // 20261014 ZJH Q11b-T4
+QString AsmWizardPage::pluginNoteText() const { return m_pPluginNote ? m_pPluginNote->tip() : QString(); }   // 20261014 ZJH Q11b-T4（20261028 ZJH P3-h：说明在 ⓘ 的提示里）
 
 // 20261014 ZJH Q11a-T5 四格整份写进草稿（没变不写）
 void AsmWizardPage::commitCyclic() {
@@ -3160,7 +3171,7 @@ bool AsmWizardPage::setIoLinesUi(int nIn, int nAction, int nBusy, int nDone, int
 }
 
 bool AsmWizardPage::robotReqNoteVisible() const { return !m_pReqNote->isHidden(); }   // 20261012 ZJH Q9a-T4
-QString AsmWizardPage::robotReqNoteText() const { return m_pReqNote->text(); }           // 20261013 ZJH Q9c 评审 B-M1
+QString AsmWizardPage::robotReqNoteText() const { return m_pReqNote->tip(); }            // 20261013 ZJH Q9c 评审 B-M1（20261028 ZJH P3-h：说明在 ⓘ 的提示里）
 
 bool AsmWizardPage::setRobotMoveUi(const QString& strTemplate) {
     if (m_pRobotProtoBox->isHidden()) return false;   // 20261012 ZJH Q9a-T3 不走机械手：没有这一区

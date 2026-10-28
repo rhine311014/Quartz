@@ -22080,6 +22080,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Next: product Mark</translation>
         </message>
         <message>
+            <source>产品 Mark</source>
+            <translation>Product Mark</translation>
+        </message>
+        <message>
             <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
             <translation>The product Marks are not trained yet - that is the real job of this step: click a position to jump to the template page, draw, train, and it goes live once the backtest passes. Calibration point Marks are on step 3; calibration does not rely on the Marks here.</translation>
         </message>
@@ -25078,6 +25082,10 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>%1 已复位故障</source>
             <translation>Faults of %1 reset</translation>
+        </message>
+        <message>
+            <source>相机参数集</source>
+            <translation>Camera parameter sets</translation>
         </message>
         <message>
             <source>相机参数集（序列通道的 AlternativeParameterSet 引用它；写在方案的 cameras.&lt;相机&gt;.paramSets 里，这里只看）</source>
@@ -40065,6 +40073,10 @@ Click → back to Live</translation>
         <message>
             <source>选中</source>
             <translation>Selection</translation>
+        </message>
+        <message>
+            <source>%1 个控件</source>
+            <translation>%1 widgets</translation>
         </message>
         <message>
             <source>%1 个控件（以最后选中的为准对齐；改层次用右键菜单）</source>

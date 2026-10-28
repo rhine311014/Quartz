@@ -11,6 +11,7 @@
 #include "I18n.h"            // 20261019 ZJH Q14g：语言代码与给人看的名字
 #include "IconNames.h"       // 20261028 ZJH P3-b：小按钮的图标名（清除、上移、下移）
 #include "Icons.h"           // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：多选说明收进 ⓘ（withInfoTip）
 
 #include <QApplication>   // 20261019 ZJH focusWidget（交挂着的值）
 #include <QCheckBox>
@@ -217,9 +218,10 @@ void UiPropertyPanel::rebuild() {
     } else if (lstSel.size() > 1) {
         // 20261019 ZJH 多选：选了几个 + 一排对齐按钮（设计 R10；评审 A-1：原来只有一句话）
         QTreeWidgetItem* pG = addGroup(tr("选中"));
-        auto* pLbl = new QLabel(tr("%1 个控件（以最后选中的为准对齐；改层次用右键菜单）").arg(lstSel.size()), m_pTree);   // 20261019 ZJH 说选了几个
-        pLbl->setWordWrap(true);   // 20261019 ZJH 窄栏里折行
-        addRow(pG, tr("数目"), QString(), pLbl);   // 20261019 ZJH 一行：数目
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：格里只留「N 个控件」，括号里怎么对齐、怎么改层次的说明连同原句收进它后面的 ⓘ（原来整句折行常驻在窄栏里）
+        auto* pLbl = new QLabel(tr("%1 个控件").arg(lstSel.size()), m_pTree);   // 20261019 ZJH 说选了几个
+        // 20261028 ZJH 一行：数目 + ⓘ（原句原样）
+        addRow(pG, tr("数目"), QString(), withInfoTip(pLbl, tr("%1 个控件（以最后选中的为准对齐；改层次用右键菜单）").arg(lstSel.size()), m_pTree));
         auto* pAlignBox = new QWidget(m_pTree);         // 20261019 ZJH 一排六颗对齐按钮
         auto* pAlignLay = new QHBoxLayout(pAlignBox);   // 20261019 ZJH 横排
         pAlignLay->setContentsMargins(0, 0, 0, 0);      // 20261019 ZJH 不留边

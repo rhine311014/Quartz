@@ -4,6 +4,7 @@
 #include "AsmMachineView.h"   // 示意视图
 #include "ElidedChip.h"       // 会让路的 chip（摘要、文件名、悬停坐标）
 #include "Theme.h"            // 主题令牌：状态行的语气色
+#include "ThemedWidgets.h"    // 20261028 ZJH P3-h：机械手平台的说明收进 ⓘ（withInfoTip）
 #include "WheelGuard.h"       // 20261012 ZJH Q8 评审 B-I2：没焦点的数值框不吃滚轮
 
 #include <QApplication>       // 20261012 ZJH Q8 评审 B 次要 9：导入时的忙光标
@@ -142,15 +143,18 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     // 20261012 ZJH 机械手范围
     pSetV->addSpacing(6);
     // 20261012 ZJH Q9a 评审 B-M4：这一栏是「旁边另有一台机械手」的示意，不拦下发——不叫「机械手工作范围」（术语表里那是下发会被拦的范围）
-    pSetV->addWidget(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "旁边的机械手（示意）")));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：机械手平台时那句说明收进小标题后面的 ⓘ（原来是这一栏下面一行常驻折行字，原字原样）；
+    // ⓘ 只在机械手平台时露（同原来那行字），m_pRobotStageNote 就是它
+    InfoTip* pRobotStageTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
+    pSetV->addWidget(withInfoTip(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "旁边的机械手（示意）")),
+                                 QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）"),
+                                 pSet, &pRobotStageTip));
     m_pRobot = new QCheckBox(QCoreApplication::translate("AsmMachinePanel", "显示"), pSet);
     m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));
     pSetV->addWidget(m_pRobot);
     // 20261012 ZJH Q9a 评审 B-M4 / B-M10：机械手平台时这一栏不用，栏下直接一行说明（原来只在悬停里）
-    m_pRobotStageNote = new QLabel(QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）"), pSet);
-    m_pRobotStageNote->setWordWrap(true);   // 20261012 ZJH 折行（不撑宽）
+    m_pRobotStageNote = pRobotStageTip;     // 20261028 ZJH P3-h：说明 = 小标题后面的 ⓘ（说明在它的 toolTip 里）
     m_pRobotStageNote->setVisible(false);   // 20261012 ZJH 机械手平台才露
-    pSetV->addWidget(m_pRobotStageNote);
     auto* pRobotForm = new QFormLayout();   // 20261012 ZJH 基座与半径
     pRobotForm->setContentsMargins(0, 0, 0, 0);
     m_pRobotX = makeSpin(pSet, -kPlaceMaxMm, kPlaceMaxMm, QStringLiteral(" mm"),   // i18n: skip（单位）

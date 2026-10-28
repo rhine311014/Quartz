@@ -2,6 +2,7 @@
 #include "AddStationDialog.h"
 
 #include "Theme.h"   // 红字、次要色
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QComboBox>
 #include <QFormLayout>
@@ -23,7 +24,11 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     auto* pForm = new QFormLayout();                       // 20261024 ZJH 表单
     m_pKind = new QComboBox(this);                         // 20261024 ZJH 类型
     m_pKind->addItems({tr("检测工位"), tr("对位工位")});    // 20261024 ZJH 0 检测 / 1 对位
-    pForm->addRow(tr("类型"), m_pKind);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：两种工位各生成什么的说明收进字段名「类型」后面的 ⓘ（原来是表单下面一段常驻小字，原字原样）
+    pForm->addRow(withInfoTip(buddyLabel(tr("类型"), m_pKind, this),   // 20261028 ZJH P3-h 评审 3：字段名带伙伴（同原来 addRow(字串, 字段)）
+                              tr("新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。"
+                                 "方案里没有的相机名先记成模拟相机。"), this),
+                  m_pKind);
     m_strAutoName = nextFreeName(tr("工位"), m_lstTakenNames);   // 20261024 ZJH 缺省名：工位N 里没被占的
     m_pName = new QLineEdit(m_strAutoName, this);                // 20261024 ZJH 名字
     pForm->addRow(tr("名字"), m_pName);
@@ -60,12 +65,7 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     m_pAlignCams->setWordWrap(true);
     pForm->addRow(QString(), m_pAlignCams);
     pOuter->addLayout(pForm);
-    auto* pNote = new QLabel(tr("新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。"
-                                "方案里没有的相机名先记成模拟相机。"), this);   // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）
-    pNote->setTextFormat(Qt::PlainText);
-    pNote->setWordWrap(true);
-    pNote->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）
-    pOuter->addWidget(pNote);
+    // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）——20261028 ZJH P3-h：挪进上面「类型」后面的 ⓘ
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
     m_pError->setTextFormat(Qt::PlainText);
     m_pError->setWordWrap(true);

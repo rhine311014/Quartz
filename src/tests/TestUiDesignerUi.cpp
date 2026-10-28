@@ -35,6 +35,8 @@
 //             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
+//   p3h       20261028 ZJH P3-h：常驻折行说明收进 ⓘ——系统设置页（常规四项、标题旁一句、存储页数据根与「磁盘与清理」页签）、上下限总表表头、
+//             「改工位名」小框；ⓘ 提示是原句、紧跟它解释的控件、普通标签不再带这些长句
 //   p3gi      20261028 ZJH P3-g / i：调机态区块缝 8 px、工位列表 / 工具库 / 工具面板的区块标题条；生产画面检查项与工位节点栏的标题条；
 //             判定块停着写「待机」（面板底 + 边框 + 次要字色）；报警面板空状态；工具面板「还没选工具」「还没试跑」空状态（试跑一帧发信号）；
 //             评审补：答不出（--）同安静样式、取消选中切回快速信息页、上下限总表 / 流程清单空状态双向、回看藏标题条、试跑请求接到编辑器
@@ -68,6 +70,7 @@
 #include "ViewLayer.h"      // 20261027 ZJH P2-h6：对话框改成主窗口里的视图层
 #include "WindowDepthProbe.h"   // 20261027 ZJH P2-h6：窗口层级量尺
 #include "SystemSettingsPage.h"   // 20261027 ZJH P2-h6：系统设置页盖住视图层
+#include "StorageSettingsPanel.h"   // 20261028 ZJH P3-h：存储页的说明 ⓘ（场景 p3h）
 #include "UiI18n.h"             // 20261019 ZJH Q14g：译文
 #include "I18n.h"               // 20261019 ZJH Q14g：程序装上的语言
 #include <QScrollArea>          // 20261019 ZJH Q14g：100% 时的滚动区
@@ -5132,6 +5135,149 @@ int scenarioThemedKitP3() {
 }
 
 // ============================================================================
+// 20261028 ZJH P3-h 场景 p3h（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §8，审核 V13：常驻折行说明收进 ⓘ）：
+// ① 系统设置页：常规四项的说明、标题旁「不进撤销」那句都在 ⓘ 的提示里（原句原样，无障碍描述同一句）；ⓘ 紧跟在它解释的勾选框 / 数字框 / 字段名 / 标题右边、同一行，
+//    常规页露着时 ⓘ 也露着；页上任何普通 QLabel 都不再带这些长句；存储页「数据根目录」的说明进了 ⓘ，「磁盘与清理」那页的说明挂在页签上；
+// ② 上下限总表：改限口径进了表头右端的 ⓘ（在表格上方），表下不再常驻；③「改工位名」小框：说明是「改成」后面的 ⓘ，框里不再常驻
+// ============================================================================
+int scenarioInfoTipsP3h() {
+    // 20261028 ZJH 某句说明所在的 ⓘ（提示全等）
+    const auto fnTipOf = [](QWidget* pRoot, const QString& strText) -> InfoTip* {
+        for (InfoTip* p : pRoot->findChildren<InfoTip*>()) {
+            if (p->tip() == strText) return p;   // 20261028 ZJH 找到
+        }
+        return nullptr;   // 20261028 ZJH 没有
+    };
+    // 20261028 ZJH 提示里带着某一段的 ⓘ
+    const auto fnTipWith = [](QWidget* pRoot, const QString& strPart) -> InfoTip* {
+        for (InfoTip* p : pRoot->findChildren<InfoTip*>()) {
+            if (p->tip().contains(strPart)) return p;   // 20261028 ZJH 找到
+        }
+        return nullptr;   // 20261028 ZJH 没有
+    };
+    // 20261028 ZJH 有没有普通 QLabel（不算 ⓘ）的字里还带着这一段——露没露都算（藏着的页也不该再有常驻段落）
+    const auto fnLabelWith = [](QWidget* pRoot, const QString& strPart) -> QLabel* {
+        for (QLabel* p : pRoot->findChildren<QLabel*>()) {
+            if (!qobject_cast<InfoTip*>(p) && p->text().contains(strPart)) return p;   // 20261028 ZJH 还有常驻的
+        }
+        return nullptr;   // 20261028 ZJH 都收掉了
+    };
+    // 20261028 ZJH ⓘ 紧跟在主控件右边（间隔不超过 24 px）、两者竖向有重叠（同一行）
+    const auto fnRightAfter = [](QWidget* pLead, QWidget* pTip) {
+        if (!pLead || !pTip) return false;   // 20261028 ZJH 缺一个：不算
+        const QRect rcLead(pLead->mapTo(pLead->window(), QPoint(0, 0)), pLead->size());   // 20261028 ZJH 主控件在窗口里的矩形
+        const QRect rcTip(pTip->mapTo(pTip->window(), QPoint(0, 0)), pTip->size());       // 20261028 ZJH ⓘ 在窗口里的矩形
+        const int nGap = rcTip.left() - (rcLead.x() + rcLead.width());                    // 20261028 ZJH 两者之间的空隙
+        return nGap >= 0 && nGap <= 24 && rcTip.top() < rcLead.bottom() && rcTip.bottom() > rcLead.top();
+    };
+    // ---- ① 系统设置页 ----
+    auto* pPage = new SystemSettingsPage();   // 20261028 ZJH 故意不释放（进程收尾一把杀）
+    pPage->resize(1100, 720);
+    pPage->show();
+    pump(100);
+    const QString strAutoStart = QStringLiteral("勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，"
+                                                "由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。");
+    const QString strLang = QStringLiteral("界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。");
+    const QString strUndo = QStringLiteral("改了就生效、记进审计；系统设置不进调机的撤销（Ctrl+Z 撤的是方案 / 配方的改动），要回去就改回去");
+    InfoTip* pTipAuto = fnTipOf(pPage, strAutoStart);   // 20261028 ZJH 「启动后自动运行工位」的 ⓘ
+    InfoTip* pTipLang = fnTipOf(pPage, strLang);        // 20261028 ZJH 「界面语言」的 ⓘ
+    InfoTip* pTipUndo = fnTipOf(pPage, strUndo);        // 20261028 ZJH 标题旁的 ⓘ
+    InfoTip* pTipRun = fnTipWith(pPage, QStringLiteral("停手 0.3 秒就自动重跑这个节点"));   // 20261028 ZJH 「改参数后自动重跑」的 ⓘ
+    InfoTip* pTipIdle = fnTipWith(pPage, QStringLiteral("到点前 30 秒底栏先提示"));         // 20261028 ZJH 「闲置退回操作员」的 ⓘ
+    expect(pTipAuto && pTipLang && pTipUndo && pTipRun && pTipIdle, "every general-settings explanation lives in an info tip with its exact wording");
+    if (!pTipAuto || !pTipLang || !pTipUndo || !pTipRun || !pTipIdle) return g_nFails;
+    expect(pTipAuto->accessibleDescription() == strAutoStart && pTipLang->tip() == strLang, "tooltip and accessible description carry the same sentence");
+    // 20261028 ZJH P3-h 评审 1（设计 §8 最宽 320 px）：长说明在悬停框里限宽折行——toolTip 包成固定宽的富文本、tip() 仍是原文；真弹一次量提示框
+    expect(pTipAuto->tip() == strAutoStart && pTipAuto->toolTip().startsWith(QStringLiteral("<table width=\"320\">")), "a long explanation is wrapped to 320 px in the tooltip",
+           pTipAuto->toolTip().left(40));
+    QToolTip::showText(pTipAuto->mapToGlobal(QPoint(8, 8)), pTipAuto->toolTip(), pTipAuto);   // 20261028 ZJH 同悬停 / 点按弹出的那个框
+    pump(50);
+    QWidget* pTipBox = nullptr;   // 20261028 ZJH Qt 的提示框（QTipLabel，对象名 qtooltip_label）
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (w->objectName() == QStringLiteral("qtooltip_label") && w->isVisible()) pTipBox = w;
+    }
+    const int nTipLineH = QFontMetrics(QToolTip::font()).height();   // 20261028 ZJH 提示框一行字高
+    expect(pTipBox && pTipBox->width() <= 380 && pTipBox->height() > 2 * nTipLineH, "the tooltip box stays about 320 px wide and wraps onto several lines",
+           pTipBox ? QStringLiteral("%1x%2 line=%3").arg(pTipBox->width()).arg(pTipBox->height()).arg(nTipLineH) : QStringLiteral("no tooltip box"));
+    QToolTip::hideText();
+    InfoTip tipShort(QStringLiteral("短句不包"));   // 20261028 ZJH 一行放得下的短说明
+    expect(tipShort.toolTip() == QStringLiteral("短句不包") && tipShort.tip() == QStringLiteral("短句不包"), "a short explanation stays plain (not stretched to 320 px)", tipShort.toolTip());
+    expect(pTipAuto->isVisibleTo(pPage) && pTipLang->isVisibleTo(pPage) && pTipUndo->isVisibleTo(pPage) && pTipIdle->isVisibleTo(pPage),
+           "with the general section showing, its info tips show");
+    QCheckBox* pChkAuto = nullptr;   // 20261028 ZJH 「启动后自动运行工位」勾选框
+    QCheckBox* pChkRun = nullptr;    // 20261028 ZJH 「改参数后自动重跑这个节点」勾选框
+    for (QCheckBox* p : pPage->findChildren<QCheckBox*>()) {
+        if (p->text() == QStringLiteral("启动后自动运行工位")) pChkAuto = p;
+        if (p->text() == QStringLiteral("改参数后自动重跑这个节点")) pChkRun = p;
+    }
+    QLabel* pLblLang = nullptr;    // 20261028 ZJH 字段名「界面语言」
+    QLabel* pLblTitle = nullptr;   // 20261028 ZJH 标题「系统设置」
+    for (QLabel* p : pPage->findChildren<QLabel*>()) {
+        if (p->text() == QStringLiteral("界面语言")) pLblLang = p;
+        if (p->text() == QStringLiteral("系统设置")) pLblTitle = p;
+    }
+    QWidget* pGeneral = pPage->findChild<QWidget*>(QStringLiteral("generalSettingsPanel"));   // 20261028 ZJH 常规那一节
+    QSpinBox* pSpinIdle = pGeneral ? pGeneral->findChild<QSpinBox*>() : nullptr;              // 20261028 ZJH 闲置分钟数（常规里唯一的数字框）
+    expect(fnRightAfter(pChkAuto, pTipAuto), "the auto-start tip sits right after its check box");
+    expect(fnRightAfter(pChkRun, pTipRun), "the auto-rerun tip sits right after its check box");
+    expect(fnRightAfter(pSpinIdle, pTipIdle), "the idle tip sits right after the minutes box that ends that sentence");
+    expect(fnRightAfter(pLblLang, pTipLang), "the language tip sits right after the field label");
+    expect(fnRightAfter(pLblTitle, pTipUndo), "the undo note tip sits right after the page title");
+    for (const QString& strPart : {QStringLiteral("无人值守产线用"), QStringLiteral("停手 0.3 秒"), QStringLiteral("到点前 30 秒"), QStringLiteral("不随语言变"),
+                                   QStringLiteral("不进调机的撤销"), QStringLiteral("<数据根>/images"), QStringLiteral("按天删"), QStringLiteral("每次检测一行")}) {
+        QLabel* pLeft = fnLabelWith(pPage, strPart);   // 20261028 ZJH 还带着这一段的普通标签
+        expect(pLeft == nullptr, "no plain label on the settings page carries a moved explanation", strPart);
+    }
+    // 20261028 ZJH 存储页：数据根的说明在「数据根目录」后面的 ⓘ；「磁盘与清理」页的说明挂在页签上
+    auto* pStorage = pPage->findChild<StorageSettingsPanel*>();
+    expect(pStorage != nullptr, "the storage panel exists");
+    if (pStorage) {
+        expect(fnTipWith(pStorage, QStringLiteral("图放在 <数据根>/images/日期/工位/OK|NG")) != nullptr, "the data-root explanation is an info tip");
+        expect(fnTipWith(pStorage, QStringLiteral("一条写图线程每秒约写 25 张")) != nullptr && fnTipWith(pStorage, QStringLiteral("10 件/秒一天约 0.9 GB")) != nullptr,
+               "the image and record explanations are info tips");
+        auto* pTabs = pStorage->findChild<QTabWidget*>();   // 20261028 ZJH 存储页的页签
+        InfoTip* pTabTip = nullptr;                          // 20261028 ZJH 「磁盘与清理」页签上的 ⓘ
+        for (int i = 0; pTabs && i < pTabs->count(); ++i) {
+            if (pTabs->tabText(i) == QStringLiteral("磁盘与清理")) pTabTip = qobject_cast<InfoTip*>(pTabs->tabBar()->tabButton(i, QTabBar::RightSide));
+        }
+        expect(pTabTip && pTabTip->tip().startsWith(QStringLiteral("按天删：「留 N 天」")), "the disk page explanation hangs on its tab",
+               pTabTip ? pTabTip->tip() : QString());
+    }
+    pPage->hide();
+    // ---- ② 上下限总表 ----
+    auto* pSheet = new LimitSheetPanel();   // 20261028 ZJH 故意不释放
+    pSheet->resize(600, 320);
+    pSheet->show();
+    LimitSheetRow row;   // 20261028 ZJH 一行判定项（让表格露出来，好比位置）
+    row.strNode = QStringLiteral("n1");
+    row.strItem = QStringLiteral("d");
+    pSheet->setRows(QStringLiteral("S1"), {row}, QString());
+    pump(50);
+    InfoTip* pSheetTip = fnTipWith(pSheet, QStringLiteral("双击下限 / 上限直接改"));   // 20261028 ZJH 改限口径的 ⓘ
+    auto* pSheetTable = pSheet->findChild<QTableWidget*>();                            // 20261028 ZJH 总表
+    expect(pSheetTip && pSheetTip->isVisibleTo(pSheet) && pSheetTip->tip().contains(QStringLiteral("生产 SPC 这一项会重新计数")), "the limit sheet explanation is a visible info tip");
+    expect(pSheetTip && pSheetTable && pSheetTip->geometry().bottom() < pSheetTable->geometry().top(), "the limit sheet tip sits in the header row above the table");
+    expect(fnLabelWith(pSheet, QStringLiteral("不单独存盘")) == nullptr, "no plain label under the limit table carries the explanation any more");
+    pSheet->hide();
+    // ---- ③ 改工位名小框 ----
+    auto* pRename = new RenameStationDialog(QStringLiteral("工位1"), {}, nullptr);   // 20261028 ZJH 故意不释放
+    pRename->show();
+    pump(50);
+    auto* pRenameTip = qobject_cast<InfoTip*>(pRename->noteLabel());   // 20261028 ZJH 用例入口交回的说明 = ⓘ
+    expect(pRenameTip && pRenameTip->tip().contains(QStringLiteral("历史记录与已存的图按旧名留着")) && pRenameTip->isVisibleTo(pRename),
+           "the rename note is the info tip after the new-name label");
+    // 20261028 ZJH P3-h 评审 3：字段名「改成」手建之后伙伴还在（原来 addRow(字串, 字段) 自动设；Alt 快捷键、读屏靠它）
+    QLabel* pLblNewName = nullptr;   // 20261028 ZJH 字段名「改成」
+    for (QLabel* p : pRename->findChildren<QLabel*>()) {
+        if (p->text() == QStringLiteral("改成")) pLblNewName = p;
+    }
+    expect(pLblNewName && qobject_cast<QLineEdit*>(pLblNewName->buddy()) != nullptr, "the new-name label keeps its buddy (the name box)");
+    expect(fnLabelWith(pRename, QStringLiteral("发给 MES / PLC")) == nullptr, "no plain label in the rename box carries the note any more");
+    pRename->hide();
+    return g_nFails;   // 20261028 ZJH 失败条数（0 = 全过）
+}
+
+// ============================================================================
 // 20261028 ZJH P3-e 场景 p3e（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §5，审核 V8 V9 V18）：
 // ① 检查项表：NG 行判定格画红胶囊、首格左侧红条，缺值行琥珀胶囊写「缺值」、琥珀条，合格行绿胶囊、没有条，所有格子不再涂行底；
 // ② 删除按钮带危险语气；主从件号错位是出错级的行内横幅，复位后藏起；
@@ -7140,6 +7286,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p3c")) nRc = scenarioTopBarP3c();                // 20261028 ZJH P3-c 顶栏三组
     else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
     else if (strScenario == QStringLiteral("p3kit")) nRc = scenarioThemedKitP3();            // 20261028 ZJH P3 部件
+    else if (strScenario == QStringLiteral("p3h")) nRc = scenarioInfoTipsP3h();              // 20261028 ZJH P3-h 常驻说明收进 ⓘ
     else if (strScenario == QStringLiteral("p3e")) nRc = scenarioStatusColorsP3e();          // 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式
     else if (strScenario == QStringLiteral("p3gi")) nRc = scenarioEmptyRegionP3gi(strRoot);  // 20261028 ZJH P3-g / i 空状态、判定块待机、区块标题条与缝
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
@@ -7250,6 +7397,14 @@ TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alar
 TEST_CASE("P3-kit ui: inline banner levels, empty state, info tip and region header behave") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("p3kit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-h 常驻折行说明收进 ⓘ（设计 §8）
+TEST_CASE("P3-h ui: resident explanations moved into info tips right after what they explain, no plain label keeps the long text") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3h"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

@@ -789,8 +789,7 @@ TEST_CASE("P3-i layout margins and spacing in UI code are 0 or spacing tokens") 
          QStringLiteral("界面设计器控件按现场画的设计矩形摆，2 px 只为不压边框；放到 4 px 会让 20 px 高的小控件放不下内容")},
         {QStringLiteral("运行画面/InteractWidgets.cpp|setContentsMargins(2, 2, 2, 2)"),
          QStringLiteral("同上（设计器的滑条 / 单选组 / 文本框）")},
-        {QStringLiteral("系统页/SystemSettingsPage.cpp|setContentsMargins(22, 0, 0, 6)"),
-         QStringLiteral("说明文字左边与上一行复选框的文字对齐（缩过勾选框那一格），22 是勾选框加间隔的宽，不是刻度")},
+        // 20261028 ZJH P3-h：原来这里还有 SystemSettingsPage 说明文字缩进 22 px 那一条——说明收进 ⓘ 之后那段标签没了，不再是例外
         {QStringLiteral("工具流程/ToolWorkspace.cpp|setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2)"),
          QStringLiteral("工具面板的参数 / 结果 / 触发页签竖向只留 2 px：调机态这一列竖向吃紧（12 个后续卡片时整窗最小高度贴着 900），放到 4 px 两排页签就多 8 px")},
         // 20261028 ZJH 评审 6：原来这里还有 ToolWorkspace 卡片行的 setContentsMargins(36, 0, 0, 0)——改成按几何算（cardRowIndent()，与参数列对齐），不再是例外
@@ -850,4 +849,109 @@ TEST_CASE("P3-i layout margins and spacing in UI code are 0 or spacing tokens") 
     REQUIRE(nCalls > 50);    // 20261028 ZJH 有调用的文件够多（约 70 个）
     const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
     checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-i 界面代码里布局边距 / 间隔的数字字面量");
+}
+
+// 20261028 ZJH P3-h（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §8，审核 V13：约 150 个常驻折行说明标签，页面像说明书）：
+// 解释 / 原理 / 注意事项收进紧跟在它解释的东西后面的 ⓘ（InfoTip），界面上只留短的下一步提示（一行、次要字色）。留下来的折行（setWordWrap(true)）
+// 都是运行时会变的状态 / 结果 / 出错行、数据值、空状态，或部件底座自己。本用例给 src/09界面 下每个文件的 setWordWrap(true) 个数定预算（表里没有的文件 = 0）：
+//   超预算 = 新加了常驻折行段落 → 先想能不能收进 ⓘ；真要常驻（动态状态行之类）就有意识地提预算、写清理由；
+//   低于预算 = 又收掉了几处 → 把预算一起降下来（表只会越收越紧，同 checkAgainstExceptions「消掉一条删一条」的取向）
+TEST_CASE("P3-h resident explanation labels are budgeted") {
+    struct Budget {
+        int nMax;            // 20261028 ZJH 这个文件里最多几处 setWordWrap(true)
+        const char* szWhy;   // 20261028 ZJH 为什么还留着（只给人看，比对只用个数）
+    };
+    // 20261028 ZJH 预算表：键 = 相对 src/09界面 的路径
+    const QHash<QString, Budget> mapBudget{
+        {QStringLiteral("主题/ThemedWidgets.cpp"), {3, "部件底座自己：行内横幅的字、空状态的标题与说明（P3-e / g 的部件，不是说明标签）"}},
+        {QStringLiteral("图集/ImageSetPanel.cpp"), {1, "模拟运行的汇总行（载入 / 跑完才填）"}},
+        {QStringLiteral("对位页/AlignWindow.cpp"), {7, "工位 / 品种 / 标定摘要 / 导入结论 / 引擎 / 示教六处状态行，示教页说明随品种状态换字（页说明已挂页签 ⓘ）"}},
+        {QStringLiteral("工具流程/ExposePage.cpp"), {1, "说明行：数量、问题数与拒绝原因（setHint 随操作换）"}},
+        {QStringLiteral("工具流程/ToolFlowView.cpp"), {1, "「被哪个工位触发」来源行（工位名长度不可控）"}},
+        {QStringLiteral("工具流程/ToolWorkspace.cpp"), {1, "快速信息页（选中工具的说明与结果，随选中换）"}},
+        {QStringLiteral("标定页/CalibWizard.cpp"), {3, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）"}},
+        {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
+        {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
+        {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},
+        {QStringLiteral("登录/SetupGateDialog.cpp"), {2, "开头一句（点名这次要过什么，带参数）、拒绝原因行（接管说明已收进 ⓘ）"}},
+        {QStringLiteral("登录/UserManagerPanel.cpp"), {1, "结果 / 提醒行（十几处 setText）；「只有管理员能看」那句改成一行次要字色"}},
+        {QStringLiteral("精度体检/PrecisionCheckPage.cpp"), {1, "wrapLabel 帮手：右栏逐项的层 / 测法 / 原因 / 结果（随选中项重建的数据）"}},
+        {QStringLiteral("系统页/AddStationDialog.cpp"), {2, "对位按点分到的相机（随拍照位置数变）、拒绝原因红字（说明已收进「类型」后的 ⓘ）"}},
+        {QStringLiteral("系统页/FirstRunGuide.cpp"), {1, "向导正文（每页换，是向导的内容本身）"}},
+        {QStringLiteral("系统页/NewRecipeDialog.cpp"), {1, "makeText 帮手：配方号格里的值、组合根给的 PLC 换型说法、拒绝原因（方案层说明已收进「起点」后的 ⓘ）"}},
+        {QStringLiteral("系统页/NewSolutionDialog.cpp"), {1, "makeNote 帮手：工位表标题（带个数）、产线在跑的提醒、拒绝原因、对位按点分到的相机（说明已收进「方案名」后的 ⓘ）"}},
+        {QStringLiteral("系统页/RenameStationDialog.cpp"), {1, "拒绝原因红字（说明已收进「改成」后的 ⓘ）"}},
+        {QStringLiteral("系统页/StorageSettingsPanel.cpp"), {3, "结果行（生效 / 被拒原因）、导出进度与结论、状态页（四段说明已收进 ⓘ）"}},
+        {QStringLiteral("系统页/SystemSettingsPage.cpp"), {2, "常规页结果行、诊断包导出结论（路径）（逐项说明已收进 ⓘ）"}},
+        {QStringLiteral("统计/SpcPanel.cpp"), {1, "过程能力读数行（现场要抄数）"}},
+        {QStringLiteral("编辑器/FieldPickerDialog.cpp"), {1, "列表空时的空状态说明（只在空时露；底部补的说明已收进 ⓘ）"}},
+        {QStringLiteral("编辑器/FlowEditController.cpp"), {1, "图像源页：这个工位的相机 / 触发摘要（按工位现填）"}},
+        {QStringLiteral("编辑器/FlowListView.cpp"), {1, "清单页脚（行数 / 问题）"}},
+        {QStringLiteral("编辑器/NodeResultView.cpp"), {1, "结果视图的提示行（随试跑结果换）"}},
+        {QStringLiteral("编辑器/SamplePanel.cpp"), {5, "样本面板的模型 / 张数 / 门槛 / 消息 / 训练状态（全由状态刷新）"}},
+        {QStringLiteral("编辑器/SourceCameraPanel.cpp"), {1, "相机区页脚（写入结果 / 原因）"}},
+        {QStringLiteral("节点设置/CavityPage.cpp"), {1, "wrapLabel 帮手：模型改过的提醒、容差 / 核对结论、消息行（页顶说明已收进 ⓘ）"}},
+        {QStringLiteral("节点设置/JudgePage.cpp"), {1, "提示 / 结果行（按「±」之后换成结论）"}},
+        {QStringLiteral("节点设置/ModelPage.cpp"), {3, "五步各自的原因、建议消息、模型区体检结论"}},
+        {QStringLiteral("节点设置/NodeSetupWindow.cpp"), {1, "试跑 / 训练失败原因行"}},
+        {QStringLiteral("节点设置/OutputPage.cpp"), {1, "提示 / 结论行"}},
+        {QStringLiteral("节点设置/RegionPage.cpp"), {1, "提示 / 结论行"}},
+        {QStringLiteral("节点设置/RulesPage.cpp"), {1, "消息行（原文拆分的结论）"}},
+        {QStringLiteral("节点设置/TemplatePane.cpp"), {1, "训练摘要 / 失败原因（含路径）"}},
+        {QStringLiteral("装配/AsmDashboard.cpp"), {2, "wrapLabel 帮手（没有装配工位的空状态、金标结论、拍照行、提示、判定原因、运动说明、模板状态、残差、EWMA，全是运行数据）、运动格里非 XYθ 平台那一句"}},
+        {QStringLiteral("装配/AsmInspector.cpp"), {1, "makeWrapLabel 帮手：检查器的抬头、名称、节点实现说明（随选中节点换）与各类结论"}},
+        {QStringLiteral("装配/AsmMachinePanel.cpp"), {2, "状态行（原因）、缺项清单（机械手平台的说明已收进 ⓘ）"}},
+        {QStringLiteral("装配/AsmStageBoard.cpp"), {7, "卡片的逐行细节 / 原因 / 标题 / 位置挂法、门段标题（已译数据）、空卡槽占位（随定义）（主干说明已收进 ⓘ）"}},
+        {QStringLiteral("装配/AsmWizardPage.cpp"), {3, "noteLabel 帮手（只剩一键调优不可用的原因）、调优汇总、试跑汇总（口径与步骤说明已收进 ⓘ）"}},
+        {QStringLiteral("设备页/CommPage.cpp"), {8, "配置读坏提示、运行中提示、页脚、内置条目状态、插件描述（插件给的）、访问等级警示、实例状态、插件没加载时的原样参数"}},
+        {QStringLiteral("设备页/DeviceWindow.cpp"), {7, "预览状态、参数 / 工位 / IO / 运动 / 采集序列五页的页脚、运动设备状态行（页说明已收进 ⓘ）"}},
+        {QStringLiteral("设置导航/SetupNavigator.cpp"), {1, "导航 chip 的提示语（还有几条没设，随方案变）"}},
+        {QStringLiteral("运行画面/HistoryPanel.cpp"), {1, "NG 墙（QListWidget 的图名折行，不是标签）"}},
+        {QStringLiteral("运行画面/LimitEditDialog.cpp"), {2, "写不进时的原因行、改限依据行（按两个数字框实时重算）（口径已收进 ⓘ）"}},
+        {QStringLiteral("运行画面/LimitSheetPanel.cpp"), {1, "表头（工位 + 数据来源 + 只读原因）（口径已收进表头右端的 ⓘ）"}},
+        {QStringLiteral("运行画面/RecipeDiffPanel.cpp"), {2, "表头（比的两份、差几项）、结果行（口径已收进表头右端的 ⓘ）"}},
+        {QStringLiteral("运行画面/RecipeManagerPage.cpp"), {2, "当前在跑哪一份、操作结果行"}},
+        {QStringLiteral("运行画面/RecipePushPanel.cpp"), {2, "表头、写入结果"}},
+        {QStringLiteral("运行画面/RunWindow.cpp"), {1, "调机态占位提示（按页换）"}},
+    };
+    // 20261028 ZJH 一处 setWordWrap(true)：只认代码里的调用（注释、字符串里的不算；setWordWrap(false) / 传变量的不算）
+    static const QRegularExpression s_reWrap(QStringLiteral("\\bsetWordWrap\\s*\\(\\s*true\\s*\\)"));
+    // 20261028 ZJH 一段代码里有几处
+    auto fnCount = [](const Lexed& lx) {
+        int n = 0;   // 20261028 ZJH 个数
+        for (auto it = s_reWrap.globalMatch(lx.codeNoStrings); it.hasNext(); it.next()) ++n;   // 20261028 ZJH 逐个数
+        return n;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnCount(lex(QStringLiteral("p->setWordWrap(true); q->setWordWrap( true );"))) == 2);                                     // 20261028 ZJH 两处（带空格的也认）
+    CHECK(fnCount(lex(QStringLiteral("// p->setWordWrap(true)\nauto s = \"setWordWrap(true)\"; p->setWordWrap(false); p->setWordWrap(b);"))) == 0);   // 20261028 ZJH 注释、字符串、false、变量都不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QHash<QString, int> mapCount;   // 20261028 ZJH 每个文件实际几处
+    int nFiles = 0;                 // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const int n = fnCount(lex(QString::fromUtf8(f.readAll())));   // 20261028 ZJH 这个文件几处
+        if (n > 0) mapCount.insert(QDir(strUiRoot).relativeFilePath(strPath), n);   // 20261028 ZJH 有才记
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    QStringList lstOver;    // 20261028 ZJH 超预算的文件
+    QStringList lstUnder;   // 20261028 ZJH 预算没跟着收紧的文件
+    for (auto itC = mapCount.cbegin(); itC != mapCount.cend(); ++itC) {   // 20261028 ZJH 实际有的
+        const int nMax = mapBudget.contains(itC.key()) ? mapBudget.value(itC.key()).nMax : 0;   // 20261028 ZJH 不在表里 = 0
+        if (itC.value() > nMax) lstOver << QStringLiteral("%1：%2 处 > 预算 %3").arg(itC.key()).arg(itC.value()).arg(nMax);
+    }
+    for (auto itB = mapBudget.cbegin(); itB != mapBudget.cend(); ++itB) {   // 20261028 ZJH 表里有的
+        const int n = mapCount.value(itB.key(), 0);   // 20261028 ZJH 实际（文件没了 / 一处不剩 = 0）
+        if (n < itB.value().nMax) lstUnder << QStringLiteral("%1：只剩 %2 处 < 预算 %3").arg(itB.key()).arg(n).arg(itB.value().nMax);
+    }
+    lstOver.sort();
+    lstUnder.sort();
+    INFO("P3-h 常驻折行超预算（说明收进 ⓘ；真是动态状态行就提预算并写理由）：\n", lstOver.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstOver.isEmpty());
+    INFO("P3-h 预算没跟着收紧（把表里这几项降下来）：\n", lstUnder.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstUnder.isEmpty());
 }

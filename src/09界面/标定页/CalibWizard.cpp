@@ -8,6 +8,7 @@
 #include "Paths.h"
 #include "Theme.h"
 #include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：模式说明收进 ⓘ（withInfoTip）
 
 #include <QApplication>
 #include <QCheckBox>
@@ -139,10 +140,14 @@ QWidget* CalibWizard::buildModePage() {
         auto* pPic = new QLabel(pPage);
         pPic->setPixmap(modeSketch(m, t));
         pRad = new QRadioButton(strTitle, pPage);
-        auto* pDesc = new QLabel(strText, pPage);
-        pDesc->setWordWrap(true);
+        // 20261028 ZJH P3-h（设计 §8，审核 V13）：每种模式的说明收进单选钮后面的 ⓘ（原来是单选钮下面一段常驻折行字，原字原样）
+        // 20261028 ZJH 用横排布局（不用 withInfoTip 的容器）：单选钮得留在 pPage 下，四个才是同一组、互斥
+        auto* pRadRow = new QHBoxLayout;                       // 20261028 ZJH 一行：单选钮 + ⓘ
+        pRadRow->addWidget(pRad);                              // 20261028 ZJH 单选钮（父仍是 pPage）
+        pRadRow->addWidget(new InfoTip(strText, pPage), 0, Qt::AlignVCenter);       // 20261028 ZJH 这种模式的说明
+        pRadRow->addStretch(1);                                // 20261028 ZJH 余宽放右边
         auto* pCol = new QVBoxLayout;
-        pCol->addWidget(pRad); pCol->addWidget(pDesc);
+        pCol->addLayout(pRadRow);   // 20261028 ZJH 单选钮 + ⓘ 一行摆进这一列
         pRow->addWidget(pPic); pRow->addLayout(pCol, 1);
         pLayout->addLayout(pRow);
     };

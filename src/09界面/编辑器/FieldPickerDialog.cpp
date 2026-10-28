@@ -1,9 +1,11 @@
 #include "FieldPickerDialog.h"
 
 #include "NodeRefs.h"
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：底部补的那句说明收进 ⓘ（InfoTip）
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QHBoxLayout>   // 20261028 ZJH P3-h：顶上一行（选什么 + ⓘ）
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -43,7 +45,13 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     }
     auto* pHint = new QLabel(strHint, &dlg);
     pHint->setTextFormat(Qt::PlainText);
-    pLay->addWidget(pHint);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：顶上一行 = 这一句「选什么」+ ⓘ；调用方补的说明（判定只收单值时上游的多值字段怎么用）收进 ⓘ
+    //（原来是底部一段常驻折行字，原字原样；没给说明 = ⓘ 自己藏起，同原来不摆）
+    auto* pHintRow = new QHBoxLayout();                      // 20261028 ZJH 一行
+    pHintRow->addWidget(pHint);                              // 20261028 ZJH 选什么
+    pHintRow->addWidget(new InfoTip(strFootHint, &dlg), 0, Qt::AlignVCenter);     // 20261028 ZJH 补的说明
+    pHintRow->addStretch(1);                                 // 20261028 ZJH 余宽放右边
+    pLay->addLayout(pHintRow);   // 20261028 ZJH 提示一行摆在框里
 
     auto* pSearch = new QLineEdit(&dlg);
     pSearch->setPlaceholderText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "搜节点名 / 字段名"));
@@ -130,12 +138,7 @@ bool pickNodeRef(QWidget* pParent, const QString& strLabel, int nFormat, const Q
     });
 
     // 20260928 ZJH ⑤a P4：底部补一句（判定只收单值时：上游另有多值字段、该怎么用它们）
-    if (!strFootHint.isEmpty()) {
-        auto* pFoot = new QLabel(strFootHint, &dlg);
-        pFoot->setTextFormat(Qt::PlainText);
-        pFoot->setWordWrap(true);
-        pLay->addWidget(pFoot);
-    }
+    // 20261028 ZJH P3-h：这一句挪到顶上那行末尾的 ⓘ
     auto* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     pButtons->button(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "确定"));
     pButtons->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("quartz::ui::FieldPickerDialog", "取消"));

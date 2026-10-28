@@ -96,7 +96,7 @@ private:
     QDoubleSpinBox* m_pDxfY = nullptr;        // 20261012 ZJH 摆放 Y（mm）
     QDoubleSpinBox* m_pDxfDeg = nullptr;      // 20261012 ZJH 转角（度，顺时针为正）
     QCheckBox* m_pRobot = nullptr;            // 20261012 ZJH 显示机械手范围
-    QLabel* m_pRobotStageNote = nullptr;      // 20261012 ZJH Q9a 评审 B-M4：机械手平台时那一栏下面的说明
+    QLabel* m_pRobotStageNote = nullptr;      // 20261012 ZJH Q9a 评审 B-M4：机械手平台时那一栏下面的说明（20261028 ZJH P3-h：是小标题后面的 ⓘ，说明在 toolTip 里）
     QDoubleSpinBox* m_pRobotX = nullptr;      // 20261012 ZJH 基座 X
     QDoubleSpinBox* m_pRobotY = nullptr;      // 20261012 ZJH 基座 Y
     QDoubleSpinBox* m_pRobotRMin = nullptr;   // 20261012 ZJH 内半径

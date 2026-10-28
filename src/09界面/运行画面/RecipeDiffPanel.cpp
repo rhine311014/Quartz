@@ -1,7 +1,8 @@
 // 20260925 ZJH B7：配方对比（见 RecipeDiffPanel.h 头注）；20261027 ZJH P2-h1：对话框改成页里的一块
 #include "RecipeDiffPanel.h"
 #include "Theme.h"   // 整节点那几行用警示字色
-#include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：页脚次要字色跟主题
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：比较口径收进 ⓘ（InfoTip）
+#include <QRegularExpression>   // 20261028 ZJH P3-h：口径原文的 **粗体** 换成提示认得的 <b>
 
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -37,7 +38,16 @@ RecipeDiffPanel::RecipeDiffPanel(QWidget* pParent) : QWidget(pParent) {
     m_pHead = new QLabel(this);
     m_pHead->setTextFormat(Qt::PlainText);   // 配方名、流程名来自文件，不当富文本解释
     m_pHead->setWordWrap(true);
-    pRoot->addWidget(m_pHead);
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：表头一行 = 表头字 + 右端 ⓘ（比较口径收进 ⓘ，原来是表下面一段常驻小字）
+    auto* pHeadRow = new QHBoxLayout;      // 20261028 ZJH 表头一行
+    pHeadRow->addWidget(m_pHead, 1);       // 20261028 ZJH 表头字吃满（动态：比的是哪两份、差几项）
+    // 20261028 ZJH 口径原文（原字原样，译文照用）；原来按 Markdown 显示「**内容**」——提示不认 Markdown，把粗体换成 <b>
+    QString strFoot = QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "模板、参考图、掩模这类文件按**内容**比：另存为改了路径前缀不算差异，同名文件被重训过才算。"
+                                                  "没设定过的节点按缺省跑，只标一行、不逐项比。显示档与按钮不参与比较。");
+    strFoot.replace(QRegularExpression(QStringLiteral("\\*\\*(.+?)\\*\\*")), QStringLiteral("<b>\\1</b>"));   // 20261028 ZJH **X** → <b>X</b>（提示按富文本显示）
+    auto* pTip = new InfoTip(strFoot, this);   // 20261028 ZJH ⓘ
+    pHeadRow->addWidget(pTip, 0, Qt::AlignTop);   // 20261028 ZJH 贴表头第一行
+    pRoot->addLayout(pHeadRow);   // 20261028 ZJH 表头一行摆在表格上面
 
     m_pChkSame = new QCheckBox(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "显示相同的参数"), this);
     connect(m_pChkSame, &QCheckBox::toggled, this, [this](bool) { refill(); });
@@ -66,12 +76,7 @@ RecipeDiffPanel::RecipeDiffPanel(QWidget* pParent) : QWidget(pParent) {
     });
 
     // ---- 表尾：比较口径说清楚，免得用户以为模板文件没比、或路径不同就是差异 ----
-    auto* pFoot = new QLabel(QCoreApplication::translate("quartz::ui::RecipeDiffDialog", "模板、参考图、掩模这类文件按**内容**比：另存为改了路径前缀不算差异，同名文件被重训过才算。"
-                                            "没设定过的节点按缺省跑，只标一行、不逐项比。显示档与按钮不参与比较。"), this);
-    pFoot->setTextFormat(Qt::MarkdownText);
-    pFoot->setWordWrap(true);
-    bindThemedColor(pFoot, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e 评审（审核 V18）：次要字色跟主题
-    pRoot->addWidget(pFoot);
+    // 20261028 ZJH P3-h：这段口径挪到表头右端的 ⓘ（见构造函数开头的表头一行）
 
     auto* pRow = new QHBoxLayout();
     m_pNote = new QLabel(this);

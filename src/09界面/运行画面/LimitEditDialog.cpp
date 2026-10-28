@@ -3,6 +3,7 @@
 #include "CheckItem.h"
 #include "CheckItemRows.h"   // formatRange
 #include "Theme.h"           // 20260925 ZJH A7：依据行按严重程度着色
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -45,7 +46,11 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     }
     auto* pValue = new QLabel(strValue, this);
     pForm->addRow(tr("当前实测"), pValue);
-    pForm->addRow(tr("现在的范围"), new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：「现在的范围」后面挂 ⓘ，单边限 / 原来不限 / 写入后怎样这几条说明收进它（原来是两个数字框下面一段常驻折行字，原字原样）；
+    // 说明在下面拼好后填进来（要先知道哪一边有参数键、哪一边原来不限）
+    InfoTip* pRangeTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
+    pForm->addRow(withInfoTip(new QLabel(tr("现在的范围"), this), QString(), this, &pRangeTip),
+                  new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
     // 20260915 ZJH 原来"不限"的一边（哨兵 ±1e9）预填当前实测值而不是显示一个 -1000000000：用户双击进来就是要给它
     // 设个数，从当前值起改比从一个天文数字起改快；提示行明说这是预填，不是现在生效的值
     const bool bMinWasOpen = abi::CheckItem::unlimited(setup.dMin);
@@ -58,8 +63,9 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     m_pMax = makeSpin(this, bMaxWasOpen ? setup.dValue : setup.dMax, setup.nDecimals, setup.strUnit, bHasMax);
     pForm->addRow(tr("下限"), m_pMin);
     pForm->addRow(tr("上限"), m_pMax);
-    m_pHint = new QLabel(this);
-    m_pHint->setWordWrap(true);
+    m_pHint = new QLabel(this);   // 20261028 ZJH P3-h：只剩写不进时的原因行（accept 里填；起始空着，不再常驻说明）
+    m_pHint->setWordWrap(true);   // 20261028 ZJH 原因可能长：折行
+    m_pHint->hide();              // 20261028 ZJH P3-h 评审：起始没有原因——藏起不占一格行距（写不进时 accept 里露）
     QStringList lstNotes;
     if (!bHasMin) lstNotes << tr("这一项只有上限（单边限），下限栏不可改");
     if (!bHasMax) lstNotes << tr("这一项只有下限（单边限），上限栏不可改");
@@ -67,7 +73,7 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     if (bHasMin && bMinWasOpen) lstNotes << tr("下限原来不限：不动它就保持不限，框里预填的实测值只作参照");
     if (bHasMax && bMaxWasOpen) lstNotes << tr("上限原来不限：不动它就保持不限，框里预填的实测值只作参照");
     lstNotes << tr("写入后下一件起生效，并记入审计；这一项的 SPC 会从零重新积累");
-    m_pHint->setText(lstNotes.join(tr("；")));
+    pRangeTip->setTip(lstNotes.join(tr("；")));   // 20261028 ZJH P3-h：说明写进「现在的范围」后面的 ⓘ（原来 setText 到常驻提示行）
     pForm->addRow(m_pHint);
     // 20260925 ZJH A7：依据行。改限最缺的就是"改完会怎样"——最近这些件在新限值下会多几件 NG，
     // 写入之前就看得到，而不是写完等一批 NG 冒出来才知道。跟着两个数字框实时重算
@@ -125,6 +131,7 @@ void LimitEditDialog::accept() {
     const QString strWhy = limitEditError(m_setup.keys, minValue(), maxValue());
     if (!strWhy.isEmpty()) {
         m_pHint->setText(strWhy);
+        m_pHint->show();   // 20261028 ZJH P3-h 评审：有原因才露这一行
         return;
     }
     QDialog::accept();

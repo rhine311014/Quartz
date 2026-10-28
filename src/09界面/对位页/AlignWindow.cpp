@@ -131,10 +131,21 @@ AlignWindow::AlignWindow(AlignHooks hooks, QWidget* pParent) : QWidget(pParent, 
     pTop->addStretch(1);                                     // 20261005 ZJH 右边留空
     pLayout->addLayout(pTop);                                // 20261005 ZJH 顶行进整窗
     m_pTabs = new QTabWidget(this);                          // 20261005 ZJH 五个页签
-    m_pTabs->addTab(buildStructurePage(), tr("工位"));       // 20261005 ZJH 0 结构
-    m_pTabs->addTab(buildProductPage(), tr("品种"));         // 20261005 ZJH 1 品种
+    // 20261005 ZJH 0 结构
+    // 20261028 ZJH P3-h（设计 §8，审核 V13）：工位 / 品种 / 导入三页整页的说明（页里没有字段名可挂）收进各自页签上的 ⓘ（原来是页顶一段常驻说明，原字原样）
+    addTabInfoTip(m_pTabs, m_pTabs->addTab(buildStructurePage(), tr("工位")),
+                  tr("BV 工位的结构配置：平台、位置与相机、PLC 通信、平台选项与位置映射。改了停手片刻就校验、写进方案并重装对位；"
+                     "值不合法会整批退回并标红说明。工位标识是运行数据目录名，不能改。"));
+    // 20261005 ZJH 1 品种
+    addTabInfoTip(m_pTabs, m_pTabs->addTab(buildProductPage(), tr("品种")),
+                  tr("品种参数改了就写进运行数据，对位引擎下一条指令就用新值（写审计）。补偿值 0..25 不能超过平台选项「补偿上限」；"
+                     "改补偿值不切当前补偿号。当前品种只在对位停着时能切（标定跟着同号）。"));
     m_pTabs->addTab(buildCalibPage(), tr("标定"));           // 20261005 ZJH 2 标定
-    m_pTabs->addTab(buildImportPage(), tr("导入"));          // 20261005 ZJH 3 导入（kTabImport）
+    // 20261005 ZJH 3 导入（kTabImport）
+    addTabInfoTip(m_pTabs, m_pTabs->addTab(buildImportPage(), tr("导入")),
+                  tr("选 BetterVision 的 VSConfig 目录导入：BV 工位、平台、PLC 形态、品种表、标定与模板记录一起进来，模板按 Model.bmp 重训。"
+                     "导入会整套替换现有对位配置与运行数据（旧数据留在备份里）；失败什么都不动。"
+                     "报告列出导入了什么、补了什么缺省、哪些功能 P1 不执行或不支持。"));
     m_pTabs->addTab(buildRunPage(), tr("运行"));             // 20261005 ZJH 4 运行
     m_pTabs->addTab(buildTeachPage(), tr("虚拟对象"));       // 20261007 ZJH P2-5b 5 虚拟对象示教（BV「计算虚拟对象位置」对话框的 Quartz 形态，不弹窗）
     pLayout->addWidget(m_pTabs, 1);                          // 20261005 ZJH 页签吃满剩余高度
@@ -435,10 +446,7 @@ QWidget* AlignWindow::makeFieldEditor(const AlignFieldSpec& spec, const QJsonVal
 QWidget* AlignWindow::buildStructurePage() {
     auto* pPage = new QWidget(this);          // 20261005 ZJH 页
     auto* pLay = new QVBoxLayout(pPage);      // 20261005 ZJH 竖排
-    auto* pHint = new QLabel(tr("BV 工位的结构配置：平台、位置与相机、PLC 通信、平台选项与位置映射。改了停手片刻就校验、写进方案并重装对位；"
-                                "值不合法会整批退回并标红说明。工位标识是运行数据目录名，不能改。"), pPage);   // 20261005 ZJH 页说明
-    pHint->setWordWrap(true);                 // 20261005 ZJH 折行
-    pLay->addWidget(pHint);                   // 20261005 ZJH 摆上
+    // 20261005 ZJH 页说明——20261028 ZJH P3-h：挪到页签「工位」上的 ⓘ（构造函数里 addTabInfoTip）
     auto* pBtns = new QHBoxLayout();          // 20261005 ZJH 加删工位一行
     m_pBtnAddWs = new QPushButton(tr("添加工位"), pPage);      // 20261005 ZJH 添加
     m_pBtnRemoveWs = new QPushButton(tr("删除工位"), pPage);   // 20261005 ZJH 删除
@@ -691,10 +699,7 @@ void AlignWindow::onRemoveWorkstation() {
 QWidget* AlignWindow::buildProductPage() {
     auto* pPage = new QWidget(this);          // 20261005 ZJH 页
     auto* pLay = new QVBoxLayout(pPage);      // 20261005 ZJH 竖排
-    auto* pHint = new QLabel(tr("品种参数改了就写进运行数据，对位引擎下一条指令就用新值（写审计）。补偿值 0..25 不能超过平台选项「补偿上限」；"
-                                "改补偿值不切当前补偿号。当前品种只在对位停着时能切（标定跟着同号）。"), pPage);   // 20261005 ZJH 页说明
-    pHint->setWordWrap(true);                 // 20261005 ZJH 折行
-    pLay->addWidget(pHint);                   // 20261005 ZJH 摆上
+    // 20261005 ZJH 页说明——20261028 ZJH P3-h：挪到页签「品种」上的 ⓘ（构造函数里 addTabInfoTip）
     auto* pSplit = new QSplitter(Qt::Horizontal, pPage);   // 20261005 ZJH 左：品种列表；右：参数
     auto* pLeft = new QWidget(pSplit);                     // 20261005 ZJH 左栏
     auto* pLeftLay = new QVBoxLayout(pLeft);               // 20261005 ZJH 左栏竖排
@@ -1039,11 +1044,7 @@ void AlignWindow::refreshCalibView() {
 QWidget* AlignWindow::buildImportPage() {
     auto* pPage = new QWidget(this);              // 20261005 ZJH 页
     auto* pLay = new QVBoxLayout(pPage);          // 20261005 ZJH 竖排
-    auto* pHint = new QLabel(tr("选 BetterVision 的 VSConfig 目录导入：BV 工位、平台、PLC 形态、品种表、标定与模板记录一起进来，模板按 Model.bmp 重训。"
-                                "导入会整套替换现有对位配置与运行数据（旧数据留在备份里）；失败什么都不动。"
-                                "报告列出导入了什么、补了什么缺省、哪些功能 P1 不执行或不支持。"), pPage);   // 20261005 ZJH 页说明
-    pHint->setWordWrap(true);                     // 20261005 ZJH 折行
-    pLay->addWidget(pHint);                       // 20261005 ZJH 摆上
+    // 20261005 ZJH 页说明——20261028 ZJH P3-h：挪到页签「导入」上的 ⓘ（构造函数里 addTabInfoTip）
     auto* pRow = new QHBoxLayout();               // 20261005 ZJH 目录一行
     m_pImportDir = new QLineEdit(pPage);          // 20261005 ZJH 目录框
     m_pImportDir->setPlaceholderText(tr("…/BetterVision/Bin/x64/VSConfig"));   // 20261005 ZJH 提示

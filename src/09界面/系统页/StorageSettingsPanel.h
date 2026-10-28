@@ -97,7 +97,6 @@ private:
     QTimer*                                         m_pSpinTimer = nullptr;   // 20261027 ZJH 评审 2：数字框去抖（箭头连按 / 长按只交一次）
     bool                                            m_bRootCommit = false;    // 20261027 ZJH 评审 1：这一次是不是数据根回车 / 浏览交的（别的时候数据根取已生效的）
     bool                                            m_bNoteBad = false;       // 20261027 ZJH 结果行是不是坏消息（换主题重新上色）
-    QVector<QLabel*>                                m_vecDim;         // 20261027 ZJH 评审 3：次要色说明字（换主题重新上色）
     QStringList                                     m_lstStations;    // 20261027 ZJH 当前方案的工位（覆盖表与导出下拉）
     QStringList                                     m_lstOvRows;      // 20261027 ZJH 覆盖表此刻摆着哪些行（行没变就原地改，不删重建）
     bool                                            m_bFilling = false;     // 20261027 ZJH 正在按配置填界面：控件信号不算改动
