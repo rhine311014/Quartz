@@ -50,6 +50,8 @@ inline constexpr const char* kClock = "clock";                   // 时间
 inline constexpr const char* kStar = "star";                     // 缺省 / 收藏
 inline constexpr const char* kEmptyImage = "image-off";          // 空状态：没有图
 inline constexpr const char* kInbox = "inbox";                   // 空状态：列表空
+inline constexpr const char* kEmptySelect = "square-dashed-mouse-pointer";   // 20261028 ZJH P3-g 空状态：还没选（点左边 / 列表里的一项）
+inline constexpr const char* kToolPanel = "wrench";              // 20261028 ZJH P3-i 区块：工具面板
 // 20261028 ZJH 通用动作
 inline constexpr const char* kAdd = "plus";                      // 加
 inline constexpr const char* kAddBox = "square-plus";            // 添加工具

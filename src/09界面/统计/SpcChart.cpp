@@ -1,6 +1,8 @@
 // 20260913 ZJH H2 P2：控制图自绘。见 SpcChart.h 头注说明为什么不引图表库。
 #include "SpcChart.h"
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
 #include <QPainter>
 #include <QPaintEvent>
 #include <algorithm>
@@ -40,8 +42,8 @@ void SpcChart::paintEvent(QPaintEvent*) {
         for (const SpcPoint& p : m_vecPoints) vecY.push_back(p.dValue);
     }
     if (vecY.isEmpty()) {
-        painter.setPen(t.colorTextDim);
-        painter.drawText(rect(), Qt::AlignCenter, tr("暂无数据"));
+        // 20261028 ZJH P3-g（审核 V12）：原来居中一行灰字「暂无数据」，改成空状态（图标 + 标题 + 一行说明，同 EmptyState 的样子）
+        paintEmptyState(painter, rect(), QString::fromLatin1(icons::kInbox), tr("暂无数据"), tr("这一项有了实测值之后画在这里"), devicePixelRatioF());   // 20261028 ZJH 整块居中
         return;
     }
 

@@ -1,4 +1,5 @@
 #include "NodeSetupWindow.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
@@ -340,7 +341,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // 20260909 ZJH 起个对象名：QSS 将来要单独给提示行上色时有选择器可用；一次性界面驱动程序也靠它
     // findChild 取到这一行做断言（本窗口没有自动化用例，见头文件与任务报告）
     m_pHint->setObjectName(QStringLiteral("nodeSetupHint"));
-    m_pHint->setContentsMargins(12, 4, 12, 4);
+    m_pHint->setContentsMargins(hvMargins(uiTokens().nSpace3, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 4, 12, 4)
     m_pHint->setWordWrap(true);   // 20260909 ZJH 试跑失败原因可能很长（引擎点名节点 + 算子错误串），换行显示比截断好
 
     auto* pCentral = new QWidget(this);
@@ -357,7 +358,7 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     m_pPill->setMaximumWidth(360);
     auto* pFootRow = new QWidget(pCentral);
     auto* pFootLayout = new QHBoxLayout(pFootRow);
-    pFootLayout->setContentsMargins(12, 4, 0, 4);   // 右边不留：提示行自己带 12 px 内边距
+    pFootLayout->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace1, 0, uiTokens().nSpace1);   // 右边不留：提示行自己带 12 px 内边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 4, 0, 4)）
     pFootLayout->setSpacing(0);
     pFootLayout->addWidget(m_pPill, 0, Qt::AlignVCenter);
     pFootLayout->addWidget(m_pHint, 1);

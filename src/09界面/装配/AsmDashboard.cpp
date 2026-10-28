@@ -7,6 +7,9 @@
 #include "ElidedChip.h"         // 会让路的 chip：装运行时文字
 #include "TemplateStatusService.h"   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 #include "Theme.h"              // 主题令牌：语气色、边框色
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
 
 #include <QComboBox>         // 品种下拉
 #include <QGridLayout>       // 引导量与运动输出两张小表
@@ -157,8 +160,9 @@ protected:
             p.drawText(QPointF(dTagX, ptB.y() - 4.0), strTag);
         }
         if (m_vec.isEmpty()) {   // 20261011 ZJH 没有点：说一句
-            p.setPen(t.colorTextDim);
-            p.drawText(rcPlot, Qt::AlignCenter, QCoreApplication::translate("quartz::ui::AsmDashboard", "还没有残差"));
+            // 20261028 ZJH P3-g（审核 V12）：原来居中一行灰字，改成空状态（图标 + 标题 + 一行说明）
+            paintEmptyState(p, rcPlot.toAlignedRect(), QString::fromLatin1(icons::kInbox), QCoreApplication::translate("quartz::ui::AsmDashboard", "还没有残差"),   // 20261028 ZJH 画在散点区里
+                            QCoreApplication::translate("quartz::ui::AsmDashboard", "复检跑过之后，每一拍的残差点在这里"), devicePixelRatioF());   // 20261028 ZJH 说明与缩放比
         }
     }
 
@@ -194,8 +198,8 @@ void AsmDashboard::buildUi() {
     pOuter->addWidget(pScroll);
     auto* pContent = new QWidget(pScroll);
     auto* pLay = new QVBoxLayout(pContent);
-    pLay->setContentsMargins(6, 6, 6, 6);
-    pLay->setSpacing(6);
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLay->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     pScroll->setWidget(pContent);
 
     // ---- 20261011 ZJH 标题与状态 ----
@@ -215,7 +219,7 @@ void AsmDashboard::buildUi() {
     m_pBody = new QWidget(pContent);
     auto* pBody = new QVBoxLayout(m_pBody);
     pBody->setContentsMargins(0, 0, 0, 0);
-    pBody->setSpacing(6);
+    pBody->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     pLay->addWidget(m_pBody);
     pLay->addStretch(1);
 
@@ -273,10 +277,7 @@ void AsmDashboard::buildUi() {
     // ---- 20261011 ZJH 本节拍判定 ----
     pBody->addWidget(sectionTitle(tr("本节拍判定"), m_pBody));
     m_pVerdictHead = new QLabel(m_pBody);
-    QFont fBig = m_pVerdictHead->font();
-    fBig.setBold(true);
-    fBig.setPointSizeF(fBig.pointSizeF() * 1.8);
-    m_pVerdictHead->setFont(fBig);
+    applyFontRole(m_pVerdictHead, FontRole::Title);   // 20261028 ZJH P3-a（审核 V1）：原来加粗 ×1.8，改报角色「标题」（14 pt 粗）
     pBody->addWidget(m_pVerdictHead);
     m_pVerdictDetail = new ElidedChip(m_pBody);
     pBody->addWidget(m_pVerdictDetail);

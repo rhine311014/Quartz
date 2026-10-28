@@ -2,6 +2,9 @@
 #include "ImageSetPanel.h"
 #include "AppSettings.h"   // 20260915 ZJH 记住上次的图集目录
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -21,8 +24,8 @@ QString hintText(int nHint) { return nHint < 0 ? QStringLiteral("—") : (nHint 
 
 ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(6, 6, 6, 6);
-    pLayout->setSpacing(4);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：四周 8 px（原 6，取刻度令牌）
+    pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：各行之间 4 px（刻度令牌）
 
     auto* pBar = new QHBoxLayout;
     m_pDir = new QLineEdit(this);
@@ -49,8 +52,14 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->horizontalHeader()->setStretchLastSection(false);
     m_pTable->setToolTip(tr("双击一行：拿这张图打开节点设置窗口（工具调整导航）"));
     pLayout->addWidget(m_pTable, 1);
+    // 20261028 ZJH P3-g（审核 V12）：还没选图集（或目录里没有图）时，表格位摆空状态，主按钮就是「选目录…」
+    m_pEmpty = new EmptyState(this);   // 20261028 ZJH P3-g：空状态（归本面板所有）
+    m_pEmpty->setContent(QString::fromLatin1(icons::kFolderOpen), tr("还没有图集"), tr("选一个图集目录，再点「模拟运行」：每张图的原判定与现判定列在这里"));   // 20261028 ZJH 图标 + 标题 + 下一步
+    m_pEmpty->setAction(tr("选目录…"), [this] { m_pPick->click(); });   // 20261028 ZJH 同上面那颗「选目录…」（只弹选择框，不删本空状态）
+    pLayout->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
+    m_pTable->hide();   // 20261028 ZJH 起始没有图集：先摆空状态（fillRows 按有没有图换）
 
-    m_pSummary = new QLabel(tr("选一个图集目录，再点「模拟运行」"), this);
+    m_pSummary = new QLabel(this);   // 20261028 ZJH P3-gi 评审 7：起始不写字——原来那句「选一个图集目录，再点「模拟运行」」空状态的说明已经写了，不说两遍（载入 / 跑完由 loadDirectory 等填）
     m_pSummary->setWordWrap(true);
     pLayout->addWidget(m_pSummary);
 
@@ -158,6 +167,8 @@ void ImageSetPanel::fillRows() {
     const ThemeTokens& t = Theme::instance().tokens();
     m_pTable->setUpdatesEnabled(false);
     m_pTable->setRowCount(static_cast<int>(m_set.vecEntries.size()));
+    m_pEmpty->setVisible(m_set.vecEntries.isEmpty());   // 20261028 ZJH P3-g：图集里一张图都没有 → 空状态代替表格
+    m_pTable->setVisible(!m_set.vecEntries.isEmpty());  // 20261028 ZJH 有图才摆表
     for (int i = 0; i < m_set.vecEntries.size(); ++i) {
         const ImageSetEntry& e = m_set.vecEntries[i];
         auto* pFile = new QTableWidgetItem(e.strName);

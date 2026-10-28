@@ -1,4 +1,5 @@
 #include "StatusFooter.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "IconNames.h"   // 20261028 ZJH P3-c：相机格的图标名
 #include "FooterText.h"   // 20260925 ZJH A8：已运行 / 内存 / 停用 N 的文字
@@ -28,8 +29,8 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);
     // 20260907 ZJH 简报只明写了 TopBar 的边距/间距（左右 12、间距 8）；StatusFooter 没单独给数字，但顶栏/底栏
     // 在 Task 4 的五区布局里是同一家族的两条固定高度横栏，沿用同一套边距间距，视觉上才像一对而不是两种风格
-    pLayout->setContentsMargins(12, 0, 12, 0);
-    pLayout->setSpacing(8);
+    pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
 
     // 20261028 ZJH P3-c：相机来源 / 链路格摆最左（原来在顶栏）。先给占位字，宿主第一次 setCameraLink 前也看得出这是哪一格
     m_pCameraChip = new ElidedChip(this);

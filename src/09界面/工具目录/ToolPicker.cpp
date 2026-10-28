@@ -1,4 +1,5 @@
 #include "ToolPicker.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "ToolCatalog.h"
 #include "ToolWizard.h"   // 20260916 ZJH M8-T5：目的 → 骨架
@@ -44,7 +45,7 @@ ToolPicker::ToolPicker(QWidget* pParent) : QDialog(pParent) {
     pBody->addWidget(m_pPurposes);
 
     m_pTools = new QListWidget(this);
-    m_pTools->setSpacing(2);
+    m_pTools->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
     pBody->addWidget(m_pTools, 1);
     pRoot->addLayout(pBody, 1);
 

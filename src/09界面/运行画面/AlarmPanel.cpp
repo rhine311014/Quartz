@@ -2,6 +2,9 @@
 #include "AlarmPanel.h"
 #include "PermGuard.h"   // 20261019 ZJH Q14b（设计 R7）：确认报警先过能力闸
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -21,8 +24,8 @@ constexpr int kColTime = 0, kColLevel = 1, kColSource = 2, kColText = 3, kColAck
 
 AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(6, 6, 6, 6);
-    pLayout->setSpacing(4);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：四周 8 px（原 6，取刻度令牌）
+    pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：工具行与表之间 4 px（刻度令牌）
     auto* pBar = new QHBoxLayout;
     m_pCount = new QLabel(this);
     m_pAckAll = new QPushButton(tr("全部确认"), this);
@@ -47,6 +50,12 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setTextElideMode(Qt::ElideRight);
     m_pTable->setWordWrap(false);
     pLayout->addWidget(m_pTable, 1);
+    // 20261028 ZJH P3-g（审核 V12）：一条报警都没有时表格换成空状态（图标 + 一句话），不留一张只有表头的空表
+    m_pEmpty = new EmptyState(this);   // 20261028 ZJH 空状态（归本面板所有）
+    m_pEmpty->setObjectName(QStringLiteral("alarmEmpty"));   // 20261028 ZJH 用例按名字找
+    m_pEmpty->setContent(QString::fromLatin1(icons::kBell), tr("没有报警"), tr("出了报警这里会列出来；确认过的变灰"));   // 20261028 ZJH 图标 + 标题 + 说明
+    m_pTable->hide();                                         // 20261028 ZJH 起始没有报警：先摆空状态（rebuild 按有没有报警换）
+    pLayout->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
 
     // 20261019 ZJH Q14b（设计 R7）：确认先过能力闸——三种角色现在都有、等于不拦；角色表以后可配时不用再改这里
     connect(m_pAckAll, &QPushButton::clicked, this, [this] {
@@ -97,8 +106,10 @@ void AlarmPanel::rebuild() {
     const QVector<AlarmRecord> vec = m_pCenter ? m_pCenter->records() : QVector<AlarmRecord>{};
     const int nActive = m_pCenter ? m_pCenter->activeCount() : 0;
     m_pCount->setText(nActive > 0 ? tr("未确认 %1 条（共 %2 条）").arg(nActive).arg(vec.size())
-                                  : (vec.isEmpty() ? tr("没有报警") : tr("全部已确认（共 %1 条）").arg(vec.size())));
+                                  : (vec.isEmpty() ? QString() : tr("全部已确认（共 %1 条）").arg(vec.size())));   // 20261028 ZJH P3-gi 评审 7：没有报警时计数行留空——空状态的标题已经写了「没有报警」，不说两遍
     m_pAckAll->setEnabled(nActive > 0);
+    m_pEmpty->setVisible(vec.isEmpty());    // 20261028 ZJH P3-g：没有报警 → 空状态
+    m_pTable->setVisible(!vec.isEmpty());   // 20261028 ZJH 有报警才摆表
     m_pTable->setUpdatesEnabled(false);
     m_pTable->setRowCount(static_cast<int>(vec.size()));
     for (int i = 0; i < vec.size(); ++i) {

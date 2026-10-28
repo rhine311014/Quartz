@@ -7,6 +7,7 @@
 #include "PathExpand.h"
 #include "Paths.h"
 #include "Theme.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 
 #include <QApplication>
 #include <QCheckBox>
@@ -75,8 +76,7 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     resize(1180, 720);
     auto* pRoot = new QVBoxLayout(this);
     m_pStepTitle = new QLabel(this);
-    QFont f = m_pStepTitle->font(); f.setPointSize(f.pointSize() + 2); f.setBold(true);
-    m_pStepTitle->setFont(f);
+    applyFontRole(m_pStepTitle, FontRole::Subtitle);   // 20261028 ZJH P3-a（审核 V1）：原来正文 +2 磅加粗，改报角色「小标题」（11 pt 粗）
     pRoot->addWidget(m_pStepTitle);
 
     auto* pBody = new QHBoxLayout;

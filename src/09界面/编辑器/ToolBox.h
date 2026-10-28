@@ -17,6 +17,7 @@ namespace quartz::ui {
 // 的 FlowEditController 按这个基类持有/布局它，"公开接口必须一字不差"），这个子类只在 ToolBox.cpp 内部定义使用，
 // 不出现在任何公开头文件里，此处仅前置声明供 m_pTree 成员指针使用
 class ToolBoxTree;
+class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 
 // 20260907 ZJH 终审 m：本类**故意**不订阅 Theme::changed。树里唯一按主题取色的东西是二级项的类别圆点
 // （dotIcon(ToolCatalog::categoryColor(...))），而 Theme.cpp 两套令牌表里的六个 colorNode*
@@ -34,6 +35,7 @@ public:
     void setHiddenTypesShown(bool bShown);
     // 20261011 ZJH Q2b-T4 用例：按类型名找到工具项并「双击」它（与用户双击同一条路）；树里没有返回假
     bool activateTool(const QString& strType);
+    RegionHeader* regionHeader() const { return m_pHeader; }   // 20261028 ZJH P3-i：顶上的「工具库」标题条（用例看）
 
 signals:
     // 20261011 ZJH Q2b-T4（MERLIC 工具库）：双击 / 回车 / 空格一个工具 = 把它加进流程（编辑器插到选中工具下方，没选中插到最后）
@@ -44,6 +46,7 @@ private:
     void rebuildTree();                       // 按 ToolCatalog::all() 分组重建一级/二级项；受 m_bShowHidden 影响
     void applyFilter(const QString& strText);  // 搜索框 textChanged：逐项按中文名过滤，类别项在全部子项隐藏时也隐藏
 
+    RegionHeader* m_pHeader   = nullptr;   // 20261028 ZJH P3-i：「工具库」区块标题条
     QLineEdit*   m_pSearch    = nullptr;
     ToolBoxTree* m_pTree      = nullptr;
     bool         m_bShowHidden = false;

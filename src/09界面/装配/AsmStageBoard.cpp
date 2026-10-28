@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-13 阶段板（见头文件）
 #include "AsmStageBoard.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "AsmPositionTable.h"   // 20261010 ZJH Q1-14：拍照位置表
 #include "AsmCreate.h"          // 20261013 ZJH Q9c-T6 asmTemplateText：主干说明里的模板名
 #include "AsmMachinePanel.h"    // 20261012 ZJH Q8 机台页
@@ -80,10 +81,10 @@ public:
         setCursor(Qt::PointingHandCursor);          // 20261010 ZJH 看得出能点
         setFocusPolicy(Qt::StrongFocus);            // 20261010 ZJH 能用 Tab 走到、回车 / 空格点
         auto* pLayout = new QVBoxLayout(this);      // 20261010 ZJH 竖排
-        pLayout->setContentsMargins(8, 6, 8, 6);
-        pLayout->setSpacing(2);
+        pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 6, 8, 6)
+        pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
         auto* pTop = new QHBoxLayout();             // 20261010 ZJH 顶行
-        pTop->setSpacing(6);
+        pTop->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
         QLabel* pLock = boardIconLabel(icons::kLock, IconTone::Dim, this);   // 20261028 ZJH P3-b：锁图标（原 🔒 字），次要色
         pLock->setToolTip(QCoreApplication::translate("AsmStageBoard", "主干工步：锁定（结构由拍照位置表生成，只能改参数）"));
         pTop->addWidget(pLock);
@@ -131,9 +132,10 @@ public:
     // 20261010 ZJH 按主题与选中态重设样式
     void restyle() {
         const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
-        setStyleSheet(QStringLiteral("#asmCard{border:%1px solid %2;border-radius:6px;background:%3;}")   // i18n: skip（样式）
+        setStyleSheet(QStringLiteral("#asmCard{border:%1px solid %2;border-radius:%4px;background:%3;}")   // i18n: skip（样式）
                           .arg(m_bSelected ? 2 : 1)
-                          .arg((m_bSelected ? t.colorAccent : t.colorBorder).name(), t.colorPanel.name()));
+                          .arg((m_bSelected ? t.colorAccent : t.colorBorder).name(), t.colorPanel.name())   // 20261028 ZJH %2 边框色、%3 底色
+                          .arg(t.nRadiusPx));   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「中」档（原 6px）
         m_pTime->setStyleSheet(colorCss(t.colorTextDim));    // 20261010 ZJH 耗时次要色
         m_pLines->setStyleSheet(colorCss(t.colorTextDim));   // 20261010 ZJH 细节次要色
         if (m_pStatus) m_pStatus->setStyleSheet(colorCss(toneColor(m_state.eTone)));
@@ -177,10 +179,10 @@ public:
         : QFrame(pParent), m_strSlot(strSlot) {
         setObjectName(QStringLiteral("asmSlotCard"));   // 20261011 ZJH 样式表按名字选中本卡片
         auto* pLayout = new QVBoxLayout(this);          // 20261011 ZJH 竖排
-        pLayout->setContentsMargins(8, 6, 8, 6);
-        pLayout->setSpacing(2);
+        pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 6, 8, 6)
+        pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
         auto* pTop = new QHBoxLayout();                 // 20261011 ZJH 顶行：标题 + 状态
-        pTop->setSpacing(6);
+        pTop->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
         m_pTitle = new QLabel(this);
         m_pTitle->setWordWrap(true);                    // 20261011 ZJH 窄了折行（在滚动区里，不撑窗口）
         QFont f = m_pTitle->font();
@@ -208,7 +210,7 @@ public:
         pLayout->addLayout(pBtns);
         setArmed(false);   // 20261011 ZJH 「摘」的初始字
         const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题：虚线边框（与主干卡片区分：卡槽可增删）
-        setStyleSheet(QStringLiteral("#asmSlotCard{border:1px dashed %1;border-radius:6px;background:%2;}").arg(t.colorBorder.name(), t.colorPanel.name()));   // i18n: skip（样式）
+        setStyleSheet(QStringLiteral("#asmSlotCard{border:1px dashed %1;border-radius:%3px;background:%2;}").arg(t.colorBorder.name(), t.colorPanel.name()).arg(t.nRadiusPx));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「中」档，原 6px）
         m_pLine->setStyleSheet(colorCss(t.colorTextDim));
     }
 
@@ -262,8 +264,8 @@ public:
         : QFrame(pParent) {
         setObjectName(QStringLiteral("asmSlotEditor"));
         auto* pLayout = new QVBoxLayout(this);
-        pLayout->setContentsMargins(6, 6, 6, 6);
-        pLayout->setSpacing(4);
+        pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+        pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
         m_pTool = new QComboBox(this);                   // 20261011 ZJH 工具
         m_pTool->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261011 ZJH 不按内容撑宽
         m_pTool->setMinimumContentsLength(8);
@@ -303,7 +305,7 @@ public:
         pBtns->addWidget(pCancel);
         pLayout->addLayout(pBtns);
         const ThemeTokens& t = Theme::instance().tokens();
-        setStyleSheet(QStringLiteral("#asmSlotEditor{border:1px solid %1;border-radius:6px;}").arg(t.colorAccent.name()));   // i18n: skip（样式）
+        setStyleSheet(QStringLiteral("#asmSlotEditor{border:1px solid %1;border-radius:%2px;}").arg(t.colorAccent.name()).arg(t.nRadiusPx));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「中」档，原 6px）
     }
     QString toolType() const { return m_pTool->currentData().toString(); }       // 20261011 ZJH 选的工具
     QString toolDisplay() const { return m_pTool->currentText(); }               // 20261011 ZJH 它的显示名
@@ -335,11 +337,11 @@ private:
 
 AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);   // 20261010 ZJH 动作条 / 提示 / 滚动区
-    pLayout->setContentsMargins(6, 6, 6, 6);
-    pLayout->setSpacing(6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     // 20261010 ZJH 动作条：手动动作（20261011 ZJH Q2a-T5 加「标定」）+ 机器人（灰）+ 品种 + 忙闲 + 最近结果
     auto* pBar = new QHBoxLayout();
-    pBar->setSpacing(6);
+    pBar->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     for (assembly::AsmAction eA : {assembly::AsmAction::Target, assembly::AsmAction::Object, assembly::AsmAction::Compute,
                                     assembly::AsmAction::Recheck, assembly::AsmAction::Full, assembly::AsmAction::Calibrate}) {
         auto* pBtn = new QPushButton(assembly::actionText(eA), this);                 // 20261010 ZJH 按钮字 = 动作名
@@ -374,7 +376,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pPickRow = new QWidget(this);
     auto* pPickBar = new QHBoxLayout(m_pPickRow);
     pPickBar->setContentsMargins(0, 0, 0, 0);
-    pPickBar->setSpacing(6);
+    pPickBar->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pBtnGrip = new QPushButton(tr("记抓取位"), m_pPickRow);                  // 20261013 ZJH 读运动输出此刻的位姿记下来
     connect(m_pBtnGrip, &QPushButton::clicked, this, &AsmStageBoard::onRecordGrip);
     pPickBar->addWidget(m_pBtnGrip);
@@ -390,7 +392,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     m_pPickRow->hide();                                                     // 20261013 ZJH 没有拾取段不占地方（setStation 按定义露）
     // 20261012 ZJH Q8 提示行右端放「工步 | 机台」切页（动作条已满）
     auto* pHintRow = new QHBoxLayout();
-    pHintRow->setSpacing(4);
+    pHintRow->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     m_pHint = new ElidedChip(this);                                        // 20261010 ZJH 提示行（发没发出去、换品种结果）
     pHintRow->addWidget(m_pHint, 1);
     m_pTabCards = new QToolButton(this);                                   // 20261012 ZJH Q8 「工步」
@@ -533,7 +535,7 @@ void AsmStageBoard::rebuildColumns() {
     auto* pInner = new QWidget();                        // 20261010 ZJH 新容器（setWidget 会删掉旧的）
     auto* pV = new QVBoxLayout(pInner);
     pV->setContentsMargins(0, 0, 0, 0);
-    pV->setSpacing(8);
+    pV->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
     // 20261010 ZJH 卡片点击。20261011 ZJH Q2a-T8（Q1 M8）：排到鼠标 / 键盘事件处理完之后再做——激活会让编辑器选中节点，
     // 宿主可能借机重排卡片（setWidget 删掉旧容器连同这张卡片），卡片的事件处理函数还在栈上，返回时就是释放后使用
     auto fnClick = [this](const QString& strNode) {
@@ -541,7 +543,7 @@ void AsmStageBoard::rebuildColumns() {
     };
     // 20261010 ZJH 头一行：头节点「动作」卡片 + 主干说明
     auto* pHead = new QHBoxLayout();
-    pHead->setSpacing(10);
+    pHead->setSpacing(uiTokens().nSpace3);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)
     auto* pHeadCard = new AsmCardFrame(assembly::trunk::kAction, fnClick, pInner);
     pHeadCard->setMinimumWidth(kColumnMinW);
     m_mapCards.insert(assembly::trunk::kAction, pHeadCard);
@@ -557,15 +559,15 @@ void AsmStageBoard::rebuildColumns() {
     pV->addLayout(pHead);
     // 20261010 ZJH 四列
     auto* pCols = new QHBoxLayout();
-    pCols->setSpacing(8);
+    pCols->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
     for (const AsmBoardColumn& col : asmBoardColumns(m_def)) {
         auto* pCol = new QFrame(pInner);                     // 20261010 ZJH 一列
         pCol->setObjectName(QStringLiteral("asmStage"));
-        pCol->setStyleSheet(QStringLiteral("#asmStage{border:1px solid %1;border-radius:6px;}").arg(t.colorBorder.name()));   // i18n: skip（样式）
+        pCol->setStyleSheet(QStringLiteral("#asmStage{border:1px solid %1;border-radius:%2px;}").arg(t.colorBorder.name()).arg(t.nRadiusPx));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「中」档，原 6px）
         pCol->setMinimumWidth(kColumnMinW);
         auto* pColV = new QVBoxLayout(pCol);
-        pColV->setContentsMargins(8, 8, 8, 8);
-        pColV->setSpacing(6);
+        pColV->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
+        pColV->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
         auto* pTitle = new QLabel(col.strTitle, pCol);       // 20261010 ZJH 列标题
         QFont f = pTitle->font();
         f.setBold(true);
@@ -577,7 +579,7 @@ void AsmStageBoard::rebuildColumns() {
                 // 20261028 ZJH P3-b：门段标题一行 = 箭头图标（原字前的 ▸）+ 已译标题
                 auto* pGateRow = new QHBoxLayout();          // 20261028 ZJH 横排：箭头 + 标题
                 pGateRow->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 不留边
-                pGateRow->setSpacing(2);                     // 20261028 ZJH 箭头贴着字
+                pGateRow->setSpacing(uiTokens().nSpace1);                     // 20261028 ZJH 箭头贴着字（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
                 pGateRow->addWidget(boardIconLabel(icons::kChevronRight, IconTone::Dim, pCol), 0, Qt::AlignTop);   // 20261028 ZJH 次要色箭头，贴标题第一行
                 auto* pGate = new QLabel(it.strTitle, pCol);   // 20261028 ZJH P3-b：只写标题；i18n: skip（已译标题）
                 pGate->setWordWrap(true);
@@ -605,7 +607,7 @@ void AsmStageBoard::rebuildColumns() {
             pSlot->setWordWrap(true);
             pSlot->setAlignment(Qt::AlignCenter);
             pSlot->setMinimumHeight(60);
-            pSlot->setStyleSheet(QStringLiteral("QLabel{border:1px dashed %1;border-radius:6px;%2}").arg(t.colorBorder.name(), colorCss(t.colorTextDim)));   // i18n: skip（样式）
+            pSlot->setStyleSheet(QStringLiteral("QLabel{border:1px dashed %1;border-radius:%3px;%2}").arg(t.colorBorder.name(), colorCss(t.colorTextDim)).arg(t.nRadiusPx));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「中」档，原 6px）
             pColV->addWidget(pSlot);
         }
         if (bSlotStage) buildSlotArea(col.nStage, pCol, pColV);   // 20261011 ZJH Q2a-T11 卡槽卡片 + 「＋」

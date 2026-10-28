@@ -3,6 +3,7 @@
 #include "BoundLookup.h"
 #include "DisplayPack.h"
 #include "Theme.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 
 #include <QFont>
 #include <QLabel>
@@ -20,15 +21,17 @@ NumericPanel::NumericPanel(QWidget* pParent) : QWidget(pParent) {
     setObjectName(QStringLiteral("numericPanel"));
     setAttribute(Qt::WA_StyledBackground, true);
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(8, 6, 8, 6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 6, 8, 6)
     m_pTitle = new QLabel(this);
     m_pTitle->setTextFormat(Qt::PlainText);   // 标题来自布局文件（现场手填），不让 AutoText 误判成 HTML
     m_pTitle->setAlignment(Qt::AlignCenter);
     m_pValue = new QLabel(QStringLiteral("—"), this);
     m_pValue->setTextFormat(Qt::PlainText);
     m_pValue->setAlignment(Qt::AlignCenter);
-    QFont f = m_pValue->font();
-    f.setPointSize(28);   // 20260915 ZJH 三米外要看得见：与判定块同一档大字
+    // 20260915 ZJH 三米外要看得见：与判定块同一档大字
+    // 20261028 ZJH P3-a（审核 V1）：字号改报角色「大数」（令牌 nBigNumberPt 28），不再写磅数；加粗照旧
+    applyFontRole(m_pValue, FontRole::BigNumber);   // 20261028 ZJH 大数档字号
+    QFont f = m_pValue->font();   // 20261028 ZJH 在大数字体上加粗
     f.setBold(true);
     m_pValue->setFont(f);
     pLayout->addWidget(m_pTitle);
@@ -77,8 +80,8 @@ void NumericPanel::refreshColors() {
     m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
     // 20261022 ZJH 界面 P1-a（审核 V2）：原来写类型选择器「NumericPanel { … }」——样式表按带命名空间的类名匹配
     // （quartz::ui::NumericPanel），裸类名永远不命中，底板与边框从没画出来过。改用对象名选择器
-    setStyleSheet(QStringLiteral("#%3 { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                      .arg(t.colorPanel.name(), t.colorBorder.name(), objectName()));
+    setStyleSheet(QStringLiteral("#%3 { background-color: %1; border: 1px solid %2; border-radius: %4px; }")   // 20261028 ZJH P3-i：%4 圆角取令牌
+                      .arg(t.colorPanel.name(), t.colorBorder.name(), objectName()).arg(t.nRadiusSm));   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 4px）
 }
 
 // ---------------- 指示灯 ----------------
@@ -168,16 +171,14 @@ void IndicatorPanel::paintEvent(QPaintEvent*) {
 // ---------------- 按钮 ----------------
 ButtonPanel::ButtonPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(6, 6, 6, 6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
     m_pButton = new QPushButton(this);
     // 20261019 ZJH Q14b 评审 A-M2：不抢焦点——动态按钮会在运行中变灰，变灰时 Qt 把焦点推给焦点链上的下一个控件，
     // 之后的键盘 / 扫码枪输入就落到那里（下拉框的键盘搜索会换掉选择）；同顶栏按钮与系统控件
     m_pButton->setFocusPolicy(Qt::NoFocus);
     m_pButton->setMinimumHeight(48);   // 20260915 ZJH 戴手套也按得中
-    QFont f = m_pButton->font();
-    f.setPointSize(14);
-    f.setBold(true);
-    m_pButton->setFont(f);
+    // 20261028 ZJH P3-a（审核 V1）：原来 14 pt 粗，改报角色「标题」（令牌 nTitleFontPt 14、粗）
+    applyFontRole(m_pButton, FontRole::Title);   // 20261028 ZJH 标题档字号（粗）
     pLayout->addWidget(m_pButton, 1);
     connect(m_pButton, &QPushButton::clicked, this, [this] { if (!m_strAction.isEmpty()) emit actionRequested(m_strAction, m_strStation); });   // 20261019 ZJH Q14b：带上巡检工位
 }

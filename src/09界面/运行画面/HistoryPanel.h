@@ -17,6 +17,7 @@ class QTimer;
 namespace quartz::ui {
 
 class CheckItemTable;
+class EmptyState;   // 20261028 ZJH P3-g：空状态
 
 class HistoryPanel : public QWidget {
     Q_OBJECT
@@ -39,6 +40,7 @@ private:
     QListWidget*    m_pWall = nullptr;
     QLabel*         m_pImage = nullptr;
     QLabel*         m_pCaption = nullptr;
+    EmptyState*     m_pImageEmpty = nullptr;   // 20261028 ZJH P3-g：还没点任何一件时代替图位
     CheckItemTable* m_pChecks = nullptr;
     QTimer*         m_pRebuildTimer = nullptr;
     QString         m_strShownStation;   // 当前回看的那一件（重摆后保住选中）

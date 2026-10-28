@@ -18205,6 +18205,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>No alarms</translation>
         </message>
         <message>
+            <source>出了报警这里会列出来；确认过的变灰</source>
+            <translation>Alarms are listed here; acknowledged ones turn grey</translation>
+        </message>
+        <message>
             <source>全部已确认（共 %1 条）</source>
             <translation>All acknowledged (%1 total)</translation>
         </message>
@@ -20097,10 +20101,6 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Fix switches added by Quartz (not in BV, default as BV): shown only when checked</translation>
         </message>
         <message>
-            <source>还没有对位工位：在「导入」页导入 BetterVision 配置，或点「添加工位」。</source>
-            <translation>No alignment stations yet: import a BetterVision configuration on the "Import" page, or click "Add station".</translation>
-        </message>
-        <message>
             <source>位置映射（位置 ↔ Quartz 工位 ↔ Mark 定位节点 ↔ 候补数）</source>
             <translation>Position mapping (position ↔ Quartz station ↔ mark locate node ↔ candidates)</translation>
         </message>
@@ -20219,8 +20219,20 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation> (current)</translation>
         </message>
         <message>
-            <source>没有可显示的品种。</source>
-            <translation>No product to show.</translation>
+            <source>还没有对位工位</source>
+            <translation>No alignment station yet</translation>
+        </message>
+        <message>
+            <source>在「导入」页导入 BetterVision 配置，或点「添加工位」</source>
+            <translation>Import a BetterVision configuration on the Import page, or click Add station</translation>
+        </message>
+        <message>
+            <source>没有可显示的品种</source>
+            <translation>No product to show</translation>
+        </message>
+        <message>
+            <source>先选一个对位工位；它的品种表读不开时看上面的提示</source>
+            <translation>Select an alignment station first; if its product table cannot be read, see the message above</translation>
         </message>
         <message>
             <source>0（基础）</source>
@@ -20484,6 +20496,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>不扣 B</source>
             <translation>without B</translation>
+        </message>
+        <message>
+            <source>复检跑过之后，每一拍的残差点在这里</source>
+            <translation>After re-inspection runs, each cycle's residual is plotted here</translation>
         </message>
         <message>
             <source>进调机态的精度体检页：九步精度排查（对金样 → 重复性 → … → 当量与间隙），结果导出报告</source>
@@ -24222,6 +24238,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>No plugins available (put them into plugins/comm, then press "Refresh")</translation>
         </message>
         <message>
+            <source>在左边选一项</source>
+            <translation>Select an item on the left</translation>
+        </message>
+        <message>
+            <source>还没有实例就按「添加插件实例」</source>
+            <translation>No instance yet? Click Add plugin instance</translation>
+        </message>
+        <message>
             <source>状态：%1</source>
             <translation>Status: %1</translation>
         </message>
@@ -24290,10 +24314,6 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>可用插件</source>
             <translation>Available plugins</translation>
-        </message>
-        <message>
-            <source>在左边选一项；还没有实例就按「添加插件实例」。</source>
-            <translation>Select an item on the left; if there is no instance yet, press "Add plugin instance".</translation>
         </message>
         <message>
             <source>选目录…</source>
@@ -24822,6 +24842,14 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>加入方案</source>
             <translation>Add to Recipe</translation>
+        </message>
+        <message>
+            <source>还没开始预览</source>
+            <translation>Preview not started</translation>
+        </message>
+        <message>
+            <source>左栏选一台相机，点「开始预览」看对焦与曝光（预览期间这台相机的检测暂停）</source>
+            <translation>Select a camera on the left and click Start Preview to check focus and exposure (inspection on this camera pauses during the preview)</translation>
         </message>
         <message>
             <source>开始预览</source>
@@ -28319,6 +28347,14 @@ Turn it on?</translation>
             <translation>Lists the flow's nodes in execution order; click a row = select it on the canvas; double-click = run this node only; right-click: run this node only / run to here / disable-enable / move up-down / rename / delete</translation>
         </message>
         <message>
+            <source>还没有节点</source>
+            <translation>No nodes yet</translation>
+        </message>
+        <message>
+            <source>从上面的工具箱拖一个进画布</source>
+            <translation>Drag one from the toolbox above onto the canvas</translation>
+        </message>
+        <message>
             <source>（已停用）</source>
             <translation> (disabled)</translation>
         </message>
@@ -28361,10 +28397,6 @@ Turn it on?</translation>
         <message>
             <source>删除</source>
             <translation>Delete</translation>
-        </message>
-        <message>
-            <source>还没有节点：从上面的工具箱拖一个进画布</source>
-            <translation>No nodes yet: drag one from the toolbox above onto the canvas</translation>
         </message>
     </context>
     <context>
@@ -28612,6 +28644,10 @@ Connection status appears here after starting</translation>
             <translation>Click a part to review</translation>
         </message>
         <message>
+            <source>左边点一行，或在「NG 墙」里点一张：图与检查项在这里</source>
+            <translation>Click a row on the left or a picture in the NG Wall: its image and check items show up here</translation>
+        </message>
+        <message>
             <source>工位 %1 · 运行序号 %2</source>
             <translation>Station %1 · run #%2</translation>
         </message>
@@ -28704,8 +28740,12 @@ Connection status appears here after starting</translation>
             <translation>Double-click a row: open the node setup window with that image (tool tuning)</translation>
         </message>
         <message>
-            <source>选一个图集目录，再点「模拟运行」</source>
-            <translation>Choose an image set folder, then click "Simulate"</translation>
+            <source>还没有图集</source>
+            <translation>No image set yet</translation>
+        </message>
+        <message>
+            <source>选一个图集目录，再点「模拟运行」：每张图的原判定与现判定列在这里</source>
+            <translation>Choose an image set folder, then click Simulate: each image's original and current verdicts are listed here</translation>
         </message>
         <message>
             <source>这个目录里没有图片</source>
@@ -29181,6 +29221,14 @@ Connection status appears here after starting</translation>
             <translation>Max</translation>
         </message>
         <message>
+            <source>还没有可改的判定项</source>
+            <translation>No editable judgement items yet</translation>
+        </message>
+        <message>
+            <source>先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮</source>
+            <translation>Simulate an image set on the Image source · Image set page first, or let the flow run once</translation>
+        </message>
+        <message>
             <source>全部按图集</source>
             <translation>All from Image Set</translation>
         </message>
@@ -29197,8 +29245,8 @@ Connection status appears here after starting</translation>
             <translation>Double-click Min / Max to edit; changes take effect immediately (from the next part). Clear the cell or type "Unlimited" to open that side. Not saved separately: use "Save" or Ctrl+S. After a limit change, production SPC for this item restarts counting.</translation>
         </message>
         <message>
-            <source>工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮</source>
-            <translation>Station "%1" has no editable judgement items yet: run "Simulate" on an image set on the "Image source · Image set" page, or let the flow run once</translation>
+            <source>工位「%1」</source>
+            <translation>Station "%1"</translation>
         </message>
         <message>
             <source>工位「%1」 · %2 项判定限，%3 项有图集统计</source>
@@ -31725,6 +31773,10 @@ Reference warning: %1</translation>
             <source>运行到此后这里显示灰度剖面与边候选</source>
             <translation>After "Run to Here" the gray profile and edge candidates are shown here</translation>
         </message>
+        <message>
+            <source>还没有剖面</source>
+            <translation>No profile yet</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::ProfileMath</name>
@@ -32216,8 +32268,12 @@ If you are sure, click "Write Anyway"</translation>
             <translation>Adds / changes / removes password protection of the running solution (recipes of the same flow share one lock): protected solutions ask for the password before setup mode, template edits and recipe comparison</translation>
         </message>
         <message>
-            <source>在左边选一份配方，点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方</source>
-            <translation>Select a recipe on the left and click "Compare with running": the differing parameters are listed here; check rows to push the running values into other recipes of the same flow</translation>
+            <source>在左边选一份配方</source>
+            <translation>Select a recipe on the left</translation>
+        </message>
+        <message>
+            <source>点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方</source>
+            <translation>Click Compare with Running: the parameters that differ are listed here; tick the rows to push to write the running recipe's values into other recipes of the same flow</translation>
         </message>
     </context>
     <context>
@@ -34143,6 +34199,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
     <context>
         <name>quartz::ui::SetupStationList</name>
         <message>
+            <source>工位数现场自己加减（同一方案的所有配方共用）</source>
+            <translation>Add or remove stations on site (shared by every recipe of the solution)</translation>
+        </message>
+        <message>
             <source>加工位</source>
             <translation>Add station</translation>
         </message>
@@ -34167,8 +34227,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Remove the selected station (an assembly station goes with its position stations; its parameters are cleared from the other recipes of the same flow)</translation>
         </message>
         <message>
-            <source>工位（%1 个，现场自己加减）</source>
-            <translation>Stations (%1; add or remove on site)</translation>
+            <source>工位（%1 个）</source>
+            <translation>Stations (%1)</translation>
         </message>
     </context>
     <context>
@@ -34384,6 +34444,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>暂无数据</source>
             <translation>No data yet</translation>
+        </message>
+        <message>
+            <source>这一项有了实测值之后画在这里</source>
+            <translation>Plotted here once this item has measured values</translation>
         </message>
     </context>
     <context>
@@ -35723,6 +35787,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Select a template on the left</translation>
         </message>
         <message>
+            <source>它的模型框、参数、回测与版本列在这里</source>
+            <translation>Its model box, parameters, back-test and versions are listed here</translation>
+        </message>
+        <message>
             <source>状态：%1</source>
             <translation>Status: %1</translation>
         </message>
@@ -36604,6 +36672,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
     </context>
     <context>
         <name>quartz::ui::ToolBox</name>
+        <message>
+            <source>工具库</source>
+            <translation>Tool library</translation>
+        </message>
         <message>
             <source>搜索工具…</source>
             <translation>Search tools…</translation>
@@ -38139,10 +38211,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Delete this tool</translation>
         </message>
         <message>
-            <source>（图像）</source>
-            <translation>(image)</translation>
-        </message>
-        <message>
             <source>把其余结果加成页签</source>
             <translation>Add the remaining results as tabs</translation>
         </message>
@@ -38287,8 +38355,36 @@ Recipe result "%2"</translation>
             <translation>Collapse this tab</translation>
         </message>
         <message>
+            <source>工具面板</source>
+            <translation>Tool panel</translation>
+        </message>
+        <message>
+            <source>还没选工具</source>
+            <translation>No tool selected</translation>
+        </message>
+        <message>
             <source>触发器</source>
             <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>还没有图像</source>
+            <translation>No image yet</translation>
+        </message>
+        <message>
+            <source>预览条放进来之后，图像与本工具的叠加画在这里</source>
+            <translation>Once the preview strip is placed here, the image and this tool's overlay are drawn here</translation>
+        </message>
+        <message>
+            <source>还没试跑</source>
+            <translation>No trial run yet</translation>
+        </message>
+        <message>
+            <source>试跑一帧：结果写在这里、画在图上</source>
+            <translation>Trial-run one frame: results are listed here and drawn on the image</translation>
+        </message>
+        <message>
+            <source>试跑一帧</source>
+            <translation>Trial Run</translation>
         </message>
         <message>
             <source>默认 触发器</source>
@@ -38297,6 +38393,10 @@ Recipe result "%2"</translation>
         <message>
             <source>默认</source>
             <translation>Default</translation>
+        </message>
+        <message>
+            <source>工具面板 · %1</source>
+            <translation>Tool panel · %1</translation>
         </message>
         <message>
             <source>条件</source>
@@ -38485,10 +38585,6 @@ Recipe result "%2"</translation>
         <message>
             <source>%1：%2 毫秒</source>
             <translation>%1: %2 ms</translation>
-        </message>
-        <message>
-            <source>还没跑过：按顶栏「试跑」</source>
-            <translation>Not run yet: press "Trial run" in the top bar</translation>
         </message>
     </context>
     <context>
@@ -40323,8 +40419,12 @@ Click → back to Live</translation>
     <context>
         <name>quartz::ui::VerdictBlock</name>
         <message>
-            <source>已停止</source>
-            <translation>Stopped</translation>
+            <source>待机</source>
+            <translation>Standby</translation>
+        </message>
+        <message>
+            <source>启动后显示本件判定</source>
+            <translation>Each part's verdict shows here once the line starts</translation>
         </message>
         <message>
             <source>件号 — · 耗时 %1 ms</source>

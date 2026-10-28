@@ -7,6 +7,7 @@
 #include "AsmDashboardRows.h"   // 20261012 ZJH Q7-T5 asmEwmaLine：EWMA 偏置一行（与看板同一句）
 #include "AsmTrunk.h"       // trunkSteps：认主干节点（锁定标记）
 #include "Theme.h"          // 主题令牌：语气色
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 #include "IconNames.h"      // 20261028 ZJH P3-b：锁、当前组的图标名
 #include "Icons.h"          // 20261028 ZJH P3-b：themedIcon / iconImage
 
@@ -87,19 +88,17 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     pOuter->addWidget(pScroll);
     auto* pInner = new QWidget();
     auto* pV = new QVBoxLayout(pInner);
-    pV->setContentsMargins(6, 6, 6, 6);
-    pV->setSpacing(6);
+    pV->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pV->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pHead = makeWrapLabel(pInner);      // 20261011 ZJH 抬头
     pV->addWidget(m_pHead);
     m_pTitle = makeWrapLabel(pInner);     // 20261011 ZJH 名称与锁定
-    QFont f = m_pTitle->font();
-    f.setBold(true);
-    if (f.pointSizeF() > 0.0) f.setPointSizeF(f.pointSizeF() * 1.15);   // 20261011 ZJH 像素字号的字体 pointSizeF 是 -1：不放大
-    m_pTitle->setFont(f);
+    // 20261011 ZJH 像素字号的字体 pointSizeF 是 -1：不放大
+    applyFontRole(m_pTitle, FontRole::Subtitle);   // 20261028 ZJH P3-a（审核 V1）：原来加粗 ×1.15，改报角色「小标题」（11 pt 粗）
     // 20261028 ZJH P3-b 视觉体系：名称一行 = 锁图标（主干工步才露；原字前的 🔒）+ 名称
     auto* pTitleRow = new QHBoxLayout();          // 20261028 ZJH 横排：锁 + 名称
     pTitleRow->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 不留边（与上下各行对齐）
-    pTitleRow->setSpacing(4);                     // 20261028 ZJH 图标与字之间
+    pTitleRow->setSpacing(uiTokens().nSpace1);                     // 20261028 ZJH 图标与字之间（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     m_pTitleLock = new QLabel(pInner);            // 20261028 ZJH 只放位图
     m_pTitleLock->setFixedSize(16, 16);           // 20261028 ZJH 16 逻辑像素
     m_pTitleLock->setToolTip(tr("主干工步：锁定（结构由拍照位置表生成，只能改参数）"));   // 20261028 ZJH 悬停说为什么锁

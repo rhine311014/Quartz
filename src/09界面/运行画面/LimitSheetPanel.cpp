@@ -3,6 +3,8 @@
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
 
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
@@ -54,6 +56,11 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->horizontalHeader()->setStretchLastSection(false);
     connect(m_pTable, &QTableWidget::cellChanged, this, &LimitSheetPanel::onCellChanged);
     pRoot->addWidget(m_pTable, 1);
+    // 20261028 ZJH P3-g（审核 V12）：这个工位还没有可改的判定项时，表格位摆空状态（原来只在表头写一长句、下面一张空表）
+    m_pEmpty = new EmptyState(this);   // 20261028 ZJH 空状态（归本面板所有）
+    m_pEmpty->setContent(QString::fromLatin1(icons::kListChecks), tr("还没有可改的判定项"), tr("先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮"));   // 20261028 ZJH 图标 + 标题 + 下一步
+    m_pTable->hide();   // 20261028 ZJH P3-gi 评审 7：起始还没有行——先摆空状态（同报警面板、图集；setRows 按有没有行换），不先露一张空表
+    pRoot->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
 
     // ---- 底部一行：按图集 + 边距 + 撤回 ----
     auto* pRow = new QHBoxLayout;
@@ -96,9 +103,12 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
         if (row.bHasImageSet) ++nImageSet;
         if (!row.bSelfJudged) ++nLimits;
     }
+    // 20261028 ZJH P3-g：没有行时表头只写工位名，「还没有可改的判定项」与下一步改由下面的空状态说
     QString strHead = m_vecRows.isEmpty()
-        ? tr("工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮").arg(strStation)
+        ? tr("工位「%1」").arg(strStation)   // 20261028 ZJH 没有行：只写工位名
         : tr("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(nLimits).arg(nImageSet);
+    m_pEmpty->setVisible(m_vecRows.isEmpty());   // 20261028 ZJH P3-g：没有行 → 空状态代替表格
+    m_pTable->setVisible(!m_vecRows.isEmpty());   // 20261028 ZJH 有行才摆表
     if (m_bReadOnly) strHead += tr("\n只读：%1").arg(strReadOnlyNote);
     m_pHead->setText(strHead);
     m_pBtnImageSet->setEnabled(!m_bReadOnly && nImageSet > 0);

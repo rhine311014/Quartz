@@ -1,5 +1,6 @@
 // 20261015 ZJH Q13c-T4「配方参数和结果」页（见头文件）
 #include "ExposePage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "SolutionInterface.h"   // exposeTypeName：类型列的写法
 #include "Theme.h"               // 主题令牌（标红、只读发灰）
@@ -50,8 +51,8 @@ private:
 // 20261015 ZJH 构造：上沿按钮与说明行 + 两张同列的表；内容按空模型先灌一次
 ExposePage::ExposePage(QWidget* pParent) : QWidget(pParent) {
     auto* pV = new QVBoxLayout(this);  // 20261015 ZJH 整页竖排：按钮条、说明、参数表、结果表
-    pV->setContentsMargins(6, 6, 6, 6);  // 20261015 ZJH 四周留 6 像素
-    pV->setSpacing(4);  // 20261015 ZJH 各块之间 4 像素
+    pV->setContentsMargins(uniformMargins(uiTokens().nSpace2));  // 20261015 ZJH 四周留 6 像素（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)）
+    pV->setSpacing(uiTokens().nSpace1);  // 20261015 ZJH 各块之间 4 像素（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     auto* pBar = new QHBoxLayout();  // 20261015 ZJH 按钮条（横排）
     m_pBtnAdd = new QToolButton(this);  // 20261015 ZJH 「添加 ▾」按钮
     m_pBtnAdd->setText(tr("添加"));  // 20261015 ZJH 按钮文字（下拉箭头由弹出方式画）

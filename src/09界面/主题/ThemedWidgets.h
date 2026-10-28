@@ -15,6 +15,7 @@
 #include <functional>
 
 class QHBoxLayout;
+class QPainter;      // 20261028 ZJH P3-g：paintEmptyState 的参数
 class QPushButton;
 
 namespace quartz::ui {
@@ -67,6 +68,12 @@ private:
     std::function<void()> m_fnAction;
 };
 
+// 20261028 ZJH P3-g 自绘控件里的空状态（图表、剖面这类 paintEvent 自己画的部件嵌不了 EmptyState 部件）：
+// 与 EmptyState 同一个样子——线性图标（禁用字色）+ 一句标题（小标题字号、正文色）+ 可空一行说明（辅助字号、次要字色），
+// 作为一组在 rc 里居中；rc 矮得放不下图标时只写字。dDpr = 画布的缩放比（图标按物理像素渲染才不糊）
+void paintEmptyState(QPainter& painter, const QRect& rc, const QString& strIcon, const QString& strTitle,
+                     const QString& strDesc = QString(), qreal dDpr = 1.0);   // 20261028 ZJH 说明可空；缩放比缺省 1
+
 // ---------------------------------------------------------------------------
 // 20261028 ZJH ⓘ 悬停说明
 // ---------------------------------------------------------------------------
@@ -93,6 +100,7 @@ public:
     explicit RegionHeader(const QString& strIcon, const QString& strTitle, QWidget* pParent = nullptr);
     void setTitle(const QString& strTitle);
     QString title() const;
+    QLabel* titleLabel() const { return m_pTitle; }   // 20261028 ZJH P3-i：标题字那个标签（宿主要读写它的字、挂提示时用）
     void addTrailing(QWidget* pWidget);   // 20261028 ZJH 右侧挂按钮 / ⓘ（从左往右依次排在弹簧之后）
 
 private:

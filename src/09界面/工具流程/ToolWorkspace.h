@@ -30,6 +30,11 @@ class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
+namespace quartz::ui {
+class EmptyState;     // 20261028 ZJH P3-g：空状态
+class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
+}
+
 namespace quartz::vision {
 class ToolRegistry;
 }
@@ -116,6 +121,9 @@ public:
     QString infoPlainText() const;                                   // 用例看：快速信息的纯文字
     QString nameText() const;                                        // 用例看：左缘名称签的字
     bool sideOpen() const { return m_bInfoOpen; }                    // 说明栏展开着没有
+    RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
+    EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
+    EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
 
 signals:
     void connectRequested(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField);   // 参数接到 源.字段
@@ -142,6 +150,7 @@ signals:
     void backRequested();                                            // 20261021 ZJH Q17-P4：点了左上返回（宿主切回阶段板）
     void moreRequested();                                            // 20261027 ZJH P2-h4：点了「更多设置…」（宿主按当前工具开）
     void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
+    void trialRunRequested();                                        // 20261028 ZJH P3-g：点了「还没试跑」空状态上的「试跑一帧」（宿主走编辑器的试跑一帧）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -189,7 +198,9 @@ private:
     QToolButton* m_pBtnDelete = nullptr;    // × 删除
     QWidget* m_pImageHost = nullptr;        // 图像位
     QPointer<QWidget> m_pImage;             // 放进来的图像部件（预览条）
-    QLabel* m_pImageHint = nullptr;         // 没放图像时的提示
+    EmptyState* m_pImageHint = nullptr;     // 没放图像时的提示（20261028 ZJH P3-g：改成空状态）
+    EmptyState* m_pRunEmpty = nullptr;      // 20261028 ZJH P3-g：选了工具、还没试跑时快速信息下面的空状态（主按钮「试跑一帧」）
+    RegionHeader* m_pHeader = nullptr;      // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条
     QLabel* m_pInfo = nullptr;              // 快速信息
     QTabWidget* m_pSideTabs = nullptr;   // 20261021 ZJH Q17-P2：说明栏（页签框：快速信息 / 全部结果 / 检查器）
     bool m_bAsmMode = false;                 // 20261021 ZJH Q17-P4：装配模式
@@ -212,7 +223,7 @@ private:
     QHBoxLayout* m_pElseOutL = nullptr;     // 20261011 ZJH Q2d：默认支卡片（最右）
     QFrame* m_pDropZone = nullptr;          // 放置区
     QLabel* m_pStatus = nullptr;            // 状态栏
-    QLabel* m_pEmptyHint = nullptr;         // 没选工具时的一句话
+    EmptyState* m_pEmptyHint = nullptr;     // 没选工具时的一句话（20261028 ZJH P3-g：改成空状态）
     int m_nRebuilds = 0;                    // 20261011 ZJH Q2b 评审：整排重建次数（用例看）
     QPointer<QWidget> m_pNumberEdit;        // 20261011 ZJH Q2b 评审：开着的行内输入框
     bool m_bRebuildPending = false;         // 20261011 ZJH Q2b 评审 C2：行内输入时来了新模型，等输入收尾再重建

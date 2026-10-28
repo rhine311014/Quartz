@@ -14,6 +14,8 @@ class QLabel;
 
 namespace quartz::ui {
 
+class EmptyState;   // 20261028 ZJH P3-g：空状态
+
 class FlowListView : public QWidget {
     Q_OBJECT
 public:
@@ -26,6 +28,7 @@ public:
     QString currentNode() const;
     // 20260925 ZJH A6：底部常驻一行——本地试跑的整条合计（对应阿丘流程栏底部的「流程总耗时」）。
     // 空串 = 不显示。流程为空时底部照旧显示「还没有节点…」，这一行让位
+    // （20261028 ZJH P3-g：流程为空时表格位整个换成空状态「还没有节点」，不再是底部一行字）
     void setFooter(const QString& strText, ResultTone tone);
 
 signals:
@@ -49,6 +52,7 @@ private:
 
     QTableWidget*        m_pTable = nullptr;
     QLabel*              m_pHint = nullptr;
+    EmptyState*          m_pEmpty = nullptr;   // 20261028 ZJH P3-g：流程里没有节点时代替表格
     QVector<FlowListRow> m_vecRows;
     QString              m_strFooter;                       // 20260925 ZJH A6：底部那一行（setRows 重摆时要还原它）
     ResultTone           m_footerTone = ResultTone::Dim;    // 20260925 ZJH A6：那一行的字色档位（换主题时重新取色）

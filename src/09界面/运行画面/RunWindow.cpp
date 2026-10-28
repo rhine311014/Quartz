@@ -64,6 +64,7 @@
 #include "AddStationDialog.h"
 #include "RenameStationDialog.h"   // 20261024 ZJH P2-a5「改工位名」小框    // 20261024 ZJH P2-a3：「加工位」小框
 #include "SetupStationList.h"    // 20261024 ZJH P2-a3：调机态左栏工位列表
+#include "UiMetrics.h"           // 20261028 ZJH P3-i（审核 V10）：边距取刻度令牌
 #include "RecipeMenus.h"         // 20261024 ZJH P2-a4：顶栏方案 / 配方下拉该列什么
 #include "NewRecipeDialog.h"     // 20261024 ZJH P2-a4：「新建配方」小框
 #include "ScopedAuditActor.h"   // 20260925 ZJH P1 复查 R3：强制退出调机态记在「系统」头上
@@ -359,7 +360,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pPanelHost = new QWidget(this);
     m_pPanelGrid = new QGridLayout(m_pPanelHost);
     m_pPanelGrid->setContentsMargins(0, 0, 0, 0);
-    m_pPanelGrid->setSpacing(4);
+    // 20261028 ZJH P3-i（设计 §9，审核 V10）：调机态区块之间 4 → 8 px（令牌 nRegionGapPx），页面底从缝里露出来当分界。
+    // 生产态不走这张网格（按设计矩形自由摆放），不受影响
+    m_pPanelGrid->setSpacing(Theme::instance().tokens().nRegionGapPx);   // 20261028 ZJH 区块缝 8 px
     // 20260914 ZJH 每一列每一行都给相同的伸缩权重，格子才是等分的——不设的话 Qt 会按各部件的 sizeHint
     // 分配，12 格里放着画面与工位栏，宽度会被内容拽歪，用户在编辑器里量出来的比例到了真屏幕上就不算数
     for (int c = 0; c < kLayoutCols; ++c) m_pPanelGrid->setColumnStretch(c, 1);
@@ -440,11 +443,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261026 ZJH P2-e1：单机整线条（一件流过所有参与工位都 OK 才 OK）。同主从横栏：不进 12×8 网格（整线的状态，不该被界面编辑关掉）、
     // 不叠在图上（HalconView 原生子窗口叠不上 Qt 控件）；缺省藏着，参与工位两个及以上才露
     // 20261026 ZJH 评审 M1：边距放在宿主的布局上（会让路的标签按自己的宽省略，给它自己设边距会硬截、不出「…」）
-    constexpr int kLineBarPadX = 10;   // 20261026 ZJH 左右留白
-    constexpr int kLineBarPadY = 3;    // 20261026 ZJH 上下留白
+    // 20261026 ZJH 左右留白、上下留白（20261028 ZJH P3-i：原常量 10 / 3，改取刻度令牌 12 / 4）
     m_pLineVerdictHost = new QWidget(this);
     auto* pLineBarLay = new QHBoxLayout(m_pLineVerdictHost);   // 20261026 ZJH 宿主里只有那一条
-    pLineBarLay->setContentsMargins(kLineBarPadX, kLineBarPadY, kLineBarPadX, kLineBarPadY);
+    pLineBarLay->setContentsMargins(hvMargins(uiTokens().nSpace3, uiTokens().nSpace1));   // 20261028 ZJH P3-i：左右 12、上下 4（刻度令牌）
     m_pLineVerdictBar = new ElidedChip(m_pLineVerdictHost);
     m_pLineVerdictBar->setObjectName(QStringLiteral("lineVerdictBar"));   // 20261026 ZJH 用例按名字找
     pLineBarLay->addWidget(m_pLineVerdictBar, 1);

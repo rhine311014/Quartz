@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-14 拍照位置表（见头文件）
 #include "AsmPositionTable.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmCreate.h"     // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
@@ -73,7 +74,7 @@ void setPointRange(QSpinBox* pPoint, assembly::AsmRole eRole) {
 AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);   // 20261010 ZJH 折叠头 + 主体
     pLayout->setContentsMargins(0, 0, 0, 0);
-    pLayout->setSpacing(4);
+    pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     // 20261010 ZJH 折叠头：箭头 + 「拍照位置表 · 4 个位置 · 2 点 · 2 台相机」
     m_pToggle = new QToolButton(this);
     m_pToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -85,7 +86,7 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     m_pBody = new QWidget(this);
     auto* pBodyV = new QVBoxLayout(m_pBody);
     pBodyV->setContentsMargins(0, 0, 0, 0);
-    pBodyV->setSpacing(4);
+    pBodyV->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     m_pTable = new QTableWidget(0, ColCount, m_pBody);
     m_pTable->setHorizontalHeaderLabels({tr("位置"), tr("相机"), tr("用途"), tr("点号"), tr("安装"), tr("看哪个 Mark"), tr("目标从哪来"), tr("定位方式"), tr("位置工位")});
     m_pTable->verticalHeader()->setVisible(false);                                  // 20261010 ZJH 不要行号

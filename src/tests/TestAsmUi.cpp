@@ -1832,7 +1832,9 @@ int scenarioLayout2b() {
         expect(pChip->bigText() == QStringLiteral("NG") && pChip->smallText().contains(QStringLiteral("7")) && pChip->smallText().contains(QStringLiteral("12 ms")),
                "chip mirrors the verdict", pChip->bigText() + QStringLiteral(" | ") + pChip->smallText());
         pVerdict->setIdle();
-        expect(pChip->isIdle() && pChip->bigText() == QStringLiteral("--"), "chip mirrors stopped");
+        // 20261028 ZJH P3-g（设计 §7）：停着的大字从「--」改成「待机」，小字是「启动后显示本件判定」
+        expect(pChip->isIdle() && pChip->bigText() == QStringLiteral("待机") && pChip->smallText() == QStringLiteral("启动后显示本件判定"), "chip mirrors stopped",
+               pChip->bigText() + QStringLiteral(" | ") + pChip->smallText());
     }
     // 20261021 ZJH Q17-P3：②图集并进「图像源 · 图集」、④上下限总表单开「上下限」——都在工具流程区页签里；翻到上下限就露
     if (auto* pView = qobject_cast<ToolFlowView*>(pFlow)) {

@@ -15,8 +15,8 @@ public:
     enum class Verdict { None, Ok, Ng };
 
     explicit VerdictBlock(QWidget* pParent = nullptr);
-    void setVerdict(Verdict v, quint64 nPartNo, qint64 nCycleUs);   // None 显示「--」灰底
-    void setIdle();                                                 // 已停止：灰底「--」，小字「已停止」
+    void setVerdict(Verdict v, quint64 nPartNo, qint64 nCycleUs);   // None 显示「--」灰底（20261028 ZJH P3-g：改成同待机的安静样式——面板底描边、次要字色）
+    void setIdle();                                                 // 已停止：灰底「--」，小字「已停止」（20261028 ZJH P3-g：改成面板底描边「待机」+「启动后显示本件判定」）
     QSize sizeHint() const override;                                // 高 160；宽度只是个建议值，外层布局通常会横向撑满
     bool  isIdle() const { return m_bIdle; }                        // 20261015 ZJH 用例：此刻是不是「已停止」
     // ---- 20261021 ZJH Q17-P3（设计 R3）：调机态的判定块挪进编辑器顶栏右侧——一行小块（OK / NG 色块 + 件号 · 耗时）----
@@ -38,6 +38,7 @@ private:
     bool     m_bCompact = false;               // 20261021 ZJH Q17-P3：一行小块
     QPointer<VerdictBlock> m_pMirror;          // 20261021 ZJH Q17-P3：镜像（顶栏小块；没挂 = 空）
     QSize compactSize() const;                 // 20261021 ZJH 小块要的尺寸（按此刻的字）
+    int compactPillWidth() const;              // 20261028 ZJH P3-g：小块左边色块的宽（「NG」黑体与「待机」常规里宽的那个 + 留白）
 };
 
 }

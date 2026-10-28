@@ -1,13 +1,18 @@
 #include "ThemedWidgets.h"
 #include "IconNames.h"
 #include "Theme.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
+#include <QFontMetrics>   // 20261028 ZJH P3-g：paintEmptyState 量字高
 #include <QHBoxLayout>
 #include <QMouseEvent>
+#include <QPainter>       // 20261028 ZJH P3-g：paintEmptyState
 #include <QPushButton>
 #include <QStyle>
 #include <QToolTip>
 #include <QVBoxLayout>
+
+#include <algorithm>   // 20261028 ZJH P3-g：std::clamp / std::max
 
 namespace quartz::ui {
 
@@ -29,8 +34,8 @@ InlineBanner::InlineBanner(QWidget* pParent) : QFrame(pParent) {
     setObjectName(QStringLiteral("inlineBanner"));          // 20261028 ZJH 样式表 QFrame#inlineBanner[level="…"] 给底与左色条
     setAttribute(Qt::WA_StyledBackground, true);            // 20261028 ZJH 让样式表的底色真的画出来
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(10, 6, 8, 6);               // 20261028 ZJH 左边让出色条
-    pLayout->setSpacing(8);
+    pLayout->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace2, uiTokens().nSpace2, uiTokens().nSpace2);   // 20261028 ZJH 左边让出色条（P3-i：取刻度令牌，原 10 / 6 / 8 / 6）
+    pLayout->setSpacing(uiTokens().nSpace2);                // 20261028 ZJH P3-i：图标、字、按钮之间 8 px（刻度令牌）
     m_pIcon = new QLabel(this);
     m_pIcon->setFixedSize(16, 16);
     m_pText = new QLabel(this);
@@ -86,8 +91,8 @@ void InlineBanner::refreshLook() {
 EmptyState::EmptyState(QWidget* pParent) : QWidget(pParent) {
     setObjectName(QStringLiteral("emptyState"));
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(16, 16, 16, 16);
-    pLayout->setSpacing(6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace4));   // 20261028 ZJH P3-i：四周 16 px（刻度令牌）
+    pLayout->setSpacing(uiTokens().nSpace2);                            // 20261028 ZJH P3-i：图标、标题、说明、按钮之间 8 px（原 6，取刻度令牌）
     pLayout->addStretch(1);                                     // 20261028 ZJH 上下弹簧：居中
     m_pIcon = new QLabel(this);
     m_pIcon->setAlignment(Qt::AlignCenter);
@@ -134,6 +139,39 @@ void EmptyState::refreshIcon() {
     m_pIcon->setPixmap(m_strIcon.isEmpty() ? QPixmap() : tintedPixmap(m_strIcon, IconTone::Faint, 44, this));   // 20261028 ZJH 44 px、禁用字色（不抢眼）
 }
 
+// 20261028 ZJH P3-g 自绘控件里的空状态（见头文件）：图标 + 标题 + 说明三行作为一组在 rc 里竖直居中
+void paintEmptyState(QPainter& painter, const QRect& rc, const QString& strIcon, const QString& strTitle, const QString& strDesc, qreal dDpr) {   // 20261028 ZJH P3-g：参数见头文件
+    const ThemeTokens& t = Theme::instance().tokens();                  // 20261028 ZJH 颜色、字号、间隔都取当前令牌（切主题后下一次重画就是新色）
+    const QFont fTitle = Theme::fontFor(t, FontRole::Subtitle);         // 20261028 ZJH 标题：小标题字号（11 pt 粗）
+    const QFont fDesc = Theme::fontFor(t, FontRole::Caption);           // 20261028 ZJH 说明：辅助字号（9 pt）
+    const int nGap = t.nSpace2;                                         // 20261028 ZJH 行与行之间 8 px（同 EmptyState 部件）
+    const int nTitleH = QFontMetrics(fTitle).height();                  // 20261028 ZJH 标题行高
+    const int nDescH = strDesc.isEmpty() ? 0 : QFontMetrics(fDesc).height() * 2;   // 20261028 ZJH 说明最多折两行；没有说明 = 不占高
+    // 20261028 ZJH 图标边长：rc 越矮越小，夹在 24–44 px（同部件的 44 px 上限）；矮到连 24 px 都放不下就不画图标
+    const int nTextH = nTitleH + (nDescH > 0 ? nGap + nDescH : 0);       // 20261028 ZJH 字占的总高
+    int nIcon = std::clamp(rc.height() - nTextH - nGap - 2 * t.nSpace2, 0, 44);   // 20261028 ZJH 扣掉字、间隔与上下留白后剩的高
+    if (strIcon.isEmpty() || nIcon < 24) nIcon = 0;                     // 20261028 ZJH 没给图标或放不下：只写字
+    const int nTotal = (nIcon > 0 ? nIcon + nGap : 0) + nTextH;         // 20261028 ZJH 整组的高
+    int nY = rc.top() + std::max(0, (rc.height() - nTotal) / 2);        // 20261028 ZJH 整组竖直居中（矮了贴顶）
+    painter.save();                                                     // 20261028 ZJH 不改调用方的画笔、字体
+    if (nIcon > 0) {   // 20261028 ZJH 放得下图标才画
+        const QImage img = iconImage(strIcon, iconToneColor(t, IconTone::Faint), nIcon, dDpr);   // 20261028 ZJH 禁用字色的线性图标（同部件，不抢眼）
+        if (!img.isNull()) painter.drawImage(QRect(rc.center().x() - nIcon / 2, nY, nIcon, nIcon), img);   // 20261028 ZJH 水平居中
+        nY += nIcon + nGap;                                             // 20261028 ZJH 往下让出图标与间隔
+    }
+    painter.setFont(fTitle);   // 20261028 ZJH 标题字体
+    painter.setPen(t.colorText);                                        // 20261028 ZJH 标题正文色
+    painter.drawText(QRect(rc.left(), nY, rc.width(), nTitleH), Qt::AlignCenter, strTitle);   // 20261028 ZJH 标题一行居中
+    if (nDescH > 0) {                                                   // 20261028 ZJH 有说明才写
+        nY += nTitleH + nGap;                                           // 20261028 ZJH 往下让出标题与间隔
+        painter.setFont(fDesc);   // 20261028 ZJH 说明字体
+        painter.setPen(t.colorTextDim);                                 // 20261028 ZJH 说明次要字色
+        const int nPad = t.nSpace4;                                     // 20261028 ZJH 左右各留 16 px 再折行
+        painter.drawText(QRect(rc.left() + nPad, nY, std::max(0, rc.width() - 2 * nPad), nDescH), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, strDesc);   // 20261028 ZJH 说明居中、最多折两行
+    }
+    painter.restore();                                                  // 20261028 ZJH 还原调用方的画笔、字体
+}
+
 // ============================================================================
 // InfoTip
 // ============================================================================
@@ -171,8 +209,8 @@ RegionHeader::RegionHeader(const QString& strIcon, const QString& strTitle, QWid
     setAttribute(Qt::WA_StyledBackground, true);
     setFixedHeight(Theme::instance().tokens().nRegionHeaderPx);   // 20261028 ZJH 28 px
     m_pLayout = new QHBoxLayout(this);
-    m_pLayout->setContentsMargins(10, 0, 6, 0);
-    m_pLayout->setSpacing(6);
+    m_pLayout->setContentsMargins(uiTokens().nSpace3, 0, uiTokens().nSpace2, 0);   // 20261028 ZJH P3-i：左 12、右 8，上下不留（固定 28 高；原 10 / 6，取刻度令牌）
+    m_pLayout->setSpacing(uiTokens().nSpace2);                                     // 20261028 ZJH P3-i：图标、标题、挂件之间 8 px（原 6，同原型 gap 8）
     m_pIcon = new QLabel(this);
     m_pIcon->setFixedSize(16, 16);
     m_pTitle = new QLabel(strTitle, this);

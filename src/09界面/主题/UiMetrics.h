@@ -19,4 +19,15 @@ inline QMargins uniformMargins(int n) {
     return QMargins(n, n, n, n);   // 20261028 ZJH 左上右下
 }
 
+// 20261028 ZJH P3-i：左右一样、上下一样的边距（nH 左右、nV 上下，各取 nSpace1..5 之一或 0）
+inline QMargins hvMargins(int nH, int nV) {   // 20261028 ZJH 返回左右 nH、上下 nV 的边距
+    return QMargins(nH, nV, nH, nV);   // 20261028 ZJH 左上右下
+}
+
+// 20261028 ZJH P3-i（审核 V10）：取刻度令牌的简写——界面代码留边距 / 间隔 / 圆角时写 uiTokens().nSpace2、uiTokens().nRadiusSm，
+// 不再写 4 / 6 / 8 这类字面量。刻度在深浅两套主题里同值，构造时取一次即可，不必订阅切主题（颜色不在此列：颜色要跟主题）
+inline const ThemeTokens& uiTokens() {   // 20261028 ZJH 返回当前令牌
+    return Theme::instance().tokens();   // 20261028 ZJH 当前主题的令牌（返回引用：Theme 单例常驻）
+}
+
 }

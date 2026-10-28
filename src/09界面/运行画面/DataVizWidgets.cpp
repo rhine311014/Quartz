@@ -1,6 +1,8 @@
 // 20261019 ZJH Q14e-T3：见 DataVizWidgets.h 头注
 #include "DataVizWidgets.h"
 #include "Theme.h"        // 20261019 ZJH 空颜色跟主题；主题切换时重画
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
 #include "UiGeometry.h"   // 20261019 ZJH 背景图按设计像素映射到宿主（uiMapRect）
 
 #include <QCoreApplication>
@@ -381,7 +383,8 @@ void PictureBoxWidget::paintEvent(QPaintEvent*) {
     if (m_bMissing) {   // 20261019 ZJH 找不到
         painter.setPen(QPen(t.colorTextDim, 1, Qt::DashLine));   // 20261019 ZJH 虚线
         painter.drawRect(rect().adjusted(0, 0, -1, -1));   // 20261019 ZJH 框
-        painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, QCoreApplication::translate("quartz::ui::DataViz", "找不到图片"));   // 20261019 ZJH 说
+        // 20261019 ZJH 说；20261028 ZJH P3-g（审核 V12）：原来居中一行字，改成空状态（图标 + 标题；小框里放不下图标时只写字）
+        paintEmptyState(painter, rect(), QString::fromLatin1(icons::kEmptyImage), QCoreApplication::translate("quartz::ui::DataViz", "找不到图片"), QString(), devicePixelRatioF());   // 20261028 ZJH 图标 + 标题
         return;   // 20261019 ZJH 完
     }
     if (m_pix.isNull()) return;   // 20261019 ZJH 没设图：什么都不画（同 MERLIC 没有背景）

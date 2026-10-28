@@ -776,3 +776,78 @@ TEST_CASE("P3-e no colour literals in UI code outside the theme") {
     const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
     checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-e 界面代码里的颜色字面量");
 }
+
+// 20261028 ZJH P3-i（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §9，审核 V10：边距 25 种组合、间隔 9 种）：
+// 界面代码里布局的边距 / 间隔只许写 0 或刻度令牌（uiTokens().nSpace1..5 = 4 / 8 / 12 / 16 / 24、nRegionGapPx），不许再写 2 / 6 / 10 这类数字。
+// 扫 setContentsMargins / setSpacing / setHorizontalSpacing / setVerticalSpacing / setMargin / setIndent（20261028 ZJH 评审 1 补后两种）调用的实参（去掉注释与字符串），里面出现非 0 的整数字面量就算违例；
+// 有意不走刻度的几处列在例外清单里，写清理由（键 = 相对 src/09界面 的路径 +「|」+ 调用原文（空白规整））
+TEST_CASE("P3-i layout margins and spacing in UI code are 0 or spacing tokens") {
+    const QHash<QString, QString> mapAllowed{
+        {QStringLiteral("运行画面/StationTile.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("选中外框与状态条画在 HalconView 原生窗口外面这一圈 2 px 里（见 StationTile.h），放大会让每格的图缩小、外框变粗")},
+        {QStringLiteral("运行画面/ExposeWidgets.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("界面设计器控件按现场画的设计矩形摆，2 px 只为不压边框；放到 4 px 会让 20 px 高的小控件放不下内容")},
+        {QStringLiteral("运行画面/InteractWidgets.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("同上（设计器的滑条 / 单选组 / 文本框）")},
+        {QStringLiteral("系统页/SystemSettingsPage.cpp|setContentsMargins(22, 0, 0, 6)"),
+         QStringLiteral("说明文字左边与上一行复选框的文字对齐（缩过勾选框那一格），22 是勾选框加间隔的宽，不是刻度")},
+        {QStringLiteral("工具流程/ToolWorkspace.cpp|setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2)"),
+         QStringLiteral("工具面板的参数 / 结果 / 触发页签竖向只留 2 px：调机态这一列竖向吃紧（12 个后续卡片时整窗最小高度贴着 900），放到 4 px 两排页签就多 8 px")},
+        // 20261028 ZJH 评审 6：原来这里还有 ToolWorkspace 卡片行的 setContentsMargins(36, 0, 0, 0)——改成按几何算（cardRowIndent()，与参数列对齐），不再是例外
+        {QStringLiteral("运行画面/ElidedChip.cpp|setIndent(m_strIconName.isEmpty() ? -1 : iconPad())"),
+         QStringLiteral("−1 是 QLabel 的缺省缩进（按字宽自动），没有图标时还原缺省，不是留边；有图标时让出图标位按图标算")},
+    };
+    // 20261028 ZJH 评审 1：QLabel::setMargin / setIndent 也是留边——「图像源」说明的 setMargin(10) 没被收口，与下面收成 12 的相机区错开 2 px
+    static const QRegularExpression s_reCall(QStringLiteral("\\b(setContentsMargins|setSpacing|setHorizontalSpacing|setVerticalSpacing|setMargin|setIndent)\\s*\\("));   // 20261028 ZJH 六种调用
+    static const QRegularExpression s_reLit(QStringLiteral("(?<![\\w.])\\d+(?![\\w.])"));   // 20261028 ZJH 独立的整数字面量（nSpace1 里的 1、0.5 里的数字都不算）
+    // 20261028 ZJH 一段代码里违例的调用（调用名 + 实参原文，空白规整）
+    auto fnHits = [](const Lexed& lx) {
+        QStringList lst;                            // 20261028 ZJH 违例
+        const QString& s = lx.codeNoStrings;        // 20261028 ZJH 去掉注释与字符串的代码
+        for (auto it = s_reCall.globalMatch(s); it.hasNext();) {   // 20261028 ZJH 逐个调用
+            const QRegularExpressionMatch m = it.next();
+            qsizetype i = m.capturedEnd();   // 20261028 ZJH 左括号之后
+            int nDepth = 1;                  // 20261028 ZJH 括号层数（实参里可能有嵌套调用）
+            while (i < s.size() && nDepth > 0) {   // 20261028 ZJH 找配对的右括号
+                if (s[i] == QLatin1Char('(')) ++nDepth;
+                else if (s[i] == QLatin1Char(')')) --nDepth;
+                ++i;
+            }
+            if (nDepth != 0) continue;   // 20261028 ZJH 括号没配上（不会发生）：跳过
+            const QString strArgs = s.mid(m.capturedEnd(), i - 1 - m.capturedEnd());   // 20261028 ZJH 实参原文
+            bool bBad = false;   // 20261028 ZJH 有没有非 0 的字面量
+            for (auto it2 = s_reLit.globalMatch(strArgs); it2.hasNext();) {
+                if (it2.next().captured(0).toInt() != 0) bBad = true;
+            }
+            if (bBad) lst << m.captured(1) + QLatin1Char('(') + strArgs.simplified() + QLatin1Char(')');   // 20261028 ZJH 记下（空白规整，与例外清单的键同写法）
+        }
+        return lst;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里没有违例时判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(6, 2, 6, 2);"))) == QStringList{QStringLiteral("setContentsMargins(6, 2, 6, 2)")});   // 20261028 ZJH 字面量边距
+    CHECK(fnHits(lex(QStringLiteral("pL->setSpacing(bCompact ? 3 : n);"))) == QStringList{QStringLiteral("setSpacing(bCompact ? 3 : n)")});      // 20261028 ZJH 三目里的字面量
+    CHECK(fnHits(lex(QStringLiteral("g->setHorizontalSpacing(\n  10);"))) == QStringList{QStringLiteral("setHorizontalSpacing(10)")});           // 20261028 ZJH 折行的调用
+    CHECK(fnHits(lex(QStringLiteral("pLabel->setMargin(10); pLabel->setIndent(6);"))) == QStringList{QStringLiteral("setMargin(10)"), QStringLiteral("setIndent(6)")});   // 20261028 ZJH 评审 1：标签的留边
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(0, 0, 0, 0); pL->setSpacing(0);"))).isEmpty());                                      // 20261028 ZJH 0 照写
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(hvMargins(uiTokens().nSpace3, 0)); pL->setSpacing(uiTokens().nSpace1);"))).isEmpty());   // 20261028 ZJH 令牌
+    CHECK(fnHits(lex(QStringLiteral("x = 1;   // 原来 setSpacing(4)\nauto s = QStringLiteral(\"setSpacing(6)\");"))).isEmpty());                // 20261028 ZJH 注释与字符串里的不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录（主题目录也扫：部件底座同样走刻度）
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    int nCalls = 0;           // 20261028 ZJH 扫到几处调用（防判据把调用整个漏掉了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const Lexed lx = lex(QString::fromUtf8(f.readAll()));   // 20261028 ZJH 拆出纯代码
+        nCalls += static_cast<int>(s_reCall.globalMatch(lx.codeNoStrings).hasNext() ? 1 : 0);   // 20261028 ZJH 这个文件里有没有调用
+        for (const QString& strHit : fnHits(lx)) setFound.insert(strRel + QLatin1Char('|') + strHit);   // 20261028 ZJH 记下违例
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    REQUIRE(nCalls > 50);    // 20261028 ZJH 有调用的文件够多（约 70 个）
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-i 界面代码里布局边距 / 间隔的数字字面量");
+}

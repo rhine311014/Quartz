@@ -16,6 +16,8 @@ class QTableWidget;
 
 namespace quartz::ui {
 
+class EmptyState;   // 20261028 ZJH P3-g：空状态
+
 class ImageSetPanel : public QWidget {
     Q_OBJECT
 public:
@@ -49,6 +51,7 @@ private:
     QPushButton*   m_pRun = nullptr;
     QLabel*        m_pProgress = nullptr;
     QTableWidget*  m_pTable = nullptr;
+    EmptyState*    m_pEmpty = nullptr;   // 20261028 ZJH P3-g：还没选图集（或目录里没有图）时代替表格
     QLabel*        m_pSummary = nullptr;
 };
 

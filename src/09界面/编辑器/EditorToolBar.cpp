@@ -1,4 +1,5 @@
 #include "EditorToolBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "IconNames.h"   // 20261028 ZJH P3-c 视觉体系：工具条按钮的图标名
 #include "Icons.h"       // 20261028 ZJH P3-c：themedIcon
 #include <QToolButton>   // 20261021 ZJH Q17-P1：提示区动作按钮
@@ -59,8 +60,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     setFixedHeight(44);   // 20260907 ZJH 简报硬指标：与 TopBar 同高
 
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(12, 0, 12, 0);   // 同 TopBar：左右边距 12，固定高度不留竖直边距
-    pLayout->setSpacing(8);                       // 同 TopBar：间距 8
+    pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 同 TopBar：左右边距 12，固定高度不留竖直边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
+    pLayout->setSpacing(uiTokens().nSpace2);                       // 同 TopBar：间距 8（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)）
 
     // ---- 左侧：产品名 + 方案名 chip + 工位下拉，贴左排列 ----
     m_pTitle = new QLabel(tr("Quartz 编辑器"), this);
@@ -313,7 +314,7 @@ void EditorToolBar::refreshLiveLook() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 开着：开关字与芯片都用「不合格」红——这是在提醒「现在点试跑会真的写 PLC」，不是装饰色
     m_pBtnLive->setStyleSheet(m_bLiveOn ? QStringLiteral("color: %1; font-weight: bold;").arg(t.colorNgText.name()) : QString());
-    m_pLiveChip->setStyleSheet(QStringLiteral("color: %1; border: 1px solid %1; border-radius: 3px; padding: 1px 6px;").arg(t.colorNgText.name()));
+    m_pLiveChip->setStyleSheet(QStringLiteral("color: %1; border: 1px solid %1; border-radius: %2px; padding: 1px 6px;").arg(t.colorNgText.name()).arg(t.nRadiusSm));   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 3px）
 }
 
 void EditorToolBar::setTrialRunEnabled(bool bEnabled) {

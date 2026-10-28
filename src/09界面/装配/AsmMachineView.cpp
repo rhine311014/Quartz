@@ -114,8 +114,7 @@ void AsmMachineView::fitAll() {
 }
 
 QRectF AsmMachineView::legendRect() const {
-    QFont fontSmall = font();   // 20261012 ZJH 与 paintEvent 同一号字
-    fontSmall.setPointSizeF(std::max(6.0, font().pointSizeF() - 1.0));
+    const QFont fontSmall = Theme::fontFor(Theme::instance().tokens(), FontRole::Caption);   // 20261012 ZJH 与 paintEvent 同一号字（20261028 ZJH P3-a：原来正文 −1 磅，改报角色「辅助」9 pt）
     const QFontMetricsF fm(fontSmall);
     const QVector<AsmMachineLegendRow> vecRows = asmMachineLegend(m_scene);   // 20261012 ZJH 图例行
     double dW = 0.0;   // 20261012 ZJH 最宽那行
@@ -272,8 +271,7 @@ void AsmMachineView::paintEvent(QPaintEvent* pEvent) {
     const AsmMachineViewport vp = viewport();            // 20261012 ZJH 这一帧的视口
     auto toPx = [&vp](const align::Vec2& v) { return asmMachineToScreen(vp, v); };
     p.fillRect(rect(), t.colorCanvasBg);
-    QFont fontSmall = font();   // 20261012 ZJH 标注用小一号的字
-    fontSmall.setPointSizeF(std::max(6.0, font().pointSizeF() - 1.0));
+    const QFont fontSmall = Theme::fontFor(t, FontRole::Caption);   // 20261012 ZJH 标注用小一号的字（20261028 ZJH P3-a：原来正文 −1 磅，改报角色「辅助」9 pt）
     p.setFont(fontSmall);
     // 20261012 ZJH 过原点的两条淡线（机台系的轴）
     const QPointF ptO = toPx(align::Vec2{});

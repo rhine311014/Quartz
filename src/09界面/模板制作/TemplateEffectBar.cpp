@@ -68,9 +68,9 @@ void TemplateEffectBar::paintEvent(QPaintEvent*) {
     const QRectF rcScore(nBarX, rcRow1.top() + nLine * 0.25, nBarW, nLine * 0.5);
     p.setPen(Qt::NoPen);
     p.setBrush(t.colorPanel.darker(115));
-    p.drawRoundedRect(rcScore, 2, 2);
+    p.drawRoundedRect(rcScore, t.nRadiusSm, t.nRadiusSm);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 2）
     p.setBrush(m_effect.bFound ? t.colorOk : t.colorNg);
-    p.drawRoundedRect(QRectF(rcScore.left(), rcScore.top(), rcScore.width() * m_effect.dScore, rcScore.height()), 2, 2);
+    p.drawRoundedRect(QRectF(rcScore.left(), rcScore.top(), rcScore.width() * m_effect.dScore, rcScore.height()), t.nRadiusSm, t.nRadiusSm);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 2）
     const double dMinX = rcScore.left() + rcScore.width() * std::clamp(m_effect.dMinScore, 0.0, 1.0);   // 20261026 ZJH 黄线位置
     p.setPen(QPen(t.colorWarnFill, 2));
     p.drawLine(QPointF(dMinX, rcScore.top() - 2), QPointF(dMinX, rcScore.bottom() + 2));

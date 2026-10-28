@@ -1,4 +1,5 @@
 #include "SetupNavigator.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "Theme.h"
 
@@ -12,8 +13,10 @@ namespace quartz::ui {
 namespace {
 // 20260914 ZJH chip 的内边距与两块文字之间的行距。写成常量而不是散在布局调用里：五个 chip 必须
 // 一模一样宽高，否则 chip 条看上去会像随机排的方块
-constexpr int kChipPadH = 10;
-constexpr int kChipPadV = 8;
+// 20261028 ZJH P3-i（审核 V10）：两个内边距改取刻度令牌（原 constexpr 10 / 8）——横向 10 → 12（nSpace3）、竖向 8（nSpace2）；
+// 写成函数而不是常量：令牌在运行期才有（深浅两套同值，读一次与读多次一样）
+int chipPadH() { return uiTokens().nSpace3; }   // 20261028 ZJH chip 左右内边距
+int chipPadV() { return uiTokens().nSpace2; }   // 20261028 ZJH chip 上下内边距、chip 之间与整条外边距
 constexpr int kNavWidth = 168;   // 20260914 ZJH 导航条固定宽：中央图像区才是主角，导航不参与拉伸
                                  // 20260930 ZJH 改版后是**最小宽**，见构造函数
 }   // namespace
@@ -24,8 +27,8 @@ SetupNavigator::SetupNavigator(QWidget* pParent) : QWidget(pParent) {
     // 唯独它窄一截，左栏三块的右边沿对不齐。最小宽留着：再窄 chip 里的提示语就要折成三四行
     setMinimumWidth(kNavWidth);
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(kChipPadV, kChipPadV, kChipPadV, kChipPadV);
-    pLayout->setSpacing(kChipPadV);
+    pLayout->setContentsMargins(uniformMargins(chipPadV()));   // 20261028 ZJH P3-i：取刻度令牌（原常量 kChipPadV）
+    pLayout->setSpacing(chipPadV());                           // 20261028 ZJH P3-i：同上
 
     // 20260914 ZJH 五个 chip 按 allSetupSteps() 的顺序建。遍历那张表而不是手写五遍：
     // 将来加一步只要动枚举，这里不会漏（SetupSteps.cpp 的 allSetupSteps 注释里是同一条理由）
@@ -34,8 +37,8 @@ SetupNavigator::SetupNavigator(QWidget* pParent) : QWidget(pParent) {
         chip.pRoot = new QWidget(this);
         chip.pRoot->setCursor(Qt::PointingHandCursor);   // 20260914 ZJH 明示可点：chip 没有按钮外形，光标是唯一的暗示
         auto* pChipLayout = new QVBoxLayout(chip.pRoot);
-        pChipLayout->setContentsMargins(kChipPadH, kChipPadV, kChipPadH, kChipPadV);
-        pChipLayout->setSpacing(2);
+        pChipLayout->setContentsMargins(hvMargins(chipPadH(), chipPadV()));   // 20261028 ZJH P3-i：取刻度令牌（原常量 kChipPadH / kChipPadV）
+        pChipLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
 
         chip.pTitle = new QLabel(chip.pRoot);
         chip.pHint = new QLabel(chip.pRoot);
@@ -109,12 +112,12 @@ void SetupNavigator::setCompact(bool bCompact) {
     // 20261011 ZJH 竖排 ⇄ 横排：同一个盒式布局换方向（不重建 chip：事件过滤器与属性都在 chip 上）
     if (auto* pBox = qobject_cast<QBoxLayout*>(layout())) {
         pBox->setDirection(bCompact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-        pBox->setContentsMargins(bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV);
-        pBox->setSpacing(bCompact ? 3 : kChipPadV);
+        pBox->setContentsMargins(uniformMargins(bCompact ? uiTokens().nSpace1 : chipPadV()));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV, bCompact ? 2 : kChipPadV)
+        pBox->setSpacing(bCompact ? uiTokens().nSpace1 : chipPadV());   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(bCompact ? 3 : kChipPadV)
     }
     for (Chip& chip : m_vecChips) {
         chip.pHint->setVisible(!bCompact);   // 20261011 ZJH 紧凑：提示进悬停提示（rebuild 里写）
-        if (auto* pChipLayout = chip.pRoot->layout()) pChipLayout->setContentsMargins(bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV, bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV);
+        if (auto* pChipLayout = chip.pRoot->layout()) pChipLayout->setContentsMargins(hvMargins(bCompact ? uiTokens().nSpace2 : chipPadH(), bCompact ? uiTokens().nSpace1 : chipPadV()));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV, bCompact ? 6 : kChipPadH, bCompact ? 2 : kChipPadV)
     }
     if (bCompact) {
         setMinimumWidth(0);   // 20261011 ZJH 横排不要竖排那条固定宽

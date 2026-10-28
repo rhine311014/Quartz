@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T5：日志面板（见 LogPanel.h 头注）
 #include "LogPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include <QComboBox>
 #include <QFontDatabase>
@@ -16,8 +17,8 @@ namespace quartz::ui {
 
 LogPanel::LogPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(6, 6, 6, 6);
-    pLayout->setSpacing(4);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
 
     auto* pBar = new QHBoxLayout;
     m_pLevel = new QComboBox(this);

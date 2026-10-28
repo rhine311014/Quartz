@@ -1,5 +1,6 @@
 // 20261026 ZJH P2-c3 图像源页的相机区（见头文件）
 #include "SourceCameraPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "Solution.h"   // 20261026 ZJH 方案（相机参数的方案值）
 #include "Theme.h"      // 20261026 ZJH 评审 I3：页脚出错标红（取 NG 文字色，同设备窗口）
@@ -17,7 +18,7 @@ namespace quartz::ui {
 
 SourceCameraPanel::SourceCameraPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pL = new QVBoxLayout(this);      // 20261026 ZJH 上：各行；下：页脚
-    pL->setContentsMargins(10, 0, 10, 6);  // 20261026 ZJH 与上面的说明文字左边对齐
+    pL->setContentsMargins(uiTokens().nSpace3, 0, uiTokens().nSpace3, uiTokens().nSpace2);  // 20261026 ZJH 与上面的说明文字左边对齐（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(10, 0, 10, 6)）
     m_pRows = new QWidget(this);           // 20261026 ZJH 各行的容器
     m_pGrid = new QGridLayout(m_pRows);    // 20261026 ZJH 四列：名字 / 曝光 / 增益 /（像素当量那一行的按钮）
     m_pGrid->setContentsMargins(0, 0, 0, 0);

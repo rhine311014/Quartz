@@ -1,4 +1,5 @@
 #include "NodeResultView.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include <QHeaderView>
 #include <QLabel>
@@ -9,7 +10,7 @@ namespace quartz::ui {
 
 NodeResultView::NodeResultView(QWidget* pParent) : QWidget(pParent) {
     auto* pLay = new QVBoxLayout(this);
-    pLay->setContentsMargins(4, 4, 4, 4);
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 4, 4)
     m_pHint = new QLabel(this);
     m_pHint->setTextFormat(Qt::PlainText);
     m_pHint->setWordWrap(true);

@@ -1,5 +1,6 @@
 // 20260914 ZJH M1-T6：「区域」页（见 RegionPage.h 头注）。只摆与转发；判据在 RegionRows
 #include "RegionPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "Theme.h"          // 摘要文字用次要色（同属性面板的 Roi 摘要）
 #include "ViewGeometry.h"   // roiSummaryText：与设定页共用同一份摘要文案，两页看到的字一致
 
@@ -14,8 +15,8 @@ namespace quartz::ui {
 
 RegionPage::RegionPage(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(8, 8, 8, 8);
-    pLayout->setSpacing(6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
 
     // 20260914 ZJH 「形状」行。算子不给选形状时整行藏起来——摆一个只有一项的下拉只会让人去点它
     m_pShapeRow = new QWidget(this);
@@ -31,7 +32,7 @@ RegionPage::RegionPage(QWidget* pParent) : QWidget(pParent) {
     m_pRoiHost = new QWidget(this);
     m_pRoiLayout = new QVBoxLayout(m_pRoiHost);
     m_pRoiLayout->setContentsMargins(0, 0, 0, 0);
-    m_pRoiLayout->setSpacing(4);
+    m_pRoiLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pLayout->addWidget(m_pRoiHost);
     pLayout->addStretch(1);
 

@@ -17,6 +17,7 @@
 #include "ThemedStyle.h"      // 20261028 ZJH P3-e：IO 灯 / 输出开关 / 页脚红字的行内样式跟主题
 #include "IconNames.h"        // 20261028 ZJH P3-b：点动按钮的图标名
 #include "Icons.h"            // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"    // 20261028 ZJH P3-g：预览没开始时的空状态
 #include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
 #include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
 #include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
@@ -335,6 +336,12 @@ QWidget* DeviceWindow::buildCameraPage() {
     auto* pCenterLay = new QVBoxLayout(pCenter);
     m_pView = makeImageViewPort(viewEngineFromName(AppSettings::viewEngine()), pCenter);
     pCenterLay->addWidget(m_pView->widget(), 1);
+    // 20261028 ZJH P3-g（审核 V12）：第一次开预览之前，图位摆空状态（原来是一块黑底）；开过一次之后图位一直露着（停了也留着最后一帧）
+    m_pPreviewEmpty = new EmptyState(pCenter);   // 20261028 ZJH 空状态（住在预览图位）
+    m_pPreviewEmpty->setObjectName(QStringLiteral("devPreviewEmpty"));   // 20261028 ZJH 用例按名字找
+    m_pPreviewEmpty->setContent(QString::fromLatin1(icons::kCatAcquire), tr("还没开始预览"), tr("左栏选一台相机，点「开始预览」看对焦与曝光（预览期间这台相机的检测暂停）"));   // 20261028 ZJH 图标 + 标题 + 下一步
+    pCenterLay->addWidget(m_pPreviewEmpty, 1);   // 20261028 ZJH 与图位同一格位（两者只露一个）
+    m_pView->widget()->hide();   // 20261028 ZJH 起始藏图位（onPreviewToggled 进预览成功后露出来）
     auto* pPrevBar = new QHBoxLayout();
     m_pBtnPreview = new QPushButton(tr("开始预览"), pCenter);
     m_pBtnPreview->setCheckable(true);
@@ -907,6 +914,8 @@ void DeviceWindow::onPreviewToggled(bool bStart) {
     }
     m_strPreviewCam = strCam;
     m_bFirstPreviewFrame = true;
+    m_pPreviewEmpty->hide();       // 20261028 ZJH P3-g：进了预览——空状态换成图位
+    m_pView->widget()->show();   // 20261028 ZJH 图位露出来
     m_pBtnPreview->setText(tr("停止预览"));
     m_pPollTimer->start();
     setStatus(m_pLblPreview, tr("预览中：相机脱离触发自由出图，这台相机的检测暂停"), false);

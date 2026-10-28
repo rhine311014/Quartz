@@ -1,4 +1,5 @@
 #include "PropertyPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "FieldPickerDialog.h"   // 20260925 ZJH B2：引用参数的「选…」
 #include "NodeRefs.h"            // 20260925 ZJH B2：NodeRefFormat
 #include "NodeRefCheck.h"        // 20260927 ZJH ②：提交前引用闸、常驻引用问题行
@@ -592,7 +593,7 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
             auto* pWrap = new QWidget();
             auto* pLay = new QHBoxLayout(pWrap);
             pLay->setContentsMargins(0, 0, 0, 0);
-            pLay->setSpacing(4);
+            pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
             auto* pLine = new QLineEdit(pWrap);
             pLine->setText(row.varValue.toString());
             auto* pBtn = new QPushButton(tr("选择…"), pWrap);
@@ -626,7 +627,7 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
             auto* pWrap = new QWidget();
             auto* pLay = new QHBoxLayout(pWrap);
             pLay->setContentsMargins(0, 0, 0, 0);
-            pLay->setSpacing(4);
+            pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
             auto* pLine = new QLineEdit(pWrap);
             pLine->setText(row.varValue.toString());
             auto* pBtn = new QPushButton(tr("选…"), pWrap);
@@ -689,7 +690,7 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         auto* pWrap = new QWidget();
         auto* pLay = new QHBoxLayout(pWrap);
         pLay->setContentsMargins(0, 0, 0, 0);
-        pLay->setSpacing(4);
+        pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
         auto* pLine = new QLineEdit(pWrap);
         pLine->setText(row.varValue.toString());
         auto* pBtn = new QPushButton(tr("浏览…"), pWrap);

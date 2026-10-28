@@ -1,4 +1,5 @@
 #include "StationTile.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "AppSettings.h"      // 20260913 ZJH H1 P3：读 view/engine 决定格内装哪个引擎
 #include "ImageViewPorts.h"   // 20260913 ZJH H1 P3：两个引擎的适配器与工厂
 #include "Theme.h"
@@ -34,8 +35,8 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     m_pHeader = new QWidget(this);
     m_pHeader->setFixedHeight(22);
     auto* pHeaderLay = new QHBoxLayout(m_pHeader);
-    pHeaderLay->setContentsMargins(6, 0, 6, 0);
-    pHeaderLay->setSpacing(6);
+    pHeaderLay->setContentsMargins(hvMargins(uiTokens().nSpace2, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 0, 6, 0)
+    pHeaderLay->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
 
     m_pLblTitle = new ElidedChip(m_pHeader);   // 20261026 ZJH P2-e2b：会让路（窄格省略，全文在悬停提示）
     m_pLblTitle->setChipText(m_strStation);
@@ -209,9 +210,9 @@ void StationTile::refreshHeaderColors() {
     m_pLblPartNo->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
     // 20261011 ZJH Q3-T6「改模板」：顶部条是面板底色，按钮字用正文色、细边框（全局按钮样式在深色顶部条上看不清）
     if (m_pBtnTpl) {
-        m_pBtnTpl->setStyleSheet(QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; }"
+        m_pBtnTpl->setStyleSheet(QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: %4px; padding: 0px 6px; }"   // 20261028 ZJH P3-i：%4 圆角取令牌
                                                 " QToolButton:hover { border-color: %3; }")
-                                     .arg(t.colorText.name(), t.colorBorder.name(), t.colorSelected.name()));   // i18n: skip（样式表）
+                                     .arg(t.colorText.name(), t.colorBorder.name(), t.colorSelected.name()).arg(t.nRadiusSm));   // i18n: skip（样式表）（20261028 ZJH P3-i：圆角取令牌「小」档，原 3px）
     }
     // 20260929 ZJH 工位格读数：次要文字色 + 等宽字体（与 ViewToolBar 的读数同款）——坐标、灰度数字跳动时不等宽会左右抖
     if (m_pChipReadout) {
@@ -242,8 +243,8 @@ void StationTile::refreshVerdictStyle() {
     }
     m_pLblVerdict->setText(strText);
     m_pLblVerdict->setStyleSheet(
-        QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px;")
-            .arg(colorBg.name(), colorText.name(), t.colorBorder.name()));
+        QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; border-radius: %4px;")   // 20261028 ZJH P3-i：%4 圆角取令牌
+            .arg(colorBg.name(), colorText.name(), t.colorBorder.name()).arg(t.nRadiusSm));   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 3px）
 }
 
 // 20261011 ZJH Q3-T6「改模板」

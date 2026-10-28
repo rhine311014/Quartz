@@ -3,6 +3,9 @@
 #include "CheckItemTable.h"
 #include "NodeErrors.h"
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 #include "Logger.h"   // 20260915 ZJH 重摆耗时诊断
 
 #include <QElapsedTimer>
@@ -33,7 +36,7 @@ QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number
 
 HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(6, 6, 6, 6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
     auto* pSplit = new QSplitter(Qt::Horizontal, this);
 
     // ---- 左：两页 ----
@@ -64,7 +67,7 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     m_pWall->setIconSize(QSize(160, 120));
     m_pWall->setResizeMode(QListView::Adjust);
     m_pWall->setMovement(QListView::Static);
-    m_pWall->setSpacing(6);
+    m_pWall->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pWall->setWordWrap(true);
     m_pTabs->addTab(m_pWall, tr("NG 墙"));
     pSplit->addWidget(m_pTabs);
@@ -73,14 +76,20 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pRight = new QWidget(this);
     auto* pRightLayout = new QVBoxLayout(pRight);
     pRightLayout->setContentsMargins(0, 0, 0, 0);
-    m_pCaption = new QLabel(tr("点一件回看"), pRight);
+    m_pCaption = new QLabel(pRight);   // 20261028 ZJH P3-g：起始不写字（「点一件回看」改由下面的空状态说）
+    // 20261028 ZJH P3-g（审核 V12）：还没点任何一件时，图位摆空状态（原来顶上一行「点一件回看」+ 一块空白）
+    m_pImageEmpty = new EmptyState(pRight);   // 20261028 ZJH 空状态（住在回看图位）
+    m_pImageEmpty->setContent(QString::fromLatin1(icons::kHistory), tr("点一件回看"), tr("左边点一行，或在「NG 墙」里点一张：图与检查项在这里"));   // 20261028 ZJH 图标 + 标题 + 两条入口
     m_pImage = new QLabel(pRight);
     m_pImage->setMinimumSize(96, 72);   // 20260915 ZJH 小格子里也摆得下（图按可用大小缩放，最小只是别缩成一条缝）
     m_pImage->setAlignment(Qt::AlignCenter);
     m_pImage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_pChecks = new CheckItemTable(pRight);
+    m_pChecks->setHeaderShown(false);   // 20261028 ZJH P3-i：回看里的检查项表嵌在右半边、下面紧跟图，不要区块标题条
     pRightLayout->addWidget(m_pCaption);
     pRightLayout->addWidget(m_pImage, 2);
+    pRightLayout->addWidget(m_pImageEmpty, 2);   // 20261028 ZJH P3-g：与图同一格位（两者只露一个）
+    m_pImage->hide();                            // 20261028 ZJH 起始没点：图位藏、空状态露（showEntry 换过来）
     pRightLayout->addWidget(m_pChecks, 1);
     pSplit->addWidget(pRight);
     pSplit->setStretchFactor(0, 1);
@@ -181,6 +190,8 @@ void HistoryPanel::showEntry(const QString& strStation, quint64 nRunSeq) {
     if (!pEntry) { m_pCaption->setText(tr("这一件已经不在最近的台账里")); return; }
     m_strShownStation = strStation;
     m_nShownSeq = nRunSeq;
+    m_pImageEmpty->hide();   // 20261028 ZJH P3-g：点了一件——空状态换成图位
+    m_pImage->show();   // 20261028 ZJH 图位露出来
     const QImage& img = pEntry->imgPreview.isNull() ? pEntry->imgThumb : pEntry->imgPreview;
     if (img.isNull()) {
         m_pImage->setPixmap(QPixmap());

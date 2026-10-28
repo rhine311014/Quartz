@@ -20,6 +20,8 @@ class QTableWidget;
 
 namespace quartz::ui {
 
+class EmptyState;   // 20261028 ZJH P3-g：空状态
+
 class LimitSheetPanel : public QWidget {
     Q_OBJECT
 public:
@@ -63,6 +65,7 @@ private:
 
     QLabel*         m_pHead = nullptr;               // 表头：工位 + 数据来源 + 只读原因
     QTableWidget*   m_pTable = nullptr;              // 检查项 | 下限 | 实测 | 上限
+    EmptyState*     m_pEmpty = nullptr;              // 20261028 ZJH P3-g：没有可改的判定项时代替表格
     QDoubleSpinBox* m_pMargin = nullptr;             // 「按图集」的边距 %
     QPushButton*    m_pBtnImageSet = nullptr;
     QPushButton*    m_pBtnRevert = nullptr;

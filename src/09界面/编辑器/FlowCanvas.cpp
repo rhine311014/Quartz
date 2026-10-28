@@ -136,7 +136,7 @@ public:
         pPainter->setRenderHint(QPainter::Antialiasing, true);
         pPainter->setBrush(Qt::NoBrush);
         pPainter->setPen(QPen(m_bValid ? t.colorAccent : t.colorNgText, m_bValid ? 1.2 : 1.6, Qt::DashLine));
-        pPainter->drawRoundedRect(m_rc, 8.0, 8.0);
+        pPainter->drawRoundedRect(m_rc, t.nRadiusLg, t.nRadiusLg);   // 20261028 ZJH P3-i（审核 V10）：群组虚线框圆角取令牌「大」档（原 8；框住圆角「中」档的节点卡片）
         pPainter->setFont(QFont(t.strFontFamily, qMax(7, t.nFontPt - 1)));
         pPainter->setPen(m_bValid ? t.colorTextDim : t.colorNgText);
         pPainter->drawText(QRectF(m_rc.left() + 4.0, m_rc.top() - kTitleH, m_dTitleW, kTitleH), Qt::AlignLeft | Qt::AlignVCenter, m_strTitle);

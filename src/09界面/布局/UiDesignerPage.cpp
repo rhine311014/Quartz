@@ -1,5 +1,6 @@
 // 20261019 ZJH Q14a：见 UiDesignerPage.h 头注
 #include "UiDesignerPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "UiCatalog.h"         // 20261019 ZJH 控件库按种类表列
 #include "UiDesignCanvas.h"    // 20261019 ZJH 工作区
 #include "UiPropertyPanel.h"   // 20261019 ZJH 属性面板
@@ -72,7 +73,7 @@ QIcon kindIcon(const UiKindSpec& k) {
     p.setRenderHint(QPainter::Antialiasing, true);   // 20261019 ZJH 圆角抗锯齿
     p.setBrush(col);   // 20261019 ZJH 类目色填充
     p.setPen(Qt::NoPen);   // 20261019 ZJH 不描边
-    p.drawRoundedRect(QRectF(1, 1, 16, 16), 4, 4);   // 20261019 ZJH 圆角方块
+    p.drawRoundedRect(QRectF(1, 1, 16, 16), t.nRadiusSm, t.nRadiusSm);   // 20261019 ZJH 圆角方块（20261028 ZJH P3-i：圆角取令牌「小」档，原 4）
     p.setPen(t.colorOnAccent);   // 20261019 ZJH 字用主色上的字色
     QFont f(t.strFontFamily, 8);   // 20261019 ZJH 主题字体 8 号
     f.setBold(true);   // 20261019 ZJH 加粗
@@ -94,11 +95,11 @@ QFrame* vline(QWidget* pParent) {
 // 20261019 ZJH 建页（见头文件）
 UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     auto* pRoot = new QVBoxLayout(this);   // 20261019 ZJH 整页竖排：工具条 / 主体
-    pRoot->setContentsMargins(4, 4, 4, 4);   // 20261019 ZJH 四周留 4 px
-    pRoot->setSpacing(4);   // 20261019 ZJH 行距 4 px
+    pRoot->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261019 ZJH 四周留 4 px（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 4, 4)）
+    pRoot->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 行距 4 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     // ---------------------------------------------------------------- 工具条
     auto* pBar = new QHBoxLayout();
-    pBar->setSpacing(4);   // 20261019 ZJH 按钮间距 4 px
+    pBar->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 按钮间距 4 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     const auto mkBtn = [this, pBar](const QString& strText, const QString& strTip) {   // 20261019 ZJH 建一颗工具按钮并放进工具条
         auto* pBtn = new QToolButton(this);   // 20261019 ZJH 工具按钮（不用 QPushButton：Fusion 下它有 80 px 下限，一排十几颗会把窗口撑宽）
         pBtn->setText(strText);   // 20261019 ZJH 按钮字
@@ -165,7 +166,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
 
     // ---------------------------------------------------------------- 左栏 + 右边
     auto* pBody = new QHBoxLayout();
-    pBody->setSpacing(6);   // 20261019 ZJH 左右两栏间距
+    pBody->setSpacing(uiTokens().nSpace2);   // 20261019 ZJH 左右两栏间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)）
     auto* pLeft = new QSplitter(Qt::Vertical, this);   // 20261019 ZJH 左栏上下两块可拖分界（MERLIC 左上控件库、左下属性）
     pLeft->setMinimumWidth(220);   // 20261019 ZJH 左栏最窄
     pLeft->setMaximumWidth(320);   // 20261019 ZJH 左栏最宽
@@ -195,7 +196,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     pLeft->setStretchFactor(1, 3);   // 20261019 ZJH 下半多给一点（属性行多）
     pBody->addWidget(pLeft);   // 20261019 ZJH 左栏放进主体
     auto* pRight = new QVBoxLayout();   // 20261019 ZJH 右边竖排：页签 / 工作区 / 状态行
-    pRight->setSpacing(2);   // 20261019 ZJH 行距 2 px
+    pRight->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 行距 2 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
     auto* pTabRow = new QHBoxLayout();   // 20261019 ZJH 页签行
     m_pTabs = new QTabBar(this);   // 20261019 ZJH 视图页签
     m_pTabs->setTabsClosable(true);   // 20261019 ZJH 新视图带关闭叉（主视图的叉在 syncTabs 里拿掉）

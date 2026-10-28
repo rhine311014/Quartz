@@ -37,6 +37,7 @@ class QTimer;
 namespace quartz::ui {
 
 class CommPage;   // 20261020 ZJH Q15b-P2 通讯页
+class EmptyState;   // 20261028 ZJH P3-g：空状态
 class ImageViewPort;
 class PreviewBridge;
 
@@ -259,6 +260,7 @@ private:
     QPushButton*                 m_pBtnAddFound = nullptr;
     QPushButton*                 m_pBtnPreview = nullptr;   // 可勾选：勾上 = 预览中
     QLabel*                      m_pLblPreview = nullptr;
+    EmptyState*                  m_pPreviewEmpty = nullptr;   // 20261028 ZJH P3-g：第一次开预览之前代替图位
     std::unique_ptr<ImageViewPort> m_pView;                 // 预览视图（引擎按系统设置）
     QTableWidget*                m_pFeatTable = nullptr;
     QVector<DeviceFeatureRow>    m_vecFeatRows;             // 与参数表行一一对应

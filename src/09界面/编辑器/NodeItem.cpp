@@ -371,7 +371,7 @@ void NodeItem::paint(QPainter* pPainter, const QStyleOptionGraphicsItem*, QWidge
         const QRectF rcBox = enableBoxRect().adjusted(6.0, 6.0, -6.0, -6.0);
         pPainter->setBrush(Qt::NoBrush);
         pPainter->setPen(QPen(t.colorOnAccent, 1.4));
-        pPainter->drawRoundedRect(rcBox, 2.0, 2.0);
+        pPainter->drawRoundedRect(rcBox, t.nRadiusSm, t.nRadiusSm);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 2）
         if (m_bEnabled) {
             // 对勾：三点折线（左中 → 底中 → 右上），落在框内并留出一点余白
             QPainterPath pathTick;

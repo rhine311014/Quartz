@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2b-T4 工具流程面板（见头文件）
 #include "ToolFlowView.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "EditorKeys.h"    // keys::undo / redo：撤销快捷键（画布藏着，挂在这里）
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "FlowCanvas.h"    // FlowCanvas::kMimeToolType：工具库的拖拽负载（两边只共享这一个常量）
@@ -248,8 +249,7 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
             p.setBrush(e.eKind == ToolEdgeKind::Gate ? QBrush(c) : QBrush(t.colorCanvasBg));
             p.drawEllipse(e.poly.first() + QPointF(0.0, 3.0), 3.0, 3.0);
             if (bGateLine) {
-                QFont f = font();
-                f.setPointSizeF(std::max(6.0, f.pointSizeF() * 0.85));
+                const QFont f = Theme::fontFor(t, FontRole::Caption);   // 20261028 ZJH P3-a（审核 V1）：条件线上的小字报角色「辅助」（9 pt；原来正文 ×0.85）
                 p.setFont(f);
                 p.setPen(c);
                 p.drawText(e.poly.first() + QPointF(6.0, 14.0), e.eKind == ToolEdgeKind::Gate ? ToolFlowView::tr("条件") : ToolFlowView::tr("默认"));
@@ -271,9 +271,9 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     const bool bSel = m_pView->isHighlighted(strNode);                             // 20261011 ZJH 选中（Q2d-T10：多选着按多选）
     const bool bHatch = toolNotExecuted(strNode, m_pView->m_mapBriefs, m_pView->m_bHaveRun);   // 20261011 ZJH 本轮没执行
     const bool bDim = bHatch || !pNode->bEnabled;                                  // 20261011 ZJH 字发灰
-    const QPainterPath path = pNode->strType == QLatin1String("Condition") ? hexagonPath(rc) : [&rc] {   // i18n: skip（类型名）
+    const QPainterPath path = pNode->strType == QLatin1String("Condition") ? hexagonPath(rc) : [&rc, &t] {   // i18n: skip（类型名）（20261028 ZJH P3-i：多捕获令牌取圆角）
         QPainterPath pp;
-        pp.addRoundedRect(rc, 6.0, 6.0);
+        pp.addRoundedRect(rc, t.nRadiusPx, t.nRadiusPx);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「中」档（原 6）
         return pp;
     }();
     p.fillPath(path, t.colorPanel);                                                // 20261011 ZJH 底色
@@ -294,7 +294,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
         // 20261011 ZJH Q2d 评审 B-I1：收不起来的群组的成员——外面描一圈警告色虚线（右键 / Ctrl+U 可以取消组合）
         QPen penBroken(t.colorWarnText, 1.2, Qt::DashLine);
         p.setPen(penBroken);
-        p.drawRoundedRect(rc.adjusted(-3.0, -3.0, 3.0, 3.0), 8.0, 8.0);
+        p.drawRoundedRect(rc.adjusted(-3.0, -3.0, 3.0, 3.0), t.nRadiusPx + 3.0, t.nRadiusPx + 3.0);   // 20261028 ZJH P3-i：外扩 3 px 的选中框与卡片同心（卡片圆角「中」档 + 3，原 8）
     }
     // 20261011 ZJH 类别色小圆点
     p.setPen(Qt::NoPen);
@@ -321,8 +321,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
                fmBold.elidedText(strDisplay, Qt::ElideRight, rcLine1.width()));
     // 20261021 ZJH Q17-P2（设计 R3）：本轮耗时写在框右下、角标左边（原右栏「流程」页的耗时列；没跑 / 跳过的不写）
     const QString strTime = m_pView->timeText(strNode);   // 20261021 ZJH 空 = 不写
-    QFont fontTime = font();   // 20261021 ZJH 耗时用小一号的字
-    fontTime.setPointSizeF(std::max(6.0, fontTime.pointSizeF() * 0.8));
+    const QFont fontTime = Theme::fontFor(t, FontRole::Caption);   // 20261021 ZJH 耗时用小一号的字（20261028 ZJH P3-a：报角色「辅助」9 pt，原来正文 ×0.8）
     const double dTimeW = strTime.isEmpty() ? 0.0 : QFontMetricsF(fontTime).horizontalAdvance(strTime) + 6.0;   // 20261021 ZJH 第二行给它让出的宽
     if (!strLine2.isEmpty()) {
         QFont fNorm = font();
@@ -369,7 +368,7 @@ void ToolFlowCanvas::drawGroupBox(QPainter& p, const QString& strGroup, const Th
     for (int k = 2; k >= 0; --k) {   // 20261011 ZJH 从后往前画
         const QRectF rcK(rc.left() + k * kStep, rc.top() + (2 - k) * kStep, rc.width() - 2.0 * kStep, rc.height() - 2.0 * kStep);
         QPainterPath path;
-        path.addRoundedRect(rcK, 6.0, 6.0);
+        path.addRoundedRect(rcK, t.nRadiusPx, t.nRadiusPx);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「中」档（原 6）
         p.fillPath(path, t.colorPanel);
         if (k == 0) {
             rcFront = rcK;
@@ -425,7 +424,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     // 20261011 ZJH 顶上：页签 + 右上放大镜
     auto* pHead = new QWidget(this);
     auto* pHeadL = new QHBoxLayout(pHead);
-    pHeadL->setContentsMargins(4, 2, 4, 0);
+    pHeadL->setContentsMargins(uiTokens().nSpace1, uiTokens().nSpace1, uiTokens().nSpace1, 0);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 2, 4, 0)
     m_pTabs = new QTabBar(pHead);
     m_pTabs->setDrawBase(false);
     m_pTabs->addTab(tr("工具流程"));
@@ -442,7 +441,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     // 20261011 ZJH 搜索条：↑ ↓ 输入框 n/m ×
     m_pFindBar = new QWidget(this);
     auto* pFindL = new QHBoxLayout(m_pFindBar);
-    pFindL->setContentsMargins(4, 2, 4, 2);
+    pFindL->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 2, 4, 2)
     auto* pUp = new QToolButton(m_pFindBar);
     pUp->setIcon(themedIcon(QString::fromLatin1(icons::kArrowUp)));       // 20261028 ZJH P3-b：上箭头图标（原 ↑ 字）
     pUp->setIconSize(QSize(16, 16));                                       // 20261028 ZJH 16 逻辑像素
@@ -474,7 +473,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     m_pIncoming->setWordWrap(true);
     m_pIncoming->setTextFormat(Qt::RichText);
     m_pIncoming->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_pIncoming->setContentsMargins(6, 2, 6, 2);
+    m_pIncoming->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 2, 6, 2)
     m_pIncoming->hide();
     connect(m_pIncoming, &QLabel::linkActivated, this, [this](const QString& strHref) { activateIncomingTrigger(strHref.toInt()); });
     pV->addWidget(m_pIncoming);
@@ -491,7 +490,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     // 20261011 ZJH 底下：缩放条（滑块、读数、1:1）
     m_pZoomBar = new QWidget(this);
     auto* pZoomL = new QHBoxLayout(m_pZoomBar);
-    pZoomL->setContentsMargins(6, 2, 6, 2);
+    pZoomL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 2, 6, 2)
     m_pRunFooter = new QLabel(m_pZoomBar);   // 20261021 ZJH Q17 评审 B-F9：试跑合计（缺省空）
     m_pRunFooter->setObjectName(QStringLiteral("tfRunFooter"));
     pZoomL->addWidget(m_pRunFooter, 1);

@@ -1,5 +1,6 @@
 // 20261027 ZJH A3-a3b 「样本」页（见头文件）
 #include "SamplePanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "Theme.h"   // 20261027 ZJH 红 / 绿字取主题色
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：红 / 绿字登记成跟主题
 
@@ -16,8 +17,8 @@ namespace quartz::ui {
 SamplePanel::SamplePanel(QWidget* pParent) : QWidget(pParent) {
     setObjectName(QStringLiteral("wsSamplePage"));
     auto* pLay = new QVBoxLayout(this);
-    pLay->setContentsMargins(8, 8, 8, 8);
-    pLay->setSpacing(6);
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
+    pLay->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pTitle = new QLabel(this);
     m_pTitle->setObjectName(QStringLiteral("sampleTitle"));
     QFont f = m_pTitle->font();

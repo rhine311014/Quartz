@@ -4,6 +4,9 @@
 #include "FlowCanvas.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
+#include "IconNames.h"       // 20261028 ZJH P3-i：标题条图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
 #include <QAbstractItemView>
 #include <QDrag>
@@ -67,9 +70,16 @@ protected:
 };
 
 ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
-    auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(4, 4, 4, 4);
-    pLayout->setSpacing(4);
+    // 20261028 ZJH P3-i（设计 §9，用户选原型 A「要标题条」）：顶上一条 28 px「工具库」标题条贴边，搜索框与树另起一层留 4 px 边
+    auto* pOuter = new QVBoxLayout(this);   // 20261028 ZJH 外层：标题条 + 内容，不留边、不留缝
+    pOuter->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 外层不留边（标题条贴边）
+    pOuter->setSpacing(0);   // 20261028 ZJH 标题条与内容之间不留缝
+    m_pHeader = new RegionHeader(QString::fromLatin1(icons::kBoxes), tr("工具库"), this);   // 20261028 ZJH 图标 + 「工具库」
+    pOuter->addWidget(m_pHeader);   // 20261028 ZJH 标题条在最上
+    auto* pLayout = new QVBoxLayout();      // 20261028 ZJH 内容层：搜索框 + 树
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：四周 4 px（刻度令牌）
+    pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：搜索框与树之间 4 px（刻度令牌）
+    pOuter->addLayout(pLayout, 1);   // 20261028 ZJH 内容层吃掉其余高度
 
     m_pSearch = new QLineEdit(this);
     m_pSearch->setPlaceholderText(tr("搜索工具…"));

@@ -1,4 +1,5 @@
 #include "NodeSetupBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20260925 ZJH B4：「确定」用主色
 
 #include "Theme.h"
@@ -16,8 +17,8 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     setFixedHeight(44);   // 20260909 ZJH 与 TopBar / EditorToolBar 同高：三个窗口的顶栏摆法保持同一种
 
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(12, 0, 12, 0);   // 同 EditorToolBar：左右边距 12，固定高度不留竖直边距
-    pLayout->setSpacing(8);                       // 同 EditorToolBar：间距 8
+    pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 同 EditorToolBar：左右边距 12，固定高度不留竖直边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
+    pLayout->setSpacing(uiTokens().nSpace2);                       // 同 EditorToolBar：间距 8（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)）
 
     // ---- 左侧：产品名 + 「工位 · 节点 · 类型」chip，贴左排列 ----
     m_pTitle = new QLabel(tr("节点设置"), this);

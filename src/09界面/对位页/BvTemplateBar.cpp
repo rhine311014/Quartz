@@ -1,5 +1,6 @@
 // 20261007 ZJH BV 对位复刻 P2-5a：调机态右栏「BV 模板」条（说明见 BvTemplateBar.h）
 #include "BvTemplateBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "ElidedChip.h"   // 状态行（省略号让路，不撑宽右栏：运行画面是无边框全屏窗口）
 #include "Theme.h"        // 主题令牌取色
@@ -30,8 +31,8 @@ constexpr int kArmMs = 3000;                  // 20261007 ZJH 就地二次确认
 
 BvTemplateBar::BvTemplateBar(QWidget* pParent) : QWidget(pParent) {                                 // 20261007 ZJH 构造：摆控件、接线；缺省藏着
     auto* pLayout = new QVBoxLayout(this);                                       // 20261007 ZJH 竖排：选择行 / 按钮行 / 状态行 / 精定位表
-    pLayout->setContentsMargins(6, 6, 6, 4);                                     // 20261007 ZJH 与属性面板同样的边距
-    pLayout->setSpacing(4);                                                      // 20261007 ZJH 间距
+    pLayout->setContentsMargins(uiTokens().nSpace2, uiTokens().nSpace2, uiTokens().nSpace2, uiTokens().nSpace1);                                     // 20261007 ZJH 与属性面板同样的边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 4)）
+    pLayout->setSpacing(uiTokens().nSpace1);                                                      // 20261007 ZJH 间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     auto* pRowSel = new QHBoxLayout();                                           // 20261007 ZJH 选择行
     pRowSel->addWidget(new QLabel(tr("品种"), this));                            // 20261007 ZJH 标签
     m_pProduct = new QComboBox(this);                                            // 20261007 ZJH 品种下拉

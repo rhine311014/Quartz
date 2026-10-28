@@ -2,6 +2,9 @@
 #include "FlowListView.h"
 #include "RunSummary.h"   // 20260925 ZJH A6：档位→颜色（resultToneColor）
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 #include "ToolCatalog.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：菜单右侧标的按键
 
@@ -37,9 +40,9 @@ QIcon categoryDot(const QString& strType) {
 FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);
-    pLayout->setSpacing(2);
+    pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：标题、表、提示之间 4 px（原 2，取刻度令牌）
     auto* pTitle = new QLabel(tr("流程"), this);
-    pTitle->setContentsMargins(6, 4, 6, 0);
+    pTitle->setContentsMargins(uiTokens().nSpace2, uiTokens().nSpace1, uiTokens().nSpace2, 0);   // 20261028 ZJH P3-i：左右 8、上 4（原 6 / 4，取刻度令牌）
     pLayout->addWidget(pTitle);
 
     m_pTable = new QTableWidget(0, 4, this);
@@ -58,9 +61,14 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setToolTip(tr("按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；"
                                         "右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除"));
     pLayout->addWidget(m_pTable, 1);
+    // 20261028 ZJH P3-g（审核 V12）：流程里一个节点都没有时，表格换成空状态（原来空表 + 底部一行字）
+    m_pEmpty = new EmptyState(this);   // 20261028 ZJH 空状态（归本部件所有）
+    m_pEmpty->setContent(QString::fromLatin1(icons::kListTree), tr("还没有节点"), tr("从上面的工具箱拖一个进画布"));   // 20261028 ZJH 图标 + 标题 + 下一步
+    m_pEmpty->hide();                    // 20261028 ZJH applyFooter 按有没有行换
+    pLayout->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
 
     m_pHint = new QLabel(this);
-    m_pHint->setContentsMargins(6, 0, 6, 4);
+    m_pHint->setContentsMargins(uiTokens().nSpace2, 0, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261028 ZJH P3-i：左右 8、下 4（原 6 / 4，取刻度令牌）
     m_pHint->setWordWrap(true);
     pLayout->addWidget(m_pHint);
 
@@ -183,9 +191,11 @@ void FlowListView::setFooter(const QString& strText, ResultTone tone) {
 void FlowListView::applyFooter() {
     // 20260925 ZJH A6：有节点时底部摆本地试跑的合计（原先有节点时这里一直是空的）；
     // 流程为空时让位给「还没有节点」——那时候告诉用户下一步做什么比一句旧合计要紧
+    m_pEmpty->setVisible(m_vecRows.isEmpty());   // 20261028 ZJH P3-g：没有节点 → 空状态代替表格
+    m_pTable->setVisible(!m_vecRows.isEmpty());   // 20261028 ZJH 有节点才摆表
     if (m_vecRows.isEmpty()) {
         m_pHint->setStyleSheet(QString());
-        m_pHint->setText(tr("还没有节点：从上面的工具箱拖一个进画布"));
+        m_pHint->clear();   // 20261028 ZJH P3-g：「还没有节点」改由上面的空状态说，底部这行留空（原来写「还没有节点：从上面的工具箱拖一个进画布」）
         return;
     }
     // 字色每次现取：换主题走 repaintTheme → setRows → 这里，颜色跟着换

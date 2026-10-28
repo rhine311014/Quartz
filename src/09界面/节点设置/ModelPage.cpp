@@ -1,5 +1,6 @@
 // 20260919 ZJH 「建模」页：见 ModelPage.h 头注
 #include "ModelPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "DotIcon.h"   // 20261028 ZJH P3-b2 评审：实心状态圆点
@@ -24,8 +25,8 @@ constexpr int kRowCount = 5;
 
 ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     auto* pOuter = new QVBoxLayout(this);
-    pOuter->setContentsMargins(10, 10, 10, 10);
-    pOuter->setSpacing(8);
+    pOuter->setContentsMargins(uniformMargins(uiTokens().nSpace3));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(10, 10, 10, 10)
+    pOuter->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
 
     auto* pTitle = new QLabel(tr("按这五步做一个模板"), this);
     QFont fTitle = pTitle->font();
@@ -40,8 +41,8 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     m_pTplBox = new QWidget(this);
     {
         auto* pBox = new QVBoxLayout(m_pTplBox);
-        pBox->setContentsMargins(0, 0, 0, 6);
-        pBox->setSpacing(4);
+        pBox->setContentsMargins(0, 0, 0, uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(0, 0, 0, 6)
+        pBox->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
         auto* pTplTitle = new QLabel(tr("模板清单（一个节点可以挂多份）"), m_pTplBox);
         QFont fTpl = pTplTitle->font();
         fTpl.setBold(true);
@@ -58,7 +59,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
 
         auto* pBtns = new QHBoxLayout();
         pBtns->setContentsMargins(0, 0, 0, 0);
-        pBtns->setSpacing(6);
+        pBtns->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
         m_pTplAdd = new QPushButton(tr("新增"), m_pTplBox);
         m_pTplRename = new QPushButton(tr("重命名"), m_pTplBox);
         m_pTplRemove = new QPushButton(tr("删除"), m_pTplBox);
@@ -94,8 +95,8 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     // 宁可多占一行高度也不能让它只剩两个字
     auto* pGrid = new QGridLayout();
     pGrid->setContentsMargins(0, 0, 0, 0);
-    pGrid->setHorizontalSpacing(8);
-    pGrid->setVerticalSpacing(2);
+    pGrid->setHorizontalSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setHorizontalSpacing(8)
+    pGrid->setVerticalSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setVerticalSpacing(2)
     pGrid->setColumnStretch(1, 1);   // 标签列吃掉多余宽度，按钮贴右
     for (int i = 0; i < kRowCount; ++i) {
         Row& r = m_arrRows[i];
@@ -150,7 +151,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     // 20260919 ZJH 摆成一行两颗：它们是一对相反的动作，分开两行会让人以为是两件不相干的事
     auto* pIoRow = new QHBoxLayout();
     pIoRow->setContentsMargins(0, 0, 0, 0);
-    pIoRow->setSpacing(6);
+    pIoRow->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pBtnExport = new QPushButton(tr("存模板…"), this);
     m_pBtnExport->setToolTip(tr("把这个节点的模板（参考图 + 模型区 + 掩模 + 建模参数）"
                                             "存成一个文件夹，换节点换方案能直接装上"));

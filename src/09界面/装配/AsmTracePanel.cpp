@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-13 工步追踪面板（见头文件）
 #include "AsmTracePanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "DotIcon.h"      // dotIcon：结果列的语气圆点（选中行会把文字色换成高亮色，圆点不会）
 #include "ElidedChip.h"   // 会让路的 chip：装运行时文字
 #include "Theme.h"        // 主题令牌：语气色、边框色
@@ -112,8 +113,8 @@ private:
 
 AsmTracePanel::AsmTracePanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);   // 20261010 ZJH 左列表、右时间轴
-    pLayout->setContentsMargins(6, 6, 6, 6);
-    pLayout->setSpacing(8);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
     // 20261010 ZJH 左边列表：五列，最新在上
     m_pList = new QTreeWidget(this);
     m_pList->setColumnCount(5);
@@ -131,7 +132,7 @@ AsmTracePanel::AsmTracePanel(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pList, 2);
     // 20261010 ZJH 右边：一句话 + 时间轴（竖着滚）
     auto* pRight = new QVBoxLayout();
-    pRight->setSpacing(4);
+    pRight->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     m_pSummary = new ElidedChip(this);
     pRight->addWidget(m_pSummary);
     m_pScroll = new QScrollArea(this);

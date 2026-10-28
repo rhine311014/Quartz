@@ -1,5 +1,6 @@
 // 20260913 ZJH H1 P1：GPU 瓦片图像视图的实现。见 GlImageView.h 头注的职责与与 HalconView 的分野。
 #include "GlImageView.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：圆角 / 边距取刻度令牌
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include "Theme.h"
 #include "Logger.h"   // 20260913 ZJH H1 P3：showRecord 里底图无法显示时记一条 Warn
@@ -77,7 +78,7 @@ void drawLabel(QPainter& painter, const QPointF& ptAnchor, const QString& strTex
                           fm.height() + 2 * dPadY);
     painter.setPen(Qt::NoPen);
     painter.setBrush(overlayLabelBacking());     // 半透明而不是不透明：底下的零件还要看得见（20261004 ZJH 评审：alpha 170→230，见该函数）
-    painter.drawRoundedRect(rectChip, 3.0, 3.0);
+    painter.drawRoundedRect(rectChip, uiTokens().nRadiusSm, uiTokens().nRadiusSm);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 3）
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(colorText, 1.0));
     painter.drawText(ptAnchor, strText);

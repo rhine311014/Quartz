@@ -1,4 +1,5 @@
 #include "PreviewStrip.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 
 #include "CheckItemRows.h"
@@ -31,8 +32,8 @@ namespace quartz::ui {
 
 PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(4, 4, 4, 4);
-    pLayout->setSpacing(4);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 4, 4)
+    pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
 
     // ---- 顶部一行：标题 + 弹簧 + 确定/取消（缺省隐藏）+ 冻结 ----
     auto* pTopLayout = new QHBoxLayout();
@@ -52,8 +53,8 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     // 不绑空格键：流程画布已经用按住空格平移，设置窗口里空格又会点下有焦点的按钮
     m_pViewBar = new QWidget(this);
     auto* pViewLayout = new QHBoxLayout(m_pViewBar);
-    pViewLayout->setContentsMargins(8, 0, 0, 0);   // 与标题隔开一点
-    pViewLayout->setSpacing(2);
+    pViewLayout->setContentsMargins(uiTokens().nSpace2, 0, 0, 0);   // 与标题隔开一点（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 0, 0, 0)）
+    pViewLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
     m_pBtnViewBase = new QPushButton(tr("底图"), m_pViewBar);
     m_pBtnViewBase->setToolTip(tr("工作图——训练、画 ROI 用的就是这张。带本节点的叠加"));
     m_pBtnViewInput = new QPushButton(tr("输入"), m_pViewBar);
@@ -122,13 +123,13 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     // 模板设置窗口那份从不启用，标题行与行为一个字都不变。插在标题行「确定 / 取消」之前（那两颗在启用后始终藏着）
     m_pRoiTools = new QWidget(this);
     auto* pToolsLayout = new QHBoxLayout(m_pRoiTools);
-    pToolsLayout->setContentsMargins(8, 0, 0, 0);   // 与左边的读数 / 数值框隔开一点
-    pToolsLayout->setSpacing(2);
+    pToolsLayout->setContentsMargins(uiTokens().nSpace2, 0, 0, 0);   // 与左边的读数 / 数值框隔开一点（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 0, 0, 0)）
+    pToolsLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
     // 数值框：框的时候顶替像素读数那一格（setRoiFields 按形状建框，clearRoiFields 收起）
     m_pRoiNums = new QWidget(m_pRoiTools);
     auto* pNumsLayout = new QHBoxLayout(m_pRoiNums);
-    pNumsLayout->setContentsMargins(0, 0, 8, 0);
-    pNumsLayout->setSpacing(4);
+    pNumsLayout->setContentsMargins(0, 0, uiTokens().nSpace2, 0);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(0, 0, 8, 0)
+    pNumsLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     m_pRoiNums->setVisible(false);
     pToolsLayout->addWidget(m_pRoiNums, 0, Qt::AlignVCenter);
     // 缩放：− / 百分比 / + / 适应。按钮都不抢焦点——属性面板里正在敲的数字不能被它们打断
@@ -207,7 +208,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pRegionBar = new QWidget(this);
     auto* pBar = new QHBoxLayout(m_pRegionBar);
     pBar->setContentsMargins(0, 0, 0, 0);
-    pBar->setSpacing(6);
+    pBar->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pRegionTitle = new QLabel(m_pRegionBar);
     m_pRegionTitle->setTextFormat(Qt::PlainText);
     pBar->addWidget(m_pRegionTitle);

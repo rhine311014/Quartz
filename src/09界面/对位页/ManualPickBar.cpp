@@ -1,5 +1,6 @@
 // 20261007 ZJH BetterVision 对位复刻 P2-5b：就地手动选点的顶部提示条（说明见 ManualPickBar.h）
 #include "ManualPickBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "AlignManualPick.h"   // alignManualPickTitle / alignManualPickRemainText
 #include "ButtonTone.h"        // setButtonTone：「确认」主色
@@ -15,8 +16,8 @@ ManualPickBar::ManualPickBar(QWidget* pParent) : QFrame(pParent) {
     setObjectName(QStringLiteral("manualPickBar"));   // 20261007 ZJH 样式表与用例按名找
     setFrameShape(QFrame::StyledPanel);               // 20261007 ZJH 有边框的一条
     auto* pLay = new QHBoxLayout(this);               // 20261007 ZJH 一行
-    pLay->setContentsMargins(8, 4, 8, 4);             // 20261007 ZJH 留边
-    pLay->setSpacing(10);                             // 20261007 ZJH 间距
+    pLay->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));             // 20261007 ZJH 留边（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 4, 8, 4)）
+    pLay->setSpacing(uiTokens().nSpace3);                             // 20261007 ZJH 间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)）
     m_pTitle = new ElidedChip(this);                  // 20261007 ZJH 标题
     QFont fontTitle = m_pTitle->font();               // 20261007 ZJH 标题加粗
     fontTitle.setBold(true);
@@ -50,8 +51,8 @@ ManualPickBar::ManualPickBar(QWidget* pParent) : QFrame(pParent) {
 void ManualPickBar::applyTheme() {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261007 ZJH 当前令牌
     // 20261007 ZJH 琥珀底条：这是要人立刻处理的事（产线在等），与普通提示区分开
-    setStyleSheet(QStringLiteral("QFrame#manualPickBar { background: %1; border: 1px solid %2; border-radius: 3px; }")
-                      .arg(t.colorWarnFill.name(), t.colorBorder.name()));
+    setStyleSheet(QStringLiteral("QFrame#manualPickBar { background: %1; border: 1px solid %2; border-radius: %3px; }")   // 20261028 ZJH P3-i：%3 圆角取令牌
+                      .arg(t.colorWarnFill.name(), t.colorBorder.name()).arg(t.nRadiusSm));   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 3px）
     const QString strText = QStringLiteral("color: %1; background: transparent;").arg(t.colorOnWarn.name());   // 20261007 ZJH 琥珀底上的字色
     for (ElidedChip* p : {m_pTitle, m_pHint, m_pNote, m_pRemain, m_pQueued}) p->setStyleSheet(strText);       // 20261007 ZJH 逐个上色
 }

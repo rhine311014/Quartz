@@ -88,6 +88,7 @@
 #include "PropertyPanel.h"
 #include "Theme.h"
 #include "ToolBox.h"
+#include "UiMetrics.h"      // 20261028 ZJH P3-gi 评审 1：「图像源」说明的边距取刻度令牌（与下面相机区对齐）
 #include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
 // 「%1模式下画面即实时，不需要试跑」那句提示。试跑改成本地执行、不再挑触发模式之后没有第二个使用点，一并删掉
@@ -488,7 +489,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSourcePage = new QLabel(m_pSourceHost);
     m_pSourcePage->setWordWrap(true);
     m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_pSourcePage->setMargin(10);
+    m_pSourcePage->setMargin(uiTokens().nSpace3);   // 20261028 ZJH P3-gi 评审 1：12 px（原 10）——下面相机区（SourceCameraPanel）左边距收口成 12，两边一起改才左对齐
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);
     pSourceL->addWidget(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
     m_pSourceCams = new SourceCameraPanel(m_pSourceHost);   // 20261026 ZJH P2-c3：相机区（曝光 / 增益改了就生效）
@@ -621,6 +622,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pWorkspace, &ToolWorkspace::extraParamRemoved, this, [this](QString strNode, QString strKey) { changeWsTabs(strNode, strKey, QString(), false); });
     connect(m_pWorkspace, &ToolWorkspace::extraResultRemoved, this, [this](QString strNode, QString strField) { changeWsTabs(strNode, QString(), strField, false); });
     connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
+    // 20261028 ZJH P3-g：工具面板「还没试跑」空状态上的「试跑一帧」= 顶栏那颗「试跑一帧」（同一个槽：先交半截输入、本地整条跑）
+    connect(m_pWorkspace, &ToolWorkspace::trialRunRequested, this, &FlowEditController::onTrialRunClicked);   // 20261028 ZJH 空状态的主按钮走同一个槽
     // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
     connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名

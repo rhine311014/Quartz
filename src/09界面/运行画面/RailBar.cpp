@@ -2,6 +2,9 @@
 #include "DotIcon.h"   // 20260907 ZJH U1-b Task 4：dotIcon() 抽到共用头，供 ToolBox 一并使用，本文件删掉原本地定义
 #include "FlowListRows.h"   // 20260927 ZJH ④：跳过与条件节点的措辞与画布、清单共用一份映射
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-i：标题条图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距取刻度令牌
 #include <QBrush>
 #include <QColor>
 #include <QLabel>
@@ -144,23 +147,36 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     setMinimumWidth(140);
 
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(4, 4, 4, 4);   // 20260904 ZJH Qt 默认边距在这么窄的栏里占比过大，收紧一点省地方
+    // 20260904 ZJH Qt 默认边距在这么窄的栏里占比过大，收紧一点省地方
+    // 20261028 ZJH P3-i（设计 §9，原型 A）：两段各有一条贴边的 28 px 区块标题条，外层不留边、不留缝；列表各自另起一层留 4 px 边
+    pLayout->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 外层不留边（标题条贴边）
+    pLayout->setSpacing(0);   // 20261028 ZJH 标题条与列表之间不留缝
 
     // 20260907 ZJH U1-a Task 4 主题接线：工位/节点圆点颜色改从令牌取，深浅切换时这些颜色值本身会变，
     // 必须显式订阅 Theme::changed 主动重画一遍——QSS 重新生成这一步救不了本类手算的 QColor
     connect(&Theme::instance(), &Theme::changed, this, [this] { repaintTheme(); });
 
     // 20260904 ZJH 上段：工位标签 + 工位列表，stretch=1 与下段对半分
-    pLayout->addWidget(new QLabel(tr("工位"), this));
+    // 20261028 ZJH P3-i：「工位」标签改成区块标题条（图标 + 粗字，凸起底 + 下边线）
+    m_pStationHeader = new RegionHeader(QString::fromLatin1(icons::kLayers), tr("工位"), this);
+    pLayout->addWidget(m_pStationHeader);   // 20261028 ZJH 「工位」标题条
     m_pStations = new QListWidget(this);
     m_pStations->setIconSize(QSize(12, 12));   // 20260907 ZJH T5（A）：圆点图标固定 12×12，与 dotIcon() 的画布尺寸一致
-    pLayout->addWidget(m_pStations, 1);
+    auto* pStationBody = new QVBoxLayout();    // 20261028 ZJH P3-i：列表外留 4 px 边（标题条贴边、列表不贴）
+    pStationBody->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH 四周 4 px（刻度令牌）
+    pStationBody->addWidget(m_pStations);   // 20261028 ZJH 工位列表
+    pLayout->addLayout(pStationBody, 1);   // 20261028 ZJH 与下段对半分
 
     // 20260904 ZJH 下段：节点标签 + 节点列表（当前选中工位的节点），stretch=1
-    pLayout->addWidget(new QLabel(tr("节点"), this));
+    // 20261028 ZJH P3-i：「节点」标签同样改成区块标题条
+    m_pNodeHeader = new RegionHeader(QString::fromLatin1(icons::kListTree), tr("节点"), this);
+    pLayout->addWidget(m_pNodeHeader);   // 20261028 ZJH 「节点」标题条
     m_pNodes = new QListWidget(this);
     m_pNodes->setIconSize(QSize(12, 12));      // 20260907 ZJH T5（A）：同上
-    pLayout->addWidget(m_pNodes, 1);
+    auto* pNodeBody = new QVBoxLayout();       // 20261028 ZJH P3-i：同上，列表外留 4 px 边
+    pNodeBody->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH 四周 4 px（刻度令牌）
+    pNodeBody->addWidget(m_pNodes);   // 20261028 ZJH 节点列表
+    pLayout->addLayout(pNodeBody, 1);   // 20261028 ZJH 与上段对半分
 
     // 20260904 ZJH currentRowChanged(int)：用户点了别的工位行时触发，携带新选中的行号（-1 = 没有选中行）。
     // 程序化重建（setStations 末尾的 setCurrentRow）全程包在 QSignalBlocker 里，不会走到这个 lambda；

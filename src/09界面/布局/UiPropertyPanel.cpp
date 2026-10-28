@@ -1,5 +1,6 @@
 // 20261019 ZJH Q14a：见 UiPropertyPanel.h 头注
 #include "UiPropertyPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "UiCatalog.h"       // 20261019 ZJH 属性规格、显示名
 #include "UiEditSession.h"   // 20261019 ZJH 编辑会话（判据、钳位、撤销）
 #include "BoundLookup.h"     // 20261019 ZJH 按钮动作表（allActions / actionKey / actionTitle）
@@ -222,7 +223,7 @@ void UiPropertyPanel::rebuild() {
         auto* pAlignBox = new QWidget(m_pTree);         // 20261019 ZJH 一排六颗对齐按钮
         auto* pAlignLay = new QHBoxLayout(pAlignBox);   // 20261019 ZJH 横排
         pAlignLay->setContentsMargins(0, 0, 0, 0);      // 20261019 ZJH 不留边
-        pAlignLay->setSpacing(2);                       // 20261019 ZJH 间距 2
+        pAlignLay->setSpacing(uiTokens().nSpace1);                       // 20261019 ZJH 间距 2（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
         struct AlignBtn { QString strText; QString strTip; UiAlign eAlign; };   // 20261019 ZJH 一颗：字、悬停说明、对齐方式
         const QVector<AlignBtn> vecAlign = {{tr("左"), tr("左对齐"), UiAlign::Left}, {tr("横中"), tr("水平居中"), UiAlign::HCenter},   // 20261019 ZJH 横向三种
                                             {tr("右"), tr("右对齐"), UiAlign::Right}, {tr("顶"), tr("顶对齐"), UiAlign::Top},   // 20261019 ZJH 右 / 顶
@@ -297,7 +298,7 @@ QWidget* UiPropertyPanel::makeColorEditor(const QString& strKey) {
     auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 颜色：文字框（#rrggbb，空 = 跟主题）+「…」取色 +「×」回到跟主题
     auto* pH = new QHBoxLayout(pBox);   // 20261019 ZJH 横排：文字框 + 两颗小按钮
     pH->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
-    pH->setSpacing(2);   // 20261019 ZJH 间距 2
+    pH->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 间距 2（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
     auto* pEdit = new QLineEdit(pBox);   // 20261019 ZJH 颜色文字框
     pEdit->setObjectName(QStringLiteral("colorEdit"));   // 20261019 ZJH 对象名（刷新时按它找）
     pEdit->setPlaceholderText(tr("跟主题"));   // 20261019 ZJH 空着时显示「跟主题」
@@ -521,7 +522,7 @@ QWidget* UiPropertyPanel::makeImageEditor(const QString& strKey) {
     auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 一行：文件名 + 两颗按钮
     auto* pLay = new QHBoxLayout(pBox);   // 20261019 ZJH 横排
     pLay->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
-    pLay->setSpacing(2);   // 20261019 ZJH 间距 2
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 间距 2（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
     auto* pName = new QLabel(pBox);   // 20261019 ZJH 文件名（悬停看相对路径）
     pName->setObjectName(QStringLiteral("imagePath"));   // 20261019 ZJH writeBack 按名字认
     pName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261019 ZJH 长文件名不把属性栏撑宽
@@ -555,7 +556,7 @@ QWidget* UiPropertyPanel::makeCellsEditor(const QString& strKey, const QString& 
     auto* pBox = new QWidget(m_pTree);   // 20261019 ZJH 小表 + 两行
     auto* pLay = new QVBoxLayout(pBox);   // 20261019 ZJH 竖排
     pLay->setContentsMargins(0, 0, 0, 0);   // 20261019 ZJH 不留边
-    pLay->setSpacing(2);   // 20261019 ZJH 间距 2
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 间距 2（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
     auto* pGrid = new QTableWidget(pBox);   // 20261019 ZJH 行 × 列的小表（只看、点选格子）
     pGrid->setObjectName(QStringLiteral("cellsGrid"));   // 20261019 ZJH writeBack 按名字认
     pGrid->setEditTriggers(QAbstractItemView::NoEditTriggers);   // 20261019 ZJH 不在格子里改（下面两行改）

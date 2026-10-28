@@ -1,4 +1,5 @@
 #include "TemplatePane.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "HalconView.h"
 #include "RegionEditSession.h"   // 20260909 ZJH 掩模的半透明填充色 fillColor(Kind::Mask)——与区域编辑会话画的是同一种黄
@@ -22,8 +23,8 @@ constexpr int kViewMinHeight = 160;
 
 TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(4, 4, 4, 4);
-    pLayout->setSpacing(4);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 4, 4)
+    pLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
 
     m_pTitle = new QLabel(tr("模板"), this);
     // 20260909 ZJH 固定文案也统一按 PlainText 走（同 PreviewStrip 三处标签的既有防御）：将来若有人给标题
@@ -49,7 +50,7 @@ TemplatePane::TemplatePane(QWidget* pParent) : QWidget(pParent) {
     m_pLevelRow = new QWidget(this);
     auto* pRow = new QHBoxLayout(m_pLevelRow);
     pRow->setContentsMargins(0, 0, 0, 0);
-    pRow->setSpacing(6);
+    pRow->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     m_pLevelLabel = new QLabel(tr("金字塔层次：全部"), m_pLevelRow);
     m_pLevelLabel->setTextFormat(Qt::PlainText);
     m_pLevelSlider = new QSlider(Qt::Horizontal, m_pLevelRow);

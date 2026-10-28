@@ -1,6 +1,7 @@
 // 20260916 ZJH M8-T5：见 FirstRunGuide.h 头注
 #include "FirstRunGuide.h"
 #include "AppSettings.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 
 #include <QCheckBox>
 #include <QFont>
@@ -39,10 +40,8 @@ FirstRunGuide::FirstRunGuide(QWidget* pParent) : QDialog(pParent), m_vecPages(fi
     pLayout->addWidget(m_pStep);
     m_pTitle = new QLabel(this);
     m_pTitle->setTextFormat(Qt::PlainText);
-    QFont f = m_pTitle->font();
-    f.setPointSize(16);
-    f.setBold(true);
-    m_pTitle->setFont(f);
+    // 20261028 ZJH P3-a（审核 V1）：原来 16 pt 粗，改报角色「标题」（令牌 14 pt 粗；字号五档里没有 16）
+    applyFontRole(m_pTitle, FontRole::Title);   // 20261028 ZJH 标题档字号
     pLayout->addWidget(m_pTitle);
     m_pBody = new QLabel(this);
     m_pBody->setTextFormat(Qt::PlainText);

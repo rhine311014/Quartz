@@ -1,5 +1,6 @@
 // 20261027 ZJH P2-h6：生产画面里打开的视图层（见头文件）
 #include "ViewLayer.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "IconNames.h"   // 20261028 ZJH P3-b：返回按钮的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
@@ -39,7 +40,7 @@ ViewLayer::ViewLayer(const QString& strViewId, const QString& strTitle, const QS
     pRoot->setSpacing(0);
     // ---- 顶上一行：‹ 返回 + 视图名 ----
     auto* pTop = new QHBoxLayout();
-    pTop->setContentsMargins(8, 4, 8, 4);
+    pTop->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 4, 8, 4)
     m_pBtnBack = new QPushButton(tr("返回"), this);                               // 20261028 ZJH P3-b：字里去掉了 ‹
     m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：返回箭头图标（原字前的 ‹）
     m_pBtnBack->setObjectName(QStringLiteral("viewLayerBack"));

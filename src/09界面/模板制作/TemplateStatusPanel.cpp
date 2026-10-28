@@ -1,5 +1,6 @@
 // 20261011 ZJH Q3-T5 模板状态面板（见头文件）
 #include "TemplateStatusPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "DotIcon.h"      // dotIcon：行首语气圆点（选中行会把文字色换成高亮色，圆点不会）
 #include "ElidedChip.h"   // 会让路的 chip：没有行 / 没接上时的说明
@@ -24,8 +25,8 @@ constexpr int kVersionColW = 72;   // 20261011 ZJH 版本列定宽
 
 TemplateStatusPanel::TemplateStatusPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLay = new QVBoxLayout(this);
-    pLay->setContentsMargins(6, 6, 6, 6);
-    pLay->setSpacing(4);
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     auto* pTitle = new QLabel(tr("模板状态"), this);   // 20261011 ZJH 面板标题
     QFont f = pTitle->font();
     f.setBold(true);

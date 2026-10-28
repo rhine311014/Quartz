@@ -5,6 +5,8 @@
 #include "ElidedChip.h"     // 「图：…」标签（会让路，不撑宽中栏）
 #include "IconNames.h"      // 20261028 ZJH P3-b：「高级」开合箭头的图标名
 #include "Icons.h"          // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"  // 20261028 ZJH P3-g：空状态
+#include "UiMetrics.h"      // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 #include "HalconView.h"     // 图上编辑（模型框手柄、拖框、点击、半透明区域、标记）
 #include "PreviewStrip.h"   // 自己的一份预览条
 #include "RecordView.h"     // 评估那一轮的显示数据
@@ -113,8 +115,8 @@ TemplatePage::~TemplatePage() = default;
 
 void TemplatePage::buildUi() {
     auto* pRoot = new QHBoxLayout(this);
-    pRoot->setContentsMargins(8, 8, 8, 8);
-    pRoot->setSpacing(10);
+    pRoot->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
+    pRoot->setSpacing(uiTokens().nSpace3);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)
 
     // ---- 左栏：品种 + 清单 + 增删模板 ----
     auto* pLeft = new QWidget(this);
@@ -586,12 +588,17 @@ void TemplatePage::rebuildSide() {
     m_nVersionRows = 0;
     m_pSide = new QWidget();   // 20261011 ZJH setWidget 会删掉旧的那个
     auto* pLay = new QVBoxLayout(m_pSide);
-    pLay->setContentsMargins(4, 0, 4, 0);
+    pLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
     m_pSideTitle = sectionLabel(pE ? pE->strLabel : tr("左边选一个模板"), m_pSide);
     m_pSideTitle->setWordWrap(true);
     pLay->addWidget(m_pSideTitle);
     if (!pE) {
-        pLay->addStretch(1);
+        // 20261028 ZJH P3-g（审核 V12）：没选模板时右栏原来只有顶上一行「左边选一个模板」，改成居中的空状态；
+        // 标题标签留着但藏起（sideTitle() 照旧读得到这句，用例与别处不受影响）
+        m_pSideTitle->hide();   // 20261028 ZJH 标题标签藏起（字留着）
+        auto* pEmpty = new EmptyState(m_pSide);   // 20261028 ZJH 空状态（随右栏一起换）
+        pEmpty->setContent(QString::fromLatin1(icons::kEmptySelect), tr("左边选一个模板"), tr("它的模型框、参数、回测与版本列在这里"));   // 20261028 ZJH 图标 + 标题 + 说明
+        pLay->addWidget(pEmpty, 1);   // 20261028 ZJH 占满右栏（空状态自己上下居中，不再要弹簧）
         QWidget* pOld = m_pSideScroll->takeWidget();   // 20261011 ZJH Q2c 评审 F2：旧的推迟删（不在它自己的信号里删）
         m_pSideScroll->setWidget(m_pSide);
         if (pOld) pOld->deleteLater();

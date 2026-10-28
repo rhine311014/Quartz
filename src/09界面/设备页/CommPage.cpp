@@ -1,5 +1,6 @@
 // 20261020 ZJH Q15b-P2 设备窗口「通讯」页（见头文件；设计 docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md R3–R8、R11）
 #include "CommPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20261028 ZJH P3-e：「删除」上危险语气
 #include "Capability.h"   // 20261020 ZJH 「通讯设置」
 #include "DotIcon.h"      // 20261020 ZJH 状态圆点
@@ -523,10 +524,12 @@ void CommPage::rebuildRight() {
     } else {
         // 20261020 ZJH 没选：说怎么用
         if (m_eKind == Kind::Instance) m_eKind = Kind::None;   // 20261020 ZJH 选中的实例已经没了
-        auto* pHint = new QLabel(tr("在左边选一项；还没有实例就按「添加插件实例」。"), pInner);   // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
-        pHint->setWordWrap(true);
-        pLay->addWidget(pHint);
-        pLay->addStretch();
+        // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
+        // 20261028 ZJH P3-g（审核 V12）：原来左上角一行折行字，改成居中的空状态（图标 + 标题 + 说明）
+        auto* pHint = new EmptyState(pInner);   // 20261028 ZJH 空状态（随右栏一起重建）
+        pHint->setObjectName(QStringLiteral("commEmpty"));   // 20261028 ZJH 用例按名字找
+        pHint->setContent(QString::fromLatin1(icons::kEmptySelect), tr("在左边选一项"), tr("还没有实例就按「添加插件实例」"));   // 20261028 ZJH 图标 + 标题 + 下一步
+        pLay->addWidget(pHint, 1);   // 20261028 ZJH 占满右栏（空状态自己上下居中，不再要弹簧）
     }
     m_pScroll->setWidget(pInner);
     m_pRightInner = pInner;
@@ -618,7 +621,7 @@ void CommPage::buildInstancePanel(QWidget* pInner) {
     auto* pStateRow = new QWidget(pInner);             // 20261028 ZJH 一行
     auto* pStateL = new QHBoxLayout(pStateRow);        // 20261028 ZJH 横排：圆点 + 文字
     pStateL->setContentsMargins(0, 0, 0, 0);           // 20261028 ZJH 不留边（与表单其它行对齐）
-    pStateL->setSpacing(6);                            // 20261028 ZJH 圆点与字之间
+    pStateL->setSpacing(uiTokens().nSpace2);                            // 20261028 ZJH 圆点与字之间（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)）
     m_pLblStateDot = new QLabel(pStateRow);            // 20261028 ZJH 只放圆点位图
     m_pLblStateDot->setFixedSize(12, m_pLblStateDot->fontMetrics().height());   // 20261028 ZJH 一行字高：圆点与第一行字居中对齐
     m_pLblStateDot->setAlignment(Qt::AlignCenter);     // 20261028 ZJH 位图在格子里居中

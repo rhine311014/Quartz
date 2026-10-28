@@ -1,5 +1,6 @@
 // 20260913 ZJH H2 P2：SPC 页签实现。见 SpcPanel.h 头注说明为什么是"拉"不是"推"。
 #include "SpcPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "SpcChart.h"
 #include "SpcStore.h"
@@ -62,8 +63,8 @@ SpcPanel::SpcPanel(SpcStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pCompare->hide();
 
     QVBoxLayout* pLay = new QVBoxLayout(this);
-    pLay->setContentsMargins(6, 6, 6, 6);
-    pLay->setSpacing(4);
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pLay->addLayout(pTop);
     pLay->addWidget(m_pChartI, 3);
     pLay->addWidget(m_pChartMr, 2);

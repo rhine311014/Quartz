@@ -4,6 +4,7 @@
 #include "DotIcon.h"       // 20261012 ZJH 状态圆点（选中行也不被换色）
 #include "ElidedChip.h"    // 20261012 ZJH 会让路的状态行
 #include "Theme.h"         // 20261012 ZJH 主题色
+#include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -101,7 +102,7 @@ PrecisionCheckPage::~PrecisionCheckPage() = default;
 
 void PrecisionCheckPage::buildUi() {
     auto* pRoot = new QVBoxLayout(this);
-    pRoot->setContentsMargins(8, 8, 8, 8);
+    pRoot->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
     // ---- 顶：工位、对象、按钮、状态行 ----
     auto* pTop = new QHBoxLayout;
     pTop->addWidget(new QLabel(tr("工位"), this));
@@ -321,13 +322,10 @@ void PrecisionCheckPage::rebuildSide() {
 
     auto* pSide = new QWidget;
     auto* pLay = new QVBoxLayout(pSide);
-    pLay->setContentsMargins(4, 0, 4, 0);
+    pLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
     // ---- 标题与说明 ----
     auto* pTitle = new QLabel(QStringLiteral("%1 %2").arg(static_cast<int>(e)).arg(info.strName), pSide);
-    QFont font = pTitle->font();
-    font.setBold(true);
-    font.setPointSizeF(font.pointSizeF() * 1.2);
-    pTitle->setFont(font);
+    applyFontRole(pTitle, FontRole::Subtitle);   // 20261028 ZJH P3-a（审核 V1）：原来加粗 ×1.2，改报角色「小标题」（11 pt 粗）
     pLay->addWidget(pTitle);
     pLay->addWidget(wrapLabel(tr("层：%1").arg(vision::precision::precisionLayerName(info.eLayer)), pSide));
     pLay->addWidget(wrapLabel(tr("测法：%1").arg(info.strMethod), pSide));

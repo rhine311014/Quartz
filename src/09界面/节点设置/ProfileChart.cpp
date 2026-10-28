@@ -1,6 +1,8 @@
 // 20260915 ZJH U-06：幅值曲线控件（见 ProfileChart.h 头注）
 #include "ProfileChart.h"
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -81,8 +83,8 @@ void ProfileChart::paintEvent(QPaintEvent*) {
     p.drawText(QRect(0, static_cast<int>(y0) - 8, kLeft - 4, 16), Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("0"));
 
     if (m_vecProfile.isEmpty()) {
-        p.setPen(t.colorTextDim);
-        p.drawText(r, Qt::AlignCenter, tr("运行到此后这里显示灰度剖面与边候选"));
+        // 20261028 ZJH P3-g（审核 V12）：原来居中一行灰字，改成空状态（图标 + 标题 + 一行说明）
+        paintEmptyState(p, r, QString::fromLatin1(icons::kInbox), tr("还没有剖面"), tr("运行到此后这里显示灰度剖面与边候选"), devicePixelRatioF());   // 20261028 ZJH 画在曲线区里
         return;
     }
     // 20260922 ZJH 多条叠画（用户 09-22：拟合直线有 30 个量测区 ⇒ 30 条波形）。

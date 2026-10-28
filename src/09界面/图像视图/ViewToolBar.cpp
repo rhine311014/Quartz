@@ -1,5 +1,6 @@
 // 20260913 ZJH H1 P2：图像视图工具条的实现。见 ViewToolBar.h 头注说明为什么它不认识 GlImageView 的构造。
 #include "ViewToolBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "GlImageView.h"
 #include "Theme.h"
 #include <QDateTime>
@@ -38,8 +39,8 @@ ViewToolBar::ViewToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pLblReadout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     QHBoxLayout* pLay = new QHBoxLayout(this);
-    pLay->setContentsMargins(6, 2, 6, 2);
-    pLay->setSpacing(4);
+    pLay->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 2, 6, 2)
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pLay->addWidget(m_pBtnFit);
     pLay->addWidget(m_pBtn1to1);
     pLay->addWidget(m_pBtnCross);

@@ -53,7 +53,7 @@ void QuartzStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption* pOpt, Q
         pPainter->setRenderHint(QPainter::Antialiasing, true);
         pPainter->setPen(QPen(c.colorBorder, 1));
         pPainter->setBrush(c.colorFill);
-        pPainter->drawRoundedRect(rc, 3, 3);                              // 20261028 ZJH 小圆角方框
+        pPainter->drawRoundedRect(rc, t.nRadiusSm, t.nRadiusSm);          // 20261028 ZJH 小圆角方框（P3-i：圆角取令牌「小」档，原 3）
         if (bOn || bPartial) {
             QPen penMark(c.colorMark, qMax(1.6, nSide / 8.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
             pPainter->setPen(penMark);

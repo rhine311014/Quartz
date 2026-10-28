@@ -20,6 +20,7 @@ namespace quartz::ui {
 const char* recipeRowIconName(bool bNoConflict, bool bCurrent, bool bDefault);
 
 class RecipeDiffPanel;
+class EmptyState;   // 20261028 ZJH P3-g：右栏缺省页
 class RecipePushPanel;
 
 class RecipeManagerPage : public QWidget {
@@ -61,7 +62,7 @@ private:
     QPushButton*     m_pBtnBack = nullptr;
     QLabel*          m_pMessage = nullptr;   // 一行结果
     QStackedWidget*  m_pRight = nullptr;     // 右栏
-    QLabel*          m_pHint = nullptr;      // 右栏缺省：怎么用
+    EmptyState*      m_pHint = nullptr;      // 右栏缺省：怎么用（20261028 ZJH P3-g：改成空状态）
     RecipeDiffPanel* m_pDiff = nullptr;
     RecipePushPanel* m_pPush = nullptr;
 };

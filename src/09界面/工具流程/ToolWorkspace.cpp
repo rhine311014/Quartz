@@ -12,6 +12,8 @@
 #include "IconNames.h"      // 20261028 ZJH P3-b：图标名（页签、触发页签、小按钮）
 #include "Icons.h"          // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "Theme.h"          // 主题令牌
+#include "ThemedWidgets.h"  // 20261028 ZJH P3-g / i：空状态、区块标题条
+#include "UiMetrics.h"      // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 #include "ToolCatalog.h"    // 类型显示名、工具说明
 #include "ToolConnect.h"    // 候选（参数侧 / 结果侧 / 触发）
 #include "ToolRegistry.h"
@@ -62,6 +64,15 @@ namespace {
 constexpr const char* kMimeResult = "application/x-quartz-result";   // 20261011 ZJH 结果页签拖出去的负载：「节点\n字段」
 constexpr int kRowGap = 26;                                          // 20261011 ZJH 卡片行与面板之间的空隙（弧线画在这里）
 constexpr int kTabIconSide = 14;                                     // 20261028 ZJH P3-b：页签里标示图标的边长（逻辑像素，比 16 小一号：页签本体只有一行字高）
+constexpr int kNameTagW = 26;                                        // 20261028 ZJH 面板左缘竖排名称签的宽（WsVertLabel）
+constexpr int kPanelBorderPx = 2;                                    // 20261028 ZJH 面板边框粗细（样式表 QFrame#wsPanel 的 border:2px）
+
+// 20261028 ZJH P3-gi 评审 6：前序 / 后续卡片行的左缩进——让开面板左缘的名称签、与参数页签列左缘对齐。
+// 原来写死 36（按旧缝 6 估的，与参数列差 2 px）；缝改 8 后差到 4 px，改成按几何算：面板边框 + 面板左边距 + 签宽 + 签与参数列的缝
+// 返回: 卡片行左边距（逻辑像素）
+int cardRowIndent() {
+    return kPanelBorderPx + uiTokens().nSpace1 + kNameTagW + uiTokens().nSpace2;   // 20261028 ZJH 2 + 4 + 26 + 8 = 40（与 pGrid 的左边距、横向缝同一套令牌）
+}
 
 // 20261028 ZJH P3-b 视觉体系：按标签上记的图标名与语气重画位图（当前主题色、标签所在屏的缩放比）
 void repaintWsLabelIcon(QLabel* pLabel) {
@@ -107,7 +118,7 @@ protected:
 
 class WsVertLabel : public QWidget {
 public:
-    explicit WsVertLabel(QWidget* pParent) : QWidget(pParent) { setFixedWidth(26); }
+    explicit WsVertLabel(QWidget* pParent) : QWidget(pParent) { setFixedWidth(kNameTagW); }   // 20261028 ZJH 签宽取常量（卡片行缩进按它算）
     void setText(const QString& str) {
         m_str = str;
         setToolTip(str);
@@ -121,7 +132,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         const ThemeTokens& t = Theme::instance().tokens();
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(1, 4, -1, -4), 4.0, 4.0);
+        path.addRoundedRect(QRectF(rect()).adjusted(1, 4, -1, -4), t.nRadiusSm, t.nRadiusSm);   // 20261028 ZJH P3-i（审核 V10）：圆角取刻度令牌「小」档（原 4）
         p.fillPath(path, t.colorPrimary);
         p.setPen(t.colorOnAccent);
         p.translate(width() / 2.0, height() / 2.0);
@@ -263,17 +274,26 @@ QVector<ResultTarget> targetsOf(const WsModel& m, const vision::Flow& flow, cons
 }  // namespace
 
 ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
-    auto* pV = new QVBoxLayout(this);
-    pV->setContentsMargins(10, 8, 10, 6);
+    // 20261028 ZJH P3-i（设计 §9，用户选原型 A「要标题条」）：顶上一条 28 px「工具面板」区块标题条贴边（选了工具写「工具面板 · 名字」），
+    // 下面原来的卡片行 / 面板 / 放置区另起一层留边
+    auto* pOuter = new QVBoxLayout(this);   // 20261028 ZJH 外层：标题条 + 内容，不留边、不留缝
+    pOuter->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 外层不留边（标题条贴边）
+    pOuter->setSpacing(0);   // 20261028 ZJH 标题条与内容之间不留缝
+    m_pHeader = new RegionHeader(QString::fromLatin1(icons::kToolPanel), tr("工具面板"), this);   // 20261028 ZJH 图标 + 「工具面板」（rebuild 按选中的工具改字）
+    pOuter->addWidget(m_pHeader);   // 20261028 ZJH 标题条在最上
+    auto* pV = new QVBoxLayout();           // 20261028 ZJH 内容层（原来直接挂在本部件上）
+    // 20261028 ZJH P3-i：左右 12、上 4、下不留（原 10 / 8 / 10 / 6，取刻度令牌）——上面已有标题条隔开；最底下的放置区挪到外层另起一行（见 pFoot）。
+    // 调机态整窗高度贴着 900（用例「12 个后续卡片时窗口最小尺寸不超过 1600×900」），标题条多占的 28 px 要从这一列里省回来
+    pV->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace1, uiTokens().nSpace3, 0);   // 20261028 ZJH 左右 12、上 4、下 0
     pV->setSpacing(kRowGap);
+    pOuter->addLayout(pV, 1);   // 20261028 ZJH 内容层吃掉其余高度
     // 20261021 ZJH Q17-P4：装配工位左上「‹ 阶段板」（缺省不露；宿主 setBackButton 给字才露）
-    m_pEmptyHint = new QLabel(tr("在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里"), this);
-    m_pEmptyHint->setWordWrap(true);
-    pV->addWidget(m_pEmptyHint);
+    // 20261028 ZJH P3-g（审核 V12）：没选工具时的一句话（原来是这里左上角一行普通字）改成空状态，挪进右侧快速信息页（见下面 pInfoBody）——
+    // 摆在这一列里会多占一百多像素的最小高度，调机态整窗被撑高、出屏（界面设计器用例「窗口不超过 1600 × 900」实测撑到 943）
     // 20261011 ZJH 上方卡片行：前序（左）、输入触发（右）
     m_pPredRow = new QWidget(this);
     auto* pPredRowL = new QHBoxLayout(m_pPredRow);
-    pPredRowL->setContentsMargins(36, 0, 0, 0);   // 20261011 ZJH 让开名称签
+    pPredRowL->setContentsMargins(cardRowIndent(), 0, 0, 0);   // 20261011 ZJH 让开名称签（20261028 ZJH P3-gi 评审 6：按几何算、与参数列对齐，原写死 36）
     m_pPredL = new QHBoxLayout();
     m_pTrigInL = new QHBoxLayout();
     pPredRowL->addLayout(m_pPredL);
@@ -285,9 +305,9 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pPanel = new QFrame(this);
     m_pPanel->setObjectName(QStringLiteral("wsPanel"));
     auto* pGrid = new QGridLayout(m_pPanel);
-    pGrid->setContentsMargins(4, 4, 6, 4);
-    pGrid->setHorizontalSpacing(6);
-    pGrid->setVerticalSpacing(6);
+    pGrid->setContentsMargins(uiTokens().nSpace1, uiTokens().nSpace1, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 6, 4)
+    pGrid->setHorizontalSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setHorizontalSpacing(6)
+    pGrid->setVerticalSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setVerticalSpacing(6)（6 在 4 / 8 正中，取小的一档：这一列竖向吃紧）
 
     auto* pName = new WsVertLabel(m_pPanel);
     pName->setObjectName(QStringLiteral("wsName"));
@@ -310,7 +330,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pParamBoxL = new QHBoxLayout(pParamBox);
     pParamBoxL->setContentsMargins(0, 0, 0, 0);
     m_pParamL = new QHBoxLayout();
-    m_pParamL->setSpacing(4);
+    m_pParamL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pParamBoxL->addLayout(m_pParamL);
     m_pBtnAddParam = new QToolButton(pParamBox);
     m_pBtnAddParam->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原 + 字）
@@ -325,7 +345,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pTrain->setObjectName(QStringLiteral("wsTrainZone"));
     m_pTrainL = new QHBoxLayout(pTrain);
     m_pTrainL->setContentsMargins(0, 0, 0, 0);
-    m_pTrainL->setSpacing(4);
+    m_pTrainL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pTop->addWidget(pTrain, 0, Qt::AlignTop);
     // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」在训练区右边（缺省不露；宿主按工具开）
     m_pBtnMore = new QToolButton(m_pPanel);
@@ -339,7 +359,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pTrigIn = new QFrame(m_pPanel);
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));
     auto* pTrigInL = new QHBoxLayout(pTrigIn);
-    pTrigInL->setContentsMargins(6, 2, 6, 2);
+    pTrigInL->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
     pTrigInL->addWidget(wsIconLabel(icons::kTrigger, IconTone::Accent, pTrigIn));   // 20261028 ZJH P3-b：闪电图标（原字里的 ⚡），强调色
     auto* pTrigInLabel = new QLabel(tr("触发器"), pTrigIn);                         // 20261028 ZJH P3-b：字里去掉了 ⚡
     pTrigInL->addWidget(pTrigInLabel);
@@ -372,13 +392,14 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pChoiceRow = new QWidget(m_pImageHost);
     m_pChoiceRow->setObjectName(QStringLiteral("wsImageChoices"));
     auto* pChoiceL = new QHBoxLayout(m_pChoiceRow);
-    pChoiceL->setContentsMargins(0, 0, 0, 2);
-    pChoiceL->setSpacing(4);
+    pChoiceL->setContentsMargins(0, 0, 0, uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(0, 0, 0, 2)
+    pChoiceL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pChoiceL->addStretch(1);   // 20261021 ZJH 按钮靠左（插在弹簧前面）
     m_pChoiceRow->hide();
     pImageL->addWidget(m_pChoiceRow, 0);
-    m_pImageHint = new QLabel(tr("（图像）"), m_pImageHost);
-    m_pImageHint->setAlignment(Qt::AlignCenter);
+    // 20261028 ZJH P3-g（审核 V12）：图像位没放预览条时（无头 / 用例）原来居中写「（图像）」，改成空状态
+    m_pImageHint = new EmptyState(m_pImageHost);   // 20261028 ZJH 空状态（住在图像位）
+    m_pImageHint->setContent(QString::fromLatin1(icons::kEmptyImage), tr("还没有图像"), tr("预览条放进来之后，图像与本工具的叠加画在这里"));   // 20261028 ZJH 图标 + 标题 + 说明
     m_pImageHint->setMinimumHeight(120);
     pImageL->addWidget(m_pImageHint, 1);
     m_pSideTabs = new QTabWidget(pSplit);
@@ -389,9 +410,27 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pInfo->setWordWrap(true);
     m_pInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_pInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_pInfo->setContentsMargins(6, 4, 6, 4);
+    m_pInfo->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：左右 8、上下 4（原 6 / 4，取刻度令牌）
+    // 20261028 ZJH P3-g（审核 V12，原型「还没试跑」）：选了工具、还没试跑过时，快速信息下面摆一块空状态，主按钮「试跑一帧」（同编辑器顶栏那颗）。
+    // 快速信息与空状态装进同一个内容部件再放进滚动区（原来滚动区里只有 m_pInfo）
+    auto* pInfoBody = new QWidget();   // 20261028 ZJH 快速信息页的内容部件（交给滚动区）
+    auto* pInfoBodyL = new QVBoxLayout(pInfoBody);   // 20261028 ZJH 竖排：快速信息、空状态
+    pInfoBodyL->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 不留边（快速信息标签自带边距）
+    pInfoBodyL->setSpacing(0);   // 20261028 ZJH 不留缝
+    m_pEmptyHint = new EmptyState(pInfoBody);   // 20261028 ZJH 「还没选工具」空状态（滚动区里：不撑工作区的最小高度）
+    m_pEmptyHint->setObjectName(QStringLiteral("wsEmpty"));   // 20261028 ZJH 用例按名字找
+    m_pEmptyHint->setContent(QString::fromLatin1(icons::kEmptySelect), tr("还没选工具"), tr("在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里"));   // 20261028 ZJH 图标 + 标题 + 原来那句说明
+    pInfoBodyL->addWidget(m_pEmptyHint);   // 20261028 ZJH 没选工具时只有它（快速信息那时是空的）
+    pInfoBodyL->addWidget(m_pInfo);   // 20261028 ZJH 快速信息（选了工具才有字）
+    m_pRunEmpty = new EmptyState(pInfoBody);   // 20261028 ZJH 「还没试跑」空状态
+    m_pRunEmpty->setObjectName(QStringLiteral("wsRunEmpty"));   // 20261028 ZJH 用例按名字找
+    m_pRunEmpty->setContent(QString::fromLatin1(icons::kPlay), tr("还没试跑"), tr("试跑一帧：结果写在这里、画在图上"));   // 20261028 ZJH 图标 + 标题 + 说明
+    m_pRunEmpty->setAction(tr("试跑一帧"), [this] { emit trialRunRequested(); });   // 20261028 ZJH 主按钮：宿主接到编辑器的「试跑一帧」
+    m_pRunEmpty->hide();                                        // 20261028 ZJH 缺省藏（refreshInfo 按「选了工具、没跑过、不是装配工步」露）
+    pInfoBodyL->addWidget(m_pRunEmpty);   // 20261028 ZJH 空状态在快速信息下面
+    pInfoBodyL->addStretch(1);                                  // 20261028 ZJH 字少时内容靠上
     auto* pInfoScroll = new QScrollArea();
-    pInfoScroll->setWidget(m_pInfo);
+    pInfoScroll->setWidget(pInfoBody);   // 20261028 ZJH 滚动区装内容部件（原来直接装 m_pInfo）
     pInfoScroll->setWidgetResizable(true);
     pInfoScroll->setFrameShape(QFrame::NoFrame);
     m_pSideTabs->addTab(pInfoScroll, tr("快速信息"));
@@ -416,7 +455,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pResultBoxL = new QHBoxLayout(pResultBox);
     pResultBoxL->setContentsMargins(0, 0, 0, 0);
     m_pResultL = new QHBoxLayout();
-    m_pResultL->setSpacing(4);
+    m_pResultL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pResultBoxL->addLayout(m_pResultL);
     m_pBtnAddResult = new QToolButton(pResultBox);
     m_pBtnAddResult->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原 + 字）
@@ -429,7 +468,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pTrigOut = new QFrame(m_pPanel);
     pTrigOut->setObjectName(QStringLiteral("wsTrigOut"));
     auto* pTrigOutL = new QHBoxLayout(pTrigOut);
-    pTrigOutL->setContentsMargins(6, 2, 6, 2);
+    pTrigOutL->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
     auto* pTrigOutText = new QLabel(tr("默认 触发器"), pTrigOut);           // 20261028 ZJH P3-b：字里去掉了 ⚡（条件工具换成「条件」，见 rebuild）
     pTrigOutText->setObjectName(QStringLiteral("wsTrigOutText"));           // 20261028 ZJH rebuild 按名字找字（页签里还有一枚图标标签）
     pTrigOutL->addWidget(pTrigOutText);
@@ -444,7 +483,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pElseOut = new QFrame(m_pPanel);
     pElseOut->setObjectName(QStringLiteral("wsElseOut"));
     auto* pElseOutL = new QHBoxLayout(pElseOut);
-    pElseOutL->setContentsMargins(6, 2, 6, 2);
+    pElseOutL->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
     pElseOutL->addWidget(new QLabel(tr("默认"), pElseOut));                              // 20261028 ZJH P3-b：字里去掉了 ⚡
     pElseOutL->addWidget(wsIconLabel(icons::kTrigger, IconTone::Accent, pElseOut));     // 20261028 ZJH P3-b：字后面的闪电图标
     pElseOut->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -459,7 +498,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pSuccRow = new QWidget(this);
     pSuccRow->setObjectName(QStringLiteral("wsSuccRow"));
     auto* pSuccRowL = new QHBoxLayout(pSuccRow);
-    pSuccRowL->setContentsMargins(36, 0, 0, 0);
+    pSuccRowL->setContentsMargins(cardRowIndent(), 0, 0, 0);   // 20261028 ZJH P3-gi 评审 6：同前序卡片行（原写死 36）
     m_pSuccL = new QHBoxLayout();
     m_pTrigOutL = new QHBoxLayout();
     m_pElseOutL = new QHBoxLayout();   // 20261011 ZJH Q2d：默认支卡片
@@ -471,11 +510,11 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pV->addWidget(m_pSuccWrap);   // 20261011 ZJH Q2b 评审 C3
     // 20261011 ZJH 最底下：放置区 + 状态栏
     auto* pFoot = new QHBoxLayout();
-    pFoot->setSpacing(10);
+    pFoot->setSpacing(uiTokens().nSpace3);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)
     auto* pDrop = new WsDropZone(this);
     pDrop->setObjectName(QStringLiteral("wsDrop"));
     auto* pDropL = new QHBoxLayout(pDrop);
-    pDropL->setContentsMargins(8, 4, 8, 4);
+    pDropL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 4, 8, 4)
     auto* pDropLabel = new QLabel(tr("放在此处以创建连接（把结果页签上的 ▼ 拖进来）"), pDrop);
     pDropLabel->setAlignment(Qt::AlignCenter);
     pDropL->addWidget(pDropLabel);
@@ -489,22 +528,27 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_pStatus->setMaximumWidth(260);   // 20261011 ZJH Q2b 评审 C3：长实例名不撑宽（文字在 refreshInfo 里省略）
     pFoot->addWidget(m_pStatus);
-    pV->addLayout(pFoot);
+    // 20261028 ZJH P3-i：放置区这一行挪到外层、与上面的卡片行只隔 8 px（原来在 pV 里，与后续卡片行之间也是 26 px 的弧线缝——那条缝里不画弧线）；
+    // 左右与 pV 同样留 12，下面留 4
+    pFoot->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace2, uiTokens().nSpace3, uiTokens().nSpace1);   // 20261028 ZJH 左右 12、上 8、下 4
+    pOuter->addLayout(pFoot);   // 20261028 ZJH 外层最底下一行
     // 20261011 ZJH 主题样式：面板深蓝边框、放置区灰虚线（拖进来变蓝）、触发页签细边框、标黄页签
     auto fnStyle = [this] {
         const ThemeTokens& t = Theme::instance().tokens();
         setStyleSheet(QStringLiteral(
-                          "QFrame#wsPanel{border:2px solid %1;border-radius:4px;background:%2;}"
-                          "QFrame#wsDrop{border:1px dashed %3;border-radius:4px;color:%3;}"
+                          // 20261028 ZJH P3-i（审核 V10）：圆角 4px 改取令牌「小」档（%8）
+                          "QFrame#wsPanel{border:2px solid %1;border-radius:%8px;background:%2;}"   // 20261028 ZJH 面板
+                          "QFrame#wsDrop{border:1px dashed %3;border-radius:%8px;color:%3;}"   // 20261028 ZJH 放置区
                           "QFrame#wsDrop[hot=\"true\"]{border:1px dashed %1;background:%4;}"
-                          "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsElseOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
+                          "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsElseOut,QFrame#wsTabBody{border:1px solid %3;border-radius:%8px;background:%2;}"   // 20261028 ZJH 触发页签与参数页签
                           // 20261028 ZJH P3-e（审核 V14）：必填没连上——琥珀整块填充（比判定色还抢眼、字读不清）改成 2 px 琥珀描边，字照常色
                           "QFrame#wsTabBody[unset=\"true\"]{border:2px solid %5;}"
                           "QFrame#wsTabBody[tuned=\"true\"]{border:2px solid %7;}"   // 20261012 ZJH Q5-T6：调过的参数（强调色描边）
-                          "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:4px;border-top-right-radius:4px;}"
+                          "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:%8px;border-top-right-radius:%8px;}"   // 20261028 ZJH 卡片上半
                           "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表）
                           .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnText.name(),   // 20261028 ZJH P3-e：%5 换成面板上的琥珀线色（原填充色）
-                               t.colorOnAccent.name(), t.colorAccent.name()));
+                               t.colorOnAccent.name(), t.colorAccent.name())   // 20261028 ZJH %6 %7
+                          .arg(t.nRadiusSm));   // 20261028 ZJH P3-i：%8 圆角「小」档
     };
     fnStyle();
     connect(&Theme::instance(), &Theme::changed, this, fnStyle);
@@ -609,6 +653,9 @@ void ToolWorkspace::rebuild() {
     clearRow(m_pElseOutL);   // 20261011 ZJH Q2d
     const bool bValid = m_model.bValid;
     m_pEmptyHint->setVisible(!bValid);
+    // 20261028 ZJH P3-gi 评审 2：「还没选工具」住在快速信息页里——没选工具时切回这一页（别的页签是宿主挂的结果 / 检查器，没选工具时没东西看），
+    // 免得人停在别的页签上看到一片空白；说明栏被人主动收起的不替他展开
+    if (!bValid && m_pSideTabs->currentIndex() != 0) m_pSideTabs->setCurrentIndex(0);   // 20261028 ZJH 0 = 快速信息
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
                        static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
         w->setVisible(bValid);
@@ -637,6 +684,8 @@ void ToolWorkspace::rebuild() {
         const bool bNameHasDisplay = !strDisplay.isEmpty() && m_model.strNode.startsWith(strDisplay);
         pName->setText(bValid ? (bNameHasDisplay ? m_model.strNode : strDisplay + QStringLiteral(" · ") + m_model.strNode) : QString());   // i18n: skip（拼名字）
         pName->setVisible(bValid);
+        // 20261028 ZJH P3-i：区块标题条跟着写「工具面板 · 名字」（没选工具只写「工具面板」）
+        m_pHeader->setTitle(bValid ? tr("工具面板 · %1").arg(pName->text()) : tr("工具面板"));   // 20261028 ZJH 名称签上的字就是「显示名 · 节点名」
     }
     if (bValid) {
         for (const WsParamTab& t : m_model.vecParams) (t.bTraining ? m_pTrainL : m_pParamL)->addWidget(makeParamTab(t), 0, Qt::AlignTop);   // 20261021 ZJH Q17-P1：区域 / 按钮进训练区
@@ -677,15 +726,15 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     pBox->setObjectName(QStringLiteral("param:") + t.tabId());   // i18n: skip（对象名）；Q2d-T11：群组用「成员.键」
     auto* pV = new QVBoxLayout(pBox);
     pV->setContentsMargins(0, 0, 0, 0);
-    pV->setSpacing(1);
+    pV->setSpacing(0);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(1)
     auto* pBody = new QFrame(pBox);
     pBody->setObjectName(QStringLiteral("wsTabBody"));
     pBody->setProperty("unset", t.bUnset);   // 20261011 ZJH 必填没连上：标黄
     pBody->setProperty("tuned", tunedNow(t));   // 20261012 ZJH Q5-T6：取样 / 一键调优刚写过（期内重建照亮）
     m_mapTabBodies.insert(t.tabId(), pBody);    // 20261012 ZJH Q5-T6：高亮到期 / 新来时按它找本体
     auto* pH = new QHBoxLayout(pBody);
-    pH->setContentsMargins(6, 2, 6, 2);
-    pH->setSpacing(3);
+    pH->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
+    pH->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(3)
     const QString strKey = t.tabId();   // 20261011 ZJH 页签标识（回调都按它认页签）
     if (!t.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的页签前面一个主色小菱形（同 MERLIC 开放过的参数图标变绿），悬停说开放名
         QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
@@ -844,9 +893,7 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     auto* pLabel = new QLabel(fontMetrics().elidedText(strUnder, Qt::ElideMiddle, 160), pBox);
     pLabel->setToolTip(t.strHover.isEmpty() ? strName : strName + QStringLiteral("\n") + t.strHover);   // 20261021 ZJH Q17 评审 B-F5：名字悬停带说明、范围、缺省
     pLabel->setAlignment(Qt::AlignHCenter);
-    QFont f = pLabel->font();
-    f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
-    pLabel->setFont(f);
+    applyFontRole(pLabel, FontRole::Caption);   // 20261028 ZJH P3-a（审核 V1）：页签名报角色「辅助」（9 pt；原来正文 ×0.9）
     if (t.eScope == WsScope::None) {
         pV->addWidget(pLabel);
     } else {
@@ -854,7 +901,7 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         auto* pRow = new QWidget(pBox);   // 20261024 ZJH 名字 + 小标一行，居中
         auto* pRowL = new QHBoxLayout(pRow);
         pRowL->setContentsMargins(0, 0, 0, 0);
-        pRowL->setSpacing(3);
+        pRowL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(3)
         pRowL->addStretch(1);
         pRowL->addWidget(pLabel);   // 20261024 ZJH 名字挪进这一行（换父）
         const bool bSolution = t.eScope == WsScope::Solution;   // 20261024 ZJH 随方案（连线）还是随配方
@@ -863,10 +910,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pTag->setProperty("scope", bSolution ? QStringLiteral("solution") : QStringLiteral("recipe"));   // i18n: skip（属性值）
         const ThemeTokens& tk = Theme::instance().tokens();
         const QColor color = bSolution ? tk.colorScopeSolution : tk.colorScopeRecipe;   // 20261024 ZJH 字与描边同色
-        pTag->setStyleSheet(QStringLiteral("color:%1;border:1px solid %1;border-radius:3px;padding:0px 3px;").arg(color.name()));   // i18n: skip（样式）
-        QFont fTag = pTag->font();
-        fTag.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));   // 20261024 ZJH 比名字再小一号
-        pTag->setFont(fTag);
+        pTag->setStyleSheet(QStringLiteral("color:%1;border:1px solid %1;border-radius:%2px;padding:0px 3px;").arg(color.name()).arg(tk.nRadiusSm));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「小」档，原 3px）
+        applyFontRole(pTag, FontRole::Caption);   // 20261024 ZJH 比名字再小一号（20261028 ZJH P3-a：报角色「辅助」9 pt，与名字同一档——五档里没有更小的）
         // 20261024 ZJH 悬停说清这一层是什么意思（同原型的两句）
         pTag->setToolTip(bSolution ? tr("属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）")
                                    : tr("随配方：每个尺寸一份，换型自动换"));
@@ -894,20 +939,18 @@ QWidget* ToolWorkspace::makeResultTab(const WsResultTab& r) {
     pBox->setObjectName(QStringLiteral("result:") + r.tabId());   // i18n: skip（对象名）；Q2d-T11：群组用「成员.字段」
     auto* pV = new QVBoxLayout(pBox);
     pV->setContentsMargins(0, 0, 0, 0);
-    pV->setSpacing(1);
+    pV->setSpacing(0);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(1)
     // 20261011 ZJH 名字写在页签上面；Q2d-T11：群组写「工具名.结果名」
     const QString strName = r.strOwner.isEmpty() ? trToolField(r.strLabel) : r.strOwner + QLatin1Char('.') + trToolField(r.strLabel);
     auto* pLabel = new QLabel(fontMetrics().elidedText(strName, Qt::ElideMiddle, 160), pBox);
     pLabel->setToolTip(strName);
     pLabel->setAlignment(Qt::AlignHCenter);
-    QFont f = pLabel->font();
-    f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
-    pLabel->setFont(f);
+    applyFontRole(pLabel, FontRole::Caption);   // 20261028 ZJH P3-a（审核 V1）：页签名报角色「辅助」（9 pt；原来正文 ×0.9）
     pV->addWidget(pLabel);
     auto* pBody = new WsDragFrame(m_model.strNode, r.tabId(), pBox);   // 20261011 ZJH 负载带页签标识（放下时按它弹候选）
     pBody->setObjectName(QStringLiteral("wsTabBody"));
     auto* pH = new QHBoxLayout(pBody);
-    pH->setContentsMargins(6, 2, 6, 2);
+    pH->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
     if (!r.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的结果页签前面一个主色小菱形（同参数页签）
         QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
         pMark->setObjectName(QStringLiteral("wsExposeMark"));  // 20261015 ZJH 对象名：界面用例按它找标记
@@ -943,12 +986,12 @@ QWidget* ToolWorkspace::makeCard(const WsCard& c, bool bPred) {
     pToolPart->setObjectName(QStringLiteral("wsCardTop"));
     pTextPart->setObjectName(QStringLiteral("wsCardBottom"));
     auto* pToolL = new QHBoxLayout(pToolPart);
-    pToolL->setContentsMargins(8, 3, 8, 3);
+    pToolL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 3, 8, 3)
     auto* pToolLabel = new QLabel(fontMetrics().elidedText(strToolLine, Qt::ElideRight, 150), pToolPart);
     pToolLabel->setStyleSheet(QStringLiteral("color:%1;font-weight:bold;").arg(Theme::instance().tokens().colorOnAccent.name()));   // i18n: skip（样式）
     pToolL->addWidget(pToolLabel);
     auto* pTextL = new QHBoxLayout(pTextPart);
-    pTextL->setContentsMargins(8, 3, 8, 3);
+    pTextL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 3, 8, 3)
     pTextL->addWidget(new QLabel(fontMetrics().elidedText(trToolField(c.strLabel), Qt::ElideRight, 150), pTextPart));
     pV->addWidget(pTop);
     pV->addWidget(pBottom);
@@ -1538,6 +1581,8 @@ bool ToolWorkspace::removeBranchTo(const QString& strTarget) {
 
 void ToolWorkspace::refreshInfo() {
     const ThemeTokens& t = Theme::instance().tokens();
+    // 20261028 ZJH P3-g：「还没试跑」空状态——选了单个工具（群组没有自己的结果）、没跑过、不是装配工步（装配工步在生产轮里跑，不试跑）才露
+    m_pRunEmpty->setVisible(m_model.bValid && !m_model.bGroup && !m_bHaveRun && !m_bAsmMode);   // 20261028 ZJH 四个条件都满足才露
     if (!m_model.bValid) {
         m_pInfo->clear();
         m_pStatus->clear();
@@ -1567,7 +1612,8 @@ void ToolWorkspace::refreshInfo() {
         if (!m_brief.strError.isEmpty()) lst << QStringLiteral("<span style='color:%1'>%2</span>").arg(t.colorNgText.name(), m_brief.strError.toHtmlEscaped());   // i18n: skip（富文本）
         m_pStatus->setText(m_pStatus->fontMetrics().elidedText(tr("%1：%2 毫秒").arg(m_model.strNode, QString::number(dMs, 'f', 2)), Qt::ElideMiddle, 250));
     } else {
-        if (!m_bAsmMode) lst << tr("还没跑过：按顶栏「试跑」").toHtmlEscaped();   // 20261021 ZJH Q17-P4：装配工步在生产轮里跑（不试跑），本轮摘要由宿主附在下面
+        // 20261021 ZJH Q17-P4：装配工步在生产轮里跑（不试跑），本轮摘要由宿主附在下面
+        // 20261028 ZJH P3-g：原来这里加一行「还没跑过：按顶栏「试跑」」，改由下面的「还没试跑」空状态说（带「试跑一帧」按钮）
         m_pStatus->setText(m_pStatus->fontMetrics().elidedText(m_model.strNode, Qt::ElideMiddle, 250));
     }
     for (const QString& strLine : m_lstExtraInfo) lst << strLine.toHtmlEscaped();   // 20261021 ZJH Q17-P4：宿主给的附加行（装配工步的本轮摘要）

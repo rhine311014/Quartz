@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "Theme.h"
 #include <QAbstractButton>   // 20260907 ZJH U1-c Task 2：QButtonGroup::buttonClicked(QAbstractButton*) 的槽形参类型
 #include <QButtonGroup>       // 20260907 ZJH U1-c Task 2：「实时/单帧」互斥两段开关
@@ -52,8 +53,8 @@ void setTextIcon(QPushButton* pBtn, const char* szIcon, IconTone tone = IconTone
 
 TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(12, 0, 12, 0);   // 20260907 ZJH 简报硬指标：左右边距 12；上下边距 0——本控件固定高 44（Task 4），交给外层撑满，这里不用再留竖直边距
-    pLayout->setSpacing(8);                       // 20260907 ZJH 简报硬指标：间距 8
+    pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 20260907 ZJH 简报硬指标：左右边距 12；上下边距 0——本控件固定高 44（Task 4），交给外层撑满，这里不用再留竖直边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
+    pLayout->setSpacing(uiTokens().nSpace2);                       // 20260907 ZJH 简报硬指标：间距 8（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)）
 
     // ---- 左侧：产品名 + 方案名 + 工位/触发，贴左排列 ----
     m_pTitle = new QLabel(QStringLiteral("Quartz"), this);

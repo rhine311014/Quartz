@@ -1,5 +1,6 @@
 // 20261012 ZJH Q8 阶段板的「机台」页（见 AsmMachinePanel.h）
 #include "AsmMachinePanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "AsmMachineView.h"   // 示意视图
 #include "ElidedChip.h"       // 会让路的 chip（摘要、文件名、悬停坐标）
 #include "Theme.h"            // 主题令牌：状态行的语气色
@@ -77,10 +78,10 @@ public:
 AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     auto* pRoot = new QHBoxLayout(this);   // 20261012 ZJH 左：摘要 + 视图；右：设置栏
     pRoot->setContentsMargins(0, 0, 0, 0);
-    pRoot->setSpacing(6);
+    pRoot->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     // 20261012 ZJH 左边
     auto* pLeft = new QVBoxLayout();         // 20261012 ZJH 摘要行在上、视图在下
-    pLeft->setSpacing(4);
+    pLeft->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     auto* pTop = new QHBoxLayout();          // 20261012 ZJH 摘要行
     m_pSummary = new ElidedChip(this);                       // 20261012 ZJH 摘要（会让路）
     pTop->addWidget(m_pSummary, 1);
@@ -104,8 +105,8 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     pScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // 20261012 ZJH 只竖着滚
     auto* pSet = new QWidget(pScroll);                               // 20261012 ZJH 设置栏内容
     auto* pSetV = new QVBoxLayout(pSet);
-    pSetV->setContentsMargins(4, 0, 4, 0);
-    pSetV->setSpacing(4);
+    pSetV->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
+    pSetV->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     // 20261012 ZJH Q8 评审 B-I1：状态放在设置栏顶上（原在底部，常在可视区外）；同一句也交给阶段板提示行
     m_pStatus = new QLabel(pSet);
     m_pStatus->setWordWrap(true);                                    // 20261012 ZJH 长的原因折行

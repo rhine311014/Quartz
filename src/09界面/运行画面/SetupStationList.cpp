@@ -3,6 +3,8 @@
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "IconNames.h"   // 20261028 ZJH P3-b：「加工位」的加号图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
+#include "UiMetrics.h"       // 20261028 ZJH P3-i：边距取刻度令牌
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,18 +16,25 @@
 namespace quartz::ui {
 
 SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
-    auto* pLay = new QVBoxLayout(this);              // 20261024 ZJH 自上而下：标题行 → 列表 → 删除
-    pLay->setContentsMargins(4, 4, 4, 4);
-    auto* pHead = new QHBoxLayout();                 // 20261024 ZJH 标题行
-    m_pTitle = new QLabel(this);                     // 20261024 ZJH 「工位（N 个……）」，setStations 填
+    // 20261028 ZJH P3-i（设计 §9，用户选原型 A「要标题条」）：顶上一条 28 px 区块标题条「工位（N 个）」贴边，右侧挂「加工位」；
+    // 下面的列表与按钮行另起一层留 4 px 边（标题条要顶满整宽，不能跟着内容缩进）
+    auto* pOuter = new QVBoxLayout(this);            // 20261028 ZJH 外层：标题条 + 内容，不留边、不留缝
+    pOuter->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 外层不留边（标题条贴边）
+    pOuter->setSpacing(0);   // 20261028 ZJH 标题条与内容之间不留缝
+    m_pHeader = new RegionHeader(QString::fromLatin1(icons::kLayers), QString(), this);   // 20261028 ZJH 标题字由 setStations 填（带个数）
+    m_pHeader->setToolTip(tr("工位数现场自己加减（同一方案的所有配方共用）"));         // 20261028 ZJH 原标题里的「现场自己加减」挪进悬停
+    m_pTitle = m_pHeader->titleLabel();              // 20261024 ZJH 「工位（N 个）」，setStations 填（20261028 ZJH P3-i：就是标题条上的字）
     m_pTitle->setTextFormat(Qt::PlainText);
-    pHead->addWidget(m_pTitle, 1);
+    pOuter->addWidget(m_pHeader);   // 20261028 ZJH 标题条在最上
+    auto* pLay = new QVBoxLayout();                  // 20261024 ZJH 自上而下：列表 → 改名 / 删除（20261028 ZJH P3-i：标题行挪进标题条）
+    pLay->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：四周 4 px（刻度令牌）
+    pOuter->addLayout(pLay, 1);   // 20261028 ZJH 内容层吃掉其余高度
     m_pAdd = new QPushButton(tr("加工位"), this);      // 20261024 ZJH 加；20261028 ZJH P3-b：字里去掉了 ＋
     m_pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     m_pAdd->setToolTip(tr("加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）"));
+    m_pAdd->setProperty("ghost", true);              // 20261028 ZJH P3-i：标题条上用透明按钮（平时无底无框，悬停才露；28 px 高放得下）
     connect(m_pAdd, &QPushButton::clicked, this, &SetupStationList::addClicked);   // 20261024 ZJH 只报「点了」
-    pHead->addWidget(m_pAdd);
-    pLay->addLayout(pHead);
+    m_pHeader->addTrailing(m_pAdd);                  // 20261028 ZJH P3-i：「加工位」挂在标题条右侧
     m_pList = new QListWidget(this);                 // 20261024 ZJH 一行一个工位（两行字：名字 / 说明）
     m_pList->setSelectionMode(QAbstractItemView::SingleSelection);
     // 20261024 ZJH 认 itemClicked（只由用户点击触发）：程序化 setCurrentRow 不发，重灌列表不会误切工位
@@ -69,7 +78,7 @@ void SetupStationList::setStations(const QVector<SetupStationEntry>& vecEntries,
         if (e.strName == strCurrent) nCurrentRow = m_pList->count() - 1;   // 20261024 ZJH 当前那一行
     }
     if (nCurrentRow >= 0) m_pList->setCurrentRow(nCurrentRow);   // 20261024 ZJH 选中（被挡着，不回发）
-    m_pTitle->setText(tr("工位（%1 个，现场自己加减）").arg(vecEntries.size()));   // 20261024 ZJH 标题带个数
+    m_pTitle->setText(tr("工位（%1 个）").arg(vecEntries.size()));   // 20261024 ZJH 标题带个数（20261028 ZJH P3-i：「现场自己加减」挪进标题条的悬停）
     syncRemoveEnabled();   // 20261024 ZJH 删除按钮跟着选中
 }
 

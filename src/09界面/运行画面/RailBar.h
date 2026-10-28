@@ -12,6 +12,8 @@ class QListWidgetItem;
 
 namespace quartz::ui {
 
+class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
+
 // 20260925 ZJH A5b：节点栏一行的文字。跳过的节点写「已停用」/「未运行」，不写一个假的「0.0 ms」。
 // 自由函数而不是成员：setNodes 与换主题重绘两处共用，而且能在测试进程里直接调（不必建部件）
 QString railNodeText(const vision::NodeBrief& node);
@@ -55,6 +57,8 @@ public:
     // 优先级高于 bLastOk 那套判定颜色——不管这一条记录本身是不是"通过"，只要工位挂着告警（相机离线/看门狗
     // 静默），窄栏就该继续显示红底感叹号，不能被下一条正常记录悄悄盖掉（setStationState 内部会检查这个表）
     void setStationAlarm(const QString& strStation, const QString& strText);
+    RegionHeader* stationHeader() const { return m_pStationHeader; }   // 20261028 ZJH P3-i：「工位」区块标题条（用例看）
+    RegionHeader* nodeHeader() const { return m_pNodeHeader; }         // 20261028 ZJH P3-i：「节点」区块标题条（用例看）
 
 signals:
     void stationSelected(const QString& strStation);                          // 20260904 ZJH 点工位：叠加显示全部节点
@@ -67,6 +71,8 @@ signals:
 
 private:
     QListWidget* m_pStations = nullptr;
+    RegionHeader* m_pStationHeader = nullptr;   // 20261028 ZJH P3-i：「工位」区块标题条
+    RegionHeader* m_pNodeHeader = nullptr;      // 20261028 ZJH P3-i：「节点」区块标题条
     QListWidget* m_pNodes = nullptr;
     QString      m_strStation, m_strNode;
     // 20260904 ZJH 简报头文件缺口（同 Task 2 Ruling 7 的 m_ptPressPos 那类缺口，不是对 public 接口的偏离）：

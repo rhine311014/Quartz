@@ -1,5 +1,6 @@
 // 20260928 ZJH ⑤b P6b：「穴位」页（见 CavityPage.h 头注）。只摆与转发；判据在 CavityTeach
 #include "CavityPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Theme.h"   // 提示文字的次要色 / 不合格色 / 提醒色（换主题跟着换）
 
@@ -50,7 +51,7 @@ QString teachRefTip(bool bHasRef) {
 QHBoxLayout* rowLayout(QWidget* pHost) {
     auto* pLayout = new QHBoxLayout(pHost);
     pLayout->setContentsMargins(0, 0, 0, 0);
-    pLayout->setSpacing(6);
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     return pLayout;
 }
 
@@ -73,8 +74,8 @@ QDoubleSpinBox* coordSpin(QWidget* pParent) {
 
 CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
-    pLayout->setContentsMargins(8, 8, 8, 8);
-    pLayout->setSpacing(6);
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
 
     // 20260928 ZJH 常驻一句：穴位跟什么走（R9 / R11）
     auto* pHead = wrapLabel(this);

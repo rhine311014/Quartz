@@ -1,5 +1,6 @@
 // 20260921 ZJH 左侧节点栏——缺陷与设计理由见 NodeRail.h 的头注
 #include "NodeRail.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include <QLabel>
 #include <QListWidget>
@@ -9,11 +10,11 @@ namespace quartz::ui {
 
 NodeRail::NodeRail(QWidget* pParent) : QWidget(pParent) {
     auto* pLay = new QVBoxLayout(this);
-    pLay->setContentsMargins(0, 6, 0, 0);
-    pLay->setSpacing(4);
+    pLay->setContentsMargins(0, uiTokens().nSpace2, 0, 0);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(0, 6, 0, 0)
+    pLay->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
 
     auto* pHd = new QLabel(tr("本工位节点"), this);
-    pHd->setContentsMargins(10, 0, 10, 0);
+    pHd->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(10, 0, 10, 0)
     // 20260921 ZJH 标题按纯文本摆：工位名来自方案 JSON、由用户自己起名（同 TopBar 三处 chip 的既有防御）
     pHd->setTextFormat(Qt::PlainText);
     pLay->addWidget(pHd);

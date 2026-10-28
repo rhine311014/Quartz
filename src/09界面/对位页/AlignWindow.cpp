@@ -12,6 +12,8 @@
 #include "ButtonTone.h"         // setButtonTone：主色按钮
 #include "PermGuard.h"          // 换人后刷新可编辑状态
 #include "Theme.h"              // 主题令牌取色
+#include "IconNames.h"          // 20261028 ZJH P3-g：空状态图标名
+#include "ThemedWidgets.h"      // 20261028 ZJH P3-g：空状态
 #include "EditorKeys.h"         // 20261025 ZJH P2-b5b：撤销 / 重做的键
 
 #include <QCheckBox>        // 布尔字段、位置使能、导入预演开关
@@ -486,8 +488,14 @@ void AlignWindow::rebuildStructureEditors() {
     const int nWs = currentWs();   // 20261005 ZJH 选中的工位
     m_pPosTable = nullptr;         // 20261005 ZJH 旧表随旧字段区一起删
     if (nWs < 0) {                 // 20261005 ZJH 一个对位工位都没有
-        auto* pEmpty = new QLabel(tr("还没有对位工位：在「导入」页导入 BetterVision 配置，或点「添加工位」。"), pInner);   // 20261005 ZJH 提示
-        pEmpty->setWordWrap(true); // 20261005 ZJH 折行
+        // 20261005 ZJH 提示；20261028 ZJH P3-g（审核 V12）：原来一行折行字，改成空状态（图标 + 标题 + 说明 + 主按钮「添加工位」）
+        auto* pEmpty = new EmptyState(pInner);   // 20261028 ZJH P3-g：空状态（随字段区一起重建）
+        pEmpty->setObjectName(QStringLiteral("alignNoWs"));   // 20261028 ZJH 用例按名字找
+        pEmpty->setContent(QString::fromLatin1(icons::kAlign), tr("还没有对位工位"), tr("在「导入」页导入 BetterVision 配置，或点「添加工位」"));   // 20261028 ZJH 图标 + 标题 + 两条入口
+        if (m_pBtnAddWs && m_pBtnAddWs->isEnabled()) {   // 20261028 ZJH 能加工位（有权限、能改）才给主按钮
+            // 20261028 ZJH 排队再点：加工位会重建本字段区，当场做等于在空状态自己的信号里删它
+            pEmpty->setAction(tr("添加工位"), [this] { QMetaObject::invokeMethod(this, [this] { if (m_pBtnAddWs) m_pBtnAddWs->click(); }, Qt::QueuedConnection); });   // 20261028 ZJH 主按钮 = 点「添加工位」（灰着时 click 不做事）
+        }
         pV->addWidget(pEmpty);     // 20261005 ZJH 摆上
     } else {                       // 20261005 ZJH ---- 工位字段 ----
         const QJsonObject joWs = m_pModel->draftWorkstation(nWs);   // 20261005 ZJH 草稿里的工位
@@ -782,7 +790,10 @@ void AlignWindow::rebuildProductEditors() {
     auto* pInner = new QWidget();                                  // 20261005 ZJH 新的字段区
     auto* pV = new QVBoxLayout(pInner);                            // 20261005 ZJH 竖排
     if (joProduct.isEmpty()) {                                     // 20261005 ZJH 没有品种可显示
-        pV->addWidget(new QLabel(tr("没有可显示的品种。"), pInner));   // 20261005 ZJH 一句说明
+        // 20261005 ZJH 一句说明；20261028 ZJH P3-g（审核 V12）：改成空状态（图标 + 标题 + 说明）
+        auto* pEmpty = new EmptyState(pInner);   // 20261028 ZJH P3-g：空状态（随字段区一起重建）
+        pEmpty->setContent(QString::fromLatin1(icons::kInbox), tr("没有可显示的品种"), tr("先选一个对位工位；它的品种表读不开时看上面的提示"));   // 20261028 ZJH 图标 + 标题 + 说明
+        pV->addWidget(pEmpty);   // 20261028 ZJH 摆进字段区
     } else {                                                       // 20261005 ZJH 有品种：按字段表摆
         // 20261007 ZJH P2-5b μm 显示（Change2um，UI-17 / R-39）：要换算的字段按 μm 摆（范围 × 1000、2 位小数），显示值 = 存储 × 1000；
         // 提交时 ÷ 1000 再写（存储与补偿上限判定始终是 mm，修正 BV Q9 的单位错配）

@@ -13,6 +13,8 @@ class QTableWidget;
 
 namespace quartz::ui {
 
+class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
+
 // 20261028 ZJH P3-e 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §5，用户选原型 A）：检查项表不再整行涂淡红 / 土黄底——
 // 「判定」列画一颗胶囊（OK 绿实心白字、NG / 失败红实心白字、缺值琥珀实心深字、提示琥珀描边琥珀字），首格左侧一条 3 px 色条（NG 红、缺值琥珀）。
 // 下面几个是纯函数（表格的委托按它们画，用例直接调）
@@ -51,6 +53,8 @@ public:
     // 20260915 ZJH M8-T2（U-17）：允许双击「合格范围」列改这一项的上下限。本表仍不认识 Solution——只把"用户想改
     // 这一项"喊出去，权限、键名解析、写回都在窗口。缺省关着：图集面板等别的宿主复用本表时不该平白多出一个入口
     void setLimitEditable(bool bOn);
+    void setHeaderShown(bool bShown);                         // 20261028 ZJH P3-i：顶上「检查项」区块标题条露不露（缺省露）
+    RegionHeader* regionHeader() const { return m_pHeader; }  // 20261028 ZJH P3-i：用例看
     // 20260928 ZJH ⑤b P3c：这一轮的全部检查项（改限小窗要知道被点的那一项在本件里有几个共用限值、实测范围多少）。
     // 调用方当场拷走再用：下一帧 setContent 会重赋这个向量
     const QVector<abi::CheckItem>& items() const { return m_vecItems; }
@@ -62,6 +66,7 @@ signals:
 
 private:
     QTableWidget*             m_pTable = nullptr;
+    RegionHeader*             m_pHeader = nullptr;   // 20261028 ZJH P3-i：「检查项」区块标题条
     QVector<abi::CheckItem>   m_vecItems;
     QVector<NodeError>        m_vecNodeErrors;   // 20260914 ZJH 本轮失败节点的原因，全量快照
     QString                   m_strNodeFilter;

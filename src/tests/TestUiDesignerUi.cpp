@@ -35,6 +35,9 @@
 //             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
+//   p3gi      20261028 ZJH P3-g / i：调机态区块缝 8 px、工位列表 / 工具库 / 工具面板的区块标题条；生产画面检查项与工位节点栏的标题条；
+//             判定块停着写「待机」（面板底 + 边框 + 次要字色）；报警面板空状态；工具面板「还没选工具」「还没试跑」空状态（试跑一帧发信号）；
+//             评审补：答不出（--）同安静样式、取消选中切回快速信息页、上下限总表 / 流程清单空状态双向、回看藏标题条、试跑请求接到编辑器
 //   stlist    20261024 ZJH P2-a3 调机态左栏工位列表：点行切工位、加检测 / 对位工位、产线闸拒、删工位确认 / 取消 / 被拒、操作员被挡、生产态不摆
 //   strename  20261024 ZJH P2-a5 调机态左栏改工位名：没钩子不露、改成跟到新名、双击开框、撞名红字、产线闸拒、生产态不开
 //   a4        20261024 ZJH P2-a4 顶栏方案 / 配方下拉：按方案过滤配方、调机态「＋ 新建配方…」（全缺省标未设定、底栏说号）、换方案、方案下拉里新建方案
@@ -117,6 +120,11 @@
 #include "ThemedWidgets.h"      // 20261028 ZJH P3 部件被测
 #include "ThemedStyle.h"        // 20261028 ZJH P3-e 被测：跟主题走的行内样式
 #include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
+#include "ToolWorkspace.h"      // 20261028 ZJH P3-g / i 被测：工具面板的空状态与标题条（场景 p3gi）
+#include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
+#include "EditorToolBar.h"      // 20261028 ZJH P3-g 被测：「试跑一帧」请求接到编辑器（工具条提示区，场景 p3gi）
+#include "HistoryPanel.h"       // 20261028 ZJH P3-i 被测：回看里的检查项表藏标题条（场景 p3gi）
+#include "FlowListView.h"       // 20261028 ZJH P3-g 被测：流程清单空状态双向换（场景 p3gi）
 #include "CommPage.h"           // 20261028 ZJH P3-e 被测：通讯页删除按钮的危险语气
 #include "ExposePage.h"         // 20261028 ZJH P3-e 被测：开放页工具条「删除」的危险语气
 #include "ModelPage.h"          // 20261028 ZJH P3-e 被测：模板五步的状态圆点切主题重画
@@ -5666,6 +5674,208 @@ int scenarioNewSolution(const QString& strRoot) {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261028 ZJH P3-g / P3-i 场景 p3gi（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §7 §9，审核 V10 V12）：
+// ① 生产画面：检查项面板里面有「检查项」区块标题条（面板仍是中央区的直接孩子，不另包一层）；工位节点栏两条标题条「工位」「节点」；
+// ② 判定块停着写「待机」+「启动后显示本件判定」，画成面板底 + 1 px 边框、次要字色（不再是正文色的 72 pt 黑字）；来了判定换回彩底；
+// ③ 报警面板一条报警都没有时摆空状态、表格藏起；来了报警换回表格；
+// ④ 工具面板选了工具、没试跑时摆「还没试跑」空状态，主按钮发试跑信号；跑过 / 装配工步不摆；标题条跟着写工具名；
+// ⑤ 调机态：区块之间 8 px（工位列表 ↔ 工具流程竖缝、工具流程 ↔ 工具面板横缝）；工位列表 / 工具库 / 工具面板顶上各一条 28 px 标题条，
+//    「加工位」挂在工位标题条上；没选工具时工具面板摆「还没选工具」空状态
+// ============================================================================
+int scenarioEmptyRegionP3gi(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261028 ZJH 故意不释放（进程收尾一把杀）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    QWidget* pHost = pWin->panelHost();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261028 ZJH 工程师：能进调机态
+    pump(150);
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH 当前（深色）令牌
+    // ---- ① 生产画面的区块标题条 ----
+    CheckItemTable* pChecks = nullptr;   // 20261028 ZJH 运行画面自己的那张（回看面板里还有一张，按「中央区的直接孩子」认）
+    for (CheckItemTable* p : pHost->findChildren<CheckItemTable*>(Qt::FindDirectChildrenOnly)) pChecks = p;
+    expect(pChecks != nullptr, "the check item panel is a direct child of the panel host");
+    if (pChecks) {
+        RegionHeader* pHead = pChecks->regionHeader();
+        expect(pHead && pHead->parentWidget() == pChecks && pHead->isVisibleTo(pChecks) && pHead->title() == QStringLiteral("检查项"),
+               "the check item panel carries a 检查项 region header inside itself", pHead ? pHead->title() : QString());
+        expect(pHead && pHead->height() == t.nRegionHeaderPx, "the header is 28 px high", pHead ? QString::number(pHead->height()) : QString());
+    }
+    auto* pRail = pWin->findChild<RailBar*>();
+    expect(pRail && pRail->stationHeader() && pRail->stationHeader()->title() == QStringLiteral("工位") && pRail->nodeHeader()
+               && pRail->nodeHeader()->title() == QStringLiteral("节点"),
+           "the station rail has 工位 and 节点 region headers");
+    // 20261028 ZJH P3-gi 变异补强（g17 / g18 存活）：两条标题条真摆在栏里（没被藏），不只是有这个对象
+    expect(pRail && pRail->stationHeader() && pRail->nodeHeader() && pRail->stationHeader()->isVisibleTo(pRail) && pRail->nodeHeader()->isVisibleTo(pRail),
+           "both rail headers are shown");
+    // 20261028 ZJH P3-gi 变异补强（g16 存活）：历史回看里那张检查项表把标题条藏掉（回看右半边自己有版面，下面紧跟图）
+    auto* pHistory = pWin->findChild<HistoryPanel*>();                                                // 20261028 ZJH 运行画面构造时就建好的回看面板
+    CheckItemTable* pHistChecks = pHistory ? pHistory->findChild<CheckItemTable*>() : nullptr;      // 20261028 ZJH 它里面那张检查项表
+    expect(pHistChecks && pHistChecks->regionHeader() && !pHistChecks->regionHeader()->isVisibleTo(pHistChecks),
+           "the history replay check table hides its region header");
+    // ---- ② 判定块停着：待机、安静样式 ----
+    auto* pVerdict = new VerdictBlock();   // 20261028 ZJH 单独一块（故意不释放）：定尺寸好取像素
+    pVerdict->resize(240, 160);
+    pVerdict->setIdle();
+    expect(pVerdict->bigText() == QStringLiteral("待机") && pVerdict->smallText() == QStringLiteral("启动后显示本件判定"), "idle: 待机 with the caption",
+           pVerdict->bigText() + QStringLiteral(" | ") + pVerdict->smallText());
+    const QImage imgIdle = pVerdict->grab().toImage();   // 20261028 ZJH 离屏画一张
+    const qreal dDpr = imgIdle.devicePixelRatio();       // 20261028 ZJH 逻辑坐标 → 设备像素
+    const auto fnPx = [dDpr](const QImage& img, int nX, int nY) { return img.pixelColor(static_cast<int>(nX * dDpr), static_cast<int>(nY * dDpr)); };
+    expect(nearColor(fnPx(imgIdle, 120, 8), t.colorPanel, 6), "idle: panel background", fnPx(imgIdle, 120, 8).name());
+    expect(nearColor(fnPx(imgIdle, 0, 80), t.colorBorder, 24), "idle: 1 px border on the left edge", fnPx(imgIdle, 0, 80).name());
+    int nTextPx = 0;   // 20261028 ZJH 接近正文色的像素（原来 72 pt「--」是正文色）
+    int nDimPx = 0;    // 20261028 ZJH 接近次要字色的像素（「待机」与说明）
+    for (int y = 0; y < imgIdle.height(); ++y) {
+        for (int x = 0; x < imgIdle.width(); ++x) {
+            const QColor c = imgIdle.pixelColor(x, y);
+            if (nearColor(c, t.colorText, 10)) ++nTextPx;
+            if (nearColor(c, t.colorTextDim, 10)) ++nDimPx;
+        }
+    }
+    // 20261028 ZJH 抗锯齿边上会有零星几个像素落进正文色的容差里（实测 6 个）；原来 72 pt 正文色的「--」是成千上万个，比次要字色还多
+    expect(nTextPx * 10 < nDimPx && nDimPx > 30, "idle: the words are drawn in the dim text colour, (almost) nothing in body text colour",
+           QStringLiteral("text=%1 dim=%2").arg(nTextPx).arg(nDimPx));
+    pVerdict->setVerdict(VerdictBlock::Verdict::Ok, 5, 1000);
+    expect(nearColor(fnPx(pVerdict->grab().toImage(), 120, 8), t.colorOk, 6), "a verdict brings the coloured block back");
+    // 20261028 ZJH P3-gi 评审 4：答不出合格与否（None，没有判定节点）同待机的安静样式——「--」、面板底，不是彩底
+    pVerdict->setVerdict(VerdictBlock::Verdict::None, 6, 1000);
+    // 20261028 ZJH 变异复核（r5 存活）：None 的彩底底色恰好也是面板色，只看底色分不出两种画法——再看左边 1 px 边框（彩底那条路不描边）
+    const QImage imgNone = pVerdict->grab().toImage();   // 20261028 ZJH 答不出时的一张
+    expect(pVerdict->bigText() == QStringLiteral("--") && nearColor(fnPx(imgNone, 120, 8), t.colorPanel, 6) && nearColor(fnPx(imgNone, 0, 80), t.colorBorder, 24),
+           "no verdict node: -- on the quiet panel background with the 1 px border",
+           pVerdict->bigText() + QStringLiteral(" bg=") + fnPx(imgNone, 120, 8).name() + QStringLiteral(" edge=") + fnPx(imgNone, 0, 80).name());
+    // ---- ③ 报警面板空状态 ----
+    {
+        AlarmCenter center;   // 20261028 ZJH 报警台账
+        auto* pPanel = new AlarmPanel();   // 20261028 ZJH 故意不释放
+        pPanel->setCenter(&center);
+        pPanel->resize(600, 300);
+        pPanel->show();
+        pump(350);
+        auto* pEmpty = pPanel->findChild<EmptyState*>(QStringLiteral("alarmEmpty"));
+        auto* pTable = pPanel->findChild<QTableWidget*>();
+        expect(pEmpty && pEmpty->isVisible() && pEmpty->title() == QStringLiteral("没有报警") && pTable && !pTable->isVisible(),
+               "no alarms: the empty state shows instead of the table");
+        center.raise(AlarmLevel::Warn, QStringLiteral("S1"), QStringLiteral("a"));
+        pump(350);
+        expect(pEmpty && !pEmpty->isVisible() && pTable && pTable->isVisible() && pTable->rowCount() == 1, "an alarm brings the table back");
+        pPanel->setCenter(nullptr);   // 20261028 ZJH 台账出作用域前摘掉（面板不再订阅）
+        pPanel->hide();
+    }
+    // ---- ④ 工具面板「还没试跑」----
+    {
+        auto* pWs = new ToolWorkspace();   // 20261028 ZJH 单独一块（故意不释放）
+        pWs->resize(900, 600);
+        pWs->show();
+        pump(50);
+        expect(pWs->emptyState()->isVisible() && !pWs->runEmptyState()->isVisible(), "no tool: 还没选工具 shows, 还没试跑 does not");
+        WsModel m;
+        m.bValid = true;
+        m.strNode = QStringLiteral("t1");
+        m.strType = QStringLiteral("Threshold");
+        pWs->setModel(m, qv::Flow{}, nullptr);
+        pump(50);
+        expect(!pWs->emptyState()->isVisible(), "a tool selected: 还没选工具 hides");
+        expect(pWs->runEmptyState()->isVisible() && pWs->runEmptyState()->title() == QStringLiteral("还没试跑"), "a tool not run yet: 还没试跑 shows");
+        expect(pWs->regionHeader()->title().startsWith(QStringLiteral("工具面板")) && pWs->regionHeader()->title().contains(QStringLiteral("t1")),
+               "the tool panel header names the tool", pWs->regionHeader()->title());
+        QSignalSpy spyRun(pWs, &ToolWorkspace::trialRunRequested);
+        QPushButton* pRunBtn = pWs->runEmptyState()->actionButton();
+        expect(pRunBtn && pRunBtn->isVisibleTo(pWs) && pRunBtn->text() == QStringLiteral("试跑一帧"), "the empty state offers 试跑一帧");
+        if (pRunBtn) pRunBtn->click();
+        expect(spyRun.count() == 1, "试跑一帧 asks the host for a trial run", QString::number(spyRun.count()));
+        qv::NodeBrief brief;
+        brief.strNode = QStringLiteral("t1");
+        pWs->setLastRun(&brief);
+        pump(20);
+        expect(!pWs->runEmptyState()->isVisible(), "after a run the empty state hides");
+        pWs->setLastRun(nullptr);
+        pWs->setAssemblyMode(true);
+        pump(20);
+        expect(!pWs->runEmptyState()->isVisible(), "an assembly step never shows 还没试跑 (it runs in the production cycle)");
+        // 20261028 ZJH P3-gi 评审 2：人停在宿主挂的别的页签上时取消选中工具——说明栏切回快速信息页（「还没选工具」住在那里）
+        pWs->setAssemblyMode(false);
+        auto* pSideTabs = pWs->findChild<QTabWidget*>(QStringLiteral("wsSideTabs"));   // 20261028 ZJH 说明栏
+        pWs->addSidePage(new QLabel(QStringLiteral("other")), QStringLiteral("other"));   // 20261028 ZJH 宿主挂的一页（换父给说明栏）
+        if (pSideTabs) pSideTabs->setCurrentIndex(1);                                     // 20261028 ZJH 人翻到那一页
+        pWs->setModel(WsModel{}, qv::Flow{}, nullptr);                                    // 20261028 ZJH 取消选中
+        pump(20);
+        expect(pSideTabs && pSideTabs->currentIndex() == 0 && pWs->emptyState()->isVisible(), "deselecting the tool brings the side bar back to 快速信息 with 还没选工具",
+               pSideTabs ? QString::number(pSideTabs->currentIndex()) : QString());
+        pWs->hide();
+    }
+    // ---- 20261028 ZJH P3-gi 评审 4：上下限总表、流程清单的空状态双向换 ----
+    {
+        auto* pSheet = new LimitSheetPanel();   // 20261028 ZJH 故意不释放
+        pSheet->resize(600, 300);
+        pSheet->show();
+        pump(20);
+        auto* pSheetEmpty = pSheet->findChild<EmptyState*>();   // 20261028 ZJH 面板里唯一一块空状态
+        auto* pSheetTable = pSheet->findChild<QTableWidget*>();
+        expect(pSheetEmpty && pSheetEmpty->isVisible() && pSheetTable && !pSheetTable->isVisible(), "limit sheet: empty state before any rows (no bare empty table)");
+        LimitSheetRow row;   // 20261028 ZJH 一行判定项（值用缺省）
+        row.strNode = QStringLiteral("n1");
+        row.strItem = QStringLiteral("d");
+        pSheet->setRows(QStringLiteral("S1"), {row}, QString());
+        pump(20);
+        expect(pSheetEmpty && !pSheetEmpty->isVisible() && pSheetTable && pSheetTable->isVisible(), "limit sheet: rows bring the table back");
+        pSheet->setRows(QStringLiteral("S1"), {}, QString());
+        pump(20);
+        expect(pSheetEmpty && pSheetEmpty->isVisible() && pSheetTable && !pSheetTable->isVisible(), "limit sheet: no rows again shows the empty state");
+        pSheet->hide();
+        auto* pFlowList = new FlowListView();   // 20261028 ZJH 故意不释放
+        pFlowList->resize(400, 300);
+        pFlowList->show();
+        pump(20);
+        auto* pListEmpty = pFlowList->findChild<EmptyState*>();
+        auto* pListTable = pFlowList->findChild<QTableWidget*>();
+        expect(pListEmpty && pListEmpty->isVisible() && pListTable && !pListTable->isVisible(), "flow list: empty flow shows the empty state");
+        FlowListRow flRow;   // 20261028 ZJH 一个节点
+        flRow.nIndex = 1;
+        flRow.strName = QStringLiteral("t1");
+        pFlowList->setRows({flRow});
+        pump(20);
+        expect(pListEmpty && !pListEmpty->isVisible() && pListTable && pListTable->isVisible(), "flow list: a node brings the table back");
+        pFlowList->hide();
+    }
+    // ---- ⑤ 调机态 ----
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    SetupStationList* pList = pWin->setupStationList();
+    QWidget* pFlow = pRig->pEditor->toolFlowWidget();
+    QWidget* pWsW = pRig->pEditor->workspaceWidget();
+    expect(pList && pFlow && pWsW && pList->isVisible() && pFlow->isVisible() && pWsW->isVisible(), "setup mode: station list, tool flow and tool panel on screen");
+    if (!pList || !pFlow || !pWsW) return g_nFails;
+    const int nGapV = pFlow->geometry().top() - (pList->geometry().bottom() + 1);    // 20261028 ZJH 工位列表与工具流程之间的竖缝
+    const int nGapH = pWsW->geometry().left() - (pFlow->geometry().right() + 1);     // 20261028 ZJH 工具流程与工具面板之间的横缝
+    expect(nGapV == t.nRegionGapPx && nGapH == t.nRegionGapPx, "setup regions are 8 px apart",
+           QStringLiteral("v=%1 h=%2 list=%3 flow=%4 ws=%5").arg(nGapV).arg(nGapH).arg(rectText(pList->geometry()), rectText(pFlow->geometry()), rectText(pWsW->geometry())));
+    RegionHeader* pListHead = pList->regionHeader();
+    expect(pListHead && pListHead->isVisible() && pListHead->title().startsWith(QStringLiteral("工位")) && pListHead->height() == t.nRegionHeaderPx,
+           "the station list has a 28 px 工位 header", pListHead ? pListHead->title() : QString());
+    expect(pList->addButton()->parentWidget() == pListHead, "加工位 sits in the station list header");
+    auto* pBox = qobject_cast<ToolBox*>(pRig->pEditor->toolBoxWidget());
+    expect(pBox && pBox->isVisible() && pBox->regionHeader() && pBox->regionHeader()->isVisible() && pBox->regionHeader()->title() == QStringLiteral("工具库"),
+           "the tool library has a 工具库 header");
+    ToolWorkspace* pWsSetup = pRig->pEditor->toolWorkspace();
+    expect(pWsSetup && pWsSetup->regionHeader()->isVisible() && pWsSetup->regionHeader()->title() == QStringLiteral("工具面板"),
+           "the tool panel has a 工具面板 header", pWsSetup ? pWsSetup->regionHeader()->title() : QString());
+    expect(pWsSetup && pWsSetup->emptyState()->isVisible() && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
+           "setup mode with an empty flow: the tool panel shows 还没选工具");
+    // 20261028 ZJH P3-gi 变异补强（g11 存活）：工具面板「试跑一帧」的请求真接到编辑器的试跑（同工具条按钮那个槽）——
+    // 流程是空的，编辑器的试跑闸门在工具条提示区写「画布上没有节点，无可试跑」；没接上提示区不会是这句
+    EditorToolBar* pEdBar = pRig->pEditor->findChild<EditorToolBar*>();     // 20261028 ZJH 编辑器自己的工具条
+    if (!pEdBar) pEdBar = pWin->findChild<EditorToolBar*>();                 // 20261028 ZJH 调机态可能被挪进运行画面：那边再找
+    if (pWsSetup) emit pWsSetup->trialRunRequested();            // 20261028 ZJH 等同点了空状态上的主按钮（按钮发的就是这个信号，上面 ④ 已核）
+    pump(20);
+    expect(pEdBar && pEdBar->hintText() == QStringLiteral("画布上没有节点，无可试跑"), "the workspace trial-run request reaches the editor's trial run",
+           pEdBar ? QStringLiteral("hint=[%1]").arg(pEdBar->hintText()) : QStringLiteral("no EditorToolBar found"));
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    return g_nFails;
+}
+
 // 20261024 ZJH P2-a3 场景 stlist（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a3）：调机态左栏工位列表——
 // 列顶层工位、点行切工位、没接钩子不露加 / 删；「＋ 加工位」（检测 / 对位）进方案、重铺、选到新工位；产线闸拒写红字不改；
 // 删工位要确认（取消不删）、被拒弹框说清；操作员被权限闸挡；生产态不摆
@@ -6931,6 +7141,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
     else if (strScenario == QStringLiteral("p3kit")) nRc = scenarioThemedKitP3();            // 20261028 ZJH P3 部件
     else if (strScenario == QStringLiteral("p3e")) nRc = scenarioStatusColorsP3e();          // 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式
+    else if (strScenario == QStringLiteral("p3gi")) nRc = scenarioEmptyRegionP3gi(strRoot);  // 20261028 ZJH P3-g / i 空状态、判定块待机、区块标题条与缝
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
@@ -7039,6 +7250,14 @@ TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alar
 TEST_CASE("P3-kit ui: inline banner levels, empty state, info tip and region header behave") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("p3kit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-g / i 空状态、判定块待机、区块标题条与区块缝（设计 §7 §9）
+TEST_CASE("P3-gi ui: setup regions sit 8 px apart with region headers, production panels carry headers inside, the idle verdict reads standby, empty alarms, limits, flow list and an unrun tool show empty states") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3gi"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

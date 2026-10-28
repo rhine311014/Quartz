@@ -1,6 +1,8 @@
 #include "CheckItemTable.h"
 #include "CheckItemRows.h"
 #include "Theme.h"
+#include "IconNames.h"       // 20261028 ZJH P3-i：标题条图标名
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
 #include <QApplication>          // 20261028 ZJH P3-e：委托没有视图时取全局样式；QCoreApplication::translate（胶囊字）
 #include <QBrush>
 #include <QColor>
@@ -140,6 +142,11 @@ QRect checkPillRect(const QRect& rcCell, const QFontMetrics& fm, const QString& 
 CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);   // 20260907 ZJH 整块表嵌进右栏 QTabWidget 的「判定」页签，留白交给页签自己的边距，这里不重复留
+    pLayout->setSpacing(0);                    // 20261028 ZJH P3-i：标题条与表格之间不留缝（标题条自带下边线）
+    // 20261028 ZJH P3-i（设计 §9，原型 A）：生产画面上的检查项面板顶上一条 28 px 区块标题条「检查项」（在面板里面，不另包一层父部件——
+    // 用例认定面板的父部件就是中央区、几何就是映射矩形）。别的宿主（历史回看）嵌在自己的版面里时用 setHeaderShown(false) 藏掉
+    m_pHeader = new RegionHeader(QString::fromLatin1(icons::kListChecks), tr("检查项"), this);   // 20261028 ZJH 图标 + 「检查项」
+    pLayout->addWidget(m_pHeader);   // 20261028 ZJH 标题条在表格上面
 
     // 20260907 ZJH 5 列起手行数为 0：真正的行数由 rebuild() 按 checkItemRows() 的过滤结果动态调整
     m_pTable = new QTableWidget(0, 5, this);
@@ -170,7 +177,7 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     m_pTable->verticalHeader()->setDefaultSectionSize(28);          // 20260907 ZJH 简报硬指标：行高 28
     // 20261028 ZJH P3-e（原型 A）：判定列胶囊 + 首格左侧色条由委托画（委托归表格所有，随表格析构）
     m_pTable->setItemDelegate(new CheckTableDelegate(m_pTable));
-    pLayout->addWidget(m_pTable);
+    pLayout->addWidget(m_pTable, 1);   // 20261028 ZJH P3-i：表格吃掉标题条以外的高度
 
     // 20260907 ZJH 行底色直接从令牌算（colorNg/colorMissing 淡化），深浅切换时颜色值本身会变，QSS 重新生成这一步
     // 救不了这些手算的 QBrush——必须显式订阅 Theme::changed 主动 rebuild() 重上一遍色，否则切主题那一刻这张表
@@ -186,6 +193,11 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
         if (nItem < 0 || nItem >= m_vecItems.size()) return;
         emit limitEditRequested(m_vecItems[nItem]);
     });
+}
+
+// 20261028 ZJH P3-i：区块标题条露不露（缺省露；嵌进别的版面的宿主藏掉）
+void CheckItemTable::setHeaderShown(bool bShown) {   // 20261028 ZJH bShown：露不露
+    m_pHeader->setVisible(bShown);   // 20261028 ZJH 藏起来不占高度
 }
 
 void CheckItemTable::setLimitEditable(bool bOn) {

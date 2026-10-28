@@ -14,6 +14,8 @@ class QTimer;
 
 namespace quartz::ui {
 
+class EmptyState;   // 20261028 ZJH P3-g：空状态
+
 class AlarmPanel : public QWidget {
     Q_OBJECT
 public:
@@ -33,6 +35,7 @@ private:
     QLabel*       m_pCount = nullptr;
     QPushButton*  m_pAckAll = nullptr;
     QTableWidget* m_pTable = nullptr;
+    EmptyState*   m_pEmpty = nullptr;          // 20261028 ZJH P3-g：没有报警时代替表格
     QTimer*       m_pRebuildTimer = nullptr;   // 20260915 ZJH 合并重摆
     bool          m_bDirty = false;
 };

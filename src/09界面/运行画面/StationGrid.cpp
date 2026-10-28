@@ -1,4 +1,5 @@
 #include "StationGrid.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "GridShape.h"
 #include "ImageViewPort.h"   // 20260913 ZJH H1 P3：格内视图的窄接口（不再需要 HalconView 的完整类型）
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
@@ -24,11 +25,11 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     auto* pOuter = new QVBoxLayout(this);
     m_pOuter = pOuter;   // 20261007 ZJH P2-5b 记下：挂提示条时插到最上面
     pOuter->setContentsMargins(0, 0, 0, 0);
-    pOuter->setSpacing(2);
+    pOuter->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
     // 20261007 ZJH P2-5b FCPI 过滤条：「只显示 WS1（PLC 切换显示）」+「显示全部」（滤着才显示）
     m_pFilterBar = new QWidget(this);
     auto* pFilterLay = new QHBoxLayout(m_pFilterBar);
-    pFilterLay->setContentsMargins(4, 0, 4, 0);
+    pFilterLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
     m_pLblFilter = new ElidedChip(m_pFilterBar);
     auto* pBtnShowAll = new QPushButton(tr("显示全部"), m_pFilterBar);
     pFilterLay->addWidget(m_pLblFilter, 1);
@@ -42,7 +43,7 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     });
     m_pPagerBar = new QWidget(this);
     auto* pPagerLay = new QHBoxLayout(m_pPagerBar);
-    pPagerLay->setContentsMargins(4, 0, 4, 0);
+    pPagerLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
     m_pBtnPrev = new QPushButton(tr("上一页"), m_pPagerBar);                       // 20261028 ZJH P3-b：字里去掉了 ◀
     m_pBtnPrev->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));    // 20261028 ZJH P3-b：左箭头图标（原字前的 ◀）
     m_pBtnNext = new QPushButton(tr("下一页"), m_pPagerBar);                       // 20261028 ZJH P3-b：字里去掉了 ▶
@@ -60,7 +61,7 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     auto* pHost = new QWidget(this);
     m_pGridLayout = new QGridLayout(pHost);
     // 20260907 ZJH 评审修复轮 1 M6 订正出处：格间距 4 是设计 §2.1 给定的数字，简报 Step 2 只是转引，不是本任务凭空定的
-    m_pGridLayout->setSpacing(4);
+    m_pGridLayout->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pOuter->addWidget(pHost, 1);
     connect(m_pBtnPrev, &QPushButton::clicked, this, [this] { setPage(m_nPage - 1); });
     connect(m_pBtnNext, &QPushButton::clicked, this, [this] { setPage(m_nPage + 1); });

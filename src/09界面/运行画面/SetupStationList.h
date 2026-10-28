@@ -15,6 +15,8 @@ class QListWidget;
 class QListWidgetItem;
 class QPushButton;
 
+namespace quartz::ui { class RegionHeader; }   // 20261028 ZJH P3-i：区块标题条
+
 namespace quartz::ui {
 
 // 20261024 ZJH 列表的一行
@@ -38,6 +40,7 @@ public:
     QPushButton* removeButton() const { return m_pRemove; }
     QPushButton* renameButton() const { return m_pRename; }   // 20261024 ZJH P2-a5
     QLabel*      titleLabel() const { return m_pTitle; }
+    RegionHeader* regionHeader() const { return m_pHeader; }   // 20261028 ZJH P3-i：顶上的区块标题条（用例看）
 
 signals:
     void stationClicked(const QString& strName);   // 20261024 ZJH 用户点了一行（切到这个工位）
@@ -48,7 +51,8 @@ signals:
 private:
     void syncRemoveEnabled();   // 20261024 ZJH 没选中不能删
 
-    QLabel*      m_pTitle = nullptr;    // 20261024 ZJH 「工位（N 个……）」
+    QLabel*      m_pTitle = nullptr;    // 20261024 ZJH 「工位（N 个……）」（20261028 ZJH P3-i：标题条上的字标签）
+    RegionHeader* m_pHeader = nullptr;  // 20261028 ZJH P3-i：区块标题条（图标 + 「工位（N 个）」+ 右侧「加工位」）
     QPushButton* m_pAdd = nullptr;      // 20261024 ZJH 「＋ 加工位」
     QListWidget* m_pList = nullptr;     // 20261024 ZJH 工位行
     QPushButton* m_pRemove = nullptr;   // 20261024 ZJH 「删除工位」

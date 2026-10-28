@@ -1,5 +1,6 @@
 // 20261005 ZJH BetterVision 对位复刻 P1-6a：运行画面的对位面板（说明见 AlignStatusPanel.h）
 #include "AlignStatusPanel.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "AlignStatusRows.h"   // alignStatusHeaders / alignStatusRows：与对位窗口运行页同一份文字
 #include "ElidedChip.h"        // 会让路的摘要标签
@@ -37,8 +38,8 @@ QColor panelToneColor(AlignTone eTone) {
 
 AlignStatusPanel::AlignStatusPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);      // 20261005 ZJH 竖排：摘要 + 表
-    pLayout->setContentsMargins(6, 6, 6, 6);    // 20261005 ZJH 与报警面板同样的边距
-    pLayout->setSpacing(4);                     // 20261005 ZJH 间距
+    pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));    // 20261005 ZJH 与报警面板同样的边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)）
+    pLayout->setSpacing(uiTokens().nSpace1);                     // 20261005 ZJH 间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     m_pSummary = new ElidedChip(this);          // 20261005 ZJH 摘要（宽度不够时省略，不撑窗口）
     pLayout->addWidget(m_pSummary);   // 20261005 ZJH 摆上摘要
     const QStringList lstHeaders = alignStatusHeaders(true);   // 20261005 ZJH 简表表头

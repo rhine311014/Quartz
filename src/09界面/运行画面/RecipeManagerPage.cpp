@@ -7,6 +7,7 @@
 #include "Theme.h"   // 坏消息红字
 #include "IconNames.h"   // 20261028 ZJH P3-b：返回按钮的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-g：右栏缺省页改空状态
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -101,9 +102,10 @@ RecipeManagerPage::RecipeManagerPage(const vision::ToolRegistry& registry, QWidg
     // ---- 右栏：提示 | 对比 | 写入其它配方 ----
     m_pRight = new QStackedWidget(this);
     m_pRight->setObjectName(QStringLiteral("recipeRight"));
-    m_pHint = new QLabel(tr("在左边选一份配方，点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方"), this);
-    m_pHint->setWordWrap(true);
-    m_pHint->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    // 20261028 ZJH P3-g（审核 V12）：右栏缺省页原来是左上角一段折行字，改成居中的空状态（图标 + 标题 + 说明）
+    m_pHint = new EmptyState(this);   // 20261028 ZJH 空状态（右栏缺省页）
+    m_pHint->setContent(QString::fromLatin1(icons::kRecipe), tr("在左边选一份配方"),   // 20261028 ZJH 图标 + 标题
+                        tr("点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方"));   // 20261028 ZJH 原来那段说明
     m_pDiff = new RecipeDiffPanel(this);
     m_pPush = new RecipePushPanel(registry, this);
     m_pRight->addWidget(m_pHint);

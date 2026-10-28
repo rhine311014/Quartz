@@ -1,4 +1,5 @@
 #include "LinkStatusStrip.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 
 #include "LinkStatusText.h"
 #include "Theme.h"
@@ -14,8 +15,8 @@ namespace quartz::ui {
 LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
     setFixedHeight(30);   // 20260914 ZJH 与底栏（32）同一家族的横栏，略矮一点表示它是从属的一条
     auto* pLayout = new QHBoxLayout(this);
-    pLayout->setContentsMargins(12, 0, 12, 0);   // 与 TopBar/StatusFooter 同一套边距，视觉上才像一家
-    pLayout->setSpacing(8);
+    pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 与 TopBar/StatusFooter 同一套边距，视觉上才像一家（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
+    pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
 
     auto* pTitle = new QLabel(tr("主从"), this);
     pTitle->setObjectName(QStringLiteral("chip"));
@@ -25,7 +26,7 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
     // 往子布局里追加不会打乱后面漏件/横幅/按钮的位置
     m_pLinksLayout = new QHBoxLayout();
     m_pLinksLayout->setContentsMargins(0, 0, 0, 0);
-    m_pLinksLayout->setSpacing(8);
+    m_pLinksLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)
     pLayout->addLayout(m_pLinksLayout);
 
     m_pMissedChip = new QLabel(this);
@@ -49,7 +50,7 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-e（设计 §5）：手算的红底白字 QLabel 换成出错级的行内横幅（淡红底 + 左 3 px 红条 + 出错图标），与全软件的出错提示一个样；
     // 颜色归全局样式表按令牌给，切主题不用手动重上色。横幅的字本来就是纯文字（PlainText，工位名来自方案 JSON 不解析）；没字自己藏起
     m_pBanner = new InlineBanner(this);
-    m_pBanner->layout()->setContentsMargins(10, 2, 8, 2);   // 20261028 ZJH 横栏只有 30 高：上下边距收到 2（左边仍让出色条）
+    m_pBanner->layout()->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace1, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261028 ZJH 横栏只有 30 高：上下边距收到最小一档 4（左边仍让出色条）（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(10, 2, 8, 2)）
     pLayout->addWidget(m_pBanner, 0, Qt::AlignVCenter);
 
     // 20260914 ZJH 「复位对齐」：只在有错位时可点。架构线故意不自动对齐（自动修会把故障悄悄抹平），
