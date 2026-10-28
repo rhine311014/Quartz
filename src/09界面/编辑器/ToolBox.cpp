@@ -1,10 +1,10 @@
 #include "ToolBox.h"
 
-#include "DotIcon.h"
 #include "FlowCanvas.h"
 #include "Theme.h"
 #include "ToolCatalog.h"
 #include "IconNames.h"       // 20261028 ZJH P3-i：标题条图标名
+#include "Icons.h"           // 20261028 ZJH P3-z：类别行的彩底方块图标（themedTileIcon）
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
 #include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
@@ -90,7 +90,9 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     m_pTree->setHeaderHidden(true);
     m_pTree->setDragEnabled(true);
     m_pTree->setDragDropMode(QAbstractItemView::DragOnly);   // 简报：只拖出，不接受拖入（本控件不是拖放目标）
-    m_pTree->setIconSize(QSize(12, 12));   // 同 RailBar 的既有约定：与 dotIcon() 画布尺寸一致，不被 Qt 自动缩放糊掉
+    // 20261028 ZJH P3-z（设计 §2，原型 A）：图标只挂在类别行上（彩底方块 + 白色线性图标），18 逻辑像素（原型 .catico 18 px 色块压 12 px 图标；
+    // 16 px 时图标只剩 11 px、线宽不到 1 px 发虚）；图标引擎按缩放比渲染、不发糊。原来是工具行上 12 px 的类别色点（同 RailBar 的既有约定：与 dotIcon() 画布尺寸一致）
+    m_pTree->setIconSize(QSize(18, 18));   // 20261028 ZJH 类别色块 18 × 18 逻辑像素
     pLayout->addWidget(m_pTree, 1);
     // 20261011 ZJH Q2b-T4：双击 / 回车 / 空格工具项 = 加进流程（插到选中工具下方，由编辑器决定插哪）
     m_pTree->fnActivate = [this](QTreeWidgetItem* pItem) { activateItem(pItem); };
@@ -134,8 +136,7 @@ void ToolBox::rebuildTree() {
     // 归到同一个一级项下，即使以后目录表顺序改成交错也不会重复建出两个同名类别节点。数据量只有个位数
     // （ToolCategory 全部枚举值加起来 7 个），线性扫描足够快，不必为此建索引（同 ToolCatalog::info() 的既有取舍）
     QVector<QPair<ToolCategory, QTreeWidgetItem*>> vecCategoryItems;
-    const ThemeTokens& tokens = Theme::instance().tokens();
-    const qreal dDpr = m_pTree->devicePixelRatioF();   // 20260907 ZJH 终审 m：局部量补 d 前缀（double/qreal），与全项目命名规范一致
+    // 20261028 ZJH P3-z：原来这里先取令牌与缩放比给工具行画类别色点；图标改挂类别行、由图标引擎在画的那一刻取令牌与缩放比，不再预先取
 
     for (const ToolInfo& info : ToolCatalog::all()) {
         if (info.bHiddenByDefault && !m_bShowHidden) continue;   // Template 等缺省隐藏项
@@ -147,13 +148,18 @@ void ToolBox::rebuildTree() {
         if (!pCategoryItem) {
             pCategoryItem = new QTreeWidgetItem(m_pTree);
             pCategoryItem->setText(0, ToolCatalog::categoryName(info.category));
+            // 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标……类别色照旧」，原型 A 的类别色块）：类别行挂彩底方块图标——
+            // 底色是类别色（画的那一刻按当前主题取，切深浅不用重建树）、上面压这个类别的白色线性图标
+            const ToolCategory category = info.category;   // 20261028 ZJH 按值捕获给取色函数（info 是循环变量）
+            pCategoryItem->setIcon(0, themedTileIcon(ToolCatalog::categoryIconName(category),
+                                                     [category](const ThemeTokens& t) { return ToolCatalog::categoryColor(category, t); }));   // 20261028 ZJH 类别色
             // 20260907 ZJH 一级类别项不设 Qt::UserRole：ToolBoxTree::mimeData() 靠"这个角色有没有值"区分
             // 一级/二级项，类别项绝不能意外带上类型名字符串，否则会被误判成可拖拽的工具项
             vecCategoryItems.push_back({info.category, pCategoryItem});
         }
 
         auto* pToolItem = new QTreeWidgetItem(pCategoryItem);
-        pToolItem->setIcon(0, dotIcon(ToolCatalog::categoryColor(info.category, tokens), dDpr));
+        // 20261028 ZJH P3-z：工具行不再挂类别色点（原型 A：类别色只在类别行的色块上，工具行只有名字），原来是 dotIcon(类别色, 缩放比)
         pToolItem->setText(0, info.strDisplay);
         // 20260918 ZJH P2（用户 09-18 对照 XXVision，它的算子卡片悬停就有一句功能简述）：把 ToolCatalog 里
         // 早就写好的 strHint 挂成 tooltip。此前这句话只在「按目的选工具」那个向导里用得到，工具箱自己

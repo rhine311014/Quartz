@@ -37,6 +37,8 @@
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
 //   p3h       20261028 ZJH P3-h：常驻折行说明收进 ⓘ——系统设置页（常规四项、标题旁一句、存储页数据根与「磁盘与清理」页签）、上下限总表表头、
 //             「改工位名」小框；ⓘ 提示是原句、紧跟它解释的控件、普通标签不再带这些长句
+//   p3z       20261028 ZJH P3-z 终审规范轴补缺：工具库类别图标、运行态 chip 不带字形（左状态图标 + 右下拉箭头）、节点设置条按钮图标、
+//             SPC 限线标签在右半边、数值框套主题后箭头还在（悬停 / 按下 / 到限的底色）、高分屏位图按缩放比建
 //   p3gi      20261028 ZJH P3-g / i：调机态区块缝 8 px、工位列表 / 工具库 / 工具面板的区块标题条；生产画面检查项与工位节点栏的标题条；
 //             判定块停着写「待机」（面板底 + 边框 + 次要字色）；报警面板空状态；工具面板「还没选工具」「还没试跑」空状态（试跑一帧发信号）；
 //             评审补：答不出（--）同安静样式、取消选中切回快速信息页、上下限总表 / 流程清单空状态双向、回看藏标题条、试跑请求接到编辑器
@@ -125,6 +127,13 @@
 #include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
 #include "ToolWorkspace.h"      // 20261028 ZJH P3-g / i 被测：工具面板的空状态与标题条（场景 p3gi）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
+#include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
+#include "NodeSetupBar.h"       // 20261028 ZJH P3-z 被测：节点设置条按钮图标（场景 p3z）
+#include "CalibWizard.h"        // 20261028 ZJH P3-z 被测：标定向导示意图按缩放比建（场景 p3z）
+#include "LineStateView.h"      // 20261028 ZJH P3-z：运行态 chip 的产线视图（场景 p3z）
+#include "ToolCatalog.h"        // 20261028 ZJH P3-z：类别色（场景 p3z）
+#include <QStyleOptionSpinBox>  // 20261028 ZJH P3-z：数值框选项（场景 p3z）
+#include <QPainter>             // 20261028 ZJH P3-z：让样式直接把数值框画进图里（场景 p3z）
 #include "EditorToolBar.h"      // 20261028 ZJH P3-g 被测：「试跑一帧」请求接到编辑器（工具条提示区，场景 p3gi）
 #include "HistoryPanel.h"       // 20261028 ZJH P3-i 被测：回看里的检查项表藏标题条（场景 p3gi）
 #include "FlowListView.h"       // 20261028 ZJH P3-g 被测：流程清单空状态双向换（场景 p3gi）
@@ -4862,7 +4871,10 @@ int scenarioUiP1() {
     pWin->setLineRuntime(pRt);
     pump(150);
     expect(pSingle->isVisibleTo(pBar) && pSingle->isEnabled(), "ready: the single-run button is shown and enabled");
-    expect(pBar->runChipText().endsWith(QStringLiteral(" ▾")), "the run chip shows its menu arrow", pBar->runChipText());
+    // 20261028 ZJH P3-z：菜单箭头从字里的「 ▾」换成 chip 右边的 chevron-down 图标
+    auto* pRunChipArrow = dynamic_cast<ElidedChip*>(pBar->runChipWidget());   // 20261028 ZJH 运行态 chip
+    expect(pRunChipArrow && pRunChipArrow->chipTrailingIconName() == QString::fromLatin1(icons::kChevronDown) && !pBar->runChipText().contains(QChar(u'▾')),
+           "the run chip shows its menu arrow as a trailing icon", pBar->runChipText());
     pSingle->click();
     pump(300);
     expect(pFake->bStarted, "a click on single run starts a single job");
@@ -5365,6 +5377,7 @@ int scenarioStatusColorsP3e() {
     CheckItemRow rowNotJudged;   // 20261028 ZJH 判定停用的节点行
     rowNotJudged.state = CheckRowState::Ng;
     rowNotJudged.strVerdict = QStringLiteral("未判");
+    rowNotJudged.bNotJudged = true;   // 20261028 ZJH P3 终审：胶囊样式改按这个标志认（行表 checkTableRows 由 NodeError::bNotJudged 给）
     const CheckPillLook lookNotJudged = checkPillLook(checkPillOf(rowNotJudged), tDark);   // 20261028 ZJH 它的胶囊颜色
     expect(checkPillOf(rowNotJudged) == CheckPill::NotJudged && !lookNotJudged.colorFill.isValid() && lookNotJudged.colorBorder == tDark.colorNgText,
            "a not-judged row draws an outlined red pill, not a solid one");
@@ -5859,6 +5872,10 @@ int scenarioEmptyRegionP3gi(const QString& strRoot) {
     CheckItemTable* pHistChecks = pHistory ? pHistory->findChild<CheckItemTable*>() : nullptr;      // 20261028 ZJH 它里面那张检查项表
     expect(pHistChecks && pHistChecks->regionHeader() && !pHistChecks->regionHeader()->isVisibleTo(pHistChecks),
            "the history replay check table hides its region header");
+    // 20261028 ZJH P3-z 实机截图补：开机停着（台架没给运行时 = 不在跑）时运行画面自己的判定块就是待机——原来切到还没出过记录的工位摆 None（「--」+「耗时 0 ms」）
+    auto* pWinVerdict = pWin->findChild<VerdictBlock*>(QStringLiteral("verdictBlock"));   // 20261028 ZJH 运行画面右上的判定块
+    expect(pWinVerdict && pWinVerdict->isIdle() && pWinVerdict->bigText() == QStringLiteral("待机"), "after start-up with the line stopped the verdict block reads standby",
+           pWinVerdict ? pWinVerdict->bigText() + QStringLiteral(" | ") + pWinVerdict->smallText() : QStringLiteral("no verdict block"));
     // ---- ② 判定块停着：待机、安静样式 ----
     auto* pVerdict = new VerdictBlock();   // 20261028 ZJH 单独一块（故意不释放）：定尺寸好取像素
     pVerdict->resize(240, 160);
@@ -7243,6 +7260,244 @@ int scenarioRecipeMenus(const QString& strRoot) {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261028 ZJH P3-z 场景 p3z（终审规范轴补缺，设计 2026-10-28-quartz-p3-visual-system-design.md §2 §3 §4 §6）：
+// ① 工具库类别行挂彩底方块图标（非空、互不相同、色块是类别色），工具行不再挂圆点；
+// ② 顶栏运行态 chip：状态挂左边图标（在跑 circle-dot / 出错 circle-x / 停着 circle），字里没有 ● ○ ✕ ▾ …，接产线视图时右边挂 chevron-down 并真画出来；
+// ③ 节点设置条每颗按钮都有图标与提示；④ SPC 限线标签画在右半边；⑤ 数值框套上主题后上 / 下钮的箭头还在（代理样式画），到下限那颗是禁用色，
+//    悬停起凸起底、按下起主色底；⑥ 高分屏：控件库小图标、标定向导示意图按缩放比建位图
+// ============================================================================
+namespace {
+// 20261028 ZJH 测选项用的数值框：initStyleOption 是受保护的，借子类拿一份与画时同口径的选项
+class P3zSpinBox : public QSpinBox {
+public:
+    using QSpinBox::QSpinBox;   // 20261028 ZJH 沿用基类构造
+    QStyleOptionSpinBox option() const {   // 20261028 ZJH 交回此刻的选项
+        QStyleOptionSpinBox opt;   // 20261028 ZJH 空选项
+        initStyleOption(&opt);     // 20261028 ZJH 按控件此刻的状态填
+        return opt;                // 20261028 ZJH 交回
+    }
+};
+}   // namespace
+
+int scenarioSpecGapsP3z() {
+    p3UseTempThemeSettings();                     // 20261028 ZJH 要切主题：设置先换到临时目录
+    Theme::instance().apply(ThemeKind::Dark);     // 20261028 ZJH 装代理样式 + 全局样式表（子进程起来时还没有）
+    pump(50);
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH 深色令牌
+    // 20261028 ZJH 一块区域里接近给定颜色的像素有几个（抗锯齿差几级：容差 40、只认大半不透明的）
+    const auto fnCount = [](const QImage& img, const QRect& rc, const QColor& c) {
+        const QImage a = img.convertToFormat(QImage::Format_ARGB32);   // 20261028 ZJH 非预乘，好比颜色
+        int n = 0;   // 20261028 ZJH 个数
+        for (int y = qMax(0, rc.top()); y <= qMin(a.height() - 1, rc.bottom()); ++y)
+            for (int x = qMax(0, rc.left()); x <= qMin(a.width() - 1, rc.right()); ++x) {
+                const QColor p = a.pixelColor(x, y);
+                if (p.alpha() >= 128 && qAbs(p.red() - c.red()) + qAbs(p.green() - c.green()) + qAbs(p.blue() - c.blue()) <= 40) ++n;
+            }
+        return n;   // 20261028 ZJH 交回个数
+    };
+    // 20261028 ZJH 逻辑矩形 → 抓图上的物理像素矩形
+    const auto fnPhys = [](const QRect& rc, qreal dDpr) {
+        return QRect(qRound(rc.left() * dDpr), qRound(rc.top() * dDpr), qRound(rc.width() * dDpr), qRound(rc.height() * dDpr));
+    };
+    // ---- ① 工具库类别图标 ----
+    auto* pBox = new ToolBox();   // 20261028 ZJH 故意不释放（进程收尾一把杀）
+    auto* pTree = pBox->findChild<QTreeWidget*>();   // 20261028 ZJH 里面那棵树
+    expect(pTree && pTree->topLevelItemCount() >= 6, "the tool library lists its categories", pTree ? QString::number(pTree->topLevelItemCount()) : QStringLiteral("no tree"));
+    if (pTree) {
+        QSet<QString> setIconNames;   // 20261028 ZJH 见过的类别图标名
+        bool bAllIcons = true;        // 20261028 ZJH 每个类别行都有图标
+        bool bAllCatColour = true;    // 20261028 ZJH 每个图标里都有类别色
+        bool bToolDots = false;       // 20261028 ZJH 有没有工具行还挂着圆点
+        for (int i = 0; i < pTree->topLevelItemCount(); ++i) {   // 20261028 ZJH 逐个类别行
+            QTreeWidgetItem* pCat = pTree->topLevelItem(i);
+            const QIcon icon = pCat->icon(0);   // 20261028 ZJH 类别图标
+            if (icon.isNull()) bAllIcons = false;
+            setIconNames.insert(icon.name());
+            // 20261028 ZJH 按第一个工具认是哪一类，取它的类别色
+            const ToolCategory cat = pCat->childCount() > 0 ? ToolCatalog::info(pCat->child(0)->data(0, Qt::UserRole).toString()).category : ToolCategory::Other;
+            const QColor colorCat = ToolCatalog::categoryColor(cat, t);   // 20261028 ZJH 类别色
+            if (fnCount(icon.pixmap(QSize(16, 16)).toImage(), QRect(0, 0, 64, 64), colorCat) < 10) bAllCatColour = false;
+            for (int k = 0; k < pCat->childCount(); ++k)   // 20261028 ZJH 工具行
+                if (!pCat->child(k)->icon(0).isNull()) bToolDots = true;
+        }
+        expect(bAllIcons, "every tool library category row carries an icon");
+        expect(setIconNames.size() == pTree->topLevelItemCount(), "the category icons are all different", QStringList(setIconNames.values()).join(QLatin1Char(',')));
+        expect(bAllCatColour, "each category icon is filled with its category colour");
+        expect(!bToolDots, "tool rows no longer carry a colour dot");
+    }
+    // ---- ② 顶栏运行态 chip ----
+    auto* pBar = new TopBar();   // 20261028 ZJH 故意不释放
+    pBar->resize(1600, 44);
+    pBar->setRunControlAvailable(true);
+    pBar->show();
+    pump(50);
+    auto* pChip = dynamic_cast<ElidedChip*>(pBar->runChipWidget());   // 20261028 ZJH 运行态 chip
+    expect(pChip != nullptr, "the run chip exists");
+    if (!pChip) return g_nFails;
+    // 20261028 ZJH 字里有没有拿来当图标的字形
+    const auto fnGlyphFree = [](const QString& s) {
+        for (const QChar c : QStringLiteral("●○✕▾…◉"))
+            if (s.contains(c)) return false;   // 20261028 ZJH 有：不干净
+        return true;                            // 20261028 ZJH 没有
+    };
+    pBar->setRunning(true);   // 20261028 ZJH 没接产线视图：在跑
+    pump(20);
+    expect(pChip->chipIconName() == QString::fromLatin1(icons::kCircleDot) && fnGlyphFree(pBar->runChipText()) && pChip->chipTrailingIconName().isEmpty(),
+           "running without a line view: circle-dot icon, no glyph in the text, no menu arrow", pBar->runChipText());
+    pBar->setRunning(false);   // 20261028 ZJH 停着
+    pump(20);
+    expect(pChip->chipIconName() == QString::fromLatin1(icons::kCircle) && fnGlyphFree(pBar->runChipText()), "stopped: circle icon, no glyph", pBar->runChipText());
+    LineViewInput in;   // 20261028 ZJH 接上产线视图
+    in.eState = qv::LineState::Error;
+    pBar->setLineView(lineViewOf(in));
+    pump(20);
+    expect(pChip->chipIconName() == QString::fromLatin1(icons::kError) && fnGlyphFree(pBar->runChipText()) && pBar->runChipText().contains(QStringLiteral("出错")),
+           "line error: circle-x icon and the plain state text", pBar->runChipText());
+    in.eState = qv::LineState::Running;
+    pBar->setLineView(lineViewOf(in));
+    pump(50);
+    expect(pChip->chipIconName() == QString::fromLatin1(icons::kCircleDot) && pChip->chipTrailingIconName() == QString::fromLatin1(icons::kChevronDown)
+               && fnGlyphFree(pBar->runChipText()), "line running: circle-dot icon, chevron-down trailing icon, glyph-free text", pBar->runChipText());
+    {
+        const QImage imgChip = pChip->grab().toImage();   // 20261028 ZJH 抓 chip
+        const qreal dDpr = imgChip.devicePixelRatio();      // 20261028 ZJH 缩放比
+        const int nW = imgChip.width();                     // 20261028 ZJH 物理宽
+        // 20261028 ZJH 右边 20 逻辑 px 里画着次要色的下拉箭头；左边 22 逻辑 px 里画着 OK 绿的状态图标
+        expect(fnCount(imgChip, QRect(nW - qRound(20 * dDpr), 0, qRound(20 * dDpr), imgChip.height()), t.colorTextDim) >= 3,
+               "the chevron is actually drawn at the right end of the chip");
+        expect(fnCount(imgChip, QRect(0, 0, qRound(22 * dDpr), imgChip.height()), t.colorOkText) >= 3, "the state icon is drawn in OK green at the left");
+        expect(pChip->sizeHint().width() >= pChip->fontMetrics().horizontalAdvance(pChip->chipText()) + 2 * 14, "the chip's ideal width makes room for both icons",
+               QString::number(pChip->sizeHint().width()));
+    }
+    // 20261028 ZJH P3-z1 评审次要 1 / 变异 y2：右边图标真的算进理想宽度（与摘掉右边图标时做差；原来那条「≥ 字宽 + 28」框和缩进就够，摘了也绿）
+    {
+        auto* pProbe = new ElidedChip();   // 20261028 ZJH 单独一颗（故意不释放）
+        pProbe->setObjectName(QStringLiteral("chip"));                         // 20261028 ZJH 套顶栏 chip 的样式表（边框 + 内边距）
+        pProbe->setChipIcon(QString::fromLatin1(icons::kCircleDot), IconTone::Ok);
+        pProbe->setChipText(QStringLiteral("运行中 · 3 个工位在跑"));
+        pProbe->show();
+        pump(20);
+        const int nNoTrail = pProbe->sizeHint().width();   // 20261028 ZJH 没有右边图标时的理想宽
+        pProbe->setChipTrailingIcon(QString::fromLatin1(icons::kChevronDown), IconTone::Dim);
+        const int nWithTrail = pProbe->sizeHint().width();   // 20261028 ZJH 有右边图标时的理想宽
+        expect(nWithTrail - nNoTrail >= 16, "the trailing icon adds its own width to the chip's ideal width", QStringLiteral("%1 -> %2").arg(nNoTrail).arg(nWithTrail));
+        // 20261028 ZJH P3-z1 评审重要 1：压到比理想宽窄 40 px——省略后的字 + 右边图标仍放得进内容区（原来按控件宽量、没扣边框内边距，右边图标压在字尾上）
+        pProbe->resize(nWithTrail - 40, pProbe->sizeHint().height());
+        pump(20);
+        const int nTextRight = pProbe->contentsRect().left() + pProbe->margin() + pProbe->indent() + pProbe->fontMetrics().horizontalAdvance(pProbe->text());   // 20261028 ZJH 显示的字右缘
+        expect(pProbe->text() != pProbe->chipText() && nTextRight + 16 <= pProbe->contentsRect().right() + 1,
+               "a narrowed chip elides early enough that the trailing icon does not cover the text",
+               QStringLiteral("text=%1 right=%2 contents=%3").arg(pProbe->text()).arg(nTextRight).arg(pProbe->contentsRect().right()));
+        expect(pProbe->minimumSizeHint().width() >= pProbe->rect().width() - pProbe->contentsRect().width() + pProbe->indent()
+                                                       + pProbe->fontMetrics().horizontalAdvance(QStringLiteral("…")) + 16,
+               "the minimum width keeps the frame, the left icon, an ellipsis and the trailing icon", QString::number(pProbe->minimumSizeHint().width()));
+        pProbe->hide();
+    }
+    // ---- ③ 节点设置条 ----
+    auto* pNsb = new NodeSetupBar();   // 20261028 ZJH 故意不释放
+    const QList<QPushButton*> lstNsb = pNsb->findChildren<QPushButton*>();   // 20261028 ZJH 七颗按钮
+    expect(lstNsb.size() >= 7, "the node setup bar has its buttons", QString::number(lstNsb.size()));
+    for (QPushButton* pB : lstNsb) {
+        expect(!pB->icon().isNull() && !pB->text().isEmpty(), "node setup bar button: icon and text", pB->text());
+        expect(!pB->toolTip().isEmpty() && pB->objectName().startsWith(QStringLiteral("nsb")), "node setup bar button: tooltip and object name", pB->text());
+    }
+    // ---- ④ SPC 限线标签在右半边 ----
+    auto* pSpc = new SpcChart();   // 20261028 ZJH 故意不释放
+    QVector<SpcPoint> vecPts;      // 20261028 ZJH 20 个点
+    for (int i = 0; i < 20; ++i) {
+        SpcPoint pt;
+        pt.dValue = 10.0 + 0.1 * (i % 5);   // 20261028 ZJH 小幅波动
+        vecPts.push_back(pt);
+    }
+    SpcLimits lim;   // 20261028 ZJH 控制限
+    lim.bValid = true;
+    lim.dCenter = 10.2;
+    lim.dUclI = 10.6;
+    lim.dLclI = 9.8;
+    lim.dMrBar = 0.1;
+    lim.dUclMr = 0.33;
+    pSpc->setData(vecPts, lim, false);
+    pSpc->setSpec(9.5, 11.0);   // 20261028 ZJH 规格限也画
+    pSpc->resize(320, 140);
+    pSpc->grab();               // 20261028 ZJH 画一遍（记下标签矩形）
+    const QVector<QRectF>& vecLabels = pSpc->labelRects();   // 20261028 ZJH 五个标签
+    expect(vecLabels.size() == 5, "the I chart draws five limit labels", QString::number(vecLabels.size()));
+    bool bRight = !vecLabels.isEmpty();   // 20261028 ZJH 全在右半边
+    for (const QRectF& rc : vecLabels)
+        if (rc.left() < pSpc->width() / 2.0 || rc.right() > pSpc->width() + 1.0) bRight = false;
+    expect(bRight, "every SPC limit label sits in the right half of the chart", vecLabels.isEmpty() ? QString() : QString::number(vecLabels.first().left()));
+    // ---- ⑤ 数值框上 / 下钮 ----
+    auto* pSpinHost = new QWidget();   // 20261028 ZJH 故意不释放
+    auto* pSpinLay = new QVBoxLayout(pSpinHost);
+    auto* pSpin = new P3zSpinBox(pSpinHost);
+    pSpin->setRange(0, 10);
+    pSpin->setValue(0);   // 20261028 ZJH 在下限：下钮禁用
+    pSpinLay->addWidget(pSpin);
+    pSpinHost->resize(160, 60);
+    pSpinHost->show();
+    pump(80);
+    const QStyleOptionSpinBox optSpin = pSpin->option();   // 20261028 ZJH 此刻的选项
+    const QRect rcUp = pSpin->style()->subControlRect(QStyle::CC_SpinBox, &optSpin, QStyle::SC_SpinBoxUp, pSpin);     // 20261028 ZJH 上钮
+    const QRect rcDown = pSpin->style()->subControlRect(QStyle::CC_SpinBox, &optSpin, QStyle::SC_SpinBoxDown, pSpin); // 20261028 ZJH 下钮
+    expect(rcUp.isValid() && rcDown.isValid(), "the spin box has up and down buttons");
+    // 20261028 ZJH 一块区域里比底色亮出一截的像素有几个（1 倍屏上 10 px 箭头线宽不到 1 px，像素全是与底的混色，按「比底亮」数）
+    const auto fnBrighter = [](const QImage& img, const QRect& rc, const QColor& colorBg, int nMinDiff) {
+        const QImage a = img.convertToFormat(QImage::Format_ARGB32);   // 20261028 ZJH 非预乘
+        int n = 0;   // 20261028 ZJH 个数
+        for (int y = qMax(0, rc.top()); y <= qMin(a.height() - 1, rc.bottom()); ++y)
+            for (int x = qMax(0, rc.left()); x <= qMin(a.width() - 1, rc.right()); ++x) {
+                const QColor p = a.pixelColor(x, y);
+                if ((p.red() + p.green() + p.blue()) - (colorBg.red() + colorBg.green() + colorBg.blue()) >= nMinDiff) ++n;   // 20261028 ZJH 亮出一截
+            }
+        return n;   // 20261028 ZJH 交回个数
+    };
+    {
+        const QImage imgSpin = pSpin->grab().toImage();   // 20261028 ZJH 抓整个数值框（控件自己画的那一路）
+        const qreal dDpr = imgSpin.devicePixelRatio();
+        const int nUpArrow = fnBrighter(imgSpin, fnPhys(rcUp, dDpr), t.colorSunken, 90);   // 20261028 ZJH 上钮里的箭头像素
+        expect(nUpArrow >= 4, "after the theme is applied the real widget still draws its up arrow", QString::number(nUpArrow));
+        // 20261028 ZJH 立体钮被盖掉：上钮里大半是数值框的凹陷底
+        const QRect rcUpPhys = fnPhys(rcUp, dDpr);
+        expect(fnCount(imgSpin, rcUpPhys, t.colorSunken) * 2 >= rcUpPhys.width() * rcUpPhys.height(), "the old bevel is painted over with the box background");
+    }
+    // 20261028 ZJH 悬停 / 按下：按同口径的选项直接让样式画（offscreen 里合成悬停事件不可靠）
+    const auto fnRender = [pSpin](QStyleOptionSpinBox opt) {
+        QImage img(pSpin->size() * 2, QImage::Format_ARGB32_Premultiplied);   // 20261028 ZJH 2 倍缩放比画
+        img.setDevicePixelRatio(2.0);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        pSpin->style()->drawComplexControl(QStyle::CC_SpinBox, &opt, &p, pSpin);   // 20261028 ZJH 整个数值框
+        p.end();
+        return img;   // 20261028 ZJH 交回画好的图
+    };
+    // 20261028 ZJH 2 倍缩放比画一遍平时的样子：箭头线宽够了，颜色认得出——上钮次要色（代理样式画的）、到下限的下钮禁用色
+    const QImage imgNormal2 = fnRender(optSpin);
+    const int nUpDim = fnCount(imgNormal2, fnPhys(rcUp, 2.0), t.colorTextDim);          // 20261028 ZJH 上钮里次要色像素
+    const int nDownFaint = fnCount(imgNormal2, fnPhys(rcDown, 2.0), t.colorTextFaint);  // 20261028 ZJH 下钮里禁用色像素
+    const int nDownDim = fnCount(imgNormal2, fnPhys(rcDown, 2.0), t.colorTextDim);      // 20261028 ZJH 下钮里次要色像素（应没有）
+    expect(nUpDim >= 4, "the up arrow is drawn by the proxy style in the dim text colour", QString::number(nUpDim));
+    expect(nDownFaint >= 4 && nDownDim == 0, "the down button at the minimum draws a disabled arrow", QStringLiteral("%1 / %2").arg(nDownFaint).arg(nDownDim));
+    QStyleOptionSpinBox optHover = optSpin;               // 20261028 ZJH 悬停在上钮
+    optHover.activeSubControls = QStyle::SC_SpinBoxUp;
+    optHover.state |= QStyle::State_MouseOver;
+    const int nHover = fnCount(fnRender(optHover), fnPhys(rcUp, 2.0), t.colorRaised);   // 20261028 ZJH 上钮里凸起底像素
+    expect(nHover * 3 >= fnPhys(rcUp, 2.0).width() * fnPhys(rcUp, 2.0).height(), "hovering the up button raises its background", QString::number(nHover));
+    QStyleOptionSpinBox optPress = optHover;              // 20261028 ZJH 按着上钮
+    optPress.state |= QStyle::State_Sunken;
+    const int nPress = fnCount(fnRender(optPress), fnPhys(rcUp, 2.0), t.colorPrimary);   // 20261028 ZJH 上钮里主色底像素
+    expect(nPress * 3 >= fnPhys(rcUp, 2.0).width() * fnPhys(rcUp, 2.0).height(), "pressing the up button fills it with the primary colour", QString::number(nPress));
+    // ---- ⑥ 高分屏：按缩放比建位图 ----
+    const QPixmap pmSketch = calibModeSketch(CalibWizardMode::Scale, t, 1.5);   // 20261028 ZJH 标定向导示意图
+    expect(pmSketch.width() == 240 && qFuzzyCompare(pmSketch.devicePixelRatio(), 1.5), "the calibration mode sketch is built at the device pixel ratio",
+           QString::number(pmSketch.width()));
+    const QIcon iconKind = uiKindLibraryIcon(uiKinds().first(), 1.5);   // 20261028 ZJH 控件库小图标
+    const QPixmap pmKind = iconKind.pixmap(QSize(18, 18), 1.5);
+    expect(pmKind.width() >= 27, "the designer library icon is built at the device pixel ratio", QString::number(pmKind.width()));
+    Theme::instance().apply(ThemeKind::Dark);   // 20261028 ZJH 收尾：主题留在深色
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -7287,6 +7542,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
     else if (strScenario == QStringLiteral("p3kit")) nRc = scenarioThemedKitP3();            // 20261028 ZJH P3 部件
     else if (strScenario == QStringLiteral("p3h")) nRc = scenarioInfoTipsP3h();              // 20261028 ZJH P3-h 常驻说明收进 ⓘ
+    else if (strScenario == QStringLiteral("p3z")) nRc = scenarioSpecGapsP3z();              // 20261028 ZJH P3-z 终审规范轴补缺
     else if (strScenario == QStringLiteral("p3e")) nRc = scenarioStatusColorsP3e();          // 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式
     else if (strScenario == QStringLiteral("p3gi")) nRc = scenarioEmptyRegionP3gi(strRoot);  // 20261028 ZJH P3-g / i 空状态、判定块待机、区块标题条与缝
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
@@ -7405,6 +7661,14 @@ TEST_CASE("P3-kit ui: inline banner levels, empty state, info tip and region hea
 TEST_CASE("P3-h ui: resident explanations moved into info tips right after what they explain, no plain label keeps the long text") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("p3h"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-z 终审规范轴补缺（设计 §2 §3 §4 §6）
+TEST_CASE("P3-z ui: category icons in the tool library, glyph-free run chip with icons, node setup bar icons, SPC labels on the right, spin arrows kept under the theme, hi-dpi pixmaps") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3z"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

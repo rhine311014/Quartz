@@ -154,7 +154,7 @@ void VerdictBlock::paintEvent(QPaintEvent*) {
         painter.drawText(QRect(0, nTop, width(), nBigH), Qt::AlignCenter, strBig);                       // 20261028 ZJH 「待机」/「--」
         painter.setFont(fLine);   // 20261028 ZJH 小字字体
         painter.drawText(QRect(0, nTop + nBigH + nGap, width(), nLineH), Qt::AlignCenter, smallText());   // 20261028 ZJH 「启动后显示本件判定」/ 件号 · 耗时
-        return;
+        return;                         // 20261028 ZJH 安静样式画完收工
     }
     painter.setPen(Qt::NoPen);          // 20260907 ZJH 色块不描边，圆角矩形只填充
     painter.setBrush(colorBg);

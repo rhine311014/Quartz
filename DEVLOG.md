@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-29]
+
+### 02:15 - P3-z 终审评审与收尾
+- **修改文件**: `src/09界面/主题/`（Theme.cpp、QuartzStyle.h/.cpp、Icons.h/.cpp、IconNames.h、UiMetrics.h、ThemedWidgets.h/.cpp、ThemeTokens.h、ThemedStyle.h）, `运行画面/`（RunWindow.cpp、TopBar.cpp、LineStateView.h/.cpp、ElidedChip.h/.cpp、StationTile.cpp、CheckItemRows.h/.cpp、CheckItemTable.cpp、ViewGeometry.h/.cpp、HalconView.cpp、StatusFooter.cpp 等）, `编辑器/`（ToolBox.h/.cpp、FlowListView.cpp、PreviewStrip.cpp）, `工具目录/ToolCatalog.h/.cpp`, `统计/SpcChart.h/.cpp`, `节点设置/NodeSetupBar.cpp`, `布局/UiDesignerPage.h/.cpp`, `标定页/CalibWizard.h/.cpp`, `工具流程/ToolWorkspace.cpp`, `图像视图/ViewToolBar.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3z）、`TestTheme.cpp`、`TestIcons.cpp`、`TestSpcMath.cpp`、`TestViewGeometry.cpp`、`TestLineStateView.cpp`、`TestCheckItemRows.cpp`、`TestSourceRules.cpp`、`TestUiP1.cpp` 等
+- **修改类型**: 修改
+- **修改内容**: 整个 P3 分支（main...HEAD）跑 mattpocock-skills:code-review 两轴终审（scratchpad p3z-review-standards.md / p3z-review-spec.md），按结果收尾。实机快照（不改注册表、不点界面）抓生产画面查出：开机停着判定块写「--」+「耗时 0 ms」→ onStationSelected 缓存未命中按 lineRunning 分，停着摆待机。规范轴：检查项「未判」改按 CheckItemRow::bNotJudged 认（原来比对翻译后的字）、TopBar 死写对象名；硬违规「逐行注释」「日期前缀」由子代理只补注释（44 个文件新增 523 条、补前缀 136 处，我按「去注释后逐行一致」核过）。设计轴缺口子代理补（.tmp_test/p3/agent-z1-brief.md）：工具库类别彩底方块图标、V15 三处按 dpr 建图、读数字体 readingFontFamilyCss、运行 chip 去 ●○✕▾ 改图标（P3-b 字形例外清单清空）、▼ 提示句、SPC 限线标签挪右端（spcChartLayout）、节点设置条七颗按钮加图标、数值框上下钮在 QuartzStyle::drawSpinButton 里整颗画（样式表写子控件规则会丢代理箭头，TestTheme 钉住不许写）。P3-z1 评审（Sonnet，scratchpad p3z1-review.md）重要 1：ElidedChip 量可用宽没扣样式表边框 / 内边距（P3-c 遗留），右侧箭头压字尾 → textIndentPx / chromeWidthPx 统一口径（量宽、最小宽、画箭头）；次要修：readingFontFamilyCss 用例、kCamera 图标名、tileIconImage 按画布逻辑边长铺满、过期注释订正（RunWindow 三处、README）。取舍：叠加文字底框保持 90%（设计 78% 时 NG 字对比度 3.3:1 过不了 4.5 门槛）；120 列超长不重排（仓库行尾注释惯例）；常量 k 前缀（仓库 1281:7，建议改文档）；图像区 / 右栏页签 / 自定义画面不加标题条；页签选中不加粗；掩模保留语义色；V14 弧线与页签边框；数值框钮 fillRect 与控件库图标 dpr 两处变异存活（测试环境底层样式不画立体边、QIcon 取图按请求尺寸重缩放，测不出 / 等价）。变异 10 处 8 红 2 测不出（见上）；全目标构建 0 警告；全量 4676 例第一遍 2 例返回 -104（boardrobot、wizardrobotchan：都打出了 PASS，退出超过 10 s 宽限——两例都开着机械手 TCP 连接，疑似收尾时线程卡在内核网络操作、TerminateProcess 等它；P3 没动这两个场景的行为，单独连跑 5 次全绿），第二、三遍全绿；i18n 未译 0 漏包 0；节点健康 PASS
+- **关联功能**: 界面 · P3 视觉体系
+
 ## [2026-10-28]
 
 ### 23:30 - P3-h 常驻说明收进 ⓘ

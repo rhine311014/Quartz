@@ -37,7 +37,12 @@ public:
     // 按屏幕缩放比画，切主题跟着变；省略时图标留着、只压文字。原来 chip 里拿 ⚠ ● 这类字符当图标（审核 V6）。
     // 图标位是 QLabel 的缩进（indent），不动内容边距（见 setChipIcon 的注释）
     void setChipIcon(const QString& strIconName, IconTone tone = IconTone::Dim);
-    QString chipIconName() const { return m_strIconName; }
+    QString chipIconName() const { return m_strIconName; }   // 20261028 ZJH 当前左边图标名（用例读）
+
+    // 20261028 ZJH P3-z（设计 §3「运行状态 chip ▾」、§2 不拿 ▾ 这类字当图标）：文字**右边**挂一个图标（如 chevron-down：点开有菜单）；名字空 = 不挂。
+    // 紧跟在显示出来的文字后面（按左对齐算；不是左对齐时贴内容区右缘），宽度算进理想 / 最小宽度——省略时它留着、只压文字
+    void setChipTrailingIcon(const QString& strIconName, IconTone tone = IconTone::Dim);
+    QString chipTrailingIconName() const { return m_strTrailIconName; }   // 20261028 ZJH 当前右边图标名（用例读）
 
     // 宽度可以一路压到一个省略号；高度照旧按基类来（行高不该被动）
     QSize minimumSizeHint() const override;
@@ -53,10 +58,15 @@ protected:
 private:
     void relayoutText();
     int iconPad() const;   // 20261028 ZJH 图标占的左边距（没图标 0）
+    int trailPad() const;  // 20261028 ZJH P3-z：右边图标占的宽度（含与文字之间的空；没图标 0）
+    int textIndentPx() const;   // 20261028 ZJH P3-z1 评审重要 1：字的左缩进（同 QLabel 的算法；有左图标时 = iconPad）
+    int chromeWidthPx() const;  // 20261028 ZJH P3-z1 评审重要 1：样式表边框 + 内边距 + margin 左右合计（字用不到的那一截）
     QString m_strFull;   // 全文。显示的是它按当前宽度省略之后的样子
     Qt::TextElideMode m_elideMode = Qt::ElideRight;   // 20260929 ZJH 从哪头省略（见 setElideMode）
     QString m_strIconName;                  // 20261028 ZJH 图标名（空 = 没有图标）
     IconTone m_iconTone = IconTone::Dim;    // 20261028 ZJH 图标语气
+    QString m_strTrailIconName;             // 20261028 ZJH P3-z：右边图标名（空 = 没有）
+    IconTone m_trailTone = IconTone::Dim;   // 20261028 ZJH P3-z：右边图标语气
 };
 
 }   // namespace quartz::ui

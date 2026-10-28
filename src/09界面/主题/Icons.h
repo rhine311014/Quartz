@@ -15,6 +15,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>   // 20261028 ZJH P3-z：彩底方块图标的底色按令牌现取（std::function）
+
 namespace quartz::ui {
 
 // 20261028 ZJH 图标的语气：取令牌里的哪个颜色
@@ -30,6 +32,15 @@ QImage iconImage(const QString& strName, const QColor& color, int nSizePx = 16, 
 
 // 20261028 ZJH 跟主题走的图标：tone 是平时的颜色，toneChecked 是勾上（QIcon::On）时的颜色；禁用一律禁用字色
 QIcon themedIcon(const QString& strName, IconTone tone = IconTone::Text, IconTone toneChecked = IconTone::OnAccent);
+
+// 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标……类别色照旧」，原型 A 的 .catico：色块 + 白色线性图标）：彩底方块图标——
+// 圆角方块填 colorFill，上面居中压一个 colorGlyph 的线性图标（约 2/3 边长）。nSizePx 逻辑边长、dDpr 屏幕缩放比（同 iconImage）；
+// 名字不存在返回空图。与 iconImage 同一份缓存（切主题清掉）。只在主线程用
+QImage tileIconImage(const QString& strName, const QColor& colorFill, const QColor& colorGlyph, int nSizePx = 16, qreal dDpr = 1.0);
+
+// 20261028 ZJH P3-z：跟主题走的彩底方块图标——底色在**画的那一刻**经 fnFill 按当前令牌取（切深浅不用重设图标）、图标取彩底白字；
+// 禁用时底色换禁用字色。iconName() 交回图标名（用例按它认是哪个图标）
+QIcon themedTileIcon(const QString& strName, std::function<QColor(const ThemeTokens&)> fnFill);
 
 int iconCacheSize();     // 20261028 ZJH 缓存里有几张位图（测试用）
 void clearIconCache();   // 20261028 ZJH 清缓存（Theme::apply 切主题时调）

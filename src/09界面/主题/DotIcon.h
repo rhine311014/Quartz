@@ -5,6 +5,8 @@
 // 保留，只把「.cpp 里的 static 自由函数」改成「头文件 inline 函数」：inline 函数在多个 .cpp 里被 ODR 合并成
 // 同一份定义，函数内 static QHash 缓存因此是全程序唯一一份——RailBar 与 ToolBox 两处即使颜色取值表完全不
 // 重叠，缓存依旧各自生效（只是多存几条，互不影响），不会因为搬进头文件而失效或变成各 TU 一份互不可见
+// 20261028 ZJH P3-z 订正：ToolBox 的类别色点已换成类别行的彩底方块图标（Icons.h 的 themedTileIcon），不再用这里；
+// 流程清单（FlowListView）的类别色点改用这里（原来自己画 1× 位图，高分屏发糊，审核 V15）
 #include <QColor>
 #include <QHash>
 #include <QIcon>

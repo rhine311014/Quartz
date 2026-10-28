@@ -19,6 +19,7 @@
 
 namespace quartz::ui {
 
+// 20261028 ZJH 配方行状态 → 图标名（撞号 / 当前 / 缺省 / 其余，次序即优先级）
 const char* recipeRowIconName(bool bNoConflict, bool bCurrent, bool bDefault) {
     if (bNoConflict) return icons::kAlarm;   // 20261028 ZJH 撞号：警示
     if (bCurrent) return icons::kPlay;       // 20261028 ZJH 正在跑
@@ -128,7 +129,7 @@ void RecipeManagerPage::setMessage(const QString& strText, bool bBad) {
     m_pMessage->setText(strText);
     // 20261028 ZJH P3-e 评审（审核 V18）：坏消息红字登记成跟主题（原来烘死当时的令牌色，切主题停在旧色）；好消息清掉照常色
     if (bBad) bindThemedColor(m_pMessage, &ThemeTokens::colorNgText);
-    else clearThemedStyle(m_pMessage);
+    else clearThemedStyle(m_pMessage);   // 20261028 ZJH 好消息：清掉行内样式（照常色）
     m_pMessage->setVisible(!strText.isEmpty());
 }
 

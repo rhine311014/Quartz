@@ -26,9 +26,16 @@ class QTableWidget;
 class QCheckBox;
 class QPlainTextEdit;
 
+class QPixmap;   // 20261028 ZJH P3-z：calibModeSketch 的返回类型
+
 namespace quartz::ui {
 
 class HalconView;
+struct ThemeTokens;   // 20261028 ZJH P3-z：calibModeSketch 的形参
+
+// 20261028 ZJH P3-z（设计 §2，审核 V15）：「选模式」页每种模式的示意图（逻辑 160×90），按 dDpr 建物理像素位图并记下缩放比——高分屏不糊。
+// 纯绘制函数（只读令牌），用例直接调
+QPixmap calibModeSketch(CalibWizardMode mode, const ThemeTokens& t, qreal dDpr);
 
 class CalibWizard : public QDialog {
     Q_OBJECT

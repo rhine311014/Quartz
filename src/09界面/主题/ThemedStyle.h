@@ -27,7 +27,7 @@ inline QString themedStyleBinderName() { return QStringLiteral("quartzThemedStyl
 // 不加 Q_OBJECT（没有自己的信号槽，不进 moc；连接用 lambda + 本对象当上下文）
 class ThemedStyleBinder final : public QObject {
 public:
-    explicit ThemedStyleBinder(QWidget* pWidget) : QObject(pWidget), m_pWidget(pWidget) {
+    explicit ThemedStyleBinder(QWidget* pWidget) : QObject(pWidget), m_pWidget(pWidget) {   // 20261028 ZJH 挂在控件下（随控件一起销毁），记下控件
         setObjectName(themedStyleBinderName());   // 20261028 ZJH 再登记时按名字找回
         // 20261028 ZJH 上下文 = 本对象：控件析构 → 本对象析构 → 连接自动断开
         connect(&Theme::instance(), &Theme::changed, this, [this](const ThemeTokens& t) { apply(t); });

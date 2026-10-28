@@ -89,6 +89,8 @@
 `QHash<QPair<QRgb,int>,QIcon>` 按「颜色+dpr 百分位」缓存，避免每次刷新都新建 `QPixmap`），从 U1-a `RailBar.cpp` 里画工位/
 节点状态圆点的文件内 `static` 实现抽出，供 `RailBar`（状态圆点，`Qt::DecorationRole`）与 `编辑器/ToolBox`（工具分类圆点）
 共用，两处不再各画一份；inline 函数被多个 `.cpp` ODR 合并后，函数内 `static QHash` 缓存全程序唯一一份。
+（20261028 ZJH P3-z 订正：`编辑器/ToolBox` 已不用圆点——类别行改挂「类别色方块 + 白色类别图标」（`主题/Icons.h` 的 `themedTileIcon`）；
+`dotIcon` 现在的用户是 `RailBar`、`编辑器/FlowListView`、`设备页/CommPage`、`节点设置/ModelPage`。）
 
 ## 连线即数据（2026-09-18 P1，用户对照参考软件 XXVision）
 

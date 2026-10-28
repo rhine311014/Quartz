@@ -116,6 +116,11 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
     CHECK(overlayLinePx(0.2, 1.0) == 1);
     CHECK(overlayFontPx(1.5) > overlayFontPx(1.0));
     CHECK(overlayHalconFont(1.0) == QStringLiteral("Microsoft YaHei UI-Normal-13"));   // 20261028 ZJH HALCON set_font：FONTNAME-STYLE-像素
+    // 20261028 ZJH P3-z（设计 §6「两个引擎同粗同色」）：HALCON 叠加字的底框色与 GL 的底衬同一个来源——色与 alpha 拼成 '#rrggbbaa'
+    const QColor colorBacking = overlayLabelBacking();   // 20261028 ZJH GL 引擎的底衬
+    CHECK(colorBacking.rgb() == QColor(Qt::black).rgb());   // 20261028 ZJH 黑底
+    CHECK(overlayHalconBoxColor() == (colorBacking.name() + QString::number(colorBacking.alpha(), 16).rightJustified(2, QLatin1Char('0'))).toLatin1());   // 20261028 ZJH 同色同 alpha
+    CHECK(overlayHalconBoxColor() == QByteArrayLiteral("#000000e6"));   // 20261028 ZJH 此刻 90% 黑（设计写 78%，对比度用例拦着，见 overlayLabelBacking 的注释）
 
     ParamSpec spec;
     spec.type = ParamType::Roi;

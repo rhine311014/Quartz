@@ -18,9 +18,9 @@
 
 #include <functional>
 
-class QHBoxLayout;
+class QHBoxLayout;   // 20261028 ZJH RegionHeader 的横排布局（只存指针，不必引全头）
 class QPainter;      // 20261028 ZJH P3-g：paintEmptyState 的参数
-class QPushButton;
+class QPushButton;   // 20261028 ZJH 横幅 / 空状态的动作按钮（只存指针）
 
 namespace quartz::ui {
 
@@ -30,18 +30,18 @@ namespace quartz::ui {
 class InlineBanner : public QFrame {
     Q_OBJECT
 public:
-    enum class Level { Info, Warn, Error };
-    explicit InlineBanner(QWidget* pParent = nullptr);
+    enum class Level { Info, Warn, Error };   // 20261028 ZJH 横幅三档：提示 / 警示 / 出错
+    explicit InlineBanner(QWidget* pParent = nullptr);                             // 20261028 ZJH 建图标、文字、动作按钮三件；初始是一条藏起的提示档横幅
     void setMessage(Level level, const QString& strText);                          // 20261028 ZJH 级别 + 一行字（空字 = 藏起）
     void setAction(const QString& strText, std::function<void()> fnAction);        // 20261028 ZJH 右侧动作按钮（空字 = 不要）
-    Level level() const { return m_level; }
+    Level level() const { return m_level; }   // 20261028 ZJH 当前级别（用例读）
     QString text() const;                                                           // 20261028 ZJH 用例
     QPushButton* actionButton() const { return m_pAction; }                         // 20261028 ZJH 用例
     static QString levelName(Level level);                                          // 20261028 ZJH 样式表属性值 info / warn / error（纯函数）
 
 private:
     void refreshLook();                 // 20261028 ZJH 按级别与当前主题摆图标（样式表管底与色条）
-    Level m_level = Level::Info;
+    Level m_level = Level::Info;        // 20261028 ZJH 当前级别（缺省提示档）
     QLabel* m_pIcon = nullptr;          // 20261028 ZJH 左侧图标
     QLabel* m_pText = nullptr;          // 20261028 ZJH 文字（可换行）
     QPushButton* m_pAction = nullptr;   // 20261028 ZJH 动作按钮（缺省藏）
@@ -54,7 +54,7 @@ private:
 class EmptyState : public QWidget {
     Q_OBJECT
 public:
-    explicit EmptyState(QWidget* pParent = nullptr);
+    explicit EmptyState(QWidget* pParent = nullptr);                          // 20261028 ZJH 建图标、标题、说明、主按钮四件，上下弹簧把整组顶在中间
     // 20261028 ZJH 图标名（IconNames.h）、标题、说明（可空）
     void setContent(const QString& strIcon, const QString& strTitle, const QString& strDesc = QString());
     void setAction(const QString& strText, std::function<void()> fnAction);   // 20261028 ZJH 主按钮（空字 = 不要）
@@ -65,11 +65,11 @@ public:
 private:
     void refreshIcon();                 // 20261028 ZJH 按当前主题与缩放比重画图标
     QString m_strIcon;                  // 20261028 ZJH 图标名
-    QLabel* m_pIcon = nullptr;
-    QLabel* m_pTitle = nullptr;
-    QLabel* m_pDesc = nullptr;
-    QPushButton* m_pAction = nullptr;
-    std::function<void()> m_fnAction;
+    QLabel* m_pIcon = nullptr;          // 20261028 ZJH 线性图标（禁用字色）
+    QLabel* m_pTitle = nullptr;         // 20261028 ZJH 一句标题（小标题字号、正文色）
+    QLabel* m_pDesc = nullptr;          // 20261028 ZJH 一行说明（辅助字号、次要字色；空时藏起）
+    QPushButton* m_pAction = nullptr;   // 20261028 ZJH 主按钮（缺省藏起）
+    std::function<void()> m_fnAction;   // 20261028 ZJH 主按钮点了做什么
 };
 
 // 20261028 ZJH P3-g 自绘控件里的空状态（图表、剖面这类 paintEvent 自己画的部件嵌不了 EmptyState 部件）：
@@ -84,7 +84,7 @@ void paintEmptyState(QPainter& painter, const QRect& rc, const QString& strIcon,
 class InfoTip : public QLabel {
     Q_OBJECT
 public:
-    explicit InfoTip(const QString& strTip = QString(), QWidget* pParent = nullptr);
+    explicit InfoTip(const QString& strTip = QString(), QWidget* pParent = nullptr);   // 20261028 ZJH 16 px 见方的 ⓘ；说明可空（空 = 不摆）
     void setTip(const QString& strTip);   // 20261028 ZJH 说明文字（也是无障碍描述）
     // 20261028 ZJH P3-h 评审 1：交回原文（悬停框里的 toolTip() 可能被包成限宽富文本，见 setTip）
     QString tip() const { return m_strTip; }
@@ -93,7 +93,7 @@ protected:
     void mousePressEvent(QMouseEvent* pEvent) override;   // 20261028 ZJH 点按也出说明（触摸屏没有悬停）
 
 private:
-    void refreshIcon();
+    void refreshIcon();   // 20261028 ZJH 按当前主题与缩放比重画 ⓘ 图标（次要字色）
     QString m_strTip;   // 20261028 ZJH P3-h 评审 1：说明原文（用例、读屏读它）
 };
 
@@ -142,18 +142,18 @@ inline InfoTip* addTabInfoTip(QTabWidget* pTabs, int nIndex, const QString& strT
 class RegionHeader : public QFrame {
     Q_OBJECT
 public:
-    explicit RegionHeader(const QString& strIcon, const QString& strTitle, QWidget* pParent = nullptr);
-    void setTitle(const QString& strTitle);
-    QString title() const;
+    explicit RegionHeader(const QString& strIcon, const QString& strTitle, QWidget* pParent = nullptr);   // 20261028 ZJH 图标名可空（空 = 不摆图标）；固定 28 px 高
+    void setTitle(const QString& strTitle);           // 20261028 ZJH 换标题字
+    QString title() const;                            // 20261028 ZJH 当前标题字（用例读）
     QLabel* titleLabel() const { return m_pTitle; }   // 20261028 ZJH P3-i：标题字那个标签（宿主要读写它的字、挂提示时用）
     void addTrailing(QWidget* pWidget);   // 20261028 ZJH 右侧挂按钮 / ⓘ（从左往右依次排在弹簧之后）
 
 private:
-    void refreshIcon();
-    QString m_strIcon;
-    QLabel* m_pIcon = nullptr;
-    QLabel* m_pTitle = nullptr;
-    QHBoxLayout* m_pLayout = nullptr;
+    void refreshIcon();                   // 20261028 ZJH 按当前主题与缩放比重画图标
+    QString m_strIcon;                    // 20261028 ZJH 图标名（空 = 没有图标）
+    QLabel* m_pIcon = nullptr;            // 20261028 ZJH 左侧图标
+    QLabel* m_pTitle = nullptr;           // 20261028 ZJH 标题字（正文字号加粗）
+    QHBoxLayout* m_pLayout = nullptr;     // 20261028 ZJH 横排布局（addTrailing 往弹簧后面接）
 };
 
 }

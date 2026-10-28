@@ -1,5 +1,6 @@
 // 20261015 ZJH Q13a-T5 顶栏运行态 chip 与启停按钮显示什么（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §6）
 #include "LineStateView.h"
+#include "IconNames.h"   // 20261028 ZJH P3-z：状态图标名（原来是 ● ○ ✕ 字符）
 
 #include <QCoreApplication>
 #include <QStringList>
@@ -12,20 +13,21 @@ LineViewState lineViewOf(const LineViewInput& in) {
     LineViewState v;   // 20261015 ZJH 输出
     const bool bRunning = in.eState == vision::LineState::Running || in.eState == vision::LineState::SingleExecution;
     // ---- chip：圆点、色调、文字 ----
+    // 20261028 ZJH P3-z（设计 §2）：四种圆点字符（… ● ✕ ○）换成图标名，顶栏挂在 chip 左边的图标位
     if (in.bBusy) {
-        v.strDot = QStringLiteral("…");                                           // 20261015 ZJH 在做事
+        v.strIcon = QString::fromLatin1(icons::kTimer);                           // 20261015 ZJH 在做事（20261028 ZJH 原「…」，改计时图标）
         v.eTone = LineTone::Busy;
         v.strText = in.strBusyLabel.isEmpty() ? QCoreApplication::translate("quartz::ui::LineStateView", "忙") : in.strBusyLabel;     // 20261015 ZJH 启动中 / 停止中 / 换型中…
     } else if (bRunning) {
-        v.strDot = QStringLiteral("●");                                           // 20261015 ZJH 实心：在跑
+        v.strIcon = QString::fromLatin1(icons::kCircleDot);                       // 20261015 ZJH 实心：在跑（20261028 ZJH 原「●」，改圆环带中心点）
         v.eTone = LineTone::Good;
         v.strText = vision::lineStateText(in.eState);
     } else if (in.eState == vision::LineState::Error) {
-        v.strDot = QStringLiteral("✕");                                           // 20261015 ZJH 出错
+        v.strIcon = QString::fromLatin1(icons::kError);                           // 20261015 ZJH 出错（20261028 ZJH 原「✕」，改 circle-x）
         v.eTone = LineTone::Bad;
         v.strText = vision::lineStateText(in.eState);
     } else {
-        v.strDot = QStringLiteral("○");                                           // 20261015 ZJH 空心：停着（就绪 / 未装配 / 停机 / 启动中）
+        v.strIcon = QString::fromLatin1(icons::kCircle);                          // 20261015 ZJH 空心：停着（就绪 / 未装配 / 停机 / 启动中）（20261028 ZJH 原「○」）
         v.eTone = LineTone::Neutral;
         v.strText = vision::lineStateText(in.eState);
         // 20261015 ZJH Q13b：卸载了的未装配说清楚（不是方案里没工位）

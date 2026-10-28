@@ -402,6 +402,8 @@ TEST_CASE("一个根因一行红：「未判」行照旧；按节点过滤只动
                                      {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）")), nj}, QString());
     REQUIRE(rows.size() == 2);
     CHECK(rows[1].strVerdict == QStringLiteral("未判"));
+    CHECK(rows[1].bNotJudged);    // 20261028 ZJH P3 终审：行上记着「未判」标志（检查项表的红描边胶囊按它认）
+    CHECK_FALSE(rows[0].bNotJudged);   // 20261028 ZJH 量不到的失败行不是未判
     const auto only = checkTableRows({item("卡尺", "宽度", std::nan(""), 70, 90, false), item("找圆", "外径", 402.1, 385, 420, true)},
                                      {reasonOf("卡尺", QStringLiteral("量不到边对（threshold=20）"))}, QStringLiteral("找圆"));
     REQUIRE(only.size() == 1);

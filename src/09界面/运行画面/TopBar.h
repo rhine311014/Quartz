@@ -198,6 +198,7 @@ private:
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控
     ElidedChip*  m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止（20261015 ZJH Q13a 评审 B-I7：会让路，英文长说法不撑宽顶栏）
+    // 20261028 ZJH P3-z：●/○ 字已换成左边的状态图标、「▾」换成右边的 chevron-down 图标，字里只剩状态与控制方
     QWidget*     m_pPageGroup    = nullptr;  // 20261028 ZJH P3-c：调机态页面入口的分段组（工作台 / 模板制作 / 设备 / 对位 / 标定 / 界面，按钮之间无缝）
     int          m_nSetupPage    = 0;        // 20261028 ZJH P3-c：RunWindow 报来的当前调机页（入口按下态以它为准）
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）

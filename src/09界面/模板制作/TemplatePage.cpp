@@ -748,6 +748,7 @@ void TemplatePage::rebuildSide() {
                 pAdvBtn->setFlat(true);
                 pAdvBtn->setIcon(themedIcon(QString::fromLatin1(m_bAdvancedOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261028 ZJH 开着朝下、收着朝右
                 pAdvBtn->setLayoutDirection(Qt::RightToLeft);   // 20261028 ZJH 箭头摆在字后面（同原来 ▾ ▸ 在字后）
+                // 20261028 ZJH 点「高级」：开合切换，同步换箭头图标
                 connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, pAdvBox] {
                     m_bAdvancedOpen = !m_bAdvancedOpen;   // 20261026 ZJH 记住（重建右栏时保持）
                     pAdvBox->setVisible(m_bAdvancedOpen);

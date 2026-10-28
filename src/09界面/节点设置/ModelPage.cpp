@@ -262,12 +262,12 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
         // 20260919 ZJH 文案里**不写具体颜色名**：主题一换（Dark/Light）accent 就不是同一个颜色了，
         // 写死「橙色」会变成一句对不上的话。按钮那句提示同理，说的是「带高亮圆点的那几行」
         // 20261028 ZJH P3-e：记的是令牌（不是颜色），切主题时 paintDot 按新主题重画
-        r.pDotTone = &ThemeTokens::colorTextDim;
+        r.pDotTone = &ThemeTokens::colorTextDim;   // 20261028 ZJH 缺省：次要字色
         switch (st.state) {
-            case ModelStepState::Done:     r.pDotTone = &ThemeTokens::colorOkText; break;
-            case ModelStepState::Todo:     r.pDotTone = &ThemeTokens::colorAccent; break;
-            case ModelStepState::Optional: r.pDotTone = &ThemeTokens::colorTextDim; break;
-            case ModelStepState::NotApply: r.pDotTone = &ThemeTokens::colorTextDim; break;
+            case ModelStepState::Done:     r.pDotTone = &ThemeTokens::colorOkText; break;   // 20261028 ZJH 做完：OK 字色
+            case ModelStepState::Todo:     r.pDotTone = &ThemeTokens::colorAccent; break;   // 20261028 ZJH 待做：强调色（拦路虎，现在就该点它）
+            case ModelStepState::Optional: r.pDotTone = &ThemeTokens::colorTextDim; break;  // 20261028 ZJH 可选：次要字色
+            case ModelStepState::NotApply: r.pDotTone = &ThemeTokens::colorTextDim; break;  // 20261028 ZJH 不适用：次要字色
         }
         // 20261028 ZJH P3-b：实心点按状态色画（原 ● 字的样式表字色）。
         // 评审：Lucide 的 circle-dot 是空心环带点，不是原来的实心 ●——改用实心圆点 dotIcon（RailBar / 工具库同一种）

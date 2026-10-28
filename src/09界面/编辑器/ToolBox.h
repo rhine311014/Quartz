@@ -4,6 +4,7 @@
 // 供拖拽负载与画布落点用）。本类只认识 ToolCatalog 这一份静态目录，不认识 FlowCanvasModel/ToolRegistry——
 // 往画布拖东西这件事完全由 FlowCanvas::dropEvent 接收 MIME 负载完成，两边只共享
 // FlowCanvas::kMimeToolType 这一个字符串常量，不重复定义
+// 20261028 ZJH P3-z（设计 §2，原型 A）订正：类别色从工具行的圆点挪到类别行——一级项挂「类别色方块 + 白色类别图标」，二级项只有中文名
 #include <QString>
 #include <QWidget>
 
@@ -25,6 +26,8 @@ class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 // 展开/折叠的类别状态与搜索框的过滤结果一并打回原形。**哪天把两套 colorNode* 改成不同值，本类必须补上
 // Theme::changed 订阅并在槽里 rebuildTree()**，否则工具箱会一直停在切换前那套配色上（同 RailBar/FlowCanvas
 // 已有的 repaintTheme() 做法）
+// 20261028 ZJH P3-z 订正：圆点已换成类别行的彩底方块图标（themedTileIcon），图标引擎在**画的那一刻**按当前令牌取类别色——
+// 两套 colorNode* 哪天改成不同值也跟得上，仍然不必订阅 Theme::changed、不必重建树
 class ToolBox : public QWidget {
     Q_OBJECT
 public:

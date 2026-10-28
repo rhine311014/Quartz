@@ -1,4 +1,5 @@
 #include "ToolCatalog.h"
+#include "IconNames.h"        // 20261028 ZJH P3-z：类别图标名（kCat* 等）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -237,6 +238,26 @@ QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
         case ToolCategory::Ai:       return t.colorNodeMeasure; // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
     }
     return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
+}
+
+// 20261028 ZJH 类别 → 图标名（工具库类别行的彩底方块图标用）
+QString ToolCatalog::categoryIconName(ToolCategory c) {
+    // 20261028 ZJH P3-z：设计 §2 的类别图标表（采集 camera、匹配 scan-search、定位 locate、测量 ruler、识别 scan-text、判定 scale、
+    // 通讯 radio-tower、AI sparkles、其它 shapes）；表里没有的两类：模板取「模板制作」那个 scan，逻辑（条件节点）取分支 git-branch
+    switch (c) {
+        case ToolCategory::Acquire:  return QString::fromLatin1(icons::kCatAcquire);   // 20261028 ZJH 采集：相机
+        case ToolCategory::Match:    return QString::fromLatin1(icons::kCatMatch);     // 20261028 ZJH 匹配：放大镜扫描框
+        case ToolCategory::Locate:   return QString::fromLatin1(icons::kCatLocate);    // 20261028 ZJH 定位：准星
+        case ToolCategory::Measure:  return QString::fromLatin1(icons::kCatMeasure);   // 20261028 ZJH 测量：尺子
+        case ToolCategory::Code:     return QString::fromLatin1(icons::kCatCode);      // 20261028 ZJH 读码识别：扫字
+        case ToolCategory::Judge:    return QString::fromLatin1(icons::kCatJudge);     // 20261028 ZJH 判定：天平
+        case ToolCategory::Comm:     return QString::fromLatin1(icons::kCatComm);      // 20261028 ZJH 通信：信号塔
+        case ToolCategory::Template: return QString::fromLatin1(icons::kTemplate);     // 20261028 ZJH 模板：同「模板制作」入口
+        case ToolCategory::Other:    return QString::fromLatin1(icons::kCatOther);     // 20261028 ZJH 其它：几何形状
+        case ToolCategory::Logic:    return QString::fromLatin1(icons::kBranch);       // 20261028 ZJH 逻辑（条件节点）：分支
+        case ToolCategory::Ai:       return QString::fromLatin1(icons::kCatAi);        // 20261028 ZJH AI：闪光
+    }
+    return QString::fromLatin1(icons::kCatOther);   // 20261028 ZJH 兜底（switch 已覆盖全部枚举；只为消掉 /W4 的「不是所有路径都返回值」）
 }
 
 

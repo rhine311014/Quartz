@@ -37,6 +37,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QtMath>              // 20261028 ZJH P3-z：qCeil（控件库小图标按缩放比算物理像素）
 
 #include <utility>   // 20261019 ZJH std::exchange（改名框先摘再藏）
 
@@ -58,8 +59,20 @@ protected:
     }
 };
 
+// 20261019 ZJH 工具条上的竖分隔线
+QFrame* vline(QWidget* pParent) {
+    auto* pLine = new QFrame(pParent);   // 20261019 ZJH 竖线
+    pLine->setFrameShape(QFrame::VLine);   // 20261019 ZJH 形状：竖线
+    pLine->setFrameShadow(QFrame::Sunken);   // 20261019 ZJH 凹陷样式
+    return pLine;   // 20261019 ZJH 交出去
+}
+
+}   // 20261028 ZJH namespace
+
 // 20261019 ZJH 控件库的小图标：按类目着色的圆角方块 + 显示名第一个字（不另带图片资源）
-QIcon kindIcon(const UiKindSpec& k) {
+// 20261028 ZJH P3-z（设计 §2，审核 V15 高分屏糊图）：原来建 18×18 的 1 倍位图，150% 屏上被放大发糊——改按 dDpr 建物理像素位图并记下缩放比，
+// 下面仍按 18×18 的逻辑坐标画。挪出匿名命名空间、头文件里声明，用例直接调
+QIcon uiKindLibraryIcon(const UiKindSpec& k, qreal dDpr) {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261019 ZJH 主题令牌
     QColor col = t.colorPrimary;   // 20261019 ZJH 运行面板
     if (k.eCategory == UiCategory::DataViz) col = t.colorAccent;   // 20261019 ZJH 数据可视化
@@ -67,7 +80,9 @@ QIcon kindIcon(const UiKindSpec& k) {
     else if (k.eCategory == UiCategory::Style) col = t.colorTextDim;   // 20261019 ZJH 样式
     else if (k.eCategory == UiCategory::System) col = t.colorNodeJudge;   // 20261019 ZJH Q14b：系统（橙，与另外四类都分得开）
     else if (k.eCategory == UiCategory::ViewSelect) col = t.colorNodeCode;   // 20261019 ZJH Q14d：视图选择
-    QPixmap pm(18, 18);   // 20261019 ZJH 18 × 18 的小图
+    const qreal dScale = dDpr > 0.0 ? dDpr : 1.0;   // 20261028 ZJH 缩放比非法时按 1 倍
+    QPixmap pm(qCeil(18 * dScale), qCeil(18 * dScale));   // 20261019 ZJH 18 × 18 的小图（20261028 ZJH P3-z：物理像素 = 逻辑 18 × 缩放比）
+    pm.setDevicePixelRatio(dScale);   // 20261028 ZJH 记下缩放比：树按逻辑尺寸摆，画家按逻辑坐标画
     pm.fill(Qt::transparent);   // 20261019 ZJH 透明底
     QPainter p(&pm);   // 20261019 ZJH 画在小图上
     p.setRenderHint(QPainter::Antialiasing, true);   // 20261019 ZJH 圆角抗锯齿
@@ -79,18 +94,9 @@ QIcon kindIcon(const UiKindSpec& k) {
     f.setBold(true);   // 20261019 ZJH 加粗
     p.setFont(f);   // 20261019 ZJH 用这个字体
     p.drawText(QRectF(1, 1, 16, 16), Qt::AlignCenter, uiKindTitle(k.strKind).left(1));   // 20261019 ZJH 显示名第一个字
+    p.end();   // 20261028 ZJH 先收画家再交位图（位图带着活动画家被复制时 Qt 会警告）
     return QIcon(pm);   // 20261019 ZJH 返回图标
 }
-
-// 20261019 ZJH 工具条上的竖分隔线
-QFrame* vline(QWidget* pParent) {
-    auto* pLine = new QFrame(pParent);   // 20261019 ZJH 竖线
-    pLine->setFrameShape(QFrame::VLine);   // 20261019 ZJH 形状：竖线
-    pLine->setFrameShadow(QFrame::Sunken);   // 20261019 ZJH 凹陷样式
-    return pLine;   // 20261019 ZJH 交出去
-}
-
-}   // namespace
 
 // 20261019 ZJH 建页（见头文件）
 UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
@@ -369,7 +375,7 @@ void UiDesignerPage::buildLibrary() {
             if (k.eCategory != c) continue;   // 20261019 ZJH 不是这一类
             auto* pItem = new QTreeWidgetItem(pCat);   // 20261019 ZJH 控件行
             pItem->setText(0, uiKindTitle(k.strKind));   // 20261019 ZJH 控件名
-            pItem->setIcon(0, kindIcon(k));   // 20261019 ZJH 小图标
+            pItem->setIcon(0, uiKindLibraryIcon(k, m_pLibrary->devicePixelRatioF()));   // 20261019 ZJH 小图标（20261028 ZJH P3-z：按控件库所在屏幕的缩放比建）
             pItem->setData(0, Qt::UserRole, k.strKind);   // 20261019 ZJH 拖出去 / 双击用的种类键
             pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);   // 20261019 ZJH 能选、能拖
         }

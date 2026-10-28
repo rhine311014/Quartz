@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
+#include <QtMath>   // 20261028 ZJH P3-z：qCeil（示意图按缩放比算物理像素）
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -40,9 +41,15 @@ const char* kStepTitles[kSteps] = {QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", 
                                    QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "计算"), QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "校验"),
                                    QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "保存")};
 
+}   // 20261028 ZJH namespace
+
 // 20260915 ZJH 每种模式一张示意图：代码画，不引资源文件（三张简笔画比一段字更快说明"这模式量的是什么"）
-QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
-    QPixmap pm(160, 90);
+// 20261028 ZJH P3-z（设计 §2，审核 V15 高分屏糊图）：原来建 160×90 的 1 倍位图，150% 屏上被放大发糊——改按 dDpr 建物理像素位图并记下缩放比，
+// 下面仍按 160×90 的逻辑坐标画（Qt 自动换算到物理像素）。挪出匿名命名空间、头文件里声明，用例直接调
+QPixmap calibModeSketch(CalibWizardMode mode, const ThemeTokens& t, qreal dDpr) {
+    const qreal dScale = dDpr > 0.0 ? dDpr : 1.0;                         // 20261028 ZJH 缩放比非法时按 1 倍
+    QPixmap pm(qCeil(160 * dScale), qCeil(90 * dScale));                   // 20261028 ZJH 物理像素 = 逻辑 160×90 × 缩放比
+    pm.setDevicePixelRatio(dScale);                                        // 20261028 ZJH 记下缩放比：标签按逻辑尺寸摆，画家按逻辑坐标画
     pm.fill(t.colorPanel);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -69,7 +76,6 @@ QPixmap modeSketch(CalibWizardMode mode, const ThemeTokens& t) {
     }
     return pm;
 }
-}   // namespace
 
 CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame, const QString& strExistingCalib, QWidget* pParent)
     : QDialog(pParent), m_strStation(strStation), m_pFrame(pFrame), m_strExisting(strExistingCalib) {
@@ -138,7 +144,7 @@ QWidget* CalibWizard::buildModePage() {
     auto addCard = [&](QRadioButton*& pRad, CalibWizardMode m, const QString& strTitle, const QString& strText) {
         auto* pRow = new QHBoxLayout;
         auto* pPic = new QLabel(pPage);
-        pPic->setPixmap(modeSketch(m, t));
+        pPic->setPixmap(calibModeSketch(m, t, devicePixelRatioF()));   // 20261028 ZJH P3-z：按本窗口所在屏幕的缩放比建示意图（高分屏不糊）
         pRad = new QRadioButton(strTitle, pPage);
         // 20261028 ZJH P3-h（设计 §8，审核 V13）：每种模式的说明收进单选钮后面的 ⓘ（原来是单选钮下面一段常驻折行字，原字原样）
         // 20261028 ZJH 用横排布局（不用 withInfoTip 的容器）：单选钮得留在 pPage 下，四个才是同一组、互斥

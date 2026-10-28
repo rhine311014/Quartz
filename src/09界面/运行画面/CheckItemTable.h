@@ -8,7 +8,7 @@
 #include <QVector>
 #include <QWidget>
 
-class QFontMetrics;
+class QFontMetrics;   // 20261028 ZJH checkPillRect 的参数（只用引用，不必引全头）
 class QTableWidget;
 
 namespace quartz::ui {
@@ -22,7 +22,7 @@ class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 enum class CheckPill { None, Ok, Ng, Missing, Warn, NotJudged };
 CheckPill checkPillOf(const CheckItemRow& row);          // 20261028 ZJH 一行的胶囊：按行状态；合格行只有判定写「OK」才画（节点「说明」行照普通字）
 QString checkPillText(const CheckItemRow& row);          // 20261028 ZJH 胶囊里的字：缺值行写「缺值」（行模型的判定仍是 NG），其余照行模型的判定
-struct CheckPillLook {
+struct CheckPillLook {    // 20261028 ZJH 胶囊三色（全取令牌，checkPillLook 交回）
     QColor colorFill;     // 20261028 ZJH 填充（无效 = 不填，只描边）
     QColor colorText;     // 20261028 ZJH 字色
     QColor colorBorder;   // 20261028 ZJH 描边（无效 = 不描边）

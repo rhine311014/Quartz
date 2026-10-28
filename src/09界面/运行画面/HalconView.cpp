@@ -1365,7 +1365,7 @@ void HalconView::ensureWindow() {
         m_pWindow->SetWindowParam("flush", "false");
         // 20260904 ZJH margin：区域只画轮廓不画实心。叠加图元本来就是细线/角点，不需要整片填色挡住底图
         m_pWindow->SetDraw("margin");
-        m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF()));
+        m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF()));   // 20261028 ZJH 缺省线宽 2 逻辑像素，按屏幕缩放比换成物理像素
     } catch (HalconCpp::HException& e) {
         // 20260904 ZJH 开窗失败（极端情况，比如 HALCON 运行时没起来）：清空指针退回"没有窗口"状态，redraw()
         // 等函数看 m_pWindow 是否为空就知道要不要跳过；原因记 tooltip 给现场肉眼看，日志走 QZ_LOGE 留痕
@@ -1474,7 +1474,7 @@ void HalconView::redraw() {
                 m_pWindow->SetDraw("margin");
                 for (const bool bHalo : {true, false}) {              // 20261007 ZJH 先衬边后本色
                     m_pWindow->SetColor(bHalo ? "black" : overlayEditColor().name().toUtf8().constData());   // 20261028 ZJH P3-f：编辑色（原 HALCON 洋红）
-                    m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));
+                    m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));          // 20261028 ZJH 衬边 4、本色 2（逻辑像素，按缩放比换算）
                     m_pWindow->DispCross(m_dPickRow, m_dPickCol, dCross, 0.0);
                     m_pWindow->DispCircle(m_dPickRow, m_dPickCol, dRadius);
                 }
@@ -1524,7 +1524,7 @@ void HalconView::redraw() {
                 }
                 for (const bool bHalo : {true, false}) {   // 先衬边（黑、4 px）后本色（绿、2 px）
                     m_pWindow->SetColor(bHalo ? "black" : overlayEditColor().name().toUtf8().constData());   // 20261028 ZJH P3-f：编辑色（原 HALCON 绿，与判定 OK 绿撞色）
-                    m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));
+                    m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));          // 20261028 ZJH 衬边 4、本色 2（逻辑像素，按缩放比换算）
                     if (bTrace) m_pWindow->DispObj(cont);
                     if (m_bBrushCurValid) m_pWindow->DispCircle(m_dBrushCurRow, m_dBrushCurCol, std::max(0.5, m_dBrushSize / 2.0));
                 }
@@ -1547,7 +1547,7 @@ void HalconView::redraw() {
                     for (const bool bHalo : {true, false}) {
                         // 青色：与叠加的判定色（绿 / 红）分开，一眼认出这是正在画的框
                         m_pWindow->SetColor(bHalo ? "black" : overlayEditColor().name().toUtf8().constData());   // 20261028 ZJH P3-f：编辑色（原 HALCON 青）
-                        m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));
+                        m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));          // 20261028 ZJH 衬边 4、本色 2（逻辑像素，按缩放比换算）
                         if (m_strDrawShape == QStringLiteral("rect1")) {
                             m_pWindow->DispRectangle1(v("r1"), v("c1"), v("r2"), v("c2"));
                         } else if (m_strDrawShape == QStringLiteral("rect2")) {
@@ -1610,17 +1610,17 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
         case abi::OverlayKind::Polyline: {
             if (item.pts.size() < 2) break;   // 20260904 ZJH 不足两点连不成线，跳过——先判有效性再设色，色只花在真正会画的图元上
             {
-                std::vector<double> vecRow, vecCol;
-                vecRow.reserve(static_cast<size_t>(item.pts.size()));
-                vecCol.reserve(static_cast<size_t>(item.pts.size()));
+                std::vector<double> vecRow, vecCol;   // 20261028 ZJH HALCON 要行、列两串
+                vecRow.reserve(static_cast<size_t>(item.pts.size()));   // 20261028 ZJH 按点数预留
+                vecCol.reserve(static_cast<size_t>(item.pts.size()));   // 20261028 ZJH 按点数预留
                 // 20260904 ZJH pts 是 (col,row)=(x,y)（Overlay.h 注释），HALCON 要行在前列在后，这里做转置
                 for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }
-                const HalconCpp::HTuple htRow(vecRow.data(), static_cast<Hlong>(vecRow.size()));
-                const HalconCpp::HTuple htCol(vecCol.data(), static_cast<Hlong>(vecCol.size()));
+                const HalconCpp::HTuple htRow(vecRow.data(), static_cast<Hlong>(vecRow.size()));   // 20261028 ZJH 行坐标转成元组
+                const HalconCpp::HTuple htCol(vecCol.data(), static_cast<Hlong>(vecCol.size()));   // 20261028 ZJH 列坐标转成元组
                 for (const bool bHalo : {true, false}) {   // 20261028 ZJH P3-f：先衬边后本色
-                    m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));
-                    m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));
-                    m_pWindow->DispPolygon(htRow, htCol);
+                    m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));           // 20261028 ZJH 衬边黑、本色取语义色
+                    m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));   // 20261028 ZJH 本色线宽、衬边再粗 2（按缩放比换物理像素）
+                    m_pWindow->DispPolygon(htRow, htCol);  // 20261028 ZJH 画折线
                 }
             }
             break;
@@ -1629,45 +1629,45 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
             // 20260904 ZJH Circle 专用 dRow/dCol/dRadius（Overlay.h 注释），不走 pts；这一支没有可跳过的无效
             // 状态，SetColor 仍放在真正画之前这个位置，与其余分支保持同一顺序
             for (const bool bHalo : {true, false}) {   // 20261028 ZJH P3-f：先衬边后本色
-                m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));
-                m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));
-                m_pWindow->DispCircle(item.dRow, item.dCol, item.dRadius);
+                m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));   // 20261028 ZJH 衬边黑、本色取语义色
+                m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));   // 20261028 ZJH 本色线宽、衬边再粗 2（按缩放比换物理像素）
+                m_pWindow->DispCircle(item.dRow, item.dCol, item.dRadius);             // 20261028 ZJH 画圆
             }
             break;
         case abi::OverlayKind::Rect: {
             if (item.pts.size() < 4) break;   // 20260904 ZJH 四角不全画不出闭合矩形，跳过——同上，先判再设色
             {
-                std::vector<double> vecRow, vecCol;
-                vecRow.reserve(5); vecCol.reserve(5);
-                for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }
+                std::vector<double> vecRow, vecCol;   // 20261028 ZJH HALCON 要行、列两串
+                vecRow.reserve(5); vecCol.reserve(5);   // 20261028 ZJH 四角 + 闭合点共 5 个
+                for (const QPointF& pt : item.pts) { vecRow.push_back(pt.y()); vecCol.push_back(pt.x()); }   // 20261028 ZJH (x, y) 转成 (行, 列)
                 // 20260904 ZJH DispPolygon 不会自动闭合：把第一个点再接一遍，四角连成闭合折线——比 DispRectangle1
                 // 更通用，旋转矩形（rect2 的 ROI 结果）也画得出（Step 2.6）
-                vecRow.push_back(vecRow.front());
-                vecCol.push_back(vecCol.front());
-                const HalconCpp::HTuple htRow(vecRow.data(), static_cast<Hlong>(vecRow.size()));
-                const HalconCpp::HTuple htCol(vecCol.data(), static_cast<Hlong>(vecCol.size()));
+                vecRow.push_back(vecRow.front());          // 20261028 ZJH 行接回第一个点（闭合）
+                vecCol.push_back(vecCol.front());          // 20261028 ZJH 列接回第一个点（闭合）
+                const HalconCpp::HTuple htRow(vecRow.data(), static_cast<Hlong>(vecRow.size()));             // 20261028 ZJH 行坐标转成元组
+                const HalconCpp::HTuple htCol(vecCol.data(), static_cast<Hlong>(vecCol.size()));             // 20261028 ZJH 列坐标转成元组
                 for (const bool bHalo : {true, false}) {   // 20261028 ZJH P3-f：先衬边后本色
-                    m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));
-                    m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));
-                    m_pWindow->DispPolygon(htRow, htCol);
+                    m_pWindow->SetColor(bHalo ? "black" : overlayColorName(item.color));                     // 20261028 ZJH 衬边黑、本色取语义色
+                    m_pWindow->SetLineWidth(overlayLinePx(overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), dDpr));   // 20261028 ZJH 本色线宽、衬边再粗 2（按缩放比换物理像素）
+                    m_pWindow->DispPolygon(htRow, htCol);  // 20261028 ZJH 画闭合折线
                 }
             }
             break;
         }
         case abi::OverlayKind::Text:
             if (item.pts.isEmpty()) break;   // 20260904 ZJH 没有锚点：没法定位文字，跳过——同上，先判再设色
-            if (!bFontSet) {
+            if (!bFontSet) {                 // 20261028 ZJH 每次重画只设一次字体（第一个文字图元时）
                 // 20261028 ZJH P3-f：雅黑、按缩放比定像素字号；本机没有这款字体时 HALCON 抛异常——留着缺省字体照画，不拖累这一帧
                 try { m_pWindow->SetFont(overlayHalconFont(dDpr).toUtf8().constData()); } catch (HalconCpp::HException&) {}
-                bFontSet = true;
+                bFontSet = true;             // 20261028 ZJH 记下已设
             }
             // 20260904 ZJH Text 的锚点存在 pts[0]（Overlay.h 注释："Text：锚点"），不是 dRow/dCol——那两个字段
             // 连同 dRadius 专属 Circle；四舍五入到整数像素（disp_text 的行列收 Hlong）
             // 20261028 ZJH P3-f：WriteString（没有底、亮图暗图都难读）换成 disp_text 带半透明黑底框（同 GL 引擎的底衬，90% 黑）
             // 20261028 ZJH P3-e：底框色不再写死，取 GL 引擎同一个底衬 overlayLabelBacking()，拼成 HALCON 的 '#rrggbbaa'
-            const QColor colorBacking = overlayLabelBacking();   // 20261028 ZJH 90% 黑
-            const QByteArray baBox = (colorBacking.name() + QStringLiteral("%1").arg(colorBacking.alpha(), 2, 16, QLatin1Char('0'))).toLatin1();   // 20261028 ZJH '#000000e6'
-            m_pWindow->DispText(trTool(item.strText).toUtf8().constData(), "image",
+            // 20261028 ZJH P3-z：拼串挪进 ViewGeometry 的 overlayHalconBoxColor（有用例钉住与 GL 底衬同源），这里只取
+            const QByteArray baBox = overlayHalconBoxColor();   // 20261028 ZJH '#000000e6'（90% 黑）
+            m_pWindow->DispText(trTool(item.strText).toUtf8().constData(), "image",                     // 20261028 ZJH 写叠加字：译过的字、按图像坐标摆
                                 static_cast<Hlong>(std::llround(item.pts.first().y())), static_cast<Hlong>(std::llround(item.pts.first().x())),
                                 overlayColorName(item.color),
                                 HalconCpp::HTuple("box").Append("box_color").Append("shadow"),

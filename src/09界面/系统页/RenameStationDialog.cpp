@@ -30,7 +30,7 @@ RenameStationDialog::RenameStationDialog(const QString& strCurrent, RenameFn fnR
                                  "发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏的撤销按钮（Ctrl+Z）改回去。"), this, &pNoteTip),   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
                   m_pName);
     m_pNote = pNoteTip;   // 20261028 ZJH 用例入口 noteLabel() 交回这个 ⓘ（说明在它的 toolTip 里）
-    pOuter->addLayout(pForm);
+    pOuter->addLayout(pForm);                              // 20261028 ZJH 表单摆进外层竖排
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
     m_pError->setTextFormat(Qt::PlainText);
     m_pError->setWordWrap(true);

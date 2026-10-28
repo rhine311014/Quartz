@@ -69,15 +69,15 @@ struct ThemeTokens {
     QString strFontFamily = QStringLiteral("Microsoft YaHei UI");
     // 20261028 ZJH P3-a 刻度（审核 V10：圆角出现 2 / 3 / 4 / 6 / 8 五种、边距 25 种组合）：
     // 圆角三档（小 4：输入框 / 小胶囊；中 nRadiusPx 6：按钮 / 区块；大 10：浮层卡片）、间距五档、区块缝与标题条高
-    int    nRadiusSm = 4;
-    int    nRadiusLg = 10;
-    int    nSpace1 = 4, nSpace2 = 8, nSpace3 = 12, nSpace4 = 16, nSpace5 = 24;
-    int    nRegionGapPx = 8;      // 区块之间的缝（= nSpace2）
-    int    nRegionHeaderPx = 28;  // 区块标题条高（原型 A）
+    int    nRadiusSm = 4;         // 20261028 ZJH 小：输入框 / 小胶囊
+    int    nRadiusLg = 10;        // 20261028 ZJH 大：浮层卡片
+    int    nSpace1 = 4, nSpace2 = 8, nSpace3 = 12, nSpace4 = 16, nSpace5 = 24;   // 20261028 ZJH 间距五档 4 / 8 / 12 / 16 / 24
+    int    nRegionGapPx = 8;      // 20261028 ZJH 区块之间的缝（= nSpace2）
+    int    nRegionHeaderPx = 28;  // 20261028 ZJH 区块标题条高（原型 A）
     // 20261028 ZJH 字号五档：辅助 9 / 正文 nFontPt 10 / 小标题 11（粗）/ 标题 nTitleFontPt 14 / 大数 28
-    int    nCaptionPt = 9;
-    int    nSubtitlePt = 11;
-    int    nBigNumberPt = 28;
+    int    nCaptionPt = 9;        // 20261028 ZJH 辅助：说明、单位、时间戳
+    int    nSubtitlePt = 11;      // 20261028 ZJH 小标题（粗）：分组名、区块标题条
+    int    nBigNumberPt = 28;     // 20261028 ZJH 大数：数值面板、节拍
 };
 
 ThemeTokens darkTokens();

@@ -25,11 +25,11 @@ namespace {
 
 // 20261028 ZJH P3-c（设计 §3，原型 A）：顶栏分三组，组与组之间一条 1 px 竖线（对象名 tbSep，样式表给色）
 QFrame* makeTopBarSeparator(QWidget* pParent) {
-    auto* pSep = new QFrame(pParent);
+    auto* pSep = new QFrame(pParent);                  // 20261028 ZJH 1 px 竖线（用 QFrame：样式表能给它边框色）
     pSep->setObjectName(QStringLiteral("tbSep"));      // 20261028 ZJH 样式表 QFrame#tbSep 给边框色
     pSep->setFrameShape(QFrame::NoFrame);              // 20261028 ZJH 不要 QFrame 自己的线（深浅两套画法不一）
     pSep->setFixedSize(1, 22);                         // 20261028 ZJH 1 px 宽、比按钮略矮
-    return pSep;
+    return pSep;   // 20261028 ZJH 交回分隔线（调用方摆进顶栏横排）
 }
 
 // 20261028 ZJH 只留图标的按钮（注销 / 系统设置 / 主题 / 退出 / 撤销 / 重做 / 配方管理）：透明底、悬停才显形；
@@ -37,7 +37,7 @@ QFrame* makeTopBarSeparator(QWidget* pParent) {
 void makeIconOnly(QPushButton* pBtn, const char* szIcon, const QString& strName, IconTone tone = IconTone::Text) {
     pBtn->setText(QString());                                    // 20261028 ZJH 不写字
     pBtn->setIcon(themedIcon(QString::fromLatin1(szIcon), tone));  // 20261028 ZJH 跟主题取色
-    pBtn->setIconSize(QSize(16, 16));
+    pBtn->setIconSize(QSize(16, 16));                            // 20261028 ZJH 图标 16 px
     pBtn->setAccessibleName(strName);                            // 20261028 ZJH 无障碍名 = 名字
     if (pBtn->toolTip().isEmpty()) pBtn->setToolTip(strName);    // 20261028 ZJH 已有更长的说明就留着
     pBtn->setProperty("ghost", true);                            // 20261028 ZJH 样式表 [ghost="true"]：透明底
@@ -45,11 +45,11 @@ void makeIconOnly(QPushButton* pBtn, const char* szIcon, const QString& strName,
 
 // 20261028 ZJH 图标加字的按钮
 void setTextIcon(QPushButton* pBtn, const char* szIcon, IconTone tone = IconTone::Text) {
-    pBtn->setIcon(themedIcon(QString::fromLatin1(szIcon), tone));
-    pBtn->setIconSize(QSize(16, 16));
+    pBtn->setIcon(themedIcon(QString::fromLatin1(szIcon), tone));   // 20261028 ZJH 跟主题取色的图标
+    pBtn->setIconSize(QSize(16, 16));                            // 20261028 ZJH 图标 16 px
 }
 
-}  // namespace
+}  // 20261028 ZJH namespace
 
 TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);
@@ -186,17 +186,17 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRunMode->setProperty("segment", QStringLiteral("first"));   // 20261028 ZJH P3-c：两段并成一组（左段只留左圆角）
     // 20261028 ZJH P3-c：两段装进一个间距 0 的小容器——挨在一起才像一个开关（原来隔 8 px，像两颗不相干的按钮）
     auto* pModeGroup = new QWidget(this);
-    auto* pModeLayout = new QHBoxLayout(pModeGroup);
-    pModeLayout->setContentsMargins(0, 0, 0, 0);
-    pModeLayout->setSpacing(0);
-    pModeLayout->addWidget(m_pBtnRunMode);
-    pLayout->addWidget(pModeGroup, 0, Qt::AlignVCenter);
+    auto* pModeLayout = new QHBoxLayout(pModeGroup);                  // 20261028 ZJH 横排：两段挨着
+    pModeLayout->setContentsMargins(0, 0, 0, 0);                      // 20261028 ZJH 不留边
+    pModeLayout->setSpacing(0);   // 20261028 ZJH 两段之间间距 0（无缝）
+    pModeLayout->addWidget(m_pBtnRunMode);                            // 20261028 ZJH 左段「生产」
+    pLayout->addWidget(pModeGroup, 0, Qt::AlignVCenter);              // 20261028 ZJH 小容器摆进顶栏、竖直居中
 
     m_pBtnSetupMode = new QPushButton(tr("调机"), this);
     m_pBtnSetupMode->setCheckable(true);
     m_pBtnSetupMode->setToolTip(tr("调机态：在工具面板上改参数、在工具流程里搭流程"));
-    setTextIcon(m_pBtnSetupMode, icons::kModeSetup);
-    m_pBtnSetupMode->setProperty("segment", QStringLiteral("last"));
+    setTextIcon(m_pBtnSetupMode, icons::kModeSetup);                  // 20261028 ZJH 图标加字（同「生产」）
+    m_pBtnSetupMode->setProperty("segment", QStringLiteral("last"));  // 20261028 ZJH 右段只留右圆角
     pModeLayout->addWidget(m_pBtnSetupMode);   // 20261028 ZJH P3-c：进同一个小容器
 
     m_pAppModeGroup = new QButtonGroup(this);
@@ -214,14 +214,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 缺省藏、灰：RunWindow 接上方案会话、进了调机态才露面，能不能按按会话给
     m_pBtnUndo = new QPushButton(this);
     m_pBtnUndo->setObjectName(QStringLiteral("tbUndo"));          // 20261028 ZJH P3-c：只留图标（原「↶ 撤销」），按对象名找
-    makeIconOnly(m_pBtnUndo, icons::kUndo, tr("撤销"));
+    makeIconOnly(m_pBtnUndo, icons::kUndo, tr("撤销"));             // 20261028 ZJH 只留图标，名字「撤销」进提示与无障碍名
     m_pBtnUndo->setEnabled(false);
     m_pBtnUndo->setVisible(false);
     connect(m_pBtnUndo, &QPushButton::clicked, this, &TopBar::undoClicked);
     pLayout->addWidget(m_pBtnUndo, 0, Qt::AlignVCenter);
-    m_pBtnRedo = new QPushButton(this);
+    m_pBtnRedo = new QPushButton(this);                           // 20261028 ZJH 重做按钮（同撤销）
     m_pBtnRedo->setObjectName(QStringLiteral("tbRedo"));          // 20261028 ZJH P3-c：只留图标（原「↷ 重做」）
-    makeIconOnly(m_pBtnRedo, icons::kRedo, tr("重做"));
+    makeIconOnly(m_pBtnRedo, icons::kRedo, tr("重做"));             // 20261028 ZJH 只留图标，名字「重做」进提示与无障碍名
     m_pBtnRedo->setEnabled(false);
     m_pBtnRedo->setVisible(false);
     connect(m_pBtnRedo, &QPushButton::clicked, this, &TopBar::redoClicked);
@@ -256,7 +256,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // updateRunButton 的既有设计——该方法已随 U1-a Task 4 的五区重组删除，职责整个搬进本类自己算，见下方
     // refreshRunChip），不是当前状态的开关外观；真实状态由旁边运行态 chip 回答，两者互补不重复
     m_pBtnRun = new QPushButton(tr("启动"), this);
-    m_pBtnRun->setObjectName(QStringLiteral("tbRun"));
+    m_pBtnRun->setObjectName(QStringLiteral("tbRun"));   // 20261028 ZJH 对象名（样式表、用例按它找）
     m_pBtnRun->setIconSize(QSize(16, 16));   // 20261028 ZJH P3-c：图标与语气随要发的命令换（refreshRunButtonLook）
     connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
 
@@ -363,23 +363,22 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 写的就是「系统设置：」
     // 20260915 ZJH M8-T1：当前用户 + 登录/注销。摆在系统设置左边：都是"与画面无关的全局态"
     m_pUserChip = new ElidedChip(this);   // 20261028 ZJH P3-c：改用 ElidedChip（左边挂用户图标、窄了让路）
-    m_pUserChip->setObjectName(QStringLiteral("chip"));
-    m_pUserChip->setChipIcon(QString::fromLatin1(icons::kUser), IconTone::Dim);
-    m_pUserChip->setChipText(tr("操作员"));
+    m_pUserChip->setChipIcon(QString::fromLatin1(icons::kUser), IconTone::Dim);   // 20261028 ZJH 左边挂用户图标（次要色）
+    m_pUserChip->setChipText(tr("操作员"));                    // 20261028 ZJH 缺省角色字（setUser 换成「角色 · 名字」）
     m_pUserChip->setObjectName(QStringLiteral("tbUser"));   // 20261028 ZJH 评审：按对象名找（用例看提示）；样式另给 #tbUser 与 #chip 同一套
     m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
     m_pBtnLogin = new QPushButton(tr("登录"), this);
     m_pBtnLogin->setObjectName(QStringLiteral("tbLogin"));   // 20261028 ZJH P3-c：只留图标，图标与名字随登录态换（setUser）
-    makeIconOnly(m_pBtnLogin, icons::kLogin, tr("登录"));
+    makeIconOnly(m_pBtnLogin, icons::kLogin, tr("登录"));      // 20261028 ZJH 只留图标；缺省是「登录」，登录后 setUser 换成「注销」
     connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
     m_pBtnSettings = new QPushButton(tr("系统设置"), this);
     // 20260927 ZJH ① 产品评审：原提示「启动后是否自动运行工位」早就只是其中一项，存储与存图、用户、日志、诊断包都在里面
     m_pBtnSettings->setToolTip(tr("系统设置：自动运行、存储与存图（记录库 / 存图条件 / 磁盘清理 / 导出）、用户、日志与诊断包"));
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
-    m_pBtnSettings->setObjectName(QStringLiteral("tbSettings"));
+    m_pBtnSettings->setObjectName(QStringLiteral("tbSettings"));  // 20261028 ZJH 对象名（用例按它找）
     makeIconOnly(m_pBtnSettings, icons::kSettings, tr("系统设置"));   // 20261028 ZJH P3-c：只留图标（提示里写全）
     m_pBtnTheme = new QPushButton(this);
-    m_pBtnTheme->setObjectName(QStringLiteral("tbTheme"));
+    m_pBtnTheme->setObjectName(QStringLiteral("tbTheme"));        // 20261028 ZJH 对象名（用例按它找）
     m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));   // 20261028 ZJH P3-c：原来只有 ☾ / ☀ 字形、没有提示（图标在 refreshThemeGlyph 里按当前主题换）
     connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);
     // 20260916 ZJH 用户要求：主窗口无标题栏、全屏，系统的关闭按钮没了，退出入口放顶栏最右。RunWindow 收到后先问一句再 close()，
@@ -387,33 +386,33 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnExit = new QPushButton(tr("退出"), this);
     m_pBtnExit->setToolTip(tr("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));
     connect(m_pBtnExit, &QPushButton::clicked, this, &TopBar::exitClicked);
-    m_pBtnExit->setObjectName(QStringLiteral("tbExit"));
+    m_pBtnExit->setObjectName(QStringLiteral("tbExit"));              // 20261028 ZJH 对象名（用例按它找）
     makeIconOnly(m_pBtnExit, icons::kExit, tr("退出"), IconTone::Ng);   // 20261028 ZJH P3-c（审核 V9）：退出只留图标、红色（危险）
 
     // 20261028 ZJH P3-c（设计 §3）：右半边按新分组一次摆完——产线控制贴着模式组，弹簧之后是报警、入口、用户与系统。
     // 调机态页面入口按原型 A 的次序：工作台、模板制作、设备、对位、标定、界面（编辑流程与「模板设置」各在自己那一态才露面）
     for (QWidget* pW : {static_cast<QWidget*>(m_pBtnRun), static_cast<QWidget*>(m_pBtnSingle), static_cast<QWidget*>(m_pRunChip),
                         static_cast<QWidget*>(m_pBtnViewMode), static_cast<QWidget*>(m_pBtnNextFrame)})
-        pLayout->addWidget(pW, 0, Qt::AlignVCenter);
+        pLayout->addWidget(pW, 0, Qt::AlignVCenter);                         // 20261028 ZJH 依次摆进顶栏、竖直居中
     pLayout->addStretch(1);                                                  // 20261028 ZJH 唯一的弹簧
     pLayout->addWidget(m_pAlarmChip, 0, Qt::AlignVCenter);                   // 20261028 ZJH 报警徽标贴弹簧右边（最醒目）
-    pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);
-    pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);
+    pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);      // 20261028 ZJH 竖线：报警与页面入口分开
+    pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);                 // 20261028 ZJH 「编辑流程」入口（调机态才露）
     m_pPageGroup = new QWidget(this);                                        // 20261028 ZJH 六个页面入口无缝并成一组（原型 A）
-    auto* pPageLayout = new QHBoxLayout(m_pPageGroup);
-    pPageLayout->setContentsMargins(0, 0, 0, 0);
-    pPageLayout->setSpacing(0);
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit}) pPageLayout->addWidget(pB);
-    pLayout->addWidget(m_pPageGroup, 0, Qt::AlignVCenter);
+    auto* pPageLayout = new QHBoxLayout(m_pPageGroup);                       // 20261028 ZJH 六个入口横排
+    pPageLayout->setContentsMargins(0, 0, 0, 0);                             // 20261028 ZJH 不留边
+    pPageLayout->setSpacing(0);   // 20261028 ZJH 间距 0（无缝并成一组）
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit}) pPageLayout->addWidget(pB);   // 20261028 ZJH 依次摆：工作台、模板制作、设备、对位、标定、界面
+    pLayout->addWidget(m_pPageGroup, 0, Qt::AlignVCenter);                 // 20261028 ZJH 整组摆进顶栏
     pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);              // 20261028 ZJH 生产态的「模板设置」单独一颗
     // 20261028 ZJH P3-c：界面 / 设备 / 对位也显示「当前在这一页」（原来只有工作台 / 模板制作两段会按下）。可按下，但点了以后
     // 按下态一律以 RunWindow 报回来的当前页为准（它可能因权限不切）——见下面三个 connect 后面的 refreshPageChecks
     for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice, m_pBtnAlign}) pB->setCheckable(true);
-    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice, m_pBtnAlign}) connect(pB, &QPushButton::clicked, this, [this] { refreshPageChecks(); });
-    syncSegments();
-    pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);
-    pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);
-    for (QPushButton* pB : {m_pBtnLogin, m_pBtnSettings, m_pBtnTheme, m_pBtnExit}) pLayout->addWidget(pB, 0, Qt::AlignVCenter);
+    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice, m_pBtnAlign}) connect(pB, &QPushButton::clicked, this, [this] { refreshPageChecks(); });   // 20261028 ZJH 点了以后按 RunWindow 报回的当前页重拨按下态
+    syncSegments();   // 20261028 ZJH 按露面的按钮排首 / 中 / 尾
+    pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);    // 20261028 ZJH 竖线：页面入口与用户系统组分开
+    pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);                  // 20261028 ZJH 当前用户 chip
+    for (QPushButton* pB : {m_pBtnLogin, m_pBtnSettings, m_pBtnTheme, m_pBtnExit}) pLayout->addWidget(pB, 0, Qt::AlignVCenter);                    // 20261028 ZJH 登录 / 系统设置 / 主题 / 退出四颗只留图标的按钮
 
     // 20260907 ZJH 四处依赖令牌（或依赖令牌 kind）的展示——标题色、运行态圆点色、相机不 ok 时的红字、主题按钮的
     // ☾/☀ 字样——都不是纯 QSS 选择器能覆盖的（要么是局部富文本着色，要么文字内容本身随 kind 变），必须显式订阅
@@ -443,9 +442,9 @@ void TopBar::setUser(const QString& strName, const QString& strRole, bool bLogge
     m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
     // 20261028 ZJH P3-c：登录 / 注销只留图标，名字进提示与无障碍名（原来按钮上写字）
     const QString strLoginName = bLoggedIn ? tr("注销") : tr("登录");
-    m_pBtnLogin->setIcon(themedIcon(QString::fromLatin1(bLoggedIn ? icons::kLogout : icons::kLogin)));
-    m_pBtnLogin->setToolTip(strLoginName);
-    m_pBtnLogin->setAccessibleName(strLoginName);
+    m_pBtnLogin->setIcon(themedIcon(QString::fromLatin1(bLoggedIn ? icons::kLogout : icons::kLogin)));   // 20261028 ZJH 图标随登录态换：已登录 = 注销、没登录 = 登录
+    m_pBtnLogin->setToolTip(strLoginName);   // 20261028 ZJH 名字进提示
+    m_pBtnLogin->setAccessibleName(strLoginName);   // 20261028 ZJH 名字进无障碍名（读屏、用例按它找）
 }
 
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
@@ -525,11 +524,13 @@ void TopBar::refreshAlarmChip() {
     // 20261022 ZJH 错误级红、只有警告黄（与报警面板行色同一套文字色令牌）；本地样式表只追加 color（#chip 的其余属性照旧级联）
     // 20261028 ZJH P3-c（原型 A）：错误级整块红底白字（顶栏右半边最醒目的一块）；只有警告时琥珀字 + 琥珀描边。⚠ 字形换成图标
     if (m_bAlarmError) {
+        // 20261028 ZJH 错误级：整块 NG 色底、彩底白字、加粗
         m_pAlarmChip->setStyleSheet(QStringLiteral("color: %1; background-color: %2; border-color: %2; font-weight: bold;").arg(t.colorOnAccent.name(), t.colorNg.name()));
-        m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::OnAccent);
+        m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::OnAccent);   // 20261028 ZJH 图标也取彩底白
     } else {
+        // 20261028 ZJH 只有警告：警示字色 + 同色描边、加粗
         m_pAlarmChip->setStyleSheet(QStringLiteral("color: %1; border-color: %1; font-weight: bold;").arg(t.colorWarnText.name()));
-        m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Warn);
+        m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Warn);       // 20261028 ZJH 图标取警示色
     }
     m_pAlarmChip->setChipText(tr("报警 %1").arg(m_nAlarmCount));   // 20261022 ZJH 「报警 3」（20261028 ZJH P3-c：去掉 ⚠，图标在左）
     m_pAlarmChip->setToolTip(tr("%1 条报警没确认：点这里查看并确认").arg(m_nAlarmCount));   // 20261022 ZJH 排在 setChipText 之后（它会挂自己的 tooltip）
@@ -573,7 +574,7 @@ void TopBar::setViewMode(StepGate::Mode mode) {
     const char* szViewIcon = (mode == StepGate::Mode::Step) ? icons::kPause : (mode == StepGate::Mode::Preview ? icons::kView : icons::kLive);
     // 20261028 ZJH 评审 P3-bcd 重要 3：图标色跟按钮语气走——实时普通按钮正文色、单帧主色底白、预览琥珀底深色（原来预览也白，压琥珀约 2:1）
     const IconTone toneView = mode == StepGate::Mode::Live ? IconTone::Text : (mode == StepGate::Mode::Preview ? IconTone::OnWarn : IconTone::OnAccent);
-    m_pBtnViewMode->setIcon(themedIcon(QString::fromLatin1(szViewIcon), toneView));
+    m_pBtnViewMode->setIcon(themedIcon(QString::fromLatin1(szViewIcon), toneView));   // 20261028 ZJH 图标与图标色随态换
     // 20260907 ZJH 「下一帧」按钮：单帧态才有意义显示，其余态整个藏起来——不是禁用，同
     // setRunControlAvailable 隐藏启动按钮那处注释同一条道理，实时/预览态"下一帧"这个动作压根不该存在
     m_pBtnNextFrame->setVisible(mode == StepGate::Mode::Step);
@@ -634,8 +635,16 @@ void TopBar::refreshRunChip() {
         if (!m_lineView.strSuffix.isEmpty()) strLabel += QStringLiteral(" · ") + m_lineView.strSuffix;   // 20261015 ZJH 受控后缀
         // 20261015 ZJH 本地样式表只追加 color 一条（同 refreshTitleColor：#chip 规则的其余属性照旧级联）
         m_pRunChip->setStyleSheet(strColor.isEmpty() ? QString() : QStringLiteral("color: %1;").arg(strColor));
+        // 20261028 ZJH P3-z（设计 §2 禁 ● ○ ✕ 当图标）：状态圆点字换成左边的状态图标，色调同字色（运行绿 / 出错红 / 忙琥珀 / 停着次要色）
+        IconTone toneIcon = IconTone::Dim;                                                   // 20261028 ZJH 停着：次要色
+        if (m_lineView.eTone == LineTone::Good) toneIcon = IconTone::Ok;                     // 20261028 ZJH 运行中：OK 绿
+        else if (m_lineView.eTone == LineTone::Bad) toneIcon = IconTone::Ng;                 // 20261028 ZJH 出错：NG 红
+        else if (m_lineView.eTone == LineTone::Busy) toneIcon = IconTone::Warn;              // 20261028 ZJH 在做事：琥珀
+        m_pRunChip->setChipIcon(m_lineView.strIcon, toneIcon);                               // 20261028 ZJH 左边的状态图标
         // 20261022 ZJH 界面 P1-d：结尾带「▾」——原来它看着像个标签，没人知道点开有接管 / 复位 / 停机菜单
-        m_pRunChip->setChipText(m_lineView.strDot + QLatin1Char(' ') + strLabel + QStringLiteral(" ▾"));
+        // 20261028 ZJH P3-z：「▾」字换成右边的 chevron-down 图标（同样一眼看出点开有菜单），字里只剩状态与控制方
+        m_pRunChip->setChipTrailingIcon(QString::fromLatin1(icons::kChevronDown));   // 20261028 ZJH 右边的下拉箭头（点开有产线菜单）
+        m_pRunChip->setChipText(strLabel);                                           // 20261028 ZJH 字：状态 + 控制方后缀（不再夹圆点字与 ▾）
         m_pRunChip->setToolTip(m_lineView.strTooltip);                             // 20261015 ZJH 全文（排在 setChipText 之后：它会挂自己的 tooltip）
         m_pRunChip->setCursor(Qt::PointingHandCursor);                             // 20261015 ZJH 能点（弹菜单）
         m_pBtnRun->setText(m_lineView.strButton);                                  // 20261015 ZJH 启动 / 停止 / 复位
@@ -647,11 +656,13 @@ void TopBar::refreshRunChip() {
     // 20260907 ZJH 只有圆点字符局部上色（简报原话"圆点字符颜色"），圆点后面的文字沿用 #chip 的默认次文字色——
     // 富文本 span 只包住圆点这一个字符，label 的其余文字走 QLabel 自身颜色（即 QSS #chip 的 color）
     const ThemeTokens& t = Theme::instance().tokens();
-    const QString strDot = m_bRunning ? QStringLiteral("●") : QStringLiteral("○");
     const QString strLabel = m_bRunning ? tr("运行中") : tr("已停止");
     // 20261015 ZJH Q13a 评审 B-I7：ElidedChip 只认纯文字——在跑整段绿，停着沿用 #chip 的次文字色
     m_pRunChip->setStyleSheet(m_bRunning ? QStringLiteral("color: %1;").arg(t.colorOkText.name()) : QString());
-    m_pRunChip->setChipText(strDot + QLatin1Char(' ') + strLabel);
+    // 20261028 ZJH P3-z（设计 §2）：● / ○ 字换成左边的状态图标（在跑 circle-dot 绿、停着 circle 次要色），与接了产线视图时同一套
+    m_pRunChip->setChipIcon(QString::fromLatin1(m_bRunning ? icons::kCircleDot : icons::kCircle), m_bRunning ? IconTone::Ok : IconTone::Dim);   // 20261028 ZJH 左边的状态图标
+    m_pRunChip->setChipTrailingIcon(QString());   // 20261028 ZJH 没接产线视图：点了不弹菜单，不挂下拉箭头
+    m_pRunChip->setChipText(strLabel);            // 20261028 ZJH 字只剩「运行中 / 已停止」
     // 20260907 ZJH 缺陷预防（沿用 S1-b 那版运行画面窗口类 updateRunButton 的既有设计教训）：按钮文字写"按下去会发生什么"，
     // 运行中就该显示「停止」；与运行态 chip 同一个 m_bRunning 驱动，不会出现按钮说停止、chip 说已停止的自相矛盾
     m_pBtnRun->setText(m_bRunning ? tr("停止") : tr("启动"));
@@ -660,12 +671,12 @@ void TopBar::refreshRunChip() {
 
 // 20261028 ZJH P3-c（审核 V7，原型 A）：启动绿实心、停止 / 停机 / 中止红实心，复位等其余命令普通按钮；图标同步
 void TopBar::refreshRunButtonLook(vision::LineCommand eCmd) {
-    using vision::LineCommand;
+    using vision::LineCommand;   // 20261028 ZJH 下面直接写命令名
     const bool bGo = (eCmd == LineCommand::StartContinuous || eCmd == LineCommand::StartSingleJob);   // 20261028 ZJH 开跑
     const bool bStop = (eCmd == LineCommand::Stop || eCmd == LineCommand::Halt || eCmd == LineCommand::Abort);   // 20261028 ZJH 停
-    setButtonTone(m_pBtnRun, bGo ? ButtonTone::Go : (bStop ? ButtonTone::Stop : ButtonTone::Normal));
+    setButtonTone(m_pBtnRun, bGo ? ButtonTone::Go : (bStop ? ButtonTone::Stop : ButtonTone::Normal));            // 20261028 ZJH 按钮语气：开跑 = 绿实心、停 = 红实心、其余普通
     const char* szIcon = bGo ? icons::kPlay : (bStop ? icons::kStop : icons::kRefresh);   // 20261028 ZJH 复位 = 刷新
-    m_pBtnRun->setIcon(themedIcon(QString::fromLatin1(szIcon), (bGo || bStop) ? IconTone::OnAccent : IconTone::Text));
+    m_pBtnRun->setIcon(themedIcon(QString::fromLatin1(szIcon), (bGo || bStop) ? IconTone::OnAccent : IconTone::Text));   // 20261028 ZJH 图标：实心底上取彩底白，普通按钮取正文色
 }
 
 void TopBar::refreshThemeGlyph() {
@@ -757,16 +768,17 @@ void TopBar::setSetupPagesAvailable(bool bAvailable) {
 
 void TopBar::setSetupPage(int nPage) {
     m_nSetupPage = nPage;   // 20261028 ZJH P3-c：记下（入口点了但 RunWindow 没切时按它拨回）
-    refreshPageChecks();
+    refreshPageChecks();    // 20261028 ZJH 按新页号重拨入口的按下态
 }
 
+// 20261028 ZJH 页面入口的按下态按当前页号重拨（程序化同步，不发信号）
 void TopBar::refreshPageChecks() {
     if (!m_pBtnPageWork || !m_pBtnPageTpl) return;   // 20261028 ZJH 构造期还没建好
     // 20261028 ZJH 页号 → 入口（RunWindow::setSetupPage 的编号：0 工作台、1 模板制作、4 界面设计、6 设备、7 对位）
     const QList<QPair<QPushButton*, int>> lst = {{m_pBtnPageWork, 0}, {m_pBtnPageTpl, 1}, {m_pBtnUiEdit, 4}, {m_pBtnDevice, 6}, {m_pBtnAlign, 7}};
-    for (const auto& pr : lst) {
+    for (const auto& pr : lst) {                     // 20261028 ZJH 逐个入口
         const QSignalBlocker block(pr.first);                      // 20261028 ZJH 程序化同步不发信号
-        pr.first->setChecked(m_nSetupPage == pr.second);
+        pr.first->setChecked(m_nSetupPage == pr.second);           // 20261028 ZJH 是当前页才按下
         // 20261028 ZJH 按下的那一段主色实心白字（QPushButton:checked 只换底色、不换字色，浅色主题下深字压主色读不清——同 refreshAppModeStyle）
         setButtonTone(pr.first, pr.first->isChecked() ? ButtonTone::Primary : ButtonTone::Normal);
     }
@@ -774,16 +786,17 @@ void TopBar::refreshPageChecks() {
 
 // 20261028 ZJH P3-c：分段组里按露面的按钮排「首 / 中 / 尾 / 独」——样式表按它去掉接缝处的圆角
 void TopBar::syncSegments() {
-    if (!m_pPageGroup) return;
-    QList<QPushButton*> lstShown;
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit})
+    if (!m_pPageGroup) return;   // 20261028 ZJH 构造期还没建好：不动
+    QList<QPushButton*> lstShown;   // 20261028 ZJH 露面的按钮（按摆放次序）
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit})   // 20261028 ZJH 六个页面入口
         if (pB && !pB->isHidden()) lstShown << pB;                 // 20261028 ZJH 用 isHidden（自己藏没藏），窗口没显示前 isVisible 一律假
-    for (int i = 0; i < lstShown.size(); ++i) {
+    for (int i = 0; i < lstShown.size(); ++i) {                    // 20261028 ZJH 逐个排位置
+        // 20261028 ZJH 只有一颗 = 独；否则第一颗 = 首、最后一颗 = 尾、其余 = 中
         const QString strSeg = lstShown.size() == 1 ? QStringLiteral("only") : (i == 0 ? QStringLiteral("first") : (i == lstShown.size() - 1 ? QStringLiteral("last") : QStringLiteral("middle")));
         if (lstShown[i]->property("segment").toString() == strSeg) continue;   // 20261028 ZJH 没变不重摆
-        lstShown[i]->setProperty("segment", strSeg);
+        lstShown[i]->setProperty("segment", strSeg);               // 20261028 ZJH 记下位置（样式表按它去掉接缝处的圆角）
         lstShown[i]->style()->unpolish(lstShown[i]);               // 20261028 ZJH 属性选择器要重新匹配
-        lstShown[i]->style()->polish(lstShown[i]);
+        lstShown[i]->style()->polish(lstShown[i]);                 // 20261028 ZJH 按新属性重新套样式表
     }
     m_pPageGroup->setVisible(!lstShown.isEmpty());                 // 20261028 ZJH 评审次要 10：一颗都不露时整组藏起（空容器也占一格间距）
 }

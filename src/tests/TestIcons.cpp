@@ -123,3 +123,22 @@ TEST_CASE("P3-b 图标部署: Qt6Svg.dll 随主程序与测试程序拷到 exe �
     const QString strLicense = readRepoText(QStringLiteral("resources/icons/LICENSE"));
     CHECK(strLicense.contains(QStringLiteral("ISC License")));   // 20261028 ZJH Lucide 的许可证随图标一起
 }
+
+
+// 20261028 ZJH P3-z（设计 §2 工具库类别图标，原型 A 色块）：彩底方块图标——四角透明、色块是给定底色、上面压着给定颜色的图标、按缩放比放大位图
+TEST_CASE("P3-z tile icon: a rounded fill square with the glyph on top, scaled by the device pixel ratio") {
+    const QColor colorFill(QStringLiteral("#2B5FA8"));   // 20261028 ZJH 类别色（采集那种蓝）
+    const QColor colorGlyph(Qt::white);                   // 20261028 ZJH 彩底白字
+    const QImage img = tileIconImage(QString::fromLatin1(icons::kCatAcquire), colorFill, colorGlyph, 18, 1.0);
+    REQUIRE_FALSE(img.isNull());
+    CHECK(img.width() == 18);
+    const QImage a = img.convertToFormat(QImage::Format_ARGB32);   // 20261028 ZJH 方便取像素
+    CHECK(a.pixelColor(0, 0).alpha() < 128);                        // 20261028 ZJH 圆角：四角透明
+    CHECK(hasOpaquePixelOf(img, colorFill));                         // 20261028 ZJH 色块
+    // 20261028 ZJH 上面的白色图标：小尺寸时线宽不到 2 px、像素全是与色块的混色，放大到 48 px 再找纯白（判的是「压了图标色」，不是小图的锐度）
+    CHECK(hasOpaquePixelOf(tileIconImage(QString::fromLatin1(icons::kCatAcquire), colorFill, colorGlyph, 48, 1.0), colorGlyph));
+    const QImage img15 = tileIconImage(QString::fromLatin1(icons::kCatAcquire), colorFill, colorGlyph, 16, 1.5);
+    CHECK(img15.width() == 24);                                      // 20261028 ZJH 150% 屏：24 物理像素
+    CHECK(img15.devicePixelRatio() == doctest::Approx(1.5));         // 20261028 ZJH 记下缩放比
+    CHECK(tileIconImage(QStringLiteral("no-such-icon-p3z"), colorFill, colorGlyph).isNull());   // 20261028 ZJH 名字不对：空图不崩
+}

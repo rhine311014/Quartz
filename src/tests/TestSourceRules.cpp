@@ -650,14 +650,9 @@ TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildF
 // 消掉一条删一条（checkAgainstExceptions 同时报「新违例」与「已消掉的例外」）
 TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
     // 20261028 ZJH 例外清单：键 = 相对 src/09界面 的路径 +「|」+ 字面量原文；值 = 为什么留着（只给人看，比对只用键）
-    const QHash<QString, QString> mapAllowed{
-        {QStringLiteral("运行画面/LineStateView.cpp|●"), QStringLiteral("运行 chip 的状态圆点字（在跑），TestLineStateView 钉住")},
-        {QStringLiteral("运行画面/LineStateView.cpp|○"), QStringLiteral("运行 chip 的状态圆点字（停着），TestLineStateView 钉住")},
-        {QStringLiteral("运行画面/LineStateView.cpp|✕"), QStringLiteral("运行 chip 的状态字（出错），TestLineStateView 钉住")},
-        {QStringLiteral("运行画面/TopBar.cpp|●"), QStringLiteral("顶栏运行 chip 没接产线视图时的圆点字（与 LineStateView 同一套；顶栏由 P3-c 收口，本条不动）")},
-        {QStringLiteral("运行画面/TopBar.cpp|○"), QStringLiteral("同上（停着）")},
-        {QStringLiteral("运行画面/TopBar.cpp| ▾"), QStringLiteral("运行 chip 末尾的菜单箭头（界面 P1-d：点开有接管 / 复位 / 停机）；chip 只显示纯文字、左边图标位给了状态，箭头只能写在字里")},   // 20261028 ZJH P3-b2 评审补的结尾符号类
-    };
+    // 20261028 ZJH P3-z：原来的六条例外（LineStateView 的 ● ○ ✕、TopBar 的 ● ○ 与「 ▾」）都消掉了——运行 chip 的状态改挂左边图标、
+    // 菜单箭头改挂右边的 chevron-down 图标（ElidedChip::setChipTrailingIcon），字里不再有符号。清单现在是空的，新加的要写清理由
+    const QHash<QString, QString> mapAllowed{};
     // 20261028 ZJH (b) 类：当图标用的前导符号（评审补了 ↶ ↷ ⟳ ■ ◉）
     const QString strLead = QStringLiteral("＋‹›↳✓✕×◆◇□○◯◎△▶◀▸●↶↷⟳■◉");
     // 20261028 ZJH 把 \uXXXX / \UXXXXXXXX 转义还原成字（免得写成转义绕过规则）；别的转义照原样

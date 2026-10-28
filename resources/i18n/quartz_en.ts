@@ -30473,6 +30473,10 @@ Reference warning: %1</translation>
             <translation>Close</translation>
         </message>
         <message>
+            <source>关窗：保留这次改的参数（同「确定」）</source>
+            <translation>Close the window and keep the parameters changed this time (same as "OK")</translation>
+        </message>
+        <message>
             <source>　·　已停用（试跑会跳过它）</source>
             <translation>  ·  Disabled (trial runs skip it)</translation>
         </message>
@@ -38231,10 +38235,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Right-click: which tool runs when the condition is false, not set, or fails</translation>
         </message>
         <message>
-            <source>放在此处以创建连接（把结果页签上的 ▼ 拖进来）</source>
-            <translation>Drop here to create a connection (drag the ▼ of a result tab here)</translation>
-        </message>
-        <message>
             <source>（没有别的结果）</source>
             <translation>(no other results)</translation>
         </message>
@@ -38401,6 +38401,10 @@ Recipe result "%2"</translation>
         <message>
             <source>默认</source>
             <translation>Default</translation>
+        </message>
+        <message>
+            <source>放在此处以创建连接（把结果页签拖进来）</source>
+            <translation>Drop here to create a connection (drag a result tab here)</translation>
         </message>
         <message>
             <source>工具面板 · %1</source>

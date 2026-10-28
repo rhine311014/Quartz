@@ -92,7 +92,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
     // 20261011 ZJH Q2e-T6：「＋ 新建装配工位」紧跟工位下拉（新建工位与选工位是一回事的两面）；运行画面按权限与向导进度露 / 藏、改字
     m_pBtnNewAsm = new QPushButton(tr("新建装配工位"), this);   // 20261028 ZJH P3-c：「＋」字形换成图标
-    m_pBtnNewAsm->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));
+    m_pBtnNewAsm->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH 「＋」图标（跟主题取色）
     m_pBtnNewAsm->setObjectName(QStringLiteral("asmWizardEntry"));   // i18n: skip（对象名）
     m_pBtnNewAsm->setToolTip(tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台"));
     m_pBtnNewAsm->setVisible(false);
@@ -404,10 +404,10 @@ void EditorToolBar::refreshThemeGlyph() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20261028 ZJH P3-c：☾ / ☀ 字形换成月亮 / 太阳图标（只留图标，名字在提示里；同顶栏）
     m_pBtnTheme->setText(QString());
-    m_pBtnTheme->setIcon(themedIcon(QString::fromLatin1(t.kind == ThemeKind::Dark ? icons::kThemeDark : icons::kThemeLight)));
-    m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));
-    m_pBtnTheme->setAccessibleName(tr("切换深色 / 浅色主题"));
-    m_pBtnTheme->setProperty("ghost", true);
+    m_pBtnTheme->setIcon(themedIcon(QString::fromLatin1(t.kind == ThemeKind::Dark ? icons::kThemeDark : icons::kThemeLight)));   // 20261028 ZJH 图标随当前主题换：深色 = 月亮、浅色 = 太阳
+    m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));   // 20261028 ZJH 名字进提示
+    m_pBtnTheme->setAccessibleName(tr("切换深色 / 浅色主题"));   // 20261028 ZJH 名字进无障碍名（读屏、用例按它找）
+    m_pBtnTheme->setProperty("ghost", true);             // 20261028 ZJH 透明按钮（悬停才显形，同顶栏）
 }
 
 // 20260922 ZJH 见头文件。只动可见性，不动布局对象——setVisible(false) 之后 QHBoxLayout

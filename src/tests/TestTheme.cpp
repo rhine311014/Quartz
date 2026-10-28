@@ -2,6 +2,7 @@
 #include "ButtonTone.h"   // 20261028 ZJH P3-a：buttonToneName（语气 → 样式表属性值）
 #include "QuartzStyle.h"  // 20261028 ZJH P3-d：indicatorColorsFor
 #include "ThemedWidgets.h"   // 20261028 ZJH P3 部件：InlineBanner::levelName
+#include "UiMetrics.h"       // 20261028 ZJH P3-z：readingFontFamilyCss
 #include <doctest/doctest.h>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -272,6 +273,14 @@ TEST_CASE("P3-a 字号角色: 五档取令牌，字族都是正文字族") {
         CHECK(Theme::fontFor(t, r).family() == t.strFontFamily);
 }
 
+// 20261028 ZJH P3-z（设计 §6「读数字体 Consolas, 'Microsoft YaHei UI'」，P3-z1 评审次要 2）：读数字族西文等宽在前、正文字族兜底中文，不再回退到 Courier
+TEST_CASE("P3-z reading font: Consolas first, the body font family as the CJK fallback, no Courier") {
+    const QString strCss = readingFontFamilyCss();   // 20261028 ZJH 当前主题下的 font-family 值
+    CHECK(strCss.startsWith(QStringLiteral("Consolas")));                                  // 20261028 ZJH 西文等宽在前
+    CHECK(strCss.contains(Theme::instance().tokens().strFontFamily));                      // 20261028 ZJH 中文走正文字族
+    CHECK_FALSE(strCss.contains(QStringLiteral("Courier")));                               // 20261028 ZJH 旧的 Courier 兜底去掉了
+}
+
 // 20261028 ZJH P3-d（审核 V11）：原来走 Windows 原生画法的几样补上样式表规则；勾选框 / 单选框指示器不许写 ::indicator 规则
 // （写了就归样式表画、绕过代理样式 QuartzStyle——只有通讯页那两条按校验级别描边的例外，Q15b 用例钉着）
 TEST_CASE("P3-d 样式表: 多行文本凹陷、分组框、滑条、进度条有规则；勾选框指示器只剩通讯页那两条") {
@@ -304,6 +313,31 @@ TEST_CASE("P3-d 代理样式: 指示器颜色——勾上强调色实心白勾�
         CHECK(dis.colorBorder == t.colorTextFaint);
         CHECK(dis.colorFill == t.colorTextFaint);
         CHECK(indicatorColorsFor(t, false, false, false).colorFill == t.colorSunken);
+    }
+}
+
+// 20261028 ZJH P3-z（设计 §4「QSpinBox 上下钮」）：钮的底与箭头——平时与框同底、次要色箭头；悬停凸起；按下主色白箭头；禁用不起底、禁用字色箭头。
+// 样式表里不写 ::up-button / ::down-button（写了会丢掉代理样式画的箭头，见 Theme.cpp 那条注释），这条也钉住
+TEST_CASE("P3-z spin buttons: colours per state, and the style sheet has no up / down button rules") {
+    for (const ThemeTokens& t : {darkTokens(), lightTokens()}) {
+        CAPTURE(themeKindName(t.kind));
+        const QColor colorBox = t.colorSunken;   // 20261028 ZJH 数值框的底（样式表给的凹陷底）
+        const SpinButtonColors normal = spinButtonColorsFor(t, colorBox, true, false, false);   // 20261028 ZJH 平时
+        CHECK(normal.colorFill == colorBox);
+        CHECK(normal.colorArrow == t.colorTextDim);
+        const SpinButtonColors hover = spinButtonColorsFor(t, colorBox, true, true, false);    // 20261028 ZJH 悬停
+        CHECK(hover.colorFill == t.colorRaised);
+        CHECK(hover.colorArrow == t.colorText);
+        const SpinButtonColors pressed = spinButtonColorsFor(t, colorBox, true, true, true);   // 20261028 ZJH 按下（悬停着按）
+        CHECK(pressed.colorFill == t.colorPrimary);
+        CHECK(pressed.colorArrow == t.colorOnAccent);
+        const SpinButtonColors dis = spinButtonColorsFor(t, colorBox, false, true, true);      // 20261028 ZJH 禁用：悬停 / 按下都不算
+        CHECK(dis.colorFill == colorBox);
+        CHECK(dis.colorArrow == t.colorTextFaint);
+        const QString strQss = Theme::buildStyleSheet(t);   // 20261028 ZJH 样式表
+        CHECK_FALSE(strQss.contains(QStringLiteral("::up-button")));
+        CHECK_FALSE(strQss.contains(QStringLiteral("::down-button")));
+        CHECK_FALSE(strQss.contains(QStringLiteral("::up-arrow")));
     }
 }
 

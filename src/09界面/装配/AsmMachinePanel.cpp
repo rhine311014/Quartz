@@ -148,7 +148,7 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     InfoTip* pRobotStageTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
     pSetV->addWidget(withInfoTip(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "旁边的机械手（示意）")),
                                  QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）"),
-                                 pSet, &pRobotStageTip));
+                                 pSet, &pRobotStageTip));   // 20261028 ZJH 小标题 + ⓘ 一行摆进设置栏（交回 ⓘ）
     m_pRobot = new QCheckBox(QCoreApplication::translate("AsmMachinePanel", "显示"), pSet);
     m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));
     pSetV->addWidget(m_pRobot);

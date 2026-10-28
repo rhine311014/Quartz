@@ -22,7 +22,7 @@ enum class ButtonTone { Normal, Primary, Warn, Danger, Go, Stop };
 
 // 20261028 ZJH 语气 → 样式表 tone 属性值（Normal / Primary 不占 tone：主色走 primary 属性，老规则不动）。纯函数，测试直接调
 inline QString buttonToneName(ButtonTone tone) {
-    switch (tone) {
+    switch (tone) {   // 20261028 ZJH 按语气分派
     case ButtonTone::Warn:   return QStringLiteral("warn");     // 20261028 ZJH 琥珀：预览停检
     case ButtonTone::Danger: return QStringLiteral("danger");   // 20261028 ZJH 危险：删除 / 清空 / 退出
     case ButtonTone::Go:     return QStringLiteral("go");       // 20261028 ZJH 启动

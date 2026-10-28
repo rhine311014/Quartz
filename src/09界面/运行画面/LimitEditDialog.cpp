@@ -50,7 +50,7 @@ LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog
     // 说明在下面拼好后填进来（要先知道哪一边有参数键、哪一边原来不限）
     InfoTip* pRangeTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
     pForm->addRow(withInfoTip(new QLabel(tr("现在的范围"), this), QString(), this, &pRangeTip),
-                  new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));
+                  new QLabel(formatRange(setup.dMin, setup.dMax, setup.strUnit), this));   // 20261028 ZJH 值：现在的上下限（字段名后的 ⓘ 说明在下面拼好再填）
     // 20260915 ZJH 原来"不限"的一边（哨兵 ±1e9）预填当前实测值而不是显示一个 -1000000000：用户双击进来就是要给它
     // 设个数，从当前值起改比从一个天文数字起改快；提示行明说这是预填，不是现在生效的值
     const bool bMinWasOpen = abi::CheckItem::unlimited(setup.dMin);

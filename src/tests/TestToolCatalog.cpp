@@ -5,6 +5,8 @@
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：触发模式中文映射的用例（+1），与 ToolCatalog 用例合放一个文件——简报原文：四行映射不值得单独开一个测试文件
 #include <doctest/doctest.h>
 #include <QCoreApplication>
+#include <QSet>      // 20261028 ZJH P3-z：类别图标互不相同
+#include "Icons.h"   // 20261028 ZJH P3-z：iconExists（类别图标资源里真有）
 
 using namespace quartz;
 using namespace quartz::ui;
@@ -151,4 +153,22 @@ TEST_CASE("A1-a1a AI category: the three DL tools and OCR are in AI with their n
     bool bFound = false;
     for (const ToolInfo& ti : ToolCatalog::search(QStringLiteral("Deep OCR"))) bFound = bFound || ti.strType == QStringLiteral("Ocr");
     CHECK(bFound);
+}
+
+// 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标」）：每个类别一个图标名，资源里有、互不相同；采集是相机、AI 是闪光（照设计的表）
+TEST_CASE("P3-z category icons: every category has its own icon that ships in the resources") {
+    const ToolCategory arrAll[] = {ToolCategory::Acquire, ToolCategory::Locate, ToolCategory::Measure, ToolCategory::Code, ToolCategory::Judge, ToolCategory::Comm,
+                                   ToolCategory::Template, ToolCategory::Other, ToolCategory::Match, ToolCategory::Logic, ToolCategory::Ai};   // 20261028 ZJH 全部枚举值
+    QSet<QString> setNames;   // 20261028 ZJH 见过的图标名
+    for (const ToolCategory c : arrAll) {
+        const QString strIcon = ToolCatalog::categoryIconName(c);   // 20261028 ZJH 这一类的图标
+        INFO((ToolCatalog::categoryName(c) + QStringLiteral(" -> ") + strIcon).toStdString());   // 20261028 ZJH 失败时说是哪一类
+        CHECK_FALSE(strIcon.isEmpty());
+        CHECK(iconExists(strIcon));                                 // 20261028 ZJH 资源里真有
+        CHECK_FALSE(setNames.contains(strIcon));                    // 20261028 ZJH 不与别的类别撞
+        setNames.insert(strIcon);
+    }
+    CHECK(ToolCatalog::categoryIconName(ToolCategory::Acquire) == QStringLiteral("camera"));
+    CHECK(ToolCatalog::categoryIconName(ToolCategory::Ai) == QStringLiteral("sparkles"));
+    CHECK(ToolCatalog::categoryIconName(ToolCategory::Measure) == QStringLiteral("ruler"));
 }

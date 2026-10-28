@@ -1,6 +1,8 @@
 #include "NodeSetupBar.h"
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ButtonTone.h"   // 20260925 ZJH B4：「确定」用主色
+#include "IconNames.h"   // 20261028 ZJH P3-z（设计 §3「编辑器工具条、节点设置条同一套写法」）：按钮图标名
+#include "Icons.h"       // 20261028 ZJH P3-z：themedIcon（跟主题取色、按缩放比画）
 
 #include "Theme.h"
 #include "EditorKeys.h"   // 20260925 ZJH A4：按键与提示从同一张表取
@@ -46,11 +48,15 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pSource, 0, Qt::AlignVCenter);
 
     m_pBtnPick = new QPushButton(tr("换图…"), this);
+    m_pBtnPick->setObjectName(QStringLiteral("nsbPick"));   // 20261028 ZJH P3-z：用例按对象名找（同顶栏、编辑器工具条）
+    m_pBtnPick->setIcon(themedIcon(QString::fromLatin1(icons::kFolderOpen)));   // 20261028 ZJH P3-z：图标 + 字（同 EditorToolBar 的写法）
     m_pBtnPick->setToolTip(tr("从磁盘选一张图片当工作图（参考图/试跑都用它）"));
     connect(m_pBtnPick, &QPushButton::clicked, this, &NodeSetupBar::pickImageClicked);
     pLayout->addWidget(m_pBtnPick, 0, Qt::AlignVCenter);
 
     m_pBtnGrab = new QPushButton(tr("抓当前帧"), this);
+    m_pBtnGrab->setObjectName(QStringLiteral("nsbGrab"));   // 20261028 ZJH P3-z：用例按对象名找
+    m_pBtnGrab->setIcon(themedIcon(QString::fromLatin1(icons::kCamera)));   // 20261028 ZJH P3-z：相机（从产线取帧；评审：用按钮的相机名，不借工具库的类别名）
     m_pBtnGrab->setToolTip(tr("把这个工位产线上最近一帧取过来当工作图"));
     connect(m_pBtnGrab, &QPushButton::clicked, this, &NodeSetupBar::grabFrameClicked);
     pLayout->addWidget(m_pBtnGrab, 0, Qt::AlignVCenter);
@@ -73,6 +79,8 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pInstPick, 0, Qt::AlignVCenter);
 
     m_pBtnRun = new QPushButton(tr("试跑一帧"), this);
+    m_pBtnRun->setObjectName(QStringLiteral("nsbRun"));   // 20261028 ZJH P3-z：用例按对象名找
+    m_pBtnRun->setIcon(themedIcon(QString::fromLatin1(icons::kPlay)));   // 20261028 ZJH P3-z：同编辑器顶栏「试跑一帧」的图标
     m_pBtnRun->setToolTip(keys::tipText(tr("用工作图在本地把这个工位的流程整条跑一遍"), keys::setupRunAll()));
     // 20260925 ZJH A4：与编辑器顶栏「试跑一帧」同一个键（F5），两个窗口手感一致。挂在按钮上：
     // 会话进行中按钮被禁用时（refreshBarEnabled），这个键也跟着失效，不用另写判断
@@ -81,6 +89,8 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pBtnRun, 0, Qt::AlignVCenter);
 
     m_pBtnRunTo = new QPushButton(tr("运行到此"), this);
+    m_pBtnRunTo->setObjectName(QStringLiteral("nsbRunTo"));   // 20261028 ZJH P3-z：用例按对象名找
+    m_pBtnRunTo->setIcon(themedIcon(QString::fromLatin1(icons::kSingle)));   // 20261028 ZJH P3-z：走到这一步为止
     m_pBtnRunTo->setToolTip(keys::tipText(tr("只跑到这个节点（含）为止，后面的节点不跑"), keys::setupRunTo()));
     m_pBtnRunTo->setShortcut(keys::setupRunTo());   // 20260925 ZJH A4：与编辑器的「运行到此」同一个键（F6）
     connect(m_pBtnRunTo, &QPushButton::clicked, this, &NodeSetupBar::runToNodeClicked);
@@ -89,16 +99,25 @@ NodeSetupBar::NodeSetupBar(QWidget* pParent) : QWidget(pParent) {
     // 20260922 ZJH 确定 / 取消（用户 09-22）。摆在「关闭」左边：从左到右是
     // 「试跑一帧 | 运行到此 | 确定 | 取消 | 关闭」，动作在前、去留在后
     m_pBtnOk = new QPushButton(tr("确定"), this);
+    m_pBtnOk->setObjectName(QStringLiteral("nsbOk"));   // 20261028 ZJH P3-z：用例按对象名找
+    // 20261028 ZJH P3-z：主色实心底上的图标取彩底白（同顶栏绿 / 红实心按钮的写法）
+    m_pBtnOk->setIcon(themedIcon(QString::fromLatin1(icons::kCheck), IconTone::OnAccent));
     m_pBtnOk->setToolTip(tr("保留这次改的全部参数并关窗"));
     connect(m_pBtnOk, &QPushButton::clicked, this, &NodeSetupBar::okClicked);
     // 20260925 ZJH B4：「确定」是这个窗里要做的那件事——主色。这里不是对话框，样式表的 :default 规则管不到，手动标
     setButtonTone(m_pBtnOk, ButtonTone::Primary);
     pLayout->addWidget(m_pBtnOk, 0, Qt::AlignVCenter);
     m_pBtnCancel = new QPushButton(tr("取消"), this);
+    m_pBtnCancel->setObjectName(QStringLiteral("nsbCancel"));   // 20261028 ZJH P3-z：用例按对象名找
+    m_pBtnCancel->setIcon(themedIcon(QString::fromLatin1(icons::kUndo)));   // 20261028 ZJH P3-z：撤回（参数退回开窗那一刻）
     m_pBtnCancel->setToolTip(tr("把参数退回打开这个窗口时的样子并关窗（已经训练出来的模型会按旧参数重训回去）"));
     connect(m_pBtnCancel, &QPushButton::clicked, this, &NodeSetupBar::cancelClicked);
     pLayout->addWidget(m_pBtnCancel, 0, Qt::AlignVCenter);
     m_pBtnClose = new QPushButton(tr("关闭"), this);
+    m_pBtnClose->setObjectName(QStringLiteral("nsbClose"));   // 20261028 ZJH P3-z：用例按对象名找
+    m_pBtnClose->setIcon(themedIcon(QString::fromLatin1(icons::kClose)));   // 20261028 ZJH P3-z：关窗
+    // 20261028 ZJH P3-z：原来这颗没有提示（同一条里只有它没有）——补上，说清与「确定」同义
+    m_pBtnClose->setToolTip(tr("关窗：保留这次改的参数（同「确定」）"));
     // 20260909 ZJH 「关闭」永远可点，不参与 setRunEnabled/setGrabEnabled 的禁用——用户任何时候都得能退出来，
     // 会话进行中关窗由 NodeSetupWindow::closeEvent 的 cancelAll() 负责收干净
     connect(m_pBtnClose, &QPushButton::clicked, this, &NodeSetupBar::closeClicked);

@@ -712,7 +712,7 @@ QWidget* AsmWizardPage::buildStep1() {
         pRow1->addWidget(m_pRobotWait);
         // 20261028 ZJH P3-h（设计 §8，审核 V13）：应答口径说明收进这一行末尾的 ⓘ（原来是第三行一段常驻折行字；字由 syncMotionRow 按方案里的关键字填）
         m_pRobotProtoNote = new InfoTip(QString(), m_pRobotProtoBox);
-        pRow1->addWidget(m_pRobotProtoNote, 0, Qt::AlignVCenter);
+        pRow1->addWidget(m_pRobotProtoNote, 0, Qt::AlignVCenter);   // 20261028 ZJH ⓘ 摆在第一行末尾、竖直居中
         pV->addLayout(pRow1);
         auto* pRow2 = new QHBoxLayout();
         // 20261012 ZJH 一个恒定值框（回车 / 离焦才算一次改动）

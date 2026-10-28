@@ -30,4 +30,10 @@ inline const ThemeTokens& uiTokens() {   // 20261028 ZJH 返回当前令牌
     return Theme::instance().tokens();   // 20261028 ZJH 当前主题的令牌（返回引用：Theme 单例常驻）
 }
 
+// 20261028 ZJH P3-z（设计 §6「读数字体 Consolas, 'Microsoft YaHei UI'」）：读数（坐标、灰度、件号这类跳动的数字）用的字族，样式表 font-family 的写法。
+// 等宽的 Consolas 让数字跳动时不左右抖；中文（「列」「行」「灰度」）落到界面正文字族（令牌 strFontFamily = 雅黑 UI），不再落到 Courier New 那套宋体回退
+inline QString readingFontFamilyCss() {   // 20261028 ZJH 返回 font-family 的值（不含属性名与分号）
+    return QStringLiteral("Consolas, '%1'").arg(uiTokens().strFontFamily);   // 20261028 ZJH 西文等宽在前、中文正文字族兜底
+}
+
 }

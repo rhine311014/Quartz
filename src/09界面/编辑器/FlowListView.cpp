@@ -1,5 +1,6 @@
 // 20260914 ZJH M1-T7c：向导视图（见 FlowListView.h 头注）。只摆与转发；行内容在 FlowListRows
 #include "FlowListView.h"
+#include "DotIcon.h"      // 20261028 ZJH P3-z：类别色点改用共用的按缩放比建图的 dotIcon（审核 V15）
 #include "RunSummary.h"   // 20260925 ZJH A6：档位→颜色（resultToneColor）
 #include "Theme.h"
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
@@ -24,16 +25,11 @@ namespace {
 constexpr int kColIndex = 0, kColName = 1, kColResult = 2, kColTime = 3;
 
 // 20260914 ZJH 类别色点：10×10 圆，颜色按工具类别取主题令牌（与工具箱、卡片标题同一套色）
-QIcon categoryDot(const QString& strType) {
-    const QColor color = ToolCatalog::categoryColor(ToolCatalog::info(strType).category, Theme::instance().tokens());
-    QPixmap pm(12, 12);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(color);
-    p.drawEllipse(1, 1, 10, 10);
-    return QIcon(pm);
+// 20261028 ZJH P3-z（设计 §2，审核 V15 高分屏糊图）：原来自己画 12×12 的 1 倍位图，150% 屏上被放大发糊——改用共用的 dotIcon
+// （同一个 12 逻辑像素圆点，按表格所在屏幕的缩放比 dDpr 建位图并记下缩放比）
+QIcon categoryDot(const QString& strType, qreal dDpr) {
+    const QColor color = ToolCatalog::categoryColor(ToolCatalog::info(strType).category, Theme::instance().tokens());   // 20261028 ZJH 类别色
+    return dotIcon(color, dDpr);   // 20261028 ZJH 按缩放比建的圆点（有缓存）
 }
 }   // namespace
 
@@ -97,7 +93,7 @@ void FlowListView::setRows(const QVector<FlowListRow>& vecRows) {
             const FlowListRow& r = vecRows[i];
             auto* pIdx = new QTableWidgetItem(QString::number(r.nIndex));
             pIdx->setTextAlignment(Qt::AlignCenter);
-            auto* pName = new QTableWidgetItem(categoryDot(r.strType), r.strName);
+            auto* pName = new QTableWidgetItem(categoryDot(r.strType, m_pTable->devicePixelRatioF()), r.strName);   // 20261028 ZJH P3-z：按表格所在屏幕的缩放比建圆点
             pName->setToolTip(QStringLiteral("%1 · %2").arg(ToolCatalog::info(r.strType).strDisplay, r.strType));
             auto* pResult = new QTableWidgetItem(flowRowResultText(r));
             pResult->setTextAlignment(Qt::AlignCenter);

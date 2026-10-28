@@ -119,7 +119,7 @@ void SamplePanel::setState(const SamplePanelState& s) {
     // 20261027 ZJH 没有模型红字（原型：「还没有」红）；有模型照常色
     // 20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题（原来烘死当时的令牌色）
     if (s.bModelMissing) bindThemedColor(m_pModel, &ThemeTokens::colorNgText);
-    else clearThemedStyle(m_pModel);
+    else clearThemedStyle(m_pModel);   // 20261028 ZJH 不缺模型：清掉行内样式（回落常规字色）
     m_pCounts->setText(s.strCounts);
     m_pGate->setText(s.strGate);
     bindThemedColor(m_pGate, s.bGateReady ? &ThemeTokens::colorOkText : &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e 评审（审核 V18）：够了绿、不够次要字色，跟主题
@@ -152,7 +152,7 @@ void SamplePanel::setState(const SamplePanelState& s) {
     m_pTrain->setVisible(!s.strTrain.isEmpty());
     // 20261028 ZJH P3-e 评审（审核 V18）：训练出错红字跟主题
     if (s.bTrainBad) bindThemedColor(m_pTrain, &ThemeTokens::colorNgText);
-    else clearThemedStyle(m_pTrain);
+    else clearThemedStyle(m_pTrain);   // 20261028 ZJH 训练没出错：清掉行内样式（回落常规字色）
     m_pDeploy->setVisible(s.bCanDeploy);
     m_pAbandon->setVisible(s.bCanAbandon);
     m_pRollback->setVisible(s.bCanRollback);

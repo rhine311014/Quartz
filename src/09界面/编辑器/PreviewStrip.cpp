@@ -397,12 +397,12 @@ void compactButton(QAbstractButton* pBtn) {
 // 20260930 ZJH 形状 → 符号与名字。符号都是 CJK 字体里常备的几何符号，缺字时也只是少个符号，名字照样在
 // 20261028 ZJH P3-b 视觉体系：符号字换成 Lucide 图标（字形随字体走样、150% 屏发糊、切主题不变色）。圆 / 椭圆同一个虚线圆，名字在旁边分得开
 const char* roiShapeIcon(const QString& strShape) {
-    if (strShape == QStringLiteral("rect2"))   return icons::kDiamond;       // 旋转矩形（原 ◇）
-    if (strShape == QStringLiteral("circle"))  return icons::kRoiCircle;     // 圆（原 ○）
-    if (strShape == QStringLiteral("ellipse")) return icons::kRoiCircle;     // 椭圆（原 ◯）
-    if (strShape == QStringLiteral("annulus")) return icons::kCircleDot;     // 圆环（原 ◎）
-    if (strShape == QStringLiteral("polygon")) return icons::kRoiPolygon;    // 多边形（原 △）
-    return icons::kRoiRect;                                                  // rect1（与图像轴平行的矩形）与未知形状（原 □）
+    if (strShape == QStringLiteral("rect2"))   return icons::kDiamond;       // 20261028 ZJH 旋转矩形（原 ◇）
+    if (strShape == QStringLiteral("circle"))  return icons::kRoiCircle;     // 20261028 ZJH 圆（原 ○）
+    if (strShape == QStringLiteral("ellipse")) return icons::kRoiCircle;     // 20261028 ZJH 椭圆（原 ◯）
+    if (strShape == QStringLiteral("annulus")) return icons::kCircleDot;     // 20261028 ZJH 圆环（原 ◎）
+    if (strShape == QStringLiteral("polygon")) return icons::kRoiPolygon;    // 20261028 ZJH 多边形（原 △）
+    return icons::kRoiRect;                                                  // 20261028 ZJH rect1（与图像轴平行的矩形）与未知形状（原 □）
 }
 QString roiShapeName(const QString& strShape) {
     if (strShape == QStringLiteral("rect2"))   return QCoreApplication::translate("quartz::ui::PreviewStrip", "旋转矩形");

@@ -63,7 +63,7 @@ QLabel* boardIconLabel(const char* szIcon, IconTone tone, QWidget* pParent) {
     const QString strIcon = QString::fromLatin1(szIcon);   // 20261028 ZJH 图标名
     // 20261028 ZJH 按当前令牌的语气色、标签所在屏的缩放比画
     auto fnPaint = [pLabel, strIcon, tone] {
-        pLabel->setPixmap(QPixmap::fromImage(iconImage(strIcon, iconToneColor(Theme::instance().tokens(), tone), kSide, pLabel->devicePixelRatioF())));
+        pLabel->setPixmap(QPixmap::fromImage(iconImage(strIcon, iconToneColor(Theme::instance().tokens(), tone), kSide, pLabel->devicePixelRatioF())));   // 20261028 ZJH 渲染成位图摆进标签
     };
     fnPaint();                                                               // 20261028 ZJH 第一次画
     QObject::connect(&Theme::instance(), &Theme::changed, pLabel, fnPaint);  // 20261028 ZJH 切主题重画（标签销毁自动断开）

@@ -1230,7 +1230,7 @@ void DeviceWindow::onIoSelected() {
         // 关的那条只在可用时生效：控件自己的样式表压过全局的，不限定 enabled 会把禁用字色也盖掉
         bindThemedStyle(pBtn, [](const ThemeTokens& t) {
             return QStringLiteral("QPushButton:checked { background: %1; color: %2; } QPushButton:!checked:enabled { color: %3; }")
-                .arg(t.colorOk.name(), t.colorOnAccent.name(), t.colorTextDim.name());
+                .arg(t.colorOk.name(), t.colorOnAccent.name(), t.colorTextDim.name());   // 20261028 ZJH %1 开的底（OK 填充）、%2 开的字（彩底白）、%3 关的字（次要色）
         });
         pBtn->setEnabled(bCanEdit);
         pOutGrid->addWidget(pBtn, i / 8, i % 8);
@@ -1917,7 +1917,7 @@ void DeviceWindow::setStatus(QLabel* pLabel, const QString& strText, bool bError
     // 出错标红；其余跟主题（20261022 ZJH 界面 P1-e：红也跟主题——取 NG 文字色，原来写死 #d9534f）
     // 20261028 ZJH P3-e（审核 V18）：红登记成跟主题的行内样式（原来烘进样式表、切主题不换）
     if (bError) bindThemedColor(pLabel, &ThemeTokens::colorNgText);
-    else clearThemedStyle(pLabel);
+    else clearThemedStyle(pLabel);   // 20261028 ZJH 没出错：清掉行内样式（回落常规字色）
 }
 
 }

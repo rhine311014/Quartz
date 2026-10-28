@@ -749,7 +749,8 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
         // 20261028 ZJH P3-f（设计 §6，审核 V3）：几何图元两遍画——先黑衬（线宽 + 2）、再本色；线宽 OK / 参考 2、NG 3（逻辑像素，Qt 自己乘缩放比，
         // 与 HALCON 引擎按物理像素换算后同粗）。文字那一支只画一次（drawLabel 自带底衬）
         for (const bool bHalo : {true, false}) {
-        if (bHalo && item.kind == abi::OverlayKind::Text) continue;
+        if (bHalo && item.kind == abi::OverlayKind::Text) continue;   // 20261028 ZJH 文字只画本色那一遍（drawLabel 自带底衬）
+        // 20261028 ZJH 衬边：黑、比本色粗 2 px；本色：语义色、本色线宽；圆头圆角
         painter.setPen(QPen(bHalo ? overlayHaloColor() : color, overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {

@@ -59,8 +59,9 @@ ViewToolBar::ViewToolBar(QWidget* pParent) : QWidget(pParent) {
 void ViewToolBar::applyTheme() {
     const ThemeTokens& t = Theme::instance().tokens();
     // 20260913 ZJH 读数用等宽风格的次要文字色：坐标数字跳动时不等宽会左右抖，看久了很累
-    m_pLblReadout->setStyleSheet(QStringLiteral("color: %1; font-family: Consolas, 'Courier New', monospace;")
-                                     .arg(t.colorTextDim.name()));
+    // 20261028 ZJH P3-z（设计 §6）：读数字族改走 readingFontFamilyCss()（Consolas + 雅黑 UI），原来是 Consolas, 'Courier New', monospace
+    m_pLblReadout->setStyleSheet(QStringLiteral("color: %1; font-family: %2;")
+                                     .arg(t.colorTextDim.name(), readingFontFamilyCss()));   // 20261028 ZJH %1 次要字色、%2 读数字族
 }
 
 void ViewToolBar::attach(GlImageView* pView) {

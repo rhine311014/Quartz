@@ -163,7 +163,7 @@ void SourceCameraPanel::setStatus(const QString& strText, bool bError) {
     // 20261026 ZJH 评审 I3：出错标红（取 NG 文字色，同设备窗口的页脚）；其余跟主题
     // 20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题（原来烘死当时的令牌色）
     if (bError) bindThemedColor(m_pLblStatus, &ThemeTokens::colorNgText);
-    else clearThemedStyle(m_pLblStatus);
+    else clearThemedStyle(m_pLblStatus);   // 20261028 ZJH 没出错：清掉行内样式（回落常规字色）
 }
 
 QString SourceCameraPanel::statusText() const { return m_pLblStatus->text(); }   // 20261026 ZJH 页脚此刻

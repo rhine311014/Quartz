@@ -284,3 +284,16 @@ TEST_CASE("P3-f SPC labels: close limit labels are spread one line apart and sta
     CHECK(vecFar == QVector<double>{20.0, 100.0});   // 20261028 ZJH 离得远：原样
 }
 
+
+// 20261028 ZJH P3-z（设计 §6「UCL / CL / LCL 标签挪到右端并避让」）：版面——标签列在绘图区右边、隔一道空，整列落在右半边；左边只留一点边
+TEST_CASE("P3-z SPC layout: the limit label column sits at the right end, right of the plot") {
+    using quartz::ui::spcChartLayout;
+    const QRectF rcWidget(0, 0, 320, 140);   // 20261028 ZJH sizeHint 那么大
+    const auto lay = spcChartLayout(rcWidget);
+    CHECK(lay.rectLabelCol.left() > rcWidget.center().x());          // 20261028 ZJH 标签列在右半边
+    CHECK(lay.rectLabelCol.right() <= rcWidget.right() + 1.0);        // 20261028 ZJH 不出控件
+    CHECK(lay.rectPlot.right() < lay.rectLabelCol.left());            // 20261028 ZJH 限线画到绘图区右缘为止，不压标签
+    CHECK(lay.rectPlot.left() < 10.0);                                // 20261028 ZJH 左边不再留 38 px 的标签列
+    CHECK(lay.rectLabelCol.width() >= 30.0);                          // 20261028 ZJH 放得下「UCL」
+    CHECK(lay.rectPlot.height() > 0.0);                               // 20261028 ZJH 绘图区有高度
+}

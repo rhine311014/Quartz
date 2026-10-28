@@ -34,8 +34,9 @@ QFont pillFont(const QFont& fontCell) {
 // 20261028 ZJH 检查项表的委托：判定列画胶囊、首格画左侧色条，其余照默认画法（字、表头、网格线都不动）
 class CheckTableDelegate final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using QStyledItemDelegate::QStyledItemDelegate;          // 20261028 ZJH 沿用基类构造
 
+    // 20261028 ZJH 画一格：胶囊格先画格子本身再画胶囊，其余照默认；首格再补左侧色条
     void paint(QPainter* pPainter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH 画的这一刻的令牌（切主题后下一次重画就是新色）
         const auto ePill = static_cast<CheckPill>(index.data(kRolePill).toInt());   // 20261028 ZJH 判定格才有，其余格 0 = None
@@ -76,6 +77,7 @@ public:
         }
     }
 
+    // 20261028 ZJH 理想尺寸：胶囊格按胶囊宽加两边留白收宽，其余照默认
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize sz = QStyledItemDelegate::sizeHint(option, index);   // 20261028 ZJH 默认（按字）
         if (static_cast<CheckPill>(index.data(kRolePill).toInt()) == CheckPill::None) return sz;   // 20261028 ZJH 不是胶囊格：照默认
@@ -87,14 +89,15 @@ public:
     }
 };
 
-}  // namespace
+}  // 20261028 ZJH namespace
 
 // 20261028 ZJH 一行的胶囊（见头文件）
 CheckPill checkPillOf(const CheckItemRow& row) {
     switch (row.state) {   // 20261028 ZJH 按行状态
     case CheckRowState::Ng:                                   // 20261028 ZJH 超限 / 失败：红实心；未判（判定停用 / 没有判定参与）：红描边
         // 20261028 ZJH P3-e 评审：「未判」不是量出来的 NG——实心红胶囊在整表里最重，现场容易读成真 NG。行模型没单独的标志，按它写的判定字认（同一份译文）
-        return row.strVerdict == QCoreApplication::translate("quartz::ui::CheckItemRows", "未判") ? CheckPill::NotJudged : CheckPill::Ng;
+        // 20261028 ZJH P3 终审（规范轴）：改按行上的标志认（原来比对翻译后的「未判」二字，换语言 / 改措辞就静默认错）
+        return row.bNotJudged ? CheckPill::NotJudged : CheckPill::Ng;
     case CheckRowState::Missing: return CheckPill::Missing;   // 20261028 ZJH 缺值：琥珀实心
     case CheckRowState::Warn: return CheckPill::Warn;         // 20261028 ZJH 提示：琥珀描边（不改结论，不压实心）
     case CheckRowState::Ok: break;                            // 20261028 ZJH 合格：下面看判定字
@@ -264,8 +267,8 @@ void CheckItemTable::rebuild() {
     for (int i = 0; i < vecRows.size(); ++i) {
         const CheckItemRow& row = vecRows[i];
         // 20261028 ZJH P3-e：原来这里按状态四选一挑整行底色画刷；现在每格只记行状态（setCell 里），颜色交给委托
-        setCell(i, 0, row.strIndex, row.state);
-        setCell(i, 1, row.strName, row.state);
+        setCell(i, 0, row.strIndex, row.state);   // 20261028 ZJH 序号
+        setCell(i, 1, row.strName, row.state);    // 20261028 ZJH 检查项名
         // 20260928 ZJH ⑤b P3b：引擎给没跑成的个补的 NaN 项，提示里补一句这一个为什么没量（「#3 宽度：量不到边对」）
         // 20260929 ZJH 一个根因一行红：每次都写（空也写）——单元格是复用的，原先只在有提示时写，上一轮那行的提示会留在换了内容的行上；
         // 节点行（下标 -1）的全文就在名字里，省略号截掉的部分悬停看全
@@ -273,8 +276,8 @@ void CheckItemTable::rebuild() {
         if (!row.strTip.isEmpty()) strCellTip = row.strName + tr("：") + row.strTip;
         else if (row.nItemIndex < 0) strCellTip = row.strName;
         m_pTable->item(i, 1)->setToolTip(strCellTip);
-        setCell(i, 2, row.strValue, row.state);
-        setCell(i, 3, row.strRange, row.state);
+        setCell(i, 2, row.strValue, row.state);     // 20261028 ZJH 实测值
+        setCell(i, 3, row.strRange, row.state);     // 20261028 ZJH 合格范围
         const CheckPill ePill = checkPillOf(row);   // 20261028 ZJH P3-e：判定格画不画胶囊、画哪一种
         setCell(i, 4, ePill == CheckPill::None ? row.strVerdict : checkPillText(row), row.state);   // 20261028 ZJH P3-e：胶囊里的字（缺值写「缺值」）
         m_pTable->item(i, 4)->setData(kRolePill, static_cast<int>(ePill));   // 20261028 ZJH P3-e：委托按它画胶囊

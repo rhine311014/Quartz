@@ -58,6 +58,8 @@ public:
     static QVector<ToolInfo> all();                                   // 目录顺序 = 工具箱顺序
     static QString          categoryName(ToolCategory c);            // 采集 / 定位 / 测量 / 读码识别 / 判定 / 模板 / 其它
     static QColor           categoryColor(ToolCategory c, const ThemeTokens& t);
+    // 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标」）：类别的图标名（IconNames.h 里的 kCat* 等，纯函数）。各类别互不相同
+    static QString          categoryIconName(ToolCategory c);
 
     // 20260914 ZJH M1-T3：按目的选工具。
     static QString           purposeName(ToolPurpose p);   // 「有没有」「在哪里」「多大」…新人的词

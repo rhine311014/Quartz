@@ -106,13 +106,13 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH 按当前主题的次要字色、标签所在屏的缩放比画锁；切主题时重画
     auto fnLockIcon = [this] {
         m_pTitleLock->setPixmap(QPixmap::fromImage(iconImage(QString::fromLatin1(icons::kLock), iconToneColor(Theme::instance().tokens(), IconTone::Dim), 16,
-                                                             m_pTitleLock->devicePixelRatioF())));
+                                                             m_pTitleLock->devicePixelRatioF())));   // 20261028 ZJH 16 px 锁，按标签所在屏的缩放比渲染
     };
     fnLockIcon();                                 // 20261028 ZJH 第一次画
     connect(&Theme::instance(), &Theme::changed, m_pTitleLock, fnLockIcon);   // 20261028 ZJH 切主题按新令牌重画
     pTitleRow->addWidget(m_pTitleLock, 0, Qt::AlignTop);   // 20261028 ZJH 锁贴名称第一行
     pTitleRow->addWidget(m_pTitle, 1);                     // 20261028 ZJH 名称吃满（长名换行）
-    pV->addLayout(pTitleRow);
+    pV->addLayout(pTitleRow);             // 20261028 ZJH 名称行（锁 + 名称）摆进检查器竖排
     m_pDesc = makeWrapLabel(pInner);      // 20261011 ZJH 实现说明
     pV->addWidget(m_pDesc);
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页的补偿量表——随品种存；改一格就写进引擎变量、落盘、记审计（改了就生效，没有「应用」）

@@ -471,10 +471,10 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pTrigOutL->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261028 ZJH P3-i：左右取刻度令牌（原 6）；上下仍 2 px——页签行在调机态竖向吃紧，放到 4 px 两行就多 8 px（源码规则例外清单里写了理由）
     auto* pTrigOutText = new QLabel(tr("默认 触发器"), pTrigOut);           // 20261028 ZJH P3-b：字里去掉了 ⚡（条件工具换成「条件」，见 rebuild）
     pTrigOutText->setObjectName(QStringLiteral("wsTrigOutText"));           // 20261028 ZJH rebuild 按名字找字（页签里还有一枚图标标签）
-    pTrigOutL->addWidget(pTrigOutText);
+    pTrigOutL->addWidget(pTrigOutText);   // 20261028 ZJH 字摆进触发器页签那一行
     QLabel* pTrigOutIcon = wsIconLabel(icons::kTrigger, IconTone::Accent, pTrigOut);   // 20261028 ZJH P3-b：字后面的闪电图标（条件工具换成勾，见 rebuild）
     pTrigOutIcon->setObjectName(QStringLiteral("wsTrigOutIcon"));           // 20261028 ZJH rebuild 按名字找图标
-    pTrigOutL->addWidget(pTrigOutIcon);
+    pTrigOutL->addWidget(pTrigOutIcon);   // 20261028 ZJH 图标紧跟在字后面
     pTrigOut->setContextMenuPolicy(Qt::CustomContextMenu);
     pTrigOut->setToolTip(tr("右键：让后面的某个工具等这个工具跑完再跑"));
     m_pTrigOutTab = pTrigOut;
@@ -515,7 +515,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pDrop->setObjectName(QStringLiteral("wsDrop"));
     auto* pDropL = new QHBoxLayout(pDrop);
     pDropL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 4, 8, 4)
-    auto* pDropLabel = new QLabel(tr("放在此处以创建连接（把结果页签上的 ▼ 拖进来）"), pDrop);
+    // 20261028 ZJH P3-z：结果页签上早已不是「▼」字而是输出图标——提示改说拖的是什么（结果页签本身），不提字形
+    auto* pDropLabel = new QLabel(tr("放在此处以创建连接（把结果页签拖进来）"), pDrop);
     pDropLabel->setAlignment(Qt::AlignCenter);
     pDropL->addWidget(pDropLabel);
     pDrop->fnDropped = [this](const QString& strNode, const QString& strField, const QPoint& ptGlobal) {

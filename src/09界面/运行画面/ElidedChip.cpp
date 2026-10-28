@@ -15,6 +15,7 @@ namespace {
 const QLatin1String kEllipsis("…");
 constexpr int kIconSide = 14;   // 20261028 ZJH P3-c：chip 里的图标边长（比正文行高略小）
 constexpr int kIconGap = 4;     // 20261028 ZJH P3-c：图标与文字之间的空
+constexpr int kTrailSide = 12;  // 20261028 ZJH P3-z：右边图标（下拉箭头）边长——比左边的状态图标小一档，读作附属记号
 }   // namespace
 
 ElidedChip::ElidedChip(QWidget* pParent) : QLabel(pParent) {
@@ -48,34 +49,79 @@ QSize ElidedChip::minimumSizeHint() const {
     // 把宽度压到一个省略号，布局就有地方可压，按钮不再被挤出去。
     // 高度仍走基类：行高被动会让整条顶栏跟着变矮
     // 20261028 ZJH P3-c：有图标时图标那一截压不掉（压到「图标 + …」为止）
-    return QSize(fontMetrics().horizontalAdvance(kEllipsis) + iconPad(), QLabel::minimumSizeHint().height());
+    // 20261028 ZJH P3-z：右边图标那一截同样压不掉（压到「图标 + … + 右边图标」为止）
+    // 20261028 ZJH P3-z1 评审重要 1：再加上样式表边框 / 内边距（原来没算，最窄时右边图标与「…」、左图标互压）；左边那截按真实缩进算
+    return QSize(chromeWidthPx() + textIndentPx() + fontMetrics().horizontalAdvance(kEllipsis) + trailPad(), QLabel::minimumSizeHint().height());
 }
 
+// 20261028 ZJH P3-z1 评审重要 1：字的左缩进——同 QLabel 的算法：缩进 ≥ 0 照用（有左图标时就是 iconPad）；−1 且有边框时是半个 x 宽减 margin，否则 0
+int ElidedChip::textIndentPx() const {
+    if (indent() >= 0) return indent();   // 20261028 ZJH 显式缩进（左图标位）
+    return frameWidth() > 0 ? qMax(0, fontMetrics().horizontalAdvance(QLatin1Char('x')) / 2 - margin()) : 0;   // 20261028 ZJH 缺省缩进
+}
+
+// 20261028 ZJH P3-z1 评审重要 1：字用不到的左右合计——控件宽减内容区宽（样式表的边框、内边距都在这里）再加两边 margin
+int ElidedChip::chromeWidthPx() const {
+    return rect().width() - contentsRect().width() + 2 * margin();   // 20261028 ZJH 与控件此刻多宽无关（边框、内边距是定值）
+}
+
+// 20261028 ZJH 文字右边挂图标（规则见头文件）；没变不重排
+void ElidedChip::setChipTrailingIcon(const QString& strIconName, IconTone tone) {
+    if (m_strTrailIconName == strIconName && m_trailTone == tone) return;   // 20261028 ZJH 没变：不重排
+    m_strTrailIconName = strIconName;   // 20261028 ZJH 记下右边图标名
+    m_trailTone = tone;                 // 20261028 ZJH 记下语气
+    relayoutText();                     // 20261028 ZJH 字可用的宽度变了：重新省略
+    updateGeometry();                   // 20261028 ZJH 理想 / 最小宽度变了：让布局重问
+    update();                           // 20261028 ZJH 重画
+}
+
+// 20261028 ZJH 右边图标占的宽度（含与文字之间的空）
+int ElidedChip::trailPad() const {
+    return m_strTrailIconName.isEmpty() ? 0 : kIconGap + kTrailSide;   // 20261028 ZJH 没图标不占；有就是「空 + 图标」
+}
+
+// 20261028 ZJH 文字左边挂图标（规则见头文件）；没变不重排
 void ElidedChip::setChipIcon(const QString& strIconName, IconTone tone) {
     if (m_strIconName == strIconName && m_iconTone == tone) return;   // 20261028 ZJH 没变：不重排
-    m_strIconName = strIconName;
-    m_iconTone = tone;
+    m_strIconName = strIconName;   // 20261028 ZJH 记下左边图标名
+    m_iconTone = tone;             // 20261028 ZJH 记下语气
     // 20261028 ZJH 评审 P3-bcd 严重 1：图标位用 QLabel 的缩进（文字在内容区里往右挪），**不用内容边距**——QFrame 的框与样式表的底、边
     // 是按「内容区 + 边框」画的，改内容边距会把整颗胶囊右移、图标跨在胶囊左缘上；控件 polish 之后再改还会冲掉样式表的上右下内边距。
     // 缩进 -1 = 基类缺省（有边框时半个 x 宽）；sizeHint 自己算进缩进
     setIndent(m_strIconName.isEmpty() ? -1 : iconPad());
-    relayoutText();
-    updateGeometry();
-    update();
+    relayoutText();                // 20261028 ZJH 字可用的宽度变了：重新省略
+    updateGeometry();              // 20261028 ZJH 理想 / 最小宽度变了：让布局重问
+    update();                      // 20261028 ZJH 重画
 }
 
+// 20261028 ZJH 左边图标占的缩进（图标 + 空；没图标 0）
 int ElidedChip::iconPad() const {
     return m_strIconName.isEmpty() ? 0 : kIconSide + kIconGap;   // 20261028 ZJH 没图标不占
 }
 
+// 20261028 ZJH 文字照基类画，再在缩进里画左图标、紧跟文字画右图标
 void ElidedChip::paintEvent(QPaintEvent* pEvent) {
     QLabel::paintEvent(pEvent);   // 20261028 ZJH 底、边、文字照基类
-    if (m_strIconName.isEmpty()) return;                                          // 20261028 ZJH 没图标
     const QRect rcText = contentsRect();                                          // 20261028 ZJH 内容区（已去掉样式表边框 / 内边距；字从它左边再缩进 iconPad）
-    const QImage img = iconImage(m_strIconName, iconToneColor(Theme::instance().tokens(), m_iconTone), kIconSide, devicePixelRatioF());
-    if (img.isNull()) return;                                                     // 20261028 ZJH 名字不对：只显示文字
-    QPainter p(this);
-    p.drawImage(QRect(rcText.left() + 1, rcText.center().y() - kIconSide / 2 + 1, kIconSide, kIconSide), img);   // 20261028 ZJH 缩进那一截里、竖直居中
+    if (!m_strIconName.isEmpty()) {                                               // 20261028 ZJH P3-z：左边图标（原来没有就直接返回，现在还要看右边那个）
+        // 20261028 ZJH 按当前令牌取色、按屏幕缩放比渲染左图标
+        const QImage img = iconImage(m_strIconName, iconToneColor(Theme::instance().tokens(), m_iconTone), kIconSide, devicePixelRatioF());
+        if (!img.isNull()) {                                                      // 20261028 ZJH 名字不对：只显示文字
+            QPainter p(this);     // 20261028 ZJH 画在本控件上
+            p.drawImage(QRect(rcText.left() + 1, rcText.center().y() - kIconSide / 2 + 1, kIconSide, kIconSide), img);   // 20261028 ZJH 缩进那一截里、竖直居中
+        }
+    }
+    if (m_strTrailIconName.isEmpty()) return;                                     // 20261028 ZJH P3-z：没有右边图标
+    // 20261028 ZJH 按当前令牌取色、按屏幕缩放比渲染右图标
+    const QImage imgTrail = iconImage(m_strTrailIconName, iconToneColor(Theme::instance().tokens(), m_trailTone), kTrailSide, devicePixelRatioF());
+    if (imgTrail.isNull()) return;                                                // 20261028 ZJH 名字不对：不画
+    // 20261028 ZJH 字从哪开始：同 QLabel 的算法——内容区左缘 + margin + 缩进（P3-z1 评审：缩进算法收进 textIndentPx，与量宽同一个口径）
+    const int nTextLeft = rcText.left() + margin() + textIndentPx();             // 20261028 ZJH 文字左缘
+    const int nRightMost = rcText.right() + 1 - kTrailSide;                       // 20261028 ZJH 最靠右能放到哪（贴内容区右缘）
+    // 20261028 ZJH 左对齐：紧跟显示出来的（可能已省略的）文字后面；别的对齐方式：贴右缘
+    const int nX = (alignment() & Qt::AlignLeft) ? qMin(nTextLeft + fontMetrics().horizontalAdvance(text()) + kIconGap, nRightMost) : nRightMost;
+    QPainter p(this);   // 20261028 ZJH 画在本控件上
+    p.drawImage(QRect(nX, rcText.center().y() - kTrailSide / 2 + 1, kTrailSide, kTrailSide), imgTrail);   // 20261028 ZJH 竖直居中
 }
 
 QSize ElidedChip::sizeHint() const {
@@ -84,7 +130,8 @@ QSize ElidedChip::sizeHint() const {
     const QSize base = QLabel::sizeHint();
     const QFontMetrics fm = fontMetrics();
     const int nExtra = fm.horizontalAdvance(m_strFull) - fm.horizontalAdvance(text());
-    return QSize(base.width() + qMax(0, nExtra), base.height());   // 全文不会比显示的短；钳一下防万一
+    // 全文不会比显示的短；钳一下防万一（20261028 ZJH P3-z：再加上右边图标那一截——基类不知道它）
+    return QSize(base.width() + qMax(0, nExtra) + trailPad(), base.height());
 }
 
 void ElidedChip::resizeEvent(QResizeEvent* pEvent) {
@@ -96,7 +143,10 @@ void ElidedChip::relayoutText() {
     // 20260920 ZJH 宽度**必须钳非负**。本仓已有同款教训（TestNodeItemHitZone.cpp 那条注释）：
     // 算成负数时 QFontMetrics::elidedText 会退化成**空串**，控件上什么都不剩——
     // 表现是"这条提示偶尔整条消失"，比显示不全难查得多
-    const int nAvail = qMax(0, width() - iconPad());   // 20261028 ZJH P3-c：图标那一截不给字用
+    // 20261028 ZJH P3-c：图标那一截不给字用（20261028 ZJH P3-z：右边图标那一截也不给）。
+    // 20261028 ZJH P3-z1 评审重要 1：原来按 width() 量，没扣样式表的边框 / 内边距（胶囊左右各约 9 px）——字省略得晚了一截，
+    // 被基类在内容区右缘裁掉，加了右边图标后更压在字尾上；改按内容区量、左边按真实缩进扣
+    const int nAvail = qMax(0, width() - chromeWidthPx() - textIndentPx() - trailPad());
     QLabel::setText(fontMetrics().elidedText(m_strFull, m_elideMode, nAvail));   // 20260929 ZJH 方向由 setElideMode 定，缺省截尾
 }
 

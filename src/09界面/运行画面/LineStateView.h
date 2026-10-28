@@ -1,6 +1,7 @@
 #pragma once
 // 20261015 ZJH Q13a-T5 顶栏运行态 chip 与启停按钮显示什么（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §6）。
 // 纯函数：输入产线运行时与控制服务此刻的事实，输出 chip 的圆点 / 文字 / 后缀 / 色调 / tooltip、启停按钮的字样 / 可用 / 提示 / 按下去发哪条命令。
+// 20261028 ZJH P3-z：「圆点」现在是状态图标名（见 LineViewState::strIcon），不再是字符
 // 抽出来是为了用例直接核每一种组合（不起窗口）；TopBar 只照着摆
 #include "LineTypes.h"   // 20261015 ZJH 状态、命令
 
@@ -40,7 +41,9 @@ enum class LineTone {
 
 // 20261015 ZJH 输出：顶栏照着摆
 struct LineViewState {
-    QString            strDot;           // 20261015 ZJH 圆点字符（● ○ ✕ …）
+    // 20261028 ZJH P3-z（设计 §2 不拿 ● ○ ✕ 当图标）：原来是圆点字符 strDot（● ○ ✕ …）、拼在 chip 文字前面；改成图标名（IconNames.h），
+    // 顶栏挂在 chip 左边的图标位、按色调取色——在跑 circle-dot、停着 circle、出错 circle-x、忙 timer
+    QString            strIcon;          // 20261028 ZJH 状态图标名
     LineTone           eTone = LineTone::Neutral;   // 20261015 ZJH 色调
     QString            strText;          // 20261015 ZJH 状态文字（运行中 / 就绪 / 出错 / 启动中…）
     QString            strSuffix;        // 20261015 ZJH 控制方后缀（受控：「PLC」；接管：「接管」；不受控：空）。Q13e：受控写控制方（PLC / IO / PLC + IO）

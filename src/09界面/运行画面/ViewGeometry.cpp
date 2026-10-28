@@ -207,28 +207,32 @@ QColor overlayQColor(abi::OverlayColor color) {
     const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
     // 20261028 ZJH P3-f（审核 V3）：改取叠加专用令牌——原来用判定块的填充色（暗绿 #0F7A3A / 暗红），压在中灰零件上只有 1.38 / 1.94
-    case abi::OverlayColor::Ok: return t.colorOverlayOk;     // 合格：亮绿
-    case abi::OverlayColor::Ng: return t.colorOverlayNg;     // 不合格：亮红
-    case abi::OverlayColor::Info: break;                     // 参考信息：亮青
+    case abi::OverlayColor::Ok: return t.colorOverlayOk;     // 20261028 ZJH 合格：亮绿
+    case abi::OverlayColor::Ng: return t.colorOverlayNg;     // 20261028 ZJH 不合格：亮红
+    case abi::OverlayColor::Info: break;                     // 20261028 ZJH 参考信息：亮青
     }
-    return t.colorOverlayInfo;
+    return t.colorOverlayInfo;   // 20261028 ZJH 参考信息（及兜底）：叠加亮青
 }
 
 QColor overlayHaloColor() { return Theme::instance().tokens().colorOverlayHalo; }   // 20261028 ZJH P3-f：衬边
 QColor overlayEditColor() { return Theme::instance().tokens().colorOverlayEdit; }   // 20261028 ZJH P3-f：编辑图形
 
+// 20261028 ZJH 本色线宽（规则见头文件）
 double overlayLineWidth(abi::OverlayColor color) {
     return color == abi::OverlayColor::Ng ? 3.0 : 2.0;   // 20261028 ZJH P3-f：NG 粗一档
 }
 
+// 20261028 ZJH 逻辑像素换物理像素（规则见头文件）；缩放比非法按 1 倍
 int overlayLinePx(double dLogical, double dDpr) {
     return std::max(1, static_cast<int>(std::lround(dLogical * (dDpr > 0.0 ? dDpr : 1.0))));   // 20261028 ZJH 150% 屏上 2 → 3 物理像素
 }
 
+// 20261028 ZJH 叠加文字字号（规则见头文件）；至少 8 物理像素
 int overlayFontPx(double dDpr) {
     return std::max(8, static_cast<int>(std::lround(13.0 * (dDpr > 0.0 ? dDpr : 1.0))));   // 20261028 ZJH 13 逻辑像素（正文略大）
 }
 
+// 20261028 ZJH HALCON set_font 串（规则见头文件）
 QString overlayHalconFont(double dDpr) {
     return QStringLiteral("Microsoft YaHei UI-Normal-%1").arg(overlayFontPx(dDpr));   // 20261028 ZJH 中英都能显示
 }
@@ -236,7 +240,16 @@ QString overlayHalconFont(double dDpr) {
 QColor overlayLabelBacking() {
     // 20261004 ZJH 230/255 ≈ 90% 黑：压在浅色留白带（#DAE0E6）上合成约 #151617，判定色字回到 3.3:1 以上；
     // 仍留一点透明，底下的零件隐约看得见（原来 170 是为了这个，但浅底上读不出字）
+    // 20261028 ZJH P3-z 复核设计 §6「底框 78% 黑」：试算过 alpha 199——压在白图上合成约 #383838，NG 叠加字 #FF3B3B 只剩 3.3:1
+    //（浅色留白带上 3.7:1），TestThemeContrast「GL 标签 NG 字压底衬 ≥ 4.5」会红；留 230（白图上 5.0:1），没有照设计改，交主会话裁定
     return QColor(0, 0, 0, 230);
+}
+
+// 20261028 ZJH HALCON disp_text 底框色（规则见头文件）
+QByteArray overlayHalconBoxColor() {
+    // 20261028 ZJH P3-z：'#rrggbb' + 两位小写十六进制 alpha（HALCON 的 box_color 认这种写法），与 GL 引擎同一个底衬
+    const QColor colorBacking = overlayLabelBacking();   // 20261028 ZJH 两个引擎共用的底衬
+    return (colorBacking.name() + QStringLiteral("%1").arg(colorBacking.alpha(), 2, 16, QLatin1Char('0'))).toLatin1();   // 20261028 ZJH 交回 '#000000e6' 这种串
 }
 
 const char* overlayColorName(abi::OverlayColor color) {
@@ -261,13 +274,13 @@ const char* overlayColorName(abi::OverlayColor color) {
     const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
     // 20261028 ZJH P3-f：叠加专用令牌（同 overlayQColor）
-    case abi::OverlayColor::Ok:   s_bufOk = t.colorOverlayOk.name().toUtf8();     return s_bufOk.constData();
-    case abi::OverlayColor::Ng:   s_bufNg = t.colorOverlayNg.name().toUtf8();     return s_bufNg.constData();
-    case abi::OverlayColor::Info: s_bufInfo = t.colorOverlayInfo.name().toUtf8(); return s_bufInfo.constData();
+    case abi::OverlayColor::Ok:   s_bufOk = t.colorOverlayOk.name().toUtf8();     return s_bufOk.constData();   // 20261028 ZJH 合格：叠加亮绿（转成 HALCON 认的颜色串）
+    case abi::OverlayColor::Ng:   s_bufNg = t.colorOverlayNg.name().toUtf8();     return s_bufNg.constData();   // 20261028 ZJH 不合格：叠加亮红
+    case abi::OverlayColor::Info: s_bufInfo = t.colorOverlayInfo.name().toUtf8(); return s_bufInfo.constData();   // 20261028 ZJH 参考信息：叠加亮青
     }
     // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一支纯粹堵 /W4 C4715（不用 switch 里的 default，保留"新增枚举值
     // 忘记加 case 时编译器照样警告"这条既有安全网——同原实现的既定写法，不因为本次改动而放弃这项检查）
-    s_bufInfo = t.colorOverlayInfo.name().toUtf8();
+    s_bufInfo = t.colorOverlayInfo.name().toUtf8();   // 20261028 ZJH 兜底同参考信息
     return s_bufInfo.constData();
 }
 

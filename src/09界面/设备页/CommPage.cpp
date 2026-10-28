@@ -85,7 +85,7 @@ QColor dotColor(CommDot e) {
 QLabel* sectionBar(const QString& strTitle, QWidget* pParent) {
     auto* p = new QLabel(strTitle, pParent);   // 20261020 ZJH 一条
     bindThemedStyle(p, [](const ThemeTokens& t) {   // 20261028 ZJH 次要色粗字、下沿一条边框色细线、上下留白
-        return QStringLiteral("color: %1; font-weight: bold; padding: 6px 0px 4px 0px; border-bottom: 1px solid %2;").arg(t.colorTextDim.name(), t.colorBorder.name());
+        return QStringLiteral("color: %1; font-weight: bold; padding: 6px 0px 4px 0px; border-bottom: 1px solid %2;").arg(t.colorTextDim.name(), t.colorBorder.name());   // 20261028 ZJH 交回样式串（%1 次要字色、%2 边框色）
     });
     return p;   // 20261028 ZJH 交回（调用方摆进布局）
 }
@@ -192,7 +192,7 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     auto* pBottomLay = new QVBoxLayout(m_pBottom);
     pBottomLay->setContentsMargins(0, 0, 0, 0);
     m_pBanner = new InlineBanner(m_pBottom);   // 20261020 ZJH 消息条（20261028 ZJH P3-e：统一的行内横幅，没字自己藏起）
-    pBottomLay->addWidget(m_pBanner);
+    pBottomLay->addWidget(m_pBanner);            // 20261028 ZJH 消息条摆进底部区
     m_pLblRunningHint = new QLabel(m_pBottom);   // 20261020 ZJH 提示行
     m_pLblRunningHint->setWordWrap(true);
     m_pLblRunningHint->setVisible(false);
@@ -259,8 +259,8 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     connect(&Theme::instance(), &Theme::changed, this, [this] {
         refreshListStates();                                  // 20261028 ZJH 左栏圆点与灰字
         if (m_eKind == Kind::Instance) {                      // 20261028 ZJH 右栏是实例：状态行圆点、参数行图标
-            refreshInstanceStatus();
-            applyValidationVisuals();
+            refreshInstanceStatus();                          // 20261028 ZJH 状态行圆点按新令牌重画
+            applyValidationVisuals();                         // 20261028 ZJH 参数行的校验图标按新令牌重画
         }
     });
     rebuildList();
@@ -626,11 +626,11 @@ void CommPage::buildInstancePanel(QWidget* pInner) {
     m_pLblStateDot->setFixedSize(12, m_pLblStateDot->fontMetrics().height());   // 20261028 ZJH 一行字高：圆点与第一行字居中对齐
     m_pLblStateDot->setAlignment(Qt::AlignCenter);     // 20261028 ZJH 位图在格子里居中
     pStateL->addWidget(m_pLblStateDot, 0, Qt::AlignTop);   // 20261028 ZJH 贴第一行（文字换行时不跑到中间）
-    m_pLblState = new QLabel(pStateRow);
+    m_pLblState = new QLabel(pStateRow);                   // 20261028 ZJH 状态文字
     m_pLblState->setWordWrap(true);
     m_pLblState->setTextFormat(Qt::PlainText);         // 20261028 ZJH P3-b：圆点挪出去后只剩纯文字（不再拼富文本）
     pStateL->addWidget(m_pLblState, 1);                // 20261028 ZJH 文字吃满
-    pForm->addRow(tr("状态"), pStateRow);
+    pForm->addRow(tr("状态"), pStateRow);                // 20261028 ZJH 「状态」一行：圆点 + 文字
     pLay->addLayout(pForm);
     // ---- 用户参数段 ----
     pLay->addWidget(sectionBar(tr("用户参数"), pInner));
@@ -910,8 +910,8 @@ void CommPage::applyValidationVisuals() {
         QTreeWidgetItem* pRow = m_mapParamItems.value(it.key());
         if (pRow) {   // 20261020 ZJH 名称列的图标：错误红、警告琥珀（照 MERLIC 的单项图标）
             const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH P3-e：红 / 琥珀取令牌的面板圆点色（原写死 Bootstrap 红 / GitHub 琥珀）
-            if (strLevel == QStringLiteral("error")) pRow->setIcon(0, dotIcon(t.colorNgText, dDpr));
-            else if (strLevel == QStringLiteral("warning")) pRow->setIcon(0, dotIcon(t.colorWarnText, dDpr));
+            if (strLevel == QStringLiteral("error")) pRow->setIcon(0, dotIcon(t.colorNgText, dDpr));   // 20261028 ZJH 错误：NG 字色圆点
+            else if (strLevel == QStringLiteral("warning")) pRow->setIcon(0, dotIcon(t.colorWarnText, dDpr));   // 20261028 ZJH 警告：警示字色圆点
             else pRow->setIcon(0, QIcon());
         }
     }
@@ -949,7 +949,7 @@ void CommPage::refreshInstanceStatus() {
     m_pLblState->setText(strText);   // 20261028 ZJH P3-b：纯文字（圆点挪到左边的图标）
     if (m_pLblStateDot) {   // 20261028 ZJH 圆点：与左栏同一种实心点、同一套信号色，按标签所在屏的缩放比画
         const qreal dDotDpr = m_pLblStateDot->devicePixelRatioF();   // 20261028 ZJH 缩放比
-        m_pLblStateDot->setPixmap(dotIcon(dotColor(v.eDot), dDotDpr).pixmap(QSize(12, 12), dDotDpr));
+        m_pLblStateDot->setPixmap(dotIcon(dotColor(v.eDot), dDotDpr).pixmap(QSize(12, 12), dDotDpr));   // 20261028 ZJH 12 px 实心点，按缩放比渲染成位图
     }
     m_pLblState->setProperty("plain", strText);
     m_pLblState->setToolTip(v.strTip);
@@ -1142,7 +1142,7 @@ void CommPage::setStatus(const QString& strText, bool bError) {
     m_pLblStatus->setText(strText);
     // 20261020 ZJH 出错标红；其余跟主题（20261028 ZJH P3-e：红取令牌 NG 文字色，原写死 Bootstrap 红；登记成跟主题的行内样式）
     if (bError) bindThemedColor(m_pLblStatus, &ThemeTokens::colorNgText);
-    else clearThemedStyle(m_pLblStatus);
+    else clearThemedStyle(m_pLblStatus);   // 20261028 ZJH 没出错：清掉行内样式（回落常规字色）
 }
 
 // ===========================================================================
@@ -1281,7 +1281,7 @@ bool CommPage::removeForTest() {
 }
 
 QString CommPage::bannerTextForTest() const {
-    return (!m_pBottom->isHidden() && !m_pBanner->isHidden()) ? m_pBanner->text() : QString();
+    return (!m_pBottom->isHidden() && !m_pBanner->isHidden()) ? m_pBanner->text() : QString();   // 20261028 ZJH 底部区与横幅都露着才交回横幅的字（用例读）
 }
 
 QString CommPage::bannerLevelForTest() const {

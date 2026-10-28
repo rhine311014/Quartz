@@ -19,6 +19,7 @@
 #include <memory>
 
 class QCheckBox;
+class QIcon;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的返回类型
 class QLineEdit;
 class QSpinBox;
 class QTabBar;
@@ -31,6 +32,11 @@ namespace quartz::ui {
 class ElidedChip;
 class UiDesignCanvas;
 class UiPropertyPanel;
+struct UiKindSpec;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的形参
+
+// 20261028 ZJH P3-z（设计 §2，审核 V15）：控件库的小图标（类目色圆角方块 + 显示名第一个字，逻辑 18×18），按 dDpr 建物理像素位图并记下缩放比——
+// 高分屏不糊。用例直接调
+QIcon uiKindLibraryIcon(const UiKindSpec& k, qreal dDpr);
 
 // 20261019 ZJH 打开设计页时组合根给的东西
 struct UiDesignContext {

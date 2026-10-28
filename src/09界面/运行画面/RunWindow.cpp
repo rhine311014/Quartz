@@ -1529,7 +1529,7 @@ void RunWindow::reloadRecipePage() {
         // 每行都有图标、字才对得齐
         const char* szRecipeIcon = recipeRowIconName(info.bNoConflict, bCurrent, bDefault);   // 20261028 ZJH 状态 → 图标
         const IconTone toneRecipe = info.bNoConflict ? IconTone::Warn : (bCurrent ? IconTone::Ok : (bDefault ? IconTone::Accent : IconTone::Dim));   // 20261028 ZJH 状态 → 语气
-        pItem->setIcon(themedIcon(QString::fromLatin1(szRecipeIcon), toneRecipe));
+        pItem->setIcon(themedIcon(QString::fromLatin1(szRecipeIcon), toneRecipe));            // 20261028 ZJH 状态图标与语气挂到这一行上
         pItem->setData(Qt::UserRole, info.strPath);
         pItem->setData(Qt::UserRole + 1, bCurrent);
         pItem->setData(Qt::UserRole + 2, bDefault);
@@ -2149,7 +2149,7 @@ void RunWindow::setLineVerdict(const vision::LineVerdict& v, quint64 nPass, quin
         const bool bOk = v.bOk;   // 20261028 ZJH 这一件 OK 否（按值捕获进生成函数）
         // 20261026 ZJH OK 绿、NG 红。20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题——原来只在结论翻转时重设，切主题后连续同结论会一直停在旧主题的字色
         bindThemedStyle(m_pLineVerdictBar, [bOk](const ThemeTokens& t) {
-            return QStringLiteral("#lineVerdictBar { color: %1; font-weight: bold; }").arg((bOk ? t.colorOkText : t.colorNgText).name());   // i18n: skip（样式表）
+            return QStringLiteral("#lineVerdictBar { color: %1; font-weight: bold; }").arg((bOk ? t.colorOkText : t.colorNgText).name());   // 20261028 ZJH i18n: skip（样式表）
         });
         m_nLineVerdictStyle = nStyle;
     }
@@ -4973,6 +4973,7 @@ void RunWindow::onFlowChanged(const QString& strStation) {
     // 后者才会 stopAll()），但停机重启就在同一次调用链的下一步，几百毫秒内就会发生（设计 §7）。摆 Idle 更贴近
     // 操作员马上就会看到的事实，也不会让人误以为旧拓扑还在正常出结果——本类原来只有 onToggleRun 停止成功那
     // 一处调用 setIdle()，这是第二处，语义仍然是"这个工位当前没有可信的运行画面"
+    // 20261028 ZJH P3-z 订正：onStationSelected 缓存未命中且产线没在跑时也摆待机，现在一共三处
     m_pVerdict->setIdle();
     m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
     m_pProps->showNode(strStation, QString());   // 空节点名 = 清空（PropertyPanel::showNode 注释原文）
@@ -5392,11 +5393,17 @@ void RunWindow::onStationSelected(const QString& strStation) {
         // 若在这里 clearStation()，就会把这个工位好不容易攒下的画面在每次切过来时抹掉一次（缓存与格子内容
         // 并非永远同生共死：nodesKnown 拦下的记录只喂格不进缓存）。简报原话"onStationSelected 不再整块
         // clear() 图像区，只切右栏与选中格"。
+        // 20261028 ZJH P3-z 订正：下面这段「回到 None、不是 Idle、本类无从得知」已不成立——产线在不在跑本类知道（lineRunning），
+        // 停着摆待机、在跑才摆 None，见下面判定块那两行
         // 下面三处仍要显式清：检查项表给一份空表，判定块回到 None（灰底「--」，不是 Idle——这个工位是否在跑，
         // 本类无从单独得知，"已停止"那句话只应由真正停机时的 onToggleRun 说出口，见该函数），底栏计数清零。
         // 窄栏节点链已由上面的 setNodeNames 播种成全灰，不用再动
         m_pChecks->setContent(QVector<abi::CheckItem>(), QVector<NodeError>());
-        m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);
+        // 20261028 ZJH P3-z 实机截图：开机停着时这里摆 None，画成「--」+「件号 — · 耗时 0 ms」，像跑过一件却没出结果。
+        // 产线在不在跑本类其实知道（lineRunning）：没在跑摆待机（「待机」+「启动后显示本件判定」，设计 §7「停着写待机」）；
+        // 在跑才摆 None（跑着、这个工位还没出过记录）
+        if (lineRunning()) m_pVerdict->setVerdict(VerdictBlock::Verdict::None, 0, 0);   // 20261028 ZJH 在跑：答不出（还没记录）
+        else m_pVerdict->setIdle();                                                      // 20261028 ZJH 停着：待机
         m_pFooter->setCounters(0, 0, 0, 0, 0);
     }
 }
@@ -5530,6 +5537,7 @@ void RunWindow::onLineRunningChanged(bool bRunning, bool bKeepVerdict) {
         for (auto it = m_mapCameraStations.constBegin(); it != m_mapCameraStations.constEnd(); ++it) {
             for (const QString& strStation : it.value()) m_pRail->setStationAlarm(strStation, QString());
         }
+        // 20261028 ZJH P3-z 订正：待机现在画「待机」+「启动后显示本件判定」；setIdle 的调用也不止这一处，见 onStationSelected 与拓扑更新
         // 20260907 ZJH 停止成功：判定块回到灰底「--」+ 小字「已停止」——这是本类唯一会调用 VerdictBlock::setIdle()
         // 的地方，其余场景（切工位没缓存、超时记录）用的都是 setVerdict(None/Ng, ...)，语义不同不能混用
         // （VerdictBlock.h 类头注释：None 是"跑着但答不出合格与否"，Idle 是"根本没在跑"）

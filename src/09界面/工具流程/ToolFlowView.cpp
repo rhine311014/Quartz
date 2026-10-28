@@ -100,7 +100,7 @@ void drawStatusBadge(QPainter& p, const QPointF& ptC, int nBadge, const ThemeTok
     constexpr double kSide = 14.0;   // 20261028 ZJH 图标边长（逻辑像素；原来实心圆直径 12）
     p.setPen(Qt::NoPen);             // 20261028 ZJH 圆底不描边
     p.setBrush(t.colorPanel);        // 20261028 ZJH 面板色圆底：把框里的斜纹 / 字隔开
-    p.drawEllipse(ptC, kSide / 2.0, kSide / 2.0);
+    p.drawEllipse(ptC, kSide / 2.0, kSide / 2.0);                            // 20261028 ZJH 画圆底
     const qreal dDpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;   // 20261028 ZJH 按画布的缩放比渲染（150% 屏不糊）
     const QImage img = iconImage(QString::fromLatin1(szIcon), iconToneColor(t, tone), static_cast<int>(kSide), dDpr);   // 20261028 ZJH 着色位图（带缓存）
     p.drawImage(QRectF(ptC.x() - kSide / 2.0, ptC.y() - kSide / 2.0, kSide, kSide), img);   // 20261028 ZJH 按逻辑尺寸居中画
@@ -543,6 +543,7 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-a 评审：原来改视口调色板。P3-a 起应用样式表把滚动区视口设成透明（滚动区不再在面板里挖一块页面色的深坑），
     // 样式表一旦命中就盖掉调色板——改用视口自己的样式表（控件自己的样式表优先于应用样式表）
     auto fnBg = [this] {
+        // 20261028 ZJH 视口底色取画布令牌色（控件自己的样式表优先于应用样式表）
         m_pScroll->viewport()->setStyleSheet(QStringLiteral("background-color: %1;").arg(Theme::instance().tokens().colorCanvasBg.name()));
         m_pScroll->viewport()->setAutoFillBackground(true);
         m_pCanvas->update();

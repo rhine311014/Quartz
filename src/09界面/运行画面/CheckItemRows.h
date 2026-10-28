@@ -18,6 +18,8 @@ struct CheckItemRow {
     int nItemIndex = -1;
     // 20260928 ZJH ⑤b P3b：给「检查项」列的悬停提示多补一句（引擎给没跑成的个补的 NaN 项写这一个为什么没量）；空 = 没有要补的
     QString strTip;
+    // 20261028 ZJH P3 终审（规范轴）：这一行是「未判」（判定停用 / 没有判定参与）——检查项表画红描边胶囊靠它认，不再按翻译后的判定字比对
+    bool bNotJudged = false;
 };
 
 // nodeFilter 空 = 全部；序号从 1 起；值 NaN → strValue "—" 且 Missing；±1e9 视为不限：范围显示「≥min」「≤max」「—」
