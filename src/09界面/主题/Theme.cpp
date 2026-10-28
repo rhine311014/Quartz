@@ -729,6 +729,43 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
      .arg(t.colorAccent.name()).arg(t.nRadiusPx).arg(t.colorTextDim.name()).arg(t.colorRaised.name())
      .arg(t.colorTextFaint.name());
 
+    // ---- 20261028 ZJH P3-e / g / h / i 部件（ThemedWidgets.h）：行内横幅三档（淡底 + 左 3 px 色条）、空状态的标题 / 说明字色、
+    // 区块标题条（凸起底 + 下边线 + 粗字）。都用对象名选择器（类在 quartz::ui 命名空间里，裸类名选择器不命中——UIP1-qss-selectors）----
+    str += QStringLiteral(
+        "QFrame#inlineBanner {"
+        "  border: none;"
+        "  border-left: 3px solid %1;"
+        "  border-radius: %2px;"
+        "  background-color: %3;"
+        "}"
+        "QFrame#inlineBanner[level=\"warn\"] {"
+        "  border-left: 3px solid %4;"
+        "  background-color: %5;"
+        "}"
+        "QFrame#inlineBanner[level=\"error\"] {"
+        "  border-left: 3px solid %6;"
+        "  background-color: %7;"
+        "}"
+        "QLabel#emptyTitle {"
+        "  color: %8;"
+        "}"
+        "QLabel#emptyDesc {"
+        "  color: %9;"
+        "}"
+        "QFrame#regionHeader {"
+        "  background-color: %10;"
+        "  border: none;"
+        "  border-bottom: 1px solid %11;"
+        "}"
+        "QLabel#regionTitle {"
+        "  color: %8;"
+        "}"
+    ).arg(t.colorAccent.name()).arg(t.nRadiusSm).arg(t.colorBannerInfoBg.name())
+     .arg(t.colorWarnText.name()).arg(t.colorBannerWarnBg.name())
+     .arg(t.colorNgText.name()).arg(t.colorBannerErrorBg.name())
+     .arg(t.colorText.name()).arg(t.colorTextDim.name())
+     .arg(t.colorRaised.name()).arg(t.colorBorder.name());
+
     // ---- QComboBox 下拉弹出列表：独立顶层窗口，不受 QWidget 基底规则限制，要单独给底色/文字/边框 ----
     str += QStringLiteral(
         "QComboBox QAbstractItemView {"

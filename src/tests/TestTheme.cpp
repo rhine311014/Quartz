@@ -1,6 +1,7 @@
 #include "Theme.h"
 #include "ButtonTone.h"   // 20261028 ZJH P3-a：buttonToneName（语气 → 样式表属性值）
 #include "QuartzStyle.h"  // 20261028 ZJH P3-d：indicatorColorsFor
+#include "ThemedWidgets.h"   // 20261028 ZJH P3 部件：InlineBanner::levelName
 #include <doctest/doctest.h>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -300,6 +301,28 @@ TEST_CASE("P3-d 代理样式: 指示器颜色——勾上强调色实心白勾�
         CHECK(dis.colorFill == t.colorTextFaint);
         CHECK(indicatorColorsFor(t, false, false, false).colorFill == t.colorSunken);
     }
+}
+
+// 20261028 ZJH P3-e / g / h / i 部件：横幅三档各取各的淡底与色条；区块标题条凸起底 + 下边线
+TEST_CASE("P3 部件样式表: 横幅三档、空状态字色、区块标题条") {
+    for (const ThemeTokens& t : {darkTokens(), lightTokens()}) {
+        CAPTURE(themeKindName(t.kind));
+        const QString strQss = Theme::buildStyleSheet(t);
+        const QString strInfo = p3RuleBody(strQss, QStringLiteral("QFrame#inlineBanner"));
+        CHECK(strInfo.contains(t.colorBannerInfoBg.name()));
+        CHECK(strInfo.contains(t.colorAccent.name()));
+        CHECK(p3RuleBody(strQss, QStringLiteral("QFrame#inlineBanner[level=\"warn\"]")).contains(t.colorBannerWarnBg.name()));
+        const QString strErr = p3RuleBody(strQss, QStringLiteral("QFrame#inlineBanner[level=\"error\"]"));
+        CHECK(strErr.contains(t.colorBannerErrorBg.name()));
+        CHECK(strErr.contains(t.colorNgText.name()));
+        CHECK(p3RuleBody(strQss, QStringLiteral("QLabel#emptyDesc")).contains(t.colorTextDim.name()));
+        const QString strHead = p3RuleBody(strQss, QStringLiteral("QFrame#regionHeader"));
+        CHECK(strHead.contains(t.colorRaised.name()));
+        CHECK(strHead.contains(QStringLiteral("border-bottom: 1px solid %1").arg(t.colorBorder.name())));
+    }
+    CHECK(InlineBanner::levelName(InlineBanner::Level::Info) == QStringLiteral("info"));
+    CHECK(InlineBanner::levelName(InlineBanner::Level::Warn) == QStringLiteral("warn"));
+    CHECK(InlineBanner::levelName(InlineBanner::Level::Error) == QStringLiteral("error"));
 }
 
 // 20260925 ZJH B4：**禁用态的规则必须排在主色 / 琥珀规则之后**。原先它排在前面、特异度相同，后写的主色规则赢——

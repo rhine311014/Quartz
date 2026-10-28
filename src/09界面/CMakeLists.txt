@@ -338,6 +338,9 @@ add_library(quartz_ui STATIC
     # 20261028 ZJH P3-d：代理样式（勾选 / 单选指示器、树箭头、下拉与数值框箭头按令牌自绘）
     主题/QuartzStyle.h
     主题/QuartzStyle.cpp
+    # 20261028 ZJH P3-e / g / h / i：行内横幅、空状态、ⓘ 悬停说明、区块标题条
+    主题/ThemedWidgets.h
+    主题/ThemedWidgets.cpp
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp

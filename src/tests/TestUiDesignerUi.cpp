@@ -114,6 +114,7 @@
 #include <QTreeWidget>          // 20261028 ZJH P3-d
 #include <QVBoxLayout>          // 20261028 ZJH P3-d
 #include "IconNames.h"          // 20261028 ZJH P3 评审：图标名
+#include "ThemedWidgets.h"      // 20261028 ZJH P3 部件被测
 #include "Icons.h"              // 20261028 ZJH P3 评审：themedIcon
 #include <QSettings>            // 20261028 ZJH P3 评审：切主题前把设置换到临时目录
 #include <QTemporaryDir>
@@ -5052,6 +5053,54 @@ int scenarioNativeP3d() {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261028 ZJH P3 部件场景 p3kit：横幅换级别换属性、没字就藏、动作按钮点得到；空状态标题 / 说明 / 主按钮；ⓘ 有提示、没提示就藏；
+// 区块标题条 28 px、标题与右侧挂件
+// ============================================================================
+int scenarioThemedKitP3() {
+    auto* pHost = new QWidget();                     // 20261028 ZJH 故意不释放
+    auto* pLay = new QVBoxLayout(pHost);
+    auto* pBanner = new InlineBanner(pHost);
+    auto* pEmpty = new EmptyState(pHost);
+    auto* pTip = new InfoTip(QString(), pHost);
+    auto* pHead = new RegionHeader(QString::fromLatin1(icons::kLayers), QStringLiteral("工位"), pHost);
+    for (QWidget* pW : {static_cast<QWidget*>(pHead), static_cast<QWidget*>(pBanner), static_cast<QWidget*>(pEmpty), static_cast<QWidget*>(pTip)}) pLay->addWidget(pW);
+    pHost->resize(400, 400);
+    pHost->show();
+    pump(50);
+    // ---- 横幅 ----
+    expect(!pBanner->isVisibleTo(pHost), "an empty banner is hidden");
+    pBanner->setMessage(InlineBanner::Level::Error, QStringLiteral("连不上 192.168.1.10:502：对方 3 s 没应答"));
+    pump(20);
+    expect(pBanner->isVisibleTo(pHost) && pBanner->property("level").toString() == QStringLiteral("error"), "an error banner shows with level=error");
+    expect(pBanner->text().startsWith(QStringLiteral("连不上")), "the banner shows the text", pBanner->text());
+    expect(!pBanner->actionButton()->isVisibleTo(pBanner), "no action unless asked");
+    int nClicks = 0;
+    pBanner->setAction(QStringLiteral("测试连接"), [&nClicks] { ++nClicks; });
+    pump(20);
+    expect(pBanner->actionButton()->isVisibleTo(pBanner), "the action button shows");
+    pBanner->actionButton()->click();
+    expect(nClicks == 1, "the action runs once per click", QString::number(nClicks));
+    pBanner->setMessage(InlineBanner::Level::Warn, QStringLiteral("心跳周期比 PLC 扫描周期短"));
+    expect(pBanner->property("level").toString() == QStringLiteral("warn") && pBanner->level() == InlineBanner::Level::Warn, "the level switches to warn");
+    // ---- 空状态 ----
+    pEmpty->setContent(QString::fromLatin1(icons::kEmptyImage), QStringLiteral("还没试跑"), QStringLiteral("点「单次」试跑一帧"));
+    expect(pEmpty->title() == QStringLiteral("还没试跑") && pEmpty->description().contains(QStringLiteral("单次")), "the empty state shows title and description");
+    expect(!pEmpty->actionButton()->isVisibleTo(pEmpty), "no primary action unless asked");
+    pEmpty->setAction(QStringLiteral("试跑一帧"), [] {});
+    expect(pEmpty->actionButton()->isVisibleTo(pEmpty) && pEmpty->actionButton()->property("primary").toBool(), "the primary action shows in primary colour");
+    // ---- ⓘ ----
+    expect(!pTip->isVisibleTo(pHost), "an info tip without text is hidden");
+    pTip->setTip(QStringLiteral("视觉每隔这么久写一次心跳号"));
+    expect(pTip->isVisibleTo(pHost) && pTip->toolTip().startsWith(QStringLiteral("视觉")) && !pTip->pixmap().isNull(), "an info tip shows its icon and tooltip");
+    // ---- 区块标题条 ----
+    expect(pHead->height() == 28 && pHead->title() == QStringLiteral("工位"), "the region header is 28 px with its title", QString::number(pHead->height()));
+    auto* pBtn = new QPushButton(QStringLiteral("加工位"));
+    pHead->addTrailing(pBtn);
+    expect(pBtn->parentWidget() == pHead, "a trailing widget lives in the header");
+    return g_nFails;
+}
+
 // 20261024 ZJH P2-a2：每 30 ms 看一眼此刻的模态框交给 fn，fn 交回真算处理完、停表；最多等 6 s，没等到记一条失败（评审：原来只打一行 info）
 void onModalLater(const std::function<bool(QWidget*)>& fn, const char* szWhat) {
     auto* pTimer = new QTimer();                   // 20261024 ZJH 轮询表（处理完自删）
@@ -6682,6 +6731,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
     else if (strScenario == QStringLiteral("p3c")) nRc = scenarioTopBarP3c();                // 20261028 ZJH P3-c 顶栏三组
     else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
+    else if (strScenario == QStringLiteral("p3kit")) nRc = scenarioThemedKitP3();            // 20261028 ZJH P3 部件
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
@@ -6782,6 +6832,14 @@ TEST_CASE("Q14g i18n: the language select switches user texts, tab names and dia
 TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alarm badge counts, opens the alarm page and hides when acked; panels placed alone sit on the panel host; the top bar has a single-run button") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("uip1"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3 部件（设计 §5 §7 §8 §9）
+TEST_CASE("P3-kit ui: inline banner levels, empty state, info tip and region header behave") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3kit"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }
